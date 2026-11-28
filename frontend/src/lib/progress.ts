@@ -63,6 +63,20 @@ export function nextStageOf(progress: ProgressMap): StageKey | null {
 }
 
 /**
+ * 今の段階より後で, 要らない (`skip`) でない最初の段階 (R14 の `nextStage`)
+ *
+ * 進みを読めない段階 (null) は要るものとして扱う
+ *
+ * @param progress - 段階ごとの進み
+ * @param stage - 今の段階
+ * @returns 段階の鍵 (後ろに要る段階が無ければ null)
+ */
+export function nextRequiredStage(progress: ProgressMap, stage: StageKey): StageKey | null {
+  const index = STAGES.findIndex((item) => item.key === stage)
+  return STAGES.slice(index + 1).find((item) => progress[item.key]?.state !== 'skip')?.key ?? null
+}
+
+/**
  * 選んだ問題の 5 つの段階の進みを読む
  *
  * 問題を選んだとき (`project` が替わったとき) と `visit` が替わったとき (段階を移ったとき),
