@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   FIRST_STAGE,
+  PROJECT_ID_PATTERN,
   projectFromSearch,
+  rawProjectFromSearch,
   searchWithProject,
   stageFromPath,
+  stageBase,
   stageUrl,
   type StageKey,
 } from '../stages'
@@ -50,16 +53,24 @@ export function resolveLocation(
   replaced: boolean
 } {
   const known = stageFromPath(window.location.pathname)
-  const fromUrl = projectFromSearch(window.location.search)
-  const stored = initial ? readStorage(PROJECT_KEY) || null : null
+  const { search, hash } = window.location
+  const raw = rawProjectFromSearch(search)
+  const fromUrl = projectFromSearch(search)
+  const saved = initial ? readStorage(PROJECT_KEY) : null
+  const stored = saved !== null && PROJECT_ID_PATTERN.test(saved) ? saved : null
   if (known === null) {
-    // 段階に合わない経路は問題を持たないので, 今の選びを保って最初の段階へ移す
+    // 段階に合わない経路は問題を持たないので, 今の選びを保って最初の段階へ移す (他の引数と # は残す)
     const project = fromUrl ?? stored ?? current
-    original.replaceState(null, '', stageUrl(FIRST_STAGE, project))
+    original.replaceState(
+      null,
+      '',
+      `${stageBase(FIRST_STAGE)}${searchWithProject(search, project)}${hash}`,
+    )
     return { stage: FIRST_STAGE, project, replaced: true }
   }
+  // 識別子の形でない値は URL から外す (部品には渡さない)
   const project = fromUrl ?? stored
-  if (project !== fromUrl) {
+  if (project !== raw) {
     original.replaceState(null, '', currentWith(project))
     return { stage: known, project, replaced: true }
   }
@@ -75,13 +86,21 @@ export const readStage = (): StageKey => resolveLocation(true).stage
  */
 function keepProject(): () => void {
   const wrap = (name: 'pushState' | 'replaceState') => {
-    const base = original[name]
+    // 包む前の値を覚え, 外すときにその値へ戻す (二重に包まない)
+    const before = window.history[name]
     window.history[name] = (data: unknown, unused: string, url?: string | URL | null) => {
       if (url === undefined || url === null) {
-        base(data, unused, url)
+        before.call(window.history, data, unused, url)
         return
       }
-      const target = new URL(url, window.location.href)
+      let target: URL
+      try {
+        target = new URL(url, window.location.href)
+      } catch {
+        // 読めない URL は触らず, ブラウザの誤りに任せる
+        before.call(window.history, data, unused, url)
+        return
+      }
       const project = projectFromSearch(window.location.search)
       if (
         project !== null &&
@@ -89,17 +108,19 @@ function keepProject(): () => void {
         stageFromPath(target.pathname) !== null &&
         projectFromSearch(target.search) === null
       ) {
-        target.search = searchWithProject(target.search, project)
+        const next = target.pathname + searchWithProject(target.search, project) + target.hash
+        before.call(window.history, data, unused, next)
+        return
       }
-      base(data, unused, target.pathname + target.search + target.hash)
+      // 足さない移動 (別の origin, 段階の頭以外, 問題を持つ移動) は渡された URL のまま
+      before.call(window.history, data, unused, url)
+    }
+    return () => {
+      window.history[name] = before
     }
   }
-  wrap('pushState')
-  wrap('replaceState')
-  return () => {
-    window.history.pushState = original.pushState
-    window.history.replaceState = original.replaceState
-  }
+  const restores = [wrap('pushState'), wrap('replaceState')]
+  return () => restores.forEach((restore) => restore())
 }
 
 /**

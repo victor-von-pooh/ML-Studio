@@ -39,22 +39,39 @@ export function stageFromPath(pathname: string): StageKey | null {
 /** 選んだ問題を入れる検索の引数の名前 (`/<段階の鍵>?project=<識別子>`) */
 export const PROJECT_PARAM = 'project'
 
-/** 検索の文字列から選んだ問題の識別子を読む (無いか空なら null) */
-export function projectFromSearch(search: string): string | null {
-  return new URLSearchParams(search).get(PROJECT_PARAM) || null
+/** 問題の識別子の形 (ML-Pathfinder の置き場が付ける 12 桁の 16 進) */
+export const PROJECT_ID_PATTERN = /^[0-9a-f]{12}$/
+
+/** 検索の文字列の `project` の生の値 (無ければ null. 形は確かめない) */
+export function rawProjectFromSearch(search: string): string | null {
+  return new URLSearchParams(search).get(PROJECT_PARAM)
 }
 
+/** 検索の文字列から選んだ問題の識別子を読む (無いか, 識別子の形でないなら null) */
+export function projectFromSearch(search: string): string | null {
+  const value = rawProjectFromSearch(search)
+  return value !== null && PROJECT_ID_PATTERN.test(value) ? value : null
+}
+
+/** 検索の組が `project` のものか */
+const isProjectPair = (pair: string) => pair.split('=')[0] === PROJECT_PARAM
+
 /**
- * 検索の文字列の問題を入れ替える (他の引数は残す. null は外す)
+ * 検索の文字列の問題を入れ替える (他の引数は書き方のまま残し, `project` の組だけを替える.
+ * null は外す)
  *
  * @returns `?` を含む検索の文字列 (引数が無ければ空)
  */
 export function searchWithProject(search: string, project: string | null): string {
-  const params = new URLSearchParams(search)
-  if (project === null) params.delete(PROJECT_PARAM)
-  else params.set(PROJECT_PARAM, project)
-  const text = params.toString()
-  return text === '' ? '' : `?${text}`
+  const pairs = search
+    .replace(/^\?/, '')
+    .split('&')
+    .filter((pair) => pair !== '')
+  const at = pairs.findIndex(isProjectPair)
+  const rest = pairs.filter((pair) => !isProjectPair(pair))
+  if (project !== null)
+    rest.splice(at === -1 ? rest.length : at, 0, `${PROJECT_PARAM}=${encodeURIComponent(project)}`)
+  return rest.length === 0 ? '' : `?${rest.join('&')}`
 }
 
 /** 段階の頭の URL (問題を選んでいれば検索の引数に入れる) */

@@ -58,18 +58,26 @@ describe('段階の選び方', () => {
 
 describe('検索の引数の問題', () => {
   it('問題を読み, 他の引数を残して入れ替える', () => {
-    expect(projectFromSearch('?project=p1&a=1')).toBe('p1')
+    expect(projectFromSearch('?project=111111111111&a=1')).toBe('111111111111')
     expect(projectFromSearch('?a=1')).toBeNull()
     expect(projectFromSearch('?project=')).toBeNull()
-    expect(searchWithProject('?a=1', 'p1')).toBe('?a=1&project=p1')
-    expect(searchWithProject('?project=p1&a=1', 'p2')).toBe('?project=p2&a=1')
-    expect(searchWithProject('?project=p1', null)).toBe('')
-    // 区切りや空白を含む識別子も往復できる
-    expect(projectFromSearch(searchWithProject('', 'a/b c&d'))).toBe('a/b c&d')
+    expect(searchWithProject('?a=1', '111111111111')).toBe('?a=1&project=111111111111')
+    expect(searchWithProject('?project=111111111111&a=1', '222222222222')).toBe(
+      '?project=222222222222&a=1',
+    )
+    expect(searchWithProject('?project=111111111111', null)).toBe('')
+    // 識別子の形でない値は読まない
+    expect(projectFromSearch('?project=..')).toBeNull()
+    expect(projectFromSearch('?project=ABCDEF012345')).toBeNull()
+    // 他の引数の書き方は変えず, project の組だけを替える
+    expect(searchWithProject('?a=%20b&project=111111111111&c=d+e', '222222222222')).toBe(
+      '?a=%20b&project=222222222222&c=d+e',
+    )
+    expect(searchWithProject('?a=%20b&project=111111111111&c=d+e', null)).toBe('?a=%20b&c=d+e')
   })
 
   it('段階の頭の URL に問題を入れる (頭の経路は変えない)', () => {
-    expect(stageUrl('train', 'p1')).toBe('/train?project=p1')
+    expect(stageUrl('train', '111111111111')).toBe('/train?project=111111111111')
     expect(stageUrl('train', null)).toBe('/train')
     expect(stageBase('train')).toBe('/train')
   })
