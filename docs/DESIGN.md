@@ -307,7 +307,6 @@ R13 から R17 は, 利用者が殻で 1 つの問題を課題から推論まで
 | データの分析 | ML-Quest の `stage_needs` の `needs.data.needed` が偽 |
 | モデルの作成・選定 | ML-Quest の `stage_needs` の `needs.model.needed` が偽 |
 | 学習・評価 | ML-Quest の `stage_needs` の `needs.train.needed` が偽 |
-| 推論 | 問題の設定が仕上がっていない (下の注) | 問題の設定 |
 | 推論 | ML-Quest の `stage_needs` の `needs.infer.needed` が偽 |
 
 各アプリは受け渡しの要否を読んで `skip` を返し, 自分で受け持ちから組み立てない. 要否を決められない問題 (受け持ちが決まっていないなど) は, ML-Quest が要るとして返す (進める物を隠さないため)
@@ -347,6 +346,7 @@ R13 から R17 は, 利用者が殻で 1 つの問題を課題から推論まで
 | 学習・評価 | config に書いたデータセットの場所にデータセットが無いか読めない | データの分析 |
 | 学習・評価 | config に書いたモデルの定義の場所に定義が無いか読めず, 仮のモデルの目印 (`model.placeholder: true`) も無い | モデルの作成・選定 |
 | 推論 | ML-Quest の `stage_needs` の `needs.infer.training` が真 (学習を要する) で, 問題の学習のプロジェクトに一式を持つ実験が無く, その問題の一式も無い. `needs.infer.training` が偽の問題は実験が無くても `none` | 学習・評価 |
+| 推論 | 問題の設定が仕上がっていない (下の注) | 問題の設定 |
 
 - 問題の設定が仕上がっていないは, ML-Quest の `check()` で `ml.use` が真でないか `error` が残る問題だけ (`handoff` が値を決められない問題). `handoff` の値を使う段階 (モデルの作成・選定, 推論) だけ `blocked` にし, 使わない段階 (データの分析, 学習・評価) は `blocked` にしない. 他の `ValueError` は握らず 500
 - 殻が持つもの: R14 の `onStageChange` を渡し, R13 の印で「前提が足りない」を出す
