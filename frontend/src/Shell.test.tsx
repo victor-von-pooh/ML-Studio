@@ -610,7 +610,7 @@ describe('殻の画面', () => {
       expect(skip).toHaveAttribute('data-state', 'skip')
       expect(skip).toHaveClass('text-ink-3')
       expect(skip).not.toHaveAttribute('data-next')
-      expect(skip).toHaveAttribute('href', '/model')
+      expect(skip).toHaveAttribute('href', '/model?project=p1')
       // 最初の「まだ無い」は学習・評価で, 次の推論は選ばない
       expect(
         await screen.findByRole('link', { name: /^学習・評価 \(まだ無い, 次にする段階\)$/ }),
@@ -774,5 +774,135 @@ describe('殻の画面', () => {
         'step',
       )
     })
+  })
+})
+
+describe('選んだ問題の URL', () => {
+  const lists = [
+    { id: 'p1', name: '需要' },
+    { id: 'p2', name: '解約' },
+  ]
+
+  it('URL の問題を localStorage より先にし, localStorage に残す', async () => {
+    localStorage.setItem('studio-project', 'p1')
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data?project=p2')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/data?project=p2')
+    expect(stage.app).toBe('ML-Fathom')
+    expect(stage.props).toMatchObject({ basename: '/data', apiBase: '/api/data', project: 'p2' })
+    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(screen.getByLabelText('問題')).toHaveValue('p2')
+  })
+
+  it('古い URL (/<段階>) は localStorage の問題を足した URL に置き換え, 他の部分を残す', async () => {
+    localStorage.setItem('studio-project', 'p1')
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train/projects/x?a=1#h')
+    const length = window.history.length
+    await renderShell()
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/train/projects/x?a=1&project=p1#h',
+    )
+    expect(window.history.length).toBe(length)
+    expect(stage.props).toMatchObject({ basename: '/train', project: 'p1' })
+  })
+
+  it('URL にも localStorage にも問題が無ければ選んでいない', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/data')
+    expect(stage.props).toMatchObject({ basename: '/data', project: null })
+  })
+
+  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (部品は作り直さない)', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    await renderShell()
+    await screen.findByRole('option', { name: '解約' })
+    const mounts = stage.mounts
+    const length = window.history.length
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p2' } })
+    expect(window.location.pathname + window.location.search).toBe('/data/sources/s1?project=p2')
+    expect(window.history.length).toBe(length + 1)
+    expect(stage.props).toMatchObject({ basename: '/data', project: 'p2' })
+
+    act(() => {
+      window.history.back()
+    })
+    await waitFor(() => expect(stage.props?.project).toBe('p1'))
+    expect(window.location.search).toBe('?project=p1')
+    expect(screen.getByLabelText('問題')).toHaveValue('p1')
+    expect(localStorage.getItem('studio-project')).toBe('p1')
+
+    act(() => {
+      window.history.forward()
+    })
+    await waitFor(() => expect(stage.props?.project).toBe('p2'))
+    expect(window.location.search).toBe('?project=p2')
+    expect(stage.mounts).toBe(mounts)
+
+    // 選んでいないに戻すと, URL から問題が外れる
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })
+    expect(window.location.pathname + window.location.search).toBe('/data/sources/s1')
+    expect(stage.props?.project).toBeNull()
+    expect(localStorage.getItem('studio-project')).toBeNull()
+  })
+
+  it('部品が知らせた問題は履歴を置き換え, 段階の中の経路を残す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/problem/problems/p1?project=p1')
+    await renderShell()
+    await screen.findByRole('option', { name: '解約' })
+    const length = window.history.length
+    fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
+    expect(window.location.pathname + window.location.search).toBe(
+      '/problem/problems/p1?project=p2',
+    )
+    expect(window.history.length).toBe(length)
+  })
+
+  it('部品のルーターが検索の引数を落とした移動にも, 今の問題を足し戻す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train?project=p1')
+    await renderShell()
+    window.history.pushState(null, '', '/train/jobs?x=1')
+    expect(window.location.pathname + window.location.search).toBe('/train/jobs?x=1&project=p1')
+    window.history.replaceState(null, '', '/train')
+    expect(window.location.search).toBe('?project=p1')
+    // 選んでいないときは足さない
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })
+    window.history.pushState(null, '', '/train/jobs')
+    expect(window.location.search).toBe('')
+  })
+
+  it('段階を移っても問題を保ち, 同じ段階を押し直すと履歴を増やさず頭から作り直す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/problem/problems/x?project=p2')
+    await renderShell()
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    expect(window.location.pathname + window.location.search).toBe('/model?project=p2')
+    const length = window.history.length
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    expect(window.location.pathname + window.location.search).toBe('/model?project=p2')
+    expect(window.history.length).toBe(length)
+  })
+
+  it('一覧に無い問題の URL は欄に「一覧に無い」と出し, 進みは読まない', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train?project=ghost')
+    await renderShell()
+    expect(stage.props?.project).toBe('ghost')
+    expect(await screen.findByRole('option', { name: 'ghost (一覧に無い)' })).toBeInTheDocument()
+    expect(progress.urls).toEqual([])
+  })
+
+  it('知らない頭は最初の段階に移し, URL の問題は残す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/unknown?project=p2')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/problem?project=p2')
+    expect(stage.props?.project).toBe('p2')
   })
 })

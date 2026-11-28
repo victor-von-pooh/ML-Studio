@@ -1,5 +1,13 @@
 import { readStage } from './lib/location'
-import { STAGES, stageApiBase, stageBase, stageFromPath } from './stages'
+import {
+  STAGES,
+  projectFromSearch,
+  searchWithProject,
+  stageApiBase,
+  stageBase,
+  stageFromPath,
+  stageUrl,
+} from './stages'
 
 describe('段階の選び方', () => {
   it('経路の最初の区切りで, 殻に載っている段階を選ぶ', () => {
@@ -45,5 +53,24 @@ describe('段階の選び方', () => {
     window.history.replaceState(null, '', '/problem/problems/abc')
     expect(readStage()).toBe('problem')
     expect(window.location.pathname).toBe('/problem/problems/abc')
+  })
+})
+
+describe('検索の引数の問題', () => {
+  it('問題を読み, 他の引数を残して入れ替える', () => {
+    expect(projectFromSearch('?project=p1&a=1')).toBe('p1')
+    expect(projectFromSearch('?a=1')).toBeNull()
+    expect(projectFromSearch('?project=')).toBeNull()
+    expect(searchWithProject('?a=1', 'p1')).toBe('?a=1&project=p1')
+    expect(searchWithProject('?project=p1&a=1', 'p2')).toBe('?project=p2&a=1')
+    expect(searchWithProject('?project=p1', null)).toBe('')
+    // 区切りや空白を含む識別子も往復できる
+    expect(projectFromSearch(searchWithProject('', 'a/b c&d'))).toBe('a/b c&d')
+  })
+
+  it('段階の頭の URL に問題を入れる (頭の経路は変えない)', () => {
+    expect(stageUrl('train', 'p1')).toBe('/train?project=p1')
+    expect(stageUrl('train', null)).toBe('/train')
+    expect(stageBase('train')).toBe('/train')
   })
 })

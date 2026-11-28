@@ -35,3 +35,28 @@ export function stageFromPath(pathname: string): StageKey | null {
   const stage = STAGES.find((item) => item.key === head)
   return stage?.key ?? null
 }
+
+/** 選んだ問題を入れる検索の引数の名前 (`/<段階の鍵>?project=<識別子>`) */
+export const PROJECT_PARAM = 'project'
+
+/** 検索の文字列から選んだ問題の識別子を読む (無いか空なら null) */
+export function projectFromSearch(search: string): string | null {
+  return new URLSearchParams(search).get(PROJECT_PARAM) || null
+}
+
+/**
+ * 検索の文字列の問題を入れ替える (他の引数は残す. null は外す)
+ *
+ * @returns `?` を含む検索の文字列 (引数が無ければ空)
+ */
+export function searchWithProject(search: string, project: string | null): string {
+  const params = new URLSearchParams(search)
+  if (project === null) params.delete(PROJECT_PARAM)
+  else params.set(PROJECT_PARAM, project)
+  const text = params.toString()
+  return text === '' ? '' : `?${text}`
+}
+
+/** 段階の頭の URL (問題を選んでいれば検索の引数に入れる) */
+export const stageUrl = (key: StageKey, project: string | null) =>
+  `${stageBase(key)}${searchWithProject('', project)}`

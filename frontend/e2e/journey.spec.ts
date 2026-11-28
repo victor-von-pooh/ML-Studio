@@ -57,10 +57,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 1. 問題の設定: 見本を開くと殻の欄で選ばれ, 手元のデータを入れて学習のプロジェクトを書き出す
   await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem$/)
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
-  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+$/)
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByLabel('問題', { exact: true })
   await expect(select).toHaveValue(opened)
@@ -88,11 +88,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(exporting).toHaveCount(0)
 
   // 2. データの分析: 殻で選んだ問題から始め, 記録した場所へデータセットを書き出す
-  await goStage(page, 'データの分析', /\/data$/)
+  await goStage(page, 'データの分析', /\/data(\?.*)?$/)
   const card = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(card.getByText('解約の引き止め')).toBeVisible()
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
-  await expect(page).toHaveURL(/\/data\/sources\/[^/]+$/, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(
@@ -108,7 +108,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 3. モデルの作成・選定: 殻で選んだ問題の記録からデータセットと保存先が入り,
   // 入力と出力を作って学習のプロジェクトに保存する
-  await goStage(page, 'モデルの作成・選定', /\/model$/)
+  await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   await expect(page.locator('.react-flow')).toBeVisible()
   await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
@@ -138,20 +138,20 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
 
   // 4. 学習・評価: 殻で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
-  await goStage(page, '学習・評価', /\/train$/)
+  await goStage(page, '学習・評価', /\/train(\?.*)?$/)
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
     `記録したプロジェクト: ${projectDir}`,
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+$/)
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
   await page.getByRole('link', { name: '学習を起動', exact: true }).click()
-  await expect(page).toHaveURL(/\/launch$/)
+  await expect(page).toHaveURL(/\/launch(\?.*)?$/)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')
   await epochs.press('Enter')
   await page.getByRole('button', { name: '学習を開始' }).click()
-  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+$/)
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/)
   // ジョブの画面は, 学習の後に評価と推論の一式を書き出してから状態の印を「完了」にする
   // (書き出しの間は「後の処理中」). 印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
   // 止まったら, ジョブの画面の文を付けてすぐ落とす
@@ -162,7 +162,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 学習に使ったデータセットの
   // テスト用の分割を選んで推論する (場所は推論の段階が一式の実験から見つける)
-  await goStage(page, '推論', /\/infer$/)
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(experiments.getByText(`選んだ問題 ${opened}`)).toBeVisible()
@@ -170,12 +170,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 登録した一式の名前 (一覧の確かめで使う)
   const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')
   await registering.click()
-  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+$/, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await page.getByRole('radio', { name: '元のデータセットのテスト用の分割' }).check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   await expect(split).toContainText(`${projectDir}/outputs/dataset`)
   await page.getByRole('button', { name: '推論する', exact: true }).click()
-  await expect(page).toHaveURL(/\/infer\/results\/[^/]+$/, { timeout: 60_000 })
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   // 結果の入力が, 一式の実験が指すデータセットのテスト用の分割であること
   await expect(
     page.getByText(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`),
@@ -186,7 +186,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 6. 推論の一式の一覧: 殻で選んだ問題で絞った一覧に, 登録した一式が出る. 殻の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
   // 殻の欄を替えても推論の段階に留まる
-  await goStage(page, '推論', /\/infer$/)
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
   const bundles = page.getByRole('table', { name: '登録した推論の一式', exact: true })
   const bundleLink = bundles.getByRole('link', { name: bundleName, exact: true })
   const showAll = page.getByRole('checkbox', {
@@ -197,11 +197,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
   await select.selectOption({ label: '選んでいない' })
-  await expect(page).toHaveURL(/\/infer$/)
+  await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).toHaveCount(0)
   await expect(bundleLink).toBeVisible()
   await select.selectOption(opened)
-  await expect(page).toHaveURL(/\/infer$/)
+  await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
 
@@ -210,19 +210,19 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 名前はやり直しと繰り返しごとに分ける (殻の置き場は起動のときに 1 度だけ消すため)
   // 問題の設定の段階は選んだ問題を開く. 開き終えてから選びを外して一覧に戻る
   // (開く途中で外すと, 開いた問題を殻の欄が採り直すため)
-  await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}$`))
+  await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
   await select.selectOption({ label: '選んでいない' })
-  await expect(page).toHaveURL(/\/problem$/)
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   const otherName = `一式の無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByLabel(/^問題の名前/).fill(otherName)
   await page.getByRole('button', { name: '作る', exact: true }).click()
-  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+$/)
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   await expect(page.getByRole('heading', { name: otherName })).toBeVisible()
   const other = new URL(page.url()).pathname.split('/').pop()!
   expect(other).not.toBe(opened)
   await expect(select).toHaveValue(other)
-  await goStage(page, '推論', /\/infer$/)
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
   await expect(
     page.getByRole('checkbox', {
       name: `全ての一式を出す (出さなければ, 選んだ問題 ${other} の一式だけ)`,
@@ -238,7 +238,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundles).toHaveCount(0)
   await expect(bundleLink).toHaveCount(0)
   await select.selectOption(opened)
-  await expect(page).toHaveURL(/\/infer$/)
+  await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
