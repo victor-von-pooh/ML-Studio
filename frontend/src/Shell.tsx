@@ -170,10 +170,9 @@ function StageNav({
                 onClick={click(item.key)}
                 aria-current={item.key === stage ? 'step' : undefined}
                 aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
-                title={mark?.summary || undefined}
                 data-state={mark?.state}
                 data-next={isNext ? 'true' : undefined}
-                className={`rounded-lg px-2 py-1 ${color} ${isNext ? 'border-2 border-accent font-semibold' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                className={`rounded-lg border-2 px-2 py-1 ${color} ${isNext ? 'border-accent font-semibold' : 'border-transparent'} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
                 {item.label}
                 {markText && ' '}
@@ -203,10 +202,11 @@ export function Shell() {
   const [project, selectProject, acceptProject] = useSelectedProject(projects)
   const [theme, toggleTheme] = useTheme()
   const StageApp = STAGE_APPS[location.stage]
-  // 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは, 問題を選んでいない扱いにする
+  // 一覧を読めるまでと, 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは,
+  // 問題を選んでいない扱いにする (進みを読まず, 印を出さない)
   const listed =
-    project !== null && !(projects.loaded && !projects.items.some((item) => item.id === project))
-  const [progress, reloadProgress] = useProgress(listed ? project : null, location.key)
+    project !== null && projects.loaded && projects.items.some((item) => item.id === project)
+  const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
   const next = nextStageOf(progress)
   return (
     <div className="flex h-full flex-col">

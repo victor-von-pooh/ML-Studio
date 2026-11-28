@@ -58,6 +58,8 @@ vi.mock('ml-provide-frontend', () => mockStageApp('ML-Provide'))
 const progress = vi.hoisted(() => ({
   replies: {} as Record<string, { status: number; body: unknown }>,
   urls: [] as string[],
+  /** 問題の識別子ごとに応答を保留する間の待ち (解放すると応答する) */
+  hold: {} as Record<string, Promise<void>>,
 }))
 
 /** 進みの API は段階ごとの応答を返し, それ以外は一覧の応答 (list) に回す fetch を作る */
@@ -69,7 +71,12 @@ function stubFetch(list: () => Promise<Response>) {
       if (!input.includes('/progress?')) return listMock()
       progress.urls.push(input)
       const key = input.split('/')[2] ?? ''
+      const wait = progress.hold[input.split('problem=')[1] ?? '']
+      // 応答は保留の前に決める (保留の間に替えた応答を前の問題の応答に混ぜないため)
       const reply = progress.replies[key] ?? { status: 404, body: { detail: 'Not Found' } }
+      if (wait) await wait
+      // 通信の失敗 (fetch が例外で終わる)
+      if (reply.status === 0) throw new TypeError('Failed to fetch')
       return new Response(JSON.stringify(reply.body), { status: reply.status })
     }),
   )
@@ -91,6 +98,7 @@ beforeEach(() => {
   stage.fail = null
   progress.replies = {}
   progress.urls = []
+  progress.hold = {}
   localStorage.clear()
   document.documentElement.classList.remove('dark')
   window.history.replaceState(null, '', '/')
@@ -627,12 +635,64 @@ describe('殻の画面', () => {
       mockProblems(projects)
       await renderShell()
       expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument()
-      localStorage.clear()
       expect(progress.urls).toEqual([])
       // 一覧に無い問題を選ぶ
       fireEvent.click(screen.getByRole('button', { name: '一覧に無いものを開く' }))
       await waitFor(() => expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument())
       expect(progress.urls).toEqual([])
+    })
+
+    it('一覧を読めないときは, 選んだ問題があっても進みを読まず印を出さない', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      reply({ problem: ['done', ''] })
+      stubFetch(async () => new Response('{}', { status: 401 }))
+      await renderShell()
+      await screen.findByRole('alert')
+      expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument()
+      expect(progress.urls).toEqual([])
+      expect(screen.getByRole('link', { name: '問題の設定' })).not.toHaveAttribute('data-state')
+    })
+
+    it('5xx と通信の失敗の段階だけ印を出さず, 他の段階の印は残る', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      reply({ problem: ['done', ''], infer: ['none', ''] })
+      progress.replies['data'] = { status: 500, body: { detail: 'error' } }
+      progress.replies['model'] = { status: 0, body: null }
+      mockProblems(projects)
+      await renderShell()
+      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
+      await screen.findByRole('link', { name: /^推論 \(まだ無い, 次にする段階\)$/ })
+      expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
+      expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
+        'data-state',
+      )
+    })
+
+    it('遅れて返った前の問題の進みは, 選び直した後の問題の印にしない', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      let release = () => {}
+      progress.hold['p1'] = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      reply({ problem: ['done', ''] })
+      mockProblems([
+        { id: 'p1', name: '需要' },
+        { id: 'p2', name: '解約' },
+      ])
+      await renderShell()
+      await screen.findByRole('option', { name: '解約' })
+      await waitFor(() => expect(progress.urls.length).toBeGreaterThan(0))
+      // 保留の間に問題 B を選ぶと, B の進みが出る
+      progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
+      fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p2' } })
+      await screen.findByRole('link', { name: /^問題の設定 \(古い\)$/ })
+      // 問題 A の応答を解放しても, A の印 (ある) は出ない
+      await act(async () => {
+        release()
+        await progress.hold['p1']
+      })
+      expect(screen.getByRole('link', { name: /^問題の設定 \(古い\)$/ })).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /\(ある\)/ })).toBeNull()
     })
 
     it('問題を選んだとき, 段階を移ったとき, onProgressChange のときに読み直す', async () => {

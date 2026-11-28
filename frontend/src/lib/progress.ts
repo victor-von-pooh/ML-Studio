@@ -32,7 +32,7 @@ const EMPTY: ProgressMap = { problem: null, data: null, model: null, train: null
 function toProgress(body: unknown): StageProgress | null {
   if (!body || typeof body !== 'object') return null
   const { state, summary } = body as { state?: unknown; summary?: unknown }
-  if (typeof state !== 'string' || !(state in STATE_LABELS)) return null
+  if (typeof state !== 'string' || !Object.hasOwn(STATE_LABELS, state)) return null
   return { state: state as ProgressState, summary: typeof summary === 'string' ? summary : '' }
 }
 
@@ -70,7 +70,7 @@ export function nextStageOf(progress: ProgressMap): StageKey | null {
  * そのまま使い, 古さを判定しない
  *
  * @param project - 進みを読む問題 (null は読まない)
- * @param visit - 段階を移るたびに替わる値
+ * @param visit - 段階を移るたびに替わる値 (段階の鍵. 同じ段階の押し直しでは読み直さない)
  * @returns 段階ごとの進みと, 読み直す関数
  */
 export function useProgress(project: string | null, visit: string): [ProgressMap, () => void] {
