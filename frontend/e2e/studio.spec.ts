@@ -899,10 +899,9 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   await expect(otherSelect).toHaveValue(b)
   await expect(page).toHaveURL(jobsUrl)
 
-  // 戻ると, 問題が履歴の URL の通りに戻る (学習・評価の段階は問題が替わると一覧へ移るので,
-  // 戻る先が URL の問題と合う所まで戻る)
+  // 戻ると, 問題が履歴の URL の通りに戻る (学習・評価の段階は問題が替わると一覧へ置き換えて
+  // 移るので, 1 つ戻れば問題 A の画面)
   await expect(other).toHaveURL(/\/train\?project=/)
-  await other.goBack()
   await other.goBack()
   await expect(otherSelect).toHaveValue(a)
   expect(new URL(other.url()).searchParams.get('project')).toBe(a)
@@ -911,7 +910,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   await other.getByRole('navigation', { name: '段階' }).getByRole('link', { name: '推論' }).click()
   await expect(other).toHaveURL(new RegExp(`/infer\\?project=${a}$`))
   await other.goBack()
-  await expect(other).toHaveURL(/\/train(\?.*)?$/)
+  await expect(other).toHaveURL(new RegExp(`/train/jobs\\?project=${a}$`))
   await expect(otherSelect).toHaveValue(a)
   await other.goForward()
   await expect(other).toHaveURL(new RegExp(`/infer\\?project=${a}$`))
