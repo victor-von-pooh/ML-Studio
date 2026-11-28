@@ -16,6 +16,8 @@ import { useTheme } from './lib/theme'
 import { STAGES, stageApiBase, stageBase, type StageKey } from './stages'
 
 /** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
+// onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, 殻の型にアプリ側と
+// 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
 type ShellStageProps = StageAppProps & {
   onProgressChange?: () => void
   onStageChange?: (stage: StageKey) => void

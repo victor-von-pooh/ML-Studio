@@ -2,14 +2,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { Shell } from './Shell'
+import type { StageKey } from './stages'
 
 /** 最後に描いた根の部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
   props: null as
     | (StageAppProps & {
         onProgressChange?: () => void
-        onStageChange?: (stage: 'problem' | 'data' | 'model' | 'train' | 'infer') => void
-        nextStage?: 'problem' | 'data' | 'model' | 'train' | 'infer' | null
+        onStageChange?: (stage: StageKey) => void
+        nextStage?: StageKey | null
       })
     | null,
   app: null as string | null,
