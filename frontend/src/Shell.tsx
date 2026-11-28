@@ -4,13 +4,25 @@ import { Component, Suspense, lazy } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import { useStageLocation } from './lib/location'
-import { STATE_LABELS, nextStageOf, useProgress, type ProgressMap } from './lib/progress'
+import {
+  STATE_LABELS,
+  nextRequiredStage,
+  nextStageOf,
+  useProgress,
+  type ProgressMap,
+} from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useTheme } from './lib/theme'
 import { STAGES, stageApiBase, stageBase, type StageKey } from './stages'
 
-/** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口を加える) */
-type ShellStageProps = StageAppProps & { onProgressChange?: () => void }
+/** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
+// onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, 殻の型にアプリ側と
+// 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
+type ShellStageProps = StageAppProps & {
+  onProgressChange?: () => void
+  onStageChange?: (stage: StageKey) => void
+  nextStage?: StageKey | null
+}
 
 /** 選んでいないことを表す問題の欄の値 */
 const NONE = ''
@@ -208,6 +220,7 @@ export function Shell() {
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
   const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
   const next = nextStageOf(progress)
+  const nextStage = nextRequiredStage(progress, location.stage)
   return (
     <div className="flex h-full flex-col">
       <a
@@ -254,6 +267,8 @@ export function Shell() {
               onProjectChange={acceptProject}
               onProjectsChange={projects.reload}
               onProgressChange={reloadProgress}
+              onStageChange={go}
+              nextStage={nextStage}
               embedded
             />
           </Suspense>

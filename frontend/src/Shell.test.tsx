@@ -2,10 +2,17 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { Shell } from './Shell'
+import type { StageKey } from './stages'
 
 /** 最後に描いた根の部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
-  props: null as (StageAppProps & { onProgressChange?: () => void }) | null,
+  props: null as
+    | (StageAppProps & {
+        onProgressChange?: () => void
+        onStageChange?: (stage: StageKey) => void
+        nextStage?: StageKey | null
+      })
+    | null,
   app: null as string | null,
   mounts: 0,
   fail: null as string | null,
@@ -714,6 +721,58 @@ describe('殻の画面', () => {
       act(() => stage.props?.onProgressChange?.())
       await screen.findByRole('link', { name: /^データの分析 \(古い\)$/ })
       expect(progress.urls).toHaveLength(15)
+    })
+
+    it('nextStage は今の段階より後で要らない段階を飛ばした最初の段階を渡し, 進みを読み直すと渡し直す', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      reply({
+        problem: ['done', ''],
+        data: ['done', ''],
+        model: ['skip', ''],
+        train: ['none', ''],
+        infer: ['none', ''],
+      })
+      mockProblems(projects)
+      window.history.replaceState(null, '', '/data')
+      await renderShell()
+      // モデルの作成・選定は要らないので学習・評価を渡す
+      await waitFor(() => expect(stage.props?.nextStage).toBe('train'))
+
+      // 学習・評価も要らなくなると推論
+      progress.replies['train'] = { status: 200, body: { state: 'skip', summary: '' } }
+      act(() => stage.props?.onProgressChange?.())
+      await waitFor(() => expect(stage.props?.nextStage).toBe('infer'))
+
+      // 推論の段階は後ろが無いので null
+      fireEvent.click(screen.getByRole('link', { name: /^推論/ }))
+      await waitForStage('ML-Provide')
+      expect(stage.props?.nextStage).toBeNull()
+    })
+
+    it('読めない段階は要るものとして nextStage にし, 問題を選んでいないときも後ろの段階を渡す', async () => {
+      mockProblems(projects)
+      await renderShell()
+      expect(stage.props?.nextStage).toBe('data')
+    })
+
+    it('onStageChange で段階の並びを押したときと同じに移り, 選んだ問題を保つ', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      mockProblems(projects)
+      await renderShell()
+      await screen.findByRole('option', { name: '需要' })
+      const mounts = stage.mounts
+      const length = window.history.length
+      act(() => stage.props?.onStageChange?.('train'))
+      await waitForStage('ML-Dashboard')
+      expect(window.location.pathname).toBe('/train')
+      expect(window.history.length).toBe(length + 1)
+      expect(stage.props?.project).toBe('p1')
+      expect(screen.getByLabelText('問題')).toHaveValue('p1')
+      expect(stage.mounts).toBe(mounts + 1)
+      expect(screen.getByRole('link', { name: /^学習・評価/ })).toHaveAttribute(
+        'aria-current',
+        'step',
+      )
     })
   })
 })
