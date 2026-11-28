@@ -13,6 +13,8 @@ export interface ProjectItem {
 export interface Projects {
   /** 一覧 (読み込む前は空. 読めなかったときは前に読めた一覧) */
   items: ProjectItem[]
+  /** 一覧を読めたことがあるか (読む前と読めないままの間は false) */
+  loaded: boolean
   /** 読めなかったときの文 (読めたら null) */
   error: string | null
   /** 一覧を読み直す */
@@ -46,6 +48,7 @@ function toItems(body: unknown): ProjectItem[] {
 export function useProjects(): Projects {
   const [items, setItems] = useState<ProjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [listed, setListed] = useState(false)
   // 読み直すたびに増やす (増えたら読む)
   const [version, setVersion] = useState(0)
   // 最後に頼んだ読み直しの番号 (読み直しを頼んだ相手に番号を渡すため)
@@ -67,6 +70,7 @@ export function useProjects(): Projects {
         const loaded = toItems(await response.json())
         if (controller.signal.aborted) return
         setItems(loaded)
+        setListed(true)
         setError(null)
         settle(loaded)
       })
@@ -92,7 +96,7 @@ export function useProjects(): Projects {
     [reload],
   )
 
-  return { items, error, reload, reloadThen }
+  return { items, loaded: listed, error, reload, reloadThen }
 }
 
 /**

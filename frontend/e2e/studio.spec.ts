@@ -801,3 +801,37 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
 
   expect(errors).toEqual([])
 })
+
+// 見本の問題を選ぶと, 段階の並びに段階の進みの印が出る (R13)
+test('見本の問題を選ぶと, 段階の並びに進みの印と次にする段階が出る', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem$/)
+  const stages = page.getByRole('navigation', { name: '段階' })
+
+  // 問題を選んでいないときは印を出さず, 選ぶと進みが出ると書く
+  await expect(stages.getByText('問題を選ぶと進みが出ます')).toBeVisible()
+  await expect(stages.locator('a[data-state]')).toHaveCount(0)
+
+  // 見本を開く (殻の欄で選ばれる) と, 5 つの段階に印が付く
+  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+$/)
+  await expect(stages.getByText('問題を選ぶと進みが出ます')).toHaveCount(0)
+  await expect(stages.locator('a[data-state]')).toHaveCount(5)
+
+  // 印は名前の文字で読め (色だけにしない), 次にする段階は 1 つだけ
+  const states = ['要らない', '前提が足りない', '動いている', '古い', 'ある', 'まだ無い']
+  const marked = new RegExp(`\\((${states.join('|')})(, 次にする段階)?\\)$`)
+  for (const name of STAGE_NAMES)
+    await expect(stages.getByRole('link', { name: new RegExp(`^${name} `) })).toHaveText(marked)
+  await expect(stages.locator('a[data-next="true"]')).toHaveCount(1)
+  await expect(stages.locator('a[data-next="true"]')).toHaveText(/まだ無い, 次にする段階/)
+
+  // 段階を移っても印は読み直されて残る
+  await stages.getByRole('link', { name: /^データの分析 / }).click()
+  await expect(page).toHaveURL(/\/data$/)
+  await expect(stages.locator('a[data-state]')).toHaveCount(5)
+  expect(errors).toEqual([])
+})
