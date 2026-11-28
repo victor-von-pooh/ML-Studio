@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { Shell } from './Shell'
@@ -34,13 +35,13 @@ const mockStageApp = vi.hoisted(() => async (app: string) => {
           <p>
             {app} project: {props.project ?? '(none)'}
           </p>
-          <button type="button" onClick={() => props.onProjectChange('p2')}>
+          <button type="button" onClick={() => props.onProjectChange('222222222222')}>
             部品の中で開く
           </button>
-          <button type="button" onClick={() => props.onProjectChange('p3')}>
+          <button type="button" onClick={() => props.onProjectChange('333333333333')}>
             部品の中で作る
           </button>
-          <button type="button" onClick={() => props.onProjectChange('ghost')}>
+          <button type="button" onClick={() => props.onProjectChange('ffffffffffff')}>
             一覧に無いものを開く
           </button>
           <button type="button" onClick={() => props.onProjectChange(null)}>
@@ -166,10 +167,10 @@ describe('殻の画面', () => {
   })
 
   it('モデルの作成・選定を押すと, 選んだ問題を引き継いで ML-CreateArchitecture の根の部品を出す', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
     fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
@@ -183,22 +184,22 @@ describe('殻の画面', () => {
     expect(stage.props).toMatchObject({
       basename: '/model',
       apiBase: '/api/model',
-      project: 'p1',
+      project: '111111111111',
       embedded: true,
     })
 
     // 部品の onProjectChange で殻の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
   })
 
   it('学習・評価を押すと, 選んだ問題を引き継いで ML-Dashboard の根の部品を出す', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
     fireEvent.click(screen.getByRole('link', { name: '学習・評価' }))
@@ -208,22 +209,22 @@ describe('殻の画面', () => {
     expect(stage.props).toMatchObject({
       basename: '/train',
       apiBase: '/api/train',
-      project: 'p1',
+      project: '111111111111',
       embedded: true,
     })
 
     // 部品の onProjectChange で殻の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
   })
 
   it('データの分析を押すと, 選んだ問題を引き継いで ML-Fathom の根の部品を出す', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
     expect(stage.app).toBe('ML-Pathfinder')
@@ -240,15 +241,15 @@ describe('殻の画面', () => {
     expect(stage.props).toMatchObject({
       basename: '/data',
       apiBase: '/api/data',
-      project: 'p1',
+      project: '111111111111',
       embedded: true,
     })
 
     // 部品の onProjectChange で殻の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
 
     // 戻ると問題の設定の段階を作り直す
     act(() => {
@@ -278,10 +279,10 @@ describe('殻の画面', () => {
   })
 
   it('推論を押すと, 選んだ問題を引き継いで ML-Provide の根の部品を出す', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
     fireEvent.click(screen.getByRole('link', { name: '推論' }))
@@ -291,15 +292,15 @@ describe('殻の画面', () => {
     expect(stage.props).toMatchObject({
       basename: '/infer',
       apiBase: '/api/infer',
-      project: 'p1',
+      project: '111111111111',
       embedded: true,
     })
 
     // 部品の onProjectChange で殻の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
   })
 
   it('/infer の下で開くと, 推論の段階から始める', async () => {
@@ -324,15 +325,15 @@ describe('殻の画面', () => {
 
   it('問題の欄で選ぶと部品に渡し, localStorage に残す', async () => {
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
     const select = screen.getByLabelText('問題')
     await screen.findByRole('option', { name: '解約' })
-    fireEvent.change(select, { target: { value: 'p2' } })
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    fireEvent.change(select, { target: { value: '222222222222' } })
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
 
     // 選んでいない形に戻す
     fireEvent.change(select, { target: { value: '' } })
@@ -341,24 +342,24 @@ describe('殻の画面', () => {
   })
 
   it('残した選びで始め, 部品の onProjectChange で殻の選びを替える', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     mockProblems([
-      { id: 'p1', name: '需要' },
-      { id: 'p2', name: '解約' },
+      { id: '111111111111', name: '需要' },
+      { id: '222222222222', name: '解約' },
     ])
     await renderShell()
-    expect(stage.props?.project).toBe('p1')
+    expect(stage.props?.project).toBe('111111111111')
     await screen.findByRole('option', { name: '解約' })
 
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
-    expect(stage.props?.project).toBe('p2')
-    expect(screen.getByLabelText('問題')).toHaveValue('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(screen.getByLabelText('問題')).toHaveValue('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
   })
 
   it('部品が知らせた値が一覧に無いときは, 一覧を読み直しても無ければ採らずに今の値を保つ', async () => {
-    localStorage.setItem('studio-project', 'p1')
-    const fetchMock = mockProblems([{ id: 'p1', name: '需要' }])
+    localStorage.setItem('studio-project', '111111111111')
+    const fetchMock = mockProblems([{ id: '111111111111', name: '需要' }])
     await renderShell()
     await screen.findByRole('option', { name: '需要' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -366,19 +367,19 @@ describe('殻の画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '一覧に無いものを開く' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(stage.props?.project).toBe('p1')
-    expect(screen.getByLabelText('問題')).toHaveValue('p1')
-    expect(localStorage.getItem('studio-project')).toBe('p1')
-    expect(screen.queryByRole('option', { name: /ghost/ })).toBeNull()
+    expect(stage.props?.project).toBe('111111111111')
+    expect(screen.getByLabelText('問題')).toHaveValue('111111111111')
+    expect(localStorage.getItem('studio-project')).toBe('111111111111')
+    expect(screen.queryByRole('option', { name: /ffffffffffff/ })).toBeNull()
   })
 
   it('部品が新しく作った問題は, 一覧の読み直しより先に知らせが届いても, 読み直した後で採る', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     const fetchMock = mockProblems(
-      [{ id: 'p1', name: '需要' }],
+      [{ id: '111111111111', name: '需要' }],
       [
-        { id: 'p1', name: '需要' },
-        { id: 'p3', name: '新しい問題' },
+        { id: '111111111111', name: '需要' },
+        { id: '333333333333', name: '新しい問題' },
       ],
     )
     await renderShell()
@@ -386,17 +387,17 @@ describe('殻の画面', () => {
 
     // 一覧が変わった知らせより先に, 作った問題を開いた知らせが届く
     fireEvent.click(screen.getByRole('button', { name: '部品の中で作る' }))
-    expect(stage.props?.project).toBe('p1')
+    expect(stage.props?.project).toBe('111111111111')
     fireEvent.click(screen.getByRole('button', { name: '一覧が変わった' }))
-    await waitFor(() => expect(stage.props?.project).toBe('p3'))
-    expect(screen.getByLabelText('問題')).toHaveValue('p3')
-    expect(localStorage.getItem('studio-project')).toBe('p3')
+    await waitFor(() => expect(stage.props?.project).toBe('333333333333'))
+    expect(screen.getByLabelText('問題')).toHaveValue('333333333333')
+    expect(localStorage.getItem('studio-project')).toBe('333333333333')
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('部品が知らせた null (消した問題) は採る', async () => {
-    localStorage.setItem('studio-project', 'p1')
-    mockProblems([{ id: 'p1', name: '需要' }])
+    localStorage.setItem('studio-project', '111111111111')
+    mockProblems([{ id: '111111111111', name: '需要' }])
     await renderShell()
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で消す' }))
@@ -406,17 +407,17 @@ describe('殻の画面', () => {
   })
 
   it('一覧の読み直しの間に別の選びが入ったら, 前の知らせを採らない', async () => {
-    localStorage.setItem('studio-project', 'p1')
+    localStorage.setItem('studio-project', '111111111111')
     // 2 度目の読み直し (知らせを確かめる読み直し) の応答を止めておく
     const lists = [
       [
-        { id: 'p1', name: '需要' },
-        { id: 'p2', name: '解約' },
+        { id: '111111111111', name: '需要' },
+        { id: '222222222222', name: '解約' },
       ],
       [
-        { id: 'p1', name: '需要' },
-        { id: 'p2', name: '解約' },
-        { id: 'p3', name: '新しい問題' },
+        { id: '111111111111', name: '需要' },
+        { id: '222222222222', name: '解約' },
+        { id: '333333333333', name: '新しい問題' },
       ],
     ]
     let release = () => {}
@@ -435,20 +436,20 @@ describe('殻の画面', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '部品の中で作る' }))
     await waitFor(() => expect(calls).toBe(2))
-    fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p2' } })
-    expect(stage.props?.project).toBe('p2')
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
+    expect(stage.props?.project).toBe('222222222222')
 
     await act(async () => {
       release()
       await held
     })
     await screen.findByRole('option', { name: '新しい問題' })
-    expect(stage.props?.project).toBe('p2')
-    expect(localStorage.getItem('studio-project')).toBe('p2')
+    expect(stage.props?.project).toBe('222222222222')
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
   })
 
   it('部品の onProjectsChange で一覧を読み直す', async () => {
-    const fetchMock = mockProblems([], [{ id: 'p3', name: '新しい問題' }])
+    const fetchMock = mockProblems([], [{ id: '333333333333', name: '新しい問題' }])
     await renderShell()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByRole('button', { name: '一覧が変わった' }))
@@ -463,7 +464,7 @@ describe('殻の画面', () => {
 
   it('段階を押し直すと履歴を増やさずに頭に戻して部品を作り直す', async () => {
     mockProblems([])
-    window.history.replaceState(null, '', '/problem/problems/p1')
+    window.history.replaceState(null, '', '/problem/problems/111111111111')
     await renderShell()
     const mounts = stage.mounts
     const length = window.history.length
@@ -484,7 +485,7 @@ describe('殻の画面', () => {
 
     // 段階の中の経路 (部品のルーターが読む)
     act(() => {
-      window.history.pushState(null, '', '/problem/problems/p1')
+      window.history.pushState(null, '', '/problem/problems/111111111111')
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
     expect(stage.mounts).toBe(mounts)
@@ -499,11 +500,13 @@ describe('殻の画面', () => {
   })
 
   it('一覧に無い選びも欄に出す', async () => {
-    localStorage.setItem('studio-project', 'gone')
-    mockProblems([{ id: 'p1', name: '需要' }])
+    localStorage.setItem('studio-project', 'eeeeeeeeeeee')
+    mockProblems([{ id: '111111111111', name: '需要' }])
     await renderShell()
-    expect(await screen.findByRole('option', { name: 'gone (一覧に無い)' })).toBeInTheDocument()
-    expect(screen.getByLabelText('問題')).toHaveValue('gone')
+    expect(
+      await screen.findByRole('option', { name: 'eeeeeeeeeeee (一覧に無い)' }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('問題')).toHaveValue('eeeeeeeeeeee')
   })
 
   it('段階の画面を読む間は, 殻の帯を出したまま段階の場所に読み込み中と出す', async () => {
@@ -572,10 +575,10 @@ describe('殻の画面', () => {
       for (const [key, [state, summary]] of Object.entries(states))
         progress.replies[key] = { status: 200, body: { state, summary, back: null } }
     }
-    const projects = [{ id: 'p1', name: '需要' }]
+    const projects = [{ id: '111111111111', name: '需要' }]
 
     it('状態ごとの印を名前に含め, 短い文を結ぶ', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', '問題を仕上げました'],
         data: ['stale', '問題の答えが変わりました'],
@@ -592,11 +595,11 @@ describe('殻の画面', () => {
       expect(await link(/^モデルの作成・選定 \(前提が足りない\)$/)).toBeInTheDocument()
       expect(await link(/^学習・評価 \(動いている\)$/)).toBeInTheDocument()
       expect(await link(/^推論 \(まだ無い, 次にする段階\)$/)).toBeInTheDocument()
-      expect(progress.urls).toContain('/api/data/progress?problem=p1')
+      expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
     it('要らない段階は薄く出し, 次にする段階に選ばず押せる', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', ''],
         data: ['done', ''],
@@ -610,7 +613,7 @@ describe('殻の画面', () => {
       expect(skip).toHaveAttribute('data-state', 'skip')
       expect(skip).toHaveClass('text-ink-3')
       expect(skip).not.toHaveAttribute('data-next')
-      expect(skip).toHaveAttribute('href', '/model')
+      expect(skip).toHaveAttribute('href', '/model?project=111111111111')
       // 最初の「まだ無い」は学習・評価で, 次の推論は選ばない
       expect(
         await screen.findByRole('link', { name: /^学習・評価 \(まだ無い, 次にする段階\)$/ }),
@@ -621,7 +624,7 @@ describe('殻の画面', () => {
     })
 
     it('404 と 422 の段階と形の合わない応答の段階は印を出さない', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       progress.replies = {
         problem: { status: 200, body: { state: 'done', summary: '', back: null } },
         data: { status: 422, body: { detail: '読めません' } },
@@ -650,7 +653,7 @@ describe('殻の画面', () => {
     })
 
     it('一覧を読めないときは, 選んだ問題があっても進みを読まず印を出さない', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       reply({ problem: ['done', ''] })
       stubFetch(async () => new Response('{}', { status: 401 }))
       await renderShell()
@@ -661,7 +664,7 @@ describe('殻の画面', () => {
     })
 
     it('5xx と通信の失敗の段階だけ印を出さず, 他の段階の印は残る', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       reply({ problem: ['done', ''], infer: ['none', ''] })
       progress.replies['data'] = { status: 500, body: { detail: 'error' } }
       progress.replies['model'] = { status: 0, body: null }
@@ -676,27 +679,27 @@ describe('殻の画面', () => {
     })
 
     it('遅れて返った前の問題の進みは, 選び直した後の問題の印にしない', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       let release = () => {}
-      progress.hold['p1'] = new Promise<void>((resolve) => {
+      progress.hold['111111111111'] = new Promise<void>((resolve) => {
         release = resolve
       })
       reply({ problem: ['done', ''] })
       mockProblems([
-        { id: 'p1', name: '需要' },
-        { id: 'p2', name: '解約' },
+        { id: '111111111111', name: '需要' },
+        { id: '222222222222', name: '解約' },
       ])
       await renderShell()
       await screen.findByRole('option', { name: '解約' })
       await waitFor(() => expect(progress.urls.length).toBeGreaterThan(0))
       // 保留の間に問題 B を選ぶと, B の進みが出る
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
-      fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p2' } })
+      fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
       await screen.findByRole('link', { name: /^問題の設定 \(古い\)$/ })
       // 問題 A の応答を解放しても, A の印 (ある) は出ない
       await act(async () => {
         release()
-        await progress.hold['p1']
+        await progress.hold['111111111111']
       })
       expect(screen.getByRole('link', { name: /^問題の設定 \(古い\)$/ })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: /\(ある\)/ })).toBeNull()
@@ -708,7 +711,7 @@ describe('殻の画面', () => {
       await renderShell()
       await screen.findByRole('option', { name: '需要' })
       expect(progress.urls).toEqual([])
-      fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p1' } })
+      fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
       await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
       expect(screen.queryByText(/問題を選ぶと進みが出/)).toBeNull()
       expect(progress.urls).toHaveLength(5)
@@ -724,7 +727,7 @@ describe('殻の画面', () => {
     })
 
     it('nextStage は今の段階より後で要らない段階を飛ばした最初の段階を渡し, 進みを読み直すと渡し直す', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', ''],
         data: ['done', ''],
@@ -756,7 +759,7 @@ describe('殻の画面', () => {
     })
 
     it('onStageChange で段階の並びを押したときと同じに移り, 選んだ問題を保つ', async () => {
-      localStorage.setItem('studio-project', 'p1')
+      localStorage.setItem('studio-project', '111111111111')
       mockProblems(projects)
       await renderShell()
       await screen.findByRole('option', { name: '需要' })
@@ -766,13 +769,224 @@ describe('殻の画面', () => {
       await waitForStage('ML-Dashboard')
       expect(window.location.pathname).toBe('/train')
       expect(window.history.length).toBe(length + 1)
-      expect(stage.props?.project).toBe('p1')
-      expect(screen.getByLabelText('問題')).toHaveValue('p1')
+      expect(stage.props?.project).toBe('111111111111')
+      expect(screen.getByLabelText('問題')).toHaveValue('111111111111')
       expect(stage.mounts).toBe(mounts + 1)
       expect(screen.getByRole('link', { name: /^学習・評価/ })).toHaveAttribute(
         'aria-current',
         'step',
       )
     })
+  })
+})
+
+describe('選んだ問題の URL', () => {
+  const lists = [
+    { id: '111111111111', name: '需要' },
+    { id: '222222222222', name: '解約' },
+  ]
+
+  it('URL の問題を localStorage より先にし, localStorage に残す', async () => {
+    localStorage.setItem('studio-project', '111111111111')
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data?project=222222222222')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/data?project=222222222222')
+    expect(stage.app).toBe('ML-Fathom')
+    expect(stage.props).toMatchObject({
+      basename: '/data',
+      apiBase: '/api/data',
+      project: '222222222222',
+    })
+    expect(localStorage.getItem('studio-project')).toBe('222222222222')
+    expect(screen.getByLabelText('問題')).toHaveValue('222222222222')
+  })
+
+  it('古い URL (/<段階>) は localStorage の問題を足した URL に置き換え, 他の部分を残す', async () => {
+    localStorage.setItem('studio-project', '111111111111')
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train/projects/x?a=1#h')
+    const length = window.history.length
+    await renderShell()
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/train/projects/x?a=1&project=111111111111#h',
+    )
+    expect(window.history.length).toBe(length)
+    expect(stage.props).toMatchObject({ basename: '/train', project: '111111111111' })
+  })
+
+  it('URL にも localStorage にも問題が無ければ選んでいない', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/data')
+    expect(stage.props).toMatchObject({ basename: '/data', project: null })
+  })
+
+  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (部品は作り直さない)', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data/sources/s1?project=111111111111')
+    await renderShell()
+    await screen.findByRole('option', { name: '解約' })
+    const mounts = stage.mounts
+    const length = window.history.length
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
+    expect(window.location.pathname + window.location.search).toBe(
+      '/data/sources/s1?project=222222222222',
+    )
+    expect(window.history.length).toBe(length + 1)
+    expect(stage.props).toMatchObject({ basename: '/data', project: '222222222222' })
+
+    act(() => {
+      window.history.back()
+    })
+    await waitFor(() => expect(stage.props?.project).toBe('111111111111'))
+    expect(window.location.search).toBe('?project=111111111111')
+    expect(screen.getByLabelText('問題')).toHaveValue('111111111111')
+    expect(localStorage.getItem('studio-project')).toBe('111111111111')
+
+    act(() => {
+      window.history.forward()
+    })
+    await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
+    expect(window.location.search).toBe('?project=222222222222')
+    expect(stage.mounts).toBe(mounts)
+
+    // 選んでいないに戻すと, URL から問題が外れる
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })
+    expect(window.location.pathname + window.location.search).toBe('/data/sources/s1')
+    expect(stage.props?.project).toBeNull()
+    expect(localStorage.getItem('studio-project')).toBeNull()
+  })
+
+  it('部品が知らせた問題は履歴を置き換え, 段階の中の経路を残す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/problem/problems/111111111111?project=111111111111')
+    await renderShell()
+    await screen.findByRole('option', { name: '解約' })
+    const length = window.history.length
+    fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
+    expect(window.location.pathname + window.location.search).toBe(
+      '/problem/problems/111111111111?project=222222222222',
+    )
+    expect(window.history.length).toBe(length)
+  })
+
+  it('部品のルーターが検索の引数を落とした移動にも, 今の問題を足し戻す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train?project=111111111111')
+    await renderShell()
+    window.history.pushState(null, '', '/train/jobs?x=1')
+    expect(window.location.pathname + window.location.search).toBe(
+      '/train/jobs?x=1&project=111111111111',
+    )
+    window.history.replaceState(null, '', '/train')
+    expect(window.location.search).toBe('?project=111111111111')
+    // 選んでいないときは足さない
+    fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })
+    window.history.pushState(null, '', '/train/jobs')
+    expect(window.location.search).toBe('')
+  })
+
+  it('段階を移っても問題を保ち, 同じ段階を押し直すと履歴を増やさず頭から作り直す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/problem/problems/x?project=222222222222')
+    await renderShell()
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    expect(window.location.pathname + window.location.search).toBe('/model?project=222222222222')
+    const length = window.history.length
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    expect(window.location.pathname + window.location.search).toBe('/model?project=222222222222')
+    expect(window.history.length).toBe(length)
+  })
+
+  it('一覧に無い問題の URL は欄に「一覧に無い」と出し, 進みは読まない', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/train?project=ffffffffffff')
+    await renderShell()
+    expect(stage.props?.project).toBe('ffffffffffff')
+    expect(
+      await screen.findByRole('option', { name: 'ffffffffffff (一覧に無い)' }),
+    ).toBeInTheDocument()
+    expect(progress.urls).toEqual([])
+  })
+
+  it('知らない頭は最初の段階に移し, URL の問題は残す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/unknown?project=222222222222')
+    await renderShell()
+    expect(window.location.pathname + window.location.search).toBe('/problem?project=222222222222')
+    expect(stage.props?.project).toBe('222222222222')
+  })
+
+  it('識別子の形でない値は URL から外し, 部品には null を渡す (他の引数は残す)', async () => {
+    localStorage.setItem('studio-project', '../x')
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/data?a=1&project=%2e%2e&b=2#h')
+    await renderShell()
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/data?a=1&b=2#h',
+    )
+    expect(stage.props?.project).toBeNull()
+  })
+
+  it('段階に合わない経路を直すときも, 他の引数と # を残す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', '/unknown?x=%20y&project=222222222222#h')
+    await renderShell()
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/problem?x=%20y&project=222222222222#h',
+    )
+  })
+})
+
+describe('履歴を包んで問題の引数を保つ', () => {
+  const id = '111111111111'
+  const lists = [{ id, name: '需要' }]
+
+  it('別の origin と // の URL は触らず, 元の関数に渡す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', `/train?project=${id}`)
+    await renderShell()
+    expect(() => window.history.pushState(null, '', '//evil.example/train')).toThrow()
+    expect(() => window.history.pushState(null, '', 'https://evil.example/train')).toThrow()
+    expect(window.location.pathname + window.location.search).toBe(`/train?project=${id}`)
+  })
+
+  it('相対の URL (引数だけ, # だけ) にも足し, 足さないものは書いたまま渡す', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', `/train/jobs?project=${id}`)
+    await renderShell()
+    window.history.pushState(null, '', '?x=1')
+    expect(window.location.pathname + window.location.search).toBe(`/train/jobs?x=1&project=${id}`)
+    window.history.pushState(null, '', '#h')
+    expect(window.location.search).toBe(`?x=1&project=${id}`)
+    expect(window.location.hash).toBe('#h')
+    // 他の引数の書き方は変えない
+    window.history.pushState(null, '', '/train?a=%20b&c=d+e')
+    expect(window.location.search).toBe(`?a=%20b&c=d+e&project=${id}`)
+  })
+
+  it('段階の頭以外への移動には足さない', async () => {
+    mockProblems(lists)
+    window.history.replaceState(null, '', `/train?project=${id}`)
+    await renderShell()
+    window.history.pushState(null, '', '/other?x=1')
+    expect(window.location.pathname + window.location.search).toBe('/other?x=1')
+  })
+
+  it('外すと包む前の関数に戻り, StrictMode の mount と cleanup の後も二重に包まない', async () => {
+    const before = window.history.pushState
+    mockProblems(lists)
+    window.history.replaceState(null, '', `/train?project=${id}`)
+    const view = render(
+      <StrictMode>
+        <Shell />
+      </StrictMode>,
+    )
+    await waitForStage()
+    expect(window.history.pushState).not.toBe(before)
+    view.unmount()
+    expect(window.history.pushState).toBe(before)
   })
 })

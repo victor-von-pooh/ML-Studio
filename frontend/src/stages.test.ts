@@ -1,5 +1,13 @@
 import { readStage } from './lib/location'
-import { STAGES, stageApiBase, stageBase, stageFromPath } from './stages'
+import {
+  STAGES,
+  projectFromSearch,
+  searchWithProject,
+  stageApiBase,
+  stageBase,
+  stageFromPath,
+  stageUrl,
+} from './stages'
 
 describe('段階の選び方', () => {
   it('経路の最初の区切りで, 殻に載っている段階を選ぶ', () => {
@@ -45,5 +53,32 @@ describe('段階の選び方', () => {
     window.history.replaceState(null, '', '/problem/problems/abc')
     expect(readStage()).toBe('problem')
     expect(window.location.pathname).toBe('/problem/problems/abc')
+  })
+})
+
+describe('検索の引数の問題', () => {
+  it('問題を読み, 他の引数を残して入れ替える', () => {
+    expect(projectFromSearch('?project=111111111111&a=1')).toBe('111111111111')
+    expect(projectFromSearch('?a=1')).toBeNull()
+    expect(projectFromSearch('?project=')).toBeNull()
+    expect(searchWithProject('?a=1', '111111111111')).toBe('?a=1&project=111111111111')
+    expect(searchWithProject('?project=111111111111&a=1', '222222222222')).toBe(
+      '?project=222222222222&a=1',
+    )
+    expect(searchWithProject('?project=111111111111', null)).toBe('')
+    // 識別子の形でない値は読まない
+    expect(projectFromSearch('?project=..')).toBeNull()
+    expect(projectFromSearch('?project=ABCDEF012345')).toBeNull()
+    // 他の引数の書き方は変えず, project の組だけを替える
+    expect(searchWithProject('?a=%20b&project=111111111111&c=d+e', '222222222222')).toBe(
+      '?a=%20b&project=222222222222&c=d+e',
+    )
+    expect(searchWithProject('?a=%20b&project=111111111111&c=d+e', null)).toBe('?a=%20b&c=d+e')
+  })
+
+  it('段階の頭の URL に問題を入れる (頭の経路は変えない)', () => {
+    expect(stageUrl('train', '111111111111')).toBe('/train?project=111111111111')
+    expect(stageUrl('train', null)).toBe('/train')
+    expect(stageBase('train')).toBe('/train')
   })
 })

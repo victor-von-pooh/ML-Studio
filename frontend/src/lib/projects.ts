@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { stageApiBase } from '../stages'
-import { PROJECT_KEY, readStorage, writeStorage } from './storage'
+import type { ProjectChange } from './location'
 
 /** 問題の欄の 1 つ (問題の識別子と名前) */
 export interface ProjectItem {
@@ -100,18 +100,22 @@ export function useProjects(): Projects {
 }
 
 /**
- * 殻で選んだ問題と, 選びを替える関数 (localStorage の `studio-project` に残す)
+ * 殻で選んだ問題 (URL の検索の引数が持つ) と, 選びを替える関数
  *
- * 部品の `onProjectChange` で受けた値は一覧にあるか null のときだけ採る. 一覧に無いときは
- * 一覧を読み直し, 読み直しても無ければ選びを替えない (殻の project は替わらず, 部品には知らせが届かない)
+ * 欄で選んだときは履歴を増やして段階の頭を開く. 部品の `onProjectChange` で受けた値は一覧に
+ * あるか null のときだけ採り, 履歴を置き換えて段階の中の経路を残す. 一覧に無いときは一覧を
+ * 読み直し, 読み直しても無ければ選びを替えない (殻の project は替わらず, 部品には知らせが届かない)
  *
  * @param projects - 問題の一覧
+ * @param project - URL の検索の引数で選んだ問題
+ * @param change - URL の問題を替える関数
  * @returns 選んだ問題, 欄で選んだときの関数, 部品が知らせたときの関数
  */
 export function useSelectedProject(
   projects: Projects,
+  project: string | null,
+  change: ProjectChange,
 ): [string | null, (project: string | null) => void, (project: string | null) => void] {
-  const [project, setProject] = useState<string | null>(() => readStorage(PROJECT_KEY) || null)
   // 選びを頼んだ回数 (読み直しの間に別の選びが入ったら, 前の知らせを採らないため)
   const asked = useRef(0)
   // 部品の知らせを確かめる一覧 (知らせる関数を替えずに今の一覧を読むため)
@@ -121,17 +125,12 @@ export function useSelectedProject(
   }, [projects.items])
   const { reloadThen } = projects
 
-  const store = useCallback((next: string | null) => {
-    writeStorage(PROJECT_KEY, next)
-    setProject(next)
-  }, [])
-
   const select = useCallback(
     (next: string | null) => {
       asked.current += 1
-      store(next)
+      change(next, 'push')
     },
-    [store],
+    [change],
   )
 
   const accept = useCallback(
@@ -139,16 +138,16 @@ export function useSelectedProject(
       asked.current += 1
       const has = (items: ProjectItem[]) => items.some((item) => item.id === next)
       if (next === null || has(known.current)) {
-        store(next)
+        change(next, 'replace')
         return
       }
       // 新しく作った問題は一覧の読み直しより先に知らせが届きうるので, 読み直して確かめる
       const ticket = asked.current
       reloadThen((items) => {
-        if (ticket === asked.current && items !== null && has(items)) store(next)
+        if (ticket === asked.current && items !== null && has(items)) change(next, 'replace')
       })
     },
-    [store, reloadThen],
+    [change, reloadThen],
   )
 
   return [project, select, accept]

@@ -13,7 +13,7 @@ import {
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useTheme } from './lib/theme'
-import { STAGES, stageApiBase, stageBase, type StageKey } from './stages'
+import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
 
 /** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, 殻の型にアプリ側と
@@ -138,12 +138,14 @@ function ProjectSelect({
 /** 段階の並び */
 function StageNav({
   stage,
+  project,
   progress,
   next,
   hasProject,
   onGo,
 }: {
   stage: StageKey
+  project: string | null
   progress: ProgressMap
   next: StageKey | null
   hasProject: boolean
@@ -178,7 +180,7 @@ function StageNav({
                 </span>
               )}
               <a
-                href={stageBase(item.key)}
+                href={stageUrl(item.key, project)}
                 onClick={click(item.key)}
                 aria-current={item.key === stage ? 'step' : undefined}
                 aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
@@ -209,9 +211,13 @@ function StageNav({
  * その下に経路の頭で選んだ段階の根の部品を置く
  */
 export function Shell() {
-  const [location, go] = useStageLocation()
+  const [location, go, changeProject] = useStageLocation()
   const projects = useProjects()
-  const [project, selectProject, acceptProject] = useSelectedProject(projects)
+  const [project, selectProject, acceptProject] = useSelectedProject(
+    projects,
+    location.project,
+    changeProject,
+  )
   const [theme, toggleTheme] = useTheme()
   const StageApp = STAGE_APPS[location.stage]
   // 一覧を読めるまでと, 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは,
@@ -242,6 +248,7 @@ export function Shell() {
         />
         <StageNav
           stage={location.stage}
+          project={project}
           progress={progress}
           next={next}
           hasProject={listed}
