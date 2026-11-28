@@ -5,7 +5,7 @@ import { Shell } from './Shell'
 
 /** 最後に描いた根の部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
-  props: null as StageAppProps | null,
+  props: null as (StageAppProps & { onProgressChange?: () => void }) | null,
   app: null as string | null,
   mounts: 0,
   fail: null as string | null,
@@ -17,7 +17,7 @@ const mockStageApp = vi.hoisted(() => async (app: string) => {
   return {
     StageApp: (props: StageAppProps) => {
       if (stage.fail === app) throw new Error(`${app} の画面の誤り`)
-      stage.props = props
+      stage.props = props as typeof stage.props
       stage.app = app
       useEffect(() => {
         stage.mounts += 1
@@ -54,14 +54,34 @@ vi.mock('ml-createarchitecture-frontend', () => mockStageApp('ML-CreateArchitect
 vi.mock('ml-dashboard-frontend', () => mockStageApp('ML-Dashboard'))
 vi.mock('ml-provide-frontend', () => mockStageApp('ML-Provide'))
 
+/** 段階の進みの API の応答 (段階の鍵ごと. 無い段階は 404). 呼んだ URL も覚える */
+const progress = vi.hoisted(() => ({
+  replies: {} as Record<string, { status: number; body: unknown }>,
+  urls: [] as string[],
+}))
+
+/** 進みの API は段階ごとの応答を返し, それ以外は一覧の応答 (list) に回す fetch を作る */
+function stubFetch(list: () => Promise<Response>) {
+  const listMock = vi.fn(list)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (!input.includes('/progress?')) return listMock()
+      progress.urls.push(input)
+      const key = input.split('/')[2] ?? ''
+      const reply = progress.replies[key] ?? { status: 404, body: { detail: 'Not Found' } }
+      return new Response(JSON.stringify(reply.body), { status: reply.status })
+    }),
+  )
+  return listMock
+}
+
 /** 一覧の API の応答 (呼ばれるたびに次の一覧を返す) */
 function mockProblems(...lists: { id: string; name: string }[][]) {
-  const fetchMock = vi.fn(async () => {
+  return stubFetch(async () => {
     const body = lists.length > 1 ? lists.shift() : lists[0]
     return new Response(JSON.stringify(body), { status: 200 })
   })
-  vi.stubGlobal('fetch', fetchMock)
-  return fetchMock
 }
 
 beforeEach(() => {
@@ -69,6 +89,8 @@ beforeEach(() => {
   stage.app = null
   stage.mounts = 0
   stage.fail = null
+  progress.replies = {}
+  progress.urls = []
   localStorage.clear()
   document.documentElement.classList.remove('dark')
   window.history.replaceState(null, '', '/')
@@ -387,15 +409,12 @@ describe('殻の画面', () => {
       release = resolve
     })
     let calls = 0
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        calls += 1
-        const body = lists[Math.min(calls, 2) - 1]
-        if (calls === 2) await held
-        return new Response(JSON.stringify(body), { status: 200 })
-      }),
-    )
+    stubFetch(async () => {
+      calls += 1
+      const body = lists[Math.min(calls, 2) - 1]
+      if (calls === 2) await held
+      return new Response(JSON.stringify(body), { status: 200 })
+    })
     await renderShell()
     await screen.findByRole('option', { name: '解約' })
 
@@ -422,10 +441,7 @@ describe('殻の画面', () => {
   })
 
   it('一覧を読めないときは欄に知らせる', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('{}', { status: 401 })),
-    )
+    stubFetch(async () => new Response('{}', { status: 401 }))
     await renderShell()
     expect(await screen.findByRole('alert')).toHaveTextContent('問題の一覧を読めません (401)')
   })
@@ -533,5 +549,111 @@ describe('殻の画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '明るい表示にする' }))
     expect(document.documentElement).not.toHaveClass('dark')
     expect(localStorage.getItem('theme')).toBe('light')
+  })
+
+  describe('段階の進みの印', () => {
+    /** 5 つの段階の応答を決める */
+    function reply(states: Record<string, [string, string]>) {
+      for (const [key, [state, summary]] of Object.entries(states))
+        progress.replies[key] = { status: 200, body: { state, summary, back: null } }
+    }
+    const projects = [{ id: 'p1', name: '需要' }]
+
+    it('状態ごとの印を名前に含め, 短い文を結ぶ', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      reply({
+        problem: ['done', '問題を仕上げました'],
+        data: ['stale', '問題の答えが変わりました'],
+        model: ['blocked', 'データセットがありません'],
+        train: ['running', '学習が動いています'],
+        infer: ['none', '一式がありません'],
+      })
+      mockProblems(projects)
+      await renderShell()
+      const link = (name: RegExp) => screen.findByRole('link', { name })
+      expect(await link(/^問題の設定 \(ある\)$/)).toBeInTheDocument()
+      const data = await link(/^データの分析 \(古い\)$/)
+      expect(data).toHaveAccessibleDescription('問題の答えが変わりました')
+      expect(await link(/^モデルの作成・選定 \(前提が足りない\)$/)).toBeInTheDocument()
+      expect(await link(/^学習・評価 \(動いている\)$/)).toBeInTheDocument()
+      expect(await link(/^推論 \(まだ無い, 次にする段階\)$/)).toBeInTheDocument()
+      expect(progress.urls).toContain('/api/data/progress?problem=p1')
+    })
+
+    it('要らない段階は薄く出し, 次にする段階に選ばず押せる', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      reply({
+        problem: ['done', ''],
+        data: ['done', ''],
+        model: ['skip', 'モデルの定義は要りません'],
+        train: ['none', ''],
+        infer: ['none', ''],
+      })
+      mockProblems(projects)
+      await renderShell()
+      const skip = await screen.findByRole('link', { name: /^モデルの作成・選定 \(要らない\)$/ })
+      expect(skip).toHaveAttribute('data-state', 'skip')
+      expect(skip).toHaveClass('text-ink-3')
+      expect(skip).not.toHaveAttribute('data-next')
+      expect(skip).toHaveAttribute('href', '/model')
+      // 最初の「まだ無い」は学習・評価で, 次の推論は選ばない
+      expect(
+        await screen.findByRole('link', { name: /^学習・評価 \(まだ無い, 次にする段階\)$/ }),
+      ).toHaveAttribute('data-next', 'true')
+      expect(screen.getByRole('link', { name: /^推論 \(まだ無い\)$/ })).not.toHaveAttribute(
+        'data-next',
+      )
+    })
+
+    it('404 と 422 の段階と形の合わない応答の段階は印を出さない', async () => {
+      localStorage.setItem('studio-project', 'p1')
+      progress.replies = {
+        problem: { status: 200, body: { state: 'done', summary: '', back: null } },
+        data: { status: 422, body: { detail: '読めません' } },
+        model: { status: 200, body: { state: 'unknown' } },
+      }
+      mockProblems(projects)
+      await renderShell()
+      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
+      expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
+      expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
+        'data-state',
+      )
+      expect(screen.getByRole('link', { name: '学習・評価' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '推論' })).toBeInTheDocument()
+    })
+
+    it('問題を選んでいないときと一覧に無い問題のときは, 読まずに案内を出す', async () => {
+      mockProblems(projects)
+      await renderShell()
+      expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument()
+      localStorage.clear()
+      expect(progress.urls).toEqual([])
+      // 一覧に無い問題を選ぶ
+      fireEvent.click(screen.getByRole('button', { name: '一覧に無いものを開く' }))
+      await waitFor(() => expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument())
+      expect(progress.urls).toEqual([])
+    })
+
+    it('問題を選んだとき, 段階を移ったとき, onProgressChange のときに読み直す', async () => {
+      reply({ problem: ['done', ''] })
+      mockProblems(projects)
+      await renderShell()
+      await screen.findByRole('option', { name: '需要' })
+      expect(progress.urls).toEqual([])
+      fireEvent.change(screen.getByLabelText('問題'), { target: { value: 'p1' } })
+      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
+      expect(screen.queryByText(/問題を選ぶと進みが出/)).toBeNull()
+      expect(progress.urls).toHaveLength(5)
+
+      fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
+      await waitForStage('ML-Fathom')
+      await waitFor(() => expect(progress.urls).toHaveLength(10))
+
+      progress.replies['data'] = { status: 200, body: { state: 'stale', summary: '' } }
+      act(() => stage.props?.onProgressChange?.())
+      await screen.findByRole('link', { name: /^データの分析 \(古い\)$/ })
+      expect(progress.urls).toHaveLength(15)
+    })
   })
 })

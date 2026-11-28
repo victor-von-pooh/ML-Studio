@@ -4,19 +4,23 @@ import { Component, Suspense, lazy } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import { useStageLocation } from './lib/location'
+import { STATE_LABELS, nextStageOf, useProgress, type ProgressMap } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useTheme } from './lib/theme'
 import { STAGES, stageApiBase, stageBase, type StageKey } from './stages'
+
+/** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口を加える) */
+type ShellStageProps = StageAppProps & { onProgressChange?: () => void }
 
 /** 選んでいないことを表す問題の欄の値 */
 const NONE = ''
 
 /** 段階の根の部品を読む (段階ごとに別のチャンクにして, 開いたときに読む) */
-const lazyStage = (load: () => Promise<{ StageApp: ComponentType<StageAppProps> }>) =>
+const lazyStage = (load: () => Promise<{ StageApp: ComponentType<ShellStageProps> }>) =>
   lazy(async () => ({ default: (await load()).StageApp }))
 
 /** 段階の根の部品 */
-const STAGE_APPS: Record<StageKey, ComponentType<StageAppProps>> = {
+const STAGE_APPS: Record<StageKey, ComponentType<ShellStageProps>> = {
   problem: lazyStage(() => import('ml-pathfinder-frontend')),
   data: lazyStage(() => import('ml-fathom-frontend')),
   model: lazyStage(() => import('ml-createarchitecture-frontend')),
@@ -120,7 +124,19 @@ function ProjectSelect({
 }
 
 /** 段階の並び */
-function StageNav({ stage, onGo }: { stage: StageKey; onGo: (stage: StageKey) => void }) {
+function StageNav({
+  stage,
+  progress,
+  next,
+  hasProject,
+  onGo,
+}: {
+  stage: StageKey
+  progress: ProgressMap
+  next: StageKey | null
+  hasProject: boolean
+  onGo: (stage: StageKey) => void
+}) {
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ殻が移る
   const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -129,30 +145,50 @@ function StageNav({ stage, onGo }: { stage: StageKey; onGo: (stage: StageKey) =>
     onGo(key)
   }
   return (
-    <nav aria-label="段階" className="min-w-0 overflow-x-auto">
+    <nav aria-label="段階" className="flex min-w-0 items-center gap-3 overflow-x-auto">
       <ol className="flex items-center gap-1 text-sm">
-        {STAGES.map((item, index) => (
-          <li key={item.key} className="flex shrink-0 items-center gap-1">
-            {index > 0 && (
-              <span aria-hidden className="text-ink-3">
-                →
-              </span>
-            )}
-            <a
-              href={stageBase(item.key)}
-              onClick={click(item.key)}
-              aria-current={item.key === stage ? 'step' : undefined}
-              className={
-                item.key === stage
-                  ? 'rounded-lg bg-accent-soft px-2 py-1 font-medium text-accent-text'
-                  : 'rounded-lg px-2 py-1 text-ink-2 hover:bg-surface-2'
-              }
-            >
-              {item.label}
-            </a>
-          </li>
-        ))}
+        {STAGES.map((item, index) => {
+          const mark = progress[item.key]
+          const isNext = item.key === next
+          // 印は色だけに頼らず, 状態の文字を名前に含める (次にする段階は文字も足す)
+          const markText = mark ? STATE_LABELS[mark.state] + (isNext ? ', 次にする段階' : '') : null
+          const color =
+            item.key === stage
+              ? 'bg-accent-soft font-medium text-accent-text'
+              : mark?.state === 'skip'
+                ? 'text-ink-3 hover:bg-surface-2'
+                : 'text-ink-2 hover:bg-surface-2'
+          return (
+            <li key={item.key} className="flex shrink-0 items-center gap-1">
+              {index > 0 && (
+                <span aria-hidden className="text-ink-3">
+                  →
+                </span>
+              )}
+              <a
+                href={stageBase(item.key)}
+                onClick={click(item.key)}
+                aria-current={item.key === stage ? 'step' : undefined}
+                aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
+                title={mark?.summary || undefined}
+                data-state={mark?.state}
+                data-next={isNext ? 'true' : undefined}
+                className={`rounded-lg px-2 py-1 ${color} ${isNext ? 'border-2 border-accent font-semibold' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+              >
+                {item.label}
+                {markText && ' '}
+                {markText && <span className="text-xs">({markText})</span>}
+              </a>
+              {mark?.summary && (
+                <span id={`stage-summary-${item.key}`} className="sr-only">
+                  {mark.summary}
+                </span>
+              )}
+            </li>
+          )
+        })}
       </ol>
+      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進みが出ます</p>}
     </nav>
   )
 }
@@ -167,6 +203,11 @@ export function Shell() {
   const [project, selectProject, acceptProject] = useSelectedProject(projects)
   const [theme, toggleTheme] = useTheme()
   const StageApp = STAGE_APPS[location.stage]
+  // 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは, 問題を選んでいない扱いにする
+  const listed =
+    project !== null && !(projects.loaded && !projects.items.some((item) => item.id === project))
+  const [progress, reloadProgress] = useProgress(listed ? project : null, location.key)
+  const next = nextStageOf(progress)
   return (
     <div className="flex h-full flex-col">
       <a
@@ -186,7 +227,13 @@ export function Shell() {
           project={project}
           onSelect={selectProject}
         />
-        <StageNav stage={location.stage} onGo={go} />
+        <StageNav
+          stage={location.stage}
+          progress={progress}
+          next={next}
+          hasProject={listed}
+          onGo={go}
+        />
         <button
           type="button"
           onClick={toggleTheme}
@@ -206,6 +253,7 @@ export function Shell() {
               project={project}
               onProjectChange={acceptProject}
               onProjectsChange={projects.reload}
+              onProgressChange={reloadProgress}
               embedded
             />
           </Suspense>
