@@ -8,7 +8,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 # スマホ用の API の頭と, この API の版と, 殻が持つ API の版の並び
 MOBILE_PREFIX = "/api/mobile/v1"
@@ -156,37 +157,14 @@ def check_mobile_host(name: str) -> None:
         )
 
 
+# 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
+# (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
+# BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES までで, 超える
+# ときは古い物を消す. 手元のプロセスの記憶を食い潰さないため)
 class FailureLimiter:
-    """
-    送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
-
-    FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を,
-    その後の BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES まで
-    で, 超えるときは古い物を消す (手元のプロセスの記憶を食い潰さないため)
-
-    Attributes
-    ----------
-    clock: Callable[[], float]
-        今の時刻 (秒) を返す処理
-    failures: dict[str, list[float]]
-        送り元ごとの窓の中の失敗の時刻
-    blocked: dict[str, float]
-        送り元ごとの止める終わりの時刻
-    """
-
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        """
-        空の表を作る関数
-
-        Parameters
-        ----------
-        clock: Callable[[], float] = time.monotonic
-            今の時刻 (秒) を返す処理
-
-        Returns
-        ----------
-        None
-        """
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        # 今の時刻 (秒) を返す処理, 送り元ごとの窓の中の失敗の時刻と止める
+        # 終わりの時刻
         self.clock = clock
         self.failures: dict[str, list[float]] = {}
         self.blocked: dict[str, float] = {}
@@ -270,8 +248,8 @@ class FailureLimiter:
             if until > now
         }
 
-        # 最後の失敗の古い順に, 新しい送り元の空きの分だけ消し, 止めだけで
-        # 埋まっていれば終わりの近い止めから消す
+        # 新しい送り元の空きの分の, 最後の失敗の古い送り元の削除と, 止め
+        # だけで埋まっている場合の終わりの近い止めの削除
         excess = len(self.failures) + len(self.blocked) - MAX_SOURCES + 1
         oldest = sorted(self.failures, key=lambda key: self.failures[key][-1])
         for source in oldest[:max(excess, 0)]:
@@ -301,6 +279,29 @@ def create_mobile_api(title: str, version: str) -> FastAPI:
         /api/mobile/v1 に載せる API
     """
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @api.exception_handler(404)
+    def not_found(request: Request, error: Exception) -> JSONResponse:
+        """
+        スマホ用の API の合わない経路に利用者向けの文で 404 を返す関数
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: Exception
+            経路が無い誤り
+
+        Returns
+        ----------
+        response: JSONResponse
+            殻が決めた文の 404
+        """
+        response = JSONResponse(
+            {"detail": "スマホ用の API が見つかりません"}, status_code=404
+        )
+
+        return response
 
     @api.get("/info")
     def info() -> dict[str, Any]:

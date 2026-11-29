@@ -1,6 +1,7 @@
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import pytest
 from fastapi import FastAPI
@@ -49,7 +50,7 @@ def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def build_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    mobile_token: str | None = MOBILE_TOKEN
+    mobile_token: Optional[str] = MOBILE_TOKEN
 ) -> FastAPI:
     """
     一時ディレクトリを置き場にした殻のアプリを作る関数
@@ -60,7 +61,7 @@ def build_app(
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         環境変数の差し替え
-    mobile_token: str | None = MOBILE_TOKEN
+    mobile_token: Optional[str] = MOBILE_TOKEN
         スマホ用のトークン, None の場合は --mobile 無しの起動
 
     Returns
@@ -77,29 +78,9 @@ def build_app(
     return app
 
 
+# テストで進める時刻のクラス (呼ぶと今の時刻 now を返す)
 class Clock:
-    """
-    テストで進める時刻のクラス
-
-    Attributes
-    ----------
-    now: float
-        今の時刻 (秒)
-    """
-
-    def __init__(self) -> None:
-        """
-        時刻を 0 にする関数
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        None
-        """
-        self.now = 0.0
+    now = 0.0
 
     def __call__(self) -> float:
         """
@@ -193,6 +174,11 @@ def test_mobile_token_scoped(
     path = "/api/mobile/v10/info"
     assert client.get(path, headers=shell_header).status_code == 404
     assert client.get(path, headers=mobile_header).status_code == 401
+
+    # 合わない経路は殻が決めた文の 404
+    response = client.get("/api/mobile/v1/x", headers=mobile_header)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "スマホ用の API が見つかりません"}
 
     # 空の区切りを含むパスはトークンが合っても 404
     for path in ("/api/mobile/v1//info", "/api/mobile/v1/x//info"):

@@ -213,7 +213,7 @@ def main() -> None:
     # 起動ごとのトークン付きの URL の表示
     # (全てのアドレスで待ち受ける場合も手元のブラウザで開ける URL)
     # 段階のアプリが起動を止める場合 (読めない自作の部品など) の理由の表示
-    # (--mobile-host の名前も受け付けるホスト名に足す)
+    # (--mobile-host の名前の受け付けるホスト名への追加)
     extra = [*args.allowed_host]
     if args.mobile_host is not None:
         extra.append(args.mobile_host)
