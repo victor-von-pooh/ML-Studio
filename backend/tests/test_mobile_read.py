@@ -10,6 +10,7 @@ from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 
 from ml_studio.mobile import (
     ALLOWED_CALLS,
+    MAX_CONCURRENT,
     STAGE_NAMES,
     StageClient,
     create_mobile_api,
@@ -170,6 +171,8 @@ def fake_stages(
     @apis["infer"].get("/results")
     async def results(bundle: str) -> Any:
         await guard("infer")
+        if bundle in state.get("fail_bundles", ()):
+            raise HTTPException(500, LEAK)
         return [
             item for item in state["results"] if item["bundle_id"] == bundle
         ]
@@ -336,7 +339,8 @@ def test_problems_stage_down() -> None:
     state["fail"] = ["problem"]
     response = Setup(state).get("/problems")
     assert response.status_code == 502
-    assert response.json() == {"detail": "問題の設定のアプリが答えられません"}
+    assert response.json() == {"detail": "問題の設定のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
     state["fail"] = []
     state["slow"] = ["problem"]
     response = Setup(state, timeout=0.2).get("/problems")
@@ -459,12 +463,13 @@ def test_curve_empty_and_errors() -> None:
     # ジョブが無い (段階の文を出さない) と, 段階が落ちた場合
     response = Setup(make_state()).get("/jobs/nothing/curve")
     assert response.status_code == 404
-    assert response.json() == {"detail": "ジョブが見つかりません"}
+    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
     state = make_state()
     state["fail"] = ["train"]
     response = Setup(state).get("/jobs/job-new/curve")
     assert response.status_code == 502
-    assert response.json() == {"detail": "学習・評価のアプリが答えられません"}
+    assert response.json() == {"detail": "学習・評価のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
 
 
 def test_results() -> None:
@@ -487,11 +492,11 @@ def test_results() -> None:
     # b-2 は problem_ids だけで合い, b-3 は他の問題で, b/4 は識別子が悪い
     assert [item["id"] for item in items] == ["r-2", "r-1"]
     assert items[0] == {
-        "id": "r-2", "bundle": "表の一式",
+        "id": "r-2", "bundle": "表の一式", "kind": "table",
         "created_at": "2026-11-02T10:00:00+09:00", "brief": None
     }
     assert items[1] == {
-        "id": "r-1", "bundle": "写真の一式",
+        "id": "r-1", "bundle": "写真の一式", "kind": "image",
         "created_at": "2026-11-01T10:00:00+09:00",
         "brief": {
             "decided": "決めた", "verdict": "reliable",
@@ -508,7 +513,8 @@ def test_results() -> None:
     state["fail"] = ["infer"]
     response = Setup(state).get(f"/problems/{PROBLEM}/results")
     assert response.status_code == 502
-    assert response.json() == {"detail": "推論のアプリが答えられません"}
+    assert response.json() == {"detail": "推論のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
 
 
 def test_photo_bundles() -> None:
@@ -642,9 +648,9 @@ def test_not_found_keeps_detail() -> None:
     assert response.status_code == 404
     assert response.json() == {"detail": "スマホ用の API が見つかりません"}
     response = setup.get("/jobs/nothing/curve")
-    assert response.json() == {"detail": "ジョブが見つかりません"}
+    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
     response = setup.get("/problems/a.b/training")
-    assert response.json() == {"detail": "問題が見つかりません"}
+    assert response.json() == {"detail": "問題が見つかりません. 一覧を読み直してください"}
 
 
 def test_shell_reads_real_stages(
@@ -688,4 +694,144 @@ def test_shell_reads_real_stages(
         assert response.json() == {"items": []}
     response = client.get(f"{base}/jobs/none/curve", headers=mobile)
     assert response.status_code == 404
-    assert response.json() == {"detail": "ジョブが見つかりません"}
+    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
+
+
+def test_results_partial_failure() -> None:
+    """
+    一式の 1 つの結果が落ちたらその一式を除いて残りを返し, 全部が落ちたら
+    502 になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["fail_bundles"] = ["b-1"]
+    response = Setup(state).get(f"/problems/{PROBLEM}/results")
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == ["r-2"]
+    state["fail_bundles"] = ["b-1", "b-2"]
+    response = Setup(state).get(f"/problems/{PROBLEM}/results")
+    assert response.status_code == 502
+    assert LEAK not in response.text
+
+
+def test_brief_needs_four_values() -> None:
+    """
+    要約は 4 つの値がそろわなければ null になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for change in ({"verdict": "?"}, {"next": None}, {"reason": 1}):
+        state = make_state()
+        state["results"][0]["brief"].update(change)
+        items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+        assert items["items"][1]["id"] == "r-1"
+        assert items["items"][1]["brief"] is None
+
+
+def test_curve_history_not_dict() -> None:
+    """
+    実験の推移が辞書でなくても曲線が 500 にならないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    histories: list[Any] = [[], None, "x", {"columns": "x", "rows": 3}]
+    for history in histories:
+        state = make_state()
+        state["history"] = history
+        response = Setup(state).get("/jobs/job-new/curve")
+        assert response.status_code == 200
+        assert response.json()["series"] == []
+
+
+def test_free_text_passes_through() -> None:
+    """
+    段階の自由な文 (進みの summary, 一式の名前, 要約の文, 見張る指標) は
+    そのまま写し, v1 の項目の外の値は混ざらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    free = "free-text-value"
+    state = make_state()
+    state["progress"]["problem"]["summary"] = free
+    state["bundles"][0]["name"] = free
+    brief = state["results"][0]["brief"]
+    brief.update(reason=free, next=free)
+    state["jobs"][0]["run"]["best"]["monitor"] = free
+    state["history"]["columns"].append(free)
+    state["history"]["rows"][0][free] = 0.5
+    setup = Setup(state)
+    problems = setup.get("/problems").text
+    results = setup.get(f"/problems/{PROBLEM}/results").text
+    curve = setup.get("/jobs/job-new/curve").text
+    assert problems.count(free) == 1
+    assert results.count(free) == 3
+    assert free in curve
+    # 段階の他の項目 (パスなど) は混ざらない
+    for body in (problems, results, curve):
+        assert LEAK not in body
+
+
+def test_concurrency_limited() -> None:
+    """
+    1 つの要求の段階の API への同時の呼び出しが上限を超えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["problems"] = [
+        {"id": f"p{i}", "name": "x", "broken": None} for i in range(10)
+    ]
+    running = {"now": 0, "peak": 0}
+    apis = fake_stages(state)
+
+    class Counter:
+        async def __call__(
+            self, scope: Scope, receive: Receive, send: Send
+        ) -> None:
+            if scope["path"] != "/progress":
+                await apis["problem"](scope, receive, send)
+                return
+            running["now"] += 1
+            running["peak"] = max(running["peak"], running["now"])
+            await asyncio.sleep(0.02)
+            await apis["data"](scope, receive, send)
+            running["now"] -= 1
+
+    stages = {key: Counter() for key in STAGE_NAMES}
+    client = TestClient(create_mobile_api("ML-Studio", "0", stages))
+    response = client.get("/problems")
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 10
+    assert running["peak"] == MAX_CONCURRENT

@@ -67,6 +67,9 @@ STAGE_NAMES = {
 # 段階の API の 1 回の呼び出しに許す秒数
 STAGE_TIMEOUT = 10.0
 
+# 1 つの要求で段階の API を同時に呼ぶ数の上限
+MAX_CONCURRENT = 8
+
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
 _ID = IDENTIFIER.pattern
@@ -660,7 +663,8 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     Returns
     ----------
     picked: Optional[dict[str, str]]
-        decided, verdict, reason, next. 無いか形が違えば None
+        decided, verdict, reason, next. 4 つがそろわないか verdict が
+        知らない値なら None
     """
     if not isinstance(brief, dict):
         return None
@@ -671,7 +675,9 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     if len(picked) != 3:
         return None
     verdict = brief.get("verdict")
-    picked["verdict"] = verdict if verdict in VERDICTS else "unknown"
+    if verdict not in VERDICTS:
+        return None
+    picked["verdict"] = verdict
 
     return picked
 
@@ -698,6 +704,28 @@ def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     )
 
     return belongs
+
+
+def bundle_kind(bundle: dict[str, Any]) -> Optional[str]:
+    """
+    一式の種類の符号 (image, ready など) を返す関数
+
+    Parameters
+    ----------
+    bundle: dict[str, Any]
+        推論の段階の一式
+
+    Returns
+    ----------
+    kind: Optional[str]
+        description の kind, 無ければ None
+    """
+    description = bundle.get("description")
+    kind = text(description.get("kind")) if isinstance(
+        description, dict
+    ) else None
+
+    return kind
 
 
 def create_mobile_api(
@@ -778,7 +806,11 @@ def create_mobile_api(
         """
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
-            {"detail": f"{name}のアプリが答えられません"}, status_code=502
+            {
+                "detail": f"{name}のアプリが答えられません. Mac の ML-Studio を"
+                "起動し直してから, もう一度試してください"
+            },
+            status_code=502
         )
 
         return response
@@ -799,7 +831,9 @@ def create_mobile_api(
         None
         """
         if not is_identifier(value):
-            raise HTTPException(404, f"{label}が見つかりません")
+            raise HTTPException(
+                404, f"{label}が見つかりません. 一覧を読み直してください"
+            )
 
     @api.get("/info")
     def info() -> dict[str, Any]:
@@ -872,8 +906,14 @@ def create_mobile_api(
             if is_identifier(item.get("id")) and not item.get("broken")
         ]
         keys = list(STAGE_NAMES)
+        limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+        async def limited(key: str, problem: str) -> Optional[dict[str, Any]]:
+            async with limit:
+                return await read_progress(key, problem)
+
         results = await asyncio.gather(*(
-            read_progress(key, item["id"])
+            limited(key, item["id"])
             for item in problems for key in keys
         ))
         items = [
@@ -935,7 +975,9 @@ def create_mobile_api(
             info_body = await stages.get("train", f"/jobs/{job}")
         except StageError as error:
             if error.status == 404:
-                raise HTTPException(404, "ジョブが見つかりません") from error
+                raise HTTPException(
+                    404, "ジョブが見つかりません. 一覧を読み直してください"
+                ) from error
             raise
         info_body = info_body if isinstance(info_body, dict) else {}
         run = info_body.get("run")
@@ -961,11 +1003,13 @@ def create_mobile_api(
             if error.status == 404:
                 return curve
             raise
-        rows = history.get("rows") if isinstance(history, dict) else None
+        history = history if isinstance(history, dict) else {}
+        rows = history.get("rows")
+        rows = rows if isinstance(rows, list) else []
         columns = [*CURVE_COLUMNS, *([monitor] if monitor else [])]
         for name in dict.fromkeys(columns):
             points = [
-                [row["epoch"], row[name]] for row in rows or []
+                [row["epoch"], row[name]] for row in rows
                 if isinstance(row, dict)
                 and number(row.get("epoch")) is not None
                 and number(row.get(name)) is not None
@@ -1017,18 +1061,34 @@ def create_mobile_api(
         """
         check_identifier(problem, "問題")
         bundles = await read_bundles(problem)
-        bodies = await asyncio.gather(*(
-            stages.get("infer", "/results", {"bundle": bundle["id"]})
-            for bundle in bundles
-        ))
+        limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+        async def read_results(bundle: dict[str, Any]) -> Any:
+            async with limit:
+                try:
+                    return await stages.get(
+                        "infer", "/results", {"bundle": bundle["id"]}
+                    )
+                except StageError as error:
+                    return error
+
+        # 落ちた一式の結果だけを除く (全ての一式が落ちたときは 502)
+        bodies = await asyncio.gather(
+            *(read_results(bundle) for bundle in bundles)
+        )
+        failures = [b for b in bodies if isinstance(b, StageError)]
+        if failures and len(failures) == len(bodies):
+            raise failures[0]
         items = [
             {
                 "id": result["id"],
                 "bundle": text(bundle.get("name")) or "",
+                "kind": bundle_kind(bundle),
                 "created_at": text(result.get("created_at")),
                 "brief": pick_brief(result.get("brief"))
             }
             for bundle, body in zip(bundles, bodies, strict=True)
+            if not isinstance(body, StageError)
             for result in dicts(body) if is_identifier(result.get("id"))
         ]
         items.sort(key=lambda item: item["created_at"] or "", reverse=True)
@@ -1052,17 +1112,12 @@ def create_mobile_api(
         """
         check_identifier(problem, "問題")
         bundles = await read_bundles(problem)
-        description = [
-            (bundle, bundle.get("description")) for bundle in bundles
-            if bundle.get("accepts_photo") is True
-        ]
         items = [
             {
                 "id": bundle["id"], "name": text(bundle.get("name")) or "",
-                "kind": text(described.get("kind"))
-                if isinstance(described, dict) else None
+                "kind": bundle_kind(bundle)
             }
-            for bundle, described in description
+            for bundle in bundles if bundle.get("accepts_photo") is True
         ]
 
         return {"items": items}

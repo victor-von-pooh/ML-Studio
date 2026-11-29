@@ -524,9 +524,20 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | --- | --- |
 | `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない |
 | `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec` |
-| `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つがそろわなければ `null`) |
+| `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `kind` (一式の種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`) |
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
 
+- `kind` は推論の段階の一式の種類の符号をそのまま返す (画面に出す名前への写しは ML-Mobile が持つ). 今の値は次のとおり. 知らない値は v1 の中で足してよい値の種類なので, ML-Mobile は読み飛ばさずに「分からない」として出す
+
+| `kind` | 意味 |
+| --- | --- |
+| `image` | 学習した画像の一式 |
+| `ready` | 既製のモデルの一式 |
+
+- 学習の進み具合の項目には問題の名前を持たせない (ML-Mobile が `GET /problems` の一覧から持ち回す)
+- 結果の一覧は一式ごとに推論の段階の `GET /results?bundle=` を呼び, 1 つの一式の呼び出しが落ちたか遅いときは, その一式の結果を除いて残りを返す (1 つの一式のために一覧の全体を落とさないため). 一式の全てが落ちたときは 502
+- 1 つの要求が段階の API を同時に呼ぶ数は 8 までにする (問題や一式が多くても, 同じプロセスの段階のアプリを詰まらせないため)
+- 進みの `summary`, 一式の `name`, 要約の `reason` と `next`, 曲線の `monitor` は段階の文をそのまま写す (段階が手元のパスを入れない決まりのため. 殻のテストで, それ以外の段階の項目が混ざらないことを確かめる)
 - 問題の識別子は, `training`, `results`, `photo-bundles` では存在を確かめず (呼ぶ段階の経路が表の物だけのため), 形が合えば, 問題に当たる物が無い場合も空の並びで返す
 - 返す形は殻がこの節の項目だけで組み立て, 段階のアプリの返した物をそのまま渡さない (手元のパスなど, ML-Mobile に要らない物を外に出さず, 段階のアプリの形が変わっても v1 の形を保つため)
 
