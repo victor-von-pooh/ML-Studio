@@ -568,7 +568,14 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   expect((await experiments).status()).toBe(200)
   const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  await expect(dialog.getByText(`選んだ問題 ${opened}`)).toBeVisible()
+  await expect(
+    dialog.getByText(
+      `選んだ問題 ${opened} の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible()
   await expect(dialog.getByText(/一式を持つ実験がありません/)).toBeVisible()
   await dialog.getByRole('button', { name: '閉じる' }).click()
   await expect(dialog).toHaveCount(0)
