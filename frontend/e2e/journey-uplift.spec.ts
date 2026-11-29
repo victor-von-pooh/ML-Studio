@@ -88,25 +88,22 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(page.getByText('used は片方の群でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^群どうしの釣り合い/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('釣り合いが崩れ')
-  const dropUsed = page.getByRole('button', {
-    name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/,
-  })
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
-  await expect(dropUsed).toHaveCount(0)
-  // region は数でないので, 前処理の欄が符号化を案内する. 「学習できる形にする手順を作る」で region を
-  // one_hot にする (今の手順を置き換える確かめの窓は受ける). 作った手順は ID の列を落とすだけで used を
-  // 落とさないので, 気付きの押しボタンで used を落とす手順を足す
+  // region は数でないので, 前処理の欄が符号化を案内する. 「学習できる形にする手順を作る」は, 配った後に
+  // 決まる列 used も落とすので, 作るだけで used が学習に使う列から消える. 要約が届くまでは押せない
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
-  await page.getByRole('button', { name: '学習できる形にする手順を作る' }).click()
+  const build = page.getByRole('button', { name: '学習できる形にする手順を作る' })
+  await expect(build).toBeEnabled({ timeout: 20_000 })
+  await build.click()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
-  await expect(dropUsed).toBeVisible()
-  await dropUsed.click()
-  await expect(dropUsed).toHaveCount(0)
-  await expect(page.getByText('手順 (4)', { exact: true })).toBeVisible()
   // 学習に使う列は age, visits と region の 3 つの値の 5
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
+  // 気付きの押しボタン (used を落とす) は出ない
+  await expect(
+    page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/ }),
+  ).toHaveCount(0)
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
     .click()
