@@ -550,23 +550,27 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   const sections = page.getByRole('navigation', { name: '問いの節' })
   const answers = page.getByRole('main')
+  // 意思決定の欄 (型の選びと保存のボタンを囲む要素)
+  const decision = page.locator('[id="q-action.decision"]')
   await sections.getByRole('button', { name: /^7\b/ }).click()
-  await answers
-    .getByRole('combobox')
-    .first()
-    .selectOption({ label: '意思決定しない (人が予測を見て決める)' })
-  await answers.getByRole('button', { name: '保存', exact: true }).first().click()
+  await decision.selectOption({ label: '意思決定しない (人が予測を見て決める)' })
+  await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
   await expect(
     page.getByRole('region', { name: '確かめ' }).getByText('意思決定が「しない」です', {
       exact: false,
     }),
   ).toBeVisible()
+  // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
+  // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「ある」
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
     .getByRole('group', { name: '予測の時点で分かっている列は' })
     .getByRole('checkbox', { name: 'plan', exact: true })
+  await expect(known).toBeChecked()
   await known.click()
   await expect(known).not.toBeChecked()
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
   await sections.getByRole('button', { name: /^5\b/ }).click()
   await answers.getByRole('button', { name: 'plan', exact: true }).click()
   await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
