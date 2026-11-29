@@ -1,6 +1,6 @@
 # ML-Studio 操作ガイド
 
-ML-Studio の使い方を起動してから 5 つの段階 (問題の設定 → データの分析 → モデルの作成・選定 → 学習・評価 → 推論) を通すまでの画面の順に説明する. 2 章から 4 章は殻 (上の帯) の使い方, 5 章から 9 章は ML-Pathfinder の見本「解約の引き止め」と小さな表で 5 つの段階を通す流れ, 10 章は図形の写真の仕分けとクーポンを配る相手を通す流れ, 11 章は Android のアプリ ML-Mobile とつなぐ手順. 各段階の細かい操作は, その段階を受け持つアプリの操作ガイドを指す. 設計の方針と API は [DESIGN.md](DESIGN.md) を参照.
+ML-Studio の使い方を起動してから 5 つの段階 (問題の設定 → データの分析 → モデルの作成・選定 → 学習・評価 → 推論) を通すまでの画面の順に説明する. 2 章から 4 章は殻 (上の帯) の使い方, 5 章から 9 章は ML-Pathfinder の見本「解約の引き止め」と小さな表で 5 つの段階を通す流れ, 10 章は図形の写真の仕分けとクーポンを配る相手を通す流れ, 11 章は Android のアプリ ML-Mobile とつなぐための起動. 各段階の細かい操作は, その段階を受け持つアプリの操作ガイドを指す. 設計の方針と API は [DESIGN.md](DESIGN.md) を参照.
 
 ## 目次
 
@@ -224,34 +224,36 @@ make serve
 
 ## 11. スマホとつなぐ
 
-`--mobile` で起動して, Android のアプリ ML-Mobile から殻につなぐ (端末に出る QR コードを ML-Mobile で読む). つなぐ道は Tailscale (端末の間を暗号で包む網) を使う.
+`--mobile` で起動すると, 殻は Android のアプリ ML-Mobile 向けのスマホ用の API (`/api/mobile/v1`) を載せ, つなぐための QR コードと同じ中身の行を端末に出す. 今のスマホ用の API は殻とつながったかを確かめる `GET /api/mobile/v1/info` だけ. つなぐ道は Tailscale (端末の間を暗号で包む網) を使う.
 
 1. Mac とスマホに Tailscale を入れ, 同じアカウントの tailnet に入れる. Tailscale の管理画面の DNS で MagicDNS を入れる
-2. この Mac の Tailscale の IP を端末の `tailscale ip -4` で見る (`100.` で始まる). MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を `tailscale status` かメニューバーの Tailscale のアイコンのこの Mac の欄で見る
+2. メニューバーの Tailscale のアイコンを押し, この Mac の欄で Tailscale の IP (`100.` で始まる) と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を見る. `tailscale` の命令が使える Mac では, Mac のターミナルの `tailscale ip -4` と `tailscale status` でも見られる (Mac のアプリ版の Tailscale では命令が PATH に無いことがある)
 3. 殻を止めてから, 2 で見た値で起動する
 
     ```bash
     make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
     ```
 
-4. 端末に, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...` の順に出る. ML-Mobile の中のカメラで QR コードを読む
+4. 端末に, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...` の順に出る
 
 - 殻の画面は, `make serve` では `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開く (`OPEN=0` なら, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない)
-- スマホ用のトークンは起動ごとに変わる. 起動し直したら QR コードを読み直す. 読み直したくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (殻の画面のトークンと別の値にする)
+- スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, 殻の画面と段階の API (`/api/problem` など) には使えない
+- スマホ用のトークンは起動ごとに変わり, 端末に出る QR コードと行も変わる. 変えたくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (殻の画面のトークンと別の値にする)
 - `--mobile` では, 殻の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 字以上にする (決めなければ起動ごとの 32 字の値になる)
 - 端末に出た文と QR コードにはスマホ用のトークンが入る. 人に見せず, 写真に撮って残さない. 知られたら殻を起動し直す (決めた値なら値を変える)
-- スマホが無くなったときも, スマホ用のトークンでは見ることと写真での推論しかできない. 殻を起動し直せば, そのスマホのトークンは効かなくなる
+- 殻を起動し直すと, 前のスマホ用のトークンは効かなくなる (`ML_STUDIO_MOBILE_TOKEN` を決めた場合は値を変えて起動し直す)
 
 | 端末に出る文 | 対処 |
 | --- | --- |
-| `起動できません: --host の … は Tailscale の IP (100.64.0.0/10 の中) ではありません. …` | `--host` に `tailscale ip -4` の値を渡す (`0.0.0.0` や家の Wi-Fi の IP は受け付けない) |
+| `起動できません: --host の … は Tailscale の IP (100.64.0.0/10 の中) ではありません. …` | `--host` に, メニューバーの Tailscale のアイコンで見たこの Mac の IP を渡す (`0.0.0.0` や家の Wi-Fi の IP は受け付けない) |
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
-| `--mobile-host が無いので, ML-Mobile とつなぐ QR コードを出しません. …` | 殻は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
+| `警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを出しません. …` | 殻は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が殻の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
 | `起動できません: ML_STUDIO_TOKEN が … 字で短すぎます. --mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
 | `起動できません: --mobile-host が --mobile 無しで渡されました. …` | `--mobile` も渡す (`ARGS="--mobile --host … --mobile-host …"`) |
+| `tailscale: command not found` | Mac のアプリ版の Tailscale では命令が PATH に無いことがある. メニューバーの Tailscale のアイコンのこの Mac の欄で IP と MagicDNS の名前を見る |
 
 ## 12. 困ったとき
 

@@ -169,7 +169,7 @@ def check_listen_host(host: str) -> None:
         raise ValueError(
             f"--host の {host} は Tailscale の IP ({TAILSCALE_NETWORK} の中) "
             "ではありません. --mobile では --host にこの Mac の Tailscale の "
-            "IP (tailscale ip -4 で見られます) を渡してください"
+            "IP (メニューバーの Tailscale で見られます) を渡してください"
         )
 
 
@@ -253,9 +253,9 @@ def connect_text(
     """
     if mobile_host is None:
         text = (
-            "--mobile-host が無いので, ML-Mobile とつなぐ QR コードを出し"
-            "ません. この Mac の MagicDNS の名前 (tailscale status で見られ"
-            "ます) を --mobile-host で渡してください"
+            "警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを"
+            "出しません. この Mac の MagicDNS の名前 (メニューバーの "
+            "Tailscale で見られます) を --mobile-host で渡してください"
         )
         return text
 

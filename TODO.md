@@ -8,7 +8,7 @@
 ### スマホ用の API の読む経路
 - 何を: `GET /problems`, `GET /problems/{problem}/training`, `GET /jobs/{job}/curve`, `GET /problems/{problem}/results`, `GET /problems/{problem}/photo-bundles` を, 段階の API を ASGI で中から呼んで作る (11 の節の「経路」「ジョブの状態」「曲線の形」「中身の集め方」)
 - なぜ: ML-Mobile の問題の一覧と進み, 学習の進み具合, 結果の要約の画面のため
-- 終わりの条件: 経路ごとの形, 識別子の形の確かめ (404), ジョブの状態が `JobInfo` の `state` の写しであること, 問題の一式が `problem_id` か `problem_ids` で絞られること, 段階の誤りの文を載せないこと, 呼ぶ段階の経路が表の物だけであることをテストが確かめる
+- 終わりの条件: README と GUIDE に ML-Mobile で QR コードを読んでつなぐ手順と見られる物がある (ML-Mobile が QR コードを読めるようになってから). 経路ごとの形, 識別子の形の確かめ (404), ジョブの状態が `JobInfo` の `state` の写しであること, 問題の一式が `problem_id` か `problem_ids` で絞られること, 段階の誤りの文を載せないこと, 呼ぶ段階の経路が表の物だけであることをテストが確かめる
 - つながり: ジョブの状態と残りの秒と問題の識別子は 9 の節の R19 (ML-Dashboard の main にあり, 殻の ML-Dashboard の submodule を上げてから使う). 結果の要約 `brief` と写真を受け付ける一式の印 `accepts_photo` は R20 (ML-Provide の main にあり, 殻の ML-Provide の submodule を上げてから使う)
 
 ### スマホ用の API の写真の推論

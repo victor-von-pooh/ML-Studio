@@ -692,6 +692,6 @@ def test_connect_text() -> None:
     # --mobile-host 無しの知らせ (トークンを出さない)
     text = connect_text(None, 8760, MOBILE_TOKEN)
     assert "\n" not in text
-    assert text.startswith("--mobile-host が無いので")
+    assert text.startswith("警告: --mobile-host が無いので")
     assert "MagicDNS の名前" in text
     assert MOBILE_TOKEN not in text
