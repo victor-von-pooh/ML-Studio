@@ -1019,6 +1019,18 @@ test('データの分析の前処理と書き出しの画面でページ全体�
   await expect
     .poll(() => main.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeGreaterThan(100)
+  // 原因の見えない要素 (足す手順の欄の名前) は段階の枠の下にはみ出す位置にある (原因が今もあることを先に確かめる)
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>(
+        `(() => {
+          const label = [...document.querySelectorAll('label.sr-only')].find((el) => el.textContent?.includes('足す手順'))
+          const stage = document.querySelector('#stage')
+          return !!label && !!stage && label.getBoundingClientRect().bottom > stage.getBoundingClientRect().bottom
+        })()`,
+      ),
+    )
+    .toBe(true)
   // ページ全体は画面の高さに収まり, 段階の枠の下に空白を作らない
   await expect
     .poll(() =>
