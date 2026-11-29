@@ -991,3 +991,52 @@ test('要らない段階は次にする段階に選ばれず, 案内のボタン
 
   expect(errors).toEqual([])
 })
+
+// 段階の中の見えない要素 (sr-only の欄の名前) がスクロールの枠を抜けて, ページ全体のスクロールと
+// 下の空白を作らない
+test('データの分析の前処理と書き出しの画面でページ全体がスクロールしない', async ({ page }) => {
+  await page.goto('/api/auth?token=e2e-token')
+  await page.getByLabel(/^問題の名前/).fill('余白の確かめ')
+  await page.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: 'データの分析' })
+    .click()
+  await page.getByRole('button', { name: '見本のデータを入れる' }).click()
+  await expect(page.getByRole('status')).toHaveText(
+    /^(見本を \d+ 件登録しました|見本は登録済みです)/,
+    {
+      timeout: 30_000,
+    },
+  )
+  await page.getByLabel(/^全てのデータを出す/).check()
+  await page.getByRole('link', { name: '顧客の解約 (表)', exact: true }).click()
+  await page.getByRole('tab', { name: /^前処理と書き出し/ }).click()
+  const main = page.locator('main#main')
+  // 中身が画面より長い (スクロールする) ことを先に確かめる
+  await expect(page.getByText('足す手順').first()).toBeAttached()
+  await expect
+    .poll(() => main.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(100)
+  // 原因の見えない要素 (足す手順の欄の名前) は段階の枠の下にはみ出す位置にある (原因が今もあることを先に確かめる)
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>(
+        `(() => {
+          const label = [...document.querySelectorAll('label.sr-only')].find((el) => el.textContent?.includes('足す手順'))
+          const stage = document.querySelector('#stage')
+          return !!label && !!stage && label.getBoundingClientRect().bottom > stage.getBoundingClientRect().bottom
+        })()`,
+      ),
+    )
+    .toBe(true)
+  // ページ全体は画面の高さに収まり, 段階の枠の下に空白を作らない
+  await expect
+    .poll(() =>
+      page.evaluate<number>(
+        `document.documentElement.scrollHeight - document.documentElement.clientHeight`,
+      ),
+    )
+    .toBeLessThanOrEqual(0)
+})

@@ -263,7 +263,9 @@ export function Shell() {
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
       </header>
-      <div id="stage" tabIndex={-1} className="min-h-0 flex-1 outline-none">
+      {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
+          段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
+      <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
         {/* 段階を移ると境界も作り直し, 前の段階の誤りを残さない */}
         <StageBoundary key={location.key}>
           <Suspense fallback={<StageLoading />}>
