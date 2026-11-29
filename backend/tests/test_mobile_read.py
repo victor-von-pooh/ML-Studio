@@ -16,7 +16,7 @@ from ml_studio.mobile import (
 )
 
 # 段階の API の返す物に混ぜる, 外に出してはいけない値
-LEAK = "/Users/secret/path"
+LEAK = "secret-local-value"
 
 # 実験の名前, 日付, 時刻と, 学習・評価の段階の実験の ID
 RUN_ID = "run-1/2026-11-01/10-00-00"
