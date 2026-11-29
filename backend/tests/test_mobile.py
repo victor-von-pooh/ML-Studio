@@ -2,8 +2,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import segno
 import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,7 +13,14 @@ from fastapi.testclient import TestClient
 from ml_studio import mobile
 from ml_studio.app import cookie_name, create_app
 from ml_studio.cli import main
-from ml_studio.mobile import FailureLimiter, get_mobile_token
+from ml_studio.mobile import (
+    QR_COLOR,
+    QR_RESET,
+    FailureLimiter,
+    connect_text,
+    connect_uri,
+    get_mobile_token,
+)
 
 # 殻の画面のトークンと, スマホ用のトークン (24 字以上)
 TOKEN = "test-token"
@@ -565,9 +574,11 @@ def test_cli_mobile_starts(
         ]
     )
     main()
-    assert "ML-Studio を開く: http://100.64.0.1:8760/" in (
-        capsys.readouterr().out
-    )
+    out = capsys.readouterr().out
+    assert "ML-Studio を開く: http://100.64.0.1:8760/" in out
+    uri = connect_uri("mac.tail1.ts.net", 8760, MOBILE_TOKEN)
+    assert f"ML-Mobile とつなぐ: {uri}\n" in out
+    assert QR_COLOR in out
     config = configs[0]
     assert config.proxy_headers is False
     assert isinstance(config.app, FastAPI)
@@ -581,3 +592,106 @@ def test_cli_mobile_starts(
         assert client.get(INFO, headers=good).status_code == 200
     client = TestClient(app, base_url="http://other.ts.net:8760")
     assert client.get(INFO, headers=good).status_code == 400
+
+    # --mobile-host 無しの, QR コードを出さない知らせ
+    monkeypatch.setattr(
+        sys, "argv", ["ml-studio", "--mobile", "--host", "100.64.0.1"]
+    )
+    main()
+    out = capsys.readouterr().out
+    assert "ML-Studio を開く: http://100.64.0.1:8760/" in out
+    assert "--mobile-host で渡してください" in out
+    assert "mlstudio://" not in out
+    assert QR_COLOR not in out
+
+    # --mobile 無しの, つなぐ文の無い起動
+    monkeypatch.setattr(sys, "argv", ["ml-studio"])
+    main()
+    out = capsys.readouterr().out
+    assert "ML-Studio を開く: http://127.0.0.1:8760/" in out
+    assert "ML-Mobile" not in out
+    assert "--mobile-host" not in out
+
+
+def test_connect_uri() -> None:
+    """
+    ML-Mobile とつなぐ QR コードの中身の形を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 符号化した殻の URL とトークン
+    token = "a+b/c=d&e?f%g-_~"
+    uri = connect_uri("mac.tail1.ts.net", 8800, token)
+    assert uri == (
+        "mlstudio://connect?v=1&url=http%3A%2F%2Fmac.tail1.ts.net%3A8800"
+        "&token=a%2Bb%2Fc%3Dd%26e%3Ff%25g-_~"
+    )
+
+    # 読み戻した値
+    parts = urlsplit(uri)
+    assert (parts.scheme, parts.netloc, parts.path) == (
+        "mlstudio", "connect", ""
+    )
+    query = parse_qs(parts.query, strict_parsing=True)
+    assert query == {
+        "v": ["1"], "url": ["http://mac.tail1.ts.net:8800"], "token": [token]
+    }
+
+
+def test_connect_text() -> None:
+    """
+    端末に出す ML-Mobile とつなぐ文を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 案内の行, 色を決めた QR コードの行, 同じ中身の文の行
+    lines = connect_text("mac.ts.net", 8760, MOBILE_TOKEN).splitlines()
+    assert lines[0] == "ML-Mobile で次の QR コードを読んでください"
+    drawn = lines[1:-1]
+    assert len(drawn) >= 20
+    assert all(
+        line.startswith(QR_COLOR) and line.endswith(QR_RESET)
+        for line in drawn
+    )
+    widths = {len(line) for line in drawn}
+    assert len(widths) == 1
+
+    # 描いた点の, 中身の QR コードの点 (余白 4 点. 暗い点が 1) との一致
+    # (上下の半分の点の文字を, 上と下の明るい点の組に戻した比べ)
+    halves = {
+        " ": (False, False), "\u2580": (True, False),
+        "\u2584": (False, True), "\u2588": (True, True)
+    }
+    uri = connect_uri("mac.ts.net", 8760, MOBILE_TOKEN)
+    expected = [
+        [not bit for bit in row]
+        for row in segno.make_qr(uri, error="m").matrix_iter(border=4)
+    ]
+    assert len(expected) % 2 == 1
+    expected.append([True] * len(expected[0]))
+    actual: list[list[bool]] = []
+    for line in drawn:
+        row = line[len(QR_COLOR):-len(QR_RESET)]
+        actual.append([halves[char][0] for char in row])
+        actual.append([halves[char][1] for char in row])
+    assert actual == expected
+    assert lines[-1] == f"ML-Mobile とつなぐ: {uri}"
+
+    # --mobile-host 無しの知らせ (トークンを出さない)
+    text = connect_text(None, 8760, MOBILE_TOKEN)
+    assert "\n" not in text
+    assert text.startswith("警告: --mobile-host が無いので")
+    assert "MagicDNS の名前" in text
+    assert MOBILE_TOKEN not in text

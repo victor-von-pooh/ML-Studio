@@ -1,3 +1,4 @@
+import io
 import ipaddress
 import os
 import re
@@ -7,7 +8,9 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Optional
+from urllib.parse import quote, urlencode
 
+import segno
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -30,6 +33,14 @@ MOBILE_LABEL = r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
 MOBILE_HOST_PATTERN = re.compile(
     rf"{MOBILE_LABEL}(\.{MOBILE_LABEL})*\.ts\.net"
 )
+
+# ML-Mobile とつなぐ中身の頭と, その形の版
+CONNECT_PREFIX = "mlstudio://connect"
+CONNECT_VERSION = "1"
+
+# QR コードの色 (端末の明暗の設定に寄らず, 明るい点を白, 暗い点を黒で描く)
+QR_COLOR = "\033[97;40m"
+QR_RESET = "\033[0m"
 
 # トークンの失敗を数える秒数と回数の上限, 止める秒数, 数える送り元の上限
 FAILURE_WINDOW = 60.0
@@ -158,7 +169,7 @@ def check_listen_host(host: str) -> None:
         raise ValueError(
             f"--host の {host} は Tailscale の IP ({TAILSCALE_NETWORK} の中) "
             "ではありません. --mobile では --host にこの Mac の Tailscale の "
-            "IP (tailscale ip -4 で見られます) を渡してください"
+            "IP (メニューバーの Tailscale で見られます) を渡してください"
         )
 
 
@@ -187,6 +198,83 @@ def check_mobile_host(name: str) -> None:
             "この Mac の MagicDNS の名前 (英数字と - と . だけで, .ts.net で"
             "終わる名前) を渡してください"
         )
+
+
+def connect_uri(mobile_host: str, port: int, mobile_token: str) -> str:
+    """
+    ML-Mobile とつなぐ QR コードの中身を作る関数
+
+    Parameters
+    ----------
+    mobile_host: str
+        --mobile-host の名前 (MagicDNS の名前)
+    port: int
+        待ち受けるポート
+    mobile_token: str
+        スマホ用のトークン
+
+    Returns
+    ----------
+    uri: str
+        mlstudio://connect?v=1&url=<殻の URL>&token=<トークン>
+        (値は URL の形に符号化)
+    """
+    query = urlencode(
+        {
+            "v": CONNECT_VERSION, "url": f"http://{mobile_host}:{port}",
+            "token": mobile_token
+        },
+        quote_via=quote, safe=""
+    )
+    uri = f"{CONNECT_PREFIX}?{query}"
+
+    return uri
+
+
+def connect_text(
+    mobile_host: Optional[str], port: int, mobile_token: str
+) -> str:
+    """
+    --mobile の起動で端末に出す, ML-Mobile とつなぐ文を作る関数
+
+    Parameters
+    ----------
+    mobile_host: Optional[str]
+        --mobile-host の名前, None の場合は QR コードを出さない
+    port: int
+        待ち受けるポート
+    mobile_token: str
+        スマホ用のトークン
+
+    Returns
+    ----------
+    text: str
+        QR コードと同じ中身の文, --mobile-host が無い場合は知らせの文
+    """
+    if mobile_host is None:
+        text = (
+            "警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを"
+            "出しません. この Mac の MagicDNS の名前 (メニューバーの "
+            "Tailscale で見られます) を --mobile-host で渡してください"
+        )
+        return text
+
+    # 端末の文字の QR コード (上下の半分の点の文字) と同じ中身の文
+    uri = connect_uri(mobile_host, port, mobile_token)
+    drawn = io.StringIO()
+    segno.make_qr(uri, error="m").terminal(out=drawn, compact=True)
+    rows = [line for line in drawn.getvalue().splitlines() if line]
+
+    # 点の行の数が奇数で暗い点で埋まる最後の行の下の半分の, 明るい点への
+    # 置き換え (最後の行の上の半分は余白なので, 下の余白を 4 点以上にする)
+    rows[-1] = rows[-1].replace("\u2580", "\u2588")
+    lines = [f"{QR_COLOR}{row}{QR_RESET}" for row in rows]
+    text = "\n".join([
+        "ML-Mobile で次の QR コードを読んでください", *lines,
+        f"ML-Mobile とつなぐ: {uri}"
+    ])
+
+    return text
 
 
 # 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス

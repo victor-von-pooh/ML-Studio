@@ -6,6 +6,11 @@ PORT ?= 8760
 # 起動したらトークン付きの URL を既定のブラウザで開く (make serve OPEN=0 で開かない)
 OPEN ?= 1
 
+# make serve で ml-studio に足す引数 (スマホとつなぐときは
+# ARGS="--mobile --host <Tailscale の IP> --mobile-host <MagicDNS の名前>".
+# 同じ名前の環境変数は読まないよう ?= にしない)
+ARGS :=
+
 # 開発用のサーバーは変更のたびに作り直されるので, make を実行した間は同じトークンを使用
 # (:= で 1 回だけ作る. ?= では参照のたびに作り直され, 表示と起動で値が変わる)
 DEV_TOKEN := $(or $(DEV_TOKEN),$(shell python3 -c 'import secrets; print(secrets.token_urlsafe(16))'))
@@ -97,7 +102,7 @@ build:
 
 # ビルドした画面ごと起動
 serve: check-port build
-	cd backend && uv run ml-studio --port $(PORT)$(if $(filter 0,$(OPEN)),, --open)
+	cd backend && uv run ml-studio --port $(PORT)$(if $(filter 0,$(OPEN)),, --open) $(ARGS)
 
 # lint, 型検査, テスト
 check:

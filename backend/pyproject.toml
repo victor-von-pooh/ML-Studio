@@ -23,6 +23,8 @@ dependencies = [
     "ml-pathfinder",
     # 推論の段階 (submodule の ML-Provide)
     "ml-provide",
+    # スマホ用の API の QR コードを端末の文字で描く (Python だけで動く)
+    "segno>=1.6",
     "uvicorn>=0.32"
 ]
 

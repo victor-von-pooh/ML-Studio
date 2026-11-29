@@ -5,23 +5,17 @@
 
 ## 優先度 高
 
-### スマホ用の API の QR コード
-- 何を: `--mobile` の起動で, `segno` で QR コードと同じ中身の文を端末に出す (11 の節の「起動と QR コード」). README と GUIDE につなぎ方 (Tailscale の IP の見つけ方を含む) を書く
-- なぜ: ML-Mobile が殻の URL とトークンを手で打たずにつなぐため
-- 終わりの条件: 出す中身が `mlstudio://connect?v=1&url=...&token=...` の形で `--mobile-host` の名前を URL に使い, `--mobile-host` が無いと QR コードを出さずに知らせを出すことをテストが確かめる
-- つながり: 起動の引数とスマホ用のトークン (`ml_studio.mobile`, `ml_studio.cli`) を使う
-
 ### スマホ用の API の読む経路
 - 何を: `GET /problems`, `GET /problems/{problem}/training`, `GET /jobs/{job}/curve`, `GET /problems/{problem}/results`, `GET /problems/{problem}/photo-bundles` を, 段階の API を ASGI で中から呼んで作る (11 の節の「経路」「ジョブの状態」「曲線の形」「中身の集め方」)
 - なぜ: ML-Mobile の問題の一覧と進み, 学習の進み具合, 結果の要約の画面のため
-- 終わりの条件: 経路ごとの形, 識別子の形の確かめ (404), ジョブの状態の写し方が ML-Dashboard の画面の規則と同じ例で合うこと, 段階の誤りの文を載せないこと, 呼ぶ段階の経路が表の物だけであることをテストが確かめる
-- つながり: 残りの秒と問題の識別子は 9 の節の R19, 結果の要約と写真を受け付ける一式の印は R20. それまではその値を `null` にする
+- 終わりの条件: README と GUIDE に ML-Mobile で QR コードを読んでつなぐ手順と見られる物がある (ML-Mobile が QR コードを読めるようになってから). 経路ごとの形, 識別子の形の確かめ (404), ジョブの状態が `JobInfo` の `state` の写しであること, 問題の一式が `problem_id` か `problem_ids` で絞られること, 段階の誤りの文を載せないこと, 呼ぶ段階の経路が表の物だけであることをテストが確かめる
+- つながり: ジョブの状態と残りの秒と問題の識別子は 9 の節の R19 (ML-Dashboard の main にあり, 殻の ML-Dashboard の submodule を上げてから使う). 結果の要約 `brief` と写真を受け付ける一式の印 `accepts_photo` は R20 (ML-Provide の main にあり, 殻の ML-Provide の submodule を上げてから使う)
 
 ### スマホ用の API の写真の推論
 - 何を: `POST /bundles/{bundle}/photo` を作る (11 の節の「写真」. 量と種類と画素の確かめ, 一時の置き場への書き込みと消し方). 殻の依存に `python-multipart` を足す
 - なぜ: ML-Mobile の写真で推論の画面のため
-- 終わりの条件: 10 MiB を超える体 (`chunked` も) で 413, 中身が JPEG と PNG でなければ 415, 画素の上限で 400 になり, 推論の後に一時の写真が残らず, 送ったファイル名が段階に渡らないことをテストが確かめる
-- つながり: 写真を受け付ける一式の印と写真の受け取りは 9 の節の R20. それまでは一時の置き場から場所で渡す
+- 終わりの条件: 10 MiB を超える体 (`chunked` も) で 413, 中身が JPEG と PNG でなければ 415, 画素の上限で 400 になり, 推論の段階が `top_classes` を `null` で返すと 400 になり, 推論の後に一時の写真が残らず, 送ったファイル名が段階に渡らず, 応答に一時の置き場の場所が出ないことをテストが確かめる
+- つながり: 写真を受け付ける一式の印 `accepts_photo` と `top_classes` は 9 の節の R20 (`top_classes` は ML-Provide に入ってから, 殻の submodule を上げて使う)
 
 ### スマホ用の API の知らせ
 - 何を: `GET /events?since=` を作る (11 の節の「知らせ」)
