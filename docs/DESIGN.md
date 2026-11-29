@@ -593,9 +593,10 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 
 ### 起動と QR コード
 
-- `ml-studio --mobile --host <この Mac の Tailscale の IP>` で起動する. `--mobile` では `--host` を `ipaddress` で IPv4 のアドレスとして読み, Tailscale の範囲 `100.64.0.0/10` の中だけを受け付ける. 名前, `0.0.0.0`, `127.0.0.1`, 範囲の外のアドレスは, Tailscale の IP を渡すよう出して 1 で終わる (同じ Wi-Fi の他の端末から見えないようにするため)
-- Tailscale の名前 (MagicDNS の `<Mac の名前>.<tailnet の名前>.ts.net`) でつなぐときは `--mobile-host <その名前>` を渡す. 殻はその名前を受け付けるホスト名に足し, QR コードの URL に使う (待ち受けは `--host` の IP のまま)
-- Tailscale の IP は, メニューバーの Tailscale のアイコンのこの Mac の欄か, 端末の `tailscale ip -4` で見る. 殻は Tailscale を自分で探さない (外の道具に頼らず, 渡した値だけで URL を作るため)
+- `ml-studio --mobile --host <この Mac の Tailscale の IP> --mobile-host <この Mac の MagicDNS の名前>` で起動する. `--mobile` では `--host` を `ipaddress` で IPv4 のアドレスとして読み, Tailscale の範囲 `100.64.0.0/10` の中だけを受け付ける. 名前, `0.0.0.0`, `127.0.0.1`, 範囲の外のアドレスは, Tailscale の IP を渡すよう出して 1 で終わる (同じ Wi-Fi の他の端末から見えないようにするため)
+- QR コードの URL は Tailscale の名前 (MagicDNS の `<Mac の名前>.<tailnet の名前>.ts.net`) を基本にし, `--mobile-host <その名前>` で渡す. 殻はその名前を受け付けるホスト名に足し, QR コードの URL に使う (待ち受けは `--host` の IP のまま). ML-Mobile は平文の HTTP を `*.ts.net` の名前にだけ許す (Android の `network_security_config` は IP の範囲を書けないため) ので, `--mobile-host` は `.ts.net` で終わる名前だけを受け付け, 他は理由を出して 1 で終わる
+- `--mobile-host` が無いときは, 起動を続けたまま「MagicDNS の名前を `--mobile-host` で渡してください」と出し, QR コードは出さない (IP だけの宛先は ML-Mobile がつながずに MagicDNS の名前を求めるため)
+- Tailscale の IP と MagicDNS の名前は, メニューバーの Tailscale のアイコンのこの Mac の欄か, 端末の `tailscale ip -4` と `tailscale status` で見る (MagicDNS は Tailscale の管理画面で入れておく). 殻は Tailscale を自分で探さない (外の道具に頼らず, 渡した値だけで URL を作るため)
 - `--mobile` を付けると, 殻の画面の URL に続けて, ML-Mobile とつなぐための QR コードと, 同じ中身の文を端末に出す. QR コードは `segno` (Python だけで動き, 他の依存の無いライブラリ) で端末の文字で描く
-- QR コードの中身は `mlstudio://connect?v=1&url=<殻の URL>&token=<スマホ用のトークン>` (値は URL の形に符号化する). 殻の URL は `http://<--mobile-host か --host>:<ポート>`. JSON でなく URL の形にするのは, 中身を短くして QR コードを小さくするため
+- QR コードの中身は `mlstudio://connect?v=1&url=<殻の URL>&token=<スマホ用のトークン>` (値は URL の形に符号化する). 殻の URL は `http://<--mobile-host の名前>:<ポート>`. JSON でなく URL の形にするのは, 中身を短くして QR コードを小さくするため
 - 既定のスマホ用のトークンは起動ごとに変わるので, 殻を起動し直したら ML-Mobile で QR コードを読み直す. 読み直さずに使い続けたいときは `ML_STUDIO_MOBILE_TOKEN` を決めて起動する

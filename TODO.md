@@ -14,7 +14,7 @@
 ### スマホ用の API の QR コード
 - 何を: `--mobile` の起動で, `segno` で QR コードと同じ中身の文を端末に出す (11 の節の「起動と QR コード」). README と GUIDE につなぎ方 (Tailscale の IP の見つけ方を含む) を書く
 - なぜ: ML-Mobile が殻の URL とトークンを手で打たずにつなぐため
-- 終わりの条件: 出す中身が `mlstudio://connect?v=1&url=...&token=...` の形で, `--mobile-host` の名前を URL に使うことをテストが確かめる
+- 終わりの条件: 出す中身が `mlstudio://connect?v=1&url=...&token=...` の形で `--mobile-host` の名前を URL に使い, `--mobile-host` が無いと QR コードを出さずに知らせを出し, `.ts.net` で終わらない名前で起動を断ることをテストが確かめる
 - つながり: スマホ用の API のトークンと起動の後
 
 ### スマホ用の API の読む経路
