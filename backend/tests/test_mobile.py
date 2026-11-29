@@ -5,6 +5,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import segno
 import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -666,7 +667,26 @@ def test_connect_text() -> None:
     )
     widths = {len(line) for line in drawn}
     assert len(widths) == 1
+
+    # 描いた点の, 中身の QR コードの点 (余白 4 点. 暗い点が 1) との一致
+    # (上下の半分の点の文字を, 上と下の明るい点の組に戻した比べ)
+    halves = {
+        " ": (False, False), "\u2580": (True, False),
+        "\u2584": (False, True), "\u2588": (True, True)
+    }
     uri = connect_uri("mac.ts.net", 8760, MOBILE_TOKEN)
+    expected = [
+        [not bit for bit in row]
+        for row in segno.make_qr(uri, error="m").matrix_iter(border=4)
+    ]
+    assert len(expected) % 2 == 1
+    expected.append([True] * len(expected[0]))
+    actual: list[list[bool]] = []
+    for line in drawn:
+        row = line[len(QR_COLOR):-len(QR_RESET)]
+        actual.append([halves[char][0] for char in row])
+        actual.append([halves[char][1] for char in row])
+    assert actual == expected
     assert lines[-1] == f"ML-Mobile とつなぐ: {uri}"
 
     # --mobile-host 無しの知らせ (トークンを出さない)

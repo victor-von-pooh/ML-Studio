@@ -200,10 +200,6 @@ def check_mobile_host(name: str) -> None:
         )
 
 
-# 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
-# (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
-# BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES までで, 超える
-# ときは古い物を消す. 手元のプロセスの記憶を食い潰さないため)
 def connect_uri(mobile_host: str, port: int, mobile_token: str) -> str:
     """
     ML-Mobile とつなぐ QR コードの中身を作る関数
@@ -266,11 +262,13 @@ def connect_text(
     # 端末の文字の QR コード (上下の半分の点の文字) と同じ中身の文
     uri = connect_uri(mobile_host, port, mobile_token)
     drawn = io.StringIO()
-    segno.make(uri, error="m").terminal(out=drawn, compact=True)
-    lines = [
-        f"{QR_COLOR}{line}{QR_RESET}"
-        for line in drawn.getvalue().splitlines() if line
-    ]
+    segno.make_qr(uri, error="m").terminal(out=drawn, compact=True)
+    rows = [line for line in drawn.getvalue().splitlines() if line]
+
+    # 点の行の数が奇数で暗い点で埋まる最後の行の下の半分の, 明るい点への
+    # 置き換え (最後の行の上の半分は余白なので, 下の余白を 4 点以上にする)
+    rows[-1] = rows[-1].replace("\u2580", "\u2588")
+    lines = [f"{QR_COLOR}{row}{QR_RESET}" for row in rows]
     text = "\n".join([
         "ML-Mobile で次の QR コードを読んでください", *lines,
         f"ML-Mobile とつなぐ: {uri}"
@@ -279,6 +277,10 @@ def connect_text(
     return text
 
 
+# 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
+# (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
+# BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES までで, 超える
+# ときは古い物を消す. 手元のプロセスの記憶を食い潰さないため)
 class FailureLimiter:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         # 今の時刻 (秒) を返す処理, 送り元ごとの窓の中の失敗の時刻と止める

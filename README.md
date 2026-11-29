@@ -131,7 +131,7 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 #### スマホとつなぐ
 
-Android のアプリ ML-Mobile から, 学習の進み具合と推論の結果を見て, 写真で推論できる. つなぐ道は Tailscale で, Mac とスマホの両方を同じ tailnet に入れ, Tailscale の管理画面で MagicDNS を入れておく. この Mac の Tailscale の IP は `tailscale ip -4`, MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) は `tailscale status` かメニューバーの Tailscale のアイコンで見る.
+`--mobile` で起動すると, Android のアプリ ML-Mobile がつなぐスマホ用の API を載せ, つなぐための QR コードを端末に出す. つなぐ道は Tailscale で, Mac とスマホの両方を同じ tailnet に入れ, Tailscale の管理画面で MagicDNS を入れておく. この Mac の Tailscale の IP は `tailscale ip -4`, MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) は `tailscale status` かメニューバーの Tailscale のアイコンで見る.
 
 ```bash
 make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"

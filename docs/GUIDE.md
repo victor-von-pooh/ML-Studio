@@ -224,7 +224,7 @@ make serve
 
 ## 11. スマホとつなぐ
 
-Android のアプリ ML-Mobile から殻につなぎ, 学習の進み具合と推論の結果を見て, 写真で推論する. つなぐ道は Tailscale (端末の間を暗号で包む網) を使う.
+`--mobile` で起動して, Android のアプリ ML-Mobile から殻につなぐ (端末に出る QR コードを ML-Mobile で読む). つなぐ道は Tailscale (端末の間を暗号で包む網) を使う.
 
 1. Mac とスマホに Tailscale を入れ, 同じアカウントの tailnet に入れる. Tailscale の管理画面の DNS で MagicDNS を入れる
 2. この Mac の Tailscale の IP を端末の `tailscale ip -4` で見る (`100.` で始まる). MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を `tailscale status` かメニューバーの Tailscale のアイコンのこの Mac の欄で見る
@@ -234,10 +234,11 @@ Android のアプリ ML-Mobile から殻につなぎ, 学習の進み具合と�
     make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
     ```
 
-4. 端末に `ML-Studio を開く: ...` に続けて「ML-Mobile で次の QR コードを読んでください」と QR コードと `ML-Mobile とつなぐ: mlstudio://connect?...` が出る. ML-Mobile の中のカメラで QR コードを読む
+4. 端末に, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...` の順に出る. ML-Mobile の中のカメラで QR コードを読む
 
-- 殻の画面は, 端末に出た `ML-Studio を開く: http://100.…/api/auth?token=…` を Mac のブラウザで開く (`--host` が Tailscale の IP になるため)
-- スマホ用のトークンは起動ごとに変わる. 起動し直したら QR コードを読み直す. 読み直したくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (このときは殻の画面のトークン `ML_STUDIO_TOKEN` を決めた場合も 24 字以上にし, 2 つを別の値にする)
+- 殻の画面は, `make serve` では `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開く (`OPEN=0` なら, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない)
+- スマホ用のトークンは起動ごとに変わる. 起動し直したら QR コードを読み直す. 読み直したくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (殻の画面のトークンと別の値にする)
+- `--mobile` では, 殻の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 字以上にする (決めなければ起動ごとの 32 字の値になる)
 - 端末に出た文と QR コードにはスマホ用のトークンが入る. 人に見せず, 写真に撮って残さない. 知られたら殻を起動し直す (決めた値なら値を変える)
 - スマホが無くなったときも, スマホ用のトークンでは見ることと写真での推論しかできない. 殻を起動し直せば, そのスマホのトークンは効かなくなる
 
@@ -247,6 +248,10 @@ Android のアプリ ML-Mobile から殻につなぎ, 学習の進み具合と�
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `--mobile-host が無いので, ML-Mobile とつなぐ QR コードを出しません. …` | 殻は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN が殻の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
+| `起動できません: ML_STUDIO_TOKEN が … 字で短すぎます. --mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
+| `起動できません: --mobile-host が --mobile 無しで渡されました. …` | `--mobile` も渡す (`ARGS="--mobile --host … --mobile-host …"`) |
 
 ## 12. 困ったとき
 

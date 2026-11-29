@@ -7,7 +7,7 @@ PORT ?= 8760
 OPEN ?= 1
 
 # make serve で ml-studio に足す引数 (スマホとつなぐときは
-# make serve ARGS="--mobile --host <Tailscale の IP> --mobile-host <MagicDNS の名前>".
+# ARGS="--mobile --host <Tailscale の IP> --mobile-host <MagicDNS の名前>".
 # 同じ名前の環境変数は読まないよう ?= にしない)
 ARGS :=
 
