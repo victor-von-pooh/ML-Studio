@@ -461,7 +461,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 実験の後にモデルの定義を保存し直すと, 実験が写したモデルの定義と変わるので, 学習・評価の段階が
   // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
-  // 保存し直すと, 学習・評価の段階が「ある」に戻る (保存し直しの応答を反映してから確かめる).
+  // 保存し直すと, 学習・評価の段階が「ある」に戻る (同じ入力と出力から組むと同じ定義が書かれることに頼る.
+  // 保存し直しの応答を反映してから確かめる).
   // 画面は段階を移ると作り直されるので, 入力と出力を作るところから組む
   const saveModel = async (extraPart: boolean) => {
     await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
@@ -528,8 +529,48 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     timeout: 30_000,
   })
   expect(allowed).toBeNull()
+  // 窓は, モデルの上書きが 2 回 (部品を足した保存と戻した保存), データセットの上書きが 1 回
+  expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
+  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
   expect(confirmed).toHaveLength(3)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
+
+  // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
+  // 問題につないだ一式だけを今の問題と比べるので, 先に一式を問題につなぐ (つないだだけでは
+  // ずれず, 推論の段階は「ある」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
+  // 誤りにして「前提が足りない」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
+  // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
+  await bundleLink.click()
+  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/)
+  await page.getByRole('button', { name: 'これをつなぐ', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'これをつなぐ', exact: true })).toHaveCount(0)
+  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
+
+  await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
+  const sections = page.getByRole('navigation', { name: '問いの節' })
+  const answers = page.getByRole('main')
+  await sections.getByRole('button', { name: /^7\b/ }).click()
+  await answers
+    .getByRole('combobox')
+    .first()
+    .selectOption({ label: '意思決定しない (人が予測を見て決める)' })
+  await answers.getByRole('button', { name: '保存', exact: true }).first().click()
+  await expect(
+    page.getByRole('region', { name: '確かめ' }).getByText('意思決定が「しない」です', {
+      exact: false,
+    }),
+  ).toBeVisible()
+  await sections.getByRole('button', { name: /^6\b/ }).click()
+  const known = page
+    .getByRole('group', { name: '予測の時点で分かっている列は' })
+    .getByRole('checkbox', { name: 'plan', exact: true })
+  await known.click()
+  await expect(known).not.toBeChecked()
+  await sections.getByRole('button', { name: /^5\b/ }).click()
+  await answers.getByRole('button', { name: 'plan', exact: true }).click()
+  await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'stale'], null)
 
   expect(errors).toEqual([])
 })
