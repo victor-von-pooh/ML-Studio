@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
@@ -74,15 +74,25 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 見本の手順は
   // その列を落とすので学習に使う列は 3 (age, visits, 数にした region でない列を除く)
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
-  await expect(page.getByText('処置の群 319')).toBeVisible({ timeout: 20_000 })
+  // 群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
+  const [header, ...lines] = readFileSync(records, 'utf8').trim().split('\n')
+  const treatmentAt = header!.split(',').indexOf('coupon')
+  expect(treatmentAt).toBeGreaterThanOrEqual(0)
+  const treatedRows = lines.filter((line) => line.split(',')[treatmentAt] === '1').length
+  await expect(page.getByText(`処置の群 ${treatedRows}`, { exact: true })).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(
+    page.getByText(`対照の群 ${lines.length - treatedRows}`, { exact: true }),
+  ).toBeVisible()
   await expect(page.getByText('used は片方の群でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^群どうしの釣り合い/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('釣り合いが崩れ')
   const dropUsed = page.getByRole('button', {
     name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/,
   })
-  await expect(dropUsed).toHaveCount(0)
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
+  await expect(dropUsed).toHaveCount(0)
   // region は数でないので, 前処理の欄が符号化を案内する. 「学習できる形にする手順を作る」で region を
   // one_hot にする (今の手順を置き換える確かめの窓は受ける). 作った手順は ID の列を落とすだけで used を
   // 落とさないので, 気付きの押しボタンで used を落とす手順を足す
@@ -188,33 +198,30 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(
     page.getByText(new RegExp(` · ${trial.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
   ).toBeVisible({ timeout: 30_000 })
-  // 効果の値は学習の結果で変わるので, 件数と形で確かめる. 記録の全行の効果を見積もり (全て出せる),
-  // 配る行は上限以下で, 配る行の表と文と上の件数が合う
+  // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
+  // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)
+  const positiveText = page.getByText(/^効果の中央 .* 効果が 0 より大きい行は \d+ 行/)
+  await expect(positiveText).toBeVisible(shown)
+  const positive = Number(
+    /効果が 0 より大きい行は (\d+) 行/.exec(await positiveText.innerText())![1],
+  )
   const treatedCard = page.getByRole('region', { name: '配る行', exact: true })
   const treatedTitle = treatedCard.getByRole('heading', { name: /^配る行 \(\d+ 行\)$/ })
   await expect(treatedTitle).toBeVisible(shown)
   const treated = Number(/\((\d+) 行\)/.exec(await treatedTitle.innerText())![1])
-  expect(treated).toBeGreaterThan(0)
-  expect(treated).toBeLessThanOrEqual(budget)
+  expect(treated).toBe(Math.min(positive, budget))
+  await expect(page.getByText(`上限 ${budget} 件`, { exact: true })).toBeVisible()
+  // 配る行の表は 1 ページ 100 行 (見出しの行を足す. 配る行が 0 なら表は出ない). 100 行を超えるときは
+  // 全体の件数を順の送りが示す
+  const pageRows = Math.min(treated, 100)
+  await expect(treatedCard.getByRole('row')).toHaveCount(pageRows === 0 ? 0 : pageRows + 1)
   await expect(
-    treatedCard.getByText(
-      new RegExp(`^効果の高い順に ${treated} 件に配る \\(配る数の上限 ${budget} 件\\)`),
-    ),
-  ).toBeVisible()
-  // 配る行の表は 1 ページ 100 行で, 全体の件数が配る行の数と等しい
-  const treatedTable = treatedCard.getByRole('table', { name: /^配る行/ })
-  await expect(
-    treatedTable.getByRole('columnheader', { name: 'customer_id', exact: true }),
-  ).toBeVisible(shown)
-  await expect(treatedTable.getByRole('row')).toHaveCount(1 + Math.min(treated, 100))
-  if (treated > 100)
-    await expect(treatedCard.getByRole('status')).toHaveText(
-      new RegExp(`^${treated} 行のうち 1 から 100 行目$`),
-    )
+    treatedCard.getByRole('status').filter({ hasText: `${treated} 行のうち 1 から 100 行目` }),
+  ).toHaveCount(treated > 100 ? 1 : 0)
   // 効果の結果 (Qini の係数) が, 実験の評価と渡した表で数え直した評価に出る
   await expect(
     page
