@@ -1,18 +1,25 @@
+import asyncio
 import io
 import ipaddress
+import logging
 import os
 import re
 import secrets
 import socket
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
+import httpx
 import segno
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp
+
+LOGGER = logging.getLogger(__name__)
 
 # スマホ用の API の頭と, この API の版と, 殻が持つ API の版の並び
 MOBILE_PREFIX = "/api/mobile/v1"
@@ -47,6 +54,39 @@ FAILURE_WINDOW = 60.0
 FAILURE_LIMIT = 10
 BLOCK_SECONDS = 60.0
 MAX_SOURCES = 1024
+
+# 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# 段階の鍵ごとの名前 (502 の文に使う)
+STAGE_NAMES = {
+    "problem": "問題の設定", "data": "データの分析",
+    "model": "モデルの作成・選定", "train": "学習・評価", "infer": "推論"
+}
+
+# 段階の API の 1 回の呼び出しに許す秒数
+STAGE_TIMEOUT = 10.0
+
+# 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
+# 識別子の所は IDENTIFIER の形だけ
+_ID = IDENTIFIER.pattern
+ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
+    ("problem", "GET", re.compile(r"/problems")),
+    (None, "GET", re.compile(r"/progress")),
+    ("train", "GET", re.compile(r"/jobs")),
+    ("train", "GET", re.compile(rf"/jobs/{_ID}")),
+    (
+        "train", "GET",
+        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history")
+    ),
+    ("infer", "GET", re.compile(r"/bundles")),
+    ("infer", "GET", re.compile(r"/results")),
+]
+
+# ジョブの曲線に出す列と, 進みの状態と, 結果の要約の確かさの値
+CURVE_COLUMNS = ["train/loss", "valid/loss"]
+PROGRESS_STATES = {"skip", "blocked", "running", "stale", "done", "none"}
+VERDICTS = {"reliable", "unreliable", "unknown"}
 
 
 def is_mobile_path(path: str) -> bool:
@@ -379,7 +419,291 @@ class FailureLimiter:
             del self.blocked[source]
 
 
-def create_mobile_api(title: str, version: str) -> FastAPI:
+# 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
+# 状態の数。呼べなかったときは None)
+class StageError(Exception):
+    def __init__(self, stage: str, status: Optional[int] = None):
+        super().__init__(stage)
+        self.stage = stage
+        self.status = status
+
+
+# 殻が mount した段階の API を, 中から ASGI で呼んで集めるクラス
+# (呼べるのは ALLOWED_CALLS の経路だけ. 網とポートは通らない)
+class StageClient:
+    def __init__(
+        self, apis: Mapping[str, ASGIApp], timeout: float = STAGE_TIMEOUT
+    ):
+        # 段階の鍵ごとの API と, 1 回の呼び出しの秒数の上限
+        self.apis = apis
+        self.timeout = timeout
+
+    async def get(
+        self, stage: str, path: str, params: Optional[dict[str, str]] = None
+    ) -> Any:
+        """
+        段階の API の経路を GET で呼び, JSON を返す関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵 (problem, data, model, train, infer)
+        path: str
+            段階の API の経路 (mount の頭を除いた形)
+        params: Optional[dict[str, str]] = None
+            クエリ
+
+        Returns
+        ----------
+        body: Any
+            段階が返した JSON
+
+        Raises
+        ----------
+        StageError
+            段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でない物を返した
+            場合 (status は段階が返した状態)
+        """
+        # 表に無い経路は呼ばない (殻の確かめを通らない呼び出しのため)
+        allowed = any(
+            key in (None, stage) and method == "GET"
+            and pattern.fullmatch(path) is not None
+            for key, method, pattern in ALLOWED_CALLS
+        )
+        if not allowed or stage not in self.apis:
+            raise AssertionError(f"呼べない段階の経路です: {stage} {path}")
+        transport = httpx.ASGITransport(app=self.apis[stage])
+        try:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://stage"
+            ) as client:
+                response = await asyncio.wait_for(
+                    client.get(path, params=params), self.timeout
+                )
+        except Exception as error:
+            # 段階の自由な文は載せないので, 型の名前だけを記録
+            LOGGER.warning(
+                "段階 %s の API を呼べません: %s", stage, type(error).__name__
+            )
+            raise StageError(stage) from error
+        if response.status_code >= 300:
+            raise StageError(stage, response.status_code)
+        try:
+            body = response.json()
+        except ValueError as error:
+            raise StageError(stage) from error
+
+        return body
+
+
+def is_identifier(value: Any) -> bool:
+    """
+    経路の識別子の形 (英数字と - と _ の 1 字から 128 字) かを調べる関数
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    valid: bool
+        文字列で形に合うかどうか
+    """
+    valid = isinstance(value, str) and IDENTIFIER.fullmatch(value) is not None
+
+    return valid
+
+
+def number(value: Any) -> Optional[float]:
+    """
+    数だけを通す関数 (真偽値と文字列は通さない)
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    result: Optional[float]
+        数ならその値, でなければ None
+    """
+    result = value if (
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+    ) else None
+
+    return result
+
+
+def text(value: Any) -> Optional[str]:
+    """
+    文字列だけを通す関数
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    result: Optional[str]
+        文字列ならその値, でなければ None
+    """
+    result = value if isinstance(value, str) else None
+
+    return result
+
+
+def dicts(body: Any) -> list[dict[str, Any]]:
+    """
+    段階の返した並びから, 辞書の項目だけを取り出す関数
+
+    Parameters
+    ----------
+    body: Any
+        段階が返した JSON
+
+    Returns
+    ----------
+    items: list[dict[str, Any]]
+        並びの中の辞書 (並びでなければ空)
+    """
+    items = [
+        item for item in (body if isinstance(body, list) else [])
+        if isinstance(item, dict)
+    ]
+
+    return items
+
+
+def pick_progress(body: Any) -> Optional[dict[str, Any]]:
+    """
+    段階の進みを v1 の形に組み直す関数
+
+    Parameters
+    ----------
+    body: Any
+        段階の GET /progress の応答
+
+    Returns
+    ----------
+    progress: Optional[dict[str, Any]]
+        state, summary, back. 読めなければ None
+    """
+    if not isinstance(body, dict) or body.get("state") not in PROGRESS_STATES:
+        return None
+    back = body.get("back")
+    progress = {
+        "state": body["state"], "summary": text(body.get("summary")) or "",
+        "back": back if back in STAGE_NAMES else None
+    }
+
+    return progress
+
+
+def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """
+    ジョブ (JobInfo) を v1 の項目だけに組み直す関数
+
+    Parameters
+    ----------
+    job: dict[str, Any]
+        学習・評価の段階のジョブ
+
+    Returns
+    ----------
+    item: Optional[dict[str, Any]]
+        job, state, started_at, finished_at, epoch, elapsed_sec,
+        remaining_sec. 識別子が形に合わなければ None
+    """
+    if not is_identifier(job.get("id")):
+        return None
+
+    # エポックの進みと経過の秒 (動いている間は進み, 終わった後は実験)
+    progress, run = job.get("progress"), job.get("run")
+    epoch: Optional[dict[str, Optional[float]]] = None
+    elapsed = None
+    if isinstance(progress, dict):
+        epoch = {
+            "current": number(progress.get("epoch")),
+            "total": number(progress.get("total_epochs"))
+        }
+        elapsed = number(progress.get("elapsed_sec"))
+    elif isinstance(run, dict):
+        epoch = {
+            "current": number(run.get("epochs")),
+            "total": number(run.get("planned_epochs"))
+        }
+    if elapsed is None and isinstance(run, dict):
+        elapsed = number(run.get("duration_sec"))
+    item = {
+        "job": job["id"], "state": text(job.get("state")) or "unknown",
+        "started_at": text(job.get("created_at")),
+        "finished_at": text(job.get("finished_at")), "epoch": epoch,
+        "elapsed_sec": elapsed,
+        "remaining_sec": number(job.get("remaining_sec"))
+    }
+
+    return item
+
+
+def pick_brief(brief: Any) -> Optional[dict[str, str]]:
+    """
+    結果の要約を v1 の項目だけに組み直す関数
+
+    Parameters
+    ----------
+    brief: Any
+        推論の段階の結果の brief
+
+    Returns
+    ----------
+    picked: Optional[dict[str, str]]
+        decided, verdict, reason, next. 無いか形が違えば None
+    """
+    if not isinstance(brief, dict):
+        return None
+    picked = {
+        key: brief[key] for key in ("decided", "reason", "next")
+        if isinstance(brief.get(key), str)
+    }
+    if len(picked) != 3:
+        return None
+    verdict = brief.get("verdict")
+    picked["verdict"] = verdict if verdict in VERDICTS else "unknown"
+
+    return picked
+
+
+def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
+    """
+    一式が問題の一式かを調べる関数 (11 の節の「問題の一式」)
+
+    Parameters
+    ----------
+    bundle: dict[str, Any]
+        推論の段階の一式
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    belongs: bool
+        problem_id が合うか, problem_ids に含まれるかどうか
+    """
+    ids = bundle.get("problem_ids")
+    belongs = bundle.get("problem_id") == problem or (
+        isinstance(ids, list) and problem in ids
+    )
+
+    return belongs
+
+
+def create_mobile_api(
+    title: str, version: str, apis: Optional[Mapping[str, ASGIApp]] = None,
+    timeout: float = STAGE_TIMEOUT
+) -> FastAPI:
     """
     スマホ用の版付きの API を作る関数
 
@@ -391,6 +715,11 @@ def create_mobile_api(title: str, version: str) -> FastAPI:
         殻の名前
     version: str
         殻の版
+    apis: Optional[Mapping[str, ASGIApp]] = None
+        段階の鍵 (problem, data, model, train, infer) ごとの段階の API,
+        None の場合は段階を呼ぶ経路が全て 502 になる
+    timeout: float = STAGE_TIMEOUT
+        段階の API の 1 回の呼び出しの秒数の上限
 
     Returns
     ----------
@@ -398,29 +727,79 @@ def create_mobile_api(title: str, version: str) -> FastAPI:
         /api/mobile/v1 に載せる API
     """
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    stages = StageClient(apis or {}, timeout)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
         """
-        スマホ用の API の合わない経路に利用者向けの文で 404 を返す関数
+        スマホ用の API の 404 を利用者向けの文で返す関数
+
+        経路が無いときは殻が決めた文にし, 経路の中で決めた固有の文
+        (ジョブが無いなど) はそのまま返す
 
         Parameters
         ----------
         request: Request
             リクエスト
         error: Exception
-            経路が無い誤り
+            経路が無い誤りか, 経路の中の 404
 
         Returns
         ----------
         response: JSONResponse
-            殻が決めた文の 404
+            404
         """
+        detail = "スマホ用の API が見つかりません"
+        if (
+            isinstance(error, StarletteHTTPException)
+            and error.detail != "Not Found"
+        ):
+            detail = str(error.detail)
+        response = JSONResponse({"detail": detail}, status_code=404)
+
+        return response
+
+    @api.exception_handler(StageError)
+    def stage_failed(request: Request, error: StageError) -> JSONResponse:
+        """
+        段階のアプリが答えられないときに 502 を返す関数
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: StageError
+            段階の誤り
+
+        Returns
+        ----------
+        response: JSONResponse
+            殻が決めた文 (段階の名前だけを入れる) の 502
+        """
+        name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
-            {"detail": "スマホ用の API が見つかりません"}, status_code=404
+            {"detail": f"{name}のアプリが答えられません"}, status_code=502
         )
 
         return response
+
+    def check_identifier(value: str, label: str) -> None:
+        """
+        経路の識別子の形を確かめ, 合わなければ段階を呼ばず 404 にする関数
+
+        Parameters
+        ----------
+        value: str
+            経路の識別子
+        label: str
+            404 の文に入れる名前 (問題, ジョブ, 一式)
+
+        Returns
+        ----------
+        None
+        """
+        if not is_identifier(value):
+            raise HTTPException(404, f"{label}が見つかりません")
 
     @api.get("/info")
     def info() -> dict[str, Any]:
@@ -443,5 +822,249 @@ def create_mobile_api(title: str, version: str) -> FastAPI:
         }
 
         return body
+
+    async def read_progress(
+        stage: str, problem: str
+    ) -> Optional[dict[str, Any]]:
+        """
+        段階の進みを読み, 読めない段階は None にする関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        progress: Optional[dict[str, Any]]
+            段階の進み. 段階が落ちた, 遅い, 読めない場合は None
+        """
+        try:
+            body = await stages.get(
+                stage, "/progress", {"problem": problem}
+            )
+        except StageError:
+            return None
+
+        return pick_progress(body)
+
+    @api.get("/problems")
+    async def list_problems() -> dict[str, Any]:
+        """
+        問題ごとの識別子と名前と段階ごとの進みを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (id, name, progress (段階の鍵ごとの state, summary, back.
+            読めない段階は null))
+        """
+        body = await stages.get("problem", "/problems")
+        # 読めない問題 (broken) と形の違う識別子は載せない
+        problems = [
+            item for item in dicts(body)
+            if is_identifier(item.get("id")) and not item.get("broken")
+        ]
+        keys = list(STAGE_NAMES)
+        results = await asyncio.gather(*(
+            read_progress(key, item["id"])
+            for item in problems for key in keys
+        ))
+        items = [
+            {
+                "id": item["id"], "name": text(item.get("name")) or "",
+                "progress": dict(zip(
+                    keys, results[index * len(keys):(index + 1) * len(keys)],
+                    strict=True
+                ))
+            }
+            for index, item in enumerate(problems)
+        ]
+
+        return {"items": items}
+
+    @api.get("/problems/{problem}/training")
+    async def get_training(problem: str) -> dict[str, Any]:
+        """
+        問題のジョブの並び (新しい順) を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (job, state, started_at, finished_at, epoch, elapsed_sec,
+            remaining_sec)
+        """
+        check_identifier(problem, "問題")
+        body = await stages.get("train", "/jobs")
+        items = [
+            picked for job in dicts(body)
+            if job.get("problem_id") == problem
+            and (picked := pick_job(job)) is not None
+        ]
+
+        return {"items": items}
+
+    @api.get("/jobs/{job}/curve")
+    async def get_curve(job: str) -> dict[str, Any]:
+        """
+        ジョブの実験の損失の曲線を返す関数
+
+        Parameters
+        ----------
+        job: str
+            ジョブの識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            x, monitor, series (name, points)
+        """
+        check_identifier(job, "ジョブ")
+        try:
+            info_body = await stages.get("train", f"/jobs/{job}")
+        except StageError as error:
+            if error.status == 404:
+                raise HTTPException(404, "ジョブが見つかりません") from error
+            raise
+        info_body = info_body if isinstance(info_body, dict) else {}
+        run = info_body.get("run")
+        best = run.get("best") if isinstance(run, dict) else None
+        monitor = text(best.get("monitor")) if isinstance(best, dict) else None
+        curve: dict[str, Any] = {
+            "x": "epoch", "monitor": monitor, "series": []
+        }
+
+        # 実験が無いか, 経路に使えない値なら, 段階を呼ばずに空の系列
+        project, run_id = info_body.get("project_id"), info_body.get("run_id")
+        parts = run_id.split("/") if isinstance(run_id, str) else []
+        if (
+            not is_identifier(project) or len(parts) != 3
+            or not all(is_identifier(part) for part in parts)
+        ):
+            return curve
+        try:
+            history = await stages.get(
+                "train", f"/projects/{project}/runs/{run_id}/history"
+            )
+        except StageError as error:
+            if error.status == 404:
+                return curve
+            raise
+        rows = history.get("rows") if isinstance(history, dict) else None
+        columns = [*CURVE_COLUMNS, *([monitor] if monitor else [])]
+        for name in dict.fromkeys(columns):
+            points = [
+                [row["epoch"], row[name]] for row in rows or []
+                if isinstance(row, dict)
+                and number(row.get("epoch")) is not None
+                and number(row.get(name)) is not None
+            ]
+            known = isinstance(history.get("columns"), list) and (
+                name in history["columns"]
+            )
+            if known:
+                curve["series"].append({"name": name, "points": points})
+
+        return curve
+
+    async def read_bundles(problem: str) -> list[dict[str, Any]]:
+        """
+        推論の段階の一式のうち, 問題の一式を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        bundles: list[dict[str, Any]]
+            問題の一式 (識別子が形に合う物だけ)
+        """
+        body = await stages.get("infer", "/bundles")
+        bundles = [
+            bundle for bundle in dicts(body)
+            if is_identifier(bundle.get("id")) and belongs_to(bundle, problem)
+        ]
+
+        return bundles
+
+    @api.get("/problems/{problem}/results")
+    async def get_results(problem: str) -> dict[str, Any]:
+        """
+        問題の推論の結果の並び (新しい順) を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (id, bundle, created_at, brief)
+        """
+        check_identifier(problem, "問題")
+        bundles = await read_bundles(problem)
+        bodies = await asyncio.gather(*(
+            stages.get("infer", "/results", {"bundle": bundle["id"]})
+            for bundle in bundles
+        ))
+        items = [
+            {
+                "id": result["id"],
+                "bundle": text(bundle.get("name")) or "",
+                "created_at": text(result.get("created_at")),
+                "brief": pick_brief(result.get("brief"))
+            }
+            for bundle, body in zip(bundles, bodies, strict=True)
+            for result in dicts(body) if is_identifier(result.get("id"))
+        ]
+        items.sort(key=lambda item: item["created_at"] or "", reverse=True)
+
+        return {"items": items}
+
+    @api.get("/problems/{problem}/photo-bundles")
+    async def get_photo_bundles(problem: str) -> dict[str, Any]:
+        """
+        問題の一式のうち, 写真 1 枚を受け付ける一式を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (id, name, kind)
+        """
+        check_identifier(problem, "問題")
+        bundles = await read_bundles(problem)
+        description = [
+            (bundle, bundle.get("description")) for bundle in bundles
+            if bundle.get("accepts_photo") is True
+        ]
+        items = [
+            {
+                "id": bundle["id"], "name": text(bundle.get("name")) or "",
+                "kind": text(described.get("kind"))
+                if isinstance(described, dict) else None
+            }
+            for bundle, described in description
+        ]
+
+        return {"items": items}
 
     return api

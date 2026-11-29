@@ -1,0 +1,691 @@
+import asyncio
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Receive, Scope, Send
+from test_mobile import MOBILE_TOKEN, TOKEN, build_app
+
+from ml_studio.mobile import (
+    ALLOWED_CALLS,
+    STAGE_NAMES,
+    StageClient,
+    create_mobile_api,
+)
+
+# 段階の API の返す物に混ぜる, 外に出してはいけない値
+LEAK = "/Users/secret/path"
+
+# 実験の名前, 日付, 時刻と, 学習・評価の段階の実験の ID
+RUN_ID = "run-1/2026-11-01/10-00-00"
+
+# 問題の識別子 (12 桁の 16 進)
+PROBLEM = "0123456789ab"
+
+
+def make_job(
+    job: str, problem: Optional[str] = PROBLEM, state: str = "running",
+    **extra: Any
+) -> dict[str, Any]:
+    """
+    学習・評価の段階の JobInfo に似た応答を作る関数 (外に出さない値入り)
+
+    Parameters
+    ----------
+    job: str
+        ジョブの識別子
+    problem: Optional[str] = PROBLEM
+        問題の識別子
+    state: str = "running"
+        ジョブの状態
+    **extra: Any
+        上書きする項目
+
+    Returns
+    ----------
+    info: dict[str, Any]
+        ジョブの応答
+    """
+    info: dict[str, Any] = {
+        "id": job, "project_id": "proj-1", "project_name": "p",
+        "script": LEAK, "config": LEAK,
+        "created_at": "2026-11-01T10:00:00+09:00",
+        "finished_at": None, "status": "running", "hostname": LEAK,
+        "return_code": None, "state": state, "remaining_sec": 12.5,
+        "problem_id": problem, "run_id": RUN_ID, "config_text": LEAK,
+        "run": {
+            "id": RUN_ID, "name": "run-1", "epochs": 2, "planned_epochs": 10,
+            "duration_sec": 30.0, "error": LEAK,
+            "best": {"monitor": "valid/acc", "epoch": 2, "mode": "max",
+                     "value": 0.9},
+        },
+        "progress": {"epoch": 3, "total_epochs": 10, "elapsed_sec": 45.5,
+                     "phase": "train", "batch": 1, "total_batches": 2},
+    }
+    info.update(extra)
+
+    return info
+
+
+class Recorder:
+    """段階の API の前に置き, 呼ばれた経路とメソッドを記録する ASGI"""
+
+    def __init__(
+        self, stage: str, app: ASGIApp, calls: list[tuple[str, str, str]]
+    ):
+        # 段階の鍵, 段階の API, 記録の置き場
+        self.stage = stage
+        self.app = app
+        self.calls = calls
+
+    async def __call__(
+        self, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """
+        記録して段階の API に渡す関数
+
+        Parameters
+        ----------
+        scope: Scope
+            ASGI の scope
+        receive: Receive
+            受け取り
+        send: Send
+            送り
+
+        Returns
+        ----------
+        None
+        """
+        self.calls.append((self.stage, scope["method"], scope["path"]))
+        await self.app(scope, receive, send)
+
+
+def fake_stages(
+    state: dict[str, Any]
+) -> dict[str, FastAPI]:
+    """
+    段階の API の代わりの FastAPI を作る関数
+
+    Parameters
+    ----------
+    state: dict[str, Any]
+        返す物 (jobs, bundles, results, history, problems, fail, slow)
+
+    Returns
+    ----------
+    apis: dict[str, FastAPI]
+        段階の鍵ごとの API
+    """
+    apis = {key: FastAPI() for key in STAGE_NAMES}
+
+    async def guard(stage: str) -> None:
+        # 落ちる段階と遅い段階の再現
+        if stage in state.get("fail", ()):
+            raise HTTPException(500, LEAK)
+        if stage in state.get("slow", ()):
+            await asyncio.sleep(5)
+
+    @apis["problem"].get("/problems")
+    async def problems() -> Any:
+        await guard("problem")
+        return state["problems"]
+
+    for key, api in apis.items():
+        async def progress(problem: str, key: str = key) -> Any:
+            await guard(key)
+            return state["progress"].get(key)
+
+        api.add_api_route("/progress", progress, methods=["GET"])
+
+    @apis["train"].get("/jobs")
+    async def jobs() -> Any:
+        await guard("train")
+        return state["jobs"]
+
+    @apis["train"].get("/jobs/{job}")
+    async def job(job: str) -> Any:
+        await guard("train")
+        found = [item for item in state["jobs"] if item["id"] == job]
+        if not found:
+            raise HTTPException(404, LEAK)
+        return found[0]
+
+    @apis["train"].get(
+        "/projects/{project}/runs/{name}/{date}/{time}/history"
+    )
+    async def history(project: str, name: str, date: str, time: str) -> Any:
+        await guard("train")
+        if "history" not in state:
+            raise HTTPException(404, LEAK)
+        return state["history"]
+
+    @apis["infer"].get("/bundles")
+    async def bundles() -> Any:
+        await guard("infer")
+        return state["bundles"]
+
+    @apis["infer"].get("/results")
+    async def results(bundle: str) -> Any:
+        await guard("infer")
+        return [
+            item for item in state["results"] if item["bundle_id"] == bundle
+        ]
+
+    return apis
+
+
+def make_state() -> dict[str, Any]:
+    """
+    テストの段階の API の返す物を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    state: dict[str, Any]
+        problems, progress, jobs, history, bundles, results
+    """
+    bundle = {
+        "id": "b-1", "name": "写真の一式", "path": LEAK, "ok": True,
+        "problem_id": PROBLEM, "problem_ids": [], "accepts_photo": True,
+        "description": {"kind": "image", "path": LEAK}
+    }
+    state = {
+        "problems": [
+            {"id": PROBLEM, "name": "解約", "updated_at": LEAK,
+             "broken": None, "uses_ml": True},
+            {"id": "ffffffffffff", "name": "壊れ", "broken": LEAK},
+            {"id": "a/b", "name": "悪い識別子", "broken": None},
+        ],
+        "progress": {
+            key: {"state": "done", "summary": "済み", "back": None,
+                  "path": LEAK}
+            for key in STAGE_NAMES
+        },
+        "jobs": [
+            make_job("job-new", state="finishing"),
+            make_job("job-done", state="completed", progress=None,
+                     finished_at="2026-11-01T11:00:00+09:00"),
+            make_job("job-other", problem="other"),
+            make_job("job-none", problem=None, state="newstate"),
+            make_job("bad.id"),
+        ],
+        "history": {
+            "columns": ["epoch", "train/loss", "valid/loss", "valid/acc",
+                        "lr"],
+            "rows": [
+                {"epoch": 1, "train/loss": 1.0, "valid/loss": 1.2,
+                 "valid/acc": 0.5, "lr": 0.1},
+                {"epoch": 2, "train/loss": 0.8, "valid/loss": None,
+                 "valid/acc": 0.9, "lr": 0.1},
+            ],
+        },
+        "bundles": [
+            bundle,
+            {**bundle, "id": "b-2", "name": "表の一式",
+             "accepts_photo": False, "problem_id": None,
+             "problem_ids": [PROBLEM], "description": {"kind": "table"}},
+            {**bundle, "id": "b-3", "problem_id": "other"},
+            {**bundle, "id": "b/4"},
+        ],
+        "results": [
+            {"id": "r-1", "bundle_id": "b-1", "bundle": LEAK,
+             "created_at": "2026-11-01T10:00:00+09:00", "source": LEAK,
+             "path": LEAK, "summary": LEAK,
+             "brief": {"decided": "決めた", "verdict": "reliable",
+                       "reason": "信頼できる", "next": "次", "x": LEAK}},
+            {"id": "r-2", "bundle_id": "b-2", "bundle": "x",
+             "created_at": "2026-11-02T10:00:00+09:00", "brief": None},
+            {"id": "r-3", "bundle_id": "b-3", "created_at": None,
+             "brief": None},
+        ],
+    }
+
+    return state
+
+
+class Setup:
+    """スマホ用の API の TestClient と, 段階の API の呼ばれた記録"""
+
+    def __init__(self, state: dict[str, Any], timeout: float = 5.0):
+        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, クライアント
+        self.calls: list[tuple[str, str, str]] = []
+        apis = {
+            key: Recorder(key, api, self.calls)
+            for key, api in fake_stages(state).items()
+        }
+        self.client = TestClient(
+            create_mobile_api("ML-Studio", "0", apis, timeout)
+        )
+
+    def get(self, path: str) -> Any:
+        """
+        スマホ用の API を GET で呼ぶ関数
+
+        Parameters
+        ----------
+        path: str
+            /api/mobile/v1 の後の経路
+
+        Returns
+        ----------
+        response: Any
+            応答
+        """
+        return self.client.get(path)
+
+
+def test_problems() -> None:
+    """
+    問題の一覧が v1 の項目だけで, 段階ごとの進みを持つことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get("/problems")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == [PROBLEM]
+    assert set(items[0]) == {"id", "name", "progress"}
+    assert items[0]["name"] == "解約"
+    assert set(items[0]["progress"]) == set(STAGE_NAMES)
+    for progress in items[0]["progress"].values():
+        assert progress == {"state": "done", "summary": "済み", "back": None}
+    assert LEAK not in response.text
+
+
+def test_problems_stage_down() -> None:
+    """
+    進みを読めない段階だけが null になり, 問題の一覧が落ちると 502 に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 落ちた段階と遅い段階と, 形の違う進みの null
+    state = make_state()
+    state["fail"] = ["data"]
+    state["slow"] = ["model"]
+    state["progress"]["infer"] = {"state": "?", "summary": "x"}
+    setup = Setup(state, timeout=0.2)
+    progress = setup.get("/problems").json()["items"][0]["progress"]
+    assert progress["data"] is None
+    assert progress["model"] is None
+    assert progress["infer"] is None
+    assert progress["problem"]["state"] == "done"
+    assert progress["train"]["state"] == "done"
+
+    # 問題の設定の段階が落ちると 502 (段階の名前だけ)
+    state = make_state()
+    state["fail"] = ["problem"]
+    response = Setup(state).get("/problems")
+    assert response.status_code == 502
+    assert response.json() == {"detail": "問題の設定のアプリが答えられません"}
+    state["fail"] = []
+    state["slow"] = ["problem"]
+    response = Setup(state, timeout=0.2).get("/problems")
+    assert response.status_code == 502
+    assert LEAK not in response.text
+
+
+def test_training() -> None:
+    """
+    ジョブが問題で絞られ, 状態が JobInfo の state の写しで, v1 の項目
+    だけであることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get(f"/problems/{PROBLEM}/training")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["job"] for item in items] == ["job-new", "job-done"]
+    assert [item["state"] for item in items] == ["finishing", "completed"]
+    for item in items:
+        assert set(item) == {
+            "job", "state", "started_at", "finished_at", "epoch",
+            "elapsed_sec", "remaining_sec"
+        }
+    assert items[0] == {
+        "job": "job-new", "state": "finishing",
+        "started_at": "2026-11-01T10:00:00+09:00", "finished_at": None,
+        "epoch": {"current": 3, "total": 10}, "elapsed_sec": 45.5,
+        "remaining_sec": 12.5
+    }
+    assert items[1]["epoch"] == {"current": 2, "total": 10}
+    assert items[1]["elapsed_sec"] == 30.0
+    assert items[1]["finished_at"] == "2026-11-01T11:00:00+09:00"
+    assert LEAK not in response.text
+
+    # 知らない状態の写しと, 問題の無いジョブ
+    state = make_state()
+    state["jobs"][0]["problem_id"] = "other"
+    state["jobs"][1]["problem_id"] = "other"
+    state["jobs"][3]["problem_id"] = PROBLEM
+    items = Setup(state).get(f"/problems/{PROBLEM}/training").json()["items"]
+    assert [(i["job"], i["state"]) for i in items] == [
+        ("job-none", "newstate")
+    ]
+    state["jobs"] = []
+    assert Setup(state).get("/problems/none/training").json() == {"items": []}
+
+
+def test_curve() -> None:
+    """
+    曲線が損失と見張る指標の列だけで, 値の無い点を除くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get("/jobs/job-new/curve")
+    assert response.status_code == 200
+    assert response.json() == {
+        "x": "epoch", "monitor": "valid/acc", "series": [
+            {"name": "train/loss", "points": [[1, 1.0], [2, 0.8]]},
+            {"name": "valid/loss", "points": [[1, 1.2]]},
+            {"name": "valid/acc", "points": [[1, 0.5], [2, 0.9]]},
+        ]
+    }
+    assert ("train", "GET", f"/projects/proj-1/runs/{RUN_ID}/history") in (
+        setup.calls
+    )
+
+    # 推移に無い列は系列に出さない
+    state = make_state()
+    state["history"]["columns"] = ["epoch", "train/loss"]
+    series = Setup(state).get("/jobs/job-new/curve").json()["series"]
+    assert [item["name"] for item in series] == ["train/loss"]
+
+
+def test_curve_empty_and_errors() -> None:
+    """
+    実験が無いか経路に使えない値では段階の実験を呼ばずに空の系列を返し,
+    ジョブが無ければ 404, 段階が落ちれば 502 になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 実験が無い, 実験の場所に使えない値, 推移が無い (404) の空の系列
+    for change in (
+        {"run_id": None, "run": None}, {"project_id": "../x"},
+        {"run_id": "a/../b/c"}, {"run_id": "a/b"}
+    ):
+        state = make_state()
+        state["jobs"][0].update(change)
+        setup = Setup(state)
+        response = setup.get("/jobs/job-new/curve")
+        assert response.status_code == 200
+        assert response.json()["series"] == []
+        assert not any("history" in call[2] for call in setup.calls)
+    state = make_state()
+    del state["history"]
+    response = Setup(state).get("/jobs/job-new/curve")
+    assert response.status_code == 200
+    assert response.json()["series"] == []
+
+    # ジョブが無い (段階の文を出さない) と, 段階が落ちた場合
+    response = Setup(make_state()).get("/jobs/nothing/curve")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "ジョブが見つかりません"}
+    state = make_state()
+    state["fail"] = ["train"]
+    response = Setup(state).get("/jobs/job-new/curve")
+    assert response.status_code == 502
+    assert response.json() == {"detail": "学習・評価のアプリが答えられません"}
+
+
+def test_results() -> None:
+    """
+    結果が問題の一式 (problem_id か problem_ids が合う) だけで, 新しい順に
+    v1 の項目だけで並ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get(f"/problems/{PROBLEM}/results")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    # b-2 は problem_ids だけで合い, b-3 は他の問題で, b/4 は識別子が悪い
+    assert [item["id"] for item in items] == ["r-2", "r-1"]
+    assert items[0] == {
+        "id": "r-2", "bundle": "表の一式",
+        "created_at": "2026-11-02T10:00:00+09:00", "brief": None
+    }
+    assert items[1] == {
+        "id": "r-1", "bundle": "写真の一式",
+        "created_at": "2026-11-01T10:00:00+09:00",
+        "brief": {
+            "decided": "決めた", "verdict": "reliable",
+            "reason": "信頼できる", "next": "次"
+        }
+    }
+    assert LEAK not in response.text
+    assert sorted(
+        call[2] for call in setup.calls if call[2] == "/results"
+    ) == ["/results", "/results"]
+
+    # 段階が落ちた場合
+    state = make_state()
+    state["fail"] = ["infer"]
+    response = Setup(state).get(f"/problems/{PROBLEM}/results")
+    assert response.status_code == 502
+    assert response.json() == {"detail": "推論のアプリが答えられません"}
+
+
+def test_photo_bundles() -> None:
+    """
+    写真を受け付ける問題の一式だけが識別子と名前と種類で並ぶことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get(f"/problems/{PROBLEM}/photo-bundles")
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [{"id": "b-1", "name": "写真の一式", "kind": "image"}]
+    }
+    assert LEAK not in response.text
+    assert Setup(make_state()).get("/problems/other/photo-bundles").json() == {
+        "items": [{"id": "b-3", "name": "写真の一式", "kind": "image"}]
+    }
+
+
+@pytest.mark.parametrize("bad", [
+    "a.b", "a%20b", "a%3Fb", "a%2Fb", "..", "a" * 129, "%E3%81%82", "a%00",
+    "a%0A"
+])
+def test_bad_identifier(bad: str) -> None:
+    """
+    形に合わない識別子が段階を呼ばずに 404 になることを確かめる関数
+
+    Parameters
+    ----------
+    bad: str
+        形に合わない識別子 (URL の符号化を含む)
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    for path in (
+        f"/problems/{bad}/training", f"/problems/{bad}/results",
+        f"/problems/{bad}/photo-bundles", f"/jobs/{bad}/curve"
+    ):
+        response = setup.get(path)
+        assert response.status_code == 404
+        assert set(response.json()) == {"detail"}
+    assert setup.calls == []
+
+    # 128 字までは受け付ける
+    assert Setup(make_state()).get(
+        f"/problems/{'a' * 128}/training"
+    ).status_code == 200
+
+
+def test_stage_calls_fixed() -> None:
+    """
+    各経路が段階の API に送る経路とメソッドが表の物だけで, 書く呼び出しが
+    無く, 表に無い経路は呼べないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    for path in (
+        "/problems", f"/problems/{PROBLEM}/training", "/jobs/job-new/curve",
+        f"/problems/{PROBLEM}/results", f"/problems/{PROBLEM}/photo-bundles"
+    ):
+        assert setup.get(path).status_code == 200
+    assert setup.calls
+    assert {call[1] for call in setup.calls} == {"GET"}
+    for stage, method, path in setup.calls:
+        assert any(
+            key in (None, stage) and verb == method
+            and pattern.fullmatch(path) is not None
+            for key, verb, pattern in ALLOWED_CALLS
+        ), (stage, method, path)
+
+    # 表の経路を全て呼んだこと
+    called = {(stage, path) for stage, _, path in setup.calls}
+    assert ("problem", "/problems") in called
+    assert {stage for stage, path in called if path == "/progress"} == set(
+        STAGE_NAMES
+    )
+    assert ("train", "/jobs") in called
+    assert ("train", "/jobs/job-new") in called
+    assert ("infer", "/bundles") in called
+    assert ("infer", "/results") in called
+
+    # 表に無い経路とメソッドは呼ばない
+    client = StageClient(
+        {key: Recorder(key, api, []) for key, api in fake_stages(
+            make_state()
+        ).items()}
+    )
+    for stage, path in (
+        ("train", "/jobs/a/stop"), ("train", "/jobs/../x"),
+        ("infer", "/bundles/b-1/predict"), ("problem", "/problems/x"),
+        ("train", "/projects/a/runs/b/c/d"), ("data", "/problems"),
+        ("train", "/jobs?x=1")
+    ):
+        with pytest.raises(AssertionError):
+            asyncio.run(client.get(stage, path))
+
+
+def test_not_found_keeps_detail() -> None:
+    """
+    合わない経路は殻が決めた文の 404, 経路の中の 404 は固有の文のまま
+    であることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    setup = Setup(make_state())
+    response = setup.get("/nothing")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "スマホ用の API が見つかりません"}
+    response = setup.get("/jobs/nothing/curve")
+    assert response.json() == {"detail": "ジョブが見つかりません"}
+    response = setup.get("/problems/a.b/training")
+    assert response.json() == {"detail": "問題が見つかりません"}
+
+
+def test_shell_reads_real_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    殻のアプリが段階の API を渡して, 本物の段階から読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch))
+    shell = {"x-studio-token": TOKEN}
+    mobile = {"x-studio-token": MOBILE_TOKEN}
+    created = client.post(
+        "/api/problem/problems", json={"name": "解約"}, headers=shell
+    )
+    assert created.status_code == 201
+    problem = created.json()["id"]
+    base = "/api/mobile/v1"
+    response = client.get(f"{base}/problems", headers=mobile)
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == [problem]
+    assert items[0]["name"] == "解約"
+    assert set(items[0]["progress"]) == set(STAGE_NAMES)
+    assert items[0]["progress"]["problem"]["state"] in {"none", "done"}
+    for tail in ("training", "results", "photo-bundles"):
+        response = client.get(
+            f"{base}/problems/{problem}/{tail}", headers=mobile
+        )
+        assert response.status_code == 200
+        assert response.json() == {"items": []}
+    response = client.get(f"{base}/jobs/none/curve", headers=mobile)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "ジョブが見つかりません"}
