@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { expectMarks } from './stage-marks.ts'
 
@@ -18,9 +18,9 @@ async function goStage(page: Page, name: string, path: RegExp) {
 }
 
 /**
- * 殻で選んだ問題を替えて, 段階の中の URL を直に開く (R18). 一覧の応答 (5xx の再試行を待つので
- * 成功した応答) が来て描画が終わってから返す. 応答の前に否定の確かめをすると, 食い違いの
- * 帯が出る前に「出ない」で通ってしまうため
+ * 殻で選んだ問題を替えて URL を直に開く (R18). 一覧の応答 (5xx は各アプリが 1 回だけ再試行するので,
+ * 成功した応答) を待ち, 殻の欄が替えた問題になるまで待つ. 描画の完了は呼び出し側が, 応答から
+ * 描かれる要素で確かめる
  */
 async function openWith(page: Page, url: string, project: string, listed: RegExp) {
   const target = new URL(url, page.url())
@@ -34,34 +34,47 @@ async function openWith(page: Page, url: string, project: string, listed: RegExp
   await page.goto(target.pathname + target.search)
   await loaded
   await expect(page.getByRole('combobox', { name: '問題', exact: true })).toHaveValue(project)
-  // 応答を画面が反映するまで 2 フレーム待つ (固定の時間ではなく描画の完了で待つ)
-  await page.evaluate(
-    'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
-  )
+}
+
+/** 食い違いの文と一覧へのボタンの確かめで使う段階ごとの値 (R18) */
+interface MismatchStage {
+  /** 物の画面の URL */
+  url: string
+  /** 一覧の描画に使う API の経路 */
+  listed: RegExp
+  /** 段階の一覧の画面の経路 */
+  listPath: string
+  text: string
+  button: string
+  /** 物の問題を選んだ一覧に出る, 物へ移る要素 (一覧の応答から描かれる) */
+  own: (page: Page) => Locator
+  /** 食い違う問題を選んだ一覧に出る, 一覧の応答から描かれる要素 */
+  other: (page: Page, other: string) => Locator
 }
 
 /**
- * 開いた物が選んだ問題の物でないときの食い違いの帯 (R18) を, 段階ごとの文と一覧へのボタンで確かめる.
- * 食い違う問題を選んだまま開くと帯が出てボタンで一覧へ移り (殻の選びは替わらない), 物の問題を選んで
- * 開くと, 応答が反映された後も帯が出ない
+ * 開いた物が選んだ問題の物でないときの食い違いの文 (R18) を確かめる. 食い違う問題を選んだまま
+ * 直に開くと文が出て, ボタンで一覧へ移り (殻の選びは替わらない), 物の問題の一覧から物へ移ると
+ * 文が出ない (一覧の要素が描かれた後に移るので, 応答の反映の前に「出ない」で通ることは無い)
  */
-async function expectMismatch(
-  page: Page,
-  stage: { url: string; listed: RegExp; text: string; button: string; list: RegExp },
-  owner: string,
-  other: string,
-) {
+async function expectMismatch(page: Page, stage: MismatchStage, owner: string, other: string) {
   const select = page.getByRole('combobox', { name: '問題', exact: true })
-  const banner = page.getByRole('status').filter({ hasText: stage.text })
+  const notice = page.getByRole('status').filter({ hasText: stage.text })
   await openWith(page, stage.url, other, stage.listed)
-  await expect(banner).toBeVisible()
-  await banner.getByRole('button', { name: stage.button, exact: true }).click()
-  await expect(page).toHaveURL(stage.list)
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: stage.button, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`${stage.listPath}(\\?.*)?$`))
+  // 一覧の要素が描かれてから殻の欄を確かめる (移動の直後の値で通さない)
+  await expect(stage.other(page, other)).toBeVisible()
   await expect(select).toHaveValue(other)
-  await expect(banner).toHaveCount(0)
-  // 物の問題を選んで開くと帯が出ない. 食い違いで出た帯が, 開き直しで消えたことの確かめを兼ねる
-  await openWith(page, stage.url, owner, stage.listed)
-  await expect(banner).toHaveCount(0)
+
+  await openWith(page, stage.listPath, owner, stage.listed)
+  const entry = stage.own(page)
+  await expect(entry).toBeVisible()
+  await entry.click()
+  await expect(page).toHaveURL(new RegExp(`${new URL(stage.url, page.url()).pathname}(\\?.*)?$`))
+  await expect(select).toHaveValue(owner)
+  await expect(notice).toHaveCount(0)
 }
 
 /**
@@ -340,9 +353,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     {
       url: sourceUrl,
       listed: /^\/api\/data\/sources$/,
+      listPath: '/data',
       text: '開いているデータは選んだ問題の物ではありません',
       button: 'データの一覧へ',
-      list: /\/data(\?.*)?$/,
+      own: (p) => p.locator(`a[href*="/sources/${new URL(sourceUrl).pathname.split('/').pop()}"]`),
+      other: (p) => p.getByText('選んだ問題から始めたデータはまだありません', { exact: false }),
     },
     opened,
     other,
@@ -352,9 +367,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     {
       url: trainUrl,
       listed: new RegExp(`^/api/train/problems/(${opened}|${other})/project$`),
+      listPath: '/train',
       text: '開いている学習のプロジェクトは選んだ問題の物ではありません',
       button: 'プロジェクトの画面へ',
-      list: /\/train(\?.*)?$/,
+      own: (p) => p.getByRole('link', { name: '実験の一覧を開く', exact: true }),
+      other: (p, id) => p.getByText(id, { exact: true }),
     },
     opened,
     other,
@@ -364,9 +381,14 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     {
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
+      listPath: '/infer',
       text: '開いている一式は選んだ問題の物ではありません',
       button: '一式の一覧へ',
-      list: /\/infer(\?.*)?$/,
+      own: (p) =>
+        p
+          .getByRole('table', { name: '登録した推論の一式', exact: true })
+          .getByRole('link', { name: bundleName, exact: true }),
+      other: (p) => p.getByText('選んだ問題の一式がありません', { exact: false }),
     },
     opened,
     other,
