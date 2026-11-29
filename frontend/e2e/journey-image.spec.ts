@@ -144,7 +144,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     experiments.getByText(
-      `選んだ問題 ${opened} の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      `選んだ問題 図形の写真の仕分け (学習する) の実験から登録した一式は, 登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
@@ -155,7 +155,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     .click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await expect(
-    page.getByText(`選んだ問題 ${opened} につなぎました`, { exact: false }),
+    page.getByText(`選んだ問題 図形の写真の仕分け (学習する) につなぎました`, { exact: false }),
   ).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
