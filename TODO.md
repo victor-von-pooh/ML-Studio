@@ -5,17 +5,11 @@
 
 ## 優先度 高
 
-### スマホ用の API のトークンと起動
-- 何を: `--mobile` と `--mobile-host` の起動 (待ち受けを `100.64.0.0/10` に限る), スマホ用のトークン (`ML_STUDIO_MOBILE_TOKEN` の確かめを含む), `check_token` の振り分け, 失敗の回数の制限, 空の `/api/mobile/v1` の頭と `GET /info` を作る (docs/DESIGN.md の 11 の節の「安全」と「起動と QR コード」)
-- なぜ: 節目「スマホから使える」で, ML-Mobile が殻にトークンを付けてつなぐ入口のため
-- 終わりの条件: スマホ用のトークンが `/api/mobile/v1` の下だけで効き, 殻の画面のトークンと Cookie がそこで効かず, `/api/mobile/v10` に効かず, `--mobile` が無いと頭が 404 で, 範囲の外の `--host` と短いか殻の画面と同じトークンで起動を断ることをテストが確かめる
-- つながり: 下のスマホ用の API の項目は全てこの後
-
 ### スマホ用の API の QR コード
 - 何を: `--mobile` の起動で, `segno` で QR コードと同じ中身の文を端末に出す (11 の節の「起動と QR コード」). README と GUIDE につなぎ方 (Tailscale の IP の見つけ方を含む) を書く
 - なぜ: ML-Mobile が殻の URL とトークンを手で打たずにつなぐため
-- 終わりの条件: 出す中身が `mlstudio://connect?v=1&url=...&token=...` の形で `--mobile-host` の名前を URL に使い, `--mobile-host` が無いと QR コードを出さずに知らせを出し, `.ts.net` で終わらない名前で起動を断ることをテストが確かめる
-- つながり: スマホ用の API のトークンと起動の後
+- 終わりの条件: 出す中身が `mlstudio://connect?v=1&url=...&token=...` の形で `--mobile-host` の名前を URL に使い, `--mobile-host` が無いと QR コードを出さずに知らせを出すことをテストが確かめる
+- つながり: 起動の引数とスマホ用のトークン (`ml_studio.mobile`, `ml_studio.cli`) を使う
 
 ### スマホ用の API の読む経路
 - 何を: `GET /problems`, `GET /problems/{problem}/training`, `GET /jobs/{job}/curve`, `GET /problems/{problem}/results`, `GET /problems/{problem}/photo-bundles` を, 段階の API を ASGI で中から呼んで作る (11 の節の「経路」「ジョブの状態」「曲線の形」「中身の集め方」)
