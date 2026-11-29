@@ -3,6 +3,9 @@
 # 待ち受けるポート (make serve PORT=8800 のように変更)
 PORT ?= 8760
 
+# 起動したらトークン付きの URL を既定のブラウザで開く (make serve OPEN=0 で開かない)
+OPEN ?= 1
+
 # 開発用のサーバーは変更のたびに作り直されるので, make を実行した間は同じトークンを使用
 # (:= で 1 回だけ作る. ?= では参照のたびに作り直され, 表示と起動で値が変わる)
 DEV_TOKEN := $(or $(DEV_TOKEN),$(shell python3 -c 'import secrets; print(secrets.token_urlsafe(16))'))
@@ -22,11 +25,29 @@ space := $(empty) $(empty)
 DEFAULT_EXTRA := project
 ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 
-.PHONY: setup extras extras-list dev dev-backend dev-frontend build serve check
+.PHONY: doctor doctor-tools check-port samples setup extras extras-list dev dev-backend dev-frontend build serve check
 
-# 依存のインストール (submodule の中の submodule も取り出す. EXTRAS が
-# あれば, その extra も足す)
-setup:
+# 導入と起動に要る道具 (uv, Node.js, pnpm, git) とポートの確かめ. 足りなければ
+# 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
+doctor:
+	@python3 scripts/doctor.py --port $(PORT)
+
+# 道具だけの確かめ (make setup の頭. ポートは serve の前に確かめる)
+doctor-tools:
+	@python3 scripts/doctor.py --only tools
+
+# 待ち受けるポートの確かめ (make serve の頭)
+check-port:
+	@python3 scripts/doctor.py --only port --port $(PORT)
+
+# 3 つの見本の手元のデータを作る (置き場は ML_STUDIO_HOME の下の samples. 無ければ
+# ~/.ml-studio/samples. make samples DIR=~/data/samples のように変える. 印の無い場所に同じ名前の物があれば止まる)
+samples:
+	cd backend && uv run python -m ml_studio.samples $(if $(DIR),"$(abspath $(patsubst ~%,$(HOME)%,$(DIR)))")
+
+# 依存のインストール (先に doctor で道具を確かめ, submodule の中の submodule も
+# 取り出す. EXTRAS があれば, その extra も足す)
+setup: doctor-tools
 	git submodule update --init --recursive
 	cd backend && uv sync
 	cd frontend && pnpm install
@@ -75,8 +96,8 @@ build:
 	cd frontend && pnpm build
 
 # ビルドした画面ごと起動
-serve: build
-	cd backend && uv run ml-studio --port $(PORT)
+serve: check-port build
+	cd backend && uv run ml-studio --port $(PORT)$(if $(filter 0,$(OPEN)),, --open)
 
 # lint, 型検査, テスト
 check:

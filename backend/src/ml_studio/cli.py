@@ -1,4 +1,10 @@
 import argparse
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
 
 import uvicorn
 
@@ -27,6 +33,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--allowed-host", action="append", default=[],
         help="受け付けるホスト名を足す (何度も渡せる)"
+    )
+    parser.add_argument(
+        "--open", action="store_true",
+        help="起動したらトークン付きの URL を既定のブラウザで開く"
     )
     args = parser.parse_args()
 
@@ -58,6 +68,72 @@ def allowed_hosts(host: str, extra: list[str]) -> list[str]:
             hosts.append(name)
 
     return hosts
+
+
+def opener(platform: str) -> str | None:
+    """
+    URL を既定のブラウザで開くコマンドを選ぶ関数
+
+    Parameters
+    ----------
+    platform: str
+        sys.platform の値
+
+    Returns
+    ----------
+    command: str | None
+        macOS は open, Linux は xdg-open. 使えなければ None
+    """
+    name = "open" if platform == "darwin" else (
+        "xdg-open" if platform.startswith("linux") else None
+    )
+    command = name if name and shutil.which(name) else None
+
+    return command
+
+
+def open_when_ready(
+    url: str, started: Callable[[], bool], platform: str = sys.platform,
+    timeout: float = 60.0
+) -> bool:
+    """
+    自分のサーバーが起動したら URL を既定のブラウザで開く関数
+
+    Parameters
+    ----------
+    url: str
+        開く URL
+    started: Callable[[], bool]
+        自分のサーバーが起動したかを返す処理 (他のプロセスが同じポートを
+        持っているだけでは True にならない)
+    platform: str
+        sys.platform の値
+    timeout: float
+        起動を待つ秒数
+
+    Returns
+    ----------
+    opened: bool
+        開くコマンドを動かせたら True. 使えない, 起動しない, 動かせない
+        場合は False (URL は端末に出ているので何もしない)
+    """
+    command = opener(platform)
+    if command is None:
+        return False
+    deadline = time.monotonic() + timeout
+    while not started():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    try:
+        subprocess.Popen(
+            [command, url], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+    except OSError:
+        return False
+
+    return True
 
 
 def main() -> None:
@@ -95,12 +171,18 @@ def main() -> None:
     if ":" in shown:
         # URL の中の IPv6 のアドレスの角括弧での囲み
         shown = f"[{shown}]"
-    print(
-        "ML-Studio を開く: "
-        f"http://{shown}:{args.port}/api/auth?token={app.state.token}",
-        flush=True
+    url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
+    print(f"ML-Studio を開く: {url}", flush=True)
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=args.host, port=args.port, workers=1)
     )
-    uvicorn.run(app, host=args.host, port=args.port, workers=1)
+    if args.open:
+        # 自分のサーバーの起動を待つので別のスレッドで開く (終われば消える)
+        threading.Thread(
+            target=open_when_ready, args=(url, lambda: server.started),
+            daemon=True
+        ).start()
+    server.run()
 
 
 if __name__ == "__main__":
