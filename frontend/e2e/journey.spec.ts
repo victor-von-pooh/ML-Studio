@@ -25,14 +25,25 @@ async function goStage(page: Page, name: string, path: RegExp) {
 async function openWith(page: Page, url: string, project: string, listed: RegExp) {
   const target = new URL(url, page.url())
   target.searchParams.set('project', project)
-  const loaded = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'GET' &&
-      listed.test(new URL(response.url()).pathname) &&
-      response.ok(),
+  // 対象の経路の最初の成功か, 5xx の再試行も失敗した応答を受ける (4xx などは再試行されない).
+  // ok で無い応答は status を添えて落とす (一般の timeout で理由が見えなくならないため)
+  const failed: string[] = []
+  const loaded = page.waitForResponse((response) => {
+    if (response.request().method() !== 'GET' || !listed.test(new URL(response.url()).pathname))
+      return false
+    if (response.ok()) return true
+    failed.push(`${response.status()} ${response.url()}`)
+    // 5xx は 1 回再試行される. 2 回目も失敗したら待たずに落とす
+    return response.status() < 500 || failed.length >= 2
+  })
+  // goto が止まったときに, loaded が未処理の reject で残らないようにする
+  const settled = loaded.then(
+    (response) => response,
+    () => null,
   )
   await page.goto(target.pathname + target.search)
-  await loaded
+  const response = await settled
+  expect(response?.ok(), `一覧の応答が成功しませんでした: ${failed.join(', ')}`).toBe(true)
   await expect(page.getByRole('combobox', { name: '問題', exact: true })).toHaveValue(project)
 }
 
@@ -46,6 +57,8 @@ interface MismatchStage {
   listPath: string
   text: string
   button: string
+  /** 物の画面自身に出る, 物の名前の見出し (物を読めて描かれたことの肯定) */
+  heading: Locator
   /** 物の問題を選んだ一覧に出る, 物へ移る要素 (一覧の応答から描かれる) */
   own: (page: Page) => Locator
   /** 食い違う問題を選んだ一覧に出る, 一覧の応答から描かれる要素 */
@@ -74,6 +87,8 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
   await entry.click()
   await expect(page).toHaveURL(new RegExp(`${new URL(stage.url, page.url()).pathname}(\\?.*)?$`))
   await expect(select).toHaveValue(owner)
+  // 物の画面が物を読んで描かれてから, 文が出ないことを確かめる
+  await expect(stage.heading).toBeVisible()
   await expect(notice).toHaveCount(0)
 }
 
@@ -180,6 +195,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const sourceUrl = page.url()
+  // データの名前 (読み込みの間は見出しが識別子なので, 名前になるまで待つ)
+  const sourceHeading = page.getByRole('heading', { level: 1 })
+  await expect(sourceHeading).not.toHaveText(sourceUrl.split('/').pop()!.split('?')[0]!)
+  const sourceName = await sourceHeading.innerText()
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(
@@ -239,6 +258,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await note.getByRole('button', { name: '登録して開く' }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
   const trainUrl = page.url()
+  // プロジェクトの名前は登録した場所のディレクトリの名前
+  const trainName = projectDir.split('/').pop()!
+  await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
   await page.getByRole('link', { name: '学習を起動', exact: true }).click()
   await expect(page).toHaveURL(/\/launch(\?.*)?$/)
   const epochs = page.getByLabel('エポック数')
@@ -347,7 +369,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toHaveCount(0)
 
   // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 一式の
-  // URL を, 殻で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの帯と一覧へのボタンを出す
+  // URL を, 殻で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの文と一覧へのボタンを出す
   await expectMismatch(
     page,
     {
@@ -356,6 +378,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       listPath: '/data',
       text: '開いているデータは選んだ問題の物ではありません',
       button: 'データの一覧へ',
+      heading: page.getByRole('heading', { level: 1, name: sourceName, exact: true }),
       own: (p) => p.locator(`a[href*="/sources/${new URL(sourceUrl).pathname.split('/').pop()}"]`),
       other: (p) => p.getByText('選んだ問題から始めたデータはまだありません', { exact: false }),
     },
@@ -370,6 +393,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       listPath: '/train',
       text: '開いている学習のプロジェクトは選んだ問題の物ではありません',
       button: 'プロジェクトの画面へ',
+      heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
       own: (p) => p.getByRole('link', { name: '実験の一覧を開く', exact: true }),
       other: (p, id) => p.getByText(id, { exact: true }),
     },
@@ -384,6 +408,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       listPath: '/infer',
       text: '開いている一式は選んだ問題の物ではありません',
       button: '一式の一覧へ',
+      heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
         p
           .getByRole('table', { name: '登録した推論の一式', exact: true })
