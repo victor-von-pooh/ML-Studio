@@ -98,12 +98,12 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await build.click()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
+  // 学習に使う列は age, visits と region の 3 つの値の 5
+  await expect(page.getByText('学習に使う列: 5')).toBeVisible()
   // 気付きの押しボタンで落とす操作はもう要らない
   await expect(
     page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/ }),
   ).toHaveCount(0)
-  // 学習に使う列は age, visits と region の 3 つの値の 5
-  await expect(page.getByText('学習に使う列: 5')).toBeVisible()
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
     .click()
