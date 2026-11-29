@@ -176,8 +176,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 5. 推論: 殻で選んだ問題の実験から一式を登録し (登録と同時に問題へつながる), 推論するデータは
-  // 別の記録のパスを欄に直に打つ (ML-Provide の対話の「移動」が推論の画面を読み直す不具合を避けるため)
+  // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 別の記録を対話で選んで推論する
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await experiments
@@ -190,7 +189,15 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
       '選んだ問題をつながずに登録しました: この一式は問題を使わないので, つないでいません',
     ),
   ).toBeVisible()
-  await page.getByLabel(/^効果を見積もる行の表/).fill(trial)
+  // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
+  const source = page.getByLabel(/^効果を見積もる行の表/)
+  await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
+  const chooser = page.getByRole('dialog', { name: /^効果を見積もる行の表/ })
+  await chooser.getByLabel('パス', { exact: true }).fill(trial)
+  await chooser.getByRole('button', { name: '移動' }).click()
+  await expect(chooser.getByText(trial, { exact: true })).toBeVisible()
+  await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
+  await expect(source).toHaveValue(trial)
   await expect(page.getByLabel(/^配る数の上限/)).toHaveValue(String(budget))
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
