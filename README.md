@@ -51,21 +51,44 @@
 
 - [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python は uv が用意する. 3.10 以上)
 - Node.js 24 以上と [pnpm](https://pnpm.io/) 11 以上 (`corepack enable` で `package.json` の版が入る. `corepack enable` が使えない環境 (corepack が付かない版の Node.js や, 別の道具で入れた Node.js) では `npm install -g pnpm@11` などで入れる)
+- git (submodule を取り出す). ブラウザ
+
+macOS では [Homebrew](https://brew.sh/) で入れる.
+
+```bash
+brew install uv
+brew install node@24
+echo 'export PATH="$(brew --prefix node@24)/bin:$PATH"' >> ~/.zshrc   # 端末を開き直して有効にする
+corepack enable   # pnpm. 使えなければ npm install -g pnpm@11
+```
+
+入っているかは `make doctor` で確かめられる. uv, Node.js, pnpm, git の版と, ポート (既定 8760) が空いているかを見て, 足りない物は入れ方を 1 行で出して止まる. `make setup` も最初に同じ確かめを行う.
 
 ### 導入と起動
 
 ```bash
 git clone --recursive https://github.com/victor-von-pooh/ML-Studio.git
 cd ML-Studio
+make doctor  # 道具の確かめ (省いてもよい. make setup も行う)
 make setup   # submodule, Python と Node.js の依存 (外部のライブラリの部品も使うなら make setup EXTRAS="timm")
-make serve   # 画面をビルドして http://127.0.0.1:8760 で起動 (Ctrl+C で止める)
+make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブラウザで画面を開く (Ctrl+C で止める)
 ```
 
 初めての `make setup` は Python の依存 (PyTorch など) を取ってくるので, 時間と容量 (バックエンドの環境 `backend/.venv` で約 1 GB) がかかる.
 
-起動すると `ML-Studio を開く: http://127.0.0.1:8760/api/auth?token=...` の行が出るので, その URL をブラウザで開く (トークンは起動ごとに変わる. 環境変数 `ML_STUDIO_TOKEN` で決められる). ポートは `make serve PORT=8800` のように変えられる. 他のホストで待ち受ける場合は `ml-studio --host <ホスト> --allowed-host <接続に使う名前>` で起動する.
+起動すると, トークン付きの URL (`ML-Studio を開く: http://127.0.0.1:8760/api/auth?token=...`) が端末に出て, 既定のブラウザで画面が開く (macOS は `open`, Linux は `xdg-open`. 使えない環境では URL が出るだけなので, その URL をブラウザで開く). 開きたくないときは `make serve OPEN=0`. トークンは起動ごとに変わる (環境変数 `ML_STUDIO_TOKEN` で決められる). ポートは `make serve PORT=8800` のように変えられる. 他のホストで待ち受ける場合は `ml-studio --host <ホスト> --allowed-host <接続に使う名前>` で起動する.
 
 上の帯の問題の欄で問題を選ぶと, 全ての段階がその問題を開く.
+
+#### 初めて試す
+
+問題の設定の段階の一覧の「見本を開く」から始める. 見本の問いに答え, 手元のデータを入れ, 学習のプロジェクトを書き出して, 段階の並びのとおりに進む (画面の順は[操作ガイド](docs/GUIDE.md)). 試せる見本は 3 つ.
+
+| 見本 | 型 | 手元のデータの手に入れ方 |
+| --- | --- | --- |
+| 解約の引き止め | 表の予測 | 見本と同じ列の表が要る. [操作ガイド](docs/GUIDE.md)の準備のコマンドで 80 行の `churn.csv` を作れる |
+| 図形の写真の仕分け (学習する) | 画像の分類 | データの分析の段階の「見本のデータを入れる」で「図形 (画像)」(種類ごとのフォルダ) が置き場の `samples/shapes` (既定は `~/.ml-fathom/samples/shapes`) に作られる. そのフォルダを問題の設定の段階で入れる |
+| クーポンを配る相手 (効果を見積もる) | 効果の見積もり | 配ったかと, その後に買ったかを書いた過去の記録の表を用意する (見本のデータはまだ無い) |
 
 #### 置き場
 

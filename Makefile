@@ -3,6 +3,9 @@
 # 待ち受けるポート (make serve PORT=8800 のように変更)
 PORT ?= 8760
 
+# 起動したらトークン付きの URL を既定のブラウザで開く (make serve OPEN=0 で開かない)
+OPEN ?= 1
+
 # 開発用のサーバーは変更のたびに作り直されるので, make を実行した間は同じトークンを使用
 # (:= で 1 回だけ作る. ?= では参照のたびに作り直され, 表示と起動で値が変わる)
 DEV_TOKEN := $(or $(DEV_TOKEN),$(shell python3 -c 'import secrets; print(secrets.token_urlsafe(16))'))
@@ -22,11 +25,16 @@ space := $(empty) $(empty)
 DEFAULT_EXTRA := project
 ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 
-.PHONY: setup extras extras-list dev dev-backend dev-frontend build serve check
+.PHONY: doctor setup extras extras-list dev dev-backend dev-frontend build serve check
 
-# 依存のインストール (submodule の中の submodule も取り出す. EXTRAS が
-# あれば, その extra も足す)
-setup:
+# 導入と起動に要る道具 (uv, Node.js, pnpm, git) とポートの確かめ. 足りなければ
+# 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
+doctor:
+	@python3 scripts/doctor.py --port $(PORT)
+
+# 依存のインストール (先に doctor で道具を確かめ, submodule の中の submodule も
+# 取り出す. EXTRAS があれば, その extra も足す)
+setup: doctor
 	git submodule update --init --recursive
 	cd backend && uv sync
 	cd frontend && pnpm install
@@ -76,7 +84,7 @@ build:
 
 # ビルドした画面ごと起動
 serve: build
-	cd backend && uv run ml-studio --port $(PORT)
+	cd backend && uv run ml-studio --port $(PORT)$(if $(filter 0,$(OPEN)),, --open)
 
 # lint, 型検査, テスト
 check:
