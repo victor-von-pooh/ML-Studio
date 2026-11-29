@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
+import { expectMarks } from './stage-marks.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
@@ -928,6 +929,72 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   await expect(select).toHaveValue('ffffffffffff')
   await expect(select.getByRole('option', { name: /一覧に無い/ })).toHaveCount(1)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('データの分析')
+
+  expect(errors).toEqual([])
+})
+
+// 要らない段階 (skip) は次にする段階に選ばれず, 段階の画面のボタンが飛ばして次の要る段階を開く
+// (R13, R14). 既製のモデルをそのまま使う問題は, データの分析, モデルの作成・選定, 学習・評価の
+// 段階が要らず, 推論の段階だけが要る. 問題は API で作る (見本の答えを 4 つ替えるだけで, 手元の
+// データは要らない)
+test('要らない段階は次にする段階に選ばれず, 案内のボタンが次の要る段階を開く', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('dialog', (dialog) => {
+    errors.push(`想定しない確かめ: ${dialog.message()}`)
+    void dialog.dismiss()
+  })
+
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+
+  const name = `既製のモデルの問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
+  const created = await page.request.post('/api/problem/problems', {
+    data: { example: '解約の引き止め', name },
+  })
+  expect(created.ok()).toBe(true)
+  const id = ((await created.json()) as { id: string }).id
+  for (const [key, value] of [
+    ['method', 'pretrained'],
+    ['ready.library', 'torchvision'],
+    ['ready.model', 'resnet18'],
+    ['ready.weights', 'IMAGENET1K_V1'],
+  ]) {
+    const answered = await page.request.put(`/api/problem/problems/${id}/answers`, {
+      data: { id: `ml.parts.0.${key}`, value },
+    })
+    expect(answered.ok()).toBe(true)
+  }
+
+  const stages = page.getByRole('navigation', { name: '段階' })
+  // 開くと, 要らない 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
+  await page.goto(`/problem/problems/${id}?project=${id}`)
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expectMarks(page, ['none', 'skip', 'skip', 'skip', 'none'], '問題の設定')
+
+  // 学習のプロジェクトを書き出すと, 次の段階のボタンは要らない 3 つを飛ばして推論の段階を指す
+  const work = `${process.cwd()}/e2e/.work/skip-${testInfo.repeatEachIndex}-${testInfo.retry}`
+  await page
+    .getByRole('navigation', { name: '問いの節' })
+    .getByRole('button', { name: /^5\b/ })
+    .click()
+  await page.getByRole('button', { name: '学習のプロジェクトを書き出す' }).click()
+  const exporting = page.getByRole('dialog')
+  await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(`${work}/project`)
+  await exporting.getByRole('button', { name: '書き出す' }).click()
+  await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
+  await expect(stages.locator('a[data-state="skip"]')).toHaveCount(3)
+  await exporting.getByRole('button', { name: '推論の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))
+  await expect(page.getByLabel('問題', { exact: true })).toHaveValue(id)
+
+  // 要らない段階も押せば開ける (中を見たいときのため). 選んだ問題はそのまま
+  await stages.getByRole('link', { name: /^データの分析 / }).click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
+  await expect(stages.locator('a[data-state="skip"]')).toHaveCount(3)
+  await expect(stages.locator('a[data-next="true"]')).not.toHaveText(/^(データの分析|モデル|学習)/)
 
   expect(errors).toEqual([])
 })
