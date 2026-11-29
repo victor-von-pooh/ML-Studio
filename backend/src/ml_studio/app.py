@@ -54,7 +54,10 @@ INFER_PREFIX = "/api/infer"
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 # スマホ用の API で失敗の多い送り元に返す文
-TOO_MANY_FAILURES = "トークンの誤りが多いので, しばらく待ってください"
+TOO_MANY_FAILURES = (
+    "トークンの誤りが続いたので, この端末からの要求を 60 秒止めています. "
+    "60 秒待ってからやり直してください"
+)
 
 # 仕様の名前と版
 TITLE = "ML-Studio"
@@ -208,7 +211,7 @@ async def check_token(
     response: Response
         応答, トークンが合わない API の呼び出しは 401
     """
-    path = request.url.path
+    path: str = request.scope["path"]
     mobile_token: Optional[str] = request.app.state.mobile_token
     if mobile_token is not None and is_mobile_path(path):
         refused = check_mobile_token(request, mobile_token)
@@ -277,13 +280,16 @@ def check_mobile_token(
             )
             return refused
         refused = JSONResponse(
-            {"detail": "ML-Mobile で殻の QR コードを読み直してください"},
+            {
+                "detail": "トークンが合いません. ML-Mobile で殻の QR コード"
+                "を読み直してください"
+            },
             status_code=401
         )
         return refused
 
     # 段階の経路に空の区切りを混ぜる要求の拒否
-    if "//" in request.url.path:
+    if "//" in request.scope["path"]:
         refused = JSONResponse(
             {"detail": "API が見つかりません"}, status_code=404
         )

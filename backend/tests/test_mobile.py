@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -126,15 +127,20 @@ def test_mobile_info(
     assert body["api_version"] == 1
     assert body["versions"] == [1]
     assert isinstance(body["machine"], str)
-    assert datetime.fromisoformat(body["now"]).tzinfo is not None
+    now = datetime.fromisoformat(body["now"])
+    assert now.tzinfo is not None
+    assert now.microsecond == 0
+    assert "." not in body["now"]
 
 
 def test_mobile_token_scoped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
+    スマホ用のトークンの効く範囲を確かめる関数
+
     スマホ用のトークンが /api/mobile/v1 の下だけで効き, 殻の画面の
-    トークンと Cookie がそこで効かないことを確かめる関数
+    トークンと Cookie がそこで効かないこと
 
     Parameters
     ----------
@@ -151,7 +157,7 @@ def test_mobile_token_scoped(
     mobile_header = {"x-studio-token": MOBILE_TOKEN}
     shell_header = {"x-studio-token": TOKEN}
 
-    # 他の /api では殻の画面のトークンだけが効く
+    # 他の /api で効く殻の画面のトークンだけ
     assert client.get(
         "/api/problem/problems", headers=shell_header
     ).status_code == 200
@@ -159,7 +165,7 @@ def test_mobile_token_scoped(
         "/api/problem/problems", headers=mobile_header
     ).status_code == 401
 
-    # /api/mobile/v1 の下では殻の画面のトークンも Cookie も効かない
+    # /api/mobile/v1 の下で効かない殻の画面のトークンと Cookie
     assert client.get(INFO, headers=mobile_header).status_code == 200
     assert client.get(INFO).status_code == 401
     assert client.get(INFO, headers=shell_header).status_code == 401
@@ -170,17 +176,20 @@ def test_mobile_token_scoped(
     assert client.get(INFO).status_code == 401
     client.cookies.clear()
 
-    # 区切りの無い /api/mobile/v10 は他の /api と同じ確かめ
+    # 区切りの無い /api/mobile/v10 の, 他の /api と同じ確かめ
     path = "/api/mobile/v10/info"
     assert client.get(path, headers=shell_header).status_code == 404
     assert client.get(path, headers=mobile_header).status_code == 401
 
-    # 合わない経路は殻が決めた文の 404
-    response = client.get("/api/mobile/v1/x", headers=mobile_header)
-    assert response.status_code == 404
-    assert response.json() == {"detail": "スマホ用の API が見つかりません"}
+    # 合わない経路と末尾の / の, 殻が決めた文の 404
+    for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
+        response = client.get(path, headers=mobile_header)
+        assert response.status_code == 404
+        assert response.json() == {
+            "detail": "スマホ用の API が見つかりません"
+        }
 
-    # 空の区切りを含むパスはトークンが合っても 404
+    # 空の区切りを含むパスの, 合うトークンでも 404
     for path in ("/api/mobile/v1//info", "/api/mobile/v1/x//info"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
@@ -191,8 +200,9 @@ def test_mobile_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile 無しの起動では /api/mobile/v1 が無く, 殻の画面のトークンで
-    確かめることを確かめる関数
+    --mobile 無しの起動に /api/mobile/v1 が無いことを確かめる関数
+
+    殻の画面のトークンでは 404, スマホ用のトークンの形の値では 401
 
     Parameters
     ----------
@@ -218,8 +228,9 @@ def test_mobile_rate_limited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
+    トークンの失敗の回数の制限を確かめる関数
+
     送り元ごとに 60 秒で 10 回を超えて失敗すると, その後の 60 秒は 429
-    になることを確かめる関数
 
     Parameters
     ----------
@@ -240,30 +251,39 @@ def test_mobile_rate_limited(
     good = {"x-studio-token": MOBILE_TOKEN}
     wrong = {"x-studio-token": "wrong"}
 
-    # 10 回までは 401, 11 回目で 429. 止めている間は合うトークンも 429
+    # 10 回までの 401, 11 回目の 429, 止めている間の合うトークンの 429
     for _ in range(10):
         assert client.get(INFO, headers=wrong).status_code == 401
     assert client.get(INFO, headers=wrong).status_code == 429
     assert client.get(INFO, headers=good).status_code == 429
 
-    # 他の送り元と, 他の /api は止めない
+    # 止めない他の送り元と他の /api
     assert other.get(INFO, headers=good).status_code == 200
     response = client.get(
         "/api/problem/problems", headers={"x-studio-token": TOKEN}
     )
     assert response.status_code == 200
 
-    # 60 秒の後は通る
+    # 60 秒の後の通過
     clock.now = 59.0
     assert client.get(INFO, headers=good).status_code == 429
     clock.now = 60.0
     assert client.get(INFO, headers=good).status_code == 200
 
-    # 窓の外の失敗は数えない
+    # 数えない窓の外の失敗
     for step in range(10):
         clock.now = 100.0 + step * 10
         assert other.get(INFO, headers=wrong).status_code == 401
     assert other.get(INFO, headers=wrong).status_code == 401
+
+    # 送り元の数えに使わない X-Forwarded-For (接続の相手の値だけ)
+    clock.now = 1000.0
+    third = TestClient(app, client=("100.64.0.4", 50000))
+    for step in range(11):
+        forwarded = {**wrong, "x-forwarded-for": f"100.64.1.{step}"}
+        third.get(INFO, headers=forwarded)
+    assert app.state.limiter.is_blocked("100.64.0.4")
+    assert not app.state.limiter.is_blocked("100.64.1.0")
 
 
 def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,7 +303,7 @@ def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock()
     limiter = FailureLimiter(clock)
 
-    # 上限まで数え, 新しい送り元では最後の失敗の古い物を消す
+    # 上限までの数えと, 新しい送り元での最後の失敗の古い物の削除
     for step, source in enumerate("abcd"):
         clock.now = float(step)
         limiter.fail(source)
@@ -291,7 +311,7 @@ def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     limiter.fail("e")
     assert set(limiter.failures) == {"b", "c", "d", "e"}
 
-    # 止めている送り元は失敗の送り元より後に消す
+    # 失敗の送り元より後の, 止めている送り元の削除
     for _ in range(10):
         limiter.fail("e")
     assert limiter.is_blocked("e")
@@ -300,7 +320,7 @@ def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(limiter.failures) + len(limiter.blocked) <= 4
     assert limiter.is_blocked("e")
 
-    # 窓の外の失敗と終わった止めは掃除で消える
+    # 掃除での窓の外の失敗と終わった止めの削除
     clock.now = 200.0
     limiter.fail("h")
     assert set(limiter.failures) == {"h"}
@@ -320,7 +340,7 @@ def test_mobile_token_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     ----------
     None
     """
-    # 既定は起動ごとの乱数
+    # 既定の起動ごとの乱数
     monkeypatch.delenv("ML_STUDIO_MOBILE_TOKEN", raising=False)
     first = get_mobile_token(TOKEN)
     assert len(first) >= 24
@@ -367,7 +387,7 @@ def run_main(
     capsys: pytest.CaptureFixture[str]
 ) -> str:
     """
-    殻の起動が 1 で終わることを確かめ, 出した 1 行を返す関数
+    殻の起動が 1 で終わることを確かめて, 出した 1 行を返す関数
 
     Parameters
     ----------
@@ -399,8 +419,10 @@ def test_cli_mobile_host_checked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    --mobile の起動が, Tailscale の範囲の外の --host と MagicDNS の形で
-    ない --mobile-host で 1 で終わることを確かめる関数
+    --mobile の起動の --host と --mobile-host の確かめを確かめる関数
+
+    Tailscale の範囲の外の --host と, MagicDNS の形でない --mobile-host
+    で 1 で終わること
 
     Parameters
     ----------
@@ -415,11 +437,12 @@ def test_cli_mobile_host_checked(
     """
     monkeypatch.delenv("ML_STUDIO_MOBILE_TOKEN", raising=False)
 
-    # 範囲の内のアドレスと名前は通る (段階のアプリは作らない)
+    # 通る範囲の内のアドレスと名前 (段階のアプリは作らない)
     for host in ("100.64.0.0", "100.100.1.2", "100.127.255.255"):
         mobile.check_listen_host(host)
     mobile.check_mobile_host("mac.tail1234.ts.net")
     mobile.check_mobile_host("My-Mac.ts.net")
+    mobile.check_mobile_host("a-b.tail-1.ts.net")
 
     # 範囲の外のアドレス, 全てのアドレス, 名前, IPv6
     for host in (
@@ -435,10 +458,10 @@ def test_cli_mobile_host_checked(
     for name in (
         "mac.local", "mac.ts.net.example", "ts.net", ".ts.net",
         "mac..ts.net", "mac_1.ts.net", "mac.ts.net:80", "mac/x.ts.net",
-        "mac.ts.net/"
+        "mac.ts.net/", "-x.ts.net", "x-.ts.net", "mac.-x.ts.net"
     ):
         line = run_main(
-            ["--mobile", "--host", "100.64.0.1", "--mobile-host", name],
+            ["--mobile", "--host", "100.64.0.1", f"--mobile-host={name}"],
             monkeypatch, capsys
         )
         assert "--mobile-host" in line
@@ -452,8 +475,10 @@ def test_cli_mobile_token_checked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    短いか殻の画面と同じ ML_STUDIO_MOBILE_TOKEN で起動が 1 で終わる
-    ことを確かめる関数
+    --mobile の起動のトークンの確かめを確かめる関数
+
+    短いか殻の画面と同じ ML_STUDIO_MOBILE_TOKEN と, 短い ML_STUDIO_TOKEN
+    で 1 で終わること
 
     Parameters
     ----------
@@ -467,11 +492,92 @@ def test_cli_mobile_token_checked(
     None
     """
     argv = ["--mobile", "--host", "100.64.0.1"]
+    monkeypatch.delenv("ML_STUDIO_TOKEN", raising=False)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", "short")
     line = run_main(argv, monkeypatch, capsys)
+    assert "ML_STUDIO_MOBILE_TOKEN が 5 字で短すぎます" in line
     assert "24 字以上" in line
+
+    # --mobile での短い殻の画面のトークン (--mobile 無しでは求めない)
+    monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
+    monkeypatch.setenv("ML_STUDIO_TOKEN", "short-shell-token")
+    line = run_main(argv, monkeypatch, capsys)
+    assert "ML_STUDIO_TOKEN が 17 字で短すぎます" in line
     same = "s" * 30
     monkeypatch.setenv("ML_STUDIO_TOKEN", same)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", same)
     line = run_main(argv, monkeypatch, capsys)
     assert "別の値" in line
+
+
+def test_cli_mobile_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    """
+    --mobile の起動が作るアプリと待ち受けの設定を確かめる関数
+
+    ML_STUDIO_MOBILE_TOKEN が create_app まで届き, --mobile-host の名前の
+    Host を受け付けて他の Host を断り, 送られたヘッダーで接続の相手を
+    替えない設定で待ち受けること
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        起動の引数, 環境変数, 待ち受けの差し替え
+    capsys: pytest.CaptureFixture[str]
+        出力の受け取り
+
+    Returns
+    ----------
+    None
+    """
+    # 待ち受けずに設定を受け取る代わりのサーバー
+    configs: list[uvicorn.Config] = []
+
+    class Server:
+        def __init__(self, config: uvicorn.Config):
+            configs.append(config)
+
+        def run(self) -> None:
+            """
+            待ち受けずに戻る関数
+
+            Parameters
+            ----------
+            None
+
+            Returns
+            ----------
+            None
+            """
+
+    isolate_homes(tmp_path, monkeypatch)
+    monkeypatch.delenv("ML_STUDIO_TOKEN", raising=False)
+    monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    monkeypatch.setattr(
+        sys, "argv", [
+            "ml-studio", "--mobile", "--host", "100.64.0.1",
+            "--mobile-host", "mac.tail1.ts.net"
+        ]
+    )
+    main()
+    assert "ML-Studio を開く: http://100.64.0.1:8760/" in (
+        capsys.readouterr().out
+    )
+    config = configs[0]
+    assert config.proxy_headers is False
+    assert isinstance(config.app, FastAPI)
+    app = config.app
+    assert app.state.mobile_token == MOBILE_TOKEN
+
+    # --mobile-host の名前と --host の IP の Host の 200, 他の Host の 400
+    good = {"x-studio-token": MOBILE_TOKEN}
+    for base in ("http://mac.tail1.ts.net:8760", "http://100.64.0.1:8760"):
+        client = TestClient(app, base_url=base)
+        assert client.get(INFO, headers=good).status_code == 200
+    client = TestClient(app, base_url="http://other.ts.net:8760")
+    assert client.get(INFO, headers=good).status_code == 400

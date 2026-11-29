@@ -12,6 +12,7 @@ from ml_studio.app import ALLOWED_HOSTS, create_app, get_token
 from ml_studio.mobile import (
     check_listen_host,
     check_mobile_host,
+    check_shell_token,
     get_mobile_token,
 )
 
@@ -171,7 +172,10 @@ def check_mobile_args(args: argparse.Namespace) -> None:
     """
     if not args.mobile:
         if args.mobile_host is not None:
-            raise ValueError("--mobile-host は --mobile と共に渡してください")
+            raise ValueError(
+                "--mobile-host が --mobile 無しで渡されました. --mobile と"
+                "共に渡してください"
+            )
         return
     check_listen_host(args.host)
     if args.mobile_host is not None:
@@ -197,7 +201,10 @@ def main() -> None:
     try:
         check_mobile_args(args)
         token = get_token(None)
-        mobile_token = get_mobile_token(token) if args.mobile else None
+        mobile_token = None
+        if args.mobile:
+            check_shell_token(token)
+            mobile_token = get_mobile_token(token)
     except ValueError as error:
         print(f"起動できません: {error}", flush=True)
         raise SystemExit(1) from error
@@ -231,8 +238,13 @@ def main() -> None:
         shown = f"[{shown}]"
     url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
     print(f"ML-Studio を開く: {url}", flush=True)
+    # X-Forwarded-For などのヘッダーでの接続の相手 (request.client) の
+    # 差し替えの停止
     server = uvicorn.Server(
-        uvicorn.Config(app, host=args.host, port=args.port, workers=1)
+        uvicorn.Config(
+            app, host=args.host, port=args.port, workers=1,
+            proxy_headers=False
+        )
     )
     if args.open:
         # 自分のサーバーの起動を待つので別のスレッドで開く (終われば消える)

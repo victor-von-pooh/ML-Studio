@@ -23,9 +23,13 @@ MOBILE_TOKEN_MIN = 24
 # --mobile で待ち受けてよい Tailscale の網の範囲
 TAILSCALE_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 
-# --mobile-host の名前の形 (英数字と - の区切りを . でつなぎ, .ts.net で
-# 終わる. ML-Mobile が平文の HTTP を *.ts.net にだけ許すため)
-MOBILE_HOST_PATTERN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net")
+# --mobile-host の名前の形 (先頭と末尾が英数字で, 中に - を含めてよい区切り
+# を . でつなぎ, .ts.net で終わる. ML-Mobile が平文の HTTP を *.ts.net に
+# だけ許すため)
+MOBILE_LABEL = r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
+MOBILE_HOST_PATTERN = re.compile(
+    rf"{MOBILE_LABEL}(\.{MOBILE_LABEL})*\.ts\.net"
+)
 
 # トークンの失敗を数える秒数と回数の上限, 止める秒数, 数える送り元の上限
 FAILURE_WINDOW = 60.0
@@ -84,20 +88,47 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> str:
     # 決めた値の長さと文字と, 殻の画面のトークンとの重なり
     if len(given) < MOBILE_TOKEN_MIN:
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} は {MOBILE_TOKEN_MIN} 字以上にしてください"
+            f"{MOBILE_TOKEN_ENV} が {len(given)} 字で短すぎます. "
+            f"{MOBILE_TOKEN_MIN} 字以上にしてください"
         )
     if not all("!" <= char <= "~" for char in given):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} には ASCII の表示できる文字 (空白を除く) "
-            "だけを使ってください"
+            f"{MOBILE_TOKEN_ENV} に使えない文字があります. ASCII の表示できる"
+            "文字 (空白を除く) だけを使ってください"
         )
     if secrets.compare_digest(given.encode(), token.encode()):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} は殻の画面のトークンと別の値にしてください"
+            f"{MOBILE_TOKEN_ENV} が殻の画面のトークンと同じです. "
+            "別の値にしてください"
         )
     mobile_token = given
 
     return mobile_token
+
+
+def check_shell_token(token: str) -> None:
+    """
+    --mobile の起動で殻の画面のトークンの長さを確かめる関数
+
+    Parameters
+    ----------
+    token: str
+        殻の画面のトークン
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        24 字より短い場合 (--mobile では /api/auth が tailnet に出るため)
+    """
+    if len(token) < MOBILE_TOKEN_MIN:
+        raise ValueError(
+            f"ML_STUDIO_TOKEN が {len(token)} 字で短すぎます. --mobile では "
+            f"{MOBILE_TOKEN_MIN} 字以上にしてください"
+        )
 
 
 def check_listen_host(host: str) -> None:
@@ -125,9 +156,9 @@ def check_listen_host(host: str) -> None:
         address = None
     if address is None or address not in TAILSCALE_NETWORK:
         raise ValueError(
-            f"--mobile では --host にこの Mac の Tailscale の IP "
-            f"({TAILSCALE_NETWORK} の中. tailscale ip -4 で見られます) を"
-            f"渡してください: {host}"
+            f"--host の {host} は Tailscale の IP ({TAILSCALE_NETWORK} の中) "
+            "ではありません. --mobile では --host にこの Mac の Tailscale の "
+            "IP (tailscale ip -4 で見られます) を渡してください"
         )
 
 
@@ -152,8 +183,9 @@ def check_mobile_host(name: str) -> None:
     """
     if MOBILE_HOST_PATTERN.fullmatch(name) is None:
         raise ValueError(
-            "--mobile-host にはこの Mac の MagicDNS の名前 (英数字と - と . "
-            f"だけで, .ts.net で終わる名前) を渡してください: {name}"
+            f"--mobile-host の {name} は MagicDNS の名前の形ではありません. "
+            "この Mac の MagicDNS の名前 (英数字と - と . だけで, .ts.net で"
+            "終わる名前) を渡してください"
         )
 
 
@@ -184,13 +216,11 @@ class FailureLimiter:
             止めている間かどうか (終わった止めは消す)
         """
         until = self.blocked.get(source)
-        if until is None:
-            return False
-        if self.clock() >= until:
+        blocked = until is not None and self.clock() < until
+        if until is not None and not blocked:
             del self.blocked[source]
-            return False
 
-        return True
+        return blocked
 
     def fail(self, source: str) -> bool:
         """
@@ -218,13 +248,14 @@ class FailureLimiter:
             if now - moment < FAILURE_WINDOW
         ]
         times.append(now)
-        if len(times) > FAILURE_LIMIT:
+        blocked = len(times) > FAILURE_LIMIT
+        if blocked:
             self.failures.pop(source, None)
             self.blocked[source] = now + BLOCK_SECONDS
-            return True
-        self.failures[source] = times
+        else:
+            self.failures[source] = times
 
-        return False
+        return blocked
 
     def sweep(self, now: float) -> None:
         """
