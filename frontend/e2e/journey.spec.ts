@@ -2,6 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
+import { expectMarks } from './stage-marks.ts'
+
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
 // 殻で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手で写さない.
@@ -64,6 +66,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByLabel('問題', { exact: true })
   await expect(select).toHaveValue(opened)
+  // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
+  // 前提が足りない
+  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
 
   await page
     .getByRole('navigation', { name: '問いの節' })
@@ -84,11 +89,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
-  await page.keyboard.press('Escape')
-  await expect(exporting).toHaveCount(0)
+  // 書き出すと印が進み (R13), 次にする段階の案内のボタン (R14) が次の要る段階を選んだ問題のまま開く
+  await expectMarks(page, ['done', 'none', 'blocked', 'blocked', 'blocked'], 'データの分析')
+  await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
 
   // 2. データの分析: 殻で選んだ問題から始め, 記録した場所へデータセットを書き出す
-  await goStage(page, 'データの分析', /\/data(\?.*)?$/)
   const card = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(card.getByText('解約の引き止め')).toBeVisible()
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
@@ -106,9 +112,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     },
   )
 
+  await expectMarks(page, ['done', 'done', 'none', 'blocked', 'blocked'], 'モデルの作成・選定')
+  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
+
   // 3. モデルの作成・選定: 殻で選んだ問題の記録からデータセットと保存先が入り,
   // 入力と出力を作って学習のプロジェクトに保存する
-  await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   await expect(page.locator('.react-flow')).toBeVisible()
   await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
@@ -134,11 +143,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await project.getByRole('button', { name: '閉じる' }).click()
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
+  await expectMarks(page, ['done', 'done', 'done', 'none', 'blocked'], '学習・評価')
+  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
   // 4. 学習・評価: 殻で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
-  await goStage(page, '学習・評価', /\/train(\?.*)?$/)
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
     `記録したプロジェクト: ${projectDir}`,
@@ -159,10 +169,16 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
   await expect(settled).toBeVisible({ timeout: 180_000 })
   expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
+  // 学習が終わると学習・評価の段階が「ある」になり, 次にする段階が推論に移る. 実験の詳細の案内の
+  // ボタン (実験の詳細) で推論の段階が選んだ問題のまま開く
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
+  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
+  await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
 
   // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 学習に使ったデータセットの
   // テスト用の分割を選んで推論する (場所は推論の段階が一式の実験から見つける)
-  await goStage(page, '推論', /\/infer(\?.*)?$/)
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(experiments.getByText(`選んだ問題 ${opened}`)).toBeVisible()
@@ -182,6 +198,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
   await expect(select).toHaveValue(opened)
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
   // 6. 推論の一式の一覧: 殻で選んだ問題で絞った一覧に, 登録した一式が出る. 殻の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
@@ -237,11 +254,49 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await expect(bundles).toHaveCount(0)
   await expect(bundleLink).toHaveCount(0)
+
+  // 前提が足りない段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が足りないと出て,
+  // データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
+  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  await goStage(page, 'データの分析', /\/data(\?.*)?$/)
+  await page.getByRole('button', { name: '問題の設定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/problem(/problems/${other})?\\?project=${other}$`))
+  await expect(select).toHaveValue(other)
+
+  // 学習が要る見本の問題 (学習のプロジェクトも実験も無い) では, 推論の段階のボタンが学習・評価の
+  // 段階へ, 学習・評価の段階のボタンが問題の設定の段階へ, 選んだ問題のまま戻る
+  const fresh = await page.request.post('/api/problem/problems', {
+    data: {
+      example: '解約の引き止め',
+      name: `学習の前の問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`,
+    },
+  })
+  expect(fresh.ok()).toBe(true)
+  const freshId = ((await fresh.json()) as { id: string }).id
+  await page.goto(`/infer?project=${freshId}`)
+  await expect(select).toHaveValue(freshId)
+  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  await page.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${freshId}$`))
+  await page.getByRole('button', { name: '問題の設定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/problem(/problems/${freshId})?\\?project=${freshId}$`))
+  await expect(select).toHaveValue(freshId)
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
   await select.selectOption(opened)
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
+
+  // 前の段階を直すと後ろの段階が古いと出る (R15): 問題の答えを変えると, 答えを比べる問題の設定と
+  // データの分析の段階が古いと出て, 比べる物 (データセット, モデルの定義) が変わらない後ろの
+  // 段階はそのまま. 段階を移ると進みが読み直される
+  const changed = await page.request.put(`/api/problem/problems/${opened}/answers`, {
+    data: { id: 'issue.pain', value: '会員が減っている (言い換え)' },
+  })
+  expect(changed.ok()).toBe(true)
+  await goStage(page, 'データの分析', /\/data(\?.*)?$/)
+  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], null)
 
   expect(errors).toEqual([])
 })
