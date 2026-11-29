@@ -43,7 +43,7 @@ async function readProgress(
 }
 
 /**
- * 次にする段階 (最初の「まだ無い」の段階. 要らない段階は状態が違うので選ばない)
+ * 次にする段階 (最初の「未着手」の段階. 不要な段階は状態が違うので選ばない)
  *
  * @param progress - 段階ごとの進み
  * @returns 段階の鍵 (無ければ null)
@@ -53,7 +53,7 @@ export function nextStageOf(progress: ProgressMap): StageKey | null {
 }
 
 /**
- * 今の段階より後で, 要らない (`skip`) でない最初の段階 (R14 の `nextStage`)
+ * 今の段階より後で, 不要 (`skip`) でない最初の段階 (R14 の `nextStage`)
  *
  * 進みを読めない段階 (null) は要るものとして扱う
  *
