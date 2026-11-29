@@ -976,7 +976,7 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   const work = `${process.cwd()}/e2e/.work/skip-${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByRole('button', { name: '学習のプロジェクトを書き出す' }).click()
   const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(`${work}/project`)
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(`${work}/project`)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   // 書き出すと問題の設定の印が「済み」になり, 次にする段階は不要の 3 つを飛ばして推論の段階
