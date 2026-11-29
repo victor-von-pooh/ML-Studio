@@ -272,8 +272,8 @@ def create_api(
 | R16. 前提が不足ときの戻り先 | 下の「段階をまたぐ要求」の R16 | 同じ所 |
 | R17. 選んだ問題を URL に持つ | 下の「段階をまたぐ要求」の R17 | 同じ所 |
 | R18. 開いている物と選んだ問題を合わせる | 下の「段階をまたぐ要求」の R18 | 同じ所 |
-| R19. ジョブの残りの秒と問題 (ML-Dashboard) | ジョブ (`JobInfo`) に, 残りの秒の目安 (今は画面の `lib/progress.ts` の `estimateRemaining` だけが求める) と, ジョブの学習のプロジェクトを記録した問題の識別子を持つ (スマホ用の API (11 の節) が画面と同じ値を写すため) | `GET /jobs` の値が画面の見積もりと同じ例で合い, 問題の識別子で問題のジョブを選べる |
-| R20. 結果の要約の判定と写真の受け取り (ML-Provide) | 結果の 3 行の要約 (決めたこと, 確かさ, 次の手) をバックエンドで決めて結果に持つ (今は `result_view` に判定の値が無く, 画面の `lib/brief.ts` の `briefOf` だけが決める). 写真 1 枚を中身で受け取って推論する経路と, 一式が写真 1 枚を受け付けるかの印を持つ (スマホ用の API が殻の一時の置き場を使わず, 画面とスマホで判定が食い違わないようにするため) | 画面の要約と API の要約が同じ例で合い, 写真の中身を送って推論でき, 画像の分類の一式だけに印が付く |
+| R19. ジョブの残りの秒と問題 (ML-Dashboard) | ジョブ (`JobInfo`) に, 状態 `state` (`running`, `finishing`, `completed`, `stopped`, `failed`, `unknown`. プロセスの生死と実験の状態から決める), 残りの秒の目安 `remaining_sec`, ジョブの学習のプロジェクトを記録した問題の識別子 `problem_id` (同じ学習のプロジェクトを複数の問題が記録していれば, 問題の設定の更新の新しい 1 件) を持ち, 画面も同じ値を使う (スマホ用の API (11 の節) が画面と同じ値を写し, 状態を決める規則を ML-Dashboard の 1 か所に置くため) | `GET /jobs` の値で画面が状態と残りの秒を出し, 問題の識別子で問題のジョブを選べる |
+| R20. 結果の要約の判定と写真の受け取り (ML-Provide) | 結果の 3 行の要約 `brief` (決めたこと, 確かさ, 次の手) をバックエンドで決めて結果の一覧と詳細に持ち, 画面も同じ値を使う. 一式に写真 1 枚を受け付けるかの印 `accepts_photo` を持つ. 殻が一時の置き場に書いた写真の場所を `source` で受け取って推論し, 結果に種類の確からしさの上位 5 つ `top_classes` を返す (スマホ用の API (11 の節) が画面と同じ判定を写し, 推論の段階の経路を Mac の上の場所を受け取る形のまま使うため) | 画面の要約と API の要約が同じ例で合い, 画像の分類の一式だけに印が付き, 写真の場所を渡した推論の結果に上位 5 つが付く |
 
 - 要求を足すか変えるときは, 先に 1 つのアプリで満たして殻に載せた形で通してから, 残りのアプリに広げる (全てのアプリを同時に作り替えると, 要求の誤りが全てに広がるため)
 - 要求を足すか変えるときは, 先にこの節を直してから各アプリに頼む (各アプリが別々に決めると, また形が分かれるため)
@@ -506,10 +506,10 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | --- | --- | --- |
 | `GET /info` | 殻とつなぐ | 殻の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), 殻が持つ API の版の並び (`versions`), Mac の名前 `machine`, 殻の今の時刻 `now` (秒まで. `GET /events` の最初の `since` に使う). つないだかを確かめるのに使う |
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
-| `GET /problems/{problem}/training` | 学習の進み具合 | 問題の学習のプロジェクトのジョブの並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`) |
+| `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`) |
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
 | `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順). 結果ごとに識別子, 一式の名前, 作った時刻, 3 行の要約 `brief` (決めたこと `decided`, 確かさ `verdict` (`reliable`, `unreliable`, `unknown`) とその文 `reason`, 次の手 `next`). 要約を持たない結果は `brief` が `null` |
-| `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の一式のうち, 写真 1 枚を受け付ける一式 (画像の分類) の識別子と名前と種類の名前の並び |
+| `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の一式 (下の「問題の一式」) のうち, 写真 1 枚を受け付ける一式 (`accepts_photo` が真. 画像の分類) の識別子と名前と種類の名前の並び |
 | `POST /bundles/{bundle}/photo` | 写真で推論 | 写真 1 枚 (下の「写真」) を推論し, 結果の識別子と, 種類ごとの名前と確からしさ (大きい順に 5 つまで) と, 結論の文を返す. 推論の段階に結果として残る (殻の画面の推論の段階でも見られるようにするため) |
 | `GET /events?since=` | 学習の終わりの知らせ | `since` より後に終わったジョブ (下の「知らせ」). ML-Mobile がときどき見に来て, 新しく終わったジョブを知らせる (外のサーバーを通す知らせを使わないため) |
 
@@ -517,22 +517,24 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 - 一覧は `{"items": [...]}` の形で返す (並びの外に項目を足せるようにするため)
 - 時刻は時差付きの ISO 8601, 名前は snake_case, 分からない値は `null` にし, 項目を省かない
 - `{problem}`, `{job}`, `{bundle}` は英数字と `-` と `_` だけの 1 字から 128 字までを受け付け, 他は段階を呼ばずに 404 にする (段階の経路に `/`, `..`, `?`, `%` などを混ぜて別の経路を呼ばせないため)
-- 誤りは `{"detail": "<利用者向けの文>"}`. 問題, ジョブ, 一式が無ければ 404, 送った物が受け付けられなければ 400 (大きすぎる写真は 413, JPEG と PNG 以外は 415), 段階のアプリが答えられなければ 502. 文は殻が決めた文で, 段階が返した `detail` は載せず, どの段階かの名前だけを入れる (段階の自由な文に手元のパスが混ざるため). この API の中で合わない経路も殻が決めた文の 404
+- 誤りは `{"detail": "<利用者向けの文>"}`. 問題, ジョブ, 一式が無ければ 404, 送った物が受け付けられなければ 400 (推論の段階が写真を読めず `top_classes` が `null` の結果を返したときも「写真が読めない」の 400. 大きすぎる写真は 413, JPEG と PNG 以外は 415), 段階のアプリが答えられなければ 502. 文は殻が決めた文で, 段階が返した `detail` は載せず, どの段階かの名前だけを入れる (段階の自由な文に手元のパスが混ざるため). この API の中で合わない経路も殻が決めた文の 404
 - 返す形は殻がこの節の項目だけで組み立て, 段階のアプリの返した物をそのまま渡さない (手元のパスなど, ML-Mobile に要らない物を外に出さず, 段階のアプリの形が変わっても v1 の形を保つため)
 
 ### ジョブの状態
 
-学習・評価の段階のジョブ (`JobInfo`) の `status` (`running` か `finished`. プロセスが動いているか) と, 実験の `run.status` (`run.json` の `running`, `completed`, `stopped`, `failed`, `unknown`), `return_code`, `stop_requested`, `force_count` から, ML-Dashboard の画面の `jobStatus` と同じ規則で, 上から順に決める (殻の画面とスマホで同じジョブを違う状態に出さないため. 殻のテストで画面の規則と同じ例を確かめる).
+学習・評価の段階のジョブ (`JobInfo`) の `state` (`running`, `finishing`, `completed`, `stopped`, `failed`, `unknown`) をそのまま写す. 殻は状態を決める規則を持たない (規則を ML-Dashboard の 1 か所に置き, 殻の画面とスマホで同じジョブを違う状態に出さないため. 9 の節の R19).
 
-| 条件 | 殻が返す状態 |
+| 状態 | 意味 |
 | --- | --- |
-| `status` が `running` で, 実験が `completed` | `finishing` (学習を終えて後の処理の途中. 後の処理を待つ実験の状態は ML-Dashboard の `POST_STATES` (`completed`, `stopped`)) |
-| `status` が `finished` で, 実験が `completed` で, `return_code` が 0 でない | `stop_requested` なら `stopped`, 他は `failed` |
-| `status` が `finished` で, 実験が `completed` で, `return_code` が分からず `force_count` が 1 以上 | `stopped` |
-| 実験があり, `status` が `finished` で実験が `unknown` か `running` の場合を除く | 実験の状態 (`completed` は `finished`, 他はそのまま) |
-| `status` が `running` | `running` |
-| `stop_requested` | `stopped` |
-| 他 | `return_code` が 0 なら `finished`, 他は `failed` |
+| `running` | 学習の途中 |
+| `finishing` | 学習を終えて後の処理 (評価と推論の一式の書き出し) の途中 |
+| `completed` | 完了 |
+| `stopped` | 中断 |
+| `failed` | 失敗 |
+| `unknown` | 実験の状態が分からないまま, プロセスが動いている |
+
+- 残りの秒の目安は `JobInfo` の `remaining_sec`, ジョブの問題は `problem_id` を写す (同じ学習のプロジェクトを複数の問題が記録していれば, ML-Dashboard が問題の設定の更新の新しい 1 件を返す)
+- 知らない値の状態は v1 の中で足してよい値の種類なので, 殻はそのまま写す (下の「版の決まり」)
 
 ### 曲線の形
 
@@ -543,6 +545,12 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 - 受け取りは `multipart/form-data` の 1 つの部分 `photo` だけ. 体の量は multipart を解く前に数え, `Content-Length` が 10 MiB を超えるか, 読んだ量 (`chunked` の送り方も数える) が 10 MiB を超えた所で読むのを止めて 413 にする
 - 種類は中身の頭の印 (JPEG は `FF D8 FF`, PNG は `89 50 4E 47 0D 0A 1A 0A`) だけで決め, 送られたファイル名, 拡張子, `Content-Type` は読まない. 画素は 4000 万まで (幅と高さを頭から読んで, 超えれば 400. 開いたときに大きな画像で手元の記憶を食い潰さないため)
 - 推論の段階の推論 (`POST /bundles/{bundle}/predict`) は Mac の上の場所しか受け取らないので, 殻が写真を一時の置き場 (6 の節) に殻が決めた名前で書き, その場所だけを `source` に渡す. ML-Mobile が送った項目の名前とファイル名は段階に渡さない (段階に渡す値を殻が決めた物だけにするため). 書いた写真は推論が返った後 (誤りでも) に消す
+- 返す結果は推論の段階の結果の `top_classes` (種類ごとの名前と確からしさの上位 5 つ) を写す. 推論の段階は読めない写真でも結果を作って 201 で `top_classes` を `null` で返すので, そのときは殻が「写真が読めない」の 400 を返す
+- 推論の段階の結果の `source` と結果の表の `path` には殻の一時の置き場の場所が残るので, スマホ用の API の応答には出さない (手元のパスを外に出さないため). 写真を消した後も結果はそのまま残り, 殻の画面の推論の段階で見られる (結果の中の写真の場所は切れる)
+
+### 問題の一式
+
+推論の段階の `GET /bundles` の一式のうち, `problem_id` (一式をつないだ問題の識別子) が問題の識別子と同じか, `problem_ids` (一式の出どころを出力先に持つ学習のプロジェクトを記録した問題の識別子) に問題の識別子を含む物を, その問題の一式とする (推論の段階の画面が殻で選んだ問題で一式を絞る規則と同じにし, 殻の画面とスマホで違う一式を出さないため). 出どころを持たない既製のモデルの一式は `problem_ids` が空なので, 殻の画面の推論の段階で問題につなぐ (`PUT /bundles/{bundle}/problem`) と, その問題の一式になる
 
 ### 知らせ
 
@@ -569,7 +577,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | 経路 | 呼ぶ段階の API |
 | --- | --- |
 | `GET /problems` | 問題の設定の `GET /problems` と, 5 つの段階の `GET /progress?problem=` |
-| `GET /problems/{problem}/training` | 学習・評価の `GET /problems/{problem}/project` (学習のプロジェクトの登録) と `GET /jobs` |
+| `GET /problems/{problem}/training` | 学習・評価の `GET /jobs` |
 | `GET /jobs/{job}/curve` | 学習・評価の `GET /jobs/{job}` (実験) と, その実験の `GET /projects/{project}/runs/{name}/{date}/{time}/history` |
 | `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の一式) と `GET /results?bundle=` (結果の要約は 9 の節の R20) |
 | `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` |
@@ -597,7 +605,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 - QR コードの URL は Tailscale の名前 (MagicDNS の `<Mac の名前>.<tailnet の名前>.ts.net`) を基本にし, `--mobile-host <その名前>` で渡す. 殻はその名前を受け付けるホスト名に足し, QR コードの URL に使う (待ち受けは `--host` の IP のまま). ML-Mobile は平文の HTTP を `*.ts.net` の名前にだけ許す (Android の `network_security_config` は IP の範囲を書けないため) ので, `--mobile-host` は, 先頭と末尾が英数字で中に `-` を含めてよい区切りを `.` でつないで `.ts.net` で終わる名前 (文字は英数字と `-` と `.` だけ) だけを受け付け, 他は理由を出して 1 で終わる (受け付けるホスト名と QR コードの URL にそのまま使うので, `:`, `/`, `_` などを混ぜて別の URL にさせないため). `--mobile` 無しの `--mobile-host` も 1 で終わる
 - `--mobile-host` が無いときは, 起動を続けたまま「MagicDNS の名前を `--mobile-host` で渡してください」と出し, QR コードは出さない (IP だけの宛先は ML-Mobile がつながずに MagicDNS の名前を求めるため)
 - Tailscale の IP と MagicDNS の名前は, メニューバーの Tailscale のアイコンのこの Mac の欄か, 端末の `tailscale ip -4` と `tailscale status` で見る (MagicDNS は Tailscale の管理画面で入れておく). 殻は Tailscale を自分で探さない (外の道具に頼らず, 渡した値だけで URL を作るため)
-- `--mobile` を付けると, 殻の画面の URL に続けて, ML-Mobile とつなぐための QR コードと, 同じ中身の文を端末に出す. QR コードは `segno` (Python だけで動き, 他の依存の無いライブラリ) で端末の文字で描く
+- `--mobile` を付けると, 殻の画面の URL に続けて, ML-Mobile とつなぐための QR コードと, 同じ中身の文を端末に出す. QR コードは `segno` (Python だけで動き, 他の依存の無いライブラリ) で端末の文字で描く. 描くのは上下の半分の点の文字で, 明るい点を白, 暗い点を黒と色を決めて出す (端末の明暗の設定で白と黒が入れ替わると読めないため). QR コードの上に読む案内, 下に同じ中身の文 (`ML-Mobile とつなぐ: mlstudio://...`) を出す. `make serve` では `ARGS="--mobile --host <IP> --mobile-host <名前>"` で引数を渡す
 - QR コードの中身は `mlstudio://connect?v=1&url=<殻の URL>&token=<スマホ用のトークン>` (値は URL の形に符号化する). 殻の URL は `http://<--mobile-host の名前>:<ポート>`. JSON でなく URL の形にするのは, 中身を短くして QR コードを小さくするため
 - QR コードと同じ中身の文には, スマホ用のトークンがそのまま入る. 端末に出した文は端末のスクロールの記録や起動を記録する道具に, コマンドの頭で渡した `ML_STUDIO_MOBILE_TOKEN` はシェルの履歴に残る. これは受け入れた危険とする (手で打つ道を残すため. 残ったトークンは起動し直すと失効する. `ML_STUDIO_MOBILE_TOKEN` を決めた場合は値を変えて起動し直す)
 - 既定のスマホ用のトークンは起動ごとに変わるので, 殻を起動し直したら ML-Mobile で QR コードを読み直す. 読み直さずに使い続けたいときは `ML_STUDIO_MOBILE_TOKEN` を決めて起動する

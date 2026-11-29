@@ -13,6 +13,7 @@ from ml_studio.mobile import (
     check_listen_host,
     check_mobile_host,
     check_shell_token,
+    connect_text,
     get_mobile_token,
 )
 
@@ -238,6 +239,12 @@ def main() -> None:
         shown = f"[{shown}]"
     url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
     print(f"ML-Studio を開く: {url}", flush=True)
+    if mobile_token is not None:
+        # ML-Mobile とつなぐ QR コードと同じ中身の文か, 名前が無い知らせ
+        print(
+            connect_text(args.mobile_host, args.port, mobile_token),
+            flush=True
+        )
     # X-Forwarded-For などのヘッダーでの接続の相手 (request.client) の
     # 差し替えの停止
     server = uvicorn.Server(

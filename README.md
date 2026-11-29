@@ -129,6 +129,16 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 自作の部品と手順は, 各アプリの起動の設定の環境変数で読み込む (モデルの作成・選定の段階は `ML_CREATEARCHITECTURE_MODULES`, 推論の段階は部品を `ML_PROVIDE_UNITS`, 繰り返しの手順を `ML_PROVIDE_PROCEDURES`. どれもモジュールの名前を `,` で区切る). 自作の部品は 2 つの段階で 1 つの登録簿を共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, 殻は `起動できません: ...` の理由を出して終わる.
 
+#### スマホとつなぐ
+
+Android のアプリ ML-Mobile から, 学習の進み具合と推論の結果を見て, 写真で推論できる. つなぐ道は Tailscale で, Mac とスマホの両方を同じ tailnet に入れ, Tailscale の管理画面で MagicDNS を入れておく. この Mac の Tailscale の IP は `tailscale ip -4`, MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) は `tailscale status` かメニューバーの Tailscale のアイコンで見る.
+
+```bash
+make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
+```
+
+起動すると端末に QR コードと同じ中身の文 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出るので, ML-Mobile の中のカメラで読む. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンは起動ごとに変わるので, 起動し直したら QR コードを読み直す (変えたくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
+
 ## 文書
 
 - [操作ガイド](docs/GUIDE.md): 画面の順の操作ガイド (殻の使い方と, 見本で 5 つの段階を通す流れ). 各段階の細かい操作は各アプリの操作ガイドを指す. 最後の章が「困ったとき」
