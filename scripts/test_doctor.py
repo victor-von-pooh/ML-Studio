@@ -104,14 +104,14 @@ class DoctorTest(unittest.TestCase):
     def test_broken_repo_files(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            self.assertIn("読めない", doctor.check_uv(root, "Linux", fake({})) or "")
-            self.assertIn("読めない", doctor.check_pnpm(root, fake({})) or "")
+            self.assertIn("読めません", doctor.check_uv(root, "Linux", fake({})) or "")
+            self.assertIn("読めません", doctor.check_pnpm(root, fake({})) or "")
             (root / "backend").mkdir()
             (root / "backend" / "pyproject.toml").write_text("[tool.uv]\n")
-            self.assertIn("読めない", doctor.check_uv(root, "Linux", fake({})) or "")
+            self.assertIn("読めません", doctor.check_uv(root, "Linux", fake({})) or "")
             (root / "frontend").mkdir()
             (root / "frontend" / "package.json").write_text("{}")
-            self.assertIn("読めない", doctor.check_pnpm(root, fake({})) or "")
+            self.assertIn("読めません", doctor.check_pnpm(root, fake({})) or "")
 
     def test_git_toplevel_and_gitmodules(self) -> None:
         with tempfile.TemporaryDirectory() as name:
