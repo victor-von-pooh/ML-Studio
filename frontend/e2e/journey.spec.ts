@@ -118,14 +118,16 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // この流れでは確かめの窓 (window.confirm など) は出ない. 出たら誤りとして断る
-  // 上書きの確かめの窓は, 書き出し直す所だけ受ける (許した窓の文は confirmed に残す)
-  let allowConfirm = false
+  // 上書きの確かめの窓は, 書き出し直す所と保存し直す所だけ受ける (許した窓の文は confirmed に残す).
+  // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
+  let allowed: RegExp | null = null
   const confirmed: string[] = []
   const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか\?$/
+  const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか\?$/
   page.on('dialog', (dialog) => {
-    if (allowConfirm && overwrite.test(dialog.message())) {
+    if (allowed?.test(dialog.message())) {
       // 1 回受けたら閉じる (2 回目以降は想定しない)
-      allowConfirm = false
+      allowed = null
       confirmed.push(dialog.message())
       void dialog.accept()
       return
@@ -457,6 +459,52 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
 
+  // 実験の後にモデルの定義を保存し直すと, 実験が写したモデルの定義と変わるので, 学習・評価の段階が
+  // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
+  // 保存し直すと, 学習・評価の段階が「ある」に戻る (同じ入力と出力から組むと同じ定義が書かれることに頼る.
+  // 保存し直しの応答を反映してから確かめる).
+  // 画面は段階を移ると作り直されるので, 入力と出力を作るところから組む
+  const saveModel = async (extraPart: boolean) => {
+    await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
+    await expect(page.locator('.react-flow')).toBeVisible()
+    const openProject = async () => {
+      await page
+        .getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true })
+        .click()
+      return page.getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+    }
+    let dialog = await openProject()
+    await expect(dialog.getByLabel('データセットのディレクトリ')).toHaveValue(
+      `${projectDir}/outputs/dataset`,
+      { timeout: 20_000 },
+    )
+    await dialog.getByRole('button', { name: '入力と出力を作る' }).click()
+    await expect(
+      dialog.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
+    ).toContainText('データセットから入れました', { timeout: 20_000 })
+    if (extraPart) {
+      // 部品を 1 つ足して, 保存する定義を変える
+      await dialog.getByRole('button', { name: '閉じる' }).click()
+      await page.getByPlaceholder('部品を探す').fill('nn.ReLU')
+      await page
+        .getByRole('button', { name: /^nn\.ReLU/ })
+        .first()
+        .click()
+      await expect(page.locator('[data-id="relu1"]')).toBeVisible()
+      dialog = await openProject()
+    }
+    const region = dialog.getByRole('region', { name: '学習のプロジェクトに保存' })
+    allowed = modelOverwrite
+    await region.getByRole('button', { name: 'この場所に保存' }).click()
+    await expect(region.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
+    expect(allowed).toBeNull()
+    await dialog.getByRole('button', { name: '閉じる' }).click()
+  }
+  await saveModel(true)
+  await expectMarks(page, ['done', 'done', 'done', 'stale', 'done'], null)
+  await saveModel(false)
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
+
   // 前の段階を直すと後ろの段階が古いと出る (R15). 問題の設定の段階で答え (何に困っていますか) を
   // 直すと, 答えを比べる問題の設定とデータの分析の段階が古いと出て, 比べる物 (データセット,
   // モデルの定義) が変わらない後ろの段階はそのまま
@@ -475,14 +523,58 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.goto(sourceUrl)
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  allowConfirm = true
+  allowed = overwrite
   await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
   await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
     timeout: 30_000,
   })
-  expect(allowConfirm).toBe(false)
-  expect(confirmed).toHaveLength(1)
+  expect(allowed).toBeNull()
+  // 窓は, モデルの上書きが 2 回 (部品を足した保存と戻した保存), データセットの上書きが 1 回
+  expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
+  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
+  expect(confirmed).toHaveLength(3)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
+
+  // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
+  // 問題につないだ一式だけを今の問題と比べるので, 先に一式を問題につなぐ (つないだだけでは
+  // ずれず, 推論の段階は「ある」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
+  // 誤りにして「前提が足りない」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
+  // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
+  await bundleLink.click()
+  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/)
+  await page.getByRole('button', { name: 'これをつなぐ', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'これをつなぐ', exact: true })).toHaveCount(0)
+  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
+
+  await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
+  const sections = page.getByRole('navigation', { name: '問いの節' })
+  const answers = page.getByRole('main')
+  // 意思決定の欄 (型の選びと保存のボタンを囲む要素)
+  const decision = page.locator('[id="q-action.decision"]')
+  await sections.getByRole('button', { name: /^7\b/ }).click()
+  await decision.selectOption({ label: '意思決定しない (人が予測を見て決める)' })
+  await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
+  await expect(
+    page.getByRole('region', { name: '確かめ' }).getByText('意思決定が「しない」です', {
+      exact: false,
+    }),
+  ).toBeVisible()
+  // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
+  // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「ある」
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
+  await sections.getByRole('button', { name: /^6\b/ }).click()
+  const known = page
+    .getByRole('group', { name: '予測の時点で分かっている列は' })
+    .getByRole('checkbox', { name: 'plan', exact: true })
+  await expect(known).toBeChecked()
+  await known.click()
+  await expect(known).not.toBeChecked()
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
+  await sections.getByRole('button', { name: /^5\b/ }).click()
+  await answers.getByRole('button', { name: 'plan', exact: true }).click()
+  await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'stale'], null)
 
   expect(errors).toEqual([])
 })
