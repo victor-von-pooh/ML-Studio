@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 
 import { expectMarks } from './stage-marks.ts'
 
-// 画像の分類 (見本「図形の写真の仕分け (学習する)」) を 5 つの段階で画面から通す. journey.spec.ts と
+// 画像の分類 (見本「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
 // 同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は, 画像のフォルダ
 // (e2e/serve.sh が作る. 学習に入れるデータと推論で選ぶデータを兼ねる) と学習のプロジェクトの書き出し先の 2 つだけ
 
@@ -25,8 +25,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
 
   // 1. 問題の設定
   await page.goto('/api/auth?token=e2e-token')
-  await page.getByRole('button', { name: '図形の写真の仕分け (学習する)' }).click()
-  await expect(page.getByRole('heading', { name: '図形の写真の仕分け (学習する)' })).toBeVisible()
+  await page.getByRole('button', { name: '図形の写真の仕分け (自前の学習)' }).click()
+  await expect(page.getByRole('heading', { name: '図形の写真の仕分け (自前の学習)' })).toBeVisible()
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
@@ -144,18 +144,18 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     experiments.getByText(
-      `選んだ問題 図形の写真の仕分け (学習する) の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      `選んだ問題 図形の写真の仕分け (自前の学習) の実験から登録した一式は登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
     ),
   ).toBeVisible()
   await experiments
-    .getByRole('button', { name: /^図形の写真の仕分け \(学習する\) \(.+\) を登録$/ })
+    .getByRole('button', { name: /^図形の写真の仕分け \(自前の学習\) \(.+\) を登録$/ })
     .click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await expect(
-    page.getByText(`選んだ問題 図形の写真の仕分け (学習する) につなぎました`, { exact: false }),
+    page.getByText(`選んだ問題 図形の写真の仕分け (自前の学習) につなぎました`, { exact: false }),
   ).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
@@ -176,10 +176,10 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(
     page.getByText(new RegExp(` · ${images.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
   ).toBeVisible()
-  // 予測の値と意思決定の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
-  // (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件もありうる),
-  // 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は表の
-  // action 列の true の数と突き合わせる
+  // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
+  // (件数の多い順で, 片方のクラスだけのこともある) と予測の表の行が出る. 件数は学習の結果で
+  // 変わるので形と合計で確かめる. 見本は意思決定をしない (人が予測を見て仕分ける) ので,
+  // 対象を選ぶ文と判断の列は確かめない
   const shown = { timeout: 20_000 }
   await expect(page.getByText(/^40 件のうち 40 件を予測$/)).toBeVisible(shown)
   const breakdown = page.getByText(/^(?:(?:circle|square) \d+ 件 \(\d+\.\d %\)(?:, )?){1,2}$/)
@@ -188,29 +188,11 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     Number(m[1]),
   )
   expect(classCounts.reduce((sum, n) => sum + n, 0)).toBe(40)
-  const chosenText = page.getByText(
-    /見込みの得が正の行を上限まで選ぶと, 40 件のうち \d+ 件 \(費用の合計 [\d,]+\)/,
-  )
-  await expect(chosenText).toBeVisible(shown)
-  const chosen = Number(/40 件のうち (\d+) 件 \(費用/.exec(await chosenText.innerText())![1])
   const predictions = page.getByRole('table', { name: '予測と判断の表', exact: true })
   await expect(
     predictions.getByRole('columnheader', { name: 'prediction', exact: true }),
   ).toBeVisible(shown)
-  await expect(
-    predictions.getByRole('columnheader', { name: 'decision', exact: true }),
-  ).toBeVisible()
   await expect(predictions.getByRole('row')).toHaveCount(41)
-  const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('action')
-  expect(actionAt).toBeGreaterThanOrEqual(0)
-  const acted = await predictions.evaluate(
-    (table, at) =>
-      [...table.querySelectorAll('tr')].filter(
-        (row) => row.querySelectorAll('td')[at]?.textContent?.trim() === 'true',
-      ).length,
-    actionAt,
-  )
-  expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 

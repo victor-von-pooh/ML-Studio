@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 
 import { expectMarks } from './stage-marks.ts'
 
-// 効果を見積もる (見本「クーポンを配る相手 (効果を見積もる)」) を 5 つの段階で画面から通す.
+// 効果を見積もる (見本「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
 // journey.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は,
 // 記録の表 2 つ (e2e/serve.sh が作る. 学習に入れる記録と, 推論で使う別の記録) と学習のプロジェクトの
 // 書き出し先の 3 つだけ
@@ -14,7 +14,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // 手順を置き換える確かめの窓だけ受け, 他は誤りとして落とす
-  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか\?$/
+  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか$/
   page.on('dialog', (dialog) => {
     if (recipeReplace.test(dialog.message())) {
       void dialog.accept()
@@ -32,13 +32,13 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const trial = `${process.cwd()}/e2e/.work/coupons/coupons_trial.csv`
   // 推論で使う記録の行数と, 見本の配る数の上限 (e2e/serve.sh が 400 行の記録を作る)
   const trialRows = 400
-  const budget = 300
+  const budget = 100
 
   // 1. 問題の設定
   await page.goto('/api/auth?token=e2e-token')
-  await page.getByRole('button', { name: 'クーポンを配る相手 (効果を見積もる)' }).click()
+  await page.getByRole('button', { name: 'クーポンを配る相手 (効果の見積もり)' }).click()
   await expect(
-    page.getByRole('heading', { name: 'クーポンを配る相手 (効果を見積もる)' }),
+    page.getByRole('heading', { name: 'クーポンを配る相手 (効果の見積もり)' }),
   ).toBeVisible()
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
@@ -177,7 +177,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await experiments
-    .getByRole('button', { name: /^クーポンを配る相手 \(効果を見積もる\) \(.+\) を登録$/ })
+    .getByRole('button', { name: /^クーポンを配る相手 \(効果の見積もり\) \(.+\) を登録$/ })
     .click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   // 効果の一式は問題を使わない (配る数の上限は一式が持つ) ので, 問題へはつながない
@@ -205,6 +205,9 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
+  // 効果の結果は頭に要約を出し, 結論と配る行と評価を「くわしく見る」に畳む
+  await expect(page.getByRole('region', { name: '要約', exact: true })).toBeVisible(shown)
+  await page.getByText('くわしく見る', { exact: true }).click()
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)
