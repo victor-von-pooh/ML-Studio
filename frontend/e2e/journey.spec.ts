@@ -93,16 +93,17 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
 }
 
 /**
- * 解約の引き止めの見本と同じ列の小さな表 (会員ごとに 1 行). 書き出した学習のスクリプトが
- * 数の列だけを読むので, 種類の列 (plan) も数で書く
+ * 解約の引き止めの見本と同じ列の小さな表 (会員ごとに 1 行). 種類の列 (plan) は見本の表どおり
+ * 文字の値で書き, 数にするのはデータの分析の段階の前処理 (画面の提案) に任せる
  */
 function churnTable(): string {
   const rows = ['member_id,plan,months,inquiries,monthly_fee,churned']
   for (let i = 0; i < 80; i++) {
-    const plan = i % 3
+    const kind = i % 3
+    const plan = ['basic', 'standard', 'premium'][kind]
     const months = 1 + ((i * 7) % 36)
     const inquiries = (i * 5) % 6
-    const fee = 1000 + plan * 500
+    const fee = 1000 + kind * 500
     // 問い合わせが多く, 入って短い会員が解約する
     const churned = inquiries >= 3 && months < 20 ? 'yes' : 'no'
     rows.push(`m${i},${plan},${months},${inquiries},${fee},${churned}`)
@@ -118,11 +119,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // この流れでは確かめの窓 (window.confirm など) は出ない. 出たら誤りとして断る
-  // 上書きの確かめの窓は, 書き出し直す所と保存し直す所だけ受ける (許した窓の文は confirmed に残す).
+  // 確かめの窓は, 手順を作り直す所, 書き出し直す所, 保存し直す所だけ受ける (許した窓の文は confirmed に残す).
   // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
   let allowed: RegExp | null = null
   const confirmed: string[] = []
   const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか\?$/
+  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか\?$/
   const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか\?$/
   page.on('dialog', (dialog) => {
     if (allowed?.test(dialog.message())) {
@@ -168,6 +170,37 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await picker.getByRole('button', { name: '移動' }).click()
   await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
+  // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
+  // 使える列は「データのファイルから読む」で表の列が入る. 目的の列と当たりのクラスは, 見本の答えを
+  // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
+  const sectionAnswers = page.getByRole('main')
+  await page.getByRole('button', { name: 'データのファイルから読む' }).click()
+  const columnsPicker = page.getByRole('dialog', { name: 'データのファイルを選ぶ' })
+  await columnsPicker.getByLabel('パス').fill(table)
+  await columnsPicker.getByRole('button', { name: '移動' }).click()
+  await columnsPicker.getByRole('button', { name: '選ぶ', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '使えるデータの列は' })).toHaveValue(
+    'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
+  )
+  const targetColumn = page.getByRole('combobox', { name: '目的の列は' })
+  await expect(targetColumn).toHaveValue('churned')
+  await targetColumn.selectOption('')
+  await expect(targetColumn).toHaveValue('')
+  await sectionAnswers.getByRole('button', { name: 'churned', exact: true }).click()
+  await expect(
+    sectionAnswers.getByRole('button', { name: 'churned (答えた)', exact: true }),
+  ).toBeVisible()
+  await expect(targetColumn).toHaveValue('churned')
+  const positive = page.getByRole('textbox', { name: '当たりのクラスは' })
+  await expect(positive).toHaveValue('yes')
+  await positive.fill('')
+  await positive.blur()
+  await expect(positive).toHaveValue('')
+  await sectionAnswers.getByRole('button', { name: 'yes', exact: true }).click()
+  await expect(
+    sectionAnswers.getByRole('button', { name: 'yes (答えた)', exact: true }),
+  ).toBeVisible()
+  await expect(positive).toHaveValue('yes')
   // 小さな表なので「見直す」の確かめは出るが, 直すところは無く書き出せる
   const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
   await expect(write).toBeEnabled()
@@ -206,6 +239,19 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
+  // 種類の列 (plan) は数でないので, 前処理の欄が「plan は数値ではありません. 学習の前に符号化 (one_hot,
+  // label_encode) か日時の分解をしてください」と案内する. 「学習できる形にする手順を作る」で ID の列を落とし,
+  // 種類の列を one_hot にして標準化する手順を作る (今の手順を置き換える確かめの窓は受ける). 手順と
+  // 学習に使う列 (数の 3 列と plan の 3 つの値) が出てから, 案内が消えたことを確かめる
+  const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
+  await expect(encodeHint).toBeVisible()
+  allowed = recipeReplace
+  await page.getByRole('button', { name: '学習できる形にする手順を作る' }).click()
+  await expect.poll(() => allowed).toBeNull()
+  await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
+  await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
+  await expect(page.getByText('学習に使う列: 6')).toBeVisible()
+  await expect(encodeHint).toHaveCount(0)
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
     .click()
@@ -312,6 +358,41 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     page.getByText(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
+  // 予測の値と意思決定の表示 (画面に出る結論): テスト用の分割の 12 行が全て予測され, クラスごとの
+  // 件数の結論 (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件も
+  // ありうる), 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は
+  // 表の action 列の true の数と突き合わせる
+  const shown = { timeout: 20_000 }
+  await expect(page.getByText(/^12 件のうち 12 件を予測$/)).toBeVisible(shown)
+  const breakdown = page.getByText(/^(?:(?:no|yes) \d+ 件 \(\d+\.\d %\)(?:, )?){1,2}$/)
+  await expect(breakdown).toBeVisible(shown)
+  const classCounts = [...(await breakdown.innerText()).matchAll(/ (\d+) 件/g)].map((m) =>
+    Number(m[1]),
+  )
+  expect(classCounts.reduce((sum, n) => sum + n, 0)).toBe(12)
+  const chosenText = page.getByText(
+    /見込みの得が正の行を上限まで選ぶと, 12 件のうち \d+ 件 \(費用の合計 [\d,]+\)/,
+  )
+  await expect(chosenText).toBeVisible(shown)
+  const chosen = Number(/12 件のうち (\d+) 件 \(費用/.exec(await chosenText.innerText())![1])
+  const predictions = page.getByRole('table', { name: '予測と判断の表', exact: true })
+  await expect(
+    predictions.getByRole('columnheader', { name: 'prediction', exact: true }),
+  ).toBeVisible(shown)
+  await expect(
+    predictions.getByRole('columnheader', { name: 'decision', exact: true }),
+  ).toBeVisible()
+  await expect(predictions.getByRole('row')).toHaveCount(13)
+  const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('action')
+  expect(actionAt).toBeGreaterThanOrEqual(0)
+  const acted = await predictions.evaluate(
+    (table, at) =>
+      [...table.querySelectorAll('tr')].filter(
+        (row) => row.querySelectorAll('td')[at]?.textContent?.trim() === 'true',
+      ).length,
+    actionAt,
+  )
+  expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
@@ -529,10 +610,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     timeout: 30_000,
   })
   expect(allowed).toBeNull()
-  // 窓は, モデルの上書きが 2 回 (部品を足した保存と戻した保存), データセットの上書きが 1 回
+  // 窓は, 手順の置き換えが 1 回, モデルの上書きが 2 回 (部品を足した保存と戻した保存),
+  // データセットの上書きが 1 回
+  expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(1)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
-  expect(confirmed).toHaveLength(3)
+  expect(confirmed).toHaveLength(4)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
