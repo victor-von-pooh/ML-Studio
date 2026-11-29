@@ -337,6 +337,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // テスト用の分割を選んで推論する (場所は推論の段階が一式の実験から見つける)
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
+  // 対話の文は一覧を読み終えてから出るので, 一覧の行を先に待つ
+  await expect(
+    experiments.getByRole('button', { name: /^解約の引き止め \(.+\) を登録$/ }),
+  ).toBeVisible({ timeout: 20_000 })
   await expect(
     experiments.getByText(
       `選んだ問題 解約の引き止め の実験から登録した一式は, 登録と同時にその問題につなぎます`,
@@ -344,7 +348,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
         exact: false,
       },
     ),
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 20_000 })
   const registering = experiments.getByRole('button', { name: /^解約の引き止め \(.+\) を登録$/ })
   // 登録した一式の名前 (一覧の確かめで使う)
   const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')

@@ -999,6 +999,9 @@ test('データの分析の前処理と書き出しの画面でページ全体�
   await page.getByLabel(/^問題の名前/).fill('余白の確かめ')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
+  // 殻の問題の欄が作った問題になるのを待つ (選択が確定する前に段階を開くと, 「全てのデータを出す」が描かれない)
+  const opened = new URL(page.url()).pathname.split('/').pop()!
+  await expect(page.getByLabel('問題', { exact: true })).toHaveValue(opened)
   await page
     .getByRole('navigation', { name: '段階' })
     .getByRole('link', { name: 'データの分析' })
