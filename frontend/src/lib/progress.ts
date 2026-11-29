@@ -1,19 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES, stageApiBase, type StageKey } from '../stages'
+import { STATE_LABELS, type ProgressState } from '../stateLabels'
 
-/** 段階の状態 (docs/DESIGN.md 9 の節の R13) */
-export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'done' | 'none'
-
-/** 段階の状態の名前 (印と段階の名前に出す語) */
-export const STATE_LABELS: Record<ProgressState, string> = {
-  skip: '要らない',
-  blocked: '前提が足りない',
-  running: '動いている',
-  stale: '古い',
-  done: 'ある',
-  none: 'まだ無い',
-}
+export { STATE_LABELS, type ProgressState }
 
 /** 段階の進み (各アプリの `GET /progress` の応答から殻が読む分) */
 export interface StageProgress {

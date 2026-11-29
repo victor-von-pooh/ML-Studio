@@ -43,7 +43,15 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // この流れでは確かめの窓 (window.confirm など) は出ない. 出たら誤りとして断る
+  // 上書きの確かめの窓は, 書き出し直す所だけ受ける (許した窓の文は confirmed に残す)
+  let allowConfirm = false
+  const confirmed: string[] = []
   page.on('dialog', (dialog) => {
+    if (allowConfirm) {
+      confirmed.push(dialog.message())
+      void dialog.accept()
+      return
+    }
     errors.push(`想定しない確かめ: ${dialog.message()}`)
     void dialog.dismiss()
   })
@@ -75,7 +83,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     .getByRole('button', { name: /^5\b/ })
     .click()
   await page.getByRole('button', { name: 'データを入れる' }).click()
-  const picker = page.getByRole('dialog')
+  const picker = page.getByRole('dialog', { name: '手元のデータを選ぶ' })
   await picker.getByLabel('パス').fill(table)
   await picker.getByRole('button', { name: '移動' }).click()
   await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
@@ -85,7 +93,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(write).toBeEnabled()
 
   await write.click()
-  const exporting = page.getByRole('dialog')
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
   await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
@@ -99,6 +107,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(card.getByText('解約の引き止め')).toBeVisible()
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  const sourceUrl = page.url()
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(
@@ -265,15 +274,16 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 学習が要る見本の問題 (学習のプロジェクトも実験も無い) では, 推論の段階のボタンが学習・評価の
   // 段階へ, 学習・評価の段階のボタンが問題の設定の段階へ, 選んだ問題のまま戻る
-  const fresh = await page.request.post('/api/problem/problems', {
-    data: {
-      example: '解約の引き止め',
-      name: `学習の前の問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`,
-    },
-  })
-  expect(fresh.ok()).toBe(true)
-  const freshId = ((await fresh.json()) as { id: string }).id
-  await page.goto(`/infer?project=${freshId}`)
+  await goStage(page, '問題の設定', /\/problem(\/problems\/[^/]+)?(\?.*)?$/)
+  await expect(page.getByRole('heading', { name: otherName })).toBeVisible()
+  await select.selectOption({ label: '選んでいない' })
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
+  const freshId = new URL(page.url()).pathname.split('/').pop()!
+  expect(freshId).not.toBe(opened)
+  await expect(select).toHaveValue(freshId)
+  await goStage(page, '推論', /\/infer(\?.*)?$/)
   await expect(select).toHaveValue(freshId)
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
   await page.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
@@ -288,15 +298,32 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
 
-  // 前の段階を直すと後ろの段階が古いと出る (R15): 問題の答えを変えると, 答えを比べる問題の設定と
-  // データの分析の段階が古いと出て, 比べる物 (データセット, モデルの定義) が変わらない後ろの
-  // 段階はそのまま. 段階を移ると進みが読み直される
-  const changed = await page.request.put(`/api/problem/problems/${opened}/answers`, {
-    data: { id: 'issue.pain', value: '会員が減っている (言い換え)' },
-  })
-  expect(changed.ok()).toBe(true)
-  await goStage(page, 'データの分析', /\/data(\?.*)?$/)
+  // 前の段階を直すと後ろの段階が古いと出る (R15). 問題の設定の段階で答え (何に困っていますか) を
+  // 直すと, 答えを比べる問題の設定とデータの分析の段階が古いと出て, 比べる物 (データセット,
+  // モデルの定義) が変わらない後ろの段階はそのまま
+  await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
+  await page
+    .getByRole('navigation', { name: '問いの節' })
+    .getByRole('button', { name: /^1\b/ })
+    .click()
+  const pain = page.getByRole('textbox', { name: '何に困っていますか' })
+  await pain.fill('会員が減っている (言い換え)')
+  await pain.blur()
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], null)
+
+  // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
+  // 古いと出る. データの分析の段階は書き出し直した答えの版で「ある」に戻る
+  await page.goto(sourceUrl)
+  await page.getByRole('tab', { name: '前処理と書き出し' }).click()
+  const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+  allowConfirm = true
+  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す' }).click()
+  await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
+    timeout: 30_000,
+  })
+  allowConfirm = false
+  expect(confirmed).toHaveLength(1)
+  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
   expect(errors).toEqual([])
 })

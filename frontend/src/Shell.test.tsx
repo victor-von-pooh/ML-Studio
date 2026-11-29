@@ -389,9 +389,12 @@ describe('殻の画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '部品の中で作る' }))
     expect(stage.props?.project).toBe('111111111111')
     fireEvent.click(screen.getByRole('button', { name: '一覧が変わった' }))
-    await waitFor(() => expect(stage.props?.project).toBe('333333333333'))
-    expect(screen.getByLabelText('問題')).toHaveValue('333333333333')
-    expect(localStorage.getItem('studio-project')).toBe('333333333333')
+    // 殻の欄と localStorage は選びを採った後の描画の副作用で替わるので, まとめて待つ
+    await waitFor(() => {
+      expect(stage.props?.project).toBe('333333333333')
+      expect(screen.getByLabelText('問題')).toHaveValue('333333333333')
+      expect(localStorage.getItem('studio-project')).toBe('333333333333')
+    })
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
