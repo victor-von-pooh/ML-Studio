@@ -118,7 +118,7 @@ function ProjectSelect({
         aria-describedby={error ? 'studio-project-error' : undefined}
         className="h-8 max-w-56 min-w-0 rounded-lg border border-line bg-surface px-2 text-sm"
       >
-        <option value={NONE}>指定しない</option>
+        <option value={NONE}>-</option>
         {items.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}

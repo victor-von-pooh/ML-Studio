@@ -424,7 +424,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
-  await select.selectOption({ label: '指定しない' })
+  await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).toHaveCount(0)
   await expect(bundleLink).toBeVisible()
@@ -440,7 +440,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // (開く途中で外すと, 開いた問題を殻の欄が採り直すため)
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
-  await select.selectOption({ label: '指定しない' })
+  await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   const otherName = `一式の無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByLabel(/^問題の名前/).fill(otherName)
@@ -533,7 +533,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 段階へ, 学習・評価の段階のボタンが問題の設定の段階へ, 選んだ問題のまま戻る
   await goStage(page, '問題の設定', /\/problem(\/problems\/[^/]+)?(\?.*)?$/)
   await expect(page.getByRole('heading', { name: otherName })).toBeVisible()
-  await select.selectOption({ label: '指定しない' })
+  await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
