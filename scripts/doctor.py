@@ -152,9 +152,8 @@ def node_hint(system: str) -> str:
         )
     else:
         hint = (
-            f"Node.js {NODE_MAJOR} 以上を入れてください "
-            "(https://nodejs.org/ のインストーラか nvm install "
-            f"{NODE_MAJOR})"
+            "https://nodejs.org/ のインストーラか "
+            f"nvm install {NODE_MAJOR} で入れてください"
         )
 
     return hint
@@ -253,7 +252,7 @@ def check_uv(root: Path, system: str, runner: Runner) -> Optional[str]:
         return f"uv がありません ({need} 以上が必要です). " + uv_hint(system, True)
     have = parse_version(out)
     if have is None or have < (parse_version(need) or ()):
-        return f"uv が古いです ({out}. {need} 以上が必要です). " \
+        return f"uv が古いです (今は {out}, {need} 以上が必要です). " \
             + uv_hint(system, False)
 
     return None
@@ -281,7 +280,8 @@ def check_node(system: str, runner: Runner) -> Optional[str]:
             + node_hint(system)
     have = parse_version(out)
     if have is None or have[0] < NODE_MAJOR:
-        return f"Node.js が古いです ({out}. {NODE_MAJOR} 以上が必要です). " \
+        return f"Node.js が古いです (今は {out}, " \
+            f"{NODE_MAJOR} 以上が必要です). " \
             + node_hint(system)
 
     return None
@@ -312,7 +312,8 @@ def check_pnpm(root: Path, runner: Runner) -> Optional[str]:
         return f"pnpm が使えません ({need} が必要です). " + pnpm_hint(need)
     have = parse_version(out)
     if have is None or have[0] != parse_version(need)[0]:  # type: ignore
-        return f"pnpm の版が違います ({out}. {need} が必要です). " + pnpm_hint(need)
+        return f"pnpm の版が違います (今は {out}, {need} が必要です). " \
+            + pnpm_hint(need)
 
     return None
 
@@ -341,7 +342,7 @@ def check_git(root: Path, runner: Runner) -> Optional[str]:
         or not (root / ".gitmodules").is_file()
     ):
         return (
-            "ML-Studio の git のリポジトリではありません (zip で取りませんでしたか). "
+            "ML-Studio の git のリポジトリではありません (zip で取りましたか). "
             "git clone --recursive https://github.com/victor-von-pooh/"
             "ML-Studio.git で取り直してください"
         )

@@ -157,7 +157,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
-  // 前提が足りない
+  // 前提が不足
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
 
   await page
@@ -211,7 +211,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
 
-  // 前提が足りない段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
+  // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   const blockedModel = page.getByRole('region', { name: '前提が足りません' })
@@ -517,7 +517,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 
-  // 前提が足りない段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が足りないと出て,
+  // 前提が不足段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が不足と出て,
   // データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
   await goStage(page, 'データの分析', /\/data(\?.*)?$/)
@@ -632,7 +632,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだ一式だけを今の問題と比べる (登録のときにつないである. つないだだけでは
   // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
-  // 誤りにして「前提が足りない」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
+  // 誤りにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
   // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
 
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))

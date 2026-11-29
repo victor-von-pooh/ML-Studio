@@ -53,7 +53,7 @@ export function nextStageOf(progress: ProgressMap): StageKey | null {
 }
 
 /**
- * 今の段階より後で, 要らない (`skip`) でない最初の段階 (R14 の `nextStage`)
+ * 今の段階より後で, 不要 (`skip`) でない最初の段階 (R14 の `nextStage`)
  *
  * 進みを読めない段階 (null) は要るものとして扱う
  *

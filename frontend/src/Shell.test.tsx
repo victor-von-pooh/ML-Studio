@@ -601,7 +601,7 @@ describe('殻の画面', () => {
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
-    it('要らない段階は薄く出し, 次にする段階に選ばず押せる', async () => {
+    it('不要の段階は薄く出し, 次にする段階に選ばず押せる', async () => {
       localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', ''],
@@ -729,7 +729,7 @@ describe('殻の画面', () => {
       expect(progress.urls).toHaveLength(15)
     })
 
-    it('nextStage は今の段階より後で要らない段階を飛ばした最初の段階を渡し, 進みを読み直すと渡し直す', async () => {
+    it('nextStage は今の段階より後で不要の段階を飛ばした最初の段階を渡し, 進みを読み直すと渡し直す', async () => {
       localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', ''],
