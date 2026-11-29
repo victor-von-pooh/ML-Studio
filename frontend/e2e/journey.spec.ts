@@ -46,8 +46,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 上書きの確かめの窓は, 書き出し直す所だけ受ける (許した窓の文は confirmed に残す)
   let allowConfirm = false
   const confirmed: string[] = []
+  const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか\?$/
   page.on('dialog', (dialog) => {
-    if (allowConfirm) {
+    if (allowConfirm && overwrite.test(dialog.message())) {
+      // 1 回受けたら閉じる (2 回目以降は想定しない)
+      allowConfirm = false
       confirmed.push(dialog.message())
       void dialog.accept()
       return
@@ -102,6 +105,15 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
 
+  // 前提が足りない段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
+  // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
+  await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
+  const blockedModel = page.getByRole('region', { name: '前提が足りません' })
+  await expect(blockedModel.getByRole('status')).toContainText('データセット')
+  await blockedModel.getByRole('button', { name: 'データの分析の段階へ戻る', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
+  await expect(select).toHaveValue(opened)
+
   // 2. データの分析: 殻で選んだ問題から始め, 記録した場所へデータセットを書き出す
   const card = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(card.getByText('解約の引き止め')).toBeVisible()
@@ -113,7 +125,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
-  await exportDataset.getByRole('button', { name: '学習のプロジェクトへ書き出す' }).click()
+  await exportDataset
+    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
+    .click()
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     {
@@ -171,6 +185,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await epochs.press('Enter')
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/)
+  // 学習の間は学習・評価の段階が「動いている」と出る (R13)
+  await expect(
+    page
+      .getByRole('navigation', { name: '段階' })
+      .getByRole('link', { name: '学習・評価 (動いている)', exact: true }),
+  ).toBeVisible()
   // ジョブの画面は, 学習の後に評価と推論の一式を書き出してから状態の印を「完了」にする
   // (書き出しの間は「後の処理中」). 印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
   // 止まったら, ジョブの画面の文を付けてすぐ落とす
@@ -317,11 +337,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   allowConfirm = true
-  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す' }).click()
+  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
   await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
     timeout: 30_000,
   })
-  allowConfirm = false
+  expect(allowConfirm).toBe(false)
   expect(confirmed).toHaveLength(1)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
