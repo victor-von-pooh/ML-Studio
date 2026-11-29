@@ -24,11 +24,16 @@ NODE_MAJOR = 24
 # 既定のポート (Makefile の PORT と同じ)
 DEFAULT_PORT = 8760
 
+# 道具の版を調べる処理の待つ秒数 (corepack が版を取りに行って止まる場合など)
+TOOL_TIMEOUT = 15
+
 # 道具の版を調べる処理 (引数の列を渡し, 出力か None を返す)
 Runner = Callable[[List[str], Optional[Path]], Optional[str]]
 
 
-def run_tool(args: List[str], cwd: Optional[Path] = None) -> Optional[str]:
+def run_tool(
+    args: List[str], cwd: Optional[Path] = None
+) -> Optional[str]:
     """
     道具を動かして標準出力を返す関数
 
@@ -49,7 +54,7 @@ def run_tool(args: List[str], cwd: Optional[Path] = None) -> Optional[str]:
     try:
         result = subprocess.run(
             args, cwd=cwd, env=env, capture_output=True, text=True,
-            timeout=60, stdin=subprocess.DEVNULL
+            timeout=TOOL_TIMEOUT, stdin=subprocess.DEVNULL
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -239,7 +244,10 @@ def check_uv(root: Path, system: str, runner: Runner) -> Optional[str]:
     problem: Optional[str]
         直し方の 1 行. 問題が無ければ None
     """
-    need = required_uv(root)
+    try:
+        need = required_uv(root)
+    except (OSError, ValueError) as error:
+        return f"backend/pyproject.toml から uv の版を読めない: {error}"
     out = runner(["uv", "--version"], None)
     if out is None:
         return f"uv が無い ({need} 以上が要る): " + uv_hint(system, True)
@@ -295,12 +303,15 @@ def check_pnpm(root: Path, runner: Runner) -> Optional[str]:
     problem: Optional[str]
         直し方の 1 行. 問題が無ければ None
     """
-    need = package_manager_version(root)
+    try:
+        need = package_manager_version(root)
+    except (OSError, ValueError, KeyError) as error:
+        return f"frontend/package.json から pnpm の版を読めない: {error!r}"
     out = runner(["pnpm", "--version"], root / "frontend")
     if out is None:
         return f"pnpm が使えない ({need} が要る): " + pnpm_hint(need)
     have = parse_version(out)
-    if have is None or have[0] != int(need.split(".")[0]):
+    if have is None or have[0] != parse_version(need)[0]:  # type: ignore
         return f"pnpm の版が違う ({out}. {need} が要る): " + pnpm_hint(need)
 
     return None
@@ -324,9 +335,13 @@ def check_git(root: Path, runner: Runner) -> Optional[str]:
     """
     if runner(["git", "--version"], None) is None:
         return "git が無い: 入れる (macOS は xcode-select --install)"
-    if runner(["git", "rev-parse", "--git-dir"], root) is None:
+    top = runner(["git", "rev-parse", "--show-toplevel"], root)
+    if (
+        top is None or Path(top).resolve() != root.resolve()
+        or not (root / ".gitmodules").is_file()
+    ):
         return (
-            "git のリポジトリではない (zip で取った?): "
+            "ML-Studio の git のリポジトリではない (zip で取った?): "
             "git clone --recursive https://github.com/victor-von-pooh/"
             "ML-Studio.git で取り直す"
         )
@@ -349,6 +364,8 @@ def check_port(port: int) -> Optional[str]:
         直し方の 1 行. 空いていれば None
     """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        # 閉じた直後の TIME_WAIT を使用中と見なさない (uvicorn も同じ設定)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("127.0.0.1", port))
         except OSError:
@@ -362,7 +379,8 @@ def check_port(port: int) -> Optional[str]:
 
 
 def diagnose(
-    root: Path, port: int, system: str, runner: Runner = run_tool
+    root: Path, port: Optional[int], system: str, runner: Runner = run_tool,
+    tools: bool = True
 ) -> List[Tuple[str, Optional[str]]]:
     """
     全ての確かめを行う関数
@@ -371,25 +389,30 @@ def diagnose(
     ----------
     root: Path
         リポジトリのルート
-    port: int
-        待ち受けるポート
+    port: Optional[int]
+        待ち受けるポート (None なら確かめない)
     system: str
         platform.system() の値
     runner: Runner
         道具を動かす処理
+    tools: bool
+        道具 (uv, Node.js, pnpm, git) を確かめるなら True
 
     Returns
     ----------
     results: List[Tuple[str, Optional[str]]]
         (確かめの名前, 直し方の 1 行. 問題が無ければ None) の並び
     """
-    results = [
-        ("uv", check_uv(root, system, runner)),
-        ("Node.js", check_node(system, runner)),
-        ("pnpm", check_pnpm(root, runner)),
-        ("git", check_git(root, runner)),
-        (f"ポート {port}", check_port(port)),
-    ]
+    results: List[Tuple[str, Optional[str]]] = []
+    if tools:
+        results += [
+            ("uv", check_uv(root, system, runner)),
+            ("Node.js", check_node(system, runner)),
+            ("pnpm", check_pnpm(root, runner)),
+            ("git", check_git(root, runner)),
+        ]
+    if port is not None:
+        results.append((f"ポート {port}", check_port(port)))
 
     return results
 
@@ -409,9 +432,16 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description="導入の前の確かめ")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--only", choices=["all", "tools", "port"], default="all",
+        help="確かめる範囲 (道具だけ, ポートだけ)"
+    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    results = diagnose(root, args.port, platform.system())
+    results = diagnose(
+        root, None if args.only == "tools" else args.port,
+        platform.system(), tools=args.only != "port"
+    )
     for name, problem in results:
         print(f"[OK] {name}" if problem is None else f"[NG] {problem}")
     failed = [name for name, problem in results if problem is not None]
@@ -419,7 +449,7 @@ def main() -> int:
         print("brew が無い場合は https://brew.sh/ で先に入れる")
     code = 1 if failed else 0
     if failed:
-        print("上の [NG] を直してから, もう一度 make doctor を実行する")
+        print("上の [NG] を直してから, もう一度実行する (道具は make doctor で確かめられる)")
     else:
         print("確かめは全て通った")
 

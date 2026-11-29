@@ -50,26 +50,27 @@
 ### 必要なもの
 
 - [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python は uv が用意する. 3.10 以上)
-- Node.js 24 以上と [pnpm](https://pnpm.io/) 11 以上 (`corepack enable` で `package.json` の版が入る. `corepack enable` が使えない環境 (corepack が付かない版の Node.js や, 別の道具で入れた Node.js) では `npm install -g pnpm@11` などで入れる)
-- git (submodule を取り出す). ブラウザ
+- Node.js 24 以上と [pnpm](https://pnpm.io/) 11 系 (`frontend/package.json` の `packageManager` の版. `corepack enable` で入る. `corepack enable` が使えない環境 (corepack が付かない版の Node.js や, 別の道具で入れた Node.js) では `npm install -g pnpm@11` などで入れる)
+- git (submodule を取り出す), python3 (`make doctor` と `make serve` の前の確かめに使う. macOS と多くの Linux に付いている)
 
 macOS では [Homebrew](https://brew.sh/) で入れる.
 
 ```bash
 brew install uv
 brew install node@24
-echo 'export PATH="$(brew --prefix node@24)/bin:$PATH"' >> ~/.zshrc   # 端末を開き直して有効にする
+echo 'export PATH="$(brew --prefix node@24)/bin:$PATH"' >> ~/.zshrc   # 次の端末から有効にする
+export PATH="$(brew --prefix node@24)/bin:$PATH"                    # 今の端末にも通す
 corepack enable   # pnpm. 使えなければ npm install -g pnpm@11
 ```
 
-入っているかは `make doctor` で確かめられる. uv, Node.js, pnpm, git の版と, ポート (既定 8760) が空いているかを見て, 足りない物は入れ方を 1 行で出して止まる. `make setup` も最初に同じ確かめを行う.
+入っているかは `make doctor` で確かめられる. uv, Node.js, pnpm, git の版と, ポート (既定 8760) が空いているかを見て, 足りない物は入れ方を 1 行で出して止まる. `make setup` は最初に道具の確かめを, `make serve` は最初にポートの確かめを行う.
 
 ### 導入と起動
 
 ```bash
 git clone --recursive https://github.com/victor-von-pooh/ML-Studio.git
 cd ML-Studio
-make doctor  # 道具の確かめ (省いてもよい. make setup も行う)
+make doctor  # 道具とポートの確かめ (省いてもよい. make setup は道具を, make serve はポートを確かめる)
 make setup   # submodule, Python と Node.js の依存 (外部のライブラリの部品も使うなら make setup EXTRAS="timm")
 make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブラウザで画面を開く (Ctrl+C で止める)
 ```
@@ -82,13 +83,19 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 #### 初めて試す
 
-問題の設定の段階の一覧の「見本を開く」から始める. 見本の問いに答え, 手元のデータを入れ, 学習のプロジェクトを書き出して, 段階の並びのとおりに進む (画面の順は[操作ガイド](docs/GUIDE.md)). 試せる見本は 3 つ.
+`make samples` で, 3 つの見本の手元のデータを作る (置き場は `~/.ml-studio/samples/`. 環境変数 `ML_STUDIO_HOME` を決めればその下の `samples/`, `make samples DIR=場所` なら指した場所. 作った場所は端末に出る).
 
-| 見本 | 型 | 手元のデータの手に入れ方 |
+| 見本 | 型 | 作られるデータ |
 | --- | --- | --- |
-| 解約の引き止め | 表の予測 | 見本と同じ列の表が要る. [操作ガイド](docs/GUIDE.md)の準備のコマンドで 80 行の `churn.csv` を作れる |
-| 図形の写真の仕分け (学習する) | 画像の分類 | データの分析の段階の「見本のデータを入れる」で「図形 (画像)」(種類ごとのフォルダ) が置き場の `samples/shapes` (既定は `~/.ml-fathom/samples/shapes`) に作られる. そのフォルダを問題の設定の段階で入れる |
-| クーポンを配る相手 (効果を見積もる) | 効果の見積もり | 配ったかと, その後に買ったかを書いた過去の記録の表を用意する (見本のデータはまだ無い) |
+| 解約の引き止め | 表の予測 | `churn.csv` (80 行の会員の表) |
+| 図形の写真の仕分け (学習する) | 画像の分類 | `shapes/` (`circle/` と `square/` に 20 枚ずつ) |
+| クーポンを配る相手 (効果を見積もる) | 効果の見積もり | `coupons/coupons.csv` (無作為にクーポンを配った記録 600 行) と, 推論に使う `coupons/coupons_trial.csv` (400 行) |
+
+どの見本も, 問題の設定の段階の一覧の「見本を開く」から始める. 試したい見本を押して開き, 左の節の「5 機械学習の受け持ち」の「手元のデータは」の「データを入れる」を押す. 「手元のデータを選ぶ」の対話の「パス」に, `make samples` が出した場所を書いて「移動」を押す.
+
+- 解約の引き止め: `churn.csv` の場所を書いて「移動」, 「選ぶ」. 続きは[操作ガイド](docs/GUIDE.md)の 5 章から
+- 図形の写真の仕分け: 置き場の場所を書いて「移動」し, フォルダ `shapes` を押して「選ぶ」 (「40 行」と出る). 「学習のプロジェクトを書き出す」で書き出し先を決めて「書き出す」. データの分析の段階の「この問題から始める」を押し, 「前処理と書き出し」のタブで「中身を配列にする手順がありません」の案内の「分析から作る」を押してから「学習のプロジェクトへ書き出す」. 以降は操作ガイドの 7 章からと同じ. 推論では `shapes` をもう一度選べる
+- クーポンを配る相手: `coupons/coupons.csv` の場所を書いて「移動」, 「選ぶ」 (「600 行, 7 列」と出る). 「学習のプロジェクトを書き出す」で書き出す. データの分析の段階の「この問題から始める」を押し, 「前処理と書き出し」のタブの「学習できる形にする手順を作る」を押す (処置の後に決まる列 `used` は, 気付きの「落とす手順を足す」で落とす). 以降は操作ガイドの 7 章からと同じ. 推論では `coupons/coupons_trial.csv` を選ぶ. 自分の効果の記録を使う場合は, 同じ列 (`customer_id`, `age`, `visits`, `region`, `coupon`, `used`, `purchased`) の表を用意する
 
 #### 置き場
 

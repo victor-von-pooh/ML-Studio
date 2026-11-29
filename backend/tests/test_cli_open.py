@@ -27,14 +27,7 @@ def test_open_when_ready_runs_command(
 
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(subprocess, "Popen", popen)
-    with socket.socket() as server:
-        server.bind(("127.0.0.1", 0))
-        server.listen()
-        port = server.getsockname()[1]
-        opened = cli.open_when_ready(
-            "http://x/", "127.0.0.1", port, platform="darwin"
-        )
-    assert opened
+    assert cli.open_when_ready("http://x/", lambda: True, "darwin")
     assert calls == [["open", "http://x/"]]
 
 
@@ -42,16 +35,37 @@ def test_open_when_ready_without_command_does_nothing(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    assert not cli.open_when_ready("http://x/", "127.0.0.1", 1, "linux")
+    assert not cli.open_when_ready("http://x/", lambda: True, "linux")
 
 
-def test_open_when_ready_gives_up_without_server(
+def test_open_waits_for_own_server_not_for_a_busy_port(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # 他のプロセスがポートを持っていても, 自分のサーバーが起動しなければ開かない
+    calls: list[list[str]] = []
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    assert not cli.open_when_ready(
-        "http://x/", "127.0.0.1", port, "linux", timeout=0.5
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda args, **kwargs: calls.append(args)
     )
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        assert not cli.open_when_ready(
+            "http://x/", lambda: False, "linux", timeout=0.3
+        )
+    assert calls == []
+
+
+def test_open_after_started_flag_turns_true(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    states = iter([False, False, True])
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda args, **kwargs: calls.append(args)
+    )
+    assert cli.open_when_ready(
+        "http://x/", lambda: next(states), "linux", timeout=5
+    )
+    assert calls == [["xdg-open", "http://x/"]]

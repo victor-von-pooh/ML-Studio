@@ -1,10 +1,10 @@
 import argparse
 import shutil
-import socket
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 import uvicorn
 
@@ -93,43 +93,38 @@ def opener(platform: str) -> str | None:
 
 
 def open_when_ready(
-    url: str, host: str, port: int, platform: str = sys.platform,
+    url: str, started: Callable[[], bool], platform: str = sys.platform,
     timeout: float = 60.0
 ) -> bool:
     """
-    待ち受けが始まったら URL を既定のブラウザで開く関数
+    自分のサーバーが起動したら URL を既定のブラウザで開く関数
 
     Parameters
     ----------
     url: str
         開く URL
-    host: str
-        待ち受けの確認に使うホスト
-    port: int
-        ポート番号
+    started: Callable[[], bool]
+        自分のサーバーが起動したかを返す処理 (他のプロセスが同じポートを
+        持っているだけでは True にならない)
     platform: str
         sys.platform の値
     timeout: float
-        待ち受けを待つ秒数
+        起動を待つ秒数
 
     Returns
     ----------
     opened: bool
-        開くコマンドを動かせたら True. 使えない, 待ち受けが始まらない,
-        動かせない場合は False (URL は端末に出ているので何もしない)
+        開くコマンドを動かせたら True. 使えない, 起動しない, 動かせない
+        場合は False (URL は端末に出ているので何もしない)
     """
     command = opener(platform)
     if command is None:
         return False
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=1):
-                break
-        except OSError:
-            time.sleep(0.2)
-    else:
-        return False
+    while not started():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
     try:
         subprocess.Popen(
             [command, url], stdout=subprocess.DEVNULL,
@@ -178,14 +173,16 @@ def main() -> None:
         shown = f"[{shown}]"
     url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
     print(f"ML-Studio を開く: {url}", flush=True)
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=args.host, port=args.port, workers=1)
+    )
     if args.open:
-        # 待ち受けを待つので別のスレッドで開く (終われば自然に消える)
-        check_host = "::1" if ":" in shown else shown.strip("[]")
+        # 自分のサーバーの起動を待つので別のスレッドで開く (終われば消える)
         threading.Thread(
-            target=open_when_ready, args=(url, check_host, args.port),
+            target=open_when_ready, args=(url, lambda: server.started),
             daemon=True
         ).start()
-    uvicorn.run(app, host=args.host, port=args.port, workers=1)
+    server.run()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,187 @@
+import argparse
+import csv
+import os
+from pathlib import Path
+
+import numpy as np
+from ml_eda.synthetic import write_png
+
+# 見本のデータの既定の置き場 (環境変数 ML_STUDIO_HOME の下の samples か,
+# ~/.ml-studio/samples)
+HOME_ENV = "ML_STUDIO_HOME"
+
+# 効果を見積もるの記録の列
+COUPON_COLUMNS = [
+    "customer_id", "age", "visits", "region", "coupon", "used", "purchased"
+]
+
+
+def default_dir() -> Path:
+    """
+    見本のデータの置き場を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    path: Path
+        ML_STUDIO_HOME の下の samples. 無ければ ~/.ml-studio/samples
+    """
+    home = os.environ.get(HOME_ENV)
+    base = Path(home) if home else Path.home() / ".ml-studio"
+    path = base / "samples"
+
+    return path
+
+
+def write_churn(path: Path) -> None:
+    """
+    解約の引き止めの見本の表 (80 行) を書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書く CSV のパス
+
+    Returns
+    ----------
+    None
+    """
+    rows = ["member_id,plan,months,inquiries,monthly_fee,churned"]
+    for i in range(80):
+        kind, months, inquiries = i % 3, 1 + (i * 7) % 36, (i * 5) % 6
+        plan = ["basic", "standard", "premium"][kind]
+        # 問い合わせが多く, 入って短い会員が解約する
+        churned = "yes" if inquiries >= 3 and months < 20 else "no"
+        rows.append(
+            f"m{i},{plan},{months},{inquiries},{1000 + kind * 500},{churned}"
+        )
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def write_shapes(root: Path) -> None:
+    """
+    図形の写真の仕分けの見本の画像を種類ごとのフォルダに書く関数
+
+    丸と四角を描いた 28x28 の画像を種類ごとに 20 枚. 大きさ, 位置,
+    明るさを揺らす. 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ (下に circle と square を作る)
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[:28, :28]
+    for kind in ("circle", "square"):
+        (root / kind).mkdir(parents=True, exist_ok=True)
+        for index in range(20):
+            cy, cx = 13.5 + rng.uniform(-2, 2, size=2)
+            size = rng.uniform(6, 9)
+            if kind == "circle":
+                shape = (yy - cy) ** 2 + (xx - cx) ** 2 <= size**2
+            else:
+                shape = (abs(yy - cy) <= size) & (abs(xx - cx) <= size)
+            image = np.where(shape, rng.integers(150, 250), rng.integers(0, 40))
+            write_png(root / kind / f"{index:02d}.png", image.astype(np.uint8))
+
+
+def write_coupons(root: Path) -> None:
+    """
+    クーポンを配る相手の見本の記録を書く関数
+
+    無作為にクーポンを配った記録 coupons.csv (600 行) と, 推論で使う別の
+    記録 coupons_trial.csv (400 行). 配った後に決まる列 used を持つ.
+    配ったときの効果は 0.03 に, 来店が 5 回以上なら 0.25, 北の地域なら 0.1
+    を足したもの. 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    for name, seed, rows in (("coupons", 1, 600), ("coupons_trial", 2, 400)):
+        rng = np.random.default_rng(seed)
+        age = rng.uniform(20, 70, rows).round()
+        visits = rng.poisson(4, rows)
+        region = rng.choice(
+            ["north", "south", "west"], rows, p=[0.3, 0.4, 0.3]
+        )
+        coupon = rng.integers(0, 2, rows)
+        lift = 0.03 + 0.25 * (visits >= 5) + 0.1 * (region == "north")
+        chance = 0.08 + 0.002 * (age - 20) + lift * coupon
+        purchased = (rng.random(rows) < chance).astype(int)
+        used = coupon * purchased * (rng.random(rows) < 0.8)
+        with (root / f"{name}.csv").open("w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(COUPON_COLUMNS)
+            for index in range(rows):
+                writer.writerow([
+                    f"C{seed}{index:05d}", int(age[index]), int(visits[index]),
+                    region[index], int(coupon[index]), int(used[index]),
+                    int(purchased[index])
+                ])
+
+
+def make_samples(root: Path) -> list[Path]:
+    """
+    3 つの見本の手元のデータを置き場に作る関数
+
+    Parameters
+    ----------
+    root: Path
+        置き場 (無ければ作る. 同じ名前のファイルは作り直す)
+
+    Returns
+    ----------
+    paths: list[Path]
+        作った物 (churn.csv, shapes, coupons)
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    write_churn(root / "churn.csv")
+    write_shapes(root / "shapes")
+    write_coupons(root / "coupons")
+    paths = [root / "churn.csv", root / "shapes", root / "coupons"]
+
+    return paths
+
+
+def main() -> None:
+    """
+    見本のデータを作って場所を出す関数 (make samples)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    parser = argparse.ArgumentParser(prog="ml-studio-samples")
+    parser.add_argument("directory", nargs="?", type=Path, default=None)
+    args = parser.parse_args()
+    root = (args.directory or default_dir()).expanduser().resolve()
+    paths = make_samples(root)
+    print(f"見本のデータを作りました: {root}")
+    labels = [
+        "解約の引き止め (表)", "図形の写真の仕分け (画像のフォルダ)",
+        "クーポンを配る相手 (効果の記録と推論用の記録のフォルダ)"
+    ]
+    for label, path in zip(labels, paths, strict=True):
+        print(f"  {label}: {path}")
+
+
+if __name__ == "__main__":
+    main()
