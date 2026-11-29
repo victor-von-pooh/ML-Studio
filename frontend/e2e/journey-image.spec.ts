@@ -6,7 +6,7 @@ import { expectMarks } from './stage-marks.ts'
 
 // 画像の分類 (見本「図形の写真の仕分け (学習する)」) を 5 つの段階で画面から通す. journey.spec.ts と
 // 同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は, 画像のフォルダ
-// (e2e/serve.sh が作る) と学習のプロジェクトの書き出し先の 2 つだけ
+// (e2e/serve.sh が作る. 学習に入れるデータと推論で選ぶデータを兼ねる) と学習のプロジェクトの書き出し先の 2 つだけ
 
 test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) => {
   test.setTimeout(300_000)
@@ -157,7 +157,18 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(
     page.getByText(`選んだ問題 ${opened} につなぎました`, { exact: false }),
   ).toBeVisible()
-  await page.getByLabel(/^推論するデータ/).fill(images)
+  // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
+  const source = page.getByLabel(/^推論するデータ/)
+  await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
+  const chooser = page.getByRole('dialog', { name: /^推論するデータ/ })
+  await chooser.getByLabel('パス', { exact: true }).fill(`${process.cwd()}/e2e/.work`)
+  await chooser.getByRole('button', { name: '移動' }).click()
+  await chooser
+    .getByRole('list', { name: 'ディレクトリの中身' })
+    .getByRole('button', { name: 'shapes', exact: true })
+    .click()
+  await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
+  await expect(source).toHaveValue(images)
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   // 結果の入力が, 選んだ画像のフォルダであること
