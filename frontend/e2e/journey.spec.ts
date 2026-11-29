@@ -171,8 +171,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
   // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
-  // 使える列は「データのファイルから読む」で表の列が入り, 目的の列と当たりのクラスは候補が
-  // 見本の答えと合って「答えた」と出る
+  // 使える列は「データのファイルから読む」で表の列が入る. 目的の列と当たりのクラスは, 見本の答えを
+  // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: 'データのファイルから読む' }).click()
   const columnsPicker = page.getByRole('dialog', { name: 'データのファイルを選ぶ' })
@@ -182,12 +182,25 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page.getByRole('textbox', { name: '使えるデータの列は' })).toHaveValue(
     'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
   )
+  const targetColumn = page.getByRole('combobox', { name: '目的の列は' })
+  await expect(targetColumn).toHaveValue('churned')
+  await targetColumn.selectOption('')
+  await expect(targetColumn).toHaveValue('')
+  await sectionAnswers.getByRole('button', { name: 'churned', exact: true }).click()
   await expect(
     sectionAnswers.getByRole('button', { name: 'churned (答えた)', exact: true }),
   ).toBeVisible()
+  await expect(targetColumn).toHaveValue('churned')
+  const positive = page.getByRole('textbox', { name: '当たりのクラスは' })
+  await expect(positive).toHaveValue('yes')
+  await positive.fill('')
+  await positive.blur()
+  await expect(positive).toHaveValue('')
+  await sectionAnswers.getByRole('button', { name: 'yes', exact: true }).click()
   await expect(
     sectionAnswers.getByRole('button', { name: 'yes (答えた)', exact: true }),
   ).toBeVisible()
+  await expect(positive).toHaveValue('yes')
   // 小さな表なので「見直す」の確かめは出るが, 直すところは無く書き出せる
   const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
   await expect(write).toBeEnabled()
@@ -226,15 +239,15 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
-  // 種類の列 (plan) は数でないので, 前処理の欄が「学習の前に符号化してください」と出す. 「学習できる形に
-  // する手順を作る」で ID の列を落とし, 種類の列を one_hot にして標準化する手順を作る (今の手順を
-  // 置き換える確かめの窓は受ける). 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出てから,
-  // 符号化の案内が消えたことを確かめる
+  // 種類の列 (plan) は数でないので, 前処理の欄が「plan は数値ではありません. 学習の前に符号化 (one_hot,
+  // label_encode) か日時の分解をしてください」と案内する. 「学習できる形にする手順を作る」で ID の列を落とし,
+  // 種類の列を one_hot にして標準化する手順を作る (今の手順を置き換える確かめの窓は受ける). 手順と
+  // 学習に使う列 (数の 3 列と plan の 3 つの値) が出てから, 案内が消えたことを確かめる
   const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
   allowed = recipeReplace
   await page.getByRole('button', { name: '学習できる形にする手順を作る' }).click()
-  expect(allowed).toBeNull()
+  await expect.poll(() => allowed).toBeNull()
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
   await expect(page.getByText('学習に使う列: 6')).toBeVisible()
@@ -346,21 +359,40 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
   // 予測の値と意思決定の表示 (画面に出る結論): テスト用の分割の 12 行が全て予測され, クラスごとの
-  // 件数の結論と, 損得から対象を選んだ件数の文が出て, 予測と判断の表に行ごとの予測と判断が並ぶ.
-  // 件数は学習の結果で変わるので形で確かめる
-  await expect(page.getByText(/^12 件のうち 12 件を予測$/)).toBeVisible()
-  await expect(page.getByText(/^no \d+ 件 \(.+ %\), yes \d+ 件 \(.+ %\)$/)).toBeVisible()
-  await expect(
-    page.getByText(/見込みの得が正の行を上限まで選ぶと, 12 件のうち \d+ 件 \(費用の合計 [\d,]+\)/),
-  ).toBeVisible()
+  // 件数の結論 (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件も
+  // ありうる), 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は
+  // 表の action 列の true の数と突き合わせる
+  const shown = { timeout: 20_000 }
+  await expect(page.getByText(/^12 件のうち 12 件を予測$/)).toBeVisible(shown)
+  const breakdown = page.getByText(/^(?:(?:no|yes) \d+ 件 \(\d+\.\d %\)(?:, )?){1,2}$/)
+  await expect(breakdown).toBeVisible(shown)
+  const classCounts = [...(await breakdown.innerText()).matchAll(/ (\d+) 件/g)].map((m) =>
+    Number(m[1]),
+  )
+  expect(classCounts.reduce((sum, n) => sum + n, 0)).toBe(12)
+  const chosenText = page.getByText(
+    /見込みの得が正の行を上限まで選ぶと, 12 件のうち \d+ 件 \(費用の合計 [\d,]+\)/,
+  )
+  await expect(chosenText).toBeVisible(shown)
+  const chosen = Number(/12 件のうち (\d+) 件 \(費用/.exec(await chosenText.innerText())![1])
   const predictions = page.getByRole('table', { name: '予測と判断の表', exact: true })
   await expect(
     predictions.getByRole('columnheader', { name: 'prediction', exact: true }),
-  ).toBeVisible()
+  ).toBeVisible(shown)
   await expect(
     predictions.getByRole('columnheader', { name: 'decision', exact: true }),
   ).toBeVisible()
   await expect(predictions.getByRole('row')).toHaveCount(13)
+  const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('action')
+  expect(actionAt).toBeGreaterThanOrEqual(0)
+  const acted = await predictions.evaluate(
+    (table, at) =>
+      [...table.querySelectorAll('tr')].filter(
+        (row) => row.querySelectorAll('td')[at]?.textContent?.trim() === 'true',
+      ).length,
+    actionAt,
+  )
+  expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
