@@ -203,7 +203,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   await write.click()
   const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(projectDir)
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   // 書き出すと印が進み (R13), 次にする段階の案内のボタン (R14) が次の要る段階を選んだ問題のまま開く
@@ -214,7 +214,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
-  const blockedModel = page.getByRole('region', { name: '前提が足りません' })
+  const blockedModel = page.getByRole('region', { name: '前提が不足' })
   await expect(blockedModel.getByRole('status')).toContainText('データセット')
   await blockedModel.getByRole('button', { name: 'データの分析の段階へ戻る', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
@@ -273,7 +273,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     project.getByRole('region', { name: '選んだ問題', exact: true }).getByText(`(${opened})`),
   ).toBeVisible()
-  await expect(project.getByLabel('データセットのディレクトリ')).toHaveValue(
+  await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
   )
@@ -577,7 +577,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       return page.getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
     }
     let dialog = await openProject()
-    await expect(dialog.getByLabel('データセットのディレクトリ')).toHaveValue(
+    await expect(dialog.getByLabel('データセットのフォルダ')).toHaveValue(
       `${projectDir}/outputs/dataset`,
       { timeout: 20_000 },
     )

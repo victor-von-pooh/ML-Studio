@@ -45,7 +45,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(write).toBeEnabled()
   await write.click()
   const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(projectDir)
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   await expectMarks(page, ['done', 'none', 'blocked', 'blocked', 'blocked'], 'データの分析')
@@ -85,7 +85,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByLabel('データセットのディレクトリ')).toHaveValue(
+  await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
   )
@@ -164,7 +164,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await chooser.getByLabel('パス', { exact: true }).fill(`${process.cwd()}/e2e/.work`)
   await chooser.getByRole('button', { name: '移動' }).click()
   await chooser
-    .getByRole('list', { name: 'ディレクトリの中身' })
+    .getByRole('list', { name: 'フォルダの中身' })
     .getByRole('button', { name: 'shapes', exact: true })
     .click()
   await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
