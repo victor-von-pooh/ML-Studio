@@ -25,6 +25,10 @@
 
 ## 条件待ち
 
+### 画像の分類の通しで推論するデータを対話で選ぶ
+- 何を: frontend/e2e/journey-image.spec.ts が「推論するデータ」の欄に直に打っている画像のフォルダを, 対話 (「選ぶ」→ 移動 → フォルダを選ぶ) で選ぶ形に直す. docs/DESIGN.md の 10 の節の画像の分類の行と, 2 つの場所だけの決まりの断りも合わせる
+- 待っているもの: ML-Provide の「推論するデータの対話で「移動」を押すと, 推論の画面が読み直される」の直し
+
 ### Linux の殻で torchaudio の部品を使えるようにする
 - 何を: Linux で `make extras EXTRAS=torchaudio` (と `all`) を足して torchaudio の部品が使えるかを確かめ, 要るなら殻の lock の torch の版を合わせる. docs/DESIGN.md の 6 と 8 の節, README, docs/GUIDE.md の Linux の断りを消す (torch 2.15 と torchaudio 2.11 の上流の版のずれで, Linux では torchaudio を読み込めない)
 - 待っているもの: 上流が殻の torch (2.15) に合う torchaudio を出すこと (今は PyPI にも CPU の index にも無く, 2.11 までしか無い)

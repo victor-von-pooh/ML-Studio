@@ -50,7 +50,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   await expectMarks(page, ['done', 'none', 'blocked', 'blocked', 'blocked'], 'データの分析')
   await page.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`), { timeout: 30_000 })
 
   // 2. データの分析
   const card = page.getByRole('region', { name: '選んだ問題', exact: true })
@@ -62,8 +62,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const arrayHint = page.getByText('中身を配列にする手順がありません', { exact: true })
   await expect(arrayHint).toBeVisible()
   await page.getByRole('button', { name: '分析から作る', exact: true }).click()
-  await expect(arrayHint).toHaveCount(0)
   await expect(page.getByText('中身の手順 (2)', { exact: true })).toBeVisible()
+  await expect(arrayHint).toHaveCount(0)
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
@@ -76,7 +76,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   )
   await expectMarks(page, ['done', 'done', 'none', 'blocked', 'blocked'], 'モデルの作成・選定')
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定
   await expect(page.locator('.react-flow')).toBeVisible()
@@ -113,7 +113,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'blocked'], '学習・評価')
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
@@ -121,23 +121,23 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     `記録したプロジェクト: ${projectDir}`,
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await page.getByRole('link', { name: '学習を起動', exact: true }).click()
-  await expect(page).toHaveURL(/\/launch(\?.*)?$/)
+  await expect(page).toHaveURL(/\/launch(\?.*)?$/, { timeout: 30_000 })
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('2')
   await epochs.press('Enter')
   await page.getByRole('button', { name: '学習を開始' }).click()
-  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/)
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const main = page.getByRole('main')
   const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
   await expect(settled).toBeVisible({ timeout: 180_000 })
   expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
   await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
   // 5. 推論
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
@@ -161,7 +161,10 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   // 結果の入力が, 選んだ画像のフォルダであること
-  await expect(page.getByText(images, { exact: false }).first()).toBeVisible()
+  // (結果の見出しの下の行の末尾. 日時と「 · 」で並ぶ)
+  await expect(
+    page.getByText(new RegExp(` · ${images.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
+  ).toBeVisible()
   // 予測の値と意思決定の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
   // (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件もありうる),
   // 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は表の

@@ -9,10 +9,12 @@ export default defineConfig({
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  // 通しの確かめ (学習を含む) と殻の画面の確かめを分け, CI では別のジョブで流す
+  // 通しの確かめ (学習を含む) と殻の画面の確かめを分け, CI では別のジョブで流す. 殻と置き場を
+  // 1 つで共有するので, workers: 1 の直列が前提 (通しの確かめは問題ごとに分かれるが, 殻の欄と
+  // 一覧は共有する)
   projects: [
-    { name: 'studio', testIgnore: /journey(-.+)?\.spec\.ts$/ },
-    { name: 'journey', testMatch: /journey(-.+)?\.spec\.ts$/ },
+    { name: 'studio', testIgnore: /journey(-[^/]+)?\.spec\.ts$/ },
+    { name: 'journey', testMatch: /journey(-[^/]+)?\.spec\.ts$/ },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
