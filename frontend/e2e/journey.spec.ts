@@ -341,13 +341,24 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // テスト用の分割を選んで推論する (場所は推論の段階が一式の実験から見つける)
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  await expect(experiments.getByText(`選んだ問題 ${opened}`)).toBeVisible()
+  await expect(
+    experiments.getByText(
+      `選んだ問題 ${opened} の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      {
+        exact: false,
+      },
+    ),
+  ).toBeVisible()
   const registering = experiments.getByRole('button', { name: /^解約の引き止め \(.+\) を登録$/ })
   // 登録した一式の名前 (一覧の確かめで使う)
   const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')
   await registering.click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const bundleUrl = page.url()
+  // 殻で選んだ問題の実験から登録した一式は, 登録と同時にその問題につながる
+  await expect(
+    page.getByText(`選んだ問題 ${opened} につなぎました`, { exact: false }),
+  ).toBeVisible()
   await page.getByRole('radio', { name: '元のデータセットのテスト用の分割' }).check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   await expect(split).toContainText(`${projectDir}/outputs/dataset`)
@@ -619,16 +630,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
-  // 問題につないだ一式だけを今の問題と比べるので, 先に一式を問題につなぐ (つないだだけでは
+  // 問題につないだ一式だけを今の問題と比べる (登録のときにつないである. つないだだけでは
   // ずれず, 推論の段階は「ある」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
   // 誤りにして「前提が足りない」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
   // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
-  await goStage(page, '推論', /\/infer(\?.*)?$/)
-  await bundleLink.click()
-  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/)
-  await page.getByRole('button', { name: 'これをつなぐ', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'これをつなぐ', exact: true })).toHaveCount(0)
-  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   const sections = page.getByRole('navigation', { name: '問いの節' })
