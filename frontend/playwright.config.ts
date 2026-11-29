@@ -11,8 +11,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   // 通しの確かめ (学習を含む) と殻の画面の確かめを分け, CI では別のジョブで流す
   projects: [
-    { name: 'studio', testIgnore: /journey(-image)?\.spec\.ts$/ },
-    { name: 'journey', testMatch: /journey(-image)?\.spec\.ts$/ },
+    { name: 'studio', testIgnore: /journey(-.+)?\.spec\.ts$/ },
+    { name: 'journey', testMatch: /journey(-.+)?\.spec\.ts$/ },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
