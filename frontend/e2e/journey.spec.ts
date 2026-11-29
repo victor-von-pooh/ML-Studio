@@ -171,14 +171,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
   // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
-  // 使える列は「データのファイルから読む」で表の列が入る. 目的の列と当たりのクラスは, 見本の答えを
+  // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列と当たりのクラスは, 見本の答えを
   // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
-  await page.getByRole('button', { name: 'データのファイルから読む' }).click()
-  const columnsPicker = page.getByRole('dialog', { name: 'データのファイルを選ぶ' })
-  await columnsPicker.getByLabel('パス').fill(table)
-  await columnsPicker.getByRole('button', { name: '移動' }).click()
-  await columnsPicker.getByRole('button', { name: '選ぶ', exact: true }).click()
+  await page.getByRole('button', { name: '入れたデータから読む' }).click()
   await expect(page.getByRole('textbox', { name: '使えるデータの列は' })).toHaveValue(
     'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
   )
@@ -392,6 +388,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible(shown)
   await expect(
     predictions.getByRole('columnheader', { name: 'decision', exact: true }),
+  ).toBeVisible()
+  // 前処理で落ちた会員の ID の列が戻っている
+  await expect(
+    predictions.getByRole('columnheader', { name: 'member_id', exact: true }),
   ).toBeVisible()
   await expect(predictions.getByRole('row')).toHaveCount(13)
   const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('action')
