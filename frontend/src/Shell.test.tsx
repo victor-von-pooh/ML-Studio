@@ -335,8 +335,10 @@ describe('殻の画面', () => {
     expect(stage.props?.project).toBe('222222222222')
     expect(localStorage.getItem('studio-project')).toBe('222222222222')
 
-    // 選んでいない形に戻す
+    // 選んでいない形に戻す (選ばない選択肢は「-」)
+    expect(within(select).getByRole('option', { name: '-' })).toHaveAttribute('value', '')
     fireEvent.change(select, { target: { value: '' } })
+    expect(select).toHaveValue('')
     expect(stage.props?.project).toBeNull()
     expect(localStorage.getItem('studio-project')).toBeNull()
   })
