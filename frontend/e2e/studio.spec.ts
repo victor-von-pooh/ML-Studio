@@ -784,15 +784,17 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
   await expect(relu).toBeVisible()
   await expect(page.getByRole('button', { name: '保存 *' })).toBeVisible()
 
-  // R10: 書きかけのまま殻の欄で問題を替えると, 部品は外れず待たずに下書きに書く.
-  // 保存する名前を打った直後に替えて戻し, 少し待って書く分を待たずに読み込み直しても
-  // (待っている書き込みは読み込み直しで消える), 打った名前ごと下書きから戻せる
+  // R10: 書きかけのまま殻の欄で問題を替えると, 部品は外れず待たずに元の問題の下書きに書き,
+  // 替えた先の問題に記録した定義 (無いので白紙) を開く. 保存する名前を打った直後に替えて戻し,
+  // 少し待って書く分を待たずに読み込み直しても (待っている書き込みは読み込み直しで消える),
+  // 打った名前ごと下書きから戻せる
   const saveName = page.getByLabel('保存する名前')
   await saveName.fill('r10_project')
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
   await expect(page).toHaveURL(/\/model(\?.*)?$/)
-  await expect(relu).toBeVisible()
+  await expect(page.locator('[data-id="x"]')).toBeVisible()
+  await expect(relu).toHaveCount(0)
   await select.selectOption(own)
   await expect(select).toHaveValue(own)
   leaving = true
