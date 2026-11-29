@@ -1,0 +1,327 @@
+import ipaddress
+import os
+import re
+import secrets
+import socket
+import time
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import FastAPI
+
+# スマホ用の API の頭と, この API の版と, 殻が持つ API の版の並び
+MOBILE_PREFIX = "/api/mobile/v1"
+API_VERSION = 1
+API_VERSIONS = [1]
+
+# スマホ用のトークンの環境変数と, 決めた値に求める長さ
+MOBILE_TOKEN_ENV = "ML_STUDIO_MOBILE_TOKEN"
+MOBILE_TOKEN_MIN = 24
+
+# --mobile で待ち受けてよい Tailscale の網の範囲
+TAILSCALE_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
+
+# --mobile-host の名前の形 (英数字と - の区切りを . でつなぎ, .ts.net で
+# 終わる. ML-Mobile が平文の HTTP を *.ts.net にだけ許すため)
+MOBILE_HOST_PATTERN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net")
+
+# トークンの失敗を数える秒数と回数の上限, 止める秒数, 数える送り元の上限
+FAILURE_WINDOW = 60.0
+FAILURE_LIMIT = 10
+BLOCK_SECONDS = 60.0
+MAX_SOURCES = 1024
+
+
+def is_mobile_path(path: str) -> bool:
+    """
+    パスがスマホ用の API の下かを調べる関数
+
+    Parameters
+    ----------
+    path: str
+        要求のパス (先頭の / を含む)
+
+    Returns
+    ----------
+    inside: bool
+        /api/mobile/v1 か /api/mobile/v1/... かどうか (区切りまで含めて
+        比べるので /api/mobile/v10 は含まない)
+    """
+    inside = path == MOBILE_PREFIX or path.startswith(MOBILE_PREFIX + "/")
+
+    return inside
+
+
+def get_mobile_token(token: str, value: Optional[str] = None) -> str:
+    """
+    スマホ用のトークンを決める関数
+
+    Parameters
+    ----------
+    token: str
+        殻の画面のトークン (同じ値を断るため)
+    value: Optional[str] = None
+        指定されたトークン, None の場合は環境変数かランダムに作成
+
+    Returns
+    ----------
+    mobile_token: str
+        スマホ用のトークン
+
+    Raises
+    ----------
+    ValueError
+        決めた値が 24 字より短い, ASCII の表示できる文字 (空白を除く)
+        だけでない, 殻の画面のトークンと同じ場合
+    """
+    given = value or os.environ.get(MOBILE_TOKEN_ENV)
+    if not given:
+        mobile_token = secrets.token_urlsafe(24)
+        return mobile_token
+
+    # 決めた値の長さと文字と, 殻の画面のトークンとの重なり
+    if len(given) < MOBILE_TOKEN_MIN:
+        raise ValueError(
+            f"{MOBILE_TOKEN_ENV} は {MOBILE_TOKEN_MIN} 字以上にしてください"
+        )
+    if not all("!" <= char <= "~" for char in given):
+        raise ValueError(
+            f"{MOBILE_TOKEN_ENV} には ASCII の表示できる文字 (空白を除く) "
+            "だけを使ってください"
+        )
+    if secrets.compare_digest(given.encode(), token.encode()):
+        raise ValueError(
+            f"{MOBILE_TOKEN_ENV} は殻の画面のトークンと別の値にしてください"
+        )
+    mobile_token = given
+
+    return mobile_token
+
+
+def check_listen_host(host: str) -> None:
+    """
+    --mobile で待ち受けるホストが Tailscale の IP かを確かめる関数
+
+    Parameters
+    ----------
+    host: str
+        --host の値
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        IPv4 のアドレスでないか, 100.64.0.0/10 の外の場合 (同じ Wi-Fi の
+        他の端末から見えないようにするため)
+    """
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        address = None
+    if address is None or address not in TAILSCALE_NETWORK:
+        raise ValueError(
+            f"--mobile では --host にこの Mac の Tailscale の IP "
+            f"({TAILSCALE_NETWORK} の中. tailscale ip -4 で見られます) を"
+            f"渡してください: {host}"
+        )
+
+
+def check_mobile_host(name: str) -> None:
+    """
+    --mobile-host の名前が MagicDNS の名前の形かを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        --mobile-host の値
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        英数字と - と . の他の文字を含むか, .ts.net で終わらない場合
+        (受け付けるホスト名と QR コードの URL に使うため)
+    """
+    if MOBILE_HOST_PATTERN.fullmatch(name) is None:
+        raise ValueError(
+            "--mobile-host にはこの Mac の MagicDNS の名前 (英数字と - と . "
+            f"だけで, .ts.net で終わる名前) を渡してください: {name}"
+        )
+
+
+class FailureLimiter:
+    """
+    送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
+
+    FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を,
+    その後の BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES まで
+    で, 超えるときは古い物を消す (手元のプロセスの記憶を食い潰さないため)
+
+    Attributes
+    ----------
+    clock: Callable[[], float]
+        今の時刻 (秒) を返す処理
+    failures: dict[str, list[float]]
+        送り元ごとの窓の中の失敗の時刻
+    blocked: dict[str, float]
+        送り元ごとの止める終わりの時刻
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """
+        空の表を作る関数
+
+        Parameters
+        ----------
+        clock: Callable[[], float] = time.monotonic
+            今の時刻 (秒) を返す処理
+
+        Returns
+        ----------
+        None
+        """
+        self.clock = clock
+        self.failures: dict[str, list[float]] = {}
+        self.blocked: dict[str, float] = {}
+
+    def is_blocked(self, source: str) -> bool:
+        """
+        送り元を止めている間かを調べる関数
+
+        Parameters
+        ----------
+        source: str
+            送り元のアドレス
+
+        Returns
+        ----------
+        blocked: bool
+            止めている間かどうか (終わった止めは消す)
+        """
+        until = self.blocked.get(source)
+        if until is None:
+            return False
+        if self.clock() >= until:
+            del self.blocked[source]
+            return False
+
+        return True
+
+    def fail(self, source: str) -> bool:
+        """
+        送り元の失敗を 1 回数える関数
+
+        Parameters
+        ----------
+        source: str
+            送り元のアドレス
+
+        Returns
+        ----------
+        blocked: bool
+            この失敗で上限を超えて止めたかどうか
+        """
+        now = self.clock()
+        if source not in self.failures and (
+            len(self.failures) + len(self.blocked) >= MAX_SOURCES
+        ):
+            self.sweep(now)
+
+        # 窓の中の失敗だけを残した数え直し
+        times = [
+            moment for moment in self.failures.get(source, [])
+            if now - moment < FAILURE_WINDOW
+        ]
+        times.append(now)
+        if len(times) > FAILURE_LIMIT:
+            self.failures.pop(source, None)
+            self.blocked[source] = now + BLOCK_SECONDS
+            return True
+        self.failures[source] = times
+
+        return False
+
+    def sweep(self, now: float) -> None:
+        """
+        古い失敗と終わった止めを消し, なお上限なら古い送り元を消す関数
+
+        Parameters
+        ----------
+        now: float
+            今の時刻 (秒)
+
+        Returns
+        ----------
+        None
+        """
+        self.failures = {
+            source: times for source, times in self.failures.items()
+            if now - times[-1] < FAILURE_WINDOW
+        }
+        self.blocked = {
+            source: until for source, until in self.blocked.items()
+            if until > now
+        }
+
+        # 最後の失敗の古い順に, 新しい送り元の空きの分だけ消し, 止めだけで
+        # 埋まっていれば終わりの近い止めから消す
+        excess = len(self.failures) + len(self.blocked) - MAX_SOURCES + 1
+        oldest = sorted(self.failures, key=lambda key: self.failures[key][-1])
+        for source in oldest[:max(excess, 0)]:
+            del self.failures[source]
+        excess -= len(oldest)
+        ending = sorted(self.blocked, key=lambda key: self.blocked[key])
+        for source in ending[:max(excess, 0)]:
+            del self.blocked[source]
+
+
+def create_mobile_api(title: str, version: str) -> FastAPI:
+    """
+    スマホ用の版付きの API を作る関数
+
+    トークンの確かめは殻の check_token が行うので, ここでは持たない
+
+    Parameters
+    ----------
+    title: str
+        殻の名前
+    version: str
+        殻の版
+
+    Returns
+    ----------
+    api: FastAPI
+        /api/mobile/v1 に載せる API
+    """
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @api.get("/info")
+    def info() -> dict[str, Any]:
+        """
+        殻の名前と版, API の版, Mac の名前, 今の時刻を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            name, version, api_version, versions, machine, now
+        """
+        body = {
+            "name": title, "version": version, "api_version": API_VERSION,
+            "versions": API_VERSIONS, "machine": socket.gethostname(),
+            "now": datetime.now().astimezone().isoformat(timespec="seconds")
+        }
+
+        return body
+
+    return api

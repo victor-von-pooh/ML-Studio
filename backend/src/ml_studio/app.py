@@ -16,6 +16,14 @@ from ml_fathom.app import create_api as create_data_api
 from ml_pathfinder.app import create_api as create_problem_api
 from ml_provide.app import create_api as create_infer_api
 
+from ml_studio.mobile import (
+    MOBILE_PREFIX,
+    FailureLimiter,
+    create_mobile_api,
+    get_mobile_token,
+    is_mobile_path,
+)
+
 # ビルド済みの画面を置く場所 (パッケージの中)
 STATIC_DIR = (Path(__file__).parent / "static").resolve()
 
@@ -44,6 +52,9 @@ INFER_PREFIX = "/api/infer"
 
 # 合わない API の経路で 404 を返すメソッド
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
+# スマホ用の API で失敗の多い送り元に返す文
+TOO_MANY_FAILURES = "トークンの誤りが多いので, しばらく待ってください"
 
 # 仕様の名前と版
 TITLE = "ML-Studio"
@@ -182,21 +193,32 @@ async def check_token(
     """
     API の呼び出しに起動ごとのトークンを求める関数
 
+    --mobile で起動した殻では, /api/mobile/v1 の下だけをスマホ用の
+    トークンで確かめ, 他の /api を殻の画面のトークンで確かめる
+
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. token を持つ)
+        リクエスト (request.app は殻のアプリ. token と mobile_token を持つ)
     call_next: Callable[[Request], Awaitable[Response]]
         次の処理
 
     Returns
     ----------
     response: Response
-        応答, Cookie かヘッダーのトークンが合わない API の呼び出しは 401
+        応答, トークンが合わない API の呼び出しは 401
     """
+    path = request.url.path
+    mobile_token: Optional[str] = request.app.state.mobile_token
+    if mobile_token is not None and is_mobile_path(path):
+        refused = check_mobile_token(request, mobile_token)
+        if refused is not None:
+            return refused
+        response: Response = await call_next(request)
+        return response
+
     # トークンを受け取る GET /api/auth だけの除外 (他のメソッドは確かめの対象)
     token: str = request.app.state.token
-    path = request.url.path
     opening = path == AUTH_PATH and request.method == "GET"
     if is_api_path(path) and not opening:
         given = [
@@ -204,7 +226,7 @@ async def check_token(
             request.headers.get(TOKEN_HEADER, "")
         ]
         if not any(same_token(value, token) for value in given):
-            response: Response = JSONResponse(
+            response = JSONResponse(
                 {
                     "detail": "起動したときに表示された URL "
                     f"({AUTH_PATH}?token=...) を開いてください"
@@ -216,6 +238,59 @@ async def check_token(
     response = await call_next(request)
 
     return response
+
+
+def check_mobile_token(
+    request: Request, mobile_token: str
+) -> Optional[Response]:
+    """
+    スマホ用の API の呼び出しのトークンを確かめる関数
+
+    ヘッダーのスマホ用のトークンだけを見て, 殻の画面のトークンと Cookie
+    は見ない. 送り元は接続の相手 (request.client) のアドレスで数える
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (request.app は殻のアプリ. limiter を持つ)
+    mobile_token: str
+        スマホ用のトークン
+
+    Returns
+    ----------
+    refused: Optional[Response]
+        断る応答 (止めている送り元は 429, トークンが合わなければ 401,
+        // を含むパスは 404), 通してよければ None
+    """
+    limiter: FailureLimiter = request.app.state.limiter
+    source = request.client.host if request.client else ""
+    if limiter.is_blocked(source):
+        refused: Optional[Response] = JSONResponse(
+            {"detail": TOO_MANY_FAILURES}, status_code=429
+        )
+        return refused
+    given = request.headers.get(TOKEN_HEADER, "")
+    if not same_token(given, mobile_token):
+        if limiter.fail(source):
+            refused = JSONResponse(
+                {"detail": TOO_MANY_FAILURES}, status_code=429
+            )
+            return refused
+        refused = JSONResponse(
+            {"detail": "ML-Mobile で殻の QR コードを読み直してください"},
+            status_code=401
+        )
+        return refused
+
+    # 段階の経路に空の区切りを混ぜる要求の拒否
+    if "//" in request.url.path:
+        refused = JSONResponse(
+            {"detail": "API が見つかりません"}, status_code=404
+        )
+        return refused
+    refused = None
+
+    return refused
 
 
 def authenticate(request: Request, token: str = "") -> Response:
@@ -383,7 +458,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
 
 def create_app(
     token: Optional[str] = None, allowed_hosts: Optional[list[str]] = None,
-    static_dir: Optional[Path] = None
+    static_dir: Optional[Path] = None, mobile_token: Optional[str] = None
 ) -> FastAPI:
     """
     殻のアプリを組み立てる関数
@@ -399,6 +474,9 @@ def create_app(
         受け付けるホスト名, None の場合は 127.0.0.1 と localhost
     static_dir: Optional[Path] = None
         ビルド済みの画面のディレクトリ, None の場合はパッケージの中
+    mobile_token: Optional[str] = None
+        スマホ用のトークン (--mobile の起動), None の場合はスマホ用の
+        API を載せない
 
     Returns
     ----------
@@ -408,7 +486,8 @@ def create_app(
     Raises
     ----------
     ValueError
-        トークンが Cookie に置けない場合と, 段階のアプリが起動を止める場合
+        トークンが Cookie に置けない場合, スマホ用のトークンが短いか殻の
+        画面のトークンと同じ場合, 段階のアプリが起動を止める場合
     """
     # 殻のアプリ (仕様の画面は閉じる)
     app = FastAPI(
@@ -425,6 +504,12 @@ def create_app(
             f"ML-Studio のトークン: {AUTH_PATH}?token={app.state.token}",
             flush=True
         )
+    app.state.mobile_token = None
+    if mobile_token is not None:
+        app.state.mobile_token = get_mobile_token(
+            app.state.token, mobile_token
+        )
+        app.state.limiter = FailureLimiter()
     app.middleware("http")(check_token)
     app.middleware("http")(check_origin)
     app.add_middleware(
@@ -441,6 +526,10 @@ def create_app(
     app.state.problems_dir = problems_dir
     for prefix, api in apis.items():
         app.mount(prefix, api)
+
+    # スマホ用の API (--mobile の起動だけ. 合わない /api の経路より先に照合)
+    if app.state.mobile_token is not None:
+        app.mount(MOBILE_PREFIX, create_mobile_api(TITLE, VERSION))
 
     # どの段階にも合わない /api の下の経路
     app.add_api_route(

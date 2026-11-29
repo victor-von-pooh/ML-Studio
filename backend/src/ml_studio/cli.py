@@ -9,6 +9,11 @@ from collections.abc import Callable
 import uvicorn
 
 from ml_studio.app import ALLOWED_HOSTS, create_app, get_token
+from ml_studio.mobile import (
+    check_listen_host,
+    check_mobile_host,
+    get_mobile_token,
+)
 
 # 全てのアドレスで待ち受けるホスト
 ANY_HOSTS = ("0.0.0.0", "::")
@@ -37,6 +42,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--open", action="store_true",
         help="起動したらトークン付きの URL を既定のブラウザで開く"
+    )
+    parser.add_argument(
+        "--mobile", action="store_true",
+        help="スマホ用の API を載せる (--host は Tailscale の IP だけ)"
+    )
+    parser.add_argument(
+        "--mobile-host",
+        help="ML-Mobile がつなぐこの Mac の MagicDNS の名前 (.ts.net)"
     )
     args = parser.parse_args()
 
@@ -136,6 +149,35 @@ def open_when_ready(
     return True
 
 
+def check_mobile_args(args: argparse.Namespace) -> None:
+    """
+    スマホ用の API の起動の引数を確かめる関数
+
+    Parameters
+    ----------
+    args: argparse.Namespace
+        コマンドライン引数
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        --mobile で --host が Tailscale の IP でない, --mobile-host が
+        MagicDNS の名前の形でない, --mobile 無しで --mobile-host を渡した
+        場合
+    """
+    if not args.mobile:
+        if args.mobile_host is not None:
+            raise ValueError("--mobile-host は --mobile と共に渡してください")
+        return
+    check_listen_host(args.host)
+    if args.mobile_host is not None:
+        check_mobile_host(args.mobile_host)
+
+
 def main() -> None:
     """
     殻を起動する関数
@@ -150,6 +192,16 @@ def main() -> None:
     """
     args = parse_args()
 
+    # スマホ用の API の待ち受けと名前と, 2 つのトークンの確かめ
+    # (段階のアプリを作る前)
+    try:
+        check_mobile_args(args)
+        token = get_token(None)
+        mobile_token = get_mobile_token(token) if args.mobile else None
+    except ValueError as error:
+        print(f"起動できません: {error}", flush=True)
+        raise SystemExit(1) from error
+
     # 127.0.0.1 の他のホストでは, 他の端末から使える可能性を警告
     if args.host != "127.0.0.1":
         print(
@@ -161,9 +213,15 @@ def main() -> None:
     # 起動ごとのトークン付きの URL の表示
     # (全てのアドレスで待ち受ける場合も手元のブラウザで開ける URL)
     # 段階のアプリが起動を止める場合 (読めない自作の部品など) の理由の表示
-    hosts = allowed_hosts(args.host, args.allowed_host)
+    # (--mobile-host の名前も受け付けるホスト名に足す)
+    extra = [*args.allowed_host]
+    if args.mobile_host is not None:
+        extra.append(args.mobile_host)
+    hosts = allowed_hosts(args.host, extra)
     try:
-        app = create_app(token=get_token(None), allowed_hosts=hosts)
+        app = create_app(
+            token=token, allowed_hosts=hosts, mobile_token=mobile_token
+        )
     except ValueError as error:
         print(f"起動できません: {error}", flush=True)
         raise SystemExit(1) from error
