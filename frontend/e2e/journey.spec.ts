@@ -118,14 +118,16 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // この流れでは確かめの窓 (window.confirm など) は出ない. 出たら誤りとして断る
-  // 上書きの確かめの窓は, 書き出し直す所だけ受ける (許した窓の文は confirmed に残す)
-  let allowConfirm = false
+  // 上書きの確かめの窓は, 書き出し直す所と保存し直す所だけ受ける (許した窓の文は confirmed に残す).
+  // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
+  let allowed: RegExp | null = null
   const confirmed: string[] = []
   const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか\?$/
+  const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか\?$/
   page.on('dialog', (dialog) => {
-    if (allowConfirm && overwrite.test(dialog.message())) {
+    if (allowed?.test(dialog.message())) {
       // 1 回受けたら閉じる (2 回目以降は想定しない)
-      allowConfirm = false
+      allowed = null
       confirmed.push(dialog.message())
       void dialog.accept()
       return
@@ -457,6 +459,51 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
 
+  // 実験の後にモデルの定義を保存し直すと, 実験が写したモデルの定義と変わるので, 学習・評価の段階が
+  // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
+  // 保存し直すと, 学習・評価の段階が「ある」に戻る (保存し直しの応答を反映してから確かめる).
+  // 画面は段階を移ると作り直されるので, 入力と出力を作るところから組む
+  const saveModel = async (extraPart: boolean) => {
+    await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
+    await expect(page.locator('.react-flow')).toBeVisible()
+    const openProject = async () => {
+      await page
+        .getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true })
+        .click()
+      return page.getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+    }
+    let dialog = await openProject()
+    await expect(dialog.getByLabel('データセットのディレクトリ')).toHaveValue(
+      `${projectDir}/outputs/dataset`,
+      { timeout: 20_000 },
+    )
+    await dialog.getByRole('button', { name: '入力と出力を作る' }).click()
+    await expect(
+      dialog.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
+    ).toContainText('データセットから入れました', { timeout: 20_000 })
+    if (extraPart) {
+      // 部品を 1 つ足して, 保存する定義を変える
+      await dialog.getByRole('button', { name: '閉じる' }).click()
+      await page.getByPlaceholder('部品を探す').fill('nn.ReLU')
+      await page
+        .getByRole('button', { name: /^nn\.ReLU/ })
+        .first()
+        .click()
+      await expect(page.locator('[data-id="relu1"]')).toBeVisible()
+      dialog = await openProject()
+    }
+    const region = dialog.getByRole('region', { name: '学習のプロジェクトに保存' })
+    allowed = modelOverwrite
+    await region.getByRole('button', { name: 'この場所に保存' }).click()
+    await expect(region.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
+    expect(allowed).toBeNull()
+    await dialog.getByRole('button', { name: '閉じる' }).click()
+  }
+  await saveModel(true)
+  await expectMarks(page, ['done', 'done', 'done', 'stale', 'done'], null)
+  await saveModel(false)
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
+
   // 前の段階を直すと後ろの段階が古いと出る (R15). 問題の設定の段階で答え (何に困っていますか) を
   // 直すと, 答えを比べる問題の設定とデータの分析の段階が古いと出て, 比べる物 (データセット,
   // モデルの定義) が変わらない後ろの段階はそのまま
@@ -475,13 +522,13 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.goto(sourceUrl)
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  allowConfirm = true
+  allowed = overwrite
   await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
   await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
     timeout: 30_000,
   })
-  expect(allowConfirm).toBe(false)
-  expect(confirmed).toHaveLength(1)
+  expect(allowed).toBeNull()
+  expect(confirmed).toHaveLength(3)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
 
   expect(errors).toEqual([])
