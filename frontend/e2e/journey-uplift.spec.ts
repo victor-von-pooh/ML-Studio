@@ -111,7 +111,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },
   )
-  // 骨組みが学習のプロジェクトに入っているので, 学習・評価の段階は「前提が足りない」でなく「まだ無い」
+  // 骨組みが学習のプロジェクトに入っているので, 学習・評価の段階は「前提が不足」でなく「未着手」
   await expectMarks(page, ['done', 'done', 'none', 'none', 'blocked'], 'モデルの作成・選定')
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })

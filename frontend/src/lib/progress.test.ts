@@ -19,7 +19,7 @@ describe('nextRequiredStage', () => {
     expect(nextRequiredStage(map(['done', 'done', 'none', 'none', 'none']), 'problem')).toBe('data')
   })
 
-  it('要らない (skip) 段階を飛ばす', () => {
+  it('不要 (skip) 段階を飛ばす', () => {
     expect(nextRequiredStage(map(['done', 'done', 'skip', 'none', 'none']), 'data')).toBe('train')
     expect(nextRequiredStage(map(['done', 'done', 'skip', 'skip', 'none']), 'data')).toBe('infer')
   })

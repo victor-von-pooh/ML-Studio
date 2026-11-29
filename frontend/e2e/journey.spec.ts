@@ -157,7 +157,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
-  // 前提が足りない
+  // 前提が不足
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
 
   await page
@@ -211,7 +211,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
 
-  // 前提が足りない段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
+  // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   const blockedModel = page.getByRole('region', { name: '前提が足りません' })
@@ -312,11 +312,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await epochs.press('Enter')
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/)
-  // 学習の間は学習・評価の段階が「動いている」と出る (R13)
+  // 学習の間は学習・評価の段階が「実行中」と出る (R13)
   await expect(
     page
       .getByRole('navigation', { name: '段階' })
-      .getByRole('link', { name: '学習・評価 (動いている)', exact: true }),
+      .getByRole('link', { name: '学習・評価 (実行中)', exact: true }),
   ).toBeVisible()
   // ジョブの画面は, 学習の後に評価と推論の一式を書き出してから状態の印を「完了」にする
   // (書き出しの間は「後の処理中」). 印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
@@ -325,7 +325,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
   await expect(settled).toBeVisible({ timeout: 180_000 })
   expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
-  // 学習が終わると学習・評価の段階が「ある」になり, 次にする段階が推論に移る. 実験の詳細の案内の
+  // 学習が終わると学習・評価の段階が「済み」になり, 次にする段階が推論に移る. 実験の詳細の案内の
   // ボタン (実験の詳細) で推論の段階が選んだ問題のまま開く
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
@@ -420,7 +420,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
-  await select.selectOption({ label: '選んでいない' })
+  await select.selectOption({ label: '指定しない' })
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).toHaveCount(0)
   await expect(bundleLink).toBeVisible()
@@ -436,7 +436,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // (開く途中で外すと, 開いた問題を殻の欄が採り直すため)
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
-  await select.selectOption({ label: '選んでいない' })
+  await select.selectOption({ label: '指定しない' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   const otherName = `一式の無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByLabel(/^問題の名前/).fill(otherName)
@@ -517,7 +517,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 
-  // 前提が足りない段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が足りないと出て,
+  // 前提が不足段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が不足と出て,
   // データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
   await goStage(page, 'データの分析', /\/data(\?.*)?$/)
@@ -529,7 +529,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 段階へ, 学習・評価の段階のボタンが問題の設定の段階へ, 選んだ問題のまま戻る
   await goStage(page, '問題の設定', /\/problem(\/problems\/[^/]+)?(\?.*)?$/)
   await expect(page.getByRole('heading', { name: otherName })).toBeVisible()
-  await select.selectOption({ label: '選んでいない' })
+  await select.selectOption({ label: '指定しない' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -553,7 +553,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 実験の後にモデルの定義を保存し直すと, 実験が写したモデルの定義と変わるので, 学習・評価の段階が
   // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
-  // 保存し直すと, 学習・評価の段階が「ある」に戻る (同じ入力と出力から組むと同じ定義が書かれることに頼る.
+  // 保存し直すと, 学習・評価の段階が「済み」に戻る (同じ入力と出力から組むと同じ定義が書かれることに頼る.
   // 保存し直しの応答を反映してから確かめる).
   // 画面は段階を移ると作り直されるので, 入力と出力を作るところから組む
   const saveModel = async (extraPart: boolean) => {
@@ -611,7 +611,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], null)
 
   // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
-  // 古いと出る. データの分析の段階は書き出し直した答えの版で「ある」に戻る
+  // 古いと出る. データの分析の段階は書き出し直した答えの版で「済み」に戻る
   await page.goto(sourceUrl)
   await page.getByRole('tab', { name: '前処理と書き出し' }).click()
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
@@ -631,8 +631,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだ一式だけを今の問題と比べる (登録のときにつないである. つないだだけでは
-  // ずれず, 推論の段階は「ある」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
-  // 誤りにして「前提が足りない」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
+  // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
+  // 誤りにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
   // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
 
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
@@ -649,7 +649,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     }),
   ).toBeVisible()
   // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
-  // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「ある」
+  // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「済み」
   await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
