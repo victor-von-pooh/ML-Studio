@@ -10,10 +10,18 @@ from ml_eda.synthetic import write_png
 # ~/.ml-studio/samples)
 HOME_ENV = "ML_STUDIO_HOME"
 
+# 見本のデータの置き場の印のファイル (印の無い置き場に利用者の同じ名前の物が
+# あれば上書きしない)
+MARKER = ".ml-studio-samples"
+
 # 効果を見積もるの記録の列
 COUPON_COLUMNS = [
     "customer_id", "age", "visits", "region", "coupon", "used", "purchased"
 ]
+
+
+class SamplesError(Exception):
+    """見本のデータを作れない場合の誤り"""
 
 
 def default_dir() -> Path:
@@ -134,6 +142,24 @@ def write_coupons(root: Path) -> None:
                 ])
 
 
+def clean_shapes(root: Path) -> None:
+    """
+    前に作った見本の画像だけを消す関数
+
+    Parameters
+    ----------
+    root: Path
+        shapes のディレクトリ (利用者が足した物は消さない)
+
+    Returns
+    ----------
+    None
+    """
+    for kind in ("circle", "square"):
+        for image in (root / kind).glob("[0-9][0-9].png"):
+            image.unlink()
+
+
 def make_samples(root: Path) -> list[Path]:
     """
     3 つの見本の手元のデータを置き場に作る関数
@@ -141,18 +167,36 @@ def make_samples(root: Path) -> list[Path]:
     Parameters
     ----------
     root: Path
-        置き場 (無ければ作る. 同じ名前のファイルは作り直す)
+        置き場 (無ければ作る). 印のファイルがある置き場は作り直し,
+        印が無い置き場に同じ名前の物があれば何も書かずに止める
 
     Returns
     ----------
     paths: list[Path]
         作った物 (churn.csv, shapes, coupons)
+
+    Raises
+    ----------
+    SamplesError
+        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
     """
+    paths = [root / "churn.csv", root / "shapes", root / "coupons"]
+    if not (root / MARKER).exists():
+        found = [path.name for path in paths if path.exists()]
+        if found:
+            raise SamplesError(
+                f"{root} に利用者の物かもしれない {', '.join(found)} が"
+                "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
+                "か, 要らなければ消してから実行してください"
+            )
     root.mkdir(parents=True, exist_ok=True)
+    (root / MARKER).write_text(
+        "make samples が作った置き場 (中の物は作り直す)\n", encoding="utf-8"
+    )
+    clean_shapes(root / "shapes")
     write_churn(root / "churn.csv")
     write_shapes(root / "shapes")
     write_coupons(root / "coupons")
-    paths = [root / "churn.csv", root / "shapes", root / "coupons"]
 
     return paths
 
@@ -173,7 +217,11 @@ def main() -> None:
     parser.add_argument("directory", nargs="?", type=Path, default=None)
     args = parser.parse_args()
     root = (args.directory or default_dir()).expanduser().resolve()
-    paths = make_samples(root)
+    try:
+        paths = make_samples(root)
+    except SamplesError as error:
+        print(f"作れません: {error}")
+        raise SystemExit(1) from error
     print(f"見本のデータを作りました: {root}")
     labels = [
         "解約の引き止め (表)", "図形の写真の仕分け (画像のフォルダ)",

@@ -41,9 +41,9 @@ check-port:
 	@python3 scripts/doctor.py --only port --port $(PORT)
 
 # 3 つの見本の手元のデータを作る (置き場は ML_STUDIO_HOME の下の samples. 無ければ
-# ~/.ml-studio/samples. make samples DIR=場所 で変える)
+# ~/.ml-studio/samples. make samples DIR=~/data/samples のように変える. 印の無い場所に同じ名前の物があれば止まる)
 samples:
-	cd backend && uv run python -m ml_studio.samples $(if $(DIR),"$(abspath $(DIR))")
+	cd backend && uv run python -m ml_studio.samples $(if $(DIR),"$(abspath $(patsubst ~%,$(HOME)%,$(DIR)))")
 
 # 依存のインストール (先に doctor で道具を確かめ, submodule の中の submodule も
 # 取り出す. EXTRAS があれば, その extra も足す)

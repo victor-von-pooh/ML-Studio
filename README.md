@@ -83,7 +83,7 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 #### 初めて試す
 
-`make samples` で, 3 つの見本の手元のデータを作る (置き場は `~/.ml-studio/samples/`. 環境変数 `ML_STUDIO_HOME` を決めればその下の `samples/`, `make samples DIR=場所` なら指した場所. 作った場所は端末に出る).
+`make samples` で, 3 つの見本の手元のデータを作る (置き場は `~/.ml-studio/samples/`. 環境変数 `ML_STUDIO_HOME` を決めればその下の `samples/`, `make samples DIR=~/data/samples` のように指した場所. 作った場所は端末に出る). 置き場には印のファイル `.ml-studio-samples` を置き, 印の無い場所に `churn.csv`, `shapes`, `coupons` があれば (自分のデータを守るため) 作らずに止まる. 印のある場所は作り直す (`shapes/` の中は見本の画像 `00.png` から `19.png` だけを作り直す).
 
 | 見本 | 型 | 作られるデータ |
 | --- | --- | --- |
