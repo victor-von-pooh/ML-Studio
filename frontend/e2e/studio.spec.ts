@@ -977,7 +977,7 @@ test('要らない段階は次にする段階に選ばれず, 案内のボタン
   await exporting.getByLabel('書き出すディレクトリ (無ければ作る)').fill(`${work}/project`)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
-  // 書き出すと問題の設定の印が「ある」になり, 次にする段階は要らない 3 つを飛ばして推論の段階
+  // 書き出すと問題の設定の印が「済み」になり, 次にする段階は要らない 3 つを飛ばして推論の段階
   await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'none'], '推論')
   await exporting.getByRole('button', { name: '推論の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))

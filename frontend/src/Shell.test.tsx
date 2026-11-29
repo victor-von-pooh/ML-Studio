@@ -592,12 +592,12 @@ describe('殻の画面', () => {
       mockProblems(projects)
       await renderShell()
       const link = (name: RegExp) => screen.findByRole('link', { name })
-      expect(await link(/^問題の設定 \(ある\)$/)).toBeInTheDocument()
+      expect(await link(/^問題の設定 \(済み\)$/)).toBeInTheDocument()
       const data = await link(/^データの分析 \(古い\)$/)
       expect(data).toHaveAccessibleDescription('問題の答えが変わりました')
-      expect(await link(/^モデルの作成・選定 \(前提が足りない\)$/)).toBeInTheDocument()
-      expect(await link(/^学習・評価 \(動いている\)$/)).toBeInTheDocument()
-      expect(await link(/^推論 \(まだ無い, 次にする段階\)$/)).toBeInTheDocument()
+      expect(await link(/^モデルの作成・選定 \(前提が不足\)$/)).toBeInTheDocument()
+      expect(await link(/^学習・評価 \(実行中\)$/)).toBeInTheDocument()
+      expect(await link(/^推論 \(未着手, 次にする段階\)$/)).toBeInTheDocument()
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
@@ -612,16 +612,16 @@ describe('殻の画面', () => {
       })
       mockProblems(projects)
       await renderShell()
-      const skip = await screen.findByRole('link', { name: /^モデルの作成・選定 \(要らない\)$/ })
+      const skip = await screen.findByRole('link', { name: /^モデルの作成・選定 \(不要\)$/ })
       expect(skip).toHaveAttribute('data-state', 'skip')
       expect(skip).toHaveClass('text-ink-3')
       expect(skip).not.toHaveAttribute('data-next')
       expect(skip).toHaveAttribute('href', '/model?project=111111111111')
-      // 最初の「まだ無い」は学習・評価で, 次の推論は選ばない
+      // 最初の「未着手」は学習・評価で, 次の推論は選ばない
       expect(
-        await screen.findByRole('link', { name: /^学習・評価 \(まだ無い, 次にする段階\)$/ }),
+        await screen.findByRole('link', { name: /^学習・評価 \(未着手, 次にする段階\)$/ }),
       ).toHaveAttribute('data-next', 'true')
-      expect(screen.getByRole('link', { name: /^推論 \(まだ無い\)$/ })).not.toHaveAttribute(
+      expect(screen.getByRole('link', { name: /^推論 \(未着手\)$/ })).not.toHaveAttribute(
         'data-next',
       )
     })
@@ -635,7 +635,7 @@ describe('殻の画面', () => {
       }
       mockProblems(projects)
       await renderShell()
-      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
       expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
         'data-state',
@@ -673,8 +673,8 @@ describe('殻の画面', () => {
       progress.replies['model'] = { status: 0, body: null }
       mockProblems(projects)
       await renderShell()
-      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
-      await screen.findByRole('link', { name: /^推論 \(まだ無い, 次にする段階\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
+      await screen.findByRole('link', { name: /^推論 \(未着手, 次にする段階\)$/ })
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
       expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
         'data-state',
@@ -699,13 +699,13 @@ describe('殻の画面', () => {
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
       await screen.findByRole('link', { name: /^問題の設定 \(古い\)$/ })
-      // 問題 A の応答を解放しても, A の印 (ある) は出ない
+      // 問題 A の応答を解放しても, A の印 (済み) は出ない
       await act(async () => {
         release()
         await progress.hold['111111111111']
       })
       expect(screen.getByRole('link', { name: /^問題の設定 \(古い\)$/ })).toBeInTheDocument()
-      expect(screen.queryByRole('link', { name: /\(ある\)/ })).toBeNull()
+      expect(screen.queryByRole('link', { name: /\(済み\)/ })).toBeNull()
     })
 
     it('問題を選んだとき, 段階を移ったとき, onProgressChange のときに読み直す', async () => {
@@ -715,7 +715,7 @@ describe('殻の画面', () => {
       await screen.findByRole('option', { name: '需要' })
       expect(progress.urls).toEqual([])
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
-      await screen.findByRole('link', { name: /^問題の設定 \(ある\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
       expect(screen.queryByText(/問題を選ぶと進みが出/)).toBeNull()
       expect(progress.urls).toHaveLength(5)
 

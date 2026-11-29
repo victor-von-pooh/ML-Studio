@@ -148,11 +148,11 @@ def node_hint(system: str) -> str:
         hint = (
             f"brew install node@{NODE_MAJOR} を実行し, "
             f"echo 'export PATH=\"$(brew --prefix node@{NODE_MAJOR})/bin:"
-            "$PATH\"' >> ~/.zshrc で PATH を通して端末を開き直す"
+            "$PATH\"' >> ~/.zshrc で PATH を通して端末を開き直してください"
         )
     else:
         hint = (
-            f"Node.js {NODE_MAJOR} 以上を入れる "
+            f"Node.js {NODE_MAJOR} 以上を入れてください "
             "(https://nodejs.org/ のインストーラか nvm install "
             f"{NODE_MAJOR})"
         )
@@ -175,7 +175,7 @@ def pnpm_hint(version: str) -> str:
         入れ方
     """
     hint = (
-        f"corepack enable を実行する (使えなければ npm i -g pnpm@{version})"
+        f"corepack enable を実行してください (使えなければ npm i -g pnpm@{version})"
     )
 
     return hint
@@ -198,7 +198,7 @@ def required_uv(root: Path) -> str:
     text = (root / "backend" / "pyproject.toml").read_text(encoding="utf-8")
     found = re.search(r'required-version\s*=\s*">=\s*([0-9.]+)"', text)
     if found is None:
-        raise ValueError("backend/pyproject.toml に required-version が無い")
+        raise ValueError("backend/pyproject.toml に required-version がありません")
 
     return found.group(1)
 
@@ -221,7 +221,7 @@ def package_manager_version(root: Path) -> str:
     spec = json.loads(path.read_text(encoding="utf-8"))["packageManager"]
     found = re.fullmatch(r"pnpm@([0-9][0-9.]*)(?:\+.*)?", spec)
     if found is None:
-        raise ValueError(f"packageManager が pnpm の版ではない: {spec}")
+        raise ValueError(f"packageManager が pnpm の版ではありません: {spec}")
 
     return found.group(1)
 
@@ -247,13 +247,13 @@ def check_uv(root: Path, system: str, runner: Runner) -> Optional[str]:
     try:
         need = required_uv(root)
     except (OSError, ValueError) as error:
-        return f"backend/pyproject.toml から uv の版を読めない: {error}"
+        return f"backend/pyproject.toml から uv の版を読めません. {error}"
     out = runner(["uv", "--version"], None)
     if out is None:
-        return f"uv が無い ({need} 以上が要る): " + uv_hint(system, True)
+        return f"uv がありません ({need} 以上が必要です). " + uv_hint(system, True)
     have = parse_version(out)
     if have is None or have < (parse_version(need) or ()):
-        return f"uv が古い ({out}. {need} 以上が要る): " \
+        return f"uv が古いです ({out}. {need} 以上が必要です). " \
             + uv_hint(system, False)
 
     return None
@@ -277,11 +277,11 @@ def check_node(system: str, runner: Runner) -> Optional[str]:
     """
     out = runner(["node", "--version"], None)
     if out is None:
-        return f"Node.js が無い ({NODE_MAJOR} 以上が要る): " \
+        return f"Node.js がありません ({NODE_MAJOR} 以上が必要です). " \
             + node_hint(system)
     have = parse_version(out)
     if have is None or have[0] < NODE_MAJOR:
-        return f"Node.js が古い ({out}. {NODE_MAJOR} 以上が要る): " \
+        return f"Node.js が古いです ({out}. {NODE_MAJOR} 以上が必要です). " \
             + node_hint(system)
 
     return None
@@ -306,13 +306,13 @@ def check_pnpm(root: Path, runner: Runner) -> Optional[str]:
     try:
         need = package_manager_version(root)
     except (OSError, ValueError, KeyError) as error:
-        return f"frontend/package.json から pnpm の版を読めない: {error!r}"
+        return f"frontend/package.json から pnpm の版を読めません. {error!r}"
     out = runner(["pnpm", "--version"], root / "frontend")
     if out is None:
-        return f"pnpm が使えない ({need} が要る): " + pnpm_hint(need)
+        return f"pnpm が使えません ({need} が必要です). " + pnpm_hint(need)
     have = parse_version(out)
     if have is None or have[0] != parse_version(need)[0]:  # type: ignore
-        return f"pnpm の版が違う ({out}. {need} が要る): " + pnpm_hint(need)
+        return f"pnpm の版が違います ({out}. {need} が必要です). " + pnpm_hint(need)
 
     return None
 
@@ -334,16 +334,16 @@ def check_git(root: Path, runner: Runner) -> Optional[str]:
         直し方の 1 行. 問題が無ければ None
     """
     if runner(["git", "--version"], None) is None:
-        return "git が無い: 入れる (macOS は xcode-select --install)"
+        return "git がありません. 入れてください (macOS は xcode-select --install)"
     top = runner(["git", "rev-parse", "--show-toplevel"], root)
     if (
         top is None or Path(top).resolve() != root.resolve()
         or not (root / ".gitmodules").is_file()
     ):
         return (
-            "ML-Studio の git のリポジトリではない (zip で取った?): "
+            "ML-Studio の git のリポジトリではありません (zip で取りませんでしたか). "
             "git clone --recursive https://github.com/victor-von-pooh/"
-            "ML-Studio.git で取り直す"
+            "ML-Studio.git で取り直してください"
         )
 
     return None
@@ -370,8 +370,8 @@ def check_port(port: int) -> Optional[str]:
             sock.bind(("127.0.0.1", port))
         except OSError:
             return (
-                f"ポート {port} が使われている: 使っている物を止めるか, "
-                "PORT=8800 のように別のポートを付けて実行する "
+                f"ポート {port} は使われています. 使っている物を止めるか, "
+                "PORT=8800 のように別のポートを付けて実行してください "
                 "(make serve PORT=8800)"
             )
 
@@ -446,12 +446,12 @@ def main() -> int:
         print(f"[OK] {name}" if problem is None else f"[NG] {problem}")
     failed = [name for name, problem in results if problem is not None]
     if failed and shutil.which("brew") is None and is_mac(platform.system()):
-        print("brew が無い場合は https://brew.sh/ で先に入れる")
+        print("brew が無い場合は https://brew.sh/ で先に入れてください")
     code = 1 if failed else 0
     if failed:
-        print("上の [NG] を直してから, もう一度実行する (道具は make doctor で確かめられる)")
+        print("上の [NG] を直してから, もう一度実行してください (道具は make doctor で確かめられます)")
     else:
-        print("確かめは全て通った")
+        print("問題は見つかりませんでした")
 
     return code
 

@@ -73,7 +73,7 @@ class StageBoundary extends Component<{ children: ReactNode }, { error: Error | 
         >
           <p className="flex items-center gap-2 font-medium text-critical-text">
             <TriangleAlert size={16} aria-hidden />
-            段階の画面を出せません
+            段階の画面を出せません. 再読み込みしてください
           </p>
           <p className="text-sm break-all text-ink-2">{error.message}</p>
           <button
@@ -118,7 +118,7 @@ function ProjectSelect({
         aria-describedby={error ? 'studio-project-error' : undefined}
         className="h-8 max-w-56 min-w-0 rounded-lg border border-line bg-surface px-2 text-sm"
       >
-        <option value={NONE}>選んでいない</option>
+        <option value={NONE}>指定しない</option>
         {items.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}

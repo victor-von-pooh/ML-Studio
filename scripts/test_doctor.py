@@ -77,7 +77,7 @@ class DoctorTest(unittest.TestCase):
     def test_git(self) -> None:
         ok = fake({"git": str(ROOT)})
         self.assertIsNone(doctor.check_git(ROOT, ok))
-        self.assertIn("git が無い", doctor.check_git(ROOT, fake({})) or "")
+        self.assertIn("git がありません", doctor.check_git(ROOT, fake({})) or "")
 
     def test_port(self) -> None:
         with socket.socket() as sock:
@@ -85,7 +85,7 @@ class DoctorTest(unittest.TestCase):
             port = sock.getsockname()[1]
             sock.listen()
             busy = doctor.check_port(port)
-            self.assertIn("使われている", busy or "")
+            self.assertIn("使われています", busy or "")
         # 閉じた直後 (TIME_WAIT を含む) は空きと見る
         self.assertIsNone(doctor.check_port(port))
 
@@ -117,11 +117,11 @@ class DoctorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             runner = fake({"git": str(root)})
-            self.assertIn("リポジトリではない", doctor.check_git(root, runner) or "")
+            self.assertIn("リポジトリではありません", doctor.check_git(root, runner) or "")
             (root / ".gitmodules").write_text("")
             self.assertIsNone(doctor.check_git(root, runner))
             other = fake({"git": str(root.parent)})
-            self.assertIn("リポジトリではない", doctor.check_git(root, other) or "")
+            self.assertIn("リポジトリではありません", doctor.check_git(root, other) or "")
 
     def test_only_tools_or_port(self) -> None:
         tools = doctor.diagnose(ROOT, None, "Linux", fake({}))

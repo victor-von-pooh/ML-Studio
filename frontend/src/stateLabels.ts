@@ -5,10 +5,10 @@ export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'done' | 
 
 /** 段階の状態の名前 (印と段階の名前に出す語) */
 export const STATE_LABELS: Record<ProgressState, string> = {
-  skip: '要らない',
-  blocked: '前提が足りない',
-  running: '動いている',
+  skip: '不要',
+  blocked: '前提が不足',
+  running: '実行中',
   stale: '古い',
-  done: 'ある',
-  none: 'まだ無い',
+  done: '済み',
+  none: '未着手',
 }
