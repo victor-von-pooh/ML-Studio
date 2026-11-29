@@ -18,6 +18,53 @@ async function goStage(page: Page, name: string, path: RegExp) {
 }
 
 /**
+ * 殻で選んだ問題を替えて, 段階の中の URL を直に開く (R18). 一覧の応答 (5xx の再試行を待つので
+ * 成功した応答) が来て描画が終わってから返す. 応答の前に否定の確かめをすると, 食い違いの
+ * 帯が出る前に「出ない」で通ってしまうため
+ */
+async function openWith(page: Page, url: string, project: string, listed: RegExp) {
+  const target = new URL(url, page.url())
+  target.searchParams.set('project', project)
+  const loaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      listed.test(new URL(response.url()).pathname) &&
+      response.ok(),
+  )
+  await page.goto(target.pathname + target.search)
+  await loaded
+  await expect(page.getByRole('combobox', { name: '問題', exact: true })).toHaveValue(project)
+  // 応答を画面が反映するまで 2 フレーム待つ (固定の時間ではなく描画の完了で待つ)
+  await page.evaluate(
+    'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+  )
+}
+
+/**
+ * 開いた物が選んだ問題の物でないときの食い違いの帯 (R18) を, 段階ごとの文と一覧へのボタンで確かめる.
+ * 食い違う問題を選んだまま開くと帯が出てボタンで一覧へ移り (殻の選びは替わらない), 物の問題を選んで
+ * 開くと, 応答が反映された後も帯が出ない
+ */
+async function expectMismatch(
+  page: Page,
+  stage: { url: string; listed: RegExp; text: string; button: string; list: RegExp },
+  owner: string,
+  other: string,
+) {
+  const select = page.getByRole('combobox', { name: '問題', exact: true })
+  const banner = page.getByRole('status').filter({ hasText: stage.text })
+  await openWith(page, stage.url, other, stage.listed)
+  await expect(banner).toBeVisible()
+  await banner.getByRole('button', { name: stage.button, exact: true }).click()
+  await expect(page).toHaveURL(stage.list)
+  await expect(select).toHaveValue(other)
+  await expect(banner).toHaveCount(0)
+  // 物の問題を選んで開くと帯が出ない. 食い違いで出た帯が, 開き直しで消えたことの確かめを兼ねる
+  await openWith(page, stage.url, owner, stage.listed)
+  await expect(banner).toHaveCount(0)
+}
+
+/**
  * 解約の引き止めの見本と同じ列の小さな表 (会員ごとに 1 行). 書き出した学習のスクリプトが
  * 数の列だけを読むので, 種類の列 (plan) も数で書く
  */
@@ -75,7 +122,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const opened = new URL(page.url()).pathname.split('/').pop()!
-  const select = page.getByLabel('問題', { exact: true })
+  const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前提が足りない
@@ -178,6 +225,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
+  const trainUrl = page.url()
   await page.getByRole('link', { name: '学習を起動', exact: true }).click()
   await expect(page).toHaveURL(/\/launch(\?.*)?$/)
   const epochs = page.getByLabel('エポック数')
@@ -216,6 +264,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')
   await registering.click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  const bundleUrl = page.url()
   await page.getByRole('radio', { name: '元のデータセットのテスト用の分割' }).check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   await expect(split).toContainText(`${projectDir}/outputs/dataset`)
@@ -283,6 +332,49 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await expect(bundles).toHaveCount(0)
   await expect(bundleLink).toHaveCount(0)
+
+  // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 一式の
+  // URL を, 殻で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの帯と一覧へのボタンを出す
+  await expectMismatch(
+    page,
+    {
+      url: sourceUrl,
+      listed: /^\/api\/data\/sources$/,
+      text: '開いているデータは選んだ問題の物ではありません',
+      button: 'データの一覧へ',
+      list: /\/data(\?.*)?$/,
+    },
+    opened,
+    other,
+  )
+  await expectMismatch(
+    page,
+    {
+      url: trainUrl,
+      listed: new RegExp(`^/api/train/problems/(${opened}|${other})/project$`),
+      text: '開いている学習のプロジェクトは選んだ問題の物ではありません',
+      button: 'プロジェクトの画面へ',
+      list: /\/train(\?.*)?$/,
+    },
+    opened,
+    other,
+  )
+  await expectMismatch(
+    page,
+    {
+      url: bundleUrl,
+      listed: /^\/api\/infer\/bundles$/,
+      text: '開いている一式は選んだ問題の物ではありません',
+      button: '一式の一覧へ',
+      list: /\/infer(\?.*)?$/,
+    },
+    opened,
+    other,
+  )
+
+  // 殻の欄を 2 つ目の問題に戻し, 次の確かめに進む
+  await select.selectOption(other)
+  await expect(select).toHaveValue(other)
 
   // 前提が足りない段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が足りないと出て,
   // データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
