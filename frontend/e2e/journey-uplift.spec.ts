@@ -100,7 +100,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(encodeHint).toHaveCount(0)
   // 学習に使う列は age, visits と region の 3 つの値の 5
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
-  // 気付きの押しボタンで落とす操作はもう要らない
+  // 気付きの押しボタン (used を落とす) は出ない
   await expect(
     page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/ }),
   ).toHaveCount(0)
