@@ -535,7 +535,12 @@ def create_app(
 
     # スマホ用の API (--mobile の起動だけ. 合わない /api の経路より先に照合)
     if app.state.mobile_token is not None:
-        app.mount(MOBILE_PREFIX, create_mobile_api(TITLE, VERSION))
+        stage_apis = {
+            prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
+        }
+        app.mount(
+            MOBILE_PREFIX, create_mobile_api(TITLE, VERSION, stage_apis)
+        )
 
     # どの段階にも合わない /api の下の経路
     app.add_api_route(

@@ -11,6 +11,8 @@ license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115",
+    # スマホ用の API が段階の API を中から呼ぶ (ASGI の呼び出し)
+    "httpx>=0.28",
     # モデルの作成・選定の段階 (submodule の ML-CreateArchitecture. 問題の
     # 設定とデータセットを読むのに extra の project が要る)
     "ml-createarchitecture[project]",
@@ -33,7 +35,6 @@ ml-studio = "ml_studio.cli:main"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28",
     "mypy>=1.13",
     "pytest>=8.3",
     "ruff>=0.8"

@@ -2074,6 +2074,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi", version = "0.162.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "fastapi", version = "0.165.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "httpx" },
     { name = "ml-createarchitecture", extra = ["project"] },
     { name = "ml-dashboard", extra = ["problem"] },
     { name = "ml-fathom" },
@@ -2085,7 +2086,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -2094,6 +2094,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "ml-createarchitecture", extras = ["project"], editable = "../ML-CreateArchitecture/backend" },
     { name = "ml-dashboard", extras = ["problem"], editable = "../ML-Dashboard/backend" },
     { name = "ml-fathom", editable = "../ML-Fathom/backend" },
@@ -2105,7 +2106,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.8" },
