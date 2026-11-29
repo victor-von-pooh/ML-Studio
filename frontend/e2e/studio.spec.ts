@@ -570,7 +570,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     dialog.getByText(
-      `選んだ問題 ${opened} の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      `選んだ問題 ${opened} の実験から登録した一式は登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
@@ -784,15 +784,17 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
   await expect(relu).toBeVisible()
   await expect(page.getByRole('button', { name: '保存 *' })).toBeVisible()
 
-  // R10: 書きかけのまま殻の欄で問題を替えると, 部品は外れず待たずに下書きに書く.
-  // 保存する名前を打った直後に替えて戻し, 少し待って書く分を待たずに読み込み直しても
-  // (待っている書き込みは読み込み直しで消える), 打った名前ごと下書きから戻せる
+  // R10: 書きかけのまま殻の欄で問題を替えると, 待たずに元の問題の下書きに書き,
+  // 替えた先の問題に記録した定義 (無いので白紙) を開く. 保存する名前を打った直後に替えて戻し,
+  // 少し待って書く分を待たずに読み込み直しても (待っている書き込みは読み込み直しで消える),
+  // 打った名前ごと下書きから戻せる
   const saveName = page.getByLabel('保存する名前')
   await saveName.fill('r10_project')
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
   await expect(page).toHaveURL(/\/model(\?.*)?$/)
-  await expect(relu).toBeVisible()
+  await expect(page.locator('[data-id="x"]')).toBeVisible()
+  await expect(relu).toHaveCount(0)
   await select.selectOption(own)
   await expect(select).toHaveValue(own)
   leaving = true
@@ -962,9 +964,9 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
     .click()
   await page.getByRole('radio', { name: /^既製のモデルをそのまま/ }).check()
   await page.getByRole('radio', { name: /torchvision/ }).check()
-  await page.getByRole('textbox', { name: '既製のモデルの名前は' }).fill('resnet18')
-  await page.getByRole('textbox', { name: '重みの名前 (版) は' }).fill('IMAGENET1K_V1')
-  await page.getByRole('textbox', { name: '重みの名前 (版) は' }).blur()
+  await page.getByRole('textbox', { name: '既製のモデルの名前は何ですか' }).fill('resnet18')
+  await page.getByRole('textbox', { name: '重みの名前 (版) は何ですか' }).fill('IMAGENET1K_V1')
+  await page.getByRole('textbox', { name: '重みの名前 (版) は何ですか' }).blur()
 
   const stages = page.getByRole('navigation', { name: '段階' })
   // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階

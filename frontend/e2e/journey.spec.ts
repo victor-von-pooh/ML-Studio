@@ -123,9 +123,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
   let allowed: RegExp | null = null
   const confirmed: string[] = []
-  const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか\?$/
-  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか\?$/
-  const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか\?$/
+  const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか$/
+  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか$/
+  const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか$/
   page.on('dialog', (dialog) => {
     if (allowed?.test(dialog.message())) {
       // 1 回受けたら閉じる (2 回目以降は想定しない)
@@ -175,10 +175,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: '入れたデータから読む' }).click()
-  await expect(page.getByRole('textbox', { name: '使えるデータの列は' })).toHaveValue(
+  await expect(page.getByRole('textbox', { name: '使えるデータの列はどれですか' })).toHaveValue(
     'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
   )
-  const targetColumn = page.getByRole('combobox', { name: '目的の列は' })
+  const targetColumn = page.getByRole('combobox', { name: '目的の列はどれですか' })
   await expect(targetColumn).toHaveValue('churned')
   await targetColumn.selectOption('')
   await expect(targetColumn).toHaveValue('')
@@ -187,7 +187,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     sectionAnswers.getByRole('button', { name: 'churned (答えた)', exact: true }),
   ).toBeVisible()
   await expect(targetColumn).toHaveValue('churned')
-  const positive = page.getByRole('textbox', { name: '当たりのクラスは' })
+  const positive = page.getByRole('textbox', { name: '当たりのクラスはどれですか' })
   await expect(positive).toHaveValue('yes')
   await positive.fill('')
   await positive.blur()
@@ -343,7 +343,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible({ timeout: 20_000 })
   await expect(
     experiments.getByText(
-      `選んだ問題 解約の引き止め の実験から登録した一式は, 登録と同時にその問題につなぎます`,
+      `選んだ問題 解約の引き止め の実験から登録した一式は登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
@@ -355,7 +355,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await registering.click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const bundleUrl = page.url()
-  // 殻で選んだ問題の実験から登録した一式は, 登録と同時にその問題につながる
+  // 殻で選んだ問題の実験から登録した一式は登録と同時にその問題につながる
   await expect(
     page.getByText(`選んだ問題 解約の引き止め につなぎました`, { exact: false }),
   ).toBeVisible({ timeout: 20_000 })
@@ -559,10 +559,17 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
   // 保存し直すと, 学習・評価の段階が「済み」に戻る (同じ入力と出力から組むと同じ定義が書かれることに頼る.
   // 保存し直しの応答を反映してから確かめる).
-  // 画面は段階を移ると作り直されるので, 入力と出力を作るところから組む
+  // 画面は段階を移ると作り直され, 選んだ問題に記録した定義 (前に保存した物) を開くので, 開いたと
+  // 出るのを待ってから「新規」で白紙にし, 入力と出力を作るところから組む
   const saveModel = async (extraPart: boolean) => {
     await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
     await expect(page.locator('.react-flow')).toBeVisible()
+    await expect(
+      page.getByText(`この問題に記録した定義を開きました (${projectDir}/models/model.yaml)`, {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '新規', exact: true }).click()
     const openProject = async () => {
       await page
         .getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true })
@@ -657,7 +664,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
-    .getByRole('group', { name: '予測の時点で分かっている列は' })
+    .getByRole('group', { name: '予測の時点で分かっている列はどれですか' })
     .getByRole('checkbox', { name: 'plan', exact: true })
   await expect(known).toBeChecked()
   await known.click()
