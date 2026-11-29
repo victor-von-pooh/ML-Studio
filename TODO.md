@@ -9,13 +9,13 @@
 - 何を: `GET /problems`, `GET /problems/{problem}/training`, `GET /jobs/{job}/curve`, `GET /problems/{problem}/results`, `GET /problems/{problem}/photo-bundles` を, 段階の API を ASGI で中から呼んで作る (11 の節の「経路」「ジョブの状態」「曲線の形」「中身の集め方」)
 - なぜ: ML-Mobile の問題の一覧と進み, 学習の進み具合, 結果の要約の画面のため
 - 終わりの条件: README と GUIDE に ML-Mobile で QR コードを読んでつなぐ手順と見られる物がある (ML-Mobile が QR コードを読めるようになってから). 経路ごとの形, 識別子の形の確かめ (404), ジョブの状態が `JobInfo` の `state` の写しであること, 問題の一式が `problem_id` か `problem_ids` で絞られること, 段階の誤りの文を載せないこと, 呼ぶ段階の経路が表の物だけであることをテストが確かめる
-- つながり: ジョブの状態と残りの秒と問題の識別子は 9 の節の R19 (ML-Dashboard の main にあり, 殻の ML-Dashboard の submodule を上げてから使う). 結果の要約 `brief` と写真を受け付ける一式の印 `accepts_photo` は R20 (ML-Provide の main にあり, 殻の ML-Provide の submodule を上げてから使う)
+- つながり: ジョブの状態と残りの秒と問題の識別子は 9 の節の R19 (殻の ML-Dashboard の submodule に入っている). 結果の要約 `brief` と写真を受け付ける一式の印 `accepts_photo` は R20 (殻の ML-Provide の submodule に入っている)
 
 ### スマホ用の API の写真の推論
 - 何を: `POST /bundles/{bundle}/photo` を作る (11 の節の「写真」. 量と種類と画素の確かめ, 一時の置き場への書き込みと消し方). 殻の依存に `python-multipart` を足す
 - なぜ: ML-Mobile の写真で推論の画面のため
 - 終わりの条件: 10 MiB を超える体 (`chunked` も) で 413, 中身が JPEG と PNG でなければ 415, 画素の上限で 400 になり, 推論の段階が `top_classes` を `null` で返すと 400 になり, 推論の後に一時の写真が残らず, 送ったファイル名が段階に渡らず, 応答に一時の置き場の場所が出ないことをテストが確かめる
-- つながり: 写真を受け付ける一式の印 `accepts_photo` と `top_classes` は 9 の節の R20 (`top_classes` は ML-Provide に入ってから, 殻の submodule を上げて使う)
+- つながり: 写真を受け付ける一式の印 `accepts_photo` と `top_classes` は 9 の節の R20 (殻の ML-Provide の submodule に入っている)
 
 ### スマホ用の API の知らせ
 - 何を: `GET /events?since=` を作る (11 の節の「知らせ」)
