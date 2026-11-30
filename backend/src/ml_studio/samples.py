@@ -1,7 +1,10 @@
 import argparse
 import csv
 import os
+import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 from ml_eda.synthetic import write_png
@@ -20,8 +23,54 @@ COUPON_COLUMNS = [
 ]
 
 
+# 見本 (ML-Quest の EXAMPLES の鍵) ごとに当てる手元のデータ (置き場からの
+# 相対. 無い見本は当てるデータが無い)
+EXAMPLE_DATA = {
+    "解約の引き止め": "churn.csv",
+    "図形の写真の仕分け (自前の学習)": "shapes",
+    "クーポンを配る相手 (効果の見積もり)": "coupons/coupons.csv",
+}
+
+
+# 見本のデータを作る処理の鍵 (殻の 1 つのプロセスの中で, 同時に開いた見本が
+# 同じ置き場を作り直してぶつからないように, 作る処理を 1 つずつにする)
+LOCK = threading.Lock()
+
+
 class SamplesError(Exception):
-    """見本のデータを作れない場合の誤り"""
+    """
+    見本のデータを作れない場合の誤り
+
+    Attributes
+    ----------
+    root: Path
+        置き場
+    found: list[str]
+        印の無い置き場に既にあった物の名前
+    """
+
+    def __init__(self, root: Path, found: list[str]) -> None:
+        """
+        誤りを作る関数
+
+        Parameters
+        ----------
+        root: Path
+            置き場
+        found: list[str]
+            印の無い置き場に既にあった物の名前
+
+        Returns
+        ----------
+        None
+        """
+        self.root = root
+        self.found = found
+        super().__init__(
+            f"{root} に利用者の物かもしれない {', '.join(found)} が"
+            "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
+            "か, 要らなければ消してから実行してください"
+        )
 
 
 def default_dir() -> Path:
@@ -160,6 +209,96 @@ def clean_shapes(root: Path) -> None:
             image.unlink()
 
 
+def write_shapes_again(root: Path) -> None:
+    """
+    図形の写真の仕分けの見本の画像を作り直す関数
+
+    前に作った見本の画像だけを消してから書く (利用者が足した物は残す)
+
+    Parameters
+    ----------
+    root: Path
+        shapes のディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    clean_shapes(root)
+    write_shapes(root)
+
+
+# 置き場に作る物の名前と, その物を作る関数 (作る順)
+NAMES = ("churn.csv", "shapes", "coupons")
+WRITERS: dict[str, Callable[[Path], None]] = {
+    "churn.csv": write_churn, "shapes": write_shapes_again,
+    "coupons": write_coupons,
+}
+
+
+def is_complete(path: Path) -> bool:
+    """
+    見本の物が置き場にそろっているかを調べる関数
+
+    Parameters
+    ----------
+    path: Path
+        置き場の中の物 (churn.csv, shapes, coupons)
+
+    Returns
+    ----------
+    complete: bool
+        そろっているか (表はファイルがあり, 画像は種類ごとに 20 枚, 記録は
+        2 つの表がある)
+    """
+    if path.name == "shapes":
+        complete = all(
+            len(list((path / kind).glob("[0-9][0-9].png"))) == 20
+            for kind in ("circle", "square")
+        )
+    elif path.name == "coupons":
+        complete = all(
+            (path / f"{name}.csv").is_file()
+            for name in ("coupons", "coupons_trial")
+        )
+    else:
+        complete = path.is_file()
+
+    return complete
+
+
+def claim(root: Path) -> None:
+    """
+    置き場を見本のデータの置き場にする関数 (LOCK を持って呼ぶ)
+
+    印のある置き場はそのまま使い, 印の無い置き場に同じ名前の物があれば
+    止める. 印が無ければ作る
+
+    Parameters
+    ----------
+    root: Path
+        置き場
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    SamplesError
+        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+    """
+    if (root / MARKER).exists():
+        return
+    found = [name for name in NAMES if (root / name).exists()]
+    if found:
+        raise SamplesError(root, found)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / MARKER).write_text(
+        "make samples が作った置き場 (中の物は作り直す)\n", encoding="utf-8"
+    )
+
+
 def make_samples(root: Path) -> list[Path]:
     """
     3 つの見本の手元のデータを置き場に作る関数
@@ -180,25 +319,57 @@ def make_samples(root: Path) -> list[Path]:
     SamplesError
         印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
     """
-    paths = [root / "churn.csv", root / "shapes", root / "coupons"]
-    if not (root / MARKER).exists():
-        found = [path.name for path in paths if path.exists()]
-        if found:
-            raise SamplesError(
-                f"{root} に利用者の物かもしれない {', '.join(found)} が"
-                "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
-                "か, 要らなければ消してから実行してください"
-            )
-    root.mkdir(parents=True, exist_ok=True)
-    (root / MARKER).write_text(
-        "make samples が作った置き場 (中の物は作り直す)\n", encoding="utf-8"
-    )
-    clean_shapes(root / "shapes")
-    write_churn(root / "churn.csv")
-    write_shapes(root / "shapes")
-    write_coupons(root / "coupons")
+    paths = [root / name for name in NAMES]
+    with LOCK:
+        claim(root)
+        for name in NAMES:
+            WRITERS[name](root / name)
 
     return paths
+
+
+def prepare_example(
+    example: str, root: Optional[Path] = None
+) -> Optional[Path]:
+    """
+    見本に当てる手元のデータを作って場所を返す関数
+
+    当てるデータがある見本では, その見本の物だけを置き場に作り (印と
+    上書きしない決まりは make_samples と同じ), 場所を返す. 印のある置き場に
+    その見本の物がそろっていれば作り直さない (推論などで読んでいる最中の
+    ファイルを消さないため). 作る処理は LOCK で 1 つずつにする
+
+    Parameters
+    ----------
+    example: str
+        見本の名前 (ML-Quest の EXAMPLES の鍵)
+    root: Optional[Path] = None
+        置き場, None の場合は既定 (default_dir)
+
+    Returns
+    ----------
+    path: Optional[Path]
+        見本のデータの絶対の場所. 当てるデータが無い見本は None
+
+    Raises
+    ----------
+    SamplesError
+        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+    OSError
+        置き場に書けない場合
+    """
+    relative = EXAMPLE_DATA.get(example)
+    if relative is None:
+        return None
+    base = (root or default_dir()).expanduser().resolve()
+    name = relative.split("/", 1)[0]
+    with LOCK:
+        claim(base)
+        if not is_complete(base / name):
+            WRITERS[name](base / name)
+    path = base / relative
+
+    return path
 
 
 def main() -> None:

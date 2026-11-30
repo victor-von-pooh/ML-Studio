@@ -47,10 +47,6 @@
 
 ## 条件待ち
 
-### 見本をデータまでそろえて開く (使いやすさの段 1 の殻の側)
-- 何を: 殻のバックエンドに見本のデータを作って場所を返す経路を足し, どの見本にどのデータを当てるかの対応を持ち, 問題の設定の段階の根の部品に `prepareSampleData` を渡す (9 の節の R21). 殻の e2e で, 見本を開くとデータが入った状態で始まることを確かめる
-- 待っているもの: ML-Pathfinder が `prepareSampleData` の props と Finder の経路を持つ版がマージされ, 殻の submodule をその版に上げられること
-
 ### Linux の殻で torchaudio の部品を使えるようにする
 - 何を: Linux で `make extras EXTRAS=torchaudio` (と `all`) を足して torchaudio の部品が使えるかを確かめ, 要るなら殻の lock の torch の版を合わせる. docs/DESIGN.md の 6 と 8 の節, README, docs/GUIDE.md の Linux の断りを消す (torch 2.15 と torchaudio 2.11 の上流の版のずれで, Linux では torchaudio を読み込めない)
 - 待っているもの: 上流が殻の torch (2.15) に合う torchaudio を出すこと (今は PyPI にも CPU の index にも無く, 2.11 までしか無い)

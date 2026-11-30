@@ -123,16 +123,25 @@ export function stagePathUrl(stage: StageKey, path: string | null, project: stri
   return `${target.pathname}${searchWithProject(target.search, project)}${target.hash}`
 }
 
-/** 検索の文字列の組を, `project` を除いて並べ替えた形 (書き順の違いを同じに扱うため) */
+/**
+ * 同じ場所かを比べるときに見ない検索の引数 (選んだ問題と, 問題の画面で開いている節.
+ * どちらも同じ画面の中の選びで, 行き先が指さなくても同じ画面とみなすため)
+ */
+export const IGNORED_PARAMS = [PROJECT_PARAM, 'section']
+
+/** 検索の文字列の組を, 見ない引数を除いて並べ替えた形 (書き順の違いを同じに扱うため) */
 function searchKey(search: string): string {
   const params = new URLSearchParams(search)
-  params.delete(PROJECT_PARAM)
+  for (const name of IGNORED_PARAMS) params.delete(name)
   params.sort()
   return params.toString()
 }
 
 /**
- * 今の場所 (`href`) が段階の中の行き先と同じか (問題の引数と経路の末尾の `/` は見ない)
+ * 今の場所 (`href`) が段階の中の行き先と同じか
+ *
+ * 経路 (末尾の `/` は見ない) と, 見ない引数 (`IGNORED_PARAMS`) を除いた検索の引数 (組の順は
+ * 見ない) が同じなら同じ. 今の URL にだけある他の引数 (`?run=` など) は別の中身とみなす
  *
  * @param href - 今の経路と検索の文字列
  * @param stage - 行き先の段階

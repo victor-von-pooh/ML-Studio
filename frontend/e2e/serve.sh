@@ -17,7 +17,7 @@ cd ../../backend
 # 効果を見積もるの通しは coupons の下の coupons.csv と coupons_trial.csv を使う)
 uv run python -m ml_studio.samples "$WORK"
 
-ML_PATHFINDER_HOME="$WORK/pathfinder" ML_FATHOM_HOME="$WORK/fathom" \
+ML_STUDIO_HOME="$WORK/studio" ML_PATHFINDER_HOME="$WORK/pathfinder" ML_FATHOM_HOME="$WORK/fathom" \
   ML_CREATEARCHITECTURE_HOME="$WORK/createarchitecture" ML_CREATEARCHITECTURE_MODULES= \
   ML_DASHBOARD_HOME="$WORK/dashboard" \
   ML_PROVIDE_HOME="$WORK/provide" ML_PROVIDE_UNITS= ML_PROVIDE_PROCEDURES= \

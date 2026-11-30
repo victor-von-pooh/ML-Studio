@@ -185,6 +185,17 @@ def test_mobile_token_scoped(
     assert client.get(INFO).status_code == 401
     client.cookies.clear()
 
+    # 殻の見本のデータを作る経路はスマホ用のトークンでは呼べない
+    sample = {"example": "解約の引き止め"}
+    same = {"origin": "http://testserver"}
+    assert client.post(
+        "/api/samples", json=sample, headers={**mobile_header, **same}
+    ).status_code == 401
+    assert client.post(
+        "/api/mobile/v1/samples", json=sample,
+        headers={**mobile_header, **same}
+    ).status_code in (404, 405)
+
     # 区切りの無い /api/mobile/v10 の, 他の /api と同じ確かめ
     path = "/api/mobile/v10/info"
     assert client.get(path, headers=shell_header).status_code == 404
