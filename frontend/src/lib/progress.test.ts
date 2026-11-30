@@ -2,6 +2,7 @@ import {
   nextRequiredStage,
   nextStageOf,
   nextStepOf,
+  toProgress,
   type ProgressMap,
   type ProgressState,
   type StageProgress,
@@ -61,7 +62,7 @@ describe('nextStepOf', () => {
   it('最初の未着手の段階の next を出し, 段階の並びで目立たせる', () => {
     const progress = map(['done', 'none', 'none', 'blocked', 'blocked'])
     progress.data = item('none', { next: choose })
-    expect(nextStepOf(progress)).toEqual({ stage: 'data', ...choose, marked: true })
+    expect(nextStepOf(progress)).toEqual({ stage: 'data', ...choose, marked: true, opens: false })
     expect(nextStageOf(progress)).toBe('data')
   })
 
@@ -74,6 +75,7 @@ describe('nextStepOf', () => {
       detail: 'モデルの定義がまだありません',
       path: null,
       marked: true,
+      opens: true,
     })
   })
 
@@ -96,12 +98,14 @@ describe('nextStepOf', () => {
     const progress = map(['done', 'done', 'blocked', 'blocked', 'blocked'])
     progress.model = item('blocked', { back: 'data', summary: 'データセットがありません' })
     progress.data = item('done', { next: { label: '書き出す', detail: '', path: null } })
+    // detail が空なら, 足りない物を書いた前提が不足の段階の文に戻す
     expect(nextStepOf(progress)).toEqual({
       stage: 'data',
       label: '書き出す',
-      detail: '',
+      detail: 'データセットがありません',
       path: null,
       marked: true,
+      opens: false,
     })
   })
 
@@ -133,6 +137,7 @@ describe('nextStepOf', () => {
       detail: '学習・評価が動いています. 残りは 5 分です',
       path: null,
       marked: false,
+      opens: true,
     })
     expect(nextStageOf(progress)).toBeNull()
   })
@@ -153,6 +158,7 @@ describe('nextStepOf', () => {
       detail: '一式はまだ使っていません',
       path: '/bundles/a',
       marked: false,
+      opens: false,
     })
     expect(nextStageOf(progress)).toBeNull()
   })
@@ -164,12 +170,67 @@ describe('nextStepOf', () => {
       detail: '全ての段階が済みました',
       path: null,
       marked: false,
+      opens: true,
     })
   })
 
-  it('読めない段階は飛ばし, 読めない段階があって他に出す物が無ければ決めない', () => {
-    expect(nextStepOf(map([null, 'none', 'blocked', 'blocked', 'blocked']))?.stage).toBe('data')
+  it('選んだ段階より前に読めない段階があれば決めず, 後ろの読めない段階は見ない', () => {
+    expect(nextStepOf(map([null, 'none', 'blocked', 'blocked', 'blocked']))).toBeNull()
     expect(nextStepOf(map(['done', null, 'done', 'done', 'done']))).toBeNull()
     expect(nextStepOf(map([null, null, null, null, null]))).toBeNull()
+    expect(nextStepOf(map(['done', 'none', null, null, null]))?.stage).toBe('data')
+  })
+
+  it('前提が不足で戻る段階を読めなければ決めない', () => {
+    const progress = map(['done', 'done', 'none', 'blocked', 'blocked'])
+    progress.data = null
+    progress.model = item('blocked', { back: 'data' })
+    // 戻る段階が選んだ段階より前で読めないので決めない
+    expect(nextStepOf(progress)).toBeNull()
+    const later = map(['done', 'done', 'done', 'blocked', null])
+    later.train = item('blocked', { back: 'infer' })
+    expect(nextStepOf(later)).toBeNull()
+  })
+
+  it('next の detail が空なら段階の短い文か殻の文に戻す', () => {
+    const progress = map(['done', 'none', 'blocked', 'blocked', 'blocked'])
+    progress.data = item('none', { next: { label: '選ぶ', detail: '  ', path: null } })
+    expect(nextStepOf(progress)?.detail).toBe('データの分析の段階はまだ始めていません')
+    progress.data = item('none', {
+      summary: 'データがありません',
+      next: { label: '選ぶ', detail: '', path: null },
+    })
+    expect(nextStepOf(progress)?.detail).toBe('データがありません')
+  })
+})
+
+describe('toProgress', () => {
+  const read = (next: unknown) => toProgress({ state: 'none', summary: '', back: null, next })
+
+  it('形の崩れた next は無いものとして扱う', () => {
+    for (const next of [
+      null,
+      [],
+      ['データを選ぶ'],
+      'データを選ぶ',
+      { label: '   ' },
+      { detail: 'x' },
+    ])
+      expect(read(next)?.next).toBeNull()
+  })
+
+  it('文字でない detail は空にし, 段階の外を指しうる path は null にする', () => {
+    expect(read({ label: '選ぶ', detail: 3, path: '/a' })?.next).toEqual({
+      label: '選ぶ',
+      detail: '',
+      path: '/a',
+    })
+    for (const path of [5, '//evil.com', '/a\\b', '\\\\evil', 'a/b', ''])
+      expect(read({ label: '選ぶ', detail: '', path })?.next?.path).toBeNull()
+  })
+
+  it('知らない back は null にする', () => {
+    expect(toProgress({ state: 'blocked', summary: '', back: 'other' })?.back).toBeNull()
+    expect(toProgress({ state: 'blocked', summary: '', back: 'data' })?.back).toBe('data')
   })
 })

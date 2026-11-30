@@ -606,6 +606,8 @@ describe('殻の画面', () => {
       expect(summary).toBeVisible()
       expect(summary).toHaveTextContent('問題の答えが変わりました')
       expect(summary).toHaveAttribute('title', '問題の答えが変わりました')
+      // 読み上げは名前のリンクの説明だけにし, 見える文は二重に読まない
+      expect(summary).toHaveAttribute('aria-hidden', 'true')
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
@@ -682,7 +684,9 @@ describe('殻の画面', () => {
       mockProblems(projects)
       await renderShell()
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
-      await screen.findByRole('link', { name: /^推論 \(未着手, 次にする段階\)$/ })
+      // 前に読めない段階があるので, 次にする段階と次の 1 手を決めない (誤った案内をしないため)
+      await screen.findByRole('link', { name: /^推論 \(未着手\)$/ })
+      expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
       expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
         'data-state',
@@ -806,10 +810,45 @@ describe('殻の画面', () => {
         expect(window.history.length).toBe(length + 1)
         expect(stage.mounts).toBe(mounts + 1)
         expect(stage.props?.project).toBe('111111111111')
-        // 行き先にいる間はボタンを出さず, 段階の中で移るとまた出す
+        // 行き先にいる間はボタンを出さず, 何をするかを文字で残す. 段階の中で移るとまた出す
         await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
+        expect(bar()).toHaveTextContent('この画面で: 書き出す前処理を決めて書き出します')
         act(() => window.history.pushState(null, '', '/data/y'))
         expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
+        expect(screen.queryByText(/この画面で/)).toBeNull()
+      })
+
+      it('同じ段階の中の行き先へは部品を作り直さず, popstate で部品のルーターに知らせる', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], model: ['blocked', ''], train: ['blocked', ''] })
+        progress.replies['data'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: { label: '書き出す', detail: '前処理を決めます', path: '/x?tab=2' },
+          },
+        }
+        mockProblems(projects)
+        window.history.replaceState(null, '', '/data')
+        await renderShell()
+        const button = await within(
+          await screen.findByRole('region', { name: '次の 1 手' }),
+        ).findByRole('link', { name: '書き出す' })
+        const mounts = stage.mounts
+        const length = window.history.length
+        const pops: string[] = []
+        const listen = () => pops.push(window.location.pathname + window.location.search)
+        window.addEventListener('popstate', listen)
+        fireEvent.click(button)
+        window.removeEventListener('popstate', listen)
+        expect(pops).toEqual(['/data/x?tab=2&project=111111111111'])
+        expect(window.history.length).toBe(length + 1)
+        await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
+        expect(bar()).toHaveTextContent('この画面で: 書き出す')
+        expect(stage.mounts).toBe(mounts)
+        expect(stage.app).toBe('ML-Fathom')
       })
 
       it('path の検索の引数は残し, project の組は二重にせず今の問題にする', async () => {
@@ -865,8 +904,9 @@ describe('殻の画面', () => {
         await renderShell()
         await screen.findByRole('region', { name: '次の 1 手' })
         expect(bar()).toHaveTextContent('問いの答えがまだ足りません')
-        // 問題の設定の段階にいるのでボタンは無い
+        // 問題の設定の段階にいるのでボタンは無く, 殻の既定の「開く」の文も出さない
         expect(within(bar()).queryByRole('link')).toBeNull()
+        expect(screen.queryByText(/この画面で/)).toBeNull()
         // 段階の中を移ってもその段階にいる間は出さない
         act(() => window.history.pushState(null, '', '/problem/problems/111111111111'))
         expect(within(bar()).queryByRole('link')).toBeNull()

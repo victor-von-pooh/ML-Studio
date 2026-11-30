@@ -90,7 +90,26 @@ export const readStage = (): StageKey => resolveLocation(true).stage
 const currentHref = () => `${window.location.pathname}${window.location.search}`
 
 /**
+ * 段階の中の行き先のうち, 組んだ経路が段階の頭の下にあるものだけを返す (外れたら null.
+ * `..` と `%2e%2e` は URL の正規化で段階の外を指すため)
+ *
+ * @param stage - 段階
+ * @param path - 段階の頭からの相対の行き先 (null は段階の頭)
+ * @returns 段階の中の行き先か null
+ */
+export function safeStagePath(stage: StageKey, path: string | null): string | null {
+  if (path === null) return null
+  const base = stageBase(stage)
+  const { pathname } = new URL(`${base}${path}`, window.location.origin)
+  return pathname === base || pathname.startsWith(`${base}/`) ? path : null
+}
+
+/**
  * 段階の頭と段階の中の行き先から, 今の問題を入れた URL を作る
+ *
+ * 行き先の検索の引数は書き方のまま残し, `project` の組だけを今の問題にする (null は外す).
+ * 組んだ経路が段階の頭の下に無いとき (`/../infer`, `/%2e%2e/train` など) は段階の頭にする
+ * (段階の外へ移るリンクを作らないため)
  *
  * @param stage - 段階
  * @param path - 段階の頭からの相対の行き先 (`/` から始まる. null は段階の頭)
@@ -98,8 +117,9 @@ const currentHref = () => `${window.location.pathname}${window.location.search}`
  * @returns 経路と検索の文字列と #
  */
 export function stagePathUrl(stage: StageKey, path: string | null, project: string | null) {
-  if (path === null) return stageUrl(stage, project)
-  const target = new URL(`${stageBase(stage)}${path}`, window.location.origin)
+  const inside = safeStagePath(stage, path)
+  if (inside === null) return stageUrl(stage, project)
+  const target = new URL(`${stageBase(stage)}${inside}`, window.location.origin)
   return `${target.pathname}${searchWithProject(target.search, project)}${target.hash}`
 }
 
@@ -165,7 +185,8 @@ function keepProject(onChange: () => void): () => void {
     }
     window.history[name] = (data: unknown, unused: string, url?: string | URL | null) => {
       write(data, unused, url)
-      onChange()
+      // 部品のルーターが描く途中で履歴を替えても, 殻の状態は描いた後に替える
+      queueMicrotask(onChange)
     }
     return () => {
       window.history[name] = before
@@ -229,8 +250,15 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange] {
     // 作り直す. 段階の中の行き先へは履歴を増やして移る
     const project = projectFromSearch(window.location.search)
     const url = stagePathUrl(next, path, project)
-    if (path === null && stageFromPath(window.location.pathname) === next)
-      original.replaceState(null, '', url)
+    const same = stageFromPath(window.location.pathname) === next
+    if (same && safeStagePath(next, path) !== null) {
+      // 同じ段階の中の行き先へは部品を作り直さず (書きかけを消さないため), 履歴を進めて
+      // popstate で部品のルーターに知らせる. 殻の見張りも同じ段階なので今の場所だけを読み直す
+      original.pushState(null, '', url)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      return
+    }
+    if (path === null && same) original.replaceState(null, '', url)
     else original.pushState(null, '', url)
     setHref(currentHref())
     setState((prev) => ({ stage: next, project, visit: prev.visit + 1 }))

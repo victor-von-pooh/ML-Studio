@@ -42,7 +42,7 @@ const isStagePath = (value: unknown): value is string =>
 
 /** 応答の `next` を読む (ボタンの文が無いなど形が合わなければ null) */
 function toNext(body: unknown): StageNext | null {
-  if (!body || typeof body !== 'object') return null
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
   const { label, detail, path } = body as { label?: unknown; detail?: unknown; path?: unknown }
   if (typeof label !== 'string' || label.trim() === '') return null
   return {
@@ -53,7 +53,7 @@ function toNext(body: unknown): StageNext | null {
 }
 
 /** 応答から状態と文, 戻る段階, 次の 1 手を取り出す (状態の形が合わなければ印を出さない) */
-function toProgress(body: unknown): StageProgress | null {
+export function toProgress(body: unknown): StageProgress | null {
   if (!body || typeof body !== 'object') return null
   const { state, summary, back, next } = body as {
     state?: unknown
@@ -98,6 +98,8 @@ export interface NextStep {
   path: string | null
   /** 段階の並びで「次にする段階」として目立たせるか (未着手, 古い, 前提が不足から選んだとき) */
   marked: boolean
+  /** ボタンの文が段階を開くだけの殻の既定か (段階の `next` の文なら false) */
+  opens: boolean
 }
 
 /** 段階の名前 */
@@ -110,6 +112,10 @@ const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> 
   blocked: (label) => `${label}の段階の前提が足りません`,
 }
 
+/** 理由の 1 行 (段階の短い文. 空なら状態から作る文) */
+const reasonOf = (from: StageKey, progress: StageProgress) =>
+  progress.summary || (DEFAULT_DETAIL[progress.state]?.(labelOf(from)) ?? '')
+
 /**
  * 段階が `next` を返さないときの既定 (「<段階の名前>を開く」と状態の短い文)
  *
@@ -117,23 +123,37 @@ const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> 
  * @param from - 理由の文を取る段階 (前提が不足で戻るときは前提が不足の段階)
  * @param progress - 理由の文を取る段階の進み
  */
-function fallback(key: StageKey, from: StageKey, progress: StageProgress): NextStep {
-  return {
-    stage: key,
-    label: `${labelOf(key)}を開く`,
-    detail: progress.summary || (DEFAULT_DETAIL[progress.state]?.(labelOf(from)) ?? ''),
-    path: null,
-    marked: true,
-  }
-}
+const fallback = (key: StageKey, from: StageKey, progress: StageProgress): NextStep => ({
+  stage: key,
+  label: `${labelOf(key)}を開く`,
+  detail: reasonOf(from, progress),
+  path: null,
+  marked: true,
+  opens: true,
+})
 
-/** 段階の `next` を次の 1 手にする */
-const fromNext = (key: StageKey, next: StageNext, marked: boolean): NextStep => ({
+/**
+ * 段階の `next` を次の 1 手にする (`detail` が空なら理由の文を取る段階の文に戻す)
+ *
+ * @param key - 行き先の段階
+ * @param next - 段階が返した次の 1 手
+ * @param marked - 段階の並びで目立たせるか
+ * @param from - 理由の文を取る段階
+ * @param progress - 理由の文を取る段階の進み
+ */
+const fromNext = (
+  key: StageKey,
+  next: StageNext,
+  marked: boolean,
+  from: StageKey,
+  progress: StageProgress,
+): NextStep => ({
   stage: key,
   label: next.label,
-  detail: next.detail,
+  detail: next.detail.trim() !== '' ? next.detail : reasonOf(from, progress),
   path: next.path,
   marked,
+  opens: false,
 })
 
 /**
@@ -142,16 +162,23 @@ const fromNext = (key: StageKey, next: StageNext, marked: boolean): NextStep => 
  * 段階の並びの順に見て, 最初の未着手, 古い, 前提が不足の段階を採る (前提が不足で戻る段階が
  * あれば戻る段階). その段階の `next` を出し, 無ければ「<段階の名前>を開く」と状態の短い文.
  * 実行中の段階が先にあれば, その段階が動いていると出す. 全て済みか不要なら, 後ろから見て
- * `next` を持つ最初の段階. 読めない段階は飛ばし, 読めない段階があって他に出す物が無いときと,
- * どの段階も読めないときは null (決められないため)
+ * `next` を持つ最初の段階. 選んだ段階より前に読めない段階があるとき (戻る段階を読めない
+ * ときも) と, 全て済みか不要の形で読めない段階があるときは null (読めない段階が本当は
+ * 次にすることかもしれず, 誤った案内をしないため)
  *
  * @param progress - 段階ごとの進み
  * @returns 次の 1 手 (決められなければ null)
  */
 export function nextStepOf(progress: ProgressMap): NextStep | null {
+  let unknown = false
   for (const stage of STAGES) {
     const item = progress[stage.key]
-    if (item === null) continue
+    if (!item) {
+      unknown = true
+      continue
+    }
+    const todo = ['running', 'none', 'stale', 'blocked'].includes(item.state)
+    if (todo && unknown) return null
     if (item.state === 'running')
       return {
         stage: stage.key,
@@ -159,26 +186,38 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
         detail: `${stage.label}が動いています${item.summary ? `. ${item.summary}` : ''}`,
         path: null,
         marked: false,
+        opens: true,
       }
-    if (item.state === 'none' || item.state === 'stale') {
-      return item.next ? fromNext(stage.key, item.next, true) : fallback(stage.key, stage.key, item)
-    }
+    if (item.state === 'none' || item.state === 'stale')
+      return item.next
+        ? fromNext(stage.key, item.next, true, stage.key, item)
+        : fallback(stage.key, stage.key, item)
     if (item.state === 'blocked') {
-      const back = item.back !== null ? progress[item.back] : null
-      if (item.back !== null && back?.next) return fromNext(item.back, back.next, true)
+      if (item.back === null)
+        return item.next
+          ? fromNext(stage.key, item.next, true, stage.key, item)
+          : fallback(stage.key, stage.key, item)
+      const back = progress[item.back]
+      if (!back) return null
       // 戻る段階の `next` が無ければ, 戻る段階を開く. 理由は足りない物を書いた前提が不足の段階の文
-      if (item.back !== null) return fallback(item.back, stage.key, item)
-      return item.next ? fromNext(stage.key, item.next, true) : fallback(stage.key, stage.key, item)
+      return back.next
+        ? fromNext(item.back, back.next, true, stage.key, item)
+        : fallback(item.back, stage.key, item)
     }
   }
+  if (unknown) return null
   for (const stage of [...STAGES].reverse()) {
-    const next = progress[stage.key]?.next
-    if (next) return fromNext(stage.key, next, false)
+    const item = progress[stage.key]
+    if (item?.next) return fromNext(stage.key, item.next, false, stage.key, item)
   }
-  const all = STAGES.every((stage) => progress[stage.key] !== null)
-  return all
-    ? { stage: null, label: '', detail: '全ての段階が済みました', path: null, marked: false }
-    : null
+  return {
+    stage: null,
+    label: '',
+    detail: '全ての段階が済みました',
+    path: null,
+    marked: false,
+    opens: true,
+  }
 }
 
 /**
