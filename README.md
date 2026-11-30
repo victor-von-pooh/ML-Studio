@@ -8,8 +8,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 見本の「解約の引き止め」に手元の表を入れ, 行と列の数とデータの確かめが出る"></td>
-    <td width="50%"><img src="docs/images/data.png" alt="データの分析: 殻で選んだ問題から始め, 表の概要と気付き (ID らしい列) が出る"></td>
+    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 見本の「解約の引き止め」に手元の表を入れ, 行と列の数とデータの確認が出る"></td>
+    <td width="50%"><img src="docs/images/data.png" alt="データの分析: ML-Studio で選んだ問題から始め, 表の概要と気付き (ID らしい列) が出る"></td>
   </tr>
   <tr>
     <td><b>問題の設定</b>. 見本か新しく作った問題の問いに答え, 手元のデータを入れて学習のプロジェクトを書き出す</td>
@@ -33,16 +33,16 @@
   </tr>
 </table>
 
-画面の例は ML-Pathfinder の見本「解約の引き止め」に作り物の 80 行の会員の表を入れ, [操作ガイド](docs/GUIDE.md)の順に 5 つの段階を通したもの. 置き場は既定で, 書き出し先はホームの下 (`~`) で示している.
+画面の例は ML-Pathfinder の見本「解約の引き止め」に作り物の 80 行の会員の表を入れ, [操作ガイド](docs/GUIDE.md)の順に 5 つの段階を通したもの. 保存場所は既定で, 書き出し先はホームの下 (`~`) で示している.
 
 ## できること
 
 - **1 つのコマンドと 1 つのポート**: 5 つの段階の画面と API を 1 つのアプリに載せ, `make serve` で起動して 1 つの URL で開く. 段階の画面はその段階を初めて開くときに読む
 - **段階の並び**: 上の帯の「問題の設定 → データの分析 → モデルの作成・選定 → 学習・評価 → 推論」をいつでも押して段階を移る. 前の段階に戻って直せ, 今の段階を押し直すと段階の最初の画面に戻る. ブラウザの戻ると進むも使える
 - **問題の欄**: 問題を 1 つ選ぶと, 全ての段階がその問題を開く (データの分析はその問題から始め, モデルの作成・選定は記録したデータセットと保存先を入れ, 学習・評価は記録した学習のプロジェクトを出し, 推論はその実験だけを並べる). 問題の設定の段階で問題を作るか開くと, 欄もそれに替わる. 再読み込みしても選びは残る
-- **段階の受け渡し**: 問題に記録した場所から, データセット, モデルの定義, 学習の実験, 推論の一式を次の段階が読む. 値やファイルを段階の間で手で写さない
-- **書きかけの下書き**: 保存していない書きかけ (モデルの定義, 学習の起動の書き換えなど) は, 段階を移るときと欄の問題を替えるときに下書きに残り, 戻ると下書きから戻せる
-- **単独と同じ置き場**: 各段階は各アプリを単独で起動したときと同じ置き場を開くので, 単独で作ったものを殻で, 殻で作ったものを単独で開ける
+- **段階の受け渡し**: 問題に記録した場所から, データセット, モデルの定義, 学習の実験, 推論の一式を次の段階が読む. 値やファイルを段階の間で手でコピーしない
+- **作成途中の下書き**: 保存していない途中の変更 (モデルの定義, 学習の起動の書き換えなど) は, 段階を移るときと欄の問題を替えるときに下書きに残り, 戻ると下書きから戻せる
+- **単独と同じ保存場所**: 各段階は各アプリを単独で起動したときと同じ保存場所を開くので, 単独で作ったものを ML-Studio で, ML-Studio で作ったものを単独で開ける
 - ライトとダークの表示 (上の帯で切り替え, 全ての段階に効く)
 
 ## 使い方
@@ -51,7 +51,7 @@
 
 - [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python は uv が用意する. 3.10 以上)
 - Node.js 24 以上と [pnpm](https://pnpm.io/) 11 系 (`frontend/package.json` の `packageManager` の版. `corepack enable` で入る. `corepack enable` が使えない環境 (corepack が付かない版の Node.js や, 別の道具で入れた Node.js) では `npm install -g pnpm@11` などで入れる)
-- git (submodule を取り出す), python3 (`make doctor` と `make serve` の前の確かめに使う. macOS と多くの Linux に付いている)
+- git (submodule を取り出す), python3 (`make doctor` と `make serve` の前の確認に使う. macOS と多くの Linux に付いている)
 
 macOS では [Homebrew](https://brew.sh/) で入れる.
 
@@ -63,14 +63,14 @@ export PATH="$(brew --prefix node@24)/bin:$PATH"                    # 今の端�
 corepack enable   # pnpm. 使えなければ npm install -g pnpm@11
 ```
 
-入っているかは `make doctor` で確かめられる. uv, Node.js, pnpm, git の版と, ポート (既定 8760) が空いているかを見て, 足りない物は入れ方を 1 行で出して止まる. `make setup` は最初に道具の確かめを, `make serve` は最初にポートの確かめを行う.
+入っているかは `make doctor` で確認できる. uv, Node.js, pnpm, git の版と, ポート (既定 8760) が空いているかを見て, 足りない物は入れ方を 1 行で出して止まる. `make setup` は最初に道具の確認を, `make serve` は最初にポートの確認を行う.
 
 ### 導入と起動
 
 ```bash
 git clone --recursive https://github.com/victor-von-pooh/ML-Studio.git
 cd ML-Studio
-make doctor  # 道具とポートの確かめ (省いてもよい. make setup は道具を, make serve はポートを確かめる)
+make doctor  # 道具とポートの確認 (省いてもよい. make setup は道具を, make serve はポートを確認する)
 make setup   # submodule, Python と Node.js の依存 (外部のライブラリの部品も使うなら make setup EXTRAS="timm")
 make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブラウザで画面を開く (Ctrl+C で止める)
 ```
@@ -83,7 +83,7 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 #### 初めて試す
 
-問題の設定の段階の一覧の「見本を開く」から, 試したい見本を押す. 殻が見本の手元のデータを作り, データが入った状態で見本が開く (上の帯の下の「次の 1 手」が次にすることを出す).
+問題の設定の段階の一覧の「見本を開く」から, 試したい見本を押す. ML-Studio が見本の手元のデータを作り, データが入った状態で見本が開く (上の帯の下の「次の 1 手」が次にすることを出す).
 
 | 見本 | 型 | 入るデータ |
 | --- | --- | --- |
@@ -95,11 +95,11 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 - 図形の写真の仕分け: データの分析で中身の手順を作ってから書き出し, モデルの作成・選定では例 `cnn_classifier` を開く. 5 つの段階の操作は[操作ガイド](docs/GUIDE.md#10-別の見本を通す-図形の写真の仕分けとクーポンを配る相手)の 10 章. 推論では `shapes` をもう一度選べる
 - クーポンを配る相手: モデルの作成・選定では例 `tabular_uplift` を開く. 5 つの段階の操作は[操作ガイド](docs/GUIDE.md#10-別の見本を通す-図形の写真の仕分けとクーポンを配る相手)の 10 章. 推論では `coupons/coupons_trial.csv` を選ぶ
 
-見本のデータの置き場は `~/.ml-studio/samples/` (環境変数 `ML_STUDIO_HOME` を決めればその下の `samples/`). 置き場には印のファイル `.ml-studio-samples` を置き, 印の無い場所に `churn.csv`, `shapes`, `coupons` があれば (自分のデータを守るため) 作らずに, 見本を開いた画面に理由を出す. 印のある場所は作り直す (`shapes/` の中は見本の画像 `00.png` から `19.png` だけを作り直す). 端末で先に作るときは `make samples` (`make samples DIR=~/data/samples` のように場所を指せる. 作った場所は端末に出る).
+見本のデータの保存場所は `~/.ml-studio/samples/` (環境変数 `ML_STUDIO_HOME` を決めればその下の `samples/`). 保存場所には目印のファイル `.ml-studio-samples` を置き, 目印の無い場所に `churn.csv`, `shapes`, `coupons` があれば (自分のデータを守るため) 作らずに, 見本を開いた画面に理由を出す. 目印のある場所は作り直す (`shapes/` の中は見本の画像 `00.png` から `19.png` だけを作り直す). 端末で先に作るときは `make samples` (`make samples DIR=~/data/samples` のように場所を指せる. 作った場所は端末に出る).
 
-#### 置き場
+#### 保存場所
 
-各段階は各アプリを単独で起動したときと同じ置き場を開く. 環境変数を設定すればその場所, 無ければホームの下の既定の場所. 問題は問題の設定の段階の置き場に置き, 他の 4 つの段階も同じ置き場の問題を読む.
+各段階は各アプリを単独で起動したときと同じ保存場所を開く. 環境変数を設定すればその場所, 無ければホームの下の既定の場所. 問題は問題の設定の段階の保存場所に置き, 他の 4 つの段階も同じ保存場所の問題を読む.
 
 | 段階 | アプリ | 既定の場所 | 環境変数 | 置くもの |
 | --- | --- | --- | --- | --- |
@@ -109,24 +109,24 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 | 学習・評価 | ML-Dashboard | `~/.ml-dashboard/` | `ML_DASHBOARD_HOME` | 登録した学習のプロジェクト, 学習のジョブの記録 |
 | 推論 | ML-Provide | `~/.ml-provide/` | `ML_PROVIDE_HOME` | 登録した推論の一式, 推論の結果 |
 
-普段の置き場を使わずに試す場合は, 5 つの環境変数を別の場所にして起動する (例は[操作ガイド](docs/GUIDE.md#1-起動する)の「置き場」).
+普段の保存場所を使わずに試す場合は, 5 つの環境変数を別の場所にして起動する (例は[操作ガイド](docs/GUIDE.md#1-起動する)の「保存場所」).
 
 #### 外部のライブラリの部品
 
-モデルの作成・選定の段階では, 外部のライブラリのうち既定で殻の環境に入っているのは torchvision だけなので, 使える外部のライブラリの部品はおおむね torchvision のものに限る. 入っていないライブラリ (huggingface, timm など) は, よく使う部品だけが部品の一覧に薄く載り, 置けず, 理由 (そのライブラリが入っていないことと入れ方) が出る. ライブラリを入れると, そのライブラリの部品が全て一覧に載る. 他のライブラリの部品を使う場合は, `make setup EXTRAS="timm einops"` のように ML-CreateArchitecture の extra を空白で区切って選ぶ.
+モデルの作成・選定の段階では, 外部のライブラリのうち既定で ML-Studio の環境に入っているのは torchvision だけなので, 使える外部のライブラリの部品はおおむね torchvision のものに限る. 入っていないライブラリ (huggingface, timm など) は, よく使う部品だけが部品の一覧に薄く載り, 置けず, 理由 (そのライブラリが入っていないことと入れ方) が出る. ライブラリを入れると, そのライブラリの部品が全て一覧に載る. 他のライブラリの部品を使う場合は, `make setup EXTRAS="timm einops"` のように ML-CreateArchitecture の extra を空白で区切って選ぶ.
 
-- 選べる名前は `make extras-list` で出る. `project` は殻に既に入っているので, 書いても書かなくてもよい (一覧の理由に出る ML-CreateArchitecture を単独で起動したときの入れ方 `make setup EXTRAS="project …"` をそのまま使える)
+- 選べる名前は `make extras-list` で出る. `project` は ML-Studio に既に入っているので, 書いても書かなくてもよい (一覧の理由に出る ML-CreateArchitecture を単独で起動したときの入れ方 `make setup EXTRAS="project …"` をそのまま使える)
 - `make setup` は選んだ extra だけにし直し, `make extras EXTRAS="timm"` は前に足した extra を残して足す. どちらも入っている依存の版は変えない
 - `make setup` を `EXTRAS` 無しで実行すると既定に戻る
 - Linux では torchaudio の部品は足しても使えない
 
 #### 学習の環境
 
-学習・評価の段階の学習は登録した学習のプロジェクトの仮想環境 (プロジェクトか, それを含むリポジトリの `.venv` か `venv`. 登録するときに Python を選べ, 無ければ殻の Python) で別のプロセスとして動く.
+学習・評価の段階の学習は登録した学習のプロジェクトの仮想環境 (プロジェクトか, それを含むリポジトリの `.venv` か `venv`. 登録するときに Python を選べ, 無ければ ML-Studio の Python) で別のプロセスとして動く.
 
 #### 自作の部品と手順
 
-自作の部品と手順は, 各アプリの起動の設定の環境変数で読み込む (モデルの作成・選定の段階は `ML_CREATEARCHITECTURE_MODULES`, 推論の段階は部品を `ML_PROVIDE_UNITS`, 繰り返しの手順を `ML_PROVIDE_PROCEDURES`. どれもモジュールの名前を `,` で区切る). 自作の部品は 2 つの段階で 1 つの登録簿を共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, 殻は `起動できません: ...` の理由を出して終わる.
+自作の部品と手順は, 各アプリの起動の設定の環境変数で読み込む (モデルの作成・選定の段階は `ML_CREATEARCHITECTURE_MODULES`, 推論の段階は部品を `ML_PROVIDE_UNITS`, 繰り返しの手順を `ML_PROVIDE_PROCEDURES`. どれもモジュールの名前を `,` で区切る). 自作の部品は 2 つの段階で 1 つの登録簿を共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, ML-Studio は `起動できません: ...` の理由を出して終わる.
 
 #### スマホとつなぐ
 
@@ -136,11 +136,11 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
 ```
 
-起動すると端末に QR コードと, 同じ中身の行 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出る. 今のスマホ用の API は殻とつながったかを確かめる `GET /api/mobile/v1/info` だけ. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, 起動ごとに変わる (変えたくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
+起動すると端末に QR コードと, 同じ中身の行 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出る. 今のスマホ用の API は ML-Studio とつながったかを確認する `GET /api/mobile/v1/info` だけ. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, 起動ごとに変わる (変えたくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
 
 ## 文書
 
-- [操作ガイド](docs/GUIDE.md): 画面の順の操作ガイド (殻の使い方と, 見本で 5 つの段階を通す流れ). 各段階の細かい操作は各アプリの操作ガイドを指す. 最後の章が「困ったとき」
+- [操作ガイド](docs/GUIDE.md): 画面の順の操作ガイド (ML-Studio の使い方と, 見本で 5 つの段階を通す流れ). 各段階の細かい操作は各アプリの操作ガイドを指す. 最後の章が「困ったとき」
 - [設計](docs/DESIGN.md): 今の設計と決まり (各アプリとの約束, 画面, API, 置き場, 安全)
 - [TODO](TODO.md): まだやっていないこと (優先度の順)
 
@@ -149,15 +149,15 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 ```bash
 make dev     # API と画面の開発用のサーバー (開く URL を出す)
 make check   # lint, 型検査, テスト
-cd frontend && pnpm e2e   # 殻の通しのテスト
+cd frontend && pnpm e2e   # ML-Studio の通しのテスト
 ```
 
 `make dev` の画面のサーバーは `/api` を Host を変えずに転送する (`frontend/vite.config.ts` の `changeOrigin: false`). バックエンドは Origin と Host が違う書き込みを断るので, Host を転送先に変えると画面からの書き込みが全て 403 になる.
 
 | ディレクトリ | 内容 |
 | --- | --- |
-| `backend/` | 殻の API (Python, FastAPI). 確かめと画面の配信を持ち, 各段階の API を載せる |
-| `frontend/` | 殻の画面 (TypeScript, React, Vite). 上の帯と, 各段階の画面の根の部品を載せる |
+| `backend/` | ML-Studio の API (Python, FastAPI). トークンの確認と画面の配信を持ち, 各段階の API を載せる |
+| `frontend/` | ML-Studio の画面 (TypeScript, React, Vite). 上の帯と, 各段階の画面の根の部品を載せる |
 | `ML-Pathfinder/` | 問題の設定の段階のアプリ (submodule) |
 | `ML-Fathom/` | データの分析の段階のアプリ (submodule) |
 | `ML-CreateArchitecture/` | モデルの作成・選定の段階のアプリ (submodule) |

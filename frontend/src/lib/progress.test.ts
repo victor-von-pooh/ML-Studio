@@ -84,7 +84,7 @@ describe('nextStepOf', () => {
       'データの分析の段階はまだ始めていません',
     )
     expect(nextStepOf(map(['done', 'stale', 'done', 'done', 'done']))?.detail).toBe(
-      'データの分析の段階の物が前の段階より古くなっています',
+      'データの分析の段階の成果物が前の段階より古くなっています',
     )
   })
 

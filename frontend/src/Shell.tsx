@@ -225,7 +225,7 @@ function StageNav({
           )
         })}
       </ol>
-      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進みが出ます</p>}
+      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進み具合が出ます</p>}
     </nav>
   )
 }
