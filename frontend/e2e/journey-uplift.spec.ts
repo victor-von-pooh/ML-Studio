@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
+import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 効果を見積もる (見本「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
@@ -43,6 +44,10 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
+  // 開いた問題の名前 (やり直しなどで同じ見本が先に開かれていると「 (2)」などが付く)
+  const sample = 'クーポンを配る相手 (効果の見積もり)'
+  const name = await problemName(page, opened)
+  expect(name).toMatch(new RegExp(`^${escapeRegExp(sample)}( \\(\\d+\\))?$`))
   await page
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
@@ -119,7 +124,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
 
   // 3. モデルの作成・選定: 効果の雛形 (tabular_uplift) を開き, 「入力と出力を作る」で作って
   // 「この場所に保存」で保存する
-  await expect(page.locator('.react-flow')).toBeVisible()
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
   await page.getByRole('button', { name: '開く', exact: true }).click()
   await page.getByRole('button', { name: 'tabular_uplift', exact: true }).click()
   await expect(page.locator('[data-id="treated2"]')).toBeVisible()
@@ -155,6 +160,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
     `記録したプロジェクト: ${projectDir}`,
+    STAGE_SHOWN,
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/, { timeout: 30_000 })
@@ -179,7 +185,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await experiments
-    .getByRole('button', { name: /^クーポンを配る相手 \(効果の見積もり\) \(.+\) を登録$/ })
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`) })
     .click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   // 効果の一式は問題を使わない (配る数の上限は一式が持つ) ので, 問題へはつながない
