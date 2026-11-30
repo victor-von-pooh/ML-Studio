@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   FIRST_STAGE,
   PROJECT_ID_PATTERN,
+  PROJECT_PARAM,
   projectFromSearch,
   rawProjectFromSearch,
   searchWithProject,
@@ -21,7 +22,12 @@ export interface StageLocation {
   project: string | null
   /** 根の部品の key (段階を移るか, 同じ段階を押し直すたびに替わる) */
   key: string
+  /** 今の経路と検索の文字列 (段階の中の移動でも替わる. 次の 1 手のボタンを出すかに使う) */
+  href: string
 }
+
+/** 段階を移る関数 (`path` は段階の頭からの相対の行き先. 省くか null なら段階の頭) */
+export type StageGo = (stage: StageKey, path?: string | null) => void
 
 /** 問題を替える関数 (`push` は履歴を増やす. `replace` は今の履歴を置き換える) */
 export type ProjectChange = (project: string | null, mode: 'push' | 'replace') => void
@@ -80,15 +86,57 @@ export function resolveLocation(
 /** 今の URL から段階を選ぶ (合わない経路は最初の段階の頭に置き換える) */
 export const readStage = (): StageKey => resolveLocation(true).stage
 
+/** 今の経路と検索の文字列 */
+const currentHref = () => `${window.location.pathname}${window.location.search}`
+
+/**
+ * 段階の頭と段階の中の行き先から, 今の問題を入れた URL を作る
+ *
+ * @param stage - 段階
+ * @param path - 段階の頭からの相対の行き先 (`/` から始まる. null は段階の頭)
+ * @param project - 入れる問題 (null は入れない)
+ * @returns 経路と検索の文字列と #
+ */
+export function stagePathUrl(stage: StageKey, path: string | null, project: string | null) {
+  if (path === null) return stageUrl(stage, project)
+  const target = new URL(`${stageBase(stage)}${path}`, window.location.origin)
+  return `${target.pathname}${searchWithProject(target.search, project)}${target.hash}`
+}
+
+/** 検索の文字列の組を, `project` を除いて並べ替えた形 (書き順の違いを同じに扱うため) */
+function searchKey(search: string): string {
+  const params = new URLSearchParams(search)
+  params.delete(PROJECT_PARAM)
+  params.sort()
+  return params.toString()
+}
+
+/**
+ * 今の場所 (`href`) が段階の中の行き先と同じか (問題の引数と経路の末尾の `/` は見ない)
+ *
+ * @param href - 今の経路と検索の文字列
+ * @param stage - 行き先の段階
+ * @param path - 段階の頭からの相対の行き先 (null は段階の頭)
+ */
+export function isSamePlace(href: string, stage: StageKey, path: string | null): boolean {
+  const here = new URL(href, window.location.origin)
+  const there = new URL(stagePathUrl(stage, path, null), window.location.origin)
+  const trim = (pathname: string) => pathname.replace(/\/+$/, '')
+  return (
+    trim(here.pathname) === trim(there.pathname) &&
+    searchKey(here.search) === searchKey(there.search)
+  )
+}
+
 /**
  * 段階の中の移動 (部品のルーターの `pushState` と `replaceState`) が検索の引数を落としても,
- * 今の URL の問題を引き継ぐように履歴を包む. 戻した後の関数を返す
+ * 今の URL の問題を引き継ぐように履歴を包む. 移った後に `onChange` を呼ぶ. 戻した後の関数を返す
  */
-function keepProject(): () => void {
+function keepProject(onChange: () => void): () => void {
   const wrap = (name: 'pushState' | 'replaceState') => {
     // 包む前の値を覚え, 外すときにその値へ戻す (二重に包まない)
     const before = window.history[name]
-    window.history[name] = (data: unknown, unused: string, url?: string | URL | null) => {
+    const write = (data: unknown, unused: string, url?: string | URL | null) => {
       if (url === undefined || url === null) {
         before.call(window.history, data, unused, url)
         return
@@ -115,6 +163,10 @@ function keepProject(): () => void {
       // 足さない移動 (別の origin, 段階の頭以外, 問題を持つ移動) は渡された URL のまま
       before.call(window.history, data, unused, url)
     }
+    window.history[name] = (data: unknown, unused: string, url?: string | URL | null) => {
+      write(data, unused, url)
+      onChange()
+    }
     return () => {
       window.history[name] = before
     }
@@ -134,11 +186,13 @@ function keepProject(): () => void {
  * 間の戻ると進みでは部品を作り直さず, `project` の props だけを替える. 選んだ問題は
  * `localStorage` にも残す (URL に問題が無いときの既定)
  */
-export function useStageLocation(): [StageLocation, (stage: StageKey) => void, ProjectChange] {
+export function useStageLocation(): [StageLocation, StageGo, ProjectChange] {
   const [state, setState] = useState(() => {
     const { stage, project } = resolveLocation(true)
     return { stage, project, visit: 0 }
   })
+  // 段階の中の移動でも替わる今の場所 (同じ値なら描き直さない)
+  const [href, setHref] = useState(currentHref)
 
   // 戻ると進むで読むための今の選び
   const latest = useRef(state.project)
@@ -147,9 +201,10 @@ export function useStageLocation(): [StageLocation, (stage: StageKey) => void, P
   }, [state.project])
 
   useEffect(() => {
-    const restore = keepProject()
+    const restore = keepProject(() => setHref(currentHref()))
     const onPopState = () => {
       const { stage, project, replaced } = resolveLocation(false, latest.current)
+      setHref(currentHref())
       setState((prev) => {
         if (prev.stage !== stage) return { stage, project, visit: prev.visit + 1 }
         // 段階の頭を置き換えたときは, 部品のルーターが置き換えの前の経路を読んでいるので作り直す
@@ -169,12 +224,15 @@ export function useStageLocation(): [StageLocation, (stage: StageKey) => void, P
     writeStorage(PROJECT_KEY, state.project)
   }, [state.project])
 
-  const go = useCallback((next: StageKey) => {
-    // 問題は今の URL から引き継ぐ. 同じ段階を押し直したときは履歴を増やさず, 段階の頭から作り直す
+  const go = useCallback<StageGo>((next, path = null) => {
+    // 問題は今の URL から引き継ぐ. 同じ段階の頭を押し直したときは履歴を増やさず, 段階の頭から
+    // 作り直す. 段階の中の行き先へは履歴を増やして移る
     const project = projectFromSearch(window.location.search)
-    const url = stageUrl(next, project)
-    if (stageFromPath(window.location.pathname) === next) original.replaceState(null, '', url)
+    const url = stagePathUrl(next, path, project)
+    if (path === null && stageFromPath(window.location.pathname) === next)
+      original.replaceState(null, '', url)
     else original.pushState(null, '', url)
+    setHref(currentHref())
     setState((prev) => ({ stage: next, project, visit: prev.visit + 1 }))
   }, [])
 
@@ -182,11 +240,12 @@ export function useStageLocation(): [StageLocation, (stage: StageKey) => void, P
     if (projectFromSearch(window.location.search) === next) return
     // 段階の中の経路は残し, 部品は作り直さない (部品が `project` の props の変化で追う)
     original[mode === 'push' ? 'pushState' : 'replaceState'](null, '', currentWith(next))
+    setHref(currentHref())
     setState((prev) => ({ ...prev, project: next }))
   }, [])
 
   return [
-    { stage: state.stage, project: state.project, key: `${state.stage}:${state.visit}` },
+    { stage: state.stage, project: state.project, key: `${state.stage}:${state.visit}`, href },
     go,
     changeProject,
   ]

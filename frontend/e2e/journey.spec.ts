@@ -604,7 +604,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     await dialog.getByRole('button', { name: '閉じる' }).click()
   }
   await saveModel(true)
-  await expectMarks(page, ['done', 'done', 'done', 'stale', 'done'], null)
+  await expectMarks(page, ['done', 'done', 'done', 'stale', 'done'], '学習・評価')
   await saveModel(false)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
@@ -619,7 +619,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const pain = page.getByRole('textbox', { name: '何に困っていますか' })
   await pain.fill('会員が減っている (言い換え)')
   await pain.blur()
-  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], null)
+  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
 
   // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
   // 古いと出る. データの分析の段階は書き出し直した答えの版で「済み」に戻る
@@ -638,7 +638,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
   expect(confirmed).toHaveLength(4)
-  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], null)
+  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], '問題の設定')
 
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだ一式だけを今の問題と比べる (登録のときにつないである. つないだだけでは
@@ -661,7 +661,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
   // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「済み」
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
     .getByRole('group', { name: '予測の時点で分かっている列はどれですか' })
@@ -669,11 +669,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(known).toBeChecked()
   await known.click()
   await expect(known).not.toBeChecked()
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], null)
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^5\b/ }).click()
   await answers.getByRole('button', { name: 'plan', exact: true }).click()
   await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'stale'], null)
+  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'stale'], '問題の設定')
 
   expect(errors).toEqual([])
 })
