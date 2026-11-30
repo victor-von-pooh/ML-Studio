@@ -7,6 +7,7 @@ import {
   proceedToStage,
   register,
   registerButton,
+  showConclusion,
   STAGE_SHOWN,
   UNKNOWN_VERDICT,
   verdictCard,
@@ -367,6 +368,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     page.getByText(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
+  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  await showConclusion(page)
   // 予測の値と意思決定の表示 (画面に出る結論): テスト用の分割の 12 行が全て予測され, クラスごとの
   // 件数の結論 (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件も
   // ありうる), 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は

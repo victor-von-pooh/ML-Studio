@@ -91,3 +91,19 @@ export async function register(dialog: Locator, button: Locator): Promise<string
   await button.click()
   return label.replace(/ を(登録|承知の上で登録する)$/, '')
 }
+
+/**
+ * 推論の結果の画面で結論を出す. 判定が赤の実験から作った一式の結果は, 結論の代わりに「結論は
+ * まだ出していません」の札に判定と「承知の上で結論を見る」を出す. 判定の中身に頼らないよう,
+ * 結果の画面 (見出しの CSV) が出た後にその札があれば, 札の赤の判定の見出しを確かめてから押す
+ */
+export async function showConclusion(page: Page) {
+  // 見出しと札は同じ結果の応答から一緒に描くので, 見出しが出た後なら札の有無が決まっている
+  await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(STAGE_SHOWN)
+  const held = page.getByRole('region', { name: '結論はまだ出していません', exact: true })
+  if (await held.isVisible()) {
+    await expect(held.getByText(RED_VERDICT, { exact: true })).toBeVisible()
+    await held.getByRole('button', { name: '承知の上で結論を見る', exact: true }).click()
+    await expect(held).toHaveCount(0)
+  }
+}
