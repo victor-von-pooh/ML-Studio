@@ -595,11 +595,19 @@ describe('殻の画面', () => {
       await renderShell()
       const link = (name: RegExp) => screen.findByRole('link', { name })
       expect(await link(/^問題の設定 \(済み\)$/)).toBeInTheDocument()
-      const data = await link(/^データの分析 \(古い\)$/)
+      // 最初の古い段階が次にする段階 (未着手の推論より前)
+      const data = await link(/^データの分析 \(古い, 次にする段階\)$/)
       expect(data).toHaveAccessibleDescription('問題の答えが変わりました')
       expect(await link(/^モデルの作成・選定 \(前提が不足\)$/)).toBeInTheDocument()
       expect(await link(/^学習・評価 \(実行中\)$/)).toBeInTheDocument()
-      expect(await link(/^推論 \(未着手, 次にする段階\)$/)).toBeInTheDocument()
+      expect(await link(/^推論 \(未着手\)$/)).toBeInTheDocument()
+      // 状態の短い文は見える文字で出し, 全文を title に持つ
+      const summary = screen.getByTestId('stage-summary-data')
+      expect(summary).toBeVisible()
+      expect(summary).toHaveTextContent('問題の答えが変わりました')
+      expect(summary).toHaveAttribute('title', '問題の答えが変わりました')
+      // 読み上げは名前のリンクの説明だけにし, 見える文は二重に読まない
+      expect(summary).toHaveAttribute('aria-hidden', 'true')
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
@@ -676,7 +684,9 @@ describe('殻の画面', () => {
       mockProblems(projects)
       await renderShell()
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
-      await screen.findByRole('link', { name: /^推論 \(未着手, 次にする段階\)$/ })
+      // 前に読めない段階があるので, 次にする段階と次の 1 手を決めない (誤った案内をしないため)
+      await screen.findByRole('link', { name: /^推論 \(未着手\)$/ })
+      expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
       expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
         'data-state',
@@ -700,13 +710,15 @@ describe('殻の画面', () => {
       // 保留の間に問題 B を選ぶと, B の進みが出る
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
-      await screen.findByRole('link', { name: /^問題の設定 \(古い\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(古い, 次にする段階\)$/ })
       // 問題 A の応答を解放しても, A の印 (済み) は出ない
       await act(async () => {
         release()
         await progress.hold['111111111111']
       })
-      expect(screen.getByRole('link', { name: /^問題の設定 \(古い\)$/ })).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: /^問題の設定 \(古い, 次にする段階\)$/ }),
+      ).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: /\(済み\)/ })).toBeNull()
     })
 
@@ -727,7 +739,7 @@ describe('殻の画面', () => {
 
       progress.replies['data'] = { status: 200, body: { state: 'stale', summary: '' } }
       act(() => stage.props?.onProgressChange?.())
-      await screen.findByRole('link', { name: /^データの分析 \(古い\)$/ })
+      await screen.findByRole('link', { name: /^データの分析 \(古い, 次にする段階\)$/ })
       expect(progress.urls).toHaveLength(15)
     })
 
@@ -752,7 +764,11 @@ describe('殻の画面', () => {
       await waitFor(() => expect(stage.props?.nextStage).toBe('infer'))
 
       // 推論の段階は後ろが無いので null
-      fireEvent.click(screen.getByRole('link', { name: /^推論/ }))
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+          name: /^推論/,
+        }),
+      )
       await waitForStage('ML-Provide')
       expect(stage.props?.nextStage).toBeNull()
     })
@@ -761,6 +777,196 @@ describe('殻の画面', () => {
       mockProblems(projects)
       await renderShell()
       expect(stage.props?.nextStage).toBe('data')
+    })
+
+    describe('次の 1 手', () => {
+      /** 次の 1 手の帯 */
+      const bar = () => screen.getByRole('region', { name: '次の 1 手' })
+
+      it('段階の next を出し, ボタンで段階の中の行き先へ問題を保って移る', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], model: ['blocked', ''], train: ['blocked', ''] })
+        progress.replies['data'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: 'データセットがまだありません',
+            back: null,
+            next: { label: '書き出す', detail: '前処理を決めて書き出します', path: '/x?tab=2' },
+          },
+        }
+        mockProblems(projects)
+        await renderShell()
+        await screen.findByRole('region', { name: '次の 1 手' })
+        expect(bar()).toHaveTextContent('前処理を決めて書き出します')
+        const button = within(bar()).getByRole('link', { name: '書き出す' })
+        expect(button).toHaveAttribute('href', '/data/x?tab=2&project=111111111111')
+        const mounts = stage.mounts
+        const length = window.history.length
+        fireEvent.click(button)
+        await waitForStage('ML-Fathom')
+        expect(window.location.pathname).toBe('/data/x')
+        expect(window.location.search).toBe('?tab=2&project=111111111111')
+        expect(window.history.length).toBe(length + 1)
+        expect(stage.mounts).toBe(mounts + 1)
+        expect(stage.props?.project).toBe('111111111111')
+        // 行き先にいる間はボタンを出さず, 何をするかを文字で残す. 段階の中で移るとまた出す
+        await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
+        expect(bar()).toHaveTextContent('この画面で: 書き出す前処理を決めて書き出します')
+        act(() => window.history.pushState(null, '', '/data/y'))
+        expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
+        expect(screen.queryByText(/この画面で/)).toBeNull()
+      })
+
+      it('同じ段階の中の行き先へは部品を作り直さず, popstate で部品のルーターに知らせる', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], model: ['blocked', ''], train: ['blocked', ''] })
+        progress.replies['data'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: { label: '書き出す', detail: '前処理を決めます', path: '/x?tab=2' },
+          },
+        }
+        mockProblems(projects)
+        window.history.replaceState(null, '', '/data')
+        await renderShell()
+        const button = await within(
+          await screen.findByRole('region', { name: '次の 1 手' }),
+        ).findByRole('link', { name: '書き出す' })
+        const mounts = stage.mounts
+        const length = window.history.length
+        const pops: string[] = []
+        const listen = () => pops.push(window.location.pathname + window.location.search)
+        window.addEventListener('popstate', listen)
+        fireEvent.click(button)
+        window.removeEventListener('popstate', listen)
+        expect(pops).toEqual(['/data/x?tab=2&project=111111111111'])
+        expect(window.history.length).toBe(length + 1)
+        await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
+        expect(bar()).toHaveTextContent('この画面で: 書き出す')
+        expect(stage.mounts).toBe(mounts)
+        expect(stage.app).toBe('ML-Fathom')
+      })
+
+      it('path の検索の引数は残し, project の組は二重にせず今の問題にする', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''] })
+        progress.replies['data'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: {
+              label: '書き出す',
+              detail: '',
+              path: '/datasets/export?form=a&project=222222222222&problem=%2Fp%2Fproblem.yaml',
+            },
+          },
+        }
+        mockProblems(projects)
+        await renderShell()
+        const button = await within(
+          await screen.findByRole('region', { name: '次の 1 手' }),
+        ).findByRole('link', { name: '書き出す' })
+        expect(button).toHaveAttribute(
+          'href',
+          '/data/datasets/export?form=a&project=111111111111&problem=%2Fp%2Fproblem.yaml',
+        )
+        fireEvent.click(button)
+        await waitForStage('ML-Fathom')
+        expect(window.location.search).toBe(
+          '?form=a&project=111111111111&problem=%2Fp%2Fproblem.yaml',
+        )
+        // 検索の引数の順が違っても同じ場所としてボタンを出さず, 引数が違えば出す
+        act(() =>
+          window.history.replaceState(
+            null,
+            '',
+            '/data/datasets/export?problem=%2Fp%2Fproblem.yaml&form=a',
+          ),
+        )
+        expect(within(bar()).queryByRole('link')).toBeNull()
+        act(() => window.history.pushState(null, '', '/data/datasets/export?form=b'))
+        expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
+      })
+
+      it('next が無ければ「<段階の名前>を開く」と短い文を出し, その段階にいる間はボタンを出さない', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({
+          problem: ['none', '問いの答えがまだ足りません'],
+          data: ['blocked', ''],
+        })
+        mockProblems(projects)
+        await renderShell()
+        await screen.findByRole('region', { name: '次の 1 手' })
+        expect(bar()).toHaveTextContent('問いの答えがまだ足りません')
+        // 問題の設定の段階にいるのでボタンは無く, 殻の既定の「開く」の文も出さない
+        expect(within(bar()).queryByRole('link')).toBeNull()
+        expect(screen.queryByText(/この画面で/)).toBeNull()
+        // 段階の中を移ってもその段階にいる間は出さない
+        act(() => window.history.pushState(null, '', '/problem/problems/111111111111'))
+        expect(within(bar()).queryByRole('link')).toBeNull()
+
+        fireEvent.click(
+          within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+            name: /^データの分析/,
+          }),
+        )
+        await waitForStage('ML-Fathom')
+        const button = await within(bar()).findByRole('link', { name: '問題の設定を開く' })
+        expect(button).toHaveAttribute('href', '/problem?project=111111111111')
+        fireEvent.click(button)
+        await waitForStage('ML-Pathfinder')
+        expect(window.location.pathname).toBe('/problem')
+      })
+
+      it('実行中の段階が先にあれば動いていると出す', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({
+          problem: ['done', ''],
+          data: ['done', ''],
+          model: ['done', ''],
+          train: ['running', '残りは 5 分です'],
+          infer: ['blocked', ''],
+        })
+        mockProblems(projects)
+        await renderShell()
+        await screen.findByRole('region', { name: '次の 1 手' })
+        expect(bar()).toHaveTextContent('学習・評価が動いています. 残りは 5 分です')
+        expect(within(bar()).getByRole('link', { name: '学習・評価を開く' })).toHaveAttribute(
+          'href',
+          '/train?project=111111111111',
+        )
+      })
+
+      it('全ての段階が済んで next が無ければ, 済んだと出してボタンを出さない', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({
+          problem: ['done', ''],
+          data: ['done', ''],
+          model: ['skip', ''],
+          train: ['done', ''],
+          infer: ['done', ''],
+        })
+        mockProblems(projects)
+        await renderShell()
+        await screen.findByRole('region', { name: '次の 1 手' })
+        expect(bar()).toHaveTextContent('全ての段階が済みました')
+        expect(within(bar()).queryByRole('link')).toBeNull()
+      })
+
+      it('問題を選んでいないときと進みを読めないときは帯を出さない', async () => {
+        mockProblems(projects)
+        await renderShell()
+        expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
+        fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
+        await waitFor(() => expect(progress.urls).toHaveLength(5))
+        expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
+      })
     })
 
     it('onStageChange で段階の並びを押したときと同じに移り, 選んだ問題を保つ', async () => {

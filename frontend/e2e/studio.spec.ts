@@ -812,8 +812,10 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
   expect(errors).toEqual([])
 })
 
-// 見本の問題を選ぶと, 段階の並びに段階の進みの印が出る (R13)
-test('見本の問題を選ぶと, 段階の並びに進みの印と次にする段階が出る', async ({ page }) => {
+// 見本の問題を選ぶと, 段階の並びに段階の進みの印と状態の短い文が出て, 帯の下に次の 1 手が出る (R13)
+test('見本の問題を選ぶと, 段階の並びに進みの印と次にする段階と次の 1 手が出る', async ({
+  page,
+}) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
@@ -825,6 +827,8 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   await expect(stages.getByText('問題を選ぶと進みが出ます')).toBeVisible()
   for (const name of STAGE_NAMES)
     await expect(stages.getByRole('link', { name, exact: true })).toBeVisible()
+  // 問題を選んでいないときは次の 1 手も出さない
+  await expect(page.getByRole('region', { name: '次の 1 手' })).toHaveCount(0)
 
   // 見本を開く (殻の欄で選ばれる) と, 5 つの段階に印が付く. 印は名前の文字で読め (色だけにしない),
   // 次にする段階は 1 つだけ
@@ -833,10 +837,27 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   await expect(stages.getByText('問題を選ぶと進みが出ます')).toHaveCount(0)
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
 
+  // 各段階の状態の短い文は, 段階の並びに見える文字で出る (読み上げ用だけにしない)
+  await expect(stages.getByTestId('stage-summary-problem')).toBeVisible()
+  await expect(stages.getByTestId('stage-summary-problem')).not.toHaveText('')
+  const id = new URL(page.url()).pathname.split('/').pop()!
+
   // 段階を移っても印は読み直されて残る
   await stages.getByRole('link', { name: /^データの分析 / }).click()
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+
+  // 帯の下の次の 1 手は, 次にする段階 (問題の設定) で何をするかの文と, そこへ行くボタンを出す
+  // (段階が next を返さないときは「問題の設定を開く」). 押すと選んだ問題のまま問題の設定の段階へ移る
+  const bar = page.getByRole('region', { name: '次の 1 手' })
+  await expect(bar).toBeVisible()
+  await expect(bar.getByTestId('next-step-detail')).not.toHaveText('')
+  const go = bar.getByRole('link')
+  await expect(go).toHaveCount(1)
+  await expect(go).toHaveAttribute('href', new RegExp(`^/problem(/[^?]*)?\\?(.*&)?project=${id}`))
+  await go.click()
+  await expect(page).toHaveURL(new RegExp(`/problem(/[^?]*)?\\?(.*&)?project=${id}`))
+  await expect(page.getByLabel('問題', { exact: true })).toHaveValue(id)
   expect(errors).toEqual([])
 })
 

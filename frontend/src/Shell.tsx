@@ -1,14 +1,22 @@
-import { LoaderCircle, Moon, Sun, TriangleAlert, Workflow } from 'lucide-react'
+import { ArrowRight, LoaderCircle, Moon, Sun, TriangleAlert, Workflow } from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
-import { Component, Suspense, lazy } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
-import { useStageLocation } from './lib/location'
+import {
+  isSamePlace,
+  safeStagePath,
+  stagePathUrl,
+  useStageLocation,
+  type StageGo,
+} from './lib/location'
 import {
   STATE_LABELS,
   nextRequiredStage,
   nextStageOf,
+  nextStepOf,
   useProgress,
+  type NextStep,
   type ProgressMap,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
@@ -151,6 +159,11 @@ function StageNav({
   hasProject: boolean
   onGo: (stage: StageKey) => void
 }) {
+  // 狭い画面で段階の並びが横にはみ出すときも, 今の段階を見える所へ寄せる
+  const current = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [stage])
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ殻が移る
   const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -160,7 +173,7 @@ function StageNav({
   }
   return (
     <nav aria-label="段階" className="flex min-w-0 items-center gap-3 overflow-x-auto">
-      <ol className="flex items-center gap-1 text-sm">
+      <ol className="flex items-start gap-1 text-sm">
         {STAGES.map((item, index) => {
           const mark = progress[item.key]
           const isNext = item.key === next
@@ -173,36 +186,106 @@ function StageNav({
                 ? 'text-ink-3 hover:bg-surface-2'
                 : 'text-ink-2 hover:bg-surface-2'
           return (
-            <li key={item.key} className="flex shrink-0 items-center gap-1">
+            <li key={item.key} className="flex shrink-0 items-start gap-1">
               {index > 0 && (
-                <span aria-hidden className="text-ink-3">
+                <span aria-hidden className="py-1 text-ink-3">
                   →
                 </span>
               )}
-              <a
-                href={stageUrl(item.key, project)}
-                onClick={click(item.key)}
-                aria-current={item.key === stage ? 'step' : undefined}
-                aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
-                data-state={mark?.state}
-                data-next={isNext ? 'true' : undefined}
-                className={`rounded-lg border-2 px-2 py-1 ${color} ${isNext ? 'border-accent font-semibold' : 'border-transparent'} ${mark?.state === 'skip' ? 'italic' : ''}`}
-              >
-                {item.label}
-                {markText && ' '}
-                {markText && <span className="text-xs">({markText})</span>}
-              </a>
-              {mark?.summary && (
-                <span id={`stage-summary-${item.key}`} className="sr-only">
-                  {mark.summary}
-                </span>
-              )}
+              <div className="flex min-w-0 flex-col">
+                <a
+                  href={stageUrl(item.key, project)}
+                  onClick={click(item.key)}
+                  ref={item.key === stage ? current : undefined}
+                  aria-current={item.key === stage ? 'step' : undefined}
+                  aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
+                  data-state={mark?.state}
+                  data-next={isNext ? 'true' : undefined}
+                  className={`rounded-lg border-2 px-2 py-1 ${color} ${isNext ? 'border-accent font-semibold' : 'border-transparent'} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                >
+                  {item.label}
+                  {markText && ' '}
+                  {markText && <span className="text-xs">({markText})</span>}
+                </a>
+                {/* 状態の短い文は見える文字で 2 行まで出す (長いものは切り, 全文は title). 名前のリンクの説明に結ぶので, 読み上げでは二重に読まない */}
+                {mark?.summary && (
+                  <span
+                    id={`stage-summary-${item.key}`}
+                    title={mark.summary}
+                    aria-hidden
+                    data-testid={`stage-summary-${item.key}`}
+                    className="line-clamp-2 max-w-60 px-2 text-xs text-ink-3"
+                  >
+                    {mark.summary}
+                  </span>
+                )}
+              </div>
             </li>
           )
         })}
       </ol>
       {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進みが出ます</p>}
     </nav>
+  )
+}
+
+/** 次の 1 手の帯 (段階の並びの下に 1 つだけ出す. 何をするかと理由の 1 行と, そこへ行くボタン) */
+function NextStepBar({
+  step,
+  stage,
+  href,
+  project,
+  onGo,
+}: {
+  step: NextStep
+  stage: StageKey
+  href: string
+  project: string | null
+  onGo: StageGo
+}) {
+  // 行き先の段階の頭でよい既定 (path が null) は, その段階にいればどこでも出さない
+  // (段階の中で作業している所から頭へ戻さないため). 段階の中の行き先は同じ経路にいるときだけ出さない.
+  // 段階の外を指す行き先は段階の頭とみなす
+  const target = step.stage
+  const path = target === null ? null : safeStagePath(target, step.path)
+  const here =
+    target === null ? true : path === null ? stage === target : isSamePlace(href, target, path)
+  const click = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (target === null) return
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return
+    event.preventDefault()
+    onGo(target, path)
+  }
+  return (
+    <section
+      aria-labelledby="next-step-name"
+      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-2 px-4 py-2 text-sm"
+    >
+      <span id="next-step-name" className="shrink-0 text-xs font-medium text-ink-2">
+        次の 1 手
+      </span>
+      <p data-testid="next-step-detail" className="min-w-0 flex-1 text-ink">
+        {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
+            (殻の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
+        {target !== null && here && !step.opens && (
+          <span data-testid="next-step-here" className="mr-2 font-medium">
+            この画面で: {step.label}
+          </span>
+        )}
+        {step.detail}
+      </p>
+      {target !== null && !here && (
+        <a
+          href={stagePathUrl(target, path, project)}
+          onClick={click}
+          className="flex shrink-0 items-center gap-1 rounded-lg bg-accent-strong px-3 py-1 font-medium text-white hover:brightness-110"
+        >
+          {step.label}
+          <ArrowRight size={14} aria-hidden />
+        </a>
+      )}
+    </section>
   )
 }
 
@@ -226,6 +309,9 @@ export function Shell() {
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
   const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
   const next = nextStageOf(progress)
+  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は殻の帯だけが使うため)
+  const goStage = useCallback((key: StageKey) => go(key), [go])
+  const step = listed ? nextStepOf(progress) : null
   const nextStage = nextRequiredStage(progress, location.stage)
   return (
     <div className="flex h-full flex-col">
@@ -235,17 +321,28 @@ export function Shell() {
       >
         段階の画面へ移る
       </a>
-      <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 py-2">
-        <span className="flex items-center gap-2 text-base font-semibold">
-          <Workflow size={20} className="text-accent" aria-hidden />
-          ML-Studio
-        </span>
-        <ProjectSelect
-          items={projects.items}
-          error={projects.error}
-          project={project}
-          onSelect={selectProject}
-        />
+      <header className="flex shrink-0 flex-col gap-y-2 border-b border-line bg-surface px-4 py-2">
+        {/* 1 行目に名前と問題の欄と明暗の切り替え (段階の並びが折り返しても右上に残す) */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <span className="flex items-center gap-2 text-base font-semibold">
+            <Workflow size={20} className="text-accent" aria-hidden />
+            ML-Studio
+          </span>
+          <ProjectSelect
+            items={projects.items}
+            error={projects.error}
+            project={project}
+            onSelect={selectProject}
+          />
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? '明るい表示にする' : '暗い表示にする'}
+            className="ml-auto rounded p-1 text-ink-3 hover:bg-surface-2"
+          >
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+        </div>
         <StageNav
           stage={location.stage}
           project={project}
@@ -254,15 +351,16 @@ export function Shell() {
           hasProject={listed}
           onGo={go}
         />
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? '明るい表示にする' : '暗い表示にする'}
-          className="ml-auto rounded p-1 text-ink-3 hover:bg-surface-2"
-        >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
       </header>
+      {step && (
+        <NextStepBar
+          step={step}
+          stage={location.stage}
+          href={location.href}
+          project={project}
+          onGo={go}
+        />
+      )}
       {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
           段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
       <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
@@ -276,7 +374,7 @@ export function Shell() {
               onProjectChange={acceptProject}
               onProjectsChange={projects.reload}
               onProgressChange={reloadProgress}
-              onStageChange={go}
+              onStageChange={goStage}
               nextStage={nextStage}
               embedded
             />
