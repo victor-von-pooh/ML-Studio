@@ -60,6 +60,11 @@ PAIR_PATH = MOBILE_PREFIX + "/pair"
 CODE_SECONDS = 300.0
 CODE_BYTES = 12
 
+# スマホの名前の長さの上限 (字), 名前が無いときの名前, 固定のトークンの名前
+DEVICE_NAME_MAX = 40
+DEVICE_NAME_DEFAULT = "名前の無いスマホ"
+FIXED_DEVICE_NAME = "固定のトークン"
+
 # 接続コードの交換の体の上限 (バイト)
 MAX_PAIR_BYTES = 1024
 
@@ -150,9 +155,13 @@ def is_mobile_path(path: str) -> bool:
     return inside
 
 
-def get_mobile_token(token: str, value: Optional[str] = None) -> str:
+def get_mobile_token(
+    token: str, value: Optional[str] = None
+) -> Optional[str]:
     """
-    スマホ用のトークンを決める関数
+    決めたスマホ用のトークン (固定のトークン) を読む関数
+
+    決めなければ None (スマホごとのトークンは接続コードの交換のたびに作る)
 
     Parameters
     ----------
@@ -163,8 +172,8 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> str:
 
     Returns
     ----------
-    mobile_token: str
-        スマホ用のトークン
+    mobile_token: Optional[str]
+        決めたトークン, 決めていない場合は None
 
     Raises
     ----------
@@ -174,8 +183,7 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> str:
     """
     given = value or os.environ.get(MOBILE_TOKEN_ENV)
     if not given:
-        mobile_token = secrets.token_urlsafe(24)
-        return mobile_token
+        return None
 
     # 決めた値の長さと文字と, 殻の画面のトークンとの重なり
     if len(given) < MOBILE_TOKEN_MIN:
@@ -468,18 +476,191 @@ class FailureLimiter:
             del self.blocked[source]
 
 
-# 一度きりの接続コードを持ち, スマホ用のトークンと交換するクラス
+# つないでいるスマホ 1 台の記録 (トークンそのものは持たず, 比べる物だけを
+# 別に持つ. 一覧に出す値は id, 名前, 交換と最後に使った時刻, 固定かどうか)
+class Device:
+    def __init__(
+        self, device_id: str, name: str, token: str, paired_at: str,
+        fixed: bool = False
+    ):
+        self.id = device_id
+        self.name = name
+        self.token = token
+        self.paired_at = paired_at
+        self.last_used_at: Optional[str] = None
+        self.fixed = fixed
+
+
+def clean_device_name(value: object) -> str:
+    """
+    スマホの名前を, 長さと文字を決めた形にする関数
+
+    文字以外の値と空の名前は既定の名前にし, 制御文字は除いて
+    DEVICE_NAME_MAX 字までに切る (名前が理由で交換を失敗させないため)
+
+    Parameters
+    ----------
+    value: object
+        交換の体の name の値
+
+    Returns
+    ----------
+    name: str
+        一覧に出す名前
+    """
+    text = value if isinstance(value, str) else ""
+    text = "".join(char for char in text if char.isprintable())
+    name = text.strip()[:DEVICE_NAME_MAX].strip() or DEVICE_NAME_DEFAULT
+
+    return name
+
+
+def local_now() -> str:
+    """
+    今の時刻を時差付きの ISO 8601 (秒まで) で返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    now: str
+        今の時刻
+    """
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    return now
+
+
+# つないでいるスマホとそのトークンを起動中だけ持つクラス
+# (ファイルに残さない. トークンの比べは全ての台に対して定数時間で行う)
+class DeviceRegistry:
+    def __init__(
+        self, fixed_token: Optional[str] = None,
+        now: Callable[[], str] = local_now
+    ):
+        # 決めた固定のトークンがあれば 1 台として足す (名前は固定のトークン)
+        self.now = now
+        self.devices: dict[str, Device] = {}
+        self.lock = threading.Lock()
+        if fixed_token is not None:
+            self.devices["fixed"] = Device(
+                "fixed", FIXED_DEVICE_NAME, fixed_token, self.now(), True
+            )
+
+    def add(self, name: str) -> str:
+        """
+        新しいスマホのトークンを作って足す関数
+
+        Parameters
+        ----------
+        name: str
+            スマホの名前 (clean_device_name を通した物)
+
+        Returns
+        ----------
+        token: str
+            そのスマホだけのトークン
+        """
+        token = secrets.token_urlsafe(24)
+        with self.lock:
+            device_id = secrets.token_hex(4)
+            while device_id in self.devices:
+                device_id = secrets.token_hex(4)
+            self.devices[device_id] = Device(
+                device_id, name, token, self.now()
+            )
+
+        return token
+
+    def authenticate(self, given: str) -> Optional[str]:
+        """
+        送られたトークンが, つないでいるスマホのどれかと合うかを調べる関数
+
+        合えば最後に使った時刻を更新する. 全ての台と比べ, 合った台で
+        止めない (どの台と合うかを時間で推測されないため)
+
+        Parameters
+        ----------
+        given: str
+            ヘッダーのトークン
+
+        Returns
+        ----------
+        device_id: Optional[str]
+            合ったスマホの id, 合わなければ None
+        """
+        wanted = given.encode("utf-8", "surrogatepass")
+        found: Optional[Device] = None
+        with self.lock:
+            for device in self.devices.values():
+                if secrets.compare_digest(wanted, device.token.encode()):
+                    found = device
+            if found is not None:
+                found.last_used_at = self.now()
+
+        return None if found is None else found.id
+
+    def listing(self) -> list[dict[str, Any]]:
+        """
+        つないでいるスマホの一覧を返す関数 (トークンは含めない)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        items: list[dict[str, Any]]
+            交換が新しい順の, id, name, paired_at, last_used_at (まだ
+            使っていなければ None), fixed
+        """
+        with self.lock:
+            devices = list(self.devices.values())
+        items = [
+            {
+                "id": device.id, "name": device.name,
+                "paired_at": device.paired_at,
+                "last_used_at": device.last_used_at, "fixed": device.fixed
+            }
+            for device in reversed(devices)
+        ]
+
+        return items
+
+    def detach(self, device_id: str) -> bool:
+        """
+        スマホを切り離す (そのトークンを以後使えなくする) 関数
+
+        Parameters
+        ----------
+        device_id: str
+            スマホの id
+
+        Returns
+        ----------
+        found: bool
+            切り離した場合は True, そのスマホが無い場合は False
+        """
+        with self.lock:
+            found = self.devices.pop(device_id, None) is not None
+
+        return found
+
+
+# 一度きりの接続コードを持ち, スマホごとのトークンと交換するクラス
 # (コードは 1 つだけで, 作り直すと前のコードは無効. 交換の失敗は
 # トークンの失敗と同じ FailureLimiter に数え, 手元のプロセスの記憶だけに持つ)
 class PairingCodes:
     def __init__(
-        self, mobile_token: str, limiter: FailureLimiter,
+        self, devices: DeviceRegistry, limiter: FailureLimiter,
         clock: Callable[[], float] = time.monotonic,
         lifetime: float = CODE_SECONDS
     ):
-        # 交換で渡すスマホ用のトークン, 失敗を数える物, 今の時刻 (秒) を返す
-        # 処理, コードの有効な秒数, 今のコードとその期限の時刻
-        self.mobile_token = mobile_token
+        # 交換で作るトークンを足すスマホの記録, 失敗を数える物, 今の時刻
+        # (秒) を返す処理, コードの有効な秒数, 今のコードとその期限の時刻
+        self.devices = devices
         self.limiter = limiter
         self.clock = clock
         self.lifetime = lifetime
@@ -507,9 +688,11 @@ class PairingCodes:
 
         return code
 
-    def exchange(self, source: str, given: str) -> Optional[str]:
+    def exchange(
+        self, source: str, given: str, name: object = None
+    ) -> Optional[str]:
         """
-        接続コードをスマホ用のトークンと交換する関数
+        接続コードを, そのスマホだけのトークンと交換する関数
 
         合ったコードは 1 回で消える. 期限が切れたコードは消し, 合わない
         コードと期限切れと使い済みは送り元の失敗に数える
@@ -520,13 +703,15 @@ class PairingCodes:
             送り元のアドレス
         given: str
             送られた接続コード
+        name: object = None
+            送られたスマホの名前 (clean_device_name で整える)
 
         Returns
         ----------
         token: Optional[str]
-            スマホ用のトークン, 交換できなかった場合は None
+            新しいスマホ用のトークン, 交換できなかった場合は None
         """
-        token: Optional[str] = None
+        matched = False
         # 符号化できない文字 (単独のサロゲート) も例外にせず, 合わない値にする
         wanted = given.encode("utf-8", "surrogatepass")
         with self.lock:
@@ -537,9 +722,11 @@ class PairingCodes:
             same = secrets.compare_digest(wanted, (code or "").encode())
             if code is not None and same:
                 self.code = None
-                token = self.mobile_token
-        if token is None:
+                matched = True
+        if not matched:
             self.limiter.fail(source)
+            return None
+        token = self.devices.add(clean_device_name(name))
 
         return token
 
@@ -1126,19 +1313,21 @@ async def read_limited_body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
-async def read_pair_code(request: Request) -> str:
+async def read_pair_body(request: Request) -> tuple[str, object]:
     """
-    接続コードの交換の体から code を取り出す関数
+    接続コードの交換の体から code と name を取り出す関数
 
     Parameters
     ----------
     request: Request
-        リクエスト (体は {"code": "<接続コード>"} の JSON)
+        リクエスト (体は {"code": "<接続コード>", "name": "<スマホの名前>"}
+        の JSON. name は省いてよい)
 
     Returns
     ----------
-    code: str
-        接続コード, 体の形が違う場合は空の文字列 (合わない値になる)
+    body: tuple[str, object]
+        接続コードと名前の値, 体の形が違う場合は空の文字列 (合わない値に
+        なる) と None
 
     Raises
     ----------
@@ -1158,16 +1347,18 @@ async def read_pair_code(request: Request) -> str:
                 raise too_big
             chunks.append(chunk)
     except ClientDisconnect:
-        return ""
+        return "", None
     try:
         body = json.loads(b"".join(chunks))
     except (ValueError, RecursionError):
-        return ""
+        return "", None
     code = ""
+    name = None
     if isinstance(body, dict) and isinstance(body.get("code"), str):
         code = body["code"]
+        name = body.get("name")
 
-    return code
+    return code, name
 
 
 async def read_photo(request: Request) -> bytes:
@@ -1429,7 +1620,7 @@ def create_mobile_api(
         @api.post("/pair")
         async def pair(request: Request) -> JSONResponse:
             """
-            接続コードをスマホ用のトークンと交換する関数
+            接続コードを, そのスマホだけのトークンと交換する関数
 
             トークン無しで呼べる唯一の経路 (殻の check_token が通す).
             失敗は送り元ごとの失敗の回数に数え, 上限を超えたら 429
@@ -1437,22 +1628,25 @@ def create_mobile_api(
             Parameters
             ----------
             request: Request
-                体は {"code": "<接続コード>"} の JSON
+                体は {"code": "<接続コード>", "name": "<スマホの名前>"} の
+                JSON (name は省いてよい)
 
             Returns
             ----------
             response: JSONResponse
-                {"token": "<スマホ用のトークン>"}, 合わなければ 401,
+                {"token": "<そのスマホだけのトークン>"}, 合わなければ 401,
                 体が上限を超えれば 413, 失敗が多すぎれば 429 (体の形の誤りは
                 合わないコードと同じ 401)
             """
             source = request.client.host if request.client else ""
             too_big = False
             try:
-                given = await read_pair_code(request)
+                given, name = await read_pair_body(request)
             except HTTPException:
-                given, too_big = "", True
-            token = None if too_big else pairing.exchange(source, given)
+                given, name, too_big = "", None, True
+            token = (
+                None if too_big else pairing.exchange(source, given, name)
+            )
             if too_big:
                 pairing.limiter.fail(source)
             if token is not None:
