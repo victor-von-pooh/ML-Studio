@@ -154,6 +154,19 @@ def fake_stages(
             raise HTTPException(404, LEAK)
         return found[0]
 
+    @apis["train"].post("/jobs/{job}/stop")
+    async def stop(job: str, body: dict[str, Any]) -> Any:
+        await guard("train")
+        state.setdefault("stops", []).append((job, body))
+        if state.get("stop_status"):
+            raise HTTPException(state["stop_status"], LEAK)
+        if "stop_result" in state:
+            return state["stop_result"]
+        found = [item for item in state["jobs"] if item["id"] == job]
+        if not found:
+            raise HTTPException(404, LEAK)
+        return found[0]
+
     @apis["train"].get(
         "/projects/{project}/runs/{name}/{date}/{time}/history"
     )
@@ -597,6 +610,11 @@ def test_stage_calls_fixed() -> None:
         assert setup.get(path).status_code == 200
     assert setup.calls
     assert {call[1] for call in setup.calls} == {"GET"}
+
+    # 中断だけが書く呼び出し
+    assert setup.client.post("/jobs/job-new/stop").status_code == 200
+    posts = [call for call in setup.calls if call[1] == "POST"]
+    assert posts == [("train", "POST", "/jobs/job-new/stop")]
     for stage, method, path in setup.calls:
         assert any(
             key in (None, stage) and verb == method
@@ -612,6 +630,7 @@ def test_stage_calls_fixed() -> None:
     )
     assert ("train", "/jobs") in called
     assert ("train", "/jobs/job-new") in called
+    assert ("train", "/jobs/job-new/stop") in called
     assert ("infer", "/bundles") in called
     assert ("infer", "/results") in called
 
@@ -622,7 +641,7 @@ def test_stage_calls_fixed() -> None:
         ).items()}
     )
     for stage, path in (
-        ("train", "/jobs/a/stop"), ("train", "/jobs/../x"),
+        ("train", "/jobs/../x"),
         ("infer", "/bundles/b-1/predict"), ("problem", "/problems/x"),
         ("train", "/projects/a/runs/b/c/d"), ("data", "/problems"),
         ("train", "/jobs?x=1")

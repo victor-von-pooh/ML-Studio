@@ -107,7 +107,11 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "GET", re.compile(r"/bundles")),
     ("infer", "GET", re.compile(r"/results")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
+    ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
 ]
+
+# 動いていないジョブの状態 (中断を頼めない)
+STOPPED_STATES = {"completed", "stopped", "failed"}
 
 # ジョブの曲線に出す列と, 進みの状態と, 結果の要約の確かさの値
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
@@ -1736,5 +1740,70 @@ def create_mobile_api(
             "created_at": text(result.get("created_at")),
             "classes": classes, "conclusion": conclusion
         }
+
+    @api.post("/jobs/{job}/stop")
+    async def stop_job(job: str) -> dict[str, Any]:
+        """
+        動いているジョブに普通の中断を頼み, ジョブの項目を返す関数
+
+        強制はスマホからは頼まない
+
+        Parameters
+        ----------
+        job: str
+            ジョブの識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            job, state, started_at, finished_at, epoch, elapsed_sec,
+            remaining_sec
+
+        Raises
+        ----------
+        HTTPException
+            ジョブが無い (404), 動いていない (409)
+        """
+        check_identifier(job, "ジョブ")
+        missing = HTTPException(
+            404, "ジョブが見つかりません. 一覧を読み直してください"
+        )
+        ended = HTTPException(
+            409,
+            "このジョブはもう終わっています. 一覧を読み直してください"
+        )
+
+        # 動いていないジョブには中断を頼まない
+        try:
+            current = await stages.get("train", f"/jobs/{job}")
+        except StageError as error:
+            if error.status == 404:
+                raise missing from error
+            raise
+        current = current if isinstance(current, dict) else {}
+        if current.get("state") in STOPPED_STATES:
+            raise ended
+        try:
+            result = await stages.post(
+                "train", f"/jobs/{job}/stop",
+                {"force": False, "now": False}, timeout=stages.timeout
+            )
+        except StageError as error:
+            if error.status == 404:
+                raise missing from error
+            if error.status == 409:
+                raise HTTPException(
+                    409,
+                    "学習を止められませんでした. Mac の ML-Studio の画面で"
+                    "止めてください"
+                ) from error
+            raise
+        picked = pick_job(result) if isinstance(result, dict) else None
+        if picked is None:
+            raise StageError("train")
+        if picked["state"] in STOPPED_STATES:
+            raise ended
+
+        return picked
 
     return api
