@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
+import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -136,6 +137,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
+  // 開いた問題の名前 (やり直しや先に流れたテストが同じ見本を開いていると「 (2)」などが付く)
+  const name = await problemName(page, opened)
+  expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
+  const registerName = new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前提が不足
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
@@ -190,14 +195,14 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   const blockedModel = page.getByRole('region', { name: '前提が不足' })
-  await expect(blockedModel.getByRole('status')).toContainText('データセット')
+  await expect(blockedModel.getByRole('status')).toContainText('データセット', STAGE_SHOWN)
   await blockedModel.getByRole('button', { name: 'データの分析の段階へ戻る', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
   await expect(select).toHaveValue(opened)
 
   // 2. データの分析: 殻で選んだ問題から始め, 記録した場所へデータセットを書き出す
   const card = page.getByRole('region', { name: '選んだ問題', exact: true })
-  await expect(card.getByText('解約の引き止め')).toBeVisible()
+  await expect(card.getByText(name, { exact: true })).toBeVisible(STAGE_SHOWN)
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const sourceUrl = page.url()
@@ -247,7 +252,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 3. モデルの作成・選定: 殻で選んだ問題の記録からデータセットと保存先が入り,
   // 入力と出力を作って学習のプロジェクトに保存する
-  await expect(page.locator('.react-flow')).toBeVisible()
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
   await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
@@ -281,6 +286,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
     `記録したプロジェクト: ${projectDir}`,
+    STAGE_SHOWN,
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
@@ -321,27 +327,27 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   // 対話の文は一覧を読み終えてから出るので, 一覧の行を先に待つ
-  await expect(
-    experiments.getByRole('button', { name: /^解約の引き止め \(.+\) を登録$/ }),
-  ).toBeVisible({ timeout: 20_000 })
+  await expect(experiments.getByRole('button', { name: registerName })).toBeVisible({
+    timeout: 20_000,
+  })
   await expect(
     experiments.getByText(
-      `選んだ問題 解約の引き止め の実験から登録した一式は登録と同時にその問題につなぎます`,
+      `選んだ問題 ${name} の実験から登録した一式は登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
     ),
   ).toBeVisible({ timeout: 20_000 })
-  const registering = experiments.getByRole('button', { name: /^解約の引き止め \(.+\) を登録$/ })
+  const registering = experiments.getByRole('button', { name: registerName })
   // 登録した一式の名前 (一覧の確かめで使う)
   const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')
   await registering.click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const bundleUrl = page.url()
   // 殻で選んだ問題の実験から登録した一式は登録と同時にその問題につながる
-  await expect(
-    page.getByText(`選んだ問題 解約の引き止め につなぎました`, { exact: false }),
-  ).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible({
+    timeout: 20_000,
+  })
   await page.getByRole('radio', { name: '元のデータセットのテスト用の分割' }).check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   await expect(split).toContainText(`${projectDir}/outputs/dataset`)
@@ -422,7 +428,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 問題の設定の段階は選んだ問題を開く. 開き終えてから選びを外して一覧に戻る
   // (開く途中で外すと, 開いた問題を殻の欄が採り直すため)
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
-  await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   const otherName = `一式の無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
@@ -546,7 +552,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 出るのを待ってから「新規」で白紙にし, 入力と出力を作るところから組む
   const saveModel = async (extraPart: boolean) => {
     await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
-    await expect(page.locator('.react-flow')).toBeVisible()
+    await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
     await expect(
       page.getByText(`この問題に記録した定義を開きました (${projectDir}/models/model.yaml)`, {
         exact: true,

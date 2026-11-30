@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
+import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 画像の分類 (見本「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
@@ -30,6 +31,10 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
+  // 開いた問題の名前 (やり直しなどで同じ見本が先に開かれていると「 (2)」などが付く)
+  const sample = '図形の写真の仕分け (自前の学習)'
+  const name = await problemName(page, opened)
+  expect(name).toMatch(new RegExp(`^${escapeRegExp(sample)}( \\(\\d+\\))?$`))
   await page
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
@@ -74,7 +79,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定
-  await expect(page.locator('.react-flow')).toBeVisible()
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
   await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
@@ -114,6 +119,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
     `記録したプロジェクト: ${projectDir}`,
+    STAGE_SHOWN,
   )
   await note.getByRole('button', { name: '登録して開く' }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/, { timeout: 30_000 })
@@ -139,19 +145,17 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     experiments.getByText(
-      `選んだ問題 図形の写真の仕分け (自前の学習) の実験から登録した一式は登録と同時にその問題につなぎます`,
+      `選んだ問題 ${name} の実験から登録した一式は登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
     ),
   ).toBeVisible()
   await experiments
-    .getByRole('button', { name: /^図形の写真の仕分け \(自前の学習\) \(.+\) を登録$/ })
+    .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`) })
     .click()
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  await expect(
-    page.getByText(`選んだ問題 図形の写真の仕分け (自前の学習) につなぎました`, { exact: false }),
-  ).toBeVisible()
+  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
