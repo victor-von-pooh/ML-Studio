@@ -716,3 +716,44 @@ def test_connect_text() -> None:
     assert text.startswith("警告: --mobile-host が無いので")
     assert "MagicDNS の名前" in text
     assert CODE not in text
+
+
+def test_e2e_loopback_needs_env_and_loopback(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    試験の起動の待ち受けが, 環境変数と 127.0.0.1 の両方で許されることを確かめる関数
+
+    環境変数が無いか 1 以外なら 127.0.0.1 も断り, 環境変数があっても
+    127.0.0.1 以外のアドレスは Tailscale の範囲の確かめのままであること
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 環境変数が無い, または 1 以外では断る
+    monkeypatch.delenv(mobile.E2E_LOOPBACK_ENV, raising=False)
+    with pytest.raises(ValueError, match="Tailscale の IP"):
+        mobile.check_listen_host("127.0.0.1")
+    for value in ("", "0", "true", "yes"):
+        monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, value)
+        assert not mobile.is_e2e_loopback("127.0.0.1")
+        with pytest.raises(ValueError, match="Tailscale の IP"):
+            mobile.check_listen_host("127.0.0.1")
+
+    # 環境変数があれば 127.0.0.1 だけ通し, 他は今まで通り断る
+    monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, "1")
+    assert mobile.is_e2e_loopback("127.0.0.1")
+    mobile.check_listen_host("127.0.0.1")
+    for host in (
+        "0.0.0.0", "::", "::1", "localhost", "127.0.0.2", "192.168.1.2"
+    ):
+        assert not mobile.is_e2e_loopback(host)
+        with pytest.raises(ValueError, match="Tailscale の IP"):
+            mobile.check_listen_host(host)
+    mobile.check_listen_host("100.100.1.2")

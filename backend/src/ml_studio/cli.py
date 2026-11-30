@@ -18,6 +18,7 @@ from ml_studio.mobile import (
     check_shell_token,
     connect_text,
     get_mobile_token,
+    is_e2e_loopback,
 )
 
 # 全てのアドレスで待ち受けるホスト
@@ -256,6 +257,15 @@ def main() -> None:
     except ValueError as error:
         print(f"起動できません: {error}", flush=True)
         raise SystemExit(1) from error
+
+    # 試験の起動 (ML-Mobile の通しの確認) で 127.0.0.1 を許したことの表示
+    if args.mobile and is_e2e_loopback(args.host):
+        print(
+            "警告: 試験用に --mobile を 127.0.0.1 で待ち受けます. "
+            "Tailscale の外から届かないので, 普段の使い方では使わないで"
+            "ください",
+            flush=True
+        )
 
     # 127.0.0.1 の他のホストでは, 他の端末から使える可能性を警告
     if args.host != "127.0.0.1":

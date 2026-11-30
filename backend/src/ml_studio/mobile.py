@@ -42,6 +42,12 @@ MOBILE_TOKEN_MIN = 24
 # --mobile で待ち受けてよい Tailscale の網の範囲
 TAILSCALE_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 
+# 試験の起動だけで --mobile の待ち受けに許す, 手元の Mac の中だけのアドレスと,
+# それを許す環境変数 (値は 1 だけ). 同じ Mac の中のエミュレータだけが届くので,
+# 他の端末には見えない
+E2E_LOOPBACK_ENV = "ML_STUDIO_E2E_LOOPBACK"
+E2E_LOOPBACK_HOST = "127.0.0.1"
+
 # --mobile-host の名前の形 (先頭と末尾が英数字で, 中に - を含めてよい区切り
 # を . でつなぎ, .ts.net で終わる. ML-Mobile が平文の HTTP を *.ts.net に
 # だけ許すため)
@@ -245,6 +251,32 @@ def check_shell_token(token: str) -> None:
         )
 
 
+def is_e2e_loopback(host: str) -> bool:
+    """
+    試験の起動で許した, 手元の Mac の中だけの待ち受けかを調べる関数
+
+    環境変数 ML_STUDIO_E2E_LOOPBACK が 1 で, かつ --host が 127.0.0.1 の
+    2 つが揃ったときだけ True (どちらか 1 つでは許さない. 127.0.0.1 は同じ
+    Mac の中からしか届かないので, 他の端末には見えない)
+
+    Parameters
+    ----------
+    host: str
+        --host の値
+
+    Returns
+    ----------
+    allowed: bool
+        試験の起動として許す場合は True
+    """
+    allowed = (
+        os.environ.get(E2E_LOOPBACK_ENV) == "1"
+        and host == E2E_LOOPBACK_HOST
+    )
+
+    return allowed
+
+
 def check_listen_host(host: str) -> None:
     """
     --mobile で待ち受けるホストが Tailscale の IP かを確かめる関数
@@ -262,8 +294,11 @@ def check_listen_host(host: str) -> None:
     ----------
     ValueError
         IPv4 のアドレスでないか, 100.64.0.0/10 の外の場合 (同じ Wi-Fi の
-        他の端末から見えないようにするため)
+        他の端末から見えないようにするため). ただし試験の起動
+        (is_e2e_loopback) では 127.0.0.1 も通す
     """
+    if is_e2e_loopback(host):
+        return
     try:
         address = ipaddress.IPv4Address(host)
     except ValueError:
