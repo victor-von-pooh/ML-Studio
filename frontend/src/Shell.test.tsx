@@ -812,6 +812,49 @@ describe('殻の画面', () => {
         expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
       })
 
+      it('path の検索の引数は残し, project の組は二重にせず今の問題にする', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''] })
+        progress.replies['data'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: {
+              label: '書き出す',
+              detail: '',
+              path: '/datasets/export?form=a&project=222222222222&problem=%2Fp%2Fproblem.yaml',
+            },
+          },
+        }
+        mockProblems(projects)
+        await renderShell()
+        const button = await within(
+          await screen.findByRole('region', { name: '次の 1 手' }),
+        ).findByRole('link', { name: '書き出す' })
+        expect(button).toHaveAttribute(
+          'href',
+          '/data/datasets/export?form=a&project=111111111111&problem=%2Fp%2Fproblem.yaml',
+        )
+        fireEvent.click(button)
+        await waitForStage('ML-Fathom')
+        expect(window.location.search).toBe(
+          '?form=a&project=111111111111&problem=%2Fp%2Fproblem.yaml',
+        )
+        // 検索の引数の順が違っても同じ場所としてボタンを出さず, 引数が違えば出す
+        act(() =>
+          window.history.replaceState(
+            null,
+            '',
+            '/data/datasets/export?problem=%2Fp%2Fproblem.yaml&form=a',
+          ),
+        )
+        expect(within(bar()).queryByRole('link')).toBeNull()
+        act(() => window.history.pushState(null, '', '/data/datasets/export?form=b'))
+        expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
+      })
+
       it('next が無ければ「<段階の名前>を開く」と短い文を出し, その段階にいる間はボタンを出さない', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({
