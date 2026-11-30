@@ -591,7 +591,8 @@ def test_stage_calls_fixed() -> None:
     setup = Setup(make_state())
     for path in (
         "/problems", f"/problems/{PROBLEM}/training", "/jobs/job-new/curve",
-        f"/problems/{PROBLEM}/results", f"/problems/{PROBLEM}/photo-bundles"
+        f"/problems/{PROBLEM}/results", f"/problems/{PROBLEM}/photo-bundles",
+        "/events?since=2026-11-01T00:00:00%2B09:00"
     ):
         assert setup.get(path).status_code == 200
     assert setup.calls

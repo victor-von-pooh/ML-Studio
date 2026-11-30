@@ -10,7 +10,7 @@ import socket
 import stat
 import time
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
@@ -750,6 +750,32 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     return item
 
 
+def parse_time(value: Any) -> Optional[datetime]:
+    """
+    時差付きの ISO 8601 の時刻を読む関数
+
+    Parameters
+    ----------
+    value: Any
+        時刻の文字
+
+    Returns
+    ----------
+    moment: Optional[datetime]
+        時刻. 文字でない, 形が違う, 時差が無い場合は None
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        return None
+
+    return moment
+
+
 def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     """
     結果の要約を v1 の項目だけに組み直す関数
@@ -1135,7 +1161,8 @@ def pick_classes(value: Any) -> Optional[list[dict[str, Any]]]:
 
 def create_mobile_api(
     title: str, version: str, apis: Optional[Mapping[str, ASGIApp]] = None,
-    timeout: float = STAGE_TIMEOUT, photo_dir: Optional[Path] = None
+    timeout: float = STAGE_TIMEOUT, photo_dir: Optional[Path] = None,
+    clock: Optional[Callable[[], datetime]] = None
 ) -> FastAPI:
     """
     スマホ用の版付きの API を作る関数
@@ -1156,6 +1183,8 @@ def create_mobile_api(
     photo_dir: Optional[Path] = None
         写真の一時の置き場, None の場合は ML_STUDIO_HOME の下の
         mobile-photos (作るときに中の残りを消す)
+    clock: Optional[Callable[[], datetime]] = None
+        今の時刻 (時差付き) を返す関数, None の場合は Mac の今の時刻
 
     Returns
     ----------
@@ -1165,6 +1194,7 @@ def create_mobile_api(
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     stages = StageClient(apis or {}, timeout)
     photos = photo_dir or default_photo_dir()
+    clock = clock or (lambda: datetime.now().astimezone())
     busy = asyncio.Semaphore(MAX_PHOTOS)
     clean_photo_dir(photos)
 
@@ -1263,7 +1293,7 @@ def create_mobile_api(
         body = {
             "name": title, "version": version, "api_version": API_VERSION,
             "versions": API_VERSIONS, "machine": socket.gethostname(),
-            "now": datetime.now().astimezone().isoformat(timespec="seconds")
+            "now": clock().isoformat(timespec="seconds")
         }
 
         return body
@@ -1365,6 +1395,53 @@ def create_mobile_api(
         ]
 
         return {"items": items}
+
+    @api.get("/events")
+    async def get_events(since: Optional[str] = None) -> dict[str, Any]:
+        """
+        since より後に終わったジョブの並びを返す関数
+
+        Parameters
+        ----------
+        since: Optional[str] = None
+            時差付きの ISO 8601 の時刻
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            now, items (job, problem, state, finished_at)
+        """
+        start = parse_time(since)
+        if start is None:
+            raise HTTPException(
+                400,
+                "since が時差付きの ISO 8601 の時刻ではありません. "
+                "GET /info の now を, 時差の + を %2B にして渡してください"
+            )
+
+        # 一覧を読む前に取り, 読む間に終わったジョブを次の回に回す
+        now = clock().replace(microsecond=0) - timedelta(seconds=1)
+        body = await stages.get("train", "/jobs")
+        found: list[tuple[datetime, dict[str, Any]]] = []
+        for job in dicts(body):
+            finished = parse_time(job.get("finished_at"))
+            picked = pick_job(job)
+            if (
+                finished is None or picked is None
+                or not start < finished <= now
+            ):
+                continue
+            problem = job.get("problem_id")
+            found.append((finished, {
+                "job": picked["job"],
+                "problem": problem if is_identifier(problem) else None,
+                "state": picked["state"],
+                "finished_at": picked["finished_at"]
+            }))
+        found.sort(key=lambda pair: pair[0])
+        items = [item for _, item in found]
+
+        return {"now": now.isoformat(timespec="seconds"), "items": items}
 
     @api.get("/jobs/{job}/curve")
     async def get_curve(job: str) -> dict[str, Any]:
