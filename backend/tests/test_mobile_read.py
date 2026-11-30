@@ -516,6 +516,7 @@ def test_results() -> None:
             "reason": "信頼できる", "next": "次"
         }
     }
+    assert response.json()["truncated"] is False
     assert LEAK not in response.text
     assert sorted(
         call[2] for call in setup.calls if call[2] == "/results"
@@ -528,6 +529,38 @@ def test_results() -> None:
     assert response.status_code == 502
     assert response.json() == {"detail": "推論のアプリが答えられません. "
         + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
+
+
+def test_results_limited_to_newest() -> None:
+    """
+    結果が 51 件以上あると新しい 50 件だけが新しい順に並び,
+    truncated が真になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["results"] = [
+        {"id": f"r-{number:03d}", "bundle_id": "b-1",
+         "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
+         "brief": None}
+        for number in range(55)
+    ]
+    body = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+    ids = [item["id"] for item in body["items"]]
+    assert ids == [f"r-{number:03d}" for number in range(54, 4, -1)]
+    assert body["truncated"] is True
+
+    # ちょうど 50 件なら切らない
+    state["results"] = state["results"][:50]
+    body = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+    assert len(body["items"]) == 50
+    assert body["truncated"] is False
 
 
 def test_photo_bundles() -> None:
@@ -711,7 +744,10 @@ def test_shell_reads_real_stages(
             f"{base}/problems/{problem}/{tail}", headers=mobile
         )
         assert response.status_code == 200
-        assert response.json() == {"items": []}
+        expected: dict[str, Any] = {"items": []}
+        if tail == "results":
+            expected["truncated"] = False
+        assert response.json() == expected
     response = client.get(f"{base}/jobs/none/curve", headers=mobile)
     assert response.status_code == 404
     assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
