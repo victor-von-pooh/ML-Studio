@@ -20,7 +20,9 @@ from pydantic import BaseModel
 
 from ml_studio.mobile import (
     MOBILE_PREFIX,
+    PAIR_PATH,
     FailureLimiter,
+    PairingCodes,
     create_mobile_api,
     get_mobile_token,
     is_mobile_path,
@@ -223,6 +225,13 @@ async def check_token(
     path: str = request.scope["path"]
     mobile_token: Optional[str] = request.app.state.mobile_token
     if mobile_token is not None and is_mobile_path(path):
+        if path == PAIR_PATH and request.method == "POST":
+            # 接続コードの交換だけはトークン無しで通す (失敗の数えは経路で行う)
+            blocked = pairing_blocked(request)
+            if blocked is not None:
+                return blocked
+            passed: Response = await call_next(request)
+            return passed
         refused = check_mobile_token(request, mobile_token)
         if refused is not None:
             return refused
@@ -250,6 +259,29 @@ async def check_token(
     response = await call_next(request)
 
     return response
+
+
+def pairing_blocked(request: Request) -> Optional[Response]:
+    """
+    接続コードの交換を止めている送り元かを調べる関数
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (request.app は殻のアプリ. limiter を持つ)
+
+    Returns
+    ----------
+    refused: Optional[Response]
+        止めている送り元は 429, 通してよければ None
+    """
+    limiter: FailureLimiter = request.app.state.limiter
+    source = request.client.host if request.client else ""
+    refused: Optional[Response] = None
+    if limiter.is_blocked(source):
+        refused = JSONResponse({"detail": TOO_MANY_FAILURES}, status_code=429)
+
+    return refused
 
 
 def check_mobile_token(
@@ -586,6 +618,9 @@ def create_app(
             app.state.token, mobile_token
         )
         app.state.limiter = FailureLimiter()
+        app.state.pairing = PairingCodes(
+            app.state.mobile_token, app.state.limiter
+        )
     app.middleware("http")(check_token)
     app.middleware("http")(check_origin)
     app.add_middleware(
@@ -616,7 +651,9 @@ def create_app(
             prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
         }
         app.mount(
-            MOBILE_PREFIX, create_mobile_api(TITLE, VERSION, stage_apis)
+            MOBILE_PREFIX, create_mobile_api(
+                TITLE, VERSION, stage_apis, pairing=app.state.pairing
+            )
         )
 
     # どの段階にも合わない /api の下の経路

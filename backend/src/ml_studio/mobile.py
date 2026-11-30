@@ -8,6 +8,7 @@ import secrets
 import shutil
 import socket
 import stat
+import threading
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
@@ -50,7 +51,13 @@ MOBILE_HOST_PATTERN = re.compile(
 
 # ML-Mobile とつなぐ中身の頭と, その形の版
 CONNECT_PREFIX = "mlstudio://connect"
-CONNECT_VERSION = "1"
+CONNECT_VERSION = "2"
+
+# 接続コードをトークンと交換する経路 (トークン無しで呼べる唯一の経路),
+# 接続コードの有効な秒数と, 接続コードの乱数のバイト数
+PAIR_PATH = MOBILE_PREFIX + "/pair"
+CODE_SECONDS = 300.0
+CODE_BYTES = 12
 
 # QR コードの色 (端末の明暗の設定に寄らず, 明るい点を白, 暗い点を黒で描く)
 QR_COLOR = "\033[97;40m"
@@ -270,7 +277,7 @@ def check_mobile_host(name: str) -> None:
         )
 
 
-def connect_uri(mobile_host: str, port: int, mobile_token: str) -> str:
+def connect_uri(mobile_host: str, port: int, code: str) -> str:
     """
     ML-Mobile とつなぐ QR コードの中身を作る関数
 
@@ -280,19 +287,19 @@ def connect_uri(mobile_host: str, port: int, mobile_token: str) -> str:
         --mobile-host の名前 (MagicDNS の名前)
     port: int
         待ち受けるポート
-    mobile_token: str
-        スマホ用のトークン
+    code: str
+        一度きりの接続コード
 
     Returns
     ----------
     uri: str
-        mlstudio://connect?v=1&url=<殻の URL>&token=<トークン>
+        mlstudio://connect?v=2&url=<殻の URL>&code=<接続コード>
         (値は URL の形に符号化)
     """
     query = urlencode(
         {
             "v": CONNECT_VERSION, "url": f"http://{mobile_host}:{port}",
-            "token": mobile_token
+            "code": code
         },
         quote_via=quote, safe=""
     )
@@ -302,7 +309,7 @@ def connect_uri(mobile_host: str, port: int, mobile_token: str) -> str:
 
 
 def connect_text(
-    mobile_host: Optional[str], port: int, mobile_token: str
+    mobile_host: Optional[str], port: int, code: str
 ) -> str:
     """
     --mobile の起動で端末に出す, ML-Mobile とつなぐ文を作る関数
@@ -313,8 +320,8 @@ def connect_text(
         --mobile-host の名前, None の場合は QR コードを出さない
     port: int
         待ち受けるポート
-    mobile_token: str
-        スマホ用のトークン
+    code: str
+        一度きりの接続コード
 
     Returns
     ----------
@@ -330,7 +337,7 @@ def connect_text(
         return text
 
     # 端末の文字の QR コード (上下の半分の点の文字) と同じ中身の文
-    uri = connect_uri(mobile_host, port, mobile_token)
+    uri = connect_uri(mobile_host, port, code)
     drawn = io.StringIO()
     segno.make_qr(uri, error="m").terminal(out=drawn, compact=True)
     rows = [line for line in drawn.getvalue().splitlines() if line]
@@ -341,11 +348,18 @@ def connect_text(
     lines = [f"{QR_COLOR}{row}{QR_RESET}" for row in rows]
     text = "\n".join([
         "ML-Mobile で次の QR コードを読んでください", *lines,
-        f"ML-Mobile とつなぐ: {uri}"
+        f"ML-Mobile とつなぐ: {uri}",
+        f"この接続コードは {int(CODE_SECONDS // 60)} 分の間, 1 回だけ使えます. "
+        "期限が切れたら Enter を押すと新しい QR コードを出します"
     ])
 
     return text
 
+
+# 接続コードの交換の失敗が多すぎるときの文
+TOO_MANY_PAIRS = (
+    "失敗が続いたので, しばらく受け付けません. 1 分ほど待ってから試してください"
+)
 
 # 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
 # (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
@@ -447,6 +461,82 @@ class FailureLimiter:
         ending = sorted(self.blocked, key=lambda key: self.blocked[key])
         for source in ending[:max(excess, 0)]:
             del self.blocked[source]
+
+
+# 一度きりの接続コードを持ち, スマホ用のトークンと交換するクラス
+# (コードは 1 つだけ持ち, 作り直すと前のコードは使えなくなる. 交換の失敗は
+# トークンの失敗と同じ FailureLimiter に数える. 手元のプロセスの記憶だけに
+# 持つ)
+class PairingCodes:
+    def __init__(
+        self, mobile_token: str, limiter: FailureLimiter,
+        clock: Callable[[], float] = time.monotonic,
+        lifetime: float = CODE_SECONDS
+    ):
+        # 交換で渡すスマホ用のトークン, 失敗を数える物, 今の時刻 (秒) を返す
+        # 処理, コードの有効な秒数, 今のコードとその期限の時刻
+        self.mobile_token = mobile_token
+        self.limiter = limiter
+        self.clock = clock
+        self.lifetime = lifetime
+        self.code: Optional[str] = None
+        self.expires = 0.0
+        self.lock = threading.Lock()
+
+    def issue(self) -> str:
+        """
+        新しい接続コードを作る関数 (前のコードは使えなくなる)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        code: str
+            URL に使える文字の接続コード
+        """
+        code = secrets.token_urlsafe(CODE_BYTES)
+        with self.lock:
+            self.code = code
+            self.expires = self.clock() + self.lifetime
+
+        return code
+
+    def exchange(self, source: str, given: str) -> Optional[str]:
+        """
+        接続コードをスマホ用のトークンと交換する関数
+
+        合ったコードは 1 回で消える. 期限が切れたコードは消し, 合わない
+        コードと期限切れと使い済みは送り元の失敗に数える
+
+        Parameters
+        ----------
+        source: str
+            送り元のアドレス
+        given: str
+            送られた接続コード
+
+        Returns
+        ----------
+        token: Optional[str]
+            スマホ用のトークン, 交換できなかった場合は None
+        """
+        with self.lock:
+            code = self.code
+            if code is not None and self.clock() >= self.expires:
+                self.code = code = None
+            # 定数時間の比べ方 (コードが無い場合も同じ比べをして時間を揃える)
+            same = secrets.compare_digest(
+                given.encode(), (code or "").encode()
+            )
+            if code is not None and same:
+                self.code = None
+                token: Optional[str] = self.mobile_token
+                return token
+        self.limiter.fail(source)
+
+        return None
 
 
 # 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
@@ -1169,7 +1259,8 @@ def pick_classes(value: Any) -> Optional[list[dict[str, Any]]]:
 def create_mobile_api(
     title: str, version: str, apis: Optional[Mapping[str, ASGIApp]] = None,
     timeout: float = STAGE_TIMEOUT, photo_dir: Optional[Path] = None,
-    clock: Optional[Callable[[], datetime]] = None
+    clock: Optional[Callable[[], datetime]] = None,
+    pairing: Optional[PairingCodes] = None
 ) -> FastAPI:
     """
     スマホ用の版付きの API を作る関数
@@ -1192,6 +1283,8 @@ def create_mobile_api(
         mobile-photos (作るときに中の残りを消す)
     clock: Optional[Callable[[], datetime]] = None
         今の時刻 (時差付き) を返す関数, None の場合は Mac の今の時刻
+    pairing: Optional[PairingCodes] = None
+        接続コードの交換 (POST /pair) を持つ物, None の場合は /pair が無い
 
     Returns
     ----------
@@ -1282,6 +1375,54 @@ def create_mobile_api(
             raise HTTPException(
                 404, f"{label}が見つかりません. 一覧を読み直してください"
             )
+
+    if pairing is not None:
+        @api.post("/pair")
+        async def pair(request: Request) -> JSONResponse:
+            """
+            接続コードをスマホ用のトークンと交換する関数
+
+            トークン無しで呼べる唯一の経路 (殻の check_token が通す).
+            失敗は送り元ごとの失敗の回数に数え, 上限を超えたら 429
+
+            Parameters
+            ----------
+            request: Request
+                体は {"code": "<接続コード>"} の JSON
+
+            Returns
+            ----------
+            response: JSONResponse
+                {"token": "<スマホ用のトークン>"}, 合わなければ 401,
+                失敗が多すぎれば 429
+            """
+            given = ""
+            try:
+                body = await request.json()
+            except ValueError:
+                body = None
+            if isinstance(body, dict) and isinstance(body.get("code"), str):
+                given = body["code"]
+            source = request.client.host if request.client else ""
+            token = pairing.exchange(source, given)
+            if token is not None:
+                response = JSONResponse({"token": token})
+                return response
+            if pairing.limiter.is_blocked(source):
+                response = JSONResponse(
+                    {"detail": TOO_MANY_PAIRS}, status_code=429
+                )
+                return response
+            response = JSONResponse(
+                {
+                    "detail": "接続コードが合わないか, 期限が切れています. "
+                    "ML-Studio を動かしている Mac の端末で Enter を押し, "
+                    "新しい QR コードを読み直してください"
+                },
+                status_code=401
+            )
+
+            return response
 
     @api.get("/info")
     def info() -> dict[str, Any]:
