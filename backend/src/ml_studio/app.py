@@ -4,7 +4,7 @@ import os
 import secrets
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import NoReturn, Optional
+from typing import Any, NoReturn, Optional
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -22,6 +22,7 @@ from ml_studio.mobile import (
     MOBILE_PREFIX,
     PAIR_PATH,
     TOO_MANY_FAILURES,
+    DeviceRegistry,
     FailureLimiter,
     PairingCodes,
     create_mobile_api,
@@ -41,6 +42,10 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 # 状態を変えないメソッド (他は Origin を確かめる)
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+# つないでいるスマホの一覧と切り離しの経路 (殻の画面のトークンで呼ぶ.
+# スマホ用の API の外に置き, スマホ自身からは呼べない)
+DEVICES_PATH = "/api/mobile-devices"
 
 # 起動ごとのトークンの環境変数, Cookie の名前の頭, ヘッダーの名前
 TOKEN_ENV = "ML_STUDIO_TOKEN"
@@ -218,8 +223,8 @@ async def check_token(
         応答, トークンが合わない API の呼び出しは 401
     """
     path: str = request.scope["path"]
-    mobile_token: Optional[str] = request.app.state.mobile_token
-    if mobile_token is not None and is_mobile_path(path):
+    devices: Optional[DeviceRegistry] = request.app.state.devices
+    if devices is not None and is_mobile_path(path):
         if path == PAIR_PATH and request.method == "POST":
             # 接続コードの交換だけはトークン無しで通す (失敗は経路で数える)
             blocked = pairing_blocked(request)
@@ -227,7 +232,7 @@ async def check_token(
                 return blocked
             passed: Response = await call_next(request)
             return passed
-        refused = check_mobile_token(request, mobile_token)
+        refused = check_mobile_token(request, devices)
         if refused is not None:
             return refused
         response: Response = await call_next(request)
@@ -280,20 +285,20 @@ def pairing_blocked(request: Request) -> Optional[Response]:
 
 
 def check_mobile_token(
-    request: Request, mobile_token: str
+    request: Request, devices: DeviceRegistry
 ) -> Optional[Response]:
     """
     スマホ用の API の呼び出しのトークンを確かめる関数
 
-    ヘッダーのスマホ用のトークンだけを見て, 殻の画面のトークンと Cookie
-    は見ない. 送り元は接続の相手 (request.client) のアドレスで数える
+    ヘッダーのトークンを, つないでいるスマホのどれかと比べる (殻の画面の
+    トークンと Cookie は見ない). 送り元は接続の相手 (request.client) のアドレスで数える
 
     Parameters
     ----------
     request: Request
         リクエスト (request.app は殻のアプリ. limiter を持つ)
-    mobile_token: str
-        スマホ用のトークン
+    devices: DeviceRegistry
+        つないでいるスマホの記録
 
     Returns
     ----------
@@ -309,7 +314,7 @@ def check_mobile_token(
         )
         return refused
     given = request.headers.get(TOKEN_HEADER, "")
-    if not same_token(given, mobile_token):
+    if devices.authenticate(given) is None:
         if limiter.fail(source):
             refused = JSONResponse(
                 {"detail": TOO_MANY_FAILURES}, status_code=429
@@ -333,6 +338,56 @@ def check_mobile_token(
     refused = None
 
     return refused
+
+
+def list_devices(request: Request) -> dict[str, Any]:
+    """
+    つないでいるスマホの一覧を返す関数 (トークンは含めない)
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (request.app は殻のアプリ. devices を持つ)
+
+    Returns
+    ----------
+    body: dict[str, Any]
+        {"items": [{"id", "name", "paired_at", "last_used_at", "fixed"}]}
+    """
+    devices: DeviceRegistry = request.app.state.devices
+    body = {"items": devices.listing()}
+
+    return body
+
+
+def detach_device(request: Request, device_id: str) -> dict[str, Any]:
+    """
+    スマホを切り離し, そのトークンを以後使えなくする関数
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (request.app は殻のアプリ. devices を持つ)
+    device_id: str
+        切り離すスマホの id
+
+    Returns
+    ----------
+    body: dict[str, Any]
+        {"id": "<切り離した id>"}
+
+    Raises
+    ----------
+    HTTPException
+        そのスマホが無い場合は 404
+    """
+    devices: DeviceRegistry = request.app.state.devices
+    if not devices.detach(device_id):
+        raise HTTPException(
+            404, "そのスマホはつながっていません. 一覧を読み直してください"
+        )
+
+    return {"id": device_id}
 
 
 def authenticate(request: Request, token: str = "") -> Response:
@@ -561,7 +616,8 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
 
 def create_app(
     token: Optional[str] = None, allowed_hosts: Optional[list[str]] = None,
-    static_dir: Optional[Path] = None, mobile_token: Optional[str] = None
+    static_dir: Optional[Path] = None, mobile_token: Optional[str] = None,
+    mobile: bool = False
 ) -> FastAPI:
     """
     殻のアプリを組み立てる関数
@@ -578,7 +634,9 @@ def create_app(
     static_dir: Optional[Path] = None
         ビルド済みの画面のディレクトリ, None の場合はパッケージの中
     mobile_token: Optional[str] = None
-        スマホ用のトークン (--mobile の起動), None の場合はスマホ用の
+        決めた固定のスマホ用のトークン (渡せば mobile も真になる)
+    mobile: bool = False
+        --mobile の起動, 偽で mobile_token も None の場合はスマホ用の
         API を載せない
 
     Returns
@@ -607,14 +665,14 @@ def create_app(
             f"ML-Studio のトークン: {AUTH_PATH}?token={app.state.token}",
             flush=True
         )
-    app.state.mobile_token = None
-    if mobile_token is not None:
-        app.state.mobile_token = get_mobile_token(
-            app.state.token, mobile_token
+    app.state.devices = None
+    if mobile or mobile_token is not None:
+        app.state.devices = DeviceRegistry(
+            get_mobile_token(app.state.token, mobile_token)
         )
         app.state.limiter = FailureLimiter()
         app.state.pairing = PairingCodes(
-            app.state.mobile_token, app.state.limiter
+            app.state.devices, app.state.limiter
         )
     app.middleware("http")(check_token)
     app.middleware("http")(check_origin)
@@ -641,7 +699,15 @@ def create_app(
     )
 
     # スマホ用の API (--mobile の起動だけ. 合わない /api の経路より先に照合)
-    if app.state.mobile_token is not None:
+    if app.state.devices is not None:
+        app.add_api_route(
+            DEVICES_PATH, list_devices, methods=["GET"],
+            include_in_schema=False
+        )
+        app.add_api_route(
+            DEVICES_PATH + "/{device_id}", detach_device, methods=["DELETE"],
+            include_in_schema=False
+        )
         stage_apis = {
             prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
         }

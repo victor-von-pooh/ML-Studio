@@ -22,6 +22,7 @@ from ml_studio.mobile import (
     CODE_SECONDS,
     MAX_PAIR_BYTES,
     PAIR_PATH,
+    DeviceRegistry,
     FailureLimiter,
     PairingCodes,
     connect_uri,
@@ -105,7 +106,8 @@ def test_pair_exchange(
     client, _, code = make_client(tmp_path, monkeypatch, Clock())
     response = pair(client, code)
     assert response.status_code == 200
-    assert response.json() == {"token": MOBILE_TOKEN}
+    assert set(response.json()) == {"token"}
+    assert response.json()["token"] != MOBILE_TOKEN
 
     # 交換したトークンで読める
     header = {"x-studio-token": response.json()["token"]}
@@ -131,10 +133,11 @@ def test_pair_used_once(
     None
     """
     client, _, code = make_client(tmp_path, monkeypatch, Clock())
-    assert pair(client, code).status_code == 200
+    issued = pair(client, code)
+    assert issued.status_code == 200
     again = pair(client, code)
     assert again.status_code == 401
-    assert MOBILE_TOKEN not in again.text
+    assert issued.json()["token"] not in again.text
 
 
 def test_pair_expired(
@@ -354,7 +357,7 @@ def test_pair_code_in_qr() -> None:
     None
     """
     limiter = FailureLimiter()
-    code = PairingCodes(MOBILE_TOKEN, limiter).issue()
+    code = PairingCodes(DeviceRegistry(), limiter).issue()
     uri = connect_uri("mac.tail1.ts.net", 8760, code)
     query = parse_qs(urlsplit(uri).query, strict_parsing=True)
     assert query == {

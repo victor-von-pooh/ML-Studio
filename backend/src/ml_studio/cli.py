@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import TextIO
+from typing import Optional, TextIO
 
 import uvicorn
 
@@ -249,7 +249,7 @@ def main() -> None:
     try:
         check_mobile_args(args)
         token = get_token(None)
-        mobile_token = None
+        mobile_token: Optional[str] = None
         if args.mobile:
             check_shell_token(token)
             mobile_token = get_mobile_token(token)
@@ -275,7 +275,8 @@ def main() -> None:
     hosts = allowed_hosts(args.host, extra)
     try:
         app = create_app(
-            token=token, allowed_hosts=hosts, mobile_token=mobile_token
+            token=token, allowed_hosts=hosts, mobile_token=mobile_token,
+            mobile=args.mobile
         )
     except ValueError as error:
         print(f"起動できません: {error}", flush=True)
@@ -286,7 +287,7 @@ def main() -> None:
         shown = f"[{shown}]"
     url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
     print(f"ML-Studio を開く: {url}", flush=True)
-    if mobile_token is not None:
+    if args.mobile:
         # ML-Mobile とつなぐ QR コードと同じ中身の文か, 名前が無い知らせ
         # (起動ごとの接続コード. 期限切れは端末の Enter で出し直す)
         pairing: PairingCodes = app.state.pairing

@@ -239,7 +239,7 @@ def test_mobile_absent(
     None
     """
     app = build_app(tmp_path, monkeypatch, mobile_token=None)
-    assert app.state.mobile_token is None
+    assert app.state.devices is None
     client = TestClient(app)
     response = client.get(INFO, headers={"x-studio-token": TOKEN})
     assert response.status_code == 404
@@ -365,9 +365,7 @@ def test_mobile_token_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     # 既定の起動ごとの乱数
     monkeypatch.delenv("ML_STUDIO_MOBILE_TOKEN", raising=False)
-    first = get_mobile_token(TOKEN)
-    assert len(first) >= 24
-    assert first != get_mobile_token(TOKEN)
+    assert get_mobile_token(TOKEN) is None
 
     # 環境変数の値
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
@@ -379,7 +377,7 @@ def test_mobile_token_rules(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", value)
         with pytest.raises(ValueError):
             get_mobile_token(shell)
-    assert len(get_mobile_token(TOKEN, "a" * 24)) == 24
+    assert get_mobile_token(TOKEN, "a" * 24) == "a" * 24
 
 
 def test_create_app_refuses_mobile_token(
@@ -602,7 +600,7 @@ def test_cli_mobile_starts(
     assert QR_COLOR in out
     assert MOBILE_TOKEN not in out
     assert "v=1" not in out
-    assert app.state.mobile_token == MOBILE_TOKEN
+    assert app.state.devices.authenticate(MOBILE_TOKEN) == "fixed"
 
     # --mobile-host の名前と --host の IP の Host の 200, 他の Host の 400
     good = {"x-studio-token": MOBILE_TOKEN}
