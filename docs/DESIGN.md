@@ -558,7 +558,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
 | `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`) |
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
-| `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, 一式の名前, 作った時刻, 3 行の要約 `brief` (決めたこと `decided`, 確かさ `verdict` (`reliable`, `unreliable`, `unknown`) とその文 `reason`, 次の手 `next`). 要約を持たない結果は `brief` が `null` |
+| `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, 一式の名前, 作った時刻, 3 行の要約 `brief` (決めたこと `decided`, 確かさ `verdict` (`reliable`, `unreliable`, `unknown`) とその文 `reason`, 次の手 `next`), 元の実験の判定 `experiment_verdict` (下の「結果の元の実験の判定」). 要約を持たない結果は `brief` が `null` |
 | `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の一式 (下の「問題の一式」) のうち, 写真 1 枚を受け付ける一式 (`accepts_photo` が真. 画像の分類) の識別子と名前と種類の名前の並び |
 | `POST /bundles/{bundle}/photo` | 写真で推論 | 写真 1 枚 (下の「写真」) を推論し, `id`, `bundle`, `created_at`, `classes` (種類ごとの名前と確からしさ. 大きい順に 5 つまで), `conclusion` (結論の文) を返す. 推論の段階に結果として残る (殻の画面の推論の段階でも見られるようにするため) |
 | `POST /jobs/{job}/stop` | 学習の進み具合 | 動いているジョブに普通の中断 (エポックの区切りで止める. 強制はしない. 実験の場所が見つからないときは ML-Dashboard が SIGINT を 1 回送るが, 強制には進まない) を頼み, 段階が返したジョブの項目 (`GET /problems/{problem}/training` の 1 件と同じ形) を返す. 頼んだ直後は段階の状態がまだ `running` のことがあり, `stopped` になるのはエポックの区切りで止まった後なので, ML-Mobile は一覧を読み直して確かめる. 動いていないジョブ (`completed`, `stopped`, `failed`) は 409 (「このジョブはもう終わっています. 一覧を読み直してください」), 後の処理中 (`finishing`) は保存の途中で止めないため 409 (「学習の後の処理中なので止められません. 終わるまで待ってください」), `unknown` は頼む. 頼んだ後に段階が `stopped` を返せば成功で 200, `completed` か `failed` なら間に合わなかったので 409. 段階が 409 を返したときは「学習を止められませんでした. Mac の ML-Studio の画面で止めてください」の 409. ジョブが無ければ 404. 呼ぶのは ML-Mobile の確認の窓 (押し間違いを戻せる間) の後 |
@@ -575,7 +575,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | --- | --- |
 | `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない |
 | `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec` |
-| `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `kind` (一式の種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`) |
+| `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `kind` (一式の種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果の元の実験の判定」) |
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
 | `GET /events` | `job`, `problem`, `state`, `finished_at` |
 
@@ -590,9 +590,25 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 - 学習の進み具合の項目には問題の名前を持たせない (ML-Mobile が `GET /problems` の一覧から持ち回す)
 - 結果の一覧は一式ごとに推論の段階の `GET /results?bundle=` を呼び, 1 つの一式の呼び出しが落ちたか遅いときは, その一式の結果を除いて残りを返す (1 つの一式のために一覧の全体を落とさないため). 一式の全てが落ちたときは 502
 - 1 つの要求が段階の API を同時に呼ぶ数は 8 までにする (問題や一式が多くても, 同じプロセスの段階のアプリを詰まらせないため)
-- 進みの `summary`, 一式の `name`, 要約の `reason` と `next`, 曲線の `monitor` は段階の文をそのまま写す (段階が手元のパスを入れない決まりのため. 殻のテストで, それ以外の段階の項目が混ざらないことを確かめる)
+- 進みの `summary`, 一式の `name`, 要約の `reason` と `next`, 元の実験の判定の `reason`, 曲線の `monitor` は段階の文をそのまま写す (段階が手元のパスを入れない決まりのため. 殻のテストで, それ以外の段階の項目が混ざらないことを確かめる)
 - 問題の識別子は, `training`, `results`, `photo-bundles` では存在を確かめず (呼ぶ段階の経路が表の物だけのため), 形が合えば, 問題に当たる物が無い場合も空の並びで返す
 - 返す形は殻がこの節の項目だけで組み立て, 段階のアプリの返した物をそのまま渡さない (手元のパスなど, ML-Mobile に要らない物を外に出さず, 段階のアプリの形が変わっても v1 の形を保つため)
+
+### 結果の元の実験の判定
+
+結果の項目の `experiment_verdict` は, 結果の一式を作った学習の結果 (実験) の良し悪しの判定 (9 の節の R22) を写す. 形は `{"level": "good" | "unclear" | "bad" | null, "reason": "<短い文>" | null}` で, 結果ごとに必ず持つ.
+
+| `level` | 意味 |
+| --- | --- |
+| `good` | 緑. 比べる相手を上回った |
+| `unclear` | 黄. 比べる相手と差があるとは言えない |
+| `bad` | 赤. 比べる相手を明らかに下回った |
+| `null` | 判定が無い (古い結果など), 灰 (判定できない), 知らない値 |
+
+- `reason` は, `level` があるときは段階の判定の見出し, `null` のときは段階が返した判定できない理由の文 (どちらも無ければ `null`). 段階の文をそのまま写し, 判定の他の項目 (数を入れた文, 偶然の見込みなど) は載せない
+- ML-Mobile は, `level` が `bad` の結果の要約の全体 (`brief` の `decided`, `reason`, `next`) を既定で隠し, 判定の見出し (`experiment_verdict` の `reason`) は隠さずに出して, 「承知の上で見る」操作を置く. 操作の後に要約を出す (ML-Provide の画面が赤の結果の結論と要約を既定で出さず, 「承知の上で結論を見る」の後に出すのと合わせるため). 隠すのは既定の表示だけで, 見るかは利用者が決める. `good`, `unclear`, `null` は隠さない
+- `level` は判定の値なので, 知らない値は灰 (`null`) と同じに扱う (状態の「不明」とは別). `level` に値を足すことは v1 の中で許される. 足すときは ML-Mobile の扱いをこの小節に書き足す
+- `reason` は 200 字までに切る (ML-Mobile の本文の上限を守るため)
 
 ### ジョブの状態
 

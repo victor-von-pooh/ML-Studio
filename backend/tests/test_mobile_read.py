@@ -254,7 +254,10 @@ def make_state() -> dict[str, Any]:
              "created_at": "2026-11-01T10:00:00+09:00", "source": LEAK,
              "path": LEAK, "summary": LEAK,
              "brief": {"decided": "決めた", "verdict": "reliable",
-                       "reason": "信頼できる", "next": "次", "x": LEAK}},
+                       "reason": "信頼できる", "next": "次", "x": LEAK},
+             "experiment_verdict": {
+                 "level": "good", "title": "比べる相手を上回りました",
+                 "text": LEAK, "chance": LEAK, "split": LEAK}},
             {"id": "r-2", "bundle_id": "b-2", "bundle": "x",
              "created_at": "2026-11-02T10:00:00+09:00", "brief": None},
             {"id": "r-3", "bundle_id": "b-3", "created_at": None,
@@ -506,7 +509,8 @@ def test_results() -> None:
     assert [item["id"] for item in items] == ["r-2", "r-1"]
     assert items[0] == {
         "id": "r-2", "bundle": "表の一式", "kind": "table",
-        "created_at": "2026-11-02T10:00:00+09:00", "brief": None
+        "created_at": "2026-11-02T10:00:00+09:00", "brief": None,
+        "experiment_verdict": {"level": None, "reason": None}
     }
     assert items[1] == {
         "id": "r-1", "bundle": "写真の一式", "kind": "image",
@@ -514,6 +518,9 @@ def test_results() -> None:
         "brief": {
             "decided": "決めた", "verdict": "reliable",
             "reason": "信頼できる", "next": "次"
+        },
+        "experiment_verdict": {
+            "level": "good", "reason": "比べる相手を上回りました"
         }
     }
     assert response.json()["truncated"] is False
@@ -824,6 +831,55 @@ def test_brief_needs_four_values() -> None:
         items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
         assert items["items"][1]["id"] == "r-1"
         assert items["items"][1]["brief"] is None
+
+
+def test_experiment_verdict_levels() -> None:
+    """
+    元の実験の判定は level と reason だけを写し, 赤 (bad), 判定の無い古い
+    結果, 灰, 知らない値は決まった形になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    bad = {"level": "bad", "title": "明らかに下回りました", "text": LEAK}
+    unknown = {"level": "unknown", "title": "判定できません",
+               "reason": "評価を読めません"}
+    cases: list[tuple[Any, dict[str, Optional[str]]]] = [
+        (bad, {"level": "bad", "reason": "明らかに下回りました"}),
+        ({"level": "unclear", "title": "差があるとは言えません"},
+         {"level": "unclear", "reason": "差があるとは言えません"}),
+        (unknown, {"level": None, "reason": "評価を読めません"}),
+        ({"level": "new", "title": "新しい", "reason": "理由"},
+         {"level": None, "reason": "理由"}),
+        ({"level": "bad", "title": 1}, {"level": "bad", "reason": None}),
+        ({"level": None}, {"level": None, "reason": None}),
+        ({"level": ["good"]}, {"level": None, "reason": None}),
+        ({"level": {"x": 1}}, {"level": None, "reason": None}),
+        ({"level": "good", "title": "あ" * 300},
+         {"level": "good", "reason": "あ" * 200}),
+        ("bad", {"level": None, "reason": None}),
+        (None, {"level": None, "reason": None}),
+    ]
+    for given, expected in cases:
+        state = make_state()
+        state["results"][0]["experiment_verdict"] = given
+        response = Setup(state).get(f"/problems/{PROBLEM}/results")
+        assert response.status_code == 200
+        item = response.json()["items"][1]
+        assert item["id"] == "r-1"
+        assert item["experiment_verdict"] == expected
+        assert LEAK not in response.text
+
+    # 判定の項目が無い古い結果
+    state = make_state()
+    del state["results"][0]["experiment_verdict"]
+    item = Setup(state).get(f"/problems/{PROBLEM}/results").json()["items"][1]
+    assert item["experiment_verdict"] == {"level": None, "reason": None}
 
 
 def test_curve_history_not_dict() -> None:
