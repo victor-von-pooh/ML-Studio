@@ -58,10 +58,10 @@ def test_stop_running_job() -> None:
     assert state["stops"] == [("job-a", {"force": False, "now": False})]
 
 
-@pytest.mark.parametrize("name", ["finishing", "unknown"])
+@pytest.mark.parametrize("name", ["unknown"])
 def test_stop_other_live_states(name: str) -> None:
     """
-    後処理の途中と状態が分からないジョブにも中断を頼めることを確かめる関数
+    状態が分からないジョブにも中断を頼めることを確かめる関数
 
     Parameters
     ----------
@@ -215,3 +215,73 @@ def test_shell_stop(
         path, headers={**mobile, "origin": "http://evil.example"}
     )
     assert response.status_code == 403
+
+
+def test_stop_finishing_conflicts() -> None:
+    """
+    後の処理中のジョブは 409 で, 中断を段階に頼まないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [make_job("job-a", state="finishing")]
+    setup = Setup(state)
+    response = setup.client.post("/jobs/job-a/stop")
+    assert response.status_code == 409
+    assert "後の処理中" in response.json()["detail"]
+    assert stops(setup) == []
+
+
+def test_stop_result_states() -> None:
+    """
+    頼んだ後に段階が stopped を返せば 200, failed を返せば 409 になる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [make_job("job-a")]
+    state["stop_result"] = make_job("job-a", state="stopped")
+    setup = Setup(state)
+    response = setup.client.post("/jobs/job-a/stop")
+    assert response.status_code == 200
+    assert response.json()["state"] == "stopped"
+    state["stop_result"] = make_job("job-a", state="failed")
+    assert setup.client.post("/jobs/job-a/stop").status_code == 409
+
+
+def test_stop_body_fixed() -> None:
+    """
+    force を付けた体を送っても段階に届く体が毎回同じであることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [make_job("job-a")]
+    setup = Setup(state)
+    fixed = ("job-a", {"force": False, "now": False})
+    assert setup.client.post(
+        "/jobs/job-a/stop", json={"force": True, "now": True}
+    ).status_code == 200
+    assert setup.client.post("/jobs/job-a/stop").status_code == 200
+    assert setup.client.post("/jobs/job-a/stop").status_code == 200
+    assert state["stops"] == [fixed, fixed, fixed]

@@ -1783,6 +1783,12 @@ def create_mobile_api(
         current = current if isinstance(current, dict) else {}
         if current.get("state") in STOPPED_STATES:
             raise ended
+        if current.get("state") == "finishing":
+            raise HTTPException(
+                409,
+                "学習の後の処理中なので止められません. 終わるまで待って"
+                "ください"
+            )
         try:
             result = await stages.post(
                 "train", f"/jobs/{job}/stop",
@@ -1801,7 +1807,8 @@ def create_mobile_api(
         picked = pick_job(result) if isinstance(result, dict) else None
         if picked is None:
             raise StageError("train")
-        if picked["state"] in STOPPED_STATES:
+        # 頼んだ後に止まっていれば成功, 完了か失敗なら間に合わなかった
+        if picked["state"] in {"completed", "failed"}:
             raise ended
 
         return picked
