@@ -123,16 +123,28 @@ export function stagePathUrl(stage: StageKey, path: string | null, project: stri
   return `${target.pathname}${searchWithProject(target.search, project)}${target.hash}`
 }
 
-/** 検索の文字列の組を, `project` を除いて並べ替えた形 (書き順の違いを同じに扱うため) */
-function searchKey(search: string): string {
-  const params = new URLSearchParams(search)
-  params.delete(PROJECT_PARAM)
-  params.sort()
-  return params.toString()
+/**
+ * 行き先の検索の引数 (`project` を除く) が, 今の検索の引数に全て同じ値であるか
+ * (組の順と, 今の URL にだけある引数は見ない)
+ */
+function hasParams(here: string, there: string): boolean {
+  const current = new URLSearchParams(here)
+  const wanted = new URLSearchParams(there)
+  wanted.delete(PROJECT_PARAM)
+  const keys = new Set<string>()
+  wanted.forEach((_, key) => keys.add(key))
+  return [...keys].every((key) => {
+    const values = current.getAll(key)
+    const target = wanted.getAll(key)
+    return values.length === target.length && target.every((value) => values.includes(value))
+  })
 }
 
 /**
- * 今の場所 (`href`) が段階の中の行き先と同じか (問題の引数と経路の末尾の `/` は見ない)
+ * 今の場所 (`href`) が段階の中の行き先と同じか
+ *
+ * 経路 (末尾の `/` は見ない) が同じで, 行き先の検索の引数が今の URL に全て同じ値であれば同じ.
+ * 問題の引数と, 今の URL にだけある引数 (開いている節など) は見ない
  *
  * @param href - 今の経路と検索の文字列
  * @param stage - 行き先の段階
@@ -142,10 +154,7 @@ export function isSamePlace(href: string, stage: StageKey, path: string | null):
   const here = new URL(href, window.location.origin)
   const there = new URL(stagePathUrl(stage, path, null), window.location.origin)
   const trim = (pathname: string) => pathname.replace(/\/+$/, '')
-  return (
-    trim(here.pathname) === trim(there.pathname) &&
-    searchKey(here.search) === searchKey(there.search)
-  )
+  return trim(here.pathname) === trim(there.pathname) && hasParams(here.search, there.search)
 }
 
 /**

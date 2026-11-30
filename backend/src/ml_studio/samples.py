@@ -2,6 +2,7 @@ import argparse
 import csv
 import os
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 from ml_eda.synthetic import write_png
@@ -20,8 +21,49 @@ COUPON_COLUMNS = [
 ]
 
 
+# 見本 (ML-Quest の EXAMPLES の鍵) ごとに当てる手元のデータ (置き場からの
+# 相対. 無い見本は当てるデータが無い)
+EXAMPLE_DATA = {
+    "解約の引き止め": "churn.csv",
+    "図形の写真の仕分け (自前の学習)": "shapes",
+    "クーポンを配る相手 (効果の見積もり)": "coupons/coupons.csv",
+}
+
+
 class SamplesError(Exception):
-    """見本のデータを作れない場合の誤り"""
+    """
+    見本のデータを作れない場合の誤り
+
+    Attributes
+    ----------
+    root: Path
+        置き場
+    found: list[str]
+        印の無い置き場に既にあった物の名前
+    """
+
+    def __init__(self, root: Path, found: list[str]) -> None:
+        """
+        誤りを作る関数
+
+        Parameters
+        ----------
+        root: Path
+            置き場
+        found: list[str]
+            印の無い置き場に既にあった物の名前
+
+        Returns
+        ----------
+        None
+        """
+        self.root = root
+        self.found = found
+        super().__init__(
+            f"{root} に利用者の物かもしれない {', '.join(found)} が"
+            "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
+            "か, 要らなければ消してから実行してください"
+        )
 
 
 def default_dir() -> Path:
@@ -184,11 +226,7 @@ def make_samples(root: Path) -> list[Path]:
     if not (root / MARKER).exists():
         found = [path.name for path in paths if path.exists()]
         if found:
-            raise SamplesError(
-                f"{root} に利用者の物かもしれない {', '.join(found)} が"
-                "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
-                "か, 要らなければ消してから実行してください"
-            )
+            raise SamplesError(root, found)
     root.mkdir(parents=True, exist_ok=True)
     (root / MARKER).write_text(
         "make samples が作った置き場 (中の物は作り直す)\n", encoding="utf-8"
@@ -199,6 +237,44 @@ def make_samples(root: Path) -> list[Path]:
     write_coupons(root / "coupons")
 
     return paths
+
+
+def prepare_example(
+    example: str, root: Optional[Path] = None
+) -> Optional[Path]:
+    """
+    見本に当てる手元のデータを作って場所を返す関数
+
+    当てるデータがある見本では, 3 つの見本のデータを置き場に作り
+    (make_samples と同じ決まり), その見本のデータの場所を返す
+
+    Parameters
+    ----------
+    example: str
+        見本の名前 (ML-Quest の EXAMPLES の鍵)
+    root: Optional[Path] = None
+        置き場, None の場合は既定 (default_dir)
+
+    Returns
+    ----------
+    path: Optional[Path]
+        見本のデータの絶対の場所. 当てるデータが無い見本は None
+
+    Raises
+    ----------
+    SamplesError
+        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+    OSError
+        置き場に書けない場合
+    """
+    relative = EXAMPLE_DATA.get(example)
+    if relative is None:
+        return None
+    base = (root or default_dir()).expanduser().resolve()
+    make_samples(base)
+    path = base / relative
+
+    return path
 
 
 def main() -> None:

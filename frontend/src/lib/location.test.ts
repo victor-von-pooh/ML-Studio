@@ -27,6 +27,10 @@ describe('段階の中の行き先', () => {
   it('同じ場所は project と引数の順と末尾の / を見ずに比べる', () => {
     expect(isSamePlace('/data/x/?b=2&a=1&project=111111111111', 'data', '/x?a=1&b=2')).toBe(true)
     expect(isSamePlace('/data/x?a=2', 'data', '/x?a=1')).toBe(false)
+    // 今の URL にだけある引数は見ず, 行き先の引数が欠けていれば違う
+    expect(isSamePlace('/problem/problems/a?section=5', 'problem', '/problems/a')).toBe(true)
+    expect(isSamePlace('/data/sources/a', 'data', '/sources/a?tab=recipe')).toBe(false)
+    expect(isSamePlace('/data/x?a=1&a=2', 'data', '/x?a=1')).toBe(false)
     expect(isSamePlace('/data', 'data', null)).toBe(true)
   })
 })

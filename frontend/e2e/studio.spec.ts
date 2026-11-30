@@ -861,6 +861,52 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   expect(errors).toEqual([])
 })
 
+// 見本を開くと, 殻が用意した見本のデータ (R21) が入った状態で始まり, 帯の次の 1 手が問題の設定の
+// 段階の next (学習のプロジェクトを書き出す) を出す. 行き先 (問題の画面) にいる間はボタンでなく
+// 「この画面で:」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
+test('見本を開くとデータが入った状態で始まり, 次の 1 手が段階の next を出す', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  const prepared = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/samples',
+  )
+  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  expect((await prepared).status()).toBe(200)
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
+  const id = new URL(page.url()).pathname.split('/').pop()!
+
+  // データが入っている (5 の節の手元のデータに行と列の数が出る)
+  await page
+    .getByRole('navigation', { name: '問いの節' })
+    .getByRole('button', { name: /^5\b/ })
+    .click()
+  await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('見本のデータを入れられませんでした')).toHaveCount(0)
+
+  // 次の 1 手は問題の設定の段階の next. 問題の画面にいるので文で出る
+  const bar = page.getByRole('region', { name: '次の 1 手' })
+  await expect(bar.getByTestId('next-step-here')).toHaveText(
+    'この画面で: 学習のプロジェクトを書き出す',
+  )
+  await expect(bar.getByRole('link')).toHaveCount(0)
+
+  // 別の段階からはボタンで問題の画面へ戻る
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: /^データの分析/ })
+    .click()
+  await expect(page).toHaveURL(/\/data(\?.*)?$/)
+  const go = bar.getByRole('link', { name: '学習のプロジェクトを書き出す' })
+  await expect(go).toHaveAttribute('href', `/problem/problems/${id}?project=${id}`)
+  await go.click()
+  await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?project=${id}$`))
+  await expect(page.getByRole('button', { name: '学習のプロジェクトを書き出す' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 // 選んだ問題を URL に持つ (R17): 段階の中を移った URL の再読み込みと別のタブ, 2 つのタブの
 // 別の問題, 戻ると進む, 一覧に無い問題の URL, 古い URL からの移り
 test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻ると進むで同じ問題になる', async ({

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
@@ -7,8 +7,8 @@ import { expectMarks } from './stage-marks.ts'
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
 // 殻で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手で写さない.
-// テストが決めるのは, 問題に入れる手元のデータと学習のプロジェクトの書き出し先の
-// 2 つの場所だけ (どちらも段階の外から来る値). 推論するデータは, 学習に使ったデータセットの
+// テストが決めるのは, 学習のプロジェクトの書き出し先の場所だけ (段階の外から来る値. 手元の
+// データは見本を開くと殻が用意して入れる). 推論するデータは, 学習に使ったデータセットの
 // テスト用の分割を推論の段階の画面で選ぶ
 
 /** 段階の並びで段階に移る */
@@ -92,25 +92,6 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
   await expect(notice).toHaveCount(0)
 }
 
-/**
- * 解約の引き止めの見本と同じ列の小さな表 (会員ごとに 1 行). 種類の列 (plan) は見本の表どおり
- * 文字の値で書き, 数にするのはデータの分析の段階の前処理 (画面の提案) に任せる
- */
-function churnTable(): string {
-  const rows = ['member_id,plan,months,inquiries,monthly_fee,churned']
-  for (let i = 0; i < 80; i++) {
-    const kind = i % 3
-    const plan = ['basic', 'standard', 'premium'][kind]
-    const months = 1 + ((i * 7) % 36)
-    const inquiries = (i * 5) % 6
-    const fee = 1000 + kind * 500
-    // 問い合わせが多く, 入って短い会員が解約する
-    const churned = inquiries >= 3 && months < 20 ? 'yes' : 'no'
-    rows.push(`m${i},${plan},${months},${inquiries},${fee},${churned}`)
-  }
-  return rows.join('\n') + '\n'
-}
-
 test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の段階が読む', async ({
   page,
 }, testInfo) => {
@@ -143,11 +124,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const work = `${process.cwd()}/e2e/.work/journey-${testInfo.repeatEachIndex}-${testInfo.retry}`
   rmSync(work, { recursive: true, force: true })
   mkdirSync(work, { recursive: true })
-  const table = `${work}/churn.csv`
-  writeFileSync(table, churnTable())
   const projectDir = `${work}/project`
 
-  // 1. 問題の設定: 見本を開くと殻の欄で選ばれ, 手元のデータを入れて学習のプロジェクトを書き出す
+  // 1. 問題の設定: 見本を開くと殻の欄で選ばれ, 殻が用意した見本のデータ (R21) が入った状態で始まり,
+  // 学習のプロジェクトを書き出す
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByRole('button', { name: '解約の引き止め' }).click()
@@ -164,11 +144,6 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  await page.getByRole('button', { name: 'データを入れる' }).click()
-  const picker = page.getByRole('dialog', { name: '手元のデータを選ぶ' })
-  await picker.getByLabel('パス').fill(table)
-  await picker.getByRole('button', { name: '移動' }).click()
-  await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
   // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
   // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列と当たりのクラスは, 見本の答えを

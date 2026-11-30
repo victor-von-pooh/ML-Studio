@@ -47,11 +47,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  await page.getByRole('button', { name: 'データを入れる' }).click()
-  const picker = page.getByRole('dialog', { name: '手元のデータを選ぶ' })
-  await picker.getByLabel('パス').fill(records)
-  await picker.getByRole('button', { name: '移動' }).click()
-  await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
+  // 殻が用意した見本の記録 (R21. e2e/serve.sh が作る records と同じ種で同じ中身) が入っている
   await expect(page.getByText('600 行, 7 列')).toBeVisible({ timeout: 20_000 })
   const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
   await expect(write).toBeEnabled()

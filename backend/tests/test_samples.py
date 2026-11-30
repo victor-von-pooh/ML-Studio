@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from ml_studio.samples import MARKER, SamplesError, default_dir, make_samples
+from ml_studio.samples import (
+    EXAMPLE_DATA,
+    MARKER,
+    SamplesError,
+    default_dir,
+    make_samples,
+    prepare_example,
+)
 
 
 def test_make_samples(tmp_path: Path) -> None:
@@ -80,3 +87,41 @@ def test_empty_existing_dir_is_fine(tmp_path: Path) -> None:
     (tmp_path / "other.txt").write_text("x")
     make_samples(tmp_path)
     assert (tmp_path / "churn.csv").exists()
+
+
+def test_prepare_example(tmp_path: Path) -> None:
+    root = tmp_path / "samples"
+    assert prepare_example("解約の引き止め", root) == root / "churn.csv"
+    assert (root / "churn.csv").is_file()
+    assert (root / MARKER).exists()
+    assert prepare_example("図形の写真の仕分け (自前の学習)", root) == (
+        root / "shapes"
+    )
+    path = prepare_example("クーポンを配る相手 (効果の見積もり)", root)
+    assert path == root / "coupons" / "coupons.csv"
+    for relative in EXAMPLE_DATA.values():
+        assert (root / relative).exists()
+
+
+def test_prepare_example_without_data(tmp_path: Path) -> None:
+    # 当てるデータが無い見本は何も作らずに None
+    root = tmp_path / "samples"
+    assert prepare_example("写真の仕分け (既製のモデル)", root) is None
+    assert prepare_example("知らない見本", root) is None
+    assert not root.exists()
+
+
+def test_prepare_example_default_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ML_STUDIO_HOME", str(tmp_path))
+    path = prepare_example("解約の引き止め")
+    assert path == (tmp_path / "samples" / "churn.csv").resolve()
+
+
+def test_prepare_example_refuses_users_files(tmp_path: Path) -> None:
+    (tmp_path / "churn.csv").write_text("mine")
+    with pytest.raises(SamplesError) as caught:
+        prepare_example("解約の引き止め", tmp_path)
+    assert caught.value.found == ["churn.csv"]
+    assert (tmp_path / "churn.csv").read_text() == "mine"
