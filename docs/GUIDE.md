@@ -112,7 +112,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 | --- | --- | --- |
 | モデルの作成・選定 | 戻ると上に「保存していない定義 … の下書きがあります」と出る. 「下書きを開く」で戻し, 「下書きを捨てる」で捨てる | [ML-CreateArchitecture の操作ガイドの「8. 保存と下書き」](https://github.com/victor-von-pooh/ML-CreateArchitecture/blob/main/docs/GUIDE.md#8-保存と下書き) |
 | 学習・評価 | 同じ学習のプロジェクトの学習の起動の画面を開くと「保存していない書き換えを下書きから戻しました」と出る. 要らなければ「下書きを捨てる」 | [ML-Dashboard の操作ガイドの「7. 画面から学習を起動する」](https://github.com/victor-von-pooh/ML-Dashboard/blob/main/docs/GUIDE.md#7-画面から学習を起動する) |
-| 推論 | 「学習の結果から作る」を開くと, 作成途中の入力が欄に戻り「作っていない書きかけ (時刻) を欄に戻しました」と出る. 要らなければ「書きかけを捨てる」 | [ML-Provide の操作ガイドの「2. 見本の一式を入れる」](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#2-見本の一式を入れる) |
+| 推論 | 「学習の結果から作る」を開くと, 作成途中の入力が欄に戻り「作っていない下書き (時刻) を欄に戻しました」と出る. 要らなければ「下書きを捨てる」 | [ML-Provide の操作ガイドの「2. 見本の一式を入れる」](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#2-見本の一式を入れる) |
 
 問題の設定の段階では, 答えを欄から離れるたびに保存する (「「…」を保存しました」と出る) ので, 段階を移っても答えは残る.
 
