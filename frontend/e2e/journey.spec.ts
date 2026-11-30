@@ -2,7 +2,15 @@ import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { problemName, proceedToStage, register, registerButton, STAGE_SHOWN } from './problems.ts'
+import {
+  problemName,
+  proceedToStage,
+  register,
+  registerButton,
+  STAGE_SHOWN,
+  UNKNOWN_VERDICT,
+  verdictCard,
+} from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -318,6 +326,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
+  // 完了した実験の画面に判定のカードが出る (R22). 色は小さなデータで変わるので見出しが 4 つの
+  // どれかであることだけを確かめ, 見本の骨組みは判定に使う数を書くので灰でないことを確かめる
+  const verdict = verdictCard(page)
+  await expect(verdict).toBeVisible(STAGE_SHOWN)
+  await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
   await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
 

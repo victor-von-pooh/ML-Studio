@@ -29,6 +29,24 @@ export function escapeRegExp(text: string): string {
 /** 学習・評価の段階の判定が赤のときの見出し (判定のカードと推論の段階の一覧の行で同じ文) */
 export const RED_VERDICT = '比べる相手を明らかに下回りました'
 
+/** 判定が灰 (判定に使う数が無い) のときの見出し */
+export const UNKNOWN_VERDICT = '判定できません'
+
+/** 判定のカードの見出し (赤, 黄, 緑, 灰. ML-Dashboard の判定の見出しと同じ文) */
+export const VERDICT_TITLES = [
+  RED_VERDICT,
+  '比べる相手と差があるとは言えません',
+  '比べる相手を上回りました',
+  UNKNOWN_VERDICT,
+]
+
+/** 判定のカードの region を, 4 つの見出しのどれかの名前で選ぶ */
+export function verdictCard(scope: Page | Locator): Locator {
+  return scope.getByRole('region', {
+    name: new RegExp(`^(${VERDICT_TITLES.map(escapeRegExp).join('|')})$`),
+  })
+}
+
 /**
  * 学習・評価の段階の実験から「<段階>の段階へ」を押す. 見本の学習の結果は小さなデータで赤に
  * なることがあり, 赤では判定のカードが段階のボタンの代わりに「承知の上で進む」を出す. 判定の
