@@ -145,6 +145,9 @@ VERDICTS = {"reliable", "unreliable", "unknown"}
 # unknown と知らない値は null にする)
 EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
 
+# 元の実験の判定の reason の字数の上限
+MAX_REASON_CHARS = 200
+
 
 def is_mobile_path(path: str) -> bool:
     """
@@ -1159,12 +1162,12 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
     if not isinstance(verdict, dict):
         return picked
     level = verdict.get("level")
-    if level in EXPERIMENT_LEVELS:
+    if isinstance(level, str) and level in EXPERIMENT_LEVELS:
         picked["level"] = level
     key = "title" if picked["level"] is not None else "reason"
     reason = verdict.get(key)
     if isinstance(reason, str) and reason:
-        picked["reason"] = reason
+        picked["reason"] = reason[:MAX_REASON_CHARS]
 
     return picked
 

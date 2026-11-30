@@ -836,7 +836,7 @@ def test_brief_needs_four_values() -> None:
 def test_experiment_verdict_levels() -> None:
     """
     元の実験の判定は level と reason だけを写し, 赤 (bad), 判定の無い古い
-    結果, 灰, 知らない値は決めた形になることを確かめる関数
+    結果, 灰, 知らない値は決まった形になることを確かめる関数
 
     Parameters
     ----------
@@ -858,6 +858,10 @@ def test_experiment_verdict_levels() -> None:
          {"level": None, "reason": "理由"}),
         ({"level": "bad", "title": 1}, {"level": "bad", "reason": None}),
         ({"level": None}, {"level": None, "reason": None}),
+        ({"level": ["good"]}, {"level": None, "reason": None}),
+        ({"level": {"x": 1}}, {"level": None, "reason": None}),
+        ({"level": "good", "title": "あ" * 300},
+         {"level": "good", "reason": "あ" * 200}),
         ("bad", {"level": None, "reason": None}),
         (None, {"level": None, "reason": None}),
     ]
