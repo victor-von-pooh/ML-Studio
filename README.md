@@ -130,13 +130,20 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 
 #### スマホとつなぐ
 
-`--mobile` で起動すると, Android のアプリ ML-Mobile 向けのスマホ用の API (`/api/mobile/v1`) を載せ, つなぐための QR コードと同じ中身の行を端末に出す. つなぐ道は Tailscale で, Mac とスマホの両方を同じ tailnet に入れ, Tailscale の管理画面で MagicDNS を入れておく. この Mac の Tailscale の IP と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) は, メニューバーの Tailscale のアイコンのこの Mac の欄で見る (`tailscale` の命令が使える Mac では `tailscale ip -4` と `tailscale status` でも見られる).
+Android のアプリ ML-Mobile で, Mac の ML-Studio の問題の進みと学習の様子をスマホから見る. つなぐ道は Tailscale で, ML-Studio をインターネットに出さない.
+
+1. Mac と Pixel の両方に Tailscale を入れ, 同じアカウントでログインする. Tailscale の管理画面で MagicDNS を入れる
+2. メニューバーの Tailscale のアイコンのこの Mac の欄で, Tailscale の IP と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を見る (`tailscale` の命令が使える Mac では `tailscale ip -4` と `tailscale status` でも見られる)
+3. Pixel に ML-Mobile を入れる. 入れ方は [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#readme) にある
+4. Mac で ML-Studio を `--mobile`, `--host` (Tailscale の IP), `--mobile-host` (MagicDNS の名前) で起動する
 
 ```bash
 make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
 ```
 
-起動すると端末に QR コードと, 同じ中身の行 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出る. 今のスマホ用の API は ML-Studio とつながったかを確認する `GET /api/mobile/v1/info` だけ. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, QR コードを読んだスマホごとに別のトークンを作り, 起動し直すと全て効かなくなる (読み直したくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
+5. 端末に出た QR コード (同じ中身の `ML-Mobile とつなぐ: mlstudio://connect?...` の行も出る) を ML-Mobile の「QR コードを読む」で読み, 「問題を見る」を押す
+
+QR コードの接続コードは 5 分で切れて 1 回しか使えない. 切れたら Mac の端末で Enter を押して出し直す. つないだ後は, 「問題」のタブで問題の一覧と 5 つの段階の進みを, 「学習」のタブで学習のジョブの一覧と損失の曲線を見て, 動いている学習を止められる. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. QR コードを読んだスマホごとに別のトークンを作り, 起動し直すと全て効かなくなる (読み直したくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). スマホを無くしたときは ML-Studio を起動し直す. 端末に出た文には接続コードが入るので, 人に見せない. 詳しい手順と困ったときは[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
 
 ## 文書
 
