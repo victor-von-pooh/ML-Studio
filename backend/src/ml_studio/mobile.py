@@ -141,6 +141,10 @@ CURVE_COLUMNS = ["train/loss", "valid/loss"]
 PROGRESS_STATES = {"skip", "blocked", "running", "stale", "done", "none"}
 VERDICTS = {"reliable", "unreliable", "unknown"}
 
+# 元の実験の判定の level の値 (good: 緑, unclear: 黄, bad: 赤. 灰の
+# unknown と知らない値は null にする)
+EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
+
 
 def is_mobile_path(path: str) -> bool:
     """
@@ -1135,6 +1139,36 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     return picked
 
 
+def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
+    """
+    結果の元の実験の判定を v1 の項目だけに組み直す関数
+
+    Parameters
+    ----------
+    verdict: Any
+        推論の段階の結果の experiment_verdict
+
+    Returns
+    ----------
+    picked: dict[str, Optional[str]]
+        level (good, unclear, bad. 判定が無いか灰か知らない値は None) と
+        reason (短い文. 判定できるときは判定の見出し, できないときは
+        段階の理由. 無ければ None)
+    """
+    picked: dict[str, Optional[str]] = {"level": None, "reason": None}
+    if not isinstance(verdict, dict):
+        return picked
+    level = verdict.get("level")
+    if level in EXPERIMENT_LEVELS:
+        picked["level"] = level
+    key = "title" if picked["level"] is not None else "reason"
+    reason = verdict.get(key)
+    if isinstance(reason, str) and reason:
+        picked["reason"] = reason
+
+    return picked
+
+
 def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     """
     一式が問題の一式かを調べる関数 (11 の節の「問題の一式」)
@@ -1993,7 +2027,7 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (id, bundle, kind, created_at, brief) と,
+            items (id, bundle, kind, created_at, brief, experiment_verdict) と,
             上限で切ったかを表す truncated
         """
         check_identifier(problem, "問題")
@@ -2022,7 +2056,10 @@ def create_mobile_api(
                 "bundle": text(bundle.get("name")) or "",
                 "kind": bundle_kind(bundle),
                 "created_at": text(result.get("created_at")),
-                "brief": pick_brief(result.get("brief"))
+                "brief": pick_brief(result.get("brief")),
+                "experiment_verdict": pick_experiment_verdict(
+                    result.get("experiment_verdict")
+                )
             }
             for bundle, body in zip(bundles, bodies, strict=True)
             if not isinstance(body, StageError)
