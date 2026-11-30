@@ -212,17 +212,17 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 
 ## 11. スマホとつなぐ
 
-Android のアプリ ML-Mobile で, Mac の ML-Studio の問題の進みと学習の様子をスマホから見ます. 問題の設定やモデルの組み立てのような作る作業は, Mac の ML-Studio の画面で行います. つなぐ道は Tailscale (端末の間を暗号で包む網) を使い, ML-Studio をインターネットに出しません.
+Android のアプリ ML-Mobile で, Mac の ML-Studio の問題の進みと学習の様子をスマホから見る. 問題の設定やモデルの組み立てのような作る作業は, Mac の ML-Studio の画面で行う. つなぐ道は Tailscale (端末の間を暗号で包む網) で, ML-Studio をインターネットに出さない.
 
 ### 準備
 
-1. Mac と Pixel の両方に Tailscale を入れ, 同じアカウントでログインして同じ tailnet に入れる. Tailscale の管理画面の DNS で MagicDNS を入れる
+1. Mac と Pixel の両方に Tailscale を入れ, 同じアカウントでログインして同じ tailnet に入れる. Tailscale の管理画面の DNS で MagicDNS を有効にする
 2. メニューバーの Tailscale のアイコンを押し, この Mac の欄で Tailscale の IP (`100.` で始まる) と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を見る. `tailscale` の命令が使える Mac では, ターミナルの `tailscale ip -4` と `tailscale status` でも見られる (Mac のアプリ版の Tailscale では命令が PATH に無いことがある)
 3. Pixel に ML-Mobile を入れる. 入れ方は [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#readme) の「手元の Pixel への入れ方」にある
 
 ### ML-Studio を `--mobile` で起動する
 
-ML-Studio を止めてから, 2 で見た値で起動します.
+ML-Studio を止めてから, 準備の 2 で見た値で起動する.
 
 ```bash
 make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
@@ -232,7 +232,9 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 - `--host`: Tailscale の IP. 待ち受けはこの IP だけになり, 家の Wi-Fi の他の端末からは届かない
 - `--mobile-host`: MagicDNS の名前. QR コードに入れる宛先になる
 
-端末には, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...`, 接続コードの期限の案内の順に出ます. ML-Studio の画面は, `make serve` では `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開きます (`OPEN=0` なら, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない).
+端末には, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...`, 接続コードの期限の案内の順に出る.
+
+`make serve` では, ML-Studio の画面が `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開く. `OPEN=0` のときは, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない.
 
 ### QR コードを読んでつなぐ
 
@@ -242,29 +244,29 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 
 - QR コードの接続コードは 5 分で切れて 1 回しか使えない. 切れたら, ML-Studio を動かしている Mac の端末で Enter を押すと新しい QR コードが出る. Enter が効かないときは ML-Studio を起動し直す
 - QR コードを読むたびに, そのスマホだけのトークンが作られ, ML-Mobile が覚える. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, ML-Studio の画面と段階の API (`/api/problem` など) には使えない
-- ML-Studio を起動し直すと全てのスマホのトークンは効かなくなる (覚えるのは起動中だけ). 起動し直したら ML-Mobile で新しい QR コードを読み直す. 読み直したくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動し, その値を ML-Mobile に手で入れる (ML-Studio の画面のトークンと別の値にする)
+- ML-Studio を起動し直すと全てのスマホのトークンが効かなくなる (ML-Studio がトークンを覚えておくのは起動している間だけ). ML-Mobile は QR コードでつなぐので, 起動し直したら新しい QR コードを読み直す
 - `--mobile` では, ML-Studio の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 字以上にする (決めなければ起動ごとの 32 字の値になる)
-- 端末に出た文と QR コードには接続コードが入る (スマホ用のトークンは入らない). 人に見せず, 写真に撮って残さない. 使う前に知られたら, 端末で Enter を押して前の接続コードを無効にする
+- 端末に出た文と QR コードには接続コードが入る (スマホ用のトークンは入らない). 人に見せず, 写真に撮って残さない. 人に知られたと思ったら, 端末で Enter を押して前の接続コードを無効にする
 
-### つないだ後に見られる物
+### つないだ後の画面
 
-下のタブで次の 2 つを見られます. 画面を上から下へ引くと読み直します.
+下のタブで次の 2 つを見られる. 画面を下に引っ張ると読み直す.
 
 | タブ | 見られる物 |
 | --- | --- |
-| 問題 | ML-Studio の問題の一覧と, 問題ごとの 5 つの段階 (問題の設定, データの分析, モデルの作成・選定, 学習・評価, 推論) の進み. 問題を押すと選べ, 学習のタブは選んだ問題を見る |
-| 学習 | 選んだ問題の学習のジョブの一覧 (状態, エポックの進み, 経過時間, 残り時間). ジョブの上の部分を押すと損失の曲線が出る. 動いているジョブの「学習を止める」を押し, 確認の窓で「止める」を押すと, エポックの区切りで止まる |
+| 問題 | ML-Studio の問題の一覧と, 問題ごとの 5 つの段階 (問題の設定, データの分析, モデルの作成・選定, 学習・評価, 推論) の進み. 問題を押すと選べ, 学習のタブには選んだ問題の学習が出る |
+| 学習 | 選んだ問題の学習のジョブの一覧 (状態, エポックの進み, 経過時間, 残り時間). ジョブの行を押すと損失の曲線が出る. 動いているジョブの「学習を止める」を押し, 確認の窓で「止める」を押すと, エポックの区切りで止まる |
 
-### つないでいるスマホを切り離す
+### スマホを無くしたとき
 
-スマホを無くしたときは, ML-Studio を起動し直します. 起動し直すと全てのスマホのトークンが効かなくなるので, 手元のスマホは QR コードを読み直します. `ML_STUDIO_MOBILE_TOKEN` を決めている場合は, 値を変えて起動し直します.
+ML-Studio を起動し直す. 起動し直すと全てのスマホのトークンが効かなくなるので, 手元のスマホは QR コードを読み直す. `ML_STUDIO_MOBILE_TOKEN` を決めている場合は, 値を変えて起動し直す.
 
 | 端末に出る文 | 対処 |
 | --- | --- |
 | `起動できません: --host の … は Tailscale の IP (100.64.0.0/10 の中) ではありません. …` | `--host` に, メニューバーの Tailscale のアイコンで見たこの Mac の IP を渡す (`0.0.0.0` や家の Wi-Fi の IP は受け付けない) |
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを出しません. …` | ML-Studio は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
-| ML-Mobile が「接続コードが合わないか, 期限が切れています」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
+| ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が殻の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
@@ -288,7 +290,7 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 | ML-Studio を更新 (`git pull`) した後, 足した外部のライブラリの部品が読めない | 足したライブラリは前の版のまま残る. `make setup EXTRAS="timm einops"` のように足した extra を選んで入れ直す |
 | 段階を移ったら保存していない変更が消えた | 保存していない変更は下書きに残っている. 4 章の表の通りに下書きを戻す |
 | 各段階の画面の誤りや操作が分からない | 各アプリの操作ガイドの「困ったとき」を見る ([ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#9-困ったとき), [ML-Fathom](https://github.com/victor-von-pooh/ML-Fathom/blob/main/docs/GUIDE.md#20-困ったとき), [ML-CreateArchitecture](https://github.com/victor-von-pooh/ML-CreateArchitecture/blob/main/docs/GUIDE.md#12-困ったとき), [ML-Dashboard](https://github.com/victor-von-pooh/ML-Dashboard/blob/main/docs/GUIDE.md#9-困ったとき), [ML-Provide](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#13-困ったとき)) |
-| ML-Mobile で「つながらない」と出る | Mac と Pixel の Tailscale が両方つながっているかを確認する (Tailscale のアプリで接続を入れ, 同じアカウントでログインしている). Mac で ML-Studio が `--mobile` で動いているかも確認する |
-| ML-Mobile が MagicDNS の名前を引けない | Tailscale の管理画面の DNS で MagicDNS が入っているかを確認する. `--mobile-host` に渡した名前が, メニューバーの Tailscale のアイコンで見た名前と同じかも確認する |
-| ML-Mobile が「接続コードが合わないか, 期限が切れています」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む. 11 章を見る |
+| ML-Mobile が「ML-Studio につながりません…」と出す (Tailscale が切れている場合) | Mac と Pixel の Tailscale が両方つながっているかを確認する (Tailscale のアプリで接続をオンにし, 同じアカウントでログインしている). Mac で ML-Studio が `--mobile` で動いているかも確認する |
+| ML-Mobile が「ML-Studio につながりません…」と出す (名前が引けない場合) | Tailscale の管理画面の DNS で MagicDNS が有効かを確認する. `--mobile-host` に渡した名前が, メニューバーの Tailscale のアイコンで見た名前と同じかも確認する |
+| ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む. 11 章を見る |
 | アプリを止めたい | `make serve` を動かしている端末で Ctrl+C |
