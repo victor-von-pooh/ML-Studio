@@ -563,6 +563,35 @@ def test_results_limited_to_newest() -> None:
     assert body["truncated"] is False
 
 
+def test_results_limited_across_bundles() -> None:
+    """
+    2 つの一式の結果を合わせてから新しい 50 件に切ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    # b-1 は偶数, b-2 は奇数の番号の結果を 30 件ずつ持つ
+    state["results"] = [
+        {"id": f"r-{number:03d}", "bundle_id": f"b-{number % 2 + 1}",
+         "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
+         "brief": None}
+        for number in range(60)
+    ]
+    body = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+    ids = [item["id"] for item in body["items"]]
+    assert ids == [f"r-{number:03d}" for number in range(59, 9, -1)]
+    assert {item["bundle"] for item in body["items"]} == {
+        "写真の一式", "表の一式"
+    }
+    assert body["truncated"] is True
+
+
 def test_photo_bundles() -> None:
     """
     写真を受け付ける問題の一式だけが識別子と名前と種類で並ぶことを
