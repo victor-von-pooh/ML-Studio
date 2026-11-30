@@ -67,7 +67,7 @@ class SamplesError(Exception):
         self.root = root
         self.found = found
         super().__init__(
-            f"{root} に利用者のファイルかもしれない {', '.join(found)} が"
+            f"{root} に利用者のファイルやフォルダかもしれない {', '.join(found)} が"
             "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
             "か, 要らなければ消してから実行してください"
         )

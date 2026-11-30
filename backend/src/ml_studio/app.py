@@ -290,7 +290,7 @@ def check_mobile_token(
             return refused
         refused = JSONResponse(
             {
-                "detail": "トークンが合いません. ML-Mobile で殻の QR コード"
+                "detail": "トークンが合いません. ML-Mobile で ML-Studio の QR コード"
                 "を読み直してください"
             },
             status_code=401
@@ -397,7 +397,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
     except SamplesError as error:
         raise HTTPException(
             409,
-            f"{error.root} に利用者のファイルかもしれない "
+            f"{error.root} に利用者のファイルやフォルダかもしれない "
             f"{', '.join(error.found)} があるので, 見本のデータを作りません. "
             "要らなければ消すか, 環境変数 ML_STUDIO_HOME で別の場所を指して"
             "起動し直してください"
