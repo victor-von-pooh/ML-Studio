@@ -105,7 +105,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   let allowed: RegExp | null = null
   const confirmed: string[] = []
   const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか$/
-  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか$/
+  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えて保存しますか$/
   const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか$/
   page.on('dialog', (dialog) => {
     if (allowed?.test(dialog.message())) {
@@ -201,25 +201,32 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
   await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const sourceUrl = page.url()
-  // データの名前 (読み込みの間は見出しが識別子なので, 名前になるまで待つ)
+  // データの名前 (読み込みの間は見出しが識別子で, データの一覧を読み直す前は開けないと出るので,
+  // データの画面のタブが出てから読む)
+  const recipeTab = page.getByRole('tab', { name: '前処理と書き出し' })
+  await expect(recipeTab).toBeVisible({ timeout: 20_000 })
   const sourceHeading = page.getByRole('heading', { level: 1 })
   await expect(sourceHeading).not.toHaveText(sourceUrl.split('/').pop()!.split('?')[0]!)
   const sourceName = await sourceHeading.innerText()
-  await page.getByRole('tab', { name: '前処理と書き出し' }).click()
+  await recipeTab.click()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
   // 種類の列 (plan) は数でないので, 前処理の欄が「plan は数値ではありません. 学習の前に符号化 (one_hot,
-  // label_encode) か日時の分解をしてください」と案内する. 「学習できる形にする手順を作る」で ID の列を落とし,
-  // 種類の列を one_hot にして標準化する手順を作る (今の手順を置き換える確かめの窓は受ける). 手順と
-  // 学習に使う列 (数の 3 列と plan の 3 つの値) が出てから, 案内が消えたことを確かめる
+  // label_encode) か日時の分解をしてください」と案内する. 数でない列が残る間は, 書き出しの欄に
+  // 「学習できる形にする手順を作る」が出る (殻の帯の次の 1 手が指すボタン). これで ID の列を落とし,
+  // 種類の列を one_hot にして標準化する手順を作って保存まで済ませる (今の手順を置き換えて保存する
+  // 確かめの窓は受ける). 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出てから, 案内が
+  // 消えたことを確かめる
   const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
   allowed = recipeReplace
-  // 手順の欄のボタン (数でない列が残る間は書き出しの所の案内にも同じ名前のボタンが出る)
-  await page.getByRole('button', { name: '学習できる形にする手順を作る' }).first().click()
+  await exportDataset
+    .getByRole('button', { name: '学習できる形にする手順を作る', exact: true })
+    .click()
   await expect.poll(() => allowed).toBeNull()
+  await expect(page.getByText('保存しました', { exact: true })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
   await expect(page.getByText('学習に使う列: 6')).toBeVisible()
