@@ -117,7 +117,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 3. モデルの作成・選定: 効果の雛形 (tabular_uplift) を開き, 入力と出力を作って保存する
+  // 3. モデルの作成・選定: 効果の雛形 (tabular_uplift) を開き, 「入力と出力を作る」で作って
+  // 「この場所に保存」で保存する
   await expect(page.locator('.react-flow')).toBeVisible()
   await page.getByRole('button', { name: '開く', exact: true }).click()
   await page.getByRole('button', { name: 'tabular_uplift', exact: true }).click()
