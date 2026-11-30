@@ -2,7 +2,14 @@ import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
-import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
+import {
+  escapeRegExp,
+  problemName,
+  proceedToStage,
+  register,
+  registerButton,
+  STAGE_SHOWN,
+} from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 画像の分類 (見本「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
@@ -137,7 +144,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
-  await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
+  await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
   // 5. 推論
@@ -151,9 +158,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
       },
     ),
   ).toBeVisible()
-  await experiments
-    .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`) })
-    .click()
+  await register(experiments, registerButton(experiments, name))
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)

@@ -2,7 +2,14 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
-import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
+import {
+  escapeRegExp,
+  problemName,
+  proceedToStage,
+  register,
+  registerButton,
+  STAGE_SHOWN,
+} from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 効果を見積もる (見本「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
@@ -178,15 +185,13 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
-  await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
+  await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
   // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 別の記録を対話で選んで推論する
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  await experiments
-    .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`) })
-    .click()
+  await register(experiments, registerButton(experiments, name))
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   // 効果の一式は問題を使わない (配る数の上限は一式が持つ) ので, 問題へはつながない
   await expect(
