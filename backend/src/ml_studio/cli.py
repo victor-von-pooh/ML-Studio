@@ -1,15 +1,18 @@
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import TextIO
 
 import uvicorn
 
 from ml_studio.app import ALLOWED_HOSTS, create_app, get_token
 from ml_studio.mobile import (
+    PairingCodes,
     check_listen_host,
     check_mobile_host,
     check_shell_token,
@@ -183,6 +186,50 @@ def check_mobile_args(args: argparse.Namespace) -> None:
         check_mobile_host(args.mobile_host)
 
 
+def can_read_enter(stream: TextIO) -> bool:
+    """
+    端末の Enter を読んでよいかを調べる関数
+
+    Parameters
+    ----------
+    stream: TextIO
+        端末の入力
+
+    Returns
+    ----------
+    readable: bool
+        端末で, かつプロセスが前面の場合だけ True (背景で読むと SIGTTIN で
+        止まるため)
+    """
+    readable = False
+    try:
+        if stream.isatty():
+            readable = os.tcgetpgrp(stream.fileno()) == os.getpgrp()
+    except (OSError, ValueError, AttributeError):
+        readable = False
+
+    return readable
+
+
+def watch_enter(stream: TextIO, reissue: Callable[[], None]) -> None:
+    """
+    端末の Enter ごとに接続コードを出し直す関数
+
+    Parameters
+    ----------
+    stream: TextIO
+        端末の入力 (1 行ごとに読み, 終わりで止まる)
+    reissue: Callable[[], None]
+        新しい接続コードと QR コードを出す関数
+
+    Returns
+    ----------
+    None
+    """
+    for _ in stream:
+        reissue()
+
+
 def main() -> None:
     """
     殻を起動する関数
@@ -241,10 +288,20 @@ def main() -> None:
     print(f"ML-Studio を開く: {url}", flush=True)
     if mobile_token is not None:
         # ML-Mobile とつなぐ QR コードと同じ中身の文か, 名前が無い知らせ
-        print(
-            connect_text(args.mobile_host, args.port, mobile_token),
-            flush=True
-        )
+        # (起動ごとの接続コード. 期限切れは端末の Enter で出し直す)
+        pairing: PairingCodes = app.state.pairing
+
+        def show_code() -> None:
+            print(
+                connect_text(args.mobile_host, args.port, pairing.issue()),
+                flush=True
+            )
+
+        show_code()
+        if args.mobile_host is not None and can_read_enter(sys.stdin):
+            threading.Thread(
+                target=watch_enter, args=(sys.stdin, show_code), daemon=True
+            ).start()
     # X-Forwarded-For などのヘッダーでの接続の相手 (request.client) の
     # 差し替えの停止
     server = uvicorn.Server(
