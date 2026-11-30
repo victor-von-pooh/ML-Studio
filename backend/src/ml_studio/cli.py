@@ -261,9 +261,9 @@ def main() -> None:
     # 試験の起動 (ML-Mobile の通しの確認) で 127.0.0.1 を許したことの表示
     if args.mobile and is_e2e_loopback(args.host):
         print(
-            "警告: 試験用に --mobile を 127.0.0.1 で待ち受けます. "
-            "Tailscale の外から届かないので, 普段の使い方では使わないで"
-            "ください",
+            "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK により, 試験用に "
+            "--mobile を 127.0.0.1 で待ち受けます. 普段の使い方では"
+            "設定しないでください (残っていれば消してください)",
             flush=True
         )
 

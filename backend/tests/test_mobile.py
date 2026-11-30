@@ -757,3 +757,96 @@ def test_e2e_loopback_needs_env_and_loopback(
         with pytest.raises(ValueError, match="Tailscale の IP"):
             mobile.check_listen_host(host)
     mobile.check_listen_host("100.100.1.2")
+
+
+def test_e2e_loopback_rejects_odd_hosts(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    試験の起動が, 127.0.0.1 と少しでも違う値を通さないことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, "1")
+    for host in (
+        "127.0.0.1 ", " 127.0.0.1", "127.0.0.1:8760", "127.000.000.001",
+        "127.0.0.1\n", ""
+    ):
+        assert not mobile.is_e2e_loopback(host)
+        with pytest.raises(ValueError, match="Tailscale の IP"):
+            mobile.check_listen_host(host)
+    for value in (" 1", "1 ", "01"):
+        monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, value)
+        assert not mobile.is_e2e_loopback("127.0.0.1")
+
+
+def test_cli_e2e_loopback_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    """
+    環境変数が無ければ 127.0.0.1 の --mobile が 1 で終わり, あれば警告を出して
+    起動することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        起動の引数, 環境変数, 待ち受けの差し替え
+    capsys: pytest.CaptureFixture[str]
+        出力の受け取り
+
+    Returns
+    ----------
+    None
+    """
+    class Server:
+        def __init__(self, config: uvicorn.Config):
+            self.config = config
+
+        def run(self) -> None:
+            """
+            待ち受けずに戻る関数
+
+            Parameters
+            ----------
+            None
+
+            Returns
+            ----------
+            None
+            """
+
+    isolate_homes(tmp_path, monkeypatch)
+    monkeypatch.delenv("ML_STUDIO_MOBILE_TOKEN", raising=False)
+    monkeypatch.setenv("ML_STUDIO_TOKEN", "t" * 32)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+
+    # 環境変数が無ければ 1 で終わる
+    monkeypatch.delenv(mobile.E2E_LOOPBACK_ENV, raising=False)
+    line = run_main(
+        ["--mobile", "--host", "127.0.0.1", "--mobile-host", "e.ts.net"],
+        monkeypatch, capsys
+    )
+    assert "Tailscale の IP" in line
+
+    # 環境変数があれば, 環境変数の名前を含む警告を出して起動する
+    monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, "1")
+    monkeypatch.setattr(
+        sys, "argv", [
+            "ml-studio", "--mobile", "--host", "127.0.0.1",
+            "--mobile-host", "e.ts.net"
+        ]
+    )
+    main()
+    out = capsys.readouterr().out
+    assert "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK" in out
+    assert "ML-Mobile とつなぐ: mlstudio://" in out
