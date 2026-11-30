@@ -21,6 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
 from ml_studio.samples import HOME_ENV
@@ -79,6 +80,9 @@ PREDICT_TIMEOUT = 120.0
 # 写真の体の量の上限 (バイト), 画素の上限, 一時の置き場の名前
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTO_PIXELS = 40_000_000
+
+# 写真の経路が同時に処理する枚数の上限
+MAX_PHOTOS = 3
 PHOTO_DIR_NAME = "mobile-photos"
 
 # 写真の頭の印と, 決めた拡張子
@@ -970,7 +974,7 @@ async def read_limited_body(request: Request) -> bytes:
     """
     too_big = HTTPException(
         413,
-        "写真が大きすぎます (10 MiB まで). 写真を縮めてから, もう一度送って"
+        "写真が大きすぎます (10 MB まで). 写真を縮めてから, もう一度送って"
         "ください"
     )
     declared = request.headers.get("content-length", "")
@@ -978,11 +982,18 @@ async def read_limited_body(request: Request) -> bytes:
         raise too_big
     chunks: list[bytes] = []
     total = 0
-    async for chunk in request.stream():
-        total += len(chunk)
-        if total > MAX_PHOTO_BYTES:
-            raise too_big
-        chunks.append(chunk)
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_PHOTO_BYTES:
+                raise too_big
+            chunks.append(chunk)
+    except ClientDisconnect as error:
+        raise HTTPException(
+            400,
+            "写真の送信が途中で切れました. 電波を確かめて, もう一度送って"
+            "ください"
+        ) from error
 
     return b"".join(chunks)
 
@@ -1009,8 +1020,7 @@ async def read_photo(request: Request) -> bytes:
     body = await read_limited_body(request)
     missing = HTTPException(
         400,
-        "写真が送られていません. multipart の部分 photo に写真を 1 枚入れて, "
-        "もう一度送ってください"
+        "写真が送られていません. 写真を 1 枚選んで, もう一度送ってください"
     )
     if not request.headers.get("content-type", "").lower().startswith(
         "multipart/form-data"
@@ -1068,22 +1078,27 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
     """
     failed = HTTPException(
         500,
-        "写真を一時の置き場に書けませんでした. Mac の ML_STUDIO_HOME の下の "
-        "mobile-photos に書けるか確かめてから, もう一度試してください"
+        "Mac の中の置き場に写真を書けませんでした. Mac の空きを確かめて, "
+        "もう一度送ってください"
     )
+    path = directory / f"{secrets.token_hex(16)}{extension}"
+    created = False
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not stat.S_ISDIR(os.lstat(directory).st_mode):
             raise failed
         os.chmod(directory, 0o700)
-        path = directory / f"{secrets.token_hex(16)}{extension}"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(
             os, "O_NOFOLLOW", 0
         )
         descriptor = os.open(path, flags, 0o600)
+        created = True
         with os.fdopen(descriptor, "wb") as file:
             file.write(data)
     except OSError as error:
+        # 書きかけのファイルの削除
+        if created:
+            path.unlink(missing_ok=True)
         raise failed from error
 
     return path
@@ -1150,6 +1165,7 @@ def create_mobile_api(
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     stages = StageClient(apis or {}, timeout)
     photos = photo_dir or default_photo_dir()
+    busy = asyncio.Semaphore(MAX_PHOTOS)
     clean_photo_dir(photos)
 
     @api.exception_handler(404)
@@ -1542,6 +1558,33 @@ def create_mobile_api(
             大きすぎる (413), JPEG と PNG 以外 (415)
         """
         check_identifier(bundle, "一式")
+        if busy.locked():
+            raise HTTPException(
+                429,
+                "他の写真を処理中です. しばらく待ってから, もう一度送って"
+                "ください"
+            )
+        async with busy:
+            body = await infer_photo(bundle, request)
+
+        return body
+
+    async def infer_photo(bundle: str, request: Request) -> dict[str, Any]:
+        """
+        写真を読み, 確かめ, 推論して v1 の項目を返す関数
+
+        Parameters
+        ----------
+        bundle: str
+            一式の識別子
+        request: Request
+            multipart/form-data (部分 photo)
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            id, bundle, created_at, classes, conclusion
+        """
         data = await read_photo(request)
         extension = photo_kind(data)
         if extension is None:

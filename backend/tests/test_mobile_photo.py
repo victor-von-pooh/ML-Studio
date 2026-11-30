@@ -1,9 +1,11 @@
+import asyncio
 import os
 import stat
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
@@ -16,6 +18,7 @@ from ml_studio.mobile import (
     MAX_PHOTO_PIXELS,
     StageClient,
     create_mobile_api,
+    read_limited_body,
 )
 
 PHOTO = "/bundles/b-1/photo"
@@ -43,7 +46,9 @@ def make_png(width: int, height: int, size: int = 0) -> bytes:
     header += width.to_bytes(4, "big") + height.to_bytes(4, "big")
     header += b"\x08\x02\x00\x00\x00"
 
-    return header + b"\x00" * size
+    data = header + b"\x00" * size
+
+    return data
 
 
 def make_jpeg(width: int, height: int, size: int = 0) -> bytes:
@@ -69,15 +74,16 @@ def make_jpeg(width: int, height: int, size: int = 0) -> bytes:
     sof += height.to_bytes(2, "big") + width.to_bytes(2, "big")
     sof += b"\x03" + b"\x00" * 9
 
-    return b"\xff\xd8" + app0 + sof + b"\x00" * size
+    data = b"\xff\xd8" + app0 + sof + b"\x00" * size
+
+    return data
 
 
+# 写真の推論の TestClient と, 段階の呼ばれた記録と, 推論に渡った物
 class PhotoSetup:
-    """写真の推論の TestClient と, 段階の呼ばれた記録と, 推論に渡った物"""
-
     def __init__(
         self, tmp_path: Path, top_classes: Any = "ok",
-        predict_status: int = 201
+        predict_status: int = 201, delay: float = 0.0
     ):
         self.photos = tmp_path / "photos"
         self.state = make_state()
@@ -90,6 +96,7 @@ class PhotoSetup:
         @apis["infer"].post("/bundles/{bundle}/predict", status_code=201)
         async def predict(bundle: str, request: Request) -> Any:
             body = await request.json()
+            await asyncio.sleep(delay)
             self.bodies.append(body)
             place = Path(body["source"])
             self.seen.append((
@@ -114,11 +121,10 @@ class PhotoSetup:
         wrapped = {
             key: Recorder(key, api, self.calls) for key, api in apis.items()
         }
-        self.client = TestClient(
-            create_mobile_api(
-                "ML-Studio", "0", wrapped, 5.0, photo_dir=self.photos
-            )
+        self.api = create_mobile_api(
+            "ML-Studio", "0", wrapped, 5.0, photo_dir=self.photos
         )
+        self.client = TestClient(self.api)
 
     def post(
         self, data: Any, path: str = PHOTO, name: str = "photo",
@@ -145,9 +151,11 @@ class PhotoSetup:
         response: Any
             応答
         """
-        return self.client.post(
+        response = self.client.post(
             path, files={name: (filename, data, mime)}
         )
+
+        return response
 
     def left(self) -> list[str]:
         """
@@ -162,7 +170,9 @@ class PhotoSetup:
         names: list[str]
             残った名前 (置き場が無ければ空)
         """
-        return os.listdir(self.photos) if self.photos.exists() else []
+        names = os.listdir(self.photos) if self.photos.exists() else []
+
+        return names
 
     def predicted(self) -> bool:
         """
@@ -177,7 +187,9 @@ class PhotoSetup:
         called: bool
             呼ばれたかどうか
         """
-        return any(call[1] == "POST" for call in self.calls)
+        called = any(call[1] == "POST" for call in self.calls)
+
+        return called
 
 
 def test_photo_ok(tmp_path: Path) -> None:
@@ -263,7 +275,7 @@ def test_photo_too_large_content_length(tmp_path: Path) -> None:
     setup = PhotoSetup(tmp_path)
     response = setup.post(make_jpeg(10, 10, MAX_PHOTO_BYTES))
     assert response.status_code == 413
-    assert "10 MiB" in response.json()["detail"]
+    assert "10 MB" in response.json()["detail"]
     assert setup.calls == []
     assert setup.left() == []
 
@@ -344,7 +356,8 @@ def test_photo_pixels(tmp_path: Path) -> None:
         assert "4000 万画素" in response.json()["detail"]
     assert not setup.predicted()
     assert setup.left() == []
-    assert setup.post(make_png(8000, MAX_PHOTO_PIXELS // 8000)).status_code == 201
+    edge = make_png(8000, MAX_PHOTO_PIXELS // 8000)
+    assert setup.post(edge).status_code == 201
     assert setup.post(make_jpeg(100, 100)).status_code == 201
 
 
@@ -475,7 +488,7 @@ def test_photo_bad_requests(tmp_path: Path) -> None:
     assert setup.post(data, name="file").status_code == 400
     response = setup.client.post(PHOTO, json={"photo": "x"})
     assert response.status_code == 400
-    assert "photo" in response.json()["detail"]
+    assert "写真が送られていません" in response.json()["detail"]
     response = setup.client.post(PHOTO, content=b"")
     assert response.status_code == 400
     response = setup.client.post(
@@ -550,7 +563,8 @@ def test_photo_dir_link_refused(tmp_path: Path) -> None:
     setup.photos.symlink_to(outside)
     response = setup.post(make_jpeg(10, 10))
     assert response.status_code == 500
-    assert "mobile-photos" in response.json()["detail"]
+    assert "置き場" in response.json()["detail"]
+    assert "mobile-photos" not in response.json()["detail"]
     assert os.listdir(outside) == []
     assert not setup.predicted()
 
@@ -568,8 +582,6 @@ def test_post_call_fixed(tmp_path: Path) -> None:
     ----------
     None
     """
-    import asyncio
-
     posts = [call for call in ALLOWED_CALLS if call[1] == "POST"]
     assert len(posts) == 1 and posts[0][0] == "infer"
     setup = PhotoSetup(tmp_path)
@@ -629,3 +641,112 @@ def test_shell_photo(
     )
     assert response.status_code == 404
     assert "一式が見つかりません" in response.json()["detail"]
+
+
+def test_photo_concurrency_limited(tmp_path: Path) -> None:
+    """
+    同時に処理する写真が 3 枚までで, 超えた要求は待たせず 429 になり,
+    終われば次を受け付けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    setup = PhotoSetup(tmp_path, delay=0.5)
+    data = make_jpeg(10, 10)
+
+    async def send(client: httpx.AsyncClient) -> int:
+        response = await client.post(
+            PHOTO, files={"photo": ("a.jpg", data, "image/jpeg")}
+        )
+        status: int = response.status_code
+
+        return status
+
+    async def run() -> list[int]:
+        transport = httpx.ASGITransport(app=setup.api)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://m"
+        ) as client:
+            first = [asyncio.create_task(send(client)) for _ in range(3)]
+            await asyncio.sleep(0.2)
+            extra = await send(client)
+            codes = [extra, *[await task for task in first]]
+            codes.append(await send(client))
+            return codes
+
+    codes = asyncio.run(run())
+    assert codes == [429, 201, 201, 201, 201]
+    assert setup.left() == []
+
+
+def test_photo_client_disconnect(tmp_path: Path) -> None:
+    """
+    読む途中でクライアントが切れても 500 でなく 400 になることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    scope = {
+        "type": "http", "method": "POST", "headers": [], "path": "/",
+        "query_string": b""
+    }
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(read_limited_body(Request(scope, receive)))
+    assert caught.value.status_code == 400
+    assert "途中で切れ" in str(caught.value.detail)
+
+
+def test_photo_write_failure_removes_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    書き込みに失敗したら書きかけのファイルを消し, 500 にすることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+
+    Returns
+    ----------
+    None
+    """
+    real = os.fdopen
+
+    def broken(descriptor: int, mode: str) -> Any:
+        file = real(descriptor, mode)
+        original = file.write
+
+        def write(data: bytes) -> int:
+            original(data[:1])
+            raise OSError("disk full")
+
+        monkeypatch.setattr(file, "write", write, raising=False)
+        return file
+
+    setup = PhotoSetup(tmp_path)
+    monkeypatch.setattr(os, "fdopen", broken)
+    response = setup.post(make_jpeg(10, 10))
+    assert response.status_code == 500
+    assert "空き" in response.json()["detail"]
+    assert setup.left() == []
+    assert not setup.predicted()
