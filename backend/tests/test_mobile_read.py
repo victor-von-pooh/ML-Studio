@@ -612,9 +612,9 @@ def test_stage_calls_fixed() -> None:
     assert {call[1] for call in setup.calls} == {"GET"}
 
     # 中断だけが書く呼び出し
-    assert setup.client.post("/jobs/job-new/stop").status_code == 200
+    assert setup.client.post("/jobs/job-other/stop").status_code == 200
     posts = [call for call in setup.calls if call[1] == "POST"]
-    assert posts == [("train", "POST", "/jobs/job-new/stop")]
+    assert posts == [("train", "POST", "/jobs/job-other/stop")]
     for stage, method, path in setup.calls:
         assert any(
             key in (None, stage) and verb == method
@@ -630,7 +630,7 @@ def test_stage_calls_fixed() -> None:
     )
     assert ("train", "/jobs") in called
     assert ("train", "/jobs/job-new") in called
-    assert ("train", "/jobs/job-new/stop") in called
+    assert ("train", "/jobs/job-other/stop") in called
     assert ("infer", "/bundles") in called
     assert ("infer", "/results") in called
 

@@ -1024,7 +1024,7 @@ async def read_limited_body(request: Request) -> bytes:
     except ClientDisconnect as error:
         raise HTTPException(
             400,
-            "写真の送信が途中で切れました. 電波を確かめて, もう一度送って"
+            "写真の送信が途中で切れました. 電波を確認して, もう一度送って"
             "ください"
         ) from error
 
@@ -1111,7 +1111,7 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
     """
     failed = HTTPException(
         500,
-        "Mac の中の置き場に写真を書けませんでした. Mac の空きを確かめて, "
+        "Mac の中の置き場に写真を書けませんでした. Mac の空きを確認して, "
         "もう一度送ってください"
     )
     path = directory / f"{secrets.token_hex(16)}{extension}"
