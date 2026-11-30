@@ -5,10 +5,13 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import socket
+import stat
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
@@ -16,8 +19,12 @@ import httpx
 import segno
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.types import ASGIApp
+from starlette.requests import ClientDisconnect
+from starlette.types import ASGIApp, Message
+
+from ml_studio.samples import HOME_ENV
 
 LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +74,21 @@ STAGE_NAMES = {
 # 段階の API の 1 回の呼び出しに許す秒数
 STAGE_TIMEOUT = 10.0
 
+# 推論の呼び出し (POST) に許す秒数 (既製のモデルの初回は重みを読むため)
+PREDICT_TIMEOUT = 120.0
+
+# 写真の体の量の上限 (バイト), 画素の上限, 一時の置き場の名前
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+MAX_PHOTO_PIXELS = 40_000_000
+
+# 写真の経路が同時に処理する枚数の上限
+MAX_PHOTOS = 3
+PHOTO_DIR_NAME = "mobile-photos"
+
+# 写真の頭の印と, 決めた拡張子
+JPEG_SIGNATURE = b"\xff\xd8\xff"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
 # 1 つの要求で段階の API を同時に呼ぶ数の上限
 MAX_CONCURRENT = 8
 
@@ -84,6 +106,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ),
     ("infer", "GET", re.compile(r"/bundles")),
     ("infer", "GET", re.compile(r"/results")),
+    ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
 ]
 
 # ジョブの曲線に出す列と, 進みの状態と, 結果の要約の確かさの値
@@ -467,21 +490,97 @@ class StageClient:
             段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でない物を返した
             場合 (status は段階が返した状態)
         """
+        body = await self.call("GET", stage, path, params=params)
+
+        return body
+
+    async def post(
+        self, stage: str, path: str, payload: dict[str, Any],
+        timeout: float = PREDICT_TIMEOUT
+    ) -> Any:
+        """
+        段階の API の経路を POST で呼び, JSON を返す関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵
+        path: str
+            段階の API の経路 (mount の頭を除いた形)
+        payload: dict[str, Any]
+            送る JSON
+        timeout: float = PREDICT_TIMEOUT
+            この呼び出しの秒数の上限
+
+        Returns
+        ----------
+        body: Any
+            段階が返した JSON
+
+        Raises
+        ----------
+        StageError
+            get と同じ場合
+        """
+        body = await self.call(
+            "POST", stage, path, payload=payload, timeout=timeout
+        )
+
+        return body
+
+    async def call(
+        self, method: str, stage: str, path: str,
+        params: Optional[dict[str, str]] = None,
+        payload: Optional[dict[str, Any]] = None,
+        timeout: Optional[float] = None
+    ) -> Any:
+        """
+        表にある段階の API の経路を呼び, JSON を返す関数
+
+        Parameters
+        ----------
+        method: str
+            GET か POST
+        stage: str
+            段階の鍵
+        path: str
+            段階の API の経路
+        params: Optional[dict[str, str]] = None
+            クエリ
+        payload: Optional[dict[str, Any]] = None
+            送る JSON
+        timeout: Optional[float] = None
+            秒数の上限, None の場合は既定
+
+        Returns
+        ----------
+        body: Any
+            段階が返した JSON
+
+        Raises
+        ----------
+        StageError
+            get と同じ場合
+        """
         # 表に無い経路は呼ばない (殻の確かめを通らない呼び出しのため)
         allowed = any(
-            key in (None, stage) and method == "GET"
+            key in (None, stage) and verb == method
             and pattern.fullmatch(path) is not None
-            for key, method, pattern in ALLOWED_CALLS
+            for key, verb, pattern in ALLOWED_CALLS
         )
         if not allowed or stage not in self.apis:
-            raise AssertionError(f"呼べない段階の経路です: {stage} {path}")
+            raise AssertionError(
+                f"呼べない段階の経路です: {method} {stage} {path}"
+            )
         transport = httpx.ASGITransport(app=self.apis[stage])
         try:
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://stage"
             ) as client:
                 response = await asyncio.wait_for(
-                    client.get(path, params=params), self.timeout
+                    client.request(
+                        method, path, params=params, json=payload
+                    ), timeout or self.timeout
                 )
         except Exception as error:
             # 段階の自由な文は載せないので, 型の名前だけを記録
@@ -728,9 +827,315 @@ def bundle_kind(bundle: dict[str, Any]) -> Optional[str]:
     return kind
 
 
+def default_photo_dir() -> Path:
+    """
+    スマホの写真の一時の置き場を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    path: Path
+        ML_STUDIO_HOME の下の mobile-photos. 無ければ
+        ~/.ml-studio/mobile-photos
+    """
+    home = os.environ.get(HOME_ENV)
+    base = Path(home) if home else Path.home() / ".ml-studio"
+    path = base / PHOTO_DIR_NAME
+
+    return path
+
+
+def clean_photo_dir(directory: Path) -> None:
+    """
+    一時の置き場の中の残りを消す関数 (リンクをたどらない)
+
+    Parameters
+    ----------
+    directory: Path
+        一時の置き場
+
+    Returns
+    ----------
+    None
+    """
+    # 置き場自体がリンクか無ければ何もしない (リンクの先を消さないため)
+    try:
+        if not stat.S_ISDIR(os.lstat(directory).st_mode):
+            return
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path, ignore_errors=True)
+            else:
+                os.unlink(entry.path)
+        except OSError:
+            LOGGER.warning("一時の写真を消せません: %s", entry.name)
+
+
+def photo_kind(data: bytes) -> Optional[str]:
+    """
+    写真の種類を中身の頭の印だけで決める関数
+
+    Parameters
+    ----------
+    data: bytes
+        写真の中身
+
+    Returns
+    ----------
+    extension: Optional[str]
+        .jpg か .png, 他は None
+    """
+    extension = None
+    if data.startswith(JPEG_SIGNATURE):
+        extension = ".jpg"
+    elif data.startswith(PNG_SIGNATURE):
+        extension = ".png"
+
+    return extension
+
+
+def photo_size(data: bytes, extension: str) -> Optional[tuple[int, int]]:
+    """
+    写真の幅と高さを頭から読む関数 (画像を開かない)
+
+    Parameters
+    ----------
+    data: bytes
+        写真の中身
+    extension: str
+        .jpg か .png
+
+    Returns
+    ----------
+    size: Optional[tuple[int, int]]
+        幅と高さ, 読めなければ None
+    """
+    if extension == ".png":
+        # 頭の印の後が IHDR (幅と高さは 4 バイトずつ)
+        if len(data) < 24 or data[12:16] != b"IHDR":
+            return None
+        width = int.from_bytes(data[16:20], "big")
+        height = int.from_bytes(data[20:24], "big")
+        return (width, height)
+
+    # JPEG は区切りをたどって SOF (C4, C8, CC を除く C0 から CF) を探す
+    index = 2
+    while index + 4 <= len(data):
+        if data[index] != 0xFF:
+            return None
+        marker = data[index + 1]
+        if marker == 0xFF:
+            index += 1
+            continue
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:
+            index += 2
+            continue
+        if marker in (0xD9, 0xDA):
+            return None
+        length = int.from_bytes(data[index + 2:index + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if index + 9 > len(data):
+                return None
+            height = int.from_bytes(data[index + 5:index + 7], "big")
+            width = int.from_bytes(data[index + 7:index + 9], "big")
+            return (width, height)
+        if length < 2:
+            return None
+        index += 2 + length
+
+    return None
+
+
+async def read_limited_body(request: Request) -> bytes:
+    """
+    体を上限まで読む関数 (multipart を解く前に量で止める)
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト
+
+    Returns
+    ----------
+    body: bytes
+        体の全て
+
+    Raises
+    ----------
+    HTTPException
+        Content-Length か読んだ量が上限を超える場合は 413
+    """
+    too_big = HTTPException(
+        413,
+        "写真が大きすぎます (10 MB まで). 写真を縮めてから, もう一度送って"
+        "ください"
+    )
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_PHOTO_BYTES:
+        raise too_big
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_PHOTO_BYTES:
+                raise too_big
+            chunks.append(chunk)
+    except ClientDisconnect as error:
+        raise HTTPException(
+            400,
+            "写真の送信が途中で切れました. 電波を確かめて, もう一度送って"
+            "ください"
+        ) from error
+
+    return b"".join(chunks)
+
+
+async def read_photo(request: Request) -> bytes:
+    """
+    要求の multipart から部分 photo の中身だけを取り出す関数
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト
+
+    Returns
+    ----------
+    data: bytes
+        写真の中身
+
+    Raises
+    ----------
+    HTTPException
+        413 (大きすぎる), 400 (photo の部分が無い, 形が違う)
+    """
+    body = await read_limited_body(request)
+    missing = HTTPException(
+        400,
+        "写真が送られていません. 写真を 1 枚選んで, もう一度送ってください"
+    )
+    if not request.headers.get("content-type", "").lower().startswith(
+        "multipart/form-data"
+    ):
+        raise missing
+
+    # 読み終えた体を渡し直して multipart を解く
+    sent = False
+
+    async def replay() -> Message:
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    again = Request(request.scope, replay)
+    try:
+        form = await again.form(max_files=1, max_fields=1)
+    except Exception as error:
+        raise missing from error
+    try:
+        part = form.get("photo")
+        if not isinstance(part, UploadFile):
+            raise missing
+        data = await part.read()
+    finally:
+        await form.close()
+
+    return data
+
+
+def write_photo(directory: Path, data: bytes, extension: str) -> Path:
+    """
+    写真を一時の置き場にランダムな名前で書く関数
+
+    Parameters
+    ----------
+    directory: Path
+        一時の置き場 (無ければ 0700 で作る)
+    data: bytes
+        写真の中身
+    extension: str
+        .jpg か .png
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル (0600)
+
+    Raises
+    ----------
+    HTTPException
+        書けない場合は 500
+    """
+    failed = HTTPException(
+        500,
+        "Mac の中の置き場に写真を書けませんでした. Mac の空きを確かめて, "
+        "もう一度送ってください"
+    )
+    path = directory / f"{secrets.token_hex(16)}{extension}"
+    created = False
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not stat.S_ISDIR(os.lstat(directory).st_mode):
+            raise failed
+        os.chmod(directory, 0o700)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(
+            os, "O_NOFOLLOW", 0
+        )
+        descriptor = os.open(path, flags, 0o600)
+        created = True
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data)
+    except OSError as error:
+        # 書きかけのファイルの削除
+        if created:
+            path.unlink(missing_ok=True)
+        raise failed from error
+
+    return path
+
+
+def pick_classes(value: Any) -> Optional[list[dict[str, Any]]]:
+    """
+    結果の top_classes を v1 の項目 (name, probability) に組み直す関数
+
+    Parameters
+    ----------
+    value: Any
+        推論の段階の結果の top_classes
+
+    Returns
+    ----------
+    classes: Optional[list[dict[str, Any]]]
+        種類の並び, null か空か形が違えば None
+    """
+    if not isinstance(value, list) or not value:
+        return None
+    classes = []
+    for item in value:
+        probability = number(item.get("probability")) if isinstance(
+            item, dict
+        ) else None
+        name = text(item.get("name")) if isinstance(item, dict) else None
+        if name is None or probability is None:
+            return None
+        classes.append({"name": name, "probability": probability})
+
+    return classes
+
+
 def create_mobile_api(
     title: str, version: str, apis: Optional[Mapping[str, ASGIApp]] = None,
-    timeout: float = STAGE_TIMEOUT
+    timeout: float = STAGE_TIMEOUT, photo_dir: Optional[Path] = None
 ) -> FastAPI:
     """
     スマホ用の版付きの API を作る関数
@@ -748,6 +1153,9 @@ def create_mobile_api(
         None の場合は段階を呼ぶ経路が全て 502 になる
     timeout: float = STAGE_TIMEOUT
         段階の API の 1 回の呼び出しの秒数の上限
+    photo_dir: Optional[Path] = None
+        写真の一時の置き場, None の場合は ML_STUDIO_HOME の下の
+        mobile-photos (作るときに中の残りを消す)
 
     Returns
     ----------
@@ -756,6 +1164,9 @@ def create_mobile_api(
     """
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     stages = StageClient(apis or {}, timeout)
+    photos = photo_dir or default_photo_dir()
+    busy = asyncio.Semaphore(MAX_PHOTOS)
+    clean_photo_dir(photos)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -1121,5 +1532,127 @@ def create_mobile_api(
         ]
 
         return {"items": items}
+
+    @api.post("/bundles/{bundle}/photo", status_code=201)
+    async def post_photo(bundle: str, request: Request) -> dict[str, Any]:
+        """
+        写真 1 枚を推論し, 結果を v1 の項目だけで返す関数
+
+        Parameters
+        ----------
+        bundle: str
+            一式の識別子
+        request: Request
+            multipart/form-data (部分 photo)
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            id, bundle, created_at, classes (name, probability),
+            conclusion
+
+        Raises
+        ----------
+        HTTPException
+            一式が無い (404), 写真を受け付けない一式か写真が読めない (400),
+            大きすぎる (413), JPEG と PNG 以外 (415)
+        """
+        check_identifier(bundle, "一式")
+        if busy.locked():
+            raise HTTPException(
+                429,
+                "他の写真を処理中です. しばらく待ってから, もう一度送って"
+                "ください"
+            )
+        async with busy:
+            body = await infer_photo(bundle, request)
+
+        return body
+
+    async def infer_photo(bundle: str, request: Request) -> dict[str, Any]:
+        """
+        写真を読み, 確かめ, 推論して v1 の項目を返す関数
+
+        Parameters
+        ----------
+        bundle: str
+            一式の識別子
+        request: Request
+            multipart/form-data (部分 photo)
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            id, bundle, created_at, classes, conclusion
+        """
+        data = await read_photo(request)
+        extension = photo_kind(data)
+        if extension is None:
+            raise HTTPException(
+                415,
+                "写真の種類に対応していません (JPEG と PNG だけ). JPEG か PNG "
+                "の写真を選び直してください"
+            )
+        unreadable = HTTPException(
+            400, "写真が読めません. 別の写真を選んでください"
+        )
+        size = photo_size(data, extension)
+        if size is None or min(size) <= 0:
+            raise unreadable
+        if size[0] * size[1] > MAX_PHOTO_PIXELS:
+            raise HTTPException(
+                400,
+                "写真の画素が多すぎます (4000 万画素まで). 写真を縮めてから, "
+                "もう一度送ってください"
+            )
+
+        # 推論の前に一式を確かめる (写真を書かず, 段階も呼ばない)
+        found = [
+            item for item in dicts(await stages.get("infer", "/bundles"))
+            if item.get("id") == bundle
+        ]
+        if not found:
+            raise HTTPException(
+                404, "一式が見つかりません. 一覧を読み直してください"
+            )
+        if found[0].get("accepts_photo") is not True:
+            raise HTTPException(
+                400,
+                "この一式は写真を受け付けません. 写真を受け付ける一式を選んで"
+                "ください"
+            )
+
+        # 殻が決めた名前で書き, その場所だけを渡し, 終わったら消す
+        path = write_photo(photos, data, extension)
+        try:
+            try:
+                result = await stages.post(
+                    "infer", f"/bundles/{bundle}/predict",
+                    {"source": str(path)}
+                )
+            except StageError as error:
+                if error.status == 400:
+                    raise unreadable from error
+                if error.status == 404:
+                    raise HTTPException(
+                        404, "一式が見つかりません. 一覧を読み直してください"
+                    ) from error
+                raise
+        finally:
+            path.unlink(missing_ok=True)
+        result = result if isinstance(result, dict) else {}
+        classes = pick_classes(result.get("top_classes"))
+        if classes is None or not is_identifier(result.get("id")):
+            raise unreadable
+        sentences = result.get("sentences")
+        conclusion = sentences[0] if isinstance(sentences, list) and (
+            sentences and isinstance(sentences[0], str)
+        ) else ""
+
+        return {
+            "id": result["id"], "bundle": text(found[0].get("name")) or "",
+            "created_at": text(result.get("created_at")),
+            "classes": classes, "conclusion": conclusion
+        }
 
     return api
