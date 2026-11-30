@@ -111,6 +111,10 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # 1 つの要求で段階の API を同時に呼ぶ数の上限
 MAX_CONCURRENT = 8
 
+# 結果の一覧で返す件数の上限 (ML-Mobile は応答の本文を 64 KiB までしか
+# 読まないため)
+MAX_RESULTS = 50
+
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
 _ID = IDENTIFIER.pattern
@@ -1989,7 +1993,8 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (id, bundle, created_at, brief)
+            items (id, bundle, kind, created_at, brief) と,
+            上限で切ったかを表す truncated
         """
         check_identifier(problem, "問題")
         bundles = await read_bundles(problem)
@@ -2025,7 +2030,10 @@ def create_mobile_api(
         ]
         items.sort(key=lambda item: item["created_at"] or "", reverse=True)
 
-        return {"items": items}
+        return {
+            "items": items[:MAX_RESULTS],
+            "truncated": len(items) > MAX_RESULTS
+        }
 
     @api.get("/problems/{problem}/photo-bundles")
     async def get_photo_bundles(problem: str) -> dict[str, Any]:
