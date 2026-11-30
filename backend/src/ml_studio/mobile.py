@@ -63,7 +63,10 @@ CODE_BYTES = 12
 # スマホの名前の長さの上限 (字), 名前が無いときの名前, 固定のトークンの名前
 DEVICE_NAME_MAX = 40
 DEVICE_NAME_DEFAULT = "名前の無いスマホ"
-FIXED_DEVICE_NAME = "固定のトークン"
+FIXED_DEVICE_NAME = "固定のトークン (手で決めた値)"
+
+# つないでおけるスマホの台数の上限
+MAX_DEVICES = 32
 
 # 接続コードの交換の体の上限 (バイト)
 MAX_PAIR_BYTES = 1024
@@ -476,8 +479,8 @@ class FailureLimiter:
             del self.blocked[source]
 
 
-# つないでいるスマホ 1 台の記録 (トークンそのものは持たず, 比べる物だけを
-# 別に持つ. 一覧に出す値は id, 名前, 交換と最後に使った時刻, 固定かどうか)
+# つないでいるスマホ 1 台の記録 (トークンの値を持つ. 一覧に出す値は
+# id, 名前, 交換と最後に使った時刻, 固定かどうかで, トークンは含めない)
 class Device:
     def __init__(
         self, device_id: str, name: str, token: str, paired_at: str,
@@ -534,13 +537,13 @@ def local_now() -> str:
 
 
 # つないでいるスマホとそのトークンを起動中だけ持つクラス
-# (ファイルに残さない. トークンの比べは全ての台に対して定数時間で行う)
+# (ファイルに残さず, トークンの比べは全ての台に対する定数時間の比べ)
 class DeviceRegistry:
     def __init__(
         self, fixed_token: Optional[str] = None,
         now: Callable[[], str] = local_now
     ):
-        # 決めた固定のトークンがあれば 1 台として足す (名前は固定のトークン)
+        # 時刻の取り方, スマホの記録 (id から 1 台), その鍵, 固定のトークンの 1 台
         self.now = now
         self.devices: dict[str, Device] = {}
         self.lock = threading.Lock()
@@ -600,7 +603,27 @@ class DeviceRegistry:
             if found is not None:
                 found.last_used_at = self.now()
 
-        return None if found is None else found.id
+        device_id = None if found is None else found.id
+
+        return device_id
+
+    def is_full(self) -> bool:
+        """
+        つないでいる台数が上限 MAX_DEVICES に着いているかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        full: bool
+            上限に着いている場合は True
+        """
+        with self.lock:
+            full = len(self.devices) >= MAX_DEVICES
+
+        return full
 
     def listing(self) -> list[dict[str, Any]]:
         """
@@ -649,6 +672,11 @@ class DeviceRegistry:
         return found
 
 
+# つないでいる台数が上限で交換できないことを表す誤り
+class DevicesFull(Exception):
+    pass
+
+
 # 一度きりの接続コードを持ち, スマホごとのトークンと交換するクラス
 # (コードは 1 つだけで, 作り直すと前のコードは無効. 交換の失敗は
 # トークンの失敗と同じ FailureLimiter に数え, 手元のプロセスの記憶だけに持つ)
@@ -658,8 +686,8 @@ class PairingCodes:
         clock: Callable[[], float] = time.monotonic,
         lifetime: float = CODE_SECONDS
     ):
-        # 交換で作るトークンを足すスマホの記録, 失敗を数える物, 今の時刻
-        # (秒) を返す処理, コードの有効な秒数, 今のコードとその期限の時刻
+        # スマホの記録, 失敗を数える物, 今の時刻 (秒) を返す処理,
+        # コードの有効な秒数, 今のコードとその期限の時刻
         self.devices = devices
         self.limiter = limiter
         self.clock = clock
@@ -710,6 +738,11 @@ class PairingCodes:
         ----------
         token: Optional[str]
             新しいスマホ用のトークン, 交換できなかった場合は None
+
+        Raises
+        ----------
+        DevicesFull
+            合うコードだが台数が上限の場合 (コードは消さず, 失敗に数えない)
         """
         matched = False
         # 符号化できない文字 (単独のサロゲート) も例外にせず, 合わない値にする
@@ -721,6 +754,8 @@ class PairingCodes:
             # 定数時間の比べ (コードが無い場合も同じ比べで時間を揃える)
             same = secrets.compare_digest(wanted, (code or "").encode())
             if code is not None and same:
+                if self.devices.is_full():
+                    raise DevicesFull
                 self.code = None
                 matched = True
         if not matched:
@@ -1644,9 +1679,19 @@ def create_mobile_api(
                 given, name = await read_pair_body(request)
             except HTTPException:
                 given, name, too_big = "", None, True
-            token = (
-                None if too_big else pairing.exchange(source, given, name)
-            )
+            try:
+                token = (
+                    None if too_big else pairing.exchange(source, given, name)
+                )
+            except DevicesFull:
+                response = JSONResponse(
+                    {
+                        "detail": "つないでいるスマホが多すぎます. "
+                        "使わないスマホを切り離してください"
+                    },
+                    status_code=409
+                )
+                return response
             if too_big:
                 pairing.limiter.fail(source)
             if token is not None:

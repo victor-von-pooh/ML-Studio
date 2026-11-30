@@ -133,10 +133,11 @@ def test_pair_used_once(
     None
     """
     client, _, code = make_client(tmp_path, monkeypatch, Clock())
-    assert pair(client, code).status_code == 200
+    issued = pair(client, code)
+    assert issued.status_code == 200
     again = pair(client, code)
     assert again.status_code == 401
-    assert "token" not in again.text
+    assert issued.json()["token"] not in again.text
 
 
 def test_pair_expired(

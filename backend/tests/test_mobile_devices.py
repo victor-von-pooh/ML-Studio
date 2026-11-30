@@ -8,6 +8,7 @@ from test_mobile_pair import SOURCE, make_client, pair
 from ml_studio.mobile import (
     DEVICE_NAME_DEFAULT,
     DEVICE_NAME_MAX,
+    MAX_DEVICES,
     PairingCodes,
     clean_device_name,
 )
@@ -75,12 +76,13 @@ def test_device_tokens_differ_and_detach(
 
     # 一覧から id を引いて 1 台目を切り離す
     items = client.get(DEVICES, headers=SHELL).json()["items"]
-    first_id = next(i["id"] for i in items if i["name"] == "名前の無いスマホ")
+    first_id = next(i["id"] for i in items if i["name"] == DEVICE_NAME_DEFAULT)
     gone = client.delete(f"{DEVICES}/{first_id}", headers=SHELL)
     assert gone.status_code == 200
 
     # 切り離した 1 台はすぐ 401, 他の 1 台は使える
-    assert client.get(INFO, headers={"x-studio-token": first}).status_code == 401
+    stale = client.get(INFO, headers={"x-studio-token": first})
+    assert stale.status_code == 401
     assert (
         client.get(INFO, headers={"x-studio-token": second}).status_code
         == 200
@@ -267,3 +269,37 @@ def test_pair_name_never_fails_exchange(
     ]
     assert "b" * DEVICE_NAME_MAX in names
     assert names.count(DEVICE_NAME_DEFAULT) == 2
+
+
+def test_device_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    つないでおける台数の上限で交換が 409 になり, コードが残り,
+    失敗に数えられず, 切り離した後に交換できることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client, pairing, _ = make_client(tmp_path, monkeypatch, Clock())
+
+    # 固定の 1 台を含めて上限まで足す
+    for _ in range(MAX_DEVICES - 1):
+        pair_phone(client, pairing)
+    code = pairing.issue()
+    full = pair(client, code)
+    assert full.status_code == 409
+    assert "多すぎます" in full.json()["detail"]
+    assert pairing.limiter.failures == {}
+
+    # 1 台を切り離すと, 残っていた同じコードで交換できる
+    assert client.delete(f"{DEVICES}/fixed", headers=SHELL).status_code == 200
+    assert pair(client, code).status_code == 200

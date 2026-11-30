@@ -136,7 +136,7 @@ make serve   # 画面をビルドして http://127.0.0.1:8760 で起動し, ブ�
 make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
 ```
 
-起動すると端末に QR コードと, 同じ中身の行 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出る. 今のスマホ用の API は ML-Studio とつながったかを確認する `GET /api/mobile/v1/info` だけ. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, QR コードを読んだスマホごとに別のトークンを作り, 起動し直すと全て効かなくなる. つないでいるスマホは `GET /api/mobile-devices` で見え, `DELETE /api/mobile-devices/<id>` で 1 台ずつ切り離せる (変えたくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
+起動すると端末に QR コードと, 同じ中身の行 (`ML-Mobile とつなぐ: mlstudio://connect?...`) が出る. 今のスマホ用の API は ML-Studio とつながったかを確認する `GET /api/mobile/v1/info` だけ. 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, QR コードを読んだスマホごとに別のトークンを作り, 起動し直すと全て効かなくなる (読み直したくないときは 24 字以上の `ML_STUDIO_MOBILE_TOKEN` を決めて起動する). 端末に出た文にはトークンが入るので, 人に見せない. 詳しい手順は[操作ガイド](docs/GUIDE.md#11-スマホとつなぐ)の 11 章.
 
 ## 文書
 
