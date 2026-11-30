@@ -77,6 +77,8 @@ function stubFetch(list: () => Promise<Response>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string) => {
+      // つないでいるスマホの一覧は --mobile の起動だけ (ここでは載っていない 404)
+      if (input === '/api/mobile-devices') return new Response('{}', { status: 404 })
       if (!input.includes('/progress?')) return listMock()
       progress.urls.push(input)
       const key = input.split('/')[2] ?? ''

@@ -1,0 +1,191 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { formatTime } from './lib/mobileDevices'
+import { MobileDevicesPanel } from './MobileDevices'
+import type { MobileDevices } from './lib/mobileDevices'
+import { Shell } from './Shell'
+
+// 段階の画面は読み込まず, 殻の帯だけを確かめる
+vi.mock('ml-pathfinder-frontend', () => ({ StageApp: () => <p>問題の設定の画面</p> }))
+vi.mock('ml-fathom-frontend', () => ({ StageApp: () => null }))
+vi.mock('ml-createarchitecture-frontend', () => ({ StageApp: () => null }))
+vi.mock('ml-dashboard-frontend', () => ({ StageApp: () => null }))
+vi.mock('ml-provide-frontend', () => ({ StageApp: () => null }))
+
+/** 一覧の API の応答の 1 台 */
+const phone = (id: string, name: string, used: string | null = null, fixed = false) => ({
+  id,
+  name,
+  paired_at: '2026-12-01T09:30:12+09:00',
+  last_used_at: used,
+  fixed,
+})
+
+/** 一覧と切り離しの応答を持つ fetch を作る (一覧は呼ぶたびに今の台を返す) */
+function stubDevices(rows: ReturnType<typeof phone>[] | null) {
+  const calls: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.startsWith('/api/mobile-devices')) {
+        if (rows === null) return new Response('{}', { status: 404 })
+        if (init?.method === 'DELETE') {
+          const id = input.split('/').pop()!
+          calls.push(`DELETE ${id}`)
+          const index = rows.findIndex((row) => row.id === id)
+          if (index < 0)
+            return new Response(
+              JSON.stringify({
+                detail: 'そのスマホはつながっていません. 一覧を読み直してください',
+              }),
+              { status: 404 },
+            )
+          rows.splice(index, 1)
+          return new Response(JSON.stringify({ id }), { status: 200 })
+        }
+        calls.push('GET')
+        return new Response(JSON.stringify({ items: rows }), { status: 200 })
+      }
+      // 問題の一覧と進み
+      return new Response(input.endsWith('/problems') ? '[]' : '{}', {
+        status: input.endsWith('/problems') ? 200 : 404,
+      })
+    }),
+  )
+  return calls
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  window.history.replaceState(null, '', '/problem')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('つないでいるスマホ', () => {
+  it('--mobile の起動でない (一覧が 404) ときはボタンを出さない', async () => {
+    const calls = stubDevices(null)
+    render(<Shell />)
+    await screen.findByText('問題の設定の画面')
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith('/api/mobile-devices', expect.anything()),
+    )
+    expect(calls).toEqual([])
+    expect(screen.queryByRole('button', { name: /スマホ/ })).toBeNull()
+  })
+
+  it('ボタンで欄を開き, 名前と時刻 (無ければ「-」) と固定のトークンの行を出す', async () => {
+    stubDevices([
+      phone('aaaa1111', 'Pixel 8', '2026-12-01T10:00:00+09:00'),
+      phone('fixed', '固定のトークン (手で決めた値)', null, true),
+    ])
+    render(<Shell />)
+    const toggle = await screen.findByRole('button', { name: 'スマホ (2 台)' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const region = await screen.findByRole('region', { name: 'つないでいるスマホ' })
+    expect(within(region).getByRole('heading', { name: 'つないでいるスマホ' })).toHaveFocus()
+    for (const name of ['名前', 'つないだ時刻', '最後に使った時刻'])
+      expect(within(region).getByRole('columnheader', { name })).toBeInTheDocument()
+    const row = within(region).getByRole('row', { name: /Pixel 8/ })
+    expect(within(row).getByText('2026-12-01 09:30')).toBeInTheDocument()
+    expect(within(row).getByText('2026-12-01 10:00')).toBeInTheDocument()
+    const fixed = within(region).getByRole('row', { name: /固定のトークン/ })
+    expect(within(fixed).getByText('-')).toBeInTheDocument()
+    expect(within(region).getByText(/起動し直すと戻ります/)).toBeInTheDocument()
+    expect(
+      within(region).getByRole('button', { name: '固定のトークン (手で決めた値) を切り離す' }),
+    ).toBeInTheDocument()
+  })
+
+  it('切り離しは確認の窓で止められ, 確認すると 1 台だけ切り離して一覧を読み直す', async () => {
+    const calls = stubDevices([phone('aaaa1111', 'Pixel 8'), phone('bbbb2222', 'Galaxy')])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    render(<Shell />)
+    fireEvent.click(await screen.findByRole('button', { name: 'スマホ (2 台)' }))
+    const region = await screen.findByRole('region', { name: 'つないでいるスマホ' })
+    const detach = within(region).getByRole('button', { name: 'Pixel 8 を切り離す' })
+    fireEvent.click(detach)
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Pixel 8 を切り離しますか (このスマホは ML-Studio を使えなくなります)',
+    )
+    expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([])
+    fireEvent.click(detach)
+    await waitFor(() =>
+      expect(within(region).queryByRole('button', { name: 'Pixel 8 を切り離す' })).toBeNull(),
+    )
+    expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual(['DELETE aaaa1111'])
+    expect(within(region).getByRole('button', { name: 'Galaxy を切り離す' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'スマホ (1 台)' })).toBeInTheDocument()
+    // 行が消えても focus は欄の見出しに残る
+    expect(within(region).getByRole('heading', { name: 'つないでいるスマホ' })).toHaveFocus()
+  })
+
+  it('すでに無いスマホの切り離しは理由を出し, 一覧を読み直す', async () => {
+    const rows = [phone('aaaa1111', 'Pixel 8')]
+    stubDevices(rows)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<Shell />)
+    fireEvent.click(await screen.findByRole('button', { name: 'スマホ (1 台)' }))
+    const region = await screen.findByRole('region', { name: 'つないでいるスマホ' })
+    // 押す前に別の所で切り離された
+    rows.length = 0
+    fireEvent.click(within(region).getByRole('button', { name: 'Pixel 8 を切り離す' }))
+    expect(await within(region).findByRole('alert')).toHaveTextContent(
+      'そのスマホはつながっていません. 一覧を読み直してください',
+    )
+    await waitFor(() =>
+      expect(within(region).getByText('つないでいるスマホはありません')).toBeInTheDocument(),
+    )
+  })
+
+  it('Esc で欄を閉じ, 開いたボタンに focus を戻す', async () => {
+    stubDevices([phone('aaaa1111', 'Pixel 8')])
+    render(<Shell />)
+    const toggle = await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    fireEvent.click(toggle)
+    const region = await screen.findByRole('region', { name: 'つないでいるスマホ' })
+    fireEvent.keyDown(region, { key: 'Escape' })
+    expect(screen.queryByRole('region', { name: 'つないでいるスマホ' })).toBeNull()
+    expect(toggle).toHaveFocus()
+  })
+})
+
+describe('つないでいるスマホの欄', () => {
+  const base: MobileDevices = {
+    available: true,
+    items: [],
+    error: null,
+    reload: () => undefined,
+    detach: async () => null,
+  }
+
+  it('32 台に達したときだけ上限の案内を出す', () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `id${index}`,
+        name: `スマホ ${index}`,
+        pairedAt: null,
+        lastUsedAt: null,
+        fixed: false,
+      }))
+    const view = render(
+      <MobileDevicesPanel devices={{ ...base, items: rows(31) }} onClose={() => undefined} />,
+    )
+    expect(screen.queryByText(/32 台まで/)).toBeNull()
+    view.rerender(
+      <MobileDevicesPanel devices={{ ...base, items: rows(32) }} onClose={() => undefined} />,
+    )
+    expect(screen.getByText(/32 台までです/)).toBeInTheDocument()
+  })
+
+  it('時刻は年月日と時分に整え, 読めない値は null', () => {
+    expect(formatTime('2026-12-01T09:30:12+09:00')).toBe('2026-12-01 09:30')
+    expect(formatTime(null)).toBeNull()
+    expect(formatTime('昨日')).toBeNull()
+  })
+})
