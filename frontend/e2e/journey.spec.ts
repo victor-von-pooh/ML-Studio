@@ -2,7 +2,15 @@ import { mkdirSync, rmSync } from 'node:fs'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { escapeRegExp, problemName, STAGE_SHOWN } from './problems.ts'
+import {
+  problemName,
+  proceedToStage,
+  register,
+  registerButton,
+  STAGE_SHOWN,
+  UNKNOWN_VERDICT,
+  verdictCard,
+} from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -140,7 +148,6 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 開いた問題の名前 (やり直しや先に流れたテストが同じ見本を開いていると「 (2)」などが付く)
   const name = await problemName(page, opened)
   expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
-  const registerName = new RegExp(`^${escapeRegExp(name)} \\(.+\\) を登録$`)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前提が不足
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
@@ -319,7 +326,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
-  await page.getByRole('button', { name: '推論の段階へ', exact: true }).click()
+  // 完了した実験の画面に判定のカードが出る (R22). 色は小さなデータで変わるので見出しが 4 つの
+  // どれかであることだけを確かめ, 見本の骨組みは判定に使う数を書くので灰でないことを確かめる
+  const verdict = verdictCard(page)
+  await expect(verdict).toBeVisible(STAGE_SHOWN)
+  await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
+  await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
 
   // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 学習に使ったデータセットの
@@ -327,9 +339,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   // 対話の文は一覧を読み終えてから出るので, 一覧の行を先に待つ
-  await expect(experiments.getByRole('button', { name: registerName })).toBeVisible({
-    timeout: 20_000,
-  })
+  const registering = registerButton(experiments, name)
+  await expect(registering).toBeVisible({ timeout: 20_000 })
   await expect(
     experiments.getByText(
       `選んだ問題 ${name} の実験から登録した一式は登録と同時にその問題につなぎます`,
@@ -338,10 +349,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       },
     ),
   ).toBeVisible({ timeout: 20_000 })
-  const registering = experiments.getByRole('button', { name: registerName })
   // 登録した一式の名前 (一覧の確かめで使う)
-  const bundleName = (await registering.getAttribute('aria-label'))!.replace(/ を登録$/, '')
-  await registering.click()
+  const bundleName = await register(experiments, registering)
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const bundleUrl = page.url()
   // 殻で選んだ問題の実験から登録した一式は登録と同時にその問題につながる
