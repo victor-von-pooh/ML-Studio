@@ -40,7 +40,7 @@ describe('prepareSampleData', () => {
     stub(async () => {
       throw new TypeError('Failed to fetch')
     })
-    await expect(prepareSampleData('x')).rejects.toThrow(/殻が動いているか/)
+    await expect(prepareSampleData('x')).rejects.toThrow(/ML-Studio が動いているか/)
     stub(async () => new Response(JSON.stringify({ path: 3 })))
     await expect(prepareSampleData('x')).rejects.toThrow(/場所を読めませんでした/)
     stub(async () => new Response('[]'))

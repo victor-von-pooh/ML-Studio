@@ -671,11 +671,11 @@ describe('殻の画面', () => {
     it('問題を選んでいないときと一覧に無い問題のときは, 読まずに案内を出す', async () => {
       mockProblems(projects)
       await renderShell()
-      expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument()
+      expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument()
       expect(progress.urls).toEqual([])
       // 一覧に無い問題を選ぶ
       fireEvent.click(screen.getByRole('button', { name: '一覧に無いものを開く' }))
-      await waitFor(() => expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument())
       expect(progress.urls).toEqual([])
     })
 
@@ -685,7 +685,7 @@ describe('殻の画面', () => {
       stubFetch(async () => new Response('{}', { status: 401 }))
       await renderShell()
       await screen.findByRole('alert')
-      expect(screen.getByText(/問題を選ぶと進みが出/)).toBeInTheDocument()
+      expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument()
       expect(progress.urls).toEqual([])
       expect(screen.getByRole('link', { name: '問題の設定' })).not.toHaveAttribute('data-state')
     })
@@ -744,7 +744,7 @@ describe('殻の画面', () => {
       expect(progress.urls).toEqual([])
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
-      expect(screen.queryByText(/問題を選ぶと進みが出/)).toBeNull()
+      expect(screen.queryByText(/問題を選ぶと進み具合が出/)).toBeNull()
       expect(progress.urls).toHaveLength(5)
 
       fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))

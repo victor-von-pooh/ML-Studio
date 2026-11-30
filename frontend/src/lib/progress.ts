@@ -108,7 +108,7 @@ const labelOf = (key: StageKey) => STAGES.find((stage) => stage.key === key)?.la
 /** 状態の短い文が空のときの理由の文 */
 const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> = {
   none: (label) => `${label}の段階はまだ始めていません`,
-  stale: (label) => `${label}の段階の物が前の段階より古くなっています`,
+  stale: (label) => `${label}の段階の成果物が前の段階より古くなっています`,
   blocked: (label) => `${label}の段階の前提が足りません`,
 }
 

@@ -397,7 +397,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
     except SamplesError as error:
         raise HTTPException(
             409,
-            f"{error.root} に利用者の物かもしれない "
+            f"{error.root} に利用者のファイルかもしれない "
             f"{', '.join(error.found)} があるので, 見本のデータを作りません. "
             "要らなければ消すか, 環境変数 ML_STUDIO_HOME で別の場所を指して"
             "起動し直してください"
@@ -409,7 +409,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
         raise HTTPException(
             409,
             f"見本のデータを書けません ({error.strerror or error}{place}). "
-            "置き場に書けるか確かめるか, 環境変数 ML_STUDIO_HOME で別の場所を"
+            "保存先に書き込めるか確認するか, 環境変数 ML_STUDIO_HOME で別の場所を"
             "指して起動し直してください"
         ) from error
     result = {"path": None if path is None else str(path)}

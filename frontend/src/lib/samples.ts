@@ -32,21 +32,21 @@ export async function prepareSampleData(exampleId: string): Promise<string | nul
       body: JSON.stringify({ example: exampleId }),
     })
   } catch {
-    throw new Error('見本のデータを用意できませんでした. 殻が動いているか確かめてください')
+    throw new Error('見本のデータを用意できませんでした. ML-Studio が動いているか確認してください')
   }
   if (!response.ok) {
     const detail = await detailOf(response)
     throw new Error(
       detail ??
-        `見本のデータを用意できませんでした (${response.status}). 殻の端末の出力を確かめてください`,
+        `見本のデータを用意できませんでした (${response.status}). ML-Studio を起動した端末の出力を確認してください`,
     )
   }
   const body: unknown = await response.json().catch(() => null)
   if (!body || typeof body !== 'object' || !('path' in body))
-    throw new Error('見本のデータの場所を読めませんでした. 殻を起動し直してください')
+    throw new Error('見本のデータの場所を読めませんでした. ML-Studio を起動し直してください')
   const { path } = body as { path: unknown }
   if (path === null) return null
   if (typeof path !== 'string' || path === '')
-    throw new Error('見本のデータの場所を読めませんでした. 殻を起動し直してください')
+    throw new Error('見本のデータの場所を読めませんでした. ML-Studio を起動し直してください')
   return path
 }

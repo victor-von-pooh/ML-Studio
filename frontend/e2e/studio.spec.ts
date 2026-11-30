@@ -824,7 +824,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   const stages = page.getByRole('navigation', { name: '段階' })
 
   // 問題を選んでいないときは印を出さず (名前に状態の文字が付かず), 選ぶと進みが出ると書く
-  await expect(stages.getByText('問題を選ぶと進みが出ます')).toBeVisible()
+  await expect(stages.getByText('問題を選ぶと進み具合が出ます')).toBeVisible()
   for (const name of STAGE_NAMES)
     await expect(stages.getByRole('link', { name, exact: true })).toBeVisible()
   // 問題を選んでいないときは次の 1 手も出さない
@@ -834,7 +834,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   // 次にする段階は 1 つだけ
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
-  await expect(stages.getByText('問題を選ぶと進みが出ます')).toHaveCount(0)
+  await expect(stages.getByText('問題を選ぶと進み具合が出ます')).toHaveCount(0)
   await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
 
   // 各段階の状態の短い文は, 段階の並びに見える文字で出る (読み上げ用だけにしない)
