@@ -448,7 +448,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).not.toBeChecked()
   await expect(
     page.getByText(
-      '選んだ問題の一式がありません. 「全ての一式を出す」に印を付けると他の一式が出ます. この問題の一式は「学習の結果から作る」か「実験の一覧から登録」で足せます.',
+      '選んだ問題の一式がありません. 「全ての一式を出す」にチェックを入れると他の一式が出ます. この問題の一式は「学習の結果から作る」か「実験の一覧から登録」で足せます.',
       { exact: true },
     ),
   ).toBeVisible()
@@ -494,7 +494,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
       text: '開いている一式は選んだ問題の物ではありません',
-      button: '一式の一覧へ',
+      button: '推論の一式の一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
         p
@@ -644,7 +644,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await decision.selectOption({ label: '意思決定しない (人が予測を見て決める)' })
   await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
   await expect(
-    page.getByRole('region', { name: '確かめ' }).getByText('意思決定が「しない」です', {
+    page.getByRole('region', { name: '確認' }).getByText('意思決定が「しない」です', {
       exact: false,
     }),
   ).toBeVisible()
