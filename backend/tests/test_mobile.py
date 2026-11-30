@@ -707,8 +707,10 @@ def test_connect_text() -> None:
         actual.append([halves[char][1] for char in row])
     assert actual == expected
     assert lines[-2] == f"ML-Mobile とつなぐ: {uri}"
-    assert "5 分" in lines[-1]
-    assert "Enter" in lines[-1]
+    assert lines[-1] == (
+        "この接続コードは 5 分の間, 1 回だけ使えます. "
+        "期限が切れたら Enter を押すと新しい QR コードを出します"
+    )
 
     # --mobile-host 無しの知らせ (トークンを出さない)
     text = connect_text(None, 8760, CODE)

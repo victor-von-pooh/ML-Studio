@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from ml_studio.mobile import (
     MOBILE_PREFIX,
     PAIR_PATH,
+    TOO_MANY_FAILURES,
     FailureLimiter,
     PairingCodes,
     create_mobile_api,
@@ -63,12 +64,6 @@ SAMPLES_PATH = "/api/samples"
 
 # 合わない API の経路で 404 を返すメソッド
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-
-# スマホ用の API で失敗の多い送り元に返す文
-TOO_MANY_FAILURES = (
-    "トークンの誤りが続いたので, この端末からの要求を 60 秒止めています. "
-    "60 秒待ってからやり直してください"
-)
 
 # 仕様の名前と版
 TITLE = "ML-Studio"
@@ -226,7 +221,7 @@ async def check_token(
     mobile_token: Optional[str] = request.app.state.mobile_token
     if mobile_token is not None and is_mobile_path(path):
         if path == PAIR_PATH and request.method == "POST":
-            # 接続コードの交換だけはトークン無しで通す (失敗の数えは経路で行う)
+            # 接続コードの交換だけはトークン無しで通す (失敗は経路で数える)
             blocked = pairing_blocked(request)
             if blocked is not None:
                 return blocked

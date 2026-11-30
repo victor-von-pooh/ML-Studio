@@ -1,6 +1,7 @@
 import asyncio
 import io
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -53,11 +54,14 @@ MOBILE_HOST_PATTERN = re.compile(
 CONNECT_PREFIX = "mlstudio://connect"
 CONNECT_VERSION = "2"
 
-# 接続コードをトークンと交換する経路 (トークン無しで呼べる唯一の経路),
-# 接続コードの有効な秒数と, 接続コードの乱数のバイト数
+# 接続コードの交換の経路 (トークン無しで呼べる唯一の経路),
+# 接続コードの有効な秒数と乱数のバイト数
 PAIR_PATH = MOBILE_PREFIX + "/pair"
 CODE_SECONDS = 300.0
 CODE_BYTES = 12
+
+# 接続コードの交換の体の上限 (バイト)
+MAX_PAIR_BYTES = 1024
 
 # QR コードの色 (端末の明暗の設定に寄らず, 明るい点を白, 暗い点を黒で描く)
 QR_COLOR = "\033[97;40m"
@@ -356,9 +360,10 @@ def connect_text(
     return text
 
 
-# 接続コードの交換の失敗が多すぎるときの文
-TOO_MANY_PAIRS = (
-    "失敗が続いたので, しばらく受け付けません. 1 分ほど待ってから試してください"
+# 失敗の多い送り元に返す文 (トークンと接続コードの失敗で同じ)
+TOO_MANY_FAILURES = (
+    "失敗が続いたので, この端末からの要求を 60 秒止めています. "
+    "60 秒待ってからやり直してください"
 )
 
 # 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
@@ -464,9 +469,8 @@ class FailureLimiter:
 
 
 # 一度きりの接続コードを持ち, スマホ用のトークンと交換するクラス
-# (コードは 1 つだけ持ち, 作り直すと前のコードは使えなくなる. 交換の失敗は
-# トークンの失敗と同じ FailureLimiter に数える. 手元のプロセスの記憶だけに
-# 持つ)
+# (コードは 1 つだけで, 作り直すと前のコードは無効. 交換の失敗は
+# トークンの失敗と同じ FailureLimiter に数え, 手元のプロセスの記憶だけに持つ)
 class PairingCodes:
     def __init__(
         self, mobile_token: str, limiter: FailureLimiter,
@@ -522,21 +526,22 @@ class PairingCodes:
         token: Optional[str]
             スマホ用のトークン, 交換できなかった場合は None
         """
+        token: Optional[str] = None
+        # 符号化できない文字 (単独のサロゲート) も例外にせず, 合わない値にする
+        wanted = given.encode("utf-8", "surrogatepass")
         with self.lock:
             code = self.code
             if code is not None and self.clock() >= self.expires:
                 self.code = code = None
-            # 定数時間の比べ方 (コードが無い場合も同じ比べをして時間を揃える)
-            same = secrets.compare_digest(
-                given.encode(), (code or "").encode()
-            )
+            # 定数時間の比べ (コードが無い場合も同じ比べで時間を揃える)
+            same = secrets.compare_digest(wanted, (code or "").encode())
             if code is not None and same:
                 self.code = None
-                token: Optional[str] = self.mobile_token
-                return token
-        self.limiter.fail(source)
+                token = self.mobile_token
+        if token is None:
+            self.limiter.fail(source)
 
-        return None
+        return token
 
 
 # 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
@@ -1121,6 +1126,50 @@ async def read_limited_body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
+async def read_pair_code(request: Request) -> str:
+    """
+    接続コードの交換の体から code を取り出す関数
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (体は {"code": "<接続コード>"} の JSON)
+
+    Returns
+    ----------
+    code: str
+        接続コード, 体の形が違う場合は空の文字列 (合わない値になる)
+
+    Raises
+    ----------
+    HTTPException
+        Content-Length か読んだ量が MAX_PAIR_BYTES を超える場合は 413
+    """
+    too_big = HTTPException(413, "体が大きすぎます")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_PAIR_BYTES:
+        raise too_big
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_PAIR_BYTES:
+                raise too_big
+            chunks.append(chunk)
+    except ClientDisconnect:
+        return ""
+    try:
+        body = json.loads(b"".join(chunks))
+    except (ValueError, RecursionError):
+        return ""
+    code = ""
+    if isinstance(body, dict) and isinstance(body.get("code"), str):
+        code = body["code"]
+
+    return code
+
+
 async def read_photo(request: Request) -> bytes:
     """
     要求の multipart から部分 photo の中身だけを取り出す関数
@@ -1394,23 +1443,29 @@ def create_mobile_api(
             ----------
             response: JSONResponse
                 {"token": "<スマホ用のトークン>"}, 合わなければ 401,
-                失敗が多すぎれば 429
+                体が上限を超えれば 413, 失敗が多すぎれば 429 (体の形の誤りは
+                合わないコードと同じ 401)
             """
-            given = ""
-            try:
-                body = await request.json()
-            except ValueError:
-                body = None
-            if isinstance(body, dict) and isinstance(body.get("code"), str):
-                given = body["code"]
             source = request.client.host if request.client else ""
-            token = pairing.exchange(source, given)
+            too_big = False
+            try:
+                given = await read_pair_code(request)
+            except HTTPException:
+                given, too_big = "", True
+            token = None if too_big else pairing.exchange(source, given)
+            if too_big:
+                pairing.limiter.fail(source)
             if token is not None:
                 response = JSONResponse({"token": token})
                 return response
             if pairing.limiter.is_blocked(source):
                 response = JSONResponse(
-                    {"detail": TOO_MANY_PAIRS}, status_code=429
+                    {"detail": TOO_MANY_FAILURES}, status_code=429
+                )
+                return response
+            if too_big:
+                response = JSONResponse(
+                    {"detail": "体が大きすぎます"}, status_code=413
                 )
                 return response
             response = JSONResponse(

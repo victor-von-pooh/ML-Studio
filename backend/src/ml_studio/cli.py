@@ -1,4 +1,5 @@
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -185,6 +186,31 @@ def check_mobile_args(args: argparse.Namespace) -> None:
         check_mobile_host(args.mobile_host)
 
 
+def can_read_enter(stream: TextIO) -> bool:
+    """
+    端末の Enter を読んでよいかを調べる関数
+
+    Parameters
+    ----------
+    stream: TextIO
+        端末の入力
+
+    Returns
+    ----------
+    readable: bool
+        端末で, かつプロセスが前面の場合だけ True (背景で読むと SIGTTIN で
+        止まるため)
+    """
+    readable = False
+    try:
+        if stream.isatty():
+            readable = os.tcgetpgrp(stream.fileno()) == os.getpgrp()
+    except (OSError, ValueError, AttributeError):
+        readable = False
+
+    return readable
+
+
 def watch_enter(stream: TextIO, reissue: Callable[[], None]) -> None:
     """
     端末の Enter ごとに接続コードを出し直す関数
@@ -262,7 +288,7 @@ def main() -> None:
     print(f"ML-Studio を開く: {url}", flush=True)
     if mobile_token is not None:
         # ML-Mobile とつなぐ QR コードと同じ中身の文か, 名前が無い知らせ
-        # (起動ごとの接続コード. 期限が切れたら端末の Enter で出し直す)
+        # (起動ごとの接続コード. 期限切れは端末の Enter で出し直す)
         pairing: PairingCodes = app.state.pairing
 
         def show_code() -> None:
@@ -272,7 +298,7 @@ def main() -> None:
             )
 
         show_code()
-        if args.mobile_host is not None and sys.stdin.isatty():
+        if args.mobile_host is not None and can_read_enter(sys.stdin):
             threading.Thread(
                 target=watch_enter, args=(sys.stdin, show_code), daemon=True
             ).start()

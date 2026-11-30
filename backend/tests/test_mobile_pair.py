@@ -1,4 +1,7 @@
 import io
+import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
@@ -14,9 +17,10 @@ from test_mobile import (
     build_app,
 )
 
-from ml_studio.cli import watch_enter
+from ml_studio.cli import can_read_enter, watch_enter
 from ml_studio.mobile import (
     CODE_SECONDS,
+    MAX_PAIR_BYTES,
     PAIR_PATH,
     FailureLimiter,
     PairingCodes,
@@ -104,7 +108,8 @@ def test_pair_exchange(
     assert response.json() == {"token": MOBILE_TOKEN}
 
     # 交換したトークンで読める
-    read = client.get(INFO, headers={"x-studio-token": response.json()["token"]})
+    header = {"x-studio-token": response.json()["token"]}
+    read = client.get(INFO, headers=header)
     assert read.status_code == 200
 
 
@@ -153,7 +158,7 @@ def test_pair_expired(
     clock = Clock()
     client, pairing, code = make_client(tmp_path, monkeypatch, clock)
 
-    # 期限の 1 秒前は通り, 期限の時刻で切れる (別のコードで確かめる)
+    # 期限の 1 秒前は通り, 期限の時刻で切れる
     clock.now = CODE_SECONDS - 1
     fresh = pairing.issue()
     clock.now += CODE_SECONDS - 1
@@ -375,3 +380,147 @@ def test_watch_enter() -> None:
     shown: list[int] = []
     watch_enter(io.StringIO("\n\n"), lambda: shown.append(1))
     assert shown == [1, 1]
+
+
+def test_pair_bad_bodies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    体の上限超えと壊れた体が 413 か 401 になり, 失敗に数えられ,
+    本物のコードを消さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client, _, code = make_client(tmp_path, monkeypatch, Clock())
+    big = b'{"code": "' + b"a" * MAX_PAIR_BYTES + b'"}'
+    assert client.post(PAIR_PATH, content=big).status_code == 413
+
+    # Content-Length の無い (分割で送る) 体も読んだ量で 413
+    def chunks() -> Iterator[bytes]:
+        yield b'{"code": "'
+        yield b"a" * MAX_PAIR_BYTES
+        yield b'"}'
+
+    assert client.post(PAIR_PATH, content=chunks()).status_code == 413
+
+    # 深すぎる入れ子, 符号化できない文字, 壊れた UTF-8, 空の体
+    def too_deep(data: object) -> object:
+        raise RecursionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", too_deep)
+        assert client.post(PAIR_PATH, content=b"[[]]").status_code == 401
+    nested = b"[" * 500 + b"]" * 500
+    assert client.post(PAIR_PATH, content=nested).status_code == 401
+    lone = b'{"code": "\\ud800"}'
+    assert client.post(PAIR_PATH, content=lone).status_code == 401
+    assert client.post(PAIR_PATH, content=b"\xff\xfe").status_code == 401
+    assert client.post(PAIR_PATH, content=b"").status_code == 401
+
+    # 413 と壊れた体も失敗に数える (上の 7 回に 3 回足して 10 回, 次が 429)
+    for _ in range(3):
+        assert pair(client, "wrong").status_code == 401
+    assert pair(client, "wrong").status_code == 429
+    assert pair(client, code).status_code == 429
+
+
+def test_pair_too_big_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    体が大きすぎる要求だけを続けても 429 になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client, _, _ = make_client(tmp_path, monkeypatch, Clock())
+    big = b"x" * (MAX_PAIR_BYTES + 1)
+    codes = [client.post(PAIR_PATH, content=big).status_code for _ in range(11)]
+    assert codes == [413] * 10 + [429]
+
+
+class Stream(io.StringIO):
+    """端末かどうかを決められる入力"""
+
+    def __init__(self, tty: bool):
+        super().__init__("")
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        """
+        端末かどうかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        tty: bool
+            決めた値
+        """
+        return self.tty
+
+    def fileno(self) -> int:
+        """
+        ファイル記述子の代わりの値を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        fd: int
+            3
+        """
+        return 3
+
+
+def test_can_read_enter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Enter を読むのは, 端末で前面のときだけであることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        前面の判定の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(os, "getpgrp", lambda: 100)
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: 100)
+    assert can_read_enter(Stream(True)) is True
+
+    # 端末でない入力 (パイプ, ファイル)
+    assert can_read_enter(Stream(False)) is False
+
+    # 背景のプロセス (端末の前面の組が別)
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: 200)
+    assert can_read_enter(Stream(True)) is False
+
+    # 判定が失敗する入力
+    def broken(fd: int) -> int:
+        raise OSError("no tty")
+
+    monkeypatch.setattr(os, "tcgetpgrp", broken)
+    assert can_read_enter(Stream(True)) is False
