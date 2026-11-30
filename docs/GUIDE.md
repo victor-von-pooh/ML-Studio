@@ -222,13 +222,13 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
     make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.ts.net"
     ```
 
-4. 端末に, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...` の順に出る
+4. 端末に, 待ち受けの警告 (`警告: 100.… で待ち受けます. …`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...`, 接続コードの期限の案内の順に出る
 
 - ML-Studio の画面は, `make serve` では `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開く (`OPEN=0` なら, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない)
 - スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, ML-Studio の画面と段階の API (`/api/problem` など) には使えない
-- スマホ用のトークンは起動ごとに変わり, 端末に出る QR コードと行も変わる. 変えたくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (ML-Studio の画面のトークンと別の値にする)
+- 端末に出る QR コードと行の接続コードは起動ごとに変わり, 5 分で切れて 1 回しか使えない. 切れたら端末で Enter を押すと新しい QR コードが出る. スマホ用のトークンも起動ごとに変わる. 変えたくないときは, 24 字以上の値を `ML_STUDIO_MOBILE_TOKEN` に決めて起動する (ML-Studio の画面のトークンと別の値にする)
 - `--mobile` では, ML-Studio の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 字以上にする (決めなければ起動ごとの 32 字の値になる)
-- 端末に出た文と QR コードにはスマホ用のトークンが入る. 人に見せず, 写真に撮って残さない. 知られたら ML-Studio を起動し直す (決めた値なら値を変える)
+- 端末に出た文と QR コードには接続コードが入る (スマホ用のトークンは入らない). 人に見せず, 写真に撮って残さない. 使う前に知られたら, 端末で Enter を押して前の接続コードを無効にする
 - ML-Studio を起動し直すと, 前のスマホ用のトークンは効かなくなる (`ML_STUDIO_MOBILE_TOKEN` を決めた場合は値を変えて起動し直す)
 
 | 端末に出る文 | 対処 |
@@ -236,6 +236,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 | `起動できません: --host の … は Tailscale の IP (100.64.0.0/10 の中) ではありません. …` | `--host` に, メニューバーの Tailscale のアイコンで見たこの Mac の IP を渡す (`0.0.0.0` や家の Wi-Fi の IP は受け付けない) |
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを出しません. …` | ML-Studio は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
+| ML-Mobile が「接続コードが合わないか, 期限が切れています」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が殻の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |

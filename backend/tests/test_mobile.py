@@ -29,6 +29,9 @@ MOBILE_TOKEN = "mobile-token-0123456789abcdef"
 # スマホ用の API の殻の情報の経路
 INFO = "/api/mobile/v1/info"
 
+# 接続コード
+CODE = "code-0123456789abcdef"
+
 
 def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
@@ -587,13 +590,18 @@ def test_cli_mobile_starts(
     main()
     out = capsys.readouterr().out
     assert "ML-Studio を開く: http://100.64.0.1:8760/" in out
-    uri = connect_uri("mac.tail1.ts.net", 8760, MOBILE_TOKEN)
-    assert f"ML-Mobile とつなぐ: {uri}\n" in out
-    assert QR_COLOR in out
     config = configs[0]
     assert config.proxy_headers is False
     assert isinstance(config.app, FastAPI)
     app = config.app
+
+    # 端末に出すのは v=2 の接続コードだけ (スマホ用のトークンは出さない)
+    code = app.state.pairing.code
+    uri = connect_uri("mac.tail1.ts.net", 8760, code)
+    assert f"ML-Mobile とつなぐ: {uri}\n" in out
+    assert QR_COLOR in out
+    assert MOBILE_TOKEN not in out
+    assert "v=1" not in out
     assert app.state.mobile_token == MOBILE_TOKEN
 
     # --mobile-host の名前と --host の IP の Host の 200, 他の Host の 400
@@ -637,11 +645,11 @@ def test_connect_uri() -> None:
     None
     """
     # 符号化した殻の URL とトークン
-    token = "a+b/c=d&e?f%g-_~"
-    uri = connect_uri("mac.tail1.ts.net", 8800, token)
+    code = "a+b/c=d&e?f%g-_~"
+    uri = connect_uri("mac.tail1.ts.net", 8800, code)
     assert uri == (
-        "mlstudio://connect?v=1&url=http%3A%2F%2Fmac.tail1.ts.net%3A8800"
-        "&token=a%2Bb%2Fc%3Dd%26e%3Ff%25g-_~"
+        "mlstudio://connect?v=2&url=http%3A%2F%2Fmac.tail1.ts.net%3A8800"
+        "&code=a%2Bb%2Fc%3Dd%26e%3Ff%25g-_~"
     )
 
     # 読み戻した値
@@ -651,7 +659,7 @@ def test_connect_uri() -> None:
     )
     query = parse_qs(parts.query, strict_parsing=True)
     assert query == {
-        "v": ["1"], "url": ["http://mac.tail1.ts.net:8800"], "token": [token]
+        "v": ["2"], "url": ["http://mac.tail1.ts.net:8800"], "code": [code]
     }
 
 
@@ -668,9 +676,9 @@ def test_connect_text() -> None:
     None
     """
     # 案内の行, 色を決めた QR コードの行, 同じ中身の文の行
-    lines = connect_text("mac.ts.net", 8760, MOBILE_TOKEN).splitlines()
+    lines = connect_text("mac.ts.net", 8760, CODE).splitlines()
     assert lines[0] == "ML-Mobile で次の QR コードを読んでください"
-    drawn = lines[1:-1]
+    drawn = lines[1:-2]
     assert len(drawn) >= 20
     assert all(
         line.startswith(QR_COLOR) and line.endswith(QR_RESET)
@@ -685,7 +693,7 @@ def test_connect_text() -> None:
         " ": (False, False), "\u2580": (True, False),
         "\u2584": (False, True), "\u2588": (True, True)
     }
-    uri = connect_uri("mac.ts.net", 8760, MOBILE_TOKEN)
+    uri = connect_uri("mac.ts.net", 8760, CODE)
     expected = [
         [not bit for bit in row]
         for row in segno.make_qr(uri, error="m").matrix_iter(border=4)
@@ -698,11 +706,15 @@ def test_connect_text() -> None:
         actual.append([halves[char][0] for char in row])
         actual.append([halves[char][1] for char in row])
     assert actual == expected
-    assert lines[-1] == f"ML-Mobile とつなぐ: {uri}"
+    assert lines[-2] == f"ML-Mobile とつなぐ: {uri}"
+    assert lines[-1] == (
+        "この接続コードは 5 分の間, 1 回だけ使えます. "
+        "期限が切れたら Enter を押すと新しい QR コードを出します"
+    )
 
     # --mobile-host 無しの知らせ (トークンを出さない)
-    text = connect_text(None, 8760, MOBILE_TOKEN)
+    text = connect_text(None, 8760, CODE)
     assert "\n" not in text
     assert text.startswith("警告: --mobile-host が無いので")
     assert "MagicDNS の名前" in text
-    assert MOBILE_TOKEN not in text
+    assert CODE not in text
