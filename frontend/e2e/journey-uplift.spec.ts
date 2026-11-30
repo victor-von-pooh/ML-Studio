@@ -14,7 +14,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // 手順を置き換える確かめの窓だけ受け, 他は誤りとして落とす
-  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えますか$/
+  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えて保存しますか$/
   page.on('dialog', (dialog) => {
     if (recipeReplace.test(dialog.message())) {
       void dialog.accept()
@@ -85,14 +85,18 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const balance = page.getByRole('table', { name: /^群どうしの釣り合い/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('釣り合いが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
-  // region は数でないので, 前処理の欄が符号化を案内する. 「学習できる形にする手順を作る」は, 配った後に
-  // 決まる列 used も落とすので, 作るだけで used が学習に使う列から消える. 要約が届くまでは押せない
+  // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
+  // 出る (殻の帯の次の 1 手が指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
+  // 手順を作って保存まで済ませるので, 押すだけで used が学習に使う列から消える
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
-  // 手順の欄のボタン (数でない列が残る間は書き出しの所の案内にも同じ名前のボタンが出る)
-  const build = page.getByRole('button', { name: '学習できる形にする手順を作る' }).first()
+  const build = exportDataset.getByRole('button', {
+    name: '学習できる形にする手順を作る',
+    exact: true,
+  })
   await expect(build).toBeEnabled({ timeout: 20_000 })
   await build.click()
+  await expect(page.getByText('保存しました', { exact: true })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
   // 学習に使う列は age, visits と region の 3 つの値の 5
