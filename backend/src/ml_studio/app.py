@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import secrets
 from collections.abc import Awaitable, Callable
@@ -25,6 +26,9 @@ from ml_studio.mobile import (
     is_mobile_path,
 )
 from ml_studio.samples import SamplesError, prepare_example
+
+# 殻の記録
+LOGGER = logging.getLogger(__name__)
 
 # ビルド済みの画面を置く場所 (パッケージの中)
 STATIC_DIR = (Path(__file__).parent / "static").resolve()
@@ -399,9 +403,12 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             "起動し直してください"
         ) from error
     except OSError as error:
+        # 理由を辿れるよう, 殻の端末に例外ごと出す
+        LOGGER.warning("見本のデータを書けません", exc_info=error)
+        place = f": {error.filename}" if error.filename else ""
         raise HTTPException(
             409,
-            f"見本のデータを書けません ({error.strerror or error}). "
+            f"見本のデータを書けません ({error.strerror or error}{place}). "
             "置き場に書けるか確かめるか, 環境変数 ML_STUDIO_HOME で別の場所を"
             "指して起動し直してください"
         ) from error

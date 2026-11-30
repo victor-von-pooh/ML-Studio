@@ -1,4 +1,5 @@
 import csv
+import threading
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,54 @@ def test_prepare_example_refuses_users_files(tmp_path: Path) -> None:
         prepare_example("解約の引き止め", tmp_path)
     assert caught.value.found == ["churn.csv"]
     assert (tmp_path / "churn.csv").read_text() == "mine"
+
+
+def test_prepare_example_makes_only_its_data(tmp_path: Path) -> None:
+    # 当たる見本の物だけを作り, そろっていれば作り直さない
+    root = tmp_path / "samples"
+    churn = prepare_example("解約の引き止め", root)
+    assert churn is not None
+    assert not (root / "shapes").exists()
+    assert not (root / "coupons").exists()
+    stamp = churn.stat().st_mtime_ns
+    churn.write_text("as read", encoding="utf-8")
+    assert prepare_example("解約の引き止め", root) == churn
+    assert churn.read_text(encoding="utf-8") == "as read"
+    assert churn.stat().st_mtime_ns != stamp
+    # 欠けた物は作り直す
+    shapes = prepare_example("図形の写真の仕分け (自前の学習)", root)
+    assert shapes is not None
+    (shapes / "circle" / "00.png").unlink()
+    prepare_example("図形の写真の仕分け (自前の学習)", root)
+    assert (shapes / "circle" / "00.png").is_file()
+
+
+def test_prepare_example_in_threads(tmp_path: Path) -> None:
+    # 同時に開いても, 全て場所が返り誤りにならない
+    root = tmp_path / "samples"
+    names = list(EXAMPLE_DATA) * 5
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def run(name: str) -> None:
+        try:
+            results.append(prepare_example(name, root))
+        except BaseException as error:  # noqa: BLE001
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert len(results) == len(names)
+    for relative in EXAMPLE_DATA.values():
+        assert (root / relative).exists()
+
+
+def test_example_data_keys_are_examples() -> None:
+    # 見本の名前が ML-Quest で変わったら落ちる
+    from ml_quest.examples import EXAMPLES
+
+    assert set(EXAMPLE_DATA) <= set(EXAMPLES)

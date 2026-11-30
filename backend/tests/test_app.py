@@ -1,6 +1,7 @@
 import importlib.util
 import shutil
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -357,6 +358,30 @@ def test_prepare_sample(
     )
     assert response.status_code == 409
     assert "見本のデータを書けません" in response.json()["detail"]
+
+    # 同時に開いても, 全て 200 と場所が返る
+    monkeypatch.setenv("ML_STUDIO_HOME", str(tmp_path / "parallel"))
+    replies: list[tuple[int, object]] = []
+
+    def open_sample(name: str) -> None:
+        reply = client.post(
+            "/api/samples", json={"example": name}, headers=same
+        )
+        replies.append((reply.status_code, reply.json()["path"]))
+
+    names = [
+        "解約の引き止め", "図形の写真の仕分け (自前の学習)",
+        "クーポンを配る相手 (効果の見積もり)"
+    ] * 4
+    threads = [
+        threading.Thread(target=open_sample, args=(name,)) for name in names
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(replies) == len(names)
+    assert all(status == 200 and path for status, path in replies)
 
     # 形の違う体は 422
     response = client.post("/api/samples", json={}, headers=same)
