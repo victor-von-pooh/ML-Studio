@@ -89,7 +89,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   // 決まる列 used も落とすので, 作るだけで used が学習に使う列から消える. 要約が届くまでは押せない
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
-  const build = page.getByRole('button', { name: '学習できる形にする手順を作る' })
+  // 手順の欄のボタン (数でない列が残る間は書き出しの所の案内にも同じ名前のボタンが出る)
+  const build = page.getByRole('button', { name: '学習できる形にする手順を作る' }).first()
   await expect(build).toBeEnabled({ timeout: 20_000 })
   await build.click()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()

@@ -217,7 +217,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
   allowed = recipeReplace
-  await page.getByRole('button', { name: '学習できる形にする手順を作る' }).click()
+  // 手順の欄のボタン (数でない列が残る間は書き出しの所の案内にも同じ名前のボタンが出る)
+  await page.getByRole('button', { name: '学習できる形にする手順を作る' }).first().click()
   await expect.poll(() => allowed).toBeNull()
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
   await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
