@@ -248,9 +248,9 @@ def create_api(
 
 | ライブラリ | 版 | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `c2d3b5c` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
-| ML-EDA | `14e9b8e` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
-| ML-ModelControl | `76c6bfc` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference を通しても) |
+| ML-Quest | `38d60c9` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-EDA | `bac6ae2` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
+| ML-ModelControl | `f797f04` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference を通しても) |
 
 - 殻の木の中の同じライブラリの submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock の版が, 全てこの表の版であることを, CI で `scripts/check_versions.py` が表を読んで確かめる (アプリの submodule を上げ忘れると, 殻の 1 つの環境のどの版で動いているかが分からなくなるため)
 - 版はライブラリの `main` のコミットから選ぶ. 上げるときは, 各アプリが先に自分の submodule と lock を新しい版に上げ, 最後にこの表と殻が持つ各アプリの submodule の版を 1 つの PR で上げる (表だけを先に直すと, 殻の CI の版の確かめが必ず落ち, アプリごとに殻の submodule を上げると, 殻の 1 つの環境で版がぶつかるため)
