@@ -8,6 +8,7 @@ import {
   proceedToStage,
   register,
   registerButton,
+  showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -180,6 +181,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(
     page.getByText(new RegExp(` · ${images.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
   ).toBeVisible()
+  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  await showConclusion(page)
   // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
   // (件数の多い順で, 片方のクラスだけのこともある) と予測の表の行が出る. 件数は学習の結果で
   // 変わるので形と合計で確かめる. 見本は意思決定をしない (人が予測を見て仕分ける) ので,

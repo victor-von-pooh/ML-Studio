@@ -8,6 +8,7 @@ import {
   proceedToStage,
   register,
   registerButton,
+  showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -215,6 +216,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(
     page.getByText(new RegExp(` · ${trial.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
   ).toBeVisible({ timeout: 30_000 })
+  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  await showConclusion(page)
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
