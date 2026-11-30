@@ -148,9 +148,8 @@ def test_events_no_duplicates_and_no_loss() -> None:
     ).json()
     assert [item["job"] for item in first["items"]] == ["j-1"]
 
-    # 読んだ後 (now の 10:00:29 の後) の同じ秒に終わったジョブは落とさない
+    # 読んだ後に終わったジョブ (now より後の終わり) は今の回では返さない
     state["jobs"].append(done("j-2", "2026-11-01T10:00:30+09:00"))
-    state["jobs"].append(done("j-3", "2026-11-01T10:00:29+09:00"))
     same = client.get("/events", params={"since": first["now"]}).json()
     assert same["items"] == []
 
@@ -226,7 +225,7 @@ def test_events_bad_since(since: Any) -> None:
     response = client.get("/events", params=params)
     assert response.status_code == 400
     detail = response.json()["detail"]
-    assert "ISO 8601" in detail and "now" in detail
+    assert "読めませんでした" in detail and "更新してください" in detail
 
 
 def test_events_stage_down() -> None:

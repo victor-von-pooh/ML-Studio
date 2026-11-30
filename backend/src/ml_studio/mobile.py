@@ -767,7 +767,10 @@ def parse_time(value: Any) -> Optional[datetime]:
     if not isinstance(value, str):
         return None
     try:
-        moment = datetime.fromisoformat(value)
+        # Python 3.10 は末尾の Z を読めないので +00:00 に置き換える
+        moment = datetime.fromisoformat(
+            value[:-1] + "+00:00" if value.endswith("Z") else value
+        )
     except ValueError:
         return None
     if moment.tzinfo is None or moment.utcoffset() is None:
@@ -1411,12 +1414,14 @@ def create_mobile_api(
         body: dict[str, Any]
             now, items (job, problem, state, finished_at)
         """
+        # since は時差付きの ISO 8601 だけ (時差の + は URL では %2B).
+        # 読めなければ 400 (利用者向けの文に決まりは書かない)
         start = parse_time(since)
         if start is None:
             raise HTTPException(
                 400,
-                "since が時差付きの ISO 8601 の時刻ではありません. "
-                "GET /info の now を, 時差の + を %2B にして渡してください"
+                "終わりの知らせの時刻を読めませんでした. "
+                "アプリを開き直しても直らなければ, アプリを更新してください"
             )
 
         # 一覧を読む前に取り, 読む間に終わったジョブを次の回に回す
