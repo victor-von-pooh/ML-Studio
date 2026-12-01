@@ -10,6 +10,7 @@ import {
   registerButton,
   showConclusion,
   STAGE_SHOWN,
+  placeTrainingPython,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -123,19 +124,13 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
+  placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
-  const note = page.getByRole('region', { name: '選んだ問題', exact: true })
-  await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
-    `記録したプロジェクト: ${projectDir}`,
-    STAGE_SHOWN,
-  )
-  await note.getByRole('button', { name: '登録して開く' }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  await page.getByRole('link', { name: '学習を起動', exact: true }).click()
-  await expect(page).toHaveURL(/\/launch(\?.*)?$/, { timeout: 30_000 })
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ移る
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('2')
   await epochs.press('Enter')

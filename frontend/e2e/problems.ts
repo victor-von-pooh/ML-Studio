@@ -1,3 +1,6 @@
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
 import { expect, type Locator, type Page } from '@playwright/test'
 
 // 通しの確かめ (journey*.spec.ts) で使う, 開いた問題の読み方と待ち方
@@ -106,4 +109,19 @@ export async function showConclusion(page: Page) {
     await held.getByRole('button', { name: '承知の上で結論を見る', exact: true }).click()
     await expect(held).toHaveCount(0)
   }
+}
+
+/**
+ * 学習のプロジェクトに, ML-Studio の Python を呼ぶだけの環境 (`.venv/bin/python`) を置く.
+ * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
+ * 作ると依存をネットワークから取得して重くなるので, 通しの確認では作らずに ML-Studio の
+ * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストと e2e で確かめる
+ */
+export function placeTrainingPython(projectDir: string): void {
+  const python = path.resolve(process.cwd(), '..', 'backend', '.venv', 'bin', 'python')
+  const bin = path.join(projectDir, '.venv', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const wrapper = path.join(bin, 'python')
+  writeFileSync(wrapper, `#!/bin/sh\nexec "${python}" "$@"\n`)
+  chmodSync(wrapper, 0o755)
 }
