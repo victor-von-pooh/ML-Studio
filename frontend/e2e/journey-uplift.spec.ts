@@ -105,7 +105,12 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(build).toBeEnabled({ timeout: 20_000 })
   await build.click()
   await expect(page.getByText('保存しました', { exact: true })).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
+  // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
+  await expect(
+    page
+      .getByRole('list', { name: 'レシピの手順' })
+      .getByText('ワンホットエンコード', { exact: true }),
+  ).toHaveAttribute('title', 'one_hot')
   await expect(encodeHint).toHaveCount(0)
   // 学習に使う列は age, visits と region の 3 つの値の 5
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
