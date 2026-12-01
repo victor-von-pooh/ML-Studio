@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Locator, type Page } from '@playwright/test'
@@ -153,4 +153,49 @@ export function placeTrainingPython(projectDir: string): void {
   const wrapper = path.join(bin, 'python')
   writeFileSync(wrapper, `#!/bin/sh\nexec "${python}" "$@"\n`)
   chmodSync(wrapper, 0o755)
+}
+
+/**
+ * 問題の設定の段階が書き出す既定の場所の, フォルダ名 (ML-Pathfinder の projectFolderName と同じ作り方)
+ */
+function projectFolderName(name: string): string {
+  const safe = name
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+  return safe.slice(0, 60).replace(/-+$/, '') || 'problem'
+}
+
+/**
+ * 問題の名前から, 学習のプロジェクトを書き出す既定の場所 (`~/ml-projects/<フォルダ名>`) を返す.
+ * e2e/serve.sh はホーム (`HOME`) を作業用の場所 `e2e/.work/home` に替えて起動するので, その下になる
+ */
+export function defaultProjectDir(name: string): string {
+  return path.join(
+    path.resolve(import.meta.dirname, '.work', 'home'),
+    'ml-projects',
+    projectFolderName(name),
+  )
+}
+
+/**
+ * 問いに答え終えた問題の画面で, 主なボタン「書き出して次の段階へ」を 1 回押す. 帯の次にすることと,
+ * 押す前に出る書き出す場所を確かめ, 押した後に次の段階 (stage) へ移り, 既定の場所に学習の
+ * プロジェクトができたことを確かめる
+ */
+export async function exportAndGo(page: Page, name: string, stage: string): Promise<string> {
+  const bar = page.getByRole('region', { name: '次にすること' })
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で: 書き出して次の段階へ')
+  await expect(
+    page.getByText(
+      `押すと学習のプロジェクト (学習のスクリプトと設定の雛形) を ~/ml-projects/${projectFolderName(name)} に書き出し, ${stage}の段階へ移ります.`,
+      { exact: false },
+    ),
+  ).toBeVisible()
+  const go = page.getByRole('button', { name: '書き出して次の段階へ', exact: true })
+  await expect(go).toBeEnabled()
+  await go.click()
+  const projectDir = defaultProjectDir(name)
+  await expect.poll(() => existsSync(path.join(projectDir, 'problem.yaml'))).toBe(true)
+  return projectDir
 }

@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs'
+
 import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
+import { exportAndGo, problemName } from './problems.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
@@ -862,7 +865,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
 })
 
 // 見本を開くと, 殻が用意した見本のデータ (R21) が入った状態で始まり, 帯の次の 1 手が問題の設定の
-// 段階の next (学習のプロジェクトを書き出す) を出す. 行き先 (問題の画面) にいる間はボタンでなく
+// 段階の next (書き出して次の段階へ) を出す. 行き先 (問題の画面) にいる間はボタンでなく
 // 「この画面で:」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
 test('見本を開くとデータが入った状態で始まり, 次の 1 手が段階の next を出す', async ({ page }) => {
   const errors: string[] = []
@@ -888,9 +891,7 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
 
   // 次の 1 手は問題の設定の段階の next. 問題の画面にいるので文で出る
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-here')).toHaveText(
-    'この画面で: 学習のプロジェクトを書き出す',
-  )
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で: 書き出して次の段階へ')
   await expect(bar.getByRole('link')).toHaveCount(0)
 
   // 別の段階からはボタンで問題の画面へ戻る
@@ -899,11 +900,40 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
     .getByRole('link', { name: /^データの分析/ })
     .click()
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
-  const go = bar.getByRole('link', { name: '学習のプロジェクトを書き出す' })
+  const go = bar.getByRole('link', { name: '書き出して次の段階へ' })
   await expect(go).toHaveAttribute('href', `/problem/problems/${id}?project=${id}`)
   await go.click()
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?project=${id}$`))
-  await expect(page.getByRole('button', { name: '学習のプロジェクトを書き出す' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+// 書き出す場所を変える道: 「場所を選んで書き出す」の対話で場所を入れて書き出し, 対話の中の
+// 「<次の段階の名前>の段階へ」で選んだ問題のまま次の段階へ移る (R14)
+test('場所を選んで書き出すと, 対話の中のボタンで次の段階へ移る', async ({ page }, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const projectDir = `${process.cwd()}/e2e/.work/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
+
+  await page.goto('/api/auth?token=e2e-token')
+  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
+  const id = new URL(page.url()).pathname.split('/').pop()!
+  await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeEnabled({
+    timeout: 20_000,
+  })
+  await page.getByRole('button', { name: '場所を選んで書き出す' }).click()
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
+  await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
+  await expect(exporting.getByRole('status')).toContainText('書き出しました')
+  // 書いた場所とファイルは「詳しく」の中 (ML-Studio の下では閉じている)
+  await expect(exporting.getByText(projectDir, { exact: true })).toBeHidden()
+  await exporting.getByText(/^詳しく/).click()
+  await expect(exporting.getByText(projectDir, { exact: true })).toBeVisible()
+  await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/data[/?].*project=${id}`), { timeout: 20_000 })
+  expect(existsSync(`${projectDir}/problem.yaml`)).toBe(true)
   expect(errors).toEqual([])
 })
 
@@ -1007,9 +1037,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
 // (R13, R14). 既製のモデルをそのまま使う問題は, データの分析, モデルの作成・選定, 学習・評価の
 // 段階が要らず, 推論の段階だけが要る. 問題は API で作る (見本の答えを 4 つ替えるだけで, 手元の
 // データは要らない)
-test('不要の段階は次にする段階に選ばれず, 案内のボタンが次の要る段階を開く', async ({
-  page,
-}, testInfo) => {
+test('不要の段階は次にする段階に選ばれず, 案内のボタンが次の要る段階を開く', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('dialog', (dialog) => {
@@ -1039,16 +1067,10 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
   await expectMarks(page, ['none', 'skip', 'skip', 'skip', 'none'], '問題の設定')
 
-  // 学習のプロジェクトを書き出すと, 次の段階のボタンは不要の 3 つを飛ばして推論の段階を指す
-  const work = `${process.cwd()}/e2e/.work/skip-${testInfo.repeatEachIndex}-${testInfo.retry}`
-  await page.getByRole('button', { name: '学習のプロジェクトを書き出す' }).click()
-  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(`${work}/project`)
-  await exporting.getByRole('button', { name: '書き出す' }).click()
-  await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
+  // 「書き出して次の段階へ」の 1 回で既定の場所に書き出し, 不要の 3 つを飛ばして推論の段階へ移る
+  await exportAndGo(page, await problemName(page, id), '推論')
   // 書き出すと問題の設定の印が「済み」になり, 次にする段階は不要の 3 つを飛ばして推論の段階
   await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'none'], '推論')
-  await exporting.getByRole('button', { name: '推論の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))
   await expect(page.getByLabel('問題', { exact: true })).toHaveValue(id)
 

@@ -1,8 +1,7 @@
-import { mkdirSync, rmSync } from 'node:fs'
-
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import {
+  exportAndGo,
   problemName,
   proceedToStage,
   reachBundle,
@@ -17,9 +16,9 @@ import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
-// 殻で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手で写さない.
-// テストが決めるのは, 学習のプロジェクトの書き出し先の場所だけ (段階の外から来る値. 手元の
-// データは見本を開くと殻が用意して入れる). 推論するデータは, 学習に使ったデータセットの
+// ML-Studio で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手でコピーしない.
+// テストが決める手元の場所は無い (手元のデータは見本を開くと ML-Studio が用意して入れ,
+// 学習のプロジェクトは既定の場所に書き出す). 推論するデータは, 学習に使ったデータセットの
 // テスト用の分割を推論の段階の画面で選ぶ
 
 /** 段階の並びで段階に移る */
@@ -130,15 +129,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     void dialog.dismiss()
   })
 
-  // やり直し (CI の retries) と繰り返しごとに別の場所に書き出す (殻の置き場は起動のときに
-  // 1 度だけ消すので, 同じ場所だと前の書き出しや登録が残り, 上書きの確かめで止まるため)
-  const work = `${process.cwd()}/e2e/.work/journey-${testInfo.repeatEachIndex}-${testInfo.retry}`
-  rmSync(work, { recursive: true, force: true })
-  mkdirSync(work, { recursive: true })
-  const projectDir = `${work}/project`
+  // 学習のプロジェクトは既定の場所 (~/ml-projects/<問題の名前から作ったフォルダ名>) に書き出す.
+  // やり直し (CI の retries) と繰り返しでは見本の名前に番号が付くので, 別のフォルダになる
 
-  // 1. 問題の設定: 見本を開くと殻の欄で選ばれ, 殻が用意した見本のデータ (R21) が入った状態で始まり,
-  // 学習のプロジェクトを書き出す
+  // 1. 問題の設定: 見本を開くと ML-Studio の欄で選ばれ, ML-Studio が用意した見本のデータ (R21) が入った状態で始まり,
+  // 書き出して次の段階へ進む
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByRole('button', { name: '解約の引き止め' }).click()
@@ -186,18 +181,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     sectionAnswers.getByRole('button', { name: 'yes (答えた)', exact: true }),
   ).toBeVisible()
   await expect(positive).toHaveValue('yes')
-  // 小さな表なので「見直す」の確かめは出るが, 直すところは無く書き出せる
-  const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
-  await expect(write).toBeEnabled()
-
-  await write.click()
-  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
-  await exporting.getByRole('button', { name: '書き出す' }).click()
-  await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
-  // 書き出すと印が進み (R13), 次にする段階の案内のボタン (R14) が次の要る段階を選んだ問題のまま開く
+  // 小さな表なので「見直す」の確かめは出るが, 直すところは無い. 主なボタン「書き出して次の段階へ」の
+  // 1 回で既定の場所に書き出し, 次にする段階 (R14) へ選んだ問題のまま移る
+  const projectDir = await exportAndGo(page, name, 'データの分析')
+  // 書き出すと印が進む (R13)
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
-  await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
 
   // 2. データの分析: ML-Studio で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
   // データの画面の前処理と書き出しのタブが開く. 記録した場所へデータセットを書き出す
