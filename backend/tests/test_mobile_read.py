@@ -389,13 +389,13 @@ def test_training() -> None:
     for item in items:
         assert set(item) == {
             "job", "state", "started_at", "finished_at", "epoch",
-            "elapsed_sec", "remaining_sec"
+            "elapsed_sec", "remaining_sec", "warning"
         }
     assert items[0] == {
         "job": "job-new", "state": "finishing",
         "started_at": "2026-11-01T10:00:00+09:00", "finished_at": None,
         "epoch": {"current": 3, "total": 10}, "elapsed_sec": 45.5,
-        "remaining_sec": 12.5
+        "remaining_sec": 12.5, "warning": "none"
     }
     assert items[1]["epoch"] == {"current": 2, "total": 10}
     assert items[1]["elapsed_sec"] == 30.0
@@ -451,7 +451,7 @@ def test_running_training() -> None:
     assert body["items"][0] == {
         "problem": PROBLEM, "problem_name": "解約", "job": "job-new",
         "state": "finishing", "started_at": "2026-11-01T10:00:00+09:00",
-        "epoch": {"current": 3, "total": 10}
+        "epoch": {"current": 3, "total": 10}, "warning": "none"
     }
     assert LEAK not in response.text
     # 段階への呼び出しは問題の一覧とジョブの一覧の GET だけ

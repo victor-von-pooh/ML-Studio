@@ -3,6 +3,7 @@ import io
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -128,6 +129,22 @@ MAX_RUNNING = 50
 
 # 動いている学習とみなすジョブの状態
 RUNNING_STATES = frozenset({"running", "finishing"})
+
+# うまくいっていない学習の警告の値 (none は警告無し. 曲線を読めない,
+# 判定しない場合も none)
+WARNING_NONE = "none"
+WARNING_NOT_FINITE = "loss_not_finite"
+WARNING_STALLED = "loss_stalled"
+
+# 伸びが止まっているとみなす, 検証の損失の最良からのエポック数と,
+# 判定を始めるエポック数 (ML-Found の Early Stopping の既定の待つ回数に
+# 合わせた 10 と, その 2 倍)
+STALL_EPOCHS = 10
+STALL_MIN_EPOCHS = 20
+
+# 1 回の要求で曲線を読む動いている学習の数の上限 (読む重さを問題の数で
+# 増やさないため. 新しい順に数え, 超えた分は none にする)
+MAX_WARNING_JOBS = 10
 
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
@@ -1125,6 +1142,88 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     return item
 
 
+def finite(value: Any) -> bool:
+    """
+    有限の数かどうかを返す関数 (None, 文字列, NaN, 無限大は偽)
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    result: bool
+        有限の数なら真
+    """
+    result = (
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+    return result
+
+
+def judge_warning(history: Any) -> str:
+    """
+    指標の推移から, うまくいっていない学習の警告を決める関数
+
+    段階は NaN と無限大を null で返すので, 毎エポック記録する
+    train/loss の最新の null を数でない損失とみなす. valid/loss は
+    検証の間隔が空く実験で null になるので, 毎エポック検証した証拠
+    (隣り合う 2 エポックが両方とも有限) がある場合だけ数でないとみなす
+
+    Parameters
+    ----------
+    history: Any
+        段階の history の応答 (columns と rows)
+
+    Returns
+    ----------
+    warning: str
+        loss_not_finite, loss_stalled, none のどれか
+    """
+    if not isinstance(history, dict):
+        return WARNING_NONE
+    columns = history.get("columns")
+    columns = columns if isinstance(columns, list) else []
+    body = history.get("rows")
+    # エポックごとの最後の行 (再開で重なる場合) をエポックの順に並べる
+    by_epoch: dict[float, dict[str, Any]] = {}
+    for row in body if isinstance(body, list) else []:
+        if isinstance(row, dict) and finite(row.get("epoch")):
+            by_epoch[row["epoch"]] = row
+    rows = [by_epoch[epoch] for epoch in sorted(by_epoch)]
+    if not rows:
+        return WARNING_NONE
+    latest = rows[-1]
+
+    # 損失が数でない
+    if "train/loss" in columns and not finite(latest.get("train/loss")):
+        return WARNING_NOT_FINITE
+    if "valid/loss" in columns and not finite(latest.get("valid/loss")):
+        earlier = rows[:-1]
+        every = any(
+            finite(before.get("valid/loss")) and finite(after.get("valid/loss"))
+            and after["epoch"] - before["epoch"] == 1
+            for before, after in zip(earlier, earlier[1:], strict=False)
+        )
+        if every:
+            return WARNING_NOT_FINITE
+
+    # 伸びが止まっている (検証の損失が最良から下がらないまま)
+    points = [
+        (row["epoch"], row["valid/loss"]) for row in rows
+        if finite(row.get("valid/loss"))
+    ]
+    if len(rows) >= STALL_MIN_EPOCHS and len(points) >= 2:
+        best_epoch = min(points, key=lambda point: (point[1], point[0]))[0]
+        if latest["epoch"] - best_epoch >= STALL_EPOCHS:
+            return WARNING_STALLED
+
+    return WARNING_NONE
+
+
 def parse_time(value: Any) -> Optional[datetime]:
     """
     時差付きの ISO 8601 の時刻を読む関数
@@ -1964,6 +2063,57 @@ def create_mobile_api(
 
         return {"items": items}
 
+    async def read_warnings(
+        jobs: list[dict[str, Any]]
+    ) -> dict[str, str]:
+        """
+        動いているジョブの曲線を読み, ジョブごとの警告を決める関数
+
+        状態が running のジョブだけを, 先頭から MAX_WARNING_JOBS 件まで
+        読む. 曲線を読めない場合は警告無しにする (全体を失敗にしない)
+
+        Parameters
+        ----------
+        jobs: list[dict[str, Any]]
+            学習の段階のジョブ (新しい順)
+
+        Returns
+        ----------
+        warnings: dict[str, str]
+            ジョブの識別子ごとの警告 (読んだジョブだけ)
+        """
+        targets = [
+            job for job in jobs
+            if job.get("state") == "running" and is_identifier(job.get("id"))
+        ][:MAX_WARNING_JOBS]
+        limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+        async def judge(job: dict[str, Any]) -> str:
+            project, run_id = job.get("project_id"), job.get("run_id")
+            parts = run_id.split("/") if isinstance(run_id, str) else []
+            if (
+                not is_identifier(project) or len(parts) != 3
+                or not all(is_identifier(part) for part in parts)
+            ):
+                return WARNING_NONE
+            async with limit:
+                try:
+                    history = await stages.get(
+                        "train", f"/projects/{project}/runs/{run_id}/history"
+                    )
+                except StageError:
+                    return WARNING_NONE
+
+            return judge_warning(history)
+
+        results = await asyncio.gather(*(judge(job) for job in targets))
+        warnings = {
+            job["id"]: result
+            for job, result in zip(targets, results, strict=True)
+        }
+
+        return warnings
+
     @api.get("/problems/{problem}/training")
     async def get_training(problem: str) -> dict[str, Any]:
         """
@@ -1978,14 +2128,21 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             items (job, state, started_at, finished_at, epoch, elapsed_sec,
-            remaining_sec)
+            remaining_sec, warning)
         """
         check_identifier(problem, "問題")
         body = await stages.get("train", "/jobs")
+        mine = [
+            job for job in dicts(body)
+            if job.get("problem_id") == problem and pick_job(job) is not None
+        ]
+        warnings = await read_warnings(mine)
         items = [
-            picked for job in dicts(body)
-            if job.get("problem_id") == problem
-            and (picked := pick_job(job)) is not None
+            {
+                **cast(dict[str, Any], pick_job(job)),
+                "warning": warnings.get(job["id"], WARNING_NONE)
+            }
+            for job in mine
         ]
 
         return {"items": items}
@@ -2006,7 +2163,8 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             items と truncated を持つ. items の項目は problem,
-            problem_name, job, state, started_at, epoch. 切ったときは
+            problem_name, job, state, started_at, epoch, warning.
+            切ったときは
             truncated が真. 問題の一覧か学習の一覧が並びでなければ 502
         """
         problem_body, job_body = await asyncio.gather(
@@ -2022,6 +2180,7 @@ def create_mobile_api(
             if is_identifier(item.get("id")) and not item.get("broken")
         }
         found: list[tuple[Optional[datetime], dict[str, Any]]] = []
+        raws: dict[str, dict[str, Any]] = {}
         for job in dicts(job_body):
             problem = job.get("problem_id")
             picked = pick_job(job)
@@ -2031,6 +2190,7 @@ def create_mobile_api(
                 or picked["state"] not in RUNNING_STATES
             ):
                 continue
+            raws[picked["job"]] = job
             found.append((parse_time(picked["started_at"]), {
                 "problem": problem, "problem_name": names[problem],
                 "job": picked["job"], "state": picked["state"],
@@ -2043,11 +2203,17 @@ def create_mobile_api(
             key=lambda pair: cast(datetime, pair[0]), reverse=True
         )
         unknown = [pair for pair in found if pair[0] is None]
-        items = [item for _, item in known + unknown]
+        every = [item for _, item in known + unknown]
+        items = every[:MAX_RUNNING]
+        warnings = await read_warnings([
+            raws[item["job"]] for item in items
+        ])
+        for item in items:
+            item["warning"] = warnings.get(item["job"], WARNING_NONE)
 
         return {
-            "items": items[:MAX_RUNNING],
-            "truncated": len(items) > MAX_RUNNING
+            "items": items,
+            "truncated": len(every) > MAX_RUNNING
         }
 
     @api.get("/events")
