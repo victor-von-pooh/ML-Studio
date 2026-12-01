@@ -72,7 +72,7 @@ endif
 # uv sync (make setup) で既定に戻る. project を除いて残りが無ければ何も
 # 入れない
 extras:
-	@test -x backend/.venv/bin/python || { echo "殻の環境がありません. 先に make setup を実行してください"; exit 1; }
+	@test -x backend/.venv/bin/python || { echo "ML-Studio の環境がありません. 先に make setup を実行してください"; exit 1; }
 	cd backend && .venv/bin/python ../scripts/check_extras.py $(EXTRAS)
 ifeq ($(ADDED_EXTRAS),)
 	@echo "$(DEFAULT_EXTRA) は既に入っているので, 足す extra はありません"
@@ -82,7 +82,7 @@ endif
 
 # 殻の環境に足せる extra の名前の一覧
 extras-list:
-	@test -x backend/.venv/bin/python || { echo "殻の環境がありません. 先に make setup を実行してください"; exit 1; }
+	@test -x backend/.venv/bin/python || { echo "ML-Studio の環境がありません. 先に make setup を実行してください"; exit 1; }
 	@cd backend && .venv/bin/python ../scripts/check_extras.py --list
 
 # 開発用のサーバー (API と画面を並べて起動. 別々の端末なら dev-backend と dev-frontend)

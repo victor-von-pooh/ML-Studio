@@ -503,7 +503,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             409,
             f"{error.root} に利用者のファイルやフォルダかもしれない "
             f"{', '.join(error.found)} があるので, 見本のデータを作りません. "
-            "要らなければ消すか, 環境変数 ML_STUDIO_HOME で別の場所を指して"
+            "不要であれば消すか, 環境変数 ML_STUDIO_HOME で別の場所を指定して"
             "起動し直してください"
         ) from error
     except OSError as error:
@@ -514,7 +514,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             409,
             f"見本のデータを書けません ({error.strerror or error}{place}). "
             "保存先に書き込めるか確認するか, 環境変数 ML_STUDIO_HOME で別の場所を"
-            "指して起動し直してください"
+            "指定して起動し直してください"
         ) from error
     result = {"path": None if path is None else str(path)}
 

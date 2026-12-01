@@ -227,7 +227,7 @@ function StageNav({
           )
         })}
       </ol>
-      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進み具合が出ます</p>}
+      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進捗が出ます</p>}
     </nav>
   )
 }
@@ -266,7 +266,7 @@ function NextStepBar({
       className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-2 px-4 py-2 text-sm"
     >
       <span id="next-step-name" className="shrink-0 text-xs font-medium text-ink-2">
-        次の 1 手
+        次にすること
       </span>
       <p data-testid="next-step-detail" className="min-w-0 flex-1 text-ink">
         {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す

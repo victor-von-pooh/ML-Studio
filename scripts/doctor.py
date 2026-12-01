@@ -431,7 +431,7 @@ def main() -> int:
     code: int
         全て通れば 0, 足りない物があれば 1
     """
-    parser = argparse.ArgumentParser(description="導入の前の確かめ")
+    parser = argparse.ArgumentParser(description="導入の前の確認")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
         "--only", choices=["all", "tools", "port"], default="all",

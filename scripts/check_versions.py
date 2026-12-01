@@ -315,7 +315,7 @@ def version_errors(root: Path) -> list[str]:
     # 表に載せたのに木の中 (submodule と lock) に無いライブラリ
     for name in sorted(versions):
         if name.lower() not in seen:
-            errors.append(f"{name}: 殻の木の中にありません")
+            errors.append(f"{name}: ML-Studio のリポジトリの中にありません")
 
     return errors
 

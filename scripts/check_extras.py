@@ -91,7 +91,7 @@ def main() -> int:
     try:
         known = known_extras()
     except PackageNotFoundError:
-        print("殻の環境がありません. 先に make setup を実行してください")
+        print("ML-Studio の環境がありません. 先に make setup を実行してください")
         return 1
     if chosen == [LIST_FLAG]:
         print(" ".join(known))
