@@ -265,6 +265,25 @@ ML-Studio は, サーバーの側に自分の保存場所を持たない (スマ
 - 新しい共通のライブラリ (ML-Found, ML-Inference など) を使うアプリが 2 つ以上になったら, そのアプリを ML-Studio に載せる前に, この表に足す (載せる前にアプリが表の版に合わせられるようにするため)
 - ライブラリが git の版で求める他のライブラリ (ML-Quest の `ml-eda` の求めなど) は, ML-Studio では上の `override-dependencies` で表の版に置き換わる. 各アプリの単独の起動はその求めのままでよい
 
+### 取り込みのスクリプト
+
+取り込み (submodule と git の依存の版を, 取り込まれる側の `main` の先頭へ上げる) は `scripts/bump_submodules.py` で行う (標準の Python 3.11 以上で動く). 作業ツリーを作る, 版を上げる, lock を作り直す, 検査とテストを流す, PR を作るまでを 1 つのコマンドで済ませ, 人は落ちた検査とテストだけを見ればよいようにするため. 取り込む側は 5 つのアプリと ML-Studio で, git の依存だけを持つリポジトリ (ML-Inference など) も扱える.
+
+```sh
+python scripts/bump_submodules.py ML-Pathfinder ML-Quest   # 1 つを上げる
+python scripts/bump_submodules.py ML-Studio --all --e2e    # 全てを上げ, e2e も流す
+python scripts/bump_submodules.py ML-Provide --all --dry-run
+```
+
+- 引数は取り込む側のリポジトリ (ML-Studio と同じ親のディレクトリにあるリポジトリの名前か, そのパス) と, 上げる物の名前 (取り込まれる側のリポジトリの名前. submodule のパスと, git の依存のパッケージ名でもよい). 上げる物は submodule と, `pyproject.toml` (`backend/` か根) の `tool.uv.sources` に書いて lock に固定した git の依存. `--all` は両方の全てを上げる
+- 上げる先は, 取り込まれる側の `origin` の `main` の先頭 (`git ls-remote`). 今の版は, 取り込む側の `origin/main` の submodule の記録と, lock の git の版. 全てが同じなら, 作業ツリーを作らずに「変化なし」と出して 0 で終わる. `--dry-run` は上げる物の一覧 (古い → 新しい, 7 桁) を出すだけで終わる
+- 流れ: 1. 取り込む側で `git fetch` し, `origin/main` から一時の作業ツリーを新しいブランチで作る (場所は `--workdir`. 無ければ一時のディレクトリ. 下に作業ツリー `tree/` とログ `logs/` を置く). 2. submodule を新しい版にして `git submodule update --init --recursive` する. 3. `uv lock` を流す (git の依存は `--upgrade-package` で新しい版に上げる. editable の path の依存は, 上げた submodule の依存の変化を lock に反映するため). 4. ML-Studio では, 上の「共通のライブラリの版」の表を, 取り込んだ後の木の中の版に書き換え (木の中の版が 1 つに決まるライブラリだけ), `scripts/check_versions.py` を流す. 5. 取り込む側の検査とテストを流す. 6. 全て通れば, 変えたファイル (submodule, lock, DESIGN.md) だけをコミットしてプッシュし, PR を作る
+- uv は 0.13.10 を求め, 違えば何もせずに止める (CI と同じ版で lock を作るため)
+- 検査とテストは, 環境の用意 (`uv sync --locked` と `pnpm install --frozen-lockfile`), ML-Studio だけの確認 (`check_docs.py`, `check_versions.py`, `check_parts.py --strict`, `lint_parts.sh`), `make check`, `--e2e` を付けたときの `pnpm e2e` の順. 1 つが落ちたら後を流さず, PR を作らずに 1 で終わる. そのとき, 落ちた検査の名前, ログから拾った落ちたテストの名前, ログの場所, 作業ツリーの場所を出す (作業ツリーは消さずに残し, そこで直せるようにするため)
+- テストは `scripts/test_bump_submodules.py` (CI の `docs` のジョブ). git, gh, uv を呼ぶ所を偽の物に差し替えて, 一覧, 変化なし, 落ちたときに PR を作らないこと, 通ったときのコミットと PR の中身を確かめる
+- `--watch` を付けると, PR を作った後に `gh pr checks --watch` で CI を待ち, その結果で終わる. マージはしない (レビューとマージは人がするため)
+- PR のタイトルは「<名前> を main の最新の版に更新する」, 本文は上げた版 (古い → 新しい, 7 桁) と確認の結果. 取り込んだ側の文が変わってテストや文書を合わせる必要がある場合は, 落ちたときに残る作業ツリーで合わせ, 手でコミットして PR を作る
+
 ## 9. 各アプリへの要求と進め方
 
 ML-Studio は 5 つのアプリへの要求を決め, 各アプリはその要求に合わせて形を作る (各アプリが統合を見ずに機能を広げると, 1 つのアプリにまとめにくくなるため). 要求の一覧はこの節が持ち, 各アプリの TODO.md の高と中は, ここの要求に結び付く項目を先に置く. 統合に結び付かない機能の拡張は, 統合が済むまで各アプリの低か条件待ちに置く.
