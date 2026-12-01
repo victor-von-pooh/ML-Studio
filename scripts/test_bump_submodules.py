@@ -191,8 +191,8 @@ class TargetTest(unittest.TestCase):
             "ML-Inference と ML-Quest を main の最新の版に更新する"
         )
         self.assertTrue(bump.pr_title(
-            [target("ML-C"), target("ML-B"), target("ML-A")]
-        ).startswith("ML-A, ML-B, ML-C を"))
+            [target("ML-Quest"), target("ML-Found"), target("ML-EDA")]
+        ).startswith("ML-EDA, ML-Found, ML-Quest を"))
 
 
 class DesignTableTest(unittest.TestCase):
