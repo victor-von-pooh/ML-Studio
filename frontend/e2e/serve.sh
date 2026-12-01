@@ -19,10 +19,11 @@ uv run python -m ml_studio.samples "$WORK"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う
-# (替えたホームの下で取得し直さないように)
+# (替えたホームの下で取得し直さないように). 設定 (uv の uv.toml など) も元のホームの物を読む
 UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
 UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
-export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR XDG_CONFIG_HOME
 mkdir -p "$WORK/home"
 
 HOME="$WORK/home" ML_STUDIO_HOME="$WORK/studio" ML_PATHFINDER_HOME="$WORK/pathfinder" ML_FATHOM_HOME="$WORK/fathom" \

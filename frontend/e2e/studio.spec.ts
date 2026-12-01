@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+
 import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
@@ -903,6 +905,35 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
   await go.click()
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?project=${id}$`))
   await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+// 書き出す場所を変える道: 「場所を選んで書き出す」の対話で場所を入れて書き出し, 対話の中の
+// 「<次の段階の名前>の段階へ」で選んだ問題のまま次の段階へ移る (R14)
+test('場所を選んで書き出すと, 対話の中のボタンで次の段階へ移る', async ({ page }, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const projectDir = `${process.cwd()}/e2e/.work/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
+
+  await page.goto('/api/auth?token=e2e-token')
+  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
+  const id = new URL(page.url()).pathname.split('/').pop()!
+  await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeEnabled({
+    timeout: 20_000,
+  })
+  await page.getByRole('button', { name: '場所を選んで書き出す' }).click()
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
+  await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
+  await expect(exporting.getByRole('status')).toContainText('書き出しました')
+  // 書いた場所とファイルは「詳しく」の中 (ML-Studio の下では閉じている)
+  await expect(exporting.getByText(projectDir, { exact: true })).toBeHidden()
+  await exporting.getByText(/^詳しく/).click()
+  await expect(exporting.getByText(projectDir, { exact: true })).toBeVisible()
+  await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/data[/?].*project=${id}`), { timeout: 20_000 })
+  expect(existsSync(`${projectDir}/problem.yaml`)).toBe(true)
   expect(errors).toEqual([])
 })
 
