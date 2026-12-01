@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -6,6 +7,36 @@ import { expect, test } from '@playwright/test'
 // つないでいるスマホの一覧と切り離しの確かめ. スマホ用の API 付きの殻 (e2e/serve-mobile.sh) を使う
 const port = Number(process.env.E2E_MOBILE_PORT ?? 8797)
 test.use({ baseURL: `http://127.0.0.1:${port}` })
+
+// スマホ用の API 付きの殻は, このテストの間だけ自分で起動する (他の project で余計に立てず,
+// 画面のビルドが終わった後 (最初の殻の起動の後) に動かすため)
+let server: ChildProcess | null = null
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000)
+  server = spawn('bash', ['e2e/serve-mobile.sh'], {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, E2E_MOBILE_PORT: String(port) },
+  })
+  const url = `http://127.0.0.1:${port}/problem`
+  for (let tries = 0; tries < 360; tries += 1) {
+    try {
+      if ((await fetch(url)).ok) return
+    } catch {
+      // まだ起動していない
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  throw new Error('スマホ用の API 付きの殻が起動しませんでした')
+})
+
+test.afterAll(() => {
+  // 起動の bash とその子 (uv, python) をまとめて止める
+  if (server?.pid) process.kill(-server.pid)
+  server = null
+})
+
 // 切り離しは元に戻せない (やり直すと台が足りない) ので, やり直さない
 test.describe.configure({ retries: 0 })
 

@@ -160,6 +160,7 @@ describe('つないでいるスマホの欄', () => {
     available: true,
     items: [],
     error: null,
+    reloading: false,
     reload: () => undefined,
     detach: async () => null,
   }

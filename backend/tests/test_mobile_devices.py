@@ -326,6 +326,8 @@ def test_mobile_enabled_tells_whether_started_with_mobile(
     path = "/api/mobile-enabled"
     on = TestClient(build_app(tmp_path, monkeypatch), client=SOURCE)
     assert on.get(path).status_code == 401
+    # スマホのトークンでは呼べない
+    assert on.get(path, headers={"x-studio-token": MOBILE_TOKEN}).status_code == 401
     assert on.get(path, headers=SHELL).json() == {"enabled": True}
     off = TestClient(
         build_app(tmp_path, monkeypatch, mobile_token=None), client=SOURCE

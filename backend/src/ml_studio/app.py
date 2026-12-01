@@ -47,7 +47,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # スマホ用の API の外に置き, スマホ自身からは呼べない)
 DEVICES_PATH = "/api/mobile-devices"
 
-# --mobile の起動かを返す経路 (殻の画面が一覧を出すかを, 404 を出さずに決める)
+# --mobile の起動かを返す経路 (ML-Studio の画面が一覧を出すかを, 404 を出さずに決める)
 MOBILE_STATE_PATH = "/api/mobile-enabled"
 
 # 起動ごとのトークンの環境変数, Cookie の名前の頭, ヘッダーの名前

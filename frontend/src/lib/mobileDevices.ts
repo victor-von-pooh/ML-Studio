@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** つないでいるスマホの 1 台 (一覧の応答から殻が使う値だけ) */
+/** つないでいるスマホの 1 台 (一覧の応答から画面が使う値だけ) */
 export interface MobileDevice {
   id: string
   name: string
@@ -20,6 +20,8 @@ export interface MobileDevices {
   items: MobileDevice[]
   /** 一覧を読み直せなかったときの文 (読めたら null) */
   error: string | null
+  /** 切り離しの後の読み直しが終わるまで true */
+  reloading: boolean
   /** 一覧を読み直す */
   reload: () => void
   /** 1 台を切り離して一覧を読み直す (切り離せなかったときの文を返す. 成功は null) */
@@ -74,7 +76,7 @@ async function detailOf(response: Response): Promise<string | null> {
 }
 
 /**
- * つないでいるスマホの一覧を読む (殻の画面のトークンの Cookie で呼ぶ)
+ * つないでいるスマホの一覧を読む (画面のトークンの Cookie で呼ぶ)
  *
  * --mobile の起動かを先に読み (読めなかったときも出さない), 起動のときだけ一覧を読む
  * (載っていない一覧を呼んで 404 を出さないため). 一覧を読めなかったとき
@@ -85,6 +87,7 @@ export function useMobileDevices(): MobileDevices {
   const [items, setItems] = useState<MobileDevice[]>([])
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
+  const [reloading, setReloading] = useState(false)
   const loaded = useRef(false)
   // --mobile の起動と分かったか
   const known = useRef(false)
@@ -126,6 +129,9 @@ export function useMobileDevices(): MobileDevices {
             reason instanceof Error ? reason.message : 'つないでいるスマホの一覧を読めません',
           )
       })
+      .finally(() => {
+        if (!controller.signal.aborted) setReloading(false)
+      })
     return () => controller.abort()
   }, [version])
 
@@ -142,12 +148,13 @@ export function useMobileDevices(): MobileDevices {
       } catch {
         failure = DETACH_FAILED
       }
-      // 成功でも 404 (もう無い) でも, 今の一覧に読み直す
+      // 成功でも 404 (もう無い) でも, 今の一覧に読み直す (読み直しが終わるまで行のボタンを止める)
+      setReloading(true)
       reload()
       return failure
     },
     [reload],
   )
 
-  return { available, items, error, reload, detach }
+  return { available, items, error, reloading, reload, detach }
 }

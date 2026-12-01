@@ -37,7 +37,7 @@ export function MobileDevicesButton({
 /** 切り離す前の確認の文 (固定のトークンは起動し直すと戻ることを補う) */
 function confirmText(device: MobileDevice) {
   const note = device.fixed
-    ? 'このスマホは起動し直すと戻ります'
+    ? '切り離しても, 起動し直すと戻ります'
     : 'このスマホは ML-Studio を使えなくなります'
   return `${device.name} を切り離しますか (${note})`
 }
@@ -118,7 +118,7 @@ export function MobileDevicesPanel({
                   <button
                     type="button"
                     onClick={() => void detach(device)}
-                    disabled={busy !== null}
+                    disabled={busy !== null || devices.reloading}
                     aria-label={`${device.name} を切り離す`}
                     className="h-8 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-critical-text hover:bg-critical/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
                   >

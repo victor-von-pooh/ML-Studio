@@ -17,6 +17,17 @@ PHONES = ["Pixel 8", "Galaxy S24"]
 
 
 def main() -> None:
+    """
+    スマホ用の API 付きの殻を起動する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
     port = int(sys.argv[1])
     out = Path(sys.argv[2])
     app = create_app(token=SHELL_TOKEN, mobile_token=FIXED_TOKEN)
