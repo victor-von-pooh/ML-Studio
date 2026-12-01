@@ -61,3 +61,4 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - CI が通ったことを確かめてからマージする. 自分の PR は GitHub の仕様で Approve できないので, 確かめた内容をレビューのコメントに残してからマージする
 - コミット, プッシュ, PR のマージは Claude が自分の判断で行ってよい. ただし次の 4 つを全て満たす. 1. 全ての変更をブランチと PR を通す 2. PR を, 書いたエージェントとは別のエージェントがレビューする 3. PR の最後のコミットで CI が通っている 4. 確かめた内容をレビューのコメントに残す. `main` に直接プッシュしない
 - コミットメッセージと PR のタイトルは日本語の 1 行
+- 取り込み (submodule と git の依存の版を, 取り込まれる側の `main` の先頭へ更新する) は `scripts/bump_submodules.py` で行う. 例: `python scripts/bump_submodules.py ML-Pathfinder ML-Quest` (取り込む側と更新するものの名前), `python scripts/bump_submodules.py ML-Studio --all --e2e --watch` (全てを更新し, e2e を流し, CI を待つ), `--dry-run` (更新する版の一覧だけを出す). 作業ツリーの作成から PR の作成までを行い, マージはしない. 落ちたときは, 出た検査の名前とログを見て, 残った作業ツリーで直す. 流れは docs/DESIGN.md の 8 の節の「取り込みのスクリプト」
