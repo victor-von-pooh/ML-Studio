@@ -286,6 +286,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
   )
+  // 表の分類なので, 役割に合う雛形として全結合の 2 層の例 mlp が開き, 部品の一覧は畳まれる.
+  // 開いてから入力と出力を作る (先に押すと白紙の決まりで head だけが置かれるため)
+  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(project.getByText(/部品の一覧は畳みました/)).toBeVisible()
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   await expect(
     project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
@@ -594,6 +600,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       `${projectDir}/outputs/dataset`,
       { timeout: 20_000 },
     )
+    // 保存先に定義があるので雛形は開かずに勧める. 学習した定義と同じ mlp から組むため開く
+    await dialog.getByRole('button', { name: '雛形 mlp を開く', exact: true }).click()
+    await expect(dialog.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+      timeout: 20_000,
+    })
     await dialog.getByRole('button', { name: '入力と出力を作る' }).click()
     await expect(
       dialog.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
@@ -601,6 +612,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     if (extraPart) {
       // 部品を 1 つ足して, 保存する定義を変える
       await dialog.getByRole('button', { name: '閉じる' }).click()
+      // 雛形を開いたので畳まれた部品の一覧を, 1 回の操作で開く
+      await page.getByRole('button', { name: '部品の一覧を開く', exact: true }).click()
       await page.getByPlaceholder('部品を探す').fill('nn.ReLU')
       await page
         .getByRole('button', { name: /^nn\.ReLU/ })
