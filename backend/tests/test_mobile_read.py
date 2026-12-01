@@ -144,6 +144,9 @@ def fake_stages(
     @apis["train"].get("/jobs")
     async def jobs() -> Any:
         await guard("train")
+        # 読み直しで終了時刻が付く段階の再現
+        if "on_jobs" in state:
+            state["on_jobs"]()
         return state["jobs"]
 
     @apis["train"].get("/jobs/{job}")
