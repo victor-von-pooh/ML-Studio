@@ -372,12 +372,15 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   if (automatic) await expect(splitChoice).toBeChecked(STAGE_SHOWN)
   else await splitChoice.check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
-  await expect(split).toContainText(`${projectDir}/outputs/dataset`)
+  // 場所はホームの下を ~ にした短い形で出るので, 全体のパスを持つ title で確かめる
+  await expect(split.getByTitle(`${projectDir}/outputs/dataset`, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   // 結果の入力が, 一式の実験が指すデータセットのテスト用の分割であること
   await expect(
-    page.getByText(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`),
+    page.getByTitle(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`, {
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
   // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
@@ -583,10 +586,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const saveModel = async (extraPart: boolean) => {
     await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
     await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+    // 知らせの場所はホームの下を ~ にした短い形なので, 全体のパスは title で確かめる
     await expect(
-      page.getByText(`この問題に記録した定義を開きました (${projectDir}/models/model.yaml)`, {
-        exact: true,
-      }),
+      page
+        .getByTitle(`${projectDir}/models/model.yaml`, { exact: true })
+        .filter({ hasText: 'この問題に記録した定義を開きました' }),
     ).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: '新規', exact: true }).click()
     const openProject = async () => {

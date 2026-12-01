@@ -154,11 +154,9 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(source).toHaveValue(images)
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 選んだ画像のフォルダであること
-  // (結果の見出しの下の行の末尾. 日時と「 · 」で並ぶ)
-  await expect(
-    page.getByText(new RegExp(` · ${images.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
-  ).toBeVisible()
+  // 結果の入力が, 選んだ画像のフォルダであること (結果の見出しの下の行の末尾. 画面はホームの下を
+  // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
+  await expect(page.getByTitle(images, { exact: true })).toBeVisible()
   // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論

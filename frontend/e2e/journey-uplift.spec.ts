@@ -206,10 +206,9 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByLabel(/^配る数の上限/)).toHaveValue(String(budget))
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 選んだ別の記録であること (結果の見出しの下の行の末尾. 日時と「 · 」で並ぶ)
-  await expect(
-    page.getByText(new RegExp(` · ${trial.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
-  ).toBeVisible({ timeout: 30_000 })
+  // 結果の入力が, 選んだ別の記録であること (結果の見出しの下の行の末尾. 画面はホームの下を
+  // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
+  await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
   // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
