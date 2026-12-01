@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, cast
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -120,6 +120,14 @@ MAX_CONCURRENT = 8
 # 結果の一覧で返す件数の上限 (ML-Mobile は応答の本文を 64 KiB までしか
 # 読まないため)
 MAX_RESULTS = 50
+
+# 動いている学習の一覧で返す件数の上限 (ML-Mobile が本文を 64 KiB までしか
+# 読まないため. 1 件は問題の名前 80 字 (日本語で 240 バイト) とジョブの識別子
+# 128 字でも約 550 バイトで, 50 件は約 27 KB)
+MAX_RUNNING = 50
+
+# 動いている学習とみなすジョブの状態
+RUNNING_STATES = frozenset({"running", "finishing"})
 
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
@@ -1981,6 +1989,66 @@ def create_mobile_api(
         ]
 
         return {"items": items}
+
+    @api.get("/training/running")
+    async def get_running_training() -> dict[str, Any]:
+        """
+        全ての問題の動いている学習の並びを返す関数
+
+        状態が running か finishing のジョブだけを, 開始時刻の新しい順に
+        MAX_RUNNING 件まで返す. 問題の一覧に無い問題のジョブは除く
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items と truncated を持つ. items の項目は problem,
+            problem_name, job, state, started_at, epoch. 切ったときは
+            truncated が真. 問題の一覧か学習の一覧が並びでなければ 502
+        """
+        problem_body, job_body = await asyncio.gather(
+            stages.get("problem", "/problems"), stages.get("train", "/jobs")
+        )
+        if not isinstance(problem_body, list):
+            raise StageError("problem", 200)
+        if not isinstance(job_body, list):
+            raise StageError("train", 200)
+        names = {
+            item["id"]: text(item.get("name")) or ""
+            for item in dicts(problem_body)
+            if is_identifier(item.get("id")) and not item.get("broken")
+        }
+        found: list[tuple[Optional[datetime], dict[str, Any]]] = []
+        for job in dicts(job_body):
+            problem = job.get("problem_id")
+            picked = pick_job(job)
+            if (
+                picked is None or not isinstance(problem, str)
+                or problem not in names
+                or picked["state"] not in RUNNING_STATES
+            ):
+                continue
+            found.append((parse_time(picked["started_at"]), {
+                "problem": problem, "problem_name": names[problem],
+                "job": picked["job"], "state": picked["state"],
+                "started_at": picked["started_at"],
+                "epoch": picked["epoch"]
+            }))
+        # 新しい順 (読めない時刻は最後. 同じ時刻は段階の並びのまま)
+        known = sorted(
+            (pair for pair in found if pair[0] is not None),
+            key=lambda pair: cast(datetime, pair[0]), reverse=True
+        )
+        unknown = [pair for pair in found if pair[0] is None]
+        items = [item for _, item in known + unknown]
+
+        return {
+            "items": items[:MAX_RUNNING],
+            "truncated": len(items) > MAX_RUNNING
+        }
 
     @api.get("/events")
     async def get_events(since: Optional[str] = None) -> dict[str, Any]:
