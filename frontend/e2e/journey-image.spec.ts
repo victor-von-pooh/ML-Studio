@@ -153,7 +153,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     experiments.getByText(
-      `選んだ問題 ${name} の実験から登録した一式は登録と同時にその問題につなぎます`,
+      `選んだ問題 ${name} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
       {
         exact: false,
       },

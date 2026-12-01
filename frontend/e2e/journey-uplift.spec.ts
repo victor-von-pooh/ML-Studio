@@ -95,7 +95,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
     page.getByText(`対照の群 ${lines.length - treatedRows}`, { exact: true }),
   ).toBeVisible()
   await expect(page.getByText('used は片方の群でだけ値が変わります')).toBeVisible()
-  const balance = page.getByRole('table', { name: /^群どうしの釣り合い/ })
+  const balance = page.getByRole('table', { name: /^群どうしのバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('釣り合いが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
   // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
@@ -197,7 +197,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   // 効果の一式は問題を使わない (配る数の上限は一式が持つ) ので, 問題へはつながない
   await expect(
     page.getByText(
-      '選んだ問題をつながずに登録しました: この一式は問題を使わないので, つないでいません',
+      '選んだ問題をつながずに登録しました: この推論パッケージは問題を使わないので, つないでいません',
     ),
   ).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
