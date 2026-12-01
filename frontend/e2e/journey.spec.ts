@@ -490,7 +490,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: trainUrl,
       listed: new RegExp(`^/api/train/problems/(${opened}|${other})/project$`),
       listPath: '/train',
-      text: '開いている学習のプロジェクトは選んだ問題の物ではありません',
+      text: '開いている学習のプロジェクトは, 選んだ問題のものではありません',
       button: 'プロジェクトの画面へ',
       heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
       own: (p) => p.getByRole('link', { name: '実験の一覧を開く', exact: true }),

@@ -88,15 +88,15 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   const treatmentAt = header!.split(',').indexOf('coupon')
   expect(treatmentAt).toBeGreaterThanOrEqual(0)
   const treatedRows = lines.filter((line) => line.split(',')[treatmentAt] === '1').length
-  await expect(page.getByText(`処置の群 ${treatedRows}`, { exact: true })).toBeVisible({
+  await expect(page.getByText(`処置群 ${treatedRows}`, { exact: true })).toBeVisible({
     timeout: 20_000,
   })
   await expect(
-    page.getByText(`対照の群 ${lines.length - treatedRows}`, { exact: true }),
+    page.getByText(`対照群 ${lines.length - treatedRows}`, { exact: true }),
   ).toBeVisible()
-  await expect(page.getByText('used は片方の群でだけ値が変わります')).toBeVisible()
+  await expect(page.getByText('used は処置群か対照群の片方でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^群どうしのバランス/ })
-  await expect(balance.getByRole('row', { name: /^used / })).toContainText('釣り合いが崩れ')
+  await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
   // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
   // 出る (殻の帯の次の 1 手が指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
@@ -116,7 +116,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
   // 気付きの押しボタン (used を落とす) は出ない
   await expect(
-    page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を落とす手順を足す$/ }),
+    page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を削除する手順を足す$/ }),
   ).toHaveCount(0)
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })

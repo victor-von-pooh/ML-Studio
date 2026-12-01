@@ -70,7 +70,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   const arrayHint = page.getByText('中身を配列にする手順がありません', { exact: true })
   await expect(arrayHint).toBeVisible()
   await page.getByRole('button', { name: '分析から作る', exact: true }).click()
-  await expect(page.getByText('中身の手順 (2)', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 件ごとの前処理 (2)', { exact: true })).toBeVisible()
   await expect(arrayHint).toHaveCount(0)
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),

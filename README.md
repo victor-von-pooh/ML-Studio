@@ -179,7 +179,7 @@ cd frontend && pnpm e2e   # ML-Studio の通しのテスト
 
 | ディレクトリ | 内容 |
 | --- | --- |
-| `backend/` | ML-Studio の API (Python, FastAPI). トークンの確認と画面の配信を受け持ち, 各段階の API を載せる |
+| `backend/` | ML-Studio の API (Python, FastAPI). トークンの確認と画面の配信を担い, 各段階の API を載せる |
 | `frontend/` | ML-Studio の画面 (TypeScript, React, Vite). 上の帯と, 各段階の画面のルートの部品を載せる |
 | `ML-Pathfinder/` | 問題の設定の段階のアプリ (submodule) |
 | `ML-Fathom/` | データの分析の段階のアプリ (submodule) |
