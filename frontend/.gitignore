@@ -16,5 +16,6 @@ dist-ssr
 
 # 殻の通しのテストの作業用のディレクトリと結果
 e2e/.work/
+e2e/.work-mobile/
 test-results/
 playwright-report/

@@ -13,7 +13,9 @@ export default defineConfig({
   // 1 つで共有するので, workers: 1 の直列が前提 (通しの確かめは問題ごとに分かれるが, 殻の欄と
   // 一覧は共有する)
   projects: [
-    { name: 'studio', testIgnore: /journey(-[^/]+)?\.spec\.ts$/ },
+    { name: 'studio', testIgnore: /(journey(-[^/]+)?|mobile)\.spec\.ts$/ },
+    // つないでいるスマホの画面 (スマホ用の API 付きの ML-Studioを, このテストが自分で起動する)
+    { name: 'mobile', testMatch: /mobile\.spec\.ts$/ },
     { name: 'journey', testMatch: /journey(-[^/]+)?\.spec\.ts$/ },
   ],
   use: {

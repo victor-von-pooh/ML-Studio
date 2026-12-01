@@ -1,6 +1,6 @@
 import { ArrowRight, LoaderCircle, Moon, Sun, TriangleAlert, Workflow } from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
-import { Component, Suspense, lazy, useCallback, useEffect, useRef } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import {
@@ -20,8 +20,10 @@ import {
   type ProgressMap,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
+import { useMobileDevices } from './lib/mobileDevices'
 import { prepareSampleData } from './lib/samples'
 import { useTheme } from './lib/theme'
+import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
 
 /** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
@@ -303,6 +305,15 @@ export function Shell() {
     changeProject,
   )
   const [theme, toggleTheme] = useTheme()
+  // つないでいるスマホの欄 (--mobile の起動だけ. 欄を閉じたら開いたボタンに focus を戻す)
+  const devices = useMobileDevices()
+  const [devicesOpen, setDevicesOpen] = useState(false)
+  const devicesButton = useRef<HTMLButtonElement>(null)
+  const showDevices = devices.available && devicesOpen
+  const closeDevices = useCallback(() => {
+    setDevicesOpen(false)
+    devicesButton.current?.focus()
+  }, [])
   const StageApp = STAGE_APPS[location.stage]
   // 一覧を読めるまでと, 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは,
   // 問題を選んでいない扱いにする (進みを読まず, 印を出さない)
@@ -335,6 +346,18 @@ export function Shell() {
             project={project}
             onSelect={selectProject}
           />
+          {devices.available && (
+            <MobileDevicesButton
+              count={devices.items.length}
+              open={showDevices}
+              onToggle={() => {
+                // 開くたびに一覧を読み直す (スマホのつなぎ直しや使った時刻を反映するため)
+                if (!devicesOpen) devices.reload()
+                setDevicesOpen(!devicesOpen)
+              }}
+              buttonRef={devicesButton}
+            />
+          )}
           <button
             type="button"
             onClick={toggleTheme}
@@ -353,6 +376,7 @@ export function Shell() {
           onGo={go}
         />
       </header>
+      {showDevices && <MobileDevicesPanel devices={devices} onClose={closeDevices} />}
       {step && (
         <NextStepBar
           step={step}

@@ -129,7 +129,7 @@ jobs:
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
         working-directory: frontend
-      - run: pnpm e2e --project=studio
+      - run: pnpm e2e --project=studio --project=mobile
         working-directory: frontend
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

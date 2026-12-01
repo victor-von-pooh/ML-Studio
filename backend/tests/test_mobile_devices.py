@@ -303,3 +303,33 @@ def test_device_limit(
     # 1 台を切り離すと, 残っていた同じコードで交換できる
     assert client.delete(f"{DEVICES}/fixed", headers=SHELL).status_code == 200
     assert pair(client, code).status_code == 200
+
+
+def test_mobile_enabled_tells_whether_started_with_mobile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    --mobile の起動かを返す経路が, 画面のトークンで呼べ,
+    --mobile 無しでも 404 でなく false を返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    path = "/api/mobile-enabled"
+    on = TestClient(build_app(tmp_path, monkeypatch), client=SOURCE)
+    assert on.get(path).status_code == 401
+    # スマホのトークンでは呼べない
+    assert on.get(path, headers={"x-studio-token": MOBILE_TOKEN}).status_code == 401
+    assert on.get(path, headers=SHELL).json() == {"enabled": True}
+    off = TestClient(
+        build_app(tmp_path, monkeypatch, mobile_token=None), client=SOURCE
+    )
+    assert off.get(path, headers=SHELL).json() == {"enabled": False}

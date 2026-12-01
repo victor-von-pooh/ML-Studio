@@ -77,6 +77,9 @@ function stubFetch(list: () => Promise<Response>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string) => {
+      // --mobile の起動ではない (つないでいるスマホの欄を出さない)
+      if (input === '/api/mobile-enabled')
+        return new Response(JSON.stringify({ enabled: false }), { status: 200 })
       if (!input.includes('/progress?')) return listMock()
       progress.urls.push(input)
       const key = input.split('/')[2] ?? ''
