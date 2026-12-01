@@ -198,7 +198,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
 
-  // 2. データの分析: 殻で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
+  // 2. データの分析: ML-Studio で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
   // データの画面の前処理と書き出しのタブが開く. 記録した場所へデータセットを書き出す
   await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
     timeout: 30_000,
@@ -216,7 +216,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
-  // 種類の列 (plan) は数でないので, 殻の帯の次にすることが「学習できる形にする手順を作る」になる.
+  // 種類の列 (plan) は数でないので, ML-Studio の帯の次にすることが「学習できる形にする手順を作る」になる.
   // 雛形の手順は ID の列の削除だけで, 列の型から作る手順でも同じ列を削除するので, 開いたときに押さず
   // (置き換えの確認ダイアログも出さず) に, ID の列を削除し, 種類の列を one_hot にして標準化する手順を
   // 作って保存する. 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出て, 数値でない列の案内が
@@ -239,9 +239,24 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await blockedModel.getByRole('button', { name: 'データの分析の段階へ戻る', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
   await expect(select).toHaveValue(opened)
+  await expect(
+    page.getByRole('region', { name: '選んだ問題', exact: true }).getByText(name, { exact: true }),
+  ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
-  // 書き出しへは, 殻の帯の次にすることと同じ行き先 (前処理と書き出しのタブ) から戻る
-  await page.goto(sourceUrl)
+  // ML-Studio の帯の次にすること (R13) は, このデータの書き出しを指す. ボタンを押すと,
+  // このデータの前処理と書き出しのタブが開く
+  await page
+    .getByRole('region', { name: '次にすること', exact: true })
+    .getByRole('link', { name: '学習のプロジェクトへ書き出す', exact: true })
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`${new URL(sourceUrl).pathname}\\?(.*&)?tab=recipe(&.*)?$`),
+  )
+  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+    { timeout: 20_000 },
+  )
   await expect(exportDataset).toBeVisible({ timeout: 20_000 })
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
@@ -647,8 +662,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     timeout: 30_000,
   })
   expect(allowed).toBeNull()
-  // 窓は, モデルの上書きが 2 回 (部品を足した保存と戻した保存) と, データセットの上書きが 1 回.
-  // 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの窓は出ない
+  // 確認ダイアログは, モデルの上書きが 2 回 (部品を足した保存と戻した保存) と, データセットの上書きが
+  // 1 回. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの確認ダイアログは出ない
   expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
