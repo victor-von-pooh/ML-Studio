@@ -96,6 +96,40 @@ export async function register(dialog: Locator, button: Locator): Promise<string
 }
 
 /**
+ * 推論の段階を開いた後に, 推論パッケージの画面に着くまで進める. 推論パッケージがまだ無い問題を
+ * 開くと, 推論の段階は学習した最も新しい実験 (判定が赤の実験を除く) の推論パッケージを押さずに
+ * 登録し, その画面へ移る. 見本の学習の結果は小さなデータで赤になることがあり, 赤の実験しか
+ * 無ければ登録せずに理由を出すので, そのときは「実験の一覧から登録」で承知の上で登録する.
+ * 返すのは, 着いた推論パッケージの名前と, 押さずに登録したか
+ */
+export async function reachBundle(
+  page: Page,
+  problem: string,
+): Promise<{ bundleName: string; automatic: boolean }> {
+  const landed = page.getByText('学習した最も新しい実験 (比べる相手を明らかに下回った実験を除く)', {
+    exact: false,
+  })
+  const allBad = page
+    .getByRole('status')
+    .filter({ hasText: '学習した実験はどれも比べる相手を明らかに下回りました' })
+  await expect(landed.or(allBad).first()).toBeVisible({ timeout: 30_000 })
+  if (await landed.isVisible()) {
+    await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/)
+    const heading = page.getByRole('heading', {
+      level: 1,
+      name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\)$`),
+    })
+    await expect(heading).toBeVisible(STAGE_SHOWN)
+    return { bundleName: await heading.innerText(), automatic: true }
+  }
+  await page.getByRole('button', { name: '実験の一覧から登録' }).click()
+  const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
+  const bundleName = await register(dialog, registerButton(dialog, problem))
+  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  return { bundleName, automatic: false }
+}
+
+/**
  * 推論の結果の画面で結論を出す. 判定が赤の実験から作った一式の結果は, 結論の代わりに「結論は
  * まだ出していません」の札に判定と「承知の上で結論を見る」を出す. 判定の中身に頼らないよう,
  * 結果の画面 (見出しの CSV) が出た後にその札があれば, 札の赤の判定の見出しを確かめてから押す
