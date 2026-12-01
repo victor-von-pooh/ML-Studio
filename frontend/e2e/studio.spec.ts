@@ -553,7 +553,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   expect((await bundles).status()).toBe(200)
   await expect(stages.getByRole('link', { name: '推論' })).toHaveAttribute('aria-current', 'step')
-  await expect(page.getByRole('heading', { name: '推論の一式', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '推論パッケージ', exact: true })).toBeVisible()
   await expectStageHeading(page, '推論')
   await expect(select).toHaveValue(opened)
   // 殻の下ではアプリの名前と明暗の切り替えを出さない (殻の上の帯が持つ)
@@ -570,13 +570,13 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     dialog.getByText(
-      `選んだ問題 ${opened} の実験から登録した一式は登録と同時にその問題につなぎます`,
+      `選んだ問題 ${opened} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
     ),
   ).toBeVisible()
-  await expect(dialog.getByText(/一式を持つ実験がありません/)).toBeVisible()
+  await expect(dialog.getByText(/推論パッケージを持つ実験がありません/)).toBeVisible()
   await dialog.getByRole('button', { name: '閉じる' }).click()
   await expect(dialog).toHaveCount(0)
 

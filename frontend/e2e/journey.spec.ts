@@ -166,7 +166,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page.getByRole('textbox', { name: '使えるデータの列はどれですか' })).toHaveValue(
     'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
   )
-  const targetColumn = page.getByRole('combobox', { name: '目的の列はどれですか' })
+  const targetColumn = page.getByRole('combobox', { name: '目的変数はどれですか' })
   await expect(targetColumn).toHaveValue('churned')
   await targetColumn.selectOption('')
   await expect(targetColumn).toHaveValue('')
@@ -344,7 +344,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(registering).toBeVisible({ timeout: 20_000 })
   await expect(
     experiments.getByText(
-      `選んだ問題 ${name} の実験から登録した一式は登録と同時にその問題につなぎます`,
+      `選んだ問題 ${name} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
       {
         exact: false,
       },
@@ -416,10 +416,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
   // 殻の欄を替えても推論の段階に留まる
   await goStage(page, '推論', /\/infer(\?.*)?$/)
-  const bundles = page.getByRole('table', { name: '登録した推論の一式', exact: true })
+  const bundles = page.getByRole('table', { name: '登録した推論パッケージ', exact: true })
   const bundleLink = bundles.getByRole('link', { name: bundleName, exact: true })
   const showAll = page.getByRole('checkbox', {
-    name: `全ての一式を出す (出さなければ, 選んだ問題 ${opened} の一式だけ)`,
+    name: `全ての推論パッケージを出す (出さなければ, 選んだ問題 ${opened} の推論パッケージだけ)`,
     exact: true,
   })
   await expect(showAll).not.toBeChecked()
@@ -454,13 +454,13 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await goStage(page, '推論', /\/infer(\?.*)?$/)
   await expect(
     page.getByRole('checkbox', {
-      name: `全ての一式を出す (出さなければ, 選んだ問題 ${other} の一式だけ)`,
+      name: `全ての推論パッケージを出す (出さなければ, 選んだ問題 ${other} の推論パッケージだけ)`,
       exact: true,
     }),
   ).not.toBeChecked()
   await expect(
     page.getByText(
-      '選んだ問題の一式がありません. 「全ての一式を出す」にチェックを入れると他の一式が出ます. この問題の一式は「学習の結果から作る」か「実験の一覧から登録」で足せます.',
+      '選んだ問題の推論パッケージがありません. 「全ての推論パッケージを出す」にチェックを入れると他の推論パッケージが出ます. この問題の推論パッケージは「学習の結果から作る」か「実験の一覧から登録」で足せます.',
       { exact: true },
     ),
   ).toBeVisible()
@@ -490,7 +490,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: trainUrl,
       listed: new RegExp(`^/api/train/problems/(${opened}|${other})/project$`),
       listPath: '/train',
-      text: '開いている学習のプロジェクトは選んだ問題の物ではありません',
+      text: '開いている学習のプロジェクトは, 選んだ問題のものではありません',
       button: 'プロジェクトの画面へ',
       heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
       own: (p) => p.getByRole('link', { name: '実験の一覧を開く', exact: true }),
@@ -505,14 +505,14 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている一式は選んだ問題の物ではありません',
-      button: '推論の一式の一覧へ',
+      text: '開いている推論パッケージは選んだ問題の物ではありません',
+      button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
         p
-          .getByRole('table', { name: '登録した推論の一式', exact: true })
+          .getByRole('table', { name: '登録した推論パッケージ', exact: true })
           .getByRole('link', { name: bundleName, exact: true }),
-      other: (p) => p.getByText('選んだ問題の一式がありません', { exact: false }),
+      other: (p) => p.getByText('選んだ問題の推論パッケージがありません', { exact: false }),
     },
     opened,
     other,

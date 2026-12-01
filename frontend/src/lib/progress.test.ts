@@ -150,12 +150,12 @@ describe('nextStepOf', () => {
     const progress = map(['done', 'done', 'done', 'done', 'done'])
     progress.train = item('done', { next: { label: '比べる', detail: '', path: null } })
     progress.infer = item('done', {
-      next: { label: '推論する', detail: '一式はまだ使っていません', path: '/bundles/a' },
+      next: { label: '推論する', detail: '推論パッケージはまだ使っていません', path: '/bundles/a' },
     })
     expect(nextStepOf(progress)).toEqual({
       stage: 'infer',
       label: '推論する',
-      detail: '一式はまだ使っていません',
+      detail: '推論パッケージはまだ使っていません',
       path: '/bundles/a',
       marked: false,
       opens: false,
