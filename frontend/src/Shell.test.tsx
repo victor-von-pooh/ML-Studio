@@ -653,6 +653,44 @@ describe('殻の画面', () => {
       )
     })
 
+    it('戻る段階が済んでいない前提が不足は未着手と薄く出し, 理由の文を出さない', async () => {
+      localStorage.setItem('studio-project', '111111111111')
+      const blocked = (summary: string, back: string) => ({
+        status: 200,
+        body: { state: 'blocked', summary, back },
+      })
+      progress.replies = {
+        problem: { status: 200, body: { state: 'none', summary: '', back: null } },
+        data: blocked('学習のプロジェクトを書き出していません', 'problem'),
+        model: blocked('データセットがありません', 'problem'),
+        train: blocked('学習のプロジェクトの記録がありません', 'problem'),
+        infer: blocked('推論パッケージを持つ実験がありません', 'train'),
+      }
+      mockProblems(projects)
+      await renderShell()
+      await screen.findByRole('link', { name: /^問題の設定 \(未着手, 次にする段階\)$/ })
+      for (const label of ['データの分析', 'モデルの作成・選定', '学習・評価', '推論']) {
+        const link = screen.getByRole('link', { name: `${label} (未着手)` })
+        // 応答の状態はそのまま持ち, 待つ扱いの印を足す
+        expect(link).toHaveAttribute('data-state', 'blocked')
+        expect(link).toHaveAttribute('data-waiting', 'true')
+        expect(link).toHaveClass('text-ink-3')
+        expect(link).not.toHaveAccessibleDescription()
+      }
+      expect(screen.queryByTestId('stage-summary-model')).toBeNull()
+
+      // 問題の設定が済んだのに前提が足りない段階は, 利用者が直す不足として理由を出す
+      progress.replies['problem'] = {
+        status: 200,
+        body: { state: 'done', summary: '', back: null },
+      }
+      act(() => stage.props?.onProgressChange?.())
+      const data = await screen.findByRole('link', { name: /^データの分析 \(前提が不足\)$/ })
+      expect(data).not.toHaveAttribute('data-waiting')
+      expect(data).toHaveAccessibleDescription('学習のプロジェクトを書き出していません')
+      expect(screen.getByTestId('stage-summary-data')).toBeVisible()
+    })
+
     it('404 と 422 の段階と形の合わない応答の段階は印を出さない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       progress.replies = {
@@ -833,6 +871,56 @@ describe('殻の画面', () => {
         act(() => window.history.pushState(null, '', '/data/y'))
         expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
         expect(screen.queryByText(/この画面で/)).toBeNull()
+      })
+
+      it('別の段階の next は, どの段階でするかを理由の前に出す', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], data: ['done', ''], train: ['blocked', ''] })
+        progress.replies['model'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: {
+              label: '入力と出力を作る',
+              detail: '作った後, 「この場所に保存」で保存します',
+              path: '/?dialog=project',
+            },
+          },
+        }
+        mockProblems(projects)
+        window.history.replaceState(null, '', '/data?project=111111111111')
+        await renderShell()
+        await screen.findByRole('region', { name: '次にすること' })
+        expect(await screen.findByTestId('next-step-there')).toHaveTextContent(
+          'モデルの作成・選定の段階で: 入力と出力を作る',
+        )
+        expect(bar()).toHaveTextContent('作った後, 「この場所に保存」で保存します')
+        expect(within(bar()).getByRole('link', { name: '入力と出力を作る' })).toHaveAttribute(
+          'href',
+          '/model/?dialog=project&project=111111111111',
+        )
+        // 行き先の段階にいるときは段階の名前を出さない
+        fireEvent.click(
+          within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+            name: /^モデルの作成・選定/,
+          }),
+        )
+        await waitForStage('ML-CreateArchitecture')
+        await waitFor(() => expect(screen.queryByTestId('next-step-there')).toBeNull())
+      })
+
+      it('段階を開く既定の次にすることには段階の名前を足さない', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], data: ['none', 'データセットがまだありません'] })
+        mockProblems(projects)
+        await renderShell()
+        await within(await screen.findByRole('region', { name: '次にすること' })).findByRole(
+          'link',
+          { name: 'データの分析を開く' },
+        )
+        expect(screen.queryByTestId('next-step-there')).toBeNull()
       })
 
       it('同じ段階の中の行き先へは部品を作り直さず, popstate で部品のルーターに知らせる', async () => {

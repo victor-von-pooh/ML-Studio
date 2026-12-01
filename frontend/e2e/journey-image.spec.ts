@@ -56,7 +56,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
-  await expectMarks(page, ['done', 'none', 'blocked', 'blocked', 'blocked'], 'データの分析')
+  await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
   await page.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`), { timeout: 30_000 })
 
@@ -82,7 +82,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },
   )
-  await expectMarks(page, ['done', 'done', 'none', 'blocked', 'blocked'], 'モデルの作成・選定')
+  await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
@@ -119,7 +119,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
-  await expectMarks(page, ['done', 'done', 'done', 'none', 'blocked'], '学習・評価')
+  await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 

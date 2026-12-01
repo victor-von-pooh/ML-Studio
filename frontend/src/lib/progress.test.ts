@@ -1,4 +1,5 @@
 import {
+  isWaiting,
   nextRequiredStage,
   nextStageOf,
   nextStepOf,
@@ -50,6 +51,52 @@ const item = (state: ProgressState, extra: Partial<StageProgress> = {}): StagePr
   back: null,
   next: null,
   ...extra,
+})
+
+describe('isWaiting', () => {
+  /** 前提が不足の段階に戻る段階を付ける */
+  const withBack = (
+    progress: ProgressMap,
+    backs: Partial<Record<keyof ProgressMap, keyof ProgressMap>>,
+  ): ProgressMap => {
+    const result = { ...progress }
+    for (const [key, back] of Object.entries(backs) as [keyof ProgressMap, keyof ProgressMap][])
+      result[key] = { ...result[key]!, back }
+    return result
+  }
+
+  it('始めた直後の後ろの段階は, 戻る段階が済んでいないので待つ扱い', () => {
+    const progress = withBack(map(['none', 'blocked', 'blocked', 'blocked', 'blocked']), {
+      data: 'problem',
+      model: 'problem',
+      train: 'problem',
+      infer: 'train',
+    })
+    expect(
+      ['data', 'model', 'train', 'infer'].map((key) => isWaiting(progress, key as never)),
+    ).toEqual([true, true, true, true])
+  })
+
+  it('戻る段階が実行中か前提が不足なら待つ扱い', () => {
+    const progress = withBack(map(['done', 'done', 'done', 'running', 'blocked']), {
+      infer: 'train',
+    })
+    expect(isWaiting(progress, 'infer')).toBe(true)
+  })
+
+  it('戻る段階が済みか古いのに前提が不足なら, 利用者が直す不足として待つ扱いにしない', () => {
+    const done = withBack(map(['done', 'blocked', 'none', 'none', 'none']), { data: 'problem' })
+    expect(isWaiting(done, 'data')).toBe(false)
+    const stale = withBack(map(['stale', 'done', 'blocked', 'none', 'none']), { model: 'problem' })
+    expect(isWaiting(stale, 'model')).toBe(false)
+  })
+
+  it('戻る段階が無いか読めないときと, 前提が不足でない段階は待つ扱いにしない', () => {
+    expect(isWaiting(map(['none', 'blocked', 'none', 'none', 'none']), 'data')).toBe(false)
+    const unread = withBack(map([null, 'blocked', 'none', 'none', 'none']), { data: 'problem' })
+    expect(isWaiting(unread, 'data')).toBe(false)
+    expect(isWaiting(map(['none', 'none', 'none', 'none', 'none']), 'data')).toBe(false)
+  })
 })
 
 describe('nextStepOf', () => {

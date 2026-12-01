@@ -86,6 +86,27 @@ async function readProgress(
   }
 }
 
+/** 戻る段階がまだ済んでいないとみなす状態 (段階の物がまだ無い) */
+const UNFINISHED: readonly ProgressState[] = ['none', 'blocked', 'running']
+
+/**
+ * 前の段階を進めれば外れる前提の不足か (docs/DESIGN.md 9 の節の R13 の ML-Studio が持つもの)
+ *
+ * `blocked` で, 戻る段階の状態が未着手, 前提が不足, 実行中のどれかなら真. 段階の並びでは
+ * 「未着手」と薄く出し, 短い文を出さない. 戻る段階が無いか読めないときと, 戻る段階が済みか
+ * 古いか不要のときは偽 (利用者が直すべき不足として「前提が不足」と出す). 応答の状態は替えない
+ *
+ * @param progress - 段階ごとの進捗
+ * @param key - 見る段階
+ * @returns 前の段階が済んでいないための不足なら真
+ */
+export function isWaiting(progress: ProgressMap, key: StageKey): boolean {
+  const item = progress[key]
+  if (item?.state !== 'blocked' || item.back === null) return false
+  const back = progress[item.back]
+  return back !== null && UNFINISHED.includes(back.state)
+}
+
 /** 殻の帯の下に出す次の 1 手 */
 export interface NextStep {
   /** 行き先の段階 (全ての段階が済んで次の操作が無いときは null) */
@@ -103,7 +124,7 @@ export interface NextStep {
 }
 
 /** 段階の名前 */
-const labelOf = (key: StageKey) => STAGES.find((stage) => stage.key === key)?.label ?? key
+export const labelOf = (key: StageKey) => STAGES.find((stage) => stage.key === key)?.label ?? key
 
 /** 状態の短い文が空のときの理由の文 */
 const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> = {

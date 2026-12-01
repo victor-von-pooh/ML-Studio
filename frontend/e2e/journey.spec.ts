@@ -150,8 +150,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const name = await problemName(page, opened)
   expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
   // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
-  // 前提が不足
-  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  // 前の段階が済んでいないので「前提が不足」でなく「未着手」と薄く出る (理由の文を出さない)
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
   await page
     .getByRole('navigation', { name: '問いの節' })
@@ -195,7 +195,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await exporting.getByRole('button', { name: '書き出す' }).click()
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   // 書き出すと印が進み (R13), 次にする段階の案内のボタン (R14) が次の要る段階を選んだ問題のまま開く
-  await expectMarks(page, ['done', 'none', 'blocked', 'blocked', 'blocked'], 'データの分析')
+  await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
 
@@ -254,7 +254,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     },
   )
 
-  await expectMarks(page, ['done', 'done', 'none', 'blocked', 'blocked'], 'モデルの作成・選定')
+  await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
+  // データの分析の段階にいる間の次にすることは, 次の段階の操作なので段階の名前を前に出す (R13)
+  await expect(page.getByTestId('next-step-there')).toHaveText(
+    'モデルの作成・選定の段階で: 入力と出力を作る',
+  )
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
 
@@ -286,7 +290,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
-  await expectMarks(page, ['done', 'done', 'done', 'none', 'blocked'], '学習・評価')
+  await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
@@ -528,9 +532,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 
-  // 前提が不足段階 (R16): 仕上がっていないこの問題では, 後ろの段階が前提が不足と出て,
-  // データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
-  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  // 前提が不足段階 (R16): 仕上がっていないこの問題では, 後ろの段階は段階の並びで未着手と出るが,
+  // 段階を開くと前提が不足と出て, データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
   await goStage(page, 'データの分析', /\/data(\?.*)?$/)
   await page.getByRole('button', { name: '問題の設定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/problem(/problems/${other})?\\?project=${other}$`))
@@ -549,7 +553,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(select).toHaveValue(freshId)
   await goStage(page, '推論', /\/infer(\?.*)?$/)
   await expect(select).toHaveValue(freshId)
-  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
   await page.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${freshId}$`))
   await page.getByRole('button', { name: '問題の設定の段階へ', exact: true }).click()
