@@ -12,6 +12,8 @@ import {
 } from './lib/location'
 import {
   STATE_LABELS,
+  isWaiting,
+  labelOf,
   nextRequiredStage,
   nextStageOf,
   nextStepOf,
@@ -180,12 +182,16 @@ function StageNav({
         {STAGES.map((item, index) => {
           const mark = progress[item.key]
           const isNext = item.key === next
+          // 前の段階が済んでいないための前提の不足は「未着手」と薄く出し, 理由の文を出さない
+          const waiting = isWaiting(progress, item.key)
+          const shown = waiting ? 'none' : mark?.state
+          const summary = waiting ? '' : (mark?.summary ?? '')
           // 印は色だけに頼らず, 状態の文字を名前に含める (次にする段階は文字も足す)
-          const markText = mark ? STATE_LABELS[mark.state] + (isNext ? ', 次にする段階' : '') : null
+          const markText = shown ? STATE_LABELS[shown] + (isNext ? ', 次にする段階' : '') : null
           const color =
             item.key === stage
               ? 'bg-accent-soft font-medium text-accent-text'
-              : mark?.state === 'skip'
+              : mark?.state === 'skip' || waiting
                 ? 'text-ink-3 hover:bg-surface-2'
                 : 'text-ink-2 hover:bg-surface-2'
           return (
@@ -201,8 +207,9 @@ function StageNav({
                   onClick={click(item.key)}
                   ref={item.key === stage ? current : undefined}
                   aria-current={item.key === stage ? 'step' : undefined}
-                  aria-describedby={mark?.summary ? `stage-summary-${item.key}` : undefined}
+                  aria-describedby={summary ? `stage-summary-${item.key}` : undefined}
                   data-state={mark?.state}
+                  data-waiting={waiting ? 'true' : undefined}
                   data-next={isNext ? 'true' : undefined}
                   className={`rounded-lg border-2 px-2 py-1 ${color} ${isNext ? 'border-accent font-semibold' : 'border-transparent'} ${mark?.state === 'skip' ? 'italic' : ''}`}
                 >
@@ -211,15 +218,15 @@ function StageNav({
                   {markText && <span className="text-xs">({markText})</span>}
                 </a>
                 {/* 状態の短い文は見える文字で 2 行まで出す (長いものは切り, 全文は title). 名前のリンクの説明に結ぶので, 読み上げでは二重に読まない */}
-                {mark?.summary && (
+                {summary && (
                   <span
                     id={`stage-summary-${item.key}`}
-                    title={mark.summary}
+                    title={summary}
                     aria-hidden
                     data-testid={`stage-summary-${item.key}`}
                     className="line-clamp-2 max-w-60 px-2 text-xs text-ink-3"
                   >
-                    {mark.summary}
+                    {summary}
                   </span>
                 )}
               </div>
@@ -274,6 +281,13 @@ function NextStepBar({
         {target !== null && here && !step.opens && (
           <span data-testid="next-step-here" className="mr-2 font-medium">
             この画面で: {step.label}
+          </span>
+        )}
+        {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
+            (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない) */}
+        {target !== null && target !== stage && !step.opens && (
+          <span data-testid="next-step-there" className="mr-2 font-medium">
+            {labelOf(target)}の段階で: {step.label}
           </span>
         )}
         {step.detail}

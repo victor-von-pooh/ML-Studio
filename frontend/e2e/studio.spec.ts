@@ -835,7 +835,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   await expect(stages.getByText('問題を選ぶと進捗が出ます')).toHaveCount(0)
-  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
   // 各段階の状態の短い文は, 段階の並びに見える文字で出る (読み上げ用だけにしない)
   await expect(stages.getByTestId('stage-summary-problem')).toBeVisible()
@@ -845,7 +845,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   // 段階を移っても印は読み直されて残る
   await stages.getByRole('link', { name: /^データの分析 / }).click()
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
-  await expectMarks(page, ['none', 'blocked', 'blocked', 'blocked', 'blocked'], '問題の設定')
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
   // 帯の下の次の 1 手は, 次にする段階 (問題の設定) で何をするかの文と, そこへ行くボタンを出す
   // (段階が next を返さないときは「問題の設定を開く」). 押すと選んだ問題のまま問題の設定の段階へ移る
