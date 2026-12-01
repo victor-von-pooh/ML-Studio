@@ -564,7 +564,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | `POST /pair` | 殻とつなぐ | 接続コードとスマホの名前 `name` (省いてよい) を送り, そのスマホだけのトークン `token` を受け取る. トークン無しで呼べる唯一の経路 (下の「起動と QR コード」) |
 | `GET /info` | 殻とつなぐ | 殻の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), 殻が持つ API の版の並び (`versions`), Mac の名前 `machine`, 殻の今の時刻 `now` (秒まで. `GET /events` の最初の `since` に使う). つないだかを確かめるのに使う |
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
-| `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`) |
+| `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`), 警告 `warning` (下の「学習の警告」) |
 | `GET /training/running` | 学習の進み具合 | 全ての問題の動いている学習 (状態が `running` か `finishing` のジョブ) の並び (新しい順. 50 件まで. 形と決まりは下の「動いている学習の一覧」) |
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
 | `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, 一式の名前, 作った時刻, 3 行の要約 `brief` (決めたこと `decided`, 確かさ `verdict` (`reliable`, `unreliable`, `unknown`) とその文 `reason`, 次の手 `next`), 元の実験の判定 `experiment_verdict` (下の「結果の元の実験の判定」). 要約を持たない結果は `brief` が `null` |
@@ -583,8 +583,8 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | 経路 | 1 件の項目 |
 | --- | --- |
 | `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない |
-| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec` |
-| `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味). `truncated` (真偽値) も持つ |
+| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec`, `warning` |
+| `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味), `warning` (同じ). `truncated` (真偽値) も持つ |
 | `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `kind` (一式の種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果の元の実験の判定」) |
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
 | `GET /events` | `job`, `problem`, `state`, `finished_at` |
@@ -619,7 +619,8 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
       "problem": "0123456789ab", "problem_name": "解約",
       "job": "job-new", "state": "finishing",
       "started_at": "2026-11-01T10:00:00+09:00",
-      "epoch": {"current": 3, "total": 10}
+      "epoch": {"current": 3, "total": 10},
+      "warning": "loss_not_finite"
     }
   ],
   "truncated": false
@@ -629,6 +630,47 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 - 載せるのは `state` が `running` か `finishing` のジョブだけ. `unknown` は動いているか分からないので載せない
 - 並びは `started_at` の新しい順で, 時差を考えて時刻で比べる. 読めない時刻と `null` は最後に置き, 同じ時刻は学習・評価の段階の並びのまま. 問題ごとの `GET /problems/{problem}/training` の並び (段階の並び) とは違う場合がある
 - `finished_at`, `elapsed_sec`, `remaining_sec` は持たない. 経過と残りの秒は, 問題ごとの `GET /problems/{problem}/training` で読む
+
+### 学習の警告
+
+`warning` は, 動いている学習の損失がおかしいときに付ける値. ML-Mobile は一覧を取得するときにこの値を見て, 画面と通知でユーザーに伝える (外出先で早く気付き, 無駄な学習を止められるようにするため).
+
+| 値 | 意味 |
+| --- | --- |
+| `none` | 警告なし. 判定しなかった場合も `none` |
+| `loss_not_finite` | 最新のエポックで, 学習の損失か検証の損失が NaN か無限大 |
+| `loss_stalled` | 検証の損失が最良の値より下がらないまま, 検証を 10 回重ねた |
+
+- 新しいエンドポイントは追加しない. ML-Mobile は動いている学習の一覧を数分ごとに取得するので, 警告のために追加すると取得の回数が増える. 一覧の 1 回の取得で警告まで分かれば, 通知の判断も同じ取得で済む
+- 指標の推移の取得で負荷が増えすぎないようにする. 次の制限を設ける
+    - 取得するのは, 状態が `running` のジョブだけ (`finishing` と終わったジョブは `none`)
+    - 1 回のリクエストで, 新しい順に 10 件まで (超えた分は `none`). 問題の数が増えても, 取得の件数は増えない
+    - 同時に取得するのは 8 件まで
+    - 取得全体の制限時間は 4 秒. 間に合わなかったジョブは取得を取り消して `none` にし, 取得し終えたジョブの警告は返す. 取り消した後も, 学習・評価の段階の側の処理は終わるまで続くことがある. ただし件数の上限があるので, 増え続けはしない
+- `GET /problems/{problem}/training` は, その問題の動いているジョブだけを取得する
+- 値の追加は v1 の中で許される (「版の決まり」). ML-Mobile は知らない値を `none` と同じに扱う
+
+判定に使うデータは, ジョブの実験の指標の推移 (`GET /jobs/{job}/curve` と同じ, 学習・評価の段階の `.../history`) の `train/loss` と `valid/loss`. 同じエポックの行が重なる場合 (再開) は最後の行を使い, エポックの順に並べた最後の行を最新とする.
+
+判定の基準は次のとおり. `loss_not_finite` を先に判定する.
+
+- `loss_not_finite`: 学習・評価の段階は NaN と無限大を `null` で返すので, `null` を NaN か無限大とみなす. ただし, キーのない行は判定しない (学習中の指標の推移はログから作るので, 最新の行にキーがないことがある)
+    - `train/loss`: 毎エポック記録するので, 最新の行にキーがあって値が `null` なら `loss_not_finite`
+    - `valid/loss`: 検証の間隔 (`trainer.valid_every_n_epochs`) が 2 以上だと, 検証しないエポックの値が `null` になる. そのため, 毎エポック検証している実験 (最新より前に, エポックが連続する 2 行で両方とも有限の値がある) だけ, 最新の行にキーがあって値が `null` のとき `loss_not_finite` とする
+- `loss_stalled`: 次の 2 つを満たす
+    - `valid/loss` が有限の値の行のうち, 最小の値 (同じ値なら最初のエポック) を最良とする
+    - 最良のエポックより後に, `valid/loss` が有限の値の行 (検証をした行) が 10 回以上ある
+- `loss_stalled` はエポックでなく検証の回数で数える. 検証の間隔が 5 なら, 10 回は 50 エポックになる. 最良より後の検証が 10 回に届かない間 (エポックが少ないうち) は判定しない
+- 10 回は, ML-Found の Early Stopping の `patience` の既定値 (10 回. 検証の回数で数える) に合わせた. 学習・評価の段階のレスポンスは Early Stopping の設定を決まった項目で返さない. そのため実験ごとの `patience` と `min_delta` は取得せず, 全てのジョブを同じ値で判定する
+- Early Stopping を使う実験は, 学習・評価の段階が自分で止めてジョブが `running` でなくなり, 警告は消える. 使わない実験では, 警告はユーザーが止めるかを決める目安になる
+- 学習率を下げた直後は, 損失が一時的に下がらず `loss_stalled` が出ることがある. 新しい最良の値が出れば消える
+- 指標の推移を取得できない場合は `none` にし, 一覧のレスポンスはエラーにしない. 取得できない場合は次のとおり
+    - 実験がない
+    - ジョブの `project_id` か `run_id` が識別子の形でない
+    - 学習・評価の段階がエラーを返した
+    - 制限時間を超えた
+    - レスポンスの形式が違う
+- レスポンスには `warning` の値だけを入れる. 損失の値, 指標の推移の点, 実験の場所は入れない
 
 ### 結果の元の実験の判定
 
