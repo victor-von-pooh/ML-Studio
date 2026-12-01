@@ -130,21 +130,21 @@ MAX_RUNNING = 50
 # 動いている学習とみなすジョブの状態
 RUNNING_STATES = frozenset({"running", "finishing"})
 
-# うまくいっていない学習の警告の値 (none は警告無し. 曲線を読めない,
-# 判定しない場合も none)
+# 学習の警告の値 (none は警告なし. 判定しなかった場合も none)
 WARNING_NONE = "none"
 WARNING_NOT_FINITE = "loss_not_finite"
 WARNING_STALLED = "loss_stalled"
 
-# 伸びが止まっているとみなす, 検証の損失の最良からのエポック数と,
-# 判定を始めるエポック数 (ML-Found の Early Stopping の既定の待つ回数に
-# 合わせた 10 と, その 2 倍)
-STALL_EPOCHS = 10
-STALL_MIN_EPOCHS = 20
+# 検証の損失が下がらないとみなす, 最良のエポックより後の検証の回数
+# (ML-Found の Early Stopping の patience の既定値に合わせた 10 回)
+STALL_CHECKS = 10
 
-# 1 回の要求で曲線を読む動いている学習の数の上限 (読む重さを問題の数で
-# 増やさないため. 新しい順に数え, 超えた分は none にする)
+# 1 回のリクエストで指標の推移を取得する, 動いている学習の数の上限
+# (負荷を問題の数に比例させないため. 新しい順に数え, 超えた分は none)
 MAX_WARNING_JOBS = 10
+
+# 警告のための指標の推移の取得全体の制限時間 (秒). 超えた分は none
+WARNING_TIMEOUT = 4.0
 
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
@@ -1166,17 +1166,18 @@ def finite(value: Any) -> bool:
 
 def judge_warning(history: Any) -> str:
     """
-    指標の推移から, うまくいっていない学習の警告を決める関数
+    指標の推移から, 学習の警告を決める関数
 
-    段階は NaN と無限大を null で返すので, 毎エポック記録する
-    train/loss の最新の null を数でない損失とみなす. valid/loss は
-    検証の間隔が空く実験で null になるので, 毎エポック検証した証拠
-    (隣り合う 2 エポックが両方とも有限) がある場合だけ数でないとみなす
+    学習・評価の段階は NaN と無限大を null で返すので, null を NaN か
+    無限大とみなす. ただしキーのない行は判定しない (学習中の推移はログから
+    作るので, 最新の行にキーがないことがある). valid/loss は検証の間隔が
+    空く実験で null になるので, 毎エポック検証している実験 (エポックが
+    連続する 2 行で両方とも有限の値) だけ判定する
 
     Parameters
     ----------
     history: Any
-        段階の history の応答 (columns と rows)
+        学習・評価の段階の history のレスポンス (columns と rows)
 
     Returns
     ----------
@@ -1185,8 +1186,6 @@ def judge_warning(history: Any) -> str:
     """
     if not isinstance(history, dict):
         return WARNING_NONE
-    columns = history.get("columns")
-    columns = columns if isinstance(columns, list) else []
     body = history.get("rows")
     # エポックごとの最後の行 (再開で重なる場合) をエポックの順に並べる
     by_epoch: dict[float, dict[str, Any]] = {}
@@ -1198,27 +1197,29 @@ def judge_warning(history: Any) -> str:
         return WARNING_NONE
     latest = rows[-1]
 
-    # 損失が数でない
-    if "train/loss" in columns and not finite(latest.get("train/loss")):
+    # 損失が NaN か無限大
+    if "train/loss" in latest and not finite(latest["train/loss"]):
         return WARNING_NOT_FINITE
-    if "valid/loss" in columns and not finite(latest.get("valid/loss")):
+    if "valid/loss" in latest and not finite(latest["valid/loss"]):
         earlier = rows[:-1]
-        every = any(
-            finite(before.get("valid/loss")) and finite(after.get("valid/loss"))
+        every_epoch = any(
+            finite(before.get("valid/loss"))
+            and finite(after.get("valid/loss"))
             and after["epoch"] - before["epoch"] == 1
             for before, after in zip(earlier, earlier[1:], strict=False)
         )
-        if every:
+        if every_epoch:
             return WARNING_NOT_FINITE
 
-    # 伸びが止まっている (検証の損失が最良から下がらないまま)
+    # 検証の損失が最良の値より下がらないまま, 検証を重ねた
     points = [
         (row["epoch"], row["valid/loss"]) for row in rows
         if finite(row.get("valid/loss"))
     ]
-    if len(rows) >= STALL_MIN_EPOCHS and len(points) >= 2:
+    if points:
         best_epoch = min(points, key=lambda point: (point[1], point[0]))[0]
-        if latest["epoch"] - best_epoch >= STALL_EPOCHS:
+        after_best = [point for point in points if point[0] > best_epoch]
+        if len(after_best) >= STALL_CHECKS:
             return WARNING_STALLED
 
     return WARNING_NONE
@@ -2067,28 +2068,44 @@ def create_mobile_api(
         jobs: list[dict[str, Any]]
     ) -> dict[str, str]:
         """
-        動いているジョブの曲線を読み, ジョブごとの警告を決める関数
+        動いているジョブの指標の推移を取得し, ジョブごとの警告を決める関数
 
         状態が running のジョブだけを, 先頭から MAX_WARNING_JOBS 件まで
-        読む. 曲線を読めない場合は警告無しにする (全体を失敗にしない)
+        取得する. 取得全体の制限は WARNING_TIMEOUT 秒で, 超えた分は取り消して
+        none にする. 取得できないジョブも none にする (全体はエラーにしない)
 
         Parameters
         ----------
         jobs: list[dict[str, Any]]
-            学習の段階のジョブ (新しい順)
+            学習・評価の段階のジョブ (新しい順)
 
         Returns
         ----------
         warnings: dict[str, str]
-            ジョブの識別子ごとの警告 (読んだジョブだけ)
+            ジョブの ID ごとの警告 (対象にしたジョブだけ)
         """
         targets = [
             job for job in jobs
             if job.get("state") == "running" and is_identifier(job.get("id"))
         ][:MAX_WARNING_JOBS]
+        if not targets:
+            return {}
         limit = asyncio.Semaphore(MAX_CONCURRENT)
 
         async def judge(job: dict[str, Any]) -> str:
+            """
+            1 件のジョブの指標の推移を取得し, 警告を決める関数
+
+            Parameters
+            ----------
+            job: dict[str, Any]
+                学習・評価の段階のジョブ
+
+            Returns
+            ----------
+            warning: str
+                警告 (取得できなければ none)
+            """
             project, run_id = job.get("project_id"), job.get("run_id")
             parts = run_id.split("/") if isinstance(run_id, str) else []
             if (
@@ -2106,10 +2123,17 @@ def create_mobile_api(
 
             return judge_warning(history)
 
-        results = await asyncio.gather(*(judge(job) for job in targets))
+        tasks = [asyncio.ensure_future(judge(job)) for job in targets]
+        _, pending = await asyncio.wait(tasks, timeout=WARNING_TIMEOUT)
+        # 間に合わなかった取得は取り消し, 終わるのを待つ
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
         warnings = {
-            job["id"]: result
-            for job, result in zip(targets, results, strict=True)
+            job["id"]: (
+                WARNING_NONE if task in pending else task.result()
+            )
+            for job, task in zip(targets, tasks, strict=True)
         }
 
         return warnings
@@ -2133,16 +2157,14 @@ def create_mobile_api(
         check_identifier(problem, "問題")
         body = await stages.get("train", "/jobs")
         mine = [
-            job for job in dicts(body)
-            if job.get("problem_id") == problem and pick_job(job) is not None
+            (job, picked) for job in dicts(body)
+            if job.get("problem_id") == problem
+            and (picked := pick_job(job)) is not None
         ]
-        warnings = await read_warnings(mine)
+        warnings = await read_warnings([job for job, _ in mine])
         items = [
-            {
-                **cast(dict[str, Any], pick_job(job)),
-                "warning": warnings.get(job["id"], WARNING_NONE)
-            }
-            for job in mine
+            {**picked, "warning": warnings.get(picked["job"], WARNING_NONE)}
+            for _, picked in mine
         ]
 
         return {"items": items}
