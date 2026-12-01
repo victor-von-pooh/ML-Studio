@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 
 import { expect, test } from '@playwright/test'
 
 import {
+  exportAndGo,
   escapeRegExp,
   problemName,
   proceedToStage,
@@ -18,7 +19,7 @@ import { expectMarks } from './stage-marks.ts'
 // 記録の表 2 つ (e2e/serve.sh が作る. 学習に入れる記録と, 推論で使う別の記録) と学習のプロジェクトの
 // 書き出し先の 3 つだけ
 
-test('効果を見積もるを 5 つの段階で通す', async ({ page }, testInfo) => {
+test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -33,10 +34,6 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
     void dialog.dismiss()
   })
 
-  const work = `${process.cwd()}/e2e/.work/journey-uplift-${testInfo.repeatEachIndex}-${testInfo.retry}`
-  rmSync(work, { recursive: true, force: true })
-  mkdirSync(work, { recursive: true })
-  const projectDir = `${work}/project`
   const records = `${process.cwd()}/e2e/.work/coupons/coupons.csv`
   const trial = `${process.cwd()}/e2e/.work/coupons/coupons_trial.csv`
   // 推論で使う記録の行数と, 見本の配る数の上限 (e2e/serve.sh が 400 行の記録を作る)
@@ -62,15 +59,9 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
     .click()
   // 殻が用意した見本の記録 (R21. e2e/serve.sh が作る records と同じ種で同じ中身) が入っている
   await expect(page.getByText('600 行, 7 列')).toBeVisible({ timeout: 20_000 })
-  const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
-  await expect(write).toBeEnabled()
-  await write.click()
-  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
-  await exporting.getByRole('button', { name: '書き出す' }).click()
-  await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
+  // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
+  const projectDir = await exportAndGo(page, name, 'データの分析')
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
-  await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
   // 前処理と書き出しのタブが開く

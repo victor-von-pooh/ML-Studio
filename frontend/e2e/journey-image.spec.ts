@@ -1,8 +1,7 @@
-import { mkdirSync, rmSync } from 'node:fs'
-
 import { expect, test } from '@playwright/test'
 
 import {
+  exportAndGo,
   escapeRegExp,
   problemName,
   proceedToStage,
@@ -17,7 +16,7 @@ import { expectMarks } from './stage-marks.ts'
 // 同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は, 画像のフォルダ
 // (e2e/serve.sh が作る. 学習に入れるデータと推論で選ぶデータを兼ねる) と学習のプロジェクトの書き出し先の 2 つだけ
 
-test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) => {
+test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -26,10 +25,6 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     void dialog.dismiss()
   })
 
-  const work = `${process.cwd()}/e2e/.work/journey-image-${testInfo.repeatEachIndex}-${testInfo.retry}`
-  rmSync(work, { recursive: true, force: true })
-  mkdirSync(work, { recursive: true })
-  const projectDir = `${work}/project`
   const images = `${process.cwd()}/e2e/.work/shapes`
 
   // 1. 問題の設定
@@ -49,15 +44,9 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
     .click()
   // 殻が用意した見本の画像のフォルダ (R21) が入っている
   await expect(page.getByText(/40 行/)).toBeVisible({ timeout: 20_000 })
-  const write = page.getByRole('button', { name: '学習のプロジェクトを書き出す' })
-  await expect(write).toBeEnabled()
-  await write.click()
-  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
-  await exporting.getByRole('button', { name: '書き出す' }).click()
-  await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
+  // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
+  const projectDir = await exportAndGo(page, name, 'データの分析')
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
-  await page.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
   // 前処理と書き出しのタブが開く
