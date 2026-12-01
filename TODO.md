@@ -31,6 +31,12 @@
 - 終わりの条件: 時系列の予測の e2e が通り, 通しで見つけた迷う所が各リポジトリの TODO.md に残っていない
 - つながり: 表の予測の journey (frontend/e2e/journey.spec.ts) と同じ作り. ML-Quest に時系列の見本の問題が無いので, 見本が入ってから
 
+### スマホ用の API に「新しい結果をまとめて返す」を足す
+- 何を: `GET /api/mobile/v1/results/recent?since=<時刻>` を作る. 全ての問題から, `since` より後に増えた結果を 1 回で返す. 形と決まりは, docs/DESIGN.md の 11 の節の「新しい結果をまとめて返す (案)」に従う
+- なぜ: ML-Mobile の新しい結果の通知は, 確認のたびに問題の一覧と問題ごとの結果の一覧を呼んでいる. 問題が多いとリクエストが増えるため
+- 終わりの条件: `since` より後の結果だけが古い順で返り, `now` を次の `since` に渡すと同じ結果が 2 度返らないことをテストが確かめる. `since` が無いか形が違うときの 400, 50 件を超えたときの `truncated` と `now`, 一覧が読めないときの 502 も確かめる. 案の「(案)」を外す
+- つながり: ML-Mobile の「新しい結果の通知」(docs/DESIGN.md) が, 完了後にこのエンドポイントへ切り替える (ML-Mobile 側の項目はそのとき足す). 既存の `GET /events` と同じ形
+
 ## 優先度 低
 
 ### 終わりの知らせの待ちと読み直しを外す
@@ -56,6 +62,14 @@
 - なぜ: 初めての利用者が, 決めることだけを見て進め, 詳しい道具は必要なときだけ開けるようにするため.
 - 終わりの条件: 5 つの段階の画面が 3 段に分かれ, ML-Studio で見本を課題から推論まで ① の操作だけで通せることを e2e が確かめる.
 - つながり: 段 4 の後
+
+### studio-e2e のために, 学習の警告と赤の判定のサンプルを作れるようにする
+- 何を: ML-Mobile の CI (studio-e2e) が, 本物の ML-Studio に次の 2 つを用意できるようにする. 作り方は, `ml_studio.samples` と `POST /api/samples` の近くに置くか, e2e 専用のスクリプトにするかを実装のときに決める. 既存の見本の問題と `make samples` は変えない
+    - 学習の警告 (`warning`) が `loss_not_finite` になるジョブと, `loss_stalled` になるジョブ. 警告は `running` のジョブだけに付くので, 数エポックの損失を出した後に動き続ける短い学習のスクリプトを, ML-Dashboard の API で起動する
+    - 赤の判定の結果. 比べる相手 (単純な答え) を明らかに下回った実験から作った推論のパッケージと, その推論の結果
+- なぜ: ML-Mobile の studio-e2e は, この 2 つのサンプルが無いので, 警告の行と通知, 結果の赤の判定と結論を隠す動きを本物の ML-Studio で確認できていない
+- 終わりの条件: 本物の ML-Studio で, 問題ごとの `GET /problems/{problem}/training` の `warning` が `loss_not_finite` と `loss_stalled` になり, `GET /problems/{problem}/results` の `experiment_verdict.level` が `bad` の結果ができることを, テストが確かめる. ML-Dashboard か ML-Provide の変更が要るときは, 9 の節に要求 (R24) を足す
+- つながり: ML-Mobile の TODO.md の「学習の警告を本物の ML-Studio で確認する」と「studio-e2e に結果と赤の判定を追加する」が待っている
 
 ## 条件待ち
 
