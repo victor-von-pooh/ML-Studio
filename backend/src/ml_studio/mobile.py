@@ -121,6 +121,12 @@ MAX_CONCURRENT = 8
 # 読まないため)
 MAX_RESULTS = 50
 
+# 動いている学習の一覧で返す件数の上限 (同じ理由)
+MAX_RUNNING = 50
+
+# 動いている学習とみなすジョブの状態
+RUNNING_STATES = {"running", "finishing"}
+
 # 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
 # 識別子の所は IDENTIFIER の形だけ
 _ID = IDENTIFIER.pattern
@@ -1981,6 +1987,54 @@ def create_mobile_api(
         ]
 
         return {"items": items}
+
+    @api.get("/training/running")
+    async def get_running_training() -> dict[str, Any]:
+        """
+        全ての問題の動いている学習 (running と finishing) を返す関数
+
+        問題の一覧に無い問題 (読めない問題, 消えた問題) のジョブは除く.
+        新しい順に MAX_RUNNING 件まで返す
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (problem, problem_name, job, state, started_at, epoch),
+            truncated
+        """
+        problem_body, job_body = await asyncio.gather(
+            stages.get("problem", "/problems"), stages.get("train", "/jobs")
+        )
+        names = {
+            item["id"]: text(item.get("name")) or ""
+            for item in dicts(problem_body)
+            if is_identifier(item.get("id")) and not item.get("broken")
+        }
+        found: list[dict[str, Any]] = []
+        for job in dicts(job_body):
+            problem = job.get("problem_id")
+            picked = pick_job(job)
+            if (
+                picked is None or problem not in names
+                or picked["state"] not in RUNNING_STATES
+            ):
+                continue
+            found.append({
+                "problem": problem, "problem_name": names[problem],
+                "job": picked["job"], "state": picked["state"],
+                "started_at": picked["started_at"],
+                "epoch": picked["epoch"]
+            })
+        found.sort(key=lambda item: item["started_at"] or "", reverse=True)
+
+        return {
+            "items": found[:MAX_RUNNING],
+            "truncated": len(found) > MAX_RUNNING
+        }
 
     @api.get("/events")
     async def get_events(since: Optional[str] = None) -> dict[str, Any]:

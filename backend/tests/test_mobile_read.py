@@ -415,6 +415,63 @@ def test_training() -> None:
     assert Setup(state).get("/problems/none/training").json() == {"items": []}
 
 
+def test_running_training() -> None:
+    """
+    全ての問題の動いている学習が, 問題の名前付きで新しい順に返り,
+    読めない問題と終わったジョブと上限の超えが扱われることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [
+        make_job("job-new", state="finishing"),
+        make_job("job-done", state="completed"),
+        make_job("job-old", state="running",
+                 created_at="2026-10-01T10:00:00+09:00"),
+        make_job("job-other", problem="other"),
+        make_job("job-broken", problem="ffffffffffff"),
+        make_job("job-none", problem=None),
+        make_job("job-unknown", state="unknown"),
+    ]
+    setup = Setup(state)
+    response = setup.get("/training/running")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["truncated"] is False
+    assert [item["job"] for item in body["items"]] == ["job-new", "job-old"]
+    assert body["items"][0] == {
+        "problem": PROBLEM, "problem_name": "解約", "job": "job-new",
+        "state": "finishing", "started_at": "2026-11-01T10:00:00+09:00",
+        "epoch": {"current": 3, "total": 10}
+    }
+    assert LEAK not in response.text
+    assert {call[:2] for call in setup.calls} == {
+        ("problem", "GET"), ("train", "GET")
+    }
+
+    # 上限を超えたら新しい順に切り, truncated を真にする
+    state["jobs"] = [
+        make_job(f"job-{index}", created_at=f"2026-11-01T10:{index:02d}:00")
+        for index in range(51)
+    ]
+    body = Setup(state).get("/training/running").json()
+    assert len(body["items"]) == 50
+    assert body["items"][0]["job"] == "job-50"
+    assert body["truncated"] is True
+
+    # 問題の一覧が読めなければ 502
+    state["fail"] = ["problem"]
+    failed = Setup(state).get("/training/running")
+    assert failed.status_code == 502
+    assert LEAK not in failed.text
+
+
 def test_curve() -> None:
     """
     曲線が損失と見張る指標の列だけで, 値の無い点を除くことを確かめる関数
@@ -676,6 +733,7 @@ def test_stage_calls_fixed() -> None:
     setup = Setup(make_state())
     for path in (
         "/problems", f"/problems/{PROBLEM}/training", "/jobs/job-new/curve",
+        "/training/running",
         f"/problems/{PROBLEM}/results", f"/problems/{PROBLEM}/photo-bundles",
         "/events?since=2026-11-01T00:00:00%2B09:00"
     ):

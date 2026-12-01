@@ -565,6 +565,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | `GET /info` | 殻とつなぐ | 殻の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), 殻が持つ API の版の並び (`versions`), Mac の名前 `machine`, 殻の今の時刻 `now` (秒まで. `GET /events` の最初の `since` に使う). つないだかを確かめるのに使う |
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
 | `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`) |
+| `GET /training/running` | 学習の進み具合 | 全ての問題の動いている学習 (状態が `running` か `finishing` のジョブ). 問題の識別子と名前, ジョブの識別子と状態, 開始時刻, エポックの進み. 新しい順に 50 件まで (下の「動いている学習の一覧」) |
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
 | `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, 一式の名前, 作った時刻, 3 行の要約 `brief` (決めたこと `decided`, 確かさ `verdict` (`reliable`, `unreliable`, `unknown`) とその文 `reason`, 次の手 `next`), 元の実験の判定 `experiment_verdict` (下の「結果の元の実験の判定」). 要約を持たない結果は `brief` が `null` |
 | `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の一式 (下の「問題の一式」) のうち, 写真 1 枚を受け付ける一式 (`accepts_photo` が真. 画像の分類) の識別子と名前と種類の名前の並び |
@@ -583,6 +584,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | --- | --- |
 | `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない |
 | `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec` |
+| `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味). `truncated` (真偽値) も持つ |
 | `GET /problems/{problem}/results` | `id`, `bundle` (一式の名前), `kind` (一式の種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果の元の実験の判定」) |
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
 | `GET /events` | `job`, `problem`, `state`, `finished_at` |
@@ -595,12 +597,35 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | `ready` | 既製のモデル |
 
 - 結果の一覧は新しい順に 50 件までにする (ML-Mobile は応答の本文を 64 KiB までしか読まないため). 50 件を超えて切ったときは, 応答に `truncated` (真偽値) を足し, 切ったときは真, 切らないときは偽にする (`{"items": [...], "truncated": false}`. v1 は並びの外に項目を足すだけの決まりなので, `items` の形は変えない)
-- 学習の進み具合の項目には問題の名前を持たせない (ML-Mobile が `GET /problems` の一覧から持ち回す)
+- 動いている学習の一覧は `GET /problems/{problem}/training` と同じ 1 回の `GET /jobs` で組み立て, 問題の名前は問題の設定の `GET /problems` から付ける (問題ごとに呼ばず, 呼ぶ数を 2 回に保つため). 新しい順に 50 件までにし, 切ったときは `truncated` を真にする (1 件が約 300 バイトで, 50 件は ML-Mobile の本文の上限 64 KiB に収まる)
+- 動いている学習の一覧は, 問題の設定の一覧に無い問題 (読めない問題 (`broken` が真), 消えた問題) のジョブと, 問題の無いジョブを除いて返す (1 つの問題が読めなくても一覧の全体を失敗にしないため. 除いた数は返さない). 問題の設定の一覧か学習・評価の一覧そのものが読めなければ 502
+- 学習の進み具合の項目 (`GET /problems/{problem}/training`) には問題の名前を持たせない (ML-Mobile が `GET /problems` の一覧から持ち回す)
 - 結果の一覧は一式ごとに推論の段階の `GET /results?bundle=` を呼び, 1 つの一式の呼び出しが落ちたか遅いときは, その一式の結果を除いて残りを返す (1 つの一式のために一覧の全体を落とさないため). 一式の全てが落ちたときは 502
 - 1 つの要求が段階の API を同時に呼ぶ数は 8 までにする (問題や一式が多くても, 同じプロセスの段階のアプリを詰まらせないため)
 - 進みの `summary`, 一式の `name`, 要約の `reason` と `next`, 元の実験の判定の `reason`, 曲線の `monitor` は段階の文をそのまま写す (段階が手元のパスを入れない決まりのため. 殻のテストで, それ以外の段階の項目が混ざらないことを確かめる)
 - 問題の識別子は, `training`, `results`, `photo-bundles` では存在を確かめず (呼ぶ段階の経路が表の物だけのため), 形が合えば, 問題に当たる物が無い場合も空の並びで返す
 - 返す形は殻がこの節の項目だけで組み立て, 段階のアプリの返した物をそのまま渡さない (手元のパスなど, ML-Mobile に要らない物を外に出さず, 段階のアプリの形が変わっても v1 の形を保つため)
+
+### 動いている学習の一覧
+
+`GET /training/running` は, ML-Mobile が問題ごとに `GET /problems/{problem}/training` を呼ばずに, 動いている学習を 1 回で読むための経路 (問題が多いと呼ぶ数が増えるため). 認証 (スマホのトークン), 誤りの形, 時刻の書式は他の読む経路と同じ.
+
+```json
+{
+  "items": [
+    {
+      "problem": "0123456789ab", "problem_name": "解約",
+      "job": "job-new", "state": "finishing",
+      "started_at": "2026-11-01T10:00:00+09:00",
+      "epoch": {"current": 3, "total": 10}
+    }
+  ],
+  "truncated": false
+}
+```
+
+- 載せるのは `state` が `running` か `finishing` のジョブだけ (`unknown` は動いているか分からないので載せない). 並びは `started_at` の新しい順
+- `finished_at`, `elapsed_sec`, `remaining_sec` は持たない (動いている間の確認に要る値は, 問題ごとの一覧を開いたときに読む)
 
 ### 結果の元の実験の判定
 
@@ -685,6 +710,7 @@ Android のアプリ ML-Mobile が, Mac で動く殻を外から見て使うた�
 | --- | --- |
 | `GET /problems` | 問題の設定の `GET /problems` と, 5 つの段階の `GET /progress?problem=` |
 | `GET /problems/{problem}/training` | 学習・評価の `GET /jobs` |
+| `GET /training/running` | 問題の設定の `GET /problems` (問題の名前) と, 学習・評価の `GET /jobs` |
 | `GET /jobs/{job}/curve` | 学習・評価の `GET /jobs/{job}` (実験) と, その実験の `GET /projects/{project}/runs/{name}/{date}/{time}/history` |
 | `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の一式) と `GET /results?bundle=` (結果の要約は 9 の節の R20) |
 | `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` |
