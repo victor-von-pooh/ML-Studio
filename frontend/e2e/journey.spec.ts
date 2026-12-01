@@ -276,10 +276,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
 
-  // 3. モデルの作成・選定: 殻で選んだ問題の記録からデータセットと保存先が入り,
-  // 入力と出力を作って学習のプロジェクトに保存する
+  // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
+  // 開いた状態で始まる. 選んだ問題の記録からデータセットと保存先が入り, 入力と出力を作って
+  // 学習のプロジェクトに保存する
   await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
-  await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
