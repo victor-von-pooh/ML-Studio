@@ -22,7 +22,7 @@ def make_history(
     train: Sequence[Optional[float]], valid: Sequence[Optional[float]]
 ) -> dict[str, Any]:
     """
-    エポックごとの損失から, 学習・評価の段階の history のレスポンスを作る関数
+    エポックごとの損失から, 学習・評価の段階が返す history を作る関数
 
     Parameters
     ----------
@@ -215,7 +215,7 @@ def test_judge_stalled_few_epochs() -> None:
     assert judge_warning(
         make_history([0.5] * 40, falling(40))
     ) == "none"
-    # 空と形の違うレスポンス
+    # 空と形式が違うレスポンス
     assert judge_warning({"columns": COLUMNS, "rows": []}) == "none"
     bodies: list[Any] = [
         None, [], "x", {"rows": 3}, {"columns": 3, "rows": [1, {}]}
@@ -403,7 +403,7 @@ def test_warning_curve_unreadable() -> None:
         assert response.status_code == 200
         assert response.json()["items"][0]["warning"] == "none"
 
-    # 形の違うレスポンス
+    # 形式が違うレスポンス
     bodies: list[Any] = [{"x": 1}, [], "x", None]
     for body in bodies:
         state = make_state()
@@ -439,7 +439,6 @@ def test_warning_curve_stage_error(
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
 
     Returns
     ----------
@@ -471,7 +470,6 @@ def test_warning_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     Parameters
     ----------
     monkeypatch: pytest.MonkeyPatch
-        差し替えの道具
 
     Returns
     ----------
@@ -511,3 +509,105 @@ def test_warning_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     # 取り消され, 最後まで動いた取得はない
     assert len(cancelled) == 2
     assert finished == []
+
+
+def test_judge_best_tie_uses_first_epoch() -> None:
+    """
+    最良の値が同じ値で並ぶとき, 最初のエポックを最良とすることを
+    確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # エポック 1 と 2 が同じ最良の値. 最初のエポック 1 を最良にすると,
+    # その後の検証は 10 回で loss_stalled になる (最後のエポック 2 を
+    # 最良にすると 9 回で none になるので, 選び方の違いが結果に出る)
+    valid: list[Optional[float]] = [0.5, 0.5]
+    valid.extend([1.0] * (STALL_CHECKS - 1))
+    history = make_history([0.5] * len(valid), valid)
+    assert judge_warning(history) == "loss_stalled"
+    # 後ろを 1 回減らすと 9 回になり none
+    short = valid[:-1]
+    assert judge_warning(make_history([0.5] * len(short), short)) == "none"
+
+
+def test_judge_irregular_validation_epochs() -> None:
+    """
+    検証の間隔がばらばらな推移 (エポック 1, 2, 7, 12 で検証) で,
+    検証の回数で数えることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    epochs = [1, 2, 7, 12]
+    values = [0.5, 1.0, 1.0, 1.0]
+    rows = [
+        {"epoch": epoch, "train/loss": 0.5,
+         "valid/loss": values[epochs.index(epoch)] if epoch in epochs
+         else None}
+        for epoch in range(1, 13)
+    ]
+    history = {"columns": COLUMNS, "rows": rows}
+    # 最良の後の検証は 3 回だけ. 最良から 11 エポック後でも none
+    assert judge_warning(history) == "none"
+    # 最良の後の検証が 10 回になるまで足すと loss_stalled
+    for epoch in range(13, 13 + 7):
+        rows.append({"epoch": epoch, "train/loss": 0.5, "valid/loss": 1.0})
+    assert judge_warning(history) == "loss_stalled"
+
+
+def test_judge_huge_number() -> None:
+    """
+    float に直せない巨大な整数が来ても例外にならないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    history = make_history([1.0, 0.8], [1.2, 1.0])
+    history["rows"][-1]["train/loss"] = 10**400
+    assert judge_warning(history) == "loss_not_finite"
+    history = make_history([1.0, 0.8, 0.7], [1.2, 1.0, 0.9])
+    history["rows"][-1]["valid/loss"] = -(10**400)
+    assert judge_warning(history) == "loss_not_finite"
+
+
+def test_warning_no_targets() -> None:
+    """
+    対象のジョブがない (finishing と completed だけ) とき, 200 を返し,
+    history を取得しないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [
+        make_job("job-fin", state="finishing"),
+        make_job("job-done", state="completed"),
+    ]
+    for path in ("/training/running", f"/problems/{PROBLEM}/training"):
+        setup = Setup(state)
+        response = setup.get(path)
+        assert response.status_code == 200
+        assert {i["warning"] for i in response.json()["items"]} == {"none"}
+        assert not [c for c in setup.calls if c[2].endswith("/history")]

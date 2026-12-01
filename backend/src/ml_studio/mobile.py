@@ -135,8 +135,8 @@ WARNING_NONE = "none"
 WARNING_NOT_FINITE = "loss_not_finite"
 WARNING_STALLED = "loss_stalled"
 
-# 検証の損失が下がらないとみなす, 最良のエポックより後の検証の回数
-# (ML-Found の Early Stopping の patience の既定値に合わせた 10 回)
+# 最良のエポックより後に検証を何回重ねたら, 検証の損失が下がらないと
+# みなすか (ML-Found の Early Stopping の patience の既定値に合わせた 10 回)
 STALL_CHECKS = 10
 
 # 1 回のリクエストで指標の推移を取得する, 動いている学習の数の上限
@@ -1156,10 +1156,13 @@ def finite(value: Any) -> bool:
     result: bool
         有限の数なら真
     """
-    result = (
-        isinstance(value, (int, float)) and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        result = math.isfinite(value)
+    except (OverflowError, ValueError):
+        # float に直せない巨大な整数
+        result = False
 
     return result
 
@@ -1170,14 +1173,15 @@ def judge_warning(history: Any) -> str:
 
     学習・評価の段階は NaN と無限大を null で返すので, null を NaN か
     無限大とみなす. ただしキーのない行は判定しない (学習中の推移はログから
-    作るので, 最新の行にキーがないことがある). valid/loss は検証の間隔が
-    空く実験で null になるので, 毎エポック検証している実験 (エポックが
-    連続する 2 行で両方とも有限の値) だけ判定する
+    作るので, 最新の行にキーがないことがある). valid/loss の null は,
+    毎エポック検証している実験 (エポックが連続する 2 行で両方とも有限の値)
+    でだけ NaN か無限大とみなす. 検証の間隔が空く実験では, 検証しない
+    エポックが null になるため
 
     Parameters
     ----------
     history: Any
-        学習・評価の段階の history のレスポンス (columns と rows)
+        学習・評価の段階が返す history (columns と rows)
 
     Returns
     ----------
@@ -2124,11 +2128,15 @@ def create_mobile_api(
             return judge_warning(history)
 
         tasks = [asyncio.ensure_future(judge(job)) for job in targets]
-        _, pending = await asyncio.wait(tasks, timeout=WARNING_TIMEOUT)
-        # 間に合わなかった取得は取り消し, 終わるのを待つ
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
+        try:
+            _, pending = await asyncio.wait(tasks, timeout=WARNING_TIMEOUT)
+        finally:
+            # 間に合わなかった取得と, リクエストの取り消しで残った取得を
+            # 取り消し, 終わるのを待つ
+            unfinished = [task for task in tasks if not task.done()]
+            for task in unfinished:
+                task.cancel()
+            await asyncio.gather(*unfinished, return_exceptions=True)
         warnings = {
             job["id"]: (
                 WARNING_NONE if task in pending else task.result()
