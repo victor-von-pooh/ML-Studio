@@ -4,6 +4,7 @@ discover -s scripts). git, gh, uv は偽の Shell に差し替える
 """
 import contextlib
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -53,17 +54,18 @@ DESIGN = """# 設計
 
 class FakeShell(bump.Shell):
     """
-    コマンドの頭ごとに決めた結果を返し, 流したコマンドを記録する偽の
+    コマンドの先頭の引数ごとに決めた結果を返し, 流したコマンドを記録する偽の
     Shell
     """
 
     def __init__(
         self, rules: dict[tuple[str, ...], bump.Result],
-        hooks: Optional[dict[tuple[str, ...], Callable[[], None]]] = None
+        hooks: Optional[dict[tuple[str, ...], Callable[[], object]]] = None
     ) -> None:
         self.rules = rules
         self.hooks = hooks or {}
         self.calls: list[list[str]] = []
+        self.slept: list[float] = []
 
     def run(
         self, args: list[str], cwd: Path, log: Optional[Path] = None
@@ -72,7 +74,7 @@ class FakeShell(bump.Shell):
         for head, hook in self.hooks.items():
             if tuple(args[:len(head)]) == head:
                 hook()
-        # 一番長く合う頭の結果 (無ければ通ったことにする)
+        # 先頭の引数が一番長く合う結果 (無ければ通ったことにする)
         matched = [head for head in self.rules
                    if tuple(args[:len(head)]) == head]
         result = (self.rules[max(matched, key=len)] if matched
@@ -80,6 +82,9 @@ class FakeShell(bump.Shell):
         if log is not None:
             log.write_text(result.output, encoding="utf-8")
         return result
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
 
     def called(self, *head: str) -> bool:
         return any(tuple(args[:len(head)]) == head for args in self.calls)
@@ -239,11 +244,19 @@ class BumpTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def shell(self, extra: dict[tuple[str, ...], bump.Result]) -> FakeShell:
+    def shell(
+        self, extra: dict[tuple[str, ...], bump.Result],
+        locked: str = NEW
+    ) -> FakeShell:
         rules = remote_rules(NEW)
         rules.update(extra)
+        lock = self.work / "tree" / "backend" / "uv.lock"
         return FakeShell(rules, {
-            ("git", "worktree", "add"): lambda: make_tree(self.work / "tree")
+            ("git", "worktree", "add"):
+                lambda: make_tree(self.work / "tree"),
+            ("uv", "lock"): lambda: lock.write_text(
+                LOCK.replace(OLD, locked), encoding="utf-8"
+            ),
         })
 
     def test_dry_run_lists_versions(self) -> None:
@@ -293,7 +306,7 @@ class BumpTest(unittest.TestCase):
         code, out = run_bump(shell, self.repo, [], take_all=True,
                              workdir=self.work, e2e=True, watch=True)
         self.assertEqual(code, 0)
-        # submodule を上げ, git の依存は lock で上げる
+        # submodule を更新し, git の依存は lock で更新する
         self.assertTrue(shell.called("git", "checkout", "--detach", NEW))
         self.assertTrue(shell.called(
             "uv", "lock", "--upgrade-package", "ml-eda"
@@ -314,8 +327,75 @@ class BumpTest(unittest.TestCase):
         self.assertIn("ML-Quest (submodule): aaaaaaa → bbbbbbb", body)
         self.assertIn("- make check: 通った", body)
         self.assertTrue(body.rstrip().endswith(bump.PR_FOOTER))
+        # プッシュ先は作業用のブランチで, main ではない
+        push = next(c for c in shell.calls if c[:2] == ["git", "push"])
+        self.assertTrue(push[-1].startswith("bump-"))
+        self.assertNotIn("main", push)
         self.assertTrue(shell.called("gh", "pr", "checks"))
         self.assertIn("pull/7", out)
+
+    def test_lock_not_updated_stops(self) -> None:
+        shell = self.shell({}, locked=OLD)
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, ["ML-EDA"], workdir=self.work)
+        self.assertIn("ml-eda の版が bbbbbbb になりません",
+                      str(caught.exception))
+        self.assertIn(str(self.work / "tree"), str(caught.exception))
+        self.assertFalse(shell.called("make", "check"))
+
+    def test_no_changed_files(self) -> None:
+        shell = self.shell({("git", "diff", "--quiet"): bump.Result(0, "")})
+        code, out = run_bump(shell, self.repo, ["ML-EDA"], workdir=self.work)
+        self.assertEqual(code, 0)
+        self.assertIn("変わるファイルがありません", out)
+        self.assertFalse(shell.called("make", "check"))
+        self.assertFalse(shell.called("git", "commit"))
+
+    def test_watch_retries_until_checks(self) -> None:
+        answers = iter([
+            bump.Result(1, "no checks reported on the 'x' branch"),
+            bump.Result(0, "docs\tpass\n"),
+        ])
+        shell = self.shell({("git", "diff", "--quiet"): bump.Result(1, "")})
+        original = shell.run
+
+        def run(
+            args: list[str], cwd: Path, log: Optional[Path] = None
+        ) -> bump.Result:
+            if args[:3] == ["gh", "pr", "checks"]:
+                shell.calls.append(args)
+                return next(answers)
+            return original(args, cwd, log)
+
+        shell.run = run  # type: ignore[method-assign]
+        code, out = run_bump(shell, self.repo, ["ML-Quest"],
+                             workdir=self.work, watch=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(shell.slept, [bump.CHECKS_INTERVAL])
+        self.assertIn("docs\tpass", out)
+
+
+class ResolveRepoTest(unittest.TestCase):
+    def test_name_is_not_read_as_path(self) -> None:
+        # 今のディレクトリに同じ名前の submodule があっても, 名前は
+        # ML-Studio の親の下で探す
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "ML-Pathfinder" / ".git").mkdir(parents=True)
+            parent = base / "parent"
+            (parent / "ML-Pathfinder" / ".git").mkdir(parents=True)
+            shell = FakeShell({("git", "rev-parse"): bump.Result(
+                0, f"{parent / 'ML-Studio' / '.git'}\n"
+            )})
+            here = os.getcwd()
+            os.chdir(base)
+            try:
+                found = bump.resolve_repo(shell, "ML-Pathfinder")
+                by_path = bump.resolve_repo(shell, "./ML-Pathfinder")
+            finally:
+                os.chdir(here)
+            self.assertEqual(found, (parent / "ML-Pathfinder").resolve())
+            self.assertEqual(by_path, (base / "ML-Pathfinder").resolve())
 
 
 if __name__ == "__main__":

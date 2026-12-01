@@ -1,6 +1,6 @@
 """
 取り込む側のリポジトリの submodule と git の依存を, 取り込まれる側の
-main の先頭の版へ上げ, 検査とテストが通れば PR を作るスクリプト
+main の先頭の版へ更新し, 検査とテストが通れば PR を作るスクリプト
 
 docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準の Python
 3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で差し替え
@@ -11,19 +11,20 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 import tomllib
 
-# ML-Studio の根 (取り込む側のリポジトリを, その親の下で名前で探す)
+# ML-Studio のルート (取り込む側のリポジトリを, その親の下で名前で探す)
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 
 # lock を作るときに求める uv の版 (CI と同じ)
 UV_VERSION = "0.13.10"
 
-# 取り込まれる側の上げる先の枝
+# 取り込まれる側の更新先のブランチ
 BRANCH = "main"
 
 # コミットと PR の本文の末尾
@@ -31,6 +32,10 @@ CO_AUTHOR = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 PR_FOOTER = (
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 )
+
+# PR を作った直後に CI の結果がまだ無いときに試し直す回数と間隔 (秒)
+CHECKS_RETRIES = 6
+CHECKS_INTERVAL = 10.0
 
 # DESIGN.md の「共通のライブラリの版」の表の行
 TABLE_HEADING = "### 共通のライブラリの版"
@@ -97,6 +102,21 @@ class Shell:
 
         return result
 
+    def sleep(self, seconds: float) -> None:
+        """
+        指定の秒数だけ待つ関数
+
+        Parameters
+        ----------
+        seconds: float
+            待つ秒数
+
+        Returns
+        ----------
+        None
+        """
+        time.sleep(seconds)
+
 
 class BumpError(Exception):
     """
@@ -107,7 +127,7 @@ class BumpError(Exception):
 @dataclass
 class Target:
     """
-    上げる物 (submodule か git の依存) を持つクラス
+    更新するもの (submodule か git の依存) を持つクラス
 
     Attributes
     ----------
@@ -122,7 +142,7 @@ class Target:
     old: str
         今の版 (コミット)
     new: str
-        上げる先の版 (コミット)
+        更新先の版 (コミット)
     """
     name: str
     kind: str
@@ -144,7 +164,7 @@ class Step:
     args: list[str]
         コマンドと引数
     cwd: str
-        作業ツリーの根からのディレクトリ
+        作業ツリーのルートからのディレクトリ
     """
     name: str
     args: list[str]
@@ -194,18 +214,24 @@ def resolve_repo(shell: Shell, name: str) -> Path:
     Returns
     ----------
     repo: Path
-        リポジトリの根
+        リポジトリのルート
     """
-    # パス, ML-Studio の元の作業ツリーの親の下, ML-Studio の親の下の順
-    # (このスクリプトを git worktree の中から流しても名前で探せるため)
-    candidates = [Path(name).expanduser()]
-    common = shell.run(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        STUDIO_ROOT
-    )
-    if common.code == 0 and common.output.strip():
-        candidates.append(Path(common.output.strip()).parent.parent / name)
-    candidates.append(STUDIO_ROOT.parent / name)
+    # 区切りを含む指定はパスとして読む
+    if "/" in name or name.startswith(("~", ".")):
+        candidates = [Path(name).expanduser()]
+    else:
+        # 名前だけなら, ML-Studio の元の作業ツリーの親の下, ML-Studio の
+        # 親の下の順 (今のディレクトリの同じ名前の submodule を取り違え
+        # ず, git worktree の中から流しても名前で探せるため)
+        candidates = []
+        common = shell.run(
+            ["git", "rev-parse", "--path-format=absolute",
+             "--git-common-dir"], STUDIO_ROOT
+        )
+        if common.code == 0 and common.output.strip():
+            main_tree = Path(common.output.strip()).parent
+            candidates.append(main_tree.parent / name)
+        candidates.append(STUDIO_ROOT.parent / name)
     found = [place for place in candidates if (place / ".git").exists()]
     if not found:
         raise BumpError(f"{name}: git のリポジトリが見つかりません")
@@ -270,12 +296,12 @@ def lock_dir(tree: Path) -> Optional[Path]:
     Parameters
     ----------
     tree: Path
-        リポジトリの根
+        リポジトリのルート
 
     Returns
     ----------
     found: Optional[Path]
-        backend か根のうち uv.lock を持つ方 (どちらにも無ければ None)
+        backend かルートのうち uv.lock を持つ方 (どちらにも無ければ None)
     """
     found = None
     for place in (tree / "backend", tree):
@@ -294,9 +320,9 @@ def read_blob(shell: Shell, repo: Path, spec: str) -> Optional[str]:
     shell: Shell
         コマンドを流すもの
     repo: Path
-        リポジトリの根
+        リポジトリのルート
     spec: str
-        作業ツリーの根からのパス
+        作業ツリーのルートからのパス
 
     Returns
     ----------
@@ -311,19 +337,19 @@ def read_blob(shell: Shell, repo: Path, spec: str) -> Optional[str]:
 
 def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
     """
-    origin/main の submodule の今の版と上げる先を集める関数
+    origin/main の submodule の今の版と更新先の版を集める関数
 
     Parameters
     ----------
     shell: Shell
         コマンドを流すもの
     repo: Path
-        取り込む側のリポジトリの根
+        取り込む側のリポジトリのルート
 
     Returns
     ----------
     targets: list[Target]
-        submodule ごとの上げる物
+        submodule ごとの更新するもの
     """
     # .gitmodules のパスと URL (origin/main のもの. 無ければ submodule 無し)
     blob = f"origin/{BRANCH}:.gitmodules"
@@ -359,7 +385,7 @@ def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
 
 def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
     """
-    origin/main の lock に固定した git の依存の今の版と上げる先を
+    origin/main の lock に固定した git の依存の今の版と更新先の版を
     集める関数
 
     Parameters
@@ -367,14 +393,14 @@ def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
     shell: Shell
         コマンドを流すもの
     repo: Path
-        取り込む側のリポジトリの根
+        取り込む側のリポジトリのルート
 
     Returns
     ----------
     targets: list[Target]
-        git の依存ごとの上げる物
+        git の依存ごとの更新するもの
     """
-    # backend か根の pyproject.toml と uv.lock の組
+    # backend かルートの pyproject.toml と uv.lock の組
     targets: list[Target] = []
     for prefix in ("backend/", ""):
         project_text = read_blob(shell, repo, f"{prefix}pyproject.toml")
@@ -413,12 +439,12 @@ def choose_targets(
     found: list[Target], names: list[str], take_all: bool
 ) -> list[Target]:
     """
-    引数の名前から上げる物を選ぶ関数
+    引数の名前から更新するものを選ぶ関数
 
     Parameters
     ----------
     found: list[Target]
-        取り込む側が持つ全ての上げる物
+        取り込む側が持つ全ての更新するもの
     names: list[str]
         引数の名前 (リポジトリの名前か submodule のパス. 大文字小文字を
         区別しない)
@@ -428,13 +454,13 @@ def choose_targets(
     Returns
     ----------
     chosen: list[Target]
-        選んだ上げる物
+        選んだ更新するもの
     """
     # 名前の無い指定と, 持っていない名前は誤り
     if take_all:
         return found
     if not names:
-        raise BumpError("上げる物の名前か --all を指定してください")
+        raise BumpError("更新するものの名前か --all を指定してください")
     chosen = []
     for name in names:
         hits = [
@@ -443,7 +469,9 @@ def choose_targets(
         ]
         if not hits:
             known = ", ".join(sorted({t.name for t in found})) or "なし"
-            raise BumpError(f"{name}: 上げる物にありません (持つ物: {known})")
+            raise BumpError(
+                f"{name}: 更新するものにありません (持つもの: {known})"
+            )
         chosen += [target for target in hits if target not in chosen]
 
     return chosen
@@ -451,12 +479,12 @@ def choose_targets(
 
 def version_lines(targets: list[Target]) -> list[str]:
     """
-    上げる物の一覧の行を作る関数
+    更新するものの一覧の行を作る関数
 
     Parameters
     ----------
     targets: list[Target]
-        上げる物
+        更新するもの
 
     Returns
     ----------
@@ -479,7 +507,7 @@ def pr_title(targets: list[Target]) -> str:
     Parameters
     ----------
     targets: list[Target]
-        版の変わる上げる物
+        版の変わる更新するもの
 
     Returns
     ----------
@@ -535,6 +563,38 @@ def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
     return changed
 
 
+def check_locked_versions(lock: Path, targets: list[Target]) -> None:
+    """
+    lock の git の依存の版が更新先の版になったかを確かめる関数
+
+    Parameters
+    ----------
+    lock: Path
+        uv.lock
+    targets: list[Target]
+        版の変わる更新するもの
+
+    Returns
+    ----------
+    None
+    """
+    # 違えば BumpError (main が lock の後に進んだ場合など)
+    locked = tomllib.loads(lock.read_text(encoding="utf-8"))
+    for target in targets:
+        if target.kind != "git の依存":
+            continue
+        commits = [
+            entry.get("source", {}).get("git", "").rsplit("#", 1)[-1]
+            for entry in locked.get("package", [])
+            if entry.get("name") == target.key
+        ]
+        if not commits or any(c != target.new for c in commits):
+            raise BumpError(
+                f"uv.lock: {target.key} の版が {target.new[:7]} になりません"
+                f" (lock の版: {', '.join(c[:7] for c in commits) or 'なし'})"
+            )
+
+
 def tree_versions(tree: Path) -> dict[str, set[str]]:
     """
     ML-Studio の木の中のライブラリの版を集める関数
@@ -542,7 +602,7 @@ def tree_versions(tree: Path) -> dict[str, set[str]]:
     Parameters
     ----------
     tree: Path
-        ML-Studio の作業ツリーの根
+        ML-Studio の作業ツリーのルート
 
     Returns
     ----------
@@ -574,7 +634,7 @@ def check_steps(tree: Path, e2e: bool) -> list[Step]:
     Parameters
     ----------
     tree: Path
-        作業ツリーの根
+        作業ツリーのルート
     e2e: bool
         e2e も流すか
 
@@ -656,7 +716,7 @@ def pr_body(
     Parameters
     ----------
     targets: list[Target]
-        版の変わる上げる物
+        版の変わる更新するもの
     passed: list[str]
         通った検査の名前
     lock_changed: Optional[bool]
@@ -669,7 +729,7 @@ def pr_body(
     body: str
         PR の本文
     """
-    lines = ["## 上げた版", ""]
+    lines = ["## 更新した版", ""]
     lines += [f"- {line}" for line in version_lines(targets)]
     files = []
     if lock_changed is not None:
@@ -703,13 +763,13 @@ def bump(
     shell: Shell
         コマンドを流すもの
     repo: Path
-        取り込む側のリポジトリの根
+        取り込む側のリポジトリのルート
     names: list[str]
-        上げる物の名前
+        更新するものの名前
     take_all: bool
-        全てを上げるか
+        全てを更新するか
     dry_run: bool
-        上げる物の一覧を出すだけにするか
+        更新するものの一覧を出すだけにするか
     e2e: bool
         e2e も流すか
     workdir: Optional[Path]
@@ -722,13 +782,13 @@ def bump(
     code: int
         終了コード (通れば 0, 落ちれば 1)
     """
-    # 上げる物と版 (origin/main の記録と, 取り込まれる側の main の先頭)
+    # 更新するものと版 (origin/main の記録と, 取り込まれる側の main の先頭)
     must(shell, ["git", "fetch", "origin", BRANCH], repo)
     found = submodule_targets(shell, repo) + git_dependency_targets(
         shell, repo
     )
     if not found:
-        print("上げる物がありません (submodule も, lock に固定した git の"
+        print("更新するものがありません (submodule も, lock に固定した git の"
               "依存もありません)")
         return 0
     chosen = choose_targets(found, names, take_all)
@@ -738,7 +798,7 @@ def bump(
     if dry_run:
         return 0
     if not moving:
-        print("変化なし: 上げる先は今の版と同じです")
+        print("変化なし: 更新先の版は今の版と同じです")
         return 0
 
     # uv の版 (lock を CI と同じ版で作るため)
@@ -775,20 +835,20 @@ def apply(
     moving: list[Target], e2e: bool, watch: bool
 ) -> int:
     """
-    作業ツリーで版を上げ, 検査とテストが通れば PR を作る関数
+    作業ツリーで版を更新し, 検査とテストが通れば PR を作る関数
 
     Parameters
     ----------
     shell: Shell
         コマンドを流すもの
     tree: Path
-        作業ツリーの根
+        作業ツリーのルート
     logs: Path
         検査のログを置くディレクトリ
     branch: str
         作業ツリーのブランチ
     moving: list[Target]
-        版の変わる上げる物
+        版の変わる更新するもの
     e2e: bool
         e2e も流すか
     watch: bool
@@ -825,6 +885,7 @@ def apply(
             for arg in ("--upgrade-package", target.key)
         ]
         must(shell, ["uv", "lock", *upgrade], locked)
+        check_locked_versions(locked / "uv.lock", moving)
         lock_file = str((locked / "uv.lock").relative_to(tree))
         diff = shell.run(["git", "diff", "--quiet", "--", lock_file], tree)
         lock_changed = diff.code != 0
@@ -838,6 +899,11 @@ def apply(
         table_changed = update_design_table(design, tree_versions(tree))
         if table_changed:
             changed_paths.append("docs/DESIGN.md")
+
+    # 変わるファイルが無ければ, 検査を流さずに終える
+    if not changed_paths:
+        print("変化なし: 作業ツリーで変わるファイルがありません")
+        return 0
 
     # 検査とテスト (1 つが落ちたら止める)
     passed: list[str] = []
@@ -867,7 +933,13 @@ def apply(
     print(f"作業ツリー: {tree}")
     if not watch:
         return 0
-    checks = shell.run(["gh", "pr", "checks", url, "--watch"], tree)
+    # 作った直後は CI の結果がまだ無いことがあるので, 待って試し直す
+    checks = Result(1, "")
+    for _ in range(CHECKS_RETRIES):
+        checks = shell.run(["gh", "pr", "checks", url, "--watch"], tree)
+        if "no checks reported" not in checks.output:
+            break
+        shell.sleep(CHECKS_INTERVAL)
     print(checks.output)
     code = 0 if checks.code == 0 else 1
 
@@ -889,18 +961,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         読んだ引数
     """
     parser = argparse.ArgumentParser(
-        description="submodule と git の依存を main の先頭の版へ上げ, "
+        description="submodule と git の依存を main の先頭の版へ更新し, "
         "検査とテストが通れば PR を作る"
     )
     parser.add_argument("repo", help="取り込む側のリポジトリの名前かパス")
     parser.add_argument(
         "names", nargs="*",
-        help="上げる物 (取り込まれる側のリポジトリの名前か submodule のパス)"
+        help="更新するもの (取り込まれる側のリポジトリの名前か "
+        "submodule のパス)"
     )
     parser.add_argument("--all", action="store_true", dest="take_all",
-                        help="submodule と git の依存の全てを上げる")
+                        help="submodule と git の依存の全てを更新する")
     parser.add_argument("--dry-run", action="store_true",
-                        help="上げる物の一覧 (古い → 新しい) だけを出す")
+                        help="更新するものの一覧 (古い → 新しい) だけを出す")
     parser.add_argument("--e2e", action="store_true", help="e2e も流す")
     parser.add_argument("--workdir", type=Path,
                         help="作業ツリーとログを置くディレクトリ")
