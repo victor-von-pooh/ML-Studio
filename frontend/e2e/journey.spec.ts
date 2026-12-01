@@ -197,53 +197,52 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 書き出すと印が進み (R13), 次にする段階の案内のボタン (R14) が次の要る段階を選んだ問題のまま開く
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
+
+  // 2. データの分析: 殻で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
+  // データの画面の前処理と書き出しのタブが開く. 記録した場所へデータセットを書き出す
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  const sourceUrl = page.url()
+  // データの名前 (読み込みの間は見出しが識別子で, データの一覧を読み直す前は開けないと出るので,
+  // データの画面のタブが出てから読む)
+  const recipeTab = page.getByRole('tab', { name: '前処理と書き出し' })
+  await expect(recipeTab).toBeVisible({ timeout: 20_000 })
+  await expect(recipeTab).toHaveAttribute('aria-selected', 'true')
+  const sourceHeading = page.getByRole('heading', { level: 1 })
+  await expect(sourceHeading).not.toHaveText(new URL(sourceUrl).pathname.split('/').pop()!)
+  const sourceName = await sourceHeading.innerText()
+  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+  await expect(
+    exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
+  ).toBeVisible()
+  // 種類の列 (plan) は数でないので, 殻の帯の次にすることが「学習できる形にする手順を作る」になる.
+  // 雛形の手順は ID の列の削除だけで, 列の型から作る手順でも同じ列を削除するので, 開いたときに押さず
+  // (置き換えの確認ダイアログも出さず) に, ID の列を削除し, 種類の列を one_hot にして標準化する手順を
+  // 作って保存する. 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出て, 数値でない列の案内が
+  // 消えたことを確かめる
+  const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
+  await expect(
+    page.getByText(/^数値でない列を学習できる形にする手順を作って保存しました/),
+  ).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
+  await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
+  await expect(page.getByText('学習に使う列: 6')).toBeVisible()
+  await expect(encodeHint).toHaveCount(0)
 
   // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
-  // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く
+  // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く.
+  // 問題のデータは既にあるので, 戻っても自動では始め直さず, 一覧に始めたデータが出る
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
   const blockedModel = page.getByRole('region', { name: '前提が不足' })
   await expect(blockedModel.getByRole('status')).toContainText('データセット', STAGE_SHOWN)
   await blockedModel.getByRole('button', { name: 'データの分析の段階へ戻る', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`))
   await expect(select).toHaveValue(opened)
-
-  // 2. データの分析: 殻で選んだ問題から始め, 記録した場所へデータセットを書き出す
-  const card = page.getByRole('region', { name: '選んだ問題', exact: true })
-  await expect(card.getByText(name, { exact: true })).toBeVisible(STAGE_SHOWN)
-  await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
-  await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  const sourceUrl = page.url()
-  // データの名前 (読み込みの間は見出しが識別子で, データの一覧を読み直す前は開けないと出るので,
-  // データの画面のタブが出てから読む)
-  const recipeTab = page.getByRole('tab', { name: '前処理と書き出し' })
-  await expect(recipeTab).toBeVisible({ timeout: 20_000 })
-  const sourceHeading = page.getByRole('heading', { level: 1 })
-  await expect(sourceHeading).not.toHaveText(sourceUrl.split('/').pop()!.split('?')[0]!)
-  const sourceName = await sourceHeading.innerText()
-  await recipeTab.click()
-  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await expect(
-    exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
-  ).toBeVisible()
-  // 種類の列 (plan) は数でないので, 前処理の欄が「plan は数値ではありません. 学習の前に符号化 (one_hot,
-  // label_encode) か日時の分解をしてください」と案内する. 数でない列が残る間は, 書き出しの欄に
-  // 「学習できる形にする手順を作る」が出る (殻の帯の次の 1 手が指すボタン). これで ID の列を落とし,
-  // 種類の列を one_hot にして標準化する手順を作って保存まで済ませる (今の手順を置き換えて保存する
-  // 確かめの窓は受ける). 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出てから, 案内が
-  // 消えたことを確かめる
-  const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
-  await expect(encodeHint).toBeVisible()
-  allowed = recipeReplace
-  await exportDataset
-    .getByRole('button', { name: '学習できる形にする手順を作る', exact: true })
-    .click()
-  await expect.poll(() => allowed).toBeNull()
-  await expect(page.getByText('保存しました', { exact: true })).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
-  await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
-  await expect(page.getByText('学習に使う列: 6')).toBeVisible()
-  await expect(encodeHint).toHaveCount(0)
+  await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
+  // 書き出しへは, 殻の帯の次にすることと同じ行き先 (前処理と書き出しのタブ) から戻る
+  await page.goto(sourceUrl)
+  await expect(exportDataset).toBeVisible({ timeout: 20_000 })
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
     .click()
@@ -634,8 +633,13 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
   // 古いと出る. データの分析の段階は書き出し直した答えの版で「済み」に戻る
+  // 開いたときの URL は前処理と書き出しのタブを指すので, タブを押さずに書き出し直す
   await page.goto(sourceUrl)
-  await page.getByRole('tab', { name: '前処理と書き出し' }).click()
+  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+    { timeout: 20_000 },
+  )
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   allowed = overwrite
   await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
@@ -643,12 +647,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     timeout: 30_000,
   })
   expect(allowed).toBeNull()
-  // 窓は, 手順の置き換えが 1 回, モデルの上書きが 2 回 (部品を足した保存と戻した保存),
-  // データセットの上書きが 1 回
-  expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(1)
+  // 窓は, モデルの上書きが 2 回 (部品を足した保存と戻した保存) と, データセットの上書きが 1 回.
+  // 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの窓は出ない
+  expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
-  expect(confirmed).toHaveLength(4)
+  expect(confirmed).toHaveLength(3)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], '問題の設定')
 
   // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
