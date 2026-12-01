@@ -137,7 +137,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | --- | --- |
 | `GET /api/auth?token=` | トークンを確かめて Cookie に置き, `/` に 303 で移す. 合わなければ 401 (5 つのアプリと同じ) |
 | `/api/problem/...` など | 各アプリの API (経路の接頭辞を除いた形は各アプリの単独の `/api/...` と同じ) |
-| `POST /api/samples` | 体 `{"example": <見本の名前>}`. 見本 (ML-Quest の `EXAMPLES` の鍵) に当てる手元のデータを作り, `{"path": <絶対の場所>}` を返す (9 の節の R21). 当てるデータが無い見本は `path` が null. 印の無い保存場所に同じ名前の物があるか保存場所に書けないときは, 利用者に出せる理由の文 (`detail`) で 409 |
+| `POST /api/samples` | 体 `{"example": <見本の名前>}`. 見本 (ML-Quest の `EXAMPLES` の鍵) に当てる手元のデータを作り, `{"path": <絶対パス>}` を返す (9 の節の R21). 当てるデータが無い見本は `path` が null. 印の無い保存場所に同じ名前の物があるか保存場所に書けないときは, 利用者に出せる理由の文 (`detail`) で 409 |
 | `GET /api/mobile-enabled` | `--mobile` の起動かを `{"enabled": true か false}` で返す (ML-Studio の画面がつないでいるスマホの欄を出すかを決める. 画面のトークンで呼び, `--mobile` が無くても 404 にしない) |
 | `/api/mobile/v1/...` | スマホ用の版付きの API (`--mobile` で起動したときだけ. 11 の節) |
 | `/assets/...`, その他 | ML-Studio の画面のファイル. `/api` の下以外の他の経路は `index.html` を返す (画面の中の経路のため). `/api` の下で合わない経路は 404 (API の呼び間違いを画面の HTML で隠さないため) |

@@ -295,7 +295,7 @@ def claim(root: Path) -> None:
         raise SamplesError(root, found)
     root.mkdir(parents=True, exist_ok=True)
     (root / MARKER).write_text(
-        "make samples が作った置き場 (中の物は作り直す)\n", encoding="utf-8"
+        "make samples が作った保存場所 (中のファイルは作り直す)\n", encoding="utf-8"
     )
 
 

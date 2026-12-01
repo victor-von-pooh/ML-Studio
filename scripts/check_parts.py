@@ -136,7 +136,7 @@ def main() -> int:
     """
     # 引数 (知らない引数は argparse が 2 で止める) と正のファイルの有無
     parser = argparse.ArgumentParser(
-        description="各アプリの共通の部品の写しを殻の正と比べる"
+        description="各アプリの共通の部品のコピーを ML-Studio の正と比べる"
     )
     parser.add_argument(
         "--strict", action="store_true", help="差があれば 1 で終わる"
