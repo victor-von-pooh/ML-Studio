@@ -47,6 +47,9 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # スマホ用の API の外に置き, スマホ自身からは呼べない)
 DEVICES_PATH = "/api/mobile-devices"
 
+# --mobile の起動かを返す経路 (殻の画面が一覧を出すかを, 404 を出さずに決める)
+MOBILE_STATE_PATH = "/api/mobile-enabled"
+
 # 起動ごとのトークンの環境変数, Cookie の名前の頭, ヘッダーの名前
 TOKEN_ENV = "ML_STUDIO_TOKEN"
 TOKEN_COOKIE = "ml_studio_token"
@@ -338,6 +341,25 @@ def check_mobile_token(
     refused = None
 
     return refused
+
+
+def mobile_enabled(request: Request) -> dict[str, bool]:
+    """
+    --mobile の起動かを返す関数
+
+    Parameters
+    ----------
+    request: Request
+        リクエスト (request.app は殻のアプリ. devices を持つ)
+
+    Returns
+    ----------
+    body: dict[str, bool]
+        {"enabled": --mobile の起動なら True}
+    """
+    body = {"enabled": request.app.state.devices is not None}
+
+    return body
 
 
 def list_devices(request: Request) -> dict[str, Any]:
@@ -695,6 +717,11 @@ def create_app(
     # prepareSampleData が呼ぶ)
     app.add_api_route(
         SAMPLES_PATH, prepare_sample, methods=["POST"],
+        include_in_schema=False
+    )
+
+    app.add_api_route(
+        MOBILE_STATE_PATH, mobile_enabled, methods=["GET"],
         include_in_schema=False
     )
 

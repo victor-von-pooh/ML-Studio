@@ -29,6 +29,9 @@ export interface MobileDevices {
 /** つないでいるスマホの API の経路 (--mobile の起動だけに載る) */
 export const DEVICES_URL = '/api/mobile-devices'
 
+/** --mobile の起動かを返す経路 (載っていないときも 404 にならない) */
+export const ENABLED_URL = '/api/mobile-enabled'
+
 /** 切り離せなかったときの既定の文 */
 const DETACH_FAILED = 'スマホを切り離せませんでした. もう一度試してください'
 
@@ -73,7 +76,8 @@ async function detailOf(response: Response): Promise<string | null> {
 /**
  * つないでいるスマホの一覧を読む (殻の画面のトークンの Cookie で呼ぶ)
  *
- * --mobile で起動していないときの一覧は 404 なので, 一覧を出さない. 一覧を読めなかったとき
+ * --mobile の起動かを先に読み (読めなかったときも出さない), 起動のときだけ一覧を読む
+ * (載っていない一覧を呼んで 404 を出さないため). 一覧を読めなかったとき
  * (通信の失敗など) は, 最初なら出さず, 一度読めた後なら前の一覧を残して理由を出す
  */
 export function useMobileDevices(): MobileDevices {
@@ -82,18 +86,25 @@ export function useMobileDevices(): MobileDevices {
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const loaded = useRef(false)
+  // --mobile の起動と分かったか
+  const known = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch(DEVICES_URL, { signal: controller.signal })
-      .then(async (response) => {
+    const enabled = async () => {
+      const response = await fetch(ENABLED_URL, { signal: controller.signal })
+      if (!response.ok) return false
+      const body: unknown = await response.json()
+      return (body as { enabled?: unknown } | null)?.enabled === true
+    }
+    // --mobile の起動と分かった後の読み直しでは, 起動かの確認を省く
+    const start = known.current ? Promise.resolve(true) : enabled()
+    start
+      .then(async (on) => {
+        if (!on || controller.signal.aborted) return
+        known.current = true
+        const response = await fetch(DEVICES_URL, { signal: controller.signal })
         if (controller.signal.aborted) return
-        if (response.status === 404) {
-          // 載っていない (--mobile の起動でない)
-          loaded.current = false
-          setAvailable(false)
-          return
-        }
         if (!response.ok) {
           throw new Error(
             (await detailOf(response)) ??

@@ -27,8 +27,11 @@ function stubDevices(rows: ReturnType<typeof phone>[] | null) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
-      if (input.startsWith('/api/mobile-devices')) {
-        if (rows === null) return new Response('{}', { status: 404 })
+      if (input === '/api/mobile-enabled') {
+        calls.push('ENABLED')
+        return new Response(JSON.stringify({ enabled: rows !== null }), { status: 200 })
+      }
+      if (input.startsWith('/api/mobile-devices') && rows !== null) {
         if (init?.method === 'DELETE') {
           const id = input.split('/').pop()!
           calls.push(`DELETE ${id}`)
@@ -66,14 +69,11 @@ afterEach(() => {
 })
 
 describe('つないでいるスマホ', () => {
-  it('--mobile の起動でない (一覧が 404) ときはボタンを出さない', async () => {
+  it('--mobile の起動でないときは一覧を呼ばず, ボタンを出さない', async () => {
     const calls = stubDevices(null)
     render(<Shell />)
     await screen.findByText('問題の設定の画面')
-    await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith('/api/mobile-devices', expect.anything()),
-    )
-    expect(calls).toEqual([])
+    await waitFor(() => expect(calls).toEqual(['ENABLED']))
     expect(screen.queryByRole('button', { name: /スマホ/ })).toBeNull()
   })
 
