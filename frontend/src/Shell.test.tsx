@@ -606,7 +606,7 @@ describe('殻の画面', () => {
         data: ['stale', '問題の答えが変わりました'],
         model: ['blocked', 'データセットがありません'],
         train: ['running', '学習が動いています'],
-        infer: ['none', '一式がありません'],
+        infer: ['none', '推論パッケージがありません'],
       })
       mockProblems(projects)
       await renderShell()
@@ -633,7 +633,7 @@ describe('殻の画面', () => {
       reply({
         problem: ['done', ''],
         data: ['done', ''],
-        model: ['skip', 'モデルの定義は要りません'],
+        model: ['skip', 'モデルの定義は必要ありません'],
         train: ['none', ''],
         infer: ['none', ''],
       })
