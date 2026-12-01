@@ -115,10 +115,11 @@ export async function showConclusion(page: Page) {
  * 学習のプロジェクトに, ML-Studio の Python を呼ぶだけの環境 (`.venv/bin/python`) を置く.
  * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
  * 作ると依存をネットワークから取得して重くなるので, 通しの確認では作らずに ML-Studio の
- * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストと e2e で確かめる
+ * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストで確かめる (ML-Dashboard の
+ * e2e は知らせの文だけ)
  */
 export function placeTrainingPython(projectDir: string): void {
-  const python = path.resolve(process.cwd(), '..', 'backend', '.venv', 'bin', 'python')
+  const python = path.resolve(import.meta.dirname, '..', '..', 'backend', '.venv', 'bin', 'python')
   const bin = path.join(projectDir, '.venv', 'bin')
   mkdirSync(bin, { recursive: true })
   const wrapper = path.join(bin, 'python')
