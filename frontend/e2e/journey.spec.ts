@@ -216,7 +216,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     page.getByText(/^数値でない列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
-  await expect(page.getByText('one_hot', { exact: true })).toBeVisible()
+  // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
+  await expect(
+    page
+      .getByRole('list', { name: 'レシピの手順' })
+      .getByText('ワンホットエンコード', { exact: true }),
+  ).toHaveAttribute('title', 'one_hot')
   await expect(page.getByText('学習に使う列: 6')).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
 
