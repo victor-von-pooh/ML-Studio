@@ -6,8 +6,7 @@ import {
   escapeRegExp,
   problemName,
   proceedToStage,
-  register,
-  registerButton,
+  reachBundle,
   showConclusion,
   STAGE_SHOWN,
   placeTrainingPython,
@@ -189,11 +188,9 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 別の記録を対話で選んで推論する
-  await page.getByRole('button', { name: '実験の一覧から登録' }).click()
-  const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  await register(experiments, registerButton(experiments, name))
-  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
+  // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録を対話で選んで推論する
+  await reachBundle(page, name)
   // 効果の一式は問題を使わない (配る数の上限は一式が持つ) ので, 問題へはつながない
   await expect(
     page.getByText(

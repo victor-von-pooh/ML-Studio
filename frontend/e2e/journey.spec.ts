@@ -5,8 +5,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   problemName,
   proceedToStage,
-  register,
-  registerButton,
+  reachBundle,
+  RED_VERDICT,
   showConclusion,
   STAGE_SHOWN,
   UNKNOWN_VERDICT,
@@ -344,33 +344,32 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
+  // 帯の次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
+  // 判定を見て決めるので「実験の一覧から登録」)
+  const red = await verdict.getByRole('heading', { name: RED_VERDICT }).isVisible()
+  await expect(
+    page
+      .getByRole('region', { name: '次にすること', exact: true })
+      .getByRole('link', { name: red ? '実験の一覧から登録' : '推論する', exact: true }),
+  ).toBeVisible(STAGE_SHOWN)
   await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
 
-  // 5. 推論: 殻で選んだ問題の実験から一式を登録し, 学習に使ったデータセットの
-  // テスト用の分割を選んで推論する (場所は推論の段階が一式の実験から見つける)
-  await page.getByRole('button', { name: '実験の一覧から登録' }).click()
-  const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  // 対話の文は一覧を読み終えてから出るので, 一覧の行を先に待つ
-  const registering = registerButton(experiments, name)
-  await expect(registering).toBeVisible({ timeout: 20_000 })
-  await expect(
-    experiments.getByText(
-      `選んだ問題 ${name} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
-      {
-        exact: false,
-      },
-    ),
-  ).toBeVisible({ timeout: 20_000 })
-  // 登録した一式の名前 (一覧の確かめで使う)
-  const bundleName = await register(experiments, registering)
-  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移り, 推論する
+  // データには学習に使ったデータセットのテスト用の分割が選ばれている (場所は推論の段階が推論
+  // パッケージの実験から見つける). 赤の実験しか無ければ, 「実験の一覧から登録」で承知の上で
+  // 登録してから分割を選ぶ
+  const { bundleName, automatic } = await reachBundle(page, name)
+  // 自動で登録するのは, 実験が赤でないときだけ
+  expect(automatic).toBe(!red)
   const bundleUrl = page.url()
-  // 殻で選んだ問題の実験から登録した一式は登録と同時にその問題につながる
+  // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
   await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible({
     timeout: 20_000,
   })
-  await page.getByRole('radio', { name: '元のデータセットのテスト用の分割' }).check()
+  const splitChoice = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
+  if (automatic) await expect(splitChoice).toBeChecked(STAGE_SHOWN)
+  else await splitChoice.check()
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   await expect(split).toContainText(`${projectDir}/outputs/dataset`)
   await page.getByRole('button', { name: '推論する', exact: true }).click()

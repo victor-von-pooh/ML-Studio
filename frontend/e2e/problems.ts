@@ -70,17 +70,6 @@ export async function proceedToStage(scope: Page | Locator, stage: string) {
 }
 
 /**
- * 推論の段階の「実験の一覧から登録」の対話で, 問題の名前の実験の登録のボタンを返す. 判定が赤の
- * 実験は「登録」の代わりに「承知の上で登録する」が出るので, どちらでも選ぶ (判定の中身に頼らない
- * ため). 名前は「<問題の名前> (<実験>) を登録」か「… を承知の上で登録する」
- */
-export function registerButton(dialog: Locator, problem: string): Locator {
-  return dialog.getByRole('button', {
-    name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\) を(登録|承知の上で登録する)$`),
-  })
-}
-
-/**
  * 登録のボタンを押す. 「承知の上で登録する」なら, 先にその行に赤の判定の見出しが出ていることを
  * 確かめる. 返すのは登録する一式の名前 (ボタンの名前から「を登録」などを除いた物)
  */
@@ -93,6 +82,45 @@ export async function register(dialog: Locator, button: Locator): Promise<string
     ).toBeVisible()
   await button.click()
   return label.replace(/ を(登録|承知の上で登録する)$/, '')
+}
+
+/**
+ * 推論の段階を開いた後に, 推論パッケージの画面に着くまで進める. 推論パッケージがまだ無い問題を
+ * 開くと, 推論の段階は学習した最も新しい実験 (判定が赤の実験を除く) の推論パッケージを押さずに
+ * 登録し, その画面へ移る. 見本の学習の結果は小さなデータで赤になることがあり, 赤の実験しか
+ * 無ければ登録せずに理由を出すので, そのときは「実験の一覧から登録」で承知の上で登録する.
+ * 返すのは, 着いた推論パッケージの名前と, 押さずに登録したか
+ */
+export async function reachBundle(
+  page: Page,
+  problem: string,
+): Promise<{ bundleName: string; automatic: boolean }> {
+  const landed = page.getByText('学習した最も新しい実験 (比べる相手を明らかに下回った実験を除く)', {
+    exact: false,
+  })
+  const allBad = page
+    .getByRole('status')
+    .filter({ hasText: '学習した実験はどれも比べる相手を明らかに下回りました' })
+  await expect(landed.or(allBad).first()).toBeVisible({ timeout: 30_000 })
+  if (await landed.isVisible()) {
+    await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/)
+    const heading = page.getByRole('heading', {
+      level: 1,
+      name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\)$`),
+    })
+    await expect(heading).toBeVisible(STAGE_SHOWN)
+    return { bundleName: await heading.innerText(), automatic: true }
+  }
+  await page.getByRole('button', { name: '実験の一覧から登録' }).click()
+  const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
+  // 自動で登録しなかったのは赤の実験しか無いときだけなので, 押せるのは「承知の上で登録する」だけ
+  // (普通の「登録」に合わせると, 赤でない実験を誤って赤と扱っても通ってしまうため)
+  const anyway = dialog.getByRole('button', {
+    name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\) を承知の上で登録する$`),
+  })
+  const bundleName = await register(dialog, anyway)
+  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  return { bundleName, automatic: false }
 }
 
 /**

@@ -6,8 +6,7 @@ import {
   escapeRegExp,
   problemName,
   proceedToStage,
-  register,
-  registerButton,
+  reachBundle,
   showConclusion,
   STAGE_SHOWN,
   placeTrainingPython,
@@ -146,19 +145,9 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 5. 推論
-  await page.getByRole('button', { name: '実験の一覧から登録' }).click()
-  const experiments = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  await expect(
-    experiments.getByText(
-      `選んだ問題 ${name} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
-      {
-        exact: false,
-      },
-    ),
-  ).toBeVisible()
-  await register(experiments, registerButton(experiments, name))
-  await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
+  // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する)
+  await reachBundle(page, name)
   await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
   // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
