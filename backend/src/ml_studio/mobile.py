@@ -1939,8 +1939,30 @@ def create_mobile_api(
                 "アプリを開き直しても直らなければ, アプリを更新してください"
             )
 
-        # 一覧を読む前に取り, 読む間に終わったジョブを次の回に回す
-        now = clock().replace(microsecond=0) - timedelta(seconds=1)
+        # 学習の段階は終わったジョブの終了時刻を一覧を読み直したときに
+        # 付ける. Mac の画面を誰も開いていないと読み直すのはこの呼び出し
+        # だけなので, 先に 1 度読んで時刻を確定させてから now を取り,
+        # その回の中で付いた時刻を今の回で返す
+        settled = await stages.get("train", "/jobs")
+        moment = clock()
+        second = moment.replace(microsecond=0)
+
+        # 時刻は秒までで付く. now 以前の秒に, これから付く時刻が混ざると
+        # 次の回で取りこぼすので, now は今の秒の 1 つ前にする. 今の秒に
+        # 付いたジョブ (今の呼び出しで確定した物) があるときだけ, 次の秒
+        # まで待って今の秒を now にする (待ちは 1 秒まで)
+        contested = any(
+            (stamp := parse_time(job.get("finished_at"))) is not None
+            and second <= stamp < second + timedelta(seconds=1)
+            for job in dicts(settled)
+        )
+        if contested:
+            await asyncio.sleep(1.01 - moment.microsecond / 1_000_000)
+            now = second
+        else:
+            now = second - timedelta(seconds=1)
+
+        # now を取った後に読み, 読む間に終わったジョブを次の回に回す
         body = await stages.get("train", "/jobs")
         found: list[tuple[datetime, dict[str, Any]]] = []
         for job in dicts(body):

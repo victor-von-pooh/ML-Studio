@@ -14,6 +14,31 @@ JST = timezone(timedelta(hours=9))
 NOW = datetime(2026, 11, 1, 10, 0, 30, 400000, tzinfo=JST)
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """
+    次の秒までの待ちを実際には待たずに記録する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        差し替えの道具
+
+    Returns
+    ----------
+    waits: list[float]
+        待ちの秒の記録
+    """
+    records: list[float] = []
+
+    async def record(seconds: float) -> None:
+        records.append(seconds)
+
+    monkeypatch.setattr("ml_studio.mobile.asyncio.sleep", record)
+
+    return records
+
+
 def make_client(
     jobs: list[dict[str, Any]], clock: Any = None
 ) -> tuple[TestClient, dict[str, Any]]:
@@ -89,7 +114,7 @@ def test_events_window_and_shape() -> None:
         done("j-b", "2026-11-01T09:50:00+09:00", state="failed"),
         done("j-a", "2026-11-01T09:40:00+09:00", problem=None, state="x"),
         done("j-now", "2026-11-01T10:00:29+09:00", state="stopped"),
-        done("j-after", "2026-11-01T10:00:30+09:00"),
+        done("j-after", "2026-11-01T10:00:31+09:00"),
         make_job("j-running"),
         make_job("j-finishing", state="finishing"),
         done("bad.id", "2026-11-01T09:45:00+09:00"),
@@ -149,7 +174,7 @@ def test_events_no_duplicates_and_no_loss() -> None:
     assert [item["job"] for item in first["items"]] == ["j-1"]
 
     # 読んだ後に終わったジョブ (now より後の終わり) は今の回では返さない
-    state["jobs"].append(done("j-2", "2026-11-01T10:00:30+09:00"))
+    state["jobs"].append(done("j-2", "2026-11-01T10:00:31+09:00"))
     same = client.get("/events", params={"since": first["now"]}).json()
     assert same["items"] == []
 
@@ -200,6 +225,118 @@ def test_events_running_job_announced_once_after_finish() -> None:
     ]
     third = client.get("/events", params={"since": second["now"]}).json()
     assert third["items"] == []
+
+
+def test_events_announces_job_first_seen_by_this_call(
+    waits: list[float]
+) -> None:
+    """
+    終わってから誰も読み直していないジョブ (終了時刻は一覧を読み直した
+    ときに付く) を, その回に 1 度だけ返し, 次の回では返さないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    waits: list[float]
+        待ちの秒の記録
+
+    Returns
+    ----------
+    None
+    """
+    moment = {"now": NOW}
+    pending = make_job("j-1", state="completed", finished_at=None)
+    client, state = make_client([pending], clock=lambda: moment["now"])
+
+    def stamp() -> None:
+        # 一覧を読み直した時刻 (殻の今) が終了時刻になる
+        if pending["finished_at"] is None:
+            pending["finished_at"] = moment["now"].isoformat(
+                timespec="seconds"
+            )
+
+    state["on_jobs"] = stamp
+    first = client.get(
+        "/events", params={"since": "2026-11-01T10:00:00+09:00"}
+    ).json()
+    assert pending["finished_at"] == "2026-11-01T10:00:30+09:00"
+    assert [item["job"] for item in first["items"]] == ["j-1"]
+    # 時刻の付いた秒を now にするため, 次の秒まで待つ (0.6 秒 + 余裕)
+    assert first["now"] == "2026-11-01T10:00:30+09:00"
+    assert len(waits) == 1 and 0.6 < waits[0] < 0.7
+
+    # 同じ秒の次の回 (今の秒に時刻が付いたジョブがまだ見える) は待つが
+    # 返さず, 時間が進んだ次の回は待たずに返さない
+    again = client.get("/events", params={"since": first["now"]}).json()
+    assert again["items"] == [] and len(waits) == 2
+    moment["now"] = NOW + timedelta(seconds=30)
+    second = client.get("/events", params={"since": first["now"]}).json()
+    assert second["items"] == []
+    assert len(waits) == 2
+
+
+def test_events_job_stamped_after_now_goes_to_next_call(
+    waits: list[float]
+) -> None:
+    """
+    now を取った後に終了時刻が付いたジョブ (境目の秒) を今の回では返さず,
+    次の回で 1 度だけ返すことを確かめる関数
+
+    Parameters
+    ----------
+    waits: list[float]
+        待ちの秒の記録
+
+    Returns
+    ----------
+    None
+    """
+    moment = {"now": NOW}
+    pending = make_job("j-1", state="completed", finished_at=None)
+    client, state = make_client([pending], clock=lambda: moment["now"])
+    reads = {"count": 0}
+
+    def stamp() -> None:
+        # 2 度目の読み (now を取った後) で終わったことにする
+        reads["count"] += 1
+        if reads["count"] == 2 and pending["finished_at"] is None:
+            pending["finished_at"] = "2026-11-01T10:00:30+09:00"
+
+    state["on_jobs"] = stamp
+    first = client.get(
+        "/events", params={"since": "2026-11-01T10:00:00+09:00"}
+    ).json()
+    assert first["items"] == [] and first["now"] == "2026-11-01T10:00:29+09:00"
+    assert waits == []
+    moment["now"] = NOW + timedelta(seconds=5)
+    second = client.get("/events", params={"since": first["now"]}).json()
+    assert [item["job"] for item in second["items"]] == ["j-1"]
+    third = client.get("/events", params={"since": second["now"]}).json()
+    assert third["items"] == []
+
+
+def test_events_calls_jobs_twice(waits: list[float]) -> None:
+    """
+    1 回の呼び出しで段階のジョブの一覧を 2 回だけ読むことを確かめる関数
+
+    Parameters
+    ----------
+    waits: list[float]
+        待ちの秒の記録
+
+    Returns
+    ----------
+    None
+    """
+    client, state = make_client([done("j-1", "2026-11-01T09:00:00+09:00")])
+    reads = {"count": 0}
+
+    def count() -> None:
+        reads["count"] += 1
+
+    state["on_jobs"] = count
+    client.get("/events", params={"since": "2026-11-01T08:00:00+09:00"})
+    assert reads["count"] == 2 and waits == []
 
 
 @pytest.mark.parametrize("since", [
