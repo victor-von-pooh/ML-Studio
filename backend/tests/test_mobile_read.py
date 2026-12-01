@@ -27,7 +27,7 @@ PROBLEM = "0123456789ab"
 
 
 def make_job(
-    job: str, problem: Optional[str] = PROBLEM, state: str = "running",
+    job: str, problem: Any = PROBLEM, state: str = "running",
     **extra: Any
 ) -> dict[str, Any]:
     """
@@ -37,8 +37,8 @@ def make_job(
     ----------
     job: str
         ジョブの識別子
-    problem: Optional[str] = PROBLEM
-        問題の識別子
+    problem: Any = PROBLEM
+        問題の識別子 (形の違う値も渡せる)
     state: str = "running"
         ジョブの状態
     **extra: Any
@@ -417,8 +417,9 @@ def test_training() -> None:
 
 def test_running_training() -> None:
     """
-    全ての問題の動いている学習が, 問題の名前付きで新しい順に返り,
-    読めない問題と終わったジョブと上限の超えが扱われることを確かめる関数
+    動いている学習が, 問題の名前付きで新しい順に返ることを確かめる関数
+
+    読めない問題のジョブ, 終わったジョブ, 上限を超えた件数の扱いも確かめる
 
     Parameters
     ----------
@@ -437,6 +438,8 @@ def test_running_training() -> None:
         make_job("job-other", problem="other"),
         make_job("job-broken", problem="ffffffffffff"),
         make_job("job-none", problem=None),
+        make_job("job-list", problem=["x"]),
+        make_job("job-dict", problem={"x": 1}),
         make_job("job-unknown", state="unknown"),
     ]
     setup = Setup(state)
@@ -451,25 +454,82 @@ def test_running_training() -> None:
         "epoch": {"current": 3, "total": 10}
     }
     assert LEAK not in response.text
+    # 段階への呼び出しは問題の一覧とジョブの一覧の GET だけ
     assert {call[:2] for call in setup.calls} == {
         ("problem", "GET"), ("train", "GET")
     }
 
     # 上限を超えたら新しい順に切り, truncated を真にする
     state["jobs"] = [
-        make_job(f"job-{index}", created_at=f"2026-11-01T10:{index:02d}:00")
+        make_job(
+            f"job-{index}",
+            created_at=f"2026-11-01T10:{index:02d}:00+09:00"
+        )
         for index in range(51)
     ]
     body = Setup(state).get("/training/running").json()
     assert len(body["items"]) == 50
     assert body["items"][0]["job"] == "job-50"
+    assert body["items"][-1]["job"] == "job-1"
     assert body["truncated"] is True
 
-    # 問題の一覧が読めなければ 502
-    state["fail"] = ["problem"]
-    failed = Setup(state).get("/training/running")
-    assert failed.status_code == 502
-    assert LEAK not in failed.text
+
+def test_running_training_order() -> None:
+    """
+    並びが時差を考えた開始時刻の新しい順で, 読めない時刻が最後で,
+    同じ時刻が段階の並びのままであることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    # 時刻は UTC にすると 01:00 (a), 02:00 (b), 02:00 (c), 00:30 (d)
+    state["jobs"] = [
+        make_job("a", created_at="2026-11-01T10:00:00+09:00"),
+        make_job("none", created_at=None),
+        make_job("b", created_at="2026-11-01T02:00:00Z"),
+        make_job("bad", created_at="2026-11-01T02:00:00"),
+        make_job("c", created_at="2026-11-01T02:00:00+00:00"),
+        make_job("d", created_at="2026-11-01T00:30:00+00:00"),
+    ]
+    items = Setup(state).get("/training/running").json()["items"]
+    # 文字の比べ方なら a が先頭になるので, 時差を考えていることも確かめる
+    assert [item["job"] for item in items] == [
+        "b", "c", "a", "d", "none", "bad"
+    ]
+
+
+def test_running_training_stage_failure() -> None:
+    """
+    問題の一覧か学習の一覧が読めない, または並びでないとき 502 に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for stage in ("problem", "train"):
+        state = make_state()
+        state["fail"] = [stage]
+        response = Setup(state).get("/training/running")
+        assert response.status_code == 502
+        assert LEAK not in response.text
+
+        # 並びでない応答も 502 (空の一覧にしない)
+        state = make_state()
+        state["problems" if stage == "problem" else "jobs"] = {"x": 1}
+        response = Setup(state).get("/training/running")
+        assert response.status_code == 502
+        assert LEAK not in response.text
 
 
 def test_curve() -> None:
