@@ -350,7 +350,7 @@ def mobile_enabled(request: Request) -> dict[str, bool]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio のアプリ. devices を持つ)
 
     Returns
     ----------

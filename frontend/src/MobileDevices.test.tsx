@@ -5,7 +5,7 @@ import { MobileDevicesPanel } from './MobileDevices'
 import type { MobileDevices } from './lib/mobileDevices'
 import { Shell } from './Shell'
 
-// 段階の画面は読み込まず, 殻の帯だけを確かめる
+// 段階の画面は読み込まず, 上の帯だけを確かめる
 vi.mock('ml-pathfinder-frontend', () => ({ StageApp: () => <p>問題の設定の画面</p> }))
 vi.mock('ml-fathom-frontend', () => ({ StageApp: () => null }))
 vi.mock('ml-createarchitecture-frontend', () => ({ StageApp: () => null }))

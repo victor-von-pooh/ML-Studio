@@ -4,12 +4,12 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
-// つないでいるスマホの一覧と切り離しの確かめ. スマホ用の API 付きの殻 (e2e/serve-mobile.sh) を使う
+// つないでいるスマホの一覧と切り離しの確かめ. スマホ用の API 付きの ML-Studio (e2e/serve-mobile.sh) を使う
 const port = Number(process.env.E2E_MOBILE_PORT ?? 8797)
 test.use({ baseURL: `http://127.0.0.1:${port}` })
 
-// スマホ用の API 付きの殻は, このテストの間だけ自分で起動する (他の project で余計に立てず,
-// 画面のビルドが終わった後 (最初の殻の起動の後) に動かすため)
+// スマホ用の API 付きの ML-Studio は, このテストの間だけ自分で起動する (他の project で余計に立てず,
+// 画面のビルドが終わった後 (最初の ML-Studio の起動の後) に動かすため)
 let server: ChildProcess | null = null
 
 test.beforeAll(async () => {
@@ -28,7 +28,7 @@ test.beforeAll(async () => {
     }
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  throw new Error('スマホ用の API 付きの殻が起動しませんでした')
+  throw new Error('スマホ用の API 付きの ML-Studio が起動しませんでした')
 })
 
 test.afterAll(() => {
@@ -101,7 +101,7 @@ test('一覧が見え, 1 台を切り離すとそのスマホだけ 401 にな�
   await phone.dispose()
 })
 
-test('--mobile でない殻にはスマホのボタンが出ない', async ({ page }) => {
+test('--mobile でない ML-Studio にはスマホのボタンが出ない', async ({ page }) => {
   await page.goto(
     `http://127.0.0.1:${Number(process.env.E2E_PORT ?? 8796)}/api/auth?token=e2e-token`,
   )

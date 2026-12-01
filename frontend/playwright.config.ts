@@ -14,7 +14,7 @@ export default defineConfig({
   // 一覧は共有する)
   projects: [
     { name: 'studio', testIgnore: /(journey(-[^/]+)?|mobile)\.spec\.ts$/ },
-    // つないでいるスマホの画面 (スマホ用の API 付きの殻を, このテストが自分で起動する)
+    // つないでいるスマホの画面 (スマホ用の API 付きの ML-Studioを, このテストが自分で起動する)
     { name: 'mobile', testMatch: /mobile\.spec\.ts$/ },
     { name: 'journey', testMatch: /journey(-[^/]+)?\.spec\.ts$/ },
   ],

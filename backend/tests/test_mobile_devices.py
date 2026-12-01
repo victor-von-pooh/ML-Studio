@@ -309,7 +309,7 @@ def test_mobile_enabled_tells_whether_started_with_mobile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile の起動かを返す経路が, 殻の画面のトークンで呼べ,
+    --mobile の起動かを返す経路が, 画面のトークンで呼べ,
     --mobile 無しでも 404 でなく false を返すことを確かめる関数
 
     Parameters
