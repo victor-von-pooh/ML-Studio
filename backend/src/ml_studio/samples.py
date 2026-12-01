@@ -68,8 +68,8 @@ class SamplesError(Exception):
         self.found = found
         super().__init__(
             f"{root} に利用者のファイルやフォルダかもしれない {', '.join(found)} が"
-            "あるので作りません. 別の場所 (make samples DIR=場所) を指す"
-            "か, 要らなければ消してから実行してください"
+            "あるので作りません. 別の場所を指定するか (make samples DIR=場所),"
+            " 不要であれば消してから実行してください"
         )
 
 

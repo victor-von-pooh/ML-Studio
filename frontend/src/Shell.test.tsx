@@ -674,11 +674,11 @@ describe('殻の画面', () => {
     it('問題を選んでいないときと一覧に無い問題のときは, 読まずに案内を出す', async () => {
       mockProblems(projects)
       await renderShell()
-      expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument()
+      expect(screen.getByText(/問題を選ぶと進捗が出/)).toBeInTheDocument()
       expect(progress.urls).toEqual([])
       // 一覧に無い問題を選ぶ
       fireEvent.click(screen.getByRole('button', { name: '一覧に無いものを開く' }))
-      await waitFor(() => expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/問題を選ぶと進捗が出/)).toBeInTheDocument())
       expect(progress.urls).toEqual([])
     })
 
@@ -688,7 +688,7 @@ describe('殻の画面', () => {
       stubFetch(async () => new Response('{}', { status: 401 }))
       await renderShell()
       await screen.findByRole('alert')
-      expect(screen.getByText(/問題を選ぶと進み具合が出/)).toBeInTheDocument()
+      expect(screen.getByText(/問題を選ぶと進捗が出/)).toBeInTheDocument()
       expect(progress.urls).toEqual([])
       expect(screen.getByRole('link', { name: '問題の設定' })).not.toHaveAttribute('data-state')
     })
@@ -703,7 +703,7 @@ describe('殻の画面', () => {
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
       // 前に読めない段階があるので, 次にする段階と次の 1 手を決めない (誤った案内をしないため)
       await screen.findByRole('link', { name: /^推論 \(未着手\)$/ })
-      expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
+      expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
       expect(screen.getByRole('link', { name: 'モデルの作成・選定' })).not.toHaveAttribute(
         'data-state',
@@ -747,7 +747,7 @@ describe('殻の画面', () => {
       expect(progress.urls).toEqual([])
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
-      expect(screen.queryByText(/問題を選ぶと進み具合が出/)).toBeNull()
+      expect(screen.queryByText(/問題を選ぶと進捗が出/)).toBeNull()
       expect(progress.urls).toHaveLength(5)
 
       fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
@@ -798,7 +798,7 @@ describe('殻の画面', () => {
 
     describe('次の 1 手', () => {
       /** 次の 1 手の帯 */
-      const bar = () => screen.getByRole('region', { name: '次の 1 手' })
+      const bar = () => screen.getByRole('region', { name: '次にすること' })
 
       it('段階の next を出し, ボタンで段階の中の行き先へ問題を保って移る', async () => {
         localStorage.setItem('studio-project', '111111111111')
@@ -814,7 +814,7 @@ describe('殻の画面', () => {
         }
         mockProblems(projects)
         await renderShell()
-        await screen.findByRole('region', { name: '次の 1 手' })
+        await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('前処理を決めて書き出します')
         const button = within(bar()).getByRole('link', { name: '書き出す' })
         expect(button).toHaveAttribute('href', '/data/x?tab=2&project=111111111111')
@@ -851,7 +851,7 @@ describe('殻の画面', () => {
         window.history.replaceState(null, '', '/data')
         await renderShell()
         const button = await within(
-          await screen.findByRole('region', { name: '次の 1 手' }),
+          await screen.findByRole('region', { name: '次にすること' }),
         ).findByRole('link', { name: '書き出す' })
         const mounts = stage.mounts
         const length = window.history.length
@@ -887,7 +887,7 @@ describe('殻の画面', () => {
         mockProblems(projects)
         await renderShell()
         const button = await within(
-          await screen.findByRole('region', { name: '次の 1 手' }),
+          await screen.findByRole('region', { name: '次にすること' }),
         ).findByRole('link', { name: '書き出す' })
         expect(button).toHaveAttribute(
           'href',
@@ -919,7 +919,7 @@ describe('殻の画面', () => {
         })
         mockProblems(projects)
         await renderShell()
-        await screen.findByRole('region', { name: '次の 1 手' })
+        await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('問いの答えがまだ足りません')
         // 問題の設定の段階にいるのでボタンは無く, 殻の既定の「開く」の文も出さない
         expect(within(bar()).queryByRole('link')).toBeNull()
@@ -952,7 +952,7 @@ describe('殻の画面', () => {
         })
         mockProblems(projects)
         await renderShell()
-        await screen.findByRole('region', { name: '次の 1 手' })
+        await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('学習・評価が動いています. 残りは 5 分です')
         expect(within(bar()).getByRole('link', { name: '学習・評価を開く' })).toHaveAttribute(
           'href',
@@ -971,7 +971,7 @@ describe('殻の画面', () => {
         })
         mockProblems(projects)
         await renderShell()
-        await screen.findByRole('region', { name: '次の 1 手' })
+        await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('全ての段階が済みました')
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
@@ -979,10 +979,10 @@ describe('殻の画面', () => {
       it('問題を選んでいないときと進みを読めないときは帯を出さない', async () => {
         mockProblems(projects)
         await renderShell()
-        expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
+        expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
         fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
         await waitFor(() => expect(progress.urls).toHaveLength(5))
-        expect(screen.queryByRole('region', { name: '次の 1 手' })).toBeNull()
+        expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
       })
     })
 

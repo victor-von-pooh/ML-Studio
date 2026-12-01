@@ -1,3 +1,3 @@
 # ml-studio (バックエンド)
 
-ML-Studio の殻の API. 使い方はリポジトリのルートの README を参照.
+ML-Studio のバックエンドの API. 使い方はリポジトリのルートの README を参照.
