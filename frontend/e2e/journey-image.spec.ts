@@ -90,12 +90,12 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
   )
-  await project.getByRole('button', { name: '閉じる' }).click()
-  // 画像の分類の例 (28x28 の白黒の画像の畳み込みのモデル) を開く
-  await page.getByRole('button', { name: '開く', exact: true }).click()
-  await page.getByRole('button', { name: /^cnn_classifier/ }).click()
-  await expect(page.locator('[data-id="head"]')).toBeVisible()
-  await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
+  // 役割に合う雛形として, 画像の分類の例 (28x28 の白黒の画像の畳み込みのモデル) が開く.
+  // 開いてから入力と出力を作る (先に押すと白紙の決まりで head だけが置かれるため)
+  await expect(project.getByText(/役割に合う雛形 cnn_classifier を開きました/)).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(page.locator('[data-id="head"]')).toBeAttached()
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   await expect(
     project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
