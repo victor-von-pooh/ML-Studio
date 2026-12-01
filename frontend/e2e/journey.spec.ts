@@ -411,6 +411,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
+  // 見本の結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, 帯は
+  // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
+  await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
+  const nextBar = page.getByRole('region', { name: '次にすること' })
+  await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
+  await expect(nextBar).not.toContainText('全ての段階が済みました')
 
   // 6. 推論の一式の一覧: 殻で選んだ問題で絞った一覧に, 登録した一式が出る. 殻の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
