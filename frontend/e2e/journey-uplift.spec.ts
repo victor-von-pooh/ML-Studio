@@ -71,13 +71,17 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await expect(exporting.getByRole('status')).toContainText('この場所を問題に記録しました')
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
   await exporting.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/data\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 2. データの分析
-  const card = page.getByRole('region', { name: '選んだ問題', exact: true })
-  await card.getByRole('button', { name: 'この問題から始める', exact: true }).click()
-  await expect(page).toHaveURL(/\/data\/sources\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  await page.getByRole('tab', { name: '前処理と書き出し' }).click()
+  // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
+  // 前処理と書き出しのタブが開く
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+    { timeout: 20_000 },
+  )
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(exportDataset).toBeVisible()
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 見本の手順は
