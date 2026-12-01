@@ -70,17 +70,6 @@ export async function proceedToStage(scope: Page | Locator, stage: string) {
 }
 
 /**
- * 推論の段階の「実験の一覧から登録」の対話で, 問題の名前の実験の登録のボタンを返す. 判定が赤の
- * 実験は「登録」の代わりに「承知の上で登録する」が出るので, どちらでも選ぶ (判定の中身に頼らない
- * ため). 名前は「<問題の名前> (<実験>) を登録」か「… を承知の上で登録する」
- */
-export function registerButton(dialog: Locator, problem: string): Locator {
-  return dialog.getByRole('button', {
-    name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\) を(登録|承知の上で登録する)$`),
-  })
-}
-
-/**
  * 登録のボタンを押す. 「承知の上で登録する」なら, 先にその行に赤の判定の見出しが出ていることを
  * 確かめる. 返すのは登録する一式の名前 (ボタンの名前から「を登録」などを除いた物)
  */
@@ -124,7 +113,12 @@ export async function reachBundle(
   }
   await page.getByRole('button', { name: '実験の一覧から登録' }).click()
   const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
-  const bundleName = await register(dialog, registerButton(dialog, problem))
+  // 自動で登録しなかったのは赤の実験しか無いときだけなので, 押せるのは「承知の上で登録する」だけ
+  // (普通の「登録」に合わせると, 赤でない実験を誤って赤と扱っても通ってしまうため)
+  const anyway = dialog.getByRole('button', {
+    name: new RegExp(`^${escapeRegExp(problem)} \\(.+\\) を承知の上で登録する$`),
+  })
+  const bundleName = await register(dialog, anyway)
   await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   return { bundleName, automatic: false }
 }

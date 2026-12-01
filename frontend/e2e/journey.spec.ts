@@ -360,6 +360,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // パッケージの実験から見つける). 赤の実験しか無ければ, 「実験の一覧から登録」で承知の上で
   // 登録してから分割を選ぶ
   const { bundleName, automatic } = await reachBundle(page, name)
+  // 自動で登録するのは, 実験が赤でないときだけ
+  expect(automatic).toBe(!red)
   const bundleUrl = page.url()
   // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
   await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible({
