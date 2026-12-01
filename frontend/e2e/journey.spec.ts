@@ -11,6 +11,7 @@ import {
   STAGE_SHOWN,
   UNKNOWN_VERDICT,
   verdictCard,
+  placeTrainingPython,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -305,23 +306,16 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
+  placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
-  // 4. 学習・評価: 殻で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
-  const note = page.getByRole('region', { name: '選んだ問題', exact: true })
-  await expect(note.getByRole('group', { name: '記録したプロジェクト' })).toHaveText(
-    `記録したプロジェクト: ${projectDir}`,
-    STAGE_SHOWN,
-  )
-  await note.getByRole('button', { name: '登録して開く' }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+(\?.*)?$/)
-  const trainUrl = page.url()
-  // プロジェクトの名前は登録した場所のディレクトリの名前
+  // 4. 学習・評価: ML-Studio で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ移る
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  // 実験の一覧の画面 (起動の画面の 1 つ上). プロジェクトの名前は登録した場所のディレクトリの名前
+  const trainUrl = page.url().replace(/\/launch(?=\?|$)/, '')
   const trainName = projectDir.split('/').pop()!
-  await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '学習を起動', exact: true }).click()
-  await expect(page).toHaveURL(/\/launch(\?.*)?$/)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')
   await epochs.press('Enter')
