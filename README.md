@@ -134,7 +134,7 @@ Android のアプリ ML-Mobile で, Mac の ML-Studio の問題の進みと学�
 
 1. Mac と Pixel の両方に Tailscale を入れ, 同じアカウントでログインする. Tailscale の管理画面で MagicDNS を有効にする
 2. メニューバーの Tailscale のアイコンのこの Mac の欄で, Tailscale の IP と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を見る (`tailscale` の命令が使える Mac では `tailscale ip -4` と `tailscale status` でも見られる)
-3. Pixel に ML-Mobile を入れる. 入れ方は [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#readme) にある
+3. Pixel に ML-Mobile を入れる. 入れ方は [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#入れ方) の「入れ方」にある (署名した APK を Release から入れる方法が手軽. 手元で組み立てて入れる方法もある)
 4. Mac で ML-Studio を `--mobile`, `--host` (Tailscale の IP), `--mobile-host` (MagicDNS の名前) で起動する
 
 ```bash
@@ -145,12 +145,16 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 
 QR コードの接続コードは 5 分で切れて 1 回しか使えない. 切れたら Mac の端末で Enter を押して出し直す.
 
-つないだ後は, ML-Mobile の下の 4 つのタブで次のことができる.
+つないだ後は, ML-Mobile の下の 4 つのタブで次のことができる. 使い方は [ML-Mobile の操作ガイド](https://github.com/victor-von-pooh/ML-Mobile/blob/main/docs/GUIDE.md) にある.
 
 - 「問題」: 問題の一覧と 5 つの段階の進みを見る. 問題を押すと選べる
 - 「学習」: 学習のジョブの一覧と損失の曲線を見て, 動いている学習を止める. 学習が終わると端末の通知で知らせる (通知は許可が要る)
-- 「結果」: 推論の結果の要約を見る. 元の実験の判定が赤の結果は結論を隠し, 「承知の上で結論を見る」を押すと出る
-- 「写真」: カメラで撮るかギャラリーで選んだ写真で推論する
+- 「結果」: 推論の結果の要約を見る. 元の実験の判定が赤の結果は結論を隠し, 「承知の上で結論を見る」を押すと出る. 札の「詳細を見る」で 1 件の詳細を開け, 「共有する」で他のアプリへ渡せる
+- 「写真」: カメラで撮るかギャラリーで選んだ写真で推論する. 結果と小さな写真はスマホに履歴として残り, 見返せる
+
+タブの他に, 上の帯の歯車の「設定」(通知の入り切りと確認の間隔, 接続の解除), ホーム画面の「学習の進み」のウィジェット, アイコンの長押しで学習と写真のタブを開くショートカットを使える.
+
+学習の終わりの通知は, 学習が終わってから確認の間隔の約 2 倍まで (既定の 15 分なら 30 分ほど) に出る. スマホの省電力でさらに延びることがある. Mac の ML-Studio の画面を開いていなくても同じ.
 
 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. QR コードを読んだスマホごとに別のトークンを作り, ML-Mobile はそれを暗号化して保存する. 起動し直すと全てのスマホのトークンが効かなくなるので, QR コードを読み直す.
 
