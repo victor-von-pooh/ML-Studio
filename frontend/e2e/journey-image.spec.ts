@@ -9,6 +9,7 @@ import {
   showConclusion,
   STAGE_SHOWN,
   placeTrainingPython,
+  openLaunchDetails,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -119,6 +120,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   // 4. 学習・評価
   // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ移る
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('2')
   await epochs.press('Enter')

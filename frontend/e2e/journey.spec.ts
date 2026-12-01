@@ -11,6 +11,7 @@ import {
   UNKNOWN_VERDICT,
   verdictCard,
   placeTrainingPython,
+  openLaunchDetails,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -304,6 +305,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 実験の一覧の画面 (起動の画面の 1 つ上). プロジェクトの名前は登録した場所のディレクトリの名前
   const trainUrl = page.url().replace(/\/launch(?=\?|$)/, '')
   const trainName = projectDir.split('/').pop()!
+  await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')
   await epochs.press('Enter')
