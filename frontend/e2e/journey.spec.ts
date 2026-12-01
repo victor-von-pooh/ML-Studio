@@ -255,7 +255,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   )
 
   await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
-  // データの分析の段階にいる間の次の 1 手は, 次の段階の操作なので段階の名前を前に出す (R13)
+  // データの分析の段階にいる間の次にすることは, 次の段階の操作なので段階の名前を前に出す (R13)
   await expect(page.getByTestId('next-step-there')).toHaveText(
     'モデルの作成・選定の段階で: 入力と出力を作る',
   )

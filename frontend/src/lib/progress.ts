@@ -90,13 +90,13 @@ async function readProgress(
 const UNFINISHED: readonly ProgressState[] = ['none', 'blocked', 'running']
 
 /**
- * 前の段階を進めれば外れる前提の不足か (docs/DESIGN.md 9 の節の R13 の殻が持つもの)
+ * 前の段階を進めれば外れる前提の不足か (docs/DESIGN.md 9 の節の R13 の ML-Studio が持つもの)
  *
  * `blocked` で, 戻る段階の状態が未着手, 前提が不足, 実行中のどれかなら真. 段階の並びでは
  * 「未着手」と薄く出し, 短い文を出さない. 戻る段階が無いか読めないときと, 戻る段階が済みか
  * 古いか不要のときは偽 (利用者が直すべき不足として「前提が不足」と出す). 応答の状態は替えない
  *
- * @param progress - 段階ごとの進み
+ * @param progress - 段階ごとの進捗
  * @param key - 見る段階
  * @returns 前の段階が済んでいないための不足なら真
  */

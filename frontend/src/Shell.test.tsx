@@ -911,7 +911,7 @@ describe('殻の画面', () => {
         await waitFor(() => expect(screen.queryByTestId('next-step-there')).toBeNull())
       })
 
-      it('段階を開く既定の次の 1 手には段階の名前を足さない', async () => {
+      it('段階を開く既定の次にすることには段階の名前を足さない', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({ problem: ['done', ''], data: ['none', 'データセットがまだありません'] })
         mockProblems(projects)
