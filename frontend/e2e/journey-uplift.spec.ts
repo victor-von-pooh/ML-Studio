@@ -134,17 +134,18 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }, testIn
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 3. モデルの作成・選定: 効果の雛形 (tabular_uplift) を開き, 「入力と出力を作る」で作って
-  // 「この場所に保存」で保存する
+  // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
+  // 開いた状態で始まり, 白紙なので役割に合う効果の雛形 (tabular_uplift) も開く. 「入力と出力を作る」
+  // で作って「この場所に保存」で保存する
   await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
-  await page.getByRole('button', { name: '開く', exact: true }).click()
-  await page.getByRole('button', { name: 'tabular_uplift', exact: true }).click()
-  await expect(page.locator('[data-id="treated2"]')).toBeVisible()
-  await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
+  await expect(project.getByText(/役割に合う雛形 tabular_uplift を開きました/)).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(page.locator('[data-id="treated2"]')).toBeAttached()
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },

@@ -90,9 +90,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }, testInfo) =>
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
-  // 3. モデルの作成・選定
+  // 3. モデルの作成・選定 (定義をまだ保存していないので, ダイアログが開いた状態で始まる)
   await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
-  await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
