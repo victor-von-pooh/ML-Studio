@@ -134,7 +134,7 @@ Android のアプリ ML-Mobile で, Mac の ML-Studio の問題の進みと学�
 
 1. Mac と Pixel の両方に Tailscale を入れ, 同じアカウントでログインする. Tailscale の管理画面で MagicDNS を有効にする
 2. メニューバーの Tailscale のアイコンのこの Mac の欄で, Tailscale の IP と MagicDNS の名前 (`<Mac の名前>.<tailnet の名前>.ts.net`) を見る (`tailscale` の命令が使える Mac では `tailscale ip -4` と `tailscale status` でも見られる)
-3. Pixel に ML-Mobile を入れる. 入れ方は [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#readme) にある
+3. Pixel に ML-Mobile を入れる. [ML-Mobile の README](https://github.com/victor-von-pooh/ML-Mobile#入れ方) の「入れ方」に従う (署名した APK を Release から入れる方法が手軽. 手元で組み立てて入れる方法もある)
 4. Mac で ML-Studio を `--mobile`, `--host` (Tailscale の IP), `--mobile-host` (MagicDNS の名前) で起動する
 
 ```bash
@@ -151,6 +151,8 @@ QR コードの接続コードは 5 分で切れて 1 回しか使えない. 切
 - 「学習」: 学習のジョブの一覧と損失の曲線を見て, 動いている学習を止める. 学習が終わると端末の通知で知らせる (通知は許可が要る)
 - 「結果」: 推論の結果の要約を見る. 元の実験の判定が赤の結果は結論を隠し, 「承知の上で結論を見る」を押すと出る
 - 「写真」: カメラで撮るかギャラリーで選んだ写真で推論する
+
+タブの他に, 結果の詳細と共有, 写真の履歴, 設定, ホーム画面のウィジェット, アイコンの長押しのショートカットがある. 設定, ウィジェット, ショートカット, 通知の待ち時間などの使い方は [ML-Mobile の操作ガイド](https://github.com/victor-von-pooh/ML-Mobile/blob/main/docs/GUIDE.md) にある.
 
 待ち受けは Tailscale の IP だけになり, 家の Wi-Fi の他の端末からは届かない. QR コードを読んだスマホごとに別のトークンを作り, ML-Mobile はそれを暗号化して保存する. 起動し直すと全てのスマホのトークンが効かなくなるので, QR コードを読み直す.
 
