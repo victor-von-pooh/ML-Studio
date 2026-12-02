@@ -465,7 +465,7 @@ def mounted_api(client: TestClient, prefix: str) -> FastAPI:
     Parameters
     ----------
     client: TestClient
-        利用者 (client.app は ML-Studio のアプリ)
+        利用者 (client.app は ML-Studio の FastAPI アプリ)
     prefix: str
         経路の頭 (例 /api/model)
 
@@ -712,7 +712,7 @@ def wait_job(client: TestClient, job_id: str) -> dict[str, Any]:
 
 def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
     """
-    ML-Studio の下で ML-Dashboard の学習のジョブが別のプロセスで起動して終わる
+    ML-Studio に載せた ML-Dashboard の学習のジョブが別のプロセスで起動して終わる
     ことを確かめる関数
 
     ML-Dashboard の見本 (渦巻きの 2 クラスの分類) を写し, エポックを

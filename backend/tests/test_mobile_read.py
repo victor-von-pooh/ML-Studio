@@ -867,7 +867,7 @@ def test_shell_reads_real_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ML-Studio のアプリが段階の API を渡して, 本物の段階から読めることを確かめる関数
+    ML-Studio の FastAPI アプリが段階の API を渡して, 本物の段階から読めることを確かめる関数
 
     Parameters
     ----------

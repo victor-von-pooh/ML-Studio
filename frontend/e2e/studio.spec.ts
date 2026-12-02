@@ -928,7 +928,7 @@ test('場所を選んで書き出すと, 対話の中のボタンで次の段階
   await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
   await expect(exporting.getByRole('status')).toContainText('書き出しました')
-  // 書いた場所とファイルは「詳しく」の中 (ML-Studio の下では閉じている)
+  // 書いた場所とファイルは「詳しく」の中 (ML-Studio に載せたときは閉じている)
   await expect(exporting.getByText(projectDir, { exact: true })).toBeHidden()
   await exporting.getByText(/^詳しく/).click()
   await expect(exporting.getByText(projectDir, { exact: true })).toBeVisible()
