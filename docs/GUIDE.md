@@ -193,7 +193,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 
 ![実験の一覧から登録の対話. 選んだ問題の学習のプロジェクトの実験だけが並ぶ](images/guide/infer_register.png)
 
-![推論の結果. 結論と意思決定](images/infer.png)
+![推論の結果 (エポック数を増やして学習した実験). 要約で「当てになります」と判定され, 結論と意思決定が出る](images/infer.png)
 
 推論の細かい操作 (結論の決め方, 意思決定, 結果の比べ方) は, [ML-Provide の操作ガイド](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md)の「[2. 見本の推論パッケージを入れる](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#2-見本の推論パッケージを入れる)」(推論パッケージの登録の仕方) 「[3. 推論する](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#3-推論する)」「[4. 結果を見る](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#4-結果を見る)」「[6. 意思決定 (だから何をするか)](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#6-意思決定-だから何をするか)」を参照.
 
