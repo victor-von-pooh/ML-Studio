@@ -191,7 +191,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | 登録する | 段階の保存場所の外に既にあるもの (学習のプロジェクト, パッケージ) を段階の一覧に載せる. ファイルは作らない | 追加 (登録の意味で) |
 | 保存 | 今の中身を, 後で開き直すために残す (段階の保存場所か, 開いているファイルに書く). 学習のプロジェクトにモデルの定義を書くのも, モデルの作成・選定の段階で後で開き直すので保存と呼ぶ. ファイルに書けない誤りは「保存できません」と言う | 書き出す (同じ意味で) |
 | 書き出す | 他の段階か外で使う形のファイルを作る (学習のプロジェクト, データセット) | 保存 (同じ意味で) |
-| 反映する | 後の段階で決めた値を, 前の段階が作ったもの (問題の設定の `problem.yaml`, 推論パッケージの `inference.yaml` など) に入れる. 前の段階が作ったものは, 後の段階の結果に合わせて変わる | 書き戻す, 保存 (同じ意味で) |
+| 反映する | 後の段階で決めた値を, 前の段階が作ったもの (問題の設定の `problem.yaml`, 推論パッケージの `inference.yaml` など) に入れる. 反映した後は, 前の段階の画面でもその値が出る | 書き戻す, 保存 (同じ意味で) |
 | 上書き | 保存か書き出しの先に既にあるファイルの全体を, 新しい中身で替える. 確認の窓で聞く | 置き換え (ファイルについて) |
 | 書き換える | 既にあるファイルの中の一部 (config の項目, 問題の 1 つの答えなど) を直す. 他の所は残す | 上書き (一部を直すとき) |
 | 置き換える | 画面の上の書きかけの中身 (手順の並び, モデルの定義) を, 別の中身 (雛形, 作った手順) で替える. ファイルはまだ変えない | 上書き (画面の上の中身について) |
@@ -256,7 +256,7 @@ ML-Studio は, サーバーの側に自分の保存場所を持たない (スマ
 
 | ライブラリ | 版 | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `13b4975` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-Quest | `2541f4d` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
 | ML-EDA | `e5587e9` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
 | ML-ModelControl | `453c390` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference を通しても) |
 
