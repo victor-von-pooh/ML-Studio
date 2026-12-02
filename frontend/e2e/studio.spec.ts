@@ -5,6 +5,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
 import { exportAndGo, problemName } from './problems.ts'
+import { questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
@@ -1059,9 +1060,13 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
     .click()
   await page.getByRole('radio', { name: /^既製のモデルをそのまま/ }).check()
   await page.getByRole('radio', { name: /torchvision/ }).check()
-  await page.getByRole('textbox', { name: '既製のモデルの名前は何ですか' }).fill('resnet18')
-  await page.getByRole('textbox', { name: '重みの名前 (版) は何ですか' }).fill('IMAGENET1K_V1')
-  await page.getByRole('textbox', { name: '重みの名前 (版) は何ですか' }).blur()
+  await page
+    .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
+    .fill('resnet18')
+  await page
+    .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') })
+    .fill('IMAGENET1K_V1')
+  await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }).blur()
 
   const stages = page.getByRole('navigation', { name: '段階' })
   // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
