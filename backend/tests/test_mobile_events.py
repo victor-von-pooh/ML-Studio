@@ -154,6 +154,35 @@ def test_events_window_and_shape() -> None:
     assert [item["job"] for item in other["items"]] == ["j-a", "j-b", "j-now"]
 
 
+def test_events_finished_at_with_z() -> None:
+    """
+    末尾が Z の finished_at を, 時差の付いた時刻として since と now で
+    比べることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    client, _ = make_client(
+        [
+            # UTC の 00:29 は 09:29 なので since より前
+            done("j-before", "2026-11-01T00:29:00Z"),
+            # UTC の 00:45 は 09:45 なので since と now の間
+            done("j-inside", "2026-11-01T00:45:00Z"),
+            # UTC の 01:00:31 は 10:00:31 なので now より後
+            done("j-after", "2026-11-01T01:00:31Z"),
+        ]
+    )
+    body = client.get(
+        "/events", params={"since": "2026-11-01T09:30:00+09:00"}
+    ).json()
+    assert [item["job"] for item in body["items"]] == ["j-inside"]
+
+
 def test_events_no_duplicates_and_no_loss() -> None:
     """
     前の応答の now を次の since にして続けて呼ぶと同じジョブを 2 度返さず,
