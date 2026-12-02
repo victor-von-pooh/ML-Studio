@@ -8,7 +8,7 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 見本の「解約の引き止め」に手元の表を入れ, 行と列の数とデータの確認が出る"></td>
+    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 見本の「解約の引き止め」を開くと見本の表が入り, 行と列の数とデータの確認が出る"></td>
     <td width="50%"><img src="docs/images/data.png" alt="データの分析: ML-Studio で選んだ問題から始め, 表の概要と気付き (ID らしい列) が出る"></td>
   </tr>
   <tr>

@@ -432,7 +432,7 @@ class BumpTest(unittest.TestCase):
         self.assertIn("コミット済み 0 件", out)
         self.assertIn("add 済み (未コミット) の変更 1 件: ML-Quest", out)
         self.assertIn("add していない変更 2 件: docs/DESIGN.md, note.txt", out)
-        self.assertIn("(cd frontend && E2E_ACTION_TIMEOUT=10000 pnpm e2e)",
+        self.assertIn("(cd frontend && E2E_ACTION_TIMEOUT=30000 pnpm e2e)",
                       out)
         self.assertIn("\n     git add -- ML-Quest\n", out)
         self.assertIn("--body-file ", out)
@@ -440,7 +440,7 @@ class BumpTest(unittest.TestCase):
         self.assertTrue((self.work / "logs" / "pr-body.md").is_file())
         # e2e の待ちはスクリプトから渡す
         self.assertEqual(shell.envs[shell.calls.index(["pnpm", "e2e"])],
-                         {"E2E_ACTION_TIMEOUT": "10000"})
+                         {"E2E_ACTION_TIMEOUT": "30000"})
 
     def test_e2e_outside_home_stops_before_worktree(self) -> None:
         with mock.patch.object(bump, "HOME_PATH", re.compile("^/nowhere")):
