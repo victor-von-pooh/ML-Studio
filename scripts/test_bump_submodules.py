@@ -542,6 +542,24 @@ class BumpTest(unittest.TestCase):
         self.assertFalse(shell.called("git", "worktree", "remove"))
         self.assertFalse(shell.called("git", "branch", "-D"))
 
+    def test_dirty_tree_guides_its_own_branch_name(self) -> None:
+        make_tree(self.work / "tree")
+        shell = self.shell({
+            ("git", "rev-parse"): bump.Result(0, "abc\n"),
+            ("git", "worktree", "list"): bump.Result(
+                0, f"worktree {self.work / 'tree'}\n"
+                "branch refs/heads/bump-old-branch\n"
+            ),
+            ("git", "status"): bump.Result(0, "M  ML-Quest\n"),
+            ("git", "rev-list"): bump.Result(0, "0\n"),
+        })
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        message = str(caught.exception)
+        # 消すブランチは, 新しいブランチではなく, その作業ツリーのブランチ
+        self.assertIn("git branch -D bump-old-branch", message)
+        self.assertNotIn(f"git branch -D bump-ml-quest-{NEW[:7]}", message)
+
     def test_stale_clean_tree_is_removed(self) -> None:
         make_tree(self.work / "tree")
         shell = self.shell({

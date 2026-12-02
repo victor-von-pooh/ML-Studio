@@ -998,7 +998,7 @@ def prepare_tree(
     # 同じ場所の作業ツリーと, 同じブランチを持つ作業ツリー (別の場所でもよい)
     listed = worktrees(shell, repo)
     here = repo.resolve()
-    old = [path for path, name in listed
+    old = [(path, name) for path, name in listed
            if path != here and (path == tree or name == branch)]
     if tree.exists() and tree not in [path for path, _ in listed]:
         raise BumpError(
@@ -1008,19 +1008,21 @@ def prepare_tree(
         )
 
     # 消してよいか (未コミットの変更も, main に無いコミットも無いか)
-    for path in old:
+    for path, name in old:
         commits, staged, loose = tree_changes(shell, path)
         if commits or staged or loose:
+            # 消すブランチは, その作業ツリーのブランチ (新しいブランチとは限らない)
+            remove = f"git worktree remove --force {shlex.quote(str(path))}"
+            if name:
+                remove += f" && git branch -D {shlex.quote(name)}"
             raise BumpError(
                 f"前の回の作業ツリー {path} に消えてしまう物があります. "
-                "中身を確かめ, 要らなければ "
-                f"`git worktree remove --force {shlex.quote(str(path))} && "
-                f"git branch -D {branch}` (取り込む側のリポジトリで) を流して"
-                "からやり直してください. 続きをするなら, その作業ツリーで"
-                "直して手でコミットしてください\n"
+                f"中身を確かめ, 要らなければ `{remove}` (取り込む側の"
+                "リポジトリで) を流してからやり直してください. 続きを"
+                "するなら, その作業ツリーで直して手でコミットしてください\n"
                 + "\n".join(tree_state(shell, path))
             )
-    for path in old:
+    for path, _ in old:
         must(shell, ["git", "worktree", "remove", "--force", str(path)], repo)
     if exists and not old:
         count = shell.run(
