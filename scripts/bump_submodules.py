@@ -358,6 +358,33 @@ def lock_dir(tree: Path) -> Optional[Path]:
     return found
 
 
+def ci_extras(tree: Path) -> list[str]:
+    """
+    CI の uv sync に付いている --extra を読む関数
+
+    Parameters
+    ----------
+    tree: Path
+        リポジトリのルート
+
+    Returns
+    ----------
+    extras: list[str]
+        .github/workflows/ci.yml の uv sync の行にある extra の名前
+        (出てきた順. ファイルが無ければ空)
+    """
+    ci = tree / ".github" / "workflows" / "ci.yml"
+    extras: list[str] = []
+    if ci.is_file():
+        for line in ci.read_text(encoding="utf-8").splitlines():
+            if re.search(r"\buv sync\b", line):
+                for name in re.findall(r"--extra[ =]([\w.-]+)", line):
+                    if name not in extras:
+                        extras.append(name)
+
+    return extras
+
+
 def read_blob(shell: Shell, repo: Path, spec: str) -> Optional[str]:
     """
     origin/main のファイルの中身を読む関数
@@ -694,8 +721,14 @@ def check_steps(tree: Path, e2e: bool) -> list[Step]:
     steps = []
     locked = lock_dir(tree)
     if locked is not None:
+        # CI と同じ extra を付ける (付けないと make check の依存が欠ける)
+        extras = [
+            option
+            for name in ci_extras(tree)
+            for option in ("--extra", name)
+        ]
         steps.append(Step(
-            "uv sync", ["uv", "sync", "--locked"],
+            "uv sync", ["uv", "sync", "--locked", *extras],
             str(locked.relative_to(tree))
         ))
     has_frontend = (tree / "frontend" / "package.json").is_file()
