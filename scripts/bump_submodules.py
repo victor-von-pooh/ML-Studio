@@ -9,6 +9,8 @@ docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準
 import argparse
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,7 +54,7 @@ E2E_ACTION_TIMEOUT_MS = 10_000
 HOME_PATH = re.compile(r"^/(?:Users|home)/(?!Shared(?:/|$))[^/]+(?:/|$)")
 
 # Playwright のログの, 落ちたテストの見出しと, 止まった操作と spec の行
-PLAYWRIGHT_FAILURE = re.compile(r"^\s*\d+\) (\[\w+\] › .+?)\s*$")
+PLAYWRIGHT_FAILURE = re.compile(r"^\s*\d+\) (\[\w+\] › .+?)[\s─]*$")
 PLAYWRIGHT_LOCATOR = re.compile(
     r"^\s*(?:Locator:|- waiting for)\s+(\S.*?)\s*$"
 )
@@ -64,7 +66,7 @@ PLAYWRIGHT_SPEC_LINE = re.compile(
 FAILED_TEST = [
     re.compile(r"^FAILED (\S+)"),
     re.compile(r"^\s*(?:FAIL|×)\s+(\S.*?)\s*$"),
-    re.compile(r"^\s*\d+\) (\[\w+\] › .+?)\s*$"),
+    re.compile(r"^\s*\d+\) (\[\w+\] › .+?)[\s─]*$"),
 ]
 
 
@@ -205,12 +207,15 @@ class Step:
         text: str
             作業ツリーのルートからの 1 行 (環境変数と移動を含む)
         """
-        text = " ".join(self.args)
+        text = shlex.join(self.args)
         if self.env:
-            pairs = " ".join(f"{k}={v}" for k, v in self.env.items())
+            pairs = " ".join(
+                f"{key}={shlex.quote(value)}"
+                for key, value in self.env.items()
+            )
             text = f"{pairs} {text}"
         if self.cwd != ".":
-            text = f"(cd {self.cwd} && {text})"
+            text = f"(cd {shlex.quote(self.cwd)} && {text})"
 
         return text
 
@@ -861,10 +866,11 @@ def tree_state(shell: Shell, tree: Path) -> list[str]:
 
 def next_steps(
     step: Step, rest: list[Step], changed_paths: list[str], title: str,
-    branch: str
+    branch: str, tree: Path, body_file: Path
 ) -> list[str]:
     """
-    止まったあとの手順 (直したら何を流すか) の行を作る関数
+    止まったあとの手順 (直したら何を流すか) の行を作る関数. コマンドの行は
+    そのまま貼って流せる形にし, 説明はコマンドの外の行に書く
 
     Parameters
     ----------
@@ -878,26 +884,71 @@ def next_steps(
         コミットと PR のタイトル
     branch: str
         作業ツリーのブランチ
+    tree: Path
+        作業ツリーのルート
+    body_file: Path
+        PR の本文を書き出したファイル
 
     Returns
     ----------
     lines: list[str]
         手順の説明 (1 行ずつ)
     """
-    lines = ["次の手順 (作業ツリーのルートで):",
-             f"  1. 直して, 落ちた検査を流し直す: {step.command()}"]
+    message = f"{title}\n\n{CO_AUTHOR}"
+    lines = [
+        "次の手順 (コマンドの行はそのまま貼って流せます):",
+        "  0. 作業ツリーへ移る",
+        f"     cd {shlex.quote(str(tree))}",
+        "  1. 直して, 落ちた検査を流し直す",
+        f"     {step.command()}",
+    ]
     if rest:
-        names = ", ".join(item.name for item in rest)
-        lines.append(f"  2. 通ったら, 残りの検査を流す: {names}")
-    lines.append(
-        f"  {3 if rest else 2}. 全て通ったら, 手でコミットして PR を作る: "
-        f"git add -- {' '.join(changed_paths)} (直したファイルも足す) && "
-        f"git commit -m '{title}' (末尾に空行と {CO_AUTHOR}) && "
-        f"git push -u origin {branch} && gh pr create --base {BRANCH} "
-        f"--head {branch}"
-    )
+        lines.append("  2. 通ったら, 残りの検査を流す")
+        lines.extend(f"     {item.command()}" for item in rest)
+    lines.extend([
+        f"  {3 if rest else 2}. 全て通ったら, 手でコミットして PR を作る "
+        "(直したファイルを足したいときは git add に足す. PR の本文は検査の"
+        "結果に合わせて直してよい)",
+        f"     git add -- {shlex.join(changed_paths)}",
+        f"     git commit -m {shlex.quote(message)}",
+        f"     git push -u origin {shlex.quote(branch)}",
+        f"     gh pr create --base {BRANCH} --head {shlex.quote(branch)} "
+        f"--title {shlex.quote(title)} "
+        f"--body-file {shlex.quote(str(body_file))}",
+    ])
 
     return lines
+
+
+def worktrees(shell: Shell, repo: Path) -> list[tuple[Path, str]]:
+    """
+    取り込む側の git の作業ツリーの一覧 (実パスとブランチ) を作る関数
+
+    Parameters
+    ----------
+    shell: Shell
+        コマンドを流すもの
+    repo: Path
+        取り込む側のリポジトリのルート
+
+    Returns
+    ----------
+    found: list[tuple[Path, str]]
+        実パスにそろえた作業ツリーの場所と, そのブランチ (無ければ空)
+    """
+    output = shell.run(["git", "worktree", "list", "--porcelain"], repo).output
+    found: list[tuple[Path, str]] = []
+    for block in output.split("\n\n"):
+        path, branch = None, ""
+        for line in block.splitlines():
+            if line.startswith("worktree "):
+                path = Path(line[len("worktree "):]).resolve()
+            elif line.startswith("branch refs/heads/"):
+                branch = line[len("branch refs/heads/"):]
+        if path is not None:
+            found.append((path, branch))
+
+    return found
 
 
 def prepare_tree(
@@ -922,6 +973,7 @@ def prepare_tree(
     ----------
     None
     """
+    tree = tree.resolve()
     shell.run(["git", "worktree", "prune"], repo)
     remote = shell.run(
         ["git", "ls-remote", "--exit-code", "--heads", "origin", branch], repo
@@ -933,32 +985,44 @@ def prepare_tree(
             f"`git push origin --delete {branch}` で消してからやり直して"
             "ください"
         )
+    if remote.code != 2:
+        raise BumpError(
+            f"origin のブランチを調べられませんでした (終了コード "
+            f"{remote.code}): {remote.output.strip()}"
+        )
     exists = shell.run(
         ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
         repo
     ).code == 0
 
+    # 同じ場所の作業ツリーと, 同じブランチを持つ作業ツリー (別の場所でもよい)
+    listed = worktrees(shell, repo)
+    here = repo.resolve()
+    old = [path for path, name in listed
+           if path != here and (path == tree or name == branch)]
+    if tree.exists() and tree not in [path for path, _ in listed]:
+        raise BumpError(
+            f"{tree} が残っていますが git の作業ツリーではありません. "
+            f"要らなければ `rm -rf {shlex.quote(str(tree))}` で消して"
+            "からやり直してください"
+        )
+
     # 消してよいか (未コミットの変更も, main に無いコミットも無いか)
-    if tree.exists():
-        listed = shell.run(["git", "worktree", "list", "--porcelain"], repo)
-        if f"worktree {tree}" not in listed.output.splitlines():
-            raise BumpError(
-                f"{tree} が残っていますが git の作業ツリーではありません. "
-                f"要らなければ `rm -rf {tree}` で消してからやり直してください"
-            )
-        commits, staged, loose = tree_changes(shell, tree)
+    for path in old:
+        commits, staged, loose = tree_changes(shell, path)
         if commits or staged or loose:
             raise BumpError(
-                f"前の回の作業ツリー {tree} に消えてしまう物があります. "
+                f"前の回の作業ツリー {path} に消えてしまう物があります. "
                 "中身を確かめ, 要らなければ "
-                f"`git worktree remove --force {tree} && "
+                f"`git worktree remove --force {shlex.quote(str(path))} && "
                 f"git branch -D {branch}` (取り込む側のリポジトリで) を流して"
                 "からやり直してください. 続きをするなら, その作業ツリーで"
                 "直して手でコミットしてください\n"
-                + "\n".join(tree_state(shell, tree))
+                + "\n".join(tree_state(shell, path))
             )
-        must(shell, ["git", "worktree", "remove", "--force", str(tree)], repo)
-    elif exists:
+    for path in old:
+        must(shell, ["git", "worktree", "remove", "--force", str(path)], repo)
+    if exists and not old:
         count = shell.run(
             ["git", "rev-list", "--count", f"origin/{BRANCH}..{branch}"], repo
         ).output.strip()
@@ -1075,29 +1139,31 @@ def bump(
                 f"uv は {UV_VERSION} が必要です (今は {uv.strip()})"
             )
 
-    # 作業ツリー (新しいブランチ) とログの場所
-    # e2e は CI と同じ形の場所 (ホームの下) で流す
+    # 作業ツリー (新しいブランチ) とログの場所. e2e は CI と同じ形の場所
+    # (ホームの下) で流す
     if workdir is None:
         base = Path(tempfile.mkdtemp(
             prefix="bump-", dir=Path.home() if e2e else None
         ))
     else:
         base = workdir
-    base.mkdir(parents=True, exist_ok=True)
-    if e2e and not HOME_PATH.match(str(base.resolve())):
+    base = base.resolve()
+    if e2e and not HOME_PATH.match(str(base)):
         raise BumpError(
-            f"e2e は作業ツリーがホームの下に"
-            f"ないと CI と同じ結果になりません (画面が場所を ~/ の短い形に"
-            f"しないため). --workdir にホームの下を指定するか, 省いてください"
-            f" (今は {base})"
+            "e2e は作業ツリーがホームの下にないと CI と同じ結果になりません"
+            " (画面が場所を ~/ の短い形にしないため). --workdir にホームの"
+            f"下を指定するか, 省いてください (今は {base})"
         )
+    base.mkdir(parents=True, exist_ok=True)
     tree = base / "tree"
     logs = base / "logs"
-    logs.mkdir(exist_ok=True)
     branch = "bump-" + "-".join(
         sorted({target.name.lower() for target in moving})
     ) + f"-{moving[0].new[:7]}"
     prepare_tree(shell, repo, tree, branch)
+    # ログは回ごとに作り直す (前の回の落ちたテストを出さないため)
+    shutil.rmtree(logs, ignore_errors=True)
+    logs.mkdir()
     must(shell, ["git", "worktree", "add", "-b", branch, str(tree),
                  f"origin/{BRANCH}"], repo)
 
@@ -1207,8 +1273,14 @@ def apply(
             print(f"作業ツリー: {tree} (ブランチ {branch})")
             for line in tree_state(shell, tree):
                 print(line)
+            body_file = logs / "pr-body.md"
+            body_file.write_text(
+                pr_body(moving, [item.name for item in steps], lock_changed,
+                        table_changed), encoding="utf-8"
+            )
             for line in next_steps(
-                step, steps[index + 1:], changed_paths, title, branch
+                step, steps[index + 1:], changed_paths, title, branch,
+                tree, body_file
             ):
                 print(line)
             return 1
