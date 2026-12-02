@@ -13,6 +13,7 @@ import {
   placeTrainingPython,
   openLaunchDetails,
 } from './problems.ts'
+import { decisionLabel, questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -160,10 +161,12 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: '入れたデータから読む' }).click()
-  await expect(page.getByRole('textbox', { name: '使えるデータの列はどれですか' })).toHaveValue(
-    'member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned',
-  )
-  const targetColumn = page.getByRole('combobox', { name: '目的変数はどれですか' })
+  await expect(
+    page.getByRole('textbox', { name: questionTitle('information.columns') }),
+  ).toHaveValue('member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned')
+  const targetColumn = page.getByRole('combobox', {
+    name: questionTitle('ml.parts.0.target.column'),
+  })
   await expect(targetColumn).toHaveValue('churned')
   await targetColumn.selectOption('')
   await expect(targetColumn).toHaveValue('')
@@ -172,7 +175,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     sectionAnswers.getByRole('button', { name: 'churned (答えた)', exact: true }),
   ).toBeVisible()
   await expect(targetColumn).toHaveValue('churned')
-  const positive = page.getByRole('textbox', { name: '当たりのクラスはどれですか' })
+  const positive = page.getByRole('textbox', { name: questionTitle('ml.parts.0.positive') })
   await expect(positive).toHaveValue('yes')
   await positive.fill('')
   await positive.blur()
@@ -646,7 +649,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^1\b/ })
     .click()
-  const pain = page.getByRole('textbox', { name: '何に困っていますか' })
+  const pain = page.getByRole('textbox', { name: questionTitle('issue.pain') })
   await pain.fill('会員が減っている (言い換え)')
   await pain.blur()
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
@@ -687,7 +690,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 意思決定の欄 (型の選びと保存のボタンを囲む要素)
   const decision = page.locator('[id="q-action.decision"]')
   await sections.getByRole('button', { name: /^7\b/ }).click()
-  await decision.selectOption({ label: '意思決定しない (人が予測を見て決める)' })
+  await decision.selectOption({ label: decisionLabel('none') })
   await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
   await expect(
     page.getByRole('region', { name: '確認' }).getByText('意思決定が「しない」です', {
