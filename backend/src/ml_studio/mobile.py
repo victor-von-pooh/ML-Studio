@@ -91,6 +91,10 @@ MAX_SOURCES = 1024
 # 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
+# 結果の元になったジョブの識別子の形 (学習・評価の段階がジョブに付ける
+# 12 桁の 16 進数. 9 の節の R24)
+RESULT_JOB = re.compile(r"[0-9a-f]{12}")
+
 # 段階の鍵ごとの名前 (502 の文に使う)
 STAGE_NAMES = {
     "problem": "問題の設定",
@@ -1352,6 +1356,27 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
     return picked
 
 
+def pick_result_job(job: Any) -> Optional[str]:
+    """
+    結果の元になったジョブの識別子を, 形だけ確認して返す関数
+
+    Parameters
+    ----------
+    job: Any
+        推論の段階の結果の job
+
+    Returns
+    ----------
+    picked: Optional[str]
+        12 桁の 16 進数の文字列ならその値, 他 (無い, 文字列でない, 形が
+        合わない) は None (段階が別の値を返しても写さないため)
+    """
+    if isinstance(job, str) and RESULT_JOB.fullmatch(job) is not None:
+        return job
+
+    return None
+
+
 def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     """
     推論パッケージが問題のものかを調べる関数 (11 の節の「問題の推論パッケージ」)
@@ -2459,8 +2484,8 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (id, bundle, kind, created_at, brief, experiment_verdict) と,
-            上限で切ったかを表す truncated
+            items (id, bundle, kind, created_at, brief, experiment_verdict,
+            job) と, 上限で切ったかを表す truncated
         """
         check_identifier(problem, "問題")
         bundles = await read_bundles(problem)
@@ -2492,6 +2517,7 @@ def create_mobile_api(
                 "experiment_verdict": pick_experiment_verdict(
                     result.get("experiment_verdict")
                 ),
+                "job": pick_result_job(result.get("job")),
             }
             for bundle, body in zip(bundles, bodies, strict=True)
             if not isinstance(body, StageError)
