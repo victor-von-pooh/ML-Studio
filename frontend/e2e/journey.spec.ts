@@ -436,7 +436,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
   await expect(nextBar).not.toContainText('全ての段階が済みました')
 
-  // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録した推論パッケージが出る. ML-Studio の欄で
+  // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録したパッケージが出る. ML-Studio の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
   // ML-Studio の欄を替えても推論の段階に留まる
   await goStage(page, '推論', /\/infer(\?.*)?$/)
