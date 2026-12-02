@@ -70,17 +70,6 @@
 - 終わりの条件: 5 つの段階の画面が 3 段に分かれ, ML-Studio で見本を課題から推論まで ① の操作だけで通せることを e2e が確かめる.
 - つながり: 段 4 の後
 
-### studio-e2e のために, 学習の警告と赤の判定のサンプルを作れるようにする
-- 何を: ML-Mobile の CI (studio-e2e) が, 本物の ML-Studio に次の 2 つを用意できるようにする. 置き場所は, `ml_studio.samples` と `POST /api/samples` の近くか, e2e 専用のスクリプトかを実装のときに決める. 既存のサンプルの問題と `make samples` は変えない
-    - 学習の警告 (`warning`) が `loss_not_finite` になるジョブと, `loss_stalled` になるジョブ. 警告は `running` のジョブだけに付く. そのため, 数エポック分の損失を出したあと, しばらく動き続ける学習のスクリプトを, ML-Dashboard の API で起動する. `loss_stalled` には, 11 エポック以上の `valid/loss` を記録する必要がある
-    - 赤の判定の結果. 単純な答えを明らかに下回った実験から作った推論のパッケージと, その推論の結果
-    - 実装の前に決めること 1: プロジェクトの登録と, 問題との紐付け
-    - 実装の前に決めること 2: 損失のログの形式 (ML-Found のロガーを使うか)
-    - 実装の前に決めること 3: 赤の判定にする方法 (本物の小さな学習を, わざと悪い設定で使う案)
-- なぜ: ML-Mobile の studio-e2e には, この 2 つのサンプルが無い. そのため, 警告の行と通知, 赤の判定で結論を隠す動きを, 本物の ML-Studio で確認できていない
-- 終わりの条件: 本物の ML-Studio で, `GET /problems/{problem}/training` の `warning` が `loss_not_finite` と `loss_stalled` になることを, テストで確かめる. `GET /problems/{problem}/results` の `experiment_verdict.level` が `bad` の結果ができることも確かめる. ML-Dashboard か ML-Provide の変更が要るときは, 9 の節に要求 (R24) を足す
-- つながり: ML-Mobile の TODO.md の「学習の警告を本物の ML-Studio で確認する」と「studio-e2e に結果と赤の判定を追加する」が待っている
-
 ## 条件待ち
 
 ### Linux の ML-Studio で torchaudio の部品を使えるようにする
