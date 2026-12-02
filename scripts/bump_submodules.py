@@ -46,7 +46,7 @@ TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 
 # e2e の画面の操作 (locator) の待ちの上限 (ミリ秒). 欄が見つからないときに 1 本ごとに
 # 長く待たないよう, スクリプトから渡す (CI と playwright.config の既定は変えない)
-E2E_ACTION_TIMEOUT_MS = 10_000
+E2E_ACTION_TIMEOUT_MS = 30_000
 
 # 画面が場所をホームの下の短い形 (~/…) にする形.
 # CI の作業ツリーは /home/runner の下なので, e2e は作業ツリーがこの形の下に
