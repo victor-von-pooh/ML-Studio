@@ -233,7 +233,7 @@ def watch_enter(stream: TextIO, reissue: Callable[[], None]) -> None:
 
 def main() -> None:
     """
-    殻を起動する関数
+    ML-Studio を起動する関数
 
     Parameters
     ----------

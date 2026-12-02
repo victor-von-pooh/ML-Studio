@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 殻の通しのテスト (Playwright) 用に, 作業用の置き場で殻を起動する.
+# ML-Studio の通しのテスト (Playwright) 用に, 作業用の置き場で ML-Studio を起動する.
 # 画面は pnpm build で作っておく
 set -euo pipefail
 

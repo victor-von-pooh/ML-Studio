@@ -33,7 +33,7 @@ interface Waiter {
   done: (items: ProjectItem[] | null) => void
 }
 
-/** 一覧の応答から識別子と名前だけを取り出す (殻は問題の設定の形を読まない) */
+/** 一覧の応答から識別子と名前だけを取り出す (ML-Studio は問題の設定の形を読まない) */
 function toItems(body: unknown): ProjectItem[] {
   if (!Array.isArray(body)) return []
   return body.flatMap((row: unknown) => {
@@ -101,11 +101,11 @@ export function useProjects(): Projects {
 }
 
 /**
- * 殻で選んだ問題 (URL の検索の引数が持つ) と, 選びを替える関数
+ * ML-Studio で選んだ問題 (URL の検索の引数が持つ) と, 選びを替える関数
  *
  * 欄で選んだときは履歴を増やして段階の頭を開く. 部品の `onProjectChange` で受けた値は一覧に
  * あるか null のときだけ採り, 履歴を置き換えて段階の中の経路を残す. 一覧に無いときは一覧を
- * 読み直し, 読み直しても無ければ選びを替えない (殻の project は替わらず, 部品には知らせが届かない)
+ * 読み直し, 読み直しても無ければ選びを替えない (ML-Studio の project は替わらず, 部品には知らせが届かない)
  *
  * @param projects - 問題の一覧
  * @param project - URL の検索の引数で選んだ問題

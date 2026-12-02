@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    // 殻と段階のアプリの画面で React を 1 つだけ読む (2 つ読むとフックが動かない)
+    // ML-Studio と段階のアプリの画面で React を 1 つだけ読む (2 つ読むとフックが動かない)
     dedupe: ['react', 'react-dom'],
   },
   server: {

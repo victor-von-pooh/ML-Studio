@@ -12,7 +12,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export const STAGE_SHOWN = { timeout: 20_000 }
 
 /**
- * 識別子の問題の名前を問題の設定の段階の API から読む. 殻の置き場は起動のときに 1 度だけ消すので,
+ * 識別子の問題の名前を問題の設定の段階の API から読む. ML-Studio の置き場は起動のときに 1 度だけ消すので,
  * やり直しや先に流れたテストが同じ見本を開いていると, 見本の名前に「 (2)」などが付く. 名前を
  * 決め打ちにせず, 開いた問題の名前で確かめるために使う
  */

@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* 段階のアプリの画面のソースも Tailwind の探す先に加える (殻の外の submodule にあるため) */
+/* 段階のアプリの画面のソースも Tailwind の探す先に加える (ML-Studio の外の submodule にあるため) */
 @source '../../ML-Pathfinder/frontend/src';
 @source '../../ML-Fathom/frontend/src';
 @source '../../ML-CreateArchitecture/frontend/src';

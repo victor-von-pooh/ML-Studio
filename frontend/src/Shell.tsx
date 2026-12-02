@@ -28,8 +28,8 @@ import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
 
-/** 殻が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
-// onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, 殻の型にアプリ側と
+/** ML-Studio が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
+// onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
 // 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
 type ShellStageProps = StageAppProps & {
   onProgressChange?: () => void
@@ -65,7 +65,7 @@ function StageLoading() {
 
 /**
  * 段階の画面の誤りの境界. 段階の画面を読めないときと段階の部品が描く途中で例外を
- * 出したときに, 殻の帯を残して段階の場所に理由と再読み込みのボタンを出す
+ * 出したときに, ML-Studio の帯を残して段階の場所に理由と再読み込みのボタンを出す
  */
 class StageBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -169,7 +169,7 @@ function StageNav({
   useEffect(() => {
     current.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
   }, [stage])
-  // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ殻が移る
+  // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
   const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return
@@ -277,7 +277,7 @@ function NextStepBar({
       </span>
       <p data-testid="next-step-detail" className="min-w-0 flex-1 text-ink">
         {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
-            (殻の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
+            (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
         {target !== null && here && !step.opens && (
           <span data-testid="next-step-here" className="mr-2 font-medium">
             この画面で: {step.label}
@@ -307,7 +307,7 @@ function NextStepBar({
 }
 
 /**
- * 殻の画面. 上に共通の帯 (名前, 問題の欄, 段階の並び, 明暗の切り替え),
+ * ML-Studio の画面. 上に共通の帯 (名前, 問題の欄, 段階の並び, 明暗の切り替え),
  * その下に経路の頭で選んだ段階の根の部品を置く
  */
 export function Shell() {
@@ -335,7 +335,7 @@ export function Shell() {
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
   const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
   const next = nextStageOf(progress)
-  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は殻の帯だけが使うため)
+  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio の帯だけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const step = listed ? nextStepOf(progress) : null
   const nextStage = nextRequiredStage(progress, location.stage)

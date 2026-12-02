@@ -1,5 +1,5 @@
 """
-殻の木の中の共通のライブラリが, 決めた版にそろっているかを確かめる
+ML-Studio の木の中の共通のライブラリが, 決めた版にそろっているかを確かめる
 スクリプト
 
 docs/DESIGN.md の「共通のライブラリの版」の表を読み, submodule の中の
@@ -211,7 +211,7 @@ def lock_versions(
         段階のアプリのディレクトリ (backend/pyproject.toml と
         backend/uv.lock を持つ)
     root: Path
-        殻のリポジトリの根 (崩れの場所の基準)
+        ML-Studio のリポジトリの根 (崩れの場所の基準)
 
     Returns
     ----------
@@ -277,7 +277,7 @@ def version_errors(root: Path) -> list[str]:
     decided = {name.lower(): version for name, version in versions.items()}
 
     # 全ての submodule の印と, 段階のアプリの中のライブラリの版の確かめ
-    # (殻の直下の段階のアプリの版は殻が選ぶので, 表と比べない)
+    # (ML-Studio の直下の段階のアプリの版は ML-Studio が選ぶので, 表と比べない)
     seen: set[str] = set()
     statuses = submodule_versions(root)
     for flag, path, commit in statuses:
@@ -293,7 +293,7 @@ def version_errors(root: Path) -> list[str]:
                 f"{path}: {commit[:7]} (表の版は {decided[name]})"
             )
 
-    # 殻の直下の段階のアプリが git の依存で直に持つライブラリの lock の版
+    # ML-Studio の直下の段階のアプリが git の依存で直に持つライブラリの lock の版
     apps = [
         path for flag, path, _ in statuses
         if "/" not in path and flag not in FLAG_ERRORS

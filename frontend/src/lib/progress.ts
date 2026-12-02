@@ -15,7 +15,7 @@ export interface StageNext {
   path: string | null
 }
 
-/** 段階の進み (各アプリの `GET /progress` の応答から殻が読む分) */
+/** 段階の進み (各アプリの `GET /progress` の応答から ML-Studio が読む分) */
 export interface StageProgress {
   state: ProgressState
   /** 状態の短い文 */
@@ -107,7 +107,7 @@ export function isWaiting(progress: ProgressMap, key: StageKey): boolean {
   return back !== null && UNFINISHED.includes(back.state)
 }
 
-/** 殻の帯の下に出す次の 1 手 */
+/** ML-Studio の帯の下に出す次の 1 手 */
 export interface NextStep {
   /** 行き先の段階 (全ての段階が済んで次の操作が無いときは null) */
   stage: StageKey | null
@@ -119,7 +119,7 @@ export interface NextStep {
   path: string | null
   /** 段階の並びで「次にする段階」として目立たせるか (未着手, 古い, 前提が不足から選んだとき) */
   marked: boolean
-  /** ボタンの文が段階を開くだけの殻の既定か (段階の `next` の文なら false) */
+  /** ボタンの文が段階を開くだけの ML-Studio の既定か (段階の `next` の文なら false) */
   opens: boolean
 }
 
@@ -178,7 +178,7 @@ const fromNext = (
 })
 
 /**
- * 次の 1 手 (docs/DESIGN.md 9 の節の R13 の殻の使い方)
+ * 次の 1 手 (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
  *
  * 段階の並びの順に見て, 最初の未着手, 古い, 前提が不足の段階を採る (前提が不足で戻る段階が
  * あれば戻る段階). その段階の `next` を出し, 無ければ「<段階の名前>を開く」と状態の短い文.
@@ -270,7 +270,7 @@ export function nextRequiredStage(progress: ProgressMap, stage: StageKey): Stage
  * 選んだ問題の 5 つの段階の進みを読む
  *
  * 問題を選んだとき (`project` が替わったとき) と `visit` が替わったとき (段階を移ったとき),
- * 返す `reload` を呼んだとき (部品の `onProgressChange`) に読み直す. 殻は返った状態を
+ * 返す `reload` を呼んだとき (部品の `onProgressChange`) に読み直す. ML-Studio は返った状態を
  * そのまま使い, 古さを判定しない
  *
  * @param project - 進みを読む問題 (null は読まない)
