@@ -71,7 +71,7 @@ export async function proceedToStage(scope: Page | Locator, stage: string) {
 
 /**
  * 登録のボタンを押す. 「承知の上で登録する」なら, 先にその行に赤の判定の見出しが出ていることを
- * 確かめる. 返すのは登録する一式の名前 (ボタンの名前から「を登録」などを除いた物)
+ * 確かめる. 返すのは登録する推論パッケージの名前 (ボタンの名前から「を登録」などを除いた物)
  */
 export async function register(dialog: Locator, button: Locator): Promise<string> {
   await expect(button).toBeVisible(STAGE_SHOWN)
@@ -124,7 +124,7 @@ export async function reachBundle(
 }
 
 /**
- * 推論の結果の画面で結論を出す. 判定が赤の実験から作った一式の結果は, 結論の代わりに「結論は
+ * 推論の結果の画面で結論を出す. 判定が赤の実験から作った推論パッケージの結果は, 結論の代わりに「結論は
  * まだ出していません」の札に判定と「承知の上で結論を見る」を出す. 判定の中身に頼らないよう,
  * 結果の画面 (見出しの CSV) が出た後にその札があれば, 札の赤の判定の見出しを確かめてから押す
  */
