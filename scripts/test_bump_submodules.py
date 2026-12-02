@@ -204,11 +204,16 @@ class TargetTest(unittest.TestCase):
             "steps:\n"
             "  - run: uv sync --locked --python 3.13 --extra problem\n"
             "  - run: uv sync --locked --extra problem --extra=gpu\n"
-            "  - run: echo --extra other\n",
+            "  - run: echo --extra other\n"
+            "  - run: echo \"uv sync --extra quoted\"\n"
+            "  # uv sync --extra commented\n"
+            "  - run: uv run a && uv sync --extra chained\n",
             encoding="utf-8",
         )
         self.assertEqual(bump.ci_extras(self.repo), ["problem", "gpu"])
-        (self.repo / "uv.lock").write_text("", encoding="utf-8")
+        # uv.lock が backend にあっても, ci.yml はルートから読む
+        (self.repo / "backend").mkdir(exist_ok=True)
+        (self.repo / "backend" / "uv.lock").write_text("", encoding="utf-8")
         steps = bump.check_steps(self.repo, False)
         sync = [step for step in steps if step.name == "uv sync"]
         self.assertEqual(
