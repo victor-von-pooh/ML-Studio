@@ -13,9 +13,14 @@ rm -rf "$WORK"
 mkdir -p "$WORK"
 cd ../../backend
 
+# 5 つの段階の置き場と見本のデータは全てホームの下に置く (画面は場所をホームの下だけ ~ にして出すので,
+# ホームの外に置くと e2e や撮った画面に全体のパスが出る). ホームは $WORK/home
+HOME_DIR="$WORK/home"
+mkdir -p "$HOME_DIR"
+
 # 3 つの見本の手元のデータ (make samples と同じ作り方. 画像の分類の通しは shapes,
 # 効果を見積もるの通しは coupons の下の coupons.csv と coupons_trial.csv を使う)
-uv run python -m ml_studio.samples "$WORK"
+uv run python -m ml_studio.samples "$HOME_DIR/data"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う
@@ -24,10 +29,10 @@ UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
 UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR XDG_CONFIG_HOME
-mkdir -p "$WORK/home"
 
-HOME="$WORK/home" ML_STUDIO_HOME="$WORK/studio" ML_PATHFINDER_HOME="$WORK/pathfinder" ML_FATHOM_HOME="$WORK/fathom" \
-  ML_CREATEARCHITECTURE_HOME="$WORK/createarchitecture" ML_CREATEARCHITECTURE_MODULES= \
-  ML_DASHBOARD_HOME="$WORK/dashboard" \
-  ML_PROVIDE_HOME="$WORK/provide" ML_PROVIDE_UNITS= ML_PROVIDE_PROCEDURES= \
+HOME="$HOME_DIR" ML_STUDIO_HOME="$HOME_DIR/.ml-studio" ML_PATHFINDER_HOME="$HOME_DIR/.ml-pathfinder" \
+  ML_FATHOM_HOME="$HOME_DIR/.ml-fathom" \
+  ML_CREATEARCHITECTURE_HOME="$HOME_DIR/.ml-createarchitecture" ML_CREATEARCHITECTURE_MODULES= \
+  ML_DASHBOARD_HOME="$HOME_DIR/.ml-dashboard" \
+  ML_PROVIDE_HOME="$HOME_DIR/.ml-provide" ML_PROVIDE_UNITS= ML_PROVIDE_PROCEDURES= \
   ML_STUDIO_TOKEN=e2e-token exec uv run ml-studio --port "$PORT"

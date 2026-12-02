@@ -48,11 +48,6 @@ TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 # 長く待たないよう, スクリプトから渡す (CI と playwright.config の既定は変えない)
 E2E_ACTION_TIMEOUT_MS = 30_000
 
-# 画面が場所をホームの下の短い形 (~/…) にする形.
-# CI の作業ツリーは /home/runner の下なので, e2e は作業ツリーがこの形の下に
-# あるときだけ CI と同じ結果になる
-HOME_PATH = re.compile(r"^/(?:Users|home)/(?!Shared(?:/|$))[^/]+(?:/|$)")
-
 # Playwright のログの, 落ちたテストの見出しと, 止まった操作と spec の行
 PLAYWRIGHT_FAILURE = re.compile(r"^\s*\d+\) (\[\w+\] › .+?)[\s─]*$")
 PLAYWRIGHT_LOCATOR = re.compile(
@@ -1141,21 +1136,12 @@ def bump(
                 f"uv は {UV_VERSION} が必要です (今は {uv.strip()})"
             )
 
-    # 作業ツリー (新しいブランチ) とログの場所. e2e は CI と同じ形の場所
-    # (ホームの下) で流す
+    # 作業ツリー (新しいブランチ) とログの場所
     if workdir is None:
-        base = Path(tempfile.mkdtemp(
-            prefix="bump-", dir=Path.home() if e2e else None
-        ))
+        base = Path(tempfile.mkdtemp(prefix="bump-"))
     else:
         base = workdir
     base = base.resolve()
-    if e2e and not HOME_PATH.match(str(base)):
-        raise BumpError(
-            "e2e は作業ツリーがホームの下にないと CI と同じ結果になりません"
-            " (画面が場所を ~/ の短い形にしないため). --workdir にホームの"
-            f"下を指定するか, 省いてください (今は {base})"
-        )
     base.mkdir(parents=True, exist_ok=True)
     tree = base / "tree"
     logs = base / "logs"

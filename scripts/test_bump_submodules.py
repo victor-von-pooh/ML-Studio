@@ -5,7 +5,6 @@ discover -s scripts). git, gh, uv は偽の Shell に差し替える
 import contextlib
 import io
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -280,14 +279,6 @@ class FailureDetailsTest(unittest.TestCase):
             ),
         })
 
-    def test_home_path(self) -> None:
-        self.assertTrue(bump.HOME_PATH.match("/Users/me/work/tree"))
-        self.assertTrue(bump.HOME_PATH.match("/home/runner/work"))
-        self.assertTrue(bump.HOME_PATH.match("/Users/me"))
-        self.assertFalse(bump.HOME_PATH.match("/Users/Shared/x"))
-        self.assertFalse(bump.HOME_PATH.match("/home/Shared"))
-        self.assertFalse(bump.HOME_PATH.match("/private/tmp/x"))
-
 
 class RealGitWorktreeTest(unittest.TestCase):
     """
@@ -354,10 +345,6 @@ class BumpTest(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.repo = make_repo(self.base)
         self.work = self.base / "work"
-        # 一時の場所はホームの下ではないので, ホームの下の判定は既定で通す
-        patcher = mock.patch.object(bump, "HOME_PATH", re.compile(""))
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -441,15 +428,6 @@ class BumpTest(unittest.TestCase):
         # e2e の待ちはスクリプトから渡す
         self.assertEqual(shell.envs[shell.calls.index(["pnpm", "e2e"])],
                          {"E2E_ACTION_TIMEOUT": "30000"})
-
-    def test_e2e_outside_home_stops_before_worktree(self) -> None:
-        with mock.patch.object(bump, "HOME_PATH", re.compile("^/nowhere")):
-            shell = self.shell({})
-            with self.assertRaises(bump.BumpError) as caught:
-                run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work,
-                         e2e=True)
-        self.assertIn("ホームの下", str(caught.exception))
-        self.assertFalse(shell.called("git", "worktree", "add"))
 
     def test_ls_remote_error_stops(self) -> None:
         shell = self.shell({
