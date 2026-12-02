@@ -574,7 +574,8 @@ def test_photo_dir_link_refused(tmp_path: Path) -> None:
 
 def test_post_call_fixed(tmp_path: Path) -> None:
     """
-    表の POST が推論と中断の 2 本だけで, 他の POST は呼べないことを確かめる関数
+    表の POST が推論, 中断, やり直しの 3 本だけで, 他の POST は呼べない
+    ことを確認する関数
 
     Parameters
     ----------
@@ -589,6 +590,7 @@ def test_post_call_fixed(tmp_path: Path) -> None:
     assert [(call[0], call[2].pattern) for call in posts] == [
         ("infer", r"/bundles/[A-Za-z0-9_-]{1,128}/predict"),
         ("train", r"/jobs/[A-Za-z0-9_-]{1,128}/stop"),
+        ("train", r"/jobs/[A-Za-z0-9_-]{1,128}/rerun"),
     ]
     setup = PhotoSetup(tmp_path)
     assert setup.post(make_jpeg(10, 10)).status_code == 201
