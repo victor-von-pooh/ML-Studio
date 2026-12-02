@@ -2689,8 +2689,9 @@ def create_mobile_api(
         Raises
         ----------
         HTTPException
-            ジョブが無い (404), 前の設定で開始できない (400), 動いているか
-            準備中か処理中 (409), 段階が応答しない (502)
+            ジョブが無い (404), このジョブの設定で開始できない (400),
+            ジョブが終わっていないか学習の環境を準備中か, 同じジョブの
+            やり直しを処理中 (409), 段階が応答しない (502)
         """
         # 処理中の同じジョブは段階を呼ばずに断る
         check_identifier(job, "ジョブ")
@@ -2702,10 +2703,10 @@ def create_mobile_api(
             )
         silent = HTTPException(
             502,
-            "学習・評価の段階が応答しません. 開始している場合があります. "
-            "一覧を読み直してから, もう一度試してください"
+            "学習・評価の段階が応答しません. 一覧を読み直して, 学習が"
+            "始まっていなければ, もう一度試してください"
         )
-        # 段階の rerun を 1 回だけ呼び, エラーを ML-Studio の文に置き換え
+        # 段階の rerun を 1 回だけ呼び, 誤りを ML-Studio の文に替える
         rerunning.add(job)
         try:
             result = await stages.call(
@@ -2720,14 +2721,14 @@ def create_mobile_api(
             if error.status == 409:
                 raise HTTPException(
                     409,
-                    "学習が動いているか, 準備中です. 終わってから, もう一度"
-                    "試してください"
+                    "このジョブはまだ終わっていないか, 学習の環境を準備して"
+                    "います. 終わってから, もう一度試してください"
                 ) from error
             if error.status == 400:
                 raise HTTPException(
                     400,
-                    "前の設定では学習を開始できません. Mac の ML-Studio の"
-                    "画面で確認してください"
+                    "このジョブの設定では学習を開始できません. Mac の "
+                    "ML-Studio の画面で確認してください"
                 ) from error
             raise silent from error
         finally:

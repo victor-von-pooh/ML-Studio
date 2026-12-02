@@ -12,18 +12,21 @@ from ml_studio import mobile
 from ml_studio.mobile import create_mobile_api
 
 MISSING = "ジョブが見つかりません. 一覧を読み直してください"
-LIVE = "学習が動いているか, 準備中です. 終わってから, もう一度試してください"
+LIVE = (
+    "このジョブはまだ終わっていないか, 学習の環境を準備しています. "
+    "終わってから, もう一度試してください"
+)
 BUSY = (
     "このジョブのやり直しを処理中です. しばらく待ってから, "
     "一覧を読み直してください"
 )
 REFUSED = (
-    "前の設定では学習を開始できません. Mac の ML-Studio の画面で確認して"
-    "ください"
+    "このジョブの設定では学習を開始できません. Mac の ML-Studio の画面で"
+    "確認してください"
 )
 SILENT = (
-    "学習・評価の段階が応答しません. 開始している場合があります. "
-    "一覧を読み直してから, もう一度試してください"
+    "学習・評価の段階が応答しません. 一覧を読み直して, 学習が始まって"
+    "いなければ, もう一度試してください"
 )
 
 
@@ -67,7 +70,7 @@ def test_rerun_starts_job() -> None:
 )
 def test_rerun_stage_errors(status: int, code: int, detail: str) -> None:
     """
-    学習・評価の段階のエラーを ML-Studio が決めた文に置き換え, 段階の文を
+    学習・評価の段階の誤りを ML-Studio が決めた文に替え, 段階の文を
     載せないことを確認する関数
 
     Parameters
@@ -238,8 +241,8 @@ def test_shell_rerun(
 ) -> None:
     """
     ML-Studio の FastAPI アプリで, やり直しはスマホ用のトークンだけで届き,
-    違う Origin は 403, 本物の学習・評価の段階で無いジョブは 404 に
-    なることを確認する関数
+    違う Origin は 403, 本物の学習・評価の段階に無いジョブは 404 になる
+    ことを確認する関数
 
     Parameters
     ----------
