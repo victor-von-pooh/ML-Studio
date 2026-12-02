@@ -789,6 +789,13 @@ def test_results() -> None:
         call[2] for call in setup.calls if call[2] == "/results"
     ) == ["/results", "/results"]
 
+    # 段階の結果に job の項目が無い場合も null
+    state = make_state()
+    for result in state["results"]:
+        result.pop("job", None)
+    items = Setup(state).get(f"/problems/{PROBLEM}/results").json()["items"]
+    assert [item["job"] for item in items] == [None, None]
+
     # 段階が落ちた場合
     state = make_state()
     state["fail"] = ["infer"]
@@ -1140,8 +1147,8 @@ def test_brief_needs_four_values() -> None:
 
 def test_pick_result_job() -> None:
     """
-    結果の元になったジョブの識別子は, 12 桁の 16 進数だけを写すことを
-    確かめる関数
+    `pick_result_job` が 12 桁の 16 進数の文字列だけを写し, 他の値を None
+    にすることを確かめる関数
 
     Returns
     ----------
@@ -1158,6 +1165,9 @@ def test_pick_result_job() -> None:
         "abc123def4567",
         "abc123def45",
         "abc123def45\n",
+        " abc123def456",
+        "abc123def456 ",
+        "            ",
         "../x",
     ):
         assert pick_result_job(value) is None, value

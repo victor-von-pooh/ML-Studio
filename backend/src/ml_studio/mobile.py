@@ -91,8 +91,8 @@ MAX_SOURCES = 1024
 # 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
-# 結果の元になったジョブの識別子の形 (学習・評価の段階がジョブに付ける
-# 12 桁の 16 進数. 9 の節の R24)
+# 結果の job の形. 学習・評価の段階がジョブに付ける識別子と同じ 12 桁の
+# 16 進数 (9 の節の R24)
 RESULT_JOB = re.compile(r"[0-9a-f]{12}")
 
 # 段階の鍵ごとの名前 (502 の文に使う)
@@ -1358,18 +1358,19 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
 
 def pick_result_job(job: Any) -> Optional[str]:
     """
-    結果の元になったジョブの識別子を, 形だけ確認して返す関数
+    元の実験を作ったジョブの識別子を, 形だけ確認して返す関数
 
     Parameters
     ----------
     job: Any
-        推論の段階の結果の job
+        推論の段階が返す結果の job
 
     Returns
     ----------
     picked: Optional[str]
-        12 桁の 16 進数の文字列ならその値, 他 (無い, 文字列でない, 形が
-        合わない) は None (段階が別の値を返しても写さないため)
+        12 桁の 16 進数の文字列ならその値. それ以外 (値が無い, 文字列で
+        ない, 形が合わない) は None (段階が識別子の形でない値 (秘密の値を
+        含む) を返しても写さないため)
     """
     if isinstance(job, str) and RESULT_JOB.fullmatch(job) is not None:
         return job
