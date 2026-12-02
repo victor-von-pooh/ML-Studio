@@ -196,6 +196,31 @@ class TargetTest(unittest.TestCase):
         with self.assertRaises(bump.BumpError):
             bump.choose_targets(found, [], False)
 
+    def test_ci_extras(self) -> None:
+        workflows = self.repo / ".github" / "workflows"
+        self.assertEqual(bump.ci_extras(self.repo), [])
+        workflows.mkdir(parents=True, exist_ok=True)
+        (workflows / "ci.yml").write_text(
+            "steps:\n"
+            "  - run: uv sync --locked --python 3.13 --extra problem\n"
+            "  - run: uv sync --locked --extra problem --extra=gpu\n"
+            "  - run: echo --extra other\n"
+            "  - run: echo \"uv sync --extra quoted\"\n"
+            "  # uv sync --extra commented\n"
+            "  - run: uv run a && uv sync --extra chained\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(bump.ci_extras(self.repo), ["problem", "gpu"])
+        # uv.lock が backend にあっても, ci.yml はルートから読む
+        (self.repo / "backend").mkdir(exist_ok=True)
+        (self.repo / "backend" / "uv.lock").write_text("", encoding="utf-8")
+        steps = bump.check_steps(self.repo, False)
+        sync = [step for step in steps if step.name == "uv sync"]
+        self.assertEqual(
+            sync[0].args,
+            ["uv", "sync", "--locked", "--extra", "problem", "--extra", "gpu"],
+        )
+
     def test_title(self) -> None:
         def target(name: str) -> bump.Target:
             return bump.Target(name, "submodule", name, "", OLD, NEW)

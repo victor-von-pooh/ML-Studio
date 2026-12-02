@@ -358,6 +358,41 @@ def lock_dir(tree: Path) -> Optional[Path]:
     return found
 
 
+def ci_extras(tree: Path) -> list[str]:
+    """
+    CI で実行する uv sync に指定された extra の名前を読み取る関数
+
+    run の値が uv sync で始まる 1 行の `--extra 名前` だけを読む. コメント,
+    echo の引数, && の後ろ, 複数の行に分けた書き方, --all-extras と -E
+    は読まない
+
+    Parameters
+    ----------
+    tree: Path
+        リポジトリのルート
+
+    Returns
+    ----------
+    extras: list[str]
+        .github/workflows/ci.yml で uv sync を実行する行に書かれた extra
+        の名前 (出てきた順に重複を除いて並べる. ファイルが無ければ空の
+        リスト)
+    """
+    ci = tree / ".github" / "workflows" / "ci.yml"
+    extras: list[str] = []
+    if ci.is_file():
+        for line in ci.read_text(encoding="utf-8").splitlines():
+            # コメントを外し, run の値が uv sync で始まる行だけを見る
+            command = re.sub(r"\s#.*$", "", line).strip()
+            command = re.sub(r"^-?\s*run:\s*", "", command)
+            if re.match(r"uv sync\b", command):
+                for name in re.findall(r"--extra[ =]([\w.-]+)", command):
+                    if name not in extras:
+                        extras.append(name)
+
+    return extras
+
+
 def read_blob(shell: Shell, repo: Path, spec: str) -> Optional[str]:
     """
     origin/main のファイルの中身を読む関数
@@ -694,8 +729,15 @@ def check_steps(tree: Path, e2e: bool) -> list[Step]:
     steps = []
     locked = lock_dir(tree)
     if locked is not None:
+        # CI と同じ extra を付ける (付けないと, make check に必要な
+        # パッケージがインストールされない)
+        extras = [
+            option
+            for name in ci_extras(tree)
+            for option in ("--extra", name)
+        ]
         steps.append(Step(
-            "uv sync", ["uv", "sync", "--locked"],
+            "uv sync", ["uv", "sync", "--locked", *extras],
             str(locked.relative_to(tree))
         ))
     has_frontend = (tree / "frontend" / "package.json").is_file()
