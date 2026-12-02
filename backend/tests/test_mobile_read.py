@@ -14,6 +14,7 @@ from ml_studio.mobile import (
     STAGE_NAMES,
     StageClient,
     create_mobile_api,
+    pick_result_job,
 )
 
 # 段階の API の返す物に混ぜる, 外に出してはいけない値
@@ -348,6 +349,7 @@ def make_state() -> dict[str, Any]:
                     "chance": LEAK,
                     "split": LEAK,
                 },
+                "job": "abc123def456",
             },
             {
                 "id": "r-2",
@@ -355,6 +357,7 @@ def make_state() -> dict[str, Any]:
                 "bundle": "x",
                 "created_at": "2026-11-02T10:00:00+09:00",
                 "brief": None,
+                "job": LEAK,
             },
             {
                 "id": "r-3",
@@ -761,6 +764,7 @@ def test_results() -> None:
         "created_at": "2026-11-02T10:00:00+09:00",
         "brief": None,
         "experiment_verdict": {"level": None, "reason": None},
+        "job": None,
     }
     assert items[1] == {
         "id": "r-1",
@@ -777,12 +781,20 @@ def test_results() -> None:
             "level": "good",
             "reason": "比べる相手を上回りました",
         },
+        "job": "abc123def456",
     }
     assert response.json()["truncated"] is False
     assert LEAK not in response.text
     assert sorted(
         call[2] for call in setup.calls if call[2] == "/results"
     ) == ["/results", "/results"]
+
+    # 段階の結果に job の項目が無い場合も null
+    state = make_state()
+    for result in state["results"]:
+        result.pop("job", None)
+    items = Setup(state).get(f"/problems/{PROBLEM}/results").json()["items"]
+    assert [item["job"] for item in items] == [None, None]
 
     # 段階が落ちた場合
     state = make_state()
@@ -1131,6 +1143,34 @@ def test_brief_needs_four_values() -> None:
         items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
         assert items["items"][1]["id"] == "r-1"
         assert items["items"][1]["brief"] is None
+
+
+def test_pick_result_job() -> None:
+    """
+    `pick_result_job` が 12 桁の 16 進数の文字列だけを写し, 他の値を None
+    にすることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert pick_result_job("abc123def456") == "abc123def456"
+    for value in (
+        None,
+        12,
+        ["abc123def456"],
+        "",
+        LEAK,
+        "ABC123DEF456",
+        "abc123def4567",
+        "abc123def45",
+        "abc123def45\n",
+        " abc123def456",
+        "abc123def456 ",
+        "            ",
+        "../x",
+    ):
+        assert pick_result_job(value) is None, value
 
 
 def test_experiment_verdict_levels() -> None:
