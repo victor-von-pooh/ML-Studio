@@ -31,7 +31,7 @@ from ml_studio.samples import HOME_ENV
 
 LOGGER = logging.getLogger(__name__)
 
-# スマホ用の API の頭と, この API の版と, 殻が持つ API の版の並び
+# スマホ用の API の頭と, この API の版と, ML-Studio が持つ API の版の並び
 MOBILE_PREFIX = "/api/mobile/v1"
 API_VERSION = 1
 API_VERSIONS = [1]
@@ -211,7 +211,7 @@ def get_mobile_token(
     Parameters
     ----------
     token: str
-        殻の画面のトークン (同じ値を断るため)
+        ML-Studio の画面のトークン (同じ値を断るため)
     value: Optional[str] = None
         指定されたトークン, None の場合は環境変数かランダムに作成
 
@@ -224,13 +224,13 @@ def get_mobile_token(
     ----------
     ValueError
         決めた値が 24 字より短い, ASCII の表示できる文字 (空白を除く)
-        だけでない, 殻の画面のトークンと同じ場合
+        だけでない, ML-Studio の画面のトークンと同じ場合
     """
     given = value or os.environ.get(MOBILE_TOKEN_ENV)
     if not given:
         return None
 
-    # 決めた値の長さと文字と, 殻の画面のトークンとの重なり
+    # 決めた値の長さと文字と, ML-Studio の画面のトークンとの重なり
     if len(given) < MOBILE_TOKEN_MIN:
         raise ValueError(
             f"{MOBILE_TOKEN_ENV} が {len(given)} 字で短すぎます. "
@@ -243,7 +243,7 @@ def get_mobile_token(
         )
     if secrets.compare_digest(given.encode(), token.encode()):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} が殻の画面のトークンと同じです. "
+            f"{MOBILE_TOKEN_ENV} が ML-Studio の画面のトークンと同じです. "
             "別の値にしてください"
         )
     mobile_token = given
@@ -253,12 +253,12 @@ def get_mobile_token(
 
 def check_shell_token(token: str) -> None:
     """
-    --mobile の起動で殻の画面のトークンの長さを確かめる関数
+    --mobile の起動で ML-Studio の画面のトークンの長さを確かめる関数
 
     Parameters
     ----------
     token: str
-        殻の画面のトークン
+        ML-Studio の画面のトークン
 
     Returns
     ----------
@@ -379,7 +379,7 @@ def connect_uri(mobile_host: str, port: int, code: str) -> str:
     Returns
     ----------
     uri: str
-        mlstudio://connect?v=2&url=<殻の URL>&code=<接続コード>
+        mlstudio://connect?v=2&url=<ML-Studio の URL>&code=<接続コード>
         (値は URL の形に符号化)
     """
     query = urlencode(
@@ -846,7 +846,7 @@ class StageError(Exception):
         self.status = status
 
 
-# 殻が mount した段階の API を, 中から ASGI で呼んで集めるクラス
+# ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
 # (呼べるのは ALLOWED_CALLS の経路だけ. 網とポートは通らない)
 class StageClient:
     def __init__(
@@ -954,7 +954,7 @@ class StageClient:
         StageError
             get と同じ場合
         """
-        # 表に無い経路は呼ばない (殻の確かめを通らない呼び出しのため)
+        # 表に無い経路は呼ばない (ML-Studio の確かめを通らない呼び出しのため)
         allowed = any(
             key in (None, stage) and verb == method
             and pattern.fullmatch(path) is not None
@@ -1321,12 +1321,12 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
 
 def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     """
-    一式が問題の一式かを調べる関数 (11 の節の「問題の一式」)
+    推論パッケージが問題の推論パッケージかを調べる関数 (11 の節の「問題の推論パッケージ」)
 
     Parameters
     ----------
     bundle: dict[str, Any]
-        推論の段階の一式
+        推論の段階の推論パッケージ
     problem: str
         問題の識別子
 
@@ -1345,12 +1345,12 @@ def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
 
 def bundle_kind(bundle: dict[str, Any]) -> Optional[str]:
     """
-    一式の種類の符号 (image, ready など) を返す関数
+    推論パッケージの種類の符号 (image, ready など) を返す関数
 
     Parameters
     ----------
     bundle: dict[str, Any]
-        推論の段階の一式
+        推論の段階の推論パッケージ
 
     Returns
     ----------
@@ -1796,14 +1796,14 @@ def create_mobile_api(
     """
     スマホ用の版付きの API を作る関数
 
-    トークンの確かめは殻の check_token が行うので, ここでは持たない
+    トークンの確かめは ML-Studio の check_token が行うので, ここでは持たない
 
     Parameters
     ----------
     title: str
-        殻の名前
+        ML-Studio の名前
     version: str
-        殻の版
+        ML-Studio の版
     apis: Optional[Mapping[str, ASGIApp]] = None
         段階の鍵 (problem, data, model, train, infer) ごとの段階の API,
         None の場合は段階を呼ぶ経路が全て 502 になる
@@ -1834,7 +1834,7 @@ def create_mobile_api(
         """
         スマホ用の API の 404 を利用者向けの文で返す関数
 
-        経路が無いときは殻が決めた文にし, 経路の中で決めた固有の文
+        経路が無いときは ML-Studio が決めた文にし, 経路の中で決めた固有の文
         (ジョブが無いなど) はそのまま返す
 
         Parameters
@@ -1874,7 +1874,7 @@ def create_mobile_api(
         Returns
         ----------
         response: JSONResponse
-            殻が決めた文 (段階の名前だけを入れる) の 502
+            ML-Studio が決めた文 (段階の名前だけを入れる) の 502
         """
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
@@ -1896,7 +1896,7 @@ def create_mobile_api(
         value: str
             経路の識別子
         label: str
-            404 の文に入れる名前 (問題, ジョブ, 一式)
+            404 の文に入れる名前 (問題, ジョブ, 推論パッケージ)
 
         Returns
         ----------
@@ -1913,7 +1913,7 @@ def create_mobile_api(
             """
             接続コードを, そのスマホだけのトークンと交換する関数
 
-            トークン無しで呼べる唯一の経路 (殻の check_token が通す).
+            トークン無しで呼べる唯一の経路 (ML-Studio の check_token が通す).
             失敗は送り元ごとの失敗の回数に数え, 上限を超えたら 429
 
             Parameters
@@ -1977,7 +1977,7 @@ def create_mobile_api(
     @api.get("/info")
     def info() -> dict[str, Any]:
         """
-        殻の名前と版, API の版, Mac の名前, 今の時刻を返す関数
+        ML-Studio の名前と版, API の版, Mac の名前, 今の時刻を返す関数
 
         Parameters
         ----------
@@ -2363,7 +2363,7 @@ def create_mobile_api(
 
     async def read_bundles(problem: str) -> list[dict[str, Any]]:
         """
-        推論の段階の一式のうち, 問題の一式を返す関数
+        推論の段階の推論パッケージのうち, 問題の推論パッケージを返す関数
 
         Parameters
         ----------
@@ -2373,7 +2373,7 @@ def create_mobile_api(
         Returns
         ----------
         bundles: list[dict[str, Any]]
-            問題の一式 (識別子が形に合う物だけ)
+            問題の推論パッケージ (識別子が形に合う物だけ)
         """
         body = await stages.get("infer", "/bundles")
         bundles = [
@@ -2412,7 +2412,7 @@ def create_mobile_api(
                 except StageError as error:
                     return error
 
-        # 落ちた一式の結果だけを除く (全ての一式が落ちたときは 502)
+        # 落ちた推論パッケージの結果だけを除く (全ての推論パッケージが落ちたときは 502)
         bodies = await asyncio.gather(
             *(read_results(bundle) for bundle in bundles)
         )
@@ -2444,7 +2444,7 @@ def create_mobile_api(
     @api.get("/problems/{problem}/photo-bundles")
     async def get_photo_bundles(problem: str) -> dict[str, Any]:
         """
-        問題の一式のうち, 写真 1 枚を受け付ける一式を返す関数
+        問題の推論パッケージのうち, 写真 1 枚を受け付ける推論パッケージを返す関数
 
         Parameters
         ----------
@@ -2476,7 +2476,7 @@ def create_mobile_api(
         Parameters
         ----------
         bundle: str
-            一式の識別子
+            推論パッケージの識別子
         request: Request
             multipart/form-data (部分 photo)
 
@@ -2489,10 +2489,10 @@ def create_mobile_api(
         Raises
         ----------
         HTTPException
-            一式が無い (404), 写真を受け付けない一式か写真が読めない (400),
+            推論パッケージが無い (404), 写真を受け付けない推論パッケージか写真が読めない (400),
             大きすぎる (413), JPEG と PNG 以外 (415)
         """
-        check_identifier(bundle, "一式")
+        check_identifier(bundle, "推論パッケージ")
         if busy.locked():
             raise HTTPException(
                 429,
@@ -2511,7 +2511,7 @@ def create_mobile_api(
         Parameters
         ----------
         bundle: str
-            一式の識別子
+            推論パッケージの識別子
         request: Request
             multipart/form-data (部分 photo)
 
@@ -2541,23 +2541,23 @@ def create_mobile_api(
                 "もう一度送ってください"
             )
 
-        # 推論の前に一式を確かめる (写真を書かず, 段階も呼ばない)
+        # 推論の前に推論パッケージを確かめる (写真を書かず, 段階も呼ばない)
         found = [
             item for item in dicts(await stages.get("infer", "/bundles"))
             if item.get("id") == bundle
         ]
         if not found:
             raise HTTPException(
-                404, "一式が見つかりません. 一覧を読み直してください"
+                404, "推論パッケージが見つかりません. 一覧を読み直してください"
             )
         if found[0].get("accepts_photo") is not True:
             raise HTTPException(
                 400,
-                "この一式は写真を受け付けません. 写真を受け付ける一式を選んで"
+                "この推論パッケージは写真を受け付けません. 写真を受け付ける推論パッケージを選んで"
                 "ください"
             )
 
-        # 殻が決めた名前で書き, その場所だけを渡し, 終わったら消す
+        # ML-Studio が決めた名前で書き, その場所だけを渡し, 終わったら消す
         path = write_photo(photos, data, extension)
         try:
             try:
@@ -2570,7 +2570,7 @@ def create_mobile_api(
                     raise unreadable from error
                 if error.status == 404:
                     raise HTTPException(
-                        404, "一式が見つかりません. 一覧を読み直してください"
+                        404, "推論パッケージが見つかりません. 一覧を読み直してください"
                     ) from error
                 raise
         finally:
