@@ -1281,10 +1281,7 @@ def parse_time(value: Any) -> Optional[datetime]:
     if not isinstance(value, str):
         return None
     try:
-        # Python 3.10 は末尾の Z を読めないので +00:00 に置き換える
-        moment = datetime.fromisoformat(
-            value[:-1] + "+00:00" if value.endswith("Z") else value
-        )
+        moment = datetime.fromisoformat(value)
     except ValueError:
         return None
     if moment.tzinfo is None or moment.utcoffset() is None:

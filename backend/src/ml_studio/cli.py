@@ -93,7 +93,7 @@ def allowed_hosts(host: str, extra: list[str]) -> list[str]:
     return hosts
 
 
-def opener(platform: str) -> str | None:
+def opener(platform: str) -> Optional[str]:
     """
     URL を既定のブラウザで開くコマンドを選ぶ関数
 
@@ -104,7 +104,7 @@ def opener(platform: str) -> str | None:
 
     Returns
     ----------
-    command: str | None
+    command: Optional[str]
         macOS は open, Linux は xdg-open. 使えなければ None
     """
     name = (
