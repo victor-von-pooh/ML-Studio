@@ -195,7 +195,7 @@ async def check_origin(
         if urlsplit(origin).netloc != request.headers.get("host"):
             response: Response = JSONResponse(
                 {"detail": "別のサイトからの操作は受け付けません"},
-                status_code=403
+                status_code=403,
             )
             return response
 
@@ -247,7 +247,7 @@ async def check_token(
     if is_api_path(path) and not opening:
         given = [
             request.cookies.get(cookie_name(token), ""),
-            request.headers.get(TOKEN_HEADER, "")
+            request.headers.get(TOKEN_HEADER, ""),
         ]
         if not any(same_token(value, token) for value in given):
             response = JSONResponse(
@@ -255,7 +255,7 @@ async def check_token(
                     "detail": "起動したときに表示された URL "
                     f"({AUTH_PATH}?token=...) を開いてください"
                 },
-                status_code=401
+                status_code=401,
             )
             return response
 
@@ -328,7 +328,7 @@ def check_mobile_token(
                 "detail": "トークンが合いません. ML-Mobile で ML-Studio の QR コード"
                 "を読み直してください"
             },
-            status_code=401
+            status_code=401,
         )
         return refused
 
@@ -504,7 +504,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             f"{error.root} に利用者のファイルやフォルダかもしれない "
             f"{', '.join(error.found)} があるので, 見本のデータを作りません. "
             "不要であれば消すか, 環境変数 ML_STUDIO_HOME で別の場所を指定して"
-            "起動し直してください"
+            "起動し直してください",
         ) from error
     except OSError as error:
         # 理由を辿れるよう, ML-Studio の端末に例外ごと出す
@@ -514,7 +514,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             409,
             f"見本のデータを書けません ({error.strerror or error}{place}). "
             "保存先に書き込めるか確認するか, 環境変数 ML_STUDIO_HOME で別の場所を"
-            "指定して起動し直してください"
+            "指定して起動し直してください",
         ) from error
     result = {"path": None if path is None else str(path)}
 
@@ -596,9 +596,11 @@ def create_stage_apis() -> tuple[dict[str, FastAPI], Path]:
     # 自作の部品の登録簿は ML-CreateArchitecture と共有)
     infer_api = create_infer_api(problems_dir=problems_dir)
     apis = {
-        PROBLEM_PREFIX: problem_api, DATA_PREFIX: data_api,
-        MODEL_PREFIX: model_api, TRAIN_PREFIX: train_api,
-        INFER_PREFIX: infer_api
+        PROBLEM_PREFIX: problem_api,
+        DATA_PREFIX: data_api,
+        MODEL_PREFIX: model_api,
+        TRAIN_PREFIX: train_api,
+        INFER_PREFIX: infer_api,
     }
 
     return apis, problems_dir
@@ -627,19 +629,24 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
     app.state.static_dir = static_dir
     if (static_dir / "assets").is_dir():
         app.mount(
-            "/assets", StaticFiles(directory=static_dir / "assets"),
-            name="assets"
+            "/assets",
+            StaticFiles(directory=static_dir / "assets"),
+            name="assets",
         )
     app.add_api_route(
-        "/{path:path}", serve_index, methods=["GET", "HEAD"],
-        include_in_schema=False
+        "/{path:path}",
+        serve_index,
+        methods=["GET", "HEAD"],
+        include_in_schema=False,
     )
 
 
 def create_app(
-    token: Optional[str] = None, allowed_hosts: Optional[list[str]] = None,
-    static_dir: Optional[Path] = None, mobile_token: Optional[str] = None,
-    mobile: bool = False
+    token: Optional[str] = None,
+    allowed_hosts: Optional[list[str]] = None,
+    static_dir: Optional[Path] = None,
+    mobile_token: Optional[str] = None,
+    mobile: bool = False,
 ) -> FastAPI:
     """
     ML-Studio の FastAPI アプリを組み立てる関数
@@ -674,8 +681,11 @@ def create_app(
     """
     # ML-Studio の FastAPI アプリ (仕様の画面は閉じる)
     app = FastAPI(
-        title=TITLE, version=VERSION, docs_url=None, redoc_url=None,
-        openapi_url=None
+        title=TITLE,
+        version=VERSION,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     # トークンの無い呼び出し, 他のサイトからの書き込み,
@@ -685,7 +695,7 @@ def create_app(
         # 開発用のサーバーなど, トークンを渡さずに作った場合は開き方を表示
         print(
             f"ML-Studio のトークン: {AUTH_PATH}?token={app.state.token}",
-            flush=True
+            flush=True,
         )
     app.state.devices = None
     if mobile or mobile_token is not None:
@@ -693,9 +703,7 @@ def create_app(
             get_mobile_token(app.state.token, mobile_token)
         )
         app.state.limiter = FailureLimiter()
-        app.state.pairing = PairingCodes(
-            app.state.devices, app.state.limiter
-        )
+        app.state.pairing = PairingCodes(app.state.devices, app.state.limiter)
     app.middleware("http")(check_token)
     app.middleware("http")(check_origin)
     app.add_middleware(
@@ -716,42 +724,54 @@ def create_app(
     # 見本のデータを作って場所を返す経路 (問題の設定の段階の部品に渡す
     # prepareSampleData が呼ぶ)
     app.add_api_route(
-        SAMPLES_PATH, prepare_sample, methods=["POST"],
-        include_in_schema=False
+        SAMPLES_PATH, prepare_sample, methods=["POST"], include_in_schema=False
     )
 
     app.add_api_route(
-        MOBILE_STATE_PATH, mobile_enabled, methods=["GET"],
-        include_in_schema=False
+        MOBILE_STATE_PATH,
+        mobile_enabled,
+        methods=["GET"],
+        include_in_schema=False,
     )
 
     # スマホ用の API (--mobile の起動だけ. 合わない /api の経路より先に照合)
     if app.state.devices is not None:
         app.add_api_route(
-            DEVICES_PATH, list_devices, methods=["GET"],
-            include_in_schema=False
+            DEVICES_PATH,
+            list_devices,
+            methods=["GET"],
+            include_in_schema=False,
         )
         app.add_api_route(
-            DEVICES_PATH + "/{device_id}", detach_device, methods=["DELETE"],
-            include_in_schema=False
+            DEVICES_PATH + "/{device_id}",
+            detach_device,
+            methods=["DELETE"],
+            include_in_schema=False,
         )
         stage_apis = {
             prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
         }
         app.mount(
-            MOBILE_PREFIX, create_mobile_api(
+            MOBILE_PREFIX,
+            create_mobile_api(
                 TITLE, VERSION, stage_apis, pairing=app.state.pairing
-            )
+            ),
         )
 
     # どの段階にも合わない /api の下の経路
     app.add_api_route(
-        API_PREFIX, api_not_found, methods=API_METHODS,
-        response_model=None, include_in_schema=False
+        API_PREFIX,
+        api_not_found,
+        methods=API_METHODS,
+        response_model=None,
+        include_in_schema=False,
     )
     app.add_api_route(
-        API_PREFIX + "/{path:path}", api_not_found, methods=API_METHODS,
-        response_model=None, include_in_schema=False
+        API_PREFIX + "/{path:path}",
+        api_not_found,
+        methods=API_METHODS,
+        response_model=None,
+        include_in_schema=False,
     )
 
     # 画面の配信

@@ -19,7 +19,13 @@ MARKER = ".ml-studio-samples"
 
 # 効果を見積もるの記録の列
 COUPON_COLUMNS = [
-    "customer_id", "age", "visits", "region", "coupon", "used", "purchased"
+    "customer_id",
+    "age",
+    "visits",
+    "region",
+    "coupon",
+    "used",
+    "purchased",
 ]
 
 
@@ -145,7 +151,9 @@ def write_shapes(root: Path) -> None:
                 shape = (yy - cy) ** 2 + (xx - cx) ** 2 <= size**2
             else:
                 shape = (abs(yy - cy) <= size) & (abs(xx - cx) <= size)
-            image = np.where(shape, rng.integers(150, 250), rng.integers(0, 40))
+            image = np.where(
+                shape, rng.integers(150, 250), rng.integers(0, 40)
+            )
             write_png(root / kind / f"{index:02d}.png", image.astype(np.uint8))
 
 
@@ -184,11 +192,17 @@ def write_coupons(root: Path) -> None:
             writer = csv.writer(file)
             writer.writerow(COUPON_COLUMNS)
             for index in range(rows):
-                writer.writerow([
-                    f"C{seed}{index:05d}", int(age[index]), int(visits[index]),
-                    region[index], int(coupon[index]), int(used[index]),
-                    int(purchased[index])
-                ])
+                writer.writerow(
+                    [
+                        f"C{seed}{index:05d}",
+                        int(age[index]),
+                        int(visits[index]),
+                        region[index],
+                        int(coupon[index]),
+                        int(used[index]),
+                        int(purchased[index]),
+                    ]
+                )
 
 
 def clean_shapes(root: Path) -> None:
@@ -231,7 +245,8 @@ def write_shapes_again(root: Path) -> None:
 # 置き場に作る物の名前と, その物を作る関数 (作る順)
 NAMES = ("churn.csv", "shapes", "coupons")
 WRITERS: dict[str, Callable[[Path], None]] = {
-    "churn.csv": write_churn, "shapes": write_shapes_again,
+    "churn.csv": write_churn,
+    "shapes": write_shapes_again,
     "coupons": write_coupons,
 }
 
@@ -295,7 +310,8 @@ def claim(root: Path) -> None:
         raise SamplesError(root, found)
     root.mkdir(parents=True, exist_ok=True)
     (root / MARKER).write_text(
-        "make samples が作った保存場所 (中のファイルは作り直す)\n", encoding="utf-8"
+        "make samples が作った保存場所 (中のファイルは作り直す)\n",
+        encoding="utf-8",
     )
 
 
@@ -395,8 +411,9 @@ def main() -> None:
         raise SystemExit(1) from error
     print(f"見本のデータを作りました: {root}")
     labels = [
-        "解約の引き止め (表)", "図形の写真の仕分け (画像のフォルダ)",
-        "クーポンを配る相手 (効果の記録と推論用の記録のフォルダ)"
+        "解約の引き止め (表)",
+        "図形の写真の仕分け (画像のフォルダ)",
+        "クーポンを配る相手 (効果の記録と推論用の記録のフォルダ)",
     ]
     for label, path in zip(labels, paths, strict=True):
         print(f"  {label}: {path}")

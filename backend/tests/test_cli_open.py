@@ -17,9 +17,7 @@ def test_opener_by_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli.opener("darwin") is None
 
 
-def test_open_when_ready_runs_command(
-    monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_open_when_ready_runs_command(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 
     def popen(args: list[str], **kwargs: Any) -> None:
@@ -32,14 +30,14 @@ def test_open_when_ready_runs_command(
 
 
 def test_open_when_ready_without_command_does_nothing(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert not cli.open_when_ready("http://x/", lambda: True, "linux")
 
 
 def test_open_waits_for_own_server_not_for_a_busy_port(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 他のプロセスがポートを持っていても, 自分のサーバーが起動しなければ開かない
     calls: list[list[str]] = []
@@ -57,7 +55,7 @@ def test_open_waits_for_own_server_not_for_a_busy_port(
 
 
 def test_open_after_started_flag_turns_true(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[list[str]] = []
     states = iter([False, False, True])

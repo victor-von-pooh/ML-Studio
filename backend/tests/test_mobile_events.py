@@ -109,35 +109,39 @@ def test_events_window_and_shape() -> None:
     ----------
     None
     """
-    client, _ = make_client([
-        done("j-before", "2026-11-01T09:00:00+09:00"),
-        done("j-edge", "2026-11-01T09:30:00+09:00"),
-        done("j-b", "2026-11-01T09:50:00+09:00", state="failed"),
-        done("j-a", "2026-11-01T09:40:00+09:00", problem=None, state="x"),
-        done("j-now", "2026-11-01T10:00:29+09:00", state="stopped"),
-        done("j-after", "2026-11-01T10:00:31+09:00"),
-        make_job("j-running"),
-        make_job("j-finishing", state="finishing"),
-        done("bad.id", "2026-11-01T09:45:00+09:00"),
-        done("j-naive", "2026-11-01T09:45:00"),
-        done("j-junk", "あ"),
-    ])
+    client, _ = make_client(
+        [
+            done("j-before", "2026-11-01T09:00:00+09:00"),
+            done("j-edge", "2026-11-01T09:30:00+09:00"),
+            done("j-b", "2026-11-01T09:50:00+09:00", state="failed"),
+            done("j-a", "2026-11-01T09:40:00+09:00", problem=None, state="x"),
+            done("j-now", "2026-11-01T10:00:29+09:00", state="stopped"),
+            done("j-after", "2026-11-01T10:00:31+09:00"),
+            make_job("j-running"),
+            make_job("j-finishing", state="finishing"),
+            done("bad.id", "2026-11-01T09:45:00+09:00"),
+            done("j-naive", "2026-11-01T09:45:00"),
+            done("j-junk", "あ"),
+        ]
+    )
     response = client.get(
         "/events", params={"since": "2026-11-01T09:30:00+09:00"}
     )
     assert response.status_code == 200
     body = response.json()
     assert body["now"] == "2026-11-01T10:00:29+09:00"
-    assert [item["job"] for item in body["items"]] == [
-        "j-a", "j-b", "j-now"
-    ]
+    assert [item["job"] for item in body["items"]] == ["j-a", "j-b", "j-now"]
     assert body["items"][0] == {
-        "job": "j-a", "problem": None, "state": "x",
-        "finished_at": "2026-11-01T09:40:00+09:00"
+        "job": "j-a",
+        "problem": None,
+        "state": "x",
+        "finished_at": "2026-11-01T09:40:00+09:00",
     }
     assert body["items"][1]["problem"] == PROBLEM
     assert [item["state"] for item in body["items"]] == [
-        "x", "failed", "stopped"
+        "x",
+        "failed",
+        "stopped",
     ]
     for item in body["items"]:
         assert set(item) == {"job", "problem", "state", "finished_at"}
@@ -166,8 +170,7 @@ def test_events_no_duplicates_and_no_loss() -> None:
     """
     moment = {"now": NOW}
     client, state = make_client(
-        [done("j-1", "2026-11-01T10:00:10+09:00")],
-        clock=lambda: moment["now"]
+        [done("j-1", "2026-11-01T10:00:10+09:00")], clock=lambda: moment["now"]
     )
     first = client.get(
         "/events", params={"since": "2026-11-01T10:00:00+09:00"}
@@ -249,9 +252,7 @@ def stamping_job(
     job: dict[str, Any]
         ジョブの応答
     """
-    pending = make_job(
-        "j-1", state="completed", finished_at=None, **extra
-    )
+    pending = make_job("j-1", state="completed", finished_at=None, **extra)
     state["jobs"].append(pending)
 
     def stamp() -> None:
@@ -267,7 +268,7 @@ def stamping_job(
 
 
 def test_events_announces_job_first_seen_by_this_call(
-    waits: list[datetime]
+    waits: list[datetime],
 ) -> None:
     """
     終わってから誰も読み直していないジョブ (終了時刻は一覧を読み直した
@@ -304,7 +305,7 @@ def test_events_announces_job_first_seen_by_this_call(
 
 
 def test_events_job_stamped_after_now_goes_to_next_call(
-    waits: list[datetime]
+    waits: list[datetime],
 ) -> None:
     """
     now を取った後に終了時刻が付いたジョブ (境目の秒) を今の回では返さず,
@@ -344,7 +345,7 @@ def test_events_job_stamped_after_now_goes_to_next_call(
 
 
 def test_events_job_stamped_while_waiting_is_returned(
-    waits: list[datetime]
+    waits: list[datetime],
 ) -> None:
     """
     待っている間 (2 度目の読みまで) に今の秒の時刻が付いたジョブも,
@@ -383,9 +384,7 @@ def test_events_job_stamped_while_waiting_is_returned(
     assert second["items"] == []
 
 
-def test_events_no_wait_for_job_before_since(
-    waits: list[datetime]
-) -> None:
+def test_events_no_wait_for_job_before_since(waits: list[datetime]) -> None:
     """
     今の秒に付いていても since 以前のジョブ (返す見込みの無い物) では
     待たないことを確かめる関数
@@ -479,10 +478,18 @@ def test_events_reads_jobs_twice(waits: list[datetime]) -> None:
     assert reads["count"] == 2 and waits == []
 
 
-@pytest.mark.parametrize("since", [
-    None, "", "yesterday", "2026-11-01T10:00:00", "2026-11-01 10:00:00 09:00",
-    "2026-13-01T10:00:00+09:00", "1700000000"
-])
+@pytest.mark.parametrize(
+    "since",
+    [
+        None,
+        "",
+        "yesterday",
+        "2026-11-01T10:00:00",
+        "2026-11-01 10:00:00 09:00",
+        "2026-13-01T10:00:00+09:00",
+        "1700000000",
+    ],
+)
 def test_events_bad_since(since: Any) -> None:
     """
     since が無いか時差付きの ISO 8601 でなければ, 段階を呼ばずに 400 と

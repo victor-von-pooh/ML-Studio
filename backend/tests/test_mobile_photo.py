@@ -82,8 +82,11 @@ def make_jpeg(width: int, height: int, size: int = 0) -> bytes:
 # 写真の推論の TestClient と, 段階の呼ばれた記録と, 推論に渡った物
 class PhotoSetup:
     def __init__(
-        self, tmp_path: Path, top_classes: Any = "ok",
-        predict_status: int = 201, delay: float = 0.0
+        self,
+        tmp_path: Path,
+        top_classes: Any = "ok",
+        predict_status: int = 201,
+        delay: float = 0.0,
     ):
         self.photos = tmp_path / "photos"
         self.state = make_state()
@@ -99,23 +102,32 @@ class PhotoSetup:
             await asyncio.sleep(delay)
             self.bodies.append(body)
             place = Path(body["source"])
-            self.seen.append((
-                place.is_file(), stat.S_IMODE(place.stat().st_mode),
-                stat.S_IMODE(place.parent.stat().st_mode)
-            ))
+            self.seen.append(
+                (
+                    place.is_file(),
+                    stat.S_IMODE(place.stat().st_mode),
+                    stat.S_IMODE(place.parent.stat().st_mode),
+                )
+            )
             if predict_status != 201:
                 raise HTTPException(predict_status, LEAK)
             classes = (
-                [{"name": "cat", "probability": 0.9, "x": LEAK},
-                 {"name": "dog", "probability": 0.1}]
-                if top_classes == "ok" else top_classes
+                [
+                    {"name": "cat", "probability": 0.9, "x": LEAK},
+                    {"name": "dog", "probability": 0.1},
+                ]
+                if top_classes == "ok"
+                else top_classes
             )
             return {
-                "id": "r-9", "bundle": LEAK, "bundle_id": bundle,
-                "source": body["source"], "path": LEAK,
+                "id": "r-9",
+                "bundle": LEAK,
+                "bundle_id": bundle,
+                "source": body["source"],
+                "path": LEAK,
                 "created_at": "2026-11-01T10:00:00+09:00",
                 "sentences": ["猫と判断しました", "二つ目"],
-                "top_classes": classes
+                "top_classes": classes,
             }
 
         wrapped = {
@@ -127,8 +139,12 @@ class PhotoSetup:
         self.client = TestClient(self.api)
 
     def post(
-        self, data: Any, path: str = PHOTO, name: str = "photo",
-        filename: str = "x.jpg", mime: str = "image/jpeg"
+        self,
+        data: Any,
+        path: str = PHOTO,
+        name: str = "photo",
+        filename: str = "x.jpg",
+        mime: str = "image/jpeg",
     ) -> Any:
         """
         写真を multipart で送る関数
@@ -151,9 +167,7 @@ class PhotoSetup:
         response: Any
             応答
         """
-        response = self.client.post(
-            path, files={name: (filename, data, mime)}
-        )
+        response = self.client.post(path, files={name: (filename, data, mime)})
 
         return response
 
@@ -210,13 +224,14 @@ def test_photo_ok(tmp_path: Path) -> None:
     response = setup.post(make_jpeg(640, 480), filename="../../evil name.png")
     assert response.status_code == 201
     assert response.json() == {
-        "id": "r-9", "bundle": "写真の推論パッケージ",
+        "id": "r-9",
+        "bundle": "写真の推論パッケージ",
         "created_at": "2026-11-01T10:00:00+09:00",
         "classes": [
             {"name": "cat", "probability": 0.9},
-            {"name": "dog", "probability": 0.1}
+            {"name": "dog", "probability": 0.1},
         ],
-        "conclusion": "猫と判断しました"
+        "conclusion": "猫と判断しました",
     }
     assert LEAK not in response.text
     assert str(tmp_path) not in response.text
@@ -301,8 +316,9 @@ def test_photo_too_large_chunked(tmp_path: Path) -> None:
             yield b"x" * 65536
 
     response = setup.client.post(
-        PHOTO, content=chunks(),
-        headers={"content-type": "multipart/form-data; boundary=b"}
+        PHOTO,
+        content=chunks(),
+        headers={"content-type": "multipart/form-data; boundary=b"},
     )
     assert response.status_code == 413
     assert setup.calls == []
@@ -362,10 +378,14 @@ def test_photo_pixels(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "data", [
-        make_png(0, 5), make_jpeg(0, 5), b"\x89PNG\r\n\x1a\n",
-        b"\xff\xd8\xff\xe0\x00\x02", b"\xff\xd8\xff\xda\x00\x02\x00\x00"
-    ]
+    "data",
+    [
+        make_png(0, 5),
+        make_jpeg(0, 5),
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff\xe0\x00\x02",
+        b"\xff\xd8\xff\xda\x00\x02\x00\x00",
+    ],
 )
 def test_photo_size_unreadable(tmp_path: Path, data: bytes) -> None:
     """
@@ -411,8 +431,7 @@ def test_photo_bundle_checks(tmp_path: Path) -> None:
     response = setup.post(data, path="/bundles/b-2/photo")
     assert response.status_code == 400
     assert (
-        "この推論パッケージは写真を受け付けません"
-        in response.json()["detail"]
+        "この推論パッケージは写真を受け付けません" in response.json()["detail"]
     )
     response = setup.post(data, path="/bundles/a.b/photo")
     assert response.status_code == 404
@@ -495,8 +514,9 @@ def test_photo_bad_requests(tmp_path: Path) -> None:
     response = setup.client.post(PHOTO, content=b"")
     assert response.status_code == 400
     response = setup.client.post(
-        PHOTO, files={"photo": ("a.jpg", data, "image/jpeg")},
-        data={"source": "/etc/passwd"}
+        PHOTO,
+        files={"photo": ("a.jpg", data, "image/jpeg")},
+        data={"source": "/etc/passwd"},
     )
     assert response.status_code == 201
     assert len(setup.bodies) == 1
@@ -595,16 +615,16 @@ def test_post_call_fixed(tmp_path: Path) -> None:
     setup = PhotoSetup(tmp_path)
     assert setup.post(make_jpeg(10, 10)).status_code == 201
     methods = {(call[1], call[2]) for call in setup.calls}
-    assert methods == {
-        ("GET", "/bundles"), ("POST", "/bundles/b-1/predict")
-    }
+    assert methods == {("GET", "/bundles"), ("POST", "/bundles/b-1/predict")}
     client = StageClient(
         {"infer": Recorder("infer", fake_stages(make_state())["infer"], [])}
     )
     for stage, path in (
-        ("infer", "/bundles/b-1/predict/x"), ("infer", "/bundles"),
-        ("train", "/bundles/b-1/predict"), ("infer", "/bundles/a%2Fb/predict"),
-        ("infer", "/bundles/../predict")
+        ("infer", "/bundles/b-1/predict/x"),
+        ("infer", "/bundles"),
+        ("train", "/bundles/b-1/predict"),
+        ("infer", "/bundles/a%2Fb/predict"),
+        ("infer", "/bundles/../predict"),
     ):
         with pytest.raises(AssertionError):
             asyncio.run(client.post(stage, path, {}))
@@ -612,9 +632,7 @@ def test_post_call_fixed(tmp_path: Path) -> None:
         asyncio.run(client.get("infer", "/bundles/b-1/predict"))
 
 
-def test_shell_photo(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_shell_photo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     ML-Studio の FastAPI アプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
     推論の段階で推論パッケージが無ければ 404 になり, 置き場が ML_STUDIO_HOME の
@@ -641,9 +659,12 @@ def test_shell_photo(
     path = "/api/mobile/v1/bundles/none/photo"
     files = {"photo": ("a.jpg", make_jpeg(10, 10), "image/jpeg")}
     assert client.post(path, files=files).status_code == 401
-    assert client.post(
-        path, files=files, headers={"x-studio-token": TOKEN}
-    ).status_code == 401
+    assert (
+        client.post(
+            path, files=files, headers={"x-studio-token": TOKEN}
+        ).status_code
+        == 401
+    )
     response = client.post(
         path, files=files, headers={"x-studio-token": MOBILE_TOKEN}
     )
@@ -707,12 +728,16 @@ def test_photo_client_disconnect(tmp_path: Path) -> None:
     ----------
     None
     """
+
     async def receive() -> dict[str, Any]:
         return {"type": "http.disconnect"}
 
     scope = {
-        "type": "http", "method": "POST", "headers": [], "path": "/",
-        "query_string": b""
+        "type": "http",
+        "method": "POST",
+        "headers": [],
+        "path": "/",
+        "query_string": b"",
     }
     with pytest.raises(HTTPException) as caught:
         asyncio.run(read_limited_body(Request(scope, receive)))

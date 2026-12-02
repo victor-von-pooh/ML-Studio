@@ -37,8 +37,12 @@ def make_history(
         columns と rows
     """
     rows = [
-        {"epoch": index + 1, "train/loss": loss, "valid/loss": check,
-         "lr": 0.1}
+        {
+            "epoch": index + 1,
+            "train/loss": loss,
+            "valid/loss": check,
+            "lr": 0.1,
+        }
         for index, (loss, check) in enumerate(zip(train, valid, strict=True))
     ]
 
@@ -109,16 +113,18 @@ def test_judge_valid_interval() -> None:
     None
     """
     # 2 エポックおきに検証する実験の最新のエポックは検証していない
-    history = make_history(
-        [1.0, 0.9, 0.8, 0.7], [None, 1.0, None, 0.9]
-    )
+    history = make_history([1.0, 0.9, 0.8, 0.7], [None, 1.0, None, 0.9])
     assert judge_warning(history) == "none"
     history = make_history([1.0, 0.9, 0.8], [None, 1.0, None])
     assert judge_warning(history) == "none"
     # 検証の損失を持たない実験
-    history = {"columns": ["epoch", "train/loss"], "rows": [
-        {"epoch": 1, "train/loss": 1.0}, {"epoch": 2, "train/loss": 0.9}
-    ]}
+    history = {
+        "columns": ["epoch", "train/loss"],
+        "rows": [
+            {"epoch": 1, "train/loss": 1.0},
+            {"epoch": 2, "train/loss": 0.9},
+        ],
+    }
     assert judge_warning(history) == "none"
 
 
@@ -141,8 +147,7 @@ def stalled_history(after: int, interval: int = 1) -> dict[str, Any]:
     # 最良は最初の検証 (エポック interval)
     count = interval * (after + 1)
     valid: list[Optional[float]] = [
-        (0.5 if epoch == interval else 1.0) if epoch % interval == 0
-        else None
+        (0.5 if epoch == interval else 1.0) if epoch % interval == 0 else None
         for epoch in range(1, count + 1)
     ]
 
@@ -212,13 +217,15 @@ def test_judge_stalled_few_epochs() -> None:
     assert judge_warning(stalled_history(1)) == "none"
     assert judge_warning(make_history([0.5], [0.5])) == "none"
     # 下がり続けていれば長くても none
-    assert judge_warning(
-        make_history([0.5] * 40, falling(40))
-    ) == "none"
+    assert judge_warning(make_history([0.5] * 40, falling(40))) == "none"
     # 空と形式が違うレスポンス
     assert judge_warning({"columns": COLUMNS, "rows": []}) == "none"
     bodies: list[Any] = [
-        None, [], "x", {"rows": 3}, {"columns": 3, "rows": [1, {}]}
+        None,
+        [],
+        "x",
+        {"rows": 3},
+        {"columns": 3, "rows": [1, {}]},
     ]
     for body in bodies:
         assert judge_warning(body) == "none"
@@ -337,8 +344,13 @@ def test_running_warning() -> None:
     assert items["job-run"]["warning"] == "loss_stalled"
     assert items["job-fin"]["warning"] == "none"
     assert set(items["job-run"]) == {
-        "problem", "problem_name", "job", "state", "started_at", "epoch",
-        "warning"
+        "problem",
+        "problem_name",
+        "job",
+        "state",
+        "started_at",
+        "epoch",
+        "warning",
     }
     histories = [call for call in setup.calls if call[2].endswith("/history")]
     assert len(histories) == 1
@@ -363,8 +375,7 @@ def test_running_warning_limit() -> None:
     total = MAX_WARNING_JOBS + 3
     state["jobs"] = [
         make_job(
-            f"job-{index}",
-            created_at=f"2026-11-01T10:{index:02d}:00+09:00"
+            f"job-{index}", created_at=f"2026-11-01T10:{index:02d}:00+09:00"
         )
         for index in range(total)
     ]
@@ -372,9 +383,7 @@ def test_running_warning_limit() -> None:
     items = setup.get("/training/running").json()["items"]
     warnings = [item["warning"] for item in items]
     assert items[0]["job"] == f"job-{total - 1}"
-    assert warnings == (
-        ["loss_not_finite"] * MAX_WARNING_JOBS + ["none"] * 3
-    )
+    assert warnings == (["loss_not_finite"] * MAX_WARNING_JOBS + ["none"] * 3)
     histories = [call for call in setup.calls if call[2].endswith("/history")]
     assert len(histories) == MAX_WARNING_JOBS
 
@@ -415,8 +424,12 @@ def test_warning_curve_unreadable() -> None:
             assert response.json()["items"][0]["warning"] == "none"
 
     # project_id か run_id が識別子の形でないジョブは指標の推移を取得しない
-    for change in ({"run_id": None}, {"run_id": "a/b"},
-                   {"project_id": "x/y"}, {"run_id": LEAK}):
+    for change in (
+        {"run_id": None},
+        {"run_id": "a/b"},
+        {"project_id": "x/y"},
+        {"run_id": LEAK},
+    ):
         state = make_state()
         state["history"] = make_history([1.0, None], [1.2, None])
         state["jobs"] = [make_job("job-run", **change)]
@@ -429,9 +442,7 @@ def test_warning_curve_unreadable() -> None:
         assert LEAK not in response.text
 
 
-def test_warning_curve_stage_error(
-    monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_warning_curve_stage_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     指標の推移の取得で学習・評価の段階がエラーを返しても, 一覧は 200 で警告が none に
     なることを確認する関数
@@ -552,9 +563,13 @@ def test_judge_irregular_validation_epochs() -> None:
     epochs = [1, 2, 7, 12]
     values = [0.5, 1.0, 1.0, 1.0]
     rows = [
-        {"epoch": epoch, "train/loss": 0.5,
-         "valid/loss": values[epochs.index(epoch)] if epoch in epochs
-         else None}
+        {
+            "epoch": epoch,
+            "train/loss": 0.5,
+            "valid/loss": values[epochs.index(epoch)]
+            if epoch in epochs
+            else None,
+        }
         for epoch in range(1, 13)
     ]
     history = {"columns": COLUMNS, "rows": rows}

@@ -42,20 +42,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1", help="待ち受けるホスト")
     parser.add_argument("--port", type=int, default=8760, help="ポート番号")
     parser.add_argument(
-        "--allowed-host", action="append", default=[],
-        help="受け付けるホスト名を足す (何度も渡せる)"
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="受け付けるホスト名を足す (何度も渡せる)",
     )
     parser.add_argument(
-        "--open", action="store_true",
-        help="起動したらトークン付きの URL を既定のブラウザで開く"
+        "--open",
+        action="store_true",
+        help="起動したらトークン付きの URL を既定のブラウザで開く",
     )
     parser.add_argument(
-        "--mobile", action="store_true",
-        help="スマホ用の API を載せる (--host は Tailscale の IP だけ)"
+        "--mobile",
+        action="store_true",
+        help="スマホ用の API を載せる (--host は Tailscale の IP だけ)",
     )
     parser.add_argument(
         "--mobile-host",
-        help="ML-Mobile がつなぐこの Mac の MagicDNS の名前 (.ts.net)"
+        help="ML-Mobile がつなぐこの Mac の MagicDNS の名前 (.ts.net)",
     )
     args = parser.parse_args()
 
@@ -103,8 +107,10 @@ def opener(platform: str) -> str | None:
     command: str | None
         macOS は open, Linux は xdg-open. 使えなければ None
     """
-    name = "open" if platform == "darwin" else (
-        "xdg-open" if platform.startswith("linux") else None
+    name = (
+        "open"
+        if platform == "darwin"
+        else ("xdg-open" if platform.startswith("linux") else None)
     )
     command = name if name and shutil.which(name) else None
 
@@ -112,8 +118,10 @@ def opener(platform: str) -> str | None:
 
 
 def open_when_ready(
-    url: str, started: Callable[[], bool], platform: str = sys.platform,
-    timeout: float = 60.0
+    url: str,
+    started: Callable[[], bool],
+    platform: str = sys.platform,
+    timeout: float = 60.0,
 ) -> bool:
     """
     自分のサーバーが起動したら URL を既定のブラウザで開く関数
@@ -146,8 +154,9 @@ def open_when_ready(
         time.sleep(0.1)
     try:
         subprocess.Popen(
-            [command, url], stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
+            [command, url],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
     except OSError:
         return False
@@ -264,7 +273,7 @@ def main() -> None:
             "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK により, 試験用に "
             "--mobile を 127.0.0.1 で待ち受けます. 普段の使い方では"
             "設定しないでください (残っていれば消してください)",
-            flush=True
+            flush=True,
         )
 
     # 127.0.0.1 の他のホストでは, 他の端末から使える可能性を警告
@@ -272,7 +281,7 @@ def main() -> None:
         print(
             f"警告: {args.host} で待ち受けます. "
             "トークンを知る人は手元のファイルを読み書きできます",
-            flush=True
+            flush=True,
         )
 
     # 起動ごとのトークン付きの URL の表示
@@ -285,8 +294,10 @@ def main() -> None:
     hosts = allowed_hosts(args.host, extra)
     try:
         app = create_app(
-            token=token, allowed_hosts=hosts, mobile_token=mobile_token,
-            mobile=args.mobile
+            token=token,
+            allowed_hosts=hosts,
+            mobile_token=mobile_token,
+            mobile=args.mobile,
         )
     except ValueError as error:
         print(f"起動できません: {error}", flush=True)
@@ -305,7 +316,7 @@ def main() -> None:
         def show_code() -> None:
             print(
                 connect_text(args.mobile_host, args.port, pairing.issue()),
-                flush=True
+                flush=True,
             )
 
         show_code()
@@ -317,15 +328,15 @@ def main() -> None:
     # 差し替えの停止
     server = uvicorn.Server(
         uvicorn.Config(
-            app, host=args.host, port=args.port, workers=1,
-            proxy_headers=False
+            app, host=args.host, port=args.port, workers=1, proxy_headers=False
         )
     )
     if args.open:
         # 自分のサーバーの起動を待つので別のスレッドで開く (終われば消える)
         threading.Thread(
-            target=open_when_ready, args=(url, lambda: server.started),
-            daemon=True
+            target=open_when_ready,
+            args=(url, lambda: server.started),
+            daemon=True,
         ).start()
     server.run()
 

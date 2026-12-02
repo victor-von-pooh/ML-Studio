@@ -27,8 +27,7 @@ PROBLEM = "0123456789ab"
 
 
 def make_job(
-    job: str, problem: Any = PROBLEM, state: str = "running",
-    **extra: Any
+    job: str, problem: Any = PROBLEM, state: str = "running", **extra: Any
 ) -> dict[str, Any]:
     """
     学習・評価の段階の JobInfo に似た応答を作る関数 (外に出さない値入り)
@@ -50,20 +49,43 @@ def make_job(
         ジョブの応答
     """
     info: dict[str, Any] = {
-        "id": job, "project_id": "proj-1", "project_name": "p",
-        "script": LEAK, "config": LEAK,
+        "id": job,
+        "project_id": "proj-1",
+        "project_name": "p",
+        "script": LEAK,
+        "config": LEAK,
         "created_at": "2026-11-01T10:00:00+09:00",
-        "finished_at": None, "status": "running", "hostname": LEAK,
-        "return_code": None, "state": state, "remaining_sec": 12.5,
-        "problem_id": problem, "run_id": RUN_ID, "config_text": LEAK,
+        "finished_at": None,
+        "status": "running",
+        "hostname": LEAK,
+        "return_code": None,
+        "state": state,
+        "remaining_sec": 12.5,
+        "problem_id": problem,
+        "run_id": RUN_ID,
+        "config_text": LEAK,
         "run": {
-            "id": RUN_ID, "name": "run-1", "epochs": 2, "planned_epochs": 10,
-            "duration_sec": 30.0, "error": LEAK,
-            "best": {"monitor": "valid/acc", "epoch": 2, "mode": "max",
-                     "value": 0.9},
+            "id": RUN_ID,
+            "name": "run-1",
+            "epochs": 2,
+            "planned_epochs": 10,
+            "duration_sec": 30.0,
+            "error": LEAK,
+            "best": {
+                "monitor": "valid/acc",
+                "epoch": 2,
+                "mode": "max",
+                "value": 0.9,
+            },
         },
-        "progress": {"epoch": 3, "total_epochs": 10, "elapsed_sec": 45.5,
-                     "phase": "train", "batch": 1, "total_batches": 2},
+        "progress": {
+            "epoch": 3,
+            "total_epochs": 10,
+            "elapsed_sec": 45.5,
+            "phase": "train",
+            "batch": 1,
+            "total_batches": 2,
+        },
     }
     info.update(extra)
 
@@ -104,9 +126,7 @@ class Recorder:
         await self.app(scope, receive, send)
 
 
-def fake_stages(
-    state: dict[str, Any]
-) -> dict[str, FastAPI]:
+def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     """
     段階の API の代わりの FastAPI を作る関数
 
@@ -135,6 +155,7 @@ def fake_stages(
         return state["problems"]
 
     for key, api in apis.items():
+
         async def progress(problem: str, key: str = key) -> Any:
             await guard(key)
             return state["progress"].get(key)
@@ -185,9 +206,7 @@ def fake_stages(
             raise HTTPException(404, LEAK)
         return make_job(f"{job}-again")
 
-    @apis["train"].get(
-        "/projects/{project}/runs/{name}/{date}/{time}/history"
-    )
+    @apis["train"].get("/projects/{project}/runs/{name}/{date}/{time}/history")
     async def history(project: str, name: str, date: str, time: str) -> Any:
         await guard("train")
         if "history" not in state:
@@ -225,61 +244,124 @@ def make_state() -> dict[str, Any]:
         problems, progress, jobs, history, bundles, results
     """
     bundle = {
-        "id": "b-1", "name": "写真の推論パッケージ", "path": LEAK, "ok": True,
-        "problem_id": PROBLEM, "problem_ids": [], "accepts_photo": True,
-        "description": {"kind": "image", "path": LEAK}
+        "id": "b-1",
+        "name": "写真の推論パッケージ",
+        "path": LEAK,
+        "ok": True,
+        "problem_id": PROBLEM,
+        "problem_ids": [],
+        "accepts_photo": True,
+        "description": {"kind": "image", "path": LEAK},
     }
     state = {
         "problems": [
-            {"id": PROBLEM, "name": "解約", "updated_at": LEAK,
-             "broken": None, "uses_ml": True},
+            {
+                "id": PROBLEM,
+                "name": "解約",
+                "updated_at": LEAK,
+                "broken": None,
+                "uses_ml": True,
+            },
             {"id": "ffffffffffff", "name": "壊れ", "broken": LEAK},
             {"id": "a/b", "name": "悪い識別子", "broken": None},
         ],
         "progress": {
-            key: {"state": "done", "summary": "済み", "back": None,
-                  "path": LEAK}
+            key: {
+                "state": "done",
+                "summary": "済み",
+                "back": None,
+                "path": LEAK,
+            }
             for key in STAGE_NAMES
         },
         "jobs": [
             make_job("job-new", state="finishing"),
-            make_job("job-done", state="completed", progress=None,
-                     finished_at="2026-11-01T11:00:00+09:00"),
+            make_job(
+                "job-done",
+                state="completed",
+                progress=None,
+                finished_at="2026-11-01T11:00:00+09:00",
+            ),
             make_job("job-other", problem="other"),
             make_job("job-none", problem=None, state="newstate"),
             make_job("bad.id"),
         ],
         "history": {
-            "columns": ["epoch", "train/loss", "valid/loss", "valid/acc",
-                        "lr"],
+            "columns": [
+                "epoch",
+                "train/loss",
+                "valid/loss",
+                "valid/acc",
+                "lr",
+            ],
             "rows": [
-                {"epoch": 1, "train/loss": 1.0, "valid/loss": 1.2,
-                 "valid/acc": 0.5, "lr": 0.1},
-                {"epoch": 2, "train/loss": 0.8, "valid/loss": None,
-                 "valid/acc": 0.9, "lr": 0.1},
+                {
+                    "epoch": 1,
+                    "train/loss": 1.0,
+                    "valid/loss": 1.2,
+                    "valid/acc": 0.5,
+                    "lr": 0.1,
+                },
+                {
+                    "epoch": 2,
+                    "train/loss": 0.8,
+                    "valid/loss": None,
+                    "valid/acc": 0.9,
+                    "lr": 0.1,
+                },
             ],
         },
         "bundles": [
             bundle,
-            {**bundle, "id": "b-2", "name": "表の推論パッケージ",
-             "accepts_photo": False, "problem_id": None,
-             "problem_ids": [PROBLEM], "description": {"kind": "table"}},
+            {
+                **bundle,
+                "id": "b-2",
+                "name": "表の推論パッケージ",
+                "accepts_photo": False,
+                "problem_id": None,
+                "problem_ids": [PROBLEM],
+                "description": {"kind": "table"},
+            },
             {**bundle, "id": "b-3", "problem_id": "other"},
             {**bundle, "id": "b/4"},
         ],
         "results": [
-            {"id": "r-1", "bundle_id": "b-1", "bundle": LEAK,
-             "created_at": "2026-11-01T10:00:00+09:00", "source": LEAK,
-             "path": LEAK, "summary": LEAK,
-             "brief": {"decided": "決めた", "verdict": "reliable",
-                       "reason": "信頼できる", "next": "次", "x": LEAK},
-             "experiment_verdict": {
-                 "level": "good", "title": "比べる相手を上回りました",
-                 "text": LEAK, "chance": LEAK, "split": LEAK}},
-            {"id": "r-2", "bundle_id": "b-2", "bundle": "x",
-             "created_at": "2026-11-02T10:00:00+09:00", "brief": None},
-            {"id": "r-3", "bundle_id": "b-3", "created_at": None,
-             "brief": None},
+            {
+                "id": "r-1",
+                "bundle_id": "b-1",
+                "bundle": LEAK,
+                "created_at": "2026-11-01T10:00:00+09:00",
+                "source": LEAK,
+                "path": LEAK,
+                "summary": LEAK,
+                "brief": {
+                    "decided": "決めた",
+                    "verdict": "reliable",
+                    "reason": "信頼できる",
+                    "next": "次",
+                    "x": LEAK,
+                },
+                "experiment_verdict": {
+                    "level": "good",
+                    "title": "比べる相手を上回りました",
+                    "text": LEAK,
+                    "chance": LEAK,
+                    "split": LEAK,
+                },
+            },
+            {
+                "id": "r-2",
+                "bundle_id": "b-2",
+                "bundle": "x",
+                "created_at": "2026-11-02T10:00:00+09:00",
+                "brief": None,
+            },
+            {
+                "id": "r-3",
+                "bundle_id": "b-3",
+                "created_at": None,
+                "brief": None,
+            },
         ],
     }
 
@@ -373,8 +455,10 @@ def test_problems_stage_down() -> None:
     state["fail"] = ["problem"]
     response = Setup(state).get("/problems")
     assert response.status_code == 502
-    assert response.json() == {"detail": "問題の設定のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
+    assert response.json() == {
+        "detail": "問題の設定のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+    }
     state["fail"] = []
     state["slow"] = ["problem"]
     response = Setup(state, timeout=0.2).get("/problems")
@@ -403,14 +487,24 @@ def test_training() -> None:
     assert [item["state"] for item in items] == ["finishing", "completed"]
     for item in items:
         assert set(item) == {
-            "job", "state", "started_at", "finished_at", "epoch",
-            "elapsed_sec", "remaining_sec", "warning"
+            "job",
+            "state",
+            "started_at",
+            "finished_at",
+            "epoch",
+            "elapsed_sec",
+            "remaining_sec",
+            "warning",
         }
     assert items[0] == {
-        "job": "job-new", "state": "finishing",
-        "started_at": "2026-11-01T10:00:00+09:00", "finished_at": None,
-        "epoch": {"current": 3, "total": 10}, "elapsed_sec": 45.5,
-        "remaining_sec": 12.5, "warning": "none"
+        "job": "job-new",
+        "state": "finishing",
+        "started_at": "2026-11-01T10:00:00+09:00",
+        "finished_at": None,
+        "epoch": {"current": 3, "total": 10},
+        "elapsed_sec": 45.5,
+        "remaining_sec": 12.5,
+        "warning": "none",
     }
     assert items[1]["epoch"] == {"current": 2, "total": 10}
     assert items[1]["elapsed_sec"] == 30.0
@@ -448,8 +542,9 @@ def test_running_training() -> None:
     state["jobs"] = [
         make_job("job-new", state="finishing"),
         make_job("job-done", state="completed"),
-        make_job("job-old", state="running",
-                 created_at="2026-10-01T10:00:00+09:00"),
+        make_job(
+            "job-old", state="running", created_at="2026-10-01T10:00:00+09:00"
+        ),
         make_job("job-other", problem="other"),
         make_job("job-broken", problem="ffffffffffff"),
         make_job("job-none", problem=None),
@@ -464,21 +559,25 @@ def test_running_training() -> None:
     assert body["truncated"] is False
     assert [item["job"] for item in body["items"]] == ["job-new", "job-old"]
     assert body["items"][0] == {
-        "problem": PROBLEM, "problem_name": "解約", "job": "job-new",
-        "state": "finishing", "started_at": "2026-11-01T10:00:00+09:00",
-        "epoch": {"current": 3, "total": 10}, "warning": "none"
+        "problem": PROBLEM,
+        "problem_name": "解約",
+        "job": "job-new",
+        "state": "finishing",
+        "started_at": "2026-11-01T10:00:00+09:00",
+        "epoch": {"current": 3, "total": 10},
+        "warning": "none",
     }
     assert LEAK not in response.text
     # 段階への呼び出しは問題の一覧とジョブの一覧の GET だけ
     assert {call[:2] for call in setup.calls} == {
-        ("problem", "GET"), ("train", "GET")
+        ("problem", "GET"),
+        ("train", "GET"),
     }
 
     # 上限を超えたら新しい順に切り, truncated を真にする
     state["jobs"] = [
         make_job(
-            f"job-{index}",
-            created_at=f"2026-11-01T10:{index:02d}:00+09:00"
+            f"job-{index}", created_at=f"2026-11-01T10:{index:02d}:00+09:00"
         )
         for index in range(51)
     ]
@@ -515,7 +614,12 @@ def test_running_training_order() -> None:
     items = Setup(state).get("/training/running").json()["items"]
     # 文字の比べ方なら a が先頭になるので, 時差を考えていることも確かめる
     assert [item["job"] for item in items] == [
-        "b", "c", "a", "d", "none", "bad"
+        "b",
+        "c",
+        "a",
+        "d",
+        "none",
+        "bad",
     ]
 
 
@@ -563,11 +667,13 @@ def test_curve() -> None:
     response = setup.get("/jobs/job-new/curve")
     assert response.status_code == 200
     assert response.json() == {
-        "x": "epoch", "monitor": "valid/acc", "series": [
+        "x": "epoch",
+        "monitor": "valid/acc",
+        "series": [
             {"name": "train/loss", "points": [[1, 1.0], [2, 0.8]]},
             {"name": "valid/loss", "points": [[1, 1.2]]},
             {"name": "valid/acc", "points": [[1, 0.5], [2, 0.9]]},
-        ]
+        ],
     }
     assert ("train", "GET", f"/projects/proj-1/runs/{RUN_ID}/history") in (
         setup.calls
@@ -595,8 +701,10 @@ def test_curve_empty_and_errors() -> None:
     """
     # 実験が無い, 実験の場所に使えない値, 推移が無い (404) の空の系列
     for change in (
-        {"run_id": None, "run": None}, {"project_id": "../x"},
-        {"run_id": "a/../b/c"}, {"run_id": "a/b"}
+        {"run_id": None, "run": None},
+        {"project_id": "../x"},
+        {"run_id": "a/../b/c"},
+        {"run_id": "a/b"},
     ):
         state = make_state()
         state["jobs"][0].update(change)
@@ -614,13 +722,17 @@ def test_curve_empty_and_errors() -> None:
     # ジョブが無い (段階の文を出さない) と, 段階が落ちた場合
     response = Setup(make_state()).get("/jobs/nothing/curve")
     assert response.status_code == 404
-    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
+    assert response.json() == {
+        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+    }
     state = make_state()
     state["fail"] = ["train"]
     response = Setup(state).get("/jobs/job-new/curve")
     assert response.status_code == 502
-    assert response.json() == {"detail": "学習・評価のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
+    assert response.json() == {
+        "detail": "学習・評価のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+    }
 
 
 def test_results() -> None:
@@ -643,20 +755,28 @@ def test_results() -> None:
     # b-2 は problem_ids だけで合い, b-3 は他の問題で, b/4 は識別子が悪い
     assert [item["id"] for item in items] == ["r-2", "r-1"]
     assert items[0] == {
-        "id": "r-2", "bundle": "表の推論パッケージ", "kind": "table",
-        "created_at": "2026-11-02T10:00:00+09:00", "brief": None,
-        "experiment_verdict": {"level": None, "reason": None}
+        "id": "r-2",
+        "bundle": "表の推論パッケージ",
+        "kind": "table",
+        "created_at": "2026-11-02T10:00:00+09:00",
+        "brief": None,
+        "experiment_verdict": {"level": None, "reason": None},
     }
     assert items[1] == {
-        "id": "r-1", "bundle": "写真の推論パッケージ", "kind": "image",
+        "id": "r-1",
+        "bundle": "写真の推論パッケージ",
+        "kind": "image",
         "created_at": "2026-11-01T10:00:00+09:00",
         "brief": {
-            "decided": "決めた", "verdict": "reliable",
-            "reason": "信頼できる", "next": "次"
+            "decided": "決めた",
+            "verdict": "reliable",
+            "reason": "信頼できる",
+            "next": "次",
         },
         "experiment_verdict": {
-            "level": "good", "reason": "比べる相手を上回りました"
-        }
+            "level": "good",
+            "reason": "比べる相手を上回りました",
+        },
     }
     assert response.json()["truncated"] is False
     assert LEAK not in response.text
@@ -669,8 +789,10 @@ def test_results() -> None:
     state["fail"] = ["infer"]
     response = Setup(state).get(f"/problems/{PROBLEM}/results")
     assert response.status_code == 502
-    assert response.json() == {"detail": "推論のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"}
+    assert response.json() == {
+        "detail": "推論のアプリが答えられません. "
+        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+    }
 
 
 def test_results_limited_to_newest() -> None:
@@ -688,9 +810,12 @@ def test_results_limited_to_newest() -> None:
     """
     state = make_state()
     state["results"] = [
-        {"id": f"r-{number:03d}", "bundle_id": "b-1",
-         "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
-         "brief": None}
+        {
+            "id": f"r-{number:03d}",
+            "bundle_id": "b-1",
+            "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
+            "brief": None,
+        }
         for number in range(55)
     ]
     body = Setup(state).get(f"/problems/{PROBLEM}/results").json()
@@ -720,16 +845,20 @@ def test_results_limited_across_bundles() -> None:
     state = make_state()
     # b-1 は偶数, b-2 は奇数の番号の結果を 30 件ずつ持つ
     state["results"] = [
-        {"id": f"r-{number:03d}", "bundle_id": f"b-{number % 2 + 1}",
-         "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
-         "brief": None}
+        {
+            "id": f"r-{number:03d}",
+            "bundle_id": f"b-{number % 2 + 1}",
+            "created_at": f"2026-11-01T10:{number // 60:02d}:{number % 60:02d}",
+            "brief": None,
+        }
         for number in range(60)
     ]
     body = Setup(state).get(f"/problems/{PROBLEM}/results").json()
     ids = [item["id"] for item in body["items"]]
     assert ids == [f"r-{number:03d}" for number in range(59, 9, -1)]
     assert {item["bundle"] for item in body["items"]} == {
-        "写真の推論パッケージ", "表の推論パッケージ"
+        "写真の推論パッケージ",
+        "表の推論パッケージ",
     }
     assert body["truncated"] is True
 
@@ -751,18 +880,32 @@ def test_photo_bundles() -> None:
     response = setup.get(f"/problems/{PROBLEM}/photo-bundles")
     assert response.status_code == 200
     assert response.json() == {
-        "items": [{"id": "b-1", "name": "写真の推論パッケージ", "kind": "image"}]
+        "items": [
+            {"id": "b-1", "name": "写真の推論パッケージ", "kind": "image"}
+        ]
     }
     assert LEAK not in response.text
     assert Setup(make_state()).get("/problems/other/photo-bundles").json() == {
-        "items": [{"id": "b-3", "name": "写真の推論パッケージ", "kind": "image"}]
+        "items": [
+            {"id": "b-3", "name": "写真の推論パッケージ", "kind": "image"}
+        ]
     }
 
 
-@pytest.mark.parametrize("bad", [
-    "a.b", "a%20b", "a%3Fb", "a%2Fb", "..", "a" * 129, "%E3%81%82", "a%00",
-    "a%0A"
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "a.b",
+        "a%20b",
+        "a%3Fb",
+        "a%2Fb",
+        "..",
+        "a" * 129,
+        "%E3%81%82",
+        "a%00",
+        "a%0A",
+    ],
+)
 def test_bad_identifier(bad: str) -> None:
     """
     形に合わない識別子が段階を呼ばずに 404 になることを確かめる関数
@@ -778,8 +921,10 @@ def test_bad_identifier(bad: str) -> None:
     """
     setup = Setup(make_state())
     for path in (
-        f"/problems/{bad}/training", f"/problems/{bad}/results",
-        f"/problems/{bad}/photo-bundles", f"/jobs/{bad}/curve"
+        f"/problems/{bad}/training",
+        f"/problems/{bad}/results",
+        f"/problems/{bad}/photo-bundles",
+        f"/jobs/{bad}/curve",
     ):
         response = setup.get(path)
         assert response.status_code == 404
@@ -787,9 +932,10 @@ def test_bad_identifier(bad: str) -> None:
     assert setup.calls == []
 
     # 128 字までは受け付ける
-    assert Setup(make_state()).get(
-        f"/problems/{'a' * 128}/training"
-    ).status_code == 200
+    assert (
+        Setup(make_state()).get(f"/problems/{'a' * 128}/training").status_code
+        == 200
+    )
 
 
 def test_stage_calls_fixed() -> None:
@@ -807,10 +953,13 @@ def test_stage_calls_fixed() -> None:
     """
     setup = Setup(make_state())
     for path in (
-        "/problems", f"/problems/{PROBLEM}/training", "/jobs/job-new/curve",
+        "/problems",
+        f"/problems/{PROBLEM}/training",
+        "/jobs/job-new/curve",
         "/training/running",
-        f"/problems/{PROBLEM}/results", f"/problems/{PROBLEM}/photo-bundles",
-        "/events?since=2026-11-01T00:00:00%2B09:00"
+        f"/problems/{PROBLEM}/results",
+        f"/problems/{PROBLEM}/photo-bundles",
+        "/events?since=2026-11-01T00:00:00%2B09:00",
     ):
         assert setup.get(path).status_code == 200
     assert setup.calls
@@ -826,7 +975,8 @@ def test_stage_calls_fixed() -> None:
     ]
     for stage, method, path in setup.calls:
         assert any(
-            key in (None, stage) and verb == method
+            key in (None, stage)
+            and verb == method
             and pattern.fullmatch(path) is not None
             for key, verb, pattern in ALLOWED_CALLS
         ), (stage, method, path)
@@ -846,15 +996,18 @@ def test_stage_calls_fixed() -> None:
 
     # 表に無い経路とメソッドは呼ばない
     client = StageClient(
-        {key: Recorder(key, api, []) for key, api in fake_stages(
-            make_state()
-        ).items()}
+        {
+            key: Recorder(key, api, [])
+            for key, api in fake_stages(make_state()).items()
+        }
     )
     for stage, path in (
         ("train", "/jobs/../x"),
-        ("infer", "/bundles/b-1/predict"), ("problem", "/problems/x"),
-        ("train", "/projects/a/runs/b/c/d"), ("data", "/problems"),
-        ("train", "/jobs?x=1")
+        ("infer", "/bundles/b-1/predict"),
+        ("problem", "/problems/x"),
+        ("train", "/projects/a/runs/b/c/d"),
+        ("data", "/problems"),
+        ("train", "/jobs?x=1"),
     ):
         with pytest.raises(AssertionError):
             asyncio.run(client.get(stage, path))
@@ -878,9 +1031,13 @@ def test_not_found_keeps_detail() -> None:
     assert response.status_code == 404
     assert response.json() == {"detail": "スマホ用の API が見つかりません"}
     response = setup.get("/jobs/nothing/curve")
-    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
+    assert response.json() == {
+        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+    }
     response = setup.get("/problems/a.b/training")
-    assert response.json() == {"detail": "問題が見つかりません. 一覧を読み直してください"}
+    assert response.json() == {
+        "detail": "問題が見つかりません. 一覧を読み直してください"
+    }
 
 
 def test_shell_reads_real_stages(
@@ -927,7 +1084,9 @@ def test_shell_reads_real_stages(
         assert response.json() == expected
     response = client.get(f"{base}/jobs/none/curve", headers=mobile)
     assert response.status_code == 404
-    assert response.json() == {"detail": "ジョブが見つかりません. 一覧を読み直してください"}
+    assert response.json() == {
+        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+    }
 
 
 def test_results_partial_failure() -> None:
@@ -988,21 +1147,30 @@ def test_experiment_verdict_levels() -> None:
     None
     """
     bad = {"level": "bad", "title": "明らかに下回りました", "text": LEAK}
-    unknown = {"level": "unknown", "title": "判定できません",
-               "reason": "評価を読めません"}
+    unknown = {
+        "level": "unknown",
+        "title": "判定できません",
+        "reason": "評価を読めません",
+    }
     cases: list[tuple[Any, dict[str, Optional[str]]]] = [
         (bad, {"level": "bad", "reason": "明らかに下回りました"}),
-        ({"level": "unclear", "title": "差があるとは言えません"},
-         {"level": "unclear", "reason": "差があるとは言えません"}),
+        (
+            {"level": "unclear", "title": "差があるとは言えません"},
+            {"level": "unclear", "reason": "差があるとは言えません"},
+        ),
         (unknown, {"level": None, "reason": "評価を読めません"}),
-        ({"level": "new", "title": "新しい", "reason": "理由"},
-         {"level": None, "reason": "理由"}),
+        (
+            {"level": "new", "title": "新しい", "reason": "理由"},
+            {"level": None, "reason": "理由"},
+        ),
         ({"level": "bad", "title": 1}, {"level": "bad", "reason": None}),
         ({"level": None}, {"level": None, "reason": None}),
         ({"level": ["good"]}, {"level": None, "reason": None}),
         ({"level": {"x": 1}}, {"level": None, "reason": None}),
-        ({"level": "good", "title": "あ" * 300},
-         {"level": "good", "reason": "あ" * 200}),
+        (
+            {"level": "good", "title": "あ" * 300},
+            {"level": "good", "reason": "あ" * 200},
+        ),
         ("bad", {"level": None, "reason": None}),
         (None, {"level": None, "reason": None}),
     ]
