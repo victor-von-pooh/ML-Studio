@@ -167,7 +167,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 # 動いていないジョブの状態 (中断を頼めない)
 STOPPED_STATES = {"completed", "stopped", "failed"}
 
-# ジョブの曲線に出す列と, 進みの状態と, 結果の要約の確かさの値
+# ジョブの曲線に出す列と, 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 PROGRESS_STATES = {"skip", "blocked", "running", "stale", "done", "none"}
 VERDICTS = {"reliable", "unreliable", "unknown"}

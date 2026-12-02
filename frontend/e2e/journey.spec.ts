@@ -331,7 +331,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       .getByRole('navigation', { name: '段階' })
       .getByRole('link', { name: '学習・評価 (実行中)', exact: true }),
   ).toBeVisible()
-  // ジョブの画面は, 学習の後に評価と推論の一式を書き出してから状態の印を「完了」にする
+  // ジョブの画面は, 学習の後に評価と推論パッケージを書き出してから状態の印を「完了」にする
   // (書き出しの間は「後の処理中」). 印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
   // 止まったら, ジョブの画面の文を付けてすぐ落とす
   const main = page.getByRole('main')
@@ -379,7 +379,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(split.getByTitle(`${projectDir}/outputs/dataset`, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 一式の実験が指すデータセットのテスト用の分割であること
+  // 結果の入力が, 推論パッケージの実験が指すデータセットのテスト用の分割であること
   await expect(
     page.getByTitle(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`, {
       exact: true,
@@ -436,7 +436,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
   await expect(nextBar).not.toContainText('全ての段階が済みました')
 
-  // 6. 推論の一式の一覧: ML-Studio で選んだ問題で絞った一覧に, 登録した一式が出る. ML-Studio の欄で
+  // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録したパッケージが出る. ML-Studio の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
   // ML-Studio の欄を替えても推論の段階に留まる
   await goStage(page, '推論', /\/infer(\?.*)?$/)
@@ -458,8 +458,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
 
-  // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した一式が
-  // 消えて「選んだ問題の一式がありません」の文が出る. 元の問題に戻すと一式が出る.
+  // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した推論パッケージが
+  // 消えて「選んだ問題の推論パッケージがありません」の文が出る. 元の問題に戻すとパッケージが出る.
   // 名前はやり直しと繰り返しごとに分ける (ML-Studio の置き場は起動のときに 1 度だけ消すため)
   // 問題の設定の段階は選んだ問題を開く. 開き終えてから選びを外して一覧に戻る
   // (開く途中で外すと, 開いた問題を ML-Studio の欄が採り直すため)
@@ -467,7 +467,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
-  const otherName = `一式の無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
+  const otherName = `パッケージの無い問題 ${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByLabel(/^問題の名前/).fill(otherName)
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -491,7 +491,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundles).toHaveCount(0)
   await expect(bundleLink).toHaveCount(0)
 
-  // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 一式の
+  // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 推論パッケージの
   // URL を, ML-Studio で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの文と一覧へのボタンを出す
   await expectMismatch(
     page,
@@ -678,8 +678,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   expect(confirmed).toHaveLength(3)
   await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], '問題の設定')
 
-  // 一式を作った後に問題の設定を替えて一式とずれると, 推論の段階が古いと出る (R15). 推論の段階は
-  // 問題につないだ一式だけを今の問題と比べる (登録のときにつないである. つないだだけでは
+  // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
+  // 問題につないだパッケージだけを今の問題と比べる (登録のときにつないである. つないだだけでは
   // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
   // 誤りにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
   // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
@@ -698,7 +698,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     }),
   ).toBeVisible()
   // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
-  // 前のデータセットの書き出し直しで古いままで, 一式は今の問題と合っているので推論の段階は「済み」
+  // 前のデータセットの書き出し直しで古いままで, パッケージは今の問題と合っているので推論の段階は「済み」
   await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
