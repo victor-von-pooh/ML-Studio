@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
@@ -169,6 +169,21 @@ def fake_stages(
         if not found:
             raise HTTPException(404, LEAK)
         return found[0]
+
+    @apis["train"].post("/jobs/{job}/rerun", status_code=201)
+    async def rerun(job: str, request: Request) -> Any:
+        await guard("train")
+        state.setdefault("reruns", []).append(job)
+        state.setdefault("rerun_bodies", []).append(await request.body())
+        if "on_rerun" in state:
+            await state["on_rerun"]()
+        if state.get("rerun_status"):
+            raise HTTPException(state["rerun_status"], LEAK)
+        if "rerun_result" in state:
+            return state["rerun_result"]
+        if not any(item["id"] == job for item in state["jobs"]):
+            raise HTTPException(404, LEAK)
+        return make_job(f"{job}-again")
 
     @apis["train"].get(
         "/projects/{project}/runs/{name}/{date}/{time}/history"
@@ -801,10 +816,14 @@ def test_stage_calls_fixed() -> None:
     assert setup.calls
     assert {call[1] for call in setup.calls} == {"GET"}
 
-    # 中断だけが書く呼び出し
+    # 書く呼び出しは中断とやり直しだけ
     assert setup.client.post("/jobs/job-other/stop").status_code == 200
+    assert setup.client.post("/jobs/job-other/rerun").status_code == 201
     posts = [call for call in setup.calls if call[1] == "POST"]
-    assert posts == [("train", "POST", "/jobs/job-other/stop")]
+    assert posts == [
+        ("train", "POST", "/jobs/job-other/stop"),
+        ("train", "POST", "/jobs/job-other/rerun"),
+    ]
     for stage, method, path in setup.calls:
         assert any(
             key in (None, stage) and verb == method
@@ -821,6 +840,7 @@ def test_stage_calls_fixed() -> None:
     assert ("train", "/jobs") in called
     assert ("train", "/jobs/job-new") in called
     assert ("train", "/jobs/job-other/stop") in called
+    assert ("train", "/jobs/job-other/rerun") in called
     assert ("infer", "/bundles") in called
     assert ("infer", "/results") in called
 

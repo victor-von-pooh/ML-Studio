@@ -103,6 +103,10 @@ STAGE_TIMEOUT = 10.0
 # 推論の呼び出し (POST) に許す秒数 (既製のモデルの初回は重みを読むため)
 PREDICT_TIMEOUT = 120.0
 
+# 同じ設定でのやり直し (POST) に許す秒数 (学習・評価の段階は起動の前に
+# config を確認するため)
+RERUN_TIMEOUT = 120.0
+
 # 写真の体の量の上限 (バイト), 画素の上限, 一時の置き場の名前
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTO_PIXELS = 40_000_000
@@ -162,6 +166,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "GET", re.compile(r"/results")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
+    ("train", "POST", re.compile(rf"/jobs/{_ID}/rerun")),
 ]
 
 # 動いていないジョブの状態 (中断を頼めない)
@@ -1827,6 +1832,8 @@ def create_mobile_api(
     photos = photo_dir or default_photo_dir()
     clock = clock or (lambda: datetime.now().astimezone())
     busy = asyncio.Semaphore(MAX_PHOTOS)
+    # やり直しを処理中のジョブ (プロセスの中だけ. 二重の開始を防ぐため)
+    rerunning: set[str] = set()
     clean_photo_dir(photos)
 
     @api.exception_handler(404)
@@ -2661,5 +2668,76 @@ def create_mobile_api(
             raise ended
 
         return picked
+
+    @api.post("/jobs/{job}/rerun", status_code=201)
+    async def rerun_job(job: str) -> dict[str, Any]:
+        """
+        終わったジョブと同じ設定で, 新しい学習を 1 つ開始する関数
+
+        ジョブが動いているかは調べず, 学習・評価の段階の判定に任せる
+
+        Parameters
+        ----------
+        job: str
+            元のジョブの識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            開始したジョブの項目 (warning は null)
+
+        Raises
+        ----------
+        HTTPException
+            ジョブが無い (404), 前の設定で開始できない (400), 動いているか
+            準備中か処理中 (409), 段階が応答しない (502)
+        """
+        # 処理中の同じジョブは段階を呼ばずに断る
+        check_identifier(job, "ジョブ")
+        if job in rerunning:
+            raise HTTPException(
+                409,
+                "このジョブのやり直しを処理中です. しばらく待ってから, "
+                "一覧を読み直してください"
+            )
+        silent = HTTPException(
+            502,
+            "学習・評価の段階が応答しません. 開始している場合があります. "
+            "一覧を読み直してから, もう一度試してください"
+        )
+        # 段階の rerun を 1 回だけ呼び, エラーを ML-Studio の文に置き換え
+        rerunning.add(job)
+        try:
+            result = await stages.call(
+                "POST", "train", f"/jobs/{job}/rerun",
+                timeout=RERUN_TIMEOUT
+            )
+        except StageError as error:
+            if error.status == 404:
+                raise HTTPException(
+                    404, "ジョブが見つかりません. 一覧を読み直してください"
+                ) from error
+            if error.status == 409:
+                raise HTTPException(
+                    409,
+                    "学習が動いているか, 準備中です. 終わってから, もう一度"
+                    "試してください"
+                ) from error
+            if error.status == 400:
+                raise HTTPException(
+                    400,
+                    "前の設定では学習を開始できません. Mac の ML-Studio の"
+                    "画面で確認してください"
+                ) from error
+            raise silent from error
+        finally:
+            rerunning.discard(job)
+        # 開始した直後で判定の材料が無いので, 警告は null
+        picked = pick_job(result) if isinstance(result, dict) else None
+        if picked is None:
+            raise silent
+        item = {**picked, "warning": None}
+
+        return item
 
     return api
