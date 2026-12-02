@@ -273,6 +273,7 @@ ML-Studio は, サーバーの側に自分の保存場所を持たない (スマ
 python scripts/bump_submodules.py ML-Pathfinder ML-Quest   # 1 つを更新する
 python scripts/bump_submodules.py ML-Studio --all --e2e    # 全てを更新し, e2e も流す
 python scripts/bump_submodules.py ML-Provide --all --dry-run
+python scripts/bump_submodules.py ML-Studio --all --co-author "名前 <メール>"   # 共同作者の行を付ける
 ```
 
 - 引数は取り込む側のリポジトリ (ML-Studio と同じ親のディレクトリにあるリポジトリの名前か, `/` や `.` を含むパス. 名前だけの指定は今のディレクトリから探さない. ML-Studio の中で流したときに, 同じ名前の submodule を取り違えないため) と, 更新するものの名前 (取り込まれる側のリポジトリの名前. submodule のパスと, git の依存のパッケージ名でもよい). 更新するものは submodule と, `pyproject.toml` (`backend/` かルート) の `tool.uv.sources` に書いて lock に固定した git の依存. `--all` は両方の全てを更新する
@@ -284,6 +285,7 @@ python scripts/bump_submodules.py ML-Provide --all --dry-run
 - `--workdir` を省いて作った一時のディレクトリは, 消さずに残る (止まったときの作業ツリーとログがそこにあるため. 要らなくなったら手で消す)
 - 検査とテストは, 環境の用意 (`uv sync --locked` と `pnpm install --frozen-lockfile`), ML-Studio だけの確認 (`check_docs.py`, `check_versions.py`, `check_parts.py --strict`, `lint_parts.sh`), `make check`, `--e2e` を付けたときの `pnpm e2e` の順. 1 つが落ちたら後を流さず, PR を作らずに 1 で終わる. そのとき, 落ちた検査の名前, ログから拾った落ちたテストの名前 (Playwright は止まった操作 (locator) と spec の行も), ログの場所, 作業ツリーの場所, 作業ツリーの状態 (コミット済みの件数, add 済みで未コミットの変更, add していない変更), 次の手順 (そのまま貼って流せるコマンドの行で, 落ちた検査を流し直すコマンド, 残りの検査, 手でコミットして PR を作るコマンド. PR の本文は `logs/pr-body.md` に書き出す) を出す (作業ツリーは消さずに残し, そこで直せるようにするため)
 - テストは `scripts/test_bump_submodules.py` (CI の `docs` のジョブ). git, gh, uv を呼ぶ所を偽の物に差し替えて, 一覧, 変化なし, 落ちたときに PR を作らないこと, 通ったときのコミットと PR の中身, e2e のログから止まった操作と spec の行を拾うこと, 止まったときの状態と手順, 前の回のブランチや作業ツリーの扱いを確かめる
+- コミットの末尾の共同作者の行は, `--co-author "名前 <メール>"` (か環境変数 `BUMP_CO_AUTHOR`) で渡す. `Co-Authored-By:` から始まる行をそのまま渡してもよい. 渡さなければ共同作者の行は付けない (動かす担当によってモデルの名前が違うため, スクリプトには決まった名前を持たせない). 落ちて止まったときに出す `git commit` のコマンドにも, 同じ行が付く
 - `--watch` を付けると, PR を作った後に `gh pr checks --watch` で CI を待ち, その結果で終わる. PR を作った直後で CI の結果がまだ無い場合は, 10 秒おいて 6 回まで試し直す. マージはしない (レビューとマージは人がするため)
 - PR のタイトルは「<名前> を main の最新の版に更新する」, 本文は更新した版 (古い → 新しい, 7 桁) と確認の結果. 取り込んだ側の文が変わってテストや文書を合わせる必要がある場合は, 落ちたときに残る作業ツリーで合わせ, 手でコミットして PR を作る
 
