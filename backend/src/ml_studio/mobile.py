@@ -93,8 +93,11 @@ IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 # 段階の鍵ごとの名前 (502 の文に使う)
 STAGE_NAMES = {
-    "problem": "問題の設定", "data": "データの分析",
-    "model": "モデルの作成・選定", "train": "学習・評価", "infer": "推論"
+    "problem": "問題の設定",
+    "data": "データの分析",
+    "model": "モデルの作成・選定",
+    "train": "学習・評価",
+    "infer": "推論",
 }
 
 # 段階の API の 1 回の呼び出しに許す秒数
@@ -159,8 +162,9 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("train", "GET", re.compile(r"/jobs")),
     ("train", "GET", re.compile(rf"/jobs/{_ID}")),
     (
-        "train", "GET",
-        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history")
+        "train",
+        "GET",
+        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history"),
     ),
     ("infer", "GET", re.compile(r"/bundles")),
     ("infer", "GET", re.compile(r"/results")),
@@ -205,9 +209,7 @@ def is_mobile_path(path: str) -> bool:
     return inside
 
 
-def get_mobile_token(
-    token: str, value: Optional[str] = None
-) -> Optional[str]:
+def get_mobile_token(token: str, value: Optional[str] = None) -> Optional[str]:
     """
     決めたスマホ用のトークン (固定のトークン) を読む関数
 
@@ -300,8 +302,7 @@ def is_e2e_loopback(host: str) -> bool:
         試験の起動として許す場合は True
     """
     allowed = (
-        os.environ.get(E2E_LOOPBACK_ENV) == "1"
-        and host == E2E_LOOPBACK_HOST
+        os.environ.get(E2E_LOOPBACK_ENV) == "1" and host == E2E_LOOPBACK_HOST
     )
 
     return allowed
@@ -389,19 +390,19 @@ def connect_uri(mobile_host: str, port: int, code: str) -> str:
     """
     query = urlencode(
         {
-            "v": CONNECT_VERSION, "url": f"http://{mobile_host}:{port}",
-            "code": code
+            "v": CONNECT_VERSION,
+            "url": f"http://{mobile_host}:{port}",
+            "code": code,
         },
-        quote_via=quote, safe=""
+        quote_via=quote,
+        safe="",
     )
     uri = f"{CONNECT_PREFIX}?{query}"
 
     return uri
 
 
-def connect_text(
-    mobile_host: Optional[str], port: int, code: str
-) -> str:
+def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
     """
     --mobile の起動で端末に出す, ML-Mobile とつなぐ文を作る関数
 
@@ -437,12 +438,15 @@ def connect_text(
     # 置き換え (最後の行の上の半分は余白なので, 下の余白を 4 点以上にする)
     rows[-1] = rows[-1].replace("\u2580", "\u2588")
     lines = [f"{QR_COLOR}{row}{QR_RESET}" for row in rows]
-    text = "\n".join([
-        "ML-Mobile で次の QR コードを読んでください", *lines,
-        f"ML-Mobile とつなぐ: {uri}",
-        f"この接続コードは {int(CODE_SECONDS // 60)} 分の間, 1 回だけ使えます. "
-        "期限が切れたら Enter を押すと新しい QR コードを出します"
-    ])
+    text = "\n".join(
+        [
+            "ML-Mobile で次の QR コードを読んでください",
+            *lines,
+            f"ML-Mobile とつなぐ: {uri}",
+            f"この接続コードは {int(CODE_SECONDS // 60)} 分の間, 1 回だけ使えます. "
+            "期限が切れたら Enter を押すと新しい QR コードを出します",
+        ]
+    )
 
     return text
 
@@ -452,6 +456,7 @@ TOO_MANY_FAILURES = (
     "失敗が続いたので, この端末からの要求を 60 秒止めています. "
     "60 秒待ってからやり直してください"
 )
+
 
 # 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
 # (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
@@ -508,7 +513,8 @@ class FailureLimiter:
 
         # 窓の中の失敗だけを残した数え直し
         times = [
-            moment for moment in self.failures.get(source, [])
+            moment
+            for moment in self.failures.get(source, [])
             if now - moment < FAILURE_WINDOW
         ]
         times.append(now)
@@ -535,11 +541,13 @@ class FailureLimiter:
         None
         """
         self.failures = {
-            source: times for source, times in self.failures.items()
+            source: times
+            for source, times in self.failures.items()
             if now - times[-1] < FAILURE_WINDOW
         }
         self.blocked = {
-            source: until for source, until in self.blocked.items()
+            source: until
+            for source, until in self.blocked.items()
             if until > now
         }
 
@@ -547,11 +555,11 @@ class FailureLimiter:
         # だけで埋まっている場合の終わりの近い止めの削除
         excess = len(self.failures) + len(self.blocked) - MAX_SOURCES + 1
         oldest = sorted(self.failures, key=lambda key: self.failures[key][-1])
-        for source in oldest[:max(excess, 0)]:
+        for source in oldest[: max(excess, 0)]:
             del self.failures[source]
         excess -= len(oldest)
         ending = sorted(self.blocked, key=lambda key: self.blocked[key])
-        for source in ending[:max(excess, 0)]:
+        for source in ending[: max(excess, 0)]:
             del self.blocked[source]
 
 
@@ -559,8 +567,12 @@ class FailureLimiter:
 # id, 名前, 交換と最後に使った時刻, 固定かどうかで, トークンは含めない)
 class Device:
     def __init__(
-        self, device_id: str, name: str, token: str, paired_at: str,
-        fixed: bool = False
+        self,
+        device_id: str,
+        name: str,
+        token: str,
+        paired_at: str,
+        fixed: bool = False,
     ):
         self.id = device_id
         self.name = name
@@ -616,8 +628,9 @@ def local_now() -> str:
 # (ファイルに残さず, トークンの比べは全ての台に対する定数時間の比べ)
 class DeviceRegistry:
     def __init__(
-        self, fixed_token: Optional[str] = None,
-        now: Callable[[], str] = local_now
+        self,
+        fixed_token: Optional[str] = None,
+        now: Callable[[], str] = local_now,
     ):
         # 時刻の取り方, スマホの記録 (id から 1 台), その鍵, 固定のトークンの 1 台
         self.now = now
@@ -719,9 +732,11 @@ class DeviceRegistry:
             devices = list(self.devices.values())
         items = [
             {
-                "id": device.id, "name": device.name,
+                "id": device.id,
+                "name": device.name,
                 "paired_at": device.paired_at,
-                "last_used_at": device.last_used_at, "fixed": device.fixed
+                "last_used_at": device.last_used_at,
+                "fixed": device.fixed,
             }
             for device in reversed(devices)
         ]
@@ -758,9 +773,11 @@ class DevicesFull(Exception):
 # トークンの失敗と同じ FailureLimiter に数え, 手元のプロセスの記憶だけに持つ)
 class PairingCodes:
     def __init__(
-        self, devices: DeviceRegistry, limiter: FailureLimiter,
+        self,
+        devices: DeviceRegistry,
+        limiter: FailureLimiter,
         clock: Callable[[], float] = time.monotonic,
-        lifetime: float = CODE_SECONDS
+        lifetime: float = CODE_SECONDS,
     ):
         # スマホの記録, 失敗を数える物, 今の時刻 (秒) を返す処理,
         # コードの有効な秒数, 今のコードとその期限の時刻
@@ -892,8 +909,11 @@ class StageClient:
         return body
 
     async def post(
-        self, stage: str, path: str, payload: dict[str, Any],
-        timeout: float = PREDICT_TIMEOUT
+        self,
+        stage: str,
+        path: str,
+        payload: dict[str, Any],
+        timeout: float = PREDICT_TIMEOUT,
     ) -> Any:
         """
         段階の API の経路を POST で呼び, JSON を返す関数
@@ -926,10 +946,13 @@ class StageClient:
         return body
 
     async def call(
-        self, method: str, stage: str, path: str,
+        self,
+        method: str,
+        stage: str,
+        path: str,
         params: Optional[dict[str, str]] = None,
         payload: Optional[dict[str, Any]] = None,
-        timeout: Optional[float] = None
+        timeout: Optional[float] = None,
     ) -> Any:
         """
         表にある段階の API の経路を呼び, JSON を返す関数
@@ -961,7 +984,8 @@ class StageClient:
         """
         # 表に無い経路は呼ばない (ML-Studio の確認を通らない呼び出しのため)
         allowed = any(
-            key in (None, stage) and verb == method
+            key in (None, stage)
+            and verb == method
             and pattern.fullmatch(path) is not None
             for key, verb, pattern in ALLOWED_CALLS
         )
@@ -975,9 +999,8 @@ class StageClient:
                 transport=transport, base_url="http://stage"
             ) as client:
                 response = await asyncio.wait_for(
-                    client.request(
-                        method, path, params=params, json=payload
-                    ), timeout or self.timeout
+                    client.request(method, path, params=params, json=payload),
+                    timeout or self.timeout,
                 )
         except Exception as error:
             # 段階の自由な文は載せないので, 型の名前だけを記録
@@ -1028,9 +1051,11 @@ def number(value: Any) -> Optional[float]:
     result: Optional[float]
         数ならその値, でなければ None
     """
-    result = value if (
-        isinstance(value, (int, float)) and not isinstance(value, bool)
-    ) else None
+    result = (
+        value
+        if (isinstance(value, (int, float)) and not isinstance(value, bool))
+        else None
+    )
 
     return result
 
@@ -1069,7 +1094,8 @@ def dicts(body: Any) -> list[dict[str, Any]]:
         並びの中の辞書 (並びでなければ空)
     """
     items = [
-        item for item in (body if isinstance(body, list) else [])
+        item
+        for item in (body if isinstance(body, list) else [])
         if isinstance(item, dict)
     ]
 
@@ -1094,8 +1120,9 @@ def pick_progress(body: Any) -> Optional[dict[str, Any]]:
         return None
     back = body.get("back")
     progress = {
-        "state": body["state"], "summary": text(body.get("summary")) or "",
-        "back": back if back in STAGE_NAMES else None
+        "state": body["state"],
+        "summary": text(body.get("summary")) or "",
+        "back": back if back in STAGE_NAMES else None,
     }
 
     return progress
@@ -1126,22 +1153,24 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     if isinstance(progress, dict):
         epoch = {
             "current": number(progress.get("epoch")),
-            "total": number(progress.get("total_epochs"))
+            "total": number(progress.get("total_epochs")),
         }
         elapsed = number(progress.get("elapsed_sec"))
     elif isinstance(run, dict):
         epoch = {
             "current": number(run.get("epochs")),
-            "total": number(run.get("planned_epochs"))
+            "total": number(run.get("planned_epochs")),
         }
     if elapsed is None and isinstance(run, dict):
         elapsed = number(run.get("duration_sec"))
     item = {
-        "job": job["id"], "state": text(job.get("state")) or "unknown",
+        "job": job["id"],
+        "state": text(job.get("state")) or "unknown",
         "started_at": text(job.get("created_at")),
-        "finished_at": text(job.get("finished_at")), "epoch": epoch,
+        "finished_at": text(job.get("finished_at")),
+        "epoch": epoch,
         "elapsed_sec": elapsed,
-        "remaining_sec": number(job.get("remaining_sec"))
+        "remaining_sec": number(job.get("remaining_sec")),
     }
 
     return item
@@ -1222,7 +1251,8 @@ def judge_warning(history: Any) -> str:
 
     # 検証の損失が最良の値より下がらないまま, 検証を重ねた
     points = [
-        (row["epoch"], row["valid/loss"]) for row in rows
+        (row["epoch"], row["valid/loss"])
+        for row in rows
         if finite(row.get("valid/loss"))
     ]
     if points:
@@ -1281,7 +1311,8 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     if not isinstance(brief, dict):
         return None
     picked = {
-        key: brief[key] for key in ("decided", "reason", "next")
+        key: brief[key]
+        for key in ("decided", "reason", "next")
         if isinstance(brief.get(key), str)
     }
     if len(picked) != 3:
@@ -1363,9 +1394,11 @@ def bundle_kind(bundle: dict[str, Any]) -> Optional[str]:
         description の kind, 無ければ None
     """
     description = bundle.get("description")
-    kind = text(description.get("kind")) if isinstance(
-        description, dict
-    ) else None
+    kind = (
+        text(description.get("kind"))
+        if isinstance(description, dict)
+        else None
+    )
 
     return kind
 
@@ -1482,12 +1515,12 @@ def photo_size(data: bytes, extension: str) -> Optional[tuple[int, int]]:
             continue
         if marker in (0xD9, 0xDA):
             return None
-        length = int.from_bytes(data[index + 2:index + 4], "big")
+        length = int.from_bytes(data[index + 2 : index + 4], "big")
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
             if index + 9 > len(data):
                 return None
-            height = int.from_bytes(data[index + 5:index + 7], "big")
-            width = int.from_bytes(data[index + 7:index + 9], "big")
+            height = int.from_bytes(data[index + 5 : index + 7], "big")
+            width = int.from_bytes(data[index + 7 : index + 9], "big")
             return (width, height)
         if length < 2:
             return None
@@ -1518,7 +1551,7 @@ async def read_limited_body(request: Request) -> bytes:
     too_big = HTTPException(
         413,
         "写真が大きすぎます (10 MB まで). 写真を縮めてから, もう一度送って"
-        "ください"
+        "ください",
     )
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_PHOTO_BYTES:
@@ -1535,7 +1568,7 @@ async def read_limited_body(request: Request) -> bytes:
         raise HTTPException(
             400,
             "写真の送信が途中で切れました. 電波を確かめて, もう一度送って"
-            "ください"
+            "ください",
         ) from error
 
     return b"".join(chunks)
@@ -1611,10 +1644,12 @@ async def read_photo(request: Request) -> bytes:
     body = await read_limited_body(request)
     missing = HTTPException(
         400,
-        "写真が送られていません. 写真を 1 枚選んで, もう一度送ってください"
+        "写真が送られていません. 写真を 1 枚選んで, もう一度送ってください",
     )
-    if not request.headers.get("content-type", "").lower().startswith(
-        "multipart/form-data"
+    if (
+        not request.headers.get("content-type", "")
+        .lower()
+        .startswith("multipart/form-data")
     ):
         raise missing
 
@@ -1670,7 +1705,7 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
     failed = HTTPException(
         500,
         "Mac の中の置き場に写真を書けませんでした. Mac の空きを確かめて, "
-        "もう一度送ってください"
+        "もう一度送ってください",
     )
     path = directory / f"{secrets.token_hex(16)}{extension}"
     created = False
@@ -1679,8 +1714,8 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
         if not stat.S_ISDIR(os.lstat(directory).st_mode):
             raise failed
         os.chmod(directory, 0o700)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(
-            os, "O_NOFOLLOW", 0
+        flags = (
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         )
         descriptor = os.open(path, flags, 0o600)
         created = True
@@ -1713,9 +1748,9 @@ def pick_classes(value: Any) -> Optional[list[dict[str, Any]]]:
         return None
     classes = []
     for item in value:
-        probability = number(item.get("probability")) if isinstance(
-            item, dict
-        ) else None
+        probability = (
+            number(item.get("probability")) if isinstance(item, dict) else None
+        )
         name = text(item.get("name")) if isinstance(item, dict) else None
         if name is None or probability is None:
             return None
@@ -1773,7 +1808,8 @@ async def settle_now(
     read_at = clock()
     this_second = read_at.replace(microsecond=0)
     stamps = [
-        stamp for job in dicts(body)
+        stamp
+        for job in dicts(body)
         if pick_job(job) is not None
         and (stamp := parse_time(job.get("finished_at"))) is not None
     ]
@@ -1793,10 +1829,13 @@ async def settle_now(
 
 
 def create_mobile_api(
-    title: str, version: str, apis: Optional[Mapping[str, ASGIApp]] = None,
-    timeout: float = STAGE_TIMEOUT, photo_dir: Optional[Path] = None,
+    title: str,
+    version: str,
+    apis: Optional[Mapping[str, ASGIApp]] = None,
+    timeout: float = STAGE_TIMEOUT,
+    photo_dir: Optional[Path] = None,
     clock: Optional[Callable[[], datetime]] = None,
-    pairing: Optional[PairingCodes] = None
+    pairing: Optional[PairingCodes] = None,
 ) -> FastAPI:
     """
     スマホ用の版付きの API を作る関数
@@ -1889,7 +1928,7 @@ def create_mobile_api(
                 "detail": f"{name}のアプリが答えられません. Mac の ML-Studio を"
                 "起動し直してから, もう一度試してください"
             },
-            status_code=502
+            status_code=502,
         )
 
         return response
@@ -1915,6 +1954,7 @@ def create_mobile_api(
             )
 
     if pairing is not None:
+
         @api.post("/pair")
         async def pair(request: Request) -> JSONResponse:
             """
@@ -1952,7 +1992,7 @@ def create_mobile_api(
                         "detail": "つないでいるスマホが多すぎます. "
                         "使わないスマホを切り離してください"
                     },
-                    status_code=409
+                    status_code=409,
                 )
                 return response
             if too_big:
@@ -1976,7 +2016,7 @@ def create_mobile_api(
                     "ML-Studio を動かしている Mac の端末で Enter を押し, "
                     "新しい QR コードを読み直してください"
                 },
-                status_code=401
+                status_code=401,
             )
 
             return response
@@ -1996,9 +2036,12 @@ def create_mobile_api(
             name, version, api_version, versions, machine, now
         """
         body = {
-            "name": title, "version": version, "api_version": API_VERSION,
-            "versions": API_VERSIONS, "machine": socket.gethostname(),
-            "now": clock().isoformat(timespec="seconds")
+            "name": title,
+            "version": version,
+            "api_version": API_VERSION,
+            "versions": API_VERSIONS,
+            "machine": socket.gethostname(),
+            "now": clock().isoformat(timespec="seconds"),
         }
 
         return body
@@ -2022,9 +2065,7 @@ def create_mobile_api(
             段階の進み. 段階が落ちた, 遅い, 読めない場合は None
         """
         try:
-            body = await stages.get(
-                stage, "/progress", {"problem": problem}
-            )
+            body = await stages.get(stage, "/progress", {"problem": problem})
         except StageError:
             return None
 
@@ -2048,7 +2089,8 @@ def create_mobile_api(
         body = await stages.get("problem", "/problems")
         # 読めない問題 (broken) と形の違う識別子は載せない
         problems = [
-            item for item in dicts(body)
+            item
+            for item in dicts(body)
             if is_identifier(item.get("id")) and not item.get("broken")
         ]
         keys = list(STAGE_NAMES)
@@ -2058,26 +2100,27 @@ def create_mobile_api(
             async with limit:
                 return await read_progress(key, problem)
 
-        results = await asyncio.gather(*(
-            limited(key, item["id"])
-            for item in problems for key in keys
-        ))
+        results = await asyncio.gather(
+            *(limited(key, item["id"]) for item in problems for key in keys)
+        )
         items = [
             {
-                "id": item["id"], "name": text(item.get("name")) or "",
-                "progress": dict(zip(
-                    keys, results[index * len(keys):(index + 1) * len(keys)],
-                    strict=True
-                ))
+                "id": item["id"],
+                "name": text(item.get("name")) or "",
+                "progress": dict(
+                    zip(
+                        keys,
+                        results[index * len(keys) : (index + 1) * len(keys)],
+                        strict=True,
+                    )
+                ),
             }
             for index, item in enumerate(problems)
         ]
 
         return {"items": items}
 
-    async def read_warnings(
-        jobs: list[dict[str, Any]]
-    ) -> dict[str, str]:
+    async def read_warnings(jobs: list[dict[str, Any]]) -> dict[str, str]:
         """
         動いているジョブの指標の推移を取得し, ジョブごとの警告を決める関数
 
@@ -2096,7 +2139,8 @@ def create_mobile_api(
             ジョブの ID ごとの警告 (対象にしたジョブだけ)
         """
         targets = [
-            job for job in jobs
+            job
+            for job in jobs
             if job.get("state") == "running" and is_identifier(job.get("id"))
         ][:MAX_WARNING_JOBS]
         if not targets:
@@ -2120,7 +2164,8 @@ def create_mobile_api(
             project, run_id = job.get("project_id"), job.get("run_id")
             parts = run_id.split("/") if isinstance(run_id, str) else []
             if (
-                not is_identifier(project) or len(parts) != 3
+                not is_identifier(project)
+                or len(parts) != 3
                 or not all(is_identifier(part) for part in parts)
             ):
                 return WARNING_NONE
@@ -2145,9 +2190,7 @@ def create_mobile_api(
                 task.cancel()
             await asyncio.gather(*unfinished, return_exceptions=True)
         warnings = {
-            job["id"]: (
-                WARNING_NONE if task in pending else task.result()
-            )
+            job["id"]: (WARNING_NONE if task in pending else task.result())
             for job, task in zip(targets, tasks, strict=True)
         }
 
@@ -2172,7 +2215,8 @@ def create_mobile_api(
         check_identifier(problem, "問題")
         body = await stages.get("train", "/jobs")
         mine = [
-            (job, picked) for job in dicts(body)
+            (job, picked)
+            for job in dicts(body)
             if job.get("problem_id") == problem
             and (picked := pick_job(job)) is not None
         ]
@@ -2222,36 +2266,40 @@ def create_mobile_api(
             problem = job.get("problem_id")
             picked = pick_job(job)
             if (
-                picked is None or not isinstance(problem, str)
+                picked is None
+                or not isinstance(problem, str)
                 or problem not in names
                 or picked["state"] not in RUNNING_STATES
             ):
                 continue
             raws[picked["job"]] = job
-            found.append((parse_time(picked["started_at"]), {
-                "problem": problem, "problem_name": names[problem],
-                "job": picked["job"], "state": picked["state"],
-                "started_at": picked["started_at"],
-                "epoch": picked["epoch"]
-            }))
+            found.append(
+                (
+                    parse_time(picked["started_at"]),
+                    {
+                        "problem": problem,
+                        "problem_name": names[problem],
+                        "job": picked["job"],
+                        "state": picked["state"],
+                        "started_at": picked["started_at"],
+                        "epoch": picked["epoch"],
+                    },
+                )
+            )
         # 新しい順 (読めない時刻は最後. 同じ時刻は段階の並びのまま)
         known = sorted(
             (pair for pair in found if pair[0] is not None),
-            key=lambda pair: cast(datetime, pair[0]), reverse=True
+            key=lambda pair: cast(datetime, pair[0]),
+            reverse=True,
         )
         unknown = [pair for pair in found if pair[0] is None]
         every = [item for _, item in known + unknown]
         items = every[:MAX_RUNNING]
-        warnings = await read_warnings([
-            raws[item["job"]] for item in items
-        ])
+        warnings = await read_warnings([raws[item["job"]] for item in items])
         for item in items:
             item["warning"] = warnings.get(item["job"], WARNING_NONE)
 
-        return {
-            "items": items,
-            "truncated": len(every) > MAX_RUNNING
-        }
+        return {"items": items, "truncated": len(every) > MAX_RUNNING}
 
     @api.get("/events")
     async def get_events(since: Optional[str] = None) -> dict[str, Any]:
@@ -2275,7 +2323,7 @@ def create_mobile_api(
             raise HTTPException(
                 400,
                 "終わりの知らせの時刻を読めませんでした. "
-                "アプリを開き直しても直らなければ, アプリを更新してください"
+                "アプリを開き直しても直らなければ, アプリを更新してください",
             )
 
         now = await settle_now(stages, clock, start)
@@ -2285,17 +2333,23 @@ def create_mobile_api(
             finished = parse_time(job.get("finished_at"))
             picked = pick_job(job)
             if (
-                finished is None or picked is None
+                finished is None
+                or picked is None
                 or not start < finished <= now
             ):
                 continue
             problem = job.get("problem_id")
-            found.append((finished, {
-                "job": picked["job"],
-                "problem": problem if is_identifier(problem) else None,
-                "state": picked["state"],
-                "finished_at": picked["finished_at"]
-            }))
+            found.append(
+                (
+                    finished,
+                    {
+                        "job": picked["job"],
+                        "problem": problem if is_identifier(problem) else None,
+                        "state": picked["state"],
+                        "finished_at": picked["finished_at"],
+                    },
+                )
+            )
         found.sort(key=lambda pair: pair[0])
         items = [item for _, item in found]
 
@@ -2330,14 +2384,17 @@ def create_mobile_api(
         best = run.get("best") if isinstance(run, dict) else None
         monitor = text(best.get("monitor")) if isinstance(best, dict) else None
         curve: dict[str, Any] = {
-            "x": "epoch", "monitor": monitor, "series": []
+            "x": "epoch",
+            "monitor": monitor,
+            "series": [],
         }
 
         # 実験が無いか, 経路に使えない値なら, 段階を呼ばずに空の系列
         project, run_id = info_body.get("project_id"), info_body.get("run_id")
         parts = run_id.split("/") if isinstance(run_id, str) else []
         if (
-            not is_identifier(project) or len(parts) != 3
+            not is_identifier(project)
+            or len(parts) != 3
             or not all(is_identifier(part) for part in parts)
         ):
             return curve
@@ -2355,7 +2412,8 @@ def create_mobile_api(
         columns = [*CURVE_COLUMNS, *([monitor] if monitor else [])]
         for name in dict.fromkeys(columns):
             points = [
-                [row["epoch"], row[name]] for row in rows
+                [row["epoch"], row[name]]
+                for row in rows
                 if isinstance(row, dict)
                 and number(row.get("epoch")) is not None
                 and number(row.get(name)) is not None
@@ -2384,7 +2442,8 @@ def create_mobile_api(
         """
         body = await stages.get("infer", "/bundles")
         bundles = [
-            bundle for bundle in dicts(body)
+            bundle
+            for bundle in dicts(body)
             if is_identifier(bundle.get("id")) and belongs_to(bundle, problem)
         ]
 
@@ -2435,17 +2494,18 @@ def create_mobile_api(
                 "brief": pick_brief(result.get("brief")),
                 "experiment_verdict": pick_experiment_verdict(
                     result.get("experiment_verdict")
-                )
+                ),
             }
             for bundle, body in zip(bundles, bodies, strict=True)
             if not isinstance(body, StageError)
-            for result in dicts(body) if is_identifier(result.get("id"))
+            for result in dicts(body)
+            if is_identifier(result.get("id"))
         ]
         items.sort(key=lambda item: item["created_at"] or "", reverse=True)
 
         return {
             "items": items[:MAX_RESULTS],
-            "truncated": len(items) > MAX_RESULTS
+            "truncated": len(items) > MAX_RESULTS,
         }
 
     @api.get("/problems/{problem}/photo-bundles")
@@ -2467,10 +2527,12 @@ def create_mobile_api(
         bundles = await read_bundles(problem)
         items = [
             {
-                "id": bundle["id"], "name": text(bundle.get("name")) or "",
-                "kind": bundle_kind(bundle)
+                "id": bundle["id"],
+                "name": text(bundle.get("name")) or "",
+                "kind": bundle_kind(bundle),
             }
-            for bundle in bundles if bundle.get("accepts_photo") is True
+            for bundle in bundles
+            if bundle.get("accepts_photo") is True
         ]
 
         return {"items": items}
@@ -2504,7 +2566,7 @@ def create_mobile_api(
             raise HTTPException(
                 429,
                 "他の写真を処理中です. しばらく待ってから, もう一度送って"
-                "ください"
+                "ください",
             )
         async with busy:
             body = await infer_photo(bundle, request)
@@ -2533,7 +2595,7 @@ def create_mobile_api(
             raise HTTPException(
                 415,
                 "写真の種類に対応していません (JPEG と PNG だけ). JPEG か PNG "
-                "の写真を選び直してください"
+                "の写真を選び直してください",
             )
         unreadable = HTTPException(
             400, "写真が読めません. 別の写真を選んでください"
@@ -2545,12 +2607,13 @@ def create_mobile_api(
             raise HTTPException(
                 400,
                 "写真の画素が多すぎます (4000 万画素まで). 写真を縮めてから, "
-                "もう一度送ってください"
+                "もう一度送ってください",
             )
 
         # 推論の前に推論パッケージを確かめる (写真を書かず, 段階も呼ばない)
         found = [
-            item for item in dicts(await stages.get("infer", "/bundles"))
+            item
+            for item in dicts(await stages.get("infer", "/bundles"))
             if item.get("id") == bundle
         ]
         if not found:
@@ -2561,7 +2624,7 @@ def create_mobile_api(
             raise HTTPException(
                 400,
                 "この推論パッケージは写真を受け付けません. "
-                "写真を受け付けるパッケージを選んでください"
+                "写真を受け付けるパッケージを選んでください",
             )
 
         # ML-Studio が決めた名前で書き, その場所だけを渡し, 終わったら消す
@@ -2569,15 +2632,17 @@ def create_mobile_api(
         try:
             try:
                 result = await stages.post(
-                    "infer", f"/bundles/{bundle}/predict",
-                    {"source": str(path)}
+                    "infer",
+                    f"/bundles/{bundle}/predict",
+                    {"source": str(path)},
                 )
             except StageError as error:
                 if error.status == 400:
                     raise unreadable from error
                 if error.status == 404:
                     raise HTTPException(
-                        404, "推論パッケージが見つかりません. 一覧を読み直してください"
+                        404,
+                        "推論パッケージが見つかりません. 一覧を読み直してください",
                     ) from error
                 raise
         finally:
@@ -2587,14 +2652,19 @@ def create_mobile_api(
         if classes is None or not is_identifier(result.get("id")):
             raise unreadable
         sentences = result.get("sentences")
-        conclusion = sentences[0] if isinstance(sentences, list) and (
-            sentences and isinstance(sentences[0], str)
-        ) else ""
+        conclusion = (
+            sentences[0]
+            if isinstance(sentences, list)
+            and (sentences and isinstance(sentences[0], str))
+            else ""
+        )
 
         return {
-            "id": result["id"], "bundle": text(found[0].get("name")) or "",
+            "id": result["id"],
+            "bundle": text(found[0].get("name")) or "",
             "created_at": text(result.get("created_at")),
-            "classes": classes, "conclusion": conclusion
+            "classes": classes,
+            "conclusion": conclusion,
         }
 
     @api.post("/jobs/{job}/stop")
@@ -2625,8 +2695,7 @@ def create_mobile_api(
             404, "ジョブが見つかりません. 一覧を読み直してください"
         )
         ended = HTTPException(
-            409,
-            "このジョブはもう終わっています. 一覧を読み直してください"
+            409, "このジョブはもう終わっています. 一覧を読み直してください"
         )
 
         # 動いていないジョブには中断を頼まない
@@ -2643,12 +2712,14 @@ def create_mobile_api(
             raise HTTPException(
                 409,
                 "学習の後の処理中なので止められません. 終わるまで待って"
-                "ください"
+                "ください",
             )
         try:
             result = await stages.post(
-                "train", f"/jobs/{job}/stop",
-                {"force": False, "now": False}, timeout=stages.timeout
+                "train",
+                f"/jobs/{job}/stop",
+                {"force": False, "now": False},
+                timeout=stages.timeout,
             )
         except StageError as error:
             if error.status == 404:
@@ -2657,7 +2728,7 @@ def create_mobile_api(
                 raise HTTPException(
                     409,
                     "学習を止められませんでした. Mac の ML-Studio の画面で"
-                    "止めてください"
+                    "止めてください",
                 ) from error
             raise
         picked = pick_job(result) if isinstance(result, dict) else None
@@ -2699,19 +2770,18 @@ def create_mobile_api(
             raise HTTPException(
                 409,
                 "このジョブのやり直しを処理中です. しばらく待ってから, "
-                "一覧を読み直してください"
+                "一覧を読み直してください",
             )
         silent = HTTPException(
             502,
             "学習・評価の段階が応答しません. 一覧を読み直して, 学習が"
-            "始まっていなければ, もう一度試してください"
+            "始まっていなければ, もう一度試してください",
         )
         # 段階の rerun を 1 回だけ呼び, 誤りを ML-Studio の文に替える
         rerunning.add(job)
         try:
             result = await stages.call(
-                "POST", "train", f"/jobs/{job}/rerun",
-                timeout=RERUN_TIMEOUT
+                "POST", "train", f"/jobs/{job}/rerun", timeout=RERUN_TIMEOUT
             )
         except StageError as error:
             if error.status == 404:
@@ -2722,13 +2792,13 @@ def create_mobile_api(
                 raise HTTPException(
                     409,
                     "このジョブはまだ終わっていないか, 学習の環境を準備して"
-                    "います. 終わってから, もう一度試してください"
+                    "います. 終わってから, もう一度試してください",
                 ) from error
             if error.status == 400:
                 raise HTTPException(
                     400,
                     "このジョブの設定では学習を開始できません. Mac の "
-                    "ML-Studio の画面で確認してください"
+                    "ML-Studio の画面で確認してください",
                 ) from error
             raise silent from error
         finally:

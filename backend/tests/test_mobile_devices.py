@@ -84,8 +84,7 @@ def test_device_tokens_differ_and_detach(
     stale = client.get(INFO, headers={"x-studio-token": first})
     assert stale.status_code == 401
     assert (
-        client.get(INFO, headers={"x-studio-token": second}).status_code
-        == 200
+        client.get(INFO, headers={"x-studio-token": second}).status_code == 200
     )
 
     # 同じ id をもう一度は 404
@@ -261,9 +260,10 @@ def test_pair_name_never_fails_exchange(
     pair_phone(client, pairing, "b" * 300)
     pair_phone(client, pairing, 42)
     code = pairing.issue()
-    assert client.post(
-        "/api/mobile/v1/pair", json={"code": code}
-    ).status_code == 200
+    assert (
+        client.post("/api/mobile/v1/pair", json={"code": code}).status_code
+        == 200
+    )
     names = [
         i["name"] for i in client.get(DEVICES, headers=SHELL).json()["items"]
     ]
@@ -271,9 +271,7 @@ def test_pair_name_never_fails_exchange(
     assert names.count(DEVICE_NAME_DEFAULT) == 2
 
 
-def test_device_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_device_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     つないでおける台数の上限で交換が 409 になり, コードが残り,
     失敗に数えられず, 切り離した後に交換できることを確かめる関数
@@ -327,7 +325,10 @@ def test_mobile_enabled_tells_whether_started_with_mobile(
     on = TestClient(build_app(tmp_path, monkeypatch), client=SOURCE)
     assert on.get(path).status_code == 401
     # スマホのトークンでは呼べない
-    assert on.get(path, headers={"x-studio-token": MOBILE_TOKEN}).status_code == 401
+    assert (
+        on.get(path, headers={"x-studio-token": MOBILE_TOKEN}).status_code
+        == 401
+    )
     assert on.get(path, headers=SHELL).json() == {"enabled": True}
     off = TestClient(
         build_app(tmp_path, monkeypatch, mobile_token=None), client=SOURCE

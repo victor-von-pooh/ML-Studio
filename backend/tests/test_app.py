@@ -33,8 +33,15 @@ INDEX = "<!doctype html><title>ML-Studio</title>"
 # モデルの作成・選定の段階の外部のライブラリの部品の出どころ (部品の一覧の
 # source. 読み込むモジュールの名前と同じ)
 LIBRARY_SOURCES = [
-    "torchvision", "timm", "torchaudio", "einops", "kornia", "monai",
-    "segmentation_models_pytorch", "transformers", "torch_geometric"
+    "torchvision",
+    "timm",
+    "torchaudio",
+    "einops",
+    "kornia",
+    "monai",
+    "segmentation_models_pytorch",
+    "transformers",
+    "torch_geometric",
 ]
 
 
@@ -91,8 +98,9 @@ def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     # 手元の起動の設定の自作の部品と手順の読み込みの停止
     for name in (
-        "ML_CREATEARCHITECTURE_MODULES", "ML_PROVIDE_UNITS",
-        "ML_PROVIDE_PROCEDURES"
+        "ML_CREATEARCHITECTURE_MODULES",
+        "ML_PROVIDE_UNITS",
+        "ML_PROVIDE_PROCEDURES",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -319,20 +327,23 @@ def test_prepare_sample(
 
     # 当てるデータが無い見本は null
     response = client.post(
-        "/api/samples", json={"example": "写真の仕分け (既製のモデル)"},
-        headers=same
+        "/api/samples",
+        json={"example": "写真の仕分け (既製のモデル)"},
+        headers=same,
     )
     assert response.json() == {"path": None}
 
     # 別のサイトからとトークン無しは断る
     response = client.post(
-        "/api/samples", json={"example": "解約の引き止め"},
-        headers={"origin": "http://evil.example"}
+        "/api/samples",
+        json={"example": "解約の引き止め"},
+        headers={"origin": "http://evil.example"},
     )
     assert response.status_code == 403
     response = client.post(
-        "/api/samples", json={"example": "解約の引き止め"},
-        headers={"x-studio-token": "wrong"}
+        "/api/samples",
+        json={"example": "解約の引き止め"},
+        headers={"x-studio-token": "wrong"},
     )
     assert response.status_code == 401
 
@@ -370,8 +381,9 @@ def test_prepare_sample(
         replies.append((reply.status_code, reply.json()["path"]))
 
     names = [
-        "解約の引き止め", "図形の写真の仕分け (自前の学習)",
-        "クーポンを配る相手 (効果の見積もり)"
+        "解約の引き止め",
+        "図形の写真の仕分け (自前の学習)",
+        "クーポンを配る相手 (効果の見積もり)",
     ] * 4
     threads = [
         threading.Thread(target=open_sample, args=(name,)) for name in names
@@ -410,23 +422,17 @@ def test_host_checked(client: TestClient) -> None:
         "/api/data/problems", headers={"host": "evil.example"}
     )
     assert response.status_code == 400
-    response = client.get(
-        "/api/model/units", headers={"host": "evil.example"}
-    )
+    response = client.get("/api/model/units", headers={"host": "evil.example"})
     assert response.status_code == 400
     response = client.get(
         "/api/train/projects", headers={"host": "evil.example"}
     )
     assert response.status_code == 400
-    response = client.get(
-        "/api/infer/info", headers={"host": "evil.example"}
-    )
+    response = client.get("/api/infer/info", headers={"host": "evil.example"})
     assert response.status_code == 400
 
 
-def test_problem_api_mounted(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_problem_api_mounted(client: TestClient, tmp_path: Path) -> None:
     """
     ML-Pathfinder の API が /api/problem の下で動くことを確かめる関数
 
@@ -476,7 +482,8 @@ def mounted_api(client: TestClient, prefix: str) -> FastAPI:
     """
     app: FastAPI = client.app  # type: ignore[assignment]
     mounts = [
-        route.app for route in app.routes
+        route.app
+        for route in app.routes
         if isinstance(route, Mount) and route.path == prefix
     ]
     assert len(mounts) == 1 and isinstance(mounts[0], FastAPI)
@@ -512,8 +519,9 @@ def test_data_api_mounted(client: TestClient, tmp_path: Path) -> None:
     problems_dir = tmp_path / "home" / "problems"
     assert Path(listed["root"]) == problems_dir.resolve()
     assert listed["error"] is None
-    assert [Path(item["path"]).parent.name for item in listed["problems"]] \
-        == [created["id"]]
+    assert [Path(item["path"]).parent.name for item in listed["problems"]] == [
+        created["id"]
+    ]
 
     # 2 つの段階で同じ置き場と, ML-Fathom の既定 (環境変数の下) の
     # アプリの置き場
@@ -554,8 +562,9 @@ def test_model_api_mounted(client: TestClient, tmp_path: Path) -> None:
     problems_dir = tmp_path / "home" / "problems"
     assert Path(listed["root"]) == problems_dir.resolve()
     assert listed["error"] is None
-    assert [Path(item["path"]).parent.name for item in listed["problems"]] \
-        == [created["id"]]
+    assert [Path(item["path"]).parent.name for item in listed["problems"]] == [
+        created["id"]
+    ]
 
     # 段階の間で同じ置き場と, ML-CreateArchitecture の既定 (環境変数の
     # 下) のアプリの置き場
@@ -621,8 +630,7 @@ def test_library_units_follow_env(client: TestClient) -> None:
         listed = [unit for unit in units if unit["source"] == source]
         assert listed, source
         loadable = importable(source)
-        assert any(unit["available"] for unit in listed) == loadable, \
-            source
+        assert any(unit["available"] for unit in listed) == loadable, source
         if not loadable:
             assert all(unit["reason"] for unit in listed), source
 
@@ -655,8 +663,9 @@ def test_train_api_mounted(client: TestClient, tmp_path: Path) -> None:
     problems_dir = tmp_path / "home" / "problems"
     assert Path(listed["root"]) == problems_dir.resolve()
     assert listed["error"] is None
-    assert [Path(item["problem_path"]).parent.name
-            for item in listed["problems"]] == [created["id"]]
+    assert [
+        Path(item["problem_path"]).parent.name for item in listed["problems"]
+    ] == [created["id"]]
     response = client.get(f"/api/train/problems/{created['id']}/project")
     assert response.status_code == 200
     assert response.json()["problem"] == "需要"
@@ -733,8 +742,9 @@ def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
     project_dir = tmp_path / "workspace" / "demo"
     # (単独で動かした見本の実験と仮想環境は写さない)
     shutil.copytree(
-        DASHBOARD_DEMO, project_dir,
-        ignore=shutil.ignore_patterns("outputs", ".venv", "venv")
+        DASHBOARD_DEMO,
+        project_dir,
+        ignore=shutil.ignore_patterns("outputs", ".venv", "venv"),
     )
     response = client.post(
         "/api/train/projects", json={"path": str(project_dir)}
@@ -744,12 +754,11 @@ def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
 
     # 小さくした config での起動と終わり
     config = (
-        "trainer:\n  epochs: 2\ndata:\n  train_size: 64\n"
-        "  valid_size: 32\n"
+        "trainer:\n  epochs: 2\ndata:\n  train_size: 64\n  valid_size: 32\n"
     )
     response = client.post(
         f"/api/train/projects/{project_id}/jobs",
-        json={"script": "train.py", "config_text": config}
+        json={"script": "train.py", "config_text": config},
     )
     assert response.status_code == 201, response.text
     job_id = response.json()["id"]
@@ -868,8 +877,10 @@ def lab_module(
 
 
 def test_shared_units_registry(
-    tmp_path: Path, static_dir: Path, monkeypatch: pytest.MonkeyPatch,
-    lab_module: str
+    tmp_path: Path,
+    static_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lab_module: str,
 ) -> None:
     """
     同じ自作の部品のモジュールを ML-CreateArchitecture と ML-Provide の
@@ -936,9 +947,9 @@ def test_shared_units_registry(
 
     # 推論の段階での, 保存した定義と重みとデータセットからの推論パッケージの作成と推論
     rng = np.random.default_rng(0)
-    frame = pd.DataFrame({
-        column: rng.normal(size=20) for column in ("a", "b", "c")
-    })
+    frame = pd.DataFrame(
+        {column: rng.normal(size=20) for column in ("a", "b", "c")}
+    )
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     train = data_dir / "train.csv"
@@ -946,31 +957,39 @@ def test_shared_units_registry(
     new = data_dir / "new.csv"
     frame.head(4).to_csv(new, index=False)
     recipe = {
-        "format_version": 1, "target": None, "task": "none",
+        "format_version": 1,
+        "target": None,
+        "task": "none",
         "steps": [{"op": "standardize", "columns": "auto"}],
         "split": {"method": "random", "valid": 0.2, "seed": 0},
     }
     export_dataset(load_data(train), recipe, data_dir / "dataset")
     weights = tmp_path / "lab.pt"
     torch.save(build_model(spec, seed=0).state_dict(), weights)
-    response = client.post("/api/infer/bundles/create", json={
-        "name": "lab", "spec": str(spec_file),
-        "dataset": str(data_dir / "dataset"), "weights": str(weights),
-        "form": "vector", "role": "group",
-    })
+    response = client.post(
+        "/api/infer/bundles/create",
+        json={
+            "name": "lab",
+            "spec": str(spec_file),
+            "dataset": str(data_dir / "dataset"),
+            "weights": str(weights),
+            "form": "vector",
+            "role": "group",
+        },
+    )
     assert response.status_code == 201, response.text
     bundle = response.json()
     assert bundle["ok"] is True, bundle
     response = client.post(
-        f"/api/infer/bundles/{bundle['id']}/predict",
-        json={"source": str(new)}
+        f"/api/infer/bundles/{bundle['id']}/predict", json={"source": str(new)}
     )
     assert response.status_code == 201, response.text
 
 
 def test_cli_stops_on_unreadable_module(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
     ML-Provide の起動の設定に読めないモジュールがあると, ML-Studio の起動が理由の
@@ -1024,8 +1043,13 @@ def test_unknown_api_not_found(client: TestClient) -> None:
     """
     # 画面の HTML ではなく 404 の JSON
     for path in (
-        "/api", "/api/x", "/api/problem", "/api/data/items",
-        "/api/model/items", "/api/train/items", "/api/infer/items"
+        "/api",
+        "/api/x",
+        "/api/problem",
+        "/api/data/items",
+        "/api/model/items",
+        "/api/train/items",
+        "/api/infer/items",
     ):
         response = client.get(path)
         assert response.status_code == 404
@@ -1114,8 +1138,9 @@ def test_without_frontend(
     # index.html の無い画面のディレクトリ
     isolate_homes(tmp_path, monkeypatch)
     app = create_app(
-        token=TOKEN, allowed_hosts=["testserver"],
-        static_dir=tmp_path / "empty"
+        token=TOKEN,
+        allowed_hosts=["testserver"],
+        static_dir=tmp_path / "empty",
     )
     client = TestClient(app, headers={"x-studio-token": TOKEN})
     assert client.get("/api/problem/problems").status_code == 200
@@ -1165,8 +1190,12 @@ def test_allowed_hosts() -> None:
     # 既定, 名前で待ち受けるホスト, 全てのアドレス, 重なり
     assert allowed_hosts("127.0.0.1", []) == ["127.0.0.1", "localhost"]
     assert allowed_hosts("studio.lan", ["10.0.0.2"]) == [
-        "127.0.0.1", "localhost", "studio.lan", "10.0.0.2"
+        "127.0.0.1",
+        "localhost",
+        "studio.lan",
+        "10.0.0.2",
     ]
     assert allowed_hosts("0.0.0.0", ["localhost"]) == [
-        "127.0.0.1", "localhost"
+        "127.0.0.1",
+        "localhost",
     ]

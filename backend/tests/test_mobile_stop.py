@@ -48,8 +48,13 @@ def test_stop_running_job() -> None:
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {
-        "job", "state", "started_at", "finished_at", "epoch", "elapsed_sec",
-        "remaining_sec"
+        "job",
+        "state",
+        "started_at",
+        "finished_at",
+        "epoch",
+        "elapsed_sec",
+        "remaining_sec",
     }
     assert body["job"] == "job-a" and body["state"] == "running"
     assert body["epoch"] == {"current": 3, "total": 10}
@@ -182,9 +187,7 @@ def test_stop_stage_failure() -> None:
     assert LEAK not in response.text
 
 
-def test_shell_stop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_shell_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     ML-Studio の FastAPI アプリで, 中断はスマホ用のトークンだけで届き, Origin が無くても通り,
     違う Origin は 403, 本物の学習・評価の段階で無いジョブは 404 に
@@ -204,9 +207,9 @@ def test_shell_stop(
     client = TestClient(build_app(tmp_path, monkeypatch))
     path = "/api/mobile/v1/jobs/none/stop"
     assert client.post(path).status_code == 401
-    assert client.post(
-        path, headers={"x-studio-token": TOKEN}
-    ).status_code == 401
+    assert (
+        client.post(path, headers={"x-studio-token": TOKEN}).status_code == 401
+    )
     mobile = {"x-studio-token": MOBILE_TOKEN}
     response = client.post(path, headers=mobile)
     assert response.status_code == 404
@@ -279,9 +282,12 @@ def test_stop_body_fixed() -> None:
     state["jobs"] = [make_job("job-a")]
     setup = Setup(state)
     fixed = ("job-a", {"force": False, "now": False})
-    assert setup.client.post(
-        "/jobs/job-a/stop", json={"force": True, "now": True}
-    ).status_code == 200
+    assert (
+        setup.client.post(
+            "/jobs/job-a/stop", json={"force": True, "now": True}
+        ).status_code
+        == 200
+    )
     assert setup.client.post("/jobs/job-a/stop").status_code == 200
     assert setup.client.post("/jobs/job-a/stop").status_code == 200
     assert state["stops"] == [fixed, fixed, fixed]

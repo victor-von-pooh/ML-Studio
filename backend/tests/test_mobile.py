@@ -49,21 +49,26 @@ def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     None
     """
     for name, sub in (
-        ("ML_PATHFINDER_HOME", "home"), ("ML_FATHOM_HOME", "fathom"),
+        ("ML_PATHFINDER_HOME", "home"),
+        ("ML_FATHOM_HOME", "fathom"),
         ("ML_CREATEARCHITECTURE_HOME", "createarchitecture"),
-        ("ML_DASHBOARD_HOME", "dashboard"), ("ML_PROVIDE_HOME", "provide")
+        ("ML_DASHBOARD_HOME", "dashboard"),
+        ("ML_PROVIDE_HOME", "provide"),
     ):
         monkeypatch.setenv(name, str(tmp_path / sub))
     for name in (
-        "ML_CREATEARCHITECTURE_MODULES", "ML_PROVIDE_UNITS",
-        "ML_PROVIDE_PROCEDURES", "ML_STUDIO_MOBILE_TOKEN"
+        "ML_CREATEARCHITECTURE_MODULES",
+        "ML_PROVIDE_UNITS",
+        "ML_PROVIDE_PROCEDURES",
+        "ML_STUDIO_MOBILE_TOKEN",
     ):
         monkeypatch.delenv(name, raising=False)
 
 
 def build_app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    mobile_token: Optional[str] = MOBILE_TOKEN
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mobile_token: Optional[str] = MOBILE_TOKEN,
 ) -> FastAPI:
     """
     一時ディレクトリを置き場にした ML-Studio の FastAPI アプリを作る関数
@@ -84,8 +89,10 @@ def build_app(
     """
     isolate_homes(tmp_path, monkeypatch)
     app = create_app(
-        token=TOKEN, allowed_hosts=["testserver"],
-        static_dir=tmp_path / "empty", mobile_token=mobile_token
+        token=TOKEN,
+        allowed_hosts=["testserver"],
+        static_dir=tmp_path / "empty",
+        mobile_token=mobile_token,
     )
 
     return app
@@ -111,9 +118,7 @@ class Clock:
         return self.now
 
 
-def test_mobile_info(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mobile_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     スマホ用のトークンで ML-Studio の情報を読めることを確かめる関数
 
@@ -133,7 +138,12 @@ def test_mobile_info(
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {
-        "name", "version", "api_version", "versions", "machine", "now"
+        "name",
+        "version",
+        "api_version",
+        "versions",
+        "machine",
+        "now",
     }
     assert body["name"] == "ML-Studio"
     assert body["api_version"] == 1
@@ -170,12 +180,14 @@ def test_mobile_token_scoped(
     shell_header = {"x-studio-token": TOKEN}
 
     # 他の /api で効く ML-Studio の画面のトークンだけ
-    assert client.get(
-        "/api/problem/problems", headers=shell_header
-    ).status_code == 200
-    assert client.get(
-        "/api/problem/problems", headers=mobile_header
-    ).status_code == 401
+    assert (
+        client.get("/api/problem/problems", headers=shell_header).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/problem/problems", headers=mobile_header).status_code
+        == 401
+    )
 
     # /api/mobile/v1 の下で効かない ML-Studio の画面のトークンと Cookie
     assert client.get(INFO, headers=mobile_header).status_code == 200
@@ -191,12 +203,16 @@ def test_mobile_token_scoped(
     # ML-Studio の見本のデータを作る経路はスマホ用のトークンでは呼べない
     sample = {"example": "解約の引き止め"}
     same = {"origin": "http://testserver"}
+    assert (
+        client.post(
+            "/api/samples", json=sample, headers={**mobile_header, **same}
+        ).status_code
+        == 401
+    )
     assert client.post(
-        "/api/samples", json=sample, headers={**mobile_header, **same}
-    ).status_code == 401
-    assert client.post(
-        "/api/mobile/v1/samples", json=sample,
-        headers={**mobile_header, **same}
+        "/api/mobile/v1/samples",
+        json=sample,
+        headers={**mobile_header, **same},
     ).status_code in (404, 405)
 
     # 区切りの無い /api/mobile/v10 の, 他の /api と同じ確かめ
@@ -208,9 +224,7 @@ def test_mobile_token_scoped(
     for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
-        assert response.json() == {
-            "detail": "スマホ用の API が見つかりません"
-        }
+        assert response.json() == {"detail": "スマホ用の API が見つかりません"}
 
     # 空の区切りを含むパスの, 合うトークンでも 404
     for path in ("/api/mobile/v1//info", "/api/mobile/v1/x//info"):
@@ -404,8 +418,9 @@ def test_create_app_refuses_mobile_token(
 
 
 def run_main(
-    argv: list[str], monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str]
+    argv: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> str:
     """
     ML-Studio の起動が 1 で終わることを確かめて, 出した 1 行を返す関数
@@ -467,8 +482,14 @@ def test_cli_mobile_host_checked(
 
     # 範囲の外のアドレス, 全てのアドレス, 名前, IPv6
     for host in (
-        "0.0.0.0", "127.0.0.1", "192.168.1.2", "100.63.255.255",
-        "100.128.0.1", "studio.ts.net", "::", "fd7a:115c:a1e0::1"
+        "0.0.0.0",
+        "127.0.0.1",
+        "192.168.1.2",
+        "100.63.255.255",
+        "100.128.0.1",
+        "studio.ts.net",
+        "::",
+        "fd7a:115c:a1e0::1",
     ):
         line = run_main(["--mobile", "--host", host], monkeypatch, capsys)
         assert "Tailscale の IP" in line
@@ -477,13 +498,23 @@ def test_cli_mobile_host_checked(
 
     # .ts.net で終わらない名前と, 他の文字を含む名前
     for name in (
-        "mac.local", "mac.ts.net.example", "ts.net", ".ts.net",
-        "mac..ts.net", "mac_1.ts.net", "mac.ts.net:80", "mac/x.ts.net",
-        "mac.ts.net/", "-x.ts.net", "x-.ts.net", "mac.-x.ts.net"
+        "mac.local",
+        "mac.ts.net.example",
+        "ts.net",
+        ".ts.net",
+        "mac..ts.net",
+        "mac_1.ts.net",
+        "mac.ts.net:80",
+        "mac/x.ts.net",
+        "mac.ts.net/",
+        "-x.ts.net",
+        "x-.ts.net",
+        "mac.-x.ts.net",
     ):
         line = run_main(
             ["--mobile", "--host", "100.64.0.1", f"--mobile-host={name}"],
-            monkeypatch, capsys
+            monkeypatch,
+            capsys,
         )
         assert "--mobile-host" in line
 
@@ -532,8 +563,9 @@ def test_cli_mobile_token_checked(
 
 
 def test_cli_mobile_starts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
     --mobile の起動が作るアプリと待ち受けの設定を確かめる関数
@@ -580,10 +612,16 @@ def test_cli_mobile_starts(
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
     monkeypatch.setattr(uvicorn, "Server", Server)
     monkeypatch.setattr(
-        sys, "argv", [
-            "ml-studio", "--mobile", "--host", "100.64.0.1",
-            "--mobile-host", "mac.tail1.ts.net"
-        ]
+        sys,
+        "argv",
+        [
+            "ml-studio",
+            "--mobile",
+            "--host",
+            "100.64.0.1",
+            "--mobile-host",
+            "mac.tail1.ts.net",
+        ],
     )
     main()
     out = capsys.readouterr().out
@@ -653,11 +691,15 @@ def test_connect_uri() -> None:
     # 読み戻した値
     parts = urlsplit(uri)
     assert (parts.scheme, parts.netloc, parts.path) == (
-        "mlstudio", "connect", ""
+        "mlstudio",
+        "connect",
+        "",
     )
     query = parse_qs(parts.query, strict_parsing=True)
     assert query == {
-        "v": ["2"], "url": ["http://mac.tail1.ts.net:8800"], "code": [code]
+        "v": ["2"],
+        "url": ["http://mac.tail1.ts.net:8800"],
+        "code": [code],
     }
 
 
@@ -679,8 +721,7 @@ def test_connect_text() -> None:
     drawn = lines[1:-2]
     assert len(drawn) >= 20
     assert all(
-        line.startswith(QR_COLOR) and line.endswith(QR_RESET)
-        for line in drawn
+        line.startswith(QR_COLOR) and line.endswith(QR_RESET) for line in drawn
     )
     widths = {len(line) for line in drawn}
     assert len(widths) == 1
@@ -688,8 +729,10 @@ def test_connect_text() -> None:
     # 描いた点の, 中身の QR コードの点 (余白 4 点. 暗い点が 1) との一致
     # (上下の半分の点の文字を, 上と下の明るい点の組に戻した比べ)
     halves = {
-        " ": (False, False), "\u2580": (True, False),
-        "\u2584": (False, True), "\u2588": (True, True)
+        " ": (False, False),
+        "\u2580": (True, False),
+        "\u2584": (False, True),
+        "\u2588": (True, True),
     }
     uri = connect_uri("mac.ts.net", 8760, CODE)
     expected = [
@@ -700,7 +743,7 @@ def test_connect_text() -> None:
     expected.append([True] * len(expected[0]))
     actual: list[list[bool]] = []
     for line in drawn:
-        row = line[len(QR_COLOR):-len(QR_RESET)]
+        row = line[len(QR_COLOR) : -len(QR_RESET)]
         actual.append([halves[char][0] for char in row])
         actual.append([halves[char][1] for char in row])
     assert actual == expected
@@ -719,7 +762,7 @@ def test_connect_text() -> None:
 
 
 def test_e2e_loopback_needs_env_and_loopback(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     試験の起動の待ち受けが, 環境変数と 127.0.0.1 の両方で許されることを確かめる関数
@@ -751,7 +794,12 @@ def test_e2e_loopback_needs_env_and_loopback(
     assert mobile.is_e2e_loopback("127.0.0.1")
     mobile.check_listen_host("127.0.0.1")
     for host in (
-        "0.0.0.0", "::", "::1", "localhost", "127.0.0.2", "192.168.1.2"
+        "0.0.0.0",
+        "::",
+        "::1",
+        "localhost",
+        "127.0.0.2",
+        "192.168.1.2",
     ):
         assert not mobile.is_e2e_loopback(host)
         with pytest.raises(ValueError, match="Tailscale の IP"):
@@ -760,7 +808,7 @@ def test_e2e_loopback_needs_env_and_loopback(
 
 
 def test_e2e_loopback_rejects_odd_hosts(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     試験の起動が, 127.0.0.1 と少しでも違う値を通さないことを確かめる関数
@@ -776,8 +824,12 @@ def test_e2e_loopback_rejects_odd_hosts(
     """
     monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, "1")
     for host in (
-        "127.0.0.1 ", " 127.0.0.1", "127.0.0.1:8760", "127.000.000.001",
-        "127.0.0.1\n", ""
+        "127.0.0.1 ",
+        " 127.0.0.1",
+        "127.0.0.1:8760",
+        "127.000.000.001",
+        "127.0.0.1\n",
+        "",
     ):
         assert not mobile.is_e2e_loopback(host)
         with pytest.raises(ValueError, match="Tailscale の IP"):
@@ -788,8 +840,9 @@ def test_e2e_loopback_rejects_odd_hosts(
 
 
 def test_cli_e2e_loopback_start(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
     環境変数が無ければ 127.0.0.1 の --mobile が 1 で終わり, あれば警告を出して
@@ -808,6 +861,7 @@ def test_cli_e2e_loopback_start(
     ----------
     None
     """
+
     class Server:
         def __init__(self, config: uvicorn.Config):
             self.config = config
@@ -834,17 +888,24 @@ def test_cli_e2e_loopback_start(
     monkeypatch.delenv(mobile.E2E_LOOPBACK_ENV, raising=False)
     line = run_main(
         ["--mobile", "--host", "127.0.0.1", "--mobile-host", "e.ts.net"],
-        monkeypatch, capsys
+        monkeypatch,
+        capsys,
     )
     assert "Tailscale の IP" in line
 
     # 環境変数があれば, 環境変数の名前を含む警告を出して起動する
     monkeypatch.setenv(mobile.E2E_LOOPBACK_ENV, "1")
     monkeypatch.setattr(
-        sys, "argv", [
-            "ml-studio", "--mobile", "--host", "127.0.0.1",
-            "--mobile-host", "e.ts.net"
-        ]
+        sys,
+        "argv",
+        [
+            "ml-studio",
+            "--mobile",
+            "--host",
+            "127.0.0.1",
+            "--mobile-host",
+            "e.ts.net",
+        ],
     )
     main()
     out = capsys.readouterr().out

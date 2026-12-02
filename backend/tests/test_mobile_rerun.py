@@ -50,8 +50,14 @@ def test_rerun_starts_job() -> None:
     assert response.status_code == 201
     body = response.json()
     assert set(body) == {
-        "job", "state", "started_at", "finished_at", "epoch", "elapsed_sec",
-        "remaining_sec", "warning"
+        "job",
+        "state",
+        "started_at",
+        "finished_at",
+        "epoch",
+        "elapsed_sec",
+        "remaining_sec",
+        "warning",
     }
     assert body["job"] == "job-a-again" and body["state"] == "running"
     assert body["warning"] is None
@@ -65,8 +71,13 @@ def test_rerun_starts_job() -> None:
 
 @pytest.mark.parametrize(
     ("status", "code", "detail"),
-    [(404, 404, MISSING), (409, 409, LIVE), (400, 400, REFUSED),
-     (422, 502, SILENT), (500, 502, SILENT)]
+    [
+        (404, 404, MISSING),
+        (409, 409, LIVE),
+        (400, 400, REFUSED),
+        (422, 502, SILENT),
+        (500, 502, SILENT),
+    ],
 )
 def test_rerun_stage_errors(status: int, code: int, detail: str) -> None:
     """
@@ -189,7 +200,7 @@ def test_rerun_in_progress() -> None:
     state = make_state()
     state["jobs"] = [
         make_job("job-a", state="completed"),
-        make_job("job-b", state="failed")
+        make_job("job-b", state="failed"),
     ]
     api = create_mobile_api("ML-Studio", "0", fake_stages(state), 5.0)
 
@@ -231,14 +242,10 @@ def test_rerun_in_progress() -> None:
     assert failed.status_code == 502
     assert after.status_code == 201
     # 処理中に断った回は段階を呼ばない
-    assert state["reruns"] == [
-        "job-a", "job-b", "job-a", "job-a", "job-a"
-    ]
+    assert state["reruns"] == ["job-a", "job-b", "job-a", "job-a", "job-a"]
 
 
-def test_shell_rerun(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_shell_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     ML-Studio の FastAPI アプリで, やり直しはスマホ用のトークンだけで届き,
     違う Origin は 403, 本物の学習・評価の段階に無いジョブは 404 になる
@@ -258,9 +265,9 @@ def test_shell_rerun(
     client = TestClient(build_app(tmp_path, monkeypatch))
     path = "/api/mobile/v1/jobs/none/rerun"
     assert client.post(path).status_code == 401
-    assert client.post(
-        path, headers={"x-studio-token": TOKEN}
-    ).status_code == 401
+    assert (
+        client.post(path, headers={"x-studio-token": TOKEN}).status_code == 401
+    )
     mobile_token: dict[str, Any] = {"x-studio-token": MOBILE_TOKEN}
     response = client.post(path, headers=mobile_token)
     assert response.status_code == 404

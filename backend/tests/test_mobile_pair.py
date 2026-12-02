@@ -140,9 +140,7 @@ def test_pair_used_once(
     assert issued.json()["token"] not in again.text
 
 
-def test_pair_expired(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_pair_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     期限が切れた接続コードが 401 になり, 出し直したコードは使えることを
     確かめる関数
@@ -361,7 +359,9 @@ def test_pair_code_in_qr() -> None:
     uri = connect_uri("mac.tail1.ts.net", 8760, code)
     query = parse_qs(urlsplit(uri).query, strict_parsing=True)
     assert query == {
-        "v": ["2"], "url": ["http://mac.tail1.ts.net:8760"], "code": [code]
+        "v": ["2"],
+        "url": ["http://mac.tail1.ts.net:8760"],
+        "code": [code],
     }
     assert MOBILE_TOKEN not in uri
     assert "token" not in query
@@ -455,7 +455,9 @@ def test_pair_too_big_counts(
     """
     client, _, _ = make_client(tmp_path, monkeypatch, Clock())
     big = b"x" * (MAX_PAIR_BYTES + 1)
-    codes = [client.post(PAIR_PATH, content=big).status_code for _ in range(11)]
+    codes = [
+        client.post(PAIR_PATH, content=big).status_code for _ in range(11)
+    ]
     assert codes == [413] * 10 + [429]
 
 
