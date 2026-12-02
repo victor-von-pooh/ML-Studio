@@ -243,7 +243,7 @@ def get_mobile_token(
         )
     if secrets.compare_digest(given.encode(), token.encode()):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} が ML-Studio の画面のトークンと同じです. "
+            f"{MOBILE_TOKEN_ENV} が殻の画面のトークンと同じです. "
             "別の値にしてください"
         )
     mobile_token = given

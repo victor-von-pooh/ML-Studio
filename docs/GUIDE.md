@@ -329,7 +329,7 @@ curl -X DELETE -H "x-studio-token: <トークン>" http://100.101.102.103:8760/a
 | ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
-| `起動できません: ML_STUDIO_MOBILE_TOKEN が ML-Studio の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN が殻の画面のトークンと同じです. …` (`殻` は ML-Studio のこと) | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
 | `起動できません: ML_STUDIO_TOKEN が … 字で短すぎます. --mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
 | `起動できません: --mobile-host が --mobile 無しで渡されました. …` | `--mobile` も渡す (`ARGS="--mobile --host … --mobile-host …"`) |
 | `tailscale: command not found` | Mac のアプリ版の Tailscale では命令が PATH に無いことがある. メニューバーの Tailscale のアイコンのこの Mac の欄で IP と MagicDNS の名前を見る |
