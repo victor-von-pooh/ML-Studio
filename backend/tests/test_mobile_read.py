@@ -210,7 +210,7 @@ def make_state() -> dict[str, Any]:
         problems, progress, jobs, history, bundles, results
     """
     bundle = {
-        "id": "b-1", "name": "写真の一式", "path": LEAK, "ok": True,
+        "id": "b-1", "name": "写真の推論パッケージ", "path": LEAK, "ok": True,
         "problem_id": PROBLEM, "problem_ids": [], "accepts_photo": True,
         "description": {"kind": "image", "path": LEAK}
     }
@@ -246,7 +246,7 @@ def make_state() -> dict[str, Any]:
         },
         "bundles": [
             bundle,
-            {**bundle, "id": "b-2", "name": "表の一式",
+            {**bundle, "id": "b-2", "name": "表の推論パッケージ",
              "accepts_photo": False, "problem_id": None,
              "problem_ids": [PROBLEM], "description": {"kind": "table"}},
             {**bundle, "id": "b-3", "problem_id": "other"},
@@ -610,7 +610,7 @@ def test_curve_empty_and_errors() -> None:
 
 def test_results() -> None:
     """
-    結果が問題の一式 (problem_id か problem_ids が合う) だけで, 新しい順に
+    結果が問題の推論パッケージ (problem_id か problem_ids が合う) だけで, 新しい順に
     v1 の項目だけで並ぶことを確かめる関数
 
     Parameters
@@ -628,12 +628,12 @@ def test_results() -> None:
     # b-2 は problem_ids だけで合い, b-3 は他の問題で, b/4 は識別子が悪い
     assert [item["id"] for item in items] == ["r-2", "r-1"]
     assert items[0] == {
-        "id": "r-2", "bundle": "表の一式", "kind": "table",
+        "id": "r-2", "bundle": "表の推論パッケージ", "kind": "table",
         "created_at": "2026-11-02T10:00:00+09:00", "brief": None,
         "experiment_verdict": {"level": None, "reason": None}
     }
     assert items[1] == {
-        "id": "r-1", "bundle": "写真の一式", "kind": "image",
+        "id": "r-1", "bundle": "写真の推論パッケージ", "kind": "image",
         "created_at": "2026-11-01T10:00:00+09:00",
         "brief": {
             "decided": "決めた", "verdict": "reliable",
@@ -692,7 +692,7 @@ def test_results_limited_to_newest() -> None:
 
 def test_results_limited_across_bundles() -> None:
     """
-    2 つの一式の結果を合わせてから新しい 50 件に切ることを確かめる関数
+    2 つの推論パッケージの結果を合わせてから新しい 50 件に切ることを確かめる関数
 
     Parameters
     ----------
@@ -714,14 +714,14 @@ def test_results_limited_across_bundles() -> None:
     ids = [item["id"] for item in body["items"]]
     assert ids == [f"r-{number:03d}" for number in range(59, 9, -1)]
     assert {item["bundle"] for item in body["items"]} == {
-        "写真の一式", "表の一式"
+        "写真の推論パッケージ", "表の推論パッケージ"
     }
     assert body["truncated"] is True
 
 
 def test_photo_bundles() -> None:
     """
-    写真を受け付ける問題の一式だけが識別子と名前と種類で並ぶことを
+    問題の推論パッケージのうち, 写真を受け付けるものだけが識別子と名前と種類で並ぶことを
     確かめる関数
 
     Parameters
@@ -736,11 +736,11 @@ def test_photo_bundles() -> None:
     response = setup.get(f"/problems/{PROBLEM}/photo-bundles")
     assert response.status_code == 200
     assert response.json() == {
-        "items": [{"id": "b-1", "name": "写真の一式", "kind": "image"}]
+        "items": [{"id": "b-1", "name": "写真の推論パッケージ", "kind": "image"}]
     }
     assert LEAK not in response.text
     assert Setup(make_state()).get("/problems/other/photo-bundles").json() == {
-        "items": [{"id": "b-3", "name": "写真の一式", "kind": "image"}]
+        "items": [{"id": "b-3", "name": "写真の推論パッケージ", "kind": "image"}]
     }
 
 
@@ -842,7 +842,7 @@ def test_stage_calls_fixed() -> None:
 
 def test_not_found_keeps_detail() -> None:
     """
-    合わない経路は殻が決めた文の 404, 経路の中の 404 は固有の文のまま
+    合わない経路は ML-Studio が決めた文の 404, 経路の中の 404 は固有の文のまま
     であることを確かめる関数
 
     Parameters
@@ -867,7 +867,7 @@ def test_shell_reads_real_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    殻のアプリが段階の API を渡して, 本物の段階から読めることを確かめる関数
+    ML-Studio のアプリが段階の API を渡して, 本物の段階から読めることを確かめる関数
 
     Parameters
     ----------
@@ -912,8 +912,8 @@ def test_shell_reads_real_stages(
 
 def test_results_partial_failure() -> None:
     """
-    一式の 1 つの結果が落ちたらその一式を除いて残りを返し, 全部が落ちたら
-    502 になることを確かめる関数
+    推論パッケージの 1 つの結果が失敗したらその推論パッケージを除いて
+    残りを返し, 全部が失敗したら 502 になることを確かめる関数
 
     Parameters
     ----------
@@ -1026,7 +1026,7 @@ def test_curve_history_not_dict() -> None:
 
 def test_free_text_passes_through() -> None:
     """
-    段階の自由な文 (進みの summary, 一式の名前, 要約の文, 見張る指標) は
+    段階の自由な文 (進みの summary, 推論パッケージの名前, 要約の文, 見張る指標) は
     そのまま写し, v1 の項目の外の値は混ざらないことを確かめる関数
 
     Parameters

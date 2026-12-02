@@ -11,7 +11,7 @@ from ml_studio.mobile import create_mobile_api
 # 時差 (東京)
 JST = timezone(timedelta(hours=9))
 
-# 時刻を決めた殻の今 (10:00:30 から 1 秒引いた 10:00:29 が now)
+# 時刻を決めた ML-Studio の今 (10:00:30 から 1 秒引いた 10:00:29 が now)
 NOW = datetime(2026, 11, 1, 10, 0, 30, 400000, tzinfo=JST)
 
 

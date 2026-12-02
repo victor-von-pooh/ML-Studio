@@ -451,7 +451,7 @@ def test_problem_api_mounted(
         (created["id"], "需要")
     ]
 
-    # ML-Pathfinder の既定 (環境変数の下) の置き場と, 殻での保持
+    # ML-Pathfinder の既定 (環境変数の下) の置き場と, ML-Studio での保持
     problems_dir = tmp_path / "home" / "problems"
     app: FastAPI = client.app  # type: ignore[assignment]
     assert app.state.problems_dir.resolve() == problems_dir.resolve()
@@ -460,12 +460,12 @@ def test_problem_api_mounted(
 
 def mounted_api(client: TestClient, prefix: str) -> FastAPI:
     """
-    殻が経路の頭に mount した段階のアプリを取り出す関数
+    ML-Studio が経路の頭に mount した段階のアプリを取り出す関数
 
     Parameters
     ----------
     client: TestClient
-        利用者 (client.app は殻のアプリ)
+        利用者 (client.app は ML-Studio のアプリ)
     prefix: str
         経路の頭 (例 /api/model)
 
@@ -597,7 +597,7 @@ def importable(name: str) -> bool:
 
 def test_library_units_follow_env(client: TestClient) -> None:
     """
-    モデルの作成・選定の段階の部品の一覧で, 外部のライブラリの部品が殻の
+    モデルの作成・選定の段階の部品の一覧で, 外部のライブラリの部品が ML-Studio の
     環境に入ったライブラリの分だけ使えると出ることを確かめる関数
 
     既定の環境 (CI) では torchvision の部品だけが使え, make extras で
@@ -712,7 +712,7 @@ def wait_job(client: TestClient, job_id: str) -> dict[str, Any]:
 
 def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
     """
-    殻の下で ML-Dashboard の学習のジョブが別のプロセスで起動して終わる
+    ML-Studio の下で ML-Dashboard の学習のジョブが別のプロセスで起動して終わる
     ことを確かめる関数
 
     ML-Dashboard の見本 (渦巻きの 2 クラスの分類) を写し, エポックを
@@ -803,7 +803,7 @@ def test_infer_api_mounted(client: TestClient, tmp_path: Path) -> None:
     assert infer_api.state.problems_dir == app.state.problems_dir
     assert infer_api.state.store.home == (tmp_path / "provide").resolve()
 
-    # 起動の設定の無い自作の部品と手順, 登録した一式の一覧
+    # 起動の設定の無い自作の部品と手順, 登録した推論パッケージの一覧
     info = client.get("/api/infer/info").json()
     assert info["unit_modules"] == [] and info["procedure_modules"] == []
     assert client.get("/api/infer/bundles").json() == []
@@ -873,7 +873,7 @@ def test_shared_units_registry(
 ) -> None:
     """
     同じ自作の部品のモジュールを ML-CreateArchitecture と ML-Provide の
-    両方の起動の設定に書いても殻が起動し, 両方の段階で部品を使えることを
+    両方の起動の設定に書いても ML-Studio が起動し, 両方の段階で部品を使えることを
     確かめる関数
 
     自作の部品の登録簿 (ML-ModelControl) はプロセスに 1 つで, 2 つの
@@ -934,7 +934,7 @@ def test_shared_units_registry(
     spec_file = tmp_path / "createarchitecture" / "models" / "lab.yaml"
     assert spec_file.is_file()
 
-    # 推論の段階での, 保存した定義と重みとデータセットからの一式の作成と推論
+    # 推論の段階での, 保存した定義と重みとデータセットからの推論パッケージの作成と推論
     rng = np.random.default_rng(0)
     frame = pd.DataFrame({
         column: rng.normal(size=20) for column in ("a", "b", "c")
@@ -973,7 +973,7 @@ def test_cli_stops_on_unreadable_module(
     capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    ML-Provide の起動の設定に読めないモジュールがあると, 殻の起動が理由の
+    ML-Provide の起動の設定に読めないモジュールがあると, ML-Studio の起動が理由の
     1 行を出して終わることを確かめる関数
 
     Parameters

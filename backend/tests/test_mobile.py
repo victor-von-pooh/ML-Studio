@@ -22,11 +22,11 @@ from ml_studio.mobile import (
     get_mobile_token,
 )
 
-# 殻の画面のトークンと, スマホ用のトークン (24 字以上)
+# ML-Studio の画面のトークンと, スマホ用のトークン (24 字以上)
 TOKEN = "test-token"
 MOBILE_TOKEN = "mobile-token-0123456789abcdef"
 
-# スマホ用の API の殻の情報の経路
+# スマホ用の API の ML-Studio の情報の経路
 INFO = "/api/mobile/v1/info"
 
 # 接続コード
@@ -66,7 +66,7 @@ def build_app(
     mobile_token: Optional[str] = MOBILE_TOKEN
 ) -> FastAPI:
     """
-    一時ディレクトリを置き場にした殻のアプリを作る関数
+    一時ディレクトリを置き場にした ML-Studio のアプリを作る関数
 
     Parameters
     ----------
@@ -80,7 +80,7 @@ def build_app(
     Returns
     ----------
     app: FastAPI
-        画面を持たない殻のアプリ
+        画面を持たない ML-Studio のアプリ
     """
     isolate_homes(tmp_path, monkeypatch)
     app = create_app(
@@ -115,7 +115,7 @@ def test_mobile_info(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    スマホ用のトークンで殻の情報を読めることを確かめる関数
+    スマホ用のトークンで ML-Studio の情報を読めることを確かめる関数
 
     Parameters
     ----------
@@ -151,7 +151,7 @@ def test_mobile_token_scoped(
     """
     スマホ用のトークンの効く範囲を確かめる関数
 
-    スマホ用のトークンが /api/mobile/v1 の下だけで効き, 殻の画面の
+    スマホ用のトークンが /api/mobile/v1 の下だけで効き, ML-Studio の画面の
     トークンと Cookie がそこで効かないこと
 
     Parameters
@@ -169,7 +169,7 @@ def test_mobile_token_scoped(
     mobile_header = {"x-studio-token": MOBILE_TOKEN}
     shell_header = {"x-studio-token": TOKEN}
 
-    # 他の /api で効く殻の画面のトークンだけ
+    # 他の /api で効く ML-Studio の画面のトークンだけ
     assert client.get(
         "/api/problem/problems", headers=shell_header
     ).status_code == 200
@@ -177,7 +177,7 @@ def test_mobile_token_scoped(
         "/api/problem/problems", headers=mobile_header
     ).status_code == 401
 
-    # /api/mobile/v1 の下で効かない殻の画面のトークンと Cookie
+    # /api/mobile/v1 の下で効かない ML-Studio の画面のトークンと Cookie
     assert client.get(INFO, headers=mobile_header).status_code == 200
     assert client.get(INFO).status_code == 401
     assert client.get(INFO, headers=shell_header).status_code == 401
@@ -188,7 +188,7 @@ def test_mobile_token_scoped(
     assert client.get(INFO).status_code == 401
     client.cookies.clear()
 
-    # 殻の見本のデータを作る経路はスマホ用のトークンでは呼べない
+    # ML-Studio の見本のデータを作る経路はスマホ用のトークンでは呼べない
     sample = {"example": "解約の引き止め"}
     same = {"origin": "http://testserver"}
     assert client.post(
@@ -204,7 +204,7 @@ def test_mobile_token_scoped(
     assert client.get(path, headers=shell_header).status_code == 404
     assert client.get(path, headers=mobile_header).status_code == 401
 
-    # 合わない経路と末尾の / の, 殻が決めた文の 404
+    # 合わない経路と末尾の / の, ML-Studio が決めた文の 404
     for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
@@ -225,7 +225,7 @@ def test_mobile_absent(
     """
     --mobile 無しの起動に /api/mobile/v1 が無いことを確かめる関数
 
-    殻の画面のトークンでは 404, スマホ用のトークンの形の値では 401
+    ML-Studio の画面のトークンでは 404, スマホ用のトークンの形の値では 401
 
     Parameters
     ----------
@@ -371,7 +371,7 @@ def test_mobile_token_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
     assert get_mobile_token(TOKEN) == MOBILE_TOKEN
 
-    # 短い値, 表示できない文字, 殻の画面のトークンと同じ値
+    # 短い値, 表示できない文字, ML-Studio の画面のトークンと同じ値
     shell = "s" * 30
     for value in ("a" * 23, "a" * 23 + " ", "トークン" * 8, shell):
         monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", value)
@@ -384,7 +384,7 @@ def test_create_app_refuses_mobile_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    殻の画面と同じスマホ用のトークンでアプリを作らないことを確かめる関数
+    ML-Studio の画面と同じスマホ用のトークンでアプリを作らないことを確かめる関数
 
     Parameters
     ----------
@@ -408,7 +408,7 @@ def run_main(
     capsys: pytest.CaptureFixture[str]
 ) -> str:
     """
-    殻の起動が 1 で終わることを確かめて, 出した 1 行を返す関数
+    ML-Studio の起動が 1 で終わることを確かめて, 出した 1 行を返す関数
 
     Parameters
     ----------
@@ -498,7 +498,7 @@ def test_cli_mobile_token_checked(
     """
     --mobile の起動のトークンの確かめを確かめる関数
 
-    短いか殻の画面と同じ ML_STUDIO_MOBILE_TOKEN と, 短い ML_STUDIO_TOKEN
+    短いか ML-Studio の画面と同じ ML_STUDIO_MOBILE_TOKEN と, 短い ML_STUDIO_TOKEN
     で 1 で終わること
 
     Parameters
@@ -519,7 +519,7 @@ def test_cli_mobile_token_checked(
     assert "ML_STUDIO_MOBILE_TOKEN が 5 字で短すぎます" in line
     assert "24 字以上" in line
 
-    # --mobile での短い殻の画面のトークン (--mobile 無しでは求めない)
+    # --mobile での短い ML-Studio の画面のトークン (--mobile 無しでは求めない)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
     monkeypatch.setenv("ML_STUDIO_TOKEN", "short-shell-token")
     line = run_main(argv, monkeypatch, capsys)
@@ -642,7 +642,7 @@ def test_connect_uri() -> None:
     ----------
     None
     """
-    # 符号化した殻の URL とトークン
+    # 符号化した ML-Studio の URL とトークン
     code = "a+b/c=d&e?f%g-_~"
     uri = connect_uri("mac.tail1.ts.net", 8800, code)
     assert uri == (

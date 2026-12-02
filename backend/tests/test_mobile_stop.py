@@ -104,7 +104,7 @@ def test_stop_ended_job_conflicts(name: str) -> None:
 
 def test_stop_race_and_stage_conflict() -> None:
     """
-    確かめた後に終わったジョブは 409, 段階が 409 を返したときは殻が決めた
+    確かめた後に終わったジョブは 409, 段階が 409 を返したときは ML-Studio が決めた
     文の 409 で, 段階の文が混ざらないことを確かめる関数
 
     Parameters
@@ -186,7 +186,7 @@ def test_shell_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    殻のアプリで, 中断はスマホ用のトークンだけで届き, Origin が無くても通り,
+    ML-Studio のアプリで, 中断はスマホ用のトークンだけで届き, Origin が無くても通り,
     違う Origin は 403, 本物の学習・評価の段階で無いジョブは 404 に
     なることを確かめる関数
 

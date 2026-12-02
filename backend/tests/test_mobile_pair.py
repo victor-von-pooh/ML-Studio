@@ -36,7 +36,7 @@ def make_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> tuple[TestClient, PairingCodes, str]:
     """
-    時刻をテストで進める殻と, 起動ごとに作る接続コードを用意する関数
+    時刻をテストで進める ML-Studio と, 起動ごとに作る接続コードを用意する関数
 
     Parameters
     ----------
@@ -310,7 +310,7 @@ def test_pair_only_open_route(
     assert client.post(base + "/pair/", json={"code": code}).status_code == 401
     assert client.post(base + "/jobs/a/stop").status_code == 401
 
-    # 殻の画面のトークンでは通らず, 殻の他の /api も開かない
+    # ML-Studio の画面のトークンでは通らず, ML-Studio の他の /api も開かない
     shell = {"x-studio-token": TOKEN}
     assert client.get(INFO, headers=shell).status_code == 401
     assert client.get("/api/problem/problems").status_code == 401
@@ -320,7 +320,7 @@ def test_pair_absent_without_mobile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile 無しの殻に /pair が無いことを確かめる関数
+    --mobile 無しの ML-Studio に /pair が無いことを確かめる関数
 
     Parameters
     ----------

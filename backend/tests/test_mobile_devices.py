@@ -13,7 +13,7 @@ from ml_studio.mobile import (
     clean_device_name,
 )
 
-# 殻の画面のトークンで呼ぶ一覧と切り離しの経路
+# ML-Studio の画面のトークンで呼ぶ一覧と切り離しの経路
 DEVICES = "/api/mobile-devices"
 SHELL = {"x-studio-token": TOKEN}
 
@@ -140,7 +140,7 @@ def test_device_routes_need_shell_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    一覧と切り離しが殻の画面のトークンだけで呼べ, スマホのトークンと
+    一覧と切り離しが ML-Studio の画面のトークンだけで呼べ, スマホのトークンと
     トークン無しでは呼べないことを確かめる関数
 
     Parameters
@@ -170,7 +170,7 @@ def test_device_routes_absent_without_mobile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile 無しの殻に一覧と切り離しの経路が無いことを確かめる関数
+    --mobile 無しの ML-Studio に一覧と切り離しの経路が無いことを確かめる関数
 
     Parameters
     ----------

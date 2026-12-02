@@ -210,7 +210,7 @@ def test_photo_ok(tmp_path: Path) -> None:
     response = setup.post(make_jpeg(640, 480), filename="../../evil name.png")
     assert response.status_code == 201
     assert response.json() == {
-        "id": "r-9", "bundle": "写真の一式",
+        "id": "r-9", "bundle": "写真の推論パッケージ",
         "created_at": "2026-11-01T10:00:00+09:00",
         "classes": [
             {"name": "cat", "probability": 0.9},
@@ -222,7 +222,7 @@ def test_photo_ok(tmp_path: Path) -> None:
     assert str(tmp_path) not in response.text
     assert "source" not in response.json() and "path" not in response.json()
 
-    # 段階に渡ったのは殻が決めた場所だけ (名前は無関係なランダム名)
+    # 段階に渡ったのは ML-Studio が決めた場所だけ (名前は無関係なランダム名)
     assert len(setup.bodies) == 1
     body = setup.bodies[0]
     assert set(body) == {"source"}
@@ -391,7 +391,7 @@ def test_photo_size_unreadable(tmp_path: Path, data: bytes) -> None:
 
 def test_photo_bundle_checks(tmp_path: Path) -> None:
     """
-    一式が無ければ 404, 写真を受け付けなければ 400 で, 写真を書かず推論を
+    推論パッケージが無ければ 404, 写真を受け付けなければ 400 で, 写真を書かず推論を
     呼ばないことを確かめる関数
 
     Parameters
@@ -410,7 +410,10 @@ def test_photo_bundle_checks(tmp_path: Path) -> None:
     assert "一覧を読み直して" in response.json()["detail"]
     response = setup.post(data, path="/bundles/b-2/photo")
     assert response.status_code == 400
-    assert "写真を受け付けません" in response.json()["detail"]
+    assert (
+        "この推論パッケージは写真を受け付けません"
+        in response.json()["detail"]
+    )
     response = setup.post(data, path="/bundles/a.b/photo")
     assert response.status_code == 404
     assert not setup.predicted()
@@ -611,8 +614,8 @@ def test_shell_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    殻のアプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
-    推論の段階で一式が無ければ 404 になり, 置き場が ML_STUDIO_HOME の
+    ML-Studio のアプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
+    推論の段階で推論パッケージが無ければ 404 になり, 置き場が ML_STUDIO_HOME の
     下に 0700 で作られないことを確かめる関数
 
     Parameters
@@ -643,7 +646,7 @@ def test_shell_photo(
         path, files=files, headers={"x-studio-token": MOBILE_TOKEN}
     )
     assert response.status_code == 404
-    assert "一式が見つかりません" in response.json()["detail"]
+    assert "推論パッケージが見つかりません" in response.json()["detail"]
 
 
 def test_photo_concurrency_limited(tmp_path: Path) -> None:
