@@ -16,7 +16,7 @@
     <td><b>データの分析</b>. 選んだ問題から始めて表を分析し, 前処理をかけたデータセットを学習のプロジェクトへ書き出す</td>
   </tr>
   <tr>
-    <td><img src="docs/images/model.png" alt="モデルの作成・選定: データセットから入力 x と出力 out を作り, 全結合の head でつないだモデルの定義. 誤り 0 件"></td>
+    <td><img src="docs/images/model.png" alt="モデルの作成・選定: データセットから入力 x と出力 logits を作り, 全結合の層 (fc1, ReLU, Dropout, head) でつないだモデルの定義. 誤り 0 件"></td>
     <td><img src="docs/images/train.png" alt="学習・評価: 登録した学習のプロジェクトを 1 エポックだけ学習したジョブ. 完了と終了コード 0, 標準出力の末尾"></td>
   </tr>
   <tr>
