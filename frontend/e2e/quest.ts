@@ -31,12 +31,22 @@ for name in ml_quest.EXAMPLES:
         if item["id"] in CHOICES:
             for choice in item["choices"]:
                 found[item["id"] + ":" + choice["value"]] = choice["label"]
-    # 決まりで自動に決めるのに意思決定が無いときの注意
-    if "decision_none" not in found:
-        none = ml_quest.answer(problem, "action.decision", {"type": "none"})
-        for finding in ml_quest.check(none):
-            if finding["id"] == "action.decision":
-                found["decision_none"] = finding["message"]
+    # 決まりで自動に決める見本だけで, 意思決定を「しない」と答える前と後の確認を比べ,
+    # 新しく出た意思決定の注意の文を取る (見本の並びや, 答える前から出ている文に依らない)
+    if "decision_none" in found:
+        continue
+    if ml_quest.active_value(problem, f"{ml_quest.PART}.consumer") != "rule":
+        continue
+    before = {
+        finding["message"]
+        for finding in ml_quest.check(problem)
+        if finding["id"] == "action.decision"
+    }
+    none = ml_quest.answer(problem, "action.decision", {"type": "none"})
+    for finding in ml_quest.check(none):
+        if finding["id"] == "action.decision" and finding["message"] not in before:
+            found["decision_none"] = finding["message"]
+            break
 print(json.dumps(found, ensure_ascii=False))
 `
 
