@@ -137,7 +137,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   await expect(card.getByText('店の売上')).toBeVisible()
   await expect(card.getByText(new RegExp(`/${opened}/problem\\.yaml$`))).toBeVisible()
   await expect(select).toHaveValue(opened)
-  // ML-Studio の下ではアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
   // 段階の中の移動は /data の下に留まり, 再読み込みしても同じ画面を開く
@@ -239,7 +239,7 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   await expect(canvas).toBeVisible()
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(select).toHaveValue(opened)
-  // ML-Studio の下ではアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByRole('heading', { name: 'ML-CreateArchitecture' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
@@ -308,7 +308,7 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
   await expect(page.getByRole('heading', { name: 'プロジェクト', exact: true })).toBeVisible()
   await expectStageHeading(page, '学習・評価')
   await expect(select).toHaveValue(opened)
-  // ML-Studio の下ではアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Dashboard', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
@@ -560,7 +560,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await expect(page.getByRole('heading', { name: '推論パッケージ', exact: true })).toBeVisible()
   await expectStageHeading(page, '推論')
   await expect(select).toHaveValue(opened)
-  // ML-Studio の下ではアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Provide', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 

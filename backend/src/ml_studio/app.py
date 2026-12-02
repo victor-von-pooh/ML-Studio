@@ -216,7 +216,7 @@ async def check_token(
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. token と mobile_token を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. token と mobile_token を持つ)
     call_next: Callable[[Request], Awaitable[Response]]
         次の処理
 
@@ -271,7 +271,7 @@ def pairing_blocked(request: Request) -> Optional[Response]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. limiter を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. limiter を持つ)
 
     Returns
     ----------
@@ -299,7 +299,7 @@ def check_mobile_token(
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. limiter を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. limiter を持つ)
     devices: DeviceRegistry
         つないでいるスマホの記録
 
@@ -350,7 +350,7 @@ def mobile_enabled(request: Request) -> dict[str, bool]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
 
     Returns
     ----------
@@ -369,7 +369,7 @@ def list_devices(request: Request) -> dict[str, Any]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
 
     Returns
     ----------
@@ -389,7 +389,7 @@ def detach_device(request: Request, device_id: str) -> dict[str, Any]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
     device_id: str
         切り離すスマホの id
 
@@ -419,7 +419,7 @@ def authenticate(request: Request, token: str = "") -> Response:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. token を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. token を持つ)
     token: str = ""
         URL で渡されたトークン
 
@@ -611,7 +611,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
     Parameters
     ----------
     app: FastAPI
-        ML-Studio のアプリ
+        ML-Studio の FastAPI アプリ
     static_dir: Path
         ビルド済みの画面のディレクトリ
 
@@ -642,7 +642,7 @@ def create_app(
     mobile: bool = False
 ) -> FastAPI:
     """
-    ML-Studio のアプリを組み立てる関数
+    ML-Studio の FastAPI アプリを組み立てる関数
 
     トークン, Origin, ホスト名の確かめ, /api/auth, 画面の配信を持つ ML-Studio の
     アプリに, 段階のアプリの API を経路の頭ごとに mount する
@@ -672,7 +672,7 @@ def create_app(
         トークンが Cookie に置けない場合, スマホ用のトークンが短いか ML-Studio の
         画面のトークンと同じ場合, 段階のアプリが起動を止める場合
     """
-    # ML-Studio のアプリ (仕様の画面は閉じる)
+    # ML-Studio の FastAPI アプリ (仕様の画面は閉じる)
     app = FastAPI(
         title=TITLE, version=VERSION, docs_url=None, redoc_url=None,
         openapi_url=None
