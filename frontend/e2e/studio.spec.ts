@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
 import { exportAndGo, problemName } from './problems.ts'
-import { questionTitle } from './quest.ts'
+import { choiceLabel, questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
@@ -1058,8 +1058,10 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  await page.getByRole('radio', { name: /^既製のモデルをそのまま/ }).check()
-  await page.getByRole('radio', { name: /torchvision/ }).check()
+  await page.getByRole('radio', { name: choiceLabel('ml.parts.0.method', 'pretrained') }).check()
+  await page
+    .getByRole('radio', { name: choiceLabel('ml.parts.0.ready.library', 'torchvision') })
+    .check()
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
     .fill('resnet18')

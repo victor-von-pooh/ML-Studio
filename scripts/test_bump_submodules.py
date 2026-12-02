@@ -142,6 +142,10 @@ def make_tree(tree: Path) -> None:
     (tree / "Makefile").write_text("check:\n", encoding="utf-8")
 
 
+# テストで渡す共同作者 (本物のモデルの名前ではない)
+CO_AUTHOR = "テスト担当 <test@example.com>"
+
+
 def run_bump(
     shell: FakeShell, repo: Path, names: list[str], **options: object
 ) -> tuple[int, str]:
@@ -555,13 +559,28 @@ class BumpTest(unittest.TestCase):
         self.assertTrue(shell.called("git", "worktree", "remove", "--force"))
         self.assertTrue(shell.called("git", "worktree", "add"))
 
+    def test_no_co_author_line_unless_given(self) -> None:
+        # 共同作者を渡さなければ, コミットの末尾に共同作者の行を付けない
+        shell = self.shell({
+            ("git", "diff", "--quiet"): bump.Result(1, ""),
+        })
+        code, _ = run_bump(shell, self.repo, [], take_all=True,
+                           workdir=self.work)
+        self.assertEqual(code, 0)
+        commit = next(c for c in shell.calls if c[:2] == ["git", "commit"])
+        self.assertNotIn("Co-Authored-By", commit[3])
+        self.assertEqual(
+            commit[3], "ML-EDA と ML-Quest を main の最新の版に更新する"
+        )
+
     def test_success_creates_pr(self) -> None:
         shell = self.shell({
             ("git", "diff", "--quiet"): bump.Result(1, ""),
             ("gh", "pr", "checks"): bump.Result(0, "backend\tpass\n"),
         })
         code, out = run_bump(shell, self.repo, [], take_all=True,
-                             workdir=self.work, e2e=True, watch=True)
+                             workdir=self.work, e2e=True, watch=True,
+                             co_author=CO_AUTHOR)
         self.assertEqual(code, 0)
         # submodule を更新し, git の依存は lock で更新する
         self.assertTrue(shell.called("git", "checkout", "--detach", NEW))
@@ -576,7 +595,7 @@ class BumpTest(unittest.TestCase):
         self.assertTrue(commit[3].startswith(
             "ML-EDA と ML-Quest を main の最新の版に更新する\n\n"
         ))
-        self.assertTrue(commit[3].endswith(bump.CO_AUTHOR))
+        self.assertTrue(commit[3].endswith(f"\n\nCo-Authored-By: {CO_AUTHOR}"))
         create = next(
             c for c in shell.calls if c[:3] == ["gh", "pr", "create"]
         )
@@ -631,6 +650,39 @@ class BumpTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(shell.slept, [bump.CHECKS_INTERVAL])
         self.assertIn("docs\tpass", out)
+
+
+class CoAuthorTest(unittest.TestCase):
+    def test_line_from_name_or_whole_line(self) -> None:
+        # "名前 <メール>" でも, 行ごとでも同じ行になる. 空は付けない
+        expected = f"Co-Authored-By: {CO_AUTHOR}"
+        self.assertEqual(bump.co_author_line(CO_AUTHOR), expected)
+        self.assertEqual(bump.co_author_line(expected), expected)
+        self.assertEqual(
+            bump.co_author_line(f" co-authored-by: {CO_AUTHOR} "), expected
+        )
+        self.assertIsNone(bump.co_author_line(None))
+        self.assertIsNone(bump.co_author_line("  "))
+
+    def test_message_has_line_only_when_given(self) -> None:
+        self.assertEqual(
+            bump.commit_message("題", CO_AUTHOR),
+            f"題\n\nCo-Authored-By: {CO_AUTHOR}"
+        )
+        self.assertEqual(bump.commit_message("題", None), "題")
+        self.assertEqual(bump.commit_message("題", ""), "題")
+
+    def test_option_and_environment(self) -> None:
+        # 引数が環境変数より先. どちらも無ければ None
+        with mock.patch.dict(os.environ, {bump.CO_AUTHOR_ENV: "環境 <e@x>"}):
+            args = bump.parse_args(["ML-Studio", "--all"])
+            self.assertEqual(args.co_author, "環境 <e@x>")
+            args = bump.parse_args(["ML-Studio", "--co-author", "引数 <a@x>"])
+            self.assertEqual(args.co_author, "引数 <a@x>")
+        with mock.patch.dict(os.environ, clear=False):
+            os.environ.pop(bump.CO_AUTHOR_ENV, None)
+            args = bump.parse_args(["ML-Studio", "--all"])
+            self.assertIsNone(args.co_author)
 
 
 class ResolveRepoTest(unittest.TestCase):

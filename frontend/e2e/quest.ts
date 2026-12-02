@@ -19,15 +19,24 @@ import sys
 
 import ml_quest
 
+CHOICES = {"action.decision", "ml.parts.0.method", "ml.parts.0.ready.library"}
 wanted = set(sys.argv[1:])
 found = {}
 for name in ml_quest.EXAMPLES:
-    for item in ml_quest.questions(ml_quest.example_problem(name)):
+    problem = ml_quest.example_problem(name)
+    for item in ml_quest.questions(problem):
         if item["id"] in wanted:
             found[item["id"]] = item["title"]
-        if item["id"] == "action.decision":
+        # 選択肢の名前は, 問いの識別子と値をつないだ鍵で持つ
+        if item["id"] in CHOICES:
             for choice in item["choices"]:
-                found["action.decision:" + choice["value"]] = choice["label"]
+                found[item["id"] + ":" + choice["value"]] = choice["label"]
+    # 決まりで自動に決めるのに意思決定が無いときの注意
+    if "decision_none" not in found:
+        none = ml_quest.answer(problem, "action.decision", {"type": "none"})
+        for finding in ml_quest.check(none):
+            if finding["id"] == "action.decision":
+                found["decision_none"] = finding["message"]
 print(json.dumps(found, ensure_ascii=False))
 `
 
@@ -45,7 +54,17 @@ export function questionTitle(id: string): string {
   return title
 }
 
+/** 選択肢の問いの選択肢の名前を, 問いの識別子と値から返す */
+export function choiceLabel(id: string, value: string): string {
+  return questionTitle(`${id}:${value}`)
+}
+
 /** 意思決定の問いの選択肢 (値は quantity, select, triage, none) の名前を返す */
 export function decisionLabel(value: string): string {
-  return questionTitle(`action.decision:${value}`)
+  return choiceLabel('action.decision', value)
+}
+
+/** 決まりで自動に決めるのに意思決定を「しない」にしたときの注意の文を返す */
+export function noDecisionWarning(): string {
+  return questionTitle('decision_none')
 }

@@ -30,8 +30,11 @@ UV_VERSION = "0.13.10"
 # 取り込まれる側の更新先のブランチ
 BRANCH = "main"
 
-# コミットと PR の本文の末尾
-CO_AUTHOR = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+# 共同作者の行を渡す環境変数 (--co-author の既定. どちらも無ければ共同作者の行は付けない)
+CO_AUTHOR_ENV = "BUMP_CO_AUTHOR"
+CO_AUTHOR_PREFIX = "Co-Authored-By:"
+
+# PR の本文の末尾
 PR_FOOTER = (
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 )
@@ -859,9 +862,55 @@ def tree_state(shell: Shell, tree: Path) -> list[str]:
     return lines
 
 
+def co_author_line(value: Optional[str]) -> Optional[str]:
+    """
+    共同作者の指定から, コミットの末尾に付ける行を作る関数
+
+    Parameters
+    ----------
+    value: Optional[str]
+        指定 ("名前 <メール>" か, "Co-Authored-By: 名前 <メール>" の行.
+        空か None なら付けない)
+
+    Returns
+    ----------
+    line: Optional[str]
+        コミットの末尾の行 (付けないなら None)
+    """
+    text = (value or "").strip()
+    if not text:
+        return None
+    if text.lower().startswith(CO_AUTHOR_PREFIX.lower()):
+        text = text[len(CO_AUTHOR_PREFIX):].strip()
+
+    return f"{CO_AUTHOR_PREFIX} {text}"
+
+
+def commit_message(title: str, co_author: Optional[str]) -> str:
+    """
+    コミットのメッセージを作る関数
+
+    Parameters
+    ----------
+    title: str
+        コミットのタイトル
+    co_author: Optional[str]
+        共同作者の指定 (付けなければ None か空)
+
+    Returns
+    ----------
+    message: str
+        タイトルと, あれば共同作者の行
+    """
+    line = co_author_line(co_author)
+
+    return title if line is None else f"{title}\n\n{line}"
+
+
 def next_steps(
     step: Step, rest: list[Step], changed_paths: list[str], title: str,
-    branch: str, tree: Path, body_file: Path
+    branch: str, tree: Path, body_file: Path,
+    co_author: Optional[str] = None
 ) -> list[str]:
     """
     止まったあとの手順 (直したら何を流すか) の行を作る関数. コマンドの行は
@@ -883,13 +932,15 @@ def next_steps(
         作業ツリーのルート
     body_file: Path
         PR の本文を書き出したファイル
+    co_author: Optional[str] = None
+        共同作者の指定 (付けなければ None)
 
     Returns
     ----------
     lines: list[str]
         手順の説明 (1 行ずつ)
     """
-    message = f"{title}\n\n{CO_AUTHOR}"
+    message = commit_message(title, co_author)
     lines = [
         "次の手順 (コマンドの行はそのまま貼って流せます):",
         "  0. 作業ツリーへ移る",
@@ -1080,7 +1131,8 @@ def pr_body(
 
 def bump(
     shell: Shell, repo: Path, names: list[str], take_all: bool,
-    dry_run: bool, e2e: bool, workdir: Optional[Path], watch: bool
+    dry_run: bool, e2e: bool, workdir: Optional[Path], watch: bool,
+    co_author: Optional[str] = None
 ) -> int:
     """
     取り込みの全体を流す関数
@@ -1103,6 +1155,8 @@ def bump(
         作業ツリーとログを置くディレクトリ (None なら一時の場所)
     watch: bool
         PR を作った後に CI を待つか
+    co_author: Optional[str] = None
+        コミットの末尾に付ける共同作者 (付けなければ None)
 
     Returns
     ----------
@@ -1157,7 +1211,9 @@ def bump(
 
     # 作業ツリーを作った後に止めたときも, その場所を出す
     try:
-        code = apply(shell, tree, logs, branch, moving, e2e, watch)
+        code = apply(
+            shell, tree, logs, branch, moving, e2e, watch, co_author
+        )
     except BumpError as error:
         raise BumpError(f"{error}\n作業ツリー: {tree} (ブランチ {branch})")
 
@@ -1166,7 +1222,8 @@ def bump(
 
 def apply(
     shell: Shell, tree: Path, logs: Path, branch: str,
-    moving: list[Target], e2e: bool, watch: bool
+    moving: list[Target], e2e: bool, watch: bool,
+    co_author: Optional[str] = None
 ) -> int:
     """
     作業ツリーで版を更新し, 検査とテストが通れば PR を作る関数
@@ -1187,6 +1244,8 @@ def apply(
         e2e も流すか
     watch: bool
         PR を作った後に CI を待つか
+    co_author: Optional[str] = None
+        コミットの末尾に付ける共同作者 (付けなければ None)
 
     Returns
     ----------
@@ -1268,7 +1327,7 @@ def apply(
             )
             for line in next_steps(
                 step, steps[index + 1:], changed_paths, title, branch,
-                tree, body_file
+                tree, body_file, co_author
             ):
                 print(line)
             return 1
@@ -1276,7 +1335,8 @@ def apply(
 
     # コミット, プッシュ, PR
     must(shell, ["git", "add", "--", *changed_paths], tree)
-    must(shell, ["git", "commit", "-m", f"{title}\n\n{CO_AUTHOR}"], tree)
+    must(shell, ["git", "commit", "-m", commit_message(title, co_author)],
+         tree)
     must(shell, ["git", "push", "-u", "origin", branch], tree)
     body = pr_body(moving, passed, lock_changed, table_changed)
     url = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
@@ -1330,6 +1390,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--e2e", action="store_true", help="e2e も流す")
     parser.add_argument("--workdir", type=Path,
                         help="作業ツリーとログを置くディレクトリ")
+    parser.add_argument(
+        "--co-author", default=os.environ.get(CO_AUTHOR_ENV),
+        help="コミットの末尾に付ける共同作者 (\"名前 <メール>\". "
+        f"環境変数 {CO_AUTHOR_ENV} でも渡せる. 渡さなければ付けない)"
+    )
     parser.add_argument("--watch", action="store_true",
                         help="PR を作った後に CI を待つ")
     args = parser.parse_args(argv)
@@ -1361,7 +1426,8 @@ def main(
     try:
         code = bump(
             runner, resolve_repo(runner, args.repo), args.names,
-            args.take_all, args.dry_run, args.e2e, args.workdir, args.watch
+            args.take_all, args.dry_run, args.e2e, args.workdir, args.watch,
+            args.co_author
         )
     except BumpError as error:
         print(f"止めました: {error}")

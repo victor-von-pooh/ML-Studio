@@ -13,7 +13,7 @@ import {
   placeTrainingPython,
   openLaunchDetails,
 } from './problems.ts'
-import { decisionLabel, questionTitle } from './quest.ts'
+import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -693,7 +693,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await decision.selectOption({ label: decisionLabel('none') })
   await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
   await expect(
-    page.getByRole('region', { name: '確認' }).getByText('意思決定が「しない」です', {
+    page.getByRole('region', { name: '確認' }).getByText(noDecisionWarning(), {
       exact: false,
     }),
   ).toBeVisible()
