@@ -5,11 +5,14 @@ discover -s scripts). git, gh, uv は偽の Shell に差し替える
 import contextlib
 import io
 import os
+import re
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Callable, Optional
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -65,12 +68,15 @@ class FakeShell(bump.Shell):
         self.rules = rules
         self.hooks = hooks or {}
         self.calls: list[list[str]] = []
+        self.envs: list[Optional[dict[str, str]]] = []
         self.slept: list[float] = []
 
     def run(
-        self, args: list[str], cwd: Path, log: Optional[Path] = None
+        self, args: list[str], cwd: Path, log: Optional[Path] = None,
+        env: Optional[dict[str, str]] = None
     ) -> bump.Result:
         self.calls.append(args)
+        self.envs.append(env)
         for head, hook in self.hooks.items():
             if tuple(args[:len(head)]) == head:
                 hook()
@@ -106,6 +112,8 @@ def remote_rules(new: str) -> dict[tuple[str, ...], bump.Result]:
             bump.Result(0, PYPROJECT),
         ("git", "show", "origin/main:backend/uv.lock"): bump.Result(0, LOCK),
         ("git", "show"): bump.Result(128, ""),
+        ("git", "ls-remote", "--exit-code"): bump.Result(2, ""),
+        ("git", "rev-parse"): bump.Result(1, ""),
         ("uv", "--version"): bump.Result(0, "uv 0.13.10 (Homebrew)\n"),
         ("gh", "pr", "create"): bump.Result(
             0, "https://github.com/example/app/pull/7\n"
@@ -234,12 +242,61 @@ class FailedTestsTest(unittest.TestCase):
         ])
 
 
+PLAYWRIGHT_LOG = """Running 3 tests using 1 worker
+  1) [studio] › e2e/studio.spec.ts:12:5 › 問題を作る ──────────
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.click: Target page, context or browser has been closed
+    Call log:
+      - waiting for getByRole('button', { name: '書き出す' })
+
+      14 |   await page.getByRole('button', { name: '書き出す' }).click()
+        at /work/tree/frontend/e2e/studio.spec.ts:14:58
+
+  2) [journey] › e2e/journey.spec.ts:40:5 › 通す ──────────
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByTitle('~/ml-projects/x')
+    Expected: visible
+      at journey.spec.ts:77:10
+"""
+
+
+class FailureDetailsTest(unittest.TestCase):
+    def test_pick_locator_and_spec_line(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "e2e.log"
+            log.write_text(PLAYWRIGHT_LOG, encoding="utf-8")
+            details = bump.failure_details(log)
+        self.assertEqual(details, {
+            "[studio] › e2e/studio.spec.ts:12:5 › 問題を作る ──────────": (
+                "getByRole('button', { name: '書き出す' })",
+                "studio.spec.ts:14:58"
+            ),
+            "[journey] › e2e/journey.spec.ts:40:5 › 通す ──────────": (
+                "getByTitle('~/ml-projects/x')", "journey.spec.ts:77:10"
+            ),
+        })
+
+    def test_home_path(self) -> None:
+        self.assertTrue(bump.HOME_PATH.match("/Users/me/work/tree"))
+        self.assertTrue(bump.HOME_PATH.match("/home/runner/work"))
+        self.assertFalse(bump.HOME_PATH.match("/Users/Shared/x"))
+        self.assertFalse(bump.HOME_PATH.match("/private/tmp/x"))
+
+
 class BumpTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
         self.repo = make_repo(self.base)
         self.work = self.base / "work"
+        # 一時の場所はホームの下ではないので, ホームの下の判定は既定で通す
+        patcher = mock.patch.object(bump, "HOME_PATH", re.compile(""))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -297,6 +354,101 @@ class BumpTest(unittest.TestCase):
         self.assertIn(str(self.work / "tree"), out)
         self.assertFalse(shell.called("git", "commit"))
         self.assertFalse(shell.called("gh", "pr", "create"))
+
+    def test_failed_e2e_shows_cause_state_and_next_steps(self) -> None:
+        shell = self.shell({
+            ("pnpm", "e2e"): bump.Result(1, PLAYWRIGHT_LOG),
+            ("git", "status"): bump.Result(
+                0, "M  ML-Quest\n M docs/DESIGN.md\n?? note.txt\n"
+            ),
+        })
+        code, out = run_bump(shell, self.repo, ["ML-Quest"],
+                             workdir=self.work, e2e=True)
+        self.assertEqual(code, 1)
+        self.assertIn("止まった操作: getByRole('button', { name: '書き出す' })",
+                      out)
+        self.assertIn("spec の行: studio.spec.ts:14:58", out)
+        self.assertIn("コミット済み 0 件", out)
+        self.assertIn("add 済み (未コミット) の変更 1 件: ML-Quest", out)
+        self.assertIn("add していない変更 2 件: docs/DESIGN.md, note.txt", out)
+        self.assertIn("(cd frontend && E2E_ACTION_TIMEOUT=10000 pnpm e2e)",
+                      out)
+        self.assertIn("git add -- ML-Quest", out)
+        # e2e の待ちはスクリプトから渡す
+        self.assertEqual(shell.envs[shell.calls.index(["pnpm", "e2e"])],
+                         {"E2E_ACTION_TIMEOUT": "10000"})
+
+    def test_e2e_outside_home_stops_before_worktree(self) -> None:
+        with mock.patch.object(bump, "HOME_PATH", re.compile("^/nowhere")):
+            shell = self.shell({})
+            with self.assertRaises(bump.BumpError) as caught:
+                run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work,
+                         e2e=True)
+        self.assertIn("ホームの下", str(caught.exception))
+        self.assertFalse(shell.called("git", "worktree", "add"))
+
+    def test_stale_remote_branch_stops(self) -> None:
+        shell = self.shell({
+            ("git", "ls-remote", "--exit-code"): bump.Result(0, "x\trefs\n")
+        })
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        self.assertIn("git push origin --delete", str(caught.exception))
+        self.assertFalse(shell.called("git", "worktree", "add"))
+
+    def test_stale_clean_branch_is_recreated(self) -> None:
+        shell = self.shell({
+            ("git", "rev-parse"): bump.Result(0, "abc\n"),
+            ("git", "rev-list"): bump.Result(0, "0\n"),
+        })
+        run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        self.assertTrue(shell.called("git", "branch", "-D"))
+        self.assertTrue(shell.called("git", "worktree", "add"))
+
+    def test_stale_branch_with_commits_is_kept(self) -> None:
+        shell = self.shell({
+            ("git", "rev-parse"): bump.Result(0, "abc\n"),
+            ("git", "rev-list"): bump.Result(0, "2\n"),
+        })
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        self.assertIn("2 件", str(caught.exception))
+        self.assertFalse(shell.called("git", "branch", "-D"))
+
+    def test_stale_dirty_tree_is_kept(self) -> None:
+        make_tree(self.work / "tree")
+        shell = self.shell({
+            ("git", "rev-parse"): bump.Result(0, "abc\n"),
+            ("git", "worktree", "list"): bump.Result(
+                0, f"worktree {self.work / 'tree'}\n"
+            ),
+            ("git", "status"): bump.Result(0, "M  ML-Quest\n"),
+            ("git", "rev-list"): bump.Result(0, "0\n"),
+        })
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        message = str(caught.exception)
+        self.assertIn("git worktree remove --force", message)
+        self.assertIn("ML-Quest", message)
+        self.assertFalse(shell.called("git", "worktree", "remove"))
+        self.assertFalse(shell.called("git", "branch", "-D"))
+
+    def test_stale_clean_tree_is_removed(self) -> None:
+        make_tree(self.work / "tree")
+        shell = self.shell({
+            ("git", "rev-parse"): bump.Result(0, "abc\n"),
+            ("git", "worktree", "list"): bump.Result(
+                0, f"worktree {self.work / 'tree'}\n"
+            ),
+            ("git", "status"): bump.Result(0, ""),
+            ("git", "rev-list"): bump.Result(0, "0\n"),
+        })
+        shell.hooks[("git", "worktree", "remove")] = (
+            lambda: shutil.rmtree(self.work / "tree")
+        )
+        run_bump(shell, self.repo, ["ML-Quest"], workdir=self.work)
+        self.assertTrue(shell.called("git", "worktree", "remove", "--force"))
+        self.assertTrue(shell.called("git", "worktree", "add"))
 
     def test_success_creates_pr(self) -> None:
         shell = self.shell({
@@ -360,12 +512,13 @@ class BumpTest(unittest.TestCase):
         original = shell.run
 
         def run(
-            args: list[str], cwd: Path, log: Optional[Path] = None
+            args: list[str], cwd: Path, log: Optional[Path] = None,
+            env: Optional[dict[str, str]] = None
         ) -> bump.Result:
             if args[:3] == ["gh", "pr", "checks"]:
                 shell.calls.append(args)
                 return next(answers)
-            return original(args, cwd, log)
+            return original(args, cwd, log, env)
 
         shell.run = run  # type: ignore[method-assign]
         code, out = run_bump(shell, self.repo, ["ML-Quest"],
