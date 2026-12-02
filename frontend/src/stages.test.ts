@@ -10,7 +10,7 @@ import {
 } from './stages'
 
 describe('段階の選び方', () => {
-  it('経路の最初の区切りで, 殻に載っている段階を選ぶ', () => {
+  it('経路の最初の区切りで, ML-Studio に載っている段階を選ぶ', () => {
     expect(stageFromPath('/problem')).toBe('problem')
     expect(stageFromPath('/problem/problems/abc')).toBe('problem')
     expect(stageFromPath('/')).toBeNull()

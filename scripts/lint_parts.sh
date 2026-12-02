@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 殻の共通の部品の正 (parts/) を, 1 つのアプリの画面の道具と設定で確かめる
+# ML-Studio の共通の部品の正 (parts/) を, 1 つのアプリの画面の道具と設定で確かめる
 # (docs/DESIGN.md の R12). 正を写したときと同じ形で, アプリの src の下に一時の
 # ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告も誤り), Prettier に
-# かけて, 終わったら消す. 殻の画面で pnpm install を済ませてから動かす.
+# かけて, 終わったら消す. ML-Studio の画面で pnpm install を済ませてから動かす.
 #
 # 使い方: scripts/lint_parts.sh [アプリ] (既定は ML-Pathfinder)
 set -euo pipefail
@@ -11,7 +11,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 app="${1:-ML-Pathfinder}"
 frontend="$root/$app/frontend"
 if [ ! -d "$frontend/node_modules" ]; then
-  echo "$app/frontend/node_modules がありません (殻の frontend で pnpm install)" >&2
+  echo "$app/frontend/node_modules がありません (ML-Studio の frontend で pnpm install)" >&2
   exit 1
 fi
 

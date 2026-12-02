@@ -30,8 +30,8 @@ async function goStage(page: Page, name: string, path: RegExp) {
 }
 
 /**
- * 殻で選んだ問題を替えて URL を直に開く (R18). 一覧の応答 (5xx は各アプリが 1 回だけ再試行するので,
- * 成功した応答) を待ち, 殻の欄が替えた問題になるまで待つ. 描画の完了は呼び出し側が, 応答から
+ * ML-Studio で選んだ問題を替えて URL を直に開く (R18). 一覧の応答 (5xx は各アプリが 1 回だけ再試行するので,
+ * 成功した応答) を待ち, ML-Studio の欄が替えた問題になるまで待つ. 描画の完了は呼び出し側が, 応答から
  * 描かれる要素で確かめる
  */
 async function openWith(page: Page, url: string, project: string, listed: RegExp) {
@@ -79,7 +79,7 @@ interface MismatchStage {
 
 /**
  * 開いた物が選んだ問題の物でないときの食い違いの文 (R18) を確かめる. 食い違う問題を選んだまま
- * 直に開くと文が出て, ボタンで一覧へ移り (殻の選びは替わらない), 物の問題の一覧から物へ移ると
+ * 直に開くと文が出て, ボタンで一覧へ移り (ML-Studio の選びは替わらない), 物の問題の一覧から物へ移ると
  * 文が出ない (一覧の要素が描かれた後に移るので, 応答の反映の前に「出ない」で通ることは無い)
  */
 async function expectMismatch(page: Page, stage: MismatchStage, owner: string, other: string) {
@@ -89,7 +89,7 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
   await expect(notice).toBeVisible()
   await notice.getByRole('button', { name: stage.button, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${stage.listPath}(\\?.*)?$`))
-  // 一覧の要素が描かれてから殻の欄を確かめる (移動の直後の値で通さない)
+  // 一覧の要素が描かれてから ML-Studio の欄を確かめる (移動の直後の値で通さない)
   await expect(stage.other(page, other)).toBeVisible()
   await expect(select).toHaveValue(other)
 
@@ -436,9 +436,9 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
   await expect(nextBar).not.toContainText('全ての段階が済みました')
 
-  // 6. 推論の一式の一覧: 殻で選んだ問題で絞った一覧に, 登録した一式が出る. 殻の欄で
+  // 6. 推論の一式の一覧: ML-Studio で選んだ問題で絞った一覧に, 登録した一式が出る. ML-Studio の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
-  // 殻の欄を替えても推論の段階に留まる
+  // ML-Studio の欄を替えても推論の段階に留まる
   await goStage(page, '推論', /\/infer(\?.*)?$/)
   const bundles = page.getByRole('table', { name: '登録した推論パッケージ', exact: true })
   const bundleLink = bundles.getByRole('link', { name: bundleName, exact: true })
@@ -458,11 +458,11 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
 
-  // 絞りが効くこと: 2 つ目の問題を作ると殻の欄がその問題を採り, 一覧から登録した一式が
+  // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した一式が
   // 消えて「選んだ問題の一式がありません」の文が出る. 元の問題に戻すと一式が出る.
-  // 名前はやり直しと繰り返しごとに分ける (殻の置き場は起動のときに 1 度だけ消すため)
+  // 名前はやり直しと繰り返しごとに分ける (ML-Studio の置き場は起動のときに 1 度だけ消すため)
   // 問題の設定の段階は選んだ問題を開く. 開き終えてから選びを外して一覧に戻る
-  // (開く途中で外すと, 開いた問題を殻の欄が採り直すため)
+  // (開く途中で外すと, 開いた問題を ML-Studio の欄が採り直すため)
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   await select.selectOption({ label: '-' })
@@ -492,7 +492,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(bundleLink).toHaveCount(0)
 
   // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 一式の
-  // URL を, 殻で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの文と一覧へのボタンを出す
+  // URL を, ML-Studio で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの文と一覧へのボタンを出す
   await expectMismatch(
     page,
     {
@@ -542,7 +542,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     other,
   )
 
-  // 殻の欄を 2 つ目の問題に戻し, 次の確かめに進む
+  // ML-Studio の欄を 2 つ目の問題に戻し, 次の確かめに進む
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 

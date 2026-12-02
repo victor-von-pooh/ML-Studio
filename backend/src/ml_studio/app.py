@@ -31,7 +31,7 @@ from ml_studio.mobile import (
 )
 from ml_studio.samples import SamplesError, prepare_example
 
-# 殻の記録
+# ML-Studio の記録
 LOGGER = logging.getLogger(__name__)
 
 # ビルド済みの画面を置く場所 (パッケージの中)
@@ -43,7 +43,7 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 # 状態を変えないメソッド (他は Origin を確かめる)
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
-# つないでいるスマホの一覧と切り離しの経路 (殻の画面のトークンで呼ぶ.
+# つないでいるスマホの一覧と切り離しの経路 (ML-Studio の画面のトークンで呼ぶ.
 # スマホ用の API の外に置き, スマホ自身からは呼べない)
 DEVICES_PATH = "/api/mobile-devices"
 
@@ -67,7 +67,7 @@ MODEL_PREFIX = "/api/model"
 TRAIN_PREFIX = "/api/train"
 INFER_PREFIX = "/api/infer"
 
-# 見本のデータを作って場所を返す経路 (殻の画面だけが呼ぶ)
+# 見本のデータを作って場所を返す経路 (ML-Studio の画面だけが呼ぶ)
 SAMPLES_PATH = "/api/samples"
 
 # 合わない API の経路で 404 を返すメソッド
@@ -210,13 +210,13 @@ async def check_token(
     """
     API の呼び出しに起動ごとのトークンを求める関数
 
-    --mobile で起動した殻では, /api/mobile/v1 の下だけをスマホ用の
-    トークンで確かめ, 他の /api を殻の画面のトークンで確かめる
+    --mobile で起動した ML-Studio では, /api/mobile/v1 の下だけをスマホ用の
+    トークンで確かめ, 他の /api を ML-Studio の画面のトークンで確かめる
 
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. token と mobile_token を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. token と mobile_token を持つ)
     call_next: Callable[[Request], Awaitable[Response]]
         次の処理
 
@@ -271,7 +271,7 @@ def pairing_blocked(request: Request) -> Optional[Response]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. limiter を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. limiter を持つ)
 
     Returns
     ----------
@@ -293,13 +293,13 @@ def check_mobile_token(
     """
     スマホ用の API の呼び出しのトークンを確かめる関数
 
-    ヘッダーのトークンを, つないでいるスマホのどれかと比べる (殻の画面の
+    ヘッダーのトークンを, つないでいるスマホのどれかと比べる (ML-Studio の画面の
     トークンと Cookie は見ない). 送り元は接続の相手 (request.client) のアドレスで数える
 
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. limiter を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. limiter を持つ)
     devices: DeviceRegistry
         つないでいるスマホの記録
 
@@ -350,7 +350,7 @@ def mobile_enabled(request: Request) -> dict[str, bool]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は ML-Studio のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
 
     Returns
     ----------
@@ -369,7 +369,7 @@ def list_devices(request: Request) -> dict[str, Any]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
 
     Returns
     ----------
@@ -389,7 +389,7 @@ def detach_device(request: Request, device_id: str) -> dict[str, Any]:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. devices を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. devices を持つ)
     device_id: str
         切り離すスマホの id
 
@@ -419,7 +419,7 @@ def authenticate(request: Request, token: str = "") -> Response:
     Parameters
     ----------
     request: Request
-        リクエスト (request.app は殻のアプリ. token を持つ)
+        リクエスト (request.app は ML-Studio の FastAPI アプリ. token を持つ)
     token: str = ""
         URL で渡されたトークン
 
@@ -507,7 +507,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
             "起動し直してください"
         ) from error
     except OSError as error:
-        # 理由を辿れるよう, 殻の端末に例外ごと出す
+        # 理由を辿れるよう, ML-Studio の端末に例外ごと出す
         LOGGER.warning("見本のデータを書けません", exc_info=error)
         place = f": {error.filename}" if error.filename else ""
         raise HTTPException(
@@ -611,7 +611,7 @@ def mount_frontend(app: FastAPI, static_dir: Path) -> None:
     Parameters
     ----------
     app: FastAPI
-        殻のアプリ
+        ML-Studio の FastAPI アプリ
     static_dir: Path
         ビルド済みの画面のディレクトリ
 
@@ -642,9 +642,9 @@ def create_app(
     mobile: bool = False
 ) -> FastAPI:
     """
-    殻のアプリを組み立てる関数
+    ML-Studio の FastAPI アプリを組み立てる関数
 
-    トークン, Origin, ホスト名の確かめ, /api/auth, 画面の配信を持つ殻の
+    トークン, Origin, ホスト名の確かめ, /api/auth, 画面の配信を持つ ML-Studio の
     アプリに, 段階のアプリの API を経路の頭ごとに mount する
 
     Parameters
@@ -669,10 +669,10 @@ def create_app(
     Raises
     ----------
     ValueError
-        トークンが Cookie に置けない場合, スマホ用のトークンが短いか殻の
+        トークンが Cookie に置けない場合, スマホ用のトークンが短いか ML-Studio の
         画面のトークンと同じ場合, 段階のアプリが起動を止める場合
     """
-    # 殻のアプリ (仕様の画面は閉じる)
+    # ML-Studio の FastAPI アプリ (仕様の画面は閉じる)
     app = FastAPI(
         title=TITLE, version=VERSION, docs_url=None, redoc_url=None,
         openapi_url=None

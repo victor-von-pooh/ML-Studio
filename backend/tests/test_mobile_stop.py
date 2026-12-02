@@ -186,7 +186,7 @@ def test_shell_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ML-Studio のアプリで, 中断はスマホ用のトークンだけで届き, Origin が無くても通り,
+    ML-Studio の FastAPI アプリで, 中断はスマホ用のトークンだけで届き, Origin が無くても通り,
     違う Origin は 403, 本物の学習・評価の段階で無いジョブは 404 に
     なることを確かめる関数
 

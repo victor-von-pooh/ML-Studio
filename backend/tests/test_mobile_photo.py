@@ -614,7 +614,7 @@ def test_shell_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ML-Studio のアプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
+    ML-Studio の FastAPI アプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
     推論の段階で推論パッケージが無ければ 404 になり, 置き場が ML_STUDIO_HOME の
     下に 0700 で作られないことを確かめる関数
 

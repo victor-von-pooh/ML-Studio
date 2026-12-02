@@ -32,7 +32,7 @@ export type StageGo = (stage: StageKey, path?: string | null) => void
 /** 問題を替える関数 (`push` は履歴を増やす. `replace` は今の履歴を置き換える) */
 export type ProjectChange = (project: string | null, mode: 'push' | 'replace') => void
 
-/** 履歴を書き換える元の関数 (殻が自分で経路を替えるときは, 引数を足さずにこちらを使う) */
+/** 履歴を書き換える元の関数 (ML-Studio が自分で経路を替えるときは, 引数を足さずにこちらを使う) */
 const original = {
   pushState: window.history.pushState.bind(window.history),
   replaceState: window.history.replaceState.bind(window.history),
@@ -194,7 +194,7 @@ function keepProject(onChange: () => void): () => void {
     }
     window.history[name] = (data: unknown, unused: string, url?: string | URL | null) => {
       write(data, unused, url)
-      // 部品のルーターが描く途中で履歴を替えても, 殻の状態は描いた後に替える
+      // 部品のルーターが描く途中で履歴を替えても, ML-Studio の状態は描いた後に替える
       queueMicrotask(onChange)
     }
     return () => {
@@ -211,7 +211,7 @@ function keepProject(onChange: () => void): () => void {
  * 選んだ問題は URL の検索の引数 `project` に入れる (`/<段階の鍵>?project=<識別子>`). 経路の頭
  * (basename) に入れると, 問題を替えるたびに部品を作り直すことになり, 部品が外れずに問題を
  * 替えて下書きを守る形 (R10) と合わないため. 部品のルーターが移動で検索の引数を落としても,
- * 履歴を包んで今の問題を足し戻す. 殻は react-router を使わず, 段階を移るときは
+ * 履歴を包んで今の問題を足し戻す. ML-Studio は react-router を使わず, 段階を移るときは
  * `history.pushState` で URL を段階の頭に替え, 戻ると進むは `popstate` で知る. 同じ段階の
  * 間の戻ると進みでは部品を作り直さず, `project` の props だけを替える. 選んだ問題は
  * `localStorage` にも残す (URL に問題が無いときの既定)
@@ -262,7 +262,7 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange] {
     const same = stageFromPath(window.location.pathname) === next
     if (same && safeStagePath(next, path) !== null) {
       // 同じ段階の中の行き先へは部品を作り直さず (書きかけを消さないため), 履歴を進めて
-      // popstate で部品のルーターに知らせる. 殻の見張りも同じ段階なので今の場所だけを読み直す
+      // popstate で部品のルーターに知らせる. ML-Studio の見張りも同じ段階なので今の場所だけを読み直す
       original.pushState(null, '', url)
       window.dispatchEvent(new PopStateEvent('popstate'))
       return

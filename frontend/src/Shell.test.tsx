@@ -132,14 +132,14 @@ async function waitForStage(app?: string) {
   })
 }
 
-/** 殻を描き, 段階の根の部品を出すまで待つ */
+/** ML-Studio を描き, 段階の根の部品を出すまで待つ */
 async function renderShell() {
   render(<Shell />)
   await waitForStage()
 }
 
-describe('殻の画面', () => {
-  it('/ は /problem に移し, 問題の設定の根の部品に頭と殻の値を渡す', async () => {
+describe('ML-Studio の画面', () => {
+  it('/ は /problem に移し, 問題の設定の根の部品に頭と ML-Studio の値を渡す', async () => {
     mockProblems([])
     await renderShell()
     expect(window.location.pathname).toBe('/problem')
@@ -205,7 +205,7 @@ describe('殻の画面', () => {
       embedded: true,
     })
 
-    // 部品の onProjectChange で殻の選びを替える
+    // 部品の onProjectChange で ML-Studio の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
     expect(stage.props?.project).toBe('222222222222')
@@ -230,7 +230,7 @@ describe('殻の画面', () => {
       embedded: true,
     })
 
-    // 部品の onProjectChange で殻の選びを替える
+    // 部品の onProjectChange で ML-Studio の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
     expect(stage.props?.project).toBe('222222222222')
@@ -262,7 +262,7 @@ describe('殻の画面', () => {
       embedded: true,
     })
 
-    // 部品の onProjectChange で殻の選びを替える
+    // 部品の onProjectChange で ML-Studio の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
     expect(stage.props?.project).toBe('222222222222')
@@ -313,7 +313,7 @@ describe('殻の画面', () => {
       embedded: true,
     })
 
-    // 部品の onProjectChange で殻の選びを替える
+    // 部品の onProjectChange で ML-Studio の選びを替える
     await screen.findByRole('option', { name: '需要' })
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
     expect(stage.props?.project).toBe('222222222222')
@@ -360,7 +360,7 @@ describe('殻の画面', () => {
     expect(localStorage.getItem('studio-project')).toBeNull()
   })
 
-  it('残した選びで始め, 部品の onProjectChange で殻の選びを替える', async () => {
+  it('残した選びで始め, 部品の onProjectChange で ML-Studio の選びを替える', async () => {
     localStorage.setItem('studio-project', '111111111111')
     mockProblems([
       { id: '111111111111', name: '需要' },
@@ -408,7 +408,7 @@ describe('殻の画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '部品の中で作る' }))
     expect(stage.props?.project).toBe('111111111111')
     fireEvent.click(screen.getByRole('button', { name: '一覧が変わった' }))
-    // 殻の欄と localStorage は選びを採った後の描画の副作用で替わるので, まとめて待つ
+    // ML-Studio の欄と localStorage は選びを採った後の描画の副作用で替わるので, まとめて待つ
     await waitFor(() => {
       expect(stage.props?.project).toBe('333333333333')
       expect(screen.getByLabelText('問題')).toHaveValue('333333333333')
@@ -500,7 +500,7 @@ describe('殻の画面', () => {
     expect(stage.mounts).toBe(mounts + 1)
   })
 
-  it('戻ると進むで, 段階の中の移動では作り直さず, 殻が経路を置き換えたときは作り直す', async () => {
+  it('戻ると進むで, 段階の中の移動では作り直さず, ML-Studio が経路を置き換えたときは作り直す', async () => {
     mockProblems([])
     await renderShell()
     const mounts = stage.mounts
@@ -531,9 +531,9 @@ describe('殻の画面', () => {
     expect(screen.getByLabelText('問題')).toHaveValue('eeeeeeeeeeee')
   })
 
-  it('段階の画面を読む間は, 殻の帯を出したまま段階の場所に読み込み中と出す', async () => {
+  it('段階の画面を読む間は, ML-Studio の帯を出したまま段階の場所に読み込み中と出す', async () => {
     mockProblems([])
-    // 前のテストで読んだ根の部品を覚えていない殻を読み直す
+    // 前のテストで読んだ根の部品を覚えていない ML-Studio を読み直す
     vi.resetModules()
     const { Shell: FreshShell } = await import('./Shell')
     render(<FreshShell />)
@@ -543,7 +543,7 @@ describe('殻の画面', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('段階の画面を出せないときは, 殻の帯を残して理由を出し, 別の段階に移ると出し直す', async () => {
+  it('段階の画面を出せないときは, ML-Studio の帯を残して理由を出し, 別の段階に移ると出し直す', async () => {
     // React と境界が出す誤りの記録を抑える
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProblems([])
@@ -561,11 +561,11 @@ describe('殻の画面', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('段階の画面を読めないときも, 殻の帯を残して理由を出す', async () => {
+  it('段階の画面を読めないときも, ML-Studio の帯を残して理由を出す', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProblems([])
     window.history.replaceState(null, '', '/data')
-    // データの分析の段階の画面を読めない殻を読み直す
+    // データの分析の段階の画面を読めない ML-Studio を読み直す
     vi.resetModules()
     vi.doMock('ml-fathom-frontend', () => Promise.reject(new Error('チャンクを読めない')))
     try {
@@ -1009,7 +1009,7 @@ describe('殻の画面', () => {
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('問いの答えがまだ足りません')
-        // 問題の設定の段階にいるのでボタンは無く, 殻の既定の「開く」の文も出さない
+        // 問題の設定の段階にいるのでボタンは無く, ML-Studio の既定の「開く」の文も出さない
         expect(within(bar()).queryByRole('link')).toBeNull()
         expect(screen.queryByText(/この画面で/)).toBeNull()
         // 段階の中を移ってもその段階にいる間は出さない

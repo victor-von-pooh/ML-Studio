@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-// 殻の通しのテスト. e2e/serve.sh が作業用の置き場で殻を起動する
+// ML-Studio の通しのテスト. e2e/serve.sh が作業用の置き場で ML-Studio を起動する
 const port = Number(process.env.E2E_PORT ?? 8796)
 
 export default defineConfig({
@@ -9,12 +9,12 @@ export default defineConfig({
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  // 通しの確かめ (学習を含む) と殻の画面の確かめを分け, CI では別のジョブで流す. 殻と置き場を
-  // 1 つで共有するので, workers: 1 の直列が前提 (通しの確かめは問題ごとに分かれるが, 殻の欄と
+  // 通しの確かめ (学習を含む) と ML-Studio の画面の確かめを分け, CI では別のジョブで流す. ML-Studio と置き場を
+  // 1 つで共有するので, workers: 1 の直列が前提 (通しの確かめは問題ごとに分かれるが, ML-Studio の欄と
   // 一覧は共有する)
   projects: [
     { name: 'studio', testIgnore: /(journey(-[^/]+)?|mobile)\.spec\.ts$/ },
-    // つないでいるスマホの画面 (スマホ用の API 付きの ML-Studioを, このテストが自分で起動する)
+    // つないでいるスマホの画面 (スマホ用の API 付きの ML-Studio を, このテストが自分で起動する)
     { name: 'mobile', testMatch: /mobile\.spec\.ts$/ },
     { name: 'journey', testMatch: /journey(-[^/]+)?\.spec\.ts$/ },
   ],

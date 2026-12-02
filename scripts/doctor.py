@@ -1,5 +1,5 @@
 """
-殻を入れて起動するのに要る道具を確かめるスクリプト
+ML-Studio を入れて起動するのに要る道具を確かめるスクリプト
 
 uv (backend/pyproject.toml の required-version 以上), Node.js 24 以上,
 pnpm (frontend/package.json の packageManager の版), git, 待ち受けるポート

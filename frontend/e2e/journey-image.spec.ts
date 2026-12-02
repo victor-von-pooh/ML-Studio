@@ -43,7 +43,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  // 殻が用意した見本の画像のフォルダ (R21) が入っている
+  // ML-Studio が用意した見本の画像のフォルダ (R21) が入っている
   await expect(page.getByText(/40 行/)).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')

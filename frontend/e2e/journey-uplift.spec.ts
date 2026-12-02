@@ -57,7 +57,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  // 殻が用意した見本の記録 (R21. e2e/serve.sh が作る records と同じ種で同じ中身) が入っている
+  // ML-Studio が用意した見本の記録 (R21. e2e/serve.sh が作る records と同じ種で同じ中身) が入っている
   await expect(page.getByText('600 行, 7 列')).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
@@ -94,7 +94,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
   // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
-  // 出る (殻の帯の次の 1 手が指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
+  // 出る (ML-Studio の帯の次の 1 手が指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
   // 手順を作って保存まで済ませるので, 押すだけで used が学習に使う列から消える
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()

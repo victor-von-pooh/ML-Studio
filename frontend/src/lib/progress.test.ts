@@ -239,7 +239,7 @@ describe('nextStepOf', () => {
     expect(nextStepOf(later)).toBeNull()
   })
 
-  it('next の detail が空なら段階の短い文か殻の文に戻す', () => {
+  it('next の detail が空なら段階の短い文か ML-Studio の文に戻す', () => {
     const progress = map(['done', 'none', 'blocked', 'blocked', 'blocked'])
     progress.data = item('none', { next: { label: '選ぶ', detail: '  ', path: null } })
     expect(nextStepOf(progress)?.detail).toBe('データの分析の段階はまだ始めていません')

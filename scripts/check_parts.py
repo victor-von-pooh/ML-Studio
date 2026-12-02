@@ -1,8 +1,8 @@
 """
-5 つのアプリの画面の共通の部品が, 殻の正のファイルの写しかを確かめる
+5 つのアプリの画面の共通の部品が, ML-Studio の正のファイルの写しかを確かめる
 スクリプト
 
-殻の parts/ の正のファイル (docs/DESIGN.md の R12) と, 載せた各アプリの
+ML-Studio の parts/ の正のファイル (docs/DESIGN.md の R12) と, 載せた各アプリの
 frontend/src/components/ の同じ名前の写しを SHA-256 で比べ, 合う, 違う,
 無いをアプリとファイルごとに出す. 違うときは差の行の数も出す. 既定は差を
 出すだけで 0 で終わり, --strict を付けると差があるときに 1 で終わる. 正の
@@ -15,7 +15,7 @@ import hashlib
 import sys
 from pathlib import Path
 
-# 殻の正のファイルの置き場と名前, 各アプリの写しの置き場 (アプリのルートから)
+# ML-Studio の正のファイルの置き場と名前, 各アプリの写しの置き場 (アプリのルートから)
 CANON_DIR = Path("parts")
 NAMES = ("common.tsx", "common-utils.ts")
 COPY_DIR = Path("frontend") / "src" / "components"
@@ -57,7 +57,7 @@ def changed_lines(canon: Path, copy: Path) -> int:
     Parameters
     ----------
     canon: Path
-        殻の正のファイル
+        ML-Studio の正のファイル
     copy: Path
         アプリの写し
 
@@ -87,7 +87,7 @@ def report(root: Path) -> list[str]:
     Parameters
     ----------
     root: Path
-        殻のリポジトリのルート
+        ML-Studio のリポジトリのルート
 
     Returns
     ----------

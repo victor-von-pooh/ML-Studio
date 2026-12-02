@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # スマホ用の API 付き (--mobile 相当) の ML-Studio を, 作業用の置き場で起動する (つないでいるスマホの
 # 画面の通しのテスト用). --mobile のコマンドは待ち受けを Tailscale の IP に限るので,
-# 手元の 127.0.0.1 で動かすために ML-Studio のアプリを直に作って起動する.
+# 手元の 127.0.0.1 で動かすために ML-Studio の FastAPI アプリを直に作って起動する.
 # 画面は pnpm build で作っておく
 set -euo pipefail
 

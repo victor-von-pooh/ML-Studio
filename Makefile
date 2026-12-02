@@ -15,7 +15,7 @@ ARGS :=
 # (:= で 1 回だけ作る. ?= では参照のたびに作り直され, 表示と起動で値が変わる)
 DEV_TOKEN := $(or $(DEV_TOKEN),$(shell python3 -c 'import secrets; print(secrets.token_urlsafe(16))'))
 
-# 殻の環境に足す, モデルの作成・選定の段階の外部のライブラリの部品の extra
+# ML-Studio の環境に足す, モデルの作成・選定の段階の外部のライブラリの部品の extra
 # (make setup EXTRAS="timm einops" のように空白で区切る. 既定は無し.
 # 選べる名前は make extras-list. 同じ名前の環境変数は読まないよう ?= に
 # しない)
@@ -24,7 +24,7 @@ comma := ,
 empty :=
 space := $(empty) $(empty)
 
-# 殻が既定で入れる extra と, EXTRAS からそれを除いた, 入れ直す extra
+# ML-Studio が既定で入れる extra と, EXTRAS からそれを除いた, 入れ直す extra
 # (project は ML-CreateArchitecture が出す単独の起動での入れ方に入るので,
 # 書いても誤りにせず入れ直さない)
 DEFAULT_EXTRA := project
@@ -60,14 +60,14 @@ ifneq ($(strip $(EXTRAS)),)
 	$(MAKE) extras EXTRAS="$(EXTRAS)"
 endif
 
-# 殻の環境に ML-CreateArchitecture の extra (ML-ModelControl の同じ名前の
+# ML-Studio の環境に ML-CreateArchitecture の extra (ML-ModelControl の同じ名前の
 # extra) を足す. 名前は ML-CreateArchitecture と ML-ModelControl の両方の
 # extra (project は既定で入っているので受けて入れ直さない) と確かめ
-# (scripts/check_extras.py. 殻の環境の Python で, 環境が無ければ作らずに
+# (scripts/check_extras.py. ML-Studio の環境の Python で, 環境が無ければ作らずに
 # 止める), 入っているライブラリは backend/uv.lock の版のまま (制約) に
 # する. 制約は 1 度ファイルに書き, 書けた場合だけ入れる (パイプでは書けな
 # くても制約なしで入れてしまうため).
-# 殻の pyproject.toml の上書きは ml-modelcontrol を extra 無しに置き換える
+# ML-Studio の pyproject.toml の上書きは ml-modelcontrol を extra 無しに置き換える
 # ので, その設定を読まずに (--no-config) 入れる. 前に足した extra は残し,
 # uv sync (make setup) で既定に戻る. project を除いて残りが無ければ何も
 # 入れない
@@ -80,7 +80,7 @@ else
 	cd backend && uv export -q --frozen --no-hashes --no-emit-local --no-header --no-annotate -o .venv/extras-constraints.txt && uv pip install --no-config --python .venv --constraints .venv/extras-constraints.txt -e "../ML-CreateArchitecture/ML-ModelControl[$(subst $(space),$(comma),$(ADDED_EXTRAS))]"
 endif
 
-# 殻の環境に足せる extra の名前の一覧
+# ML-Studio の環境に足せる extra の名前の一覧
 extras-list:
 	@test -x backend/.venv/bin/python || { echo "ML-Studio の環境がありません. 先に make setup を実行してください"; exit 1; }
 	@cd backend && .venv/bin/python ../scripts/check_extras.py --list

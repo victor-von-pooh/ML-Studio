@@ -37,7 +37,7 @@ async function expectSubHeading(page: Page, name: string) {
   await expect(head).toHaveAttribute('href', stageBase(stage.key))
 }
 
-// 殻を開き, 問題の設定の段階で問題を作り, 問題の欄で選んで開く
+// ML-Studio を開き, 問題の設定の段階で問題を作り, 問題の欄で選んで開く
 test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInfo) => {
   // 画面の例外と console の誤り (React を 2 つ読んだときなど) を集める
   const errors: string[] = []
@@ -57,8 +57,8 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
   const select = page.getByLabel('問題', { exact: true })
   await expect(select).toHaveValue('')
 
-  // 問題の設定の段階の画面で新しく作ると開き, 殻の欄にも出て選ばれる. 名前はやり直し
-  // (CI の retries) と繰り返しごとに分ける (殻の置き場は起動のときに 1 度だけ消すので,
+  // 問題の設定の段階の画面で新しく作ると開き, ML-Studio の欄にも出て選ばれる. 名前はやり直し
+  // (CI の retries) と繰り返しごとに分ける (ML-Studio の置き場は起動のときに 1 度だけ消すので,
   // 前の回に作った同じ名前の問題が欄に残るため)
   const name = `総菜の需要 ${testInfo.repeatEachIndex}-${testInfo.retry}`
   await page.getByLabel(/^問題の名前/).fill(name)
@@ -89,7 +89,7 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
-  // 戻るで段階に合わない経路に来ても, 殻が置き換えて段階の画面を出す
+  // 戻るで段階に合わない経路に来ても, ML-Studio が置き換えて段階の画面を出す
   // (e2e は DOM の型を持たないので, ページの中で動かす式を文字列で渡す)
   await page.evaluate(
     "history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate'))",
@@ -100,8 +100,8 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
   expect(errors).toEqual([])
 })
 
-// 殻で選んだ問題を引き継いでデータの分析の段階に移り, 段階の中の移動, API の呼び出し,
-// 殻の明暗の切り替えが ML-Fathom の画面に効くことを確かめる
+// ML-Studio で選んだ問題を引き継いでデータの分析の段階に移り, 段階の中の移動, API の呼び出し,
+// ML-Studio の明暗の切り替えが ML-Fathom の画面に効くことを確かめる
 test('選んだ問題を引き継いでデータの分析の段階を開く', async ({ page }, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -109,7 +109,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // 問題を作って殻の欄で選ぶ
+  // 問題を作って ML-Studio の欄で選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByLabel(/^問題の名前/).fill('店の売上')
@@ -137,7 +137,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   await expect(card.getByText('店の売上')).toBeVisible()
   await expect(card.getByText(new RegExp(`/${opened}/problem\\.yaml$`))).toBeVisible()
   await expect(select).toHaveValue(opened)
-  // 殻の下ではアプリの名前と明暗の切り替えを出さない (殻の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
   // 段階の中の移動は /data の下に留まり, 再読み込みしても同じ画面を開く
@@ -154,7 +154,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   await side.getByRole('link', { name: 'データ', exact: true }).click()
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
 
-  // 書き込みの API も殻の確かめ (トークンと Origin) を通る
+  // 書き込みの API も ML-Studio の確かめ (トークンと Origin) を通る
   const samples = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/data/samples',
   )
@@ -181,7 +181,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
     await expect(page.getByRole('link', { name: sample, exact: true })).toHaveCount(1)
   }
 
-  // 殻の明暗の切り替えが段階の画面の色に効く
+  // ML-Studio の明暗の切り替えが段階の画面の色に効く
   // (e2e は DOM の型を持たないので, ページの中で動かす関数を文字列で渡す)
   const color = () =>
     page.evaluate<string>(
@@ -202,8 +202,8 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   expect(errors).toEqual([])
 })
 
-// 殻で選んだ問題を引き継いでモデルの作成・選定の段階に移り, ML-CreateArchitecture の
-// 画面が殻で選んだ問題の欄を出し, 殻の明暗の切り替えがキャンバスに効くことを確かめる
+// ML-Studio で選んだ問題を引き継いでモデルの作成・選定の段階に移り, ML-CreateArchitecture の
+// 画面が ML-Studio で選んだ問題の欄を出し, ML-Studio の明暗の切り替えがキャンバスに効くことを確かめる
 test('選んだ問題を引き継いでモデルの作成・選定の段階を開く', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -211,7 +211,7 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // 問題を作って殻の欄で選ぶ
+  // 問題を作って ML-Studio の欄で選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByLabel(/^問題の名前/).fill('部品の需要')
@@ -239,11 +239,11 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   await expect(canvas).toBeVisible()
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(select).toHaveValue(opened)
-  // 殻の下ではアプリの名前と明暗の切り替えを出さない (殻の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByRole('heading', { name: 'ML-CreateArchitecture' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
-  // 「データセットと学習のプロジェクト」に殻で選んだ問題の欄が出る
+  // 「データセットと学習のプロジェクト」に ML-Studio で選んだ問題の欄が出る
   // (まだ学習のプロジェクトを書き出していないので, 使えない理由も出す)
   const problems = page.waitForResponse(
     (response) => new URL(response.url()).pathname === '/api/model/problems',
@@ -257,7 +257,7 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 
-  // 殻の明暗の切り替えがキャンバスの明暗 (React Flow の colorMode) に効く
+  // ML-Studio の明暗の切り替えがキャンバスの明暗 (React Flow の colorMode) に効く
   await expect(canvas).not.toHaveClass(/\bdark\b/)
   await page.getByRole('button', { name: '暗い表示にする' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
@@ -273,8 +273,8 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   expect(errors).toEqual([])
 })
 
-// 殻で選んだ問題を引き継いで学習・評価の段階に移り, ML-Dashboard の画面が殻で選んだ
-// 問題の欄を出し, 殻の明暗の切り替えが段階の画面に効くことを確かめる
+// ML-Studio で選んだ問題を引き継いで学習・評価の段階に移り, ML-Dashboard の画面が ML-Studio で選んだ
+// 問題の欄を出し, ML-Studio の明暗の切り替えが段階の画面に効くことを確かめる
 test('選んだ問題を引き継いで学習・評価の段階を開く', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -282,7 +282,7 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // 問題を作って殻の欄で選ぶ
+  // 問題を作って ML-Studio の欄で選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByLabel(/^問題の名前/).fill('機械の故障')
@@ -293,7 +293,7 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
   await expect(select).toHaveValue(opened)
 
   // 段階の並びで学習・評価に移ると, ML-Dashboard の画面が API を /api/train の下に呼んで開き,
-  // 殻で選んだ問題を読む
+  // ML-Studio で選んだ問題を読む
   const problem = page.waitForResponse(
     (response) => new URL(response.url()).pathname === `/api/train/problems/${opened}/project`,
   )
@@ -308,17 +308,17 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
   await expect(page.getByRole('heading', { name: 'プロジェクト', exact: true })).toBeVisible()
   await expectStageHeading(page, '学習・評価')
   await expect(select).toHaveValue(opened)
-  // 殻の下ではアプリの名前と明暗の切り替えを出さない (殻の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Dashboard', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
-  // 殻で選んだ問題の欄 (まだ学習のプロジェクトを記録していないので, 開けない理由も出す)
+  // ML-Studio で選んだ問題の欄 (まだ学習のプロジェクトを記録していないので, 開けない理由も出す)
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
   await expect(note.getByText('機械の故障', { exact: true })).toBeVisible()
   await expect(note.getByText(opened, { exact: true })).toBeVisible()
   await expect(note.getByText(/プロジェクトの記録がありません/)).toBeVisible()
 
-  // 殻の明暗の切り替えが段階の画面の色 (色の変数) に効く
+  // ML-Studio の明暗の切り替えが段階の画面の色 (色の変数) に効く
   // (e2e は DOM の型を持たないので, ページの中で動かす関数を文字列で渡す)
   const color = () =>
     page.evaluate<string>(
@@ -404,8 +404,8 @@ test('学習・評価の段階でブラウザの戻ると進むが段階の中�
   expect(errors).toEqual([])
 })
 
-// 殻の欄で問題を選んだ状態でも, 段階をまたいで戻ると作り直した学習・評価の段階の画面が
-// 今の経路を保つ (殻の選びに合わせる見張りが一覧に移さない) ことを確かめる
+// ML-Studio の欄で問題を選んだ状態でも, 段階をまたいで戻ると作り直した学習・評価の段階の画面が
+// 今の経路を保つ (ML-Studio の選びに合わせる見張りが一覧に移さない) ことを確かめる
 test('問題を選んだまま学習・評価の段階に戻っても今の経路を保つ', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -413,7 +413,7 @@ test('問題を選んだまま学習・評価の段階に戻っても今の経�
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // 問題を作って殻の欄で選ぶ
+  // 問題を作って ML-Studio の欄で選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByLabel(/^問題の名前/).fill('窯の温度')
@@ -464,7 +464,7 @@ test('問題を選んだまま学習・評価の段階に戻っても今の経�
 
 // 段階を往復しても, 外した学習・評価の段階の画面のルーターが戻ると進むの見張りを残さず,
 // 作り直した画面が見張りを付け直すことを確かめる (残っても欠けても画面の見え方はすぐには
-// 変わらないので, 生きている見張りの数で見る. 殻とルーターの見張りは決まった数なので等しさで比べる)
+// 変わらないので, 生きている見張りの数で見る. ML-Studio とルーターの見張りは決まった数なので等しさで比べる)
 test('学習・評価の段階を往復しても戻ると進むの見張りの数が変わらない', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -512,7 +512,7 @@ test('学習・評価の段階を往復しても戻ると進むの見張りの�
   await expect(page).toHaveURL(/\/train(\?.*)?$/)
   await expect(projects).toBeVisible()
   const first = await watchers()
-  // 数える仕掛けが効いている (殻とルーターの見張りが見える)
+  // 数える仕掛けが効いている (ML-Studio とルーターの見張りが見える)
   expect(first).toBeGreaterThan(0)
 
   // 問題の設定と学習・評価を 3 度往復しても, 見張りの数が最初と同じ
@@ -529,8 +529,8 @@ test('学習・評価の段階を往復しても戻ると進むの見張りの�
   expect(errors).toEqual([])
 })
 
-// 殻で選んだ問題を引き継いで推論の段階に移り, ML-Provide の画面が実験の一覧を殻の
-// 問題で絞り, 殻の明暗の切り替えが段階の画面に効くことを確かめる
+// ML-Studio で選んだ問題を引き継いで推論の段階に移り, ML-Provide の画面が実験の一覧を ML-Studio の
+// 問題で絞り, ML-Studio の明暗の切り替えが段階の画面に効くことを確かめる
 test('選んだ問題を引き継いで推論の段階を開く', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -538,7 +538,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // 問題を作って殻の欄で選ぶ
+  // 問題を作って ML-Studio の欄で選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   await page.getByLabel(/^問題の名前/).fill('解約の見込み')
@@ -560,11 +560,11 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await expect(page.getByRole('heading', { name: '推論パッケージ', exact: true })).toBeVisible()
   await expectStageHeading(page, '推論')
   await expect(select).toHaveValue(opened)
-  // 殻の下ではアプリの名前と明暗の切り替えを出さない (殻の上の帯が持つ)
+  // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Provide', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
 
-  // 実験の一覧は殻で選んだ問題で絞る (まだ実験が無いので, 無いと出す)
+  // 実験の一覧は ML-Studio で選んだ問題で絞る (まだ実験が無いので, 無いと出す)
   const experiments = page.waitForResponse((response) => {
     const url = new URL(response.url())
     return url.pathname === '/api/infer/experiments' && url.searchParams.get('project') === opened
@@ -584,7 +584,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await dialog.getByRole('button', { name: '閉じる' }).click()
   await expect(dialog).toHaveCount(0)
 
-  // 殻の明暗の切り替えが段階の画面の色 (色の変数) に効く
+  // ML-Studio の明暗の切り替えが段階の画面の色 (色の変数) に効く
   // (e2e は DOM の型を持たないので, ページの中で動かす関数を文字列で渡す)
   const color = () =>
     page.evaluate<string>(
@@ -676,7 +676,7 @@ test('段階の画面を段階ごとに読み, 直に開いても再読み込み
   expect(errors).toEqual([])
 })
 
-// 段階の画面を読めないときは, 殻の帯を残して段階の場所に理由と再読み込みのボタンを出し,
+// 段階の画面を読めないときは, ML-Studio の帯を残して段階の場所に理由と再読み込みのボタンを出し,
 // 再読み込みで読み直す
 test('段階の画面を読めないときは理由を出し, 再読み込みで読み直す', async ({ page }) => {
   await page.goto('/api/auth?token=e2e-token')
@@ -699,10 +699,10 @@ test('段階の画面を読めないときは理由を出し, 再読み込みで
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-// モデルの作成・選定の段階で, 殻の上の帯に focus があるときのキーが段階の中身を変えないこと
-// (R9) と, 書きかけのまま段階を移って戻るか殻の欄で問題を替えて戻ると下書きから
+// モデルの作成・選定の段階で, ML-Studio の上の帯に focus があるときのキーが段階の中身を変えないこと
+// (R9) と, 書きかけのまま段階を移って戻るか ML-Studio の欄で問題を替えて戻ると下書きから
 // 戻せること (R10) を確かめる
-test('殻の帯のキーで段階の中身を変えず, 書きかけを下書きから戻せる', async ({ page }) => {
+test('ML-Studio の帯のキーで段階の中身を変えず, 書きかけを下書きから戻せる', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // 確かめの窓は, 書きかけのまま読み込み直すときの離れる前の確かめだけが出る (下書きを
@@ -717,7 +717,7 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
     void dialog.dismiss()
   })
 
-  // 殻の欄で替える 2 つの問題を作り, 後で替える先から作って, 書きかけの元を選ぶ
+  // ML-Studio の欄で替える 2 つの問題を作り, 後で替える先から作って, 書きかけの元を選ぶ
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
   const select = page.getByLabel('問題', { exact: true })
@@ -728,7 +728,7 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
     await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
     await expect(page.getByRole('heading', { name })).toBeVisible()
     const id = new URL(page.url()).pathname.split('/').pop()!
-    // 殻は一覧を読み直してから作った問題を採るので, 欄で選ばれるまで待ってから外す
+    // ML-Studio は一覧を読み直してから作った問題を採るので, 欄で選ばれるまで待ってから外す
     await expect(select).toHaveValue(id)
     created.push(id)
     await select.selectOption('')
@@ -750,7 +750,7 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
   await expect(page.getByRole('button', { name: '保存 *' })).toBeVisible()
   await relu.click()
 
-  // R9: 殻の帯のボタンに focus を置いて押したキーは, 1 つずつ中身を変えない
+  // R9: ML-Studio の帯のボタンに focus を置いて押したキーは, 1 つずつ中身を変えない
   const theme = page.getByRole('button', { name: /表示にする$/ })
   const edges = page.locator('.react-flow__edge')
   await expect(edges).toHaveCount(1)
@@ -788,7 +788,7 @@ test('殻の帯のキーで段階の中身を変えず, 書きかけを下書き
   await expect(relu).toBeVisible()
   await expect(page.getByRole('button', { name: '保存 *' })).toBeVisible()
 
-  // R10: 書きかけのまま殻の欄で問題を替えると, 待たずに元の問題の下書きに書き,
+  // R10: 書きかけのまま ML-Studio の欄で問題を替えると, 待たずに元の問題の下書きに書き,
   // 替えた先の問題に記録した定義 (無いので白紙) を開く. 保存する名前を打った直後に替えて戻し,
   // 少し待って書く分を待たずに読み込み直しても (待っている書き込みは読み込み直しで消える),
   // 打った名前ごと下書きから戻せる
@@ -834,7 +834,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   // 問題を選んでいないときは次の 1 手も出さない
   await expect(page.getByRole('region', { name: '次にすること' })).toHaveCount(0)
 
-  // 見本を開く (殻の欄で選ばれる) と, 5 つの段階に印が付く. 印は名前の文字で読め (色だけにしない),
+  // 見本を開く (ML-Studio の欄で選ばれる) と, 5 つの段階に印が付く. 印は名前の文字で読め (色だけにしない),
   // 次にする段階は 1 つだけ
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -865,7 +865,7 @@ test('見本の問題を選ぶと, 段階の並びに進みの印と次にする
   expect(errors).toEqual([])
 })
 
-// 見本を開くと, 殻が用意した見本のデータ (R21) が入った状態で始まり, 帯の次の 1 手が問題の設定の
+// 見本を開くと, ML-Studio が用意した見本のデータ (R21) が入った状態で始まり, 帯の次の 1 手が問題の設定の
 // 段階の next (書き出して次の段階へ) を出す. 行き先 (問題の画面) にいる間はボタンでなく
 // 「この画面で:」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
 test('見本を開くとデータが入った状態で始まり, 次の 1 手が段階の next を出す', async ({ page }) => {
@@ -928,7 +928,7 @@ test('場所を選んで書き出すと, 対話の中のボタンで次の段階
   await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
   await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
   await expect(exporting.getByRole('status')).toContainText('書き出しました')
-  // 書いた場所とファイルは「詳しく」の中 (ML-Studio の下では閉じている)
+  // 書いた場所とファイルは「詳しく」の中 (ML-Studio に載せたときは閉じている)
   await expect(exporting.getByText(projectDir, { exact: true })).toBeHidden()
   await exporting.getByText(/^詳しく/).click()
   await expect(exporting.getByText(projectDir, { exact: true })).toBeVisible()
@@ -1097,7 +1097,7 @@ test('データの分析の前処理と書き出しの画面でページ全体�
   await page.getByLabel(/^問題の名前/).fill('余白の確かめ')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
-  // 殻の問題の欄が作った問題になるのを待つ (選択が確定する前に段階を開くと, 「全てのデータを出す」が描かれない)
+  // ML-Studio の問題の欄が作った問題になるのを待つ (選択が確定する前に段階を開くと, 「全てのデータを出す」が描かれない)
   const opened = new URL(page.url()).pathname.split('/').pop()!
   await expect(page.getByLabel('問題', { exact: true })).toHaveValue(opened)
   await page

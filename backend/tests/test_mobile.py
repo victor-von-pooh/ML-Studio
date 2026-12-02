@@ -66,7 +66,7 @@ def build_app(
     mobile_token: Optional[str] = MOBILE_TOKEN
 ) -> FastAPI:
     """
-    一時ディレクトリを置き場にした ML-Studio のアプリを作る関数
+    一時ディレクトリを置き場にした ML-Studio の FastAPI アプリを作る関数
 
     Parameters
     ----------
@@ -80,7 +80,7 @@ def build_app(
     Returns
     ----------
     app: FastAPI
-        画面を持たない ML-Studio のアプリ
+        画面を持たない ML-Studio の FastAPI アプリ
     """
     isolate_homes(tmp_path, monkeypatch)
     app = create_app(
