@@ -78,7 +78,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 見本の手順は
   // その列を落とすので学習に使う列は 3 (age, visits, 数にした region でない列を除く)
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
-  // 群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
+  // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
   const [header, ...lines] = readFileSync(records, 'utf8').trim().split('\n')
   const treatmentAt = header!.split(',').indexOf('coupon')
   expect(treatmentAt).toBeGreaterThanOrEqual(0)
@@ -90,7 +90,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     page.getByText(`対照群 ${lines.length - treatedRows}`, { exact: true }),
   ).toBeVisible()
   await expect(page.getByText('used は処置群か対照群の片方でだけ値が変わります')).toBeVisible()
-  const balance = page.getByRole('table', { name: /^群どうしのバランス/ })
+  const balance = page.getByRole('table', { name: /^処置群と対照群のバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
   // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
