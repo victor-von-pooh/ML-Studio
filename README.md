@@ -49,7 +49,7 @@
 
 ### 必要なもの
 
-- [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python は uv が用意する. 3.10 以上)
+- [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python 3.11 以上が必要. uv が用意する)
 - Node.js 24 以上と [pnpm](https://pnpm.io/) 11 系 (版は `frontend/package.json` の `packageManager` にある). pnpm は `corepack enable` で入る. corepack が使えない環境 (corepack が付かない版の Node.js や, 別の方法で入れた Node.js) では, `npm install -g pnpm@11` などで入れる
 - git (submodule の取得に使う)
 - python3 (`make doctor` と, `make serve` の前の確認に使う. macOS と多くの Linux には最初から入っている)
