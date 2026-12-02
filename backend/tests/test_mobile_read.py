@@ -721,7 +721,7 @@ def test_results_limited_across_bundles() -> None:
 
 def test_photo_bundles() -> None:
     """
-    写真を受け付ける問題の推論パッケージだけが識別子と名前と種類で並ぶことを
+    問題の推論パッケージのうち, 写真を受け付けるものだけが識別子と名前と種類で並ぶことを
     確かめる関数
 
     Parameters
@@ -912,8 +912,8 @@ def test_shell_reads_real_stages(
 
 def test_results_partial_failure() -> None:
     """
-    推論パッケージの 1 つの結果が落ちたらその推論パッケージを除いて残りを返し, 全部が落ちたら
-    502 になることを確かめる関数
+    推論パッケージの 1 つの結果が失敗したらその推論パッケージを除いて
+    残りを返し, 全部が失敗したら 502 になることを確かめる関数
 
     Parameters
     ----------

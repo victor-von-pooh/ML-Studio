@@ -410,7 +410,10 @@ def test_photo_bundle_checks(tmp_path: Path) -> None:
     assert "一覧を読み直して" in response.json()["detail"]
     response = setup.post(data, path="/bundles/b-2/photo")
     assert response.status_code == 400
-    assert "写真を受け付けません" in response.json()["detail"]
+    assert (
+        "この推論パッケージは写真を受け付けません"
+        in response.json()["detail"]
+    )
     response = setup.post(data, path="/bundles/a.b/photo")
     assert response.status_code == 404
     assert not setup.predicted()

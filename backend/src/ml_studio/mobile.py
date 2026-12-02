@@ -954,7 +954,7 @@ class StageClient:
         StageError
             get と同じ場合
         """
-        # 表に無い経路は呼ばない (ML-Studio の確かめを通らない呼び出しのため)
+        # 表に無い経路は呼ばない (ML-Studio の確認を通らない呼び出しのため)
         allowed = any(
             key in (None, stage) and verb == method
             and pattern.fullmatch(path) is not None
@@ -1321,7 +1321,7 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
 
 def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     """
-    推論パッケージが問題の推論パッケージかを調べる関数 (11 の節の「問題の推論パッケージ」)
+    推論パッケージが問題のものかを調べる関数 (11 の節の「問題の推論パッケージ」)
 
     Parameters
     ----------
@@ -2363,7 +2363,7 @@ def create_mobile_api(
 
     async def read_bundles(problem: str) -> list[dict[str, Any]]:
         """
-        推論の段階の推論パッケージのうち, 問題の推論パッケージを返す関数
+        推論の段階の推論パッケージのうち, 問題のものを返す関数
 
         Parameters
         ----------
@@ -2412,7 +2412,7 @@ def create_mobile_api(
                 except StageError as error:
                     return error
 
-        # 落ちた推論パッケージの結果だけを除く (全ての推論パッケージが落ちたときは 502)
+        # 失敗した推論パッケージの結果だけを除く (全てのパッケージが失敗したときは 502)
         bodies = await asyncio.gather(
             *(read_results(bundle) for bundle in bundles)
         )
@@ -2444,7 +2444,7 @@ def create_mobile_api(
     @api.get("/problems/{problem}/photo-bundles")
     async def get_photo_bundles(problem: str) -> dict[str, Any]:
         """
-        問題の推論パッケージのうち, 写真 1 枚を受け付ける推論パッケージを返す関数
+        問題の推論パッケージのうち, 写真 1 枚を受け付けるものを返す関数
 
         Parameters
         ----------
@@ -2489,7 +2489,7 @@ def create_mobile_api(
         Raises
         ----------
         HTTPException
-            推論パッケージが無い (404), 写真を受け付けない推論パッケージか写真が読めない (400),
+            推論パッケージが無い (404), 写真を受け付けないパッケージか写真が読めない (400),
             大きすぎる (413), JPEG と PNG 以外 (415)
         """
         check_identifier(bundle, "推論パッケージ")
@@ -2553,8 +2553,8 @@ def create_mobile_api(
         if found[0].get("accepts_photo") is not True:
             raise HTTPException(
                 400,
-                "この推論パッケージは写真を受け付けません. 写真を受け付ける推論パッケージを選んで"
-                "ください"
+                "この推論パッケージは写真を受け付けません. "
+                "写真を受け付けるパッケージを選んでください"
             )
 
         # ML-Studio が決めた名前で書き, その場所だけを渡し, 終わったら消す
