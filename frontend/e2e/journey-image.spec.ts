@@ -26,7 +26,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
     void dialog.dismiss()
   })
 
-  const images = `${process.cwd()}/e2e/.work/shapes`
+  const images = `${process.cwd()}/e2e/.work/home/data/shapes`
 
   // 1. 問題の設定
   await page.goto('/api/auth?token=e2e-token')
@@ -144,7 +144,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   const source = page.getByLabel(/^推論するデータ/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
   const chooser = page.getByRole('dialog', { name: /^推論するデータ/ })
-  await chooser.getByLabel('パス', { exact: true }).fill(`${process.cwd()}/e2e/.work`)
+  await chooser.getByLabel('パス', { exact: true }).fill(`${process.cwd()}/e2e/.work/home/data`)
   await chooser.getByRole('button', { name: '移動' }).click()
   await chooser
     .getByRole('list', { name: 'フォルダの中身' })

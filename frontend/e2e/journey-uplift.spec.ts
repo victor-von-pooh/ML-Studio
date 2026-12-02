@@ -34,8 +34,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     void dialog.dismiss()
   })
 
-  const records = `${process.cwd()}/e2e/.work/coupons/coupons.csv`
-  const trial = `${process.cwd()}/e2e/.work/coupons/coupons_trial.csv`
+  const records = `${process.cwd()}/e2e/.work/home/data/coupons/coupons.csv`
+  const trial = `${process.cwd()}/e2e/.work/home/data/coupons/coupons_trial.csv`
   // 推論で使う記録の行数と, 見本の配る数の上限 (e2e/serve.sh が 400 行の記録を作る)
   const trialRows = 400
   const budget = 100

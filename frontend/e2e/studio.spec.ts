@@ -913,7 +913,7 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
 test('場所を選んで書き出すと, 対話の中のボタンで次の段階へ移る', async ({ page }, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  const projectDir = `${process.cwd()}/e2e/.work/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
+  const projectDir = `${process.cwd()}/e2e/.work/home/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
 
   await page.goto('/api/auth?token=e2e-token')
   await page.getByRole('button', { name: '解約の引き止め' }).click()
