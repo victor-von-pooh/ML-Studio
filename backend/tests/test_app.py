@@ -724,7 +724,7 @@ def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
     ML-Studio に載せた ML-Dashboard の学習のジョブが別のプロセスで起動して終わる
     ことを確かめる関数
 
-    ML-Dashboard の見本 (渦巻きの 2 クラスの分類) を写し, エポックを
+    ML-Dashboard の見本 (渦巻きの 2 クラスの分類) をコピーし, エポックを
     減らして ML-Found で学習する
 
     Parameters

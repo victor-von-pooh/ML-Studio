@@ -37,7 +37,7 @@ async function goStage(page: Page, name: string, path: RegExp) {
 async function openWith(page: Page, url: string, project: string, listed: RegExp) {
   const target = new URL(url, page.url())
   target.searchParams.set('project', project)
-  // 対象の経路の最初の成功か, 5xx の再試行も失敗した応答を受ける (4xx などは再試行されない).
+  // 対象の経路の最初の成功か, 5xx の再試行も失敗した応答を待つ (4xx などは再試行されない).
   // ok で無い応答は status を添えて落とす (一般の timeout で理由が見えなくならないため)
   const failed: string[] = []
   const loaded = page.waitForResponse((response) => {
