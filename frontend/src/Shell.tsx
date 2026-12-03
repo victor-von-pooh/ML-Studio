@@ -375,7 +375,7 @@ export function Shell() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={theme === 'dark' ? '明るい表示にする' : '暗い表示にする'}
+            aria-label={theme === 'dark' ? 'ライトモードにする' : 'ダークモードにする'}
             className="ml-auto rounded p-1 text-ink-3 hover:bg-surface-2"
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}

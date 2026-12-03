@@ -220,7 +220,7 @@ def package_manager_version(root: Path) -> str:
     spec = json.loads(path.read_text(encoding="utf-8"))["packageManager"]
     found = re.fullmatch(r"pnpm@([0-9][0-9.]*)(?:\+.*)?", spec)
     if found is None:
-        raise ValueError(f"packageManager が pnpm の版ではありません: {spec}")
+        raise ValueError(f"packageManager が pnpm のバージョンではありません: {spec}")
 
     return found.group(1)
 
@@ -246,7 +246,7 @@ def check_uv(root: Path, system: str, runner: Runner) -> Optional[str]:
     try:
         need = required_uv(root)
     except (OSError, ValueError) as error:
-        return f"backend/pyproject.toml から uv の版を読めません. {error}"
+        return f"backend/pyproject.toml から uv のバージョンを読めません. {error}"
     out = runner(["uv", "--version"], None)
     if out is None:
         return f"uv がありません ({need} 以上が必要です). " + uv_hint(system, True)
@@ -306,13 +306,13 @@ def check_pnpm(root: Path, runner: Runner) -> Optional[str]:
     try:
         need = package_manager_version(root)
     except (OSError, ValueError, KeyError) as error:
-        return f"frontend/package.json から pnpm の版を読めません. {error!r}"
+        return f"frontend/package.json から pnpm のバージョンを読めません. {error!r}"
     out = runner(["pnpm", "--version"], root / "frontend")
     if out is None:
         return f"pnpm が使えません ({need} が必要です). " + pnpm_hint(need)
     have = parse_version(out)
     if have is None or have[0] != parse_version(need)[0]:  # type: ignore
-        return f"pnpm の版が違います (今は {out}, {need} が必要です). " \
+        return f"pnpm のバージョンが違います (今は {out}, {need} が必要です). " \
             + pnpm_hint(need)
 
     return None
@@ -435,7 +435,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
         "--only", choices=["all", "tools", "port"], default="all",
-        help="確かめる範囲 (道具だけ, ポートだけ)"
+        help="確かめる範囲 (ツールだけ, ポートだけ)"
     )
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -450,7 +450,7 @@ def main() -> int:
         print("brew が無い場合は https://brew.sh/ で先に入れてください")
     code = 1 if failed else 0
     if failed:
-        print("上の [NG] を直してから, もう一度実行してください (道具は make doctor で確かめられます)")
+        print("上の [NG] を直してから, もう一度実行してください (ツールは make doctor で確かめられます)")
     else:
         print("問題は見つかりませんでした")
 

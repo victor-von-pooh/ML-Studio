@@ -8,13 +8,13 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 
 - 5 つのアプリは submodule で持つ. 各段階の画面と API, 段階のライブラリ (ML-Quest, ML-EDA, ML-ModelControl, ML-Found, ML-Inference) を使う仕組みは, それぞれのアプリとライブラリに置く. このリポジトリには ML-Studio に固有のものだけを置く. 固有のものとは, 起動, 起動ごとのトークンと Origin の確認, 各アプリのバックエンドと画面を載せること, 段階の並び, 流れの案内, 共通の部品, 問題の選び方, スマホ用の API. 流れの案内に出す「何が足りないか」と「段階の中の行き先」は, 各アプリが進捗の応答で返す. ML-Studio はそれを並べて 1 つを選ぶだけにする
 - 各アプリは単独でも今まで通り動くようにする. ML-Studio に載せるために必要な形 (バックエンドを mount できる, 画面を経路の接頭辞を渡して載せられる, ML-Studio で選んだ問題を受け取れる) は各アプリの TODO.md の項目として各アプリで作る
-- 統合した後の通しのテスト (5 つの段階を 1 つのアプリで通す結合テスト) はこのリポジトリが持つ. 各アプリのテストは, 各アプリを単独で起動して確認する. ML-Studio に載せた後の, 段階をまたぐ流れは, このリポジトリのテストで確かめる
+- 統合した後の E2E テスト (5 つの段階を 1 つのアプリで通す結合テスト) はこのリポジトリが持つ. 各アプリのテストは, 各アプリを単独で起動して確認する. ML-Studio に載せた後の, 段階をまたぐ流れは, このリポジトリのテストで確かめる
 
 ## コードの書き方
 
 - Python: ML-Found の CODING_STYLE.md に従う (日本語の NumPy 形式の docstring, コメントは体言止め, 79 文字以内など). Ruff と mypy (strict) を通す
 - TypeScript: Prettier と oxlint に従い, `strict` で型検査を通す. コメントは日本語で書く
-- 構成と道具は 5 つのアプリにそろえる (ML-Studio に載せたアプリと同じ道具で検査し, 共通の部品を使い回せるようにするため)
+- 構成とツールは 5 つのアプリにそろえる (ML-Studio に載せたアプリと同じツールで検査し, 共通の部品を使い回せるようにするため)
 - ドキュメントとコードのコメントでは, 「機械学習を全て GUI 上で行う」という目的のために開発しているリポジトリ (今は ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile) 以外に触れない. ローカルのディレクトリ構成やパスも書かない
 
 ## 日本語の書き方
@@ -46,7 +46,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 1. 方針を変える場合や新しい機能を加える場合は, 先に docs/DESIGN.md を直す
 2. 次の確認, 検査, テストを通し, 実際に起動して画面を確かめる
     - 文書とファイルの決まりの確認 (`python scripts/check_docs.py`). 見るのは, 触れてよいリポジトリの一覧に無い名前, 手元のパス, TODO.md の形
-    - 共通のライブラリの版の確認 (`python scripts/check_versions.py`)
+    - 共通のライブラリのバージョンの確認 (`python scripts/check_versions.py`)
     - 共通の部品のコピーと正の差の確認 (`python scripts/check_parts.py`) と, 正の検査 (`scripts/lint_parts.sh`. ML-Studio の frontend で pnpm install をした後に実行する)
     - 検査とテスト (`make check`)
 3. **セルフレビュー**: 複数のエージェントを並行して動かし, 少なくとも次の観点で確認する
@@ -61,4 +61,4 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - CI が通ったことを確かめてからマージする. 自分の PR は GitHub の仕様で Approve できないので, 確かめた内容をレビューのコメントに残してからマージする
 - コミット, プッシュ, PR のマージは Claude が自分の判断で行ってよい. ただし次の 4 つを全て満たす. 1. 全ての変更をブランチと PR を通す 2. PR を, 書いたエージェントとは別のエージェントがレビューする 3. PR の最後のコミットで CI が通っている 4. 確かめた内容をレビューのコメントに残す. `main` に直接プッシュしない
 - コミットメッセージと PR のタイトルは日本語の 1 行
-- 取り込み (submodule と git の依存の版を, 取り込まれる側の `main` の先頭へ更新する) は `scripts/bump_submodules.py` で行う. 例: `python scripts/bump_submodules.py ML-Pathfinder ML-Quest` (取り込む側と更新するものの名前), `python scripts/bump_submodules.py ML-Studio --all --e2e --watch` (全てを更新し, e2e を流し, CI を待つ), `--dry-run` (更新する版の一覧だけを出す), `--co-author "名前 <メール>"` (コミットの末尾の共同作者の行. 環境変数 `BUMP_CO_AUTHOR` でも渡せる. 渡さなければ付けない). 作業ツリーの作成から PR の作成までを行い, マージはしない. 落ちたときは, 出た検査の名前, 止まった操作と spec の行, 作業ツリーの状態と次の手順を見て, 残った作業ツリーで直す. 前の回の作業ツリーに未コミットの変更が残っていれば消さずに止まり, 消してよいときのコマンドを出す. 流れは docs/DESIGN.md の 8 の節の「取り込みのスクリプト」
+- 取り込み (submodule と git の依存のバージョンを, 取り込まれる側の `main` の最新のコミットに更新する) は `scripts/bump_submodules.py` で行う. 例: `python scripts/bump_submodules.py ML-Pathfinder ML-Quest` (取り込む側と更新するものの名前), `python scripts/bump_submodules.py ML-Studio --all --e2e --watch` (全てを更新し, e2e を流し, CI を待つ), `--dry-run` (更新するバージョンの一覧だけを出す), `--co-author "名前 <メール>"` (コミットの末尾の共同作者の行. 環境変数 `BUMP_CO_AUTHOR` でも渡せる. 渡さなければ付けない). 作業ツリーの作成から PR の作成までを行い, マージはしない. 落ちたときは, 出た検査の名前, 止まった操作と spec の行, 作業ツリーの状態と次の手順を見て, 残った作業ツリーで直す. 前の回の作業ツリーに未コミットの変更が残っていれば消さずに止まり, 消してよいときのコマンドを出す. 流れは docs/DESIGN.md の 8 の節の「取り込みのスクリプト」

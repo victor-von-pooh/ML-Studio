@@ -307,7 +307,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('誤り 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
@@ -499,7 +499,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: sourceUrl,
       listed: /^\/api\/data\/sources$/,
       listPath: '/data',
-      text: '開いているデータは選んだ問題の物ではありません',
+      text: '開いているデータは選んだ問題のものではありません',
       button: 'データの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: sourceName, exact: true }),
       own: (p) => p.locator(`a[href*="/sources/${new URL(sourceUrl).pathname.split('/').pop()}"]`),
@@ -529,7 +529,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている推論パッケージは選んだ問題の物ではありません',
+      text: '開いている推論パッケージは選んだ問題のものではありません',
       button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>

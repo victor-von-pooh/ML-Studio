@@ -41,9 +41,9 @@ source = {{ git = "{EDA_URL}#{OLD}" }}
 
 DESIGN = """# 設計
 
-### 共通のライブラリの版
+### 共通のライブラリのバージョン
 
-| ライブラリ | 版 | 使うアプリ |
+| ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
 | ML-Quest | `aaaaaaa` | ML-Pathfinder (submodule) |
 | ML-EDA | `aaaaaaa` | ML-Fathom (submodule) |
@@ -280,6 +280,16 @@ class DesignTableTest(unittest.TestCase):
         # 版が 2 つある行と表の外の行は書き換えない
         self.assertIn("| ML-EDA | `aaaaaaa` |", text)
         self.assertIn("| ML-Quest | `aaaaaaa` | 表の外", text)
+
+    def test_warn_when_heading_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            design = Path(temp) / "DESIGN.md"
+            design.write_text("# 設計\n\n本文\n", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                changed = bump.update_design_table(design, {"ml-quest": {NEW}})
+        self.assertFalse(changed)
+        self.assertIn("警告: ", err.getvalue())
 
 
 class FailedTestsTest(unittest.TestCase):

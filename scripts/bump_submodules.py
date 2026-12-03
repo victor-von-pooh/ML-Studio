@@ -44,7 +44,7 @@ CHECKS_RETRIES = 6
 CHECKS_INTERVAL = 10.0
 
 # DESIGN.md の「共通のライブラリの版」の表の行
-TABLE_HEADING = "### 共通のライブラリの版"
+TABLE_HEADING = "### 共通のライブラリのバージョン"
 TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 
 # e2e の画面の操作 (locator) の待ちの上限 (ミリ秒). 欄が見つからないときに 1 本ごとに
@@ -606,7 +606,9 @@ def pr_title(targets: list[Target]) -> str:
 
 def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
     """
-    DESIGN.md の「共通のライブラリの版」の表を木の中のバージョンに書き換える関数
+    DESIGN.md の「共通のライブラリのバージョン」の表を木の中のバージョンに書き換える関数
+
+    見出しが見つからないときは, 警告を標準エラー出力に出して何も書き換えない
 
     Parameters
     ----------
@@ -623,10 +625,12 @@ def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
     # バージョンが 1 つに決まる行だけを書き換え, 残りは check_versions に任せる
     lines = design.read_text(encoding="utf-8").splitlines(keepends=True)
     inside = False
+    heading = False
     changed = False
     for index, line in enumerate(lines):
         if line.startswith("#"):
             inside = line.strip() == TABLE_HEADING
+            heading = heading or inside
             continue
         found = TABLE_ROW.match(line.rstrip("\n")) if inside else None
         seen = versions.get(found.group(2).lower(), set()) if found else set()
@@ -639,6 +643,12 @@ def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
                 + ("\n" if line.endswith("\n") else "")
             )
             changed = True
+    if not heading:
+        print(
+            f"警告: {design} に見出し「{TABLE_HEADING.lstrip('# ')}」が"
+            "見つからないので, 表を更新しませんでした. 見出しを確かめてください",
+            file=sys.stderr,
+        )
     if changed:
         design.write_text("".join(lines), encoding="utf-8")
 
@@ -1193,7 +1203,7 @@ def pr_body(
         )
     if table_changed:
         files.append(
-            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しいバージョンにした"
+            "- docs/DESIGN.md: 「共通のライブラリのバージョン」の表を新しいバージョンにした"
         )
     if files:
         lines += ["", "## ファイル", ""] + files

@@ -16,7 +16,7 @@ from typing import Any
 import tomllib
 
 # 表の見出しの名前と, 表の行 (| ライブラリ | `版` | 使うアプリ |)
-TABLE_TITLE = "共通のライブラリの版"
+TABLE_TITLE = "共通のライブラリのバージョン"
 TABLE_HEADING = f"### {TABLE_TITLE}"
 TABLE_ROW = re.compile(r"^\| (ML-[A-Za-z]+) \| `([0-9a-f]{7,40})` \|")
 
@@ -31,7 +31,7 @@ STATUS_ROW = re.compile(r"^([ +\-U])([0-9a-f]{40}) (.+?)(?: \(.*\))?$")
 # 印ごとの崩れの説明 (空白の印は崩れでない)
 FLAG_ERRORS = {
     "-": "取っていません (git submodule update --init --recursive)",
-    "+": "記録した版と取り出した版が違います (git submodule update "
+    "+": "記録したバージョンと取り出したバージョンが違います (git submodule update "
     "--recursive)",
     "U": "衝突しています",
 }
@@ -245,7 +245,7 @@ def lock_versions(
         ]
         if not urls or any("#" not in url for url in urls):
             errors.append(
-                f"{lock.relative_to(root)}: {package} の git の版が"
+                f"{lock.relative_to(root)}: {package} の git のバージョンが"
                 "ありません"
             )
             continue
@@ -290,7 +290,7 @@ def version_errors(root: Path) -> list[str]:
         seen.add(name)
         if not commit.startswith(decided[name]):
             errors.append(
-                f"{path}: {commit[:7]} (表の版は {decided[name]})"
+                f"{path}: {commit[:7]} (表のバージョンは {decided[name]})"
             )
 
     # ML-Studio の直下の段階のアプリが git の依存で直に持つライブラリの lock の版
@@ -309,7 +309,7 @@ def version_errors(root: Path) -> list[str]:
             if not commit.startswith(decided[name]):
                 errors.append(
                     f"{app}/backend/uv.lock: {library} {commit[:7]} "
-                    f"(表の版は {decided[name]})"
+                    f"(表のバージョンは {decided[name]})"
                 )
 
     # 表に載せたのに木の中 (submodule と lock) に無いライブラリ
