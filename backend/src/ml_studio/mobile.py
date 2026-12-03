@@ -133,6 +133,10 @@ MAX_CONCURRENT = 8
 # 読まないため)
 MAX_RESULTS = 50
 
+# 新しい結果をまとめて返すときの now を, 今の時刻から引く秒数 (推論の段階は
+# created_at を結果を作った時点で付け, 一覧に載るのはその後になるため)
+RECENT_SETTLE_SEC = 5
+
 # 動いている学習の一覧で返す件数の上限 (ML-Mobile が本文を 64 KiB までしか
 # 読まないため. 1 件は問題の名前 80 字 (日本語で 240 バイト) とジョブの識別子
 # 128 字でも約 550 バイトで, 50 件は約 27 KB)
@@ -2534,6 +2538,116 @@ def create_mobile_api(
         return {
             "items": items[:MAX_RESULTS],
             "truncated": len(items) > MAX_RESULTS,
+        }
+
+    @api.get("/results/recent")
+    async def get_recent_results(
+        since: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        since より後に増えた結果を全ての問題からまとめて返す関数
+
+        Parameters
+        ----------
+        since: Optional[str] = None
+            時差付きの ISO 8601 の時刻
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            now, items (problem と, GET /problems/{problem}/results の項目),
+            truncated, incomplete
+        """
+        start = parse_time(since)
+        if start is None:
+            raise HTTPException(
+                400,
+                "新しい結果の時刻を読めませんでした. "
+                "アプリを開き直しても直らなければ, アプリを更新してください",
+            )
+        now = max(clock() - timedelta(seconds=RECENT_SETTLE_SEC), start)
+        problem_body, bundle_body = await asyncio.gather(
+            stages.get("problem", "/problems"), stages.get("infer", "/bundles")
+        )
+        problems = [
+            item["id"]
+            for item in dicts(problem_body)
+            if is_identifier(item.get("id")) and not item.get("broken")
+        ]
+        owners = [
+            (bundle, [p for p in problems if belongs_to(bundle, p)])
+            for bundle in dicts(bundle_body)
+            if is_identifier(bundle.get("id"))
+        ]
+        owners = [(bundle, ids) for bundle, ids in owners if ids]
+        limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+        async def read_results(bundle: dict[str, Any]) -> Any:
+            async with limit:
+                try:
+                    return await stages.get(
+                        "infer", "/results", {"bundle": bundle["id"]}
+                    )
+                except StageError as error:
+                    return error
+
+        bodies = await asyncio.gather(
+            *(read_results(bundle) for bundle, _ in owners)
+        )
+        failures = [b for b in bodies if isinstance(b, StageError)]
+        if failures and len(failures) == len(bodies):
+            raise failures[0]
+        found: list[tuple[datetime, dict[str, Any]]] = []
+        for (bundle, ids), body in zip(owners, bodies, strict=True):
+            if isinstance(body, StageError):
+                continue
+            for result in dicts(body):
+                created = parse_time(result.get("created_at"))
+                if (
+                    not is_identifier(result.get("id"))
+                    or created is None
+                    or not start < created <= now
+                ):
+                    continue
+                for problem in ids:
+                    found.append(
+                        (
+                            created,
+                            {
+                                "problem": problem,
+                                "id": result["id"],
+                                "bundle": text(bundle.get("name")) or "",
+                                "kind": bundle_kind(bundle),
+                                "created_at": result["created_at"],
+                                "brief": pick_brief(result.get("brief")),
+                                "experiment_verdict": pick_experiment_verdict(
+                                    result.get("experiment_verdict")
+                                ),
+                                "job": pick_result_job(result.get("job")),
+                            },
+                        )
+                    )
+        found.sort(key=lambda pair: pair[0])
+
+        # 50 件まで. 最後の項目と同じ created_at は, 次の回で落とさないよう
+        # まとめて返す
+        count = min(len(found), MAX_RESULTS)
+        while (
+            0 < count < len(found) and found[count][0] == found[count - 1][0]
+        ):
+            count += 1
+        truncated = count < len(found)
+        items = [item for _, item in found[:count]]
+        if truncated:
+            now_text = items[-1]["created_at"]
+        else:
+            now_text = now.isoformat(timespec="seconds")
+
+        return {
+            "now": now_text,
+            "items": items,
+            "truncated": truncated,
+            "incomplete": bool(failures),
         }
 
     @api.get("/problems/{problem}/photo-bundles")
