@@ -2569,11 +2569,15 @@ def create_mobile_api(
                 "アプリを開き直しても直らなければ, アプリを更新してください",
             )
         # 絞る now と返す now を同じにするため, 秒に切り捨ててから使う
-        now = max(
-            (clock() - timedelta(seconds=RECENT_SETTLE_SEC)).replace(
-                microsecond=0
-            ),
-            start,
+        settled = (clock() - timedelta(seconds=RECENT_SETTLE_SEC)).replace(
+            microsecond=0
+        )
+        # 時計が戻っても since より前にしない (since の文字をそのまま返す)
+        now = max(settled, start)
+        now_text = (
+            settled.isoformat(timespec="seconds")
+            if settled > start
+            else str(since)
         )
         problem_body, bundle_body = await asyncio.gather(
             stages.get("problem", "/problems"), stages.get("infer", "/bundles")
@@ -2603,12 +2607,16 @@ def create_mobile_api(
         tasks = [
             asyncio.create_task(read_results(bundle)) for bundle, _ in owners
         ]
-        await asyncio.wait(tasks, timeout=RECENT_TIMEOUT_SEC)
-        # 時間内に返らなかった推論パッケージは取得できなかった物にする
-        for task in tasks:
-            if not task.done():
+        try:
+            if tasks:
+                await asyncio.wait(tasks, timeout=RECENT_TIMEOUT_SEC)
+        finally:
+            # 間に合わなかった取得と, リクエストの取り消しで残った取得を
+            # 取り消し, 終わるのを待つ (取り消した物は取得できなかった物)
+            unfinished = [task for task in tasks if not task.done()]
+            for task in unfinished:
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*unfinished, return_exceptions=True)
         bodies: list[Any] = [
             StageError("infer") if task.cancelled() else task.result()
             for task in tasks
@@ -2659,8 +2667,6 @@ def create_mobile_api(
         items = [item for _, item in found[:count]]
         if truncated:
             now_text = items[-1]["created_at"]
-        else:
-            now_text = now.isoformat(timespec="seconds")
 
         return {
             "now": now_text,

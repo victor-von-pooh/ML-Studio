@@ -197,12 +197,14 @@ def test_recent_now_is_cut_to_the_second() -> None:
     ----------
     None
     """
+    clock = {"now": NOW}
     client, _ = make_client(
         [
             make_result("r-exact", "b-1", "2026-11-01T10:00:25+09:00"),
             make_result("r-frac", "b-1", "2026-11-01T10:00:25.200000+09:00"),
             make_result("r-next", "b-1", "2026-11-01T10:00:26+09:00"),
-        ]
+        ],
+        clock=lambda: clock["now"],
     )
     first = client.get("/results/recent", params={"since": SINCE}).json()
     assert [item["id"] for item in first["items"]] == ["r-exact"]
@@ -211,6 +213,16 @@ def test_recent_now_is_cut_to_the_second() -> None:
         "/results/recent", params={"since": first["now"]}
     ).json()
     assert second["items"] == []
+    # 時計が進むと, 秒より細かい結果は 1 度だけ返る
+    clock["now"] = NOW + timedelta(seconds=10)
+    third = client.get(
+        "/results/recent", params={"since": first["now"]}
+    ).json()
+    assert [item["id"] for item in third["items"]] == ["r-frac", "r-next"]
+    fourth = client.get(
+        "/results/recent", params={"since": third["now"]}
+    ).json()
+    assert fourth["items"] == []
 
 
 def test_recent_mixed_time_zones() -> None:
@@ -451,3 +463,48 @@ def test_recent_overall_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _ = make_client(results, slow_bundles=["b-1", "b-2"])
     response = client.get("/results/recent", params={"since": SINCE})
     assert response.status_code == 502
+
+
+def test_recent_without_bundles() -> None:
+    """
+    問題に属する推論パッケージが 0 件のとき 200 と空の items を返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    client, calls = make_client([], bundles=[])
+    response = client.get("/results/recent", params={"since": SINCE})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["items"] == []
+    assert body["incomplete"] is False
+    assert body["truncated"] is False
+    assert not any(call[2] == "/results" for call in calls)
+
+
+def test_recent_clock_goes_back() -> None:
+    """
+    時計が戻っても now が since より前にならず, since の文字のまま返ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    client, _ = make_client(
+        [make_result("r-1", "b-1", "2026-11-01T09:10:00+09:00")]
+    )
+    since = "2026-11-01T10:00:40.500000+09:00"
+    body = client.get("/results/recent", params={"since": since}).json()
+    assert body["items"] == []
+    assert body["now"] == since
