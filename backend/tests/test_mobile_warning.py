@@ -1,17 +1,29 @@
 import asyncio
 import time
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
+import httpx
 import pytest
-from test_mobile_read import LEAK, PROBLEM, Setup, make_job, make_state
+from test_mobile_read import (
+    LEAK,
+    PROBLEM,
+    Setup,
+    fake_stages,
+    make_job,
+    make_state,
+)
 
 import ml_studio.mobile as mobile
 from ml_studio.mobile import (
+    MAX_WARNING_CACHE,
     MAX_WARNING_JOBS,
     STALL_CHECKS,
+    WARNING_CACHE_SEC,
     StageClient,
     StageError,
+    create_mobile_api,
     judge_warning,
 )
 
@@ -626,3 +638,193 @@ def test_warning_no_targets() -> None:
         assert response.status_code == 200
         assert {i["warning"] for i in response.json()["items"]} == {"none"}
         assert not [c for c in setup.calls if c[2].endswith("/history")]
+
+
+class Clock:
+    """テストで進められる時計"""
+
+    def __init__(self) -> None:
+        self.moment = datetime.fromisoformat("2026-11-01T10:00:00+09:00")
+
+    def __call__(self) -> datetime:
+        return self.moment
+
+    def advance(self, seconds: float) -> None:
+        self.moment += timedelta(seconds=seconds)
+
+
+def history_calls(setup: Setup) -> int:
+    """指標の推移の取得の回数を数える関数"""
+    return len([c for c in setup.calls if c[2].endswith("/history")])
+
+
+def test_warning_cache_ttl() -> None:
+    """
+    期限の内は指標の推移を取得し直さず, 期限が切れたら取得し直すことと,
+    一覧の経路が違っても同じジョブの判定を共有することを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    clock = Clock()
+    setup = Setup(state, clock=clock)
+    for path in ("/training/running", f"/problems/{PROBLEM}/training"):
+        items = setup.get(path).json()["items"]
+        assert items[0]["warning"] == "loss_not_finite"
+    assert history_calls(setup) == 1
+    clock.advance(WARNING_CACHE_SEC - 1)
+    setup.get("/training/running")
+    assert history_calls(setup) == 1
+    clock.advance(1)
+    items = setup.get("/training/running").json()["items"]
+    assert items[0]["warning"] == "loss_not_finite"
+    assert history_calls(setup) == 2
+
+
+def test_warning_cache_state_change() -> None:
+    """
+    動いていたジョブが終わったら, 持っている判定を返さず none にすることと,
+    ジョブの実験が変わったら取得し直すことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    clock = Clock()
+    setup = Setup(state, clock=clock)
+    setup.get("/training/running")
+    state["jobs"] = [make_job("job-run", state="completed")]
+    items = setup.get(f"/problems/{PROBLEM}/training").json()["items"]
+    assert items[0]["warning"] == "none"
+    assert history_calls(setup) == 1
+    # 実験が変わったジョブは別のキー
+    state["jobs"] = [make_job("job-run", project_id="proj-2")]
+    items = setup.get(f"/problems/{PROBLEM}/training").json()["items"]
+    assert items[0]["warning"] == "loss_not_finite"
+    assert history_calls(setup) == 2
+
+
+def test_warning_cache_skips_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    取得に失敗した結果は持たず, 次の取得でやり直すことを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    original = StageClient.get
+    fail = [True]
+
+    async def get(self: StageClient, stage: str, path: str, *args: Any) -> Any:
+        if fail[0] and path.endswith("/history"):
+            raise StageError("train", 502)
+        return await original(self, stage, path, *args)
+
+    monkeypatch.setattr(StageClient, "get", get)
+    setup = Setup(state, clock=Clock())
+    assert setup.get("/training/running").json()["items"][0]["warning"] == (
+        "none"
+    )
+    fail[0] = False
+    assert setup.get("/training/running").json()["items"][0]["warning"] == (
+        "loss_not_finite"
+    )
+
+
+def test_warning_cache_limit() -> None:
+    """
+    持つ判定の件数が MAX_WARNING_CACHE を超えないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    clock = Clock()
+    setup = Setup(state, clock=clock)
+    total = MAX_WARNING_CACHE + 5
+    for index in range(total):
+        state["jobs"] = [make_job(f"job-{index}")]
+        setup.get("/training/running")
+        clock.advance(0.001)
+    assert history_calls(setup) == total
+    # 古い物は捨てられ, 新しい物は残る
+    state["jobs"] = [make_job(f"job-{total - 1}")]
+    setup.get("/training/running")
+    assert history_calls(setup) == total
+    state["jobs"] = [make_job("job-0")]
+    setup.get("/training/running")
+    assert history_calls(setup) == total + 1
+
+
+def test_warning_cache_concurrent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    同じジョブの警告の要求が同時に来ても, 指標の推移の取得は 1 回で,
+    全ての要求が同じ警告を受け取ることを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    original = StageClient.get
+    count = [0]
+
+    async def get(self: StageClient, stage: str, path: str, *args: Any) -> Any:
+        if path.endswith("/history"):
+            count[0] += 1
+            await asyncio.sleep(0.2)
+        return await original(self, stage, path, *args)
+
+    monkeypatch.setattr(StageClient, "get", get)
+    api = create_mobile_api(
+        "ML-Studio", "0", fake_stages(state), 5.0, clock=Clock()
+    )
+
+    async def run() -> list[str]:
+        transport = httpx.ASGITransport(app=api)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            responses = await asyncio.gather(
+                *[client.get("/training/running") for _ in range(5)]
+            )
+        return [r.json()["items"][0]["warning"] for r in responses]
+
+    assert asyncio.run(run()) == ["loss_not_finite"] * 5
+    assert count[0] == 1
