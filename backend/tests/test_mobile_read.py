@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -376,7 +378,12 @@ def make_state() -> dict[str, Any]:
 class Setup:
     """スマホ用の API の TestClient と, 段階の API の呼ばれた記録"""
 
-    def __init__(self, state: dict[str, Any], timeout: float = 5.0):
+    def __init__(
+        self,
+        state: dict[str, Any],
+        timeout: float = 5.0,
+        clock: Optional[Callable[[], datetime]] = None,
+    ):
         # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, クライアント
         self.calls: list[tuple[str, str, str]] = []
         apis = {
@@ -384,7 +391,7 @@ class Setup:
             for key, api in fake_stages(state).items()
         }
         self.client = TestClient(
-            create_mobile_api("ML-Studio", "0", apis, timeout)
+            create_mobile_api("ML-Studio", "0", apis, timeout, clock=clock)
         )
 
     def get(self, path: str) -> Any:
