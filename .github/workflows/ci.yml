@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   # 文書とファイルの決まり (触れてよいリポジトリ, 手元のパス, TODO.md の形) と,
-  # ML-Studio の木の中の共通のライブラリの版 (docs/DESIGN.md の表) と,
-  # 各アプリの共通の部品の写しと ML-Studio の正の差 (R12. 差があれば落とす)
+  # ML-Studio の木の中の共通のライブラリのバージョン (docs/DESIGN.md の表) と,
+  # 各アプリの共通の部品のコピーと ML-Studio の正の差 (R12. 差があれば落とす)
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -47,7 +47,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy src tests
       - run: uv run pytest -q
-      # そろえた版のライブラリで各アプリの API が動くかを, ML-Studio の環境のまま各アプリのテストで確かめる
+      # そろえたバージョンのライブラリで各アプリの API が動くかを, ML-Studio の環境のまま各アプリのテストで確かめる
       - run: uv run --project ../../backend --frozen pytest -q
         working-directory: ML-Pathfinder/backend
       - run: uv run --project ../../backend --frozen pytest -q
@@ -79,7 +79,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # 共通の部品の正 (parts/) を ML-Pathfinder の画面の道具と設定で確かめる (R12)
+      # 共通の部品の正 (parts/) を ML-Pathfinder の画面のツールと設定で確かめる (R12)
       - run: bash ../scripts/lint_parts.sh
       - run: pnpm lint
       - run: pnpm format:check
@@ -88,7 +88,7 @@ jobs:
       - run: pnpm build
 
   # ML-Studio を起動し, ブラウザで問題の設定を作ってプロジェクトの欄で選んで開き,
-  # データの分析, モデルの作成・選定, 学習・評価, 推論の段階に移る. ML-Studio の帯のキー (R9) と
+  # データの分析, モデルの作成・選定, 学習・評価, 推論の段階に移る. ML-Studio のバーのキー (R9) と
   # 段階を移ったときの下書き (R10) も確かめる
   e2e:
     runs-on: ubuntu-latest
@@ -107,7 +107,7 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      # 導入の前の確かめ (uv, Node.js, pnpm, git, ポートが通ること)
+      # 導入の前の確認 (uv, Node.js, pnpm, git, ポートが通ること)
       - run: python3 scripts/doctor.py
       - run: uv sync --locked --python 3.13
         working-directory: backend
@@ -115,7 +115,7 @@ jobs:
         working-directory: frontend
       - run: pnpm build
         working-directory: frontend
-      # Playwright のブラウザは版ごとにキャッシュし, 当たった場合は OS の依存だけを入れる
+      # Playwright のブラウザはバージョンごとにキャッシュし, 当たった場合は OS の依存だけを入れる
       - id: playwright-version
         run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
         working-directory: frontend
@@ -162,7 +162,7 @@ jobs:
         working-directory: frontend
       - run: pnpm build
         working-directory: frontend
-      # Playwright のブラウザは版ごとにキャッシュし, 当たった場合は OS の依存だけを入れる
+      # Playwright のブラウザはバージョンごとにキャッシュし, 当たった場合は OS の依存だけを入れる
       - id: playwright-version
         run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
         working-directory: frontend

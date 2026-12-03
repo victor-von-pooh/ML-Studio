@@ -1,6 +1,6 @@
 """
 取り込む側のリポジトリの submodule と git の依存を, 取り込まれる側の
-main の先頭のバージョンへ更新し, 検査とテストが通れば PR を作るスクリプト
+main の最新のコミットに更新し, 検査とテストが通れば PR を作るスクリプト
 
 docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準の Python
 3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で差し替え
@@ -43,7 +43,7 @@ PR_FOOTER = (
 CHECKS_RETRIES = 6
 CHECKS_INTERVAL = 10.0
 
-# DESIGN.md の「共通のライブラリの版」の表の行
+# DESIGN.md の「共通のライブラリのバージョン」の表の行
 TABLE_HEADING = "### 共通のライブラリのバージョン"
 TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 
@@ -143,7 +143,7 @@ class Shell:
 
 class BumpError(Exception):
     """
-    取り込みを止める誤りのクラス
+    取り込みを止めるエラーのクラス
     """
 
 
@@ -309,7 +309,7 @@ def repo_name(url: str) -> str:
 
 def remote_head(shell: Shell, url: str, cwd: Path) -> str:
     """
-    取り込まれる側の main の先頭のバージョンを読む関数
+    取り込まれる側の main の最新のコミットを読む関数
 
     Parameters
     ----------
@@ -323,7 +323,7 @@ def remote_head(shell: Shell, url: str, cwd: Path) -> str:
     Returns
     ----------
     commit: str
-        main の先頭のコミット
+        main の最新のコミット
     """
     output = must(
         shell, ["git", "ls-remote", url, f"refs/heads/{BRANCH}"], cwd
@@ -538,7 +538,7 @@ def choose_targets(
     chosen: list[Target]
         選んだ更新するもの
     """
-    # 名前の無い指定と, 持っていない名前は誤り
+    # 名前の無い指定と, 持っていない名前はエラー
     if take_all:
         return found
     if not names:
@@ -1249,7 +1249,8 @@ def bump(
     code: int
         終了コード (通れば 0, 落ちれば 1)
     """
-    # 更新するものとバージョン (origin/main の記録と, 取り込まれる側の main の先頭)
+    # 更新するものとバージョン (origin/main の記録と, 取り込まれる側の main の
+    # 最新のコミット)
     must(shell, ["git", "fetch", "origin", BRANCH], repo)
     found = submodule_targets(shell, repo) + git_dependency_targets(
         shell, repo
@@ -1506,7 +1507,7 @@ def main(
     code: int
         終了コード
     """
-    # 止める誤りは 1 行で出して 1 で終わる
+    # 止めるエラーは 1 行で出して 1 で終わる
     args = parse_args(sys.argv[1:] if argv is None else argv)
     runner = shell or Shell()
     try:

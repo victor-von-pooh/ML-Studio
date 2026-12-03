@@ -1,7 +1,7 @@
 /** 見本のデータを作って場所を返す ML-Studio の経路 (docs/DESIGN.md 9 の節の R21) */
 export const SAMPLES_URL = '/api/samples'
 
-/** 応答の誤りの文 (FastAPI の `detail`. 文字でなければ null) */
+/** 応答のエラーメッセージ (FastAPI の `detail`. 文字でなければ null) */
 async function detailOf(response: Response): Promise<string | null> {
   try {
     const body: unknown = await response.json()
@@ -17,7 +17,7 @@ async function detailOf(response: Response): Promise<string | null> {
  * 見本に当てる手元のデータを ML-Studio に作らせ, 場所を返す (問題の設定の段階の `prepareSampleData`)
  *
  * どの見本にどのデータを当てるかは ML-Studio のバックエンドが持つ. 当てるデータが無い見本は null.
- * 作れないとき (置き場に利用者の物がある, 書けない, 通信の失敗) は, 利用者に出せる理由の文を
+ * 作れないとき (保存場所に利用者の物がある, 書けない, 通信の失敗) は, 利用者に出せる理由の文を
  * 持つ Error で reject する
  *
  * @param exampleId - 見本の名前 (ML-Quest の EXAMPLES の鍵)

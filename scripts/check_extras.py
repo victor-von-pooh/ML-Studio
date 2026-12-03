@@ -7,7 +7,7 @@ ML-CreateArchitecture の extra (外部のライブラリの部品の extra. pro
 あるかを確かめるのに使う (片方だけにある名前は, uv が警告だけを出して
 何も入れずに通るため). ML-Studio の環境の Python で動かし, 入っている 2 つの
 パッケージの Provides-Extra を読む (名前の一覧を 2 か所に書かないため).
-project は ML-Studio が既定で入れる extra なので, 渡しても誤りにしない
+project は ML-Studio が既定で入れる extra なので, 渡してもエラーにしない
 (ML-CreateArchitecture が出す単独の起動での入れ方をそのまま使えるように
 するため. 入れ直す対象から外すのは Makefile). 名前が無いか知らない名前が
 あれば, 選べる名前を出して 1 で終わる.
@@ -20,10 +20,11 @@ from importlib.metadata import PackageNotFoundError, metadata
 APP = "ml-createarchitecture"
 LIBRARY = "ml-modelcontrol"
 
-# ML-Studio が既定で入れる extra (選べる名前の一覧から外し, 渡しても誤りにしない)
+# ML-Studio が既定で入れる extra (選べる名前の一覧から外し, 渡しても
+# エラーにしない)
 DEFAULT_EXTRA = "project"
 
-# 選べる名前を出す印
+# 選べる名前を出す目印
 LIST_FLAG = "--list"
 
 

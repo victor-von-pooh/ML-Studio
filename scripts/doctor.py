@@ -1,10 +1,10 @@
 """
-ML-Studio を入れて起動するのに要る道具を確かめるスクリプト
+ML-Studio を入れて起動するのに要るツールを確かめるスクリプト
 
 uv (backend/pyproject.toml の required-version 以上), Node.js 24 以上,
-pnpm (frontend/package.json の packageManager の版), git, 待ち受けるポート
-が使えるかを確かめ, 足りなければ入れ方を 1 行で出して 1 で終わる.
-標準の道具だけで動く (make setup の前でも動くように)
+pnpm (frontend/package.json の packageManager のバージョン), git,
+待ち受けるポートが使えるかを確かめ, 足りなければ入れ方を 1 行で出して 1 で
+終わる. 標準のツールだけで動く (make setup の前でも動くように)
 """
 import argparse
 import json
@@ -18,16 +18,17 @@ import sys
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-# Node.js の必要な主版
+# Node.js の必要な主バージョン
 NODE_MAJOR = 24
 
 # 既定のポート (Makefile の PORT と同じ)
 DEFAULT_PORT = 8760
 
-# 道具の版を調べる処理の待つ秒数 (corepack が版を取りに行って止まる場合など)
+# ツールのバージョンを調べる処理の待つ秒数 (corepack がバージョンを取りに
+# 行って止まる場合など)
 TOOL_TIMEOUT = 15
 
-# 道具の版を調べる処理 (引数の列を渡し, 出力か None を返す)
+# ツールのバージョンを調べる処理 (引数の列を渡し, 出力か None を返す)
 Runner = Callable[[List[str], Optional[Path]], Optional[str]]
 
 
@@ -35,7 +36,7 @@ def run_tool(
     args: List[str], cwd: Optional[Path] = None
 ) -> Optional[str]:
     """
-    道具を動かして標準出力を返す関数
+    ツールを動かして標準出力を返す関数
 
     Parameters
     ----------
@@ -49,7 +50,7 @@ def run_tool(
     output: Optional[str]
         標準出力. 見つからない, 失敗, 時間切れは None
     """
-    # corepack が版の取得を尋ねて待たないようにする
+    # corepack がバージョンの取得を尋ねて待たないようにする
     env = dict(os.environ, COREPACK_ENABLE_DOWNLOAD_PROMPT="0")
     try:
         result = subprocess.run(
@@ -65,12 +66,12 @@ def run_tool(
 
 def parse_version(text: str) -> Optional[Tuple[int, ...]]:
     """
-    文章の中の最初の版 (1.2.3 の形) を数の組にする関数
+    文章の中の最初のバージョン (1.2.3 の形) を数の組にする関数
 
     Parameters
     ----------
     text: str
-        版を含む文章 (uv 0.13.10 (...), v24.1.0 など)
+        バージョンを含む文章 (uv 0.13.10 (...), v24.1.0 など)
 
     Returns
     ----------
@@ -112,7 +113,7 @@ def uv_hint(system: str, missing: bool) -> str:
     system: str
         platform.system() の値
     missing: bool
-        無いなら True, 版が古いなら False
+        無いなら True, バージョンが古いなら False
 
     Returns
     ----------
@@ -166,7 +167,7 @@ def pnpm_hint(version: str) -> str:
     Parameters
     ----------
     version: str
-        frontend の packageManager の版
+        frontend の packageManager のバージョン
 
     Returns
     ----------
@@ -182,7 +183,7 @@ def pnpm_hint(version: str) -> str:
 
 def required_uv(root: Path) -> str:
     """
-    backend/pyproject.toml の uv の必要な版を読む関数
+    backend/pyproject.toml の uv の必要なバージョンを読む関数
 
     Parameters
     ----------
@@ -204,7 +205,7 @@ def required_uv(root: Path) -> str:
 
 def package_manager_version(root: Path) -> str:
     """
-    frontend/package.json の packageManager の pnpm の版を読む関数
+    frontend/package.json の packageManager の pnpm のバージョンを読む関数
 
     Parameters
     ----------
@@ -214,7 +215,7 @@ def package_manager_version(root: Path) -> str:
     Returns
     ----------
     version: str
-        pnpm の版
+        pnpm のバージョン
     """
     path = root / "frontend" / "package.json"
     spec = json.loads(path.read_text(encoding="utf-8"))["packageManager"]
@@ -236,7 +237,7 @@ def check_uv(root: Path, system: str, runner: Runner) -> Optional[str]:
     system: str
         platform.system() の値
     runner: Runner
-        道具を動かす処理
+        ツールを動かす処理
 
     Returns
     ----------
@@ -267,7 +268,7 @@ def check_node(system: str, runner: Runner) -> Optional[str]:
     system: str
         platform.system() の値
     runner: Runner
-        道具を動かす処理
+        ツールを動かす処理
 
     Returns
     ----------
@@ -289,14 +290,14 @@ def check_node(system: str, runner: Runner) -> Optional[str]:
 
 def check_pnpm(root: Path, runner: Runner) -> Optional[str]:
     """
-    frontend の中で pnpm が packageManager の版で動くかを確かめる関数
+    frontend の中で pnpm が packageManager のバージョンで動くかを確かめる関数
 
     Parameters
     ----------
     root: Path
         リポジトリのルート
     runner: Runner
-        道具を動かす処理
+        ツールを動かす処理
 
     Returns
     ----------
@@ -327,7 +328,7 @@ def check_git(root: Path, runner: Runner) -> Optional[str]:
     root: Path
         リポジトリのルート
     runner: Runner
-        道具を動かす処理
+        ツールを動かす処理
 
     Returns
     ----------
@@ -384,7 +385,7 @@ def diagnose(
     tools: bool = True
 ) -> List[Tuple[str, Optional[str]]]:
     """
-    全ての確かめを行う関数
+    全ての確認を行う関数
 
     Parameters
     ----------
@@ -395,14 +396,14 @@ def diagnose(
     system: str
         platform.system() の値
     runner: Runner
-        道具を動かす処理
+        ツールを動かす処理
     tools: bool
-        道具 (uv, Node.js, pnpm, git) を確かめるなら True
+        ツール (uv, Node.js, pnpm, git) を確かめるなら True
 
     Returns
     ----------
     results: List[Tuple[str, Optional[str]]]
-        (確かめの名前, 直し方の 1 行. 問題が無ければ None) の並び
+        (確認の名前, 直し方の 1 行. 問題が無ければ None) の並び
     """
     results: List[Tuple[str, Optional[str]]] = []
     if tools:

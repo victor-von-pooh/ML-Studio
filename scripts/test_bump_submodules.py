@@ -237,7 +237,7 @@ class TargetTest(unittest.TestCase):
                         "https://github.com/a/b/pull/2\n", "bump-x"),
             "https://github.com/a/b/pull/2"
         )
-        # 空の出力と警告だけの出力は, ブランチを添えた案内付きの誤り
+        # 空の出力と警告だけの出力は, ブランチを添えた案内付きのエラー
         for text in ("", "  - Event subscriptions are in preview\n"):
             with self.assertRaises(bump.BumpError) as caught:
                 bump.pr_url(text, "bump-x")
@@ -277,7 +277,7 @@ class DesignTableTest(unittest.TestCase):
             text = design.read_text(encoding="utf-8")
         self.assertTrue(changed)
         self.assertIn("| ML-Quest | `bbbbbbb` | ML-Pathfinder", text)
-        # 版が 2 つある行と表の外の行は書き換えない
+        # バージョンが 2 つある行と表の外の行は書き換えない
         self.assertIn("| ML-EDA | `aaaaaaa` |", text)
         self.assertIn("| ML-Quest | `aaaaaaa` | 表の外", text)
 

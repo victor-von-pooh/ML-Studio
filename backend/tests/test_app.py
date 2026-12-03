@@ -72,7 +72,7 @@ def static_dir(tmp_path: Path) -> Path:
 
 def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    段階のアプリの既定の置き場を一時ディレクトリに替え, 自作の部品と手順
+    段階のアプリの既定の保存場所を一時ディレクトリに替え, 自作の部品と手順
     の起動の設定を外す関数
 
     Parameters
@@ -87,7 +87,7 @@ def isolate_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     None
     """
     # ML-Pathfinder, ML-Fathom, ML-CreateArchitecture, ML-Dashboard,
-    # ML-Provide の置き場の環境変数
+    # ML-Provide の保存場所の環境変数
     monkeypatch.setenv("ML_PATHFINDER_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("ML_FATHOM_HOME", str(tmp_path / "fathom"))
     monkeypatch.setenv(
@@ -110,7 +110,7 @@ def app_client(
     tmp_path: Path, static_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> TestClient:
     """
-    一時ディレクトリを問題の設定の置き場にした, トークン無しの利用者を
+    一時ディレクトリを問題の設定の保存場所にした, トークン無しの利用者を
     作る関数
 
     Parameters
@@ -127,7 +127,7 @@ def app_client(
     client: TestClient
         トークンを持たない利用者
     """
-    # 段階のアプリの既定の置き場の一時ディレクトリへの差し替え
+    # 段階のアプリの既定の保存場所の一時ディレクトリへの差し替え
     isolate_homes(tmp_path, monkeypatch)
     app = create_app(
         token=TOKEN, allowed_hosts=["testserver"], static_dir=static_dir
@@ -239,7 +239,7 @@ def test_auth_other_methods(app_client: TestClient) -> None:
     assert app_client.head("/api/auth", params=params).status_code == 401
     assert app_client.options("/api/auth").status_code == 401
 
-    # トークンがあれば確かめを通り, GET の他は合う経路が無いので 404 の応答
+    # トークンがあれば確認を通り, GET の他は合う経路が無いので 404 の応答
     headers = {"x-studio-token": TOKEN}
     response = app_client.post("/api/auth", params=params, headers=headers)
     assert response.status_code == 404
@@ -314,7 +314,7 @@ def test_prepare_sample(
     ----------
     None
     """
-    # 置き場は ML_STUDIO_HOME の下の samples
+    # 保存場所は ML_STUDIO_HOME の下の samples
     monkeypatch.setenv("ML_STUDIO_HOME", str(tmp_path / "studio"))
     root = (tmp_path / "studio" / "samples").resolve()
     same = {"origin": "http://testserver"}
@@ -347,7 +347,7 @@ def test_prepare_sample(
     )
     assert response.status_code == 401
 
-    # 印の無い置き場に利用者の物があれば, 理由の文を付けて 409
+    # 目印の無い保存場所に利用者の物があれば, 理由の文を付けて 409
     other = tmp_path / "other"
     (other / "samples").mkdir(parents=True)
     (other / "samples" / "shapes").mkdir()
@@ -360,7 +360,7 @@ def test_prepare_sample(
     assert "ML_STUDIO_HOME" in response.json()["detail"]
     assert not (other / "samples" / "churn.csv").exists()
 
-    # 置き場に書けなければ 409 (ファイルの下は作れない)
+    # 保存場所に書けなければ 409 (ファイルの下は作れない)
     blocked = tmp_path / "file"
     blocked.write_text("x")
     monkeypatch.setenv("ML_STUDIO_HOME", str(blocked))
@@ -457,7 +457,7 @@ def test_problem_api_mounted(client: TestClient, tmp_path: Path) -> None:
         (created["id"], "需要")
     ]
 
-    # ML-Pathfinder の既定 (環境変数の下) の置き場と, ML-Studio での保持
+    # ML-Pathfinder の既定 (環境変数の下) の保存場所と, ML-Studio での保持
     problems_dir = tmp_path / "home" / "problems"
     app: FastAPI = client.app  # type: ignore[assignment]
     assert app.state.problems_dir.resolve() == problems_dir.resolve()
@@ -495,7 +495,7 @@ def mounted_api(client: TestClient, prefix: str) -> FastAPI:
 def test_data_api_mounted(client: TestClient, tmp_path: Path) -> None:
     """
     ML-Fathom の API が /api/data の下で動き, ML-Pathfinder と同じ問題の
-    設定の置き場を読むことを確かめる関数
+    設定の保存場所を読むことを確かめる関数
 
     Parameters
     ----------
@@ -523,8 +523,8 @@ def test_data_api_mounted(client: TestClient, tmp_path: Path) -> None:
         created["id"]
     ]
 
-    # 2 つの段階で同じ置き場と, ML-Fathom の既定 (環境変数の下) の
-    # アプリの置き場
+    # 2 つの段階で同じ保存場所と, ML-Fathom の既定 (環境変数の下) の
+    # アプリの保存場所
     app: FastAPI = client.app  # type: ignore[assignment]
     data_api = mounted_api(client, "/api/data")
     assert data_api.state.problems_dir == app.state.problems_dir
@@ -537,7 +537,7 @@ def test_data_api_mounted(client: TestClient, tmp_path: Path) -> None:
 def test_model_api_mounted(client: TestClient, tmp_path: Path) -> None:
     """
     ML-CreateArchitecture の API が /api/model の下で動き, ML-Pathfinder と
-    同じ問題の設定の置き場を読むことを確かめる関数
+    同じ問題の設定の保存場所を読むことを確かめる関数
 
     Parameters
     ----------
@@ -566,8 +566,8 @@ def test_model_api_mounted(client: TestClient, tmp_path: Path) -> None:
         created["id"]
     ]
 
-    # 段階の間で同じ置き場と, ML-CreateArchitecture の既定 (環境変数の
-    # 下) のアプリの置き場
+    # 段階の間で同じ保存場所と, ML-CreateArchitecture の既定 (環境変数の
+    # 下) のアプリの保存場所
     app: FastAPI = client.app  # type: ignore[assignment]
     model_api = mounted_api(client, "/api/model")
     assert model_api.state.problems_dir == app.state.problems_dir
@@ -593,7 +593,7 @@ def importable(name: str) -> bool:
     loadable: bool
         入っていて読み込めれば True
     """
-    # 入っていない場合と, 読み込みで失敗する場合 (版のずれなど)
+    # 入っていない場合と, 読み込みで失敗する場合 (バージョンのずれなど)
     if importlib.util.find_spec(name) is None:
         return False
     try:
@@ -623,7 +623,7 @@ def test_library_units_follow_env(client: TestClient) -> None:
     None
     """
     # ライブラリごとの, 使える部品の有無 (入っていても定義から作れない
-    # 部品があるので, 1 つでも使えるかで見る. 入っていても版のずれで
+    # 部品があるので, 1 つでも使えるかで見る. 入っていてもバージョンのずれで
     # 読み込めないライブラリ (Linux の torchaudio など) の部品は使えない)
     units = client.get("/api/model/units").json()
     for source in LIBRARY_SOURCES:
@@ -638,7 +638,7 @@ def test_library_units_follow_env(client: TestClient) -> None:
 def test_train_api_mounted(client: TestClient, tmp_path: Path) -> None:
     """
     ML-Dashboard の API が /api/train の下で動き, ML-Pathfinder と同じ
-    問題の設定の置き場を読むことを確かめる関数
+    問題の設定の保存場所を読むことを確かめる関数
 
     Parameters
     ----------
@@ -672,8 +672,8 @@ def test_train_api_mounted(client: TestClient, tmp_path: Path) -> None:
     response = client.get("/api/train/problems/none/project")
     assert response.status_code == 404
 
-    # 段階の間で同じ置き場と, ML-Dashboard の既定 (環境変数の下) の
-    # アプリの置き場
+    # 段階の間で同じ保存場所と, ML-Dashboard の既定 (環境変数の下) の
+    # アプリの保存場所
     app: FastAPI = client.app  # type: ignore[assignment]
     train_api = mounted_api(client, "/api/train")
     assert train_api.state.problems_dir == app.state.problems_dir
@@ -738,7 +738,7 @@ def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
     ----------
     None
     """
-    # 見本のプロジェクトの写しの登録
+    # 見本のプロジェクトのコピーの登録
     project_dir = tmp_path / "workspace" / "demo"
     # (単独で動かした見本の実験と仮想環境は写さない)
     shutil.copytree(
@@ -778,7 +778,7 @@ def test_train_job_runs(client: TestClient, tmp_path: Path) -> None:
 def test_infer_api_mounted(client: TestClient, tmp_path: Path) -> None:
     """
     ML-Provide の API が /api/infer の下で動き, ML-Pathfinder と同じ問題の
-    設定の置き場を読むことを確かめる関数
+    設定の保存場所を読むことを確かめる関数
 
     Parameters
     ----------
@@ -805,8 +805,8 @@ def test_infer_api_mounted(client: TestClient, tmp_path: Path) -> None:
     assert Path(listing["problems"]).resolve() == problems_dir.resolve()
     assert listing["experiments"] == []
 
-    # 段階の間で同じ置き場と, ML-Provide の既定 (環境変数の下) の
-    # アプリの置き場
+    # 段階の間で同じ保存場所と, ML-Provide の既定 (環境変数の下) の
+    # アプリの保存場所
     app: FastAPI = client.app  # type: ignore[assignment]
     infer_api = mounted_api(client, "/api/infer")
     assert infer_api.state.problems_dir == app.state.problems_dir
@@ -923,7 +923,7 @@ def test_shared_units_registry(
     names = [item["name"] for item in client.get("/api/model/units").json()]
     assert names.count(unit) == 1
 
-    # モデルの作成・選定の段階での, 部品を使った定義の確かめと保存
+    # モデルの作成・選定の段階での, 部品を使った定義の確認と保存
     spec: dict[str, Any] = {
         "format_version": 1,
         "inputs": {"x": {"shape": [2, 3]}},

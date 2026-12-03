@@ -59,7 +59,7 @@ async function openWith(page: Page, url: string, project: string, listed: RegExp
   await expect(page.getByRole('combobox', { name: '問題', exact: true })).toHaveValue(project)
 }
 
-/** 食い違いの文と一覧へのボタンの確かめで使う段階ごとの値 (R18) */
+/** 食い違いの文と一覧へのボタンの確認で使う段階ごとの値 (R18) */
 interface MismatchStage {
   /** 物の画面の URL */
   url: string
@@ -111,8 +111,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  // この流れでは確かめの窓 (window.confirm など) は出ない. 出たら誤りとして断る
-  // 確かめの窓は, 手順を作り直す所, 書き出し直す所, 保存し直す所だけ受ける (許した窓の文は confirmed に残す).
+  // この流れでは確認ダイアログ (window.confirm など) は出ない. 出たらエラーとして断る
+  // 確認ダイアログは, 手順を作り直す所, 書き出し直す所, 保存し直す所だけ受ける (許した窓の文は confirmed に残す).
   // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
   let allowed: RegExp | null = null
   const confirmed: string[] = []
@@ -147,7 +147,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 開いた問題の名前 (やり直しや先に流れたテストが同じ見本を開いていると「 (2)」などが付く)
   const name = await problemName(page, opened)
   expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
-  // 段階の並びの印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
+  // 段階の並びの目印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前の段階が済んでいないので「前提が不足」でなく「未着手」と薄く出る (理由の文を出さない)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
@@ -185,10 +185,10 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     sectionAnswers.getByRole('button', { name: 'yes (答えた)', exact: true }),
   ).toBeVisible()
   await expect(positive).toHaveValue('yes')
-  // 小さな表なので「見直す」の確かめは出るが, 直すところは無い. 主なボタン「書き出して次の段階へ」の
+  // 小さな表なので「見直す」の確認は出るが, 直すところは無い. 主なボタン「書き出して次の段階へ」の
   // 1 回で既定の場所に書き出し, 次にする段階 (R14) へ選んだ問題のまま移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
-  // 書き出すと印が進む (R13)
+  // 書き出すと目印が進む (R13)
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: ML-Studio で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
@@ -209,7 +209,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(
     exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
   ).toBeVisible()
-  // 種類の列 (plan) は数でないので, ML-Studio の帯の次にすることが「学習できる形にする手順を作る」になる.
+  // 種類の列 (plan) は数でないので, ML-Studio のバーの次にすることが「学習できる形にする手順を作る」になる.
   // 雛形の手順は ID の列の削除だけで, 列の型から作る手順でも同じ列を削除するので, 開いたときに押さず
   // (置き換えの確認ダイアログも出さず) に, ID の列を削除し, 種類の列を one_hot にして標準化する手順を
   // 作って保存する. 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出て, 数値でない列の案内が
@@ -241,7 +241,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     page.getByRole('region', { name: '選んだ問題', exact: true }).getByText(name, { exact: true }),
   ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
-  // ML-Studio の帯の次にすること (R13) は, このデータの書き出しを指す. ボタンを押すと,
+  // ML-Studio のバーの次にすること (R13) は, このデータの書き出しを指す. ボタンを押すと,
   // このデータの前処理と書き出しのタブが開く
   await page
     .getByRole('region', { name: '次にすること', exact: true })
@@ -331,8 +331,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       .getByRole('navigation', { name: '段階' })
       .getByRole('link', { name: '学習・評価 (実行中)', exact: true }),
   ).toBeVisible()
-  // ジョブの画面は, 学習の後に評価と推論パッケージを書き出してから状態の印を「完了」にする
-  // (書き出しの間は「後の処理中」). 印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
+  // ジョブの画面は, 学習の後に評価と推論パッケージを書き出してから状態の目印を「完了」にする
+  // (書き出しの間は「終了処理中」). 目印は「状態: 完了」などの名前で選ぶ. 失敗か中断で
   // 止まったら, ジョブの画面の文を付けてすぐ落とす
   const main = page.getByRole('main')
   const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
@@ -348,7 +348,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
-  // 帯の次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
+  // バーの次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
   // 判定を見て決めるので「実験の一覧から登録」)
   const red = await verdict.getByRole('heading', { name: RED_VERDICT }).isVisible()
   await expect(
@@ -429,7 +429,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
-  // 見本の結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, 帯は
+  // 見本の結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
   // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
   await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
   const nextBar = page.getByRole('region', { name: '次にすること' })
@@ -460,7 +460,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した推論パッケージが
   // 消えて「選んだ問題の推論パッケージがありません」の文が出る. 元の問題に戻すとパッケージが出る.
-  // 名前はやり直しと繰り返しごとに分ける (ML-Studio の置き場は起動のときに 1 度だけ消すため)
+  // 名前はやり直しと繰り返しごとに分ける (ML-Studio の保存場所は起動のときに 1 度だけ消すため)
   // 問題の設定の段階は選んだ問題を開く. 開き終えてから選びを外して一覧に戻る
   // (開く途中で外すと, 開いた問題を ML-Studio の欄が採り直すため)
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
@@ -542,7 +542,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     other,
   )
 
-  // ML-Studio の欄を 2 つ目の問題に戻し, 次の確かめに進む
+  // ML-Studio の欄を 2 つ目の問題に戻し, 次の確認に進む
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 
@@ -655,7 +655,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
 
   // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
-  // 古いと出る. データの分析の段階は書き出し直した答えの版で「済み」に戻る
+  // 古いと出る. データの分析の段階は書き出し直した答えのバージョンで「済み」に戻る
   // 開いたときの URL は前処理と書き出しのタブを指すので, タブを押さずに書き出し直す
   await page.goto(sourceUrl)
   await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
@@ -680,8 +680,8 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
 
   // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだパッケージだけを今の問題と比べる (登録のときにつないである. つないだだけでは
-  // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確かめが
-  // 誤りにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
+  // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確認が
+  // エラーにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は
   // 2 クラスの分類だけ), 予測の時点で分かっている列から新しい目的の列を外す
 
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))

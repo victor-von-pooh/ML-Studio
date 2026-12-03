@@ -39,7 +39,7 @@ export function stageFromPath(pathname: string): StageKey | null {
 /** 選んだ問題を入れる検索の引数の名前 (`/<段階の鍵>?project=<識別子>`) */
 export const PROJECT_PARAM = 'project'
 
-/** 問題の識別子の形 (ML-Pathfinder の置き場が付ける 12 桁の 16 進) */
+/** 問題の識別子の形 (ML-Pathfinder の保存場所が付ける 12 桁の 16 進) */
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{12}$/
 
 /** 検索の文字列の `project` の生の値 (無ければ null. 形は確かめない) */

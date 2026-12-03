@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ML-Studio の通しのテスト (Playwright) 用に, 作業用の置き場で ML-Studio を起動する.
+# ML-Studio の E2E テスト (Playwright) 用に, 作業用の保存場所で ML-Studio を起動する.
 # 画面は pnpm build で作っておく
 set -euo pipefail
 
@@ -7,19 +7,19 @@ cd "$(dirname "$0")"
 WORK="$PWD/.work"
 PORT="${E2E_PORT:-8796}"
 
-# 前回の結果を消し, 5 つの段階の置き場を作業用のディレクトリにし, 手元の起動の
+# 前回の結果を消し, 5 つの段階の保存場所を作業用のディレクトリにし, 手元の起動の
 # 設定の自作の部品と手順を読まずに, 決まったトークンで起動
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd ../../backend
 
-# 5 つの段階の置き場と見本のデータは全てホームの下に置く (画面は場所をホームの下だけ ~ にして出すので,
+# 5 つの段階の保存場所と見本のデータは全てホームの下に置く (画面は場所をホームの下だけ ~ にして出すので,
 # ホームの外に置くと e2e や撮った画面に全体のパスが出る). ホームは $WORK/home
 HOME_DIR="$WORK/home"
 mkdir -p "$HOME_DIR"
 
 # 3 つの見本の手元のデータ (make samples と同じ作り方. 画像の分類の通しは shapes,
-# 効果を見積もるの通しは coupons の下の coupons.csv と coupons_trial.csv を使う)
+# 効果の見積もりの通しは coupons の下の coupons.csv と coupons_trial.csv を使う)
 uv run python -m ml_studio.samples "$HOME_DIR/data"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,

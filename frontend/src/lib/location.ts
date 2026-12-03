@@ -14,15 +14,15 @@ import {
 } from '../stages'
 import { PROJECT_KEY, readStorage, writeStorage } from './storage'
 
-/** 選んだ段階と問題, 段階の根の部品を作り直すための回数 */
+/** 選んだ段階と問題, 段階のルートの部品を作り直すための回数 */
 export interface StageLocation {
   /** 経路の最初の区切りで選んだ段階 */
   stage: StageKey
   /** 検索の引数 `project` で選んだ問題の識別子 (入っていなければ null) */
   project: string | null
-  /** 根の部品の key (段階を移るか, 同じ段階を押し直すたびに替わる) */
+  /** ルートの部品の key (段階を移るか, 同じ段階を押し直すたびに替わる) */
   key: string
-  /** 今の経路と検索の文字列 (段階の中の移動でも替わる. 次の 1 手のボタンを出すかに使う) */
+  /** 今の経路と検索の文字列 (段階の中の移動でも替わる. 次にすることのボタンを出すかに使う) */
   href: string
 }
 
@@ -174,7 +174,7 @@ function keepProject(onChange: () => void): () => void {
       try {
         target = new URL(url, window.location.href)
       } catch {
-        // 読めない URL は触らず, ブラウザの誤りに任せる
+        // 読めない URL は触らず, ブラウザのエラーに任せる
         before.call(window.history, data, unused, url)
         return
       }

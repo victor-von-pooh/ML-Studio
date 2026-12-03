@@ -254,7 +254,7 @@ def main() -> None:
     """
     args = parse_args()
 
-    # スマホ用の API の待ち受けと名前と, 2 つのトークンの確かめ
+    # スマホ用の API の待ち受けと名前と, 2 つのトークンの確認
     # (段階のアプリを作る前)
     try:
         check_mobile_args(args)
@@ -267,7 +267,7 @@ def main() -> None:
         print(f"起動できません: {error}", flush=True)
         raise SystemExit(1) from error
 
-    # 試験の起動 (ML-Mobile の通しの確認) で 127.0.0.1 を許したことの表示
+    # 試験の起動 (ML-Mobile の E2E テスト) で 127.0.0.1 を許したことの表示
     if args.mobile and is_e2e_loopback(args.host):
         print(
             "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK により, 試験用に "

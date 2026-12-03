@@ -6,7 +6,7 @@ import { prepareSampleData } from './lib/samples'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
-/** 最後に描いた根の部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
+/** 最後に描いたルートの部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
   props: null as
     | (StageAppProps & {
@@ -20,7 +20,7 @@ const stage = vi.hoisted(() => ({
   fail: null as string | null,
 }))
 
-/** 根の部品の代わりに, 受け取った props を覚えて出す部品を作る */
+/** ルートの部品の代わりに, 受け取った props を覚えて出す部品を作る */
 const mockStageApp = vi.hoisted(() => async (app: string) => {
   const { useEffect } = await import('react')
   return {
@@ -122,7 +122,7 @@ afterEach(() => {
 })
 
 /**
- * 段階のアプリの根の部品を画面に出すまで待つ (根の部品は段階ごとに分けて読み,
+ * 段階のアプリのルートの部品を画面に出すまで待つ (ルートの部品は段階ごとに分けて読み,
  * React は読み込み中の表示を少しの間保つので, 描いた後の画面を見る)
  */
 async function waitForStage(app?: string) {
@@ -132,7 +132,7 @@ async function waitForStage(app?: string) {
   })
 }
 
-/** ML-Studio を描き, 段階の根の部品を出すまで待つ */
+/** ML-Studio を描き, 段階のルートの部品を出すまで待つ */
 async function renderShell() {
   render(<Shell />)
   await waitForStage()
@@ -533,7 +533,7 @@ describe('ML-Studio の画面', () => {
 
   it('段階の画面を読む間は, ML-Studio の上部のバーを出したまま段階の場所に読み込み中と出す', async () => {
     mockProblems([])
-    // 前のテストで読んだ根の部品を覚えていない ML-Studio を読み直す
+    // 前のテストで読んだルートの部品を覚えていない ML-Studio を読み直す
     vi.resetModules()
     const { Shell: FreshShell } = await import('./Shell')
     render(<FreshShell />)
@@ -544,7 +544,7 @@ describe('ML-Studio の画面', () => {
   })
 
   it('段階の画面を出せないときは, ML-Studio の上部のバーを残して理由を出し, 別の段階に移ると出し直す', async () => {
-    // React と境界が出す誤りの記録を抑える
+    // React と境界が出すエラーの記録を抑える
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProblems([])
     stage.fail = 'ML-Fathom'
@@ -671,7 +671,7 @@ describe('ML-Studio の画面', () => {
       await screen.findByRole('link', { name: /^問題の設定 \(未着手, 次にする段階\)$/ })
       for (const label of ['データの分析', 'モデルの作成・選定', '学習・評価', '推論']) {
         const link = screen.getByRole('link', { name: `${label} (未着手)` })
-        // 応答の状態はそのまま持ち, 待つ扱いの印を足す
+        // 応答の状態はそのまま持ち, 待つ扱いの目印を足す
         expect(link).toHaveAttribute('data-state', 'blocked')
         expect(link).toHaveAttribute('data-waiting', 'true')
         expect(link).toHaveClass('text-ink-3')
@@ -739,7 +739,7 @@ describe('ML-Studio の画面', () => {
       mockProblems(projects)
       await renderShell()
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
-      // 前に読めない段階があるので, 次にする段階と次の 1 手を決めない (誤った案内をしないため)
+      // 前に読めない段階があるので, 次にする段階と次にすることを決めない (誤った案内をしないため)
       await screen.findByRole('link', { name: /^推論 \(未着手\)$/ })
       expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
       expect(screen.getByRole('link', { name: 'データの分析' })).not.toHaveAttribute('data-state')
@@ -766,7 +766,7 @@ describe('ML-Studio の画面', () => {
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
       await screen.findByRole('link', { name: /^問題の設定 \(古い, 次にする段階\)$/ })
-      // 問題 A の応答を解放しても, A の印 (済み) は出ない
+      // 問題 A の応答を解放しても, A の目印 (済み) は出ない
       await act(async () => {
         release()
         await progress.hold['111111111111']
@@ -835,7 +835,7 @@ describe('ML-Studio の画面', () => {
     })
 
     describe('次の 1 手', () => {
-      /** 次の 1 手の帯 */
+      /** 次にすることのバー */
       const bar = () => screen.getByRole('region', { name: '次にすること' })
 
       it('段階の next を出し, ボタンで段階の中の行き先へ問題を保って移る', async () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ML-Studio の共通の部品の正 (parts/) を, 1 つのアプリの画面の道具と設定で確かめる
+# ML-Studio の共通の部品の正 (parts/) を, 1 つのアプリの画面のツールと設定で確かめる
 # (docs/DESIGN.md の R12). 正を写したときと同じ形で, アプリの src の下に一時の
-# ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告も誤り), Prettier に
+# ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告もエラー), Prettier に
 # かけて, 終わったら消す. ML-Studio の画面で pnpm install を済ませてから動かす.
 #
 # 使い方: scripts/lint_parts.sh [アプリ] (既定は ML-Pathfinder)
@@ -15,7 +15,7 @@ if [ ! -d "$frontend/node_modules" ]; then
   exit 1
 fi
 
-# アプリの src の下の一時の置き場 (アプリの tsconfig の include に入る)
+# アプリの src の下の一時の保存場所 (アプリの tsconfig の include に入る)
 work="$frontend/src/__studio_parts__"
 rm -rf "$work"
 mkdir -p "$work"
