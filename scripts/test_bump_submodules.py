@@ -41,9 +41,9 @@ source = {{ git = "{EDA_URL}#{OLD}" }}
 
 DESIGN = """# 設計
 
-### 共通のライブラリの版
+### 共通のライブラリのバージョン
 
-| ライブラリ | 版 | 使うアプリ |
+| ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
 | ML-Quest | `aaaaaaa` | ML-Pathfinder (submodule) |
 | ML-EDA | `aaaaaaa` | ML-Fathom (submodule) |

@@ -44,7 +44,7 @@ CHECKS_RETRIES = 6
 CHECKS_INTERVAL = 10.0
 
 # DESIGN.md の「共通のライブラリの版」の表の行
-TABLE_HEADING = "### 共通のライブラリの版"
+TABLE_HEADING = "### 共通のライブラリのバージョン"
 TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 
 # e2e の画面の操作 (locator) の待ちの上限 (ミリ秒). 欄が見つからないときに 1 本ごとに
@@ -984,7 +984,7 @@ def next_steps(
     """
     message = commit_message(title, co_author)
     lines = [
-        "次の手順 (コマンドの行はそのまま貼って流せます):",
+        "次にすること順 (コマンドの行はそのまま貼って流せます):",
         "  0. 作業ツリーへ移る",
         f"     cd {shlex.quote(str(tree))}",
         "  1. 直して, 落ちた検査を流し直す",
@@ -1193,7 +1193,7 @@ def pr_body(
         )
     if table_changed:
         files.append(
-            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しいバージョンにした"
+            "- docs/DESIGN.md: 「共通のライブラリのバージョン」の表を新しいバージョンにした"
         )
     if files:
         lines += ["", "## ファイル", ""] + files
