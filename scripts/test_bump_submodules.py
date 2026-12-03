@@ -263,7 +263,7 @@ class TargetTest(unittest.TestCase):
         )
         self.assertTrue(bump.pr_title(
             [target("ML-Quest"), target("ML-Found"), target("ML-EDA")]
-        ).startswith("ML-EDA、ML-Found、ML-Quest を"))
+        ).startswith("ML-EDA, ML-Found, ML-Quest を"))
 
 
 class DesignTableTest(unittest.TestCase):

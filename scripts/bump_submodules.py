@@ -596,9 +596,9 @@ def pr_title(targets: list[Target]) -> str:
     title: str
         PR のタイトル (コミットの 1 行目にも使う)
     """
-    # 2 つは「と」, 3 つ以上は「、」で並べる
+    # 2 つは「と」, 3 つ以上は「, 」で並べる
     names = sorted({target.name for target in targets})
-    joined = " と ".join(names) if len(names) <= 2 else "、".join(names)
+    joined = " と ".join(names) if len(names) <= 2 else ", ".join(names)
     title = f"{joined} を {BRANCH} ブランチの最新のバージョンに更新する"
 
     return title
