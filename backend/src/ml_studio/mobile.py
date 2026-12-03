@@ -164,7 +164,7 @@ MAX_WARNING_JOBS = 10
 # 警告のための指標の推移の取得全体の制限時間 (秒). 超えた分は none
 WARNING_TIMEOUT = 4.0
 
-# 警告の判定結果を持つ秒数と件数の上限 (超えたら古い物から捨てる)
+# 警告の判定結果をキャッシュする秒数と件数の上限 (件数が超えたら古い物から捨てる)
 WARNING_CACHE_SEC = 30.0
 MAX_WARNING_CACHE = 100
 
@@ -1911,8 +1911,8 @@ def create_mobile_api(
     busy = asyncio.Semaphore(MAX_PHOTOS)
     # やり直しを処理中のジョブ (プロセスの中だけ. 二重の開始を防ぐため)
     rerunning: set[str] = set()
-    # 警告の判定結果 (キーは (ジョブ, 実験の project_id, run_id), 値は期限と警告).
-    # 取得に成功した結果だけを持つ. 取得中の物は inflight で共有する
+    # 警告の判定結果 (キーは (ジョブ, 実験の project_id, run_id), 値は取得した時刻と警告).
+    # 取得に成功した結果だけをキャッシュする. 取得中の物は inflight で共有する
     verdicts: dict[tuple[str, str, str], tuple[datetime, str]] = {}
     inflight: dict[tuple[str, str, str], asyncio.Future[str]] = {}
     clean_photo_dir(photos)
@@ -2168,8 +2168,8 @@ def create_mobile_api(
 
         状態が running のジョブだけを, 先頭から MAX_WARNING_JOBS 件まで
         取得する. 取得全体の制限は WARNING_TIMEOUT 秒で, 超えた分は取り消して
-        none にする. 取得できないジョブも none にする (全体はエラーにしない)
-        取得に成功した判定は WARNING_CACHE_SEC 秒持ち, 同じジョブの取得が
+        none にする. 取得できないジョブも none にする (全体はエラーにしない).
+        取得に成功した判定は WARNING_CACHE_SEC 秒キャッシュし, 同じジョブの取得が
         重なる場合は 1 回の取得を共有する
 
         Parameters
@@ -2191,7 +2191,7 @@ def create_mobile_api(
             return {}
         limit = asyncio.Semaphore(MAX_CONCURRENT)
         now = clock()
-        # 期限が切れた判定は捨てる (メモリを増やし続けないため)
+        # 期限が切れた判定は捨てる (メモリが増え続けないようにするため)
         for old in [
             key
             for key, (stamp, _) in verdicts.items()
@@ -2224,9 +2224,9 @@ def create_mobile_api(
             key = (str(job["id"]), str(project), str(run_id))
             while True:
                 hit = verdicts.get(key)
-                if hit is not None and 0 <= (now - hit[0]).total_seconds() < (
-                    WARNING_CACHE_SEC
-                ):
+                if hit is not None and 0 <= (
+                    clock() - hit[0]
+                ).total_seconds() < (WARNING_CACHE_SEC):
                     return hit[1]
                 shared = inflight.get(key)
                 if shared is None:
@@ -2236,7 +2236,10 @@ def create_mobile_api(
                     return await asyncio.shield(shared)
                 except asyncio.CancelledError:
                     # 自分が取り消された場合はそのまま抜ける.
-                    # 取得していた側が取り消された場合は, 自分で取得し直す
+                    # 取得していた側だけが取り消された場合は, 自分で取得し直す
+                    task = asyncio.current_task()
+                    if task is not None and task.cancelling() > 0:
+                        raise
                     if not shared.cancelled():
                         raise
                 except StageError:

@@ -654,7 +654,7 @@ class Clock:
 
 
 def history_calls(setup: Setup) -> int:
-    """指標の推移の取得の回数を数える関数"""
+    """指標の推移を取得した回数を数える関数"""
     return len([c for c in setup.calls if c[2].endswith("/history")])
 
 
@@ -757,7 +757,7 @@ def test_warning_cache_skips_failures(
 
 def test_warning_cache_limit() -> None:
     """
-    持つ判定の件数が MAX_WARNING_CACHE を超えないことを確認する関数
+    持つ判定の件数が MAX_WARNING_CACHE を超えないことと, 超えたら古い物から捨てられることを確認する関数
 
     Parameters
     ----------
@@ -788,7 +788,7 @@ def test_warning_cache_limit() -> None:
 
 def test_warning_cache_concurrent(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    同じジョブの警告の要求が同時に来ても, 指標の推移の取得は 1 回で,
+    同じジョブの警告を求める要求が同時に来ても, 指標の推移の取得は 1 回で,
     全ての要求が同じ警告を受け取ることを確認する関数
 
     Parameters
@@ -828,3 +828,173 @@ def test_warning_cache_concurrent(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert asyncio.run(run()) == ["loss_not_finite"] * 5
     assert count[0] == 1
+
+
+def warning_of(response: httpx.Response) -> str:
+    """一覧の先頭のジョブの警告を返す関数"""
+    warning: str = response.json()["items"][0]["warning"]
+
+    return warning
+
+
+def test_warning_cache_owner_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    取得していた側が制限時間で取り消されたとき, 待っていた側が取得し直して
+    警告を返し, 取り消された取得の結果は持たないことを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    original = StageClient.get
+    count = [0]
+
+    async def get(self: StageClient, stage: str, path: str, *args: Any) -> Any:
+        if path.endswith("/history"):
+            count[0] += 1
+            if count[0] == 1:
+                await asyncio.sleep(30)
+        return await original(self, stage, path, *args)
+
+    monkeypatch.setattr(StageClient, "get", get)
+    monkeypatch.setattr(mobile, "WARNING_TIMEOUT", 0.4)
+    api = create_mobile_api(
+        "ML-Studio", "0", fake_stages(state), 5.0, clock=Clock()
+    )
+
+    async def run() -> list[str]:
+        transport = httpx.ASGITransport(app=api)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            first = asyncio.ensure_future(client.get("/training/running"))
+            await asyncio.sleep(0.1)
+            second = asyncio.ensure_future(client.get("/training/running"))
+            results = [
+                warning_of(r) for r in await asyncio.gather(first, second)
+            ]
+            # 取り消された取得は持たず, 取得し直した結果は持つ
+            results.append(warning_of(await client.get("/training/running")))
+        return results
+
+    assert asyncio.run(run()) == ["none", "loss_not_finite", "loss_not_finite"]
+    assert count[0] == 2
+
+
+def test_warning_cache_owner_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    取得していた側が StageError になったとき, 待っていた側も none になり,
+    取得は 1 回で, 次の取得でやり直すことを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    original = StageClient.get
+    count = [0]
+
+    async def get(self: StageClient, stage: str, path: str, *args: Any) -> Any:
+        if path.endswith("/history"):
+            count[0] += 1
+            if count[0] == 1:
+                await asyncio.sleep(0.2)
+                raise StageError("train", 502)
+        return await original(self, stage, path, *args)
+
+    monkeypatch.setattr(StageClient, "get", get)
+    api = create_mobile_api(
+        "ML-Studio", "0", fake_stages(state), 5.0, clock=Clock()
+    )
+
+    async def run() -> list[str]:
+        transport = httpx.ASGITransport(app=api)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            first = asyncio.ensure_future(client.get("/training/running"))
+            await asyncio.sleep(0.05)
+            second = asyncio.ensure_future(client.get("/training/running"))
+            results = [
+                warning_of(r) for r in await asyncio.gather(first, second)
+            ]
+            assert count[0] == 1
+            results.append(warning_of(await client.get("/training/running")))
+        return results
+
+    assert asyncio.run(run()) == ["none", "none", "loss_not_finite"]
+    assert count[0] == 2
+
+
+def test_warning_cache_timeout_not_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    制限時間で取り消した取得の結果をキャッシュせず, 取得中の印も残さず,
+    次の取得で取得し直すことを確認する関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    original = StageClient.get
+    count = [0]
+
+    async def get(self: StageClient, stage: str, path: str, *args: Any) -> Any:
+        if path.endswith("/history"):
+            count[0] += 1
+            if count[0] == 1:
+                await asyncio.sleep(30)
+        return await original(self, stage, path, *args)
+
+    monkeypatch.setattr(StageClient, "get", get)
+    monkeypatch.setattr(mobile, "WARNING_TIMEOUT", 0.2)
+    setup = Setup(state, clock=Clock())
+    assert warning_of(setup.get("/training/running")) == "none"
+    assert warning_of(setup.get("/training/running")) == "loss_not_finite"
+    assert count[0] == 2
+
+
+def test_warning_cache_clock_backward() -> None:
+    """
+    時計が戻ったとき, 期限切れとして取得し直すことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = make_history([1.0, None], [1.2, None])
+    state["jobs"] = [make_job("job-run")]
+    clock = Clock()
+    setup = Setup(state, clock=clock)
+    setup.get("/training/running")
+    clock.advance(-5)
+    setup.get("/training/running")
+    assert history_calls(setup) == 2
