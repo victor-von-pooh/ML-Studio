@@ -221,19 +221,39 @@ class TargetTest(unittest.TestCase):
             ["uv", "sync", "--locked", "--extra", "problem", "--extra", "gpu"],
         )
 
+    def test_pr_url_ignores_gh_warnings(self) -> None:
+        # gh の hint や警告の行を URL と取り違えない
+        output = (
+            "hint: if you need to wait, use this instead of polling:\n"
+            "  - Event subscriptions are in preview and may not be enabled.\n"
+            "https://github.com/example/app/pull/12\n"
+            "  - Event subscriptions are in preview and may not be enabled.\n"
+        )
+        self.assertEqual(bump.pr_url(output),
+                         "https://github.com/example/app/pull/12")
+        with self.assertRaises(bump.BumpError):
+            bump.pr_url("  - Event subscriptions are in preview\n")
+
+    def test_body_headings(self) -> None:
+        target = bump.Target("ML-Quest", "submodule", "ML-Quest", "", OLD, NEW)
+        body = bump.pr_body([target], ["make check"], True, True)
+        self.assertIn("## 更新したバージョン", body)
+        self.assertIn("## 確認したファイル", body)
+        self.assertNotIn("通った", body)
+
     def test_title(self) -> None:
         def target(name: str) -> bump.Target:
             return bump.Target(name, "submodule", name, "", OLD, NEW)
 
         self.assertEqual(bump.pr_title([target("ML-Quest")]),
-                         "ML-Quest を main の最新の版に更新する")
+                         "ML-Quest を main ブランチの最新のバージョンに更新する")
         self.assertEqual(
             bump.pr_title([target("ML-Quest"), target("ML-Inference")]),
-            "ML-Inference と ML-Quest を main の最新の版に更新する"
+            "ML-Inference と ML-Quest を main ブランチの最新のバージョンに更新する"
         )
         self.assertTrue(bump.pr_title(
             [target("ML-Quest"), target("ML-Found"), target("ML-EDA")]
-        ).startswith("ML-EDA, ML-Found, ML-Quest を"))
+        ).startswith("ML-EDA、ML-Found、ML-Quest を"))
 
 
 class DesignTableTest(unittest.TestCase):
@@ -595,7 +615,7 @@ class BumpTest(unittest.TestCase):
         commit = next(c for c in shell.calls if c[:2] == ["git", "commit"])
         self.assertNotIn("Co-Authored-By", commit[3])
         self.assertEqual(
-            commit[3], "ML-EDA と ML-Quest を main の最新の版に更新する"
+            commit[3], "ML-EDA と ML-Quest を main ブランチの最新のバージョンに更新する"
         )
 
     def test_success_creates_pr(self) -> None:
@@ -618,7 +638,7 @@ class BumpTest(unittest.TestCase):
         ))
         commit = next(c for c in shell.calls if c[:2] == ["git", "commit"])
         self.assertTrue(commit[3].startswith(
-            "ML-EDA と ML-Quest を main の最新の版に更新する\n\n"
+            "ML-EDA と ML-Quest を main ブランチの最新のバージョンに更新する\n\n"
         ))
         self.assertTrue(commit[3].endswith(f"\n\nCo-Authored-By: {CO_AUTHOR}"))
         create = next(
@@ -626,7 +646,7 @@ class BumpTest(unittest.TestCase):
         )
         body = create[create.index("--body") + 1]
         self.assertIn("ML-Quest (submodule): aaaaaaa → bbbbbbb", body)
-        self.assertIn("- make check: 通った", body)
+        self.assertIn("- make check: 成功", body)
         self.assertTrue(body.rstrip().endswith(bump.PR_FOOTER))
         # プッシュ先は作業用のブランチで, main ではない
         push = next(c for c in shell.calls if c[:2] == ["git", "push"])

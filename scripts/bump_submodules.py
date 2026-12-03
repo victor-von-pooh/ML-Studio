@@ -596,10 +596,10 @@ def pr_title(targets: list[Target]) -> str:
     title: str
         PR のタイトル (コミットの 1 行目にも使う)
     """
-    # 2 つは「と」, 3 つ以上は「, 」で並べる
+    # 2 つは「と」, 3 つ以上は「、」で並べる
     names = sorted({target.name for target in targets})
-    joined = " と ".join(names) if len(names) <= 2 else ", ".join(names)
-    title = f"{joined} を {BRANCH} の最新の版に更新する"
+    joined = " と ".join(names) if len(names) <= 2 else "、".join(names)
+    title = f"{joined} を {BRANCH} ブランチの最新のバージョンに更新する"
 
     return title
 
@@ -1126,6 +1126,34 @@ def prepare_tree(
         must(shell, ["git", "branch", "-D", branch], repo)
 
 
+PR_URL = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$")
+
+
+def pr_url(output: str) -> str:
+    """
+    gh pr create の出力から PR の URL の行を拾う関数 (警告や hint の行を
+    URL と取り違えないため)
+
+    Parameters
+    ----------
+    output: str
+        gh pr create の出力
+
+    Returns
+    ----------
+    url: str
+        PR の URL (最後に出た URL の行)
+    """
+    urls = [
+        line.strip() for line in output.splitlines()
+        if PR_URL.match(line.strip())
+    ]
+    if not urls:
+        raise BumpError(f"gh の出力に PR の URL がありません: {output}")
+
+    return urls[-1]
+
+
 def pr_body(
     targets: list[Target], passed: list[str],
     lock_changed: Optional[bool], table_changed: bool
@@ -1149,7 +1177,7 @@ def pr_body(
     body: str
         PR の本文
     """
-    lines = ["## 更新した版", ""]
+    lines = ["## 更新したバージョン", ""]
     lines += [f"- {line}" for line in version_lines(targets)]
     files = []
     if lock_changed is not None:
@@ -1159,12 +1187,12 @@ def pr_body(
         )
     if table_changed:
         files.append(
-            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しい版にした"
+            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しいバージョンにした"
         )
     if files:
-        lines += ["", "## 合わせたファイル", ""] + files
+        lines += ["", "## 確認したファイル", ""] + files
     lines += ["", "## 確認", ""]
-    lines += [f"- {name}: 通った" for name in passed]
+    lines += [f"- {name}: 成功" for name in passed]
     lines += ["", PR_FOOTER]
     body = "\n".join(lines) + "\n"
 
@@ -1381,9 +1409,9 @@ def apply(
          tree)
     must(shell, ["git", "push", "-u", "origin", branch], tree)
     body = pr_body(moving, passed, lock_changed, table_changed)
-    url = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
-                       branch, "--title", title, "--body", body],
-               tree).strip().splitlines()[-1]
+    created = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
+                           branch, "--title", title, "--body", body], tree)
+    url = pr_url(created)
     print(f"PR: {url}")
     print(f"作業ツリー: {tree}")
     if not watch:
