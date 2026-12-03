@@ -137,6 +137,9 @@ MAX_RESULTS = 50
 # created_at を結果を作った時点で付け, 一覧に載るのはその後になるため)
 RECENT_SETTLE_SEC = 5
 
+# 新しい結果をまとめて返すときに, 全ての推論パッケージの結果を待つ秒数の上限
+RECENT_TIMEOUT_SEC = 10.0
+
 # 動いている学習の一覧で返す件数の上限 (ML-Mobile が本文を 64 KiB までしか
 # 読まないため. 1 件は問題の名前 80 字 (日本語で 240 バイト) とジョブの識別子
 # 128 字でも約 550 バイトで, 50 件は約 27 KB)
@@ -2562,10 +2565,16 @@ def create_mobile_api(
         if start is None:
             raise HTTPException(
                 400,
-                "新しい結果の時刻を読めませんでした. "
+                "新しい結果を確認する時刻を読めませんでした. "
                 "アプリを開き直しても直らなければ, アプリを更新してください",
             )
-        now = max(clock() - timedelta(seconds=RECENT_SETTLE_SEC), start)
+        # 絞る now と返す now を同じにするため, 秒に切り捨ててから使う
+        now = max(
+            (clock() - timedelta(seconds=RECENT_SETTLE_SEC)).replace(
+                microsecond=0
+            ),
+            start,
+        )
         problem_body, bundle_body = await asyncio.gather(
             stages.get("problem", "/problems"), stages.get("infer", "/bundles")
         )
@@ -2591,9 +2600,19 @@ def create_mobile_api(
                 except StageError as error:
                     return error
 
-        bodies = await asyncio.gather(
-            *(read_results(bundle) for bundle, _ in owners)
-        )
+        tasks = [
+            asyncio.create_task(read_results(bundle)) for bundle, _ in owners
+        ]
+        await asyncio.wait(tasks, timeout=RECENT_TIMEOUT_SEC)
+        # 時間内に返らなかった推論パッケージは取得できなかった物にする
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        bodies: list[Any] = [
+            StageError("infer") if task.cancelled() else task.result()
+            for task in tasks
+        ]
         failures = [b for b in bodies if isinstance(b, StageError)]
         if failures and len(failures) == len(bodies):
             raise failures[0]
@@ -2618,7 +2637,7 @@ def create_mobile_api(
                                 "id": result["id"],
                                 "bundle": text(bundle.get("name")) or "",
                                 "kind": bundle_kind(bundle),
-                                "created_at": result["created_at"],
+                                "created_at": text(result.get("created_at")),
                                 "brief": pick_brief(result.get("brief")),
                                 "experiment_verdict": pick_experiment_verdict(
                                     result.get("experiment_verdict")

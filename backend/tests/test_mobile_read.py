@@ -224,6 +224,8 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
         await guard("infer")
         if bundle in state.get("fail_bundles", ()):
             raise HTTPException(500, LEAK)
+        if bundle in state.get("slow_bundles", ()):
+            await asyncio.sleep(5)
         return [
             item for item in state["results"] if item["bundle_id"] == bundle
         ]

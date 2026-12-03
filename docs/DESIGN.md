@@ -839,15 +839,15 @@ ML-Mobile が結果の詳細から, 元になった学習の損失の曲線を�
 
 ### 新しい結果をまとめて返す
 
-ML-Mobile の「新しい結果の通知」は, 確認のたびに `GET /problems` と, 問題ごとの `GET /problems/{problem}/results` を呼んでいる. 問題が多いとリクエストが増える. 全ての問題の新しい結果を 1 回で返すエンドポイントがあれば, 結果の取得が 1 回で済む.
+ML-Mobile の「新しい結果の通知」は, 確認のたびに `GET /problems` と, 問題ごとの `GET /problems/{problem}/results` を呼んでいる. 問題が多いとリクエストが増える. このエンドポイントは, 全ての問題の新しい結果を 1 回で返し, 結果の取得を 1 回で済ませる.
 
 - エンドポイントは `GET /results/recent?since=<時刻>`. 形式は `GET /events` に合わせる
 - `since` は `GET /events` と同じ決まりにする. 時差付きの ISO 8601 だけを受け付ける
 - `since` が無いか形式が違えば 400 にする. 誤りの文は `GET /events` と同じ形式で, ユーザー向けに書く
 - 返すのは, 結果の作成時刻 (`created_at`) が `since` より後で `now` 以下の結果 (`since < created_at <= now`)
-- レスポンスは `{"now": "<時刻>", "items": [...], "truncated": false, "incomplete": false}`. 項目は `GET /problems/{problem}/results` の 1 件 (`id`, `bundle`, `kind`, `created_at`, `brief`, `experiment_verdict`, `job`) に, 問題の識別子 `problem` を足した形で, 赤の結果の扱いも同じ. 通知を作るのに結果の一覧を取り直さなくて済むようにするため. 推論パッケージが複数の問題に属する (`problem_ids`) ときは, 問題ごとに 1 件ずつ返す
+- レスポンスは `{"now": "<時刻>", "items": [...], "truncated": false, "incomplete": false}`. 項目は `GET /problems/{problem}/results` の 1 件 (`id`, `bundle`, `kind`, `created_at`, `brief`, `experiment_verdict`, `job`) に, 問題の識別子 `problem` を足した形で, 赤の結果 (9 の節の R22) の扱いも同じ. `created_at` は `GET /problems/{problem}/results` と同じく文字のまま返し, `created_at` が無いか読めない結果は載せない (`since` と比べられないため). 通知を作るのに結果の一覧を取り直さなくて済むようにするため. 推論パッケージが複数の問題に属する (`problem_ids`) ときは, 問題ごとに 1 件ずつ返す
 - 項目に問題の名前を持たせない (`GET /events` と同じ. ML-Mobile が `GET /problems` で取得して使う)
-- `now` は, 今の時刻から数秒 (`GET /events` の `settle_now` と同じ考え方で, 5 秒の案) 引いた時刻にする. `created_at` は推論の段階が結果を作った時点の時刻で, 一覧に載るのはその後になる. 今の時刻にすると, `created_at <= now` なのに一覧にまだ無い結果を, 次の回で落とす
+- `now` は, 今の時刻から数秒 (`GET /events` の `settle_now` と同じ考え方で, 5 秒) 引いた時刻にする. `created_at` は推論の段階が結果を作った時点の時刻で, 一覧に載るのはその後になる. 今の時刻にすると, `created_at <= now` なのに一覧にまだ無い結果を, 次の回で落とす
 - 時刻の比較と並べ替えは, 文字列ではなく時刻として行う. `created_at` が無いか読めない結果は除く
 - 並びは `created_at` の古い順にする
 - 50 件までにする. 超えたときは古い方から 50 件を返し, `truncated` を `true` にする
@@ -861,7 +861,9 @@ ML-Mobile の「新しい結果の通知」は, 確認のたびに `GET /problem
 - 問題の一覧が取得できないときと, `GET /bundles` が取得できないときと, 全ての推論パッケージの結果が取得できないときは 502 にする (空の一覧にすると, 新しい結果が無いのと見分けられないため)
 - 1 つのリクエストが段階の API を同時に呼ぶ数は, 他のエンドポイントと同じ 8 までにする
 - 返すのはこの節の項目だけにする. ローカルのパスなどは返さない
-- 経路は `GET /problems/{problem}/results` と同じ作りで, `now` は `GET /events` と同じく秒までの時刻にする (`truncated` のときだけ, 最後の項目の `created_at` の文字をそのまま使う. 秒より細かい値を丸めると, 次の回で同じ結果が戻るため). 時計が戻っても `since` より小さくしない
+- 項目の作りは `GET /problems/{problem}/results` と同じにする. `now` は `GET /events` と同じく秒までの時刻にし (今の時刻から引いた値を秒に切り捨ててから結果を絞る. 絞る値と返す値が違うと, 次の回で同じ結果が戻るため), `truncated` のときだけ, 最後の項目の `created_at` の文字をそのまま使う (秒より細かい値を丸めると, 次の回で同じ結果が戻るため). 時計が戻っても, `since` より前の時刻にしない
+- 推論パッケージの結果は全体で 10 秒 (`RECENT_TIMEOUT_SEC`) までしか待たない. 時間内に返らなかった推論パッケージは, 取得できなかった物として `incomplete` に回す (問題が多くても, ML-Mobile の読み取りの時間切れより先に返すため)
+- `truncated` と `incomplete` が重なった回は `now` が最後の項目の `created_at` に進むので, 取得できなかった推論パッケージの, それより古い結果は次の回で戻らず, 落ちることがある. 壊れた推論パッケージがあるままだと, 同じ範囲の結果が 50 件を超えて `truncated` になる回まで `since` が進まず, その間は同じ 50 件が返る
 - ML-Mobile との関係: ML-Mobile は確認済みの結果のキー (`results_seen`) を, 重複を除くために残す. このエンドポイントは, 新しい結果の候補を絞るためだけに使う
 - `GET /events` と違い, 学習の段階の読み直しは要らない. 結果の `created_at` は作った時点で決まり, 後から付く値ではないためである
 - ML-Mobile の最初の `since` は `GET /info` の `now` にし, `/events` の `since` とは別に保存する. このエンドポイントには全件を返す手段が無く, 今の「初回は今ある結果を全て確認済みにする」は使えないためである
