@@ -188,10 +188,10 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
       `getComputedStyle(document.querySelector('nav[aria-label="移動"]')).backgroundColor`,
     )
   const light = await color()
-  await page.getByRole('button', { name: '暗い表示にする' }).click()
+  await page.getByRole('button', { name: 'ダークモードにする' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect.poll(color).not.toBe(light)
-  await page.getByRole('button', { name: '明るい表示にする' }).click()
+  await page.getByRole('button', { name: 'ライトモードにする' }).click()
   await expect.poll(color).toBe(light)
 
   // 問題の設定の段階に戻ると, 同じ問題を開く
@@ -259,10 +259,10 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
 
   // ML-Studio の明暗の切り替えがキャンバスの明暗 (React Flow の colorMode) に効く
   await expect(canvas).not.toHaveClass(/\bdark\b/)
-  await page.getByRole('button', { name: '暗い表示にする' }).click()
+  await page.getByRole('button', { name: 'ダークモードにする' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(canvas).toHaveClass(/\bdark\b/)
-  await page.getByRole('button', { name: '明るい表示にする' }).click()
+  await page.getByRole('button', { name: 'ライトモードにする' }).click()
   await expect(canvas).not.toHaveClass(/\bdark\b/)
 
   // 問題の設定の段階に戻ると, 同じ問題を開く
@@ -325,10 +325,10 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
       `getComputedStyle([...document.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === '選んだ問題')).backgroundColor`,
     )
   const light = await color()
-  await page.getByRole('button', { name: '暗い表示にする' }).click()
+  await page.getByRole('button', { name: 'ダークモードにする' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect.poll(color).not.toBe(light)
-  await page.getByRole('button', { name: '明るい表示にする' }).click()
+  await page.getByRole('button', { name: 'ライトモードにする' }).click()
   await expect.poll(color).toBe(light)
 
   // 段階の中の移動 (左の欄のジョブ) は /train の下に留まる
@@ -580,7 +580,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
       },
     ),
   ).toBeVisible()
-  await expect(dialog.getByText(/推論パッケージを持つ実験がありません/)).toBeVisible()
+  await expect(dialog.getByText(/推論パッケージがある実験がありません/)).toBeVisible()
   await dialog.getByRole('button', { name: '閉じる' }).click()
   await expect(dialog).toHaveCount(0)
 
@@ -591,10 +591,10 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
       `getComputedStyle(document.querySelector('nav[aria-label="移動"]')).backgroundColor`,
     )
   const light = await color()
-  await page.getByRole('button', { name: '暗い表示にする' }).click()
+  await page.getByRole('button', { name: 'ダークモードにする' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect.poll(color).not.toBe(light)
-  await page.getByRole('button', { name: '明るい表示にする' }).click()
+  await page.getByRole('button', { name: 'ライトモードにする' }).click()
   await expect.poll(color).toBe(light)
 
   // 段階の中の移動 (左の欄の結果) は /infer の下に留まる
@@ -702,7 +702,9 @@ test('段階の画面を読めないときは理由を出し, 再読み込みで
 // モデルの作成・選定の段階で, ML-Studio の上の帯に focus があるときのキーが段階の中身を変えないこと
 // (R9) と, 書きかけのまま段階を移って戻るか ML-Studio の欄で問題を替えて戻ると下書きから
 // 戻せること (R10) を確かめる
-test('ML-Studio の帯のキーで段階の中身を変えず, 書きかけを下書きから戻せる', async ({ page }) => {
+test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書きかけを下書きから戻せる', async ({
+  page,
+}) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // 確かめの窓は, 書きかけのまま読み込み直すときの離れる前の確かめだけが出る (下書きを
@@ -817,7 +819,7 @@ test('ML-Studio の帯のキーで段階の中身を変えず, 書きかけを�
 })
 
 // 見本の問題を選ぶと, 段階の並びに段階の進みの印と状態の短い文が出て, 帯の下に次の 1 手が出る (R13)
-test('見本の問題を選ぶと, 段階の並びに進みの印と次にする段階と次の 1 手が出る', async ({
+test('見本の問題を選ぶと, 段階の並びに状態の表示と次にする段階と次の 1 手が出る', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -911,7 +913,9 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
 
 // 書き出す場所を変える道: 「場所を選んで書き出す」の対話で場所を入れて書き出し, 対話の中の
 // 「<次の段階の名前>の段階へ」で選んだ問題のまま次の段階へ移る (R14)
-test('場所を選んで書き出すと, 対話の中のボタンで次の段階へ移る', async ({ page }, testInfo) => {
+test('場所を選んで書き出すと, ダイアログの中のボタンで次の段階へ移る', async ({
+  page,
+}, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const projectDir = `${process.cwd()}/e2e/.work/home/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`

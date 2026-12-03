@@ -27,14 +27,14 @@ describe('prepareSampleData', () => {
     await expect(prepareSampleData('写真の仕分け (既製のモデル)')).resolves.toBeNull()
   })
 
-  it('作れないときは理由の文を持つ Error で reject する', async () => {
+  it('作れないときは理由の文がある Error で reject する', async () => {
     stub(
       async () => new Response(JSON.stringify({ detail: '利用者の物があります' }), { status: 409 }),
     )
     await expect(prepareSampleData('解約の引き止め')).rejects.toThrow('利用者の物があります')
   })
 
-  it('理由の文が無い誤りと通信の失敗と形の違う応答も Error で reject する', async () => {
+  it('理由の文が無いエラーと通信の失敗と形の違う応答も Error で reject する', async () => {
     stub(async () => new Response('oops', { status: 500 }))
     await expect(prepareSampleData('x')).rejects.toThrow(/用意できませんでした \(500\)/)
     stub(async () => {

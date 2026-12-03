@@ -25,7 +25,7 @@ const mockStageApp = vi.hoisted(() => async (app: string) => {
   const { useEffect } = await import('react')
   return {
     StageApp: (props: StageAppProps) => {
-      if (stage.fail === app) throw new Error(`${app} の画面の誤り`)
+      if (stage.fail === app) throw new Error(`${app} の画面のエラー`)
       stage.props = props as typeof stage.props
       stage.app = app
       useEffect(() => {
@@ -531,7 +531,7 @@ describe('ML-Studio の画面', () => {
     expect(screen.getByLabelText('問題')).toHaveValue('eeeeeeeeeeee')
   })
 
-  it('段階の画面を読む間は, ML-Studio の帯を出したまま段階の場所に読み込み中と出す', async () => {
+  it('段階の画面を読む間は, ML-Studio の上部のバーを出したまま段階の場所に読み込み中と出す', async () => {
     mockProblems([])
     // 前のテストで読んだ根の部品を覚えていない ML-Studio を読み直す
     vi.resetModules()
@@ -543,7 +543,7 @@ describe('ML-Studio の画面', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('段階の画面を出せないときは, ML-Studio の帯を残して理由を出し, 別の段階に移ると出し直す', async () => {
+  it('段階の画面を出せないときは, ML-Studio の上部のバーを残して理由を出し, 別の段階に移ると出し直す', async () => {
     // React と境界が出す誤りの記録を抑える
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProblems([])
@@ -552,7 +552,7 @@ describe('ML-Studio の画面', () => {
     render(<Shell />)
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('段階の画面を出せません')
-    expect(alert).toHaveTextContent('ML-Fathom の画面の誤り')
+    expect(alert).toHaveTextContent('ML-Fathom の画面のエラー')
     expect(screen.getByRole('button', { name: '再読み込み' })).toBeInTheDocument()
     expect(screen.getByLabelText('問題')).toBeInTheDocument()
 
@@ -561,7 +561,7 @@ describe('ML-Studio の画面', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('段階の画面を読めないときも, ML-Studio の帯を残して理由を出す', async () => {
+  it('段階の画面を読めないときも, ML-Studio の上部のバーを残して理由を出す', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProblems([])
     window.history.replaceState(null, '', '/data')
@@ -580,18 +580,18 @@ describe('ML-Studio の画面', () => {
     }
   })
 
-  it('明暗の切り替えは html の dark と localStorage の theme に置く', async () => {
+  it('ライトモードとダークモードの切り替えは html の dark と localStorage の theme に置く', async () => {
     mockProblems([])
     await renderShell()
-    fireEvent.click(screen.getByRole('button', { name: '暗い表示にする' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ダークモードにする' }))
     expect(document.documentElement).toHaveClass('dark')
     expect(localStorage.getItem('theme')).toBe('dark')
-    fireEvent.click(screen.getByRole('button', { name: '明るい表示にする' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ライトモードにする' }))
     expect(document.documentElement).not.toHaveClass('dark')
     expect(localStorage.getItem('theme')).toBe('light')
   })
 
-  describe('段階の進みの印', () => {
+  describe('段階の状態の表示', () => {
     /** 5 つの段階の応答を決める */
     function reply(states: Record<string, [string, string]>) {
       for (const [key, [state, summary]] of Object.entries(states))
@@ -599,7 +599,7 @@ describe('ML-Studio の画面', () => {
     }
     const projects = [{ id: '111111111111', name: '需要' }]
 
-    it('状態ごとの印を名前に含め, 短い文を結ぶ', async () => {
+    it('状態ごとの表示を名前に含め, 短い文を結ぶ', async () => {
       localStorage.setItem('studio-project', '111111111111')
       reply({
         problem: ['done', '問題を仕上げました'],
@@ -664,7 +664,7 @@ describe('ML-Studio の画面', () => {
         data: blocked('学習のプロジェクトを書き出していません', 'problem'),
         model: blocked('データセットがありません', 'problem'),
         train: blocked('学習のプロジェクトの記録がありません', 'problem'),
-        infer: blocked('推論パッケージを持つ実験がありません', 'train'),
+        infer: blocked('推論パッケージがある実験がありません', 'train'),
       }
       mockProblems(projects)
       await renderShell()
@@ -691,7 +691,7 @@ describe('ML-Studio の画面', () => {
       expect(screen.getByTestId('stage-summary-data')).toBeVisible()
     })
 
-    it('404 と 422 の段階と形の合わない応答の段階は印を出さない', async () => {
+    it('404 と 422 の段階と形の合わない応答の段階は状態の表示を出さない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       progress.replies = {
         problem: { status: 200, body: { state: 'done', summary: '', back: null } },
@@ -720,7 +720,7 @@ describe('ML-Studio の画面', () => {
       expect(progress.urls).toEqual([])
     })
 
-    it('一覧を読めないときは, 選んだ問題があっても進みを読まず印を出さない', async () => {
+    it('一覧を読めないときは, 選んだ問題があっても進みを読まず状態の表示を出さない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       reply({ problem: ['done', ''] })
       stubFetch(async () => new Response('{}', { status: 401 }))
@@ -731,7 +731,7 @@ describe('ML-Studio の画面', () => {
       expect(screen.getByRole('link', { name: '問題の設定' })).not.toHaveAttribute('data-state')
     })
 
-    it('5xx と通信の失敗の段階だけ印を出さず, 他の段階の印は残る', async () => {
+    it('5xx と通信の失敗の段階だけ状態の表示を出さず, 他の段階の状態の表示は残る', async () => {
       localStorage.setItem('studio-project', '111111111111')
       reply({ problem: ['done', ''], infer: ['none', ''] })
       progress.replies['data'] = { status: 500, body: { detail: 'error' } }
@@ -748,7 +748,7 @@ describe('ML-Studio の画面', () => {
       )
     })
 
-    it('遅れて返った前の問題の進みは, 選び直した後の問題の印にしない', async () => {
+    it('遅れて返った前の問題の進みは, 選び直した後の問題の状態の表示にしない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       let release = () => {}
       progress.hold['111111111111'] = new Promise<void>((resolve) => {
@@ -1064,7 +1064,7 @@ describe('ML-Studio の画面', () => {
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 
-      it('問題を選んでいないときと進みを読めないときは帯を出さない', async () => {
+      it('問題を選んでいないときと進みを読めないときはバーを出さない', async () => {
         mockProblems(projects)
         await renderShell()
         expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()

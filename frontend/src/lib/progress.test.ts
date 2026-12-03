@@ -193,7 +193,7 @@ describe('nextStepOf', () => {
     expect(nextStepOf(map(['done', 'skip', 'skip', 'skip', 'none']))?.stage).toBe('infer')
   })
 
-  it('全て済みか不要なら, 後ろから見て next を持つ最初の段階を出し, 目立たせない', () => {
+  it('全て済みか不要なら, 後ろから見て next がある最初の段階を出し, 目立たせない', () => {
     const progress = map(['done', 'done', 'done', 'done', 'done'])
     progress.train = item('done', { next: { label: '比べる', detail: '', path: null } })
     progress.infer = item('done', {
@@ -210,7 +210,7 @@ describe('nextStepOf', () => {
     expect(nextStageOf(progress)).toBeNull()
   })
 
-  it('全て済みでどれも next を持たなければ, 全ての段階が済んだと出してボタンの行き先を持たない', () => {
+  it('全て済みでどれも next を持たなければ, 全ての段階が済んだと出してボタンの行き先が無い', () => {
     expect(nextStepOf(map(['done', 'skip', 'done', 'done', 'done']))).toEqual({
       stage: null,
       label: '',
