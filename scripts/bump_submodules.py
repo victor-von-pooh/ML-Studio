@@ -1,6 +1,6 @@
 """
 取り込む側のリポジトリの submodule と git の依存を, 取り込まれる側の
-main の先頭の版へ更新し, 検査とテストが通れば PR を作るスクリプト
+main の先頭のバージョンへ更新し, 検査とテストが通れば PR を作るスクリプト
 
 docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準の Python
 3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で差し替え
@@ -24,7 +24,7 @@ import tomllib
 # ML-Studio のルート (取り込む側のリポジトリを, その親の下で名前で探す)
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 
-# lock を作るときに求める uv の版 (CI と同じ)
+# lock を作るときに求める uv のバージョン (CI と同じ)
 UV_VERSION = "0.13.10"
 
 # 取り込まれる側の更新先のブランチ
@@ -163,9 +163,9 @@ class Target:
     url: str
         取り込まれる側の URL
     old: str
-        今の版 (コミット)
+        今のバージョン (コミット)
     new: str
-        更新先の版 (コミット)
+        更新先のバージョン (コミット)
     """
     name: str
     kind: str
@@ -309,7 +309,7 @@ def repo_name(url: str) -> str:
 
 def remote_head(shell: Shell, url: str, cwd: Path) -> str:
     """
-    取り込まれる側の main の先頭の版を読む関数
+    取り込まれる側の main の先頭のバージョンを読む関数
 
     Parameters
     ----------
@@ -330,7 +330,7 @@ def remote_head(shell: Shell, url: str, cwd: Path) -> str:
     )
     words = output.split()
     if not words or not re.fullmatch(r"[0-9a-f]{40}", words[0]):
-        raise BumpError(f"{url}: {BRANCH} の版が読めません")
+        raise BumpError(f"{url}: {BRANCH} のバージョンが読めません")
     commit = words[0]
 
     return commit
@@ -419,7 +419,7 @@ def read_blob(shell: Shell, repo: Path, spec: str) -> Optional[str]:
 
 def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
     """
-    origin/main の submodule の今の版と更新先の版を集める関数
+    origin/main の submodule の今のバージョンと更新先のバージョンを集める関数
 
     Parameters
     ----------
@@ -448,7 +448,7 @@ def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
         section, field = key.rsplit(".", 1)
         (paths if field == "path" else urls)[section] = value
 
-    # 記録した版は origin/main の木から読む
+    # 記録したバージョンは origin/main の木から読む
     targets = []
     for section, path in paths.items():
         url = urls.get(section, "")
@@ -467,7 +467,7 @@ def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
 
 def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
     """
-    origin/main の lock に固定した git の依存の今の版と更新先の版を
+    origin/main の lock に固定した git の依存の今のバージョンと更新先のバージョンを
     集める関数
 
     Parameters
@@ -506,7 +506,7 @@ def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
                 if entry.get("name") == package
             ]
             if not locked or "#" not in locked[0]:
-                raise BumpError(f"{prefix}uv.lock: {package} の版が無い")
+                raise BumpError(f"{prefix}uv.lock: {package} のバージョンが無い")
             targets.append(Target(
                 name=repo_name(url), kind="git の依存", key=package,
                 url=url, old=locked[0].rsplit("#", 1)[1],
@@ -589,38 +589,38 @@ def pr_title(targets: list[Target]) -> str:
     Parameters
     ----------
     targets: list[Target]
-        版の変わる更新するもの
+        バージョンの変わる更新するもの
 
     Returns
     ----------
     title: str
         PR のタイトル (コミットの 1 行目にも使う)
     """
-    # 2 つは「と」, 3 つ以上は「, 」で並べる
+    # 2 つは「と」, 3 つ以上は「、」で並べる
     names = sorted({target.name for target in targets})
-    joined = " と ".join(names) if len(names) <= 2 else ", ".join(names)
-    title = f"{joined} を {BRANCH} の最新の版に更新する"
+    joined = " と ".join(names) if len(names) <= 2 else "、".join(names)
+    title = f"{joined} を {BRANCH} ブランチの最新のバージョンに更新する"
 
     return title
 
 
 def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
     """
-    DESIGN.md の「共通のライブラリの版」の表を木の中の版に書き換える関数
+    DESIGN.md の「共通のライブラリの版」の表を木の中のバージョンに書き換える関数
 
     Parameters
     ----------
     design: Path
         docs/DESIGN.md
     versions: dict[str, set[str]]
-        ライブラリの名前 (小文字) から, 木の中にある版の集まりへの対応
+        ライブラリの名前 (小文字) から, 木の中にあるバージョンの集まりへの対応
 
     Returns
     ----------
     changed: bool
         書き換えたか
     """
-    # 版が 1 つに決まる行だけを書き換え, 残りは check_versions に任せる
+    # バージョンが 1 つに決まる行だけを書き換え, 残りは check_versions に任せる
     lines = design.read_text(encoding="utf-8").splitlines(keepends=True)
     inside = False
     changed = False
@@ -647,14 +647,14 @@ def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
 
 def check_locked_versions(lock: Path, targets: list[Target]) -> None:
     """
-    lock の git の依存の版が更新先の版になったかを確かめる関数
+    lock の git の依存のバージョンが更新先のバージョンになったかを確かめる関数
 
     Parameters
     ----------
     lock: Path
         uv.lock
     targets: list[Target]
-        版の変わる更新するもの
+        バージョンの変わる更新するもの
 
     Returns
     ----------
@@ -672,14 +672,14 @@ def check_locked_versions(lock: Path, targets: list[Target]) -> None:
         ]
         if not commits or any(c != target.new for c in commits):
             raise BumpError(
-                f"uv.lock: {target.key} の版が {target.new[:7]} になりません"
-                f" (lock の版: {', '.join(c[:7] for c in commits) or 'なし'})"
+                f"uv.lock: {target.key} のバージョンが {target.new[:7]} になりません"
+                f" (lock のバージョン: {', '.join(c[:7] for c in commits) or 'なし'})"
             )
 
 
 def tree_versions(tree: Path) -> dict[str, set[str]]:
     """
-    ML-Studio の木の中のライブラリの版を集める関数
+    ML-Studio の木の中のライブラリのバージョンを集める関数
 
     Parameters
     ----------
@@ -689,7 +689,7 @@ def tree_versions(tree: Path) -> dict[str, set[str]]:
     Returns
     ----------
     versions: dict[str, set[str]]
-        ライブラリの名前 (小文字) から版の集まりへの対応
+        ライブラリの名前 (小文字) からバージョンの集まりへの対応
     """
     # check_versions.py と同じ読み方 (入れ子の submodule と各アプリの lock)
     sys.path.insert(0, str(tree / "scripts"))
@@ -892,7 +892,7 @@ def tree_state(shell: Shell, tree: Path) -> list[str]:
     """
     commits, staged, loose = tree_changes(shell, tree)
     lines = [
-        f"状態: コミット済み {commits} 件 (コミットは検査が全て通ってから)"
+        f"状態: コミット済み {commits} 件 (コミットは検査が全て成功してから)"
         if commits == 0
         else f"状態: コミット済み {commits} 件",
         f"  add 済み (未コミット) の変更 {len(staged)} 件: "
@@ -991,10 +991,10 @@ def next_steps(
         f"     {step.command()}",
     ]
     if rest:
-        lines.append("  2. 通ったら, 残りの検査を流す")
+        lines.append("  2. 成功したら, 残りの検査を流す")
         lines.extend(f"     {item.command()}" for item in rest)
     lines.extend([
-        f"  {3 if rest else 2}. 全て通ったら, 手でコミットして PR を作る "
+        f"  {3 if rest else 2}. 全て成功したら, 手でコミットして PR を作る "
         "(直したファイルを足したいときは git add に足す. PR の本文は検査の"
         "結果に合わせて直してよい)",
         f"     git add -- {shlex.join(changed_paths)}",
@@ -1126,6 +1126,40 @@ def prepare_tree(
         must(shell, ["git", "branch", "-D", branch], repo)
 
 
+PR_URL = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/pull/\d+$")
+
+
+def pr_url(output: str, branch: str) -> str:
+    """
+    gh pr create の出力から PR の URL の行を拾う関数 (警告や hint の行を
+    URL と取り違えないため)
+
+    Parameters
+    ----------
+    output: str
+        gh pr create の出力
+    branch: str
+        push したブランチ (拾えないときの案内に使う)
+
+    Returns
+    ----------
+    url: str
+        PR の URL (最後に出た URL の行)
+    """
+    urls = [
+        line.strip() for line in output.splitlines()
+        if PR_URL.match(line.strip())
+    ]
+    if not urls:
+        raise BumpError(
+            f"gh の出力に PR の URL が見つかりません: {output}\n"
+            f"(push 済みで PR が作られているかもしれません. "
+            f"`gh pr list --head {branch}` で確かめてください)"
+        )
+
+    return urls[-1]
+
+
 def pr_body(
     targets: list[Target], passed: list[str],
     lock_changed: Optional[bool], table_changed: bool
@@ -1136,20 +1170,20 @@ def pr_body(
     Parameters
     ----------
     targets: list[Target]
-        版の変わる更新するもの
+        バージョンの変わる更新するもの
     passed: list[str]
-        通った検査の名前
+        成功した検査の名前
     lock_changed: Optional[bool]
         uv.lock が変わったか (lock が無ければ None)
     table_changed: bool
-        DESIGN.md の版の表を書き換えたか
+        DESIGN.md のバージョンの表を書き換えたか
 
     Returns
     ----------
     body: str
         PR の本文
     """
-    lines = ["## 更新した版", ""]
+    lines = ["## 更新したバージョン", ""]
     lines += [f"- {line}" for line in version_lines(targets)]
     files = []
     if lock_changed is not None:
@@ -1159,12 +1193,12 @@ def pr_body(
         )
     if table_changed:
         files.append(
-            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しい版にした"
+            "- docs/DESIGN.md: 「共通のライブラリの版」の表を新しいバージョンにした"
         )
     if files:
-        lines += ["", "## 合わせたファイル", ""] + files
+        lines += ["", "## ファイル", ""] + files
     lines += ["", "## 確認", ""]
-    lines += [f"- {name}: 通った" for name in passed]
+    lines += [f"- {name}: 成功" for name in passed]
     lines += ["", PR_FOOTER]
     body = "\n".join(lines) + "\n"
 
@@ -1205,7 +1239,7 @@ def bump(
     code: int
         終了コード (通れば 0, 落ちれば 1)
     """
-    # 更新するものと版 (origin/main の記録と, 取り込まれる側の main の先頭)
+    # 更新するものとバージョン (origin/main の記録と, 取り込まれる側の main の先頭)
     must(shell, ["git", "fetch", "origin", BRANCH], repo)
     found = submodule_targets(shell, repo) + git_dependency_targets(
         shell, repo
@@ -1221,10 +1255,10 @@ def bump(
     if dry_run:
         return 0
     if not moving:
-        print("変化なし: 更新先の版は今の版と同じです")
+        print("変化なし: 更新先のバージョンは今のバージョンと同じです")
         return 0
 
-    # uv の版 (lock を CI と同じ版で作るため)
+    # uv のバージョン (lock を CI と同じバージョンで作るため)
     if lock_dir(repo) is not None:
         uv = must(shell, ["uv", "--version"], repo)
         if UV_VERSION not in uv.split():
@@ -1268,7 +1302,7 @@ def apply(
     co_author: Optional[str] = None
 ) -> int:
     """
-    作業ツリーで版を更新し, 検査とテストが通れば PR を作る関数
+    作業ツリーでバージョンを更新し, 検査とテストが通れば PR を作る関数
 
     Parameters
     ----------
@@ -1281,7 +1315,7 @@ def apply(
     branch: str
         作業ツリーのブランチ
     moving: list[Target]
-        版の変わる更新するもの
+        バージョンの変わる更新するもの
     e2e: bool
         e2e も流すか
     watch: bool
@@ -1294,11 +1328,11 @@ def apply(
     code: int
         終了コード (通れば 0, 落ちれば 1)
     """
-    # 今の記録の版で submodule を取る
+    # 今の記録のバージョンで submodule を取る
     must(shell, ["git", "submodule", "update", "--init", "--recursive"],
          tree)
 
-    # submodule を新しい版にして記録し, 中の submodule もそろえる
+    # submodule を新しいバージョンにして記録し, 中の submodule もそろえる
     changed_paths: list[str] = []
     for target in moving:
         if target.kind != "submodule":
@@ -1311,7 +1345,7 @@ def apply(
     must(shell, ["git", "submodule", "update", "--init", "--recursive"],
          tree)
 
-    # lock (git の依存は新しい版へ, editable の依存は変化を反映する)
+    # lock (git の依存は新しいバージョンへ, editable の依存は変化を反映する)
     lock_changed: Optional[bool] = None
     locked = lock_dir(tree)
     if locked is not None:
@@ -1327,7 +1361,7 @@ def apply(
         if lock_changed:
             changed_paths.append(lock_file)
 
-    # ML-Studio の版の表
+    # ML-Studio のバージョンの表
     table_changed = False
     design = tree / "docs" / "DESIGN.md"
     if (tree / "scripts" / "check_versions.py").is_file() and design.exists():
@@ -1381,9 +1415,9 @@ def apply(
          tree)
     must(shell, ["git", "push", "-u", "origin", branch], tree)
     body = pr_body(moving, passed, lock_changed, table_changed)
-    url = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
-                       branch, "--title", title, "--body", body],
-               tree).strip().splitlines()[-1]
+    created = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
+                           branch, "--title", title, "--body", body], tree)
+    url = pr_url(created, branch)
     print(f"PR: {url}")
     print(f"作業ツリー: {tree}")
     if not watch:
@@ -1416,7 +1450,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         読んだ引数
     """
     parser = argparse.ArgumentParser(
-        description="submodule と git の依存を main の先頭の版へ更新し, "
+        description="submodule と git の依存を main の先頭のバージョンへ更新し, "
         "検査とテストが通れば PR を作る"
     )
     parser.add_argument("repo", help="取り込む側のリポジトリの名前かパス")
