@@ -26,4 +26,4 @@ cd "$frontend"
 ./node_modules/.bin/tsc -p tsconfig.app.json --noEmit
 ./node_modules/.bin/oxlint --deny-warnings src/__studio_parts__
 ./node_modules/.bin/prettier --check src/__studio_parts__
-echo "parts: $app の道具で通りました"
+echo "parts: $app のツールで通りました"
