@@ -32,16 +32,16 @@ ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 
 .PHONY: doctor doctor-tools check-port samples setup extras extras-list dev dev-backend dev-frontend build serve check
 
-# 導入と起動に要る道具 (uv, Node.js, pnpm, git) とポートの確かめ. 足りなければ
+# 導入と起動に要るツール (uv, Node.js, pnpm, git) とポートの確認. 足りなければ
 # 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
 doctor:
 	@python3 scripts/doctor.py --port $(PORT)
 
-# 道具だけの確かめ (make setup の頭. ポートは serve の前に確かめる)
+# ツールだけの確認 (make setup の頭. ポートは serve の前に確かめる)
 doctor-tools:
 	@python3 scripts/doctor.py --only tools
 
-# 待ち受けるポートの確かめ (make serve の頭)
+# 待ち受けるポートの確認 (make serve の頭)
 check-port:
 	@python3 scripts/doctor.py --only port --port $(PORT)
 
@@ -50,7 +50,7 @@ check-port:
 samples:
 	cd backend && uv run python -m ml_studio.samples $(if $(DIR),"$(abspath $(patsubst ~%,$(HOME)%,$(DIR)))")
 
-# 依存のインストール (先に doctor で道具を確かめ, submodule の中の submodule も
+# 依存のインストール (先に doctor でツールを確かめ, submodule の中の submodule も
 # 取り出す. EXTRAS があれば, その extra も足す)
 setup: doctor-tools
 	git submodule update --init --recursive
@@ -61,10 +61,10 @@ ifneq ($(strip $(EXTRAS)),)
 endif
 
 # ML-Studio の環境に ML-CreateArchitecture の extra (ML-ModelControl の同じ名前の
-# extra) を足す. 名前は ML-CreateArchitecture と ML-ModelControl の両方の
-# extra (project は既定で入っているので受けて入れ直さない) と確かめ
-# (scripts/check_extras.py. ML-Studio の環境の Python で, 環境が無ければ作らずに
-# 止める), 入っているライブラリは backend/uv.lock の版のまま (制約) に
+# extra) を足す. 名前が ML-CreateArchitecture と ML-ModelControl の両方の
+# extra かを確かめ (project は既定で入っているので入れ直さない. 確認は
+# scripts/check_extras.py. ML-Studio の環境の Python で, 環境が無ければ作らずに
+# 止める), 入っているライブラリは backend/uv.lock のバージョンのまま (制約) に
 # する. 制約は 1 度ファイルに書き, 書けた場合だけ入れる (パイプでは書けな
 # くても制約なしで入れてしまうため).
 # ML-Studio の pyproject.toml の上書きは ml-modelcontrol を extra 無しに置き換える
