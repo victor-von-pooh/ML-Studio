@@ -229,16 +229,26 @@ class TargetTest(unittest.TestCase):
             "https://github.com/example/app/pull/12\n"
             "  - Event subscriptions are in preview and may not be enabled.\n"
         )
-        self.assertEqual(bump.pr_url(output),
+        self.assertEqual(bump.pr_url(output, "bump-x"),
                          "https://github.com/example/app/pull/12")
-        with self.assertRaises(bump.BumpError):
-            bump.pr_url("  - Event subscriptions are in preview\n")
+        # URL が複数なら最後の 1 つ
+        self.assertEqual(
+            bump.pr_url("https://github.com/a/b/pull/1\n"
+                        "https://github.com/a/b/pull/2\n", "bump-x"),
+            "https://github.com/a/b/pull/2"
+        )
+        # 空の出力と警告だけの出力は, ブランチを添えた案内付きの誤り
+        for text in ("", "  - Event subscriptions are in preview\n"):
+            with self.assertRaises(bump.BumpError) as caught:
+                bump.pr_url(text, "bump-x")
+            self.assertIn("見つかりません", str(caught.exception))
+            self.assertIn("gh pr list --head bump-x", str(caught.exception))
 
     def test_body_headings(self) -> None:
         target = bump.Target("ML-Quest", "submodule", "ML-Quest", "", OLD, NEW)
         body = bump.pr_body([target], ["make check"], True, True)
         self.assertIn("## 更新したバージョン", body)
-        self.assertIn("## 確認したファイル", body)
+        self.assertIn("## ファイル", body)
         self.assertNotIn("通った", body)
 
     def test_title(self) -> None:
@@ -655,11 +665,45 @@ class BumpTest(unittest.TestCase):
         self.assertTrue(shell.called("gh", "pr", "checks"))
         self.assertIn("pull/7", out)
 
+    def test_pr_url_ignores_warnings_in_apply(self) -> None:
+        # gh の出力に警告の行が混ざっても, 作った PR の URL が出る
+        shell = self.shell({
+            ("git", "diff", "--quiet"): bump.Result(1, ""),
+            ("gh", "pr", "create"): bump.Result(
+                0, "hint: wait with gh event listen\n"
+                "https://github.com/example/app/pull/9\n"
+                "  - Event subscriptions are in preview and may not be "
+                "enabled for your account.\n"
+            ),
+            ("gh", "pr", "checks"): bump.Result(0, "backend\tpass\n"),
+        })
+        code, out = run_bump(shell, self.repo, [], take_all=True,
+                             workdir=self.work, watch=True)
+        self.assertEqual(code, 0)
+        self.assertIn("PR: https://github.com/example/app/pull/9", out)
+        checks = next(c for c in shell.calls if c[:3] == ["gh", "pr", "checks"])
+        self.assertEqual(checks[3], "https://github.com/example/app/pull/9")
+
+    def test_no_pr_url_stops_after_push(self) -> None:
+        # URL が拾えなければ, push 済みのまま止まり, 確かめ方を案内する
+        shell = self.shell({
+            ("git", "diff", "--quiet"): bump.Result(1, ""),
+            ("gh", "pr", "create"): bump.Result(
+                0, "  - Event subscriptions are in preview\n"
+            ),
+        })
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, self.repo, [], take_all=True, workdir=self.work)
+        self.assertTrue(shell.called("git", "push"))
+        self.assertIn("gh pr list --head bump-", str(caught.exception))
+        self.assertIn(str(self.work / "tree"), str(caught.exception))
+        self.assertFalse(shell.called("gh", "pr", "checks"))
+
     def test_lock_not_updated_stops(self) -> None:
         shell = self.shell({}, locked=OLD)
         with self.assertRaises(bump.BumpError) as caught:
             run_bump(shell, self.repo, ["ML-EDA"], workdir=self.work)
-        self.assertIn("ml-eda の版が bbbbbbb になりません",
+        self.assertIn("ml-eda のバージョンが bbbbbbb になりません",
                       str(caught.exception))
         self.assertIn(str(self.work / "tree"), str(caught.exception))
         self.assertFalse(shell.called("make", "check"))
