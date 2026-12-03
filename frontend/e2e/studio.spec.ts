@@ -836,7 +836,7 @@ test('見本の問題を選ぶと, 段階の並びに状態の表示と次にす
   // 問題を選んでいないときは次にすることも出さない
   await expect(page.getByRole('region', { name: '次にすること' })).toHaveCount(0)
 
-  // 見本を開く (ML-Studio の欄で選ばれる) と, 5 つの段階に印が付く. 目印は名前の文字で読め (色だけにしない),
+  // 見本を開く (ML-Studio の欄で選ばれる) と, 5 つの段階に目印が付く. 目印は名前の文字で読め (色だけにしない),
   // 次にする段階は 1 つだけ
   await page.getByRole('button', { name: '解約の引き止め' }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
