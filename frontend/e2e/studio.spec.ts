@@ -138,7 +138,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   await expect(card.getByText(new RegExp(`/${opened}/problem\\.yaml$`))).toBeVisible()
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
-  await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /モードにする$/ })).toHaveCount(1)
 
   // 段階の中の移動は /data の下に留まり, 再読み込みしても同じ画面を開く
   const side = page.getByRole('navigation', { name: '移動' })
@@ -241,7 +241,7 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByRole('heading', { name: 'ML-CreateArchitecture' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /モードにする$/ })).toHaveCount(1)
 
   // 「データセットと学習のプロジェクト」に ML-Studio で選んだ問題の欄が出る
   // (まだ学習のプロジェクトを書き出していないので, 使えない理由も出す)
@@ -310,7 +310,7 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Dashboard', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /モードにする$/ })).toHaveCount(1)
 
   // ML-Studio で選んだ問題の欄 (まだ学習のプロジェクトを記録していないので, 開けない理由も出す)
   const note = page.getByRole('region', { name: '選んだ問題', exact: true })
@@ -562,7 +562,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前と明暗の切り替えを出さない (ML-Studio の上の帯が持つ)
   await expect(page.getByText('ML-Provide', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /表示にする$/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /モードにする$/ })).toHaveCount(1)
 
   // 実験の一覧は ML-Studio で選んだ問題で絞る (まだ実験が無いので, 無いと出す)
   const experiments = page.waitForResponse((response) => {
@@ -753,7 +753,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   await relu.click()
 
   // R9: ML-Studio の帯のボタンに focus を置いて押したキーは, 1 つずつ中身を変えない
-  const theme = page.getByRole('button', { name: /表示にする$/ })
+  const theme = page.getByRole('button', { name: /モードにする$/ })
   const edges = page.locator('.react-flow__edge')
   await expect(edges).toHaveCount(1)
   await theme.focus()

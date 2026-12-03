@@ -499,7 +499,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: sourceUrl,
       listed: /^\/api\/data\/sources$/,
       listPath: '/data',
-      text: '開いているデータは選んだ問題の物ではありません',
+      text: '開いているデータは選んだ問題のものではありません',
       button: 'データの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: sourceName, exact: true }),
       own: (p) => p.locator(`a[href*="/sources/${new URL(sourceUrl).pathname.split('/').pop()}"]`),
@@ -529,7 +529,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている推論パッケージは選んだ問題の物ではありません',
+      text: '開いている推論パッケージは選んだ問題のものではありません',
       button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
