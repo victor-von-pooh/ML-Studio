@@ -191,6 +191,9 @@ EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
 
 # 元の実験の判定の reason の字数の上限
 MAX_REASON_CHARS = 200
+
+# 写真の応答の赤の判定の text (数を入れた 1 文. 文にクラス名が入るため
+# 長くなりうる) の字数の上限. 超えたら切って「…」を付ける
 MAX_VERDICT_TEXT_CHARS = 400
 
 
@@ -2679,8 +2682,8 @@ def create_mobile_api(
             raise unreadable
         verdict = pick_experiment_verdict(result.get("experiment_verdict"))
         if verdict["level"] == "bad":
-            # 赤の実験から作ったパッケージは, 結論と種類の確からしさを出さずに
-            # 判定を返す (ML-Studio の画面の推論の段階と同じ)
+            # 赤の実験から作った推論パッケージは, 結論と種類の確からしさを出さずに
+            # 判定を返す (ML-Studio の推論の段階の画面と同じ)
             raw = result.get("experiment_verdict")
             detail = raw.get("text") if isinstance(raw, dict) else None
             return {
@@ -2691,10 +2694,12 @@ def create_mobile_api(
                     "level": "bad",
                     "reason": verdict["reason"],
                     "text": (
-                        detail[:MAX_VERDICT_TEXT_CHARS]
-                        if isinstance(detail, str) and detail
-                        else None
-                    ),
+                        detail
+                        if len(detail) <= MAX_VERDICT_TEXT_CHARS
+                        else detail[: MAX_VERDICT_TEXT_CHARS - 1] + "…"
+                    )
+                    if isinstance(detail, str) and detail
+                    else None,
                 },
             }
         sentences = result.get("sentences")

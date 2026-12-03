@@ -798,8 +798,9 @@ RED = {
 
 def test_photo_red_verdict_holds_conclusion(tmp_path: Path) -> None:
     """
-    赤の実験から作ったパッケージでは, 結論と種類の確からしさが無く判定が
-    返り, 緑, 黄, 灰, 判定が無い場合は今の形のままであることを確かめる関数
+    赤の実験から作った推論パッケージでは結論と種類の確からしさを返さず
+    判定を返すこと, 緑, 黄, 灰, 判定が無い場合は従来の形のままであることを
+    確かめる関数
 
     Parameters
     ----------
@@ -857,3 +858,41 @@ def test_photo_red_verdict_holds_conclusion(tmp_path: Path) -> None:
             "conclusion",
         }
         assert body["conclusion"] == "猫と判断しました"
+
+
+def test_photo_red_verdict_text_limits(tmp_path: Path) -> None:
+    """
+    赤の判定の text が長ければ切って「…」を付け, 文字列でなければ null,
+    title が無ければ reason が null になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    cases = [
+        (
+            {"level": "bad", "title": "赤", "text": "あ" * 500},
+            "赤",
+            "あ" * 399 + "…",
+        ),
+        (
+            {"level": "bad", "title": "赤", "text": "あ" * 400},
+            "赤",
+            "あ" * 400,
+        ),
+        ({"level": "bad", "title": "赤", "text": 12}, "赤", None),
+        ({"level": "bad", "text": "文"}, None, "文"),
+    ]
+    for index, (given, reason, expected) in enumerate(cases):
+        setup = PhotoSetup(tmp_path / f"c{index}", verdict=given)
+        body = setup.post(make_jpeg(640, 480)).json()
+        assert body["experiment_verdict"] == {
+            "level": "bad",
+            "reason": reason,
+            "text": expected,
+        }
