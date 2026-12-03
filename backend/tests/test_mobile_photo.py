@@ -87,6 +87,7 @@ class PhotoSetup:
         top_classes: Any = "ok",
         predict_status: int = 201,
         delay: float = 0.0,
+        verdict: Any = None,
     ):
         self.photos = tmp_path / "photos"
         self.state = make_state()
@@ -128,6 +129,7 @@ class PhotoSetup:
                 "created_at": "2026-11-01T10:00:00+09:00",
                 "sentences": ["猫と判断しました", "二つ目"],
                 "top_classes": classes,
+                "experiment_verdict": verdict,
             }
 
         wrapped = {
@@ -783,3 +785,75 @@ def test_photo_write_failure_removes_partial(
     assert "空き" in response.json()["detail"]
     assert setup.left() == []
     assert not setup.predicted()
+
+
+RED = {
+    "level": "bad",
+    "title": "比べる相手を明らかに下回りました",
+    "text": "正解率 0.40 は, いつも一番多い答えを返した場合の 0.60 より低いです",
+    "chance": LEAK,
+    "split": LEAK,
+}
+
+
+def test_photo_red_verdict_holds_conclusion(tmp_path: Path) -> None:
+    """
+    赤の実験から作ったパッケージでは, 結論と種類の確からしさが無く判定が
+    返り, 緑, 黄, 灰, 判定が無い場合は今の形のままであることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    setup = PhotoSetup(tmp_path, verdict=RED)
+    response = setup.post(make_jpeg(640, 480))
+    assert response.status_code == 201
+    assert response.json() == {
+        "id": "r-9",
+        "bundle": "写真の推論パッケージ",
+        "created_at": "2026-11-01T10:00:00+09:00",
+        "experiment_verdict": {
+            "level": "bad",
+            "reason": "比べる相手を明らかに下回りました",
+            "text": RED["text"],
+        },
+    }
+    assert "猫と判断しました" not in response.text
+    assert LEAK not in response.text
+    assert setup.left() == []
+
+    # 1 文が無い赤は text が null
+    setup = PhotoSetup(tmp_path / "a", verdict={"level": "bad", "title": "赤"})
+    body = setup.post(make_jpeg(640, 480)).json()
+    assert body["experiment_verdict"] == {
+        "level": "bad",
+        "reason": "赤",
+        "text": None,
+    }
+    assert "classes" not in body and "conclusion" not in body
+
+    for index, given in enumerate(
+        [
+            None,
+            {"level": "good", "title": "緑"},
+            {"level": "unclear", "title": "黄"},
+            {"level": "unknown", "title": "灰", "reason": "数が無い"},
+            "bad",
+            {"level": "weird"},
+        ]
+    ):
+        setup = PhotoSetup(tmp_path / f"b{index}", verdict=given)
+        body = setup.post(make_jpeg(640, 480)).json()
+        assert set(body) == {
+            "id",
+            "bundle",
+            "created_at",
+            "classes",
+            "conclusion",
+        }
+        assert body["conclusion"] == "猫と判断しました"
