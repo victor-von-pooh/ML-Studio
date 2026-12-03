@@ -9,15 +9,15 @@ from typing import Optional
 import numpy as np
 from ml_eda.synthetic import write_png
 
-# 見本のデータの既定の置き場 (環境変数 ML_STUDIO_HOME の下の samples か,
+# 見本のデータの既定の保存場所 (環境変数 ML_STUDIO_HOME の下の samples か,
 # ~/.ml-studio/samples)
 HOME_ENV = "ML_STUDIO_HOME"
 
-# 見本のデータの置き場の印のファイル (印の無い置き場に利用者の同じ名前の物が
-# あれば上書きしない)
+# 見本のデータの保存場所の目印のファイル (目印の無い保存場所に利用者の
+# 同じ名前の物があれば上書きしない)
 MARKER = ".ml-studio-samples"
 
-# 効果を見積もるの記録の列
+# 効果の見積もりの記録の列
 COUPON_COLUMNS = [
     "customer_id",
     "age",
@@ -29,7 +29,7 @@ COUPON_COLUMNS = [
 ]
 
 
-# 見本 (ML-Quest の EXAMPLES の鍵) ごとに当てる手元のデータ (置き場からの
+# 見本 (ML-Quest の EXAMPLES の鍵) ごとに当てる手元のデータ (保存場所からの
 # 相対. 無い見本は当てるデータが無い)
 EXAMPLE_DATA = {
     "解約の引き止め": "churn.csv",
@@ -39,32 +39,32 @@ EXAMPLE_DATA = {
 
 
 # 見本のデータを作る処理の鍵 (ML-Studio の 1 つのプロセスの中で, 同時に開いた見本が
-# 同じ置き場を作り直してぶつからないように, 作る処理を 1 つずつにする)
+# 同じ保存場所を作り直してぶつからないように, 作る処理を 1 つずつにする)
 LOCK = threading.Lock()
 
 
 class SamplesError(Exception):
     """
-    見本のデータを作れない場合の誤り
+    見本のデータを作れない場合のエラー
 
     Attributes
     ----------
     root: Path
-        置き場
+        保存場所
     found: list[str]
-        印の無い置き場に既にあった物の名前
+        目印の無い保存場所に既にあった物の名前
     """
 
     def __init__(self, root: Path, found: list[str]) -> None:
         """
-        誤りを作る関数
+        エラーを作る関数
 
         Parameters
         ----------
         root: Path
-            置き場
+            保存場所
         found: list[str]
-            印の無い置き場に既にあった物の名前
+            目印の無い保存場所に既にあった物の名前
 
         Returns
         ----------
@@ -81,7 +81,7 @@ class SamplesError(Exception):
 
 def default_dir() -> Path:
     """
-    見本のデータの置き場を返す関数
+    見本のデータの保存場所を返す関数
 
     Parameters
     ----------
@@ -242,7 +242,7 @@ def write_shapes_again(root: Path) -> None:
     write_shapes(root)
 
 
-# 置き場に作る物の名前と, その物を作る関数 (作る順)
+# 保存場所に作る物の名前と, その物を作る関数 (作る順)
 NAMES = ("churn.csv", "shapes", "coupons")
 WRITERS: dict[str, Callable[[Path], None]] = {
     "churn.csv": write_churn,
@@ -253,12 +253,12 @@ WRITERS: dict[str, Callable[[Path], None]] = {
 
 def is_complete(path: Path) -> bool:
     """
-    見本の物が置き場にそろっているかを調べる関数
+    見本の物が保存場所にそろっているかを調べる関数
 
     Parameters
     ----------
     path: Path
-        置き場の中の物 (churn.csv, shapes, coupons)
+        保存場所の中の物 (churn.csv, shapes, coupons)
 
     Returns
     ----------
@@ -284,15 +284,15 @@ def is_complete(path: Path) -> bool:
 
 def claim(root: Path) -> None:
     """
-    置き場を見本のデータの置き場にする関数 (LOCK を持って呼ぶ)
+    保存場所を見本のデータの保存場所にする関数 (LOCK を持って呼ぶ)
 
-    印のある置き場はそのまま使い, 印の無い置き場に同じ名前の物があれば
-    止める. 印が無ければ作る
+    目印のある保存場所はそのまま使い, 目印の無い保存場所に同じ名前の物があれば
+    止める. 目印が無ければ作る
 
     Parameters
     ----------
     root: Path
-        置き場
+        保存場所
 
     Returns
     ----------
@@ -301,7 +301,7 @@ def claim(root: Path) -> None:
     Raises
     ----------
     SamplesError
-        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+        目印の無い保存場所に churn.csv, shapes, coupons のどれかがある場合
     """
     if (root / MARKER).exists():
         return
@@ -317,13 +317,13 @@ def claim(root: Path) -> None:
 
 def make_samples(root: Path) -> list[Path]:
     """
-    3 つの見本の手元のデータを置き場に作る関数
+    3 つの見本の手元のデータを保存場所に作る関数
 
     Parameters
     ----------
     root: Path
-        置き場 (無ければ作る). 印のファイルがある置き場は作り直し,
-        印が無い置き場に同じ名前の物があれば何も書かずに止める
+        保存場所 (無ければ作る). 目印のファイルがある保存場所は作り直し,
+        目印が無い保存場所に同じ名前の物があれば何も書かずに止める
 
     Returns
     ----------
@@ -333,7 +333,7 @@ def make_samples(root: Path) -> list[Path]:
     Raises
     ----------
     SamplesError
-        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+        目印の無い保存場所に churn.csv, shapes, coupons のどれかがある場合
     """
     paths = [root / name for name in NAMES]
     with LOCK:
@@ -350,8 +350,8 @@ def prepare_example(
     """
     見本に当てる手元のデータを作って場所を返す関数
 
-    当てるデータがある見本では, その見本の物だけを置き場に作り (印と
-    上書きしない決まりは make_samples と同じ), 場所を返す. 印のある置き場に
+    当てるデータがある見本では, その見本の物だけを保存場所に作り (目印と
+    上書きしない決まりは make_samples と同じ), 場所を返す. 目印のある保存場所に
     その見本の物がそろっていれば作り直さない (推論などで読んでいる最中の
     ファイルを消さないため). 作る処理は LOCK で 1 つずつにする
 
@@ -360,7 +360,7 @@ def prepare_example(
     example: str
         見本の名前 (ML-Quest の EXAMPLES の鍵)
     root: Optional[Path] = None
-        置き場, None の場合は既定 (default_dir)
+        保存場所, None の場合は既定 (default_dir)
 
     Returns
     ----------
@@ -370,9 +370,9 @@ def prepare_example(
     Raises
     ----------
     SamplesError
-        印の無い置き場に churn.csv, shapes, coupons のどれかがある場合
+        目印の無い保存場所に churn.csv, shapes, coupons のどれかがある場合
     OSError
-        置き場に書けない場合
+        保存場所に書けない場合
     """
     relative = EXAMPLE_DATA.get(example)
     if relative is None:

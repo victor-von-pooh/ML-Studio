@@ -156,7 +156,7 @@ def test_prepare_example_makes_only_its_data(tmp_path: Path) -> None:
 
 
 def test_prepare_example_in_threads(tmp_path: Path) -> None:
-    # 同時に開いても, 全て場所が返り誤りにならない
+    # 同時に開いても, 全て場所が返りエラーにならない
     root = tmp_path / "samples"
     names = list(EXAMPLE_DATA) * 5
     results: list[object] = []

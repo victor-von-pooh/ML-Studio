@@ -5,7 +5,7 @@ import { STATE_LABELS, type ProgressState } from '../stateLabels'
 
 export { STATE_LABELS, type ProgressState }
 
-/** 段階が返す次の 1 手 (docs/DESIGN.md 9 の節の R13 の `next`) */
+/** 段階が返す次にすること (docs/DESIGN.md 9 の節の R13 の `next`) */
 export interface StageNext {
   /** 押すボタンの文 */
   label: string
@@ -22,14 +22,14 @@ export interface StageProgress {
   summary: string
   /** 戻る段階の鍵 (`blocked` と `stale` のとき. 無ければ null) */
   back: StageKey | null
-  /** 次の 1 手 (段階が返さないか, 形が合わなければ null) */
+  /** 次にすること (段階が返さないか, 形が合わなければ null) */
   next: StageNext | null
 }
 
 /** 段階ごとの進み (読めない段階と問題を選んでいないときは null) */
 export type ProgressMap = Record<StageKey, StageProgress | null>
 
-/** どの段階も印を出さない形 */
+/** どの段階も目印を出さない形 */
 const EMPTY: ProgressMap = { problem: null, data: null, model: null, train: null, infer: null }
 
 /** 段階の鍵か */
@@ -52,7 +52,7 @@ function toNext(body: unknown): StageNext | null {
   }
 }
 
-/** 応答から状態と文, 戻る段階, 次の 1 手を取り出す (状態の形が合わなければ印を出さない) */
+/** 応答から状態と文, 戻る段階, 次にすることを取り出す (状態の形が合わなければ目印を出さない) */
 export function toProgress(body: unknown): StageProgress | null {
   if (!body || typeof body !== 'object') return null
   const { state, summary, back, next } = body as {
@@ -107,7 +107,7 @@ export function isWaiting(progress: ProgressMap, key: StageKey): boolean {
   return back !== null && UNFINISHED.includes(back.state)
 }
 
-/** ML-Studio の帯の下に出す次の 1 手 */
+/** ML-Studio のバーの下に出す次にすること */
 export interface NextStep {
   /** 行き先の段階 (全ての段階が済んで次の操作が無いときは null) */
   stage: StageKey | null
@@ -154,10 +154,10 @@ const fallback = (key: StageKey, from: StageKey, progress: StageProgress): NextS
 })
 
 /**
- * 段階の `next` を次の 1 手にする (`detail` が空なら理由の文を取る段階の文に戻す)
+ * 段階の `next` を次にすることにする (`detail` が空なら理由の文を取る段階の文に戻す)
  *
  * @param key - 行き先の段階
- * @param next - 段階が返した次の 1 手
+ * @param next - 段階が返した次にすること
  * @param marked - 段階の並びで目立たせるか
  * @param from - 理由の文を取る段階
  * @param progress - 理由の文を取る段階の進み
@@ -178,7 +178,7 @@ const fromNext = (
 })
 
 /**
- * 次の 1 手 (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
+ * 次にすること (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
  *
  * 段階の並びの順に見て, 最初の未着手, 古い, 前提が不足の段階を採る (前提が不足で戻る段階が
  * あれば戻る段階). その段階の `next` を出し, 無ければ「<段階の名前>を開く」と状態の短い文.
@@ -188,7 +188,7 @@ const fromNext = (
  * 次にすることかもしれず, 誤った案内をしないため)
  *
  * @param progress - 段階ごとの進み
- * @returns 次の 1 手 (決められなければ null)
+ * @returns 次にすること (決められなければ null)
  */
 export function nextStepOf(progress: ProgressMap): NextStep | null {
   let unknown = false
@@ -242,7 +242,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
 }
 
 /**
- * 次にする段階 (次の 1 手が未着手, 古い, 前提が不足から選んだ段階)
+ * 次にする段階 (次にすることが未着手, 古い, 前提が不足から選んだ段階)
  *
  * @param progress - 段階ごとの進み
  * @returns 段階の鍵 (無ければ null)
@@ -299,7 +299,7 @@ export function useProgress(project: string | null, visit: string): [ProgressMap
   }, [project, visit, version])
 
   const reload = useCallback(() => setVersion((count) => count + 1), [])
-  // 別の問題の進みは出さない (選び直した直後に前の問題の印を見せないため)
+  // 別の問題の進みは出さない (選び直した直後に前の問題の目印を見せないため)
   const map = project !== null && loaded?.project === project ? loaded.map : EMPTY
   return [map, reload]
 }

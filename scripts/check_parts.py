@@ -1,9 +1,9 @@
 """
-5 つのアプリの画面の共通の部品が, ML-Studio の正のファイルの写しかを確かめる
+5 つのアプリの画面の共通の部品が, ML-Studio の正のファイルのコピーかを確かめる
 スクリプト
 
 ML-Studio の parts/ の正のファイル (docs/DESIGN.md の R12) と, 載せた各アプリの
-frontend/src/components/ の同じ名前の写しを SHA-256 で比べ, 合う, 違う,
+frontend/src/components/ の同じ名前のコピーを SHA-256 で比べ, 合う, 違う,
 無いをアプリとファイルごとに出す. 違うときは差の行の数も出す. 既定は差を
 出すだけで 0 で終わり, --strict を付けると差があるときに 1 で終わる. 正の
 ファイルが無いときは 2 で終わる. submodule を取ってから
@@ -15,7 +15,8 @@ import hashlib
 import sys
 from pathlib import Path
 
-# ML-Studio の正のファイルの置き場と名前, 各アプリの写しの置き場 (アプリのルートから)
+# ML-Studio の正のファイルの保存場所と名前, 各アプリのコピーの保存場所
+# (アプリのルートから)
 CANON_DIR = Path("parts")
 NAMES = ("common.tsx", "common-utils.ts")
 COPY_DIR = Path("frontend") / "src" / "components"
@@ -52,14 +53,14 @@ def digest(path: Path) -> str:
 
 def changed_lines(canon: Path, copy: Path) -> int:
     """
-    正と写しの差の行の数を返す関数
+    正とコピーの差の行の数を返す関数
 
     Parameters
     ----------
     canon: Path
         ML-Studio の正のファイル
     copy: Path
-        アプリの写し
+        アプリのコピー
 
     Returns
     ----------
@@ -92,7 +93,7 @@ def report(root: Path) -> list[str]:
     Returns
     ----------
     differences: list[str]
-        正と違うか写しの無い所の説明 (合う所は含まない)
+        正と違うかコピーの無い所の説明 (合う所は含まない)
     """
     # 正のハッシュと, アプリとファイルごとの比べ
     differences = []
@@ -123,7 +124,7 @@ def report(root: Path) -> list[str]:
 
 def main() -> int:
     """
-    5 つのアプリの写しを比べる関数
+    5 つのアプリのコピーを比べる関数
 
     Parameters
     ----------

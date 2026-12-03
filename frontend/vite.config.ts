@@ -13,7 +13,7 @@ export default defineConfig({
   server: {
     proxy: {
       // バックエンドのポートは make dev PORT=... で揃える. Host を画面のまま渡し,
-      // バックエンドの Origin の確かめ (Origin と Host の一致) を通す
+      // バックエンドの Origin の確認 (Origin と Host の一致) を通す
       '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? '8760'}`, changeOrigin: false },
     },
     fs: {
@@ -31,7 +31,7 @@ export default defineConfig({
   build: {
     outDir: '../backend/src/ml_studio/static',
     emptyOutDir: true,
-    // 段階の根の部品は段階ごとのチャンクに分けて読む (Shell.tsx). 超えたら閾値を上げずに分け方を見直す
+    // 段階のルートの部品は段階ごとのチャンクに分けて読む (Shell.tsx). 超えたら閾値を上げずに分け方を見直す
     chunkSizeWarningLimit: 2500,
   },
   test: {

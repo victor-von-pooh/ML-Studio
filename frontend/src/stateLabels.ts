@@ -3,7 +3,7 @@
 /** 段階の状態 (docs/DESIGN.md 9 の節の R13) */
 export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'done' | 'none'
 
-/** 段階の状態の名前 (印と段階の名前に出す語) */
+/** 段階の状態の名前 (目印と段階の名前に出す語) */
 export const STATE_LABELS: Record<ProgressState, string> = {
   skip: '不要',
   blocked: '前提が不足',

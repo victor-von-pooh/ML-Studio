@@ -1,4 +1,4 @@
-# ML-Studio の画面と, submodule の各アプリの画面のパッケージ (根の部品を import する)
+# ML-Studio の画面と, submodule の各アプリの画面のパッケージ (ルートの部品を import する)
 packages:
   - .
   - ../ML-Pathfinder/frontend

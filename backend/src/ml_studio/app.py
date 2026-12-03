@@ -73,7 +73,7 @@ SAMPLES_PATH = "/api/samples"
 # 合わない API の経路で 404 を返すメソッド
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
-# 仕様の名前と版
+# 仕様の名前とバージョン
 TITLE = "ML-Studio"
 VERSION = "0.1.0"
 
@@ -102,7 +102,7 @@ def cookie_name(token: str) -> str:
     トークンを置く Cookie の名前を作る関数
 
     Cookie はポートを区別しないので, 同じ端末の別の起動と重ならない
-    ように, トークンから作る印を名前に付ける
+    ように, トークンから作る目印を名前に付ける
 
     Parameters
     ----------
@@ -112,7 +112,7 @@ def cookie_name(token: str) -> str:
     Returns
     ----------
     name: str
-        Cookie の名前 (ml_studio_token_<印>)
+        Cookie の名前 (ml_studio_token_<目印>)
     """
     digest = hashlib.sha256(token.encode()).hexdigest()[:12]
     name = f"{TOKEN_COOKIE}_{digest}"
@@ -241,7 +241,7 @@ async def check_token(
         response: Response = await call_next(request)
         return response
 
-    # トークンを受け取る GET /api/auth だけの除外 (他のメソッドは確かめの対象)
+    # トークンを受け取る GET /api/auth だけの除外 (他のメソッドは確認の対象)
     token: str = request.app.state.token
     opening = path == AUTH_PATH and request.method == "GET"
     if is_api_path(path) and not opening:
@@ -477,7 +477,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
     """
     見本に当てる手元のデータを作って場所を返す関数 (POST /api/samples)
 
-    置き場は make samples と同じ (ML_STUDIO_HOME の下の samples). 当てる
+    保存場所は make samples と同じ (ML_STUDIO_HOME の下の samples). 当てる
     データが無い見本は場所を null で返す
 
     Parameters
@@ -493,7 +493,7 @@ def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
     Raises
     ----------
     HTTPException
-        印の無い置き場に同じ名前の物があるか, 置き場に書けない場合 (409.
+        目印の無い保存場所に同じ名前の物があるか, 保存場所に書けない場合 (409.
         利用者に出せる理由の文)
     """
     try:
@@ -558,7 +558,7 @@ def create_stage_apis() -> tuple[dict[str, FastAPI], Path]:
     """
     段階のアプリの API を作る関数
 
-    ML-Pathfinder の create_api を先に呼び, その問題の設定の置き場を
+    ML-Pathfinder の create_api を先に呼び, その問題の設定の保存場所を
     後の段階のアプリの create_api に problems_dir として渡す
 
     Parameters
@@ -570,29 +570,29 @@ def create_stage_apis() -> tuple[dict[str, FastAPI], Path]:
     apis: dict[str, FastAPI]
         経路の頭ごとの API のアプリ (段階の並びの順)
     problems_dir: Path
-        ML-Pathfinder が決めた問題の設定の置き場
+        ML-Pathfinder が決めた問題の設定の保存場所
 
     Raises
     ----------
     ValueError
         段階のアプリが起動を止める場合 (読めない自作の部品のモジュールなど)
     """
-    # 問題の設定の段階 (置き場は ML-Pathfinder の既定)
+    # 問題の設定の段階 (保存場所は ML-Pathfinder の既定)
     problem_api = create_problem_api()
     problems_dir: Path = problem_api.state.problems_dir
 
-    # データの分析の段階 (アプリの置き場は ML-Fathom の既定)
+    # データの分析の段階 (アプリの保存場所は ML-Fathom の既定)
     data_api = create_data_api(problems_dir=problems_dir)
 
-    # モデルの作成・選定の段階 (アプリの置き場と自作の部品は
+    # モデルの作成・選定の段階 (アプリの保存場所と自作の部品は
     # ML-CreateArchitecture の既定)
     model_api = create_model_api(problems_dir=problems_dir)
 
-    # 学習・評価の段階 (アプリの置き場は ML-Dashboard の既定. ジョブの
+    # 学習・評価の段階 (アプリの保存場所は ML-Dashboard の既定. ジョブの
     # プロセスとロックをアプリごとに持つので, 1 つのプロセスで 1 度だけ作る)
     train_api = create_train_api(problems_dir=problems_dir)
 
-    # 推論の段階 (アプリの置き場と自作の部品と手順は ML-Provide の既定.
+    # 推論の段階 (アプリの保存場所と自作の部品と手順は ML-Provide の既定.
     # 自作の部品の登録簿は ML-CreateArchitecture と共有)
     infer_api = create_infer_api(problems_dir=problems_dir)
     apis = {
@@ -651,7 +651,7 @@ def create_app(
     """
     ML-Studio の FastAPI アプリを組み立てる関数
 
-    トークン, Origin, ホスト名の確かめ, /api/auth, 画面の配信を持つ ML-Studio の
+    トークン, Origin, ホスト名の確認, /api/auth, 画面の配信を持つ ML-Studio の
     アプリに, 段階のアプリの API を経路の頭ごとに mount する
 
     Parameters
@@ -715,7 +715,7 @@ def create_app(
         AUTH_PATH, authenticate, methods=["GET"], include_in_schema=False
     )
 
-    # 段階のアプリの API と, 他の段階のアプリに渡す問題の設定の置き場
+    # 段階のアプリの API と, 他の段階のアプリに渡す問題の設定の保存場所
     apis, problems_dir = create_stage_apis()
     app.state.problems_dir = problems_dir
     for prefix, api in apis.items():

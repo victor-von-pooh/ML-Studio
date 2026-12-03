@@ -140,7 +140,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する)
   await reachBundle(page, name)
   await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
-  // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
+  // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
   const chooser = page.getByRole('dialog', { name: /^推論するデータ/ })

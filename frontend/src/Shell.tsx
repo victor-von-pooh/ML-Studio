@@ -28,7 +28,7 @@ import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
 
-/** ML-Studio が根の部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
+/** ML-Studio がルートの部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
 // 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
 type ShellStageProps = StageAppProps & {
@@ -40,11 +40,11 @@ type ShellStageProps = StageAppProps & {
 /** 選んでいないことを表す問題の欄の値 */
 const NONE = ''
 
-/** 段階の根の部品を読む (段階ごとに別のチャンクにして, 開いたときに読む) */
+/** 段階のルートの部品を読む (段階ごとに別のチャンクにして, 開いたときに読む) */
 const lazyStage = (load: () => Promise<{ StageApp: ComponentType<ShellStageProps> }>) =>
   lazy(async () => ({ default: (await load()).StageApp }))
 
-/** 段階の根の部品 */
+/** 段階のルートの部品 */
 const STAGE_APPS: Record<StageKey, ComponentType<ShellStageProps>> = {
   problem: lazyStage(() => import('ml-pathfinder-frontend')),
   data: lazyStage(() => import('ml-fathom-frontend')),
@@ -64,8 +64,8 @@ function StageLoading() {
 }
 
 /**
- * 段階の画面の誤りの境界. 段階の画面を読めないときと段階の部品が描く途中で例外を
- * 出したときに, ML-Studio の帯を残して段階の場所に理由と再読み込みのボタンを出す
+ * 段階の画面のエラーの境界. 段階の画面を読めないときと段階の部品が描く途中で例外を
+ * 出したときに, ML-Studio のバーを残して段階の場所に理由と再読み込みのボタンを出す
  */
 class StageBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -186,7 +186,7 @@ function StageNav({
           const waiting = isWaiting(progress, item.key)
           const shown = waiting ? 'none' : mark?.state
           const summary = waiting ? '' : (mark?.summary ?? '')
-          // 印は色だけに頼らず, 状態の文字を名前に含める (次にする段階は文字も足す)
+          // 目印は色だけに頼らず, 状態の文字を名前に含める (次にする段階は文字も足す)
           const markText = shown ? STATE_LABELS[shown] + (isNext ? ', 次にする段階' : '') : null
           const color =
             item.key === stage
@@ -239,7 +239,7 @@ function StageNav({
   )
 }
 
-/** 次の 1 手の帯 (段階の並びの下に 1 つだけ出す. 何をするかと理由の 1 行と, そこへ行くボタン) */
+/** 次にすることのバー (段階の並びの下に 1 つだけ出す. 何をするかと理由の 1 行と, そこへ行くボタン) */
 function NextStepBar({
   step,
   stage,
@@ -307,8 +307,8 @@ function NextStepBar({
 }
 
 /**
- * ML-Studio の画面. 上に共通の帯 (名前, 問題の欄, 段階の並び, 明暗の切り替え),
- * その下に経路の頭で選んだ段階の根の部品を置く
+ * ML-Studio の画面. 上に共通のバー (名前, 問題の欄, 段階の並び, ライトモードとダークモードの切り替え),
+ * その下に経路の頭で選んだ段階のルートの部品を置く
  */
 export function Shell() {
   const [location, go, changeProject] = useStageLocation()
@@ -330,12 +330,12 @@ export function Shell() {
   }, [])
   const StageApp = STAGE_APPS[location.stage]
   // 一覧を読めるまでと, 一覧に無い問題 (消されたか, 読めなかった) を選んでいるときは,
-  // 問題を選んでいない扱いにする (進みを読まず, 印を出さない)
+  // 問題を選んでいない扱いにする (進みを読まず, 目印を出さない)
   const listed =
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
   const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
   const next = nextStageOf(progress)
-  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio の帯だけが使うため)
+  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const step = listed ? nextStepOf(progress) : null
   const nextStage = nextRequiredStage(progress, location.stage)
@@ -348,7 +348,7 @@ export function Shell() {
         段階の画面へ移る
       </a>
       <header className="flex shrink-0 flex-col gap-y-2 border-b border-line bg-surface px-4 py-2">
-        {/* 1 行目に名前と問題の欄と明暗の切り替え (段階の並びが折り返しても右上に残す) */}
+        {/* 1 行目に名前と問題の欄とライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <span className="flex items-center gap-2 text-base font-semibold">
             <Workflow size={20} className="text-accent" aria-hidden />
@@ -403,7 +403,7 @@ export function Shell() {
       {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
           段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
       <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
-        {/* 段階を移ると境界も作り直し, 前の段階の誤りを残さない */}
+        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない */}
         <StageBoundary key={location.key}>
           <Suspense fallback={<StageLoading />}>
             <StageApp

@@ -1,5 +1,5 @@
 """
-scripts/doctor.py の確かめのテスト (標準の unittest. python -m unittest
+scripts/doctor.py の確認のテスト (標準の unittest. python -m unittest
 discover -s scripts)
 """
 import socket
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def fake(outputs: Dict[str, Optional[str]]) -> doctor.Runner:
     """
-    道具ごとの出力を返す偽の処理を作る関数
+    ツールごとの出力を返す偽の処理を作る関数
 
     Parameters
     ----------

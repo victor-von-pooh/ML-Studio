@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { expect, type Locator, type Page } from '@playwright/test'
 
-// 通しの確かめ (journey*.spec.ts) で使う, 開いた問題の読み方と待ち方
+// E2E テスト (journey*.spec.ts) で使う, 開いた問題の読み方と待ち方
 
 /**
  * 段階の画面に移った直後の初回の描画を待つ時間. 段階の画面は遅れて読み込むので, 既定 (5 秒) より
@@ -12,7 +12,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export const STAGE_SHOWN = { timeout: 20_000 }
 
 /**
- * 識別子の問題の名前を問題の設定の段階の API から読む. ML-Studio の置き場は起動のときに 1 度だけ消すので,
+ * 識別子の問題の名前を問題の設定の段階の API から読む. ML-Studio の保存場所は起動のときに 1 度だけ消すので,
  * やり直しや先に流れたテストが同じ見本を開いていると, 見本の名前に「 (2)」などが付く. 名前を
  * 決め打ちにせず, 開いた問題の名前で確かめるために使う
  */
@@ -125,11 +125,11 @@ export async function reachBundle(
 
 /**
  * 推論の結果の画面で結論を出す. 判定が赤の実験から作った推論パッケージの結果は, 結論の代わりに「結論は
- * まだ出していません」の札に判定と「承知の上で結論を見る」を出す. 判定の中身に頼らないよう,
- * 結果の画面 (見出しの CSV) が出た後にその札があれば, 札の赤の判定の見出しを確かめてから押す
+ * まだ出していません」のバッジに判定と「承知の上で結論を見る」を出す. 判定の中身に頼らないよう,
+ * 結果の画面 (見出しの CSV) が出た後にそのバッジがあれば, バッジの赤の判定の見出しを確かめてから押す
  */
 export async function showConclusion(page: Page) {
-  // 見出しと札は同じ結果の応答から一緒に描くので, 見出しが出た後なら札の有無が決まっている
+  // 見出しとバッジは同じ結果の応答から一緒に描くので, 見出しが出た後ならバッジの有無が決まっている
   await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(STAGE_SHOWN)
   const held = page.getByRole('region', { name: '結論はまだ出していません', exact: true })
   if (await held.isVisible()) {
@@ -142,7 +142,7 @@ export async function showConclusion(page: Page) {
 /**
  * 学習のプロジェクトに, ML-Studio の Python を呼ぶだけの環境 (`.venv/bin/python`) を置く.
  * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
- * 作ると依存をネットワークから取得して重くなるので, 通しの確認では作らずに ML-Studio の
+ * 作ると依存をネットワークから取得して重くなるので, E2E テストでは作らずに ML-Studio の
  * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストで確かめる (ML-Dashboard の
  * e2e は知らせの文だけ)
  */
@@ -179,7 +179,7 @@ export function defaultProjectDir(name: string): string {
 }
 
 /**
- * 問いに答え終えた問題の画面で, 主なボタン「書き出して次の段階へ」を 1 回押す. 帯の次にすることと,
+ * 問いに答え終えた問題の画面で, 主なボタン「書き出して次の段階へ」を 1 回押す. バーの次にすることと,
  * 押す前に出る書き出す場所を確かめ, 押した後に次の段階 (stage) へ移り, 既定の場所に学習の
  * プロジェクトができたことを確かめる
  */

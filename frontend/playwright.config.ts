@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-// ML-Studio の通しのテスト. e2e/serve.sh が作業用の置き場で ML-Studio を起動する
+// ML-Studio の E2E テスト. e2e/serve.sh が作業用の保存場所で ML-Studio を起動する
 const port = Number(process.env.E2E_PORT ?? 8796)
 
 export default defineConfig({
@@ -9,8 +9,8 @@ export default defineConfig({
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  // 通しの確かめ (学習を含む) と ML-Studio の画面の確かめを分け, CI では別のジョブで流す. ML-Studio と置き場を
-  // 1 つで共有するので, workers: 1 の直列が前提 (通しの確かめは問題ごとに分かれるが, ML-Studio の欄と
+  // E2E テスト (学習を含む) と ML-Studio の画面の確認を分け, CI では別のジョブで流す. ML-Studio と保存場所を
+  // 1 つで共有するので, workers: 1 の直列が前提 (E2E テストは問題ごとに分かれるが, ML-Studio の欄と
   // 一覧は共有する)
   projects: [
     { name: 'studio', testIgnore: /(journey(-[^/]+)?|mobile)\.spec\.ts$/ },

@@ -1,7 +1,7 @@
 /** 選んだ問題を残す localStorage の鍵 */
 export const PROJECT_KEY = 'studio-project'
 
-/** 明暗を残す localStorage の鍵 (5 つのアプリと同じ) */
+/** ライトモードかダークモードかを残す localStorage の鍵 (5 つのアプリと同じ) */
 export const THEME_KEY = 'theme'
 
 /** localStorage から読む (読めない環境では null) */

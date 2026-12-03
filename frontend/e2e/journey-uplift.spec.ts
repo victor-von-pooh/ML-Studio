@@ -23,7 +23,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  // 手順を置き換える確かめの窓だけ受け, 他は誤りとして落とす
+  // 手順を置き換える確認ダイアログだけ受け, 他はエラーとして落とす
   const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えて保存しますか$/
   page.on('dialog', (dialog) => {
     if (recipeReplace.test(dialog.message())) {
@@ -94,7 +94,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
   // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
-  // 出る (ML-Studio の帯の次の 1 手が指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
+  // 出る (ML-Studio のバーの次にすることが指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
   // 手順を作って保存まで済ませるので, 押すだけで used が学習に使う列から消える
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(encodeHint).toBeVisible()
@@ -186,7 +186,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
   // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
-  // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録を対話で選んで推論する
+  // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録をダイアログで選んで推論する
   await reachBundle(page, name)
   // 効果の推論パッケージは問題を使わない (配る数の上限はパッケージが持つ) ので, 問題へはつながない
   await expect(
@@ -194,7 +194,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
       '選んだ問題をつながずに登録しました: この推論パッケージは問題を使わないので, つないでいません',
     ),
   ).toBeVisible()
-  // 推論するデータは対話で選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
+  // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
   const source = page.getByLabel(/^効果を見積もる行の表/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
   const chooser = page.getByRole('dialog', { name: /^効果を見積もる行の表/ })
