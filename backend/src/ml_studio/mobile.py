@@ -192,6 +192,10 @@ EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
 # 元の実験の判定の reason の字数の上限
 MAX_REASON_CHARS = 200
 
+# 写真の応答の赤の判定の text (数を入れた 1 文. 文にクラス名が入るため
+# 長くなりうる) の字数の上限. 超えたら切って「…」を付ける
+MAX_VERDICT_TEXT_CHARS = 400
+
 
 def is_mobile_path(path: str) -> bool:
     """
@@ -2611,7 +2615,8 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            id, bundle, created_at, classes, conclusion
+            id, bundle, created_at, classes, conclusion (赤の実験から作った
+            パッケージでは classes と conclusion の代わりに experiment_verdict)
         """
         data = await read_photo(request)
         extension = photo_kind(data)
@@ -2675,6 +2680,28 @@ def create_mobile_api(
         classes = pick_classes(result.get("top_classes"))
         if classes is None or not is_identifier(result.get("id")):
             raise unreadable
+        verdict = pick_experiment_verdict(result.get("experiment_verdict"))
+        if verdict["level"] == "bad":
+            # 赤の実験から作った推論パッケージは, 結論と種類の確からしさを出さずに
+            # 判定を返す (ML-Studio の推論の段階の画面と同じ)
+            raw = result.get("experiment_verdict")
+            detail = raw.get("text") if isinstance(raw, dict) else None
+            return {
+                "id": result["id"],
+                "bundle": text(found[0].get("name")) or "",
+                "created_at": text(result.get("created_at")),
+                "experiment_verdict": {
+                    "level": "bad",
+                    "reason": verdict["reason"],
+                    "text": (
+                        detail
+                        if len(detail) <= MAX_VERDICT_TEXT_CHARS
+                        else detail[: MAX_VERDICT_TEXT_CHARS - 1] + "…"
+                    )
+                    if isinstance(detail, str) and detail
+                    else None,
+                },
+            }
         sentences = result.get("sentences")
         conclusion = (
             sentences[0]
