@@ -281,6 +281,16 @@ class DesignTableTest(unittest.TestCase):
         self.assertIn("| ML-EDA | `aaaaaaa` |", text)
         self.assertIn("| ML-Quest | `aaaaaaa` | 表の外", text)
 
+    def test_warn_when_heading_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            design = Path(temp) / "DESIGN.md"
+            design.write_text("# 設計\n\n本文\n", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                changed = bump.update_design_table(design, {"ml-quest": {NEW}})
+        self.assertFalse(changed)
+        self.assertIn("警告: ", err.getvalue())
+
 
 class FailedTestsTest(unittest.TestCase):
     def test_pick_names(self) -> None:
