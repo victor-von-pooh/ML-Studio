@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { formatTime } from './lib/mobileDevices'
+import { formatTime, REFRESH_MS } from './lib/mobileDevices'
 import { MobileDevicesPanel } from './MobileDevices'
 import type { MobileDevices } from './lib/mobileDevices'
 import { Shell } from './Shell'
@@ -141,6 +141,46 @@ describe('つないでいるスマホ', () => {
     await waitFor(() =>
       expect(within(region).getByText('つないでいるスマホはありません')).toBeInTheDocument(),
     )
+  })
+
+  it('画面が見えている間は一定の間隔で読み直し, 台数を更新する', async () => {
+    const rows: ReturnType<typeof phone>[] = []
+    const calls = stubDevices(rows)
+    // 読み直しの間隔の時計だけを取り出す (他の時計はそのまま動かす)
+    const ticks: (() => void)[] = []
+    const original = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) => {
+      if (delay === REFRESH_MS) {
+        ticks.push(handler)
+        return 0
+      }
+      return original(handler, delay)
+    }) as typeof window.setInterval)
+    let state: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+    render(<Shell />)
+    await screen.findByRole('button', { name: 'スマホ (0 台)' })
+    expect(ticks).toHaveLength(1)
+    // QR コードで 1 台つないだ後の読み直しで, ボタンを押さずに台数が変わる
+    rows.push(phone('aaaa1111', 'Pixel 8'))
+    act(() => ticks[0]!())
+    await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    // 隠れている間は読まない
+    state = 'hidden'
+    rows.length = 0
+    const before = calls.filter((call) => call === 'GET').length
+    act(() => ticks[0]!())
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(calls.filter((call) => call === 'GET')).toHaveLength(before)
+    // 見えたらすぐ読み直す
+    state = 'visible'
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await screen.findByRole('button', { name: 'スマホ (0 台)' })
+    expect(calls.filter((call) => call === 'GET')).toHaveLength(before + 1)
   })
 
   it('Esc で欄を閉じ, 開いたボタンに focus を戻す', async () => {
