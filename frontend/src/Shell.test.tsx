@@ -625,6 +625,28 @@ describe('ML-Studio の画面', () => {
       expect(data).toHaveAttribute('title', '問題の答えが変わりました')
       // 状態は点の色だけに頼らず, 名前の文字で伝える (点は読み上げから外す)
       expect(screen.getByTestId('stage-dot-data')).toHaveAttribute('aria-hidden', 'true')
+      // 点は状態ごとに形を変える (色の差が見えなくても見分けられるように)
+      const dot = (key: string) => screen.getByTestId(`stage-dot-${key}`)
+      expect(dot('problem')).toHaveAttribute('data-dot', 'done')
+      expect(dot('problem')).toHaveClass('bg-[#4ac26b]')
+      expect(dot('data')).toHaveAttribute('data-dot', 'stale')
+      expect(dot('data').className).toMatch(/linear-gradient/)
+      expect(dot('model')).toHaveAttribute('data-dot', 'blocked')
+      expect(dot('model')).toHaveTextContent('!')
+      expect(dot('model')).not.toHaveClass('rounded-full')
+      expect(dot('train')).toHaveAttribute('data-dot', 'running')
+      expect(dot('train')).toHaveClass('animate-spin', 'motion-reduce:animate-none')
+      expect(dot('infer')).toHaveAttribute('data-dot', 'none')
+      expect(dot('infer')).toHaveClass('border-2')
+      expect(dot('infer')).not.toHaveClass('border-dashed')
+      // 形の class は 6 つの状態で全て違う
+      expect(
+        new Set(['problem', 'data', 'model', 'train', 'infer'].map((k) => dot(k).className)).size,
+      ).toBe(5)
+      // 今の段階 (問題の設定) は状態の文字を見える形でも出す. 読み上げは名前の文字で読むので外す
+      const current = screen.getByTestId('stage-current-state')
+      expect(current).toHaveTextContent('済み')
+      expect(current).toHaveAttribute('aria-hidden', 'true')
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
@@ -642,6 +664,8 @@ describe('ML-Studio の画面', () => {
       const skip = await screen.findByRole('link', { name: /^モデルの作成・選定 \(不要\)$/ })
       expect(skip).toHaveAttribute('data-state', 'skip')
       expect(skip).toHaveClass('text-[#8c959f]')
+      expect(screen.getByTestId('stage-dot-model')).toHaveAttribute('data-dot', 'skip')
+      expect(screen.getByTestId('stage-dot-model')).toHaveClass('border-dashed')
       expect(skip).not.toHaveAttribute('data-next')
       expect(skip).toHaveAttribute('href', '/model?project=111111111111')
       // 最初の「未着手」は学習・評価で, 次の推論は選ばない

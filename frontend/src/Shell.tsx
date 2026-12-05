@@ -20,6 +20,7 @@ import {
   useProgress,
   type NextStep,
   type ProgressMap,
+  type ProgressState,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
@@ -129,7 +130,7 @@ function ProjectSelect({
         value={project ?? NONE}
         onChange={change}
         aria-describedby={error ? 'studio-project-error' : undefined}
-        className={`h-8 max-w-56 min-w-0 rounded-md border border-[#59636e] bg-[#2d333b] px-2 text-sm text-white dark:border-[#3d444d] dark:bg-[#151b23] ${BAR.focus}`}
+        className={`h-8 max-w-56 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white dark:bg-[#151b23] ${BAR.focus}`}
       >
         <option value={NONE}>-</option>
         {items.map((item) => (
@@ -168,14 +169,35 @@ const BAR = {
     'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] text-[var(--primary-text,#ffffff)] dark:border-[var(--primary-border,#2ea043)] dark:bg-[var(--primary-bg,#238636)]',
 } as const
 
-/** 段階の目印の点の形 (済みは緑の点, 未着手は枠だけの点. 色だけに頼らず, 状態はリンクの名前の文字でも伝える) */
-const DOT: Record<string, string> = {
-  done: 'bg-[#4ac26b]',
-  running: 'bg-[#54aeff]',
-  stale: 'bg-[#d4a72c]',
-  blocked: 'bg-[#ff8182]',
-  skip: 'border-2 border-dashed border-[#8c959f]',
-  none: 'border-2 border-[#8c959f]',
+/**
+ * 段階の目印の点の形. 色の差が見えなくても状態を見分けられるよう, 状態ごとに形を変える
+ * (済みは塗った丸, 実行中は回る輪, 古いは半分だけ塗った丸, 前提が不足は「!」の入った四角, 不要は破線の丸,
+ * 未着手は枠だけの丸). 状態はリンクの名前の文字でも伝える
+ */
+const DOT: Record<ProgressState, string> = {
+  done: 'size-2.5 rounded-full bg-[#4ac26b]',
+  running:
+    'size-2.5 rounded-full border-2 border-[#54aeff] border-t-transparent animate-spin motion-reduce:animate-none',
+  stale:
+    'size-2.5 rounded-full border-2 border-[#d4a72c] bg-[linear-gradient(90deg,#d4a72c_50%,transparent_50%)]',
+  blocked:
+    'flex size-3 items-center justify-center rounded-[3px] bg-[#ff8182] text-[9px] leading-none font-bold text-[#1f2328]',
+  skip: 'size-2.5 rounded-full border-2 border-dashed border-[#8c959f]',
+  none: 'size-2.5 rounded-full border-2 border-[#8c959f]',
+}
+
+/** 段階の目印の点 (読み上げから外す. 状態はリンクの名前の文字で読む) */
+function StageDot({ stage, state }: { stage: StageKey; state: ProgressState }) {
+  return (
+    <span
+      aria-hidden
+      data-testid={`stage-dot-${stage}`}
+      data-dot={state}
+      className={`box-border shrink-0 ${DOT[state]}`}
+    >
+      {state === 'blocked' ? '!' : null}
+    </span>
+  )
 }
 
 /** 段階の並び */
@@ -234,12 +256,18 @@ function StageNav({
                 data-next={isNext ? 'true' : undefined}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
-                <span
-                  aria-hidden
-                  data-testid={`stage-dot-${item.key}`}
-                  className={`box-border size-2 shrink-0 rounded-full ${DOT[shown ?? 'none']}`}
-                />
+                <StageDot stage={item.key} state={shown ?? 'none'} />
                 {item.label}
+                {/* 今の段階は状態の文字も見える形で小さく出す (読み上げは下の見えない文字で読む) */}
+                {isCurrent && shown && (
+                  <span
+                    aria-hidden
+                    data-testid="stage-current-state"
+                    className="font-normal opacity-80"
+                  >
+                    {STATE_LABELS[shown]}
+                  </span>
+                )}
                 {/* 名前と状態の間の空白は span の外に置く (span の中の頭の空白は名前の計算で落ちるため) */}
                 {markText && ' '}
                 {markText && <span className="sr-only">{`(${markText})`}</span>}
