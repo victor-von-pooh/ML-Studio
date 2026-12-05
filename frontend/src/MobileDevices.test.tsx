@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { formatTime } from './lib/mobileDevices'
+import { formatTime, REFRESH_MS } from './lib/mobileDevices'
 import { MobileDevicesPanel } from './MobileDevices'
 import type { MobileDevices } from './lib/mobileDevices'
 import { Shell } from './Shell'
@@ -141,6 +141,108 @@ describe('つないでいるスマホ', () => {
     await waitFor(() =>
       expect(within(region).getByText('つないでいるスマホはありません')).toBeInTheDocument(),
     )
+  })
+
+  it('画面が見えている間は一定の間隔で読み直し, 台数を更新する', async () => {
+    const rows: ReturnType<typeof phone>[] = []
+    const calls = stubDevices(rows)
+    // 読み直しの間隔の時計だけを取り出す (他の時計はそのまま動かす)
+    const ticks: (() => void)[] = []
+    const original = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) => {
+      if (delay === REFRESH_MS) {
+        ticks.push(handler)
+        return 0
+      }
+      return original(handler, delay)
+    }) as typeof window.setInterval)
+    let state: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+    render(<Shell />)
+    await screen.findByRole('button', { name: 'スマホ (0 台)' })
+    expect(ticks).toHaveLength(1)
+    // QR コードで 1 台つないだ後の読み直しで, ボタンを押さずに台数が変わる
+    rows.push(phone('aaaa1111', 'Pixel 8'))
+    act(() => ticks[0]!())
+    await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    // 隠れている間は読まない (一覧の fetch は microtask の中で呼ぶので, 流してから数える)
+    state = 'hidden'
+    rows.length = 0
+    const gets = () => calls.filter((call) => call === 'GET').length
+    const before = gets()
+    await act(async () => {
+      ticks[0]!()
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(gets()).toBe(before)
+    expect(screen.getByRole('button', { name: 'スマホ (1 台)' })).toBeInTheDocument()
+    // 見えたらすぐ読み直す
+    state = 'visible'
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await screen.findByRole('button', { name: 'スマホ (0 台)' })
+    expect(gets()).toBe(before + 1)
+  })
+
+  it('一覧が 404 になったらボタンを隠し, 読み直しの時計を止める', async () => {
+    let gone = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        if (input === '/api/mobile-enabled')
+          return new Response(JSON.stringify({ enabled: true }), { status: 200 })
+        if (input === '/api/mobile-devices')
+          return gone
+            ? new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 })
+            : new Response(JSON.stringify({ items: [phone('aaaa1111', 'Pixel 8')] }), {
+                status: 200,
+              })
+        return new Response(input.endsWith('/problems') ? '[]' : '{}', {
+          status: input.endsWith('/problems') ? 200 : 404,
+        })
+      }),
+    )
+    const ticks: (() => void)[] = []
+    const original = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) => {
+      if (delay === REFRESH_MS) {
+        ticks.push(handler)
+        return 4242
+      }
+      return original(handler, delay)
+    }) as typeof window.setInterval)
+    const clear = vi.spyOn(window, 'clearInterval')
+    render(<Shell />)
+    await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    // --mobile 無しで起動し直された
+    gone = true
+    await act(async () => {
+      ticks[0]!()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /スマホ/ })).toBeNull())
+    expect(clear).toHaveBeenCalledWith(4242)
+  })
+
+  it('画面を閉じたら読み直しの時計と見え方の知らせを外す', async () => {
+    stubDevices([phone('aaaa1111', 'Pixel 8')])
+    const original = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) =>
+      delay === REFRESH_MS ? 4343 : original(handler, delay)) as typeof window.setInterval)
+    const clear = vi.spyOn(window, 'clearInterval')
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    const { unmount } = render(<Shell />)
+    await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    const listener = add.mock.calls.find(([type]) => type === 'visibilitychange')?.[1]
+    expect(listener).toBeDefined()
+    expect(clear).not.toHaveBeenCalledWith(4343)
+    unmount()
+    expect(clear).toHaveBeenCalledWith(4343)
+    expect(remove).toHaveBeenCalledWith('visibilitychange', listener)
   })
 
   it('Esc で欄を閉じ, 開いたボタンに focus を戻す', async () => {

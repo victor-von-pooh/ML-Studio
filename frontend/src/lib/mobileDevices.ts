@@ -34,6 +34,9 @@ export const DEVICES_URL = '/api/mobile-devices'
 /** --mobile の起動かを返す経路 (載っていないときも 404 にならない) */
 export const ENABLED_URL = '/api/mobile-enabled'
 
+/** 画面が見えている間に一覧を読み直す間隔 (ミリ秒) */
+export const REFRESH_MS = 30_000
+
 /** 切り離せなかったときの既定の文 */
 const DETACH_FAILED = 'スマホを切り離せませんでした. もう一度試してください'
 
@@ -80,7 +83,8 @@ async function detailOf(response: Response): Promise<string | null> {
  *
  * --mobile の起動かを先に読み (読めなかったときも出さない), 起動のときだけ一覧を読む
  * (載っていない一覧を呼んで 404 を出さないため). 一覧を読めなかったとき
- * (通信の失敗など) は, 最初なら出さず, 一度読めた後なら前の一覧を残して理由を出す
+ * (通信の失敗など) は, 最初なら出さず, 一度読めた後なら前の一覧を残して理由を出す.
+ * 読めた後は, 画面が見えている間だけ REFRESH_MS ごとに読み直す
  */
 export function useMobileDevices(): MobileDevices {
   const [available, setAvailable] = useState(false)
@@ -108,6 +112,16 @@ export function useMobileDevices(): MobileDevices {
         known.current = true
         const response = await fetch(DEVICES_URL, { signal: controller.signal })
         if (controller.signal.aborted) return
+        // 404 は --mobile 無しで起動し直された後の古い画面. ボタンを隠し, 読み直しの時計を止める
+        // (載っていない一覧を呼び続けて 404 をブラウザのエラーの記録に出さないため)
+        if (response.status === 404) {
+          known.current = false
+          loaded.current = false
+          setAvailable(false)
+          setItems([])
+          setError(null)
+          return
+        }
         if (!response.ok) {
           throw new Error(
             (await detailOf(response)) ??
@@ -136,6 +150,25 @@ export function useMobileDevices(): MobileDevices {
   }, [version])
 
   const reload = useCallback(() => setVersion((value) => value + 1), [])
+
+  // --mobile の起動のときだけ, 画面が見えている間は一定の間隔で読み直す
+  // (QR コードでつないだスマホや切り離しを, ボタンを押さずに台数へ出すため).
+  // 隠れている間は読まず, 見えたときにすぐ読み直す (余計な通信をしないため)
+  useEffect(() => {
+    if (!available) return
+    const visible = () => document.visibilityState === 'visible'
+    const timer = window.setInterval(() => {
+      if (visible()) reload()
+    }, REFRESH_MS)
+    const onVisibility = () => {
+      if (visible()) reload()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [available, reload])
 
   const detach = useCallback(
     async (id: string) => {
