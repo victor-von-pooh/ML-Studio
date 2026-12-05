@@ -11,7 +11,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* 画面の色は役割ごとの変数で定義し, ライトとダークで値だけを差し替える.
-   値は GitHub の配色を参考にし, 文字の色は地の色に対して 4.5:1 以上 */
+   値は GitHub の配色が参考. 文字の色は地の色に対して 4.5:1 以上 */
 :root {
   color-scheme: light;
   --bg: #f6f8fa;
