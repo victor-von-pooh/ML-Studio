@@ -695,12 +695,25 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
 | `GET /events` | `job`, `problem`, `state`, `finished_at` |
 
-- `kind` は推論の段階が返す種類の符号をそのまま返す (画面に出す名前への写しは ML-Mobile が持つ). 今の値は次のとおり. 知らない値は v1 の中で足してよい値の種類なので, ML-Mobile は読み飛ばさずに「不明」として出す
+- `kind` は推論の段階が返す種類の符号をそのまま返す (画面に出す名前への写しは ML-Mobile が持つ). 今の値は次のとおりで, 推論の段階の画面の種類の一覧と同じ. 知らない値は v1 の中で足してよい値の種類なので, ML-Mobile は読み飛ばさずに「不明」として出す
 
 | `kind` | 意味 |
 | --- | --- |
+| `table` | 表 |
+| `timeseries` | 時系列 |
 | `image` | 画像 |
+| `text` | 文 |
+| `pointcloud` | 点群 |
+| `audio` | 音声 |
+| `items` | ファイルの組 |
+| `noise` | ノイズだけ |
 | `ready` | 既製のモデル |
+| `rank` | 並べる (利用者とアイテム) |
+| `group` | グループ分け |
+| `anomaly` | 異常スコア |
+| `uplift` | 効果の見積もり |
+| `price` | 価格の最適化 |
+| `demand` | 需要の予測と発注 |
 
 - 結果の一覧は新しい順に 50 件までにする (ML-Mobile は応答の本文を 64 KiB までしか読まないため). 50 件を超えて切ったときは, 応答に `truncated` (真偽値) を足し, 切ったときは真, 切らないときは偽にする (`{"items": [...], "truncated": false}`. v1 は並びの外に項目を足すだけの決まりなので, `items` の形は変えない)
 - 動いている学習の一覧は, 学習・評価の `GET /jobs` を 1 回呼んで組み立てる. 問題の名前は問題の設定の `GET /problems` から付ける. 問題ごとには呼ばない (呼ぶ数を 2 回に保つため)
