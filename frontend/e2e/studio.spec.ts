@@ -843,9 +843,13 @@ test('見本の問題を選ぶと, 段階の並びに状態の表示と次にす
   await expect(stages.getByText('問題を選ぶと進捗が出ます')).toHaveCount(0)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
 
-  // 各段階の状態の短い文は, 段階の並びに見える文字で出る (読み上げ用だけにしない)
-  await expect(stages.getByTestId('stage-summary-problem')).toBeVisible()
-  await expect(stages.getByTestId('stage-summary-problem')).not.toHaveText('')
+  // 各段階の状態の短い文は常には出さず, ホバーで見える title とリンクの説明 (読み上げ) で伝える
+  const summary = stages.getByTestId('stage-summary-problem')
+  await expect(summary).toBeHidden()
+  await expect(summary).not.toHaveText('')
+  const problemLink = stages.getByRole('link', { name: /^問題の設定 / })
+  await expect(problemLink).toHaveAttribute('title', (await summary.textContent())!)
+  await expect(problemLink).toHaveAccessibleDescription((await summary.textContent())!)
   const id = new URL(page.url()).pathname.split('/').pop()!
 
   // 段階を移っても目印は読み直されて残る
@@ -869,7 +873,7 @@ test('見本の問題を選ぶと, 段階の並びに状態の表示と次にす
 
 // 見本を開くと, ML-Studio が用意した見本のデータ (R21) が入った状態で始まり, バーの次にすることが問題の設定の
 // 段階の next (書き出して次の段階へ) を出す. 行き先 (問題の画面) にいる間はボタンでなく
-// 「この画面で:」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
+// 「この画面で、」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
 test('見本を開くとデータが入った状態で始まり, 次の 1 手が段階の next を出す', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -894,7 +898,7 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
 
   // 次にすることは問題の設定の段階の next. 問題の画面にいるので文で出る
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で: 書き出して次の段階へ')
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、書き出して次の段階へ')
   await expect(bar.getByRole('link')).toHaveCount(0)
 
   // 別の段階からはボタンで問題の画面へ戻る

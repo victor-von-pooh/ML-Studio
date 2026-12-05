@@ -26,7 +26,8 @@ export function MobileDevicesButton({
       onClick={onToggle}
       aria-expanded={open}
       aria-controls="mobile-devices"
-      className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      // 上部のバーの暗い帯に置くので, 帯の色に合わせる (色の変数が無い間も同じ見た目になるよう代わりの値を付ける)
+      className="flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] bg-transparent px-3 text-[13px] text-[var(--header-text,#ffffff)] hover:bg-[var(--header-active-bg,#373e47)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#54aeff] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] dark:hover:bg-[var(--header-active-bg,#262c36)]"
     >
       <Smartphone size={16} aria-hidden />
       {`スマホ (${count} 台)`}
