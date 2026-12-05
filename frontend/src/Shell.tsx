@@ -1,6 +1,6 @@
-import { ArrowRight, LoaderCircle, Moon, Sun, TriangleAlert, Workflow } from 'lucide-react'
+import { LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import {
@@ -20,6 +20,7 @@ import {
   useProgress,
   type NextStep,
   type ProgressMap,
+  type ProgressState,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
@@ -58,7 +59,7 @@ function StageLoading() {
   return (
     <div role="status" className="flex h-full items-center justify-center gap-2 text-sm text-ink-2">
       <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
-      段階の画面を読み込んでいます
+      段階の画面を読み込んでいます。
     </div>
   )
 }
@@ -86,7 +87,7 @@ class StageBoundary extends Component<{ children: ReactNode }, { error: Error | 
         >
           <p className="flex items-center gap-2 font-medium text-critical-text">
             <TriangleAlert size={16} aria-hidden />
-            段階の画面を出せません. 再読み込みしてください
+            段階の画面を出せません。再読み込みしてください。
           </p>
           <p className="text-sm break-all text-ink-2">{error.message}</p>
           <button
@@ -121,7 +122,7 @@ function ProjectSelect({
     onSelect(event.target.value === NONE ? null : event.target.value)
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor="studio-project" className="shrink-0 text-xs font-medium text-ink-2">
+      <label htmlFor="studio-project" className={`shrink-0 text-sm ${BAR.muted}`}>
         問題
       </label>
       <select
@@ -129,7 +130,7 @@ function ProjectSelect({
         value={project ?? NONE}
         onChange={change}
         aria-describedby={error ? 'studio-project-error' : undefined}
-        className="h-8 max-w-56 min-w-0 rounded-lg border border-line bg-surface px-2 text-sm"
+        className={`h-8 max-w-56 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white dark:bg-[#151b23] ${BAR.focus}`}
       >
         <option value={NONE}>-</option>
         {items.map((item) => (
@@ -140,11 +141,62 @@ function ProjectSelect({
         {missing && <option value={project}>{`${project}${note}`}</option>}
       </select>
       {error && (
-        <span id="studio-project-error" role="alert" className="text-xs text-critical-text">
+        <span id="studio-project-error" role="alert" className="text-[13px] text-[#ff8182]">
           {error}
         </span>
       )}
     </div>
+  )
+}
+
+/**
+ * 上部のバーと次にすることの帯の色. 色の変数 (index.css) が無い間も同じ見た目になるよう, 変数に代わりの値を
+ * 付けて使う. 上部のバーはライトモードでもダークモードでも暗い帯なので, 段階の目印の点は決まった色にする
+ */
+const BAR = {
+  header:
+    'bg-[var(--header-bg,#1f2328)] text-[var(--header-text,#ffffff)] dark:bg-[var(--header-bg,#010409)] dark:text-[var(--header-text,#f0f6fc)] dark:border-b dark:border-[#3d444d]',
+  muted: 'text-[var(--header-muted,#d1d9e0)]',
+  dim: 'text-[#8c959f]',
+  hover:
+    'hover:bg-[var(--header-active-bg,#373e47)] dark:hover:bg-[var(--header-active-bg,#262c36)]',
+  active:
+    'bg-[var(--header-active-bg,#373e47)] font-bold text-[var(--header-text,#ffffff)] dark:bg-[var(--header-active-bg,#262c36)] dark:text-[var(--header-text,#f0f6fc)]',
+  focus: 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#54aeff]',
+  next: 'border-[var(--next-border,#54aeff)] bg-[var(--next-bg,#ddf4ff)] dark:border-[var(--next-border,#1f6feb)] dark:bg-[var(--next-bg,#121d2f)]',
+  nextLabel: 'text-[var(--next-label,#0550ae)] dark:text-[var(--next-label,#79c0ff)]',
+  primary:
+    'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] text-[var(--primary-text,#ffffff)] dark:border-[var(--primary-border,#2ea043)] dark:bg-[var(--primary-bg,#238636)]',
+} as const
+
+/**
+ * 段階の目印の点の形. 色の差が見えなくても状態を見分けられるよう, 状態ごとに形を変える
+ * (済みは塗った丸, 実行中は回る輪, 古いは半分だけ塗った丸, 前提が不足は「!」の入った四角, 不要は破線の丸,
+ * 未着手は枠だけの丸). 状態はリンクの名前の文字でも伝える
+ */
+const DOT: Record<ProgressState, string> = {
+  done: 'size-2.5 rounded-full bg-[#4ac26b]',
+  running:
+    'size-2.5 rounded-full border-2 border-[#54aeff] border-t-transparent animate-spin motion-reduce:animate-none',
+  stale:
+    'size-2.5 rounded-full border-2 border-[#d4a72c] bg-[linear-gradient(90deg,#d4a72c_50%,transparent_50%)]',
+  blocked:
+    'flex size-3 items-center justify-center rounded-[3px] bg-[#ff8182] text-[9px] leading-none font-bold text-[#1f2328]',
+  skip: 'size-2.5 rounded-full border-2 border-dashed border-[#8c959f]',
+  none: 'size-2.5 rounded-full border-2 border-[#8c959f]',
+}
+
+/** 段階の目印の点 (読み上げから外す. 状態はリンクの名前の文字で読む) */
+function StageDot({ stage, state }: { stage: StageKey; state: ProgressState }) {
+  return (
+    <span
+      aria-hidden
+      data-testid={`stage-dot-${stage}`}
+      data-dot={state}
+      className={`box-border shrink-0 ${DOT[state]}`}
+    >
+      {state === 'blocked' ? '!' : null}
+    </span>
   )
 }
 
@@ -164,11 +216,6 @@ function StageNav({
   hasProject: boolean
   onGo: (stage: StageKey) => void
 }) {
-  // 狭い画面で段階の並びが横にはみ出すときも, 今の段階を見える所へ寄せる
-  const current = useRef<HTMLAnchorElement>(null)
-  useEffect(() => {
-    current.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-  }, [stage])
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
   const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -177,69 +224,76 @@ function StageNav({
     onGo(key)
   }
   return (
-    <nav aria-label="段階" className="flex min-w-0 items-center gap-3 overflow-x-auto">
-      <ol className="flex items-start gap-1 text-sm">
-        {STAGES.map((item, index) => {
+    <nav
+      aria-label="段階"
+      className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:w-auto xl:flex-1"
+    >
+      {/* 狭い画面では折り返して, 5 つの段階を全て見せる */}
+      <ol className="flex flex-wrap items-center gap-1.5 text-[13px]">
+        {STAGES.map((item) => {
           const mark = progress[item.key]
           const isNext = item.key === next
+          const isCurrent = item.key === stage
           // 前の段階が済んでいないための前提の不足は「未着手」と薄く出し, 理由の文を出さない
           const waiting = isWaiting(progress, item.key)
           const shown = waiting ? 'none' : mark?.state
           const summary = waiting ? '' : (mark?.summary ?? '')
-          // 目印は色だけに頼らず, 状態の文字を名前に含める (次にする段階は文字も足す)
-          const markText = shown ? STATE_LABELS[shown] + (isNext ? ', 次にする段階' : '') : null
-          const color =
-            item.key === stage
-              ? 'bg-accent-soft font-medium text-accent-text'
-              : mark?.state === 'skip' || waiting
-                ? 'text-ink-3 hover:bg-surface-2'
-                : 'text-ink-2 hover:bg-surface-2'
+          // 点は色だけに頼らず, 状態の文字を読み上げ用にリンクの名前に含める (次にする段階は文字も足す)
+          const markText = shown ? STATE_LABELS[shown] + (isNext ? '、次にする段階' : '') : null
+          const dim = mark?.state === 'skip' || waiting
+          const color = isCurrent ? BAR.active : `${dim ? BAR.dim : BAR.muted} ${BAR.hover}`
           return (
-            <li key={item.key} className="flex shrink-0 items-start gap-1">
-              {index > 0 && (
-                <span aria-hidden className="py-1 text-ink-3">
-                  →
-                </span>
-              )}
-              <div className="flex min-w-0 flex-col">
-                <a
-                  href={stageUrl(item.key, project)}
-                  onClick={click(item.key)}
-                  ref={item.key === stage ? current : undefined}
-                  aria-current={item.key === stage ? 'step' : undefined}
-                  aria-describedby={summary ? `stage-summary-${item.key}` : undefined}
-                  data-state={mark?.state}
-                  data-waiting={waiting ? 'true' : undefined}
-                  data-next={isNext ? 'true' : undefined}
-                  className={`rounded-lg border-2 px-2 py-1 ${color} ${isNext ? 'border-accent font-semibold' : 'border-transparent'} ${mark?.state === 'skip' ? 'italic' : ''}`}
-                >
-                  {item.label}
-                  {markText && ' '}
-                  {markText && <span className="text-xs">({markText})</span>}
-                </a>
-                {/* 状態の短い文は見える文字で 2 行まで出す (長いものは切り, 全文は title). 名前のリンクの説明に結ぶので, 読み上げでは二重に読まない */}
-                {summary && (
+            <li key={item.key} className="flex shrink-0">
+              <a
+                href={stageUrl(item.key, project)}
+                onClick={click(item.key)}
+                aria-current={isCurrent ? 'step' : undefined}
+                aria-describedby={summary ? `stage-summary-${item.key}` : undefined}
+                // 状態の理由は常には出さず, ホバーで見せる (読み上げでは説明として読む)
+                title={summary || undefined}
+                data-state={mark?.state}
+                data-waiting={waiting ? 'true' : undefined}
+                data-next={isNext ? 'true' : undefined}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+              >
+                <StageDot stage={item.key} state={shown ?? 'none'} />
+                {item.label}
+                {/* 今の段階は状態の文字も見える形で小さく出す (読み上げは下の見えない文字で読む) */}
+                {isCurrent && shown && (
                   <span
-                    id={`stage-summary-${item.key}`}
-                    title={summary}
                     aria-hidden
-                    data-testid={`stage-summary-${item.key}`}
-                    className="line-clamp-2 max-w-60 px-2 text-xs text-ink-3"
+                    data-testid="stage-current-state"
+                    className="font-normal opacity-80"
                   >
-                    {summary}
+                    {STATE_LABELS[shown]}
                   </span>
                 )}
-              </div>
+                {/* 名前と状態の間の空白は span の外に置く (span の中の頭の空白は名前の計算で落ちるため) */}
+                {markText && ' '}
+                {markText && <span className="sr-only">{`(${markText})`}</span>}
+              </a>
+              {/* 状態の理由はリンクの説明 (aria-describedby) に結ぶだけで, 画面には出さない */}
+              {summary && (
+                <span
+                  id={`stage-summary-${item.key}`}
+                  hidden
+                  data-testid={`stage-summary-${item.key}`}
+                >
+                  {summary}
+                </span>
+              )}
             </li>
           )
         })}
       </ol>
-      {!hasProject && <p className="shrink-0 text-xs text-ink-3">問題を選ぶと進捗が出ます</p>}
+      {!hasProject && (
+        <p className={`shrink-0 text-[13px] ${BAR.muted}`}>問題を選ぶと進捗が出ます。</p>
+      )}
     </nav>
   )
 }
 
-/** 次にすることのバー (段階の並びの下に 1 つだけ出す. 何をするかと理由の 1 行と, そこへ行くボタン) */
+/** 次にすることの帯 (上部のバーの下に 1 つだけ出す. 何をするかと理由の 1 文と, そこへ行く緑のボタン) */
 function NextStepBar({
   step,
   stage,
@@ -268,40 +322,38 @@ function NextStepBar({
     onGo(target, path)
   }
   return (
-    <section
-      aria-labelledby="next-step-name"
-      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface-2 px-4 py-2 text-sm"
-    >
-      <span id="next-step-name" className="shrink-0 text-xs font-medium text-ink-2">
-        次にすること
-      </span>
-      <p data-testid="next-step-detail" className="min-w-0 flex-1 text-ink">
-        {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
-            (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
-        {target !== null && here && !step.opens && (
-          <span data-testid="next-step-here" className="mr-2 font-medium">
-            この画面で: {step.label}
-          </span>
+    <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 sm:px-6">
+        <span id="next-step-name" className={`shrink-0 text-[13px] font-bold ${BAR.nextLabel}`}>
+          次にすること
+        </span>
+        <p data-testid="next-step-detail" className="min-w-0 flex-[1_1_320px] text-base">
+          {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
+              (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
+          {target !== null && here && !step.opens && (
+            <span data-testid="next-step-here" className="mr-2 inline-block font-bold">
+              この画面で、{step.label}
+            </span>
+          )}
+          {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
+              (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない) */}
+          {target !== null && target !== stage && !step.opens && (
+            <span data-testid="next-step-there" className="mr-2 inline-block font-bold">
+              {labelOf(target)}の段階で、{step.label}
+            </span>
+          )}
+          <span className="inline-block font-medium">{step.detail}</span>
+        </p>
+        {target !== null && !here && (
+          <a
+            href={stagePathUrl(target, path, project)}
+            onClick={click}
+            className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+          >
+            {step.label}
+          </a>
         )}
-        {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
-            (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない) */}
-        {target !== null && target !== stage && !step.opens && (
-          <span data-testid="next-step-there" className="mr-2 font-medium">
-            {labelOf(target)}の段階で: {step.label}
-          </span>
-        )}
-        {step.detail}
-      </p>
-      {target !== null && !here && (
-        <a
-          href={stagePathUrl(target, path, project)}
-          onClick={click}
-          className="flex shrink-0 items-center gap-1 rounded-lg bg-accent-strong px-3 py-1 font-medium text-white hover:brightness-110"
-        >
-          {step.label}
-          <ArrowRight size={14} aria-hidden />
-        </a>
-      )}
+      </div>
     </section>
   )
 }
@@ -347,19 +399,26 @@ export function Shell() {
       >
         段階の画面へ移る
       </a>
-      <header className="flex shrink-0 flex-col gap-y-2 border-b border-line bg-surface px-4 py-2">
-        {/* 1 行目に名前と問題の欄とライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span className="flex items-center gap-2 text-base font-semibold">
-            <Workflow size={20} className="text-accent" aria-hidden />
-            ML-Studio
-          </span>
-          <ProjectSelect
-            items={projects.items}
-            error={projects.error}
-            project={project}
-            onSelect={selectProject}
-          />
+      <header
+        className={`flex shrink-0 flex-wrap items-center gap-x-7 gap-y-3 px-4 py-3 sm:px-6 ${BAR.header}`}
+      >
+        <span className="text-lg font-bold">ML-Studio</span>
+        <ProjectSelect
+          items={projects.items}
+          error={projects.error}
+          project={project}
+          onSelect={selectProject}
+        />
+        <StageNav
+          stage={location.stage}
+          project={project}
+          progress={progress}
+          next={next}
+          hasProject={listed}
+          onGo={go}
+        />
+        {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
+        <div className="ml-auto flex items-center gap-2">
           {devices.available && (
             <MobileDevicesButton
               count={devices.items.length}
@@ -376,19 +435,11 @@ export function Shell() {
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'ライトモードにする' : 'ダークモードにする'}
-            className="ml-auto rounded p-1 text-ink-3 hover:bg-surface-2"
+            className={`rounded-md p-1.5 ${BAR.muted} ${BAR.hover} ${BAR.focus}`}
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
-        <StageNav
-          stage={location.stage}
-          project={project}
-          progress={progress}
-          next={next}
-          hasProject={listed}
-          onGo={go}
-        />
       </header>
       {showDevices && <MobileDevicesPanel devices={devices} onClose={closeDevices} />}
       {step && (

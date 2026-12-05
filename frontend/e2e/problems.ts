@@ -185,7 +185,7 @@ export function defaultProjectDir(name: string): string {
  */
 export async function exportAndGo(page: Page, name: string, stage: string): Promise<string> {
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で: 書き出して次の段階へ')
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、書き出して次の段階へ')
   await expect(
     page.getByText(
       `押すと学習のプロジェクト (学習のスクリプトと設定の雛形) を ~/ml-projects/${projectFolderName(name)} に書き出し, ${stage}の段階へ移ります.`,

@@ -613,18 +613,40 @@ describe('ML-Studio の画面', () => {
       const link = (name: RegExp) => screen.findByRole('link', { name })
       expect(await link(/^問題の設定 \(済み\)$/)).toBeInTheDocument()
       // 最初の古い段階が次にする段階 (未着手の推論より前)
-      const data = await link(/^データの分析 \(古い, 次にする段階\)$/)
+      const data = await link(/^データの分析 \(古い、次にする段階\)$/)
       expect(data).toHaveAccessibleDescription('問題の答えが変わりました')
       expect(await link(/^モデルの作成・選定 \(前提が不足\)$/)).toBeInTheDocument()
       expect(await link(/^学習・評価 \(実行中\)$/)).toBeInTheDocument()
       expect(await link(/^推論 \(未着手\)$/)).toBeInTheDocument()
-      // 状態の短い文は見える文字で出し, 全文を title に持つ
+      // 状態の短い文は常には出さず, ホバーで見える title に持つ (読み上げはリンクの説明で読む)
       const summary = screen.getByTestId('stage-summary-data')
-      expect(summary).toBeVisible()
+      expect(summary).not.toBeVisible()
       expect(summary).toHaveTextContent('問題の答えが変わりました')
-      expect(summary).toHaveAttribute('title', '問題の答えが変わりました')
-      // 読み上げは名前のリンクの説明だけにし, 見える文は二重に読まない
-      expect(summary).toHaveAttribute('aria-hidden', 'true')
+      expect(data).toHaveAttribute('title', '問題の答えが変わりました')
+      // 状態は点の色だけに頼らず, 名前の文字で伝える (点は読み上げから外す)
+      expect(screen.getByTestId('stage-dot-data')).toHaveAttribute('aria-hidden', 'true')
+      // 点は状態ごとに形を変える (色の差が見えなくても見分けられるように)
+      const dot = (key: string) => screen.getByTestId(`stage-dot-${key}`)
+      expect(dot('problem')).toHaveAttribute('data-dot', 'done')
+      expect(dot('problem')).toHaveClass('bg-[#4ac26b]')
+      expect(dot('data')).toHaveAttribute('data-dot', 'stale')
+      expect(dot('data').className).toMatch(/linear-gradient/)
+      expect(dot('model')).toHaveAttribute('data-dot', 'blocked')
+      expect(dot('model')).toHaveTextContent('!')
+      expect(dot('model')).not.toHaveClass('rounded-full')
+      expect(dot('train')).toHaveAttribute('data-dot', 'running')
+      expect(dot('train')).toHaveClass('animate-spin', 'motion-reduce:animate-none')
+      expect(dot('infer')).toHaveAttribute('data-dot', 'none')
+      expect(dot('infer')).toHaveClass('border-2')
+      expect(dot('infer')).not.toHaveClass('border-dashed')
+      // 形の class は 6 つの状態で全て違う
+      expect(
+        new Set(['problem', 'data', 'model', 'train', 'infer'].map((k) => dot(k).className)).size,
+      ).toBe(5)
+      // 今の段階 (問題の設定) は状態の文字を見える形でも出す. 読み上げは名前の文字で読むので外す
+      const current = screen.getByTestId('stage-current-state')
+      expect(current).toHaveTextContent('済み')
+      expect(current).toHaveAttribute('aria-hidden', 'true')
       expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
     })
 
@@ -641,12 +663,14 @@ describe('ML-Studio の画面', () => {
       await renderShell()
       const skip = await screen.findByRole('link', { name: /^モデルの作成・選定 \(不要\)$/ })
       expect(skip).toHaveAttribute('data-state', 'skip')
-      expect(skip).toHaveClass('text-ink-3')
+      expect(skip).toHaveClass('text-[#8c959f]')
+      expect(screen.getByTestId('stage-dot-model')).toHaveAttribute('data-dot', 'skip')
+      expect(screen.getByTestId('stage-dot-model')).toHaveClass('border-dashed')
       expect(skip).not.toHaveAttribute('data-next')
       expect(skip).toHaveAttribute('href', '/model?project=111111111111')
       // 最初の「未着手」は学習・評価で, 次の推論は選ばない
       expect(
-        await screen.findByRole('link', { name: /^学習・評価 \(未着手, 次にする段階\)$/ }),
+        await screen.findByRole('link', { name: /^学習・評価 \(未着手、次にする段階\)$/ }),
       ).toHaveAttribute('data-next', 'true')
       expect(screen.getByRole('link', { name: /^推論 \(未着手\)$/ })).not.toHaveAttribute(
         'data-next',
@@ -668,13 +692,13 @@ describe('ML-Studio の画面', () => {
       }
       mockProblems(projects)
       await renderShell()
-      await screen.findByRole('link', { name: /^問題の設定 \(未着手, 次にする段階\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(未着手、次にする段階\)$/ })
       for (const label of ['データの分析', 'モデルの作成・選定', '学習・評価', '推論']) {
         const link = screen.getByRole('link', { name: `${label} (未着手)` })
         // 応答の状態はそのまま持ち, 待つ扱いの目印を足す
         expect(link).toHaveAttribute('data-state', 'blocked')
         expect(link).toHaveAttribute('data-waiting', 'true')
-        expect(link).toHaveClass('text-ink-3')
+        expect(link).toHaveClass('text-[#8c959f]')
         expect(link).not.toHaveAccessibleDescription()
       }
       expect(screen.queryByTestId('stage-summary-model')).toBeNull()
@@ -688,7 +712,7 @@ describe('ML-Studio の画面', () => {
       const data = await screen.findByRole('link', { name: /^データの分析 \(前提が不足\)$/ })
       expect(data).not.toHaveAttribute('data-waiting')
       expect(data).toHaveAccessibleDescription('学習のプロジェクトを書き出していません')
-      expect(screen.getByTestId('stage-summary-data')).toBeVisible()
+      expect(data).toHaveAttribute('title', '学習のプロジェクトを書き出していません')
     })
 
     it('404 と 422 の段階と形の合わない応答の段階は状態の表示を出さない', async () => {
@@ -765,14 +789,14 @@ describe('ML-Studio の画面', () => {
       // 保留の間に問題 B を選ぶと, B の進みが出る
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
-      await screen.findByRole('link', { name: /^問題の設定 \(古い, 次にする段階\)$/ })
+      await screen.findByRole('link', { name: /^問題の設定 \(古い、次にする段階\)$/ })
       // 問題 A の応答を解放しても, A の目印 (済み) は出ない
       await act(async () => {
         release()
         await progress.hold['111111111111']
       })
       expect(
-        screen.getByRole('link', { name: /^問題の設定 \(古い, 次にする段階\)$/ }),
+        screen.getByRole('link', { name: /^問題の設定 \(古い、次にする段階\)$/ }),
       ).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: /\(済み\)/ })).toBeNull()
     })
@@ -794,7 +818,7 @@ describe('ML-Studio の画面', () => {
 
       progress.replies['data'] = { status: 200, body: { state: 'stale', summary: '' } }
       act(() => stage.props?.onProgressChange?.())
-      await screen.findByRole('link', { name: /^データの分析 \(古い, 次にする段階\)$/ })
+      await screen.findByRole('link', { name: /^データの分析 \(古い、次にする段階\)$/ })
       expect(progress.urls).toHaveLength(15)
     })
 
@@ -867,7 +891,7 @@ describe('ML-Studio の画面', () => {
         expect(stage.props?.project).toBe('111111111111')
         // 行き先にいる間はボタンを出さず, 何をするかを文字で残す. 段階の中で移るとまた出す
         await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
-        expect(bar()).toHaveTextContent('この画面で: 書き出す前処理を決めて書き出します')
+        expect(bar()).toHaveTextContent('この画面で、書き出す前処理を決めて書き出します')
         act(() => window.history.pushState(null, '', '/data/y'))
         expect(await within(bar()).findByRole('link', { name: '書き出す' })).toBeInTheDocument()
         expect(screen.queryByText(/この画面で/)).toBeNull()
@@ -894,7 +918,7 @@ describe('ML-Studio の画面', () => {
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
         expect(await screen.findByTestId('next-step-there')).toHaveTextContent(
-          'モデルの作成・選定の段階で: 入力と出力を作る',
+          'モデルの作成・選定の段階で、入力と出力を作る',
         )
         expect(bar()).toHaveTextContent('作った後, 「この場所に保存」で保存します')
         expect(within(bar()).getByRole('link', { name: '入力と出力を作る' })).toHaveAttribute(
@@ -951,7 +975,7 @@ describe('ML-Studio の画面', () => {
         expect(pops).toEqual(['/data/x?tab=2&project=111111111111'])
         expect(window.history.length).toBe(length + 1)
         await waitFor(() => expect(within(bar()).queryByRole('link')).toBeNull())
-        expect(bar()).toHaveTextContent('この画面で: 書き出す')
+        expect(bar()).toHaveTextContent('この画面で、書き出す')
         expect(stage.mounts).toBe(mounts)
         expect(stage.app).toBe('ML-Fathom')
       })

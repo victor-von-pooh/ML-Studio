@@ -14,11 +14,11 @@ export type Mark = ProgressState | 'waiting'
 /** 段階の並びのリンクの名前 (目印の文字と次にする段階の文字を含む. 画面の文字で確かめるため) */
 export function markedName(label: string, mark: Mark, next: boolean): string {
   const text = mark === 'waiting' ? STATE_LABELS.none : STATE_LABELS[mark]
-  return `${label} (${text}${next ? ', 次にする段階' : ''})`
+  return `${label} (${text}${next ? '、次にする段階' : ''})`
 }
 
 /**
- * 段階の並びの目印を, リンクの名前の文字 (「データの分析 (未着手, 次にする段階)」など) で確かめる.
+ * 段階の並びの目印を, リンクの名前の文字 (「データの分析 (未着手、次にする段階)」など) で確かめる.
  * 段階の並びの順に 5 つの目印を渡し, 次にする段階は名前か null (無い). `waiting` は応答の状態が
  * `blocked` のまま「未着手」と出て, 理由の文が出ないことも確かめる. 進捗は段階を移るなどで
  * 読み直されるので待って確かめる
