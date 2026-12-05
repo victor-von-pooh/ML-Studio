@@ -112,6 +112,16 @@ export function useMobileDevices(): MobileDevices {
         known.current = true
         const response = await fetch(DEVICES_URL, { signal: controller.signal })
         if (controller.signal.aborted) return
+        // 404 は --mobile 無しで起動し直された後の古い画面. ボタンを隠し, 読み直しの時計を止める
+        // (載っていない一覧を呼び続けて 404 をブラウザのエラーの記録に出さないため)
+        if (response.status === 404) {
+          known.current = false
+          loaded.current = false
+          setAvailable(false)
+          setItems([])
+          setError(null)
+          return
+        }
         if (!response.ok) {
           throw new Error(
             (await detailOf(response)) ??
