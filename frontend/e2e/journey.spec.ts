@@ -217,7 +217,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   // 消えたことを確かめる
   const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
   await expect(
-    page.getByText(/^数値でない列を学習できる形にする手順を作って保存しました/),
+    page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
   // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
