@@ -7,6 +7,7 @@ import {
   proceedToStage,
   reachBundle,
   showConclusion,
+  openResultDetails,
   STAGE_SHOWN,
   placeTrainingPython,
   openLaunchDetails,
@@ -159,6 +160,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByTitle(images, { exact: true })).toBeVisible()
   // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
+  // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
+  await openResultDetails(page)
   // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
   // (件数の多い順で, 片方のクラスだけのこともある) と予測の表の行が出る. 件数は学習の結果で
   // 変わるので形と合計で確かめる. 見本は意思決定をしない (人が予測を見て仕分ける) ので,
