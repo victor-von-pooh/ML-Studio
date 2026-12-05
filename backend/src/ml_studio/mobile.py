@@ -2408,7 +2408,8 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            now, items (job, problem, state, finished_at)
+            now, items (job, problem, state, finished_at), running
+            (動いているジョブの数)
         """
         # since は時差付きの ISO 8601 だけ (時差の + は URL では %2B).
         # 読めなければ 400 (利用者向けの文に決まりは書かない)
@@ -2423,9 +2424,14 @@ def create_mobile_api(
         now = await settle_now(stages, clock, start)
         body = await stages.get("train", "/jobs")
         found: list[tuple[datetime, dict[str, Any]]] = []
+        # 動いているジョブの数. ML-Mobile がこれを見て, 0 より大きい間は
+        # 確認の間隔を縮める (終わりを早く知らせるため)
+        running = 0
         for job in dicts(body):
             finished = parse_time(job.get("finished_at"))
             picked = pick_job(job)
+            if picked is not None and picked["state"] in RUNNING_STATES:
+                running += 1
             if (
                 finished is None
                 or picked is None
@@ -2447,7 +2453,11 @@ def create_mobile_api(
         found.sort(key=lambda pair: pair[0])
         items = [item for _, item in found]
 
-        return {"now": now.isoformat(timespec="seconds"), "items": items}
+        return {
+            "now": now.isoformat(timespec="seconds"),
+            "items": items,
+            "running": running,
+        }
 
     @api.get("/jobs/{job}/curve")
     async def get_curve(job: str) -> dict[str, Any]:

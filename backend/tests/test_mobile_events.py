@@ -145,6 +145,10 @@ def test_events_window_and_shape() -> None:
     ]
     for item in body["items"]:
         assert set(item) == {"job", "problem", "state", "finished_at"}
+    assert set(body) == {"now", "items", "running"}
+    # 動いているジョブは running と finishing の 2 つ (識別子が形に
+    # 合わない物と終わった物は数えない)
+    assert body["running"] == 2
     assert LEAK not in response.text
 
     # 違う時差の since も同じ時刻として比べる (UTC の 00:30 は 09:30)
@@ -247,6 +251,7 @@ def test_events_running_job_announced_once_after_finish() -> None:
         "/events", params={"since": "2026-11-01T10:00:00+09:00"}
     ).json()
     assert first["items"] == []
+    assert first["running"] == 1
 
     state["jobs"][0].update(
         state="completed", finished_at="2026-11-01T10:00:35+09:00"
@@ -256,6 +261,7 @@ def test_events_running_job_announced_once_after_finish() -> None:
     assert [(i["job"], i["state"]) for i in second["items"]] == [
         ("j-1", "completed")
     ]
+    assert second["running"] == 0
     third = client.get("/events", params={"since": second["now"]}).json()
     assert third["items"] == []
 
