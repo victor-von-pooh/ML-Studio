@@ -188,12 +188,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録をダイアログで選んで推論する
   await reachBundle(page, name)
-  // 効果の推論パッケージは問題を使わない (配る数の上限はパッケージが持つ) ので, 問題へはつながない
-  await expect(
-    page.getByText(
-      '選んだ問題をつながずに登録しました: この推論パッケージは問題を使わないので, つないでいません',
-    ),
-  ).toBeVisible()
+  // 効果の推論パッケージも問題につなぐ (問題の今の判断を推論の欄の既定にする)
+  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
   // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
   const source = page.getByLabel(/^効果を見積もる行の表/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
