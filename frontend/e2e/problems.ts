@@ -140,6 +140,21 @@ export async function showConclusion(page: Page) {
 }
 
 /**
+ * 分類の推論の結果の画面で「詳しく」に畳んだ項目 (予測の内訳, 予測と判断の表, 決め直しなど) を
+ * 全て開く. showConclusion の後に呼ぶ (見出しの CSV が出た後なら, 結論と「詳しく」も描いてある).
+ * 「詳しく」の無い並びの画面 (取り込む前の ML-Provide) では何もしない
+ */
+export async function openResultDetails(page: Page) {
+  const more = page.getByRole('region', { name: '詳しく', exact: true })
+  await expect(page.getByRole('region', { name: '結論', exact: true })).toBeVisible(STAGE_SHOWN)
+  if ((await more.count()) === 0) return
+  for (const item of await more.locator(':scope > details').all()) {
+    if (!(await item.evaluate((element) => element.hasAttribute('open'))))
+      await item.locator(':scope > summary').click()
+  }
+}
+
+/**
  * 学習のプロジェクトに, ML-Studio の Python を呼ぶだけの環境 (`.venv/bin/python`) を置く.
  * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
  * 作ると依存をネットワークから取得して重くなるので, E2E テストでは作らずに ML-Studio の
