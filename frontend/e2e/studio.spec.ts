@@ -37,6 +37,16 @@ async function expectSubHeading(page: Page, name: string) {
   await expect(head).toHaveAttribute('href', stageBase(stage.key))
 }
 
+/**
+ * データの分析の段階の一覧で, 畳んだ「ほかの始め方」を開いて「見本のデータを入れる」を押す
+ * 関数
+ */
+async function addSamples(page: Page) {
+  const others = page.locator('details', { hasText: 'ほかの始め方' })
+  await others.locator('summary').click()
+  await others.getByRole('button', { name: '見本のデータを入れる' }).click()
+}
+
 // ML-Studio を開き, 問題の設定の段階で問題を作り, 問題の欄で選んで開く
 test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInfo) => {
   // 画面の例外と console のエラー (React を 2 つ読んだときなど) を集める
@@ -162,7 +172,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   // 出る. 最初の回は保存場所が新しく, studio で見本を入れるのはこのテストだけで workers も 1 なので,
   // 5 件の登録を求める (登録できたのに API が空を返すエラーを拾うため). どの回でも, 全てのデータを
   // 出すと 5 つの見本が 1 つずつ並ぶ)
-  await page.getByRole('button', { name: '見本のデータを入れる' }).click()
+  await addSamples(page)
   expect((await samples).status()).toBe(200)
   const first = testInfo.retry === 0 && testInfo.repeatEachIndex === 0
   await expect(page.getByRole('status')).toHaveText(
@@ -1105,7 +1115,7 @@ test('データの分析の前処理と書き出しの画面でページ全体�
     .getByRole('navigation', { name: '段階' })
     .getByRole('link', { name: 'データの分析' })
     .click()
-  await page.getByRole('button', { name: '見本のデータを入れる' }).click()
+  await addSamples(page)
   await expect(page.getByRole('status')).toHaveText(
     /^(見本を \d+ 件登録しました|見本は登録済みです)/,
     {
