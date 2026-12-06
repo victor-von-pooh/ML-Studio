@@ -24,6 +24,7 @@ import {
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
+import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
@@ -417,8 +418,13 @@ export function Shell() {
   // 問題を選んでいない扱いにする (進みを読まず, 目印を出さない)
   const listed =
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
-  // 段に分けた問題で選んだ段 (問題ごとに覚え, 無いか消えた段なら 1 段目. R25)
-  const [chosenPart, setChosenPart] = useState<{ project: string; part: string } | null>(null)
+  // 段に分けた問題で選んだ段 (問題ごとに覚え, 無いか消えた段なら 1 段目. 開き直しても同じ段で開くよう
+  // sessionStorage にも残す. R25)
+  const [chosenPart, setChosenPart] = useState<ChosenPart | null>(readChosenPart)
+  const choosePart = useCallback((value: ChosenPart) => {
+    writeChosenPart(value)
+    setChosenPart(value)
+  }, [])
   const parts = projects.items.find((item) => item.id === project)?.parts ?? []
   const part =
     project !== null && parts.length > 1
@@ -458,7 +464,7 @@ export function Shell() {
           <PartSelect
             parts={parts}
             part={part}
-            onSelect={(name) => setChosenPart({ project, part: name })}
+            onSelect={(name) => choosePart({ project, part: name })}
           />
         )}
         <StageNav
