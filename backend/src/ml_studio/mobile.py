@@ -184,6 +184,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "GET", re.compile(r"/bundles")),
     ("infer", "GET", re.compile(rf"/chains/{_ID}")),
     ("infer", "GET", re.compile(r"/results")),
+    ("infer", "GET", re.compile(rf"/results/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/rerun")),
@@ -208,6 +209,11 @@ SETTLED_STATES = frozenset({"done", "skip"})
 
 # 段の名前の字数の上限
 MAX_PART_CHARS = 100
+
+# 結果の詳細の, 結論の 1 文と補足と理由の箇条の 1 つの字数の上限と,
+# 理由の箇条の数の上限
+MAX_HEADLINE_CHARS = 200
+MAX_POINTS = 5
 
 # 元の実験の判定の reason の字数の上限
 MAX_REASON_CHARS = 200
@@ -1493,6 +1499,65 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     if verdict not in VERDICTS:
         return None
     picked["verdict"] = verdict
+
+    return picked
+
+
+def short_text(value: Any, limit: int) -> Optional[str]:
+    """
+    空でない文字だけを, 字数の上限で切って返す関数
+
+    Parameters
+    ----------
+    value: Any
+        段階が返した値
+    limit: int
+        字数の上限. 超えたら切って「…」を付ける
+
+    Returns
+    ----------
+    result: Optional[str]
+        文字. 文字でないか空なら None
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    result = value if len(value) <= limit else value[: limit - 1] + "…"
+
+    return result
+
+
+def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
+    """
+    結果の要約を, 結果の詳細の項目 (一覧の項目と結論と理由の箇条) に
+    組み直す関数
+
+    Parameters
+    ----------
+    brief: Any
+        推論の段階の結果の brief
+
+    Returns
+    ----------
+    picked: Optional[dict[str, Any]]
+        decided, verdict, reason, next, headline, headline_note, points.
+        一覧の 4 つがそろわなければ None (pick_brief と同じ)
+    """
+    base = pick_brief(brief)
+    if base is None or not isinstance(brief, dict):
+        return None
+    points = brief.get("points")
+    picked: dict[str, Any] = {
+        **base,
+        "headline": short_text(brief.get("headline"), MAX_HEADLINE_CHARS),
+        "headline_note": short_text(
+            brief.get("headline_note"), MAX_HEADLINE_CHARS
+        ),
+        "points": [
+            point
+            for item in (points if isinstance(points, list) else [])
+            if (point := short_text(item, MAX_HEADLINE_CHARS)) is not None
+        ][:MAX_POINTS],
+    }
 
     return picked
 
@@ -3010,6 +3075,57 @@ def create_mobile_api(
             "truncated": truncated,
             "incomplete": bool(failures),
         }
+
+    @api.get("/problems/{problem}/results/{result}")
+    async def get_result(problem: str, result: str) -> dict[str, Any]:
+        """
+        問題の推論の結果 1 件の詳細を返す関数 (11 の節の「結果の詳細」)
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        result: str
+            結果の識別子
+
+        Returns
+        ----------
+        item: dict[str, Any]
+            一覧の 1 件の項目に, brief の headline, headline_note, points と
+            experiment_verdict の text を足したもの
+
+        Raises
+        ----------
+        HTTPException
+            結果が無いか, 問題の推論パッケージの結果でなければ 404
+        """
+        check_identifier(problem, "問題")
+        check_identifier(result, "結果")
+        missing = "結果が見つかりません. 一覧を読み直してください"
+        try:
+            body = await stages.get("infer", f"/results/{result}")
+        except StageError as error:
+            if error.status == 404:
+                raise HTTPException(404, missing) from error
+            raise
+        bundles, parts = await asyncio.gather(
+            read_bundles(problem), read_bundle_parts(problem)
+        )
+        found = body if isinstance(body, dict) else {}
+        owner = next(
+            (b for b in bundles if b["id"] == found.get("bundle_id")), None
+        )
+        if owner is None or found.get("id") != result:
+            raise HTTPException(404, missing)
+        item = result_item(owner, found, parts)
+        item["brief"] = pick_brief_detail(found.get("brief"))
+        verdict = found.get("experiment_verdict")
+        item["experiment_verdict"]["text"] = short_text(
+            verdict.get("text") if isinstance(verdict, dict) else None,
+            MAX_VERDICT_TEXT_CHARS,
+        )
+
+        return item
 
     @api.get("/problems/{problem}/photo-bundles")
     async def get_photo_bundles(problem: str) -> dict[str, Any]:

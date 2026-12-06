@@ -684,6 +684,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `GET /training/running` | 学習の進み具合 | 全ての問題の動いている学習 (状態が `running` か `finishing` のジョブ) の並び (新しい順. 50 件まで. 形と決まりは下の「動いている学習の一覧」) |
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
 | `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, パッケージの名前, 作った時刻, 3 行の要約 `brief`, 学習の評価 `experiment_verdict` (下の「結果に付く学習の評価」), 元の実験を作ったジョブの識別子 `job` (下の「結果から元の学習を開く」). `brief` は `decided` (決めたこと), `verdict` (この結果の判定. 値は `reliable`, `unreliable`, `unknown`), `reason` (その文), `next` (次の手) を持ち, 要約を持たない結果は `null` |
+| `GET /problems/{problem}/results/{result}` | 結果の要約 | 結果 1 件の詳細. 一覧の 1 件の項目に, 結論の 1 文, 補足, 理由の箇条と, 学習の評価の数を入れた 1 文を足したもの (下の「結果の詳細」) |
 | `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の推論パッケージ (下の「問題の推論パッケージ」) のうち, 写真 1 枚を受け付けるもの (`accepts_photo` が真. 画像の分類) の識別子と名前と種類の名前の並び |
 | `POST /bundles/{bundle}/photo` | 写真で推論 | 写真 1 枚 (下の「写真」) を推論し, `id`, `bundle`, `created_at`, `classes` (種類ごとの名前と確からしさ. 大きい順に 5 つまで), `conclusion` (結論の文) を返す (赤の実験から作った推論パッケージでは `classes` と `conclusion` の代わりに判定 `experiment_verdict`. 下の「写真」). 推論の段階に結果として残る (ML-Studio の画面の推論の段階でも見られるようにするため) |
 | `POST /jobs/{job}/stop` | 学習の進み具合 | 動いているジョブに普通の中断 (エポックの区切りで止める. 強制はしない. 実験の場所が見つからないときは ML-Dashboard が SIGINT を 1 回送るが, 強制には進まない) を頼み, 段階が返したジョブの項目 (`GET /problems/{problem}/training` の 1 件と同じ形) を返す. 頼んだ直後は段階の状態がまだ `running` のことがあり, `stopped` になるのはエポックの区切りで止まった後なので, ML-Mobile は一覧を読み直して確かめる. 動いていないジョブ (`completed`, `stopped`, `failed`) は 409 (「このジョブはもう終わっています. 一覧を読み直してください」), 後の処理中 (`finishing`) は保存の途中で止めないため 409 (「学習の後の処理中なので止められません. 終わるまで待ってください」), `unknown` は頼む. 頼んだ後に段階が `stopped` を返せば成功で 200, `completed` か `failed` なら間に合わなかったので 409. 段階が 409 を返したときは「学習を止められませんでした. Mac の ML-Studio の画面で止めてください」の 409. ジョブが無ければ 404. 呼ぶのは ML-Mobile の確認の窓 (押し間違いを戻せる間) の後 |
@@ -694,9 +695,9 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 - 書く経路は, 写真の推論, 学習の中断, 学習のやり直しの 3 つだけで, 他は全て読むだけ. 中断は動いている学習を止めるだけで, 強制 (プロセスへの割り込み) はできない. 消すことと, 新しい設定で学習を開始することもできない. 学習を開始できるのは, この Mac で前に動かした学習のやり直しだけ (スマホを無くしたときの被害を小さくするため). やり直しで起こりうる被害は, 下の「同じ設定で学習をやり直す」の安全の項に書く
 - 一覧は `{"items": [...]}` の形で返す (並びの外に項目を足せるようにするため). 知らせ (`GET /events`) は `now` と `running` を外に足す
 - 時刻は時差付きの ISO 8601, 名前は snake_case, 分からない値は `null` にし, 項目を省かない
-- `{problem}`, `{job}`, `{bundle}` は英数字と `-` と `_` だけの 1 字から 128 字までを受け付け, 他は段階を呼ばずに 404 にする (段階の経路に `/`, `..`, `?`, `%` などを混ぜて別の経路を呼ばせないため)
+- `{problem}`, `{job}`, `{bundle}`, `{result}` は英数字と `-` と `_` だけの 1 字から 128 字までを受け付け, 他は段階を呼ばずに 404 にする (段階の経路に `/`, `..`, `?`, `%` などを混ぜて別の経路を呼ばせないため)
 - 誤りは `{"detail": "<利用者向けの文>"}`. 問題, ジョブ, 推論パッケージが無ければ 404, 動いていないジョブを止めようとしたら 409, 送った物が受け付けられなければ 400 (推論の段階が写真を読めず `top_classes` が `null` の結果を返したときも「写真が読めない」の 400. 大きすぎる写真は 413, JPEG と PNG 以外は 415), 段階のアプリが答えられなければ 502. 文は ML-Studio が決めた文で, 段階が返した `detail` は載せず, どの段階かの名前だけを入れる (段階の自由な文に手元のパスが混ざるため). この API の中で合わない経路も ML-Studio が決めた文の 404
-- 読む経路が返す項目は次のとおり (どれも `{"items": [...]}`. 結果の一覧は `truncated` も持つ. 曲線だけ「曲線の形」)
+- 読む経路が返す項目は次のとおり (どれも `{"items": [...]}`. 結果の一覧は `truncated` も持つ. 曲線は「曲線の形」, 結果の詳細は 1 件の項目だけで「結果の詳細」)
 
 | 経路 | 1 件の項目 |
 | --- | --- |
@@ -840,6 +841,18 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 - ML-Mobile は, `level` が `bad` の結果の要約の全体 (`brief` の `decided`, `reason`, `next`) を既定で隠し, 判定の見出し (`experiment_verdict` の `reason`) は隠さずに出して, 「承知の上で見る」操作を置く. 操作の後に要約を出す (ML-Provide の画面が赤の結果の結論と要約を既定で出さず, 「承知の上で結論を見る」の後に出すのと合わせるため). 隠すのは既定の表示だけで, 見るかは利用者が決める. `good`, `unclear`, `null` は隠さない
 - `level` は判定の値なので, 知らない値は灰 (`null`) と同じに扱う (状態の「不明」とは別). `level` に値を足すことは v1 の中で許される. 足すときは ML-Mobile の扱いをこの小節に書き足す
 - `reason` は 200 字までに切る (ML-Mobile の本文の上限を守るため)
+
+### 結果の詳細
+
+`GET /problems/{problem}/results/{result}` は, ML-Mobile の結果の詳細の画面のための 1 件の詳細. ML-Provide の結果の画面 (分類の結果の画面の並び) と同じ順 (ラベル, 結論の 1 文, 理由の箇条, 元の学習の曲線, 詳しく) で出せるように, 推論の段階の結果の要約の値を足して返す. 一覧には足さない (理由の箇条は 1 件で数百字になり, 50 件の一覧が ML-Mobile の本文の上限 (64 KiB) を超えうるため).
+
+- 項目は `GET /problems/{problem}/results` の 1 件と同じ (`id`, `bundle`, `kind`, `created_at`, `brief`, `experiment_verdict`, `job`, `part`, `chain`) で, 次を足す
+    - `brief` に `headline` (結論の 1 文. 常体で件を数える), `headline_note` (補足の 1 文), `points` (理由の箇条の並び). 推論の段階の要約の同じ名前の値を写す. 推論の段階が返さない結果 (分類と量でない結果, 古い結果) は `headline` と `headline_note` が `null`, `points` が空の並び. `brief` 自体の決まり (4 つがそろわなければ `null`) は一覧と同じ
+    - `experiment_verdict` に `text` (数を入れた 1 文. 判定が無ければ `null`)
+- 2 つの判定は一覧と同じ値で, `brief.verdict` が「この結果」(推論した表の正解と比べた判定), `experiment_verdict.level` が「学習の評価」(推論パッケージの元の実験の判定). ML-Mobile のラベルは ML-Provide の結論のカードと同じく `brief.verdict` から作る (`reliable` は「良い」, `unknown` は「注意」, `unreliable` は「失敗」). 赤の学習の評価の要約を既定で隠す決まりは一覧と同じ
+- 字数の上限は, `headline` と `headline_note` と箇条の 1 つが 200 字, 箇条が 5 つ, `text` が 400 字 (超えたら切って「…」を付ける). 文字でない値と空の文字は除く
+- 推論の段階の `GET /results/{result}` を呼ぶ. 結果の推論パッケージ (`bundle_id`) が問題の推論パッケージ (上の「問題の推論パッケージ」) でなければ, 結果が無いのと同じ 404 (「結果が見つかりません. 一覧を読み直してください」). 推論の段階が 404 を返したときも同じ 404. 識別子の形が合わなければ段階を呼ばずに 404
+- 古い ML-Studio にはこの経路が無く 404 になる. ML-Mobile は一覧の 1 件の値だけで出す (結論の 1 文の代わりに `decided`, 箇条の代わりに `reason` を 1 つの箇条にする. ML-Provide の画面の古い API の扱いと同じ)
 
 ### 結果から元の学習を開く
 
@@ -1019,6 +1032,7 @@ ML-Studio は段階のアプリの API を, ML-Studio が mount したアプリ�
 | `GET /training/running` | 問題の設定の `GET /problems` (問題の名前) と, 学習・評価の `GET /jobs` |
 | `GET /jobs/{job}/curve` | 学習・評価の `GET /jobs/{job}` (実験) と, その実験の `GET /projects/{project}/runs/{name}/{date}/{time}/history` |
 | `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /chains/{problem}` (推論パッケージの段) と `GET /results?bundle=` (結果の要約は 9 の節の R20, 元の実験を作ったジョブの識別子は 9 の節の R24) |
+| `GET /problems/{problem}/results/{result}` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /chains/{problem}` (推論パッケージの段) と `GET /results/{result}` |
 | `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` と `GET /chains/{problem}` (推論パッケージの段) |
 | `POST /bundles/{bundle}/photo` | 推論の `GET /bundles` (推論パッケージがあり `accepts_photo` が真か) と `POST /bundles/{bundle}/predict` (`source` だけ) |
 | `POST /jobs/{job}/stop` | 学習・評価の `GET /jobs/{job}` (動いているか) と `POST /jobs/{job}/stop` (本文は `{"force": false, "now": false}` に固定) |
