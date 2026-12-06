@@ -190,7 +190,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録をダイアログで選んで推論する
   await reachBundle(page, name)
   // 効果の推論パッケージも問題につなぐ (問題の今の判断を推論の欄の既定にする)
-  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
+  await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible()
   // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
   const source = page.getByLabel(/^効果を見積もる行の表/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
