@@ -134,6 +134,8 @@ def test_recent_window_shape_and_order() -> None:
         "brief": None,
         "experiment_verdict": {"level": None, "reason": None},
         "job": None,
+        "part": None,
+        "chain": None,
     }
     assert body["now"] == "2026-11-01T10:00:25+09:00"
     assert body["truncated"] is False

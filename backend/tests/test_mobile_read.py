@@ -159,8 +159,14 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
 
     for key, api in apis.items():
 
-        async def progress(problem: str, key: str = key) -> Any:
+        async def progress(
+            problem: str, part: Optional[str] = None, key: str = key
+        ) -> Any:
             await guard(key)
+            state.setdefault("progress_calls", []).append((key, part))
+            # 段に分けた問題の段ごとの進み (段を選ばない進みは progress)
+            if part is not None:
+                return state.get("part_progress", {}).get((key, part))
             return state["progress"].get(key)
 
         api.add_api_route("/progress", progress, methods=["GET"])
@@ -220,6 +226,14 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     async def bundles() -> Any:
         await guard("infer")
         return state["bundles"]
+
+    @apis["infer"].get("/chains/{problem}")
+    async def chains(problem: str) -> Any:
+        await guard("infer")
+        # 段に分けた問題でなければ推論の段階と同じく 422
+        if problem not in state.get("chains", {}):
+            raise HTTPException(422, LEAK)
+        return state["chains"][problem]
 
     @apis["infer"].get("/results")
     async def results(bundle: str) -> Any:
@@ -428,7 +442,15 @@ def test_problems() -> None:
     assert response.status_code == 200
     items = response.json()["items"]
     assert [item["id"] for item in items] == [PROBLEM]
-    assert set(items[0]) == {"id", "name", "progress"}
+    assert set(items[0]) == {
+        "id",
+        "name",
+        "progress",
+        "parts",
+        "part_progress",
+    }
+    # 段が 1 つの問題は段の値が空
+    assert items[0]["parts"] == [] and items[0]["part_progress"] == []
     assert items[0]["name"] == "解約"
     assert set(items[0]["progress"]) == set(STAGE_NAMES)
     for progress in items[0]["progress"].values():
@@ -507,6 +529,7 @@ def test_training() -> None:
             "elapsed_sec",
             "remaining_sec",
             "warning",
+            "part",
         }
     assert items[0] == {
         "job": "job-new",
@@ -517,6 +540,7 @@ def test_training() -> None:
         "elapsed_sec": 45.5,
         "remaining_sec": 12.5,
         "warning": "none",
+        "part": None,
     }
     assert items[1]["epoch"] == {"current": 2, "total": 10}
     assert items[1]["elapsed_sec"] == 30.0
@@ -578,6 +602,7 @@ def test_running_training() -> None:
         "started_at": "2026-11-01T10:00:00+09:00",
         "epoch": {"current": 3, "total": 10},
         "warning": "none",
+        "part": None,
     }
     assert LEAK not in response.text
     # 段階への呼び出しは問題の一覧とジョブの一覧の GET だけ
@@ -774,6 +799,8 @@ def test_results() -> None:
         "brief": None,
         "experiment_verdict": {"level": None, "reason": None},
         "job": None,
+        "part": None,
+        "chain": None,
     }
     assert items[1] == {
         "id": "r-1",
@@ -791,6 +818,8 @@ def test_results() -> None:
             "reason": "比べる相手を上回りました",
         },
         "job": "abc123def456",
+        "part": None,
+        "chain": None,
     }
     assert response.json()["truncated"] is False
     assert LEAK not in response.text
@@ -902,13 +931,23 @@ def test_photo_bundles() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "items": [
-            {"id": "b-1", "name": "写真の推論パッケージ", "kind": "image"}
+            {
+                "id": "b-1",
+                "name": "写真の推論パッケージ",
+                "kind": "image",
+                "part": None,
+            }
         ]
     }
     assert LEAK not in response.text
     assert Setup(make_state()).get("/problems/other/photo-bundles").json() == {
         "items": [
-            {"id": "b-3", "name": "写真の推論パッケージ", "kind": "image"}
+            {
+                "id": "b-3",
+                "name": "写真の推論パッケージ",
+                "kind": "image",
+                "part": None,
+            }
         ]
     }
 

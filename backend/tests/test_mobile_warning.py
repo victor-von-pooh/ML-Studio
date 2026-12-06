@@ -363,6 +363,7 @@ def test_running_warning() -> None:
         "started_at",
         "epoch",
         "warning",
+        "part",
     }
     histories = [call for call in setup.calls if call[2].endswith("/history")]
     assert len(histories) == 1

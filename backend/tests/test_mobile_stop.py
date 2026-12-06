@@ -55,6 +55,7 @@ def test_stop_running_job() -> None:
         "epoch",
         "elapsed_sec",
         "remaining_sec",
+        "part",
     }
     assert body["job"] == "job-a" and body["state"] == "running"
     assert body["epoch"] == {"current": 3, "total": 10}

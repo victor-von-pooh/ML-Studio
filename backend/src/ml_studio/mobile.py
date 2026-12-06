@@ -182,6 +182,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
         re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history"),
     ),
     ("infer", "GET", re.compile(r"/bundles")),
+    ("infer", "GET", re.compile(rf"/chains/{_ID}")),
     ("infer", "GET", re.compile(r"/results")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
@@ -199,6 +200,14 @@ VERDICTS = {"reliable", "unreliable", "unknown"}
 # 元の実験の判定の level の値 (good: 緑, unclear: 黄, bad: 赤. 灰の
 # unknown と知らない値は null にする)
 EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
+
+# 段に分けた問題で, 段ごとに読む段階 (推論の段階は段を選ばない) と,
+# 済んだとみなす進みの状態
+PART_STAGES = ("problem", "data", "model", "train")
+SETTLED_STATES = frozenset({"done", "skip"})
+
+# 段の名前の字数の上限
+MAX_PART_CHARS = 100
 
 # 元の実験の判定の reason の字数の上限
 MAX_REASON_CHARS = 200
@@ -1098,6 +1107,151 @@ def text(value: Any) -> Optional[str]:
     return result
 
 
+def part_name(value: Any) -> Optional[str]:
+    """
+    段の名前を, 文字で空でないときだけ字数の上限で切って返す関数
+
+    Parameters
+    ----------
+    value: Any
+        段階が返した段の名前
+
+    Returns
+    ----------
+    name: Optional[str]
+        段の名前 (MAX_PART_CHARS 字まで). 文字でないか空なら None
+    """
+    name = value[:MAX_PART_CHARS] if isinstance(value, str) and value else None
+
+    return name
+
+
+def part_names(value: Any) -> list[str]:
+    """
+    問題の一覧の parts を段の名前の並びにする関数
+
+    Parameters
+    ----------
+    value: Any
+        問題の設定の段階が返した parts
+
+    Returns
+    ----------
+    names: list[str]
+        段の名前の並び. 2 つ以上の段の名前がそろうときだけ並びを返し,
+        段が 1 つか形が違えば空
+    """
+    items = value if isinstance(value, list) else []
+    names = [name for item in items if (name := part_name(item)) is not None]
+    if len(names) < 2 or len(names) != len(items):
+        return []
+
+    return names
+
+
+def overall_progress(
+    parts: list[tuple[str, Optional[dict[str, Any]]]],
+) -> Optional[dict[str, Any]]:
+    """
+    段ごとの進みから, 段を選ばない 1 つの段階の進みを決める関数
+
+    段の順で最初に済んでいない段 (done でも skip でもない段) の進みにし,
+    全ての段が済んでいれば最後の段の進みにする. summary の頭に段の名前を
+    付ける (11 の節の「段に分けた問題」)
+
+    Parameters
+    ----------
+    parts: list[tuple[str, Optional[dict[str, Any]]]]
+        段の名前と, その段の進み (読めなければ None) の組の並び (段の順)
+
+    Returns
+    ----------
+    progress: Optional[dict[str, Any]]
+        選んだ段の進み. 選んだ段の進みが読めなければ None
+    """
+    if not parts:
+        return None
+    chosen = next(
+        (
+            pair
+            for pair in parts
+            if pair[1] is None or pair[1]["state"] not in SETTLED_STATES
+        ),
+        parts[-1],
+    )
+    name, picked = chosen
+    if picked is None:
+        return None
+    summary = f"「{name}」の段: {picked['summary']}"
+    progress = {**picked, "summary": summary}
+
+    return progress
+
+
+def pick_chain(chain: Any) -> Optional[dict[str, Any]]:
+    """
+    推論の段階の結果の chain から, 最終の答えを決める段と段の名前だけを
+    取り出す関数
+
+    Parameters
+    ----------
+    chain: Any
+        推論の段階の結果の chain (段をつないだ結果の記録)
+
+    Returns
+    ----------
+    picked: Optional[dict[str, Any]]
+        final (最終の答えを決める段の名前) と parts (段の名前の並び).
+        段をつないだ結果でないか形が違えば None
+    """
+    if not isinstance(chain, dict):
+        return None
+    final = part_name(chain.get("final"))
+    links = chain.get("parts")
+    names = [
+        part_name(link.get("id")) if isinstance(link, dict) else None
+        for link in (links if isinstance(links, list) else [])
+    ]
+    if final is None or not names or None in names:
+        return None
+    picked = {"final": final, "parts": names}
+
+    return picked
+
+
+def bundle_parts(body: Any) -> dict[str, str]:
+    """
+    推論の段階の段のつなぎから, 推論パッケージの識別子と段の名前の対応を
+    作る関数
+
+    段ごとの候補のうち, その段の学習のプロジェクトから作った推論パッケージ
+    (from_part が真) を, その段に当てる. 2 つの段に当たれば後の段
+
+    Parameters
+    ----------
+    body: Any
+        推論の段階の GET /chains/{problem} の応答
+
+    Returns
+    ----------
+    parts: dict[str, str]
+        推論パッケージの識別子から段の名前への対応 (読めなければ空)
+    """
+    parts: dict[str, str] = {}
+    links = body.get("parts") if isinstance(body, dict) else None
+    for link in dicts(links):
+        name = part_name(link.get("id"))
+        if name is None:
+            continue
+        for choice in dicts(link.get("choices")):
+            if choice.get("from_part") is True and isinstance(
+                choice.get("id"), str
+            ):
+                parts[choice["id"]] = name
+
+    return parts
+
+
 def dicts(body: Any) -> list[dict[str, Any]]:
     """
     段階の返した並びから, 辞書の項目だけを取り出す関数
@@ -1160,7 +1314,8 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     ----------
     item: Optional[dict[str, Any]]
         job, state, started_at, finished_at, epoch, elapsed_sec,
-        remaining_sec. 識別子が形に合わなければ None
+        remaining_sec, part (段に分けた問題の段の名前か None). 識別子が
+        形に合わなければ None
     """
     if not is_identifier(job.get("id")):
         return None
@@ -1190,6 +1345,7 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
         "epoch": epoch,
         "elapsed_sec": elapsed,
         "remaining_sec": number(job.get("remaining_sec")),
+        "part": part_name(job.get("part")),
     }
 
     return item
@@ -2089,7 +2245,7 @@ def create_mobile_api(
         return body
 
     async def read_progress(
-        stage: str, problem: str
+        stage: str, problem: str, part: Optional[str] = None
     ) -> Optional[dict[str, Any]]:
         """
         段階の進みを読み, 読めない段階は None にする関数
@@ -2100,14 +2256,19 @@ def create_mobile_api(
             段階の鍵
         problem: str
             問題の識別子
+        part: Optional[str] = None
+            段に分けた問題で読む段の名前, None の場合は段を渡さない
 
         Returns
         ----------
         progress: Optional[dict[str, Any]]
             段階の進み. 段階が落ちた, 遅い, 読めない場合は None
         """
+        params = {"problem": problem}
+        if part is not None:
+            params["part"] = part
         try:
-            body = await stages.get(stage, "/progress", {"problem": problem})
+            body = await stages.get(stage, "/progress", params)
         except StageError:
             return None
 
@@ -2118,6 +2279,9 @@ def create_mobile_api(
         """
         問題ごとの識別子と名前と段階ごとの進みを返す関数
 
+        段に分けた問題では, 段ごとの進みと, それから決めた段を選ばない進みを
+        返す (11 の節の「段に分けた問題」)
+
         Parameters
         ----------
         None
@@ -2126,7 +2290,8 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             items (id, name, progress (段階の鍵ごとの state, summary, back.
-            読めない段階は null))
+            読めない段階は null), parts (段の名前の並び), part_progress
+            (段ごとの part と progress))
         """
         body = await stages.get("problem", "/problems")
         # 読めない問題 (broken) と形の違う識別子は載せない
@@ -2135,30 +2300,63 @@ def create_mobile_api(
             for item in dicts(body)
             if is_identifier(item.get("id")) and not item.get("broken")
         ]
-        keys = list(STAGE_NAMES)
         limit = asyncio.Semaphore(MAX_CONCURRENT)
 
-        async def limited(key: str, problem: str) -> Optional[dict[str, Any]]:
+        async def limited(
+            key: str, problem: str, part: Optional[str]
+        ) -> Optional[dict[str, Any]]:
             async with limit:
-                return await read_progress(key, problem)
+                return await read_progress(key, problem, part)
 
+        # 読む進みの並び (問題, 段階の鍵, 段. 段を選ばない進みは段が None)
+        calls: list[tuple[str, str, Optional[str]]] = []
+        for item in problems:
+            parts = part_names(item.get("parts"))
+            for key in STAGE_NAMES:
+                if not parts or key not in PART_STAGES or key == "problem":
+                    calls.append((item["id"], key, None))
+            for part in parts:
+                calls.extend((item["id"], key, part) for key in PART_STAGES)
         results = await asyncio.gather(
-            *(limited(key, item["id"]) for item in problems for key in keys)
+            *(limited(key, problem, part) for problem, key, part in calls)
         )
-        items = [
-            {
-                "id": item["id"],
-                "name": text(item.get("name")) or "",
-                "progress": dict(
-                    zip(
-                        keys,
-                        results[index * len(keys) : (index + 1) * len(keys)],
-                        strict=True,
+        found = {
+            call: result for call, result in zip(calls, results, strict=True)
+        }
+        items = []
+        for item in problems:
+            parts = part_names(item.get("parts"))
+            progress = {
+                key: (
+                    overall_progress(
+                        [
+                            (part, found[(item["id"], key, part)])
+                            for part in parts
+                        ]
                     )
-                ),
+                    if parts and key in PART_STAGES and key != "problem"
+                    else found[(item["id"], key, None)]
+                )
+                for key in STAGE_NAMES
             }
-            for index, item in enumerate(problems)
-        ]
+            items.append(
+                {
+                    "id": item["id"],
+                    "name": text(item.get("name")) or "",
+                    "progress": progress,
+                    "parts": parts,
+                    "part_progress": [
+                        {
+                            "part": part,
+                            "progress": {
+                                key: found[(item["id"], key, part)]
+                                for key in PART_STAGES
+                            },
+                        }
+                        for part in parts
+                    ],
+                }
+            )
 
         return {"items": items}
 
@@ -2377,6 +2575,7 @@ def create_mobile_api(
                         "state": picked["state"],
                         "started_at": picked["started_at"],
                         "epoch": picked["epoch"],
+                        "part": picked["part"],
                     },
                 )
             )
@@ -2553,6 +2752,66 @@ def create_mobile_api(
 
         return bundles
 
+    async def read_bundle_parts(problem: str) -> dict[str, str]:
+        """
+        問題の推論パッケージの識別子から, 作った段の名前への対応を読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        parts: dict[str, str]
+            推論パッケージの識別子から段の名前への対応. 段が 1 つの問題と,
+            段のつなぎを読めない問題 (推論の段階の 422 など) は空
+        """
+        try:
+            body = await stages.get("infer", f"/chains/{problem}")
+        except StageError:
+            return {}
+
+        return bundle_parts(body)
+
+    def result_item(
+        bundle: dict[str, Any], result: dict[str, Any], parts: dict[str, str]
+    ) -> dict[str, Any]:
+        """
+        推論の段階の結果を, 結果の一覧の 1 件の項目に組み直す関数
+
+        Parameters
+        ----------
+        bundle: dict[str, Any]
+            結果の推論パッケージ
+        result: dict[str, Any]
+            推論の段階の結果
+        parts: dict[str, str]
+            推論パッケージの識別子から段の名前への対応
+
+        Returns
+        ----------
+        item: dict[str, Any]
+            id, bundle, kind, created_at, brief, experiment_verdict, job,
+            part, chain
+        """
+        chain = pick_chain(result.get("chain"))
+        item = {
+            "id": result["id"],
+            "bundle": text(bundle.get("name")) or "",
+            "kind": bundle_kind(bundle),
+            "created_at": text(result.get("created_at")),
+            "brief": pick_brief(result.get("brief")),
+            "experiment_verdict": pick_experiment_verdict(
+                result.get("experiment_verdict")
+            ),
+            "job": pick_result_job(result.get("job")),
+            "part": (chain["parts"][-1] if chain else parts.get(bundle["id"])),
+            "chain": chain,
+        }
+
+        return item
+
     @api.get("/problems/{problem}/results")
     async def get_results(problem: str) -> dict[str, Any]:
         """
@@ -2567,10 +2826,12 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             items (id, bundle, kind, created_at, brief, experiment_verdict,
-            job) と, 上限で切ったかを表す truncated
+            job, part, chain) と, 上限で切ったかを表す truncated
         """
         check_identifier(problem, "問題")
-        bundles = await read_bundles(problem)
+        bundles, parts = await asyncio.gather(
+            read_bundles(problem), read_bundle_parts(problem)
+        )
         limit = asyncio.Semaphore(MAX_CONCURRENT)
 
         async def read_results(bundle: dict[str, Any]) -> Any:
@@ -2590,17 +2851,7 @@ def create_mobile_api(
         if failures and len(failures) == len(bodies):
             raise failures[0]
         items = [
-            {
-                "id": result["id"],
-                "bundle": text(bundle.get("name")) or "",
-                "kind": bundle_kind(bundle),
-                "created_at": text(result.get("created_at")),
-                "brief": pick_brief(result.get("brief")),
-                "experiment_verdict": pick_experiment_verdict(
-                    result.get("experiment_verdict")
-                ),
-                "job": pick_result_job(result.get("job")),
-            }
+            result_item(bundle, result, parts)
             for bundle, body in zip(bundles, bodies, strict=True)
             if not isinstance(body, StageError)
             for result in dicts(body)
@@ -2652,11 +2903,12 @@ def create_mobile_api(
         problem_body, bundle_body = await asyncio.gather(
             stages.get("problem", "/problems"), stages.get("infer", "/bundles")
         )
-        problems = [
-            item["id"]
+        listed = [
+            item
             for item in dicts(problem_body)
             if is_identifier(item.get("id")) and not item.get("broken")
         ]
+        problems = [item["id"] for item in listed]
         owners = [
             (bundle, [p for p in problems if belongs_to(bundle, p)])
             for bundle in dicts(bundle_body)
@@ -2664,6 +2916,26 @@ def create_mobile_api(
         ]
         owners = [(bundle, ids) for bundle, ids in owners if ids]
         limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+        # 段に分けた問題の推論パッケージの段 (結果を持つ問題だけ呼ぶ)
+        owned = {problem for _, ids in owners for problem in ids}
+        chained = [
+            item["id"]
+            for item in listed
+            if item["id"] in owned and part_names(item.get("parts"))
+        ]
+
+        async def limited_parts(problem: str) -> dict[str, str]:
+            async with limit:
+                return await read_bundle_parts(problem)
+
+        part_maps = dict(
+            zip(
+                chained,
+                await asyncio.gather(*map(limited_parts, chained)),
+                strict=True,
+            )
+        )
 
         async def read_results(bundle: dict[str, Any]) -> Any:
             async with limit:
@@ -2712,15 +2984,9 @@ def create_mobile_api(
                             created,
                             {
                                 "problem": problem,
-                                "id": result["id"],
-                                "bundle": text(bundle.get("name")) or "",
-                                "kind": bundle_kind(bundle),
-                                "created_at": text(result.get("created_at")),
-                                "brief": pick_brief(result.get("brief")),
-                                "experiment_verdict": pick_experiment_verdict(
-                                    result.get("experiment_verdict")
+                                **result_item(
+                                    bundle, result, part_maps.get(problem, {})
                                 ),
-                                "job": pick_result_job(result.get("job")),
                             },
                         )
                     )
@@ -2758,15 +3024,18 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (id, name, kind)
+            items (id, name, kind, part)
         """
         check_identifier(problem, "問題")
-        bundles = await read_bundles(problem)
+        bundles, parts = await asyncio.gather(
+            read_bundles(problem), read_bundle_parts(problem)
+        )
         items = [
             {
                 "id": bundle["id"],
                 "name": text(bundle.get("name")) or "",
                 "kind": bundle_kind(bundle),
+                "part": parts.get(bundle["id"]),
             }
             for bundle in bundles
             if bundle.get("accepts_photo") is True
