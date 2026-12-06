@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
-import { exportAndGo, problemName } from './problems.ts'
+import { exportAndGo, openSample, problemName } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
@@ -818,10 +818,8 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   expect(errors).toEqual([])
 })
 
-// 見本の問題を選ぶと, 段階の並びに段階の進みの目印と状態の短い文が出て, バーの下に次にすることが出る (R13)
-test('見本の問題を選ぶと, 段階の並びに状態の表示と次にする段階と次の 1 手が出る', async ({
-  page,
-}) => {
+// 問題を選ぶと, 段階の並びに段階の進みの目印と状態の短い文が出て, バーの下に次にすることが出る (R13)
+test('問題を選ぶと, 段階の並びに状態の表示と次にする段階と次の 1 手が出る', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
@@ -836,9 +834,9 @@ test('見本の問題を選ぶと, 段階の並びに状態の表示と次にす
   // 問題を選んでいないときは次にすることも出さない
   await expect(page.getByRole('region', { name: '次にすること' })).toHaveCount(0)
 
-  // 見本を開く (ML-Studio の欄で選ばれる) と, 5 つの段階に目印が付く. 目印は名前の文字で読め (色だけにしない),
+  // 問題を開く (ML-Studio の欄で選ばれる) と, 5 つの段階に目印が付く. 目印は名前の文字で読め (色だけにしない),
   // 次にする段階は 1 つだけ
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   await expect(stages.getByText('問題を選ぶと進捗が出ます')).toHaveCount(0)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
@@ -871,20 +869,16 @@ test('見本の問題を選ぶと, 段階の並びに状態の表示と次にす
   expect(errors).toEqual([])
 })
 
-// 見本を開くと, ML-Studio が用意した見本のデータ (R21) が入った状態で始まり, バーの次にすることが問題の設定の
+// データの入った問題を開くと, バーの次にすることが問題の設定の
 // 段階の next (書き出して次の段階へ) を出す. 行き先 (問題の画面) にいる間はボタンでなく
 // 「この画面で、」の文で, 別の段階からはボタンで問題の画面へ選んだ問題のまま戻る (R13)
-test('見本を開くとデータが入った状態で始まり, 次の 1 手が段階の next を出す', async ({ page }) => {
+test('データの入った問題を開くと, 次の 1 手が段階の next を出す', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
-  const prepared = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/api/samples',
-  )
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
-  expect((await prepared).status()).toBe(200)
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
 
@@ -894,7 +888,6 @@ test('見本を開くとデータが入った状態で始まり, 次の 1 手が
     .getByRole('button', { name: /^5\b/ })
     .click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('見本のデータを入れられませんでした')).toHaveCount(0)
 
   // 次にすることは問題の設定の段階の next. 問題の画面にいるので文で出る
   const bar = page.getByRole('region', { name: '次にすること' })
@@ -925,7 +918,7 @@ test('場所を選んで書き出すと, ダイアログの中のボタンで次
   const projectDir = `${process.cwd()}/e2e/.work/home/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
 
   await page.goto('/api/auth?token=e2e-token')
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
   await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeEnabled({
@@ -1044,7 +1037,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
 
 // 不要の段階 (skip) は次にする段階に選ばれず, 段階の画面のボタンが飛ばして次の要る段階を開く
 // (R13, R14). 既製のモデルをそのまま使う問題は, データの分析, モデルの作成・選定, 学習・評価の
-// 段階が要らず, 推論の段階だけが要る. 問題は API で作る (見本の答えを 4 つ替えるだけで, 手元の
+// 段階が要らず, 推論の段階だけが要る. 問題は API で作る (テスト用の問題の答えを 4 つ替えるだけで, 手元の
 // データは要らない)
 test('不要の段階は次にする段階に選ばれず, 案内のボタンが次の要る段階を開く', async ({ page }) => {
   const errors: string[] = []
@@ -1057,9 +1050,9 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
 
-  // 見本を開いて, 作り方を既製のモデルをそのままにし, 出どころと名前と重みを答える (手元のデータは
+  // テスト用の問題を開いて, 作り方を既製のモデルをそのままにし, 出どころと名前と重みを答える (手元のデータは
   // 要らない. 画面の操作で通す)
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
   await page

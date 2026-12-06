@@ -13,7 +13,7 @@ export const STAGE_SHOWN = { timeout: 20_000 }
 
 /**
  * 識別子の問題の名前を問題の設定の段階の API から読む. ML-Studio の保存場所は起動のときに 1 度だけ消すので,
- * やり直しや先に流れたテストが同じ見本を開いていると, 見本の名前に「 (2)」などが付く. 名前を
+ * やり直しや先に流れたテストが同じ問題を作っていると, 名前に「 (2)」などが付く. 名前を
  * 決め打ちにせず, 開いた問題の名前で確かめるために使う
  */
 export async function problemName(page: Page, id: string): Promise<string> {
@@ -22,6 +22,38 @@ export async function problemName(page: Page, id: string): Promise<string> {
   const { name } = (await response.json()) as { name?: unknown }
   expect(typeof name === 'string' && name !== '', `問題 ${id} の名前がありません`).toBe(true)
   return name as string
+}
+
+/** e2e/serve.sh が backend/tests/sample_data.py で作るデータの場所 */
+export const SAMPLE_DATA = `${process.cwd()}/e2e/.work/home/data`
+
+/**
+ * テスト用の問題の設定 (ML-Quest の EXAMPLES) を問題の設定の段階の API で作り, 手元のデータを入れてから
+ * 問題の画面を開く. 画面には答えの埋まった問題の一覧が無いので, テストが作る. 名前を指定しないので,
+ * 同じ名前の問題が先にあれば「 (2)」などが付く
+ *
+ * @param example - テスト用の問題の設定の名前
+ * @param data - 入れるデータの SAMPLE_DATA からの相対の場所 (null は入れない)
+ * @returns 作った問題の識別子
+ */
+export async function openSample(
+  page: Page,
+  example: string,
+  data: string | null,
+): Promise<string> {
+  const created = await page.request.post('/api/problem/problems', { data: { example } })
+  expect(created.status(), `問題 ${example} を作れませんでした`).toBe(201)
+  const { id } = (await created.json()) as { id: string }
+  if (data !== null) {
+    const attached = await page.request.post(
+      `/api/problem/problems/${encodeURIComponent(id)}/data`,
+      { data: { path: `${SAMPLE_DATA}/${data}` } },
+    )
+    expect(attached.ok(), `問題 ${example} にデータを入れられませんでした`).toBe(true)
+  }
+  await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
+  await expect(page.getByRole('heading', { name: example })).toBeVisible(STAGE_SHOWN)
+  return id
 }
 
 /** 正規表現の特別な文字を逃がす (名前を正規表現に埋めるため) */
@@ -51,7 +83,7 @@ export function verdictCard(scope: Page | Locator): Locator {
 }
 
 /**
- * 学習・評価の段階の実験から「<段階>の段階へ」を押す. 見本の学習の結果は小さなデータで赤に
+ * 学習・評価の段階の実験から「<段階>の段階へ」を押す. テスト用の問題の学習の結果は小さなデータで赤に
  * なることがあり, 赤では判定のカードが段階のボタンの代わりに「承知の上で進む」を出す. 判定の
  * 中身に頼らないよう, ボタンか「承知の上で進む」のどちらかが出るのを待ち, 後者ならカードの
  * 見出しを確かめてから押す
@@ -87,7 +119,7 @@ export async function register(dialog: Locator, button: Locator): Promise<string
 /**
  * 推論の段階を開いた後に, 推論パッケージの画面に着くまで進める. 推論パッケージがまだ無い問題を
  * 開くと, 推論の段階は学習した最も新しい実験 (判定が赤の実験を除く) の推論パッケージを押さずに
- * 登録し, その画面へ移る. 見本の学習の結果は小さなデータで赤になることがあり, 赤の実験しか
+ * 登録し, その画面へ移る. テスト用の問題の学習の結果は小さなデータで赤になることがあり, 赤の実験しか
  * 無ければ登録せずに理由を出すので, そのときは「実験の一覧から登録」で承知の上で登録する.
  * 返すのは, 着いた推論パッケージの名前と, 押さずに登録したか
  */

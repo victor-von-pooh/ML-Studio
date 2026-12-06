@@ -13,14 +13,14 @@ rm -rf "$WORK"
 mkdir -p "$WORK"
 cd ../../backend
 
-# 5 つの段階の保存場所と見本のデータは全てホームの下に置く (画面は場所をホームの下だけ ~ にして出すので,
+# 5 つの段階の保存場所とテストのデータは全てホームの下に置く (画面は場所をホームの下だけ ~ にして出すので,
 # ホームの外に置くと e2e や撮った画面に全体のパスが出る). ホームは $WORK/home
 HOME_DIR="$WORK/home"
 mkdir -p "$HOME_DIR"
 
-# 3 つの見本の手元のデータ (make samples と同じ作り方. 画像の分類の通しは shapes,
+# テスト用の問題の設定に入れる手元のデータ (表の通しは churn.csv, 画像の分類の通しは shapes,
 # 効果の見積もりの通しは coupons の下の coupons.csv と coupons_trial.csv を使う)
-uv run python -m ml_studio.samples "$HOME_DIR/data"
+uv run python tests/sample_data.py "$HOME_DIR/data"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う

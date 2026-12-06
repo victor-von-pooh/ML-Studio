@@ -138,7 +138,7 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report
 
-  # 小さな見本で 5 つの段階を画面で通す (学習を含むので別のジョブにする)
+  # テスト用の小さな問題で 5 つの段階を画面で通す (学習を含むので別のジョブにする)
   journey:
     runs-on: ubuntu-latest
     steps:
