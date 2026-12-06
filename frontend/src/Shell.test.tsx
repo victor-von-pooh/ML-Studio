@@ -112,6 +112,7 @@ beforeEach(() => {
   progress.urls = []
   progress.hold = {}
   localStorage.clear()
+  sessionStorage.clear()
   document.documentElement.classList.remove('dark')
   window.history.replaceState(null, '', '/')
 })
@@ -176,6 +177,47 @@ describe('段に分けた問題', () => {
     expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
     expect(stage.props?.part).toBeNull()
     expect(progress.urls).toContain('/api/data/progress?problem=222222222222')
+  })
+
+  it('選んだ段を残し, 開き直しても同じ段で開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    const { unmount } = render(<Shell />)
+    await waitForStage()
+    fireEvent.change(await screen.findByRole('combobox', { name: '段' }), {
+      target: { value: '傘が要るか' },
+    })
+    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+    expect(JSON.parse(sessionStorage.getItem('studio-part') ?? 'null')).toEqual({
+      project: '111111111111',
+      part: '傘が要るか',
+    })
+
+    // 開き直すと, 残した段で開く
+    unmount()
+    await renderShell()
+    expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+  })
+
+  it('残した段が別の問題のものか, 一覧に無い段なら 1 段目で開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    sessionStorage.setItem(
+      'studio-part',
+      JSON.stringify({ project: '222222222222', part: '傘が要るか' }),
+    )
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    const { unmount } = render(<Shell />)
+    await waitForStage()
+    expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
+    unmount()
+
+    sessionStorage.setItem(
+      'studio-part',
+      JSON.stringify({ project: '111111111111', part: '消した段' }),
+    )
+    await renderShell()
+    expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
   })
 })
 
