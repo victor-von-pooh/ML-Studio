@@ -12,6 +12,7 @@ import {
   STAGE_SHOWN,
   placeTrainingPython,
   openLaunchDetails,
+  openResultDetails,
   openSample,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -209,9 +210,19 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
-  // 効果の結果は頭に要約を出し, 結論と配る行と評価を「くわしく見る」に畳む
-  await expect(page.getByRole('region', { name: '要約', exact: true })).toBeVisible(shown)
-  await page.getByText('くわしく見る', { exact: true }).click()
+  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を「詳しく」に畳む
+  // (取り込む前の ML-Provide は, 頭の要約のカードと「くわしく見る」に畳む)
+  const oldBrief = page.getByRole('region', { name: '要約', exact: true })
+  const more = page.getByRole('region', { name: '詳しく', exact: true })
+  await expect(oldBrief.or(more)).toBeVisible(shown)
+  if ((await oldBrief.count()) > 0) {
+    await page.getByText('くわしく見る', { exact: true }).click()
+  } else {
+    await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
+      /効果の高い \d+ 件に配る|配る相手はいない/,
+    )
+    await openResultDetails(page)
+  }
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)
