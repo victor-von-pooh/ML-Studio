@@ -73,8 +73,8 @@ interface MismatchStage {
   button: string
   /** 物の画面自身に出る, 物の名前の見出し (物を読めて描かれたことの肯定) */
   heading: Locator
-  /** 物の問題を選んだ一覧に出る, 物へ移る要素 (一覧の応答から描かれる) */
-  own: (page: Page) => Locator
+  /** 物の問題を選んだ一覧に出る, 物へ移る要素 (一覧の応答から描かれる). null は段階の頭が物の画面へ移す */
+  own: ((page: Page) => Locator) | null
   /** 食い違う問題を選んだ一覧に出る, 一覧の応答から描かれる要素 */
   other: (page: Page, other: string) => Locator
 }
@@ -96,9 +96,12 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
   await expect(select).toHaveValue(other)
 
   await openWith(page, stage.listPath, owner, stage.listed)
-  const entry = stage.own(page)
-  await expect(entry).toBeVisible()
-  await entry.click()
+  // 段階の頭が選んだ問題の物の画面へ移す段階 (own が null) では, 押さずに物の画面に着く
+  const entry = stage.own?.(page) ?? null
+  if (entry) {
+    await expect(entry).toBeVisible()
+    await entry.click()
+  }
   await expect(page).toHaveURL(new RegExp(`${new URL(stage.url, page.url()).pathname}(\\?.*)?$`))
   await expect(select).toHaveValue(owner)
   // 物の画面が物を読んで描かれてから, 文が出ないことを確かめる
@@ -313,17 +316,30 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
   // 4. 学習・評価: ML-Studio で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
-  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ移る
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
-  // 実験の一覧の画面 (起動の画面の 1 つ上). プロジェクトの名前は登録した場所のディレクトリの名前
-  const trainUrl = page.url().replace(/\/launch(?=\?|$)/, '')
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, そのプロジェクトの画面へ移る.
+  // プロジェクトの名前は登録した場所のディレクトリの名前
+  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+(\?.*)?$/, { timeout: 30_000 })
+  const trainUrl = page.url()
   const trainName = projectDir.split('/').pop()!
+  await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
+  // 登録した後に段階の並びから開き直しても, 同じプロジェクトの画面に着く
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: /^学習・評価/ })
+    .click()
+  await expect(page).toHaveURL(trainUrl, { timeout: 30_000 })
+  // 学習を起動する画面へは, 次にすることのバーのボタンで移る
+  await page
+    .getByRole('region', { name: '次にすること', exact: true })
+    .getByRole('link', { name: '学習を開始', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/)
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')
   await epochs.press('Enter')
   await page.getByRole('button', { name: '学習を開始' }).click()
-  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/)
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   // 学習の間は学習・評価の段階が「実行中」と出る (R13)
   await expect(
     page
@@ -518,7 +534,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       text: '開いている学習のプロジェクトは, 選んだ問題のものではありません',
       button: 'プロジェクトの画面へ',
       heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
-      own: (p) => p.getByRole('link', { name: '実験の一覧を開く', exact: true }),
+      // 学習・評価の段階の頭は, 選んだ問題のプロジェクトの画面へ移す
+      own: null,
       other: (p, id) => p.getByText(id, { exact: true }),
     },
     opened,
