@@ -119,8 +119,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
   let allowed: RegExp | null = null
   const confirmed: string[] = []
-  const overwrite = /には前に書き出したデータセットがあります\. 上書きしますか$/
-  const recipeReplace = /^今の手順を, 列の型から作った手順に置き換えて保存しますか$/
+  const overwrite = /には前に書き出したデータセットがあります[.。] ?上書きしますか。?$/
+  // ML-Fathom の文の句読点は「, 」から「、」に替わる途中なので, どちらも受ける
+  const recipeReplace = /^今の手順を[,、] ?列の型から作った手順に置き換えて保存しますか。?$/
   const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか$/
   page.on('dialog', (dialog) => {
     if (allowed?.test(dialog.message())) {
