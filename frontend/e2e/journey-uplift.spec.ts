@@ -219,7 +219,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     await page.getByText('くわしく見る', { exact: true }).click()
   } else {
     await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
-      /効果の高い \d+ 件に配る|配る相手はいない/,
+      /効果の高い [\d,]+ 件に配る|配る相手はいない/,
     )
     await openResultDetails(page)
   }
