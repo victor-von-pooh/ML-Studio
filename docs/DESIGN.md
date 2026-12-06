@@ -700,11 +700,11 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 
 | 経路 | 1 件の項目 |
 | --- | --- |
-| `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない |
-| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec`, `warning` |
-| `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味), `warning` (同じ). `truncated` (真偽値) も持つ |
-| `GET /problems/{problem}/results` | `id`, `bundle` (推論パッケージの名前), `kind` (種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果に付く学習の評価」), `job` (元の実験を作ったジョブの識別子か `null`. 下の「結果から元の学習を開く」) |
-| `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind` |
+| `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない. 段に分けた問題のために `parts` (段の名前の並び. 段が 1 つなら空) と `part_progress` (段ごとの `{"part", "progress"}` の並び. 段が 1 つなら空) も持つ (下の「段に分けた問題」) |
+| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec`, `warning`, `part` (段に分けた問題の段の学習なら段の名前. 他は `null`. 下の「段に分けた問題」) |
+| `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味), `warning` (同じ), `part` (同じ). `truncated` (真偽値) も持つ |
+| `GET /problems/{problem}/results` | `id`, `bundle` (推論パッケージの名前), `kind` (種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果に付く学習の評価」), `job` (元の実験を作ったジョブの識別子か `null`. 下の「結果から元の学習を開く」), `part` (推論パッケージを作った段の名前か `null`), `chain` (段をつないだ結果なら `{"final", "parts"}`, 他は `null`. 下の「段に分けた問題」) |
+| `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind`, `part` (推論パッケージを作った段の名前か `null`) |
 | `GET /events` | `job`, `problem`, `state`, `finished_at` |
 
 - `kind` は推論の段階が返す種類の符号をそのまま返す (画面に出す名前への写しは ML-Mobile が持つ). 今の値は次のとおりで, 推論の段階の画面の種類の一覧と同じ. 知らない値は v1 の中で足してよい値の種類なので, ML-Mobile は読み飛ばさずに「不明」として出す
@@ -738,6 +738,21 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 - 進みの `summary`, 推論パッケージの `name`, 要約の `reason` と `next`, 学習の評価の `reason`, 曲線の `monitor` は段階の文をそのまま写す (段階が手元のパスを入れない決まりのため. ML-Studio のテストで, それ以外の段階の項目が混ざらないことを確かめる)
 - 問題の識別子は, `training`, `results`, `photo-bundles` では存在を確かめず (呼ぶ段階の経路が表の物だけのため), 形が合えば, 問題に当たる物が無い場合も空の並びで返す
 - 返す形は ML-Studio がこの節の項目だけで組み立て, 段階のアプリの返した物をそのまま渡さない (手元のパスなど, ML-Mobile に要らない物を外に出さず, 段階のアプリの形が変わっても v1 の形を保つため)
+
+### 段に分けた問題
+
+1 つの問題を段に分けて解く問題 (9 の節の R25. ML-Quest の「段に分けた問題」) では, 学習は段ごとで, 推論は段をつないで行う. ML-Studio の画面は段を選んでから段階を開くが, スマホは段を選ばずに全ての段をまとめて見る. スマホが段を見分けられるように, v1 の項目に段の値を足す. 足すだけなので, 段を読まない ML-Mobile も今のまま動く.
+
+- 問題の一覧の `parts` は, 問題の設定の段階の `GET /problems` の `parts` を写す. 2 つ以上のときだけ段に分けた問題で, 段が 1 つなら空の並び
+- 段ごとの進み `part_progress` は, 段の順に `{"part": "<段の名前>", "progress": {...}}` を並べる. `progress` は段階の鍵 `problem`, `data`, `model`, `train` ごとの進み (形は `progress` と同じ. 読めない段階は `null`). 段階の `GET /progress` に `part=<段の名前>` を足して読む (ML-Studio の画面の段の欄と同じ値). 推論の段階は段を選ばずに全ての段をつないで推論するので, 段ごとには持たない
+- 段に分けた問題の `progress` (段を選ばない進み) は次のように決める. 古い ML-Mobile がこの値だけを読むため, 段を見ずに読んでも誤らない値にする
+    - 問題の設定と推論は, 段を渡さずに読んだ段階の値 (2 つの段階は段を選ばない進みを返す)
+    - データの分析, モデルの作成・選定, 学習・評価は, 段の順で最初に済んでいない段 (状態が `done` でも `skip` でもない段) の値. 全ての段が済んでいれば最後の段の値. `summary` の頭に「「<段の名前>」の段: 」を付ける (どの段の状態かを文で分かるようにするため. 問題の設定の段階の文と同じ形). 選んだ段の値が読めなければ `null`
+    - 段を渡さずに読むと 3 つの段階は段を選ぶよう求める 422 を返すので, 段ごとの値から作る
+- 学習の項目の `part` は, 学習・評価の段階の `JobInfo` の `part` (段を選ばない `GET /jobs` で, 段に分けた問題の段の学習のプロジェクトのジョブに付く段の名前) を写す. 段階が値を返さなければ `null`
+- 結果と写真の推論パッケージの `part` は, 推論の段階の `GET /chains/{problem}` の段ごとの候補のうち, その段の学習のプロジェクトから作った推論パッケージ (`from_part` が真) の段の名前. 1 つの推論パッケージが 2 つの段に当たれば後の段. 段が 1 つの問題, 段のつなぎを読めない問題 (答えの途中など. 推論の段階が 422 を返す) と, どの段にも当たらない推論パッケージは `null`. 段階の呼び出しは問題ごとに 1 回で, 段に分けた問題だけ呼ぶ (`GET /results/recent` は問題の一覧の `parts` で選ぶ. 問題ごとの経路は段が 1 つの問題でも 1 回呼び, 422 を `null` にする)
+- 結果の `chain` は, 推論の段階の結果の一覧の `chain` (段をつないだ結果の記録) から, 最終の答えを決める段の名前 `final` と段の名前の並び `parts` だけを写す. 段をつないだ結果は最後の段の推論パッケージの結果として残るので, この値で同じ推論パッケージを単独で使った結果と見分ける. 段をつないだ結果の `part` は最後の段の名前. 推論の段階が `chain` を返さない版では全て `null` (段をつないだ結果は最後の段の結果に見える)
+- 段の名前は 1 つにつき 100 字までに切る. 段は問題の中でも数個なので, 本文の上限 (64 KiB) に響かない
 
 ### 動いている学習の一覧
 
@@ -999,17 +1014,17 @@ ML-Studio は段階のアプリの API を, ML-Studio が mount したアプリ�
 
 | 経路 | 呼ぶ段階の API |
 | --- | --- |
-| `GET /problems` | 問題の設定の `GET /problems` と, 5 つの段階の `GET /progress?problem=` |
+| `GET /problems` | 問題の設定の `GET /problems` と, 5 つの段階の `GET /progress?problem=` (段に分けた問題では, 加えて問題の設定, データの分析, モデルの作成・選定, 学習・評価の `GET /progress?problem=&part=` を段ごとに) |
 | `GET /problems/{problem}/training` | 学習・評価の `GET /jobs` |
 | `GET /training/running` | 問題の設定の `GET /problems` (問題の名前) と, 学習・評価の `GET /jobs` |
 | `GET /jobs/{job}/curve` | 学習・評価の `GET /jobs/{job}` (実験) と, その実験の `GET /projects/{project}/runs/{name}/{date}/{time}/history` |
-| `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の推論パッケージ) と `GET /results?bundle=` (結果の要約は 9 の節の R20, 元の実験を作ったジョブの識別子は 9 の節の R24) |
-| `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` |
+| `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /chains/{problem}` (推論パッケージの段) と `GET /results?bundle=` (結果の要約は 9 の節の R20, 元の実験を作ったジョブの識別子は 9 の節の R24) |
+| `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` と `GET /chains/{problem}` (推論パッケージの段) |
 | `POST /bundles/{bundle}/photo` | 推論の `GET /bundles` (推論パッケージがあり `accepts_photo` が真か) と `POST /bundles/{bundle}/predict` (`source` だけ) |
 | `POST /jobs/{job}/stop` | 学習・評価の `GET /jobs/{job}` (動いているか) と `POST /jobs/{job}/stop` (本文は `{"force": false, "now": false}` に固定) |
 | `POST /jobs/{job}/rerun` | 学習・評価の `POST /jobs/{job}/rerun` (本文なし. ジョブの状態は調べない) |
 | `GET /events` | 学習・評価の `GET /jobs` |
-| `GET /results/recent` | 問題の設定の `GET /problems`, 推論の `GET /bundles` と `GET /results?bundle=` (問題に属する推論パッケージだけ) |
+| `GET /results/recent` | 問題の設定の `GET /problems`, 推論の `GET /bundles`, `GET /chains/{problem}` (段に分けた問題だけ) と `GET /results?bundle=` (問題に属する推論パッケージだけ) |
 
 - 実験の経路の `{project}`, `{name}`, `{date}`, `{time}` は学習・評価の段階が返した値で, 上の識別子の形 (英数字と `-` と `_`) に合わなければ呼ばずに曲線を空にする
 - 残りの時間の見積もりと, 結果の要約の判定と, 写真を受け付ける推論パッケージかは, ML-Studio が自分で決めず段階のアプリが返す値を写す (判定を各アプリの 1 か所に置き, ML-Studio の画面とスマホで食い違わないようにするため). 段階が値を返さないときは `null` (写真を受け付ける推論パッケージは一覧に出さない) にする. 段階に求める値は 9 の節の R19 と R20
