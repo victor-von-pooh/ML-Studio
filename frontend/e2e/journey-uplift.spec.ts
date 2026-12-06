@@ -12,10 +12,11 @@ import {
   STAGE_SHOWN,
   placeTrainingPython,
   openLaunchDetails,
+  openSample,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 効果を見積もる (見本「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
+// 効果を見積もる (テスト用の問題の設定「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
 // journey.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は,
 // 記録の表 2 つ (e2e/serve.sh が作る. 学習に入れる記録と, 推論で使う別の記録) だけ
 
@@ -36,20 +37,17 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
 
   const records = `${process.cwd()}/e2e/.work/home/data/coupons/coupons.csv`
   const trial = `${process.cwd()}/e2e/.work/home/data/coupons/coupons_trial.csv`
-  // 推論で使う記録の行数と, 見本の配る数の上限 (e2e/serve.sh が 400 行の記録を作る)
+  // 推論で使う記録の行数と, 問題に答えてある配る数の上限 (e2e/serve.sh が 400 行の記録を作る)
   const trialRows = 400
   const budget = 100
 
   // 1. 問題の設定
   await page.goto('/api/auth?token=e2e-token')
-  await page.getByRole('button', { name: 'クーポンを配る相手 (効果の見積もり)' }).click()
-  await expect(
-    page.getByRole('heading', { name: 'クーポンを配る相手 (効果の見積もり)' }),
-  ).toBeVisible()
+  await openSample(page, 'クーポンを配る相手 (効果の見積もり)', 'coupons/coupons.csv')
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
-  // 開いた問題の名前 (やり直しなどで同じ見本が先に開かれていると「 (2)」などが付く)
+  // 開いた問題の名前 (やり直しなどで同じ問題が先に作られていると「 (2)」などが付く)
   const sample = 'クーポンを配る相手 (効果の見積もり)'
   const name = await problemName(page, opened)
   expect(name).toMatch(new RegExp(`^${escapeRegExp(sample)}( \\(\\d+\\))?$`))
@@ -57,7 +55,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  // ML-Studio が用意した見本の記録 (R21. e2e/serve.sh が作る records と同じ種で同じ中身) が入っている
+  // e2e/serve.sh が作った記録が入っている
   await expect(page.getByText('600 行, 7 列')).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
@@ -75,7 +73,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   )
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(exportDataset).toBeVisible()
-  // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 見本の手順は
+  // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 問題から作る手順は
   // その列を落とすので学習に使う列は 3 (age, visits, 数にした region でない列を除く)
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
   // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
@@ -200,7 +198,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   // 結果の入力が, 選んだ別の記録であること (結果の見出しの下の行の末尾. 画面はホームの下を
   // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
   await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
-  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う

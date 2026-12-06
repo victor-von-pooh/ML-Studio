@@ -24,7 +24,6 @@ import {
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
-import { prepareSampleData } from './lib/samples'
 import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
@@ -521,8 +520,6 @@ export function Shell() {
               onProgressChange={reloadProgress}
               onStageChange={goStage}
               nextStage={nextStage}
-              // 見本を開くとデータも入るよう, 問題の設定の段階だけに見本のデータの用意を渡す (R21)
-              prepareSampleData={location.stage === 'problem' ? prepareSampleData : undefined}
               embedded
             />
           </Suspense>

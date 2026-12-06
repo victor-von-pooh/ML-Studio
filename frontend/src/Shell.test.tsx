@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
-import { prepareSampleData } from './lib/samples'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
@@ -194,19 +193,6 @@ describe('ML-Studio の画面', () => {
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith('/api/problem/problems', expect.anything()),
     )
-  })
-
-  it('問題の設定の段階だけに見本のデータの用意 (prepareSampleData) を渡す', async () => {
-    mockProblems([])
-    await renderShell()
-    expect(stage.props?.prepareSampleData).toBe(prepareSampleData)
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
-        name: /^データの分析/,
-      }),
-    )
-    await waitForStage('ML-Fathom')
-    expect(stage.props?.prepareSampleData).toBeUndefined()
   })
 
   it('段階の並びは 5 つの段階を出し, どれも押せる', async () => {

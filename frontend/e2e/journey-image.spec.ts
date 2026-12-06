@@ -11,10 +11,11 @@ import {
   STAGE_SHOWN,
   placeTrainingPython,
   openLaunchDetails,
+  openSample,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 画像の分類 (見本「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
+// 画像の分類 (テスト用の問題の設定「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
 // 同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は, 画像のフォルダ
 // (e2e/serve.sh が作る. 学習に入れるデータと推論で選ぶデータを兼ねる) の 1 つだけ
 
@@ -31,12 +32,11 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
 
   // 1. 問題の設定
   await page.goto('/api/auth?token=e2e-token')
-  await page.getByRole('button', { name: '図形の写真の仕分け (自前の学習)' }).click()
-  await expect(page.getByRole('heading', { name: '図形の写真の仕分け (自前の学習)' })).toBeVisible()
+  await openSample(page, '図形の写真の仕分け (自前の学習)', 'shapes')
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
-  // 開いた問題の名前 (やり直しなどで同じ見本が先に開かれていると「 (2)」などが付く)
+  // 開いた問題の名前 (やり直しなどで同じ問題が先に作られていると「 (2)」などが付く)
   const sample = '図形の写真の仕分け (自前の学習)'
   const name = await problemName(page, opened)
   expect(name).toMatch(new RegExp(`^${escapeRegExp(sample)}( \\(\\d+\\))?$`))
@@ -44,7 +44,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  // ML-Studio が用意した見本の画像のフォルダ (R21) が入っている
+  // e2e/serve.sh が作った画像のフォルダが入っている
   await expect(page.getByText(/40 行/)).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
@@ -158,13 +158,13 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   // 結果の入力が, 選んだ画像のフォルダであること (結果の見出しの下の行の末尾. 画面はホームの下を
   // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
   await expect(page.getByTitle(images, { exact: true })).toBeVisible()
-  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
   await openResultDetails(page)
   // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
   // (件数の多い順で, 片方のクラスだけのこともある) と予測の表の行が出る. 件数は学習の結果で
-  // 変わるので形と合計で確かめる. 見本は意思決定をしない (人が予測を見て仕分ける) ので,
+  // 変わるので形と合計で確かめる. この問題は意思決定をしない (人が予測を見て仕分ける) ので,
   // 対象を選ぶ文と判断の列は確かめない
   const shown = { timeout: 20_000 }
   await expect(page.getByText(/^40 件のうち 40 件を予測$/)).toBeVisible(shown)

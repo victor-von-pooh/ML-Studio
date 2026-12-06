@@ -30,7 +30,7 @@ space := $(empty) $(empty)
 DEFAULT_EXTRA := project
 ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 
-.PHONY: doctor doctor-tools check-port samples setup extras extras-list dev dev-backend dev-frontend build serve check
+.PHONY: doctor doctor-tools check-port setup extras extras-list dev dev-backend dev-frontend build serve check
 
 # 導入と起動に要るツール (uv, Node.js, pnpm, git) とポートの確認. 足りなければ
 # 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
@@ -44,11 +44,6 @@ doctor-tools:
 # 待ち受けるポートの確認 (make serve の頭)
 check-port:
 	@python3 scripts/doctor.py --only port --port $(PORT)
-
-# 3 つの見本の手元のデータを作る (置き場は ML_STUDIO_HOME の下の samples. 無ければ
-# ~/.ml-studio/samples. make samples DIR=~/data/samples のように変える. 印の無い場所に同じ名前の物があれば止まる)
-samples:
-	cd backend && uv run python -m ml_studio.samples $(if $(DIR),"$(abspath $(patsubst ~%,$(HOME)%,$(DIR)))")
 
 # 依存のインストール (先に doctor でツールを確かめ, submodule の中の submodule も
 # 取り出す. EXTRAS があれば, その extra も足す)

@@ -13,14 +13,15 @@ import {
   verdictCard,
   placeTrainingPython,
   openLaunchDetails,
+  openSample,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 小さな見本で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
+// 小さな表 (テスト用の問題の設定「解約の引き止め」) で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
 // ML-Studio で選んだ問題から読むことを確かめ, 段階の間で値やファイルを手でコピーしない.
-// テストが決める手元の場所は無い (手元のデータは見本を開くと ML-Studio が用意して入れ,
+// テストが決める手元の場所は無い (手元のデータは e2e/serve.sh が作り, テストが問題に入れ,
 // 学習のプロジェクトは既定の場所に書き出す). 推論するデータは, 学習に使ったデータセットの
 // テスト用の分割を推論の段階の画面で選ぶ
 
@@ -105,9 +106,7 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
   await expect(notice).toHaveCount(0)
 }
 
-test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の段階が読む', async ({
-  page,
-}, testInfo) => {
+test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段階が読む', async ({ page }, testInfo) => {
   // 学習を含むので長めに待つ
   test.setTimeout(300_000)
   const errors: string[] = []
@@ -133,19 +132,18 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   })
 
   // 学習のプロジェクトは既定の場所 (~/ml-projects/<問題の名前から作ったフォルダ名>) に書き出す.
-  // やり直し (CI の retries) と繰り返しでは見本の名前に番号が付くので, 別のフォルダになる
+  // やり直し (CI の retries) と繰り返しでは問題の名前に番号が付くので, 別のフォルダになる
 
-  // 1. 問題の設定: 見本を開くと ML-Studio の欄で選ばれ, ML-Studio が用意した見本のデータ (R21) が入った状態で始まり,
+  // 1. 問題の設定: テスト用の問題をデータを入れて作って開くと ML-Studio の欄で選ばれ,
   // 書き出して次の段階へ進む
   await page.goto('/api/auth?token=e2e-token')
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
-  await expect(page.getByRole('heading', { name: '解約の引き止め' })).toBeVisible()
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })
   await expect(select).toHaveValue(opened)
-  // 開いた問題の名前 (やり直しや先に流れたテストが同じ見本を開いていると「 (2)」などが付く)
+  // 開いた問題の名前 (やり直しや先に流れたテストが同じ問題を作っていると「 (2)」などが付く)
   const name = await problemName(page, opened)
   expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
   // 段階の並びの目印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
@@ -158,7 +156,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     .click()
   await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
   // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
-  // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列と当たりのクラスは, 見本の答えを
+  // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列と当たりのクラスは, 埋まっていた答えを
   // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: '入れたデータから読む' }).click()
@@ -345,7 +343,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
   // 完了した実験の画面に判定のカードが出る (R22). 色は小さなデータで変わるので見出しが 4 つの
-  // どれかであることだけを確かめ, 見本の骨組みは判定に使う数を書くので灰でないことを確かめる
+  // どれかであることだけを確かめ, 書き出した骨組みは判定に使う数を書くので灰でないことを確かめる
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
@@ -387,7 +385,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
     }),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
-  // 見本の学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
   await openResultDetails(page)
@@ -432,7 +430,7 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   expect(acted).toBe(chosen)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
-  // 見本の結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
+  // 小さなデータの結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
   // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
   await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
   const nextBar = page.getByRole('region', { name: '次にすること' })
@@ -557,13 +555,13 @@ test('小さな見本で 5 つの段階を通し, 前の段階の結果を次の
   await expect(page).toHaveURL(new RegExp(`/problem(/problems/${other})?\\?project=${other}$`))
   await expect(select).toHaveValue(other)
 
-  // 学習が要る見本の問題 (学習のプロジェクトも実験も無い) では, 推論の段階のボタンが学習・評価の
+  // 学習が要るテスト用の問題 (学習のプロジェクトも実験も無い) では, 推論の段階のボタンが学習・評価の
   // 段階へ, 学習・評価の段階のボタンが問題の設定の段階へ, 選んだ問題のまま戻る
   await goStage(page, '問題の設定', /\/problem(\/problems\/[^/]+)?(\?.*)?$/)
   await expect(page.getByRole('heading', { name: otherName })).toBeVisible()
   await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/problem(\?.*)?$/)
-  await page.getByRole('button', { name: '解約の引き止め' }).click()
+  await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const freshId = new URL(page.url()).pathname.split('/').pop()!
   expect(freshId).not.toBe(opened)

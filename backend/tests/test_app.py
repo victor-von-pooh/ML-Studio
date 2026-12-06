@@ -1,7 +1,6 @@
 import importlib.util
 import shutil
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -293,111 +292,6 @@ def test_origin_checked(client: TestClient) -> None:
     # 推論の段階の書き込みも別のサイトからは 403
     response = client.post("/api/infer/bundles", json={}, headers=other)
     assert response.status_code == 403
-
-
-def test_prepare_sample(
-    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    見本のデータを作って場所を返す経路を確かめる関数
-
-    Parameters
-    ----------
-    client: TestClient
-        トークン付きの利用者
-    tmp_path: Path
-        一時ディレクトリ
-    monkeypatch: pytest.MonkeyPatch
-        環境変数の差し替え
-
-    Returns
-    ----------
-    None
-    """
-    # 保存場所は ML_STUDIO_HOME の下の samples
-    monkeypatch.setenv("ML_STUDIO_HOME", str(tmp_path / "studio"))
-    root = (tmp_path / "studio" / "samples").resolve()
-    same = {"origin": "http://testserver"}
-    response = client.post(
-        "/api/samples", json={"example": "解約の引き止め"}, headers=same
-    )
-    assert response.status_code == 200
-    assert response.json() == {"path": str(root / "churn.csv")}
-    assert (root / "churn.csv").is_file()
-
-    # 当てるデータが無い見本は null
-    response = client.post(
-        "/api/samples",
-        json={"example": "写真の仕分け (既製のモデル)"},
-        headers=same,
-    )
-    assert response.json() == {"path": None}
-
-    # 別のサイトからとトークン無しは断る
-    response = client.post(
-        "/api/samples",
-        json={"example": "解約の引き止め"},
-        headers={"origin": "http://evil.example"},
-    )
-    assert response.status_code == 403
-    response = client.post(
-        "/api/samples",
-        json={"example": "解約の引き止め"},
-        headers={"x-studio-token": "wrong"},
-    )
-    assert response.status_code == 401
-
-    # 目印の無い保存場所に利用者の物があれば, 理由の文を付けて 409
-    other = tmp_path / "other"
-    (other / "samples").mkdir(parents=True)
-    (other / "samples" / "shapes").mkdir()
-    monkeypatch.setenv("ML_STUDIO_HOME", str(other))
-    response = client.post(
-        "/api/samples", json={"example": "解約の引き止め"}, headers=same
-    )
-    assert response.status_code == 409
-    assert "shapes" in response.json()["detail"]
-    assert "ML_STUDIO_HOME" in response.json()["detail"]
-    assert not (other / "samples" / "churn.csv").exists()
-
-    # 保存場所に書けなければ 409 (ファイルの下は作れない)
-    blocked = tmp_path / "file"
-    blocked.write_text("x")
-    monkeypatch.setenv("ML_STUDIO_HOME", str(blocked))
-    response = client.post(
-        "/api/samples", json={"example": "解約の引き止め"}, headers=same
-    )
-    assert response.status_code == 409
-    assert "見本のデータを書けません" in response.json()["detail"]
-
-    # 同時に開いても, 全て 200 と場所が返る
-    monkeypatch.setenv("ML_STUDIO_HOME", str(tmp_path / "parallel"))
-    replies: list[tuple[int, object]] = []
-
-    def open_sample(name: str) -> None:
-        reply = client.post(
-            "/api/samples", json={"example": name}, headers=same
-        )
-        replies.append((reply.status_code, reply.json()["path"]))
-
-    names = [
-        "解約の引き止め",
-        "図形の写真の仕分け (自前の学習)",
-        "クーポンを配る相手 (効果の見積もり)",
-    ] * 4
-    threads = [
-        threading.Thread(target=open_sample, args=(name,)) for name in names
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert len(replies) == len(names)
-    assert all(status == 200 and path for status, path in replies)
-
-    # 形の違う体は 422
-    response = client.post("/api/samples", json={}, headers=same)
-    assert response.status_code == 422
 
 
 def test_host_checked(client: TestClient) -> None:

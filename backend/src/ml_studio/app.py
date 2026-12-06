@@ -16,7 +16,6 @@ from ml_dashboard.app import create_api as create_train_api
 from ml_fathom.app import create_api as create_data_api
 from ml_pathfinder.app import create_api as create_problem_api
 from ml_provide.app import create_api as create_infer_api
-from pydantic import BaseModel
 
 from ml_studio.mobile import (
     MOBILE_PREFIX,
@@ -29,7 +28,6 @@ from ml_studio.mobile import (
     get_mobile_token,
     is_mobile_path,
 )
-from ml_studio.samples import SamplesError, prepare_example
 
 # ML-Studio の記録
 LOGGER = logging.getLogger(__name__)
@@ -66,9 +64,6 @@ DATA_PREFIX = "/api/data"
 MODEL_PREFIX = "/api/model"
 TRAIN_PREFIX = "/api/train"
 INFER_PREFIX = "/api/infer"
-
-# 見本のデータを作って場所を返す経路 (ML-Studio の画面だけが呼ぶ)
-SAMPLES_PATH = "/api/samples"
 
 # 合わない API の経路で 404 を返すメソッド
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
@@ -460,67 +455,6 @@ def api_not_found(path: str = "") -> NoReturn:
     raise HTTPException(404, f"API が見つかりません: /api/{path}")
 
 
-class SampleRequest(BaseModel):
-    """
-    見本のデータを求める体
-
-    Attributes
-    ----------
-    example: str
-        見本の名前 (ML-Quest の EXAMPLES の鍵)
-    """
-
-    example: str
-
-
-def prepare_sample(body: SampleRequest) -> dict[str, Optional[str]]:
-    """
-    見本に当てる手元のデータを作って場所を返す関数 (POST /api/samples)
-
-    保存場所は make samples と同じ (ML_STUDIO_HOME の下の samples). 当てる
-    データが無い見本は場所を null で返す
-
-    Parameters
-    ----------
-    body: SampleRequest
-        見本の名前
-
-    Returns
-    ----------
-    result: dict[str, Optional[str]]
-        path (見本のデータの絶対の場所か None)
-
-    Raises
-    ----------
-    HTTPException
-        目印の無い保存場所に同じ名前の物があるか, 保存場所に書けない場合 (409.
-        利用者に出せる理由の文)
-    """
-    try:
-        path = prepare_example(body.example)
-    except SamplesError as error:
-        raise HTTPException(
-            409,
-            f"{error.root} に利用者のファイルやフォルダかもしれない "
-            f"{', '.join(error.found)} があるので, 見本のデータを作りません. "
-            "不要であれば消すか, 環境変数 ML_STUDIO_HOME で別の場所を指定して"
-            "起動し直してください",
-        ) from error
-    except OSError as error:
-        # 理由を辿れるよう, ML-Studio の端末に例外ごと出す
-        LOGGER.warning("見本のデータを書けません", exc_info=error)
-        place = f": {error.filename}" if error.filename else ""
-        raise HTTPException(
-            409,
-            f"見本のデータを書けません ({error.strerror or error}{place}). "
-            "保存先に書き込めるか確認するか, 環境変数 ML_STUDIO_HOME で別の場所を"
-            "指定して起動し直してください",
-        ) from error
-    result = {"path": None if path is None else str(path)}
-
-    return result
-
-
 def serve_index(request: Request, path: str) -> FileResponse:
     """
     画面のファイルか, 画面の中の経路として index.html を返す関数
@@ -720,12 +654,6 @@ def create_app(
     app.state.problems_dir = problems_dir
     for prefix, api in apis.items():
         app.mount(prefix, api)
-
-    # 見本のデータを作って場所を返す経路 (問題の設定の段階の部品に渡す
-    # prepareSampleData が呼ぶ)
-    app.add_api_route(
-        SAMPLES_PATH, prepare_sample, methods=["POST"], include_in_schema=False
-    )
 
     app.add_api_route(
         MOBILE_STATE_PATH,
