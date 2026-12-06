@@ -58,7 +58,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .getByRole('button', { name: /^5\b/ })
     .click()
   // e2e/serve.sh が作った記録が入っている
-  await expect(page.getByText('600 行, 7 列')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('600 行、7 列')).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')

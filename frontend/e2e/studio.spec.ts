@@ -897,7 +897,7 @@ test('データの入った問題を開くと, 次の 1 手が段階の next を
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
-  await expect(page.getByText('80 行, 6 列')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('80 行、6 列')).toBeVisible({ timeout: 20_000 })
 
   // 次にすることは問題の設定の段階の next. 問題の画面にいるので文で出る
   const bar = page.getByRole('region', { name: '次にすること' })
