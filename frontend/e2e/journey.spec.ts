@@ -120,7 +120,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   let allowed: RegExp | null = null
   const confirmed: string[] = []
   const overwrite = /には前に書き出したデータセットがあります[.。] ?上書きしますか。?$/
-  // ML-Fathom の文の句読点は「, 」から「、」に替わる途中なので, どちらも受ける
+  // ML-Fathom の文の句読点が「, 」から「、」に替わる途中なので, 両方の形を許可
   const recipeReplace = /^今の手順を[,、] ?列の型から作った手順に置き換えて保存しますか。?$/
   const modelOverwrite = /\/models\/model\.yaml は既にあります\. 上書きしますか$/
   page.on('dialog', (dialog) => {

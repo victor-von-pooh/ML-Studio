@@ -26,7 +26,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // 手順を置き換える確認ダイアログだけ受け, 他はエラーとして落とす
-  // ML-Fathom の文の句読点は「, 」から「、」に替わる途中なので, どちらも受ける
+  // ML-Fathom の文の句読点が「, 」から「、」に替わる途中なので, 両方の形を許可
   const recipeReplace = /^今の手順を[,、] ?列の型から作った手順に置き換えて保存しますか。?$/
   page.on('dialog', (dialog) => {
     if (recipeReplace.test(dialog.message())) {
