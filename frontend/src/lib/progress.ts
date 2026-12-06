@@ -74,10 +74,13 @@ export function toProgress(body: unknown): StageProgress | null {
 async function readProgress(
   stage: StageKey,
   project: string,
+  part: string | null,
   signal: AbortSignal,
 ): Promise<StageProgress | null> {
   try {
-    const url = `${stageApiBase(stage)}/progress?problem=${encodeURIComponent(project)}`
+    // 段に分けた問題では選んだ段を足す (R25)
+    const partQuery = part === null ? '' : `&part=${encodeURIComponent(part)}`
+    const url = `${stageApiBase(stage)}/progress?problem=${encodeURIComponent(project)}${partQuery}`
     const response = await fetch(url, { signal })
     if (!response.ok) return null
     return toProgress(await response.json())
@@ -275,10 +278,19 @@ export function nextRequiredStage(progress: ProgressMap, stage: StageKey): Stage
  *
  * @param project - 進みを読む問題 (null は読まない)
  * @param visit - 段階を移るたびに替わる値 (段階の鍵. 同じ段階の押し直しでは読み直さない)
+ * @param part - 段に分けた問題で選んだ段の名前 (段が 1 つなら null. 替わると読み直す)
  * @returns 段階ごとの進みと, 読み直す関数
  */
-export function useProgress(project: string | null, visit: string): [ProgressMap, () => void] {
-  const [loaded, setLoaded] = useState<{ project: string; map: ProgressMap } | null>(null)
+export function useProgress(
+  project: string | null,
+  visit: string,
+  part: string | null = null,
+): [ProgressMap, () => void] {
+  const [loaded, setLoaded] = useState<{
+    project: string
+    part: string | null
+    map: ProgressMap
+  } | null>(null)
   // 読み直すたびに増やす (増えたら読む)
   const [version, setVersion] = useState(0)
 
@@ -286,20 +298,21 @@ export function useProgress(project: string | null, visit: string): [ProgressMap
     if (project === null) return
     const controller = new AbortController()
     void Promise.all(
-      STAGES.map((stage) => readProgress(stage.key, project, controller.signal)),
+      STAGES.map((stage) => readProgress(stage.key, project, part, controller.signal)),
     ).then((rows) => {
       if (controller.signal.aborted) return
       const map = { ...EMPTY }
       STAGES.forEach((stage, index) => {
         map[stage.key] = rows[index] ?? null
       })
-      setLoaded({ project, map })
+      setLoaded({ project, part, map })
     })
     return () => controller.abort()
-  }, [project, visit, version])
+  }, [project, visit, version, part])
 
   const reload = useCallback(() => setVersion((count) => count + 1), [])
   // 別の問題の進みは出さない (選び直した直後に前の問題の目印を見せないため)
-  const map = project !== null && loaded?.project === project ? loaded.map : EMPTY
+  const map =
+    project !== null && loaded?.project === project && loaded.part === part ? loaded.map : EMPTY
   return [map, reload]
 }

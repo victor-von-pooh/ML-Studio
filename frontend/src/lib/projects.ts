@@ -7,6 +7,8 @@ import type { ProjectChange } from './location'
 export interface ProjectItem {
   id: string
   name: string
+  /** 段に分けた問題の段の名前 (段が 1 つの問題では空. 9 の節の R25) */
+  parts: string[]
 }
 
 /** 問題の一覧の状態 */
@@ -38,9 +40,18 @@ function toItems(body: unknown): ProjectItem[] {
   if (!Array.isArray(body)) return []
   return body.flatMap((row: unknown) => {
     if (!row || typeof row !== 'object') return []
-    const { id, name } = row as { id?: unknown; name?: unknown }
+    const { id, name, parts } = row as { id?: unknown; name?: unknown; parts?: unknown }
     if (typeof id !== 'string') return []
-    return [{ id, name: typeof name === 'string' && name ? name : id }]
+    return [
+      {
+        id,
+        name: typeof name === 'string' && name ? name : id,
+        // 名前が文字でない段は選べないので除く (段が 1 つになれば段の欄を出さない)
+        parts: Array.isArray(parts)
+          ? parts.filter((part): part is string => typeof part === 'string' && part !== '')
+          : [],
+      },
+    ]
   })
 }
 

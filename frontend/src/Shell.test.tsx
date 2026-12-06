@@ -10,6 +10,7 @@ import type { StageKey } from './stages'
 const stage = vi.hoisted(() => ({
   props: null as
     | (StageAppProps & {
+        part?: string | null
         onProgressChange?: () => void
         onStageChange?: (stage: StageKey) => void
         nextStage?: StageKey | null
@@ -96,7 +97,7 @@ function stubFetch(list: () => Promise<Response>) {
 }
 
 /** 一覧の API の応答 (呼ばれるたびに次の一覧を返す) */
-function mockProblems(...lists: { id: string; name: string }[][]) {
+function mockProblems(...lists: { id: string; name: string; parts?: string[] }[][]) {
   return stubFetch(async () => {
     const body = lists.length > 1 ? lists.shift() : lists[0]
     return new Response(JSON.stringify(body), { status: 200 })
@@ -137,6 +138,45 @@ async function renderShell() {
   render(<Shell />)
   await waitForStage()
 }
+
+describe('段に分けた問題', () => {
+  it('段の欄を出し, 選んだ段を部品と進捗に渡す', async () => {
+    mockProblems([
+      { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
+      { id: '222222222222', name: '解約', parts: [] },
+    ])
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+
+    // 最初は 1 段目. 部品と進捗に段の名前を渡す
+    const select = await screen.findByRole('combobox', { name: '段' })
+    expect(select).toHaveValue('天気')
+    await waitFor(() => expect(stage.props?.part).toBe('天気'))
+    await waitFor(() =>
+      expect(progress.urls).toContain(
+        `/api/data/progress?problem=111111111111&part=${encodeURIComponent('天気')}`,
+      ),
+    )
+
+    // 段を替えると, 部品の段と進捗の段も替わる
+    fireEvent.change(select, { target: { value: '傘が要るか' } })
+    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+    await waitFor(() =>
+      expect(progress.urls).toContain(
+        `/api/infer/progress?problem=111111111111&part=${encodeURIComponent('傘が要るか')}`,
+      ),
+    )
+
+    // 段が 1 つの問題では段の欄を出さず, 段を渡さない
+    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
+      target: { value: '222222222222' },
+    })
+    await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
+    expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
+    expect(stage.props?.part).toBeNull()
+    expect(progress.urls).toContain('/api/data/progress?problem=222222222222')
+  })
+})
 
 describe('ML-Studio の画面', () => {
   it('/ は /problem に移し, 問題の設定の根の部品に頭と ML-Studio の値を渡す', async () => {
