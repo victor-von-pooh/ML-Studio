@@ -119,7 +119,13 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
-  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ移る
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, そのプロジェクトの画面へ移る.
+  // 学習を起動する画面へは, 次にすることのバーのボタンで移る
+  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+(\?.*)?$/, { timeout: 30_000 })
+  await page
+    .getByRole('region', { name: '次にすること', exact: true })
+    .getByRole('link', { name: '学習を開始', exact: true })
+    .click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
