@@ -93,18 +93,13 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   const balance = page.getByRole('table', { name: /^処置群と対照群のバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
   await expect(page.getByText('学習に使う列: 3')).toBeVisible()
-  // region は数でないので, 前処理の欄が符号化を案内し, 書き出しの欄に「学習できる形にする手順を作る」が
-  // 出る (ML-Studio のバーの次にすることが指すボタン. 要約が届くまでは出ない). これは配った後に決まる列 used も落とす
-  // 手順を作って保存まで済ませるので, 押すだけで used が学習に使う列から消える
+  // region は数でないので, ML-Studio で開くと学習できる形にする手順を自動で作って保存する (問題から
+  // 始めた雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため). これは
+  // 配った後に決まる列 used も落とすので, used が学習に使う列から消える
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
-  await expect(encodeHint).toBeVisible()
-  const build = exportDataset.getByRole('button', {
-    name: '学習できる形にする手順を作る',
-    exact: true,
-  })
-  await expect(build).toBeEnabled({ timeout: 20_000 })
-  await build.click()
-  await expect(page.getByText('保存しました', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(
+    page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
+  ).toBeVisible({ timeout: 30_000 })
   // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
   await expect(
     page

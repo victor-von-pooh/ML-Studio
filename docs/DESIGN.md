@@ -336,7 +336,7 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 
 | ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `2aaf2e0` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-Quest | `01c81ee` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
 | ML-EDA | `14d3d68` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
 | ML-ModelControl | `e37c945` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference を通しても) |
 
@@ -552,7 +552,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 - ML-Studio が持つもの: 問題の一覧の行の `parts` (問題の設定の段階の `GET /problems` が返す段の名前の並び. 段が 1 つなら空) が 2 つ以上の問題を選ぶと, 問題の欄の右に段の欄を出す. 選んだ段は ML-Studio の状態で持ち, 最初は 1 段目にし, 問題を替えると 1 段目に戻す. 一覧を読み直して選んだ段の名前が無くなったら (段を消したか名前を変えた) 1 段目に戻す. URL には入れない (`project` のように段階の中の移動で落ちたものを足し戻す仕組みを増やさないため). 段の欄の名前は「段」で, 選んだ段を全ての段階のルートの部品に `part` で渡し, 5 つの段階の進捗を `part` を足して読む. 段を替えると進捗を読み直し, 段階のルートの部品を作り直す (部品の中の読み込みの覚えと API の呼び出しを, 前の段のまま残さないため. 部品は 1 つの描画の間は段が替わらないものとして作れる)
 - 各アプリが持つもの: 問題の設定の段階は, 段を足す, 消す, 段ごとに答えて学習のプロジェクトを書き出す画面を持ち, 一覧の行に `parts` を返す. 進捗は, 答え残しは問題の全ての問いから, 書き出しの状態は選んだ段の書き出しから決める. データの分析, モデルの作成・選定, 学習・評価の段階は, `part` で選んだ段の問題 (ML-Quest の `part_problem`) を段が 1 つの問題と同じに扱い, 問題に書き戻すときは `merge_part` で戻す. 進捗もその段で決める. 段を選ばずに段に分けた問題を開いたときは, 止まらずに段を選ぶよう知らせる. 推論の段階は段を選ばず, 問題の全ての段をつないで推論する (ML-Provide の docs/DESIGN.md の 15 の節). 進捗は全ての段に推論パッケージがあるかで決める
 - 確認の方法: 段に分けた問題を選ぶと段の欄が出て, 段を替えると段階の並びの状態がその段のものに替わる. 段を選んで開いたデータの分析, モデルの作成・選定, 学習・評価の段階が, その段の答えと学習のプロジェクトを使う. 段が 1 つの問題では段の欄が出ず, 今と同じに動く
-- 今の動き: ML-Studio は段の欄と, `part` の props と進捗の引数を渡す. 各アプリの対応は各アプリの docs/DESIGN.md に書く
+- 今の動き: ML-Studio は段の欄と, `part` の props と進捗の引数を渡す. 5 つのアプリが対応している. データの分析, モデルの作成・選定, 学習・評価の段階は, 全ての API の呼び出しのヘッダー `x-ml-part` で段の名前を送り, サーバーが問題を読む所で選んだ段を取り出す. 推論の段階の進捗は全ての段に推論パッケージがあるかで決める. 細かい対応は各アプリの docs/DESIGN.md に書く
 
 ### 共通の部品
 
