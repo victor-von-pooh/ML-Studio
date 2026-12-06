@@ -158,9 +158,11 @@ describe('段に分けた問題', () => {
       ),
     )
 
-    // 段を替えると, 部品の段と進捗の段も替わる
+    // 段を替えると, 部品を作り直して部品の段と進捗の段も替わる
+    const mounts = stage.mounts
     fireEvent.change(select, { target: { value: '傘が要るか' } })
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+    expect(stage.mounts).toBe(mounts + 1)
     await waitFor(() =>
       expect(progress.urls).toContain(
         `/api/infer/progress?problem=111111111111&part=${encodeURIComponent('傘が要るか')}`,

@@ -507,8 +507,9 @@ export function Shell() {
       {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
           段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
       <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
-        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない */}
-        <StageBoundary key={location.key}>
+        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
+            (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
+        <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
           <Suspense fallback={<StageLoading />}>
             <StageApp
               basename={stageBase(location.stage)}
