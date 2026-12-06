@@ -146,7 +146,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する)
   await reachBundle(page, name)
-  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible()
+  await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible()
   // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
   await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()

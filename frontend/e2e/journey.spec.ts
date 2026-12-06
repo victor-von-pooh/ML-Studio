@@ -384,7 +384,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(automatic).toBe(!red)
   const bundleUrl = page.url()
   // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
-  await expect(page.getByText(`選んだ問題 ${name} につなぎました`, { exact: false })).toBeVisible({
+  await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible({
     timeout: 20_000,
   })
   const splitChoice = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
@@ -547,7 +547,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている推論パッケージは選んだ問題のものではありません',
+      text: '開いている推論パッケージは、選んだ問題のものではない。',
       button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
