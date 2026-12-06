@@ -235,6 +235,14 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
             raise HTTPException(422, LEAK)
         return state["chains"][problem]
 
+    @apis["infer"].get("/results/{result}")
+    async def result(result: str) -> Any:
+        await guard("infer")
+        found = [item for item in state["results"] if item["id"] == result]
+        if not found:
+            raise HTTPException(404, LEAK)
+        return found[0]
+
     @apis["infer"].get("/results")
     async def results(bundle: str) -> Any:
         await guard("infer")
