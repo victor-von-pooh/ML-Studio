@@ -1,5 +1,9 @@
+from pathlib import Path
 from typing import Any
 
+import pytest
+from fastapi.testclient import TestClient
+from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_mobile_read import LEAK, PROBLEM, Setup, make_state
 
 from ml_studio.mobile import (
@@ -173,3 +177,33 @@ def test_pick_brief_detail_limits() -> None:
     assert all(len(point) == MAX_HEADLINE_CHARS for point in picked["points"])
     assert pick_brief_detail({"decided": "a"}) is None
     assert MAX_VERDICT_TEXT_CHARS == 400
+
+
+def test_result_detail_needs_mobile_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    結果の詳細も, スマホ用のトークンが無いか ML-Studio の画面のトークン
+    では 401 になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch))
+    path = f"/api/mobile/v1/problems/{PROBLEM}/results/r-1"
+    assert client.get(path).status_code == 401
+    shell = {"x-studio-token": TOKEN}
+    assert client.get(path, headers=shell).status_code == 401
+    wrong = {"x-studio-token": MOBILE_TOKEN + "x"}
+    assert client.get(path, headers=wrong).status_code == 401
+    # 合うトークンなら認証を通り, 結果が無いので 404
+    mobile = {"x-studio-token": MOBILE_TOKEN}
+    assert client.get(path, headers=mobile).status_code == 404
