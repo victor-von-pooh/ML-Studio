@@ -33,6 +33,8 @@ import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stag
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
 // 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
 type ShellStageProps = StageAppProps & {
+  /** 段に分けた問題で選んだ段の名前 (R25. 各アプリの型に足すまでの間, ML-Studio の型に書く) */
+  part?: string | null
   onProgressChange?: () => void
   onStageChange?: (stage: StageKey) => void
   nextStage?: StageKey | null
@@ -145,6 +147,37 @@ function ProjectSelect({
           {error}
         </span>
       )}
+    </div>
+  )
+}
+
+/** 段の欄 (段に分けた問題を選んだときだけ. 選んだ段で段階の並びの進捗と段階の画面を決める. R25) */
+function PartSelect({
+  parts,
+  part,
+  onSelect,
+}: {
+  parts: string[]
+  part: string
+  onSelect: (part: string) => void
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
+        段
+      </label>
+      <select
+        id="studio-part"
+        value={part}
+        onChange={(event) => onSelect(event.target.value)}
+        className={`h-8 max-w-40 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white dark:bg-[#151b23] ${BAR.focus}`}
+      >
+        {parts.map((name, index) => (
+          <option key={name} value={name}>
+            {`${index + 1}. ${name}`}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }
@@ -385,7 +418,20 @@ export function Shell() {
   // 問題を選んでいない扱いにする (進みを読まず, 目印を出さない)
   const listed =
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
-  const [progress, reloadProgress] = useProgress(listed ? project : null, location.stage)
+  // 段に分けた問題で選んだ段 (問題ごとに覚え, 無いか消えた段なら 1 段目. R25)
+  const [chosenPart, setChosenPart] = useState<{ project: string; part: string } | null>(null)
+  const parts = projects.items.find((item) => item.id === project)?.parts ?? []
+  const part =
+    project !== null && parts.length > 1
+      ? chosenPart?.project === project && parts.includes(chosenPart.part)
+        ? chosenPart.part
+        : (parts[0] ?? null)
+      : null
+  const [progress, reloadProgress] = useProgress(
+    listed ? project : null,
+    location.stage,
+    listed ? part : null,
+  )
   const next = nextStageOf(progress)
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
@@ -409,6 +455,13 @@ export function Shell() {
           project={project}
           onSelect={selectProject}
         />
+        {project !== null && part !== null && (
+          <PartSelect
+            parts={parts}
+            part={part}
+            onSelect={(name) => setChosenPart({ project, part: name })}
+          />
+        )}
         <StageNav
           stage={location.stage}
           project={project}
@@ -454,13 +507,15 @@ export function Shell() {
       {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
           段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
       <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
-        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない */}
-        <StageBoundary key={location.key}>
+        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
+            (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
+        <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
           <Suspense fallback={<StageLoading />}>
             <StageApp
               basename={stageBase(location.stage)}
               apiBase={stageApiBase(location.stage)}
               project={project}
+              part={part}
               onProjectChange={acceptProject}
               onProjectsChange={projects.reload}
               onProgressChange={reloadProgress}
