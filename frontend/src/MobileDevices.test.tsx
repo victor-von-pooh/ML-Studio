@@ -188,7 +188,7 @@ describe('つないでいるスマホ', () => {
     expect(gets()).toBe(before + 1)
   })
 
-  it('一覧が 404 になったらボタンを隠し, 読み直しの時計を止める', async () => {
+  it('一覧が 404 になったらボタンを隠し, 読み直しのタイマーを止める', async () => {
     let gone = false
     vi.stubGlobal(
       'fetch',
@@ -230,7 +230,7 @@ describe('つないでいるスマホ', () => {
     expect(clear).toHaveBeenCalledWith(4242)
   })
 
-  it('画面を閉じたら読み直しの時計と見え方の知らせを外す', async () => {
+  it('画面を閉じたら読み直しのタイマーと見え方の知らせを外す', async () => {
     stubDevices([phone('aaaa1111', 'Pixel 8')])
     const original = window.setInterval.bind(window)
     vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) =>
