@@ -151,8 +151,8 @@ def test_mobile_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(body["machine"], str)
     now = datetime.fromisoformat(body["now"])
     assert now.tzinfo is not None
-    assert now.microsecond == 0
-    assert "." not in body["now"]
+    # GET /events の最初の since に使うので, マイクロ秒まで返す
+    assert "." in body["now"]
 
 
 def test_mobile_token_scoped(

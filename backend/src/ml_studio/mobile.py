@@ -2254,7 +2254,10 @@ def create_mobile_api(
             "api_version": API_VERSION,
             "versions": API_VERSIONS,
             "machine": socket.gethostname(),
-            "now": clock().isoformat(timespec="seconds"),
+            # GET /events の最初の since. 秒に切り捨てると, 同じ秒の中で
+            # 最初の since より前に終わったジョブを, 次の回で新しく終わった
+            # ものとして返してしまう. そのためマイクロ秒まで返す
+            "now": clock().isoformat(timespec="microseconds"),
         }
 
         return body

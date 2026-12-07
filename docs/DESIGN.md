@@ -680,7 +680,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | 経路 | 画面 | 内容 |
 | --- | --- | --- |
 | `POST /pair` | ML-Studio とつなぐ | 接続コードとスマホの名前 `name` (省いてよい) を送り, そのスマホだけのトークン `token` を受け取る. トークン無しで呼べる唯一の経路 (下の「起動と QR コード」) |
-| `GET /info` | ML-Studio とつなぐ | ML-Studio の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), ML-Studio が持つ API の版の並び (`versions`), Mac の名前 `machine`, ML-Studio の今の時刻 `now` (秒まで. `GET /events` の最初の `since` に使う). つないだかを確かめるのに使う |
+| `GET /info` | ML-Studio とつなぐ | ML-Studio の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), ML-Studio が持つ API の版の並び (`versions`), Mac の名前 `machine`, ML-Studio の今の時刻 `now` (マイクロ秒まで. `GET /events` の最初の `since` に使う. 秒に切り捨てると, 同じ秒の中で `since` より前に終わったジョブまで, `GET /events` が次の回で新しく終わったものとして返してしまう). つないだかを確かめるのに使う |
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
 | `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子の物) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`), 警告 `warning` (下の「学習の警告」) |
 | `GET /training/running` | 学習の進み具合 | 全ての問題の動いている学習 (状態が `running` か `finishing` のジョブ) の並び (新しい順. 50 件まで. 形と決まりは下の「動いている学習の一覧」) |
