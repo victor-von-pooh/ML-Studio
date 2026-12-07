@@ -445,6 +445,56 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     actionAt,
   )
   expect(acted).toBe(chosen)
+
+  // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで件数の上限を 0 に
+  // すると結論の文が替わり (選ぶ件数が 0 でなければ), 問題はまだ変わらない. 「この値を問題に反映する」で
+  // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (この通しの結果は当てにならないので, 結論の文は無い)
+  const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
+  await expect(conclusionCard).toContainText(`12 件のうち ${chosen} 件`)
+  await expect(
+    page.getByRole('region', { name: /^(なぜ当てにできないか|当てにできる理由)$/ }),
+  ).toBeVisible()
+  const trial = page.getByRole('region', { name: '前提を変えて試す' })
+  await trial.getByRole('slider', { name: '行動する件数の上限' }).fill('0')
+  await expect(conclusionCard).toContainText(
+    '前提を変えて試した結論。問題はまだ変わっていない。',
+    shown,
+  )
+  await expect(conclusionCard).toContainText('12 件のうち 0 件')
+  type SavedDecision = Record<string, unknown> & { budget?: number }
+  const savedDecision = async () => {
+    const response = await page.request.get(`/api/problem/problems/${opened}`)
+    const problem = (await response.json()) as {
+      questions: { id: string; value: SavedDecision | null }[]
+    }
+    return problem.questions.find((question) => question.id === 'action.decision')?.value ?? null
+  }
+  const before = await savedDecision()
+  expect(before?.budget).not.toBe(0)
+  const sheetTab = page.waitForEvent('popup')
+  await page.getByRole('button', { name: '1 枚に書き出す', exact: true }).click()
+  const sheet = await sheetTab
+  // 小さなデータの結果は当てにならない (判定が失敗) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
+  // 根拠だけを書く
+  await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
+  await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
+  await expect(sheet.getByText('この結果は当てにならないため、結論の文は書かない。')).toBeVisible()
+  await expect(sheet.getByRole('region', { name: '根拠' })).toBeVisible()
+  await expect(sheet.getByRole('region', { name: '前提' })).toContainText('行動する件数の上限')
+  await sheet.close()
+  await trial.getByRole('button', { name: 'この値を問題に反映する', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'この値を問題に反映する' })
+    .getByRole('button', { name: '書き換える', exact: true })
+    .click()
+  await expect(page.getByText(/^問題に反映した。/)).toBeVisible(shown)
+  expect((await savedDecision())?.budget).toBe(0)
+  // 問題が変わると後ろの段階が古くなるので, 元の値に戻して後の確認を続ける
+  const restored = await page.request.put(`/api/problem/problems/${opened}/answers`, {
+    data: { id: 'action.decision', value: before },
+  })
+  expect(restored.ok()).toBe(true)
+  await page.reload()
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
   // 小さなデータの結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
