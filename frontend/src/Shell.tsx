@@ -33,6 +33,8 @@ import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stag
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
 // 同じ型を書く (各アプリの型は各アプリのボタンの PR で足す)
 type ShellStageProps = StageAppProps & {
+  /** 問題の設定の段階の API のベース URL (推論の段階の「この値を問題に反映する」が使う. 他の段階は読まない) */
+  problemApiBase?: string
   /** 段に分けた問題で選んだ段の名前 (R25. 各アプリの型に足すまでの間, ML-Studio の型に書く) */
   part?: string | null
   onProgressChange?: () => void
@@ -519,6 +521,7 @@ export function Shell() {
             <StageApp
               basename={stageBase(location.stage)}
               apiBase={stageApiBase(location.stage)}
+              problemApiBase={stageApiBase('problem')}
               project={project}
               part={part}
               onProjectChange={acceptProject}
