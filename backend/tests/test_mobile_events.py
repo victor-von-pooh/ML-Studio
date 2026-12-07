@@ -266,8 +266,9 @@ def stamping_job(
     state["jobs"].append(pending)
 
     def stamp() -> None:
-        # 一覧を読んだ時刻 (時計の今) が終了時刻になる
+        # 一覧を読んでいる間にも時計は進む. 進んだ後の時刻が終了時刻
         if pending["finished_at"] is None:
+            moment["now"] += timedelta(milliseconds=1)
             pending["finished_at"] = moment["now"].isoformat(
                 timespec="microseconds"
             )
@@ -280,8 +281,8 @@ def stamping_job(
 def test_events_announces_job_first_seen_by_this_call() -> None:
     """
     終わってから誰も読んでいないジョブ (終了時刻は一覧を読んだときに
-    付く) を, 待たずにその回に 1 度だけ返し, 次の回では返さないことを
-    確かめる関数
+    付く) を, 読んだ回では返さず (時刻が now より後), 次の回で 1 度だけ
+    返すことを確かめる関数
 
     Parameters
     ----------
@@ -297,16 +298,17 @@ def test_events_announces_job_first_seen_by_this_call() -> None:
     first = client.get(
         "/events", params={"since": "2026-11-01T10:00:00+09:00"}
     ).json()
-    assert pending["finished_at"] == "2026-11-01T10:00:30.400000+09:00"
-    assert [item["job"] for item in first["items"]] == ["j-1"]
+    # now は一覧を読む前の時刻. 読んでいる間に付いた終了時刻はそれより後
     assert first["now"] == "2026-11-01T10:00:30.400000+09:00"
+    assert pending["finished_at"] == "2026-11-01T10:00:30.401000+09:00"
+    assert first["items"] == []
 
-    # since が付いた時刻と同じなら返さない
-    again = client.get("/events", params={"since": first["now"]}).json()
-    assert again["items"] == []
-    moment["now"] = NOW + timedelta(seconds=30)
+    # 次の回で 1 度だけ返し, その次の回では返さない
     second = client.get("/events", params={"since": first["now"]}).json()
-    assert second["items"] == []
+    assert [item["job"] for item in second["items"]] == ["j-1"]
+    moment["now"] = NOW + timedelta(seconds=30)
+    third = client.get("/events", params={"since": second["now"]}).json()
+    assert third["items"] == []
 
 
 def test_events_same_second_jobs_are_not_lost_or_duplicated() -> None:
@@ -422,8 +424,8 @@ def test_events_clock_going_back_keeps_since() -> None:
 
 def test_events_stage_fails_once_then_recovers() -> None:
     """
-    一覧の読みが失敗しても 502 になり, 次の呼び出しで終わったジョブを
-    1 度だけ返すことを確かめる関数
+    一覧の読みが失敗しても 502 になり, 読めるようになった後の呼び出しで
+    終わったジョブを 1 度だけ返すことを確かめる関数
 
     Parameters
     ----------
@@ -450,9 +452,12 @@ def test_events_stage_fails_once_then_recovers() -> None:
     failed = client.get("/events", params=params)
     assert failed.status_code == 502 and LEAK not in failed.text
     moment["now"] = NOW + timedelta(seconds=5)
+    # 読めた回に付いた終了時刻は now より後なので, その次の回で返る
     body = client.get("/events", params=params).json()
-    assert [item["job"] for item in body["items"]] == ["j-1"]
-    again = client.get("/events", params={"since": body["now"]}).json()
+    assert body["items"] == []
+    after = client.get("/events", params={"since": body["now"]}).json()
+    assert [item["job"] for item in after["items"]] == ["j-1"]
+    again = client.get("/events", params={"since": after["now"]}).json()
     assert again["items"] == []
 
 

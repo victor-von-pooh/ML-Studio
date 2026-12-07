@@ -2617,10 +2617,12 @@ def create_mobile_api(
             )
 
         # 段階は終わったジョブの finished_at を一覧を読んだときに付ける
-        # (マイクロ秒まで). 読んだ後に now を取れば, その回に付いた時刻は
-        # 全て now 以下になる. 時計が戻っても since より小さくしない
-        body = await stages.get("train", "/jobs")
+        # (マイクロ秒まで). now は一覧を読む前に取る. 読んでいる間に付いた
+        # 時刻は now より後になり, 次の回で 1 度だけ返る (読んだ後に取ると,
+        # その間に別の画面が付けた時刻を今回も次回も落とすため). 時計が
+        # 戻っても since より小さくしない
         now = max(clock(), start)
+        body = await stages.get("train", "/jobs")
         found: list[tuple[datetime, dict[str, Any]]] = []
         # 動いているジョブの数. ML-Mobile がこれを見て, 0 より大きい間は
         # 確認の間隔を縮める (終わりを早く知らせるため)
