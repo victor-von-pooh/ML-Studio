@@ -146,7 +146,7 @@ describe('つないでいるスマホ', () => {
   it('画面が見えている間は一定の間隔で読み直し, 台数を更新する', async () => {
     const rows: ReturnType<typeof phone>[] = []
     const calls = stubDevices(rows)
-    // 読み直しの間隔の時計だけを取り出す (他の時計はそのまま動かす)
+    // 読み直しの間隔のタイマーだけを取り出す (他のタイマーはそのまま動かす)
     const ticks: (() => void)[] = []
     const original = window.setInterval.bind(window)
     vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, delay?: number) => {
@@ -160,7 +160,7 @@ describe('つないでいるスマホ', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
     render(<Shell />)
     await screen.findByRole('button', { name: 'スマホ (0 台)' })
-    // 間隔の時計は描画の後の effect で登録するので, 登録されるまで待つ
+    // 間隔のタイマーは描画の後の effect で登録するので, 登録されるまで待つ
     await waitFor(() => expect(ticks).toHaveLength(1))
     // QR コードで 1 台つないだ後の読み直しで, ボタンを押さずに台数が変わる
     rows.push(phone('aaaa1111', 'Pixel 8'))
@@ -218,6 +218,8 @@ describe('つないでいるスマホ', () => {
     const clear = vi.spyOn(window, 'clearInterval')
     render(<Shell />)
     await screen.findByRole('button', { name: 'スマホ (1 台)' })
+    // 間隔のタイマーは描画の後の effect で登録するので, 登録されるまで待つ
+    await waitFor(() => expect(ticks).toHaveLength(1))
     // --mobile 無しで起動し直された
     gone = true
     await act(async () => {
@@ -238,8 +240,12 @@ describe('つないでいるスマホ', () => {
     const remove = vi.spyOn(document, 'removeEventListener')
     const { unmount } = render(<Shell />)
     await screen.findByRole('button', { name: 'スマホ (1 台)' })
-    const listener = add.mock.calls.find(([type]) => type === 'visibilitychange')?.[1]
-    expect(listener).toBeDefined()
+    // 見え方の知らせは描画の後の effect で登録するので, 登録されるまで待つ
+    const listener = await waitFor(() => {
+      const found = add.mock.calls.find(([type]) => type === 'visibilitychange')?.[1]
+      expect(found).toBeDefined()
+      return found
+    })
     expect(clear).not.toHaveBeenCalledWith(4343)
     unmount()
     expect(clear).toHaveBeenCalledWith(4343)
