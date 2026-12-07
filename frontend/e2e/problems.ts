@@ -172,24 +172,25 @@ export async function showConclusion(page: Page) {
 }
 
 /**
- * 推論の結果の画面にいるときの, 次にすることのバーの案内を確かめる. 推論の段階は結果があれば, 当てになるか
- * 確認できないときは「結論を見る」を, 当てにならないときは「当てにならない結果を確かめる」を, 結果の画面への
- * 案内として返す. 結果の画面にいるので, 案内はボタンでなく「この画面で、<案内>」の文になる. 全ての段階が済んだと
+ * 推論の結果の画面にいるときの, 次にすることのバーの案内を確かめる. 推論の段階は結果があれば, 判定が赤など
+ * 当てにならないときは「当てにならない結果を確かめる」を, それ以外は「結論を見る」を, 結果の画面への案内として
+ * 返す. 結果の画面にいるので, 案内はボタンでなく「この画面で、<案内>」の文になる. 「全ての段階が済みました」と
  * 出さないことも確かめる
  */
 export async function expectResultBar(page: Page) {
   const bar = page.getByRole('region', { name: '次にすること', exact: true })
-  // 判定の要素が無ければ失敗させる (無いまま当てになる側の確認に進まないため)
+  // 判定の要素が無ければ, ここで失敗させる (無いまま「結論を見る」の確認に進まないため)
   const verdictLabel = page.locator('[data-verdict]').first()
   await expect(verdictLabel).toBeVisible(STAGE_SHOWN)
   const verdict = await verdictLabel.getAttribute('data-verdict')
   if (verdict === 'unreliable') {
     await expect(bar).toContainText('この画面で、当てにならない結果を確かめる', STAGE_SHOWN)
-    await expect(bar).not.toContainText('全ての段階が済みました')
   } else {
+    // 判定は当てになる (reliable) か確認できない (unknown) のどちらか. 他の値は失敗させる
+    expect(['reliable', 'unknown']).toContain(verdict)
     await expect(bar).toContainText('この画面で、結論を見る', STAGE_SHOWN)
-    await expect(bar).not.toContainText('全ての段階が済みました')
   }
+  await expect(bar).not.toContainText('全ての段階が済みました')
 }
 
 /**

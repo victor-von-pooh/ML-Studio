@@ -476,7 +476,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const sheetTab = page.waitForEvent('popup')
   await page.getByRole('button', { name: '1 枚に書き出す', exact: true }).click()
   const sheet = await sheetTab
-  // 小さなデータの結果は当てにならない (判定が失敗) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
+  // 小さなデータの結果は当てにならない (判定が赤) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
   // 根拠だけを書く
   await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
   await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
@@ -505,10 +505,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 小さなデータの結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
   // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
   await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
-  const nextBar = page.getByRole('region', { name: '次にすること' })
   await expectResultBar(page)
-  await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
-  await expect(nextBar).not.toContainText('全ての段階が済みました')
 
   // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録したパッケージが出る. ML-Studio の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
