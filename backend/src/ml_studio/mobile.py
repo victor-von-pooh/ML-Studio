@@ -2254,7 +2254,10 @@ def create_mobile_api(
             "api_version": API_VERSION,
             "versions": API_VERSIONS,
             "machine": socket.gethostname(),
-            "now": clock().isoformat(timespec="seconds"),
+            # GET /events の最初の since. 秒に切り捨てると, 同じ秒の中で
+            # 前に終わったジョブを次の回で新しく終わったものとして返すため,
+            # マイクロ秒まで返す
+            "now": clock().isoformat(timespec="microseconds"),
         }
 
         return body
@@ -2636,35 +2639,29 @@ def create_mobile_api(
             )
 
         # 段階は終わったジョブの finished_at を一覧を読んだときに付ける
-        # (マイクロ秒まで). now は一覧を読む前に取る (読んだ後に取ると,
-        # その間に別の画面が付けた時刻を今回も次回も落とすため). 読んで
-        # いる間に付いた時刻 (now より後で, 読み終えた時刻まで) は今回の
-        # 一覧に入っているので今回返し, 返す now をその時刻まで進める.
-        # 次の回に回すと, 最初の回 (ML-Mobile が基準の時刻を取るだけの回)
-        # より前に終わったジョブを, 次の回で新しく終わったものとして
-        # 知らせてしまうため. 読み終えた時刻より後の時刻は次の回に返す.
-        # 時計が戻っても since より小さくしない
+        # (マイクロ秒まで). now は一覧を読む前に取る. 読んでいる間に付いた
+        # 時刻は now より後になり, 次の回で 1 度だけ返る (読んだ後に取ると,
+        # その間に別の画面が付けた時刻を今回も次回も落とすため). 時計が
+        # 戻っても since より小さくしない
         now = max(clock(), start)
         body = await stages.get("train", "/jobs")
-        read = max(clock(), now)
         found: list[tuple[datetime, dict[str, Any]]] = []
         # 動いているジョブと, 終わったがまだ知らせていないジョブ (終了時刻が
-        # 読み終えた時刻より後で, 次の回に返す) の数. ML-Mobile がこれを
-        # 見て, 0 より大きい間は確認の間隔を縮める (終わりを早く知らせる
-        # ため)
+        # now より後で, 次の回に返す) の数. ML-Mobile がこれを見て, 0 より
+        # 大きい間は確認の間隔を縮める (終わりを早く知らせるため)
         running = 0
         for job in dicts(body):
             finished = parse_time(job.get("finished_at"))
             picked = pick_job(job)
             if picked is not None and (
                 picked["state"] in RUNNING_STATES
-                or (finished is not None and finished > read)
+                or (finished is not None and finished > now)
             ):
                 running += 1
             if (
                 finished is None
                 or picked is None
-                or not start < finished <= read
+                or not start < finished <= now
             ):
                 continue
             problem = job.get("problem_id")
@@ -2681,8 +2678,6 @@ def create_mobile_api(
             )
         found.sort(key=lambda pair: pair[0])
         items = [item for _, item in found]
-        if found:
-            now = max(now, found[-1][0].astimezone(now.tzinfo))
 
         return {
             "now": now.isoformat(timespec="microseconds"),

@@ -279,12 +279,34 @@ def stamping_job(
     return pending
 
 
+def test_events_since_info_now_skips_job_finished_in_same_second() -> None:
+    """
+    GET /info の now を最初の since にしたとき, 同じ秒の中で前に終わった
+    ジョブを返さないことを確かめる関数 (ML-Mobile は接続先を切り替えた
+    直後に /info の now を基準にし, それより前に終わった学習を知らせない)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    client, _ = make_client(
+        [done("j-before", "2026-11-01T10:00:30.100000+09:00")]
+    )
+    since = client.get("/info").json()["now"]
+    assert since == "2026-11-01T10:00:30.400000+09:00"
+    body = client.get("/events", params={"since": since}).json()
+    assert body["items"] == []
+
+
 def test_events_announces_job_first_seen_by_this_call() -> None:
     """
     終わってから誰も読んでいないジョブ (終了時刻は一覧を読んだときに
-    付く) を, 読んだ回で返し, 返す now をその時刻まで進めて, 次の回では
-    返さないことを確かめる関数 (最初の回の前に終わったジョブを, 次の回で
-    新しく終わったものとして知らせないため)
+    付く) を, 読んだ回では返さず (時刻が now より後), 次の回で 1 度だけ
+    返すことを確かめる関数
 
     Parameters
     ----------
@@ -300,16 +322,16 @@ def test_events_announces_job_first_seen_by_this_call() -> None:
     first = client.get(
         "/events", params={"since": "2026-11-01T10:00:00+09:00"}
     ).json()
-    # 読んでいる間に付いた終了時刻は, 読む前に取った時刻より後. 今回
-    # 返し, 返す now をその時刻まで進める
+    # now は一覧を読む前の時刻. 読んでいる間に付いた終了時刻はそれより後
+    assert first["now"] == "2026-11-01T10:00:30.400000+09:00"
     assert pending["finished_at"] == "2026-11-01T10:00:30.401000+09:00"
-    assert [item["job"] for item in first["items"]] == ["j-1"]
-    assert first["now"] == "2026-11-01T10:00:30.401000+09:00"
-    assert first["running"] == 0
+    assert first["items"] == []
+    # まだ知らせていないので, 確認の間隔を縮めたままにする
+    assert first["running"] == 1
 
-    # 次の回では返さない
+    # 次の回で 1 度だけ返し, その次の回では返さない
     second = client.get("/events", params={"since": first["now"]}).json()
-    assert second["items"] == []
+    assert [item["job"] for item in second["items"]] == ["j-1"]
     assert second["running"] == 0
     moment["now"] = NOW + timedelta(seconds=30)
     third = client.get("/events", params={"since": second["now"]}).json()
@@ -457,11 +479,13 @@ def test_events_stage_fails_once_then_recovers() -> None:
     failed = client.get("/events", params=params)
     assert failed.status_code == 502 and LEAK not in failed.text
     moment["now"] = NOW + timedelta(seconds=5)
-    # 読めた回に付いた終了時刻は, その回で返る
+    # 読めた回に付いた終了時刻は now より後なので, その次の回で返る
     body = client.get("/events", params=params).json()
-    assert [item["job"] for item in body["items"]] == ["j-1"]
+    assert body["items"] == []
     after = client.get("/events", params={"since": body["now"]}).json()
-    assert after["items"] == []
+    assert [item["job"] for item in after["items"]] == ["j-1"]
+    again = client.get("/events", params={"since": after["now"]}).json()
+    assert again["items"] == []
 
 
 def test_events_reads_jobs_once() -> None:
