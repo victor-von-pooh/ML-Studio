@@ -1218,6 +1218,7 @@ source = { editable = "../ML-Dashboard/backend" }
 dependencies = [
     { name = "fastapi" },
     { name = "ml-found" },
+    { name = "ml-quest", extra = ["data"] },
     { name = "omegaconf" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -1226,16 +1227,11 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
-[package.optional-dependencies]
-problem = [
-    { name = "ml-quest", extra = ["data"] },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "ml-found", editable = "../ML-Dashboard/ML-Found" },
-    { name = "ml-quest", marker = "extra == 'problem'", editable = "../ML-Dashboard/ML-Quest" },
+    { name = "ml-quest", editable = "../ML-Dashboard/ML-Quest" },
     { name = "omegaconf", specifier = ">=2.3" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -1243,7 +1239,6 @@ requires-dist = [
     { name = "torch", marker = "sys_platform == 'linux'", specifier = ">=2.2", index = "https://download.pytorch.org/whl/cpu" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
-provides-extras = ["problem"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1536,7 +1531,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "ml-createarchitecture", extra = ["project"] },
-    { name = "ml-dashboard", extra = ["problem"] },
+    { name = "ml-dashboard" },
     { name = "ml-fathom" },
     { name = "ml-pathfinder" },
     { name = "ml-provide" },
@@ -1557,7 +1552,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "ml-createarchitecture", extras = ["project"], editable = "../ML-CreateArchitecture/backend" },
-    { name = "ml-dashboard", extras = ["problem"], editable = "../ML-Dashboard/backend" },
+    { name = "ml-dashboard", editable = "../ML-Dashboard/backend" },
     { name = "ml-fathom", editable = "../ML-Fathom/backend" },
     { name = "ml-pathfinder", editable = "../ML-Pathfinder/backend" },
     { name = "ml-provide", editable = "../ML-Provide/backend" },
