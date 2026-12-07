@@ -16,9 +16,8 @@ dependencies = [
     # モデルの作成・選定の段階 (submodule の ML-CreateArchitecture. 問題の
     # 設定とデータセットを読むのに extra の project が要る)
     "ml-createarchitecture[project]",
-    # 学習・評価の段階 (submodule の ML-Dashboard. 問題の設定から学習の
-    # 監視する指標と向きを受け取るのに extra の problem が要る)
-    "ml-dashboard[problem]",
+    # 学習・評価の段階 (submodule の ML-Dashboard)
+    "ml-dashboard",
     # データの分析の段階 (submodule の ML-Fathom)
     "ml-fathom",
     # 問題の設定の段階 (submodule の ML-Pathfinder)
