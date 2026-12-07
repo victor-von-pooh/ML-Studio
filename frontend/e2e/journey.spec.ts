@@ -6,6 +6,7 @@ import {
   proceedToStage,
   reachBundle,
   RED_VERDICT,
+  expectResultBar,
   showConclusion,
   openResultDetails,
   STAGE_SHOWN,
@@ -475,7 +476,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const sheetTab = page.waitForEvent('popup')
   await page.getByRole('button', { name: '1 枚に書き出す', exact: true }).click()
   const sheet = await sheetTab
-  // 小さなデータの結果は当てにならない (判定が失敗) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
+  // 小さなデータの結果は当てにならない (判定が赤) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
   // 根拠だけを書く
   await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
   await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
@@ -504,9 +505,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 小さなデータの結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
   // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
   await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
-  const nextBar = page.getByRole('region', { name: '次にすること' })
-  await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
-  await expect(nextBar).not.toContainText('全ての段階が済みました')
+  await expectResultBar(page)
 
   // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録したパッケージが出る. ML-Studio の欄で
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
@@ -529,6 +528,15 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
+
+  // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く.
+  // この通しの結果は判定が赤なので, ボタンは「当てにならない結果を確かめる」になる
+  await page
+    .getByRole('region', { name: '次にすること', exact: true })
+    .getByRole('link', { name: '当てにならない結果を確かめる', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(shown)
 
   // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した推論パッケージが
   // 消えて「選んだ問題の推論パッケージはまだ無い」の文が出る. 元の問題に戻すとパッケージが出る.
