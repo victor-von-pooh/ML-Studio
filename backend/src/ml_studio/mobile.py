@@ -2018,75 +2018,6 @@ def pick_classes(value: Any) -> Optional[list[dict[str, Any]]]:
     return classes
 
 
-# 次の秒の待ちに足す余裕の秒 (スリープの誤差で秒の手前に戻らないため)
-NEXT_SECOND_MARGIN_SEC = 0.01
-
-
-async def wait_until_next_second(moment: datetime) -> None:
-    """
-    次の秒になるまで待つ関数
-
-    Parameters
-    ----------
-    moment: datetime
-        今の時刻
-    """
-    fraction = moment.microsecond / 1_000_000
-    await asyncio.sleep(1 - fraction + NEXT_SECOND_MARGIN_SEC)
-
-
-async def settle_now(
-    stages: Any, clock: Callable[[], datetime], start: datetime
-) -> datetime:
-    """
-    終わったジョブの終了時刻を確定させてから知らせの now を決める関数
-
-    学習の段階は終わったジョブの終了時刻を一覧を読み直したときに付ける.
-    Mac の画面を誰も開いていないと読み直すのは知らせの呼び出しだけなので,
-    先に 1 度読んで時刻を確定させてから now を取る. 時刻は秒までで付くので,
-    now は今の秒の 1 つ前にする (これから付く時刻が now 以下の秒に混ざり,
-    次の回で取りこぼすのを避けるため). ただし, 今の秒に付いたジョブで
-    since より後の物 (今の回で返す見込みのある物) があるときだけ, 次の秒
-    まで待って今の秒を now にする
-
-    Parameters
-    ----------
-    stages: Any
-        段階の呼び出し
-    clock: Callable[[], datetime]
-        今の時刻を返す関数
-    start: datetime
-        前の回の now (since)
-
-    Returns
-    ----------
-    now: datetime
-        知らせの now (since より小さくならない)
-    """
-    body = await stages.get("train", "/jobs")
-    read_at = clock()
-    this_second = read_at.replace(microsecond=0)
-    stamps = [
-        stamp
-        for job in dicts(body)
-        if pick_job(job) is not None
-        and (stamp := parse_time(job.get("finished_at"))) is not None
-    ]
-    next_second = this_second + timedelta(seconds=1)
-    contested = any(
-        start < stamp and this_second <= stamp < next_second
-        for stamp in stamps
-    )
-    if contested:
-        await wait_until_next_second(read_at)
-        now = this_second
-    else:
-        now = this_second - timedelta(seconds=1)
-
-    # 時計が戻っても since より小さくしない
-    return max(now, start)
-
-
 def create_mobile_api(
     title: str,
     version: str,
@@ -2685,8 +2616,11 @@ def create_mobile_api(
                 "アプリを開き直しても直らなければ, アプリを更新してください",
             )
 
-        now = await settle_now(stages, clock, start)
+        # 段階は終わったジョブの finished_at を一覧を読んだときに付ける
+        # (マイクロ秒まで). 読んだ後に now を取れば, その回に付いた時刻は
+        # 全て now 以下になる. 時計が戻っても since より小さくしない
         body = await stages.get("train", "/jobs")
+        now = max(clock(), start)
         found: list[tuple[datetime, dict[str, Any]]] = []
         # 動いているジョブの数. ML-Mobile がこれを見て, 0 より大きい間は
         # 確認の間隔を縮める (終わりを早く知らせるため)
@@ -2718,7 +2652,7 @@ def create_mobile_api(
         items = [item for _, item in found]
 
         return {
-            "now": now.isoformat(timespec="seconds"),
+            "now": now.isoformat(timespec="microseconds"),
             "items": items,
             "running": running,
         }
