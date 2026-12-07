@@ -160,7 +160,8 @@ describe('つないでいるスマホ', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
     render(<Shell />)
     await screen.findByRole('button', { name: 'スマホ (0 台)' })
-    expect(ticks).toHaveLength(1)
+    // 間隔の時計は描画の後の effect で登録するので, 登録されるまで待つ
+    await waitFor(() => expect(ticks).toHaveLength(1))
     // QR コードで 1 台つないだ後の読み直しで, ボタンを押さずに台数が変わる
     rows.push(phone('aaaa1111', 'Pixel 8'))
     act(() => ticks[0]!())
