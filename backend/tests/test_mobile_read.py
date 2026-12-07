@@ -208,7 +208,9 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
         if "on_rerun" in state:
             await state["on_rerun"]()
         if state.get("rerun_status"):
-            raise HTTPException(state["rerun_status"], LEAK)
+            raise HTTPException(
+                state["rerun_status"], state.get("rerun_detail", LEAK)
+            )
         if "rerun_result" in state:
             return state["rerun_result"]
         if not any(item["id"] == job for item in state["jobs"]):

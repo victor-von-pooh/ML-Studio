@@ -114,6 +114,11 @@ PREDICT_TIMEOUT = 120.0
 # config を確認するため)
 RERUN_TIMEOUT = 120.0
 
+# 学習・評価の段階が同時に動かせる学習の上限に達したときの 409 の文の頭
+# (rerun だけ, この形で 200 字以内の 1 行なら文をそのままスマホに返す)
+LIMIT_DETAIL = re.compile(r"同時に動かせる学習は \d+ 本までです。")
+LIMIT_DETAIL_MAX = 200
+
 # 写真の体の量の上限 (バイト), 画素の上限, 一時の置き場の名前
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTO_PIXELS = 40_000_000
@@ -896,10 +901,17 @@ class PairingCodes:
 # 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
 # 状態の数。呼べなかったときは None)
 class StageError(Exception):
-    def __init__(self, stage: str, status: Optional[int] = None):
+    def __init__(
+        self,
+        stage: str,
+        status: Optional[int] = None,
+        detail: Optional[str] = None,
+    ):
         super().__init__(stage)
         self.stage = stage
         self.status = status
+        # 段階が返した文 (上限の文を通すためだけに持ち, 他は載せない)
+        self.detail = detail
 
 
 # ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
@@ -1043,7 +1055,14 @@ class StageClient:
             )
             raise StageError(stage) from error
         if response.status_code >= 300:
-            raise StageError(stage, response.status_code)
+            detail = None
+            try:
+                found = response.json().get("detail")
+            except (ValueError, AttributeError):
+                found = None
+            if isinstance(found, str):
+                detail = found
+            raise StageError(stage, response.status_code, detail)
         try:
             body = response.json()
         except ValueError as error:
@@ -3373,6 +3392,14 @@ def create_mobile_api(
                 raise HTTPException(
                     404, "ジョブが見つかりません. 一覧を読み直してください"
                 ) from error
+            if (
+                error.status == 409
+                and error.detail is not None
+                and LIMIT_DETAIL.match(error.detail)
+                and len(error.detail) <= LIMIT_DETAIL_MAX
+                and "\n" not in error.detail
+            ):
+                raise HTTPException(409, error.detail) from error
             if error.status == 409:
                 raise HTTPException(
                     409,

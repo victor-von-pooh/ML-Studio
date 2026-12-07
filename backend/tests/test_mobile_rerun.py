@@ -107,6 +107,46 @@ def test_rerun_stage_errors(status: int, code: int, detail: str) -> None:
     assert LEAK not in response.text
 
 
+LIMIT = (
+    "同時に動かせる学習は 2 本までです。動いている学習が終わるのを待つか、"
+    "学習を止めてから始めてください。"
+)
+
+
+def test_rerun_limit_detail() -> None:
+    """
+    段階の 409 が同時に動かせる学習の上限の文なら, その文をそのまま返し,
+    それ以外の文 (形が合わない, 長い, 複数行) は載せないことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["rerun_status"] = 409
+    state["rerun_detail"] = LIMIT
+    response = Setup(state).client.post("/jobs/job-a/rerun")
+    assert response.status_code == 409
+    assert response.json() == {"detail": LIMIT}
+
+    # 頭が合わない文と, 頭が合っても長いか複数行の文は, 今までの文にする
+    for detail in (
+        f"{LEAK}同時に動かせる学習は 2 本までです。",
+        "同時に動かせる学習は 2 本までです。" + LEAK * 100,
+        f"同時に動かせる学習は 2 本までです。\n{LEAK}",
+        "同時に動かせる学習は 多 本までです。",
+    ):
+        state["rerun_detail"] = detail
+        response = Setup(state).client.post("/jobs/job-a/rerun")
+        assert response.status_code == 409
+        assert response.json() == {"detail": LIVE}
+        assert LEAK not in response.text
+
+
 def test_rerun_stage_failures() -> None:
     """
     段階が落ちたとき, 時間を超えたとき, 形の違う応答のときに, 開始している
