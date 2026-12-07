@@ -532,8 +532,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
 
-  // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く. 判定が赤の結果は
-  // 「当てにならない結果を確かめる」で, 結果の画面が開く
+  // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く.
+  // この通しの結果は判定が赤なので, ボタンは「当てにならない結果を確かめる」になる
   await page
     .getByRole('region', { name: '次にすること', exact: true })
     .getByRole('link', { name: '当てにならない結果を確かめる', exact: true })
