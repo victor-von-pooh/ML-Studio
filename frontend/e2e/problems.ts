@@ -175,8 +175,7 @@ export async function showConclusion(page: Page) {
  * 推論の結果の画面にいるときの, 次にすることのバーの案内を確かめる. 推論の段階は結果があれば, 当てになるか
  * 確認できないときは「結論を見る」を, 当てにならないときは「当てにならない結果を確かめる」を, 結果の画面への
  * 案内として返す. 結果の画面にいるので, 案内はボタンでなく「この画面で、<案内>」の文になる. 全ての段階が済んだと
- * 出さないことも確かめる. 取り込む前の ML-Provide は当てになる結果の案内を返さず「全ての段階が
- * 済みました」と出すので, そのときだけはこちらも認める
+ * 出さないことも確かめる
  */
 export async function expectResultBar(page: Page) {
   const bar = page.getByRole('region', { name: '次にすること', exact: true })
@@ -188,7 +187,8 @@ export async function expectResultBar(page: Page) {
     await expect(bar).toContainText('この画面で、当てにならない結果を確かめる', STAGE_SHOWN)
     await expect(bar).not.toContainText('全ての段階が済みました')
   } else {
-    await expect(bar).toContainText(/この画面で、結論を見る|全ての段階が済みました/, STAGE_SHOWN)
+    await expect(bar).toContainText('この画面で、結論を見る', STAGE_SHOWN)
+    await expect(bar).not.toContainText('全ての段階が済みました')
   }
 }
 
