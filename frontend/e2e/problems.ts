@@ -172,6 +172,24 @@ export async function showConclusion(page: Page) {
 }
 
 /**
+ * 推論の結果の画面にいるときの, 次にすることのバーの案内を確かめる. 推論の段階は結果があれば, 当てになる
+ * (確認できない) ときは「結論を見る」, 当てにならないときは「当てにならない結果を確かめる」を結果の画面へ向けて
+ * 返す. 結果の画面にいるので, 案内はボタンでなく「この画面で、<案内>」の文になる. 全ての段階が済んだと
+ * 出さないことも確かめる. 取り込む前の ML-Provide は当てになる結果の案内を返さず「全ての段階が
+ * 済みました」と出すので, そのときだけはこちらも認める
+ */
+export async function expectResultBar(page: Page) {
+  const bar = page.getByRole('region', { name: '次にすること', exact: true })
+  const verdict = await page.locator('[data-verdict]').first().getAttribute('data-verdict')
+  if (verdict === 'unreliable') {
+    await expect(bar).toContainText('この画面で、当てにならない結果を確かめる', STAGE_SHOWN)
+    await expect(bar).not.toContainText('全ての段階が済みました')
+  } else {
+    await expect(bar).toContainText(/この画面で、結論を見る|全ての段階が済みました/, STAGE_SHOWN)
+  }
+}
+
+/**
  * 推論の結果の画面で「詳しく」に畳んだ項目 (予測の内訳, 予測と判断の表, 決め直し, 配る行など) を
  * 全て開く. showConclusion の後に呼ぶ (見出しの CSV が出た後なら, 結論と「詳しく」も描いてある).
  * 「詳しく」の無い並びの画面 (取り込む前の ML-Provide) では何もしない

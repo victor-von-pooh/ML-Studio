@@ -8,6 +8,7 @@ import {
   problemName,
   proceedToStage,
   reachBundle,
+  expectResultBar,
   showConclusion,
   STAGE_SHOWN,
   placeTrainingPython,
@@ -255,6 +256,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByRole('img', { name: /^検証用の Qini の曲線/ })).toBeVisible()
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
+  // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
+  await expectResultBar(page)
 
   expect(errors).toEqual([])
 })

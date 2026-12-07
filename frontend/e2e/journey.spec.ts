@@ -6,6 +6,7 @@ import {
   proceedToStage,
   reachBundle,
   RED_VERDICT,
+  expectResultBar,
   showConclusion,
   openResultDetails,
   STAGE_SHOWN,
@@ -505,6 +506,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
   await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
   const nextBar = page.getByRole('region', { name: '次にすること' })
+  await expectResultBar(page)
   await expect(nextBar).toContainText('当てにならない結果を確かめる', shown)
   await expect(nextBar).not.toContainText('全ての段階が済みました')
 
@@ -529,6 +531,15 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
+
+  // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く. 判定が赤の結果は
+  // 「当てにならない結果を確かめる」で, 結果の画面が開く
+  await page
+    .getByRole('region', { name: '次にすること', exact: true })
+    .getByRole('link', { name: '当てにならない結果を確かめる', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(shown)
 
   // 絞りが効くこと: 2 つ目の問題を作ると ML-Studio の欄がその問題を採り, 一覧から登録した推論パッケージが
   // 消えて「選んだ問題の推論パッケージはまだ無い」の文が出る. 元の問題に戻すとパッケージが出る.

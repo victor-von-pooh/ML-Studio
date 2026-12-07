@@ -6,6 +6,7 @@ import {
   problemName,
   proceedToStage,
   reachBundle,
+  expectResultBar,
   showConclusion,
   openResultDetails,
   STAGE_SHOWN,
@@ -187,6 +188,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(predictions.getByRole('row')).toHaveCount(41)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
+  // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
+  await expectResultBar(page)
 
   expect(errors).toEqual([])
 })
