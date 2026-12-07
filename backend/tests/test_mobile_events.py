@@ -121,9 +121,10 @@ def test_events_window_and_shape() -> None:
     for item in body["items"]:
         assert set(item) == {"job", "problem", "state", "finished_at"}
     assert set(body) == {"now", "items", "running"}
-    # 動いているジョブは running と finishing の 2 つ (識別子が形に
-    # 合わない物と終わった物は数えない)
-    assert body["running"] == 2
+    # 動いているジョブ (running と finishing) と, now より後に終わって
+    # 次の回に知らせる j-after の 3 つ (識別子が形に合わない物と, 知らせ
+    # 終えた物は数えない)
+    assert body["running"] == 3
     assert LEAK not in response.text
 
     # 違う時差の since も同じ時刻として比べる (UTC の 00:30 は 09:30)
@@ -302,10 +303,13 @@ def test_events_announces_job_first_seen_by_this_call() -> None:
     assert first["now"] == "2026-11-01T10:00:30.400000+09:00"
     assert pending["finished_at"] == "2026-11-01T10:00:30.401000+09:00"
     assert first["items"] == []
+    # まだ知らせていないので, 確認の間隔を縮めたままにする
+    assert first["running"] == 1
 
     # 次の回で 1 度だけ返し, その次の回では返さない
     second = client.get("/events", params={"since": first["now"]}).json()
     assert [item["job"] for item in second["items"]] == ["j-1"]
+    assert second["running"] == 0
     moment["now"] = NOW + timedelta(seconds=30)
     third = client.get("/events", params={"since": second["now"]}).json()
     assert third["items"] == []

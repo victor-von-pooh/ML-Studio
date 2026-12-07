@@ -2624,13 +2624,17 @@ def create_mobile_api(
         now = max(clock(), start)
         body = await stages.get("train", "/jobs")
         found: list[tuple[datetime, dict[str, Any]]] = []
-        # 動いているジョブの数. ML-Mobile がこれを見て, 0 より大きい間は
-        # 確認の間隔を縮める (終わりを早く知らせるため)
+        # 動いているジョブと, 終わったがまだ知らせていないジョブ (終了時刻が
+        # now より後で, 次の回に返す) の数. ML-Mobile がこれを見て, 0 より
+        # 大きい間は確認の間隔を縮める (終わりを早く知らせるため)
         running = 0
         for job in dicts(body):
             finished = parse_time(job.get("finished_at"))
             picked = pick_job(job)
-            if picked is not None and picked["state"] in RUNNING_STATES:
+            if picked is not None and (
+                picked["state"] in RUNNING_STATES
+                or (finished is not None and finished > now)
+            ):
                 running += 1
             if (
                 finished is None
