@@ -599,7 +599,7 @@ def pr_title(targets: list[Target]) -> str:
     # 2 つは「と」, 3 つ以上は「, 」で並べる
     names = sorted({target.name for target in targets})
     joined = " と ".join(names) if len(names) <= 2 else ", ".join(names)
-    title = f"{joined} を {BRANCH} ブランチの最新のバージョンに更新する"
+    title = f"{joined} を最新の {BRANCH} に上げる"
 
     return title
 

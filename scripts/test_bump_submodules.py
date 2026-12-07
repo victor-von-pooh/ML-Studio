@@ -256,10 +256,10 @@ class TargetTest(unittest.TestCase):
             return bump.Target(name, "submodule", name, "", OLD, NEW)
 
         self.assertEqual(bump.pr_title([target("ML-Quest")]),
-                         "ML-Quest を main ブランチの最新のバージョンに更新する")
+                         "ML-Quest を最新の main に上げる")
         self.assertEqual(
             bump.pr_title([target("ML-Quest"), target("ML-Inference")]),
-            "ML-Inference と ML-Quest を main ブランチの最新のバージョンに更新する"
+            "ML-Inference と ML-Quest を最新の main に上げる"
         )
         self.assertTrue(bump.pr_title(
             [target("ML-Quest"), target("ML-Found"), target("ML-EDA")]
@@ -635,7 +635,7 @@ class BumpTest(unittest.TestCase):
         commit = next(c for c in shell.calls if c[:2] == ["git", "commit"])
         self.assertNotIn("Co-Authored-By", commit[3])
         self.assertEqual(
-            commit[3], "ML-EDA と ML-Quest を main ブランチの最新のバージョンに更新する"
+            commit[3], "ML-EDA と ML-Quest を最新の main に上げる"
         )
 
     def test_success_creates_pr(self) -> None:
@@ -658,7 +658,7 @@ class BumpTest(unittest.TestCase):
         ))
         commit = next(c for c in shell.calls if c[:2] == ["git", "commit"])
         self.assertTrue(commit[3].startswith(
-            "ML-EDA と ML-Quest を main ブランチの最新のバージョンに更新する\n\n"
+            "ML-EDA と ML-Quest を最新の main に上げる\n\n"
         ))
         self.assertTrue(commit[3].endswith(f"\n\nCo-Authored-By: {CO_AUTHOR}"))
         create = next(
