@@ -153,13 +153,13 @@ def get_token(token: Optional[str]) -> str:
     Raises
     ----------
     ValueError
-        トークンが ASCII の表示できる文字 (空白を除く) だけでない場合
+        トークンが 表示できる ASCII 文字 (空白を除く) だけでない場合
         (Cookie に置けないため)
     """
     value = token or os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(24)
     if not all("!" <= char <= "~" for char in value):
         raise ValueError(
-            "トークンには 表示できる ASCII 文字 (空白を除く) だけを使って"
+            "トークンには表示できる ASCII 文字 (空白を除く) だけを使って"
             "ください。"
         )
 

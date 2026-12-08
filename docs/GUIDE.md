@@ -269,7 +269,7 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 - QR コードの接続コードは 5 分で期限が切れ, 1 回しか使えない. 期限が切れたら, ML-Studio を動かしている Mac の端末で Enter を押すと, 新しい QR コードが出る. Enter が効かないときは ML-Studio を起動し直す
 - QR コードを読むたびに, そのスマホだけのトークンが作られ, ML-Mobile が暗号化して保存する (Android Keystore の鍵を使う). スマホ用のトークンで使えるのは `/api/mobile/v1` の下だけで, ML-Studio の画面と段階の API (`/api/problem` など) には使えない
 - ML-Studio を起動し直すと全てのスマホのトークンが効かなくなる (ML-Studio がトークンを覚えておくのは起動している間だけ). ML-Mobile は QR コードでつなぐので, 起動し直したら新しい QR コードを読み直す. 端末に出た QR コードが 5 分を過ぎていたら, Enter を押して出し直す
-- `--mobile` では, ML-Studio の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 字以上にする (決めなければ起動ごとの 32 字の値になる)
+- `--mobile` では, ML-Studio の画面のトークン `ML_STUDIO_TOKEN` を自分で決める場合も 24 文字以上にする (決めなければ起動ごとの 32 文字の値になる)
 - 端末に出た文と QR コードには接続コードが入る (スマホ用のトークンは入らない). 人に見せず, 写真に撮って残さない. 人に知られたと思ったら, 端末で Enter を押して前の接続コードを無効にする
 
 ### つないだ後の画面
@@ -355,10 +355,10 @@ curl -X DELETE -H "x-studio-token: <トークン>" http://100.101.102.103:8760/a
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `警告: --mobile-host が無いので、ML-Mobile とつなぐ QR コードを出しません。…` | ML-Studio は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
 | ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
-| `起動できません: ML_STUDIO_MOBILE_TOKEN が … 文字で短すぎます。…` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN が … 文字で短すぎます。…` | 24 文字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります。…` | 空白や日本語を含まない, 表示できる ASCII 文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が ML-Studio の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
-| `起動できません: ML_STUDIO_TOKEN が … 文字で短すぎます。--mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
+| `起動できません: ML_STUDIO_TOKEN が … 文字で短すぎます。--mobile では …` | `ML_STUDIO_TOKEN` を 24 文字以上にするか, 外して起動する |
 | `起動できません: --mobile-host が --mobile 無しで渡されました. …` | `--mobile` も渡す (`ARGS="--mobile --host … --mobile-host …"`) |
 | `tailscale: command not found` | Mac のアプリ版の Tailscale では命令が PATH に無いことがある. メニューバーの Tailscale のアイコンのこの Mac の欄で IP と MagicDNS の名前を見る |
 

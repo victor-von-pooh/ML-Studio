@@ -269,7 +269,7 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> Optional[str]:
     Raises
     ----------
     ValueError
-        決めた値が 24 字より短い, ASCII の表示できる文字 (空白を除く)
+        決めた値が 24 文字より短い, 表示できる ASCII 文字 (空白を除く)
         だけでない, ML-Studio の画面のトークンと同じ場合
     """
     given = value or os.environ.get(MOBILE_TOKEN_ENV)
@@ -313,7 +313,7 @@ def check_shell_token(token: str) -> None:
     Raises
     ----------
     ValueError
-        24 字より短い場合 (--mobile では /api/auth が tailnet に出るため)
+        24 文字より短い場合 (--mobile では /api/auth が tailnet に出るため)
     """
     if len(token) < MOBILE_TOKEN_MIN:
         raise ValueError(
