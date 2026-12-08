@@ -13,12 +13,14 @@ from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_mobile_read import LEAK, Recorder, fake_stages, make_state
 
 from ml_studio.mobile import (
-    ALLOWED_CALLS,
     MAX_PHOTO_BYTES,
     MAX_PHOTO_PIXELS,
-    StageClient,
     create_mobile_api,
     read_limited_body,
+)
+from ml_studio.stages import (
+    ALLOWED_CALLS,
+    StageClient,
 )
 
 PHOTO = "/bundles/b-1/photo"

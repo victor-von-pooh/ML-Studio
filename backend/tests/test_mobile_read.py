@@ -10,12 +10,12 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 
-from ml_studio.mobile import (
+from ml_studio.mobile import create_mobile_api
+from ml_studio.stages import (
     ALLOWED_CALLS,
     MAX_CONCURRENT,
     STAGE_NAMES,
     StageClient,
-    create_mobile_api,
     pick_result_job,
 )
 
@@ -136,7 +136,8 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     Parameters
     ----------
     state: dict[str, Any]
-        返す物 (jobs, bundles, results, history, problems, fail, slow)
+        返す物 (jobs, bundles, results, history, run_results, problems,
+        fail, slow, fail_jobs, fail_run_results)
 
     Returns
     ----------
@@ -174,6 +175,8 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     @apis["train"].get("/jobs")
     async def jobs() -> Any:
         await guard("train")
+        if state.get("fail_jobs"):
+            raise HTTPException(500, LEAK)
         # 読み直しで終了時刻が付く段階の再現
         if "on_jobs" in state:
             state["on_jobs"]()
@@ -223,6 +226,19 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
         if "history" not in state:
             raise HTTPException(404, LEAK)
         return state["history"]
+
+    @apis["train"].get("/projects/{project}/runs/{name}/{date}/{time}/results")
+    async def run_results(
+        project: str, name: str, date: str, time: str
+    ) -> Any:
+        await guard("train")
+        if state.get("fail_run_results"):
+            raise HTTPException(500, LEAK)
+        # 実験ごとの判定 (無い実験は判定の無い結果)
+        found = state.get("run_results", {}).get(f"{name}/{date}/{time}")
+        if found is None:
+            return {"verdict": None, "notices": [LEAK]}
+        return found
 
     @apis["infer"].get("/bundles")
     async def bundles() -> Any:

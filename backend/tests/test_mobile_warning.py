@@ -21,10 +21,12 @@ from ml_studio.mobile import (
     MAX_WARNING_JOBS,
     STALL_CHECKS,
     WARNING_CACHE_SEC,
-    StageClient,
-    StageError,
     create_mobile_api,
     judge_warning,
+)
+from ml_studio.stages import (
+    StageClient,
+    StageError,
 )
 
 COLUMNS = ["epoch", "train/loss", "valid/loss", "lr"]
