@@ -5,8 +5,8 @@ from fastapi.testclient import TestClient
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_mobile_read import LEAK, Setup, make_job, make_state
 
-ENDED = "このジョブはもう終わっています. 一覧を読み直してください"
-MISSING = "ジョブが見つかりません. 一覧を読み直してください"
+ENDED = "このジョブはもう終わっています。一覧を読み直してください。"
+MISSING = "ジョブが見つかりません。一覧を読み直してください。"
 
 
 def stops(setup: Setup) -> list[tuple[str, str, str]]:

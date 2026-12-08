@@ -224,7 +224,9 @@ def test_mobile_token_scoped(
     for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
-        assert response.json() == {"detail": "スマホ用の API が見つかりません"}
+        assert response.json() == {
+            "detail": "スマホ用の API が見つかりません。"
+        }
 
     # 空の区切りを含むパスの, 合うトークンでも 404
     for path in ("/api/mobile/v1//info", "/api/mobile/v1/x//info"):
@@ -717,7 +719,7 @@ def test_connect_text() -> None:
     """
     # 案内の行, 色を決めた QR コードの行, 同じ中身の文の行
     lines = connect_text("mac.ts.net", 8760, CODE).splitlines()
-    assert lines[0] == "ML-Mobile で次の QR コードを読んでください"
+    assert lines[0] == "ML-Mobile で次の QR コードを読んでください。"
     drawn = lines[1:-2]
     assert len(drawn) >= 20
     assert all(
@@ -749,8 +751,8 @@ def test_connect_text() -> None:
     assert actual == expected
     assert lines[-2] == f"ML-Mobile とつなぐ: {uri}"
     assert lines[-1] == (
-        "この接続コードは 5 分の間, 1 回だけ使えます. "
-        "期限が切れたら Enter を押すと新しい QR コードを出します"
+        "この接続コードは 5 分の間、1 回だけ使えます。"
+        "期限が切れたら Enter を押すと新しい QR コードを出します。"
     )
 
     # --mobile-host 無しの知らせ (トークンを出さない)

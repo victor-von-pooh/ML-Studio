@@ -160,7 +160,7 @@ def get_token(token: Optional[str]) -> str:
     if not all("!" <= char <= "~" for char in value):
         raise ValueError(
             "トークンには ASCII の表示できる文字 (空白を除く) だけを使って"
-            "ください"
+            "ください。"
         )
 
     return value
@@ -189,7 +189,7 @@ async def check_origin(
     if request.method not in SAFE_METHODS and origin is not None:
         if urlsplit(origin).netloc != request.headers.get("host"):
             response: Response = JSONResponse(
-                {"detail": "別のサイトからの操作は受け付けません"},
+                {"detail": "別のサイトからの操作は受け付けません。"},
                 status_code=403,
             )
             return response
@@ -248,7 +248,7 @@ async def check_token(
             response = JSONResponse(
                 {
                     "detail": "起動したときに表示された URL "
-                    f"({AUTH_PATH}?token=...) を開いてください"
+                    f"({AUTH_PATH}?token=...) を開いてください。"
                 },
                 status_code=401,
             )
@@ -320,8 +320,8 @@ def check_mobile_token(
             return refused
         refused = JSONResponse(
             {
-                "detail": "トークンが合いません. ML-Mobile で ML-Studio の QR コード"
-                "を読み直してください"
+                "detail": "トークンが合いません。ML-Mobile で ML-Studio の QR コード"
+                "を読み直してください。"
             },
             status_code=401,
         )
@@ -330,7 +330,7 @@ def check_mobile_token(
     # 段階の経路に空の区切りを混ぜる要求の拒否
     if "//" in request.scope["path"]:
         refused = JSONResponse(
-            {"detail": "API が見つかりません"}, status_code=404
+            {"detail": "API が見つかりません。"}, status_code=404
         )
         return refused
     refused = None
@@ -401,7 +401,7 @@ def detach_device(request: Request, device_id: str) -> dict[str, Any]:
     devices: DeviceRegistry = request.app.state.devices
     if not devices.detach(device_id):
         raise HTTPException(
-            404, "そのスマホはつながっていません. 一覧を読み直してください"
+            404, "そのスマホはつながっていません。一覧を読み直してください。"
         )
 
     return {"id": device_id}
@@ -425,7 +425,7 @@ def authenticate(request: Request, token: str = "") -> Response:
     """
     if not same_token(token, request.app.state.token):
         response: Response = JSONResponse(
-            {"detail": "トークンが違います"}, status_code=401
+            {"detail": "トークンが違います。"}, status_code=401
         )
         return response
 
@@ -452,7 +452,7 @@ def api_not_found(path: str = "") -> NoReturn:
     ----------
     None
     """
-    raise HTTPException(404, f"API が見つかりません: /api/{path}")
+    raise HTTPException(404, f"API が見つかりません (/api/{path})。")
 
 
 def serve_index(request: Request, path: str) -> FileResponse:

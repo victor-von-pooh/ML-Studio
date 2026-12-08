@@ -39,7 +39,7 @@ function stubDevices(rows: ReturnType<typeof phone>[] | null) {
           if (index < 0)
             return new Response(
               JSON.stringify({
-                detail: 'そのスマホはつながっていません. 一覧を読み直してください',
+                detail: 'そのスマホはつながっていません。一覧を読み直してください。',
               }),
               { status: 404 },
             )
@@ -136,10 +136,10 @@ describe('つないでいるスマホ', () => {
     rows.length = 0
     fireEvent.click(within(region).getByRole('button', { name: 'Pixel 8 を切り離す' }))
     expect(await within(region).findByRole('alert')).toHaveTextContent(
-      'そのスマホはつながっていません. 一覧を読み直してください',
+      'そのスマホはつながっていません。一覧を読み直してください。',
     )
     await waitFor(() =>
-      expect(within(region).getByText('つないでいるスマホはありません')).toBeInTheDocument(),
+      expect(within(region).getByText('つないでいるスマホはありません。')).toBeInTheDocument(),
     )
   })
 

@@ -500,8 +500,8 @@ def test_problems_stage_down() -> None:
     response = Setup(state).get("/problems")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "問題の設定のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+        "detail": "問題の設定のアプリが答えられません。"
+        + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
     state["fail"] = []
     state["slow"] = ["problem"]
@@ -770,15 +770,15 @@ def test_curve_empty_and_errors() -> None:
     response = Setup(make_state()).get("/jobs/nothing/curve")
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+        "detail": "ジョブが見つかりません。一覧を読み直してください。"
     }
     state = make_state()
     state["fail"] = ["train"]
     response = Setup(state).get("/jobs/job-new/curve")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "学習・評価のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+        "detail": "学習・評価のアプリが答えられません。"
+        + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 
 
@@ -850,8 +850,8 @@ def test_results() -> None:
     response = Setup(state).get(f"/problems/{PROBLEM}/results")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "推論のアプリが答えられません. "
-        + "Mac の ML-Studio を起動し直してから, もう一度試してください"
+        "detail": "推論のアプリが答えられません。"
+        + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 
 
@@ -1099,14 +1099,14 @@ def test_not_found_keeps_detail() -> None:
     setup = Setup(make_state())
     response = setup.get("/nothing")
     assert response.status_code == 404
-    assert response.json() == {"detail": "スマホ用の API が見つかりません"}
+    assert response.json() == {"detail": "スマホ用の API が見つかりません。"}
     response = setup.get("/jobs/nothing/curve")
     assert response.json() == {
-        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+        "detail": "ジョブが見つかりません。一覧を読み直してください。"
     }
     response = setup.get("/problems/a.b/training")
     assert response.json() == {
-        "detail": "問題が見つかりません. 一覧を読み直してください"
+        "detail": "問題が見つかりません。一覧を読み直してください。"
     }
 
 
@@ -1155,7 +1155,7 @@ def test_shell_reads_real_stages(
     response = client.get(f"{base}/jobs/none/curve", headers=mobile)
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "ジョブが見つかりません. 一覧を読み直してください"
+        "detail": "ジョブが見つかりません。一覧を読み直してください。"
     }
 
 

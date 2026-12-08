@@ -279,18 +279,18 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> Optional[str]:
     # 決めた値の長さと文字と, ML-Studio の画面のトークンとの重なり
     if len(given) < MOBILE_TOKEN_MIN:
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} が {len(given)} 字で短すぎます. "
-            f"{MOBILE_TOKEN_MIN} 字以上にしてください"
+            f"{MOBILE_TOKEN_ENV} が {len(given)} 字で短すぎます。"
+            f"{MOBILE_TOKEN_MIN} 字以上にしてください。"
         )
     if not all("!" <= char <= "~" for char in given):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} に使えない文字があります. ASCII の表示できる"
-            "文字 (空白を除く) だけを使ってください"
+            f"{MOBILE_TOKEN_ENV} に使えない文字があります。ASCII の表示できる"
+            "文字 (空白を除く) だけを使ってください。"
         )
     if secrets.compare_digest(given.encode(), token.encode()):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} が ML-Studio の画面のトークンと同じです. "
-            "別の値にしてください"
+            f"{MOBILE_TOKEN_ENV} が ML-Studio の画面のトークンと同じです。"
+            "別の値にしてください。"
         )
     mobile_token = given
 
@@ -317,8 +317,8 @@ def check_shell_token(token: str) -> None:
     """
     if len(token) < MOBILE_TOKEN_MIN:
         raise ValueError(
-            f"ML_STUDIO_TOKEN が {len(token)} 字で短すぎます. --mobile では "
-            f"{MOBILE_TOKEN_MIN} 字以上にしてください"
+            f"ML_STUDIO_TOKEN が {len(token)} 字で短すぎます。--mobile では "
+            f"{MOBILE_TOKEN_MIN} 字以上にしてください。"
         )
 
 
@@ -376,8 +376,8 @@ def check_listen_host(host: str) -> None:
     if address is None or address not in TAILSCALE_NETWORK:
         raise ValueError(
             f"--host の {host} は Tailscale の IP ({TAILSCALE_NETWORK} の中) "
-            "ではありません. --mobile では --host にこの Mac の Tailscale の "
-            "IP (メニューバーの Tailscale で見られます) を渡してください"
+            "ではありません。--mobile では --host にこの Mac の Tailscale の "
+            "IP (メニューバーの Tailscale で見られます) を渡してください。"
         )
 
 
@@ -402,9 +402,9 @@ def check_mobile_host(name: str) -> None:
     """
     if MOBILE_HOST_PATTERN.fullmatch(name) is None:
         raise ValueError(
-            f"--mobile-host の {name} は MagicDNS の名前の形ではありません. "
-            "この Mac の MagicDNS の名前 (英数字と - と . だけで, .ts.net で"
-            "終わる名前) を渡してください"
+            f"--mobile-host の {name} は MagicDNS の名前の形ではありません。"
+            "この Mac の MagicDNS の名前 (英数字と - と . だけで、.ts.net で"
+            "終わる名前) を渡してください。"
         )
 
 
@@ -461,9 +461,9 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
     """
     if mobile_host is None:
         text = (
-            "警告: --mobile-host が無いので, ML-Mobile とつなぐ QR コードを"
-            "出しません. この Mac の MagicDNS の名前 (メニューバーの "
-            "Tailscale で見られます) を --mobile-host で渡してください"
+            "警告: --mobile-host が無いので、ML-Mobile とつなぐ QR コードを"
+            "出しません。この Mac の MagicDNS の名前 (メニューバーの "
+            "Tailscale で見られます) を --mobile-host で渡してください。"
         )
         return text
 
@@ -479,11 +479,11 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
     lines = [f"{QR_COLOR}{row}{QR_RESET}" for row in rows]
     text = "\n".join(
         [
-            "ML-Mobile で次の QR コードを読んでください",
+            "ML-Mobile で次の QR コードを読んでください。",
             *lines,
             f"ML-Mobile とつなぐ: {uri}",
-            f"この接続コードは {int(CODE_SECONDS // 60)} 分の間, 1 回だけ使えます. "
-            "期限が切れたら Enter を押すと新しい QR コードを出します",
+            f"この接続コードは {int(CODE_SECONDS // 60)} 分の間、1 回だけ使えます。"
+            "期限が切れたら Enter を押すと新しい QR コードを出します。",
         ]
     )
 
@@ -492,8 +492,8 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
 
 # 失敗の多い送り元に返す文 (トークンと接続コードの失敗で同じ)
 TOO_MANY_FAILURES = (
-    "失敗が続いたので, この端末からの要求を 60 秒止めています. "
-    "60 秒待ってからやり直してください"
+    "失敗が続いたので、この端末からの要求を 60 秒止めています。"
+    "60 秒待ってからやり直してください。"
 )
 
 
@@ -1828,8 +1828,8 @@ async def read_limited_body(request: Request) -> bytes:
     """
     too_big = HTTPException(
         413,
-        "写真が大きすぎます (10 MB まで). 写真を縮めてから, もう一度送って"
-        "ください",
+        "写真が大きすぎます (10 MB まで)。写真を縮めてから、もう一度送って"
+        "ください。",
     )
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_PHOTO_BYTES:
@@ -1845,8 +1845,8 @@ async def read_limited_body(request: Request) -> bytes:
     except ClientDisconnect as error:
         raise HTTPException(
             400,
-            "写真の送信が途中で切れました. 電波を確かめて, もう一度送って"
-            "ください",
+            "写真の送信が途中で切れました。電波の状態を確認して、もう一度送って"
+            "ください。",
         ) from error
 
     return b"".join(chunks)
@@ -1873,7 +1873,7 @@ async def read_pair_body(request: Request) -> tuple[str, object]:
     HTTPException
         Content-Length か読んだ量が MAX_PAIR_BYTES を超える場合は 413
     """
-    too_big = HTTPException(413, "体が大きすぎます")
+    too_big = HTTPException(413, "送られた内容が大きすぎます。")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_PAIR_BYTES:
         raise too_big
@@ -1922,7 +1922,7 @@ async def read_photo(request: Request) -> bytes:
     body = await read_limited_body(request)
     missing = HTTPException(
         400,
-        "写真が送られていません. 写真を 1 枚選んで, もう一度送ってください",
+        "写真が送られていません。写真を 1 枚選んで、もう一度送ってください。",
     )
     if (
         not request.headers.get("content-type", "")
@@ -1982,8 +1982,8 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
     """
     failed = HTTPException(
         500,
-        "Mac の中の置き場に写真を書けませんでした. Mac の空きを確かめて, "
-        "もう一度送ってください",
+        "Mac の中の置き場に写真を書けませんでした。Mac の空き容量を確認して、"
+        "もう一度送ってください。",
     )
     path = directory / f"{secrets.token_hex(16)}{extension}"
     created = False
@@ -2108,7 +2108,7 @@ def create_mobile_api(
         response: JSONResponse
             404
         """
-        detail = "スマホ用の API が見つかりません"
+        detail = "スマホ用の API が見つかりません。"
         if (
             isinstance(error, StarletteHTTPException)
             and error.detail != "Not Found"
@@ -2138,8 +2138,8 @@ def create_mobile_api(
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
             {
-                "detail": f"{name}のアプリが答えられません. Mac の ML-Studio を"
-                "起動し直してから, もう一度試してください"
+                "detail": f"{name}のアプリが答えられません。Mac の ML-Studio を"
+                "起動し直してから、もう一度試してください。"
             },
             status_code=502,
         )
@@ -2163,7 +2163,7 @@ def create_mobile_api(
         """
         if not is_identifier(value):
             raise HTTPException(
-                404, f"{label}が見つかりません. 一覧を読み直してください"
+                404, f"{label}が見つかりません。一覧を読み直してください。"
             )
 
     if pairing is not None:
@@ -2202,8 +2202,8 @@ def create_mobile_api(
             except DevicesFull:
                 response = JSONResponse(
                     {
-                        "detail": "つないでいるスマホが多すぎます. "
-                        "使わないスマホを切り離してください"
+                        "detail": "つないでいるスマホが多すぎます。"
+                        "使わないスマホを切り離してください。"
                     },
                     status_code=409,
                 )
@@ -2220,14 +2220,14 @@ def create_mobile_api(
                 return response
             if too_big:
                 response = JSONResponse(
-                    {"detail": "体が大きすぎます"}, status_code=413
+                    {"detail": "送られた内容が大きすぎます。"}, status_code=413
                 )
                 return response
             response = JSONResponse(
                 {
-                    "detail": "接続コードが合わないか, 期限が切れています. "
-                    "ML-Studio を動かしている Mac の端末で Enter を押し, "
-                    "新しい QR コードを読み直してください"
+                    "detail": "接続コードが合わないか、期限が切れています。"
+                    "ML-Studio を動かしている Mac の端末で Enter を押し、"
+                    "新しい QR コードを読み直してください。"
                 },
                 status_code=401,
             )
@@ -2634,8 +2634,8 @@ def create_mobile_api(
         if start is None:
             raise HTTPException(
                 400,
-                "終わりの知らせの時刻を読めませんでした. "
-                "アプリを開き直しても直らなければ, アプリを更新してください",
+                "終了通知の時刻を読めませんでした。"
+                "アプリを開き直しても直らなければ、アプリを更新してください。",
             )
 
         # 段階は終わったジョブの finished_at を一覧を読んだときに付ける
@@ -2706,7 +2706,7 @@ def create_mobile_api(
         except StageError as error:
             if error.status == 404:
                 raise HTTPException(
-                    404, "ジョブが見つかりません. 一覧を読み直してください"
+                    404, "ジョブが見つかりません。一覧を読み直してください。"
                 ) from error
             raise
         info_body = info_body if isinstance(info_body, dict) else {}
@@ -2913,8 +2913,8 @@ def create_mobile_api(
         if start is None:
             raise HTTPException(
                 400,
-                "新しい結果を確認する時刻を読めませんでした. "
-                "アプリを開き直しても直らなければ, アプリを更新してください",
+                "新しい結果を確認する時刻を読めませんでした。"
+                "アプリを開き直しても直らなければ、アプリを更新してください。",
             )
         # 絞る now と返す now を同じにするため, 秒に切り捨ててから使う
         settled = (clock() - timedelta(seconds=RECENT_SETTLE_SEC)).replace(
@@ -3063,7 +3063,7 @@ def create_mobile_api(
         """
         check_identifier(problem, "問題")
         check_identifier(result, "結果")
-        missing = "結果が見つかりません. 一覧を読み直してください"
+        missing = "結果が見つかりません。一覧を読み直してください。"
         try:
             body = await stages.get("infer", f"/results/{result}")
         except StageError as error:
@@ -3149,8 +3149,8 @@ def create_mobile_api(
         if busy.locked():
             raise HTTPException(
                 429,
-                "他の写真を処理中です. しばらく待ってから, もう一度送って"
-                "ください",
+                "他の写真を処理中です。しばらく待ってから、もう一度送って"
+                "ください。",
             )
         async with busy:
             body = await infer_photo(bundle, request)
@@ -3179,11 +3179,11 @@ def create_mobile_api(
         if extension is None:
             raise HTTPException(
                 415,
-                "写真の種類に対応していません (JPEG と PNG だけ). JPEG か PNG "
-                "の写真を選び直してください",
+                "写真の種類に対応していません (JPEG と PNG だけ)。JPEG か PNG "
+                "の写真を選び直してください。",
             )
         unreadable = HTTPException(
-            400, "写真が読めません. 別の写真を選んでください"
+            400, "写真が読めません。別の写真を選んでください。"
         )
         size = photo_size(data, extension)
         if size is None or min(size) <= 0:
@@ -3191,8 +3191,8 @@ def create_mobile_api(
         if size[0] * size[1] > MAX_PHOTO_PIXELS:
             raise HTTPException(
                 400,
-                "写真の画素が多すぎます (4000 万画素まで). 写真を縮めてから, "
-                "もう一度送ってください",
+                "写真の画素が多すぎます (4000 万画素まで)。写真を縮めてから、"
+                "もう一度送ってください。",
             )
 
         # 推論の前に推論パッケージを確かめる (写真を書かず, 段階も呼ばない)
@@ -3203,13 +3203,14 @@ def create_mobile_api(
         ]
         if not found:
             raise HTTPException(
-                404, "推論パッケージが見つかりません. 一覧を読み直してください"
+                404,
+                "推論パッケージが見つかりません。一覧を読み直してください。",
             )
         if found[0].get("accepts_photo") is not True:
             raise HTTPException(
                 400,
-                "この推論パッケージは写真を受け付けません. "
-                "写真を受け付けるパッケージを選んでください",
+                "この推論パッケージは写真を受け付けません。"
+                "写真を受け付けるパッケージを選んでください。",
             )
 
         # ML-Studio が決めた名前で書き, その場所だけを渡し, 終わったら消す
@@ -3227,7 +3228,7 @@ def create_mobile_api(
                 if error.status == 404:
                     raise HTTPException(
                         404,
-                        "推論パッケージが見つかりません. 一覧を読み直してください",
+                        "推論パッケージが見つかりません。一覧を読み直してください。",
                     ) from error
                 raise
         finally:
@@ -3299,10 +3300,10 @@ def create_mobile_api(
         """
         check_identifier(job, "ジョブ")
         missing = HTTPException(
-            404, "ジョブが見つかりません. 一覧を読み直してください"
+            404, "ジョブが見つかりません。一覧を読み直してください。"
         )
         ended = HTTPException(
-            409, "このジョブはもう終わっています. 一覧を読み直してください"
+            409, "このジョブはもう終わっています。一覧を読み直してください。"
         )
 
         # 動いていないジョブには中断を頼まない
@@ -3318,8 +3319,8 @@ def create_mobile_api(
         if current.get("state") == "finishing":
             raise HTTPException(
                 409,
-                "学習の後の処理中なので止められません. 終わるまで待って"
-                "ください",
+                "学習の後の処理中なので止められません。終わるまで待って"
+                "ください。",
             )
         try:
             result = await stages.post(
@@ -3334,8 +3335,8 @@ def create_mobile_api(
             if error.status == 409:
                 raise HTTPException(
                     409,
-                    "学習を止められませんでした. Mac の ML-Studio の画面で"
-                    "止めてください",
+                    "学習を止められませんでした。Mac の ML-Studio の画面で"
+                    "止めてください。",
                 ) from error
             raise
         picked = pick_job(result) if isinstance(result, dict) else None
@@ -3376,13 +3377,13 @@ def create_mobile_api(
         if job in rerunning:
             raise HTTPException(
                 409,
-                "このジョブのやり直しを処理中です. しばらく待ってから, "
-                "一覧を読み直してください",
+                "このジョブのやり直しを処理中です。しばらく待ってから、"
+                "一覧を読み直してください。",
             )
         silent = HTTPException(
             502,
-            "学習・評価の段階が応答しません. 一覧を読み直して, 学習が"
-            "始まっていなければ, もう一度試してください",
+            "学習・評価の段階が応答しません。一覧を読み直し、学習が"
+            "始まっていなければもう一度試してください。",
         )
         # 段階の rerun を 1 回だけ呼び, 誤りを ML-Studio の文に替える
         rerunning.add(job)
@@ -3393,7 +3394,7 @@ def create_mobile_api(
         except StageError as error:
             if error.status == 404:
                 raise HTTPException(
-                    404, "ジョブが見つかりません. 一覧を読み直してください"
+                    404, "ジョブが見つかりません。一覧を読み直してください。"
                 ) from error
             if (
                 error.status == 409
@@ -3406,14 +3407,14 @@ def create_mobile_api(
             if error.status == 409:
                 raise HTTPException(
                     409,
-                    "このジョブはまだ終わっていないか, 学習の環境を準備して"
-                    "います. 終わってから, もう一度試してください",
+                    "このジョブはまだ終わっていないか、学習の環境を準備して"
+                    "います。終わってから、もう一度試してください。",
                 ) from error
             if error.status == 400:
                 raise HTTPException(
                     400,
-                    "このジョブの設定では学習を開始できません. Mac の "
-                    "ML-Studio の画面で確認してください",
+                    "このジョブの設定では学習を開始できません。Mac の "
+                    "ML-Studio の画面で確認してください。",
                 ) from error
             raise silent from error
         finally:

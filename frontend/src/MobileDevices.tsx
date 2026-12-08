@@ -38,7 +38,7 @@ export function MobileDevicesButton({
 /** 切り離す前の確認の文 (固定のトークンは起動し直すと戻ることを補う) */
 function confirmText(device: MobileDevice) {
   const note = device.fixed
-    ? '切り離しても, 起動し直すと戻ります'
+    ? '切り離しても、起動し直すと戻ります'
     : 'このスマホは ML-Studio を使えなくなります'
   return `${device.name} を切り離しますか (${note})`
 }
@@ -88,7 +88,7 @@ export function MobileDevicesPanel({
         つないでいるスマホ
       </h2>
       {items.length === 0 ? (
-        <p className="text-ink-2">つないでいるスマホはありません</p>
+        <p className="text-ink-2">つないでいるスマホはありません。</p>
       ) : (
         <table className="w-full max-w-3xl border-collapse text-left">
           <thead>
@@ -133,13 +133,13 @@ export function MobileDevicesPanel({
       )}
       {items.some((device) => device.fixed) && (
         <p className="text-xs text-ink-3">
-          固定のトークンのスマホは, 切り離しても ML-Studio を起動し直すと戻ります
+          固定のトークンのスマホは、切り離しても ML-Studio を起動し直すと戻ります。
         </p>
       )}
       {items.length >= MAX_DEVICES && (
         <p className="text-xs text-ink-3">
-          つないでおけるのは {MAX_DEVICES} 台までです. 別のスマホをつなぐには,
-          使わないスマホを切り離してください
+          つないでおけるのは {MAX_DEVICES} 台までです。別のスマホをつなぐには、
+          使わないスマホを切り離してください。
         </p>
       )}
       {message && (

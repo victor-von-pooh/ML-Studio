@@ -142,7 +142,7 @@ def test_result_detail_not_found() -> None:
         response = setup.get(path)
         assert response.status_code == 404
         assert response.json() == {
-            "detail": "結果が見つかりません. 一覧を読み直してください"
+            "detail": "結果が見つかりません。一覧を読み直してください。"
         }
     # 形の違う識別子は段階を呼ばない
     assert ("infer", "GET", "/results/r.1") not in setup.calls
