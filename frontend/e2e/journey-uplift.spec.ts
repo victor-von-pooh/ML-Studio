@@ -228,7 +228,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)
-  const positiveText = page.getByText(/^効果の中央 .* 効果が 0 より大きい行は \d+ 行/)
+  const positiveText = page.getByText(/^効果の中央 .*効果が 0 より大きい行は \d+ 行/)
   await expect(positiveText).toBeVisible(shown)
   const positive = Number(
     /効果が 0 より大きい行は (\d+) 行/.exec(await positiveText.innerText())![1],
