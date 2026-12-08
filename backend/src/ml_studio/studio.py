@@ -1,0 +1,468 @@
+"""
+ホームと問題のページの値を返す API (/api/studio) のモジュール
+
+各アプリの API を中から読んでまとめる. 進捗と推論の結果のまとめ方は
+スマホ用の API と同じ関数 (ml_studio.stages) を使い, 実験のまとめ方は
+ここで作る (docs/DESIGN.md の 12 の節の「使うエンドポイント」)
+"""
+
+import asyncio
+from collections.abc import Mapping
+from typing import Any, Optional
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp
+
+from ml_studio.stages import (
+    MAX_CONCURRENT,
+    STAGE_NAMES,
+    STAGE_TIMEOUT,
+    StageClient,
+    StageError,
+    dicts,
+    is_identifier,
+    part_name,
+    part_names,
+    pick_experiment_verdict,
+    read_problem_items,
+    read_results,
+    text,
+)
+
+# ホームと問題のページの API の頭 (段階の鍵と重ならない)
+STUDIO_PREFIX = "/api/studio"
+
+# 問題のページに出す, 段ごとの実験と, 問題の推論の結果の件数の上限
+MAX_EXPERIMENTS = 5
+MAX_OVERVIEW_RESULTS = 5
+
+# 実験の判定 (R22) を読むジョブの状態 (判定は完了した実験にだけ付くため)
+JUDGED_STATES = frozenset({"completed"})
+
+# 一覧に無い問題と, 形の違う識別子の 404 の文 (問題のページの文と同じ)
+MISSING_PROBLEM = "この問題は一覧にありません。"
+
+
+def broken_item(row: dict[str, Any]) -> dict[str, Any]:
+    """
+    読めない問題の一覧の 1 件を作る関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        問題の設定の段階の GET /problems の 1 行 (broken が真)
+
+    Returns
+    ----------
+    item: dict[str, Any]
+        id, name, updated_at, broken (真), parts (空), progress (None),
+        part_progress (空)
+    """
+    item = {
+        "id": row["id"],
+        "name": text(row.get("name")) or "",
+        "updated_at": text(row.get("updated_at")),
+        "broken": True,
+        "parts": [],
+        "progress": None,
+        "part_progress": [],
+    }
+
+    return item
+
+
+def run_path(job: dict[str, Any]) -> Optional[str]:
+    """
+    ジョブの実験の, 学習・評価の段階の中の経路を作る関数
+
+    Parameters
+    ----------
+    job: dict[str, Any]
+        学習・評価の段階のジョブ (JobInfo)
+
+    Returns
+    ----------
+    path: Optional[str]
+        /projects/<プロジェクト>/runs/<名前>/<日付>/<時刻>. 実験が無いか,
+        識別子の形が合わなければ None
+    """
+    project, run_id = job.get("project_id"), job.get("run_id")
+    pieces = run_id.split("/") if isinstance(run_id, str) else []
+    if (
+        not is_identifier(project)
+        or len(pieces) != 3
+        or not all(is_identifier(piece) for piece in pieces)
+    ):
+        return None
+    path = f"/projects/{project}/runs/{run_id}"
+
+    return path
+
+
+def pick_experiment(job: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """
+    ジョブ (JobInfo) を問題のページの実験の 1 件に組み直す関数
+
+    判定 verdict は level と reason が None の形で置き, 後で読んで埋める
+
+    Parameters
+    ----------
+    job: dict[str, Any]
+        学習・評価の段階のジョブ
+
+    Returns
+    ----------
+    item: Optional[dict[str, Any]]
+        job, state, started_at, model (モデルの定義の名前), verdict, path
+        (実験の画面. 実験が無ければジョブの画面). ジョブの識別子の形が
+        合わなければ None
+    """
+    if not is_identifier(job.get("id")):
+        return None
+    run = job.get("run")
+    model = run.get("model") if isinstance(run, dict) else None
+    item = {
+        "job": job["id"],
+        "state": text(job.get("state")) or "unknown",
+        "started_at": text(job.get("created_at")),
+        "model": text(model.get("name")) if isinstance(model, dict) else None,
+        "verdict": pick_experiment_verdict(None),
+        "path": run_path(job) or f"/jobs/{job['id']}",
+    }
+
+    return item
+
+
+async def read_experiments(
+    stages: StageClient, problem: str, parts: list[str]
+) -> list[dict[str, Any]]:
+    """
+    問題の実験を段ごとに新しい順に並べ, 判定を付けて返す関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶ物
+    problem: str
+        問題の識別子
+    parts: list[str]
+        段の名前の並び (段が 1 つの問題は空)
+
+    Returns
+    ----------
+    groups: list[dict[str, Any]]
+        段の順の part (段が 1 つの問題は None), items (新しい順に
+        MAX_EXPERIMENTS 件まで), more (それより多いか), path (その段の
+        学習のプロジェクトの画面. ジョブが無ければ None). 段に分けた問題で,
+        どの段にも当たらないジョブがあれば, 最後に part が None の組を足す
+
+    Raises
+    ----------
+    StageError
+        学習・評価の段階のジョブの一覧を読めない場合
+    """
+    body = await stages.get("train", "/jobs")
+    keys: list[Optional[str]] = [*parts] if parts else [None]
+    grouped: dict[Optional[str], list[dict[str, Any]]] = {
+        key: [] for key in keys
+    }
+    for job in dicts(body):
+        if job.get("problem_id") != problem:
+            continue
+        part = part_name(job.get("part")) if parts else None
+        grouped.setdefault(part if part in grouped else None, []).append(job)
+
+    # 段ごとに新しい 5 件の, 完了した実験の判定を読む
+    limit = asyncio.Semaphore(MAX_CONCURRENT)
+
+    async def read_verdict(job: dict[str, Any]) -> dict[str, Optional[str]]:
+        path = run_path(job)
+        if path is None or job.get("state") not in JUDGED_STATES:
+            return pick_experiment_verdict(None)
+        async with limit:
+            try:
+                found = await stages.get("train", f"{path}/results")
+            except StageError:
+                return pick_experiment_verdict(None)
+        verdict = found.get("verdict") if isinstance(found, dict) else None
+
+        return pick_experiment_verdict(verdict)
+
+    shown = {
+        part: [
+            (job, item)
+            for job in jobs
+            if (item := pick_experiment(job)) is not None
+        ]
+        for part, jobs in grouped.items()
+    }
+    targets = [
+        pair for pairs in shown.values() for pair in pairs[:MAX_EXPERIMENTS]
+    ]
+    verdicts = await asyncio.gather(*(read_verdict(job) for job, _ in targets))
+    for (_, item), verdict in zip(targets, verdicts, strict=True):
+        item["verdict"] = verdict
+    groups = []
+    for part, pairs in shown.items():
+        project = next(
+            (
+                job["project_id"]
+                for job, _ in pairs
+                if is_identifier(job.get("project_id"))
+            ),
+            None,
+        )
+        groups.append(
+            {
+                "part": part,
+                "items": [item for _, item in pairs[:MAX_EXPERIMENTS]],
+                "more": len(pairs) > MAX_EXPERIMENTS,
+                "path": f"/projects/{project}" if project else None,
+            }
+        )
+
+    return groups
+
+
+async def read_overview_results(
+    stages: StageClient, problem: str
+) -> dict[str, Any]:
+    """
+    問題の推論の結果を新しい順に MAX_OVERVIEW_RESULTS 件まで返す関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶ物
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    results: dict[str, Any]
+        items (スマホ用の API の結果の一覧の項目に, 推論の段階の中の結果の
+        画面の経路 path を足したもの) と, それより多いかを表す more
+
+    Raises
+    ----------
+    StageError
+        推論の結果を読めない場合 (read_results と同じ)
+    """
+    found = await read_results(stages, problem)
+    results = {
+        "items": [
+            {**item, "path": f"/results/{item['id']}"}
+            for item in found[:MAX_OVERVIEW_RESULTS]
+        ],
+        "more": len(found) > MAX_OVERVIEW_RESULTS,
+    }
+
+    return results
+
+
+def create_studio_api(
+    apis: Optional[Mapping[str, ASGIApp]] = None,
+    timeout: float = STAGE_TIMEOUT,
+) -> FastAPI:
+    """
+    ホームと問題のページの値を返す API を作る関数
+
+    トークンの確認は ML-Studio の check_token が行うので, ここでは持たない
+
+    Parameters
+    ----------
+    apis: Optional[Mapping[str, ASGIApp]] = None
+        段階の鍵 (problem, data, model, train, infer) ごとの段階の API,
+        None の場合は段階を呼ぶ経路が全て 502 になる
+    timeout: float = STAGE_TIMEOUT
+        段階の API の 1 回の呼び出しの秒数の上限
+
+    Returns
+    ----------
+    api: FastAPI
+        /api/studio に載せる API
+    """
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    stages = StageClient(apis or {}, timeout)
+
+    @api.exception_handler(404)
+    def not_found(request: Request, error: Exception) -> JSONResponse:
+        """
+        404 を画面向けの文で返す関数
+
+        経路が無いときは ML-Studio の合わない API の経路と同じ文にし, 経路の
+        中で決めた文 (一覧に無い問題) はそのまま返す
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: Exception
+            経路が無いエラーか, 経路の中の 404
+
+        Returns
+        ----------
+        response: JSONResponse
+            404
+        """
+        detail = f"API が見つかりません ({request.url.path})。"
+        if (
+            isinstance(error, StarletteHTTPException)
+            and error.detail != "Not Found"
+        ):
+            detail = str(error.detail)
+        response = JSONResponse({"detail": detail}, status_code=404)
+
+        return response
+
+    @api.exception_handler(StageError)
+    def stage_failed(request: Request, error: StageError) -> JSONResponse:
+        """
+        問題の一覧を読めないときに 502 を返す関数
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: StageError
+            段階のエラー
+
+        Returns
+        ----------
+        response: JSONResponse
+            ML-Studio が決めた文 (段階の名前だけを入れる) の 502
+        """
+        name = STAGE_NAMES.get(error.stage, error.stage)
+        response = JSONResponse(
+            {
+                "detail": f"{name}のアプリが応答しません。ML-Studio を"
+                "起動し直してから、もう一度試してください。"
+            },
+            status_code=502,
+        )
+
+        return response
+
+    async def read_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """
+        問題の設定の段階の行を, ホームの一覧の項目に組み直す関数
+
+        Parameters
+        ----------
+        rows: list[dict[str, Any]]
+            問題の設定の段階の GET /problems の行 (識別子の形を確かめたもの)
+
+        Returns
+        ----------
+        items: list[dict[str, Any]]
+            rows と同じ順の id, name, updated_at, broken, parts, progress
+            (段階の鍵ごとの state, summary, back, next. 読めない段階は
+            None), part_progress (段ごとの part と progress)
+        """
+        readable = [row for row in rows if not row.get("broken")]
+        found = await read_problem_items(stages, readable, with_next=True)
+        listed = iter(found)
+        items = []
+        for row in rows:
+            if row.get("broken"):
+                items.append(broken_item(row))
+                continue
+            item = next(listed)
+            items.append(
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "updated_at": text(row.get("updated_at")),
+                    "broken": False,
+                    "parts": item["parts"],
+                    "progress": item["progress"],
+                    "part_progress": item["part_progress"],
+                }
+            )
+
+        return items
+
+    @api.get("/problems")
+    async def list_problems() -> dict[str, Any]:
+        """
+        ホームの問題の一覧を返す関数
+
+        並びは問題の設定の段階の一覧のまま (更新の新しい順). 読めない問題も
+        載せる (ホームで「開けません」を出すため)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            items (read_items の項目)
+        """
+        body = await stages.get("problem", "/problems")
+        rows = [row for row in dicts(body) if is_identifier(row.get("id"))]
+        items = await read_items(rows)
+
+        return {"items": items}
+
+    @api.get("/problems/{problem}")
+    async def get_problem(problem: str) -> dict[str, Any]:
+        """
+        問題のページの値を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            一覧の 1 件の項目に, experiments (段ごとの実験. 読めなければ
+            None) と results (推論の結果. 読めなければ None) を足したもの.
+            読めない問題は 2 つとも None
+
+        Raises
+        ----------
+        HTTPException
+            識別子の形が違うか, 一覧に無い問題は 404
+        """
+        if not is_identifier(problem):
+            raise HTTPException(404, MISSING_PROBLEM)
+        body = await stages.get("problem", "/problems")
+        row = next(
+            (row for row in dicts(body) if row.get("id") == problem), None
+        )
+        if row is None:
+            raise HTTPException(404, MISSING_PROBLEM)
+        if row.get("broken"):
+            return {**broken_item(row), "experiments": None, "results": None}
+
+        parts = part_names(row.get("parts"))
+        items, experiments, results = await asyncio.gather(
+            read_items([row]),
+            read_experiments(stages, problem, parts),
+            read_overview_results(stages, problem),
+            return_exceptions=True,
+        )
+        if isinstance(items, BaseException):
+            raise items
+        # 実験と推論の結果は, 読めない段階の値だけを None にする
+        for value in (experiments, results):
+            if isinstance(value, BaseException) and not isinstance(
+                value, StageError
+            ):
+                raise value
+        found = {
+            **items[0],
+            "experiments": (
+                None if isinstance(experiments, BaseException) else experiments
+            ),
+            "results": None if isinstance(results, BaseException) else results,
+        }
+
+        return found
+
+    return api

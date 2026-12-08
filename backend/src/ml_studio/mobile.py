@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Optional, cast
 from urllib.parse import quote, urlencode
 
-import httpx
 import segno
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -28,6 +27,28 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
 from ml_studio.samples import HOME_ENV
+from ml_studio.stages import (
+    MAX_CONCURRENT,
+    STAGE_NAMES,
+    STAGE_TIMEOUT,
+    StageClient,
+    StageError,
+    belongs_to,
+    bundle_kind,
+    dicts,
+    is_identifier,
+    number,
+    part_name,
+    part_names,
+    pick_brief,
+    pick_experiment_verdict,
+    read_bundle_parts,
+    read_bundles,
+    read_problem_items,
+    read_results,
+    result_item,
+    text,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -88,27 +109,6 @@ FAILURE_LIMIT = 10
 BLOCK_SECONDS = 60.0
 MAX_SOURCES = 1024
 
-# 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
-IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
-
-# 結果の job の形. 学習・評価の段階がジョブに付ける識別子と同じ 12 桁の
-# 16 進数 (9 の節の R24)
-RESULT_JOB = re.compile(r"[0-9a-f]{12}")
-
-# 段階の鍵ごとの名前 (502 の文に使う)
-STAGE_NAMES = {
-    "problem": "問題の設定",
-    "data": "データの分析",
-    "model": "モデルの作成・選定",
-    "train": "学習・評価",
-    "infer": "推論",
-}
-
-# 段階の API の 1 回の呼び出しに許す秒数
-STAGE_TIMEOUT = 10.0
-
-# 推論の呼び出し (POST) に許す秒数 (既製のモデルの初回は重みを読むため)
-PREDICT_TIMEOUT = 120.0
 
 # 同じ設定でのやり直し (POST) に許す秒数 (学習・評価の段階は起動の前に
 # config を確認するため)
@@ -131,8 +131,6 @@ PHOTO_DIR_NAME = "mobile-photos"
 JPEG_SIGNATURE = b"\xff\xd8\xff"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-# 1 つの要求で段階の API を同時に呼ぶ数の上限
-MAX_CONCURRENT = 8
 
 # 結果の一覧で返す件数の上限 (ML-Mobile は応答の本文を 64 KiB までしか
 # 読まないため)
@@ -173,55 +171,19 @@ WARNING_TIMEOUT = 4.0
 WARNING_CACHE_SEC = 30.0
 MAX_WARNING_CACHE = 100
 
-# 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
-# 識別子の所は IDENTIFIER の形だけ
-_ID = IDENTIFIER.pattern
-ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
-    ("problem", "GET", re.compile(r"/problems")),
-    (None, "GET", re.compile(r"/progress")),
-    ("train", "GET", re.compile(r"/jobs")),
-    ("train", "GET", re.compile(rf"/jobs/{_ID}")),
-    (
-        "train",
-        "GET",
-        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history"),
-    ),
-    ("infer", "GET", re.compile(r"/bundles")),
-    ("infer", "GET", re.compile(rf"/chains/{_ID}")),
-    ("infer", "GET", re.compile(r"/results")),
-    ("infer", "GET", re.compile(rf"/results/{_ID}")),
-    ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
-    ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
-    ("train", "POST", re.compile(rf"/jobs/{_ID}/rerun")),
-]
 
 # 動いていないジョブの状態 (中断を頼めない)
 STOPPED_STATES = {"completed", "stopped", "failed"}
 
-# ジョブの曲線に出す列と, 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値
+# ジョブの曲線に出す列
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
-PROGRESS_STATES = {"skip", "blocked", "running", "stale", "done", "none"}
-VERDICTS = {"reliable", "unreliable", "unknown"}
 
-# 元の実験の判定の level の値 (good: 緑, unclear: 黄, bad: 赤. 灰の
-# unknown と知らない値は null にする)
-EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
-
-# 段に分けた問題で, 段ごとに読む段階 (推論の段階は段を選ばない) と,
-# 済んだとみなす進みの状態
-PART_STAGES = ("problem", "data", "model", "train")
-SETTLED_STATES = frozenset({"done", "skip"})
-
-# 段の名前の字数の上限
-MAX_PART_CHARS = 100
 
 # 結果の詳細の, 結論の 1 文と補足と理由の箇条の 1 つの字数の上限と,
 # 理由の箇条の数の上限
 MAX_HEADLINE_CHARS = 200
 MAX_POINTS = 5
 
-# 元の実験の判定の reason の字数の上限
-MAX_REASON_CHARS = 200
 
 # 写真の応答の赤の判定の text (数を入れた 1 文. 文にクラス名が入るため
 # 長くなりうる) の字数の上限. 超えたら切って「…」を付ける
@@ -898,434 +860,6 @@ class PairingCodes:
         return token
 
 
-# 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
-# 状態の数。呼べなかったときは None)
-class StageError(Exception):
-    def __init__(
-        self,
-        stage: str,
-        status: Optional[int] = None,
-        detail: Optional[str] = None,
-    ):
-        super().__init__(stage)
-        self.stage = stage
-        self.status = status
-        # 段階が返した文 (上限の文を通すためだけに持ち, 他は載せない)
-        self.detail = detail
-
-
-# ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
-# (呼べるのは ALLOWED_CALLS の経路だけ. 網とポートは通らない)
-class StageClient:
-    def __init__(
-        self, apis: Mapping[str, ASGIApp], timeout: float = STAGE_TIMEOUT
-    ):
-        # 段階の鍵ごとの API と, 1 回の呼び出しの秒数の上限
-        self.apis = apis
-        self.timeout = timeout
-
-    async def get(
-        self, stage: str, path: str, params: Optional[dict[str, str]] = None
-    ) -> Any:
-        """
-        段階の API の経路を GET で呼び, JSON を返す関数
-
-        Parameters
-        ----------
-        stage: str
-            段階の鍵 (problem, data, model, train, infer)
-        path: str
-            段階の API の経路 (mount の頭を除いた形)
-        params: Optional[dict[str, str]] = None
-            クエリ
-
-        Returns
-        ----------
-        body: Any
-            段階が返した JSON
-
-        Raises
-        ----------
-        StageError
-            段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でない物を返した
-            場合 (status は段階が返した状態)
-        """
-        body = await self.call("GET", stage, path, params=params)
-
-        return body
-
-    async def post(
-        self,
-        stage: str,
-        path: str,
-        payload: dict[str, Any],
-        timeout: float = PREDICT_TIMEOUT,
-    ) -> Any:
-        """
-        段階の API の経路を POST で呼び, JSON を返す関数
-
-        Parameters
-        ----------
-        stage: str
-            段階の鍵
-        path: str
-            段階の API の経路 (mount の頭を除いた形)
-        payload: dict[str, Any]
-            送る JSON
-        timeout: float = PREDICT_TIMEOUT
-            この呼び出しの秒数の上限
-
-        Returns
-        ----------
-        body: Any
-            段階が返した JSON
-
-        Raises
-        ----------
-        StageError
-            get と同じ場合
-        """
-        body = await self.call(
-            "POST", stage, path, payload=payload, timeout=timeout
-        )
-
-        return body
-
-    async def call(
-        self,
-        method: str,
-        stage: str,
-        path: str,
-        params: Optional[dict[str, str]] = None,
-        payload: Optional[dict[str, Any]] = None,
-        timeout: Optional[float] = None,
-    ) -> Any:
-        """
-        表にある段階の API の経路を呼び, JSON を返す関数
-
-        Parameters
-        ----------
-        method: str
-            GET か POST
-        stage: str
-            段階の鍵
-        path: str
-            段階の API の経路
-        params: Optional[dict[str, str]] = None
-            クエリ
-        payload: Optional[dict[str, Any]] = None
-            送る JSON
-        timeout: Optional[float] = None
-            秒数の上限, None の場合は既定
-
-        Returns
-        ----------
-        body: Any
-            段階が返した JSON
-
-        Raises
-        ----------
-        StageError
-            get と同じ場合
-        """
-        # 表に無い経路は呼ばない (ML-Studio の確認を通らない呼び出しのため)
-        allowed = any(
-            key in (None, stage)
-            and verb == method
-            and pattern.fullmatch(path) is not None
-            for key, verb, pattern in ALLOWED_CALLS
-        )
-        if not allowed or stage not in self.apis:
-            raise AssertionError(
-                f"呼べない段階の経路です: {method} {stage} {path}"
-            )
-        transport = httpx.ASGITransport(app=self.apis[stage])
-        try:
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://stage"
-            ) as client:
-                response = await asyncio.wait_for(
-                    client.request(method, path, params=params, json=payload),
-                    timeout or self.timeout,
-                )
-        except Exception as error:
-            # 段階の自由な文は載せないので, 型の名前だけを記録
-            LOGGER.warning(
-                "段階 %s の API を呼べません: %s", stage, type(error).__name__
-            )
-            raise StageError(stage) from error
-        if response.status_code >= 300:
-            detail = None
-            try:
-                found = response.json().get("detail")
-            except (ValueError, AttributeError):
-                found = None
-            if isinstance(found, str):
-                detail = found
-            raise StageError(stage, response.status_code, detail)
-        try:
-            body = response.json()
-        except ValueError as error:
-            raise StageError(stage) from error
-
-        return body
-
-
-def is_identifier(value: Any) -> bool:
-    """
-    経路の識別子の形 (英数字と - と _ の 1 字から 128 字) かを調べる関数
-
-    Parameters
-    ----------
-    value: Any
-        調べる値
-
-    Returns
-    ----------
-    valid: bool
-        文字列で形に合うかどうか
-    """
-    valid = isinstance(value, str) and IDENTIFIER.fullmatch(value) is not None
-
-    return valid
-
-
-def number(value: Any) -> Optional[float]:
-    """
-    数だけを通す関数 (真偽値と文字列は通さない)
-
-    Parameters
-    ----------
-    value: Any
-        調べる値
-
-    Returns
-    ----------
-    result: Optional[float]
-        数ならその値, でなければ None
-    """
-    result = (
-        value
-        if (isinstance(value, (int, float)) and not isinstance(value, bool))
-        else None
-    )
-
-    return result
-
-
-def text(value: Any) -> Optional[str]:
-    """
-    文字列だけを通す関数
-
-    Parameters
-    ----------
-    value: Any
-        調べる値
-
-    Returns
-    ----------
-    result: Optional[str]
-        文字列ならその値, でなければ None
-    """
-    result = value if isinstance(value, str) else None
-
-    return result
-
-
-def part_name(value: Any) -> Optional[str]:
-    """
-    段の名前を, 文字で空でないときだけ字数の上限で切って返す関数
-
-    Parameters
-    ----------
-    value: Any
-        段階が返した段の名前
-
-    Returns
-    ----------
-    name: Optional[str]
-        段の名前 (MAX_PART_CHARS 字まで). 文字でないか空なら None
-    """
-    name = value[:MAX_PART_CHARS] if isinstance(value, str) and value else None
-
-    return name
-
-
-def part_names(value: Any) -> list[str]:
-    """
-    問題の一覧の parts を段の名前の並びにする関数
-
-    Parameters
-    ----------
-    value: Any
-        問題の設定の段階が返した parts
-
-    Returns
-    ----------
-    names: list[str]
-        段の名前の並び. 2 つ以上の段の名前がそろうときだけ並びを返し,
-        段が 1 つか形が違えば空
-    """
-    items = value if isinstance(value, list) else []
-    names = [name for item in items if (name := part_name(item)) is not None]
-    if len(names) < 2 or len(names) != len(items):
-        return []
-
-    return names
-
-
-def overall_progress(
-    parts: list[tuple[str, Optional[dict[str, Any]]]],
-) -> Optional[dict[str, Any]]:
-    """
-    段ごとの進みから, 段を選ばない 1 つの段階の進みを決める関数
-
-    段の順で最初に済んでいない段 (done でも skip でもない段) の進みにし,
-    全ての段が済んでいれば最後の段の進みにする. summary の頭に段の名前を
-    付ける (11 の節の「段に分けた問題」)
-
-    Parameters
-    ----------
-    parts: list[tuple[str, Optional[dict[str, Any]]]]
-        段の名前と, その段の進み (読めなければ None) の組の並び (段の順)
-
-    Returns
-    ----------
-    progress: Optional[dict[str, Any]]
-        選んだ段の進み. 選んだ段の進みが読めなければ None
-    """
-    if not parts:
-        return None
-    chosen = next(
-        (
-            pair
-            for pair in parts
-            if pair[1] is None or pair[1]["state"] not in SETTLED_STATES
-        ),
-        parts[-1],
-    )
-    name, picked = chosen
-    if picked is None:
-        return None
-    summary = f"「{name}」の段: {picked['summary']}"
-    progress = {**picked, "summary": summary}
-
-    return progress
-
-
-def pick_chain(chain: Any) -> Optional[dict[str, Any]]:
-    """
-    推論の段階の結果の chain から, 最終の答えを決める段と段の名前だけを
-    取り出す関数
-
-    Parameters
-    ----------
-    chain: Any
-        推論の段階の結果の chain (段をつないだ結果の記録)
-
-    Returns
-    ----------
-    picked: Optional[dict[str, Any]]
-        final (最終の答えを決める段の名前) と parts (段の名前の並び).
-        段をつないだ結果でないか形が違えば None
-    """
-    if not isinstance(chain, dict):
-        return None
-    final = part_name(chain.get("final"))
-    links = chain.get("parts")
-    names = [
-        part_name(link.get("id")) if isinstance(link, dict) else None
-        for link in (links if isinstance(links, list) else [])
-    ]
-    if final is None or not names or None in names:
-        return None
-    picked = {"final": final, "parts": names}
-
-    return picked
-
-
-def bundle_parts(body: Any) -> dict[str, str]:
-    """
-    推論の段階の段のつなぎから, 推論パッケージの識別子と段の名前の対応を
-    作る関数
-
-    段ごとの候補のうち, その段の学習のプロジェクトから作った推論パッケージ
-    (from_part が真) を, その段に当てる. 2 つの段に当たれば後の段
-
-    Parameters
-    ----------
-    body: Any
-        推論の段階の GET /chains/{problem} の応答
-
-    Returns
-    ----------
-    parts: dict[str, str]
-        推論パッケージの識別子から段の名前への対応 (読めなければ空)
-    """
-    parts: dict[str, str] = {}
-    links = body.get("parts") if isinstance(body, dict) else None
-    for link in dicts(links):
-        name = part_name(link.get("id"))
-        if name is None:
-            continue
-        for choice in dicts(link.get("choices")):
-            if choice.get("from_part") is True and isinstance(
-                choice.get("id"), str
-            ):
-                parts[choice["id"]] = name
-
-    return parts
-
-
-def dicts(body: Any) -> list[dict[str, Any]]:
-    """
-    段階の返した並びから, 辞書の項目だけを取り出す関数
-
-    Parameters
-    ----------
-    body: Any
-        段階が返した JSON
-
-    Returns
-    ----------
-    items: list[dict[str, Any]]
-        並びの中の辞書 (並びでなければ空)
-    """
-    items = [
-        item
-        for item in (body if isinstance(body, list) else [])
-        if isinstance(item, dict)
-    ]
-
-    return items
-
-
-def pick_progress(body: Any) -> Optional[dict[str, Any]]:
-    """
-    段階の進みを v1 の形に組み直す関数
-
-    Parameters
-    ----------
-    body: Any
-        段階の GET /progress の応答
-
-    Returns
-    ----------
-    progress: Optional[dict[str, Any]]
-        state, summary, back. 読めなければ None
-    """
-    if not isinstance(body, dict) or body.get("state") not in PROGRESS_STATES:
-        return None
-    back = body.get("back")
-    progress = {
-        "state": body["state"],
-        "summary": text(body.get("summary")) or "",
-        "back": back if back in STAGE_NAMES else None,
-    }
-
-    return progress
-
-
 def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     """
     ジョブ (JobInfo) を v1 の項目だけに組み直す関数
@@ -1490,38 +1024,6 @@ def parse_time(value: Any) -> Optional[datetime]:
     return moment
 
 
-def pick_brief(brief: Any) -> Optional[dict[str, str]]:
-    """
-    結果の要約を v1 の項目だけに組み直す関数
-
-    Parameters
-    ----------
-    brief: Any
-        推論の段階の結果の brief
-
-    Returns
-    ----------
-    picked: Optional[dict[str, str]]
-        decided, verdict, reason, next. 4 つがそろわないか verdict が
-        知らない値なら None
-    """
-    if not isinstance(brief, dict):
-        return None
-    picked = {
-        key: brief[key]
-        for key in ("decided", "reason", "next")
-        if isinstance(brief.get(key), str)
-    }
-    if len(picked) != 3:
-        return None
-    verdict = brief.get("verdict")
-    if verdict not in VERDICTS:
-        return None
-    picked["verdict"] = verdict
-
-    return picked
-
-
 def short_text(value: Any, limit: int) -> Optional[str]:
     """
     空でない文字だけを, 字数の上限で切って返す関数
@@ -1579,106 +1081,6 @@ def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
     }
 
     return picked
-
-
-def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
-    """
-    結果の元の実験の判定を v1 の項目だけに組み直す関数
-
-    Parameters
-    ----------
-    verdict: Any
-        推論の段階の結果の experiment_verdict
-
-    Returns
-    ----------
-    picked: dict[str, Optional[str]]
-        level (good, unclear, bad. 判定が無いか灰か知らない値は None) と
-        reason (短い文. 判定できるときは判定の見出し, できないときは
-        段階の理由. 無ければ None)
-    """
-    picked: dict[str, Optional[str]] = {"level": None, "reason": None}
-    if not isinstance(verdict, dict):
-        return picked
-    level = verdict.get("level")
-    if isinstance(level, str) and level in EXPERIMENT_LEVELS:
-        picked["level"] = level
-    key = "title" if picked["level"] is not None else "reason"
-    reason = verdict.get(key)
-    if isinstance(reason, str) and reason:
-        picked["reason"] = reason[:MAX_REASON_CHARS]
-
-    return picked
-
-
-def pick_result_job(job: Any) -> Optional[str]:
-    """
-    元の実験を作ったジョブの識別子を, 形だけ確認して返す関数
-
-    Parameters
-    ----------
-    job: Any
-        推論の段階が返す結果の job
-
-    Returns
-    ----------
-    picked: Optional[str]
-        12 桁の 16 進数の文字列ならその値. それ以外 (値が無い, 文字列で
-        ない, 形が合わない) は None (段階が識別子の形でない値 (秘密の値を
-        含む) を返しても写さないため)
-    """
-    if isinstance(job, str) and RESULT_JOB.fullmatch(job) is not None:
-        return job
-
-    return None
-
-
-def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
-    """
-    推論パッケージが問題のものかを調べる関数 (11 の節の「問題の推論パッケージ」)
-
-    Parameters
-    ----------
-    bundle: dict[str, Any]
-        推論の段階の推論パッケージ
-    problem: str
-        問題の識別子
-
-    Returns
-    ----------
-    belongs: bool
-        problem_id が合うか, problem_ids に含まれるかどうか
-    """
-    ids = bundle.get("problem_ids")
-    belongs = bundle.get("problem_id") == problem or (
-        isinstance(ids, list) and problem in ids
-    )
-
-    return belongs
-
-
-def bundle_kind(bundle: dict[str, Any]) -> Optional[str]:
-    """
-    推論パッケージの種類の符号 (image, ready など) を返す関数
-
-    Parameters
-    ----------
-    bundle: dict[str, Any]
-        推論の段階の推論パッケージ
-
-    Returns
-    ----------
-    kind: Optional[str]
-        description の kind, 無ければ None
-    """
-    description = bundle.get("description")
-    kind = (
-        text(description.get("kind"))
-        if isinstance(description, dict)
-        else None
-    )
-
-    return kind
 
 
 def default_photo_dir() -> Path:
@@ -2262,36 +1664,6 @@ def create_mobile_api(
 
         return body
 
-    async def read_progress(
-        stage: str, problem: str, part: Optional[str] = None
-    ) -> Optional[dict[str, Any]]:
-        """
-        段階の進みを読み, 読めない段階は None にする関数
-
-        Parameters
-        ----------
-        stage: str
-            段階の鍵
-        problem: str
-            問題の識別子
-        part: Optional[str] = None
-            段に分けた問題で読む段の名前, None の場合は段を渡さない
-
-        Returns
-        ----------
-        progress: Optional[dict[str, Any]]
-            段階の進み. 段階が落ちた, 遅い, 読めない場合は None
-        """
-        params = {"problem": problem}
-        if part is not None:
-            params["part"] = part
-        try:
-            body = await stages.get(stage, "/progress", params)
-        except StageError:
-            return None
-
-        return pick_progress(body)
-
     @api.get("/problems")
     async def list_problems() -> dict[str, Any]:
         """
@@ -2318,63 +1690,7 @@ def create_mobile_api(
             for item in dicts(body)
             if is_identifier(item.get("id")) and not item.get("broken")
         ]
-        limit = asyncio.Semaphore(MAX_CONCURRENT)
-
-        async def limited(
-            key: str, problem: str, part: Optional[str]
-        ) -> Optional[dict[str, Any]]:
-            async with limit:
-                return await read_progress(key, problem, part)
-
-        # 読む進みの並び (問題, 段階の鍵, 段. 段を選ばない進みは段が None)
-        calls: list[tuple[str, str, Optional[str]]] = []
-        for item in problems:
-            parts = part_names(item.get("parts"))
-            for key in STAGE_NAMES:
-                if not parts or key not in PART_STAGES or key == "problem":
-                    calls.append((item["id"], key, None))
-            for part in parts:
-                calls.extend((item["id"], key, part) for key in PART_STAGES)
-        results = await asyncio.gather(
-            *(limited(key, problem, part) for problem, key, part in calls)
-        )
-        found = {
-            call: result for call, result in zip(calls, results, strict=True)
-        }
-        items = []
-        for item in problems:
-            parts = part_names(item.get("parts"))
-            progress = {
-                key: (
-                    overall_progress(
-                        [
-                            (part, found[(item["id"], key, part)])
-                            for part in parts
-                        ]
-                    )
-                    if parts and key in PART_STAGES and key != "problem"
-                    else found[(item["id"], key, None)]
-                )
-                for key in STAGE_NAMES
-            }
-            items.append(
-                {
-                    "id": item["id"],
-                    "name": text(item.get("name")) or "",
-                    "progress": progress,
-                    "parts": parts,
-                    "part_progress": [
-                        {
-                            "part": part,
-                            "progress": {
-                                key: found[(item["id"], key, part)]
-                                for key in PART_STAGES
-                            },
-                        }
-                        for part in parts
-                    ],
-                }
-            )
+        items = await read_problem_items(stages, problems)
 
         return {"items": items}
 
@@ -2756,89 +2072,6 @@ def create_mobile_api(
 
         return curve
 
-    async def read_bundles(problem: str) -> list[dict[str, Any]]:
-        """
-        推論の段階の推論パッケージのうち, 問題のものを返す関数
-
-        Parameters
-        ----------
-        problem: str
-            問題の識別子
-
-        Returns
-        ----------
-        bundles: list[dict[str, Any]]
-            問題の推論パッケージ (識別子が形に合う物だけ)
-        """
-        body = await stages.get("infer", "/bundles")
-        bundles = [
-            bundle
-            for bundle in dicts(body)
-            if is_identifier(bundle.get("id")) and belongs_to(bundle, problem)
-        ]
-
-        return bundles
-
-    async def read_bundle_parts(problem: str) -> dict[str, str]:
-        """
-        問題の推論パッケージの識別子から, 作った段の名前への対応を読む関数
-
-        Parameters
-        ----------
-        problem: str
-            問題の識別子
-
-        Returns
-        ----------
-        parts: dict[str, str]
-            推論パッケージの識別子から段の名前への対応. 段が 1 つの問題と,
-            段のつなぎを読めない問題 (推論の段階の 422 など) は空
-        """
-        try:
-            body = await stages.get("infer", f"/chains/{problem}")
-        except StageError:
-            return {}
-
-        return bundle_parts(body)
-
-    def result_item(
-        bundle: dict[str, Any], result: dict[str, Any], parts: dict[str, str]
-    ) -> dict[str, Any]:
-        """
-        推論の段階の結果を, 結果の一覧の 1 件の項目に組み直す関数
-
-        Parameters
-        ----------
-        bundle: dict[str, Any]
-            結果の推論パッケージ
-        result: dict[str, Any]
-            推論の段階の結果
-        parts: dict[str, str]
-            推論パッケージの識別子から段の名前への対応
-
-        Returns
-        ----------
-        item: dict[str, Any]
-            id, bundle, kind, created_at, brief, experiment_verdict, job,
-            part, chain
-        """
-        chain = pick_chain(result.get("chain"))
-        item = {
-            "id": result["id"],
-            "bundle": text(bundle.get("name")) or "",
-            "kind": bundle_kind(bundle),
-            "created_at": text(result.get("created_at")),
-            "brief": pick_brief(result.get("brief")),
-            "experiment_verdict": pick_experiment_verdict(
-                result.get("experiment_verdict")
-            ),
-            "job": pick_result_job(result.get("job")),
-            "part": (chain["parts"][-1] if chain else parts.get(bundle["id"])),
-            "chain": chain,
-        }
-
-        return item
-
     @api.get("/problems/{problem}/results")
     async def get_results(problem: str) -> dict[str, Any]:
         """
@@ -2856,35 +2089,7 @@ def create_mobile_api(
             job, part, chain) と, 上限で切ったかを表す truncated
         """
         check_identifier(problem, "問題")
-        bundles, parts = await asyncio.gather(
-            read_bundles(problem), read_bundle_parts(problem)
-        )
-        limit = asyncio.Semaphore(MAX_CONCURRENT)
-
-        async def read_results(bundle: dict[str, Any]) -> Any:
-            async with limit:
-                try:
-                    return await stages.get(
-                        "infer", "/results", {"bundle": bundle["id"]}
-                    )
-                except StageError as error:
-                    return error
-
-        # 失敗した推論パッケージの結果だけを除く (全てのパッケージが失敗したときは 502)
-        bodies = await asyncio.gather(
-            *(read_results(bundle) for bundle in bundles)
-        )
-        failures = [b for b in bodies if isinstance(b, StageError)]
-        if failures and len(failures) == len(bodies):
-            raise failures[0]
-        items = [
-            result_item(bundle, result, parts)
-            for bundle, body in zip(bundles, bodies, strict=True)
-            if not isinstance(body, StageError)
-            for result in dicts(body)
-            if is_identifier(result.get("id"))
-        ]
-        items.sort(key=lambda item: item["created_at"] or "", reverse=True)
+        items = await read_results(stages, problem)
 
         return {
             "items": items[:MAX_RESULTS],
@@ -2954,7 +2159,7 @@ def create_mobile_api(
 
         async def limited_parts(problem: str) -> dict[str, str]:
             async with limit:
-                return await read_bundle_parts(problem)
+                return await read_bundle_parts(stages, problem)
 
         part_maps = dict(
             zip(
@@ -2964,7 +2169,7 @@ def create_mobile_api(
             )
         )
 
-        async def read_results(bundle: dict[str, Any]) -> Any:
+        async def read_bundle_results(bundle: dict[str, Any]) -> Any:
             async with limit:
                 try:
                     return await stages.get(
@@ -2974,7 +2179,8 @@ def create_mobile_api(
                     return error
 
         tasks = [
-            asyncio.create_task(read_results(bundle)) for bundle, _ in owners
+            asyncio.create_task(read_bundle_results(bundle))
+            for bundle, _ in owners
         ]
         try:
             if tasks:
@@ -3071,7 +2277,8 @@ def create_mobile_api(
                 raise HTTPException(404, missing) from error
             raise
         bundles, parts = await asyncio.gather(
-            read_bundles(problem), read_bundle_parts(problem)
+            read_bundles(stages, problem),
+            read_bundle_parts(stages, problem),
         )
         found = body if isinstance(body, dict) else {}
         owner = next(
@@ -3106,7 +2313,8 @@ def create_mobile_api(
         """
         check_identifier(problem, "問題")
         bundles, parts = await asyncio.gather(
-            read_bundles(problem), read_bundle_parts(problem)
+            read_bundles(stages, problem),
+            read_bundle_parts(stages, problem),
         )
         items = [
             {

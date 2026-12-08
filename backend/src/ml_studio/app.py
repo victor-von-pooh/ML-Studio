@@ -28,6 +28,7 @@ from ml_studio.mobile import (
     get_mobile_token,
     is_mobile_path,
 )
+from ml_studio.studio import STUDIO_PREFIX, create_studio_api
 
 # ML-Studio の記録
 LOGGER = logging.getLogger(__name__)
@@ -655,6 +656,12 @@ def create_app(
     for prefix, api in apis.items():
         app.mount(prefix, api)
 
+    # ホームと問題のページの API (合わない /api の経路より先に照合)
+    stage_apis = {
+        prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
+    }
+    app.mount(STUDIO_PREFIX, create_studio_api(stage_apis))
+
     app.add_api_route(
         MOBILE_STATE_PATH,
         mobile_enabled,
@@ -676,9 +683,6 @@ def create_app(
             methods=["DELETE"],
             include_in_schema=False,
         )
-        stage_apis = {
-            prefix.rsplit("/", 1)[1]: api for prefix, api in apis.items()
-        }
         app.mount(
             MOBILE_PREFIX,
             create_mobile_api(

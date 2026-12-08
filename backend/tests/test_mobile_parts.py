@@ -4,7 +4,7 @@ from typing import Any
 
 from test_mobile_read import LEAK, PROBLEM, Setup, make_job, make_state
 
-from ml_studio.mobile import (
+from ml_studio.stages import (
     MAX_PART_CHARS,
     bundle_parts,
     overall_progress,

@@ -1,0 +1,603 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from test_mobile import MOBILE_TOKEN, TOKEN, build_app
+from test_mobile_parts import UMBRELLA, WEATHER, chained_state
+from test_mobile_read import (
+    LEAK,
+    PROBLEM,
+    RUN_ID,
+    Recorder,
+    Setup,
+    fake_stages,
+    make_job,
+    make_state,
+)
+
+from ml_studio.stages import ALLOWED_CALLS, STAGE_NAMES
+from ml_studio.studio import (
+    MAX_EXPERIMENTS,
+    MAX_OVERVIEW_RESULTS,
+    MISSING_PROBLEM,
+    create_studio_api,
+)
+
+# 読めない問題の識別子 (make_state の 2 つ目の問題)
+BROKEN = "ffffffffffff"
+
+# 赤の判定 (学習・評価の段階の RunResults の verdict)
+RED = {
+    "level": "bad",
+    "title": "比べる相手を明らかに下回りました",
+    "text": LEAK,
+    "chance": LEAK,
+}
+
+
+class Studio:
+    """ホームと問題のページの API の TestClient と, 段階の API の呼ばれた記録"""
+
+    def __init__(self, state: dict[str, Any]):
+        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, クライアント
+        self.calls: list[tuple[str, str, str]] = []
+        apis = {
+            key: Recorder(key, api, self.calls)
+            for key, api in fake_stages(state).items()
+        }
+        self.client = TestClient(create_studio_api(apis, 5.0))
+
+    def get(self, path: str) -> Any:
+        """
+        ホームと問題のページの API を GET で呼ぶ関数
+
+        Parameters
+        ----------
+        path: str
+            /api/studio の後の経路
+
+        Returns
+        ----------
+        response: Any
+            応答
+        """
+        return self.client.get(path)
+
+
+def studio_state() -> dict[str, Any]:
+    """
+    更新の時刻と次にすることを足した, 段が 1 つの問題の段階の返す物を作る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    state: dict[str, Any]
+        make_state に, 問題の更新の時刻と学習・評価の段階の next を足した物
+    """
+    state = make_state()
+    state["problems"][0]["updated_at"] = "2026-11-02T10:00:00+09:00"
+    state["problems"][1]["updated_at"] = None
+    state["progress"]["train"]["next"] = {
+        "label": "直し方を見る",
+        "detail": "比べる相手を下回りました。",
+        "path": "/jobs/job-done",
+        "x": LEAK,
+    }
+
+    return state
+
+
+def without_studio_keys(item: dict[str, Any]) -> dict[str, Any]:
+    """
+    ホームの一覧の 1 件から, スマホ用の API に無い値を外す関数
+
+    Parameters
+    ----------
+    item: dict[str, Any]
+        ホームの一覧の 1 件
+
+    Returns
+    ----------
+    picked: dict[str, Any]
+        updated_at と broken を外し, 進みから next を外したもの
+    """
+
+    def strip(progress: Any) -> Any:
+        if progress is None:
+            return None
+        return {k: v for k, v in progress.items() if k != "next"}
+
+    picked = {
+        "id": item["id"],
+        "name": item["name"],
+        "progress": {k: strip(v) for k, v in item["progress"].items()},
+        "parts": item["parts"],
+        "part_progress": [
+            {
+                "part": entry["part"],
+                "progress": {
+                    k: strip(v) for k, v in entry["progress"].items()
+                },
+            }
+            for entry in item["part_progress"]
+        ],
+    }
+
+    return picked
+
+
+def test_list_single_part() -> None:
+    """
+    段が 1 つの問題の一覧が, 進みと次にすることと更新の時刻を持ち, 読めない
+    問題も載せることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    studio = Studio(studio_state())
+    response = studio.get("/problems")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    # 形の違う識別子は載せず, 並びは問題の設定の段階の一覧のまま
+    assert [item["id"] for item in items] == [PROBLEM, BROKEN]
+    first = items[0]
+    assert first["name"] == "解約"
+    assert first["updated_at"] == "2026-11-02T10:00:00+09:00"
+    assert first["broken"] is False
+    assert first["parts"] == [] and first["part_progress"] == []
+    assert set(first["progress"]) == set(STAGE_NAMES)
+    assert first["progress"]["data"] == {
+        "state": "done",
+        "summary": "済み",
+        "back": None,
+        "next": None,
+    }
+    assert first["progress"]["train"]["next"] == {
+        "label": "直し方を見る",
+        "detail": "比べる相手を下回りました。",
+        "path": "/jobs/job-done",
+    }
+    # 読めない問題は進みを読まず, 名前と読めないことだけを返す
+    assert items[1] == {
+        "id": BROKEN,
+        "name": "壊れ",
+        "updated_at": None,
+        "broken": True,
+        "parts": [],
+        "progress": None,
+        "part_progress": [],
+    }
+    assert LEAK not in response.text
+    # 進みを読んだのは読める問題だけ
+    assert not any(BROKEN in path for _, _, path in studio.calls)
+
+
+def test_list_two_parts() -> None:
+    """
+    段に分けた問題の一覧が, 段と段階の組ごとの進みを持つことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = chained_state()
+    state["part_progress"][("data", UMBRELLA)]["next"] = {
+        "label": "データセットを書き出す",
+        "detail": "",
+        "path": "/datasets?x=1",
+    }
+    studio = Studio(state)
+    items = studio.get("/problems").json()["items"]
+    item = items[0]
+    assert item["parts"] == [WEATHER, UMBRELLA]
+    assert [entry["part"] for entry in item["part_progress"]] == [
+        WEATHER,
+        UMBRELLA,
+    ]
+    umbrella = item["part_progress"][1]["progress"]
+    assert set(umbrella) == {"problem", "data", "model", "train"}
+    assert umbrella["data"] == {
+        "state": "none",
+        "summary": "データの分析がまだ",
+        "back": None,
+        "next": {
+            "label": "データセットを書き出す",
+            "detail": "",
+            "path": "/datasets?x=1",
+        },
+    }
+    assert umbrella["train"] is None
+    # 段を選ばない進みはスマホ用の API と同じ決め方
+    assert item["progress"]["data"]["summary"] == (
+        "「傘」の段: データの分析がまだ"
+    )
+
+
+@pytest.mark.parametrize("make", [studio_state, chained_state])
+def test_same_as_mobile(make: Any) -> None:
+    """
+    一覧の進みと問題のページの推論の結果が, スマホ用の API と食い違わない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    make: Any
+        段階の API の返す物を作る関数 (段が 1 つの問題と段に分けた問題)
+
+    Returns
+    ----------
+    None
+    """
+    studio, mobile = Studio(make()), Setup(make())
+    mine = studio.get("/problems").json()["items"]
+    theirs = mobile.get("/problems").json()["items"]
+    readable = [item for item in mine if not item["broken"]]
+    assert [without_studio_keys(item) for item in readable] == theirs
+
+    page = studio.get(f"/problems/{PROBLEM}").json()
+    results = mobile.get(f"/problems/{PROBLEM}/results").json()["items"]
+    assert [
+        {k: v for k, v in item.items() if k != "path"}
+        for item in page["results"]["items"]
+    ] == results[:MAX_OVERVIEW_RESULTS]
+    assert without_studio_keys(page) == theirs[0]
+
+
+def test_problem_single_part() -> None:
+    """
+    段が 1 つの問題のページが, 実験と推論の結果を新しい順に件数を絞って
+    返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    # 7 件の実験 (完了 3 件, 動いている 4 件) と, 他の問題の実験
+    state["jobs"] = [
+        make_job(
+            f"job-{index}",
+            state="completed" if index < 3 else "running",
+            run_id=f"run-{index}/2026-11-01/10-00-00",
+            run={"model": {"name": f"model-{index}", "path": LEAK}},
+        )
+        for index in range(7)
+    ] + [make_job("job-other", problem="other")]
+    state["run_results"] = {"run-0/2026-11-01/10-00-00": {"verdict": RED}}
+    # 7 件の推論の結果
+    state["results"] = [
+        {
+            "id": f"r-{index}",
+            "bundle_id": "b-1",
+            "created_at": f"2026-11-0{index + 1}T10:00:00+09:00",
+            "brief": None,
+        }
+        for index in range(7)
+    ]
+    studio = Studio(state)
+    response = studio.get(f"/problems/{PROBLEM}")
+    assert response.status_code == 200
+    page = response.json()
+    assert page["id"] == PROBLEM and page["broken"] is False
+    assert page["progress"]["train"]["next"]["label"] == "直し方を見る"
+
+    # 実験は段が 1 つなので 1 組. 新しい 5 件と, それより多いこと
+    groups = page["experiments"]
+    assert len(groups) == 1
+    group = groups[0]
+    assert group["part"] is None
+    assert group["more"] is True
+    assert group["path"] == "/projects/proj-1"
+    assert [item["job"] for item in group["items"]] == [
+        f"job-{index}" for index in range(MAX_EXPERIMENTS)
+    ]
+    first = group["items"][0]
+    assert first == {
+        "job": "job-0",
+        "state": "completed",
+        "started_at": "2026-11-01T10:00:00+09:00",
+        "model": "model-0",
+        "verdict": {
+            "level": "bad",
+            "reason": "比べる相手を明らかに下回りました",
+        },
+        "path": "/projects/proj-1/runs/run-0/2026-11-01/10-00-00",
+    }
+    # 判定の無い実験と, 動いている実験は判定が無い
+    assert group["items"][1]["verdict"] == {"level": None, "reason": None}
+    assert group["items"][4]["verdict"] == {"level": None, "reason": None}
+    # 判定を読んだのは, 見せる 5 件のうち完了した 3 件だけ
+    judged = [
+        path
+        for stage, _, path in studio.calls
+        if stage == "train" and path.endswith("/results")
+    ]
+    assert sorted(judged) == [
+        f"/projects/proj-1/runs/run-{index}/2026-11-01/10-00-00/results"
+        for index in range(3)
+    ]
+
+    # 推論の結果は新しい 5 件と, 結果の画面の経路
+    results = page["results"]
+    assert results["more"] is True
+    assert [item["id"] for item in results["items"]] == [
+        f"r-{index}" for index in range(6, 1, -1)
+    ]
+    assert results["items"][0]["path"] == "/results/r-6"
+    assert LEAK not in response.text
+
+
+def test_problem_two_parts() -> None:
+    """
+    段に分けた問題のページが, 実験を段の順に分け, どの段にも当たらない実験
+    を最後に置くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = chained_state()
+    state["jobs"] = [
+        make_job("job-u", part=UMBRELLA, state="completed"),
+        make_job("job-w", part=WEATHER, project_id="proj-w"),
+        make_job("job-x", part=None, run_id=None, run=None),
+    ]
+    studio = Studio(state)
+    page = studio.get(f"/problems/{PROBLEM}").json()
+    assert page["parts"] == [WEATHER, UMBRELLA]
+    groups = page["experiments"]
+    assert [group["part"] for group in groups] == [WEATHER, UMBRELLA, None]
+    assert [item["job"] for item in groups[0]["items"]] == ["job-w"]
+    assert groups[0]["path"] == "/projects/proj-w"
+    assert [item["job"] for item in groups[1]["items"]] == ["job-u"]
+    assert groups[1]["items"][0]["path"] == f"/projects/proj-1/runs/{RUN_ID}"
+    # 実験の無いジョブはジョブの画面を開く
+    assert groups[2]["items"][0]["path"] == "/jobs/job-x"
+    assert groups[2]["items"][0]["model"] is None
+    # 推論の結果は問題に 1 つで, 作った段を持つ
+    parts = {item["id"]: item["part"] for item in page["results"]["items"]}
+    assert parts["r-1"] == UMBRELLA and parts["r-2"] == WEATHER
+
+    # 実験が無い段も組を持つ
+    state["jobs"] = []
+    groups = Studio(state).get(f"/problems/{PROBLEM}").json()["experiments"]
+    assert groups == [
+        {"part": part, "items": [], "more": False, "path": None}
+        for part in (WEATHER, UMBRELLA)
+    ]
+
+
+def test_problem_broken() -> None:
+    """
+    読めない問題のページが, 読めないことだけを返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    studio = Studio(studio_state())
+    response = studio.get(f"/problems/{BROKEN}")
+    assert response.status_code == 200
+    page = response.json()
+    assert page["broken"] is True
+    assert page["progress"] is None
+    assert page["experiments"] is None and page["results"] is None
+    assert studio.calls == [("problem", "GET", "/problems")]
+
+
+@pytest.mark.parametrize("problem", ["000000000000", "a.b", "-" * 129])
+def test_problem_missing(problem: str) -> None:
+    """
+    一覧に無い識別子と形の違う識別子が, 問題のページの文の 404 になる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    problem: str
+        識別子
+
+    Returns
+    ----------
+    None
+    """
+    studio = Studio(studio_state())
+    response = studio.get(f"/problems/{problem}")
+    assert response.status_code == 404
+    assert response.json() == {"detail": MISSING_PROBLEM}
+    # 形の違う識別子は段階を呼ばない
+    if problem != "000000000000":
+        assert studio.calls == []
+
+
+def test_unknown_path() -> None:
+    """
+    合わない経路が, ML-Studio の合わない API と同じ形の 404 になることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    studio = Studio(studio_state())
+    response = studio.get(f"/problems/{PROBLEM}/x")
+    assert response.status_code == 404
+    assert response.json()["detail"].startswith("API が見つかりません")
+
+
+def test_stage_down() -> None:
+    """
+    落ちた段階の値だけが null になり, 問題の一覧を読めなければ 502 に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["fail"] = ["train"]
+    page = Studio(state).get(f"/problems/{PROBLEM}").json()
+    assert page["progress"]["train"] is None
+    assert page["progress"]["data"]["state"] == "done"
+    assert page["experiments"] is None
+    assert page["results"]["items"]
+
+    state["fail"] = ["infer"]
+    page = Studio(state).get(f"/problems/{PROBLEM}").json()
+    assert page["results"] is None
+    assert page["experiments"][0]["items"]
+
+    state["fail"] = ["problem"]
+    studio = Studio(state)
+    for path in ("/problems", f"/problems/{PROBLEM}"):
+        response = studio.get(path)
+        assert response.status_code == 502
+        assert response.json() == {
+            "detail": "問題の設定のアプリが応答しません。ML-Studio を"
+            "起動し直してから、もう一度試してください。"
+        }
+        assert LEAK not in response.text
+
+
+def test_next_path_must_be_absolute() -> None:
+    """
+    次にすることの path が / で始まらなければ null に, label が無ければ
+    次にすること全体を null にすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["progress"]["data"]["next"] = {"label": "開く", "path": "x/../y"}
+    state["progress"]["model"]["next"] = {"label": "", "path": "/a"}
+    progress = Studio(state).get("/problems").json()["items"][0]["progress"]
+    assert progress["data"]["next"] == {
+        "label": "開く",
+        "detail": "",
+        "path": None,
+    }
+    assert progress["model"]["next"] is None
+
+
+def test_stage_calls_fixed() -> None:
+    """
+    2 つの経路が段階の API に送る経路が, 呼べる経路の表の物だけで, 全て
+    GET であることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = chained_state()
+    state["jobs"] = [make_job("job-u", part=UMBRELLA, state="completed")]
+    studio = Studio(state)
+    assert studio.get("/problems").status_code == 200
+    assert studio.get(f"/problems/{PROBLEM}").status_code == 200
+    assert {method for _, method, _ in studio.calls} == {"GET"}
+    for stage, method, path in studio.calls:
+        assert any(
+            key in (None, stage)
+            and verb == method
+            and pattern.fullmatch(path) is not None
+            for key, verb, pattern in ALLOWED_CALLS
+        ), (stage, method, path)
+    called = {(stage, path) for stage, _, path in studio.calls}
+    assert ("train", f"/projects/proj-1/runs/{RUN_ID}/results") in called
+    assert ("infer", f"/chains/{PROBLEM}") in called
+
+
+@pytest.mark.parametrize("mobile_token", [None, MOBILE_TOKEN])
+def test_shell_reads_real_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mobile_token: Any
+) -> None:
+    """
+    ML-Studio のアプリが --mobile の有無によらず /api/studio を載せ, 画面の
+    トークンで本物の段階から読めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+    mobile_token: Any
+        スマホ用のトークン (None は --mobile 無しの起動)
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch, mobile_token))
+    shell = {"x-studio-token": TOKEN}
+    created = client.post(
+        "/api/problem/problems", json={"name": "解約"}, headers=shell
+    )
+    assert created.status_code == 201
+    problem = created.json()["id"]
+
+    # 画面のトークンが無いか, スマホ用のトークンでは読めない
+    assert client.get("/api/studio/problems").status_code == 401
+    refused = client.get(
+        "/api/studio/problems", headers={"x-studio-token": MOBILE_TOKEN}
+    )
+    assert refused.status_code == 401
+
+    response = client.get("/api/studio/problems", headers=shell)
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == [problem]
+    assert items[0]["name"] == "解約"
+    assert items[0]["updated_at"]
+    assert set(items[0]["progress"]) == set(STAGE_NAMES)
+
+    response = client.get(f"/api/studio/problems/{problem}", headers=shell)
+    assert response.status_code == 200
+    page = response.json()
+    assert page["experiments"] == [
+        {"part": None, "items": [], "more": False, "path": None}
+    ]
+    assert page["results"] == {"items": [], "more": False}
+    missing = client.get("/api/studio/problems/000000000000", headers=shell)
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": MISSING_PROBLEM}
