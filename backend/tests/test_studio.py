@@ -567,8 +567,8 @@ def test_next_path_must_be_absolute() -> None:
 
 def test_stage_calls_fixed() -> None:
     """
-    2 つの経路が段階の API に送る経路が, 呼べる経路の表の物だけで, 全て
-    GET であることを確かめる関数
+    ホームと問題のページが段階の API に送る呼び出しが, 表にあるものだけで,
+    全て GET であることを確かめる関数
 
     Parameters
     ----------

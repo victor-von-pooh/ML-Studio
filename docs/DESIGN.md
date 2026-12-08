@@ -1033,7 +1033,7 @@ ML-Studio は段階のアプリの API を, ML-Studio が mount したアプリ�
 - 関数を直に呼ばずに中の HTTP を呼ぶのは, ML-Studio が各アプリの公開する形 (2 の節の `create_api` が返す API) だけを使い, 中のモジュールの作りに頼らないため (1 の節). 単独の起動と同じ経路を通るので, 各アプリのテストがそのまま中身を確かめる
 - 呼ぶ先は ML-Studio のトークンと Origin の確認を通らない (段階の API の物を直に呼ぶため. 確かめはスマホ用の API の入口と, 12 の節のホームと問題のページの API の入口で 1 度だけ行う). そのため呼べる経路は下の表の物に固定し, 呼ぶ所は表の経路の形と, 決まった引数 (上の識別子の形) だけから段階の経路を作る. 書く呼び出しは 3 つだけ (推論の段階の推論, 学習・評価の段階のジョブの中断, 同じジョブのやり直し). ML-Studio のテストで, 各経路が段階の API に送る経路とメソッドを全て記録し, 表の物の他を呼ばないことを確かめる
 - 1 つの要求で複数の段階を呼ぶ所 (問題の一覧の進み) は並べて呼ぶ. 段階ごとに時間の上限 (1 回の呼び出しで 10 秒) を置き, 超えた段階はその段階の値だけを `null` にする (1 つの段階の遅れで一覧の全体を待たせないため)
-- 作りは `backend/src/ml_studio/mobile.py` に置き, `create_app` が段階の API の物を渡して `/api/mobile/v1` に載せる (合わない `/api` の経路の 404 より先に照合). 段階の API を呼ぶ仕組み (`StageClient` と呼べる経路の表) と, 問題の進捗と推論の結果のまとめ方は `backend/src/ml_studio/stages.py` に置き, 12 の節のホームと問題のページの API と共有する
+- 作りは `backend/src/ml_studio/mobile.py` に置き, `create_app` が段階の API の物を渡して `/api/mobile/v1` に載せる (合わない `/api` の経路の 404 より先に照合). 段階の API を中から呼ぶ部品 (`StageClient`) と, 呼んでよい API の表 と, 問題の進捗と推論の結果のまとめ方は `backend/src/ml_studio/stages.py` に置き, 12 の節のホームと問題のページの API と共有する
 
 | 経路 | 呼ぶ段階の API |
 | --- | --- |
@@ -1202,10 +1202,10 @@ ML-Studio の画面を, 問題を中心に組む. 開くとホーム (問題の�
 | `items` (一覧) | 問題の設定の段階の `GET /problems` と同じ順 (更新の新しい順). 識別子の形が違う問題は載せない |
 | `id`, `name`, `updated_at` | 問題の識別子, 名前, 更新の時刻 |
 | `broken` | 読めない問題なら真. 読めない問題は進捗を読まない. `parts` と `part_progress` は空の並びで, `progress` は `null` (ホームで名前と「開けません」だけを出すため) |
-| `parts`, `progress`, `part_progress` | スマホ用の API の `GET /problems` と同じ値 (11 の節の「段に分けた問題」). 進捗の 1 つ 1 つに, 段階の進捗の `next` (`label`, `detail`, `path`) を足す. `label` が空でない文字でなければ `next` は `null`. `path` が `/` で始まらなければ `path` を `null` にする. `next` はスマホ用の API には足さない |
-| `experiments` (問題のページ) | 段の順に `{part, items, more, path}` を並べる. 段が 1 つの問題は `part` が `null` の 1 組. 段に分けた問題では, 実験が無い段も空の組を持ち, どの段にも当たらないジョブがあれば最後に `part` が `null` の組を足す. `items` は学習・評価の段階の `GET /jobs` の順 (新しい順) に 5 件まで. `more` は 6 件以上あるか. `path` は組の最も新しいジョブの学習のプロジェクトの画面 (`/projects/<識別子>`. ジョブが無ければ `null`) |
+| `parts`, `progress`, `part_progress` | スマホ用の API の `GET /problems` と同じ値 (11 の節の「段に分けた問題」). 進捗の 1 つ 1 つに, 段階の進捗の `next` (`label`, `detail`, `path`) を足す. `label` が文字列でないか空なら, `next` は `null`. `path` が `/` で始まらなければ `path` を `null` にする. `next` はスマホ用の API には足さない |
+| `experiments` (問題のページ) | 段の順に `{part, items, more, path}` を並べる. 段が 1 つの問題は `part` が `null` の 1 組. 段に分けた問題では, 実験が無い段も空の組を持ち, どの段にも当たらないジョブがあれば最後に `part` が `null` の組を足す. `items` は学習・評価の段階の `GET /jobs` の順 (新しい順) に 5 件まで. `more` は 6 件以上あるか. `path` は, 組の中で最も新しいジョブが属する, 学習のプロジェクトの画面 (`/projects/<識別子>`. ジョブが無ければ `null`) |
 | 実験の 1 件 | `job` (ジョブの識別子), `state` (ジョブの状態), `started_at` (ジョブの起動の時刻), `model` (モデルの定義の名前. 無ければ `null`), `verdict` (スマホ用の API の `experiment_verdict` と同じ形の `{level, reason}`), `path` (実験の画面 `/projects/<識別子>/runs/<名前>/<日付>/<時刻>`. 実験の無いジョブはジョブの画面 `/jobs/<識別子>`) |
-| `results` (問題のページ) | `{items, more}`. `items` はスマホ用の API の `GET /problems/{problem}/results` の新しい 5 件に, 推論の段階の中の結果の画面 `path` (`/results/<識別子>`) を足したもの. `more` は 6 件以上あるか |
+| `results` (問題のページ) | `{items, more}`. `items` はスマホ用の API の `GET /problems/{problem}/results` の新しい 5 件に, 推論の段階が持つ結果の画面 `path` (`/results/<識別子>`) を足したもの. `more` は 6 件以上あるか |
 
 - 実験の判定は, 見せる 5 件のうち状態が `completed` のものだけ読む (判定は完了した実験にだけ付くため). 読めない判定は `level` と `reason` を `null` にする
 - 学習・評価の段階を読めなければ `experiments` を, 推論の段階を読めなければ `results` を `null` にする. 進捗の読めない段階はその段階だけ `null` にする (11 の節の「中身の集め方」と同じく, 1 つの段階の不調でページ全体を止めないため). 問題の設定の段階の一覧を読めなければ 502 にする
