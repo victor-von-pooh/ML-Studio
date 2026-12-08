@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Mapping
@@ -109,11 +110,46 @@ class StageError(Exception):
 # (呼べるのは ALLOWED_CALLS の経路だけ. 網とポートは通らない)
 class StageClient:
     def __init__(
-        self, apis: Mapping[str, ASGIApp], timeout: float = STAGE_TIMEOUT
+        self,
+        apis: Mapping[str, ASGIApp],
+        timeout: float = STAGE_TIMEOUT,
+        limit: Optional[asyncio.Semaphore] = None,
+        deadline: Optional[float] = None,
     ):
         # 段階の鍵ごとの API と, 1 回の呼び出しの秒数の上限
         self.apis = apis
         self.timeout = timeout
+        # 1 つの要求の中で同時に呼ぶ数の上限と, 要求の全体の期限
+        # (イベントループの時刻. どちらも None なら置かない)
+        self.limit = limit
+        self.deadline = deadline
+
+    def for_request(self, seconds: float) -> "StageClient":
+        """
+        1 つの要求のための, 同時に呼ぶ数と全体の時間を絞った物を作る関数
+
+        段階の呼び出しは全て 1 つの Semaphore (MAX_CONCURRENT) を通り,
+        期限を過ぎた呼び出しは段階を呼ばずに StageError にする. 1 回の
+        呼び出しの秒数も期限までの残りに縮める
+
+        Parameters
+        ----------
+        seconds: float
+            要求の全体に許す秒数
+
+        Returns
+        ----------
+        stages: StageClient
+            同じ段階の API を呼ぶ, 絞った物
+        """
+        stages = StageClient(
+            self.apis,
+            self.timeout,
+            asyncio.Semaphore(MAX_CONCURRENT),
+            asyncio.get_running_loop().time() + seconds,
+        )
+
+        return stages
 
     async def get(
         self, stage: str, path: str, params: Optional[dict[str, str]] = None
@@ -232,13 +268,24 @@ class StageClient:
             )
         transport = httpx.ASGITransport(app=self.apis[stage])
         try:
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://stage"
-            ) as client:
-                response = await asyncio.wait_for(
-                    client.request(method, path, params=params, json=payload),
-                    timeout or self.timeout,
-                )
+            async with contextlib.AsyncExitStack() as stack:
+                if self.limit is not None:
+                    await stack.enter_async_context(self.limit)
+                seconds = timeout or self.timeout
+                if self.deadline is not None:
+                    left = self.deadline - asyncio.get_running_loop().time()
+                    if left <= 0:
+                        raise TimeoutError
+                    seconds = min(seconds, left)
+                async with httpx.AsyncClient(
+                    transport=transport, base_url="http://stage"
+                ) as client:
+                    response = await asyncio.wait_for(
+                        client.request(
+                            method, path, params=params, json=payload
+                        ),
+                        seconds,
+                    )
         except Exception as error:
             # 段階の自由な文は載せないので, 型の名前だけを記録
             LOGGER.warning(

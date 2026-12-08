@@ -1,8 +1,11 @@
+import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Receive, Scope, Send
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_mobile_parts import UMBRELLA, WEATHER, chained_state
 from test_mobile_read import (
@@ -16,7 +19,7 @@ from test_mobile_read import (
     make_state,
 )
 
-from ml_studio.stages import ALLOWED_CALLS, STAGE_NAMES
+from ml_studio.stages import ALLOWED_CALLS, MAX_CONCURRENT, STAGE_NAMES
 from ml_studio.studio import (
     MAX_EXPERIMENTS,
     MAX_OVERVIEW_RESULTS,
@@ -36,17 +39,63 @@ RED = {
 }
 
 
+class Counter:
+    """段階の API の前に置き, 同時に呼ばれている数の最大を数える ASGI"""
+
+    def __init__(self, app: ASGIApp, counts: dict[str, int]):
+        # 段階の API と, 今の数 (now) と最大 (most) の置き場
+        self.app = app
+        self.counts = counts
+
+    async def __call__(
+        self, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """
+        数えて, 少し待ってから段階の API に渡す関数
+
+        Parameters
+        ----------
+        scope: Scope
+            ASGI の scope
+        receive: Receive
+            受け取り
+        send: Send
+            送り
+
+        Returns
+        ----------
+        None
+        """
+        self.counts["now"] += 1
+        self.counts["most"] = max(self.counts["most"], self.counts["now"])
+        try:
+            # 呼び出しを重ねるための待ち
+            await asyncio.sleep(0.01)
+            await self.app(scope, receive, send)
+        finally:
+            self.counts["now"] -= 1
+
+
 class Studio:
     """ホームと問題のページの API の TestClient と, 段階の API の呼ばれた記録"""
 
-    def __init__(self, state: dict[str, Any]):
-        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, クライアント
+    def __init__(
+        self,
+        state: dict[str, Any],
+        timeout: float = 5.0,
+        request_seconds: float = 20.0,
+    ):
+        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, 同時に
+        # 呼ばれている数と, クライアント
         self.calls: list[tuple[str, str, str]] = []
+        self.counts = {"now": 0, "most": 0}
         apis = {
-            key: Recorder(key, api, self.calls)
+            key: Counter(Recorder(key, api, self.calls), self.counts)
             for key, api in fake_stages(state).items()
         }
-        self.client = TestClient(create_studio_api(apis, 5.0))
+        self.client = TestClient(
+            create_studio_api(apis, timeout, request_seconds)
+        )
 
     def get(self, path: str) -> Any:
         """
@@ -601,3 +650,149 @@ def test_shell_reads_real_stages(
     missing = client.get("/api/studio/problems/000000000000", headers=shell)
     assert missing.status_code == 404
     assert missing.json() == {"detail": MISSING_PROBLEM}
+
+
+def test_concurrency_limited() -> None:
+    """
+    1 つの要求の全体で, 段階の API を同時に呼ぶ数が MAX_CONCURRENT 以下に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = chained_state()
+    # 段のある問題を 6 つ (進みだけで 6 x 10 回)
+    state["problems"] = [
+        {**state["problems"][0], "id": f"{index:012x}"} for index in range(6)
+    ]
+    state["problems"][0]["id"] = PROBLEM
+    # 判定を読む実験 10 件と, 結果を読む推論パッケージ 10 個
+    state["jobs"] = [
+        make_job(
+            f"job-{index}",
+            part=UMBRELLA if index % 2 else WEATHER,
+            state="completed",
+        )
+        for index in range(10)
+    ]
+    bundle = state["bundles"][0]
+    state["bundles"] = [{**bundle, "id": f"b-{index}"} for index in range(10)]
+    studio = Studio(state)
+    assert studio.get("/problems").status_code == 200
+    assert 1 < studio.counts["most"] <= MAX_CONCURRENT
+    studio.counts["most"] = 0
+    page = studio.get(f"/problems/{PROBLEM}")
+    assert page.status_code == 200
+    assert page.json()["experiments"] is not None
+    assert 1 < studio.counts["most"] <= MAX_CONCURRENT
+
+
+def test_jobs_down() -> None:
+    """
+    学習・評価の段階のジョブの一覧だけを読めないときに, experiments だけが
+    null になることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["fail_jobs"] = True
+    response = Studio(state).get(f"/problems/{PROBLEM}")
+    assert response.status_code == 200
+    page = response.json()
+    assert page["experiments"] is None
+    assert page["progress"]["train"]["state"] == "done"
+    assert page["results"]["items"]
+    assert LEAK not in response.text
+
+
+def test_verdict_down() -> None:
+    """
+    実験の判定だけを読めないときに, 判定の level と reason が null のまま
+    200 で返ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["jobs"] = [make_job("job-done", state="completed")]
+    state["run_results"] = {RUN_ID: {"verdict": RED}}
+    state["fail_run_results"] = True
+    response = Studio(state).get(f"/problems/{PROBLEM}")
+    assert response.status_code == 200
+    items = response.json()["experiments"][0]["items"]
+    assert [item["job"] for item in items] == ["job-done"]
+    assert items[0]["verdict"] == {"level": None, "reason": None}
+
+
+def test_slow_stage() -> None:
+    """
+    1 回の呼び出しの上限を超えた段階の値だけが null になることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["slow"] = ["train"]
+    started = time.monotonic()
+    response = Studio(state, timeout=0.3).get(f"/problems/{PROBLEM}")
+    assert time.monotonic() - started < 3
+    assert response.status_code == 200
+    page = response.json()
+    assert page["progress"]["train"] is None
+    assert page["experiments"] is None
+    assert page["progress"]["data"]["state"] == "done"
+    assert page["results"]["items"]
+
+
+@pytest.mark.parametrize("path", ["/problems", f"/problems/{PROBLEM}"])
+def test_request_deadline(path: str) -> None:
+    """
+    1 回の呼び出しの上限より前でも, 要求の全体の上限を超えたら, 読めた分
+    だけを返すことを確かめる関数
+
+    Parameters
+    ----------
+    path: str
+        ホームか問題のページの経路
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    state["slow"] = ["data", "infer"]
+    studio = Studio(state, timeout=10.0, request_seconds=0.5)
+    started = time.monotonic()
+    response = studio.get(path)
+    assert time.monotonic() - started < 3
+    assert response.status_code == 200
+    body = response.json()
+    item = body["items"][0] if path == "/problems" else body
+    assert item["progress"]["data"] is None
+    assert item["progress"]["infer"] is None
+    assert item["progress"]["model"]["state"] == "done"
+    if path != "/problems":
+        assert body["results"] is None
+        assert body["experiments"] is not None

@@ -16,7 +16,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
 from ml_studio.stages import (
-    MAX_CONCURRENT,
     STAGE_NAMES,
     STAGE_TIMEOUT,
     StageClient,
@@ -40,6 +39,11 @@ MAX_OVERVIEW_RESULTS = 5
 
 # 実験の判定 (R22) を読むジョブの状態 (判定は完了した実験にだけ付くため)
 JUDGED_STATES = frozenset({"completed"})
+
+# 1 つの要求の全体で段階の API を呼んでよい秒数. 超えた後の呼び出しは
+# 読めない段階として null にする (段のある問題が多いと呼ぶ数が増え, 段階が
+# 止まったときに画面が長く固まらないようにするため)
+REQUEST_SECONDS = 20.0
 
 # 一覧に無い問題と, 形の違う識別子の 404 の文 (問題のページの文と同じ)
 MISSING_PROBLEM = "この問題は一覧にありません。"
@@ -174,18 +178,16 @@ async def read_experiments(
         part = part_name(job.get("part")) if parts else None
         grouped.setdefault(part if part in grouped else None, []).append(job)
 
-    # 段ごとに新しい 5 件の, 完了した実験の判定を読む
-    limit = asyncio.Semaphore(MAX_CONCURRENT)
-
+    # 段ごとに新しい 5 件の, 完了した実験の判定を読む (同時に呼ぶ数は
+    # 要求ごとの StageClient が絞る)
     async def read_verdict(job: dict[str, Any]) -> dict[str, Optional[str]]:
         path = run_path(job)
         if path is None or job.get("state") not in JUDGED_STATES:
             return pick_experiment_verdict(None)
-        async with limit:
-            try:
-                found = await stages.get("train", f"{path}/results")
-            except StageError:
-                return pick_experiment_verdict(None)
+        try:
+            found = await stages.get("train", f"{path}/results")
+        except StageError:
+            return pick_experiment_verdict(None)
         verdict = found.get("verdict") if isinstance(found, dict) else None
 
         return pick_experiment_verdict(verdict)
@@ -265,6 +267,7 @@ async def read_overview_results(
 def create_studio_api(
     apis: Optional[Mapping[str, ASGIApp]] = None,
     timeout: float = STAGE_TIMEOUT,
+    request_seconds: float = REQUEST_SECONDS,
 ) -> FastAPI:
     """
     ホームと問題のページの値を返す API を作る関数
@@ -278,6 +281,8 @@ def create_studio_api(
         None の場合は段階を呼ぶ経路が全て 502 になる
     timeout: float = STAGE_TIMEOUT
         段階の API の 1 回の呼び出しの秒数の上限
+    request_seconds: float = REQUEST_SECONDS
+        1 つの要求の全体で段階の API を呼んでよい秒数
 
     Returns
     ----------
@@ -285,7 +290,7 @@ def create_studio_api(
         /api/studio に載せる API
     """
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    stages = StageClient(apis or {}, timeout)
+    client = StageClient(apis or {}, timeout)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -345,12 +350,16 @@ def create_studio_api(
 
         return response
 
-    async def read_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    async def read_items(
+        stages: StageClient, rows: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """
         問題の設定の段階の行を, ホームの一覧の項目に組み直す関数
 
         Parameters
         ----------
+        stages: StageClient
+            要求ごとの段階の API を呼ぶ物
         rows: list[dict[str, Any]]
             問題の設定の段階の GET /problems の行 (識別子の形を確かめたもの)
 
@@ -401,9 +410,10 @@ def create_studio_api(
         body: dict[str, Any]
             items (read_items の項目)
         """
+        stages = client.for_request(request_seconds)
         body = await stages.get("problem", "/problems")
         rows = [row for row in dicts(body) if is_identifier(row.get("id"))]
-        items = await read_items(rows)
+        items = await read_items(stages, rows)
 
         return {"items": items}
 
@@ -431,6 +441,7 @@ def create_studio_api(
         """
         if not is_identifier(problem):
             raise HTTPException(404, MISSING_PROBLEM)
+        stages = client.for_request(request_seconds)
         body = await stages.get("problem", "/problems")
         row = next(
             (row for row in dicts(body) if row.get("id") == problem), None
@@ -442,7 +453,7 @@ def create_studio_api(
 
         parts = part_names(row.get("parts"))
         items, experiments, results = await asyncio.gather(
-            read_items([row]),
+            read_items(stages, [row]),
             read_experiments(stages, problem, parts),
             read_overview_results(stages, problem),
             return_exceptions=True,

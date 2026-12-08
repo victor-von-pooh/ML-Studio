@@ -137,7 +137,7 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     ----------
     state: dict[str, Any]
         返す物 (jobs, bundles, results, history, run_results, problems,
-        fail, slow)
+        fail, slow, fail_jobs, fail_run_results)
 
     Returns
     ----------
@@ -175,6 +175,8 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     @apis["train"].get("/jobs")
     async def jobs() -> Any:
         await guard("train")
+        if state.get("fail_jobs"):
+            raise HTTPException(500, LEAK)
         # 読み直しで終了時刻が付く段階の再現
         if "on_jobs" in state:
             state["on_jobs"]()
@@ -230,6 +232,8 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
         project: str, name: str, date: str, time: str
     ) -> Any:
         await guard("train")
+        if state.get("fail_run_results"):
+            raise HTTPException(500, LEAK)
         # 実験ごとの判定 (無い実験は判定の無い結果)
         found = state.get("run_results", {}).get(f"{name}/{date}/{time}")
         if found is None:
