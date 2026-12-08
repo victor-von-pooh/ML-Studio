@@ -33,7 +33,7 @@
 
 ### 共通のライブラリの表で, ML-EDA と ML-Quest のバージョンを上げる (次に ML-Studio に取り込むときに直す)
 - 何を: docs/DESIGN.md の「共通のライブラリのバージョン」の表は, ML-EDA が `17fe274`, ML-Quest が `3d0fe20` のまま. ML-Fathom の submodule と pyproject, ML-Pathfinder の lock, ML-Provide の lock は既に ML-EDA `1431724` で, ML-Fathom と ML-Pathfinder の ML-Quest は `0b6fc70`, ML-Quest の main は `c7a2c81` である. 残っているのは ML-CreateArchitecture の `backend/uv.lock` (ML-EDA `17fe274`). ML-CreateArchitecture の lock を `1431724` 以降に上げ, 表の ML-EDA と ML-Quest と各 submodule を 1 本の PR で更新する
-- なぜ: 読み方を決める機能 (ML-EDA の表に整える設定) が, 載せたアプリごとに入っていたり入っていなかったりして, ML-Studio の 1 つの環境で動きが変わる. 表だけを先に直すと `scripts/check_versions.py` が落ちる
+- なぜ: アプリごとに使っている ML-EDA のバージョンが違うので, ML-Studio の中で, 読み方を決める機能 (ML-EDA の表に整える設定) が動く画面と動かない画面が出る. 例えば, ML-Pathfinder では読み方を決められるのに, ML-CreateArchitecture ではその設定で読めない. 表だけを先に直すと `scripts/check_versions.py` が落ちる
 - 終わりの条件: `python scripts/check_versions.py` が通り, 表と各アプリの lock と submodule の ML-EDA と ML-Quest が同じバージョンになる
 - つながり: ML-Provide #287
 
