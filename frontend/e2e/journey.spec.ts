@@ -593,7 +593,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       url: trainUrl,
       listed: new RegExp(`^/api/train/problems/(${opened}|${other})/project$`),
       listPath: '/train',
-      text: '開いている学習のプロジェクトは, 選んだ問題のものではありません',
+      text: '開いている学習のプロジェクトは選んだ問題のものではありません',
       button: 'プロジェクトの画面へ',
       heading: page.getByRole('heading', { level: 1, name: trainName, exact: true }),
       // 学習・評価の段階の頭は, 選んだ問題のプロジェクトの画面へ移す
