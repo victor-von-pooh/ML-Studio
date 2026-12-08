@@ -38,7 +38,7 @@ export const ENABLED_URL = '/api/mobile-enabled'
 export const REFRESH_MS = 30_000
 
 /** 切り離せなかったときの既定の文 */
-const DETACH_FAILED = 'スマホを切り離せませんでした. もう一度試してください'
+const DETACH_FAILED = 'スマホを切り離せませんでした。もう一度試してください。'
 
 /** 時刻の文字から画面に出す 「年-月-日 時:分」を作る (読めないときは null) */
 export function formatTime(value: unknown): string | null {
@@ -125,7 +125,7 @@ export function useMobileDevices(): MobileDevices {
         if (!response.ok) {
           throw new Error(
             (await detailOf(response)) ??
-              'つないでいるスマホの一覧を読めません. 画面を開き直してください',
+              'つないでいるスマホの一覧を読めません。画面を開き直してください。',
           )
         }
         const body: unknown = await response.json()
@@ -140,7 +140,7 @@ export function useMobileDevices(): MobileDevices {
         // 一度も読めていないなら出さず, 読めた後なら前の一覧を残して理由を出す
         if (loaded.current)
           setError(
-            reason instanceof Error ? reason.message : 'つないでいるスマホの一覧を読めません',
+            reason instanceof Error ? reason.message : 'つないでいるスマホの一覧を読めません。',
           )
       })
       .finally(() => {

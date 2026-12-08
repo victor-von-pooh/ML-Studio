@@ -187,8 +187,8 @@ def check_mobile_args(args: argparse.Namespace) -> None:
     if not args.mobile:
         if args.mobile_host is not None:
             raise ValueError(
-                "--mobile-host が --mobile 無しで渡されました. --mobile と"
-                "共に渡してください"
+                "--mobile-host が --mobile 無しで渡されました。--mobile と"
+                "共に渡してください。"
             )
         return
     check_listen_host(args.host)
@@ -270,17 +270,17 @@ def main() -> None:
     # 試験の起動 (ML-Mobile の E2E テスト) で 127.0.0.1 を許したことの表示
     if args.mobile and is_e2e_loopback(args.host):
         print(
-            "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK により, 試験用に "
-            "--mobile を 127.0.0.1 で待ち受けます. 普段の使い方では"
-            "設定しないでください (残っていれば消してください)",
+            "警告: 環境変数 ML_STUDIO_E2E_LOOPBACK により、試験用に "
+            "--mobile を 127.0.0.1 で待ち受けます。普段の使い方では"
+            "設定しないでください (残っていれば消してください)。",
             flush=True,
         )
 
     # 127.0.0.1 の他のホストでは, 他の端末から使える可能性を警告
     if args.host != "127.0.0.1":
         print(
-            f"警告: {args.host} で待ち受けます. "
-            "トークンを知る人は手元のファイルを読み書きできます",
+            f"警告: {args.host} で待ち受けます。"
+            "トークンを知る人は手元のファイルを読み書きできます。",
             flush=True,
         )
 

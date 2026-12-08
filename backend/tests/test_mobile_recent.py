@@ -329,7 +329,7 @@ def test_recent_since_is_required() -> None:
     for params in ({}, {"since": "あ"}, {"since": "2026-11-01T09:00:00"}):
         response = client.get("/results/recent", params=params)
         assert response.status_code == 400
-        assert "新しい結果を確認する時刻" in response.json()["detail"]
+        assert "新しい結果の確認に使う時刻" in response.json()["detail"]
 
 
 def test_recent_truncated_and_ties() -> None:

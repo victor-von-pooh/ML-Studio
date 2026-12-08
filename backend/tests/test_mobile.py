@@ -224,7 +224,9 @@ def test_mobile_token_scoped(
     for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
-        assert response.json() == {"detail": "スマホ用の API が見つかりません"}
+        assert response.json() == {
+            "detail": "スマホ用の API が見つかりません。"
+        }
 
     # 空の区切りを含むパスの, 合うトークンでも 404
     for path in ("/api/mobile/v1//info", "/api/mobile/v1/x//info"):
@@ -547,14 +549,14 @@ def test_cli_mobile_token_checked(
     monkeypatch.delenv("ML_STUDIO_TOKEN", raising=False)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", "short")
     line = run_main(argv, monkeypatch, capsys)
-    assert "ML_STUDIO_MOBILE_TOKEN が 5 字で短すぎます" in line
-    assert "24 字以上" in line
+    assert "ML_STUDIO_MOBILE_TOKEN が 5 文字で短すぎます" in line
+    assert "24 文字以上" in line
 
     # --mobile での短い ML-Studio の画面のトークン (--mobile 無しでは求めない)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
     monkeypatch.setenv("ML_STUDIO_TOKEN", "short-shell-token")
     line = run_main(argv, monkeypatch, capsys)
-    assert "ML_STUDIO_TOKEN が 17 字で短すぎます" in line
+    assert "ML_STUDIO_TOKEN が 17 文字で短すぎます" in line
     same = "s" * 30
     monkeypatch.setenv("ML_STUDIO_TOKEN", same)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", same)
@@ -717,7 +719,7 @@ def test_connect_text() -> None:
     """
     # 案内の行, 色を決めた QR コードの行, 同じ中身の文の行
     lines = connect_text("mac.ts.net", 8760, CODE).splitlines()
-    assert lines[0] == "ML-Mobile で次の QR コードを読んでください"
+    assert lines[0] == "ML-Mobile で次の QR コードを読んでください。"
     drawn = lines[1:-2]
     assert len(drawn) >= 20
     assert all(
@@ -749,8 +751,8 @@ def test_connect_text() -> None:
     assert actual == expected
     assert lines[-2] == f"ML-Mobile とつなぐ: {uri}"
     assert lines[-1] == (
-        "この接続コードは 5 分の間, 1 回だけ使えます. "
-        "期限が切れたら Enter を押すと新しい QR コードを出します"
+        "この接続コードは 5 分間、1 回だけ使えます。"
+        "期限が切れたら Enter を押すと新しい QR コードを出します。"
     )
 
     # --mobile-host 無しの知らせ (トークンを出さない)

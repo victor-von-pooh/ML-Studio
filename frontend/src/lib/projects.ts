@@ -78,7 +78,7 @@ export function useProjects(): Projects {
     fetch(`${stageApiBase('problem')}/problems`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok)
-          throw new Error(`問題の一覧を読めません (${response.status}). 画面を開き直してください`)
+          throw new Error(`問題の一覧を読めません (${response.status})。画面を開き直してください。`)
         const loaded = toItems(await response.json())
         if (controller.signal.aborted) return
         setItems(loaded)

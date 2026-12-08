@@ -131,9 +131,9 @@ export const labelOf = (key: StageKey) => STAGES.find((stage) => stage.key === k
 
 /** 状態の短い文が空のときの理由の文 */
 const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> = {
-  none: (label) => `${label}の段階はまだ始めていません`,
-  stale: (label) => `${label}の段階の成果物が前の段階より古くなっています`,
-  blocked: (label) => `${label}の段階の前提が足りません`,
+  none: (label) => `${label}の段階はまだ始めていません。`,
+  stale: (label) => `${label}の段階の成果物が前の段階より古くなっています。`,
+  blocked: (label) => `${label}の段階の前提が足りません。`,
 }
 
 /** 理由の 1 行 (段階の短い文. 空なら状態から作る文) */
@@ -207,7 +207,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
       return {
         stage: stage.key,
         label: `${stage.label}を開く`,
-        detail: `${stage.label}が動いています${item.summary ? `. ${item.summary}` : ''}`,
+        detail: `${stage.label}が動いています。${item.summary}`,
         path: null,
         marked: false,
         opens: true,
@@ -237,7 +237,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
   return {
     stage: null,
     label: '',
-    detail: '全ての段階が済みました',
+    detail: '全ての段階が済みました。',
     path: null,
     marked: false,
     opens: true,

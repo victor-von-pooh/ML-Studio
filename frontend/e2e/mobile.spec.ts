@@ -77,7 +77,7 @@ test('一覧が見え, 1 台を切り離すとそのスマホだけ 401 にな�
   // 確認の窓で止めると切り離さない
   page.once('dialog', (dialog) => {
     expect(dialog.message()).toBe(
-      'Pixel 8 を切り離しますか (このスマホは ML-Studio を使えなくなります)',
+      'Pixel 8 を切り離しますか。このスマホは ML-Studio を使えなくなります。',
     )
     void dialog.dismiss()
   })

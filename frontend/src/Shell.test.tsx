@@ -551,7 +551,9 @@ describe('ML-Studio の画面', () => {
   it('一覧を読めないときは欄に知らせる', async () => {
     stubFetch(async () => new Response('{}', { status: 401 }))
     await renderShell()
-    expect(await screen.findByRole('alert')).toHaveTextContent('問題の一覧を読めません (401)')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '問題の一覧を読めません (401)。画面を開き直してください。',
+    )
   })
 
   it('段階を押し直すと履歴を増やさずに頭に戻して部品を作り直す', async () => {
@@ -1135,7 +1137,7 @@ describe('ML-Studio の画面', () => {
         mockProblems(projects)
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
-        expect(bar()).toHaveTextContent('学習・評価が動いています. 残りは 5 分です')
+        expect(bar()).toHaveTextContent('学習・評価が動いています。残りは 5 分です')
         expect(within(bar()).getByRole('link', { name: '学習・評価を開く' })).toHaveAttribute(
           'href',
           '/train?project=111111111111',
@@ -1154,7 +1156,7 @@ describe('ML-Studio の画面', () => {
         mockProblems(projects)
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
-        expect(bar()).toHaveTextContent('全ての段階が済みました')
+        expect(bar()).toHaveTextContent('全ての段階が済みました。')
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 

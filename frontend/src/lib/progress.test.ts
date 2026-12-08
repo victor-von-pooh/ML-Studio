@@ -128,10 +128,10 @@ describe('nextStepOf', () => {
 
   it('短い文も無ければ状態から理由の文を作る', () => {
     expect(nextStepOf(map(['done', 'none', 'blocked', 'blocked', 'blocked']))?.detail).toBe(
-      'データの分析の段階はまだ始めていません',
+      'データの分析の段階はまだ始めていません。',
     )
     expect(nextStepOf(map(['done', 'stale', 'done', 'done', 'done']))?.detail).toBe(
-      'データの分析の段階の成果物が前の段階より古くなっています',
+      'データの分析の段階の成果物が前の段階より古くなっています。',
     )
   })
 
@@ -171,7 +171,7 @@ describe('nextStepOf', () => {
     expect(nextStepOf(map(['done', 'blocked', 'none', 'none', 'none']))).toMatchObject({
       stage: 'data',
       label: 'データの分析を開く',
-      detail: 'データの分析の段階の前提が足りません',
+      detail: 'データの分析の段階の前提が足りません。',
     })
   })
 
@@ -181,7 +181,7 @@ describe('nextStepOf', () => {
     expect(nextStepOf(progress)).toEqual({
       stage: 'train',
       label: '学習・評価を開く',
-      detail: '学習・評価が動いています. 残りは 5 分です',
+      detail: '学習・評価が動いています。残りは 5 分です',
       path: null,
       marked: false,
       opens: true,
@@ -214,7 +214,7 @@ describe('nextStepOf', () => {
     expect(nextStepOf(map(['done', 'skip', 'done', 'done', 'done']))).toEqual({
       stage: null,
       label: '',
-      detail: '全ての段階が済みました',
+      detail: '全ての段階が済みました。',
       path: null,
       marked: false,
       opens: true,
@@ -242,7 +242,7 @@ describe('nextStepOf', () => {
   it('next の detail が空なら段階の短い文か ML-Studio の文に戻す', () => {
     const progress = map(['done', 'none', 'blocked', 'blocked', 'blocked'])
     progress.data = item('none', { next: { label: '選ぶ', detail: '  ', path: null } })
-    expect(nextStepOf(progress)?.detail).toBe('データの分析の段階はまだ始めていません')
+    expect(nextStepOf(progress)?.detail).toBe('データの分析の段階はまだ始めていません。')
     progress.data = item('none', {
       summary: 'データがありません',
       next: { label: '選ぶ', detail: '', path: null },

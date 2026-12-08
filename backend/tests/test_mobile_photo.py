@@ -588,7 +588,7 @@ def test_photo_dir_link_refused(tmp_path: Path) -> None:
     setup.photos.symlink_to(outside)
     response = setup.post(make_jpeg(10, 10))
     assert response.status_code == 500
-    assert "置き場" in response.json()["detail"]
+    assert "写真を保存できませんでした" in response.json()["detail"]
     assert "mobile-photos" not in response.json()["detail"]
     assert os.listdir(outside) == []
     assert not setup.predicted()
