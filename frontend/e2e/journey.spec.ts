@@ -412,15 +412,15 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // ありうる), 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は
   // 表の action 列の true の数と突き合わせる
   const shown = { timeout: 20_000 }
-  await expect(page.getByText(/^12 件のうち 12 件を予測$/)).toBeVisible(shown)
-  const breakdown = page.getByText(/^(?:(?:no|yes) \d+ 件 \(\d+\.\d %\)(?:, )?){1,2}$/)
+  await expect(page.getByText(/^12 件のうち 12 件を予測。$/)).toBeVisible(shown)
+  const breakdown = page.getByText(/^(?:(?:no|yes) \d+ 件 \(\d+\.\d %\)(?:、)?){1,2}。$/)
   await expect(breakdown).toBeVisible(shown)
   const classCounts = [...(await breakdown.innerText()).matchAll(/ (\d+) 件/g)].map((m) =>
     Number(m[1]),
   )
   expect(classCounts.reduce((sum, n) => sum + n, 0)).toBe(12)
   const chosenText = page.getByText(
-    /見込みの得が正の行を上限まで選ぶと, 12 件のうち \d+ 件 \(費用の合計 [\d,]+\)/,
+    /見込みの得が正の行を上限まで選ぶと、12 件のうち \d+ 件 \(費用の合計 [\d,]+\)/,
   )
   await expect(chosenText).toBeVisible(shown)
   const chosen = Number(/12 件のうち (\d+) 件 \(費用/.exec(await chosenText.innerText())![1])

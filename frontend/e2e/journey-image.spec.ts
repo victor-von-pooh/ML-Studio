@@ -174,8 +174,8 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   // 変わるので形と合計で確かめる. この問題は意思決定をしない (人が予測を見て仕分ける) ので,
   // 対象を選ぶ文と判断の列は確かめない
   const shown = { timeout: 20_000 }
-  await expect(page.getByText(/^40 件のうち 40 件を予測$/)).toBeVisible(shown)
-  const breakdown = page.getByText(/^(?:(?:circle|square) \d+ 件 \(\d+\.\d %\)(?:, )?){1,2}$/)
+  await expect(page.getByText(/^40 件のうち 40 件を予測。$/)).toBeVisible(shown)
+  const breakdown = page.getByText(/^(?:(?:circle|square) \d+ 件 \(\d+\.\d %\)(?:、)?){1,2}。$/)
   await expect(breakdown).toBeVisible(shown)
   const classCounts = [...(await breakdown.innerText()).matchAll(/ (\d+) 件/g)].map((m) =>
     Number(m[1]),
