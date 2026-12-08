@@ -256,7 +256,7 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 - `--host`: Tailscale の IP. 待ち受けはこの IP だけになり, 家の Wi-Fi の他の端末からは届かない
 - `--mobile-host`: MagicDNS の名前. QR コードに入れる宛先になる
 
-端末には, 待ち受けの警告 (`警告: 100.… で待ち受けます。…`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...`, 接続コードの期限の案内の順に出る.
+端末には, 待ち受けの警告 (`警告: 100.… で待ち受けます。…`), `ML-Studio を開く: ...`, 「ML-Mobile で次の QR コードを読んでください。」, QR コード, `ML-Mobile とつなぐ: mlstudio://connect?...`, 接続コードの期限の案内の順に出る.
 
 `make serve` では, ML-Studio の画面が `ML-Studio を開く: http://100.…/api/auth?token=…` の URL で Mac のブラウザに自動で開く. `OPEN=0` のときは, その URL を自分で開く. `--host` が Tailscale の IP なので, `127.0.0.1` では開けない.
 
@@ -355,10 +355,10 @@ curl -X DELETE -H "x-studio-token: <トークン>" http://100.101.102.103:8760/a
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `警告: --mobile-host が無いので、ML-Mobile とつなぐ QR コードを出しません。…` | ML-Studio は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
 | ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
-| `起動できません: ML_STUDIO_MOBILE_TOKEN が … 字で短すぎます. …` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
-| `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります. …` | 空白や日本語を含まない, ASCII の表示できる文字だけの値にする |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN が … 文字で短すぎます。…` | 24 字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
+| `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります。…` | 空白や日本語を含まない, 表示できる ASCII 文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が ML-Studio の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
-| `起動できません: ML_STUDIO_TOKEN が … 字で短すぎます. --mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
+| `起動できません: ML_STUDIO_TOKEN が … 文字で短すぎます。--mobile では …` | `ML_STUDIO_TOKEN` を 24 字以上にするか, 外して起動する |
 | `起動できません: --mobile-host が --mobile 無しで渡されました. …` | `--mobile` も渡す (`ARGS="--mobile --host … --mobile-host …"`) |
 | `tailscale: command not found` | Mac のアプリ版の Tailscale では命令が PATH に無いことがある. メニューバーの Tailscale のアイコンのこの Mac の欄で IP と MagicDNS の名前を見る |
 

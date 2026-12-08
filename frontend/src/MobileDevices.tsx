@@ -38,9 +38,9 @@ export function MobileDevicesButton({
 /** 切り離す前の確認の文 (固定のトークンは起動し直すと戻ることを補う) */
 function confirmText(device: MobileDevice) {
   const note = device.fixed
-    ? '切り離しても、起動し直すと戻ります'
-    : 'このスマホは ML-Studio を使えなくなります'
-  return `${device.name} を切り離しますか (${note})`
+    ? '切り離しても、起動し直すと戻ります。'
+    : 'このスマホは ML-Studio を使えなくなります。'
+  return `${device.name} を切り離しますか。${note}`
 }
 
 /** つないでいるスマホの欄 (一覧と 1 台ずつの切り離し. 帯の下に出す) */

@@ -111,7 +111,7 @@ describe('つないでいるスマホ', () => {
     const detach = within(region).getByRole('button', { name: 'Pixel 8 を切り離す' })
     fireEvent.click(detach)
     expect(confirm).toHaveBeenLastCalledWith(
-      'Pixel 8 を切り離しますか (このスマホは ML-Studio を使えなくなります)',
+      'Pixel 8 を切り離しますか。このスマホは ML-Studio を使えなくなります。',
     )
     expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([])
     fireEvent.click(detach)

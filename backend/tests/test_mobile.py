@@ -549,14 +549,14 @@ def test_cli_mobile_token_checked(
     monkeypatch.delenv("ML_STUDIO_TOKEN", raising=False)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", "short")
     line = run_main(argv, monkeypatch, capsys)
-    assert "ML_STUDIO_MOBILE_TOKEN が 5 字で短すぎます" in line
-    assert "24 字以上" in line
+    assert "ML_STUDIO_MOBILE_TOKEN が 5 文字で短すぎます" in line
+    assert "24 文字以上" in line
 
     # --mobile での短い ML-Studio の画面のトークン (--mobile 無しでは求めない)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", MOBILE_TOKEN)
     monkeypatch.setenv("ML_STUDIO_TOKEN", "short-shell-token")
     line = run_main(argv, monkeypatch, capsys)
-    assert "ML_STUDIO_TOKEN が 17 字で短すぎます" in line
+    assert "ML_STUDIO_TOKEN が 17 文字で短すぎます" in line
     same = "s" * 30
     monkeypatch.setenv("ML_STUDIO_TOKEN", same)
     monkeypatch.setenv("ML_STUDIO_MOBILE_TOKEN", same)
@@ -751,7 +751,7 @@ def test_connect_text() -> None:
     assert actual == expected
     assert lines[-2] == f"ML-Mobile とつなぐ: {uri}"
     assert lines[-1] == (
-        "この接続コードは 5 分の間、1 回だけ使えます。"
+        "この接続コードは 5 分間、1 回だけ使えます。"
         "期限が切れたら Enter を押すと新しい QR コードを出します。"
     )
 

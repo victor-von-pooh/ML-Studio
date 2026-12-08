@@ -279,13 +279,13 @@ def get_mobile_token(token: str, value: Optional[str] = None) -> Optional[str]:
     # 決めた値の長さと文字と, ML-Studio の画面のトークンとの重なり
     if len(given) < MOBILE_TOKEN_MIN:
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} が {len(given)} 字で短すぎます。"
-            f"{MOBILE_TOKEN_MIN} 字以上にしてください。"
+            f"{MOBILE_TOKEN_ENV} が {len(given)} 文字で短すぎます。"
+            f"{MOBILE_TOKEN_MIN} 文字以上にしてください。"
         )
     if not all("!" <= char <= "~" for char in given):
         raise ValueError(
-            f"{MOBILE_TOKEN_ENV} に使えない文字があります。ASCII の表示できる"
-            "文字 (空白を除く) だけを使ってください。"
+            f"{MOBILE_TOKEN_ENV} に使えない文字があります。表示できる"
+            "ASCII 文字 (空白を除く) だけを使ってください。"
         )
     if secrets.compare_digest(given.encode(), token.encode()):
         raise ValueError(
@@ -317,8 +317,8 @@ def check_shell_token(token: str) -> None:
     """
     if len(token) < MOBILE_TOKEN_MIN:
         raise ValueError(
-            f"ML_STUDIO_TOKEN が {len(token)} 字で短すぎます。--mobile では "
-            f"{MOBILE_TOKEN_MIN} 字以上にしてください。"
+            f"ML_STUDIO_TOKEN が {len(token)} 文字で短すぎます。--mobile では "
+            f"{MOBILE_TOKEN_MIN} 文字以上にしてください。"
         )
 
 
@@ -482,7 +482,7 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
             "ML-Mobile で次の QR コードを読んでください。",
             *lines,
             f"ML-Mobile とつなぐ: {uri}",
-            f"この接続コードは {int(CODE_SECONDS // 60)} 分の間、1 回だけ使えます。"
+            f"この接続コードは {int(CODE_SECONDS // 60)} 分間、1 回だけ使えます。"
             "期限が切れたら Enter を押すと新しい QR コードを出します。",
         ]
     )
@@ -492,7 +492,7 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
 
 # 失敗の多い送り元に返す文 (トークンと接続コードの失敗で同じ)
 TOO_MANY_FAILURES = (
-    "失敗が続いたので、この端末からの要求を 60 秒止めています。"
+    "失敗が続いたので、このスマホからのリクエストを 60 秒止めています。"
     "60 秒待ってからやり直してください。"
 )
 
@@ -1982,7 +1982,7 @@ def write_photo(directory: Path, data: bytes, extension: str) -> Path:
     """
     failed = HTTPException(
         500,
-        "Mac の中の置き場に写真を書けませんでした。Mac の空き容量を確認して、"
+        "Mac に写真を保存できませんでした。Mac の空き容量を確認して、"
         "もう一度送ってください。",
     )
     path = directory / f"{secrets.token_hex(16)}{extension}"
@@ -2138,7 +2138,7 @@ def create_mobile_api(
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
             {
-                "detail": f"{name}のアプリが答えられません。Mac の ML-Studio を"
+                "detail": f"{name}のアプリが応答しません。Mac の ML-Studio を"
                 "起動し直してから、もう一度試してください。"
             },
             status_code=502,
@@ -2226,7 +2226,7 @@ def create_mobile_api(
             response = JSONResponse(
                 {
                     "detail": "接続コードが合わないか、期限が切れています。"
-                    "ML-Studio を動かしている Mac の端末で Enter を押し、"
+                    "ML-Studio を動かしている Mac のターミナルで Enter を押し、"
                     "新しい QR コードを読み直してください。"
                 },
                 status_code=401,
@@ -2913,7 +2913,7 @@ def create_mobile_api(
         if start is None:
             raise HTTPException(
                 400,
-                "新しい結果を確認する時刻を読めませんでした。"
+                "新しい結果の確認に使う時刻を読めませんでした。"
                 "アプリを開き直しても直らなければ、アプリを更新してください。",
             )
         # 絞る now と返す now を同じにするため, 秒に切り捨ててから使う

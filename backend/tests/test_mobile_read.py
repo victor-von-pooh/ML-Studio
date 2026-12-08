@@ -500,7 +500,7 @@ def test_problems_stage_down() -> None:
     response = Setup(state).get("/problems")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "問題の設定のアプリが答えられません。"
+        "detail": "問題の設定のアプリが応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
     state["fail"] = []
@@ -777,7 +777,7 @@ def test_curve_empty_and_errors() -> None:
     response = Setup(state).get("/jobs/job-new/curve")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "学習・評価のアプリが答えられません。"
+        "detail": "学習・評価のアプリが応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 
@@ -850,7 +850,7 @@ def test_results() -> None:
     response = Setup(state).get(f"/problems/{PROBLEM}/results")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "推論のアプリが答えられません。"
+        "detail": "推論のアプリが応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 

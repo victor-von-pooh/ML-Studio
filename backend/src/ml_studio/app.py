@@ -159,7 +159,7 @@ def get_token(token: Optional[str]) -> str:
     value = token or os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(24)
     if not all("!" <= char <= "~" for char in value):
         raise ValueError(
-            "トークンには ASCII の表示できる文字 (空白を除く) だけを使って"
+            "トークンには 表示できる ASCII 文字 (空白を除く) だけを使って"
             "ください。"
         )
 
