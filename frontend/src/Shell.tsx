@@ -1,6 +1,6 @@
-import { LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
+import { BookOpen, LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
-import { Component, Suspense, lazy, useCallback, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import {
@@ -28,6 +28,9 @@ import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
+import { CHAPTERS } from './tutorial/chapters'
+import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
+import { TutorialPanel } from './tutorial/TutorialPanel'
 
 /** ML-Studio がルートの部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
@@ -444,6 +447,74 @@ export function Shell() {
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const step = listed ? nextStepOf(progress) : null
   const nextStage = nextRequiredStage(progress, location.stage)
+  // チュートリアルの欄 (12 の節. 開いたら章の題に, 閉じたらバーのボタンに focus を移す)
+  const tutorial = useTutorial()
+  const wide = useWide()
+  const tutorialButton = useRef<HTMLButtonElement>(null)
+  const tutorialHeading = useRef<HTMLHeadingElement>(null)
+  const focusTutorial = useRef(false)
+  const tutorialShown = tutorial.open && (wide || !tutorial.collapsed)
+  // 広い幅で開いた後に窓を重ねる幅まで狭めたら畳む (開いたままの欄が段階の画面を覆わないため)
+  const { setCollapsed: setTutorialCollapsed } = tutorial
+  useEffect(() => {
+    setTutorialCollapsed(!wide)
+  }, [wide, setTutorialCollapsed])
+  useEffect(() => {
+    if (!focusTutorial.current || !tutorialShown) return
+    focusTutorial.current = false
+    tutorialHeading.current?.focus()
+  }, [tutorialShown])
+  const { show: openTutorial, hide: closeTutorial } = tutorial
+  const showTutorial = useCallback(
+    (chapter?: number) => {
+      focusTutorial.current = true
+      openTutorial(chapter)
+    },
+    [openTutorial],
+  )
+  const hideTutorial = useCallback(() => {
+    closeTutorial()
+    tutorialButton.current?.focus()
+  }, [closeTutorial])
+  // 章が画面でする章なら, 今の画面がその段階と段かを見る. 段の名前は使う人が決めるので順で引き,
+  // 段に分けていない問題と, 段が足りない問題では段を見ない
+  const place = CHAPTERS[tutorial.chapter - 1]?.place ?? null
+  const placePart =
+    place?.part != null && project !== null && parts.length > place.part
+      ? (parts[place.part] ?? null)
+      : null
+  const atPlace =
+    place === null ||
+    (project === null
+      ? location.stage === 'problem'
+      : location.stage === place.stage && (placePart === null || part === placePart))
+  const placeText =
+    place === null || atPlace
+      ? null
+      : project === null
+        ? `この章は「${labelOf(place.stage)}」の段階で進める。先に問題の設定の段階で問題を選ぶ。`
+        : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}で進める。`
+  // 「この画面を開く」. 問題を選んでいなければ問題の設定の段階を開く (問題を作る章より前は問題が無いため).
+  // 段は上部のバーの段の欄の状態を替えてから開く (段を URL に持つまでの間. 12 の節の「作る順の決まり」)
+  const openPlace = () => {
+    if (place === null) return
+    if (project === null) {
+      go('problem')
+      return
+    }
+    if (placePart !== null) choosePart({ project, part: placePart })
+    go(place.stage)
+  }
+  // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
+  // GitHub を開かずに欄を 1 章から開く. 新しいタブで開く操作はブラウザに任せる
+  const openTutorialLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return
+    const link = event.target instanceof Element ? event.target.closest('a') : null
+    if (link === null || !isTutorialDocUrl(link.href)) return
+    event.preventDefault()
+    showTutorial(1)
+  }
   return (
     <div className="flex h-full flex-col">
       <a
@@ -479,6 +550,17 @@ export function Shell() {
         />
         {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            ref={tutorialButton}
+            onClick={() => (tutorialShown ? hideTutorial() : showTutorial())}
+            aria-expanded={tutorialShown}
+            aria-controls={tutorialShown ? 'tutorial-panel' : undefined}
+            className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
+          >
+            <BookOpen size={16} aria-hidden />
+            チュートリアル
+          </button>
           {devices.available && (
             <MobileDevicesButton
               count={devices.items.length}
@@ -502,37 +584,62 @@ export function Shell() {
         </div>
       </header>
       {showDevices && <MobileDevicesPanel devices={devices} onClose={closeDevices} />}
-      {step && (
-        <NextStepBar
-          step={step}
-          stage={location.stage}
-          href={location.href}
-          project={project}
-          onGo={go}
-        />
-      )}
-      {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
-          段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
-      <div id="stage" tabIndex={-1} className="relative min-h-0 flex-1 overflow-clip outline-none">
-        {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
-            (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
-        <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
-          <Suspense fallback={<StageLoading />}>
-            <StageApp
-              basename={stageBase(location.stage)}
-              apiBase={stageApiBase(location.stage)}
-              problemApiBase={stageApiBase('problem')}
+      {/* 段階の画面の右にチュートリアルの欄. 狭い画面では欄を段階の画面の上に重ねる */}
+      <div className="relative flex min-h-0 flex-1">
+        {/* 重ねている間は, 後ろの次にすることのバーと段階の画面を操作と読み上げから外す (inert) */}
+        <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
+          {step && (
+            <NextStepBar
+              step={step}
+              stage={location.stage}
+              href={location.href}
               project={project}
-              part={part}
-              onProjectChange={acceptProject}
-              onProjectsChange={projects.reload}
-              onProgressChange={reloadProgress}
-              onStageChange={goStage}
-              nextStage={nextStage}
-              embedded
+              onGo={go}
             />
-          </Suspense>
-        </StageBoundary>
+          )}
+          {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
+              段階の中の画面のスクロールの枠を抜けて ページ全体のスクロールを作らないよう, 段階の枠で受ける */}
+          <div
+            id="stage"
+            tabIndex={-1}
+            onClickCapture={openTutorialLink}
+            className="relative min-h-0 flex-1 overflow-clip outline-none"
+          >
+            {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
+                (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
+            <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
+              <Suspense fallback={<StageLoading />}>
+                <StageApp
+                  basename={stageBase(location.stage)}
+                  apiBase={stageApiBase(location.stage)}
+                  problemApiBase={stageApiBase('problem')}
+                  project={project}
+                  part={part}
+                  onProjectChange={acceptProject}
+                  onProjectsChange={projects.reload}
+                  onProgressChange={reloadProgress}
+                  onStageChange={goStage}
+                  nextStage={nextStage}
+                  embedded
+                />
+              </Suspense>
+            </StageBoundary>
+          </div>
+        </div>
+        {tutorial.open && (
+          <TutorialPanel
+            chapter={tutorial.chapter}
+            wide={wide}
+            collapsed={tutorial.collapsed}
+            place={placeText}
+            placeButton={project === null ? '問題の設定を開く' : 'この画面を開く'}
+            onCollapse={tutorial.setCollapsed}
+            onChapter={tutorial.goChapter}
+            onClose={hideTutorial}
+            onOpenPlace={openPlace}
+            headingRef={tutorialHeading}
+          />
+        )}
       </div>
     </div>
   )

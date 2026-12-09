@@ -1152,3 +1152,67 @@ test('データの分析の前処理と書き出しの画面でページ全体�
     )
     .toBeLessThanOrEqual(0)
 })
+
+// チュートリアルの欄は, 段階を移っても再読み込みしても同じ章で開いたまま残る (12 の節の「チュートリアルの欄」)
+test('チュートリアルの欄を開くと, 段階を移っても同じ章で残る', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+
+  const button = page.getByRole('button', { name: 'チュートリアル', exact: true })
+  await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  const panel = page.getByRole('complementary', { name: /^\d+\. / })
+  await expect(panel.getByRole('heading', { name: '1. 課題を分ける' })).toBeFocused()
+  for (let i = 0; i < 3; i += 1) await panel.getByRole('button', { name: '次の章' }).click()
+  const chapter = panel.getByRole('heading', { name: '4. 問題の設定: 課題を 2 つの段に分ける' })
+  await expect(chapter).toBeVisible()
+  await expect(panel.getByText('4 / 10')).toBeVisible()
+
+  // 段階を移っても, 再読み込みしても, 同じ章で開いたまま
+  const stages = page.getByRole('navigation', { name: '段階' })
+  for (const name of ['データの分析', '推論']) {
+    await stages.getByRole('link', { name: new RegExp(`^${name}`) }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name, { timeout: 20_000 })
+    await expect(chapter).toBeVisible()
+  }
+  await page.reload()
+  await expect(chapter).toBeVisible()
+
+  // 問題の設定の章で, 別の段階にいれば, 問題を選んでいない間は「問題の設定を開く」で問題の設定の段階へ戻る
+  await panel.getByRole('button', { name: '問題の設定を開く' }).click()
+  await expect(page).toHaveURL(/\/problem(\/.*)?(\?.*)?$/)
+  await expect(panel.getByRole('button', { name: '問題の設定を開く' })).toHaveCount(0)
+
+  // 閉じるとバーのボタンに戻り, 開き直すと同じ章から読める
+  await panel.getByRole('button', { name: '閉じる' }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(button).toBeFocused()
+  await button.click()
+  await expect(chapter).toBeVisible()
+  await panel.getByRole('button', { name: '閉じる' }).click()
+
+  expect(errors).toEqual([])
+})
+
+// 1100px の幅でも, 欄は段階の画面の横に並び, 段階の画面に 600px 以上が残る (960px より狭いときだけ重ねる)
+test('1100px の幅でチュートリアルの欄を開くと, 段階の画面の横に並ぶ', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await page.getByRole('button', { name: 'チュートリアル', exact: true }).click()
+  const panel = page.getByRole('complementary', { name: /^\d+\. / })
+  await expect(panel).toBeVisible()
+  // 横に並べるときは畳めない
+  await expect(panel.getByRole('button', { name: '畳む' })).toHaveCount(0)
+  const box = await panel.boundingBox()
+  const stage = await page.locator('#stage').boundingBox()
+  expect(box && stage).toBeTruthy()
+  // 欄と段階の画面は重ならず, 段階の画面の幅は 600px 以上
+  expect(stage!.x + stage!.width).toBeLessThanOrEqual(box!.x + 1)
+  expect(stage!.width).toBeGreaterThanOrEqual(600)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('問題の設定')
+  // 段階の画面は操作できる (inert でない)
+  await expect(page.locator('#stage').locator('xpath=ancestor-or-self::*[@inert]')).toHaveCount(0)
+})
