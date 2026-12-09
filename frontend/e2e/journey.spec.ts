@@ -15,6 +15,7 @@ import {
   placeTrainingPython,
   openLaunchDetails,
   openSample,
+  openProblemStage,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -141,8 +142,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
 
   // 1. 問題の設定: テスト用の問題をデータを入れて作って開くと ML-Studio の欄で選ばれ,
   // 書き出して次の段階へ進む
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
   const opened = new URL(page.url()).pathname.split('/').pop()!

@@ -20,7 +20,7 @@ export const STAGES: readonly Stage[] = [
   { key: 'infer', label: '推論', app: 'ML-Provide' },
 ]
 
-/** 最初の段階 (`/` と知らない頭はここに移す) */
+/** 最初の段階 (ホームと問題のページで, 段階の画面の代わりに持つ段階) */
 export const FIRST_STAGE: StageKey = 'problem'
 
 /** 段階の画面の経路の頭 (例 `/problem`) */
@@ -87,3 +87,9 @@ export const isOverviewPath = (pathname: string) => pathname.replace(/\/+$/, '')
 /** 問題のページの URL (問題を選んでいれば検索の引数に入れる) */
 export const overviewUrl = (project: string | null) =>
   `${OVERVIEW_BASE}${searchWithProject('', project)}`
+
+/** ホームのパス (docs/DESIGN.md 12 の節. 知らない経路もここに移す) */
+export const HOME_PATH = '/'
+
+/** パスがホームか */
+export const isHomePath = (pathname: string) => pathname === HOME_PATH || pathname === ''

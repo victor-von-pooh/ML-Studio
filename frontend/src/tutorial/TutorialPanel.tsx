@@ -60,8 +60,11 @@ export function TutorialPanel({
   collapsed: boolean
   /** 今の画面が章の段階と違うときに出す, 章を進める画面の文 (同じ画面か, 画面の外の章なら null) */
   place: string | null
-  /** 「この画面を開く」のボタンの文 (問題を選んでいないときは「問題の設定を開く」) */
-  placeButton: string
+  /**
+   * 「この画面を開く」のボタンの文 (問題を選んでいないときは「問題の設定を開く」). null はボタンを出さない
+   * (ホームで, 問題を開いてから進める章)
+   */
+  placeButton: string | null
   onCollapse: (collapsed: boolean) => void
   onChapter: (chapter: number) => void
   onClose: () => void
@@ -158,13 +161,15 @@ export function TutorialPanel({
         {place !== null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">{place}</span>
-            <button
-              type="button"
-              onClick={onOpenPlace}
-              className="shrink-0 rounded-md border border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] px-3 py-1 text-sm font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              {placeButton}
-            </button>
+            {placeButton !== null && (
+              <button
+                type="button"
+                onClick={onOpenPlace}
+                className="shrink-0 rounded-md border border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] px-3 py-1 text-sm font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                {placeButton}
+              </button>
+            )}
           </div>
         )}
         {item.links && (

@@ -4,7 +4,16 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
-import { SAMPLE_DATA, STAGE_SHOWN, exportAndGo, openSample, problemName } from './problems.ts'
+import {
+  HOME_URL,
+  SAMPLE_DATA,
+  STAGE_SHOWN,
+  exportAndGo,
+  openProblemStage,
+  openSample,
+  openStudio,
+  problemName,
+} from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
@@ -56,9 +65,8 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  // トークンを Cookie に置き, / から最初の段階に移る
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  // トークンを Cookie に置いてホームを開き, 「新しい問題を作る」で問題の設定の段階に移る
+  await openProblemStage(page)
   const stages = page.getByRole('navigation', { name: '段階' })
   await expect(stages.getByRole('link', { name: '問題の設定' })).toHaveAttribute(
     'aria-current',
@@ -94,16 +102,38 @@ test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInf
   await expect(select).toHaveValue(opened)
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
-  // 知らない頭は最初の段階に移し, 選んだ問題を開く
+  // 知らない頭はホームに移り, 作った問題が一覧に出る. 行には次にすることを出す
   await page.goto('/unknown')
-  await expect(page).toHaveURL(new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
-  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page).toHaveURL(HOME_URL)
+  await expect(page.getByRole('heading', { level: 1, name: '問題の一覧' })).toBeVisible(STAGE_SHOWN)
+  await expect(page.getByRole('navigation', { name: '段階' })).toHaveCount(0)
+  await expect(select).toHaveValue('')
+  const row = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name, exact: true }) })
+  await expect(row.getByTestId('home-next')).toContainText('次にすること')
 
-  // 戻るで段階に合わない経路に来ても, ML-Studio が置き換えて段階の画面を出す
+  // 行を押すと問題のページが開く
+  await row.getByRole('link', { name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${opened}$`))
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+  await expect(select).toHaveValue(opened)
+
+  // アプリの名前でホームに戻る
+  await page.getByRole('link', { name: 'ML-Studio', exact: true }).click()
+  await expect(page).toHaveURL(HOME_URL)
+  await expect(page.getByRole('heading', { level: 1, name: '問題の一覧' })).toBeVisible()
+
+  // 戻るで段階に合わない経路に来ても, ML-Studio がホームに置き換える
   // (e2e は DOM の型を持たないので, ページの中で動かす式を文字列で渡す)
   await page.evaluate(
-    "history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate'))",
+    "history.pushState(null, '', '/unknown'); dispatchEvent(new PopStateEvent('popstate'))",
   )
+  await expect(page).toHaveURL(HOME_URL)
+  await expect(page.getByRole('heading', { level: 1, name: '問題の一覧' })).toBeVisible()
+
+  // 問題の無い古い URL は, ホームを開いた後も前に開いた問題で開く
+  await page.goto('/problem')
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
@@ -120,8 +150,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   })
 
   // 問題を作って ML-Studio の欄で選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('店の売上')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -222,8 +251,7 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
   })
 
   // 問題を作って ML-Studio の欄で選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('部品の需要')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -293,8 +321,7 @@ test('選んだ問題を引き継いで学習・評価の段階を開く', async
   })
 
   // 問題を作って ML-Studio の欄で選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('機械の故障')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -363,8 +390,7 @@ test('学習・評価の段階でブラウザの戻ると進むが段階の中�
     if (message.type() === 'error') errors.push(message.text())
   })
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const stages = page.getByRole('navigation', { name: '段階' })
   const train = stages.getByRole('link', { name: '学習・評価' })
   const projects = page.getByRole('heading', { name: 'プロジェクト', exact: true })
@@ -424,8 +450,7 @@ test('問題を選んだまま学習・評価の段階に戻っても今の経�
   })
 
   // 問題を作って ML-Studio の欄で選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('窯の温度')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -512,8 +537,7 @@ test('学習・評価の段階を往復しても戻ると進むの見張りの�
   })()`)
   const watchers = () => page.evaluate<number>('window.__popstate')
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const stages = page.getByRole('navigation', { name: '段階' })
   const projects = page.getByRole('heading', { name: 'プロジェクト', exact: true })
 
@@ -549,8 +573,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   })
 
   // 問題を作って ML-Studio の欄で選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('解約の見込み')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -636,8 +659,7 @@ test('段階の画面を段階ごとに読み, 直に開いても再読み込み
     if (/\/assets\/StageApp-[^/]+\.js$/.test(path)) chunks.add(path)
   })
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await expect(page.getByLabel(/^問題の名前/)).toBeVisible()
   expect(chunks.size).toBe(1)
 
@@ -689,8 +711,7 @@ test('段階の画面を段階ごとに読み, 直に開いても再読み込み
 // 段階の画面を読めないときは, ML-Studio のバーを残して段階の場所に理由と再読み込みのボタンを出し,
 // 再読み込みで読み直す
 test('段階の画面を読めないときは理由を出し, 再読み込みで読み直す', async ({ page }) => {
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await expect(page.getByLabel(/^問題の名前/)).toBeVisible()
 
   // 問題の設定の段階を開いた後は, 段階のチャンクを読めなくする
@@ -730,8 +751,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   })
 
   // ML-Studio の欄で替える 2 つの問題を作り, 後で替える先から作って, 書きかけの元を選ぶ
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const select = page.getByLabel('問題', { exact: true })
   const created: string[] = []
   for (const name of ['替える先の需要', '書きかけの需要']) {
@@ -833,8 +853,7 @@ test('問題を選ぶと, 段階の並びに状態の表示と次にする段階
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const stages = page.getByRole('navigation', { name: '段階' })
 
   // 問題を選んでいないときは目印を出さず (名前に状態の文字が付かず), 選ぶと進みが出ると書く
@@ -886,8 +905,7 @@ test('データの入った問題を開くと, 次の 1 手が段階の next を
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
@@ -927,7 +945,7 @@ test('場所を選んで書き出すと, ダイアログの中のボタンで次
   page.on('pageerror', (error) => errors.push(error.message))
   const projectDir = `${process.cwd()}/e2e/.work/home/chosen-${testInfo.repeatEachIndex}-${testInfo.retry}`
 
-  await page.goto('/api/auth?token=e2e-token')
+  await openStudio(page)
   await openSample(page, '解約の引き止め', 'churn.csv')
   await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
   const id = new URL(page.url()).pathname.split('/').pop()!
@@ -959,8 +977,7 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   page.on('pageerror', (error) => errors.push(error.message))
 
   // 2 つの問題を作る (欄で選ばれるのを待ってから外す)
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const select = page.getByLabel('問題', { exact: true })
   const names = ['URL の需要 A', 'URL の需要 B'].map(
     (name) => `${name} ${testInfo.repeatEachIndex}-${testInfo.retry}`,
@@ -1057,8 +1074,7 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
     void dialog.dismiss()
   })
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
 
   // テスト用の問題を開いて, 作り方を既製のモデルをそのままにし, 出どころと名前と重みを答える (手元のデータは
   // 要らない. 画面の操作で通す)
@@ -1104,7 +1120,7 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
 // 段階の中の見えない要素 (sr-only の欄の名前) がスクロールの枠を抜けて, ページ全体のスクロールと
 // 下の空白を作らない
 test('データの分析の前処理と書き出しの画面でページ全体がスクロールしない', async ({ page }) => {
-  await page.goto('/api/auth?token=e2e-token')
+  await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('余白の確かめ')
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
@@ -1157,8 +1173,7 @@ test('データの分析の前処理と書き出しの画面でページ全体�
 test('チュートリアルの欄を開くと, 段階を移っても同じ章で残る', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
 
   const button = page.getByRole('button', { name: 'チュートリアル', exact: true })
   await button.click()
@@ -1199,8 +1214,7 @@ test('チュートリアルの欄を開くと, 段階を移っても同じ章で
 // 1100px の幅でも, 欄は段階の画面の横に並び, 段階の画面に 600px 以上が残る (960px より狭いときだけ重ねる)
 test('1100px の幅でチュートリアルの欄を開くと, 段階の画面の横に並ぶ', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 })
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   await page.getByRole('button', { name: 'チュートリアル', exact: true }).click()
   const panel = page.getByRole('complementary', { name: /^\d+\. / })
   await expect(panel).toBeVisible()
@@ -1223,8 +1237,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const id = await openSample(page, '解約の引き止め', 'churn.csv')
   // 2 つ目の段を足す (1 つ目の段は「1 段目」になる)
   const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
@@ -1276,8 +1289,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
-  await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await openProblemStage(page)
   const id = await openSample(page, '解約の引き止め', 'churn.csv')
   const base = `/api/problem/problems/${id}`
   const answers: [string, string][] = [

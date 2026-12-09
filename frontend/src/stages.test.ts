@@ -1,4 +1,4 @@
-import { readStage } from './lib/location'
+import { readStage, resolveLocation } from './lib/location'
 import {
   STAGES,
   projectFromSearch,
@@ -40,14 +40,16 @@ describe('段階の選び方', () => {
     expect(stageApiBase('infer')).toBe('/api/infer')
   })
 
-  it('段階に合わない経路は最初の段階の頭に置き換える', () => {
+  it('/ はホームにし, 段階に合わない経路はホームに置き換える', () => {
+    localStorage.setItem('studio-project', '111111111111')
     window.history.replaceState(null, '', '/')
-    expect(readStage()).toBe('problem')
-    expect(window.location.pathname).toBe('/problem')
+    expect(resolveLocation(true)).toMatchObject({ home: true, project: null, replaced: false })
+    expect(window.location.pathname).toBe('/')
 
-    window.history.replaceState(null, '', '/unknown/x')
-    expect(readStage()).toBe('problem')
-    expect(window.location.pathname).toBe('/problem')
+    window.history.replaceState(null, '', '/unknown/x?project=111111111111')
+    expect(resolveLocation(true)).toMatchObject({ home: true, project: null, replaced: true })
+    expect(window.location.pathname + window.location.search).toBe('/')
+    localStorage.clear()
 
     // 段階の中の経路はそのまま
     window.history.replaceState(null, '', '/problem/problems/abc')

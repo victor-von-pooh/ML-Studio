@@ -59,8 +59,9 @@ test('一覧が見え, 1 台を切り離すとそのスマホだけ 401 にな�
   for (const name of ['Pixel 8', 'Galaxy S24', 'fixed'])
     expect((await info(name)).status()).toBe(200)
 
+  // 開くとホーム (`/`) が出る. スマホのボタンはホームの上部のバーにも出る
   await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/)
   const toggle = page.getByRole('button', { name: 'スマホ (3 台)' })
   await toggle.click()
   const region = page.getByRole('region', { name: 'つないでいるスマホ' })
@@ -105,6 +106,9 @@ test('--mobile でない ML-Studio にはスマホのボタンが出ない', asy
   await page.goto(
     `http://127.0.0.1:${Number(process.env.E2E_PORT ?? 8796)}/api/auth?token=e2e-token`,
   )
-  await expect(page.getByRole('navigation', { name: '段階' })).toBeVisible()
+  // ホームの一覧か入口が出るまで待ってから, スマホのボタンが無いことを見る
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^(問題の一覧|ML-Studio へようこそ)$/ }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: /^スマホ/ })).toHaveCount(0)
 })
