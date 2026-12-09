@@ -324,6 +324,26 @@ export const isPartDone = (progress: PartProgress) =>
   })
 
 /**
+ * 段に分けた問題の推論が, 前の段階が済んでいないための前提の不足か (段階の並びと同じく
+ * 未着手と出す). 推論の戻る段階が済んでいないときと, まだ済んでいない段があるときに真.
+ * 全ての段が済んだのに前提が不足なら, ユーザーが直す不足として偽
+ */
+export function isInferWaiting(view: Overview): boolean {
+  const progress = view.progress
+  if (progress?.infer?.state !== 'blocked') return false
+  return (
+    isWaiting(progress, 'infer') || view.partProgress.some((item) => !isPartDone(item.progress))
+  )
+}
+
+/** 前の段階が済んでいないための前提の不足を, 未着手として出すときの短い文 */
+export function waitingSummary(stage: StageKey, item: StageProgress, parted: boolean): string {
+  if (stage === 'infer' && parted) return '全ての段の学習が済むと、段をつないで推論できます。'
+  const back = item.back === null ? '前の段階' : `${labelOf(item.back)}の段階`
+  return `${back}が済むと始められます。`
+}
+
+/**
  * 段の 4 つの段階が全て未着手か (前の段階が済んでいないための前提の不足は, 段階の並びと同じく
  * 未着手とみなす. 読めない段階があれば偽)
  */

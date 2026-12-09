@@ -1,5 +1,6 @@
 import {
   formatTime,
+  isInferWaiting,
   isPartUnstarted,
   jobStateLabel,
   overviewStepOf,
@@ -7,6 +8,7 @@ import {
   toOverview,
   type Overview,
   type PartProgress,
+  waitingSummary,
 } from './overview'
 
 /** 段階の進みの応答の 1 つ */
@@ -287,5 +289,41 @@ describe('始めたばかりの段', () => {
       experiments: [{ part: null, items: [{ job: 'a', name: '傘は5mm以上' }, { job: 'b' }] }],
     })
     expect(view?.experiments?.[0]?.items.map((item) => item.name)).toEqual(['傘は5mm以上', null])
+  })
+})
+
+describe('段に分けた問題の推論の前提の不足', () => {
+  const blocked = mark('blocked', '問題の設定が仕上がっていません。', { back: 'problem' })
+
+  it('まだ済んでいない段があれば, 未着手として出す', () => {
+    const none = mark('none')
+    const waiting = mark('blocked', '', { back: 'problem' })
+    const view = parted(
+      part({ problem: none, data: waiting, model: waiting, train: waiting }),
+      part(),
+      blocked,
+    )
+    expect(isInferWaiting(view)).toBe(true)
+    expect(waitingSummary('infer', view.progress!.infer!, true)).toBe(
+      '全ての段の学習が済むと、段をつないで推論できます。',
+    )
+  })
+
+  it('全ての段が済んだのに前提が不足なら, ユーザーが直す不足として出す', () => {
+    expect(isInferWaiting(parted(part(), part(), blocked))).toBe(false)
+  })
+
+  it('前提が不足でなければ偽', () => {
+    expect(isInferWaiting(parted(part({ train: mark('none') }), part()))).toBe(false)
+  })
+
+  it('段に分けていない段階の未着手の文は, 戻る段階の名前から作る', () => {
+    const view = parted(part(), part())
+    expect(waitingSummary('data', { ...view.progress!.problem!, back: 'problem' }, false)).toBe(
+      '問題の設定の段階が済むと始められます。',
+    )
+    expect(waitingSummary('data', { ...view.progress!.problem!, back: null }, false)).toBe(
+      '前の段階が済むと始められます。',
+    )
   })
 })

@@ -137,7 +137,8 @@ function ProjectSelect({
   const change = (event: ChangeEvent<HTMLSelectElement>) =>
     onSelect(event.target.value === NONE ? null : event.target.value)
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す)
+    <div className="flex min-w-0 items-center gap-2 xl:min-w-32">
       <label htmlFor="studio-project" className={`shrink-0 text-sm ${BAR.muted}`}>
         問題
       </label>
@@ -176,7 +177,7 @@ function PartSelect({
   onSelect: (part: string) => void
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2 xl:shrink-0">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
         段
       </label>
@@ -242,10 +243,11 @@ function StageNav({
   return (
     <nav
       aria-label="段階"
-      className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:w-auto xl:flex-1"
+      className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:w-auto xl:min-w-max xl:flex-1"
     >
-      {/* 狭い画面では折り返して, 5 つの段階を全て見せる */}
-      <ol className="flex flex-wrap items-center gap-1.5 text-[13px]">
+      {/* 狭い画面ではバーの 2 行目で折り返して, 5 つの段階を全て見せる. 広い画面では 1 行に並べ,
+          入りきらない分は問題と段の欄を詰める */}
+      <ol className="flex flex-wrap items-center gap-1.5 text-[13px] xl:flex-nowrap xl:gap-1">
         {STAGES.map((item) => {
           const mark = progress[item.key]
           const isNext = item.key === next
@@ -270,7 +272,7 @@ function StageNav({
                 data-state={mark?.state}
                 data-waiting={waiting ? 'true' : undefined}
                 data-next={isNext ? 'true' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
                 <StageDot stage={item.key} state={shown ?? 'none'} />
                 {item.label}
@@ -517,9 +519,9 @@ export function Shell() {
         段階の画面へ移る
       </a>
       <header
-        className={`flex shrink-0 flex-wrap items-center gap-x-7 gap-y-3 px-4 py-3 sm:px-6 ${BAR.header}`}
+        className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
       >
-        <span className="text-lg font-bold">ML-Studio</span>
+        <span className="shrink-0 text-lg font-bold">ML-Studio</span>
         <ProjectSelect
           items={projects.items}
           error={projects.error}
@@ -563,17 +565,19 @@ export function Shell() {
           onGo={go}
         />
         {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <button
             type="button"
             ref={tutorialButton}
             onClick={() => (tutorialShown ? hideTutorial() : showTutorial())}
             aria-expanded={tutorialShown}
             aria-controls={tutorialShown ? 'tutorial-panel' : undefined}
+            title="チュートリアル"
             className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
           >
             <BookOpen size={16} aria-hidden />
-            チュートリアル
+            {/* 1400px より狭い画面では絵だけにして, 段階の並びを 1 行に収める */}
+            <span className="sr-only min-[1400px]:not-sr-only">チュートリアル</span>
           </button>
           {devices.available && (
             <MobileDevicesButton

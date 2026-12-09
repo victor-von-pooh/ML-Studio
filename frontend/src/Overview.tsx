@@ -7,12 +7,14 @@ import {
   PART_STAGES,
   doneCount,
   formatTime,
+  isInferWaiting,
   isPartDone,
   isPartUnstarted,
   jobStateLabel,
   overviewStepOf,
   partHeadline,
   useOverview,
+  waitingSummary,
   type Experiment,
   type ExperimentGroup,
   type InferResult,
@@ -190,6 +192,7 @@ function StageRow({
   stage,
   item,
   waiting,
+  parted = false,
   part,
   partLabel,
   project,
@@ -199,6 +202,8 @@ function StageRow({
   item: StageProgress | null
   /** 前の段階が済んでいないための前提の不足か (段階の並びと同じく「未着手」と出す) */
   waiting: boolean
+  /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
+  parted?: boolean
   part: string | null
   /** 読み上げのリンクの名前に付ける段の名前 */
   partLabel: string
@@ -225,7 +230,11 @@ function StageRow({
         )}
       </span>
       <span className="min-w-0 flex-[1_1_240px] text-[15px] text-ink-2">
-        {item === null ? UNREADABLE : item.summary || '-'}
+        {item === null
+          ? UNREADABLE
+          : waiting
+            ? waitingSummary(stage, item, parted)
+            : item.summary || '-'}
       </span>
       <OpenLink
         stage={stage}
@@ -382,7 +391,8 @@ function ProgressSection({
           <StageRow
             stage="infer"
             item={progress.infer}
-            waiting={false}
+            waiting={isInferWaiting(view)}
+            parted
             part={null}
             partLabel=""
             project={project}
