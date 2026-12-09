@@ -30,7 +30,13 @@ export interface StageProgress {
 export type ProgressMap = Record<StageKey, StageProgress | null>
 
 /** どの段階も目印を出さない形 */
-const EMPTY: ProgressMap = { problem: null, data: null, model: null, train: null, infer: null }
+export const EMPTY: ProgressMap = {
+  problem: null,
+  data: null,
+  model: null,
+  train: null,
+  infer: null,
+}
 
 /** 段階の鍵か */
 const isStageKey = (value: unknown): value is StageKey =>
@@ -137,7 +143,7 @@ const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> 
 }
 
 /** 理由の 1 行 (段階の短い文. 空なら状態から作る文) */
-const reasonOf = (from: StageKey, progress: StageProgress) =>
+export const reasonOf = (from: StageKey, progress: StageProgress) =>
   progress.summary || (DEFAULT_DETAIL[progress.state]?.(labelOf(from)) ?? '')
 
 /**
@@ -147,7 +153,7 @@ const reasonOf = (from: StageKey, progress: StageProgress) =>
  * @param from - 理由の文を取る段階 (前提が不足で戻るときは前提が不足の段階)
  * @param progress - 理由の文を取る段階の進み
  */
-const fallback = (key: StageKey, from: StageKey, progress: StageProgress): NextStep => ({
+export const fallback = (key: StageKey, from: StageKey, progress: StageProgress): NextStep => ({
   stage: key,
   label: `${labelOf(key)}を開く`,
   detail: reasonOf(from, progress),
@@ -165,7 +171,7 @@ const fallback = (key: StageKey, from: StageKey, progress: StageProgress): NextS
  * @param from - 理由の文を取る段階
  * @param progress - 理由の文を取る段階の進み
  */
-const fromNext = (
+export const fromNext = (
   key: StageKey,
   next: StageNext,
   marked: boolean,

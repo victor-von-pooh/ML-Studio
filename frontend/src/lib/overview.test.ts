@@ -1,0 +1,268 @@
+import {
+  formatTime,
+  jobStateLabel,
+  overviewStepOf,
+  partHeadline,
+  toOverview,
+  type Overview,
+  type PartProgress,
+} from './overview'
+
+/** 段階の進みの応答の 1 つ */
+const mark = (state: string, summary = '', extra: Record<string, unknown> = {}) => ({
+  state,
+  summary,
+  back: null,
+  next: null,
+  ...extra,
+})
+
+const DONE = mark('done', '済みました。')
+
+/** 4 つの段階の進み (省いた段階は済み) */
+const part = (values: Record<string, unknown> = {}) => ({
+  problem: DONE,
+  data: DONE,
+  model: DONE,
+  train: DONE,
+  ...values,
+})
+
+/** 段に分けた問題の応答 */
+function parted(
+  first: Record<string, unknown>,
+  second: Record<string, unknown>,
+  infer: unknown = mark('none', '推論パッケージがありません。'),
+): Overview {
+  const view = toOverview({
+    id: '111111111111',
+    name: '傘',
+    updated_at: null,
+    broken: false,
+    parts: ['1 段目', '傘'],
+    progress: { ...part(), infer },
+    part_progress: [
+      { part: '1 段目', progress: first },
+      { part: '傘', progress: second },
+    ],
+    experiments: [],
+    results: { items: [], more: false },
+  })
+  expect(view).not.toBeNull()
+  return view!
+}
+
+describe('問題のページの応答を読む', () => {
+  it('実験と推論の結果と段ごとの進みを読む', () => {
+    const view = toOverview({
+      id: '111111111111',
+      name: '傘',
+      updated_at: '2026-12-09T08:00:00+09:00',
+      broken: false,
+      parts: ['1 段目', '傘'],
+      progress: { ...part(), infer: mark('done') },
+      part_progress: [{ part: '1 段目', progress: part({ model: null }) }],
+      experiments: [
+        {
+          part: '1 段目',
+          items: [
+            {
+              job: 'a',
+              state: 'completed',
+              started_at: null,
+              model: 'mlp',
+              verdict: { level: 'bad', reason: '下回りました' },
+              path: '/projects/p/runs/x/y/z',
+            },
+          ],
+          more: true,
+          path: '//evil',
+        },
+      ],
+      results: {
+        items: [
+          {
+            id: 'r',
+            created_at: null,
+            part: null,
+            chain: { final: '傘', parts: ['1 段目', '傘'] },
+            brief: { decided: '持っていく', verdict: 'reliable', reason: '', next: '' },
+            experiment_verdict: { level: 'unknown', reason: '判定できません' },
+            path: '/results/r',
+          },
+        ],
+        more: false,
+      },
+    })
+    expect(view?.partProgress[0]?.progress.model).toBeNull()
+    expect(view?.experiments?.[0]?.items[0]?.verdict).toEqual({
+      level: 'bad',
+      reason: '下回りました',
+    })
+    // 段階の外を指す行き先は採らない
+    expect(view?.experiments?.[0]?.path).toBeNull()
+    expect(view?.results?.items[0]).toMatchObject({
+      chained: true,
+      decided: '持っていく',
+      verdict: { level: null, reason: '判定できません' },
+    })
+  })
+
+  it('読めない段階は experiments と results が null', () => {
+    const view = toOverview({ id: '111111111111', name: '', experiments: null, results: null })
+    expect(view).toMatchObject({ name: '111111111111', experiments: null, results: null })
+  })
+
+  it('識別子の無い応答は null', () => {
+    expect(toOverview({ name: 'x' })).toBeNull()
+    expect(toOverview([])).toBeNull()
+  })
+})
+
+describe('問題のページの次にすること', () => {
+  it('段の順に見て, 2 段目の最初の未着手を採る (後ろの古い段階より先)', () => {
+    const view = parted(
+      part(),
+      part({
+        data: mark('none', 'データセットがありません。'),
+        model: mark('stale', '古くなっています。'),
+      }),
+    )
+    expect(overviewStepOf(view, '1 段目')).toMatchObject({
+      stage: 'data',
+      part: '傘',
+      detail: 'データセットがありません。',
+    })
+  })
+
+  it('前提が不足で戻る段階があれば, 同じ段の戻る段階を開く', () => {
+    const view = parted(
+      part({
+        data: mark('done', '', { next: null }),
+        model: mark('blocked', 'データセットが古いです。', {
+          back: 'data',
+        }),
+      }),
+      part(),
+    )
+    const back = view.partProgress[0]!.progress
+    back.data = { ...back.data!, next: { label: '書き出す', detail: '', path: '/x' } }
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'data',
+      part: '1 段目',
+      label: '書き出す',
+      path: '/x',
+      detail: 'データセットが古いです。',
+    })
+  })
+
+  it('前の組が動いていれば, その段階が動いていると出す', () => {
+    const view = parted(part({ train: mark('running', '3 / 10') }), part({ data: mark('none') }))
+    expect(overviewStepOf(view, '1 段目')).toMatchObject({
+      stage: 'train',
+      part: '1 段目',
+      detail: '学習・評価が動いています。3 / 10',
+    })
+  })
+
+  it('全ての段が済めば推論の段階を, 開いている段のまま開く', () => {
+    const view = parted(part(), part())
+    expect(overviewStepOf(view, '傘')).toMatchObject({ stage: 'infer', part: '傘' })
+  })
+
+  it('推論の段階が問題の設定に戻るときは 1 段目で開く', () => {
+    const view = parted(part(), part(), mark('blocked', '答えがありません。', { back: 'problem' }))
+    expect(overviewStepOf(view, '傘')).toMatchObject({ stage: 'problem', part: '1 段目' })
+  })
+
+  it('全て済みなら後ろから next を探し, 無ければ全て済んだと出す', () => {
+    const next = { label: '結論を見る', detail: '', path: '/results/r' }
+    expect(overviewStepOf(parted(part(), part(), mark('done', '', { next })), '傘')).toMatchObject({
+      stage: 'infer',
+      label: '結論を見る',
+      marked: false,
+    })
+    expect(overviewStepOf(parted(part(), part(), mark('done')), '傘')).toMatchObject({
+      stage: null,
+      detail: '全ての段階が済みました。',
+    })
+  })
+
+  it('採る組より前に読めない組があれば決めない', () => {
+    const view = parted(part({ model: null }), part({ data: mark('none') }))
+    expect(overviewStepOf(view, '1 段目')).toBeNull()
+  })
+
+  it('段が 1 つの問題は段を持たない', () => {
+    const view = toOverview({
+      id: '111111111111',
+      parts: [],
+      progress: { ...part({ data: mark('none', 'まだです。') }), infer: mark('none') },
+      part_progress: [],
+    })!
+    expect(overviewStepOf(view, null)).toMatchObject({ stage: 'data', part: null })
+  })
+})
+
+describe('段のカードの頭の文', () => {
+  const map = (values: Record<string, unknown>) =>
+    parted(part(values), part()).partProgress[0]!.progress as PartProgress
+
+  it('4 つとも未着手なら, まだ始めていない', () => {
+    const none = mark('none', '書き出していません。')
+    expect(partHeadline(map({ problem: none, data: none, model: none, train: none }))).toBe(
+      'まだ始めていません。',
+    )
+  })
+
+  it('一番先の未着手, 古い, 前提が不足の段階の短い文を出す', () => {
+    expect(partHeadline(map({ data: mark('stale', '問題の答えが変わりました。') }))).toBe(
+      '問題の答えが変わりました。',
+    )
+    // 短い文が無ければ状態から作る
+    expect(partHeadline(map({ model: mark('none') }))).toBe(
+      'モデルの作成・選定の段階はまだ始めていません。',
+    )
+  })
+
+  it('前に動いている段階があれば, 動いていると出す', () => {
+    expect(partHeadline(map({ data: mark('running'), model: mark('none') }))).toBe(
+      'データの分析が動いています。',
+    )
+  })
+
+  it('全て済みなら学習まで済んだと出し, 読めない段階が先にあれば決めない', () => {
+    expect(partHeadline(map({}))).toBe('学習まで済みました。')
+    expect(partHeadline(map({ data: null, model: mark('none') }))).toBeNull()
+    expect(partHeadline(map({ train: null }))).toBeNull()
+  })
+})
+
+describe('時刻とジョブの状態の語', () => {
+  it('時刻は YYYY-MM-DD HH:MM で, 無ければ「-」', () => {
+    expect(formatTime(null)).toBe('-')
+    expect(formatTime('読めない')).toBe('読めない')
+    expect(formatTime(new Date(2026, 11, 9, 8, 5).toISOString())).toBe('2026-12-09 08:05')
+  })
+
+  it('知らない状態は「未完了」', () => {
+    expect(jobStateLabel('completed')).toBe('完了')
+    expect(jobStateLabel('finishing')).toBe('終了処理中')
+    expect(jobStateLabel('queued')).toBe('未完了')
+  })
+})
+
+describe('段のカードの頭の文 (前提の不足)', () => {
+  it('前の段階が済んでいないための前提の不足だけなら, まだ始めていない', () => {
+    const view = parted(
+      part({
+        problem: mark('none', '書き出していません。'),
+        data: mark('blocked', 'データがありません。', { back: 'problem' }),
+        model: mark('blocked', '', { back: 'problem' }),
+        train: mark('blocked', '', { back: 'problem' }),
+      }),
+      part(),
+    )
+    expect(partHeadline(view.partProgress[0]!.progress)).toBe('まだ始めていません。')
+  })
+})

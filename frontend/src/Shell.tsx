@@ -20,14 +20,23 @@ import {
   useProgress,
   type NextStep,
   type ProgressMap,
-  type ProgressState,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
-import { STAGES, stageApiBase, stageBase, stageUrl, type StageKey } from './stages'
+import { OverviewPage } from './Overview'
+import { StageDot } from './StageDot'
+import {
+  FIRST_STAGE,
+  STAGES,
+  overviewUrl,
+  stageApiBase,
+  stageBase,
+  stageUrl,
+  type StageKey,
+} from './stages'
 import { CHAPTERS } from './tutorial/chapters'
 import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
 import { TutorialPanel } from './tutorial/TutorialPanel'
@@ -207,38 +216,7 @@ const BAR = {
     'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] text-[var(--primary-text,#ffffff)] dark:border-[var(--primary-border,#2ea043)] dark:bg-[var(--primary-bg,#238636)]',
 } as const
 
-/**
- * 段階の目印の点の形. 色の差が見えなくても状態を見分けられるよう, 状態ごとに形を変える
- * (済みは塗った丸, 実行中は回る輪, 古いは半分だけ塗った丸, 前提が不足は「!」の入った四角, 不要は破線の丸,
- * 未着手は枠だけの丸). 状態はリンクの名前の文字でも伝える
- */
-const DOT: Record<ProgressState, string> = {
-  done: 'size-2.5 rounded-full bg-[#4ac26b]',
-  running:
-    'size-2.5 rounded-full border-2 border-[#54aeff] border-t-transparent animate-spin motion-reduce:animate-none',
-  stale:
-    'size-2.5 rounded-full border-2 border-[#d4a72c] bg-[linear-gradient(90deg,#d4a72c_50%,transparent_50%)]',
-  blocked:
-    'flex size-3 items-center justify-center rounded-[3px] bg-[#ff8182] text-[9px] leading-none font-bold text-[#1f2328]',
-  skip: 'size-2.5 rounded-full border-2 border-dashed border-[#8c959f]',
-  none: 'size-2.5 rounded-full border-2 border-[#8c959f]',
-}
-
-/** 段階の目印の点 (読み上げから外す. 状態はリンクの名前の文字で読む) */
-function StageDot({ stage, state }: { stage: StageKey; state: ProgressState }) {
-  return (
-    <span
-      aria-hidden
-      data-testid={`stage-dot-${stage}`}
-      data-dot={state}
-      className={`box-border shrink-0 ${DOT[state]}`}
-    >
-      {state === 'blocked' ? '!' : null}
-    </span>
-  )
-}
-
-/** 段階の並び */
+/** 段階の並び (`stage` は今の段階. 問題のページでは null) */
 function StageNav({
   stage,
   project,
@@ -247,7 +225,7 @@ function StageNav({
   hasProject,
   onGo,
 }: {
-  stage: StageKey
+  stage: StageKey | null
   project: string | null
   progress: ProgressMap
   next: StageKey | null
@@ -401,7 +379,7 @@ function NextStepBar({
  * その下に経路の頭で選んだ段階のルートの部品を置く
  */
 export function Shell() {
-  const [location, go, changeProject] = useStageLocation()
+  const [location, go, changeProject, openOverview] = useStageLocation()
   const projects = useProjects()
   const [project, selectProject, acceptProject] = useSelectedProject(
     projects,
@@ -439,7 +417,7 @@ export function Shell() {
       : null
   const [progress, reloadProgress] = useProgress(
     listed ? project : null,
-    location.stage,
+    location.overview ? 'overview' : location.stage,
     listed ? part : null,
   )
   const next = nextStageOf(progress)
@@ -487,7 +465,9 @@ export function Shell() {
     place === null ||
     (project === null
       ? location.stage === 'problem'
-      : location.stage === place.stage && (placePart === null || part === placePart))
+      : !location.overview &&
+        location.stage === place.stage &&
+        (placePart === null || part === placePart))
   const placeText =
     place === null || atPlace
       ? null
@@ -515,6 +495,19 @@ export function Shell() {
     event.preventDefault()
     showTutorial(1)
   }
+  // 問題のページから段と段階を開く. 段は上部のバーの段の欄の状態を替えてから開く
+  // (段を URL に持つまでの間. docs/DESIGN.md 12 の節の「作る順の決まり」)
+  // 問題のページで問題の欄を「-」にしたときは, 問題を選ぶ所のある最初の段階へ移す
+  // (問題のページは問題が無いと出せないため. ホームができるまでの間)
+  const leaveOverview = location.overview && project === null
+  useEffect(() => {
+    if (leaveOverview) go(FIRST_STAGE)
+  }, [leaveOverview, go])
+  const openFromOverview = (key: StageKey, path: string | null, name: string | null) => {
+    if (project !== null && name !== null && parts.includes(name))
+      choosePart({ project, part: name })
+    go(key, path)
+  }
   return (
     <div className="flex h-full flex-col">
       <a
@@ -540,8 +533,29 @@ export function Shell() {
             onSelect={(name) => choosePart({ project, part: name })}
           />
         )}
+        {project !== null && (
+          <a
+            href={overviewUrl(project)}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return
+              event.preventDefault()
+              openOverview()
+            }}
+            aria-current={location.overview ? 'page' : undefined}
+            className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
+          >
+            問題のページ
+          </a>
+        )}
         <StageNav
-          stage={location.stage}
+          stage={location.overview ? null : location.stage}
           project={project}
           progress={progress}
           next={next}
@@ -588,7 +602,8 @@ export function Shell() {
       <div className="relative flex min-h-0 flex-1">
         {/* 重ねている間は, 後ろの次にすることのバーと段階の画面を操作と読み上げから外す (inert) */}
         <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
-          {step && (
+          {/* 問題のページでは次にすることをページの中に出すので, バーを出さない */}
+          {step && !location.overview && (
             <NextStepBar
               step={step}
               stage={location.stage}
@@ -605,25 +620,38 @@ export function Shell() {
             onClickCapture={openTutorialLink}
             className="relative min-h-0 flex-1 overflow-clip outline-none"
           >
-            {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
-                (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
-            <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
-              <Suspense fallback={<StageLoading />}>
-                <StageApp
-                  basename={stageBase(location.stage)}
-                  apiBase={stageApiBase(location.stage)}
-                  problemApiBase={stageApiBase('problem')}
+            {location.overview ? (
+              project !== null && (
+                <OverviewPage
+                  key={location.key}
                   project={project}
-                  part={part}
-                  onProjectChange={acceptProject}
-                  onProjectsChange={projects.reload}
-                  onProgressChange={reloadProgress}
-                  onStageChange={goStage}
-                  nextStage={nextStage}
-                  embedded
+                  openPart={part}
+                  onOpen={openFromOverview}
                 />
-              </Suspense>
-            </StageBoundary>
+              )
+            ) : (
+              <>
+                {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
+                    (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
+                <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
+                  <Suspense fallback={<StageLoading />}>
+                    <StageApp
+                      basename={stageBase(location.stage)}
+                      apiBase={stageApiBase(location.stage)}
+                      problemApiBase={stageApiBase('problem')}
+                      project={project}
+                      part={part}
+                      onProjectChange={acceptProject}
+                      onProjectsChange={projects.reload}
+                      onProgressChange={reloadProgress}
+                      onStageChange={goStage}
+                      nextStage={nextStage}
+                      embedded
+                    />
+                  </Suspense>
+                </StageBoundary>
+              </>
+            )}
           </div>
         </div>
         {tutorial.open && (
