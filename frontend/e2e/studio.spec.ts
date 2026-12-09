@@ -917,22 +917,25 @@ test('データの入った問題を開くと, 次の 1 手が段階の next を
     .click()
   await expect(page.getByText('80 行、6 列')).toBeVisible({ timeout: 20_000 })
 
-  // 次にすることは問題の設定の段階の next. 問題の画面にいるので文で出る
+  // 次にすることは問題の設定の段階の next. 行き先は書き出すダイアログを開く問題の画面 (検索の
+  // 引数 export) なので, 問題の画面にいてもボタンで出る
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、書き出して次の段階へ')
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  const go = bar.getByRole('link', { name: '書き出す', exact: true })
+  await expect(go).toHaveAttribute('href', `/problem/problems/${id}?export=0&project=${id}`)
 
-  // 別の段階からはボタンで問題の画面へ戻る
+  // 別の段階からもボタンで問題の画面へ戻り, 書き出すダイアログが開く
   await page
     .getByRole('navigation', { name: '段階' })
     .getByRole('link', { name: /^データの分析/ })
     .click()
   await expect(page).toHaveURL(/\/data(\?.*)?$/)
-  const go = bar.getByRole('link', { name: '書き出して次の段階へ' })
-  await expect(go).toHaveAttribute('href', `/problem/problems/${id}?project=${id}`)
   await go.click()
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await expect(exporting).toBeVisible()
+  // 開いたら引数 export は外れる (読み込み直しで開き直さないため)
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?project=${id}$`))
-  await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(exporting).toBeHidden()
   expect(errors).toEqual([])
 })
 
@@ -1092,6 +1095,8 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
     .fill('resnet18')
+  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る
+  await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }).blur()
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') })
     .fill('IMAGENET1K_V1')
@@ -1269,14 +1274,16 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(next).toContainText('問題の設定')
   await next.getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`^[^?]*/problem[/?]`))
-  await expect(page.getByLabel('段', { exact: true })).toHaveValue('1 段目')
+  // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  await expect(part).toHaveValue('1 段目')
 
   // 2 段目の行のリンクは, 段の欄を 2 段目に替えてからデータの分析の段階を開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   await second.getByText('4 つの段階を見る').click()
   await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
-  await expect(page.getByLabel('段', { exact: true })).toHaveValue('引き止め方')
+  await expect(part).toHaveValue('引き止め方')
 
   expect(errors).toEqual([])
 })
@@ -1319,7 +1326,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   // バーは推論でなく 2 段目の問題の設定を出す. 段の名前は文の上に小さく出す
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar.getByTestId('next-step-part')).toHaveText('「引き止め方」の段', STAGE_SHOWN)
-  await expect(bar.getByTestId('next-step-there')).toHaveText('問題の設定の段階で、データを選ぶ')
+  await expect(bar.getByTestId('next-step-there')).toHaveText('問題の設定の段階で、問いに答える')
   const detail = await bar.getByTestId('next-step-detail').innerText()
 
   // 問題のページの次にすることも同じ段と段階を指す
@@ -1333,13 +1340,13 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   // ボタンを押すと, 段の欄を触らずに 2 段目に替わり, 問題の設定の段階の行き先が開く
   await bar
     .getByRole('link', {
-      name: '「引き止め方」の段で、問題の設定の段階を開いて、データを選ぶ',
+      name: '「引き止め方」の段で、問題の設定の段階を開いて、問いに答える',
     })
     .click()
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))
   await expect(part).toHaveValue('引き止め方')
   // 行き先に着いたので, ボタンの代わりに「この画面で、」と出す
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、データを選ぶ')
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、問いに答える')
   await expect(bar.getByRole('link')).toHaveCount(0)
 
   // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)

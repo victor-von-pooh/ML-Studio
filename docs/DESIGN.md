@@ -345,8 +345,8 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 
 | ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `3d0fe20` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
-| ML-EDA | `17fe274` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
+| ML-Quest | `4b6877e` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-EDA | `b5fdfb2` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Provide (git の依存. ML-Inference を通しても), ML-Pathfinder (ML-Quest を通して) |
 | ML-ModelControl | `9970c7d` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference を通しても) |
 
 - ML-Studio の木の中の同じライブラリの submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock のバージョンが, 全てこの表のバージョンであることを, CI で `scripts/check_versions.py` が表を読んで確かめる (アプリの submodule を上げ忘れると, ML-Studio の 1 つの環境のどのバージョンで動いているかが分からなくなるため)
@@ -587,7 +587,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 | `StatTile` | `label`, `value`, `hint?` | 見出しが無い | 長い `label` と `hint` は切り, 全文を `title` に出す |
 | `Tabs` | `items` (`id`, `label`, `count?`), `value`, `onChange`, `idBase`, `label` | `tablist` (名前は `label`) と `tab`. 中身の要素に `common-utils` の `tabPanelProps(idBase, value)` を付けて `tabpanel` にし, 選んだタブを名前にする | 左右の矢印と Home, End で移る. 選んだタブだけを Tab の順に入れる |
 | `PageHeader` | `title`, `subtitle?`, `actions?`, `breadcrumb?` | 見出しは `h1` (1 つの画面に 1 つ). `breadcrumb` は名前「パンくず」の `nav` | 下の「見出し」 |
-| `Dialog` | `title`, `onClose`, `children`, `busy?` (既定 false), `initialFocus?` (開いたときに focus を置く要素の ref) | ブラウザの `dialog` を `showModal` で開く. 名前は見出し (`h2`) の `title` | 下の「ダイアログ」 |
+| `Dialog` | `title`, `onClose`, `children`, `busy?` (既定 false), `initialFocus?` (開いたときに focus を置く要素の ref), `wide?` (既定 false) | ブラウザの `dialog` を `showModal` で開く. 名前は見出し (`h2`) の `title`. `wide` は横に長い表 (CSV の行を並べる「読み方を決める」など) を見せるときに枠を広げる | 下の「ダイアログ」 |
 | `errorText` (`common-utils`) | `status`, `statusText`, `body` (応答の本文を JSON として読んだもの. 読めなければ undefined) | — | 下の「エラーの出し方」 |
 | `describedBy` (`common-utils`) | 結ぶ要素の `id` の並び (出ていない要素は undefined, null, false, 空の文) | — | 空 (空白だけを含む) でない `id` を空白でつないで欄の `aria-describedby` の値にし, 1 つも無ければ undefined を返す (説明, 欄の下のエラー, `ErrorBox` を出ているものだけ結ぶため) |
 
@@ -599,7 +599,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 
 - API のエラー (要求が通らなかった理由) は `ErrorBox` で出す. API を呼ぶ所は, 応答が ok でないときに `errorText(status, statusText, body)` で文を作り, その文を `Error` の文にして投げる. `ErrorBox` がその文を出す. エラーが 1 つの欄に関わるときは `ErrorBox` に `id` と `live={false}` を渡し, 欄の `aria-describedby` で結ぶ
 - 入力の確認の短いエラー (欄の値が正しくない, 空など. 要求を送る前に画面で分かるもの) は, 欄の下に `FieldError` で出し, 欄に `aria-invalid` と `aria-describedby={describedBy(...)}` (説明と合わせる) を付けて結ぶ (欄ごとの短い文を `ErrorBox` の枠で囲むと, エラーが並んだときに欄より目立つため. `FieldError` が役割が無いのは, 欄に focus したときに読まれれば足り, 打つたびに読み上げると邪魔になるため)
-- `detail` が文ならそのまま出す. ただし FastAPI の既定の 404 (`detail` が英語の `Not Found`) は「API の経路が見つかりません (404)」と出す (段階の API は見つからないものを日本語の文で返すので, 既定の英語の文は経路の呼び間違いのときだけのため). 見つからない (404) の文は API が「<もの> <識別子> が見つかりません」の形で返し, 画面は足さない (何が見つからないかを API が一番よく知るため). <識別子> はものの識別子か, 識別子が無いものでは場所 (「フォルダ <場所> が見つかりません」など) にする. 画面の中の知らない経路は下の「見出し」の形で出す
+- `detail` が文ならそのまま出す. ただし FastAPI の既定の 404 (`detail` が英語の `Not Found`) は「API のエンドポイントが見つかりません (404)」と出す (段階の API は見つからないものを日本語の文で返すので, 既定の英語の文はエンドポイントの呼び間違いのときだけのため). 見つからない (404) の文は API が「<もの> <識別子> が見つかりません」の形で返し, 画面は足さない (何が見つからないかを API が一番よく知るため). <識別子> はものの識別子か, 識別子が無いものでは場所 (「フォルダ <場所> が見つかりません」など) にする. 画面の中の知らない経路は下の「見出し」の形で出す
 - `detail` が入力の検証のエラーの配列 (422) なら, 1 件ずつ「欄: 理由」の行にして改行でつなぐ. 欄は `loc` の先頭が値の場所の目印 (`body`, `query`, `path`, `header`, `cookie`) ならそれだけを除き, 残りを `.` でつなぐ (どの欄を直すかが読めるように. 先頭だけを見るのは `path` という名前の欄を消さないため. 生の JSON は出さない). 行が 1 つもできない (`detail` が空の配列など) ときは「状態の番号 状態の文」を出す
 - `detail` が画面の文 `message` がある形 (保存の 409 など) なら `message` を出す. 段階は `detail` の残りを別に読んで, 直す場所の一覧などを足して出してよい
 - 本文が JSON でないか `detail` を持たなければ「状態の番号 状態の文」を出す
