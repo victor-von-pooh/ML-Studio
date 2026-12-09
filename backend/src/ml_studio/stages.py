@@ -23,15 +23,19 @@ LOGGER = logging.getLogger(__name__)
 # 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
-# 実験の名前の字数の上限 (ディレクトリ名の上限と同じ)
-MAX_RUN_NAME_CHARS = 255
+# 実験の名前の長さの上限 (UTF-8 のバイト数. 学習の側は名前をディレクトリの
+# 名前に使い, ディレクトリの名前の上限が 255 バイトのため)
+MAX_RUN_NAME_BYTES = 255
 
 # 経路に入れた実験の名前の形. 名前はユーザーが付ける (日本語や空白も入る) ので,
-# 全てを %XX に符号化して入れる. 符号化した後は英数字と _.~- と %XX だけで,
-# 区切りの / と, 経路の外へ出る . と .. は通さない
+# 英数字と _.~- 以外の文字を %XX に符号化して入れる.
+# 符号化した後の文字は英数字と _.~- と %XX だけにする. 区切りの / は通さず,
+# 名前が . か .. のときも通さない. 符号化した形の / と \ と NUL (%2F, %5C,
+# %00) と, 符号化した . だけの名前 (%2E%2E など) も通さない. 1 バイトが
+# 1 文字か 1 つの %XX になるので, 繰り返しの上限はバイト数の上限と同じ
 RUN_NAME_PIECE = (
-    r"(?!\.\.?/)(?:[A-Za-z0-9_.~-]|%[0-9A-F]{2})"
-    rf"{{1,{MAX_RUN_NAME_CHARS * 9}}}"
+    r"(?!(?:\.|%2E){1,2}/)(?![^/]*%(?:2F|5C|00))"
+    rf"(?:[A-Za-z0-9_.~-]|%[0-9A-F]{{2}}){{1,{MAX_RUN_NAME_BYTES}}}"
 )
 
 # 結果の job の形. 学習・評価の段階がジョブに付ける識別子と同じ 12 桁の
@@ -349,9 +353,9 @@ def is_run_name(value: Any) -> bool:
     """
     実験の名前として経路に入れてよいかを調べる関数
 
-    学習の側 (ML-Found の check_experiment_name) が許す名前に合わせる.
-    区切りの / と \\, 経路の外を指す . と .., 制御文字は通さない
-    (全角の空白は通す)
+    学習の側 (ML-Found の check_experiment_name) が断る名前 (空, . と ..,
+    / か \\ を含む名前) に加えて, 制御文字とサロゲートを含む名前と,
+    UTF-8 で 255 バイトを超える名前も断る (全角の空白と絵文字は通す)
 
     Parameters
     ----------
@@ -365,11 +369,11 @@ def is_run_name(value: Any) -> bool:
     """
     valid = (
         isinstance(value, str)
-        and 0 < len(value) <= MAX_RUN_NAME_CHARS
-        and value not in (".", "..")
+        and value not in ("", ".", "..")
         and "/" not in value
         and "\\" not in value
-        and not any(unicodedata.category(c).startswith("C") for c in value)
+        and not any(unicodedata.category(c) in ("Cc", "Cs") for c in value)
+        and len(value.encode("utf-8")) <= MAX_RUN_NAME_BYTES
     )
 
     return valid
@@ -379,9 +383,9 @@ def run_api_path(project: Any, run_id: Any) -> Optional[str]:
     """
     学習・評価の段階の, 実験の経路を作る関数
 
-    実験の名前は %XX に符号化して入れる (日本語の名前も通し, 名前の中の
-    ? や # で経路の意味を変えないため). 段階の API の経路と, 画面の行き先
-    の両方に使う
+    実験の名前は, 英数字と _.~- 以外の文字を %XX に符号化して入れる
+    (日本語の名前も通し, 名前の中の ? や # で経路の意味を変えないため).
+    段階の API の経路と, 画面の行き先の両方に使う
 
     Parameters
     ----------

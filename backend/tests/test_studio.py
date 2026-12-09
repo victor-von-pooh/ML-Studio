@@ -825,9 +825,25 @@ def test_run_name_in_path() -> None:
     assert run_api_path("p", "a b?c#d%/2026-12-09/08-40-42") == (
         "/projects/p/runs/a%20b%3Fc%23d%25/2026-12-09/08-40-42"
     )
+    # 全角の空白と, ZWJ でつないだ絵文字は通す
     assert is_run_name("傘　5mm")
-    # 経路の外を指す名前, 区切り, 制御文字, 空, 長すぎる名前は通さない
-    for name in ("", ".", "..", "a\\b", "a\nb", "x" * 256):
+    assert is_run_name("\U0001f468\u200d\U0001f469\u200d\U0001f467")
+    # 255 バイトまでは通す (日本語は 1 文字 3 バイト)
+    assert is_run_name("あ" * 85)
+    assert is_run_name("x" * 255)
+    # 経路の外を指す名前, 区切り, 制御文字, サロゲート, 空, 長すぎる名前は通さない
+    for name in (
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\\b",
+        "a\nb",
+        "a\x00b",
+        "a\ud800",
+        "x" * 256,
+        "あ" * 86,
+    ):
         assert not is_run_name(name)
     for run_id in (
         "../2026-12-09/08-40-42",
@@ -838,7 +854,8 @@ def test_run_name_in_path() -> None:
     ):
         assert run_api_path("p", run_id) is None
     assert run_api_path("../p", "a/2026-12-09/08-40-42") is None
-    # 符号化した経路は, 段階を呼んでよい経路の表に合う. 生の名前と . は合わない
+    # 符号化した経路は, 段階を呼んでよい経路の表に合う. 符号化していない
+    # 名前 (傘, a?b など) と . や .. は合わない
     results = [
         pattern
         for stage, verb, pattern in ALLOWED_CALLS
@@ -846,9 +863,27 @@ def test_run_name_in_path() -> None:
     ][0]
     path = run_api_path("p", "傘は5mm以上/2026-12-09/08-40-42")
     assert results.fullmatch(f"{path}/results") is not None
-    for name in ("傘", "..", ".", "a/b", "a?b"):
+    longest = run_api_path("p", f"{'あ' * 85}/2026-12-09/08-40-42")
+    assert results.fullmatch(f"{longest}/results") is not None
+    # 符号化した形の /, \, NUL, . だけの名前と, 小文字の %xx も合わない
+    for name in (
+        "傘",
+        "..",
+        ".",
+        "a/b",
+        "a?b",
+        "a%2Fb",
+        "%2F",
+        "a%5Cb",
+        "a%00b",
+        "%2E%2E",
+        "%2E",
+        ".%2E",
+        "%e5",
+        "x" * 256,
+    ):
         raw = f"/projects/p/runs/{name}/2026-12-09/08-40-42/results"
-        assert results.fullmatch(raw) is None
+        assert results.fullmatch(raw) is None, name
 
 
 def test_problem_japanese_run_name() -> None:
@@ -876,9 +911,12 @@ def test_problem_japanese_run_name() -> None:
     studio = Studio(state)
     page = studio.get(f"/problems/{PROBLEM}").json()
     items = {item["job"]: item for item in page["experiments"][0]["items"]}
-    # 符号化した経路で呼び, 段階は名前を戻して判定を返す
+    # 符号化した経路で呼び, 段階は元の名前で受け取り, 判定を返す
     assert items["job-ja"]["verdict"]["level"] == "bad"
-    assert items["job-ja"]["path"] == run_api_path("proj-1", run_id)
+    assert items["job-ja"]["path"] == (
+        "/projects/proj-1/runs/%E5%82%98%E3%81%AF5mm%E4%BB%A5%E4%B8%8A"
+        "/2026-12-09/08-40-42"
+    )
     assert (
         "train",
         "GET",

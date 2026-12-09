@@ -742,7 +742,8 @@ def test_curve() -> None:
         setup.calls
     )
 
-    # 日本語の名前の実験も, 名前を符号化して呼び, 段階は名前を戻して推移を返す
+    # 日本語の名前の実験も, 名前を符号化して呼び, 段階は元の名前で受け取り,
+    # 推移を返す
     state = make_state()
     state["jobs"][0]["run_id"] = "傘は5mm以上/2026-11-01/10-00-00"
     setup = Setup(state)
