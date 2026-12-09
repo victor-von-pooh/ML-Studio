@@ -331,9 +331,12 @@ export const isPartDone = (progress: PartProgress) =>
 export function isInferWaiting(view: Overview): boolean {
   const progress = view.progress
   if (progress?.infer?.state !== 'blocked') return false
-  return (
-    isWaiting(progress, 'infer') || view.partProgress.some((item) => !isPartDone(item.progress))
-  )
+  // 段の並び (`parts`) を基準に見る. 段ごとの進みが足りない応答では, 足りない段を済んでいない段とみなす
+  const allDone = view.parts.every((part) => {
+    const item = view.partProgress.find((row) => row.part === part)
+    return item !== undefined && isPartDone(item.progress)
+  })
+  return isWaiting(progress, 'infer') || !allDone
 }
 
 /** 前の段階が済んでいないための前提の不足を, 未着手として出すときの短い文 */

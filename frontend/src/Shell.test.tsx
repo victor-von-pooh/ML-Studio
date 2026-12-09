@@ -1756,7 +1756,7 @@ describe('問題のページ', () => {
     // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 段の欄を替えてから段階の中の
     // 行き先を開く
     const button = within(next).getByRole('link', {
-      name: '「傘が要るか」の段のデータの分析を開いて、データセットを書き出す',
+      name: '「傘が要るか」の段で、データの分析の段階を開いて、データセットを書き出す',
     })
     expect(button).toHaveTextContent('データセットを書き出す')
     fireEvent.click(button)
@@ -1799,6 +1799,7 @@ describe('問題のページ', () => {
 
   it('問題の欄を「-」にすると最初の段階へ移り, 履歴は 1 つだけ増える', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.reply = { status: 200, body: { ...partedOverview(), parts: [], part_progress: [] } }
     window.history.replaceState(null, '', '/overview?project=111111111111')
     render(<Shell />)
     const before = window.history.length
@@ -1809,6 +1810,13 @@ describe('問題のページ', () => {
     expect(window.location.pathname + window.location.search).toBe('/problem')
     // 問題を外した問題のページの履歴は置き換えるので, 戻ると問題のページに戻る
     expect(window.history.length).toBe(before + 1)
+    window.history.back()
+    await waitFor(() =>
+      expect(window.location.pathname + window.location.search).toBe(
+        '/overview?project=111111111111',
+      ),
+    )
+    expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
   })
 
   it('段階の進みが読めないときも, 進み具合の欄に読めなかったことと再読み込みを出す', async () => {

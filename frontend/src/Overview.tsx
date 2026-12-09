@@ -133,11 +133,12 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
 }
 
 /**
- * 段の名前を付ける前の, 行き先のリンクの読み上げの名前 (「<段階>を開いて、<操作>」. 段階を
- * 開くだけの文はそのまま)
+ * 段の段階を開くリンクの読み上げの名前 (「「<段>」の段で、<段階>の段階を開いて、<操作>」. 段階を
+ * 開くだけの文は「「<段>」の段で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
  */
-function buttonName(stage: StageKey, step: { label: string; opens: boolean }) {
-  return step.opens ? step.label : `${labelOf(stage)}を開いて、${step.label}`
+function buttonName(part: string, stage: StageKey, step: { label: string; opens: boolean }) {
+  const action = step.opens ? step.label : `${labelOf(stage)}の段階を開いて、${step.label}`
+  return `「${part}」の段で、${action}`
 }
 
 /**
@@ -195,7 +196,7 @@ function NextStepBox({
           part={step.part}
           project={project}
           onOpen={onOpen}
-          label={part === null ? undefined : `「${part}」の段の${buttonName(step.stage, step)}`}
+          label={part === null ? undefined : buttonName(part, step.stage, step)}
           className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {step.label}
@@ -262,9 +263,9 @@ function StageRow({
         onOpen={onOpen}
         label={
           next
-            ? partLabel
-              ? `${partLabel}${buttonName(stage, { label: next.label, opens: false })}`
-              : undefined
+            ? part === null
+              ? undefined
+              : buttonName(part, stage, { label: next.label, opens: false })
             : `${partLabel}${name}を開く`
         }
         className={`shrink-0 text-[15px] ${LINK}`}
@@ -323,9 +324,9 @@ function PartCard({
       {done ? (
         <details className="mt-1">
           <summary className="cursor-pointer text-[15px] font-medium text-good-text">
-            {/* 不要の段階があると「全て済み」が合わないので, そのときは段階の数だけを出す */}
+            {/* 不要の段階があると「全て済み」が合わないので, 不要な段階を含むと書く */}
             {PART_STAGES.some((stage) => progress[stage]?.state === 'skip')
-              ? `学習まで済みました (${PART_STAGES.length} つの段階)`
+              ? '学習まで済みました (不要な段階を含む)'
               : `学習まで済みました (${PART_STAGES.length} つの段階が全て済み)`}
           </summary>
           {rows}

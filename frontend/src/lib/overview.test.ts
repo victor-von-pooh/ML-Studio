@@ -313,6 +313,12 @@ describe('段に分けた問題の推論の前提の不足', () => {
     expect(isInferWaiting(parted(part(), part(), blocked))).toBe(false)
   })
 
+  it('段の並びにある段の進みが応答に足りなければ, 全ての段が済んだとみなさない', () => {
+    const view = parted(part(), part(), blocked)
+    const short = { ...view, partProgress: view.partProgress.slice(0, 1) }
+    expect(isInferWaiting(short)).toBe(true)
+  })
+
   it('前提が不足でなければ偽', () => {
     expect(isInferWaiting(parted(part({ train: mark('none') }), part()))).toBe(false)
   })
