@@ -19,7 +19,13 @@ from test_mobile_read import (
     make_state,
 )
 
-from ml_studio.stages import ALLOWED_CALLS, MAX_CONCURRENT, STAGE_NAMES
+from ml_studio.stages import (
+    ALLOWED_CALLS,
+    MAX_CONCURRENT,
+    STAGE_NAMES,
+    is_run_name,
+    run_api_path,
+)
 from ml_studio.studio import (
     MAX_EXPERIMENTS,
     MAX_OVERVIEW_RESULTS,
@@ -796,3 +802,89 @@ def test_request_deadline(path: str) -> None:
     if path != "/problems":
         assert body["results"] is None
         assert body["experiments"] is not None
+
+
+def test_run_name_in_path() -> None:
+    """
+    実験の名前を %XX に符号化して経路に入れ, 経路の外を指す名前と区切りを
+    含む名前は通さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 日本語, 全角の空白, ? と # も符号化して通す
+    assert run_api_path("proj-1", "傘は5mm以上/2026-12-09/08-40-42") == (
+        "/projects/proj-1/runs/%E5%82%98%E3%81%AF5mm%E4%BB%A5%E4%B8%8A"
+        "/2026-12-09/08-40-42"
+    )
+    assert run_api_path("p", "a b?c#d%/2026-12-09/08-40-42") == (
+        "/projects/p/runs/a%20b%3Fc%23d%25/2026-12-09/08-40-42"
+    )
+    assert is_run_name("傘　5mm")
+    # 経路の外を指す名前, 区切り, 制御文字, 空, 長すぎる名前は通さない
+    for name in ("", ".", "..", "a\\b", "a\nb", "x" * 256):
+        assert not is_run_name(name)
+    for run_id in (
+        "../2026-12-09/08-40-42",
+        "a/../b/c",
+        "a/2026-12-09",
+        "a/2026-12-09/08:40",
+        None,
+    ):
+        assert run_api_path("p", run_id) is None
+    assert run_api_path("../p", "a/2026-12-09/08-40-42") is None
+    # 符号化した経路は, 段階を呼んでよい経路の表に合う. 生の名前と . は合わない
+    results = [
+        pattern
+        for stage, verb, pattern in ALLOWED_CALLS
+        if stage == "train" and pattern.pattern.endswith("/results")
+    ][0]
+    path = run_api_path("p", "傘は5mm以上/2026-12-09/08-40-42")
+    assert results.fullmatch(f"{path}/results") is not None
+    for name in ("傘", "..", ".", "a/b", "a?b"):
+        raw = f"/projects/p/runs/{name}/2026-12-09/08-40-42/results"
+        assert results.fullmatch(raw) is None
+
+
+def test_problem_japanese_run_name() -> None:
+    """
+    日本語の名前の実験にも判定と実験の画面への経路が付くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    name = "傘は5mm以上"
+    run_id = f"{name}/2026-12-09/08-40-42"
+    state = studio_state()
+    state["jobs"] = [
+        make_job("job-ja", state="completed", run_id=run_id),
+        make_job(
+            "job-dot", state="completed", run_id="../2026-12-09/08-40-42"
+        ),
+    ]
+    state["run_results"] = {run_id: {"verdict": RED}}
+    studio = Studio(state)
+    page = studio.get(f"/problems/{PROBLEM}").json()
+    items = {item["job"]: item for item in page["experiments"][0]["items"]}
+    # 符号化した経路で呼び, 段階は名前を戻して判定を返す
+    assert items["job-ja"]["verdict"]["level"] == "bad"
+    assert items["job-ja"]["path"] == run_api_path("proj-1", run_id)
+    assert (
+        "train",
+        "GET",
+        f"/projects/proj-1/runs/{run_id}/results",
+    ) in studio.calls
+    # 経路に使えない名前は段階を呼ばず, ジョブの画面を開く
+    assert items["job-dot"]["path"] == "/jobs/job-dot"
+    assert items["job-dot"]["verdict"] == {"level": None, "reason": None}
+    assert not any(".." in path for _, _, path in studio.calls)

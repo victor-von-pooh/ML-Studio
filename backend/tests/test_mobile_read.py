@@ -742,6 +742,17 @@ def test_curve() -> None:
         setup.calls
     )
 
+    # 日本語の名前の実験も, 名前を符号化して呼び, 段階は名前を戻して推移を返す
+    state = make_state()
+    state["jobs"][0]["run_id"] = "傘は5mm以上/2026-11-01/10-00-00"
+    setup = Setup(state)
+    assert len(setup.get("/jobs/job-new/curve").json()["series"]) == 3
+    assert (
+        "train",
+        "GET",
+        "/projects/proj-1/runs/傘は5mm以上/2026-11-01/10-00-00/history",
+    ) in setup.calls
+
     # 推移に無い列は系列に出さない
     state = make_state()
     state["history"]["columns"] = ["epoch", "train/loss"]
