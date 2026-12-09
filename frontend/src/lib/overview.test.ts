@@ -5,6 +5,8 @@ import {
   jobStateLabel,
   overviewStepOf,
   partHeadline,
+  stepButtonName,
+  stepPartOf,
   toOverview,
   type Overview,
   type PartProgress,
@@ -331,5 +333,34 @@ describe('段に分けた問題の推論の前提の不足', () => {
     expect(waitingSummary('data', { ...view.progress!.problem!, back: null }, false)).toBe(
       '前の段階が済むと始められます。',
     )
+  })
+})
+
+describe('次にすることの段の名前と読み上げの名前', () => {
+  const base = {
+    label: 'データセットを書き出す',
+    detail: '',
+    path: '/datasets',
+    marked: true,
+    opens: false,
+  }
+
+  it('段の段階なら段の名前を出し, 読み上げの名前に段と段階を入れる', () => {
+    const step = { ...base, stage: 'data' as const, part: '傘' }
+    expect(stepPartOf(step)).toBe('傘')
+    expect(stepButtonName(step)).toBe(
+      '「傘」の段で、データの分析の段階を開いて、データセットを書き出す',
+    )
+    // 段階を開くだけの既定の文は, 段階の名前を重ねない
+    const opens = { ...step, label: 'データの分析を開く', opens: true }
+    expect(stepButtonName(opens)).toBe('「傘」の段で、データの分析を開く')
+  })
+
+  it('推論の段階と, 段の無い次にすることは段の名前を出さない', () => {
+    expect(stepPartOf({ ...base, stage: 'infer', part: '傘' })).toBeNull()
+    expect(stepButtonName({ ...base, stage: 'infer', part: '傘' })).toBeUndefined()
+    expect(stepPartOf({ ...base, stage: 'data', part: null })).toBeNull()
+    expect(stepPartOf({ ...base, stage: null, part: '傘' })).toBeNull()
+    expect(stepPartOf(null)).toBeNull()
   })
 })

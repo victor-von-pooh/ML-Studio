@@ -1,13 +1,18 @@
 import {
   isWaiting,
   nextRequiredStage,
-  nextStageOf,
   nextStepOf,
   toProgress,
   type ProgressMap,
   type ProgressState,
   type StageProgress,
 } from './progress'
+
+/** 次にする段階 (次にすることが未着手, 古い, 前提が不足から選んだ段階. 無ければ null) */
+const nextStageOf = (progress: ProgressMap) => {
+  const step = nextStepOf(progress)
+  return step?.marked ? step.stage : null
+}
 
 /** 段階ごとの状態から進みを作る (null は読めない段階) */
 const map = (states: (ProgressState | null)[]): ProgressMap => {

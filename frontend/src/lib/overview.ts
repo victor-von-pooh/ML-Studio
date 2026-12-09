@@ -316,6 +316,36 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
   }
 }
 
+/**
+ * 次にすることの上に小さく出す段の名前 (段に分けた問題の段の段階だけ. 推論の段階は段を持たない
+ * ので null)
+ */
+export const stepPartOf = (step: OverviewStep | null): string | null =>
+  step?.part != null && step.stage !== null && step.stage !== 'infer' ? step.part : null
+
+/**
+ * 段の段階を開くリンクの読み上げの名前 (「「<段>」の段で、<段階>の段階を開いて、<操作>」. 段階を
+ * 開くだけの文は「「<段>」の段で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
+ */
+export function partButtonName(
+  part: string,
+  stage: StageKey,
+  step: { label: string; opens: boolean },
+): string {
+  const action = step.opens ? step.label : `${labelOf(stage)}の段階を開いて、${step.label}`
+  return `「${part}」の段で、${action}`
+}
+
+/**
+ * 次にすることのボタンの読み上げの名前. 段の名前を出さない次にすることは undefined
+ * (見える文字をそのまま読む)
+ */
+export function stepButtonName(step: OverviewStep | null): string | undefined {
+  const part = stepPartOf(step)
+  if (step === null || step.stage === null || part === null) return undefined
+  return partButtonName(part, step.stage, step)
+}
+
 /** 段の中の段階が全て済みか不要か (読めない段階があれば偽) */
 export const isPartDone = (progress: PartProgress) =>
   PART_STAGES.every((stage) => {
@@ -419,6 +449,25 @@ export type OverviewLoad =
   | { status: 'error' }
 
 /**
+ * `GET /api/studio/problems/{識別子}` を 1 回読む
+ *
+ * @param project - 問題の識別子
+ * @param signal - 読むのをやめる合図
+ * @returns 読んだ結果 (一覧に無い問題は `missing`, 読めなければ `error`)
+ */
+async function fetchOverview(project: string, signal: AbortSignal): Promise<OverviewLoad> {
+  try {
+    const response = await fetch(`/api/studio/problems/${encodeURIComponent(project)}`, { signal })
+    if (response.status === 404) return { status: 'missing' }
+    if (!response.ok) return { status: 'error' }
+    const view = toOverview(await response.json())
+    return view === null ? { status: 'error' } : { status: 'ready', view }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+/**
  * 問題のページの値を読む. 問題が替わったときと, 返す `reload` を呼んだときに読み直す
  * (キャッシュしない. 段階の画面で進めた後に戻ると, すぐ新しい状態を見せるため)
  *
@@ -435,17 +484,9 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
 
   useEffect(() => {
     const controller = new AbortController()
-    const settle = (value: OverviewLoad) => {
+    void fetchOverview(project, controller.signal).then((value) => {
       if (!controller.signal.aborted) setLoad({ project, version, value })
-    }
-    fetch(`/api/studio/problems/${encodeURIComponent(project)}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (response.status === 404) return settle({ status: 'missing' })
-        if (!response.ok) return settle({ status: 'error' })
-        const view = toOverview(await response.json())
-        settle(view === null ? { status: 'error' } : { status: 'ready', view })
-      })
-      .catch(() => settle({ status: 'error' }))
+    })
     return () => controller.abort()
   }, [project, version])
 
@@ -456,4 +497,38 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
       ? load.value
       : { status: 'loading' as const }
   return [value, reload]
+}
+
+/**
+ * 次にすることのバーが使う問題の値を読む (docs/DESIGN.md 3 の節と 12 の節)
+ *
+ * 問題のページと同じ `GET /api/studio/problems/{識別子}` を, 問題を選んだとき, `visit` が
+ * 替わったとき (段階を移ったとき), 返す `reload` を呼んだとき (部品の `onProgressChange`) に
+ * 読み直す. 読み直す間は前に読めた値を出し続ける (部品が進捗を知らせるたびにバーを消さないため).
+ * 別の問題の値は出さない. 読めなかったときと一覧に無い問題は null (バーを出さない)
+ *
+ * @param project - 問題の識別子 (null は読まない)
+ * @param visit - 段階を移るたびに替わる値
+ * @returns 問題の値 (まだ読めていなければ null) と, 読み直す関数
+ */
+export function useOverviewView(
+  project: string | null,
+  visit: string,
+): [Overview | null, () => void] {
+  const [loaded, setLoaded] = useState<{ project: string; view: Overview | null } | null>(null)
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    if (project === null) return
+    const controller = new AbortController()
+    void fetchOverview(project, controller.signal).then((value) => {
+      if (controller.signal.aborted) return
+      setLoaded({ project, view: value.status === 'ready' ? value.view : null })
+    })
+    return () => controller.abort()
+  }, [project, visit, version])
+
+  const reload = useCallback(() => setVersion((count) => count + 1), [])
+  const view = project !== null && loaded?.project === project ? loaded.view : null
+  return [view, reload]
 }

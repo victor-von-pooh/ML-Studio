@@ -3,22 +3,20 @@ import type { StageAppProps } from 'ml-pathfinder-frontend'
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
+import { isSamePlace, safeStagePath, stagePathUrl, useStageLocation } from './lib/location'
 import {
-  isSamePlace,
-  safeStagePath,
-  stagePathUrl,
-  useStageLocation,
-  type StageGo,
-} from './lib/location'
+  overviewStepOf,
+  stepButtonName,
+  stepPartOf,
+  useOverviewView,
+  type OverviewStep,
+} from './lib/overview'
 import {
   STATE_LABELS,
   isWaiting,
   labelOf,
   nextRequiredStage,
-  nextStageOf,
-  nextStepOf,
   useProgress,
-  type NextStep,
   type ProgressMap,
 } from './lib/progress'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
@@ -26,7 +24,7 @@ import { useMobileDevices } from './lib/mobileDevices'
 import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
-import { OverviewPage } from './Overview'
+import { OverviewPage, type OverviewOpen } from './Overview'
 import { StageDot } from './StageDot'
 import {
   FIRST_STAGE,
@@ -311,33 +309,43 @@ function StageNav({
   )
 }
 
-/** 次にすることの帯 (上部のバーの下に 1 つだけ出す. 何をするかと理由の 1 文と, そこへ行く緑のボタン) */
+/**
+ * 次にすることの帯 (上部のバーの下に 1 つだけ出す. 何をするかと理由の 1 文と, そこへ行く緑のボタン).
+ * 段に分けた問題では, 段をまたいで選んだ次にすること (12 の節) を出し, ボタンで段も替える
+ */
 function NextStepBar({
   step,
   stage,
+  part,
   href,
   project,
   onGo,
 }: {
-  step: NextStep
+  step: OverviewStep
   stage: StageKey
+  /** 今開いている段 (段が 1 つの問題は null) */
+  part: string | null
   href: string
   project: string | null
-  onGo: StageGo
+  onGo: OverviewOpen
 }) {
   // 行き先の段階の頭でよい既定 (path が null) は, その段階にいればどこでも出さない
   // (段階の中で作業している所から頭へ戻さないため). 段階の中の行き先は同じ経路にいるときだけ出さない.
-  // 段階の外を指す行き先は段階の頭とみなす
+  // 段階の外を指す行き先は段階の頭とみなす. 別の段の段階は, 同じ段階にいても別の場所とみなす
   const target = step.stage
   const path = target === null ? null : safeStagePath(target, step.path)
+  const shownPart = stepPartOf(step)
+  const samePart = shownPart === null || shownPart === part
   const here =
-    target === null ? true : path === null ? stage === target : isSamePlace(href, target, path)
+    target === null
+      ? true
+      : samePart && (path === null ? stage === target : isSamePlace(href, target, path))
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     if (target === null) return
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return
     event.preventDefault()
-    onGo(target, path)
+    onGo(target, path, shownPart)
   }
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
@@ -345,27 +353,37 @@ function NextStepBar({
         <span id="next-step-name" className={`shrink-0 text-[13px] font-bold ${BAR.nextLabel}`}>
           次にすること
         </span>
-        <p data-testid="next-step-detail" className="min-w-0 flex-[1_1_320px] text-base">
-          {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
+        <div className="min-w-0 flex-[1_1_320px]">
+          {/* 段の段階なら, 段の名前を文の上に小さく出す (問題のページと同じ. 推論の段階は段を持たない) */}
+          {shownPart !== null && (
+            <p data-testid="next-step-part" className="text-[13px] text-ink-2">
+              {`「${shownPart}」の段`}
+            </p>
+          )}
+          <p data-testid="next-step-detail" className="text-base">
+            {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
               (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
-          {target !== null && here && !step.opens && (
-            <span data-testid="next-step-here" className="mr-2 inline-block font-bold">
-              この画面で、{step.label}
-            </span>
-          )}
-          {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
-              (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない) */}
-          {target !== null && target !== stage && !step.opens && (
-            <span data-testid="next-step-there" className="mr-2 inline-block font-bold">
-              {labelOf(target)}の段階で、{step.label}
-            </span>
-          )}
-          <span className="inline-block font-medium">{step.detail}</span>
-        </p>
+            {target !== null && here && !step.opens && (
+              <span data-testid="next-step-here" className="mr-2 inline-block font-bold">
+                この画面で、{step.label}
+              </span>
+            )}
+            {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
+              (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない).
+              別の段の同じ段階も, 行き先の画面の操作なので同じに出す */}
+            {target !== null && (target !== stage || !samePart) && !step.opens && (
+              <span data-testid="next-step-there" className="mr-2 inline-block font-bold">
+                {labelOf(target)}の段階で、{step.label}
+              </span>
+            )}
+            <span className="inline-block font-medium">{step.detail}</span>
+          </p>
+        </div>
         {target !== null && !here && (
           <a
             href={stagePathUrl(target, path, project)}
             onClick={click}
+            aria-label={stepButtonName(step)}
             className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
           >
             {step.label}
@@ -422,10 +440,23 @@ export function Shell() {
     location.overview ? 'overview' : location.stage,
     listed ? part : null,
   )
-  const next = nextStageOf(progress)
+  // 次にすることは, 問題のページと同じ値と規則で段をまたいで選ぶ (12 の節). 問題のページでは
+  // ページの中に出すので読まない
+  const [view, reloadView] = useOverviewView(
+    listed && !location.overview ? project : null,
+    location.stage,
+  )
+  const step = listed && view !== null ? overviewStepOf(view, part) : null
+  // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
+  const stepPart = stepPartOf(step)
+  const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
+  // 部品が進捗を知らせたら, 段階の並びと次にすることの両方を読み直す
+  const reloadAll = useCallback(() => {
+    reloadProgress()
+    reloadView()
+  }, [reloadProgress, reloadView])
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
-  const step = listed ? nextStepOf(progress) : null
   const nextStage = nextRequiredStage(progress, location.stage)
   // チュートリアルの欄 (12 の節. 開いたら章の題に, 閉じたらバーのボタンに focus を移す)
   const tutorial = useTutorial()
@@ -506,7 +537,8 @@ export function Shell() {
   useEffect(() => {
     if (leaveOverview) go(FIRST_STAGE, null, 'replace')
   }, [leaveOverview, go])
-  const openFromOverview = (key: StageKey, path: string | null, name: string | null) => {
+  // 次にすることのバーのボタンも同じに段を替えてから開く
+  const openWithPart: OverviewOpen = (key, path, name) => {
     if (project !== null && name !== null && parts.includes(name))
       choosePart({ project, part: name })
     go(key, path)
@@ -612,9 +644,10 @@ export function Shell() {
             <NextStepBar
               step={step}
               stage={location.stage}
+              part={part}
               href={location.href}
               project={project}
-              onGo={go}
+              onGo={openWithPart}
             />
           )}
           {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
@@ -631,7 +664,7 @@ export function Shell() {
                   key={location.key}
                   project={project}
                   openPart={part}
-                  onOpen={openFromOverview}
+                  onOpen={openWithPart}
                   onLeave={() => selectProject(null)}
                 />
               )
@@ -649,7 +682,7 @@ export function Shell() {
                       part={part}
                       onProjectChange={acceptProject}
                       onProjectsChange={projects.reload}
-                      onProgressChange={reloadProgress}
+                      onProgressChange={reloadAll}
                       onStageChange={goStage}
                       nextStage={nextStage}
                       embedded

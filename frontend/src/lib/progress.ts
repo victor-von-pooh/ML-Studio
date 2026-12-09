@@ -251,17 +251,6 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
 }
 
 /**
- * 次にする段階 (次にすることが未着手, 古い, 前提が不足から選んだ段階)
- *
- * @param progress - 段階ごとの進み
- * @returns 段階の鍵 (無ければ null)
- */
-export function nextStageOf(progress: ProgressMap): StageKey | null {
-  const step = nextStepOf(progress)
-  return step?.marked ? step.stage : null
-}
-
-/**
  * 今の段階より後で, 不要 (`skip`) でない最初の段階 (R14 の `nextStage`)
  *
  * 進みを読めない段階 (null) は要るものとして扱う
