@@ -1248,7 +1248,8 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(second.getByTestId('overview-row-data')).toBeHidden()
   await second.getByText('4 つの段階を見る').click()
   await expect(second.getByTestId('overview-row-data')).toContainText('データの分析')
-  await expect(page.getByTestId('overview-infer')).toContainText('推論')
+  // 推論は前の段が済んでいないので, 赤の「前提が不足」でなく「未着手」
+  await expect(page.getByTestId('overview-infer')).toContainText('未着手')
 
   // 次にすることは問題の設定の段階 (まだ書き出していない). 押すとその段階を開く
   const next = page.getByRole('region', { name: '次にすること' })

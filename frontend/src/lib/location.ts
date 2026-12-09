@@ -18,7 +18,7 @@ import { PROJECT_KEY, readStorage, writeStorage } from './storage'
 
 /** 選んだ段階と問題, 段階のルートの部品を作り直すための回数 */
 export interface StageLocation {
-  /** 経路の最初の区切りで選んだ段階 (問題のページでは最初の段階) */
+  /** パスの最初の区切りで選んだ段階 (問題のページでは最初の段階) */
   stage: StageKey
   /** 問題のページ (`/overview`) を開いているか */
   overview: boolean
@@ -30,8 +30,11 @@ export interface StageLocation {
   href: string
 }
 
-/** 段階を移る関数 (`path` は段階の頭からの相対の行き先. 省くか null なら段階の頭) */
-export type StageGo = (stage: StageKey, path?: string | null) => void
+/**
+ * 段階を移る関数 (`path` は段階の頭からの相対の行き先. 省くか null なら段階の頭. `mode` を
+ * `replace` にすると, 履歴を増やさずに今の履歴を置き換える)
+ */
+export type StageGo = (stage: StageKey, path?: string | null, mode?: 'push' | 'replace') => void
 
 /** 問題のページを開く関数 (今の問題で開く. 履歴を増やす) */
 export type OverviewGo = () => void
@@ -55,7 +58,7 @@ function currentWith(project: string | null): string {
  * 今の URL から段階と問題を選ぶ. 段階に合わない経路 (`/` と知らない頭) は最初の段階の頭に
  * 置き換える (履歴を増やさない). 開いたとき (`initial`) に URL に問題が無ければ,
  * `localStorage` の `studio-project` を既定にして URL に入れる (URL を正にし,
- * URL に問題が無いときだけ既定を使う). `current` は今の選び (段階に合わない経路へ戻ったときに保つ).
+ * URL に問題が無いときだけ既定を使う). `current` は今の選び (段階に合わないパスへ戻ったときに保つ).
  * 問題のページ (`/overview`) は段階の画面と同じ規則で問題を読み, 問題が決まらなければ最初の段階へ移す
  * (ホームができるまでの間, 問題を選ぶ所は問題の設定の段階にあるため)
  */
@@ -273,9 +276,9 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
     writeStorage(PROJECT_KEY, state.project)
   }, [state.project])
 
-  const go = useCallback<StageGo>((next, path = null) => {
+  const go = useCallback<StageGo>((next, path = null, mode = 'push') => {
     // 問題は今の URL から引き継ぐ. 同じ段階の頭を押し直したときは履歴を増やさず, 段階の頭から
-    // 作り直す. 段階の中の行き先へは履歴を増やして移る
+    // 作り直す. 段階の中の行き先へは履歴を増やして移る. `replace` は履歴を増やさずに移る
     const project = projectFromSearch(window.location.search)
     const url = stagePathUrl(next, path, project)
     const same = stageFromPath(window.location.pathname) === next
@@ -286,7 +289,7 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
       window.dispatchEvent(new PopStateEvent('popstate'))
       return
     }
-    if (path === null && same) original.replaceState(null, '', url)
+    if ((path === null && same) || mode === 'replace') original.replaceState(null, '', url)
     else original.pushState(null, '', url)
     setHref(currentHref())
     setState((prev) => ({ stage: next, project, overview: false, visit: prev.visit + 1 }))

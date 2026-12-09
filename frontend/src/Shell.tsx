@@ -177,7 +177,7 @@ function PartSelect({
   onSelect: (part: string) => void
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 xl:shrink-0">
+    <div className="flex min-w-0 items-center gap-2 xl:min-w-30">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
         段
       </label>
@@ -500,10 +500,11 @@ export function Shell() {
   // 問題のページから段と段階を開く. 段は上部のバーの段の欄の状態を替えてから開く
   // (段を URL に持つまでの間. docs/DESIGN.md 12 の節の「作る順の決まり」)
   // 問題のページで問題の欄を「-」にしたときは, 問題を選ぶ所のある最初の段階へ移す
-  // (問題のページは問題が無いと出せないため. ホームができるまでの間)
+  // (問題のページは問題が無いと出せないため. ホームができるまでの間). 問題を外した履歴を
+  // 置き換え, 戻るで問題のページに戻れるようにする (問題の無い問題のページの履歴を残さない)
   const leaveOverview = location.overview && project === null
   useEffect(() => {
-    if (leaveOverview) go(FIRST_STAGE)
+    if (leaveOverview) go(FIRST_STAGE, null, 'replace')
   }, [leaveOverview, go])
   const openFromOverview = (key: StageKey, path: string | null, name: string | null) => {
     if (project !== null && name !== null && parts.includes(name))
@@ -631,12 +632,13 @@ export function Shell() {
                   project={project}
                   openPart={part}
                   onOpen={openFromOverview}
+                  onLeave={() => selectProject(null)}
                 />
               )
             ) : (
               <>
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
-                    (部品の中の読み込みの覚えを, 前の段の問題で残さないため. R25) */}
+                    (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25) */}
                 <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
                   <Suspense fallback={<StageLoading />}>
                     <StageApp

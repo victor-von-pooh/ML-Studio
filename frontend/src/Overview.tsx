@@ -5,7 +5,6 @@ import type { MouseEvent, ReactNode } from 'react'
 import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
-  doneCount,
   formatTime,
   isInferWaiting,
   isPartDone,
@@ -30,8 +29,8 @@ import { stageUrl, type StageKey } from './stages'
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
 
-/** 読めなかった所に出す文 */
-const UNREADABLE = '読めませんでした。再読み込みしてください。'
+/** 読めなかった所に出す文 (「<何>が読めませんでした。再読み込みしてください。」) */
+const unreadable = (what: string) => `${what}が読めませんでした。再読み込みしてください。`
 
 /** 判定の色 (地, 文字, 枠. 共通の部品の Badge と同じ色) */
 const VERDICT_TONES = {
@@ -121,7 +120,7 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-critical/30 bg-critical/5 px-4 py-3 text-sm text-ink">
       <TriangleAlert size={16} className="shrink-0 text-critical-text" aria-hidden />
-      <p>{`${what}を${UNREADABLE}`}</p>
+      <p>{unreadable(what)}</p>
       <button
         type="button"
         onClick={onReload}
@@ -133,20 +132,36 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
   )
 }
 
-/** 次にすること (問題に 1 つ. 段に分けた問題では, 今開いている段と違えば段の名前を頭に付ける) */
+/**
+ * 段の名前を付ける前の, 行き先のリンクの読み上げの名前 (「<段階>を開いて、<操作>」. 段階を
+ * 開くだけの文はそのまま)
+ */
+function buttonName(stage: StageKey, step: { label: string; opens: boolean }) {
+  return step.opens ? step.label : `${labelOf(stage)}を開いて、${step.label}`
+}
+
+/**
+ * 次にすること (問題に 1 つ. 段に分けた問題の段の段階なら, 太字の上に段の名前を小さく出し,
+ * ボタンの読み上げの名前にも段の名前を入れる)
+ */
 function NextStepBox({
   step,
-  openPart,
   project,
   onOpen,
 }: {
   step: OverviewStep | null
-  openPart: string | null
   project: string
   onOpen: OverviewOpen
 }) {
   const id = useId()
-  const prefix = step?.part != null && step.part !== openPart ? `「${step.part}」の段: ` : ''
+  // 推論の段階は段を持たないので, 段の名前を出さない
+  const part = step?.part != null && step.stage !== 'infer' ? step.part : null
+  const action =
+    step?.stage == null
+      ? ''
+      : step.opens
+        ? step.label
+        : `${labelOf(step.stage)}の段階で、${step.label}`
   return (
     <section
       aria-labelledby={id}
@@ -156,21 +171,23 @@ function NextStepBox({
       <h2 id={id} className="shrink-0 text-[13px] font-bold text-next-label">
         次にすること
       </h2>
-      <p className="min-w-0 flex-[1_1_320px] text-base">
+      <div className="min-w-0 flex-[1_1_320px] text-base">
         {step === null ? (
-          '読めない段階があるので、次にすることを決められません。再読み込みしてください。'
+          <p>読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。</p>
         ) : (
           <>
-            {step.stage !== null && (
-              <span className="mr-2 inline-block font-bold">
-                {prefix}
-                {step.opens ? step.label : `${labelOf(step.stage)}の段階で、${step.label}`}
-              </span>
+            {part !== null && (
+              <p data-testid="overview-next-part" className="text-[13px] text-ink-2">
+                {`「${part}」の段`}
+              </p>
             )}
-            <span className="inline-block font-medium">{step.detail}</span>
+            <p>
+              {step.stage !== null && <span className="mr-2 inline-block font-bold">{action}</span>}
+              <span className="inline-block font-medium">{step.detail}</span>
+            </p>
           </>
         )}
-      </p>
+      </div>
       {step?.stage != null && (
         <OpenLink
           stage={step.stage}
@@ -178,6 +195,7 @@ function NextStepBox({
           part={step.part}
           project={project}
           onOpen={onOpen}
+          label={part === null ? undefined : `「${part}」の段の${buttonName(step.stage, step)}`}
           className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {step.label}
@@ -231,7 +249,7 @@ function StageRow({
       </span>
       <span className="min-w-0 flex-[1_1_240px] text-[15px] text-ink-2">
         {item === null
-          ? UNREADABLE
+          ? unreadable('進み')
           : waiting
             ? waitingSummary(stage, item, parted)
             : item.summary || '-'}
@@ -242,7 +260,13 @@ function StageRow({
         part={part}
         project={project}
         onOpen={onOpen}
-        label={next ? undefined : `${partLabel}${name}を開く`}
+        label={
+          next
+            ? partLabel
+              ? `${partLabel}${buttonName(stage, { label: next.label, opens: false })}`
+              : undefined
+            : `${partLabel}${name}を開く`
+        }
         className={`shrink-0 text-[15px] ${LINK}`}
       >
         {next?.label ?? '開く'}
@@ -299,7 +323,10 @@ function PartCard({
       {done ? (
         <details className="mt-1">
           <summary className="cursor-pointer text-[15px] font-medium text-good-text">
-            {`学習まで済みました (${doneCount(progress)} / ${PART_STAGES.length})`}
+            {/* 不要の段階があると「全て済み」が合わないので, そのときは段階の数だけを出す */}
+            {PART_STAGES.some((stage) => progress[stage]?.state === 'skip')
+              ? `学習まで済みました (${PART_STAGES.length} つの段階)`
+              : `学習まで済みました (${PART_STAGES.length} つの段階が全て済み)`}
           </summary>
           {rows}
         </details>
@@ -330,7 +357,7 @@ function PartCard({
       ) : (
         <>
           <p data-testid="overview-part-headline" className="mt-1 mb-2 text-base font-medium">
-            {partHeadline(progress) ?? `読めない段階があります。${UNREADABLE}`}
+            {partHeadline(progress) ?? unreadable('段階の進み')}
           </p>
           {rows}
         </>
@@ -343,15 +370,23 @@ function PartCard({
 function ProgressSection({
   view,
   project,
+  onReload,
   onOpen,
 }: {
   view: Overview
   project: string
+  onReload: () => void
   onOpen: OverviewOpen
 }) {
   const progress = view.progress
-  if (progress === null) return null
-  if (view.partProgress.length < 2)
+  const parted = view.parts.length > 1
+  if (progress === null)
+    return (
+      <Section title={parted ? '段ごとの進み具合' : '進み具合'}>
+        <Unreadable what="段階の進み" onReload={onReload} />
+      </Section>
+    )
+  if (!parted)
     return (
       <Section title="進み具合">
         <ul className="flex flex-col rounded-xl border border-line bg-surface px-5 py-2">
@@ -454,6 +489,13 @@ function ExperimentRow({
   )
 }
 
+/** 実験の段の題 (段の欄と同じ「<段の順>. <段の名前>」. 段の並びに無い段は番号を付けない) */
+function partTitle(parts: string[], part: string | null) {
+  if (part === null) return 'どの段か分からない実験'
+  const index = parts.indexOf(part)
+  return index < 0 ? part : `${index + 1}. ${part}`
+}
+
 /** 1 つの段の実験 */
 function ExperimentList({
   group,
@@ -535,9 +577,9 @@ function ResultRow({
         )}
         <span className="min-w-0 flex-1 text-[15px] font-medium">
           {red ? (
-            <span className="font-normal text-ink-3">判定が赤なので、結論を出していません。</span>
+            <span className="font-normal text-ink-3">判定が赤のため、結論は出していません。</span>
           ) : (
-            (item.decided ?? '-')
+            (item.decided ?? <span className="font-normal text-ink-3">結論なし</span>)
           )}
         </span>
         <VerdictBadge verdict={item.verdict} />
@@ -559,7 +601,7 @@ function ResultsSections({
   onReload: () => void
   onOpen: OverviewOpen
 }) {
-  const parted = view.partProgress.length > 1
+  const parted = view.parts.length > 1
   return (
     <>
       <Section title="実験">
@@ -570,13 +612,7 @@ function ResultsSections({
             <ExperimentList
               key={group.part ?? `-${index}`}
               group={group}
-              title={
-                !parted
-                  ? null
-                  : group.part === null
-                    ? '段の分からない実験'
-                    : `${view.parts.indexOf(group.part) + 1}. ${group.part}`
-              }
+              title={!parted ? null : partTitle(view.parts, group.part)}
               project={project}
               onOpen={onOpen}
             />
@@ -664,15 +700,18 @@ function Notice({ children }: { children: ReactNode }) {
  * @param project - 問題の識別子
  * @param openPart - 上部のバーの段の欄で今選んでいる段 (段が 1 つの問題は null)
  * @param onOpen - 段と段階を開く関数
+ * @param onLeave - 問題を外して問題の設定の段階へ移る関数 (一覧に無い問題のとき)
  */
 export function OverviewPage({
   project,
   openPart,
   onOpen,
+  onLeave,
 }: {
   project: string
   openPart: string | null
   onOpen: OverviewOpen
+  onLeave: () => void
 }) {
   const [load, reload] = useOverview(project)
   return (
@@ -691,14 +730,19 @@ export function OverviewPage({
         {load.status === 'missing' && (
           <Notice>
             <p className="font-medium">この問題は一覧にありません。</p>
-            <ProblemLink project={null} onOpen={onOpen}>
+            {/* 一覧に無い問題を URL に残したまま移らないよう, 先に問題を外す */}
+            <a
+              href={stageUrl('problem', null)}
+              onClick={(event) => plainClick(event, onLeave)}
+              className={`text-[15px] ${LINK}`}
+            >
               問題の一覧を開く
-            </ProblemLink>
+            </a>
           </Notice>
         )}
         {load.status === 'error' && (
           <Notice>
-            <p className="font-medium">{`問題を${UNREADABLE}`}</p>
+            <p className="font-medium">{unreadable('問題')}</p>
             <button
               type="button"
               onClick={reload}
@@ -737,7 +781,7 @@ function Ready({
           <h1 className="text-[28px] leading-tight font-bold break-words">{view.name}</h1>
           {view.parts.length > 1 && (
             <p className="mt-1 text-[15px] text-ink-2">
-              {`${view.parts.length} つの段に分けた問題: ${view.parts.map((part) => `「${part}」`).join('、')}`}
+              {`${view.parts.map((part) => `「${part}」`).join('')}の ${view.parts.length} つの段に分けた問題です。`}
             </p>
           )}
         </div>
@@ -754,13 +798,8 @@ function Ready({
         </Notice>
       ) : (
         <>
-          <NextStepBox
-            step={overviewStepOf(view, openPart)}
-            openPart={openPart}
-            project={project}
-            onOpen={onOpen}
-          />
-          <ProgressSection view={view} project={project} onOpen={onOpen} />
+          <NextStepBox step={overviewStepOf(view, openPart)} project={project} onOpen={onOpen} />
+          <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
           <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
         </>
       )}

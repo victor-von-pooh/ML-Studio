@@ -77,7 +77,7 @@ const progress = vi.hoisted(() => ({
   hold: {} as Record<string, Promise<void>>,
 }))
 
-/** 問題のページの API (`/api/studio/problems/{識別子}`) の応答. 呼んだ URL も覚える */
+/** 問題のページの API (`/api/studio/problems/{識別子}`) の応答. 呼んだ URL も記録する */
 const studio = vi.hoisted(() => ({
   reply: { status: 404, body: { detail: 'この問題は一覧にありません。' } as unknown },
   urls: [] as string[],
@@ -1724,30 +1724,42 @@ describe('問題のページ', () => {
     ).toBeNull()
     expect(screen.queryByTestId('next-step-detail')).toBeNull()
 
-    // 次にすることは 2 段目のデータの分析. 開いている段 (1 段目) と違うので段の名前を頭に付ける
+    // 次にすることは 2 段目のデータの分析. 太字の上に段の名前を小さく出す
     const next = screen.getByRole('region', { name: '次にすること' })
-    expect(next).toHaveTextContent(
-      '「傘が要るか」の段: データの分析の段階で、データセットを書き出す',
-    )
+    expect(within(next).getByTestId('overview-next-part')).toHaveTextContent('「傘が要るか」の段')
+    expect(next).toHaveTextContent('データの分析の段階で、データセットを書き出す')
     // 済んだ段は 1 行に畳み, 済んでいない段は頭に今の様子の 1 文を出す
-    expect(screen.getByText('学習まで済みました (4 / 4)')).toBeInTheDocument()
+    const first = screen.getByRole('region', { name: '1. 天気' })
+    const folded = within(first).getByText('学習まで済みました (4 つの段階が全て済み)')
+    expect(folded.closest('details')).not.toHaveAttribute('open')
     const second = screen.getByRole('region', { name: '2. 傘が要るか' })
     expect(within(second).getByTestId('overview-part-headline')).toHaveTextContent(
       'データセットがありません。',
     )
-    // 読めない段階は「読めませんでした。」
+    // 読めない段階は「進みが読めませんでした。」
     expect(within(second).getByTestId('overview-row-train')).toHaveTextContent(
-      '読めませんでした。再読み込みしてください。',
+      '進みが読めませんでした。再読み込みしてください。',
     )
+    // 段の行のリンクの読み上げの名前に段の名前を入れる (見た目は「開く」)
+    expect(
+      within(second).getByRole('link', { name: '「傘が要るか」の段のデータの分析を開く' }),
+    ).toHaveTextContent('開く')
+    // 推論は前提が不足でないので, 状態をそのまま出す
+    expect(screen.getByTestId('overview-infer')).toHaveTextContent('未着手')
     // 名前のある実験は名前を出す
     expect(screen.getByText('傘は5mm以上')).toBeInTheDocument()
     // 判定が赤の推論の結果は結論の文を出さない
     expect(screen.queryByText('持っていく')).toBeNull()
-    expect(screen.getByText('判定が赤なので、結論を出していません。')).toBeInTheDocument()
+    expect(screen.getByText('判定が赤のため、結論は出していません。')).toBeInTheDocument()
     expect(screen.getAllByText('比べる相手を明らかに下回りました')).toHaveLength(2)
 
-    // 次にすることのボタンは, 段の欄を替えてから段階の中の行き先を開く
-    fireEvent.click(within(next).getByRole('link', { name: 'データセットを書き出す' }))
+    // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 段の欄を替えてから段階の中の
+    // 行き先を開く
+    const button = within(next).getByRole('link', {
+      name: '「傘が要るか」の段のデータの分析を開いて、データセットを書き出す',
+    })
+    expect(button).toHaveTextContent('データセットを書き出す')
+    fireEvent.click(button)
     await waitForStage('ML-Fathom')
     expect(window.location.pathname).toBe('/data/datasets')
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
@@ -1759,10 +1771,13 @@ describe('問題のページ', () => {
     window.history.replaceState(null, '', '/overview?project=222222222222')
     render(<Shell />)
     expect(await screen.findByText('この問題は一覧にありません。')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '問題の一覧を開く' })).toHaveAttribute(
-      'href',
-      '/problem',
-    )
+    const list = screen.getByRole('link', { name: '問題の一覧を開く' })
+    expect(list).toHaveAttribute('href', '/problem')
+    // 押すと, 一覧に無い問題を URL から外してから問題の設定の段階へ移る
+    fireEvent.click(list)
+    await waitForStage('ML-Pathfinder')
+    expect(window.location.pathname + window.location.search).toBe('/problem')
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveValue('')
   })
 
   it('問題が決まらなければ最初の段階へ移し, localStorage の問題があればそれで開く', async () => {
@@ -1782,15 +1797,89 @@ describe('問題のページ', () => {
     )
   })
 
-  it('問題の欄を「-」にすると最初の段階へ移る', async () => {
+  it('問題の欄を「-」にすると最初の段階へ移り, 履歴は 1 つだけ増える', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
     window.history.replaceState(null, '', '/overview?project=111111111111')
     render(<Shell />)
+    const before = window.history.length
     fireEvent.change(await screen.findByRole('combobox', { name: '問題' }), {
       target: { value: '' },
     })
     await waitForStage('ML-Pathfinder')
     expect(window.location.pathname + window.location.search).toBe('/problem')
+    // 問題を外した問題のページの履歴は置き換えるので, 戻ると問題のページに戻る
+    expect(window.history.length).toBe(before + 1)
+  })
+
+  it('段階の進みが読めないときも, 進み具合の欄に読めなかったことと再読み込みを出す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.reply = { status: 200, body: { ...partedOverview(), progress: null } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const section = await screen.findByRole('region', { name: '段ごとの進み具合' })
+    expect(section).toHaveTextContent('段階の進みが読めませんでした。再読み込みしてください。')
+    expect(within(section).getByRole('button', { name: '再読み込み' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '次にすること' })).toHaveTextContent(
+      '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
+    )
+  })
+
+  it('推論は前の段が済んでいなければ未着手, 全ての段が済んだのに前提が不足なら赤で出す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    const blocked = mark('blocked', '問題の設定が仕上がっていません。', { back: 'problem' })
+    const body = partedOverview()
+    studio.reply = {
+      status: 200,
+      body: { ...body, progress: { ...body.progress, infer: blocked } },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const infer = await screen.findByTestId('overview-infer')
+    expect(within(infer).getByTestId('overview-row-infer')).toHaveAttribute('data-state', 'none')
+    expect(infer).toHaveTextContent('全ての段の学習が済むと、段をつないで推論できます。')
+    cleanup()
+
+    const done = mark('done', '済みました。')
+    const finished = { problem: done, data: done, model: done, train: done }
+    studio.reply = {
+      status: 200,
+      body: {
+        ...body,
+        progress: { ...body.progress, infer: blocked },
+        part_progress: [
+          { part: '天気', progress: finished },
+          { part: '傘が要るか', progress: finished },
+        ],
+      },
+    }
+    render(<Shell />)
+    const red = await screen.findByTestId('overview-row-infer')
+    expect(red).toHaveAttribute('data-state', 'blocked')
+    expect(red).toHaveTextContent('問題の設定が仕上がっていません。')
+  })
+
+  it('実験が多い段は「全ての実験を見る」で学習・評価の段階を開き, 段の並びに無い段は番号を付けない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    const body = partedOverview()
+    studio.reply = {
+      status: 200,
+      body: {
+        ...body,
+        experiments: [
+          { ...body.experiments[0], more: true },
+          { part: '消した段', items: [], more: false, path: null },
+          { part: null, items: [], more: false, path: null },
+        ],
+      },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const all = await screen.findByRole('link', { name: '全ての実験を見る' })
+    expect(screen.getByText('消した段')).toBeInTheDocument()
+    expect(screen.getByText('どの段か分からない実験')).toBeInTheDocument()
+    fireEvent.click(all)
+    await waitForStage('ML-Dashboard')
+    expect(window.location.pathname).toBe('/train/projects/p')
   })
 
   it('読めないときは再読み込みのボタンで読み直す', async () => {
@@ -1799,7 +1888,7 @@ describe('問題のページ', () => {
     window.history.replaceState(null, '', '/overview?project=111111111111')
     render(<Shell />)
     expect(
-      await screen.findByText('問題を読めませんでした。再読み込みしてください。'),
+      await screen.findByText('問題が読めませんでした。再読み込みしてください。'),
     ).toBeInTheDocument()
     studio.reply = { status: 200, body: { ...partedOverview(), parts: [], part_progress: [] } }
     fireEvent.click(screen.getByRole('button', { name: '再読み込み' }))

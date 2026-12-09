@@ -259,7 +259,7 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
  */
 export function overviewStepOf(view: Overview, openPart: string | null): OverviewStep | null {
   if (view.progress === null) return null
-  if (view.partProgress.length < 2) {
+  if (view.parts.length < 2) {
     const step = nextStepOf(view.progress)
     return step && { ...step, part: null }
   }
@@ -351,13 +351,6 @@ export function isPartUnstarted(progress: PartProgress): boolean {
   const map = { ...progress, infer: null }
   return PART_STAGES.every((stage) => progress[stage]?.state === 'none' || isWaiting(map, stage))
 }
-
-/** 段の中の, 済みか不要の段階の数 */
-export const doneCount = (progress: PartProgress) =>
-  PART_STAGES.filter((stage) => {
-    const state = progress[stage]?.state
-    return state === 'done' || state === 'skip'
-  }).length
 
 /**
  * 段のカードの頭の文 (その段の今の様子を 1 文で書く)
