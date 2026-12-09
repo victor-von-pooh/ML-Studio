@@ -372,6 +372,34 @@ def test_running_warning() -> None:
     assert LEAK not in response.text
 
 
+def test_running_warning_japanese_name() -> None:
+    """
+    日本語の名前の実験にも, 動いている学習の警告が付くことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = stalled_history(STALL_CHECKS + 2)
+    job = make_job("job-run")
+    job["run_id"] = "傘は5mm以上/2026-11-01/10-00-00"
+    state["jobs"] = [job]
+    setup = Setup(state)
+    items = setup.get("/training/running").json()["items"]
+    assert items[0]["warning"] == "loss_stalled"
+    # 段階は元の名前で受け取る
+    assert (
+        "train",
+        "GET",
+        "/projects/proj-1/runs/傘は5mm以上/2026-11-01/10-00-00/history",
+    ) in setup.calls
+
+
 def test_running_warning_limit() -> None:
     """
     指標の推移を取得するジョブが MAX_WARNING_JOBS 件までで, 新しい順に取得し,

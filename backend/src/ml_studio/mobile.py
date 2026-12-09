@@ -47,6 +47,7 @@ from ml_studio.stages import (
     read_problem_items,
     read_results,
     result_item,
+    run_api_path,
     text,
 )
 
@@ -1746,12 +1747,8 @@ def create_mobile_api(
                 警告 (取得できなければ none)
             """
             project, run_id = job.get("project_id"), job.get("run_id")
-            parts = run_id.split("/") if isinstance(run_id, str) else []
-            if (
-                not is_identifier(project)
-                or len(parts) != 3
-                or not all(is_identifier(part) for part in parts)
-            ):
+            path = run_api_path(project, run_id)
+            if path is None:
                 return WARNING_NONE
             key = (str(job["id"]), str(project), str(run_id))
             while True:
@@ -1783,10 +1780,7 @@ def create_mobile_api(
             try:
                 async with limit:
                     try:
-                        history = await stages.get(
-                            "train",
-                            f"/projects/{project}/runs/{run_id}/history",
-                        )
+                        history = await stages.get("train", f"{path}/history")
                     except StageError as error:
                         # 失敗は持たない (次の取得でやり直す)
                         mine.set_exception(error)
@@ -2036,18 +2030,13 @@ def create_mobile_api(
         }
 
         # 実験が無いか, 経路に使えない値なら, 段階を呼ばずに空の系列
-        project, run_id = info_body.get("project_id"), info_body.get("run_id")
-        parts = run_id.split("/") if isinstance(run_id, str) else []
-        if (
-            not is_identifier(project)
-            or len(parts) != 3
-            or not all(is_identifier(part) for part in parts)
-        ):
+        path = run_api_path(
+            info_body.get("project_id"), info_body.get("run_id")
+        )
+        if path is None:
             return curve
         try:
-            history = await stages.get(
-                "train", f"/projects/{project}/runs/{run_id}/history"
-            )
+            history = await stages.get("train", f"{path}/history")
         except StageError as error:
             if error.status == 404:
                 return curve

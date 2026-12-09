@@ -27,6 +27,7 @@ from ml_studio.stages import (
     pick_experiment_verdict,
     read_problem_items,
     read_results,
+    run_api_path,
     text,
 )
 
@@ -89,18 +90,10 @@ def run_path(job: dict[str, Any]) -> Optional[str]:
     Returns
     ----------
     path: Optional[str]
-        /projects/<プロジェクト>/runs/<名前>/<日付>/<時刻>. 実験が無いか,
-        識別子の形が合わなければ None
+        /projects/<プロジェクト>/runs/<名前>/<日付>/<時刻> (名前は %XX に
+        符号化). 実験が無いか, 形が合わなければ None
     """
-    project, run_id = job.get("project_id"), job.get("run_id")
-    pieces = run_id.split("/") if isinstance(run_id, str) else []
-    if (
-        not is_identifier(project)
-        or len(pieces) != 3
-        or not all(is_identifier(piece) for piece in pieces)
-    ):
-        return None
-    path = f"/projects/{project}/runs/{run_id}"
+    path = run_api_path(job.get("project_id"), job.get("run_id"))
 
     return path
 

@@ -10,8 +10,10 @@ import asyncio
 import contextlib
 import logging
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any, Optional
+from urllib.parse import quote
 
 import httpx
 from starlette.types import ASGIApp
@@ -20,6 +22,21 @@ LOGGER = logging.getLogger(__name__)
 
 # 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# 実験の名前の長さの上限 (UTF-8 のバイト数. 学習の側は名前をディレクトリの
+# 名前に使い, ディレクトリの名前の上限が 255 バイトのため)
+MAX_RUN_NAME_BYTES = 255
+
+# 経路に入れた実験の名前の形. 名前はユーザーが付ける (日本語や空白も入る) ので,
+# 英数字と _.~- 以外の文字を %XX に符号化して入れる.
+# 符号化した後の文字は英数字と _.~- と %XX だけにする. 区切りの / は通さず,
+# 名前が . か .. のときも通さない. 符号化した形の / と \ と NUL (%2F, %5C,
+# %00) と, 符号化した . だけの名前 (%2E%2E など) も通さない. 1 バイトが
+# 1 文字か 1 つの %XX になるので, 繰り返しの上限はバイト数の上限と同じ
+RUN_NAME_PIECE = (
+    r"(?!(?:\.|%2E){1,2}/)(?![^/]*%(?:2F|5C|00))"
+    rf"(?:[A-Za-z0-9_.~-]|%[0-9A-F]{{2}}){{1,{MAX_RUN_NAME_BYTES}}}"
+)
 
 # 結果の job の形. 学習・評価の段階がジョブに付ける識別子と同じ 12 桁の
 # 16 進数 (9 の節の R24)
@@ -54,12 +71,16 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     (
         "train",
         "GET",
-        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/history"),
+        re.compile(
+            rf"/projects/{_ID}/runs/{RUN_NAME_PIECE}/{_ID}/{_ID}/history"
+        ),
     ),
     (
         "train",
         "GET",
-        re.compile(rf"/projects/{_ID}/runs/{_ID}/{_ID}/{_ID}/results"),
+        re.compile(
+            rf"/projects/{_ID}/runs/{RUN_NAME_PIECE}/{_ID}/{_ID}/results"
+        ),
     ),
     ("infer", "GET", re.compile(r"/bundles")),
     ("infer", "GET", re.compile(rf"/chains/{_ID}")),
@@ -326,6 +347,71 @@ def is_identifier(value: Any) -> bool:
     valid = isinstance(value, str) and IDENTIFIER.fullmatch(value) is not None
 
     return valid
+
+
+def is_run_name(value: Any) -> bool:
+    """
+    実験の名前として経路に入れてよいかを調べる関数
+
+    学習の側 (ML-Found の check_experiment_name) が断る名前 (空, . と ..,
+    / か \\ を含む名前) に加えて, 制御文字とサロゲートを含む名前と,
+    UTF-8 で 255 バイトを超える名前も断る (全角の空白と絵文字は通す)
+
+    Parameters
+    ----------
+    value: Any
+        調べる値
+
+    Returns
+    ----------
+    valid: bool
+        文字列で, 実験の名前として使える形かどうか
+    """
+    valid = (
+        isinstance(value, str)
+        and value not in ("", ".", "..")
+        and "/" not in value
+        and "\\" not in value
+        and not any(unicodedata.category(c) in ("Cc", "Cs") for c in value)
+        and len(value.encode("utf-8")) <= MAX_RUN_NAME_BYTES
+    )
+
+    return valid
+
+
+def run_api_path(project: Any, run_id: Any) -> Optional[str]:
+    """
+    学習・評価の段階の, 実験の経路を作る関数
+
+    実験の名前は, 英数字と _.~- 以外の文字を %XX に符号化して入れる
+    (日本語の名前も通し, 名前の中の ? や # で経路の意味を変えないため).
+    段階の API の経路と, 画面の行き先の両方に使う
+
+    Parameters
+    ----------
+    project: Any
+        学習のプロジェクトの識別子
+    run_id: Any
+        <名前>/<日付>/<時刻> の形の実験の ID
+
+    Returns
+    ----------
+    path: Optional[str]
+        /projects/<プロジェクト>/runs/<名前>/<日付>/<時刻>. 実験が無いか,
+        形が合わなければ None
+    """
+    pieces = run_id.split("/") if isinstance(run_id, str) else []
+    if (
+        not is_identifier(project)
+        or len(pieces) != 3
+        or not is_run_name(pieces[0])
+        or not all(is_identifier(piece) for piece in pieces[1:])
+    ):
+        return None
+    name = quote(pieces[0], safe="")
+    path = f"/projects/{project}/runs/{name}/{pieces[1]}/{pieces[2]}"
+
+    return path
 
 
 def number(value: Any) -> Optional[float]:
