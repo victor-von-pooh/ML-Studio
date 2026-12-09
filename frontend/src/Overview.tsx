@@ -11,7 +11,10 @@ import {
   isPartUnstarted,
   jobStateLabel,
   overviewStepOf,
+  partButtonName,
   partHeadline,
+  stepButtonName,
+  stepPartOf,
   useOverview,
   waitingSummary,
   type Experiment,
@@ -133,15 +136,6 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
 }
 
 /**
- * 段の段階を開くリンクの読み上げの名前 (「「<段>」の段で、<段階>の段階を開いて、<操作>」. 段階を
- * 開くだけの文は「「<段>」の段で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
- */
-function buttonName(part: string, stage: StageKey, step: { label: string; opens: boolean }) {
-  const action = step.opens ? step.label : `${labelOf(stage)}の段階を開いて、${step.label}`
-  return `「${part}」の段で、${action}`
-}
-
-/**
  * 次にすること (問題に 1 つ. 段に分けた問題の段の段階なら, 太字の上に段の名前を小さく出し,
  * ボタンの読み上げの名前にも段の名前を入れる)
  */
@@ -156,7 +150,7 @@ function NextStepBox({
 }) {
   const id = useId()
   // 推論の段階は段を持たないので, 段の名前を出さない
-  const part = step?.part != null && step.stage !== 'infer' ? step.part : null
+  const part = stepPartOf(step)
   const action =
     step?.stage == null
       ? ''
@@ -196,7 +190,7 @@ function NextStepBox({
           part={step.part}
           project={project}
           onOpen={onOpen}
-          label={part === null ? undefined : buttonName(part, step.stage, step)}
+          label={stepButtonName(step)}
           className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {step.label}
@@ -265,7 +259,7 @@ function StageRow({
           next
             ? part === null
               ? undefined
-              : buttonName(part, stage, { label: next.label, opens: false })
+              : partButtonName(part, stage, { label: next.label, opens: false })
             : `${partLabel}${name}を開く`
         }
         className={`shrink-0 text-[15px] ${LINK}`}

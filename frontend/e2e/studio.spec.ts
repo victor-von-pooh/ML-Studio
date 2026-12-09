@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
-import { STAGE_SHOWN, exportAndGo, openSample, problemName } from './problems.ts'
+import { SAMPLE_DATA, STAGE_SHOWN, exportAndGo, openSample, problemName } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
@@ -1264,6 +1264,76 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
   await expect(page.getByLabel('段', { exact: true })).toHaveValue('引き止め方')
+
+  expect(errors).toEqual([])
+})
+
+// 次にすることのバーは, 問題のページと同じ規則で段をまたいで次にすることを選ぶ (docs/DESIGN.md 12 の節).
+// 1 段目が済み 2 段目が手付かずなら, 1 段目の段階にいても推論へ誘わず 2 段目の段階を出し, ボタンで段も
+// 替えてその段階を開く. 1 段目は既製のモデルをそのまま使う形にして, 書き出すだけで済ませる (データの分析,
+// モデルの作成・選定, 学習・評価の段階が要らない). 問題は API で作る
+test('次にすることのバーが段をまたいで 2 段目の段階を出し, 押すと段も替わる', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  const base = `/api/problem/problems/${id}`
+  const answers: [string, string][] = [
+    ['ml.parts.0.method', 'pretrained'],
+    ['ml.parts.0.ready.library', 'torchvision'],
+    ['ml.parts.0.ready.model', 'resnet18'],
+    ['ml.parts.0.ready.weights', 'IMAGENET1K_V1'],
+  ]
+  for (const [question, value] of answers) {
+    const answered = await page.request.put(`${base}/answers`, { data: { id: question, value } })
+    expect(answered.ok(), `${question} に答えられませんでした`).toBe(true)
+  }
+  const added = await page.request.post(`${base}/parts`, { data: { name: '引き止め方' } })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+  // 1 段目だけ学習のプロジェクトを書き出す
+  const exported = await page.request.post(`${base}/project`, {
+    data: { path: `${SAMPLE_DATA}/../ml-projects/across-${id}`, part: 0 },
+  })
+  expect(exported.ok(), '1 段目を書き出せませんでした').toBe(true)
+
+  // 1 段目の学習・評価の段階を開く (段の欄は 1 段目)
+  await page.goto(`/train?project=${id}`)
+  // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
+
+  // バーは推論でなく 2 段目の問題の設定を出す. 段の名前は文の上に小さく出す
+  const bar = page.getByRole('region', { name: '次にすること' })
+  await expect(bar.getByTestId('next-step-part')).toHaveText('「引き止め方」の段', STAGE_SHOWN)
+  await expect(bar.getByTestId('next-step-there')).toHaveText('問題の設定の段階で、データを選ぶ')
+  const detail = await bar.getByTestId('next-step-detail').innerText()
+
+  // 問題のページの次にすることも同じ段と段階を指す
+  await page.getByRole('link', { name: '問題のページ', exact: true }).click()
+  const overview = page.getByRole('region', { name: '次にすること' })
+  await expect(overview.getByTestId('overview-next-part')).toHaveText('「引き止め方」の段')
+  await expect(overview).toContainText(detail)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
+
+  // ボタンを押すと, 段の欄を触らずに 2 段目に替わり, 問題の設定の段階の行き先が開く
+  await bar
+    .getByRole('link', {
+      name: '「引き止め方」の段で、問題の設定の段階を開いて、データを選ぶ',
+    })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))
+  await expect(part).toHaveValue('引き止め方')
+  // 行き先に着いたので, ボタンの代わりに「この画面で、」と出す
+  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、データを選ぶ')
+  await expect(bar.getByRole('link')).toHaveCount(0)
+
+  // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
+  await expect(part).toHaveValue('1 段目')
 
   expect(errors).toEqual([])
 })
