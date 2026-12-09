@@ -1,0 +1,809 @@
+import { ChevronRight, LoaderCircle, TriangleAlert } from 'lucide-react'
+import { useId } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
+
+import { stagePathUrl } from './lib/location'
+import {
+  PART_STAGES,
+  formatTime,
+  isInferWaiting,
+  isPartDone,
+  isPartUnstarted,
+  jobStateLabel,
+  overviewStepOf,
+  partHeadline,
+  useOverview,
+  waitingSummary,
+  type Experiment,
+  type ExperimentGroup,
+  type InferResult,
+  type Overview,
+  type OverviewStep,
+  type PartProgress,
+  type Verdict,
+} from './lib/overview'
+import { STATE_LABELS, isWaiting, labelOf, type StageProgress } from './lib/progress'
+import { StageDot } from './StageDot'
+import { stageUrl, type StageKey } from './stages'
+
+/** 段と段階を開く関数 (`part` が null なら段を替えない) */
+export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
+
+/** 読めなかった所に出す文 (「<何>が読めませんでした。再読み込みしてください。」) */
+const unreadable = (what: string) => `${what}が読めませんでした。再読み込みしてください。`
+
+/** 判定の色 (地, 文字, 枠. 共通の部品の Badge と同じ色) */
+const VERDICT_TONES = {
+  good: 'border-label-done-border bg-label-done-bg text-label-done-text',
+  unclear: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
+  bad: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
+} as const
+
+/** 判定の見出しが無いときの語 */
+const VERDICT_WORDS = {
+  good: '比べる相手を上回りました',
+  unclear: '比べる相手と差があるとは言えません',
+  bad: '比べる相手を明らかに下回りました',
+} as const
+
+const LINK =
+  'rounded text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/** 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る */
+const plainClick = (event: MouseEvent<HTMLAnchorElement>, open: () => void) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  open()
+}
+
+/** 段階の画面を開くリンク (段に分けた問題では段の欄を替えてから開く) */
+function OpenLink({
+  stage,
+  path,
+  part,
+  project,
+  onOpen,
+  className = LINK,
+  label,
+  children,
+}: {
+  stage: StageKey
+  path: string | null
+  part: string | null
+  project: string
+  onOpen: OverviewOpen
+  className?: string
+  label?: string
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={stagePathUrl(stage, path, project)}
+      aria-label={label}
+      onClick={(event) => plainClick(event, () => onOpen(stage, path, part))}
+      className={className}
+    >
+      {children}
+    </a>
+  )
+}
+
+/** 判定のバッジ (判定が無いときは見出しだけを薄く出す) */
+function VerdictBadge({ verdict }: { verdict: Verdict }) {
+  if (verdict.level === null)
+    return verdict.reason ? <span className="text-[13px] text-ink-3">{verdict.reason}</span> : null
+  return (
+    <span
+      data-verdict={verdict.level}
+      className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${VERDICT_TONES[verdict.level]}`}
+    >
+      {verdict.reason ?? VERDICT_WORDS[verdict.level]}
+    </span>
+  )
+}
+
+/** 見出しの付いた欄 */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h2 id={id} className="text-[20px] font-bold text-ink">
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+/** 読めなかった欄 (再読み込みのボタン付き) */
+function Unreadable({ what, onReload }: { what: string; onReload: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-critical/30 bg-critical/5 px-4 py-3 text-sm text-ink">
+      <TriangleAlert size={16} className="shrink-0 text-critical-text" aria-hidden />
+      <p>{unreadable(what)}</p>
+      <button
+        type="button"
+        onClick={onReload}
+        className="rounded-lg border border-line bg-surface px-3 py-1 text-sm hover:bg-surface-2"
+      >
+        再読み込み
+      </button>
+    </div>
+  )
+}
+
+/**
+ * 段の段階を開くリンクの読み上げの名前 (「「<段>」の段で、<段階>の段階を開いて、<操作>」. 段階を
+ * 開くだけの文は「「<段>」の段で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
+ */
+function buttonName(part: string, stage: StageKey, step: { label: string; opens: boolean }) {
+  const action = step.opens ? step.label : `${labelOf(stage)}の段階を開いて、${step.label}`
+  return `「${part}」の段で、${action}`
+}
+
+/**
+ * 次にすること (問題に 1 つ. 段に分けた問題の段の段階なら, 太字の上に段の名前を小さく出し,
+ * ボタンの読み上げの名前にも段の名前を入れる)
+ */
+function NextStepBox({
+  step,
+  project,
+  onOpen,
+}: {
+  step: OverviewStep | null
+  project: string
+  onOpen: OverviewOpen
+}) {
+  const id = useId()
+  // 推論の段階は段を持たないので, 段の名前を出さない
+  const part = step?.part != null && step.stage !== 'infer' ? step.part : null
+  const action =
+    step?.stage == null
+      ? ''
+      : step.opens
+        ? step.label
+        : `${labelOf(step.stage)}の段階で、${step.label}`
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid="overview-next"
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-next-border bg-next-bg px-5 py-4 text-ink"
+    >
+      <h2 id={id} className="shrink-0 text-[13px] font-bold text-next-label">
+        次にすること
+      </h2>
+      <div className="min-w-0 flex-[1_1_320px] text-base">
+        {step === null ? (
+          <p>読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。</p>
+        ) : (
+          <>
+            {part !== null && (
+              <p data-testid="overview-next-part" className="text-[13px] text-ink-2">
+                {`「${part}」の段`}
+              </p>
+            )}
+            <p>
+              {step.stage !== null && <span className="mr-2 inline-block font-bold">{action}</span>}
+              <span className="inline-block font-medium">{step.detail}</span>
+            </p>
+          </>
+        )}
+      </div>
+      {step?.stage != null && (
+        <OpenLink
+          stage={step.stage}
+          path={step.path}
+          part={step.part}
+          project={project}
+          onOpen={onOpen}
+          label={part === null ? undefined : buttonName(part, step.stage, step)}
+          className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {step.label}
+        </OpenLink>
+      )}
+    </section>
+  )
+}
+
+/** 段階の 1 行 (状態の点, 段階の名前, 短い文, 開くリンク) */
+function StageRow({
+  stage,
+  item,
+  waiting,
+  parted = false,
+  part,
+  partLabel,
+  project,
+  onOpen,
+}: {
+  stage: StageKey
+  item: StageProgress | null
+  /** 前の段階が済んでいないための前提の不足か (段階の並びと同じく「未着手」と出す) */
+  waiting: boolean
+  /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
+  parted?: boolean
+  part: string | null
+  /** 読み上げのリンクの名前に付ける段の名前 */
+  partLabel: string
+  project: string
+  onOpen: OverviewOpen
+}) {
+  const state = item === null ? null : waiting ? 'none' : item.state
+  // 古いときと前提が不足のときは, 段階の次にすることの文をリンクにする
+  const next = item !== null && (state === 'stale' || state === 'blocked') ? item.next : null
+  const name = labelOf(stage)
+  return (
+    <li
+      data-testid={`overview-row-${stage}`}
+      data-state={state ?? undefined}
+      className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line py-2.5 first:border-t-0"
+    >
+      <span className="flex w-64 shrink-0 items-center gap-2 font-medium whitespace-nowrap">
+        <span className="flex w-3 justify-center self-center">
+          {state !== null && <StageDot stage={stage} state={state} testId="overview-dot" />}
+        </span>
+        {name}
+        {state !== null && (
+          <span className="text-[13px] font-normal text-ink-3">{STATE_LABELS[state]}</span>
+        )}
+      </span>
+      <span className="min-w-0 flex-[1_1_240px] text-[15px] text-ink-2">
+        {item === null
+          ? unreadable('進み')
+          : waiting
+            ? waitingSummary(stage, item, parted)
+            : item.summary || '-'}
+      </span>
+      <OpenLink
+        stage={stage}
+        path={next?.path ?? null}
+        part={part}
+        project={project}
+        onOpen={onOpen}
+        label={
+          next
+            ? part === null
+              ? undefined
+              : buttonName(part, stage, { label: next.label, opens: false })
+            : `${partLabel}${name}を開く`
+        }
+        className={`shrink-0 text-[15px] ${LINK}`}
+      >
+        {next?.label ?? '開く'}
+      </OpenLink>
+    </li>
+  )
+}
+
+/** 段のカード (頭に今の様子の 1 文. 全て済んだ段は 1 行に畳む) */
+function PartCard({
+  index,
+  part,
+  progress,
+  project,
+  onOpen,
+}: {
+  index: number
+  part: string
+  progress: PartProgress
+  project: string
+  onOpen: OverviewOpen
+}) {
+  const id = useId()
+  const map = { ...progress, infer: null }
+  const rows = (
+    <ul className="flex flex-col">
+      {PART_STAGES.map((stage) => (
+        <StageRow
+          key={stage}
+          stage={stage}
+          item={progress[stage]}
+          waiting={isWaiting(map, stage)}
+          part={part}
+          partLabel={`「${part}」の段の`}
+          project={project}
+          onOpen={onOpen}
+        />
+      ))}
+    </ul>
+  )
+  const done = isPartDone(progress)
+  // 4 つとも未着手の段は, 頭の文と最初にすること (その段の問題の設定を開く) だけを出し, 行は畳む
+  // (足りない物の文が 4 行並ぶと, どこから手を付けるかが埋もれるため)
+  const unstarted = !done && isPartUnstarted(progress)
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid="overview-part"
+      className="rounded-xl border border-line bg-surface px-5 py-4"
+    >
+      <h3 id={id} className="text-[17px] font-bold text-ink">
+        {`${index + 1}. ${part}`}
+      </h3>
+      {done ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[15px] font-medium text-good-text">
+            {/* 不要の段階があると「全て済み」が合わないので, 不要な段階を含むと書く */}
+            {PART_STAGES.some((stage) => progress[stage]?.state === 'skip')
+              ? '学習まで済みました (不要な段階を含む)'
+              : `学習まで済みました (${PART_STAGES.length} つの段階が全て済み)`}
+          </summary>
+          {rows}
+        </details>
+      ) : unstarted ? (
+        <>
+          <p
+            data-testid="overview-part-headline"
+            className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-base font-medium"
+          >
+            まだ始めていません。
+            <OpenLink
+              stage="problem"
+              path={progress.problem?.next?.path ?? null}
+              part={part}
+              project={project}
+              onOpen={onOpen}
+              label={`「${part}」の段の問題の設定を開く`}
+              className={`text-[15px] font-normal ${LINK}`}
+            >
+              問題の設定を開く
+            </OpenLink>
+          </p>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-[15px] text-ink-2">4 つの段階を見る</summary>
+            {rows}
+          </details>
+        </>
+      ) : (
+        <>
+          <p data-testid="overview-part-headline" className="mt-1 mb-2 text-base font-medium">
+            {partHeadline(progress) ?? unreadable('段階の進み')}
+          </p>
+          {rows}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** 段ごとの進み具合 (段が 1 つの問題は 5 つの段階を 1 列に並べる) */
+function ProgressSection({
+  view,
+  project,
+  onReload,
+  onOpen,
+}: {
+  view: Overview
+  project: string
+  onReload: () => void
+  onOpen: OverviewOpen
+}) {
+  const progress = view.progress
+  const parted = view.parts.length > 1
+  if (progress === null)
+    return (
+      <Section title={parted ? '段ごとの進み具合' : '進み具合'}>
+        <Unreadable what="段階の進み" onReload={onReload} />
+      </Section>
+    )
+  if (!parted)
+    return (
+      <Section title="進み具合">
+        <ul className="flex flex-col rounded-xl border border-line bg-surface px-5 py-2">
+          {(['problem', 'data', 'model', 'train', 'infer'] as const).map((stage) => (
+            <StageRow
+              key={stage}
+              stage={stage}
+              item={progress[stage]}
+              waiting={isWaiting(progress, stage)}
+              part={null}
+              partLabel=""
+              project={project}
+              onOpen={onOpen}
+            />
+          ))}
+        </ul>
+      </Section>
+    )
+  return (
+    <Section title="段ごとの進み具合">
+      {view.partProgress.map((item, index) => (
+        <PartCard
+          key={item.part}
+          index={index}
+          part={item.part}
+          progress={item.progress}
+          project={project}
+          onOpen={onOpen}
+        />
+      ))}
+      <section
+        aria-label="推論"
+        data-testid="overview-infer"
+        className="rounded-xl border border-line bg-surface px-5 py-2"
+      >
+        <ul className="flex flex-col">
+          <StageRow
+            stage="infer"
+            item={progress.infer}
+            waiting={isInferWaiting(view)}
+            parted
+            part={null}
+            partLabel=""
+            project={project}
+            onOpen={onOpen}
+          />
+        </ul>
+      </section>
+    </Section>
+  )
+}
+
+/** 実験の 1 行 (押すと学習・評価の段階でその実験を開く) */
+function ExperimentRow({
+  item,
+  part,
+  project,
+  onOpen,
+}: {
+  item: Experiment
+  part: string | null
+  project: string
+  onOpen: OverviewOpen
+}) {
+  return (
+    <li className="border-t border-line first:border-t-0">
+      <OpenLink
+        stage="train"
+        path={item.path}
+        part={part}
+        project={project}
+        onOpen={onOpen}
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded px-2 py-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        {item.name !== null ? (
+          // 名前のある実験は名前を頭に出し, 時刻と状態は下に小さく出す (名前で見比べるため)
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-bold">{item.name}</span>
+            <span className="block text-[13px] text-ink-3 tabular-nums">
+              {`${formatTime(item.startedAt)}　${jobStateLabel(item.state)}`}
+              {item.model && `　モデルの定義: ${item.model}`}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
+              {formatTime(item.startedAt)}
+            </span>
+            <span className="w-24 shrink-0 text-[15px]">{jobStateLabel(item.state)}</span>
+            {/* モデルの定義の名前は, 実験が定義の場所を記録したときだけ出す */}
+            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+              {item.model ?? ''}
+            </span>
+          </>
+        )}
+        <VerdictBadge verdict={item.verdict} />
+        <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
+      </OpenLink>
+    </li>
+  )
+}
+
+/** 実験の段の題 (段の欄と同じ「<段の順>. <段の名前>」. 段の並びに無い段は番号を付けない) */
+function partTitle(parts: string[], part: string | null) {
+  if (part === null) return 'どの段か分からない実験'
+  const index = parts.indexOf(part)
+  return index < 0 ? part : `${index + 1}. ${part}`
+}
+
+/** 1 つの段の実験 */
+function ExperimentList({
+  group,
+  title,
+  project,
+  onOpen,
+}: {
+  group: ExperimentGroup
+  title: string | null
+  project: string
+  onOpen: OverviewOpen
+}) {
+  return (
+    <div className="rounded-xl border border-line bg-surface px-5 py-3">
+      {title && <h3 className="mb-1 text-[17px] font-bold text-ink">{title}</h3>}
+      {group.items.length === 0 ? (
+        <p className="py-1 text-[15px] text-ink-3">まだ実験はありません。</p>
+      ) : (
+        <ul className="flex flex-col">
+          {group.items.map((item) => (
+            <ExperimentRow
+              key={item.job}
+              item={item}
+              part={group.part}
+              project={project}
+              onOpen={onOpen}
+            />
+          ))}
+        </ul>
+      )}
+      {group.more && group.path && (
+        <p className="mt-2">
+          <OpenLink
+            stage="train"
+            path={group.path}
+            part={group.part}
+            project={project}
+            onOpen={onOpen}
+            className={`text-[15px] ${LINK}`}
+          >
+            全ての実験を見る
+          </OpenLink>
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 推論の結果の 1 行 (判定が赤なら結論の文を出さない) */
+function ResultRow({
+  item,
+  showPart,
+  project,
+  onOpen,
+}: {
+  item: InferResult
+  showPart: boolean
+  project: string
+  onOpen: OverviewOpen
+}) {
+  const red = item.verdict.level === 'bad'
+  return (
+    <li className="border-t border-line first:border-t-0">
+      <OpenLink
+        stage="infer"
+        path={item.path}
+        part={null}
+        project={project}
+        onOpen={onOpen}
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded px-2 py-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
+          {formatTime(item.createdAt)}
+        </span>
+        {showPart && (
+          <span className="w-40 shrink-0 truncate text-[15px]">
+            {item.chained ? '段をつないだ推論' : item.part ? `「${item.part}」の段` : '-'}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 text-[15px] font-medium">
+          {red ? (
+            <span className="font-normal text-ink-3">判定が赤のため、結論は出していません。</span>
+          ) : (
+            (item.decided ?? <span className="font-normal text-ink-3">結論なし</span>)
+          )}
+        </span>
+        <VerdictBadge verdict={item.verdict} />
+        <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
+      </OpenLink>
+    </li>
+  )
+}
+
+/** 実験と推論の結果 */
+function ResultsSections({
+  view,
+  project,
+  onReload,
+  onOpen,
+}: {
+  view: Overview
+  project: string
+  onReload: () => void
+  onOpen: OverviewOpen
+}) {
+  const parted = view.parts.length > 1
+  return (
+    <>
+      <Section title="実験">
+        {view.experiments === null ? (
+          <Unreadable what="実験" onReload={onReload} />
+        ) : (
+          view.experiments.map((group, index) => (
+            <ExperimentList
+              key={group.part ?? `-${index}`}
+              group={group}
+              title={!parted ? null : partTitle(view.parts, group.part)}
+              project={project}
+              onOpen={onOpen}
+            />
+          ))
+        )}
+      </Section>
+      <Section title="推論の結果">
+        {view.results === null ? (
+          <Unreadable what="推論の結果" onReload={onReload} />
+        ) : (
+          <div className="rounded-xl border border-line bg-surface px-5 py-3">
+            {view.results.items.length === 0 ? (
+              <p className="py-1 text-[15px] text-ink-3">まだ推論の結果はありません。</p>
+            ) : (
+              <ul className="flex flex-col">
+                {view.results.items.map((item) => (
+                  <ResultRow
+                    key={item.id}
+                    item={item}
+                    showPart={parted}
+                    project={project}
+                    onOpen={onOpen}
+                  />
+                ))}
+              </ul>
+            )}
+            {view.results.more && (
+              <p className="mt-2">
+                <OpenLink
+                  stage="infer"
+                  path={null}
+                  part={null}
+                  project={project}
+                  onOpen={onOpen}
+                  className={`text-[15px] ${LINK}`}
+                >
+                  全ての推論の結果を見る
+                </OpenLink>
+              </p>
+            )}
+          </div>
+        )}
+      </Section>
+    </>
+  )
+}
+
+/** 問題の設定の段階を開くリンク (一覧に無い問題と読めない問題の案内にも使う) */
+function ProblemLink({
+  project,
+  onOpen,
+  children,
+}: {
+  project: string | null
+  onOpen: OverviewOpen
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={stageUrl('problem', project)}
+      onClick={(event) => plainClick(event, () => onOpen('problem', null, null))}
+      className={`text-[15px] ${LINK}`}
+    >
+      {children}
+    </a>
+  )
+}
+
+/** 読めないときの案内 */
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-5"
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * 問題のページ (docs/DESIGN.md 12 の節). 上から, 問題の名前と問題の設定の段階を開くリンク,
+ * 次にすること, 段ごとの進み具合, 実験と推論の結果を並べる. 開くたびに値を読み直す
+ *
+ * @param project - 問題の識別子
+ * @param openPart - 上部のバーの段の欄で今選んでいる段 (段が 1 つの問題は null)
+ * @param onOpen - 段と段階を開く関数
+ * @param onLeave - 問題を外して問題の設定の段階へ移る関数 (一覧に無い問題のとき)
+ */
+export function OverviewPage({
+  project,
+  openPart,
+  onOpen,
+  onLeave,
+}: {
+  project: string
+  openPart: string | null
+  onOpen: OverviewOpen
+  onLeave: () => void
+}) {
+  const [load, reload] = useOverview(project)
+  return (
+    <div className="h-full overflow-auto bg-bg">
+      <main className="mx-auto flex max-w-[1040px] flex-col gap-7 px-6 py-6">
+        {load.status === 'loading' && (
+          <div role="status" className="flex items-center gap-2 py-12 text-sm text-ink-2">
+            <LoaderCircle
+              size={16}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden
+            />
+            問題を読み込んでいます。
+          </div>
+        )}
+        {load.status === 'missing' && (
+          <Notice>
+            <p className="font-medium">この問題は一覧にありません。</p>
+            {/* 一覧に無い問題を URL に残したまま移らないよう, 先に問題を外す */}
+            <a
+              href={stageUrl('problem', null)}
+              onClick={(event) => plainClick(event, onLeave)}
+              className={`text-[15px] ${LINK}`}
+            >
+              問題の一覧を開く
+            </a>
+          </Notice>
+        )}
+        {load.status === 'error' && (
+          <Notice>
+            <p className="font-medium">{unreadable('問題')}</p>
+            <button
+              type="button"
+              onClick={reload}
+              className="rounded-lg border border-line px-3 py-1 text-sm hover:bg-surface-2"
+            >
+              再読み込み
+            </button>
+          </Notice>
+        )}
+        {load.status === 'ready' && (
+          <Ready view={load.view} openPart={openPart} onReload={reload} onOpen={onOpen} />
+        )}
+      </main>
+    </div>
+  )
+}
+
+/** 読めた問題のページの中身 */
+function Ready({
+  view,
+  openPart,
+  onReload,
+  onOpen,
+}: {
+  view: Overview
+  openPart: string | null
+  onReload: () => void
+  onOpen: OverviewOpen
+}) {
+  const project = view.id
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-[13px] text-ink-3">問題のページ</p>
+          <h1 className="text-[28px] leading-tight font-bold break-words">{view.name}</h1>
+          {view.parts.length > 1 && (
+            <p className="mt-1 text-[15px] text-ink-2">
+              {`${view.parts.map((part) => `「${part}」`).join('')}の ${view.parts.length} つの段に分けた問題です。`}
+            </p>
+          )}
+        </div>
+        <ProblemLink project={project} onOpen={onOpen}>
+          問題の設定を開く
+        </ProblemLink>
+      </header>
+      {view.broken ? (
+        <Notice>
+          <p className="font-medium">この問題は開けません。問題の設定の段階で直してください。</p>
+          <ProblemLink project={project} onOpen={onOpen}>
+            問題の設定を開く
+          </ProblemLink>
+        </Notice>
+      ) : (
+        <>
+          <NextStepBox step={overviewStepOf(view, openPart)} project={project} onOpen={onOpen} />
+          <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
+          <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
+        </>
+      )}
+    </>
+  )
+}

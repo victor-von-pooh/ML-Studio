@@ -331,7 +331,10 @@ def test_problem_single_part() -> None:
             f"job-{index}",
             state="completed" if index < 3 else "running",
             run_id=f"run-{index}/2026-11-01/10-00-00",
-            run={"model": {"name": f"model-{index}", "path": LEAK}},
+            run={
+                "name": f"傘は{index}mm以上" if index else "x" * 150,
+                "model": {"name": f"model-{index}", "path": LEAK},
+            },
         )
         for index in range(7)
     ] + [make_job("job-other", problem="other")]
@@ -368,6 +371,7 @@ def test_problem_single_part() -> None:
         "job": "job-0",
         "state": "completed",
         "started_at": "2026-11-01T10:00:00+09:00",
+        "name": "x" * 100,
         "model": "model-0",
         "verdict": {
             "level": "bad",
@@ -375,6 +379,8 @@ def test_problem_single_part() -> None:
         },
         "path": "/projects/proj-1/runs/run-0/2026-11-01/10-00-00",
     }
+    # 実験の名前は日本語もそのまま写す
+    assert group["items"][1]["name"] == "傘は1mm以上"
     # 判定の無い実験と, 動いている実験は判定が無い
     assert group["items"][1]["verdict"] == {"level": None, "reason": None}
     assert group["items"][4]["verdict"] == {"level": None, "reason": None}
@@ -430,6 +436,7 @@ def test_problem_two_parts() -> None:
     # 実験の無いジョブはジョブの画面を開く
     assert groups[2]["items"][0]["path"] == "/jobs/job-x"
     assert groups[2]["items"][0]["model"] is None
+    assert groups[2]["items"][0]["name"] is None
     # 推論の結果は問題に 1 つで, 作った段を持つ
     parts = {item["id"]: item["part"] for item in page["results"]["items"]}
     assert parts["r-1"] == UMBRELLA and parts["r-2"] == WEATHER

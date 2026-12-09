@@ -26,11 +26,16 @@ export function MobileDevicesButton({
       onClick={onToggle}
       aria-expanded={open}
       aria-controls="mobile-devices"
+      title={`スマホ (${count} 台)`}
       // 上部のバーの暗い帯に置くので, 帯の色に合わせる (色の変数が無い間も同じ見た目になるよう代わりの値を付ける)
       className="flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] bg-transparent px-3 text-[13px] text-[var(--header-text,#ffffff)] hover:bg-[var(--header-active-bg,#373e47)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#54aeff] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] dark:hover:bg-[var(--header-active-bg,#262c36)]"
     >
       <Smartphone size={16} aria-hidden />
-      {`スマホ (${count} 台)`}
+      {/* 1536px より狭い画面では絵と台数だけにして, 段階の並びを 1 行に収める */}
+      <span aria-hidden className="2xl:hidden">
+        {count}
+      </span>
+      <span className="sr-only 2xl:not-sr-only">{`スマホ (${count} 台)`}</span>
     </button>
   )
 }

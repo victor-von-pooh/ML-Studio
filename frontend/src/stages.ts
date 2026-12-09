@@ -77,3 +77,13 @@ export function searchWithProject(search: string, project: string | null): strin
 /** 段階の頭の URL (問題を選んでいれば検索の引数に入れる) */
 export const stageUrl = (key: StageKey, project: string | null) =>
   `${stageBase(key)}${searchWithProject('', project)}`
+
+/** 問題のページのパス (docs/DESIGN.md 12 の節. 段階の鍵と重ならない) */
+export const OVERVIEW_BASE = '/overview'
+
+/** パスが問題のページか (末尾の `/` は見ない) */
+export const isOverviewPath = (pathname: string) => pathname.replace(/\/+$/, '') === OVERVIEW_BASE
+
+/** 問題のページの URL (問題を選んでいれば検索の引数に入れる) */
+export const overviewUrl = (project: string | null) =>
+  `${OVERVIEW_BASE}${searchWithProject('', project)}`

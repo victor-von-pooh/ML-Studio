@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
-import { exportAndGo, openSample, problemName } from './problems.ts'
+import { STAGE_SHOWN, exportAndGo, openSample, problemName } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
@@ -1215,4 +1215,55 @@ test('1100px の幅でチュートリアルの欄を開くと, 段階の画面�
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('問題の設定')
   // 段階の画面は操作できる (inert でない)
   await expect(page.locator('#stage').locator('xpath=ancestor-or-self::*[@inert]')).toHaveCount(0)
+})
+
+// 問題のページ (docs/DESIGN.md 12 の節). 段に分けた問題を, 段ごとのカードと次にすることで 1 ページに出し,
+// リンクは段の欄を替えてから段階を開く
+test('問題のページに段ごとのカードと次にすることを出し, 段を替えて段階を開く', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(/\/problem(\?.*)?$/)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  // 2 つ目の段を足す (1 つ目の段は「1 段目」になる)
+  const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
+    data: { name: '引き止め方' },
+  })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+  const name = await problemName(page, id)
+  await page.goto(`/problem?project=${id}`)
+
+  // 上部のバーの「問題のページ」で開く
+  await page.getByRole('link', { name: '問題のページ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${id}$`))
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible(STAGE_SHOWN)
+
+  // 段ごとのカード. 頭に今の様子の 1 文と, 4 つの段階の行を出す
+  const first = page.getByRole('region', { name: '1. 1 段目' })
+  const second = page.getByRole('region', { name: '2. 引き止め方' })
+  // 始めたばかりの段は, 頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
+  await expect(first.getByTestId('overview-part-headline')).toContainText('まだ始めていません。')
+  await expect(first.getByRole('link', { name: '「1 段目」の段の問題の設定を開く' })).toBeVisible()
+  await expect(second.getByTestId('overview-row-data')).toBeHidden()
+  await second.getByText('4 つの段階を見る').click()
+  await expect(second.getByTestId('overview-row-data')).toContainText('データの分析')
+  // 推論は前の段が済んでいないので, 赤の「前提が不足」でなく「未着手」
+  await expect(page.getByTestId('overview-infer')).toContainText('未着手')
+
+  // 次にすることは問題の設定の段階 (まだ書き出していない). 押すとその段階を開く
+  const next = page.getByRole('region', { name: '次にすること' })
+  await expect(next).toContainText('問題の設定')
+  await next.getByRole('link').click()
+  await expect(page).toHaveURL(new RegExp(`^[^?]*/problem[/?]`))
+  await expect(page.getByLabel('段', { exact: true })).toHaveValue('1 段目')
+
+  // 2 段目の行のリンクは, 段の欄を 2 段目に替えてからデータの分析の段階を開く
+  await page.getByRole('link', { name: '問題のページ', exact: true }).click()
+  await second.getByText('4 つの段階を見る').click()
+  await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
+  await expect(page.getByLabel('段', { exact: true })).toHaveValue('引き止め方')
+
+  expect(errors).toEqual([])
 })

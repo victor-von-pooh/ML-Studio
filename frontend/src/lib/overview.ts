@@ -1,0 +1,459 @@
+import { useCallback, useEffect, useState } from 'react'
+
+import { STAGES, type StageKey } from '../stages'
+import {
+  EMPTY,
+  fallback,
+  fromNext,
+  isWaiting,
+  labelOf,
+  nextStepOf,
+  reasonOf,
+  toProgress,
+  type NextStep,
+  type ProgressMap,
+  type StageProgress,
+} from './progress'
+
+// 問題のページ (docs/DESIGN.md 12 の節) の値. `GET /api/studio/problems/{識別子}` の応答を読み,
+// 次にすることとカードの頭の文を選ぶ
+
+/** 段ごとに持つ段階 (推論の段階は段を選ばない) */
+export const PART_STAGES = ['problem', 'data', 'model', 'train'] as const satisfies StageKey[]
+
+/** 段ごとに持つ段階の鍵 */
+export type PartStageKey = (typeof PART_STAGES)[number]
+
+/** 1 つの段の 4 つの段階の進み (読めない段階は null) */
+export type PartProgress = Record<PartStageKey, StageProgress | null>
+
+/** 段の名前と, その段の進み */
+export interface OverviewPart {
+  part: string
+  progress: PartProgress
+}
+
+/** 実験と推論の結果の判定 (R22. 赤は `bad`. 判定が無いか灰なら `level` は null) */
+export interface Verdict {
+  level: 'good' | 'unclear' | 'bad' | null
+  reason: string | null
+}
+
+/** 実験の 1 件 */
+export interface Experiment {
+  job: string
+  /** ジョブの状態 (学習・評価の段階の値) */
+  state: string
+  startedAt: string | null
+  /** 実験の名前 (学習・評価の段階で付けた名前. 無ければ null) */
+  name: string | null
+  /** モデルの定義の名前 */
+  model: string | null
+  verdict: Verdict
+  /** 学習・評価の段階の中の行き先 */
+  path: string | null
+}
+
+/** 段ごとの実験 (段が 1 つの問題と, どの段にも当たらない実験は `part` が null) */
+export interface ExperimentGroup {
+  part: string | null
+  items: Experiment[]
+  /** 6 件以上あるか */
+  more: boolean
+  /** 学習のプロジェクトの画面 (学習・評価の段階の中の行き先. ジョブが無ければ null) */
+  path: string | null
+}
+
+/** 推論の結果の 1 件 */
+export interface InferResult {
+  id: string
+  createdAt: string | null
+  /** パッケージを作った段の名前 */
+  part: string | null
+  /** 段をつないだ推論か */
+  chained: boolean
+  /** 要約の「決めたこと」 (R20 の `brief.decided`. 無ければ null) */
+  decided: string | null
+  verdict: Verdict
+  /** 推論の段階の中の行き先 */
+  path: string | null
+}
+
+/** 問題のページの値 */
+export interface Overview {
+  id: string
+  name: string
+  updatedAt: string | null
+  /** 読めない問題か */
+  broken: boolean
+  /** 段の名前の並び (段が 1 つの問題は空) */
+  parts: string[]
+  /** 段を選ばない進み (読めない問題は null) */
+  progress: ProgressMap | null
+  /** 段ごとの進み */
+  partProgress: OverviewPart[]
+  /** 段ごとの実験 (学習・評価の段階を読めなければ null) */
+  experiments: ExperimentGroup[] | null
+  /** 推論の結果 (推論の段階を読めなければ null) */
+  results: { items: InferResult[]; more: boolean } | null
+}
+
+/** 中身の型を見ずに読む値 */
+type Raw = Record<string, unknown>
+
+const isRaw = (value: unknown): value is Raw =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const textOf = (value: unknown): string | null =>
+  typeof value === 'string' && value !== '' ? value : null
+
+const rawList = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : [])
+
+/** 段階の中の行き先か (`/` から始まり, `//` と `\\` で別の場所を指さない) */
+const pathOf = (value: unknown): string | null =>
+  typeof value === 'string' && /^\/(?![/\\])/.test(value) && !value.includes('\\') ? value : null
+
+const LEVELS = ['good', 'unclear', 'bad'] as const
+
+function toVerdict(value: unknown): Verdict {
+  if (!isRaw(value)) return { level: null, reason: null }
+  const level = LEVELS.find((item) => item === value.level) ?? null
+  return { level, reason: textOf(value.reason) }
+}
+
+/** 段階の鍵ごとの進みを読む (無いか形が違う段階は null) */
+function toProgressMap(value: unknown): ProgressMap | null {
+  if (!isRaw(value)) return null
+  const map: ProgressMap = { ...EMPTY }
+  for (const stage of STAGES) map[stage.key] = toProgress(value[stage.key])
+  return map
+}
+
+function toPart(row: Raw): OverviewPart | null {
+  const part = textOf(row.part)
+  if (part === null) return null
+  const map = isRaw(row.progress) ? row.progress : {}
+  const progress = Object.fromEntries(
+    PART_STAGES.map((stage) => [stage, toProgress(map[stage])]),
+  ) as PartProgress
+  return { part, progress }
+}
+
+function toExperiment(row: Raw): Experiment | null {
+  const job = textOf(row.job)
+  if (job === null) return null
+  return {
+    job,
+    state: textOf(row.state) ?? 'unknown',
+    startedAt: textOf(row.started_at),
+    name: textOf(row.name),
+    model: textOf(row.model),
+    verdict: toVerdict(row.verdict),
+    path: pathOf(row.path),
+  }
+}
+
+function toResult(row: Raw): InferResult | null {
+  const id = textOf(row.id)
+  if (id === null) return null
+  const brief = isRaw(row.brief) ? row.brief : null
+  return {
+    id,
+    createdAt: textOf(row.created_at),
+    part: textOf(row.part),
+    chained: isRaw(row.chain),
+    decided: brief === null ? null : textOf(brief.decided),
+    verdict: toVerdict(row.experiment_verdict),
+    path: pathOf(row.path),
+  }
+}
+
+/**
+ * `GET /api/studio/problems/{識別子}` の応答を読む
+ *
+ * @param body - 応答の本文
+ * @returns 問題のページの値 (識別子が無いなど形が合わなければ null)
+ */
+export function toOverview(body: unknown): Overview | null {
+  if (!isRaw(body)) return null
+  const id = textOf(body.id)
+  if (id === null) return null
+  const parts = Array.isArray(body.parts)
+    ? body.parts.filter((part): part is string => typeof part === 'string' && part !== '')
+    : []
+  const experiments = Array.isArray(body.experiments)
+    ? rawList(body.experiments).map((group) => ({
+        part: textOf(group.part),
+        items: rawList(group.items).flatMap((row) => toExperiment(row) ?? []),
+        more: group.more === true,
+        path: pathOf(group.path),
+      }))
+    : null
+  const results = isRaw(body.results)
+    ? {
+        items: rawList(body.results.items).flatMap((row) => toResult(row) ?? []),
+        more: body.results.more === true,
+      }
+    : null
+  return {
+    id,
+    name: textOf(body.name) ?? id,
+    updatedAt: textOf(body.updated_at),
+    broken: body.broken === true,
+    parts,
+    progress: toProgressMap(body.progress),
+    partProgress: rawList(body.part_progress).flatMap((row) => toPart(row) ?? []),
+    experiments,
+    results,
+  }
+}
+
+/** 問題のページの次にすること (段階の並びの次にすることに, 開く段を足したもの) */
+export interface OverviewStep extends NextStep {
+  /** 開く段 (段が 1 つの問題と, 段を替えない行き先は null) */
+  part: string | null
+}
+
+/** 段と段階の組 (推論の段階は段を持たないので `part` が null) */
+interface Slot {
+  part: string | null
+  stage: StageKey
+  item: StageProgress | null
+}
+
+/** 段に分けた問題の, 段の順と段階の順の組の並び. 最後に推論の段階を置く */
+function slotsOf(view: Overview): Slot[] {
+  const slots: Slot[] = view.partProgress.flatMap(({ part, progress }) =>
+    PART_STAGES.map((stage) => ({ part, stage, item: progress[stage] })),
+  )
+  slots.push({ part: null, stage: 'infer', item: view.progress?.infer ?? null })
+  return slots
+}
+
+/** 組の戻る段階の進み (同じ段. 推論の段階は, 問題の設定なら 1 段目, 他は最後の段) */
+function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
+  if (back === 'infer') return { part: null, stage: back, item: view.progress?.infer ?? null }
+  const parts = view.partProgress
+  const owner =
+    slot.part !== null
+      ? parts.find((item) => item.part === slot.part)
+      : back === 'problem'
+        ? parts[0]
+        : parts[parts.length - 1]
+  if (owner === undefined) return null
+  return { part: owner.part, stage: back, item: owner.progress[back] }
+}
+
+/**
+ * 問題のページの次にすること (docs/DESIGN.md 12 の節の「問題のページ」)
+ *
+ * 段が 1 つの問題は, 段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は, 段の順に
+ * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `blocked` の組を採り (`blocked` で戻る
+ * 段階があれば同じ段の戻る段階), それより前に `running` の組があれば, その段階が動いていると出す.
+ * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す. 選んだ組より
+ * 前に読めない組があるときは null (読めない組が本当は次にすることかもしれないため)
+ *
+ * @param view - 問題のページの値
+ * @param openPart - 今開いている段 (推論の段階は段を持たないので, この段のまま開く)
+ * @returns 次にすること (決められなければ null)
+ */
+export function overviewStepOf(view: Overview, openPart: string | null): OverviewStep | null {
+  if (view.progress === null) return null
+  if (view.parts.length < 2) {
+    const step = nextStepOf(view.progress)
+    return step && { ...step, part: null }
+  }
+  const at = (part: string | null, step: NextStep): OverviewStep => ({
+    ...step,
+    part: part ?? openPart,
+  })
+  let unknown = false
+  const slots = slotsOf(view)
+  for (const slot of slots) {
+    const { item, stage, part } = slot
+    if (item === null) {
+      unknown = true
+      continue
+    }
+    if (item.state === 'done' || item.state === 'skip') continue
+    if (unknown) return null
+    const label = labelOf(stage)
+    if (item.state === 'running')
+      return at(part, {
+        stage,
+        label: `${label}を開く`,
+        detail: `${label}が動いています。${item.summary}`,
+        path: null,
+        marked: false,
+        opens: true,
+      })
+    if (item.state !== 'blocked' || item.back === null)
+      return at(
+        part,
+        item.next ? fromNext(stage, item.next, true, stage, item) : fallback(stage, stage, item),
+      )
+    const back = backSlot(view, slot, item.back)
+    if (back === null || back.item === null) return null
+    return at(
+      back.part,
+      back.item.next
+        ? fromNext(back.stage, back.item.next, true, stage, item)
+        : fallback(back.stage, stage, item),
+    )
+  }
+  if (unknown) return null
+  for (const { part, stage, item } of [...slots].reverse()) {
+    if (item?.next) return at(part, fromNext(stage, item.next, false, stage, item))
+  }
+  return {
+    stage: null,
+    label: '',
+    detail: '全ての段階が済みました。',
+    path: null,
+    marked: false,
+    opens: true,
+    part: null,
+  }
+}
+
+/** 段の中の段階が全て済みか不要か (読めない段階があれば偽) */
+export const isPartDone = (progress: PartProgress) =>
+  PART_STAGES.every((stage) => {
+    const state = progress[stage]?.state
+    return state === 'done' || state === 'skip'
+  })
+
+/**
+ * 段に分けた問題の推論が, 前の段階が済んでいないための前提の不足か (段階の並びと同じく
+ * 未着手と出す). 推論の戻る段階が済んでいないときと, まだ済んでいない段があるときに真.
+ * 全ての段が済んだのに前提が不足なら, ユーザーが直す不足として偽
+ */
+export function isInferWaiting(view: Overview): boolean {
+  const progress = view.progress
+  if (progress?.infer?.state !== 'blocked') return false
+  // 段の並び (`parts`) を基準に見る. 段ごとの進みが足りない応答では, 足りない段を済んでいない段とみなす
+  const allDone = view.parts.every((part) => {
+    const item = view.partProgress.find((row) => row.part === part)
+    return item !== undefined && isPartDone(item.progress)
+  })
+  return isWaiting(progress, 'infer') || !allDone
+}
+
+/** 前の段階が済んでいないための前提の不足を, 未着手として出すときの短い文 */
+export function waitingSummary(stage: StageKey, item: StageProgress, parted: boolean): string {
+  if (stage === 'infer' && parted) return '全ての段の学習が済むと、段をつないで推論できます。'
+  const back = item.back === null ? '前の段階' : `${labelOf(item.back)}の段階`
+  return `${back}が済むと始められます。`
+}
+
+/**
+ * 段の 4 つの段階が全て未着手か (前の段階が済んでいないための前提の不足は, 段階の並びと同じく
+ * 未着手とみなす. 読めない段階があれば偽)
+ */
+export function isPartUnstarted(progress: PartProgress): boolean {
+  const map = { ...progress, infer: null }
+  return PART_STAGES.every((stage) => progress[stage]?.state === 'none' || isWaiting(map, stage))
+}
+
+/**
+ * 段のカードの頭の文 (その段の今の様子を 1 文で書く)
+ *
+ * 次にすることと同じ規則を段の中だけで使う. 4 つとも `none` (前の段階が済んでいないための
+ * 前提の不足を含む) なら「まだ始めていません。」, 段階の順で
+ * 一番先にある `none`, `stale`, `blocked` の段階の短い文, その前に `running` があれば
+ * 「<段階の名前>が動いています。」, 全て `done` か `skip` なら「学習まで済みました。」.
+ * 選んだ段階より前に読めない段階があれば null
+ *
+ * @param progress - 段の進み
+ * @returns 頭の文 (決められなければ null)
+ */
+export function partHeadline(progress: PartProgress): string | null {
+  if (isPartUnstarted(progress)) return 'まだ始めていません。'
+  let unknown = false
+  for (const stage of PART_STAGES) {
+    const item = progress[stage]
+    if (item === null) {
+      unknown = true
+      continue
+    }
+    if (item.state === 'done' || item.state === 'skip') continue
+    if (unknown) return null
+    if (item.state === 'running') return `${labelOf(stage)}が動いています。`
+    return reasonOf(stage, item)
+  }
+  return unknown ? null : '学習まで済みました。'
+}
+
+/** ジョブの状態の語 (docs/DESIGN.md 5 の節. 知らない値は「未完了」) */
+const JOB_STATES: Record<string, string> = {
+  running: '実行中',
+  finishing: '終了処理中',
+  completed: '完了',
+  stopped: '中断',
+  failed: '失敗',
+}
+
+export const jobStateLabel = (state: string) => JOB_STATES[state] ?? '未完了'
+
+/**
+ * 時刻を `YYYY-MM-DD HH:MM` (この PC の時刻) にする
+ *
+ * @param value - 段階が返した時刻の文字
+ * @returns 書いた時刻 (無ければ「-」. 読めなければ元の文字)
+ */
+export function formatTime(value: string | null): string {
+  if (value === null) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 問題のページの値を読んだ結果 */
+export type OverviewLoad =
+  | { status: 'loading' }
+  | { status: 'ready'; view: Overview }
+  /** 一覧に無い問題 (404) */
+  | { status: 'missing' }
+  /** 読めなかった (ネットワークのエラーと 404 以外の応答) */
+  | { status: 'error' }
+
+/**
+ * 問題のページの値を読む. 問題が替わったときと, 返す `reload` を呼んだときに読み直す
+ * (キャッシュしない. 段階の画面で進めた後に戻ると, すぐ新しい状態を見せるため)
+ *
+ * @param project - 問題の識別子
+ * @returns 読んだ結果と, 読み直す関数
+ */
+export function useOverview(project: string): [OverviewLoad, () => void] {
+  const [load, setLoad] = useState<{ project: string; version: number; value: OverviewLoad }>({
+    project,
+    version: 0,
+    value: { status: 'loading' },
+  })
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const settle = (value: OverviewLoad) => {
+      if (!controller.signal.aborted) setLoad({ project, version, value })
+    }
+    fetch(`/api/studio/problems/${encodeURIComponent(project)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 404) return settle({ status: 'missing' })
+        if (!response.ok) return settle({ status: 'error' })
+        const view = toOverview(await response.json())
+        settle(view === null ? { status: 'error' } : { status: 'ready', view })
+      })
+      .catch(() => settle({ status: 'error' }))
+    return () => controller.abort()
+  }, [project, version])
+
+  const reload = useCallback(() => setVersion((count) => count + 1), [])
+  // 別の問題の値と, 読み直しの前の値は出さない
+  const value =
+    load.project === project && load.version === version
+      ? load.value
+      : { status: 'loading' as const }
+  return [value, reload]
+}
