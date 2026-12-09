@@ -1,7 +1,8 @@
 import { ChevronRight, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useId } from 'react'
-import type { MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
+import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
@@ -27,7 +28,7 @@ import {
 } from './lib/overview'
 import { STATE_LABELS, isWaiting, labelOf, type StageProgress } from './lib/progress'
 import { StageDot } from './StageDot'
-import { stageUrl, type StageKey } from './stages'
+import { HOME_PATH, stageUrl, type StageKey } from './stages'
 
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
@@ -51,13 +52,6 @@ const VERDICT_WORDS = {
 
 const LINK =
   'rounded text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-
-/** 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る */
-const plainClick = (event: MouseEvent<HTMLAnchorElement>, open: () => void) => {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  event.preventDefault()
-  open()
-}
 
 /** 段階の画面を開くリンク (段に分けた問題では段の欄を替えてから開く) */
 function OpenLink({
@@ -695,7 +689,7 @@ function Notice({ children }: { children: ReactNode }) {
  * @param project - 問題の識別子
  * @param openPart - 上部のバーの段の欄で今選んでいる段 (段が 1 つの問題は null)
  * @param onOpen - 段と段階を開く関数
- * @param onLeave - 問題を外して問題の設定の段階へ移る関数 (一覧に無い問題のとき)
+ * @param onLeave - 問題を外してホームへ移る関数 (一覧に無い問題のとき)
  */
 export function OverviewPage({
   project,
@@ -725,9 +719,9 @@ export function OverviewPage({
         {load.status === 'missing' && (
           <Notice>
             <p className="font-medium">この問題は一覧にありません。</p>
-            {/* 一覧に無い問題を URL に残したまま移らないよう, 先に問題を外す */}
+            {/* 一覧に無い問題を URL に残したまま移らないよう, 先に問題を外してからホームへ移る */}
             <a
-              href={stageUrl('problem', null)}
+              href={HOME_PATH}
               onClick={(event) => plainClick(event, onLeave)}
               className={`text-[15px] ${LINK}`}
             >

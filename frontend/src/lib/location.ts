@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import {
   FIRST_STAGE,
+  HOME_PATH,
   PROJECT_ID_PATTERN,
   PROJECT_PARAM,
+  isHomePath,
   isOverviewPath,
   overviewUrl,
   projectFromSearch,
@@ -18,8 +20,10 @@ import { PROJECT_KEY, readStorage, writeStorage, type ChosenPart } from './stora
 
 /** 選んだ段階と問題, 段階のルートの部品を作り直すための回数 */
 export interface StageLocation {
-  /** パスの最初の区切りで選んだ段階 (問題のページでは最初の段階) */
+  /** パスの最初の区切りで選んだ段階 (ホームと問題のページでは最初の段階) */
   stage: StageKey
+  /** ホーム (`/`) を開いているか */
+  home: boolean
   /** 問題のページ (`/overview`) を開いているか */
   overview: boolean
   /** 検索の引数 `project` で選んだ問題の識別子 (入っていなければ null) */
@@ -42,8 +46,14 @@ export type StageGo = (
   part?: ChosenPart | null,
 ) => void
 
-/** 問題のページを開く関数 (今の問題で開く. 履歴を増やす) */
-export type OverviewGo = () => void
+/** 問題のページを開く関数 (`project` を省けば今の問題で開く. 履歴を増やす) */
+export type OverviewGo = (project?: string) => void
+
+/** ホームを開く関数 (`replace` は今の履歴を置き換える. 既定は履歴を増やす) */
+export type HomeGo = (mode?: 'push' | 'replace') => void
+
+/** 問題を決めて段階の頭を開く関数 (ホームから問題の設定の段階を開くときに使う. 履歴を増やす) */
+export type StageOpen = (stage: StageKey, project: string | null) => void
 
 /** 問題を替える関数 (`push` は履歴を増やす. `replace` は今の履歴を置き換える) */
 export type ProjectChange = (project: string | null, mode: 'push' | 'replace') => void
@@ -125,58 +135,64 @@ function currentWith(project: string | null): string {
   return `${pathname}${searchWithProject(search, project)}${hash}`
 }
 
-/**
- * 今の URL から段階と問題を選ぶ. 段階に合わない経路 (`/` と知らない頭) は最初の段階の頭に
- * 置き換える (履歴を増やさない). 開いたとき (`initial`) に URL に問題が無ければ,
- * `localStorage` の `studio-project` を既定にして URL に入れる (URL を正にし,
- * URL に問題が無いときだけ既定を使う). `current` は今の選び (段階に合わないパスへ戻ったときに保つ).
- * 問題のページ (`/overview`) は段階の画面と同じ規則で問題を読み, 問題が決まらなければ最初の段階へ移す
- * (ホームができるまでの間, 問題を選ぶ所は問題の設定の段階にあるため)
- */
-export function resolveLocation(
-  initial: boolean,
-  current: string | null = null,
-): {
+/** 今の URL で開く画面 (`replaced` は URL を置き換えたか) */
+interface Resolved {
   stage: StageKey
   project: string | null
   replaced: boolean
   overview: boolean
-} {
+  home: boolean
+}
+
+/**
+ * 今の URL から画面と問題を選ぶ (docs/DESIGN.md 3 の節と 12 の節)
+ *
+ * `/` はホームにし, 段階に合わない経路 (知らない頭) はホームに置き換える (履歴を増やさない).
+ * ホームは問題を持たないので, `localStorage` の `studio-project` があっても段階の画面へ移さず,
+ * URL の `project` も外す. 段階の画面と問題のページは URL の問題を先にし, 開いたとき (`initial`) に
+ * URL に問題が無ければ `studio-project` を既定にして URL に入れる (古いブックマークの補い).
+ * 問題のページで問題が決まらなければホームへ移す
+ */
+export function resolveLocation(initial: boolean): Resolved {
   const { pathname, search, hash } = window.location
   const known = stageFromPath(pathname)
   const raw = rawProjectFromSearch(search)
   const fromUrl = projectFromSearch(search)
   const saved = initial ? readStorage(PROJECT_KEY) : null
   const stored = saved !== null && PROJECT_ID_PATTERN.test(saved) ? saved : null
-  if (isOverviewPath(pathname) && (fromUrl ?? stored) !== null) {
+  const home = (replaced: boolean): Resolved => ({
+    stage: FIRST_STAGE,
+    project: null,
+    replaced,
+    overview: false,
+    home: true,
+  })
+  if (isOverviewPath(pathname)) {
     const project = fromUrl ?? stored
-    if (project !== raw || pathname !== overviewUrl(null)) {
-      original.replaceState(replacedState(), '', `${overviewUrl(project)}${hash}`)
-      return { stage: FIRST_STAGE, project, replaced: true, overview: true }
+    if (project === null) {
+      original.replaceState(replacedState(), '', `${HOME_PATH}${hash}`)
+      return home(true)
     }
-    return { stage: FIRST_STAGE, project, replaced: false, overview: true }
+    const replaced = project !== raw || pathname !== overviewUrl(null)
+    if (replaced) original.replaceState(replacedState(), '', `${overviewUrl(project)}${hash}`)
+    return { stage: FIRST_STAGE, project, replaced, overview: true, home: false }
   }
   if (known === null) {
-    // 段階に合わない経路は問題を持たないので, 今の選びを保って最初の段階へ移す (他の引数と # は残す)
-    const project = fromUrl ?? stored ?? current
-    original.replaceState(
-      replacedState(),
-      '',
-      `${stageBase(FIRST_STAGE)}${searchWithProject(search, project)}${hash}`,
-    )
-    return { stage: FIRST_STAGE, project, replaced: true, overview: false }
+    // 知らない経路と, 問題の入った `/` は `/` に置き換える (# は残す)
+    if (!isHomePath(pathname) || raw !== null) {
+      original.replaceState(replacedState(), '', `${HOME_PATH}${hash}`)
+      return home(true)
+    }
+    return home(false)
   }
   // 識別子の形でない値は URL から外す (部品には渡さない)
   const project = fromUrl ?? stored
   if (project !== raw) {
     original.replaceState(replacedState(), '', currentWith(project))
-    return { stage: known, project, replaced: true, overview: false }
+    return { stage: known, project, replaced: true, overview: false, home: false }
   }
-  return { stage: known, project, replaced: false, overview: false }
+  return { stage: known, project, replaced: false, overview: false, home: false }
 }
-
-/** 今の URL から段階を選ぶ (合わない経路は最初の段階の頭に置き換える) */
-export const readStage = (): StageKey => resolveLocation(true).stage
 
 /** 今の経路と検索の文字列 */
 const currentHref = () => `${window.location.pathname}${window.location.search}`
@@ -309,30 +325,31 @@ function keepProject(onChange: () => void): () => void {
  * 間の戻ると進みでは部品を作り直さず, `project` の props だけを替える. 選んだ問題は
  * `localStorage` にも残す (URL に問題が無いときの既定)
  */
-export function useStageLocation(): [StageLocation, StageGo, ProjectChange, OverviewGo] {
+export function useStageLocation(): {
+  location: StageLocation
+  go: StageGo
+  changeProject: ProjectChange
+  openOverview: OverviewGo
+  goHome: HomeGo
+  openStage: StageOpen
+} {
   const [state, setState] = useState(() => {
-    const { stage, project, overview } = resolveLocation(true)
-    return { stage, project, overview, visit: 0 }
+    const { stage, project, overview, home } = resolveLocation(true)
+    return { stage, project, overview, home, visit: 0 }
   })
   // 段階の中の移動でも替わる今の場所 (同じ値なら描き直さない)
   const [href, setHref] = useState(currentHref)
 
-  // 戻ると進むで読むための今の選び
-  const latest = useRef(state.project)
-  useEffect(() => {
-    latest.current = state.project
-  }, [state.project])
-
   useEffect(() => {
     const restore = keepProject(() => setHref(currentHref()))
     const onPopState = () => {
-      const { stage, project, replaced, overview } = resolveLocation(false, latest.current)
+      const { stage, project, replaced, overview, home } = resolveLocation(false)
       setHref(currentHref())
       setState((prev) => {
-        if (prev.stage !== stage || prev.overview !== overview)
-          return { stage, project, overview, visit: prev.visit + 1 }
+        if (prev.stage !== stage || prev.overview !== overview || prev.home !== home)
+          return { stage, project, overview, home, visit: prev.visit + 1 }
         // 段階の頭を置き換えたときは, 部品のルーターが置き換えの前の経路を読んでいるので作り直す
-        if (replaced) return { stage, project, overview, visit: prev.visit + 1 }
+        if (replaced) return { stage, project, overview, home, visit: prev.visit + 1 }
         return prev.project === project ? prev : { ...prev, project }
       })
     }
@@ -343,9 +360,11 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
     }
   }, [])
 
-  // URL の問題を, URL に問題が無いときの既定として残す
+  // URL の問題を, URL に問題が無いときの既定として残す. 消すのは問題を外したとき (changeProject の null)
+  // だけにする (ホームを開いたときと, ホームから問題を選ばずに段階を開いたときに, 古いブックマークの
+  // 補いを消さないため)
   useEffect(() => {
-    writeStorage(PROJECT_KEY, state.project)
+    if (state.project !== null) writeStorage(PROJECT_KEY, state.project)
   }, [state.project])
 
   const go = useCallback<StageGo>((next, path = null, mode = 'push', part = null) => {
@@ -367,21 +386,65 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
       original.replaceState(replacedState(part), '', url)
     else original.pushState(pushedState(part), '', url)
     setHref(currentHref())
-    setState((prev) => ({ stage: next, project, overview: false, visit: prev.visit + 1 }))
+    setState((prev) => ({
+      stage: next,
+      project,
+      overview: false,
+      home: false,
+      visit: prev.visit + 1,
+    }))
   }, [])
 
-  const openOverview = useCallback<OverviewGo>(() => {
-    // 今の問題で開く. 開くたびに読み直すよう, 開いていても作り直す
-    const project = projectFromSearch(window.location.search)
+  const openOverview = useCallback<OverviewGo>((chosen) => {
+    // 渡した問題か今の問題で開く. 開くたびに読み直すよう, 開いていても作り直す.
+    // 別の問題を開くときは段を引き継がない (段は問題ごとのため)
+    const current = projectFromSearch(window.location.search)
+    const project = chosen ?? current
     if (project === null) return
     const url = overviewUrl(project)
-    if (isOverviewPath(window.location.pathname)) original.replaceState(replacedState(), '', url)
-    else original.pushState(pushedState(), '', url)
+    if (isOverviewPath(window.location.pathname) && project === current)
+      original.replaceState(replacedState(), '', url)
+    else original.pushState(project === current ? pushedState() : null, '', url)
     setHref(currentHref())
-    setState((prev) => ({ ...prev, project, overview: true, visit: prev.visit + 1 }))
+    setState((prev) => ({
+      ...prev,
+      project,
+      overview: true,
+      home: false,
+      visit: prev.visit + 1,
+    }))
+  }, [])
+
+  const goHome = useCallback<HomeGo>((mode = 'push') => {
+    // 開いていても作り直す (開くたびに一覧を読み直すため). 開いているときは履歴を増やさない
+    if (mode === 'replace' || isHomePath(window.location.pathname))
+      original.replaceState(null, '', HOME_PATH)
+    else original.pushState(null, '', HOME_PATH)
+    setHref(currentHref())
+    setState((prev) => ({
+      stage: FIRST_STAGE,
+      project: null,
+      overview: false,
+      home: true,
+      visit: prev.visit + 1,
+    }))
+  }, [])
+
+  const openStage = useCallback<StageOpen>((next, project) => {
+    original.pushState(null, '', stageUrl(next, project))
+    setHref(currentHref())
+    setState((prev) => ({
+      stage: next,
+      project,
+      overview: false,
+      home: false,
+      visit: prev.visit + 1,
+    }))
   }, [])
 
   const changeProject = useCallback<ProjectChange>((next, mode) => {
+    // 問題を外したときは, URL に問題が無くても消す (消した問題で古い URL を開かないため)
+    if (next === null) writeStorage(PROJECT_KEY, null)
     if (projectFromSearch(window.location.search) === next) return
     // 段階の中の経路は残し, 部品は作り直さない (部品が `project` の props の変化で追う)
     // 置き換えは今の state を引き継ぐ. 別の問題の履歴を増やすときは, 段を引き継がない (段は問題ごとのため)
@@ -391,16 +454,20 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
     setState((prev) => ({ ...prev, project: next }))
   }, [])
 
-  return [
-    {
+  const page = state.home ? 'home' : state.overview ? 'overview' : state.stage
+  return {
+    location: {
       stage: state.stage,
+      home: state.home,
       overview: state.overview,
       project: state.project,
-      key: `${state.overview ? 'overview' : state.stage}:${state.visit}`,
+      key: `${page}:${state.visit}`,
       href,
     },
     go,
     changeProject,
     openOverview,
-  ]
+    goHome,
+    openStage,
+  }
 }

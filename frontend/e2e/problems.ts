@@ -24,6 +24,31 @@ export async function problemName(page: Page, id: string): Promise<string> {
   return name as string
 }
 
+/** ホームの URL (`/`) か (origin の後のパスが `/` だけで, 検索の引数が無い) */
+export const HOME_URL = /^https?:\/\/[^/]+\/(#.*)?$/
+
+/**
+ * トークンを Cookie に置いて ML-Studio を開く. `/api/auth` の後はホーム (`/`) に移り, 問題の一覧か,
+ * 問題が無ければ初めての人への入口が出る
+ */
+export async function openStudio(page: Page): Promise<void> {
+  await page.goto('/api/auth?token=e2e-token')
+  await expect(page).toHaveURL(HOME_URL)
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^(問題の一覧|ML-Studio へようこそ)$/ }),
+  ).toBeVisible(STAGE_SHOWN)
+}
+
+/**
+ * ML-Studio を開き, ホームの「新しい問題を作る」で問題の設定の段階を問題を選ばずに開く (使う人が
+ * 新しい問題を作るときと同じ道)
+ */
+export async function openProblemStage(page: Page): Promise<void> {
+  await openStudio(page)
+  await page.getByRole('link', { name: '新しい問題を作る', exact: true }).click()
+  await expect(page).toHaveURL(/\/problem$/)
+}
+
 /** e2e/serve.sh が backend/tests/sample_data.py で作るデータの場所 */
 export const SAMPLE_DATA = `${process.cwd()}/e2e/.work/home/data`
 

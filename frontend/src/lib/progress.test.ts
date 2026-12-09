@@ -190,6 +190,7 @@ describe('nextStepOf', () => {
       path: null,
       marked: false,
       opens: true,
+      running: true,
     })
     expect(nextStageOf(progress)).toBeNull()
   })

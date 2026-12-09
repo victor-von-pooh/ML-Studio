@@ -13,6 +13,7 @@ import {
   placeTrainingPython,
   openLaunchDetails,
   openSample,
+  openStudio,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -32,7 +33,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   const images = `${process.cwd()}/e2e/.work/home/data/shapes`
 
   // 1. 問題の設定
-  await page.goto('/api/auth?token=e2e-token')
+  await openStudio(page)
   await openSample(page, '図形の写真の仕分け (自前の学習)', 'shapes')
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })

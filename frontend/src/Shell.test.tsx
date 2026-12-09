@@ -86,6 +86,8 @@ const studio = vi.hoisted(() => ({
   reply: null as { status: number; body: unknown } | null,
   /** 問題ごとの応答 (reply より先に使う) */
   byId: {} as Record<string, { status: number; body: unknown }>,
+  /** ホームの一覧 (`/api/studio/problems`) の応答 */
+  list: { status: 200, body: { items: [] } } as { status: number; body: unknown },
   urls: [] as string[],
 }))
 
@@ -118,6 +120,10 @@ function stubFetch(list: () => Promise<Response>) {
       // --mobile の起動ではない (つないでいるスマホの欄を出さない)
       if (input === '/api/mobile-enabled')
         return new Response(JSON.stringify({ enabled: false }), { status: 200 })
+      if (input === '/api/studio/problems') {
+        studio.urls.push(input)
+        return new Response(JSON.stringify(studio.list.body), { status: studio.list.status })
+      }
       if (input.startsWith('/api/studio/')) {
         studio.urls.push(input)
         const id = input.split('/').pop() ?? ''
@@ -159,11 +165,12 @@ beforeEach(() => {
   progress.hold = {}
   studio.reply = null
   studio.byId = {}
+  studio.list = { status: 200, body: { items: [] } }
   studio.urls = []
   localStorage.clear()
   sessionStorage.clear()
   document.documentElement.classList.remove('dark')
-  window.history.replaceState(null, '', '/')
+  window.history.replaceState(null, '', '/problem')
 })
 
 afterEach(() => {
@@ -271,7 +278,7 @@ describe('段に分けた問題', () => {
 })
 
 describe('ML-Studio の画面', () => {
-  it('/ は /problem に移し, 問題の設定の根の部品に頭と ML-Studio の値を渡す', async () => {
+  it('/problem は問題の設定の根の部品に頭と ML-Studio の値を渡す', async () => {
     mockProblems([])
     await renderShell()
     expect(window.location.pathname).toBe('/problem')
@@ -633,13 +640,19 @@ describe('ML-Studio の画面', () => {
     })
     expect(stage.mounts).toBe(mounts)
 
-    // 段階に合わない経路に戻ると, 最初の段階の頭に置き換えて作り直す
+    // 段階に合わない経路に戻ると, ホームに置き換えて段階の画面を外す
     act(() => {
-      window.history.pushState(null, '', '/')
+      window.history.pushState(null, '', '/unknown')
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
-    expect(window.location.pathname).toBe('/problem')
-    await waitFor(() => expect(stage.mounts).toBe(mounts + 1))
+    expect(window.location.pathname).toBe('/')
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+    expect(screen.queryByText(/^ML-Pathfinder project:/)).toBeNull()
+
+    // 戻ると, 段階の画面を作り直す
+    act(() => window.history.back())
+    await waitForStage('ML-Pathfinder')
+    expect(stage.mounts).toBe(mounts + 1)
   })
 
   it('一覧に無い選びも欄に出す', async () => {
@@ -1372,12 +1385,13 @@ describe('選んだ問題の URL', () => {
     expect(progress.urls).toEqual([])
   })
 
-  it('知らない頭は最初の段階に移し, URL の問題は残す', async () => {
+  it('知らない頭はホームに移し, 問題は選ばない', async () => {
     mockProblems(lists)
     window.history.replaceState(null, '', '/unknown?project=222222222222')
-    await renderShell()
-    expect(window.location.pathname + window.location.search).toBe('/problem?project=222222222222')
-    expect(stage.props?.project).toBe('222222222222')
+    render(<Shell />)
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/')
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveValue('')
   })
 
   it('識別子の形でない値は URL から外し, 部品には null を渡す (他の引数は残す)', async () => {
@@ -1391,13 +1405,12 @@ describe('選んだ問題の URL', () => {
     expect(stage.props?.project).toBeNull()
   })
 
-  it('段階に合わない経路を直すときも, 他の引数と # を残す', async () => {
+  it('段階に合わない経路をホームに直すときは, # だけを残す', async () => {
     mockProblems(lists)
     window.history.replaceState(null, '', '/unknown?x=%20y&project=222222222222#h')
-    await renderShell()
-    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
-      '/problem?x=%20y&project=222222222222#h',
-    )
+    render(<Shell />)
+    await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/#h')
   })
 })
 
@@ -1532,7 +1545,7 @@ describe('チュートリアルの欄', () => {
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 7 }))
     await renderShell()
     expect(
-      within(panel()).getByText('この章は「データの分析」の段階 (2 段目) で進める。'),
+      within(panel()).getByText('この章は「データの分析」の段階 (2 段目) でする。'),
     ).toBeInTheDocument()
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Fathom')
@@ -1568,7 +1581,7 @@ describe('チュートリアルの欄', () => {
     await renderShell()
     expect(
       within(panel()).getByText(
-        'この章は「データの分析」の段階で進める。先に問題の設定の段階で問題を選ぶ。',
+        'この章は「データの分析」の段階でする。まず問題の設定の段階で問題を選ぶ。',
       ),
     ).toBeInTheDocument()
     expect(within(panel()).queryByRole('button', { name: 'この画面を開く' })).toBeNull()
@@ -1813,19 +1826,20 @@ describe('問題のページ', () => {
     render(<Shell />)
     expect(await screen.findByText('この問題は一覧にありません。')).toBeInTheDocument()
     const list = screen.getByRole('link', { name: '問題の一覧を開く' })
-    expect(list).toHaveAttribute('href', '/problem')
-    // 押すと, 一覧に無い問題を URL から外してから問題の設定の段階へ移る
+    expect(list).toHaveAttribute('href', '/')
+    // 押すと, 一覧に無い問題を URL から外してからホームへ移る
     fireEvent.click(list)
-    await waitForStage('ML-Pathfinder')
-    expect(window.location.pathname + window.location.search).toBe('/problem')
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/')
     expect(screen.getByRole('combobox', { name: '問題' })).toHaveValue('')
   })
 
-  it('問題が決まらなければ最初の段階へ移し, localStorage の問題があればそれで開く', async () => {
+  it('問題が決まらなければホームへ移し, localStorage の問題があればそれで開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
     window.history.replaceState(null, '', '/overview')
-    await renderShell()
-    expect(window.location.pathname).toBe('/problem')
+    render(<Shell />)
+    await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })
+    expect(window.location.pathname).toBe('/')
     cleanup()
 
     localStorage.setItem('studio-project', '111111111111')
@@ -1838,7 +1852,7 @@ describe('問題のページ', () => {
     )
   })
 
-  it('問題の欄を「-」にすると最初の段階へ移り, 履歴は 1 つだけ増える', async () => {
+  it('問題の欄を「-」にするとホームへ移り, 履歴は 1 つだけ増える', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
     studio.reply = { status: 200, body: { ...partedOverview(), parts: [], part_progress: [] } }
     window.history.replaceState(null, '', '/overview?project=111111111111')
@@ -1847,8 +1861,8 @@ describe('問題のページ', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: '問題' }), {
       target: { value: '' },
     })
-    await waitForStage('ML-Pathfinder')
-    expect(window.location.pathname + window.location.search).toBe('/problem')
+    await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })
+    expect(window.location.pathname + window.location.search).toBe('/')
     // 問題を外した問題のページの履歴は置き換えるので, 戻ると問題のページに戻る
     expect(window.history.length).toBe(before + 1)
     window.history.back()
@@ -2270,5 +2284,230 @@ describe('段をまたぐ次にすることのバー', () => {
     studio.reply = { status: 404, body: { detail: 'この問題は一覧にありません。' } }
     act(() => stage.props?.onProgressChange?.())
     await waitFor(() => expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull())
+  })
+})
+
+describe('ホーム', () => {
+  /** 一覧の 1 件 (段が 1 つの問題) */
+  const singleItem = (id: string, name: string, data = mark('stale', '古い')) => ({
+    id,
+    name,
+    updated_at: '2026-12-09T10:00:00',
+    broken: false,
+    parts: [],
+    progress: {
+      problem: mark('done'),
+      data,
+      model: mark('none'),
+      train: mark('none'),
+      infer: mark('none'),
+    },
+    part_progress: [],
+  })
+
+  it('問題が無ければ入口を出し, 段階の並びと次にすることのバーを出さない', async () => {
+    mockProblems([])
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '段階' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'ML-Studio' })).toHaveAttribute('aria-current', 'page')
+
+    // 「チュートリアルで始める」は欄を 1 章から開く
+    localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 5 }))
+    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルで始める' }))
+    expect(await screen.findByRole('heading', { name: /^1\. / })).toBeInTheDocument()
+
+    // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
+    fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))
+    await waitForStage('ML-Pathfinder')
+    expect(window.location.pathname + window.location.search).toBe('/problem')
+    expect(stage.props?.project).toBeNull()
+  })
+
+  it('localStorage に問題があっても, / はホームを出し, 残した問題を消さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    localStorage.setItem('studio-project', '111111111111')
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    expect(await screen.findByRole('heading', { name: '問題の一覧' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/')
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveValue('')
+    expect(localStorage.getItem('studio-project')).toBe('111111111111')
+    expect(stage.app).toBeNull()
+
+    // 「新しい問題を作る」で問題を選ばずに段階を開いても, 残した問題を消さない
+    fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))
+    await waitForStage('ML-Pathfinder')
+    expect(stage.props?.project).toBeNull()
+    expect(localStorage.getItem('studio-project')).toBe('111111111111')
+  })
+
+  it('行のリンクの説明に, 段の数, 古い段階の数, 次にすること, 更新の時刻を入れる', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    const link = await screen.findByRole('link', { name: '傘' })
+    expect(link).toHaveAccessibleDescription(/^古い段階 1 次にすること.+ 更新 /)
+  })
+
+  it('ホームのチュートリアルの欄は, 問題の設定でない段階の章では問題を開くよう書き, ボタンを出さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 5 }))
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    const panel = await screen.findByRole('complementary', { name: /^5\. / })
+    expect(panel).toHaveTextContent(
+      'この章は「データの分析」の段階でする。まず問題の一覧から問題を開く。',
+    )
+    expect(within(panel).queryByRole('button', { name: /を開く$/ })).toBeNull()
+  })
+
+  it('一覧の行に名前, 段の数, 次にすること, 古い段階の数, 更新の時刻を出し, 押すと問題のページを開く', async () => {
+    mockProblems([
+      { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
+      { id: '222222222222', name: '売上', parts: [] },
+      { id: '333333333333', name: '壊れた問題', parts: [] },
+    ])
+    const parted = partedOverview()
+    studio.list = {
+      status: 200,
+      body: {
+        items: [
+          {
+            ...parted,
+            part_progress: [
+              parted.part_progress[0],
+              {
+                part: '傘が要るか',
+                progress: { ...parted.part_progress[1]!.progress, model: mark('stale') },
+              },
+            ],
+          },
+          singleItem('222222222222', '売上'),
+          {
+            id: '333333333333',
+            name: '壊れた問題',
+            updated_at: null,
+            broken: true,
+            parts: [],
+            progress: null,
+            part_progress: [],
+          },
+        ],
+      },
+    }
+    studio.reply = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    const list = await screen.findByRole('list', { name: '問題の一覧' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toHaveTextContent('2 つの段に分けた問題')
+    expect(within(rows[0]!).getByTestId('home-next')).toHaveTextContent(
+      '次にすること 「傘が要るか」の段 データの分析の段階で、データセットを書き出す',
+    )
+    // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは, 段階の順で先にあるデータの分析)
+    expect(within(rows[0]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
+    expect(rows[1]).not.toHaveTextContent('つの段')
+    expect(within(rows[1]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
+    expect(rows[1]).toHaveTextContent(/更新 2026-12-09 \d\d:\d\d/)
+    // 読めない問題は名前と「開けません」だけで, 押すと問題の設定の段階をその問題で開く
+    expect(within(rows[2]!).getByRole('link', { name: '壊れた問題' })).toHaveAttribute(
+      'href',
+      '/problem?project=333333333333',
+    )
+    expect(rows[2]).toHaveTextContent('開けません')
+    expect(within(rows[2]!).queryByTestId('home-next')).toBeNull()
+
+    // 行を押すと問題のページを開く
+    const link = within(rows[0]!).getByRole('link', { name: '傘' })
+    expect(link).toHaveAttribute('href', '/overview?project=111111111111')
+    fireEvent.click(link)
+    expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/overview?project=111111111111')
+
+    // アプリの名前でホームに戻り, 一覧を読み直す
+    const reads = studio.urls.filter((url) => url === '/api/studio/problems').length
+    fireEvent.click(screen.getByRole('link', { name: 'ML-Studio' }))
+    expect(await screen.findByRole('heading', { name: '問題の一覧' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    expect(studio.urls.filter((url) => url === '/api/studio/problems')).toHaveLength(reads + 1)
+
+    // 読めない問題の行は問題の設定の段階を開く
+    fireEvent.click(await screen.findByRole('link', { name: '壊れた問題' }))
+    await waitForStage('ML-Pathfinder')
+    expect(stage.props?.project).toBe('333333333333')
+  })
+
+  it('段階の画面からアプリの名前でホームに戻り, 戻るで段階の画面に戻る', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const home = screen.getByRole('link', { name: 'ML-Studio' })
+    expect(home).toHaveAttribute('href', '/')
+    fireEvent.click(home)
+    expect(await screen.findByRole('heading', { name: '問題の一覧' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '段階' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '問題のページ' })).toBeNull()
+    act(() => window.history.back())
+    await waitForStage('ML-Fathom')
+    expect(window.location.pathname + window.location.search).toBe('/data?project=111111111111')
+  })
+
+  it('ホームの問題の欄で選ぶと, その問題の問題のページを開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    studio.reply = { status: 200, body: { ...partedOverview(), parts: [], part_progress: [] } }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    await screen.findByRole('heading', { name: '問題の一覧' })
+    fireEvent.change(await screen.findByRole('combobox', { name: '問題' }), {
+      target: { value: '111111111111' },
+    })
+    expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/overview?project=111111111111')
+  })
+
+  it('一覧を読めないときは読めなかったことと再読み込みを出し, 押すと読み直す', async () => {
+    mockProblems([])
+    studio.list = { status: 502, body: { detail: '問題の設定のアプリが応答しません。' } }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    expect(
+      await screen.findByText('問題の一覧が読めませんでした。再読み込みしてください。'),
+    ).toBeInTheDocument()
+    studio.list = { status: 200, body: { items: [] } }
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }))
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+  })
+
+  it('問題があるときも, 一覧の上のリンクでチュートリアルを前に読んでいた章から開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }
+    localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 3 }))
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    fireEvent.click(await screen.findByRole('button', { name: 'チュートリアルを開く' }))
+    expect(await screen.findByRole('heading', { name: /^3\. / })).toBeInTheDocument()
+  })
+})
+
+describe('残した問題を消すとき', () => {
+  it('URL に問題が無くても, 部品が問題を消したと知らせたら studio-project を消す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    window.history.replaceState(null, '', '/data')
+    await renderShell()
+    expect(stage.props?.project).toBeNull()
+    // 別のタブで選んだ問題が残っている (この後に部品が, その問題を消したと知らせる)
+    localStorage.setItem('studio-project', '111111111111')
+    fireEvent.click(screen.getByRole('button', { name: '部品の中で消す' }))
+    expect(localStorage.getItem('studio-project')).toBeNull()
+    expect(window.location.pathname + window.location.search).toBe('/data')
   })
 })

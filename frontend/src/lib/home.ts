@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useState } from 'react'
+
+import { STAGES } from '../stages'
+import { PART_STAGES, overviewStepOf, stepPartOf, toOverview, type Overview } from './overview'
+import { labelOf } from './progress'
+
+// ホーム (docs/DESIGN.md 12 の節の「ホーム」) の値. `GET /api/studio/problems` の応答を読み,
+// 1 行に出す次にすることと古い段階の数を決める
+
+/** 一覧の 1 行に出す次にすることの文 (問題のページと同じ規則で選ぶ) */
+export interface HomeStep {
+  /** 段の名前 (段に分けた問題の段の段階だけ. 他は null) */
+  part: string | null
+  /** 何をするかの文 */
+  text: string
+}
+
+/**
+ * 一覧の 1 行に出す次にすること
+ *
+ * 問題のページの次にすること (`overviewStepOf`) を, 開いている段を決めずに選ぶ. 段階の `next` なら
+ * 「<段階の名前>の段階で、<label>」, 段階が動いていれば「<段階の名前>が動いています。」,
+ * 段階を開くだけの既定なら `label` (「<段階の名前>を開く」) にする. 全ての段階が済んでいれば
+ * 「全ての段階が済みました。」. 読めない段階があって選べなければ, 問題のページと同じ文で読めなかったことを出す
+ *
+ * @param view - 一覧の 1 件
+ * @returns 段の名前と文
+ */
+export function homeStepOf(view: Overview): HomeStep {
+  const step = overviewStepOf(view, null)
+  if (step === null)
+    return {
+      part: null,
+      text: '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
+    }
+  if (step.stage === null) return { part: null, text: step.detail }
+  const label = labelOf(step.stage)
+  const text = !step.opens
+    ? `${label}の段階で、${step.label}`
+    : step.running === true
+      ? `${label}が動いています。`
+      : step.label
+  return { part: stepPartOf(step), text }
+}
+
+/**
+ * 古い段階の数 (段と段階の組のうち状態が `stale` のもの. 推論の段階は問題に 1 つ)
+ *
+ * @param view - 一覧の 1 件
+ * @returns 数
+ */
+export function staleCount(view: Overview): number {
+  if (view.progress === null) return 0
+  const infer = view.progress.infer?.state === 'stale' ? 1 : 0
+  if (view.parts.length < 2)
+    return STAGES.filter((stage) => view.progress?.[stage.key]?.state === 'stale').length
+  return (
+    infer +
+    view.partProgress.reduce(
+      (count, { progress }) =>
+        count + PART_STAGES.filter((stage) => progress[stage]?.state === 'stale').length,
+      0,
+    )
+  )
+}
+
+/** ホームの一覧を読んだ結果 */
+export type HomeLoad =
+  | { status: 'loading' }
+  | { status: 'ready'; items: Overview[] }
+  /** 読めなかった (ネットワークのエラーと, 問題の設定の段階が応答しないときの 502 など) */
+  | { status: 'error' }
+
+/**
+ * `GET /api/studio/problems` の応答を読む
+ *
+ * @param body - 応答の本文
+ * @returns 一覧 (形が合わなければ null. 形の合わない行は除く)
+ */
+export function toHomeItems(body: unknown): Overview[] | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null
+  const { items } = body as { items?: unknown }
+  if (!Array.isArray(items)) return null
+  return items.flatMap((row) => toOverview(row) ?? [])
+}
+
+/**
+ * ホームの一覧を読む. ホームを開くたび (部品を作るたび) と, 返す `reload` を呼んだときに読み直す
+ * (キャッシュしない. 段階の画面で進めた後に戻ると, すぐ新しい状態を見せるため)
+ *
+ * @returns 読んだ結果と, 読み直す関数
+ */
+export function useHomeList(): [HomeLoad, () => void] {
+  const [load, setLoad] = useState<{ version: number; value: HomeLoad }>({
+    version: 0,
+    value: { status: 'loading' },
+  })
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const read = async (): Promise<HomeLoad> => {
+      try {
+        const response = await fetch('/api/studio/problems', { signal: controller.signal })
+        if (!response.ok) return { status: 'error' }
+        const items = toHomeItems(await response.json())
+        return items === null ? { status: 'error' } : { status: 'ready', items }
+      } catch {
+        return { status: 'error' }
+      }
+    }
+    void read().then((value) => {
+      if (!controller.signal.aborted) setLoad({ version, value })
+    })
+    return () => controller.abort()
+  }, [version])
+
+  const reload = useCallback(() => setVersion((count) => count + 1), [])
+  // 読み直しの前の値は出さない
+  const value = load.version === version ? load.value : { status: 'loading' as const }
+  return [value, reload]
+}

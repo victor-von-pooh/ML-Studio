@@ -15,6 +15,7 @@ import {
   openLaunchDetails,
   openResultDetails,
   openSample,
+  openStudio,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -45,7 +46,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   const budget = 100
 
   // 1. 問題の設定
-  await page.goto('/api/auth?token=e2e-token')
+  await openStudio(page)
   await openSample(page, 'クーポンを配る相手 (効果の見積もり)', 'coupons/coupons.csv')
   const opened = new URL(page.url()).pathname.split('/').pop()!
   const select = page.getByRole('combobox', { name: '問題', exact: true })

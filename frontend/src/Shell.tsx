@@ -26,15 +26,17 @@ import {
   useProgress,
   type ProgressMap,
 } from './lib/progress'
+import { isPlainClick, plainClick } from './lib/click'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
+import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
 import { StageDot } from './StageDot'
 import {
-  FIRST_STAGE,
+  HOME_PATH,
   STAGES,
   overviewUrl,
   projectFromSearch,
@@ -240,12 +242,8 @@ function StageNav({
   onGo: (stage: StageKey) => void
 }) {
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
-  const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    event.preventDefault()
-    onGo(key)
-  }
+  const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) =>
+    plainClick(event, () => onGo(key))
   return (
     <nav
       aria-label="段階"
@@ -350,10 +348,7 @@ function NextStepBar({
       : samePart && (path === null ? stage === target : isSamePlace(href, target, path))
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     if (target === null) return
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    event.preventDefault()
-    onGo(target, path, shownPart)
+    plainClick(event, () => onGo(target, path, shownPart))
   }
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
@@ -404,16 +399,24 @@ function NextStepBar({
 
 /**
  * ML-Studio の画面. 上に共通のバー (名前, 問題の欄, 段階の並び, ライトモードとダークモードの切り替え),
- * その下に経路の頭で選んだ段階のルートの部品を置く
+ * その下にホーム, 問題のページ, 経路の頭で選んだ段階のルートの部品のどれかを置く
  */
 export function Shell() {
-  const [location, go, changeProject, openOverview] = useStageLocation()
+  const { location, go, changeProject, openOverview, goHome, openStage } = useStageLocation()
   const projects = useProjects()
-  const [project, selectProject, acceptProject] = useSelectedProject(
+  const [project, selectInBar, acceptProject] = useSelectedProject(
     projects,
     location.project,
     changeProject,
   )
+  // ホームの問題の欄で選んだときは, その問題の問題のページを開く (ホームは問題を持たないため)
+  const selectProject = (next: string | null) => {
+    if (location.home) {
+      if (next !== null) openOverview(next)
+      return
+    }
+    selectInBar(next)
+  }
   const [theme, toggleTheme] = useTheme()
   // つないでいるスマホの欄 (--mobile の起動だけ. 欄を閉じたら開いたボタンに focus を戻す)
   const devices = useMobileDevices()
@@ -505,16 +508,23 @@ export function Shell() {
   const atPlace =
     place === null ||
     (project === null
-      ? location.stage === 'problem'
+      ? !location.home && !location.overview && location.stage === 'problem'
       : !location.overview &&
         location.stage === place.stage &&
         (placePart === null || part === placePart))
+  // ホームでは, 問題の設定の段階の章は問題を作りに行けるが, 他の段階の章は問題を開いてから進める
+  // (ホームの一覧から問題を開くと問題のページが出るため, 問題を選ばずに段階を開くボタンは出さない)
+  const homeNeedsProblem = location.home && place !== null && place.stage !== 'problem'
   const placeText =
     place === null || atPlace
       ? null
-      : project === null
-        ? `この章は「${labelOf(place.stage)}」の段階で進める。先に問題の設定の段階で問題を選ぶ。`
-        : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}で進める。`
+      : homeNeedsProblem
+        ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の一覧から問題を開く。`
+        : location.home
+          ? `この章は「${labelOf(place.stage)}」の段階でする。`
+          : project === null
+            ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の設定の段階で問題を選ぶ。`
+            : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}でする。`
   // 「この画面を開く」. 問題を選んでいなければ問題の設定の段階を開く (問題を作る章より前は問題が無いため).
   // 段は上部のバーの段の欄の状態を替えてから開く (段を URL に持つまでの間. 12 の節の「作る順の決まり」)
   const openPlace = () => {
@@ -529,8 +539,7 @@ export function Shell() {
   // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
   // GitHub を開かずに欄を 1 章から開く. 新しいタブで開く操作はブラウザに任せる
   const openTutorialLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
+    if (!isPlainClick(event)) return
     const link = event.target instanceof Element ? event.target.closest('a') : null
     if (link === null || !isTutorialDocUrl(link.href)) return
     event.preventDefault()
@@ -538,13 +547,13 @@ export function Shell() {
   }
   // 問題のページから段と段階を開く. 段は上部のバーの段の欄の状態を替えてから開く
   // (段を URL に持つまでの間. docs/DESIGN.md 12 の節の「作る順の決まり」)
-  // 問題のページで問題の欄を「-」にしたときは, 問題を選ぶ所のある最初の段階へ移す
-  // (問題のページは問題が無いと出せないため. ホームができるまでの間). 問題を外した履歴を
-  // 置き換え, 戻るで問題のページに戻れるようにする (問題の無い問題のページの履歴を残さない)
+  // 問題のページで問題の欄を「-」にしたときは, 問題の一覧のあるホームへ移す
+  // (問題のページは問題が無いと出せないため). 問題を外した履歴を置き換え, 戻るで問題のページに
+  // 戻れるようにする (問題の無い問題のページの履歴を残さない)
   const leaveOverview = location.overview && project === null
   useEffect(() => {
-    if (leaveOverview) go(FIRST_STAGE, null, 'replace')
-  }, [leaveOverview, go])
+    if (leaveOverview) goHome('replace')
+  }, [leaveOverview, goHome])
   // 次にすることのバーのボタンも同じに段を替えてから開く
   // 段を替えるときは, 今の履歴に今の段を残してから, 段を残した新しい履歴へ移る (戻るで前の段に戻すため.
   // 段を URL に持つまでの間. docs/DESIGN.md 3 の節)
@@ -574,12 +583,24 @@ export function Shell() {
         href="#stage"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2"
       >
-        段階の画面へ移る
+        {location.home
+          ? '本文へ移る'
+          : location.overview
+            ? '問題のページへ移る'
+            : '段階の画面へ移る'}
       </a>
       <header
         className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
       >
-        <span className="shrink-0 text-lg font-bold">ML-Studio</span>
+        {/* アプリの名前はホームへのリンク (どの画面からも問題の一覧に戻れるようにするため) */}
+        <a
+          href={HOME_PATH}
+          onClick={(event) => plainClick(event, () => goHome())}
+          aria-current={location.home ? 'page' : undefined}
+          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline ${BAR.focus}`}
+        >
+          ML-Studio
+        </a>
         <ProjectSelect
           items={projects.items}
           error={projects.error}
@@ -600,32 +621,24 @@ export function Shell() {
         {project !== null && (
           <a
             href={overviewUrl(project)}
-            onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return
-              event.preventDefault()
-              openOverview()
-            }}
+            onClick={(event) => plainClick(event, () => openOverview())}
             aria-current={location.overview ? 'page' : undefined}
             className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
           >
             問題のページ
           </a>
         )}
-        <StageNav
-          stage={location.overview ? null : location.stage}
-          project={project}
-          progress={progress}
-          next={next}
-          hasProject={listed}
-          onGo={go}
-        />
+        {/* ホームでは段階の並びを出さない (段階は問題を開いてから進むため) */}
+        {!location.home && (
+          <StageNav
+            stage={location.overview ? null : location.stage}
+            project={project}
+            progress={progress}
+            next={next}
+            hasProject={listed}
+            onGo={go}
+          />
+        )}
         {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <button
@@ -669,7 +682,7 @@ export function Shell() {
         {/* 重ねている間は, 後ろの次にすることのバーと段階の画面を操作と読み上げから外す (inert) */}
         <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
           {/* 問題のページでは次にすることをページの中に出すので, バーを出さない */}
-          {step && !location.overview && (
+          {step && !location.overview && !location.home && (
             <NextStepBar
               step={step}
               stage={location.stage}
@@ -687,7 +700,14 @@ export function Shell() {
             onClickCapture={openTutorialLink}
             className="relative min-h-0 flex-1 overflow-clip outline-none"
           >
-            {location.overview ? (
+            {location.home ? (
+              <HomePage
+                key={location.key}
+                onOpenProblem={openOverview}
+                onOpenProblemStage={(id) => openStage('problem', id)}
+                onOpenTutorial={showTutorial}
+              />
+            ) : location.overview ? (
               project !== null && (
                 <OverviewPage
                   key={location.key}
@@ -728,7 +748,9 @@ export function Shell() {
             wide={wide}
             collapsed={tutorial.collapsed}
             place={placeText}
-            placeButton={project === null ? '問題の設定を開く' : 'この画面を開く'}
+            placeButton={
+              homeNeedsProblem ? null : project === null ? '問題の設定を開く' : 'この画面を開く'
+            }
             onCollapse={tutorial.setCollapsed}
             onChapter={tutorial.goChapter}
             onClose={hideTutorial}
