@@ -523,8 +523,8 @@ export function Shell() {
       go('problem')
       return
     }
-    if (placePart !== null) choosePart({ project, part: placePart })
-    go(place.stage)
+    // 段を替えるときは, 次にすることのボタンと同じに履歴に段を残す (戻るで前の段に戻すため)
+    openWithPart(place.stage, null, placePart)
   }
   // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
   // GitHub を開かずに欄を 1 章から開く. 新しいタブで開く操作はブラウザに任せる
