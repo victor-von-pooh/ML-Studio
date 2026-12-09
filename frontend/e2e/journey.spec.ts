@@ -533,7 +533,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // この通しの結果は判定が赤なので, ボタンは「当てにならない結果を確かめる」になる
   await page
     .getByRole('region', { name: '次にすること', exact: true })
-    .getByRole('link', { name: '当てにならない結果を確かめる', exact: true })
+    .getByRole('link', { name: '当てにならない結果を確認する', exact: true })
     .click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(shown)

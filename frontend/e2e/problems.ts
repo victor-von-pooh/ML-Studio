@@ -209,7 +209,7 @@ export async function expectResultBar(page: Page) {
   await expect(verdictLabel).toBeVisible(STAGE_SHOWN)
   const verdict = await verdictLabel.getAttribute('data-verdict')
   if (verdict === 'unreliable') {
-    await expect(bar).toContainText('この画面で、当てにならない結果を確かめる', STAGE_SHOWN)
+    await expect(bar).toContainText('この画面で、当てにならない結果を確認する', STAGE_SHOWN)
   } else {
     // 判定は当てになる (reliable) か確認できない (unknown) のどちらか. 他の値は失敗させる
     expect(['reliable', 'unknown']).toContain(verdict)
@@ -255,9 +255,12 @@ export function placeTrainingPython(projectDir: string): void {
 function projectFolderName(name: string): string {
   const safe = name
     .normalize('NFKC')
-    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
-    .replace(/^[-.]+|[-.]+$/g, '')
-  return safe.slice(0, 60).replace(/-+$/, '') || 'problem'
+    .replace(/\s+/gu, ' ')
+    .replace(/[^\p{L}\p{N}_ -]+/gu, '-')
+    .replace(/ -+|-+ /g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .replace(/^[-. ]+|[-. ]+$/g, '')
+  return safe.slice(0, 60).replace(/[- ]+$/, '') || 'problem'
 }
 
 /**
@@ -273,13 +276,16 @@ export function defaultProjectDir(name: string): string {
 }
 
 /**
- * 問いに答え終えた問題の画面で, 主なボタン「書き出して次の段階へ」を 1 回押す. バーの次にすることと,
- * 押す前に出る書き出す場所を確かめ, 押した後に次の段階 (stage) へ移り, 既定の場所に学習の
- * プロジェクトができたことを確かめる
+ * 問いに答え終えた問題の画面で, 主なボタン「書き出して次の段階へ」を 1 回押す. バーの次にすること
+ * (書き出すダイアログを開く「書き出す」) と, 押す前に出る書き出す場所を確かめ, 押した後に次の段階
+ * (stage) へ移り, 既定の場所に学習のプロジェクトができたことを確かめる
  */
 export async function exportAndGo(page: Page, name: string, stage: string): Promise<string> {
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、書き出して次の段階へ')
+  // 答えを保存し終えるまでは, 見直す問いなど別の次にすることが出ることがある
+  await expect(bar.getByRole('link', { name: '書き出す', exact: true })).toBeVisible({
+    timeout: 20_000,
+  })
   await expect(
     page.getByText(
       `押すと ~/ml-projects/${projectFolderName(name)} に書き出します。書き出した後は${stage}の段階へ移ります。`,
