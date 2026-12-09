@@ -504,8 +504,9 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
  *
  * 問題のページと同じ `GET /api/studio/problems/{識別子}` を, 問題を選んだとき, `visit` が
  * 替わったとき (段階を移ったとき), 返す `reload` を呼んだとき (部品の `onProgressChange`) に
- * 読み直す. 読み直す間は前に読めた値を出し続ける (部品が進捗を知らせるたびにバーを消さないため).
- * 別の問題の値は出さない. 読めなかったときと一覧に無い問題は null (バーを出さない)
+ * 読み直す. 読み直す間は前に読めた値を出し続ける (部品が進捗を通知するたびにバーを消さないため).
+ * 読み直しに失敗したときも, 同じ問題の前に読めた値を残す. 別の問題の値は出さない. 一覧に無い
+ * 問題 (404) と, まだ一度も読めていない問題は null (バーを出さない)
  *
  * @param project - 問題の識別子 (null は読まない)
  * @param visit - 段階を移るたびに替わる値
@@ -523,7 +524,13 @@ export function useOverviewView(
     const controller = new AbortController()
     void fetchOverview(project, controller.signal).then((value) => {
       if (controller.signal.aborted) return
-      setLoaded({ project, view: value.status === 'ready' ? value.view : null })
+      setLoaded((prev) => {
+        if (value.status === 'ready') return { project, view: value.view }
+        // 一覧に無い問題は消す. 読めなかったときは, 同じ問題の前に読めた値を残す
+        // (1 回の読み直しの失敗で, バーと段階の並びの目印を消さないため)
+        if (value.status === 'error' && prev?.project === project) return prev
+        return { project, view: null }
+      })
     })
     return () => controller.abort()
   }, [project, visit, version])

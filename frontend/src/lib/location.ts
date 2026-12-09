@@ -14,7 +14,7 @@ import {
   stageUrl,
   type StageKey,
 } from '../stages'
-import { PROJECT_KEY, readStorage, writeStorage } from './storage'
+import { PROJECT_KEY, readStorage, writeStorage, type ChosenPart } from './storage'
 
 /** 選んだ段階と問題, 段階のルートの部品を作り直すための回数 */
 export interface StageLocation {
@@ -32,9 +32,15 @@ export interface StageLocation {
 
 /**
  * 段階を移る関数 (`path` は段階の頭からの相対の行き先. 省くか null なら段階の頭. `mode` を
- * `replace` にすると, 履歴を増やさずに今の履歴を置き換える)
+ * `replace` にすると, 履歴を増やさずに今の履歴を置き換える. `part` を渡すと, 段を替える移動として
+ * 履歴を増やし, 新しい履歴の state に段を残す)
  */
-export type StageGo = (stage: StageKey, path?: string | null, mode?: 'push' | 'replace') => void
+export type StageGo = (
+  stage: StageKey,
+  path?: string | null,
+  mode?: 'push' | 'replace',
+  part?: ChosenPart | null,
+) => void
 
 /** 問題のページを開く関数 (今の問題で開く. 履歴を増やす) */
 export type OverviewGo = () => void
@@ -46,6 +52,53 @@ export type ProjectChange = (project: string | null, mode: 'push' | 'replace') =
 const original = {
   pushState: window.history.pushState.bind(window.history),
   replaceState: window.history.replaceState.bind(window.history),
+}
+
+/**
+ * 履歴の state に段を残す鍵. 段を URL の `part` に持つまでの間, 戻ると進むで段も戻すために使う
+ * (docs/DESIGN.md 3 の節)
+ */
+const PART_STATE = 'studioPart'
+
+/** 履歴の state を, 中身を足せる形で読む (object でなければ空) */
+const stateObject = (data: unknown): Record<string, unknown> =>
+  typeof data === 'object' && data !== null && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : {}
+
+/** 履歴の state に残した段を読む (無いか形が違えば null) */
+function partOfState(data: unknown): ChosenPart | null {
+  const value = stateObject(data)[PART_STATE]
+  if (typeof value !== 'object' || value === null) return null
+  const { project, part } = value as Record<string, unknown>
+  return typeof project === 'string' && typeof part === 'string' ? { project, part } : null
+}
+
+/** 今の履歴に残した段 (無ければ null) */
+export const entryPart = (): ChosenPart | null => partOfState(window.history.state)
+
+/**
+ * 今の履歴の state に段を残す (URL と履歴の数は替えない. 部品のルーターが置いた中身は残す)
+ *
+ * @param part - 残す段と, その段を選んだ問題
+ */
+export function markEntryPart(part: ChosenPart): void {
+  original.replaceState(
+    { ...stateObject(window.history.state), [PART_STATE]: part },
+    '',
+    window.location.href,
+  )
+}
+
+/**
+ * 部品のルーターが今の履歴を置き換えるときに, 残した段を引き継ぐ (ルーターは自分の state だけを
+ * 書くので, そのままでは段が消えるため). state が object か null のときだけ足す
+ */
+function keepEntryPart(data: unknown): unknown {
+  const part = entryPart()
+  if (part === null || (data !== null && stateObject(data) !== data)) return data
+  if (partOfState(data) !== null) return data
+  return { ...stateObject(data), [PART_STATE]: part }
 }
 
 /** 今の経路 (段階の中の経路と # はそのまま) の検索の引数の問題を替えた URL */
@@ -186,7 +239,8 @@ function keepProject(onChange: () => void): () => void {
   const wrap = (name: 'pushState' | 'replaceState') => {
     // 包む前の値を覚え, 外すときにその値へ戻す (二重に包まない)
     const before = window.history[name]
-    const write = (data: unknown, unused: string, url?: string | URL | null) => {
+    const write = (raw: unknown, unused: string, url?: string | URL | null) => {
+      const data = name === 'replaceState' ? keepEntryPart(raw) : raw
       if (url === undefined || url === null) {
         before.call(window.history, data, unused, url)
         return
@@ -276,21 +330,24 @@ export function useStageLocation(): [StageLocation, StageGo, ProjectChange, Over
     writeStorage(PROJECT_KEY, state.project)
   }, [state.project])
 
-  const go = useCallback<StageGo>((next, path = null, mode = 'push') => {
+  const go = useCallback<StageGo>((next, path = null, mode = 'push', part = null) => {
     // 問題は今の URL から引き継ぐ. 同じ段階の頭を押し直したときは履歴を増やさず, 段階の頭から
-    // 作り直す. 段階の中の行き先へは履歴を増やして移る. `replace` は履歴を増やさずに移る
+    // 作り直す. 段階の中の行き先へは履歴を増やして移る. `replace` は履歴を増やさずに移る.
+    // 段を替える移動は, 同じ段階の頭でも履歴を増やし, 新しい履歴に段を残す (戻るで前の段に戻すため)
     const project = projectFromSearch(window.location.search)
     const url = stagePathUrl(next, path, project)
     const same = stageFromPath(window.location.pathname) === next
+    const data = part === null ? null : { [PART_STATE]: part }
     if (same && safeStagePath(next, path) !== null) {
       // 同じ段階の中の行き先へは部品を作り直さず (書きかけを消さないため), 履歴を進めて
       // popstate で部品のルーターに知らせる. ML-Studio の見張りも同じ段階なので今の場所だけを読み直す
-      original.pushState(null, '', url)
+      original.pushState(data, '', url)
       window.dispatchEvent(new PopStateEvent('popstate'))
       return
     }
-    if ((path === null && same) || mode === 'replace') original.replaceState(null, '', url)
-    else original.pushState(null, '', url)
+    if (mode === 'replace' || (path === null && same && part === null))
+      original.replaceState(data, '', url)
+    else original.pushState(data, '', url)
     setHref(currentHref())
     setState((prev) => ({ stage: next, project, overview: false, visit: prev.visit + 1 }))
   }, [])

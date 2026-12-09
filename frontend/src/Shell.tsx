@@ -3,7 +3,14 @@ import type { StageAppProps } from 'ml-pathfinder-frontend'
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
-import { isSamePlace, safeStagePath, stagePathUrl, useStageLocation } from './lib/location'
+import {
+  entryPart,
+  isSamePlace,
+  markEntryPart,
+  safeStagePath,
+  stagePathUrl,
+  useStageLocation,
+} from './lib/location'
 import {
   overviewStepOf,
   stepButtonName,
@@ -30,6 +37,7 @@ import {
   FIRST_STAGE,
   STAGES,
   overviewUrl,
+  projectFromSearch,
   stageApiBase,
   stageBase,
   stageUrl,
@@ -450,7 +458,7 @@ export function Shell() {
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
-  // 部品が進捗を知らせたら, 段階の並びと次にすることの両方を読み直す
+  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す
   const reloadAll = useCallback(() => {
     reloadProgress()
     reloadView()
@@ -538,11 +546,28 @@ export function Shell() {
     if (leaveOverview) go(FIRST_STAGE, null, 'replace')
   }, [leaveOverview, go])
   // 次にすることのバーのボタンも同じに段を替えてから開く
+  // 段を替えるときは, 今の履歴に今の段を残してから, 段を残した新しい履歴へ移る (戻るで前の段に戻すため.
+  // 段を URL に持つまでの間. docs/DESIGN.md 3 の節)
   const openWithPart: OverviewOpen = (key, path, name) => {
-    if (project !== null && name !== null && parts.includes(name))
-      choosePart({ project, part: name })
-    go(key, path)
+    if (project === null || name === null || name === part || !parts.includes(name)) {
+      go(key, path)
+      return
+    }
+    if (part !== null) markEntryPart({ project, part })
+    choosePart({ project, part: name })
+    go(key, path, 'push', { project, part: name })
   }
+  // 戻ると進むで来た履歴に段が残っていれば, その段に戻す. 段の無い履歴 (古い履歴と段が 1 つの問題) は
+  // 今の段のままにする
+  useEffect(() => {
+    const onPopState = () => {
+      const kept = entryPart()
+      if (kept === null || kept.project !== projectFromSearch(window.location.search)) return
+      choosePart(kept)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [choosePart])
   return (
     <div className="flex h-full flex-col">
       <a
@@ -565,7 +590,11 @@ export function Shell() {
           <PartSelect
             parts={parts}
             part={part}
-            onSelect={(name) => choosePart({ project, part: name })}
+            onSelect={(name) => {
+              // 欄で替えた段を今の履歴にも残す (戻ると進むでこの履歴に来たときに, 前の段に戻さないため)
+              choosePart({ project, part: name })
+              markEntryPart({ project, part: name })
+            }}
           />
         )}
         {project !== null && (

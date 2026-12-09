@@ -1330,5 +1330,10 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、データを選ぶ')
   await expect(bar.getByRole('link')).toHaveCount(0)
 
+  // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
+  await expect(part).toHaveValue('1 段目')
+
   expect(errors).toEqual([])
 })
