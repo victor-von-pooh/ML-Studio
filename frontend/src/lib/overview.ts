@@ -45,6 +45,8 @@ export interface Experiment {
   /** ジョブの状態 (学習・評価の段階の値) */
   state: string
   startedAt: string | null
+  /** 実験の名前 (学習・評価の段階で付けた名前. 無ければ null) */
+  name: string | null
   /** モデルの定義の名前 */
   model: string | null
   verdict: Verdict
@@ -144,6 +146,7 @@ function toExperiment(row: Raw): Experiment | null {
     job,
     state: textOf(row.state) ?? 'unknown',
     startedAt: textOf(row.started_at),
+    name: textOf(row.name),
     model: textOf(row.model),
     verdict: toVerdict(row.verdict),
     path: pathOf(row.path),
@@ -320,6 +323,15 @@ export const isPartDone = (progress: PartProgress) =>
     return state === 'done' || state === 'skip'
   })
 
+/**
+ * 段の 4 つの段階が全て未着手か (前の段階が済んでいないための前提の不足は, 段階の並びと同じく
+ * 未着手とみなす. 読めない段階があれば偽)
+ */
+export function isPartUnstarted(progress: PartProgress): boolean {
+  const map = { ...progress, infer: null }
+  return PART_STAGES.every((stage) => progress[stage]?.state === 'none' || isWaiting(map, stage))
+}
+
 /** 段の中の, 済みか不要の段階の数 */
 export const doneCount = (progress: PartProgress) =>
   PART_STAGES.filter((stage) => {
@@ -340,11 +352,7 @@ export const doneCount = (progress: PartProgress) =>
  * @returns 頭の文 (決められなければ null)
  */
 export function partHeadline(progress: PartProgress): string | null {
-  // 前の段階が済んでいないための前提の不足は, 段階の並びと同じく未着手とみなす
-  const map = { ...progress, infer: null }
-  const unstarted = (stage: PartStageKey) =>
-    progress[stage]?.state === 'none' || isWaiting(map, stage)
-  if (PART_STAGES.every(unstarted)) return 'まだ始めていません。'
+  if (isPartUnstarted(progress)) return 'まだ始めていません。'
   let unknown = false
   for (const stage of PART_STAGES) {
     const item = progress[stage]

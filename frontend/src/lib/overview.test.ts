@@ -1,5 +1,6 @@
 import {
   formatTime,
+  isPartUnstarted,
   jobStateLabel,
   overviewStepOf,
   partHeadline,
@@ -264,5 +265,27 @@ describe('段のカードの頭の文 (前提の不足)', () => {
       part(),
     )
     expect(partHeadline(view.partProgress[0]!.progress)).toBe('まだ始めていません。')
+  })
+})
+
+describe('始めたばかりの段', () => {
+  it('4 つとも未着手 (前提の不足を含む) なら真で, 1 つでも済みか読めなければ偽', () => {
+    const none = mark('none')
+    const waiting = mark('blocked', '', { back: 'problem' })
+    const view = parted(
+      part({ problem: none, data: waiting, model: waiting, train: waiting }),
+      part({ problem: none, data: null, model: none, train: none }),
+    )
+    expect(isPartUnstarted(view.partProgress[0]!.progress)).toBe(true)
+    expect(isPartUnstarted(view.partProgress[1]!.progress)).toBe(false)
+    expect(isPartUnstarted(parted(part(), part()).partProgress[0]!.progress)).toBe(false)
+  })
+
+  it('実験の名前を読む', () => {
+    const view = toOverview({
+      id: '111111111111',
+      experiments: [{ part: null, items: [{ job: 'a', name: '傘は5mm以上' }, { job: 'b' }] }],
+    })
+    expect(view?.experiments?.[0]?.items.map((item) => item.name)).toEqual(['傘は5mm以上', null])
   })
 })

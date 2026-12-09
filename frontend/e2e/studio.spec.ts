@@ -1242,7 +1242,11 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   // 段ごとのカード. 頭に今の様子の 1 文と, 4 つの段階の行を出す
   const first = page.getByRole('region', { name: '1. 1 段目' })
   const second = page.getByRole('region', { name: '2. 引き止め方' })
-  await expect(first.getByTestId('overview-part-headline')).not.toBeEmpty()
+  // 始めたばかりの段は, 頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
+  await expect(first.getByTestId('overview-part-headline')).toContainText('まだ始めていません。')
+  await expect(first.getByRole('link', { name: '「1 段目」の段の問題の設定を開く' })).toBeVisible()
+  await expect(second.getByTestId('overview-row-data')).toBeHidden()
+  await second.getByText('4 つの段階を見る').click()
   await expect(second.getByTestId('overview-row-data')).toContainText('データの分析')
   await expect(page.getByTestId('overview-infer')).toContainText('推論')
 
@@ -1255,6 +1259,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
 
   // 2 段目の行のリンクは, 段の欄を 2 段目に替えてからデータの分析の段階を開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
+  await second.getByText('4 つの段階を見る').click()
   await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
   await expect(page.getByLabel('段', { exact: true })).toHaveValue('引き止め方')

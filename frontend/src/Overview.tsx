@@ -8,6 +8,7 @@ import {
   doneCount,
   formatTime,
   isPartDone,
+  isPartUnstarted,
   jobStateLabel,
   overviewStepOf,
   partHeadline,
@@ -274,6 +275,9 @@ function PartCard({
     </ul>
   )
   const done = isPartDone(progress)
+  // 4 つとも未着手の段は, 頭の文と最初にすること (その段の問題の設定を開く) だけを出し, 行は畳む
+  // (足りない物の文が 4 行並ぶと, どこから手を付けるかが埋もれるため)
+  const unstarted = !done && isPartUnstarted(progress)
   return (
     <section
       aria-labelledby={id}
@@ -290,6 +294,30 @@ function PartCard({
           </summary>
           {rows}
         </details>
+      ) : unstarted ? (
+        <>
+          <p
+            data-testid="overview-part-headline"
+            className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-base font-medium"
+          >
+            まだ始めていません。
+            <OpenLink
+              stage="problem"
+              path={progress.problem?.next?.path ?? null}
+              part={part}
+              project={project}
+              onOpen={onOpen}
+              label={`「${part}」の段の問題の設定を開く`}
+              className={`text-[15px] font-normal ${LINK}`}
+            >
+              問題の設定を開く
+            </OpenLink>
+          </p>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-[15px] text-ink-2">4 つの段階を見る</summary>
+            {rows}
+          </details>
+        </>
       ) : (
         <>
           <p data-testid="overview-part-headline" className="mt-1 mb-2 text-base font-medium">
@@ -388,12 +416,27 @@ function ExperimentRow({
         onOpen={onOpen}
         className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded px-2 py-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
-          {formatTime(item.startedAt)}
-        </span>
-        <span className="w-24 shrink-0 text-[15px]">{jobStateLabel(item.state)}</span>
-        {/* モデルの定義の名前は, 実験が定義の場所を記録したときだけ出す */}
-        <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{item.model ?? ''}</span>
+        {item.name !== null ? (
+          // 名前のある実験は名前を頭に出し, 時刻と状態は下に小さく出す (名前で見比べるため)
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-bold">{item.name}</span>
+            <span className="block text-[13px] text-ink-3 tabular-nums">
+              {`${formatTime(item.startedAt)}　${jobStateLabel(item.state)}`}
+              {item.model && `　モデルの定義: ${item.model}`}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
+              {formatTime(item.startedAt)}
+            </span>
+            <span className="w-24 shrink-0 text-[15px]">{jobStateLabel(item.state)}</span>
+            {/* モデルの定義の名前は, 実験が定義の場所を記録したときだけ出す */}
+            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+              {item.model ?? ''}
+            </span>
+          </>
+        )}
         <VerdictBadge verdict={item.verdict} />
         <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
       </OpenLink>

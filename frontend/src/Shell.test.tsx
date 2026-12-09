@@ -1673,6 +1673,7 @@ function partedOverview() {
             job: 'aaaaaaaaaaaa',
             state: 'completed',
             started_at: null,
+            name: '傘は5mm以上',
             model: 'mlp',
             verdict: { level: 'bad', reason: '比べる相手を明らかに下回りました' },
             path: '/projects/p/runs/x/2026-12-09/08-00-00',
@@ -1738,6 +1739,8 @@ describe('問題のページ', () => {
     expect(within(second).getByTestId('overview-row-train')).toHaveTextContent(
       '読めませんでした。再読み込みしてください。',
     )
+    // 名前のある実験は名前を出す
+    expect(screen.getByText('傘は5mm以上')).toBeInTheDocument()
     // 判定が赤の推論の結果は結論の文を出さない
     expect(screen.queryByText('持っていく')).toBeNull()
     expect(screen.getByText('判定が赤なので、結論を出していません。')).toBeInTheDocument()
