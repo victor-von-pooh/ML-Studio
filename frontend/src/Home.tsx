@@ -1,17 +1,11 @@
 import { BookOpen, ChevronRight, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
 import { useId } from 'react'
-import type { MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
+import { plainClick } from './lib/click'
 import { homeStepOf, staleCount, useHomeList } from './lib/home'
 import { formatTime, type Overview } from './lib/overview'
 import { overviewUrl, stageUrl } from './stages'
-
-/** 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る */
-const plainClick = (event: MouseEvent<HTMLAnchorElement>, open: () => void) => {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  event.preventDefault()
-  open()
-}
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
@@ -49,6 +43,12 @@ function CreateButton({
   )
 }
 
+/** 入口の文 (このアプリでできることと, 初めての人がすること) */
+const WELCOME = [
+  'ML-Studio では、解きたい問題を決めて、データの分析から推論までを進めます。コードは書かず、画面の操作だけで進められます。',
+  '初めてなら、まずチュートリアルを試してください。気象庁のデータを使って、「3 日後に折り畳み傘を持っていくべきか」を最後まで解きます。',
+]
+
 /** 問題が 1 つも無いときの, 初めての人への入口 */
 function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
   return (
@@ -60,14 +60,8 @@ function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
         ML-Studio へようこそ
       </h1>
       <div className="flex max-w-[640px] flex-col gap-2 text-base text-ink">
-        <p>
-          ML-Studio
-          では、解きたい問題を決めてから、データの分析、モデルの作成、学習、推論までを、コードを書かずに画面の操作だけで進めます。
-        </p>
-        <p>
-          初めてなら、チュートリアルで気象庁のデータを使い、「3
-          日後に折り畳み傘を持っていくべきか」を最後まで解いてみてください。
-        </p>
+        <p>{WELCOME[0]}</p>
+        <p>{WELCOME[1]}</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => onOpenTutorial(1)} className={PRIMARY}>
@@ -110,7 +104,7 @@ function ProblemRow({
             {view.name}
           </a>
           <span id={id} className="text-[15px] text-critical-text">
-            開けません
+            開けません (押すと問題の設定の段階で直せます)
           </span>
           <ChevronRight size={18} className="ml-auto shrink-0 text-ink-3" aria-hidden />
         </div>
@@ -146,7 +140,7 @@ function ProblemRow({
                 id={`${id}-parts`}
                 className="rounded-full border border-line px-2.5 py-0.5 text-[13px] text-ink-2"
               >
-                {`${view.parts.length} つの段`}
+                {`${view.parts.length} つの段に分けた問題`}
               </span>
             )}
             {/* 作り直しが要る問題を, 開かずに見つけられるようにする */}
@@ -161,8 +155,15 @@ function ProblemRow({
             )}
           </div>
           <p id={id} data-testid="home-next" className="text-[15px] text-ink">
-            <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>
-            {step.part !== null && <span className="text-ink-2">{`「${step.part}」の段: `}</span>}
+            <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
+            {/* 段の名前は, 次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 文として読みにくいため) */}
+            {step.part !== null && (
+              <>
+                <span data-testid="home-next-part" className="mr-2 text-[13px] text-ink-2">
+                  {`「${step.part}」の段`}
+                </span>{' '}
+              </>
+            )}
             {step.text}
           </p>
         </div>

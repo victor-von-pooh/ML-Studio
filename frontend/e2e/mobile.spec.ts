@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
+import { HOME_URL } from './problems.ts'
+
 // つないでいるスマホの一覧と切り離しの確かめ. スマホ用の API 付きの ML-Studio (e2e/serve-mobile.sh) を使う
 const port = Number(process.env.E2E_MOBILE_PORT ?? 8797)
 test.use({ baseURL: `http://127.0.0.1:${port}` })
@@ -61,7 +63,7 @@ test('一覧が見え, 1 台を切り離すとそのスマホだけ 401 にな�
 
   // 開くとホーム (`/`) が出る. スマホのボタンはホームの上部のバーにも出る
   await page.goto('/api/auth?token=e2e-token')
-  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/)
+  await expect(page).toHaveURL(HOME_URL)
   const toggle = page.getByRole('button', { name: 'スマホ (3 台)' })
   await toggle.click()
   const region = page.getByRole('region', { name: 'つないでいるスマホ' })

@@ -194,9 +194,6 @@ export function resolveLocation(initial: boolean): Resolved {
   return { stage: known, project, replaced: false, overview: false, home: false }
 }
 
-/** 今の URL から段階を選ぶ (合わない経路は最初の段階の頭に置き換える) */
-export const readStage = (): StageKey => resolveLocation(true).stage
-
 /** 今の経路と検索の文字列 */
 const currentHref = () => `${window.location.pathname}${window.location.search}`
 
@@ -446,8 +443,9 @@ export function useStageLocation(): {
   }, [])
 
   const changeProject = useCallback<ProjectChange>((next, mode) => {
-    if (projectFromSearch(window.location.search) === next) return
+    // 問題を外したときは, URL に問題が無くても消す (消した問題で古い URL を開かないため)
     if (next === null) writeStorage(PROJECT_KEY, null)
+    if (projectFromSearch(window.location.search) === next) return
     // 段階の中の経路は残し, 部品は作り直さない (部品が `project` の props の変化で追う)
     // 置き換えは今の state を引き継ぐ. 別の問題の履歴を増やすときは, 段を引き継がない (段は問題ごとのため)
     if (mode === 'push') original.pushState(null, '', currentWith(next))

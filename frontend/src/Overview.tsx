@@ -1,7 +1,8 @@
 import { ChevronRight, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useId } from 'react'
-import type { MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
+import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
@@ -51,13 +52,6 @@ const VERDICT_WORDS = {
 
 const LINK =
   'rounded text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-
-/** 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る */
-const plainClick = (event: MouseEvent<HTMLAnchorElement>, open: () => void) => {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  event.preventDefault()
-  open()
-}
 
 /** 段階の画面を開くリンク (段に分けた問題では段の欄を替えてから開く) */
 function OpenLink({

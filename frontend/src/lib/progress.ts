@@ -130,6 +130,8 @@ export interface NextStep {
   marked: boolean
   /** ボタンの文が段階を開くだけの ML-Studio の既定か (段階の `next` の文なら false) */
   opens: boolean
+  /** 段階が動いているので, その段階を開くよう出すときだけ true */
+  running?: boolean
 }
 
 /** 段階の名前 */
@@ -217,6 +219,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
         path: null,
         marked: false,
         opens: true,
+        running: true,
       }
     if (item.state === 'none' || item.state === 'stale')
       return item.next

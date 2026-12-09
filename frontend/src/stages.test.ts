@@ -1,4 +1,4 @@
-import { readStage, resolveLocation } from './lib/location'
+import { resolveLocation } from './lib/location'
 import {
   STAGES,
   projectFromSearch,
@@ -53,7 +53,7 @@ describe('段階の選び方', () => {
 
     // 段階の中の経路はそのまま
     window.history.replaceState(null, '', '/problem/problems/abc')
-    expect(readStage()).toBe('problem')
+    expect(resolveLocation(true).stage).toBe('problem')
     expect(window.location.pathname).toBe('/problem/problems/abc')
   })
 })

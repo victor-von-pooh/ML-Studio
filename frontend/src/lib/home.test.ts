@@ -107,3 +107,14 @@ describe('ホームの一覧の応答', () => {
     expect(toHomeItems({ items: null })).toBeNull()
   })
 })
+
+describe('動いている段階の印', () => {
+  it('detail の文でなく running の印で見分ける', () => {
+    const step = homeStepOf(single({ train: mark('running', '') }))
+    expect(step.text).toBe('学習・評価が動いています。')
+    // 段階を開くだけの既定は, 理由の文が「…が動いています。」で始まっても動いているとみなさない
+    expect(
+      homeStepOf(single({ model: mark('stale', 'モデルの作成・選定が動いています。') })).text,
+    ).toBe('モデルの作成・選定を開く')
+  })
+})

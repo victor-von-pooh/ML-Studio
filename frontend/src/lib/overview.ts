@@ -286,6 +286,7 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
         path: null,
         marked: false,
         opens: true,
+        running: true,
       })
     if (item.state !== 'blocked' || item.back === null)
       return at(

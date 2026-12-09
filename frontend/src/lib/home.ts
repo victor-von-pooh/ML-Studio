@@ -35,11 +35,10 @@ export function homeStepOf(view: Overview): HomeStep {
     }
   if (step.stage === null) return { part: null, text: step.detail }
   const label = labelOf(step.stage)
-  const running = `${label}が動いています。`
   const text = !step.opens
     ? `${label}の段階で、${step.label}`
-    : step.detail.startsWith(running)
-      ? running
+    : step.running === true
+      ? `${label}が動いています。`
       : step.label
   return { part: stepPartOf(step), text }
 }

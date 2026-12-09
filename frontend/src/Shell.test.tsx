@@ -1545,7 +1545,7 @@ describe('チュートリアルの欄', () => {
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 7 }))
     await renderShell()
     expect(
-      within(panel()).getByText('この章は「データの分析」の段階 (2 段目) で進める。'),
+      within(panel()).getByText('この章は「データの分析」の段階 (2 段目) でする。'),
     ).toBeInTheDocument()
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Fathom')
@@ -1581,7 +1581,7 @@ describe('チュートリアルの欄', () => {
     await renderShell()
     expect(
       within(panel()).getByText(
-        'この章は「データの分析」の段階で進める。先に問題の設定の段階で問題を選ぶ。',
+        'この章は「データの分析」の段階でする。まず問題の設定の段階で問題を選ぶ。',
       ),
     ).toBeInTheDocument()
     expect(within(panel()).queryByRole('button', { name: 'この画面を開く' })).toBeNull()
@@ -2361,7 +2361,9 @@ describe('ホーム', () => {
     window.history.replaceState(null, '', '/')
     render(<Shell />)
     const panel = await screen.findByRole('complementary', { name: /^5\. / })
-    expect(panel).toHaveTextContent('先に問題の一覧から問題を開く。')
+    expect(panel).toHaveTextContent(
+      'この章は「データの分析」の段階でする。まず問題の一覧から問題を開く。',
+    )
     expect(within(panel).queryByRole('button', { name: /を開く$/ })).toBeNull()
   })
 
@@ -2405,9 +2407,9 @@ describe('ホーム', () => {
     const list = await screen.findByRole('list', { name: '問題の一覧' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
-    expect(rows[0]).toHaveTextContent('2 つの段')
+    expect(rows[0]).toHaveTextContent('2 つの段に分けた問題')
     expect(within(rows[0]!).getByTestId('home-next')).toHaveTextContent(
-      '次にすること「傘が要るか」の段: データの分析の段階で、データセットを書き出す',
+      '次にすること 「傘が要るか」の段 データの分析の段階で、データセットを書き出す',
     )
     // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは, 段階の順で先にあるデータの分析)
     expect(within(rows[0]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
@@ -2493,5 +2495,19 @@ describe('ホーム', () => {
     render(<Shell />)
     fireEvent.click(await screen.findByRole('button', { name: 'チュートリアルを開く' }))
     expect(await screen.findByRole('heading', { name: /^3\. / })).toBeInTheDocument()
+  })
+})
+
+describe('残した問題を消すとき', () => {
+  it('URL に問題が無くても, 部品が問題を消したと知らせたら studio-project を消す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    window.history.replaceState(null, '', '/data')
+    await renderShell()
+    expect(stage.props?.project).toBeNull()
+    // 別のタブで選んだ問題が残っている (この後に部品が, その問題を消したと知らせる)
+    localStorage.setItem('studio-project', '111111111111')
+    fireEvent.click(screen.getByRole('button', { name: '部品の中で消す' }))
+    expect(localStorage.getItem('studio-project')).toBeNull()
+    expect(window.location.pathname + window.location.search).toBe('/data')
   })
 })

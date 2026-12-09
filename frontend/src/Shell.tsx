@@ -26,6 +26,7 @@ import {
   useProgress,
   type ProgressMap,
 } from './lib/progress'
+import { isPlainClick, plainClick } from './lib/click'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
@@ -241,12 +242,8 @@ function StageNav({
   onGo: (stage: StageKey) => void
 }) {
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
-  const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    event.preventDefault()
-    onGo(key)
-  }
+  const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) =>
+    plainClick(event, () => onGo(key))
   return (
     <nav
       aria-label="段階"
@@ -351,10 +348,7 @@ function NextStepBar({
       : samePart && (path === null ? stage === target : isSamePlace(href, target, path))
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     if (target === null) return
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    event.preventDefault()
-    onGo(target, path, shownPart)
+    plainClick(event, () => onGo(target, path, shownPart))
   }
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
@@ -401,13 +395,6 @@ function NextStepBar({
       </div>
     </section>
   )
-}
-
-/** 普通に押したときだけ ML-Studio が移る (新しいタブで開くなどの操作はブラウザに任せる) */
-const plainClick = (event: MouseEvent<HTMLAnchorElement>, open: () => void) => {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  event.preventDefault()
-  open()
 }
 
 /**
@@ -532,12 +519,12 @@ export function Shell() {
     place === null || atPlace
       ? null
       : homeNeedsProblem
-        ? `この章は「${labelOf(place.stage)}」の段階で進める。先に問題の一覧から問題を開く。`
+        ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の一覧から問題を開く。`
         : location.home
-          ? `この章は「${labelOf(place.stage)}」の段階で進める。`
+          ? `この章は「${labelOf(place.stage)}」の段階でする。`
           : project === null
-            ? `この章は「${labelOf(place.stage)}」の段階で進める。先に問題の設定の段階で問題を選ぶ。`
-            : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}で進める。`
+            ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の設定の段階で問題を選ぶ。`
+            : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}でする。`
   // 「この画面を開く」. 問題を選んでいなければ問題の設定の段階を開く (問題を作る章より前は問題が無いため).
   // 段は上部のバーの段の欄の状態を替えてから開く (段を URL に持つまでの間. 12 の節の「作る順の決まり」)
   const openPlace = () => {
@@ -552,8 +539,7 @@ export function Shell() {
   // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
   // GitHub を開かずに欄を 1 章から開く. 新しいタブで開く操作はブラウザに任せる
   const openTutorialLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
+    if (!isPlainClick(event)) return
     const link = event.target instanceof Element ? event.target.closest('a') : null
     if (link === null || !isTutorialDocUrl(link.href)) return
     event.preventDefault()
@@ -598,7 +584,7 @@ export function Shell() {
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2"
       >
         {location.home
-          ? '問題の一覧へ移る'
+          ? '本文へ移る'
           : location.overview
             ? '問題のページへ移る'
             : '段階の画面へ移る'}
@@ -635,18 +621,7 @@ export function Shell() {
         {project !== null && (
           <a
             href={overviewUrl(project)}
-            onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return
-              event.preventDefault()
-              openOverview()
-            }}
+            onClick={(event) => plainClick(event, () => openOverview())}
             aria-current={location.overview ? 'page' : undefined}
             className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
           >
