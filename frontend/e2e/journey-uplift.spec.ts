@@ -77,8 +77,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   )
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(exportDataset).toBeVisible()
-  // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている. 問題から作る手順は
-  // その列を落とすので学習に使う列は 3 (age, visits, 数にした region でない列を除く)
+  // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
   // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
   const [header, ...lines] = readFileSync(records, 'utf8').trim().split('\n')
@@ -94,10 +93,10 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByText('used は処置群か対照群の片方でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^処置群と対照群のバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
-  await expect(page.getByText('学習に使う列: 3')).toBeVisible()
-  // region は数でないので, ML-Studio で開くと学習できる形にする手順を自動で作って保存する (問題から
-  // 始めた雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため). これは
-  // 配った後に決まる列 used も落とすので, used が学習に使う列から消える
+  // region は数でないので, ML-Studio で開くと, 開いた直後の雛形の手順を, 学習できる形にする手順に自動で
+  // 置き換えて保存する (雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
+  // 置き換えた手順は配った後に決まる列 used も落とすので, used が学習に使う列から消える.
+  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
@@ -109,7 +108,16 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
       .getByText('ワンホットエンコード', { exact: true }),
   ).toHaveAttribute('title', 'one_hot')
   await expect(encodeHint).toHaveCount(0)
-  // 学習に使う列は age, visits と region の 3 つの値の 5
+  // 学習に使う列の数は, 置き換えた手順の保存を待ってから見る (開いた直後に雛形の手順が数えた列は,
+  // 置き換えた手順の保存が先に終わると, 見る前に替わるため). 手順は配った後に決まる列 used と
+  // 顧客の ID の列を落とすので, 学習に使う列は age, visits と region の 3 つの値で, 合わせて 5 つ.
+  // 削除の手順は列ごとに分かれていても, 1 つにまとまっていてもよい
+  const drops = page
+    .getByRole('list', { name: 'レシピの手順' })
+    .getByRole('listitem')
+    .filter({ hasText: '列の削除' })
+  await expect(drops.filter({ hasText: /\bused\b/ }).first()).toBeVisible()
+  await expect(drops.filter({ hasText: /\bcustomer_id\b/ }).first()).toBeVisible()
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
   // 気付きの押しボタン (used を落とす) は出ない
   await expect(
