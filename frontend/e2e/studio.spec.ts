@@ -4,6 +4,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
+import { expectNotDone, WAITING_FIX } from './stage-states.ts'
 import {
   HOME_URL,
   SAMPLE_DATA,
@@ -1399,5 +1400,57 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
   await expect(part).toHaveValue('1 段目')
 
+  expect(errors).toEqual([])
+})
+
+// 何もしていない段階を「済み」と出さない. クラスタリングの問題では, 問題の設定の段階の書き出しが元の表を
+// 学習のプロジェクトに写す. 写した表があっても, データの分析の段階で書き出すまでは「済み」と出さない
+test('問題の設定を書き出した直後は, データの分析の段階を済みと出さない', async ({ page }) => {
+  test.fixme(WAITING_FIX.dataAfterProblemExport, 'ML-Fathom の直しを取り込むまでは済みと出る')
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  // 解約の引き止めの表を, 会員をグループに分けるクラスタリングの問題に答え直す
+  const part = 'ml.parts.0'
+  const answers: [string, unknown][] = [
+    [`${part}.role`, 'group'],
+    [`${part}.unit`, 'row'],
+    [`${part}.output`, 'cluster'],
+    [`${part}.target.source`, 'none'],
+    [`${part}.method`, 'scratch'],
+    [`${part}.what`, '会員のグループ'],
+    [`${part}.item`, '会員 1 人'],
+    [`${part}.baseline`, '今の区分 (プラン)'],
+    [`${part}.evaluation.metric`, 'silhouette'],
+    [`${part}.evaluation.link`, 'グループごとに連絡の仕方を変える'],
+    [`${part}.group.columns`, ['months', 'inquiries', 'monthly_fee']],
+    [`${part}.group.id`, 'member_id'],
+    [`${part}.group.k`, 3],
+    [`${part}.group.stability`, 'seed'],
+    ['action.decision', null],
+    ['action.basis', null],
+    ['action.current', null],
+  ]
+  for (const [question, value] of answers) {
+    const saved = await page.request.put(`/api/problem/problems/${id}/answers`, {
+      data: { id: question, value },
+    })
+    expect(saved.ok(), `${question} を答えられませんでした`).toBe(true)
+  }
+  await page.reload()
+  const name = await problemName(page, id)
+  const projectDir = await exportAndGo(page, name, 'データの分析')
+  // 問題の設定の段階が元の表を写している (この検査が見たい場面であること)
+  await expect.poll(() => existsSync(`${projectDir}/data/churn.csv`)).toBe(true)
+
+  // 問題の設定の段階は済み, データの分析の段階はまだ何もしていないので済みでない
+  await expect(
+    page
+      .getByRole('navigation', { name: '段階' })
+      .getByRole('link', { name: /^問題の設定 \(済み/ }),
+  ).toBeVisible(STAGE_SHOWN)
+  await expectNotDone(page, 'データの分析', 'dataAfterProblemExport')
   expect(errors).toEqual([])
 })
