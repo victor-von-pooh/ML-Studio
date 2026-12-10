@@ -52,6 +52,19 @@ export function chapterHeading(chapter: TutorialChapter): string {
   return chapter.number === null ? `付録 ${chapter.title}` : `${chapter.number}. ${chapter.title}`
 }
 
+/**
+ * 欄の頭に出す今の位置. 番号のある章は「章の番号 / 最後の章の番号」(「3 / 7」), 付録は「付録」.
+ * 章の題の番号とそろえ, 0 章から数えても位置と題の番号がずれて見えないようにする
+ */
+export function chapterPosition(
+  chapter: TutorialChapter,
+  chapters: readonly TutorialChapter[],
+): string {
+  if (chapter.number === null) return '付録'
+  const last = Math.max(...chapters.map((item) => item.number ?? 0))
+  return `${chapter.number} / ${last}`
+}
+
 /** 気象庁の過去の気象データ・ダウンロードのページ */
 const JMA_DOWNLOAD: TutorialLink = {
   label: '気象庁の過去の気象データ・ダウンロード',

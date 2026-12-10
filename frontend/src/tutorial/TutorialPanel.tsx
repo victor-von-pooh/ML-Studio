@@ -2,7 +2,7 @@ import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, PanelRightClose, X }
 import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
-import { CHAPTERS, chapterHeading, type TutorialStep } from './chapters'
+import { CHAPTERS, chapterHeading, chapterPosition, type TutorialStep } from './chapters'
 
 /** 手順の文の `` で囲んだ所を等幅の字にする (列の名前などの入れる値) */
 function richText(text: string): ReactNode[] {
@@ -125,7 +125,7 @@ export function TutorialPanel({
         ref={handle}
         type="button"
         onClick={() => onCollapse(false)}
-        aria-label={`チュートリアルを広げる (${chapter} / ${CHAPTERS.length})`}
+        aria-label={`チュートリアルを広げる (${chapterPosition(item, CHAPTERS)})`}
         data-testid="tutorial-handle"
         className="absolute top-1/2 right-0 z-30 -translate-y-1/2 flex flex-col items-center gap-1 rounded-l-md border border-r-0 border-line bg-surface px-1.5 py-3 text-xs text-ink shadow-md hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent [writing-mode:vertical-rl]"
       >
@@ -148,7 +148,7 @@ export function TutorialPanel({
         <BookOpen size={16} aria-hidden className="text-accent-text" />
         <span className="text-sm font-bold">チュートリアル</span>
         <span data-testid="tutorial-position" className="text-sm text-ink-2">
-          {`${chapter} / ${last}`}
+          {chapterPosition(item, CHAPTERS)}
         </span>
         {!wide && (
           <button

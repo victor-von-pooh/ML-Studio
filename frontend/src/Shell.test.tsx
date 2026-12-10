@@ -1481,7 +1481,7 @@ describe('チュートリアルの欄', () => {
     fireEvent.click(tutorialButton())
     expect(tutorialButton()).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('heading', { name: '0. はじめに' })).toHaveFocus()
-    expect(within(panel()).getByText('1 / 9')).toBeInTheDocument()
+    expect(within(panel()).getByText('0 / 7')).toBeInTheDocument()
     // 最初の章では前の章を押せない
     expect(within(panel()).getByRole('button', { name: '前の章' })).toBeDisabled()
 
@@ -1518,7 +1518,7 @@ describe('チュートリアルの欄', () => {
     mockProblems([])
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 9 }))
     await renderShell()
-    expect(within(panel()).getByText('9 / 9')).toBeInTheDocument()
+    expect(within(panel()).getByText('付録')).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: '次の章' })).toBeDisabled()
     expect(
       within(panel()).getByRole('heading', { name: '付録 傘の課題の答えの一覧' }),
@@ -1539,7 +1539,7 @@ describe('チュートリアルの欄', () => {
     unmount()
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 99 }))
     await renderShell()
-    expect(within(panel()).getByText('9 / 9')).toBeInTheDocument()
+    expect(within(panel()).getByText('付録')).toBeInTheDocument()
   })
 
   it('「この画面を開く」は, 章の段階と段 (段の順) を開く', async () => {
@@ -1638,7 +1638,7 @@ describe('チュートリアルの欄', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: '畳む' }))
     expect(screen.queryByRole('complementary')).toBeNull()
     // 畳んだら, つまみに focus が移る
-    expect(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'チュートリアルを広げる (0 / 7)' })).toHaveFocus()
     expect(document.getElementById('stage')?.closest('[inert]')).toBeNull()
     expect(tutorialButton()).toHaveAttribute('aria-expanded', 'false')
     // 畳んでも開いたままの扱い (章と open は残す)
@@ -1646,8 +1646,8 @@ describe('チュートリアルの欄', () => {
       open: true,
       chapter: 1,
     })
-    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }))
-    expect(within(panel()).getByText('1 / 9')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (0 / 7)' }))
+    expect(within(panel()).getByText('0 / 7')).toBeInTheDocument()
     // 畳んだ後にバーのボタンを押しても広げる
     fireEvent.click(within(panel()).getByRole('button', { name: '畳む' }))
     fireEvent.click(tutorialButton())
@@ -1658,7 +1658,7 @@ describe('チュートリアルの欄', () => {
     await renderShell()
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }),
+      screen.getByRole('button', { name: 'チュートリアルを広げる (0 / 7)' }),
     ).toBeInTheDocument()
   })
 
@@ -1683,10 +1683,10 @@ describe('チュートリアルの欄', () => {
     act(() => listeners.forEach((listener) => listener()))
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }),
+      screen.getByRole('button', { name: 'チュートリアルを広げる (0 / 7)' }),
     ).toBeInTheDocument()
     // 広げれば重ねて読める
-    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (0 / 7)' }))
     expect(within(panel()).getByRole('button', { name: '畳む' })).toBeInTheDocument()
   })
 })

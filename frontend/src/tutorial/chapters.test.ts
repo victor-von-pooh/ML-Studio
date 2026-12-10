@@ -1,6 +1,6 @@
 import tutorialMd from '../../../docs/TUTORIAL.md?raw'
 
-import { CHAPTERS, chapterHeading } from './chapters'
+import { CHAPTERS, chapterHeading, chapterPosition } from './chapters'
 
 /** docs/TUTORIAL.md の章の見出し (`## 0. はじめに` と `## 付録 …`) を順に読む */
 function docHeadings(): string[] {
@@ -13,6 +13,20 @@ describe('チュートリアルの章', () => {
     // 番号は 0 から順に振り, 付録は最後に置く
     const numbers = CHAPTERS.map((chapter) => chapter.number)
     expect(numbers).toEqual([...numbers.filter((n) => n !== null).map((_, i) => i), null])
+  })
+
+  it('位置は章の番号と最後の章の番号で出し, 付録は「付録」とだけ出す', () => {
+    expect(CHAPTERS.map((chapter) => chapterPosition(chapter, CHAPTERS))).toEqual([
+      '0 / 7',
+      '1 / 7',
+      '2 / 7',
+      '3 / 7',
+      '4 / 7',
+      '5 / 7',
+      '6 / 7',
+      '7 / 7',
+      '付録',
+    ])
   })
 
   it('どの章にも章でやることと手順がある', () => {

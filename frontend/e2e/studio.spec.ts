@@ -1188,7 +1188,7 @@ test('チュートリアルの欄を開くと, 段階を移っても同じ章で
   for (let i = 0; i < 3; i += 1) await panel.getByRole('button', { name: '次の章' }).click()
   const chapter = panel.getByRole('heading', { name: '3. 問題の設定で結論を左右する答え' })
   await expect(chapter).toBeVisible()
-  await expect(panel.getByText('4 / 9')).toBeVisible()
+  await expect(panel.getByText('3 / 7')).toBeVisible()
 
   // 段階を移っても, 再読み込みしても, 同じ章で開いたまま
   const stages = page.getByRole('navigation', { name: '段階' })
