@@ -155,7 +155,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 段階の並びの目印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前の段階が済んでいないので「前提が不足」でなく「未着手」と薄く出る (理由の文を出さない)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
-  await checkEnglish(page, '問題の設定の問題の画面')
+  await checkEnglish(page, '表の通し: 問題の設定の問題の画面', [name])
 
   await page
     .getByRole('navigation', { name: '問いの節' })
@@ -233,7 +233,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   ).toHaveAttribute('title', 'one_hot')
   await expect(page.getByText('学習に使う列: 6')).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
-  await checkEnglish(page, 'データの分析の前処理と書き出しのタブ')
+  await checkEnglish(page, '表の通し: データの分析の前処理と書き出しのタブ', [name, sourceName])
 
   // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く.
@@ -316,7 +316,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
-  await checkEnglish(page, 'モデルの作成・選定の画面')
+  await checkEnglish(page, '表の通し: モデルの作成・選定の画面', [name])
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
@@ -328,7 +328,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const trainUrl = page.url()
   const trainName = projectDir.split('/').pop()!
   await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
-  await checkEnglish(page, '学習・評価のプロジェクトの画面')
+  await checkEnglish(page, '表の通し: 学習・評価のプロジェクトの画面', [name, trainName])
   // 登録した後に段階の並びから開き直しても, 同じプロジェクトの画面に着く
   await page
     .getByRole('navigation', { name: '段階' })
@@ -345,7 +345,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')
   await epochs.press('Enter')
-  await checkEnglish(page, '学習・評価の学習を起動する画面')
+  await checkEnglish(page, '表の通し: 学習・評価の学習を起動する画面', [name, trainName])
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   // 学習の間は学習・評価の段階が「実行中」と出る (R13)
@@ -364,7 +364,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 学習が終わると学習・評価の段階が「済み」になり, 次にする段階が推論に移る. 実験の詳細の案内の
   // ボタン (実験の詳細) で推論の段階が選んだ問題のまま開く
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
-  await checkEnglish(page, '学習・評価のジョブの画面')
+  await checkEnglish(page, '表の通し: 学習・評価のジョブの画面', [name, trainName])
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
   // 完了した実験の画面に判定のカードが出る (R22). 色は小さなデータで変わるので見出しが 4 つの
@@ -372,7 +372,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
-  await checkEnglish(page, '学習・評価の実験の画面')
+  await checkEnglish(page, '表の通し: 学習・評価の実験の画面', [name, trainName])
   // バーの次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
   // 判定を見て決めるので「実験の一覧から登録」)
   const red = await verdict.getByRole('heading', { name: RED_VERDICT }).isVisible()
@@ -402,7 +402,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const split = page.getByRole('region', { name: 'テスト用の分割' })
   // 場所はホームの下を ~ にした短い形で出るので, 全体のパスを持つ title で確かめる
   await expect(split.getByTitle(`${projectDir}/outputs/dataset`, { exact: true })).toBeVisible()
-  await checkEnglish(page, '推論の推論パッケージの画面')
+  await checkEnglish(page, '表の通し: 推論の推論パッケージの画面', [name, bundleName])
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   // 結果の入力が, 推論パッケージの実験が指すデータセットのテスト用の分割であること
@@ -412,7 +412,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     }),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
-  await checkEnglish(page, '推論の結果の画面')
+  await checkEnglish(page, '表の通し: 推論の結果の画面', [name, bundleName])
   // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
@@ -456,7 +456,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     actionAt,
   )
   expect(acted).toBe(chosen)
-  await checkEnglish(page, '推論の結果の詳しく')
+  await checkEnglish(page, '表の通し: 推論の結果の画面の詳しく', [name, bundleName])
 
   // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで件数の上限を 0 に
   // すると結論の文が替わり (選ぶ件数が 0 でなければ), 問題はまだ変わらない. 「この値を問題に反映する」で
@@ -531,7 +531,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('row')).toHaveCount(2)
-  await checkEnglish(page, '推論の推論パッケージの一覧')
+  await checkEnglish(page, '表の通し: 推論の推論パッケージの一覧', [name, bundleName])
   await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).toHaveCount(0)

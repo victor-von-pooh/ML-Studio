@@ -191,7 +191,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
 
   // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する). 別の記録をダイアログで選んで推論する
-  await reachBundle(page, name)
+  const { bundleName } = await reachBundle(page, name)
   // 効果の推論パッケージも問題につなぐ (問題の今の判断を推論の欄の既定にする)
   await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible()
   // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ ファイルを選んで「選ぶ」)
@@ -260,7 +260,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
   // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
   await expectResultBar(page)
-  await checkEnglish(page, '効果の見積もりの推論の結果の詳しく')
+  await checkEnglish(page, '効果の見積もりの通し: 推論の結果の画面の詳しく', [name, bundleName])
 
   expect(errors).toEqual([])
 })

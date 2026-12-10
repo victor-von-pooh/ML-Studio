@@ -1,102 +1,76 @@
 {
-  "データの分析の前処理と書き出しのタブ": {
-    "count": 0,
-    "words": []
-  },
-  "モデルの作成・選定の画面": {
-    "count": 0,
-    "words": []
-  },
-  "効果の見積もりの推論の結果の詳しく": {
-    "count": 8,
-    "words": [
-      "action",
-      "control",
-      "effect",
-      "purchased_uplift",
-      "rank",
-      "reason",
-      "status",
-      "treated"
-    ]
-  },
-  "問題の設定の問題の画面": {
-    "count": 0,
-    "words": []
-  },
-  "学習・評価のジョブの画面": {
-    "count": 0,
-    "words": []
-  },
-  "学習・評価のプロジェクトの画面": {
-    "count": 0,
-    "words": []
-  },
-  "学習・評価の学習を起動する画面": {
-    "count": 1,
-    "words": [
-      "config"
-    ]
-  },
-  "学習・評価の実験の画面": {
-    "count": 3,
-    "words": [
-      "accuracy",
-      "config",
-      "loss"
-    ]
-  },
-  "推論の推論パッケージの一覧": {
-    "count": 1,
-    "words": [
-      "churned_classification"
-    ]
-  },
-  "推論の推論パッケージの画面": {
-    "count": 1,
-    "words": [
-      "churned_classification"
-    ]
-  },
-  "推論の結果の画面": {
-    "count": 1,
-    "words": [
-      "churned_classification"
-    ]
-  },
-  "推論の結果の詳しく": {
-    "count": 9,
-    "words": [
-      "action",
-      "churned_classification",
-      "confidence",
-      "decision",
-      "expected_gain",
-      "gain_if_acted",
-      "prediction",
-      "reason",
-      "status"
-    ]
-  },
-  "画像の分類の推論の結果の詳しく": {
-    "count": 16,
-    "words": [
-      "bytes",
-      "channels",
-      "confidence",
-      "decision",
-      "digest",
-      "format",
-      "height",
-      "label",
-      "label_classification",
-      "learned",
-      "mode",
-      "path",
-      "prediction",
-      "reason",
-      "status",
-      "width"
-    ]
-  }
+  "効果の見積もりの通し: 推論の結果の画面の詳しく": [
+    "action",
+    "control",
+    "effect",
+    "purchased_uplift",
+    "rank",
+    "reason",
+    "status",
+    "treated"
+  ],
+  "画像の分類の通し: 推論の結果の画面の詳しく": [
+    "bytes",
+    "channels",
+    "circle",
+    "confidence",
+    "decision",
+    "digest",
+    "format",
+    "height",
+    "label",
+    "label_classification",
+    "learned",
+    "mode",
+    "path",
+    "prediction",
+    "reason",
+    "square",
+    "status",
+    "width"
+  ],
+  "表の通し: データの分析の前処理と書き出しのタブ": [
+    "basic",
+    "member_id",
+    "plan",
+    "premium",
+    "standard"
+  ],
+  "表の通し: モデルの作成・選定の画面": [],
+  "表の通し: 問題の設定の問題の画面": [],
+  "表の通し: 学習・評価のジョブの画面": [],
+  "表の通し: 学習・評価のプロジェクトの画面": [],
+  "表の通し: 学習・評価の学習を起動する画面": [
+    "config"
+  ],
+  "表の通し: 学習・評価の実験の画面": [
+    "accuracy",
+    "config",
+    "loss"
+  ],
+  "表の通し: 推論の推論パッケージの一覧": [
+    "churned_classification"
+  ],
+  "表の通し: 推論の推論パッケージの画面": [
+    "churned_classification"
+  ],
+  "表の通し: 推論の結果の画面": [
+    "churned_classification"
+  ],
+  "表の通し: 推論の結果の画面の詳しく": [
+    "action",
+    "basic",
+    "churned_classification",
+    "confidence",
+    "decision",
+    "expected_gain",
+    "gain_if_acted",
+    "no",
+    "prediction",
+    "premium",
+    "reason",
+    "standard",
+    "status",
+    "yes"
+  ]
 }
