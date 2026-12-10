@@ -12,7 +12,6 @@
   "画像の分類の通し: 推論の結果の画面の詳しく": [
     "bytes",
     "channels",
-    "circle",
     "confidence",
     "decision",
     "digest",
@@ -25,16 +24,12 @@
     "path",
     "prediction",
     "reason",
-    "square",
     "status",
     "width"
   ],
   "表の通し: データの分析の前処理と書き出しのタブ": [
-    "basic",
     "member_id",
-    "plan",
-    "premium",
-    "standard"
+    "plan"
   ],
   "表の通し: モデルの作成・選定の画面": [],
   "表の通し: 問題の設定の問題の画面": [],
@@ -59,18 +54,13 @@
   ],
   "表の通し: 推論の結果の画面の詳しく": [
     "action",
-    "basic",
     "churned_classification",
     "confidence",
     "decision",
     "expected_gain",
     "gain_if_acted",
-    "no",
     "prediction",
-    "premium",
     "reason",
-    "standard",
-    "status",
-    "yes"
+    "status"
   ]
 }

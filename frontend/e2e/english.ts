@@ -7,9 +7,10 @@ import { verdictCard } from './problems.ts'
 
 // 画面に残る英字のキーの検査 (journey の 3 つの spec で使う). 各段階の画面の見出し, 表の見出し,
 // 次にすることのバー, ボタン, タブの文字から, snake_case の語, 「(unknown)」のような英字の併記,
-// 小文字だけの英単語を探す. 今は残っている語が多いので, 画面ごとに見つけた語を english-baseline.json に
-// 記録し, 記録と違えば落とす (増えたときも, 減ったときも). 記録を書き直すときは E2E_ENGLISH_UPDATE=1 を
-// 付けて journey を流し, 同じ PR に入れる
+// 小文字だけの英単語を探す. 探したいのは画面に漏れた英字のキー (expected_gain など) で, データの値は
+// 対象でない. 今は残っている語が多いので, 画面ごとに見つけた語を english-baseline.json に記録し,
+// 記録と違えば落とす (増えたときも, 減ったときも). 全ての画面の差を集めてから, テストの最後に 1 回だけ
+// 落とす. 記録を書き直すときは E2E_ENGLISH_UPDATE=1 と --workers=1 を付けて journey を流し, 同じ PR に入れる
 
 /** 記録のファイル */
 const BASELINE = join(process.cwd(), 'e2e', 'english-baseline.json')
@@ -46,18 +47,27 @@ const ALLOWED = new Set([
 ])
 
 /**
- * 表の見出しでだけ許す語. e2e/serve.sh が作るテストのデータの列の名前で, ユーザーが入れたデータの
- * 中身なので, データの表の見出しに出てよい. ほかの所に出たら数える
+ * 表の見出しでだけ許す語. e2e/serve.sh が作るテストのデータの列の名前と値で, ユーザーが入れたデータの中身なので,
+ * データの表の見出し (列の名前, 「plan=basic」のような値ごとの列, 「p:yes」のような予測のクラスごとの列) に
+ * 出てよい. 予測のクラスは学習の結果で変わるので, 数えると実行ごとに揺れる. 見出しの外に出たら数える
  */
-const DATA_COLUMNS = new Set([
-  // 解約の引き止め (churn.csv)
+const DATA_WORDS = new Set([
+  // 解約の引き止め (churn.csv) の列の名前と値
   'member_id',
   'plan',
   'months',
   'inquiries',
   'monthly_fee',
   'churned',
-  // クーポンを配る相手 (coupons.csv, coupons_trial.csv)
+  'basic',
+  'standard',
+  'premium',
+  'yes',
+  'no',
+  // 図形の写真の仕分け (shapes) のクラス
+  'circle',
+  'square',
+  // クーポンを配る相手 (coupons.csv, coupons_trial.csv) の列の名前と値
   'customer_id',
   'age',
   'visits',
@@ -65,6 +75,9 @@ const DATA_COLUMNS = new Set([
   'coupon',
   'used',
   'purchased',
+  'north',
+  'south',
+  'west',
 ])
 
 /** 英字のキーの形 (snake_case の語, 括弧の中の英字の併記, 小文字だけの英単語) */
@@ -97,6 +110,9 @@ export function englishKeys(text: string, allowed: ReadonlySet<string> = ALLOWED
   for (const word of [...found]) if (/^[(（]/.test(word)) found.delete(unwrap(word))
   return [...found].sort()
 }
+
+/** 記録を直す手順 (失敗の文に入れる) */
+const UPDATE = 'E2E_ENGLISH_UPDATE=1 pnpm e2e --project=journey --workers=1'
 
 /** 記録 (画面の名前から, 見つけた語へ) */
 type Baseline = Record<string, string[]>
@@ -145,14 +161,14 @@ async function readKeys(page: Page, ignore: readonly string[]): Promise<string[]
   const others = englishKeys(strip((await textsOf(page, TARGETS)).join('\n')))
   const headers = englishKeys(
     strip((await textsOf(page, HEADERS)).join('\n')),
-    new Set([...ALLOWED, ...DATA_COLUMNS]),
+    new Set([...ALLOWED, ...DATA_WORDS]),
   )
   return [...new Set([...others, ...headers])].sort()
 }
 
 /**
- * 今の画面の英字のキーを探し, 記録の語と比べる. 記録に無い語があれば落とし, 記録の語が消えていても
- * 落とす (記録を実際と合わせたまま残すため). E2E_ENGLISH_UPDATE=1 のときは記録を書き直す.
+ * 今の画面の英字のキーを探し, 記録の語と比べる. 記録に無い語があったときも, 記録の語が消えていたときも,
+ * テストの最後に落とす (記録を実際と合わせたまま残すため). E2E_ENGLISH_UPDATE=1 のときは記録を書き直す.
  * 描画の途中で読まないよう, 続けて 2 回読んで同じ語になるまで待つ
  *
  * @param page - ページ
@@ -194,15 +210,20 @@ export async function checkEnglish(
     return
   }
   const recorded = readBaseline()[screen]
-  expect(
-    recorded,
-    `${screen} の英字の記録がありません. E2E_ENGLISH_UPDATE=1 で journey を流して記録してください`,
-  ).toBeDefined()
+  expect(recorded, `${screen} の英字の記録がありません. ${UPDATE} で記録してください`).toBeDefined()
+  // 全ての画面の差を 1 回の流しで見られるよう, ここでは止めずに最後にまとめて落とす (expect.soft)
   const added = words.filter((word) => !recorded!.includes(word))
   const removed = recorded!.filter((word) => !words.includes(word))
-  expect(added, `${screen} に記録に無い英字が出ました`).toEqual([])
-  expect(
-    removed,
-    `${screen} から記録の英字が消えました. E2E_ENGLISH_UPDATE=1 で journey を流し, 記録を同じ PR で直してください`,
-  ).toEqual([])
+  expect
+    .soft(
+      added,
+      `${screen} に記録に無い英字が出ました. 画面の文を直してください. 意図した変更なら, ${UPDATE} で記録を直してください`,
+    )
+    .toEqual([])
+  expect
+    .soft(
+      removed,
+      `${screen} から記録の英字が消えました. ${UPDATE} で記録を同じ PR で直してください`,
+    )
+    .toEqual([])
 }
