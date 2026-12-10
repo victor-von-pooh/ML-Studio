@@ -614,7 +614,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
     ),
   ).toBeVisible()
   await expect(dialog.getByText(/推論パッケージがある実験がありません/)).toBeVisible()
-  await dialog.getByRole('button', { name: '閉じる' }).click()
+  await dialog.getByRole('button', { name: '閉じる' }).first().click()
   await expect(dialog).toHaveCount(0)
 
   // ML-Studio のライトモードとダークモードの切り替えが段階の画面の色 (色の変数) に効く
@@ -1284,6 +1284,55 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
   await expect(part).toHaveValue('引き止め方')
+
+  expect(errors).toEqual([])
+})
+
+// 問題の設定で段を足すと, 再読み込みしなくても上部のバーに段の欄が出る. 1 段目を書き出した後に
+// 次にすることの「この問題から始める」を押すと, データの分析が 1 段目で始まる (docs/DESIGN.md 9 の節の
+// R25. 段を足した後に問題の一覧を読み直さず, 段の欄が無いまま段を選ぶよう案内が出て止まっていた)
+test('段を足した直後に段の欄が出て, データの分析を 1 段目で始められる', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  await page.goto(`/problem/problems/${id}?project=${id}&section=5`)
+  // 問題の設定の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  const name = page.getByRole('textbox', { name: '足す段の名前' })
+  await expect(name).toBeVisible(STAGE_SHOWN)
+  await expect(part).toHaveCount(0)
+  // 段の欄が出ても問題の設定の画面を作り直さないことを見るため, 欄の要素に印を付けておく
+  await name.evaluate((element) => element.setAttribute('data-e2e-mark', 'kept'))
+  await name.fill('引き止め方')
+  await page.getByRole('button', { name: '段を足す', exact: true }).click()
+  await expect(page.getByRole('list', { name: '段の並び' })).toContainText('引き止め方')
+
+  // 再読み込みせずに段の欄が出る. 問題の設定の画面は作り直さない (印の付いた要素のまま)
+  await expect(part).toHaveValue('1 段目')
+  await expect(name).toHaveAttribute('data-e2e-mark', 'kept')
+
+  // 次にすることのボタンで 1 段目を書き出す
+  const bar = page.getByRole('region', { name: '次にすること' })
+  await bar
+    .getByRole('link', { name: '「1 段目」の段で、問題の設定の段階を開いて、書き出す' })
+    .click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '書き出す', exact: true }).click()
+  await expect(dialog).toContainText('書き出し済み')
+  await dialog.getByRole('button', { name: '閉じる' }).first().click()
+
+  // 次にすることの「この問題から始める」を押すと, 段を選ぶよう案内が出て止まらず, 1 段目で始まる
+  await bar
+    .getByRole('link', { name: '「1 段目」の段で、データの分析の段階を開いて、この問題から始める' })
+    .click()
+  await expect(page).toHaveURL(/\/data[/?]/)
+  await expect(part).toHaveValue('1 段目')
+  await expect(page.getByRole('heading', { level: 1, name: /^解約の引き止め/ })).toBeVisible(
+    STAGE_SHOWN,
+  )
+  await expect(page.getByText('欄で段を選んで')).toHaveCount(0)
 
   expect(errors).toEqual([])
 })

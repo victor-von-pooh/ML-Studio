@@ -256,6 +256,25 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
   })
 
+  it('問題の設定にいる間の onProgressChange で一覧を読み直し, 部品を作り直さずに段の欄を出す', async () => {
+    // 段を足す前の一覧と, 足した後の一覧
+    mockProblems(
+      [{ id: '111111111111', name: '傘', parts: [] }],
+      [{ id: '111111111111', name: '傘', parts: ['1 段目', '傘'] }],
+    )
+    window.history.replaceState(null, '', '/problem?project=111111111111')
+    await renderShell()
+    await screen.findByRole('option', { name: '傘' })
+    expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
+
+    // 問題の設定の部品が段を足して保存すると, 再読み込みしなくても段の欄が出る
+    const mounts = stage.mounts
+    act(() => stage.props?.onProgressChange?.())
+    expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('1 段目')
+    await waitFor(() => expect(stage.props?.part).toBe('1 段目'))
+    expect(stage.mounts).toBe(mounts)
+  })
+
   it('残した段が別の問題のものか, 一覧に無い段なら 1 段目で開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     sessionStorage.setItem(
