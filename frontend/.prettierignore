@@ -1,0 +1,2 @@
+# e2e の英字の記録は E2E_ENGLISH_UPDATE=1 の e2e が書き直すので, 整形しない
+e2e/english-baseline.json

@@ -15,6 +15,7 @@ import {
   openSample,
   openStudio,
 } from './problems.ts'
+import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 画像の分類 (テスト用の問題の設定「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
@@ -147,7 +148,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
 
   // 5. 推論: 段階を開くと, 学習した実験の推論パッケージを押さずに登録してその画面へ移る
   // (赤の実験しか無ければ「実験の一覧から登録」で承知の上で登録する)
-  await reachBundle(page, name)
+  const { bundleName } = await reachBundle(page, name)
   await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible()
   // 推論するデータはダイアログで選ぶ (「選ぶ」→ パスを打って「移動」→ フォルダの行を選んで「選ぶ」)
   const source = page.getByLabel(/^推論するデータ/)
@@ -191,6 +192,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
   // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
   await expectResultBar(page)
+  await checkEnglish(page, '画像の分類の通し: 推論の結果の画面の詳しく', [name, bundleName])
 
   expect(errors).toEqual([])
 })
