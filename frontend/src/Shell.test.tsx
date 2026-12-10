@@ -1055,6 +1055,13 @@ describe('ML-Studio の画面', () => {
           'モデルの作成・選定の段階で、入力と出力を作る',
         )
         expect(bar()).toHaveTextContent('作った後, 「この場所に保存」で保存します')
+        // 題と本文は別の段落に分ける (同じ行に並べると, 題と本文の頭が 1 文につながって読めるため)
+        const there = screen.getByTestId('next-step-there')
+        const detail = screen.getByTestId('next-step-detail')
+        expect(there.tagName).toBe('P')
+        expect(detail.tagName).toBe('P')
+        expect(there.contains(detail) || detail.contains(there)).toBe(false)
+        expect(detail).toHaveTextContent(/^作った後, 「この場所に保存」で保存します$/)
         expect(within(bar()).getByRole('link', { name: '入力と出力を作る' })).toHaveAttribute(
           'href',
           '/model/?dialog=project&project=111111111111',
@@ -1788,6 +1795,8 @@ describe('問題のページ', () => {
     const next = screen.getByRole('region', { name: '次にすること' })
     expect(within(next).getByTestId('overview-next-part')).toHaveTextContent('「傘が要るか」の段')
     expect(next).toHaveTextContent('データの分析の段階で、データセットを書き出す')
+    // 何をするか (題) は本文と別の段落に出す (つながって 1 文に読めないようにするため)
+    expect(within(next).getByText('データの分析の段階で、データセットを書き出す').tagName).toBe('P')
     // 済んだ段は 1 行に畳み, 済んでいない段は頭に今の様子の 1 文を出す
     const first = screen.getByRole('region', { name: '1. 天気' })
     const folded = within(first).getByText('学習まで済みました (4 つの段階が全て済み)')
@@ -2033,6 +2042,9 @@ describe('段をまたぐ次にすることのバー', () => {
         'この画面で、データセットを書き出す',
       ),
     )
+    // 「この画面で、」の題も, 本文とは別の段落に出す
+    expect(within(bar()).getByTestId('next-step-here').tagName).toBe('P')
+    expect(within(bar()).getByTestId('next-step-detail')).not.toHaveTextContent('この画面で、')
     expect(within(bar()).queryByRole('link')).toBeNull()
   })
 
