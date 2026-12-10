@@ -1404,9 +1404,13 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
 })
 
 // 何もしていない段階を「済み」と出さない. クラスタリングの問題では, 問題の設定の段階の書き出しが元の表を
-// 学習のプロジェクトに写す. 写した表があっても, データの分析の段階で書き出すまでは「済み」と出さない
+// 学習のプロジェクトに写す. 写した表があっても, データの分析の段階で書き出すまでは, データの分析の段階を
+// 「済み」と出さない
 test('問題の設定を書き出した直後は, データの分析の段階を済みと出さない', async ({ page }) => {
-  test.fixme(WAITING_FIX.dataAfterProblemExport, 'ML-Fathom の直しを取り込むまでは済みと出る')
+  test.fixme(
+    WAITING_FIX.dataAfterProblemExport,
+    'ML-Fathom の直しを取り込むまでは, 済みと出て落ちる',
+  )
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
@@ -1442,8 +1446,12 @@ test('問題の設定を書き出した直後は, データの分析の段階を
   await page.reload()
   const name = await problemName(page, id)
   const projectDir = await exportAndGo(page, name, 'データの分析')
-  // 問題の設定の段階が元の表を写している (この検査が見たい場面であること)
-  await expect.poll(() => existsSync(`${projectDir}/data/churn.csv`)).toBe(true)
+  // 問題の設定の段階が元の表を写している (このテストが見たい場面であること)
+  await expect
+    .poll(() => existsSync(`${projectDir}/data/churn.csv`), {
+      message: '前提が成り立ちません: 問題の設定の段階が元の表を学習のプロジェクトに写していません',
+    })
+    .toBe(true)
 
   // 問題の設定の段階は済み, データの分析の段階はまだ何もしていないので済みでない
   await expect(
@@ -1451,6 +1459,6 @@ test('問題の設定を書き出した直後は, データの分析の段階を
       .getByRole('navigation', { name: '段階' })
       .getByRole('link', { name: /^問題の設定 \(済み/ }),
   ).toBeVisible(STAGE_SHOWN)
-  await expectNotDone(page, 'データの分析', 'dataAfterProblemExport')
+  await expectNotDone(page, 'データの分析')
   expect(errors).toEqual([])
 })

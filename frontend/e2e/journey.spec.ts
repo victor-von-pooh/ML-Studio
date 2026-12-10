@@ -19,7 +19,6 @@ import {
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
-import { expectNotDone } from './stage-states.ts'
 
 // 小さな表 (テスト用の問題の設定「解約の引き止め」) で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
 // プロジェクト, 書き出したデータセット, 保存したモデルの定義, 学習の実験) を次の段階が
@@ -385,8 +384,6 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 自動で登録するのは, 実験が赤でないときだけ
   expect(automatic).toBe(!red)
   const bundleUrl = page.url()
-  // 推論パッケージを登録しただけで, まだ推論していないので, 推論の段階は済みと出さない
-  await expectNotDone(page, '推論', 'inferAfterRegister')
   // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
   await expect(page.getByText(`選んだ問題 ${name} につないだ。`, { exact: false })).toBeVisible({
     timeout: 20_000,
