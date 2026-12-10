@@ -533,7 +533,10 @@ function ExperimentList({
   )
 }
 
-/** 推論の結果の 1 行 (判定が赤なら結論の文を出さない) */
+/**
+ * 推論の結果の 1 行. 結論の文と, 結論の画面と同じ良し悪しのラベルを出す. 学習の評価が赤なら, 結論の文の代わりに
+ * 赤のため出さないことを言い, ラベルも学習の評価の判定にする
+ */
 function ResultRow({
   item,
   showPart,
@@ -571,7 +574,7 @@ function ResultRow({
             (item.decided ?? <span className="font-normal text-ink-3">結論なし</span>)
           )}
         </span>
-        <VerdictBadge verdict={item.verdict} />
+        <VerdictBadge verdict={red ? item.verdict : item.conclusion} />
         <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
       </OpenLink>
     </li>

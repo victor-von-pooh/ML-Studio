@@ -461,16 +461,11 @@ export function Shell() {
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
-  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す. 問題の設定の段階では問題の一覧も
-  // 読み直す (段の欄は一覧の段の名前から出す. 段を足すときと消すときも, 答えの保存と同じ onProgressChange で
-  // 知らされる)
-  const { reload: reloadProjects } = projects
-  const onProblemStage = location.stage === 'problem'
+  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す
   const reloadAll = useCallback(() => {
     reloadProgress()
     reloadView()
-    if (onProblemStage) reloadProjects()
-  }, [reloadProgress, reloadView, reloadProjects, onProblemStage])
+  }, [reloadProgress, reloadView])
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const nextStage = nextRequiredStage(progress, location.stage)

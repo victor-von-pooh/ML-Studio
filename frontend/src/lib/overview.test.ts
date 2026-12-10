@@ -110,6 +110,7 @@ describe('問題のページの応答を読む', () => {
       chained: true,
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
+      conclusion: { level: 'good', reason: 'この結果: 良い' },
     })
   })
 
