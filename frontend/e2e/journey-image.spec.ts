@@ -15,6 +15,7 @@ import {
   openSample,
   openStudio,
 } from './problems.ts'
+import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 画像の分類 (テスト用の問題の設定「図形の写真の仕分け (自前の学習)」) を 5 つの段階で画面から通す. journey.spec.ts と
@@ -191,6 +192,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
   // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
   await expectResultBar(page)
+  await checkEnglish(page, '画像の分類の推論の結果の詳しく')
 
   expect(errors).toEqual([])
 })
