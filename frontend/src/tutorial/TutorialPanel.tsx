@@ -172,7 +172,8 @@ export function TutorialPanel({
         >
           {chapterHeading(item)}
         </h2>
-        <p className="mt-2 text-sm">{item.summary}</p>
+        <h3 className="mt-3 text-sm font-bold">この章で決めること</h3>
+        <p className="mt-1 text-sm">{item.summary}</p>
         {place !== null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">{place}</span>
