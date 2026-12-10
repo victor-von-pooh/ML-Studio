@@ -3,10 +3,10 @@ import { useCallback, useState, useSyncExternalStore } from 'react'
 import { readStorage, writeStorage } from '../lib/storage'
 import { CHAPTERS } from './chapters'
 
-/** チュートリアルの欄が開いているかと章の番号を残す localStorage の鍵 */
+/** チュートリアルの欄が開いているかと章の位置を残す localStorage の鍵 */
 export const TUTORIAL_KEY = 'studio-tutorial'
 
-/** チュートリアルの欄の状態 (chapter は 1 から数える章の番号) */
+/** チュートリアルの欄の状態 (chapter は欄の中の章の位置で 1 から数える. 0 から振る章の題の番号とは別) */
 export interface TutorialState {
   open: boolean
   chapter: number
@@ -15,13 +15,13 @@ export interface TutorialState {
 /** 欄を一度も開いていないときの状態 */
 const INITIAL: TutorialState = { open: false, chapter: 1 }
 
-/** 章の番号を 1 から章の数までに収める (章を減らした後の古い値でも開けるようにするため) */
+/** 章の位置を 1 から章の数までに収める (章を減らした後の古い値でも開けるようにするため) */
 export function clampChapter(chapter: number): number {
   if (!Number.isInteger(chapter)) return 1
   return Math.min(Math.max(chapter, 1), CHAPTERS.length)
 }
 
-/** localStorage から欄の状態を読む (読めない環境と形の合わない値では閉じた 1 章) */
+/** localStorage から欄の状態を読む (読めない環境と形の合わない値では閉じた最初の章) */
 export function readTutorial(): TutorialState {
   const raw = readStorage(TUTORIAL_KEY)
   if (raw === null) return INITIAL

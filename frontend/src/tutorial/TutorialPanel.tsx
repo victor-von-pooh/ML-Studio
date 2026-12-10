@@ -2,7 +2,7 @@ import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, PanelRightClose, X }
 import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
-import { CHAPTERS, type TutorialStep } from './chapters'
+import { CHAPTERS, chapterHeading, chapterPosition, type TutorialStep } from './chapters'
 
 /** 手順の文の `` で囲んだ所を等幅の字にする (列の名前などの入れる値) */
 function richText(text: string): ReactNode[] {
@@ -32,13 +32,28 @@ function Step({ step }: { step: TutorialStep }) {
   )
 }
 
+/** 手順の後に出す, 箇条の枠 (自分の課題なら, 傘の課題での答え) */
+function Notes({ title, notes }: { title: string; notes: string[] | undefined }) {
+  if (notes === undefined || notes.length === 0) return null
+  return (
+    <div className="mt-4 rounded-md border border-line px-3 py-2 text-sm">
+      <h3 className="font-bold">{title}</h3>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-2">
+        {notes.map((note) => (
+          <li key={note}>{richText(note)}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** 欄の下と頭のボタンの見た目 */
 const BUTTON =
   'inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-sm hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 /**
- * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, 章でやること, 手順と,
- * 前の章, 次の章, 閉じるのボタンを出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
+ * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, この章で決めること, 手順,
+ * 自分の課題なら, 傘の課題での答えと, 前の章, 次の章, 閉じるのボタンを出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
  */
 export function TutorialPanel({
   chapter,
@@ -52,7 +67,7 @@ export function TutorialPanel({
   onOpenPlace,
   headingRef,
 }: {
-  /** 開いている章の番号 (1 から) */
+  /** 開いている章の欄の中の位置 (1 から. 章の題の番号とは別) */
   chapter: number
   /** 広い画面か (狭い画面だけ畳める) */
   wide: boolean
@@ -77,7 +92,7 @@ export function TutorialPanel({
   // 「前の章」「次の章」で替えたか (替えたときだけ章の題に focus を移す. 開いた直後や再読み込みでは移さない)
   const turned = useRef(false)
   // 章を替えたら本文を頭から読めるようにし, ボタンで替えたときは新しい章の題から読めるようにする
-  // (押したボタンが 1 章や 10 章で押せなくなり, focus が行き場を失うことも防ぐ)
+  // (押したボタンが最初や最後の章で押せなくなり, focus が行き場を失うことも防ぐ)
   useEffect(() => {
     body.current?.scrollTo?.({ top: 0 })
     if (turned.current) heading.current?.focus()
@@ -110,7 +125,7 @@ export function TutorialPanel({
         ref={handle}
         type="button"
         onClick={() => onCollapse(false)}
-        aria-label={`チュートリアルを広げる (${chapter} / ${CHAPTERS.length})`}
+        aria-label={`チュートリアルを広げる (${chapterPosition(item, CHAPTERS)})`}
         data-testid="tutorial-handle"
         className="absolute top-1/2 right-0 z-30 -translate-y-1/2 flex flex-col items-center gap-1 rounded-l-md border border-r-0 border-line bg-surface px-1.5 py-3 text-xs text-ink shadow-md hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent [writing-mode:vertical-rl]"
       >
@@ -133,7 +148,7 @@ export function TutorialPanel({
         <BookOpen size={16} aria-hidden className="text-accent-text" />
         <span className="text-sm font-bold">チュートリアル</span>
         <span data-testid="tutorial-position" className="text-sm text-ink-2">
-          {`${chapter} / ${last}`}
+          {chapterPosition(item, CHAPTERS)}
         </span>
         {!wide && (
           <button
@@ -155,9 +170,10 @@ export function TutorialPanel({
           tabIndex={-1}
           className="text-base font-bold outline-none"
         >
-          {`${chapter}. ${item.title}`}
+          {chapterHeading(item)}
         </h2>
-        <p className="mt-2 text-sm">{item.summary}</p>
+        <h3 className="mt-3 text-sm font-bold">この章で決めること</h3>
+        <p className="mt-1 text-sm">{item.summary}</p>
         {place !== null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">{place}</span>
@@ -196,16 +212,8 @@ export function TutorialPanel({
             <Step key={typeof step === 'string' ? step : step.text} step={step} />
           ))}
         </ol>
-        {item.hints && (
-          <div className="mt-4 rounded-md border border-line px-3 py-2 text-sm">
-            <p className="font-bold">ここで気付いてほしいこと</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-2">
-              {item.hints.map((hint) => (
-                <li key={hint}>{hint}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <Notes title="自分の課題なら" notes={item.own} />
+        <Notes title="傘の課題での答え (例)" notes={item.example} />
       </div>
       <div className="flex items-center gap-2 border-t border-line px-4 py-2">
         <button
