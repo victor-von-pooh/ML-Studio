@@ -2043,6 +2043,7 @@ describe('段をまたぐ次にすることのバー', () => {
       ),
     )
     // 「この画面で、」の題も, 本文とは別の段落に出す
+    expect(within(bar()).getByTestId('next-step-here').tagName).toBe('P')
     expect(within(bar()).getByTestId('next-step-detail')).not.toHaveTextContent('この画面で、')
     expect(within(bar()).queryByRole('link')).toBeNull()
   })
