@@ -1881,6 +1881,31 @@ describe('問題のページ', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
   })
 
+  it('推論の結果の行は, 意思決定の後の答えと結論の画面と同じ良し悪しのラベルを出す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    const body = partedOverview()
+    body.results.items = [
+      {
+        ...body.results.items[0]!,
+        brief: {
+          decided: '2026-12-12 は傘を持っていく。',
+          verdict: 'unknown',
+          reason: '',
+          next: '',
+        },
+        experiment_verdict: { level: 'good', reason: '比べる相手を上回りました' },
+      },
+    ]
+    studio.reply = { status: 200, body }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const row = (await screen.findByText('2026-12-12 は傘を持っていく。')).closest('li')
+    expect(row).not.toBeNull()
+    // 学習の評価でなく, 結論の良し悪しを出す
+    expect(within(row!).getByText('この結果: 注意')).toHaveAttribute('data-verdict', 'unclear')
+    expect(within(row!).queryByText('比べる相手を上回りました')).toBeNull()
+  })
+
   it('段階の進みが読めないときも, 進み具合の欄に読めなかったことと再読み込みを出す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: { ...partedOverview(), progress: null } }

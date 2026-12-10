@@ -74,7 +74,10 @@ export interface InferResult {
   chained: boolean
   /** 要約の「決めたこと」 (R20 の `brief.decided`. 無ければ null) */
   decided: string | null
+  /** 推論パッケージの元の実験の判定 (学習の評価. `experiment_verdict`) */
   verdict: Verdict
+  /** 結論の良し悪し (`brief.verdict` を結論の画面と同じラベルにしたもの) */
+  conclusion: Verdict
   /** 推論の段階の中の行き先 */
   path: string | null
 }
@@ -129,6 +132,19 @@ function toProgressMap(value: unknown): ProgressMap | null {
   return map
 }
 
+/** 結論の良し悪しの値と, 結論の画面と同じラベル (ML-Provide の結論のカードと同じ) */
+const CONCLUSIONS: Record<string, Verdict> = {
+  reliable: { level: 'good', reason: 'この結果: 良い' },
+  unknown: { level: 'unclear', reason: 'この結果: 注意' },
+  unreliable: { level: 'bad', reason: 'この結果: 失敗' },
+}
+
+function toConclusion(brief: Raw | null): Verdict {
+  const value = brief === null ? null : textOf(brief.verdict)
+  const found = value !== null && Object.hasOwn(CONCLUSIONS, value) ? CONCLUSIONS[value] : undefined
+  return found ?? { level: null, reason: null }
+}
+
 function toPart(row: Raw): OverviewPart | null {
   const part = textOf(row.part)
   if (part === null) return null
@@ -164,6 +180,7 @@ function toResult(row: Raw): InferResult | null {
     chained: isRaw(row.chain),
     decided: brief === null ? null : textOf(brief.decided),
     verdict: toVerdict(row.experiment_verdict),
+    conclusion: toConclusion(brief),
     path: pathOf(row.path),
   }
 }
