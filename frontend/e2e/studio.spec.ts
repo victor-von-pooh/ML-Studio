@@ -1183,12 +1183,12 @@ test('チュートリアルの欄を開くと, 段階を移っても同じ章で
   const button = page.getByRole('button', { name: 'チュートリアル', exact: true })
   await button.click()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-  const panel = page.getByRole('complementary', { name: /^\d+\. / })
-  await expect(panel.getByRole('heading', { name: '1. 課題を分ける' })).toBeFocused()
+  const panel = page.getByRole('complementary', { name: /^(\d+\.|付録) / })
+  await expect(panel.getByRole('heading', { name: '0. はじめに' })).toBeFocused()
   for (let i = 0; i < 3; i += 1) await panel.getByRole('button', { name: '次の章' }).click()
-  const chapter = panel.getByRole('heading', { name: '4. 問題の設定: 課題を 2 つの段に分ける' })
+  const chapter = panel.getByRole('heading', { name: '3. 問題の設定で結論を左右する答え' })
   await expect(chapter).toBeVisible()
-  await expect(panel.getByText('4 / 10')).toBeVisible()
+  await expect(panel.getByText('4 / 9')).toBeVisible()
 
   // 段階を移っても, 再読み込みしても, 同じ章で開いたまま
   const stages = page.getByRole('navigation', { name: '段階' })
@@ -1221,7 +1221,7 @@ test('1100px の幅でチュートリアルの欄を開くと, 段階の画面�
   await page.setViewportSize({ width: 1100, height: 800 })
   await openProblemStage(page)
   await page.getByRole('button', { name: 'チュートリアル', exact: true }).click()
-  const panel = page.getByRole('complementary', { name: /^\d+\. / })
+  const panel = page.getByRole('complementary', { name: /^(\d+\.|付録) / })
   await expect(panel).toBeVisible()
   // 横に並べるときは畳めない
   await expect(panel.getByRole('button', { name: '畳む' })).toHaveCount(0)

@@ -3,7 +3,7 @@ import { clampChapter, isTutorialDocUrl, readTutorial } from './state'
 describe('チュートリアルの欄の状態', () => {
   beforeEach(() => localStorage.clear())
 
-  it('残した値を読み, 形の合わない値は閉じた 1 章にする', () => {
+  it('残した値を読み, 形の合わない値は閉じた最初の章にする', () => {
     expect(readTutorial()).toEqual({ open: false, chapter: 1 })
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 3 }))
     expect(readTutorial()).toEqual({ open: true, chapter: 3 })
@@ -13,9 +13,9 @@ describe('チュートリアルの欄の状態', () => {
     expect(readTutorial()).toEqual({ open: false, chapter: 1 })
   })
 
-  it('章の番号を 1 から 10 に収める', () => {
+  it('章の位置を 1 から章の数 (9) に収める', () => {
     expect(clampChapter(0)).toBe(1)
-    expect(clampChapter(11)).toBe(10)
+    expect(clampChapter(10)).toBe(9)
     expect(clampChapter(2.5)).toBe(1)
     expect(clampChapter(4)).toBe(4)
   })

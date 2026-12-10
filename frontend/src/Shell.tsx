@@ -537,7 +537,7 @@ export function Shell() {
     openWithPart(place.stage, null, placePart)
   }
   // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
-  // GitHub を開かずに欄を 1 章から開く. 新しいタブで開く操作はブラウザに任せる
+  // GitHub を開かずに欄を最初の章から開く. 新しいタブで開く操作はブラウザに任せる
   const openTutorialLink = (event: MouseEvent<HTMLDivElement>) => {
     if (!isPlainClick(event)) return
     const link = event.target instanceof Element ? event.target.closest('a') : null

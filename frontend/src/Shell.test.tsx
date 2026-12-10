@@ -1469,7 +1469,7 @@ describe('チュートリアルの欄', () => {
   /** 上部のバーのチュートリアルのボタン */
   const tutorialButton = () => screen.getByRole('button', { name: 'チュートリアル' })
   /** 欄 */
-  const panel = () => screen.getByRole('complementary', { name: /^\d+\. / })
+  const panel = () => screen.getByRole('complementary', { name: /^(\d+\.|付録) / })
 
   it('バーのボタンで開き, 段階を移っても同じ章で残り, 閉じるとボタンに focus を戻す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
@@ -1480,16 +1480,16 @@ describe('チュートリアルの欄', () => {
 
     fireEvent.click(tutorialButton())
     expect(tutorialButton()).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('heading', { name: '1. 課題を分ける' })).toHaveFocus()
-    expect(within(panel()).getByText('1 / 10')).toBeInTheDocument()
-    // 1 章では前の章を押せない
+    expect(screen.getByRole('heading', { name: '0. はじめに' })).toHaveFocus()
+    expect(within(panel()).getByText('1 / 9')).toBeInTheDocument()
+    // 最初の章では前の章を押せない
     expect(within(panel()).getByRole('button', { name: '前の章' })).toBeDisabled()
 
     fireEvent.click(within(panel()).getByRole('button', { name: '次の章' }))
     // 章を替えると, 新しい章の題から読めるよう focus を移す
-    expect(within(panel()).getByRole('heading', { name: '2. データを取る' })).toHaveFocus()
+    expect(within(panel()).getByRole('heading', { name: '1. 課題を段に分けるか' })).toHaveFocus()
     fireEvent.click(within(panel()).getByRole('button', { name: '次の章' }))
-    expect(within(panel()).getByRole('heading', { name: '3. データの形を知る' })).toHaveFocus()
+    expect(within(panel()).getByRole('heading', { name: '2. データを用意する' })).toHaveFocus()
     expect(JSON.parse(localStorage.getItem('studio-tutorial') ?? 'null')).toEqual({
       open: true,
       chapter: 3,
@@ -1499,7 +1499,7 @@ describe('チュートリアルの欄', () => {
     fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
     await waitForStage('ML-Fathom')
     expect(
-      within(panel()).getByRole('heading', { name: '3. データの形を知る' }),
+      within(panel()).getByRole('heading', { name: '2. データを用意する' }),
     ).toBeInTheDocument()
 
     fireEvent.click(within(panel()).getByRole('button', { name: '閉じる' }))
@@ -1511,22 +1511,26 @@ describe('チュートリアルの欄', () => {
       chapter: 3,
     })
     fireEvent.click(tutorialButton())
-    expect(screen.getByRole('heading', { name: '3. データの形を知る' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '2. データを用意する' })).toBeInTheDocument()
   })
 
-  it('開き直しても残した章で開き, 10 章では次の章を押せない', async () => {
+  it('開き直しても残した章で開き, 最後の章では次の章を押せない', async () => {
     mockProblems([])
-    localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 10 }))
+    localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 9 }))
     await renderShell()
-    expect(within(panel()).getByText('10 / 10')).toBeInTheDocument()
+    expect(within(panel()).getByText('9 / 9')).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: '次の章' })).toBeDisabled()
+    expect(
+      within(panel()).getByRole('heading', { name: '付録 傘の課題の答えの一覧' }),
+    ).toBeVisible()
     // 気象庁のページは新しいタブで開く
+    fireEvent.click(within(panel()).getByRole('button', { name: '前の章' }))
     expect(
       within(panel()).getByRole('link', { name: /気象庁ホームページについて/ }),
     ).toHaveAttribute('target', '_blank')
   })
 
-  it('壊れた値と範囲の外の章は, 閉じた 1 章か端の章にする', async () => {
+  it('壊れた値と範囲の外の章は, 閉じた最初の章か端の章にする', async () => {
     mockProblems([])
     localStorage.setItem('studio-tutorial', '{')
     const { unmount } = render(<Shell />)
@@ -1535,37 +1539,40 @@ describe('チュートリアルの欄', () => {
     unmount()
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 99 }))
     await renderShell()
-    expect(within(panel()).getByText('10 / 10')).toBeInTheDocument()
+    expect(within(panel()).getByText('9 / 9')).toBeInTheDocument()
   })
 
   it('「この画面を開く」は, 章の段階と段 (段の順) を開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     window.history.replaceState(null, '', '/problem?project=111111111111')
-    // 7 章は 2 段目のデータの分析
-    localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 7 }))
+    // 2 段目を開いている所から, 1 段目のデータの分析でする章 (4. 分析から学習まで) を開く
+    sessionStorage.setItem(
+      'studio-part',
+      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
+    )
+    localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 5 }))
     await renderShell()
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     expect(
-      within(panel()).getByText('この章は「データの分析」の段階 (2 段目) でする。'),
+      within(panel()).getByText('この章は「データの分析」の段階 (1 段目) でする。'),
     ).toBeInTheDocument()
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Fathom')
-    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
-    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+    await waitFor(() => expect(stage.props?.part).toBe('天気'))
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気')
     // 着いたら出さない
     expect(within(panel()).queryByRole('button', { name: 'この画面を開く' })).toBeNull()
     // 戻ると, 段階も段も前に戻る
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/problem'))
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))
-    window.history.forward()
-    await waitFor(() => expect(window.location.pathname).toBe('/data'))
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか'),
     )
+    window.history.forward()
+    await waitFor(() => expect(window.location.pathname).toBe('/data'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))
 
-    // 4 章 (問題の設定) へ戻る
-    fireEvent.click(within(panel()).getByRole('button', { name: '前の章' }))
-    fireEvent.click(within(panel()).getByRole('button', { name: '前の章' }))
+    // 3 章 (問題の設定) へ戻る
     fireEvent.click(within(panel()).getByRole('button', { name: '前の章' }))
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Pathfinder')
@@ -1590,14 +1597,14 @@ describe('チュートリアルの欄', () => {
     expect(within(panel()).queryByRole('button', { name: '問題の設定を開く' })).toBeNull()
   })
 
-  it('段階の画面の中の GitHub のチュートリアルへのリンクは, 欄を 1 章から開く', async () => {
+  it('段階の画面の中の GitHub のチュートリアルへのリンクは, 欄を最初の章から開く', async () => {
     mockProblems([])
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 6 }))
     await renderShell()
     const link = screen.getByRole('link', { name: 'ML-Studio のチュートリアル' })
     // 既定の動き (GitHub を開く) を止める
     expect(fireEvent.click(link)).toBe(false)
-    expect(screen.getByRole('heading', { name: '1. 課題を分ける' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: '0. はじめに' })).toHaveFocus()
   })
 
   it('修飾キー付きで押したリンクと, チュートリアルでないリンクは横取りしない', async () => {
@@ -1631,7 +1638,7 @@ describe('チュートリアルの欄', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: '畳む' }))
     expect(screen.queryByRole('complementary')).toBeNull()
     // 畳んだら, つまみに focus が移る
-    expect(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 10)' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' })).toHaveFocus()
     expect(document.getElementById('stage')?.closest('[inert]')).toBeNull()
     expect(tutorialButton()).toHaveAttribute('aria-expanded', 'false')
     // 畳んでも開いたままの扱い (章と open は残す)
@@ -1639,19 +1646,19 @@ describe('チュートリアルの欄', () => {
       open: true,
       chapter: 1,
     })
-    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 10)' }))
-    expect(within(panel()).getByText('1 / 10')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }))
+    expect(within(panel()).getByText('1 / 9')).toBeInTheDocument()
     // 畳んだ後にバーのボタンを押しても広げる
     fireEvent.click(within(panel()).getByRole('button', { name: '畳む' }))
     fireEvent.click(tutorialButton())
-    expect(screen.getByRole('heading', { name: '1. 課題を分ける' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: '0. はじめに' })).toHaveFocus()
 
     // 重ねる幅で開き直すと, 畳んだ形で始める
     unmount()
     await renderShell()
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 10)' }),
+      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }),
     ).toBeInTheDocument()
   })
 
@@ -1676,10 +1683,10 @@ describe('チュートリアルの欄', () => {
     act(() => listeners.forEach((listener) => listener()))
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 10)' }),
+      screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }),
     ).toBeInTheDocument()
     // 広げれば重ねて読める
-    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 10)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'チュートリアルを広げる (1 / 9)' }))
     expect(within(panel()).getByRole('button', { name: '畳む' })).toBeInTheDocument()
   })
 })
@@ -2314,10 +2321,10 @@ describe('ホーム', () => {
     expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
     expect(screen.getByRole('link', { name: 'ML-Studio' })).toHaveAttribute('aria-current', 'page')
 
-    // 「チュートリアルで始める」は欄を 1 章から開く
+    // 「チュートリアルで始める」は欄を最初の章 (はじめに) から開く
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 5 }))
     fireEvent.click(screen.getByRole('button', { name: 'チュートリアルで始める' }))
-    expect(await screen.findByRole('heading', { name: /^1\. / })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^0\. / })).toBeInTheDocument()
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
     fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))
@@ -2360,7 +2367,7 @@ describe('ホーム', () => {
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 5 }))
     window.history.replaceState(null, '', '/')
     render(<Shell />)
-    const panel = await screen.findByRole('complementary', { name: /^5\. / })
+    const panel = await screen.findByRole('complementary', { name: /^4\. / })
     expect(panel).toHaveTextContent(
       'この章は「データの分析」の段階でする。まず問題の一覧から問題を開く。',
     )
@@ -2494,7 +2501,7 @@ describe('ホーム', () => {
     window.history.replaceState(null, '', '/')
     render(<Shell />)
     fireEvent.click(await screen.findByRole('button', { name: 'チュートリアルを開く' }))
-    expect(await screen.findByRole('heading', { name: /^3\. / })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^2\. / })).toBeInTheDocument()
   })
 })
 
