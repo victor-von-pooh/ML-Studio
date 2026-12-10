@@ -1288,6 +1288,51 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   expect(errors).toEqual([])
 })
 
+// 問題の設定の段階の画面で段を足すと, ページを開き直さなくても上部のバーに段の欄が出る. 問題の設定の段階の
+// 画面は作り直さない. 段の欄で選んだ段で, データの分析の段階を開ける
+test('段を足した直後に上部のバーに段の欄が出て, その段でデータの分析を開ける', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  const name = await problemName(page, id)
+  // 段が 1 つのうちは段の欄を出さない
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  await expect(part).toHaveCount(0)
+
+  // 5 の節の頭の段の欄で段を足す
+  await page
+    .getByRole('navigation', { name: '問いの節' })
+    .getByRole('button', { name: /^5\b/ })
+    .click()
+  await page.getByLabel('足す段の名前').fill('引き止め方')
+  await page.getByRole('button', { name: '段を足す' }).click()
+  const order = page.getByRole('list', { name: '段の並び' })
+  await expect(order).toContainText('引き止め方')
+  const saved = page.getByText('「段」を保存しました。')
+  await expect(saved).toBeVisible()
+
+  // 再読み込みをせずに, 上部のバーに段の欄が出る
+  await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
+  // 問題の設定の段階の画面は作り直さないので, 保存の文が残る
+  await expect(saved).toBeVisible()
+
+  // 段の欄で 2 段目を選び, 段階の並びからデータの分析を開く. 段を選ぶよう求められずに, 選んだ問題の名前が出る
+  await part.selectOption('引き止め方')
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: /^データの分析/ })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
+  await expect(part).toHaveValue('引き止め方')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('データの分析', STAGE_SHOWN)
+  await expect(page.locator('#stage').getByText(name, { exact: true })).toBeVisible(STAGE_SHOWN)
+  await expect(page.getByText('段に分けた問題です。')).toHaveCount(0)
+
+  expect(errors).toEqual([])
+})
+
 // 次にすることのバーは, 問題のページと同じ規則で段をまたいで次にすることを選ぶ (docs/DESIGN.md 12 の節).
 // 1 段目が済み 2 段目が手付かずなら, 1 段目の段階にいても推論へ誘わず 2 段目の段階を出し, ボタンで段も
 // 替えてその段階を開く. 1 段目は既製のモデルをそのまま使う形にして, 書き出すだけで済ませる (データの分析,

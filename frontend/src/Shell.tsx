@@ -461,11 +461,16 @@ export function Shell() {
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
-  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す
+  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す. 問題の設定の段階では問題の一覧も
+  // 読み直す (段の欄は一覧の段の名前から出す. 段を足すときと消すときも, 答えの保存と同じ onProgressChange で
+  // 知らされる)
+  const { reload: reloadProjects } = projects
+  const onProblemStage = location.stage === 'problem'
   const reloadAll = useCallback(() => {
     reloadProgress()
     reloadView()
-  }, [reloadProgress, reloadView])
+    if (onProblemStage) reloadProjects()
+  }, [reloadProgress, reloadView, reloadProjects, onProblemStage])
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const nextStage = nextRequiredStage(progress, location.stage)
@@ -720,8 +725,15 @@ export function Shell() {
             ) : (
               <>
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
-                    (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25) */}
-                <StageBoundary key={part === null ? location.key : `${location.key}\u0000${part}`}>
+                    (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25).
+                    問題の設定の段階は段を読まないので作り直さない (段を足した直後に, 答えている途中の状態を消さないため) */}
+                <StageBoundary
+                  key={
+                    part === null || location.stage === 'problem'
+                      ? location.key
+                      : `${location.key}\u0000${part}`
+                  }
+                >
                   <Suspense fallback={<StageLoading />}>
                     <StageApp
                       basename={stageBase(location.stage)}
