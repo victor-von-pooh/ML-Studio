@@ -363,23 +363,25 @@ function NextStepBar({
               {`「${shownPart}」の段`}
             </p>
           )}
-          <p data-testid="next-step-detail" className="text-base">
-            {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
-              (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
-            {target !== null && here && !step.opens && (
-              <span data-testid="next-step-here" className="mr-2 inline-block font-bold">
-                この画面で、{step.label}
-              </span>
-            )}
-            {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
-              (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない).
-              別の段の同じ段階も, 行き先の画面の操作なので同じに出す */}
-            {target !== null && (target !== stage || !samePart) && !step.opens && (
-              <span data-testid="next-step-there" className="mr-2 inline-block font-bold">
-                {labelOf(target)}の段階で、{step.label}
-              </span>
-            )}
-            <span className="inline-block font-medium">{step.detail}</span>
+          {/* 何をするか (題) は太字で 1 行目に, なぜするか (本文) は次の行に分けて出す
+            (同じ行に並べると, 題の終わりと本文の頭が 1 文につながって読めるため) */}
+          {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
+            (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
+          {target !== null && here && !step.opens && (
+            <p data-testid="next-step-here" className="text-base font-bold">
+              この画面で、{step.label}
+            </p>
+          )}
+          {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
+            (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない).
+            別の段の同じ段階も, 行き先の画面の操作なので同じに出す */}
+          {target !== null && (target !== stage || !samePart) && !step.opens && (
+            <p data-testid="next-step-there" className="text-base font-bold">
+              {labelOf(target)}の段階で、{step.label}
+            </p>
+          )}
+          <p data-testid="next-step-detail" className="text-base font-medium">
+            {step.detail}
           </p>
         </div>
         {target !== null && !here && (

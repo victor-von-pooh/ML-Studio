@@ -170,10 +170,9 @@ function NextStepBox({
                 {`「${part}」の段`}
               </p>
             )}
-            <p>
-              {step.stage !== null && <span className="mr-2 inline-block font-bold">{action}</span>}
-              <span className="inline-block font-medium">{step.detail}</span>
-            </p>
+            {/* 何をするか (題) と, なぜするか (本文) を別の行に分ける (次にすることのバーと同じ) */}
+            {step.stage !== null && <p className="font-bold">{action}</p>}
+            <p className="font-medium">{step.detail}</p>
           </>
         )}
       </div>
