@@ -94,9 +94,10 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByText('used は処置群か対照群の片方でだけ値が変わります')).toBeVisible()
   const balance = page.getByRole('table', { name: /^処置群と対照群のバランス/ })
   await expect(balance.getByRole('row', { name: /^used / })).toContainText('バランスが崩れ')
-  // region は数でないので, ML-Studio で開くと学習できる形にする手順を自動で作って保存する (問題から
-  // 始めた雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため). これは
-  // 配った後に決まる列 used も落とすので, used が学習に使う列から消える
+  // region は数でないので, ML-Studio で開くと, 開いた直後の雛形の手順を, 学習できる形にする手順に自動で
+  // 置き換えて保存する (雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
+  // 置き換えた手順は配った後に決まる列 used も落とすので, used が学習に使う列から消える.
+  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
@@ -108,16 +109,16 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
       .getByText('ワンホットエンコード', { exact: true }),
   ).toHaveAttribute('title', 'one_hot')
   await expect(encodeHint).toHaveCount(0)
-  // 学習に使う列の数は, 自動で作った手順が保存されて画面が落ち着いてから見る (開いた直後の雛形の手順の
-  // 列の数は, 自動の手順の保存が先に来ると見えずに替わるため). 手順は配った後に決まる列 used と
-  // 顧客の ID の列を落とすので, 学習に使う列は age, visits と region の 3 つの値の 5
-  const steps = page.getByRole('list', { name: 'レシピの手順' })
-  await expect(steps.getByRole('listitem').filter({ hasText: /列の削除\s*used\s*$/ })).toHaveCount(
-    1,
-  )
-  await expect(
-    steps.getByRole('listitem').filter({ hasText: /列の削除\s*customer_id\s*$/ }),
-  ).toHaveCount(1)
+  // 学習に使う列の数は, 置き換えた手順の保存を待ってから見る (開いた直後に雛形の手順が数えた列は,
+  // 置き換えた手順の保存が先に終わると, 見る前に替わるため). 手順は配った後に決まる列 used と
+  // 顧客の ID の列を落とすので, 学習に使う列は age, visits と region の 3 つの値で, 合わせて 5 つ.
+  // 削除の手順は列ごとに分かれていても, 1 つにまとまっていてもよい
+  const drops = page
+    .getByRole('list', { name: 'レシピの手順' })
+    .getByRole('listitem')
+    .filter({ hasText: '列の削除' })
+  await expect(drops.filter({ hasText: /\bused\b/ }).first()).toBeVisible()
+  await expect(drops.filter({ hasText: /\bcustomer_id\b/ }).first()).toBeVisible()
   await expect(page.getByText('学習に使う列: 5')).toBeVisible()
   // 気付きの押しボタン (used を落とす) は出ない
   await expect(
