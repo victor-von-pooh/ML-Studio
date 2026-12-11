@@ -17,12 +17,11 @@ export const ALLOWED = new Set([
   'mb',
   'kb',
   'gb',
-  // 機械学習の言葉 (F1 は数字を含むので元から数えないが, 一覧として並べる)
+  // 機械学習の言葉. F1 は数字を含むので元から数えない
   'loss',
   'accuracy',
   'precision',
   'recall',
-  'f1',
   'auc',
   'mae',
   'rmse',

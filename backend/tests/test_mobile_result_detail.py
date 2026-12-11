@@ -43,7 +43,7 @@ def detailed_state() -> dict[str, Any]:
             # 型の崩れた項目と知らない役割の項目は落とす
             "measures": [
                 {
-                    "text": "渡した表の、学習に使っていない 12 件で測った"
+                    "text": "渡した表の、学習に使っていない 12 件で測った "
                     "accuracy は 92% (11 件が正解)。",
                     "role": "basis",
                 },
@@ -59,7 +59,7 @@ def detailed_state() -> dict[str, Any]:
         }
     )
     first["experiment_verdict"]["text"] = (
-        "accuracy 0.92 は比べる相手の 0.75 を上回る"
+        "accuracy の 0.92 は比べる相手の 0.75 を上回る"
     )
 
     return state
@@ -97,7 +97,7 @@ def test_result_detail() -> None:
             "answer_check": None,
             "measures": [
                 {
-                    "text": "渡した表の、学習に使っていない 12 件で測った"
+                    "text": "渡した表の、学習に使っていない 12 件で測った "
                     "accuracy は 92% (11 件が正解)。",
                     "role": "basis",
                 },
@@ -111,7 +111,7 @@ def test_result_detail() -> None:
         "experiment_verdict": {
             "level": "good",
             "reason": "比べる相手を上回りました",
-            "text": "accuracy 0.92 は比べる相手の 0.75 を上回る",
+            "text": "accuracy の 0.92 は比べる相手の 0.75 を上回る",
         },
         "job": "abc123def456",
         "part": None,
