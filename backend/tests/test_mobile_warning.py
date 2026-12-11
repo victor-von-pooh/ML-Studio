@@ -36,14 +36,14 @@ def make_history(
     train: Sequence[Optional[float]], valid: Sequence[Optional[float]]
 ) -> dict[str, Any]:
     """
-    エポックごとの損失から, 学習・評価の段階が返す history を作る関数
+    エポックごとの loss から, 学習・評価の段階が返す history を作る関数
 
     Parameters
     ----------
     train: Sequence[Optional[float]]
-        エポックごとの学習の損失 (NaN と無限大は段階が None にする)
+        エポックごとの学習の loss (NaN と無限大は段階が None にする)
     valid: Sequence[Optional[float]]
-        エポックごとの検証の損失
+        エポックごとの検証の loss
 
     Returns
     ----------
@@ -65,7 +65,7 @@ def make_history(
 
 def falling(count: int) -> list[Optional[float]]:
     """
-    下がり続ける損失の並びを作る関数
+    下がり続ける loss の並びを作る関数
 
     Parameters
     ----------
@@ -75,7 +75,7 @@ def falling(count: int) -> list[Optional[float]]:
     Returns
     ----------
     values: list[Optional[float]]
-        損失の並び
+        loss の並び
     """
     values: list[Optional[float]] = [
         1.0 / (index + 1) for index in range(count)
@@ -86,7 +86,7 @@ def falling(count: int) -> list[Optional[float]]:
 
 def test_judge_not_finite() -> None:
     """
-    最新の損失が NaN か無限大の場合に loss_not_finite になることを確認する関数
+    最新の loss が NaN か無限大の場合に loss_not_finite になることを確認する関数
 
     Parameters
     ----------
@@ -96,7 +96,7 @@ def test_judge_not_finite() -> None:
     ----------
     None
     """
-    # 学習の損失は毎エポック記録するので, 最新の None は NaN か無限大
+    # 学習の loss は毎エポック記録するので, 最新の None は NaN か無限大
     history = make_history([1.0, 0.8, None], [1.2, 1.0, 0.9])
     assert judge_warning(history) == "loss_not_finite"
     # 無限大と NaN がそのまま届いた場合も
@@ -105,7 +105,7 @@ def test_judge_not_finite() -> None:
         assert judge_warning(history) == "loss_not_finite"
     # 1 エポック目から NaN
     assert judge_warning(make_history([None], [None])) == "loss_not_finite"
-    # 毎エポック検証している実験の最新の検証の損失が None
+    # 毎エポック検証している実験の最新の検証の loss が None
     history = make_history([1.0, 0.8, 0.7], [1.2, 1.0, None])
     assert judge_warning(history) == "loss_not_finite"
     # 最新より前の None は見ない (今は回復している)
@@ -131,7 +131,7 @@ def test_judge_valid_interval() -> None:
     assert judge_warning(history) == "none"
     history = make_history([1.0, 0.9, 0.8], [None, 1.0, None])
     assert judge_warning(history) == "none"
-    # 検証の損失を持たない実験
+    # 検証の loss を持たない実験
     history = {
         "columns": ["epoch", "train/loss"],
         "rows": [
@@ -151,7 +151,7 @@ def stalled_history(after: int, interval: int = 1) -> dict[str, Any]:
     after: int
         最良のエポックより後の検証の回数
     interval: int = 1
-        検証するエポックの間隔 (検証しないエポックの検証の損失は None)
+        検証するエポックの間隔 (検証しないエポックの検証の loss は None)
 
     Returns
     ----------

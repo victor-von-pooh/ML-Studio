@@ -39,9 +39,7 @@
     "config"
   ],
   "表の通し: 学習・評価の実験の画面": [
-    "accuracy",
-    "config",
-    "loss"
+    "config"
   ],
   "表の通し: 推論の推論パッケージの一覧": [
     "churned_classification"

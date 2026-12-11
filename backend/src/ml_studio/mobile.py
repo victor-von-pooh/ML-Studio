@@ -158,7 +158,7 @@ WARNING_NONE = "none"
 WARNING_NOT_FINITE = "loss_not_finite"
 WARNING_STALLED = "loss_stalled"
 
-# 最良のエポックより後に検証を何回重ねたら, 検証の損失が下がらないと
+# 最良のエポックより後に検証を何回重ねたら, 検証の loss が下がらないと
 # みなすか (ML-Found の Early Stopping の patience の既定値に合わせた 10 回)
 STALL_CHECKS = 10
 
@@ -1056,7 +1056,7 @@ def judge_warning(history: Any) -> str:
         return WARNING_NONE
     latest = rows[-1]
 
-    # 損失が NaN か無限大
+    # loss が NaN か無限大
     if "train/loss" in latest and not finite(latest["train/loss"]):
         return WARNING_NOT_FINITE
     if "valid/loss" in latest and not finite(latest["valid/loss"]):
@@ -1070,7 +1070,7 @@ def judge_warning(history: Any) -> str:
         if every_epoch:
             return WARNING_NOT_FINITE
 
-    # 検証の損失が最良の値より下がらないまま, 検証を重ねた
+    # 検証の loss が最良の値より下がらないまま, 検証を重ねた
     points = [
         (row["epoch"], row["valid/loss"])
         for row in rows
@@ -2180,7 +2180,7 @@ def create_mobile_api(
     @api.get("/jobs/{job}/curve")
     async def get_curve(job: str) -> dict[str, Any]:
         """
-        ジョブの実験の損失の曲線を返す関数
+        ジョブの実験の loss の曲線を返す関数
 
         Parameters
         ----------
