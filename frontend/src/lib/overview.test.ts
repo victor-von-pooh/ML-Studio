@@ -111,7 +111,39 @@ describe('問題のページの応答を読む', () => {
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
       conclusion: { level: 'good', reason: 'この結果: 良い' },
+      caution: null,
     })
+  })
+
+  it('「この結果: 注意」の結果は, なぜ確認できないかの文だけを添える', () => {
+    const result = (reason: string) =>
+      toOverview({
+        id: '111111111111',
+        name: 'p',
+        results: {
+          items: [
+            {
+              id: 'r',
+              brief: { decided: '持っていかない', verdict: 'unknown', reason, next: '' },
+              path: '/results/r',
+            },
+          ],
+          more: false,
+        },
+      })?.results?.items[0]
+    expect(
+      result(
+        '確認できない。答え合わせできた 16 日で損を数えると、この答えは 15。ただし、答え合わせできた日が 16 日と少ないので、まだ判断できない。',
+      ),
+    ).toMatchObject({
+      conclusion: { level: 'unclear', reason: 'この結果: 注意' },
+      caution: '答え合わせできた日が 16 日と少ないので、まだ判断できない。',
+    })
+    // 「ただし、」が無ければ判定の言葉の後ろの続き
+    expect(result('確認できない。テスト用の行がありません。')?.caution).toBe(
+      'テスト用の行がありません。',
+    )
+    expect(result('確認できない。')?.caution).toBeNull()
   })
 
   it('読めない段階は experiments と results が null', () => {

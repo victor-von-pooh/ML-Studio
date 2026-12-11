@@ -78,6 +78,8 @@ export interface InferResult {
   verdict: Verdict
   /** 結論の良し悪し (`brief.verdict` を結論の画面と同じラベルにしたもの) */
   conclusion: Verdict
+  /** 「この結果: 注意」のときの, なぜ確認できないかの文 (注意でなければ null) */
+  caution: string | null
   /** 推論の段階の中の行き先 */
   path: string | null
 }
@@ -139,6 +141,27 @@ const CONCLUSIONS: Record<string, Verdict> = {
   unreliable: { level: 'bad', reason: 'この結果: 失敗' },
 }
 
+/** 確認できない理由の前に置く接続の語 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
+const BUT = 'ただし、'
+
+/**
+ * 「この結果: 注意」の印に添える, なぜ確認できないかの文. ML-Provide の結論のカードと同じく,
+ * 理由の文の最後の「ただし、」の後ろを取る (無ければ判定の言葉の後ろの続き). 印だけでは
+ * 何に注意すればよいか分からないため
+ *
+ * @param brief - 結果の要約 (無ければ null)
+ * @returns なぜ確認できないかの文 (注意でないか, 理由が無ければ null)
+ */
+function toCaution(brief: Raw | null): string | null {
+  if (brief === null || textOf(brief.verdict) !== 'unknown') return null
+  const reason = textOf(brief.reason)
+  if (reason === null) return null
+  const at = reason.lastIndexOf(BUT)
+  const head = reason.indexOf('。')
+  const text = (at >= 0 ? reason.slice(at + BUT.length) : reason.slice(head + 1)).trim()
+  return text || null
+}
+
 function toConclusion(brief: Raw | null): Verdict {
   const value = brief === null ? null : textOf(brief.verdict)
   const found = value !== null && Object.hasOwn(CONCLUSIONS, value) ? CONCLUSIONS[value] : undefined
@@ -181,6 +204,7 @@ function toResult(row: Raw): InferResult | null {
     decided: brief === null ? null : textOf(brief.decided),
     verdict: toVerdict(row.experiment_verdict),
     conclusion: toConclusion(brief),
+    caution: toCaution(brief),
     path: pathOf(row.path),
   }
 }
