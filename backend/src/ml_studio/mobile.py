@@ -26,6 +26,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
+from ml_studio.chosen import chosen_list, chosen_words
 from ml_studio.samples import HOME_ENV
 from ml_studio.stages import (
     MAX_CONCURRENT,
@@ -184,6 +185,12 @@ CURVE_COLUMNS = ["train/loss", "valid/loss"]
 # 理由の箇条の数の上限
 MAX_HEADLINE_CHARS = 200
 MAX_POINTS = 5
+
+
+# 選ばれた行の一覧の 1 回に返す行の数 (省いたとき) と上限 (50 行で題が
+# 200 字ずつでも, ML-Mobile の本文の上限の 64 KiB に収まる)
+CHOSEN_PAGE = 30
+MAX_CHOSEN_ROWS = 50
 
 
 # 写真の応答の赤の判定の text (数を入れた 1 文. 文にクラス名が入るため
@@ -1048,6 +1055,27 @@ def short_text(value: Any, limit: int) -> Optional[str]:
     return result
 
 
+def small_int(value: str) -> Optional[int]:
+    """
+    0 以上の整数の文字を数にする関数
+
+    Parameters
+    ----------
+    value: str
+        文字
+
+    Returns
+    ----------
+    number: Optional[int]
+        数. 0 から 9 の数字だけの 9 桁までの文字でなければ None
+    """
+    if re.fullmatch(r"[0-9]{1,9}", value) is None:
+        return None
+    number = int(value)
+
+    return number
+
+
 def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
     """
     結果の要約を, 結果の詳細の項目 (一覧の項目と結論と理由の箇条) に
@@ -1061,7 +1089,8 @@ def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
     Returns
     ----------
     picked: Optional[dict[str, Any]]
-        decided, verdict, reason, next, headline, headline_note, points.
+        decided, verdict, reason, next, headline, headline_note, points,
+        answer_check.
         一覧の 4 つがそろわなければ None (pick_brief と同じ)
     """
     base = pick_brief(brief)
@@ -1079,6 +1108,9 @@ def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
             for item in (points if isinstance(points, list) else [])
             if (point := short_text(item, MAX_HEADLINE_CHARS)) is not None
         ][:MAX_POINTS],
+        "answer_check": short_text(
+            brief.get("answer_check"), MAX_VERDICT_TEXT_CHARS
+        ),
     }
 
     return picked
@@ -1568,6 +1600,47 @@ def create_mobile_api(
             raise HTTPException(
                 404, f"{label}が見つかりません。一覧を読み直してください。"
             )
+
+    async def read_owned_result(
+        problem: str, result: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """
+        推論の段階の結果 1 件を, 問題の推論パッケージの結果か確かめて読む
+        関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        result: str
+            結果の識別子
+
+        Returns
+        ----------
+        owned: tuple[dict[str, Any], dict[str, Any]]
+            結果の推論パッケージと, 推論の段階の結果
+
+        Raises
+        ----------
+        HTTPException
+            結果が無いか, 問題の推論パッケージの結果でなければ 404
+        """
+        missing = "結果が見つかりません。一覧を読み直してください。"
+        try:
+            body = await stages.get("infer", f"/results/{result}")
+        except StageError as error:
+            if error.status == 404:
+                raise HTTPException(404, missing) from error
+            raise
+        bundles = await read_bundles(stages, problem)
+        found = body if isinstance(body, dict) else {}
+        owner = next(
+            (b for b in bundles if b["id"] == found.get("bundle_id")), None
+        )
+        if owner is None or found.get("id") != result:
+            raise HTTPException(404, missing)
+
+        return owner, found
 
     if pairing is not None:
 
@@ -2258,23 +2331,10 @@ def create_mobile_api(
         """
         check_identifier(problem, "問題")
         check_identifier(result, "結果")
-        missing = "結果が見つかりません。一覧を読み直してください。"
-        try:
-            body = await stages.get("infer", f"/results/{result}")
-        except StageError as error:
-            if error.status == 404:
-                raise HTTPException(404, missing) from error
-            raise
-        bundles, parts = await asyncio.gather(
-            read_bundles(stages, problem),
-            read_bundle_parts(stages, problem),
-        )
-        found = body if isinstance(body, dict) else {}
-        owner = next(
-            (b for b in bundles if b["id"] == found.get("bundle_id")), None
-        )
-        if owner is None or found.get("id") != result:
-            raise HTTPException(404, missing)
+        # 結果と問題の推論パッケージかを先に確かめる (無い結果を, 段のつなぎの
+        # 読み込みの不調で 502 にしないため)
+        owner, found = await read_owned_result(problem, result)
+        parts = await read_bundle_parts(stages, problem)
         item = result_item(owner, found, parts)
         item["brief"] = pick_brief_detail(found.get("brief"))
         verdict = found.get("experiment_verdict")
@@ -2282,8 +2342,92 @@ def create_mobile_api(
             verdict.get("text") if isinstance(verdict, dict) else None,
             MAX_VERDICT_TEXT_CHARS,
         )
+        info = found.get("problem_info")
+        info = info if isinstance(info, dict) else {}
+        item["criteria"] = {
+            key: short_text(info.get(key), MAX_VERDICT_TEXT_CHARS)
+            for key in ("success", "baseline")
+        }
+        words = chosen_words(found)
+        item["chosen"] = (
+            {key: words[key] for key in ("open", "chosen", "rest")}
+            if words is not None
+            else None
+        )
 
         return item
+
+    @api.get("/problems/{problem}/results/{result}/chosen")
+    async def get_chosen(
+        problem: str,
+        result: str,
+        side: str = "chosen",
+        offset: str = "0",
+        limit: str = str(CHOSEN_PAGE),
+    ) -> dict[str, Any]:
+        """
+        結論が選んだ行の一覧を返す関数 (11 の節の「選ばれた行の一覧」)
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        result: str
+            結果の識別子
+        side: str = "chosen"
+            選んだ行 (chosen) か選ばなかった行 (rest) か
+        offset: str = "0"
+            飛ばす行の数 (0 以上)
+        limit: str = str(CHOSEN_PAGE)
+            返す行の数 (1 から MAX_CHOSEN_ROWS まで)
+
+        Returns
+        ----------
+        listing: dict[str, Any]
+            side, total, offset, title_column, value_label, sentence,
+            boundary, empty, items
+
+        Raises
+        ----------
+        HTTPException
+            読み方が合わなければ 400, 結果が無いか一覧を出せない結果なら 404
+        """
+        check_identifier(problem, "問題")
+        check_identifier(result, "結果")
+        start = small_int(offset)
+        count = small_int(limit)
+        if (
+            side not in ("chosen", "rest")
+            or start is None
+            or count is None
+            or not 1 <= count <= MAX_CHOSEN_ROWS
+        ):
+            raise HTTPException(400, "一覧の指定が正しくありません。")
+        _, found = await read_owned_result(problem, result)
+        words = chosen_words(found)
+        if words is None:
+            raise HTTPException(
+                404, "この結果には選ばれた行の一覧がありません。"
+            )
+        chosen = side == "chosen"
+        body = await stages.get(
+            "infer",
+            f"/results/{result}/rows",
+            {
+                "action": "true" if chosen else "false",
+                "offset": str(start),
+                "limit": str(count),
+            },
+        )
+        # 題を返さない古いバージョンは action を読み飛ばし, 選んでいない
+        # 行まで返すので, 答えないのと同じに扱う
+        if not isinstance(body, dict) or not isinstance(
+            body.get("titles"), list
+        ):
+            raise StageError("infer")
+        listing = chosen_list(found, words, chosen, start, body)
+
+        return listing
 
     @api.get("/problems/{problem}/photo-bundles")
     async def get_photo_bundles(problem: str) -> dict[str, Any]:

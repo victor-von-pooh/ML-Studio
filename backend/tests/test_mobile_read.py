@@ -261,6 +261,20 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
             raise HTTPException(404, LEAK)
         return found[0]
 
+    @apis["infer"].get("/results/{result}/rows")
+    async def rows(
+        result: str, offset: int = 0, limit: int = 50, action: Any = None
+    ) -> Any:
+        await guard("infer")
+        # 結果ごとの {"true": 応答, "false": 応答} (offset と limit は記録だけ)
+        found = state.get("rows", {}).get(result)
+        if found is None:
+            raise HTTPException(404, LEAK)
+        state.setdefault("row_calls", []).append(
+            {"action": action, "offset": offset, "limit": limit}
+        )
+        return found[action]
+
     @apis["infer"].get("/results")
     async def results(bundle: str) -> Any:
         await guard("infer")

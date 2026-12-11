@@ -86,6 +86,7 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "GET", re.compile(rf"/chains/{_ID}")),
     ("infer", "GET", re.compile(r"/results")),
     ("infer", "GET", re.compile(rf"/results/{_ID}")),
+    ("infer", "GET", re.compile(rf"/results/{_ID}/rows")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/predict")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/stop")),
     ("train", "POST", re.compile(rf"/jobs/{_ID}/rerun")),
