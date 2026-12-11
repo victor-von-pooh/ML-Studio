@@ -763,13 +763,31 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     timeout: 30_000,
   })
   expect(allowed).toBeNull()
+  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
+
+  // 中身が変わるデータセットを書き出し直すと, それで学習した実験が古いと出る (R15). 前処理の手順から
+  // 標準化を外す. 手順を保存すると, 書き出したデータセットが今の手順と合わないので, データの分析の段階が
+  // 古いと出る. 書き出すとデータの分析の段階は「済み」に戻り, 学習・評価の段階が古いと出る. 学習に使う列の
+  // 数は 6 のままで入力と出力に関わる値が変わらないので, モデルの作成・選定の段階は「済み」のまま (R13)
+  const steps = page.getByRole('list', { name: 'レシピの手順' })
+  await expect(steps.getByText('標準化', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '手順 3 を消す', exact: true }).click()
+  await expect(steps.getByText('標準化', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'レシピを保存', exact: true }).click()
+  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
+  allowed = overwrite
+  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
+  await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
+    timeout: 30_000,
+  })
+  expect(allowed).toBeNull()
   // 確認ダイアログは, モデルの上書きが 2 回 (部品を足した保存と戻した保存) と, データセットの上書きが
-  // 1 回. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの確認ダイアログは出ない
+  // 2 回. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの確認ダイアログは出ない
   expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
-  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
-  expect(confirmed).toHaveLength(3)
-  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
+  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(2)
+  expect(confirmed).toHaveLength(4)
+  await expectMarks(page, ['stale', 'done', 'done', 'stale', 'done'], '問題の設定')
 
   // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだパッケージだけを今の問題と比べる (登録のときにつないである. つないだだけでは
@@ -790,9 +808,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       exact: false,
     }),
   ).toBeVisible()
-  // 意思決定はデータセットに効かないので, データの分析の段階は「済み」のまま. パッケージは今の問題と
-  // 合っているので推論の段階も「済み」
-  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
+  // 意思決定はデータセットに効かないので, データの分析の段階は「済み」のまま. 学習・評価の段階は
+  // 前の書き出しで古いまま. パッケージは今の問題と合っているので推論の段階は「済み」
+  await expectMarks(page, ['stale', 'done', 'done', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
     .getByRole('group', { name: '予測の時点で分かっている列はどれですか' })
@@ -801,11 +819,11 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await known.click()
   await expect(known).not.toBeChecked()
   // 列の役割はデータセットに効くので, データの分析の段階が古いと出る
-  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
+  await expectMarks(page, ['stale', 'stale', 'done', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^5\b/ }).click()
   await answers.getByRole('button', { name: 'plan', exact: true }).click()
   await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
-  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'stale'], '問題の設定')
+  await expectMarks(page, ['stale', 'stale', 'done', 'stale', 'stale'], '問題の設定')
 
   expect(errors).toEqual([])
 })
