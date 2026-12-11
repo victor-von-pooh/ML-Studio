@@ -570,6 +570,7 @@ def test_training() -> None:
             "remaining_sec",
             "warning",
             "part",
+            "early_stop",
         }
     assert items[0] == {
         "job": "job-new",
@@ -581,6 +582,7 @@ def test_training() -> None:
         "remaining_sec": 12.5,
         "warning": "none",
         "part": None,
+        "early_stop": None,
     }
     assert items[1]["epoch"] == {"current": 2, "total": 10}
     assert items[1]["elapsed_sec"] == 30.0

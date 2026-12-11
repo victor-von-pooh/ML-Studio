@@ -181,6 +181,10 @@ STOPPED_STATES = {"completed", "stopped", "failed"}
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 
 
+# 早期終了で見ていた指標の名前の字数の上限. 超えたら切って「…」を付ける
+MAX_MONITOR_CHARS = 100
+
+
 # 結果の詳細の, 結論の 1 文と補足と理由の箇条の 1 つの字数の上限と,
 # 理由の箇条の数の上限
 MAX_HEADLINE_CHARS = 200
@@ -881,8 +885,8 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     ----------
     item: Optional[dict[str, Any]]
         job, state, started_at, finished_at, epoch, elapsed_sec,
-        remaining_sec, part (段に分けた問題の段の名前か None). 識別子が
-        形に合わなければ None
+        remaining_sec, part (段に分けた問題の段の名前か None), early_stop
+        (早期終了の値か None). 識別子が形に合わなければ None
     """
     if not is_identifier(job.get("id")):
         return None
@@ -913,9 +917,50 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
         "elapsed_sec": elapsed,
         "remaining_sec": number(job.get("remaining_sec")),
         "part": part_name(job.get("part")),
+        "early_stop": pick_early_stop(run),
     }
 
     return item
+
+
+def pick_early_stop(run: Any) -> Optional[dict[str, Any]]:
+    """
+    実験が早期終了で止まっていれば, 止めたエポックと見ていた指標を返す関数
+    (11 の節の「学習の早期終了」)
+
+    Parameters
+    ----------
+    run: Any
+        学習・評価の段階のジョブの実験 (run)
+
+    Returns
+    ----------
+    stop: Optional[dict[str, Any]]
+        epoch, best_epoch, monitor, mode. 早期終了で止まっていなければ None
+    """
+    if not isinstance(run, dict):
+        return None
+    epoch = run.get("early_stopped_epoch")
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 1:
+        return None
+    best = run.get("best")
+    best = best if isinstance(best, dict) else {}
+    best_epoch = best.get("epoch")
+    mode = best.get("mode")
+    stop = {
+        "epoch": epoch,
+        "best_epoch": (
+            best_epoch
+            if isinstance(best_epoch, int)
+            and not isinstance(best_epoch, bool)
+            and best_epoch >= 1
+            else None
+        ),
+        "monitor": short_text(best.get("monitor"), MAX_MONITOR_CHARS),
+        "mode": mode if mode in ("min", "max") else None,
+    }
+
+    return stop
 
 
 def finite(value: Any) -> bool:

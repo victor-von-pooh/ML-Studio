@@ -59,6 +59,7 @@ def test_rerun_starts_job() -> None:
         "remaining_sec",
         "warning",
         "part",
+        "early_stop",
     }
     assert body["job"] == "job-a-again" and body["state"] == "running"
     assert body["warning"] is None
