@@ -2163,6 +2163,12 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段')
     // 問題の設定の段階の画面は作り直さない (答えている途中の状態を消さないため)
     expect(stage.mounts).toBe(mounts)
+    // 欄で替えたときと同じく, 開き直したときの段と今の履歴の state にも残す
+    const chosen = { project: '111111111111', part: '傘が要るか' }
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem('studio-part') ?? 'null')).toEqual(chosen),
+    )
+    expect((window.history.state as { studioPart?: unknown } | null)?.studioPart).toEqual(chosen)
 
     // 使う人が欄で 1 段目に戻したら, 次にすることが同じ間は 2 段目に戻さない
     fireEvent.change(part, { target: { value: '天気' } })
@@ -2171,6 +2177,51 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
     await waitFor(() => expect(within(bar()).getByTestId('next-step-part')).toBeInTheDocument())
     expect(part).toHaveValue('天気')
+
+    // 段と段階が同じまま本文だけが替わっても, 2 段目に戻さない
+    const changed = structuredClone(stale)
+    const umbrella = changed.part_progress[1]!.progress.problem
+    changed.part_progress[1]!.progress.problem = {
+      ...umbrella,
+      summary: '答えが変わりました。',
+      next: { ...(umbrella.next as object), detail: '答えが変わりました。' },
+    }
+    studio.reply = { status: 200, body: changed }
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() =>
+      expect(within(bar()).getByTestId('next-step-detail')).toHaveTextContent(
+        '答えが変わりました。',
+      ),
+    )
+    expect(part).toHaveValue('天気')
+  })
+
+  it('段の並びが次にすることより遅れて届いたときも, 届いた後に段の欄を合わせる', async () => {
+    // 最初の一覧は 2 段目をまだ持たない. 読み直した一覧で 2 段目が届く
+    mockProblems(
+      [{ id: '111111111111', name: '傘', parts: ['天気', '1 段目の次'] }],
+      [{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }],
+    )
+    const { all, stale } = umbrellaReplies()
+    studio.reply = { status: 200, body: all }
+    window.history.replaceState(null, '', '/problem?project=111111111111')
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
+      name: '推論を開く',
+    })
+
+    // 次にすることが 2 段目を指しても, 段の並びに無い間は合わせない
+    studio.reply = { status: 200, body: stale }
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() =>
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段'),
+    )
+    expect(part).toHaveValue('天気')
+
+    // 段の並びが届くと合わせる
+    act(() => stage.props?.onProjectsChange())
+    await waitFor(() => expect(part).toHaveValue('傘が要るか'))
   })
 
   it('開いた直後と問題の設定でない段階では, 次にすることが別の段を指しても段の欄を替えない', async () => {
