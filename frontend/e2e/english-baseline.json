@@ -1,32 +1,8 @@
 {
   "効果の見積もりの通し: 推論の結果の画面の詳しく": [
-    "action",
-    "control",
-    "effect",
-    "purchased_uplift",
-    "rank",
-    "reason",
-    "status",
-    "treated"
+    "purchased_uplift"
   ],
-  "画像の分類の通し: 推論の結果の画面の詳しく": [
-    "bytes",
-    "channels",
-    "confidence",
-    "decision",
-    "digest",
-    "format",
-    "height",
-    "label",
-    "label_classification",
-    "learned",
-    "mode",
-    "path",
-    "prediction",
-    "reason",
-    "status",
-    "width"
-  ],
+  "画像の分類の通し: 推論の結果の画面の詳しく": [],
   "表の通し: データの分析の前処理と書き出しのタブ": [
     "member_id",
     "plan"
@@ -35,30 +11,10 @@
   "表の通し: 問題の設定の問題の画面": [],
   "表の通し: 学習・評価のジョブの画面": [],
   "表の通し: 学習・評価のプロジェクトの画面": [],
-  "表の通し: 学習・評価の学習を起動する画面": [
-    "config"
-  ],
-  "表の通し: 学習・評価の実験の画面": [
-    "config"
-  ],
-  "表の通し: 推論の推論パッケージの一覧": [
-    "churned_classification"
-  ],
-  "表の通し: 推論の推論パッケージの画面": [
-    "churned_classification"
-  ],
-  "表の通し: 推論の結果の画面": [
-    "churned_classification"
-  ],
-  "表の通し: 推論の結果の画面の詳しく": [
-    "action",
-    "churned_classification",
-    "confidence",
-    "decision",
-    "expected_gain",
-    "gain_if_acted",
-    "prediction",
-    "reason",
-    "status"
-  ]
+  "表の通し: 学習・評価の学習を起動する画面": [],
+  "表の通し: 学習・評価の実験の画面": [],
+  "表の通し: 推論の推論パッケージの一覧": [],
+  "表の通し: 推論の推論パッケージの画面": [],
+  "表の通し: 推論の結果の画面": [],
+  "表の通し: 推論の結果の画面の詳しく": []
 }

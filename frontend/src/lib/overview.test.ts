@@ -162,6 +162,22 @@ describe('問題のページの次にすること', () => {
     })
   })
 
+  it('next が段の名前を添えたときは, その段を開く', () => {
+    const view = parted(
+      part(),
+      part({
+        problem: mark('none', '問いが残っています。', {
+          next: { label: '答える', detail: '', path: '/p', part: '1 段目' },
+        }),
+      }),
+    )
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'problem',
+      part: '1 段目',
+      label: '答える',
+    })
+  })
+
   it('前の組が動いていれば, その段階が動いていると出す', () => {
     const view = parted(part({ train: mark('running', '3 / 10') }), part({ data: mark('none') }))
     expect(overviewStepOf(view, '1 段目')).toMatchObject({

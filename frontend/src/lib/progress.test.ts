@@ -282,6 +282,16 @@ describe('toProgress', () => {
       expect(read({ label: '選ぶ', detail: '', path })?.next?.path).toBeNull()
   })
 
+  it('段の名前 part は文字のときだけ読む', () => {
+    expect(read({ label: '答える', detail: '', path: null, part: '1 段目' })?.next?.part).toBe(
+      '1 段目',
+    )
+    for (const part of [3, '', null])
+      expect(read({ label: '答える', detail: '', path: null, part })?.next).not.toHaveProperty(
+        'part',
+      )
+  })
+
   it('知らない back は null にする', () => {
     expect(toProgress({ state: 'blocked', summary: '', back: 'other' })?.back).toBeNull()
     expect(toProgress({ state: 'blocked', summary: '', back: 'data' })?.back).toBe('data')

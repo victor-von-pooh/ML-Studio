@@ -13,6 +13,11 @@ export interface StageNext {
   detail: string
   /** 段階の中の行き先 (段階の経路の頭からの相対で `/` から始める. 段階の頭は null) */
   path: string | null
+  /**
+   * 指す段の名前 (段に分けた問題で, 段階が添えたときだけ. 他の段の問いを指すときは, その段の名前に
+   * なる)
+   */
+  part?: string
 }
 
 /** 段階の進み (各アプリの `GET /progress` の応答から ML-Studio が読む分) */
@@ -49,12 +54,18 @@ const isStagePath = (value: unknown): value is string =>
 /** 応答の `next` を読む (ボタンの文が無いなど形が合わなければ null) */
 function toNext(body: unknown): StageNext | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null
-  const { label, detail, path } = body as { label?: unknown; detail?: unknown; path?: unknown }
+  const { label, detail, path, part } = body as {
+    label?: unknown
+    detail?: unknown
+    path?: unknown
+    part?: unknown
+  }
   if (typeof label !== 'string' || label.trim() === '') return null
   return {
     label,
     detail: typeof detail === 'string' ? detail : '',
     path: isStagePath(path) ? path : null,
+    ...(typeof part === 'string' && part !== '' ? { part } : {}),
   }
 }
 

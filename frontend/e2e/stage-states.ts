@@ -4,8 +4,8 @@ import { STAGES } from '../src/stages.ts'
 
 // 何もしていない段階を「済み」と出さないことの確認 (studio.spec.ts と journey-states.spec.ts で使う).
 // 「済み」は, ユーザーがその段階ですることを終え, 結果が残っているときだけ出す.
-// 直しは各アプリにあり, ML-Studio に取り込むまでは「済み」と出て落ちるので, 取り込むまではテストを
-// test.fixme で飛ばす. 取り込んだら, その鍵を false にする
+// 直しが各アプリにあり, ML-Studio に取り込むまで「済み」と出て落ちるテストは, 取り込むまで鍵を true に
+// して test.fixme で飛ばす. 取り込んだら, その鍵を false にして test.fixme を外す (下の 2 つは取り込み済み)
 
 /** 直しの取り込みを待っているテスト (true の間は test.fixme で飛ばす) */
 export const WAITING_FIX = {
@@ -14,12 +14,12 @@ export const WAITING_FIX = {
    * データの分析の段階が済みと出る. 問題の設定の段階が元の表を書き出し先に写すので, ML-Fathom が
    * データの分析の段階で書き出したとみなしていた
    */
-  dataAfterProblemExport: true,
+  dataAfterProblemExport: false,
   /**
    * 推論パッケージを登録しただけで, まだ推論していないのに, 推論の段階が済みと出る. ML-Provide が
    * 推論パッケージがあれば済みとみなしていた
    */
-  inferAfterRegister: true,
+  inferAfterRegister: false,
 }
 
 /**

@@ -157,7 +157,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .getByRole('region', { name: 'データセットから入力と出力を作る' })
     .getByRole('status')
   await expect(made).toContainText('データセットから入れました', { timeout: 20_000 })
-  await expect(made).toContainText('タスク uplift')
+  await expect(made).toContainText('タスク 効果を見積もる')
   const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
   await expect(
     saving

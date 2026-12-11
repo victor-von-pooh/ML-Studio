@@ -435,18 +435,16 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(chosenText).toBeVisible(shown)
   const chosen = Number(/12 件のうち (\d+) 件 \(費用/.exec(await chosenText.innerText())![1])
   const predictions = page.getByRole('table', { name: '予測と判断の表', exact: true })
-  await expect(
-    predictions.getByRole('columnheader', { name: 'prediction', exact: true }),
-  ).toBeVisible(shown)
-  await expect(
-    predictions.getByRole('columnheader', { name: 'decision', exact: true }),
-  ).toBeVisible()
+  await expect(predictions.getByRole('columnheader', { name: '予測', exact: true })).toBeVisible(
+    shown,
+  )
+  await expect(predictions.getByRole('columnheader', { name: '判断', exact: true })).toBeVisible()
   // 前処理で落ちた会員の ID の列が戻っている
   await expect(
     predictions.getByRole('columnheader', { name: 'member_id', exact: true }),
   ).toBeVisible()
   await expect(predictions.getByRole('row')).toHaveCount(13)
-  const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('action')
+  const actionAt = (await predictions.getByRole('columnheader').allInnerTexts()).indexOf('行動')
   expect(actionAt).toBeGreaterThanOrEqual(0)
   const acted = await predictions.evaluate(
     (table, at) =>
@@ -458,21 +456,21 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(acted).toBe(chosen)
   await checkEnglish(page, '表の通し: 推論の結果の画面の詳しく', [name, bundleName])
 
-  // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで件数の上限を 0 に
+  // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで人数の上限を 0 に
   // すると結論の文が替わり (選ぶ件数が 0 でなければ), 問題はまだ変わらない. 「この値を問題に反映する」で
   // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (この通しの結果は当てにならないので, 結論の文は無い)
   const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
-  await expect(conclusionCard).toContainText(`12 件のうち ${chosen} 件`)
+  await expect(conclusionCard).toContainText(`12 人のうち ${chosen} 人`)
   await expect(
     page.getByRole('region', { name: /^(なぜ当てにできないか|当てにできる理由)$/ }),
   ).toBeVisible()
   const trial = page.getByRole('region', { name: '前提を変えて試す' })
-  await trial.getByRole('slider', { name: '行動する件数の上限' }).fill('0')
+  await trial.getByRole('slider', { name: '引き止めの連絡をする人数の上限' }).fill('0')
   await expect(conclusionCard).toContainText(
-    '前提を変えて試した結論。問題はまだ変わっていない。',
+    '前提を変えて試した結論。試しただけで、問題の設定はまだ変えていない。',
     shown,
   )
-  await expect(conclusionCard).toContainText('12 件のうち 0 件')
+  await expect(conclusionCard).toContainText('12 人のうち 0 人')
   type SavedDecision = Record<string, unknown> & { budget?: number }
   const savedDecision = async () => {
     const response = await page.request.get(`/api/problem/problems/${opened}`)
@@ -493,7 +491,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
   await expect(sheet.getByText('この結果は当てにならないため、結論の文は書かない。')).toBeVisible()
   await expect(sheet.getByRole('region', { name: '根拠' })).toBeVisible()
-  await expect(sheet.getByRole('region', { name: '前提' })).toContainText('行動する件数の上限')
+  await expect(sheet.getByRole('region', { name: '前提' })).toContainText(
+    '引き止めの連絡をする人数の上限',
+  )
   await sheet.close()
   try {
     await trial.getByRole('button', { name: 'この値を問題に反映する', exact: true }).click()
@@ -733,9 +733,10 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await saveModel(false)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
-  // 前の段階を直すと後ろの段階が古いと出る (R15). 問題の設定の段階で答え (何に困っていますか) を
-  // 直すと, 答えを比べる問題の設定とデータの分析の段階が古いと出て, 比べる物 (データセット,
-  // モデルの定義) が変わらない後ろの段階はそのまま
+  // 前の段階を直すと, 結果が変わる段階だけが古いと出る (R13 の 2 つ目の決まりと R15). 問題の設定の段階で
+  // 答え (何に困っていますか) を直すと, 全ての答えを比べる問題の設定の段階だけが古いと出る. この答えは
+  // データセットに効かないので, データの分析の段階と, 比べる物 (データセット, モデルの定義) が変わらない
+  // 後ろの段階はそのまま
   await goStage(page, '問題の設定', new RegExp(`/problem/problems/${opened}(\\?.*)?$`))
   await page
     .getByRole('navigation', { name: '問いの節' })
@@ -744,10 +745,10 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const pain = page.getByRole('textbox', { name: questionTitle('issue.pain') })
   await pain.fill('会員が減っている (言い換え)')
   await pain.blur()
-  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
+  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
 
-  // データセットを書き出し直すと, 書き出した物が変わるので, それから作ったモデルの定義と実験が
-  // 古いと出る. データの分析の段階は書き出し直した答えのバージョンで「済み」に戻る
+  // 中身が同じデータセットを書き出し直しても, 作り直しても同じ物ができるので, データの分析の段階と,
+  // それから作ったモデルの定義と実験は「済み」のまま
   // 開いたときの URL は前処理と書き出しのタブを指すので, タブを押さずに書き出し直す
   await page.goto(sourceUrl)
   await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
@@ -768,7 +769,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(1)
   expect(confirmed).toHaveLength(3)
-  await expectMarks(page, ['stale', 'done', 'stale', 'stale', 'done'], '問題の設定')
+  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
 
   // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
   // 問題につないだパッケージだけを今の問題と比べる (登録のときにつないである. つないだだけでは
@@ -789,9 +790,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       exact: false,
     }),
   ).toBeVisible()
-  // 答えが変わったので, データの分析の段階が古いと出る. モデルの作成・選定と学習・評価の段階は
-  // 前のデータセットの書き出し直しで古いままで, パッケージは今の問題と合っているので推論の段階は「済み」
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], '問題の設定')
+  // 意思決定はデータセットに効かないので, データの分析の段階は「済み」のまま. パッケージは今の問題と
+  // 合っているので推論の段階も「済み」
+  await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^6\b/ }).click()
   const known = page
     .getByRole('group', { name: '予測の時点で分かっている列はどれですか' })
@@ -799,11 +800,12 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(known).toBeChecked()
   await known.click()
   await expect(known).not.toBeChecked()
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'done'], '問題の設定')
+  // 列の役割はデータセットに効くので, データの分析の段階が古いと出る
+  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^5\b/ }).click()
   await answers.getByRole('button', { name: 'plan', exact: true }).click()
   await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
-  await expectMarks(page, ['stale', 'stale', 'stale', 'stale', 'stale'], '問題の設定')
+  await expectMarks(page, ['stale', 'stale', 'done', 'done', 'stale'], '問題の設定')
 
   expect(errors).toEqual([])
 })

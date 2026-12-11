@@ -11,13 +11,12 @@ import {
   reachBundle,
   STAGE_SHOWN,
 } from './problems.ts'
-import { expectNotDone, WAITING_FIX } from './stage-states.ts'
+import { expectNotDone } from './stage-states.ts'
 
 // 何もしていない段階を「済み」と出さない (学習が要る場面). 小さな表 (テスト用の問題の設定「解約の引き止め」)
 // を推論パッケージの登録まで進め, 推論パッケージを問題につないだ後, まだ推論していないので, 推論の段階を
 // 「済み」と出さないことを確認する. 流れは journey.spec.ts の表の通しを短くしたもの
 test('推論パッケージを登録しただけでは, 推論の段階を済みと出さない', async ({ page }) => {
-  test.fixme(WAITING_FIX.inferAfterRegister, 'ML-Provide の直しを取り込むまでは, 済みと出て落ちる')
   // 学習を含むので長めに待つ
   test.setTimeout(300_000)
   const errors: string[] = []
