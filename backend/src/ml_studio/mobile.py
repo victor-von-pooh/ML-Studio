@@ -191,7 +191,7 @@ MAX_MONITOR_CHARS = 100
 MAX_HEADLINE_CHARS = 200
 MAX_POINTS = 5
 
-# 結果の詳細の, 測った数の項目の上限 (推論の段階は判定に使った数と
+# 結果の詳細にある測った数の項目の上限 (推論の段階は判定に使った数と
 # 学習のときの評価の 2 つまでを返す. 余裕を見て 3 つ)
 MAX_MEASURES = 3
 
@@ -1132,7 +1132,7 @@ def small_int(value: str) -> Optional[int]:
 def pick_measures(measures: Any) -> list[dict[str, str]]:
     """
     結果の要約の測った数 (何件のどのデータで測ったか) を, 形のそろった
-    項目だけにして返す関数
+    項目だけを返す関数
 
     Parameters
     ----------
