@@ -10,12 +10,19 @@ describe('englishKeys', () => {
       'F1 は数字を含むので数えない',
       'auc と mae と rmse',
       '分位点の pinball loss',
+      'cross-entropy loss と average precision',
     ].join('\n')
     expect(englishKeys(text)).toEqual([])
   })
 
   it('英字のキーと, 許していない小文字の英単語は拾う', () => {
     expect(englishKeys('expected_gain と config と loss')).toEqual(['config', 'expected_gain'])
+  })
+
+  it('average precision は句ごと許し, average だけなら拾う', () => {
+    expect(englishKeys('平均 (average)')).toEqual(['(average)'])
+    expect(englishKeys('average epoch time')).toEqual(['average', 'epoch', 'time'])
+    expect(englishKeys('average_precision と (average precision)')).toEqual(['average_precision'])
   })
 
   it('括弧の中の英字の併記は括弧ごと 1 つに数える', () => {
