@@ -57,6 +57,8 @@ def test_rerun_starts_job() -> None:
         "epoch",
         "elapsed_sec",
         "remaining_sec",
+        "may_stop_early",
+        "remaining_after",
         "warning",
         "part",
         "early_stop",

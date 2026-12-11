@@ -893,8 +893,10 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     ----------
     item: Optional[dict[str, Any]]
         job, state, started_at, finished_at, epoch, elapsed_sec,
-        remaining_sec, part (段に分けた問題の段の名前か None), early_stop
-        (早期終了の値か None). 識別子が形に合わなければ None
+        remaining_sec, may_stop_early (早期終了で予定より早く終わりうるか),
+        remaining_after (残りの秒がいつ出るか), part (段に分けた問題の段の
+        名前か None), early_stop (早期終了の値か None). 識別子が形に合わな
+        ければ None
     """
     if not is_identifier(job.get("id")):
         return None
@@ -924,11 +926,35 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
         "epoch": epoch,
         "elapsed_sec": elapsed,
         "remaining_sec": number(job.get("remaining_sec")),
+        # 真のとき, スマホは残りの秒を上限 (長くて) として出す. 前の
+        # ML-Dashboard は返さないので偽
+        "may_stop_early": job.get("may_stop_early") is True,
+        # 残りの秒がまだ無いときに, いつ出るか (epoch か valid. 他は None)
+        "remaining_after": remaining_after(job.get("remaining_after")),
         "part": part_name(job.get("part")),
         "early_stop": pick_early_stop(run),
     }
 
     return item
+
+
+def remaining_after(value: Any) -> Optional[str]:
+    """
+    残りの秒がいつ出るかを, 知っている値だけに絞る関数
+
+    Parameters
+    ----------
+    value: Any
+        JobInfo の remaining_after
+
+    Returns
+    ----------
+    after: Optional[str]
+        epoch (最初のエポックの後) か valid (最初の検証の後). 他は None
+    """
+    after = value if value in ("epoch", "valid") else None
+
+    return after
 
 
 def pick_early_stop(run: Any) -> Optional[dict[str, Any]]:
@@ -1986,7 +2012,7 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             items (job, state, started_at, finished_at, epoch, elapsed_sec,
-            remaining_sec, warning)
+            remaining_sec, may_stop_early, remaining_after, warning)
         """
         check_identifier(problem, "問題")
         body = await stages.get("train", "/jobs")
@@ -2715,7 +2741,7 @@ def create_mobile_api(
         ----------
         body: dict[str, Any]
             job, state, started_at, finished_at, epoch, elapsed_sec,
-            remaining_sec
+            remaining_sec, may_stop_early, remaining_after
 
         Raises
         ----------

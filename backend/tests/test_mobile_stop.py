@@ -55,6 +55,8 @@ def test_stop_running_job() -> None:
         "epoch",
         "elapsed_sec",
         "remaining_sec",
+        "may_stop_early",
+        "remaining_after",
         "part",
         "early_stop",
     }
