@@ -769,7 +769,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | 経路 | 1 件の項目 |
 | --- | --- |
 | `GET /problems` | `id`, `name`, `progress` (段階の鍵 `problem`, `data`, `model`, `train`, `infer` ごとに `{"state", "summary", "back"}`. 段階が落ちた, 遅い, 形が違う場合は `null`). 読めない問題 (問題の設定の一覧の `broken` が真) は載せない. 段に分けた問題のために `parts` (段の名前の並び. 段が 1 つなら空) と `part_progress` (段ごとの `{"part", "progress"}` の並び. 段が 1 つなら空) も持つ (下の「段に分けた問題」) |
-| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec`, `warning`, `part` (段に分けた問題の段の学習なら段の名前. 他は `null`. 下の「段に分けた問題」) |
+| `GET /problems/{problem}/training` | `job`, `state`, `started_at`, `finished_at`, `epoch` (`{"current", "total"}`. 動いている間は進み, 終わった後は実験の値. 無ければ `null`), `elapsed_sec`, `remaining_sec`, `warning`, `part` (段に分けた問題の段の学習なら段の名前. 他は `null`. 下の「段に分けた問題」), `early_stop` (早期終了で止まった学習なら `{"epoch", "best_epoch", "monitor", "mode"}`. 他は `null`. 下の「学習の早期終了」) |
 | `GET /training/running` | `problem` (問題の識別子), `problem_name`, `job`, `state`, `started_at`, `epoch` (`GET /problems/{problem}/training` の同じ名前の項目と同じ形と意味), `warning` (同じ), `part` (同じ). `truncated` (真偽値) も持つ |
 | `GET /problems/{problem}/results` | `id`, `bundle` (推論パッケージの名前), `kind` (種類の符号), `created_at`, `brief` (`decided`, `verdict`, `reason`, `next`. 4 つが段階の値でそろわないか `verdict` が知らない値なら `null`), `experiment_verdict` (`level`, `reason`. 下の「結果に付く学習の評価」), `job` (元の実験を作ったジョブの識別子か `null`. 下の「結果から元の学習を開く」), `part` (推論パッケージを作った段の名前か `null`), `chain` (段をつないだ結果なら `{"final", "parts"}`, 他は `null`. 下の「段に分けた問題」) |
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind`, `part` (推論パッケージを作った段の名前か `null`) |
@@ -1000,6 +1000,29 @@ ML-Mobile が結果の詳細から, 元になった学習の損失の曲線を�
 
 - 残りの秒の目安は `JobInfo` の `remaining_sec`, ジョブの問題は `problem_id` を写す (同じ学習のプロジェクトを複数の問題が記録していれば, ML-Dashboard が問題の設定の更新の新しい 1 件を返す)
 - 知らない値の状態は v1 の中で足してよい値の種類なので, ML-Studio はそのまま写す (下の「版の決まり」)
+
+### 学習の早期終了
+
+スマホで学習を見ている人がいる. 学習は 50 エポックの予定だったが, 25 エポックで終わった. それが「完了」とだけ出ると, 途中で落ちたのか, 指標が良くならなくなって止めたのかが分からない. そこで学習の項目に `early_stop` を足し, 早期終了で止まったことと, 何を見て止めたかを返す. 中断とやり直しを頼んだ後の応答 (学習の項目と同じ形) にも付く.
+
+| 項目 | 中身 |
+| --- | --- |
+| `epoch` | 止めたエポック (1 から数える). 学習・評価の段階の実験の `early_stopped_epoch` |
+| `best_epoch` | 指標が最も良かったエポックか `null`. 実験の `best` の `epoch` |
+| `monitor` | 見ていた指標の名前 (`valid/loss` など) か `null`. 実験の `best` の `monitor` |
+| `mode` | 指標の良い向き. `min` (小さいほど良い) か `max` (大きいほど良い) か `null`. 実験の `best` の `mode` |
+
+- 実験の `early_stopped_epoch` が 1 以上の整数のときだけ `early_stop` を返し, 他は `null` にする. 状態 (`state`) は変えず, 早期終了の学習も `completed` のままにする. 状態を決める規則は ML-Dashboard の 1 か所にあるので, ここでは変えない
+- ML-Found は, 最良のチェックポイントと同じ指標と向きで早期終了を判定する. そのため, 見ていた指標は実験の `best` から写す
+    - `best_epoch` は最良のチェックポイントのエポック. `min_delta` があると, 早期終了が数える最後の改善のエポックと違うことがある
+    - `best` が無い実験では, `best_epoch`, `monitor`, `mode` を `null` にする. `mode` が `min` と `max` のどちらでもない実験では, `mode` だけを `null` にする
+- 指標の名前は 100 字までにし, 切ったときは末尾に「…」を付ける. 名前は学習の設定に書いたもので, 手元のパスは入らない
+- 動いている学習の一覧 (`GET /training/running`) には付けない. 動いている学習は, まだ止まっていないので要らない
+- ML-Mobile は, `early_stop` があるときに, 状態のラベル (「完了」) の横に「早期終了」と出し, 詳しい文を 1 行添える. 文は ML-Mobile が作る. 返すのは数と名前だけで, 文の決まりが簡単なので, ML-Studio では作らない
+    - `best_epoch` と `monitor` があるとき: 「valid/loss の最良は 15 エポック目で、その後良くならなかったので 25 エポックで止めた。」
+    - `monitor` だけがあるとき: 「valid/loss が良くならなかったので、25 エポックで止めた。」
+    - `monitor` が無いとき: 「指標が良くならなかったので、25 エポックで止めた。」
+    - `mode` は, 指標の名前の後ろに「(小さいほど良い)」「(大きいほど良い)」を添えるのに使う. `mode` が `null` なら添えない (例「valid/loss の最良は 15 エポック目で、…」のまま)
 
 ### 曲線の形
 
