@@ -77,6 +77,7 @@ def test_result_detail() -> None:
             "headline": "12 件のうち 7 件を「解約」と判断した",
             "headline_note": "保留の 1 件は正解率に数えない。",
             "points": ["正解率は 92% (12 件中 11 件)。", "差は小さい。"],
+            "answer_check": None,
         },
         "experiment_verdict": {
             "level": "good",
@@ -86,6 +87,8 @@ def test_result_detail() -> None:
         "job": "abc123def456",
         "part": None,
         "chain": None,
+        "criteria": {"success": None, "baseline": None},
+        "chosen": None,
     }
     assert LEAK not in response.text
     assert ("infer", "GET", "/results/r-1") in setup.calls

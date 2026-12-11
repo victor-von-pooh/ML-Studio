@@ -726,6 +726,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `GET /jobs/{job}/curve` | 学習の進み具合 | ジョブの実験の損失の曲線 (下の「曲線の形」) |
 | `GET /problems/{problem}/results` | 結果の要約 | 問題の推論の結果の並び (新しい順. 50 件まで. 件数の決まりは下の「結果の一覧は新しい順に 50 件まで」). 結果ごとに識別子, パッケージの名前, 作った時刻, 3 行の要約 `brief`, 学習の評価 `experiment_verdict` (下の「結果に付く学習の評価」), 元の実験を作ったジョブの識別子 `job` (下の「結果から元の学習を開く」). `brief` は `decided` (決めたこと), `verdict` (この結果の判定. 値は `reliable`, `unreliable`, `unknown`), `reason` (その文), `next` (次の手) を持ち, 要約を持たない結果は `null` |
 | `GET /problems/{problem}/results/{result}` | 結果の要約 | 結果 1 件の詳細. 一覧の 1 件の項目に, 結論の 1 文, 補足, 理由の箇条と, 学習の評価の数を入れた 1 文を足したもの (下の「結果の詳細」) |
+| `GET /problems/{problem}/results/{result}/chosen` | 結果の要約 | 結論が選んだ行の一覧 (題と判断に使った値を, 値の大きい順に). 選ばなかった行にも切り替えられる (下の「選ばれた行の一覧」) |
 | `GET /problems/{problem}/photo-bundles` | 写真で推論 | 問題の推論パッケージ (下の「問題の推論パッケージ」) のうち, 写真 1 枚を受け付けるもの (`accepts_photo` が真. 画像の分類) の識別子と名前と種類の名前の並び |
 | `POST /bundles/{bundle}/photo` | 写真で推論 | 写真 1 枚 (下の「写真」) を推論し, `id`, `bundle`, `created_at`, `classes` (種類ごとの名前と確からしさ. 大きい順に 5 つまで), `conclusion` (結論の文) を返す (赤の実験から作った推論パッケージでは `classes` と `conclusion` の代わりに判定 `experiment_verdict`. 下の「写真」). 推論の段階に結果として残る (ML-Studio の画面の推論の段階でも見られるようにするため) |
 | `POST /jobs/{job}/stop` | 学習の進み具合 | 動いているジョブに普通の中断 (エポックの区切りで止める. 強制はしない. 実験の場所が見つからないときは ML-Dashboard が SIGINT を 1 回送るが, 強制には進まない) を頼み, 段階が返したジョブの項目 (`GET /problems/{problem}/training` の 1 件と同じ形) を返す. 頼んだ直後は段階の状態がまだ `running` のことがあり, `stopped` になるのはエポックの区切りで止まった後なので, ML-Mobile は一覧を読み直して確かめる. 動いていないジョブ (`completed`, `stopped`, `failed`) は 409 (「このジョブはもう終わっています。一覧を読み直してください。」), 後の処理中 (`finishing`) は保存の途中で止めないため 409 (「学習の後の処理中なので止められません。終わるまで待ってください。」), `unknown` は頼む. 頼んだ後に段階が `stopped` を返せば成功で 200, `completed` か `failed` なら間に合わなかったので 409. 段階が 409 を返したときは「学習を止められませんでした。Mac の ML-Studio の画面で止めてください。」の 409. ジョブが無ければ 404. 呼ぶのは ML-Mobile の確認の窓 (押し間違いを戻せる間) の後 |
@@ -890,10 +891,54 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 - 項目は `GET /problems/{problem}/results` の 1 件と同じ (`id`, `bundle`, `kind`, `created_at`, `brief`, `experiment_verdict`, `job`, `part`, `chain`) で, 次を足す
     - `brief` に `headline` (結論の 1 文. 常体で件を数える), `headline_note` (補足の 1 文), `points` (理由の箇条の並び). 推論の段階の要約の同じ名前の値を写す. 推論の段階が返さない結果 (分類と量でない結果, 古い結果) は `headline` と `headline_note` が `null`, `points` が空の並び. `brief` 自体の決まり (4 つがそろわなければ `null`) は一覧と同じ
     - `experiment_verdict` に `text` (数を入れた 1 文. 判定が無ければ `null`)
+    - `brief` に `answer_check` (正解の列と比べた行動の数の文. 例「正解と比べた 150 件のうち、「関係する」が正解なのは 38 件。そのうち 28 件は回す。…」). 推論の段階の要約の同じ名前の値を写し, 無ければ `null`. 結論の 1 文は行動する件数だけなので, 見逃しの数を結論の近くで読めるようにするため (ML-Provide の結論のカードと同じ)
+    - `criteria` (`{"success", "baseline"}`). 問題の設定に書いた「成功の基準」と「比べる相手」の文を, そのまま写す (推論の段階の結果の `problem_info` の `success` と `baseline`). 書いていなければそれぞれ `null` で, 推論のとき問題につないでいなければ両方 `null`. ML-Provide の理由のカードの先頭と同じく, 結論の数と問題の基準を並べて, ユーザーが自分で比べられるようにするため
+    - `chosen` (`{"open", "chosen", "rest"}` か `null`). 選ばれた行の一覧を開くボタンの文 (「読む 30 本を見る」) と, 切り替えの 2 つのボタンの文 (「読む 30 本」「読まない 120 本」). 一覧を出せない結果は `null` (下の「選ばれた行の一覧」). ML-Mobile は `null` でないときだけ, 結論の下に一覧を開くボタンを出す
 - 2 つの判定は一覧と同じ値で, `brief.verdict` が「この結果」(推論した表の正解と比べた判定), `experiment_verdict.level` が「学習の評価」(推論パッケージの元の実験の判定). ML-Mobile のラベルは ML-Provide の結論のカードと同じく `brief.verdict` から作る (`reliable` は「良い」, `unknown` は「注意」, `unreliable` は「失敗」). 赤の学習の評価の要約を既定で隠す決まりは一覧と同じ
-- 字数の上限は, `headline` と `headline_note` と箇条の 1 つが 200 字, 箇条が 5 つ, `text` が 400 字 (超えたら切って「…」を付ける). 文字でない値と空の文字は除く
+- 字数の上限は, `headline` と `headline_note` と箇条の 1 つが 200 字, 箇条が 5 つ, `text` と `answer_check` と `criteria` の 2 つが 400 字 (超えたら切って「…」を付ける). 文字でない値と空の文字は除く
 - 推論の段階の `GET /results/{result}` を呼ぶ. 結果の推論パッケージ (`bundle_id`) が問題の推論パッケージ (上の「問題の推論パッケージ」) でなければ, 結果が無いのと同じ 404 (「結果が見つかりません。一覧を読み直してください。」). 推論の段階が 404 を返したときも同じ 404. 識別子の形が合わなければ段階を呼ばずに 404
 - 古い ML-Studio にはこの経路が無く 404 になる. ML-Mobile は一覧の 1 件の値だけで出す (結論の 1 文の代わりに `decided`, 箇条の代わりに `reason` を 1 つの箇条にする. ML-Provide の画面の古い API の扱いと同じ)
+
+### 選ばれた行の一覧
+
+外出先でスマホから結論 (「150 本のうち 30 本を読む。」) を読んだ人が「どの 30 本?」と思ったときに, PC を開かずにその場で 30 本の題を見られるようにする. ML-Provide の結果の画面の「選んだ行の一覧」(ML-Provide の DESIGN の 3 の節) と同じ物を, スマホの画面で出すためのエンドポイント.
+
+`GET /problems/{problem}/results/{result}/chosen?side=chosen&offset=0&limit=30` は次を返す.
+
+| 項目 | 中身 |
+| --- | --- |
+| `side` | 見ている側. `chosen` (選んだ行) か `rest` (選ばなかった行) |
+| `total` | その側の行の数. どちらの側も, 判断した行 (予測でき, 損得の値がそろった行. 意思決定の `summary` の `rows`) だけを数えるので, 切り替えのボタンの数と同じになる. 判断できなかった行はどちらにも入らず, その数は結論のカードの注意で出る |
+| `offset` | 飛ばした行の数 (送った値) |
+| `title_column` | 題に使った列の名前か `null`. ML-Mobile は一覧の見出しに出す (題が ID などの番号の列なら, 番号だけでは何の一覧か分からないため) |
+| `value_label` | 判断に使った値の名前 (「見込みの得」「「関係する」の確率」「量」) か `null` |
+| `sentence` | 一覧の上の文 (「見込みの得が大きい順に並べた。」「読まない方も、見込みの得が大きい順に並べた。」) か `null` |
+| `boundary` | 選ばなかった側で添える文 (「上の方ほど、選ぶかどうかの境目に近い。」) か `null` |
+| `empty` | 行が無いときの文 (「読む本が無い。」「選ばなかった行が無い。」) |
+| `items` | 1 行ごとの `rank` (順位. 1 から), `row` (行の位置), `title` (題. 題の列が無いか値が空なら「行 #<行の位置>」), `value` (判断に使った値の数か `null`), `value_text` (画面に出す値の文字か `null`) |
+
+- 推論の段階の `GET /results/{result}` で結果を読み, 問題の推論パッケージの結果かを確かめてから (結果の詳細と同じ 404), `GET /results/{result}/rows` を `action` (`chosen` は `true`, `rest` は `false`) と `offset` と `limit` だけを付けて呼ぶ. 並べ方は推論の段階に任せる (結論の判断に使った値の大きい順. 値の列の選び方を ML-Provide の 1 か所に置くため)
+- `limit` は 1 から 50 まで (省けば 30), `offset` は 0 以上 (省けば 0). 50 行で題が 200 字ずつでも, ML-Mobile の本文の上限 (64 KiB) に収まる. 範囲の外と数でない値, `side` が 2 つのどちらでもない値は 400 (「一覧の指定が正しくありません。」)
+- 題は 200 字までに切る (超えたら切って「…」を付ける). 推論の段階の行の他の列 (入力の列の値など) は返さない
+- 一覧を出さない結果は 404 (「この結果には選ばれた行の一覧がありません。」). 次の 5 つで, ML-Provide の画面と同じ
+    - 何をするかを決めていない結果
+    - 表の列を予測しない推論パッケージ (画像の生成など) の結果
+    - 最新の行の答えを結論にした結果 (問題の設定の結論の型が「最新の答え」で, `brief.latest` がある結果. 結論の数が全体の集計でなく, 一覧の行と合わないため)
+    - 判断した行の数か選んだ行の数が分からない結果 (意思決定の `summary` の `rows` か `acting` が数でない結果)
+    - 選んだ行が 0 件の結果
+- ML-Provide の画面にある「前提を変えて試している間は出さない」は, スマホでは前提を変えられないので要らない
+- 推論の段階が `titles` を返さない古いバージョンでは, 推論の段階が応答しないときと同じ 502 にする (古いバージョンは `action` を読み飛ばし, 選んでいない行まで返すため)
+
+言葉 (ボタンの文, 一覧の上の文, 空の文, 値の書き方) は ML-Studio が作って返し, ML-Mobile はそのまま出す.
+
+- 理由: 言葉は意思決定の型, 問題の設定の言葉 (`problem_terms` の `action`, `verb`, `unit`, `negative`), 件数の上限の有無で変わる. ML-Mobile で作ると, これらの値を全て v1 に足して渡し, Kotlin にも同じ決まりを持つことになる. ML-Studio で作れば, ML-Mobile は文を出すだけで, `brief` の結論の文と同じ扱いになる. 値の書き方 (100 以上は整数, 確率の「99.9% 以上」) も, 画面ごとに桁がずれないよう同じ所で作る
+- 決まりは ML-Provide の `frontend/src/lib/chosenRows.ts` (`chosenWords`, `scoreOf`) と `ChosenRowsCard.tsx` に合わせる. ML-Studio では `backend/src/ml_studio/chosen.py` に置く. 決まりが 2 か所 (ML-Provide の画面と ML-Studio) になるので, ML-Provide の言葉を変えるときは `chosen.py` とそのテストも合わせる
+    - ボタンの文: 問題の言葉 (`action` と `unit`) があれば「読む 30 本」「読まない 120 本」(選ばない側は `negative`. 無ければ「選ばなかった」). 無ければ「選んだ 30 件」「選ばなかった 120 件」. 振り分ける意思決定は「回した」「回さなかった」, 量を決める意思決定は「量を足す」「量を足さない」. 一覧を開くボタンは「<選んだ側のボタンの文>を見る」
+    - 一覧の上の文: 選んだ側は「<値の名前>が大きい順に並べた。」, 選ばなかった側は「<選ばなかった側の言い方>方も、<値の名前>が大きい順に並べた。」
+    - 境目の文: 選ばなかった側だけ. 件数に上限がある意思決定 (`budget`, `budget_cost`, `capacity`) では添えない (選ばなかった側の上の方が, 選んだ側の下の方とほぼ同じ値になり, 境目に近いとは言えないため)
+    - 量を決める意思決定の選ばなかった側は, 量が全て 0 で並びに意味が無いので, `value_label`, `sentence`, `value`, `value_text` を全て `null` にする
+    - 値の書き方: 見込みの得と量は 100 以上を整数, それより小さければ小数 2 桁まで (3 桁ごとに「,」). 確率は小数 1 桁の % で, 100% 未満で 99.95% 以上の値だけ「99.9% 以上」
+- 学習の評価が赤 (`experiment_verdict.level` が `bad`) の結果では, ML-Mobile は一覧を開くボタンを「承知の上で見る」を押した後に出す. 結論の要約を隠したままなら, 選んだ行の題も先に見せないため
 
 ### 結果から元の学習を開く
 
@@ -1075,6 +1120,7 @@ ML-Studio は段階のアプリの API を, ML-Studio が mount したアプリ�
 | `GET /jobs/{job}/curve` | 学習・評価の `GET /jobs/{job}` (実験) と, その実験の `GET /projects/{project}/runs/{name}/{date}/{time}/history` |
 | `GET /problems/{problem}/results` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /chains/{problem}` (推論パッケージの段) と `GET /results?bundle=` (結果の要約は 9 の節の R20, 元の実験を作ったジョブの識別子は 9 の節の R24) |
 | `GET /problems/{problem}/results/{result}` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /chains/{problem}` (推論パッケージの段) と `GET /results/{result}` |
+| `GET /problems/{problem}/results/{result}/chosen` | 推論の `GET /bundles` (問題の推論パッケージ), `GET /results/{result}` と `GET /results/{result}/rows?action=&offset=&limit=` |
 | `GET /problems/{problem}/photo-bundles` | 推論の `GET /bundles` と `GET /chains/{problem}` (推論パッケージの段) |
 | `POST /bundles/{bundle}/photo` | 推論の `GET /bundles` (推論パッケージがあり `accepts_photo` が真か) と `POST /bundles/{bundle}/predict` (`source` だけ) |
 | `POST /jobs/{job}/stop` | 学習・評価の `GET /jobs/{job}` (動いているか) と `POST /jobs/{job}/stop` (本文は `{"force": false, "now": false}` に固定) |
