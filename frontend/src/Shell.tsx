@@ -463,6 +463,43 @@ export function Shell() {
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
+  // 問題の設定の段階にいる間に, 次にすることが別の段を指すように替わったら, 段の欄もその段に合わせる
+  // (読み方を変えた直後に, 次にすることは「傘」の段の話なのに, 段階の並びが 1 段目の済みと古いを出さないため).
+  // 次にすることが替わったときだけ合わせる. 開いた直後と, 使う人が欄で段を選び直した後は, 次にすることが
+  // 替わるまで触らない. 問題の設定の段階の画面は段を替えても作り直さないので, 答えている途中の状態は消えない.
+  // 他の段階の画面は段を替えると作り直すので, 見ている画面を替えないよう合わせない
+  const stepKey =
+    step === null
+      ? null
+      : [stepPart ?? '', step.stage ?? '', step.label, step.detail].join('\u0000')
+  // 最後に見た次にすることと, 合わせた段 (描く間に比べて替える. 合わせた段は描いた後に残す)
+  const [seenStep, setSeenStep] = useState<{ project: string; key: string } | null>(null)
+  const [followedPart, setFollowedPart] = useState<ChosenPart | null>(null)
+  const onProblemStage = !location.home && !location.overview && location.stage === 'problem'
+  if (
+    project !== null &&
+    stepKey !== null &&
+    (seenStep?.project !== project || seenStep.key !== stepKey)
+  ) {
+    setSeenStep({ project, key: stepKey })
+    if (
+      seenStep?.project === project &&
+      onProblemStage &&
+      stepPart !== null &&
+      stepPart !== part &&
+      parts.includes(stepPart)
+    ) {
+      const value = { project, part: stepPart }
+      setChosenPart(value)
+      setFollowedPart(value)
+    }
+  }
+  // 合わせた段を, 開き直したときの段と今の履歴の state にも残す (欄で替えたときと同じ)
+  useEffect(() => {
+    if (followedPart === null) return
+    writeChosenPart(followedPart)
+    markEntryPart(followedPart)
+  }, [followedPart])
   // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す
   const reloadAll = useCallback(() => {
     reloadProgress()
