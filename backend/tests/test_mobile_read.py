@@ -568,6 +568,8 @@ def test_training() -> None:
             "epoch",
             "elapsed_sec",
             "remaining_sec",
+            "may_stop_early",
+            "remaining_after",
             "warning",
             "part",
             "early_stop",
@@ -580,6 +582,8 @@ def test_training() -> None:
         "epoch": {"current": 3, "total": 10},
         "elapsed_sec": 45.5,
         "remaining_sec": 12.5,
+        "may_stop_early": False,
+        "remaining_after": None,
         "warning": "none",
         "part": None,
         "early_stop": None,
@@ -588,6 +592,20 @@ def test_training() -> None:
     assert items[1]["elapsed_sec"] == 30.0
     assert items[1]["finished_at"] == "2026-11-01T11:00:00+09:00"
     assert LEAK not in response.text
+
+    # 早期終了を使う学習は, 残りを上限として出せるように写す (真偽値でな
+    # い値は偽)
+    state = make_state()
+    state["jobs"][0]["may_stop_early"] = True
+    state["jobs"][1]["may_stop_early"] = "yes"
+    items = Setup(state).get(f"/problems/{PROBLEM}/training").json()["items"]
+    assert [item["may_stop_early"] for item in items] == [True, False]
+    # 残りがいつ出るかは, 知っている値だけを写す
+    state = make_state()
+    state["jobs"][0]["remaining_after"] = "valid"
+    state["jobs"][1]["remaining_after"] = "later"
+    items = Setup(state).get(f"/problems/{PROBLEM}/training").json()["items"]
+    assert [item["remaining_after"] for item in items] == ["valid", None]
 
     # 知らない状態の写しと, 問題の無いジョブ
     state = make_state()
