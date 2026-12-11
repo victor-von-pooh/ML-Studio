@@ -22,13 +22,18 @@ export const ALLOWED = new Set([
   'accuracy',
   'precision',
   'recall',
-  // average precision の average. cross-entropy は - でつながるので元から数えない
-  'average',
+  // cross-entropy は - でつながるので元から数えない
   'auc',
   'mae',
   'rmse',
   'pinball',
 ])
+
+/**
+ * 英字のままでよい句. 句の中の語だけを許すと, 同じ語が別の所に出たときも見逃すので, 句ごと許す
+ * (例: average precision の average だけを許すと「平均 (average)」も見逃す)
+ */
+export const ALLOWED_PHRASES = ['average precision']
 
 /** 英字のキーの形 (snake_case の語, 括弧の中の英字の併記, 小文字だけの英単語) */
 const PATTERNS = [
@@ -49,8 +54,14 @@ const unwrap = (word: string) => word.replace(/^[(（]\s*|\s*[)）]$/g, '')
  */
 export function englishKeys(text: string, allowed: ReadonlySet<string> = ALLOWED): string[] {
   const found = new Set<string>()
+  // 許した句は, 語を探す前に空白に置き換える
+  const rest = ALLOWED_PHRASES.reduce(
+    (current, phrase) =>
+      current.replace(new RegExp(`(?<![\\w./-])${phrase}(?![\\w./-])`, 'gi'), ' '),
+    text,
+  )
   for (const pattern of PATTERNS)
-    for (const match of text.matchAll(pattern)) {
+    for (const match of rest.matchAll(pattern)) {
       const word = match[0]
       const inner = unwrap(word)
       if (/\d/.test(inner) || allowed.has(inner.toLowerCase())) continue

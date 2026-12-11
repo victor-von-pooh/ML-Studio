@@ -19,6 +19,12 @@ describe('englishKeys', () => {
     expect(englishKeys('expected_gain と config と loss')).toEqual(['config', 'expected_gain'])
   })
 
+  it('average precision は句ごと許し, average だけなら拾う', () => {
+    expect(englishKeys('平均 (average)')).toEqual(['(average)'])
+    expect(englishKeys('average epoch time')).toEqual(['average', 'epoch', 'time'])
+    expect(englishKeys('average_precision と (average precision)')).toEqual(['average_precision'])
+  })
+
   it('括弧の中の英字の併記は括弧ごと 1 つに数える', () => {
     expect(englishKeys('種類 (unknown)')).toEqual(['(unknown)'])
   })
