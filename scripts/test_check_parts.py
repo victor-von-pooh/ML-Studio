@@ -1,0 +1,136 @@
+"""
+scripts/check_parts.py の比べのテスト (標準の unittest. python -m unittest
+discover -s scripts)
+"""
+import contextlib
+import io
+import json
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_parts  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class CheckPartsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # 正のファイルをコピーした仮の ML-Studio と, ライブラリを並べる場所
+        self.temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp)
+        self.root = self.temp / "studio"
+        self.libraries = self.temp / "libraries"
+        shutil.copytree(ROOT / "parts", self.root / "parts")
+        for app in check_parts.APPS:
+            (self.root / app / "frontend").mkdir(parents=True)
+        for library in check_parts.LIBRARIES:
+            (self.libraries / library).mkdir(parents=True)
+
+    def canon(self, name: str) -> bytes:
+        return (self.root / "parts" / name).read_bytes()
+
+    def put(self, path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def copy_all_words(self, data: bytes) -> None:
+        for app in check_parts.APPS:
+            for place in check_parts.APP_WORD_COPIES:
+                self.put(self.root / app / place, data)
+        for library in check_parts.LIBRARIES:
+            self.put(self.libraries / library / check_parts.LIBRARY_WORD_COPY,
+                     data)
+
+    def words(self, libraries: Path | None) -> tuple[list[str], str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            differences = check_parts.report_words(self.root, libraries)
+        return differences, out.getvalue()
+
+    def test_canon_words_compile(self) -> None:
+        # 正の語の表が並びで, 各行の正規表現が Python の re で読める
+        entries = json.loads(
+            (ROOT / "parts" / check_parts.WORDS_NAME).read_text("utf-8")
+        )
+        self.assertIsInstance(entries, list)
+        self.assertTrue(entries)
+        for entry in entries:
+            self.assertEqual(set(entry), {"pattern", "instead"})
+            re.compile(entry["pattern"])
+
+    def test_words_not_copied_yet(self) -> None:
+        # コピーが無いときは出すだけで差に数えない
+        differences, out = self.words(self.libraries)
+        self.assertEqual(differences, [])
+        self.assertIn(
+            "ML-Pathfinder: frontend/src/screenWords.json はまだコピーしていません",
+            out,
+        )
+        self.assertIn(
+            "ML-Found: tests/screen_words.json はまだコピーしていません", out
+        )
+
+    def test_words_match(self) -> None:
+        self.copy_all_words(self.canon(check_parts.WORDS_NAME))
+        differences, out = self.words(self.libraries)
+        self.assertEqual(differences, [])
+        self.assertIn(
+            "ML-Dashboard: backend/tests/screen_words.json は合っています",
+            out,
+        )
+        self.assertIn("ML-EDA: tests/screen_words.json は合っています", out)
+
+    def test_words_differ(self) -> None:
+        # コピーが 1 バイトでも違えば差に数える
+        self.copy_all_words(self.canon(check_parts.WORDS_NAME))
+        changed = self.canon(check_parts.WORDS_NAME).replace(
+            "ユーザー".encode(), "利用者".encode(), 1
+        )
+        self.put(self.root / "ML-Fathom" / check_parts.APP_WORD_COPIES[1],
+                 changed)
+        self.put(self.libraries / "ML-Quest" / check_parts.LIBRARY_WORD_COPY,
+                 changed)
+        differences, _ = self.words(self.libraries)
+        self.assertEqual(differences, [
+            "ML-Fathom: frontend/src/screenWords.json が正と違います (2 行)",
+            "ML-Quest: tests/screen_words.json が正と違います (2 行)",
+        ])
+
+    def test_libraries_only_when_given(self) -> None:
+        differences, out = self.words(None)
+        self.assertEqual(differences, [])
+        self.assertNotIn("ML-Quest", out)
+
+    def test_missing_library_and_submodule(self) -> None:
+        # 取っていない submodule と, 渡した場所に無いライブラリは差に数える
+        shutil.rmtree(self.root / "ML-Provide")
+        shutil.rmtree(self.libraries / "ML-Inference")
+        differences, _ = self.words(self.libraries)
+        self.assertEqual(differences, [
+            "ML-Provide: submodule を取っていません",
+            f"ML-Inference: {self.libraries / 'ML-Inference'} がありません",
+        ])
+
+    def test_parts_unchanged(self) -> None:
+        # 部品の比べは今まで通り, コピーが無いときも差に数える
+        for app in check_parts.APPS:
+            for name in check_parts.NAMES:
+                self.put(self.root / app / check_parts.COPY_DIR / name,
+                         self.canon(name))
+        (self.root / "ML-Pathfinder" / check_parts.COPY_DIR
+         / "common.tsx").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            differences = check_parts.report(self.root)
+        self.assertEqual(differences, [
+            "ML-Pathfinder: frontend/src/components/common.tsx がありません",
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()

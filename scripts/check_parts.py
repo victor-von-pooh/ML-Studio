@@ -1,12 +1,23 @@
 """
-5 つのアプリの画面の共通の部品が, ML-Studio の正のファイルのコピーかを確かめる
-スクリプト
+5 つのアプリの画面の共通の部品と, 画面で使わない語の表が, ML-Studio の正の
+ファイルのコピーかを確かめるスクリプト
 
 ML-Studio の parts/ の正のファイル (docs/DESIGN.md の R12) と, 載せた各アプリの
 frontend/src/components/ の同じ名前のコピーを SHA-256 で比べ, 合う, 違う,
-無いをアプリとファイルごとに出す. 違うときは差の行の数も出す. 既定は差を
-出すだけで 0 で終わり, --strict を付けると差があるときに 1 で終わる. 正の
-ファイルが無いときは 2 で終わる. submodule を取ってから
+無いをアプリとファイルごとに出す. 違うときは差の行の数も出す.
+
+画面で使わない語の表の正 parts/screen-words.json も, 各アプリの
+backend/tests/screen_words.json と frontend/src/screenWords.json のコピーと
+同じ形で比べる. ライブラリ (ML-Quest, ML-EDA, ML-Inference, ML-Found) は
+ML-Studio の submodule に無いので, --libraries DIR を渡したときだけ
+DIR/<ライブラリ>/tests/screen_words.json を比べる. 語の表のコピーが無いときは
+「まだコピーしていません」と出すだけで, --strict でも差に数えない (取り込んだ
+submodule のバージョンがまだコピーを持たないため. 各アプリとライブラリが
+コピーを置いたバージョンを取り込んだ後に, コピーが無いときも差に数える形に
+替える). コピーが正と違うときは 部品と同じく差に数える.
+
+既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
+終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす
 """
 import argparse
@@ -20,6 +31,18 @@ from pathlib import Path
 CANON_DIR = Path("parts")
 NAMES = ("common.tsx", "common-utils.ts")
 COPY_DIR = Path("frontend") / "src" / "components"
+
+# 画面で使わない語の表の正の名前と, コピーの置き場所 (アプリとライブラリの
+# ルートから)
+WORDS_NAME = "screen-words.json"
+APP_WORD_COPIES = (
+    Path("backend") / "tests" / "screen_words.json",
+    Path("frontend") / "src" / "screenWords.json",
+)
+LIBRARY_WORD_COPY = Path("tests") / "screen_words.json"
+
+# 語の表をコピーするライブラリ (ML-Studio の submodule に無い)
+LIBRARIES = ("ML-Quest", "ML-EDA", "ML-Inference", "ML-Found")
 
 # 載せた 5 つのアプリ (段階の並び)
 APPS = (
@@ -122,13 +145,96 @@ def report(root: Path) -> list[str]:
     return differences
 
 
-def main() -> int:
+def compare_word_copy(
+    canon: Path, copy: Path, label: str, differences: list[str]
+) -> None:
+    """
+    語の表の 1 つのコピーを正と比べて結果を出す関数
+
+    Parameters
+    ----------
+    canon: Path
+        ML-Studio の語の表の正
+    copy: Path
+        アプリかライブラリのコピー
+    label: str
+        結果の行の先頭に出す, コピーの場所の名前
+    differences: list[str]
+        差の説明を足す先 (コピーが無いときは足さない)
+
+    Returns
+    ----------
+    None
+    """
+    # コピーが無い, 違う, 合うの 3 つ
+    if not copy.is_file():
+        print(f"{label} はまだコピーしていません")
+    elif digest(copy) != digest(canon):
+        line = f"{label} が正と違います ({changed_lines(canon, copy)} 行)"
+        print(line)
+        differences.append(line)
+    else:
+        print(f"{label} は合っています")
+
+
+def report_words(root: Path, libraries: Path | None) -> list[str]:
+    """
+    語の表のコピーの比べの結果を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+    libraries: Path | None
+        ライブラリのリポジトリを並べたディレクトリ (None なら比べない)
+
+    Returns
+    ----------
+    differences: list[str]
+        正と違うコピーと, 取っていない submodule とライブラリの説明
+    """
+    # 正のハッシュと, アプリごとの 2 つのコピー
+    differences: list[str] = []
+    canon = root / CANON_DIR / WORDS_NAME
+    print(f"{CANON_DIR / WORDS_NAME}: {digest(canon)[:12]}")
+    for app in APPS:
+        if not (root / app / "frontend").is_dir():
+            line = f"{app}: submodule を取っていません"
+            print(line)
+            differences.append(line)
+            continue
+        for place in APP_WORD_COPIES:
+            compare_word_copy(
+                canon, root / app / place, f"{app}: {place}", differences
+            )
+
+    # 渡されたときだけ, ライブラリのコピー
+    if libraries is None:
+        return differences
+    for library in LIBRARIES:
+        if not (libraries / library).is_dir():
+            line = f"{library}: {libraries / library} がありません"
+            print(line)
+            differences.append(line)
+            continue
+        compare_word_copy(
+            canon,
+            libraries / library / LIBRARY_WORD_COPY,
+            f"{library}: {LIBRARY_WORD_COPY}",
+            differences,
+        )
+
+    return differences
+
+
+def main(argv: list[str] | None = None) -> int:
     """
     5 つのアプリのコピーを比べる関数
 
     Parameters
     ----------
-    None
+    argv: list[str] | None
+        引数 (None ならコマンドラインの引数)
 
     Returns
     ----------
@@ -137,14 +243,22 @@ def main() -> int:
     """
     # 引数 (知らない引数は argparse が 2 で止める) と正のファイルの有無
     parser = argparse.ArgumentParser(
-        description="各アプリの共通の部品のコピーを ML-Studio の正と比べる"
+        description=(
+            "各アプリの共通の部品と語の表のコピーを ML-Studio の正と比べる"
+        )
     )
     parser.add_argument(
         "--strict", action="store_true", help="差があれば 1 で終わる"
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--libraries",
+        type=Path,
+        metavar="DIR",
+        help="語の表のコピーを比べるライブラリのリポジトリを並べたディレクトリ",
+    )
+    args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
-    missing = [name for name in NAMES
+    missing = [name for name in (*NAMES, WORDS_NAME)
                if not (root / CANON_DIR / name).is_file()]
     if missing:
         for name in missing:
@@ -153,7 +267,7 @@ def main() -> int:
         return 2
 
     # 差の報告と, 落とすかどうか
-    differences = report(root)
+    differences = report(root) + report_words(root, args.libraries)
     code = 1 if args.strict and differences else 0
 
     return code
