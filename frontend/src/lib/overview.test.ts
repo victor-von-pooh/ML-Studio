@@ -111,7 +111,68 @@ describe('問題のページの応答を読む', () => {
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
       conclusion: { level: 'good', reason: 'この結果: 良い' },
+      caution: null,
     })
+  })
+
+  it('「この結果: 注意」の行には, なぜ確認できないかの文だけを添える', () => {
+    const result = (reason: string) =>
+      toOverview({
+        id: '111111111111',
+        name: 'p',
+        results: {
+          items: [
+            {
+              id: 'r',
+              brief: { decided: '持っていかない', verdict: 'unknown', reason, next: '' },
+              path: '/results/r',
+            },
+          ],
+          more: false,
+        },
+      })?.results?.items[0]
+    expect(
+      result(
+        '確認できない。答え合わせできた 16 日で損を数えると、この答えは 15。ただし、答え合わせできた日が 16 日と少ないので、まだ判断できない。',
+      ),
+    ).toMatchObject({
+      conclusion: { level: 'unclear', reason: 'この結果: 注意' },
+      caution: '答え合わせできた日が 16 日と少ないので、まだ判断できない。',
+    })
+    // 「ただし、」が無ければ判定の言葉の後ろの続き
+    expect(result('確認できない。テスト用の行がありません。')?.caution).toBe(
+      'テスト用の行がありません。',
+    )
+    expect(result('確認できない。')?.caution).toBeNull()
+    // 「ただし、」が 2 回あれば最後の後ろ. 頭が「ただし、」でも外す
+    expect(result('確認できない。ただし、A。ただし、B。')?.caution).toBe('B。')
+    expect(result('確認できない。ただし、少ない。')?.caution).toBe('少ない。')
+    // 判定の言葉で始まらない理由はそのまま
+    expect(result('答えの日の実際の値がありません')?.caution).toBe('答えの日の実際の値がありません')
+    expect(result('')?.caution).toBeNull()
+  })
+
+  it('「この結果: 注意」でない行には文を添えない', () => {
+    const view = toOverview({
+      id: '111111111111',
+      name: 'p',
+      results: {
+        items: [
+          {
+            id: 'r',
+            brief: {
+              decided: 'x',
+              verdict: 'unreliable',
+              reason: '確認できない。ただし、A。',
+              next: '',
+            },
+            path: '/results/r',
+          },
+        ],
+        more: false,
+      },
+    })
+    expect(view?.results?.items[0]?.caution).toBeNull()
   })
 
   it('読めない段階は experiments と results が null', () => {

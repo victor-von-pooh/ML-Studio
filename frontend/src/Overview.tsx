@@ -575,6 +575,15 @@ function ResultRow({
         </span>
         <VerdictBadge verdict={red ? item.verdict : item.conclusion} />
         <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
+        {!red && item.caution && (
+          <span
+            data-caution
+            title={item.caution}
+            className="line-clamp-2 basis-full text-[13px] text-label-warn-text"
+          >
+            {item.caution}
+          </span>
+        )}
       </OpenLink>
     </li>
   )
