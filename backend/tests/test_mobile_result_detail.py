@@ -33,9 +33,9 @@ def detailed_state() -> dict[str, Any]:
     first["brief"].update(
         {
             "headline": "12 件のうち 7 件を「解約」と判断した",
-            "headline_note": "保留の 1 件は正解率に数えない。",
+            "headline_note": "保留の 1 件は accuracy に数えない。",
             "points": [
-                "正解率は 92% (12 件中 11 件)。",
+                "accuracy は 92% (12 件中 11 件)。",
                 3,
                 "",
                 "差は小さい。",
@@ -44,7 +44,7 @@ def detailed_state() -> dict[str, Any]:
             "measures": [
                 {
                     "text": "渡した表の、学習に使っていない 12 件で測った"
-                    "正解率は 92% (11 件が正解)。",
+                    "accuracy は 92% (11 件が正解)。",
                     "role": "basis",
                 },
                 {"text": 3, "role": "other"},
@@ -52,14 +52,14 @@ def detailed_state() -> dict[str, Any]:
                 "文だけ",
                 {
                     "text": "学習のときの評価 (学習に使っていない行): "
-                    "テスト用の 40 行で正解率 90.0% (36/40)。",
+                    "テスト用の 40 行で accuracy 90.0% (36/40)。",
                     "role": "other",
                 },
             ],
         }
     )
     first["experiment_verdict"]["text"] = (
-        "正解率 0.92 は比べる相手の 0.75 を上回る"
+        "accuracy 0.92 は比べる相手の 0.75 を上回る"
     )
 
     return state
@@ -92,18 +92,18 @@ def test_result_detail() -> None:
             "reason": "信頼できる",
             "next": "次",
             "headline": "12 件のうち 7 件を「解約」と判断した",
-            "headline_note": "保留の 1 件は正解率に数えない。",
-            "points": ["正解率は 92% (12 件中 11 件)。", "差は小さい。"],
+            "headline_note": "保留の 1 件は accuracy に数えない。",
+            "points": ["accuracy は 92% (12 件中 11 件)。", "差は小さい。"],
             "answer_check": None,
             "measures": [
                 {
                     "text": "渡した表の、学習に使っていない 12 件で測った"
-                    "正解率は 92% (11 件が正解)。",
+                    "accuracy は 92% (11 件が正解)。",
                     "role": "basis",
                 },
                 {
                     "text": "学習のときの評価 (学習に使っていない行): "
-                    "テスト用の 40 行で正解率 90.0% (36/40)。",
+                    "テスト用の 40 行で accuracy 90.0% (36/40)。",
                     "role": "other",
                 },
             ],
@@ -111,7 +111,7 @@ def test_result_detail() -> None:
         "experiment_verdict": {
             "level": "good",
             "reason": "比べる相手を上回りました",
-            "text": "正解率 0.92 は比べる相手の 0.75 を上回る",
+            "text": "accuracy 0.92 は比べる相手の 0.75 を上回る",
         },
         "job": "abc123def456",
         "part": None,

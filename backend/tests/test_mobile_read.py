@@ -750,7 +750,7 @@ def test_running_training_stage_failure() -> None:
 
 def test_curve() -> None:
     """
-    曲線が損失と見張る指標の列だけで, 値の無い点を除くことを確かめる関数
+    曲線が loss と見張る指標の列だけで, 値の無い点を除くことを確かめる関数
 
     Parameters
     ----------

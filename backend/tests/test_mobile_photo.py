@@ -792,7 +792,7 @@ def test_photo_write_failure_removes_partial(
 RED = {
     "level": "bad",
     "title": "比べる相手を明らかに下回りました",
-    "text": "正解率 0.40 は, いつも一番多い答えを返した場合の 0.60 より低いです",
+    "text": "accuracy 0.40 は, いつも一番多い答えを返した場合の 0.60 より低いです",
     "chance": LEAK,
     "split": LEAK,
 }
