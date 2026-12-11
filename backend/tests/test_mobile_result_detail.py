@@ -8,6 +8,7 @@ from test_mobile_read import LEAK, PROBLEM, Setup, make_state
 
 from ml_studio.mobile import (
     MAX_HEADLINE_CHARS,
+    MAX_MEASURES,
     MAX_POINTS,
     MAX_VERDICT_TEXT_CHARS,
     pick_brief_detail,
@@ -38,6 +39,22 @@ def detailed_state() -> dict[str, Any]:
                 3,
                 "",
                 "差は小さい。",
+            ],
+            # 型の崩れた項目と知らない役割の項目は落とす
+            "measures": [
+                {
+                    "text": "渡した表の、学習に使っていない 12 件で測った"
+                    "正解率は 92% (11 件が正解)。",
+                    "role": "basis",
+                },
+                {"text": 3, "role": "other"},
+                {"text": "役割が違う。", "role": "main"},
+                "文だけ",
+                {
+                    "text": "学習のときの評価 (学習に使っていない行): "
+                    "テスト用の 40 行で正解率 90.0% (36/40)。",
+                    "role": "other",
+                },
             ],
         }
     )
@@ -78,6 +95,18 @@ def test_result_detail() -> None:
             "headline_note": "保留の 1 件は正解率に数えない。",
             "points": ["正解率は 92% (12 件中 11 件)。", "差は小さい。"],
             "answer_check": None,
+            "measures": [
+                {
+                    "text": "渡した表の、学習に使っていない 12 件で測った"
+                    "正解率は 92% (11 件が正解)。",
+                    "role": "basis",
+                },
+                {
+                    "text": "学習のときの評価 (学習に使っていない行): "
+                    "テスト用の 40 行で正解率 90.0% (36/40)。",
+                    "role": "other",
+                },
+            ],
         },
         "experiment_verdict": {
             "level": "good",
@@ -178,6 +207,21 @@ def test_pick_brief_detail_limits() -> None:
     assert picked["headline_note"] is None
     assert len(picked["points"]) == MAX_POINTS
     assert all(len(point) == MAX_HEADLINE_CHARS for point in picked["points"])
+    # 測った数が無い古い結果は空の並び
+    assert picked["measures"] == []
+    # 測った数も 1 つの文を 200 字, 項目を 3 つまでで切る
+    many = pick_brief_detail(
+        {**brief, "measures": [{"text": "m" * 300, "role": "other"}] * 5}
+    )
+    assert many is not None
+    assert len(many["measures"]) == MAX_MEASURES
+    assert all(
+        item == {"text": "m" * (MAX_HEADLINE_CHARS - 1) + "…", "role": "other"}
+        for item in many["measures"]
+    )
+    # 並びでない値は空の並び
+    broken = pick_brief_detail({**brief, "measures": {"text": "a"}})
+    assert broken is not None and broken["measures"] == []
     assert pick_brief_detail({"decided": "a"}) is None
     assert MAX_VERDICT_TEXT_CHARS == 400
 
