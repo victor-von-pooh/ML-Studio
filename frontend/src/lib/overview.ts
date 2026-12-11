@@ -141,13 +141,18 @@ const CONCLUSIONS: Record<string, Verdict> = {
   unreliable: { level: 'bad', reason: 'この結果: 失敗' },
 }
 
-/** 確認できない理由の前に置く接続の語 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
+/** 確認できない結果の理由の文の頭 (ML-Provide の結果の要約の判定の言葉) */
+const UNKNOWN_HEAD = '確認できない。'
+
+/** 確認できない理由の前に置く接続詞 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
 const BUT = 'ただし、'
 
 /**
- * 「この結果: 注意」の印に添える, なぜ確認できないかの文. ML-Provide の結論のカードと同じく,
- * 理由の文の最後の「ただし、」の後ろを取る (無ければ判定の言葉の後ろの続き). 印だけでは
- * 何に注意すればよいか分からないため
+ * 「この結果: 注意」の印に添える, なぜ確認できないかの文を取る. 印だけでは何に注意すればよいか
+ * 分からないので, 文を添える. ML-Provide の結論のカードと一覧と同じく, 理由の文の頭の
+ * 「確認できない。」を外し, 残りに「ただし、」があれば最後の「ただし、」の後ろだけを取る
+ * (ML-Studio の API の `brief` には `points` が無いので, ML-Provide と違って理由の文だけから取る.
+ * 分類と回帰の要約では, 箇条の「…まだ判断できない。」と同じ文になる)
  *
  * @param brief - 結果の要約 (無ければ null)
  * @returns なぜ確認できないかの文 (注意でないか, 理由が無ければ null)
@@ -156,9 +161,9 @@ function toCaution(brief: Raw | null): string | null {
   if (brief === null || textOf(brief.verdict) !== 'unknown') return null
   const reason = textOf(brief.reason)
   if (reason === null) return null
-  const at = reason.lastIndexOf(BUT)
-  const head = reason.indexOf('。')
-  const text = (at >= 0 ? reason.slice(at + BUT.length) : reason.slice(head + 1)).trim()
+  const rest = reason.startsWith(UNKNOWN_HEAD) ? reason.slice(UNKNOWN_HEAD.length) : reason
+  const at = rest.lastIndexOf(BUT)
+  const text = (at >= 0 ? rest.slice(at + BUT.length) : rest).trim()
   return text || null
 }
 
