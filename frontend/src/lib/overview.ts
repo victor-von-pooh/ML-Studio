@@ -268,7 +268,8 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
  * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `blocked` の組を採り (`blocked` で戻る
  * 段階があれば同じ段の戻る段階), それより前に `running` の組があれば, その段階が動いていると出す.
  * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す. 選んだ組より
- * 前に読めない組があるときは null (読めない組が本当は次にすることかもしれないため)
+ * 前に読めない組があるときは null (読めない組が本当は次にすることかもしれないため). 段階の `next`
+ * が段の名前 (`part`) を添えたときは, その段を開く (前の節に残る他の段の問いを指すことがあるため)
  *
  * @param view - 問題のページの値
  * @param openPart - 今開いている段 (推論の段階は段を持たないので, この段のまま開く)
@@ -307,13 +308,13 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
       })
     if (item.state !== 'blocked' || item.back === null)
       return at(
-        part,
+        item.next?.part ?? part,
         item.next ? fromNext(stage, item.next, true, stage, item) : fallback(stage, stage, item),
       )
     const back = backSlot(view, slot, item.back)
     if (back === null || back.item === null) return null
     return at(
-      back.part,
+      back.item.next?.part ?? back.part,
       back.item.next
         ? fromNext(back.stage, back.item.next, true, stage, item)
         : fallback(back.stage, stage, item),
@@ -321,7 +322,8 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
   }
   if (unknown) return null
   for (const { part, stage, item } of [...slots].reverse()) {
-    if (item?.next) return at(part, fromNext(stage, item.next, false, stage, item))
+    if (item?.next)
+      return at(item.next.part ?? part, fromNext(stage, item.next, false, stage, item))
   }
   return {
     stage: null,

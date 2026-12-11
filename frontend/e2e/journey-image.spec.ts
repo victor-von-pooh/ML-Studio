@@ -184,9 +184,9 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   )
   expect(classCounts.reduce((sum, n) => sum + n, 0)).toBe(40)
   const predictions = page.getByRole('table', { name: '予測と判断の表', exact: true })
-  await expect(
-    predictions.getByRole('columnheader', { name: 'prediction', exact: true }),
-  ).toBeVisible(shown)
+  await expect(predictions.getByRole('columnheader', { name: '予測', exact: true })).toBeVisible(
+    shown,
+  )
   await expect(predictions.getByRole('row')).toHaveCount(41)
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)

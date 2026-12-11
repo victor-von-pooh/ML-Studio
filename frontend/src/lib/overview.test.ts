@@ -162,6 +162,57 @@ describe('問題のページの次にすること', () => {
     })
   })
 
+  it('next が段の名前を添えたときは, その段を開く', () => {
+    const view = parted(
+      part(),
+      part({
+        problem: mark('none', '問いが残っています。', {
+          next: { label: '答える', detail: '', path: '/p', part: '1 段目' },
+        }),
+      }),
+    )
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'problem',
+      part: '1 段目',
+      label: '答える',
+    })
+  })
+
+  it('戻る段階の next が段の名前を添えたときは, その段を開く', () => {
+    const view = parted(
+      part(),
+      part({
+        data: mark('done', '', {
+          next: { label: '答える', detail: '', path: '/p', part: '1 段目' },
+        }),
+        model: mark('blocked', 'データセットが古いです。', { back: 'data' }),
+      }),
+    )
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'data',
+      part: '1 段目',
+      label: '答える',
+      detail: 'データセットが古いです。',
+    })
+  })
+
+  it('全て済みで後ろから next を探すときも, 添えた段の名前の段を開く', () => {
+    const view = parted(
+      part(),
+      part({
+        train: mark('done', '', {
+          next: { label: '比べる', detail: '', path: '/c', part: '1 段目' },
+        }),
+      }),
+      mark('done', '', { next: null }),
+    )
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'train',
+      part: '1 段目',
+      label: '比べる',
+    })
+  })
+
   it('前の組が動いていれば, その段階が動いていると出す', () => {
     const view = parted(part({ train: mark('running', '3 / 10') }), part({ data: mark('none') }))
     expect(overviewStepOf(view, '1 段目')).toMatchObject({

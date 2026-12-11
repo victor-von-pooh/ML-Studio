@@ -4,7 +4,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { STAGES, stageBase } from '../src/stages.ts'
 import { expectMarks } from './stage-marks.ts'
-import { expectNotDone, WAITING_FIX } from './stage-states.ts'
+import { expectNotDone } from './stage-states.ts'
 import {
   HOME_URL,
   SAMPLE_DATA,
@@ -1337,7 +1337,11 @@ test('段を足した直後に上部のバーに段の欄が出て, その段で
 // 次にすることのバーは, 問題のページと同じ規則で段をまたいで次にすることを選ぶ (docs/DESIGN.md 12 の節).
 // 1 段目が済み 2 段目が手付かずなら, 1 段目の段階にいても推論へ誘わず 2 段目の段階を出し, ボタンで段も
 // 替えてその段階を開く. 1 段目は既製のモデルをそのまま使う形にして, 書き出すだけで済ませる (データの分析,
-// モデルの作成・選定, 学習・評価の段階が要らない). 問題は API で作る
+// モデルの作成・選定, 学習・評価の段階が要らない). 問題は API で作る. 既製のモデルをそのまま使う段の後ろには
+// 段を足せない (前の段にできるのは表の列を予測する段だけ) ので, 段を足してから 1 段目の作り方を替える.
+// 1 段目には前の段の決まりのエラーが残る. それでも書き出した 1 段目の問題の設定の段階は「済み」になる.
+// テストはこの前提に頼るので, 画面を見る前に 1 段目の進捗 (`GET /progress` の `part` に段の名前) が
+// `done` であることを確かめる. 見るのは段をまたぐバーの選び方だけなので, エラーが残っても構わない
 test('次にすることのバーが段をまたいで 2 段目の段階を出し, 押すと段も替わる', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -1351,17 +1355,24 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
     ['ml.parts.0.ready.model', 'resnet18'],
     ['ml.parts.0.ready.weights', 'IMAGENET1K_V1'],
   ]
+  const added = await page.request.post(`${base}/parts`, { data: { name: '引き止め方' } })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
   for (const [question, value] of answers) {
     const answered = await page.request.put(`${base}/answers`, { data: { id: question, value } })
     expect(answered.ok(), `${question} に答えられませんでした`).toBe(true)
   }
-  const added = await page.request.post(`${base}/parts`, { data: { name: '引き止め方' } })
-  expect(added.ok(), '段を足せませんでした').toBe(true)
   // 1 段目だけ学習のプロジェクトを書き出す
   const exported = await page.request.post(`${base}/project`, {
     data: { path: `${SAMPLE_DATA}/../ml-projects/across-${id}`, part: 0 },
   })
   expect(exported.ok(), '1 段目を書き出せませんでした').toBe(true)
+  const first = await page.request.get(
+    `/api/problem/progress?problem=${id}&part=${encodeURIComponent('1 段目')}`,
+  )
+  expect(first.ok(), '1 段目の進捗を読めませんでした').toBe(true)
+  expect(((await first.json()) as { state: string }).state, '1 段目が済みではありません').toBe(
+    'done',
+  )
 
   // 1 段目の学習・評価の段階を開く (段の欄は 1 段目)
   await page.goto(`/train?project=${id}`)
@@ -1407,10 +1418,6 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
 // 学習のプロジェクトに写す. 写した表があっても, データの分析の段階で書き出すまでは, データの分析の段階を
 // 「済み」と出さない
 test('問題の設定を書き出した直後は, データの分析の段階を済みと出さない', async ({ page }) => {
-  test.fixme(
-    WAITING_FIX.dataAfterProblemExport,
-    'ML-Fathom の直しを取り込むまでは, 済みと出て落ちる',
-  )
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
