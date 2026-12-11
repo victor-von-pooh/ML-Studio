@@ -191,6 +191,13 @@ MAX_MONITOR_CHARS = 100
 MAX_HEADLINE_CHARS = 200
 MAX_POINTS = 5
 
+# 結果の詳細にある測った数の項目の上限 (推論の段階は判定に使った数と
+# 学習のときの評価の 2 つまでを返す. 余裕を見て 3 つ)
+MAX_MEASURES = 3
+
+# 測った数の役割 (判定に使った数と, それ以外)
+MEASURE_ROLES = ("basis", "other")
+
 
 # 選ばれた行の一覧の 1 回に返す行の数 (省いたとき) と上限 (50 行で題が
 # 200 字ずつでも, ML-Mobile の本文の上限の 64 KiB に収まる)
@@ -1122,6 +1129,35 @@ def small_int(value: str) -> Optional[int]:
     return number
 
 
+def pick_measures(measures: Any) -> list[dict[str, str]]:
+    """
+    結果の要約の測った数 (何件のどのデータで測ったか) を, 形のそろった
+    項目だけを返す関数
+
+    Parameters
+    ----------
+    measures: Any
+        推論の段階の brief の measures ({text, role} の並び)
+
+    Returns
+    ----------
+    picked: list[dict[str, str]]
+        text (200 字まで) と role (basis か other) の並び (3 つまで).
+        文字でない text, 知らない role の項目は除く. 並びでなければ空
+    """
+    picked: list[dict[str, str]] = []
+    for item in measures if isinstance(measures, list) else []:
+        if not isinstance(item, dict):
+            continue
+        text = short_text(item.get("text"), MAX_HEADLINE_CHARS)
+        role = item.get("role")
+        if text is None or role not in MEASURE_ROLES:
+            continue
+        picked.append({"text": text, "role": str(role)})
+
+    return picked[:MAX_MEASURES]
+
+
 def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
     """
     結果の要約を, 結果の詳細の項目 (一覧の項目と結論と理由の箇条) に
@@ -1136,7 +1172,7 @@ def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
     ----------
     picked: Optional[dict[str, Any]]
         decided, verdict, reason, next, headline, headline_note, points,
-        answer_check.
+        answer_check, measures.
         一覧の 4 つがそろわなければ None (pick_brief と同じ)
     """
     base = pick_brief(brief)
@@ -1157,6 +1193,7 @@ def pick_brief_detail(brief: Any) -> Optional[dict[str, Any]]:
         "answer_check": short_text(
             brief.get("answer_check"), MAX_VERDICT_TEXT_CHARS
         ),
+        "measures": pick_measures(brief.get("measures")),
     }
 
     return picked
