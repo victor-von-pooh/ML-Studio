@@ -79,10 +79,17 @@ def test_training_early_stop() -> None:
         # 早期終了していない実験と, 形の違う値
         ({"early_stopped_epoch": None}, None),
         ({"early_stopped_epoch": 0}, None),
+        ({"early_stopped_epoch": -3}, None),
+        ({"early_stopped_epoch": 25.0}, None),
         ({"early_stopped_epoch": True}, None),
         ({"early_stopped_epoch": "25"}, None),
         ({}, None),
-        # 最良の値が無い実験と, 知らない向き
+        # best が辞書でない実験
+        (
+            {"early_stopped_epoch": 7, "best": "valid/loss"},
+            {"epoch": 7, "best_epoch": None, "monitor": None, "mode": None},
+        ),
+        # 最良の値が無い実験と, 想定にない向き
         (
             {"early_stopped_epoch": 7, "best": None},
             {"epoch": 7, "best_epoch": None, "monitor": None, "mode": None},
@@ -148,3 +155,64 @@ def test_pick_early_stop_long_monitor() -> None:
     assert stop["monitor"] == "m" * (MAX_MONITOR_CHARS - 1) + "…"
     assert pick_early_stop(None) is None
     assert pick_early_stop("run") is None
+
+
+# 早期終了の実験の値 (止めたエポックと最良の値)
+EARLY = {
+    "early_stopped_epoch": 25,
+    "best": {
+        "monitor": "valid/loss",
+        "mode": "min",
+        "epoch": 15,
+        "value": 0.3,
+    },
+}
+
+
+def test_running_training_without_early_stop() -> None:
+    """
+    動いている学習の一覧の項目には, 実験に早期終了の値があっても
+    early_stop を付けないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    job = make_job("job-run")
+    job["run"].update(EARLY)
+    state["jobs"] = [job]
+    items = Setup(state).get("/training/running").json()["items"]
+    assert [item["job"] for item in items] == ["job-run"]
+    assert "early_stop" not in items[0]
+
+
+def test_stop_response_early_stop() -> None:
+    """
+    中断を頼んだ後の応答に, 値の入った early_stop が付くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [make_job("job-a")]
+    stopped = make_job("job-a", state="stopped", progress=None)
+    stopped["run"].update(EARLY)
+    state["stop_result"] = stopped
+    response = Setup(state).client.post("/jobs/job-a/stop")
+    assert response.status_code == 200
+    assert response.json()["early_stop"] == {
+        "epoch": 25,
+        "best_epoch": 15,
+        "monitor": "valid/loss",
+        "mode": "min",
+    }

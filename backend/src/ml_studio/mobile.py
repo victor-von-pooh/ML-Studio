@@ -181,7 +181,8 @@ STOPPED_STATES = {"completed", "stopped", "failed"}
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 
 
-# 早期終了で見ていた指標の名前の字数の上限. 超えたら切って「…」を付ける
+# 早期終了で見ていた指標の名前は, この字数までにする. 超えたら切って「…」を
+# 付ける
 MAX_MONITOR_CHARS = 100
 
 
