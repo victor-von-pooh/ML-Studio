@@ -22,6 +22,8 @@ export const ALLOWED = new Set([
   'accuracy',
   'precision',
   'recall',
+  // average precision の average. cross-entropy は - でつながるので元から数えない
+  'average',
   'auc',
   'mae',
   'rmse',

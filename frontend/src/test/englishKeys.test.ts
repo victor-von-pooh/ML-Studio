@@ -10,6 +10,7 @@ describe('englishKeys', () => {
       'F1 は数字を含むので数えない',
       'auc と mae と rmse',
       '分位点の pinball loss',
+      'cross-entropy loss と average precision',
     ].join('\n')
     expect(englishKeys(text)).toEqual([])
   })
