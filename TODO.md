@@ -34,6 +34,12 @@
 - 終わりの条件: `python scripts/check_versions.py` が通り, 表と各アプリの lock と submodule の ML-EDA と ML-Quest が同じバージョンになる
 - つながり: ML-Provide #287
 
+### 語の表のコピーが無いときも check_parts.py で落とす
+- 何を: 5 つのアプリが画面で使わない語の表のコピー (`backend/tests/screen_words.json` と `frontend/src/screenWords.json`) を置いたバージョンを取り込んだら, `scripts/check_parts.py` がコピーの無いアプリを差に数えるようにし, docs/DESIGN.md の「確認の方法」を合わせる
+- なぜ: コピーが無いアプリを差に数えないままだと, 語の表を使わなくなったアプリに気付けないため
+- 終わりの条件: 5 つのアプリのどれかから語の表のコピーを消すと, `python scripts/check_parts.py --strict` が 1 で終わる
+- つながり: 各アプリの語の表のコピー. ライブラリは `--libraries` を渡したときだけ比べる
+
 ## 優先度 中
 
 ### 起動して最初の問題のページで, 段階の進みが読めないことがあるのを調べる
