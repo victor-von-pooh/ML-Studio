@@ -17,7 +17,13 @@ from ml_modelcontrol import build_model
 from ml_modelcontrol.custom import LOADED_MODULES, remove_module_units
 from starlette.routing import Mount
 
-from ml_studio.app import SIGN_IN_NEEDED, cookie_name, create_app, get_token
+from ml_studio.app import (
+    SIGN_IN_NEEDED,
+    STALE_URL,
+    cookie_name,
+    create_app,
+    get_token,
+)
 from ml_studio.cli import allowed_hosts, main
 
 # テストのトークン
@@ -201,9 +207,14 @@ def test_auth_sets_cookie(app_client: TestClient) -> None:
     ----------
     None
     """
-    # 違うトークンは 401
+    # 違うトークン (前に起動したときの URL) は 401 で, 今の URL を開くよう
+    # 知らせる HTML のページ
     response = app_client.get("/api/auth", params={"token": "wrong"})
     assert response.status_code == 401
+    assert response.headers["content-type"].startswith("text/html")
+    assert STALE_URL in response.text
+    assert "<script" not in response.text
+    assert "set-cookie" not in response.headers
 
     # 合うトークンは / への 303 と httponly の Cookie
     response = app_client.get(
