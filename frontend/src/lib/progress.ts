@@ -265,9 +265,12 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
 }
 
 /**
- * 今の段階より後で, 不要 (`skip`) でない最初の段階 (R14 の `nextStage`)
+ * 今の段階より後で, 次に進む段階 (R14 の `nextStage`)
  *
- * 進みを読めない段階 (null) は要るものとして扱う
+ * 不要 (`skip`) でも済み (`done`) でもない最初の段階を選ぶ. 済みの段階を飛ばすのは, 書き出し直した
+ * 後にモデルの定義がそのまま使えるときに, 部品の案内が済んだモデルの作成・選定の段階を指し,
+ * バーの次にすること (学習・評価) と食い違わないようにするため. 後ろの要る段階が全て済みなら,
+ * 不要でない最初の段階を選ぶ. 進みを読めない段階 (null) は要るものとして扱う
  *
  * @param progress - 段階ごとの進み
  * @param stage - 今の段階
@@ -275,7 +278,9 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
  */
 export function nextRequiredStage(progress: ProgressMap, stage: StageKey): StageKey | null {
   const index = STAGES.findIndex((item) => item.key === stage)
-  return STAGES.slice(index + 1).find((item) => progress[item.key]?.state !== 'skip')?.key ?? null
+  const required = STAGES.slice(index + 1).filter((item) => progress[item.key]?.state !== 'skip')
+  const todo = required.find((item) => progress[item.key]?.state !== 'done')
+  return (todo ?? required[0])?.key ?? null
 }
 
 /**
