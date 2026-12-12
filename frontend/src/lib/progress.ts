@@ -269,8 +269,15 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
  *
  * 不要 (`skip`) でも済み (`done`) でもない最初の段階を選ぶ. 済みの段階を飛ばすのは, 書き出し直した
  * 後にモデルの定義がそのまま使えるときに, 部品の案内が済んだモデルの作成・選定の段階を指し,
- * バーの次にすること (学習・評価) と食い違わないようにするため. 後ろの要る段階が全て済みなら,
- * 不要でない最初の段階を選ぶ. 進みを読めない段階 (null) は要るものとして扱う
+ * バーの次にすること (学習・評価) と食い違わないようにするため. 選んだ段階が前提が不足で戻る段階を
+ * 持ち, 戻る段階が今の段階より後ろなら, バーの次にすること ({@link nextStepOf}) と同じく戻る段階を
+ * 選ぶ. 戻る段階が今の段階か前のときは前提が不足の段階のまま (部品のボタンは後ろへ進むものなので
+ * 前へは戻せず, null にすると部品が「後続の段階は無い」と誤って書くため. 前提が不足の段階を開くと,
+ * その画面に戻る段階へのボタンが出る). 後ろの要る段階が全て済みなら, 不要でない最初の段階を選ぶ.
+ *
+ * 進みを読めない段階 (null) は要るものとして扱い, 済みでない段階として選ぶ. バーは読めない段階の
+ * 後ろに次にすることがあると案内を出さないが, ここでは揃えない (null を返すと部品が「後続の段階は
+ * 無い」と書き, 読めない段階が本当は次にすることかもしれないため)
  *
  * @param progress - 段階ごとの進み
  * @param stage - 今の段階
@@ -280,7 +287,13 @@ export function nextRequiredStage(progress: ProgressMap, stage: StageKey): Stage
   const index = STAGES.findIndex((item) => item.key === stage)
   const required = STAGES.slice(index + 1).filter((item) => progress[item.key]?.state !== 'skip')
   const todo = required.find((item) => progress[item.key]?.state !== 'done')
-  return (todo ?? required[0])?.key ?? null
+  if (!todo) return required[0]?.key ?? null
+  const item = progress[todo.key]
+  if (item?.state === 'blocked' && item.back !== null) {
+    const backIndex = STAGES.findIndex((entry) => entry.key === item.back)
+    if (backIndex > index) return item.back
+  }
+  return todo.key
 }
 
 /**
