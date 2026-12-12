@@ -9,7 +9,12 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from ml_createarchitecture.app import create_api as create_model_api
 from ml_dashboard.app import create_api as create_train_api
@@ -66,6 +71,47 @@ SIGN_IN_NEEDED = (
     "ターミナルに出た「ML-Studio を開く」の URL を、このブラウザで開いて"
     "ください。"
 )
+
+# 前に起動したときの URL (トークンが合わない GET /api/auth) を開いたときに出す,
+# 今の URL を開くよう知らせる文 (docs/DESIGN.md の 3 の節)
+STALE_URL = (
+    "この URL は前に make serve を動かしたときのものです。ターミナルに最後に出た"
+    "「ML-Studio を開く」の URL を開いてください。"
+)
+
+# STALE_URL を出すページ (使う人がブラウザで直に開く URL なので JSON に
+# せず, 画面のビルドと JS を読まない 1 枚の HTML にする)
+STALE_URL_PAGE = f"""<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML-Studio</title>
+<style>
+:root {{ color-scheme: light dark; }}
+body {{
+  margin: 0;
+  padding: 48px 16px;
+  font-family: system-ui, sans-serif;
+  line-height: 1.7;
+  background: #ffffff;
+  color: #1f2937;
+}}
+main {{ max-width: 40rem; margin: 0 auto; }}
+h1 {{ font-size: 1.25rem; }}
+@media (prefers-color-scheme: dark) {{
+  body {{ background: #111827; color: #e5e7eb; }}
+}}
+</style>
+</head>
+<body>
+<main>
+<h1>ML-Studio に入れませんでした</h1>
+<p>{STALE_URL}</p>
+</main>
+</body>
+</html>
+"""
 
 # 問題の設定, データの分析, モデルの作成・選定, 学習・評価, 推論の段階の
 # API の頭
@@ -427,12 +473,11 @@ def authenticate(request: Request, token: str = "") -> Response:
     Returns
     ----------
     response: Response
-        画面への 303 の移動, トークンが違う場合は 401
+        画面への 303 の移動, トークンが違う場合は今の URL を開くよう知らせる
+        HTML のページ (401)
     """
     if not same_token(token, request.app.state.token):
-        response: Response = JSONResponse(
-            {"detail": "トークンが違います。"}, status_code=401
-        )
+        response: Response = HTMLResponse(STALE_URL_PAGE, status_code=401)
         return response
 
     response = RedirectResponse("/", status_code=303)
