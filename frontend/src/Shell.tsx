@@ -152,15 +152,21 @@ function ProjectSelect({
   const note = error === null && items.length > 0 ? ' (一覧に無い)' : ''
   const change = (event: ChangeEvent<HTMLSelectElement>) =>
     onSelect(event.target.value === NONE ? null : event.target.value)
+  const labelHidden = project !== null && !parted
   return (
     // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す).
     // スマホの幅では 1 行目の残りの幅を使う (basis-0 にして, 中身が長くても欄を次の行へ送らない. 名前の頭を
     // 読める幅 (min-w-32) は残す). 段の欄があるときは, 2 つの欄を右端のボタンの後ろに回してバーの 2 行目に
-    // 並べる (1 行目で幅を分け合うと, どちらの名前も読めないため)
+    // 並べる (1 行目で幅を分け合うと, どちらの名前も読めないため). 段の無い問題を選んでいるときは, 欄が問題の
+    // 名前を見せるので「問題」の名前は読み上げだけにし, 1 行目の幅を欄に回す (--mobile の起動でスマホのボタンが
+    // 増えても, 欄の名前の頭 (min-w-24) を 1 行目に残すため)
     <div
-      className={`flex min-w-0 items-center gap-2 max-sm:min-w-32 max-sm:grow max-sm:gap-1.5 xl:min-w-32 ${parted ? 'max-sm:order-1 max-sm:basis-[55%]' : 'max-sm:basis-0'}`}
+      className={`flex min-w-0 items-center gap-2 max-sm:grow max-sm:gap-1.5 xl:min-w-32 ${parted ? 'max-sm:order-1 max-sm:min-w-32 max-sm:basis-[55%]' : `max-sm:basis-0 ${labelHidden ? 'max-sm:min-w-24' : 'max-sm:min-w-32'}`}`}
     >
-      <label htmlFor="studio-project" className={`shrink-0 text-sm ${BAR.muted}`}>
+      <label
+        htmlFor="studio-project"
+        className={`shrink-0 text-sm ${labelHidden ? 'max-sm:sr-only' : ''} ${BAR.muted}`}
+      >
         問題
       </label>
       <select
@@ -788,14 +794,14 @@ export function Shell() {
             : '段階の画面へ移る'}
       </a>
       <header
-        className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:py-2 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
+        className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 max-sm:gap-x-1.5 max-sm:gap-y-1.5 max-sm:py-2 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
       >
         {/* アプリの名前はホームへのリンク (どの画面からも問題の一覧に戻れるようにするため) */}
         <a
           href={HOME_PATH}
           onClick={(event) => plainClick(event, () => goHome())}
           aria-current={location.home ? 'page' : undefined}
-          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline max-sm:text-base ${BAR.focus}`}
+          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline max-sm:px-0.5 max-sm:text-base ${BAR.focus}`}
         >
           ML-Studio
         </a>
@@ -844,7 +850,7 @@ export function Shell() {
           />
         )}
         {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
-        <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-0.5">
           <button
             type="button"
             ref={tutorialButton}
@@ -852,7 +858,7 @@ export function Shell() {
             aria-expanded={tutorialShown}
             aria-controls={tutorialShown ? 'tutorial-panel' : undefined}
             title="チュートリアル"
-            className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] max-sm:px-2 text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
+            className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] max-sm:px-1.5 text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
           >
             <BookOpen size={16} aria-hidden />
             {/* 1400px より狭い画面では絵だけにして, 段階の並びを 1 行に収める */}

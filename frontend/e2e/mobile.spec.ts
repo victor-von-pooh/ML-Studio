@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
-import { HOME_URL } from './problems.ts'
+import { HOME_URL, openSample, STAGE_SHOWN } from './problems.ts'
 
 // つないでいるスマホの一覧と切り離しの確かめ. スマホ用の API 付きの ML-Studio (e2e/serve-mobile.sh) を使う
 const port = Number(process.env.E2E_MOBILE_PORT ?? 8797)
@@ -113,4 +113,38 @@ test('--mobile でない ML-Studio にはスマホのボタンが出ない', asy
     page.getByRole('heading', { level: 1, name: /^(問題の一覧|ML-Studio へようこそ)$/ }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /^スマホ/ })).toHaveCount(0)
+})
+
+// --mobile の起動では上部のバーの右端にスマホのボタンが増える. スマホの幅 (390) でも, 段の無い問題は問題の欄を
+// 1 行目に残して上の 2 本のバーを合わせて 200px 以内, 段に分けた問題は 220px 以内に保つ (docs/DESIGN.md 2 の節)
+test('スマホのボタンがあってもスマホの幅の上の 2 本のバーを低く保つ', async ({ page }) => {
+  await page.goto('/api/auth?token=e2e-token')
+  const id = await openSample(page, '解約の引き止め', null)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const next = page.getByRole('region', { name: '次にすること' })
+  const bottom = async () => {
+    const box = await next.boundingBox()
+    expect(box).toBeTruthy()
+    return box!.y + box!.height
+  }
+  const project = page.getByRole('combobox', { name: '問題', exact: true })
+  const phones = page.getByRole('button', { name: /^スマホ/ })
+
+  await page.goto(`/data?project=${id}`)
+  await expect(next).toBeVisible(STAGE_SHOWN)
+  await expect(phones).toBeVisible()
+  expect(await bottom()).toBeLessThanOrEqual(200)
+  expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(90)
+  // 問題の欄はスマホのボタンと同じ 1 行目に残る
+  expect((await project.boundingBox())!.y).toBe((await phones.boundingBox())!.y)
+
+  const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
+    data: { name: '引き止め方' },
+  })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+  await page.goto(`/data?project=${id}`)
+  await expect(page.getByRole('combobox', { name: '段', exact: true })).toBeVisible(STAGE_SHOWN)
+  await expect(next).toBeVisible()
+  expect(await bottom()).toBeLessThanOrEqual(220)
+  expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(140)
 })
