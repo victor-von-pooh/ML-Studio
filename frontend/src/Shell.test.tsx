@@ -2254,7 +2254,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(trainPart).toHaveValue('天気')
   })
 
-  it('推論の結果の URL を直に開くと, 段の欄をその結果が答えを出す段に合わせ, 選び直した段は引き戻さない', async () => {
+  it('推論の結果の URL を直接開くと, 段の欄をその結果が答えを出す段に合わせ, 選び直した段は引き戻さない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     const body = partedOverview()
     // 1 段目の推論パッケージを単独で使った結果も足す
@@ -2349,7 +2349,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
   })
 
-  it('戻ると進むで初めて来た結果の URL では, 履歴の state の段を優先する', async () => {
+  it('ブラウザの戻る, 進むで初めて来た結果の URL では, 履歴の state の段を優先する', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: resultsOverview() }
     // 1 段目の結果の履歴に 2 段目を残し, 推論の段階の頭へ進んだ所で開く
@@ -2365,7 +2365,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await settle()
     expect(part).toHaveValue('天気')
 
-    // 戻ると, 結果の段 (1 段目) でなく履歴の state の段 (2 段目) にする
+    // ブラウザの戻るで移ると, 結果の段 (1 段目) でなく履歴の state の段 (2 段目) にする
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/infer/results/cccccccccccc'))
     await waitFor(() =>
@@ -2378,7 +2378,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
   })
 
-  it('段の無い履歴へ戻ったときは, 一度合わせた結果の URL でも結果の段に合わせ直す', async () => {
+  it('ブラウザの戻るで段の無い履歴へ移ったときは, 一度合わせた結果の URL でも結果の段に合わせ直す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: resultsOverview() }
     // 段の欄が 1 段目のまま, 1 段目の結果を開く (段が替わらないので履歴に段を残さない)
@@ -2395,7 +2395,7 @@ describe('段をまたぐ次にすることのバー', () => {
     act(() => window.history.pushState({ usr: null, key: 'b', idx: 2 }, '', chainUrl))
     await waitFor(() => expect(part).toHaveValue('傘が要るか'))
 
-    // 段の無い 1 段目の結果の履歴へ戻ると, 1 段目に合わせ直す
+    // ブラウザの戻るで段の無い 1 段目の結果の履歴へ移ると, 1 段目に合わせ直す
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/infer/results/cccccccccccc'))
     await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))

@@ -494,20 +494,24 @@ export function Shell() {
       }
     }
   }
-  // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる (結果の URL を直に開くか
-  // 再読み込みしたときに, 2 段目の結果なのに 1 段目を出すと, どの段の結果か分からず, 段階の並びから
-  // 違う段の画面へ移るため). 合わせるのは, その URL に初めて来たときの 1 回だけにする. 合わせた URL と,
-  // 使う人が段の欄を触った URL と, 戻ると進むで来た URL (履歴の state の段を優先するため) は覚えて,
-  // 2 回目からは合わせない (A → B → A と移ったときに, A で選び直した段を引き戻さないため).
-  // 結果が問題の値の一覧に無い間は合わせない (一覧が届く前に欄を触れば, 届いた後も引き戻さない)
+  // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる.
+  // 結果の URL を直接開いたときに 2 段目の結果なのに 1 段目を出すと, どの段の結果か分からなくなる.
+  // 段階の並びから違う段の画面へ移ることもある.
+  // 合わせるのは, その URL に初めて来たときの 1 回だけにする. 次の URL は合わせない URL に入れる.
+  // - 合わせた URL
+  // - 使う人が段の欄を触った URL
+  // - ブラウザの戻る, 進むで移った URL (履歴の state の段を使うため)
+  // A → B → A と移ったときに, A で選び直した段を引き戻さないため.
+  // 問題のページの API が返す結果の一覧に結果が無い間は合わせない. 一覧が届く前に欄を触ったら,
+  // 届いた後も引き戻さない
   const resultPart =
     view !== null && !location.home && !location.overview && location.stage === 'infer'
       ? (view.results?.items.find(
           (item) => item.path !== null && isSamePlace(location.href, 'infer', item.path),
         )?.answerPart ?? null)
       : null
-  // 合わせない URL の集まり. 開いた履歴の state に今の問題の段があれば, 開いた URL も入れる
-  // (再読み込みでは, 前に選んだ段を残すため)
+  // 合わせない URL の集まり. 開いた履歴の state に今の問題の段があれば, 開いた URL も入れる.
+  // 再読み込みしたときに, 前に選んだ段を残すため
   const [settledHrefs, setSettledHrefs] = useState<ReadonlySet<string>>(() => {
     const kept = entryPart()
     return kept !== null && kept.project === projectFromSearch(window.location.search)
@@ -661,16 +665,16 @@ export function Shell() {
     const onPopState = (event: PopStateEvent) => {
       const kept = entryPart()
       if (kept === null || kept.project !== projectFromSearch(window.location.search)) {
-        // 段の無い履歴 (部品のルーターの state だけの履歴など) では, 履歴から段を戻せないので,
-        // 一度合わせた結果の URL でも, もう一度結果の段に合わせる (前の画面の段のまま, 別の段の
-        // 結果を見せないため)
+        // 段の無い履歴 (部品のルーターの state だけの履歴など) では, 履歴から段を復元できない.
+        // そこで, 合わせない URL から外し, もう一度結果の段に合わせる.
+        // 前の画面の段のまま, 別の段の結果を見せないため
         unsettleHref(currentHref())
         return
       }
       choosePart(kept)
-      // 戻ると進むで来たときは履歴の state の段を優先し, この URL では結果の段に合わせない.
-      // ML-Studio が段階の中の行き先へ移るときに送る popstate (state を持たない) は除く
-      // (次にすることのボタンで結果を開いたときは, 結果の段に合わせるため)
+      // ブラウザの戻る, 進むで移ったときは, 履歴の state の段を使い, 結果の段には合わせない.
+      // ML-Studio が段階の中の行き先へ移るときに送る popstate は state を持たないので除く.
+      // 次にすることのボタンで結果を開いたときは, 結果の段に合わせるため
       if (event.state !== null) settleHref(currentHref())
     }
     window.addEventListener('popstate', onPopState)
