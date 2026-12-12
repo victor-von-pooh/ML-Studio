@@ -72,6 +72,11 @@ export interface InferResult {
   part: string | null
   /** 段をつないだ推論か */
   chained: boolean
+  /**
+   * 結果の画面が答えを出す段 (段の推論パッケージを単独で使った結果はその段, 段をつないだ結果は
+   * 最終の答えを決める段. 分からなければ null)
+   */
+  answerPart: string | null
   /** 要約の「決めたこと」 (R20 の `brief.decided`. 無ければ null) */
   decided: string | null
   /** 推論パッケージの元の実験の判定 (学習の評価. `experiment_verdict`) */
@@ -201,11 +206,14 @@ function toResult(row: Raw): InferResult | null {
   const id = textOf(row.id)
   if (id === null) return null
   const brief = isRaw(row.brief) ? row.brief : null
+  const chain = isRaw(row.chain) ? row.chain : null
+  const part = textOf(row.part)
   return {
     id,
     createdAt: textOf(row.created_at),
-    part: textOf(row.part),
-    chained: isRaw(row.chain),
+    part,
+    chained: chain !== null,
+    answerPart: chain === null ? part : textOf(chain.final),
     decided: brief === null ? null : textOf(brief.decided),
     verdict: toVerdict(row.experiment_verdict),
     conclusion: toConclusion(brief),
