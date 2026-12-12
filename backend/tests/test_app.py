@@ -174,7 +174,7 @@ def test_token_required(app_client: TestClient) -> None:
     wrong = {"x-studio-token": "wrong"}
     response = app_client.get("/api/problem/problems", headers=wrong)
     assert response.status_code == 401
-    # 文は画面と同じ入り方の文 (どの URL を開けばよいかが分かる)
+    # 文は画面と同じ, 開く URL を知らせる文
     assert response.json() == {"detail": SIGN_IN_NEEDED}
     assert app_client.get("/api/x").status_code == 401
     assert app_client.get("/api/data/sources").status_code == 401

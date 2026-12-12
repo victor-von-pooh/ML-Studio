@@ -58,8 +58,9 @@ TOKEN_HEADER = "x-studio-token"
 API_PREFIX = "/api"
 AUTH_PATH = "/api/auth"
 
-# トークンが合わない API の呼び出しに返す 401 の文 (画面の frontend/src/lib/auth.ts
-# と同じ文. 段階の画面は detail をそのまま出すので, どの画面でも入り方が分かる)
+# トークンが合わない API の呼び出しに返す, 開く URL を知らせる文 (画面の
+# frontend/src/lib/auth.ts と同じ文. 段階の画面は detail をそのまま出すので,
+# どの画面でも開く URL が分かる)
 SIGN_IN_NEEDED = (
     "このブラウザではまだ ML-Studio に入っていません。make serve を動かした"
     "ターミナルに出た「ML-Studio を開く」の URL を、このブラウザで開いて"

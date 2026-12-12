@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
-import { SIGN_IN_NEEDED } from './lib/auth'
+import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
@@ -605,13 +605,16 @@ describe('ML-Studio の画面', () => {
     expect(await screen.findByRole('option', { name: '新しい問題' })).toBeInTheDocument()
   })
 
-  it('一覧が 401 のときは, どの URL を開けば入れるかを欄に出す', async () => {
+  it('一覧が 401 のときは, 欄にまだ入っていないことを短く出す', async () => {
     stubFetch(async () => new Response('{}', { status: 401 }))
     await renderShell()
-    expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_IN_NEEDED)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(SIGNED_OUT)
+    // 開く URL を知らせる長い文は本文の欄だけに出す
+    expect(alert).not.toHaveTextContent('make serve')
   })
 
-  it('一覧が 401 以外で読めないときは, 状態の番号と開き直すことを欄に出す', async () => {
+  it('一覧が 401 以外で読めないときは, ステータスコードと開き直すことを欄に出す', async () => {
     stubFetch(async () => new Response('{}', { status: 500 }))
     await renderShell()
     expect(await screen.findByRole('alert')).toHaveTextContent(

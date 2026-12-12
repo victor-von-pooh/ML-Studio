@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { stageApiBase } from '../stages'
-import { failureText } from './auth'
+import { SIGNED_OUT, failureText } from './auth'
 import type { ProjectChange } from './location'
 
 /** 問題の欄の 1 つ (問題の識別子と名前) */
@@ -83,6 +83,8 @@ export function useProjects(): Projects {
             failureText(
               response,
               `問題の一覧を読めません (${response.status})。画面を開き直してください。`,
+              // 上部のバーの欄なので短い文にする (開く URL は本文の欄が知らせる)
+              SIGNED_OUT,
             ),
           )
         const loaded = toItems(await response.json())
