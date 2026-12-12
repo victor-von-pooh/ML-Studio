@@ -2306,6 +2306,108 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(top).toHaveValue('傘が要るか')
   })
 
+  /** 段をつないだ結果 (2 段目) と, 1 段目の推論パッケージを単独で使った結果を持つ問題のページの応答 */
+  function resultsOverview() {
+    const body = partedOverview()
+    const items: Record<string, unknown>[] = body.results.items
+    items.push({
+      ...body.results.items[0]!,
+      id: 'cccccccccccc',
+      part: '天気',
+      chain: null,
+      path: '/results/cccccccccccc',
+    })
+    return body
+  }
+  const chainUrl = '/infer/results/bbbbbbbbbbbb?project=111111111111'
+  const singleUrl = '/infer/results/cccccccccccc?project=111111111111'
+  /** 読み直した値を描き終えるまで待つ */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+  it('結果の段に合わせるのは初めて来た URL だけで, A → B → A と戻っても A では合わせない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.reply = { status: 200, body: resultsOverview() }
+    sessionStorage.setItem(
+      'studio-part',
+      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
+    )
+    window.history.replaceState(null, '', singleUrl)
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await waitFor(() => expect(part).toHaveValue('天気'))
+
+    // 部品のルーターで B (2 段目の結果) へ移ると, 初めての URL なので合わせる
+    act(() => window.history.pushState(null, '', chainUrl))
+    await waitFor(() => expect(part).toHaveValue('傘が要るか'))
+
+    // 部品のルーターで A へ移っても, 一度合わせた URL なので合わせない
+    act(() => window.history.pushState(null, '', singleUrl))
+    const count = studio.urls.length
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
+    await settle()
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+  })
+
+  it('戻ると進むで初めて来た結果の URL では, 履歴の state の段を優先する', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.reply = { status: 200, body: resultsOverview() }
+    // 1 段目の結果の履歴に 2 段目を残し, 推論の段階の頭へ進んだ所で開く
+    window.history.replaceState(
+      { studioPart: { project: '111111111111', part: '傘が要るか' } },
+      '',
+      singleUrl,
+    )
+    window.history.pushState(null, '', '/infer?project=111111111111')
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
+    await settle()
+    expect(part).toHaveValue('天気')
+
+    // 戻ると, 結果の段 (1 段目) でなく履歴の state の段 (2 段目) にする
+    window.history.back()
+    await waitFor(() => expect(window.location.pathname).toBe('/infer/results/cccccccccccc'))
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか'),
+    )
+    const count = studio.urls.length
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
+    await settle()
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+  })
+
+  it('結果が一覧に届く前に段の欄を触ったら, 届いた後も結果の段に合わせない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    // 推論した直後で, 問題のページの値の一覧にまだ結果が無い
+    const empty = partedOverview()
+    empty.results.items = []
+    studio.reply = { status: 200, body: empty }
+    sessionStorage.setItem(
+      'studio-part',
+      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
+    )
+    window.history.replaceState(null, '', singleUrl)
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
+    await settle()
+    expect(part).toHaveValue('傘が要るか')
+    fireEvent.change(part, { target: { value: '天気' } })
+    fireEvent.change(part, { target: { value: '傘が要るか' } })
+
+    // 一覧が届いても, 使う人が触った段のまま
+    studio.reply = { status: 200, body: resultsOverview() }
+    const count = studio.urls.length
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
+    await settle()
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか'),
+    )
+  })
+
   it('戻るで前の段に戻り, 進むで次にすることの段に戻る', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }

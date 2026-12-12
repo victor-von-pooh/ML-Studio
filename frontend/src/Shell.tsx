@@ -4,6 +4,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } f
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import {
+  currentHref,
   entryPart,
   isSamePlace,
   markEntryPart,
@@ -495,22 +496,34 @@ export function Shell() {
   }
   // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる (結果の URL を直に開くか
   // 再読み込みしたときに, 2 段目の結果なのに 1 段目を出すと, どの段の結果か分からず, 段階の並びから
-  // 違う段の画面へ移るため). URL ごとに 1 回だけ合わせる (使う人が欄で段を選び直したら, 同じ URL に
-  // いる間は引き戻さない). 結果が問題の値の一覧に無い間は, 見たことにしない
+  // 違う段の画面へ移るため). 合わせるのは, その URL に初めて来たときの 1 回だけにする. 合わせた URL と,
+  // 使う人が段の欄を触った URL と, 戻ると進むで来た URL (履歴の state の段を優先するため) は覚えて,
+  // 2 回目からは合わせない (A → B → A と移ったときに, A で選び直した段を引き戻さないため).
+  // 結果が問題の値の一覧に無い間は合わせない (一覧が届く前に欄を触れば, 届いた後も引き戻さない)
   const resultPart =
     view !== null && !location.home && !location.overview && location.stage === 'infer'
       ? (view.results?.items.find(
           (item) => item.path !== null && isSamePlace(location.href, 'infer', item.path),
         )?.answerPart ?? null)
       : null
-  const [seenResult, setSeenResult] = useState<string | null>(null)
+  // 合わせない URL の集まり. 開いた履歴の state に今の問題の段があれば, 開いた URL も入れる
+  // (再読み込みでは, 前に選んだ段を残すため)
+  const [settledHrefs, setSettledHrefs] = useState<ReadonlySet<string>>(() => {
+    const kept = entryPart()
+    return kept !== null && kept.project === projectFromSearch(window.location.search)
+      ? new Set([currentHref()])
+      : new Set()
+  })
+  const settleHref = useCallback((href: string) => {
+    setSettledHrefs((prev) => (prev.has(href) ? prev : new Set(prev).add(href)))
+  }, [setSettledHrefs])
   if (
     project !== null &&
     resultPart !== null &&
     parts.includes(resultPart) &&
-    seenResult !== location.href
+    !settledHrefs.has(location.href)
   ) {
-    setSeenResult(location.href)
+    setSettledHrefs(new Set(settledHrefs).add(location.href))
     if (resultPart !== part) {
       const value = { project, part: resultPart }
       setChosenPart(value)
@@ -631,14 +644,18 @@ export function Shell() {
   // 戻ると進むで来た履歴に段が残っていれば, その段に戻す. 段の無い履歴 (古い履歴と段が 1 つの問題) は
   // 今の段のままにする
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       const kept = entryPart()
       if (kept === null || kept.project !== projectFromSearch(window.location.search)) return
       choosePart(kept)
+      // 戻ると進むで来たときは履歴の state の段を優先し, この URL では結果の段に合わせない.
+      // ML-Studio が段階の中の行き先へ移るときに送る popstate (state を持たない) は除く
+      // (次にすることのボタンで結果を開いたときは, 結果の段に合わせるため)
+      if (event.state !== null) settleHref(currentHref())
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [choosePart])
+  }, [choosePart, settleHref])
   return (
     <div className="flex h-full flex-col">
       <a
@@ -677,6 +694,7 @@ export function Shell() {
               // 欄で替えた段を今の履歴にも残す (戻ると進むでこの履歴に来たときに, 前の段に戻さないため)
               choosePart({ project, part: name })
               markEntryPart({ project, part: name })
+              settleHref(location.href)
             }}
           />
         )}

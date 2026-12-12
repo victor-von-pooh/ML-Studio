@@ -195,7 +195,7 @@ export function resolveLocation(initial: boolean): Resolved {
 }
 
 /** 今の経路と検索の文字列 */
-const currentHref = () => `${window.location.pathname}${window.location.search}`
+export const currentHref = () => `${window.location.pathname}${window.location.search}`
 
 /**
  * 段階の中の行き先のうち, 組んだ経路が段階の頭の下にあるものだけを返す (外れたら null.
