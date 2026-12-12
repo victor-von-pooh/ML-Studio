@@ -698,7 +698,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 | `PageHeader` | `title`, `subtitle?`, `actions?`, `breadcrumb?` | 見出しは `h1` (1 つの画面に 1 つ). `breadcrumb` は名前「パンくず」の `nav` | 下の「見出し」 |
 | `Dialog` | `title`, `onClose`, `children`, `busy?` (既定 false), `initialFocus?` (開いたときに focus を置く要素の ref), `wide?` (既定 false) | ブラウザの `dialog` を `showModal` で開く. 名前は見出し (`h2`) の `title`. `wide` は横に長い表 (CSV の行を並べる「読み方を決める」など) を見せるときに枠を広げる | 下の「ダイアログ」 |
 | `ShortPath` | `path`, `keep?` (残す名前の数. 既定 3) | 全体のパスを読み上げ用の見えない文字で 1 度だけ持ち, 見える短い文字は `aria-hidden`. コピーのボタンの名前は「<短いパス> をコピーする」(どのパスのボタンかが分かるように. ホバーの文も同じ文にして, 二度読ませない). コピーの結果は `status` で伝える | 下の「開発者向けの値」 |
-| `MoreMenu` | `actions` (`label`, `onSelect`, `danger?`, `disabled?` の並び. 同じ `label` が並んでもよい), `label?` (既定「その他の操作」) | 「…」のボタン (`aria-haspopup="menu"`, `aria-expanded`. 名前は `label`. 押せる大きさは 44px 角) と `menu` (`tabIndex=-1`) の中の `menuitem` | 下の「「…」のメニュー」 |
+| `MoreMenu` | `actions` (`label`, `onSelect`, `danger?`, `disabled?` の並び. 同じ `label` が並んでもよい), `label?` (既定「その他の操作」) | 「…」のボタン (`aria-haspopup="menu"`, `aria-expanded`. 名前は `label`. 押せる範囲は 44px 角で, 見た目は 32px 角) と `menu` (`tabIndex=-1`) の中の `menuitem` | 下の「「…」のメニュー」 |
 | `errorText` (`common-utils`) | `status`, `statusText`, `body` (応答の本文を JSON として読んだもの. 読めなければ undefined) | — | 下の「エラーの出し方」 |
 | `shortPath` (`common-utils`) | `path`, `keep?` (既定 3. 1 以上の整数に丸める) | — | 区切りの記号 (`/` か `\`) で分けた名前が `keep` より多いパスを, 頭に `…` と記号を付けた末尾の `keep` 個の名前にする. 少なければそのまま返す. 記号の間が空の所 (末尾の記号の後, UNC の頭の `\\` の間) は名前に数えない |
 | `formatDateTime` (`common-utils`) | ISO 8601 の文か `Date` (無ければ null, undefined) | — | 手元の時刻の「2026-12-12 01:19」(分まで) にする. 日付だけの値 (「2026-12-12」) は日付だけを返す. 無いか読めないときは「-」(決まり C). 読む形は下の「開発者向けの値」 |
@@ -778,7 +778,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 - 「消す」「名前を変える」など, たまにしか使わない操作は `MoreMenu` にまとめ, 見出しの右 (`Card` の `actions`, `PageHeader` の `actions`) に置く
 - 「…」のボタンを押すか, ボタンで下の矢印を押すと開き, 最初の選べる操作に focus を移す. focus を移すのは開いた瞬間だけで, 開いている間に操作の並びが替わっても先頭に戻さない. 選べる操作が 1 つも無いときは, メニュー (`tabIndex=-1`) に focus を置く (Esc で閉じられるように)
 - 上下の矢印と Home, End で移り, 押せない操作 (`disabled`) は飛ばす. 操作に focus が無いときは, 下の矢印で最初, 上の矢印で最後の操作へ移る. Enter かクリックで選ぶ
-- 「…」のボタンは 44px 角にする (指でも押せる大きさにするため)
+- 「…」のボタンの押せる範囲は 44px 角にする (指でも押せる大きさにするため). 見た目は他のボタンと同じ 32px 角にし, 押せる範囲だけを擬似要素で四方に 6px 広げる (`Card` の見出しの帯に置いても, 帯が高くならないため)
 - Esc, メニューの外を押す, もう一度「…」を押す, Tab で離れる, のどれでも閉じる. 外を押したとき以外は, 閉じる前に「…」のボタンへ focus を戻す (Tab は「…」から次へ移る). 選んだときは「…」に focus を戻してから `onSelect` を呼ぶ (操作が `window.confirm` や `Dialog` を開いても, 閉じた後に「…」のボタンへ戻れるため)
 - Esc はメニューの外へ伝えない (`Dialog` の中のメニューで Esc を押したときに, ダイアログまで閉じないため)
 - 取り消せない操作は `danger` にして赤の文字にする. 確認は今までどおり `window.confirm` で聞く

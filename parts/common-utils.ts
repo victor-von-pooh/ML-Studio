@@ -113,12 +113,15 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
  * @param value - ISO 8601 の文か Date (無ければ null か undefined)
  */
 export function formatDateTime(value: string | Date | null | undefined): string {
-  if (value === null || value === undefined) return '-'
+  // 型の外の値 (API が数やオブジェクトを返したときなど) も例外にせず「-」にする
+  const raw: unknown = value
   let date: Date
-  if (value instanceof Date) {
-    date = value
+  if (raw instanceof Date) {
+    date = raw
+  } else if (typeof raw !== 'string') {
+    return '-'
   } else {
-    const text = value.trim()
+    const text = raw.trim()
     if (text === '') return '-'
     if (DATE_ONLY.test(text)) return text
     // 空白の区切りを T にし, 秒の小数を 3 桁までにする (ブラウザが読める形にそろえる)

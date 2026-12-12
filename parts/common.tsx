@@ -579,21 +579,34 @@ export function Dialog({
   )
 }
 
-/** 文字の欄を作って選び, ブラウザのコピーで写す (クリップボードの API が無い http のとき) */
-function copyWithSelection(text: string): boolean {
+/**
+ * 文字の欄を作って選び, ブラウザのコピーで写す (クリップボードの API が無い http の
+ * ときと, API が失敗したとき). 欄は押したボタンの親に置く (showModal のダイアログの
+ * 中では, ダイアログの外が操作できなくなり, body の直下の欄を選べないため). 終わったら
+ * 欄を消し, 前の focus に戻す
+ */
+function copyWithSelection(text: string, anchor: HTMLElement | null): boolean {
+  const before = document.activeElement
   const area = document.createElement('textarea')
   area.value = text
   area.setAttribute('readonly', '')
+  area.setAttribute('aria-hidden', 'true')
+  area.tabIndex = -1
   area.style.position = 'fixed'
+  area.style.top = '0'
+  area.style.left = '0'
   area.style.opacity = '0'
-  document.body.append(area)
-  area.select()
+  ;(anchor?.parentElement ?? document.body).append(area)
   try {
+    area.focus()
+    area.select()
+    area.setSelectionRange(0, text.length)
     return document.execCommand('copy')
   } catch {
     return false
   } finally {
     area.remove()
+    if (before instanceof HTMLElement) before.focus()
   }
 }
 
@@ -607,10 +620,11 @@ const COPY_STATES = {
 /**
  * 長いパスを末尾の区切りだけで見せる. 全体はホバー (title) とコピーのボタンで
  * 出す. 読み上げは全体を 1 度だけ読み, ボタンの名前には短いパスを入れて, どの
- * パスのボタンかを分かるようにする. keep は残す区切りの数 (既定は 3)
+ * パスのボタンかを分かるようにする. keep は残す名前の数 (既定は 3)
  */
 export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+  const buttonRef = useRef<HTMLButtonElement>(null)
   // コピーした印を少し後に戻す (続けてもう一度コピーできると分かるように)
   useEffect(() => {
     if (copied === 'idle') return
@@ -620,12 +634,12 @@ export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
   const copy = () => {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
     if (!clipboard) {
-      setCopied(copyWithSelection(path) ? 'done' : 'failed')
+      setCopied(copyWithSelection(path, buttonRef.current) ? 'done' : 'failed')
       return
     }
     clipboard.writeText(path).then(
       () => setCopied('done'),
-      () => setCopied(copyWithSelection(path) ? 'done' : 'failed'),
+      () => setCopied(copyWithSelection(path, buttonRef.current) ? 'done' : 'failed'),
     )
   }
   const short = shortPath(path, keep)
@@ -638,6 +652,7 @@ export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
         {short}
       </span>
       <button
+        ref={buttonRef}
         type="button"
         onClick={copy}
         aria-label={`${short} をコピーする`}
@@ -822,7 +837,10 @@ export function MoreMenu({
           }
         }}
         className={clsx(
-          'inline-flex size-11 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink',
+          // 見た目は他のボタンと同じ 32px 角にし (見出しの帯を高くしないため), 押せる範囲は
+          // 前の要素で四方に 6px 広げて 44px 角にする
+          'relative inline-flex size-8 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink',
+          'after:absolute after:-inset-1.5 after:rounded-lg',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
         )}
       >

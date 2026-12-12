@@ -162,8 +162,8 @@ test('「…」のメニューは押すと開き, 最初の操作に focus を�
   expect(screen.queryByRole('menu')).toBeNull()
   expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
   expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  // 押せる大きさ (44px 角)
-  expect(trigger).toHaveClass('size-11')
+  // 見た目は 32px 角で, 押せる範囲は前の要素で四方に 6px 広げた 44px 角
+  expect(trigger).toHaveClass('size-8', 'after:-inset-1.5')
   fireEvent.click(trigger)
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByRole('menu', { name: 'その他の操作' })).toBeInTheDocument()
@@ -258,17 +258,19 @@ test('「…」のメニューは外を押すと閉じ, Esc を外へ伝えな�
 })
 
 test('「…」のメニューは開いている間に操作の並びが替わっても focus を先頭に戻さない', () => {
-  const first = vi.fn()
-  const second = vi.fn()
-  const actions = (): MenuAction[] => [
-    { label: '名前を付ける', onSelect: first },
-    { label: '消す', onSelect: second },
+  const actions = (firstDisabled: boolean): MenuAction[] => [
+    { label: '名前を付ける', onSelect: vi.fn(), disabled: firstDisabled },
+    { label: '書き出す', onSelect: vi.fn() },
+    { label: '消す', onSelect: vi.fn() },
   ]
-  const { trigger, rerender } = renderMenu(actions())
+  const { trigger, rerender } = renderMenu(actions(false))
   fireEvent.click(trigger)
-  fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' })
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'End' })
   expect(screen.getByRole('menuitem', { name: '消す' })).toHaveFocus()
-  rerender(<MoreMenu actions={actions()} />)
+  // 最初の操作が押せなくなると, 選べる操作の先頭は「書き出す」に替わる. 開いた瞬間だけ
+  // 送るので, 先頭へ送り直さず「消す」に focus が残る
+  rerender(<MoreMenu actions={actions(true)} />)
+  expect(screen.getByRole('menuitem', { name: '名前を付ける' })).toBeDisabled()
   expect(screen.getByRole('menuitem', { name: '消す' })).toHaveFocus()
 })
 
@@ -383,6 +385,25 @@ test('クリップボードの API が無いときは, 文字の欄を選んで�
   expect(document.querySelector('textarea')).toBeNull()
 })
 
+test('文字の欄を選んでコピーした後も, ボタンが focus を持ち, 欄をボタンの近くに置く', async () => {
+  stubClipboard(undefined)
+  let parent: Element | null = null
+  const execCommand = vi.fn(() => {
+    parent = document.querySelector('textarea')?.parentElement ?? null
+    return true
+  })
+  Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true })
+  render(<ShortPath path={PATH} />)
+  const button = screen.getByRole('button', { name: /をコピーする$/ })
+  act(() => button.focus())
+  await act(async () => {
+    fireEvent.click(button)
+  })
+  expect(execCommand).toHaveBeenCalledWith('copy')
+  expect(parent).toBe(button.parentElement)
+  expect(button).toHaveFocus()
+})
+
 test('パスをコピーできないときは, 失敗の印とホバーの文と通知で見せる', async () => {
   stubClipboard(vi.fn().mockRejectedValue(new Error('denied')))
   stubExecCommand(false)
@@ -425,6 +446,13 @@ test('formatDateTime は時刻を「2026-12-12 01:19」の形にし, 読めな�
   expect(formatDateTime(undefined)).toBe('-')
   expect(formatDateTime('')).toBe('-')
   expect(formatDateTime('読めない')).toBe('-')
+})
+
+test('formatDateTime は文字でない値が来ても例外にせず「-」を返す', () => {
+  const values: unknown[] = [0, 1765470000, {}, [], true]
+  for (const value of values) {
+    expect(formatDateTime(value as string)).toBe('-')
+  }
 })
 
 test('formatDateTime は日付だけの値を日付だけで返す', () => {
