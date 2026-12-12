@@ -493,6 +493,30 @@ export function Shell() {
       }
     }
   }
+  // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる (結果の URL を直に開くか
+  // 再読み込みしたときに, 2 段目の結果なのに 1 段目を出すと, どの段の結果か分からず, 段階の並びから
+  // 違う段の画面へ移るため). URL ごとに 1 回だけ合わせる (使う人が欄で段を選び直したら, 同じ URL に
+  // いる間は引き戻さない). 結果が問題の値の一覧に無い間は, 見たことにしない
+  const resultPart =
+    view !== null && !location.home && !location.overview && location.stage === 'infer'
+      ? (view.results?.items.find(
+          (item) => item.path !== null && isSamePlace(location.href, 'infer', item.path),
+        )?.answerPart ?? null)
+      : null
+  const [seenResult, setSeenResult] = useState<string | null>(null)
+  if (
+    project !== null &&
+    resultPart !== null &&
+    parts.includes(resultPart) &&
+    seenResult !== location.href
+  ) {
+    setSeenResult(location.href)
+    if (resultPart !== part) {
+      const value = { project, part: resultPart }
+      setChosenPart(value)
+      setFollowedPart(value)
+    }
+  }
   // 合わせた段を, 開き直したときの段と今の履歴の state にも残す (欄で替えたときと同じ)
   useEffect(() => {
     if (followedPart === null) return

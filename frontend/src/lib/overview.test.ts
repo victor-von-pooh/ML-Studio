@@ -108,11 +108,28 @@ describe('問題のページの応答を読む', () => {
     expect(view?.experiments?.[0]?.path).toBeNull()
     expect(view?.results?.items[0]).toMatchObject({
       chained: true,
+      // 段をつないだ結果は, 最終の答えを決める段の答えを出す
+      answerPart: '傘',
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
       conclusion: { level: 'good', reason: 'この結果: 良い' },
       caution: null,
     })
+  })
+
+  it('段の推論パッケージを単独で使った結果は, その段の答えを出す', () => {
+    const view = toOverview({
+      id: '111111111111',
+      name: 'p',
+      results: {
+        items: [
+          { id: 'a', part: '1 段目', chain: null, path: '/results/a' },
+          { id: 'b', part: null, chain: null, path: '/results/b' },
+        ],
+        more: false,
+      },
+    })
+    expect(view?.results?.items.map((item) => item.answerPart)).toEqual(['1 段目', null])
   })
 
   it('「この結果: 注意」の行には, なぜ確認できないかの文だけを添える', () => {
