@@ -1,5 +1,8 @@
+import { toProgress } from './progress'
+
 import {
   formatTime,
+  isDimmedDone,
   isInferWaiting,
   isPartUnstarted,
   jobStateLabel,
@@ -463,6 +466,32 @@ describe('段に分けた問題の推論の前提の不足', () => {
     expect(waitingSummary('data', { ...view.progress!.problem!, back: null }, false)).toBe(
       '前の段階が済むと始められます。',
     )
+  })
+})
+
+describe('古い段階より後ろの済みの段階として薄く出すか', () => {
+  /** 推論の段階を見る */
+  const infer = (view: Overview) => isDimmedDone(view.progress!, 'infer', view)
+
+  it('段に分けた問題では, どこかの段に古い段階があれば済みの推論の段階を薄く出す', () => {
+    const stale = mark('stale', '問題の答えが変わりました。')
+    expect(infer(parted(part(), part({ data: stale }), DONE))).toBe(true)
+    expect(infer(parted(part({ problem: stale }), part(), DONE))).toBe(true)
+  })
+
+  it('古い段階が無いか, 推論の段階が済みでなければ薄くしない', () => {
+    const stale = mark('stale')
+    expect(infer(parted(part(), part(), DONE))).toBe(false)
+    expect(infer(parted(part({ data: stale }), part(), stale))).toBe(false)
+    expect(infer(parted(part({ data: stale }), part()))).toBe(false)
+  })
+
+  it('問題のページの値がまだ無ければ, 5 つの段階の進捗だけで決める', () => {
+    const view = parted(part(), part({ data: mark('stale') }), DONE)
+    expect(isDimmedDone(view.progress!, 'infer', null)).toBe(false)
+    const progress = { ...view.progress!, data: toProgress(mark('stale'))! }
+    expect(isDimmedDone(progress, 'infer', null)).toBe(true)
+    expect(isDimmedDone(progress, 'problem', null)).toBe(false)
   })
 })
 

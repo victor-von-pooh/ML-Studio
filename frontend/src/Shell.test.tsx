@@ -821,6 +821,75 @@ describe('ML-Studio の画面', () => {
       )
     })
 
+    it('古い段階より後ろの済みの段階は薄く出し, 古いかもしれないと並びの下に添える', async () => {
+      localStorage.setItem('studio-project', '111111111111')
+      reply({
+        problem: ['done', ''],
+        data: ['stale', '問題の答えが変わりました'],
+        model: ['done', '定義を保存しました'],
+        train: ['done', ''],
+        infer: ['done', ''],
+      })
+      mockProblems(projects)
+      await renderShell()
+      // 読み上げでは「済み」の後に古いかもしれないことを足し, 並びの下の文をリンクの説明にする
+      const model = await screen.findByRole('link', {
+        name: /^モデルの作成・選定 \(済み、古いかもしれない\)$/,
+      })
+      expect(model).toHaveAttribute('data-state', 'done')
+      expect(model).toHaveAttribute('data-after-stale', 'true')
+      // 文字は待ちと不要より一段明るくし, まだ先の段階と見分けられるようにする
+      expect(model).toHaveClass('text-[#afb8c1]')
+      expect(model).not.toHaveClass('text-[#8c959f]')
+      expect(model).toHaveAccessibleDescription(
+        '定義を保存しました 前の段階を作り直すと、この後の段階も古くなることがあります。',
+      )
+      // ホバーの title は, 理由の後ろに古いかもしれないことを足す
+      expect(model).toHaveAttribute(
+        'title',
+        '定義を保存しました前の段階を作り直すと、この後の段階も古くなることがあります。',
+      )
+      expect(screen.getByTestId('stage-dot-model')).toHaveAttribute('data-dot', 'done')
+      expect(screen.getByTestId('stage-dot-model')).toHaveClass('opacity-60')
+      expect(
+        screen.getByRole('link', { name: /^学習・評価 \(済み、古いかもしれない\)$/ }),
+      ).toHaveAttribute('data-after-stale', 'true')
+      expect(
+        screen.getByRole('link', { name: /^推論 \(済み、古いかもしれない\)$/ }),
+      ).toHaveAttribute('data-after-stale', 'true')
+      // 古い段階より前の済みと, 古い段階そのものは薄くしない
+      const problem = screen.getByRole('link', { name: /^問題の設定 \(済み\)$/ })
+      expect(problem).not.toHaveAttribute('data-after-stale')
+      expect(screen.getByRole('link', { name: /^データの分析 \(古い/ })).not.toHaveAttribute(
+        'data-after-stale',
+      )
+      expect(screen.getByTestId('stage-after-stale-note')).toHaveTextContent(
+        '前の段階を作り直すと、この後の段階も古くなることがあります。',
+      )
+      // 一言の頭には, 薄く出した済みの点を凡例として置く
+      const legend = screen.getByTestId('stage-after-stale-legend')
+      expect(legend).toHaveAttribute('data-dot', 'done')
+      expect(legend).toHaveClass('opacity-60')
+      expect(legend).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it('古い段階が無ければ, 済みの段階を薄くせず並びの下の文も出さない', async () => {
+      localStorage.setItem('studio-project', '111111111111')
+      reply({
+        problem: ['done', ''],
+        data: ['done', ''],
+        model: ['done', ''],
+        train: ['done', ''],
+        infer: ['stale', ''],
+      })
+      mockProblems(projects)
+      await renderShell()
+      expect(
+        await screen.findByRole('link', { name: /^学習・評価 \(済み\)$/ }),
+      ).not.toHaveAttribute('data-after-stale')
+      expect(screen.queryByTestId('stage-after-stale-note')).toBeNull()
+    })
+
     it('戻る段階が済んでいない前提が不足は未着手と薄く出し, 理由の文を出さない', async () => {
       localStorage.setItem('studio-project', '111111111111')
       const blocked = (summary: string, back: string) => ({
@@ -1843,6 +1912,57 @@ describe('問題のページ', () => {
     expect(window.location.pathname).toBe('/data/datasets')
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     expect(stage.props?.part).toBe('傘が要るか')
+  })
+
+  it('古い段階より後ろの済みの段階の行は薄く出し, 進み具合の下に古いかもしれないと添える', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    const body = partedOverview()
+    const done = mark('done', '済みました。')
+    // 1 段目の問題の設定を書き出し直し, データの分析が古いと出た所. 2 段目は全て済み
+    body.part_progress = [
+      {
+        part: '天気',
+        progress: {
+          problem: done,
+          data: mark('stale', '問題の答えが変わりました。'),
+          model: done,
+          train: done,
+        },
+      },
+      { part: '傘が要るか', progress: { problem: done, data: done, model: done, train: done } },
+    ]
+    body.progress = { ...body.progress, infer: done }
+    studio.reply = { status: 200, body }
+    for (const key of ['problem', 'data', 'model', 'train', 'infer'])
+      progress.replies[key] = { status: 200, body: done }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+
+    const first = await screen.findByRole('region', { name: '1. 天気' })
+    const row = (scope: HTMLElement, stage: string) =>
+      within(scope).getByTestId(`overview-row-${stage}`)
+    expect(row(first, 'model')).toHaveAttribute('data-after-stale', 'true')
+    expect(row(first, 'model')).toHaveTextContent('済み、古いかもしれない')
+    expect(row(first, 'train')).toHaveAttribute('data-after-stale', 'true')
+    expect(row(first, 'problem')).not.toHaveAttribute('data-after-stale')
+    expect(row(first, 'data')).not.toHaveAttribute('data-after-stale')
+    // 推論はどの段の学習からも作るので, 1 段目の古い段階で薄く出す
+    expect(row(screen.getByTestId('overview-infer'), 'infer')).toHaveAttribute(
+      'data-after-stale',
+      'true',
+    )
+    // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びの進捗は
+    // 全て済みで, 古い段階は問題のページの値の 1 段目にだけあるので, その値から決めたことが分かる
+    const bar = screen.getByRole('navigation', { name: '段階' })
+    expect(
+      await within(bar).findByRole('link', { name: /^推論 \(済み、古いかもしれない\)$/ }),
+    ).toHaveAttribute('data-after-stale', 'true')
+    expect(within(bar).getByRole('link', { name: /^学習・評価 \(済み\)$/ })).not.toHaveAttribute(
+      'data-after-stale',
+    )
+    expect(screen.getByTestId('overview-after-stale-note')).toHaveTextContent(
+      '前の段階を作り直すと、この後の段階も古くなることがあります。',
+    )
   })
 
   it('直に開くと URL の問題で開き, 一覧に無い問題は「この問題は一覧にありません。」', async () => {
