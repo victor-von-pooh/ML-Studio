@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { failureText } from './auth'
+
 /** つないでいるスマホの 1 台 (一覧の応答から画面が使う値だけ) */
 export interface MobileDevice {
   id: string
@@ -124,8 +126,11 @@ export function useMobileDevices(): MobileDevices {
         }
         if (!response.ok) {
           throw new Error(
-            (await detailOf(response)) ??
-              'つないでいるスマホの一覧を読めません。画面を開き直してください。',
+            failureText(
+              response,
+              (await detailOf(response)) ??
+                'つないでいるスマホの一覧を読めません。画面を開き直してください。',
+            ),
           )
         }
         const body: unknown = await response.json()
@@ -177,7 +182,8 @@ export function useMobileDevices(): MobileDevices {
         const response = await fetch(`${DEVICES_URL}/${encodeURIComponent(id)}`, {
           method: 'DELETE',
         })
-        if (!response.ok) failure = (await detailOf(response)) ?? DETACH_FAILED
+        if (!response.ok)
+          failure = failureText(response, (await detailOf(response)) ?? DETACH_FAILED)
       } catch {
         failure = DETACH_FAILED
       }

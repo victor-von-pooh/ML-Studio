@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { stageApiBase } from '../stages'
+import { failureText } from './auth'
 import type { ProjectChange } from './location'
 
 /** 問題の欄の 1 つ (問題の識別子と名前) */
@@ -78,7 +79,12 @@ export function useProjects(): Projects {
     fetch(`${stageApiBase('problem')}/problems`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok)
-          throw new Error(`問題の一覧を読めません (${response.status})。画面を開き直してください。`)
+          throw new Error(
+            failureText(
+              response,
+              `問題の一覧を読めません (${response.status})。画面を開き直してください。`,
+            ),
+          )
         const loaded = toItems(await response.json())
         if (controller.signal.aborted) return
         setItems(loaded)
