@@ -7,10 +7,22 @@
  * 各アプリの components/ui.tsx に置き, そこから common を書き出す
  */
 import clsx from 'clsx'
-import { AlertTriangle, Loader2, type LucideIcon } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  Circle,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  Copy,
+  Ellipsis,
+  Loader2,
+  type LucideIcon,
+} from 'lucide-react'
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -21,12 +33,15 @@ import {
   type RefObject,
 } from 'react'
 
+import { shortPath } from './common-utils'
+
 /**
  * 欄の枠の色の形. accent は通知の欄, warning は決めてほしいことなどの注意を促す
- * 欄, highlight は並びの中で 1 つを目立たせる欄 (色だけで違いを表さず, 文やアイコンと
- * 併せて使う)
+ * 欄, highlight は並びの中で 1 つを目立たせる欄, danger は当てにならない結果など
+ * 悪い状態を見せる欄 (highlight と danger は色だけで違いを表さず, 見出しやバッジの
+ * 文と併せて使う)
  */
-export type CardTone = 'default' | 'accent' | 'warning' | 'highlight'
+export type CardTone = 'default' | 'accent' | 'warning' | 'highlight' | 'danger'
 
 /**
  * 枠で囲んだ欄. 見出し (title) を持つときは, 見出しを名前にした区域 (region) として
@@ -69,6 +84,7 @@ export function Card({
         tone === 'accent' && 'border border-accent/30 bg-accent-soft',
         tone === 'warning' && 'border border-warning/60 bg-surface',
         tone === 'highlight' && 'border-2 border-accent bg-surface',
+        tone === 'danger' && 'border-2 border-critical bg-surface',
         className,
       )}
     >
@@ -132,30 +148,82 @@ export function Button({
   )
 }
 
-/** 状態のラベルの色の形 (済み・良い, 実行中, 注意, 失敗・当てにならない, 未着手) */
+/**
+ * 状態のバッジの意味. done は済んだ, running は動いている, warn は手を入れる (注意),
+ * fail は止まっている (悪い), todo は関係しない (分からない)
+ */
 export type BadgeTone = 'done' | 'running' | 'warn' | 'fail' | 'todo'
 
-// 形ごとの地, 文字, 枠の色 (Tailwind が class を見つけられるよう, class の全文で記述)
+// 意味ごとの地, 文字, 枠の色 (Tailwind が class を見つけられるよう, class の全文で記述).
+// 済み (done) は灰の地にして目を引かないようにし, 緑は印だけに使う (塗りの緑を次に
+// 押すボタンだけにするため)
 const BADGE_TONES: Record<BadgeTone, string> = {
-  done: 'border-label-done-border bg-label-done-bg text-label-done-text',
-  running: 'border-label-running-border bg-label-running-bg text-label-running-text',
-  warn: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
-  fail: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
-  todo: 'border-label-todo-border bg-label-todo-bg text-label-todo-text',
+  done: 'border-line bg-surface-2 font-medium text-ink-2',
+  running: 'border-label-running-border bg-label-running-bg font-semibold text-label-running-text',
+  warn: 'border-label-warn-border bg-label-warn-bg font-semibold text-label-warn-text',
+  fail: 'border-label-fail-border bg-label-fail-bg font-semibold text-label-fail-text',
+  todo: 'border-label-todo-border bg-label-todo-bg font-medium text-label-todo-text',
+}
+
+// 意味ごとの印 (形でも意味を見分けられるように). 済みの印だけ緑にする
+const BADGE_MARKS: Record<BadgeTone, { icon: LucideIcon; className?: string }> = {
+  done: { icon: CircleCheck, className: 'text-label-done-text' },
+  running: { icon: Circle, className: 'fill-current' },
+  warn: { icon: AlertTriangle },
+  fail: { icon: CircleX },
+  todo: { icon: CircleMinus },
+}
+
+/** 印と文字を並べたバッジの形 (Badge と VerdictBadge で共通) */
+const BADGE_SHAPE =
+  'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[13px] whitespace-nowrap'
+
+/** バッジの頭の印 (読み上げない. 隣の文字で状態が伝わるため) */
+function BadgeMark({ tone }: { tone: BadgeTone }) {
+  const { icon: Icon, className } = BADGE_MARKS[tone]
+  return <Icon className={clsx('size-3.5 shrink-0', className)} aria-hidden />
 }
 
 /**
- * 状態を見せる色の付いたラベル. children には状態の語 (色だけで違いを表さないため)
+ * 作業の進みなどの状態を見せるバッジ. 印, 色, 文字を組にし, children には状態の
+ * 語を書く (色だけで違いを表さないため). 出た結果が使えるか (良し悪し) は
+ * VerdictBadge で見せる
  */
 export function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
   return (
-    <span
-      className={clsx(
-        'inline-flex shrink-0 items-center rounded-full border px-3 py-0.5 text-[13px] font-semibold whitespace-nowrap',
-        BADGE_TONES[tone],
-      )}
-    >
+    <span className={clsx(BADGE_SHAPE, BADGE_TONES[tone])}>
+      <BadgeMark tone={tone} />
       {children}
+    </span>
+  )
+}
+
+/** 良し悪しの判定. good は良い, caution は注意, bad は失敗, unknown は判定できない */
+export type VerdictLevel = 'good' | 'caution' | 'bad' | 'unknown'
+
+// 判定ごとの語, 印, 色. 良いは緑の地にする (済みの灰と分けるため)
+const VERDICTS: Record<VerdictLevel, { word: string; tone: BadgeTone; className: string }> = {
+  good: {
+    word: '良い',
+    tone: 'done',
+    className: 'border-label-done-border bg-label-done-bg font-semibold text-label-done-text',
+  },
+  caution: { word: '注意', tone: 'warn', className: BADGE_TONES.warn },
+  bad: { word: '失敗', tone: 'fail', className: BADGE_TONES.fail },
+  unknown: { word: '判定できない', tone: 'todo', className: BADGE_TONES.todo },
+}
+
+/**
+ * 出た結果が使えるか (良し悪し) を「何の: 良い」の短い形で見せるバッジ. subject は
+ * 何の判定か (「この結果」「学習の評価」など). 理由の文はバッジに入れず, バッジの
+ * 外に普通の文字で添える (バッジを短く保ち, 色と印が文に埋もれないため)
+ */
+export function VerdictBadge({ subject, level }: { subject: string; level: VerdictLevel }) {
+  const verdict = VERDICTS[level]
+  return (
+    <span className={clsx(BADGE_SHAPE, verdict.className)}>
+      <BadgeMark tone={verdict.tone} />
+      {`${subject}: ${verdict.word}`}
     </span>
   )
 }
@@ -495,5 +563,198 @@ export function Dialog({
         {children}
       </div>
     </dialog>
+  )
+}
+
+/**
+ * 長いパスを末尾の区切りだけで見せる. 全体はホバー (title) とコピーのボタンで
+ * 出し, 読み上げは全体を読む. keep は残す区切りの数 (既定は 3)
+ */
+export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
+  const [copied, setCopied] = useState<'done' | 'failed' | null>(null)
+  // コピーした印を少し後に戻す (続けて別のパスをコピーできると分かるように)
+  useEffect(() => {
+    if (copied === null) return
+    const timer = window.setTimeout(() => setCopied(null), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  const copy = () => {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
+    if (!clipboard) {
+      setCopied('failed')
+      return
+    }
+    clipboard.writeText(path).then(
+      () => setCopied('done'),
+      () => setCopied('failed'),
+    )
+  }
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+      <span className="sr-only">{path}</span>
+      <span aria-hidden title={path} className="truncate font-mono text-[13px] text-ink-2">
+        {shortPath(path, keep)}
+      </span>
+      <button
+        type="button"
+        onClick={copy}
+        aria-label="パスをコピーする"
+        title={path}
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        {copied === 'done' ? (
+          <Check className="size-3.5 text-label-done-text" aria-hidden />
+        ) : (
+          <Copy className="size-3.5" aria-hidden />
+        )}
+      </button>
+      <span role="status" className="sr-only">
+        {copied === 'done' && 'パスをコピーしました。'}
+        {copied === 'failed' && 'パスをコピーできませんでした。'}
+      </span>
+    </span>
+  )
+}
+
+/** 「…」のメニューの 1 つの操作 */
+export interface MenuAction {
+  label: string
+  onSelect: () => void
+  /** 消すなど取り消せない操作か (赤の文字にする) */
+  danger?: boolean
+  disabled?: boolean
+}
+
+/**
+ * 「消す」など, たまにしか使わない操作をまとめる「…」のメニュー. ボタンを押すか
+ * 下の矢印で開き, 上下の矢印と Home, End で移り, Enter で選ぶ. Esc と外を押すと
+ * 閉じ, Tab で離れても閉じる. 選ぶか Esc で閉じたら「…」のボタンへ focus を戻して
+ * から操作を呼ぶ (操作が開くダイアログが, 閉じた後にそこへ戻せるように). 部品の
+ * 木の中に置き, portal に出さない (R9)
+ */
+export function MoreMenu({
+  actions,
+  label = 'その他の操作',
+}: {
+  actions: MenuAction[]
+  /** 「…」のボタンとメニューの名前 */
+  label?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const menuId = useId()
+  const menuRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+  // 選べる操作の番号 (押せない操作は飛ばす)
+  const enabled = actions.flatMap((action, index) => (action.disabled ? [] : [index]))
+  const first = enabled[0] ?? -1
+
+  // 開いたら, 描く前に画面の左にはみ出すかを確かめ, はみ出すなら左端にそろえる (狭い
+  // 画面で「…」が左に寄ったとき. メニューは開くたびに作り直すので戻さなくてよい)
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    if (open && menu && menu.getBoundingClientRect().left < 0) {
+      menu.classList.replace('right-0', 'left-0')
+    }
+  }, [open])
+
+  // 開いたら最初の操作へ focus を移し, 外を押したら閉じる
+  useEffect(() => {
+    if (!open) return
+    if (first >= 0) itemRefs.current[first]?.focus()
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open, first])
+
+  const close = () => {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const choose = (action: MenuAction) => {
+    if (action.disabled) return
+    close()
+    action.onSelect()
+  }
+
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      close()
+      return
+    }
+    if (event.key === 'Tab') {
+      setOpen(false)
+      return
+    }
+    const current = enabled.findIndex((index) => itemRefs.current[index] === document.activeElement)
+    const targets: Record<string, number> = {
+      ArrowDown: (current + 1) % enabled.length,
+      ArrowUp: (current - 1 + enabled.length) % enabled.length,
+      Home: 0,
+      End: enabled.length - 1,
+    }
+    const target = targets[event.key]
+    if (target === undefined || enabled.length === 0) return
+    event.preventDefault()
+    const index = enabled[target]
+    if (index !== undefined) itemRefs.current[index]?.focus()
+  }
+
+  return (
+    <div ref={rootRef} className="relative inline-block">
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        icon={Ellipsis}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !open) {
+            event.preventDefault()
+            setOpen(true)
+          }
+        }}
+      />
+      {open && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKeyDown}
+          className="absolute top-full right-0 z-20 mt-1 min-w-40 rounded-lg border border-line bg-surface py-1 shadow-md"
+        >
+          {actions.map((action, index) => (
+            <button
+              key={action.label}
+              ref={(element) => {
+                itemRefs.current[index] = element
+              }}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              disabled={action.disabled}
+              onClick={() => choose(action)}
+              className={clsx(
+                'flex w-full items-center px-3 py-1.5 text-left text-[15px] whitespace-nowrap outline-none',
+                'hover:bg-surface-2 focus:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50',
+                action.danger ? 'text-critical-text' : 'text-ink',
+              )}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

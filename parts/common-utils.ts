@@ -78,3 +78,36 @@ export function tabPanelProps(idBase: string, value: string) {
     'aria-labelledby': `${idBase}-tab-${value}`,
   } as const
 }
+
+/**
+ * 長いパスを末尾の keep 個の区切りだけにする. 省いたときは頭に「…/」を付ける.
+ * 区切りは「/」と「\」のどちらでもよく, 出す区切りは元のパスの区切りのまま
+ *
+ * @param path - 元のパス
+ * @param keep - 残す区切りの数 (既定は 3)
+ */
+export function shortPath(path: string, keep = 3): string {
+  const separator = path.includes('\\') && !path.includes('/') ? '\\' : '/'
+  const parts = path.split(/[\\/]/).filter((part) => part !== '')
+  if (parts.length <= keep) return path
+  return `…${separator}${parts.slice(-keep).join(separator)}`
+}
+
+/** 2 桁にそろえる (時刻の月, 日, 時, 分) */
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+/**
+ * 時刻を画面の 1 つの形「2026-12-12 01:19」(手元の時刻, 分まで) にする. 値が無いか
+ * 読めないときは「-」
+ *
+ * @param value - ISO 8601 の文か Date (無ければ null か undefined)
+ */
+export function formatDateTime(value: string | Date | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '-'
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  const day = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+  return `${day} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}

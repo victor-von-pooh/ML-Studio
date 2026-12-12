@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ML-Studio の共通の部品の正 (parts/) を, 1 つのアプリの画面のツールと設定で確かめる
 # (docs/DESIGN.md の R12). 正を写したときと同じ形で, アプリの src の下に一時の
-# ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告もエラー), Prettier に
-# かけて, 終わったら消す. ML-Studio の画面で pnpm install を済ませてから動かす.
+# ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告もエラー), Prettier,
+# 正の画面のテスト (common.test.tsx を vitest で) にかけて, 終わったら消す.
+# ML-Studio の画面で pnpm install を済ませてから動かす.
 #
 # 使い方: scripts/lint_parts.sh [アプリ] (既定は ML-Pathfinder)
 set -euo pipefail
@@ -26,4 +27,5 @@ cd "$frontend"
 ./node_modules/.bin/tsc -p tsconfig.app.json --noEmit
 ./node_modules/.bin/oxlint --deny-warnings src/__studio_parts__
 ./node_modules/.bin/prettier --check src/__studio_parts__
+./node_modules/.bin/vitest run src/__studio_parts__
 echo "parts: $app のツールで通りました"

@@ -681,13 +681,14 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 
 ### 共通の部品
 
-5 つの段階の画面は, 次の部品を ML-Studio の正のファイルのコピーから使う. 正は部品の `parts/common.tsx` と, 部品でない関数 (`errorText`, `tabPanelProps`, `describedBy`) の `parts/common-utils.ts` の 2 つで, 各アプリはそのまま `frontend/src/components/` の同じ名前のファイルにコピーし, 段階に固有の部品 (ML-Dashboard の状態の表示, ML-CreateArchitecture の例を選ぶボタンなど) は `components/ui.tsx` に置いて, そこから `common` と `common-utils` を書き出してよい (部品の import の先を `ui` のままにできるため). 部品と関数のファイルを分けるのは, 部品のファイルが部品だけを書き出すようにするため (oxlint の `react/only-export-components` の警告を出さず, 開発のときの部品の差し替えが効くため). 部品の形を変えるときは, 先に ML-Studio の正とこの表を直し, その後に各アプリがコピーし直す.
+5 つの段階の画面は, 次の部品を ML-Studio の正のファイルのコピーから使う. 正は部品の `parts/common.tsx` と, 部品でない関数 (`errorText`, `tabPanelProps`, `describedBy`, `shortPath`, `formatDateTime`) の `parts/common-utils.ts` の 2 つで, 各アプリはそのまま `frontend/src/components/` の同じ名前のファイルにコピーし, 段階に固有の部品 (ML-Dashboard の状態の表示, ML-CreateArchitecture の例を選ぶボタンなど) は `components/ui.tsx` に置いて, そこから `common` と `common-utils` を書き出してよい (部品の import の先を `ui` のままにできるため). 部品と関数のファイルを分けるのは, 部品のファイルが部品だけを書き出すようにするため (oxlint の `react/only-export-components` の警告を出さず, 開発のときの部品の差し替えが効くため). 部品の形を変えるときは, 先に ML-Studio の正とこの表を直し, その後に各アプリがコピーし直す.
 
 | 部品 | props | 役割と名前 | 動き |
 | --- | --- | --- | --- |
-| `Card` | `title?`, `actions?`, `children`, `className?`, `padded?` (既定 true), `name?`, `landmark?` (既定 true), `tone?` (`default` (既定), `accent`, `warning`, `highlight`) | `section`. 見出しは `h2` (20px の太字). `title` か `name` を持ち `landmark` が true なら region で, 名前は `name`, 無ければ見出し (`aria-labelledby`). 見出しが件数などで変わる欄と, 見出しにボタンなどを含む欄は `name` で変わらない名前を付ける (区域の名前が変わると, 読み上げと e2e で同じ欄を探せないため). 数の決まらない欄 (データセットごと, 指標ごとなど) は `landmark={false}` で region にしない | 見出しの右に `actions` を並べる. 枠の色は `tone` で決める (下の「色違いの枠」). `className` は位置と大きさ (余白, 格子の幅など) だけに使い, 色と枠線を上書きしない |
-| `Button` | ボタンの属性の全て, `variant?` (`primary`, `secondary` (既定), `ghost`, `danger`), `icon?`, `ref?` | `button` (既定の `type` は `button`). アイコンだけのボタンは `aria-label` で名前を付ける | 文字は 15px. `disabled` の間は押せない形にする. `primary` は次にすることの緑の太字のボタンで, 1 つの画面に 1 つだけ置く (どれを押せばよいかを一目で分かるようにするため). ほかの操作は `secondary`, 消す操作は `danger` |
-| `Badge` | `tone` (`done`, `running`, `warn`, `fail`, `todo`), `children` | `span` (役割は持たない) | 状態を色の付いたラベルで見せる (済み・良い, 実行中, 注意, 失敗・当てにならない, 未着手). 色だけで違いを表さず, 状態の語を `children` に書く |
+| `Card` | `title?`, `actions?`, `children`, `className?`, `padded?` (既定 true), `name?`, `landmark?` (既定 true), `tone?` (`default` (既定), `accent`, `warning`, `highlight`, `danger`) | `section`. 見出しは `h2` (20px の太字). `title` か `name` を持ち `landmark` が true なら region で, 名前は `name`, 無ければ見出し (`aria-labelledby`). 見出しが件数などで変わる欄と, 見出しにボタンなどを含む欄は `name` で変わらない名前を付ける (区域の名前が変わると, 読み上げと e2e で同じ欄を探せないため). 数の決まらない欄 (データセットごと, 指標ごとなど) は `landmark={false}` で region にしない | 見出しの右に `actions` を並べる. 枠の色は `tone` で決める (下の「色違いの枠」). `className` は位置と大きさ (余白, 格子の幅など) だけに使い, 色と枠線を上書きしない |
+| `Button` | ボタンの属性の全て, `variant?` (`primary`, `secondary` (既定), `ghost`, `danger`), `icon?`, `ref?` | `button` (既定の `type` は `button`). アイコンだけのボタンは `aria-label` で名前を付ける | 文字は 15px. `disabled` の間は押せない形にする. 使い分けは下の「ボタンの強さ」 |
+| `Badge` | `tone` (`done`, `running`, `warn`, `fail`, `todo`), `children` | `span` (役割は持たない). 頭の印は `aria-hidden` で, 読み上げは `children` の語だけ | 作業の進みなどの状態を, 印, 色, 文字の組で見せる. `tone` は下の「状態の印と色」の 5 つの意味. `done` (済み) は灰の地に緑のチェックにする. 状態の語を `children` に書く |
+| `VerdictBadge` | `subject` (何の判定か. 「この結果」「学習の評価」など), `level` (`good`, `caution`, `bad`, `unknown`) | `span` (役割は持たない). 頭の印は `aria-hidden` | 出た結果が使えるか (良し悪し) を「何の: 語」の短い形で見せる. 語は `good` が「良い」, `caution` が「注意」, `bad` が「失敗」, `unknown` が「判定できない」. 理由の文はバッジの外に普通の文字で添える (下の「状態の印と色」) |
 | `Spinner` | `label?` (既定「読み込み中」) | `status`. 名前は `label` の文 | 回るアイコンは動きを減らす設定で止める |
 | `ErrorBox` | `error`, `children?`, `live?` (既定 true), `id?` | `live` なら `alert` (操作の結果のエラーだけ読み上げる. 画面を開いたときの読み込みのエラーは `live={false}`). `id` を渡すと欄の `aria-describedby` から結べる. 欄に結ぶときは `live={false}` にする (`alert` と欄の説明で二度読まれるため) | `Error` の文を出し, 文の改行はそのまま出す (複数のエラーを 1 行ずつ読めるように) |
 | `FieldError` | `id` (必須), `children` | `p`. 役割 (role) が無い. 欄に `aria-invalid` と `aria-describedby={describedBy(...)}` を付けて `id` で結ぶ (欄に focus したときに読まれる) | 欄の下に小さな `text-critical-text` の文で出す. 下の「エラーの出し方」 |
@@ -696,7 +697,11 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 | `Tabs` | `items` (`id`, `label`, `count?`), `value`, `onChange`, `idBase`, `label` | `tablist` (名前は `label`) と `tab`. 中身の要素に `common-utils` の `tabPanelProps(idBase, value)` を付けて `tabpanel` にし, 選んだタブを名前にする | 左右の矢印と Home, End で移る. 選んだタブだけを Tab の順に入れる |
 | `PageHeader` | `title`, `subtitle?`, `actions?`, `breadcrumb?` | 見出しは `h1` (1 つの画面に 1 つ). `breadcrumb` は名前「パンくず」の `nav` | 下の「見出し」 |
 | `Dialog` | `title`, `onClose`, `children`, `busy?` (既定 false), `initialFocus?` (開いたときに focus を置く要素の ref), `wide?` (既定 false) | ブラウザの `dialog` を `showModal` で開く. 名前は見出し (`h2`) の `title`. `wide` は横に長い表 (CSV の行を並べる「読み方を決める」など) を見せるときに枠を広げる | 下の「ダイアログ」 |
+| `ShortPath` | `path`, `keep?` (残す区切りの数. 既定 3) | 全体のパスを読み上げ用の見えない文字で持ち, 見える短い文字は `aria-hidden`. コピーのボタンの名前は「パスをコピーする」. コピーの結果は `status` で伝える | 下の「開発者向けの値」 |
+| `MoreMenu` | `actions` (`label`, `onSelect`, `danger?`, `disabled?` の並び), `label?` (既定「その他の操作」) | 「…」のボタン (`aria-haspopup="menu"`, `aria-expanded`. 名前は `label`) と `menu` の中の `menuitem` | 下の「「…」のメニュー」 |
 | `errorText` (`common-utils`) | `status`, `statusText`, `body` (応答の本文を JSON として読んだもの. 読めなければ undefined) | — | 下の「エラーの出し方」 |
+| `shortPath` (`common-utils`) | `path`, `keep?` (既定 3) | — | 区切り (`/` か `\`) が `keep` より多いパスを, 頭に `…` と区切りを付けた末尾の `keep` 個にする. 少なければそのまま返す |
+| `formatDateTime` (`common-utils`) | ISO 8601 の文か `Date` (無ければ null, undefined) | — | 手元の時刻の「2026-12-12 01:19」(分まで) にする. 無いか読めないときは「-」(決まり C) |
 | `describedBy` (`common-utils`) | 結ぶ要素の `id` の並び (出ていない要素は undefined, null, false, 空の文) | — | 空 (空白だけを含む) でない `id` を空白でつないで欄の `aria-describedby` の値にし, 1 つも無ければ undefined を返す (説明, 欄の下のエラー, `ErrorBox` を出ているものだけ結ぶため) |
 
 - 見た目は Tailwind の色の役割の名前 (`bg-surface`, `border-line`, `text-ink`, `text-critical-text` など) だけで決め, 色の値を部品に書かない. 色の値は ML-Studio の `index.css` (単独では各アプリの `index.css`) の変数がライトモードとダークモードごとに持ち, 段階に固有の CSS (R7) は色の変数が無い (ML-Studio のライトモードとダークモードの切り替え (R5) が全ての部品に同じに効くため). 色の値は GitHub の配色を参考にし, 文字の色は地の色に対して 4.5:1 以上にする. 役割は, 地 (`--bg`, `--surface`, `--surface-2`), 枠 (`--border`), 文字 (`--text`, `--text-2`, `--text-3`), 上部のバー (`--header-*`), 次にすることの帯 (`--next-*`), 主のボタン (`--primary-*`), 状態のラベル (`--label-<tone>-*`) など. 6 つの `index.css` の変数は同じ値にそろえる. `Card` は枠と角の丸みで区切り, 影を付けない. `secondary` のボタンの地は `--surface-2`
@@ -733,10 +738,51 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 - 画面の中の知らない経路は, 段階の名前の `PageHeader` (`h1`) を置き, `EmptyState` の「ページが見つかりません」(既定の `h2`) と段階の最初の画面へのリンクを出す
 - 段階の画面の全体を使う画面 (モデルの作成・選定の段階の編集の画面など) で `PageHeader` を置けないときも, 段階の名前の `h1` を 1 つ置く (狭い画面では見えなくしてよい). アプリの名前を `h1` にしない
 
+#### ボタンの強さ
+
+- 塗りの緑は, 次に押すボタンの 1 つだけに使う. `Button` の `primary` は 1 つの画面に 1 つだけ置く. どれを押せば先へ進むかを, 文字を読まずに分かるようにするため. 2 番目の操作は `secondary` (枠のボタン), 行の中の補助の操作は `ghost` (文字だけのボタン) にする
+- 緑の塗りの地は, ボタン以外に使わない. 済んだことは `Badge` の `done` (灰の地に緑のチェック) で見せ, 「済み」「答えた」「エラー 0 件」のような済んだ印を緑の地にしない (済んだものは, もう見なくてよい印なので目を引かない方が合うため. 緑の地が並ぶと, 次に押すボタンが埋もれるため). 良し悪しの「良い」だけは `VerdictBadge` の緑の地にする
+- 取り消せない操作 (消す, 上書きする) は `danger` (赤の文字のボタン) にし, `primary` にしない. たまにしか使わない操作は `MoreMenu` (「…」のメニュー) にまとめ, 取り消せない操作はメニューの中で赤の文字にする (取り消せない操作を, 見出しの横で一番目立つ所に置かないため)
+- ML-Mobile の docs/DESIGN.md の「ボタンの強さと上の帯」と同じ決まり. スマホの塗りのボタンは `primary`, 枠のボタンは `secondary`, 文字だけのボタンは `ghost`, 赤の枠のボタンは `danger` にあたる
+
+#### 状態の印と色
+
+- 画面の状態は, 印, 色, 文字の 3 つを組にして表す. 色だけ, 印だけでは伝えない (色が見分けにくい人と, 文字を読まずに一覧を眺める人の両方に伝えるため). 印は読み上げず (`aria-hidden`), 隣の文字で状態を伝える
+- 作業が済んだか (進み) と, 出た結果が使えるか (良し悪し) は別の形で見せる. 進みは `Badge`, 良し悪しは `VerdictBadge` にする. 推論の結果が失敗でも, 進みは「済み」になる. 同じ緑で見せると, 結論が当てにならないことに気付けないため
+- 状態は次の 5 つの意味に分ける. ML-Mobile の docs/DESIGN.md の「状態の印と色」と同じ分け方で, 状態の語は変えずに, 意味で見た目だけを決める
+
+| 意味 | 印 | 色 | `Badge` の `tone` | 状態の語 |
+| --- | --- | --- | --- | --- |
+| 済んだ, 良い | 丸のチェック | 緑 | `done` | 済み, 答えた, 完了. 良し悪しの「良い」 |
+| 動いている | 塗った丸 | 主色 | `running` | 実行中, 保存しています… |
+| 手を入れる, 注意 | 三角の ! | 黄 | `warn` | 古い, 未保存, 見直す. 良し悪しの「注意」 |
+| 止まっている, 悪い | 丸の x | 赤 | `fail` | 前提が不足, 失敗, 直す. 良し悪しの「失敗」 |
+| 関係しない, 分からない | 丸の横線 | 灰 | `todo` | 未着手, 不要, 判定できない |
+
+- 段階の 6 つの状態は, 済みが `done`, 実行中が `running`, 古いが `warn`, 前提が不足が `fail`, 未着手と不要が `todo` にあたる. 未着手は灰にする (新しい問題で全ての段階が黄になると, 手を入れる所が分からなくなるため). 未着手と不要は印と色が同じなので, 文字で見分ける
+- 進みの `done` は, 灰の地に緑のチェックと灰の文字にする. 良し悪しの「良い」は, 緑の地に緑のチェックと緑の文字にする. 印の形は同じで, 地の色と文字で分ける
+- 良し悪しのバッジは「何の: 語」の短い形にそろえる (「この結果: 失敗」「学習の評価: 注意」). 何の判定か (推論した結果か, 元の学習か) を「:」の前の文字で分かるようにするため. 理由の文 (「比べる相手と差があるとは言えません。」など) はバッジに入れず, バッジの外に普通の文字で添える (バッジを短く保ち, 色と印が文に埋もれないため). 同じ判定を, 画面によって長い文のバッジにしない
+- 色は `index.css` の状態のラベルの変数 (`--label-<tone>-*`) から取り, 色の値を増やさない (色が増えると意味の見分けがつかなくなるため). `done` の地と文字は `--surface-2` と `--text-2`, チェックの印だけが `--label-done-text`
+
+#### 開発者向けの値
+
+- 長いパス, 識別子, 秒まである時刻は, 判断の前に目に入らないように畳む (使う人が読みたいのは名前と結果で, 長い値が先に目に入ると, 読む順が崩れるため)
+- パスは `ShortPath` で, 末尾の 2〜3 区切りだけを出す (既定は 3. 「…/解約の引き止め/outputs/dataset」). 全体はホバー (`title`) とコピーのボタンで出す. 読み上げは全体を読む
+- 時刻は `formatDateTime` で「2026-12-12 01:19」の 1 つの形にそろえる (手元の時刻で分まで). 秒と時差の表記は画面に出さない. 幅の狭い ML-Mobile は「12/1 09:30」の短い形のままにする
+- 見出しには名前を出し, 識別子は見出しの下やパンくずの横に小さく添える
+
+#### 「…」のメニュー
+
+- 「消す」「名前を変える」など, たまにしか使わない操作は `MoreMenu` にまとめ, 見出しの右 (`Card` の `actions`, `PageHeader` の `actions`) に置く
+- 「…」のボタンを押すか, ボタンで下の矢印を押すと開き, 最初の選べる操作に focus を移す. 上下の矢印と Home, End で移り, 押せない操作 (`disabled`) は飛ばす. Enter かクリックで選ぶ
+- Esc と, メニューの外を押すと閉じる. Tab で離れても閉じる. 選ぶか Esc で閉じたときは「…」のボタンに focus を戻してから `onSelect` を呼ぶ (操作が `window.confirm` や `Dialog` を開いても, 閉じた後に「…」のボタンへ戻れるため)
+- 取り消せない操作は `danger` にして赤の文字にする. 確認は今までどおり `window.confirm` で聞く
+- メニューは「…」のボタンの下に右端をそろえて重ねる. 画面の左にはみ出すときは左端をそろえる (狭い画面で「…」が左に寄ったときに切れないため). portal には出さない (R9). 親の `overflow` で切れる所には置かない
+
 #### 色違いの枠
 
 - 色違いの枠は `Card` の `tone` で出し, 段階で自分の枠 (`section` に色の class を付けたものなど) を作らず, `className` で色と枠線を上書きしない (`className` の上書きは Tailwind の class の順や `!` に頼り, 正の枠の形が変わると段階ごとに見た目が崩れるため. 色の形を正に持てば, 5 つの段階で同じ役目の枠が同じ色になる)
-- `tone` の形は, 5 つのアプリで使っている色違いの枠の役目から, `default` の他に 3 つだけ持つ. 足りない形は ML-Studio の正に足す
+- `tone` の形は, 5 つのアプリで使っている色違いの枠の役目から, `default` の他に 4 つだけ持つ. 足りない形は ML-Studio の正に足す
 
 | `tone` | 見た目 | 使う所 |
 | --- | --- | --- |
@@ -744,13 +790,15 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 | `accent` | 薄い `border-accent/30` の枠 (見出しの区切り線も同じ色) と `bg-accent-soft` | 画面を止めずに先の段階の準備などを知らせる欄 (問題の設定の段階の, 学習・評価の段階で必要な機能の欄など) |
 | `warning` | `border-warning/60` の枠と `bg-surface` | 決めてほしいことなど, 注意を促す欄 (データの分析の段階の「決めてほしいこと」の欄) |
 | `highlight` | 太い `border-accent` の枠と `bg-surface` | 同じ形の欄の並びの中で 1 つを目立たせる欄 (学習・評価の段階のガードレール指標の評価の欄, データの分析の段階の問題の欄など). 色だけで違いを表さず, 文やバッジと併せて使う (色を見分けにくい人と読み上げにも違いが伝わるため) |
+| `danger` | 太い `border-critical` の枠と `bg-surface` | 当てにならない結果など, 悪い状態を見せる欄 (推論の結果が失敗のときの結論の欄など). 見出しを「この結論は当てにできません」のような文にし, `VerdictBadge` の `bad` と併せて使う (色だけで違いを表さないため) |
 
 #### 確認の方法
 
 - ML-Studio の CI の `docs` のジョブで `scripts/check_parts.py` が, 各アプリの `frontend/src/components/` のコピーを `parts/` の正と SHA-256 で比べ, アプリとファイルごとに合う, 違う (差の行の数), 無いを出す. 既定は差を出すだけで 0 で終わり, `--strict` のときだけ差で 1 で終わる. ML-Studio の CI は `--strict` で動かす (5 つのアプリのコピーが正と合っているので, 正を直したのにコピーを上げ忘れたアプリを ML-Studio の submodule に載せないため. 正を直すときは, 各アプリがコピーを上げた後に ML-Studio の submodule と正を 1 つの PR で上げる). 知らない引数と正のファイルが無いときは 2 で止まる
 - 同じ `scripts/check_parts.py` が, 画面で使わない語の表の正 `parts/screen-words.json` と, 各アプリの `backend/tests/screen_words.json` と `frontend/src/screenWords.json` のコピーも SHA-256 で比べる. ライブラリは ML-Studio の submodule に無いので, `--libraries DIR` を渡したときだけ `DIR/<ライブラリ>/tests/screen_words.json` を比べる. コピーが正と違えば部品と同じく差に数える. コピーが無いときは「まだコピーしていません」と出すだけで, `--strict` でも差に数えない (取り込んだ submodule のバージョンが, まだコピーを持たないことがあるため)
 - ファイルのコピーを比べる形にし, 書き出しの名前と props の型を比べる形にしない (名前と型が合っても class や役割や動きが違えば見た目と動きがそろわず, それを比べるには部品の中身を比べるしかないため. 5 つのアプリは同じ Prettier の設定と同じ依存 (clsx, lucide-react, react) があるので, 1 字も違わないコピーを置ける. コピーは 1 つのパッケージに移すときもそのまま使える)
-- 正は ML-Studio の画面のビルドに入れない (ML-Studio は clsx を依存に持たず, 正を使うのは各アプリのため). ML-Studio の CI の `frontend` のジョブで `scripts/lint_parts.sh` が, 正を ML-Pathfinder の画面の `src` の下の一時の保存場所にコピーし, そのアプリの `node_modules` と設定で型の検査 (tsc), oxlint (警告もエラー), Prettier にかけて, 終わったら消す (コピーしたアプリで初めてエラーが見つかると, 5 つのアプリに同じ直しが必要なため)
+- 正は ML-Studio の画面のビルドに入れない (ML-Studio は clsx を依存に持たず, 正を使うのは各アプリのため). ML-Studio の CI の `frontend` のジョブで `scripts/lint_parts.sh` が, 正を ML-Pathfinder の画面の `src` の下の一時の保存場所にコピーし, そのアプリの `node_modules` と設定で型の検査 (tsc), oxlint (警告もエラー), Prettier, 正の画面のテスト (vitest) にかけて, 終わったら消す (コピーしたアプリで初めてエラーが見つかると, 5 つのアプリに同じ直しが必要なため)
+- 正の画面のテストは `parts/common.test.tsx` に置き, 各アプリにはコピーしない (`scripts/check_parts.py` が比べるのは `common.tsx` と `common-utils.ts` だけ). 少なくとも次を確かめる. `Badge` の `done` が灰の地に緑のチェックであること, 5 つの意味で印の形が違うこと, `VerdictBadge` の「何の: 語」の文字と判定ごとの色と印, `Card` の `danger` の枠, `MoreMenu` の開閉と矢印の移り方と focus の戻し方, `ShortPath` の短い文字とコピー, `shortPath` と `formatDateTime` の形
 
 ### 利用者に出る文の決まり
 
