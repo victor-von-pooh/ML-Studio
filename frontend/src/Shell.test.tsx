@@ -1110,6 +1110,47 @@ describe('ML-Studio の画面', () => {
         expect(screen.queryByText(/この画面で/)).toBeNull()
       })
 
+      it('スマホの幅では本文を「詳しく」で開き, 閉じている間も読み上げでは読む', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({ problem: ['done', ''], data: ['done', ''], train: ['blocked', ''] })
+        progress.replies['model'] = {
+          status: 200,
+          body: {
+            state: 'none',
+            summary: '',
+            back: null,
+            next: { label: '入力と出力を作る', detail: '作った後に保存します', path: null },
+          },
+        }
+        mockProblems(projects)
+        window.history.replaceState(null, '', '/data?project=111111111111')
+        await renderShell()
+        await screen.findByRole('region', { name: '次にすること' })
+        const more = await within(bar()).findByRole('button', { name: '詳しく' })
+        expect(more).toHaveAttribute('aria-expanded', 'false')
+        expect(more).toHaveAttribute('aria-controls', 'next-step-detail')
+        // 題があるときは, 閉じている間の本文を見えない文字にする (読み上げでは読む)
+        const detail = screen.getByTestId('next-step-detail')
+        expect(detail).toHaveClass('max-sm:sr-only')
+        expect(screen.getByTestId('next-step-there')).toHaveClass('max-sm:line-clamp-1')
+        fireEvent.click(more)
+        expect(within(bar()).getByRole('button', { name: '閉じる' })).toHaveAttribute(
+          'aria-expanded',
+          'true',
+        )
+        expect(detail).not.toHaveClass('max-sm:sr-only')
+        expect(screen.getByTestId('next-step-there')).not.toHaveClass('max-sm:line-clamp-1')
+      })
+
+      it('スマホの幅の段階の並びは短い名前を見せ, 読み上げの名前は元の名前のまま', async () => {
+        mockProblems([])
+        await renderShell()
+        const nav = screen.getByRole('navigation', { name: '段階' })
+        const model = within(nav).getByRole('link', { name: 'モデルの作成・選定' })
+        expect(within(model).getByText('モデル')).toHaveAttribute('aria-hidden', 'true')
+        expect(within(model).getByText('モデルの作成・選定')).toHaveClass('max-sm:sr-only')
+      })
+
       it('別の段階の next は, どの段階でするかを理由の前に出す', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({ problem: ['done', ''], data: ['done', ''], train: ['blocked', ''] })

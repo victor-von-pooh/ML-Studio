@@ -1,4 +1,4 @@
-import { BookOpen, LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
+import { BookOpen, ClipboardList, LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
@@ -137,11 +137,14 @@ function ProjectSelect({
   items,
   error,
   project,
+  parted,
   onSelect,
 }: {
   items: ProjectItem[]
   error: string | null
   project: string | null
+  /** 段の欄も並べるか (スマホの幅では 2 つの欄をバーの 2 行目に置く) */
+  parted: boolean
   onSelect: (project: string | null) => void
 }) {
   // 一覧に無い選び (消されたか, 一覧を読む前か, 読めなかった) も欄に出す
@@ -150,8 +153,13 @@ function ProjectSelect({
   const change = (event: ChangeEvent<HTMLSelectElement>) =>
     onSelect(event.target.value === NONE ? null : event.target.value)
   return (
-    // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す)
-    <div className="flex min-w-0 items-center gap-2 xl:min-w-32">
+    // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す).
+    // スマホの幅では 1 行目の残りの幅を使う (basis-0 にして, 中身が長くても欄を次の行へ送らない. 名前の頭を
+    // 読める幅 (min-w-32) は残す). 段の欄があるときは, 2 つの欄を右端のボタンの後ろに回してバーの 2 行目に
+    // 並べる (1 行目で幅を分け合うと, どちらの名前も読めないため)
+    <div
+      className={`flex min-w-0 items-center gap-2 max-sm:min-w-32 max-sm:grow max-sm:gap-1.5 xl:min-w-32 ${parted ? 'max-sm:order-1 max-sm:basis-[55%]' : 'max-sm:basis-0'}`}
+    >
       <label htmlFor="studio-project" className={`shrink-0 text-sm ${BAR.muted}`}>
         問題
       </label>
@@ -160,7 +168,7 @@ function ProjectSelect({
         value={project ?? NONE}
         onChange={change}
         aria-describedby={error ? 'studio-project-error' : undefined}
-        className={`h-8 max-w-56 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white dark:bg-[#151b23] ${BAR.focus}`}
+        className={`h-8 max-w-56 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
       >
         <option value={NONE}>-</option>
         {items.map((item) => (
@@ -190,7 +198,8 @@ function PartSelect({
   onSelect: (part: string) => void
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 xl:min-w-30">
+    // スマホの幅では問題の欄と並べてバーの 2 行目に置く
+    <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 xl:min-w-30">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
         段
       </label>
@@ -198,7 +207,7 @@ function PartSelect({
         id="studio-part"
         value={part}
         onChange={(event) => onSelect(event.target.value)}
-        className={`h-8 max-w-40 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white dark:bg-[#151b23] ${BAR.focus}`}
+        className={`h-8 max-w-40 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
       >
         {parts.map((name, index) => (
           <option key={name} value={name}>
@@ -258,11 +267,12 @@ function StageNav({
   return (
     <nav
       aria-label="段階"
-      className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:w-auto xl:min-w-max xl:flex-1"
+      className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 max-sm:gap-y-0.5 xl:order-none xl:w-auto xl:min-w-max xl:flex-1"
     >
-      {/* 狭い画面ではバーの 2 行目で折り返して, 5 つの段階を全て見せる. 広い画面では 1 行に並べ,
-          入りきらない分は問題と段の欄を詰める */}
-      <ol className="flex flex-wrap items-center gap-1.5 text-[13px] xl:flex-nowrap xl:gap-1">
+      {/* 狭い画面ではバーの 2 行目で折り返して, 5 つの段階を全て見せる. スマホの幅では短い名前で 1 行に
+          収め, 入りきらないときだけ横にスクロールする. 広い画面では 1 行に並べ, 入りきらない分は問題と段の
+          欄を詰める */}
+      <ol className="flex flex-wrap items-center gap-1.5 text-[13px] max-sm:w-full max-sm:flex-nowrap max-sm:gap-0.5 max-sm:overflow-x-auto xl:flex-nowrap xl:gap-1">
         {STAGES.map((item) => {
           const mark = progress[item.key]
           const isNext = item.key === next
@@ -300,10 +310,14 @@ function StageNav({
                 data-waiting={waiting ? 'true' : undefined}
                 data-after-stale={dimDone ? 'true' : undefined}
                 data-next={isNext ? 'true' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 max-sm:gap-1 max-sm:px-2 max-sm:focus-visible:outline-offset-[-2px] xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
                 <StageDot stage={item.key} state={shown ?? 'none'} dim={dimDone} />
-                {item.label}
+                {/* スマホの幅では短い名前を見せる (読み上げの名前は元の名前のまま) */}
+                <span className="max-sm:sr-only">{item.label}</span>
+                <span aria-hidden className="whitespace-nowrap sm:hidden">
+                  {item.short}
+                </span>
                 {/* 今の段階は状態の文字も見える形で小さく出す (読み上げは下の見えない文字で読む) */}
                 {isCurrent && shown && (
                   <span
@@ -338,7 +352,7 @@ function StageNav({
         <p
           id="stage-after-stale-note"
           data-testid="stage-after-stale-note"
-          className={`flex w-0 min-w-full basis-full items-center gap-1.5 px-1 text-[12px] ${BAR.muted}`}
+          className={`flex w-0 min-w-full basis-full items-center gap-1.5 px-1 text-[12px] max-sm:text-[11px] max-sm:leading-4 ${BAR.muted}`}
         >
           <StageDot stage="model" state="done" dim testId="stage-after-stale-legend" />
           <span>{AFTER_STALE_NOTE}</span>
@@ -386,16 +400,40 @@ function NextStepBar({
     if (target === null) return
     plainClick(event, () => onGo(target, path, shownPart))
   }
+  // スマホの幅では題 (題が無ければ本文) を 1 行に切り詰め, 本文は「詳しく」で開く (上の帯を低く保つため).
+  // 640px 以上ではいつも全て出す
+  const [open, setOpen] = useState(false)
+  const shownHere = target !== null && here && !step.opens
+  const shownThere = target !== null && (target !== stage || !samePart) && !step.opens
+  const titled = shownHere || shownThere
+  const clamp = open ? '' : 'max-sm:line-clamp-1'
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
-      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 max-sm:gap-y-1 max-sm:py-2 sm:px-6">
         <span id="next-step-name" className={`shrink-0 text-[13px] font-bold ${BAR.nextLabel}`}>
           次にすること
         </span>
+        {/* スマホの幅では段の名前を「次にすること」の横に出す (読み上げは下の段落で読む) */}
+        {shownPart !== null && (
+          <span aria-hidden className="min-w-0 truncate text-[13px] text-ink-2 sm:hidden">
+            {`「${shownPart}」の段`}
+          </span>
+        )}
+        {/* 開いていない間も本文は読み上げでは読むので, ボタンは見た目の開閉だけを伝える */}
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls="next-step-detail"
+          data-testid="next-step-more"
+          className={`ml-auto shrink-0 rounded-md px-1.5 text-[13px] underline sm:hidden ${BAR.nextLabel} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+        >
+          {open ? '閉じる' : '詳しく'}
+        </button>
         <div className="min-w-0 flex-[1_1_320px]">
           {/* 段の段階なら, 段の名前を文の上に小さく出す (問題のページと同じ. 推論の段階は段を持たない) */}
           {shownPart !== null && (
-            <p data-testid="next-step-part" className="text-[13px] text-ink-2">
+            <p data-testid="next-step-part" className="text-[13px] text-ink-2 max-sm:sr-only">
               {`「${shownPart}」の段`}
             </p>
           )}
@@ -403,20 +441,30 @@ function NextStepBar({
             (同じ行に並べると, 題の終わりと本文の頭が 1 文につながって読めるため) */}
           {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
             (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
-          {target !== null && here && !step.opens && (
-            <p data-testid="next-step-here" className="text-base font-bold">
+          {shownHere && (
+            <p
+              data-testid="next-step-here"
+              className={`text-base font-bold max-sm:text-sm ${clamp}`}
+            >
               この画面で、{step.label}
             </p>
           )}
           {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
             (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない).
             別の段の同じ段階も, 行き先の画面の操作なので同じに出す */}
-          {target !== null && (target !== stage || !samePart) && !step.opens && (
-            <p data-testid="next-step-there" className="text-base font-bold">
+          {shownThere && (
+            <p
+              data-testid="next-step-there"
+              className={`text-base font-bold max-sm:text-sm ${clamp}`}
+            >
               {labelOf(target)}の段階で、{step.label}
             </p>
           )}
-          <p data-testid="next-step-detail" className="text-base font-medium">
+          <p
+            id="next-step-detail"
+            data-testid="next-step-detail"
+            className={`text-base font-medium max-sm:text-sm ${open ? '' : titled ? 'max-sm:sr-only' : 'max-sm:line-clamp-1'}`}
+          >
             {step.detail}
           </p>
         </div>
@@ -425,7 +473,7 @@ function NextStepBar({
             href={stagePathUrl(target, path, project)}
             onClick={click}
             aria-label={stepButtonName(step)}
-            className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+            className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 max-sm:px-3 max-sm:py-1.5 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
           >
             {step.label}
           </a>
@@ -740,14 +788,14 @@ export function Shell() {
             : '段階の画面へ移る'}
       </a>
       <header
-        className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
+        className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:py-2 sm:px-6 xl:flex-nowrap xl:gap-x-2.5 ${BAR.header}`}
       >
         {/* アプリの名前はホームへのリンク (どの画面からも問題の一覧に戻れるようにするため) */}
         <a
           href={HOME_PATH}
           onClick={(event) => plainClick(event, () => goHome())}
           aria-current={location.home ? 'page' : undefined}
-          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline ${BAR.focus}`}
+          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline max-sm:text-base ${BAR.focus}`}
         >
           ML-Studio
         </a>
@@ -755,6 +803,7 @@ export function Shell() {
           items={projects.items}
           error={projects.error}
           project={project}
+          parted={project !== null && part !== null}
           onSelect={selectProject}
         />
         {project !== null && part !== null && (
@@ -774,9 +823,12 @@ export function Shell() {
             href={overviewUrl(project)}
             onClick={(event) => plainClick(event, () => openOverview())}
             aria-current={location.overview ? 'page' : undefined}
-            className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
+            title="問題のページ"
+            className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] max-sm:flex max-sm:h-8 max-sm:items-center max-sm:px-1.5 ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
           >
-            問題のページ
+            {/* スマホの幅では絵だけにして, 1 行目に問題の欄の幅を残す (名前は読み上げとホバーで出す) */}
+            <ClipboardList size={18} aria-hidden className="sm:hidden" />
+            <span className="max-sm:sr-only">問題のページ</span>
           </a>
         )}
         {/* ホームでは段階の並びを出さない (段階は問題を開いてから進むため) */}
@@ -792,7 +844,7 @@ export function Shell() {
           />
         )}
         {/* 右にスマホのボタンとライトモードとダークモードの切り替え (段階の並びが折り返しても右上に残す) */}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
           <button
             type="button"
             ref={tutorialButton}
@@ -800,7 +852,7 @@ export function Shell() {
             aria-expanded={tutorialShown}
             aria-controls={tutorialShown ? 'tutorial-panel' : undefined}
             title="チュートリアル"
-            className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
+            className={`flex h-8 items-center gap-1.5 rounded-md border border-[#59636e] px-3 text-[13px] max-sm:px-2 text-[var(--header-text,#ffffff)] dark:border-[#3d444d] dark:text-[var(--header-text,#f0f6fc)] ${BAR.hover} ${BAR.focus} ${tutorialShown ? BAR.active : ''}`}
           >
             <BookOpen size={16} aria-hidden />
             {/* 1400px より狭い画面では絵だけにして, 段階の並びを 1 行に収める */}
