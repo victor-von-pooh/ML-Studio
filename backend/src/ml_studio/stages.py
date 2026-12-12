@@ -54,7 +54,8 @@ STAGE_NAMES = {
 # 段階の API の 1 回の呼び出しに許す秒数
 STAGE_TIMEOUT = 10.0
 
-# 起動してから一度も終わっていない経路の呼び出しで, 1 回の上限に掛ける数
+# 起動してから一度も呼び終えていないエンドポイントの呼び出しで, 1 回の上限に
+# 掛ける数
 # (段階の最初の呼び出しは torch や ML-Found を読み込むので遅いため)
 FIRST_CALL_FACTOR = 2.0
 
@@ -150,8 +151,8 @@ class StageClient:
         # (イベントループの時刻. どちらも None なら置かない)
         self.limit = limit
         self.deadline = deadline
-        # 一度終わった経路 (段階, メソッド, ALLOWED_CALLS の番号). 要求ごとの
-        # 物とも共有する
+        # 一度呼び終えたエンドポイント (段階, メソッド, ALLOWED_CALLS の番号).
+        # for_request で作る物とも共有する
         self.finished = finished if finished is not None else set()
 
     def for_request(self, seconds: float) -> "StageClient":
@@ -160,7 +161,7 @@ class StageClient:
 
         段階の呼び出しは全て 1 つの Semaphore (MAX_CONCURRENT) を通り,
         期限を過ぎた呼び出しは段階を呼ばずに StageError にする. 1 回の
-        呼び出しの秒数も期限までの残りに縮める. 一度終わった経路の記録は
+        呼び出しの秒数も期限までの残りに縮める. 一度呼び終えたエンドポイントの記録は
         元の物と共有する
 
         Parameters
@@ -275,7 +276,7 @@ class StageClient:
         payload: Optional[dict[str, Any]] = None
             送る JSON
         timeout: Optional[float] = None
-            秒数の上限, None の場合は既定 (一度も終わっていない経路は
+            秒数の上限, None の場合は既定 (一度も呼び終えていないエンドポイントは
             既定の FIRST_CALL_FACTOR 倍)
 
         Returns
@@ -303,8 +304,8 @@ class StageClient:
             raise AssertionError(
                 f"呼べない段階の経路です: {method} {stage} {path}"
             )
-        # 起動してから一度も終わっていない経路は, 既定の上限を延ばす
-        # (段階の最初の呼び出しはライブラリを読み込むので遅いため)
+        # 起動してから一度も呼び終えていないエンドポイントは, 既定の上限を
+        # 延ばす (段階の最初の呼び出しはライブラリを読み込むので遅いため)
         route = (stage, method, index)
         started = False
         transport = httpx.ASGITransport(app=self.apis[stage])
@@ -335,8 +336,9 @@ class StageClient:
             LOGGER.warning(
                 "段階 %s の API を呼べません: %s", stage, type(error).__name__
             )
-            # 呼んだ後の失敗と時間切れも終わった経路にする (止まった段階で
-            # 毎回長く待たせないため. 期限を過ぎて呼ばなかった物は含めない)
+            # 呼んだ後の失敗と時間切れも終わったエンドポイントにする
+            # (止まった段階で毎回長く待たせないため)
+            # 期限を過ぎて呼ばなかった物は含めない
             if started:
                 self.finished.add(route)
             raise StageError(stage) from error

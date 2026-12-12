@@ -23,6 +23,8 @@ from ml_studio.stages import (
     ALLOWED_CALLS,
     MAX_CONCURRENT,
     STAGE_NAMES,
+    StageClient,
+    StageError,
     is_run_name,
     run_api_path,
 )
@@ -83,7 +85,7 @@ class Counter:
 
 
 class FirstSlow:
-    """段階の API の前に置き, 進みの経路の最初の呼び出しだけを遅らせる ASGI"""
+    """`/progress` の最初の呼び出し (always なら毎回) を遅らせる ASGI"""
 
     def __init__(self, app: ASGIApp, seconds: float, always: bool = False):
         # 段階の API と, 遅らせる秒数と, 2 回目からも遅らせるか
@@ -96,7 +98,7 @@ class FirstSlow:
         self, scope: Scope, receive: Receive, send: Send
     ) -> None:
         """
-        進みの経路なら, 最初の 1 回 (always なら毎回) だけ待ってから段階の
+        /progress なら, 最初の 1 回 (always なら毎回) だけ待ってから段階の
         API に渡す関数
 
         Parameters
@@ -818,7 +820,7 @@ def test_slow_stage() -> None:
 
 def test_first_call_waits_longer() -> None:
     """
-    起動してから一度も終わっていない経路は 1 回の上限の 2 倍まで待ち,
+    起動してから一度も呼び終えていないエンドポイントは 1 回の上限の 2 倍まで待ち,
     一度終わった後は元の上限に戻ることを確かめる関数
 
     Parameters
@@ -854,7 +856,7 @@ def test_first_call_waits_longer() -> None:
     assert progress["model"] is None
     assert second < 0.8
 
-    # 同じ経路の最初の呼び出しが終わる前に始めた呼び出し (段ごとの進み)
+    # 同じエンドポイントの最初の呼び出しが終わる前に始めた呼び出し (段ごとの進み)
     # も, 2 倍まで待つ
     state = chained_state()
     apis = dict(fake_stages(state))
@@ -866,6 +868,75 @@ def test_first_call_waits_longer() -> None:
     assert [
         entry["progress"]["model"]["state"] for entry in page["part_progress"]
     ] == ["done", "blocked"]
+
+
+def test_first_call_marks() -> None:
+    """
+    期限を過ぎて段階を呼ばなかった物は呼び終えたことにせず, 上限を渡して
+    呼ぶ物 (推論, やり直し, 中断) は最初でも延ばさないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = studio_state()
+    apis: dict[str, ASGIApp] = dict(fake_stages(state))
+    slow = FirstSlow(apis["model"], 0.6)
+    apis["model"] = slow
+
+    async def run() -> None:
+        # 期限を過ぎた呼び出しは段階を呼ばず, 呼び終えたことにしない
+        client = StageClient(apis, 0.4)
+        late = client.for_request(0.0)
+        with pytest.raises(StageError):
+            await late.get("model", "/progress", {"problem": PROBLEM})
+        assert client.finished == set()
+        assert slow.called == 0
+
+        # その後の最初の呼び出しは 2 倍 (0.8 秒) まで待って読める
+        body = await client.get("model", "/progress", {"problem": PROBLEM})
+        assert body["state"] == "done"
+        assert client.finished == {("model", "GET", 1)}
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/bundles/b-1/predict", "/jobs/job-a/rerun", "/jobs/job-a/stop"],
+)
+def test_first_call_keeps_given_timeout(path: str) -> None:
+    """
+    呼ぶ所で上限を決めて呼ぶ物は, 最初の呼び出しでも上限を延ばさないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    path: str
+        推論, やり直し, 中断の段階の経路
+
+    Returns
+    ----------
+    None
+    """
+
+    async def slow(scope: Scope, receive: Receive, send: Send) -> None:
+        await asyncio.sleep(5)
+
+    stage = "infer" if path.startswith("/bundles") else "train"
+
+    async def run() -> float:
+        client = StageClient({stage: slow}, 10.0)
+        started = time.monotonic()
+        with pytest.raises(StageError):
+            await client.post(stage, path, {}, timeout=0.3)
+        return time.monotonic() - started
+
+    assert asyncio.run(run()) < 0.6
 
 
 @pytest.mark.parametrize("path", ["/problems", f"/problems/{PROBLEM}"])
