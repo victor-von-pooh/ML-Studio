@@ -82,6 +82,43 @@ class Counter:
             self.counts["now"] -= 1
 
 
+class FirstSlow:
+    """段階の API の前に置き, 進みの経路の最初の呼び出しだけを遅らせる ASGI"""
+
+    def __init__(self, app: ASGIApp, seconds: float, always: bool = False):
+        # 段階の API と, 遅らせる秒数と, 2 回目からも遅らせるか
+        self.app = app
+        self.seconds = seconds
+        self.always = always
+        self.called = 0
+
+    async def __call__(
+        self, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """
+        進みの経路なら, 最初の 1 回 (always なら毎回) だけ待ってから段階の
+        API に渡す関数
+
+        Parameters
+        ----------
+        scope: Scope
+            ASGI の scope
+        receive: Receive
+            受け取り
+        send: Send
+            送り
+
+        Returns
+        ----------
+        None
+        """
+        if scope["type"] == "http" and scope["path"] == "/progress":
+            self.called += 1
+            if self.always or self.called == 1:
+                await asyncio.sleep(self.seconds)
+        await self.app(scope, receive, send)
+
+
 class Studio:
     """ホームと問題のページの API の TestClient と, 段階の API の呼ばれた記録"""
 
@@ -777,6 +814,58 @@ def test_slow_stage() -> None:
     assert page["experiments"] is None
     assert page["progress"]["data"]["state"] == "done"
     assert page["results"]["items"]
+
+
+def test_first_call_waits_longer() -> None:
+    """
+    起動してから一度も終わっていない経路は 1 回の上限の 2 倍まで待ち,
+    一度終わった後は元の上限に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 最初の進みだけ上限 (0.4 秒) を超える段階は, 1 回目から読める
+    state = studio_state()
+    apis: dict[str, ASGIApp] = dict(fake_stages(state))
+    apis["model"] = FirstSlow(apis["model"], 0.6)
+    client = TestClient(create_studio_api(apis, 0.4, 20.0))
+    progress = client.get(f"/problems/{PROBLEM}").json()["progress"]
+    assert progress["model"]["state"] == "done"
+
+    # 毎回上限を超える段階は, 1 回目は 2 倍 (0.8 秒) で, 2 回目は元の上限
+    # (0.4 秒) で切れる
+    state = studio_state()
+    apis = dict(fake_stages(state))
+    apis["model"] = FirstSlow(apis["model"], 5.0, always=True)
+    client = TestClient(create_studio_api(apis, 0.4, 20.0))
+    started = time.monotonic()
+    progress = client.get(f"/problems/{PROBLEM}").json()["progress"]
+    first = time.monotonic() - started
+    assert progress["model"] is None
+    assert 0.8 <= first < 3
+    started = time.monotonic()
+    progress = client.get(f"/problems/{PROBLEM}").json()["progress"]
+    second = time.monotonic() - started
+    assert progress["model"] is None
+    assert second < 0.8
+
+    # 同じ経路の最初の呼び出しが終わる前に始めた呼び出し (段ごとの進み)
+    # も, 2 倍まで待つ
+    state = chained_state()
+    apis = dict(fake_stages(state))
+    slow = FirstSlow(apis["model"], 0.6, always=True)
+    apis["model"] = slow
+    client = TestClient(create_studio_api(apis, 0.4, 20.0))
+    page = client.get(f"/problems/{PROBLEM}").json()
+    assert slow.called == 2
+    assert [
+        entry["progress"]["model"]["state"] for entry in page["part_progress"]
+    ] == ["done", "blocked"]
 
 
 @pytest.mark.parametrize("path", ["/problems", f"/problems/{PROBLEM}"])
