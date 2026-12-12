@@ -43,7 +43,7 @@ describe('nextRequiredStage', () => {
     expect(nextRequiredStage(map([null, null, null, null, null]), 'data')).toBe('model')
   })
 
-  it('済みの段階を飛ばし, まだ済んでいない最初の段階を選ぶ', () => {
+  it('済みの段階を飛ばして次を選ぶ', () => {
     // 書き出し直した後でモデルの定義がそのまま使えるときは学習・評価へ
     expect(nextRequiredStage(map(['done', 'done', 'done', 'stale', 'stale']), 'data')).toBe('train')
     expect(nextRequiredStage(map(['done', 'done', 'done', 'running', 'none']), 'data')).toBe(
@@ -52,14 +52,14 @@ describe('nextRequiredStage', () => {
     expect(nextRequiredStage(map(['done', 'done', 'skip', 'done', 'stale']), 'data')).toBe('infer')
   })
 
-  it('前提が不足の段階は, 戻る段階が今より後ろならバーと同じく戻る段階を選ぶ', () => {
+  it('前提が不足の段階の戻る段階が今より後ろなら, バーと同じく戻る段階を選ぶ', () => {
     const progress = map(['done', 'done', 'done', 'blocked', 'none'])
     progress.train = { ...progress.train!, back: 'model' }
     expect(nextRequiredStage(progress, 'data')).toBe('model')
     expect(nextStepOf(progress)?.stage).toBe('model')
   })
 
-  it('前提が不足の段階は, 戻る段階が今の段階か前ならその段階のまま', () => {
+  it('前提が不足の段階の戻る段階が今の段階か前なら, 前提が不足の段階のまま', () => {
     const own = map(['done', 'done', 'done', 'blocked', 'none'])
     own.train = { ...own.train!, back: 'data' }
     expect(nextRequiredStage(own, 'data')).toBe('train')
