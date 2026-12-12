@@ -76,6 +76,21 @@ export async function openSample(
     )
     expect(attached.ok(), `問題 ${example} にデータを入れられませんでした`).toBe(true)
   }
+  // テスト用の問題は流れで問う任意の問い (当たりのクラスなど) に答えていないことがある. 残っていると
+  // 次にすることがその問いを指し, 書き出しへ進まない. ここでは「答えない」を記録して先へ進める
+  // (流れで問う問いの動きは ML-Pathfinder の e2e で確かめる)
+  const view = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
+  expect(view.ok(), `問題 ${example} を読めませんでした`).toBe(true)
+  const { questions } = (await view.json()) as {
+    questions: { id: string; ask: boolean; applies: boolean; answered: boolean }[]
+  }
+  for (const question of questions.filter((q) => q.ask && q.applies && !q.answered)) {
+    const declined = await page.request.post(
+      `/api/problem/problems/${encodeURIComponent(id)}/declined`,
+      { data: { id: question.id } },
+    )
+    expect(declined.ok(), `問い ${question.id} に「答えない」を記録できませんでした`).toBe(true)
+  }
   await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
   await expect(page.getByRole('heading', { name: example })).toBeVisible(STAGE_SHOWN)
   return id
