@@ -211,6 +211,20 @@ export function Badge({
   )
 }
 
+/**
+ * 文字を出さずに済んだことだけを見せる印 (答えた問いや節など, 済みが多く並ぶ所).
+ * 見た目は「済み」のバッジと同じ灰の地に緑のチェックで, label は読み上げだけに使う
+ * (「回答済み」など)
+ */
+export function DoneMark({ label }: { label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-surface-2 p-0.5">
+      <CircleCheck data-mark="done" className="size-3.5 text-label-done-text" aria-hidden />
+      <span className="sr-only">{label}</span>
+    </span>
+  )
+}
+
 /** 良し悪しの判定. good は良い, caution は注意, bad は失敗, unknown は判定できない */
 export type VerdictLevel = 'good' | 'caution' | 'bad' | 'unknown'
 

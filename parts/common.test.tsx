@@ -5,7 +5,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { Badge, Card, MoreMenu, ShortPath, VerdictBadge, type MenuAction } from './common'
+import { Badge, Card, DoneMark, MoreMenu, ShortPath, VerdictBadge, type MenuAction } from './common'
 import { formatDateTime, shortPath } from './common-utils'
 
 // テストの中で差し替える navigator.clipboard と document.execCommand の元の形
@@ -57,6 +57,16 @@ test('「済み」のバッジは灰の地に緑のチェックで, 塗りの緑
   expect(mark).toHaveAttribute('aria-hidden', 'true')
   // 読み上げと文字で探すときは状態の語だけ
   expect(badge).toHaveTextContent(/^済み$/)
+})
+
+test('済んだ印は「済み」のバッジと同じ灰の地に緑のチェックで, 名前は読み上げだけに出す', () => {
+  render(<DoneMark label="回答済み" />)
+  const label = screen.getByText('回答済み')
+  expect(label).toHaveClass('sr-only')
+  const mark = label.parentElement
+  expect(mark).toHaveClass('bg-surface-2')
+  expect(mark).not.toHaveClass('bg-label-done-bg')
+  expect(mark?.querySelector('[data-mark]')).toHaveAttribute('data-mark', 'done')
 })
 
 test('進みのバッジは意味ごとに印が違う', () => {
