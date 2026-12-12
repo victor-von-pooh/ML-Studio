@@ -429,14 +429,22 @@ export function isInferWaiting(view: Overview): boolean {
 }
 
 /**
- * 推論の段階が, 古い段階より後ろにある済みか (段階の並びと同じく薄く出す). 推論はどの段の
- * 学習からも作るので, 推論が済みで, どこかの段に古い段階があれば真. 段に分けない問題は
- * 進みの並びのまま `isAfterStale` で見る
+ * 古い段階より後ろの済みの段階として薄く出すか (docs/DESIGN.md 9 の節の R13). 段階の並びと
+ * 問題のページの進み具合は, この関数だけで決める
+ *
+ * 5 つの段階の進捗で, 前に古い段階がある済みの段階なら真 (`isAfterStale`). 段に分けた問題の
+ * 推論の段階は, どの段に古い段階があっても真 (推論はどの段の学習からも作るため)
+ *
+ * @param progress - 5 つの段階の進捗 (段階の並びは開いている段, 問題のページは段のカードの段.
+ *   段ごとの 4 つの段階は推論の段階を null にして渡す)
+ * @param key - 見る段階
+ * @param view - 問題のページの値 (まだ読めていなければ null. 段に分けた問題の推論の段階だけが読む)
+ * @returns 薄く出すなら真
  */
-export function isInferAfterStale(view: Overview): boolean {
-  const progress = view.progress
-  if (progress === null || progress.infer?.state !== 'done') return false
-  if (isAfterStale(progress, 'infer')) return true
+export function isDimmedDone(progress: ProgressMap, key: StageKey, view: Overview | null): boolean {
+  if (isAfterStale(progress, key)) return true
+  if (key !== 'infer' || progress.infer?.state !== 'done') return false
+  if (view === null || view.parts.length <= 1) return false
   return view.partProgress.some((row) =>
     PART_STAGES.some((stage) => row.progress[stage]?.state === 'stale'),
   )

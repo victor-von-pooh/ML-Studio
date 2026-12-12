@@ -1,5 +1,5 @@
 import { ChevronRight, LoaderCircle, TriangleAlert } from 'lucide-react'
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 
 import { plainClick } from './lib/click'
@@ -7,7 +7,7 @@ import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
   formatTime,
-  isInferAfterStale,
+  isDimmedDone,
   isInferWaiting,
   isPartDone,
   isPartUnstarted,
@@ -32,7 +32,6 @@ import {
   AFTER_STALE_LABEL,
   AFTER_STALE_NOTE,
   STATE_LABELS,
-  isAfterStale,
   isWaiting,
   labelOf,
   type StageProgress,
@@ -216,7 +215,7 @@ function StageRow({
   item: StageProgress | null
   /** 前の段階が済んでいないための前提の不足か (段階の並びと同じく「未着手」と出す) */
   waiting: boolean
-  /** 古い段階より後ろの済みか (段階の並びと同じく薄く出し, 古いかもしれないと添える) */
+  /** 古い段階より後ろの済みの段階か (段階の並びと同じく薄く出し, 古いかもしれないと添える) */
   afterStale?: boolean
   /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
   parted?: boolean
@@ -308,7 +307,7 @@ function PartCard({
           stage={stage}
           item={progress[stage]}
           waiting={isWaiting(map, stage)}
-          afterStale={isAfterStale(map, stage)}
+          afterStale={isDimmedDone(map, stage, null)}
           part={part}
           partLabel={`「${part}」の段の`}
           project={project}
@@ -379,7 +378,7 @@ function PartCard({
 /** 段階の鍵 (段階の並びの順) */
 const STAGE_KEYS = ['problem', 'data', 'model', 'train', 'infer'] as const
 
-/** 古い段階より後ろの済みがあるときに, 進み具合の下に添える文 (段階の並びの下の文と同じ) */
+/** 古い段階より後ろに済みの段階があるときに, 進み具合の下に添える文 (段階の並びの下の文と同じ) */
 function AfterStaleNote() {
   return (
     <p data-testid="overview-after-stale-note" className="text-[13px] text-ink-2">
@@ -418,7 +417,7 @@ function ProgressSection({
               stage={stage}
               item={progress[stage]}
               waiting={isWaiting(progress, stage)}
-              afterStale={isAfterStale(progress, stage)}
+              afterStale={isDimmedDone(progress, stage, view)}
               part={null}
               partLabel=""
               project={project}
@@ -426,11 +425,11 @@ function ProgressSection({
             />
           ))}
         </ul>
-        {STAGE_KEYS.some((stage) => isAfterStale(progress, stage)) && <AfterStaleNote />}
+        {STAGE_KEYS.some((stage) => isDimmedDone(progress, stage, view)) && <AfterStaleNote />}
       </Section>
     )
   const partAfterStale = view.partProgress.some(({ progress: rows }) =>
-    STAGE_KEYS.some((stage) => isAfterStale({ ...rows, infer: null }, stage)),
+    STAGE_KEYS.some((stage) => isDimmedDone({ ...rows, infer: null }, stage, null)),
   )
   return (
     <Section title="段ごとの進み具合">
@@ -454,7 +453,7 @@ function ProgressSection({
             stage="infer"
             item={progress.infer}
             waiting={isInferWaiting(view)}
-            afterStale={isInferAfterStale(view)}
+            afterStale={isDimmedDone(progress, 'infer', view)}
             parted
             part={null}
             partLabel=""
@@ -463,7 +462,7 @@ function ProgressSection({
           />
         </ul>
       </section>
-      {(partAfterStale || isInferAfterStale(view)) && <AfterStaleNote />}
+      {(partAfterStale || isDimmedDone(progress, 'infer', view)) && <AfterStaleNote />}
     </Section>
   )
 }
@@ -748,13 +747,23 @@ export function OverviewPage({
   openPart,
   onOpen,
   onLeave,
+  onView,
 }: {
   project: string
   openPart: string | null
   onOpen: OverviewOpen
   onLeave: () => void
+  /**
+   * 読んだ値を ML-Studio に知らせる (読めていなければ null). 上部のバーの段階の並びが, 段に分けた
+   * 問題の推論の段階を薄く出すかを決めるのに使う (同じ値を 2 度読まないため)
+   */
+  onView?: (view: Overview | null) => void
 }) {
   const [load, reload] = useOverview(project)
+  const loaded = load.status === 'ready' ? load.view : null
+  useEffect(() => {
+    onView?.(loaded)
+  }, [loaded, onView])
   return (
     <div className="h-full overflow-auto bg-bg">
       <main className="mx-auto flex max-w-[1040px] flex-col gap-7 px-6 py-6">

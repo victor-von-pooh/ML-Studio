@@ -13,7 +13,7 @@ export type Mark = ProgressState | 'waiting'
 
 /**
  * 段階の並びのリンクの名前 (目印の文字と次にする段階の文字を含む. 画面の文字で確かめるため).
- * `afterStale` は古い段階より後ろの済みで, 「古いかもしれない」を足す
+ * `afterStale` は古い段階より後ろの済みの段階で, 「古いかもしれない」を足す
  */
 export function markedName(label: string, mark: Mark, next: boolean, afterStale = false): string {
   const text = mark === 'waiting' ? STATE_LABELS.none : STATE_LABELS[mark]
@@ -34,7 +34,8 @@ export async function expectMarks(
   const stages = page.getByRole('navigation', { name: '段階' })
   for (const [index, stage] of STAGES.entries()) {
     const mark = states[index]!
-    // 古い段階より後ろの済みは, 薄く出して「古いかもしれない」を足す (R13)
+    // 古い段階より後ろの済みの段階は, 薄く出して「古いかもしれない」を足す (R13).
+    // 開いている段の状態だけで組むので, 段に分けた問題で別の段が古く推論の段階が済みの場面とは食い違う (今その場面を通る e2e は無い)
     const afterStale = mark === 'done' && states.slice(0, index).includes('stale')
     const link = stages.getByRole('link', {
       name: markedName(stage.label, mark, stage.label === next, afterStale),
@@ -49,7 +50,7 @@ export async function expectMarks(
       await expect(page.getByTestId(`stage-summary-${stage.key}`)).toHaveCount(0)
     } else await expect(link).not.toHaveAttribute('data-waiting')
   }
-  // 古い段階より後ろに済みがあるときだけ, 並びの下に古いかもしれないと添える
+  // 古い段階より後ろに済みの段階があるときだけ, 並びの下に古いかもしれないと添える
   const note = page.getByTestId('stage-after-stale-note')
   const anyAfterStale = states.some(
     (mark, index) => mark === 'done' && states.slice(0, index).includes('stale'),

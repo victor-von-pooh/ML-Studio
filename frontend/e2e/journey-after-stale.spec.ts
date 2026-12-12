@@ -3,11 +3,11 @@ import { expect, test } from '@playwright/test'
 import { exportAndGo, openProblemStage, openSample, problemName, STAGE_SHOWN } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 前の段階を作り直した後に, 後ろの「済み」を古いかもしれないと薄く出す (docs/DESIGN.md 9 の節の R13).
+// 前の段階を作り直した後に, 後ろの済みの段階を古いかもしれないと薄く出す (docs/DESIGN.md 9 の節の R13).
 // 小さな表 (テスト用の問題の設定「解約の引き止め」) をモデルの定義の保存まで進め, 問題の設定の答えを
-// 変えて書き出し直す. データの分析の段階は古いと出て, モデルの作成・選定の段階は済みのまま薄く出て,
-// 並びの下に古いかもしれないと添えることを確認する. 流れは journey-states.spec.ts の頭と同じ
-test('前の段階を書き出し直すと, 後ろの済みを古いかもしれないと薄く出す', async ({ page }) => {
+// 変えて書き出し直す. データの分析の段階が古いと出ることを確認する. モデルの作成・選定の段階は
+// 済みのまま薄く出る. 段階の並びの下には添える文が出る. 流れは journey-states.spec.ts の頭と同じ
+test('前の段階を作り直すと, 後ろの済みの段階を古いかもしれないと薄く出す', async ({ page }) => {
   test.setTimeout(180_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -65,8 +65,8 @@ test('前の段階を書き出し直すと, 後ろの済みを古いかもしれ
   // 書き出し直す前は, 問題の設定の段階とデータの分析の段階が古く, モデルの作成・選定の段階が薄く出る
   await expectMarks(page, ['stale', 'stale', 'done', 'none', 'waiting'], '問題の設定')
 
-  // 5. 書き出し直すと, 問題の設定の段階は済みに戻る. データの分析の段階は古いままで, その後の
-  // モデルの作成・選定の段階は済みのまま薄く出て, 並びの下に古いかもしれないと添える
+  // 5. 書き出し直すと, 問題の設定の段階は済みに戻る. データの分析の段階は古いまま残る.
+  // その後ろのモデルの作成・選定の段階は済みのまま薄く出る. 段階の並びの下には添える文が出る
   const exported = await page.request.post(`${problemApi}/project`, {
     data: { path: projectDir, overwrite: true },
   })
