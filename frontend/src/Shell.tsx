@@ -137,11 +137,14 @@ function ProjectSelect({
   items,
   error,
   project,
+  parted,
   onSelect,
 }: {
   items: ProjectItem[]
   error: string | null
   project: string | null
+  /** 段の欄も並べるか (スマホの幅では 2 つの欄をバーの 2 行目に置く) */
+  parted: boolean
   onSelect: (project: string | null) => void
 }) {
   // 一覧に無い選び (消されたか, 一覧を読む前か, 読めなかった) も欄に出す
@@ -151,8 +154,12 @@ function ProjectSelect({
     onSelect(event.target.value === NONE ? null : event.target.value)
   return (
     // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す).
-    // スマホの幅では 1 行目の残りの幅を使う (basis-0 で, 欄の中身の幅で次の行へ送らない)
-    <div className="flex min-w-0 items-center gap-2 max-sm:grow max-sm:basis-0 max-sm:gap-1.5 xl:min-w-32">
+    // スマホの幅では 1 行目の残りの幅を使う (basis-0 にして, 中身が長くても欄を次の行へ送らない. 名前の頭を
+    // 読める幅 (min-w-32) は残す). 段の欄があるときは, 2 つの欄を右端のボタンの後ろに回してバーの 2 行目に
+    // 並べる (1 行目で幅を分け合うと, どちらの名前も読めないため)
+    <div
+      className={`flex min-w-0 items-center gap-2 max-sm:min-w-32 max-sm:grow max-sm:gap-1.5 xl:min-w-32 ${parted ? 'max-sm:order-1 max-sm:basis-[55%]' : 'max-sm:basis-0'}`}
+    >
       <label htmlFor="studio-project" className={`shrink-0 text-sm ${BAR.muted}`}>
         問題
       </label>
@@ -191,7 +198,8 @@ function PartSelect({
   onSelect: (part: string) => void
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 max-sm:grow max-sm:basis-0 max-sm:gap-1.5 xl:min-w-30">
+    // スマホの幅では問題の欄と並べてバーの 2 行目に置く
+    <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 xl:min-w-30">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
         段
       </label>
@@ -302,7 +310,7 @@ function StageNav({
                 data-waiting={waiting ? 'true' : undefined}
                 data-after-stale={dimDone ? 'true' : undefined}
                 data-next={isNext ? 'true' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 max-sm:gap-1 max-sm:px-2 xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 max-sm:gap-1 max-sm:px-2 max-sm:focus-visible:outline-offset-[-2px] xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
                 <StageDot stage={item.key} state={shown ?? 'none'} dim={dimDone} />
                 {/* スマホの幅では短い名前を見せる (読み上げの名前は元の名前のまま) */}
@@ -405,6 +413,12 @@ function NextStepBar({
         <span id="next-step-name" className={`shrink-0 text-[13px] font-bold ${BAR.nextLabel}`}>
           次にすること
         </span>
+        {/* スマホの幅では段の名前を「次にすること」の横に出す (読み上げは下の段落で読む) */}
+        {shownPart !== null && (
+          <span aria-hidden className="min-w-0 truncate text-[13px] text-ink-2 sm:hidden">
+            {`「${shownPart}」の段`}
+          </span>
+        )}
         {/* 開いていない間も本文は読み上げでは読むので, ボタンは見た目の開閉だけを伝える */}
         <button
           type="button"
@@ -419,7 +433,7 @@ function NextStepBar({
         <div className="min-w-0 flex-[1_1_320px]">
           {/* 段の段階なら, 段の名前を文の上に小さく出す (問題のページと同じ. 推論の段階は段を持たない) */}
           {shownPart !== null && (
-            <p data-testid="next-step-part" className="text-[13px] text-ink-2">
+            <p data-testid="next-step-part" className="text-[13px] text-ink-2 max-sm:sr-only">
               {`「${shownPart}」の段`}
             </p>
           )}
@@ -789,6 +803,7 @@ export function Shell() {
           items={projects.items}
           error={projects.error}
           project={project}
+          parted={project !== null && part !== null}
           onSelect={selectProject}
         />
         {project !== null && part !== null && (

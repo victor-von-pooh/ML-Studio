@@ -1289,6 +1289,53 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   expect(errors).toEqual([])
 })
 
+// スマホの幅 (390) では, 上部のバーと「次にすること」のバーを低く保ち, 問題と段の名前を読める幅を残す
+// (docs/DESIGN.md 2 の節). 段の無い問題は合わせて 200px 以内. 段のある問題は 2 つの欄を 2 行目に置くので
+// 1 行高くなり, 220px 以内にする. 段階と問題のページのリンクは, 短い名前や絵だけでも役割の名前で届く
+test('スマホの幅では上の 2 本のバーを低く保ち, 問題と段の名前を読める', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const next = page.getByRole('region', { name: '次にすること' })
+  const bottom = async () => {
+    const box = await next.boundingBox()
+    expect(box).toBeTruthy()
+    return box!.y + box!.height
+  }
+  const project = page.getByRole('combobox', { name: '問題', exact: true })
+
+  await page.goto(`/data?project=${id}`)
+  await expect(next).toBeVisible(STAGE_SHOWN)
+  expect(await bottom()).toBeLessThanOrEqual(200)
+  expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(90)
+  const nav = page.getByRole('navigation', { name: '段階' })
+  await expect(nav.getByRole('link', { name: /^データの分析/ })).toHaveAttribute(
+    'aria-current',
+    'step',
+  )
+  await expect(nav.getByRole('link', { name: /^モデルの作成・選定/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: '問題のページ', exact: true })).toBeVisible()
+
+  // 段を足すと, 問題の欄と段の欄を 2 行目に並べ, どちらも名前を読める幅にする
+  const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
+    data: { name: '引き止め方' },
+  })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+  await page.goto(`/data?project=${id}`)
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  await expect(part).toBeVisible(STAGE_SHOWN)
+  await expect(next).toBeVisible()
+  expect(await bottom()).toBeLessThanOrEqual(220)
+  expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(140)
+  expect((await part.boundingBox())!.width).toBeGreaterThanOrEqual(100)
+  await expect(nav.getByRole('link', { name: /^推論/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: '問題のページ', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 // 問題の設定の段階の画面で段を足すと, ページを開き直さなくても上部のバーに段の欄が出る. 問題の設定の段階の
 // 画面は作り直さない. 段の欄で選んだ段で, データの分析の段階を開ける
 test('段を足した直後に上部のバーに段の欄が出て, その段でデータの分析を開ける', async ({ page }) => {

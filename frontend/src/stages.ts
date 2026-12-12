@@ -7,7 +7,7 @@ export interface Stage {
   key: StageKey
   /** 段階の名前 */
   label: string
-  /** スマホの幅の段階の並びに出す短い名前 */
+  /** スマホの幅で段階の並びに出す短い名前 */
   short: string
   /** 担うアプリ */
   app: string
