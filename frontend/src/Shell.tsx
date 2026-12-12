@@ -514,9 +514,12 @@ export function Shell() {
       ? new Set([currentHref()])
       : new Set()
   })
-  const settleHref = useCallback((href: string) => {
-    setSettledHrefs((prev) => (prev.has(href) ? prev : new Set(prev).add(href)))
-  }, [setSettledHrefs])
+  const settleHref = useCallback(
+    (href: string) => {
+      setSettledHrefs((prev) => (prev.has(href) ? prev : new Set(prev).add(href)))
+    },
+    [setSettledHrefs],
+  )
   if (
     project !== null &&
     resultPart !== null &&
