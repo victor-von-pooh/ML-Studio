@@ -178,21 +178,34 @@ const BADGE_MARKS: Record<BadgeTone, { icon: LucideIcon; className?: string }> =
 const BADGE_SHAPE =
   'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[13px] whitespace-nowrap'
 
-/** バッジの頭の印 (読み上げない. 隣の文字で状態が伝わるため) */
+/**
+ * バッジの頭の印 (読み上げない. 隣の文字で状態が伝わるため). data-mark に意味を
+ * 持たせ, テストは印の絵の名前でなくこの値で確かめる
+ */
 function BadgeMark({ tone }: { tone: BadgeTone }) {
   const { icon: Icon, className } = BADGE_MARKS[tone]
-  return <Icon className={clsx('size-3.5 shrink-0', className)} aria-hidden />
+  return <Icon data-mark={tone} className={clsx('size-3.5 shrink-0', className)} aria-hidden />
 }
 
 /**
  * 作業の進みなどの状態を見せるバッジ. 印, 色, 文字を組にし, children には状態の
  * 語を書く (色だけで違いを表さないため). 出た結果が使えるか (良し悪し) は
- * VerdictBadge で見せる
+ * VerdictBadge で見せる. 状態でないラベル (種類や出どころの名前など) は
+ * mark={false} で印を出さない (済んだ印などと読み違えないため)
  */
-export function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
+export function Badge({
+  tone,
+  children,
+  mark = true,
+}: {
+  tone: BadgeTone
+  children: ReactNode
+  /** 頭に状態の印を出すか (既定 true. 状態でないラベルは false) */
+  mark?: boolean
+}) {
   return (
     <span className={clsx(BADGE_SHAPE, BADGE_TONES[tone])}>
-      <BadgeMark tone={tone} />
+      {mark && <BadgeMark tone={tone} />}
       {children}
     </span>
   )
@@ -566,51 +579,77 @@ export function Dialog({
   )
 }
 
+/** 文字の欄を作って選び, ブラウザのコピーで写す (クリップボードの API が無い http のとき) */
+function copyWithSelection(text: string): boolean {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.append(area)
+  area.select()
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    area.remove()
+  }
+}
+
+/** パスのコピーの状態ごとの印と, ボタンのホバーの文 (コピーする前の文はパスから作る) */
+const COPY_STATES = {
+  idle: { icon: Copy, className: undefined, title: '' },
+  done: { icon: Check, className: 'text-label-done-text', title: 'コピーしました' },
+  failed: { icon: CircleX, className: 'text-critical-text', title: 'コピーできませんでした' },
+} as const
+
 /**
  * 長いパスを末尾の区切りだけで見せる. 全体はホバー (title) とコピーのボタンで
- * 出し, 読み上げは全体を読む. keep は残す区切りの数 (既定は 3)
+ * 出す. 読み上げは全体を 1 度だけ読み, ボタンの名前には短いパスを入れて, どの
+ * パスのボタンかを分かるようにする. keep は残す区切りの数 (既定は 3)
  */
 export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
-  const [copied, setCopied] = useState<'done' | 'failed' | null>(null)
-  // コピーした印を少し後に戻す (続けて別のパスをコピーできると分かるように)
+  const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+  // コピーした印を少し後に戻す (続けてもう一度コピーできると分かるように)
   useEffect(() => {
-    if (copied === null) return
-    const timer = window.setTimeout(() => setCopied(null), 2000)
+    if (copied === 'idle') return
+    const timer = window.setTimeout(() => setCopied('idle'), 3000)
     return () => window.clearTimeout(timer)
   }, [copied])
   const copy = () => {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
     if (!clipboard) {
-      setCopied('failed')
+      setCopied(copyWithSelection(path) ? 'done' : 'failed')
       return
     }
     clipboard.writeText(path).then(
       () => setCopied('done'),
-      () => setCopied('failed'),
+      () => setCopied(copyWithSelection(path) ? 'done' : 'failed'),
     )
   }
+  const short = shortPath(path, keep)
+  const state = COPY_STATES[copied]
+  const Icon = state.icon
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
       <span className="sr-only">{path}</span>
       <span aria-hidden title={path} className="truncate font-mono text-[13px] text-ink-2">
-        {shortPath(path, keep)}
+        {short}
       </span>
       <button
         type="button"
         onClick={copy}
-        aria-label="パスをコピーする"
-        title={path}
+        aria-label={`${short} をコピーする`}
+        title={copied === 'idle' ? `${short} をコピーする` : state.title}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
       >
-        {copied === 'done' ? (
-          <Check className="size-3.5 text-label-done-text" aria-hidden />
-        ) : (
-          <Copy className="size-3.5" aria-hidden />
-        )}
+        <Icon data-mark={copied} className={clsx('size-3.5', state.className)} aria-hidden />
       </button>
       <span role="status" className="sr-only">
         {copied === 'done' && 'パスをコピーしました。'}
-        {copied === 'failed' && 'パスをコピーできませんでした。'}
+        {copied === 'failed' &&
+          'パスをコピーできませんでした。パスにマウスを重ねると全体が出ます。'}
       </span>
     </span>
   )
@@ -625,12 +664,50 @@ export interface MenuAction {
   disabled?: boolean
 }
 
+/** メニューを「…」のボタンのどちらの端にそろえ, 上下のどちらに開くか */
+interface MenuAlign {
+  side: 'right' | 'left'
+  up: boolean
+}
+
+/** メニューの中の選べる操作 (押せない操作は飛ばす. 並びは描いた要素の順) */
+function menuItems(menu: HTMLElement | null): HTMLButtonElement[] {
+  return Array.from(
+    menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+  )
+}
+
+/** 「…」のボタンとメニューの間 (px. mt-1 と mb-1) */
+const MENU_GAP = 4
+
+/**
+ * 画面に収まるそろえ方を選ぶ. 既定は右端をそろえて下に開く. はみ出すときは
+ * 反対の側にし, どちらもはみ出すときは空きの広い側にする
+ *
+ * @param trigger - 「…」のボタンの矩形
+ * @param width - メニューの幅
+ * @param height - メニューの高さ
+ */
+function menuAlign(trigger: DOMRect, width: number, height: number): MenuAlign {
+  const viewWidth = document.documentElement.clientWidth || window.innerWidth
+  const viewHeight = document.documentElement.clientHeight || window.innerHeight
+  const rightFits = trigger.right - width >= 0
+  const leftFits = trigger.left + width <= viewWidth
+  const side =
+    rightFits || (!leftFits && trigger.right > viewWidth - trigger.left) ? 'right' : 'left'
+  const below = viewHeight - trigger.bottom - MENU_GAP
+  const above = trigger.top - MENU_GAP
+  const up = height > below && (height <= above || above > below)
+  return { side, up }
+}
+
 /**
  * 「消す」など, たまにしか使わない操作をまとめる「…」のメニュー. ボタンを押すか
- * 下の矢印で開き, 上下の矢印と Home, End で移り, Enter で選ぶ. Esc と外を押すと
- * 閉じ, Tab で離れても閉じる. 選ぶか Esc で閉じたら「…」のボタンへ focus を戻して
- * から操作を呼ぶ (操作が開くダイアログが, 閉じた後にそこへ戻せるように). 部品の
- * 木の中に置き, portal に出さない (R9)
+ * 下の矢印で開き, 上下の矢印と Home, End で移り, Enter で選ぶ. Esc, 外を押す,
+ * もう一度「…」を押す, Tab で離れる, のどれでも閉じる. 閉じるときは「…」の
+ * ボタンへ focus を戻し, 選んだときはその後に操作を呼ぶ (操作が開くダイアログが,
+ * 閉じた後にそこへ戻せるように). 画面からはみ出すときは反対の端と向きに開く.
+ * 部品の木の中に置き, portal に出さない (R9)
  */
 export function MoreMenu({
   actions,
@@ -641,38 +718,56 @@ export function MoreMenu({
   label?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [align, setAlign] = useState<MenuAlign>({ side: 'right', up: false })
   const menuId = useId()
-  const menuRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
-  // 選べる操作の番号 (押せない操作は飛ばす)
-  const enabled = actions.flatMap((action, index) => (action.disabled ? [] : [index]))
-  const first = enabled[0] ?? -1
+  const menuRef = useRef<HTMLDivElement>(null)
 
-  // 開いたら, 描く前に画面の左にはみ出すかを確かめ, はみ出すなら左端にそろえる (狭い
-  // 画面で「…」が左に寄ったとき. メニューは開くたびに作り直すので戻さなくてよい)
-  useLayoutEffect(() => {
-    const menu = menuRef.current
-    if (open && menu && menu.getBoundingClientRect().left < 0) {
-      menu.classList.replace('right-0', 'left-0')
-    }
-  }, [open])
-
-  // 開いたら最初の操作へ focus を移し, 外を押したら閉じる
+  // 開いた瞬間だけ, 最初の選べる操作へ focus を移す. 1 つも無ければメニューに置く
+  // (Esc で閉じられるように)
   useEffect(() => {
     if (!open) return
-    if (first >= 0) itemRefs.current[first]?.focus()
+    const first = menuItems(menuRef.current)[0]
+    if (first) first.focus()
+    else menuRef.current?.focus()
+  }, [open])
+
+  // 開いている間, 外を押したら閉じる
+  useEffect(() => {
+    if (!open) return
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open, first])
+  }, [open])
+
+  // 開いている間, 画面に収まるそろえ方を測る. 測るのはメニューの大きさが決まった
+  // 後 (描く前) と, メニューや画面の大きさが変わったとき
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const trigger = triggerRef.current
+    if (!open || !menu || !trigger) return
+    const measure = () => {
+      const { width, height } = menu.getBoundingClientRect()
+      const next = menuAlign(trigger.getBoundingClientRect(), width, height)
+      setAlign((now) => (now.side === next.side && now.up === next.up ? now : next))
+    }
+    // 最初の 1 度は描く前に測る (ResizeObserver の通知を待つと, 下に開いた形が一瞬見えるため)
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(menu)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [open])
 
   const close = () => {
-    setOpen(false)
     triggerRef.current?.focus()
+    setOpen(false)
   }
 
   const choose = (action: MenuAction) => {
@@ -683,62 +778,75 @@ export function MoreMenu({
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
+      // 外のダイアログなどに Esc を渡さない (メニューだけを閉じるため)
       event.preventDefault()
+      event.stopPropagation()
       close()
       return
     }
     if (event.key === 'Tab') {
-      setOpen(false)
+      // focus を「…」に戻してから閉じ, Tab の移動は「…」から続ける
+      close()
       return
     }
-    const current = enabled.findIndex((index) => itemRefs.current[index] === document.activeElement)
+    const list = menuItems(menuRef.current)
+    if (list.length === 0) return
+    const current = list.findIndex((item) => item === document.activeElement)
     const targets: Record<string, number> = {
-      ArrowDown: (current + 1) % enabled.length,
-      ArrowUp: (current - 1 + enabled.length) % enabled.length,
+      ArrowDown: current < 0 ? 0 : (current + 1) % list.length,
+      ArrowUp: current < 0 ? list.length - 1 : (current - 1 + list.length) % list.length,
       Home: 0,
-      End: enabled.length - 1,
+      End: list.length - 1,
     }
     const target = targets[event.key]
-    if (target === undefined || enabled.length === 0) return
+    if (target === undefined) return
     event.preventDefault()
-    const index = enabled[target]
-    if (index !== undefined) itemRefs.current[index]?.focus()
+    list[target]?.focus()
   }
 
   return (
     <div ref={rootRef} className="relative inline-block">
-      <Button
+      <button
         ref={triggerRef}
-        variant="ghost"
-        icon={Ellipsis}
+        type="button"
         aria-label={label}
         title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (open ? close() : setOpen(true))}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' && !open) {
             event.preventDefault()
             setOpen(true)
           }
         }}
-      />
+        className={clsx(
+          'inline-flex size-11 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+        )}
+      >
+        <Ellipsis className="size-5" aria-hidden />
+      </button>
       {open && (
         <div
           ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={label}
+          tabIndex={-1}
+          data-side={align.side}
+          data-up={align.up}
           onKeyDown={onMenuKeyDown}
-          className="absolute top-full right-0 z-20 mt-1 min-w-40 rounded-lg border border-line bg-surface py-1 shadow-md"
+          className={clsx(
+            'absolute z-20 min-w-40 rounded-lg border border-line bg-surface py-1 shadow-md outline-none',
+            align.side === 'right' ? 'right-0' : 'left-0',
+            align.up ? 'bottom-full mb-1' : 'top-full mt-1',
+          )}
         >
           {actions.map((action, index) => (
             <button
-              key={action.label}
-              ref={(element) => {
-                itemRefs.current[index] = element
-              }}
+              key={index}
               type="button"
               role="menuitem"
               tabIndex={-1}
