@@ -30,7 +30,7 @@ const map = (states: (ProgressState | null)[]): ProgressMap => {
 
 describe('nextRequiredStage', () => {
   it('今の段階より後の最初の段階を選ぶ', () => {
-    expect(nextRequiredStage(map(['done', 'done', 'none', 'none', 'none']), 'problem')).toBe('data')
+    expect(nextRequiredStage(map(['done', 'none', 'none', 'none', 'none']), 'problem')).toBe('data')
   })
 
   it('不要 (skip) 段階を飛ばす', () => {
@@ -41,6 +41,45 @@ describe('nextRequiredStage', () => {
   it('読めない段階は要るものとして扱う', () => {
     expect(nextRequiredStage(map(['done', null, 'skip', 'none', 'none']), 'problem')).toBe('data')
     expect(nextRequiredStage(map([null, null, null, null, null]), 'data')).toBe('model')
+  })
+
+  it('済みの段階を飛ばして次を選ぶ', () => {
+    // 書き出し直した後でモデルの定義がそのまま使えるときは学習・評価へ
+    expect(nextRequiredStage(map(['done', 'done', 'done', 'stale', 'stale']), 'data')).toBe('train')
+    expect(nextRequiredStage(map(['done', 'done', 'done', 'running', 'none']), 'data')).toBe(
+      'train',
+    )
+    expect(nextRequiredStage(map(['done', 'done', 'skip', 'done', 'stale']), 'data')).toBe('infer')
+  })
+
+  it('前提が不足の段階の戻る段階が今より後ろなら, バーと同じく戻る段階を選ぶ', () => {
+    const progress = map(['done', 'done', 'done', 'blocked', 'none'])
+    progress.train = { ...progress.train!, back: 'model' }
+    expect(nextRequiredStage(progress, 'data')).toBe('model')
+    expect(nextStepOf(progress)?.stage).toBe('model')
+  })
+
+  it('前提が不足の段階の戻る段階が今の段階か前なら, 前提が不足の段階のまま', () => {
+    const own = map(['done', 'done', 'done', 'blocked', 'none'])
+    own.train = { ...own.train!, back: 'data' }
+    expect(nextRequiredStage(own, 'data')).toBe('train')
+    const before = map(['done', 'done', 'done', 'blocked', 'none'])
+    before.train = { ...before.train!, back: 'problem' }
+    expect(nextRequiredStage(before, 'data')).toBe('train')
+    // 戻る段階が無い前提が不足もその段階のまま
+    expect(nextRequiredStage(map(['done', 'done', 'done', 'blocked', 'none']), 'data')).toBe(
+      'train',
+    )
+  })
+
+  it('読めない段階は済みでない段階として選ぶ (バーは案内を出さないが揃えない)', () => {
+    expect(nextRequiredStage(map(['done', 'done', null, 'stale', 'none']), 'data')).toBe('model')
+    expect(nextStepOf(map(['done', 'done', null, 'stale', 'none']))).toBeNull()
+  })
+
+  it('後ろの要る段階が全て済みなら不要でない最初の段階', () => {
+    expect(nextRequiredStage(map(['done', 'done', 'done', 'done', 'done']), 'data')).toBe('model')
+    expect(nextRequiredStage(map(['done', 'done', 'skip', 'done', 'done']), 'data')).toBe('train')
   })
 
   it('後ろに要る段階が無いときと最後の段階は null', () => {
