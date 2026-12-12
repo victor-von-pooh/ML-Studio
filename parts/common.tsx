@@ -580,10 +580,10 @@ export function Dialog({
 }
 
 /**
- * 文字の欄を作って選び, ブラウザのコピーで写す (クリップボードの API が無い http の
- * ときと, API が失敗したとき). 欄は押したボタンの親に置く (showModal のダイアログの
- * 中では, ダイアログの外が操作できなくなり, body の直下の欄を選べないため). 終わったら
- * 欄を消し, 前の focus に戻す
+ * 見えない文字の欄を作って文字を選び, ブラウザのコピー (`execCommand`) でコピーする.
+ * クリップボードの API が無い http のときと, API が失敗したときに使う. 欄は押した
+ * ボタンの親に置く (showModal のダイアログの中では, ダイアログの外が操作できなく
+ * なり, body の直下の欄を選べないため). 終わったら欄を消し, 前の focus に戻す
  */
 function copyWithSelection(text: string, anchor: HTMLElement | null): boolean {
   const before = document.activeElement
@@ -618,9 +618,10 @@ const COPY_STATES = {
 } as const
 
 /**
- * 長いパスを末尾の区切りだけで見せる. 全体はホバー (title) とコピーのボタンで
- * 出す. 読み上げは全体を 1 度だけ読み, ボタンの名前には短いパスを入れて, どの
- * パスのボタンかを分かるようにする. keep は残す名前の数 (既定は 3)
+ * 長いパスを末尾の名前だけで見せる. 全体はホバー (title) とコピーのボタンで出す.
+ * 読み上げは全体のパスを 1 度だけ読む. コピーのボタンには短いパスを含めた名前を
+ * 付け, どのパスのボタンかを区別できるようにする. keep は残す名前の数 (既定は 3).
+ * ホバーの文は短いラベルなので「。」で閉じない
  */
 export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
@@ -664,7 +665,7 @@ export function ShortPath({ path, keep = 3 }: { path: string; keep?: number }) {
       <span role="status" className="sr-only">
         {copied === 'done' && 'パスをコピーしました。'}
         {copied === 'failed' &&
-          'パスをコピーできませんでした。パスにマウスを重ねると全体が出ます。'}
+          'パスをコピーできませんでした。パスにマウスを重ねると、全体が表示されます。'}
       </span>
     </span>
   )
@@ -679,7 +680,7 @@ export interface MenuAction {
   disabled?: boolean
 }
 
-/** メニューを「…」のボタンのどちらの端にそろえ, 上下のどちらに開くか */
+/** メニューの開き方. side は「…」のボタンの右端と左端のどちらにそろえるか, up は上に開くか (false なら下) */
 interface MenuAlign {
   side: 'right' | 'left'
   up: boolean
@@ -838,7 +839,7 @@ export function MoreMenu({
         }}
         className={clsx(
           // 見た目は他のボタンと同じ 32px 角にし (見出しの帯を高くしないため), 押せる範囲は
-          // 前の要素で四方に 6px 広げて 44px 角にする
+          // `after:` の擬似要素で四方に 6px 広げて 44px 角にする
           'relative inline-flex size-8 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink',
           'after:absolute after:-inset-1.5 after:rounded-lg',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',

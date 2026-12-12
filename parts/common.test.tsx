@@ -162,7 +162,7 @@ test('「…」のメニューは押すと開き, 最初の操作に focus を�
   expect(screen.queryByRole('menu')).toBeNull()
   expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
   expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  // 見た目は 32px 角で, 押せる範囲は前の要素で四方に 6px 広げた 44px 角
+  // 見た目は 32px 角で, 押せる範囲は `after:` の擬似要素で四方に 6px 広げた 44px 角
   expect(trigger).toHaveClass('size-8', 'after:-inset-1.5')
   fireEvent.click(trigger)
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
