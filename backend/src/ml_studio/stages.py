@@ -54,6 +54,11 @@ STAGE_NAMES = {
 # 段階の API の 1 回の呼び出しに許す秒数
 STAGE_TIMEOUT = 10.0
 
+# 起動してから一度も呼び終えていないエンドポイントの呼び出しで, 1 回の上限に
+# 掛ける数
+# (段階の最初の呼び出しは torch や ML-Found を読み込むので遅いため)
+FIRST_CALL_FACTOR = 2.0
+
 # 推論の呼び出し (POST) に許す秒数 (既製のモデルの初回は重みを読むため)
 PREDICT_TIMEOUT = 120.0
 
@@ -137,6 +142,7 @@ class StageClient:
         timeout: float = STAGE_TIMEOUT,
         limit: Optional[asyncio.Semaphore] = None,
         deadline: Optional[float] = None,
+        finished: Optional[set[tuple[str, str, int]]] = None,
     ):
         # 段階の鍵ごとの API と, 1 回の呼び出しの秒数の上限
         self.apis = apis
@@ -145,6 +151,9 @@ class StageClient:
         # (イベントループの時刻. どちらも None なら置かない)
         self.limit = limit
         self.deadline = deadline
+        # 一度呼び終えたエンドポイント (段階, メソッド, ALLOWED_CALLS の番号).
+        # for_request で作る物とも共有する
+        self.finished = finished if finished is not None else set()
 
     def for_request(self, seconds: float) -> "StageClient":
         """
@@ -152,7 +161,8 @@ class StageClient:
 
         段階の呼び出しは全て 1 つの Semaphore (MAX_CONCURRENT) を通り,
         期限を過ぎた呼び出しは段階を呼ばずに StageError にする. 1 回の
-        呼び出しの秒数も期限までの残りに縮める
+        呼び出しの秒数も期限までの残りに縮める. 一度呼び終えたエンドポイントの記録は
+        元の物と共有する
 
         Parameters
         ----------
@@ -169,6 +179,7 @@ class StageClient:
             self.timeout,
             asyncio.Semaphore(MAX_CONCURRENT),
             asyncio.get_running_loop().time() + seconds,
+            self.finished,
         )
 
         return stages
@@ -265,7 +276,8 @@ class StageClient:
         payload: Optional[dict[str, Any]] = None
             送る JSON
         timeout: Optional[float] = None
-            秒数の上限, None の場合は既定
+            秒数の上限, None の場合は既定 (一度も呼び終えていないエンドポイントは
+            既定の FIRST_CALL_FACTOR 倍)
 
         Returns
         ----------
@@ -278,22 +290,32 @@ class StageClient:
             get と同じ場合
         """
         # 表に無い経路は呼ばない (ML-Studio の確認を通らない呼び出しのため)
-        allowed = any(
-            key in (None, stage)
-            and verb == method
-            and pattern.fullmatch(path) is not None
-            for key, verb, pattern in ALLOWED_CALLS
+        index = next(
+            (
+                index
+                for index, (key, verb, pattern) in enumerate(ALLOWED_CALLS)
+                if key in (None, stage)
+                and verb == method
+                and pattern.fullmatch(path) is not None
+            ),
+            None,
         )
-        if not allowed or stage not in self.apis:
+        if index is None or stage not in self.apis:
             raise AssertionError(
                 f"呼べない段階の経路です: {method} {stage} {path}"
             )
+        # 起動してから一度も呼び終えていないエンドポイントは, 既定の上限を
+        # 延ばす (段階の最初の呼び出しはライブラリを読み込むので遅いため)
+        route = (stage, method, index)
+        started = False
         transport = httpx.ASGITransport(app=self.apis[stage])
         try:
             async with contextlib.AsyncExitStack() as stack:
                 if self.limit is not None:
                     await stack.enter_async_context(self.limit)
                 seconds = timeout or self.timeout
+                if timeout is None and route not in self.finished:
+                    seconds = self.timeout * FIRST_CALL_FACTOR
                 if self.deadline is not None:
                     left = self.deadline - asyncio.get_running_loop().time()
                     if left <= 0:
@@ -302,6 +324,7 @@ class StageClient:
                 async with httpx.AsyncClient(
                     transport=transport, base_url="http://stage"
                 ) as client:
+                    started = True
                     response = await asyncio.wait_for(
                         client.request(
                             method, path, params=params, json=payload
@@ -313,7 +336,13 @@ class StageClient:
             LOGGER.warning(
                 "段階 %s の API を呼べません: %s", stage, type(error).__name__
             )
+            # 呼んだ後の失敗と時間切れも終わったエンドポイントにする
+            # (止まった段階で毎回長く待たせないため)
+            # 期限を過ぎて呼ばなかった物は含めない
+            if started:
+                self.finished.add(route)
             raise StageError(stage) from error
+        self.finished.add(route)
         if response.status_code >= 300:
             detail = None
             try:
