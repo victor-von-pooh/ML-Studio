@@ -117,7 +117,7 @@ test('--mobile でない ML-Studio にはスマホのボタンが出ない', asy
 
 // --mobile の起動では上部のバーの右端にスマホのボタンが増える. スマホの幅 (390) でも, 段の無い問題は問題の欄を
 // 1 行目に残して上の 2 本のバーを合わせて 200px 以内, 段に分けた問題は 220px 以内に保つ (docs/DESIGN.md 2 の節)
-test('スマホのボタンがあってもスマホの幅の上の 2 本のバーを低く保つ', async ({ page }) => {
+test('スマホのボタンがあっても, スマホの幅では上の 2 本のバーを低く保つ', async ({ page }) => {
   await page.goto('/api/auth?token=e2e-token')
   const id = await openSample(page, '解約の引き止め', null)
   await page.setViewportSize({ width: 390, height: 844 })
