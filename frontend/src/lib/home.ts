@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES } from '../stages'
+import { failureText } from './auth'
 import { PART_STAGES, overviewStepOf, stepPartOf, toOverview, type Overview } from './overview'
 import { labelOf } from './progress'
 
@@ -68,8 +69,11 @@ export function staleCount(view: Overview): number {
 export type HomeLoad =
   | { status: 'loading' }
   | { status: 'ready'; items: Overview[] }
-  /** 読めなかった (ネットワークのエラーと, 問題の設定の段階が応答しないときの 502 など) */
-  | { status: 'error' }
+  /** 読めなかった (ネットワークのエラーと, 問題の設定の段階が応答しないときの 502 など). `message` は出す文 */
+  | { status: 'error'; message: string }
+
+/** 一覧を読めなかったときの文 (401 のときは開く URL を知らせる文にする) */
+const UNREADABLE = '問題の一覧が読めませんでした。再読み込みしてください。'
 
 /**
  * `GET /api/studio/problems` の応答を読む
@@ -102,11 +106,13 @@ export function useHomeList(): [HomeLoad, () => void] {
     const read = async (): Promise<HomeLoad> => {
       try {
         const response = await fetch('/api/studio/problems', { signal: controller.signal })
-        if (!response.ok) return { status: 'error' }
+        if (!response.ok) return { status: 'error', message: failureText(response, UNREADABLE) }
         const items = toHomeItems(await response.json())
-        return items === null ? { status: 'error' } : { status: 'ready', items }
+        return items === null
+          ? { status: 'error', message: UNREADABLE }
+          : { status: 'ready', items }
       } catch {
-        return { status: 'error' }
+        return { status: 'error', message: UNREADABLE }
       }
     }
     void read().then((value) => {

@@ -58,6 +58,15 @@ TOKEN_HEADER = "x-studio-token"
 API_PREFIX = "/api"
 AUTH_PATH = "/api/auth"
 
+# トークンが合わない API の呼び出しに返す, 開く URL を知らせる文 (画面の
+# frontend/src/lib/auth.ts と同じ文. 段階の画面は detail をそのまま出すので,
+# どの画面でも開く URL が分かる)
+SIGN_IN_NEEDED = (
+    "このブラウザではまだ ML-Studio に入っていません。make serve を動かした"
+    "ターミナルに出た「ML-Studio を開く」の URL を、このブラウザで開いて"
+    "ください。"
+)
+
 # 問題の設定, データの分析, モデルの作成・選定, 学習・評価, 推論の段階の
 # API の頭
 PROBLEM_PREFIX = "/api/problem"
@@ -247,11 +256,7 @@ async def check_token(
         ]
         if not any(same_token(value, token) for value in given):
             response = JSONResponse(
-                {
-                    "detail": "起動したときに表示された URL "
-                    f"({AUTH_PATH}?token=...) を開いてください。"
-                },
-                status_code=401,
+                {"detail": SIGN_IN_NEEDED}, status_code=401
             )
             return response
 

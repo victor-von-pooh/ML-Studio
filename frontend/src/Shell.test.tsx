@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
+import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
@@ -604,11 +605,20 @@ describe('ML-Studio の画面', () => {
     expect(await screen.findByRole('option', { name: '新しい問題' })).toBeInTheDocument()
   })
 
-  it('一覧を読めないときは欄に知らせる', async () => {
+  it('一覧が 401 のときは, 欄にまだ入っていないことを短く出す', async () => {
     stubFetch(async () => new Response('{}', { status: 401 }))
     await renderShell()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(SIGNED_OUT)
+    // 開く URL を知らせる長い文は本文の欄だけに出す
+    expect(alert).not.toHaveTextContent('make serve')
+  })
+
+  it('一覧が 401 以外で読めないときは, ステータスコードと開き直すことを欄に出す', async () => {
+    stubFetch(async () => new Response('{}', { status: 500 }))
+    await renderShell()
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '問題の一覧を読めません (401)。画面を開き直してください。',
+      '問題の一覧を読めません (500)。画面を開き直してください。',
     )
   })
 
@@ -1999,6 +2009,17 @@ describe('問題のページ', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '進み具合' })).toBeInTheDocument()
     expect(studio.urls).toHaveLength(2)
   })
+
+  it('問題が 401 のときは, どの URL を開けば入れるかを出す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.reply = { status: 401, body: { detail: SIGN_IN_NEEDED } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    expect(await screen.findByText(SIGN_IN_NEEDED)).toBeInTheDocument()
+    expect(
+      screen.queryByText('問題が読めませんでした。再読み込みしてください。'),
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe('段をまたぐ次にすることのバー', () => {
@@ -2851,6 +2872,17 @@ describe('ホーム', () => {
     studio.list = { status: 200, body: { items: [] } }
     fireEvent.click(screen.getByRole('button', { name: '再読み込み' }))
     expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+  })
+
+  it('一覧が 401 のときは, 読めなかった文の代わりにどの URL を開けば入れるかを出す', async () => {
+    mockProblems([])
+    studio.list = { status: 401, body: { detail: SIGN_IN_NEEDED } }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    expect(await screen.findByText(SIGN_IN_NEEDED)).toBeInTheDocument()
+    expect(
+      screen.queryByText('問題の一覧が読めませんでした。再読み込みしてください。'),
+    ).not.toBeInTheDocument()
   })
 
   it('問題があるときも, 一覧の上のリンクでチュートリアルを前に読んでいた章から開く', async () => {

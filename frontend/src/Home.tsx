@@ -236,7 +236,7 @@ export function HomePage(actions: HomeActions) {
         )}
         {load.status === 'error' && (
           <Notice>
-            <p className="font-medium">問題の一覧が読めませんでした。再読み込みしてください。</p>
+            <p className="font-medium">{load.message}</p>
             <button
               type="button"
               onClick={reload}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES, type StageKey } from '../stages'
+import { failureText } from './auth'
 import {
   EMPTY,
   fallback,
@@ -502,8 +503,11 @@ export type OverviewLoad =
   | { status: 'ready'; view: Overview }
   /** 一覧に無い問題 (404) */
   | { status: 'missing' }
-  /** 読めなかった (ネットワークのエラーと 404 以外の応答) */
-  | { status: 'error' }
+  /** 読めなかった (ネットワークのエラーと 404 以外の応答). `message` は出す文 */
+  | { status: 'error'; message: string }
+
+/** 読めなかった所に出す文 (「<何>が読めませんでした。再読み込みしてください。」) */
+export const unreadable = (what: string) => `${what}が読めませんでした。再読み込みしてください。`
 
 /**
  * `GET /api/studio/problems/{識別子}` を 1 回読む
@@ -516,11 +520,13 @@ async function fetchOverview(project: string, signal: AbortSignal): Promise<Over
   try {
     const response = await fetch(`/api/studio/problems/${encodeURIComponent(project)}`, { signal })
     if (response.status === 404) return { status: 'missing' }
-    if (!response.ok) return { status: 'error' }
+    if (!response.ok) return { status: 'error', message: failureText(response, unreadable('問題')) }
     const view = toOverview(await response.json())
-    return view === null ? { status: 'error' } : { status: 'ready', view }
+    return view === null
+      ? { status: 'error', message: unreadable('問題') }
+      : { status: 'ready', view }
   } catch {
-    return { status: 'error' }
+    return { status: 'error', message: unreadable('問題') }
   }
 }
 

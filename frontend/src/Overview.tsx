@@ -16,6 +16,7 @@ import {
   partHeadline,
   stepButtonName,
   stepPartOf,
+  unreadable,
   useOverview,
   waitingSummary,
   type Experiment,
@@ -32,9 +33,6 @@ import { HOME_PATH, stageUrl, type StageKey } from './stages'
 
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
-
-/** 読めなかった所に出す文 (「<何>が読めませんでした。再読み込みしてください。」) */
-const unreadable = (what: string) => `${what}が読めませんでした。再読み込みしてください。`
 
 /** 判定の色 (地, 文字, 枠. 共通の部品の Badge と同じ色) */
 const VERDICT_TONES = {
@@ -742,7 +740,7 @@ export function OverviewPage({
         )}
         {load.status === 'error' && (
           <Notice>
-            <p className="font-medium">{unreadable('問題')}</p>
+            <p className="font-medium">{load.message}</p>
             <button
               type="button"
               onClick={reload}
