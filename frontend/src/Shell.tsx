@@ -520,6 +520,17 @@ export function Shell() {
     },
     [setSettledHrefs],
   )
+  const unsettleHref = useCallback(
+    (href: string) => {
+      setSettledHrefs((prev) => {
+        if (!prev.has(href)) return prev
+        const next = new Set(prev)
+        next.delete(href)
+        return next
+      })
+    },
+    [setSettledHrefs],
+  )
   if (
     project !== null &&
     resultPart !== null &&
@@ -649,7 +660,13 @@ export function Shell() {
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const kept = entryPart()
-      if (kept === null || kept.project !== projectFromSearch(window.location.search)) return
+      if (kept === null || kept.project !== projectFromSearch(window.location.search)) {
+        // 段の無い履歴 (部品のルーターの state だけの履歴など) では, 履歴から段を戻せないので,
+        // 一度合わせた結果の URL でも, もう一度結果の段に合わせる (前の画面の段のまま, 別の段の
+        // 結果を見せないため)
+        unsettleHref(currentHref())
+        return
+      }
       choosePart(kept)
       // 戻ると進むで来たときは履歴の state の段を優先し, この URL では結果の段に合わせない.
       // ML-Studio が段階の中の行き先へ移るときに送る popstate (state を持たない) は除く
@@ -658,7 +675,7 @@ export function Shell() {
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [choosePart, settleHref])
+  }, [choosePart, settleHref, unsettleHref])
   return (
     <div className="flex h-full flex-col">
       <a

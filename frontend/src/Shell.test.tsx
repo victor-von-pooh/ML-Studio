@@ -2378,6 +2378,29 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
   })
 
+  it('段の無い履歴へ戻ったときは, 一度合わせた結果の URL でも結果の段に合わせ直す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.reply = { status: 200, body: resultsOverview() }
+    // 段の欄が 1 段目のまま, 1 段目の結果を開く (段が替わらないので履歴に段を残さない)
+    window.history.replaceState(null, '', '/infer?project=111111111111')
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
+    act(() => window.history.pushState({ usr: null, key: 'a', idx: 1 }, '', singleUrl))
+    await settle()
+    expect(part).toHaveValue('天気')
+    expect((window.history.state as { studioPart?: unknown }).studioPart).toBeUndefined()
+
+    // 部品のルーターで 2 段目の結果へ移ると, 段の欄が 2 段目に替わる
+    act(() => window.history.pushState({ usr: null, key: 'b', idx: 2 }, '', chainUrl))
+    await waitFor(() => expect(part).toHaveValue('傘が要るか'))
+
+    // 段の無い 1 段目の結果の履歴へ戻ると, 1 段目に合わせ直す
+    window.history.back()
+    await waitFor(() => expect(window.location.pathname).toBe('/infer/results/cccccccccccc'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))
+  })
+
   it('結果が一覧に届く前に段の欄を触ったら, 届いた後も結果の段に合わせない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     // 推論した直後で, 問題のページの値の一覧にまだ結果が無い
