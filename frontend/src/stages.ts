@@ -7,17 +7,19 @@ export interface Stage {
   key: StageKey
   /** 段階の名前 */
   label: string
+  /** スマホの幅の段階の並びに出す短い名前 */
+  short: string
   /** 担うアプリ */
   app: string
 }
 
 /** 段階の並び (問題の設定 → データの分析 → モデルの作成・選定 → 学習・評価 → 推論) */
 export const STAGES: readonly Stage[] = [
-  { key: 'problem', label: '問題の設定', app: 'ML-Pathfinder' },
-  { key: 'data', label: 'データの分析', app: 'ML-Fathom' },
-  { key: 'model', label: 'モデルの作成・選定', app: 'ML-CreateArchitecture' },
-  { key: 'train', label: '学習・評価', app: 'ML-Dashboard' },
-  { key: 'infer', label: '推論', app: 'ML-Provide' },
+  { key: 'problem', label: '問題の設定', short: '問題', app: 'ML-Pathfinder' },
+  { key: 'data', label: 'データの分析', short: 'データ', app: 'ML-Fathom' },
+  { key: 'model', label: 'モデルの作成・選定', short: 'モデル', app: 'ML-CreateArchitecture' },
+  { key: 'train', label: '学習・評価', short: '学習', app: 'ML-Dashboard' },
+  { key: 'infer', label: '推論', short: '推論', app: 'ML-Provide' },
 ]
 
 /** 最初の段階 (ホームと問題のページで, 段階の画面の代わりに持つ段階) */
