@@ -6,6 +6,7 @@ import {
   EMPTY,
   fallback,
   fromNext,
+  isAfterStale,
   isWaiting,
   labelOf,
   nextStepOf,
@@ -425,6 +426,20 @@ export function isInferWaiting(view: Overview): boolean {
     return item !== undefined && isPartDone(item.progress)
   })
   return isWaiting(progress, 'infer') || !allDone
+}
+
+/**
+ * 推論の段階が, 古い段階より後ろにある済みか (段階の並びと同じく薄く出す). 推論はどの段の
+ * 学習からも作るので, 推論が済みで, どこかの段に古い段階があれば真. 段に分けない問題は
+ * 進みの並びのまま `isAfterStale` で見る
+ */
+export function isInferAfterStale(view: Overview): boolean {
+  const progress = view.progress
+  if (progress === null || progress.infer?.state !== 'done') return false
+  if (isAfterStale(progress, 'infer')) return true
+  return view.partProgress.some((row) =>
+    PART_STAGES.some((stage) => row.progress[stage]?.state === 'stale'),
+  )
 }
 
 /** 前の段階が済んでいないための前提の不足を, 未着手として出すときの短い文 */

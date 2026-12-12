@@ -1,4 +1,5 @@
 import {
+  isAfterStale,
   isWaiting,
   nextRequiredStage,
   nextStepOf,
@@ -334,5 +335,44 @@ describe('toProgress', () => {
   it('知らない back は null にする', () => {
     expect(toProgress({ state: 'blocked', summary: '', back: 'other' })?.back).toBeNull()
     expect(toProgress({ state: 'blocked', summary: '', back: 'data' })?.back).toBe('data')
+  })
+})
+
+describe('isAfterStale', () => {
+  /** 5 つの段階のうち, 古い段階より後ろの済みとみなす段階の鍵 */
+  const dimmed = (progress: ProgressMap) =>
+    (['problem', 'data', 'model', 'train', 'infer'] as const).filter((key) =>
+      isAfterStale(progress, key),
+    )
+
+  it('古い段階が無ければ, どの段階も薄くしない', () => {
+    expect(dimmed(map(['done', 'done', 'done', 'done', 'done']))).toEqual([])
+    expect(dimmed(map(['done', 'none', 'blocked', 'skip', 'none']))).toEqual([])
+  })
+
+  it('古い段階が 1 つあれば, それより後ろの済みだけを薄くする', () => {
+    expect(dimmed(map(['done', 'stale', 'done', 'done', 'done']))).toEqual([
+      'model',
+      'train',
+      'infer',
+    ])
+    // 前の済み, 古い段階そのもの, 後ろの済みでない段階は薄くしない
+    expect(dimmed(map(['done', 'stale', 'done', 'none', 'skip']))).toEqual(['model'])
+  })
+
+  it('古い段階が 2 つあれば, 最初の古い段階より後ろの済みを薄くする', () => {
+    expect(dimmed(map(['stale', 'done', 'done', 'stale', 'done']))).toEqual([
+      'data',
+      'model',
+      'infer',
+    ])
+  })
+
+  it('古い段階が最後なら, どの段階も薄くしない', () => {
+    expect(dimmed(map(['done', 'done', 'done', 'done', 'stale']))).toEqual([])
+  })
+
+  it('前に読めない段階があっても, 古い段階より後ろの済みは薄くする', () => {
+    expect(dimmed(map(['stale', null, 'done', 'none', 'none']))).toEqual(['model'])
   })
 })

@@ -7,6 +7,7 @@ import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
   formatTime,
+  isInferAfterStale,
   isInferWaiting,
   isPartDone,
   isPartUnstarted,
@@ -27,7 +28,15 @@ import {
   type PartProgress,
   type Verdict,
 } from './lib/overview'
-import { STATE_LABELS, isWaiting, labelOf, type StageProgress } from './lib/progress'
+import {
+  AFTER_STALE_LABEL,
+  AFTER_STALE_NOTE,
+  STATE_LABELS,
+  isAfterStale,
+  isWaiting,
+  labelOf,
+  type StageProgress,
+} from './lib/progress'
 import { StageDot } from './StageDot'
 import { HOME_PATH, stageUrl, type StageKey } from './stages'
 
@@ -196,6 +205,7 @@ function StageRow({
   stage,
   item,
   waiting,
+  afterStale = false,
   parted = false,
   part,
   partLabel,
@@ -206,6 +216,8 @@ function StageRow({
   item: StageProgress | null
   /** 前の段階が済んでいないための前提の不足か (段階の並びと同じく「未着手」と出す) */
   waiting: boolean
+  /** 古い段階より後ろの済みか (段階の並びと同じく薄く出し, 古いかもしれないと添える) */
+  afterStale?: boolean
   /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
   parted?: boolean
   part: string | null
@@ -222,18 +234,29 @@ function StageRow({
     <li
       data-testid={`overview-row-${stage}`}
       data-state={state ?? undefined}
+      data-after-stale={afterStale ? 'true' : undefined}
       className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line py-2.5 first:border-t-0"
     >
-      <span className="flex w-64 shrink-0 items-center gap-2 font-medium whitespace-nowrap">
+      <span
+        className={`flex w-64 shrink-0 items-center gap-2 font-medium whitespace-nowrap ${afterStale ? 'text-ink-3' : ''}`}
+      >
         <span className="flex w-3 justify-center self-center">
-          {state !== null && <StageDot stage={stage} state={state} testId="overview-dot" />}
+          {state !== null && (
+            <StageDot stage={stage} state={state} testId="overview-dot" dim={afterStale} />
+          )}
         </span>
         {name}
         {state !== null && (
-          <span className="text-[13px] font-normal text-ink-3">{STATE_LABELS[state]}</span>
+          <span className="text-[13px] font-normal text-ink-3">
+            {STATE_LABELS[state]}
+            {/* 見た目は薄くするだけにし, 古いかもしれないことは読み上げで伝える */}
+            {afterStale && <span className="sr-only">{`、${AFTER_STALE_LABEL}`}</span>}
+          </span>
         )}
       </span>
-      <span className="min-w-0 flex-[1_1_240px] text-[15px] text-ink-2">
+      <span
+        className={`min-w-0 flex-[1_1_240px] text-[15px] ${afterStale ? 'text-ink-3' : 'text-ink-2'}`}
+      >
         {item === null
           ? unreadable('進み')
           : waiting
@@ -285,6 +308,7 @@ function PartCard({
           stage={stage}
           item={progress[stage]}
           waiting={isWaiting(map, stage)}
+          afterStale={isAfterStale(map, stage)}
           part={part}
           partLabel={`「${part}」の段の`}
           project={project}
@@ -352,6 +376,18 @@ function PartCard({
   )
 }
 
+/** 段階の鍵 (段階の並びの順) */
+const STAGE_KEYS = ['problem', 'data', 'model', 'train', 'infer'] as const
+
+/** 古い段階より後ろの済みがあるときに, 進み具合の下に添える文 (段階の並びの下の文と同じ) */
+function AfterStaleNote() {
+  return (
+    <p data-testid="overview-after-stale-note" className="text-[13px] text-ink-2">
+      {AFTER_STALE_NOTE}
+    </p>
+  )
+}
+
 /** 段ごとの進み具合 (段が 1 つの問題は 5 つの段階を 1 列に並べる) */
 function ProgressSection({
   view,
@@ -376,12 +412,13 @@ function ProgressSection({
     return (
       <Section title="進み具合">
         <ul className="flex flex-col rounded-xl border border-line bg-surface px-5 py-2">
-          {(['problem', 'data', 'model', 'train', 'infer'] as const).map((stage) => (
+          {STAGE_KEYS.map((stage) => (
             <StageRow
               key={stage}
               stage={stage}
               item={progress[stage]}
               waiting={isWaiting(progress, stage)}
+              afterStale={isAfterStale(progress, stage)}
               part={null}
               partLabel=""
               project={project}
@@ -389,8 +426,12 @@ function ProgressSection({
             />
           ))}
         </ul>
+        {STAGE_KEYS.some((stage) => isAfterStale(progress, stage)) && <AfterStaleNote />}
       </Section>
     )
+  const partAfterStale = view.partProgress.some(({ progress: rows }) =>
+    STAGE_KEYS.some((stage) => isAfterStale({ ...rows, infer: null }, stage)),
+  )
   return (
     <Section title="段ごとの進み具合">
       {view.partProgress.map((item, index) => (
@@ -413,6 +454,7 @@ function ProgressSection({
             stage="infer"
             item={progress.infer}
             waiting={isInferWaiting(view)}
+            afterStale={isInferAfterStale(view)}
             parted
             part={null}
             partLabel=""
@@ -421,6 +463,7 @@ function ProgressSection({
           />
         </ul>
       </section>
+      {(partAfterStale || isInferAfterStale(view)) && <AfterStaleNote />}
     </Section>
   )
 }

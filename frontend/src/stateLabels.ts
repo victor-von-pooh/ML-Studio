@@ -12,3 +12,9 @@ export const STATE_LABELS: Record<ProgressState, string> = {
   done: '済み',
   none: '未着手',
 }
+
+/** 古い段階より後ろの済みの段階の下に添える文 (段階の並びと問題のページで同じ文にする) */
+export const AFTER_STALE_NOTE = '前の段階を作り直すと、この後の段階も古くなることがあります。'
+
+/** 古い段階より後ろの済みの段階の, 読み上げで状態の文字の後に足す文字 */
+export const AFTER_STALE_LABEL = '古いかもしれない'

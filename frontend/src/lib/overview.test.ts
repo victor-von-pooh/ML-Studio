@@ -1,5 +1,6 @@
 import {
   formatTime,
+  isInferAfterStale,
   isInferWaiting,
   isPartUnstarted,
   jobStateLabel,
@@ -463,6 +464,21 @@ describe('段に分けた問題の推論の前提の不足', () => {
     expect(waitingSummary('data', { ...view.progress!.problem!, back: null }, false)).toBe(
       '前の段階が済むと始められます。',
     )
+  })
+})
+
+describe('段に分けた問題の推論が古い段階より後ろか', () => {
+  it('どこかの段に古い段階があれば, 済みの推論を薄く出す', () => {
+    const stale = mark('stale', '問題の答えが変わりました。')
+    expect(isInferAfterStale(parted(part(), part({ data: stale }), DONE))).toBe(true)
+    expect(isInferAfterStale(parted(part({ problem: stale }), part(), DONE))).toBe(true)
+  })
+
+  it('古い段階が無いか, 推論が済みでなければ偽', () => {
+    const stale = mark('stale')
+    expect(isInferAfterStale(parted(part(), part(), DONE))).toBe(false)
+    expect(isInferAfterStale(parted(part({ data: stale }), part(), stale))).toBe(false)
+    expect(isInferAfterStale(parted(part({ data: stale }), part()))).toBe(false)
   })
 })
 

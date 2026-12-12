@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES, stageApiBase, type StageKey } from '../stages'
-import { STATE_LABELS, type ProgressState } from '../stateLabels'
+import {
+  AFTER_STALE_LABEL,
+  AFTER_STALE_NOTE,
+  STATE_LABELS,
+  type ProgressState,
+} from '../stateLabels'
 
-export { STATE_LABELS, type ProgressState }
+export { AFTER_STALE_LABEL, AFTER_STALE_NOTE, STATE_LABELS, type ProgressState }
 
 /** 段階が返す次にすること (docs/DESIGN.md 9 の節の R13 の `next`) */
 export interface StageNext {
@@ -125,6 +130,24 @@ export function isWaiting(progress: ProgressMap, key: StageKey): boolean {
   if (item?.state !== 'blocked' || item.back === null) return false
   const back = progress[item.back]
   return back !== null && UNFINISHED.includes(back.state)
+}
+
+/**
+ * 古い段階より後ろにある済みの段階か (docs/DESIGN.md 9 の節の R13 の ML-Studio が持つもの)
+ *
+ * 段階の並びの順で, 前のどこかに古い (`stale`) 段階がある済み (`done`) の段階なら真. 段階の並びと
+ * 問題のページでは薄く出し, 古くなっているかもしれないと添える. 前の段階を作り直しても, 結果が
+ * 変わらなければ後ろは済みのままなので (R13 の 2 つ目の決まり), 古いとは言い切らない. 応答の
+ * 状態は替えない
+ *
+ * @param progress - 段階ごとの進捗
+ * @param key - 見る段階
+ * @returns 前に古い段階がある済みの段階なら真
+ */
+export function isAfterStale(progress: ProgressMap, key: StageKey): boolean {
+  if (progress[key]?.state !== 'done') return false
+  const index = STAGES.findIndex((stage) => stage.key === key)
+  return STAGES.slice(0, index).some((stage) => progress[stage.key]?.state === 'stale')
 }
 
 /** ML-Studio のバーの下に出す次にすること */

@@ -13,6 +13,7 @@ import {
   useStageLocation,
 } from './lib/location'
 import {
+  isInferAfterStale,
   overviewStepOf,
   stepButtonName,
   stepPartOf,
@@ -20,7 +21,10 @@ import {
   type OverviewStep,
 } from './lib/overview'
 import {
+  AFTER_STALE_LABEL,
+  AFTER_STALE_NOTE,
   STATE_LABELS,
+  isAfterStale,
   isWaiting,
   labelOf,
   nextRequiredStage,
@@ -233,6 +237,7 @@ function StageNav({
   progress,
   next,
   hasProject,
+  afterStale,
   onGo,
 }: {
   stage: StageKey | null
@@ -240,11 +245,14 @@ function StageNav({
   progress: ProgressMap
   next: StageKey | null
   hasProject: boolean
+  /** 古い段階より後ろの済みの段階か (薄く出し, 古いかもしれないと添える) */
+  afterStale: (key: StageKey) => boolean
   onGo: (stage: StageKey) => void
 }) {
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
   const click = (key: StageKey) => (event: MouseEvent<HTMLAnchorElement>) =>
     plainClick(event, () => onGo(key))
+  const anyAfterStale = STAGES.some((item) => afterStale(item.key))
   return (
     <nav
       aria-label="段階"
@@ -261,9 +269,19 @@ function StageNav({
           const waiting = isWaiting(progress, item.key)
           const shown = waiting ? 'none' : mark?.state
           const summary = waiting ? '' : (mark?.summary ?? '')
+          // 古い段階より後ろの済みは, 古いと言い切らずに薄く出す (読み上げでは状態の文字の後に足す)
+          const dimDone = afterStale(item.key)
           // 点は色だけに頼らず, 状態の文字を読み上げ用にリンクの名前に含める (次にする段階は文字も足す)
-          const markText = shown ? STATE_LABELS[shown] + (isNext ? '、次にする段階' : '') : null
-          const dim = mark?.state === 'skip' || waiting
+          const markText = shown
+            ? STATE_LABELS[shown] +
+              (dimDone ? `、${AFTER_STALE_LABEL}` : '') +
+              (isNext ? '、次にする段階' : '')
+            : null
+          const described = [
+            summary ? `stage-summary-${item.key}` : null,
+            dimDone ? 'stage-after-stale-note' : null,
+          ].filter((id) => id !== null)
+          const dim = mark?.state === 'skip' || waiting || dimDone
           const color = isCurrent ? BAR.active : `${dim ? BAR.dim : BAR.muted} ${BAR.hover}`
           return (
             <li key={item.key} className="flex shrink-0">
@@ -271,15 +289,16 @@ function StageNav({
                 href={stageUrl(item.key, project)}
                 onClick={click(item.key)}
                 aria-current={isCurrent ? 'step' : undefined}
-                aria-describedby={summary ? `stage-summary-${item.key}` : undefined}
+                aria-describedby={described.length > 0 ? described.join(' ') : undefined}
                 // 状態の理由は常には出さず, ホバーで見せる (読み上げでは説明として読む)
                 title={summary || undefined}
                 data-state={mark?.state}
                 data-waiting={waiting ? 'true' : undefined}
+                data-after-stale={dimDone ? 'true' : undefined}
                 data-next={isNext ? 'true' : undefined}
                 className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
-                <StageDot stage={item.key} state={shown ?? 'none'} />
+                <StageDot stage={item.key} state={shown ?? 'none'} dim={dimDone} />
                 {item.label}
                 {/* 今の段階は状態の文字も見える形で小さく出す (読み上げは下の見えない文字で読む) */}
                 {isCurrent && shown && (
@@ -309,6 +328,17 @@ function StageNav({
           )
         })}
       </ol>
+      {/* 古い段階より後ろの済みがあるときだけ, 並びの下の行に添える. w-0 と min-w-full で, 並びの幅を
+          広げずに並びの下の 1 行を占める */}
+      {anyAfterStale && (
+        <p
+          id="stage-after-stale-note"
+          data-testid="stage-after-stale-note"
+          className={`w-0 min-w-full basis-full px-1 text-[12px] ${BAR.muted}`}
+        >
+          {AFTER_STALE_NOTE}
+        </p>
+      )}
       {!hasProject && (
         <p className={`shrink-0 text-[13px] ${BAR.muted}`}>問題を選ぶと進捗が出ます。</p>
       )}
@@ -464,6 +494,15 @@ export function Shell() {
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
+  // 古い段階より後ろの済みは薄く出す (R13). 推論はどの段からも作るので, 段に分けた問題では
+  // 他の段の古い段階も見る
+  const afterStale = (key: StageKey) =>
+    isAfterStale(progress, key) ||
+    (key === 'infer' &&
+      parts.length > 1 &&
+      view !== null &&
+      progress.infer?.state === 'done' &&
+      isInferAfterStale(view))
   // 問題の設定の段階にいる間に, 次にすることが指す段か段階が替わり, 別の段を指すようになったら, 段の欄も
   // その段に合わせる (読み方を変えた直後に, 次にすることは「傘」の段の話なのに, 段階の並びが 1 段目の
   // 済み・古いの表示を出さないため). 比べるのは段と段階だけにする (題と本文は「動いています。」の後ろの
@@ -740,6 +779,7 @@ export function Shell() {
             progress={progress}
             next={next}
             hasProject={listed}
+            afterStale={afterStale}
             onGo={go}
           />
         )}

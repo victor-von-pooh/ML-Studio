@@ -20,23 +20,26 @@ const DOT: Record<ProgressState, string> = {
 
 /**
  * 段階の目印の点 (読み上げから外す. 状態はリンクの名前の文字で読む). `testId` は省くと
- * `stage-dot-<段階の鍵>` (上部のバーの段階の並び. 問題のページは同じ段階の点を段ごとに出すので別の名前にする)
+ * `stage-dot-<段階の鍵>` (上部のバーの段階の並び. 問題のページは同じ段階の点を段ごとに出すので別の名前にする).
+ * `dim` は古い段階より後ろの済みで, 点も薄く出す (名前の文字だけ薄くても, 点の色で済みと読めてしまうため)
  */
 export function StageDot({
   stage,
   state,
   testId,
+  dim = false,
 }: {
   stage: StageKey
   state: ProgressState
   testId?: string
+  dim?: boolean
 }) {
   return (
     <span
       aria-hidden
       data-testid={testId ?? `stage-dot-${stage}`}
       data-dot={state}
-      className={`box-border shrink-0 ${DOT[state]}`}
+      className={`box-border shrink-0 ${DOT[state]} ${dim ? 'opacity-40' : ''}`}
     >
       {state === 'blocked' ? '!' : null}
     </span>
