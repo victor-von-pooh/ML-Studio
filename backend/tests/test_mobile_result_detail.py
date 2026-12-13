@@ -17,7 +17,7 @@ from ml_studio.mobile import (
 
 def detailed_state() -> dict[str, Any]:
     """
-    結論の 1 文と理由の箇条を持つ結果のある段階の返す物を作る関数
+    結論の 1 文と理由の箇条を持つ結果のある段階の返すものを作る関数
 
     Parameters
     ----------
@@ -26,7 +26,7 @@ def detailed_state() -> dict[str, Any]:
     Returns
     ----------
     state: dict[str, Any]
-        make_state の r-1 に要約の詳細と判定の 1 文を足した物
+        make_state の r-1 に要約の詳細と判定の 1 文を足したもの
     """
     state = make_state()
     first = state["results"][0]

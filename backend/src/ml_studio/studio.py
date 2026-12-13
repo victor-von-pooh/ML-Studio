@@ -83,7 +83,7 @@ def broken_item(row: dict[str, Any]) -> dict[str, Any]:
 
 def run_path(job: dict[str, Any]) -> Optional[str]:
     """
-    ジョブの実験の, 学習・評価の段階の中の経路を作る関数
+    ジョブの実験の, 学習・評価の段階の中のパスを作る関数
 
     Parameters
     ----------
@@ -147,7 +147,7 @@ async def read_experiments(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problem: str
         問題の識別子
     parts: list[str]
@@ -236,7 +236,7 @@ async def read_overview_results(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problem: str
         問題の識別子
 
@@ -244,7 +244,7 @@ async def read_overview_results(
     ----------
     results: dict[str, Any]
         items (スマホ用の API の結果の一覧の項目に, 推論の段階の中の結果の
-        画面の経路 path を足したもの) と, それより多いかを表す more
+        画面のパス path を足したもの) と, それより多いかを表す more
 
     Raises
     ----------
@@ -277,7 +277,7 @@ def create_studio_api(
     ----------
     apis: Optional[Mapping[str, ASGIApp]] = None
         段階の鍵 (problem, data, model, train, infer) ごとの段階の API,
-        None の場合は段階を呼ぶ経路が全て 502 になる
+        None の場合は段階を呼ぶエンドポイントが全て 502 になる
     timeout: float = STAGE_TIMEOUT
         段階の API の 1 回の呼び出しの秒数の上限
     request_seconds: float = REQUEST_SECONDS
@@ -296,7 +296,7 @@ def create_studio_api(
         """
         404 を画面向けの文で返す関数
 
-        経路が無いときは ML-Studio の合わない API の経路と同じ文にし, 経路の
+        エンドポイントが無いときは ML-Studio の合わない API のパスと同じ文にし, エンドポイントの
         中で決めた文 (一覧に無い問題) はそのまま返す
 
         Parameters
@@ -304,7 +304,7 @@ def create_studio_api(
         request: Request
             リクエスト
         error: Exception
-            経路が無いエラーか, 経路の中の 404
+            エンドポイントが無いエラーか, エンドポイントの中の 404
 
         Returns
         ----------
@@ -341,7 +341,7 @@ def create_studio_api(
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
             {
-                "detail": f"{name}のアプリが応答しません。ML-Studio を"
+                "detail": f"{name}の段階が応答しません。ML-Studio を"
                 "起動し直してから、もう一度試してください。"
             },
             status_code=502,
@@ -358,7 +358,7 @@ def create_studio_api(
         Parameters
         ----------
         stages: StageClient
-            要求ごとの段階の API を呼ぶ物
+            要求ごとの段階の API を呼ぶもの
         rows: list[dict[str, Any]]
             問題の設定の段階の GET /problems の行 (識別子の形を確かめたもの)
 

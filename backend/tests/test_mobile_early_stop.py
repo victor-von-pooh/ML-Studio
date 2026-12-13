@@ -18,7 +18,7 @@ def finished_job(**run: Any) -> dict[str, Any]:
     Returns
     ----------
     job: dict[str, Any]
-        学習・評価の段階の JobInfo に似た物
+        学習・評価の段階の JobInfo に似たもの
     """
     job = make_job(
         "job-early",

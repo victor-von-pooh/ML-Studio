@@ -19,7 +19,7 @@ from ml_studio.stages import (
     pick_result_job,
 )
 
-# 段階の API の返す物に混ぜる, 外に出してはいけない値
+# 段階の API の返すものに混ぜる, 外に出してはいけない値
 LEAK = "secret-local-value"
 
 # 実験の名前, 日付, 時刻と, 学習・評価の段階の実験の ID
@@ -96,7 +96,7 @@ def make_job(
 
 
 class Recorder:
-    """段階の API の前に置き, 呼ばれた経路とメソッドを記録する ASGI"""
+    """段階の API の前に置き, 呼ばれたパスとメソッドを記録する ASGI"""
 
     def __init__(
         self, stage: str, app: ASGIApp, calls: list[tuple[str, str, str]]
@@ -136,7 +136,7 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     Parameters
     ----------
     state: dict[str, Any]
-        返す物 (jobs, bundles, results, history, run_results, problems,
+        返すもの (jobs, bundles, results, history, run_results, problems,
         fail, slow, fail_jobs, fail_run_results)
 
     Returns
@@ -291,7 +291,7 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
 
 def make_state() -> dict[str, Any]:
     """
-    テストの段階の API の返す物を作る関数
+    テストの段階の API の返すものを作る関数
 
     Parameters
     ----------
@@ -438,7 +438,7 @@ class Setup:
         timeout: float = 5.0,
         clock: Optional[Callable[[], datetime]] = None,
     ):
-        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, クライアント
+        # 段階の API の呼ばれた (段階, メソッド, パス) の並びと, クライアント
         self.calls: list[tuple[str, str, str]] = []
         apis = {
             key: Recorder(key, api, self.calls)
@@ -455,7 +455,7 @@ class Setup:
         Parameters
         ----------
         path: str
-            /api/mobile/v1 の後の経路
+            /api/mobile/v1 の後のパス
 
         Returns
         ----------
@@ -530,7 +530,7 @@ def test_problems_stage_down() -> None:
     response = Setup(state).get("/problems")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "問題の設定のアプリが応答しません。"
+        "detail": "問題の設定の段階が応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
     state["fail"] = []
@@ -797,7 +797,7 @@ def test_curve() -> None:
 
 def test_curve_empty_and_errors() -> None:
     """
-    実験が無いか経路に使えない値では段階の実験を呼ばずに空の系列を返し,
+    実験が無いかパスに使えない値では段階の実験を呼ばずに空の系列を返し,
     ジョブが無ければ 404, 段階が落ちれば 502 になることを確かめる関数
 
     Parameters
@@ -839,7 +839,7 @@ def test_curve_empty_and_errors() -> None:
     response = Setup(state).get("/jobs/job-new/curve")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "学習・評価のアプリが応答しません。"
+        "detail": "学習・評価の段階が応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 
@@ -912,7 +912,7 @@ def test_results() -> None:
     response = Setup(state).get(f"/problems/{PROBLEM}/results")
     assert response.status_code == 502
     assert response.json() == {
-        "detail": "推論のアプリが応答しません。"
+        "detail": "推論の段階が応答しません。"
         + "Mac の ML-Studio を起動し直してから、もう一度試してください。"
     }
 
@@ -1072,8 +1072,8 @@ def test_bad_identifier(bad: str) -> None:
 
 def test_stage_calls_fixed() -> None:
     """
-    各経路が段階の API に送る経路とメソッドが表の物だけで, 書く呼び出しが
-    無く, 表に無い経路は呼べないことを確かめる関数
+    各エンドポイントが段階の API に送るパスとメソッドが表のものだけで, 書く呼び出しが
+    無く, 表に無いエンドポイントは呼べないことを確かめる関数
 
     Parameters
     ----------
@@ -1113,7 +1113,7 @@ def test_stage_calls_fixed() -> None:
             for key, verb, pattern in ALLOWED_CALLS
         ), (stage, method, path)
 
-    # 表の経路を全て呼んだこと
+    # 表のエンドポイントを全て呼んだこと
     called = {(stage, path) for stage, _, path in setup.calls}
     assert ("problem", "/problems") in called
     assert {stage for stage, path in called if path == "/progress"} == set(
@@ -1126,7 +1126,7 @@ def test_stage_calls_fixed() -> None:
     assert ("infer", "/bundles") in called
     assert ("infer", "/results") in called
 
-    # 表に無い経路とメソッドは呼ばない
+    # 表に無いパスとメソッドは呼ばない
     client = StageClient(
         {
             key: Recorder(key, api, [])
@@ -1147,7 +1147,7 @@ def test_stage_calls_fixed() -> None:
 
 def test_not_found_keeps_detail() -> None:
     """
-    合わない経路は ML-Studio が決めた文の 404, 経路の中の 404 は固有の文のまま
+    合わないパスは ML-Studio が決めた文の 404, エンドポイントの中の 404 は固有の文のまま
     であることを確かめる関数
 
     Parameters

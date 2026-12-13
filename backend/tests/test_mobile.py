@@ -26,7 +26,7 @@ from ml_studio.mobile import (
 TOKEN = "test-token"
 MOBILE_TOKEN = "mobile-token-0123456789abcdef"
 
-# スマホ用の API の ML-Studio の情報の経路
+# スマホ用の API の ML-Studio の情報のエンドポイント
 INFO = "/api/mobile/v1/info"
 
 # 接続コード
@@ -200,7 +200,7 @@ def test_mobile_token_scoped(
     assert client.get(INFO).status_code == 401
     client.cookies.clear()
 
-    # ML-Studio の見本のデータを作る経路はスマホ用のトークンでは呼べない
+    # ML-Studio の見本のデータを作るエンドポイントはスマホ用のトークンでは呼べない
     sample = {"example": "解約の引き止め"}
     same = {"origin": "http://testserver"}
     assert (
@@ -215,12 +215,12 @@ def test_mobile_token_scoped(
         headers={**mobile_header, **same},
     ).status_code in (404, 405)
 
-    # 区切りの無い /api/mobile/v10 の, 他の /api と同じ確かめ
+    # 区切りの無い /api/mobile/v10 の, 他の /api と同じ確認
     path = "/api/mobile/v10/info"
     assert client.get(path, headers=shell_header).status_code == 404
     assert client.get(path, headers=mobile_header).status_code == 401
 
-    # 合わない経路と末尾の / の, ML-Studio が決めた文の 404
+    # 合わないパスと末尾の / の, ML-Studio が決めた文の 404
     for path in ("/api/mobile/v1/x", "/api/mobile/v1/"):
         response = client.get(path, headers=mobile_header)
         assert response.status_code == 404
@@ -327,7 +327,7 @@ def test_mobile_rate_limited(
 
 def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    数える送り元の表が上限を超えず, 古い物から消えることを確かめる関数
+    数える送り元の表が上限を超えず, 古いものから消えることを確かめる関数
 
     Parameters
     ----------
@@ -342,7 +342,7 @@ def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock()
     limiter = FailureLimiter(clock)
 
-    # 上限までの数えと, 新しい送り元での最後の失敗の古い物の削除
+    # 上限までの数えと, 新しい送り元での最後の失敗の古いものの削除
     for step, source in enumerate("abcd"):
         clock.now = float(step)
         limiter.fail(source)
@@ -368,7 +368,7 @@ def test_limiter_table_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_mobile_token_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    スマホ用のトークンの決め方と, 決めた値の確かめを確かめる関数
+    スマホ用のトークンの決め方と, 決めた値の検査を確かめる関数
 
     Parameters
     ----------
@@ -457,7 +457,7 @@ def test_cli_mobile_host_checked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    --mobile の起動の --host と --mobile-host の確かめを確かめる関数
+    --mobile の起動の --host と --mobile-host の検査を確かめる関数
 
     Tailscale の範囲の外の --host と, MagicDNS の形でない --mobile-host
     で 1 で終わること
@@ -529,7 +529,7 @@ def test_cli_mobile_token_checked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    --mobile の起動のトークンの確かめを確かめる関数
+    --mobile の起動のトークンの検査を確かめる関数
 
     短いか ML-Studio の画面と同じ ML_STUDIO_MOBILE_TOKEN と, 短い ML_STUDIO_TOKEN
     で 1 で終わること
@@ -650,7 +650,7 @@ def test_cli_mobile_starts(
     client = TestClient(app, base_url="http://other.ts.net:8760")
     assert client.get(INFO, headers=good).status_code == 400
 
-    # --mobile-host 無しの, QR コードを出さない知らせ
+    # --mobile-host 無しの, QR コードを出さない通知
     monkeypatch.setattr(
         sys, "argv", ["ml-studio", "--mobile", "--host", "100.64.0.1"]
     )
@@ -755,7 +755,7 @@ def test_connect_text() -> None:
         "期限が切れたら Enter を押すと新しい QR コードを出します。"
     )
 
-    # --mobile-host 無しの知らせ (トークンを出さない)
+    # --mobile-host 無しの通知 (トークンを出さない)
     text = connect_text(None, 8760, CODE)
     assert "\n" not in text
     assert text.startswith("警告: --mobile-host が無いので")
@@ -770,7 +770,7 @@ def test_e2e_loopback_needs_env_and_loopback(
     試験の起動の待ち受けが, 環境変数と 127.0.0.1 の両方で許されることを確かめる関数
 
     環境変数が無いか 1 以外なら 127.0.0.1 も断り, 環境変数があっても
-    127.0.0.1 以外のアドレスは Tailscale の範囲の確かめのままであること
+    127.0.0.1 以外のアドレスは Tailscale の範囲の確認のままであること
 
     Parameters
     ----------

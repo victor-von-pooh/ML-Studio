@@ -298,7 +298,7 @@ describe('問題のページの次にすること', () => {
     const view = parted(
       part({ train: red }),
       part({ train: red }),
-      mark('blocked', '「傘」の段の学習がまだ済んでいません。', { back: 'train' }),
+      mark('blocked', '2 段目「傘」の学習がまだ済んでいません。', { back: 'train' }),
     )
     for (const openPart of ['1 段目', '傘', null]) {
       const step = overviewStepOf(view, openPart)
@@ -306,7 +306,7 @@ describe('問題のページの次にすること', () => {
         stage: 'train',
         part: '傘',
         label: '学習・評価を開く',
-        detail: '「傘」の段の学習がまだ済んでいません。',
+        detail: '2 段目「傘」の学習がまだ済んでいません。',
         path: null,
       })
       expect(step?.stage).not.toBe('infer')

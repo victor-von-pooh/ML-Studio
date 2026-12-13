@@ -39,10 +39,10 @@ def progress(state: str, summary: str = "文") -> dict[str, Any]:
 
 def chained_state() -> dict[str, Any]:
     """
-    段に分けた問題を持つ段階の API の返す物を作る関数
+    段に分けた問題を持つ段階の API の返すものを作る関数
 
     1 段目「天気」は学習が済み, 2 段目「傘」はデータの分析から未着手.
-    推論パッケージ b-1 は傘の段, b-2 は天気の段から作った物
+    推論パッケージ b-1 は傘の段, b-2 は天気の段から作ったもの
 
     Parameters
     ----------
@@ -51,7 +51,7 @@ def chained_state() -> dict[str, Any]:
     Returns
     ----------
     state: dict[str, Any]
-        make_state に段の値を足した物
+        make_state に段の値を足したもの
     """
     state = make_state()
     state["problems"][0]["parts"] = [WEATHER, UMBRELLA]

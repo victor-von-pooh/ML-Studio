@@ -86,7 +86,7 @@ def rows_body(
 
 def chosen_state(result: dict[str, Any], rows: Any = None) -> dict[str, Any]:
     """
-    選ばれた行の一覧を読める段階の返す物を作る関数
+    選ばれた行の一覧を読める段階の返すものを作る関数
 
     Parameters
     ----------
@@ -98,7 +98,7 @@ def chosen_state(result: dict[str, Any], rows: Any = None) -> dict[str, Any]:
     Returns
     ----------
     state: dict[str, Any]
-        make_state に結果と行の応答を足した物
+        make_state に結果と行の応答を足したもの
     """
     state = make_state()
     state["results"].append(copy.deepcopy(result))

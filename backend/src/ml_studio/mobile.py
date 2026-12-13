@@ -63,7 +63,7 @@ API_VERSIONS = [1]
 MOBILE_TOKEN_ENV = "ML_STUDIO_MOBILE_TOKEN"
 MOBILE_TOKEN_MIN = 24
 
-# --mobile で待ち受けてよい Tailscale の網の範囲
+# --mobile で待ち受けてよい Tailscale のネットワークの範囲
 TAILSCALE_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
 
 # 試験の起動だけで --mobile の待ち受けに許す, 手元の Mac の中だけのアドレスと,
@@ -84,7 +84,7 @@ MOBILE_HOST_PATTERN = re.compile(
 CONNECT_PREFIX = "mlstudio://connect"
 CONNECT_VERSION = "2"
 
-# 接続コードの交換の経路 (トークン無しで呼べる唯一の経路),
+# 接続コードの交換のエンドポイント (トークン無しで呼べる唯一のエンドポイント),
 # 接続コードの有効な秒数と乱数のバイト数
 PAIR_PATH = MOBILE_PREFIX + "/pair"
 CODE_SECONDS = 300.0
@@ -125,7 +125,7 @@ LIMIT_DETAIL_MAX = 200
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTO_PIXELS = 40_000_000
 
-# 写真の経路が同時に処理する枚数の上限
+# 写真のエンドポイントが同時に処理する枚数の上限
 MAX_PHOTOS = 3
 PHOTO_DIR_NAME = "mobile-photos"
 
@@ -169,7 +169,7 @@ MAX_WARNING_JOBS = 10
 # 警告のための指標の推移の取得全体の制限時間 (秒). 超えた分は none
 WARNING_TIMEOUT = 4.0
 
-# 警告の判定結果をキャッシュする秒数と件数の上限 (件数が超えたら古い物から捨てる)
+# 警告の判定結果をキャッシュする秒数と件数の上限 (件数が超えたら古いものから捨てる)
 WARNING_CACHE_SEC = 30.0
 MAX_WARNING_CACHE = 100
 
@@ -439,7 +439,7 @@ def connect_text(mobile_host: Optional[str], port: int, code: str) -> str:
     Returns
     ----------
     text: str
-        QR コードと同じ中身の文, --mobile-host が無い場合は知らせの文
+        QR コードと同じ中身の文, --mobile-host が無い場合は通知の文
     """
     if mobile_host is None:
         text = (
@@ -482,7 +482,7 @@ TOO_MANY_FAILURES = (
 # 送り元ごとにトークンの失敗を数え, 多すぎる送り元を止めるクラス
 # (FAILURE_WINDOW 秒の間に FAILURE_LIMIT 回を超えて失敗した送り元を, その後の
 # BLOCK_SECONDS 秒の間止める. 数える送り元は MAX_SOURCES までで, 超える
-# ときは古い物を消す. 手元のプロセスの記憶を食い潰さないため)
+# ときは古いものを消す. 手元のプロセスの記憶を食い潰さないため)
 class FailureLimiter:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         # 今の時刻 (秒) を返す処理, 送り元ごとの窓の中の失敗の時刻と止める
@@ -669,7 +669,7 @@ class DeviceRegistry:
         Parameters
         ----------
         name: str
-            スマホの名前 (clean_device_name を通した物)
+            スマホの名前 (clean_device_name を通したもの)
 
         Returns
         ----------
@@ -784,7 +784,7 @@ class DeviceRegistry:
         return found
 
 
-# つないでいる台数が上限で交換できないことを表す誤り
+# つないでいる台数が上限で交換できないことを表すエラー
 class DevicesFull(Exception):
     pass
 
@@ -800,7 +800,7 @@ class PairingCodes:
         clock: Callable[[], float] = time.monotonic,
         lifetime: float = CODE_SECONDS,
     ):
-        # スマホの記録, 失敗を数える物, 今の時刻 (秒) を返す処理,
+        # スマホの記録, 失敗を数えるもの, 今の時刻 (秒) を返す処理,
         # コードの有効な秒数, 今のコードとその期限の時刻
         self.devices = devices
         self.limiter = limiter
@@ -1593,7 +1593,7 @@ def create_mobile_api(
     """
     スマホ用の版付きの API を作る関数
 
-    トークンの確かめは ML-Studio の check_token が行うので, ここでは持たない
+    トークンの確認は ML-Studio の check_token が行うので, ここでは持たない
 
     Parameters
     ----------
@@ -1603,7 +1603,7 @@ def create_mobile_api(
         ML-Studio の版
     apis: Optional[Mapping[str, ASGIApp]] = None
         段階の鍵 (problem, data, model, train, infer) ごとの段階の API,
-        None の場合は段階を呼ぶ経路が全て 502 になる
+        None の場合は段階を呼ぶエンドポイントが全て 502 になる
     timeout: float = STAGE_TIMEOUT
         段階の API の 1 回の呼び出しの秒数の上限
     photo_dir: Optional[Path] = None
@@ -1612,7 +1612,7 @@ def create_mobile_api(
     clock: Optional[Callable[[], datetime]] = None
         今の時刻 (時差付き) を返す関数, None の場合は Mac の今の時刻
     pairing: Optional[PairingCodes] = None
-        接続コードの交換 (POST /pair) を持つ物, None の場合は /pair が無い
+        接続コードの交換 (POST /pair) を持つもの, None の場合は /pair が無い
 
     Returns
     ----------
@@ -1627,7 +1627,7 @@ def create_mobile_api(
     # やり直しを処理中のジョブ (プロセスの中だけ. 二重の開始を防ぐため)
     rerunning: set[str] = set()
     # 警告の判定結果 (キーは (ジョブ, 実験の project_id, run_id), 値は取得した時刻と警告).
-    # 取得に成功した結果だけをキャッシュする. 取得中の物は inflight で共有する
+    # 取得に成功した結果だけをキャッシュする. 取得中のものは inflight で共有する
     verdicts: dict[tuple[str, str, str], tuple[datetime, str]] = {}
     inflight: dict[tuple[str, str, str], asyncio.Future[str]] = {}
     clean_photo_dir(photos)
@@ -1635,9 +1635,9 @@ def create_mobile_api(
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
         """
-        スマホ用の API の 404 を利用者向けの文で返す関数
+        スマホ用の API の 404 をユーザー向けの文で返す関数
 
-        経路が無いときは ML-Studio が決めた文にし, 経路の中で決めた固有の文
+        エンドポイントが無いときは ML-Studio が決めた文にし, エンドポイントの中で決めた固有の文
         (ジョブが無いなど) はそのまま返す
 
         Parameters
@@ -1645,7 +1645,7 @@ def create_mobile_api(
         request: Request
             リクエスト
         error: Exception
-            経路が無い誤りか, 経路の中の 404
+            エンドポイントが無いエラーか, エンドポイントの中の 404
 
         Returns
         ----------
@@ -1672,7 +1672,7 @@ def create_mobile_api(
         request: Request
             リクエスト
         error: StageError
-            段階の誤り
+            段階のエラー
 
         Returns
         ----------
@@ -1682,7 +1682,7 @@ def create_mobile_api(
         name = STAGE_NAMES.get(error.stage, error.stage)
         response = JSONResponse(
             {
-                "detail": f"{name}のアプリが応答しません。Mac の ML-Studio を"
+                "detail": f"{name}の段階が応答しません。Mac の ML-Studio を"
                 "起動し直してから、もう一度試してください。"
             },
             status_code=502,
@@ -1692,12 +1692,12 @@ def create_mobile_api(
 
     def check_identifier(value: str, label: str) -> None:
         """
-        経路の識別子の形を確かめ, 合わなければ段階を呼ばず 404 にする関数
+        パスの識別子の形を確認し, 合わなければ段階を呼ばず 404 にする関数
 
         Parameters
         ----------
         value: str
-            経路の識別子
+            パスの識別子
         label: str
             404 の文に入れる名前 (問題, ジョブ, 推論パッケージ)
 
@@ -1758,7 +1758,7 @@ def create_mobile_api(
             """
             接続コードを, そのスマホだけのトークンと交換する関数
 
-            トークン無しで呼べる唯一の経路 (ML-Studio の check_token が通す).
+            トークン無しで呼べる唯一のエンドポイント (ML-Studio の check_token が通す).
             失敗は送り元ごとの失敗の回数に数え, 上限を超えたら 429
 
             Parameters
@@ -1771,7 +1771,7 @@ def create_mobile_api(
             ----------
             response: JSONResponse
                 {"token": "<そのスマホだけのトークン>"}, 合わなければ 401,
-                体が上限を超えれば 413, 失敗が多すぎれば 429 (体の形の誤りは
+                体が上限を超えれば 413, 失敗が多すぎれば 429 (体の形のエラーは
                 合わないコードと同じ 401)
             """
             source = request.client.host if request.client else ""
@@ -2121,7 +2121,7 @@ def create_mobile_api(
             (動いているジョブの数)
         """
         # since は時差付きの ISO 8601 だけ (時差の + は URL では %2B).
-        # 読めなければ 400 (利用者向けの文に決まりは書かない)
+        # 読めなければ 400 (ユーザー向けの文に決まりは書かない)
         start = parse_time(since)
         if start is None:
             raise HTTPException(
@@ -2211,7 +2211,7 @@ def create_mobile_api(
             "series": [],
         }
 
-        # 実験が無いか, 経路に使えない値なら, 段階を呼ばずに空の系列
+        # 実験が無いか, パスに使えない値なら, 段階を呼ばずに空の系列
         path = run_api_path(
             info_body.get("project_id"), info_body.get("run_id")
         )
@@ -2358,7 +2358,7 @@ def create_mobile_api(
                 await asyncio.wait(tasks, timeout=RECENT_TIMEOUT_SEC)
         finally:
             # 間に合わなかった取得と, リクエストの取り消しで残った取得を
-            # 取り消し, 終わるのを待つ (取り消した物は取得できなかった物)
+            # 取り消し, 終わるのを待つ (取り消したものは取得できなかったもの)
             unfinished = [task for task in tasks if not task.done()]
             for task in unfinished:
                 task.cancel()
@@ -2609,7 +2609,7 @@ def create_mobile_api(
 
     async def infer_photo(bundle: str, request: Request) -> dict[str, Any]:
         """
-        写真を読み, 確かめ, 推論して v1 の項目を返す関数
+        写真を読み, 確認し, 推論して v1 の項目を返す関数
 
         Parameters
         ----------
@@ -2835,7 +2835,7 @@ def create_mobile_api(
             "学習・評価の段階が応答しません。一覧を読み直し、学習が"
             "始まっていなければもう一度試してください。",
         )
-        # 段階の rerun を 1 回だけ呼び, 誤りを ML-Studio の文に替える
+        # 段階の rerun を 1 回だけ呼び, エラーを ML-Studio の文に替える
         rerunning.add(job)
         try:
             result = await stages.call(

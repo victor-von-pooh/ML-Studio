@@ -50,12 +50,12 @@ def make_client(
     Returns
     ----------
     setup: tuple[TestClient, PairingCodes, str]
-        トークンを付けない呼び出し, 接続コードの物, 作った接続コード
+        トークンを付けない呼び出し, 接続コードを持つオブジェクト, 作った接続コード
     """
     app = build_app(tmp_path, monkeypatch)
     pairing: PairingCodes = app.state.pairing
 
-    # 経路が持つ物の時刻と失敗の数え方の差し替え
+    # エンドポイントが使う時刻と失敗の数え方の差し替え
     pairing.clock = clock
     pairing.limiter = FailureLimiter(clock)
     app.state.limiter = pairing.limiter
@@ -224,7 +224,7 @@ def test_pair_wrong_code(
     assert client.post(PAIR_PATH, content=b"not json").status_code == 401
     assert client.post(PAIR_PATH, json=["code"]).status_code == 401
 
-    # 本物のコードは誤りの後も交換できる
+    # 本物のコードはエラーの後も交換できる
     assert pair(client, code).status_code == 200
 
 
@@ -257,7 +257,7 @@ def test_pair_rate_limited(
     assert pair(client, "wrong").status_code == 429
     assert pair(client, code).status_code == 429
 
-    # トークンの経路も同じ送り元は止まり, 他の送り元は止まらない
+    # トークンのエンドポイントも同じ送り元は止まり, 他の送り元は止まらない
     good = {"x-studio-token": MOBILE_TOKEN}
     assert client.get(INFO, headers=good).status_code == 429
     assert pair(other, code).status_code == 200
@@ -282,7 +282,7 @@ def test_pair_only_open_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    トークン無しで呼べるスマホ用の経路が POST /pair だけであることを
+    トークン無しで呼べるスマホ用のエンドポイントが POST /pair だけであることを
     確かめる関数
 
     Parameters
@@ -299,7 +299,7 @@ def test_pair_only_open_route(
     client, _, code = make_client(tmp_path, monkeypatch, Clock())
     assert pair(client, code).status_code == 200
 
-    # 他のメソッドの /pair と他の経路は 401 (トークン無し)
+    # 他のメソッドの /pair と他のエンドポイントは 401 (トークン無し)
     base = "/api/mobile/v1"
     assert client.get(PAIR_PATH).status_code == 401
     assert client.put(PAIR_PATH, json={"code": code}).status_code == 401

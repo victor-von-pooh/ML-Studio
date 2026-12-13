@@ -692,7 +692,7 @@ def history_calls(setup: Setup) -> int:
 def test_warning_cache_ttl() -> None:
     """
     期限の内は指標の推移を取得し直さず, 期限が切れたら取得し直すことと,
-    一覧の経路が違っても同じジョブの判定を共有することを確認する関数
+    一覧のエンドポイントが違っても同じジョブの判定を共有することを確認する関数
 
     Parameters
     ----------
@@ -788,7 +788,7 @@ def test_warning_cache_skips_failures(
 
 def test_warning_cache_limit() -> None:
     """
-    持つ判定の件数が MAX_WARNING_CACHE を超えないことと, 超えたら古い物から捨てられることを確認する関数
+    持つ判定の件数が MAX_WARNING_CACHE を超えないことと, 超えたら古いものから捨てられることを確認する関数
 
     Parameters
     ----------
@@ -808,7 +808,7 @@ def test_warning_cache_limit() -> None:
         setup.get("/training/running")
         clock.advance(0.001)
     assert history_calls(setup) == total
-    # 古い物は捨てられ, 新しい物は残る
+    # 古いものは捨てられ, 新しいものは残る
     state["jobs"] = [make_job(f"job-{total - 1}")]
     setup.get("/training/running")
     assert history_calls(setup) == total

@@ -237,13 +237,13 @@ describe('nextStepOf', () => {
     })
     progress.infer = item('blocked', {
       back: 'train',
-      summary: '「傘」の段の学習がまだ済んでいません。',
+      summary: '2 段目「傘」の学習がまだ済んでいません。',
     })
     const step = nextStepOf(progress)
     expect(step).toMatchObject({
       stage: 'train',
       label: '学習・評価を開く',
-      detail: '「傘」の段の学習がまだ済んでいません。',
+      detail: '2 段目「傘」の学習がまだ済んでいません。',
       path: null,
     })
     expect(step?.stage).not.toBe('infer')
