@@ -3,9 +3,11 @@ import { EMPTY, toProgress } from './progress'
 import {
   formatTime,
   isDimmedDone,
+  isFailedResult,
   isInferWaiting,
   isPartUnstarted,
   jobStateLabel,
+  latestExperimentOf,
   overviewStepOf,
   partHeadline,
   partListOf,
@@ -15,6 +17,8 @@ import {
   stepButtonName,
   stepPartOf,
   toOverview,
+  type Experiment,
+  type InferResult,
   type Overview,
   type PartProgress,
   waitingSummary,
@@ -658,5 +662,73 @@ describe('stageProgressOf', () => {
     const view = parted(part(), part())
     expect(stageProgressOf(view, '無い段')).toEqual(EMPTY)
     expect(stageProgressOf({ ...view, progress: null }, '傘')).toEqual(EMPTY)
+  })
+})
+
+describe('latestExperimentOf', () => {
+  const experiment = (job: string, startedAt: string | null): Experiment => ({
+    job,
+    state: 'completed',
+    startedAt,
+    name: null,
+    model: null,
+    verdict: { level: null, reason: null },
+    path: null,
+  })
+  const group = (part: string | null, ...items: Experiment[]) => ({
+    part,
+    items,
+    more: false,
+    path: null,
+  })
+
+  it('段ごとの先頭のうち, 起動の時刻が最も新しい実験を段の名前と一緒に返す', () => {
+    const found = latestExperimentOf([
+      group('天気', experiment('a', '2026-12-10T08:00:00'), experiment('b', '2026-12-13T08:00:00')),
+      group('傘', experiment('c', '2026-12-12T08:00:00')),
+    ])
+    expect(found?.item.job).toBe('c')
+    expect(found?.part).toBe('傘')
+  })
+
+  it('時刻の読めない実験は古いものとして扱い, 実験が無ければ null', () => {
+    expect(
+      latestExperimentOf([group(null, experiment('a', null)), group('傘', experiment('b', 'x'))])
+        ?.item.job,
+    ).toBe('a')
+    expect(
+      latestExperimentOf([
+        group(null, experiment('a', null)),
+        group('傘', experiment('b', '2026-12-01')),
+      ])?.item.job,
+    ).toBe('b')
+    expect(latestExperimentOf([group(null)])).toBeNull()
+    expect(latestExperimentOf(null)).toBeNull()
+  })
+})
+
+describe('isFailedResult', () => {
+  const result = (
+    conclusion: InferResult['conclusion']['level'],
+    verdict: InferResult['verdict']['level'],
+  ) =>
+    ({
+      id: 'r',
+      createdAt: null,
+      part: null,
+      chained: false,
+      answerPart: null,
+      decided: null,
+      verdict: { level: verdict, reason: null },
+      conclusion: { level: conclusion, reason: null },
+      caution: null,
+      path: null,
+    }) satisfies InferResult
+
+  it('結論が失敗か, 学習の評価が赤なら失敗', () => {
+    expect(isFailedResult(result('bad', 'good'))).toBe(true)
+    expect(isFailedResult(result('good', 'bad'))).toBe(true)
+    expect(isFailedResult(result('unclear', 'unclear'))).toBe(false)
+    expect(isFailedResult(result(null, null))).toBe(false)
   })
 })

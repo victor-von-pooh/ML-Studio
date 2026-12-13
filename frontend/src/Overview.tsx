@@ -1,4 +1,4 @@
-import { ChevronRight, LoaderCircle, TriangleAlert } from 'lucide-react'
+import { ChevronRight, CircleCheck, CircleX, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 
@@ -8,10 +8,12 @@ import {
   PART_STAGES,
   formatTime,
   isDimmedDone,
+  isFailedResult,
   isInferWaiting,
   isPartDone,
   isPartUnstarted,
   jobStateLabel,
+  latestExperimentOf,
   overviewStepOf,
   partButtonName,
   partHeadline,
@@ -45,11 +47,23 @@ import { HOME_PATH, stageUrl, type StageKey } from './stages'
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
 
-/** 判定の色 (地, 文字, 枠. 共通の部品の Badge と同じ色) */
-const VERDICT_TONES = {
-  good: 'border-label-done-border bg-label-done-bg text-label-done-text',
-  unclear: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
-  bad: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
+/** 判定ごとの語, 印, 色 (共通の部品の VerdictBadge と同じ語と色) */
+const VERDICT_LOOKS = {
+  good: {
+    word: '良い',
+    icon: CircleCheck,
+    className: 'border-label-done-border bg-label-done-bg text-label-done-text',
+  },
+  unclear: {
+    word: '注意',
+    icon: TriangleAlert,
+    className: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
+  },
+  bad: {
+    word: '失敗',
+    icon: CircleX,
+    className: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
+  },
 } as const
 
 /** 判定の見出しが無いときの語 */
@@ -94,16 +108,44 @@ function OpenLink({
   )
 }
 
-/** 判定のバッジ (判定が無いときは見出しだけを薄く出す) */
-function VerdictBadge({ verdict }: { verdict: Verdict }) {
+/**
+ * 良し悪しのバッジ. 「この結果: 失敗」「学習の評価: 注意」の短い形にし, 頭に印を付ける (共通の部品の
+ * VerdictBadge と同じ形. 色だけで違いを表さないため)
+ */
+function VerdictBadge({
+  subject,
+  level,
+}: {
+  /** 何の判定か (「この結果」「学習の評価」) */
+  subject: string
+  level: NonNullable<Verdict['level']>
+}) {
+  const look = VERDICT_LOOKS[level]
+  const Icon = look.icon
+  return (
+    <span
+      data-verdict={level}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap ${look.className}`}
+    >
+      <Icon size={14} className="shrink-0" aria-hidden />
+      {`${subject}: ${look.word}`}
+    </span>
+  )
+}
+
+/**
+ * 実験の学習の評価. バッジは短い形にし, 判定の見出しはバッジの外に小さな文字で添える. 判定が無いか灰なら
+ * バッジを出さず, 見出しだけを薄く出す
+ */
+function ExperimentVerdict({ verdict }: { verdict: Verdict }) {
   if (verdict.level === null)
     return verdict.reason ? <span className="text-[13px] text-ink-3">{verdict.reason}</span> : null
   return (
-    <span
-      data-verdict={verdict.level}
-      className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${VERDICT_TONES[verdict.level]}`}
-    >
-      {verdict.reason ?? VERDICT_WORDS[verdict.level]}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <VerdictBadge subject="学習の評価" level={verdict.level} />
+      <span data-verdict-reason className="text-[13px] text-ink-2">
+        {verdict.reason ?? VERDICT_WORDS[verdict.level]}
+      </span>
     </span>
   )
 }
@@ -413,27 +455,57 @@ function ProgressSection({
         <Unreadable what="段階の進み" onReload={onReload} />
       </Section>
     )
-  if (!parted)
+  if (!parted) {
+    const row = (stage: StageKey) => (
+      <StageRow
+        key={stage}
+        stage={stage}
+        item={progress[stage]}
+        waiting={isWaiting(progress, stage)}
+        afterStale={isDimmedDone(progress, stage, view)}
+        part={null}
+        partName={null}
+        project={project}
+        onOpen={onOpen}
+      />
+    )
+    // 済んだ段階は一番下の 1 行に畳み, 古い段階や手を入れる段階だけを開いて上に出す (全て済んでも 5 行で
+    // 場所を取り, 実験と推論の結果が 1 画面目から押し出されないようにするため). 薄く出す済みの段階は,
+    // 古いかもしれないので開いたままにする
+    const settled = (stage: StageKey) => {
+      const state = progress[stage]?.state
+      return (state === 'done' || state === 'skip') && !isDimmedDone(progress, stage, view)
+    }
+    const open = STAGE_KEYS.filter((stage) => !settled(stage))
+    const folded = STAGE_KEYS.filter(settled)
+    const summary =
+      open.length > 0
+        ? `済んだ段階: ${folded.map((stage) => labelOf(stage)).join('、')}`
+        : folded.some((stage) => progress[stage]?.state === 'skip')
+          ? '推論まで済みました (不要な段階を含む)'
+          : `推論まで済みました (${STAGE_KEYS.length} つの段階が全て済み)`
     return (
       <Section title="進み具合">
-        <ul className="flex flex-col rounded-xl border border-line bg-surface px-5 py-2">
-          {STAGE_KEYS.map((stage) => (
-            <StageRow
-              key={stage}
-              stage={stage}
-              item={progress[stage]}
-              waiting={isWaiting(progress, stage)}
-              afterStale={isDimmedDone(progress, stage, view)}
-              part={null}
-              partName={null}
-              project={project}
-              onOpen={onOpen}
-            />
-          ))}
-        </ul>
+        <div className="rounded-xl border border-line bg-surface px-5 py-2">
+          {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
+          {folded.length > 0 && (
+            <details
+              data-testid="overview-done-stages"
+              className={open.length > 0 ? 'border-t border-line' : ''}
+            >
+              <summary
+                className={`cursor-pointer py-2.5 text-[15px] font-medium ${open.length > 0 ? 'text-ink-2' : 'text-good-text'}`}
+              >
+                {summary}
+              </summary>
+              <ul className="flex flex-col">{folded.map(row)}</ul>
+            </details>
+          )}
+        </div>
         {STAGE_KEYS.some((stage) => isDimmedDone(progress, stage, view)) && <AfterStaleNote />}
       </Section>
     )
+  }
   const partAfterStale = view.partProgress.some(({ progress: rows }) =>
     STAGE_KEYS.some((stage) => isDimmedDone({ ...rows, infer: null }, stage, null)),
   )
@@ -516,8 +588,8 @@ function ExperimentRow({
             </span>
           </>
         )}
-        <VerdictBadge verdict={item.verdict} />
-        <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
+        <ExperimentVerdict verdict={item.verdict} />
+        <ChevronRight size={16} className="ml-auto shrink-0 text-ink-3" aria-hidden />
       </OpenLink>
     </li>
   )
@@ -597,6 +669,8 @@ function ResultRow({
   onOpen: OverviewOpen
 }) {
   const red = item.verdict.level === 'bad'
+  // 失敗した結果の「決めたこと」は灰の文字にする (当てにならない結論を, 普通の結論と同じ黒で読ませないため)
+  const failed = isFailedResult(item)
   return (
     <li className="border-t border-line first:border-t-0">
       <OpenLink
@@ -607,7 +681,7 @@ function ResultRow({
         onOpen={onOpen}
         className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded px-2 py-2 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
+        <span className="w-full shrink-0 sm:w-36 text-[15px] text-ink-2 tabular-nums">
           {formatTime(item.createdAt)}
         </span>
         {showPart && (
@@ -618,12 +692,24 @@ function ResultRow({
         <span className="min-w-0 flex-1 text-[15px] font-medium">
           {red ? (
             <span className="font-normal text-ink-3">判定が赤のため、結論は出していません。</span>
+          ) : item.decided === null ? (
+            <span className="font-normal text-ink-3">結論なし</span>
+          ) : failed ? (
+            <span data-failed-decided className="font-normal text-ink-3">
+              {item.decided}
+            </span>
           ) : (
-            (item.decided ?? <span className="font-normal text-ink-3">結論なし</span>)
+            item.decided
           )}
         </span>
-        <VerdictBadge verdict={red ? item.verdict : item.conclusion} />
-        <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
+        {red ? (
+          <VerdictBadge subject="学習の評価" level="bad" />
+        ) : (
+          item.conclusion.level !== null && (
+            <VerdictBadge subject="この結果" level={item.conclusion.level} />
+          )
+        )}
+        <ChevronRight size={16} className="ml-auto shrink-0 text-ink-3" aria-hidden />
         {!red && item.caution && (
           <span
             data-caution
@@ -707,6 +793,78 @@ function ResultsSections({
         )}
       </Section>
     </>
+  )
+}
+
+/**
+ * 最新の結果 (次にすることのすぐ下). 最新の推論の結果と最新の実験を 1 行ずつ出す. 推論の結果が失敗なら
+ * 太い赤の枠にし, 見出しの下に当てにできないことを印と文で出す. 実験も推論の結果も無ければ出さない
+ */
+function LatestSection({
+  view,
+  project,
+  onOpen,
+}: {
+  view: Overview
+  project: string
+  onOpen: OverviewOpen
+}) {
+  const id = useId()
+  const parted = view.parts.length > 1
+  const result = view.results?.items[0] ?? null
+  const experiment = latestExperimentOf(view.experiments)
+  if (result === null && experiment === null) return null
+  const failed = result !== null && isFailedResult(result)
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid="overview-latest"
+      data-failed={failed ? 'true' : undefined}
+      className={`flex flex-col gap-2 rounded-xl bg-surface px-5 py-4 ${failed ? 'border-2 border-critical' : 'border border-line'}`}
+    >
+      <h2 id={id} className="text-[13px] font-bold text-ink-2">
+        最新の結果
+      </h2>
+      {failed && (
+        <p className="flex items-center gap-2 text-base font-bold text-critical-text">
+          <CircleX size={18} className="shrink-0" aria-hidden />
+          この結論は当てにできません。
+        </p>
+      )}
+      {view.results !== null && (
+        <div>
+          <h3 className="text-[13px] text-ink-3">推論の結果</h3>
+          {result === null ? (
+            <p className="px-2 py-1 text-[15px] text-ink-3">まだ推論の結果はありません。</p>
+          ) : (
+            <ul className="flex flex-col">
+              <ResultRow
+                item={result}
+                showPart={parted}
+                parts={view.parts}
+                project={project}
+                onOpen={onOpen}
+              />
+            </ul>
+          )}
+        </div>
+      )}
+      {experiment !== null && (
+        <div>
+          <h3 className="text-[13px] text-ink-3">
+            {parted ? `実験 (${partTitle(view.parts, experiment.part)})` : '実験'}
+          </h3>
+          <ul className="flex flex-col">
+            <ExperimentRow
+              item={experiment.item}
+              part={experiment.part}
+              project={project}
+              onOpen={onOpen}
+            />
+          </ul>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -867,6 +1025,7 @@ function Ready({
             project={project}
             onOpen={onOpen}
           />
+          <LatestSection view={view} project={project} onOpen={onOpen} />
           <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
           <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
         </>

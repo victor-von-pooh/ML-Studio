@@ -561,6 +561,34 @@ export function formatTime(value: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/**
+ * 推論の結果が失敗か (結論の良し悪しが「この結果: 失敗」か, 学習の評価が赤). 最新の結果の欄の
+ * 赤の枠と, 「決めたこと」を灰の文字にするかに使う
+ */
+export const isFailedResult = (item: InferResult): boolean =>
+  item.conclusion.level === 'bad' || item.verdict.level === 'bad'
+
+/**
+ * 最新の結果の欄に出す実験を選ぶ. 段ごとの先頭 (段ごとに最も新しいもの) のうち, 起動の時刻が
+ * 最も新しいものを採る. 時刻が読めない実験は, 読める実験より古いものとして扱う
+ *
+ * @param groups - 段ごとの実験 (読めなければ null)
+ * @returns 実験とその段の名前 (実験が無ければ null)
+ */
+export function latestExperimentOf(
+  groups: ExperimentGroup[] | null,
+): { item: Experiment; part: string | null } | null {
+  let best: { item: Experiment; part: string | null; time: number } | null = null
+  for (const group of groups ?? []) {
+    const item = group.items[0]
+    if (item === undefined) continue
+    const parsed = item.startedAt === null ? Number.NaN : Date.parse(item.startedAt)
+    const time = Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed
+    if (best === null || time > best.time) best = { item, part: group.part, time }
+  }
+  return best === null ? null : { item: best.item, part: best.part }
+}
+
 /** 問題のページの値を読んだ結果 */
 export type OverviewLoad =
   | { status: 'loading' }
