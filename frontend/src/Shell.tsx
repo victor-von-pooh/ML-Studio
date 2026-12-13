@@ -177,6 +177,8 @@ function ProjectSelect({
       <select
         id="studio-project"
         value={project ?? NONE}
+        // 欄が詰まって名前が切れても, ホバーで全体を読めるようにする
+        title={items.find((item) => item.id === project)?.name}
         onChange={change}
         aria-describedby={error ? 'studio-project-error' : undefined}
         className={`h-8 max-w-56 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
@@ -213,17 +215,21 @@ function PartSelect({
   part: string
   onSelect: (part: string) => void
 }) {
+  const index = Math.max(0, parts.indexOf(part))
   return (
-    // スマホの幅では問題の欄と並べてバーの 2 行目に置く
-    <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 xl:min-w-30">
+    // スマホの幅では問題の欄と並べてバーの 2 行目に置く. 広い画面では段の名前 (「2 段目「傘」」) を閉じの
+    // 「」」まで読めるよう, 欄を詰めずに中身の幅にする (上限 max-w-60 を超える長い名前は title で全体を読む).
+    // 入りきらない分は問題の欄が詰める
+    <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 sm:shrink-0">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
         段
       </label>
       <select
         id="studio-part"
         value={part}
+        title={partTitleOf(index, part)}
         onChange={(event) => onSelect(event.target.value)}
-        className={`h-8 max-w-40 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
+        className={`h-8 max-w-60 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
       >
         {parts.map((name, index) => (
           <option key={name} value={name}>

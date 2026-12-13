@@ -212,6 +212,23 @@ describe('段に分けた問題', () => {
     expect(select).toHaveValue('1 段目')
   })
 
+  it('問題の欄と段の欄は, 選んでいる名前の全体を title に持つ', async () => {
+    mockProblems([
+      { id: '111111111111', name: '3 日後に折り畳み傘を持っていくか', parts: ['1 段目', '傘'] },
+    ])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const select = await screen.findByRole('combobox', { name: '段' })
+    expect(select).toHaveAttribute('title', '1 段目')
+    fireEvent.change(select, { target: { value: '傘' } })
+    await waitFor(() => expect(select).toHaveAttribute('title', '2 段目「傘」'))
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveAttribute(
+      'title',
+      '3 日後に折り畳み傘を持っていくか',
+    )
+  })
+
   it('段の欄を出し, 選んだ段を部品と進捗に渡す', async () => {
     mockProblems([
       { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
