@@ -215,6 +215,16 @@ describe('nextStepOf', () => {
     })
   })
 
+  it('前提が不足の段階の短い文が空白だけなら, 状態から作る文を出す', () => {
+    const progress = map(['done', 'done', 'blocked', 'blocked', 'blocked'])
+    progress.model = item('blocked', { back: 'data', summary: '  ' })
+    expect(nextStepOf(progress)).toMatchObject({
+      stage: 'data',
+      label: 'データの分析を開く',
+      detail: 'モデルの作成・選定の段階の前提が足りません。',
+    })
+  })
+
   it('1 段目だけ学習して判定が赤でも, 推論の理由の文と学習・評価を開くボタンを出す', () => {
     // 学習・評価の段階の next は赤の直し方で, 推論の段階の理由とは別の事柄
     const progress = map(['done', 'done', 'done', 'done', 'blocked'])

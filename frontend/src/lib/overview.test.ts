@@ -260,6 +260,25 @@ describe('問題のページの次にすること', () => {
     })
   })
 
+  it('理由の文があり, 戻る段階の next が別の段を添えても, 戻る段階の段を開く', () => {
+    const view = parted(
+      part(),
+      part({
+        data: mark('done', '', {
+          next: { label: '答える', detail: '', path: '/p', part: '1 段目' },
+        }),
+        model: mark('blocked', 'データセットが古いです。', { back: 'data' }),
+      }),
+    )
+    expect(overviewStepOf(view, '1 段目')).toMatchObject({
+      stage: 'data',
+      part: '傘',
+      label: 'データの分析を開く',
+      path: null,
+      detail: 'データセットが古いです。',
+    })
+  })
+
   it('1 段目だけ学習して判定が赤でも, どの段を開いていても推論でなく学習・評価へ案内する', () => {
     // 学習・評価の段階の next は赤の直し方で, 推論の段階の理由とは別の事柄
     const red = mark('done', '', {

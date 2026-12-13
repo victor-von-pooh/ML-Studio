@@ -157,9 +157,11 @@ const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> 
   blocked: (label) => `${label}の段階の前提が足りません。`,
 }
 
-/** 理由の 1 行 (段階の短い文. 空なら状態から作る文) */
+/** 理由の 1 行 (段階の短い文. 空か空白だけなら状態から作る文) */
 export const reasonOf = (from: StageKey, progress: StageProgress) =>
-  progress.summary || (DEFAULT_DETAIL[progress.state]?.(labelOf(from)) ?? '')
+  progress.summary.trim() !== ''
+    ? progress.summary
+    : (DEFAULT_DETAIL[progress.state]?.(labelOf(from)) ?? '')
 
 /**
  * 段階が `next` を返さないときの既定 (「<段階の名前>を開く」と状態の短い文)
