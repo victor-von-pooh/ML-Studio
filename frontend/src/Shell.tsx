@@ -279,7 +279,7 @@ function StageNav({
       {/* 狭い画面ではバーの 2 行目で折り返して, 5 つの段階を全て見せる. スマホの幅では短い名前で 1 行に
           収め, 入りきらないときだけ横にスクロールする. 広い画面では 1 行に並べ, 入りきらない分は問題と段の
           欄を詰める */}
-      <ol className="flex flex-wrap items-center gap-1.5 text-[13px] max-sm:w-full max-sm:flex-nowrap max-sm:gap-0.5 max-sm:overflow-x-auto xl:flex-nowrap xl:gap-1">
+      <ol className="relative flex flex-wrap items-center gap-1.5 text-[13px] max-sm:w-full max-sm:flex-nowrap max-sm:gap-0.5 max-sm:overflow-x-auto xl:flex-nowrap xl:gap-1">
         {STAGES.map((item) => {
           const mark = progress[item.key]
           const isNext = item.key === next
