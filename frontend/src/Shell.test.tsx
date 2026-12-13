@@ -197,6 +197,21 @@ async function renderShell() {
 }
 
 describe('段に分けた問題', () => {
+  it('既定の名前の段は, 段の欄で番号を 2 つ並べない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['1 段目', '傘'] }])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const select = await screen.findByRole('combobox', { name: '段' })
+    // 「1. 1 段目」だと「1.1 段目」(小数) のようにも読めるので, 名前が既定の形なら名前を付けない
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['1 段目', '2 段目「傘」'])
+    expect(select).toHaveValue('1 段目')
+  })
+
   it('段の欄を出し, 選んだ段を部品と進捗に渡す', async () => {
     mockProblems([
       { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
@@ -214,6 +229,12 @@ describe('段に分けた問題', () => {
     // 最初は 1 段目. 部品に段の名前を渡し, 段階の並びは 1 段目の進みを出す
     const select = await screen.findByRole('combobox', { name: '段' })
     expect(select).toHaveValue('天気')
+    // 選択肢は「<段の順> 段目「<段の名前>」」. 値は段の名前のまま
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['1 段目「天気」', '2 段目「傘が要るか」'])
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
     await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'done'))
 
@@ -1928,10 +1949,10 @@ describe('問題のページ', () => {
     // 何をするか (題) は本文と別の段落に出す (つながって 1 文に読めないようにするため)
     expect(within(next).getByText('データの分析の段階で、データセットを書き出す').tagName).toBe('P')
     // 済んだ段は 1 行に畳み, 済んでいない段は頭に今の様子の 1 文を出す
-    const first = screen.getByRole('region', { name: '1. 天気' })
+    const first = screen.getByRole('region', { name: '1 段目「天気」' })
     const folded = within(first).getByText('学習まで済みました (4 つの段階が全て済み)')
     expect(folded.closest('details')).not.toHaveAttribute('open')
-    const second = screen.getByRole('region', { name: '2. 傘が要るか' })
+    const second = screen.getByRole('region', { name: '2 段目「傘が要るか」' })
     expect(within(second).getByTestId('overview-part-headline')).toHaveTextContent(
       'データセットがありません。',
     )
@@ -1989,7 +2010,7 @@ describe('問題のページ', () => {
     window.history.replaceState(null, '', '/overview?project=111111111111')
     render(<Shell />)
 
-    const first = await screen.findByRole('region', { name: '1. 天気' })
+    const first = await screen.findByRole('region', { name: '1 段目「天気」' })
     const row = (scope: HTMLElement, stage: string) =>
       within(scope).getByTestId(`overview-row-${stage}`)
     expect(row(first, 'model')).toHaveAttribute('data-after-stale', 'true')

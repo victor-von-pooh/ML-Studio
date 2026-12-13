@@ -15,6 +15,7 @@ import {
 import {
   isDimmedDone,
   overviewStepOf,
+  partTitleOf,
   stageProgressOf,
   stepButtonName,
   stepPartOf,
@@ -218,7 +219,7 @@ function PartSelect({
       >
         {parts.map((name, index) => (
           <option key={name} value={name}>
-            {`${index + 1}. ${name}`}
+            {partTitleOf(index, name)}
           </option>
         ))}
       </select>
