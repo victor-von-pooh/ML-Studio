@@ -193,6 +193,33 @@ def test_token_required(app_client: TestClient) -> None:
     assert app_client.get("/api/problem/problems").status_code == 401
 
 
+@pytest.mark.parametrize(
+    "stage", ["problem", "data", "model", "train", "infer"]
+)
+def test_names_token_required(app_client: TestClient, stage: str) -> None:
+    """
+    段階の名前の表 (/api/<段階>/names) もトークンが無ければ断り, トークンが
+    あれば返すことを確かめる関数
+
+    Parameters
+    ----------
+    app_client: TestClient
+        トークンを持たない利用者
+    stage: str
+        段階のキー
+
+    Returns
+    ----------
+    None
+    """
+    assert app_client.get(f"/api/{stage}/names").status_code == 401
+    response = app_client.get(
+        f"/api/{stage}/names", headers={"x-studio-token": TOKEN}
+    )
+    assert response.status_code == 200
+    assert response.json()
+
+
 def test_auth_sets_cookie(app_client: TestClient) -> None:
     """
     /api/auth がトークンを Cookie に置き, Cookie で API を呼べることを
