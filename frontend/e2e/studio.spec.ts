@@ -1096,12 +1096,19 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
     .fill('resnet18')
-  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る
+  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る. 重みの問いはモデルの名前を
+  // 保存するまで畳まれているので, 保存したと出るのを待ってから書く
   await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }).blur()
+  await expect(
+    page.getByText(`「${questionTitle('ml.parts.0.ready.model')}」を保存しました`),
+  ).toBeVisible()
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') })
     .fill('IMAGENET1K_V1')
   await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }).blur()
+  await expect(
+    page.getByText(`「${questionTitle('ml.parts.0.ready.weights')}」を保存しました`),
+  ).toBeVisible()
 
   const stages = page.getByRole('navigation', { name: '段階' })
   // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
