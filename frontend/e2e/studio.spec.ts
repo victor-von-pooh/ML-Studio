@@ -1275,6 +1275,12 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(next).toContainText('問題の設定')
   await next.getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`^[^?]*/problem[/?]`))
+  // 行き先は書き出すダイアログを開く問題の画面 (検索の引数 export). 開くのを待って閉じる (問題の読み込みが
+  // 速いと, 閉じずに次のリンクを押したときにダイアログが覆うため)
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await expect(exporting).toBeVisible(STAGE_SHOWN)
+  await page.keyboard.press('Escape')
+  await expect(exporting).toBeHidden()
   // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目')

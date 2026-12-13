@@ -202,29 +202,32 @@ describe('段に分けた問題', () => {
       { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
       { id: '222222222222', name: '解約', parts: [] },
     ])
+    // 1 段目は全て済み, 2 段目はデータの分析が未着手
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
     window.history.replaceState(null, '', '/data?project=111111111111')
     await renderShell()
+    const dataLink = () =>
+      within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+        name: /^データの分析/,
+      })
 
-    // 最初は 1 段目. 部品と進捗に段の名前を渡す
+    // 最初は 1 段目. 部品に段の名前を渡し, 段階の並びは 1 段目の進みを出す
     const select = await screen.findByRole('combobox', { name: '段' })
     expect(select).toHaveValue('天気')
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
-    await waitFor(() =>
-      expect(progress.urls).toContain(
-        `/api/data/progress?problem=111111111111&part=${encodeURIComponent('天気')}`,
-      ),
-    )
+    await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'done'))
 
-    // 段を替えると, 部品を作り直して部品の段と進捗の段も替わる
+    // 段を替えると, 部品を作り直して部品の段と段階の並びの段も替わる. 段ごとの進みは問題の値に
+    // 全てあるので, 段を替えても読み直さない
     const mounts = stage.mounts
+    const reads = studio.urls.length
     fireEvent.change(select, { target: { value: '傘が要るか' } })
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
     expect(stage.mounts).toBe(mounts + 1)
-    await waitFor(() =>
-      expect(progress.urls).toContain(
-        `/api/infer/progress?problem=111111111111&part=${encodeURIComponent('傘が要るか')}`,
-      ),
-    )
+    await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'none'))
+    expect(studio.urls).toHaveLength(reads)
+    // 段階ごとの進みの API は読まない (問題の値と 2 度読まないため)
+    expect(progress.urls).toEqual([])
 
     // 段が 1 つの問題では段の欄を出さず, 段を渡さない
     fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
@@ -233,7 +236,8 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
     expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
     expect(stage.props?.part).toBeNull()
-    expect(progress.urls).toContain('/api/data/progress?problem=222222222222')
+    await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/222222222222'))
+    expect(progress.urls).toEqual([])
   })
 
   it('選んだ段を残し, 開き直しても同じ段で開く', async () => {
@@ -791,7 +795,9 @@ describe('ML-Studio の画面', () => {
       const current = screen.getByTestId('stage-current-state')
       expect(current).toHaveTextContent('済み')
       expect(current).toHaveAttribute('aria-hidden', 'true')
-      expect(progress.urls).toContain('/api/data/progress?problem=111111111111')
+      // 段階の並びの進みは, 次にすることのバーと同じ問題の値から出す
+      expect(studio.urls).toContain('/api/studio/problems/111111111111')
+      expect(progress.urls).toEqual([])
     })
 
     it('不要の段階は薄く出し, 次にする段階に選ばず押せる', async () => {
@@ -998,7 +1004,7 @@ describe('ML-Studio の画面', () => {
       ])
       await renderShell()
       await screen.findByRole('option', { name: '解約' })
-      await waitFor(() => expect(progress.urls.length).toBeGreaterThan(0))
+      await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
       // 保留の間に問題 B を選ぶと, B の進みが出る
       progress.replies['problem'] = { status: 200, body: { state: 'stale', summary: '' } }
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '222222222222' } })
@@ -1014,25 +1020,29 @@ describe('ML-Studio の画面', () => {
       expect(screen.queryByRole('link', { name: /\(済み\)/ })).toBeNull()
     })
 
-    it('問題を選んだとき, 段階を移ったとき, onProgressChange のときに読み直す', async () => {
+    it('問題を選んだとき, 段階を移ったとき, onProgressChange のときに, 進みを 1 回だけ読み直す', async () => {
       reply({ problem: ['done', ''] })
       mockProblems(projects)
       await renderShell()
       await screen.findByRole('option', { name: '需要' })
-      expect(progress.urls).toEqual([])
+      const problemReads = () =>
+        studio.urls.filter((url) => url === '/api/studio/problems/111111111111').length
+      expect(problemReads()).toBe(0)
       fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
       await screen.findByRole('link', { name: /^問題の設定 \(済み\)$/ })
       expect(screen.queryByText(/問題を選ぶと進捗が出/)).toBeNull()
-      expect(progress.urls).toHaveLength(5)
+      // 段階の並びとバーは同じ 1 つの値を使う. 段階ごとの進みの API は読まない
+      expect(problemReads()).toBe(1)
 
       fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
       await waitForStage('ML-Fathom')
-      await waitFor(() => expect(progress.urls).toHaveLength(10))
+      await waitFor(() => expect(problemReads()).toBe(2))
 
       progress.replies['data'] = { status: 200, body: { state: 'stale', summary: '' } }
       act(() => stage.props?.onProgressChange?.())
       await screen.findByRole('link', { name: /^データの分析 \(古い、次にする段階\)$/ })
-      expect(progress.urls).toHaveLength(15)
+      expect(problemReads()).toBe(3)
+      expect(progress.urls).toEqual([])
     })
 
     it('nextStage は今の段階より後で不要の段階を飛ばした最初の段階を渡し, 進みを読み直すと渡し直す', async () => {
@@ -1354,7 +1364,7 @@ describe('ML-Studio の画面', () => {
         await renderShell()
         expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
         fireEvent.change(screen.getByLabelText('問題'), { target: { value: '111111111111' } })
-        await waitFor(() => expect(progress.urls).toHaveLength(5))
+        await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
         expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
       })
     })
@@ -1992,15 +2002,16 @@ describe('問題のページ', () => {
       'data-after-stale',
       'true',
     )
-    // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びの進捗は
-    // 全て済みで, 古い段階は問題のページの値の 1 段目にだけあるので, その値から決めたことが分かる
+    // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びは, 問題の
+    // ページの値の開いている段 (1 段目) の進みを出すので, 古い段階の後ろの学習・評価も薄く出す
     const bar = screen.getByRole('navigation', { name: '段階' })
     expect(
       await within(bar).findByRole('link', { name: /^推論 \(済み、古いかもしれない\)$/ }),
     ).toHaveAttribute('data-after-stale', 'true')
-    expect(within(bar).getByRole('link', { name: /^学習・評価 \(済み\)$/ })).not.toHaveAttribute(
-      'data-after-stale',
-    )
+    expect(
+      within(bar).getByRole('link', { name: /^学習・評価 \(済み、古いかもしれない\)$/ }),
+    ).toHaveAttribute('data-after-stale', 'true')
+    expect(progress.urls).toEqual([])
     expect(screen.getByTestId('overview-after-stale-note')).toHaveTextContent(
       '前の段階を作り直すと、この後の段階も古くなることがあります。',
     )
@@ -2404,6 +2415,57 @@ describe('段をまたぐ次にすることのバー', () => {
     // 段の並びが届くと合わせる
     act(() => stage.props?.onProjectsChange())
     await waitFor(() => expect(part).toHaveValue('傘が要るか'))
+  })
+
+  it('段を足した直後に欄で選んだ段を, 遅れて届いた段のある値で引き戻さない', async () => {
+    // 段が 1 つの問題の値を見た後に段を足し, 一覧が先に 2 段を返す. 問題の値は後から届く
+    mockProblems(
+      [{ id: '111111111111', name: '傘', parts: [] }],
+      [{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }],
+    )
+    const body = partedOverview()
+    const single = {
+      ...body,
+      parts: [],
+      part_progress: [],
+      progress: { ...body.progress, problem: mark('none', '答えていません。') },
+    }
+    studio.reply = { status: 200, body: single }
+    window.history.replaceState(null, '', '/problem?project=111111111111')
+    await renderShell()
+    await waitFor(() =>
+      expect(within(bar()).getByTestId('next-step-detail')).toHaveTextContent('答えていません。'),
+    )
+    expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
+
+    // 一覧だけが届いて段の欄が出る. 使う人が 2 段目を選ぶ
+    act(() => stage.props?.onProjectsChange())
+    const part = await screen.findByRole('combobox', { name: '段' })
+    fireEvent.change(part, { target: { value: '傘が要るか' } })
+    expect(part).toHaveValue('傘が要るか')
+
+    // 1 段目の問題の設定を指す段のある値が後から届いても, 選んだ段のまま
+    const parted = {
+      ...body,
+      part_progress: [
+        {
+          part: '天気',
+          progress: {
+            ...body.part_progress[0]!.progress,
+            problem: mark('none', '答えていません。'),
+          },
+        },
+        body.part_progress[1]!,
+      ],
+    }
+    studio.reply = { status: 200, body: parted }
+    const count = studio.urls.length
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
+    await waitFor(() =>
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「天気」の段'),
+    )
+    expect(part).toHaveValue('傘が要るか')
   })
 
   it('開いた直後と問題の設定でない段階では, 次にすることが別の段を指しても段の欄を替えない', async () => {
