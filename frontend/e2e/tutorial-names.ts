@@ -97,8 +97,14 @@ export class ScreenWords {
         const outside = (element: Element) => element.closest('#tutorial-panel') === null
         const text = (element: Element) => element.innerText ?? element.textContent ?? ''
         const names: string[] = []
-        for (const element of root.querySelectorAll(named))
-          if (outside(element)) names.push(text(element))
+        for (const element of root.querySelectorAll(named)) {
+          if (!outside(element)) continue
+          const all = text(element)
+          names.push(all)
+          // 名前と説明を 2 行に出すボタン (問題の設定の型のカードなど) は, 1 行目も名前にする
+          const first = all.trim().split('\n')[0] ?? ''
+          if (first !== all.trim()) names.push(first)
+        }
         for (const element of root.querySelectorAll(
           attributes.map((name) => `[${name}]`).join(', '),
         )) {

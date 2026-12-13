@@ -20,11 +20,11 @@ import {
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 効果を見積もる (テスト用の問題の設定「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
+// 効果を見積もる (uplift) (テスト用の問題の設定「クーポンを配る相手 (効果の見積もり)」) を 5 つの段階で画面から通す.
 // journey.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない. テストが決める手元の場所は,
 // 記録の表 2 つ (e2e/serve.sh が作る. 学習に入れる記録と, 推論で使う別の記録) だけ
 
-test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
+test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page }) => {
   test.setTimeout(300_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -158,7 +158,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .getByRole('region', { name: 'データセットから入力と出力を作る' })
     .getByRole('status')
   await expect(made).toContainText('データセットから入れました', { timeout: 20_000 })
-  await expect(made).toContainText('タスク 効果を見積もる')
+  await expect(made).toContainText('タスク 効果を見積もる (uplift)')
   const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
   await expect(
     saving
@@ -174,13 +174,7 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
-  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, そのプロジェクトの画面へ移る.
-  // 学習を起動する画面へは, 次にすることのバーのボタンで移る
-  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+(\?.*)?$/, { timeout: 30_000 })
-  await page
-    .getByRole('region', { name: '次にすること', exact: true })
-    .getByRole('link', { name: '学習を開始', exact: true })
-    .click()
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ直接移る
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
@@ -257,11 +251,11 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
   await expect(
     treatedCard.getByRole('status').filter({ hasText: `${treated} 行のうち 1 から 100 行目` }),
   ).toHaveCount(treated > 100 ? 1 : 0)
-  // 効果の結果 (Qini の係数) が, 実験の評価と渡した表で数え直した評価に出る
+  // 効果の結果 (Qini 係数) が, 実験の評価と渡した表で数え直した評価に出る
   await expect(
     page
       .getByRole('table', { name: /^実験の評価/ })
-      .getByRole('columnheader', { name: 'Qini の係数', exact: true }),
+      .getByRole('columnheader', { name: 'Qini 係数', exact: true }),
   ).toBeVisible()
   await expect(page.getByText(/^渡した表の処置と結果で数えた Qini の係数 -?\d/)).toBeVisible()
   await expect(page.getByRole('img', { name: /^検証用の Qini の曲線/ })).toBeVisible()

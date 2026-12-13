@@ -331,3 +331,38 @@ export async function openLaunchDetails(page: Page): Promise<void> {
   if ((await details.getAttribute('open')) === null) await summary.click()
   await expect(details).toHaveAttribute('open', '')
 }
+
+/**
+ * 問題の設定の段階の今の節で, 畳んだ問いを全て出す (畳んでいなければ何もしない). 画面は, 次に答える問いより
+ * 後にある未回答の問いと, 回答済みの問いを畳む. 型を選んだ段では, 型が答えを入れた問いを閉じるので
+ * 「答えを直す」で開く
+ */
+export async function unfoldQuestions(page: Page) {
+  const more = page.getByRole('button', { name: 'この節の問いを全て出す' })
+  if (await more.isVisible()) await more.click()
+  for (const open of await page.getByRole('button', { name: '答えを直す', exact: true }).all())
+    if (await open.isVisible()) await open.click()
+  // 答えた問いのうち, 要約 1 行に畳んだものも開く. 上の欄 (次にすることのバーなど) に重なっても押せるように,
+  // クリックを直接送る. 数えた後に行が消えることがあるので, 毎回あるかを確かめてから押す
+  const rows = page
+    .locator('button[aria-expanded="false"][aria-controls^="answer-"]')
+    .filter({ visible: true })
+  for (let i = 0; i < 100; i++) {
+    const row = rows.first()
+    if ((await row.count()) === 0) break
+    await row.dispatchEvent('click', undefined, { timeout: 2000 }).catch(() => undefined)
+  }
+}
+
+/**
+ * 問題の設定の段階の文の欄に書いて「確定」を押す (欄の外へ出ただけでは保存しない). 確定した答えの欄
+ * (読むだけの形) は, 先に「修正」で開く. ボタンは問いの枠の中から探す
+ */
+export async function confirmText(box: Locator, text: string) {
+  await unfoldQuestions(box.page())
+  const field = box.locator('xpath=ancestor::div[starts-with(@id, "field-")][1]')
+  if (!(await box.isEditable()))
+    await field.getByRole('button', { name: '修正', exact: true }).click()
+  await box.fill(text)
+  await field.getByRole('button', { name: '確定', exact: true }).click()
+}

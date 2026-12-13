@@ -68,10 +68,7 @@ function writeWeather(): string {
  * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,
  * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
  */
-const WAITING: Record<string, string> = {
-  '課題を生んでいる要因と、打ち手は何ですか':
-    'ML-Quest #280 で「打てる手」を「打ち手」に替えた. ML-Studio の ML-Pathfinder が持つ ML-Quest はまだ「打てる手」',
-}
+const WAITING: Record<string, string> = {}
 
 /** 1〜4 の節と, 5 の節の手元のデータの前までの付録の答え (問いの識別子と答え) */
 const BEFORE_DATA: [string, unknown][] = [
@@ -97,7 +94,8 @@ const BEFORE_DATA: [string, unknown][] = [
   ['ml.use', true],
   ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
-  ['ml.parts.0.unit', 'window'],
+  // 付録は型の「時系列予測」を選ぶので, 1 件の単位は型と同じ行にする
+  ['ml.parts.0.unit', 'row'],
   ['ml.parts.0.output', 'value'],
   ['ml.parts.0.target.source', 'column'],
   ['ml.parts.0.method', 'scratch'],
