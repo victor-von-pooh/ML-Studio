@@ -273,7 +273,7 @@ make serve ARGS="--mobile --host 100.101.102.103 --mobile-host my-mac.tail1234.t
 
 ### QR コードを読んでつなぐ
 
-1. Pixel で ML-Mobile を開き, 「QR コードを読む」を押す. カメラの許可を聞かれたら許す
+1. Pixel で ML-Mobile を開き, 「QR コードを読み取る」を押す. カメラの許可を聞かれたら許す
 2. 端末に出た QR コードをカメラで読む. つながると ML-Studio の名前と版が出る
 3. 「問題を見る」を押す. 次からは ML-Mobile を開くだけで, 覚えた宛先に自動でつながる
 
