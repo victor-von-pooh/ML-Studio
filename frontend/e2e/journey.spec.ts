@@ -21,7 +21,7 @@ import {
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { checkEnglish } from './english.ts'
-import { chapterOf, ScreenWords, stepNames } from './tutorial-names.ts'
+import { chapterOf, PARTED_NAMES, ScreenWords, stepNames } from './tutorial-names.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 小さな表 (テスト用の問題の設定「解約の引き止め」) で 5 つの段階を画面で通す. 前の段階の結果 (問題に記録した学習の
@@ -47,16 +47,11 @@ async function checkScreen(
 
 /**
  * 4 章から 6 章の手順の名前のうち, この通しが通らない場面の名前と理由. この通しは段が 1 つの問題を
- * 問題から始めるので, 段をつないだ問題と, 前提を変えて作り直した結果の比べの場面を通らない
+ * 問題から始める. 段をつないだ場面の名前 (PARTED_NAMES) は journey-chain.spec.ts が照らすので, ここでは除く
  */
 const UNREACHED: Record<string, string> = {
   この問題から始める:
-    'データの分析の段階を開くと問題から自動で始まるので, バーの「この問題から始める」を押す場面を通らない',
-  段をつないで推論する: '段が 1 つの問題なので, 段をつなぐ画面を通らない',
-  最終の答え: '段が 1 つの問題なので, 段をつないだ結果の画面を通らない',
-  この名前にする: '段をつないだ結果の画面の, 名前の案を通らない',
-  この問題の結果: '段をつなぐ画面の, この問題の結果の一覧を通らない',
-  何が違うか: '作り直した 2 つの結果を比べた画面を通らない',
+    'データの分析の段階を開くと問題から自動で始まるので, バーの「この問題から始める」を押す場面を通らない (段に分けた問題でも, 書き出すダイアログからデータの分析へ移ると自動で始まる)',
 }
 
 /**
@@ -895,7 +890,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       ...stepNames(chapterOf(6), (text) => !text.includes('読み方を変える')).filter(
         ({ name }) => name !== '実験の名前',
       ),
-    ],
+      // 段をつないだ場面の名前は journey-chain.spec.ts で照らす
+    ].filter(({ name }) => !PARTED_NAMES.includes(name)),
     { waiting: WAITING, unreached: UNREACHED },
   )
 

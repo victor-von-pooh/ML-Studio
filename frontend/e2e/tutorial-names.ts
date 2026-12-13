@@ -39,6 +39,18 @@ export function stepNames(
   return [...names].map((name) => ({ name, chapter: chapterHeading(chapter) }))
 }
 
+/**
+ * 段をつないだ場面の手順の名前 (チュートリアルの 5 章と 6 章). 段が 1 つの問題を通す journey.spec.ts は
+ * この場面を通らないので, 段に分けた問題を通す journey-chain.spec.ts が照らす
+ */
+export const PARTED_NAMES: readonly string[] = [
+  '段をつないで推論する',
+  '最終の答え',
+  'この名前にする',
+  'この問題の結果',
+  '何が違うか',
+]
+
 /** 番号の章 (付録は null) */
 export function chapterOf(number: number | null): TutorialChapter {
   const chapter = CHAPTERS.find((item) => item.number === number)
