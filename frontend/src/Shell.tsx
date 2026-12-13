@@ -15,6 +15,7 @@ import {
 import {
   isDimmedDone,
   overviewStepOf,
+  stageProgressOf,
   stepButtonName,
   stepPartOf,
   useOverviewView,
@@ -24,11 +25,11 @@ import {
 import {
   AFTER_STALE_LABEL,
   AFTER_STALE_NOTE,
+  EMPTY,
   STATE_LABELS,
   isWaiting,
   labelOf,
   nextRequiredStage,
-  useProgress,
   type ProgressMap,
 } from './lib/progress'
 import { isPlainClick, plainClick } from './lib/click'
@@ -538,11 +539,6 @@ export function Shell() {
         ? chosenPart.part
         : (parts[0] ?? null)
       : null
-  const [progress, reloadProgress] = useProgress(
-    listed ? project : null,
-    location.overview ? 'overview' : location.stage,
-    listed ? part : null,
-  )
   // 次にすることは, 問題のページと同じ値と規則で段をまたいで選ぶ (12 の節). 問題のページでは
   // ページの中に出すので読まない
   const [view, reloadView] = useOverviewView(
@@ -560,6 +556,9 @@ export function Shell() {
     [project],
   )
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
+  // 段階の並びの進み (開いている段) も同じ値から出す. 段階の進みの API を別に読まない (段階を移った
+  // ときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため. 3 の節)
+  const progress = listed ? stageProgressOf(barView, part) : EMPTY
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
@@ -574,7 +573,11 @@ export function Shell() {
   // 画面を替えないよう合わせない
   const stepKey = step === null ? null : `${stepPart ?? ''}\u0000${step.stage ?? ''}`
   // 最後に見た次にすることと, 合わせた段 (描く間に比べて替える. 合わせた段は描いた後に残す)
-  const [seenStep, setSeenStep] = useState<{ project: string; key: string } | null>(null)
+  const [seenStep, setSeenStep] = useState<{
+    project: string
+    key: string
+    parted: boolean
+  } | null>(null)
   const [followedPart, setFollowedPart] = useState<ChosenPart | null>(null)
   const onProblemStage = !location.home && !location.overview && location.stage === 'problem'
   if (
@@ -582,12 +585,18 @@ export function Shell() {
     stepKey !== null &&
     (seenStep?.project !== project || seenStep.key !== stepKey)
   ) {
+    // 前に見た値が段が 1 つの問題の値だったときは合わせない. 段を足した直後に次にすることが段を指す
+    // ようになっても, 別の段へ移ったのではないため. 段の欄で選び直した段を, 遅れて届いた値で戻さない
     const follow =
-      seenStep?.project === project && onProblemStage && stepPart !== null && stepPart !== part
+      seenStep?.project === project &&
+      seenStep.parted &&
+      onProblemStage &&
+      stepPart !== null &&
+      stepPart !== part
     // 指す段がまだ段の並びに無い (問題の一覧が次にすることより遅れて届く) 間は, 見たことにしない.
     // 段の並びが届いたときに合わせるため
     if (!follow || parts.includes(stepPart)) {
-      setSeenStep({ project, key: stepKey })
+      setSeenStep({ project, key: stepKey, parted: (view?.parts.length ?? 0) > 0 })
       if (follow) {
         const value = { project, part: stepPart }
         setChosenPart(value)
@@ -655,11 +664,8 @@ export function Shell() {
     writeChosenPart(followedPart)
     markEntryPart(followedPart)
   }, [followedPart])
-  // 部品が進捗を通知したら, 段階の並びと次にすることの両方を読み直す
-  const reloadAll = useCallback(() => {
-    reloadProgress()
-    reloadView()
-  }, [reloadProgress, reloadView])
+  // 部品が進捗を通知したら, 段階の並びと次にすることの値 (同じ 1 つの値) を読み直す
+  const reloadAll = reloadView
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
   const goStage = useCallback((key: StageKey) => go(key), [go])
   const nextStage = nextRequiredStage(progress, location.stage)
