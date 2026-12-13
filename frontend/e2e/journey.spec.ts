@@ -584,7 +584,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const bundles = page.getByRole('list', { name: '登録した推論パッケージ', exact: true })
   const bundleLink = bundles.getByRole('link', { name: bundleName, exact: true })
   const showAll = page.getByRole('checkbox', {
-    name: `全ての推論パッケージを出す (出さなければ、選んだ問題 ${opened} の推論パッケージだけ)`,
+    name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${name}」の推論パッケージだけ)`,
     exact: true,
   })
   await expect(showAll).not.toBeChecked()
@@ -629,7 +629,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await goStage(page, '推論', /\/infer(\?.*)?$/)
   await expect(
     page.getByRole('checkbox', {
-      name: `全ての推論パッケージを出す (出さなければ、選んだ問題 ${other} の推論パッケージだけ)`,
+      name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${otherName}」の推論パッケージだけ)`,
       exact: true,
     }),
   ).not.toBeChecked()
