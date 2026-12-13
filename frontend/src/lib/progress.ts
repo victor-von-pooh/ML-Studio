@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
-
-import { STAGES, stageApiBase, type StageKey } from '../stages'
+import { STAGES, type StageKey } from '../stages'
 import {
   AFTER_STALE_LABEL,
   AFTER_STALE_NOTE,
@@ -89,25 +87,6 @@ export function toProgress(body: unknown): StageProgress | null {
     summary: typeof summary === 'string' ? summary : '',
     back: isStageKey(back) ? back : null,
     next: toNext(next),
-  }
-}
-
-/** 1 つの段階の進みを読む (404 と 422 を含む読めない場合は null) */
-async function readProgress(
-  stage: StageKey,
-  project: string,
-  part: string | null,
-  signal: AbortSignal,
-): Promise<StageProgress | null> {
-  try {
-    // 段に分けた問題では選んだ段を足す (R25)
-    const partQuery = part === null ? '' : `&part=${encodeURIComponent(part)}`
-    const url = `${stageApiBase(stage)}/progress?problem=${encodeURIComponent(project)}${partQuery}`
-    const response = await fetch(url, { signal })
-    if (!response.ok) return null
-    return toProgress(await response.json())
-  } catch {
-    return null
   }
 }
 
@@ -319,52 +298,4 @@ export function nextRequiredStage(progress: ProgressMap, stage: StageKey): Stage
     if (backIndex > index) return item.back
   }
   return todo.key
-}
-
-/**
- * 選んだ問題の 5 つの段階の進みを読む
- *
- * 問題を選んだとき (`project` が替わったとき) と `visit` が替わったとき (段階を移ったとき),
- * 返す `reload` を呼んだとき (部品の `onProgressChange`) に読み直す. ML-Studio は返った状態を
- * そのまま使い, 古さを判定しない
- *
- * @param project - 進みを読む問題 (null は読まない)
- * @param visit - 段階を移るたびに替わる値 (段階の鍵. 同じ段階の押し直しでは読み直さない)
- * @param part - 段に分けた問題で選んだ段の名前 (段が 1 つなら null. 替わると読み直す)
- * @returns 段階ごとの進みと, 読み直す関数
- */
-export function useProgress(
-  project: string | null,
-  visit: string,
-  part: string | null = null,
-): [ProgressMap, () => void] {
-  const [loaded, setLoaded] = useState<{
-    project: string
-    part: string | null
-    map: ProgressMap
-  } | null>(null)
-  // 読み直すたびに増やす (増えたら読む)
-  const [version, setVersion] = useState(0)
-
-  useEffect(() => {
-    if (project === null) return
-    const controller = new AbortController()
-    void Promise.all(
-      STAGES.map((stage) => readProgress(stage.key, project, part, controller.signal)),
-    ).then((rows) => {
-      if (controller.signal.aborted) return
-      const map = { ...EMPTY }
-      STAGES.forEach((stage, index) => {
-        map[stage.key] = rows[index] ?? null
-      })
-      setLoaded({ project, part, map })
-    })
-    return () => controller.abort()
-  }, [project, visit, version, part])
-
-  const reload = useCallback(() => setVersion((count) => count + 1), [])
-  // 別の問題の進みは出さない (選び直した直後に前の問題の目印を見せないため)
-  const map =
-    project !== null && loaded?.project === project && loaded.part === part ? loaded.map : EMPTY
-  return [map, reload]
 }

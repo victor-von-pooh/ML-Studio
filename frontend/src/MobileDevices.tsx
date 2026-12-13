@@ -83,7 +83,7 @@ export function MobileDevicesPanel({
       id="mobile-devices"
       aria-labelledby="mobile-devices-name"
       onKeyDown={keyDown}
-      className="flex max-h-[40vh] shrink-0 flex-col gap-2 overflow-y-auto border-b border-line bg-surface-2 px-4 py-2 text-sm"
+      className="relative flex max-h-[40vh] shrink-0 flex-col gap-2 overflow-y-auto border-b border-line bg-surface-2 px-4 py-2 text-sm"
     >
       <h2
         id="mobile-devices-name"

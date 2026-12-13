@@ -1,4 +1,4 @@
-import { toProgress } from './progress'
+import { EMPTY, toProgress } from './progress'
 
 import {
   formatTime,
@@ -8,6 +8,7 @@ import {
   jobStateLabel,
   overviewStepOf,
   partHeadline,
+  stageProgressOf,
   stepButtonName,
   stepPartOf,
   toOverview,
@@ -521,5 +522,42 @@ describe('次にすることの段の名前と読み上げの名前', () => {
     expect(stepPartOf({ ...base, stage: 'data', part: null })).toBeNull()
     expect(stepPartOf({ ...base, stage: null, part: '傘' })).toBeNull()
     expect(stepPartOf(null)).toBeNull()
+  })
+})
+
+describe('stageProgressOf', () => {
+  it('段が 1 つの問題は, 段を選ばない進みをそのまま使う', () => {
+    const view = toOverview({
+      id: '222222222222',
+      name: '解約',
+      updated_at: null,
+      broken: false,
+      parts: [],
+      progress: { ...part({ data: mark('stale') }), infer: mark('none') },
+      part_progress: [],
+      experiments: [],
+      results: { items: [], more: false },
+    })!
+    expect(stageProgressOf(view, null)).toBe(view.progress)
+    expect(stageProgressOf(view, null).data?.state).toBe('stale')
+  })
+
+  it('段に分けた問題は, 選んだ段の 4 つの段階に推論の段階を足す', () => {
+    const view = parted(part({ data: mark('stale') }), part({ model: mark('none') }), DONE)
+    const first = stageProgressOf(view, '1 段目')
+    expect(first.data?.state).toBe('stale')
+    expect(first.model?.state).toBe('done')
+    expect(first.infer?.state).toBe('done')
+    const second = stageProgressOf(view, '傘')
+    expect(second.data?.state).toBe('done')
+    expect(second.model?.state).toBe('none')
+    expect(second.infer?.state).toBe('done')
+  })
+
+  it('まだ読めていない問題, 読めない問題, 無い段は全て null', () => {
+    expect(stageProgressOf(null, null)).toEqual(EMPTY)
+    const view = parted(part(), part())
+    expect(stageProgressOf(view, '無い段')).toEqual(EMPTY)
+    expect(stageProgressOf({ ...view, progress: null }, '傘')).toEqual(EMPTY)
   })
 })

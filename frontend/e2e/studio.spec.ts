@@ -1096,12 +1096,19 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
     .fill('resnet18')
-  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る
+  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る. 重みの問いはモデルの名前を
+  // 保存するまで畳まれているので, 保存したと出るのを待ってから書く
   await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }).blur()
+  await expect(
+    page.getByText(`「${questionTitle('ml.parts.0.ready.model')}」を保存しました`),
+  ).toBeVisible()
   await page
     .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') })
     .fill('IMAGENET1K_V1')
   await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }).blur()
+  await expect(
+    page.getByText(`「${questionTitle('ml.parts.0.ready.weights')}」を保存しました`),
+  ).toBeVisible()
 
   const stages = page.getByRole('navigation', { name: '段階' })
   // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
@@ -1275,6 +1282,12 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(next).toContainText('問題の設定')
   await next.getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`^[^?]*/problem[/?]`))
+  // 行き先は書き出すダイアログを開く問題の画面 (検索の引数 export). 開くのを待って閉じる (問題の読み込みが
+  // 速いと, 閉じずに次のリンクを押したときにダイアログが覆うため)
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await expect(exporting).toBeVisible(STAGE_SHOWN)
+  await page.keyboard.press('Escape')
+  await expect(exporting).toBeHidden()
   // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目')

@@ -7,11 +7,11 @@
 
 ### 次に ML-Dashboard を取り込むときに, 着く画面が替わったことに合わせて直す
 - 何を: ML-Dashboard #365 で, 学習・評価の段階を初めて開くと, 登録した後にプロジェクトの画面でなく学習を始める画面 (`/train/projects/<id>/launch`) へ直接移るようになった. ML-Dashboard の submodule を上げるときに, その前提で書かれた次の所を直す
-    - e2e の `frontend/e2e/journey.spec.ts` 361 行目, `journey-states.spec.ts` 70 行目, `journey-image.spec.ts` 127 行目, `journey-uplift.spec.ts` 178 行目の, プロジェクトの画面の URL を待つ所. 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
-    - `journey.spec.ts` の 364 行目 (h1 が学習のプロジェクトの名前), 365 行目 (画面の確認用の名前が「プロジェクトの画面」. `frontend/e2e/english-baseline.json` 13 行目の鍵も合わせる), 366〜371 行目 (開き直しても同じ画面に着く)
-    - `journey.spec.ts` 641 行目の `expectMismatch` の `url: trainUrl`. `trainUrl` を起動の画面の URL に直すので, この `url` はプロジェクトの画面 (`/train/projects/<id>`) にする. 登録した後に段階の頭から開くと, 起動の画面でなくプロジェクトの画面に着くため
-    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (`journey.spec.ts` 372〜377 行目, `journey-states.spec.ts` 71〜74 行目, `journey-image.spec.ts` 128〜131 行目, `journey-uplift.spec.ts` 179〜182 行目)
-    - 古い流れを書いたコメント (`journey.spec.ts` 359 行目と 372 行目, `journey-image.spec.ts` 125〜126 行目, `journey-uplift.spec.ts` 176〜177 行目の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」)
+    - e2e の `frontend/e2e/` の `journey.spec.ts`, `journey-states.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` で, 学習・評価の段階を開いた後にプロジェクトの画面の URL を待つ所 (下の古い流れのコメントのすぐ後). 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
+    - `journey.spec.ts` の 330 行目 (h1 が学習のプロジェクトの名前), 331 行目 (英語の確かめの名前が「プロジェクトの画面」. `frontend/e2e/english-baseline.json` 13 行目の鍵も合わせる), 332〜337 行目 (開き直しても同じ画面に着く), 605 行目あたりの `expectMismatch` の `url: trainUrl`
+    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (同じ 4 つのファイルで, URL を待った直後にバーのリンクを押す所)
+    - 古い流れを書いたコメント (`journey.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」. 行番号は e2e を直すたびにずれるので, この文で探す)
+    - `frontend/e2e/journey-forecast.spec.ts` の同じ 3 か所. 学習・評価の段階を開いた後にプロジェクトの画面の URL を待つ所と, その後でバーの「学習を開始」を押す所と, 「そのプロジェクトの画面へ移る」「学習を起動する画面へは, 次にすることのバーのボタンで移る」のコメント
     - `docs/TUTORIAL.md` 229 行目と `frontend/src/tutorial/chapters.ts` 213 行目の「バーの「学習を開始」を押し, 「学習を起動」の画面で」. 着いた時点でバーにボタンが無いので, この通りには押せない
     - `docs/DESIGN.md` 605 行目の「そのプロジェクトの画面へ移り, … 登録の前と後で同じ画面に着くようにするため」
 - なぜ: 直さずに取り込むと e2e が落ち, チュートリアルの手順も画面と食い違う
@@ -36,9 +36,8 @@
 
 ### 次に ML-Provide を取り込むときに, 推論パッケージの一覧と足すボタンの形に合わせて直す
 - 何を: ML-Provide #361 で, 推論の最初の画面の推論パッケージの一覧が表から行の全体を押すリストになった. 推論パッケージを足す 5 つのボタン (「実験の一覧から登録」など) は, 「推論パッケージを足す」を押すと開く形になった. 一覧に推論パッケージがあるときは, 5 つのボタンは閉じている. ML-Provide の submodule を上げるときに, 次の所を直す
-    - `frontend/e2e/journey.spec.ts` 561 行目と 665 行目 (`getByRole('table', { name: '登録した推論パッケージ' })` を `list` にする), 569 行目と 709 行目 (登録した推論パッケージの数を確かめる所. 表の行 (`row`) を 2 つ数える代わりに, リストの項目 (`listitem`) を 1 つ数える. リストには表の頭の行が無いため)
-    - `frontend/e2e/studio.spec.ts` 606 行目と `frontend/e2e/problems.ts` 186 行目は直さなくてよい. 一覧が空のときは 5 つのボタンが開いているので, 今のまま通る
-    - `frontend/e2e/studio.spec.ts` 606 行目は, 一覧が選んだ問題で絞られる前提で直さなくてよい. 取り込むときにこの前提を確認する
+    - `frontend/e2e/journey.spec.ts` 525 行目と 629 行目 (`getByRole('table', { name: '登録した推論パッケージ' })` を `list` にする), 533 行目と 673 行目 (`getByRole('row')` の数を `listitem` の数にする)
+    - `frontend/e2e/studio.spec.ts` 606 行目と `frontend/e2e/problems.ts` の `reachBundle` は, 一覧が選んだ問題で絞られる前提なら直さなくてよい. 取り込むときにこの前提を確認する
     - `docs/GUIDE.md` 214, 215, 236, 244 行目 (「実験の一覧から登録」を押す手順の前に「推論パッケージを足す」を入れる)
 - なぜ: 直さずに取り込むと e2e が落ち, GUIDE の手順が画面と食い違う
 - 終わりの条件: ML-Provide を取り込んだ ML-Studio で e2e が全て通り, GUIDE の手順どおりに推論パッケージを足せる
@@ -85,11 +84,11 @@
 - 終わりの条件: ML-Fathom を取り込んだ ML-Studio で journey の e2e が通る
 - つながり: ML-Fathom #305
 
-### 次に ML-Provide と ML-Dashboard を取り込むときに, ML-Quest も #297 の後まで上げる
-- 何を: ML-Provide #367 と ML-Dashboard #375 は, 行動の言い方の否定を ML-Quest の `negate` で作る. 2 つを取り込むときは, 共通のライブラリのバージョンの表 (今は ML-Quest を `e5dba59` にしている) と ML-Fathom が持つ ML-Quest も, ML-Quest #297 の後の main まで上げる
-- なぜ: 上げないと, ML-Studio の環境で `ml_quest.negate` が見つからず止まるため
-- 終わりの条件: ML-Provide と ML-Dashboard を取り込んだ ML-Studio で, 共通のライブラリのバージョンの表と ML-Fathom が持つ ML-Quest が #297 の後の main になり, `check_versions.py` と e2e が通る
-- つながり: ML-Quest #297, ML-Provide #367, ML-Dashboard #375
+### 次に 5 つのアプリを取り込むときに, 共通のライブラリの表の ML-EDA と ML-Quest を上げる
+- 何を: 共通のライブラリのバージョンの表 (docs/DESIGN.md) の 2 行を上げる. ML-EDA は今の `b839102` から `60ab342` (ML-EDA #163) に, ML-Quest は今の `e5dba59` から `6ff1351` (ML-Quest #297 の後の main) にする. 5 つのアプリはこの版にそろえてある. ML-EDA は ML-Fathom #313 (submodule), ML-CreateArchitecture #288 と ML-Provide #375 (uv.lock). ML-Quest は ML-Provide #367, ML-Dashboard #375 ほか. ML-Provide は ML-Inference も `600e40f` (ML-Inference #165, #166) に上げてある.
+- なぜ: 上げないと `check_versions.py` が落ち, ML-Studio の環境で `ml_quest.negate` が見つからず止まるため. ML-EDA と ML-Inference を上げると, 表の推論でも学習に使った行が答え合わせから外れる (12/18 のテストで結果の当てになり方に効く)
+- 終わりの条件: 5 つのアプリを取り込んだ ML-Studio で, 表の 2 行が上の版になり, `check_versions.py`, backend の pytest, e2e が通る. sub が手元で 5 つのアプリを差し替えて確かめたときは, `check_versions.py` が 0 で終わり, backend の pytest が 279 件通った
+- つながり: ML-EDA #163, ML-Inference #165 と #166, ML-Quest #297, ML-Studio #303
 
 ### 次に ML-CreateArchitecture を取り込むときに, グラフの倍率と上のバーに合わせて直す
 - 何を: ML-CreateArchitecture #285 で, 定義を開いたときのグラフの倍率が 1.2 になり, 画面に入らない大きなモデルは, 入力のノードとその近くのノードだけを出すようになった. 上のバーの「データセットと学習のプロジェクト」は, どの幅でも文字が出る. YAML と Python のボタンは「…」のメニューに入った. ML-CreateArchitecture の submodule を上げるときに, `docs/GUIDE.md` 185 行目の「(幅の狭い画面ではフォルダのアイコンだけ)」を消す. グラフのノードを押す e2e (`frontend/e2e/studio.spec.ts` 778〜784 行目の `x` と `relu1`) は, 手元で取り込んで回すと通ったので直さなくてよい
@@ -122,12 +121,6 @@
 - 終わりの条件: 5 つの段階の画面が 3 段に分かれ, ML-Studio で見本を課題から推論まで ① の操作だけで通せることを e2e が確かめる.
 - つながり: 各アプリの TODO.md の同じ名前の項目
 
-### 語の表のコピーが無いときも check_parts.py で落とす
-- 何を: 5 つのアプリが画面で使わない語の表のコピー (`backend/tests/screen_words.json` と `frontend/src/screenWords.json`) を置いたバージョンを取り込んだら, `scripts/check_parts.py` がコピーの無いアプリを差に数えるようにし, docs/DESIGN.md の「確認の方法」を合わせる
-- なぜ: コピーが無いアプリを差に数えないままだと, 語の表を使わなくなったアプリに気付けないため
-- 終わりの条件: 5 つのアプリのどれかから語の表のコピーを消すと, `python scripts/check_parts.py --strict` が 1 で終わる
-- つながり: 各アプリの語の表のコピー. ライブラリは `--libraries` を渡したときだけ比べる
-
 ### 画面のデザインの決まりを設計に書き, 共通の部品を直す
 - 何を: 次の決まりを docs/DESIGN.md の共通の部品の節に書き, `parts/common.tsx` を直す. 5 つのアプリの部品のコピーも上げる (`scripts/check_parts.py`)
     - 塗りの緑は, 次に押すボタンの 1 つだけにする. 「済み」のバッジは灰の地に緑のチェックにして, 目を引かないようにする
@@ -142,23 +135,11 @@
 
 ## 優先度 中
 
-### 段階の進みを最初に読むときに重いライブラリを読まないようにする
-- 何を: #294 で, 起動してから一度も呼び終えていない段階のエンドポイントだけ 1 回の上限を 20 秒に延ばし, 起動の直後に開いた問題のページで進みが「読めませんでした。」と出るのを防いだ. 根の原因は, モデルの作成・選定の段階が最初の `GET /progress` で torch と torchvision を, 学習・評価の段階が ML-Found を読み込むので, 1 回目だけ数秒かかること. 段階の側で, `/progress` では重いライブラリを読まないようにする. モデルの作成・選定 (ML-CreateArchitecture) は形を比べた結果を保存のときに `model.dataset.json` へ書き, `/progress` はそれを読むだけにする. 学習・評価 (ML-Dashboard) はデータセットの sha256 を ML-Found を通さずに読む (#291 のコメントの案 1. 裏で先に読む案 2 は最初の呼び出しが遅いままなので取らない)
-- なぜ: 待ち方で防いでも, 最初に開くページは数秒待つ. スマホからの要求は 10 秒で諦めるので, 延ばした分が効かない
-- 終わりの条件: 起動の直後でも, 各段階の最初の `GET /progress` が 1 秒以内に返る
-- つながり: ML-Studio #291 と #294, ML-CreateArchitecture と ML-Dashboard の `/progress`
-
-### 効果を見積もるの journey の e2e が, 手順の自動の保存と競って落ちることがあるのを直す
-- 何を: `frontend/e2e/journey-uplift.spec.ts` は, データの分析の画面で「学習に使う列: 3」が出るのを待つ. 2026-12-09 に手元で 1 回, その前に ML-Studio が学習できる形にする手順を自動で作って保存し, 列が 5 になっていて落ちた. 再実行では通った. 自動の保存がいつ走るかを確認し, 保存の前後のどちらを確認するかを決めて, 待ち方を直す
-- なぜ: CI は 1 回だけ再実行するので通ることが多いが, 2 回続けて当たると落ちて通知が届く
-- 終わりの条件: 手元で journey を続けて 5 回回して, 全て通る
-- つながり: docs/DESIGN.md の 10 の節の e2e
-
-### 時系列の予測を ML-Studio で本物のブラウザの操作で通す
-- 何を: 時系列の予測を, 問題の設定から推論まで, 表の予測の journey と同じ作りの e2e で通す. 推論は学習に使ったデータセットのテスト用の分割を選ぶ道で通る
-- なぜ: 節目の 3 つの型の次に, ML-Studio の e2e が通す型を広げるため
-- 終わりの条件: 時系列の予測の e2e が通り, 通しで見つけた迷う所が各リポジトリの TODO.md に残っていない
-- つながり: 表の予測の journey (frontend/e2e/journey.spec.ts) と同じ作り. ML-Quest に時系列の見本の問題が無いので, 見本が入ってから
+### 次に ML-CreateArchitecture と ML-Dashboard を取り込むときに, 20 秒の待ちを戻すかを決める
+- 何を: #294 で, 起動してから一度も呼び終えていない段階のエンドポイントだけ 1 回の上限を 20 秒に延ばした. 根の原因だった重いライブラリの読み込みは, 段階の側で直っている. モデルの作成・選定 (ML-CreateArchitecture #282) は形を比べた結果を保存のときに `model.dataset.json` へ書き, `/progress` はそれを読むだけにした. 学習・評価 (ML-Dashboard #366) はデータセットの sha256 を ML-Found を通さずに読む. 2 つのアプリの main を単独で起動して測ると, 起動の直後の最初の `GET /progress` は ML-CreateArchitecture が 0.23〜0.38 秒, ML-Dashboard が 0.02 秒以下だった. 2 つを取り込んだ ML-Studio で, 起動の直後に開いた問題のページの進みが 1 秒以内に出ることを確かめ, 20 秒の待ちを戻すかを決める
+- なぜ: 待ち方で防いでも, 最初に開くページは数秒待つ. スマホからの要求は 10 秒で諦めるので, 延ばした分が効かない. 根の原因が直った後も 20 秒の待ちが残ると, 本当に止まった段階に気付くのが遅れる
+- 終わりの条件: 2 つを取り込んだ ML-Studio で, 起動の直後でも各段階の最初の `GET /progress` が 1 秒以内に返る. 他の段階のエンドポイントも起動の直後の 1 回目を測ってから, 20 秒の待ちを戻すか残すかを決める (20 秒の待ちは `/progress` 以外のエンドポイントにも効くため)
+- つながり: ML-Studio #291 と #294, ML-CreateArchitecture #282, ML-Dashboard #366. 戻すと決めたときは, docs/DESIGN.md の 11 の節の「1 つの要求で複数の段階を呼ぶ所」と, 12 の節の「起動してから一度も呼び終えていないエンドポイント」の決まりも直す
 
 ### 次にすることのバーが, 理由の文と違う案内を出すことがあるのを直す (次に ML-Studio に取り込むときに直す)
 - 何を: `nextStepOf` (frontend/src/lib/progress.ts) は, `blocked` の段階に戻る段階があると, 戻る段階の `next` を先に使う. そのため, 戻る段階の案内が `blocked` の段階の理由の文と食い違うことがある. 例: 1 段目を学習済みで判定が赤のとき, バーの文が「最新の学習が比べる相手を明らかに下回りました…」になり, 「「傘」の段の学習がまだ済んでいません」が出ず, ボタンも「直し方を見る」になる (ML-Dashboard の学習・評価の `next` は `none`, `stale`, 赤のときだけで, 「推論へ進む」は返さない). 理由の文を持つ `blocked` の段階では, その文と戻る段階を開くボタンを使うかを決めて直す
@@ -185,12 +166,6 @@
 - つながり: 「画面のデザインの決まりを設計に書き, 共通の部品を直す」の後に行う. 段に分けた問題の段のカードを 1 行に畳む今の作りと, 同じ考え方にそろえる
 
 ## 優先度 低
-
-### 次にすることのバーが, まとめるエンドポイントを段階の並びと二重に読むのをやめる
-- 何を: ML-Studio は, 段階の並びの進捗を各段階の `GET /api/<段階の鍵>/progress` で読み (`useProgress`), 次にすることのバーの値を `GET /api/studio/problems/{識別子}` で読む (`useOverviewView`). どちらも段階を移るたびと `onProgressChange` のたびに読む. バーは進みしか使わないので, まとめるエンドポイントに進みだけを読む形を足すか, 段階の並びも同じ値から出す
-- なぜ: `GET /api/studio/problems/{識別子}` は実験の判定と推論の結果も読むので, 学習中に `onProgressChange` が続くと, 各アプリの API を呼ぶ回数が増える
-- 終わりの条件: 段階を移ったときと `onProgressChange` のときに, 進みを読む呼び出しが 1 組だけになる
-- つながり: ML-Studio #240. docs/DESIGN.md の 3 の節と 12 の節の「使うエンドポイント」
 
 ### チュートリアルの欄を別のタブと合わせる
 - 何を: `localStorage` の `studio-tutorial` を別のタブで替えたときに, `storage` のイベントで欄の開閉と章を読み直す

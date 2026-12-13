@@ -163,7 +163,7 @@ export function TutorialPanel({
           </button>
         )}
       </div>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <h2
           id="tutorial-title"
           ref={setHeading}

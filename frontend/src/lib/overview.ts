@@ -586,6 +586,26 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
 }
 
 /**
+ * 段階の並びに出す, 開いている段の 5 つの段階の進み (docs/DESIGN.md 3 の節)
+ *
+ * 問題の値 (`GET /api/studio/problems/{識別子}`) が持つ進みから組む. 段階の進みの API を別に読まない
+ * (段階を移ったときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため). 段に分けた問題は,
+ * 選んだ段の 4 つの段階の進みに, 段を選ばない推論の段階の進みを足す. 段が 1 つの問題は, 段を選ばない
+ * 進みをそのまま使う. まだ読めていない問題と, 読めない問題は全て null (目印を出さない)
+ *
+ * @param view - 問題の値 (まだ読めていなければ null)
+ * @param part - 段に分けた問題で選んだ段 (段が 1 つなら null)
+ * @returns 段階ごとの進み
+ */
+export function stageProgressOf(view: Overview | null, part: string | null): ProgressMap {
+  if (view === null || view.progress === null) return EMPTY
+  if (part === null || view.parts.length === 0) return view.progress
+  const row = view.partProgress.find((item) => item.part === part)
+  if (row === undefined) return EMPTY
+  return { ...EMPTY, ...row.progress, infer: view.progress.infer }
+}
+
+/**
  * 次にすることのバーが使う問題の値を読む (docs/DESIGN.md 3 の節と 12 の節)
  *
  * 問題のページと同じ `GET /api/studio/problems/{識別子}` を, 問題を選んだとき, `visit` が
