@@ -202,10 +202,35 @@ export const fromNext = (
 })
 
 /**
+ * 前提が不足の段階から戻る段階へ案内する次にすること (docs/DESIGN.md 9 の節の R13)
+ *
+ * 前提が不足の段階が短い文 (足りないものを書いた理由) を持つときは, その文と「<戻る段階の名前>を
+ * 開く」を出す. 戻る段階の `next` は, その段階の中の別の事柄 (学習・評価の段階の赤の直し方など)
+ * を書くことがあり, 文とボタンの行き先が食い違うため使わない. 短い文が空なら戻る段階の `next`
+ * を使い, それも無ければ戻る段階を開く
+ *
+ * @param back - 戻る段階
+ * @param backItem - 戻る段階の進み
+ * @param from - 前提が不足の段階
+ * @param item - 前提が不足の段階の進み
+ */
+export function backStepOf(
+  back: StageKey,
+  backItem: StageProgress,
+  from: StageKey,
+  item: StageProgress,
+): NextStep {
+  if (item.summary.trim() === '' && backItem.next)
+    return fromNext(back, backItem.next, true, from, item)
+  return fallback(back, from, item)
+}
+
+/**
  * 次にすること (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
  *
  * 段階の並びの順に見て, 最初の未着手, 古い, 前提が不足の段階を採る (前提が不足で戻る段階が
- * あれば戻る段階). その段階の `next` を出し, 無ければ「<段階の名前>を開く」と状態の短い文.
+ * あれば戻る段階. 文とボタンは {@link backStepOf}). その段階の `next` を出し, 無ければ
+ * 「<段階の名前>を開く」と状態の短い文.
  * 実行中の段階が先にあれば, その段階が動いていると出す. 全て済みか不要なら, 後ろから見て
  * `next` を持つ最初の段階. 選んだ段階より前に読めない段階があるとき (戻る段階を読めない
  * ときも) と, 全て済みか不要の形で読めない段階があるときは null (読めない段階が本当は
@@ -245,10 +270,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
           : fallback(stage.key, stage.key, item)
       const back = progress[item.back]
       if (!back) return null
-      // 戻る段階の `next` が無ければ, 戻る段階を開く. 理由は足りない物を書いた前提が不足の段階の文
-      return back.next
-        ? fromNext(item.back, back.next, true, stage.key, item)
-        : fallback(item.back, stage.key, item)
+      return backStepOf(item.back, back, stage.key, item)
     }
   }
   if (unknown) return null

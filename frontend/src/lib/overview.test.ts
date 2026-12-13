@@ -227,7 +227,7 @@ describe('問題のページの次にすること', () => {
     const view = parted(
       part({
         data: mark('done', '', { next: null }),
-        model: mark('blocked', 'データセットが古いです。', {
+        model: mark('blocked', '', {
           back: 'data',
         }),
       }),
@@ -240,8 +240,51 @@ describe('問題のページの次にすること', () => {
       part: '1 段目',
       label: '書き出す',
       path: '/x',
+    })
+  })
+
+  it('前提が不足の組が短い文を持てば, 戻る段階の next を使わず, その文と戻る段階を開くボタンを出す', () => {
+    const view = parted(
+      part({
+        data: mark('done', '', { next: { label: '書き出す', detail: '別の事柄', path: '/x' } }),
+        model: mark('blocked', 'データセットが古いです。', { back: 'data' }),
+      }),
+      part(),
+    )
+    expect(overviewStepOf(view, '傘')).toMatchObject({
+      stage: 'data',
+      part: '1 段目',
+      label: 'データの分析を開く',
+      path: null,
       detail: 'データセットが古いです。',
     })
+  })
+
+  it('1 段目だけ学習して判定が赤でも, どの段を開いていても推論でなく学習・評価へ案内する', () => {
+    // 学習・評価の段階の next は赤の直し方で, 推論の段階の理由とは別の事柄
+    const red = mark('done', '', {
+      next: {
+        label: '直し方を見る',
+        detail: '最新の学習が比べる相手を明らかに下回りました。',
+        path: '/projects/1/runs/a',
+      },
+    })
+    const view = parted(
+      part({ train: red }),
+      part({ train: red }),
+      mark('blocked', '「傘」の段の学習がまだ済んでいません。', { back: 'train' }),
+    )
+    for (const openPart of ['1 段目', '傘', null]) {
+      const step = overviewStepOf(view, openPart)
+      expect(step).toMatchObject({
+        stage: 'train',
+        part: '傘',
+        label: '学習・評価を開く',
+        detail: '「傘」の段の学習がまだ済んでいません。',
+        path: null,
+      })
+      expect(step?.stage).not.toBe('infer')
+    }
   })
 
   it('next が段の名前を添えたときは, その段を開く', () => {
@@ -267,14 +310,13 @@ describe('問題のページの次にすること', () => {
         data: mark('done', '', {
           next: { label: '答える', detail: '', path: '/p', part: '1 段目' },
         }),
-        model: mark('blocked', 'データセットが古いです。', { back: 'data' }),
+        model: mark('blocked', '', { back: 'data' }),
       }),
     )
     expect(overviewStepOf(view, '傘')).toMatchObject({
       stage: 'data',
       part: '1 段目',
       label: '答える',
-      detail: 'データセットが古いです。',
     })
   })
 
