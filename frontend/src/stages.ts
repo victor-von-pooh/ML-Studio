@@ -55,8 +55,40 @@ export function projectFromSearch(search: string): string | null {
   return value !== null && PROJECT_ID_PATTERN.test(value) ? value : null
 }
 
-/** 検索の組が `project` のものか */
-const isProjectPair = (pair: string) => pair.split('=')[0] === PROJECT_PARAM
+/** 段に分けた問題で開いている段の名前を入れる検索の引数の名前 (docs/DESIGN.md 12 の節の「段の受け渡し」) */
+export const PART_PARAM = 'part'
+
+/** 検索の文字列から段の名前を読む (無いか空なら null. 問題の段かは確かめない) */
+export function partFromSearch(search: string): string | null {
+  const value = new URLSearchParams(search).get(PART_PARAM)
+  return value === null || value === '' ? null : value
+}
+
+/** 検索の組の名前 (`=` の前. 符号化した名前は読み戻す) */
+function pairName(pair: string): string {
+  const raw = pair.split('=')[0] ?? ''
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, ' '))
+  } catch {
+    return raw
+  }
+}
+
+/**
+ * 検索の文字列の 1 つの引数を入れ替える (他の引数は書き方のまま残し, その名前の組だけを替える.
+ * null は外す. 新しく入れる組は, 前に組があった所か末尾に置く)
+ */
+function searchWith(search: string, name: string, value: string | null): string {
+  const pairs = search
+    .replace(/^\?/, '')
+    .split('&')
+    .filter((pair) => pair !== '')
+  const at = pairs.findIndex((pair) => pairName(pair) === name)
+  const rest = pairs.filter((pair) => pairName(pair) !== name)
+  if (value !== null)
+    rest.splice(at === -1 ? rest.length : at, 0, `${name}=${encodeURIComponent(value)}`)
+  return rest.length === 0 ? '' : `?${rest.join('&')}`
+}
 
 /**
  * 検索の文字列の問題を入れ替える (他の引数は書き方のまま残し, `project` の組だけを替える.
@@ -65,20 +97,21 @@ const isProjectPair = (pair: string) => pair.split('=')[0] === PROJECT_PARAM
  * @returns `?` を含む検索の文字列 (引数が無ければ空)
  */
 export function searchWithProject(search: string, project: string | null): string {
-  const pairs = search
-    .replace(/^\?/, '')
-    .split('&')
-    .filter((pair) => pair !== '')
-  const at = pairs.findIndex(isProjectPair)
-  const rest = pairs.filter((pair) => !isProjectPair(pair))
-  if (project !== null)
-    rest.splice(at === -1 ? rest.length : at, 0, `${PROJECT_PARAM}=${encodeURIComponent(project)}`)
-  return rest.length === 0 ? '' : `?${rest.join('&')}`
+  return searchWith(search, PROJECT_PARAM, project)
 }
 
-/** 段階の頭の URL (問題を選んでいれば検索の引数に入れる) */
-export const stageUrl = (key: StageKey, project: string | null) =>
-  `${stageBase(key)}${searchWithProject('', project)}`
+/**
+ * 検索の文字列の段を入れ替える (他の引数は書き方のまま残し, `part` の組だけを替える. null は外す)
+ *
+ * @returns `?` を含む検索の文字列 (引数が無ければ空)
+ */
+export function searchWithPart(search: string, part: string | null): string {
+  return searchWith(search, PART_PARAM, part)
+}
+
+/** 段階の頭の URL (問題を選んでいれば検索の引数に入れる. 段を渡せば段も入れる) */
+export const stageUrl = (key: StageKey, project: string | null, part: string | null = null) =>
+  `${stageBase(key)}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
 /** 問題のページのパス (docs/DESIGN.md 12 の節. 段階の鍵と重ならない) */
 export const OVERVIEW_BASE = '/overview'
@@ -86,9 +119,9 @@ export const OVERVIEW_BASE = '/overview'
 /** パスが問題のページか (末尾の `/` は見ない) */
 export const isOverviewPath = (pathname: string) => pathname.replace(/\/+$/, '') === OVERVIEW_BASE
 
-/** 問題のページの URL (問題を選んでいれば検索の引数に入れる) */
-export const overviewUrl = (project: string | null) =>
-  `${OVERVIEW_BASE}${searchWithProject('', project)}`
+/** 問題のページの URL (問題を選んでいれば検索の引数に入れる. 段を渡せば段も入れる) */
+export const overviewUrl = (project: string | null, part: string | null = null) =>
+  `${OVERVIEW_BASE}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
 /** ホームのパス (docs/DESIGN.md 12 の節. 知らない経路もここに移す) */
 export const HOME_PATH = '/'

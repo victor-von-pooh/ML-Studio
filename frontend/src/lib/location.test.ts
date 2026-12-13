@@ -1,4 +1,4 @@
-import { isSamePlace, safeStagePath, stagePathUrl } from './location'
+import { hrefWithoutPart, isSamePlace, safeStagePath, stagePathUrl } from './location'
 
 describe('段階の中の行き先', () => {
   it('検索の引数は書き方のまま残し, project の組だけを今の問題にする', () => {
@@ -8,6 +8,25 @@ describe('段階の中の行き先', () => {
     expect(stagePathUrl('data', '/x?project=222222222222&tab=2', '111111111111')).toBe(
       '/data/x?project=111111111111&tab=2',
     )
+  })
+
+  it('段を渡すと part の組を今の段にし, path の中の part を二重にしない', () => {
+    expect(stagePathUrl('data', '/x?part=a&tab=2', '111111111111', '傘')).toBe(
+      '/data/x?part=%E5%82%98&tab=2&project=111111111111',
+    )
+    expect(stagePathUrl('data', null, '111111111111', '傘')).toBe(
+      '/data?project=111111111111&part=%E5%82%98',
+    )
+    // 段を渡さないときと問題が無いときは, path の中の part も外す
+    expect(stagePathUrl('data', '/x?part=a', '111111111111')).toBe('/data/x?project=111111111111')
+    expect(stagePathUrl('data', '/x', null, '傘')).toBe('/data/x')
+  })
+
+  it('part を外した場所は, 段だけが違う URL を同じに扱う', () => {
+    expect(hrefWithoutPart('/infer/results/a?project=111111111111&part=%E5%82%98')).toBe(
+      '/infer/results/a?project=111111111111',
+    )
+    expect(hrefWithoutPart('/infer/results/a?part=x')).toBe('/infer/results/a')
   })
 
   it('問題が null なら, path の中の project を外す', () => {
@@ -30,6 +49,8 @@ describe('段階の中の行き先', () => {
     // 見ない引数 (問題の画面の節) は今の URL にだけあっても同じ. 他の引数は今の URL にだけ
     // あっても, 行き先にだけあっても違う
     expect(isSamePlace('/problem/problems/a?section=3', 'problem', '/problems/a')).toBe(true)
+    // 段は次にすることのバーが別に比べるので, ここでは見ない
+    expect(isSamePlace('/data/x?part=%E5%82%98', 'data', '/x?part=a')).toBe(true)
     expect(isSamePlace('/train/projects/x/launch?run=r', 'train', '/projects/x/launch')).toBe(false)
     expect(isSamePlace('/data/sources/a', 'data', '/sources/a?tab=recipe')).toBe(false)
     expect(isSamePlace('/data/x?a=1&a=2', 'data', '/x?a=1')).toBe(false)

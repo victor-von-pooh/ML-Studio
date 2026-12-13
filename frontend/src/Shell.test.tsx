@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
+import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
@@ -190,6 +191,13 @@ async function waitForStage(app?: string) {
   })
 }
 
+/** 段の名前を URL に入れた形 (段に分けた問題の 1 段目と 2 段目) */
+const WEATHER = `part=${encodeURIComponent('天気')}`
+const UMBRELLA = `part=${encodeURIComponent('傘が要るか')}`
+
+/** 今の URL の段の名前 (無ければ null) */
+const urlPart = () => new URLSearchParams(window.location.search).get('part')
+
 /** ML-Studio を描き, 段階のルートの部品を出すまで待つ */
 async function renderShell() {
   render(<Shell />)
@@ -236,7 +244,7 @@ describe('段に分けた問題', () => {
     ])
     // 1 段目は全て済み, 2 段目はデータの分析が未着手
     studio.byId['111111111111'] = { status: 200, body: partedOverview() }
-    window.history.replaceState(null, '', '/data?project=111111111111')
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     await renderShell()
     const dataLink = () =>
       within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
@@ -255,11 +263,14 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
     await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'done'))
 
-    // 段を替えると, 部品を作り直し, 部品に渡す段も, 段階の並びが出す段も替わる. 段ごとの進みは問題の値に
-    // 全てあるので, 段を替えても読み直さない
+    // 段を替えると, 履歴を増やして URL の段を替え, 部品を作り直す. 部品に渡す段も, 段階の並びが出す段も
+    // 替わる. 段ごとの進みは問題の値に全てあるので, 段を替えても読み直さない
     const mounts = stage.mounts
     const reads = studio.urls.length
+    const entries = window.history.length
     fireEvent.change(select, { target: { value: '傘が要るか' } })
+    expect(window.location.search).toBe(`?project=111111111111&${UMBRELLA}`)
+    expect(window.history.length).toBe(entries + 1)
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
     expect(stage.mounts).toBe(mounts + 1)
     await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'none'))
@@ -274,49 +285,183 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
     expect(screen.queryByRole('combobox', { name: '段' })).toBeNull()
     expect(stage.props?.part).toBeNull()
+    // 段は問題ごとなので, 別の問題へ移ると URL から段を外す
+    expect(urlPart()).toBeNull()
     await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/222222222222'))
     expect(progress.urls).toEqual([])
   })
 
-  it('選んだ段を残し, 開き直しても同じ段で開く', async () => {
+  it('選んだ段を URL に入れ, 開き直しても新しいタブでも同じ段で開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
-    window.history.replaceState(null, '', '/data?project=111111111111')
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     const { unmount } = render(<Shell />)
     await waitForStage()
     fireEvent.change(await screen.findByRole('combobox', { name: '段' }), {
       target: { value: '傘が要るか' },
     })
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
-    expect(JSON.parse(sessionStorage.getItem('studio-part') ?? 'null')).toEqual({
-      project: '111111111111',
-      part: '傘が要るか',
-    })
+    expect(urlPart()).toBe('傘が要るか')
+    // 段をタブの外に残さない
+    expect(sessionStorage.length).toBe(0)
 
-    // 開き直すと, 残した段で開く
+    // 開き直すと, URL の段で開く
     unmount()
     await renderShell()
     expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
-  })
+    cleanup()
 
-  it('残した段が別の問題のものか, 一覧に無い段なら 1 段目で開く', async () => {
-    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
-    sessionStorage.setItem(
-      'studio-part',
-      JSON.stringify({ project: '222222222222', part: '傘が要るか' }),
-    )
-    window.history.replaceState(null, '', '/data?project=111111111111')
-    const { unmount } = render(<Shell />)
-    await waitForStage()
-    expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
-    unmount()
-
-    sessionStorage.setItem(
-      'studio-part',
-      JSON.stringify({ project: '111111111111', part: '消した段' }),
-    )
+    // 新しいタブで, 次にすること (2 段目) と違う段の URL を開いても, URL の段で開く
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     await renderShell()
     expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
+    await waitFor(() => expect(stage.props?.part).toBe('天気'))
+    expect(urlPart()).toBe('天気')
+  })
+
+  it('段階の並び, 問題のページ, 次にすることのリンクは, 新しいタブでも同じ段で開くよう URL に段を入れる', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
+    await renderShell()
+    const nav = screen.getByRole('navigation', { name: '段階' })
+    expect(within(nav).getByRole('link', { name: /^データの分析/ })).toHaveAttribute(
+      'href',
+      `/data?project=111111111111&${WEATHER}`,
+    )
+    expect(screen.getByRole('link', { name: '問題のページ' })).toHaveAttribute(
+      'href',
+      `/overview?project=111111111111&${WEATHER}`,
+    )
+    // 次にすることのボタンは行き先の段 (2 段目) を入れる
+    const next = await within(
+      await screen.findByRole('region', { name: '次にすること' }),
+    ).findByRole('link', {
+      name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
+    })
+    expect(next).toHaveAttribute('href', `/data/datasets?project=111111111111&${UMBRELLA}`)
+  })
+
+  it('URL に段が無いときは次にすることの段で開き, 決めるまで段階の画面を出さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    let release = () => {}
+    progress.hold['111111111111'] = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    const entries = window.history.length
+    render(<Shell />)
+    // 次にすることを読むまでは, 違う段の部品を作らない
+    expect(await screen.findByRole('combobox', { name: '段' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('段階の画面を読み込んでいます。')
+    expect(stage.props).toBeNull()
+    act(() => release())
+    // 次にすることは 2 段目のデータの分析なので, 2 段目で開き, 履歴を増やさずに URL に段を入れる
+    await waitForStage('ML-Fathom')
+    expect(stage.props?.part).toBe('傘が要るか')
+    // 作った回数は描いた後の effect で数えるので待つ
+    await waitFor(() => expect(stage.mounts).toBe(1))
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+    await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('URL の段が問題に無ければ置き換え, 戻ると進むで同じ置き換えを繰り返さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
+    window.history.pushState(
+      null,
+      '',
+      `/data?project=111111111111&part=${encodeURIComponent('消した段')}`,
+    )
+    const entries = window.history.length
+    await renderShell()
+    // 消した段の名前は, 次にすることの段 (2 段目) に, 履歴を増やさずに置き換える
+    await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
+    expect(window.location.pathname).toBe('/data')
+    expect(window.history.length).toBe(entries)
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
+
+    // 戻ると前の履歴 (1 段目の学習・評価) に着き, その段のまま開く
+    window.history.back()
+    await waitFor(() => expect(window.location.pathname).toBe('/train'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))
+    expect(urlPart()).toBe('天気')
+    // 進むと置き換えた URL に着く (消した段の URL に戻って, もう一度置き換えることはない)
+    window.history.forward()
+    await waitFor(() => expect(window.location.pathname).toBe('/data'))
+    expect(urlPart()).toBe('傘が要るか')
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか'),
+    )
+    expect(window.history.length).toBe(entries)
+  })
+
+  it('段が 1 つの問題では URL から段を外す', async () => {
+    mockProblems([{ id: '111111111111', name: '解約', parts: [] }])
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
+    await renderShell()
+    await waitFor(() => expect(urlPart()).toBeNull())
+    expect(window.location.search).toBe('?project=111111111111')
+    expect(stage.props?.part).toBeNull()
+  })
+
+  it('段のある URL で問題を替えると, 前の問題の段を URL から外す', async () => {
+    mockProblems([
+      { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
+      { id: '333333333333', name: '服', parts: ['気温', '服'] },
+    ])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/data?project=111111111111&${UMBRELLA}`)
+    await renderShell()
+    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
+      target: { value: '333333333333' },
+    })
+    // 前の問題の段の名前は, 次の問題に持ち込まない
+    expect(urlPart()).not.toBe('傘が要るか')
+    await waitFor(() => expect(stage.props?.project).toBe('333333333333'))
+    await waitFor(() => expect(urlPart()).toBe('気温'))
+    expect(stage.props?.part).toBe('気温')
+  })
+
+  it('URL に段が無く次にすることを読めない (500) ときは, 読み込み中で止まらず 1 段目で開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.byId['111111111111'] = { status: 500, body: { detail: 'Internal Server Error' } }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    expect(stage.props?.part).toBe('天気')
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気')
+    await waitFor(() => expect(urlPart()).toBe('天気'))
+  })
+
+  it('URL に段が無く次にすることの応答が来ないときは, 時間を過ぎたら 1 段目で開く', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+      studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+      // 問題の値の応答を返さない
+      progress.hold['111111111111'] = new Promise<void>(() => {})
+      window.history.replaceState(null, '', '/data?project=111111111111')
+      render(<Shell />)
+      expect(await screen.findByRole('combobox', { name: '段' })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('段階の画面を読み込んでいます。')
+      expect(stage.props).toBeNull()
+      // 問題の値を読み始めてから (時間の制限のタイマーを置いてから) 時間を進める. 読み始めるのは問題の
+      // 一覧を読んだ後なので, 先に進めるとタイマーより前に時間が過ぎ, 制限が効かない
+      await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
+      act(() => {
+        vi.advanceTimersByTime(OVERVIEW_TIMEOUT_MS)
+      })
+      await waitForStage('ML-Fathom')
+      expect(stage.props?.part).toBe('天気')
+      await waitFor(() => expect(urlPart()).toBe('天気'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -1485,7 +1630,7 @@ describe('選んだ問題の URL', () => {
     expect(stage.props).toMatchObject({ basename: '/data', project: null })
   })
 
-  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (部品は作り直さない)', async () => {
+  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (戻ると進むでは部品を作り直す)', async () => {
     mockProblems(lists)
     window.history.replaceState(null, '', '/data/sources/s1?project=111111111111')
     await renderShell()
@@ -1498,6 +1643,8 @@ describe('選んだ問題の URL', () => {
     )
     expect(window.history.length).toBe(length + 1)
     expect(stage.props).toMatchObject({ basename: '/data', project: '222222222222' })
+    // 欄で選んだときは作り直さない (部品が問題の替わりに合わせて移る)
+    expect(stage.mounts).toBe(mounts)
 
     act(() => {
       window.history.back()
@@ -1507,12 +1654,16 @@ describe('選んだ問題の URL', () => {
     expect(screen.getByLabelText('問題')).toHaveValue('111111111111')
     expect(localStorage.getItem('studio-project')).toBe('111111111111')
 
+    // 戻ると進むで問題が替わると作り直す (部品が欄での選び直しと取り違えて, 戻った先の画面を置き換えないため)
+    await waitFor(() => expect(stage.mounts).toBe(mounts + 1))
+    expect(window.location.pathname).toBe('/data/sources/s1')
+
     act(() => {
       window.history.forward()
     })
     await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
     expect(window.location.search).toBe('?project=222222222222')
-    expect(stage.mounts).toBe(mounts)
+    await waitFor(() => expect(stage.mounts).toBe(mounts + 2))
 
     // 選んでいないに戻すと, URL から問題が外れる
     fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })
@@ -1732,12 +1883,8 @@ describe('チュートリアルの欄', () => {
 
   it('「この画面を開く」は, 章の段階と段 (段の順) を開く', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
-    window.history.replaceState(null, '', '/problem?project=111111111111')
     // 2 段目を開いている所から, 1 段目のデータの分析でする章 (4. 分析から学習まで) を開く
-    sessionStorage.setItem(
-      'studio-part',
-      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
-    )
+    window.history.replaceState(null, '', `/problem?project=111111111111&${UMBRELLA}`)
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: true, chapter: 5 }))
     await renderShell()
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
@@ -1953,11 +2100,13 @@ describe('問題のページ', () => {
   it('上部のバーのリンクで開き, 段ごとのカードと次にすることを出す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }
-    window.history.replaceState(null, '', '/data?project=111111111111')
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     await renderShell()
 
     fireEvent.click(await screen.findByRole('link', { name: '問題のページ' }))
-    expect(window.location.pathname + window.location.search).toBe('/overview?project=111111111111')
+    expect(window.location.pathname + window.location.search).toBe(
+      `/overview?project=111111111111&${WEATHER}`,
+    )
     expect(await screen.findByRole('heading', { level: 1, name: '傘' })).toBeInTheDocument()
     expect(studio.urls).toContain('/api/studio/problems/111111111111')
     expect(screen.getByRole('link', { name: '問題のページ' })).toHaveAttribute(
@@ -2022,7 +2171,7 @@ describe('問題のページ', () => {
     expect(within(latest).getByText('実験 (1 段目「天気」)')).toBeInTheDocument()
     expect(next.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 段の欄を替えてから段階の中の
+    // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 行き先の段を URL に入れて段階の中の
     // 行き先を開く
     const button = within(next).getByRole('link', {
       name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
@@ -2031,6 +2180,7 @@ describe('問題のページ', () => {
     fireEvent.click(button)
     await waitForStage('ML-Fathom')
     expect(window.location.pathname).toBe('/data/datasets')
+    expect(urlPart()).toBe('傘が要るか')
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     expect(stage.props?.part).toBe('傘が要るか')
   })
@@ -2091,7 +2241,7 @@ describe('問題のページ', () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     // 実験が読めず「再読み込み」のボタンが出る値
     studio.reply = { status: 200, body: { ...partedOverview(), experiments: null } }
-    window.history.replaceState(null, '', '/overview?project=111111111111')
+    window.history.replaceState(null, '', `/overview?project=111111111111&${WEATHER}`)
     render(<Shell />)
     const bar = screen.getByRole('navigation', { name: '段階' })
     const data = () => within(bar).getByRole('link', { name: /^データの分析/ })
@@ -2413,7 +2563,7 @@ describe('段をまたぐ次にすることのバー', () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }
     // 1 段目の学習・評価の段階にいる (段の欄は 1 段目)
-    window.history.replaceState(null, '', '/train?project=111111111111')
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
     await renderShell()
     expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
 
@@ -2436,7 +2586,7 @@ describe('段をまたぐ次にすることのバー', () => {
     fireEvent.click(button)
     await waitForStage('ML-Fathom')
     expect(window.location.pathname + window.location.search).toBe(
-      '/data/datasets?project=111111111111',
+      `/data/datasets?project=111111111111&${UMBRELLA}`,
     )
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     expect(stage.props?.part).toBe('傘が要るか')
@@ -2469,7 +2619,7 @@ describe('段をまたぐ次にすることのバー', () => {
         ],
       },
     }
-    window.history.replaceState(null, '', '/data?project=111111111111')
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     await renderShell()
     // 段階を開くだけの既定の文. 1 段目のデータの分析にいても, 2 段目のものなのでボタンを出す
     const button = await within(
@@ -2558,6 +2708,7 @@ describe('段をまたぐ次にすることのバー', () => {
     })
     expect(part).toHaveValue('天気')
     const mounts = stage.mounts
+    const entries = window.history.length
 
     // 2 段目の読み方を変えると, 次にすることが 2 段目の書き出し直しになり, 段の欄も 2 段目に替わる
     studio.reply = { status: 200, body: stale }
@@ -2567,12 +2718,9 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」')
     // 問題の設定の段階の画面は作り直さない (答えている途中の状態を消さないため)
     expect(stage.mounts).toBe(mounts)
-    // 欄で替えたときと同じく, 開き直したときの段と今の履歴の state にも残す
-    const chosen = { project: '111111111111', part: '傘が要るか' }
-    await waitFor(() =>
-      expect(JSON.parse(sessionStorage.getItem('studio-part') ?? 'null')).toEqual(chosen),
-    )
-    expect((window.history.state as { studioPart?: unknown } | null)?.studioPart).toEqual(chosen)
+    // 履歴を増やさずに URL の段を置き換える
+    await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
+    expect(window.history.length).toBe(entries)
 
     // 使う人が欄で 1 段目に戻したら, 次にすることが同じ間は 2 段目に戻さない
     fireEvent.change(part, { target: { value: '天気' } })
@@ -2682,9 +2830,9 @@ describe('段をまたぐ次にすることのバー', () => {
   it('開いた直後と問題の設定でない段階では, 次にすることが別の段を指しても段の欄を替えない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     const { all, stale } = umbrellaReplies()
-    // 開いた直後に別の段を指していても, 残した段 (1 段目) のまま
+    // 開いた直後に別の段を指していても, URL の段 (1 段目) のまま
     studio.reply = { status: 200, body: stale }
-    window.history.replaceState(null, '', '/problem?project=111111111111')
+    window.history.replaceState(null, '', `/problem?project=111111111111&${WEATHER}`)
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
     await waitFor(() =>
@@ -2727,11 +2875,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
     await waitFor(() => expect(part).toHaveValue('傘が要るか'))
-    const chosen = { project: '111111111111', part: '傘が要るか' }
-    await waitFor(() =>
-      expect(JSON.parse(sessionStorage.getItem('studio-part') ?? 'null')).toEqual(chosen),
-    )
-    expect((window.history.state as { studioPart?: unknown } | null)?.studioPart).toEqual(chosen)
+    await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
 
     // 使う人が欄で 1 段目に戻したら, 同じ URL にいる間は 2 段目に戻さない
     fireEvent.change(part, { target: { value: '天気' } })
@@ -2741,8 +2885,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(part).toHaveValue('天気')
     cleanup()
 
-    // 段の推論パッケージを単独で使った結果は, 残した段より結果の段を出す
-    sessionStorage.setItem('studio-part', JSON.stringify(chosen))
+    // 段の推論パッケージを単独で使った結果は, 次にすることの段 (2 段目) より結果の段を出す
     window.history.replaceState(null, '', '/infer/results/cccccccccccc?project=111111111111')
     await renderShell()
     const single = await screen.findByRole('combobox', { name: '段' })
@@ -2750,9 +2893,8 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(single).toHaveValue('天気'))
     cleanup()
 
-    // 結果でない推論の段階の画面では, 残した段のままにする
-    sessionStorage.setItem('studio-part', JSON.stringify(chosen))
-    window.history.replaceState(null, '', '/infer?project=111111111111')
+    // 結果でない推論の段階の画面では, URL の段のままにする
+    window.history.replaceState(null, '', `/infer?project=111111111111&${UMBRELLA}`)
     await renderShell()
     const top = await screen.findByRole('combobox', { name: '段' })
     const before = studio.urls.length
@@ -2782,10 +2924,6 @@ describe('段をまたぐ次にすることのバー', () => {
   it('結果の段に合わせるのは初めて来た URL だけで, A → B → A と戻っても A では合わせない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: resultsOverview() }
-    sessionStorage.setItem(
-      'studio-part',
-      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
-    )
     window.history.replaceState(null, '', singleUrl)
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
@@ -2804,23 +2942,19 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
   })
 
-  it('ブラウザの戻る, 進むで初めて来た結果の URL では, 履歴の state の段を優先する', async () => {
+  it('ブラウザの戻る, 進むで初めて来た結果の URL では, URL の段を優先する', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: resultsOverview() }
-    // 1 段目の結果の履歴に 2 段目を残し, 推論の段階の頭へ進んだ所で開く
-    window.history.replaceState(
-      { studioPart: { project: '111111111111', part: '傘が要るか' } },
-      '',
-      singleUrl,
-    )
-    window.history.pushState(null, '', '/infer?project=111111111111')
+    // 1 段目の結果の URL に 2 段目を入れ, 推論の段階の頭 (1 段目) へ進んだ所で開く
+    window.history.replaceState(null, '', `${singleUrl}&${UMBRELLA}`)
+    window.history.pushState(null, '', `/infer?project=111111111111&${WEATHER}`)
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
     await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
     await settle()
     expect(part).toHaveValue('天気')
 
-    // ブラウザの戻るで移ると, 結果の段 (1 段目) でなく履歴の state の段 (2 段目) にする
+    // ブラウザの戻るで移ると, 結果の段 (1 段目) でなく URL の段 (2 段目) にする
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/infer/results/cccccccccccc'))
     await waitFor(() =>
@@ -2836,7 +2970,7 @@ describe('段をまたぐ次にすることのバー', () => {
   it('ブラウザの戻るで段の無い履歴へ移ったときは, 一度合わせた結果の URL でも結果の段に合わせ直す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: resultsOverview() }
-    // 段の欄が 1 段目のまま, 1 段目の結果を開く (段が替わらないので履歴に段を残さない)
+    // 推論の段階の頭から, 部品のルーターで 1 段目の結果を開く
     window.history.replaceState(null, '', '/infer?project=111111111111')
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
@@ -2844,7 +2978,6 @@ describe('段をまたぐ次にすることのバー', () => {
     act(() => window.history.pushState({ usr: null, key: 'a', idx: 1 }, '', singleUrl))
     await settle()
     expect(part).toHaveValue('天気')
-    expect((window.history.state as { studioPart?: unknown }).studioPart).toBeUndefined()
 
     // 部品のルーターで 2 段目の結果へ移ると, 段の欄が 2 段目に替わる
     act(() => window.history.pushState({ usr: null, key: 'b', idx: 2 }, '', chainUrl))
@@ -2862,10 +2995,7 @@ describe('段をまたぐ次にすることのバー', () => {
     const empty = partedOverview()
     empty.results.items = []
     studio.reply = { status: 200, body: empty }
-    sessionStorage.setItem(
-      'studio-part',
-      JSON.stringify({ project: '111111111111', part: '傘が要るか' }),
-    )
+    // URL に段が無いので, 次にすることの段 (2 段目) で開く
     window.history.replaceState(null, '', singleUrl)
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
@@ -2889,7 +3019,7 @@ describe('段をまたぐ次にすることのバー', () => {
   it('戻るで前の段に戻り, 進むで次にすることの段に戻る', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }
-    window.history.replaceState(null, '', '/train?project=111111111111')
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
     expect(part).toHaveValue('天気')
@@ -2914,22 +3044,6 @@ describe('段をまたぐ次にすることのバー', () => {
     )
   })
 
-  it('段の残っていない履歴に戻ったときは, 今の段のままにする', async () => {
-    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
-    studio.reply = { status: 200, body: partedOverview() }
-    window.history.replaceState(null, '', '/train?project=111111111111')
-    await renderShell()
-    // 段階の並びで移る (段を替えない移動の履歴には段を残さない)
-    fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
-    await waitForStage('ML-Fathom')
-    fireEvent.change(screen.getByRole('combobox', { name: '段' }), {
-      target: { value: '傘が要るか' },
-    })
-    window.history.back()
-    await waitFor(() => expect(window.location.pathname).toBe('/train'))
-    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
-  })
-
   it('遅れて届いた前の問題の応答で, 選び直した問題のバーを上書きしない', async () => {
     mockProblems([
       { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
@@ -2943,7 +3057,8 @@ describe('段をまたぐ次にすることのバー', () => {
     progress.hold['111111111111'] = new Promise<void>((resolve) => {
       release = resolve
     })
-    window.history.replaceState(null, '', '/train?project=111111111111')
+    // 段は URL で決まっているので, 応答を待たずに段階の画面を出す
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
     await renderShell()
     fireEvent.change(await screen.findByRole('combobox', { name: '問題' }), {
       target: { value: '222222222222' },
@@ -2988,15 +3103,12 @@ describe('段をまたぐ次にすることのバー', () => {
 
   /** 上部のバーの段の欄 */
   const partSelect = () => screen.getByRole('combobox', { name: '段' })
-  /** 履歴に残した段の名前 (無ければ null) */
-  const statePart = () =>
-    (window.history.state as { studioPart?: { part: string } } | null)?.studioPart?.part ?? null
 
   /** 1 段目の学習・評価からバーで 2 段目のデータの分析へ移る */
   async function openSecondPart() {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     studio.reply = { status: 200, body: partedOverview() }
-    window.history.replaceState(null, '', '/train?project=111111111111')
+    window.history.replaceState(null, '', `/train?project=111111111111&${WEATHER}`)
     await renderShell()
     fireEvent.click(
       await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
@@ -3012,11 +3124,11 @@ describe('段をまたぐ次にすることのバー', () => {
     // React Router と同じ形の state で置き換える
     act(() => window.history.replaceState({ usr: null, key: 'a', idx: 1 }, '', '/data/x'))
     expect(window.history.state).toMatchObject({ usr: null, key: 'a', idx: 1 })
-    expect(statePart()).toBe('傘が要るか')
-    // 増やした履歴にも段を引き継ぐ
+    expect(urlPart()).toBe('傘が要るか')
+    // 増やした履歴にも URL の段を引き継ぐ
     act(() => window.history.pushState({ usr: null, key: 'b', idx: 2 }, '', '/data/y'))
     expect(window.history.state).toMatchObject({ usr: null, key: 'b', idx: 2 })
-    expect(statePart()).toBe('傘が要るか')
+    expect(urlPart()).toBe('傘が要るか')
     // 戻るの長押しのように 2 つ飛んでも, 段と段階がそろう
     window.history.go(-2)
     await waitFor(() => expect(window.location.pathname).toBe('/train'))
@@ -3041,22 +3153,6 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(partSelect()).toHaveValue('天気'))
   })
 
-  it('別の問題の段を残した履歴に戻ったときは, 段を替えない', async () => {
-    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
-    studio.reply = { status: 200, body: partedOverview() }
-    window.history.replaceState(
-      { studioPart: { project: '222222222222', part: '傘が要るか' } },
-      '',
-      '/train?project=111111111111',
-    )
-    await renderShell()
-    expect(partSelect()).toHaveValue('天気')
-    act(() => window.history.pushState(null, '', '/train/jobs'))
-    window.history.back()
-    await waitFor(() => expect(window.location.pathname).toBe('/train'))
-    expect(partSelect()).toHaveValue('天気')
-  })
-
   it('同じ段階の頭で段だけを替えるときも履歴を増やし, 押し直した後も段がそろう', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     const body = partedOverview()
@@ -3073,7 +3169,7 @@ describe('段をまたぐ次にすることのバー', () => {
         ],
       },
     }
-    window.history.replaceState(null, '', '/data?project=111111111111')
+    window.history.replaceState(null, '', `/data?project=111111111111&${WEATHER}`)
     await renderShell()
     fireEvent.click(
       await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
@@ -3081,16 +3177,18 @@ describe('段をまたぐ次にすることのバー', () => {
       }),
     )
     await waitFor(() => expect(partSelect()).toHaveValue('傘が要るか'))
-    expect(statePart()).toBe('傘が要るか')
+    expect(urlPart()).toBe('傘が要るか')
 
     // 段階の並びで同じ段階を押し直す (履歴は置き換え, 段は残す)
     fireEvent.click(screen.getByRole('link', { name: /^データの分析/ }))
     await waitForStage('ML-Fathom')
-    expect(statePart()).toBe('傘が要るか')
+    expect(urlPart()).toBe('傘が要るか')
     // 段を替えた移動は履歴を増やしたので, 戻ると同じ段階の 1 段目の履歴に着く
     window.history.back()
     await waitFor(() => expect(partSelect()).toHaveValue('天気'))
-    expect(window.location.pathname + window.location.search).toBe('/data?project=111111111111')
+    expect(window.location.pathname + window.location.search).toBe(
+      `/data?project=111111111111&${WEATHER}`,
+    )
     window.history.forward()
     await waitFor(() => expect(partSelect()).toHaveValue('傘が要るか'))
     expect(window.location.pathname).toBe('/data')
