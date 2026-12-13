@@ -54,10 +54,7 @@ const UNREACHED: Record<string, string> = {
   最終の答え: '段が 1 つの問題なので, 段をつないだ結果の画面を通らない',
   この名前にする: '段をつないだ結果の画面の, 名前の案を通らない',
   この問題の結果: '段をつなぐ画面の, この問題の結果の一覧を通らない',
-  選んだ結果を比べる: '作り直した 2 つの結果を比べる場面を通らない',
-  何が違うか: '作り直した 2 つの結果を比べる場面を通らない',
-  実験の名前:
-    '問題の設定の段階の, 段を書き出す画面の欄. この通しは 1 回で書き出すので開かない (tutorial.spec.ts で照らす)',
+  何が違うか: '作り直した 2 つの結果を比べた画面を通らない',
 }
 
 /** 段階の並びで段階に移る */
@@ -864,13 +861,16 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
   await expectMarks(page, ['stale', 'stale', 'done', 'stale', 'stale'], '問題の設定')
 
-  // チュートリアルの 4 章から 6 章の手順の名前が, 通った画面にある (6 章の「読み方を変える」の手順は
-  // 問題の設定の段階の名前なので tutorial.spec.ts で照らす)
+  // チュートリアルの 4 章から 6 章の手順の名前が, 通った画面にある (6 章の「読み方を変える」の手順と
+  // 「実験の名前」は問題の設定の段階の名前なので tutorial.spec.ts で照らす)
   words.expectAll(
     [
       ...stepNames(chapterOf(4)),
       ...stepNames(chapterOf(5)),
-      ...stepNames(chapterOf(6), (text) => !text.includes('読み方を変える')),
+      // 「実験の名前」は問題の設定の段階の, 段を書き出す画面の欄なので tutorial.spec.ts で照らす
+      ...stepNames(chapterOf(6), (text) => !text.includes('読み方を変える')).filter(
+        ({ name }) => name !== '実験の名前',
+      ),
     ],
     { unreached: UNREACHED },
   )
