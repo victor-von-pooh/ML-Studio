@@ -148,9 +148,14 @@ export async function proceedToStage(scope: Page | Locator, stage: string) {
 export async function register(dialog: Locator, button: Locator): Promise<string> {
   await expect(button).toBeVisible(STAGE_SHOWN)
   const label = (await button.getAttribute('aria-label'))!
+  // filter の has は行から探す形にする (dialog から始めた button をそのまま渡すと, 行の中の dialog を探して
+  // 見つからない)
   if (label.endsWith(' を承知の上で登録する'))
     await expect(
-      dialog.getByRole('row').filter({ has: button }).getByText(RED_VERDICT, { exact: true }),
+      dialog
+        .getByRole('row')
+        .filter({ has: dialog.page().getByRole('button', { name: label, exact: true }) })
+        .getByText(RED_VERDICT, { exact: true }),
     ).toBeVisible()
   await button.click()
   return label.replace(/ を(登録|承知の上で登録する)$/, '')
