@@ -23,6 +23,7 @@ resolution-markers = [
 [manifest]
 overrides = [
     { name = "ml-eda", extras = ["parquet", "excel", "image", "text", "audio"], editable = "../ML-Fathom/ML-EDA" },
+    { name = "ml-found", editable = "../ML-Dashboard/ML-Found" },
     { name = "ml-modelcontrol", editable = "../ML-CreateArchitecture/ML-ModelControl" },
     { name = "ml-quest", extras = ["data"], editable = "../ML-Fathom/ML-Quest" },
 ]
@@ -1462,6 +1463,7 @@ source = { editable = "../ML-Provide/backend" }
 dependencies = [
     { name = "fastapi" },
     { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
+    { name = "ml-found" },
     { name = "ml-inference", extra = ["all"] },
     { name = "ml-modelcontrol" },
     { name = "ml-quest", extra = ["data"] },
@@ -1478,6 +1480,7 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "ml-eda", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
+    { name = "ml-found", git = "https://github.com/victor-von-pooh/ML-Found.git" },
     { name = "ml-inference", extras = ["all"], editable = "../ML-Provide/ML-Inference" },
     { name = "ml-modelcontrol", git = "https://github.com/victor-von-pooh/ML-ModelControl.git" },
     { name = "ml-quest", editable = "../ML-Provide/ML-Quest" },
