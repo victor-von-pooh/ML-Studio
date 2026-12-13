@@ -202,8 +202,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     .click()
   await expect(page.getByText('80 行、6 列')).toBeVisible({ timeout: 20_000 })
   // データを入れて変わる答え (使える列, 目的の列, 当たりのクラス) は, 答えの候補のボタンで入れる.
-  // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列は埋まっていた答えをいったん外し (欄を
-  // 「選ぶ」に戻し), 当たりのクラスは別の値を確定してから, 「データからの候補」のボタンを押して入れ直す
+  // 使える列は「入れたデータから読む」で入れた表の列が入る. 目的の列は埋まっていた答えをいったん外して欄を
+  // 「選ぶ」に戻し, 当たりのクラスは別の値を確定してから, どちらも「データからの候補」のボタンで入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: '入れたデータから読む' }).click()
   // 答えた問いは 1 行に畳まれるので, 開いてから答えを読む
@@ -418,7 +418,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
   await checkScreen(page, words, '表の通し: 学習・評価の実験の画面', [name, trainName])
-  // 実験のある実験の一覧には, 表の左端に「学習の評価」の列が出る (チュートリアルの 4 章). 見たら実験の画面に戻る
+  // 実験が 1 件以上ある実験の一覧には, 表の左端に「学習の評価」の列が出る (チュートリアルの 4 章). 見たら実験の画面に戻る
   const runUrl = page.url()
   await page.goto(trainUrl)
   await expect(page.getByRole('columnheader', { name: '学習の評価', exact: true })).toBeVisible(
@@ -841,7 +841,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
   await overwriteDataset()
   // ブラウザの確認ダイアログは, モデルの上書きの 2 回 (部品を足した保存と戻した保存) だけ. データセットの
-  // 上書きは画面のダイアログで聞く. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの
+  // 上書きは画面のダイアログで聞く. 手順は開いたときに自動で作られ, 置き換えて失う内容が無いので, 置き換えの
   // 確認ダイアログは出ない
   expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)

@@ -334,7 +334,7 @@ export async function openLaunchDetails(page: Page): Promise<void> {
 
 /**
  * 問題の設定の段階の今の節で, 畳んだ問いを全て出す (畳んでいなければ何もしない). 画面は, 次に答える問いより
- * 後のまだ答えていない問いと, 答えた問いを畳む. 型を選んだ段では, 型が答えを入れた問いを閉じるので
+ * 後にある未回答の問いと, 回答済みの問いを畳む. 型を選んだ段では, 型が答えを入れた問いを閉じるので
  * 「答えを直す」で開く
  */
 export async function unfoldQuestions(page: Page) {
