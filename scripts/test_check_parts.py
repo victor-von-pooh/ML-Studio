@@ -64,14 +64,24 @@ class CheckPartsTest(unittest.TestCase):
             self.assertEqual(set(entry), {"pattern", "instead"})
             re.compile(entry["pattern"])
 
-    def test_words_not_copied_yet(self) -> None:
-        # コピーが無いときは出すだけで差に数えない
+    def test_app_words_missing(self) -> None:
+        # アプリのコピーが無いときは差に数える
+        self.copy_all_words(self.canon(check_parts.WORDS_NAME))
+        (self.root / "ML-Pathfinder" / check_parts.APP_WORD_COPIES[1]).unlink()
+        differences, out = self.words(self.libraries)
+        line = ("ML-Pathfinder: frontend/src/screenWords.json がありません "
+                "(語の表の正をコピーしてください)")
+        self.assertEqual(differences, [line])
+        self.assertIn(line, out)
+
+    def test_library_words_not_copied_yet(self) -> None:
+        # ライブラリのコピーが無いときは出すだけで差に数えない
+        for app in check_parts.APPS:
+            for place in check_parts.APP_WORD_COPIES:
+                self.put(self.root / app / place,
+                         self.canon(check_parts.WORDS_NAME))
         differences, out = self.words(self.libraries)
         self.assertEqual(differences, [])
-        self.assertIn(
-            "ML-Pathfinder: frontend/src/screenWords.json はまだコピーしていません",
-            out,
-        )
         self.assertIn(
             "ML-Found: tests/screen_words.json はまだコピーしていません", out
         )
@@ -103,12 +113,14 @@ class CheckPartsTest(unittest.TestCase):
         ])
 
     def test_libraries_only_when_given(self) -> None:
+        self.copy_all_words(self.canon(check_parts.WORDS_NAME))
         differences, out = self.words(None)
         self.assertEqual(differences, [])
         self.assertNotIn("ML-Quest", out)
 
     def test_missing_library_and_submodule(self) -> None:
         # 取っていない submodule と, 渡した場所に無いライブラリは差に数える
+        self.copy_all_words(self.canon(check_parts.WORDS_NAME))
         shutil.rmtree(self.root / "ML-Provide")
         shutil.rmtree(self.libraries / "ML-Inference")
         differences, _ = self.words(self.libraries)

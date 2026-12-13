@@ -10,11 +10,11 @@ frontend/src/components/ の同じ名前のコピーを SHA-256 で比べ, 合�
 backend/tests/screen_words.json と frontend/src/screenWords.json のコピーと
 同じ形で比べる. ライブラリ (ML-Quest, ML-EDA, ML-Inference, ML-Found) は
 ML-Studio の submodule に無いので, --libraries DIR を渡したときだけ
-DIR/<ライブラリ>/tests/screen_words.json を比べる. 語の表のコピーが無いときは
-「まだコピーしていません」と出すだけで, --strict でも差に数えない (取り込んだ
-submodule のバージョンがまだコピーを持たないため. 各アプリとライブラリが
-コピーを置いたバージョンを取り込んだ後に, コピーが無いときも差に数える形に
-替える). コピーが正と違うときは 部品と同じく差に数える.
+DIR/<ライブラリ>/tests/screen_words.json を比べる. アプリの語の表のコピーが
+無いときは差に数える (5 つのアプリはコピーを置いているので, 語の表を使わなく
+なったアプリに気付くため). ライブラリのコピーが無いときは「まだコピーして
+いません」と出すだけで, --strict でも差に数えない (コピーを置いていない
+ライブラリがあるため). コピーが正と違うときは部品と同じく差に数える.
 
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
@@ -146,7 +146,8 @@ def report(root: Path) -> list[str]:
 
 
 def compare_word_copy(
-    canon: Path, copy: Path, label: str, differences: list[str]
+    canon: Path, copy: Path, label: str, differences: list[str],
+    required: bool
 ) -> None:
     """
     語の表の 1 つのコピーを正と比べて結果を出す関数
@@ -160,14 +161,20 @@ def compare_word_copy(
     label: str
         結果の行の先頭に出す, コピーの場所の名前
     differences: list[str]
-        差の説明を足す先 (コピーが無いときは足さない)
+        差の説明を足す先
+    required: bool
+        コピーが無いときも差に数えるか (アプリは数え, ライブラリは数えない)
 
     Returns
     ----------
     None
     """
     # コピーが無い, 違う, 合うの 3 つ
-    if not copy.is_file():
+    if not copy.is_file() and required:
+        line = f"{label} がありません (語の表の正をコピーしてください)"
+        print(line)
+        differences.append(line)
+    elif not copy.is_file():
         print(f"{label} はまだコピーしていません")
     elif digest(copy) != digest(canon):
         line = f"{label} が正と違います ({changed_lines(canon, copy)} 行)"
@@ -191,7 +198,8 @@ def report_words(root: Path, libraries: Path | None) -> list[str]:
     Returns
     ----------
     differences: list[str]
-        正と違うコピーと, 取っていない submodule とライブラリの説明
+        正と違うコピー, アプリの無いコピー, 取っていない submodule と
+        ライブラリの説明
     """
     # 正のハッシュと, アプリごとの 2 つのコピー
     differences: list[str] = []
@@ -205,7 +213,8 @@ def report_words(root: Path, libraries: Path | None) -> list[str]:
             continue
         for place in APP_WORD_COPIES:
             compare_word_copy(
-                canon, root / app / place, f"{app}: {place}", differences
+                canon, root / app / place, f"{app}: {place}", differences,
+                True
             )
 
     # 渡されたときだけ, ライブラリのコピー
@@ -222,6 +231,7 @@ def report_words(root: Path, libraries: Path | None) -> list[str]:
             libraries / library / LIBRARY_WORD_COPY,
             f"{library}: {LIBRARY_WORD_COPY}",
             differences,
+            False,
         )
 
     return differences
