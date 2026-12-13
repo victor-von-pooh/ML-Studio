@@ -610,7 +610,7 @@ test('選んだ問題を引き継いで推論の段階を開く', async ({ page 
   const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
   await expect(
     dialog.getByText(
-      `選んだ問題 ${opened} の実験から登録した推論パッケージは登録と同時にその問題につなぎます`,
+      '選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につなぎます',
       {
         exact: false,
       },
