@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 
 import { plainClick } from './lib/click'
 import { homeStepOf, staleCount, useHomeList } from './lib/home'
-import { formatTime, type Overview } from './lib/overview'
+import { formatTime, partNameOf, type Overview } from './lib/overview'
 import { overviewUrl, stageUrl } from './stages'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -160,7 +160,7 @@ function ProblemRow({
             {step.part !== null && (
               <>
                 <span data-testid="home-next-part" className="mr-2 text-[13px] text-ink-2">
-                  {`「${step.part}」の段`}
+                  {partNameOf(view.parts, step.part)}
                 </span>{' '}
               </>
             )}

@@ -15,6 +15,8 @@ import {
   overviewStepOf,
   partButtonName,
   partHeadline,
+  partListOf,
+  partNameOf,
   partTitleOf,
   stepButtonName,
   stepPartOf,
@@ -142,10 +144,13 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
  */
 function NextStepBox({
   step,
+  parts,
   project,
   onOpen,
 }: {
   step: OverviewStep | null
+  /** 問題の段の並び (段の名前を段のカードの題と同じ形で出すため) */
+  parts: string[]
   project: string
   onOpen: OverviewOpen
 }) {
@@ -174,7 +179,7 @@ function NextStepBox({
           <>
             {part !== null && (
               <p data-testid="overview-next-part" className="text-[13px] text-ink-2">
-                {`「${part}」の段`}
+                {partNameOf(parts, part)}
               </p>
             )}
             {/* 何をするか (題) と, なぜするか (本文) を別の行に分ける (次にすることのバーと同じ) */}
@@ -190,7 +195,7 @@ function NextStepBox({
           part={step.part}
           project={project}
           onOpen={onOpen}
-          label={stepButtonName(step)}
+          label={stepButtonName(step, parts)}
           className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {step.label}
@@ -208,7 +213,7 @@ function StageRow({
   afterStale = false,
   parted = false,
   part,
-  partLabel,
+  partName,
   project,
   onOpen,
 }: {
@@ -221,8 +226,8 @@ function StageRow({
   /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
   parted?: boolean
   part: string | null
-  /** 読み上げのリンクの名前に付ける段の名前 */
-  partLabel: string
+  /** 読み上げのリンクの名前に付ける段の呼び名 (partNameOf. 段の行でなければ null) */
+  partName: string | null
   project: string
   onOpen: OverviewOpen
 }) {
@@ -271,10 +276,10 @@ function StageRow({
         onOpen={onOpen}
         label={
           next
-            ? part === null
+            ? partName === null
               ? undefined
-              : partButtonName(part, stage, { label: next.label, opens: false })
-            : `${partLabel}${name}を開く`
+              : partButtonName(partName, stage, { label: next.label, opens: false })
+            : `${partName === null ? '' : `${partName}の`}${name}を開く`
         }
         className={`shrink-0 text-[15px] ${LINK}`}
       >
@@ -310,7 +315,7 @@ function PartCard({
           waiting={isWaiting(map, stage)}
           afterStale={isDimmedDone(map, stage, null)}
           part={part}
-          partLabel={`「${part}」の段の`}
+          partName={partTitleOf(index, part)}
           project={project}
           onOpen={onOpen}
         />
@@ -353,7 +358,7 @@ function PartCard({
               part={part}
               project={project}
               onOpen={onOpen}
-              label={`「${part}」の段の問題の設定を開く`}
+              label={`${partTitleOf(index, part)}の問題の設定を開く`}
               className={`text-[15px] font-normal ${LINK}`}
             >
               問題の設定を開く
@@ -420,7 +425,7 @@ function ProgressSection({
               waiting={isWaiting(progress, stage)}
               afterStale={isDimmedDone(progress, stage, view)}
               part={null}
-              partLabel=""
+              partName={null}
               project={project}
               onOpen={onOpen}
             />
@@ -457,7 +462,7 @@ function ProgressSection({
             afterStale={isDimmedDone(progress, 'infer', view)}
             parted
             part={null}
-            partLabel=""
+            partName={null}
             project={project}
             onOpen={onOpen}
           />
@@ -580,11 +585,14 @@ function ExperimentList({
 function ResultRow({
   item,
   showPart,
+  parts,
   project,
   onOpen,
 }: {
   item: InferResult
   showPart: boolean
+  /** 問題の段の並び (段の名前を段のカードの題と同じ形で出すため) */
+  parts: string[]
   project: string
   onOpen: OverviewOpen
 }) {
@@ -604,7 +612,7 @@ function ResultRow({
         </span>
         {showPart && (
           <span className="w-40 shrink-0 truncate text-[15px]">
-            {item.chained ? '段をつないだ推論' : item.part ? `「${item.part}」の段` : '-'}
+            {item.chained ? '段をつないだ推論' : item.part ? partNameOf(parts, item.part) : '-'}
           </span>
         )}
         <span className="min-w-0 flex-1 text-[15px] font-medium">
@@ -674,6 +682,7 @@ function ResultsSections({
                     key={item.id}
                     item={item}
                     showPart={parted}
+                    parts={view.parts}
                     project={project}
                     onOpen={onOpen}
                   />
@@ -835,7 +844,7 @@ function Ready({
           <h1 className="text-[28px] leading-tight font-bold break-words">{view.name}</h1>
           {view.parts.length > 1 && (
             <p className="mt-1 text-[15px] text-ink-2">
-              {`${view.parts.map((part) => `「${part}」`).join('')}の ${view.parts.length} つの段に分けた問題です。`}
+              {`${partListOf(view.parts)}の ${view.parts.length} つの段に分けた問題です。`}
             </p>
           )}
         </div>
@@ -852,7 +861,12 @@ function Ready({
         </Notice>
       ) : (
         <>
-          <NextStepBox step={overviewStepOf(view, openPart)} project={project} onOpen={onOpen} />
+          <NextStepBox
+            step={overviewStepOf(view, openPart)}
+            parts={view.parts}
+            project={project}
+            onOpen={onOpen}
+          />
           <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
           <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
         </>

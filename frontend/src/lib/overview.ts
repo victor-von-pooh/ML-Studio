@@ -387,6 +387,31 @@ export function partTitleOf(index: number, name: string): string {
 }
 
 /**
+ * 文やラベルの中の段の呼び名 (段のカードの題と同じ「<段の順> 段目「<段の名前>」」. 同じ段が
+ * カードの題と文で別の名前に見えないようにする. 段の並びに無い段は順が分からないので「「<段の名前>」の段」)
+ *
+ * @param parts - 問題の段の並び
+ * @param part - 段の名前
+ */
+export function partNameOf(parts: readonly string[], part: string): string {
+  const index = parts.indexOf(part)
+  return index < 0 ? `「${part}」の段` : partTitleOf(index, part)
+}
+
+/**
+ * 段の並びを文の中で並べる (「1 段目と 2 段目「傘」」. 3 つ以上は最後の 2 つだけを「と」で
+ * つなぎ, 前は「、」で区切る: 「1 段目、2 段目「傘」と 3 段目「天気」」)
+ *
+ * @param parts - 問題の段の並び
+ */
+export function partListOf(parts: readonly string[]): string {
+  const titles = parts.map((part, index) => partTitleOf(index, part))
+  const last = titles.pop()
+  if (last === undefined) return ''
+  return titles.length === 0 ? last : `${titles.join('、')}と ${last}`
+}
+
+/**
  * 次にすることの上に小さく出す段の名前 (段に分けた問題の段の段階だけ. 推論の段階は段を持たない
  * ので null)
  */
@@ -394,26 +419,31 @@ export const stepPartOf = (step: OverviewStep | null): string | null =>
   step?.part != null && step.stage !== null && step.stage !== 'infer' ? step.part : null
 
 /**
- * 段の段階を開くリンクの読み上げの名前 (「「<段>」の段で、<段階>の段階を開いて、<操作>」. 段階を
- * 開くだけの文は「「<段>」の段で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
+ * 段の段階を開くリンクの読み上げの名前 (「<段の呼び名>で、<段階>の段階を開いて、<操作>」. 段階を
+ * 開くだけの文は「<段の呼び名>で、<段階>を開く」. 「の」が続かないよう「で、」で区切る)
+ *
+ * @param partName - 段の呼び名 (partNameOf. 例「2 段目「傘」」)
  */
 export function partButtonName(
-  part: string,
+  partName: string,
   stage: StageKey,
   step: { label: string; opens: boolean },
 ): string {
   const action = step.opens ? step.label : `${labelOf(stage)}の段階を開いて、${step.label}`
-  return `「${part}」の段で、${action}`
+  return `${partName}で、${action}`
 }
 
 /**
  * 次にすることのボタンの読み上げの名前. 段の名前を出さない次にすることは undefined
  * (見える文字をそのまま読む)
  */
-export function stepButtonName(step: OverviewStep | null): string | undefined {
+export function stepButtonName(
+  step: OverviewStep | null,
+  parts: readonly string[],
+): string | undefined {
   const part = stepPartOf(step)
   if (step === null || step.stage === null || part === null) return undefined
-  return partButtonName(part, step.stage, step)
+  return partButtonName(partNameOf(parts, part), step.stage, step)
 }
 
 /** 段の中の段階が全て済みか不要か (読めない段階があれば偽) */
