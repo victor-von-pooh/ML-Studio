@@ -704,9 +704,12 @@ function ResultRow({
         </span>
         {red ? (
           <VerdictBadge subject="学習の評価" level="bad" />
+        ) : item.conclusion.level !== null ? (
+          <VerdictBadge subject="この結果" level={item.conclusion.level} />
         ) : (
-          item.conclusion.level !== null && (
-            <VerdictBadge subject="この結果" level={item.conclusion.level} />
+          // 良し悪しが無いときは, 理由の文があれば薄く出す
+          item.conclusion.reason && (
+            <span className="text-[13px] text-ink-3">{item.conclusion.reason}</span>
           )
         )}
         <ChevronRight size={16} className="ml-auto shrink-0 text-ink-3" aria-hidden />
@@ -822,7 +825,7 @@ function LatestSection({
       data-failed={failed ? 'true' : undefined}
       className={`flex flex-col gap-2 rounded-xl bg-surface px-5 py-4 ${failed ? 'border-2 border-critical' : 'border border-line'}`}
     >
-      <h2 id={id} className="text-[13px] font-bold text-ink-2">
+      <h2 id={id} className="text-[20px] font-bold text-ink">
         最新の結果
       </h2>
       {failed && (

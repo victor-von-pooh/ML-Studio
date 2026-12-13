@@ -2279,6 +2279,33 @@ describe('問題のページ', () => {
       '済んだ段階: 問題の設定、データの分析、モデルの作成・選定、学習・評価',
     )
     expect(within(rest).getByTestId('overview-row-problem')).toBeInTheDocument()
+    cleanup()
+
+    // 2 つだけ済んだときは, 済んだ段階の名前を並べた 1 行に畳む (docs/DESIGN.md 12 の節の例)
+    studio.reply = {
+      status: 200,
+      body: {
+        ...partedOverview(),
+        parts: [],
+        part_progress: [],
+        progress: {
+          problem: done,
+          data: done,
+          model: mark('none', 'モデルの定義がありません。'),
+          train: mark('none'),
+          infer: mark('none'),
+        },
+      },
+    }
+    render(<Shell />)
+    const partly = await screen.findByTestId('overview-done-stages')
+    expect(partly.querySelector('summary')).toHaveTextContent(
+      /^済んだ段階: 問題の設定、データの分析$/,
+    )
+    expect(partly).not.toHaveAttribute('open')
+    const open = within(screen.getByRole('region', { name: '進み具合' }))
+    for (const stage of ['model', 'train', 'infer'])
+      expect(open.getByTestId(`overview-row-${stage}`).closest('details')).toBeNull()
   })
 
   it('段階の進みが読めないときも, 進み具合の欄に読めなかったことと再読み込みを出す', async () => {
