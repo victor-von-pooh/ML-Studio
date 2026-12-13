@@ -119,7 +119,8 @@ test('効果を見積もるを 5 つの段階で通す', async ({ page }) => {
     .filter({ hasText: '列の削除' })
   await expect(drops.filter({ hasText: /\bused\b/ }).first()).toBeVisible()
   await expect(drops.filter({ hasText: /\bcustomer_id\b/ }).first()).toBeVisible()
-  await expect(page.getByText('学習に使う列: 5')).toBeVisible()
+  // 列の数は保存した手順で前と後を出し直してから替わるので, 段階の画面の初回の描画と同じだけ待つ
+  await expect(page.getByText('学習に使う列: 5')).toBeVisible(STAGE_SHOWN)
   // 気付きの押しボタン (used を落とす) は出ない
   await expect(
     page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を削除する手順を足す$/ }),
