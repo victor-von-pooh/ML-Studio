@@ -59,7 +59,7 @@
 - つながり: ML-Quest #280
 
 ### 次に 5 つのアプリを取り込むときに, 共通のライブラリの表の ML-EDA と ML-Quest を上げる
-- 何を: 共通のライブラリのバージョンの表 (docs/DESIGN.md) の 2 行を上げる. ML-EDA は今の `b839102` から `60ab342` (ML-EDA #163) に, ML-Quest は今の `e5dba59` から `6ff1351` (ML-Quest #297 の後の main) にする. 5 つのアプリは次の PR で既にこの版にそろえてある. ML-EDA は ML-Fathom #313 (submodule), ML-CreateArchitecture #288 と ML-Provide #375 (uv.lock). ML-Quest は ML-Provide #367, ML-Dashboard #375 ほか. ML-Provide は ML-Inference も `600e40f` (ML-Inference #165, #166) に上げてある. ML-Fathom が持つ ML-Quest も `6ff1351` まで上げる
+- 何を: 共通のライブラリのバージョンの表 (docs/DESIGN.md) の 2 行を上げる. ML-EDA は今の `b839102` から `60ab342` (ML-EDA #163) に, ML-Quest は今の `e5dba59` から `6ff1351` (ML-Quest #297 の後の main) にする. 5 つのアプリはこの版にそろえてある (ML-Provide #375 はマージ待ち). ML-EDA は ML-Fathom #313 (submodule), ML-CreateArchitecture #288 と ML-Provide #375 (uv.lock). ML-Quest は ML-Provide #367, ML-Dashboard #375 ほか. ML-Provide は ML-Inference も `600e40f` (ML-Inference #165, #166) に上げてある.
 - なぜ: 上げないと `check_versions.py` が落ち, ML-Studio の環境で `ml_quest.negate` が見つからず止まるため. ML-EDA と ML-Inference を上げると, 表の推論でも学習に使った行が答え合わせから外れる (12/18 のテストで結果の当てになり方に効く)
 - 終わりの条件: 5 つのアプリを取り込んだ ML-Studio で, 表の 2 行が上の版になり, `check_versions.py`, backend の pytest, e2e が通る. sub が手元で 5 つのアプリを差し替えて確かめたときは, `check_versions.py` が 0 で終わり, backend の pytest が 279 件通った
 - つながり: ML-EDA #163, ML-Inference #165 と #166, ML-Quest #297, ML-Studio #303
