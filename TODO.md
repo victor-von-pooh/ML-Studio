@@ -7,10 +7,10 @@
 
 ### 次に ML-Dashboard を取り込むときに, 着く画面が替わったことに合わせて直す
 - 何を: ML-Dashboard #365 で, 学習・評価の段階を初めて開くと, 登録した後にプロジェクトの画面でなく学習を始める画面 (`/train/projects/<id>/launch`) へ直接移るようになった. ML-Dashboard の submodule を上げるときに, その前提で書かれた次の所を直す
-    - e2e の `frontend/e2e/journey.spec.ts` 327 行目あたり, `journey-states.spec.ts` 70 行目, `journey-image.spec.ts` 127 行目, `journey-uplift.spec.ts` 178 行目の, プロジェクトの画面の URL を待つ所. 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
+    - e2e の `frontend/e2e/` の `journey.spec.ts`, `journey-states.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` で, 学習・評価の段階を開いた後にプロジェクトの画面の URL を待つ所 (下の古い流れのコメントのすぐ後). 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
     - `journey.spec.ts` の 330 行目 (h1 が学習のプロジェクトの名前), 331 行目 (英語の確かめの名前が「プロジェクトの画面」. `frontend/e2e/english-baseline.json` 13 行目の鍵も合わせる), 332〜337 行目 (開き直しても同じ画面に着く), 605 行目あたりの `expectMismatch` の `url: trainUrl`
-    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (`journey.spec.ts` 338〜343 行目, `journey-states.spec.ts` 71〜74 行目, `journey-image.spec.ts` 128〜131 行目, `journey-uplift.spec.ts` 179〜182 行目)
-    - 古い流れを書いたコメント (`journey.spec.ts` 325 行目と 338 行目, `journey-image.spec.ts` 125〜126 行目, `journey-uplift.spec.ts` 176〜177 行目の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」)
+    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (同じ 4 つのファイルで, URL を待った直後にバーのリンクを押す所)
+    - 古い流れを書いたコメント (`journey.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」. 行番号は e2e を直すたびにずれるので, この文で探す)
     - `docs/TUTORIAL.md` 229 行目と `frontend/src/tutorial/chapters.ts` 213 行目の「バーの「学習を開始」を押し, 「学習を起動」の画面で」. 着いた時点でバーにボタンが無いので, この通りには押せない
     - `docs/DESIGN.md` 605 行目の「そのプロジェクトの画面へ移り, … 登録の前と後で同じ画面に着くようにするため」
 - なぜ: 直さずに取り込むと e2e が落ち, チュートリアルの手順も画面と食い違う
