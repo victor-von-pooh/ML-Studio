@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
+import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
 
@@ -360,7 +361,8 @@ describe('段に分けた問題', () => {
     // 次にすることは 2 段目のデータの分析なので, 2 段目で開き, 履歴を増やさずに URL に段を入れる
     await waitForStage('ML-Fathom')
     expect(stage.props?.part).toBe('傘が要るか')
-    expect(stage.mounts).toBe(1)
+    // 作った回数は描いた後の effect で数えるので待つ
+    await waitFor(() => expect(stage.mounts).toBe(1))
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('傘が要るか')
     await waitFor(() => expect(urlPart()).toBe('傘が要るか'))
     expect(window.history.length).toBe(entries)
@@ -405,6 +407,58 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(urlPart()).toBeNull())
     expect(window.location.search).toBe('?project=111111111111')
     expect(stage.props?.part).toBeNull()
+  })
+
+  it('段のある URL で問題を替えると, 前の問題の段を URL から外す', async () => {
+    mockProblems([
+      { id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] },
+      { id: '333333333333', name: '服', parts: ['気温', '服'] },
+    ])
+    studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/data?project=111111111111&${UMBRELLA}`)
+    await renderShell()
+    await waitFor(() => expect(stage.props?.part).toBe('傘が要るか'))
+    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
+      target: { value: '333333333333' },
+    })
+    // 前の問題の段の名前は, 次の問題に持ち込まない
+    expect(urlPart()).not.toBe('傘が要るか')
+    await waitFor(() => expect(stage.props?.project).toBe('333333333333'))
+    await waitFor(() => expect(urlPart()).toBe('気温'))
+    expect(stage.props?.part).toBe('気温')
+  })
+
+  it('URL に段が無く次にすることを読めない (500) ときは, 読み込み中で止まらず 1 段目で開く', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.byId['111111111111'] = { status: 500, body: { detail: 'Internal Server Error' } }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    expect(stage.props?.part).toBe('天気')
+    expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気')
+    await waitFor(() => expect(urlPart()).toBe('天気'))
+  })
+
+  it('URL に段が無く次にすることの応答が来ないときは, 時間を過ぎたら 1 段目で開く', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+      studio.byId['111111111111'] = { status: 200, body: partedOverview() }
+      // 問題の値の応答を返さない
+      progress.hold['111111111111'] = new Promise<void>(() => {})
+      window.history.replaceState(null, '', '/data?project=111111111111')
+      render(<Shell />)
+      expect(await screen.findByRole('combobox', { name: '段' })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('段階の画面を読み込んでいます。')
+      expect(stage.props).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(OVERVIEW_TIMEOUT_MS)
+      })
+      await waitForStage('ML-Fathom')
+      expect(stage.props?.part).toBe('天気')
+      await waitFor(() => expect(urlPart()).toBe('天気'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
