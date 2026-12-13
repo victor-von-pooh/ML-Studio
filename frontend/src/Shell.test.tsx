@@ -2002,11 +2002,25 @@ describe('問題のページ', () => {
     // 推論は前提が不足でないので, 状態をそのまま出す
     expect(screen.getByTestId('overview-infer')).toHaveTextContent('未着手')
     // 名前のある実験は名前を出す
-    expect(screen.getByText('傘は5mm以上')).toBeInTheDocument()
-    // 判定が赤の推論の結果は結論の文を出さない
+    const experiments = screen.getByRole('region', { name: '実験' })
+    expect(within(experiments).getByText('傘は5mm以上')).toBeInTheDocument()
+    // 実験の良し悪しは短い形のバッジにし, 判定の見出しはバッジの外に出す
+    expect(within(experiments).getByText('学習の評価: 失敗')).toHaveAttribute('data-verdict', 'bad')
+    expect(within(experiments).getByText('比べる相手を明らかに下回りました')).not.toHaveAttribute(
+      'data-verdict',
+    )
+    // 判定が赤の推論の結果は結論の文を出さず, ラベルも学習の評価の判定にする
+    const results = screen.getByRole('region', { name: '推論の結果' })
     expect(screen.queryByText('持っていく')).toBeNull()
-    expect(screen.getByText('判定が赤のため、結論は出していません。')).toBeInTheDocument()
-    expect(screen.getAllByText('比べる相手を明らかに下回りました')).toHaveLength(2)
+    expect(within(results).getByText('判定が赤のため、結論は出していません。')).toBeInTheDocument()
+    expect(within(results).getByText('学習の評価: 失敗')).toBeInTheDocument()
+    // 次にすることのすぐ下の最新の結果は, 推論の結果が失敗なので赤の枠と当てにできないことを出す
+    const latest = screen.getByRole('region', { name: '最新の結果' })
+    expect(latest).toHaveAttribute('data-failed', 'true')
+    expect(latest).toHaveTextContent('この結論は当てにできません。')
+    expect(within(latest).getByText('傘は5mm以上')).toBeInTheDocument()
+    expect(within(latest).getByText('実験 (1 段目「天気」)')).toBeInTheDocument()
+    expect(next.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 段の欄を替えてから段階の中の
     // 行き先を開く
@@ -2171,11 +2185,127 @@ describe('問題のページ', () => {
     studio.reply = { status: 200, body }
     window.history.replaceState(null, '', '/overview?project=111111111111')
     render(<Shell />)
-    const row = (await screen.findByText('2026-12-12 は傘を持っていく。')).closest('li')
+    const results = await screen.findByRole('region', { name: '推論の結果' })
+    const row = within(results).getByText('2026-12-12 は傘を持っていく。').closest('li')
     expect(row).not.toBeNull()
     // 学習の評価でなく, 結論の良し悪しを出す
     expect(within(row!).getByText('この結果: 注意')).toHaveAttribute('data-verdict', 'unclear')
     expect(within(row!).queryByText('比べる相手を上回りました')).toBeNull()
+    // 注意の結果は失敗でないので, 最新の結果の欄は赤の枠にしない
+    expect(screen.getByRole('region', { name: '最新の結果' })).not.toHaveAttribute('data-failed')
+  })
+
+  it('失敗した推論の結果は「決めたこと」を灰の文字で出し, 最新の結果を赤の枠にする', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    const body = partedOverview()
+    body.results.items = [
+      {
+        ...body.results.items[0]!,
+        chain: null as unknown as (typeof body.results.items)[0]['chain'],
+        brief: {
+          decided: '12 件のうち 12 件を選ぶ。',
+          verdict: 'unreliable',
+          reason: '',
+          next: '',
+        },
+        experiment_verdict: { level: 'good', reason: '比べる相手を上回りました' },
+      },
+    ]
+    studio.reply = { status: 200, body: { ...body, parts: [], part_progress: [] } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const latest = await screen.findByRole('region', { name: '最新の結果' })
+    expect(latest).toHaveAttribute('data-failed', 'true')
+    expect(latest).toHaveTextContent('この結論は当てにできません。')
+    // 段が 1 つの問題では, 実験の小見出しに段を付けない
+    expect(within(latest).getByText('実験', { selector: 'h3' })).toBeInTheDocument()
+    for (const scope of [latest, screen.getByRole('region', { name: '推論の結果' })]) {
+      const decided = within(scope).getByText('12 件のうち 12 件を選ぶ。')
+      expect(decided).toHaveAttribute('data-failed-decided')
+      expect(decided).toHaveClass('text-ink-3')
+      expect(within(scope).getByText('この結果: 失敗')).toHaveAttribute('data-verdict', 'bad')
+    }
+  })
+
+  it('実験も推論の結果も無い問題では, 最新の結果の欄を出さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.reply = {
+      status: 200,
+      body: {
+        ...partedOverview(),
+        parts: [],
+        part_progress: [],
+        experiments: [{ part: null, items: [], more: false, path: null }],
+        results: { items: [], more: false },
+      },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    await screen.findByRole('region', { name: '推論の結果' })
+    expect(screen.queryByRole('region', { name: '最新の結果' })).toBeNull()
+  })
+
+  it('段が 1 つの問題では, 済んだ段階を 1 行に畳み, 手を入れる段階だけを上に出す', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    const done = mark('done', '済みました。')
+    const all = { problem: done, data: done, model: done, train: done, infer: done }
+    studio.reply = {
+      status: 200,
+      body: { ...partedOverview(), parts: [], part_progress: [], progress: all },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const folded = await screen.findByText('推論まで済みました (5 つの段階が全て済み)')
+    expect(folded.closest('details')).not.toHaveAttribute('open')
+    cleanup()
+
+    // 推論だけ古いときは, 推論の行を開いて上に出し, 済んだ 4 つを畳む
+    studio.reply = {
+      status: 200,
+      body: {
+        ...partedOverview(),
+        parts: [],
+        part_progress: [],
+        progress: { ...all, infer: mark('stale', '学習をやり直しました。') },
+      },
+    }
+    render(<Shell />)
+    const section = await screen.findByRole('region', { name: '進み具合' })
+    const infer = within(section).getByTestId('overview-row-infer')
+    expect(infer.closest('details')).toBeNull()
+    const rest = within(section).getByTestId('overview-done-stages')
+    expect(rest).not.toHaveAttribute('open')
+    expect(rest).toHaveTextContent(
+      '済んだ段階: 問題の設定、データの分析、モデルの作成・選定、学習・評価',
+    )
+    expect(within(rest).getByTestId('overview-row-problem')).toBeInTheDocument()
+    cleanup()
+
+    // 2 つだけ済んだときは, 済んだ段階の名前を並べた 1 行に畳む (docs/DESIGN.md 12 の節の例)
+    studio.reply = {
+      status: 200,
+      body: {
+        ...partedOverview(),
+        parts: [],
+        part_progress: [],
+        progress: {
+          problem: done,
+          data: done,
+          model: mark('none', 'モデルの定義がありません。'),
+          train: mark('none'),
+          infer: mark('none'),
+        },
+      },
+    }
+    render(<Shell />)
+    const partly = await screen.findByTestId('overview-done-stages')
+    expect(partly.querySelector('summary')).toHaveTextContent(
+      /^済んだ段階: 問題の設定、データの分析$/,
+    )
+    expect(partly).not.toHaveAttribute('open')
+    const open = within(screen.getByRole('region', { name: '進み具合' }))
+    for (const stage of ['model', 'train', 'infer'])
+      expect(open.getByTestId(`overview-row-${stage}`).closest('details')).toBeNull()
   })
 
   it('段階の進みが読めないときも, 進み具合の欄に読めなかったことと再読み込みを出す', async () => {

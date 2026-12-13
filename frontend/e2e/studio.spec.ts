@@ -1310,6 +1310,110 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   expect(errors).toEqual([])
 })
 
+// 問題のページの最新の結果 (docs/DESIGN.md 12 の節). 推論の結果が失敗のときは, 次にすることのすぐ下に
+// 赤の枠の欄を出し, 幅 1280 と 390 のどちらでも 1 画面目で読める. 推論まで通すと時間がかかるので, 傘の課題の
+// 問題を作り, 問題のページの応答だけを, 5 つの段階が済んで推論の結果が失敗した値に替える
+test('推論の結果が失敗のとき, 問題のページの 1 画面目に最新の結果を赤の枠で出す', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openStudio(page)
+  const created = await page.request.post('/api/problem/problems', {
+    data: { name: '3 日後に折り畳み傘を持っていくか' },
+  })
+  expect(created.status(), '問題を作れませんでした').toBe(201)
+  const { id } = (await created.json()) as { id: string }
+
+  await page.route(new RegExp(`/api/studio/problems/${id}$`), async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Record<string, unknown>
+    const done = { state: 'done', summary: '済みました。', back: null, next: null }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        progress: { problem: done, data: done, model: done, train: done, infer: done },
+        experiments: [
+          {
+            part: null,
+            items: [
+              {
+                job: 'aaaaaaaaaaaa',
+                state: 'completed',
+                started_at: '2026-12-13T08:00:00',
+                name: '傘は1mm以上',
+                model: 'mlp',
+                verdict: { level: 'unclear', reason: '比べる相手と差があるとは言えません' },
+                path: '/jobs/aaaaaaaaaaaa',
+              },
+            ],
+            more: false,
+            path: null,
+          },
+        ],
+        results: {
+          items: [
+            {
+              id: 'bbbbbbbbbbbb',
+              created_at: '2026-12-13T09:00:00',
+              part: null,
+              chain: null,
+              brief: {
+                decided: '12 件のうち 12 件を選ぶ。',
+                verdict: 'unreliable',
+                reason: '',
+                next: '',
+              },
+              experiment_verdict: {
+                level: 'unclear',
+                reason: '比べる相手と差があるとは言えません',
+              },
+              path: '/results/bbbbbbbbbbbb',
+            },
+          ],
+          more: false,
+        },
+      },
+    })
+  })
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await page.goto(`/overview?project=${id}`)
+    const latest = page.getByRole('region', { name: '最新の結果' })
+    await expect(latest).toBeVisible(STAGE_SHOWN)
+    await expect(latest).toHaveAttribute('data-failed', 'true')
+    await expect(latest).toContainText('この結論は当てにできません。')
+    await expect(latest.getByText('この結果: 失敗')).toBeVisible()
+    // 赤の枠 (太い枠線の色が, 赤の変数 --critical の色)
+    const critical = await page.evaluate<string>(
+      `(() => { const probe = document.createElement('span'); probe.style.color = 'var(--critical)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color })()`,
+    )
+    await expect(latest).toHaveCSS('border-top-color', critical)
+    await expect(latest).toHaveCSS('border-top-width', '2px')
+    // 欄の頭と, 失敗の文と印が 1 画面目に収まる
+    const box = await latest.boundingBox()
+    const label = await latest.getByText('この結果: 失敗').boundingBox()
+    expect(box && label).toBeTruthy()
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(label!.y + label!.height).toBeLessThanOrEqual(viewport.height)
+    // 失敗した結果の「決めたこと」は灰の文字にする
+    await expect(latest.getByText('12 件のうち 12 件を選ぶ。')).toHaveAttribute(
+      'data-failed-decided',
+    )
+    // 5 つの段階が全て済んだので, 進み具合は 1 行に畳む
+    await expect(page.getByText('推論まで済みました (5 つの段階が全て済み)')).toBeVisible()
+    await expect(page.getByTestId('overview-row-problem')).toBeHidden()
+  }
+
+  expect(errors).toEqual([])
+})
+
 // スマホの幅 (390) では, 上部のバーと「次にすること」のバーを低く保ち, 問題と段の名前を読める幅を残す
 // (docs/DESIGN.md 2 の節). 段の無い問題は合わせて 200px 以内. 段のある問題は 2 つの欄を 2 行目に置くので
 // 1 行高くなり, 220px 以内にする. 段階と問題のページのリンクは, 短い名前や絵だけでも役割の名前で届く
