@@ -16,6 +16,8 @@ import {
   openLaunchDetails,
   openSample,
   openProblemStage,
+  confirmText,
+  unfoldQuestions,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { checkEnglish } from './english.ts'
@@ -61,10 +63,7 @@ const UNREACHED: Record<string, string> = {
  * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,
  * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
  */
-const WAITING: Record<string, string> = {
-  学習の評価:
-    'ML-Dashboard の実験の表に「学習の評価」の列を足した. ML-Studio の ML-Dashboard にはまだ無い',
-}
+const WAITING: Record<string, string> = {}
 
 /** 段階の並びで段階に移る */
 async function goStage(page: Page, name: string, path: RegExp) {
@@ -207,6 +206,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // いったん外し (欄を「選ぶ」に戻し), 「データからの候補」のボタンを押して入れ直す
   const sectionAnswers = page.getByRole('main')
   await page.getByRole('button', { name: '入れたデータから読む' }).click()
+  // 答えた問いは 1 行に畳まれるので, 開いてから答えを読む
+  await unfoldQuestions(page)
   await expect(
     page.getByRole('textbox', { name: questionTitle('information.columns') }),
   ).toHaveValue('member_id\nplan\nmonths\ninquiries\nmonthly_fee\nchurned')
@@ -218,17 +219,21 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(targetColumn).toHaveValue('')
   await sectionAnswers.getByRole('button', { name: 'churned', exact: true }).click()
   await expect(
-    sectionAnswers.getByRole('button', { name: 'churned (答えた)', exact: true }),
+    sectionAnswers.getByRole('button', { name: 'churned (回答済み)', exact: true }),
   ).toBeVisible()
   await expect(targetColumn).toHaveValue('churned')
   const positive = page.getByRole('textbox', { name: questionTitle('ml.parts.0.positive') })
   await expect(positive).toHaveValue('yes')
+  // 確定した答えは読むだけの形なので, 「修正」で開いて空にする (空は確定できないので, 候補のボタンで入れ直す)
+  await positive
+    .locator('xpath=ancestor::div[starts-with(@id, "field-")][1]')
+    .getByRole('button', { name: '修正', exact: true })
+    .click()
   await positive.fill('')
-  await positive.blur()
   await expect(positive).toHaveValue('')
   await sectionAnswers.getByRole('button', { name: 'yes', exact: true }).click()
   await expect(
-    sectionAnswers.getByRole('button', { name: 'yes (答えた)', exact: true }),
+    sectionAnswers.getByRole('button', { name: 'yes (回答済み)', exact: true }),
   ).toBeVisible()
   await expect(positive).toHaveValue('yes')
   // 小さな表なので「見直す」の確認は出るが, 直すところは無い. 主なボタン「書き出して次の段階へ」の
@@ -365,20 +370,21 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
   // 4. 学習・評価: ML-Studio で選んだ問題が記録した学習のプロジェクトを登録し, 1 エポックだけ学習する
-  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, そのプロジェクトの画面へ移る.
+  // 段階を開くと, 選んだ問題が記録した学習のプロジェクトを押さずに登録し, 学習を起動する画面へ直接移る.
   // プロジェクトの名前は登録した場所のディレクトリの名前
-  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+(\?.*)?$/, { timeout: 30_000 })
-  const trainUrl = page.url()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  const launched = new URL(page.url())
+  const trainUrl = `${launched.origin}${launched.pathname.replace(/\/launch$/, '')}${launched.search}`
   const trainName = projectDir.split('/').pop()!
-  await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
-  await checkScreen(page, words, '表の通し: 学習・評価のプロジェクトの画面', [name, trainName])
-  // 登録した後に段階の並びから開き直しても, 同じプロジェクトの画面に着く
+  // 登録した後に段階の並びから開き直すと, そのプロジェクトの画面に着く
   await page
     .getByRole('navigation', { name: '段階' })
     .getByRole('link', { name: /^学習・評価/ })
     .click()
   await expect(page).toHaveURL(trainUrl, { timeout: 30_000 })
-  // 学習を起動する画面へは, 次にすることのバーのボタンで移る
+  await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
+  await checkScreen(page, words, '表の通し: 学習・評価のプロジェクトの画面', [name, trainName])
+  // プロジェクトの画面から学習を起動する画面へは, 次にすることのバーのボタンで移る
   await page
     .getByRole('region', { name: '次にすること', exact: true })
     .getByRole('link', { name: '学習を開始', exact: true })
@@ -504,8 +510,11 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (この通しの結果は当てにならないので, 結論の文は無い)
   const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
   await expect(conclusionCard).toContainText(`12 人のうち ${chosen} 人`)
+  // 理由は, 理由の欄か, 結果が失敗のときは結論のカードの中に出る (失敗のときは欄が無い)
   await expect(
-    page.getByRole('region', { name: /^(なぜ当てにできないか|当てにできる理由)$/ }),
+    page
+      .getByRole('region', { name: /^(なぜ当てにできないか|なぜ確認できないか|当てにできる理由)$/ })
+      .or(conclusionCard.getByRole('heading', { name: 'この結論は当てにできません', exact: true })),
   ).toBeVisible()
   const trial = page.getByRole('region', { name: '前提を変えて試す' })
   await trial.getByRole('slider', { name: '引き止めの連絡をする人数の上限' }).fill('0')
@@ -567,7 +576,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 選んでいない形にすると絞りが外れ, 選んだ問題に戻すと絞った一覧に戻る.
   // ML-Studio の欄を替えても推論の段階に留まる
   await goStage(page, '推論', /\/infer(\?.*)?$/)
-  const bundles = page.getByRole('table', { name: '登録した推論パッケージ', exact: true })
+  const bundles = page.getByRole('list', { name: '登録した推論パッケージ', exact: true })
   const bundleLink = bundles.getByRole('link', { name: bundleName, exact: true })
   const showAll = page.getByRole('checkbox', {
     name: `全ての推論パッケージを出す (出さなければ、選んだ問題 ${opened} の推論パッケージだけ)`,
@@ -575,7 +584,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   })
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
-  await expect(bundles.getByRole('row')).toHaveCount(2)
+  await expect(bundles.getByRole('listitem')).toHaveCount(1)
   await checkScreen(page, words, '表の通し: 推論の推論パッケージの一覧', [name, bundleName])
   await select.selectOption({ label: '-' })
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
@@ -671,7 +680,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
         p
-          .getByRole('table', { name: '登録した推論パッケージ', exact: true })
+          .getByRole('list', { name: '登録した推論パッケージ', exact: true })
           .getByRole('link', { name: bundleName, exact: true }),
       other: (p) => p.getByText('選んだ問題の推論パッケージはまだ無い', { exact: false }),
     },
@@ -715,7 +724,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
   await expect(showAll).not.toBeChecked()
   await expect(bundleLink).toBeVisible()
-  await expect(bundles.getByRole('row')).toHaveCount(2)
+  await expect(bundles.getByRole('listitem')).toHaveCount(1)
 
   // 実験の後にモデルの定義を保存し直すと, 実験が写したモデルの定義と変わるので, 学習・評価の段階が
   // 古いと出る (データセットと問題の答えは変わらないので他の段階はそのまま). 定義を元に戻して
@@ -788,8 +797,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     .getByRole('button', { name: /^1\b/ })
     .click()
   const pain = page.getByRole('textbox', { name: questionTitle('issue.pain') })
-  await pain.fill('会員が減っている (言い換え)')
-  await pain.blur()
+  await confirmText(pain, '会員が減っている (言い換え)')
   await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
 
   // 中身が同じデータセットを書き出し直しても, 作り直しても同じ物ができるので, データの分析の段階と,
@@ -802,12 +810,18 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     { timeout: 20_000 },
   )
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  allowed = overwrite
-  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
-  await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
-    timeout: 30_000,
-  })
-  expect(allowed).toBeNull()
+  // 書き出し直すときの上書きの確認は, ブラウザの確認でなく画面のダイアログで聞く
+  const overwriteDataset = async () => {
+    await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
+      .getByRole('button', { name: '上書きして書き出す', exact: true })
+      .click()
+    await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
+      timeout: 30_000,
+    })
+  }
+  await overwriteDataset()
   await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
 
   // 中身が変わるデータセットを書き出し直すと, それで学習した実験が古いと出る (R15). 前処理の手順から
@@ -820,18 +834,14 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(steps.getByText('標準化', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'レシピを保存', exact: true }).click()
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
-  allowed = overwrite
-  await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
-  await expect(again.getByRole('status')).toContainText('学習のプロジェクトへ書き出しました', {
-    timeout: 30_000,
-  })
-  expect(allowed).toBeNull()
-  // 確認ダイアログは, モデルの上書きが 2 回 (部品を足した保存と戻した保存) と, データセットの上書きが
-  // 2 回. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの確認ダイアログは出ない
+  await overwriteDataset()
+  // ブラウザの確認ダイアログは, モデルの上書きの 2 回 (部品を足した保存と戻した保存) だけ. データセットの
+  // 上書きは画面のダイアログで聞く. 手順は開いたときに置き換えて失うものが無いと分かって作るので, 置き換えの
+  // 確認ダイアログは出ない
   expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
   expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
-  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(2)
-  expect(confirmed).toHaveLength(4)
+  expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(0)
+  expect(confirmed).toHaveLength(2)
   await expectMarks(page, ['stale', 'done', 'done', 'stale', 'done'], '問題の設定')
 
   // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
@@ -867,7 +877,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expectMarks(page, ['stale', 'stale', 'done', 'stale', 'done'], '問題の設定')
   await sections.getByRole('button', { name: /^5\b/ }).click()
   await answers.getByRole('button', { name: 'plan', exact: true }).click()
-  await expect(answers.getByRole('button', { name: 'plan (答えた)', exact: true })).toBeVisible()
+  await expect(answers.getByRole('button', { name: 'plan (回答済み)', exact: true })).toBeVisible()
   await expectMarks(page, ['stale', 'stale', 'done', 'stale', 'stale'], '問題の設定')
 
   // チュートリアルの 4 章から 6 章の手順の名前が, 通った画面にある (6 章の「読み方を変える」の手順と

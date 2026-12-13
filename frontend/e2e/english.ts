@@ -85,7 +85,9 @@ const SKIP = 'data-e2e-english-skip'
 /** 要素の文字を取る (見えているものだけ. 判定の色で替わる所の中は除く) */
 async function textsOf(page: Page, selector: string): Promise<string[]> {
   const verdictParts = verdictCard(page).or(
-    page.getByRole('region', { name: /^(結論|なぜ当てにできないか|当てにできる理由)$/ }),
+    page.getByRole('region', {
+      name: /^(結論|なぜ当てにできないか|なぜ確認できないか|当てにできる理由)$/,
+    }),
   )
   await verdictParts.evaluateAll((cards, mark) => {
     for (const card of cards as unknown as {

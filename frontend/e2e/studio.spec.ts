@@ -14,6 +14,8 @@ import {
   openSample,
   openStudio,
   problemName,
+  confirmText,
+  unfoldQuestions,
 } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
@@ -1089,23 +1091,25 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
+  // 型のカードを選んだ段では, 型が答えを入れた問い (作り方など) が閉じているので, 開いてから答える
+  await unfoldQuestions(page)
   await page.getByRole('radio', { name: choiceLabel('ml.parts.0.method', 'pretrained') }).check()
   await page
     .getByRole('radio', { name: choiceLabel('ml.parts.0.ready.library', 'torchvision') })
     .check()
-  await page
-    .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') })
-    .fill('resnet18')
-  // 問いは 1 問ずつ出るので, 欄を離れて答えを保存すると次の問い (重み) が出る. 重みの問いはモデルの名前を
+  // 問いは 1 問ずつ出るので, 「確定」で答えを保存すると次の問い (重み) が出る. 重みの問いはモデルの名前を
   // 保存するまで畳まれているので, 保存したと出るのを待ってから書く
-  await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }).blur()
+  await confirmText(
+    page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }),
+    'resnet18',
+  )
   await expect(
     page.getByText(`「${questionTitle('ml.parts.0.ready.model')}」を保存しました`),
   ).toBeVisible()
-  await page
-    .getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') })
-    .fill('IMAGENET1K_V1')
-  await page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }).blur()
+  await confirmText(
+    page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }),
+    'IMAGENET1K_V1',
+  )
   await expect(
     page.getByText(`「${questionTitle('ml.parts.0.ready.weights')}」を保存しました`),
   ).toBeVisible()

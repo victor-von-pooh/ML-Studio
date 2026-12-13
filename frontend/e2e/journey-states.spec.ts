@@ -66,13 +66,8 @@ test('推論パッケージを登録しただけでは, 推論の段階を済み
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
 
-  // 4. 学習・評価: 1 エポックだけ学習し, 実験から推論の段階へ進む
-  await expect(page).toHaveURL(/\/train\/projects\/[^/?]+(\?.*)?$/, { timeout: 30_000 })
-  await page
-    .getByRole('region', { name: '次にすること', exact: true })
-    .getByRole('link', { name: '学習を開始', exact: true })
-    .click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/)
+  // 4. 学習・評価: 段階を開くと学習を起動する画面へ直接移る. 1 エポックだけ学習し, 実験から推論の段階へ進む
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
   await epochs.fill('1')

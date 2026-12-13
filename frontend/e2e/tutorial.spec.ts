@@ -68,15 +68,7 @@ function writeWeather(): string {
  * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,
  * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
  */
-const WAITING: Record<string, string> = {
-  確定: 'ML-Pathfinder で文と数の欄を「確定」で保存するようにした. ML-Studio の ML-Pathfinder はまだ答えるたびに保存する',
-  修正: '確定した答えを「修正」で開く. ML-Studio の ML-Pathfinder にはまだ無い',
-  型: 'ML-Pathfinder で 5 の節の段ごとに「型」の欄を出すようにした. ML-Studio の ML-Pathfinder にはまだ無い',
-  時系列予測: '型の名前 (ML-Quest の PART_TYPES). ML-Studio の ML-Pathfinder にはまだ型の欄が無い',
-  クラス分類: '型の名前 (ML-Quest の PART_TYPES). ML-Studio の ML-Pathfinder にはまだ型の欄が無い',
-  '課題を生んでいる要因と、打ち手は何ですか':
-    'ML-Quest #280 で「打てる手」を「打ち手」に替えた. ML-Studio の ML-Pathfinder が持つ ML-Quest はまだ「打てる手」',
-}
+const WAITING: Record<string, string> = {}
 
 /** 1〜4 の節と, 5 の節の手元のデータの前までの付録の答え (問いの識別子と答え) */
 const BEFORE_DATA: [string, unknown][] = [
