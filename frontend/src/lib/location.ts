@@ -346,7 +346,7 @@ function keepProject(onChange: () => void): () => void {
  * 替えて下書きを守る形 (R10) と合わないため. 部品のルーターが移動で検索の引数を落としても,
  * 履歴を包んで今の問題を足し戻す. ML-Studio は react-router を使わず, 段階を移るときは
  * `history.pushState` で URL を段階の頭に替え, 戻ると進むは `popstate` で知る. 同じ段階の
- * 間の戻ると進みでは部品を作り直さず, `project` の props だけを替える. 選んだ問題は
+ * 間の戻ると進みでは, 問題が同じなら部品を作り直さず, 問題が替われば作り直す. 選んだ問題は
  * `localStorage` にも残す (URL に問題が無いときの既定). 段に分けた問題で開いている段は URL の
  * `part` に入れ, 問題と同じく足し戻す (docs/DESIGN.md 12 の節の「段の受け渡し」)
  */
