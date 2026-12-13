@@ -62,7 +62,7 @@ const VERDICT_WORDS = {
 const LINK =
   'rounded text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
-/** 段階の画面を開くリンク (段に分けた問題では段の欄を替えてから開く) */
+/** 段階の画面を開くリンク (段に分けた問題では行き先の段を URL に入れて開く) */
 function OpenLink({
   stage,
   path,
@@ -84,7 +84,7 @@ function OpenLink({
 }) {
   return (
     <a
-      href={stagePathUrl(stage, path, project)}
+      href={stagePathUrl(stage, path, project, part)}
       aria-label={label}
       onClick={(event) => plainClick(event, () => onOpen(stage, path, part))}
       className={className}

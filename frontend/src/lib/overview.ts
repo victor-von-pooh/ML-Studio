@@ -657,12 +657,12 @@ export function stageProgressOf(view: Overview | null, part: string | null): Pro
  *
  * @param project - 問題の識別子 (null は読まない)
  * @param visit - 段階を移るたびに替わる値
- * @returns 問題の値 (まだ読めていなければ null) と, 読み直す関数
+ * @returns 問題の値 (まだ読めていなければ null), 読み直す関数, 一度でも読み終えたか (読めなかったときも真)
  */
 export function useOverviewView(
   project: string | null,
   visit: string,
-): [Overview | null, () => void] {
+): [Overview | null, () => void, boolean] {
   const [loaded, setLoaded] = useState<{ project: string; view: Overview | null } | null>(null)
   const [version, setVersion] = useState(0)
 
@@ -683,6 +683,7 @@ export function useOverviewView(
   }, [project, visit, version])
 
   const reload = useCallback(() => setVersion((count) => count + 1), [])
-  const view = project !== null && loaded?.project === project ? loaded.view : null
-  return [view, reload]
+  const settled = project !== null && loaded?.project === project
+  const view = settled ? loaded.view : null
+  return [view, reload, settled]
 }

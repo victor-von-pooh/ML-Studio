@@ -15,9 +15,13 @@ import {
   openStudio,
   problemName,
   confirmText,
+  escapeRegExp,
   unfoldQuestions,
 } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
+
+/** URL の検索の引数の段 (段の名前は符号化して入れる. docs/DESIGN.md 12 の節の「段の受け渡し」) */
+const partParam = (name: string) => `part=${encodeURIComponent(name)}`
 
 // 段階の並びの名前 (各段階の画面の頭の見出し h1 は, このどれか 1 つ. R12 の見出し)
 const STAGE_NAMES = STAGES.map((stage) => stage.label)
@@ -1266,7 +1270,8 @@ test('問題のページに段ごとのカードと次にすることを出し, 
 
   // 上部のバーの「問題のページ」で開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${id}$`))
+  // URL に段が無いので次にすることの段 (1 段目の問題の設定) で開き, 問題のページへも段を引き継ぐ
+  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${id}&${partParam('1 段目')}$`))
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible(STAGE_SHOWN)
 
   // 段ごとのカード. 頭に今の様子の 1 文と, 4 つの段階の行を出す
@@ -1300,12 +1305,29 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目')
 
-  // 2 段目の行のリンクは, 段の欄を 2 段目に替えてからデータの分析の段階を開く
+  // 2 段目の行のリンクは, 2 段目を URL に入れてデータの分析の段階を開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   await second.getByText('4 つの段階を見る').click()
-  await second.getByRole('link', { name: '2 段目「引き止め方」のデータの分析を開く' }).click()
-  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
+  const secondData = second.getByRole('link', { name: '2 段目「引き止め方」のデータの分析を開く' })
+  // 新しいタブで開いても, 段の欄を替えずに 2 段目で開く (段をタブの外に持たないため)
+  const href = await secondData.getAttribute('href')
+  expect(href).toBe(`/data?project=${id}&${partParam('引き止め方')}`)
+  const tab = await page.context().newPage()
+  tab.on('pageerror', (error) => errors.push(error.message))
+  await tab.goto(href!)
+  await expect(tab.getByRole('combobox', { name: '段', exact: true })).toHaveValue(
+    '引き止め方',
+    STAGE_SHOWN,
+  )
+  await expect(tab.getByRole('heading', { level: 1 })).toHaveText('データの分析', STAGE_SHOWN)
+  await tab.close()
+  await secondData.click()
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}&${partParam('引き止め方')}$`))
   await expect(part).toHaveValue('引き止め方')
+  // 戻ると, 1 段目の問題のページに戻る
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${id}&${partParam('1 段目')}$`))
+  await expect(part).toHaveValue('1 段目')
 
   expect(errors).toEqual([])
 })
@@ -1389,11 +1411,12 @@ test('段を足した直後に上部のバーに段の欄が出て, その段で
 
   // 段の欄で 2 段目を選び, 段階の並びからデータの分析を開く. 段を選ぶよう求められずに, 選んだ問題の名前が出る
   await part.selectOption('引き止め方')
+  await expect(page).toHaveURL(new RegExp(`[?&]${partParam('引き止め方')}(&|$)`))
   await page
     .getByRole('navigation', { name: '段階' })
     .getByRole('link', { name: /^データの分析/ })
     .click()
-  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}&${partParam('引き止め方')}$`))
   await expect(part).toHaveValue('引き止め方')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('データの分析', STAGE_SHOWN)
   await expect(page.locator('#stage').getByText(name, { exact: true })).toBeVisible(STAGE_SHOWN)
@@ -1442,8 +1465,9 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
     'done',
   )
 
-  // 1 段目の学習・評価の段階を開く (段の欄は 1 段目)
-  await page.goto(`/train?project=${id}`)
+  // 1 段目の学習・評価の段階を開く (URL の段は 1 段目)
+  const firstTrain = `/train?project=${id}&${partParam('1 段目')}`
+  await page.goto(firstTrain)
   // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
@@ -1460,7 +1484,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   await expect(overview.getByTestId('overview-next-part')).toHaveText('2 段目「引き止め方」')
   await expect(overview).toContainText(detail)
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(firstTrain)}$`))
 
   // ボタンを押すと, 段の欄を触らずに 2 段目に替わり, 問題の設定の段階の行き先が開く
   await bar
@@ -1469,6 +1493,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
     })
     .click()
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))
+  await expect(page).toHaveURL(new RegExp(`[?&]${partParam('引き止め方')}(&|$)`))
   await expect(part).toHaveValue('引き止め方')
   // 行き先に着いたので, ボタンの代わりに「この画面で、」と出す
   await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、問いに答える')
@@ -1476,7 +1501,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
 
   // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(firstTrain)}$`))
   await expect(part).toHaveValue('1 段目')
 
   expect(errors).toEqual([])

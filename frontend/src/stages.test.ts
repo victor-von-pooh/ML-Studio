@@ -1,7 +1,10 @@
 import { resolveLocation } from './lib/location'
 import {
   STAGES,
+  overviewUrl,
+  partFromSearch,
   projectFromSearch,
+  searchWithPart,
   searchWithProject,
   stageApiBase,
   stageBase,
@@ -76,6 +79,27 @@ describe('検索の引数の問題', () => {
       '?a=%20b&project=222222222222&c=d+e',
     )
     expect(searchWithProject('?a=%20b&project=111111111111&c=d+e', null)).toBe('?a=%20b&c=d+e')
+  })
+
+  it('段を読み, 他の引数を残して入れ替える', () => {
+    expect(partFromSearch('?project=111111111111&part=%E5%82%98')).toBe('傘')
+    expect(partFromSearch('?part=1+%E6%AE%B5%E7%9B%AE')).toBe('1 段目')
+    expect(partFromSearch('?part=')).toBeNull()
+    expect(partFromSearch('?a=1')).toBeNull()
+    expect(searchWithPart('?project=111111111111', '傘')).toBe(
+      '?project=111111111111&part=%E5%82%98',
+    )
+    expect(searchWithPart('?part=a&project=111111111111', 'b')).toBe('?part=b&project=111111111111')
+    // 符号化した名前の組も同じ引数として替え, 二重にしない
+    expect(searchWithPart('?%70art=a&tab=2', null)).toBe('?tab=2')
+    expect(searchWithPart('?part=a&tab=2', null)).toBe('?tab=2')
+  })
+
+  it('段階の頭と問題のページの URL に段を入れる (問題が無ければ入れない)', () => {
+    expect(stageUrl('data', '111111111111', '傘')).toBe('/data?project=111111111111&part=%E5%82%98')
+    expect(stageUrl('data', null, '傘')).toBe('/data')
+    expect(overviewUrl('111111111111', '傘')).toBe('/overview?project=111111111111&part=%E5%82%98')
+    expect(overviewUrl('111111111111')).toBe('/overview?project=111111111111')
   })
 
   it('段階の頭の URL に問題を入れる (頭の経路は変えない)', () => {

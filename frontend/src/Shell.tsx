@@ -5,9 +5,9 @@ import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
 
 import {
   currentHref,
-  entryPart,
+  hrefWithoutPart,
+  isOwnPopState,
   isSamePlace,
-  markEntryPart,
   safeStagePath,
   stagePathUrl,
   useStageLocation,
@@ -37,7 +37,6 @@ import {
 import { isPlainClick, plainClick } from './lib/click'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
-import { readChosenPart, writeChosenPart, type ChosenPart } from './lib/storage'
 import { useTheme } from './lib/theme'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
@@ -47,7 +46,7 @@ import {
   HOME_PATH,
   STAGES,
   overviewUrl,
-  projectFromSearch,
+  partFromSearch,
   stageApiBase,
   stageBase,
   stageUrl,
@@ -268,6 +267,7 @@ const BAR = {
 function StageNav({
   stage,
   project,
+  part,
   progress,
   next,
   afterStale,
@@ -275,6 +275,8 @@ function StageNav({
 }: {
   stage: StageKey | null
   project: string | null
+  /** 開いている段 (段が 1 つの問題は null. 新しいタブで開いても同じ段になるよう URL に入れる) */
+  part: string | null
   progress: ProgressMap
   next: StageKey | null
   /** 古い段階より後ろの済みの段階か (薄く出し, 古いかもしれないと添える) */
@@ -320,7 +322,7 @@ function StageNav({
           return (
             <li key={item.key} className="flex shrink-0">
               <a
-                href={stageUrl(item.key, project)}
+                href={stageUrl(item.key, project, part)}
                 onClick={click(item.key)}
                 aria-current={isCurrent ? 'step' : undefined}
                 aria-describedby={described.length > 0 ? described.join(' ') : undefined}
@@ -497,7 +499,7 @@ function NextStepBar({
         </div>
         {target !== null && !here && (
           <a
-            href={stagePathUrl(target, path, project)}
+            href={stagePathUrl(target, path, project, shownPart ?? part)}
             onClick={click}
             aria-label={stepButtonName(step, parts)}
             className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 max-sm:px-3 max-sm:py-1.5 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
@@ -515,7 +517,8 @@ function NextStepBar({
  * その下にホーム, 問題のページ, 経路の頭で選んだ段階のルートの部品のどれかを置く
  */
 export function Shell() {
-  const { location, go, changeProject, openOverview, goHome, openStage } = useStageLocation()
+  const { location, go, changeProject, openOverview, goHome, openStage, changePart } =
+    useStageLocation()
   const projects = useProjects()
   const [project, selectInBar, acceptProject] = useSelectedProject(
     projects,
@@ -545,27 +548,13 @@ export function Shell() {
   // 問題を選んでいない扱いにする (進みを読まず, 目印を出さない)
   const listed =
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
-  // 段に分けた問題で選んだ段 (問題ごとに覚え, 無いか消えた段なら 1 段目. 開き直しても同じ段で開くよう
-  // sessionStorage にも残す. R25)
-  const [chosenPart, setChosenPart] = useState<ChosenPart | null>(readChosenPart)
-  const choosePart = useCallback((value: ChosenPart) => {
-    writeChosenPart(value)
-    setChosenPart(value)
-  }, [])
   const parts = projects.items.find((item) => item.id === project)?.parts ?? []
-  const part =
-    project !== null && parts.length > 1
-      ? chosenPart?.project === project && parts.includes(chosenPart.part)
-        ? chosenPart.part
-        : (parts[0] ?? null)
-      : null
   // 次にすることは, 問題のページと同じ値と規則で段をまたいで選ぶ (12 の節). 問題のページでは
   // ページの中に出すので読まない
-  const [view, reloadView] = useOverviewView(
+  const [view, reloadView, viewSettled] = useOverviewView(
     listed && !location.overview ? project : null,
     location.stage,
   )
-  const step = listed && view !== null ? overviewStepOf(view, part) : null
   // 問題のページを開いている間は, ページが読んだ同じ値を受け取る (段階の並びで薄く出す段階を決めるため.
   // 同じ値を 2 度読まない)
   const [pageView, setPageView] = useState<{ project: string; view: Overview | null } | null>(null)
@@ -576,6 +565,41 @@ export function Shell() {
     [project],
   )
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
+  // 次にすることの値を読み終えたか (読めなかったときも読み終えたとする)
+  const barSettled = location.overview ? pageView?.project === project : viewSettled
+  // 段に分けた問題で開いている段は URL の `part` を正にする (12 の節の「段の受け渡し」).
+  // URL に段が無いか問題に無い段のときは, 次にすることの段にする. 次にすることが無いか推論の段階なら
+  // 1 段目にする. 決めた段は履歴を増やさずに URL に入れる (下の useEffect)
+  const parted = listed && parts.length > 1
+  const urlPart =
+    parted && location.part !== null && parts.includes(location.part) ? location.part : null
+  // 段を決めるまで (問題の一覧と次にすることを読むまで) は, 段階の画面を出さない (違う段の部品が
+  // API を呼ばないため. 一覧を読めなかったときは待たない)
+  const listPending = project !== null && !projects.loaded && projects.error === null
+  const partPending = listPending || (parted && urlPart === null && !barSettled)
+  const guessStep = barView !== null && urlPart === null ? overviewStepOf(barView, null) : null
+  const guessPart = stepPartOf(guessStep)
+  // 合わせる段 (問題の設定の段階で次にすることの段が替わったときと, 推論の結果を開いたとき) と,
+  // 決めたときの URL を替えた回数. URL を置き換えるまでの描画でも, 先にこの段で描く. URL が替われば
+  // (同じ URL へ移ったときも) URL の段を使う
+  const [followedPart, setFollowedPart] = useState<{
+    project: string
+    part: string
+    moves: number
+  } | null>(null)
+  const followed =
+    followedPart !== null &&
+    followedPart.project === project &&
+    followedPart.moves === location.moves &&
+    parts.includes(followedPart.part)
+      ? followedPart.part
+      : null
+  const part = !parted
+    ? null
+    : (followed ??
+      urlPart ??
+      (guessPart !== null && parts.includes(guessPart) ? guessPart : (parts[0] ?? null)))
+  const step = listed && view !== null ? overviewStepOf(view, part) : null
   // 段階の並びの進み (開いている段) も同じ値から出す. 段階の進みの API を別に読まない (段階を移った
   // ときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため. 3 の節)
   const progress = listed ? stageProgressOf(barView, part) : EMPTY
@@ -598,7 +622,6 @@ export function Shell() {
     key: string
     parted: boolean
   } | null>(null)
-  const [followedPart, setFollowedPart] = useState<ChosenPart | null>(null)
   const onProblemStage = !location.home && !location.overview && location.stage === 'problem'
   if (
     project !== null &&
@@ -617,11 +640,7 @@ export function Shell() {
     // 段の並びが届いたときに合わせるため
     if (!follow || parts.includes(stepPart)) {
       setSeenStep({ project, key: stepKey, parted: (view?.parts.length ?? 0) > 0 })
-      if (follow) {
-        const value = { project, part: stepPart }
-        setChosenPart(value)
-        setFollowedPart(value)
-      }
+      if (follow) setFollowedPart({ project, part: stepPart, moves: location.moves })
     }
   }
   // 推論の段階で結果の画面を開いたら, 段の欄をその結果が答えを出す段に合わせる.
@@ -630,8 +649,9 @@ export function Shell() {
   // 合わせるのは, その URL に初めて来たときの 1 回だけにする. 次の URL は合わせない URL に入れる.
   // - 合わせた URL
   // - 使う人が段の欄を触った URL
-  // - ブラウザの戻る, 進むで移った URL (履歴の state の段を使うため)
-  // A → B → A と移ったときに, A で選び直した段を引き戻さないため.
+  // - ブラウザの戻る, 進むで移った, 段の入った URL (URL の段を使うため)
+  // A → B → A と移ったときに, A で選び直した段を引き戻さないため. URL は `part` を外した形で比べる
+  // (段の欄で段を替えると URL の `part` が替わるため).
   // 問題のページの API が返す結果の一覧に結果が無い間は合わせない. 一覧が届く前に欄を触ったら,
   // 届いた後も引き戻さない
   const resultPart =
@@ -640,14 +660,14 @@ export function Shell() {
           (item) => item.path !== null && isSamePlace(location.href, 'infer', item.path),
         )?.answerPart ?? null)
       : null
-  // 合わせない URL の集まり. 開いた履歴の state に今の問題の段があれば, 開いた URL も入れる.
-  // 再読み込みしたときに, 前に選んだ段を残すため
-  const [settledHrefs, setSettledHrefs] = useState<ReadonlySet<string>>(() => {
-    const kept = entryPart()
-    return kept !== null && kept.project === projectFromSearch(window.location.search)
-      ? new Set([currentHref()])
-      : new Set()
-  })
+  // 合わせない URL の集まり. 開いた URL に段があれば, 開いた URL も入れる.
+  // 再読み込みと新しいタブで, URL の段を残すため
+  const [settledHrefs, setSettledHrefs] = useState<ReadonlySet<string>>(() =>
+    partFromSearch(window.location.search) !== null
+      ? new Set([hrefWithoutPart(currentHref())])
+      : new Set(),
+  )
+  const hrefKey = hrefWithoutPart(location.href)
   const settleHref = useCallback(
     (href: string) => {
       setSettledHrefs((prev) => (prev.has(href) ? prev : new Set(prev).add(href)))
@@ -669,21 +689,18 @@ export function Shell() {
     project !== null &&
     resultPart !== null &&
     parts.includes(resultPart) &&
-    !settledHrefs.has(location.href)
+    !settledHrefs.has(hrefKey)
   ) {
-    setSettledHrefs(new Set(settledHrefs).add(location.href))
-    if (resultPart !== part) {
-      const value = { project, part: resultPart }
-      setChosenPart(value)
-      setFollowedPart(value)
-    }
+    setSettledHrefs(new Set(settledHrefs).add(hrefKey))
+    if (resultPart !== part) setFollowedPart({ project, part: resultPart, moves: location.moves })
   }
-  // 合わせた段を, 開き直したときの段と今の履歴の state にも残す (欄で替えたときと同じ)
+  // 決めた段と合わせた段を, 履歴を増やさずに URL に入れる. 段が 1 つの問題では `part` を外す.
+  // 段を決めるまでと, 問題が一覧に無い間は触らない
+  const settlePart = listed && !partPending
   useEffect(() => {
-    if (followedPart === null) return
-    writeChosenPart(followedPart)
-    markEntryPart(followedPart)
-  }, [followedPart])
+    if (!settlePart) return
+    if (location.part !== part) changePart(part, 'replace')
+  }, [settlePart, location.part, part, changePart])
   // 部品が進捗を通知したら, 段階の並びと次にすることの値 (同じ 1 つの値) を読み直す
   const reloadAll = reloadView
   // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
@@ -746,14 +763,14 @@ export function Shell() {
             ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の設定の段階で問題を選ぶ。`
             : `この章は「${labelOf(place.stage)}」の段階${placePart === null || place.part === null ? '' : ` (${place.part + 1} 段目) `}でする。`
   // 「この画面を開く」. 問題を選んでいなければ問題の設定の段階を開く (問題を作る章より前は問題が無いため).
-  // 段は上部のバーの段の欄の状態を替えてから開く (段を URL に持つまでの間. 12 の節の「作る順の決まり」)
+  // 段は行き先の段を URL に入れて開く
   const openPlace = () => {
     if (place === null) return
     if (project === null) {
       go('problem')
       return
     }
-    // 段を替えるときは, 次にすることのボタンと同じに履歴に段を残す (戻るで前の段に戻すため)
+    // 段を替えるときは, 次にすることのボタンと同じに履歴を増やす (戻るで前の段に戻すため)
     openWithPart(place.stage, null, placePart)
   }
   // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
@@ -765,8 +782,7 @@ export function Shell() {
     event.preventDefault()
     showTutorial(1)
   }
-  // 問題のページから段と段階を開く. 段は上部のバーの段の欄の状態を替えてから開く
-  // (段を URL に持つまでの間. docs/DESIGN.md 12 の節の「作る順の決まり」)
+  // 問題のページから段と段階を開く. 行き先の段を URL に入れて開く (docs/DESIGN.md 12 の節の「段の受け渡し」)
   // 問題のページで問題の欄を「-」にしたときは, 問題の一覧のあるホームへ移す
   // (問題のページは問題が無いと出せないため). 問題を外した履歴を置き換え, 戻るで問題のページに
   // 戻れるようにする (問題の無い問題のページの履歴を残さない)
@@ -774,39 +790,29 @@ export function Shell() {
   useEffect(() => {
     if (leaveOverview) goHome('replace')
   }, [leaveOverview, goHome])
-  // 次にすることのバーのボタンも同じに段を替えてから開く
-  // 段を替えるときは, 今の履歴に今の段を残してから, 段を残した新しい履歴へ移る (戻るで前の段に戻すため.
-  // 段を URL に持つまでの間. docs/DESIGN.md 3 の節)
+  // 次にすることのバーのボタンも同じに, 行き先の段を URL に入れて開く. 段を替える移動は履歴を増やす
+  // (戻るで前の段に戻すため. docs/DESIGN.md 3 の節)
   const openWithPart: OverviewOpen = (key, path, name) => {
     if (project === null || name === null || name === part || !parts.includes(name)) {
-      go(key, path)
+      go(key, path, 'push', part ?? undefined)
       return
     }
-    if (part !== null) markEntryPart({ project, part })
-    choosePart({ project, part: name })
-    go(key, path, 'push', { project, part: name })
+    go(key, path, 'push', name)
   }
-  // 戻ると進むで来た履歴に段が残っていれば, その段に戻す. 段の無い履歴 (古い履歴と段が 1 つの問題) は
-  // 今の段のままにする
+  // ブラウザの戻る, 進むで段の入った URL に来たら, URL の段を使い, 結果の段には合わせない.
+  // 段の無い URL では, 合わせない URL から外し, もう一度結果の段に合わせる (前の画面の段のまま,
+  // 別の段の結果を見せないため). ML-Studio が段階の中の行き先へ移るときに送る popstate は除く
+  // (次にすることのボタンで結果を開いたときは, 結果の段に合わせるため)
   useEffect(() => {
-    const onPopState = (event: PopStateEvent) => {
-      const kept = entryPart()
-      if (kept === null || kept.project !== projectFromSearch(window.location.search)) {
-        // 段の無い履歴 (部品のルーターの state だけの履歴など) では, 履歴から段を復元できない.
-        // そこで, 合わせない URL から外し, もう一度結果の段に合わせる.
-        // 前の画面の段のまま, 別の段の結果を見せないため
-        unsettleHref(currentHref())
-        return
-      }
-      choosePart(kept)
-      // ブラウザの戻る, 進むで移ったときは, 履歴の state の段を使い, 結果の段には合わせない.
-      // ML-Studio が段階の中の行き先へ移るときに送る popstate は state を持たないので除く.
-      // 次にすることのボタンで結果を開いたときは, 結果の段に合わせるため
-      if (event.state !== null) settleHref(currentHref())
+    const onPopState = () => {
+      if (isOwnPopState()) return
+      const key = hrefWithoutPart(currentHref())
+      if (partFromSearch(window.location.search) === null) unsettleHref(key)
+      else settleHref(key)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [choosePart, settleHref, unsettleHref])
+  }, [settleHref, unsettleHref])
   return (
     <div className="flex h-full flex-col">
       <a
@@ -844,16 +850,16 @@ export function Shell() {
             parts={parts}
             part={part}
             onSelect={(name) => {
-              // 欄で替えた段を今の履歴にも残す (戻ると進むでこの履歴に来たときに, 前の段に戻さないため)
-              choosePart({ project, part: name })
-              markEntryPart({ project, part: name })
-              settleHref(location.href)
+              // 欄で替えた段は履歴を増やして URL に入れる (戻るで前の段に戻すため).
+              // 推論の結果の画面でも, 欄で選んだ段を結果の段に引き戻さない
+              settleHref(hrefKey)
+              changePart(name, 'push')
             }}
           />
         )}
         {project !== null && (
           <a
-            href={overviewUrl(project)}
+            href={overviewUrl(project, part)}
             onClick={(event) => plainClick(event, () => openOverview())}
             aria-current={location.overview ? 'page' : undefined}
             title="問題のページ"
@@ -869,6 +875,7 @@ export function Shell() {
           <StageNav
             stage={location.overview ? null : location.stage}
             project={project}
+            part={part}
             progress={progress}
             next={next}
             afterStale={afterStale}
@@ -960,29 +967,35 @@ export function Shell() {
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
                     (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25).
                     問題の設定の段階は段を読まないので作り直さない (段を足した直後に, 答えている途中の状態を消さないため) */}
-                <StageBoundary
-                  key={
-                    part === null || location.stage === 'problem'
-                      ? location.key
-                      : `${location.key}\u0000${part}`
-                  }
-                >
-                  <Suspense fallback={<StageLoading />}>
-                    <StageApp
-                      basename={stageBase(location.stage)}
-                      apiBase={stageApiBase(location.stage)}
-                      problemApiBase={stageApiBase('problem')}
-                      project={project}
-                      part={part}
-                      onProjectChange={acceptProject}
-                      onProjectsChange={projects.reload}
-                      onProgressChange={reloadAll}
-                      onStageChange={goStage}
-                      nextStage={nextStage}
-                      embedded
-                    />
-                  </Suspense>
-                </StageBoundary>
+                {/* 段を決めるまでは段階の画面を出さない (違う段の部品が, その段の API を呼ばないため).
+                    問題の設定の段階は段で作り直さないので待たない */}
+                {partPending && location.stage !== 'problem' ? (
+                  <StageLoading />
+                ) : (
+                  <StageBoundary
+                    key={
+                      part === null || location.stage === 'problem'
+                        ? location.key
+                        : `${location.key}\u0000${part}`
+                    }
+                  >
+                    <Suspense fallback={<StageLoading />}>
+                      <StageApp
+                        basename={stageBase(location.stage)}
+                        apiBase={stageApiBase(location.stage)}
+                        problemApiBase={stageApiBase('problem')}
+                        project={project}
+                        part={part}
+                        onProjectChange={acceptProject}
+                        onProjectsChange={projects.reload}
+                        onProgressChange={reloadAll}
+                        onStageChange={goStage}
+                        nextStage={nextStage}
+                        embedded
+                      />
+                    </Suspense>
+                  </StageBoundary>
+                )}
               </>
             )}
           </div>
