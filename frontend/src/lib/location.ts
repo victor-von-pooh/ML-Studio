@@ -376,7 +376,11 @@ export function useStageLocation(): {
           return { stage, project, overview, home, visit: prev.visit + 1 }
         // 段階の頭を置き換えたときは, 部品のルーターが置き換えの前の経路を読んでいるので作り直す
         if (replaced) return { stage, project, overview, home, visit: prev.visit + 1 }
-        return prev.project === project ? prev : { ...prev, project }
+        // 問題が替わったときも作り直す (部品の見張りが欄での選び直しと取り違えて段階の最初の画面へ移り,
+        // 戻った先の履歴を置き換えないため. 作り直した部品は, 戻った先の URL の画面をそのまま開く)
+        if (prev.project !== project)
+          return { stage, project, overview, home, visit: prev.visit + 1 }
+        return prev
       })
     }
     window.addEventListener('popstate', onPopState)
