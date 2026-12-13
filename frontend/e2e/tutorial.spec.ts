@@ -3,11 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 import { openStudio, STAGE_SHOWN } from './problems.ts'
+import { chapterHeading } from '../src/tutorial/chapters.ts'
+
 import { chapterOf, ScreenWords, stepNames } from './tutorial-names.ts'
 
 // チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す (docs/DESIGN.md の 12 の節の
 // 「チュートリアルの欄」). 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
-// 確かめるのは, 2 章の「読み方を決める」の手順, 3 章, 付録の手順の名前
+// 確かめるのは, 2 章の「読み方を決める」の手順, 3 章, 付録, 6 章の「読み方を変える」の手順の名前.
+// 4 章から 6 章の他の名前は journey.spec.ts が確かめる
 
 /** 気象庁の CSV の項目 (列の名前の行の名前と, チュートリアルで付ける名前) */
 const ITEMS = [
@@ -255,17 +258,29 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   await page.reload()
   await lookSections(page, words)
 
-  // 5 の節の頭の「段」の欄に, 段ごとの行の「書き出す」が出る
+  // 5 の節の頭の「段」の欄で, 1 段目の行の「書き出す」を押すと, 書き出す画面が開き, もう一度「書き出す」と,
+  // 6 章で付ける「実験の名前」の欄がある (書き出さずに閉じる)
   await openSection(page, 5)
-  await expect(page.getByRole('region', { name: '段', exact: true })).toBeVisible()
+  await page
+    .getByRole('region', { name: '段', exact: true })
+    .getByRole('listitem')
+    .filter({ hasText: '1 段目' })
+    .getByRole('button', { name: '書き出す', exact: true })
+    .click()
+  const project = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await expect(project).toBeVisible()
   await words.look(page)
+  await page.keyboard.press('Escape')
+  await expect(project).toHaveCount(0)
 
   words.expectAll(
     [
       ...stepNames(chapterOf(2), (text) => text.includes('読み方を決める')),
       ...stepNames(chapterOf(3)),
       ...stepNames(chapterOf(null)),
+      ...stepNames(chapterOf(6), (text) => text.includes('読み方を変える')),
+      { name: '実験の名前', chapter: chapterHeading(chapterOf(6)) },
     ],
-    WAITING,
+    { waiting: WAITING },
   )
 })

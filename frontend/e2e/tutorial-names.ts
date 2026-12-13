@@ -78,15 +78,23 @@ export class ScreenWords {
   /**
    * 名前が全て集めた文字の中にあるかを確かめる. 見つからない名前は章と一緒にまとめて出す.
    * 取り込み待ちの名前 (waiting) は, 今の submodule の画面にまだ無いことを確かめる. 取り込んで画面に
-   * 出たら, 待ちの一覧から外すように落とす (外し忘れて, 本当に消えた名前を見逃さないため)
+   * 出たら, 待ちの一覧から外すように落とす (外し忘れて, 本当に消えた名前を見逃さないため).
+   * e2e が通らない場面の名前 (unreached) は照らさない
    *
    * @param names - 確かめる名前
-   * @param waiting - 次の取り込みで画面に出る名前と, 待っている理由
+   * @param exceptions - 取り込み待ちの名前 (waiting) と, e2e が通らない場面の名前 (unreached). どちらも名前から理由へ
    */
-  expectAll(names: readonly StepName[], waiting: Readonly<Record<string, string>> = {}): void {
+  expectAll(
+    names: readonly StepName[],
+    exceptions: {
+      waiting?: Readonly<Record<string, string>>
+      unreached?: Readonly<Record<string, string>>
+    } = {},
+  ): void {
+    const { waiting = {}, unreached = {} } = exceptions
     const all = this.texts.join('\n')
     const missing = names
-      .filter(({ name }) => !(name in waiting) && !all.includes(name))
+      .filter(({ name }) => !(name in waiting) && !(name in unreached) && !all.includes(name))
       .map(({ name, chapter }) => `${chapter}: 「${name}」`)
     expect
       .soft(
@@ -95,9 +103,6 @@ export class ScreenWords {
       )
       .toEqual([])
     const arrived = Object.keys(waiting).filter((name) => all.includes(name))
-    expect(
-      arrived,
-      '取り込み待ちの名前が画面に出ました. e2e/tutorial.spec.ts の待ちの一覧から外してください',
-    ).toEqual([])
+    expect(arrived, '取り込み待ちの名前が画面に出ました. 待ちの一覧から外してください').toEqual([])
   }
 }
