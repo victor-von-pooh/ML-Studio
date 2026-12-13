@@ -7,10 +7,10 @@
 
 ### 次に ML-Dashboard を取り込むときに, 着く画面が替わったことに合わせて直す
 - 何を: ML-Dashboard #365 で, 学習・評価の段階を初めて開くと, 登録した後にプロジェクトの画面でなく学習を始める画面 (`/train/projects/<id>/launch`) へ直接移るようになった. ML-Dashboard の submodule を上げるときに, その前提で書かれた次の所を直す
-    - e2e の `frontend/e2e/journey.spec.ts` 327 行目あたり, `journey-states.spec.ts` 70 行目, `journey-image.spec.ts` 127 行目, `journey-uplift.spec.ts` 178 行目の, プロジェクトの画面の URL を待つ所. 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
+    - e2e の `frontend/e2e/` の `journey.spec.ts`, `journey-states.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` で, 学習・評価の段階を開いた後にプロジェクトの画面の URL を待つ所 (下の古い流れのコメントのすぐ後). 途中でプロジェクトの画面を挟まないので, そのままでは 30 秒待って落ちる
     - `journey.spec.ts` の 330 行目 (h1 が学習のプロジェクトの名前), 331 行目 (英語の確かめの名前が「プロジェクトの画面」. `frontend/e2e/english-baseline.json` 13 行目の鍵も合わせる), 332〜337 行目 (開き直しても同じ画面に着く), 605 行目あたりの `expectMismatch` の `url: trainUrl`
-    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (`journey.spec.ts` 338〜343 行目, `journey-states.spec.ts` 71〜74 行目, `journey-image.spec.ts` 128〜131 行目, `journey-uplift.spec.ts` 179〜182 行目)
-    - 古い流れを書いたコメント (`journey.spec.ts` 325 行目と 338 行目, `journey-image.spec.ts` 125〜126 行目, `journey-uplift.spec.ts` 176〜177 行目の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」)
+    - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (同じ 4 つのファイルで, URL を待った直後にバーのリンクを押す所)
+    - 古い流れを書いたコメント (`journey.spec.ts`, `journey-image.spec.ts`, `journey-uplift.spec.ts` の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」. 行番号は e2e を直すたびにずれるので, この文で探す)
     - `docs/TUTORIAL.md` 229 行目と `frontend/src/tutorial/chapters.ts` 213 行目の「バーの「学習を開始」を押し, 「学習を起動」の画面で」. 着いた時点でバーにボタンが無いので, この通りには押せない
     - `docs/DESIGN.md` 605 行目の「そのプロジェクトの画面へ移り, … 登録の前と後で同じ画面に着くようにするため」
 - なぜ: 直さずに取り込むと e2e が落ち, チュートリアルの手順も画面と食い違う
@@ -121,12 +121,6 @@
 - なぜ: 待ち方で防いでも, 最初に開くページは数秒待つ. スマホからの要求は 10 秒で諦めるので, 延ばした分が効かない
 - 終わりの条件: 起動の直後でも, 各段階の最初の `GET /progress` が 1 秒以内に返る
 - つながり: ML-Studio #291 と #294, ML-CreateArchitecture と ML-Dashboard の `/progress`
-
-### 効果を見積もるの journey の e2e が, 手順の自動の保存と競って落ちることがあるのを直す
-- 何を: `frontend/e2e/journey-uplift.spec.ts` は, データの分析の画面で「学習に使う列: 3」が出るのを待つ. 2026-12-09 に手元で 1 回, その前に ML-Studio が学習できる形にする手順を自動で作って保存し, 列が 5 になっていて落ちた. 再実行では通った. 自動の保存がいつ走るかを確認し, 保存の前後のどちらを確認するかを決めて, 待ち方を直す
-- なぜ: CI は 1 回だけ再実行するので通ることが多いが, 2 回続けて当たると落ちて通知が届く
-- 終わりの条件: 手元で journey を続けて 5 回回して, 全て通る
-- つながり: docs/DESIGN.md の 10 の節の e2e
 
 ### 時系列の予測を ML-Studio で本物のブラウザの操作で通す
 - 何を: 時系列の予測を, 問題の設定から推論まで, 表の予測の journey と同じ作りの e2e で通す. 推論は学習に使ったデータセットのテスト用の分割を選ぶ道で通る
