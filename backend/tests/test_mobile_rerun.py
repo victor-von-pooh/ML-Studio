@@ -85,7 +85,7 @@ def test_rerun_starts_job() -> None:
 )
 def test_rerun_stage_errors(status: int, code: int, detail: str) -> None:
     """
-    学習・評価の段階の誤りを ML-Studio が決めた文に替え, 段階の文を
+    学習・評価の段階のエラーを ML-Studio が決めた文に替え, 段階の文を
     載せないことを確認する関数
 
     Parameters

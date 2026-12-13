@@ -20,14 +20,14 @@ from starlette.types import ASGIApp
 
 LOGGER = logging.getLogger(__name__)
 
-# 経路の識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
+# パスの識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 # 実験の名前の長さの上限 (UTF-8 のバイト数. 学習の側は名前をディレクトリの
 # 名前に使い, ディレクトリの名前の上限が 255 バイトのため)
 MAX_RUN_NAME_BYTES = 255
 
-# 経路に入れた実験の名前の形. 名前はユーザーが付ける (日本語や空白も入る) ので,
+# パスに入れた実験の名前の形. 名前はユーザーが付ける (日本語や空白も入る) ので,
 # 英数字と _.~- 以外の文字を %XX に符号化して入れる.
 # 符号化した後の文字は英数字と _.~- と %XX だけにする. 区切りの / は通さず,
 # 名前が . か .. のときも通さない. 符号化した形の / と \ と NUL (%2F, %5C,
@@ -65,7 +65,7 @@ PREDICT_TIMEOUT = 120.0
 # 1 つの要求で段階の API を同時に呼ぶ数の上限
 MAX_CONCURRENT = 8
 
-# 呼んでよい段階の API の経路 (段階の鍵, メソッド, 経路). 段階の経路の
+# 呼んでよい段階の API のパス (段階の鍵, メソッド, パス). 段階のパスの
 # 識別子の所は IDENTIFIER の形だけ
 _ID = IDENTIFIER.pattern
 ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
@@ -117,7 +117,7 @@ MAX_PART_CHARS = 100
 MAX_REASON_CHARS = 200
 
 
-# 段階の API が答えられなかったことを表す誤り (段階の鍵と, 段階が返した
+# 段階の API が答えられなかったことを表すエラー (段階の鍵と, 段階が返した
 # 状態の数。呼べなかったときは None)
 class StageError(Exception):
     def __init__(
@@ -134,7 +134,7 @@ class StageError(Exception):
 
 
 # ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
-# (呼べるのは ALLOWED_CALLS の経路だけ. 網とポートは通らない)
+# (呼べるのは ALLOWED_CALLS のエンドポイントだけ. ネットワークとポートは通らない)
 class StageClient:
     def __init__(
         self,
@@ -152,17 +152,17 @@ class StageClient:
         self.limit = limit
         self.deadline = deadline
         # 一度呼び終えたエンドポイント (段階, メソッド, ALLOWED_CALLS の番号).
-        # for_request で作る物とも共有する
+        # for_request で作るものとも共有する
         self.finished = finished if finished is not None else set()
 
     def for_request(self, seconds: float) -> "StageClient":
         """
-        1 つの要求のための, 同時に呼ぶ数と全体の時間を絞った物を作る関数
+        1 つの要求のための, 同時に呼ぶ数と全体の時間を絞ったものを作る関数
 
         段階の呼び出しは全て 1 つの Semaphore (MAX_CONCURRENT) を通り,
         期限を過ぎた呼び出しは段階を呼ばずに StageError にする. 1 回の
         呼び出しの秒数も期限までの残りに縮める. 一度呼び終えたエンドポイントの記録は
-        元の物と共有する
+        元のものと共有する
 
         Parameters
         ----------
@@ -172,7 +172,7 @@ class StageClient:
         Returns
         ----------
         stages: StageClient
-            同じ段階の API を呼ぶ, 絞った物
+            同じ段階の API を呼ぶ, 絞ったもの
         """
         stages = StageClient(
             self.apis,
@@ -188,14 +188,14 @@ class StageClient:
         self, stage: str, path: str, params: Optional[dict[str, str]] = None
     ) -> Any:
         """
-        段階の API の経路を GET で呼び, JSON を返す関数
+        段階の API のパスを GET で呼び, JSON を返す関数
 
         Parameters
         ----------
         stage: str
             段階の鍵 (problem, data, model, train, infer)
         path: str
-            段階の API の経路 (mount の頭を除いた形)
+            段階の API のパス (mount の頭を除いた形)
         params: Optional[dict[str, str]] = None
             クエリ
 
@@ -207,7 +207,7 @@ class StageClient:
         Raises
         ----------
         StageError
-            段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でない物を返した
+            段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でないものを返した
             場合 (status は段階が返した状態)
         """
         body = await self.call("GET", stage, path, params=params)
@@ -222,14 +222,14 @@ class StageClient:
         timeout: float = PREDICT_TIMEOUT,
     ) -> Any:
         """
-        段階の API の経路を POST で呼び, JSON を返す関数
+        段階の API のパスを POST で呼び, JSON を返す関数
 
         Parameters
         ----------
         stage: str
             段階の鍵
         path: str
-            段階の API の経路 (mount の頭を除いた形)
+            段階の API のパス (mount の頭を除いた形)
         payload: dict[str, Any]
             送る JSON
         timeout: float = PREDICT_TIMEOUT
@@ -261,7 +261,7 @@ class StageClient:
         timeout: Optional[float] = None,
     ) -> Any:
         """
-        表にある段階の API の経路を呼び, JSON を返す関数
+        表にある段階の API のパスを呼び, JSON を返す関数
 
         Parameters
         ----------
@@ -270,7 +270,7 @@ class StageClient:
         stage: str
             段階の鍵
         path: str
-            段階の API の経路
+            段階の API のパス
         params: Optional[dict[str, str]] = None
             クエリ
         payload: Optional[dict[str, Any]] = None
@@ -289,7 +289,7 @@ class StageClient:
         StageError
             get と同じ場合
         """
-        # 表に無い経路は呼ばない (ML-Studio の確認を通らない呼び出しのため)
+        # 表に無いエンドポイントは呼ばない (ML-Studio の確認を通らない呼び出しのため)
         index = next(
             (
                 index
@@ -302,7 +302,7 @@ class StageClient:
         )
         if index is None or stage not in self.apis:
             raise AssertionError(
-                f"呼べない段階の経路です: {method} {stage} {path}"
+                f"呼べない段階のパスです: {method} {stage} {path}"
             )
         # 起動してから一度も呼び終えていないエンドポイントは, 既定の上限を
         # 延ばす (段階の最初の呼び出しはライブラリを読み込むので遅いため)
@@ -338,7 +338,7 @@ class StageClient:
             )
             # 呼んだ後の失敗と時間切れも終わったエンドポイントにする
             # (止まった段階で毎回長く待たせないため)
-            # 期限を過ぎて呼ばなかった物は含めない
+            # 期限を過ぎて呼ばなかったものは含めない
             if started:
                 self.finished.add(route)
             raise StageError(stage) from error
@@ -362,7 +362,7 @@ class StageClient:
 
 def is_identifier(value: Any) -> bool:
     """
-    経路の識別子の形 (英数字と - と _ の 1 字から 128 字) かを調べる関数
+    パスの識別子の形 (英数字と - と _ の 1 字から 128 字) かを調べる関数
 
     Parameters
     ----------
@@ -381,7 +381,7 @@ def is_identifier(value: Any) -> bool:
 
 def is_run_name(value: Any) -> bool:
     """
-    実験の名前として経路に入れてよいかを調べる関数
+    実験の名前としてパスに入れてよいかを調べる関数
 
     学習の側 (ML-Found の check_experiment_name) が断る名前 (空, . と ..,
     / か \\ を含む名前) に加えて, 制御文字とサロゲートを含む名前と,
@@ -411,11 +411,11 @@ def is_run_name(value: Any) -> bool:
 
 def run_api_path(project: Any, run_id: Any) -> Optional[str]:
     """
-    学習・評価の段階の, 実験の経路を作る関数
+    学習・評価の段階の, 実験のパスを作る関数
 
     実験の名前は, 英数字と _.~- 以外の文字を %XX に符号化して入れる
-    (日本語の名前も通し, 名前の中の ? や # で経路の意味を変えないため).
-    段階の API の経路と, 画面の行き先の両方に使う
+    (日本語の名前も通し, 名前の中の ? や # でパスの意味を変えないため).
+    段階の API のパスと, 画面の行き先の両方に使う
 
     Parameters
     ----------
@@ -863,7 +863,7 @@ async def read_progress(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     stage: str
         段階の鍵
     problem: str
@@ -932,9 +932,9 @@ async def read_problem_items(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problems: list[dict[str, Any]]
-        問題の設定の段階の GET /problems の行 (識別子の形を確かめ, 読めない
+        問題の設定の段階の GET /problems の行 (識別子の形を確認し, 読めない
         問題を除いたもの)
     with_next: bool = False
         進みに next (次にすること) も入れるか
@@ -1007,14 +1007,14 @@ async def read_bundles(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problem: str
         問題の識別子
 
     Returns
     ----------
     bundles: list[dict[str, Any]]
-        問題の推論パッケージ (識別子が形に合う物だけ)
+        問題の推論パッケージ (識別子が形に合うものだけ)
     """
     body = await stages.get("infer", "/bundles")
     bundles = [
@@ -1035,7 +1035,7 @@ async def read_bundle_parts(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problem: str
         問題の識別子
 
@@ -1101,7 +1101,7 @@ async def read_results(
     Parameters
     ----------
     stages: StageClient
-        段階の API を呼ぶ物
+        段階の API を呼ぶもの
     problem: str
         問題の識別子
 

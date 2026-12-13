@@ -13,7 +13,7 @@ from ml_studio.mobile import (
     clean_device_name,
 )
 
-# ML-Studio の画面のトークンで呼ぶ一覧と切り離しの経路
+# ML-Studio の画面のトークンで呼ぶ一覧と切り離しのエンドポイント
 DEVICES = "/api/mobile-devices"
 SHELL = {"x-studio-token": TOKEN}
 
@@ -29,7 +29,7 @@ def pair_phone(
     client: TestClient
         トークンを付けない呼び出し
     app_pairing: PairingCodes
-        接続コードの物 (PairingCodes)
+        接続コードを持つオブジェクト (PairingCodes)
     name: object = "Pixel 8"
         体の name の値
 
@@ -169,7 +169,7 @@ def test_device_routes_absent_without_mobile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile 無しの ML-Studio に一覧と切り離しの経路が無いことを確かめる関数
+    --mobile 無しの ML-Studio に一覧と切り離しのエンドポイントが無いことを確かめる関数
 
     Parameters
     ----------
@@ -307,7 +307,7 @@ def test_mobile_enabled_tells_whether_started_with_mobile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    --mobile の起動かを返す経路が, 画面のトークンで呼べ,
+    --mobile の起動かを返すエンドポイントが, 画面のトークンで呼べ,
     --mobile 無しでも 404 でなく false を返すことを確かめる関数
 
     Parameters

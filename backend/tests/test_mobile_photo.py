@@ -81,7 +81,7 @@ def make_jpeg(width: int, height: int, size: int = 0) -> bytes:
     return data
 
 
-# 写真の推論の TestClient と, 段階の呼ばれた記録と, 推論に渡った物
+# 写真の推論の TestClient と, 段階の呼ばれた記録と, 推論に渡ったもの
 class PhotoSetup:
     def __init__(
         self,
@@ -158,7 +158,7 @@ class PhotoSetup:
         data: Any
             写真の中身
         path: str = PHOTO
-            経路
+            送り先のパス
         name: str = "photo"
             部分の名前
         filename: str = "x.jpg"
@@ -470,7 +470,7 @@ def test_photo_unreadable_result(tmp_path: Path, value: Any) -> None:
 
 def test_photo_stage_errors(tmp_path: Path) -> None:
     """
-    推論の段階が誤りを返すと 502 (400 は「読めない」) になり, 段階の文が
+    推論の段階がエラーを返すと 502 (400 は「読めない」) になり, 段階の文が
     漏れず, 写真が残らないことを確かめる関数
 
     Parameters
@@ -638,7 +638,7 @@ def test_post_call_fixed(tmp_path: Path) -> None:
 
 def test_shell_photo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    ML-Studio の FastAPI アプリで, スマホ用のトークンだけで写真の経路に届き, 本物の
+    ML-Studio の FastAPI アプリで, スマホ用のトークンだけで写真のエンドポイントに届き, 本物の
     推論の段階で推論パッケージが無ければ 404 になり, 置き場が ML_STUDIO_HOME の
     下に 0700 で作られないことを確かめる関数
 

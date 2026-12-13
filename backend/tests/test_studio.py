@@ -130,7 +130,7 @@ class Studio:
         timeout: float = 5.0,
         request_seconds: float = 20.0,
     ):
-        # 段階の API の呼ばれた (段階, メソッド, 経路) の並びと, 同時に
+        # 段階の API の呼ばれた (段階, メソッド, パス) の並びと, 同時に
         # 呼ばれている数と, クライアント
         self.calls: list[tuple[str, str, str]] = []
         self.counts = {"now": 0, "most": 0}
@@ -149,7 +149,7 @@ class Studio:
         Parameters
         ----------
         path: str
-            /api/studio の後の経路
+            /api/studio の後のパス
 
         Returns
         ----------
@@ -161,7 +161,7 @@ class Studio:
 
 def studio_state() -> dict[str, Any]:
     """
-    更新の時刻と次にすることを足した, 段が 1 つの問題の段階の返す物を作る関数
+    更新の時刻と次にすることを足した, 段が 1 つの問題の段階の返すものを作る関数
 
     Parameters
     ----------
@@ -170,7 +170,7 @@ def studio_state() -> dict[str, Any]:
     Returns
     ----------
     state: dict[str, Any]
-        make_state に, 問題の更新の時刻と学習・評価の段階の next を足した物
+        make_state に, 問題の更新の時刻と学習・評価の段階の next を足したもの
     """
     state = make_state()
     state["problems"][0]["updated_at"] = "2026-11-02T10:00:00+09:00"
@@ -329,7 +329,7 @@ def test_same_as_mobile(make: Any) -> None:
     Parameters
     ----------
     make: Any
-        段階の API の返す物を作る関数 (段が 1 つの問題と段に分けた問題)
+        段階の API の返すものを作る関数 (段が 1 つの問題と段に分けた問題)
 
     Returns
     ----------
@@ -434,7 +434,7 @@ def test_problem_single_part() -> None:
         for index in range(3)
     ]
 
-    # 推論の結果は新しい 5 件と, 結果の画面の経路
+    # 推論の結果は新しい 5 件と, 結果の画面のパス
     results = page["results"]
     assert results["more"] is True
     assert [item["id"] for item in results["items"]] == [
@@ -537,7 +537,7 @@ def test_problem_missing(problem: str) -> None:
 
 def test_unknown_path() -> None:
     """
-    合わない経路が, ML-Studio の合わない API と同じ形の 404 になることを
+    合わないパスが, ML-Studio の合わない API と同じ形の 404 になることを
     確かめる関数
 
     Parameters
@@ -586,7 +586,7 @@ def test_stage_down() -> None:
         response = studio.get(path)
         assert response.status_code == 502
         assert response.json() == {
-            "detail": "問題の設定のアプリが応答しません。ML-Studio を"
+            "detail": "問題の設定の段階が応答しません。ML-Studio を"
             "起動し直してから、もう一度試してください。"
         }
         assert LEAK not in response.text
@@ -872,8 +872,8 @@ def test_first_call_waits_longer() -> None:
 
 def test_first_call_marks() -> None:
     """
-    期限を過ぎて段階を呼ばなかった物は呼び終えたことにせず, 上限を渡して
-    呼ぶ物 (推論, やり直し, 中断) は最初でも延ばさないことを確かめる関数
+    期限を過ぎて段階を呼ばなかったものは呼び終えたことにせず, 上限を渡して
+    呼ぶもの (推論, やり直し, 中断) は最初でも延ばさないことを確かめる関数
 
     Parameters
     ----------
@@ -911,13 +911,13 @@ def test_first_call_marks() -> None:
 )
 def test_first_call_keeps_given_timeout(path: str) -> None:
     """
-    呼ぶ所で上限を決めて呼ぶ物は, 最初の呼び出しでも上限を延ばさないことを
+    呼ぶ所で上限を決めて呼ぶものは, 最初の呼び出しでも上限を延ばさないことを
     確かめる関数
 
     Parameters
     ----------
     path: str
-        推論, やり直し, 中断の段階の経路
+        推論, やり直し, 中断の段階のパス
 
     Returns
     ----------
@@ -948,7 +948,7 @@ def test_request_deadline(path: str) -> None:
     Parameters
     ----------
     path: str
-        ホームか問題のページの経路
+        ホームか問題のページのパス
 
     Returns
     ----------
@@ -973,7 +973,7 @@ def test_request_deadline(path: str) -> None:
 
 def test_run_name_in_path() -> None:
     """
-    実験の名前を %XX に符号化して経路に入れ, 経路の外を指す名前と区切りを
+    実験の名前を %XX に符号化してパスに入れ, パスの外を指す名前と区切りを
     含む名前は通さないことを確かめる関数
 
     Parameters
@@ -998,7 +998,7 @@ def test_run_name_in_path() -> None:
     # 255 バイトまでは通す (日本語は 1 文字 3 バイト)
     assert is_run_name("あ" * 85)
     assert is_run_name("x" * 255)
-    # 経路の外を指す名前, 区切り, 制御文字, サロゲート, 空, 長すぎる名前は通さない
+    # パスの外を指す名前, 区切り, 制御文字, サロゲート, 空, 長すぎる名前は通さない
     for name in (
         "",
         ".",
@@ -1021,7 +1021,7 @@ def test_run_name_in_path() -> None:
     ):
         assert run_api_path("p", run_id) is None
     assert run_api_path("../p", "a/2026-12-09/08-40-42") is None
-    # 符号化した経路は, 段階を呼んでよい経路の表に合う. 符号化していない
+    # 符号化したパスは, 段階を呼んでよいエンドポイントの表に合う. 符号化していない
     # 名前 (傘, a?b など) と . や .. は合わない
     results = [
         pattern
@@ -1055,7 +1055,7 @@ def test_run_name_in_path() -> None:
 
 def test_problem_japanese_run_name() -> None:
     """
-    日本語の名前の実験にも判定と実験の画面への経路が付くことを確かめる関数
+    日本語の名前の実験にも判定と実験の画面へのパスが付くことを確かめる関数
 
     Parameters
     ----------
@@ -1078,7 +1078,7 @@ def test_problem_japanese_run_name() -> None:
     studio = Studio(state)
     page = studio.get(f"/problems/{PROBLEM}").json()
     items = {item["job"]: item for item in page["experiments"][0]["items"]}
-    # 符号化した経路で呼び, 段階は元の名前で受け取り, 判定を返す
+    # 符号化したパスで呼び, 段階は元の名前で受け取り, 判定を返す
     assert items["job-ja"]["verdict"]["level"] == "bad"
     assert items["job-ja"]["path"] == (
         "/projects/proj-1/runs/%E5%82%98%E3%81%AF5mm%E4%BB%A5%E4%B8%8A"
@@ -1089,7 +1089,7 @@ def test_problem_japanese_run_name() -> None:
         "GET",
         f"/projects/proj-1/runs/{run_id}/results",
     ) in studio.calls
-    # 経路に使えない名前は段階を呼ばず, ジョブの画面を開く
+    # パスに使えない名前は段階を呼ばず, ジョブの画面を開く
     assert items["job-dot"]["path"] == "/jobs/job-dot"
     assert items["job-dot"]["verdict"] == {"level": None, "reason": None}
     assert not any(".." in path for _, _, path in studio.calls)

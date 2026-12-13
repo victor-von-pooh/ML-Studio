@@ -441,7 +441,7 @@ def test_recent_stage_failures_are_502() -> None:
 
 def test_recent_overall_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    時間内に返らない推論パッケージを取得できなかった物として incomplete にし,
+    時間内に返らない推論パッケージを取得できなかったものとして incomplete にし,
     全てが返らなければ 502 になることを確かめる関数
 
     Parameters

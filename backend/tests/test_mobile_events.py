@@ -19,7 +19,7 @@ def make_client(
     jobs: list[dict[str, Any]], clock: Any = None
 ) -> tuple[TestClient, dict[str, Any]]:
     """
-    ジョブの一覧を決めた知らせの経路の TestClient を作る関数
+    ジョブの一覧を決めた通知のエンドポイントの TestClient を作る関数
 
     Parameters
     ----------
@@ -31,7 +31,7 @@ def make_client(
     Returns
     ----------
     pair: tuple[TestClient, dict[str, Any]]
-        クライアントと, 段階の API の返す物 (後から jobs を差し替えられる)
+        クライアントと, 段階の API の返すもの (後から jobs を差し替えられる)
     """
     state: dict[str, Any] = {"jobs": jobs}
     calls: list[tuple[str, str, str]] = []
@@ -122,8 +122,8 @@ def test_events_window_and_shape() -> None:
         assert set(item) == {"job", "problem", "state", "finished_at"}
     assert set(body) == {"now", "items", "running"}
     # 動いているジョブ (running と finishing) と, now より後に終わって
-    # 次の回に知らせる j-after の 3 つ (識別子が形に合わない物と, 知らせ
-    # 終えた物は数えない)
+    # 次の回に知らせる j-after の 3 つ (識別子が形に合わないものと, 通知
+    # 終えたものは数えない)
     assert body["running"] == 3
     assert LEAK not in response.text
 
@@ -254,7 +254,7 @@ def stamping_job(
     moment: dict[str, datetime]
         時計の今 (now の鍵)
     state: dict[str, Any]
-        段階の API の返す物 (on_jobs を足す)
+        段階の API の返すもの (on_jobs を足す)
     **extra: Any
         上書きする項目
 
