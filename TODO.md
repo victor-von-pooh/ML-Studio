@@ -102,11 +102,11 @@
 - 終わりの条件: 5 つのアプリのどれかから語の表のコピーを消すと, `python scripts/check_parts.py --strict` が 1 で終わる
 - つながり: 各アプリの語の表のコピー. ライブラリは `--libraries` を渡したときだけ比べる
 
-### 5 つのアプリの共通の部品のコピーを新しい正に上げる
-- 何を: 5 つのアプリの `frontend/src/components/common.tsx` と `common-utils.ts` を, 新しい正 (`parts/`) と同じにする. その後に ML-Provide #346 の残り (「消す」を「…」のメニューへ, 見出しの替え方) を進める
-- なぜ: 正に「済み」の灰のバッジ, 良し悪しのバッジ, Card の赤の tone, 「…」のメニューを足したが, 5 つのアプリのコピーがまだ前の正のままで, 画面に出ていない
-- 終わりの条件: `python scripts/check_parts.py --strict` で 5 つのアプリが全て合う
-- つながり: docs/DESIGN.md の共通の部品の節. 各アプリの TODO.md の画面の直しは, この項目の後に行う
+### 次に 5 つのアプリを取り込むときに, 共通の部品の正と各アプリのコピーを合わせる
+- 何を: 5 つのアプリの main は, 新しい正 (`parts/`) と同じ `common.tsx` と `common-utils.ts` を持っている. 次の取り込みで 5 つのアプリの submodule を今の main に上げ, この正の変更と同じ PR に入れる
+- なぜ: 正だけが新しく, submodule が前のバージョンを指したままなので, `python scripts/check_parts.py --strict` が 5 つのアプリで「正と違います」と出て 1 で終わる. このままでは CI の docs のジョブが落ちる
+- 終わりの条件: 取り込んだ後の ML-Studio で `python scripts/check_parts.py --strict` が 0 で終わる
+- つながり: docs/DESIGN.md の共通の部品の節
 
 ## 優先度 中
 
