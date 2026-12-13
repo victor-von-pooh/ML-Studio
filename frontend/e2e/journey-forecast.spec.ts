@@ -165,7 +165,16 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByText('問題との食い違いはありません。', { exact: true })).toBeVisible(
     STAGE_SHOWN,
   )
+  // テスト用の分割は時刻の順 (無作為に分けると, 先の日の行で学習して前の日を当てることになるため)
+  await expect(page.getByRole('combobox', { name: '分割', exact: true })).toHaveValue('time')
   const steps = page.getByRole('list', { name: 'レシピの手順' })
+  // 予測の時点では分からない列 (humidity, pressure) は削除する (先の値が入力に漏れないため)
+  await expect(
+    steps
+      .getByRole('listitem')
+      .filter({ hasText: '列の削除' })
+      .filter({ hasText: 'humidity, pressure' }),
+  ).toHaveCount(1)
   await expect(steps.getByText('ラグと移動平均', { exact: true })).toBeVisible()
   await expect(steps.getByText('目的変数を先へずらす', { exact: true })).toBeVisible()
   await expect(steps.getByText(/^何期先 3,/)).toBeVisible()

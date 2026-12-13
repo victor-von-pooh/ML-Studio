@@ -11,6 +11,7 @@
     - `journey.spec.ts` の 330 行目 (h1 が学習のプロジェクトの名前), 331 行目 (英語の確かめの名前が「プロジェクトの画面」. `frontend/e2e/english-baseline.json` 13 行目の鍵も合わせる), 332〜337 行目 (開き直しても同じ画面に着く), 605 行目あたりの `expectMismatch` の `url: trainUrl`
     - 起動の画面に着くとバーは「この画面で、学習を開始」になりリンクが消えるので, その後でバーのリンクを押す所 (`journey.spec.ts` 338〜343 行目, `journey-states.spec.ts` 71〜74 行目, `journey-image.spec.ts` 128〜131 行目, `journey-uplift.spec.ts` 179〜182 行目)
     - 古い流れを書いたコメント (`journey.spec.ts` 325 行目と 338 行目, `journey-image.spec.ts` 125〜126 行目, `journey-uplift.spec.ts` 176〜177 行目の「そのプロジェクトの画面へ移る」「起動する画面へは, 次にすることのバーのボタンで移る」)
+    - `frontend/e2e/journey-forecast.spec.ts` の同じ 3 か所. 学習・評価の段階を開いた後にプロジェクトの画面の URL を待つ所と, その後でバーの「学習を開始」を押す所と, 「そのプロジェクトの画面へ移る」「学習を起動する画面へは, 次にすることのバーのボタンで移る」のコメント
     - `docs/TUTORIAL.md` 229 行目と `frontend/src/tutorial/chapters.ts` 213 行目の「バーの「学習を開始」を押し, 「学習を起動」の画面で」. 着いた時点でバーにボタンが無いので, この通りには押せない
     - `docs/DESIGN.md` 605 行目の「そのプロジェクトの画面へ移り, … 登録の前と後で同じ画面に着くようにするため」
 - なぜ: 直さずに取り込むと e2e が落ち, チュートリアルの手順も画面と食い違う
@@ -36,7 +37,7 @@
 ### 次に ML-Provide を取り込むときに, 推論パッケージの一覧と足すボタンの形に合わせて直す
 - 何を: ML-Provide #361 で, 推論の最初の画面の推論パッケージの一覧が表から行の全体を押すリストになった. 推論パッケージを足す 5 つのボタン (「実験の一覧から登録」など) は, 「推論パッケージを足す」を押すと開く形になった. 一覧に推論パッケージがあるときは, 5 つのボタンは閉じている. ML-Provide の submodule を上げるときに, 次の所を直す
     - `frontend/e2e/journey.spec.ts` 525 行目と 629 行目 (`getByRole('table', { name: '登録した推論パッケージ' })` を `list` にする), 533 行目と 673 行目 (`getByRole('row')` の数を `listitem` の数にする)
-    - `frontend/e2e/studio.spec.ts` 606 行目と `frontend/e2e/problems.ts` 186 行目 (「実験の一覧から登録」の前に「推論パッケージを足す」を押す)
+    - `frontend/e2e/studio.spec.ts` 606 行目と `frontend/e2e/problems.ts` の `reachBundle` で「実験の一覧から登録」を押す所 (その前に「推論パッケージを足す」を押す)
     - `docs/GUIDE.md` 214, 215, 236, 244 行目 (「実験の一覧から登録」を押す手順の前に「推論パッケージを足す」を入れる)
 - なぜ: 直さずに取り込むと e2e が落ち, GUIDE の手順が画面と食い違う
 - 終わりの条件: ML-Provide を取り込んだ ML-Studio で e2e が全て通り, GUIDE の手順どおりに推論パッケージを足せる
