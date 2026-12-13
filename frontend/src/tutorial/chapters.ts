@@ -1,4 +1,4 @@
-import type { StageKey } from '../stages'
+import type { StageKey } from '../stages.ts'
 
 /**
  * チュートリアルの欄に出す章の中身 (docs/DESIGN.md の 12 の節の「チュートリアルの欄」).
