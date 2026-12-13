@@ -268,16 +268,27 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await expect(part).toHaveValue('傘')
   await trainPart(page, opened, words)
 
-  // 4. 推論: 2 段目の実験から推論の段階へ進むと, 段ごとの推論パッケージが登録され, 段をつなぐ画面が開く
+  // 4. 推論: 2 段目の実験から推論の段階へ進むと, 段ごとの推論パッケージが登録され, 段をつなぐ画面が開く.
+  // 両方の段が赤なら何も登録せず, 推論パッケージの一覧に理由が出て留まるので, 段をつなぐ画面を開く
   await page.getByRole('button', { name: /^(推論の段階へ|承知の上で進む)$/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/infer/chains/${opened}(\\?.*)?$`), { timeout: 30_000 })
+  const chainUrl = new RegExp(`/infer/chains/${opened}(\\?.*)?$`)
+  const allRed = page.getByText(/^学習した実験はどれも比べる相手を明らかに下回りました。/)
+  await expect(async () => {
+    expect(chainUrl.test(page.url()) || (await allRed.count()) > 0).toBe(true)
+  }).toPass({ timeout: 30_000 })
+  if (!chainUrl.test(page.url())) await page.goto(`/infer/chains/${opened}?project=${opened}`)
+  await expect(page).toHaveURL(chainUrl)
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('region', { name: '2 段目「傘」 (最終の答え)' })).toBeVisible(
     STAGE_SHOWN,
   )
   // 自動で登録するのは赤でない実験だけ. 小さなデータの 1 エポックの学習は赤になることがあり, そのときは
-  // 段の欄に推論パッケージが無いので, 推論パッケージの一覧の「実験の一覧から登録」で承知の上で登録する
-  if ((await page.getByText(/^登録した推論パッケージがありません。/).count()) > 0) {
+  // その段の欄に推論パッケージが無いので, 推論パッケージの一覧の「実験の一覧から登録」で承知の上で登録する.
+  // 赤の段は 1 つとは限らない (両方の段, 1 段目だけ, 2 段目だけ) ので, 推論パッケージの無い段の数だけ
+  // 登録する. 各段の実験は 1 つで, 登録した行は「登録済み」に替わるので, 承知の上で登録するボタンの数は
+  // 残る段の数と同じになる
+  const empty = page.getByText(/^登録した推論パッケージがありません。/)
+  for (let left = await empty.count(); left > 0; left--) {
     await page.goto(`/infer?project=${opened}`)
     // 足し方のボタンは「推論パッケージを足す」の中にある (推論パッケージがあると閉じている)
     const toggle = page.getByRole('button', { name: '推論パッケージを足す', exact: true })
@@ -287,10 +298,14 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
     await fromRuns.click({ timeout: 20_000 })
     const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
     const anyway = dialog.getByRole('button', { name: / を承知の上で登録する$/ })
-    await expect(anyway).toHaveCount(1, STAGE_SHOWN)
-    await register(dialog, anyway)
+    await expect(anyway).toHaveCount(left, STAGE_SHOWN)
+    await register(dialog, anyway.nth(0))
     await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, { timeout: 30_000 })
     await page.goto(`/infer/chains/${opened}?project=${opened}`)
+    await expect(page.getByRole('region', { name: '2 段目「傘」 (最終の答え)' })).toBeVisible(
+      STAGE_SHOWN,
+    )
+    await expect(empty).toHaveCount(left - 1, STAGE_SHOWN)
   }
   // 段ごとの推論パッケージは, 登録した最新のものが選ばれている
   const bundles = page.getByRole('combobox', { name: '推論パッケージ' })
@@ -315,7 +330,7 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   const latest = page.getByRole('region', { name: '最新の結果' })
   await expect(latest).toBeVisible(STAGE_SHOWN)
-  await expect(latest.getByText('段をつないだ推論', { exact: true })).toBeVisible()
+  await expect(latest.getByText('段をつないだ推論', { exact: true })).toBeVisible(STAGE_SHOWN)
 
   // 6. 推論するデータを替えて段をつなぎ直し, 名前の案を付けて 2 つの結果を比べる
   await page.goto(`/infer/chains/${opened}?project=${opened}`)
@@ -337,7 +352,7 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await words.look(page)
   // 段をつないだ結果は 2 つなので, 両方に印を付ける
   const boxes = results.getByRole('checkbox')
-  await expect(boxes).toHaveCount(2)
+  await expect(boxes).toHaveCount(2, STAGE_SHOWN)
   for (const box of await boxes.all()) await box.check()
   await results.getByRole('button', { name: /^選んだ結果を比べる/ }).click()
   await expect(page.getByRole('region', { name: '何が違うか' })).toBeVisible(STAGE_SHOWN)
