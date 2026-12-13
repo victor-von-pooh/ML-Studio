@@ -15,6 +15,7 @@ import {
 import {
   isDimmedDone,
   overviewStepOf,
+  partNameOf,
   partTitleOf,
   stageProgressOf,
   stepButtonName,
@@ -394,6 +395,7 @@ function NextStepBar({
   step,
   stage,
   part,
+  parts,
   href,
   project,
   onGo,
@@ -402,6 +404,8 @@ function NextStepBar({
   stage: StageKey
   /** 今開いている段 (段が 1 つの問題は null) */
   part: string | null
+  /** 次にすることを選んだ値の段の並び (段の名前を段の欄の選択肢と同じ形で出すため) */
+  parts: string[]
   href: string
   project: string | null
   onGo: OverviewOpen
@@ -412,6 +416,8 @@ function NextStepBar({
   const target = step.stage
   const path = target === null ? null : safeStagePath(target, step.path)
   const shownPart = stepPartOf(step)
+  // 段の名前は段の欄の選択肢と同じ形 (「2 段目「傘」」) で出す
+  const shownName = shownPart === null ? null : partNameOf(parts, shownPart)
   const samePart = shownPart === null || shownPart === part
   const here =
     target === null
@@ -437,7 +443,7 @@ function NextStepBar({
         {/* スマホの幅では段の名前を「次にすること」の横に出す (読み上げは下の段落で読む) */}
         {shownPart !== null && (
           <span aria-hidden className="min-w-0 truncate text-[13px] text-ink-2 sm:hidden">
-            {`「${shownPart}」の段`}
+            {shownName}
           </span>
         )}
         {/* 開いていない間も本文は読み上げでは読むので, ボタンは見た目の開閉だけを伝える */}
@@ -455,7 +461,7 @@ function NextStepBar({
           {/* 段の段階なら, 段の名前を文の上に小さく出す (問題のページと同じ. 推論の段階は段を持たない) */}
           {shownPart !== null && (
             <p data-testid="next-step-part" className="text-[13px] text-ink-2 max-sm:sr-only">
-              {`「${shownPart}」の段`}
+              {shownName}
             </p>
           )}
           {/* 何をするか (題) は太字で 1 行目に, なぜするか (本文) は次の行に分けて出す
@@ -493,7 +499,7 @@ function NextStepBar({
           <a
             href={stagePathUrl(target, path, project)}
             onClick={click}
-            aria-label={stepButtonName(step)}
+            aria-label={stepButtonName(step, parts)}
             className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 max-sm:px-3 max-sm:py-1.5 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
           >
             {step.label}
@@ -917,6 +923,7 @@ export function Shell() {
               step={step}
               stage={location.stage}
               part={part}
+              parts={view?.parts ?? parts}
               href={location.href}
               project={project}
               onGo={openWithPart}

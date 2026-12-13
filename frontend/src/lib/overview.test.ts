@@ -8,6 +8,8 @@ import {
   jobStateLabel,
   overviewStepOf,
   partHeadline,
+  partListOf,
+  partNameOf,
   partTitleOf,
   stageProgressOf,
   stepButtonName,
@@ -450,6 +452,23 @@ describe('段の欄の選択肢と段のカードの題', () => {
     expect(partTitleOf(2, '3 段目')).toBe('3 段目')
   })
 
+  it('文の中の段の呼び名もカードの題と同じ形にする (並びに無い段は「「<名前>」の段」)', () => {
+    const parts = ['1 段目', '傘']
+    expect(partNameOf(parts, '1 段目')).toBe('1 段目')
+    expect(partNameOf(parts, '傘')).toBe('2 段目「傘」')
+    expect(partNameOf(parts, '天気')).toBe('「天気」の段')
+  })
+
+  it('段の並びは 2 つなら「と」でつなぎ, 3 つ以上は前を「、」で区切って最後だけ「と」でつなぐ', () => {
+    expect(partListOf(['1 段目', '傘'])).toBe('1 段目と 2 段目「傘」')
+    expect(partListOf(['1 段目', '傘', '天気'])).toBe('1 段目、2 段目「傘」と 3 段目「天気」')
+    expect(partListOf(['天気', '2 段目', '3 段目', '傘'])).toBe(
+      '1 段目「天気」、2 段目、3 段目と 4 段目「傘」',
+    )
+    expect(partListOf(['傘'])).toBe('1 段目「傘」')
+    expect(partListOf([])).toBe('')
+  })
+
   it('既定の形でも, 順と違う番号の名前は名前として付ける', () => {
     // 段を消して順が詰まると, 「2 段目」という名前の段が 1 番目に来る
     expect(partTitleOf(0, '2 段目')).toBe('1 段目「2 段目」')
@@ -587,17 +606,18 @@ describe('次にすることの段の名前と読み上げの名前', () => {
   it('段の段階なら段の名前を出し, 読み上げの名前に段と段階を入れる', () => {
     const step = { ...base, stage: 'data' as const, part: '傘' }
     expect(stepPartOf(step)).toBe('傘')
-    expect(stepButtonName(step)).toBe(
-      '「傘」の段で、データの分析の段階を開いて、データセットを書き出す',
+    const parts = ['1 段目', '傘']
+    expect(stepButtonName(step, parts)).toBe(
+      '2 段目「傘」で、データの分析の段階を開いて、データセットを書き出す',
     )
     // 段階を開くだけの既定の文は, 段階の名前を重ねない
     const opens = { ...step, label: 'データの分析を開く', opens: true }
-    expect(stepButtonName(opens)).toBe('「傘」の段で、データの分析を開く')
+    expect(stepButtonName(opens, parts)).toBe('2 段目「傘」で、データの分析を開く')
   })
 
   it('推論の段階と, 段の無い次にすることは段の名前を出さない', () => {
     expect(stepPartOf({ ...base, stage: 'infer', part: '傘' })).toBeNull()
-    expect(stepButtonName({ ...base, stage: 'infer', part: '傘' })).toBeUndefined()
+    expect(stepButtonName({ ...base, stage: 'infer', part: '傘' }, ['傘'])).toBeUndefined()
     expect(stepPartOf({ ...base, stage: 'data', part: null })).toBeNull()
     expect(stepPartOf({ ...base, stage: null, part: '傘' })).toBeNull()
     expect(stepPartOf(null)).toBeNull()

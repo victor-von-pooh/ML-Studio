@@ -1272,9 +1272,13 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   // 段ごとのカード. 頭に今の様子の 1 文と, 4 つの段階の行を出す
   const first = page.getByRole('region', { name: '1 段目' })
   const second = page.getByRole('region', { name: '2 段目「引き止め方」' })
+  // 見出しの下の文も, 段のカードの題と同じ形で段を並べる
+  await expect(
+    page.getByText('1 段目と 2 段目「引き止め方」の 2 つの段に分けた問題です。'),
+  ).toBeVisible()
   // 始めたばかりの段は, 頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
   await expect(first.getByTestId('overview-part-headline')).toContainText('まだ始めていません。')
-  await expect(first.getByRole('link', { name: '「1 段目」の段の問題の設定を開く' })).toBeVisible()
+  await expect(first.getByRole('link', { name: '1 段目の問題の設定を開く' })).toBeVisible()
   await expect(second.getByTestId('overview-row-data')).toBeHidden()
   await second.getByText('4 つの段階を見る').click()
   await expect(second.getByTestId('overview-row-data')).toContainText('データの分析')
@@ -1299,7 +1303,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   // 2 段目の行のリンクは, 段の欄を 2 段目に替えてからデータの分析の段階を開く
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   await second.getByText('4 つの段階を見る').click()
-  await second.getByRole('link', { name: '「引き止め方」の段のデータの分析を開く' }).click()
+  await second.getByRole('link', { name: '2 段目「引き止め方」のデータの分析を開く' }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
   await expect(part).toHaveValue('引き止め方')
 
@@ -1446,14 +1450,14 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
 
   // バーは推論でなく 2 段目の問題の設定を出す. 段の名前は文の上に小さく出す
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-part')).toHaveText('「引き止め方」の段', STAGE_SHOWN)
+  await expect(bar.getByTestId('next-step-part')).toHaveText('2 段目「引き止め方」', STAGE_SHOWN)
   await expect(bar.getByTestId('next-step-there')).toHaveText('問題の設定の段階で、問いに答える')
   const detail = await bar.getByTestId('next-step-detail').innerText()
 
   // 問題のページの次にすることも同じ段と段階を指す
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   const overview = page.getByRole('region', { name: '次にすること' })
-  await expect(overview.getByTestId('overview-next-part')).toHaveText('「引き止め方」の段')
+  await expect(overview.getByTestId('overview-next-part')).toHaveText('2 段目「引き止め方」')
   await expect(overview).toContainText(detail)
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
@@ -1461,7 +1465,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   // ボタンを押すと, 段の欄を触らずに 2 段目に替わり, 問題の設定の段階の行き先が開く
   await bar
     .getByRole('link', {
-      name: '「引き止め方」の段で、問題の設定の段階を開いて、問いに答える',
+      name: '2 段目「引き止め方」で、問題の設定の段階を開いて、問いに答える',
     })
     .click()
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))

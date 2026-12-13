@@ -1972,9 +1972,14 @@ describe('問題のページ', () => {
     ).toBeNull()
     expect(screen.queryByTestId('next-step-detail')).toBeNull()
 
+    // 見出しの下の文も, 段のカードの題と同じ形で段を並べる (同じ段が 2 通りの名前に見えないように)
+    expect(
+      screen.getByText('1 段目「天気」と 2 段目「傘が要るか」の 2 つの段に分けた問題です。'),
+    ).toBeInTheDocument()
+
     // 次にすることは 2 段目のデータの分析. 太字の上に段の名前を小さく出す
     const next = screen.getByRole('region', { name: '次にすること' })
-    expect(within(next).getByTestId('overview-next-part')).toHaveTextContent('「傘が要るか」の段')
+    expect(within(next).getByTestId('overview-next-part')).toHaveTextContent('2 段目「傘が要るか」')
     expect(next).toHaveTextContent('データの分析の段階で、データセットを書き出す')
     // 何をするか (題) は本文と別の段落に出す (つながって 1 文に読めないようにするため)
     expect(within(next).getByText('データの分析の段階で、データセットを書き出す').tagName).toBe('P')
@@ -1992,7 +1997,7 @@ describe('問題のページ', () => {
     )
     // 段の行のリンクの読み上げの名前に段の名前を入れる (見た目は「開く」)
     expect(
-      within(second).getByRole('link', { name: '「傘が要るか」の段のデータの分析を開く' }),
+      within(second).getByRole('link', { name: '2 段目「傘が要るか」のデータの分析を開く' }),
     ).toHaveTextContent('開く')
     // 推論は前提が不足でないので, 状態をそのまま出す
     expect(screen.getByTestId('overview-infer')).toHaveTextContent('未着手')
@@ -2006,7 +2011,7 @@ describe('問題のページ', () => {
     // 次にすることのボタンは, 読み上げの名前に段の名前を入れ, 段の欄を替えてから段階の中の
     // 行き先を開く
     const button = within(next).getByRole('link', {
-      name: '「傘が要るか」の段で、データの分析の段階を開いて、データセットを書き出す',
+      name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
     })
     expect(button).toHaveTextContent('データセットを書き出す')
     fireEvent.click(button)
@@ -2284,7 +2289,7 @@ describe('段をまたぐ次にすることのバー', () => {
 
     // 推論へは誘わず, 2 段目のデータの分析を出す. 段の名前は文の上に小さく出す
     await waitFor(() => expect(bar()).toHaveTextContent('データセットを書き出す'))
-    expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段')
+    expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」')
     expect(within(bar()).getByTestId('next-step-there')).toHaveTextContent(
       'データの分析の段階で、データセットを書き出す',
     )
@@ -2295,7 +2300,7 @@ describe('段をまたぐ次にすることのバー', () => {
 
     // ボタンの読み上げの名前に段の名前を入れる. 押すと段が 2 段目に替わり, 段階の中の行き先が開く
     const button = within(bar()).getByRole('link', {
-      name: '「傘が要るか」の段で、データの分析の段階を開いて、データセットを書き出す',
+      name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
     })
     expect(button).toHaveTextContent('データセットを書き出す')
     fireEvent.click(button)
@@ -2339,7 +2344,7 @@ describe('段をまたぐ次にすることのバー', () => {
     // 段階を開くだけの既定の文. 1 段目のデータの分析にいても, 2 段目のものなのでボタンを出す
     const button = await within(
       await screen.findByRole('region', { name: '次にすること' }),
-    ).findByRole('link', { name: '「傘が要るか」の段で、データの分析を開く' })
+    ).findByRole('link', { name: '2 段目「傘が要るか」で、データの分析を開く' })
     expect(button).toHaveTextContent('データの分析を開く')
     const mounts = stage.mounts
     fireEvent.click(button)
@@ -2429,7 +2434,7 @@ describe('段をまたぐ次にすることのバー', () => {
     act(() => stage.props?.onProgressChange?.())
     await waitFor(() => expect(part).toHaveValue('傘が要るか'))
     expect(stage.props?.part).toBe('傘が要るか')
-    expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段')
+    expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」')
     // 問題の設定の段階の画面は作り直さない (答えている途中の状態を消さないため)
     expect(stage.mounts).toBe(mounts)
     // 欄で替えたときと同じく, 開き直したときの段と今の履歴の state にも残す
@@ -2484,7 +2489,7 @@ describe('段をまたぐ次にすることのバー', () => {
     studio.reply = { status: 200, body: stale }
     act(() => stage.props?.onProgressChange?.())
     await waitFor(() =>
-      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段'),
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」'),
     )
     expect(part).toHaveValue('天気')
 
@@ -2539,7 +2544,7 @@ describe('段をまたぐ次にすることのバー', () => {
     act(() => stage.props?.onProgressChange?.())
     await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
     await waitFor(() =>
-      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「天気」の段'),
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('1 段目「天気」'),
     )
     expect(part).toHaveValue('傘が要るか')
   })
@@ -2553,7 +2558,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await renderShell()
     const part = await screen.findByRole('combobox', { name: '段' })
     await waitFor(() =>
-      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段'),
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」'),
     )
     expect(part).toHaveValue('天気')
     cleanup()
@@ -2569,7 +2574,7 @@ describe('段をまたぐ次にすることのバー', () => {
     studio.reply = { status: 200, body: stale }
     act(() => stage.props?.onProgressChange?.())
     await waitFor(() =>
-      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('「傘が要るか」の段'),
+      expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」'),
     )
     expect(trainPart).toHaveValue('天気')
   })
@@ -2760,7 +2765,7 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(part).toHaveValue('天気')
     fireEvent.click(
       await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
-        name: '「傘が要るか」の段で、データの分析の段階を開いて、データセットを書き出す',
+        name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
       }),
     )
     await waitForStage('ML-Fathom')
@@ -2865,7 +2870,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await renderShell()
     fireEvent.click(
       await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
-        name: '「傘が要るか」の段で、データの分析の段階を開いて、データセットを書き出す',
+        name: '2 段目「傘が要るか」で、データの分析の段階を開いて、データセットを書き出す',
       }),
     )
     await waitForStage('ML-Fathom')
@@ -2942,7 +2947,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await renderShell()
     fireEvent.click(
       await within(await screen.findByRole('region', { name: '次にすること' })).findByRole('link', {
-        name: '「傘が要るか」の段で、データの分析を開く',
+        name: '2 段目「傘が要るか」で、データの分析を開く',
       }),
     )
     await waitFor(() => expect(partSelect()).toHaveValue('傘が要るか'))
@@ -3095,7 +3100,7 @@ describe('ホーム', () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]).toHaveTextContent('2 つの段に分けた問題')
     expect(within(rows[0]!).getByTestId('home-next')).toHaveTextContent(
-      '次にすること 「傘が要るか」の段 データの分析の段階で、データセットを書き出す',
+      '次にすること 2 段目「傘が要るか」 データの分析の段階で、データセットを書き出す',
     )
     // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは, 段階の順で先にあるデータの分析)
     expect(within(rows[0]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
