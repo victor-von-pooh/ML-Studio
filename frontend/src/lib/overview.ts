@@ -375,6 +375,18 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
 }
 
 /**
+ * 段の欄の選択肢と段のカードの題 (「<段の順> 段目「<段の名前>」」. 名前が既定の「<段の順> 段目」なら
+ * 名前を付けない. 「1. 1 段目」だと番号が 2 つ並び, 小数のようにも読めるため)
+ *
+ * @param index - 段の順 (0 から)
+ * @param name - 段の名前
+ */
+export function partTitleOf(index: number, name: string): string {
+  const order = `${index + 1} 段目`
+  return name === order ? order : `${order}「${name}」`
+}
+
+/**
  * 次にすることの上に小さく出す段の名前 (段に分けた問題の段の段階だけ. 推論の段階は段を持たない
  * ので null)
  */

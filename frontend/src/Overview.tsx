@@ -15,6 +15,7 @@ import {
   overviewStepOf,
   partButtonName,
   partHeadline,
+  partTitleOf,
   stepButtonName,
   stepPartOf,
   unreadable,
@@ -327,7 +328,7 @@ function PartCard({
       className="rounded-xl border border-line bg-surface px-5 py-4"
     >
       <h3 id={id} className="text-[17px] font-bold text-ink">
-        {`${index + 1}. ${part}`}
+        {partTitleOf(index, part)}
       </h3>
       {done ? (
         <details className="mt-1">
@@ -517,11 +518,11 @@ function ExperimentRow({
   )
 }
 
-/** 実験の段の題 (段の欄と同じ「<段の順>. <段の名前>」. 段の並びに無い段は番号を付けない) */
+/** 実験の段の題 (段のカードの題と同じ形. 段の並びに無い段は順を付けない) */
 function partTitle(parts: string[], part: string | null) {
   if (part === null) return 'どの段か分からない実験'
   const index = parts.indexOf(part)
-  return index < 0 ? part : `${index + 1}. ${part}`
+  return index < 0 ? part : partTitleOf(index, part)
 }
 
 /** 1 つの段の実験 */

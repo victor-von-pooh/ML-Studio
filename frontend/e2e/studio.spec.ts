@@ -1270,8 +1270,8 @@ test('問題のページに段ごとのカードと次にすることを出し, 
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible(STAGE_SHOWN)
 
   // 段ごとのカード. 頭に今の様子の 1 文と, 4 つの段階の行を出す
-  const first = page.getByRole('region', { name: '1. 1 段目' })
-  const second = page.getByRole('region', { name: '2. 引き止め方' })
+  const first = page.getByRole('region', { name: '1 段目' })
+  const second = page.getByRole('region', { name: '2 段目「引き止め方」' })
   // 始めたばかりの段は, 頭の文と最初にすること (問題の設定を開く) だけを出し, 4 つの段階の行は畳む
   await expect(first.getByTestId('overview-part-headline')).toContainText('まだ始めていません。')
   await expect(first.getByRole('link', { name: '「1 段目」の段の問題の設定を開く' })).toBeVisible()

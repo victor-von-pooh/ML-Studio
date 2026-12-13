@@ -8,6 +8,7 @@ import {
   jobStateLabel,
   overviewStepOf,
   partHeadline,
+  partTitleOf,
   stageProgressOf,
   stepButtonName,
   stepPartOf,
@@ -435,6 +436,23 @@ describe('段のカードの頭の文', () => {
     expect(partHeadline(map({}))).toBe('学習まで済みました。')
     expect(partHeadline(map({ data: null, model: mark('none') }))).toBeNull()
     expect(partHeadline(map({ train: null }))).toBeNull()
+  })
+})
+
+describe('段の欄の選択肢と段のカードの題', () => {
+  it('名前を「<段の順> 段目」の後に「」で囲んで付ける', () => {
+    expect(partTitleOf(1, '傘')).toBe('2 段目「傘」')
+    expect(partTitleOf(0, '天気')).toBe('1 段目「天気」')
+  })
+
+  it('名前が既定の「<段の順> 段目」なら, 番号が 2 つ並ばないよう名前を付けない', () => {
+    expect(partTitleOf(0, '1 段目')).toBe('1 段目')
+    expect(partTitleOf(2, '3 段目')).toBe('3 段目')
+  })
+
+  it('既定の形でも, 順と違う番号の名前は名前として付ける', () => {
+    // 段を消して順が詰まると, 「2 段目」という名前の段が 1 番目に来る
+    expect(partTitleOf(0, '2 段目')).toBe('1 段目「2 段目」')
   })
 })
 
