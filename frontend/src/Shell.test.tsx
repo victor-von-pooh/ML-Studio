@@ -450,6 +450,9 @@ describe('段に分けた問題', () => {
       expect(await screen.findByRole('combobox', { name: '段' })).toBeInTheDocument()
       expect(screen.getByRole('status')).toHaveTextContent('段階の画面を読み込んでいます。')
       expect(stage.props).toBeNull()
+      // 問題の値を読み始めてから (時間の制限のタイマーを置いてから) 時間を進める. 読み始めるのは問題の
+      // 一覧を読んだ後なので, 先に進めるとタイマーより前に時間が過ぎ, 制限が効かない
+      await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
       act(() => {
         vi.advanceTimersByTime(OVERVIEW_TIMEOUT_MS)
       })
@@ -1627,7 +1630,7 @@ describe('選んだ問題の URL', () => {
     expect(stage.props).toMatchObject({ basename: '/data', project: null })
   })
 
-  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (部品は作り直さない)', async () => {
+  it('欄で選ぶと履歴を増やし, 戻ると進むで前の問題に戻る (戻ると進むでは部品を作り直す)', async () => {
     mockProblems(lists)
     window.history.replaceState(null, '', '/data/sources/s1?project=111111111111')
     await renderShell()
@@ -1640,6 +1643,8 @@ describe('選んだ問題の URL', () => {
     )
     expect(window.history.length).toBe(length + 1)
     expect(stage.props).toMatchObject({ basename: '/data', project: '222222222222' })
+    // 欄で選んだときは作り直さない (部品が問題の替わりに合わせて移る)
+    expect(stage.mounts).toBe(mounts)
 
     act(() => {
       window.history.back()
@@ -1649,12 +1654,16 @@ describe('選んだ問題の URL', () => {
     expect(screen.getByLabelText('問題')).toHaveValue('111111111111')
     expect(localStorage.getItem('studio-project')).toBe('111111111111')
 
+    // 戻ると進むで問題が替わると作り直す (部品が欄での選び直しと取り違えて, 戻った先の画面を置き換えないため)
+    await waitFor(() => expect(stage.mounts).toBe(mounts + 1))
+    expect(window.location.pathname).toBe('/data/sources/s1')
+
     act(() => {
       window.history.forward()
     })
     await waitFor(() => expect(stage.props?.project).toBe('222222222222'))
     expect(window.location.search).toBe('?project=222222222222')
-    expect(stage.mounts).toBe(mounts)
+    await waitFor(() => expect(stage.mounts).toBe(mounts + 2))
 
     // 選んでいないに戻すと, URL から問題が外れる
     fireEvent.change(screen.getByLabelText('問題'), { target: { value: '' } })

@@ -1028,19 +1028,25 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   await expect(
     other.getByRole('navigation', { name: '段階' }).getByRole('link', { name: '学習・評価' }),
   ).toHaveAttribute('aria-current', 'step')
+  // 学習・評価の段階の画面が出るまで待つ. 出る前に問題を替えると, 段階の部品は替えた後の問題を開いた
+  // ときの問題として受け取り, 一覧へ移らない (開いた URL に留まる)
+  await expect(other.getByRole('link', { name: 'ジョブ', exact: true }).first()).toBeVisible(
+    STAGE_SHOWN,
+  )
 
-  // 別のタブだけ問題 B に替える. 再読み込みしても, それぞれの問題のまま
+  // 別のタブだけ問題 B に替える. 学習・評価の段階は問題が替わると一覧へ置き換えて移る.
+  // 移ったのを見てから再読み込みする (移る前に再読み込みすると, 前の画面の URL を開き直すため)
   await otherSelect.selectOption(b)
   await expect(otherSelect).toHaveValue(b)
   expect(new URL(other.url()).searchParams.get('project')).toBe(b)
+  await expect(other).toHaveURL(/\/train\?project=/)
   await page.reload()
   await other.reload()
   await expect(select).toHaveValue(a)
   await expect(otherSelect).toHaveValue(b)
   await expect(page).toHaveURL(jobsUrl)
 
-  // 戻ると, 問題が履歴の URL の通りに戻る (学習・評価の段階は問題が替わると一覧へ置き換えて
-  // 移るので, 1 つ戻れば問題 A の画面)
+  // 戻ると, 問題が履歴の URL の通りに戻る (一覧へは置き換えて移ったので, 1 つ戻れば問題 A の画面)
   await expect(other).toHaveURL(/\/train\?project=/)
   await other.goBack()
   await expect(otherSelect).toHaveValue(a)
