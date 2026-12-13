@@ -990,9 +990,22 @@ describe('ML-Studio の画面', () => {
       stubFetch(async () => new Response('{}', { status: 401 }))
       await renderShell()
       await screen.findByRole('alert')
-      expect(screen.getByText(/問題を選ぶと進捗が出/)).toBeInTheDocument()
+      // 問題は選んでいるので, 「問題を選ぶと進捗が出ます。」は出さない
+      expect(screen.queryByText(/問題を選ぶと進捗が出/)).toBeNull()
       expect(progress.urls).toEqual([])
       expect(screen.getByRole('link', { name: '問題の設定' })).not.toHaveAttribute('data-state')
+    })
+
+    it('一覧を読む間は, 選んだ問題の識別子を出さず読み込み中と出し, 選ぶと進捗が出るとも書かない', async () => {
+      localStorage.setItem('studio-project', '111111111111')
+      reply({ problem: ['done', ''] })
+      stubFetch(() => new Promise<Response>(() => {}))
+      await renderShell()
+      const select = screen.getByRole('combobox', { name: '問題' })
+      expect(select).toHaveValue('111111111111')
+      expect(screen.getByRole('option', { name: '読み込み中' })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /111111111111/ })).toBeNull()
+      expect(screen.queryByText(/問題を選ぶと進捗が出/)).toBeNull()
     })
 
     it('5xx と通信の失敗の段階だけ状態の表示を出さず, 他の段階の状態の表示は残る', async () => {

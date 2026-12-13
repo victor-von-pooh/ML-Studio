@@ -137,12 +137,15 @@ class StageBoundary extends Component<{ children: ReactNode }, { error: Error | 
 /** 問題の欄 (問題の設定の段階の一覧から選ぶ. 画面の語は「問題」, コードの名前は project) */
 function ProjectSelect({
   items,
+  loaded,
   error,
   project,
   parted,
   onSelect,
 }: {
   items: ProjectItem[]
+  /** 問題の一覧を読み終えたか */
+  loaded: boolean
   error: string | null
   project: string | null
   /** 段の欄も並べるか (スマホの幅では 2 つの欄をバーの 2 行目に置く) */
@@ -184,7 +187,12 @@ function ProjectSelect({
             {item.name}
           </option>
         ))}
-        {missing && <option value={project}>{`${project}${note}`}</option>}
+        {/* 一覧を読む間は識別子を出さない (ユーザーには意味が分からず, 違う問題を開いたように見えるため) */}
+        {missing && (
+          <option value={project}>
+            {!loaded && error === null ? '読み込み中' : `${project}${note}`}
+          </option>
+        )}
       </select>
       {error && (
         <span id="studio-project-error" role="alert" className="text-[13px] text-[#ff8182]">
@@ -255,7 +263,6 @@ function StageNav({
   project,
   progress,
   next,
-  hasProject,
   afterStale,
   onGo,
 }: {
@@ -263,7 +270,6 @@ function StageNav({
   project: string | null
   progress: ProgressMap
   next: StageKey | null
-  hasProject: boolean
   /** 古い段階より後ろの済みの段階か (薄く出し, 古いかもしれないと添える) */
   afterStale: (key: StageKey) => boolean
   onGo: (stage: StageKey) => void
@@ -366,7 +372,8 @@ function StageNav({
           <span>{AFTER_STALE_NOTE}</span>
         </p>
       )}
-      {!hasProject && (
+      {/* 問題を選んでいないときだけ出す (一覧を読む間と一覧に無い問題を選んでいるときは, 選んでいるので出さない) */}
+      {project === null && (
         <p className={`shrink-0 text-[13px] ${BAR.muted}`}>問題を選ぶと進捗が出ます。</p>
       )}
     </nav>
@@ -814,6 +821,7 @@ export function Shell() {
         </a>
         <ProjectSelect
           items={projects.items}
+          loaded={projects.loaded}
           error={projects.error}
           project={project}
           parted={project !== null && part !== null}
@@ -851,7 +859,6 @@ export function Shell() {
             project={project}
             progress={progress}
             next={next}
-            hasProject={listed}
             afterStale={afterStale}
             onGo={go}
           />
