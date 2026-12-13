@@ -58,11 +58,11 @@
 - 終わりの条件: ML-Pathfinder を取り込んだ ML-Studio で `WAITING` が空になり, `tutorial.spec.ts` が通る
 - つながり: ML-Quest #280
 
-### 次に ML-Provide と ML-Dashboard を取り込むときに, ML-Quest も #297 の後まで上げる
-- 何を: ML-Provide #367 と ML-Dashboard #375 は, 行動の言い方の否定を ML-Quest の `negate` で作る. 2 つを取り込むときは, 共通のライブラリのバージョンの表 (今は ML-Quest を `e5dba59` にしている) と ML-Fathom が持つ ML-Quest も, ML-Quest #297 の後の main まで上げる
-- なぜ: 上げないと, ML-Studio の環境で `ml_quest.negate` が見つからず止まるため
-- 終わりの条件: ML-Provide と ML-Dashboard を取り込んだ ML-Studio で, 共通のライブラリのバージョンの表と ML-Fathom が持つ ML-Quest が #297 の後の main になり, `check_versions.py` と e2e が通る
-- つながり: ML-Quest #297, ML-Provide #367, ML-Dashboard #375
+### 次に 5 つのアプリを取り込むときに, 共通のライブラリの表の ML-EDA と ML-Quest を上げる
+- 何を: 共通のライブラリのバージョンの表 (docs/DESIGN.md) の 2 行を上げる. ML-EDA は今の `b839102` から `60ab342` (ML-EDA #163) に, ML-Quest は今の `e5dba59` から `6ff1351` (ML-Quest #297 の後の main) にする. 5 つのアプリはこの版にそろえてある. ML-EDA は ML-Fathom #313 (submodule), ML-CreateArchitecture #288 と ML-Provide #375 (uv.lock). ML-Quest は ML-Provide #367, ML-Dashboard #375 ほか. ML-Provide は ML-Inference も `600e40f` (ML-Inference #165, #166) に上げてある.
+- なぜ: 上げないと `check_versions.py` が落ち, ML-Studio の環境で `ml_quest.negate` が見つからず止まるため. ML-EDA と ML-Inference を上げると, 表の推論でも学習に使った行が答え合わせから外れる (12/18 のテストで結果の当てになり方に効く)
+- 終わりの条件: 5 つのアプリを取り込んだ ML-Studio で, 表の 2 行が上の版になり, `check_versions.py`, backend の pytest, e2e が通る. sub が手元で 5 つのアプリを差し替えて確かめたときは, `check_versions.py` が 0 で終わり, backend の pytest が 279 件通った
+- つながり: ML-EDA #163, ML-Inference #165 と #166, ML-Quest #297, ML-Studio #303
 
 ### 次に ML-CreateArchitecture を取り込むときに, グラフの倍率と上のバーに合わせて直す
 - 何を: ML-CreateArchitecture #285 で, 定義を開いたときのグラフの倍率が 1.2 になり, 画面に入らない大きなモデルは, 入力のノードとその近くのノードだけを出すようになった. 上のバーの「データセットと学習のプロジェクト」は, どの幅でも文字が出る. YAML と Python のボタンは「…」のメニューに入った. ML-CreateArchitecture の submodule を上げるときに, 次の所を直して確かめる
