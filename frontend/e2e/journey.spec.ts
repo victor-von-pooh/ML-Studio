@@ -57,6 +57,15 @@ const UNREACHED: Record<string, string> = {
   何が違うか: '作り直した 2 つの結果を比べた画面を通らない',
 }
 
+/**
+ * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,
+ * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
+ */
+const WAITING: Record<string, string> = {
+  学習の評価:
+    'ML-Dashboard の実験の表に「学習の評価」の列を足した. ML-Studio の ML-Dashboard にはまだ無い',
+}
+
 /** 段階の並びで段階に移る */
 async function goStage(page: Page, name: string, path: RegExp) {
   await page.getByRole('navigation', { name: '段階' }).getByRole('link', { name }).click()
@@ -872,7 +881,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
         ({ name }) => name !== '実験の名前',
       ),
     ],
-    { unreached: UNREACHED },
+    { waiting: WAITING, unreached: UNREACHED },
   )
 
   expect(errors).toEqual([])
