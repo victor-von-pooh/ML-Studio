@@ -257,8 +257,8 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
       .getByRole('table', { name: /^実験の評価/ })
       .getByRole('columnheader', { name: 'Qini 係数', exact: true }),
   ).toBeVisible()
-  await expect(page.getByText(/^渡した表の処置と結果で数えた Qini の係数 -?\d/)).toBeVisible()
-  await expect(page.getByRole('img', { name: /^検証用の Qini の曲線/ })).toBeVisible()
+  await expect(page.getByText(/^渡した表の処置と結果で数えた Qini 係数 -?\d/)).toBeVisible()
+  await expect(page.getByRole('img', { name: /^検証用の Qini 曲線/ })).toBeVisible()
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
   // 結果の画面にいる間の次にすることのバーは, 結論の画面への案内を文で出す
