@@ -69,6 +69,11 @@ function writeWeather(): string {
  * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
  */
 const WAITING: Record<string, string> = {
+  確定: 'ML-Pathfinder で文と数の欄を「確定」で保存するようにした. ML-Studio の ML-Pathfinder はまだ答えるたびに保存する',
+  修正: '確定した答えを「修正」で開く. ML-Studio の ML-Pathfinder にはまだ無い',
+  型: 'ML-Pathfinder で 5 の節の段ごとに「型」の欄を出すようにした. ML-Studio の ML-Pathfinder にはまだ無い',
+  時系列予測: '型の名前 (ML-Quest の PART_TYPES). ML-Studio の ML-Pathfinder にはまだ型の欄が無い',
+  クラス分類: '型の名前 (ML-Quest の PART_TYPES). ML-Studio の ML-Pathfinder にはまだ型の欄が無い',
   '課題を生んでいる要因と、打ち手は何ですか':
     'ML-Quest #280 で「打てる手」を「打ち手」に替えた. ML-Studio の ML-Pathfinder が持つ ML-Quest はまだ「打てる手」',
 }
@@ -97,7 +102,8 @@ const BEFORE_DATA: [string, unknown][] = [
   ['ml.use', true],
   ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
-  ['ml.parts.0.unit', 'window'],
+  // 付録は型の「時系列予測」を選ぶので, 1 件の単位は型と同じ行にする
+  ['ml.parts.0.unit', 'row'],
   ['ml.parts.0.output', 'value'],
   ['ml.parts.0.target.source', 'column'],
   ['ml.parts.0.method', 'scratch'],
