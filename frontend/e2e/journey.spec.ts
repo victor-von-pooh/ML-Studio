@@ -418,6 +418,15 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
   await checkScreen(page, words, '表の通し: 学習・評価の実験の画面', [name, trainName])
+  // 実験のある実験の一覧には, 表の左端に「学習の評価」の列が出る (チュートリアルの 4 章). 見たら実験の画面に戻る
+  const runUrl = page.url()
+  await page.goto(trainUrl)
+  await expect(page.getByRole('columnheader', { name: '学習の評価', exact: true })).toBeVisible(
+    STAGE_SHOWN,
+  )
+  await words.look(page)
+  await page.goto(runUrl)
+  await expect(verdict).toBeVisible(STAGE_SHOWN)
   // バーの次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
   // 判定を見て決めるので「実験の一覧から登録」)
   const red = await verdict.getByRole('heading', { name: RED_VERDICT }).isVisible()
