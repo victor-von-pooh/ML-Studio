@@ -754,16 +754,19 @@ export function OverviewPage({
   onOpen: OverviewOpen
   onLeave: () => void
   /**
-   * 読んだ値を ML-Studio に知らせる (読めていなければ null). 上部のバーの段階の並びが, 段に分けた
-   * 問題の推論の段階を薄く出すかを決めるのに使う (同じ値を 2 度読まないため)
+   * 読んだ値を ML-Studio に知らせる (読めなければ null. 読み直しの間は知らせない). 上部のバーの段階の
+   * 並びが, 進みの目印と薄く出す段階を決めるのに使う (同じ値を 2 度読まないため)
    */
   onView?: (view: Overview | null) => void
 }) {
   const [load, reload] = useOverview(project)
   const loaded = load.status === 'ready' ? load.view : null
+  // 読み直しの間 (loading) は知らせない. ML-Studio が直前の値を保ち, 段階の並びの目印が一瞬消えないように
+  // するため
+  const reading = load.status === 'loading'
   useEffect(() => {
-    onView?.(loaded)
-  }, [loaded, onView])
+    if (!reading) onView?.(loaded)
+  }, [reading, loaded, onView])
   return (
     <div className="h-full overflow-auto bg-bg">
       <main className="mx-auto flex max-w-[1040px] flex-col gap-7 px-6 py-6">

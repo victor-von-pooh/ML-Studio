@@ -556,8 +556,8 @@ export function Shell() {
     [project],
   )
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
-  // 段階の並びの進み (開いている段) も同じ値から出す. 段階の進みの API を別に読まない (同じ進みを
-  // 段階を移るたびと部品が進捗を通知するたびに 2 度読まないため. 3 の節)
+  // 段階の並びの進み (開いている段) も同じ値から出す. 段階の進みの API を別に読まない (段階を移った
+  // ときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため. 3 の節)
   const progress = listed ? stageProgressOf(barView, part) : EMPTY
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
@@ -585,8 +585,8 @@ export function Shell() {
     stepKey !== null &&
     (seenStep?.project !== project || seenStep.key !== stepKey)
   ) {
-    // 前に見た値が段の無い問題の値だったときは合わせない. 段を足した直後に次にすることが段を指すように
-    // なっても, 別の段へ移ったのではないため (段の欄で選び直した段を, 遅れて届いた値で引き戻さない)
+    // 前に見た値が段が 1 つの問題の値だったときは合わせない. 段を足した直後に次にすることが段を指す
+    // ようになっても, 別の段へ移ったのではないため. 段の欄で選び直した段を, 遅れて届いた値で戻さない
     const follow =
       seenStep?.project === project &&
       seenStep.parted &&

@@ -217,7 +217,7 @@ describe('段に分けた問題', () => {
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
     await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'done'))
 
-    // 段を替えると, 部品を作り直して部品の段と段階の並びの段も替わる. 段ごとの進みは問題の値に
+    // 段を替えると, 部品を作り直し, 部品に渡す段も, 段階の並びが出す段も替わる. 段ごとの進みは問題の値に
     // 全てあるので, 段を替えても読み直さない
     const mounts = stage.mounts
     const reads = studio.urls.length
@@ -226,7 +226,7 @@ describe('段に分けた問題', () => {
     expect(stage.mounts).toBe(mounts + 1)
     await waitFor(() => expect(dataLink()).toHaveAttribute('data-state', 'none'))
     expect(studio.urls).toHaveLength(reads)
-    // 段階ごとの進みの API は読まない (問題の値と 2 度読まないため)
+    // 段階ごとの進みの API は読まない (問題の値に同じ進みがあり, 2 度読まないため)
     expect(progress.urls).toEqual([])
 
     // 段が 1 つの問題では段の欄を出さず, 段を渡さない
@@ -2003,7 +2003,7 @@ describe('問題のページ', () => {
       'true',
     )
     // 問題のページを開いている間も, バーの段階の並びで推論の段階を薄く出す. 段階の並びは, 問題の
-    // ページの値の開いている段 (1 段目) の進みを出すので, 古い段階の後ろの学習・評価も薄く出す
+    // ページが読んだ値から開いている段 (1 段目) の進みを出すので, 古い段階の後ろの学習・評価も薄く出す
     const bar = screen.getByRole('navigation', { name: '段階' })
     expect(
       await within(bar).findByRole('link', { name: /^推論 \(済み、古いかもしれない\)$/ }),
@@ -2015,6 +2015,31 @@ describe('問題のページ', () => {
     expect(screen.getByTestId('overview-after-stale-note')).toHaveTextContent(
       '前の段階を作り直すと、この後の段階も古くなることがあります。',
     )
+  })
+
+  it('問題のページを読み直している間も, 段階の並びは直前の値の目印を出したままにする', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    // 実験が読めず「再読み込み」のボタンが出る値
+    studio.reply = { status: 200, body: { ...partedOverview(), experiments: null } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const bar = screen.getByRole('navigation', { name: '段階' })
+    const data = () => within(bar).getByRole('link', { name: /^データの分析/ })
+    await waitFor(() => expect(data()).toHaveAttribute('data-state', 'done'))
+
+    // 読み直しの応答を止めている間も, 目印は消えない
+    let release = () => {}
+    progress.hold['111111111111'] = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const count = studio.urls.length
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }))
+    await waitFor(() => expect(studio.urls.length).toBeGreaterThan(count))
+    expect(screen.getByText('問題を読み込んでいます。')).toBeInTheDocument()
+    expect(data()).toHaveAttribute('data-state', 'done')
+    act(() => release())
+    await waitFor(() => expect(screen.queryByText('問題を読み込んでいます。')).toBeNull())
+    expect(data()).toHaveAttribute('data-state', 'done')
   })
 
   it('直に開くと URL の問題で開き, 一覧に無い問題は「この問題は一覧にありません。」', async () => {
@@ -2417,7 +2442,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(part).toHaveValue('傘が要るか'))
   })
 
-  it('段を足した直後に欄で選んだ段を, 遅れて届いた段のある値で引き戻さない', async () => {
+  it('段を足した直後に欄で選んだ段を, 遅れて届いた段に分けた問題の値で引き戻さない', async () => {
     // 段が 1 つの問題の値を見た後に段を足し, 一覧が先に 2 段を返す. 問題の値は後から届く
     mockProblems(
       [{ id: '111111111111', name: '傘', parts: [] }],
@@ -2444,7 +2469,7 @@ describe('段をまたぐ次にすることのバー', () => {
     fireEvent.change(part, { target: { value: '傘が要るか' } })
     expect(part).toHaveValue('傘が要るか')
 
-    // 1 段目の問題の設定を指す段のある値が後から届いても, 選んだ段のまま
+    // 1 段目の問題の設定を指す, 段に分けた問題の値が後から届いても, 選んだ段のまま
     const parted = {
       ...body,
       part_progress: [
