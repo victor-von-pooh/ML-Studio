@@ -186,19 +186,67 @@ describe('nextStepOf', () => {
     expect(nextStageOf(progress)).toBe('train')
   })
 
-  it('前提が不足で戻る段階があれば戻る段階を採り, その段階の next を出す', () => {
+  it('前提が不足の段階が短い文を持たなければ, 戻る段階を採り, その段階の next を出す', () => {
     const progress = map(['done', 'done', 'blocked', 'blocked', 'blocked'])
-    progress.model = item('blocked', { back: 'data', summary: 'データセットがありません' })
+    progress.model = item('blocked', { back: 'data', summary: '' })
     progress.data = item('done', { next: { label: '書き出す', detail: '', path: null } })
-    // detail が空なら, 足りない物を書いた前提が不足の段階の文に戻す
+    // detail が空なら, 前提が不足の段階の状態から作る文に戻す
     expect(nextStepOf(progress)).toEqual({
       stage: 'data',
       label: '書き出す',
-      detail: 'データセットがありません',
+      detail: 'モデルの作成・選定の段階の前提が足りません。',
       path: null,
       marked: true,
       opens: false,
     })
+  })
+
+  it('前提が不足の段階が短い文を持てば, 戻る段階の next を使わず, その文と戻る段階を開くボタンを出す', () => {
+    const progress = map(['done', 'done', 'blocked', 'blocked', 'blocked'])
+    progress.model = item('blocked', { back: 'data', summary: 'データセットがありません' })
+    progress.data = item('done', { next: { label: '書き出す', detail: '別の事柄', path: '/x' } })
+    expect(nextStepOf(progress)).toEqual({
+      stage: 'data',
+      label: 'データの分析を開く',
+      detail: 'データセットがありません',
+      path: null,
+      marked: true,
+      opens: true,
+    })
+  })
+
+  it('前提が不足の段階の短い文が空白だけなら, 状態から作る文を出す', () => {
+    const progress = map(['done', 'done', 'blocked', 'blocked', 'blocked'])
+    progress.model = item('blocked', { back: 'data', summary: '  ' })
+    expect(nextStepOf(progress)).toMatchObject({
+      stage: 'data',
+      label: 'データの分析を開く',
+      detail: 'モデルの作成・選定の段階の前提が足りません。',
+    })
+  })
+
+  it('1 段目だけ学習して判定が赤でも, 推論の理由の文と学習・評価を開くボタンを出す', () => {
+    // 学習・評価の段階の next は赤の直し方で, 推論の段階の理由とは別の事柄
+    const progress = map(['done', 'done', 'done', 'done', 'blocked'])
+    progress.train = item('done', {
+      next: {
+        label: '直し方を見る',
+        detail: '最新の学習が比べる相手を明らかに下回りました。',
+        path: '/projects/1/runs/a',
+      },
+    })
+    progress.infer = item('blocked', {
+      back: 'train',
+      summary: '「傘」の段の学習がまだ済んでいません。',
+    })
+    const step = nextStepOf(progress)
+    expect(step).toMatchObject({
+      stage: 'train',
+      label: '学習・評価を開く',
+      detail: '「傘」の段の学習がまだ済んでいません。',
+      path: null,
+    })
+    expect(step?.stage).not.toBe('infer')
   })
 
   it('戻る段階が next を持たなければ戻る段階を開き, 理由は前提が不足の段階の文', () => {
