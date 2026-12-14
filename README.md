@@ -1,4 +1,9 @@
-# ML-Studio
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-studio-dark.svg">
+    <img src="docs/brand/logo-studio.svg" alt="ML-Studio" width="360">
+  </picture>
+</h1>
 
 機械学習全般を GUI で完結させるための統合アプリ. 5 つの段階 (問題の設定, データの分析, モデルの作成・選定, 学習・評価, 推論) のアプリを, 1 つのコマンドで起動して 1 つのポートで開く. 段階の間は, 上部のバーにある段階の並びで行き来する. 問題の設定の段階は [ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder), データの分析の段階は [ML-Fathom](https://github.com/victor-von-pooh/ML-Fathom), モデルの作成・選定の段階は [ML-CreateArchitecture](https://github.com/victor-von-pooh/ML-CreateArchitecture), 学習・評価の段階は [ML-Dashboard](https://github.com/victor-von-pooh/ML-Dashboard), 推論の段階は [ML-Provide](https://github.com/victor-von-pooh/ML-Provide) が担当する.
 
