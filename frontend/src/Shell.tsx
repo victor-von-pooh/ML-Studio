@@ -50,6 +50,7 @@ import { isPlainClick, plainClick } from './lib/click'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { useTheme } from './lib/theme'
+import studioLogo from '../../docs/brand/logo-studio-dark.svg'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
@@ -146,6 +147,13 @@ class StageBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+/**
+ * 段に分けた問題での, 問題の欄と段の欄の名前 (「問題」と「段」). 1280px 以上 1536px より狭い画面では読み上げだけに
+ * して, 空いた幅を問題の欄に回す. バーを 1 行に収めるこの幅では, 左のロゴと段の欄に幅を取られて問題の名前が
+ * 4 文字ほどしか読めないため. 欄の中身 (問題の名前と「1 段目」) で何の欄かは分かり, 名前はホバーでも読める
+ */
+const PARTED_LABEL = 'xl:max-[1536px]:sr-only'
+
 /** 問題の欄 (問題の設定の段階の一覧から選ぶ. 画面の語は「問題」, コードの名前は project) */
 function ProjectSelect({
   items,
@@ -182,7 +190,7 @@ function ProjectSelect({
     >
       <label
         htmlFor="studio-project"
-        className={`shrink-0 text-sm ${labelHidden ? 'max-sm:sr-only' : ''} ${BAR.muted}`}
+        className={`shrink-0 text-sm ${labelHidden ? 'max-sm:sr-only' : ''} ${parted ? PARTED_LABEL : ''} ${BAR.muted}`}
       >
         問題
       </label>
@@ -233,7 +241,7 @@ function PartSelect({
     // 「」」まで読めるよう, 欄を詰めずに中身の幅にする (上限 max-w-60 を超える長い名前は title で全体を読む).
     // 入りきらない分は問題の欄が詰める
     <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 sm:shrink-0">
-      <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
+      <label htmlFor="studio-part" className={`shrink-0 text-sm ${PARTED_LABEL} ${BAR.muted}`}>
         段
       </label>
       <select
@@ -915,12 +923,22 @@ export function Shell() {
           onClick={(event) => plainClick(event, () => goHome())}
           aria-current={location.home ? 'page' : undefined}
           title="ホーム (問題の一覧)"
-          className={`flex shrink-0 items-center gap-1.5 rounded-md px-1 text-lg font-bold hover:underline max-sm:gap-1 max-sm:px-0.5 max-sm:text-base ${BAR.focus}`}
+          className={`flex shrink-0 items-center gap-1.5 rounded-md px-1 max-sm:gap-1 max-sm:px-0.5 ${BAR.hover} ${BAR.focus}`}
         >
-          {/* 家の絵で, ここを押すとホームに戻れると分かるようにする (名前は「ML-Studio」のまま読む).
-              スマホの幅では絵だけにして, 1 行目に問題の欄の幅を残す */}
+          {/* 家の絵で, ここを押すとホームに戻れると分かるようにする.
+              スマホの幅では家の絵だけにして, 1 行目に問題の欄の幅を残す */}
           <House size={18} aria-hidden className="shrink-0 max-sm:size-5" />
-          <span className="max-sm:sr-only">ML-Studio</span>
+          {/* 名前はロゴの絵で出す (docs/DESIGN.md の 13 の節. バーは暗い地なので暗い背景用).
+              高さはバーの行より 8px 高い 40px にし, 上下の余白に 4px ずつはみ出して, バーの高さを変えない.
+              読み上げの名前は「ML-Studio」の文字で持つ */}
+          <img
+            src={studioLogo}
+            alt=""
+            width={107}
+            height={40}
+            className="-my-1 h-10 w-auto shrink-0 max-sm:hidden"
+          />
+          <span className="sr-only">ML-Studio</span>
         </a>
         <ProjectSelect
           items={projects.items}
