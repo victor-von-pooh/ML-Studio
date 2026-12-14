@@ -5,15 +5,6 @@
 
 ## 優先度 高
 
-### ML-Fathom のデータの画面の 3 つの欄を取り込む
-- 何を: ML-Fathom の main (データの画面を 3 つの欄に分けた後) を取り込み, 次の e2e とチュートリアルを合わせる. ML-Fathom の submodule は, 3 つの欄に分ける前の 8cd2989 のままにしている. 「前処理と書き出し」のタブは無くなり, 中身は「調整する」の欄 (Fold) に移った
-    - タブの aria-selected を見る所 (journey.spec.ts, journey-forecast.spec.ts, journey-image.spec.ts, journey-uplift.spec.ts) と, タブを押す所 (studio.spec.ts) を, 「調整する」のボタンの aria-expanded を見る形にする. ボタンの名前は頭だけで合わせる (`/^調整する/`. Chrome では「調整する 、 既定のまま」と読まれるため)
-    - docs/TUTORIAL.md の「「前処理と書き出し」のタブで開く」を今の画面に合わせる
-    - 「レシピの手順」の list と, english-baseline の member_id と plan が, たたんだ欄の中でも見つかるかを確かめる
-- なぜ: ML-Studio に取り込むと, 今の e2e とチュートリアルが無くなったタブを探して落ちるため
-- 終わりの条件: ML-Fathom の main を取り込んだ ML-Studio で, e2e が全て通り, チュートリアルの手順の名前が画面にあることを e2e が確かめる
-- つながり: ML-Fathom の docs/DESIGN.md の「3 つの欄」の節
-
 ### リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる
 - 何を: docs/DESIGN.md の「名前の置き場所」の決まりに合わない名前の写しが, 18 組残っている. 次の順に, 名前を値の持ち主の 1 か所に置き, 他のリポジトリと画面は受け取って出すようにする. 持ち主がまだ決まっていない名前は, 先に DESIGN の表に持ち主を足す
     1. 呼び方が食い違っているもの

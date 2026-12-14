@@ -14,6 +14,7 @@ import {
   openLaunchDetails,
   openSample,
   openStudio,
+  expectRecipeOpened,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -54,17 +55,9 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
-  // 前処理と書き出しのタブが開く
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
+  // データの画面が「調整する」の欄 (前処理の手順) を開いて出る
+  await expectRecipeOpened(page)
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await expect(exportDataset).toBeVisible()
   const arrayHint = page.getByText('中身を配列にする手順がありません', { exact: true })
   await expect(arrayHint).toBeVisible()
   await page.getByRole('button', { name: '分析から作る', exact: true }).click()

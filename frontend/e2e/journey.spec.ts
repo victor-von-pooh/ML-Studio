@@ -18,6 +18,8 @@ import {
   openProblemStage,
   confirmText,
   unfoldQuestions,
+  expectRecipeOpened,
+  openFold,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { checkEnglish } from './english.ts'
@@ -234,16 +236,11 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: ML-Studio で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
-  // データの画面の前処理と書き出しのタブが開く. 記録した場所へデータセットを書き出す
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
+  // データの画面が「調整する」の欄 (前処理の手順) を開いて出る. 記録した場所へデータセットを書き出す
+  await expectRecipeOpened(page)
   const sourceUrl = page.url()
   // データの名前 (読み込みの間は見出しが識別子で, データの一覧を読み直す前は開けないと出るので,
-  // データの画面のタブが出てから読む)
-  const recipeTab = page.getByRole('tab', { name: '前処理と書き出し' })
-  await expect(recipeTab).toBeVisible({ timeout: 20_000 })
-  await expect(recipeTab).toHaveAttribute('aria-selected', 'true')
+  // データの画面の書き出しの欄が出てから読む)
   const sourceHeading = page.getByRole('heading', { level: 1 })
   await expect(sourceHeading).not.toHaveText(new URL(sourceUrl).pathname.split('/').pop()!)
   const sourceName = await sourceHeading.innerText()
@@ -255,12 +252,13 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 雛形の手順は ID の列の削除だけで, 列の型から作る手順でも同じ列を削除するので, 開いたときに押さず
   // (置き換えの確認ダイアログも出さず) に, ID の列を削除し, 種類の列を one_hot にして標準化する手順を
   // 作って保存する. 手順と学習に使う列 (数の 3 列と plan の 3 つの値) が出て, 数値でない列の案内が
-  // 消えたことを確かめる
+  // 消えたことを確かめる. レシピの手順の一覧と学習に使う列は「詳しく見る」の欄にあるので, 欄を開く
   const encodeHint = page.getByText('plan は数値ではありません', { exact: false })
   await expect(
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('手順 (3)', { exact: true })).toBeVisible()
+  await openFold(page, /^詳しく見る/)
   // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
   await expect(
     page
@@ -269,10 +267,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   ).toHaveAttribute('title', 'one_hot')
   await expect(page.getByText('学習に使う列: 6')).toBeVisible()
   await expect(encodeHint).toHaveCount(0)
-  await checkScreen(page, words, '表の通し: データの分析の前処理と書き出しのタブ', [
-    name,
-    sourceName,
-  ])
+  await checkScreen(page, words, '表の通し: データの分析のデータの画面', [name, sourceName])
 
   // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く.
@@ -288,7 +283,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
   // ML-Studio のバーの次にすること (R13) は, このデータの書き出しを指す. ボタンを押すと,
-  // このデータの前処理と書き出しのタブが開く
+  // このデータの画面が「調整する」の欄を開いて出る
   await page
     .getByRole('region', { name: '次にすること', exact: true })
     .getByRole('link', { name: '学習のプロジェクトへ書き出す', exact: true })
@@ -296,12 +291,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(page).toHaveURL(
     new RegExp(`${new URL(sourceUrl).pathname}\\?(.*&)?tab=recipe(&.*)?$`),
   )
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
-  await expect(exportDataset).toBeVisible({ timeout: 20_000 })
+  await expectRecipeOpened(page)
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
     .click()
@@ -802,13 +792,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
 
   // 中身が同じデータセットを書き出し直しても, 作り直しても同じ物ができるので, データの分析の段階と,
   // それから作ったモデルの定義と実験は「済み」のまま
-  // 開いたときの URL は前処理と書き出しのタブを指すので, タブを押さずに書き出し直す
+  // 開いたときの URL は前処理を指すので, 欄を押さずに書き出し直す
   await page.goto(sourceUrl)
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
+  await expectRecipeOpened(page)
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   // 書き出し直すときの上書きの確認は, ブラウザの確認でなく画面のダイアログで聞く
   const overwriteDataset = async () => {
@@ -827,7 +813,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 中身が変わるデータセットを書き出し直すと, それで学習した実験が古いと出る (R15). 前処理の手順から
   // 標準化を外す. 手順を保存すると, 書き出したデータセットが今の手順と合わないので, データの分析の段階が
   // 古いと出る. 書き出すとデータの分析の段階は「済み」に戻り, 学習・評価の段階が古いと出る. 学習に使う列の
-  // 数は 6 のままで入力と出力に関わる値が変わらないので, モデルの作成・選定の段階は「済み」のまま (R13)
+  // 数は 6 のままで入力と出力に関わる値が変わらないので, モデルの作成・選定の段階は「済み」のまま (R13).
+  // 開き直した画面では「詳しく見る」の欄がたたまれているので, レシピの手順の一覧を見るために開く
+  await openFold(page, /^詳しく見る/)
   const steps = page.getByRole('list', { name: 'レシピの手順' })
   await expect(steps.getByText('標準化', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '手順 3 を消す', exact: true }).click()

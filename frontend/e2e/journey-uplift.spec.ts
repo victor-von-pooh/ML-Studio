@@ -16,6 +16,8 @@ import {
   openResultDetails,
   openSample,
   openStudio,
+  expectRecipeOpened,
+  openFold,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -67,17 +69,9 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
-  // 前処理と書き出しのタブが開く
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
+  // データの画面が「調整する」の欄 (前処理の手順) を開いて出る
+  await expectRecipeOpened(page)
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await expect(exportDataset).toBeVisible()
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
   // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
@@ -97,11 +91,13 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   // region は数でないので, ML-Studio で開くと, 開いた直後の雛形の手順を, 学習できる形にする手順に自動で
   // 置き換えて保存する (雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
   // 置き換えた手順は配った後に決まる列 used も落とすので, used が学習に使う列から消える.
-  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ
+  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ.
+  // レシピの手順の一覧と学習に使う列は「詳しく見る」の欄にあるので, 欄を開いて見る
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
+  await openFold(page, /^詳しく見る/)
   // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
   await expect(
     page

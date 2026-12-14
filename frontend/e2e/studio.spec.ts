@@ -17,6 +17,7 @@ import {
   confirmText,
   escapeRegExp,
   unfoldQuestions,
+  openFold,
 } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
@@ -1206,7 +1207,7 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
 
 // 段階の中の見えない要素 (sr-only の欄の名前) がスクロールの枠を抜けて, ページ全体のスクロールと
 // 下の空白を作らない
-test('データの分析の前処理と書き出しの画面でページ全体がスクロールしない', async ({ page }) => {
+test('データの分析の調整する欄を開いてもページ全体がスクロールしない', async ({ page }) => {
   await openProblemStage(page)
   await page.getByLabel(/^問題の名前/).fill('余白の確かめ')
   await page.getByRole('button', { name: '作る', exact: true }).click()
@@ -1227,7 +1228,9 @@ test('データの分析の前処理と書き出しの画面でページ全体�
   )
   await page.getByLabel(/^全てのデータを出す/).check()
   await page.getByRole('link', { name: '顧客の解約 (表)', exact: true }).click()
-  await page.getByRole('tab', { name: /^前処理と書き出し/ }).click()
+  // 前処理の手順 (足す手順の欄) は「調整する」の欄にたたんであるので, 開く. 移る前のデータの一覧には
+  // たたむ欄が無いので, 前の画面の欄を見ることは無い
+  await openFold(page, /^調整する/)
   const main = page.locator('main#main')
   // 中身が画面より長い (スクロールする) ことを先に確かめる
   await expect(page.getByText('足す手順').first()).toBeAttached()

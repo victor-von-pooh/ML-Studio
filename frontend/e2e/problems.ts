@@ -321,16 +321,43 @@ export async function exportAndGo(page: Page, name: string, stage: string): Prom
 }
 
 /**
+ * たたんだ欄 (共通の部品 Fold) を, 見出しの行のボタンで開く. 開いていればそのままにする.
+ * ボタンの名前は頭だけで合わせる (Chrome では「調整する 、 既定のまま」と読まれるため).
+ * 段階を移った直後には, 移る前の画面の欄を見ないよう, 先に移った先の画面の要素を待ってから使う
+ *
+ * @param title - 欄の見出し (/^調整する/ など)
+ */
+export async function openFold(page: Page, title: RegExp, timeout = 20_000): Promise<void> {
+  const fold = page.getByRole('button', { name: title })
+  await expect(fold).toBeVisible({ timeout })
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+}
+
+/**
  * 学習・評価の段階の学習を起動する画面で, エポック数などの欄を入れた「調整する」の欄を開く
  * (ML-Dashboard は既定のままでも進める欄をたたんで出す. 開いていればそのまま)
  */
 export async function openLaunchDetails(page: Page): Promise<void> {
-  // 学習の設定は「調整する」の欄 (Fold) にたたんである. ボタンの名前は頭だけで合わせる
-  // (Chrome では「調整する 、 既定のまま」と読まれるため)
-  const fold = page.getByRole('button', { name: /^調整する/ })
-  await expect(fold).toBeVisible({ timeout: 30_000 })
-  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
-  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await openFold(page, /^調整する/, 30_000)
+}
+
+/**
+ * データの分析の段階のデータの画面が, 前処理を指す URL (`?tab=recipe`) で開き, ② 調整する欄が
+ * 開いていることを確かめる (ML-Fathom は前処理の手順などを ② に置き, URL が指す欄を開いて出す).
+ * 先に ① の書き出しの欄を待つ. 移る前の段階の画面にも「調整する」の欄があるため
+ */
+export async function expectRecipeOpened(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  await expect(page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(page.getByRole('button', { name: /^調整する/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
 }
 
 /**
