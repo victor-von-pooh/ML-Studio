@@ -978,6 +978,65 @@ test('場所を選んで書き出すと, ダイアログの中のボタンで次
   expect(errors).toEqual([])
 })
 
+// 次にすることのバーのエミル (docs/DESIGN.md 14 の節): 中身が替わった時とバーを出した時だけ首を 3 回伸ばし,
+// ボタンのまわりを光らせる. 同じ行き先のまま段階を移っても動かさない. 動きを減らす設定では止まった絵だけにする
+test('次にすることが替わるとエミルが首を伸ばしてボタンを光らせ, 動きを減らす設定では止まる', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const projectDir = `${process.cwd()}/e2e/.work/home/emil-${testInfo.repeatEachIndex}-${testInfo.retry}`
+
+  await openStudio(page)
+  await openSample(page, '解約の引き止め', 'churn.csv')
+  await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/)
+  await expect(page.getByRole('button', { name: '書き出して次の段階へ' })).toBeEnabled({
+    timeout: 20_000,
+  })
+  const bar = page.getByRole('region', { name: '次にすること' })
+  const emil = bar.getByTestId('emil')
+  const go = bar.getByRole('link')
+  /** ボタンに掛かっている動き (光らせる動き) の数 */
+  const glowing = () => go.evaluate((element) => element.getAnimations().length)
+  await expect(bar.getByRole('link', { name: '書き出す', exact: true })).toBeVisible()
+  await expect(emil).toHaveAttribute('data-pose', 'point')
+  // 絵は飾りなので読み上げから外す
+  await expect(emil).toHaveAttribute('alt', '')
+  const play = (await emil.getAttribute('data-play'))!
+
+  // 同じ行き先のまま段階を移っても, 絵を置き直さない
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: /^データの分析/ })
+    .click()
+  await expect(page).toHaveURL(/\/data(\?.*)?$/)
+  await expect(emil).toHaveAttribute('data-play', play)
+  await bar.getByRole('link', { name: '書き出す', exact: true }).click()
+
+  // 書き出すと次にすることがデータの分析の段階に替わり, 首を伸ばし直してボタンを光らせる
+  const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+  await expect(exporting).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '場所を選んで書き出す' }).click()
+  await exporting.getByLabel('書き出すフォルダ (無ければ作る)').fill(projectDir)
+  await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
+  await expect(exporting.getByRole('status')).toContainText('書き出しました')
+  await expect(emil).not.toHaveAttribute('data-play', play, STAGE_SHOWN)
+  await expect(emil).toHaveAttribute('data-pose', 'point')
+  await expect.poll(glowing).toBeGreaterThan(0)
+  await page.keyboard.press('Escape')
+  await expect(exporting).toBeHidden()
+
+  // 動きを減らす設定では, 止まった絵にしてボタンを光らせない (開き直しても同じ)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(emil).toHaveAttribute('data-pose', 'point-still')
+  await expect.poll(glowing).toBe(0)
+  await page.reload()
+  await expect(emil).toHaveAttribute('data-pose', 'point-still', STAGE_SHOWN)
+  expect(await glowing()).toBe(0)
+  expect(errors).toEqual([])
+})
+
 // 選んだ問題を URL に持つ (R17): 段階の中を移った URL の再読み込みと別のタブ, 2 つのタブの
 // 別の問題, 戻ると進む, 一覧に無い問題の URL, 古い URL からの移り
 test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻ると進むで同じ問題になる', async ({

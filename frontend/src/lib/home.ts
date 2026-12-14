@@ -16,6 +16,10 @@ export interface HomeStep {
   text: string
 }
 
+/** 読めない段階があって次にすることを選べないときの文 (ホームと問題のページで同じ文にする) */
+export const NO_STEP =
+  '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。'
+
 /**
  * 一覧の 1 行に出す次にすること
  *
@@ -29,11 +33,7 @@ export interface HomeStep {
  */
 export function homeStepOf(view: Overview): HomeStep {
   const step = overviewStepOf(view, null)
-  if (step === null)
-    return {
-      part: null,
-      text: '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
-    }
+  if (step === null) return { part: null, text: NO_STEP }
   if (step.stage === null) return { part: null, text: step.detail }
   const label = labelOf(step.stage)
   const text = !step.opens
