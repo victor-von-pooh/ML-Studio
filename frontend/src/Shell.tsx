@@ -1,4 +1,13 @@
-import { BookOpen, ClipboardList, LoaderCircle, Moon, Sun, TriangleAlert } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronRight,
+  ClipboardList,
+  House,
+  LoaderCircle,
+  Moon,
+  Sun,
+  TriangleAlert,
+} from 'lucide-react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from 'react'
@@ -17,12 +26,15 @@ import {
   overviewStepOf,
   partNameOf,
   partTitleOf,
+  RESULT_MARK_LABELS,
+  resultMarkOf,
   stageProgressOf,
   stepButtonName,
   stepPartOf,
   useOverviewView,
   type Overview,
   type OverviewStep,
+  type ResultMark,
 } from './lib/overview'
 import {
   AFTER_STALE_LABEL,
@@ -41,7 +53,7 @@ import { useTheme } from './lib/theme'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
-import { StageDot } from './StageDot'
+import { StageCircle } from './StageDot'
 import {
   HOME_PATH,
   STAGES,
@@ -271,6 +283,7 @@ function StageNav({
   progress,
   next,
   afterStale,
+  result,
   onGo,
 }: {
   stage: StageKey | null
@@ -281,6 +294,8 @@ function StageNav({
   next: StageKey | null
   /** 古い段階より後ろの済みの段階か (薄く出し, 古いかもしれないと添える) */
   afterStale: (key: StageKey) => boolean
+  /** 推論の丸に重ねる最新の推論の結果の印 (良いときと結果が無いときは null) */
+  result: ResultMark | null
   onGo: (stage: StageKey) => void
 }) {
   // 新しいタブで開くなどの操作はブラウザに任せ, 普通に押したときだけ ML-Studio が移る
@@ -295,8 +310,8 @@ function StageNav({
       {/* 狭い画面ではバーの 2 行目で折り返して, 5 つの段階を全て見せる. スマホの幅では短い名前で 1 行に
           収め, 入りきらないときだけ横にスクロールする. 広い画面では 1 行に並べ, 入りきらない分は問題と段の
           欄を詰める */}
-      <ol className="relative flex flex-wrap items-center gap-1.5 text-[13px] max-sm:w-full max-sm:flex-nowrap max-sm:gap-0.5 max-sm:overflow-x-auto xl:flex-nowrap xl:gap-1">
-        {STAGES.map((item) => {
+      <ol className="relative flex flex-wrap items-center gap-1.5 text-[13px] max-sm:w-full max-sm:flex-nowrap max-sm:gap-0.5 max-sm:overflow-x-auto xl:flex-nowrap xl:gap-0.5 min-[1536px]:gap-1">
+        {STAGES.map((item, index) => {
           const mark = progress[item.key]
           const isNext = item.key === next
           const isCurrent = item.key === stage
@@ -307,11 +322,21 @@ function StageNav({
           // 古い段階より後ろの済みの段階は, 古いと言い切らずに薄く出す (読み上げでは状態の文字の後に足す)
           const dimDone = afterStale(item.key)
           // 点は色だけに頼らず, 状態の文字を読み上げ用にリンクの名前に含める (次にする段階は文字も足す)
-          const markText = shown
-            ? STATE_LABELS[shown] +
-              (dimDone ? `、${AFTER_STALE_LABEL}` : '') +
-              (isNext ? '、次にする段階' : '')
-            : null
+          // 推論の段階には最新の推論の結果の良し悪しも足す (丸の点は色と記号なので, 文字でも伝える)
+          const resultMark = item.key === 'infer' ? result : null
+          const resultText = resultMark === null ? null : RESULT_MARK_LABELS[resultMark]
+          const markText =
+            [
+              shown ? STATE_LABELS[shown] : null,
+              shown && dimDone ? AFTER_STALE_LABEL : null,
+              shown && isNext ? '次にする段階' : null,
+              resultText,
+            ]
+              .filter((text) => text !== null)
+              .join('、') || null
+          const hint = [dimDone ? summary + AFTER_STALE_NOTE : summary, resultText ?? '']
+            .filter((text) => text !== '')
+            .join('\n')
           const described = [
             summary ? `stage-summary-${item.key}` : null,
             dimDone ? 'stage-after-stale-note' : null,
@@ -320,7 +345,15 @@ function StageNav({
           const tone = dimDone ? BAR.dimDone : dim ? BAR.dim : BAR.muted
           const color = isCurrent ? BAR.active : `${tone} ${BAR.hover}`
           return (
-            <li key={item.key} className="flex shrink-0">
+            <li key={item.key} className="flex shrink-0 items-center">
+              {/* 段階の間の矢印 (順に進むものと読めるようにするため. 読み上げは番号付きの並びで順を伝える) */}
+              {index > 0 && (
+                <ChevronRight
+                  size={12}
+                  aria-hidden
+                  className={`shrink-0 max-sm:hidden min-[1536px]:mr-0.5 min-[1536px]:size-3.5 ${BAR.dim}`}
+                />
+              )}
               <a
                 href={stageUrl(item.key, project, part)}
                 onClick={click(item.key)}
@@ -328,14 +361,22 @@ function StageNav({
                 aria-describedby={described.length > 0 ? described.join(' ') : undefined}
                 // 状態の理由は常には出さず, ホバーで見せる (読み上げでは説明として読む).
                 // 薄く出す済みの段階は, 理由の後ろに古いかもしれないことも足す
-                title={(dimDone ? summary + AFTER_STALE_NOTE : summary) || undefined}
+                // 推論の段階は最新の結果の良し悪しも足す
+                title={hint || undefined}
                 data-state={mark?.state}
                 data-waiting={waiting ? 'true' : undefined}
                 data-after-stale={dimDone ? 'true' : undefined}
                 data-next={isNext ? 'true' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 max-sm:gap-1 max-sm:px-2 max-sm:focus-visible:outline-offset-[-2px] xl:px-2 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
+                data-result={resultMark ?? undefined}
+                className={`flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 max-sm:gap-1 max-sm:pr-1.5 max-sm:pl-0.5 max-sm:focus-visible:outline-offset-[-2px] xl:pr-1 xl:pl-0.5 min-[1536px]:pr-2 min-[1536px]:pl-1 ${color} ${BAR.focus} ${isNext ? 'ring-1 ring-[#54aeff] ring-inset' : ''} ${mark?.state === 'skip' ? 'italic' : ''}`}
               >
-                <StageDot stage={item.key} state={shown ?? 'none'} dim={dimDone} />
+                <StageCircle
+                  stage={item.key}
+                  state={shown ?? 'none'}
+                  order={index + 1}
+                  dim={dimDone}
+                  result={resultMark}
+                />
                 {/* スマホの幅では短い名前を見せる (読み上げの名前は元の名前のまま) */}
                 <span className="max-sm:sr-only">{item.label}</span>
                 <span aria-hidden className="whitespace-nowrap sm:hidden">
@@ -377,7 +418,7 @@ function StageNav({
           data-testid="stage-after-stale-note"
           className={`flex w-0 min-w-full basis-full items-center gap-1.5 px-1 text-[12px] max-sm:text-[11px] max-sm:leading-4 ${BAR.muted}`}
         >
-          <StageDot stage="model" state="done" dim testId="stage-after-stale-legend" />
+          <StageCircle stage="model" state="done" order={3} dim testId="stage-after-stale-legend" />
           <span>{AFTER_STALE_NOTE}</span>
         </p>
       )}
@@ -390,7 +431,58 @@ function StageNav({
 }
 
 /**
- * 次にすることのバー (上部のバーの下に 1 つだけ出す. 何をするか (題) の行, 理由 (本文) の行, そこへ行く緑のボタン).
+ * 次にすることのバーの題 (1 行目. docs/DESIGN.md 3 の節の「題の形」). 段に分けた問題では段の呼び名を頭に
+ * 付け, 開いている段と別の段なら「<段>に替えて、」と書く (段の欄と違う段の話だと, 頭で分かるようにするため)
+ */
+function NextStepTitle({
+  step,
+  here,
+  inStage,
+  partName,
+  samePart,
+}: {
+  step: OverviewStep
+  /** 行き先の画面にいるか */
+  here: boolean
+  /** 行き先の段階 (開いている段の) にいて, 行き先の画面にはいないか */
+  inStage: boolean
+  /** 行き先の段の呼び名 (段の無い行き先は null) */
+  partName: string | null
+  /** 行き先の段が開いている段か */
+  samePart: boolean
+}) {
+  const target = step.stage
+  // 全ての段階が済んだときは, 本文を題にする
+  if (target === null) return <>{step.detail}</>
+  if (here) {
+    // 既定の「<段階の名前>を開く」は, その段階にいれば開く必要が無いので言い換える
+    if (!step.opens) return <>この画面で、{step.label}</>
+    return step.running ? (
+      <>この画面で、{labelOf(target)}の進みを見る</>
+    ) : (
+      <>この画面で、{labelOf(target)}を進める</>
+    )
+  }
+  // 既定の「<段階の名前>を開く」は段階の名前を含むので, 「の段階で、」を挟まない. 段の無い行き先で,
+  // 今いる段階の中の別の画面なら「この段階で、」にする (段の名前を付けるときは段階の名前で書く)
+  const action = step.opens
+    ? step.label
+    : inStage && partName === null
+      ? `この段階で、${step.label}`
+      : `${labelOf(target)}の段階で、${step.label}`
+  if (partName === null) return <>{action}</>
+  return (
+    <>
+      <span data-testid="next-step-part">{partName}</span>
+      {samePart ? 'の' : 'に替えて、'}
+      {action}
+    </>
+  )
+}
+
+/**
+ * 次にすることのバー (上部のバーの下に 1 つだけ出す). 1 行目に何をするか (題), 2 行目に理由 (本文),
+ * 3 行目にそこへ行く緑のボタンを出す. 行き先にいるときは 3 行目を「この画面です ↓」にする.
  * 段に分けた問題では, 段をまたいで選んだ次にすること (12 の節) を出し, ボタンで段も替える
  */
 function NextStepBar({
@@ -429,84 +521,73 @@ function NextStepBar({
     if (target === null) return
     plainClick(event, () => onGo(target, path, shownPart))
   }
-  // スマホの幅では題 (題が無ければ本文) を 1 行に切り詰め, 本文は「詳しく」で開く (上の帯を低く保つため).
-  // 640px 以上ではいつも全て出す
+  // スマホの幅では題を 1 行に切り詰め, 本文は「詳しく」で開く (上の帯を低く保つため).
+  // 640px 以上ではいつも全て出す. 全ての段階が済んだときは本文を題にするので, 本文の行と開閉を出さない
   const [open, setOpen] = useState(false)
-  const shownHere = target !== null && here && !step.opens
-  const shownThere = target !== null && (target !== stage || !samePart) && !step.opens
-  const titled = shownHere || shownThere
-  const clamp = open ? '' : 'max-sm:line-clamp-1'
+  const done = target === null
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
-      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 max-sm:gap-y-1 max-sm:py-2 sm:px-6">
-        <span id="next-step-name" className={`shrink-0 text-[13px] font-bold ${BAR.nextLabel}`}>
-          次にすること
-        </span>
-        {/* スマホの幅では段の名前を「次にすること」の横に出す (読み上げは下の段落で読む) */}
-        {shownPart !== null && (
-          <span aria-hidden className="min-w-0 truncate text-[13px] text-ink-2 sm:hidden">
-            {shownName}
+      <div className="mx-auto flex max-w-[1280px] gap-x-5 px-4 py-3 max-sm:flex-col max-sm:gap-y-1 max-sm:py-2 sm:px-6">
+        <div className="flex shrink-0 items-start justify-between sm:pt-1">
+          <span id="next-step-name" className={`text-[13px] font-bold ${BAR.nextLabel}`}>
+            次にすること
           </span>
-        )}
-        {/* 開いていない間も本文は読み上げでは読むので, ボタンは見た目の開閉だけを伝える */}
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          aria-controls="next-step-detail"
-          data-testid="next-step-more"
-          className={`ml-auto shrink-0 rounded-md px-1.5 text-[13px] underline sm:hidden ${BAR.nextLabel} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
-        >
-          {open ? '閉じる' : '詳しく'}
-        </button>
-        <div className="min-w-0 flex-[1_1_320px]">
-          {/* 段の段階なら, 段の名前を文の上に小さく出す (問題のページと同じ. 推論の段階は段を持たない) */}
-          {shownPart !== null && (
-            <p data-testid="next-step-part" className="text-[13px] text-ink-2 max-sm:sr-only">
-              {shownName}
-            </p>
-          )}
-          {/* 何をするか (題) は太字で 1 行目に, なぜするか (本文) は次の行に分けて出す
-            (同じ行に並べると, 題の終わりと本文の頭が 1 文につながって読めるため) */}
-          {/* 行き先にいてボタンを出さないときも, 段階が返した何をするかを文字で残す
-            (ML-Studio の既定の「<段階の名前>を開く」は, その段階にいれば要らないので出さない) */}
-          {shownHere && (
-            <p
-              data-testid="next-step-here"
-              className={`text-base font-bold max-sm:text-sm ${clamp}`}
+          {/* 開いていない間も本文は読み上げでは読むので, ボタンは見た目の開閉だけを伝える */}
+          {!done && (
+            <button
+              type="button"
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              aria-controls="next-step-detail"
+              data-testid="next-step-more"
+              className={`shrink-0 rounded-md px-1.5 text-[13px] underline sm:hidden ${BAR.nextLabel} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
             >
-              この画面で、{step.label}
-            </p>
+              {open ? '閉じる' : '詳しく'}
+            </button>
           )}
-          {/* 別の段階の next は行き先の画面の操作を書くので, どの段階でするかを前に出す
-            (今の画面の操作と取り違えないため. 既定の「<段階の名前>を開く」は段階の名前を含むので出さない).
-            別の段の同じ段階も, 行き先の画面の操作なので同じに出す */}
-          {shownThere && (
-            <p
-              data-testid="next-step-there"
-              className={`text-base font-bold max-sm:text-sm ${clamp}`}
-            >
-              {labelOf(target)}の段階で、{step.label}
-            </p>
-          )}
-          <p
-            id="next-step-detail"
-            data-testid="next-step-detail"
-            className={`text-base font-medium max-sm:text-sm ${open ? '' : titled ? 'max-sm:sr-only' : 'max-sm:line-clamp-1'}`}
-          >
-            {step.detail}
-          </p>
         </div>
-        {target !== null && !here && (
-          <a
-            href={stagePathUrl(target, path, project, shownPart ?? part)}
-            onClick={click}
-            aria-label={stepButtonName(step, parts)}
-            className={`shrink-0 rounded-md border px-4 py-2 text-[15px] font-bold hover:brightness-110 max-sm:px-3 max-sm:py-1.5 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 max-sm:gap-0.5">
+          {/* 1 行目: 何をするか (題). 2 行目: なぜするか (本文). 行を分ける (同じ行に並べると, 題の終わりと
+              本文の頭が 1 文につながって読めるため) */}
+          <p
+            data-testid="next-step-title"
+            className={`text-base font-bold max-sm:text-sm ${open ? '' : 'max-sm:line-clamp-1'}`}
           >
-            {step.label}
-          </a>
-        )}
+            <NextStepTitle
+              step={step}
+              here={here}
+              inStage={!here && samePart && target === stage}
+              partName={shownName}
+              samePart={samePart}
+            />
+          </p>
+          {!done && (
+            <p
+              id="next-step-detail"
+              data-testid="next-step-detail"
+              className={`text-[15px] text-ink-2 max-sm:text-sm ${open ? '' : 'max-sm:sr-only'}`}
+            >
+              {step.detail}
+            </p>
+          )}
+          {/* 3 行目: そこへ行くボタン. 行き先にいるときは, ボタンの代わりに今の画面ですることを示す */}
+          {!done &&
+            (here ? (
+              <p data-testid="next-step-here" className="py-1 text-[13px] text-ink-3">
+                この画面です
+                <span aria-hidden> ↓</span>
+              </p>
+            ) : (
+              <a
+                href={stagePathUrl(target, path, project, shownPart ?? part)}
+                onClick={click}
+                aria-label={stepButtonName(step, parts)}
+                className={`mt-0.5 shrink-0 rounded-md border px-4 py-1.5 text-[15px] font-bold hover:brightness-110 max-sm:mt-0 max-sm:px-3 max-sm:py-1 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+              >
+                {step.label}
+              </a>
+            ))}
+        </div>
       </div>
     </section>
   )
@@ -609,7 +690,7 @@ export function Shell() {
   // 古い段階より後ろの済みの段階は薄く出す (R13. 判定は問題のページと同じ関数)
   const afterStale = (key: StageKey) => isDimmedDone(progress, key, barView)
   // 問題の設定の段階にいる間に, 次にすることが指す段か段階が替わり, 別の段を指すようになったら, 段の欄も
-  // その段に合わせる (読み方を変えた直後に, 次にすることは「傘」の段の話なのに, 段階の並びが 1 段目の
+  // その段に合わせる (読み方を変えた直後に, 次にすることは 2 段目「傘」の話なのに, 段階の並びが 1 段目の
   // 済み・古いの表示を出さないため). 比べるのは段と段階だけにする (題と本文は「動いています。」の後ろの
   // 進みのように替わりやすく, 替わるたびに合わせると, 使う人が欄で選んだ段を引き戻すため). 開いた直後と,
   // 使う人が欄で段を選び直した後は, 段か段階が替わるまで触らない. 問題の設定の段階の画面は段を替えても
@@ -833,9 +914,13 @@ export function Shell() {
           href={HOME_PATH}
           onClick={(event) => plainClick(event, () => goHome())}
           aria-current={location.home ? 'page' : undefined}
-          className={`shrink-0 rounded-md px-1 text-lg font-bold hover:underline max-sm:px-0.5 max-sm:text-base ${BAR.focus}`}
+          title="ホーム (問題の一覧)"
+          className={`flex shrink-0 items-center gap-1.5 rounded-md px-1 text-lg font-bold hover:underline max-sm:gap-1 max-sm:px-0.5 max-sm:text-base ${BAR.focus}`}
         >
-          ML-Studio
+          {/* 家の絵で, ここを押すとホームに戻れると分かるようにする (名前は「ML-Studio」のまま読む).
+              スマホの幅では絵だけにして, 1 行目に問題の欄の幅を残す */}
+          <House size={18} aria-hidden className="shrink-0 max-sm:size-5" />
+          <span className="max-sm:sr-only">ML-Studio</span>
         </a>
         <ProjectSelect
           items={projects.items}
@@ -863,12 +948,17 @@ export function Shell() {
             onClick={(event) => plainClick(event, () => openOverview())}
             aria-current={location.overview ? 'page' : undefined}
             title="問題のページ"
-            className={`shrink-0 rounded-md px-2.5 py-1 text-[13px] max-sm:flex max-sm:h-8 max-sm:items-center max-sm:px-1.5 ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
+            className={`flex h-8 shrink-0 items-center rounded-md px-1.5 text-[13px] min-[1536px]:px-2.5 ${location.overview ? BAR.active : `${BAR.muted} ${BAR.hover}`} ${BAR.focus}`}
           >
-            {/* スマホの幅では絵だけにして, 1 行目に問題の欄の幅を残す (名前は読み上げとホバーで出す) */}
-            <ClipboardList size={18} aria-hidden className="sm:hidden" />
-            <span className="max-sm:sr-only">問題のページ</span>
+            {/* 1536px より狭い画面では絵だけにして, 段階の並びと問題の欄の幅を残す (名前は読み上げとホバーで出す) */}
+            <ClipboardList size={18} aria-hidden className="min-[1536px]:hidden" />
+            <span className="max-[1536px]:sr-only">問題のページ</span>
           </a>
+        )}
+        {/* 問題のページのリンクと段階の並びの間の区切り (リンクが 6 つ目の段階に見えないようにするため).
+            1536px より狭い画面では, 段階の並びの幅を残すため出さない (リンクが絵だけになり, 段階と見分けられる) */}
+        {!location.home && project !== null && (
+          <span aria-hidden className="h-5 w-px shrink-0 bg-[#59636e] max-[1536px]:hidden" />
         )}
         {/* ホームでは段階の並びを出さない (段階は問題を開いてから進むため) */}
         {!location.home && (
@@ -879,6 +969,7 @@ export function Shell() {
             progress={progress}
             next={next}
             afterStale={afterStale}
+            result={listed ? resultMarkOf(barView) : null}
             onGo={go}
           />
         )}

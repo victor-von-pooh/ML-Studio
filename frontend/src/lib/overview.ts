@@ -568,6 +568,29 @@ export function formatTime(value: string | null): string {
 export const isFailedResult = (item: InferResult): boolean =>
   item.conclusion.level === 'bad' || item.verdict.level === 'bad'
 
+/** 段階の並びの推論の丸に重ねる, 最新の推論の結果の印 (失敗か注意. 良いときと結果が無いときは null) */
+export type ResultMark = 'failed' | 'caution'
+
+/**
+ * 最新の推論の結果 (`results` の先頭) の印. 失敗は問題のページの最新の結果の欄が赤の枠になる結果
+ * (`isFailedResult`), 注意は結論の良し悪しが「この結果: 注意」の結果
+ *
+ * @param view - 問題の値 (まだ読めていなければ null)
+ * @returns 印 (良いとき, 結果が無いとき, 結果を読めないときは null)
+ */
+export function resultMarkOf(view: Overview | null): ResultMark | null {
+  const item = view?.results?.items[0]
+  if (item === undefined) return null
+  if (isFailedResult(item)) return 'failed'
+  return item.conclusion.level === 'unclear' ? 'caution' : null
+}
+
+/** 印の読み上げとホバーの文 */
+export const RESULT_MARK_LABELS: Record<ResultMark, string> = {
+  failed: '最新の結果: 失敗',
+  caution: '最新の結果: 注意',
+}
+
 /**
  * 最新の結果の欄に出す実験を選ぶ. 段ごとの先頭 (段ごとに最も新しいもの) のうち, 起動の時刻が
  * 最も新しいものを採る. 時刻が読めない実験は, 読める実験より古いものとして扱う

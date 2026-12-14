@@ -1339,7 +1339,7 @@ test('問題のページに段ごとのカードと次にすることを出し, 
 })
 
 // 問題のページの最新の結果 (docs/DESIGN.md 12 の節). 推論の結果が失敗のときは, 次にすることのすぐ下に
-// 赤の枠の欄を出し, 幅 1280 と 390 のどちらでも 1 画面目で読める. 推論まで通すと時間がかかるので, 傘の課題の
+// 赤の枠の欄を出し, 幅 1280 と 390 のどちらでも 1 画面目で読める. 上部のバーの推論の丸にも赤の点を重ねる (3 の節). 推論まで通すと時間がかかるので, 傘の課題の
 // 問題を作り, 問題のページの応答だけを, 5 つの段階が済んで推論の結果が失敗した値に替える
 test('推論の結果が失敗のとき, 問題のページの 1 画面目に最新の結果を赤の枠で出す', async ({
   page,
@@ -1437,6 +1437,13 @@ test('推論の結果が失敗のとき, 問題のページの 1 画面目に最
     // 5 つの段階が全て済んだので, 進み具合は 1 行に畳む
     await expect(page.getByText('推論まで済みました (5 つの段階が全て済み)')).toBeVisible()
     await expect(page.getByTestId('overview-row-problem')).toBeHidden()
+    // 上部のバーの推論の丸に赤の点を重ね, 読み上げでも失敗と分かる (問題のページと同じ判定)
+    const infer = page
+      .getByRole('navigation', { name: '段階' })
+      .getByRole('link', { name: /^推論 \(.*最新の結果: 失敗\)$/ })
+    await expect(infer).toHaveAttribute('data-result', 'failed')
+    await expect(infer.getByTestId('stage-result-infer')).toBeVisible()
+    await expect(infer.getByTestId('stage-result-infer')).toHaveText('×')
   }
 
   expect(errors).toEqual([])
@@ -1582,10 +1589,12 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
 
-  // バーは推論でなく 2 段目の問題の設定を出す. 段の名前は文の上に小さく出す
+  // バーは推論でなく 2 段目の問題の設定を出す. 段の欄 (1 段目) と違う段なので, 題の頭で段を替えると書く
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar.getByTestId('next-step-part')).toHaveText('2 段目「引き止め方」', STAGE_SHOWN)
-  await expect(bar.getByTestId('next-step-there')).toHaveText('問題の設定の段階で、問いに答える')
+  await expect(bar.getByTestId('next-step-title')).toHaveText(
+    '2 段目「引き止め方」に替えて、問題の設定の段階で、問いに答える',
+  )
   const detail = await bar.getByTestId('next-step-detail').innerText()
 
   // 問題のページの次にすることも同じ段と段階を指す
@@ -1605,8 +1614,9 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))
   await expect(page).toHaveURL(new RegExp(`[?&]${partParam('引き止め方')}(&|$)`))
   await expect(part).toHaveValue('引き止め方')
-  // 行き先に着いたので, ボタンの代わりに「この画面で、」と出す
-  await expect(bar.getByTestId('next-step-here')).toHaveText('この画面で、問いに答える')
+  // 行き先に着いたので, 題を「この画面で、」にし, ボタンの代わりに「この画面です ↓」と出す
+  await expect(bar.getByTestId('next-step-title')).toHaveText('この画面で、問いに答える')
+  await expect(bar.getByTestId('next-step-here')).toBeVisible()
   await expect(bar.getByRole('link')).toHaveCount(0)
 
   // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)

@@ -961,15 +961,20 @@ describe('ML-Studio の画面', () => {
       expect(dot('problem')).toHaveAttribute('data-dot', 'done')
       expect(dot('problem')).toHaveClass('bg-[#4ac26b]')
       expect(dot('data')).toHaveAttribute('data-dot', 'stale')
-      expect(dot('data').className).toMatch(/linear-gradient/)
+      expect(dot('data')).toHaveClass('bg-[#d4a72c]')
+      expect(dot('data')).toHaveTextContent('!')
       expect(dot('model')).toHaveAttribute('data-dot', 'blocked')
       expect(dot('model')).toHaveTextContent('!')
-      expect(dot('model')).not.toHaveClass('rounded-full')
+      expect(dot('model')).toHaveClass('bg-[#ff8182]')
       expect(dot('train')).toHaveAttribute('data-dot', 'running')
-      expect(dot('train')).toHaveClass('animate-spin', 'motion-reduce:animate-none')
+      expect(dot('train')).toHaveClass('border-[#54aeff]')
       expect(dot('infer')).toHaveAttribute('data-dot', 'none')
       expect(dot('infer')).toHaveClass('border-2')
       expect(dot('infer')).not.toHaveClass('border-dashed')
+      // 済みはチェックの絵, 済みでない丸は段階の番号を出す (順に進むものと読めるように)
+      expect(dot('problem').querySelector('svg')).not.toBeNull()
+      expect(dot('train')).toHaveTextContent(/^4$/)
+      expect(dot('infer')).toHaveTextContent(/^5$/)
       // 形の class は 6 つの状態で全て違う
       expect(
         new Set(['problem', 'data', 'model', 'train', 'infer'].map((k) => dot(k).className)).size,
@@ -1338,14 +1343,14 @@ describe('ML-Studio の画面', () => {
         // 題があるときは, 閉じている間の本文を見えない文字にする (読み上げでは読む)
         const detail = screen.getByTestId('next-step-detail')
         expect(detail).toHaveClass('max-sm:sr-only')
-        expect(screen.getByTestId('next-step-there')).toHaveClass('max-sm:line-clamp-1')
+        expect(screen.getByTestId('next-step-title')).toHaveClass('max-sm:line-clamp-1')
         fireEvent.click(more)
         expect(within(bar()).getByRole('button', { name: '閉じる' })).toHaveAttribute(
           'aria-expanded',
           'true',
         )
         expect(detail).not.toHaveClass('max-sm:sr-only')
-        expect(screen.getByTestId('next-step-there')).not.toHaveClass('max-sm:line-clamp-1')
+        expect(screen.getByTestId('next-step-title')).not.toHaveClass('max-sm:line-clamp-1')
       })
 
       it('スマホの幅の段階の並びは短い名前を見せ, 読み上げの名前は元の名前のまま', async () => {
@@ -1377,12 +1382,12 @@ describe('ML-Studio の画面', () => {
         window.history.replaceState(null, '', '/data?project=111111111111')
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
-        expect(await screen.findByTestId('next-step-there')).toHaveTextContent(
+        expect(await screen.findByTestId('next-step-title')).toHaveTextContent(
           'モデルの作成・選定の段階で、入力と出力を作る',
         )
         expect(bar()).toHaveTextContent('作った後, 「この場所に保存」で保存します')
         // 題と本文は別の段落に分ける (同じ行に並べると, 題と本文の頭が 1 文につながって読めるため)
-        const there = screen.getByTestId('next-step-there')
+        const there = screen.getByTestId('next-step-title')
         const detail = screen.getByTestId('next-step-detail')
         expect(there.tagName).toBe('P')
         expect(detail.tagName).toBe('P')
@@ -1392,14 +1397,19 @@ describe('ML-Studio の画面', () => {
           'href',
           '/model/?dialog=project&project=111111111111',
         )
-        // 行き先の段階にいるときは段階の名前を出さない
+        // 行き先の段階にいて行き先の画面にいないときは, 段階の名前の代わりに「この段階で、」と出す
         fireEvent.click(
           within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
             name: /^モデルの作成・選定/,
           }),
         )
         await waitForStage('ML-CreateArchitecture')
-        await waitFor(() => expect(screen.queryByTestId('next-step-there')).toBeNull())
+        await waitFor(() =>
+          expect(screen.getByTestId('next-step-title')).toHaveTextContent(
+            /^この段階で、入力と出力を作る$/,
+          ),
+        )
+        expect(within(bar()).getByRole('link', { name: '入力と出力を作る' })).toBeInTheDocument()
       })
 
       it('段階を開く既定の次にすることには段階の名前を足さない', async () => {
@@ -1411,7 +1421,7 @@ describe('ML-Studio の画面', () => {
           'link',
           { name: 'データの分析を開く' },
         )
-        expect(screen.queryByTestId('next-step-there')).toBeNull()
+        expect(screen.getByTestId('next-step-title')).toHaveTextContent(/^データの分析を開く$/)
       })
 
       it('同じ段階の中の行き先へは部品を作り直さず, popstate で部品のルーターに知らせる', async () => {
@@ -1500,9 +1510,12 @@ describe('ML-Studio の画面', () => {
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
         expect(bar()).toHaveTextContent('問いの答えがまだ足りません')
-        // 問題の設定の段階にいるのでボタンは無く, ML-Studio の既定の「開く」の文も出さない
+        // 問題の設定の段階にいるのでボタンは無く, 既定の「開く」の文は「進める」に言い換える
         expect(within(bar()).queryByRole('link')).toBeNull()
-        expect(screen.queryByText(/この画面で/)).toBeNull()
+        expect(screen.getByTestId('next-step-title')).toHaveTextContent(
+          /^この画面で、問題の設定を進める$/,
+        )
+        expect(screen.getByTestId('next-step-here')).toHaveTextContent('この画面です')
         // 段階の中を移ってもその段階にいる間は出さない
         act(() => window.history.pushState(null, '', '/problem/problems/111111111111'))
         expect(within(bar()).queryByRole('link')).toBeNull()
@@ -1551,7 +1564,12 @@ describe('ML-Studio の画面', () => {
         mockProblems(projects)
         await renderShell()
         await screen.findByRole('region', { name: '次にすること' })
-        expect(bar()).toHaveTextContent('全ての段階が済みました。')
+        // 本文を題にし, 理由とボタンの行は出さない
+        expect(screen.getByTestId('next-step-title')).toHaveTextContent(
+          /^全ての段階が済みました。$/,
+        )
+        expect(screen.queryByTestId('next-step-detail')).toBeNull()
+        expect(screen.queryByTestId('next-step-here')).toBeNull()
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 
@@ -2226,7 +2244,9 @@ describe('問題のページ', () => {
     // ページが読んだ値から開いている段 (1 段目) の進みを出すので, 古い段階の後ろの学習・評価も薄く出す
     const bar = screen.getByRole('navigation', { name: '段階' })
     expect(
-      await within(bar).findByRole('link', { name: /^推論 \(済み、古いかもしれない\)$/ }),
+      await within(bar).findByRole('link', {
+        name: /^推論 \(済み、古いかもしれない、最新の結果: 失敗\)$/,
+      }),
     ).toHaveAttribute('data-after-stale', 'true')
     expect(
       within(bar).getByRole('link', { name: /^学習・評価 \(済み、古いかもしれない\)$/ }),
@@ -2567,11 +2587,11 @@ describe('段をまたぐ次にすることのバー', () => {
     await renderShell()
     expect(await screen.findByRole('combobox', { name: '段' })).toHaveValue('天気')
 
-    // 推論へは誘わず, 2 段目のデータの分析を出す. 段の名前は文の上に小さく出す
+    // 推論へは誘わず, 2 段目のデータの分析を出す. 段の欄 (1 段目) と違う段なので, 題の頭で段を替えると書く
     await waitFor(() => expect(bar()).toHaveTextContent('データセットを書き出す'))
     expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」')
-    expect(within(bar()).getByTestId('next-step-there')).toHaveTextContent(
-      'データの分析の段階で、データセットを書き出す',
+    expect(within(bar()).getByTestId('next-step-title')).toHaveTextContent(
+      /^2 段目「傘が要るか」に替えて、データの分析の段階で、データセットを書き出す$/,
     )
     expect(studio.urls).toContain('/api/studio/problems/111111111111')
     // 段階の並びは開いている段 (1 段目) の進みなので, 別の段の段階を目立たせない
@@ -2592,14 +2612,29 @@ describe('段をまたぐ次にすることのバー', () => {
     expect(stage.props?.part).toBe('傘が要るか')
     // 行き先に着いたら, ボタンの代わりに「この画面で、」と出す
     await waitFor(() =>
-      expect(within(bar()).getByTestId('next-step-here')).toHaveTextContent(
+      expect(within(bar()).getByTestId('next-step-title')).toHaveTextContent(
         'この画面で、データセットを書き出す',
       ),
     )
     // 「この画面で、」の題も, 本文とは別の段落に出す
-    expect(within(bar()).getByTestId('next-step-here').tagName).toBe('P')
+    expect(within(bar()).getByTestId('next-step-title').tagName).toBe('P')
     expect(within(bar()).getByTestId('next-step-detail')).not.toHaveTextContent('この画面で、')
     expect(within(bar()).queryByRole('link')).toBeNull()
+  })
+
+  it('開いている段の別の段階の次にすることは, 題の頭に段の名前を付けて段を替えるとは書かない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    studio.reply = { status: 200, body: partedOverview() }
+    window.history.replaceState(null, '', `/problem?project=111111111111&${UMBRELLA}`)
+    await renderShell()
+    await waitFor(() =>
+      expect(within(bar()).getByTestId('next-step-title')).toHaveTextContent(
+        /^2 段目「傘が要るか」のデータの分析の段階で、データセットを書き出す$/,
+      ),
+    )
+    // 3 行目は行き先へ移るボタン
+    expect(within(bar()).getByRole('link')).toHaveTextContent('データセットを書き出す')
+    expect(within(bar()).queryByTestId('next-step-here')).toBeNull()
   })
 
   it('別の段の同じ段階にいるときもボタンを出し, 押すと段だけを替える', async () => {
@@ -3395,7 +3430,7 @@ describe('ホーム', () => {
 
   it('一覧を読めないときは読めなかったことと再読み込みを出し, 押すと読み直す', async () => {
     mockProblems([])
-    studio.list = { status: 502, body: { detail: '問題の設定のアプリが応答しません。' } }
+    studio.list = { status: 502, body: { detail: '問題の設定の段階が応答しません。' } }
     window.history.replaceState(null, '', '/')
     render(<Shell />)
     expect(
@@ -3439,5 +3474,97 @@ describe('残した問題を消すとき', () => {
     fireEvent.click(screen.getByRole('button', { name: '部品の中で消す' }))
     expect(localStorage.getItem('studio-project')).toBeNull()
     expect(window.location.pathname + window.location.search).toBe('/data')
+  })
+})
+
+describe('上部のバーの段階の丸と家の絵', () => {
+  /** 推論の結果が 1 件ある問題の値 (結論と学習の評価の良し悪しを渡す) */
+  function withResult(conclusion: string | null, verdict: string | null) {
+    const body = derivedOverview('111111111111')
+    body.results = {
+      items: [
+        {
+          id: 'r1',
+          created_at: null,
+          part: null,
+          chained: false,
+          answer_part: null,
+          brief: conclusion === null ? null : { decided: '傘を持つ', verdict: conclusion },
+          experiment_verdict: verdict === null ? null : { level: verdict, reason: '' },
+          path: '/results/r1',
+        },
+      ] as never[],
+      more: false,
+    }
+    return body
+  }
+
+  /** 段階の並びの推論のリンク */
+  const infer = () =>
+    within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', { name: /^推論/ })
+
+  it('最新の推論の結果が失敗なら, 推論の丸に赤の点を重ね, 読み上げとホバーで失敗と伝える', async () => {
+    mockProblems([{ id: '111111111111', name: '解約' }])
+    studio.byId['111111111111'] = { status: 200, body: withResult('unreliable', null) }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'failed'))
+    expect(infer()).toHaveAccessibleName(/最新の結果: 失敗\)$/)
+    expect(infer().getAttribute('title')).toContain('最新の結果: 失敗')
+    const dot = screen.getByTestId('stage-result-infer')
+    expect(dot).toHaveTextContent('×')
+    expect(dot).toHaveClass('bg-[#ff8182]')
+    // 点は読み上げから外す (名前の文字で読む)
+    expect(dot.closest('[aria-hidden="true"]')).not.toBeNull()
+  })
+
+  it('学習の評価が赤の結果も失敗にする', async () => {
+    mockProblems([{ id: '111111111111', name: '解約' }])
+    studio.byId['111111111111'] = { status: 200, body: withResult('reliable', 'bad') }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'failed'))
+  })
+
+  it('最新の推論の結果が注意なら黄の点に「!」, 良いときと結果が無いときは点を出さない', async () => {
+    mockProblems([{ id: '111111111111', name: '解約' }])
+    studio.byId['111111111111'] = { status: 200, body: withResult('unknown', null) }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    const { unmount } = render(<Shell />)
+    await waitForStage()
+    await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'caution'))
+    expect(infer()).toHaveAccessibleName(/最新の結果: 注意\)$/)
+    expect(screen.getByTestId('stage-result-infer')).toHaveTextContent('!')
+    unmount()
+
+    // 推論の段階の状態が出たら, 問題の値を読み終えている
+    progress.replies['infer'] = { status: 200, body: mark('done', '済みました。') }
+    studio.byId['111111111111'] = { status: 200, body: withResult('reliable', 'good') }
+    await renderShell()
+    await waitFor(() => expect(infer()).toHaveAttribute('data-state', 'done'))
+    expect(infer()).not.toHaveAttribute('data-result')
+    expect(screen.queryByTestId('stage-result-infer')).toBeNull()
+    expect(infer()).not.toHaveAccessibleName(/最新の結果/)
+  })
+
+  it('アプリの名前のリンクは家の絵を添えてホームへ移り, 名前は「ML-Studio」のまま読む', async () => {
+    mockProblems([{ id: '111111111111', name: '解約' }])
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const home = screen.getByRole('link', { name: 'ML-Studio' })
+    expect(home).toHaveAttribute('href', '/')
+    expect(home).toHaveAttribute('title', 'ホーム (問題の一覧)')
+    expect(home.querySelector('svg.lucide-house')).not.toBeNull()
+  })
+
+  it('段階の間に矢印を置き, 読み上げでは番号付きの並びとして読む', async () => {
+    mockProblems([])
+    await renderShell()
+    const nav = screen.getByRole('navigation', { name: '段階' })
+    const list = within(nav).getByRole('list')
+    expect(list.tagName).toBe('OL')
+    expect(list.querySelectorAll('svg.lucide-chevron-right')).toHaveLength(4)
+    for (const arrow of Array.from(list.querySelectorAll('svg.lucide-chevron-right')))
+      expect(arrow).toHaveAttribute('aria-hidden', 'true')
   })
 })
