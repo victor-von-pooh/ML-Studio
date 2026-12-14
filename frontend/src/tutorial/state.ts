@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 import { readStorage, writeStorage } from '../lib/storage'
 import { CHAPTERS } from './chapters'
@@ -46,6 +46,15 @@ export function useTutorial() {
   const [state, setState] = useState<TutorialState>(readTutorial)
   // 重ねる幅で開き直したときは畳んだ形で始める (開いたままの欄が段階の画面を覆わないため)
   const [collapsed, setCollapsed] = useState(() => !isWide())
+  // 別のタブで欄の開閉か章を替えたら読み直し, この欄も合わせる (他方の再読み込みで急に章が替わらないため).
+  // storage のイベントは書いたタブには届かず, 他のタブにだけ届く. 鍵が null なのは localStorage を全て消したとき
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === TUTORIAL_KEY || event.key === null) setState(readTutorial())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const update = useCallback((next: TutorialState) => {
     writeStorage(TUTORIAL_KEY, JSON.stringify(next))
     setState(next)

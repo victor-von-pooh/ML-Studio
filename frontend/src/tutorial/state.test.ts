@@ -1,4 +1,6 @@
-import { clampChapter, isTutorialDocUrl, readTutorial } from './state'
+import { act, renderHook } from '@testing-library/react'
+
+import { TUTORIAL_KEY, clampChapter, isTutorialDocUrl, readTutorial, useTutorial } from './state'
 
 describe('チュートリアルの欄の状態', () => {
   beforeEach(() => localStorage.clear())
@@ -29,5 +31,40 @@ describe('チュートリアルの欄の状態', () => {
     ).toBe(false)
     expect(isTutorialDocUrl('https://example.com/ML-Studio/blob/main/docs/TUTORIAL.md')).toBe(false)
     expect(isTutorialDocUrl('not a url')).toBe(false)
+  })
+  it('別のタブで章を替えると, この欄も同じ章と開閉になる', () => {
+    const tabA = renderHook(() => useTutorial())
+    const tabB = renderHook(() => useTutorial())
+    act(() => tabA.result.current.show(2))
+    // storage のイベントは書いたタブには届かず, 他のタブにだけ届く. jsdom は送らないので, ブラウザの代わりに送る
+    const deliver = () =>
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: TUTORIAL_KEY,
+            newValue: localStorage.getItem(TUTORIAL_KEY),
+          }),
+        )
+      })
+    deliver()
+    expect(tabB.result.current).toMatchObject({ open: true, chapter: 2 })
+
+    act(() => tabA.result.current.goChapter(5))
+    expect(tabB.result.current.chapter).toBe(2)
+    deliver()
+    expect(tabB.result.current).toMatchObject({ open: true, chapter: 5 })
+
+    act(() => tabA.result.current.hide())
+    deliver()
+    expect(tabB.result.current).toMatchObject({ open: false, chapter: 5 })
+  })
+
+  it('別の鍵の storage のイベントでは読み直さない', () => {
+    const tab = renderHook(() => useTutorial())
+    localStorage.setItem(TUTORIAL_KEY, JSON.stringify({ open: true, chapter: 3 }))
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'studio-project', newValue: 'p1' }))
+    })
+    expect(tab.result.current).toMatchObject({ open: false, chapter: 1 })
   })
 })
