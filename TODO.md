@@ -6,13 +6,38 @@
 ## 優先度 高
 
 ### ML-Fathom のデータの画面の 3 つの欄を取り込む
-- 何を: ML-Fathom の main (データの画面を 3 つの欄に分けた後) を取り込み, 次の e2e とチュートリアルを合わせる. 「前処理と書き出し」のタブは無くなり, 中身は「調整する」の欄 (Fold) に移った
+- 何を: ML-Fathom の main (データの画面を 3 つの欄に分けた後) を取り込み, 次の e2e とチュートリアルを合わせる. ML-Fathom の submodule は, 3 つの欄に分ける前の 8cd2989 のままにしている. 「前処理と書き出し」のタブは無くなり, 中身は「調整する」の欄 (Fold) に移った
     - タブの aria-selected を見る所 (journey.spec.ts, journey-forecast.spec.ts, journey-image.spec.ts, journey-uplift.spec.ts) と, タブを押す所 (studio.spec.ts) を, 「調整する」のボタンの aria-expanded を見る形にする. ボタンの名前は頭だけで合わせる (`/^調整する/`. Chrome では「調整する 、 既定のまま」と読まれるため)
     - docs/TUTORIAL.md の「「前処理と書き出し」のタブで開く」を今の画面に合わせる
     - 「レシピの手順」の list と, english-baseline の member_id と plan が, たたんだ欄の中でも見つかるかを確かめる
 - なぜ: ML-Studio に取り込むと, 今の e2e とチュートリアルが無くなったタブを探して落ちるため
 - 終わりの条件: ML-Fathom の main を取り込んだ ML-Studio で, e2e が全て通り, チュートリアルの手順の名前が画面にあることを e2e が確かめる
 - つながり: ML-Fathom の docs/DESIGN.md の「3 つの欄」の節
+
+### リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる
+- 何を: docs/DESIGN.md の「名前の置き場所」の決まりに合わない名前の写しが, 18 組残っている. 次の順に, 名前を値の持ち主の 1 か所に置き, 他のリポジトリと画面は受け取って出すようにする. 持ち主がまだ決まっていない名前は, 先に DESIGN の表に持ち主を足す
+    1. 呼び方が食い違っているもの
+        - 分割 (ML-Provide と ML-Dashboard の 5 か所. 持ち主は ML-Inference の `SPLIT_NAMES`)
+        - 役割 (ML-Fathom, ML-Dashboard, ML-Provide. 値は ML-Quest の役割)
+        - 正解の出どころ (ML-Fathom, ML-Dashboard, ML-Provide. 値は ML-Found の task.yaml の origin)
+        - 出力の形 (ML-Provide と ML-Dashboard)
+        - 守りの結果 (ML-Fathom と ML-Provide) と, エピソードの終わり方 (ML-Fathom と ML-Dashboard). 値は ML-Found
+        - 異常の度合いの決め方 (ML-Provide と ML-Dashboard. 持ち主は ML-Inference の `SCORE_NAMES`)
+        - モデルの定義を写さなかった理由 (ML-Dashboard と ML-CreateArchitecture. 持ち主は ML-Found の `SKIP_REASONS`)
+        - データの種類 (ML-Fathom の `LOADER_NAMES`. 持ち主は ML-EDA の `KIND_NAMES`)
+        - 推論パッケージの種類 (ML-Mobile の strings.xml にあり, uplift が「効果の見積もり」になっている). ML-Studio のスマホ用の API が名前を返す形にする
+        - ジョブの状態 (ML-Studio と ML-Mobile. finishing が「終了処理中」と「後の処理中」で食い違う)
+    2. 今は同じ名前の写し
+        - 前処理の手順 (ML-Dashboard)
+        - タスク (ML-Provide)
+        - 段階の名前 (5 つのアプリ, ML-Studio, ML-Mobile)
+        - 段階の状態 (ML-Studio と ML-Mobile)
+        - 列の型の datetime (ML-Fathom)
+        - ライセンスの分類 (ML-Inference と ML-ModelControl)
+        - 判定の見出し (ML-Studio と ML-Quest)
+- なぜ: 使う人は段階をまたいで同じものを同じ名前で読む. 写しが残っていると, 名前を変えるときに直し忘れた所が 1 か所でもあれば, 段階ごとに呼び方が食い違うため
+- 終わりの条件: 上の 18 組が持ち主の 1 か所だけにあり, DESIGN の「名前の置き場所」の表に全ての持ち主が載っている
+- つながり: ML-Studio の Issue #271. 項目の種類の名前は ML-EDA の `ENTRY_KIND_NAMES` にまとめ済み
 
 ### 問題を中心にした画面を作る
 - 何を: docs/DESIGN.md の 12 の節のホームと問題のページを, 次の順に 1 本ずつ作る.
