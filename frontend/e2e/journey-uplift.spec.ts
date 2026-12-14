@@ -19,6 +19,7 @@ import {
   expectRecipeOpened,
   openFold,
   modelDecide,
+  openModelEditor,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -165,8 +166,18 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
+  // 効果の雛形だけが持つ出力ノード treated2 がキャンバスに置かれたことを見る. キャンバスは
+  // ② 調整する欄の中にあり, 開くまで描かれないので, ダイアログを閉じて欄を開いてから見る
+  await page.keyboard.press('Escape')
+  await expect(project).toBeHidden()
+  await openModelEditor(page)
+  await expect(page.locator('[data-id="treated2"]')).toBeAttached()
+  // 保存の直後だけダイアログに出る「学習・評価の段階へ」の代わりに, 次にすることのバーから移る
   placeTrainingPython(projectDir)
-  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await page
+    .getByRole('region', { name: '次にすること' })
+    .getByRole('link', { name: '学習を開始', exact: true })
+    .click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
