@@ -31,12 +31,6 @@
 
 ## 優先度 中
 
-### 次にすることのバーとホームにエミルを置く
-- 何を: docs/DESIGN.md の 14 の節の表のとおり, 次にすることのバーに `emil-point.svg` (動く), `emil-point-still.svg`, `emil-sleep.svg`, `emil-fruit.svg` を状態で替えて置き, 次にすることの中身が替わった時と, バーを新しく出した時だけ首を 3 回伸ばしてボタンを光らせる. 問題が無いときのホームの入口に `emil-look-up.svg`, ML-Studio が読めないことを知らせる本文の欄に `emil-tilt.svg` を置く
-- なぜ: 次にすることが替わっても, 今は文とボタンが静かに替わるだけで気付きにくい. エミルの首を矢印にして, 次に押す所へ目を向けるため
-- 終わりの条件: 次にすることが替わると首が 3 回伸びてボタンが光り, 動きを減らす設定では止まった絵だけになることを e2e で確かめる. 1280px と 390px でバーの 3 行の形が崩れない
-- つながり: ML-Mobile に `emil-notify.svg` を置く作業は ML-Mobile #211 で頼んだ
-
 ### 幅 1280 で段に分けた問題の名前を問題の欄で読めるようにする
 - 何を: 問題の欄に最小の幅を付けるなどして, 段の欄と幅を分け合っても問題の名前の頭が読めるようにする
 - なぜ: 幅 1280 の段に分けた問題で, 段の欄の select が一番長い選択肢の幅になり, 残りの幅を問題の欄が詰める. 2 つの欄の名前を読み上げだけにして幅を回したが, 長い名前で頭の何文字が読めるかは確かめていない
@@ -54,7 +48,7 @@
 ### 変えたファイルに合わせて CI で流す検査を絞る
 - 何を: 今の CI (`.github/workflows/ci.yml`) は, PR ごとに docs, backend, frontend, e2e, journey の 5 つのジョブを全て流す. 変えたファイルの場所を見て, 要るジョブだけを流す. 次の決まりで絞る
     - docs のジョブはどの PR でも流す (`check_docs.py` は全てのファイルを見て, `check_versions.py` と `check_parts.py` は backend の依存, submodule, 共通の部品を読むため)
-    - 飛ばしてよいのは backend, frontend, e2e, journey だけ. 文書だけの PR では, この 4 つを飛ばす. ただし `docs/TUTORIAL.md` を変えた PR は frontend を流す (`chapters.test.ts` が読むため). `docs/brand/` を変えた PR も frontend を流す (上部のバーがロゴを読み, `brand.test.ts` がタブのアイコンと比べるため)
+    - 飛ばしてよいのは backend, frontend, e2e, journey だけ. 文書だけの PR では, この 4 つを飛ばす. ただし `docs/TUTORIAL.md` を変えた PR は frontend を流す (`chapters.test.ts` が読むため). `docs/brand/` を変えた PR も frontend を流す (上部のバーがロゴを, 次にすることのバー, ホーム, 問題のページがエミルの絵を読み, `brand.test.ts` がタブのアイコンと比べるため)
     - 次の PR は全てを流す. 5 つのアプリの submodule を上げた PR, 共通の部品 (`parts/`) を変えた PR, `.github/`, `scripts/`, `Makefile`, `.gitmodules` を変えた PR
     - main への push は全てを流す (差分の基準が PR と違うため)
     - 絞り方はジョブの中で変えたファイルを調べて, 要らないジョブを飛ばす形にする (ワークフローごと起動しない形にすると, 後で検査を必須にしたときに結果が来ないまま止まるため)

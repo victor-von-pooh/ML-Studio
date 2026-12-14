@@ -1577,6 +1577,120 @@ describe('ML-Studio の画面', () => {
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 
+      // マスコットのエミル (docs/DESIGN.md 14 の節). 場面で絵を替え, 中身が替わった時とバーを出した時だけ動かす
+      describe('エミル', () => {
+        const emil = () => within(bar()).getByTestId('emil')
+        /** ボタンを光らせた回数 (jsdom には Element.animate が無いので代わりを置く) */
+        let glows: ReturnType<typeof vi.fn>
+        beforeEach(() => {
+          glows = vi.fn(() => ({ cancel: () => {} }))
+          Object.defineProperty(HTMLElement.prototype, 'animate', {
+            value: glows,
+            configurable: true,
+          })
+        })
+        afterEach(() => {
+          delete (HTMLElement.prototype as { animate?: unknown }).animate
+        })
+
+        /** データの分析の段階の next が `label` の問題を, 問題の設定の段階で開く */
+        async function openWithNext(label: string) {
+          localStorage.setItem('studio-project', '111111111111')
+          reply({ problem: ['done', ''], model: ['blocked', ''], train: ['blocked', ''] })
+          progress.replies['data'] = {
+            status: 200,
+            body: {
+              state: 'none',
+              summary: '',
+              back: null,
+              next: { label, detail: '前処理を決めて書き出します', path: '/x' },
+            },
+          }
+          mockProblems(projects)
+          await renderShell()
+          await screen.findByRole('region', { name: '次にすること' })
+        }
+
+        it('バーを出すと首を伸ばしてボタンを光らせ, 読み上げからは外す', async () => {
+          await openWithNext('書き出す')
+          expect(emil()).toHaveAttribute('data-pose', 'point')
+          expect(emil()).toHaveAttribute('alt', '')
+          expect(emil()).toHaveAttribute('aria-hidden', 'true')
+          expect(emil().getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
+          expect(glows).toHaveBeenCalledTimes(1)
+          expect(glows.mock.instances[0]).toBe(
+            within(bar()).getByRole('link', { name: '書き出す' }),
+          )
+          expect(screen.getAllByTestId('emil')).toHaveLength(1)
+        })
+
+        it('中身が替わると動かし直し, 同じ中身のまま段階を移っても動かさない', async () => {
+          await openWithNext('書き出す')
+          expect(emil()).toHaveAttribute('data-play', '1')
+          // 段階を移っても行き先が同じなら, 絵を置き直さない
+          fireEvent.click(
+            within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+              name: /^モデルの作成・選定/,
+            }),
+          )
+          await waitForStage('ML-CreateArchitecture')
+          expect(emil()).toHaveAttribute('data-play', '1')
+          expect(glows).toHaveBeenCalledTimes(1)
+          // 次にすることのボタンの文が替わると, 置き直してもう一度光らせる
+          const data = progress.replies['data']!.body as { next: { label: string } }
+          data.next.label = '書き出し直す'
+          act(() => stage.props?.onProgressChange?.())
+          await within(bar()).findByRole('link', { name: '書き出し直す' })
+          expect(emil()).toHaveAttribute('data-pose', 'point')
+          expect(emil()).toHaveAttribute('data-play', '2')
+          expect(glows).toHaveBeenCalledTimes(2)
+        })
+
+        it('行き先の画面では止まった絵にし, 離れても同じ中身なら動かさない', async () => {
+          await openWithNext('書き出す')
+          fireEvent.click(within(bar()).getByRole('link', { name: '書き出す' }))
+          await waitForStage('ML-Fathom')
+          await waitFor(() => expect(emil()).toHaveAttribute('data-pose', 'point-still'))
+          act(() => window.history.pushState(null, '', '/data/y'))
+          await within(bar()).findByRole('link', { name: '書き出す' })
+          expect(emil()).toHaveAttribute('data-pose', 'point-still')
+          expect(glows).toHaveBeenCalledTimes(1)
+        })
+
+        it('動きを減らす設定では止まった絵にし, ボタンを光らせない', async () => {
+          vi.stubGlobal(
+            'matchMedia',
+            vi.fn((query: string) => ({
+              matches: query === '(prefers-reduced-motion: reduce)',
+              addEventListener: () => {},
+              removeEventListener: () => {},
+            })),
+          )
+          await openWithNext('書き出す')
+          expect(emil()).toHaveAttribute('data-pose', 'point-still')
+          expect(glows).not.toHaveBeenCalled()
+        })
+
+        it('動いている段階を出すときは眠り, 全ての段階が済めば実をくわえる', async () => {
+          localStorage.setItem('studio-project', '111111111111')
+          reply({
+            problem: ['done', ''],
+            data: ['done', ''],
+            model: ['done', ''],
+            train: ['running', '残りは 5 分です'],
+            infer: ['blocked', ''],
+          })
+          mockProblems(projects)
+          await renderShell()
+          await screen.findByRole('region', { name: '次にすること' })
+          expect(emil()).toHaveAttribute('data-pose', 'sleep')
+          expect(glows).not.toHaveBeenCalled()
+          reply({ train: ['done', ''], infer: ['done', ''] })
+          act(() => stage.props?.onProgressChange?.())
+          await waitFor(() => expect(emil()).toHaveAttribute('data-pose', 'fruit'))
+        })
+      })
+
       it('問題を選んでいないときと進みを読めないときはバーを出さない', async () => {
         mockProblems(projects)
         await renderShell()
@@ -2493,6 +2607,10 @@ describe('問題のページ', () => {
     expect(screen.getByRole('region', { name: '次にすること' })).toHaveTextContent(
       '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
     )
+    // 文の横に首をかしげるエミルを 1 つだけ出す (docs/DESIGN.md 14 の節)
+    const emil = within(screen.getByRole('region', { name: '次にすること' })).getByTestId('emil')
+    expect(emil).toHaveAttribute('data-pose', 'tilt')
+    expect(screen.getAllByTestId('emil')).toHaveLength(1)
   })
 
   it('推論は前の段が済んでいなければ未着手, 全ての段が済んだのに前提が不足なら赤で出す', async () => {
@@ -2576,6 +2694,35 @@ describe('問題のページ', () => {
     expect(
       screen.queryByText('問題が読めませんでした。再読み込みしてください。'),
     ).not.toBeInTheDocument()
+    expect(within(screen.getByRole('alert')).getByTestId('emil')).toHaveAttribute(
+      'data-pose',
+      'tilt',
+    )
+  })
+
+  it('401 でない読めない応答と, 一覧に無い問題ではエミルを出さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
+    studio.reply = { status: 502, body: { detail: 'Bad Gateway' } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    expect(
+      await screen.findByText('問題が読めませんでした。再読み込みしてください。'),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('emil')).toBeNull()
+  })
+
+  it('開けない問題では, 直し方の文の横に首をかしげるエミルを出す', async () => {
+    mockProblems([{ id: '111111111111', name: '壊れた問題', parts: [] }])
+    studio.reply = {
+      status: 200,
+      body: { ...derivedOverview('111111111111'), broken: true, progress: null },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('この問題は開けません。問題の設定の段階で直してください。')
+    expect(within(alert).getByTestId('emil')).toHaveAttribute('data-pose', 'tilt')
+    expect(screen.getAllByTestId('emil')).toHaveLength(1)
   })
 })
 

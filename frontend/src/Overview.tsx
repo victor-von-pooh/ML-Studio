@@ -2,7 +2,10 @@ import { ChevronRight, CircleCheck, CircleX, LoaderCircle, TriangleAlert } from 
 import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 
+import { Emil } from './Emil'
+import { SIGN_IN_NEEDED } from './lib/auth'
 import { plainClick } from './lib/click'
+import { NO_STEP } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
@@ -216,7 +219,10 @@ function NextStepBox({
       </h2>
       <div className="min-w-0 flex-[1_1_320px] text-base">
         {step === null ? (
-          <p>読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。</p>
+          <p className="flex items-center gap-3">
+            <Emil pose="tilt" className="h-10" />
+            <span>{NO_STEP}</span>
+          </p>
         ) : (
           <>
             {part !== null && (
@@ -892,14 +898,15 @@ function ProblemLink({
   )
 }
 
-/** 読めないときの案内 */
-function Notice({ children }: { children: ReactNode }) {
+/** 読めないときの案内 (`emil` なら, 文の左に首をかしげるエミルを置く. docs/DESIGN.md 14 の節) */
+function Notice({ emil = false, children }: { emil?: boolean; children: ReactNode }) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-5"
+      className="flex items-start gap-4 rounded-xl border border-line bg-surface p-5"
     >
-      {children}
+      {emil && <Emil pose="tilt" className="h-12" />}
+      <div className="flex flex-col items-start gap-3">{children}</div>
     </div>
   )
 }
@@ -965,7 +972,7 @@ export function OverviewPage({
           </Notice>
         )}
         {load.status === 'error' && (
-          <Notice>
+          <Notice emil={load.message === SIGN_IN_NEEDED}>
             <p className="font-medium">{load.message}</p>
             <button
               type="button"
@@ -1014,7 +1021,7 @@ function Ready({
         </ProblemLink>
       </header>
       {view.broken ? (
-        <Notice>
+        <Notice emil>
           <p className="font-medium">この問題は開けません。問題の設定の段階で直してください。</p>
           <ProblemLink project={project} onOpen={onOpen}>
             問題の設定を開く

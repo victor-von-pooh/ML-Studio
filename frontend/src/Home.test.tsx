@@ -91,3 +91,52 @@ describe('ホームの始め方', () => {
     ).not.toContainElement(time)
   })
 })
+
+// マスコットのエミル (docs/DESIGN.md 14 の節). 飾りなので読み上げから外し, 1 つの画面に 1 つだけ出す
+describe('ホームのエミル', () => {
+  it('問題が無ければ, 入口の見出しの横に実を見上げるエミルを出す', async () => {
+    renderHome([])
+    await screen.findByRole('heading', { level: 1, name: 'ML-Studio へようこそ' })
+    const emil = screen.getByTestId('emil')
+    expect(emil).toHaveAttribute('data-pose', 'look-up')
+    expect(emil).toHaveAttribute('alt', '')
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('一覧が読めなければ, 文の横に首をかしげるエミルを出す', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 502 })),
+    )
+    render(
+      <HomePage onOpenProblem={vi.fn()} onOpenProblemStage={vi.fn()} onOpenTutorial={vi.fn()} />,
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('問題の一覧が読めませんでした。再読み込みしてください。')
+    expect(within(alert).getByTestId('emil')).toHaveAttribute('data-pose', 'tilt')
+  })
+
+  it('次にすることを選べない行が 2 つあれば, 一番上の行だけにエミルを出す', async () => {
+    const stuck = (id: string, name: string) => ({
+      ...item(id, name),
+      progress: { ...item(id, name).progress, data: null },
+    })
+    renderHome([
+      item('111111111111', '需要'),
+      stuck('222222222222', '解約') as unknown as ReturnType<typeof item>,
+      stuck('333333333333', '傘') as unknown as ReturnType<typeof item>,
+    ])
+    await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
+    const rows = screen.getAllByTestId('home-problem')
+    expect(rows[1]).toHaveTextContent('読めない段階があるので')
+    expect(rows[2]).toHaveTextContent('読めない段階があるので')
+    expect(screen.getAllByTestId('emil')).toHaveLength(1)
+    expect(within(rows[1]!).getByTestId('emil')).toHaveAttribute('data-pose', 'tilt')
+  })
+
+  it('問題が読めれば, エミルを出さない', async () => {
+    renderHome([item('111111111111', '需要')])
+    await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
+    expect(screen.queryByTestId('emil')).toBeNull()
+  })
+})

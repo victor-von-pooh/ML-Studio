@@ -2,8 +2,9 @@ import { BookOpen, ChevronRight, LoaderCircle, Plus, TriangleAlert } from 'lucid
 import { useId } from 'react'
 import type { ReactNode } from 'react'
 
+import { Emil } from './Emil'
 import { plainClick } from './lib/click'
-import { homeStepOf, staleCount, useHomeList } from './lib/home'
+import { NO_STEP, homeStepOf, staleCount, useHomeList } from './lib/home'
 import { formatTime, partNameOf, type Overview } from './lib/overview'
 import { overviewUrl, stageUrl } from './stages'
 
@@ -83,9 +84,14 @@ function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
       aria-labelledby="home-welcome"
       className="mx-auto flex w-full max-w-[720px] flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-6 sm:px-6 sm:py-8"
     >
-      <h1 id="home-welcome" className="text-[24px] leading-tight font-bold sm:text-[28px]">
-        ML-Studio へようこそ
-      </h1>
+      {/* これから高い枝の実を取りに行く最初の場面なので, 実を見上げるエミルを見出しの左に置く */}
+      {/* 狭い画面で見出しの途中で折り返さないよう, 入らなければエミルの下に見出しを回す */}
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
+        <Emil pose="look-up" className="h-12 sm:h-16" />
+        <h1 id="home-welcome" className="text-[24px] leading-tight font-bold sm:text-[28px]">
+          ML-Studio へようこそ
+        </h1>
+      </div>
       <div className="flex flex-col gap-2 text-base text-ink">
         <p>{WELCOME[0]}</p>
         <p>{WELCOME[1]}</p>
@@ -115,10 +121,13 @@ function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
 /** 一覧の 1 行 (行のどこを押しても, 名前のリンクで開く) */
 function ProblemRow({
   view,
+  emil,
   onOpenProblem,
   onOpenProblemStage,
 }: {
   view: Overview
+  /** 次にすることを選べない文の横にエミルを置くか (画面に 1 つだけにするため, 一番上の行だけ) */
+  emil: boolean
   onOpenProblem: HomeActions['onOpenProblem']
   onOpenProblemStage: HomeActions['onOpenProblemStage']
 }) {
@@ -196,6 +205,9 @@ function ProblemRow({
             )}
           </div>
           <p id={id} data-testid="home-next" className="text-[15px] text-ink">
+            {emil && step.text === NO_STEP && (
+              <Emil pose="tilt" className="mr-2 inline-block h-8 align-middle" />
+            )}
             <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
             {/* 段の名前は, 次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 文として読みにくいため) */}
             {step.part !== null && (
@@ -256,9 +268,11 @@ function Notice({ children }: { children: ReactNode }) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-5"
+      className="flex items-start gap-4 rounded-xl border border-line bg-surface p-5"
     >
-      {children}
+      {/* 読めないことを知らせる文の左に, 首をかしげるエミルを置く */}
+      <Emil pose="tilt" className="h-12" />
+      <div className="flex flex-col items-start gap-3">{children}</div>
     </div>
   )
 }
@@ -269,6 +283,11 @@ function Notice({ children }: { children: ReactNode }) {
  */
 export function HomePage(actions: HomeActions) {
   const [load, reload] = useHomeList()
+  // 次にすることを選べない行のうち, 一番上の行 (エミルを置く行)
+  const firstStuck =
+    load.status === 'ready'
+      ? load.items.find((view) => !view.broken && homeStepOf(view).text === NO_STEP)?.id
+      : undefined
   return (
     <div className="h-full overflow-auto bg-bg">
       <main className="mx-auto flex max-w-[1040px] flex-col gap-6 px-6 py-6">
@@ -303,6 +322,7 @@ export function HomePage(actions: HomeActions) {
                 <ProblemRow
                   key={view.id}
                   view={view}
+                  emil={view.id === firstStuck}
                   onOpenProblem={actions.onOpenProblem}
                   onOpenProblemStage={actions.onOpenProblemStage}
                 />

@@ -47,10 +47,12 @@ import {
   type ProgressMap,
 } from './lib/progress'
 import { isPlainClick, plainClick } from './lib/click'
+import { GLOW_FRAMES, GLOW_MS, useReducedMotion } from './lib/emil'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { useTheme } from './lib/theme'
 import studioLogo from '../../docs/brand/logo-studio-dark.svg'
+import { Emil } from './Emil'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
@@ -533,6 +535,33 @@ function NextStepBar({
   // 640px 以上ではいつも全て出す. 全ての段階が済んだときは本文を題にするので, 本文の行と開閉を出さない
   const [open, setOpen] = useState(false)
   const done = target === null
+  // エミルの場面 (docs/DESIGN.md 14 の節. 眠る, 実をくわえる, この画面, 指すの順に見て最初に当たるもの)
+  const scene = step.running ? 'sleep' : done ? 'fruit' : here ? 'here' : 'point'
+  // 次にすることの中身 (段, 段階, label, path) が替わった時と, バーを出した時だけ首を伸ばす. 題の頭の
+  // 「この段階で、」のように今いる場所で替わる部分は比べない (同じ行き先のまま段階を移るたびに動かないため)
+  const contentKey = [shownPart ?? '', target ?? '', step.label, step.path ?? ''].join('\u0000')
+  const reduced = useReducedMotion()
+  const [play, setPlay] = useState(() => ({
+    key: contentKey,
+    count: 1,
+    armed: scene === 'point' && !reduced,
+  }))
+  if (play.key !== contentKey)
+    setPlay({ key: contentKey, count: play.count + 1, armed: scene === 'point' && !reduced })
+  else if (play.armed && (scene !== 'point' || reduced))
+    // 一度動かした後で, 指す場面を離れたとき, または動きを減らす設定にしたときは, 戻っても動かさない
+    setPlay({ ...play, armed: false })
+  const moving = play.key === contentKey && play.armed && scene === 'point' && !reduced
+  const pose =
+    scene === 'sleep' ? 'sleep' : scene === 'fruit' ? 'fruit' : moving ? 'point' : 'point-still'
+  // 首が伸びきる時刻にボタンのまわりを光らせる (動かすときだけ)
+  const goRef = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    const button = goRef.current
+    if (!moving || button === null || typeof button.animate !== 'function') return
+    const glow = button.animate(GLOW_FRAMES, { duration: GLOW_MS })
+    return () => glow.cancel()
+  }, [moving, play.count])
   return (
     <section aria-labelledby="next-step-name" className={`shrink-0 border-b text-ink ${BAR.next}`}>
       <div className="mx-auto flex max-w-[1280px] gap-x-5 px-4 py-3 max-sm:flex-col max-sm:gap-y-1 max-sm:py-2 sm:px-6">
@@ -554,47 +583,56 @@ function NextStepBar({
             </button>
           )}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 max-sm:gap-0.5">
-          {/* 1 行目: 何をするか (題). 2 行目: なぜするか (本文). 行を分ける (同じ行に並べると, 題の終わりと
+        {/* エミルは 3 行の左に置き, 下の端を 3 行目 (無ければ 1 行目) にそろえる (鼻先が次に押す所に向くため) */}
+        <div className="flex min-w-0 flex-1 items-end gap-3 max-sm:gap-2">
+          <Emil
+            pose={pose}
+            play={play.count}
+            className="h-16 w-[85px] object-contain object-left-bottom max-sm:h-12 max-sm:w-16"
+          />
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 max-sm:gap-0.5">
+            {/* 1 行目: 何をするか (題). 2 行目: なぜするか (本文). 行を分ける (同じ行に並べると, 題の終わりと
               本文の頭が 1 文につながって読めるため) */}
-          <p
-            data-testid="next-step-title"
-            className={`text-base font-bold max-sm:text-sm ${open ? '' : 'max-sm:line-clamp-1'}`}
-          >
-            <NextStepTitle
-              step={step}
-              here={here}
-              inStage={!here && samePart && target === stage}
-              partName={shownName}
-              samePart={samePart}
-            />
-          </p>
-          {!done && (
             <p
-              id="next-step-detail"
-              data-testid="next-step-detail"
-              className={`text-[15px] text-ink-2 max-sm:text-sm ${open ? '' : 'max-sm:sr-only'}`}
+              data-testid="next-step-title"
+              className={`text-base font-bold max-sm:text-sm ${open ? '' : 'max-sm:line-clamp-1'}`}
             >
-              {step.detail}
+              <NextStepTitle
+                step={step}
+                here={here}
+                inStage={!here && samePart && target === stage}
+                partName={shownName}
+                samePart={samePart}
+              />
             </p>
-          )}
-          {/* 3 行目: そこへ行くボタン. 行き先にいるときは, ボタンの代わりに今の画面ですることを示す */}
-          {!done &&
-            (here ? (
-              <p data-testid="next-step-here" className="py-1 text-[13px] text-ink-3">
-                この画面です
-                <span aria-hidden> ↓</span>
-              </p>
-            ) : (
-              <a
-                href={stagePathUrl(target, path, project, shownPart ?? part)}
-                onClick={click}
-                aria-label={stepButtonName(step, parts)}
-                className={`mt-0.5 shrink-0 rounded-md border px-4 py-1.5 text-[15px] font-bold hover:brightness-110 max-sm:mt-0 max-sm:px-3 max-sm:py-1 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+            {!done && (
+              <p
+                id="next-step-detail"
+                data-testid="next-step-detail"
+                className={`text-[15px] text-ink-2 max-sm:text-sm ${open ? '' : 'max-sm:sr-only'}`}
               >
-                {step.label}
-              </a>
-            ))}
+                {step.detail}
+              </p>
+            )}
+            {/* 3 行目: そこへ行くボタン. 行き先にいるときは, ボタンの代わりに今の画面ですることを示す */}
+            {!done &&
+              (here ? (
+                <p data-testid="next-step-here" className="py-1 text-[13px] text-ink-3">
+                  この画面です
+                  <span aria-hidden> ↓</span>
+                </p>
+              ) : (
+                <a
+                  ref={goRef}
+                  href={stagePathUrl(target, path, project, shownPart ?? part)}
+                  onClick={click}
+                  aria-label={stepButtonName(step, parts)}
+                  className={`mt-0.5 shrink-0 rounded-md border px-4 py-1.5 text-[15px] font-bold hover:brightness-110 max-sm:mt-0 max-sm:px-3 max-sm:py-1 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+                >
+                  {step.label}
+                </a>
+              ))}
+          </div>
         </div>
       </div>
     </section>
