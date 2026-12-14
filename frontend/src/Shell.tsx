@@ -181,14 +181,14 @@ function ProjectSelect({
     onSelect(event.target.value === NONE ? null : event.target.value)
   const labelHidden = project !== null && !parted
   return (
-    // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める (名前の頭が読める幅は残す).
-    // スマホの幅では 1 行目の残りの幅を使う (basis-0 にして, 中身が長くても欄を次の行へ送らない. 名前の頭を
-    // 読める幅 (min-w-32) は残す). 段の欄があるときは, 2 つの欄を右端のボタンの後ろに回してバーの 2 行目に
-    // 並べる (1 行目で幅を分け合うと, どちらの名前も読めないため). 段の無い問題を選んでいるときは, 欄に問題の
-    // 名前が出るので, 欄の名前「問題」は読み上げだけにして 1 行目の幅を欄に回す. --mobile の起動でスマホのボタンが
-    // 増えても, 問題の名前の頭が読める幅 (min-w-24) を 1 行目に残すため
+    // 広い画面でバーを 1 行に収めるとき, 入りきらない分はこの欄を詰める. 名前の頭 (全角 10 文字ほど) が
+    // 読める幅 (min-w-44) は残す. スマホの幅では 1 行目の残りの幅を使う (basis-0 にして, 中身が長くても欄を
+    // 次の行へ送らない. 名前の頭を読める幅 (min-w-32) は残す). 段の欄があるときは, 2 つの欄をまとめた行
+    // (`PartedFields`) に置き, その行の残りの幅を使う. 段の無い問題を選んでいるときは, 欄に問題の名前が出るので,
+    // 欄の名前「問題」は読み上げだけにして 1 行目の幅を欄に回す. --mobile の起動でスマホのボタンが増えても,
+    // 問題の名前の頭が読める幅 (min-w-24) を 1 行目に残すため
     <div
-      className={`flex min-w-0 items-center gap-2 max-sm:grow max-sm:gap-1.5 xl:min-w-32 ${parted ? 'max-sm:order-1 max-sm:min-w-32 max-sm:basis-[55%]' : `max-sm:basis-0 ${labelHidden ? 'max-sm:min-w-24' : 'max-sm:min-w-32'}`}`}
+      className={`flex min-w-0 items-center gap-2 max-sm:grow max-sm:basis-0 max-sm:gap-1.5 xl:min-w-44 ${parted ? 'max-sm:min-w-32' : labelHidden ? 'max-sm:min-w-24' : 'max-sm:min-w-32'}`}
     >
       <label
         htmlFor="studio-project"
@@ -227,6 +227,21 @@ function ProjectSelect({
   )
 }
 
+/**
+ * 段に分けた問題での, 問題の欄と段の欄をまとめる行. スマホの幅 (640px より狭い画面) では, 2 つの欄をこの行に
+ * 入れてバーの 2 行目に並べる (1 行目の右のボタンの後ろに問題の欄が押し込まれると, 長い名前の頭が読めないため).
+ * 640px 以上の画面と段の無い問題では `contents` にして, 2 つの欄をバーに直に並べたときと同じ形にする
+ */
+function PartedFields({ parted, children }: { parted: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={`contents ${parted ? 'max-sm:order-1 max-sm:flex max-sm:w-full max-sm:min-w-0 max-sm:items-center max-sm:gap-1.5' : ''}`}
+    >
+      {children}
+    </div>
+  )
+}
+
 /** 段の欄 (段に分けた問題を選んだときだけ. 選んだ段で段階の並びの進捗と段階の画面を決める. R25) */
 function PartSelect({
   parts,
@@ -239,10 +254,11 @@ function PartSelect({
 }) {
   const index = Math.max(0, parts.indexOf(part))
   return (
-    // スマホの幅では問題の欄と並べてバーの 2 行目に置く. 広い画面では段の名前 (「2 段目「傘」」) を閉じの
-    // 「」」まで読めるよう, 欄を詰めずに中身の幅にする (上限 max-w-60 を超える長い名前は title で全体を読む).
-    // 入りきらない分は問題の欄が詰める
-    <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 sm:shrink-0">
+    // スマホの幅では問題の欄と並べてバーの 2 行目に置き, 選んでいる段の名前の幅にする (残りの幅を問題の欄に
+    // 回すため. 上限は行の 45%). 広い画面でも, 欄の幅は一番長い選択肢でなく選んでいる段の名前で決め, 上限
+    // (max-w-36) を付ける. 一番長い選択肢の幅にすると, 「1 段目」を選んでいても問題の欄の幅を取り, 問題の名前が
+    // 数文字しか読めないため. 上限を超える長い名前は title で全体を読む
+    <div className="flex min-w-0 shrink-0 items-center gap-2 max-sm:max-w-[45%] max-sm:gap-1.5">
       <label htmlFor="studio-part" className={`shrink-0 text-sm ${PARTED_LABEL} ${BAR.muted}`}>
         段
       </label>
@@ -251,7 +267,7 @@ function PartSelect({
         value={part}
         title={partTitleOf(index, part)}
         onChange={(event) => onSelect(event.target.value)}
-        className={`h-8 max-w-60 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:w-full max-sm:max-w-none max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
+        className={`field-sizing-content h-8 max-w-36 min-w-0 rounded-md border border-[#8c959f] bg-[#2d333b] px-2 text-sm text-white max-sm:max-w-full max-sm:px-1.5 dark:bg-[#151b23] ${BAR.focus}`}
       >
         {parts.map((name, index) => (
           <option key={name} value={name}>
@@ -978,26 +994,28 @@ export function Shell() {
           />
           <span className="sr-only">ML-Studio</span>
         </a>
-        <ProjectSelect
-          items={projects.items}
-          loaded={projects.loaded}
-          error={projects.error}
-          project={project}
-          parted={project !== null && part !== null}
-          onSelect={selectProject}
-        />
-        {project !== null && part !== null && (
-          <PartSelect
-            parts={parts}
-            part={part}
-            onSelect={(name) => {
-              // 欄で替えた段は履歴を増やして URL に入れる (戻るで前の段に戻すため).
-              // 推論の結果の画面でも, 欄で選んだ段を結果の段に引き戻さない
-              settleHref(hrefKey)
-              changePart(name, 'push')
-            }}
+        <PartedFields parted={project !== null && part !== null}>
+          <ProjectSelect
+            items={projects.items}
+            loaded={projects.loaded}
+            error={projects.error}
+            project={project}
+            parted={project !== null && part !== null}
+            onSelect={selectProject}
           />
-        )}
+          {project !== null && part !== null && (
+            <PartSelect
+              parts={parts}
+              part={part}
+              onSelect={(name) => {
+                // 欄で替えた段は履歴を増やして URL に入れる (戻るで前の段に戻すため).
+                // 推論の結果の画面でも, 欄で選んだ段を結果の段に引き戻さない
+                settleHref(hrefKey)
+                changePart(name, 'push')
+              }}
+            />
+          )}
+        </PartedFields>
         {project !== null && (
           <a
             href={overviewUrl(project, part)}
