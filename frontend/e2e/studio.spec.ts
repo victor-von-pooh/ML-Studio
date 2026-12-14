@@ -1539,7 +1539,8 @@ test('スマホの幅では上の 2 本のバーを低く保ち, 問題と段の
   await expect(nav.getByRole('link', { name: /^モデルの作成・選定/ })).toBeVisible()
   await expect(page.getByRole('link', { name: '問題のページ', exact: true })).toBeVisible()
 
-  // 段を足すと, 問題の欄と段の欄を 2 行目に並べ, どちらも名前を読める幅にする
+  // 段を足すと, 問題の欄と段の欄を 2 行目に並べ, どちらも名前を読める幅にする. 段の欄は選んでいる段の名前
+  // (「1 段目」) の幅にし, 残りを問題の欄に回す
   const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
     data: { name: '引き止め方' },
   })
@@ -1550,7 +1551,7 @@ test('スマホの幅では上の 2 本のバーを低く保ち, 問題と段の
   await expect(next).toBeVisible()
   expect(await bottom()).toBeLessThanOrEqual(220)
   expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(140)
-  expect((await part.boundingBox())!.width).toBeGreaterThanOrEqual(100)
+  expect((await part.boundingBox())!.width).toBeGreaterThanOrEqual(60)
   await expect(nav.getByRole('link', { name: /^推論/ })).toBeVisible()
   await expect(page.getByRole('link', { name: '問題のページ', exact: true })).toBeVisible()
   expect(errors).toEqual([])
@@ -1624,6 +1625,74 @@ test('上部のバーのアプリの名前はロゴで, 幅 1280 と 390 でバ�
   })
   expect(added.ok(), '段を足せませんでした').toBe(true)
   await check(true)
+  expect(errors).toEqual([])
+})
+
+// 段に分けた問題では, 問題の欄に名前の頭が読める幅を残す (docs/DESIGN.md 3 の節). 幅 1280 では段の欄を
+// 選んでいる段の名前の幅にして上限を付け, 問題の欄に全角 10 文字ほどの幅を残す. 幅 390 では問題の欄と段の欄を
+// 2 行目に並べ, 1 行目にはアプリの名前と右のボタンだけを置く. 長い名前の問題で, どちらの段を選んでも確かめる
+test('段に分けた問題では幅 1280 と 390 で問題の欄に名前の頭が読める', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  const long = '解約しそうな顧客を早めに見つけて引き止める施策を選ぶ'
+  const renamed = await page.request.put(`/api/problem/problems/${id}/name`, {
+    data: { name: long },
+  })
+  expect(renamed.ok(), '問題の名前を替えられませんでした').toBe(true)
+  const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
+    data: { name: '引き止め方' },
+  })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+
+  const home = page.getByRole('link', { name: 'ML-Studio', exact: true })
+  const header = page.locator('header').filter({ has: home })
+  const project = page.getByRole('combobox', { name: '問題', exact: true })
+  const part = page.getByRole('combobox', { name: '段', exact: true })
+  const next = page.getByRole('region', { name: '次にすること' })
+  const boxOf = async (locator: typeof project) => {
+    const box = await locator.boundingBox()
+    expect(box).toBeTruthy()
+    return box!
+  }
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const name of [null, '引き止め方']) {
+      const query = name === null ? '' : `&part=${encodeURIComponent(name)}`
+      await page.goto(`/data?project=${id}${query}`)
+      await expect(next).toBeVisible(STAGE_SHOWN)
+      await expect(part).toBeVisible()
+      await expect(project).toHaveAttribute('title', long)
+      // 写真は確かめる前に撮る (崩れたときも見られるように)
+      await page.screenshot({
+        path: testInfo.outputPath(`fields-${width}-part${name === null ? 1 : 2}.png`),
+        clip: { x: 0, y: 0, width, height: 260 },
+      })
+      const projectBox = await boxOf(project)
+      const partBox = await boxOf(part)
+      if (width === 1280) {
+        // バーは 1 行のまま. 問題の欄は全角 10 文字ほどが読める幅, 段の欄は上限の幅まで
+        expect((await boxOf(header)).height).toBeLessThanOrEqual(57)
+        expect(projectBox.width).toBeGreaterThanOrEqual(176)
+        expect(partBox.width).toBeLessThanOrEqual(144)
+        expect(partBox.x).toBeGreaterThan(projectBox.x + projectBox.width)
+      } else {
+        // 2 つの欄は同じ行 (2 行目) に並び, 1 行目 (アプリの名前の行) より下にある
+        const homeBox = await boxOf(home)
+        expect(projectBox.y).toBeGreaterThanOrEqual(homeBox.y + homeBox.height)
+        expect(Math.abs(projectBox.y - partBox.y)).toBeLessThanOrEqual(2)
+        expect(projectBox.width).toBeGreaterThanOrEqual(140)
+        expect(projectBox.width).toBeGreaterThan(partBox.width)
+        const nextBox = await boxOf(next)
+        expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(220)
+      }
+    }
+  }
   expect(errors).toEqual([])
 })
 
