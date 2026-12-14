@@ -269,10 +269,12 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await trainPart(page, opened, words)
 
   // 4. 推論: 2 段目の実験から推論の段階へ進むと, 段ごとの推論パッケージが登録され, 段をつなぐ画面が開く.
-  // 両方の段が赤なら何も登録せず, 推論パッケージの一覧に理由が出て留まるので, 段をつなぐ画面を開く
+  // 両方の段が赤なら何も登録せず, 推論パッケージの一覧に理由が出て留まるので, 段をつなぐ画面を開く.
+  // 理由の文は頭に段の名前が付くことがある (「1 段目「天気」、2 段目「傘」の学習した実験は…」) ので,
+  // 文の頭は固定しない
   await page.getByRole('button', { name: /^(推論の段階へ|承知の上で進む)$/ }).click()
   const chainUrl = new RegExp(`/infer/chains/${opened}(\\?.*)?$`)
-  const allRed = page.getByText(/^学習した実験はどれも比べる相手を明らかに下回りました。/)
+  const allRed = page.getByText(/学習した実験はどれも比べる相手を明らかに下回りました。/)
   await expect(async () => {
     expect(chainUrl.test(page.url()) || (await allRed.count()) > 0).toBe(true)
   }).toPass({ timeout: 30_000 })
