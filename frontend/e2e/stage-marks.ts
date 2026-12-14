@@ -20,6 +20,9 @@ export function markedName(label: string, mark: Mark, next: boolean, afterStale 
   return `${label} (${text}${afterStale ? `、${AFTER_STALE_LABEL}` : ''}${next ? '、次にする段階' : ''})`
 }
 
+/** 正規表現で特別な意味を持つ文字を, 文字そのものとして読ませる */
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 /**
  * 段階の並びの目印を, リンクの名前の文字 (「データの分析 (未着手、次にする段階)」など) で確かめる.
  * 段階の並びの順に 5 つの目印を渡し, 次にする段階は名前か null (無い). `waiting` は応答の状態が
@@ -37,8 +40,14 @@ export async function expectMarks(
     // 古い段階より後ろの済みの段階は, 薄く出して「古いかもしれない」を足す (R13).
     // 開いている段の状態だけで組むので, 段に分けた問題で別の段が古く推論の段階が済みの場面とは食い違う (今その場面を通る e2e は無い)
     const afterStale = mark === 'done' && states.slice(0, index).includes('stale')
+    const name = markedName(stage.label, mark, stage.label === next, afterStale)
+    // 推論の段階は, 最新の推論の結果が失敗か注意なら名前の末尾に「最新の結果: …」が付く (3 の節.
+    // 結果の良し悪しはこの関数では見ない)
     const link = stages.getByRole('link', {
-      name: markedName(stage.label, mark, stage.label === next, afterStale),
+      name:
+        stage.key === 'infer'
+          ? new RegExp(`^${escapeRegExp(name.slice(0, -1))}(、最新の結果: (失敗|注意))?\\)$`)
+          : name,
       exact: true,
     })
     await expect(link).toBeVisible()
