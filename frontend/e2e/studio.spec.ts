@@ -1511,7 +1511,7 @@ test('上部のバーのアプリの名前はロゴで, 幅 1280 と 390 でバ�
   const home = page.getByRole('link', { name: 'ML-Studio', exact: true })
   const logo = home.locator('img')
   const project = page.getByRole('combobox', { name: '問題', exact: true })
-  const header = page.locator('header')
+  const header = page.locator('header').filter({ has: home })
   const next = page.getByRole('region', { name: '次にすること' })
 
   // タブのアイコンは docs/brand のアイコン (正方形の青い地) を写したもの
@@ -1530,6 +1530,12 @@ test('上部のバーのアプリの名前はロゴで, 幅 1280 と 390 でバ�
         await page.goto(`/data?project=${id}`)
         await expect(next).toBeVisible(STAGE_SHOWN)
         await expect(home).toHaveAttribute('title', 'ホーム (問題の一覧)')
+        // 写真は確かめる前に撮る (崩れたときも見られるように)
+        const name = `bar-${width}-${theme}${parted ? '-parted' : ''}.png`
+        await page.screenshot({
+          path: testInfo.outputPath(name),
+          clip: { x: 0, y: 0, width, height: 260 },
+        })
         if (width === 1280) {
           // ロゴは読み込めて, 縦横の比を保った高さ 40px で出る. バーは 1 行のまま (高さ 57px 以内)
           await expect(logo).toBeVisible()
@@ -1548,11 +1554,6 @@ test('上部のバーのアプリの名前はロゴで, 幅 1280 と 390 でバ�
           expect(box.y + box.height).toBeLessThanOrEqual(parted ? 220 : 200)
           expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(parted ? 140 : 90)
         }
-        const name = `bar-${width}-${theme}${parted ? '-parted' : ''}.png`
-        await page.screenshot({
-          path: testInfo.outputPath(name),
-          clip: { x: 0, y: 0, width, height: 260 },
-        })
       }
     }
   }

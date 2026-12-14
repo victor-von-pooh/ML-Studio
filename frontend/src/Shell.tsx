@@ -147,6 +147,13 @@ class StageBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+/**
+ * 段に分けた問題での, 問題の欄と段の欄の名前 (「問題」と「段」). 1280px 以上 1536px より狭い画面では読み上げだけに
+ * して, 空いた幅を問題の欄に回す. バーを 1 行に収めるこの幅では, 左のロゴと段の欄に幅を取られて問題の名前が
+ * 4 文字ほどしか読めないため. 欄の中身 (問題の名前と「1 段目」) で何の欄かは分かり, 名前はホバーでも読める
+ */
+const PARTED_LABEL = 'xl:max-[1536px]:sr-only'
+
 /** 問題の欄 (問題の設定の段階の一覧から選ぶ. 画面の語は「問題」, コードの名前は project) */
 function ProjectSelect({
   items,
@@ -183,7 +190,7 @@ function ProjectSelect({
     >
       <label
         htmlFor="studio-project"
-        className={`shrink-0 text-sm ${labelHidden ? 'max-sm:sr-only' : ''} ${BAR.muted}`}
+        className={`shrink-0 text-sm ${labelHidden ? 'max-sm:sr-only' : ''} ${parted ? PARTED_LABEL : ''} ${BAR.muted}`}
       >
         問題
       </label>
@@ -234,7 +241,7 @@ function PartSelect({
     // 「」」まで読めるよう, 欄を詰めずに中身の幅にする (上限 max-w-60 を超える長い名前は title で全体を読む).
     // 入りきらない分は問題の欄が詰める
     <div className="flex min-w-0 items-center gap-2 max-sm:order-1 max-sm:grow max-sm:basis-[40%] max-sm:gap-1.5 sm:shrink-0">
-      <label htmlFor="studio-part" className={`shrink-0 text-sm ${BAR.muted}`}>
+      <label htmlFor="studio-part" className={`shrink-0 text-sm ${PARTED_LABEL} ${BAR.muted}`}>
         段
       </label>
       <select
