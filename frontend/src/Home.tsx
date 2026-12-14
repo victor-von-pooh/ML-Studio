@@ -9,7 +9,7 @@ import { overviewUrl, stageUrl } from './stages'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
-/** 主なボタン (緑) と, 並べて置く普通のボタン */
+/** 塗りのボタン (`primary`. 1 つの画面に 1 つ) と, 枠のボタン (`secondary`) */
 const PRIMARY = `inline-flex items-center gap-2 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 ${FOCUS}`
 const SECONDARY = `inline-flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-[15px] font-medium text-ink hover:bg-surface-2 ${FOCUS}`
 
@@ -46,29 +46,67 @@ function CreateButton({
 /** 入口の文 (このアプリでできることと, 初めての人がすること) */
 const WELCOME = [
   'ML-Studio では、解きたい問題を決めて、データの分析から推論までを進めます。コードは書かず、画面の操作だけで進められます。',
-  '初めてなら、まずチュートリアルを試してください。気象庁のデータを使って、「3 日後に折り畳み傘を持っていくべきか」を最後まで解きます。',
+  '初めてなら、まずチュートリアルで流れを覚えてください。',
 ]
+
+/** 入口の始め方のカード (何から始めるかの 1 行と, そこへ進むボタン) */
+function StartCard({
+  title,
+  text,
+  children,
+}: {
+  title: string
+  text: string
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid="home-start"
+      className="flex flex-col items-start gap-2 rounded-lg border border-line bg-bg p-4"
+    >
+      <h2 id={id} className="text-[17px] font-bold">
+        {title}
+      </h2>
+      <p className="text-[15px] text-ink-2">{text}</p>
+      {/* 文の長さが違っても, 横に並べた 2 枚のボタンの高さをそろえる */}
+      <div className="mt-auto pt-2">{children}</div>
+    </section>
+  )
+}
 
 /** 問題が 1 つも無いときの, 初めての人への入口 */
 function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
   return (
     <section
       aria-labelledby="home-welcome"
-      className="flex flex-col items-start gap-4 rounded-xl border border-line bg-surface px-6 py-8"
+      className="mx-auto flex w-full max-w-[720px] flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-6 sm:px-6 sm:py-8"
     >
-      <h1 id="home-welcome" className="text-[28px] leading-tight font-bold">
+      <h1 id="home-welcome" className="text-[24px] leading-tight font-bold sm:text-[28px]">
         ML-Studio へようこそ
       </h1>
-      <div className="flex max-w-[640px] flex-col gap-2 text-base text-ink">
+      <div className="flex flex-col gap-2 text-base text-ink">
         <p>{WELCOME[0]}</p>
         <p>{WELCOME[1]}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => onOpenTutorial(1)} className={PRIMARY}>
-          <BookOpen size={16} aria-hidden />
-          チュートリアルで始める
-        </button>
-        <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+      {/* 2 つの始め方の違いを, ボタンの色でなく文で分かるようにする. 幅が狭いときは縦に並べる */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <StartCard
+          title="傘の課題で流れを覚える"
+          text="気象庁のデータで、「3 日後に折り畳み傘を持っていくべきか」を最後まで解きます。"
+        >
+          <button type="button" onClick={() => onOpenTutorial(1)} className={PRIMARY}>
+            <BookOpen size={16} aria-hidden />
+            チュートリアルで始める
+          </button>
+        </StartCard>
+        <StartCard
+          title="自分の課題で始める"
+          text="解きたい問題に名前を付けて、問題の設定から始めます。"
+        >
+          <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+        </StartCard>
       </div>
     </section>
   )
@@ -124,8 +162,9 @@ function ProblemRow({
     .join(' ')
   return (
     <li className={row} data-testid="home-problem">
-      <div className="flex items-center gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      {/* 時刻は, 幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <a
               href={overviewUrl(view.id)}
@@ -167,12 +206,18 @@ function ProblemRow({
             {step.text}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
-          <span id={`${id}-time`} className="text-[13px] text-ink-3">
-            {`更新 ${formatTime(view.updatedAt)}`}
-          </span>
-          <ChevronRight size={18} className="text-ink-3" aria-hidden />
-        </div>
+        <span
+          id={`${id}-time`}
+          data-testid="home-time"
+          className="col-start-1 row-start-2 text-[13px] text-ink-3 sm:col-start-2 sm:row-start-1"
+        >
+          {`更新 ${formatTime(view.updatedAt)}`}
+        </span>
+        <ChevronRight
+          size={18}
+          className="col-start-2 row-span-2 row-start-1 text-ink-3 sm:col-start-3 sm:row-span-1"
+          aria-hidden
+        />
       </div>
     </li>
   )
@@ -197,7 +242,8 @@ function ListHeader({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
         >
           チュートリアルを開く
         </button>
-        <CreateButton onOpenProblemStage={onOpenProblemStage} className={PRIMARY} />
+        {/* 一覧では自分の問題を探すのが主なので, 塗りでなく枠のボタンにする */}
+        <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
       </div>
     </header>
   )
