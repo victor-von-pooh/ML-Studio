@@ -287,7 +287,7 @@ function StageRow({
       <span
         className={`flex w-64 shrink-0 items-center gap-2 font-medium whitespace-nowrap ${afterStale ? 'text-ink-3' : ''}`}
       >
-        <span className="flex w-3 justify-center self-center">
+        <span className="flex w-4 justify-center self-center">
           {state !== null && (
             <StageDot stage={stage} state={state} testId="overview-dot" dim={afterStale} />
           )}
