@@ -4,58 +4,14 @@ import type { ProgressState } from './stateLabels'
 import type { StageKey } from './stages'
 
 /**
- * 段階の目印の点の形. 色の差が見えなくても状態を見分けられるよう, 状態ごとに形を変える
- * (済みは塗った丸, 実行中は回る輪, 古いは半分だけ塗った丸, 前提が不足は「!」の入った四角, 不要は破線の丸,
- * 未着手は枠だけの丸). 状態はリンクの名前の文字でも伝える
+ * 段階の状態の印の形と色. 上部のバーの丸と問題のページの点で同じものを使う (同じ状態が
+ * 場所によって違う形に見えないようにするため). 形と色は共通の部品の「状態の印と色」に合わせる
+ * (済みは灰の地の丸に緑のチェック, 実行中は主色の輪, 古いは黄の三角に「!」, 前提が不足は
+ * 赤の丸に「×」, 未着手は灰の枠, 不要は灰の破線の枠). 古いと前提が不足は形でも分け,
+ * 色が見分けにくくても読めるようにする. 済みを緑の地にしないのは, 緑の塗りの地をボタンだけに
+ * 使うため. 読み上げから外す (状態はリンクの名前の文字で読む). SHAPE は上部のバーの暗い地に置くときの色
  */
-const DOT: Record<ProgressState, string> = {
-  done: 'size-2.5 rounded-full bg-[#4ac26b]',
-  running:
-    'size-2.5 rounded-full border-2 border-[#54aeff] border-t-transparent animate-spin motion-reduce:animate-none',
-  stale:
-    'size-2.5 rounded-full border-2 border-[#d4a72c] bg-[linear-gradient(90deg,#d4a72c_50%,transparent_50%)]',
-  blocked:
-    'flex size-3 items-center justify-center rounded-[3px] bg-[#ff8182] text-[9px] leading-none font-bold text-[#1f2328]',
-  skip: 'size-2.5 rounded-full border-2 border-dashed border-[#8c959f]',
-  none: 'size-2.5 rounded-full border-2 border-[#8c959f]',
-}
-
-/**
- * 段階の目印の点 (読み上げから外す. 状態はリンクの名前の文字で読む). `testId` は省くと
- * `stage-dot-<段階の鍵>` (上部のバーの段階の並び. 問題のページは同じ段階の点を段ごとに出すので別の名前にする).
- * `dim` は古い段階より後ろの済みの段階で, 点も薄く出す (名前の文字だけ薄くても, 点の色で済みと読めてしまうため)
- */
-export function StageDot({
-  stage,
-  state,
-  testId,
-  dim = false,
-}: {
-  stage: StageKey
-  state: ProgressState
-  testId?: string
-  dim?: boolean
-}) {
-  return (
-    <span
-      aria-hidden
-      data-testid={testId ?? `stage-dot-${stage}`}
-      data-dot={state}
-      className={`box-border shrink-0 ${DOT[state]} ${dim ? 'opacity-60' : ''}`}
-    >
-      {state === 'blocked' ? '!' : null}
-    </span>
-  )
-}
-
-/**
- * 上部のバーの段階の丸. 番号の入った丸で, 状態ごとに形と色を替える. 形と色は共通の部品の
- * 「状態の印と色」に合わせる (済みは灰の地の丸に緑のチェック, 実行中は主色の輪, 古いは黄の三角に「!」,
- * 前提が不足は赤の丸に「×」, 未着手は灰の枠, 不要は灰の破線の枠). 古いと前提が不足は形でも分け,
- * 色が見分けにくくても読めるようにする. 済みを緑の地にしないのは, 緑の塗りの地をボタンだけに使うため.
- * 読み上げから外す (状態はリンクの名前の文字で読む)
- */
-const CIRCLE: Record<ProgressState, string> = {
+const SHAPE: Record<ProgressState, string> = {
   done: 'rounded-full border border-[#6e7781] bg-[#424a53] text-[#4ac26b]',
   running: 'rounded-full border-2 border-[#54aeff] text-[#54aeff]',
   // 三角の地は中の SVG で描く (枠の形を丸にしないため)
@@ -63,6 +19,16 @@ const CIRCLE: Record<ProgressState, string> = {
   blocked: 'rounded-full bg-[#ff8182] text-[#1f2328]',
   skip: 'rounded-full border-2 border-dashed border-[#8c959f] text-[#8c959f]',
   none: 'rounded-full border-2 border-[#8c959f] text-[#d1d9e0]',
+}
+
+/**
+ * 画面の地 (明るいテーマと暗いテーマ) に置くときの色. 形は SHAPE と同じで, 済みの地と
+ * 実行中の輪だけを画面の色の変数から取る (済みの地を画面の地に合わせた灰にするため)
+ */
+const PAGE_SHAPE: Record<ProgressState, string> = {
+  ...SHAPE,
+  done: 'rounded-full border border-line bg-surface-2 text-label-done-text',
+  running: 'rounded-full border-2 border-accent text-accent',
 }
 
 /** 推論の丸の右上に重ねる, 最新の推論の結果の点 (失敗は赤の丸に「×」, 注意は黄の三角に「!」) */
@@ -96,8 +62,88 @@ function Triangle({ outline = false }: { outline?: boolean }) {
 }
 
 /**
- * 上部のバーの段階の丸 (読み上げから外す). `testId` は省くと `stage-dot-<段階の鍵>`.
- * `dim` は古い段階より後ろの済みの段階で薄く出す. `result` は推論の丸に重ねる最新の結果の点
+ * 状態の印の本体. `order` があれば, 実行中, 未着手, 不要の丸に段階の番号を入れる.
+ * `sizeClass` は大きさと文字の大きさ, `checkSize` は済みのチェックの大きさ
+ */
+function StageShape({
+  stage,
+  state,
+  order,
+  testId,
+  dim,
+  sizeClass,
+  checkSize,
+  onPage,
+}: {
+  stage: StageKey
+  state: ProgressState
+  order: number | null
+  testId: string | undefined
+  dim: boolean
+  sizeClass: string
+  checkSize: number
+  /** 画面の地に置くか (false は上部のバーの暗い地) */
+  onPage: boolean
+}) {
+  const mark =
+    state === 'done' ? (
+      <Check size={checkSize} strokeWidth={3.5} />
+    ) : state === 'stale' ? (
+      <span className="relative">!</span>
+    ) : state === 'blocked' ? (
+      '×'
+    ) : (
+      order
+    )
+  return (
+    <span
+      aria-hidden
+      data-testid={testId ?? `stage-dot-${stage}`}
+      data-dot={state}
+      data-shape={state === 'stale' ? 'triangle' : 'circle'}
+      className={`relative box-border flex shrink-0 items-center justify-center leading-none font-bold tabular-nums ${sizeClass} ${(onPage ? PAGE_SHAPE : SHAPE)[state]} ${dim ? 'opacity-60' : ''}`}
+    >
+      {state === 'stale' && <Triangle />}
+      {mark}
+    </span>
+  )
+}
+
+/**
+ * 問題のページの段階の行の点 (読み上げから外す. 状態はリンクの名前の文字で読む). 形は
+ * 上部のバーの丸と同じで, 番号を入れない小さな大きさにする. 色は画面の地に合わせる. `testId` は省くと
+ * `stage-dot-<段階の鍵>` (問題のページは同じ段階の点を段ごとに出すので別の名前を渡す).
+ * `dim` は古い段階より後ろの済みの段階で, 点も薄く出す (名前の文字だけ薄くても, 点の色で済みと読めてしまうため)
+ */
+export function StageDot({
+  stage,
+  state,
+  testId,
+  dim = false,
+}: {
+  stage: StageKey
+  state: ProgressState
+  testId?: string
+  dim?: boolean
+}) {
+  return (
+    <StageShape
+      stage={stage}
+      state={state}
+      order={null}
+      testId={testId}
+      dim={dim}
+      sizeClass="size-4 text-[10px]"
+      checkSize={10}
+      onPage
+    />
+  )
+}
+
+/**
+ * 上部のバーの段階の丸 (読み上げから外す). 番号の入った丸で, 形と色は StageDot と同じ.
+ * `testId` は省くと `stage-dot-<段階の鍵>`. `dim` は古い段階より後ろの済みの段階で薄く出す.
+ * `result` は推論の丸に重ねる最新の結果の点
  */
 export function StageCircle({
   stage,
@@ -115,28 +161,18 @@ export function StageCircle({
   dim?: boolean
   result?: ResultMark | null
 }) {
-  const mark =
-    state === 'done' ? (
-      <Check size={12} strokeWidth={3.5} />
-    ) : state === 'stale' ? (
-      <span className="relative">!</span>
-    ) : state === 'blocked' ? (
-      '×'
-    ) : (
-      order
-    )
   return (
     <span aria-hidden className="relative flex shrink-0">
-      <span
-        aria-hidden
-        data-testid={testId ?? `stage-dot-${stage}`}
-        data-dot={state}
-        data-shape={state === 'stale' ? 'triangle' : 'circle'}
-        className={`relative box-border flex size-5 items-center justify-center text-[11px] leading-none font-bold tabular-nums max-sm:size-[18px] max-sm:text-[10px] ${CIRCLE[state]} ${dim ? 'opacity-60' : ''}`}
-      >
-        {state === 'stale' && <Triangle />}
-        {mark}
-      </span>
+      <StageShape
+        stage={stage}
+        state={state}
+        order={order}
+        testId={testId}
+        dim={dim}
+        sizeClass="size-5 text-[11px] max-sm:size-[18px] max-sm:text-[10px]"
+        checkSize={12}
+        onPage={false}
+      />
       {result !== null && (
         <span
           data-testid={`stage-result-${stage}`}

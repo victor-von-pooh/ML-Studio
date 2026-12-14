@@ -3371,6 +3371,10 @@ describe('ホーム', () => {
     )
     // 2 段目のモデルの作成・選定が古いので 1 つ (次にすることは, 段階の順で先にあるデータの分析)
     expect(within(rows[0]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
+    // 古いの印は段階の並びと同じ三角 (色だけで伝えない)
+    expect(
+      within(rows[0]!).getByTestId('home-stale').querySelector('[data-shape="triangle"]'),
+    ).not.toBeNull()
     expect(rows[1]).not.toHaveTextContent('つの段')
     expect(within(rows[1]!).getByTestId('home-stale')).toHaveTextContent('古い段階 1')
     expect(rows[1]).toHaveTextContent(/更新 2026-12-09 \d\d:\d\d/)

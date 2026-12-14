@@ -187,8 +187,10 @@ function ProblemRow({
               <span
                 id={`${id}-stale`}
                 data-testid="home-stale"
-                className="rounded-full border border-label-warn-border bg-label-warn-bg px-2.5 py-0.5 text-[13px] font-semibold text-label-warn-text"
+                className="inline-flex items-center gap-1 rounded-full border border-label-warn-border bg-label-warn-bg px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap text-label-warn-text"
               >
+                {/* 古いの印は段階の並びと同じ三角 (「状態の印と色」の注意) */}
+                <TriangleAlert size={14} className="shrink-0" aria-hidden data-shape="triangle" />
                 {`古い段階 ${stale}`}
               </span>
             )}
