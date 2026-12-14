@@ -3557,7 +3557,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
     expect(infer()).not.toHaveAccessibleName(/最新の結果/)
   })
 
-  it('アプリの名前のリンクは家の絵を添えてホームへ移り, 名前は「ML-Studio」のまま読む', async () => {
+  it('アプリの名前のリンクは家の絵とロゴでホームへ移り, 名前は「ML-Studio」のまま読む', async () => {
     mockProblems([{ id: '111111111111', name: '解約' }])
     window.history.replaceState(null, '', '/data?project=111111111111')
     await renderShell()
@@ -3565,6 +3565,10 @@ describe('上部のバーの段階の丸と家の絵', () => {
     expect(home).toHaveAttribute('href', '/')
     expect(home).toHaveAttribute('title', 'ホーム (問題の一覧)')
     expect(home.querySelector('svg.lucide-house')).not.toBeNull()
+    // ロゴは docs/brand の暗い背景用の絵を読み, 読み上げでは飛ばす (名前は「ML-Studio」の文字で読む)
+    const logo = home.querySelector('img')
+    expect(logo?.getAttribute('src')).toMatch(/logo-studio-dark\.svg$/)
+    expect(logo).toHaveAttribute('alt', '')
   })
 
   it('段階の間に矢印を置き, 読み上げでは番号付きの並びとして読む', async () => {

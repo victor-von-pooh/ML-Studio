@@ -31,12 +31,6 @@
 
 ## 優先度 中
 
-### 上部のバーとタブのアイコンを docs/brand のロゴに替える
-- 何を: 上部のバーの左のアプリの名前を `docs/brand/logo-studio-dark.svg` に, `frontend/public/favicon.svg` を `docs/brand/icon-studio.svg` に替える. 上部のバーでは今の「ML-Studio」の文字より横幅が 40px ほど増えるので, 問題の欄を詰める幅を見直す. 読み上げの名前は「ML-Studio」のままにする
-- なぜ: ロゴを決めたので, 毎日目にする所から同じ絵にするため (docs/DESIGN.md の 13 の節)
-- 終わりの条件: 上部のバーとタブにロゴが出て, 1280px と 390px で上部のバーが崩れないことを e2e の写真で確かめる
-- つながり: ML-Mobile のアイコンと画面の基調の色は ML-Mobile #209 で頼んだ
-
 ### 次にすることのバーとホームにエミルを置く
 - 何を: docs/DESIGN.md の 14 の節の表のとおり, 次にすることのバーに `emil-point.svg` (動く), `emil-point-still.svg`, `emil-sleep.svg`, `emil-fruit.svg` を状態で替えて置き, 次にすることの中身が替わった時と, バーを新しく出した時だけ首を 3 回伸ばしてボタンを光らせる. 問題が無いときのホームの入口に `emil-look-up.svg`, ML-Studio が読めないことを知らせる本文の欄に `emil-tilt.svg` を置く
 - なぜ: 次にすることが替わっても, 今は文とボタンが静かに替わるだけで気付きにくい. エミルの首を矢印にして, 次に押す所へ目を向けるため
@@ -54,7 +48,7 @@
 ### 変えたファイルに合わせて CI で流す検査を絞る
 - 何を: 今の CI (`.github/workflows/ci.yml`) は, PR ごとに docs, backend, frontend, e2e, journey の 5 つのジョブを全て流す. 変えたファイルの場所を見て, 要るジョブだけを流す. 次の決まりで絞る
     - docs のジョブはどの PR でも流す (`check_docs.py` は全てのファイルを見て, `check_versions.py` と `check_parts.py` は backend の依存, submodule, 共通の部品を読むため)
-    - 飛ばしてよいのは backend, frontend, e2e, journey だけ. 文書だけの PR では, この 4 つを飛ばす. ただし `docs/TUTORIAL.md` を変えた PR は frontend を流す (`chapters.test.ts` が読むため). `docs/brand/` は今どのジョブも読まないが, 上部のバーをロゴに替えた後は frontend が読むので見直す
+    - 飛ばしてよいのは backend, frontend, e2e, journey だけ. 文書だけの PR では, この 4 つを飛ばす. ただし `docs/TUTORIAL.md` を変えた PR は frontend を流す (`chapters.test.ts` が読むため). `docs/brand/` を変えた PR も frontend を流す (上部のバーがロゴを読み, `brand.test.ts` がタブのアイコンと比べるため)
     - 次の PR は全てを流す. 5 つのアプリの submodule を上げた PR, 共通の部品 (`parts/`) を変えた PR, `.github/`, `scripts/`, `Makefile`, `.gitmodules` を変えた PR
     - main への push は全てを流す (差分の基準が PR と違うため)
     - 絞り方はジョブの中で変えたファイルを調べて, 要らないジョブを飛ばす形にする (ワークフローごと起動しない形にすると, 後で検査を必須にしたときに結果が来ないまま止まるため)

@@ -1497,6 +1497,76 @@ test('スマホの幅では上の 2 本のバーを低く保ち, 問題と段の
   expect(errors).toEqual([])
 })
 
+// 上部のバーのアプリの名前は家の絵とロゴ (docs/DESIGN.md 3 の節と 13 の節). 幅 1280 ではロゴを出して 1 行に
+// 収め, 幅 390 では家の絵だけにする. 段の無い問題と段に分けた問題, ライトモードとダークモードで, バーが
+// 崩れず問題の欄に名前の頭が読める幅が残ることを確かめ, バーの写真を残す. タブのアイコンも docs/brand の絵
+test('上部のバーのアプリの名前はロゴで, 幅 1280 と 390 でバーが崩れない', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  const home = page.getByRole('link', { name: 'ML-Studio', exact: true })
+  const logo = home.locator('img')
+  const project = page.getByRole('combobox', { name: '問題', exact: true })
+  const header = page.locator('header')
+  const next = page.getByRole('region', { name: '次にすること' })
+
+  // タブのアイコンは docs/brand のアイコン (正方形の青い地) を写したもの
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
+  const favicon = await page.request.get('/favicon.svg')
+  expect(await favicon.text()).toContain('mls-icon-clip')
+
+  const check = async (parted: boolean) => {
+    for (const theme of ['light', 'dark'] as const) {
+      const toggle = page.getByRole('button', {
+        name: theme === 'dark' ? 'ダークモードにする' : 'ライトモードにする',
+      })
+      if (await toggle.isVisible()) await toggle.click()
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto(`/data?project=${id}`)
+        await expect(next).toBeVisible(STAGE_SHOWN)
+        await expect(home).toHaveAttribute('title', 'ホーム (問題の一覧)')
+        if (width === 1280) {
+          // ロゴは読み込めて, 縦横の比を保った高さ 40px で出る. バーは 1 行のまま (高さ 57px 以内)
+          await expect(logo).toBeVisible()
+          expect(
+            await logo.evaluate((img) => 'naturalWidth' in img && img.naturalWidth),
+          ).toBeTruthy()
+          const box = (await logo.boundingBox())!
+          expect(box.height).toBe(40)
+          expect(Math.round(box.width)).toBe(107)
+          expect((await header.boundingBox())!.height).toBeLessThanOrEqual(57)
+          expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(128)
+        } else {
+          // 幅 390 では家の絵だけにし, 上の 2 本のバーの高さの決まりを守る
+          await expect(logo).toBeHidden()
+          const box = (await next.boundingBox())!
+          expect(box.y + box.height).toBeLessThanOrEqual(parted ? 220 : 200)
+          expect((await project.boundingBox())!.width).toBeGreaterThanOrEqual(parted ? 140 : 90)
+        }
+        const name = `bar-${width}-${theme}${parted ? '-parted' : ''}.png`
+        await page.screenshot({
+          path: testInfo.outputPath(name),
+          clip: { x: 0, y: 0, width, height: 260 },
+        })
+      }
+    }
+  }
+
+  await check(false)
+  // 段を足すと, 段の欄の分だけ問題の欄が詰まる
+  const added = await page.request.post(`/api/problem/problems/${id}/parts`, {
+    data: { name: '引き止め方' },
+  })
+  expect(added.ok(), '段を足せませんでした').toBe(true)
+  await check(true)
+  expect(errors).toEqual([])
+})
+
 // 問題の設定の段階の画面で段を足すと, ページを開き直さなくても上部のバーに段の欄が出る. 問題の設定の段階の
 // 画面は作り直さない. 段の欄で選んだ段で, データの分析の段階を開ける
 test('段を足した直後に上部のバーに段の欄が出て, その段でデータの分析を開ける', async ({ page }) => {
