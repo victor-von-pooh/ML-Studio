@@ -340,7 +340,9 @@ export async function openLaunchDetails(page: Page): Promise<void> {
  */
 export async function unfoldQuestions(page: Page) {
   const more = page.getByRole('button', { name: 'この節の問いを全て出す' })
-  if (await more.isVisible()) await more.click()
+  // 確定の後に次に答える問いが替わると, 見えた直後にボタンが消えることがある. 消えたら押さずに先へ進む
+  // (押す前に消えたボタンを, テストの時間いっぱい待たないため)
+  if (await more.isVisible()) await more.click({ timeout: 5_000 }).catch(() => undefined)
   for (const open of await page.getByRole('button', { name: '答えを直す', exact: true }).all())
     if (await open.isVisible()) await open.click()
   // 答えた問いのうち, 要約 1 行に畳んだものも開く. 上の欄 (次にすることのバーなど) に重なっても押せるように,
