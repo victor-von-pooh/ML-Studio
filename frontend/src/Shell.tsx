@@ -432,7 +432,7 @@ function StageNav({
 
 /**
  * 次にすることのバーの題 (1 行目. docs/DESIGN.md 3 の節の「題の形」). 段に分けた問題では段の呼び名を頭に
- * 付け, 開いている段と別の段なら「<段>に替えて、」と書く (段の欄と違う段の話だと, 頭で分かるようにするため)
+ * 付け, 開いている段と別の段なら「<段>に切り替えて、」と書く (段の欄と違う段の話だと, 頭で分かるようにするため)
  */
 function NextStepTitle({
   step,
@@ -474,7 +474,7 @@ function NextStepTitle({
   return (
     <>
       <span data-testid="next-step-part">{partName}</span>
-      {samePart ? 'の' : 'に替えて、'}
+      {samePart ? 'の' : 'に切り替えて、'}
       {action}
     </>
   )

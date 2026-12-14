@@ -1593,7 +1593,7 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar.getByTestId('next-step-part')).toHaveText('2 段目「引き止め方」', STAGE_SHOWN)
   await expect(bar.getByTestId('next-step-title')).toHaveText(
-    '2 段目「引き止め方」に替えて、問題の設定の段階で、問いに答える',
+    '2 段目「引き止め方」に切り替えて、問題の設定の段階で、問いに答える',
   )
   const detail = await bar.getByTestId('next-step-detail').innerText()
 

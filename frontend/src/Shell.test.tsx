@@ -959,13 +959,17 @@ describe('ML-Studio の画面', () => {
       // 点は状態ごとに形を変える (色の差が見えなくても見分けられるように)
       const dot = (key: string) => screen.getByTestId(`stage-dot-${key}`)
       expect(dot('problem')).toHaveAttribute('data-dot', 'done')
-      expect(dot('problem')).toHaveClass('bg-[#4ac26b]')
+      // 済みは灰の地に緑のチェック (緑の塗りの地はボタンだけに使う)
+      expect(dot('problem')).toHaveClass('bg-[#424a53]', 'text-[#4ac26b]')
+      expect(dot('problem')).not.toHaveClass('bg-[#4ac26b]')
+      // 古いは黄の三角に「!」, 前提が不足は赤の丸に「×」(色だけでなく形でも分ける)
       expect(dot('data')).toHaveAttribute('data-dot', 'stale')
-      expect(dot('data')).toHaveClass('bg-[#d4a72c]')
+      expect(dot('data')).toHaveAttribute('data-shape', 'triangle')
       expect(dot('data')).toHaveTextContent('!')
       expect(dot('model')).toHaveAttribute('data-dot', 'blocked')
-      expect(dot('model')).toHaveTextContent('!')
-      expect(dot('model')).toHaveClass('bg-[#ff8182]')
+      expect(dot('model')).toHaveAttribute('data-shape', 'circle')
+      expect(dot('model')).toHaveTextContent('×')
+      expect(dot('model')).toHaveClass('bg-[#ff8182]', 'rounded-full')
       expect(dot('train')).toHaveAttribute('data-dot', 'running')
       expect(dot('train')).toHaveClass('border-[#54aeff]')
       expect(dot('infer')).toHaveAttribute('data-dot', 'none')
@@ -2591,7 +2595,7 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(bar()).toHaveTextContent('データセットを書き出す'))
     expect(within(bar()).getByTestId('next-step-part')).toHaveTextContent('2 段目「傘が要るか」')
     expect(within(bar()).getByTestId('next-step-title')).toHaveTextContent(
-      /^2 段目「傘が要るか」に替えて、データの分析の段階で、データセットを書き出す$/,
+      /^2 段目「傘が要るか」に切り替えて、データの分析の段階で、データセットを書き出す$/,
     )
     expect(studio.urls).toContain('/api/studio/problems/111111111111')
     // 段階の並びは開いている段 (1 段目) の進みなので, 別の段の段階を目立たせない
@@ -3514,6 +3518,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
     const dot = screen.getByTestId('stage-result-infer')
     expect(dot).toHaveTextContent('×')
     expect(dot).toHaveClass('bg-[#ff8182]')
+    expect(dot).toHaveAttribute('data-shape', 'circle')
     // 点は読み上げから外す (名前の文字で読む)
     expect(dot.closest('[aria-hidden="true"]')).not.toBeNull()
   })
@@ -3526,7 +3531,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
     await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'failed'))
   })
 
-  it('最新の推論の結果が注意なら黄の点に「!」, 良いときと結果が無いときは点を出さない', async () => {
+  it('最新の推論の結果が注意なら黄の三角に「!」, 良いときと結果が無いときは点を出さない', async () => {
     mockProblems([{ id: '111111111111', name: '解約' }])
     studio.byId['111111111111'] = { status: 200, body: withResult('unknown', null) }
     window.history.replaceState(null, '', '/data?project=111111111111')
@@ -3535,6 +3540,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
     await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'caution'))
     expect(infer()).toHaveAccessibleName(/最新の結果: 注意\)$/)
     expect(screen.getByTestId('stage-result-infer')).toHaveTextContent('!')
+    expect(screen.getByTestId('stage-result-infer')).toHaveAttribute('data-shape', 'triangle')
     unmount()
 
     // 推論の段階の状態が出たら, 問題の値を読み終えている
