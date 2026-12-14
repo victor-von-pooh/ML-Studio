@@ -294,9 +294,10 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | 指標の名前 | ML-Quest の `METRIC_NAMES` |
 | 前処理の手順の名前 (`impute` → 欠損の補完 など) | ML-EDA の `STEP_NAMES` |
 | データの型の名前と種類の名前 | ML-EDA の `TYPE_NAMES` と `KIND_NAMES` |
+| 項目の種類の名前 (`capture` → 多視点の撮影 など) | ML-EDA の `ENTRY_KIND_NAMES` |
 | 分割の名前 (`valid` → 検証用 など) | ML-Inference の `SPLIT_NAMES` (1 か所にまとめる) |
 
-- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`) を返す. 各アプリのフロントエンドには名前の表を持たない
+- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`) を返す. 各アプリのフロントエンドには名前の表を持たない
 - 画面だけで使う名前 (バックエンドが返さないもの) は, ML-Studio の `parts/` に置き, 各アプリがコピーする. 共通の部品と同じ扱いで, 正は `parts/` の 1 か所にあり, コピーが正と同じことを `check_parts.py` で確かめる
 - 推論パッケージの種類のうちタスクに当たるもの (`anomaly`, `uplift`, `price`, `demand`, `group`, `rank`) は, タスクの名前で出す
 - 名前の中身は, 上の「機械学習の言葉」の決め方に従う
