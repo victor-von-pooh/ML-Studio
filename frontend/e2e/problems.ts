@@ -321,15 +321,16 @@ export async function exportAndGo(page: Page, name: string, stage: string): Prom
 }
 
 /**
- * 学習・評価の段階の学習を起動する画面で, エポック数などの欄を入れた「詳しく」を開く
- * (ML-Dashboard は慣れた人向けの欄を閉じた「詳しく」に入れる. 開いていればそのまま)
+ * 学習・評価の段階の学習を起動する画面で, エポック数などの欄を入れた「調整する」の欄を開く
+ * (ML-Dashboard は既定のままでも進める欄をたたんで出す. 開いていればそのまま)
  */
 export async function openLaunchDetails(page: Page): Promise<void> {
-  const summary = page.locator('summary', { hasText: /^詳しく \(スクリプト/ })
-  const details = page.locator('details', { has: summary })
-  await expect(summary).toBeVisible({ timeout: 30_000 })
-  if ((await details.getAttribute('open')) === null) await summary.click()
-  await expect(details).toHaveAttribute('open', '')
+  // 学習の設定は「調整する」の欄 (Fold) にたたんである. ボタンの名前は頭だけで合わせる
+  // (Chrome では「調整する 、 既定のまま」と読まれるため)
+  const fold = page.getByRole('button', { name: /^調整する/ })
+  await expect(fold).toBeVisible({ timeout: 30_000 })
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
 }
 
 /**

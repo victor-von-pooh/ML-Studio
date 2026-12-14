@@ -5,7 +5,16 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { Badge, Card, DoneMark, MoreMenu, ShortPath, VerdictBadge, type MenuAction } from './common'
+import {
+  Badge,
+  Card,
+  DoneMark,
+  Fold,
+  MoreMenu,
+  ShortPath,
+  VerdictBadge,
+  type MenuAction,
+} from './common'
 import { formatDateTime, shortPath } from './common-utils'
 
 // テストの中で差し替える navigator.clipboard と document.execCommand の元の形
@@ -166,6 +175,99 @@ function renderMenu(actions?: MenuAction[]) {
     trigger: screen.getByRole('button', { name: 'その他の操作' }),
   }
 }
+
+test('たたむ欄は初めはたたみ, 見出しの行に要約を出す', () => {
+  render(
+    <Fold title="調整する" summary="既定のまま">
+      <label>
+        学習率
+        <input />
+      </label>
+    </Fold>,
+  )
+  const button = screen.getByRole('button', { name: '調整する、既定のまま' })
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  // 中身は開くまで描かない. 結んだ先の欄はたたんでいても木にある
+  const panel = document.getElementById(button.getAttribute('aria-controls') ?? '')
+  expect(panel).not.toBeNull()
+  expect(panel).not.toBeVisible()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  // 区域の名前は見出しだけ (要約が変わっても同じ名前で探せるように)
+  expect(screen.getByRole('region', { name: '調整する' })).toContainElement(button)
+  expect(screen.getByRole('heading', { level: 2 })).toContainElement(button)
+})
+
+test('たたむ欄は見出しの行を押すと開け閉めし, 一度開いた中身はたたんでも残す', () => {
+  render(
+    <Fold title="調整する" summary="3 項目を変えた">
+      <label>
+        学習率
+        <input />
+      </label>
+    </Fold>,
+  )
+  const button = screen.getByRole('button', { name: /^調整する/ })
+  expect(button).toHaveTextContent('3 項目を変えた')
+  fireEvent.click(button)
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  const input = screen.getByRole('textbox', { name: '学習率' })
+  expect(input).toBeVisible()
+  fireEvent.change(input, { target: { value: '0.01' } })
+  fireEvent.click(button)
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(input).not.toBeVisible()
+  fireEvent.click(button)
+  expect(screen.getByRole('textbox', { name: '学習率' })).toHaveValue('0.01')
+})
+
+test('たたむ欄の開け閉めは button なので, キーボードで focus して操作できる', () => {
+  render(
+    <Fold title="詳しく見る">
+      <p>学習曲線</p>
+    </Fold>,
+  )
+  const button = screen.getByRole('button', { name: '詳しく見る' })
+  expect(button.tagName).toBe('BUTTON')
+  expect(button).toHaveAttribute('type', 'button')
+  button.focus()
+  expect(button).toHaveFocus()
+  // Enter と Space はブラウザが click にするので, ここでは click で開いたことを見る
+  fireEvent.click(button)
+  expect(screen.getByText('学習曲線')).toBeVisible()
+})
+
+test('たたむ欄は要約なしと見出しの段 3 と, 開いた形で始めることができる', () => {
+  render(
+    <Fold title="詳しく見る" level={3} defaultOpen>
+      <p>学習曲線</p>
+    </Fold>,
+  )
+  const button = screen.getByRole('button', { name: '詳しく見る' })
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('heading', { level: 3 })).toContainElement(button)
+  expect(screen.getByText('学習曲線')).toBeVisible()
+})
+
+test('たたむ欄は要約が替わっても区域の名前を替えず, defaultOpen は初めの値だけを使う', () => {
+  const { rerender } = render(
+    <Fold title="調整する" summary="既定のまま">
+      <p>学習率</p>
+    </Fold>,
+  )
+  const button = screen.getByRole('button', { name: '調整する、既定のまま' })
+  const panel = document.getElementById(button.getAttribute('aria-controls') ?? '')
+  expect(panel?.hidden).toBe(true)
+  rerender(
+    <Fold title="調整する" summary="3 項目を変えた" defaultOpen>
+      <p>学習率</p>
+    </Fold>,
+  )
+  expect(screen.getByRole('button', { name: '調整する、3 項目を変えた' })).toBe(button)
+  expect(screen.getByRole('region', { name: '調整する' })).toContainElement(button)
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(button)
+  expect(panel?.hidden).toBe(false)
+})
 
 test('「…」のメニューは押すと開き, 最初の操作に focus を移す', () => {
   const { trigger } = renderMenu()
