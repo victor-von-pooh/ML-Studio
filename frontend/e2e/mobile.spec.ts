@@ -109,9 +109,10 @@ test('--mobile でない ML-Studio にはスマホのボタンが出ない', asy
     `http://127.0.0.1:${Number(process.env.E2E_PORT ?? 8796)}/api/auth?token=e2e-token`,
   )
   // ホームの一覧か入口が出るまで待ってから, スマホのボタンが無いことを見る
+  // (一覧は API の応答を待って出るので, 負荷が高いと 5 秒を超える)
   await expect(
     page.getByRole('heading', { level: 1, name: /^(問題の一覧|ML-Studio へようこそ)$/ }),
-  ).toBeVisible()
+  ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('button', { name: /^スマホ/ })).toHaveCount(0)
 })
 
