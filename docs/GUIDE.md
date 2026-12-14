@@ -56,7 +56,7 @@ ML-Studio はローカルで動く Web アプリ. 端末で起動して, 表示�
 make serve
 ```
 
-![起動した直後のホーム. 問題がまだ無いので, 「チュートリアルで始める」と「新しい問題を作る」が出る](images/guide/start.png)
+![起動した直後のホーム. 問題がまだ無いので, 傘の課題で流れを覚える「チュートリアルで始める」と, 自分の課題で始める「新しい問題を作る」が出る](images/guide/start.png)
 
 > **トークンを毎回同じにする**
 > `ML_STUDIO_TOKEN=好きな文字列 make serve` で起動すると, `http://127.0.0.1:8760/api/auth?token=好きな文字列` を開けば入れる.
@@ -160,7 +160,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 3. 上の「書き出して次の段階へ」を押す. ボタンの下に出ている既定の場所 (`~/ml-projects/<問題の名前から作ったフォルダ名>`. 以下 `<書き出し先>`) に学習のプロジェクトを書き出し, 場所を問題に記録してから, データの分析の段階へ移る. 後続の段階はこの記録から場所を読むので, 場所を入力し直す必要は無い
 4. (3 の代わりに) 書き出す場所を変えるときは, 横の「場所を選んで書き出す」でダイアログを開き, 「書き出すフォルダ (無ければ作る)」に場所を書いて「書き出す」を押す. 「書き出しました」と出たら「データの分析の段階へ」を押す. 書き出したファイルと, データセットとモデルの定義を置く場所 (`<書き出し先>/outputs/dataset` と `<書き出し先>/models/model.yaml`) は「詳しく」の中にある. 書き出せなかったとき (既にあるファイルがあるなど) は, 段階は移らずに理由が出るので, 同じダイアログで場所か上書きを選ぶ
 
-![学習のプロジェクトを書き出したダイアログ. 書き出したファイル, 問題に記録した場所, 次にすること](images/export.png)
+![学習のプロジェクトを書き出したダイアログ (傘の課題の 1 段目). 書き出すフォルダ, 書き出し済みの印, 「データの分析の段階へ」](images/export.png)
 
 問いの答え方, データの入れ方, 書き出しの細かい操作は, [ML-Pathfinder の操作ガイド](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md)の「[2. 問題を作る](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#2-問題を作る)」「[3. 問いに答える](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#3-問いに答える)」「[4. 手元のデータを入れる](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#4-手元のデータを入れる)」「[6. 学習のプロジェクトを書き出す](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#6-学習のプロジェクトを書き出す)」を参照.
 
@@ -219,7 +219,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 
 ![実験の一覧から登録のダイアログ. 選んだ問題の学習のプロジェクトの実験だけが並ぶ](images/guide/infer_register.png)
 
-![推論の結果. 元の実験の判定が黄 (差があるとは言えない) なので「この結果: 注意」の印と, 当てにできない理由が出る. 結論は意思決定で選ぶ件数](images/infer.png)
+![傘の課題で 2 つの段をつないで推論した結果. 先頭の「最終の答え」に, 最も新しい日の答え (傘を持っていく) と決め方, 答え合わせの日数が出る](images/infer.png)
 
 推論の細かい操作 (結論の決め方, 意思決定, 結果の比べ方) は, [ML-Provide の操作ガイド](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md)の「[2. 見本の推論パッケージを入れる](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#2-見本の推論パッケージを入れる)」(推論パッケージの登録の仕方) 「[3. 推論する](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#3-推論する)」「[4. 結果を見る](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#4-結果を見る)」「[6. 意思決定 (だから何をするか)](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#6-意思決定-だから何をするか)」を参照.
 
