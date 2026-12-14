@@ -1218,6 +1218,7 @@ version = "0.1.0"
 source = { editable = "../ML-Dashboard/backend" }
 dependencies = [
     { name = "fastapi" },
+    { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
     { name = "ml-found" },
     { name = "ml-quest", extra = ["data"] },
     { name = "omegaconf" },
@@ -1231,6 +1232,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "ml-eda", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-found", editable = "../ML-Dashboard/ML-Found" },
     { name = "ml-quest", editable = "../ML-Dashboard/ML-Quest" },
     { name = "omegaconf", specifier = ">=2.3" },

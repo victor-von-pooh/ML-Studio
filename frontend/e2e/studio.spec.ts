@@ -17,7 +17,10 @@ import {
   confirmText,
   escapeRegExp,
   unfoldQuestions,
+  modelDecide,
   openFold,
+  openModelEditor,
+  sampleWithModel,
 } from './problems.ts'
 import { choiceLabel, questionTitle } from './quest.ts'
 
@@ -250,7 +253,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
 })
 
 // ML-Studio で選んだ問題を引き継いでモデルの作成・選定の段階に移り, ML-CreateArchitecture の
-// 画面が ML-Studio で選んだ問題の欄を出し, ML-Studio のライトモードとダークモードの切り替えがキャンバスに効くことを確かめる
+// 画面が ML-Studio で選んだ問題を受け取り, 前提が不足の間は ① に戻るボタンだけを出すことを確かめる
 test('選んだ問題を引き継いでモデルの作成・選定の段階を開く', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -281,36 +284,23 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
     'aria-current',
     'step',
   )
-  // (キャンバスは ML-CreateArchitecture の画面を読み込んでから出るので, 負荷が高いと 5 秒を超える)
-  const canvas = page.locator('.react-flow')
-  await expect(canvas).toBeVisible(STAGE_SHOWN)
+  // (① 決める欄は ML-CreateArchitecture の画面を読み込んでから出るので, 負荷が高いと 5 秒を超える)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前とライトモードとダークモードの切り替えを出さない (ML-Studio の上部のバーが持つ)
   await expect(page.getByRole('heading', { name: 'ML-CreateArchitecture' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /モードにする$/ })).toHaveCount(1)
 
-  // 「データセットと学習のプロジェクト」に ML-Studio で選んだ問題の欄が出る
-  // (まだ学習のプロジェクトを書き出していないので, 使えない理由も出す)
-  const problems = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/api/model/problems',
-  )
-  await page.getByRole('button', { name: 'データセットと学習のプロジェクト', exact: true }).click()
-  expect((await problems).status()).toBe(200)
-  const dialog = page.getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
-  const note = dialog.getByRole('region', { name: '選んだ問題', exact: true })
-  await expect(note.getByText('部品の需要')).toBeVisible()
-  await expect(note.getByText(`(${opened})`)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
-
-  // ML-Studio のライトモードとダークモードの切り替えがキャンバスのライトモードとダークモード (React Flow の colorMode) に効く
-  await expect(canvas).not.toHaveClass(/\bdark\b/)
-  await page.getByRole('button', { name: 'ダークモードにする' }).click()
-  await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(canvas).toHaveClass(/\bdark\b/)
-  await page.getByRole('button', { name: 'ライトモードにする' }).click()
-  await expect(canvas).not.toHaveClass(/\bdark\b/)
+  // まだ学習のプロジェクトを書き出していないので, ① に前提が不足の文と戻るボタンだけが出て,
+  // ② 調整する欄と ③ 詳しく見る欄は出ない (R16, R32)
+  const blocked = modelDecide(page).getByRole('region', { name: '前提が不足', exact: true })
+  await expect(blocked).toContainText('問題の設定が完了していません')
+  await expect(
+    blocked.getByRole('button', { name: '問題の設定の段階へ戻る', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: /^調整する/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^詳しく見る/ })).toHaveCount(0)
 
   // 問題の設定の段階に戻ると, 同じ問題を開く
   await stages.getByRole('link', { name: '問題の設定' }).click()
@@ -672,11 +662,11 @@ test('段階の画面を段階ごとに読み, 直に開いても再読み込み
   await expect(page.getByLabel(/^問題の名前/)).toBeVisible()
   expect(chunks.size).toBe(1)
 
-  // モデルの作成・選定の頭を直に開き, 再読み込みしてもキャンバスを出す
+  // モデルの作成・選定の頭を直に開き, 再読み込みしても ① 決める欄を出す
   await page.goto('/model')
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   await page.reload()
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(
     page
@@ -741,7 +731,8 @@ test('段階の画面を読めないときは理由を出し, 再読み込みで
 
 // モデルの作成・選定の段階で, ML-Studio の上部のバーに focus があるときのキーが段階の中身を変えないこと
 // (R9) と, 書きかけのまま段階を移って戻るか ML-Studio の欄で問題を替えて戻ると下書きから
-// 戻せること (R10) を確かめる
+// 戻せること (R10) を確かめる. ML-Studio のライトモードとダークモードの切り替えがキャンバスに効くことも,
+// キャンバスを出せるこの問題で確かめる
 test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書きかけを下書きから戻せる', async ({
   page,
 }) => {
@@ -759,28 +750,32 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
     void dialog.dismiss()
   })
 
-  // ML-Studio の欄で替える 2 つの問題を作り, 後で替える先から作って, 書きかけの元を選ぶ
+  // ML-Studio の欄で替える 2 つの問題を作り, 後で替える先から作って, 書きかけの元を選ぶ.
+  // モデルの作成・選定の段階は前提 (学習のプロジェクトとデータセット) が無いとキャンバスを出さないので,
+  // どちらも書き出し, 定義を保存しておく (保存した定義は全結合の 2 層の例 mlp で, 入力は x)
+  test.setTimeout(300_000)
   await openProblemStage(page)
   const select = page.getByLabel('問題', { exact: true })
-  const created: string[] = []
-  for (const name of ['替える先の需要', '書きかけの需要']) {
-    await page.getByLabel(/^問題の名前/).fill(name)
-    await page.getByRole('button', { name: '作る', exact: true }).click()
-    await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
-    await expect(page.getByRole('heading', { name })).toBeVisible()
-    const id = new URL(page.url()).pathname.split('/').pop()!
-    // ML-Studio は一覧を読み直してから作った問題を採るので, 欄で選ばれるまで待ってから外す
-    await expect(select).toHaveValue(id)
-    created.push(id)
-    await select.selectOption('')
-    await expect(page).toHaveURL(/\/problem(\?.*)?$/)
-  }
-  const [other, own] = created
-  await select.selectOption(own)
-  await expect(page).toHaveURL(new RegExp(`/problem/problems/${own}(\\?.*)?$`))
+  const other = await sampleWithModel(page)
+  const own = await sampleWithModel(page)
+  await expect(select).toHaveValue(own)
   const stages = page.getByRole('navigation', { name: '段階' })
-  await stages.getByRole('link', { name: 'モデルの作成・選定' }).click()
-  await expect(page).toHaveURL(/\/model(\?.*)?$/)
+  // ノードと部品の一覧は ② 調整する欄の中にある. 雛形を開いたときに畳んだ部品の一覧も開く
+  await openModelEditor(page)
+  const openParts = page.getByRole('button', { name: '部品の一覧を開く', exact: true })
+  if (await openParts.isVisible()) await openParts.click()
+  const edges = page.locator('.react-flow__edge')
+  await expect(edges).not.toHaveCount(0)
+  const saved = await edges.count()
+
+  // ML-Studio のライトモードとダークモードの切り替えがキャンバスのライトモードとダークモード (React Flow の colorMode) に効く
+  const canvas = page.locator('.react-flow')
+  await expect(canvas).not.toHaveClass(/\bdark\b/)
+  await page.getByRole('button', { name: 'ダークモードにする' }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(canvas).toHaveClass(/\bdark\b/)
+  await page.getByRole('button', { name: 'ライトモードにする' }).click()
+  await expect(canvas).not.toHaveClass(/\bdark\b/)
 
   // x → relu1 を置いて選ぶ (書きかけになる)
   await page.locator('[data-id="x"]').click()
@@ -793,21 +788,20 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
 
   // R9: ML-Studio のバーのボタンに focus を置いて押したキーは, 1 つずつ中身を変えない
   const theme = page.getByRole('button', { name: /モードにする$/ })
-  const edges = page.locator('.react-flow__edge')
-  await expect(edges).toHaveCount(1)
+  await expect(edges).toHaveCount(saved + 1)
   await theme.focus()
   for (const key of ['Delete', 'Backspace']) {
     // 選んだ relu1 を消さない
     await page.keyboard.press(key)
     await expect(theme).toBeFocused()
     await expect(relu).toHaveCount(1)
-    await expect(edges).toHaveCount(1)
+    await expect(edges).toHaveCount(saved + 1)
   }
   // 何も消していない状態の元に戻すで, 置いた relu1 を消さない
   await page.keyboard.press('ControlOrMeta+z')
   await expect(theme).toBeFocused()
   await expect(relu).toHaveCount(1)
-  await expect(edges).toHaveCount(1)
+  await expect(edges).toHaveCount(saved + 1)
 
   // 対照: 段階の中に focus を戻すと, 同じキーで消え, 元に戻すで戻る
   await relu.click()
@@ -821,6 +815,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   await expect(page).toHaveURL(new RegExp(`/problem/problems/${own}(\\?.*)?$`))
   await stages.getByRole('link', { name: 'モデルの作成・選定' }).click()
   await expect(page).toHaveURL(/\/model(\?.*)?$/)
+  await openModelEditor(page)
   await expect(page.locator('[data-id="x"]')).toBeVisible()
   await expect(relu).toHaveCount(0)
   const draft = page.getByRole('region', { name: '保存していない定義の下書き' })
@@ -830,7 +825,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   await expect(page.getByRole('button', { name: '保存 *' })).toBeVisible()
 
   // R10: 書きかけのまま ML-Studio の欄で問題を替えると, 待たずに元の問題の下書きに書き,
-  // 替えた先の問題に記録した定義 (無いので白紙) を開く. 保存する名前を打った直後に替えて戻し,
+  // 替えた先の問題に記録した定義 (保存した mlp) を開く. 保存する名前を打った直後に替えて戻し,
   // 少し待って書く分を待たずに読み込み直しても (待っている書き込みは読み込み直しで消える),
   // 打った名前ごと下書きから戻せる
   const saveName = page.getByLabel('保存する名前')
@@ -838,6 +833,9 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
   await expect(page).toHaveURL(/\/model(\?.*)?$/)
+  // relu1 が消えてから開く (替える前の画面の欄を開かないため)
+  await expect(relu).toHaveCount(0)
+  await openModelEditor(page)
   await expect(page.locator('[data-id="x"]')).toBeVisible()
   await expect(relu).toHaveCount(0)
   await select.selectOption(own)
@@ -846,6 +844,7 @@ test('ML-Studio の上部のバーのキーで段階の中身を変えず, 書�
   await page.reload()
   leaving = false
   await expect(select).toHaveValue(own)
+  await openModelEditor(page)
   await expect(page.locator('[data-id="x"]')).toBeVisible()
   await expect(relu).toHaveCount(0)
   await expect(draft).toContainText('r10_project')

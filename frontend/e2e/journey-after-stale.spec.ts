@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-import { exportAndGo, openProblemStage, openSample, problemName, STAGE_SHOWN } from './problems.ts'
+import {
+  exportAndGo,
+  modelDecide,
+  openProblemStage,
+  openSample,
+  problemName,
+  STAGE_SHOWN,
+} from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 前の段階を作り直した後に, 後ろの済みの段階を古いかもしれないと薄く出す (docs/DESIGN.md 9 の節の R13).
@@ -37,7 +44,7 @@ test('前の段階を作り直すと, 後ろの済みの段階を古いかもし
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
 
   // 3. モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,

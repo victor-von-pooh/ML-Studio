@@ -15,6 +15,7 @@ import {
   openSample,
   openStudio,
   expectRecipeOpened,
+  modelDecide,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -78,7 +79,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定 (定義をまだ保存していないので, ダイアログが開いた状態で始まる)
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -92,7 +93,6 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(project.getByText(/役割に合う雛形 cnn_classifier を開きました/)).toBeVisible({
     timeout: 20_000,
   })
-  await expect(page.locator('[data-id="head"]')).toBeAttached()
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   await expect(
     project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
@@ -108,7 +108,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
@@ -151,13 +151,13 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(source).toHaveValue(images)
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 選んだ画像のフォルダであること (結果の見出しの下の行の末尾. 画面はホームの下を
-  // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
-  await expect(page.getByTitle(images, { exact: true })).toBeVisible()
   // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
-  // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
+  // 分類の結果の内訳と表は ③ 詳しく見る欄の「詳しく」(開いてから確認)
   await openResultDetails(page)
+  // 結果の入力が, 選んだ画像のフォルダであること (③ の補足の欄. 画面はホームの下を ~ にした
+  // 短い形なので, 全体のパスを持つ title で確かめる)
+  await expect(page.getByTitle(images, { exact: true })).toBeVisible()
   // 予測の値の表示 (画面に出る結論): フォルダの 40 枚が全て予測され, クラスごとの件数の結論
   // (件数の多い順で, 片方のクラスだけのこともある) と予測の表の行が出る. 件数は学習の結果で
   // 変わるので形と合計で確かめる. この問題は意思決定をしない (人が予測を見て仕分ける) ので,

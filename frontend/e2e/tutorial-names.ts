@@ -48,6 +48,7 @@ export const PARTED_NAMES: readonly string[] = [
   '最終の答え',
   'この名前にする',
   'この問題の結果',
+  '選んだ結果を比べる',
   '何が違うか',
 ]
 

@@ -20,6 +20,8 @@ import {
   unfoldQuestions,
   expectRecipeOpened,
   openFold,
+  modelDecide,
+  openModelEditor,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { checkEnglish } from './english.ts'
@@ -313,7 +315,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
   // 開いた状態で始まる. 選んだ問題の記録からデータセットと保存先が入り, 入力と出力を作って
   // 学習のプロジェクトに保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -343,7 +345,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   await checkScreen(page, words, '表の通し: モデルの作成・選定の画面', [name])
   placeTrainingPython(projectDir)
@@ -444,18 +446,18 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await checkScreen(page, words, '表の通し: 推論の推論パッケージの画面', [name, bundleName])
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 推論パッケージの実験が指すデータセットのテスト用の分割であること
+  await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
+  await checkScreen(page, words, '表の通し: 推論の結果の画面', [name, bundleName])
+  // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
+  await showConclusion(page)
+  // 分類の結果の内訳と表は ③ 詳しく見る欄の「詳しく」, 決め直しは ② 調整する欄 (開いてから確認)
+  await openResultDetails(page)
+  // 結果の入力が, 推論パッケージの実験が指すデータセットのテスト用の分割であること (③ の補足の欄にある)
   await expect(
     page.getByTitle(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`, {
       exact: true,
     }),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible()
-  await checkScreen(page, words, '表の通し: 推論の結果の画面', [name, bundleName])
-  // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
-  await showConclusion(page)
-  // 分類の結果の内訳, 表, 決め直しの置き場所は, 結論, 理由, 前提の下の「詳しく」(開いてから確認)
-  await openResultDetails(page)
   // 予測の値と意思決定の表示 (画面に出る結論): テスト用の分割の 12 行が全て予測され, クラスごとの
   // 件数の結論 (件数の多い順で, 片方のクラスだけのこともある), 損得から対象を選んだ件数の文 (0 件も
   // ありうる), 予測と判断の表の行が出る. 件数は学習の結果で変わるので形と合計で確かめ, 対象の件数は
@@ -506,6 +508,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       .getByRole('region', { name: /^(なぜ当てにできないか|なぜ確認できないか|当てにできる理由)$/ })
       .or(conclusionCard.getByRole('heading', { name: 'この結論は当てにできません', exact: true })),
   ).toBeVisible()
+  // 「前提を変えて試す」は ② 調整する欄の中 (openResultDetails で開いてある)
   const trial = page.getByRole('region', { name: '前提を変えて試す' })
   await trial.getByRole('slider', { name: '引き止めの連絡をする人数の上限' }).fill('0')
   await expect(conclusionCard).toContainText(
@@ -724,13 +727,15 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 出るのを待ってから「新規」で白紙にし, 入力と出力を作るところから組む
   const saveModel = async (extraPart: boolean) => {
     await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
-    await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+    await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
     // 知らせの場所はホームの下を ~ にした短い形なので, 全体のパスは title で確かめる
     await expect(
       page
         .getByTitle(`${projectDir}/models/model.yaml`, { exact: true })
         .filter({ hasText: 'この問題に記録した定義を開きました' }),
     ).toBeVisible({ timeout: 20_000 })
+    // 「新規」と部品の一覧は ② 調整する欄の中にある. 段階を移ると欄はたたんだ形に戻る
+    await openModelEditor(page)
     await page.getByRole('button', { name: '新規', exact: true }).click()
     const openProject = async () => {
       await page

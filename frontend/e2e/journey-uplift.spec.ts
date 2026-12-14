@@ -18,6 +18,7 @@ import {
   openStudio,
   expectRecipeOpened,
   openFold,
+  modelDecide,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -136,7 +137,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
   // 開いた状態で始まり, 白紙なので役割に合う効果の雛形 (tabular_uplift) も開く. 「入力と出力を作る」
   // で作って「この場所に保存」で保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -144,7 +145,6 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(project.getByText(/役割に合う雛形 tabular_uplift を開きました/)).toBeVisible({
     timeout: 20_000,
   })
-  await expect(page.locator('[data-id="treated2"]')).toBeAttached()
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
@@ -163,7 +163,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
@@ -202,30 +202,25 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(chooser.getByText(trial, { exact: true })).toBeVisible()
   await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(source).toHaveValue(trial)
+  // 配る数の上限は, 問題の値で推論できるので ② 調整する欄に入る
+  await openFold(page, /^調整する/)
   await expect(page.getByLabel(/^配る数の上限/)).toHaveValue(String(budget))
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 選んだ別の記録であること (結果の見出しの下の行の末尾. 画面はホームの下を
-  // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
-  await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
   // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
-  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を「詳しく」に畳む
-  // (取り込む前の ML-Provide は, 頭の要約のカードと「くわしく見る」に畳む)
-  const oldBrief = page.getByRole('region', { name: '要約', exact: true })
-  const more = page.getByRole('region', { name: '詳しく', exact: true })
-  await expect(oldBrief.or(more)).toBeVisible(shown)
-  if ((await oldBrief.count()) > 0) {
-    await page.getByText('くわしく見る', { exact: true }).click()
-  } else {
-    await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
-      /効果の高い [\d,]+ 件に配る|配る相手はいない/,
-    )
-    await openResultDetails(page)
-  }
+  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を ③ 詳しく見る欄の「詳しく」に畳む
+  await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
+    /効果の高い [\d,]+ 件に配る|配る相手はいない/,
+    shown,
+  )
+  await openResultDetails(page)
+  // 結果の入力が, 選んだ別の記録であること (③ の補足の欄. 画面はホームの下を ~ にした短い形なので,
+  // 全体のパスを持つ title で確かめる)
+  await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)
