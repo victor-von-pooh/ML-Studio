@@ -280,8 +280,9 @@ test('選んだ問題を引き継いでモデルの作成・選定の段階を�
     'aria-current',
     'step',
   )
+  // (キャンバスは ML-CreateArchitecture の画面を読み込んでから出るので, 負荷が高いと 5 秒を超える)
   const canvas = page.locator('.react-flow')
-  await expect(canvas).toBeVisible()
+  await expect(canvas).toBeVisible(STAGE_SHOWN)
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(select).toHaveValue(opened)
   // ML-Studio に載せたときはアプリの名前とライトモードとダークモードの切り替えを出さない (ML-Studio の上部のバーが持つ)
@@ -672,9 +673,9 @@ test('段階の画面を段階ごとに読み, 直に開いても再読み込み
 
   // モデルの作成・選定の頭を直に開き, 再読み込みしてもキャンバスを出す
   await page.goto('/model')
-  await expect(page.locator('.react-flow')).toBeVisible()
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
   await page.reload()
-  await expect(page.locator('.react-flow')).toBeVisible()
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
   await expectStageHeading(page, 'モデルの作成・選定')
   await expect(
     page
