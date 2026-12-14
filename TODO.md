@@ -32,7 +32,7 @@
 ## 優先度 中
 
 ### 上部のバーとタブのアイコンを docs/brand のロゴに替える
-- 何を: 上部のバーの左のアプリの名前を `docs/brand/logo-studio-dark.svg` に, `frontend/public/favicon.svg` を `docs/brand/icon-studio.svg` に替える. README の頭に `docs/brand/logo-studio.svg` を置く. 上部のバーでは今の「ML-Studio」の文字より横幅が 40px ほど増えるので, 問題の欄を詰める幅を見直す. 読み上げの名前は「ML-Studio」のままにする
+- 何を: 上部のバーの左のアプリの名前を `docs/brand/logo-studio-dark.svg` に, `frontend/public/favicon.svg` を `docs/brand/icon-studio.svg` に替える. 上部のバーでは今の「ML-Studio」の文字より横幅が 40px ほど増えるので, 問題の欄を詰める幅を見直す. 読み上げの名前は「ML-Studio」のままにする
 - なぜ: ロゴを決めたので, 毎日目にする所から同じ絵にするため (docs/DESIGN.md の 13 の節)
 - 終わりの条件: 上部のバーとタブにロゴが出て, 1280px と 390px で上部のバーが崩れないことを e2e の写真で確かめる
 - つながり: ML-Mobile のアイコンと画面の基調の色は ML-Mobile #209 で頼んだ
