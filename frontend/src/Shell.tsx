@@ -549,7 +549,7 @@ function NextStepBar({
   if (play.key !== contentKey)
     setPlay({ key: contentKey, count: play.count + 1, armed: scene === 'point' && !reduced })
   else if (play.armed && (scene !== 'point' || reduced))
-    // 動かす時に当たった後で, 指す場面を離れたか動きを減らす設定にしたら, 戻っても動かさない
+    // 一度動かした後で, 指す場面を離れたとき, または動きを減らす設定にしたときは, 戻っても動かさない
     setPlay({ ...play, armed: false })
   const moving = play.key === contentKey && play.armed && scene === 'point' && !reduced
   const pose =

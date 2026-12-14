@@ -5,6 +5,7 @@ import pointStillUrl from '../../docs/brand/mascot/emil-point-still.svg'
 import pointSvg from '../../docs/brand/mascot/emil-point.svg?raw'
 import sleepUrl from '../../docs/brand/mascot/emil-sleep.svg'
 import tiltUrl from '../../docs/brand/mascot/emil-tilt.svg'
+import { useMemo } from 'react'
 
 /** エミルの姿勢 (`point` だけが動く) */
 export type EmilPose = 'point' | 'point-still' | 'sleep' | 'fruit' | 'tilt' | 'look-up'
@@ -18,8 +19,8 @@ const STILL_URLS: Record<Exclude<EmilPose, 'point'>, string> = {
 }
 
 /**
- * 動く絵の URL. 動かし直すたびに中身を埋め込んだ別の URL にする (同じ URL の `<img>` は前の動きの時刻を
- * 引き継ぐことがあるため)
+ * 動く絵の URL. 動かし直すたびに, 動かした回数を埋め込んだ別のデータ URL にする (同じ URL の `<img>` は
+ * 前の動きの時刻を引き継ぐことがあるため)
  */
 function pointUrl(play: number): string {
   const svg = pointSvg.replace('</svg>', `<!-- ${play} --></svg>`)
@@ -40,7 +41,9 @@ export function Emil({
   play?: number
   className?: string
 }) {
-  const src = pose === 'point' ? pointUrl(play) : STILL_URLS[pose]
+  // 動く絵の URL は回数ごとに 1 回だけ作る (再描画のたびに 3KB を符号化しないため)
+  const moving = useMemo(() => pointUrl(play), [play])
+  const src = pose === 'point' ? moving : STILL_URLS[pose]
   return (
     <img
       key={pose === 'point' ? `point-${play}` : pose}
