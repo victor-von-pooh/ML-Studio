@@ -218,7 +218,8 @@ test('傘の問題で, 段の欄を触らずに次にすることのボタンだ
 
   // ホームの一覧で問題を開くと問題のページが出る. 次にすることは 1 段目の書き出し
   await page.reload()
-  await page.getByRole('link', { name, exact: true }).click()
+  // (同じ名前の問題が他の spec にもあるので, 問題の id で探す)
+  await page.locator(`a[href="/overview?project=${id}"]`).click()
   await expect(page).toHaveURL(new RegExp(`/overview\\?project=${id}`))
   const overviewNext = page.getByRole('region', { name: '次にすること', exact: true })
   await expect(overviewNext.getByTestId('overview-next-part')).toHaveText('1 段目', STAGE_SHOWN)
