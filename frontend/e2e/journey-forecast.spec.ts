@@ -14,6 +14,9 @@ import {
   showConclusion,
   STAGE_SHOWN,
   verdictCard,
+  expectRecipeOpened,
+  openFold,
+  modelDecide,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -149,17 +152,9 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
-  // 前処理と書き出しのタブが開く
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
+  // データの画面が「調整する」の欄 (前処理の手順) を開いて出る
+  await expectRecipeOpened(page)
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await expect(exportDataset).toBeVisible()
   // 問題の答え (時刻の列 date, 目的変数 temp, 3 期先, 前の日の分まで分かる) から, 前の値の列を作る手順と
   // 目的変数を 3 期先へずらす手順が入り, 問題と食い違わない
   await expect(page.getByText('問題との食い違いはありません。', { exact: true })).toBeVisible(
@@ -167,6 +162,8 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   )
   // テスト用の分割は時刻の順 (無作為に分けると, 先の日の行で学習して前の日を当てることになるため)
   await expect(page.getByRole('combobox', { name: '分割', exact: true })).toHaveValue('time')
+  // レシピの手順の一覧は「詳しく見る」の欄にあるので, 欄を開いて見る
+  await openFold(page, /^詳しく見る/)
   const steps = page.getByRole('list', { name: 'レシピの手順' })
   // 予測の時点では分からない列 (humidity, pressure) は削除する (先の値が入力に漏れないため)
   await expect(
@@ -190,7 +187,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定: 「データセットと学習のプロジェクト」で入力と出力を作って保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -211,7 +208,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
@@ -252,11 +249,6 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expect(split.getByTitle(`${projectDir}/outputs/dataset`, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  await expect(
-    page.getByTitle(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`, {
-      exact: true,
-    }),
-  ).toBeVisible()
   // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 時系列の予測の結果は, 各行の予測が何日後の値かを添え, 答えの分かる行で答え合わせをする (答え合わせの
@@ -269,6 +261,12 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
     page.getByText(/^temp を 3 日後の実際の値と比べた \d+ 件で、MAE は /),
   ).not.toHaveCount(0)
   await openResultDetails(page)
+  // 結果の入力が, 元のデータセットのテスト用の分割であること (③ の補足の欄にある)
+  await expect(
+    page.getByTitle(`元のデータセットのテスト用の分割 (${projectDir}/outputs/dataset の test)`, {
+      exact: true,
+    }),
+  ).toBeVisible()
   await expect(page.getByText(/^(\d+) 件のうち \1 件を予測。$/)).toBeVisible()
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)

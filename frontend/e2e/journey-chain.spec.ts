@@ -10,6 +10,8 @@ import {
   showConclusion,
   STAGE_SHOWN,
   verdictCard,
+  modelDecide,
+  openFold,
 } from './problems.ts'
 import { chapterOf, PARTED_NAMES, ScreenWords, stepNames } from './tutorial-names.ts'
 
@@ -178,7 +180,7 @@ async function exportPart(page: Page, title: string) {
 }
 
 /**
- * 開いている段の, データの分析から学習までを進める (データの分析の段階の前処理と書き出しのタブが開いた所から).
+ * 開いている段の, データの分析から学習までを進める (データの分析の段階のデータの画面が開いた所から).
  * journey-states.spec.ts と同じ操作で, 学習は 1 エポックだけにする
  *
  * @param words - 画面の文字を集めるもの
@@ -202,7 +204,7 @@ async function trainPart(page: Page, opened: string, words: ScreenWords) {
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}(&|$)`), { timeout: 30_000 })
 
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -343,6 +345,8 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 120_000 })
   expect(page.url()).not.toBe(firstResult)
   await showConclusion(page)
+  // 結果の名前の欄は ② 調整する欄の中にある
+  await openFold(page, /^調整する/)
   const rename = page.getByRole('button', { name: 'この名前にする', exact: true })
   await expect(rename).toBeVisible(STAGE_SHOWN)
   await words.look(page)

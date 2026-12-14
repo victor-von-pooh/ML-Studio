@@ -9,6 +9,7 @@ import {
   placeTrainingPython,
   defaultProjectDir,
   STAGE_SHOWN,
+  modelDecide,
 } from './problems.ts'
 
 // 段に分けた問題 (傘のチュートリアルの問題) を, 段の欄を触らずに次にすることのボタンだけで 2 段目まで
@@ -257,7 +258,7 @@ test('傘の問題で, 段の欄を触らずに次にすることのボタンだ
   await follow(/モデルの作成・選定/)
   await expect(page).toHaveURL(/\/model[/?]/, { timeout: 30_000 })
   await expect(page).toHaveURL(inPart('1 段目'))
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,

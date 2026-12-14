@@ -16,6 +16,10 @@ import {
   openResultDetails,
   openSample,
   openStudio,
+  expectRecipeOpened,
+  openFold,
+  modelDecide,
+  openModelEditor,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -67,17 +71,9 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: 問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
-  // 前処理と書き出しのタブが開く
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  await expect(page.getByRole('tab', { name: '前処理と書き出し' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-    { timeout: 20_000 },
-  )
+  // データの画面が「調整する」の欄 (前処理の手順) を開いて出る
+  await expectRecipeOpened(page)
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await expect(exportDataset).toBeVisible()
   // 介入の記録の要約: 配った後に決まる列 used が気付きに出て, 釣り合いの表で崩れている
   await expect(page.getByText('介入の記録の要約', { exact: true })).toBeVisible()
   // 処置群と対照群の行の数は, 入れた記録 (e2e/serve.sh が作る) の処置の列から数えた値と比べる
@@ -97,11 +93,13 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   // region は数でないので, ML-Studio で開くと, 開いた直後の雛形の手順を, 学習できる形にする手順に自動で
   // 置き換えて保存する (雛形の手順は列の削除と型から列を選ぶ標準化だけで, 置き換えても失うものが無いため).
   // 置き換えた手順は配った後に決まる列 used も落とすので, used が学習に使う列から消える.
-  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ
+  // 置き換えが終わったことは, 「…作って保存しました」の文と「ワンホットエンコード」の行で待つ.
+  // レシピの手順の一覧と学習に使う列は「詳しく見る」の欄にあるので, 欄を開いて見る
   const encodeHint = page.getByText('region は数値ではありません', { exact: false })
   await expect(
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
+  await openFold(page, /^詳しく見る/)
   // ML-Fathom は手順を日本語の名前で出し, 関数名 (one_hot) を title に置く
   await expect(
     page
@@ -140,7 +138,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   // 3. モデルの作成・選定: 定義をまだ保存していないので, 「データセットと学習のプロジェクト」が
   // 開いた状態で始まり, 白紙なので役割に合う効果の雛形 (tabular_uplift) も開く. 「入力と出力を作る」
   // で作って「この場所に保存」で保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
@@ -148,7 +146,6 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(project.getByText(/役割に合う雛形 tabular_uplift を開きました/)).toBeVisible({
     timeout: 20_000,
   })
-  await expect(page.locator('[data-id="treated2"]')).toBeAttached()
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
     { timeout: 20_000 },
@@ -167,10 +164,20 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  await expect(page.locator('header').getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
+  await expect(modelDecide(page).getByText('エラー 0 件')).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
+  // 効果の雛形だけが持つ出力ノード treated2 がキャンバスに置かれたことを見る. キャンバスは
+  // ② 調整する欄の中にあり, 開くまで描かれないので, ダイアログを閉じて欄を開いてから見る
+  await page.keyboard.press('Escape')
+  await expect(project).toBeHidden()
+  await openModelEditor(page)
+  await expect(page.locator('[data-id="treated2"]')).toBeAttached()
+  // 保存の直後だけダイアログに出る「学習・評価の段階へ」の代わりに, 次にすることのバーから移る
   placeTrainingPython(projectDir)
-  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await page
+    .getByRole('region', { name: '次にすること' })
+    .getByRole('link', { name: '学習を開始', exact: true })
+    .click()
   await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
 
   // 4. 学習・評価
@@ -206,30 +213,25 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(chooser.getByText(trial, { exact: true })).toBeVisible()
   await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(source).toHaveValue(trial)
+  // 配る数の上限は, 問題の値で推論できるので ② 調整する欄に入る
+  await openFold(page, /^調整する/)
   await expect(page.getByLabel(/^配る数の上限/)).toHaveValue(String(budget))
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  // 結果の入力が, 選んだ別の記録であること (結果の見出しの下の行の末尾. 画面はホームの下を
-  // ~ にした短い形なので, 全体のパスを持つ title で確かめる)
-  await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
   // 小さなデータの学習の結果が赤なら結論が止まるので, 判定の見出しを確かめてから承知の上で出す
   await showConclusion(page)
   // 効果の値は学習の結果で変わるので, 件数の関係で確かめる. 記録の全行の効果を見積もり (全て出せる),
   // 配る行は効果が正の行を上限まで選んだ数 (0 のこともある) で, 配る行の見出し, 表, 順の送りが合う
   const shown = { timeout: 30_000 }
-  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を「詳しく」に畳む
-  // (取り込む前の ML-Provide は, 頭の要約のカードと「くわしく見る」に畳む)
-  const oldBrief = page.getByRole('region', { name: '要約', exact: true })
-  const more = page.getByRole('region', { name: '詳しく', exact: true })
-  await expect(oldBrief.or(more)).toBeVisible(shown)
-  if ((await oldBrief.count()) > 0) {
-    await page.getByText('くわしく見る', { exact: true }).click()
-  } else {
-    await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
-      /効果の高い [\d,]+ 件に配る|配る相手はいない/,
-    )
-    await openResultDetails(page)
-  }
+  // 効果の結果は, 結論のカードに配る件数を出し, 内訳と配る行と評価を ③ 詳しく見る欄の「詳しく」に畳む
+  await expect(page.getByRole('region', { name: '結論', exact: true })).toContainText(
+    /効果の高い [\d,]+ 件に配る|配る相手はいない/,
+    shown,
+  )
+  await openResultDetails(page)
+  // 結果の入力が, 選んだ別の記録であること (③ の補足の欄. 画面はホームの下を ~ にした短い形なので,
+  // 全体のパスを持つ title で確かめる)
+  await expect(page.getByTitle(trial, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(
     page.getByText(new RegExp(`^${trialRows} 行のうち ${trialRows} 行の効果`)),
   ).toBeVisible(shown)

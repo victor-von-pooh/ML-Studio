@@ -10,6 +10,7 @@ import {
   proceedToStage,
   reachBundle,
   STAGE_SHOWN,
+  modelDecide,
 } from './problems.ts'
 import { expectNotDone } from './stage-states.ts'
 
@@ -47,7 +48,7 @@ test('推論パッケージを登録しただけでは, 推論の段階を済み
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
 
   // 3. モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
-  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,

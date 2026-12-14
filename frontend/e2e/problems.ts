@@ -239,14 +239,16 @@ export async function expectResultBar(page: Page) {
 }
 
 /**
- * 推論の結果の画面で「詳しく」に畳んだ項目 (予測の内訳, 予測と判断の表, 決め直し, 配る行など) を
- * 全て開く. showConclusion の後に呼ぶ (見出しの CSV が出た後なら, 結論と「詳しく」も描いてある).
- * 「詳しく」の無い並びの画面 (取り込む前の ML-Provide) では何もしない
+ * 推論の結果の画面で, ② 調整する欄 (決めた前提, 前提を変えて試す, 意思決定, 結論の決め方) と
+ * ③ 詳しく見る欄を開き, ③ の「詳しく」に畳んだ項目 (予測の内訳, 予測と判断の表, 配る行など) を
+ * 全て開く. showConclusion の後に呼ぶ (見出しの CSV が出た後なら, 結論と欄も描いてある)
  */
 export async function openResultDetails(page: Page) {
-  const more = page.getByRole('region', { name: '詳しく', exact: true })
   await expect(page.getByRole('region', { name: '結論', exact: true })).toBeVisible(STAGE_SHOWN)
-  if ((await more.count()) === 0) return
+  await openFold(page, /^調整する/)
+  await openFold(page, /^詳しく見る/)
+  const more = page.getByRole('region', { name: '詳しく', exact: true })
+  await expect(more).toBeVisible()
   for (const item of await more.locator(':scope > details').all()) {
     if (!(await item.evaluate((element) => element.hasAttribute('open'))))
       await item.locator(':scope > summary').click()
@@ -321,16 +323,110 @@ export async function exportAndGo(page: Page, name: string, stage: string): Prom
 }
 
 /**
+ * たたんだ欄 (共通の部品 Fold) を, 見出しの行のボタンで開く. 開いていればそのままにする.
+ * ボタンの名前は頭だけで合わせる (Chrome では「調整する 、 既定のまま」と読まれるため).
+ * 段階を移った直後には, 移る前の画面の欄を見ないよう, 先に移った先の画面の要素を待ってから使う
+ *
+ * @param title - 欄の見出し (/^調整する/ など)
+ */
+export async function openFold(page: Page, title: RegExp, timeout = 20_000): Promise<void> {
+  const fold = page.getByRole('button', { name: title })
+  await expect(fold).toBeVisible({ timeout })
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+}
+
+/**
+ * モデルの作成・選定の画面の ① 決める欄 (見出し「決めること」の欄). 段階が出た目印にし,
+ * パラメータ数と「エラー N 件」もこの欄の中で見る (キャンバスは ② 調整する欄の中にたたんである)
+ */
+export function modelDecide(page: Page): Locator {
+  return page.getByRole('region', { name: '決めること', exact: true })
+}
+
+/**
+ * モデルの作成・選定の画面で, ② 調整する欄 (上の操作, 部品の一覧, キャンバス, 詳細) を開く.
+ * 開いたかどうかは段階の画面の中だけで持つので, 段階を移って戻った後と reload の後は開き直す
+ */
+export async function openModelEditor(page: Page): Promise<void> {
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
+  await openFold(page, /^調整する/)
+  await expect(page.locator('.react-flow')).toBeVisible(STAGE_SHOWN)
+}
+
+/**
+ * テスト用の問題「解約の引き止め」に表を入れて作り, 学習のプロジェクトとデータセットを書き出し,
+ * モデルの作成・選定の段階で入力と出力を作って定義を保存する. 保存したらダイアログを閉じ,
+ * モデルの作成・選定の画面に留まる. モデルの作成・選定の段階は, 問題の設定とデータの分析が済むまで
+ * ① に前提が不足の文だけを出し, ② 調整する欄 (キャンバス) を出さないため, キャンバスを触る
+ * テストの前に使う. 定義を保存しておくと, 段階を開き直しても「データセットと学習のプロジェクト」の
+ * ダイアログが開かず, 保存した定義を開く
+ *
+ * @returns 作った問題の識別子
+ */
+export async function sampleWithModel(page: Page): Promise<string> {
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  await exportAndGo(page, await problemName(page, id), 'データの分析')
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  await expect(
+    page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
+  ).toBeVisible({ timeout: 30_000 })
+  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+  await exportDataset
+    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
+    .click()
+  await expect(exportDataset.getByRole('status')).toContainText(
+    '学習のプロジェクトへ書き出しました',
+    { timeout: 30_000 },
+  )
+  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`))
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
+  const project = page.getByRole('dialog', {
+    name: 'データセットと学習のプロジェクト',
+    exact: true,
+  })
+  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+    timeout: 20_000,
+  })
+  await project.getByRole('button', { name: '入力と出力を作る' }).click()
+  await expect(
+    project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
+  ).toContainText('データセットから入れました', { timeout: 20_000 })
+  const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
+  await saving.getByRole('button', { name: 'この場所に保存' }).click()
+  await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
+  await project.getByRole('button', { name: '閉じる' }).click()
+  await expect(project).toBeHidden()
+  return id
+}
+
+/**
  * 学習・評価の段階の学習を起動する画面で, エポック数などの欄を入れた「調整する」の欄を開く
  * (ML-Dashboard は既定のままでも進める欄をたたんで出す. 開いていればそのまま)
  */
 export async function openLaunchDetails(page: Page): Promise<void> {
-  // 学習の設定は「調整する」の欄 (Fold) にたたんである. ボタンの名前は頭だけで合わせる
-  // (Chrome では「調整する 、 既定のまま」と読まれるため)
-  const fold = page.getByRole('button', { name: /^調整する/ })
-  await expect(fold).toBeVisible({ timeout: 30_000 })
-  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
-  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await openFold(page, /^調整する/, 30_000)
+}
+
+/**
+ * データの分析の段階のデータの画面が, 前処理を指す URL (`?tab=recipe`) で開き, ② 調整する欄が
+ * 開いていることを確かめる (ML-Fathom は前処理の手順などを ② に置き, URL が指す欄を開いて出す).
+ * 先に ① の書き出しの欄を待つ. 移る前の段階の画面にも「調整する」の欄があるため
+ */
+export async function expectRecipeOpened(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  await expect(page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })).toBeVisible({
+    timeout: 20_000,
+  })
+  await expect(page.getByRole('button', { name: /^調整する/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
 }
 
 /**
