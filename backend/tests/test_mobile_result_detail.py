@@ -85,6 +85,7 @@ def test_result_detail() -> None:
         "id": "r-1",
         "bundle": "写真の推論パッケージ",
         "kind": "image",
+        "kind_name": "画像",
         "created_at": "2026-11-01T10:00:00+09:00",
         "brief": {
             "decided": "決めた",

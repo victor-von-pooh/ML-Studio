@@ -6,7 +6,6 @@ import {
   isFailedResult,
   isInferWaiting,
   isPartUnstarted,
-  jobStateLabel,
   latestExperimentOf,
   overviewStepOf,
   partHeadline,
@@ -479,17 +478,30 @@ describe('段の欄の選択肢と段のカードの題', () => {
   })
 })
 
-describe('時刻とジョブの状態の語', () => {
+describe('時刻とジョブの状態の名前', () => {
   it('時刻は YYYY-MM-DD HH:MM で, 無ければ「-」', () => {
     expect(formatTime(null)).toBe('-')
     expect(formatTime('読めない')).toBe('読めない')
     expect(formatTime(new Date(2026, 11, 9, 8, 5).toISOString())).toBe('2026-12-09 08:05')
   })
 
-  it('知らない状態は「未完了」', () => {
-    expect(jobStateLabel('completed')).toBe('完了')
-    expect(jobStateLabel('finishing')).toBe('終了処理中')
-    expect(jobStateLabel('queued')).toBe('未完了')
+  it('状態の名前はバックエンドの state_name を出し, 無ければ状態の値を出す', () => {
+    const view = toOverview({
+      id: '111111111111',
+      experiments: [
+        {
+          part: null,
+          items: [
+            { job: 'a', state: 'finishing', state_name: '終了処理中' },
+            { job: 'b', state: 'queued' },
+          ],
+        },
+      ],
+    })
+    expect(view?.experiments?.[0]?.items.map((item) => item.stateName)).toEqual([
+      '終了処理中',
+      'queued',
+    ])
   })
 })
 
@@ -669,6 +681,7 @@ describe('latestExperimentOf', () => {
   const experiment = (job: string, startedAt: string | null): Experiment => ({
     job,
     state: 'completed',
+    stateName: '完了',
     startedAt,
     name: null,
     model: null,

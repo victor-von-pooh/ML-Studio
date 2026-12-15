@@ -362,6 +362,7 @@ def test_running_warning() -> None:
         "problem_name",
         "job",
         "state",
+        "state_name",
         "started_at",
         "epoch",
         "warning",

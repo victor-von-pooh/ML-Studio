@@ -47,6 +47,8 @@ export interface Experiment {
   job: string
   /** ジョブの状態 (学習・評価の段階の値) */
   state: string
+  /** ジョブの状態の名前 (バックエンドの `state_name`. 画面は名前の写しを持たない) */
+  stateName: string
   startedAt: string | null
   /** 実験の名前 (学習・評価の段階で付けた名前. 無ければ null) */
   name: string | null
@@ -194,9 +196,12 @@ function toPart(row: Raw): OverviewPart | null {
 function toExperiment(row: Raw): Experiment | null {
   const job = textOf(row.job)
   if (job === null) return null
+  const state = textOf(row.state) ?? 'unknown'
   return {
     job,
-    state: textOf(row.state) ?? 'unknown',
+    state,
+    // 名前が無いときは状態の値をそのまま出す
+    stateName: textOf(row.state_name) ?? state,
     startedAt: textOf(row.started_at),
     name: textOf(row.name),
     model: textOf(row.model),
@@ -535,17 +540,6 @@ export function partHeadline(progress: PartProgress): string | null {
   }
   return unknown ? null : '学習まで済みました。'
 }
-
-/** ジョブの状態の語 (docs/DESIGN.md 5 の節. 知らない値は「未完了」) */
-const JOB_STATES: Record<string, string> = {
-  running: '実行中',
-  finishing: '終了処理中',
-  completed: '完了',
-  stopped: '中断',
-  failed: '失敗',
-}
-
-export const jobStateLabel = (state: string) => JOB_STATES[state] ?? '未完了'
 
 /**
  * 時刻を `YYYY-MM-DD HH:MM` (この PC の時刻) にする

@@ -2240,6 +2240,7 @@ function partedOverview() {
           {
             job: 'aaaaaaaaaaaa',
             state: 'completed',
+            state_name: '完了',
             started_at: null,
             name: '傘は5mm以上',
             model: 'mlp',
