@@ -82,17 +82,6 @@
 - 終わりの条件: ML-Dashboard の画面に分割とスコアの名前の写しが無く, torch を入れずに名前を受け取れる
 - つながり: 上の「リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる」の分割と異常の度合い
 
-### 変えたファイルに合わせて CI で流す検査を絞る
-- 何を: 今の CI (`.github/workflows/ci.yml`) は, PR ごとに docs, backend, frontend, e2e, journey の 5 つのジョブを全て流す. 変えたファイルの場所を見て, 要るジョブだけを流す. 次の決まりで絞る
-    - docs のジョブはどの PR でも流す (`check_docs.py` は全てのファイルを見て, `check_versions.py` と `check_parts.py` は backend の依存, submodule, 共通の部品を読むため)
-    - 飛ばしてよいのは backend, frontend, e2e, journey だけ. 文書だけの PR では, この 4 つを飛ばす. ただし `docs/TUTORIAL.md` を変えた PR は frontend を流す (`chapters.test.ts` が読むため). `docs/brand/` を変えた PR も frontend を流す (上部のバーがロゴを, 次にすることのバー, ホーム, 問題のページがエミルの絵を読み, `brand.test.ts` がタブのアイコンと比べるため)
-    - 次の PR は全てを流す. 5 つのアプリの submodule を上げた PR, 共通の部品 (`parts/`) を変えた PR, `.github/`, `scripts/`, `Makefile`, `.gitmodules` を変えた PR
-    - main への push は全てを流す (差分の基準が PR と違うため)
-    - 絞り方はジョブの中で変えたファイルを調べて, 要らないジョブを飛ばす形にする (ワークフローごと起動しない形にすると, 後で検査を必須にしたときに結果が来ないまま止まるため)
-- なぜ: 文書だけの PR でも backend と e2e の終わりを待つことになり, マージまでが長い. 他の PR の CI とも実行の枠を取り合う
-- 終わりの条件: 文書だけの PR で docs のジョブだけが流れ, backend や frontend を変えた PR では今までどおり全てが流れることを, 両方の PR を出して確かめる
-- つながり: マージの条件 (CLAUDE.md の「PR の最後のコミットで CI が通っている」) は, 飛ばしたジョブを通ったものとして扱う. 各アプリのリポジトリの CI も同じ作りなので, 同じ考え方でそろえるかを決める
-
 ## 優先度 低
 
 ### 場所をたたんで出す部品を共通の部品に上げる
