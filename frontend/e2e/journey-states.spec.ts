@@ -87,7 +87,9 @@ test('推論パッケージを登録しただけでは, 推論の段階を済み
   // 5. 推論: 推論パッケージを登録し, 問題につないだことを確認してから, 推論の段階の状態を見る
   // (つなぐ前は問題の推論パッケージが無いので, 済みでないのは当たり前のため)
   await reachBundle(page, name)
-  await expect(page.getByText(`選んだ問題「${name}」につないだ。`, { exact: false })).toBeVisible({
+  await expect(
+    page.getByText(`選んだ問題「${name}」につなぎました。`, { exact: false }),
+  ).toBeVisible({
     timeout: 20_000,
   })
   await expect(page.getByRole('button', { name: '推論する', exact: true })).toBeVisible()

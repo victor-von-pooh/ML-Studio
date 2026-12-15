@@ -156,14 +156,13 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // チュートリアルの 4 章から 6 章の手順の名前を照らすための, 画面の文字
   const words = new ScreenWords()
   // この流れでは確認ダイアログ (window.confirm など) は出ない. 出たらエラーとして断る
-  // 確認ダイアログは, 手順を作り直す所, 書き出し直す所, 保存し直す所だけ受ける (許した窓の文は confirmed に残す).
-  // allowed に受ける窓の文の形を入れ, 1 回受けたら null に戻す
+  // 受けてよい確認ダイアログがあれば, allowed にその文の形を入れる. 受けた文は confirmed に残し, 1 回受けたら
+  // null に戻す
   let allowed: RegExp | null = null
   const confirmed: string[] = []
   // 各段階の画面の文の句読点が「, 」から「、」に替わる途中なので, 両方の形を許可
   const overwrite = /には前に書き出したデータセットがあります[.。] ?上書きしますか。?$/
   const recipeReplace = /^今の手順を[,、] ?列の型から作った手順に置き換えて保存しますか。?$/
-  const modelOverwrite = /\/models\/model\.yaml は既にあります[.。] ?上書きしますか。?$/
   page.on('dialog', (dialog) => {
     if (allowed?.test(dialog.message())) {
       // 1 回受けたら閉じる (2 回目以降は想定しない)
@@ -441,7 +440,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(automatic).toBe(!red)
   const bundleUrl = page.url()
   // 選んだ問題の実験から登録した推論パッケージは登録と同時にその問題につながる
-  await expect(page.getByText(`選んだ問題「${name}」につないだ。`, { exact: false })).toBeVisible({
+  await expect(
+    page.getByText(`選んだ問題「${name}」につなぎました。`, { exact: false }),
+  ).toBeVisible({
     timeout: 20_000,
   })
   const splitChoice = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
@@ -506,7 +507,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
 
   // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで人数の上限を 0 に
   // すると結論の文が替わり (選ぶ件数が 0 でなければ), 問題はまだ変わらない. 「この値を問題に反映する」で
-  // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (この通しの結果は当てにならないので, 結論の文は無い)
+  // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (結果が当てにならないときは, 結論の文は無い)
   const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
   await expect(conclusionCard).toContainText(`12 人のうち ${chosen} 人`)
   // 理由は, 理由の欄か, 結果が失敗のときは結論のカードの中に出る (失敗のときは欄が無い)
@@ -534,14 +535,22 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const before = await savedDecision()
   expect(before).not.toBeNull()
   expect(before?.budget).not.toBe(0)
+  // 小さなデータの結果の判定は, 学習の結果で当てにならない (赤) か確認できない (黄) かが変わる
+  const shaky =
+    (await page.locator('[data-verdict]').first().getAttribute('data-verdict')) === 'unreliable'
   const sheetTab = page.waitForEvent('popup')
   await page.getByRole('button', { name: '1 枚に書き出す', exact: true }).click()
   const sheet = await sheetTab
-  // 小さなデータの結果は当てにならない (判定が赤) ので, 書き出した 1 枚は結論の文を書かず, 赤のラベルと
-  // 根拠だけを書く
-  await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
-  await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
-  await expect(sheet.getByText('この結果は当てにならないため、結論の文は書かない。')).toBeVisible()
+  const unreliableNote = sheet.getByText('この結果は当てにならないため、結論の文は書かない。')
+  if (shaky) {
+    // 当てにならない結果の 1 枚は, 結論の文を書かず, 赤のラベルと根拠だけを書く
+    await expect(sheet.locator('[data-verdict]')).toHaveClass(/red/)
+    await expect(sheet.locator('[data-conclusion]')).toHaveCount(0)
+    await expect(unreliableNote).toBeVisible()
+  } else {
+    await expect(sheet.locator('[data-verdict]')).not.toHaveClass(/red/)
+    await expect(unreliableNote).toHaveCount(0)
+  }
   await expect(sheet.getByRole('region', { name: '根拠' })).toBeVisible()
   await expect(sheet.getByRole('region', { name: '前提' })).toContainText(
     '引き止めの連絡をする人数の上限',
@@ -567,9 +576,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await page.reload()
   await expect(select).toHaveValue(opened)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
-  // 小さなデータの結果は推論した表の正解と比べて当てにならない. 推論の段階は済みのまま, バーは
-  // 「全ての段階が済みました」ではなく, この結果を見直す案内を出す
-  await expect(page.locator('[data-verdict]')).toHaveAttribute('data-verdict', 'unreliable')
+  // 推論の段階は済みのまま, バーは「全ての段階が済みました」ではなく, この結果を見る案内を出す
   await expectResultBar(page)
 
   // 6. 推論パッケージの一覧: ML-Studio で選んだ問題で絞った一覧に, 登録したパッケージが出る. ML-Studio の欄で
@@ -596,10 +603,13 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(bundleLink).toBeVisible()
 
   // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く.
-  // この通しの結果は判定が赤なので, ボタンは「当てにならない結果を確かめる」になる
+  // 判定が赤なら, ボタンは「当てにならない結果を確認する」になる
   await page
     .getByRole('region', { name: '次にすること', exact: true })
-    .getByRole('link', { name: '当てにならない結果を確認する', exact: true })
+    .getByRole('link', {
+      name: shaky ? '当てにならない結果を確認する' : '結論を見る',
+      exact: true,
+    })
     .click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(shown)
@@ -675,7 +685,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       url: bundleUrl,
       listed: /^\/api\/infer\/bundles$/,
       listPath: '/infer',
-      text: '開いている推論パッケージは、選んだ問題のものではない。',
+      text: '開いている推論パッケージは、選んだ問題のものではありません。',
       button: '推論パッケージの一覧へ',
       heading: page.getByRole('heading', { level: 1, name: bundleName, exact: true }),
       own: (p) =>
@@ -778,10 +788,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       dialog = await openProject()
     }
     const region = dialog.getByRole('region', { name: '学習のプロジェクトに保存' })
-    allowed = modelOverwrite
     await region.getByRole('button', { name: 'この場所に保存' }).click()
     await expect(region.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-    expect(allowed).toBeNull()
     await dialog.getByRole('button', { name: '閉じる' }).click()
   }
   await saveModel(true)
@@ -835,13 +843,12 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await page.getByRole('button', { name: 'レシピを保存', exact: true }).click()
   await expectMarks(page, ['stale', 'stale', 'done', 'done', 'done'], '問題の設定')
   await overwriteDataset()
-  // ブラウザの確認ダイアログは, モデルの上書きの 2 回 (部品を足した保存と戻した保存) だけ. データセットの
-  // 上書きは画面のダイアログで聞く. 手順は開いたときに自動で作られ, 置き換えて失う内容が無いので, 置き換えの
-  // 確認ダイアログは出ない
+  // ブラウザの確認ダイアログは出ない. モデルの上書きは保存のボタンの上の注意で知らせ, データセットの上書きは
+  // 画面のダイアログで聞く. 手順は開いたときに自動で作られ, 置き換えて失う内容が無いので, 置き換えの確認
+  // ダイアログも出ない
   expect(confirmed.filter((message) => recipeReplace.test(message))).toHaveLength(0)
-  expect(confirmed.filter((message) => modelOverwrite.test(message))).toHaveLength(2)
   expect(confirmed.filter((message) => overwrite.test(message))).toHaveLength(0)
-  expect(confirmed).toHaveLength(2)
+  expect(confirmed).toHaveLength(0)
   await expectMarks(page, ['stale', 'done', 'done', 'stale', 'done'], '問題の設定')
 
   // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は

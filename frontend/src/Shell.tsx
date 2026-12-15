@@ -80,7 +80,7 @@ type ShellStageProps = StageAppProps & {
   /** 段に分けた問題で選んだ段の名前 (R25. 各アプリの型に足すまでの間, ML-Studio の型に書く) */
   part?: string | null
   onProgressChange?: () => void
-  onStageChange?: (stage: StageKey) => void
+  onStageChange?: (stage: StageKey, path?: string) => void
   nextStage?: StageKey | null
 }
 
@@ -846,8 +846,9 @@ export function Shell() {
   }, [settlePart, location.part, part, changePart])
   // 部品が進捗を通知したら, 段階の並びと次にすることの値 (同じ 1 つの値) を読み直す
   const reloadAll = reloadView
-  // 部品には段階だけを受け取る形で渡す (段階の中の行き先の引数は ML-Studio のバーだけが使うため)
-  const goStage = useCallback((key: StageKey) => go(key), [go])
+  // 部品には段階と段階の中の行き先を受け取る形で渡す (モデルの作成・選定の段階の戻るボタンが, 答える問いの節を
+  // 開くため). 行き先は go が段階ごとに確かめてから使う
+  const goStage = useCallback((key: StageKey, path?: string) => go(key, path ?? null), [go])
   const nextStage = nextRequiredStage(progress, location.stage)
   // チュートリアルの欄 (12 の節. 開いたら章の題に, 閉じたらバーのボタンに focus を移す)
   const tutorial = useTutorial()
