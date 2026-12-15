@@ -26,7 +26,7 @@ const item = (id: string, name: string) => ({
 })
 
 /** 一覧の API が `items` を返すようにして, ホームを出す */
-function renderHome(items: ReturnType<typeof item>[]) {
+function renderHome(items: ReturnType<typeof item>[], tutorialOpen?: boolean) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ items }), { status: 200 })),
@@ -36,7 +36,7 @@ function renderHome(items: ReturnType<typeof item>[]) {
     onOpenProblemStage: vi.fn(),
     onOpenTutorial: vi.fn(),
   }
-  render(<HomePage {...actions} />)
+  render(<HomePage {...actions} tutorialOpen={tutorialOpen} />)
 }
 
 afterEach(() => {
@@ -72,6 +72,14 @@ describe('ホームの始め方', () => {
     expect(link).toHaveAttribute('href', '/problem')
     expect(link).not.toHaveClass(FILLED)
     expect(document.querySelectorAll(`.${FILLED}`)).toHaveLength(1)
+  })
+
+  it('チュートリアルの欄が見えている間は, 「チュートリアルで始める」も枠のボタンにする', async () => {
+    // 欄の中の緑のボタンが次に押すものなので, ホームに緑を残さない (塗りの緑は 1 つの画面に 1 つだけ)
+    renderHome([], true)
+    const button = await screen.findByRole('button', { name: 'チュートリアルで始める' })
+    expect(button).not.toHaveClass(FILLED)
+    expect(document.querySelectorAll(`.${FILLED}`)).toHaveLength(0)
   })
 
   it('問題があれば, 「新しい問題を作る」を枠のボタンにし, 塗りのボタンを置かない', async () => {
