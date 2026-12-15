@@ -15,7 +15,8 @@ from ml_eda import KIND_NAMES
 from ml_inference import BUNDLE_KIND_NAMES
 from ml_quest import TASK_NAMES
 
-# 表に無い状態の名前 (知らない値は v1 の中で足してよい値の種類のため)
+# 表に無い状態に出す名前 (スマホ用の API の v1 は状態の値を後から足して
+# よいので, 知らない状態にも名前を返す)
 UNKNOWN_JOB_STATE = JOB_STATE_NAMES["unknown"]
 
 # 推論パッケージの種類のうち, タスクの名前 (ML-Quest の TASK_NAMES) で出す
@@ -63,7 +64,7 @@ def kind_name(kind: Optional[str]) -> str:
     if kind is None:
         name = UNKNOWN_KIND
     elif kind in TASK_KINDS:
-        name = TASK_NAMES.get(kind, kind)
+        name = TASK_NAMES.get(kind, UNKNOWN_KIND)
     elif kind in BUNDLE_KIND_NAMES:
         name = BUNDLE_KIND_NAMES[kind]
     else:
