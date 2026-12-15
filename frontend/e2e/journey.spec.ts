@@ -250,7 +250,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const sourceName = await sourceHeading.innerText()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await expect(
-    exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
+    exportDataset.getByText('書き出し先: outputs/dataset', { exact: true }),
   ).toBeVisible()
   // 種類の列 (plan) は数でないので, ML-Studio のバーの次にすることが「学習できる形にする手順を作る」になる.
   // 雛形の手順は ID の列の削除だけで, 列の型から作る手順でも同じ列を削除するので, 開いたときに押さず
@@ -323,7 +323,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     exact: true,
   })
   await expect(
-    project.getByRole('region', { name: '選んだ問題', exact: true }).getByText(`(${opened})`),
+    project
+      .getByRole('region', { name: '選んだ問題', exact: true })
+      .getByText(name, { exact: true }),
   ).toBeVisible()
   await expect(project.getByLabel('データセットのフォルダ')).toHaveValue(
     `${projectDir}/outputs/dataset`,
@@ -343,7 +345,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(
     saving
       .getByRole('group', { name: '保存先' })
-      .getByText(`${projectDir}/models/model.yaml`, { exact: true }),
+      .getByText('保存先: 学習のプロジェクトの models/model.yaml', { exact: true }),
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })

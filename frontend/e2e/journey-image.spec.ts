@@ -65,7 +65,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(page.getByText('1 件ごとの前処理 (2)', { exact: true })).toBeVisible()
   await expect(arrayHint).toHaveCount(0)
   await expect(
-    exportDataset.getByText(`${projectDir}/outputs/dataset`, { exact: true }),
+    exportDataset.getByText('書き出し先: outputs/dataset', { exact: true }),
   ).toBeVisible()
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
@@ -104,7 +104,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(
     saving
       .getByRole('group', { name: '保存先' })
-      .getByText(`${projectDir}/models/model.yaml`, { exact: true }),
+      .getByText('保存先: 学習のプロジェクトの models/model.yaml', { exact: true }),
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })

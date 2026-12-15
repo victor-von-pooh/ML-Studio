@@ -216,10 +216,10 @@ async function trainPart(page: Page, opened: string, words: ScreenWords) {
     project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
   ).toContainText('データセットから入れました', { timeout: 20_000 })
   const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
-  const place = await saving
-    .getByRole('group', { name: '保存先' })
-    .getByText(/\/models\/model\.yaml$/)
-    .innerText()
+  // 全体のパスはたたんだ「場所」の中にあるので, 開いてから読む
+  const target = saving.getByRole('group', { name: '保存先' })
+  await target.getByText('場所', { exact: true }).click()
+  const place = await target.getByText(/\/models\/model\.yaml$/).innerText()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   placeTrainingPython(place.replace(/\/models\/model\.yaml$/, ''))
