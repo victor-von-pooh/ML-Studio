@@ -184,7 +184,7 @@ async function createUmbrella(page: Page): Promise<{ id: string; name: string }>
   return { id, name }
 }
 
-test('傘の問題で, 段の欄を触らずに次にすることのボタンだけで 2 段目まで進める', async ({
+test('傘の問題で, 段の欄を触らずに次にすることと書き出しのボタンで 2 段目まで進める', async ({
   page,
 }) => {
   // 学習を含むので長めに待つ
