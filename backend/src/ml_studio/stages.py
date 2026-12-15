@@ -98,7 +98,15 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 ]
 
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値
-PROGRESS_STATES = {"skip", "blocked", "running", "stale", "done", "none"}
+PROGRESS_STATES = {
+    "skip",
+    "blocked",
+    "running",
+    "stale",
+    "partial",
+    "done",
+    "none",
+}
 VERDICTS = {"reliable", "unreliable", "unknown"}
 
 # 元の実験の判定の level の値 (good: 緑, unclear: 黄, bad: 赤. 灰の

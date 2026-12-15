@@ -180,6 +180,28 @@ describe('nextStepOf', () => {
     )
   })
 
+  it('途中の段階も次の段階に採り, その段階の next を出す', () => {
+    const answer = {
+      label: '問いに答える',
+      detail: '答えていない問いがあります',
+      path: '/p?section=2',
+    }
+    const progress = map(['partial', 'none', 'blocked', 'blocked', 'blocked'])
+    progress.problem = item('partial', { next: answer })
+    expect(nextStepOf(progress)).toEqual({
+      stage: 'problem',
+      ...answer,
+      marked: true,
+      opens: false,
+    })
+    expect(nextStageOf(progress)).toBe('problem')
+    expect(nextStepOf(map(['partial', 'none', 'blocked', 'blocked', 'blocked']))?.detail).toBe(
+      '問題の設定の段階に、まだ答えることが残っています。',
+    )
+    // 途中は済みでないので, 問題の設定の段階から見た次に進む段階は今までどおり
+    expect(nextRequiredStage(progress, 'problem')).toBe('data')
+  })
+
   it('古い段階も次の段階に採る', () => {
     const progress = map(['done', 'done', 'done', 'stale', 'done'])
     expect(nextStepOf(progress)).toMatchObject({ stage: 'train', label: '学習・評価を開く' })

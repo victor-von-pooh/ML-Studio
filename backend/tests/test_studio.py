@@ -26,6 +26,7 @@ from ml_studio.stages import (
     StageClient,
     StageError,
     is_run_name,
+    pick_progress,
     run_api_path,
 )
 from ml_studio.studio import (
@@ -1093,3 +1094,32 @@ def test_problem_japanese_run_name() -> None:
     assert items["job-dot"]["path"] == "/jobs/job-dot"
     assert items["job-dot"]["verdict"] == {"level": None, "reason": None}
     assert not any(".." in path for _, _, path in studio.calls)
+
+
+def test_pick_progress_partial() -> None:
+    """
+    段階の進みの途中 (partial) を読めない段階にせず, そのまま返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    body = {
+        "state": "partial",
+        "summary": "必須の問いが残っています。",
+        "back": None,
+        "next": {
+            "label": "問いに答える",
+            "detail": "",
+            "path": "/problems/x?section=2",
+        },
+    }
+    picked = pick_progress(body, with_next=True)
+    assert picked is not None and picked["state"] == "partial"
+    assert picked["summary"] == "必須の問いが残っています。"
+    assert pick_progress({"state": "half"}) is None

@@ -139,7 +139,7 @@ export interface NextStep {
   detail: string
   /** 段階の中の行き先 (段階の頭は null) */
   path: string | null
-  /** 段階の並びで「次にする段階」として目立たせるか (未着手, 古い, 前提が不足から選んだとき) */
+  /** 段階の並びで「次にする段階」として目立たせるか (未着手, 古い, 途中, 前提が不足から選んだとき) */
   marked: boolean
   /** ボタンの文が段階を開くだけの ML-Studio の既定か (段階の `next` の文なら false) */
   opens: boolean
@@ -154,6 +154,7 @@ export const labelOf = (key: StageKey) => STAGES.find((stage) => stage.key === k
 const DEFAULT_DETAIL: Partial<Record<ProgressState, (label: string) => string>> = {
   none: (label) => `${label}の段階はまだ始めていません。`,
   stale: (label) => `${label}の段階の成果物が前の段階より古くなっています。`,
+  partial: (label) => `${label}の段階に、まだ答えることが残っています。`,
   blocked: (label) => `${label}の段階の前提が足りません。`,
 }
 
@@ -230,7 +231,7 @@ export function backStepOf(
 /**
  * 次にすること (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
  *
- * 段階の並びの順に見て, 最初の未着手, 古い, 前提が不足の段階を採る (前提が不足で戻る段階が
+ * 段階の並びの順に見て, 最初の未着手, 古い, 途中, 前提が不足の段階を採る (前提が不足で戻る段階が
  * あれば戻る段階. 文とボタンは {@link backStepOf}). その段階の `next` を出し, 無ければ
  * 「<段階の名前>を開く」と状態の短い文.
  * 実行中の段階が先にあれば, その段階が動いていると出す. 全て済みか不要なら, 後ろから見て
@@ -249,7 +250,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
       unknown = true
       continue
     }
-    const todo = ['running', 'none', 'stale', 'blocked'].includes(item.state)
+    const todo = ['running', 'none', 'stale', 'partial', 'blocked'].includes(item.state)
     if (todo && unknown) return null
     if (item.state === 'running')
       return {
@@ -261,7 +262,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
         opens: true,
         running: true,
       }
-    if (item.state === 'none' || item.state === 'stale')
+    if (item.state === 'none' || item.state === 'stale' || item.state === 'partial')
       return item.next
         ? fromNext(stage.key, item.next, true, stage.key, item)
         : fallback(stage.key, stage.key, item)
