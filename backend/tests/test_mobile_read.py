@@ -7,6 +7,7 @@ from typing import Any, Optional
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
+from ml_quest.verdict import TITLES as VERDICT_TITLES
 from starlette.types import ASGIApp, Receive, Scope, Send
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 
@@ -1323,7 +1324,19 @@ def test_experiment_verdict_levels() -> None:
             {"level": "new", "title": "新しい", "reason": "理由"},
             {"level": None, "reason": "理由"},
         ),
-        ({"level": "bad", "title": 1}, {"level": "bad", "reason": None}),
+        # 段階が見出しを返さなければ, 見出しを持つ ML-Quest の表の見出し
+        (
+            {"level": "bad", "title": 1},
+            {"level": "bad", "reason": VERDICT_TITLES["bad"]},
+        ),
+        (
+            {"level": "good", "title": ""},
+            {"level": "good", "reason": VERDICT_TITLES["good"]},
+        ),
+        (
+            {"level": "unclear"},
+            {"level": "unclear", "reason": VERDICT_TITLES["unclear"]},
+        ),
         ({"level": None}, {"level": None, "reason": None}),
         ({"level": ["good"]}, {"level": None, "reason": None}),
         ({"level": {"x": 1}}, {"level": None, "reason": None}),

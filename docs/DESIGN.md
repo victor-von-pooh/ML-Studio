@@ -306,6 +306,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | データの読み込みの名前 (`image_folder` → 画像のフォルダ など) | ML-EDA の `LOADER_NAMES` |
 | モデルの定義をコピーしなかった理由の文 | ML-Found の `SKIP_REASONS` |
 | ライセンスの分類の名前 (`noncommercial` → 商用で使えない など) | ML-ModelControl の `LICENSE_STATUS_NAMES` |
+| 判定の見出し (`good` → 比べる相手を上回りました など. 今のやり方と比べなかった実験の見出しも) | ML-Quest の `ml_quest.verdict` の `TITLES` と `UNTESTED_TITLES`. 段階は判定に見出しを付けて返し, ML-Studio のバックエンドは見出しが無い判定に `TITLES` の見出しを付ける (11 の節の「結果に付く学習の評価」) |
 
 - 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits`, `scores`, `skips`, `states`, `licenses` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
 - 画面だけで使う名前 (バックエンドが返さないもの) は, ML-Studio の `parts/` に置き, 各アプリがコピーする. 共通の部品と同じ扱いで, 正は `parts/` の 1 か所にあり, コピーが正と同じことを `check_parts.py` で確かめる
@@ -1139,7 +1140,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `bad` | 赤. 比べる相手を明らかに下回った |
 | `null` | 判定が無い (古い結果など), 灰 (判定できない), 知らない値 |
 
-- `reason` は, `level` があるときは段階の判定の見出し, `null` のときは段階が返した判定できない理由の文 (どちらも無ければ `null`). 段階の文をそのまま写し, 結果の一覧では判定の他の項目 (数を入れた文, 偶然の見込みなど) は載せない (写真の応答の赤の判定だけは, 数を入れた 1 文 `text` を足す. 下の「写真」)
+- `reason` は, `level` があるときは段階の判定の見出し, `null` のときは段階が返した判定できない理由の文 (無ければ `null`). `level` があるのに段階が見出しを返さないときは, 見出しを持つ ML-Quest の表 (`ml_quest.verdict` の `TITLES`) の見出しにする (`level` があれば `reason` は必ずある. 段階は見出しを必ず返すので, これは応答の形が崩れたときの備え. 今のやり方と比べなかった実験かは分からないので, `UNTESTED_TITLES` でなく `TITLES` を使う). 段階の文をそのまま写し, 結果の一覧では判定の他の項目 (数を入れた文, 偶然の見込みなど) は載せない (写真の応答の赤の判定だけは, 数を入れた 1 文 `text` を足す. 下の「写真」)
 - ML-Mobile は, `level` が `bad` の結果の要約の全体 (`brief` の `decided`, `reason`, `next`) を既定で隠し, 判定の見出し (`experiment_verdict` の `reason`) は隠さずに出して, 「承知の上で見る」操作を置く. 操作の後に要約を出す (ML-Provide の画面が赤の結果の結論と要約を既定で出さず, 「承知の上で結論を見る」の後に出すのと合わせるため). 隠すのは既定の表示だけで, 見るかはユーザーが決める. `good`, `unclear`, `null` は隠さない
 - `level` は判定の値なので, 知らない値は灰 (`null`) と同じに扱う (状態の「不明」とは別). `level` に値を足すことは v1 の中で許される. 足すときは ML-Mobile の扱いをこの小節に書き足す
 - `reason` は 200 字までに切る (ML-Mobile の本文の上限を守るため)

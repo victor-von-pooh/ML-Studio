@@ -16,6 +16,7 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 import httpx
+from ml_quest.verdict import TITLES as VERDICT_TITLES
 from starlette.types import ASGIApp
 
 LOGGER = logging.getLogger(__name__)
@@ -772,7 +773,9 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
     picked: dict[str, Optional[str]]
         level (good, unclear, bad. 判定が無いか灰か知らない値は None) と
         reason (短い文. 判定できるときは判定の見出し, できないときは
-        段階の理由. 無ければ None)
+        段階の理由. 無ければ None. 判定できるのに段階が見出しを返さない
+        ときは, 見出しを持つ ML-Quest の表 (ml_quest.verdict.TITLES) の
+        見出し)
     """
     picked: dict[str, Optional[str]] = {"level": None, "reason": None}
     if not isinstance(verdict, dict):
@@ -784,6 +787,11 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
     reason = verdict.get(key)
     if isinstance(reason, str) and reason:
         picked["reason"] = reason[:MAX_REASON_CHARS]
+    elif picked["level"] is not None:
+        # 見出しの名前は ML-Quest だけが持つ (画面に写しを置かないため).
+        # 段階は見出しを必ず返すので, 応答の形が崩れたときの備え. 今のやり方と
+        # 比べなかったかは分からないので, UNTESTED_TITLES でなく TITLES を使う
+        picked["reason"] = VERDICT_TITLES[picked["level"]]
 
     return picked
 
