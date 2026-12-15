@@ -305,8 +305,9 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | 安全上の制約の結果の名前 (`handover` → 元の制御に戻す など) | ML-EDA の `GUARD_NAMES` |
 | データの読み込みの名前 (`image_folder` → 画像のフォルダ など) | ML-EDA の `LOADER_NAMES` |
 | モデルの定義をコピーしなかった理由の文 | ML-Found の `SKIP_REASONS` |
+| ライセンスの分類の名前 (`noncommercial` → 商用で使えない など) | ML-ModelControl の `LICENSE_STATUS_NAMES` |
 
-- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
+- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits`, `scores`, `skips`, `states`, `licenses` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
 - 画面だけで使う名前 (バックエンドが返さないもの) は, ML-Studio の `parts/` に置き, 各アプリがコピーする. 共通の部品と同じ扱いで, 正は `parts/` の 1 か所にあり, コピーが正と同じことを `check_parts.py` で確かめる
 - 推論パッケージの種類のうちタスクに当たるもの (`anomaly`, `uplift`, `price`, `demand`, `group`, `rank`) は, タスクの名前で出す
 - 名前の中身は, 上の「機械学習の言葉」の決め方に従う

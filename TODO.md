@@ -11,12 +11,8 @@
         - 推論パッケージの種類 (ML-Mobile の strings.xml にあり, uplift が「効果の見積もり」になっている). ML-Studio のスマホ用の API が名前を返す形にする
         - ジョブの状態 (ML-Studio と ML-Mobile. finishing が「終了処理中」と「後の処理中」で食い違う)
     2. 今は同じ名前の写し
-        - 前処理の手順 (ML-Dashboard)
-        - タスク (ML-Provide)
         - 段階の名前 (5 つのアプリ, ML-Studio, ML-Mobile)
         - 段階の状態 (ML-Studio と ML-Mobile)
-        - 列の型の datetime (ML-Fathom)
-        - ライセンスの分類 (ML-Inference と ML-ModelControl)
         - 判定の見出し (ML-Studio と ML-Quest)
 - なぜ: 使う人は段階をまたいで同じものを同じ名前で読む. 写しが残っていると, 名前を変えるときに直し忘れた所が 1 か所でもあれば, 段階ごとに呼び方が食い違うため
 - 終わりの条件: 上の組が持ち主の 1 か所だけにあり, DESIGN の「名前の置き場所」の表に全ての持ち主が載っている
