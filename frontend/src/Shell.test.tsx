@@ -1998,6 +1998,10 @@ describe('チュートリアルの欄', () => {
     await renderShell()
     expect(within(panel()).getByText('付録')).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: '次の章' })).toBeDisabled()
+    // 最後の章は「次の章」も押せないので, 緑のボタンを出さない
+    expect(within(panel()).getByRole('button', { name: '次の章' })).not.toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
     expect(
       within(panel()).getByRole('heading', { name: '付録 傘の課題の答えの一覧' }),
     ).toBeVisible()
@@ -2030,12 +2034,22 @@ describe('チュートリアルの欄', () => {
     expect(
       within(panel()).getByText('この章は「データの分析」の段階 (1 段目) でする。'),
     ).toBeInTheDocument()
+    // 「この画面を開く」が出る章は, それを緑にし, 「次の章」は枠のまま (欄の中の緑は 1 つだけ)
+    expect(within(panel()).getByRole('button', { name: 'この画面を開く' })).toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
+    expect(within(panel()).getByRole('button', { name: '次の章' })).not.toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Fathom')
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気')
-    // 着いたら出さない
+    // 着いたら出さず, 代わりに「次の章」を緑にする
     expect(within(panel()).queryByRole('button', { name: 'この画面を開く' })).toBeNull()
+    expect(within(panel()).getByRole('button', { name: '次の章' })).toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
     // 戻ると, 段階も段も前に戻る
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/problem'))
@@ -3430,6 +3444,14 @@ describe('ホーム', () => {
     expect(screen.getByRole('button', { name: 'チュートリアルで始める' })).not.toHaveClass(
       'bg-primary-bg',
     )
+    // 0 章は移る先のボタンが無いので, 欄の「次の章」を緑にし, 画面の緑をちょうど 1 つにする
+    const tutorialPanel = screen.getByRole('complementary', { name: /^0\. / })
+    expect(within(tutorialPanel).getByRole('button', { name: '次の章' })).toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
+    expect(
+      document.querySelectorAll('.bg-primary-bg, [class*="bg-[var(--primary-bg"]'),
+    ).toHaveLength(1)
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
     fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))

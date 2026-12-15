@@ -51,6 +51,13 @@ function Notes({ title, notes }: { title: string; notes: string[] | undefined })
 const BUTTON =
   'inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-sm hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
+/** 塗りの緑の色 (「この画面を開く」と, それが無い章の「次の章」. 欄の中の緑はどの章でも 1 つだけ) */
+const FILL =
+  'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110'
+
+/** 「次の章」を塗りの緑にしたボタンの見た目 (BUTTON と同じ形で, 色だけを塗りにする) */
+const NEXT_FILLED = `inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-sm ${FILL} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`
+
 /**
  * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, この章で決めること, 手順,
  * 自分の課題なら, 傘の課題での答えと, 前の章, 次の章, 閉じるのボタンを出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
@@ -135,6 +142,9 @@ export function TutorialPanel({
     )
   }
   const last = CHAPTERS.length
+  // 移る先のボタン (「この画面を開く」) が無い章は, 「次の章」を緑にする (欄の中の緑を, 次に押すもの 1 つにするため.
+  // 最後の章は「次の章」も押せないので緑を出さない)
+  const nextFilled = (place === null || placeButton === null) && chapter < last
   return (
     <aside
       id="tutorial-panel"
@@ -181,7 +191,7 @@ export function TutorialPanel({
               <button
                 type="button"
                 onClick={onOpenPlace}
-                className="shrink-0 rounded-md border border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] px-3 py-1 text-sm font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={`shrink-0 rounded-md border px-3 py-1 text-sm ${FILL} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
               >
                 {placeButton}
               </button>
@@ -229,7 +239,7 @@ export function TutorialPanel({
           type="button"
           onClick={() => turn(chapter + 1)}
           disabled={chapter >= last}
-          className={BUTTON}
+          className={nextFilled ? NEXT_FILLED : BUTTON}
         >
           次の章
           <ChevronRight size={14} aria-hidden />
