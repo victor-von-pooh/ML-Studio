@@ -305,7 +305,7 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
  * 問題のページの次にすること (docs/DESIGN.md 12 の節の「問題のページ」)
  *
  * 段が 1 つの問題は, 段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は, 段の順に
- * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `blocked` の組を採り (`blocked` で戻る
+ * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `partial`, `blocked` の組を採り (`blocked` で戻る
  * 段階があれば同じ段の戻る段階. 文とボタンは `backStepOf`), それより前に `running` の組が
  * あれば, その段階が動いていると出す.
  * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す. 選んだ組より
@@ -512,7 +512,7 @@ export function isPartUnstarted(progress: PartProgress): boolean {
  *
  * 次にすることと同じ規則を段の中だけで使う. 4 つとも `none` (前の段階が済んでいないための
  * 前提の不足を含む) なら「まだ始めていません。」, 段階の順で
- * 一番先にある `none`, `stale`, `blocked` の段階の短い文, その前に `running` があれば
+ * 一番先にある `none`, `stale`, `partial`, `blocked` の段階の短い文, その前に `running` があれば
  * 「<段階の名前>が動いています。」, 全て `done` か `skip` なら「学習まで済みました。」.
  * 選んだ段階より前に読めない段階があれば null
  *

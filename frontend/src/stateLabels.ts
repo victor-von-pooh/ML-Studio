@@ -1,7 +1,7 @@
 // 段階の状態の名前. e2e (node) からも読めるよう, 他の物を読まないファイルに分ける
 
 /** 段階の状態 (docs/DESIGN.md 9 の節の R13) */
-export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'done' | 'none'
+export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'partial' | 'done' | 'none'
 
 /** 段階の状態の名前 (目印と段階の名前に出す語) */
 export const STATE_LABELS: Record<ProgressState, string> = {
@@ -9,6 +9,7 @@ export const STATE_LABELS: Record<ProgressState, string> = {
   blocked: '前提が不足',
   running: '実行中',
   stale: '古い',
+  partial: '途中',
   done: '済み',
   none: '未着手',
 }

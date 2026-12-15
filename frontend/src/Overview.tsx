@@ -280,8 +280,11 @@ function StageRow({
   onOpen: OverviewOpen
 }) {
   const state = item === null ? null : waiting ? 'none' : item.state
-  // 古いときと前提が不足のときは, 段階の次にすることの文をリンクにする
-  const next = item !== null && (state === 'stale' || state === 'blocked') ? item.next : null
+  // 古いとき, 途中のとき, 前提が不足のときは, 段階の次にすることの文をリンクにする
+  const next =
+    item !== null && (state === 'stale' || state === 'partial' || state === 'blocked')
+      ? item.next
+      : null
   const name = labelOf(stage)
   return (
     <li

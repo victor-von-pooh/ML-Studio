@@ -6,8 +6,9 @@ import type { StageKey } from './stages'
 /**
  * 段階の状態の印の形と色. 上部のバーの丸と問題のページの点で同じものを使う (同じ状態が
  * 場所によって違う形に見えないようにするため). 形と色は共通の部品の「状態の印と色」に合わせる
- * (済みは灰の地の丸に緑のチェック, 実行中は主色の輪, 古いは黄の三角に「!」, 前提が不足と
- * 未着手は灰の枠, 不要は灰の破線の枠). 前提が不足は, まだ始めていない段階で失敗ではないので,
+ * (済みは灰の地の丸に緑のチェック, 実行中は主色の輪, 古いは黄の三角に「!」, 途中は左半分を
+ * 灰で塗った灰の枠, 前提が不足と未着手は灰の枠, 不要は灰の破線の枠). 途中は, 段階のものは
+ * あるが答えることが残る段階で, 済みのチェックと未着手の空の丸の間の形にする. 前提が不足は, まだ始めていない段階で失敗ではないので,
  * 未着手と同じ灰の枠にする (赤は失敗だけに使う. 違いは状態の文字で伝える). 古いは形でも分け,
  * 色が見分けにくくても読めるようにする. 済みを緑の地にしないのは, 緑の塗りの地をボタンだけに
  * 使うため. 読み上げから外す (状態はリンクの名前の文字で読む). SHAPE は上部のバーの暗い地に置くときの色
@@ -17,6 +18,9 @@ const SHAPE: Record<ProgressState, string> = {
   running: 'rounded-full border-2 border-[#54aeff] text-[#54aeff]',
   // 三角の地は中の SVG で描く (枠の形を丸にしないため)
   stale: 'pt-[3px] text-[#1f2328]',
+  // 左半分を灰で塗る (番号は入れない. 塗った半分に番号が重なって読みにくいため)
+  partial:
+    'rounded-full border-2 border-[#8c959f] bg-[linear-gradient(90deg,#8c959f_50%,transparent_50%)]',
   blocked: 'rounded-full border-2 border-[#8c959f] text-[#d1d9e0]',
   skip: 'rounded-full border-2 border-dashed border-[#8c959f] text-[#8c959f]',
   none: 'rounded-full border-2 border-[#8c959f] text-[#d1d9e0]',
@@ -63,7 +67,8 @@ function Triangle({ outline = false }: { outline?: boolean }) {
 }
 
 /**
- * 状態の印の本体. `order` があれば, 実行中, 前提が不足, 未着手, 不要の丸に段階の番号を入れる.
+ * 状態の印の本体. `order` があれば, 実行中, 前提が不足, 未着手, 不要の丸に段階の番号を入れる
+ * (済み, 古い, 途中には入れない).
  * `sizeClass` は大きさと文字の大きさ, `checkSize` は済みのチェックの大きさ
  */
 function StageShape({
@@ -91,7 +96,7 @@ function StageShape({
       <Check size={checkSize} strokeWidth={3.5} />
     ) : state === 'stale' ? (
       <span className="relative">!</span>
-    ) : (
+    ) : state === 'partial' ? null : (
       order
     )
   return (

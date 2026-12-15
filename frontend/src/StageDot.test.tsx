@@ -8,6 +8,7 @@ const CASES: { state: ProgressState; shape: 'circle' | 'triangle'; text: string 
   { state: 'done', shape: 'circle', text: '' },
   { state: 'running', shape: 'circle', text: '' },
   { state: 'stale', shape: 'triangle', text: '!' },
+  { state: 'partial', shape: 'circle', text: '' },
   { state: 'blocked', shape: 'circle', text: '' },
   { state: 'skip', shape: 'circle', text: '' },
   { state: 'none', shape: 'circle', text: '' },
@@ -33,6 +34,13 @@ describe('StageDot', () => {
     if (text !== '') expect(circle).toHaveTextContent(text)
     // 読み上げから外す (状態はリンクの名前の文字で読む)
     expect(dot).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('途中は灰の枠の丸の左半分を塗り, バーの丸にも番号を入れない', () => {
+    render(<StageCircle stage="problem" state="partial" order={1} testId="circle" />)
+    const circle = screen.getByTestId('circle')
+    expect(circle.className).toContain('linear-gradient(90deg,#8c959f_50%,transparent_50%)')
+    expect(circle).toHaveTextContent(/^$/)
   })
 
   it('済みは灰の地に緑のチェックにする (緑の塗りの地にしない)', () => {
