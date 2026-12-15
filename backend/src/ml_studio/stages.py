@@ -788,7 +788,9 @@ def pick_experiment_verdict(verdict: Any) -> dict[str, Optional[str]]:
     if isinstance(reason, str) and reason:
         picked["reason"] = reason[:MAX_REASON_CHARS]
     elif picked["level"] is not None:
-        # 見出しの名前は ML-Quest だけが持つ (画面に写しを置かないため)
+        # 見出しの名前は ML-Quest だけが持つ (画面に写しを置かないため).
+        # 段階は見出しを必ず返すので, 応答の形が崩れたときの備え. 今のやり方と
+        # 比べなかったかは分からないので, UNTESTED_TITLES でなく TITLES を使う
         picked["reason"] = VERDICT_TITLES[picked["level"]]
 
     return picked
