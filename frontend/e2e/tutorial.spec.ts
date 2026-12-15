@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { openStudio, STAGE_SHOWN } from './problems.ts'
+import { openFold, openStudio, STAGE_SHOWN } from './problems.ts'
 import { chapterHeading } from '../src/tutorial/chapters.ts'
 
 import { chapterOf, ScreenWords, stepNames } from './tutorial-names.ts'
@@ -160,13 +160,18 @@ async function openSection(page: Page, number: number): Promise<void> {
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: new RegExp(`^${number}\\b`) })
     .click()
-  await expect(page.getByRole('heading', { name: new RegExp(`^${number}\\. `) })).toBeVisible()
+  // ② 調整する欄を開いたままだと, 欄の中にも「2. 〜の任意の問い」の見出しが出るので, 節の見出し (h2) に絞る
+  await expect(
+    page.getByRole('heading', { name: new RegExp(`^${number}\\. `), level: 2 }),
+  ).toBeVisible()
 }
 
 /** 10 の節を順に開き, 節ごとに画面の文字を集める */
 async function lookSections(page: Page, words: ScreenWords): Promise<void> {
   for (let number = 1; number <= 10; number++) {
     await openSection(page, number)
+    // 任意の問いは ② 調整する欄にたたんである. 節を替えたときに閉じていれば開く
+    await openFold(page, /^調整する/)
     await words.look(page)
   }
 }
@@ -241,6 +246,8 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
 
   // 1 段目の「機械学習はどの役割を担いますか」に答えると出る「足す段の名前」に `傘` と書いて「段を足す」
   await openSection(page, 5)
+  // 段が 1 つのうちは, 段の欄は ② 調整する欄にある
+  await openFold(page, /^調整する/)
   await page.getByRole('textbox', { name: '足す段の名前' }).fill('傘')
   await page.getByRole('button', { name: '段を足す', exact: true }).click()
   await expect

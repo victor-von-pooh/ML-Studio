@@ -193,6 +193,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 段階の並びの目印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前の段階が済んでいないので「前提が不足」でなく「未着手」と薄く出る (理由の文を出さない)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
+  // ② 調整する欄と ③ 詳しく見る欄の中の文も見るので, 2 つを開いてから確かめる
+  await openFold(page, /^調整する/)
+  await openFold(page, /^詳しく見る/)
   await checkScreen(page, words, '表の通し: 問題の設定の問題の画面', [name])
 
   await page
@@ -366,6 +369,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     .click()
   await expect(page).toHaveURL(trainUrl, { timeout: 30_000 })
   await expect(page.getByRole('heading', { level: 1, name: trainName, exact: true })).toBeVisible()
+  // ③ 詳しく見る欄の中の文も見るので, 開いてから確かめる
+  await openFold(page, /^詳しく見る/)
   await checkScreen(page, words, '表の通し: 学習・評価のプロジェクトの画面', [name, trainName])
   // プロジェクトの画面から学習を起動する画面へは, 次にすることのバーのボタンで移る
   await page
@@ -396,6 +401,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 学習が終わると学習・評価の段階が「済み」になり, 次にする段階が推論に移る. 実験の詳細の案内の
   // ボタン (実験の詳細) で推論の段階が選んだ問題のまま開く
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
+  // ③ 詳しく見る欄の中の文も見るので, 開いてから確かめる
+  await openFold(page, /^詳しく見る/)
   await checkScreen(page, words, '表の通し: 学習・評価のジョブの画面', [name, trainName])
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
@@ -851,8 +858,10 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await sections.getByRole('button', { name: /^7\b/ }).click()
   await decision.selectOption({ label: decisionLabel('none') })
   await decision.locator('..').getByRole('button', { name: '保存', exact: true }).click()
+  // 注意は ③ 詳しく見る欄の「注意と参考」に出る
+  await openFold(page, /^詳しく見る/)
   await expect(
-    page.getByRole('region', { name: '確認' }).getByText(noDecisionWarning(), {
+    page.getByRole('region', { name: '注意と参考' }).getByText(noDecisionWarning(), {
       exact: false,
     }),
   ).toBeVisible()
