@@ -204,7 +204,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expect(
     saving
       .getByRole('group', { name: '保存先' })
-      .getByText(`${projectDir}/models/model.yaml`, { exact: true }),
+      .getByText('保存先: 学習のプロジェクトの models/model.yaml', { exact: true }),
   ).toBeVisible()
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
