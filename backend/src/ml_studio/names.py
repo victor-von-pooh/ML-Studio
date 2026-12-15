@@ -1,41 +1,26 @@
 """
-ML-Studio の画面とスマホ用の API が出す名前の表 (DESIGN の 5 の節の
-「名前の置き場所」)
+ML-Studio の画面とスマホ用の API が出す, ジョブの状態と推論パッケージの
+種類の名前を引く (DESIGN の 5 の節の「名前の置き場所」)
 
-ジョブの状態と推論パッケージの種類の名前は, ここから ML-Studio の画面と
-ML-Mobile に返す. 画面とスマホは名前を書き写さない
+名前は値を決めている持ち主の表から読み, ここは表を組み合わせて引くだけに
+する. ジョブの状態は学習・評価の段階 (ML-Dashboard の JOB_STATE_NAMES),
+推論パッケージの種類はタスクに当たるものが ML-Quest の TASK_NAMES, データの
+種類が ML-EDA の KIND_NAMES, 残りが ML-Inference の BUNDLE_KIND_NAMES
 """
 
 from typing import Optional
 
+from ml_dashboard.core.job_state import JOB_STATE_NAMES
 from ml_eda import KIND_NAMES
+from ml_inference import BUNDLE_KIND_NAMES
 from ml_quest import TASK_NAMES
 
-# 学習・評価の段階のジョブの状態 (JobInfo の state) の名前. 学習・評価の
-# 段階の状態の表示と同じ語
-JOB_STATE_NAMES = {
-    "running": "実行中",
-    "finishing": "終了処理中",
-    "completed": "完了",
-    "stopped": "中断",
-    "failed": "失敗",
-    "unknown": "未完了",
-}
-
 # 表に無い状態の名前 (知らない値は v1 の中で足してよい値の種類のため)
-UNKNOWN_JOB_STATE = "未完了"
+UNKNOWN_JOB_STATE = JOB_STATE_NAMES["unknown"]
 
 # 推論パッケージの種類のうち, タスクの名前 (ML-Quest の TASK_NAMES) で出す
 # もの
 TASK_KINDS = ("anomaly", "uplift", "price", "demand", "group", "rank")
-
-# 推論パッケージの種類のうち, タスクでもデータの種類 (ML-EDA の
-# KIND_NAMES) でもないものの名前
-BUNDLE_KIND_NAMES = {
-    "items": "ファイルの組",
-    "noise": "ノイズだけ",
-    "ready": "既製のモデル",
-}
 
 # 種類が無いか, 表に無い種類の名前
 UNKNOWN_KIND = "不明"

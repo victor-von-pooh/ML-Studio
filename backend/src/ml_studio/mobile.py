@@ -923,7 +923,7 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     item = {
         "job": job["id"],
         "state": state,
-        # 状態の名前 (ML-Studio の JOB_STATE_NAMES. スマホは写しを持たない)
+        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. スマホは写しを持たない)
         "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "finished_at": text(job.get("finished_at")),

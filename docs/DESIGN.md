@@ -307,12 +307,12 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | モデルの定義をコピーしなかった理由の文 | ML-Found の `SKIP_REASONS` |
 | ライセンスの分類の名前 (`noncommercial` → 商用で使えない など) | ML-ModelControl の `LICENSE_STATUS_NAMES` |
 | 判定の見出し (`good` → 比べる相手を上回りました など. 今のやり方と比べなかった実験の見出しも) | ML-Quest の `ml_quest.verdict` の `TITLES` と `UNTESTED_TITLES`. 段階は判定に見出しを付けて返し, ML-Studio のバックエンドは見出しが無い判定に `TITLES` の見出しを付ける (11 の節の「結果に付く学習の評価」) |
-| ジョブの状態の名前 (`finishing` → 終了処理中 など) | ML-Studio の `JOB_STATE_NAMES` |
-| 推論パッケージの種類の名前 (`kind`) | タスクに当たる種類は ML-Quest の `TASK_NAMES`, データの種類は ML-EDA の `KIND_NAMES`, 他 (`items`, `noise`, `ready`) は ML-Studio の `BUNDLE_KIND_NAMES`. 組み合わせて引くのは ML-Studio の `kind_name` |
+| ジョブと実験の状態の名前 (`finishing` → 終了処理中 など) | ML-Dashboard の `JOB_STATE_NAMES` (`core/job_state.py`) |
+| 推論パッケージの種類の名前 (`kind`) | タスクに当たる種類は ML-Quest の `TASK_NAMES`, データの種類は ML-EDA の `KIND_NAMES`, 他 (`items`, `noise`, `ready`, `search`) は ML-Inference の `BUNDLE_KIND_NAMES`. 組み合わせて引くのは ML-Studio の `kind_name` |
 
-- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits`, `scores`, `skips`, `states`, `licenses` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
+- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits`, `scores`, `skips`, `states`, `bundle_kinds`, `licenses` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
 - 画面だけで使う名前 (バックエンドが返さないもの) は, ML-Studio の `parts/` に置き, 各アプリがコピーする. 共通の部品と同じ扱いで, 正は `parts/` の 1 か所にあり, コピーが正と同じことを `check_parts.py` で確かめる
-- ジョブの状態の名前と推論パッケージの種類の名前は, ML-Studio のバックエンドが組み立てて, ML-Studio の画面とスマホ用の API (11 の節) に返す. ML-Mobile と ML-Studio の画面は写しを持たない. ジョブの状態の値は学習・評価の段階が決めるが, 名前を受け取って出すのは ML-Studio の画面とスマホなので, ML-Studio が持つ
+- ジョブの状態の名前と推論パッケージの種類の名前は, ML-Studio のバックエンドが上の持ち主の表から引いて, ML-Studio の画面とスマホ用の API (11 の節) に返す. ML-Studio が持つのは, 3 つの表を組み合わせて種類の名前を引く `kind_name` だけで, 名前の表は持たない. ジョブの状態の値を決めるのは学習・評価の段階 (ML-Dashboard) で, 推論パッケージの種類の値を作るのは推論の段階のライブラリ (ML-Inference の `bundle.py`) なので, 名前もそれぞれが持つ. ML-Mobile, ML-Studio の画面, 各段階の画面は写しを持たない
 - 推論パッケージの種類のうちタスクに当たるもの (`anomaly`, `uplift`, `price`, `demand`, `group`, `rank`) は, タスクの名前で出す
 - 名前の中身は, 上の「機械学習の言葉」の決め方に従う
 - uplift のタスクの名前は「効果を見積もる (uplift)」. 何をするかが分かる日本語の文に, 文献の言葉を括弧で添える. forecasting のタスクの名前は「時系列の予測」
@@ -1015,7 +1015,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `GET /problems/{problem}/photo-bundles` | `id`, `name`, `kind`, `kind_name` (結果の一覧の同じ名前の項目と同じ), `part` (推論パッケージを作った段の名前か `null`) |
 | `GET /events` | `job`, `problem`, `state`, `state_name` (`GET /problems/{problem}/training` の同じ名前の項目と同じ), `finished_at` |
 
-- `kind` は推論の段階が返す種類の符号をそのまま返し, `kind_name` はその名前を返す. 名前は 5 の節の「名前の置き場所」の持ち主から ML-Studio の `kind_name` が引き, ML-Mobile は名前を書き写さずに `kind_name` を出す (段階と ML-Mobile で同じ種類を同じ名前で読むため). 今の値は次のとおりで, 推論の段階の画面の種類の一覧と同じ. 知らない値は v1 の中で足してよい値の種類なので, `kind` が無いか表に無いときの `kind_name` は「不明」にする. `kind_name` を返さない前の ML-Studio には, ML-Mobile は `kind` をそのまま出し, `kind` も無ければ「不明」と出す. 意味の欄の名前は `kind_name` が返す名前で, ML-Studio のテストが同じことを確かめる
+- `kind` は推論の段階が返す種類の符号をそのまま返し, `kind_name` はその名前を返す. 名前は 5 の節の「名前の置き場所」の持ち主から ML-Studio の `kind_name` が引き, ML-Mobile は名前を書き写さずに `kind_name` を出す (段階と ML-Mobile で同じ種類を同じ名前で出すため). 今の値は次のとおりで, 推論の段階の画面の種類の一覧と同じ. 知らない値は v1 の中で足してよい値の種類なので, `kind` が無いか表に無いときの `kind_name` は「不明」にする. `kind_name` を返さない古い ML-Studio に対しては, ML-Mobile は `kind` をそのまま出し, `kind` も無ければ「不明」と出す. 意味の欄の名前は `kind_name` が返す名前で, ML-Studio のテストが同じことを確かめる
 
 | `kind` | 意味 |
 | --- | --- |
@@ -1034,6 +1034,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `uplift` | 効果を見積もる (uplift) |
 | `price` | 価格の最適化 |
 | `demand` | 需要の予測と発注 |
+| `search` | 似た写真の検索 |
 
 - 結果の一覧は新しい順に 50 件までにする (ML-Mobile は応答の本文を 64 KiB までしか読まないため). 50 件を超えて切ったときは, 応答に `truncated` (真偽値) を足し, 切ったときは真, 切らないときは偽にする (`{"items": [...], "truncated": false}`. v1 は並びの外に項目を足すだけの決まりなので, `items` の形は変えない)
 - 動いている学習の一覧は, 学習・評価の `GET /jobs` を 1 回呼んで組み立てる. 問題の名前は問題の設定の `GET /problems` から付ける. 問題ごとには呼ばない (呼ぶ数を 2 回に保つため)
@@ -1239,7 +1240,7 @@ ML-Mobile が結果の詳細から, 元になった学習の loss の曲線を�
 | `failed` | 失敗 | 失敗 |
 | `unknown` | 未完了 | 実験の状態が分からないまま, プロセスが動いている |
 
-- `state_name` は状態の名前で, ML-Studio の `JOB_STATE_NAMES` (5 の節の「名前の置き場所」) から引く. 表に無い状態は「未完了」にする. ML-Mobile は名前を書き写さずに `state_name` を出す. `state_name` を返さない前の ML-Studio には, ML-Mobile は `state` をそのまま出す
+- `state_name` は状態の名前で, ML-Dashboard の `JOB_STATE_NAMES` (5 の節の「名前の置き場所」) から引く. 表に無い状態は「未完了」にする. ML-Mobile は名前を書き写さずに `state_name` を出す. `state_name` を返さない古い ML-Studio に対しては, ML-Mobile は `state` をそのまま出す
 
 - 残りの秒の目安は `JobInfo` の `remaining_sec`, ジョブの問題は `problem_id` を写す (同じ学習のプロジェクトを複数の問題が記録していれば, ML-Dashboard が問題の設定の更新の新しい 1 件を返す)
 - `may_stop_early` (学習の設定で早期終了を使うなら真) は `JobInfo` の値を写す. `JobInfo` の値が真のときだけ真にする. 前の ML-Dashboard は返さないので偽になる. 残りの秒は, ML-Dashboard が最初の検証を含むエポックを終えるまで `null` にする (準備の時間が入り, 検証の時間も分からず当てにならないため). その間にいつ出るかは `remaining_after` を写す (`epoch` と `valid` だけ. 知らない値は `null`). 見積もり方は ML-Dashboard の DESIGN の「ジョブの残りの秒と問題」

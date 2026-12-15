@@ -130,7 +130,7 @@ def pick_experiment(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     item = {
         "job": job["id"],
         "state": state,
-        # 状態の名前 (ML-Studio の JOB_STATE_NAMES. 画面は写しを持たない)
+        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. 画面は写しを持たない)
         "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "name": name[:MAX_RUN_NAME_CHARS] if name else None,
