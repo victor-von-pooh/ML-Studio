@@ -296,6 +296,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | データの型の名前と種類の名前 | ML-EDA の `TYPE_NAMES` と `KIND_NAMES` |
 | 項目の種類の名前 (`capture` → 多視点の撮影 など) | ML-EDA の `ENTRY_KIND_NAMES` |
 | 分割の名前 (`valid` → 検証用 など) | ML-Inference の `SPLIT_NAMES` |
+| 異常の度合いの決め方の名前 (`distance` → 学習用の正常の行の中心からの距離 など) | ML-Inference の `SCORE_NAMES` |
 | 役割の名前 (`generate` → 生成する など) | ML-Quest の `ROLE_NAMES` |
 | 出力の名前 (問題の設定の `output`) | ML-Quest の `OUTPUT_NAMES` |
 | 推論パッケージの出力の形の名前 (`effect` → 行動ごとの差 など) | ML-Inference の `FORM_NAMES` |
