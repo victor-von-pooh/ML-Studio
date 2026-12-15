@@ -69,13 +69,6 @@ const VERDICT_LOOKS = {
   },
 } as const
 
-/** 判定の見出しが無いときの語 */
-const VERDICT_WORDS = {
-  good: '比べる相手を上回りました',
-  unclear: '比べる相手と差があるとは言えません',
-  bad: '比べる相手を明らかに下回りました',
-} as const
-
 const LINK =
   'rounded text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
@@ -138,7 +131,8 @@ function VerdictBadge({
 
 /**
  * 実験の学習の評価. バッジは短い形にし, 判定の見出しはバッジの外に小さな文字で添える. 判定が無いか灰なら
- * バッジを出さず, 見出しだけを薄く出す
+ * バッジを出さず, 見出しだけを薄く出す. 見出しはバックエンドが返したものを出し, 画面に写しを持たない
+ * (段階が見出しを返さないときは, バックエンドが見出しを持つ ML-Quest の表から付ける)
  */
 function ExperimentVerdict({ verdict }: { verdict: Verdict }) {
   if (verdict.level === null)
@@ -146,9 +140,11 @@ function ExperimentVerdict({ verdict }: { verdict: Verdict }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <VerdictBadge subject="学習の評価" level={verdict.level} />
-      <span data-verdict-reason className="text-[13px] text-ink-2">
-        {verdict.reason ?? VERDICT_WORDS[verdict.level]}
-      </span>
+      {verdict.reason !== null && (
+        <span data-verdict-reason className="text-[13px] text-ink-2">
+          {verdict.reason}
+        </span>
+      )}
     </span>
   )
 }

@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
+from ml_quest.verdict import TITLES as VERDICT_TITLES
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_mobile_read import LEAK, Recorder, fake_stages, make_state
 
@@ -865,7 +866,8 @@ def test_photo_red_verdict_holds_conclusion(tmp_path: Path) -> None:
 def test_photo_red_verdict_text_limits(tmp_path: Path) -> None:
     """
     赤の判定の text が長ければ切って「…」を付け, 文字列でなければ null,
-    title が無ければ reason が null になることを確かめる関数
+    title が無ければ reason が見出しを持つ ML-Quest の表の見出しになることを
+    確かめる関数
 
     Parameters
     ----------
@@ -888,7 +890,7 @@ def test_photo_red_verdict_text_limits(tmp_path: Path) -> None:
             "あ" * 400,
         ),
         ({"level": "bad", "title": "赤", "text": 12}, "赤", None),
-        ({"level": "bad", "text": "文"}, None, "文"),
+        ({"level": "bad", "text": "文"}, VERDICT_TITLES["bad"], "文"),
     ]
     for index, (given, reason, expected) in enumerate(cases):
         setup = PhotoSetup(tmp_path / f"c{index}", verdict=given)
