@@ -5,7 +5,7 @@ import {
   problemName,
   proceedToStage,
   reachBundle,
-  RED_VERDICT,
+  RED_VERDICT_NAME,
   expectResultBar,
   showConclusion,
   openResultDetails,
@@ -424,7 +424,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(verdict).toBeVisible(STAGE_SHOWN)
   // バーの次にすることは, 開くと登録する推論パッケージの画面の「推論する」(実験が赤なら, 登録を
   // 判定を見て決めるので「実験の一覧から登録」)
-  const red = await verdict.getByRole('heading', { name: RED_VERDICT }).isVisible()
+  const red = await verdict.getByRole('heading', { name: RED_VERDICT_NAME }).isVisible()
   await expect(
     page
       .getByRole('region', { name: '次にすること', exact: true })

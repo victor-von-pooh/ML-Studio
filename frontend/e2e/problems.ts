@@ -104,18 +104,29 @@ export function escapeRegExp(text: string): string {
 /** 学習・評価の段階の判定が赤のときの見出し (判定のカードと推論の段階の一覧の行で同じ文) */
 export const RED_VERDICT = '比べる相手を明らかに下回りました'
 
+/** 今のやり方と比べなかった実験の赤の見出し (常に同じ値を返すモデルとだけ比べたとき) */
+export const UNTESTED_RED_VERDICT = '常に同じ値を返すモデルを明らかに下回りました'
+
+/** 赤の見出しのどちらか (比べた相手の有無に頼らずに赤を見る) */
+export const RED_VERDICT_NAME = new RegExp(
+  `^(${escapeRegExp(RED_VERDICT)}|${escapeRegExp(UNTESTED_RED_VERDICT)})$`,
+)
+
 /** 判定が灰 (判定に使う数が無い) のときの見出し */
 export const UNKNOWN_VERDICT = '判定できません'
 
-/** 判定のカードの見出し (赤, 黄, 緑, 灰. ML-Dashboard の判定の見出しと同じ文) */
+/** 判定のカードの見出し (赤, 黄, 緑, 灰と, 今のやり方と比べなかった実験の赤, 黄, 緑. ML-Quest の TITLES と UNTESTED_TITLES と同じ文) */
 export const VERDICT_TITLES = [
   RED_VERDICT,
   '比べる相手と差があるとは言えません',
   '比べる相手を上回りました',
   UNKNOWN_VERDICT,
+  UNTESTED_RED_VERDICT,
+  '常に同じ値を返すモデルと差があるとは言えません',
+  '常に同じ値を返すモデルを上回りました',
 ]
 
-/** 判定のカードの region を, 4 つの見出しのどれかの名前で選ぶ */
+/** 判定のカードの region を, 見出しのどれかの名前で選ぶ */
 export function verdictCard(scope: Page | Locator): Locator {
   return scope.getByRole('region', {
     name: new RegExp(`^(${VERDICT_TITLES.map(escapeRegExp).join('|')})$`),
@@ -134,7 +145,9 @@ export async function proceedToStage(scope: Page | Locator, stage: string) {
   await expect(next.or(proceed)).toBeVisible(STAGE_SHOWN)
   if (await proceed.isVisible()) {
     await expect(
-      scope.getByRole('region', { name: RED_VERDICT }).getByRole('heading', { name: RED_VERDICT }),
+      scope
+        .getByRole('region', { name: RED_VERDICT_NAME })
+        .getByRole('heading', { name: RED_VERDICT_NAME }),
     ).toBeVisible()
     await proceed.click()
   }
@@ -155,7 +168,7 @@ export async function register(dialog: Locator, button: Locator): Promise<string
       dialog
         .getByRole('row')
         .filter({ has: dialog.page().getByRole('button', { name: label, exact: true }) })
-        .getByText(RED_VERDICT, { exact: true }),
+        .getByText(RED_VERDICT_NAME),
     ).toBeVisible()
   await button.click()
   return label.replace(/ を(登録|承知の上で登録する)$/, '')
@@ -210,7 +223,7 @@ export async function showConclusion(page: Page) {
   await expect(page.getByRole('link', { name: 'CSV', exact: true })).toBeVisible(STAGE_SHOWN)
   const held = page.getByRole('region', { name: '結論はまだ出していません', exact: true })
   if (await held.isVisible()) {
-    await expect(held.getByText(RED_VERDICT, { exact: true })).toBeVisible()
+    await expect(held.getByText(RED_VERDICT_NAME)).toBeVisible()
     await held.getByRole('button', { name: '承知の上で結論を見る', exact: true }).click()
     await expect(held).toHaveCount(0)
   }

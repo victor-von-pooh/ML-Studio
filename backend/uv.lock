@@ -24,6 +24,7 @@ resolution-markers = [
 overrides = [
     { name = "ml-eda", extras = ["parquet", "excel", "image", "text", "audio"], editable = "../ML-Fathom/ML-EDA" },
     { name = "ml-found", editable = "../ML-Dashboard/ML-Found" },
+    { name = "ml-inference", editable = "../ML-Provide/ML-Inference" },
     { name = "ml-modelcontrol", editable = "../ML-CreateArchitecture/ML-ModelControl" },
     { name = "ml-quest", extras = ["data"], editable = "../ML-Fathom/ML-Quest" },
 ]
@@ -1222,6 +1223,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
     { name = "ml-found" },
+    { name = "ml-inference" },
     { name = "ml-quest", extra = ["data"] },
     { name = "omegaconf" },
     { name = "pydantic" },
@@ -1236,6 +1238,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "ml-eda", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-found", editable = "../ML-Dashboard/ML-Found" },
+    { name = "ml-inference", git = "https://github.com/victor-von-pooh/ML-Inference.git" },
     { name = "ml-quest", editable = "../ML-Dashboard/ML-Quest" },
     { name = "omegaconf", specifier = ">=2.3" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -1376,11 +1379,6 @@ dependencies = [
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux'" },
 ]
 
-[package.optional-dependencies]
-all = [
-    { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "ml-eda", extras = ["all"], marker = "extra == 'all'", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
@@ -1468,7 +1466,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
     { name = "ml-found" },
-    { name = "ml-inference", extra = ["all"] },
+    { name = "ml-inference" },
     { name = "ml-modelcontrol" },
     { name = "ml-quest", extra = ["data"] },
     { name = "pydantic" },
