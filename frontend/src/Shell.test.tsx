@@ -962,14 +962,16 @@ describe('ML-Studio の画面', () => {
       // 済みは灰の地に緑のチェック (緑の塗りの地はボタンだけに使う)
       expect(dot('problem')).toHaveClass('bg-[#424a53]', 'text-[#4ac26b]')
       expect(dot('problem')).not.toHaveClass('bg-[#4ac26b]')
-      // 古いは黄の三角に「!」, 前提が不足は赤の丸に「×」(色だけでなく形でも分ける)
+      // 古いは黄の三角に「!」(色だけでなく形でも分ける). 前提が不足は失敗でないので, 未着手と同じ灰の枠に番号
+      // (赤は失敗だけに使う)
       expect(dot('data')).toHaveAttribute('data-dot', 'stale')
       expect(dot('data')).toHaveAttribute('data-shape', 'triangle')
       expect(dot('data')).toHaveTextContent('!')
       expect(dot('model')).toHaveAttribute('data-dot', 'blocked')
       expect(dot('model')).toHaveAttribute('data-shape', 'circle')
-      expect(dot('model')).toHaveTextContent('×')
-      expect(dot('model')).toHaveClass('bg-[#ff8182]', 'rounded-full')
+      expect(dot('model')).toHaveTextContent(/^3$/)
+      expect(dot('model')).toHaveClass('border-2', 'border-[#8c959f]', 'rounded-full')
+      expect(dot('model').className).not.toContain('ff8182')
       expect(dot('train')).toHaveAttribute('data-dot', 'running')
       expect(dot('train')).toHaveClass('border-[#54aeff]')
       expect(dot('infer')).toHaveAttribute('data-dot', 'none')
@@ -979,10 +981,11 @@ describe('ML-Studio の画面', () => {
       expect(dot('problem').querySelector('svg')).not.toBeNull()
       expect(dot('train')).toHaveTextContent(/^4$/)
       expect(dot('infer')).toHaveTextContent(/^5$/)
-      // 形の class は 6 つの状態で全て違う
+      // 形の class は前提が不足と未着手のほかは全て違う (前提が不足と未着手は同じ灰の枠で, 文字で見分ける)
       expect(
         new Set(['problem', 'data', 'model', 'train', 'infer'].map((k) => dot(k).className)).size,
-      ).toBe(5)
+      ).toBe(4)
+      expect(dot('model').className).toBe(dot('infer').className)
       // 今の段階 (問題の設定) は状態の文字を見える形でも出す. 読み上げは名前の文字で読むので外す
       const current = screen.getByTestId('stage-current-state')
       expect(current).toHaveTextContent('済み')
@@ -2613,7 +2616,7 @@ describe('問題のページ', () => {
     expect(screen.getAllByTestId('emil')).toHaveLength(1)
   })
 
-  it('推論は前の段が済んでいなければ未着手, 全ての段が済んだのに前提が不足なら赤で出す', async () => {
+  it('推論は前の段が済んでいなければ未着手, 全ての段が済んだのに前提が不足なら前提が不足と理由を出す', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     const blocked = mark('blocked', '問題の設定が仕上がっていません。', { back: 'problem' })
     const body = partedOverview()
@@ -2642,9 +2645,9 @@ describe('問題のページ', () => {
       },
     }
     render(<Shell />)
-    const red = await screen.findByTestId('overview-row-infer')
-    expect(red).toHaveAttribute('data-state', 'blocked')
-    expect(red).toHaveTextContent('問題の設定が仕上がっていません。')
+    const row = await screen.findByTestId('overview-row-infer')
+    expect(row).toHaveAttribute('data-state', 'blocked')
+    expect(row).toHaveTextContent('問題の設定が仕上がっていません。')
   })
 
   it('実験が多い段は「全ての実験を見る」で学習・評価の段階を開き, 段の並びに無い段は番号を付けない', async () => {

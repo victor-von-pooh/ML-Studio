@@ -83,16 +83,16 @@ test('進みのバッジは意味ごとに印が違う', () => {
     <>
       <Badge tone="running">実行中</Badge>
       <Badge tone="warn">古い</Badge>
-      <Badge tone="fail">前提が不足</Badge>
+      <Badge tone="fail">失敗</Badge>
       <Badge tone="todo">未着手</Badge>
     </>,
   )
   expect(badgeOf('実行中').mark).toHaveAttribute('data-mark', 'running')
   expect(badgeOf('古い').mark).toHaveAttribute('data-mark', 'warn')
-  expect(badgeOf('前提が不足').mark).toHaveAttribute('data-mark', 'fail')
+  expect(badgeOf('失敗').mark).toHaveAttribute('data-mark', 'fail')
   expect(badgeOf('未着手').mark).toHaveAttribute('data-mark', 'todo')
-  expect(badgeOf('前提が不足').badge).toHaveClass('bg-label-fail-bg')
-  const shapes = ['実行中', '古い', '前提が不足', '未着手'].map(
+  expect(badgeOf('失敗').badge).toHaveClass('bg-label-fail-bg')
+  const shapes = ['実行中', '古い', '失敗', '未着手'].map(
     (text) => badgeOf(text).mark?.getAttribute('class') ?? '',
   )
   expect(new Set(shapes).size).toBe(4)
