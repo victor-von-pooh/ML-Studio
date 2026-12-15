@@ -8,12 +8,22 @@ ML-Studio の画面とスマホ用の API が出す, ジョブの状態と推論
 種類が ML-EDA の KIND_NAMES, 残りが ML-Inference の BUNDLE_KIND_NAMES
 """
 
+import json
+from importlib import resources
 from typing import Optional
 
 from ml_dashboard.core.job_state import JOB_STATE_NAMES
 from ml_eda import KIND_NAMES
 from ml_inference import BUNDLE_KIND_NAMES
 from ml_quest import TASK_NAMES
+
+# 段階の名前と段階の状態の名前. 正は ML-Studio の parts/stage-names.json で,
+# パッケージの中のコピーを読む (check_parts.py が正と同じかを確かめる)
+STAGE_WORDS: dict[str, dict[str, str]] = json.loads(
+    resources.files("ml_studio")
+    .joinpath("stage_names.json")
+    .read_text(encoding="utf-8")
+)
 
 # 表に無い状態に出す名前 (スマホ用の API の v1 は状態の値を後から足して
 # よいので, 知らない状態にも名前を返す)

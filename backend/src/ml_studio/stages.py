@@ -19,7 +19,7 @@ import httpx
 from ml_quest.verdict import TITLES as VERDICT_TITLES
 from starlette.types import ASGIApp
 
-from ml_studio.names import kind_name
+from ml_studio.names import STAGE_WORDS, kind_name
 
 LOGGER = logging.getLogger(__name__)
 
@@ -45,14 +45,9 @@ RUN_NAME_PIECE = (
 # 16 進数 (9 の節の R24)
 RESULT_JOB = re.compile(r"[0-9a-f]{12}")
 
-# 段階の鍵ごとの名前 (502 の文に使う)
-STAGE_NAMES = {
-    "problem": "問題の設定",
-    "data": "データの分析",
-    "model": "モデルの作成・選定",
-    "train": "学習・評価",
-    "infer": "推論",
-}
+# 段階の鍵ごとの名前 (502 の文に使う). 正は parts/stage-names.json で,
+# パッケージの中のコピーから読む (DESIGN の 5 の節の「名前の置き場所」)
+STAGE_NAMES: dict[str, str] = STAGE_WORDS["stages"]
 
 # 段階の API の 1 回の呼び出しに許す秒数
 STAGE_TIMEOUT = 10.0

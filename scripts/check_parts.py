@@ -16,6 +16,12 @@ DIR/<ライブラリ>/tests/screen_words.json を比べる. アプリの語の�
 いません」と出すだけで, --strict でも差に数えない (コピーを置いていない
 ライブラリがあるため). コピーが正と違うときは部品と同じく差に数える.
 
+段階の名前と段階の状態の名前の正 parts/stage-names.json も, ML-Studio の
+画面 (frontend/src/stage-names.json) と backend (backend/src/ml_studio/
+stage_names.json) のコピーと比べる. この 2 つは無ければ差に数える. 各アプリの
+frontend/src/components/stage-names.json は, 無いときは「まだコピーして
+いません」と出すだけにし, 違うときは差に数える.
+
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす
@@ -40,6 +46,15 @@ APP_WORD_COPIES = (
     Path("frontend") / "src" / "screenWords.json",
 )
 LIBRARY_WORD_COPY = Path("tests") / "screen_words.json"
+
+# 段階の名前と段階の状態の名前の正の名前と, ML-Studio 自身のコピー (リポジトリ
+# のルートから) と, 各アプリのコピー (アプリのルートから)
+STAGE_NAMES_NAME = "stage-names.json"
+STUDIO_STAGE_COPIES = (
+    Path("frontend") / "src" / "stage-names.json",
+    Path("backend") / "src" / "ml_studio" / "stage_names.json",
+)
+APP_STAGE_COPY = COPY_DIR / STAGE_NAMES_NAME
 
 # 語の表をコピーするライブラリ (ML-Studio の submodule に無い)
 LIBRARIES = ("ML-Quest", "ML-EDA", "ML-Inference", "ML-Found")
@@ -150,12 +165,12 @@ def compare_word_copy(
     required: bool
 ) -> None:
     """
-    語の表の 1 つのコピーを正と比べて結果を出す関数
+    語の表か段階の名前の表の 1 つのコピーを正と比べて結果を出す関数
 
     Parameters
     ----------
     canon: Path
-        ML-Studio の語の表の正
+        ML-Studio の表の正
     copy: Path
         アプリかライブラリのコピー
     label: str
@@ -171,7 +186,7 @@ def compare_word_copy(
     """
     # コピーが無い, 違う, 合うの 3 つ
     if not copy.is_file() and required:
-        line = f"{label} がありません (語の表の正をコピーしてください)"
+        line = f"{label} がありません (正をコピーしてください)"
         print(line)
         differences.append(line)
     elif not copy.is_file():
@@ -237,6 +252,41 @@ def report_words(root: Path, libraries: Path | None) -> list[str]:
     return differences
 
 
+def report_stage_names(root: Path) -> list[str]:
+    """
+    段階の名前の表のコピーの比べの結果を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+
+    Returns
+    ----------
+    differences: list[str]
+        正と違うコピーと, ML-Studio 自身の無いコピーの説明
+    """
+    # 正のハッシュと, ML-Studio 自身のコピー (無ければ差に数える)
+    differences: list[str] = []
+    canon = root / CANON_DIR / STAGE_NAMES_NAME
+    print(f"{CANON_DIR / STAGE_NAMES_NAME}: {digest(canon)[:12]}")
+    for place in STUDIO_STAGE_COPIES:
+        compare_word_copy(
+            canon, root / place, f"ML-Studio: {place}", differences, True
+        )
+
+    # 各アプリのコピー (取っていない submodule は report が数えるので飛ばす)
+    for app in APPS:
+        if not (root / app / "frontend").is_dir():
+            continue
+        compare_word_copy(
+            canon, root / app / APP_STAGE_COPY, f"{app}: {APP_STAGE_COPY}",
+            differences, False
+        )
+
+    return differences
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     5 つのアプリのコピーを比べる関数
@@ -268,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
-    missing = [name for name in (*NAMES, WORDS_NAME)
+    missing = [name for name in (*NAMES, WORDS_NAME, STAGE_NAMES_NAME)
                if not (root / CANON_DIR / name).is_file()]
     if missing:
         for name in missing:
@@ -277,7 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     # 差の報告と, 落とすかどうか
-    differences = report(root) + report_words(root, args.libraries)
+    differences = (
+        report(root)
+        + report_words(root, args.libraries)
+        + report_stage_names(root)
+    )
     code = 1 if args.strict and differences else 0
 
     return code

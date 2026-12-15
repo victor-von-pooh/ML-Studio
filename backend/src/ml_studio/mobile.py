@@ -27,7 +27,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
 from ml_studio.chosen import chosen_list, chosen_words
-from ml_studio.names import job_state_name, kind_name
+from ml_studio.names import STAGE_WORDS, job_state_name, kind_name
 from ml_studio.samples import HOME_ENV
 from ml_studio.stages import (
     MAX_CONCURRENT,
@@ -1847,6 +1847,30 @@ def create_mobile_api(
             # 最初の since より前に終わったジョブを, 次の回で新しく終わった
             # ものとして返してしまう. そのためマイクロ秒まで返す
             "now": clock().isoformat(timespec="microseconds"),
+        }
+
+        return body
+
+    @api.get("/names")
+    def names() -> dict[str, dict[str, str]]:
+        """
+        段階の名前と段階の状態の名前を返す関数
+
+        スマホのアプリは名前を自分で持たず, ここから受け取る (DESIGN の
+        5 の節の「名前の置き場所」). 正は parts/stage-names.json
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, dict[str, str]]
+            stages (段階の鍵ごとの名前) と states (状態ごとの名前)
+        """
+        body = {
+            "stages": dict(STAGE_WORDS["stages"]),
+            "states": dict(STAGE_WORDS["states"]),
         }
 
         return body

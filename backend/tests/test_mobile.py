@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -153,6 +154,37 @@ def test_mobile_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert now.tzinfo is not None
     # GET /events の最初の since に使うので, マイクロ秒まで返す
     assert "." in body["now"]
+
+
+def test_mobile_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    スマホ用の API が段階の名前と状態の名前を正の表のとおりに返し,
+    トークンが無ければ断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch))
+    path = "/api/mobile/v1/names"
+    assert client.get(path).status_code == 401
+    response = client.get(path, headers={"x-studio-token": MOBILE_TOKEN})
+    assert response.status_code == 200
+    canon = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "parts" / "stage-names.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert response.json() == canon
+    # 段階の並びの順を保つ
+    assert list(response.json()["stages"]) == list(canon["stages"])
 
 
 def test_mobile_token_scoped(
