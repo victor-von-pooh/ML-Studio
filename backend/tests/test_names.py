@@ -3,11 +3,15 @@ from pathlib import Path
 
 import pytest
 from ml_dashboard.core.job_state import JOB_STATE_NAMES
+from ml_quest import TASK_NAMES
 
-from ml_studio.names import job_state_name, kind_name
+from ml_studio.names import TASK_KINDS, job_state_name, kind_name
 
 # スマホ用の API の節の, 推論パッケージの種類の表の行 (| `kind` | 意味 |)
 KIND_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \|$")
+
+# ジョブの状態の節の, 状態の表の行 (| `state` | 名前 | 意味 |)
+STATE_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \| .+ \|$")
 
 
 def design_kinds() -> dict[str, str]:
@@ -67,9 +71,35 @@ def test_job_state_name(state: str, name: str) -> None:
     assert job_state_name(state) == name
 
 
-def test_job_states_cover_design() -> None:
+def design_states() -> dict[str, str]:
     """
-    名前の表が DESIGN の「ジョブの状態」の状態を全て持つことを確かめる
+    docs/DESIGN.md のジョブの状態の節にある状態の表を読む関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    states: dict[str, str]
+        状態から名前の欄への対応
+    """
+    design = Path(__file__).resolve().parents[2] / "docs" / "DESIGN.md"
+    lines = design.read_text(encoding="utf-8").splitlines()
+    start = lines.index("| 状態 | 名前 (`state_name`) | 意味 |")
+    states: dict[str, str] = {}
+    for line in lines[start + 2 :]:
+        match = STATE_ROW.match(line)
+        if match is None:
+            break
+        states[match.group(1)] = match.group(2)
+
+    return states
+
+
+def test_job_states_match_design() -> None:
+    """
+    DESIGN のジョブの状態の表と, 持ち主の表の状態と名前が同じことを確かめる
     関数
 
     Parameters
@@ -80,14 +110,23 @@ def test_job_states_cover_design() -> None:
     ----------
     None
     """
-    assert set(JOB_STATE_NAMES) == {
-        "running",
-        "finishing",
-        "completed",
-        "stopped",
-        "failed",
-        "unknown",
-    }
+    assert design_states() == JOB_STATE_NAMES
+
+
+def test_task_kinds_have_names() -> None:
+    """
+    タスクの名前で出す種類が, 全て ML-Quest の TASK_NAMES にあることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert set(TASK_KINDS) <= set(TASK_NAMES)
 
 
 @pytest.mark.parametrize(
