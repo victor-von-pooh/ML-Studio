@@ -291,8 +291,17 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   // 赤の段は 1 つとは限らない (両方の段, 1 段目だけ, 2 段目だけ) ので, 推論パッケージの無い段の数だけ
   // 登録する. 各段の実験は 1 つで, 登録した行は「登録済み」に替わるので, 承知の上で登録するボタンの数は
   // 残る段の数と同じになる
+  // 足りない段は, 推論パッケージが選ばれていない段で数える. 「登録した推論パッケージがありません。」の文では
+  // 数えない (retry では前の試行が登録した推論パッケージが「ほかの推論パッケージ」として並び, 文が出ないまま
+  // 選択が空になるため)
+  const bundles = page.getByRole('combobox', { name: '推論パッケージ' })
   const empty = page.getByText(/^登録した推論パッケージがありません。/)
-  for (let left = await empty.count(); left > 0; left--) {
+  const missing = async () => {
+    let count = await empty.count()
+    for (const bundle of await bundles.all()) if ((await bundle.inputValue()) === '') count += 1
+    return count
+  }
+  for (let left = await missing(); left > 0; left--) {
     await page.goto(`/infer?project=${opened}`)
     // 足し方のボタンは「推論パッケージを足す」の中にある (推論パッケージがあると閉じている)
     const toggle = page.getByRole('button', { name: '推論パッケージを足す', exact: true })
@@ -309,19 +318,23 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
     await expect(page.getByRole('region', { name: '2 段目「傘」 (最終の答え)' })).toBeVisible(
       STAGE_SHOWN,
     )
-    await expect(empty).toHaveCount(left - 1, STAGE_SHOWN)
+    await expect.poll(missing, STAGE_SHOWN).toBe(left - 1)
   }
   // 段ごとの推論パッケージは, 登録した最新のものが選ばれている
-  const bundles = page.getByRole('combobox', { name: '推論パッケージ' })
   await expect(bundles).toHaveCount(2, STAGE_SHOWN)
   for (const bundle of await bundles.all()) await expect(bundle).not.toHaveValue('')
   const source = page.getByLabel(/^推論するデータ/)
   await source.fill(table.first)
   const run = page.getByRole('button', { name: '段をつないで推論する', exact: true })
+  // 段をつないだ結果の段 (最終の答えを決める 2 段目「傘」) が URL の段に入った形
+  const finalPart = new RegExp(`[?&]part=${encodeURIComponent('傘')}(&|$)`)
   await expect(run).toBeEnabled({ timeout: 30_000 })
   await words.look(page)
   await run.click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 120_000 })
+  // 結果の画面を開くと, ML-Studio は少し後に段の欄を結果の段 (最終の答えを決める 2 段目) に合わせる.
+  // 合わせ終えてから進む (合わせる前に画面を触ると, 段の替わる所と重なるため)
+  await expect(page).toHaveURL(finalPart, STAGE_SHOWN)
   await showConclusion(page)
   // 結果の頭に, 最後の段の出力から決めた最終の答えのカードが出る
   await expect(page.getByRole('region', { name: '最終の答え', exact: true })).toBeVisible(
@@ -343,6 +356,7 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await expect(run).toBeEnabled({ timeout: 30_000 })
   await run.click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 120_000 })
+  await expect(page).toHaveURL(finalPart, STAGE_SHOWN)
   expect(page.url()).not.toBe(firstResult)
   await showConclusion(page)
   // 結果の名前の欄は ② 調整する欄の中にある

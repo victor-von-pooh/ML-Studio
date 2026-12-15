@@ -24,9 +24,10 @@ export default defineConfig({
     channel: process.env.CI ? undefined : 'chrome',
     viewport: { width: 1600, height: 900 },
     trace: 'retain-on-failure',
-    // 画面の操作 1 回の待ちの上限. 既定は無し (テスト全体の上限まで). scripts/bump_submodules.py が欄の無いときに
-    // 長く待たないよう E2E_ACTION_TIMEOUT (ミリ秒) で短くする
-    actionTimeout: Number(process.env.E2E_ACTION_TIMEOUT ?? 0),
+    // 画面の操作 1 回の待ちの上限. 既定は 60 秒 (押す先が消えたまま, テスト全体の上限 (journey は 15 分) まで
+    // 待ち続けないため. 学習などの長い待ちは expect に上限を書いて待つ). scripts/bump_submodules.py が欄の無い
+    // ときに長く待たないよう E2E_ACTION_TIMEOUT (ミリ秒) で短くする
+    actionTimeout: Number(process.env.E2E_ACTION_TIMEOUT ?? 60_000),
   },
   webServer: {
     // 手元では古い画面で確かめないように, 先に画面をビルド (CI はビルド済み)
