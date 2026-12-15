@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  # 変えたファイルを見て, 下の backend, frontend, e2e, journey のどれを流すかを決める
+  # (決まりは .github/changes.sh). 飛ばしたジョブは skipped として結果に残る.
+  # PR は base と PR の head をマージしたコミットで動くので, 1 つ前のコミット (base) との差を見る.
+  # main への push は全てを流す
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.changes.outputs.backend }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+      e2e: ${{ steps.changes.outputs.e2e }}
+      journey: ${{ steps.changes.outputs.journey }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | bash .github/changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            bash .github/changes.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   # 文書とファイルの決まり (触れてよいリポジトリ, 手元のパス, TODO.md の形) と,
   # ML-Studio の木の中の共通のライブラリのバージョン (docs/DESIGN.md の表) と,
   # 各アプリの共通の部品のコピーと ML-Studio の正の差 (R12. 差があれば落とす)
@@ -31,6 +56,8 @@ jobs:
   # ML-Dashboard, ML-Provide と, それらが submodule で持つ ML-EDA, ML-Quest,
   # ML-ModelControl, ML-Found, ML-Inference を submodule から入れる)
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,6 +89,8 @@ jobs:
   # ML-Studio の画面 (pnpm workspace に ML-Pathfinder, ML-Fathom, ML-CreateArchitecture,
   # ML-Dashboard, ML-Provide の画面のパッケージを加える)
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -91,6 +120,8 @@ jobs:
   # データの分析, モデルの作成・選定, 学習・評価, 推論の段階に移る. ML-Studio のバーのキー (R9) と
   # 段階を移ったときの下書き (R10) も確かめる
   e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -140,6 +171,8 @@ jobs:
 
   # テスト用の小さな問題で 5 つの段階を画面で通す (学習を含むので別のジョブにする)
   journey:
+    needs: changes
+    if: needs.changes.outputs.journey == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
