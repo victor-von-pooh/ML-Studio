@@ -366,6 +366,8 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await rename.click()
   await expect(rename).toHaveCount(0)
   await page.goto(`/infer/chains/${opened}?project=${opened}`)
+  // この問題の結果は ③ 詳しく見る欄の中にある
+  await openFold(page, /^詳しく見る/)
   const results = page.getByRole('region', { name: 'この問題の結果' })
   await expect(results).toBeVisible(STAGE_SHOWN)
   await words.look(page)

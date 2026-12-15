@@ -60,6 +60,7 @@ dev = [
 override-dependencies = [
     "ml-eda[parquet,excel,image,text,audio]",
     "ml-found",
+    "ml-inference",
     "ml-modelcontrol",
     "ml-quest[data]"
 ]
