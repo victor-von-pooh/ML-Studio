@@ -40,7 +40,7 @@ def job_state_name(state: str) -> str:
     name: str
         状態の名前. 表に無い状態は「未完了」
     """
-    name = JOB_STATE_NAMES.get(state, UNKNOWN_JOB_STATE)
+    name: str = JOB_STATE_NAMES.get(state, UNKNOWN_JOB_STATE)
 
     return name
 

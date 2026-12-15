@@ -2,8 +2,9 @@ import re
 from pathlib import Path
 
 import pytest
+from ml_dashboard.core.job_state import JOB_STATE_NAMES
 
-from ml_studio.names import JOB_STATE_NAMES, job_state_name, kind_name
+from ml_studio.names import job_state_name, kind_name
 
 # スマホ用の API の節の, 推論パッケージの種類の表の行 (| `kind` | 意味 |)
 KIND_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \|$")
@@ -133,6 +134,6 @@ def test_kind_names_match_design() -> None:
     None
     """
     kinds = design_kinds()
-    assert len(kinds) == 15
+    assert len(kinds) == 16
     for kind, name in kinds.items():
         assert kind_name(kind) == name, kind
