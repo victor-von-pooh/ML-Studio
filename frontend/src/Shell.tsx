@@ -1131,7 +1131,9 @@ export function Shell() {
               <>
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
                     (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25).
-                    問題の設定の段階は段を読まないので作り直さない (段を足した直後に, 答えている途中の状態を消さないため) */}
+                    問題の設定の段階は段を読まないので作り直さない (段を足した直後に, 答えている途中の状態を消さないため).
+                    推論の段階も段を読まないので作り直さない (結果の画面で段の欄を結果の段に合わせたときに,
+                    開いた欄や書きかけの名前を消さないため) */}
                 {/* 段を決めるまでは段階の画面を出さない (違う段の部品が, その段の API を呼ばないため).
                     問題の設定の段階は段で作り直さないので待たない */}
                 {partPending && location.stage !== 'problem' ? (
@@ -1139,7 +1141,7 @@ export function Shell() {
                 ) : (
                   <StageBoundary
                     key={
-                      part === null || location.stage === 'problem'
+                      part === null || location.stage === 'problem' || location.stage === 'infer'
                         ? location.key
                         : `${location.key}\u0000${part}`
                     }

@@ -3178,6 +3178,31 @@ describe('段をまたぐ次にすることのバー', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気'))
   })
 
+  it('結果の画面で段の欄を結果の段に合わせても, 推論の段階の部品を作り直さない', async () => {
+    mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
+    // 推論した直後で, 問題のページの値の一覧にまだ結果が無い (URL に段が無いので, 次にすることの段で開く)
+    const empty = partedOverview()
+    empty.results.items = []
+    studio.reply = { status: 200, body: empty }
+    window.history.replaceState(null, '', singleUrl)
+    await renderShell()
+    const part = await screen.findByRole('combobox', { name: '段' })
+    await waitFor(() => expect(studio.urls).toContain('/api/studio/problems/111111111111'))
+    await settle()
+    expect(part).toHaveValue('傘が要るか')
+    await waitFor(() => expect(stage.mounts).toBe(1))
+
+    // 結果が一覧に届くと段の欄を結果の段 (1 段目) に合わせるが, 部品は作り直さない
+    // (作り直すと, 結果の画面で開いた欄や書きかけの名前が消えるため)
+    studio.reply = { status: 200, body: resultsOverview() }
+    act(() => stage.props?.onProgressChange?.())
+    await waitFor(() => expect(part).toHaveValue('天気'))
+    await waitFor(() => expect(urlPart()).toBe('天気'))
+    await settle()
+    expect(stage.mounts).toBe(1)
+    expect(stage.props?.part).toBe('天気')
+  })
+
   it('結果が一覧に届く前に段の欄を触ったら, 届いた後も結果の段に合わせない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: ['天気', '傘が要るか'] }])
     // 推論した直後で, 問題のページの値の一覧にまだ結果が無い
