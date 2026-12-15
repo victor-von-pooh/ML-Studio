@@ -295,9 +295,17 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | 前処理の手順の名前 (`impute` → 欠損の補完 など) | ML-EDA の `STEP_NAMES` |
 | データの型の名前と種類の名前 | ML-EDA の `TYPE_NAMES` と `KIND_NAMES` |
 | 項目の種類の名前 (`capture` → 多視点の撮影 など) | ML-EDA の `ENTRY_KIND_NAMES` |
-| 分割の名前 (`valid` → 検証用 など) | ML-Inference の `SPLIT_NAMES` (1 か所にまとめる) |
+| 分割の名前 (`valid` → 検証用 など) | ML-Inference の `SPLIT_NAMES` |
+| 役割の名前 (`generate` → 生成する など) | ML-Quest の `ROLE_NAMES` |
+| 出力の名前 (問題の設定の `output`) | ML-Quest の `OUTPUT_NAMES` |
+| 推論パッケージの出力の形の名前 (`effect` → 行動ごとの差 など) | ML-Inference の `FORM_NAMES` |
+| 正解の出どころの名前 (`none` → 正解なし など) | ML-EDA の `ORIGIN_NAMES` |
+| エピソードの終わり方の名前 (`truncated` → 打ち切り (truncated) など) | ML-EDA の `END_NAMES` |
+| 安全上の制約の結果の名前 (`handover` → 元の制御に戻す など) | ML-EDA の `GUARD_NAMES` |
+| データの読み込みの名前 (`image_folder` → 画像のフォルダ など) | ML-EDA の `LOADER_NAMES` |
+| モデルの定義をコピーしなかった理由の文 | ML-Found の `SKIP_REASONS` |
 
-- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`) を返す. 各アプリのフロントエンドには名前の表を持たない
+- 画面は, バックエンドが返す名前を出す. 各アプリのバックエンドは `GET /api/names` で, そのアプリが使う名前の表 (`tasks`, `metrics`, `steps`, `types`, `kinds`, `entries`, `roles`, `outputs`, `forms`, `origins`, `ends`, `guards`, `loaders`, `splits` のうち使うもの) を返す. 選択肢の値 (役割と出力の形など) は名前と別に持ち, 名前の表を読めなくてもキーのまま選べるようにする. 名前の表を読めなかったときは, 画面の上に 1 か所だけ通知を出す. 各アプリのフロントエンドには名前の表を持たない
 - 画面だけで使う名前 (バックエンドが返さないもの) は, ML-Studio の `parts/` に置き, 各アプリがコピーする. 共通の部品と同じ扱いで, 正は `parts/` の 1 か所にあり, コピーが正と同じことを `check_parts.py` で確かめる
 - 推論パッケージの種類のうちタスクに当たるもの (`anomaly`, `uplift`, `price`, `demand`, `group`, `rank`) は, タスクの名前で出す
 - 名前の中身は, 上の「機械学習の言葉」の決め方に従う
@@ -463,10 +471,10 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 
 | ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `d343a10` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
-| ML-EDA | `9251912` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
+| ML-Quest | `810375d` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-EDA | `56badd6` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
 | ML-ModelControl | `58c4d33` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference 経由の依存も含む) |
-| ML-Found | `f71a264` | ML-Dashboard (submodule), ML-Provide (git の依存) |
+| ML-Found | `a02db61` | ML-Dashboard (submodule), ML-Provide (git の依存) |
 
 - ML-Studio の木の中の同じライブラリの submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock のバージョンが, 全てこの表のバージョンであることを, CI で `scripts/check_versions.py` が表を読んで確かめる (アプリの submodule を上げ忘れると, ML-Studio の 1 つの環境のどのバージョンで動いているかが分からなくなるため)
 - バージョンはライブラリの `main` のコミットから選ぶ. バージョンを更新するときは, 各アプリが先に自分の submodule と lock を新しいバージョンに更新し, 最後にこの表と ML-Studio が持つ各アプリの submodule のバージョンを 1 つの PR で更新する (表だけを先に直すと, ML-Studio の CI のバージョンの確認が必ず落ち, アプリごとに ML-Studio の submodule を上げると, ML-Studio の 1 つの環境でバージョンがぶつかるため)
@@ -724,7 +732,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
     - 例外: ML-Studio で問題を選んでいる間は, 次にすることのバーが緑のボタンを持つ. そのため, アプリの ① の主な操作は枠のボタン (`secondary`) にしてよい (1 画面に緑のボタンを 2 つ並べないため. ML-CreateArchitecture の docs/DESIGN.md の「3 つの欄」)
   - ② は ① の下に, 見出し「調整する」でまとめてたたむ. たたんだ行には, 今の値の要約 (「既定のまま」か, 変えた項目の数) を出す (開かなくても, 既定から変えたかが分かるようにするため)
   - ③ は ② の下に, 見出し「詳しく見る」でまとめてたたむ. タブで並べている画面 (データの分析のタブ, 学習・評価の実験の詳細のタブ) は, タブの並びごと ③ に入れてよい
-  - たたむ所は共通の部品の `Fold` を使い, 段階ごとに作らない (5 つの段階のたたみ方と読み上げをそろえるため). ② は `<Fold title="調整する" summary="既定のまま">` (変えた項目があれば `summary="3 項目を変えた"`), ③ は `<Fold title="詳しく見る">` (要約なし) の形で置く. 開いたかは `Fold` の中だけで持ち, 画面を開き直すと初めの形に戻す (どの段階も同じ形で開くため). 細かい決まりは下の「共通の部品」の「たたむ欄」
+  - たたむ所は共通の部品の `Fold` を使い, 段階ごとに作らない (5 つの段階のたたみ方と読み上げをそろえるため). ② は `<Fold title="調整する" summary="既定のまま">` (変えた項目があれば `summary="3 項目を変えた"`), ③ は `<Fold title="詳しく見る">` の形で置く. ③ のたたんだ行には, 中身の要約 (「終わったジョブ 3 件」「標準出力の末尾」など) を出してよい. 要約は中身の名前と数だけにし, 値を変えたかは書かない (③ は段階のものを変えないため). 開いたかは `Fold` の中だけで持ち, 画面を開き直すと初めの形に戻す (どの段階も同じ形で開くため). 細かい決まりは下の「共通の部品」の「たたむ欄」
   - 狭い画面でも 3 つの欄の順は変えない
 - R16 と次にすることのバーの役割分担:
   - ML-Studio の次にすることのバーは, 段階をまたいで, どの段階で何をするかを 1 つだけ示す (R13 の進捗から). 段階の中のどの部品を触るかは示さない

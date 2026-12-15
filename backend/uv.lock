@@ -1162,6 +1162,7 @@ version = "0.1.0"
 source = { editable = "../ML-CreateArchitecture/backend" }
 dependencies = [
     { name = "fastapi" },
+    { name = "ml-found" },
     { name = "ml-modelcontrol" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1182,6 +1183,7 @@ project = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "ml-eda", extras = ["parquet"], marker = "extra == 'project'", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
+    { name = "ml-found", git = "https://github.com/victor-von-pooh/ML-Found.git" },
     { name = "ml-modelcontrol", editable = "../ML-CreateArchitecture/ML-ModelControl" },
     { name = "ml-modelcontrol", extras = ["all"], marker = "extra == 'all'", editable = "../ML-CreateArchitecture/ML-ModelControl" },
     { name = "ml-modelcontrol", extras = ["einops"], marker = "extra == 'einops'", editable = "../ML-CreateArchitecture/ML-ModelControl" },

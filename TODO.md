@@ -6,16 +6,10 @@
 ## 優先度 高
 
 ### リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる
-- 何を: docs/DESIGN.md の「名前の置き場所」の決まりに合わない名前の写しが, 18 組残っている. 次の順に, 名前を値の持ち主の 1 か所に置き, 他のリポジトリと画面は受け取って出すようにする. 持ち主がまだ決まっていない名前は, 先に DESIGN の表に持ち主を足す
+- 何を: docs/DESIGN.md の「名前の置き場所」の決まりに合わない名前の写しが, 次の組で残っている. 名前を値の持ち主の 1 か所に置き, 他のリポジトリと画面は受け取って出すようにする. 持ち主がまだ決まっていない名前は, 先に DESIGN の表に持ち主を足す
     1. 呼び方が食い違っているもの
-        - 分割 (ML-Provide と ML-Dashboard の 5 か所. 持ち主は ML-Inference の `SPLIT_NAMES`)
-        - 役割 (ML-Fathom, ML-Dashboard, ML-Provide. 値は ML-Quest の役割)
-        - 正解の出どころ (ML-Fathom, ML-Dashboard, ML-Provide. 値は ML-Found の task.yaml の origin)
-        - 出力の形 (ML-Provide と ML-Dashboard)
-        - 守りの結果 (ML-Fathom と ML-Provide) と, エピソードの終わり方 (ML-Fathom と ML-Dashboard). 値は ML-Found
-        - 異常の度合いの決め方 (ML-Provide と ML-Dashboard. 持ち主は ML-Inference の `SCORE_NAMES`)
-        - モデルの定義を写さなかった理由 (ML-Dashboard と ML-CreateArchitecture. 持ち主は ML-Found の `SKIP_REASONS`)
-        - データの種類 (ML-Fathom の `LOADER_NAMES`. 持ち主は ML-EDA の `KIND_NAMES`)
+        - 分割と異常の度合いの決め方 (ML-Dashboard. 下の「学習・評価の分割とスコアの名前を持ち主から受け取る」)
+        - モデルの定義をコピーしなかった理由 (ML-Dashboard. 下の「ML-Found を読んでも torch を読み込まないようにする」の後に受け取る)
         - 推論パッケージの種類 (ML-Mobile の strings.xml にあり, uplift が「効果の見積もり」になっている). ML-Studio のスマホ用の API が名前を返す形にする
         - ジョブの状態 (ML-Studio と ML-Mobile. finishing が「終了処理中」と「後の処理中」で食い違う)
     2. 今は同じ名前の写し
@@ -27,9 +21,30 @@
         - ライセンスの分類 (ML-Inference と ML-ModelControl)
         - 判定の見出し (ML-Studio と ML-Quest)
 - なぜ: 使う人は段階をまたいで同じものを同じ名前で読む. 写しが残っていると, 名前を変えるときに直し忘れた所が 1 か所でもあれば, 段階ごとに呼び方が食い違うため
-- 終わりの条件: 上の 18 組が持ち主の 1 か所だけにあり, DESIGN の「名前の置き場所」の表に全ての持ち主が載っている
-- つながり: ML-Studio の Issue #271. 項目の種類の名前は ML-EDA の `ENTRY_KIND_NAMES` にまとめ済み
+- 終わりの条件: 上の組が持ち主の 1 か所だけにあり, DESIGN の「名前の置き場所」の表に全ての持ち主が載っている
+- つながり: ML-Studio の Issue #271. 役割, 出力, 出力の形, 正解の出どころ, エピソードの終わり方, 安全上の制約の結果, データの読み込み, 分割 (ML-Provide), コピーしなかった理由 (ML-CreateArchitecture) は, 2026-12-15 に持ち主から受け取る形にした
 
+### ML-Found を読んでも torch を読み込まないようにする
+- 何を: ML-Found の `ml_found/__init__.py` は `training` を読み, torch まで読み込む. `SKIP_REASONS` のような名前だけを使うアプリも torch を読むことになる. パッケージの `__init__` を, 使うときに読み込む形 (`__getattr__` で後から読む) にする
+- なぜ: ML-Dashboard は起動で torch を読まない決まり (`test_startup_does_not_import_torch`) があり, `SKIP_REASONS` を受け取れずに写しを持っている. `/api/names` は画面を開くたびに呼ぶので, 遅れて読み込む形でも最初の画面で torch を読むことになる
+- 終わりの条件: `import ml_found.experiment.model_spec` で torch を読み込まず, ML-Dashboard が `SKIP_REASONS` を `/api/names` で返し, 画面に写しが無い
+- つながり: 上の「リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる」. ML-Found と ML-Dashboard の TODO.md
+
+### 学習・評価の段階の文と案内の残り
+- 何を: ML-Dashboard の次の 4 つを直す
+    - 中断と失敗の言い方をそろえる (ジョブの状態, 実験の状態, 通知の文で呼び方が混ざっている)
+    - 実験の `finished_at` が無いときの出し方のテストを足す
+    - 実験の一覧の「詳しく見る」の要約の「場所」「ほかの画面」が何を指すか分かりにくい. 中身が分かる言い方にする
+    - docs/GUIDE.md で「図」と「写真」が混ざっている. 画面の写真は「写真」にそろえる
+- なぜ: 同じものを違う言い方で読むと, 別のものかと迷うため. 要約から中身が分からないと, 開くかを決められないため
+- 終わりの条件: 4 つが直り, ML-Studio に取り込んである
+- つながり: ML-Dashboard #402 と #403 のレビュー
+
+### モデルの作成・選定のキャンバスを合わせる確認を時間で区切る
+- 何を: ML-CreateArchitecture の `checkEachFrame` (frontend/src/lib/viewport.ts) は, ノードの大きさを測り終えるまで描画ごとに確認し, 60 回を超えたら今の大きさで合わせる. 回数でなく時間 (例えば 2 秒) で区切る. 上限で合わせた後に測り終えたら, ユーザーが表示を動かしていなければ一度だけ合わせ直す
+- なぜ: PC の負荷が高いと 60 回のうちに測り終わらず, 例を開いたときに図が小さく出たり, 入力の側が枠の外に出たりするおそれがある. 2026-12-15 に負荷 10〜12 で確かめた範囲では, 1 回目の確認で合わせていた
+- 終わりの条件: 負荷が高い PC でも, 例を開くと読める倍率で入力の側から出る. 上限で合わせた場合のテストがある
+- つながり: ML-CreateArchitecture #300. e2e の editor.spec の「例を開くと, 層の名前が読める倍率 (1.2) で入力の側から出る」
 ### 問題を中心にした画面を作る
 - 何を: docs/DESIGN.md の 12 の節のホームと問題のページを, 次の順に 1 本ずつ作る.
     1. 次にすることのバーを, `/api/studio` のエンドポイントで全ての段を読み, 段をまたいで選ぶ規則に替える (済み. バーのボタンで段も替わる)
@@ -71,12 +86,6 @@
 - なぜ: 写しが残ると, 名前を変えるときに段階ごとに呼び方が食い違うため
 - 終わりの条件: ML-Dashboard の画面に分割とスコアの名前の写しが無く, torch を入れずに名前を受け取れる
 - つながり: 上の「リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる」の分割と異常の度合い
-
-### データの種類の名前 `LOADER_NAMES` の持ち主を決める
-- 何を: ML-Fathom の画面の `LOADER_NAMES` (読み込みの種類の名前) の持ち主を決め, docs/DESIGN.md の「名前の置き場所」の表に足す. 持ち主が ML-EDA なら, ML-Fathom は受け取って出す形にする
-- なぜ: 持ち主が決まっていないと, 他の名前のように 1 か所にまとめられないため
-- 終わりの条件: 表に `LOADER_NAMES` の持ち主があり, ML-Fathom の画面に写しが無い
-- つながり: 上の「リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる」のデータの種類
 
 ### 変えたファイルに合わせて CI で流す検査を絞る
 - 何を: 今の CI (`.github/workflows/ci.yml`) は, PR ごとに docs, backend, frontend, e2e, journey の 5 つのジョブを全て流す. 変えたファイルの場所を見て, 要るジョブだけを流す. 次の決まりで絞る

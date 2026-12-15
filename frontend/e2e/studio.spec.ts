@@ -1716,6 +1716,8 @@ test('段を足した直後に上部のバーに段の欄が出て, その段で
     .getByRole('navigation', { name: '問いの節' })
     .getByRole('button', { name: /^5\b/ })
     .click()
+  // 段が 1 つのうちは, 段の欄は ② 調整する欄にある
+  await openFold(page, /^調整する/)
   await page.getByLabel('足す段の名前').fill('引き止め方')
   await page.getByRole('button', { name: '段を足す' }).click()
   const order = page.getByRole('list', { name: '段の並び' })
