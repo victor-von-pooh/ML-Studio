@@ -1115,6 +1115,7 @@ export function Shell() {
                 onOpenProblem={openOverview}
                 onOpenProblemStage={(id) => openStage('problem', id)}
                 onOpenTutorial={showTutorial}
+                tutorialOpen={tutorialShown}
               />
             ) : location.overview ? (
               project !== null && (

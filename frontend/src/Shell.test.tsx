@@ -3426,6 +3426,10 @@ describe('ホーム', () => {
     localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 5 }))
     fireEvent.click(screen.getByRole('button', { name: 'チュートリアルで始める' }))
     expect(await screen.findByRole('heading', { name: /^0\. / })).toBeInTheDocument()
+    // 始めた後は, 欄の中の緑のボタンに譲り, 「チュートリアルで始める」を枠のボタンにする (緑は 1 つだけ)
+    expect(screen.getByRole('button', { name: 'チュートリアルで始める' })).not.toHaveClass(
+      'bg-primary-bg',
+    )
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
     fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))

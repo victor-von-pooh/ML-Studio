@@ -77,8 +77,15 @@ function StartCard({
   )
 }
 
-/** 問題が 1 つも無いときの, 初めての人への入口 */
-function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
+/**
+ * 問題が 1 つも無いときの, 初めての人への入口. `tutorialOpen` はチュートリアルの欄が見えているか
+ * (見えている間は, 欄の中の緑のボタンが次に押すものなので, 「チュートリアルで始める」を枠のボタンにする)
+ */
+function Welcome({
+  onOpenProblemStage,
+  onOpenTutorial,
+  tutorialOpen,
+}: HomeActions & { tutorialOpen: boolean }) {
   return (
     <section
       aria-labelledby="home-welcome"
@@ -102,7 +109,12 @@ function Welcome({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
           title="傘の課題で流れを覚える"
           text="気象庁のデータで、「3 日後に折り畳み傘を持っていくべきか」を最後まで解きます。"
         >
-          <button type="button" onClick={() => onOpenTutorial(1)} className={PRIMARY}>
+          {/* 塗りの緑は 1 つの画面に 1 つだけ. チュートリアルを始めた後は欄の緑のボタンに譲る */}
+          <button
+            type="button"
+            onClick={() => onOpenTutorial(1)}
+            className={tutorialOpen ? SECONDARY : PRIMARY}
+          >
             <BookOpen size={16} aria-hidden />
             チュートリアルで始める
           </button>
@@ -279,9 +291,12 @@ function Notice({ children }: { children: ReactNode }) {
 
 /**
  * ホーム (docs/DESIGN.md 12 の節). 問題の一覧と, それぞれの次にすることを出す. 問題が無いときは
- * 初めての人への入口を出す. 開くたびに一覧を読み直す
+ * 初めての人への入口を出す. 開くたびに一覧を読み直す. `tutorialOpen` はチュートリアルの欄が見えているか
  */
-export function HomePage(actions: HomeActions) {
+export function HomePage({
+  tutorialOpen = false,
+  ...actions
+}: HomeActions & { tutorialOpen?: boolean }) {
   const [load, reload] = useHomeList()
   // 次にすることを選べない行のうち, 一番上の行 (エミルを置く行)
   const firstStuck =
@@ -313,7 +328,9 @@ export function HomePage(actions: HomeActions) {
             </button>
           </Notice>
         )}
-        {load.status === 'ready' && load.items.length === 0 && <Welcome {...actions} />}
+        {load.status === 'ready' && load.items.length === 0 && (
+          <Welcome {...actions} tutorialOpen={tutorialOpen} />
+        )}
         {load.status === 'ready' && load.items.length > 0 && (
           <>
             <ListHeader {...actions} />
