@@ -70,7 +70,7 @@ class CheckPartsTest(unittest.TestCase):
         (self.root / "ML-Pathfinder" / check_parts.APP_WORD_COPIES[1]).unlink()
         differences, out = self.words(self.libraries)
         line = ("ML-Pathfinder: frontend/src/screenWords.json がありません "
-                "(語の表の正をコピーしてください)")
+                "(正をコピーしてください)")
         self.assertEqual(differences, [line])
         self.assertIn(line, out)
 
@@ -128,6 +128,63 @@ class CheckPartsTest(unittest.TestCase):
             "ML-Provide: submodule を取っていません",
             f"ML-Inference: {self.libraries / 'ML-Inference'} がありません",
         ])
+
+    def stage_names(self) -> tuple[list[str], str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            differences = check_parts.report_stage_names(self.root)
+        return differences, out.getvalue()
+
+    def test_canon_stage_names_shape(self) -> None:
+        # 正の段階の名前の表は 5 つの段階と 7 つの状態を持つ
+        names = json.loads(
+            (ROOT / "parts" / check_parts.STAGE_NAMES_NAME).read_text("utf-8")
+        )
+        self.assertEqual(
+            list(names["stages"]),
+            ["problem", "data", "model", "train", "infer"],
+        )
+        self.assertEqual(
+            set(names["states"]),
+            {"skip", "blocked", "running", "stale", "partial", "done",
+             "none"},
+        )
+
+    def test_stage_names_studio_copies(self) -> None:
+        # ML-Studio 自身のコピーは無ければ差に数え, アプリのコピーは
+        # 無くても数えない
+        canon = self.canon(check_parts.STAGE_NAMES_NAME)
+        self.put(self.root / check_parts.STUDIO_STAGE_COPIES[0], canon)
+        differences, out = self.stage_names()
+        self.assertEqual(differences, [
+            "ML-Studio: backend/src/ml_studio/stage_names.json がありません "
+            "(正をコピーしてください)",
+        ])
+        self.assertIn(
+            "ML-Fathom: frontend/src/components/stage-names.json は"
+            "まだコピーしていません",
+            out,
+        )
+
+    def test_stage_names_differ(self) -> None:
+        # コピーが正と違えば, アプリのコピーも差に数える
+        canon = self.canon(check_parts.STAGE_NAMES_NAME)
+        for place in check_parts.STUDIO_STAGE_COPIES:
+            self.put(self.root / place, canon)
+        changed = canon.replace("済み".encode(), "完了".encode(), 1)
+        self.put(self.root / "ML-Dashboard" / check_parts.APP_STAGE_COPY,
+                 changed)
+        differences, _ = self.stage_names()
+        self.assertEqual(differences, [
+            "ML-Dashboard: frontend/src/components/stage-names.json が"
+            "正と違います (2 行)",
+        ])
+
+    def test_real_studio_copies_match(self) -> None:
+        # このリポジトリの ML-Studio 自身のコピーが正と同じ
+        canon = (ROOT / "parts" / check_parts.STAGE_NAMES_NAME).read_bytes()
+        for place in check_parts.STUDIO_STAGE_COPIES:
+            self.assertEqual((ROOT / place).read_bytes(), canon, str(place))
 
     def test_parts_unchanged(self) -> None:
         # 部品の比べは今まで通り, コピーが無いときも差に数える
