@@ -52,6 +52,7 @@ def test_rerun_starts_job() -> None:
     assert set(body) == {
         "job",
         "state",
+        "state_name",
         "started_at",
         "finished_at",
         "epoch",

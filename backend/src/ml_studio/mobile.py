@@ -27,6 +27,7 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
 from ml_studio.chosen import chosen_list, chosen_words
+from ml_studio.names import job_state_name, kind_name
 from ml_studio.samples import HOME_ENV
 from ml_studio.stages import (
     MAX_CONCURRENT,
@@ -892,8 +893,8 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     Returns
     ----------
     item: Optional[dict[str, Any]]
-        job, state, started_at, finished_at, epoch, elapsed_sec,
-        remaining_sec, may_stop_early (早期終了で予定より早く終わりうるか),
+        job, state, state_name (状態の名前), started_at, finished_at, epoch,
+        elapsed_sec, remaining_sec, may_stop_early (早期終了で予定より早く終わりうるか),
         remaining_after (残りの秒がいつ出るか), part (段に分けた問題の段の
         名前か None), early_stop (早期終了の値か None). 識別子が形に合わな
         ければ None
@@ -918,9 +919,12 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
         }
     if elapsed is None and isinstance(run, dict):
         elapsed = number(run.get("duration_sec"))
+    state = text(job.get("state")) or "unknown"
     item = {
         "job": job["id"],
-        "state": text(job.get("state")) or "unknown",
+        "state": state,
+        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. スマホは写しを持たない)
+        "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "finished_at": text(job.get("finished_at")),
         "epoch": epoch,
@@ -2083,6 +2087,7 @@ def create_mobile_api(
                         "problem_name": names[problem],
                         "job": picked["job"],
                         "state": picked["state"],
+                        "state_name": picked["state_name"],
                         "started_at": picked["started_at"],
                         "epoch": picked["epoch"],
                         "part": picked["part"],
@@ -2164,6 +2169,7 @@ def create_mobile_api(
                         "job": picked["job"],
                         "problem": problem if is_identifier(problem) else None,
                         "state": picked["state"],
+                        "state_name": picked["state_name"],
                         "finished_at": picked["finished_at"],
                     },
                 )
@@ -2563,6 +2569,7 @@ def create_mobile_api(
                 "id": bundle["id"],
                 "name": text(bundle.get("name")) or "",
                 "kind": bundle_kind(bundle),
+                "kind_name": kind_name(bundle_kind(bundle)),
                 "part": parts.get(bundle["id"]),
             }
             for bundle in bundles

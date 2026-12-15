@@ -372,6 +372,7 @@ def test_photo_bundles_with_parts() -> None:
                 "id": "b-1",
                 "name": "写真の推論パッケージ",
                 "kind": "image",
+                "kind_name": "画像",
                 "part": UMBRELLA,
             }
         ]

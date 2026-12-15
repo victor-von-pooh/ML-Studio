@@ -19,6 +19,8 @@ import httpx
 from ml_quest.verdict import TITLES as VERDICT_TITLES
 from starlette.types import ASGIApp
 
+from ml_studio.names import kind_name
+
 LOGGER = logging.getLogger(__name__)
 
 # パスの識別子 ({problem}, {job}, {bundle} と, 段階が返した値) の形
@@ -1087,14 +1089,16 @@ def result_item(
     Returns
     ----------
     item: dict[str, Any]
-        id, bundle, kind, created_at, brief, experiment_verdict, job,
-        part, chain
+        id, bundle, kind, kind_name (種類の名前), created_at, brief,
+        experiment_verdict, job, part, chain
     """
     chain = pick_chain(result.get("chain"))
     item = {
         "id": result["id"],
         "bundle": text(bundle.get("name")) or "",
         "kind": bundle_kind(bundle),
+        # 種類の名前 (ML-Studio の kind_name. スマホは写しを持たない)
+        "kind_name": kind_name(bundle_kind(bundle)),
         "created_at": text(result.get("created_at")),
         "brief": pick_brief(result.get("brief")),
         "experiment_verdict": pick_experiment_verdict(

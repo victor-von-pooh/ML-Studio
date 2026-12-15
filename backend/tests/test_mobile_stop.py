@@ -50,6 +50,7 @@ def test_stop_running_job() -> None:
     assert set(body) == {
         "job",
         "state",
+        "state_name",
         "started_at",
         "finished_at",
         "epoch",

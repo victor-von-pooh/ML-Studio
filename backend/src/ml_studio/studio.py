@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
+from ml_studio.names import job_state_name
 from ml_studio.stages import (
     STAGE_NAMES,
     STAGE_TIMEOUT,
@@ -115,19 +116,22 @@ def pick_experiment(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     Returns
     ----------
     item: Optional[dict[str, Any]]
-        job, state, started_at, name (実験の名前), model (モデルの定義の
-        名前), verdict, path
-        (実験の画面. 実験が無ければジョブの画面). ジョブの識別子の形が
-        合わなければ None
+        job, state, state_name (状態の名前), started_at, name (実験の
+        名前), model (モデルの定義の名前), verdict, path (実験の画面.
+        実験が無ければジョブの画面). ジョブの識別子の形が合わなければ
+        None
     """
     if not is_identifier(job.get("id")):
         return None
     run = job.get("run")
     model = run.get("model") if isinstance(run, dict) else None
     name = text(run.get("name")) if isinstance(run, dict) else None
+    state = text(job.get("state")) or "unknown"
     item = {
         "job": job["id"],
-        "state": text(job.get("state")) or "unknown",
+        "state": state,
+        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. 画面は写しを持たない)
+        "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "name": name[:MAX_RUN_NAME_CHARS] if name else None,
         "model": text(model.get("name")) if isinstance(model, dict) else None,

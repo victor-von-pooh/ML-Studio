@@ -564,6 +564,7 @@ def test_training() -> None:
         assert set(item) == {
             "job",
             "state",
+            "state_name",
             "started_at",
             "finished_at",
             "epoch",
@@ -578,6 +579,7 @@ def test_training() -> None:
     assert items[0] == {
         "job": "job-new",
         "state": "finishing",
+        "state_name": "終了処理中",
         "started_at": "2026-11-01T10:00:00+09:00",
         "finished_at": None,
         "epoch": {"current": 3, "total": 10},
@@ -660,6 +662,7 @@ def test_running_training() -> None:
         "problem_name": "解約",
         "job": "job-new",
         "state": "finishing",
+        "state_name": "終了処理中",
         "started_at": "2026-11-01T10:00:00+09:00",
         "epoch": {"current": 3, "total": 10},
         "warning": "none",
@@ -868,6 +871,7 @@ def test_results() -> None:
         "id": "r-2",
         "bundle": "表の推論パッケージ",
         "kind": "table",
+        "kind_name": "表",
         "created_at": "2026-11-02T10:00:00+09:00",
         "brief": None,
         "experiment_verdict": {"level": None, "reason": None},
@@ -879,6 +883,7 @@ def test_results() -> None:
         "id": "r-1",
         "bundle": "写真の推論パッケージ",
         "kind": "image",
+        "kind_name": "画像",
         "created_at": "2026-11-01T10:00:00+09:00",
         "brief": {
             "decided": "決めた",
@@ -1008,6 +1013,7 @@ def test_photo_bundles() -> None:
                 "id": "b-1",
                 "name": "写真の推論パッケージ",
                 "kind": "image",
+                "kind_name": "画像",
                 "part": None,
             }
         ]
@@ -1019,6 +1025,7 @@ def test_photo_bundles() -> None:
                 "id": "b-3",
                 "name": "写真の推論パッケージ",
                 "kind": "image",
+                "kind_name": "画像",
                 "part": None,
             }
         ]

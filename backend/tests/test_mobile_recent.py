@@ -130,6 +130,7 @@ def test_recent_window_shape_and_order() -> None:
         "id": "r-a",
         "bundle": "写真の推論パッケージ",
         "kind": "image",
+        "kind_name": "画像",
         "created_at": "2026-11-01T09:10:00+09:00",
         "brief": None,
         "experiment_verdict": {"level": None, "reason": None},

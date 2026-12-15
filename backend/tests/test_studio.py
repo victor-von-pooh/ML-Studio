@@ -410,6 +410,7 @@ def test_problem_single_part() -> None:
     assert first == {
         "job": "job-0",
         "state": "completed",
+        "state_name": "完了",
         "started_at": "2026-11-01T10:00:00+09:00",
         "name": "x" * 100,
         "model": "model-0",

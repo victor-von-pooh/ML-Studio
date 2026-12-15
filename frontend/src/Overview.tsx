@@ -15,7 +15,6 @@ import {
   isInferWaiting,
   isPartDone,
   isPartUnstarted,
-  jobStateLabel,
   latestExperimentOf,
   overviewStepOf,
   partButtonName,
@@ -577,7 +576,7 @@ function ExperimentRow({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-bold">{item.name}</span>
             <span className="block text-[13px] text-ink-3 tabular-nums">
-              {`${formatTime(item.startedAt)}　${jobStateLabel(item.state)}`}
+              {`${formatTime(item.startedAt)}　${item.stateName}`}
               {item.model && `　モデルの定義: ${item.model}`}
             </span>
           </span>
@@ -586,7 +585,7 @@ function ExperimentRow({
             <span className="w-36 shrink-0 text-[15px] text-ink-2 tabular-nums">
               {formatTime(item.startedAt)}
             </span>
-            <span className="w-24 shrink-0 text-[15px]">{jobStateLabel(item.state)}</span>
+            <span className="w-24 shrink-0 text-[15px]">{item.stateName}</span>
             {/* モデルの定義の名前は, 実験が定義の場所を記録したときだけ出す */}
             <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
               {item.model ?? ''}

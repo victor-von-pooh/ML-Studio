@@ -110,6 +110,7 @@ def test_events_window_and_shape() -> None:
         "job": "j-a",
         "problem": None,
         "state": "x",
+        "state_name": "未完了",
         "finished_at": "2026-11-01T09:40:00+09:00",
     }
     assert body["items"][1]["problem"] == PROBLEM
@@ -119,7 +120,13 @@ def test_events_window_and_shape() -> None:
         "stopped",
     ]
     for item in body["items"]:
-        assert set(item) == {"job", "problem", "state", "finished_at"}
+        assert set(item) == {
+            "job",
+            "problem",
+            "state",
+            "state_name",
+            "finished_at",
+        }
     assert set(body) == {"now", "items", "running"}
     # 動いているジョブ (running と finishing) と, now より後に終わって
     # 次の回に知らせる j-after の 3 つ (識別子が形に合わないものと, 通知
