@@ -13,7 +13,7 @@ const stage = vi.hoisted(() => ({
     | (StageAppProps & {
         part?: string | null
         onProgressChange?: () => void
-        onStageChange?: (stage: StageKey) => void
+        onStageChange?: (stage: StageKey, path?: string) => void
         nextStage?: StageKey | null
       })
     | null,
@@ -524,6 +524,26 @@ describe('ML-Studio の画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '部品の中で開く' }))
     expect(stage.props?.project).toBe('222222222222')
     expect(localStorage.getItem('studio-project')).toBe('222222222222')
+  })
+
+  it('部品が段階と行き先を渡すと, その段階の中の行き先を開く. 段階の外を指す行き先は段階の頭を開く', async () => {
+    localStorage.setItem('studio-project', '111111111111')
+    mockProblems([{ id: '111111111111', name: '需要' }])
+    await renderShell()
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    await waitForStage('ML-CreateArchitecture')
+
+    // 戻るボタンが答える問いの節を指す (モデルの作成・選定の段階の前提が不足のとき)
+    act(() => stage.props?.onStageChange?.('problem', '/problems/111111111111?section=5'))
+    await waitForStage('ML-Pathfinder')
+    expect(window.location.pathname).toBe('/problem/problems/111111111111')
+    expect(new URLSearchParams(window.location.search).get('section')).toBe('5')
+
+    fireEvent.click(screen.getByRole('link', { name: 'モデルの作成・選定' }))
+    await waitForStage('ML-CreateArchitecture')
+    act(() => stage.props?.onStageChange?.('problem', '/../train'))
+    await waitForStage('ML-Pathfinder')
+    expect(window.location.pathname).toBe('/problem')
   })
 
   it('学習・評価を押すと, 選んだ問題を引き継いで ML-Dashboard の根の部品を出す', async () => {

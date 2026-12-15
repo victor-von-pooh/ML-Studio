@@ -238,7 +238,9 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   // 5. 推論: 学習した実験の推論パッケージに着き, 推論するデータに学習に使ったデータセットのテスト用の
   // 分割を選んで推論する
   const { automatic } = await reachBundle(page, name)
-  await expect(page.getByText(`選んだ問題「${name}」につないだ。`, { exact: false })).toBeVisible({
+  await expect(
+    page.getByText(`選んだ問題「${name}」につなぎました。`, { exact: false }),
+  ).toBeVisible({
     timeout: 20_000,
   })
   const splitChoice = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
@@ -255,7 +257,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   // 文は答え合わせの欄と理由の欄の両方に出るので, 出ていることだけを見る).
   // テスト用の分割の行は全て予測する (件数は分割の割合で決まるので, 予測した件数と合うかで見る)
   await expect(
-    page.getByText('各行の予測は、その行の時点から 3 日後の値。', { exact: false }),
+    page.getByText('各行の予測は、その行の時点から 3 日後の値です。', { exact: false }),
   ).toBeVisible(STAGE_SHOWN)
   await expect(
     page.getByText(/^temp を 3 日後の実際の値と比べた \d+ 件で、MAE は /),

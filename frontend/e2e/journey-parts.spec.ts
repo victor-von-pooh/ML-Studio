@@ -184,7 +184,7 @@ async function createUmbrella(page: Page): Promise<{ id: string; name: string }>
   return { id, name }
 }
 
-test('傘の問題で, 段の欄を触らずに次にすることのボタンだけで 2 段目まで進める', async ({
+test('傘の問題で, 段の欄を触らずに次にすることと書き出しのボタンで 2 段目まで進める', async ({
   page,
 }) => {
   // 学習を含むので長めに待つ
@@ -231,14 +231,10 @@ test('傘の問題で, 段の欄を触らずに次にすることのボタンだ
   await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
   const exporting = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
   await expect(exporting).toBeVisible(STAGE_SHOWN)
-  await exporting.getByRole('button', { name: '書き出す', exact: true }).click()
-  await expect(exporting.getByRole('status')).toContainText('書き出しました', { timeout: 20_000 })
-  // ダイアログの「データの分析の段階へ」は使わず, 閉じて次にすることのボタンで移る
-  await exporting.getByRole('button', { name: '閉じる' }).last().click()
-  await expect(exporting).toHaveCount(0)
+  // ML-Studio の下では, 書き出すとそのままデータの分析の段階へ移る
+  await exporting.getByRole('button', { name: '書き出して次の段階へ', exact: true }).click()
 
-  // 2. データの分析 (1 段目): 次にすることのボタンで開き, 学習のプロジェクトへ書き出す
-  await follow(/データの分析/)
+  // 2. データの分析 (1 段目): 学習のプロジェクトへ書き出す
   await expect(page).toHaveURL(/\/data[/?]/, { timeout: 30_000 })
   await expect(page).toHaveURL(inPart('1 段目'))
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })

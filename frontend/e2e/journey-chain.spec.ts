@@ -173,10 +173,9 @@ async function exportPart(page: Page, title: string) {
   await bar.getByRole('link', { name: new RegExp(`^${title}で、.*書き出す$`) }).click()
   const dialog = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
   await expect(dialog).toBeVisible(STAGE_SHOWN)
-  await dialog.getByRole('button', { name: '書き出す', exact: true }).click()
-  const status = dialog.getByRole('status').filter({ hasText: '書き出しました。' })
-  await expect(status).toBeVisible({ timeout: 30_000 })
-  await status.getByRole('button', { name: 'データの分析の段階へ', exact: true }).click()
+  // ML-Studio の下では, 書き出すとそのままデータの分析の段階へ移る
+  await dialog.getByRole('button', { name: '書き出して次の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(/\/data[/?]/, { timeout: 30_000 })
 }
 
 /**

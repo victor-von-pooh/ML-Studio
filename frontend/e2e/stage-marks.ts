@@ -50,7 +50,8 @@ export async function expectMarks(
           : name,
       exact: true,
     })
-    await expect(link).toBeVisible()
+    // 進捗を読み直すのは段階を移った後なので, 段階を移るのと同じだけ待つ
+    await expect(link).toBeVisible({ timeout: 20_000 })
     if (afterStale) await expect(link).toHaveAttribute('data-after-stale', 'true')
     else await expect(link).not.toHaveAttribute('data-after-stale')
     if (mark === 'waiting') {
