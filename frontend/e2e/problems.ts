@@ -119,9 +119,10 @@ export const RED_VERDICT_NAME = new RegExp(
 export const UNKNOWN_VERDICT = '判定できません'
 
 /**
- * 判定のカードの見出し (赤, 黄, 緑, 灰と, 今のやり方と比べなかった実験の赤, 黄, 緑と, 損の差で判定して
- * 今のやり方と比べなかった実験の赤, 黄, 緑. ML-Quest の TITLES, UNTESTED_TITLES, DECISION_UNTESTED_TITLES
- * と同じ文)
+ * 判定のカードの見出し. ML-Quest の次の 3 つの表と同じ文.
+ * - TITLES: 赤, 黄, 緑, 灰
+ * - UNTESTED_TITLES: 今のやり方と比べなかった実験の赤, 黄, 緑
+ * - DECISION_UNTESTED_TITLES: 損の差で判定し, 今のやり方と比べなかった実験の赤, 黄, 緑
  */
 export const VERDICT_TITLES = [
   RED_VERDICT,
