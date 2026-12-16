@@ -41,6 +41,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 | TODO.md | まだやっていないこと (優先度の順. 形はファイルの先頭に書いてある) |
 | docs/THINKING.md | 課題の整理と TODO の決め方 (12 のリポジトリで共通). 課題の木, 空と雨と傘, 傘を疑い直す仕組み |
 | docs/ISSUE_TREE.md | 課題の木. 今のシステムについての事実を, docs/THINKING.md の分け方で集める |
+| docs/NO_RAIN.md | 課題の木の空から読んだが, 根の目的にとって課題でないと判断した雨と, その理由 |
 
 - まだやっていないことは TODO.md だけに置く. DESIGN.md と README には書かない
 - TODO.md に載せる項目は, docs/THINKING.md の進め方で決める
