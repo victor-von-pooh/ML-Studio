@@ -279,6 +279,7 @@
 - 学習の環境に入れる ML-Found と段階のライブラリは, GitHub の `main` から版を固定せずに入れる [文書やコードから言える] ML-Found
 - 単独で起動したアプリと ML-Studio の中では, 依存の版が食い違うことがある [文書やコードから言える] ML-Studio
 - 5 つのライブラリ (ML-Found, ML-EDA, ML-Inference, ML-Quest, ML-ModelControl) は lock ファイルを持たない (CI は毎回その時点の最新の依存で解く) [文書やコードから言える] ML-Studio
+- ML-ModelControl の geometric と monai の extra は torch の版に上限を持たず, torch 2.16 が入る環境 (CI と, extra を足した学習の環境) では PyG と MONAI の部品を読み込めない [確かめた (ML-ModelControl #125 の CI の 3.13 の job. torch.jit に script と interface が無いというエラー)] ML-ModelControl
 - ML-Mobile の依存のライセンスを CI で確かめる仕組みが無い [文書やコードから言える] ML-Mobile
 - ML-Mobile には, 第三者のライセンスの文を並べた画面が無い [文書やコードから言える] ML-Mobile
 - ML-Mobile の署名の鍵が CI に登録されていない [確かめた (gh secret list)] ML-Mobile
