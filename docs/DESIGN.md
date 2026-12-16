@@ -991,7 +991,7 @@ ML-Studio の段階の状態の名前は「不要」「前提が不足」「実�
 5 つのアプリは, API の境目で想定外の例外を固定の日本語の文に替え, 例外の中身はログに残す. 英語の例外の名前と文 (`KeyError: 'price'` など) が画面に出ると, ユーザーは理由が分からず直せないため.
 
 - 想定どおりの例外は, 文をそのまま出す. アプリとライブラリ (ML-Quest, ML-EDA など) がユーザーに向けて投げる例外 (主に `ValueError`. 文が日本語の理由) と, ライブラリがユーザーのファイル, 設定, モデルについて投げる例外 (`OSError`, Hydra の設定のエラー, PyTorch の `RuntimeError` など) が当たる. 文が直す場所を指すため
-- 想定外の例外は, どこでも受けずに境目まで上がってきた例外と, 広く受けた所 (`except Exception` など) に来た, 不具合を示す組み込みの例外 (`LookupError` (`KeyError`, `IndexError`), `TypeError`, `AttributeError`, `NameError`, `AssertionError`, `ArithmeticError`, `RecursionError`) とする. 組み込みのクラスそのものだけを当て, ライブラリが作った子のクラス (Hydra の `ConfigKeyError` など) は想定どおりとする (ユーザーの設定を指すため)
+- 想定外の例外は, どこでも受けずに境目まで上がってきた例外と, 広く受けた所 (`except Exception` など) に来た, 不具合を示す組み込みの例外 (`LookupError` (`KeyError`, `IndexError`), `TypeError`, `AttributeError`, `NameError`, `AssertionError`, `ArithmeticError`, `RecursionError`) とする. 組み込みのクラスそのものだけを当て, ライブラリが作った子のクラス (Hydra の `ConfigKeyError` など) は想定どおりとする (ユーザーの設定を指すため). 文が「。」で終わる例外も想定どおりとする (ML-Quest と ML-EDA は `TypeError` や `IndexError` に日本語の理由を書いて投げる所があるため. `KeyError` の文は引用符で囲まれるので当たらない)
 - 境目は 2 つある
     - 受けずに上がってきた例外: `create_api` の一番外のミドルウェアが受け, 状態の番号 500 と JSON の `detail` に固定の文を返す. 応答を送り始めた後の例外は, そのまま外へ投げる
     - 広く受けて文を返す所: 想定外の例外なら「<したこと>できませんでした。」の後に固定の理由を続ける (「前処理を試せませんでした。アプリが想定していないエラーです。…」). 想定どおりの例外は今の文のまま
