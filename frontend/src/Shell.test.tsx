@@ -4,6 +4,7 @@ import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
 import { resetScreenNames } from './lib/names'
+import { resetStudioVersion } from './lib/version'
 import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
@@ -127,6 +128,9 @@ function stubFetch(list: () => Promise<Response>) {
       // 画面が出す名前の表 (バックエンドの screen_names と同じ中身. backend のテストが確かめる)
       if (input === '/api/studio/names')
         return new Response(JSON.stringify(screenNames), { status: 200 })
+      // 動いている ML-Studio のバージョン (ホームの下に出す)
+      if (input === '/api/studio/version')
+        return new Response(JSON.stringify({ label: 'v0.1.0' }), { status: 200 })
       if (input === '/api/studio/problems') {
         studio.urls.push(input)
         return new Response(JSON.stringify(studio.list.body), { status: studio.list.status })
@@ -184,6 +188,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetScreenNames()
+  resetStudioVersion()
 })
 
 /**

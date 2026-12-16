@@ -184,6 +184,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 | --- | --- |
 | `GET /api/auth?token=` | トークンを確かめて Cookie に置き, `/` に 303 で移す. 合わなければ 401 (5 つのアプリと同じ) で, 前に起動したときの URL だと知らせる HTML のページを返す (3 の節) |
 | `/api/problem/...` など | 各アプリの API (経路の接頭辞を除いた形は各アプリの単独の `/api/...` と同じ) |
+| `GET /api/studio/version` | 動いている ML-Studio のバージョンを `{"label", "tag", "ahead", "commit", "dirty"}` で返す (8 の節の「ML-Studio のバージョン」. ホームの下に `label` を出す) |
 | `GET /api/mobile-enabled` | `--mobile` の起動かを `{"enabled": true か false}` で返す (ML-Studio の画面がつないでいるスマホの欄を出すかを決める. 画面のトークンで呼び, `--mobile` が無くても 404 にしない) |
 | `/api/mobile/v1/...` | スマホ用のバージョン付きの API (`--mobile` で起動したときだけ. 11 の節) |
 | `/assets/...`, その他 | ML-Studio の画面のファイル. `/api` の下以外の他の経路は `index.html` を返す (画面の中の経路のため). `/api` の下で合わない経路は 404 (API の呼び間違いを画面の HTML で隠さないため) |
@@ -460,7 +461,7 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 
 ## 8. 起動と載せ方
 
-- 起動は 1 つのコマンド `ml-studio` (`--host`, `--port`, `--allowed-host`. スマホとつなぐときは `--mobile` と `--mobile-host`. 11 の節). 各アプリの設定は各アプリの環境変数のまま (6 の節). 起動するとトークン付きの `/api/auth` の URL を出し, `--open` を付けると自分のサーバーが起動してから (同じポートを他のプロセスが持っているだけでは開かない) 既定のブラウザで開く (macOS は `open`, Linux は `xdg-open`. 無い, 開けない場合は何もせず URL を出すだけ. 画面のビルドを含む起動の `make serve` は `--open` を付け, `make serve OPEN=0` で外す. 起動のたびに勝手に開くものにせず, ML-Studio を直に起動する `ml-studio` は付けなければ開かない) 段階のアプリが起動を止めた場合 (読めない自作の部品など) は, 理由を出して終わる
+- 起動は 1 つのコマンド `ml-studio` (`--host`, `--port`, `--allowed-host`. スマホとつなぐときは `--mobile` と `--mobile-host`. 11 の節). 各アプリの設定は各アプリの環境変数のまま (6 の節). 起動すると, 動いている ML-Studio のバージョン (下の「ML-Studio のバージョン」) とトークン付きの `/api/auth` の URL を出す. `ml-studio --version` はバージョンだけを出して終わる. `--open` を付けると自分のサーバーが起動してから (同じポートを他のプロセスが持っているだけでは開かない) 既定のブラウザで開く (macOS は `open`, Linux は `xdg-open`. 無い, 開けない場合は何もせず URL を出すだけ. 画面のビルドを含む起動の `make serve` は `--open` を付け, `make serve OPEN=0` で外す. 起動のたびに勝手に開くものにせず, ML-Studio を直に起動する `ml-studio` は付けなければ開かない) 段階のアプリが起動を止めた場合 (読めない自作の部品など) は, 理由を出して終わる
 - `make doctor` (`scripts/doctor.py`. 標準の Python だけで動く. `make setup` の最初はツールだけ (`--only tools`), `make serve` の最初はポートだけ (`--only port`) を確かめる. ポートは起動する時に空いていればよく, 導入を止める理由にならないため) は導入に必要なツールを確かめる: uv (`backend/pyproject.toml` の `required-version` 以上), Node.js 24 以上, pnpm (`frontend` の中で `packageManager` のバージョンで動くか. ML-Studio の外では corepack がバージョンを取りに行って失敗するため), git (submodule を取り出せる場所か), ポート (既定 8760. 閉じた直後の TIME_WAIT は空きと見る) が空いているか. `required-version` や `packageManager` が読めない, git のルートが違う, `.gitmodules` が無い場合も NG の 1 行にする. 足りないものは, 全て並べて入れ方を 1 行で出し, 1 で終わる (macOS は Homebrew の `brew install uv` と `brew install node@24` と PATH の通し方, `corepack enable` か `npm i -g pnpm@<バージョン>`. Linux の案内も出す). ツールの入れ方を `make setup` の途中の失敗で知らせず, 時間のかかる導入の前に止めるため. 確認のテストは `scripts/test_doctor.py` (CI の `docs` のジョブ) で, CI の `e2e` のジョブは実際の環境で `scripts/doctor.py` を動かす
 - E2E テストが使う手元のデータは `backend/tests/sample_data.py` が作る (ML-Quest のテスト用の問題の設定のうち, 解約の引き止めに `churn.csv`, 図形の写真の仕分け (自前の学習) に丸と四角の画像のフォルダ `shapes/`, クーポンを配る相手 (効果の見積もり) に `coupons/coupons.csv` と推論用の `coupons/coupons_trial.csv`). 種を固定して同じ内容を作る. `frontend/e2e/serve.sh` が起動の前に作業用の保存場所の下に作り, e2e は問題の設定の段階の API で問題を作ってデータを入れる (`frontend/e2e/problems.ts` の `openSample`). 利用者の画面には答えの埋まった問題の一覧を出さない. 初めて触る人の入口は [チュートリアル](TUTORIAL.md) で, 自分でデータを取って問題を作る (決まった結果をなぞるより, 自分の課題をどう持ち込むかが分かるため)
 - ML-Studio の依存に, スマホ用の API (11 の節) が段階の API を中から呼ぶ `httpx`, 写真を受け取る `python-multipart`, QR コードを描く `segno` がある
@@ -486,6 +487,20 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 - 外部のライブラリの部品の extra (ML-CreateArchitecture の extra のうち `project` 以外. 中身は ML-ModelControl の同じ名前の extra) は ML-Studio の `pyproject.toml` と `uv.lock` に書かず, 利用者が ML-Studio の環境に足す (`make extras EXTRAS="..."` は前に足した extra を残して足し, `make setup EXTRAS="..."` は既定に戻してから選んだ extra だけを入れる) (lock に書くと, 使わない利用者と CI の lock と解決が大きくなるため). 名前は入っている ML-CreateArchitecture と ML-ModelControl の両方の extra と照らし (`scripts/check_extras.py`. 片方だけにある名前は, uv が警告だけを出して何も入れずに通るため. 選べる名前は `make extras-list`), `uv pip install` で ML-ModelControl を選んだ extra 付きで入れ直す. `project` は ML-Studio が既定で入れる extra なので, 書いてもエラーにせず, 入れ直す対象と選べる名前の一覧からは外す (ML-CreateArchitecture が理由に出す単独の起動での入れ方 `make setup EXTRAS="project timm"` を ML-Studio でそのまま使えるようにするため). 外した残りが空なら何も入れずに終わる. `EXTRAS` は make の引数だけから読み, 同じ名前の環境変数は読まない. ML-Studio の環境 (`backend/.venv`) が無ければ作らずに止まる. そのとき `uv.lock` のバージョンを制約にして, 入っているライブラリ (Linux の CUDA の無い PyTorch と torchvision を含む) を替えない (制約は 1 度ファイルに書き, 書けた場合だけ入れる). lock に無いライブラリ (torchaudio など) は ML-Studio の index の設定を読まないので PyPI から入る. そのため Linux では torchaudio (と `all`) を足しても, 上流の torchaudio が ML-Studio の torch (2.15) に合うバージョンを出していない (2.11 まで) ので読み込めず, torchaudio の部品は使えないと出る (macOS では使える). ML-Studio の `override-dependencies` は `ml-modelcontrol` を extra 無しに置き換え, `uv pip` もその設定を読むので, 足すときは ML-Studio の設定を読まない (`--no-config`). `--no-config` は利用者の uv の設定ファイル (`uv.toml` の `index-url` や `native-tls` など) も読まないので, それらが必要な場合は環境変数 (`UV_INDEX_URL`, `UV_NATIVE_TLS` など) で渡す (環境変数は効くため). 足したライブラリは `uv run` (足りないものだけを入れる) では残り, `uv sync` (lock に無いものを消す) で消えて既定に戻る. lock を上げた後は足したライブラリが前のバージョンのまま残るので, `make setup EXTRAS="..."` で入れ直す. CI は既定の環境のまま確認する. ML-Studio のテストは部品の一覧の使える部品が環境で読み込めるライブラリと合うことを確かめる (extra を足した環境でも同じテストで確かめられる)
 - 画面は 1 つの pnpm workspace (`frontend/pnpm-workspace.yaml`) に各アプリの画面のパッケージを加え, 共通の依存 (react, react-router, TanStack Query など) を 1 つのバージョンに解く. react と react-dom は vite の `dedupe` でも 1 つにする (2 つ読むとフックが動かないため). 開発用のサーバーが submodule の画面のソースを配れるよう, vite の `server.fs.allow` に各アプリの画面のディレクトリを加える
 - 画面のビルドは ML-Studio の入口 (上部のバーと段階の並び) と段階ごとのチャンクに分け, 段階のルートの部品は `React.lazy` と動的な `import()` で, その段階を開いたときに読む (図の部品やキャンバスの部品で段階の部品の全体が 2.7 MB 近くあり, 1 つにまとめると段階を足すたびに最初の読み込みが重くなり, 段階を足すと大きさの閾値も超えるため). 段階の間で共通の依存 (react-router, TanStack Query など) は Vite が別のチャンクに分けて使い回す. 大きさの警告の閾値は 2500 kB のままにし, 上げない. 段階を足すときも同じ形で分ける
+
+### ML-Studio のバージョン
+
+ML-Studio のバージョンは, git のタグ `v<major>.<minor>.<patch>` (例 `v0.1.0`) で決める. タグは, 使う人のテストの前の取り込みを済ませた `main` のコミットに人が打つ. 打ったタグは動かさない (使う人の手元がどのコミットかを, タグで追えるようにするため).
+
+- 動いているバージョンを読む所は `ml_studio.version` の 1 か所にする. ML-Studio の checkout で `git describe --tags --match "v[0-9]*" --long --dirty --always --abbrev=7` を動かし, タグ (`tag`), タグの後のコミットの数 (`ahead`), 今のコミット (`commit`. 7 桁), 手元の変更があるか (`dirty`) を読む. 起動したときに 1 度だけ読む (起動した後に checkout が替わっても, 動いているコードのバージョンを出すため)
+- 画面, 端末, スマホ用の API の `GET /info` には, ここから作る同じ文 (`label`) を出す. 文は次のとおり
+    - タグのコミットそのもの: `v0.1.0`
+    - タグの後のコミット: `v0.1.0 の後の 3 コミット (1a2b3c4)` (`main` を直に動かしているときなど)
+    - タグが無い: `タグの無いコミット (1a2b3c4)`
+    - 追跡しているファイルか submodule にコミットしていない変更がある: 括弧の中に「手元の変更あり」を足す (`v0.1.0 (手元の変更あり)`)
+    - git が無いか, checkout でない: `不明 (git でバージョンを読めません)`
+- `backend/pyproject.toml` の `version` は, パッケージを作るのに要る値で, バージョンの表示には使わない (タグと 2 か所に書くと, ずれても気付けないため)
+- 1 つのタグは, ML-Studio が submodule で持つ 5 つのアプリと, その中のライブラリのコミットも決める. ライブラリのコミットは下の「共通のライブラリのバージョン」の表と同じ. ML-Studio の外でライブラリを入れる所 (学習の環境など) が, 動いている ML-Studio と同じライブラリを使うときは, `ml_studio.version` に足した関数から, このコミットを読む (表と submodule の他に, バージョンを書く所を増やさないため)
 
 ### 共通のライブラリのバージョン
 
@@ -1037,7 +1052,7 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | エンドポイント | 画面 | 内容 |
 | --- | --- | --- |
 | `POST /pair` | ML-Studio とつなぐ | 接続コードとスマホの名前 `name` (省いてよい) を送り, そのスマホだけのトークン `token` を受け取る. トークン無しで呼べる唯一のエンドポイント (下の「起動と QR コード」) |
-| `GET /info` | ML-Studio とつなぐ | ML-Studio の名前 `name` と版 `version`, この API の版 (`api_version`. 今は `1`), ML-Studio が持つ API の版の並び (`versions`), Mac の名前 `machine`, ML-Studio の今の時刻 `now` (マイクロ秒まで. `GET /events` の最初の `since` に使う. 秒に切り捨てると, 同じ秒の中で `since` より前に終わったジョブまで, `GET /events` が次の回で新しく終わったものとして返してしまう). つないだかを確かめるのに使う |
+| `GET /info` | ML-Studio とつなぐ | ML-Studio の名前 `name` とバージョン `version` (画面と端末に出す文と同じ. 8 の節の「ML-Studio のバージョン」), この API の版 (`api_version`. 今は `1`), ML-Studio が持つ API の版の並び (`versions`), Mac の名前 `machine`, ML-Studio の今の時刻 `now` (マイクロ秒まで. `GET /events` の最初の `since` に使う. 秒に切り捨てると, 同じ秒の中で `since` より前に終わったジョブまで, `GET /events` が次の回で新しく終わったものとして返してしまう). つないだかを確かめるのに使う |
 | `GET /names` | 名前を受け取る | ML-Mobile が画面に出す名前の表. 中身は下の「名前の表のキー」. 名前を持つ所は 5 の節の「名前の置き場所」. ML-Mobile は名前を書き写さずにここから受け取る. 表のキーは v1 の中で足してよい. ML-Mobile は, このエンドポイントが無い ML-Studio に接続したときと, 表に無いキーのときは, キーをそのまま出す |
 | `GET /problems` | 問題の一覧と進み | 問題ごとの識別子, 名前, 段階ごとの進み (5 つの段階の `GET /api/<段階の鍵>/progress?problem=` の状態. 読めない段階は `null`) |
 | `GET /problems/{problem}/training` | 学習の進み具合 | 問題のジョブ (`JobInfo` の `problem_id` が問題の識別子のもの) の並び (新しい順). ジョブごとに識別子, 状態 (下の「ジョブの状態」), 起動と終わりの時刻, エポックの進み (今と全体), 経過の秒, 残りの秒の目安 (出せなければ `null`), 警告 `warning` (下の「学習の警告」) |
@@ -1575,6 +1590,7 @@ ML-Studio の画面を, 問題を中心に組む. 開くとホーム (問題の�
     - このアプリでできることと, 初めてならチュートリアルから始めることを書いた 2 文
     - 2 つの始め方を, 横に並べた 2 枚のカードに分ける. 1 枚目は「傘の課題で流れを覚える」で, 気象庁のデータで傘の課題を最後まで解くことを 1 行で書き, 「チュートリアルで始める」のボタンを置く. 2 枚目は「自分の課題で始める」で, 解きたい問題に名前を付けて問題の設定から始めることを 1 行で書き, 「新しい問題を作る」のボタンを置く (違いをボタンの色でなく文で分かるようにするため)
     - 「チュートリアルで始める」は塗りのボタン (`primary`), 「新しい問題を作る」は枠のボタン (`secondary`) にする (初めての人に勧めるのはチュートリアルで, 塗りの緑は 1 つの画面に 1 つだけのため). チュートリアルの欄が見えている間は, 「チュートリアルで始める」も枠のボタンにする (欄の中の緑のボタン (「問題の設定を開く」か「次の章」. 下の「チュートリアルの欄」) が次に押すもので, 緑が 2 つ並ぶと, どちらを押すかが分からなくなるため). 欄を閉じるかたたむと, 塗りのボタンに戻す. 幅が狭いとき (640px 未満) は 2 枚のカードを縦に並べる
+- 一覧か入口の下に, 動いている ML-Studio のバージョン (「ML-Studio のバージョン: v0.1.0」. 文は 4 の節の `GET /api/studio/version` の `label`) を小さく出す. 読めなければ何も出さない (更新した後に, どのバージョンで動いているかを画面で確かめられるようにするため. ホームはどの画面からも上部のバーの名前で戻れる)
 - 問題があるときも, 一覧の上の右にチュートリアルへの小さなリンクを残す (2 回目からは一覧を先に見せ, 入口も残すため)
 - アプリを開いたときは, 前に開いていた問題があっても毎回ホームを出す (いつも同じ所から始まるので迷わず, 問題ごとに次にすることを見比べられるため. 前の問題のページをそのまま開く形は, 開くたびに出る画面が変わるので採らない). `/` は `localStorage` の `studio-project` があっても段階の画面へ移さない
     - `studio-project` は, `project` の無い `/<段階の鍵>` と `/overview` (古いブックマークなど) を直に開いたときにだけ使う (古いブックマークを開けるようにするため. 3 の節の「開いたとき」の規則と 6 の節)

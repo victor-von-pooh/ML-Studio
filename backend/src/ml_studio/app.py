@@ -34,6 +34,7 @@ from ml_studio.mobile import (
     is_mobile_path,
 )
 from ml_studio.studio import STUDIO_PREFIX, create_studio_api
+from ml_studio.version import studio_version
 
 # ML-Studio の記録
 LOGGER = logging.getLogger(__name__)
@@ -124,9 +125,8 @@ INFER_PREFIX = "/api/infer"
 # 合わない API の経路で 404 を返すメソッド
 API_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
-# 仕様の名前とバージョン
+# 仕様の名前
 TITLE = "ML-Studio"
-VERSION = "0.1.0"
 
 
 def is_api_path(path: str) -> bool:
@@ -667,7 +667,7 @@ def create_app(
     # ML-Studio の FastAPI アプリ (仕様の画面は閉じる)
     app = FastAPI(
         title=TITLE,
-        version=VERSION,
+        version=studio_version().label,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -736,7 +736,10 @@ def create_app(
         app.mount(
             MOBILE_PREFIX,
             create_mobile_api(
-                TITLE, VERSION, stage_apis, pairing=app.state.pairing
+                TITLE,
+                studio_version().label,
+                stage_apis,
+                pairing=app.state.pairing,
             ),
         )
 
