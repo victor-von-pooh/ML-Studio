@@ -180,6 +180,46 @@ class CheckPartsTest(unittest.TestCase):
             "正と違います (2 行)",
         ])
 
+    def unexpected(self) -> tuple[list[str], str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            differences = check_parts.report_unexpected(self.root)
+        return differences, out.getvalue()
+
+    def test_canon_unexpected_shape(self) -> None:
+        # 正の固定の文は理由と, 受けずに上がってきた例外の文の 2 つ. 後者は
+        # 「処理に失敗しました。」に理由を続けた文
+        messages = json.loads(
+            (ROOT / "parts" / check_parts.UNEXPECTED_NAME).read_text("utf-8")
+        )
+        self.assertEqual(set(messages), {"reason", "message"})
+        self.assertEqual(
+            messages["message"], "処理に失敗しました。" + messages["reason"]
+        )
+
+    def test_unexpected_copies(self) -> None:
+        # 無いコピーは数えず, 正と違うコピーは差に数える
+        canon = self.canon(check_parts.UNEXPECTED_NAME)
+        self.put(self.root / "ML-Fathom" / check_parts.APP_UNEXPECTED_COPY,
+                 canon)
+        changed = canon.replace("処理に".encode(), "処理を".encode(), 1)
+        self.put(self.root / "ML-Provide" / check_parts.APP_UNEXPECTED_COPY,
+                 changed)
+        differences, out = self.unexpected()
+        self.assertEqual(differences, [
+            "ML-Provide: backend/tests/unexpected_messages.json が"
+            "正と違います (2 行)",
+        ])
+        self.assertIn(
+            "ML-Fathom: backend/tests/unexpected_messages.json は合っています",
+            out,
+        )
+        self.assertIn(
+            "ML-Pathfinder: backend/tests/unexpected_messages.json は"
+            "まだコピーしていません",
+            out,
+        )
+
     def test_real_studio_copies_match(self) -> None:
         # このリポジトリの ML-Studio 自身のコピーが正と同じ
         canon = (ROOT / "parts" / check_parts.STAGE_NAMES_NAME).read_bytes()
