@@ -86,7 +86,7 @@ const SKIP = 'data-e2e-english-skip'
 async function textsOf(page: Page, selector: string): Promise<string[]> {
   const verdictParts = verdictCard(page).or(
     page.getByRole('region', {
-      name: /^(結論|なぜ当てにできないか|なぜ確認できないか|当てにできる理由)$/,
+      name: /^(結論|なぜ当てにできないか|なぜ確認できないか|差がはっきりしない理由|当てにできる理由)$/,
     }),
   )
   await verdictParts.evaluateAll((cards, mark) => {
