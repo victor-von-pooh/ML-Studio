@@ -512,7 +512,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 理由は, 理由の欄か, 結果が失敗のときは結論のカードの中に出る (失敗のときは欄が無い)
   await expect(
     page
-      .getByRole('region', { name: /^(なぜ当てにできないか|なぜ確認できないか|当てにできる理由)$/ })
+      .getByRole('region', {
+        name: /^(なぜ当てにできないか|なぜ確認できないか|差がはっきりしない理由|当てにできる理由)$/,
+      })
       .or(conclusionCard.getByRole('heading', { name: 'この結論は当てにできません', exact: true })),
   ).toBeVisible()
   // 「前提を変えて試す」は ② 調整する欄の中 (openResultDetails で開いてある)
