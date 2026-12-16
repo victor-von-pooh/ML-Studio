@@ -30,7 +30,11 @@ space := $(empty) $(empty)
 DEFAULT_EXTRA := project
 ADDED_EXTRAS = $(strip $(filter-out $(DEFAULT_EXTRA),$(EXTRAS)))
 
-.PHONY: doctor doctor-tools check-port setup extras extras-list dev dev-backend dev-frontend build serve check
+# make update で上げる先のタグ (make update VERSION=v0.1.0 のように渡す.
+# 既定は一番新しいタグ. 同じ名前の環境変数は読まないよう ?= にしない)
+VERSION :=
+
+.PHONY: doctor doctor-tools check-port setup update extras extras-list dev dev-backend dev-frontend build serve check
 
 # 導入と起動に要るツール (uv, Node.js, pnpm, git) とポートの確認. 足りなければ
 # 入れ方を出して止める (scripts/doctor.py. 標準の Python だけで動く)
@@ -54,6 +58,12 @@ setup: doctor-tools
 ifneq ($(strip $(EXTRAS)),)
 	$(MAKE) extras EXTRAS="$(EXTRAS)"
 endif
+
+# ML-Studio を新しいタグのバージョンに更新する (scripts/update.py. 手元に
+# コミットしていない変更があれば何も変えずに止まる. タグに切り替えた後, その
+# バージョンの make setup で依存と前に足した extra を入れ直す)
+update:
+	@python3 scripts/update.py$(if $(strip $(VERSION)), --version '$(strip $(VERSION))')
 
 # ML-Studio の環境に ML-CreateArchitecture の extra (ML-ModelControl の同じ名前の
 # extra) を足す. 名前が ML-CreateArchitecture と ML-ModelControl の両方の
