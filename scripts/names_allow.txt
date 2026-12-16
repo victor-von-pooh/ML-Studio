@@ -1,0 +1,64 @@
+# scripts/check_names.py が写しとして出さない組
+#
+# 1 行に「ファイル: 値: 理由」で書く. ファイルは ML-Studio のルートからの
+# パス. 書いてよいのは次の 3 つだけ.
+# - 依存の向きで import できない写し: 持ち主と同じことをテストで確かめて
+#   いるもの (docs/DESIGN.md の 5 の節の「名前の置き場所」)
+# - 画面に出ない文: API の項目の説明 (OpenAPI の description) など, 画面に
+#   出さない文の中の語
+# - 偶然の一致: 同じ文字列だが, 持ち主の表のキーとは別の物を指す
+
+# 依存の向きで import できない写し
+ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: 異常の検知: ML-EDA は ML-Quest に依存できない. ML-Quest の test_names が同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: 効果を見積もる (uplift): ML-EDA は ML-Quest に依存できない. ML-Quest の test_names が同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: 価格の最適化: ML-EDA は ML-Quest に依存できない. ML-Quest の test_names が同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: 需要の予測と発注: ML-EDA は ML-Quest に依存できない. ML-Quest の test_names が同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習に使う列の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のユーザーの数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のアイテムの数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 観測の要素の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 行動の数か次元の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 止める: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 元の制御に戻す: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 決めた行動にする: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 無作為: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 時刻の順: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: グループごと: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: グループと時刻の組: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: グループの層化: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 分けない: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/grouping.py: 種を変えて作り直す: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が GROUP_STABILITY_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/grouping.py: 標本を変えて作り直す: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が GROUP_STABILITY_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/check.py: 何期先: ML-Quest の中心は ML-EDA に依存できない. test_names が PARAM_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/data.py: 日時の列: ML-Quest の中心は ML-EDA に依存できない. test_names が OPTION_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/demand.py: 品切れの損: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が DECISION_FIELD_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/demand.py: 売れ残りの損: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が DECISION_FIELD_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/uplift.py: 確率の差: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が EFFECT_UNIT_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/uplift.py: 値の差: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が EFFECT_UNIT_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/anomaly.py: 回せる件数の上限: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が DECISION_FIELD_NAMES と同じことを確かめる
+
+# 画面に出ない文
+ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
+ML-Fathom/backend/src/ml_fathom/groups.py: グループの数: API の項目の説明で, 画面に出す名前ではない
+ML-Fathom/backend/src/ml_fathom/problems.py: グループの数: API の項目の説明で, 画面に出す名前ではない
+
+# 偶然の一致
+ML-CreateArchitecture/frontend/src/features/editor/ProjectDialogs.tsx: 未着手: チェックリストの項目の印で, 段階の状態の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/check.py: 時刻の列: ランキングの時刻の列の呼び方で, 分割の手順の引数ではない
+ML-Fathom/frontend/src/features/datasets/PairExportPage.tsx: 画像のフォルダ: 書き出す画像の置き場所の欄で, 読み込みの名前ではない
+ML-Fathom/frontend/src/features/source/SamplesTab.tsx: 標本化の周波数: 音声の中身の集計の見出しで, 手順の引数ではない
+ML-Fathom/frontend/src/features/source/SamplesTab.tsx: チャンネルの数: 音声の中身の集計の見出しで, 手順の引数ではない
+ML-Fathom/frontend/src/features/source/SourcePage.tsx: 時系列: タブの題で, データの種類の名前ではない
+ML-Fathom/frontend/src/features/source/SourcePage.tsx: グループ分け: タブの題で, タスクの名前ではない
+ML-Fathom/frontend/src/lib/decisions.ts: 削除する: 列を消すボタンの文で, 正解の欠けた行の扱いの名前ではない
+ML-Provide/ML-Inference/src/ml_inference/bundle.py: 分からない: ライセンスが分からないときの文で, 正解の出どころの名前ではない
+ML-Provide/frontend/src/features/reading/ReadingPanel.tsx: 分からない: 文字コードを決めていないときの選択肢で, 正解の出どころの名前ではない
+ML-Provide/frontend/src/lib/headings.ts: チャンネルの数: 画像のチャンネルの数の列の見出しで, 音声の手順の引数ではない
+ML-Provide/frontend/src/features/results/DemandCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
+ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
+
+# 受け取る形に直す途中の写し (TODO.md の項目で消す)
+ML-Provide/ML-Inference/src/ml_inference/grouping.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
+ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
+ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
