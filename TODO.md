@@ -228,6 +228,14 @@
 
 ## 優先度 低
 
+### 比べる相手の既定の名前を持ち主から受け取る
+- 何を: 比べる相手の名前が無いときに文に入れる「比べる相手」を, ML-Provide の backend/src/ml_provide/briefs.py は ML-Quest の `EVALUATION_COLUMN_NAMES["trivial_name"]` から受け取る. ML-Inference の grouping.py と search.py は ML-Quest に依存できないので, コピーを置き, ML-Provide のテストで持ち主と同じかを確かめる. その後に scripts/names_allow.txt の「受け取る形に直す途中の写し」の 3 行を消す
+- なぜ: 名前は持ち主の 1 か所だけに置くと決めている. 今は同じ語なので画面は食い違わないが, 持ち主が名前を変えたときに推論の段階の文だけが古い名前のまま残る
+    - 選ばなかった打ち手: 偶然の一致として許可に残す (指す物が同じなので, 偶然の一致ではない)
+    - 優先度: 時は節目に要らない. 大きさは今は食い違いが無く小さい. 波及は少し (ML-Provide と ML-Inference). 確かさはコードから言える. 大きさで低にした
+- 終わりの条件: scripts/names_allow.txt に「受け取る形に直す途中の写し」の行が無く, `scripts/check_names.py` が 0 で終わる
+- つながり: ML-Studio の Issue #271. 直すリポジトリは ML-Provide, ML-Inference, ML-Studio
+
 ### 場所をたたんで出す部品を共通の部品に上げる
 - 何を: パスをたたんだ「場所」の中に出す部品 `PlaceDetails` を, ML-Pathfinder と ML-Fathom がそれぞれの `components/PlaceDetails.tsx` に持っている. 2 つは説明のコメントと文字の色 (ML-Fathom だけ `text-ink-2`) が違う. 1 つの形に決めて `parts/common.tsx` に足し, 5 つのアプリに写す
 - なぜ: 同じ役の部品が 2 つの形で育つと, 段階によって「場所」の見え方が変わるため. 他の段階 (推論パッケージの場所など) でも使える部品のため
