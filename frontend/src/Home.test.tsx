@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 
 import { HomePage, type HomeActions } from './Home'
+import { resetStudioVersion } from './lib/version'
 
 // ホーム (docs/DESIGN.md 12 の節の「ホーム」) の始め方と, ボタンの強さを確かめる.
 // 押した後の移り先は Shell.test.tsx が確かめる
@@ -41,6 +42,36 @@ function renderHome(items: ReturnType<typeof item>[], tutorialOpen?: boolean) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  resetStudioVersion()
+})
+
+describe('ホームのバージョン', () => {
+  it('動いている ML-Studio のバージョンを, 端末と同じ文で一覧の下に出す', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) =>
+        input === '/api/studio/version'
+          ? new Response(JSON.stringify({ label: 'v0.1.0 の後の 3 コミット (1a2b3c4)' }), {
+              status: 200,
+            })
+          : new Response(JSON.stringify({ items: [item('111111111111', '需要')] }), {
+              status: 200,
+            }),
+      ),
+    )
+    render(
+      <HomePage onOpenProblem={vi.fn()} onOpenProblemStage={vi.fn()} onOpenTutorial={vi.fn()} />,
+    )
+    expect(await screen.findByRole('contentinfo')).toHaveTextContent(
+      'ML-Studio のバージョン: v0.1.0 の後の 3 コミット (1a2b3c4)',
+    )
+  })
+
+  it('バージョンを読めなければ, 何も出さない', async () => {
+    renderHome([])
+    await screen.findByRole('heading', { level: 1, name: 'ML-Studio へようこそ' })
+    expect(screen.queryByRole('contentinfo')).toBeNull()
+  })
 })
 
 describe('ホームの始め方', () => {

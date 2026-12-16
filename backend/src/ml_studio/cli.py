@@ -20,6 +20,7 @@ from ml_studio.mobile import (
     get_mobile_token,
     is_e2e_loopback,
 )
+from ml_studio.version import studio_version
 
 # 全てのアドレスで待ち受けるホスト
 ANY_HOSTS = ("0.0.0.0", "::")
@@ -39,6 +40,12 @@ def parse_args() -> argparse.Namespace:
         コマンドライン引数
     """
     parser = argparse.ArgumentParser(prog="ml-studio")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"ML-Studio {studio_version().label}",
+        help="動いている ML-Studio のバージョンを出して終わる",
+    )
     parser.add_argument("--host", default="127.0.0.1", help="待ち受けるホスト")
     parser.add_argument("--port", type=int, default=8760, help="ポート番号")
     parser.add_argument(
@@ -307,6 +314,7 @@ def main() -> None:
         # URL の中の IPv6 のアドレスの角括弧での囲み
         shown = f"[{shown}]"
     url = f"http://{shown}:{args.port}/api/auth?token={app.state.token}"
+    print(f"ML-Studio のバージョン: {studio_version().label}", flush=True)
     print(f"ML-Studio を開く: {url}", flush=True)
     if args.mobile:
         # ML-Mobile とつなぐ QR コードと同じ中身の文か, 名前が無い知らせ

@@ -31,6 +31,7 @@ from ml_studio.stages import (
     run_api_path,
     text,
 )
+from ml_studio.version import studio_version
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
 STUDIO_PREFIX = "/api/studio"
@@ -415,6 +416,34 @@ def create_studio_api(
             表の名前ごとの, キーから名前への表 (names.screen_names)
         """
         body = screen_names()
+
+        return body
+
+    @api.get("/version")
+    def version() -> dict[str, Any]:
+        """
+        動いている ML-Studio のバージョンを返す関数
+
+        画面は文を自分で組み立てず, 端末と同じ label をそのまま出す
+        (docs/DESIGN.md の 8 の節の「ML-Studio のバージョン」)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            label (画面と端末に出す文), tag, ahead, commit, dirty
+        """
+        found = studio_version()
+        body = {
+            "label": found.label,
+            "tag": found.tag,
+            "ahead": found.ahead,
+            "commit": found.commit,
+            "dirty": found.dirty,
+        }
 
         return body
 

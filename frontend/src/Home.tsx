@@ -6,6 +6,7 @@ import { Emil } from './Emil'
 import { plainClick } from './lib/click'
 import { NO_STEP, homeStepOf, staleCount, useHomeList } from './lib/home'
 import { formatTime, partNameOf, type Overview } from './lib/overview'
+import { useStudioVersion } from './lib/version'
 import { overviewUrl, stageUrl } from './stages'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -298,6 +299,7 @@ export function HomePage({
   ...actions
 }: HomeActions & { tutorialOpen?: boolean }) {
   const [load, reload] = useHomeList()
+  const version = useStudioVersion()
   // 次にすることを選べない行のうち, 一番上の行 (エミルを置く行)
   const firstStuck =
     load.status === 'ready'
@@ -348,6 +350,12 @@ export function HomePage({
           </>
         )}
       </main>
+      {/* 動いている ML-Studio のバージョン (端末に出す文と同じ. 更新した後にどのバージョンで動いているかを確かめるため) */}
+      {version !== null && (
+        <footer className="mx-auto max-w-[1040px] px-6 pb-6 text-center text-xs text-ink-2">
+          ML-Studio のバージョン: {version}
+        </footer>
+      )}
     </div>
   )
 }

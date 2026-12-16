@@ -36,6 +36,7 @@ from ml_studio.studio import (
     MISSING_PROBLEM,
     create_studio_api,
 )
+from ml_studio.version import studio_version
 
 # 読めない問題の識別子 (make_state の 2 つ目の問題)
 BROKEN = "ffffffffffff"
@@ -692,6 +693,12 @@ def test_shell_reads_real_stages(
     names = client.get("/api/studio/names", headers=shell)
     assert names.status_code == 200
     assert names.json() == screen_names()
+
+    # 動いているバージョンも画面のトークンだけで読め, 端末と同じ文を返す
+    assert client.get("/api/studio/version").status_code == 401
+    version = client.get("/api/studio/version", headers=shell)
+    assert version.status_code == 200
+    assert version.json()["label"] == studio_version().label
 
     response = client.get("/api/studio/problems", headers=shell)
     assert response.status_code == 200
