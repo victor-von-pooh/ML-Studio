@@ -32,6 +32,7 @@
 - 環境のジョブが成功してから学習のジョブの記録を書くまでの数秒, バーの次にすることが「学習を開始」に戻る [文書やコードから言える] ML-Dashboard
 - データの分析のまとめる問題, 記録した軌跡, ランキングの反応の表の画面は, DESIGN の決まりの 3 つの欄 (決める, 調整する, 詳しく見る) に分かれていない [文書やコードから言える] ML-Fathom
 - timm や Hugging Face の部品は, `make extras` で足すまで一覧に薄く出て置けない [文書やコードから言える] ML-Studio
+- 学習の環境は ML-ModelControl を extra 無しで入れるので, timm や Hugging Face の部品を使ったモデルは, 学習の環境で読み込めない [文書やコードから言える] ML-Dashboard
 - 申請制の重みは, 使う人が Hugging Face で申請して `HF_TOKEN` を設定するまで使えない [文書やコードから言える] ML-ModelControl
 - 学習・評価の画面の量の予測のずれ (「平均 2.514 ずれる」) に, 列の単位が付かない [文書やコードから言える] ML-Dashboard
 - モデルの作成・選定の画面では, 既製の重みの多くが「商用で使えるか分からない」と出る (torchvision と MONAI の重み, ライセンスの表に無い GPL, openrail, llama, cc-by-sa など) [文書やコードから言える] ML-ModelControl
