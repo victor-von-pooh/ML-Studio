@@ -63,7 +63,7 @@ endif
 # コミットしていない変更があれば何も変えずに止まる. タグに切り替えた後, その
 # バージョンの make setup で依存と前に足した extra を入れ直す)
 update:
-	@python3 scripts/update.py$(if $(strip $(VERSION)), --version $(strip $(VERSION)))
+	@python3 scripts/update.py$(if $(strip $(VERSION)), --version '$(strip $(VERSION))')
 
 # ML-Studio の環境に ML-CreateArchitecture の extra (ML-ModelControl の同じ名前の
 # extra) を足す. 名前が ML-CreateArchitecture と ML-ModelControl の両方の
