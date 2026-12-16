@@ -15,7 +15,7 @@ import {
   VerdictBadge,
   type MenuAction,
 } from './common'
-import { formatDateTime, shortPath } from './common-utils'
+import { FETCH_FAILED_TEXT, errorText, fetchApi, formatDateTime, shortPath } from './common-utils'
 
 // テストの中で差し替える navigator.clipboard と document.execCommand の元の形
 let clipboardBefore: PropertyDescriptor | undefined
@@ -577,4 +577,40 @@ test('formatDateTime は時差付きの値と秒の小数が 6 桁の値を手�
   expect(formatDateTime('2026-12-12T01:19:45+09:00')).toBe(formatDateTime(moment))
   expect(formatDateTime('2026-12-12T01:19:45.123456+09:00')).toBe(formatDateTime(moment))
   expect(formatDateTime('2026-12-12T01:19:45.123456')).toBe('2026-12-12 01:19')
+})
+
+test('errorText は本文から文を作れない 500 以上の応答を日本語の文にする', () => {
+  expect(errorText(500, 'Internal Server Error', undefined)).toBe(
+    'サーバーから読めない応答が返りました (ステータスコード 500)。' +
+      'サーバーを起動した端末に出ているログを確認してください。',
+  )
+  expect(errorText(502, 'Bad Gateway', { other: 1 })).toContain('ステータスコード 502')
+  // detail があればその文, 500 未満は前と同じく状態の番号と文
+  expect(errorText(500, 'Internal Server Error', { detail: '処理に失敗しました。' })).toBe(
+    '処理に失敗しました。',
+  )
+  expect(errorText(418, "I'm a teapot", undefined)).toBe("418 I'm a teapot")
+})
+
+test('fetchApi はサーバーに接続できないとき日本語の文の Error を投げる', async () => {
+  const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    await expect(fetchApi('/api/info')).rejects.toThrow(FETCH_FAILED_TEXT)
+    // 取りやめはそのまま
+    const abort = new DOMException('aborted', 'AbortError')
+    fetchMock.mockRejectedValueOnce(abort)
+    await expect(fetchApi('/api/info')).rejects.toBe(abort)
+    // 応答があればそのまま返す
+    const response = new Response('{}', { status: 200 })
+    fetchMock.mockResolvedValueOnce(response)
+    await expect(fetchApi('/api/info', { method: 'GET' })).resolves.toBe(response)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/info', { method: 'GET' })
+    // 設定が無ければ fetch にも渡さない (fetch を直に呼んだときと同じ形)
+    fetchMock.mockResolvedValueOnce(response)
+    await fetchApi('/api/info')
+    expect(fetchMock.mock.lastCall).toEqual(['/api/info'])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

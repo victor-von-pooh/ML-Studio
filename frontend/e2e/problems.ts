@@ -107,15 +107,23 @@ export const RED_VERDICT = '比べる相手を明らかに下回りました'
 /** 今のやり方と比べなかった実験の赤の見出し (常に同じ値を返すモデルとだけ比べたとき) */
 export const UNTESTED_RED_VERDICT = '常に同じ値を返すモデルを明らかに下回りました'
 
-/** 赤の見出しのどちらか (比べた相手の有無に頼らずに赤を見る) */
+/** 損の差で判定し, 今のやり方と比べなかった実験の赤の見出し (いつも同じ行動をとる場合とだけ比べたとき) */
+export const DECISION_UNTESTED_RED_VERDICT = 'いつも同じ行動をとる場合を明らかに下回りました'
+
+/** 赤の見出しのどれか (比べた相手の有無と判定の仕方に頼らずに赤を見る) */
 export const RED_VERDICT_NAME = new RegExp(
-  `^(${escapeRegExp(RED_VERDICT)}|${escapeRegExp(UNTESTED_RED_VERDICT)})$`,
+  `^(${[RED_VERDICT, UNTESTED_RED_VERDICT, DECISION_UNTESTED_RED_VERDICT].map(escapeRegExp).join('|')})$`,
 )
 
 /** 判定が灰 (判定に使う数が無い) のときの見出し */
 export const UNKNOWN_VERDICT = '判定できません'
 
-/** 判定のカードの見出し (赤, 黄, 緑, 灰と, 今のやり方と比べなかった実験の赤, 黄, 緑. ML-Quest の TITLES と UNTESTED_TITLES と同じ文) */
+/**
+ * 判定のカードの見出し. ML-Quest の次の 3 つの表と同じ文.
+ * - TITLES: 赤, 黄, 緑, 灰
+ * - UNTESTED_TITLES: 今のやり方と比べなかった実験の赤, 黄, 緑
+ * - DECISION_UNTESTED_TITLES: 損の差で判定し, 今のやり方と比べなかった実験の赤, 黄, 緑
+ */
 export const VERDICT_TITLES = [
   RED_VERDICT,
   '比べる相手と差があるとは言えません',
@@ -124,6 +132,9 @@ export const VERDICT_TITLES = [
   UNTESTED_RED_VERDICT,
   '常に同じ値を返すモデルと差があるとは言えません',
   '常に同じ値を返すモデルを上回りました',
+  DECISION_UNTESTED_RED_VERDICT,
+  'いつも同じ行動をとる場合と差があるとは言えません',
+  'いつも同じ行動をとる場合を上回りました',
 ]
 
 /** 判定のカードの region を, 見出しのどれかの名前で選ぶ */

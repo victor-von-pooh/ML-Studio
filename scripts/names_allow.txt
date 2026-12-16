@@ -59,6 +59,7 @@ ML-Provide/frontend/src/features/results/DemandCards.tsx: 決めない: 意思�
 ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
 
 # 受け取る形に直す途中の写し (TODO.md の項目で消す)
+ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). TODO.md の「問題の言葉の短い名前を ML-Quest が持ち, ML-Provide が受け取る」で消す
 ML-Provide/ML-Inference/src/ml_inference/grouping.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
 ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
 ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
