@@ -28,7 +28,8 @@ jobs_for() {
     # 文書
     docs/* | LICENSE) return ;;
     backend/*) echo backend e2e journey; return ;;
-    frontend/*) echo frontend e2e journey; return ;;
+    # frontend も check_names.py (backend のジョブ) が走査する
+    frontend/*) echo backend frontend e2e journey; return ;;
   esac
   # 上の階の md (README.md, TODO.md, CLAUDE.md など) は文書
   if [[ $1 != */* && $1 == *.md ]]; then

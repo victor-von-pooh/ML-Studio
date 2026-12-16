@@ -101,5 +101,5 @@ serve: check-port build
 
 # lint, 整形のチェック, 型検査, テスト
 check:
-	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src tests && uv run pytest -q
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src tests && uv run pytest -q && uv run python ../scripts/check_names.py
 	cd frontend && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test
