@@ -89,19 +89,6 @@
 - 終わりの条件: 各アプリの境目から, 想定外の例外の英語の文が画面に出ない. 上に挙げた失敗が, 起きる前の確認で理由と直し方を添えて止まる
 - つながり: 元の事実は「困ること × 持ち込む × ML-Quest」(数の並び), 「困ること × 進める」(ML-Fathom, ML-Quest, ML-CreateArchitecture, ML-Studio, ML-Found), 「困ること × 使い続ける × ML-Mobile」(スマホの文), 「まだ無い嬉しいこと × 進める × ML-EDA」(時刻の順の分割). 直すリポジトリは 5 つのアプリと, ML-Quest, ML-Found, ML-EDA, ML-Mobile. ML-EDA の条件待ち「異常検知の表を時刻の順に分割する」
 
-### リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる
-- 何を: docs/DESIGN.md の「名前の置き場所」の決まりに合わない名前の写しが, 次の組で残っている. 名前を値の持ち主の 1 か所に置き, 他のリポジトリと画面は受け取って出すようにする. 持ち主がまだ決まっていない名前は, 先に DESIGN の表に持ち主を足す
-    1. 呼び方が食い違っているもの
-        - 推論パッケージの種類 (ML-Mobile の strings.xml にあり, uplift が「効果の見積もり」になっている). ML-Studio のスマホ用の API が名前を返す形にする
-        - ジョブの状態 (ML-Studio と ML-Mobile. finishing が「終了処理中」と「後の処理中」で食い違う)
-    2. 今は同じ名前の写し
-        - 段階の名前 (5 つのアプリ, ML-Studio, ML-Mobile)
-        - 段階の状態 (ML-Studio と ML-Mobile)
-        - 判定の見出し (ML-Mobile. `reason` が無いときの既定の見出しを持っている. ML-Studio のスマホ用の API は `level` があれば必ず `reason` を返すので, 写しを消せる)
-- なぜ: 使う人は段階をまたいで同じものを同じ名前で読む. 写しが残っていると, 名前を変えるときに直し忘れた所が 1 か所でもあれば, 段階ごとに呼び方が食い違うため
-- 終わりの条件: 上の組が持ち主の 1 か所だけにあり, DESIGN の「名前の置き場所」の表に全ての持ち主が載っている
-- つながり: ML-Studio の Issue #271
-
 ### モデルの作成・選定のキャンバスを合わせる確認を時間で区切る
 - 何を: ML-CreateArchitecture の `checkEachFrame` (frontend/src/lib/viewport.ts) は, ノードの大きさを測り終えるまで描画ごとに確認し, 60 回を超えたら今の大きさで合わせる. 回数でなく時間 (例えば 2 秒) で区切る. 上限で合わせた後に測り終えたら, ユーザーが表示を動かしていなければ一度だけ合わせ直す
 - なぜ: PC の負荷が高いと 60 回のうちに測り終わらず, 例を開いたときに図が小さく出たり, 入力の側が枠の外に出たりするおそれがある.
@@ -215,7 +202,7 @@
     - 選ばなかった打ち手: ML-Mobile の結合のテストを ML-Studio の CI から呼ぶ (Android のエミュレータが要って重い. 形を 1 か所に決めれば, Android の道具が無くても守れる)
     - 優先度: 時は節目に要らない. 大きさは手間が増える. 波及は少し. 確かさは文書やコードから言える. 大きさで中にした
 - 終わりの条件: ML-Studio の側でスマホ用の API の形を変えると, ML-Studio の CI が落ちる. ML-Mobile の側で読む形を変えると, ML-Mobile のテストが落ちる
-- つながり: 元の事実は「システムとして考えること × 使い続ける × ML-Studio」(結合のテストを流さない). 直すリポジトリは ML-Studio, ML-Mobile. 上の「リポジトリをまたいだ名前の写しを持ち主の 1 か所にまとめる」
+- つながり: 元の事実は「システムとして考えること × 使い続ける × ML-Studio」(結合のテストを流さない). 直すリポジトリは ML-Studio, ML-Mobile
 
 ### Python の版を固定し, 確かめた環境を README に書く
 - 何を: `backend/.python-version` で Python を 3.13 に固定し, uv に入れさせる. 学習のプロジェクトの環境も同じ版にそろうかを確かめる. README の「必要なもの」に表を 1 つ置き, 「CI で確かめた (ubuntu, Python 3.13, Chromium)」「作る人が手元で使っている (macOS)」「確かめていない」の 3 つに分けて書く. `make doctor` を広げ, OS, ディスクの空き, GPU を見る. その後に, ML-Studio の CI で macOS を週 1 回の定時で流す
@@ -240,6 +227,14 @@
 - つながり: 共通の部品 `Fold` (`parts/common.tsx`), R12 の見出し
 
 ## 優先度 低
+
+### 比べる相手の既定の名前を持ち主から受け取る
+- 何を: 比べる相手の名前が無いときに文に入れる「比べる相手」を, ML-Provide の backend/src/ml_provide/briefs.py は ML-Quest の `EVALUATION_COLUMN_NAMES["trivial_name"]` から受け取る. ML-Inference の grouping.py と search.py は ML-Quest に依存できないので, コピーを置き, ML-Provide のテストで持ち主と同じかを確かめる. その後に scripts/names_allow.txt の「受け取る形に直す途中の写し」の 3 行を消す
+- なぜ: 名前は持ち主の 1 か所だけに置くと決めている. 今は同じ語なので画面は食い違わないが, 持ち主が名前を変えたときに推論の段階の文だけが古い名前のまま残る
+    - 選ばなかった打ち手: 偶然の一致として許可に残す (指す物が同じなので, 偶然の一致ではない)
+    - 優先度: 時は節目に要らない. 大きさは今は食い違いが無く小さい. 波及は少し (ML-Provide と ML-Inference). 確かさはコードから言える. 大きさで低にした
+- 終わりの条件: scripts/names_allow.txt に「受け取る形に直す途中の写し」の行が無く, `scripts/check_names.py` が 0 で終わる
+- つながり: ML-Studio の Issue #271. 直すリポジトリは ML-Provide, ML-Inference, ML-Studio
 
 ### 場所をたたんで出す部品を共通の部品に上げる
 - 何を: パスをたたんだ「場所」の中に出す部品 `PlaceDetails` を, ML-Pathfinder と ML-Fathom がそれぞれの `components/PlaceDetails.tsx` に持っている. 2 つは説明のコメントと文字の色 (ML-Fathom だけ `text-ink-2`) が違う. 1 つの形に決めて `parts/common.tsx` に足し, 5 つのアプリに写す
