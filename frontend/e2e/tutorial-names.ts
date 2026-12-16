@@ -40,10 +40,12 @@ export function stepNames(
 }
 
 /**
- * 段をつないだ場面の手順の名前 (チュートリアルの 5 章と 6 章). 段が 1 つの問題を通す journey.spec.ts は
- * この場面を通らないので, 段に分けた問題を通す journey-chain.spec.ts が照らす
+ * 段に分けた問題の場面の手順の名前 (チュートリアルの 4 章の 2 段目へ移る所と, 5 章と 6 章の段をつないだ場面).
+ * 段が 1 つの問題を通す journey.spec.ts はこの場面を通らないので, 段に分けた問題を通す journey-chain.spec.ts が
+ * 照らす
  */
 export const PARTED_NAMES: readonly string[] = [
+  'この問題から始める',
   '段をつないで推論する',
   '最終の答え',
   'この名前にする',

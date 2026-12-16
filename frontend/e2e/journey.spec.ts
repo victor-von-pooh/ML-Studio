@@ -50,13 +50,10 @@ async function checkScreen(
 }
 
 /**
- * 4 章から 6 章の手順の名前のうち, この通しが通らない場面の名前と理由. この通しは段が 1 つの問題を
- * 問題から始める. 段をつないだ場面の名前 (PARTED_NAMES) は journey-chain.spec.ts が照らすので, ここでは除く
+ * 4 章から 6 章の手順の名前のうち, どの通しも通らない場面の名前と理由 (今は無い). この通しは段が 1 つの問題を
+ * 問題から始める. 段に分けた問題の場面の名前 (PARTED_NAMES) は journey-chain.spec.ts が照らすので, ここでは除く
  */
-const UNREACHED: Record<string, string> = {
-  この問題から始める:
-    'データの分析の段階を開くと問題から自動で始まるので, バーの「この問題から始める」を押す場面を通らない (段に分けた問題でも, 書き出すダイアログからデータの分析へ移ると自動で始まる)',
-}
+const UNREACHED: Record<string, string> = {}
 
 /**
  * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,
@@ -901,7 +898,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
       ...stepNames(chapterOf(6), (text) => !text.includes('読み方を変える')).filter(
         ({ name }) => name !== '実験の名前',
       ),
-      // 段をつないだ場面の名前は journey-chain.spec.ts で照らす
+      // 段に分けた問題の場面の名前は journey-chain.spec.ts で照らす
     ].filter(({ name }) => !PARTED_NAMES.includes(name)),
     { waiting: WAITING, unreached: UNREACHED },
   )
