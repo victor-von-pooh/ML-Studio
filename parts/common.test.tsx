@@ -108,13 +108,13 @@ test('状態でないラベルは mark={false} で印を出さない', () => {
   expect(screen.getByText('列の名前').querySelector('svg')).toBeNull()
 })
 
-test('良し悪しのバッジは「何の: 語」の短い形で, 判定ごとに色と印が違う', () => {
+test('良し悪しのバッジは渡したラベルを出し, 判定ごとに色と印が違う', () => {
   render(
     <>
-      <VerdictBadge subject="この結果" level="good" />
-      <VerdictBadge subject="学習の評価" level="caution" />
-      <VerdictBadge subject="この結果" level="bad" />
-      <VerdictBadge subject="学習の評価" level="unknown" />
+      <VerdictBadge text="この結果: 良い" level="good" />
+      <VerdictBadge text="学習の評価: 注意" level="caution" />
+      <VerdictBadge text="この結果: 失敗" level="bad" />
+      <VerdictBadge text="学習の評価: 判定できない" level="unknown" />
     </>,
   )
   const good = badgeOf('この結果: 良い')
@@ -135,7 +135,7 @@ test('良いの判定と「済み」は別の形で見せる', () => {
   render(
     <>
       <Badge tone="done">済み</Badge>
-      <VerdictBadge subject="この結果" level="good" />
+      <VerdictBadge text="この結果: 良い" level="good" />
     </>,
   )
   expect(badgeOf('済み').badge.className).not.toBe(badgeOf('この結果: 良い').badge.className)

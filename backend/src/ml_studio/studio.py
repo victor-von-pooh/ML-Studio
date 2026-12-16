@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
-from ml_studio.names import job_state_name
+from ml_studio.names import job_state_name, screen_names
 from ml_studio.stages import (
     STAGE_NAMES,
     STAGE_TIMEOUT,
@@ -130,7 +130,7 @@ def pick_experiment(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     item = {
         "job": job["id"],
         "state": state,
-        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. 画面は写しを持たない)
+        # 状態の名前 (ML-Dashboard の job_state_names. 画面は名前を持たない)
         "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "name": name[:MAX_RUN_NAME_CHARS] if name else None,
@@ -395,6 +395,28 @@ def create_studio_api(
             )
 
         return items
+
+    @api.get("/names")
+    def names() -> dict[str, dict[str, str]]:
+        """
+        画面が出す名前の表を返す関数
+
+        画面は判定のバッジなどの名前を自分で持たず, ここから受け取る
+        (DESIGN の 5 の節の「名前の置き場所」). スマホ用の API の GET /names
+        と同じ表
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        body: dict[str, dict[str, str]]
+            表の名前ごとの, キーから名前への表 (names.screen_names)
+        """
+        body = screen_names()
+
+        return body
 
     @api.get("/problems")
     async def list_problems() -> dict[str, Any]:

@@ -27,7 +27,14 @@ from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message
 
 from ml_studio.chosen import chosen_list, chosen_words
-from ml_studio.names import STAGE_WORDS, job_state_name, kind_name
+from ml_studio.names import (
+    WARNING_NONE,
+    WARNING_NOT_FINITE,
+    WARNING_STALLED,
+    job_state_name,
+    kind_name,
+    screen_names,
+)
 from ml_studio.samples import HOME_ENV
 from ml_studio.stages import (
     MAX_CONCURRENT,
@@ -153,11 +160,6 @@ MAX_RUNNING = 50
 
 # 動いている学習とみなすジョブの状態
 RUNNING_STATES = frozenset({"running", "finishing"})
-
-# 学習の警告の値 (none は警告なし. 判定しなかった場合も none)
-WARNING_NONE = "none"
-WARNING_NOT_FINITE = "loss_not_finite"
-WARNING_STALLED = "loss_stalled"
 
 # 最良のエポックより後に検証を何回重ねたら, 検証の loss が下がらないと
 # みなすか (ML-Found の Early Stopping の patience の既定値に合わせた 10 回)
@@ -923,7 +925,7 @@ def pick_job(job: dict[str, Any]) -> Optional[dict[str, Any]]:
     item = {
         "job": job["id"],
         "state": state,
-        # 状態の名前 (ML-Dashboard の JOB_STATE_NAMES. スマホは写しを持たない)
+        # 状態の名前 (ML-Dashboard の job_state_names. スマホは名前を持たない)
         "state_name": job_state_name(state),
         "started_at": text(job.get("created_at")),
         "finished_at": text(job.get("finished_at")),
@@ -1854,10 +1856,10 @@ def create_mobile_api(
     @api.get("/names")
     def names() -> dict[str, dict[str, str]]:
         """
-        段階の名前と段階の状態の名前を返す関数
+        スマホのアプリが画面に出す名前の表を返す関数
 
         スマホのアプリは名前を自分で持たず, ここから受け取る (DESIGN の
-        5 の節の「名前の置き場所」). 正は parts/stage-names.json
+        5 の節の「名前の置き場所」)
 
         Parameters
         ----------
@@ -1866,12 +1868,9 @@ def create_mobile_api(
         Returns
         ----------
         body: dict[str, dict[str, str]]
-            stages (段階の鍵ごとの名前) と states (状態ごとの名前)
+            表の名前ごとの, キーから名前への表 (names.screen_names)
         """
-        body = {
-            "stages": dict(STAGE_WORDS["stages"]),
-            "states": dict(STAGE_WORDS["states"]),
-        }
+        body = screen_names()
 
         return body
 
