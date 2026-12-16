@@ -19,9 +19,11 @@ import { chapterOf, PARTED_NAMES, ScreenWords, stepNames } from './tutorial-name
 // 学習から段をつないだ推論まで画面で通す. 傘のチュートリアルの 4 章から 6 章の流れを, 小さな表で短くしたもの.
 // journey.spec.ts と同じく, 段階の間で値やファイルを手で写さない. ML-Quest に段に分けた見本の問題が無いので,
 // 問題は問題の設定の段階の API で作って答える (問いに答える画面の操作は ML-Pathfinder の e2e で確かめる).
-// 段をつなぐ画面と, 段をつないだ結果の画面で集めた文字から, チュートリアルの段をつないだ場面の手順の名前
-// (journey.spec.ts が通らない名前) を照らす. 段の受け渡し (次にすることのボタンだけで 2 段目へ進む) は
-// journey-parts.spec.ts が確かめるので, ここでは段の書き出しにバーのボタンを使うだけにする
+// 書き出しと 2 段目への移り方は, チュートリアルの 3 章の終わりと 4 章の手順のとおりにする (2 つの段を続けて
+// 書き出し, 1 段目の学習の後にバーの「この問題から始める」で 2 段目へ移る). 2 段目へ移る所, 段をつなぐ画面,
+// 段をつないだ結果の画面で集めた文字から, チュートリアルの段に分けた問題の場面の手順の名前 (journey.spec.ts が
+// 通らない名前) を照らす. 2 段目を書き出していないときの段の受け渡し (次にすることのボタンだけで 2 段目の
+// 問題の設定へ戻る) は journey-parts.spec.ts が確かめる
 
 /** 表の行の数 (学習用, 検証用, テスト用に分けても, どれも数行は残る長さ) */
 const ROWS = 80
@@ -163,17 +165,25 @@ async function openParted(page: Page, data: string): Promise<{ id: string; name:
 }
 
 /**
- * 段に分けた問題の問題の画面で, 開いている段の学習のプロジェクトを書き出し, データの分析の段階へ移る.
- * 段に分けた問題は段ごとに書き出すので, バーの「書き出す」で書き出すダイアログを開いて書き出す
+ * 段に分けた問題を, チュートリアルの 3 章の終わりと同じ操作で段ごとに書き出す. 問題の設定の段階の画面の
+ * 5 の節の「段」の欄で, 段の行の「書き出す」を押し, 書き出すダイアログで書き出す. ML-Studio の下では,
+ * 書き出すとそのままデータの分析の段階へ移る
  *
- * @param title - 段の呼び名 (バーの小さなラベル)
+ * @param row - 段の行を選ぶ文字 (「1 段目」など)
  */
-async function exportPart(page: Page, title: string) {
-  const bar = page.getByRole('region', { name: '次にすること', exact: true })
-  await bar.getByRole('link', { name: new RegExp(`^${title}で、.*書き出す$`) }).click()
+async function exportRow(page: Page, row: string) {
+  await page
+    .getByRole('navigation', { name: '問いの節' })
+    .getByRole('button', { name: /^5\b/ })
+    .click()
+  await page
+    .getByRole('region', { name: '段', exact: true })
+    .getByRole('listitem')
+    .filter({ hasText: row })
+    .getByRole('button', { name: '書き出す', exact: true })
+    .click()
   const dialog = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
   await expect(dialog).toBeVisible(STAGE_SHOWN)
-  // ML-Studio の下では, 書き出すとそのままデータの分析の段階へ移る
   await dialog.getByRole('button', { name: '書き出して次の段階へ', exact: true }).click()
   await expect(page).toHaveURL(/\/data[/?]/, { timeout: 30_000 })
 }
@@ -258,15 +268,32 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await expect(select).toHaveValue(opened)
   const part = page.getByRole('combobox', { name: '段', exact: true })
   await expect(part).toHaveValue('天気')
-  await exportPart(page, '1 段目「天気」')
+  // チュートリアルの 3 章の終わりのとおり, 1 段目と 2 段目を続けて書き出す. 1 段目を書き出すとデータの分析の
+  // 段階へ移り, 1 段目のデータが問題から自動で始まる. 2 段目は段階の並びで問題の設定の段階へ戻って書き出す
+  await exportRow(page, '1 段目')
+  await expect(page).toHaveURL(/\/data\/sources\//, { timeout: 30_000 })
+  await page
+    .getByRole('navigation', { name: '段階' })
+    .getByRole('link', { name: '問題の設定' })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/problem/problems/${opened}\\?`), { timeout: 30_000 })
+  await expect(page.getByRole('heading', { name })).toBeVisible(STAGE_SHOWN)
+  await exportRow(page, '2 段目')
 
-  // 2. 1 段目「天気」: データの分析から学習まで
+  // 2. 1 段目「天気」: データの分析から学習まで. 4 章の手順 1 のとおり, 1 段目のデータの画面が開いていなければ
+  // 次にすることのバーのボタンを押す (2 段目を書き出した後は, 1 段目のデータの分析の一覧が開いている)
   await expect(part).toHaveValue('天気')
+  const bar = page.getByRole('region', { name: '次にすること', exact: true })
+  await bar.getByRole('link', { name: /^1 段目「天気」で、/ }).click()
   await trainPart(page, opened, words)
 
-  // 3. 2 段目「傘」: バーの次にすることは 2 段目の書き出し. 押すと段が 2 段目に替わり, 書き出すとデータの分析が開く
-  await exportPart(page, '2 段目「傘」')
-  await expect(part).toHaveValue('傘')
+  // 3. 2 段目「傘」: 4 章の手順 6 のとおり, バーの「この問題から始める」を押すと段が 2 段目に替わり,
+  // 2 段目のデータが問題から始まってデータの画面が開く
+  const start = bar.getByRole('link', { name: /^2 段目「傘」で、.*この問題から始める$/ })
+  await expect(start).toHaveText('この問題から始める', STAGE_SHOWN)
+  await words.look(page)
+  await start.click()
+  await expect(part).toHaveValue('傘', STAGE_SHOWN)
   await trainPart(page, opened, words)
 
   // 4. 推論: 2 段目の実験から推論の段階へ進むと, 段ごとの推論パッケージが登録され, 段をつなぐ画面が開く.
@@ -379,7 +406,7 @@ test('段に分けた問題を, 2 つの段の学習から段をつないだ推�
   await expect(page.getByRole('region', { name: '何が違うか' })).toBeVisible(STAGE_SHOWN)
   await words.look(page)
 
-  // 段をつないだ場面の手順の名前が, 通った画面にある
+  // 段に分けた問題の場面の手順の名前が, 通った画面にある
   words.expectAll(
     [
       ...stepNames(chapterOf(4)),
