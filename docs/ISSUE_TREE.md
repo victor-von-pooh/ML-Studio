@@ -66,7 +66,7 @@
 - 段に分けた問題の後ろの段の判定のカードに, 前の段の予測でなく本当の観測を入力にして数えたことが出ない [文書やコードから言える] ML-Dashboard
 - 損の差で判定した分類の実験では, 見逃しと空振りの数が「要点」のカードにも出て, DESIGN.md の R33 が決めた「学習の当たり方」と 2 か所に並ぶ [文書やコードから言える] ML-Dashboard
 - 評価のタブの損得の表 (`decision_<分割>`) で, 差の値ごとの行の数 (`diff_counts`) が JSON の文字 (`[[-4.0, 3], ...]` など) のまま出る [文書やコードから言える] ML-Dashboard
-- torch 2.16 の学習の環境で SGD の `dampening` に 0 以上 1 以下の外の値を書くと, 範囲を言う日本語のエラーでなく, torch の英語のエラー (`Invalid dampening value`) が出る [文書やコードから言える (torch の release/2.16 の sgd.py と, ML-Found の training/notes.py)] ML-Found
+- torch 2.16 の学習の環境で SGD の `dampening` に 0 未満か 1 を超える値を書くと, 範囲を示す日本語のエラーでなく, torch の英語のエラー (`Invalid dampening value`) が出る [文書やコードから言える (torch の release/2.16 の sgd.py と, ML-Found の training/notes.py)] ML-Found
 
 ### 結論を得る
 
