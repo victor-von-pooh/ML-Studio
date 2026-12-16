@@ -22,6 +22,11 @@ stage_names.json) のコピーと比べる. この 2 つは無ければ差に数
 frontend/src/components/stage-names.json は, 無いときは「まだコピーして
 いません」と出すだけにし, 違うときは差に数える.
 
+想定外のエラーの固定の文の正 parts/unexpected-messages.json も, 各アプリの
+backend/tests/unexpected_messages.json のコピーと比べる (各アプリのテストが
+コピーと unexpected.py の文が同じかを確かめる). 無いときは「まだコピーして
+いません」と出すだけにし, 違うときは差に数える.
+
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす
@@ -46,6 +51,10 @@ APP_WORD_COPIES = (
     Path("frontend") / "src" / "screenWords.json",
 )
 LIBRARY_WORD_COPY = Path("tests") / "screen_words.json"
+
+# 想定外のエラーの固定の文の正の名前と, 各アプリのコピー (アプリのルートから)
+UNEXPECTED_NAME = "unexpected-messages.json"
+APP_UNEXPECTED_COPY = Path("backend") / "tests" / "unexpected_messages.json"
 
 # 段階の名前と段階の状態の名前の正の名前と, ML-Studio 自身のコピー (リポジトリ
 # のルートから) と, 各アプリのコピー (アプリのルートから)
@@ -287,6 +296,36 @@ def report_stage_names(root: Path) -> list[str]:
     return differences
 
 
+def report_unexpected(root: Path) -> list[str]:
+    """
+    想定外のエラーの固定の文のコピーの比べの結果を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+
+    Returns
+    ----------
+    differences: list[str]
+        正と違うコピーの説明 (無いコピーは数えない)
+    """
+    # 正のハッシュと, 各アプリのコピー (取っていない submodule は report が
+    # 数えるので飛ばす. 無いコピーは, アプリに順に入れるので数えない)
+    differences: list[str] = []
+    canon = root / CANON_DIR / UNEXPECTED_NAME
+    print(f"{CANON_DIR / UNEXPECTED_NAME}: {digest(canon)[:12]}")
+    for app in APPS:
+        if not (root / app / "frontend").is_dir():
+            continue
+        compare_word_copy(
+            canon, root / app / APP_UNEXPECTED_COPY,
+            f"{app}: {APP_UNEXPECTED_COPY}", differences, False
+        )
+
+    return differences
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     5 つのアプリのコピーを比べる関数
@@ -318,8 +357,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
-    missing = [name for name in (*NAMES, WORDS_NAME, STAGE_NAMES_NAME)
-               if not (root / CANON_DIR / name).is_file()]
+    missing = [
+        name for name in (
+            *NAMES, WORDS_NAME, STAGE_NAMES_NAME, UNEXPECTED_NAME
+        )
+        if not (root / CANON_DIR / name).is_file()
+    ]
     if missing:
         for name in missing:
             print(f"正のファイル {CANON_DIR / name} がありません",
@@ -331,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         report(root)
         + report_words(root, args.libraries)
         + report_stage_names(root)
+        + report_unexpected(root)
     )
     code = 1 if args.strict and differences else 0
 
