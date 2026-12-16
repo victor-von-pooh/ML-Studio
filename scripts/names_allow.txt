@@ -54,6 +54,7 @@ ML-Fathom/frontend/src/features/source/SourcePage.tsx: グループ分け: タ�
 ML-Fathom/frontend/src/lib/decisions.ts: 削除する: 列を消すボタンの文で, 正解の欠けた行の扱いの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/bundle.py: 分からない: ライセンスが分からないときの文で, 正解の出どころの名前ではない
 ML-Provide/frontend/src/features/reading/ReadingPanel.tsx: 分からない: 文字コードを決めていないときの選択肢で, 正解の出どころの名前ではない
+ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 結論の文に足りない問題の言葉 (action.terms.unit) の呼び方で, 評価の表の列の名前ではない
 ML-Provide/frontend/src/lib/headings.ts: チャンネルの数: 画像のチャンネルの数の列の見出しで, 音声の手順の引数ではない
 ML-Provide/frontend/src/features/results/DemandCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
 ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
