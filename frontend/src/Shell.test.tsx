@@ -3,9 +3,11 @@ import { StrictMode } from 'react'
 import type { StageAppProps } from 'ml-pathfinder-frontend'
 
 import { SIGNED_OUT, SIGN_IN_NEEDED } from './lib/auth'
+import { resetScreenNames } from './lib/names'
 import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import type { StageKey } from './stages'
+import screenNames from './test/screen-names.json'
 
 /** 最後に描いたルートの部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
@@ -122,6 +124,9 @@ function stubFetch(list: () => Promise<Response>) {
       // --mobile の起動ではない (つないでいるスマホの欄を出さない)
       if (input === '/api/mobile-enabled')
         return new Response(JSON.stringify({ enabled: false }), { status: 200 })
+      // 画面が出す名前の表 (バックエンドの screen_names と同じ中身. backend のテストが確かめる)
+      if (input === '/api/studio/names')
+        return new Response(JSON.stringify(screenNames), { status: 200 })
       if (input === '/api/studio/problems') {
         studio.urls.push(input)
         return new Response(JSON.stringify(studio.list.body), { status: studio.list.status })
@@ -178,6 +183,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  resetScreenNames()
 })
 
 /**

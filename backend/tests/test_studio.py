@@ -19,6 +19,7 @@ from test_mobile_read import (
     make_state,
 )
 
+from ml_studio.names import screen_names
 from ml_studio.stages import (
     ALLOWED_CALLS,
     MAX_CONCURRENT,
@@ -685,6 +686,12 @@ def test_shell_reads_real_stages(
         "/api/studio/problems", headers={"x-studio-token": MOBILE_TOKEN}
     )
     assert refused.status_code == 401
+
+    # 名前の表も画面のトークンだけで読める
+    assert client.get("/api/studio/names").status_code == 401
+    names = client.get("/api/studio/names", headers=shell)
+    assert names.status_code == 200
+    assert names.json() == screen_names()
 
     response = client.get("/api/studio/problems", headers=shell)
     assert response.status_code == 200

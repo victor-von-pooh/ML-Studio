@@ -1,11 +1,17 @@
+import json
 import re
 from pathlib import Path
 
 import pytest
-from ml_dashboard.core.job_state import JOB_STATE_NAMES
+from ml_dashboard.core.job_state import job_state_names
 from ml_quest import TASK_NAMES
 
-from ml_studio.names import TASK_KINDS, job_state_name, kind_name
+from ml_studio.names import (
+    TASK_KINDS,
+    job_state_name,
+    kind_name,
+    screen_names,
+)
 
 # スマホ用の API の節の, 推論パッケージの種類の表の行 (| `kind` | 意味 |)
 KIND_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \|$")
@@ -110,7 +116,7 @@ def test_job_states_match_design() -> None:
     ----------
     None
     """
-    assert design_states() == JOB_STATE_NAMES
+    assert design_states() == job_state_names()
 
 
 def test_task_kinds_have_names() -> None:
@@ -176,3 +182,45 @@ def test_kind_names_match_design() -> None:
     assert len(kinds) == 16
     for kind, name in kinds.items():
         assert kind_name(kind) == name, kind
+
+
+def test_screen_names_match_owners() -> None:
+    """
+    画面とスマホが出す名前の表が, 持ち主の表と画面のテストのコピー
+    (frontend/src/test/screen-names.json) と同じことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference import SPLIT_NAMES
+    from ml_provide.verdict_names import (
+        REASON_HEADINGS,
+        VERDICT_LABELS,
+        VERDICT_NAMES,
+    )
+    from ml_quest.verdict import LEVEL_BADGES, LEVEL_NAMES
+
+    names = screen_names()
+    root = Path(__file__).resolve().parents[2]
+    stages = json.loads(
+        (root / "parts" / "stage-names.json").read_text(encoding="utf-8")
+    )
+    assert names["stages"] == stages["stages"]
+    assert names["states"] == stages["states"]
+    assert names["levels"] == LEVEL_NAMES
+    assert names["level_badges"] == LEVEL_BADGES
+    assert names["verdicts"] == VERDICT_NAMES
+    assert names["verdict_heads"] == VERDICT_LABELS
+    assert names["reason_headings"] == REASON_HEADINGS
+    assert names["series"] == {
+        split: f"{SPLIT_NAMES[split]}の loss" for split in ("train", "valid")
+    }
+    # 警告の文は, 警告の値の全てにある (none は警告なし)
+    assert set(names["warnings"]) == {"loss_not_finite", "loss_stalled"}
+    copy = root / "frontend" / "src" / "test" / "screen-names.json"
+    assert names == json.loads(copy.read_text(encoding="utf-8"))

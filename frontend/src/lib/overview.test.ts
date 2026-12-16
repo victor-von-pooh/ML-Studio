@@ -1,4 +1,5 @@
 import { EMPTY, toProgress } from './progress'
+import screenNames from '../test/screen-names.json'
 
 import {
   formatTime,
@@ -22,6 +23,9 @@ import {
   type PartProgress,
   waitingSummary,
 } from './overview'
+
+/** 名前の表を読めたときの応答の読み方 (判定のラベルは名前の表から引く) */
+const read = (body: unknown) => toOverview(body, screenNames)
 
 /** 段階の進みの応答の 1 つ */
 const mark = (state: string, summary = '', extra: Record<string, unknown> = {}) => ({
@@ -49,7 +53,7 @@ function parted(
   second: Record<string, unknown>,
   infer: unknown = mark('none', '推論パッケージがありません。'),
 ): Overview {
-  const view = toOverview({
+  const view = read({
     id: '111111111111',
     name: '傘',
     updated_at: null,
@@ -69,7 +73,7 @@ function parted(
 
 describe('問題のページの応答を読む', () => {
   it('実験と推論の結果と段ごとの進みを読む', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       name: '傘',
       updated_at: '2026-12-09T08:00:00+09:00',
@@ -128,7 +132,7 @@ describe('問題のページの応答を読む', () => {
   })
 
   it('段の推論パッケージを単独で使った結果は, その段の答えを出す', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       name: 'p',
       results: {
@@ -144,7 +148,7 @@ describe('問題のページの応答を読む', () => {
 
   it('「この結果: 注意」の行には, なぜ確認できないかの文だけを添える', () => {
     const result = (reason: string) =>
-      toOverview({
+      read({
         id: '111111111111',
         name: 'p',
         results: {
@@ -179,8 +183,29 @@ describe('問題のページの応答を読む', () => {
     expect(result('')?.caution).toBeNull()
   })
 
+  it('名前の表を読めないときは, ラベルを判定の値のまま出し, 理由の文の頭も外さない', () => {
+    const item = toOverview({
+      id: '111111111111',
+      name: 'p',
+      results: {
+        items: [
+          {
+            id: 'r',
+            brief: { decided: 'x', verdict: 'unknown', reason: '確認できない。少ない。', next: '' },
+            path: '/results/r',
+          },
+        ],
+        more: false,
+      },
+    })?.results?.items[0]
+    expect(item).toMatchObject({
+      conclusion: { level: 'unclear', reason: 'unknown' },
+      caution: '確認できない。少ない。',
+    })
+  })
+
   it('「この結果: 注意」でない行には文を添えない', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       name: 'p',
       results: {
@@ -203,13 +228,13 @@ describe('問題のページの応答を読む', () => {
   })
 
   it('読めない段階は experiments と results が null', () => {
-    const view = toOverview({ id: '111111111111', name: '', experiments: null, results: null })
+    const view = read({ id: '111111111111', name: '', experiments: null, results: null })
     expect(view).toMatchObject({ name: '111111111111', experiments: null, results: null })
   })
 
   it('識別子の無い応答は null', () => {
-    expect(toOverview({ name: 'x' })).toBeNull()
-    expect(toOverview([])).toBeNull()
+    expect(read({ name: 'x' })).toBeNull()
+    expect(read([])).toBeNull()
   })
 })
 
@@ -400,7 +425,7 @@ describe('問題のページの次にすること', () => {
   })
 
   it('段が 1 つの問題は段を持たない', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       parts: [],
       progress: { ...part({ data: mark('none', 'まだです。') }), infer: mark('none') },
@@ -486,7 +511,7 @@ describe('時刻とジョブの状態の名前', () => {
   })
 
   it('状態の名前はバックエンドの state_name を出し, 無ければ状態の値を出す', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       experiments: [
         {
@@ -534,7 +559,7 @@ describe('始めたばかりの段', () => {
   })
 
   it('実験の名前を読む', () => {
-    const view = toOverview({
+    const view = read({
       id: '111111111111',
       experiments: [{ part: null, items: [{ job: 'a', name: '傘は5mm以上' }, { job: 'b' }] }],
     })
@@ -642,7 +667,7 @@ describe('次にすることの段の名前と読み上げの名前', () => {
 
 describe('stageProgressOf', () => {
   it('段が 1 つの問題は, 段を選ばない進みをそのまま使う', () => {
-    const view = toOverview({
+    const view = read({
       id: '222222222222',
       name: '解約',
       updated_at: null,

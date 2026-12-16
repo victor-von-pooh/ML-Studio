@@ -22,6 +22,7 @@ from ml_studio.mobile import (
     connect_uri,
     get_mobile_token,
 )
+from ml_studio.names import screen_names
 
 # ML-Studio の画面のトークンと, スマホ用のトークン (24 字以上)
 TOKEN = "test-token"
@@ -158,7 +159,7 @@ def test_mobile_info(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_mobile_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    スマホ用の API が段階の名前と状態の名前を正の表のとおりに返し,
+    スマホ用の API が名前の表を返し, 段階の名前と状態の名前は正の表のとおりで,
     トークンが無ければ断ることを確かめる関数
 
     Parameters
@@ -182,9 +183,11 @@ def test_mobile_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             Path(__file__).resolve().parents[2] / "parts" / "stage-names.json"
         ).read_text(encoding="utf-8")
     )
-    assert response.json() == canon
+    body = response.json()
+    assert body == screen_names()
     # 段階の並びの順を保つ
-    assert list(response.json()["stages"]) == list(canon["stages"])
+    assert list(body["stages"]) == list(canon["stages"])
+    assert body["states"] == canon["states"]
 
 
 def test_mobile_token_scoped(

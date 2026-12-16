@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES, type StageKey } from '../stages'
 import { failureText } from './auth'
+import { loadScreenNames, nameOf, type ScreenNames } from './names'
 import {
   EMPTY,
   backStepOf,
@@ -144,43 +145,54 @@ function toProgressMap(value: unknown): ProgressMap | null {
   return map
 }
 
-/** 結論の良し悪しの値と, 結論の画面と同じラベル (ML-Provide の結論のカードと同じ) */
-const CONCLUSIONS: Record<string, Verdict> = {
-  reliable: { level: 'good', reason: 'この結果: 良い' },
-  unknown: { level: 'unclear', reason: 'この結果: 注意' },
-  unreliable: { level: 'bad', reason: 'この結果: 失敗' },
+/** 結論の良し悪しの値ごとの判定の色の段 (ラベルは名前の表の verdicts. ML-Provide が持つ) */
+const CONCLUSION_LEVELS: Record<string, NonNullable<Verdict['level']>> = {
+  reliable: 'good',
+  unknown: 'unclear',
+  unreliable: 'bad',
 }
-
-/** 確認できない結果の理由の文の頭 (ML-Provide の結果の要約の判定の言葉) */
-const UNKNOWN_HEAD = '確認できない。'
 
 /** 確認できない理由の前に置く接続詞 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
 const BUT = 'ただし、'
 
 /**
  * 「この結果: 注意」の印に添える, なぜ確認できないかの文を取る. 印だけでは何に注意すればよいか
- * 分からないので, 文を添える. ML-Provide の結論のカードと一覧と同じく, 理由の文の頭の
- * 「確認できない。」を外し, 残りに「ただし、」があれば最後の「ただし、」の後ろだけを取る
+ * 分からないので, 文を添える. 理由の文の頭の言葉 (名前の表の verdict_heads の unknown に「。」を付けたもの)
+ * を外す. ML-Provide の結論のカードと一覧も同じ扱いにしている. 表が無いときは外さない. 残りに「ただし、」が
+ * あれば, 最後の「ただし、」の後ろだけを取る
  * (ML-Studio の API の `brief` には `points` が無いので, ML-Provide と違って理由の文だけから取る.
  * 分類と回帰の要約では, 箇条の「…まだ判断できない。」と同じ文になる)
  *
  * @param brief - 結果の要約 (無ければ null)
+ * @param names - 名前の表 (読めていなければ null)
  * @returns なぜ確認できないかの文 (注意でないか, 理由が無ければ null)
  */
-function toCaution(brief: Raw | null): string | null {
+function toCaution(brief: Raw | null, names: ScreenNames | null): string | null {
   if (brief === null || textOf(brief.verdict) !== 'unknown') return null
   const reason = textOf(brief.reason)
   if (reason === null) return null
-  const rest = reason.startsWith(UNKNOWN_HEAD) ? reason.slice(UNKNOWN_HEAD.length) : reason
+  const head =
+    names !== null && Object.hasOwn(names.verdict_heads, 'unknown')
+      ? `${names.verdict_heads.unknown}。`
+      : null
+  const rest = head !== null && reason.startsWith(head) ? reason.slice(head.length) : reason
   const at = rest.lastIndexOf(BUT)
   const text = (at >= 0 ? rest.slice(at + BUT.length) : rest).trim()
   return text || null
 }
 
-function toConclusion(brief: Raw | null): Verdict {
+/**
+ * 結論の良し悪しを, 色の段とラベルにする. ラベルは名前の表の verdicts から引き, 表が無ければ値のまま
+ *
+ * @param brief - 結果の要約 (無ければ null)
+ * @param names - 名前の表 (読めていなければ null)
+ * @returns 結論の判定 (知らない値は段もラベルも null)
+ */
+function toConclusion(brief: Raw | null, names: ScreenNames | null): Verdict {
   const value = brief === null ? null : textOf(brief.verdict)
-  const found = value !== null && Object.hasOwn(CONCLUSIONS, value) ? CONCLUSIONS[value] : undefined
-  return found ?? { level: null, reason: null }
+  if (value === null || !Object.hasOwn(CONCLUSION_LEVELS, value))
+    return { level: null, reason: null }
+  return { level: CONCLUSION_LEVELS[value]!, reason: nameOf(names?.verdicts, value) }
 }
 
 function toPart(row: Raw): OverviewPart | null {
@@ -210,7 +222,7 @@ function toExperiment(row: Raw): Experiment | null {
   }
 }
 
-function toResult(row: Raw): InferResult | null {
+function toResult(row: Raw, names: ScreenNames | null): InferResult | null {
   const id = textOf(row.id)
   if (id === null) return null
   const brief = isRaw(row.brief) ? row.brief : null
@@ -224,8 +236,8 @@ function toResult(row: Raw): InferResult | null {
     answerPart: chain === null ? part : textOf(chain.final),
     decided: brief === null ? null : textOf(brief.decided),
     verdict: toVerdict(row.experiment_verdict),
-    conclusion: toConclusion(brief),
-    caution: toCaution(brief),
+    conclusion: toConclusion(brief, names),
+    caution: toCaution(brief, names),
     path: pathOf(row.path),
   }
 }
@@ -234,9 +246,10 @@ function toResult(row: Raw): InferResult | null {
  * `GET /api/studio/problems/{識別子}` の応答を読む
  *
  * @param body - 応答の本文
+ * @param names - 判定のラベルに使う名前の表 (読めていなければ null. ラベルは値のまま)
  * @returns 問題のページの値 (識別子が無いなど形が合わなければ null)
  */
-export function toOverview(body: unknown): Overview | null {
+export function toOverview(body: unknown, names: ScreenNames | null = null): Overview | null {
   if (!isRaw(body)) return null
   const id = textOf(body.id)
   if (id === null) return null
@@ -253,7 +266,7 @@ export function toOverview(body: unknown): Overview | null {
     : null
   const results = isRaw(body.results)
     ? {
-        items: rawList(body.results.items).flatMap((row) => toResult(row) ?? []),
+        items: rawList(body.results.items).flatMap((row) => toResult(row, names) ?? []),
         more: body.results.more === true,
       }
     : null
@@ -636,7 +649,8 @@ async function requestOverview(project: string, signal: AbortSignal): Promise<Ov
     const response = await fetch(`/api/studio/problems/${encodeURIComponent(project)}`, { signal })
     if (response.status === 404) return { status: 'missing' }
     if (!response.ok) return { status: 'error', message: failureText(response, unreadable('問題')) }
-    const view = toOverview(await response.json())
+    const [body, names] = await Promise.all([response.json(), loadScreenNames()])
+    const view = toOverview(body, names)
     return view === null
       ? { status: 'error', message: unreadable('問題') }
       : { status: 'ready', view }

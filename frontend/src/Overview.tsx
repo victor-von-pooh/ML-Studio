@@ -6,6 +6,7 @@ import { Emil } from './Emil'
 import { SIGN_IN_NEEDED } from './lib/auth'
 import { plainClick } from './lib/click'
 import { NO_STEP } from './lib/home'
+import { nameOf, useScreenNames } from './lib/names'
 import { stagePathUrl } from './lib/location'
 import {
   PART_STAGES,
@@ -49,20 +50,17 @@ import { HOME_PATH, stageUrl, type StageKey } from './stages'
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
 
-/** 判定ごとの語, 印, 色 (共通の部品の VerdictBadge と同じ語と色) */
+/** 判定ごとの印と色 (共通の部品の VerdictBadge と同じ色. 語は名前の表から引く) */
 const VERDICT_LOOKS = {
   good: {
-    word: '良い',
     icon: CircleCheck,
     className: 'border-label-done-border bg-label-done-bg text-label-done-text',
   },
   unclear: {
-    word: '注意',
     icon: TriangleAlert,
     className: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
   },
   bad: {
-    word: '失敗',
     icon: CircleX,
     className: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
   },
@@ -105,14 +103,15 @@ function OpenLink({
 
 /**
  * 良し悪しのバッジ. 「この結果: 失敗」「学習の評価: 注意」の短い形にし, 頭に印を付ける (共通の部品の
- * VerdictBadge と同じ形. 色だけで違いを表さないため)
+ * VerdictBadge と同じ形. 色だけで違いを表さないため). 語は名前の表 (ML-Provide と ML-Quest が持つ)
+ * から引いたものを受け取る
  */
 function VerdictBadge({
-  subject,
+  text,
   level,
 }: {
-  /** 何の判定か (「この結果」「学習の評価」) */
-  subject: string
+  /** バッジの語 (「この結果: 良い」「学習の評価: 注意」など) */
+  text: string
   level: NonNullable<Verdict['level']>
 }) {
   const look = VERDICT_LOOKS[level]
@@ -123,9 +122,18 @@ function VerdictBadge({
       className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap ${look.className}`}
     >
       <Icon size={14} className="shrink-0" aria-hidden />
-      {`${subject}: ${look.word}`}
+      {text}
     </span>
   )
+}
+
+/**
+ * 学習の評価のバッジ (「学習の評価: 注意」など). 語は名前の表の level_badges (ML-Quest が持つ) から引き,
+ * 表を読むまでと読めないときは判定の値のまま出す
+ */
+function TrainingBadge({ level }: { level: NonNullable<Verdict['level']> }) {
+  const names = useScreenNames()
+  return <VerdictBadge text={`学習の評価: ${nameOf(names?.level_badges, level)}`} level={level} />
 }
 
 /**
@@ -138,7 +146,7 @@ function ExperimentVerdict({ verdict }: { verdict: Verdict }) {
     return verdict.reason ? <span className="text-[13px] text-ink-3">{verdict.reason}</span> : null
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <VerdictBadge subject="学習の評価" level={verdict.level} />
+      <TrainingBadge level={verdict.level} />
       {verdict.reason !== null && (
         <span data-verdict-reason className="text-[13px] text-ink-2">
           {verdict.reason}
@@ -707,9 +715,12 @@ function ResultRow({
           )}
         </span>
         {red ? (
-          <VerdictBadge subject="学習の評価" level="bad" />
+          <TrainingBadge level="bad" />
         ) : item.conclusion.level !== null ? (
-          <VerdictBadge subject="この結果" level={item.conclusion.level} />
+          <VerdictBadge
+            text={item.conclusion.reason ?? item.conclusion.level}
+            level={item.conclusion.level}
+          />
         ) : (
           // 良し悪しが無いときは, 理由の文があれば薄く出す
           item.conclusion.reason && (
