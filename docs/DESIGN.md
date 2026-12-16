@@ -995,6 +995,7 @@ ML-Studio の段階の状態の名前は「不要」「前提が不足」「実�
 - 想定外の例外は, 組み込みのクラスそのものの例外 (`ValueError`, `KeyError`, `TypeError`, `RuntimeError` など) のうち, 次の 2 つに当たらないものとする
     - 文が日本語の理由の例外. 文に仮名 (ひらがなかカタカナ) を含むものとする. アプリとライブラリ (ML-Quest, ML-EDA など) が, ユーザーに向けて日本語で理由を書いたもの. `TypeError` や `IndexError` でも当たる. `KeyError` の文はキーそのもの (列の名前など) なので, 仮名を含んでもこの条件には当たらない
     - `OSError` と `ImportError` (子のクラスを含む). ファイル, 権限, 足りないライブラリのように, ユーザーの環境を指すため
+- ユーザーのコード (学習の設定が読み込むモジュール, 自作の部品, 学習のスクリプト) を動かす所で起きた例外は, 種類に関わらず想定どおりとし, 種類と文を出す (`NameError: name 'x' is not defined` など). ユーザーが自分のコードを直すのに要るため. 当たるのは, ML-Dashboard の学習の設定の確認, ML-CreateArchitecture の定義の確認, 形の推定, 重みの読み込み, ML-Provide の推論の実行
 - 想定どおりの例外は, 想定外でない例外とする. 上の 2 つと, ライブラリが作ったクラスの例外 (Hydra の `ConfigKeyError`, ML-ModelControl の `SpecError` など) が当たる. 例外の文のまま出す. 文が, ユーザーが直す場所を示しているため
 - pandas や numpy が組み込みの `ValueError` で投げる英語の文 (`could not convert string to float` など) は, 仮名を含まないので想定外になり, 固定の文で出る. 英語の文を読ませるより, 固定の文とログの方が直す場所に早くたどり着けるため. 英語の文にデータの値の仮名が入ったとき (`could not convert string to float: 'あ'`) は, 日本語の理由とみなして文のまま出る
 
