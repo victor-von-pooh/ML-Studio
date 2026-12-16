@@ -347,7 +347,7 @@ def update(
     head = commit_of("HEAD", root, run)
     target = commit_of(tag, root, run)
     if head is None or target is None:
-        print(f"今のコミットか {tag} のコミットを読めないので, "
+        print(f"今のコミットと {tag} のコミットのどちらかを読めないので, "
               "更新を止めました. 何も変えていません.")
         return 1
     before = describe(root, run)
@@ -399,7 +399,7 @@ def update(
     print(f"依存を入れ直します (足した extra: {shown})")
     if install(extras, root) != 0:
         print(f"ML-Studio は {tag} に切り替わりましたが, 依存の入れ直しで"
-              "止まりました. 上の理由を直してから make update をもう一度"
+              "止まりました. 上のエラーを直してから make update をもう一度"
               "実行してください (同じバージョンなら依存だけを入れ直します)")
         return 1
     if head == target:
