@@ -500,7 +500,9 @@ ML-Studio のバージョンは, git のタグ `v<major>.<minor>.<patch>` (例 `
     - 追跡しているファイルか submodule にコミットしていない変更がある: 括弧の中に「手元の変更あり」を足す (`v0.1.0 (手元の変更あり)`)
     - git が無いか, checkout でない: `不明 (git でバージョンを読めません)`
 - `backend/pyproject.toml` の `version` は, パッケージを作るのに要る値で, バージョンの表示には使わない (タグと 2 か所に書くと, ずれても気付けないため)
-- 1 つのタグは, ML-Studio が submodule で持つ 5 つのアプリと, その中のライブラリのコミットも決める. ライブラリのコミットは下の「共通のライブラリのバージョン」の表と同じ. ML-Studio の外でライブラリを入れる所 (学習の環境など) が, 動いている ML-Studio と同じライブラリを使うときは, `ml_studio.version` に足した関数から, このコミットを読む (表と submodule の他に, バージョンを書く所を増やさないため)
+- 1 つのタグは, ML-Studio が submodule で持つ 5 つのアプリと, その中のライブラリのコミットも決める. ライブラリのコミットは下の「共通のライブラリのバージョン」の表と同じ. ML-Studio の外でライブラリを入れる所 (学習の環境など) は, 動いている ML-Studio の環境に入っているライブラリから, このコミットを読む (表と submodule の他に, バージョンを書く所を増やさないため)
+    - 学習の環境: ML-Dashboard が, ML-Found と段階のライブラリ (`ml-found`, `ml-eda`, `ml-modelcontrol`, `ml-inference`) を, ダッシュボードの Python に入っているのと同じコミットに固定して入れる (ML-Dashboard の DESIGN の「学習の環境に入れるライブラリのバージョン」). ML-Studio の環境ではこれらは submodule のディレクトリから入っているので, 読むコミットは submodule の HEAD になる. submodule の HEAD が表と同じことは, CI の `scripts/check_versions.py` が確かめている. そのため, ライブラリの `main` が変わっても, 学習の環境に入るものは ML-Studio のバージョンで決まる. ML-Dashboard を単独で起動したときは, ML-Dashboard の submodule と `uv.lock` が決めるコミットになる
+    - `ml_studio.version` から段階のアプリにコミットを渡す形にしない. 段階のアプリは `ml_studio` を読まないので, 渡すには各アプリの起動に引数を足すことになり, 読む先が ML-Studio の中と単独の起動で分かれるため. 動いている環境から読めば, どちらでも同じ 1 つの決まりで済む
 
 ### 共通のライブラリのバージョン
 
