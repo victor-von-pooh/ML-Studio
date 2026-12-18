@@ -463,21 +463,24 @@ ML-Studio は, サーバーの側に自分の保存場所が無い (スマホの
 
 ### 外への通信
 
-ユーザーのデータ (登録したデータ, 問題の設定, 学習の記録, 推論の入力と結果) は, 手元の計算機の外へ送らない. ML-Studio が外へ通信するのは次の場面だけで, 送るのは取りたいモデルやパッケージの名前とバージョンだけ. 使う人が仕事のデータを入れてよいかを決められるように, 場面と止め方を README の「外への通信」にも書く.
+ユーザーのデータ (登録したデータ, 問題の設定, 学習の記録, 推論の入力と結果) は, Hugging Face や PyPI などの外のサービスへ送らない. 例外はスマホとつなぐとき (`--mobile`) で, このときは進捗, 学習の様子, 推論の結果と写真を, tailnet の中の自分のスマホとやり取りする (11 の節).
+
+外のサービスに送るのは, 取りたいモデルやパッケージの名前とバージョンと, 通信に付く手元の環境の情報 (User-Agent に入るライブラリと Python のバージョン, OS など) だけ. `HF_TOKEN` を入れたときは, Hugging Face にトークンも送る. 接続元の IP アドレスは, どの通信でも相手に届く. ML-Studio が外へ通信するのは次の場面だけ. 使う人が仕事のデータを入れてよいかを決められるように, 場面と止め方を README の「外への通信」にも書く.
 
 | 場面 | 通信先 | 取るもの | 止め方 |
 | --- | --- | --- | --- |
 | 導入と更新 (`make setup`, `make update`, `make extras`) | GitHub, PyPI, PyTorch のパッケージの置き場, npm | ML-Studio と submodule, Python と Node.js の依存 | 止めない (導入に要るため) |
 | モデルの作成・選定の段階で, 既製のモデルを置いたとき | Hugging Face の API | モデルの情報 (ライセンス, 重みの大きさ) | `HF_HUB_OFFLINE=1` で起動する (ML-ModelControl の DESIGN.md の「学習済みの重みのライセンス」) |
-| 学習と推論で, 既製のモデルの重みを初めて読むとき | 重みの出どころ (Hugging Face, torchvision と timm の重みの URL) | 重み (2 回目からは手元のキャッシュを使う) | 重みをキャッシュに置いてから `HF_HUB_OFFLINE=1` で起動する. torchvision の重みは `torch.hub.get_dir()` の `checkpoints` に置く |
-| 学習・評価の段階の「学習の前の環境」で, パッケージを入れるとき | PyPI など, 依存の置き場 | 学習に要るパッケージ | 画面で動かすコマンドを見て「実行する」を押したときだけ動く |
+| 学習と推論で, 既製のモデルの重みを初めて読むとき | 重みの出どころ (Hugging Face (timm の重みも), torchvision の重みの URL など) | 重み (2 回目からは手元のキャッシュを使う) | Hugging Face の重みは, キャッシュに置いてから `HF_HUB_OFFLINE=1` で起動する. 他の URL の重み (torchvision, 推論の段階が取る重み) は `HF_HUB_OFFLINE` では止まらないので, `torch.hub.get_dir()` の `checkpoints` に置く |
+| 学習・評価の段階の「学習の前の環境」で, パッケージを入れるとき | PyPI, GitHub (ML-Found などの段階のライブラリ) | 学習に要るパッケージ | 画面で動かすコマンドを見て「実行する」を押したときだけ動く |
 | 生成した画像の FID を初めて求めるとき | 重みの出どころ (pytorch-fid の重みの URL) | Inception の重み | 重みを `torch.hub.get_dir()` の `checkpoints` に置く |
 | スマホとつなぐとき (`--mobile`) | Tailscale の tailnet の中の端末 | - | `--mobile` を付けずに起動する |
 
 - 学習のスクリプトと, ユーザーが足したライブラリが自分で行う通信は, この一覧の外 (ML-Studio はユーザーのコードの中身を見ないため)
 - huggingface_hub は, 既定では取るときにライブラリの名前とバージョンなどの利用の統計を送る. ML-Studio は `create_app` で `HF_HUB_DISABLE_TELEMETRY=1` を入れ, 送らないようにする (ユーザーが知らないうちに外へ送らないため). ユーザーが値を決めていれば, その値のままにする. 学習・評価の段階は, 単独で起動したときも学習などの子のプロセスに同じ値を入れる (ML-Dashboard の DESIGN.md の 7 の節)
-- 非公開のモデルと利用申請が要るモデルは, 環境変数 `HF_TOKEN` (無ければ `HUGGING_FACE_HUB_TOKEN`) のトークンで読む. このトークンは Hugging Face にだけ送る
-- 学習, 学習の環境づくり, 形の確認, 自作のクラスの確認のプロセスには, ML-Studio と段階のアプリの画面のトークン (`ML_STUDIO_TOKEN`, `ML_STUDIO_MOBILE_TOKEN` など) を渡さない. これらのプロセスは画面の API を呼ばないため. `HF_TOKEN` は既製の重みを取るのに使うので渡す (ML-Dashboard の DESIGN.md の 7 の節)
+- 非公開のモデルと利用申請が要るモデルは, 環境変数 `HF_TOKEN` (無ければ `HUGGING_FACE_HUB_TOKEN`) のトークンで読む. このトークンは Hugging Face (`HF_ENDPOINT` を設定したときはその先) にだけ送る
+- 学習と, 学習・評価の段階が起こす他のプロセス (環境づくり, 依存, デバイス, 形, 自作のクラスの確認) には, ML-Studio と段階のアプリの画面のトークン (`ML_STUDIO_TOKEN`, `ML_STUDIO_MOBILE_TOKEN` など) を渡さない. これらのプロセスは画面の API を呼ばないため. `HF_TOKEN` は既製の重みを取るのに使うので渡す. 詳しくは ML-Dashboard の DESIGN.md の 7 の節
+- ML-Studio のプロセスの中で読む自作の部品と手順 (`ML_CREATEARCHITECTURE_MODULES`, `ML_PROVIDE_UNITS`, `ML_PROVIDE_PROCEDURES`) は, 上の対象の外. 同じプロセスで動くので, 環境変数に置いたトークンを読める
 
 ## 8. 起動と載せ方
 
