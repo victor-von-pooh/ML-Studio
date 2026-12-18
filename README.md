@@ -143,7 +143,7 @@ ML-Studio の環境に既定で入っている外部のライブラリは torchv
 
 #### 外への通信
 
-入れたデータ, 問題の設定, 学習の記録, 推論の入力と結果は, Hugging Face や PyPI などの外のサービスへ送らない. 例外はスマホとつなぐとき (`--mobile`) で, このときは進捗, 学習の様子, 推論の結果と写真を, tailnet の中の自分のスマホとやり取りする.
+入れたデータ, 問題の設定, 学習の記録, 推論の入力と結果は, Hugging Face や PyPI などの外のサービスへ送らない. 例外はスマホとつなぐとき (`--mobile`) で, このときは問題の一覧, 進捗, 学習の様子, 推論の結果と写真などを, tailnet の中の自分のスマホとやり取りする.
 
 外のサービスに送るのは, 取りたいモデルやパッケージの名前とバージョンと, 通信に付く手元の環境の情報 (ライブラリと Python のバージョン, OS など) だけ. `HF_TOKEN` を入れたときは, Hugging Face にトークンも送る. 接続元の IP アドレスは, どの通信でも相手に届く. ML-Studio が外へ通信するのは次の場面だけ.
 
@@ -151,13 +151,13 @@ ML-Studio の環境に既定で入っている外部のライブラリは torchv
 | --- | --- | --- |
 | 導入と更新 (`make setup`, `make update`, `make extras`) | GitHub, PyPI, PyTorch のパッケージの置き場, npm | 止めない (導入に要るため) |
 | モデルの作成・選定の段階で, 既製のモデルのライセンスと大きさを読むとき | Hugging Face の API | `HF_HUB_OFFLINE=1 make serve` で起動する |
-| 学習と推論で, 既製のモデルの重みを初めて読むとき (2 回目からは手元のキャッシュを使う) | Hugging Face (timm の重みも), torchvision の重みの URL など | Hugging Face の重みは, キャッシュに置いてから `HF_HUB_OFFLINE=1 make serve` で起動する. 他の URL の重み (torchvision, 推論の段階が取る重み) は `HF_HUB_OFFLINE` では止まらないので, PyTorch のキャッシュ (`torch.hub.get_dir()` の `checkpoints`) に置く |
+| 学習と推論で, 既製のモデルの重みを初めて読むとき (2 回目からは手元のキャッシュを使う) | Hugging Face (timm の重みの多くも), torchvision の重みの URL など | Hugging Face の重みは, キャッシュに置いてから `HF_HUB_OFFLINE=1 make serve` で起動する. 他の URL の重み (torchvision, 推論の段階が取る重み) は `HF_HUB_OFFLINE` では止まらないので, PyTorch のキャッシュ (`torch.hub.get_dir()` の `checkpoints`) に置く |
 | 学習・評価の段階の「学習の前の環境」で, パッケージを入れるとき | PyPI, GitHub (ML-Found などの段階のライブラリ) | 画面でコマンドを見て「実行する」を押したときだけ動く |
 | 生成した画像の FID を初めて求めるとき | pytorch-fid の重みの URL | 重みを PyTorch のキャッシュ (`torch.hub.get_dir()` の `checkpoints`) に置く |
 | スマホとつなぐとき | Tailscale の tailnet の中の端末だけ | `--mobile` を付けずに起動する |
 
 - 学習のスクリプトと, ユーザーが足したライブラリが行う通信は, この一覧に入らない
-- Hugging Face のライブラリが送る利用の統計 (ライブラリの名前とバージョンなど) は, ML-Studio が `HF_HUB_DISABLE_TELEMETRY=1` を入れて止める. 送ってよいときは `HF_HUB_DISABLE_TELEMETRY=0 make serve` で起動する
+- Hugging Face のライブラリが送る利用の統計 (torch のバージョンなど, 取る物に要らない情報) は, ML-Studio が `HF_HUB_DISABLE_TELEMETRY=1` を入れて止める. 送ってよいときは `HF_HUB_DISABLE_TELEMETRY=0 make serve` で起動する
 - 非公開のモデルと利用申請が要るモデルは, 環境変数 `HF_TOKEN` に Hugging Face のトークンを入れて起動すると読める. このトークンは Hugging Face (`HF_ENDPOINT` を設定したときはその先) にだけ送る
 - 学習と, 学習・評価の段階が起こす確認などのプロセスには, ML-Studio の画面のトークンを渡さない (`HF_TOKEN` は渡す). ただし, 自作の部品と手順 (下の「自作の部品と手順」) は ML-Studio と同じプロセスで動くので, 環境変数に置いたトークンを読める
 - 既製の重みのキャッシュは, 既定では `~/.cache/huggingface/` と `~/.cache/torch/hub/checkpoints/` にある (`HF_HOME` と `TORCH_HOME` で変わる). どちらも ML-Studio のフォルダの外にある
