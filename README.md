@@ -141,6 +141,25 @@ ML-Studio の環境に既定で入っている外部のライブラリは torchv
 
 学習・評価の段階の学習は, 登録した学習のプロジェクトの仮想環境で, 別のプロセスとして動く. 仮想環境は, プロジェクトか, それを含むリポジトリの `.venv` か `venv` を使う. 登録するときに Python を選べ, 見つからなければ ML-Studio の Python を使う.
 
+#### 外への通信
+
+入れたデータ, 問題の設定, 学習の記録, 推論の入力と結果は, 手元の計算機の外へ送らない. ML-Studio が外へ通信するのは次の場面だけで, 送るのは取りたいモデルやパッケージの名前とバージョンだけ.
+
+| 場面 | 通信先 | 止め方 |
+| --- | --- | --- |
+| 導入と更新 (`make setup`, `make update`, `make extras`) | GitHub, PyPI, PyTorch のパッケージの置き場, npm | 止めない (導入に要るため) |
+| モデルの作成・選定の段階で, 既製のモデルのライセンスと大きさを読むとき | Hugging Face の API | `HF_HUB_OFFLINE=1 make serve` で起動する |
+| 学習と推論で, 既製のモデルの重みを初めて読むとき (2 回目からは手元のキャッシュを使う) | Hugging Face, torchvision と timm の重みの URL | 重みをキャッシュに置いてから `HF_HUB_OFFLINE=1 make serve` で起動する |
+| 学習・評価の段階の「学習の前の環境」で, パッケージを入れるとき | PyPI など | 画面でコマンドを見て「実行する」を押したときだけ動く |
+| 生成した画像の FID を初めて求めるとき | pytorch-fid の重みの URL | 重みを PyTorch のキャッシュ (`torch.hub.get_dir()` の `checkpoints`) に置く |
+| スマホとつなぐとき | Tailscale の tailnet の中の端末だけ | `--mobile` を付けずに起動する |
+
+- 学習のスクリプトと, 自分で足したライブラリが行う通信は, この一覧に入らない
+- Hugging Face のライブラリが送る利用の統計 (ライブラリの名前とバージョンなど) は, ML-Studio が `HF_HUB_DISABLE_TELEMETRY=1` を入れて止める. 送ってよいときは `HF_HUB_DISABLE_TELEMETRY=0 make serve` で起動する
+- 非公開のモデルと利用申請が要るモデルは, 環境変数 `HF_TOKEN` に Hugging Face のトークンを入れて起動すると読める. このトークンは Hugging Face にだけ送る
+- 学習などのプロセスには, ML-Studio の画面のトークンを渡さない (`HF_TOKEN` は渡す)
+- 既製の重みのキャッシュは, Hugging Face のものが `~/.cache/huggingface/`, torchvision などのものが `~/.cache/torch/` にある (どちらも ML-Studio の外の場所)
+
 #### 自作の部品と手順
 
 自作の部品と手順は, 環境変数で指定したモジュールから読み込む. モデルの作成・選定の段階は `ML_CREATEARCHITECTURE_MODULES` で指定する. 推論の段階は, 部品を `ML_PROVIDE_UNITS` で, 繰り返しの手順を `ML_PROVIDE_PROCEDURES` で指定する. どれもモジュールの名前を `,` で区切る. 自作の部品の登録簿は 2 つの段階で共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, ML-Studio は `起動できません: ...` の理由を出して終わる.

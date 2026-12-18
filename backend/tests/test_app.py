@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import shutil
 import sys
 import time
@@ -20,6 +21,7 @@ from starlette.routing import Mount
 from ml_studio.app import (
     SIGN_IN_NEEDED,
     STALE_URL,
+    TELEMETRY_ENV,
     cookie_name,
     create_app,
     get_token,
@@ -1080,6 +1082,44 @@ def test_without_frontend(
     assert client.get("/api/problem/problems").status_code == 200
     assert client.get("/api/").status_code == 404
     assert client.get("/problem").status_code == 404
+
+
+def test_telemetry_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    アプリを作ると huggingface_hub の利用の統計の送信を止める値が入り,
+    ユーザーが決めた値はそのまま残ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    isolate_homes(tmp_path, monkeypatch)
+    name, value = TELEMETRY_ENV
+    monkeypatch.delenv(name, raising=False)
+    create_app(
+        token=TOKEN,
+        allowed_hosts=["testserver"],
+        static_dir=tmp_path / "empty",
+    )
+    assert os.environ[name] == value
+
+    # ユーザーが決めた値はそのまま
+    monkeypatch.setenv(name, "0")
+    create_app(
+        token=TOKEN,
+        allowed_hosts=["testserver"],
+        static_dir=tmp_path / "empty",
+    )
+    assert os.environ[name] == "0"
 
 
 def test_token_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

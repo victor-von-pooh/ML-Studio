@@ -57,6 +57,10 @@ MOBILE_STATE_PATH = "/api/mobile-enabled"
 
 # 起動ごとのトークンの環境変数, Cookie の名前の頭, ヘッダーの名前
 TOKEN_ENV = "ML_STUDIO_TOKEN"
+
+# huggingface_hub の利用の統計の送信を止める環境変数と, 値が無いときに
+# 入れる値 (ユーザーが知らないうちに外へ送らないため)
+TELEMETRY_ENV = ("HF_HUB_DISABLE_TELEMETRY", "1")
 TOKEN_COOKIE = "ml_studio_token"
 TOKEN_HEADER = "x-studio-token"
 
@@ -664,6 +668,10 @@ def create_app(
         トークンが Cookie に置けない場合, スマホ用のトークンが短いか ML-Studio の
         画面のトークンと同じ場合, 段階のアプリが起動を止める場合
     """
+    # huggingface_hub の利用の統計の送信を止める設定 (ユーザーが値を決めて
+    # いればそのまま. 段階のアプリと, 学習などの子のプロセスも引き継ぐ)
+    os.environ.setdefault(*TELEMETRY_ENV)
+
     # ML-Studio の FastAPI アプリ (仕様の画面は閉じる)
     app = FastAPI(
         title=TITLE,
