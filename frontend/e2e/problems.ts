@@ -255,7 +255,7 @@ export async function expectResultBar(page: Page) {
   if (verdict === 'unreliable') {
     await expect(bar).toContainText('この画面で、当てにならない結果を確認する', STAGE_SHOWN)
   } else {
-    // 判定は当てになる (reliable) か確認できない (unknown) のどちらか. 他の値は失敗させる
+    // 判定は当てになる (reliable) か, 黄か灰 (どちらも unknown) のどれか. 他の値は失敗させる
     expect(['reliable', 'unknown']).toContain(verdict)
     await expect(bar).toContainText('この画面で、結論を見る', STAGE_SHOWN)
   }

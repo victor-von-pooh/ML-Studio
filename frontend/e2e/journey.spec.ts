@@ -513,7 +513,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(
     page
       .getByRole('region', {
-        name: /^(なぜ当てにできないか|なぜ確認できないか|差がはっきりしない理由|当てにできる理由)$/,
+        name: /^(なぜ当てにできないか|なぜ判定できないか|差がはっきりしない理由|当てにできる理由)$/,
       })
       .or(conclusionCard.getByRole('heading', { name: 'この結論は当てにできません', exact: true })),
   ).toBeVisible()
@@ -536,7 +536,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const before = await savedDecision()
   expect(before).not.toBeNull()
   expect(before?.budget).not.toBe(0)
-  // 小さなデータの結果の判定は, 学習の結果で当てにならない (赤) か確認できない (黄) かが変わる
+  // 小さなデータの結果の判定は, 学習の結果で当てにならない (赤) か, 差がはっきりしない (黄) か判定できない (灰) かが変わる
   const shaky =
     (await page.locator('[data-verdict]').first().getAttribute('data-verdict')) === 'unreliable'
   const sheetTab = page.waitForEvent('popup')

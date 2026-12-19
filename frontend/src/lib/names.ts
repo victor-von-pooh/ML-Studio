@@ -10,9 +10,9 @@ export type NameTable = Readonly<Record<string, string>>
 export interface ScreenNames {
   /** 学習の評価の段階 (good, unclear, bad, unknown) のバッジの名前 */
   level_badges: NameTable
-  /** この結果の判定 (reliable, unknown, unreliable) のラベル (「この結果: 良い」など) */
+  /** この結果の判定の色 (good, unclear, bad, unknown) ごとのラベル (「この結果: 良い」など) */
   verdicts: NameTable
-  /** この結果の判定の理由の文の頭の言葉 (「確認できない」など) */
+  /** この結果の判定の理由の文の頭の言葉 (キーは色. 「差がはっきりしない」など. 灰は頭を持たない) */
   verdict_heads: NameTable
 }
 

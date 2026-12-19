@@ -21,7 +21,7 @@ from ml_eda import KIND_NAMES
 from ml_inference import BUNDLE_KIND_NAMES, SPLIT_NAMES
 from ml_provide.verdict_names import (
     REASON_HEADINGS,
-    VERDICT_LABELS,
+    REASON_HEADS,
     VERDICT_NAMES,
 )
 from ml_quest import TASK_NAMES
@@ -148,9 +148,10 @@ def screen_names() -> dict[str, dict[str, str]]:
         states: 段階の状態の名前
         levels: 学習の評価の短い名前
         level_badges: 学習の評価のバッジの語
-        verdicts: この結果のラベル
-        verdict_heads: 理由の文の頭の言葉
-        reason_headings: 理由の見出し
+        verdicts: この結果のラベル (キーは判定の色 level)
+        verdict_heads: 理由の文の頭の言葉 (キーは level. 灰の unknown は
+            頭を持たないので無い)
+        reason_headings: 理由の見出し (キーは level)
         warnings: 学習の警告の文
         series: loss の曲線の系列名
     """
@@ -160,7 +161,7 @@ def screen_names() -> dict[str, dict[str, str]]:
         "levels": dict(LEVEL_NAMES),
         "level_badges": dict(LEVEL_BADGES),
         "verdicts": dict(VERDICT_NAMES),
-        "verdict_heads": dict(VERDICT_LABELS),
+        "verdict_heads": dict(REASON_HEADS),
         "reason_headings": dict(REASON_HEADINGS),
         "warnings": dict(WARNING_NAMES),
         "series": {

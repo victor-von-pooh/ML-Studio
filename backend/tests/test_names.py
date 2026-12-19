@@ -200,7 +200,7 @@ def test_screen_names_match_owners() -> None:
     from ml_inference import SPLIT_NAMES
     from ml_provide.verdict_names import (
         REASON_HEADINGS,
-        VERDICT_LABELS,
+        REASON_HEADS,
         VERDICT_NAMES,
     )
     from ml_quest.verdict import LEVEL_BADGES, LEVEL_NAMES
@@ -215,7 +215,7 @@ def test_screen_names_match_owners() -> None:
     assert names["levels"] == LEVEL_NAMES
     assert names["level_badges"] == LEVEL_BADGES
     assert names["verdicts"] == VERDICT_NAMES
-    assert names["verdict_heads"] == VERDICT_LABELS
+    assert names["verdict_heads"] == REASON_HEADS
     assert names["reason_headings"] == REASON_HEADINGS
     assert names["series"] == {
         split: f"{SPLIT_NAMES[split]}の loss" for split in ("train", "valid")
