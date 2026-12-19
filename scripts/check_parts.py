@@ -33,6 +33,7 @@ parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設�
 frontend/src/components/finder-buttons.tsx) と比べる (docs/DESIGN.md の
 R21). 無いときは「まだコピーしていません」と出すだけにし, 違うときは差に
 数える.
+
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす

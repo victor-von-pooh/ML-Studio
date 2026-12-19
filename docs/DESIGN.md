@@ -762,7 +762,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 #### R21. Finder
 
 - 中身: 場所を選ぶダイアログでは, macOS のファイルかフォルダを選ぶダイアログ (Finder) でも選べる (パスを打つ欄と一覧も残す. 場所を打ち間違えずに選べるようにするため). 問題の設定, データの分析, 推論の 3 つの段階で, 同じ処理と同じボタンを使う (段階によって選び方が変わると迷うため)
-- ML-Studio が持つもの: 正のファイル 2 つ. `parts/finder.py` は Finder のダイアログを開く処理 (`osascript` の `choose file` か `choose folder` を開き, 選ばれた場所を返す. 選ばずに閉じたら None. 時間の上限を置く. 開いているダイアログを止める. 手元の画面からの要求かを見る `is_local`). `parts/finder-buttons.tsx` は「Finder で選ぶ」のボタンの部品 `FinderButtons` (待っている間は押せなくし, 「やめる」で閉じる). コピーが正と同じかは `scripts/check_parts.py` で確かめる (R12 と同じ. コピーがまだ無いアプリは数えず, 正と違えば差に数える)
+- ML-Studio が持つもの: 正のファイル 2 つ. `parts/finder.py` は Finder のダイアログを開く処理 (`osascript` の `choose file` か `choose folder` を開き, 選ばれた場所を返す. 選ばずに閉じたら None. 時間の上限を置く. 開いているダイアログを止める. 手元の画面からの要求かを見る `is_local`). `parts/finder-buttons.tsx` は「Finder で選ぶ」のボタンの部品 `FinderButtons` (待っている間は押せなくし, 「やめる」で閉じる). コピーが正と同じかは `scripts/check_parts.py` で確かめる. 比べ方は R12 と同じで, 正と違えば差に数える. ただしコピーがまだ無いアプリは差に数えない (アプリに順に入れるため)
 - 各アプリが持つもの: ML-Pathfinder, ML-Fathom, ML-Provide は, `parts/finder.py` を `backend/src/<パッケージ>/finder.py` に, `parts/finder-buttons.tsx` を `frontend/src/components/finder-buttons.tsx` にコピーして使い, コピーを直さない. バックエンドには経路 `/finder` を置く (ML-Studio に載せたときは `/api/<段階の鍵>/finder`. GET で使えるかを返し, POST でダイアログを開き, DELETE で開いているダイアログを閉じる). 使えるのは macOS で `osascript` があり, 手元の画面からの要求のときだけで, それ以外は使えないと返し, 画面はボタンを出さない. 場所を選ぶダイアログ (問題の設定の段階のデータを選ぶダイアログと書き出し先を選ぶダイアログ, データの分析の段階でデータを足すダイアログ, 推論の段階でファイルやフォルダを選ぶダイアログ) に `FinderButtons` を出し, 選んだ場所を欄に入れる. 経路は ML-Studio のトークンと Origin の確認の内側にあり, スマホ用の API からは呼べない (7 の節)
 - 確認の方法: macOS で 3 つの段階のどれでも「Finder で選ぶ」から選んだ場所が欄に入り, 選ばずに閉じると欄が変わらない. macOS 以外ではボタンが出ない. `scripts/check_parts.py` で 3 つのアプリのコピーが正と合う
 - 今の動き: 問題の設定の段階だけが Finder の経路 (`/api/problem/finder`) とボタンを持つ
@@ -1128,11 +1128,11 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 
 #### 確認の方法
 
-- ML-Studio の CI の `docs` のジョブで `scripts/check_parts.py` が, 各アプリの `frontend/src/components/` のコピーを `parts/` の正と SHA-256 で比べ, アプリとファイルごとに合う, 違う (差の行の数), 無いを出す. 既定は差を出すだけで 0 で終わり, `--strict` のときだけ差で 1 で終わる. ML-Studio の CI は `--strict` で動かす (5 つのアプリのコピーが正と合っているので, 正を直したのにコピーを上げ忘れたアプリを ML-Studio の submodule に載せないため. 正を直すときは, 各アプリがコピーを上げた後に ML-Studio の submodule と正を 1 つの PR で上げる). 知らない引数と正のファイルが無いときは 2 で止まる
+- ML-Studio の CI の `docs` のジョブで `scripts/check_parts.py` が, 各アプリの `frontend/src/components/` のコピーを `parts/` の正と SHA-256 で比べ, アプリとファイルごとに合う, 違う (差の行の数), 無いを出す. 既定は差を出すだけで 0 で終わり, `--strict` のときだけ差で 1 で終わる. ML-Studio の CI は `--strict` で動かす (共通の部品は 5 つのアプリのコピーが正と合っているので, 正を直したのにコピーを上げ忘れたアプリを ML-Studio の submodule に載せないため. 正を直すときは, 各アプリがコピーを上げた後に ML-Studio の submodule と正を 1 つの PR で上げる). 知らない引数と正のファイルが無いときは 2 で止まる
 - 同じ `scripts/check_parts.py` が, 画面で使わない語の表の正 `parts/screen-words.json` と, 各アプリの `backend/tests/screen_words.json` と `frontend/src/screenWords.json` のコピーも SHA-256 で比べる. ライブラリは ML-Studio の submodule に無いので, `--libraries DIR` を渡したときだけ `DIR/<ライブラリ>/tests/screen_words.json` を比べる. コピーが正と違えば部品と同じく差に数える. アプリのコピーが無いときも差に数える (5 つのアプリはコピーを置いているので, 語の表を使わなくなったアプリに気付くため). ライブラリのコピーが無いときは「まだコピーしていません」と出すだけで, `--strict` でも差に数えない (コピーを置いていないライブラリがあるため)
 - ファイルのコピーを比べる形にし, 書き出しの名前と props の型を比べる形にしない (名前と型が合っても class や役割や動きが違えば見た目と動きがそろわず, それを比べるには部品の中身を比べるしかないため. 5 つのアプリは同じ Prettier の設定と同じ依存 (clsx, lucide-react, react) があるので, 1 字も違わないコピーを置ける. コピーは 1 つのパッケージに移すときもそのまま使える)
 - 正は ML-Studio の画面のビルドに入れない. ML-Studio は clsx を依存に持たず, 正を使うのは各アプリのため. ML-Studio の CI の `frontend` のジョブで, `scripts/lint_parts.sh` が次を行う. (1) 正を ML-Pathfinder の画面の `src` の下の一時の保存場所にコピーする. (2) そのアプリの `node_modules` と設定で, 型の検査 (tsc), oxlint (警告もエラー), Prettier, 正の画面のテスト (vitest) にかける. (3) 終わったらコピーを消す. コピーしたアプリで初めてエラーが見つかると, 5 つのアプリに同じ直しが必要になるため
-- 正の画面のテストは `parts/common.test.tsx` に置き, 各アプリにはコピーしない (`scripts/check_parts.py` が比べるのは `common.tsx` と `common-utils.ts` だけ). 少なくとも次を確かめる. 印はテストで `data-mark` の値で確かめる (印の絵の名前に頼らない)
+- 正の画面のテストは `parts/common.test.tsx` に置き, 各アプリにはコピーしない (`scripts/check_parts.py` が共通の部品として比べるのは `common.tsx` と `common-utils.ts` だけ. Finder のボタンの正 `parts/finder-buttons.tsx` とそのテスト `parts/finder-buttons.test.tsx` は R21). 少なくとも次を確かめる. 印はテストで `data-mark` の値で確かめる (印の絵の名前に頼らない)
     - `Badge` の `done` が灰の地に緑のチェックであること
     - 5 つの意味で印の形が違うこと
     - `mark={false}` で印が出ないこと
