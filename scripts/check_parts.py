@@ -27,6 +27,12 @@ backend/tests/unexpected_messages.json のコピーと比べる (各アプリの
 コピーと unexpected.py の文が同じかを確かめる). 無いときは「まだコピーして
 いません」と出すだけにし, 違うときは差に数える.
 
+Finder のダイアログを開く処理の正 parts/finder.py とボタンの正
+parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設定, データの
+分析, 推論の段階) のコピー (backend/src/<パッケージ>/finder.py と
+frontend/src/components/finder-buttons.tsx) と比べる (docs/DESIGN.md の
+R21). 無いときは「まだコピーしていません」と出すだけにし, 違うときは差に
+数える.
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす
@@ -64,6 +70,21 @@ STUDIO_STAGE_COPIES = (
     Path("backend") / "src" / "ml_studio" / "stage_names.json",
 )
 APP_STAGE_COPY = COPY_DIR / STAGE_NAMES_NAME
+
+# Finder の処理とボタンの正の名前と, それを使うアプリごとのコピー
+# (アプリのルートから. docs/DESIGN.md の R21)
+FINDER_NAMES = ("finder.py", "finder-buttons.tsx")
+FINDER_COPIES = {
+    app: (
+        Path("backend") / "src" / package / "finder.py",
+        COPY_DIR / "finder-buttons.tsx",
+    )
+    for app, package in (
+        ("ML-Pathfinder", "ml_pathfinder"),
+        ("ML-Fathom", "ml_fathom"),
+        ("ML-Provide", "ml_provide"),
+    )
+}
 
 # 語の表をコピーするライブラリ (ML-Studio の submodule に無い)
 LIBRARIES = ("ML-Quest", "ML-EDA", "ML-Inference", "ML-Found")
@@ -174,7 +195,7 @@ def compare_word_copy(
     required: bool
 ) -> None:
     """
-    語の表か段階の名前の表の 1 つのコピーを正と比べて結果を出す関数
+    正のファイルの 1 つのコピーを正と比べて結果を出す関数
 
     Parameters
     ----------
@@ -326,6 +347,38 @@ def report_unexpected(root: Path) -> list[str]:
     return differences
 
 
+def report_finder(root: Path) -> list[str]:
+    """
+    Finder の処理とボタンのコピーの比べの結果を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+
+    Returns
+    ----------
+    differences: list[str]
+        正と違うコピーの説明 (無いコピーは数えない)
+    """
+    # 正のハッシュと, Finder を使うアプリのコピー (取っていない submodule は
+    # report が数えるので飛ばす. 無いコピーは, アプリに順に入れるので数えない)
+    differences: list[str] = []
+    for name in FINDER_NAMES:
+        canon = root / CANON_DIR / name
+        print(f"{CANON_DIR / name}: {digest(canon)[:12]}")
+    for app, places in FINDER_COPIES.items():
+        if not (root / app / "frontend").is_dir():
+            continue
+        for name, place in zip(FINDER_NAMES, places):
+            compare_word_copy(
+                root / CANON_DIR / name, root / app / place,
+                f"{app}: {place}", differences, False
+            )
+
+    return differences
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     5 つのアプリのコピーを比べる関数
@@ -359,7 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parent.parent
     missing = [
         name for name in (
-            *NAMES, WORDS_NAME, STAGE_NAMES_NAME, UNEXPECTED_NAME
+            *NAMES, WORDS_NAME, STAGE_NAMES_NAME, UNEXPECTED_NAME,
+            *FINDER_NAMES
         )
         if not (root / CANON_DIR / name).is_file()
     ]
@@ -375,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         + report_words(root, args.libraries)
         + report_stage_names(root)
         + report_unexpected(root)
+        + report_finder(root)
     )
     code = 1 if args.strict and differences else 0
 

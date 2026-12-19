@@ -220,6 +220,35 @@ class CheckPartsTest(unittest.TestCase):
             out,
         )
 
+    def test_finder_copies(self) -> None:
+        # Finder を使う 3 つのアプリだけを比べる. 無いコピーは数えず,
+        # 正と違うコピーは差に数える
+        self.assertEqual(
+            set(check_parts.FINDER_COPIES),
+            {"ML-Pathfinder", "ML-Fathom", "ML-Provide"},
+        )
+        backend, buttons = check_parts.FINDER_COPIES["ML-Fathom"]
+        self.put(self.root / "ML-Fathom" / backend, self.canon("finder.py"))
+        changed = self.canon("finder-buttons.tsx") + b"// x\n"
+        self.put(self.root / "ML-Fathom" / buttons, changed)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            differences = check_parts.report_finder(self.root)
+        self.assertEqual(differences, [
+            "ML-Fathom: frontend/src/components/finder-buttons.tsx が"
+            "正と違います (1 行)",
+        ])
+        self.assertIn(
+            "ML-Fathom: backend/src/ml_fathom/finder.py は合っています",
+            out.getvalue(),
+        )
+        self.assertIn(
+            "ML-Provide: backend/src/ml_provide/finder.py は"
+            "まだコピーしていません",
+            out.getvalue(),
+        )
+        self.assertNotIn("ML-Dashboard", out.getvalue())
+
     def test_real_studio_copies_match(self) -> None:
         # このリポジトリの ML-Studio 自身のコピーが正と同じ
         canon = (ROOT / "parts" / check_parts.STAGE_NAMES_NAME).read_bytes()
