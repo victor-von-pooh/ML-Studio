@@ -42,6 +42,7 @@ ML-Provide/ML-Inference/src/ml_inference/anomaly.py: 回せる件数の上限: M
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
 ML-Fathom/backend/src/ml_fathom/groups.py: グループの数: API の項目の説明で, 画面に出す名前ではない
 ML-Fathom/backend/src/ml_fathom/problems.py: グループの数: API の項目の説明で, 画面に出す名前ではない
+ML-Fathom/backend/src/ml_fathom/demand.py: 日付の列: API の項目の説明で, 画面に出す名前ではない
 
 # 偶然の一致
 ML-CreateArchitecture/frontend/src/features/editor/ProjectDialogs.tsx: 未着手: チェックリストの項目の印で, 段階の状態の名前ではない
@@ -57,6 +58,13 @@ ML-Provide/frontend/src/features/reading/ReadingPanel.tsx: 分からない: 文�
 ML-Provide/frontend/src/lib/headings.ts: チャンネルの数: 画像のチャンネルの数の列の見出しで, 音声の手順の引数ではない
 ML-Provide/frontend/src/features/results/DemandCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
 ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Fathom/ML-Quest/src/ml_quest/check.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Fathom/backend/src/ml_fathom/problems.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Fathom/frontend/src/features/source/DemandFields.tsx: 日付の列: 需要の予測と発注の日付の列を選ぶ欄の名前で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Pathfinder/frontend/src/features/problems/HandoffCard.tsx: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Provide/frontend/src/features/bundles/BundlePage.tsx: 日付の列: 推論パッケージの説明の日付の列の行の名前で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Provide/frontend/src/lib/compare.ts: まとめる列: 結果の決まりの group_by の行の名前で, 同じ日の行をまとめる手順の引数ではない
 
 # 受け取る形に直す途中の写し (TODO.md の項目で消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). TODO.md の「問題の言葉の短い名前を ML-Quest が持ち, ML-Provide が受け取る」で消す

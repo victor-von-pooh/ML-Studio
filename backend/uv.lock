@@ -1416,6 +1416,8 @@ requires-dist = [
     { name = "segmentation-models-pytorch", marker = "extra == 'smp'", specifier = ">=0.3" },
     { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0" },
     { name = "torch", specifier = ">=2.6" },
+    { name = "torch", marker = "extra == 'geometric'", specifier = ">=2.6,<2.16" },
+    { name = "torch", marker = "extra == 'monai'", specifier = ">=2.6,<2.16" },
     { name = "torch-geometric", marker = "extra == 'geometric'", specifier = ">=2.4" },
     { name = "torchaudio", marker = "extra == 'torchaudio'", specifier = ">=2.3" },
     { name = "torchvision", marker = "extra == 'torchvision'", specifier = ">=0.18" },
@@ -1521,7 +1523,7 @@ data = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=799f0c4" },
+    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=e22287e" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml" },
