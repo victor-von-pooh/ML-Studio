@@ -51,7 +51,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 
 1. 方針を変える場合や新しい機能を加える場合は, 先に docs/DESIGN.md を直す
 2. 次の確認, 検査, テストを通し, 実際に起動して画面を確かめる
-    - 文書とファイルの決まりの確認 (`python scripts/check_docs.py`). 見るのは, 触れてよいリポジトリの一覧に無い名前, 手元のパス, TODO.md の形
+    - 文書とファイルの決まりの確認 (`python scripts/check_docs.py`). 見るのは, 触れてよいリポジトリの一覧に無い名前と手元のパス
     - 共通のライブラリのバージョンの確認 (`python scripts/check_versions.py`)
     - 共通の部品のコピーと正の差の確認 (`python scripts/check_parts.py`) と, 正の検査 (`scripts/lint_parts.sh`. ML-Studio の frontend で pnpm install をした後に実行する)
     - 画面に出す名前の写しの確認 (`cd backend && uv run python ../scripts/check_names.py`). 見るのは, 持ち主の表と同じ名前を別のリポジトリが手で書いた所 (docs/DESIGN.md の 5 の節の「名前の置き場所」)

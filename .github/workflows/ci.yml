@@ -34,7 +34,7 @@ jobs:
             bash .github/changes.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 
-  # 文書とファイルの決まり (触れてよいリポジトリ, 手元のパス, TODO.md の形) と,
+  # 文書とファイルの決まり (触れてよいリポジトリ, 手元のパス) と,
   # ML-Studio の木の中の共通のライブラリのバージョン (docs/DESIGN.md の表) と,
   # 各アプリの共通の部品のコピーと ML-Studio の正の差 (R12. 差があれば落とす)
   docs:
