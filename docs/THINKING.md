@@ -1,6 +1,6 @@
 # 課題の整理と TODO の決め方
 
-12 のリポジトリ (ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile) でまだやっていないことは, ML-Studio と ML-Mobile の TODO.md にまとめておく. ML-Mobile には Android アプリのことだけを置く.
+12 のリポジトリ (ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile) でまだやっていないことは, ML-Studio の TODO.md 1 つにまとめておく. 1 つの打ち手がいくつものリポジトリの事実を潰すことがあり, 課題の木も ML-Studio に 1 つしかないので, TODO もリポジトリで分けない.
 
 気付いたものから順に TODO.md に足していくと, 全体の目的に効くものが後回しになってしまうので, 何を載せるかはこの文書の手順で決める. 人もエージェントも, どこで作業するときもこの手順に従う.
 
