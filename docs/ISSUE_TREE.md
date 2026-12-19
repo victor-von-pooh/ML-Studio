@@ -234,10 +234,7 @@
 
 #### タスクに依らない
 
-- ML-Studio の操作ガイドの 11 章は学習の終わりの通知が「最長 30 分ほど」で出ると書き, ML-Mobile の設定の画面と操作ガイドは学習が動いている間は約 1 分ごとに確認すると書いていて, 食い違う (実際には終わってから 22 秒で届いた) [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章と ML-Mobile の docs/GUIDE.md の 6 章. 22 秒で届いたことは画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通して確かめた]
-- ホーム画面のウィジェットの名前が, ML-Studio の操作ガイドの 11 章では「学習の進み」, ML-Mobile の画面と操作ガイドでは「学習の進捗」と食い違う [確かめた: Pixel 8 のウィジェットの一覧で ML-Mobile 0ef3f45 を見た. 文は ML-Studio の docs/GUIDE.md の 11 章]
 - Mac の ML-Studio が起動し直すと, QR コードを読み直すまで ML-Mobile がつながらない [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章 (起動し直すと全てのスマホのトークンが効かなくなる)]
-- ML-Studio の操作ガイドの 11 章は, ML-Mobile の写真のタブで 1 枚の写真を送って推論すると書き, ML-Mobile の操作ガイドは最大 10 枚をまとめて推論できると書いていて, 食い違う [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章の「つないだ後の画面」の表, ML-Mobile の docs/GUIDE.md の「複数枚をまとめて推論する」]
 - 同じ結果が, 結果のタブのカードでは「この結果」が「確認できない」, 結果の詳細では「この結果: 注意」と別の言葉で出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
 - ML-Mobile の結果の詳細では, 判定に使う数がそろっていない (灰) 結果も「この結果: 注意」の黄の印で出る [文書やコードから言える: ML-Mobile の ui/results/ResultDetailScreen.kt と ui/common/StatusChip.kt (Verdict.Unknown を黄の「注意」にする), ML-Provide の briefs.py (灰の結果の verdict は unknown)]
 
