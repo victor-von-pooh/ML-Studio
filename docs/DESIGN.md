@@ -1284,11 +1284,16 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `states` | 段階の状態の名前 | `parts/stage-names.json` |
 | `levels` | 学習の評価の短い名前 | ML-Quest |
 | `level_badges` | 学習の評価のバッジの語 | ML-Quest |
-| `verdicts` | この結果のラベル (キーは判定の色 `level`) | ML-Provide |
-| `verdict_heads` | 理由の文の頭の言葉 (キーは `level`. 灰の `unknown` は頭を持たないので無い) | ML-Provide |
-| `reason_headings` | 理由の見出し (キーは `level`) | ML-Provide |
+| `verdicts` | この結果のラベル (キーは判定のキー `verdict`. `unknown` は黄と灰のどちらも指す) | ML-Provide |
+| `verdict_heads` | 理由の文の頭の言葉 (キーは `verdict`) | ML-Provide |
+| `reason_headings` | 理由の見出し (キーは `verdict`) | ML-Provide |
+| `level_verdicts` | この結果のラベル (キーは判定の色 `level`) | ML-Provide |
+| `level_verdict_heads` | 理由の文の頭の言葉 (キーは `level`. 灰の `unknown` は頭を持たないので無い) | ML-Provide |
+| `level_reason_headings` | 理由の見出し (キーは `level`) | ML-Provide |
 | `warnings` | ジョブの警告の文 | ML-Studio |
 | `series` | loss の曲線の系列名 (`train`, `valid`) | ML-Inference の `SPLIT_NAMES` から ML-Studio が組み立てる |
+
+`verdicts`, `verdict_heads`, `reason_headings` は判定のキー `verdict` で引く前からある表で, v1 の中ではキーも意味も変えない (下の「バージョンの決まり」). 判定の色 `level` で引く表は, `level_` で始まる別の名前の表にする. ML-Mobile は `level_` の表があれば `brief.level` で引き, 無い ML-Studio では前の表を `brief.verdict` で引く. そのときは判定の色も `verdict` から決める (`reliable` は緑, `unreliable` は赤, `unknown` は前の表の語に合わせて黄). ML-Studio の画面は `level_` の表だけを使う.
 
 
 - 書くエンドポイントは, 写真の推論, 学習の中断, 学習のやり直しの 3 つだけで, 他は全て読むだけ. 中断は動いている学習を止めるだけで, 強制 (プロセスへの割り込み) はできない. 消すことと, 新しい設定で学習を開始することもできない. 学習を開始できるのは, この Mac で前に動かした学習のやり直しだけ (スマホを無くしたときの被害を小さくするため). やり直しで起こりうる被害は, 下の「同じ設定で学習をやり直す」の安全の項に書く

@@ -75,7 +75,10 @@ OWNERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ml_modelcontrol.pretrained", ()),
     ("ml_modelcontrol.templates", ("ARG_NAMES",)),
     ("ml_dashboard.core.job_state", ("job_state_names",)),
-    ("ml_provide.verdict_names", ("REASON_HEADS", "REASON_HEADINGS")),
+    ("ml_provide.verdict_names", (
+        "REASON_HEADS", "REASON_HEADINGS", "VERDICT_KEY_HEADS",
+        "VERDICT_KEY_HEADINGS",
+    )),
 )
 
 # 古いバージョンのライブラリに無いことがある持ち主のモジュール (読めない

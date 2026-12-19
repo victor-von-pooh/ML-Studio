@@ -10,10 +10,13 @@ export type NameTable = Readonly<Record<string, string>>
 export interface ScreenNames {
   /** 学習の評価の段階 (good, unclear, bad, unknown) のバッジの名前 */
   level_badges: NameTable
-  /** この結果の判定の色 (good, unclear, bad, unknown) ごとのラベル (「この結果: 良い」など) */
-  verdicts: NameTable
+  /**
+   * この結果の判定の色 (good, unclear, bad, unknown) ごとのラベル (「この結果: 良い」など). 判定のキー
+   * (verdict) で引く前の形の表 `verdicts` は, スマホ用の API の v1 のために残したもので, 画面は使わない
+   */
+  level_verdicts: NameTable
   /** この結果の判定の理由の文の頭の言葉 (キーは色. 「差がはっきりしない」など. 灰は頭を持たない) */
-  verdict_heads: NameTable
+  level_verdict_heads: NameTable
 }
 
 /** 名前の表のエンドポイント */
@@ -42,9 +45,11 @@ async function requestNames(): Promise<ScreenNames | null> {
     if (!response.ok) return null
     const body: unknown = await response.json()
     if (typeof body !== 'object' || body === null) return null
-    const { level_badges, verdicts, verdict_heads } = body as Record<string, unknown>
-    if (!isTable(level_badges) || !isTable(verdicts) || !isTable(verdict_heads)) return null
-    return { level_badges, verdicts, verdict_heads }
+    const { level_badges, level_verdicts, level_verdict_heads } = body as Record<string, unknown>
+    if (!isTable(level_badges) || !isTable(level_verdicts) || !isTable(level_verdict_heads)) {
+      return null
+    }
+    return { level_badges, level_verdicts, level_verdict_heads }
   } catch {
     return null
   }

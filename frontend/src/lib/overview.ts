@@ -50,7 +50,7 @@ export type ConclusionLevel = 'good' | 'unclear' | 'bad' | 'unknown'
 export interface Conclusion {
   /** 判定の色 (`brief.level`. 要約が無ければ null) */
   level: ConclusionLevel | null
-  /** バッジの語 (「この結果: 注意」など. 名前の表の verdicts. 表が無ければ色の値のまま) */
+  /** バッジの語 (「この結果: 注意」など. 名前の表の level_verdicts. 表が無ければ色の値のまま) */
   label: string | null
   /** 黄のときにバッジのすぐ後に出す, 理由の文の頭 (「差がはっきりしない」. 他は null) */
   head: string | null
@@ -189,7 +189,7 @@ const BUT = 'ただし、'
 
 /**
  * 「この結果: 注意」と「この結果: 判定できない」の印に添える, 何に注意するかの文を取る. 印だけでは
- * 何に注意すればよいか分からないので, 文を添える. 理由の文の頭の言葉 (名前の表の verdict_heads の
+ * 何に注意すればよいか分からないので, 文を添える. 理由の文の頭の言葉 (名前の表の level_verdict_heads の
  * 色の語に「。」を付けたもの. 黄の「差がはっきりしない。」) を外す. 黄の頭の言葉は印のすぐ後に出すため.
  * 灰の理由の文は頭の言葉を持たない. ML-Provide の結論のカードと一覧も同じ扱いにしている.
  * 表が無いときは外さない. 残りに「ただし、」があれば, 最後の「ただし、」の後ろだけを取る
@@ -206,8 +206,8 @@ function toCaution(brief: Raw | null, names: ScreenNames | null): string | null 
   const reason = textOf(brief.reason)
   if (reason === null) return null
   const head =
-    names !== null && Object.hasOwn(names.verdict_heads, level)
-      ? `${names.verdict_heads[level]}。`
+    names !== null && Object.hasOwn(names.level_verdict_heads, level)
+      ? `${names.level_verdict_heads[level]}。`
       : null
   const rest = head !== null && reason.startsWith(head) ? reason.slice(head.length) : reason
   const at = rest.lastIndexOf(BUT)
@@ -216,8 +216,8 @@ function toCaution(brief: Raw | null, names: ScreenNames | null): string | null 
 }
 
 /**
- * 結論の良し悪しを, 色とラベルにする. ラベルは名前の表の verdicts (キーは色) から引き, 表が無ければ
- * 色の値のまま. 黄は, バッジのすぐ後に出す理由の文の頭 (verdict_heads の unclear) も返す
+ * 結論の良し悪しを, 色とラベルにする. ラベルは名前の表の level_verdicts (キーは色) から引き, 表が無ければ
+ * 色の値のまま. 黄は, バッジのすぐ後に出す理由の文の頭 (level_verdict_heads の unclear) も返す
  *
  * @param brief - 結果の要約 (無ければ null)
  * @param names - 名前の表 (読めていなければ null)
@@ -227,10 +227,10 @@ function toConclusion(brief: Raw | null, names: ScreenNames | null): Conclusion 
   const level = levelOf(brief)
   if (level === null) return { level: null, label: null, head: null }
   const head =
-    level === 'unclear' && names !== null && Object.hasOwn(names.verdict_heads, level)
-      ? names.verdict_heads[level]!
+    level === 'unclear' && names !== null && Object.hasOwn(names.level_verdict_heads, level)
+      ? names.level_verdict_heads[level]!
       : null
-  return { level, label: nameOf(names?.verdicts, level), head }
+  return { level, label: nameOf(names?.level_verdicts, level), head }
 }
 
 function toPart(row: Raw): OverviewPart | null {
