@@ -342,7 +342,7 @@ curl -X DELETE -H "x-studio-token: <トークン>" http://100.101.102.103:8760/a
 | `起動できません: --host の … は Tailscale の IP (100.64.0.0/10 の中) ではありません. …` | `--host` に, メニューバーの Tailscale のアイコンで見たこの Mac の IP を渡す (`0.0.0.0` や家の Wi-Fi の IP は受け付けない) |
 | `起動できません: --mobile-host の … は MagicDNS の名前の形ではありません. …` | `--mobile-host` に `.ts.net` で終わる名前を渡す (英数字と `-` と `.` だけ) |
 | `警告: --mobile-host が無いので、ML-Mobile とつなぐ QR コードを出しません。…` | ML-Studio は起動している. 止めて, `--mobile-host` に MagicDNS の名前を足して起動し直す |
-| ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
+| ML-Mobile が「QR コードに含まれる接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が … 文字で短すぎます。…` | 24 文字以上の値にするか, `ML_STUDIO_MOBILE_TOKEN` を外して起動する |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN に使えない文字があります。…` | 空白や日本語を含まない, 表示できる ASCII 文字だけの値にする |
 | `起動できません: ML_STUDIO_MOBILE_TOKEN が ML-Studio の画面のトークンと同じです. …` | `ML_STUDIO_MOBILE_TOKEN` と `ML_STUDIO_TOKEN` を別の値にする |
@@ -366,11 +366,11 @@ curl -X DELETE -H "x-studio-token: <トークン>" http://100.101.102.103:8760/a
 | ML-Studio を更新 (`git pull`) した後, 足した外部のライブラリの部品が読めない | 足したライブラリは前のバージョンのまま残る. `make setup EXTRAS="timm einops"` のように足した extra を選んで入れ直す |
 | 段階を移ったら保存していない変更が消えた | 保存していない変更は下書きに残っている. 4 章の表の通りに下書きを戻す |
 | 各段階の画面のエラーや操作が分からない | 各アプリの操作ガイドの「困ったとき」を見る ([ML-Pathfinder](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md#9-困ったとき), [ML-Fathom](https://github.com/victor-von-pooh/ML-Fathom/blob/main/docs/GUIDE.md#20-困ったとき), [ML-CreateArchitecture](https://github.com/victor-von-pooh/ML-CreateArchitecture/blob/main/docs/GUIDE.md#12-困ったとき), [ML-Dashboard](https://github.com/victor-von-pooh/ML-Dashboard/blob/main/docs/GUIDE.md#9-困ったとき), [ML-Provide](https://github.com/victor-von-pooh/ML-Provide/blob/main/docs/GUIDE.md#13-困ったとき)) |
-| ML-Mobile が「ML-Studio につながりません…」と出す (Tailscale が切れている場合) | Mac と Pixel の Tailscale が両方つながっているかを確認する (Tailscale のアプリで接続をオンにし, 同じアカウントでログインしている). Mac で ML-Studio が `--mobile` で動いているかも確認する |
-| ML-Mobile が「ML-Studio につながりません…」と出す (名前が引けない場合) | Tailscale の管理画面の DNS で MagicDNS が有効かを確認する. `--mobile-host` に渡した名前が, メニューバーの Tailscale のアイコンで見た名前と同じかも確認する |
-| ML-Mobile が「QR コードの中の接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む. 11 章を見る |
+| ML-Mobile が「ML-Studio に接続できません…」と出す (Tailscale が切れている場合) | Mac と Pixel の Tailscale が両方つながっているかを確認する (Tailscale のアプリで接続をオンにし, 同じアカウントでログインしている). Mac で ML-Studio が `--mobile` で動いているかも確認する |
+| ML-Mobile が「ML-Studio に接続できません…」と出す (名前が引けない場合) | Tailscale の管理画面の DNS で MagicDNS が有効かを確認する. `--mobile-host` に渡した名前が, メニューバーの Tailscale のアイコンで見た名前と同じかも確認する |
+| ML-Mobile が「QR コードに含まれる接続コードが使えません…」と出す | 接続コードは 5 分で切れて 1 回しか使えない. ML-Studio を動かしている Mac の端末で Enter を押し, 出し直した QR コードを読む. 11 章を見る |
 | ML-Mobile が「保存した接続情報を今は読み込めません. アプリを開き直してください」と出す | ML-Mobile を閉じて開き直す. 続くときは QR コードを読み直す (11 章) |
-| ML-Mobile が「この端末に接続を覚えられませんでした. もう一度つないでください. …」と出す | もう一度つなぐ. 直らないときは QR コードを読み直す |
+| ML-Mobile が「この端末に接続情報を保存できませんでした…」と出す | もう一度つなぐ. 直らないときは QR コードを読み直す |
 | 学習が終わっても通知が来ない | 端末の設定で ML-Mobile の通知を許可する. 細部は ML-Mobile の操作ガイドの「6. 通知とウィジェット」を見る |
 | 「結果」のタブで結論が隠れている | 元の実験の判定が赤の結果は結論を隠す. 理由を読んだ上で見るときは「承知の上で結論を見る」を押す |
 | 「写真」のタブで写真を送れない | 画面の文に従う. 推論パッケージが無いときは 11 章の「スマホでできること」を見る |
