@@ -234,7 +234,7 @@
 
 #### タスクに依らない
 
-- トップページ (問題が 1 つも無いとき) が, 文字による概要説明と「チュートリアルで始める」か「新しい問題を作る」かのボタンだけである [文書やコードから言える: ML-Studio の frontend/src/Home.tsx]
+- トップページが, 文字による概要説明と「チュートリアルで始める」と「新しい問題を作る」の 2 つのボタンだけである [文書やコードから言える: ML-Studio の frontend/src/Home.tsx の問題が 1 つも無いときの入口]
 
 ### 課題とデータの準備
 
@@ -286,7 +286,7 @@
 
 #### タスクに依らない
 
-- Mac で動かすことが想定されているため, GPU (CUDA) を使うことは無い [文書やコードから言える: ML-Studio の README.md (Mac で動く ML-Studio), ML-Found の src/ml_found/utils/device.py (cuda, mps, cpu の順に使えるものを選ぶ)]
+- Mac で動かすことが想定されているため, GPU (CUDA) を使うことは現状無い [文書やコードから言える: ML-Studio の docs/DESIGN.md (Linux でも PyTorch は CUDA の無いバージョンを取る)]
 
 ### 結論の取り出し
 
