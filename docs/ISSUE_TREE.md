@@ -91,7 +91,7 @@
 - 画像のパスの列を持つ表を入れると, 表だけを問題の保存場所と学習のプロジェクトの data/ にコピーし, パスの先の画像はコピーしない [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
 - 画像のフォルダと, 画像のパスの列を持つ表 (episodes.csv) を入れたフォルダを選ぶと, 「表のファイル 1 個 (episodes.csv) は使っていません」と出て, 画像と表を組にして読まない [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
 - 5 の節で型を選ぶ前に, 次にすることのバーが「この画面で、データを選ぶ」と出るが, 次に答える問いは型と役割の問いになっている [確かめた: 傘の課題を f90d229 で通した]
-- 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に, 学習しない「既製のモデルをそのまま (指示、例、検索を足す)」がある (選ぶと, 学習をしない雛形を書き出す) [文書やコードから言える: ML-Quest の src/ml_quest/questions.py の METHODS と ml.use の問い, src/ml_quest/types.py の TYPE_DEFINITIONS]
+- 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に, 学習しない「既製のモデルをそのまま (指示、例、検索を足す)」がある (雛形を書き出せるのは役割が予測する (画像の分類), まとめる, ランキングのときで, どれも学習をしない雛形になる) [文書やコードから言える: ML-Quest の src/ml_quest/questions.py の METHODS と ml.use の問い, src/ml_quest/skeleton.py と ready_skeleton.py の ready_message]
 
 ### モデルの作成と学習
 
@@ -208,7 +208,7 @@
 - 同じ推論パッケージの名前が, Mac の推論の段階では「… (2026/12/20 00:28 に学習した分類)」, ML-Mobile の写真のタブ, 結果, 履歴では「… (label_classification/2026-12-20/00-28-33)」と食い違う [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
 - 推論の結果の理由の文が, 差がはっきりしない (黄) 結果でも, 判定に使う数がそろっていない (灰) 結果でも「確認できない。」で始まる [文書やコードから言える: ML-Provide の backend/src/ml_provide/briefs.py の理由の文の作り方と verdict_names.py の VERDICT_LABELS, ML-Studio の docs/DESIGN.md の R33 の「判定の言葉」(「確認できない」は使わない)]
 - 雛形の無い課題で自分で書いた学習のスクリプトの実験からは, モデルの定義とデータの分析の段階のデータセットの形に書き直さないと推論パッケージを作れない [文書やコードから言える: ML-Studio の docs/DESIGN.md の R35 の「今の動き」. ML-Inference の src/ml_inference/bundle.py と ML-Provide の backend に, 自分で書いた入口 (script) から作る推論パッケージが無い]
-- 推論の段階の推論パッケージを足す方法に, 学習せずに既製のモデルから推論パッケージを作る「既製のモデルから作る」がある [文書やコードから言える: ML-Provide の frontend/src/features/bundles/BundlesPage.tsx と ReadyBundleDialog.tsx]
+- 推論の段階の推論パッケージを足す方法に, 学習せずに使える推論パッケージを足す「既製のモデルから作る」がある [文書やコードから言える: ML-Provide の frontend/src/features/bundles/BundlesPage.tsx と ReadyBundleDialog.tsx]
 
 ### 運用
 
