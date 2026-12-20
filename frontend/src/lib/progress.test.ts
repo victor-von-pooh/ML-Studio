@@ -337,6 +337,28 @@ describe('nextStepOf', () => {
     })
   })
 
+  it('後ろの段階が全て不要なら, 全て済んだと出さずに問題の設定の段階の短い文を出す', () => {
+    const progress = map(['done', 'skip', 'skip', 'skip', 'skip'])
+    progress.problem = item('done', {
+      summary: '機械学習を使わないと決めました (データでは確かめていません)。',
+    })
+    expect(nextStepOf(progress)).toEqual({
+      stage: null,
+      label: '',
+      detail: '機械学習を使わないと決めました (データでは確かめていません)。',
+      path: null,
+      marked: false,
+      opens: true,
+    })
+    // 短い文が空なら既定の文. 済んだ段階が 1 つでもあれば既定の文
+    expect(nextStepOf(map(['done', 'skip', 'skip', 'skip', 'skip']))?.detail).toBe(
+      '全ての段階が済みました。',
+    )
+    const some = map(['done', 'skip', 'skip', 'skip', 'done'])
+    some.problem = item('done', { summary: '書き出しました。' })
+    expect(nextStepOf(some)?.detail).toBe('全ての段階が済みました。')
+  })
+
   it('選んだ段階より前に読めない段階があれば決めず, 後ろの読めない段階は見ない', () => {
     expect(nextStepOf(map([null, 'none', 'blocked', 'blocked', 'blocked']))).toBeNull()
     expect(nextStepOf(map(['done', null, 'done', 'done', 'done']))).toBeNull()

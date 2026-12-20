@@ -1611,6 +1611,25 @@ describe('ML-Studio の画面', () => {
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 
+      it('後ろの段階が全て不要なら, 問題の設定の段階の短い文を出してボタンを出さない', async () => {
+        localStorage.setItem('studio-project', '111111111111')
+        reply({
+          problem: ['done', '機械学習を使わないと決めました (データでは確かめていません)。'],
+          data: ['skip', ''],
+          model: ['skip', ''],
+          train: ['skip', ''],
+          infer: ['skip', ''],
+        })
+        mockProblems(projects)
+        await renderShell()
+        await screen.findByRole('region', { name: '次にすること' })
+        expect(screen.getByTestId('next-step-title')).toHaveTextContent(
+          /^機械学習を使わないと決めました \(データでは確かめていません\)。$/,
+        )
+        expect(screen.queryByTestId('next-step-detail')).toBeNull()
+        expect(within(bar()).queryByRole('link')).toBeNull()
+      })
+
       // マスコットのエミル (docs/DESIGN.md 14 の節). 場面で絵を替え, 中身が替わった時とバーを出した時だけ動かす
       describe('エミル', () => {
         const emil = () => within(bar()).getByTestId('emil')
@@ -2604,6 +2623,21 @@ describe('問題のページ', () => {
     render(<Shell />)
     const folded = await screen.findByText('推論まで済みました (5 つの段階が全て済み)')
     expect(folded.closest('details')).not.toHaveAttribute('open')
+    cleanup()
+
+    // 後ろの段階が全て不要 (機械学習を使わない) なら, 推論まで済んだとは出さない
+    const skip = mark('skip', '')
+    studio.reply = {
+      status: 200,
+      body: {
+        ...partedOverview(),
+        parts: [],
+        part_progress: [],
+        progress: { problem: done, data: skip, model: skip, train: skip, infer: skip },
+      },
+    }
+    render(<Shell />)
+    await screen.findByText('問題の設定で終えました (後ろの段階は不要)')
     cleanup()
 
     // 推論だけ古いときは, 推論の行を開いて上に出し, 済んだ 4 つを畳む

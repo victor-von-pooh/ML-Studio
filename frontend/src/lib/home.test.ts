@@ -64,6 +64,18 @@ describe('ホームの 1 行の次にすること', () => {
       'モデルの作成・選定を開く',
     )
     expect(homeStepOf(single({})).text).toBe('全ての段階が済みました。')
+    const skip = mark('skip')
+    expect(
+      homeStepOf(
+        single({
+          problem: mark('done', '機械学習を使わないと決めました (データでは確かめていません)。'),
+          data: skip,
+          model: skip,
+          train: skip,
+          infer: skip,
+        }),
+      ).text,
+    ).toBe('機械学習を使わないと決めました (データでは確かめていません)。')
     expect(homeStepOf(single({ problem: null, data: mark('none') })).text).toBe(
       '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
     )
