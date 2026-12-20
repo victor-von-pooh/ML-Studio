@@ -329,6 +329,7 @@ ML-Studio は 1 つの FastAPI のアプリに, 各アプリの `create_api` を
 - 段階の名前と段階の状態の名前は, `parts/stage-names.json` を正にする. ML-Studio の画面 (`frontend/src/stage-names.json`) とバックエンド (`ml_studio/stage_names.json`) はそのコピーを読み, 5 つのアプリの画面は `frontend/src/components/stage-names.json` にコピーする. どのコピーも正と同じことを `check_parts.py` で確かめる. スマホ用の API は同じ表を `GET /names` (11 の節) で返し, ML-Mobile は名前を持たない
 - 依存の向きで import できない所 (ML-EDA の `NO_LEAD_TASK_NAMES` と ML-Quest の `TASK_NAMES`, ML-Quest の `OUTPUT_NAMES` と ML-Inference の `FORM_NAMES` の同じ名前など) だけは写しを置き, 持ち主と同じことを確かめるテストを置く
 - 写しは `scripts/check_names.py` が見つける. 持ち主の表にある値と同じ文字列を, 別のリポジトリのソース (テストと `parts/` のコピーを除く) が手で書いていれば, 場所と持ち主の表を出して落ちる. 空白を除いて 3 字未満の値と ASCII の字だけの値は見ない (普通の語やキーと同じ綴りで偶然に一致するため). `scripts/names_allow.txt` に理由を添えて書いてよいのは, 上の import できない所の写し, 画面に出ない文 (API の項目の説明など), 偶然の一致の 3 つと, 受け取る形に直す途中の写し (TODO.md に消す項目があるもの) だけ. 一覧に使われていない行が残っていても落ちる. CI の `backend` のジョブと `make check` で流す
+- 名前の写しの確認も流す. ML-Dashboard, ML-Provide, ML-Fathom は, 画面のテスト用に名前の写し (`frontend/src/test/names.json`) を持つ. この写しの `metrics` と `evaluation_columns` を, ML-Studio の環境にある ML-Quest の `METRIC_NAMES` と `EVALUATION_COLUMN_NAMES` と比べ, 違えばそのキーを出して落ちる. ML-Quest で指標の名前を変えたときに, 写しの作り直し忘れを見つけるため
 - 文に組み込む別の形 (「予測」と「予測する」, 「検証の」と「検証用」) も写しとして扱う. 文の方を, 持ち主の名前をそのまま使う形に書き直す
 - 推論パッケージの種類のうちタスクに当たるもの (`anomaly`, `uplift`, `price`, `demand`, `group`, `rank`) は, タスクの名前で出す
 - 名前の中身は, 上の「機械学習の言葉」の決め方に従う

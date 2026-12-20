@@ -29,9 +29,15 @@ docstring と f 文字列の一部は除く) と, 画面のコードのタグの
 - 空白を除いて 3 字未満の値 (MIN_LENGTH の理由を参照)
 - 許可の一覧 (scripts/names_allow.txt) に「ファイル: 値: 理由」で書いた組
 
+あわせて, 画面のテストが使う名前の写し (QUEST_COPY_APPS の各アプリの
+frontend/src/test/names.json) が, ML-Quest の表 (QUEST_COPY_TABLES) と
+同じかを見る. 見るのは指標の名前と評価の列の名前. ML-Quest で名前を
+変えたのに写しを作り直し忘れたら, ここで見つかる.
+
 見つけたら, ファイル, 行, 値, 持ち主の表の名前を出して 1 で終わる. 許可の
-一覧に使われていない行があるときも 1 で終わる. 何も無ければ 0 で終わる.
-持ち主の表を読めないとき, submodule を取っていないとき, ソースや許可の一覧を
+一覧に使われていない行があるときと, 名前の写しが ML-Quest の表と違う
+ときも 1 で終わる. 何も無ければ 0 で終わる. 持ち主の表を読めないとき,
+submodule を取っていないとき, ソース, 許可の一覧, 名前の写しのどれかを
 読めないときは 2 で終わる.
 ML-Studio のバックエンドの環境で動かす (cd backend && uv run python
 ../scripts/check_names.py)
@@ -85,6 +91,17 @@ OWNERS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # ときは飛ばしたことを出し, 落とさない)
 OPTIONAL_OWNERS = frozenset({"ml_quest.evaluation_names"})
 
+# 画面のテストが使う名前の写し (各アプリのバックエンドの /api/names と同じ
+# 中身) を持つアプリと, 写しの置き場所 (アプリのルートから)
+QUEST_COPY_APPS = ("ML-Dashboard", "ML-Provide", "ML-Fathom")
+QUEST_COPY = Path("frontend") / "src" / "test" / "names.json"
+
+# 名前の写しのキーと, 同じ中身であるべき ML-Quest の表の名前
+QUEST_COPY_TABLES = {
+    "metrics": "METRIC_NAMES",
+    "evaluation_columns": "EVALUATION_COLUMN_NAMES",
+}
+
 # 走査する入れ子のライブラリのパッケージ. ML-Studio のバックエンドの環境が
 # 入れたもの (backend/pyproject.toml の tool.uv.sources) の src を見る
 LIBRARIES = (
@@ -128,6 +145,9 @@ TEST_FILE = re.compile(
 # 書くので, 名前の写しと見分けられないため (下限を 2 にすると, 偶然の
 # 一致が 100 件ほど増える)
 MIN_LENGTH = 3
+
+# ML-Studio のリポジトリのルート
+ROOT = Path(__file__).resolve().parent.parent
 
 # 許可の一覧の置き場所 (このスクリプトと同じディレクトリ)
 ALLOW_NAME = "names_allow.txt"
@@ -671,6 +691,119 @@ def find_copies(
     return copies
 
 
+def quest_tables() -> dict[str, Any]:
+    """
+    名前の写しと比べる ML-Quest の表を読む関数
+
+    Returns
+    ----------
+    tables: dict[str, Any]
+        キーが名前の写しのキー, 値が ML-Quest の表の中身の辞書
+
+    Raises
+    ----------
+    ImportError
+        ML-Quest を import できないか, 表が無いとき
+    ValueError
+        表を JSON にできないとき
+    """
+    module = importlib.import_module("ml_quest")
+    tables: dict[str, Any] = {}
+    for key, attr in QUEST_COPY_TABLES.items():
+        if not hasattr(module, attr):
+            raise ImportError(f"ml_quest に {attr} がありません")
+        # GET /api/names と同じく JSON を通した形にそろえる (tuple や
+        # 数のキーを, 写しと同じ形で比べるため)
+        table = getattr(module, attr)
+        try:
+            text = json.dumps(table, ensure_ascii=False)
+        except TypeError as error:
+            message = f"ml_quest.{attr} を JSON にできません"
+            raise ValueError(message) from error
+        tables[key] = json.loads(text)
+
+    return tables
+
+
+def table_differences(copy: Any, table: Any, place: str) -> list[str]:
+    """
+    名前の写しと ML-Quest の表の違う所を返す関数
+
+    Parameters
+    ----------
+    copy: Any
+        写しの中身 (JSON を読んだもの)
+    table: Any
+        ML-Quest の表の中身
+    place: str
+        比べている所の名前 (キーを「.」でつないだもの)
+
+    Returns
+    ----------
+    differences: list[str]
+        違う所の説明. 辞書どうしはキーごとに奥まで比べる
+    """
+    if isinstance(copy, dict) and isinstance(table, dict):
+        differences: list[str] = []
+        for key in table:
+            if key not in copy:
+                differences.append(f"{place}.{key} が写しにありません")
+            else:
+                differences += table_differences(
+                    copy[key], table[key], f"{place}.{key}"
+                )
+        for key in copy:
+            if key not in table:
+                differences.append(f"{place}.{key} は ML-Quest にありません")
+        return differences
+    if copy == table:
+        return []
+    shown_copy = json.dumps(copy, ensure_ascii=False)
+    shown_table = json.dumps(table, ensure_ascii=False)
+
+    return [
+        f"{place} が違います (写し: {shown_copy}, ML-Quest: {shown_table})"
+    ]
+
+
+def stale_copies(root: Path, tables: dict[str, Any]) -> list[str]:
+    """
+    名前の写しが ML-Quest の表と違う所を探す関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+    tables: dict[str, Any]
+        キーが名前の写しのキー, 値が ML-Quest の表の中身の辞書
+
+    Returns
+    ----------
+    stale: list[str]
+        違う所ごとの説明の一覧. 各行は, 写しのファイル (ルートからの
+        パス) と違う所を「: 」でつないだ文字列
+
+    Raises
+    ----------
+    OSError
+        写しを読めなかったとき
+    ValueError
+        写しが JSON として読めなかったとき
+    """
+    stale: list[str] = []
+    for app in QUEST_COPY_APPS:
+        place = Path(app) / QUEST_COPY
+        copy = json.loads((root / place).read_text(encoding="utf-8"))
+        for key, table in tables.items():
+            if not isinstance(copy, dict) or key not in copy:
+                stale.append(f"{place.as_posix()}: {key} がありません")
+                continue
+            for difference in table_differences(copy[key], table, key):
+                stale.append(f"{place.as_posix()}: {difference}")
+
+    return stale
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     画面に出す名前の写しを探して出す関数
@@ -691,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
         description="持ち主の表と同じ名前を手で書いた所 (写し) を探す"
     )
     parser.parse_args(argv)
-    root = Path(__file__).resolve().parent.parent
+    root = ROOT
 
     # submodule と持ち主の表
     missing = [app for app in APPS if not (root / app / "frontend").is_dir()]
@@ -702,6 +835,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         owners, files, skipped = owner_tables(root)
         roots = source_roots(root)
+        tables = quest_tables()
     except (ImportError, OSError, ValueError) as error:
         print(
             f"持ち主の表を読めません ({error}). ML-Studio のバックエンドの"
@@ -728,6 +862,12 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeDecodeError) as error:
         print(f"ソースを読めません ({error})", file=sys.stderr)
         return 2
+    # 名前の写しと ML-Quest の表
+    try:
+        stale = stale_copies(root, tables)
+    except (OSError, ValueError) as error:
+        print(f"名前の写しを読めません ({error})", file=sys.stderr)
+        return 2
     used = {(place, value) for place, _, value, _ in copies}
     shown = [item for item in copies if (item[0], item[2]) not in allowed]
     for place, line, value, owner in shown:
@@ -748,7 +888,18 @@ def main(argv: list[str] | None = None) -> int:
         )
     if not shown and not unused:
         print("手で書いた名前はありません")
-    code = 1 if shown or unused else 0
+    for message in stale:
+        print(message)
+    if stale:
+        print(
+            f"名前の写しが ML-Quest の表と {len(stale)} か所違います. "
+            "アプリの ML-Quest を ML-Studio と同じバージョンにそろえ, "
+            f"{QUEST_COPY.as_posix()} を GET /api/names と同じ中身に作り直して"
+            "ください"
+        )
+    else:
+        print("名前の写しは ML-Quest の表と同じです")
+    code = 1 if shown or unused or stale else 0
 
     return code
 
