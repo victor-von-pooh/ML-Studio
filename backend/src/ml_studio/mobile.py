@@ -217,6 +217,7 @@ class StopConflict(Exception):
         self.detail = detail
         self.reason = reason
 
+
 # ジョブの曲線に出す列
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 
@@ -2815,29 +2816,6 @@ def create_mobile_api(
             "conclusion": conclusion,
         }
 
-    async def job_state(job: str) -> Optional[str]:
-        """
-        学習・評価の段階からジョブの状態を読み直す関数
-
-        Parameters
-        ----------
-        job: str
-            ジョブの識別子
-
-        Returns
-        ----------
-        state: Optional[str]
-            ジョブの状態 (読めなければ None)
-        """
-        # 読めないときは止められなかったと扱うので, 段階のエラーも None
-        try:
-            current = await stages.get("train", f"/jobs/{job}")
-        except StageError:
-            return None
-        state = current.get("state") if isinstance(current, dict) else None
-
-        return state if isinstance(state, str) else None
-
     @api.post("/jobs/{job}/stop")
     async def stop_job(job: str) -> dict[str, Any]:
         """
@@ -2900,10 +2878,6 @@ def create_mobile_api(
             if error.status == 404:
                 raise missing from error
             if error.status == 409:
-                # 確かめた後に終わったジョブは, 段階が止められないと返す
-                # ので, 読み直して終わっていれば終わったと返す
-                if await job_state(job) in STOPPED_STATES:
-                    raise ended from error
                 raise StopConflict(
                     "学習を止められませんでした。Mac の ML-Studio の画面で"
                     "止めてください。",
