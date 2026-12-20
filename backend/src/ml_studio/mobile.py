@@ -180,6 +180,43 @@ MAX_WARNING_CACHE = 100
 # 動いていないジョブの状態 (中断を頼めない)
 STOPPED_STATES = {"completed", "stopped", "failed"}
 
+# 学習を止める操作の 409 の理由 (ML-Mobile が文を選び分けるため)
+STOP_ENDED = "ended"
+STOP_FINISHING = "finishing"
+STOP_REFUSED = "refused"
+
+
+class StopConflict(Exception):
+    """
+    学習を止める操作の 409 を, 理由を付けて返すための例外のクラス
+
+    Attributes
+    ----------
+    detail: str
+        画面に出す文
+    reason: str
+        理由 (ended, finishing, refused のどれか)
+    """
+
+    def __init__(self, detail: str, reason: str) -> None:
+        """
+        文と理由を持つ関数
+
+        Parameters
+        ----------
+        detail: str
+            画面に出す文
+        reason: str
+            理由 (ended, finishing, refused のどれか)
+
+        Returns
+        ----------
+        None
+        """
+        super().__init__(detail)
+        self.detail = detail
+        self.reason = reason
+
 # ジョブの曲線に出す列
 CURVE_COLUMNS = ["train/loss", "valid/loss"]
 
@@ -1668,6 +1705,29 @@ def create_mobile_api(
 
         return response
 
+    @api.exception_handler(StopConflict)
+    def stop_conflict(request: Request, error: StopConflict) -> JSONResponse:
+        """
+        学習を止める操作の 409 を, 文と理由で返す関数
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: StopConflict
+            止められなかった文と理由
+
+        Returns
+        ----------
+        response: JSONResponse
+            detail と reason の 409
+        """
+        response = JSONResponse(
+            {"detail": error.detail, "reason": error.reason}, status_code=409
+        )
+
+        return response
+
     @api.exception_handler(StageError)
     def stage_failed(request: Request, error: StageError) -> JSONResponse:
         """
@@ -2755,6 +2815,29 @@ def create_mobile_api(
             "conclusion": conclusion,
         }
 
+    async def job_state(job: str) -> Optional[str]:
+        """
+        学習・評価の段階からジョブの状態を読み直す関数
+
+        Parameters
+        ----------
+        job: str
+            ジョブの識別子
+
+        Returns
+        ----------
+        state: Optional[str]
+            ジョブの状態 (読めなければ None)
+        """
+        # 読めないときは止められなかったと扱うので, 段階のエラーも None
+        try:
+            current = await stages.get("train", f"/jobs/{job}")
+        except StageError:
+            return None
+        state = current.get("state") if isinstance(current, dict) else None
+
+        return state if isinstance(state, str) else None
+
     @api.post("/jobs/{job}/stop")
     async def stop_job(job: str) -> dict[str, Any]:
         """
@@ -2776,14 +2859,18 @@ def create_mobile_api(
         Raises
         ----------
         HTTPException
-            ジョブが無い (404), 動いていない (409)
+            ジョブが無い (404)
+        StopConflict
+            止められない (409. 理由はもう終わっている ended, 後の処理中
+            finishing, 段階が止められなかった refused)
         """
         check_identifier(job, "ジョブ")
         missing = HTTPException(
             404, "ジョブが見つかりません。一覧を読み直してください。"
         )
-        ended = HTTPException(
-            409, "このジョブはもう終わっています。一覧を読み直してください。"
+        ended = StopConflict(
+            "このジョブはもう終わっています。一覧を読み直してください。",
+            STOP_ENDED,
         )
 
         # 動いていないジョブには中断を頼まない
@@ -2797,10 +2884,10 @@ def create_mobile_api(
         if current.get("state") in STOPPED_STATES:
             raise ended
         if current.get("state") == "finishing":
-            raise HTTPException(
-                409,
+            raise StopConflict(
                 "学習の後の処理中なので止められません。終わるまで待って"
                 "ください。",
+                STOP_FINISHING,
             )
         try:
             result = await stages.post(
@@ -2813,10 +2900,14 @@ def create_mobile_api(
             if error.status == 404:
                 raise missing from error
             if error.status == 409:
-                raise HTTPException(
-                    409,
+                # 確かめた後に終わったジョブは, 段階が止められないと返す
+                # ので, 読み直して終わっていれば終わったと返す
+                if await job_state(job) in STOPPED_STATES:
+                    raise ended from error
+                raise StopConflict(
                     "学習を止められませんでした。Mac の ML-Studio の画面で"
                     "止めてください。",
+                    STOP_REFUSED,
                 ) from error
             raise
         picked = pick_job(result) if isinstance(result, dict) else None

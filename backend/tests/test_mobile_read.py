@@ -195,6 +195,9 @@ def fake_stages(state: dict[str, Any]) -> dict[str, FastAPI]:
     async def stop(job: str, body: dict[str, Any]) -> Any:
         await guard("train")
         state.setdefault("stops", []).append((job, body))
+        # 頼んだときにジョブが変わる場合 (確かめた後に終わったなど)
+        if "jobs_after_stop" in state:
+            state["jobs"] = state["jobs_after_stop"]
         if state.get("stop_status"):
             raise HTTPException(state["stop_status"], LEAK)
         if "stop_result" in state:

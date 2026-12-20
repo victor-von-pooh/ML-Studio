@@ -108,7 +108,7 @@ def test_stop_ended_job_conflicts(name: str) -> None:
     setup = Setup(state)
     response = setup.client.post("/jobs/job-a/stop")
     assert response.status_code == 409
-    assert response.json() == {"detail": ENDED}
+    assert response.json() == {"detail": ENDED, "reason": "ended"}
     assert stops(setup) == []
 
 
@@ -132,7 +132,7 @@ def test_stop_race_and_stage_conflict() -> None:
     setup = Setup(state)
     response = setup.client.post("/jobs/job-a/stop")
     assert response.status_code == 409
-    assert response.json() == {"detail": ENDED}
+    assert response.json() == {"detail": ENDED, "reason": "ended"}
 
     # 段階が 409 (プロセスに割り込めない)
     state = make_state()
@@ -143,6 +143,17 @@ def test_stop_race_and_stage_conflict() -> None:
     assert response.status_code == 409
     assert LEAK not in response.text
     assert "止めてください" in response.json()["detail"]
+    assert response.json()["reason"] == "refused"
+
+    # 確かめた後に終わり, 段階が 409 を返した場合は, 読み直して終わったと返す
+    state = make_state()
+    state["jobs"] = [make_job("job-a")]
+    state["jobs_after_stop"] = [make_job("job-a", state="completed")]
+    state["stop_status"] = 409
+    setup = Setup(state)
+    response = setup.client.post("/jobs/job-a/stop")
+    assert response.status_code == 409
+    assert response.json() == {"detail": ENDED, "reason": "ended"}
 
 
 def test_stop_missing_and_bad_identifier() -> None:
@@ -243,6 +254,7 @@ def test_stop_finishing_conflicts() -> None:
     response = setup.client.post("/jobs/job-a/stop")
     assert response.status_code == 409
     assert "後の処理中" in response.json()["detail"]
+    assert response.json()["reason"] == "finishing"
     assert stops(setup) == []
 
 
@@ -267,7 +279,9 @@ def test_stop_result_states() -> None:
     assert response.status_code == 200
     assert response.json()["state"] == "stopped"
     state["stop_result"] = make_job("job-a", state="failed")
-    assert setup.client.post("/jobs/job-a/stop").status_code == 409
+    response = setup.client.post("/jobs/job-a/stop")
+    assert response.status_code == 409
+    assert response.json() == {"detail": ENDED, "reason": "ended"}
 
 
 def test_stop_body_fixed() -> None:
