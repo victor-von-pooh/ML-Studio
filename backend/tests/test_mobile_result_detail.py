@@ -201,13 +201,17 @@ def test_pick_brief_detail_limits() -> None:
         "next": "c",
         "headline": "x" * 500,
         "headline_note": 3,
-        "points": ["p" * 300] * 9,
+        "points": ["p" * 300] * 15,
     }
     picked = pick_brief_detail(brief)
     assert picked is not None
     assert picked["headline"] == "x" * (MAX_HEADLINE_CHARS - 1) + "…"
     assert picked["headline_note"] is None
     assert len(picked["points"]) == MAX_POINTS
+    # 推論の段階が残した 6 つ (末尾の断りを含む) は切らない
+    six = pick_brief_detail({**brief, "points": [f"p{i}" for i in range(6)]})
+    assert six is not None
+    assert six["points"] == [f"p{i}" for i in range(6)]
     assert all(len(point) == MAX_HEADLINE_CHARS for point in picked["points"])
     # 測った数が無い古い結果は空の並び
     assert picked["measures"] == []
