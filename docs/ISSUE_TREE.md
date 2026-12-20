@@ -197,8 +197,8 @@
 - 写真で推論した結果に, 表を渡していないのに「この結果: 判定できない」と「渡した表に正解の列がありません。」が出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した. 今の語は ML-Studio 70fe87d の推論の結果の一覧で見た]
 - 画像のフォルダを推論した結果が, ML-Mobile の結果のタブ, 共有のテキスト, Mac の推論の結果の一覧では「40 行のうち 29 行を「square」と判断しました。」と行で数えて出る (結果の詳細と Mac の結論では「40 件のうち 29 件」) [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した. Mac の一覧は ML-Studio 70fe87d で見た]
 - 画像のフォルダで学んだ画像の分類の結果に, 「次にすること」として「学習に使うデータを増やすか、使う列を見直して学び直してください。」と表の列を見直すよう出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
-- 推論用のデータの最後の日に, モデルが前の日の値として読む列が空だと, 最後の日の値から出す先の日の答えが出ない (傘の課題で, 期間の終わりを今日にしたときの雲量) [確かめた: ML-Studio 9ba479e の ML-Inference b64c043 の future_rows に, 最後の日の cloud だけが空の 5 日の表を渡すと, 先の行が足されなかった]
-- 最後の日の空で先の日の答えが出なかったとき, 答えが出なかったことと空だった列が, 推論の結果の画面に出ない [文書やコードから言える: ML-Provide の chains.py の 842〜846 行と ML-Inference の future.py の future_rows (足さなかったことを返さない), frontend/src/features/results (足さなかったときの文が無い)]
+- 推論用のデータの最後の日に, モデルが前の日の値として読む列が空だと, 先の日の答えが出ない (傘の課題で, 期間の終わりを今日にしたときの雲量) [確かめた: ML-Studio 9ba479e の ML-Inference b64c043 の future_rows に, 最後の日の cloud だけが空の 5 日の表を渡すと, 先の行が足されなかった]
+- 最後の日に値が空の列があり, 先の日の答えが出なかったとき, 答えが出なかったことと空だった列が, 推論の結果の画面に出ない [文書やコードから言える: ML-Provide の chains.py の 842〜846 行と ML-Inference の future.py の future_rows (足さなかったことを返さない), frontend/src/features/results (足さなかったときの文が無い)]
 
 #### 密な予測 (セグメンテーション・検出)
 
@@ -528,7 +528,7 @@
 
 - 画像の領域 (マスク) を出す課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に画像の領域の課題を通したものが無い. 正解の種類の「画像の領域」は ML-Quest の questions.py の TARGET_KINDS に, 雛形と IoU は ML-Quest の items_skeleton.py にある]
 - 3 次元の医用画像 (ボリューム) のセグメンテーションの課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に, 3 次元の医用画像の課題を通したものが無い]
-- モデルの作成・選定で tv.Model に物体検出のモデルを置き, 学習済みの重み (weights) を空にすると, ライセンスの情報は出ないが, 組むときに背骨の学習済みの重み (ImageNet) を配布元から取ってくる [確かめた: ML-Studio 9ba479e の backend の環境で, fasterrcnn_mobilenet_v3_large_320_fpn と keypointrcnn_resnet50_fpn を build_model で組むと mobilenet_v3_large-8738ca79.pth と resnet50-0676ba61.pth が torch のキャッシュに入り, 同じ引数の pretrained_info は None を返した. weights の説明「空なら読まない」は ML-ModelControl の src/ml_modelcontrol/libraries.py の load_torchvision_models]
+- モデルの作成・選定で tv.Model に物体検出のモデルを置き, 学習済みの重み (weights) を空にすると, ライセンスの情報は出ないが, 組むときにバックボーンの学習済みの重み (ImageNet) を配布元から取ってくる [確かめた: ML-Studio 9ba479e の backend の環境で, fasterrcnn_mobilenet_v3_large_320_fpn と keypointrcnn_resnet50_fpn を build_model で組むと mobilenet_v3_large-8738ca79.pth と resnet50-0676ba61.pth が torch のキャッシュに入り, 同じ引数の pretrained_info は None を返した. weights の説明「空なら読まない」は ML-ModelControl の src/ml_modelcontrol/libraries.py の load_torchvision_models]
 - 物体検出の箱を出す課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に物体検出の課題を通したものが無い]
 
 #### 生成
