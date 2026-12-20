@@ -121,7 +121,7 @@ make update
 | 段階 | アプリ | 既定の場所 | 環境変数 | 置くもの |
 | --- | --- | --- | --- | --- |
 | 問題の設定 | ML-Pathfinder | `~/.ml-pathfinder/` | `ML_PATHFINDER_HOME` | 問題 |
-| 問題の設定 (書き出し先) | ML-Pathfinder | `~/ml-projects/` | `ML_PATHFINDER_PROJECTS` | 書き出した学習のプロジェクト (既定の親. 書き出すときに場所を選び直せる) |
+| 問題の設定 (書き出し先) | ML-Pathfinder | `~/ml-projects/` | `ML_PATHFINDER_PROJECTS` | 書き出した学習のプロジェクト (この下に問題ごとのフォルダを作る. 書き出すときに別の場所も選べる) |
 | データの分析 | ML-Fathom | `~/.ml-fathom/` | `ML_FATHOM_HOME` | 登録したデータ, 前処理の手順, 書き出したデータセット |
 | モデルの作成・選定 | ML-CreateArchitecture | `~/.ml-createarchitecture/` | `ML_CREATEARCHITECTURE_HOME` | 保存したモデルの定義 |
 | 学習・評価 | ML-Dashboard | `~/.ml-dashboard/` | `ML_DASHBOARD_HOME` | 登録した学習のプロジェクト, 学習のジョブの記録 |
