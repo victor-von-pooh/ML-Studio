@@ -296,7 +296,6 @@
 - 課題を説明した文章から, 問題の設定の問いの答えの案を出す仕組みが無い [確かめた: 解約の課題 (合成の表) を cf82fe7 で通した]
 - ファイルを画面にドラッグしてデータを入れる方法が無い (選び方はパスの入力, 画面のフォルダの一覧, Finder) [文書やコードから言える: ML-Pathfinder の frontend/src (データを選ぶダイアログに onDrop が無い)]
 - 公開のデータセット (Hugging Face など) を名前や URL から取り込む方法が無い [文書やコードから言える: ML-EDA の src/ml_eda/loaders.py]
-- データの分析の段階でデータを足すダイアログに, Finder で選ぶ方法が無い (パスの入力と画面のフォルダの一覧だけ) [文書やコードから言える: ML-Fathom の frontend/src/features/sources/AddSourceDialog.tsx. Finder を開く処理は ML-Pathfinder の backend/src/ml_pathfinder/finder.py だけにある]
 
 ### モデルの作成と学習
 
@@ -356,7 +355,7 @@
 
 #### タスクに依らない
 
-- 推論の段階でファイルやフォルダを選ぶダイアログに, Finder で選ぶ方法が無い (パスの入力と画面のフォルダの一覧だけ) [文書やコードから言える: ML-Provide の frontend/src/components/PathPicker.tsx. ML-Provide のコードに Finder を開く処理が無い]
+-
 
 ### 運用
 
@@ -439,7 +438,7 @@
 
 #### タスクに依らない
 
-- 5 つの保存場所の環境変数を全て別の場所にして起動しても, 学習のプロジェクトの書き出し先の既定はホームの下 (~/ml-projects/<問題の名前>) になる [確かめた: 点群のセグメンテーションの課題を c40655f で通した]
+-
 
 ### モデルの作成と学習
 

@@ -31,8 +31,8 @@ Finder のダイアログを開く処理の正 parts/finder.py とボタンの�
 parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設定, データの
 分析, 推論の段階) のコピー (backend/src/<パッケージ>/finder.py と
 frontend/src/components/finder-buttons.tsx) と比べる (docs/DESIGN.md の
-R21). 無いときは「まだコピーしていません」と出すだけにし, 違うときは差に
-数える.
+R21). 無いときも違うときも差に数える (Finder を使わなくなったアプリに
+気付くため).
 
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
@@ -360,10 +360,10 @@ def report_finder(root: Path) -> list[str]:
     Returns
     ----------
     differences: list[str]
-        正と違うコピーの説明 (無いコピーは数えない)
+        正と違うコピーと無いコピーの説明
     """
     # 正のハッシュと, Finder を使うアプリのコピー (取っていない submodule は
-    # report が数えるので飛ばす. 無いコピーは, アプリに順に入れるので数えない)
+    # report が数えるので飛ばす)
     differences: list[str] = []
     for name in FINDER_NAMES:
         canon = root / CANON_DIR / name
@@ -374,7 +374,7 @@ def report_finder(root: Path) -> list[str]:
         for name, place in zip(FINDER_NAMES, places):
             compare_word_copy(
                 root / CANON_DIR / name, root / app / place,
-                f"{app}: {place}", differences, False
+                f"{app}: {place}", differences, True
             )
 
     return differences

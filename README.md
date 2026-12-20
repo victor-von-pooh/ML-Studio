@@ -121,12 +121,13 @@ make update
 | 段階 | アプリ | 既定の場所 | 環境変数 | 置くもの |
 | --- | --- | --- | --- | --- |
 | 問題の設定 | ML-Pathfinder | `~/.ml-pathfinder/` | `ML_PATHFINDER_HOME` | 問題 |
+| 問題の設定 (書き出し先) | ML-Pathfinder | `~/ml-projects/` | `ML_PATHFINDER_PROJECTS` | 書き出した学習のプロジェクト (この下に問題ごとのフォルダを作る. 書き出すときに別の場所も選べる) |
 | データの分析 | ML-Fathom | `~/.ml-fathom/` | `ML_FATHOM_HOME` | 登録したデータ, 前処理の手順, 書き出したデータセット |
 | モデルの作成・選定 | ML-CreateArchitecture | `~/.ml-createarchitecture/` | `ML_CREATEARCHITECTURE_HOME` | 保存したモデルの定義 |
 | 学習・評価 | ML-Dashboard | `~/.ml-dashboard/` | `ML_DASHBOARD_HOME` | 登録した学習のプロジェクト, 学習のジョブの記録 |
 | 推論 | ML-Provide | `~/.ml-provide/` | `ML_PROVIDE_HOME` | 登録した推論パッケージ, 推論の結果 |
 
-普段の保存場所を使わずに試す場合は, 5 つの環境変数を別の場所にして起動する (例は[操作ガイド](docs/GUIDE.md#1-起動する)の「保存場所」).
+普段の保存場所を使わずに試す場合は, 6 つの環境変数を別の場所にして起動する (例は[操作ガイド](docs/GUIDE.md#1-起動する)の「保存場所」).
 
 #### 外部のライブラリの部品
 

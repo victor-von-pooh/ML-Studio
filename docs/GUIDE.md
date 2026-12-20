@@ -62,11 +62,12 @@ make serve
 > `ML_STUDIO_TOKEN=好きな文字列 make serve` で起動すると, `http://127.0.0.1:8760/api/auth?token=好きな文字列` を開けば入れる.
 
 > **保存場所**
-> 各段階は, 各アプリを単独で起動したときと同じ保存場所 (`~/.ml-pathfinder/` など) を開く. 保存場所は環境変数 (`ML_PATHFINDER_HOME` など) で変えられ, 一覧は README の「[保存場所](../README.md#保存場所)」にある. 試すだけで普段の保存場所を使いたくない場合は, 5 つの環境変数を別の場所にして起動する. 次の例は一時フォルダを作り, その下を 5 つの段階の保存場所にする. 同じ端末で `make serve` を実行し直せば, 同じ保存場所を開く.
+> 各段階は, 各アプリを単独で起動したときと同じ保存場所 (`~/.ml-pathfinder/` など) を開く. 保存場所は環境変数 (`ML_PATHFINDER_HOME` など) で変えられ, 一覧は README の「[保存場所](../README.md#保存場所)」にある. 試すだけで普段の保存場所を使いたくない場合は, 6 つの環境変数を別の場所にして起動する. 次の例は一時フォルダを作り, その下を 5 つの段階の保存場所と学習のプロジェクトの書き出し先にする. 同じ端末で `make serve` を実行し直せば, 同じ保存場所を開く.
 >
 > ```bash
 > STUDIO_TRY=$(mktemp -d)
 > export ML_PATHFINDER_HOME=$STUDIO_TRY/pathfinder
+> export ML_PATHFINDER_PROJECTS=$STUDIO_TRY/ml-projects
 > export ML_FATHOM_HOME=$STUDIO_TRY/fathom
 > export ML_CREATEARCHITECTURE_HOME=$STUDIO_TRY/createarchitecture
 > export ML_DASHBOARD_HOME=$STUDIO_TRY/dashboard
@@ -74,9 +75,9 @@ make serve
 > make serve
 > ```
 >
-> 学習のプロジェクトは, 保存場所とは別に `~/ml-projects/` の下に書き出す. 試すだけでホームディレクトリ (`~`) の下に作りたくない場合は, 問題の設定の段階で「場所を選んで書き出す」を押し, 一時フォルダ (`$STUDIO_TRY`) の下を選ぶ.
+> 学習のプロジェクトは, 保存場所とは別に `~/ml-projects/` の下に書き出す. 書き出し先の既定の親は環境変数 `ML_PATHFINDER_PROJECTS` で変えられる. 上の例では一時フォルダ (`$STUDIO_TRY`) の下になり, ホームディレクトリ (`~`) の下には作らない.
 >
-> 普段の保存場所に戻すには, 端末を閉じて開き直すか, `unset ML_PATHFINDER_HOME ML_FATHOM_HOME ML_CREATEARCHITECTURE_HOME ML_DASHBOARD_HOME ML_PROVIDE_HOME` を実行してから起動する. `mktemp -d` の場所は OS が後で消すことがあるので, 残したいものは普段の保存場所か消えない場所で作る.
+> 普段の保存場所に戻すには, 端末を閉じて開き直すか, `unset ML_PATHFINDER_HOME ML_PATHFINDER_PROJECTS ML_FATHOM_HOME ML_CREATEARCHITECTURE_HOME ML_DASHBOARD_HOME ML_PROVIDE_HOME` を実行してから起動する. `mktemp -d` の場所は OS が後で消すことがあるので, 残したいものは普段の保存場所か消えない場所で作る.
 
 ## 2. 画面の見方
 
@@ -157,7 +158,7 @@ ML-Studio は段階の移動を止めず, 「保存していない変更があ�
 
 1. 段階の並びの「問題の設定」を押し, 一覧の「新しく作る」に「解約の引き止め」と書いて「作る」を押す. 問題が開き, 上部のバーの欄も「解約の引き止め」に替わる. 続きから始めるときは, 欄か一覧から前に作った問題を選ぶ. 1 から 10 の節の問いの答え方は, [ML-Pathfinder の操作ガイド](https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md)を参照
 2. 「5 機械学習の役割」の「手元のデータはどこにありますか」で「データを入れる」を押し, 表を選ぶ. 入ると「80 行, 6 列 (表)」と出る. 小さな表なので「見直す」の確認が出る. 問いに答え終わると, 上部のバーの下の「次にすること」に「書き出す」のボタンが出る (押すと書き出すダイアログが開く)
-3. 上の「書き出して次の段階へ」を押す. ボタンの下に出ている既定の場所 (`~/ml-projects/<問題の名前から作ったフォルダ名>`. 以下 `<書き出し先>`) に学習のプロジェクトを書き出し, 場所を問題に記録してから, データの分析の段階へ移る. 後続の段階はこの記録から場所を読むので, 場所を入力し直す必要は無い
+3. 上の「書き出して次の段階へ」を押す. ボタンの下に出ている既定の場所 (`~/ml-projects/<問題の名前から作ったフォルダ名>`. 以下 `<書き出し先>`) に学習のプロジェクトを書き出し, 場所を問題に記録してから, データの分析の段階へ移る. 後続の段階はこの記録から場所を読むので, 場所を入力し直す必要は無い. `ML_PATHFINDER_PROJECTS` を設定したときは, `~/ml-projects/` の代わりにその下になる
 4. (3 の代わりに) 書き出す場所を変えるときは, 横の「場所を選んで書き出す」でダイアログを開き, 「書き出すフォルダ (無ければ作る)」に場所を書いて「書き出す」を押す. 「書き出しました」と出たら「データの分析の段階へ」を押す. 書き出したファイルと, データセットとモデルの定義を置く場所 (`<書き出し先>/outputs/dataset` と `<書き出し先>/models/model.yaml`) は「詳しく」の中にある. 書き出せなかったとき (既にあるファイルがあるなど) は, 段階は移らずに理由が出るので, 同じダイアログで場所か上書きを選ぶ
 
 ![学習のプロジェクトを書き出したダイアログ (傘の課題の 1 段目). 書き出すフォルダ, 書き出し済みの印, 「データの分析の段階へ」](images/export.png)
