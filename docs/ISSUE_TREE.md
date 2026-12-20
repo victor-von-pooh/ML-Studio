@@ -93,7 +93,7 @@
 - 5 の節で型を選ぶ前に, 次にすることのバーが「この画面で、データを選ぶ」と出るが, 次に答える問いは型と役割の問いになっている [確かめた: 傘の課題を f90d229 で通した]
 - 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に, 学習しない「既製のモデルをそのまま (指示、例、検索を足す)」がある (雛形を書き出せるのは役割が予測する (画像の分類), まとめる, ランキングのときで, どれも学習をしない雛形になる) [文書やコードから言える: ML-Quest の src/ml_quest/questions.py の METHODS と ml.use の問い, src/ml_quest/skeleton.py と ready_skeleton.py の ready_message]
 - 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に「規則 (機械学習でない)」があり, 選んでも作り方についての確認は何も出ず, 作り方に「一から学習」を選んだときと同じプロジェクトが書き出される (問いの説明は「学習しないなら、モデルの作成・選定と学習・評価の段階を通りません。」) [確かめた: ML-Quest 01317e5 で, 問題の例の「解約の引き止め」と「図形の写真の仕分け (自前の学習)」の作り方を「規則」に替え, 雛形の型と後ろの段階に渡す値を「一から学習」と比べた]
-- 作り方に「規則」を選ぶと, 問題の設定の段階の受け渡しのカードに「一から学習しないので、合う雛形はありません」と出て, モデルの作成・選定の段階も雛形を勧めない (書き出すプロジェクトは「一から学習」と同じ) [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/HandoffCard.tsx, ML-Quest の column_model_applies, ML-CreateArchitecture の backend/src/ml_createarchitecture/project.py の recommended_example]
+- 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, 問題の設定の段階の受け渡しのカードに「一から学習しないので、合う雛形はありません」と出る [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/HandoffCard.tsx (作り方が scratch でなければこの文を出す)]
 
 ### モデルの作成と学習
 
@@ -136,6 +136,7 @@
 
 #### タスクに依らない
 
+- 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, モデルの作成・選定の段階が雛形を勧めない (列の予測のほか, 効果の見積もり, クラスタリング, ランキングでも同じ) [文書やコードから言える: ML-Quest の src/ml_quest/handoff.py の model_example と column_model_applies (作り方が scratch でなければ雛形を返さない), ML-Pathfinder の backend/src/ml_pathfinder/api.py の column_examples_of, ML-CreateArchitecture の backend/src/ml_createarchitecture/project.py の recommended_example]
 - 学習のプロジェクトを書き出せない答えのとき, 次にすることのバーが「直すところを直す」と出るが, 確認の欄には直すところが無い [確かめた: 自然言語から IFC を作る課題を c40655f で通した]
 - 下書きの手順が, 指示の文の列をワンホットエンコードにする [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 足す手順の一覧に, 文の列を特徴にする手順 (トークン化, 埋め込み) が無い [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
