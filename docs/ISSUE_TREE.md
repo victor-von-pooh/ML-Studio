@@ -75,8 +75,10 @@
 #### 意思決定
 
 - 機械学習の役割の選択肢に, 観測から動作を決める役割が無い (予測する, 生成する, ランキング, クラスタリング, 効果を見積もる. 方策は「効果を見積もる」の下の任意の問いにある) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
-- 5 の節の型の一覧に, 画像と指示の文から動作や位置を決める型が無い (学習する型は時系列予測, クラス分類, アップリフトモデリングの 3 つで, 作り方はどれも「一から学習」) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した. 型の作り方は ML-Quest の src/ml_quest/types.py の TYPE_DEFINITIONS]
-- 正解 (出力) の種類の選択肢に, 位置の座標 (キーポイント) と動作の列が無い (表の列, 画像の領域, 点群, 文, 異常か正常か, 予測期間の需要だけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
+- 5 の節の型の一覧に, 画像と指示の文から位置を決める型が無い (学習する型は時系列予測, クラス分類, アップリフトモデリングの 3 つで, 作り方はどれも「一から学習」) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した. 型の作り方は ML-Quest の src/ml_quest/types.py の TYPE_DEFINITIONS]
+- 5 の節の型の一覧に, 画像と指示の文から動作を決める型が無い (学習する型は時系列予測, クラス分類, アップリフトモデリングの 3 つで, 作り方はどれも「一から学習」) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した. 型の作り方は ML-Quest の src/ml_quest/types.py の TYPE_DEFINITIONS]
+- 正解 (出力) の種類の選択肢に, 位置の座標 (キーポイント) が無い (表の列, 画像の領域, 点群, 文, 異常か正常か, 予測期間の需要だけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
+- 正解 (出力) の種類の選択肢に, 動作の列が無い (表の列, 画像の領域, 点群, 文, 異常か正常か, 予測期間の需要だけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
 - 出力の形に「位置や領域」, 正解の種類に「表の列」(座標の列) と答えると書き出せず, 出力の形を「クラス」「値」「分布」のどれかにするよう出る [確かめた: VLM でアームにピックアンドプレイスさせる課題で見つけ, ML-Studio efd239a で ML-Quest の project_error に同じ答えの問題を渡して確かめた]
 - 行動の損得と制約の型に, 位置を決めて動かす型が無い (量を決める, 対象を選ぶ, 振り分ける, 意思決定しないだけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 最も良いモデルを選ぶ指標の候補に, 課題の指標 (指示どおりに置けた割合, 予測した位置が物の内に入った割合) が無い (MAE, RMSE, その他だけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
@@ -106,11 +108,17 @@
 - LAS の点群 (.las, .laz) とバイナリの PCD を選ぶと読めず, CloudCompare などで PLY に保存し直すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .las を渡した. バイナリの PCD は place.py の binary_pcd_reason から]
 - HDF5 (.h5 など) を選ぶと読めず, HDFView などで表を CSV に書き出すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .h5 を渡した]
 - SQLite のデータベース (.sqlite など) を選ぶと読めず, DB Browser for SQLite などで表を CSV に書き出すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .sqlite を渡した]
-- 文書 (.pdf, .docx, .pptx, .html, .md など) を選ぶと読めず, 1 行に 1 つずつ文を書いた txt か CSV に書き出すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .pdf を渡した. 拡張子の一覧は place.py の DOCUMENT_EXTENSIONS]
+- 文書 (.pdf, .docx, .pptx, .html など) と, .md を入れたフォルダを選ぶと読めず, 1 行に 1 つずつ文を書いた txt か CSV に書き出すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .pdf, .html のファイル, .md と .html のフォルダを渡した. 拡張子の一覧は place.py の DOCUMENT_EXTENSIONS]
 - 古い Excel (.xls) を選ぶと読めず, .xlsx か CSV で保存し直すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .xls を渡した]
 - 圧縮ファイル (.zip, .tar.gz など) を選ぶと読めず, 展開してから選ぶよう出る [確かめた: ML-EDA 3c8c267 の check_place に .zip を渡した]
 - 論文の一覧 (.bib, .ris など) を選ぶと読めず, 文献管理のアプリから CSV で書き出すよう出る [確かめた: ML-EDA 3c8c267 の check_place に .bib を渡した]
 - 3D の形のメッシュのファイル (.obj, .stl, .glb, .off) を選ぶと「形式 (.obj) は読めません」と出る (出力の形の選択肢には「3D の形 (点群、メッシュ)」がある) [確かめた: ML-EDA 3c8c267 の check_place に 4 つの拡張子のファイルを渡した]
+- 表を gzip で圧縮した 1 ファイル (.csv.gz) を選ぶと「展開して、できたフォルダを選んでください」と出るが, 展開してできるのはフォルダではなく表のファイル 1 つで, 案内と食い違う [確かめた: ML-EDA 3c8c267 の check_place に .csv.gz を渡した]
+- .md のファイル 1 つを選ぶと, 見出しの記号の行 (「# 見出し」) も 1 つの文として読む [確かめた: ML-EDA 3c8c267 の detect に .md のファイルを渡すと text_lines になった]
+- ROS 2 の記録 (rosbag2 の .db3) を選ぶと「SQLite のデータベースなので読めません。DB Browser for SQLite などで、使う表を CSV に書き出してから選び直してください。」と出る [確かめた: ML-EDA 3c8c267 の check_place に, rosbag2 と同じ表 (topics, messages) を持つ合成の .db3 を渡した. 本物の記録では試していない]
+- ROS の記録 (.mcap, .bag) を選ぶと, 形式の名前の無い「の形式 (.mcap) は読めません。」と出る [確かめた: ML-EDA 3c8c267 の check_place に, 先頭の印だけを書いた合成の .mcap と .bag を渡した. 本物の記録では試していない]
+- いくつもの表をキーで結んで 1 つの表にする方法が無い [文書やコードから言える: ML-EDA の src/ml_eda/recipe.py の STEPS (データの分析の手順) に表を結ぶ手順が無く, ML-Fathom の backend/src/ml_fathom/api.py と frontend/src/features/source, sources に表を結ぶ所が無い]
+- 時刻の無い課題で意思決定の型を「意思決定しない」にすると, 「今のやり方をデータでどう書きますか」に, 比べられる答え方が無い [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/questions.py の BASELINE_TYPES (意思決定しないときの選択肢は k 期前と直前の k 期の平均だけ) と src/ml_quest/problem.py の選択肢の絞り込み, src/ml_quest/baseline_skeleton.py の baseline_reason (k 期前と平均は時刻の列と間隔を求める)]
 
 ### モデルの作成と学習
 
@@ -134,6 +142,7 @@
 - 画像のパスの列を「レシピで使う」にすると, 下書きの手順がその列をラベルエンコードで 1 つの数にし, 画像の画素を読まない (書き出したデータセットの入力の形は [バッチ, 13]) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - データの分析の下書きの手順で, 画像のパスの列 (image) が削除される [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 学習の判定が, 問題の設定で答えた比べる相手と比べていない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰. 比べる相手は画像の中央をつかみ, 中央に置く) を 583355d で通した]
+- 入れたデータが画像, 文, 音声, 点群のとき, 学習のスクリプトは問題の設定で答えた比べる相手と比べない (理由の文「入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群で, …」を出す) [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/baseline_skeleton.py の baseline_reason と src/ml_quest/skeleton.py の training_script]
 
 #### 密な予測 (セグメンテーション・検出)
 
@@ -143,25 +152,38 @@
 - 1 点 1 行の表で学ぶと, 周りの点をモデルの入力にできない [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
 - 学習の結果の画面に, クラスごとの IoU と mIoU が出ない (accuracy と loss だけ) [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
 - モデルの作成・選定の同梱の例に, 物体検出の箱やキーポイントを出すモデルが無い (密な予測の例は unet_segmentation と点群の 2 つだけ) [文書やコードから言える: ML-CreateArchitecture/ML-ModelControl の src/ml_modelcontrol/examples]
+- モデルの作成・選定で tv.Model に物体検出のモデル (fasterrcnn_mobilenet_v3_large_320_fpn, keypointrcnn_resnet50_fpn) を置くと, 定義の確認はエラーが 0 件で通るが, 組んで画像を渡すと「GeneralizedRCNN.forward() got an unexpected keyword argument 'x'」で止まる [確かめた: ML-Studio 9ba479e の backend の環境 (torchvision 0.29.2) で, ML-ModelControl の validate と build_model に, この 2 つのモデルを置いた定義を渡した]
 
 #### 生成
 
 - モデルの作成・選定の同梱の例に, 入力 (文や画像) から出力を作る生成のモデルが無い (生成の例は diffusion_denoiser, gan_generator, gan_discriminator, vae で, どれも条件の入力を受け取らない) [文書やコードから言える: ML-CreateArchitecture/ML-ModelControl の src/ml_modelcontrol/examples の各 yaml の description と inputs]
+- 役割を「生成する」にして出力の形を「3D の形」にすると, 点群もメッシュも出す雛形が無い (生成の雛形は画像だけ) [文書やコードから言える: ML-Quest の src/ml_quest/generate_skeleton.py (出力と正解が image だけ), skeleton.py (点群の雛形を選ぶのは役割が予測で正解の種類が点群のときだけ). メッシュを読み書きする所は ML-Quest, ML-ModelControl, ML-EDA, ML-Provide, ML-Inference に無い]
+- 役割が生成で正解の種類が画像のとき, モデルの作成・選定が勧める同梱の例が無い [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/handoff.py の MODEL_EXAMPLES (生成の鍵は ("generate", "table") だけ) と model_example]
+- 生成の学習の雛形は, 条件の無い拡散のモデルを学ぶ形で, 文や画像の条件の入力を受けない [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/generate_skeleton.py の学習のスクリプトの頭の説明]
 
 #### 順位付けとグループ化
 
-- ランキングの学習の雛形の定義に, ユーザーの番号とアイテムの番号 (どちらもワンホット) 以外の入力 (アイテムの写真, 文, 列) を置けない (置くと「定義の入力は … の 2 つにしてください」と出る) [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/rank_skeleton.py (仮のモデルと定義の入力の確認)]
+- ランキングの学習の雛形の定義に, ユーザーの番号とアイテムの番号 (どちらもワンホット) 以外の入力 (アイテムの写真, 文, 列) を置けない (置くと「定義の入力は … の 2 つにしてください」と出る. 入力の最後の次元の大きさも, ユーザーの数とアイテムの数に合わせるよう求める) [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/rank_skeleton.py (仮のモデルと定義の入力の確認)]
+- ランキングの学習で数えなかった反応の行 (学習用にいないユーザーかアイテムの行) の数が, 学習・評価の画面の指標の欄に出ない (ログのタブにだけ「… 行は数えません」と出る) [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/rank_skeleton.py の to_numbers と除いた行のログ, ML-Dashboard の frontend の features/run/RunTabs.tsx の train.log のタブ]
 
 #### 意思決定
 
 - 方策の学習のプロジェクトでは, 課題の環境 (観測と行動の空間, 初めの状態, 動き, 報酬) を env.py に, 方策のモデルを model.py の PolicyNet に Python で書く必要がある (書き出した README の案内) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (方策) を 583355d で通した]
 - モデルの作成・選定に, 画像と指示の文を一緒に読む既製のモデル (VLM. Qwen2-VL-2B-Instruct など) の重みを読む部品が無い (Hugging Face の部品は入力が文だけか画像だけ) [文書やコードから言える: ML-CreateArchitecture/ML-ModelControl の src/ml_modelcontrol/external.py の HUGGINGFACE_MODELS]
 - 方策の学習の雛形は観測が 1 次元の Box の環境だけを扱い, 画像や文の観測では「観測の空間 … は扱えません」と出て止まる [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/policy_skeleton.py の model_args と space_kind]
+- 需要の予測の課題で, 学習・評価の段階の評価のタブに, 比べる相手との差が符号の逆の 2 つの列 (「発注の数の損の差」と「選んだ発注の数での損 (比べる相手との差)」) で並ぶ [文書やコードから言える: ML-Quest の src/ml_quest/demand_skeleton.py の評価の行と src/ml_quest/evaluation_names.py の demand の表, ML-Found の src/ml_found/training/demand.py の saving, ML-Dashboard の frontend/src/features/run/EvaluationsTab.tsx]
+- 需要の予測の課題で, 学習・評価の段階の評価のタブに, 比べる相手の損が同じ値の 2 つの列 (「前の期間と同じ数の発注での損」と「前の期間と同じ数の発注での損 (比べる相手の値)」) で並ぶ [文書やコードから言える: ML-Quest の src/ml_quest/demand_skeleton.py の評価の行と src/ml_quest/evaluation_names.py の demand の表, ML-Found の src/ml_found/training/demand.py の saving, ML-Dashboard の frontend/src/features/run/EvaluationsTab.tsx]
 
 #### タスクに依らない
 
 - 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, モデルの作成・選定の段階が雛形を勧めない (列の予測のほか, 効果の見積もり, クラスタリング, ランキングでも同じ) [文書やコードから言える: ML-Quest の src/ml_quest/handoff.py の model_example と column_model_applies (作り方が scratch でなければ雛形を返さない), ML-Pathfinder の backend/src/ml_pathfinder/api.py の column_examples_of, ML-CreateArchitecture の backend/src/ml_createarchitecture/project.py の recommended_example]
 - 1 段目の判定が赤 (比べる相手を明らかに下回りました) のとき, 次にすることのバーは 1 段目を見直す案内を出さず, 2 段目の書き出しへ進むよう出す [確かめた: 傘の課題を f90d229 で通した]
+- 16 ビットの画像 (png, tif) の値の幅が, 読み込みで 0〜255 の 8 ビットに縮む [確かめた: ML-EDA 3c8c267 の media.py の read_image に 16 ビットの png を渡すと, 4096 種の値が 255 種の uint8 になった]
+- 値が 0〜4095 に収まる 16 ビットの白黒の画像 (png) は, 読み込みで 0〜15 の 16 段階しか残らない [確かめた: ML-EDA 3c8c267 の media.py の read_image に, 値が 0〜4095 の 16 ビットの png (I;16) を渡すと, uint8 の 0〜15 になった]
+- 16 ビットのカラーの画像 (png) は, 開いた時点でチャンネルごとに 8 ビットに縮む [確かめた: ffmpeg で書いた 16 ビットの RGB の png を ML-EDA 3c8c267 の read_image に渡すと, mode が RGB で, 値 0x0400 のチャンネルが 3 になった]
+- 32 ビットの整数の画像と, 最大が 1 より大きい浮動小数の画像は, 同じ値が画像ごとに違う明るさになる [確かめた: ML-EDA 3c8c267 の media.py の read_image に, 値 1000 の画素を持つ 32 ビットの整数の tif を 2 つ (最大が 2000 と 1000) 渡すと, 127 と 255 になった]
+- 比べる相手 (今のやり方) の評価は学習を回すときにだけ数え, 学習を回さずに比べる相手だけを数える操作が無い [文書やコードから言える: ML-Quest の src/ml_quest/baseline_skeleton.py の compare_baseline (学習した後のモデルを引数に取る) と src/ml_quest/skeleton.py の呼び出し]
+- 作り方を「頭だけ学習」「一部を微調整」「全体を微調整」にすると, モデルの作成・選定の段階が雛形 (同梱の例) を勧めない [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/handoff.py の model_example (作り方が scratch でなければ None を返す)]
 
 ### 結論の取り出し
 
@@ -175,6 +197,8 @@
 - 写真で推論した結果に, 表を渡していないのに「この結果: 判定できない」と「渡した表に正解の列がありません。」が出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した. 今の語は ML-Studio 70fe87d の推論の結果の一覧で見た]
 - 画像のフォルダを推論した結果が, ML-Mobile の結果のタブ, 共有のテキスト, Mac の推論の結果の一覧では「40 行のうち 29 行を「square」と判断しました。」と行で数えて出る (結果の詳細と Mac の結論では「40 件のうち 29 件」) [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した. Mac の一覧は ML-Studio 70fe87d で見た]
 - 画像のフォルダで学んだ画像の分類の結果に, 「次にすること」として「学習に使うデータを増やすか、使う列を見直して学び直してください。」と表の列を見直すよう出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
+- 推論用のデータの最後の日に, モデルが前の日の値として読む列が空だと, 先の日の答えが出ない (傘の課題で, 期間の終わりを今日にしたときの雲量) [確かめた: ML-Studio 9ba479e の ML-Inference b64c043 の future_rows に, 最後の日の cloud だけが空の 5 日の表を渡すと, 先の行が足されなかった]
+- 最後の日に値が空の列があり, 先の日の答えが出なかったとき, 答えが出なかったことと空だった列が, 推論の結果の画面に出ない [文書やコードから言える: ML-Provide の chains.py の 842〜846 行と ML-Inference の future.py の future_rows (足さなかったことを返さない), frontend/src/features/results (足さなかったときの文が無い)]
 
 #### 密な予測 (セグメンテーション・検出)
 
@@ -199,6 +223,7 @@
 - どんな問い合わせで外したかのまとめが, 検索の結論の画面に出ない [文書やコードから言える: ML-Provide の backend/src/ml_provide/briefs.py の search_brief]
 - 検索の推論パッケージで, 元の実験の判定が灰のとき, 同じ結果の画面に「この結果」(推論パッケージに入った評価の Recall@K で決めた判定) と「学習の評価: 判定できません」が食い違って並ぶ [文書やコードから言える: ML-Provide の backend/src/ml_provide/briefs.py の judged_brief と followed_brief (元の実験の判定に色を合わせる所) と search_brief]
 - 学習した埋め込みを使って検索する推論パッケージを作る方法が無い [文書やコードから言える: ML-Provide の docs/DESIGN.md の「検索の推論パッケージ」, ML-CreateArchitecture の同梱の例の一覧]
+- ランキングの評価で数えなかった反応の行 (学習用にいないユーザーかアイテムの行) の数が, 結論に出ない [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/rank_skeleton.py の to_numbers と除いた行のログ. ML-Provide の backend と frontend の src に同じ文が無い]
 
 #### 意思決定
 
@@ -207,6 +232,7 @@
 - 結論と学習の結果に, 課題の指標 (指示どおりに置けた割合) が出ない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - つかむ位置と置く位置を (x, y) の組として測ったずれ (2 点の距離) が出ない (列ごとの平均のずれだけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 予測したつかむ位置と置く位置を, 入力の画像の上に重ねて見る表示が無い (予測の表の数だけ) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
+- 方策の推論パッケージは, 文の観測と, 画像と文の組の観測を保存できない (「Discrete か Box の形の空間を渡してください」などと出る) [文書やコードから言える: ML-Found の src/ml_found/rl/bundle.py の space_to_dict と check_space. ML-Studio 9ba479e の backend の環境で, low と high の無い空間 (Text の形) を渡すと止まり, 画像の形 (3, 64, 64) の Box は保存できたことを確かめた. Dict の形はコードから]
 
 #### タスクに依らない
 
@@ -217,6 +243,12 @@
 - 推論の段階の推論パッケージを足す方法に, 学習せずに使える推論パッケージを足す「既製のモデルから作る」がある [文書やコードから言える: ML-Provide の frontend/src/features/bundles/BundlesPage.tsx と ReadyBundleDialog.tsx]
 - 結論に, 問題の設定で答えた成功の基準での判定が出ない (点群のセグメンテーションの課題では mIoU 0.8 以上, 柱の IoU 0.6 以上) [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
 - 推論した後に, 元の実験の評価の出し方か判定の決め方が変わると, ML-Dashboard の段をつないだ判定が, 推論の段階の結果の画面に出る判定と食い違う [文書やコードから言える: ML-Provide の docs/DESIGN.md の 15 の節 (コピーは書いた時点の判定で, 後で書き直さない), ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py]
+- 推論の段階で .m4a のフォルダを選ぶと「… を読めません (… に音声のファイルがありません)。」と出て, 回り道の案内が無い [確かめた: ML-Inference b64c043 の read_source に, 音声の推論パッケージの代わりの値 (種類が audio, 読み込みが audio_folder) と .m4a のフォルダを渡した]
+- 推論の段階で .m4a のファイル 1 つを選ぶと, 止まらずに「… は WAVE (RIFF) ではありません。」のエラーの行の入った 1 行のデータになる [確かめた: 同じ代わりの値と .m4a のファイルを ML-Inference b64c043 の read_source に渡した]
+- 「機械学習を使いますか」に「使わない」と答えると, 規則や今のやり方をデータで評価しないまま問題の設定が終わる [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の finished_without_ml と declined_progress, ML-Quest の src/ml_quest/handoff.py の NO_ML]
+- 「機械学習を使いますか」に「使わない」と答えた問題に, 結論 (機械学習ではやめることと, その根拠) が出ない [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の declined_progress, ML-Pathfinder の frontend/src/features/problems/FinishNote.tsx, ML-Quest の src/ml_quest/handoff.py の NO_ML]
+- 「機械学習を使いますか」に「使わない」と答えた問題で, ML-Studio は後ろの 4 つの段階を不要とし, 全ての段階が済んだと出す [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の declined_progress の説明, ML-Studio の docs/DESIGN.md の 9 の節 (全てが done か skip で `next` が無ければ「全ての段階が済みました。」)]
+- 推論の段階の答え合わせで比べる相手と比べる指標は, MAE と accuracy だけである [文書やコードから言える: ML-Provide の backend/src/ml_provide/rivals.py の AMOUNT_METRIC と CLASS_METRIC]
 
 ### 運用
 
@@ -428,6 +460,9 @@
 #### タスクに依らない
 
 - 傘のチュートリアルを最初から結論まで通すのにかかる時間を測っていない [文書やコードから言える: docs/TUTORIAL.md に通す時間が書かれておらず, この木の傘の課題の記録 (f90d229) にも通した時間が無い]
+- `make serve` を打ってから画面が開くまでの時間を測っていない [文書やコードから言える: ML-Studio の Makefile の serve]
+- 初めての `make setup` にかかる時間を測っていない (README は「時間がかかる」とだけ書く) [文書やコードから言える: ML-Studio の README.md の「導入と起動」]
+- チュートリアルの 2 章の手順 (気象庁のページの操作と CSV の形) が今も通るかを, 確かめていない [文書やコードから言える: ML-Studio の docs/TUTORIAL.md の 2 章]
 
 ### 課題とデータの準備
 
@@ -487,10 +522,14 @@
 #### 予測 (分類・回帰)
 
 - 推論するデータの記録が抜けると, 抜けた直後の行では, 1 期前の値の列に抜ける前の最後の値が黙って入る (3 日抜けると 4 日前の値). 傘の課題の前処理の下書き (ML-Quest の bridge.py) は, 時刻の間隔が分かれば時刻で (`match` は既定の `previous`), 分からなければ行の位置でずらし, どちらでも前の値が入る [確かめた: ML-EDA の apply_lag を, 2025-01-20〜22 を抜いた日ごとの表で, 行の位置でずらす形と時刻でずらす形の両方で回した. `match` が `exact` なら欠損になる]
+- 動画の時間の並びを使う課題 (動作の認識など) を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に, 動画の課題を通したものが無い]
 
 #### 密な予測 (セグメンテーション・検出)
 
 - 画像の領域 (マスク) を出す課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に画像の領域の課題を通したものが無い. 正解の種類の「画像の領域」は ML-Quest の questions.py の TARGET_KINDS に, 雛形と IoU は ML-Quest の items_skeleton.py にある]
+- 3 次元の医用画像 (ボリューム) のセグメンテーションの課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に, 3 次元の医用画像の課題を通したものが無い]
+- モデルの作成・選定で tv.Model に物体検出のモデルを置き, 学習済みの重み (weights) を空にすると, ライセンスの情報は出ないが, 組むときにバックボーンの学習済みの重み (ImageNet) を配布元から取ってくる [確かめた: ML-Studio 9ba479e の backend の環境で, fasterrcnn_mobilenet_v3_large_320_fpn と keypointrcnn_resnet50_fpn を build_model で組むと mobilenet_v3_large-8738ca79.pth と resnet50-0676ba61.pth が torch のキャッシュに入り, 同じ引数の pretrained_info は None を返した. weights の説明「空なら読まない」は ML-ModelControl の src/ml_modelcontrol/libraries.py の load_torchvision_models]
+- 物体検出の箱を出す課題を, 結論まで通したかを確かめていない [文書やコードから言える: この木の記録に物体検出の課題を通したものが無い]
 
 #### 生成
 
@@ -534,3 +573,4 @@
 
 - 実機の通しで, QR コードの読み取りと「写真を撮る」を adb だけでは通せない [確かめた: Pixel 8 で ML-Mobile 0ef3f45 を adb で通した. 接続は保存の領域への書き込みで, 写真はギャラリーで代わりにした]
 - ML-Mobile 8bee39d より前のアプリでは, 今の ML-Studio につないでも, 灰の結果が「この結果: 注意」と「確認できない」で出る [文書やコードから言える: ML-Studio の backend/src/ml_studio/names.py (verdicts と verdict_heads に ML-Provide の verdict_names.py の名前を返す), ML-Mobile 0ef3f45 の ResultsLabels.kt の verdictLabel と verdictHead]
+- ML-Mobile 8bee39d より前のアプリでは, 今の ML-Studio につないでも, 黄の結果が「確認できない」で出る [文書やコードから言える: ML-Provide の backend/src/ml_provide/briefs.py (黄 `unclear` の要約の verdict は `unknown`), ML-Provide の backend/src/ml_provide/verdict_names.py の VERDICT_KEY_HEADS, ML-Studio の backend/src/ml_studio/names.py の verdicts]
