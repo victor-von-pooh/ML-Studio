@@ -87,8 +87,8 @@
 
 #### タスクに依らない
 
-- 段に分けた問題では, 答えの組み合わせで書き出せない理由が答えの途中で出ない (段に分けない問題では, 確認の欄と次にすることのバーに出る) [文書やコードから言える: ML-Quest の src/ml_quest/skeleton.py の project_finding]
-- 確認の欄の「次は…」の案内は, 答えの組み合わせで書き出せない理由があっても, 答えていない問いを指す [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/ProblemPage.tsx]
+- 段に分けた問題で, 答えの組み合わせのために段を書き出せないとき, 次にすることのバーは「確認で「直す」と出た所を直す」と出るが, 確認の欄にはその理由が出ない (段に分けない問題では, 確認の欄とバーに同じ理由が出る) [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の next_step, ML-Quest の src/ml_quest/skeleton.py の project_finding (段に分けた問題では None)]
+- 確認の欄の「次は…」の案内は, 答えの組み合わせのために書き出せない理由があっても, その理由を直すために変える問いでなく, 答えていない問いを指す [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/ProblemPage.tsx]
 - ガードレール指標の守る線を, 2 の節 (数の欄と, 任意の単位の問い) と 7 の節 (同じ待ち時間の上限をミリ秒で) の 2 か所で答える形になる [確かめた: 類似画像検索の課題を c40655f で通した]
 - 書き出した README に, 同じ守る線が「1 を超えない」と「1,000 ms」で並ぶ [確かめた: 類似画像検索の課題を c40655f で通した]
 - ガードレール指標の守る線に「1 件 1 秒まで」と答えると「数で答えてください」と出て保存されない [確かめた: 類似画像検索の課題で見つけ, ML-Studio efd239a で ML-Quest の answer に同じ答えを渡して確かめた]
@@ -340,7 +340,7 @@
 
 #### タスクに依らない
 
-- データの分析の画面で, 写真の埋め込みを 2 次元に縮めて描けない (描けるのは表の数の列の散布図と, 表の行を 2 次元に縮めた図だけ) [文書やコードから言える: ML-Fathom の frontend/src/features/source/PointsCards.tsx]
+- データの分析の画面で, 写真の埋め込みを 2 次元に縮めて描けない (描けるのは, 表と時系列のデータの数の列の散布図と, 行を 2 次元に縮めた図だけ. 写真の埋め込みを作る所も無い) [文書やコードから言える: ML-Fathom の frontend/src/features/source/PointsCards.tsx]
 - ハイパーパラメータ (学習率, 層の幅など) を自動で探す仕組みが無い [文書やコードから言える: ML-Dashboard, ML-Found, ML-CreateArchitecture のコードに探索 (Optuna など) が無い]
 - PC のブラウザでは, 学習が終わったことを画面の外へ通知しない [文書やコードから言える: ML-Studio と 5 つのアプリの frontend/src に Notification API の呼び出しが無い]
 
