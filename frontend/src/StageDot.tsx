@@ -43,6 +43,11 @@ const RESULT_DOT: Record<ResultMark, { className: string; text: string }> = {
     text: '×',
   },
   caution: { className: 'pt-[2px]', text: '!' },
+  // 判定できないは灰の丸に横線 (段階の丸の「判定できない」と同じ形)
+  unknown: {
+    className: 'rounded-full bg-[#d0d7de] ring-2 ring-[var(--header-bg,#1f2328)]',
+    text: '−',
+  },
 }
 
 /** 注意の三角の地 (「状態の印と色」の黄の三角). 外側の線はバーの地の色で, 隣の丸と離して見せる */

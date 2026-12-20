@@ -107,6 +107,11 @@ PROGRESS_STATES = {
 }
 VERDICTS = {"reliable", "unreliable", "unknown"}
 
+# 結果の要約の `level` (この結果の判定の色. good: 緑, unclear: 黄, bad: 赤,
+# unknown: 灰. 無いか知らない値は unknown にする. バッジの色と語はこの値
+# から決め, verdict からは決めない. 黄と灰がどちらも unknown のため)
+BRIEF_LEVELS = {"good", "unclear", "bad", "unknown"}
+
 # 元の実験の判定の level の値 (good: 緑, unclear: 黄, bad: 赤. 灰の
 # unknown と知らない値は null にする)
 EXPERIMENT_LEVELS = {"good", "unclear", "bad"}
@@ -736,8 +741,9 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     Returns
     ----------
     picked: Optional[dict[str, str]]
-        decided, verdict, reason, next. 4 つがそろわないか verdict が
-        知らない値なら None
+        decided, verdict, level, reason, next. level は判定の色 (good,
+        unclear, bad, unknown. 無いか知らない値は unknown). 他の 4 つが
+        そろわないか verdict が知らない値なら None
     """
     if not isinstance(brief, dict):
         return None
@@ -752,6 +758,8 @@ def pick_brief(brief: Any) -> Optional[dict[str, str]]:
     if verdict not in VERDICTS:
         return None
     picked["verdict"] = verdict
+    level = brief.get("level")
+    picked["level"] = level if level in BRIEF_LEVELS else "unknown"
 
     return picked
 

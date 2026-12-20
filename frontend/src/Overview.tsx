@@ -1,4 +1,11 @@
-import { ChevronRight, CircleCheck, CircleX, LoaderCircle, TriangleAlert } from 'lucide-react'
+import {
+  ChevronRight,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  LoaderCircle,
+  TriangleAlert,
+} from 'lucide-react'
 import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 
@@ -64,6 +71,11 @@ const VERDICT_LOOKS = {
     icon: CircleX,
     className: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
   },
+  // 判定できない (灰). 黄と混ぜない (差が小さいのか数が足りないのかを読み分けるため)
+  unknown: {
+    icon: CircleMinus,
+    className: 'border-label-todo-border bg-label-todo-bg text-label-todo-text',
+  },
 } as const
 
 const LINK =
@@ -112,7 +124,7 @@ function VerdictBadge({
 }: {
   /** バッジの語 (「この結果: 良い」「学習の評価: 注意」など) */
   text: string
-  level: NonNullable<Verdict['level']>
+  level: keyof typeof VERDICT_LOOKS
 }) {
   const look = VERDICT_LOOKS[level]
   const Icon = look.icon
@@ -716,15 +728,20 @@ function ResultRow({
         </span>
         {red ? (
           <TrainingBadge level="bad" />
-        ) : item.conclusion.level !== null ? (
-          <VerdictBadge
-            text={item.conclusion.reason ?? item.conclusion.level}
-            level={item.conclusion.level}
-          />
         ) : (
-          // 良し悪しが無いときは, 理由の文があれば薄く出す
-          item.conclusion.reason && (
-            <span className="text-[13px] text-ink-3">{item.conclusion.reason}</span>
+          item.conclusion.level !== null && (
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <VerdictBadge
+                text={item.conclusion.label ?? item.conclusion.level}
+                level={item.conclusion.level}
+              />
+              {/* 黄はバッジのすぐ後に理由の文の頭を出す (「注意」だけでは何に注意するかが分からないため) */}
+              {item.conclusion.head !== null && (
+                <span data-verdict-head className="text-[13px] font-semibold text-label-warn-text">
+                  {item.conclusion.head}
+                </span>
+              )}
+            </span>
           )
         )}
         <ChevronRight size={16} className="ml-auto shrink-0 text-ink-3" aria-hidden />

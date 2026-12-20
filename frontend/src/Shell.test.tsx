@@ -2271,7 +2271,13 @@ function partedOverview() {
           created_at: null,
           part: null,
           chain: { final: '傘が要るか', parts: ['天気', '傘が要るか'] },
-          brief: { decided: '持っていく', verdict: 'unreliable', reason: '', next: '' },
+          brief: {
+            decided: '持っていく',
+            verdict: 'unreliable',
+            level: 'bad',
+            reason: '',
+            next: '',
+          },
           experiment_verdict: { level: 'bad', reason: '比べる相手を明らかに下回りました' },
           path: '/results/bbbbbbbbbbbb',
         },
@@ -2513,6 +2519,7 @@ describe('問題のページ', () => {
         brief: {
           decided: '2026-12-12 は傘を持っていく。',
           verdict: 'unknown',
+          level: 'unclear',
           reason: '',
           next: '',
         },
@@ -2527,6 +2534,8 @@ describe('問題のページ', () => {
     expect(row).not.toBeNull()
     // 学習の評価でなく, 結論の良し悪しを出す
     expect(within(row!).getByText('この結果: 注意')).toHaveAttribute('data-verdict', 'unclear')
+    // 黄はバッジのすぐ後に理由の文の頭を出す
+    expect(within(row!).getByText('差がはっきりしない')).toHaveAttribute('data-verdict-head')
     expect(within(row!).queryByText('比べる相手を上回りました')).toBeNull()
     // 注意の結果は失敗でないので, 最新の結果の欄は赤の枠にしない
     expect(screen.getByRole('region', { name: '最新の結果' })).not.toHaveAttribute('data-failed')
@@ -2542,6 +2551,7 @@ describe('問題のページ', () => {
         brief: {
           decided: '12 件のうち 12 件を選ぶ。',
           verdict: 'unreliable',
+          level: 'bad',
           reason: '',
           next: '',
         },
@@ -3720,7 +3730,7 @@ describe('残した問題を消すとき', () => {
 
 describe('上部のバーの段階の丸と家の絵', () => {
   /** 推論の結果が 1 件ある問題の値 (結論と学習の評価の良し悪しを渡す) */
-  function withResult(conclusion: string | null, verdict: string | null) {
+  function withResult(conclusion: string | null, verdict: string | null, level?: string) {
     const body = derivedOverview('111111111111')
     body.results = {
       items: [
@@ -3730,7 +3740,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
           part: null,
           chained: false,
           answer_part: null,
-          brief: conclusion === null ? null : { decided: '傘を持つ', verdict: conclusion },
+          brief: conclusion === null ? null : { decided: '傘を持つ', verdict: conclusion, level },
           experiment_verdict: verdict === null ? null : { level: verdict, reason: '' },
           path: '/results/r1',
         },
@@ -3770,7 +3780,7 @@ describe('上部のバーの段階の丸と家の絵', () => {
 
   it('最新の推論の結果が注意なら黄の三角に「!」, 良いときと結果が無いときは点を出さない', async () => {
     mockProblems([{ id: '111111111111', name: '解約' }])
-    studio.byId['111111111111'] = { status: 200, body: withResult('unknown', null) }
+    studio.byId['111111111111'] = { status: 200, body: withResult('unknown', null, 'unclear') }
     window.history.replaceState(null, '', '/data?project=111111111111')
     const { unmount } = render(<Shell />)
     await waitForStage()
@@ -3788,6 +3798,18 @@ describe('上部のバーの段階の丸と家の絵', () => {
     expect(infer()).not.toHaveAttribute('data-result')
     expect(screen.queryByTestId('stage-result-infer')).toBeNull()
     expect(infer()).not.toHaveAccessibleName(/最新の結果/)
+  })
+
+  it('最新の推論の結果が判定できないなら灰の丸に横線を重ね, 注意と分ける', async () => {
+    mockProblems([{ id: '111111111111', name: '解約' }])
+    studio.byId['111111111111'] = { status: 200, body: withResult('unknown', null, 'unknown') }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    await waitFor(() => expect(infer()).toHaveAttribute('data-result', 'unknown'))
+    expect(infer()).toHaveAccessibleName(/最新の結果: 判定できない\)$/)
+    const dot = screen.getByTestId('stage-result-infer')
+    expect(dot).toHaveTextContent('−')
+    expect(dot).toHaveAttribute('data-shape', 'circle')
   })
 
   it('アプリの名前のリンクは家の絵とロゴでホームへ移り, 名前は「ML-Studio」のまま読む', async () => {

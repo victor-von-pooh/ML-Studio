@@ -126,7 +126,7 @@ describe('問題のページの応答を読む', () => {
       answerPart: '傘',
       decided: '持っていく',
       verdict: { level: null, reason: '判定できません' },
-      conclusion: { level: 'good', reason: 'この結果: 良い' },
+      conclusion: { level: 'good', label: 'この結果: 良い', head: null },
       caution: null,
     })
   })
@@ -146,7 +146,7 @@ describe('問題のページの応答を読む', () => {
     expect(view?.results?.items.map((item) => item.answerPart)).toEqual(['1 段目', null])
   })
 
-  it('「この結果: 注意」の行には, なぜ確認できないかの文だけを添える', () => {
+  it('「この結果: 注意」の行には, 何に注意するかの文だけを添える', () => {
     const result = (reason: string) =>
       read({
         id: '111111111111',
@@ -155,7 +155,13 @@ describe('問題のページの応答を読む', () => {
           items: [
             {
               id: 'r',
-              brief: { decided: '持っていかない', verdict: 'unknown', reason, next: '' },
+              brief: {
+                decided: '持っていかない',
+                verdict: 'unknown',
+                level: 'unclear',
+                reason,
+                next: '',
+              },
               path: '/results/r',
             },
           ],
@@ -164,23 +170,66 @@ describe('問題のページの応答を読む', () => {
       })?.results?.items[0]
     expect(
       result(
-        '確認できない。答え合わせできた 16 日で損を数えると、この答えは 15。ただし、答え合わせできた日が 16 日と少ないので、まだ判断できない。',
+        '差がはっきりしない。答え合わせできた 16 日で損を数えると、この答えは 15。ただし、答え合わせできた日が 16 日と少ないので、まだ判断できない。',
       ),
     ).toMatchObject({
-      conclusion: { level: 'unclear', reason: 'この結果: 注意' },
+      // 黄はバッジのすぐ後に理由の文の頭を出す
+      conclusion: { level: 'unclear', label: 'この結果: 注意', head: '差がはっきりしない' },
       caution: '答え合わせできた日が 16 日と少ないので、まだ判断できない。',
     })
     // 「ただし、」が無ければ判定の言葉の後ろの続き
-    expect(result('確認できない。テスト用の行がありません。')?.caution).toBe(
+    expect(result('差がはっきりしない。テスト用の行がありません。')?.caution).toBe(
       'テスト用の行がありません。',
     )
-    expect(result('確認できない。')?.caution).toBeNull()
+    expect(result('差がはっきりしない。')?.caution).toBeNull()
     // 「ただし、」が 2 回あれば最後の後ろ. 頭が「ただし、」でも外す
-    expect(result('確認できない。ただし、A。ただし、B。')?.caution).toBe('B。')
-    expect(result('確認できない。ただし、少ない。')?.caution).toBe('少ない。')
+    expect(result('差がはっきりしない。ただし、A。ただし、B。')?.caution).toBe('B。')
+    expect(result('差がはっきりしない。ただし、少ない。')?.caution).toBe('少ない。')
     // 判定の言葉で始まらない理由はそのまま
     expect(result('答えの日の実際の値がありません')?.caution).toBe('答えの日の実際の値がありません')
     expect(result('')?.caution).toBeNull()
+  })
+
+  it('「この結果: 判定できない」の行は灰で, 頭の言葉の無い理由の文をそのまま添える', () => {
+    const item = read({
+      id: '111111111111',
+      name: 'p',
+      results: {
+        items: [
+          {
+            id: 'r',
+            brief: {
+              decided: 'x',
+              verdict: 'unknown',
+              level: 'unknown',
+              reason: '渡した表に正解の列がありません。',
+              next: '',
+            },
+            path: '/results/r',
+          },
+        ],
+        more: false,
+      },
+    })?.results?.items[0]
+    expect(item).toMatchObject({
+      conclusion: { level: 'unknown', label: 'この結果: 判定できない', head: null },
+      caution: '渡した表に正解の列がありません。',
+    })
+  })
+
+  it('色を持たない前の API の要約は, 当てになるを緑, 当てにならないを赤, 他を灰にする', () => {
+    const levels = ['reliable', 'unreliable', 'unknown'].map(
+      (verdict) =>
+        read({
+          id: '111111111111',
+          name: 'p',
+          results: {
+            items: [{ id: 'r', brief: { decided: 'x', verdict, reason: 'r', next: '' } }],
+            more: false,
+          },
+        })?.results?.items[0]?.conclusion.level,
+    )
+    expect(levels).toEqual(['good', 'bad', 'unknown'])
   })
 
   it('名前の表を読めないときは, ラベルを判定の値のまま出し, 理由の文の頭も外さない', () => {
@@ -191,7 +240,13 @@ describe('問題のページの応答を読む', () => {
         items: [
           {
             id: 'r',
-            brief: { decided: 'x', verdict: 'unknown', reason: '確認できない。少ない。', next: '' },
+            brief: {
+              decided: 'x',
+              verdict: 'unknown',
+              level: 'unclear',
+              reason: '差がはっきりしない。少ない。',
+              next: '',
+            },
             path: '/results/r',
           },
         ],
@@ -199,8 +254,8 @@ describe('問題のページの応答を読む', () => {
       },
     })?.results?.items[0]
     expect(item).toMatchObject({
-      conclusion: { level: 'unclear', reason: 'unknown' },
-      caution: '確認できない。少ない。',
+      conclusion: { level: 'unclear', label: 'unclear', head: null },
+      caution: '差がはっきりしない。少ない。',
     })
   })
 
@@ -215,7 +270,7 @@ describe('問題のページの応答を読む', () => {
             brief: {
               decided: 'x',
               verdict: 'unreliable',
-              reason: '確認できない。ただし、A。',
+              reason: '当てにならない。ただし、A。',
               next: '',
             },
             path: '/results/r',
@@ -758,7 +813,7 @@ describe('isFailedResult', () => {
       answerPart: null,
       decided: null,
       verdict: { level: verdict, reason: null },
-      conclusion: { level: conclusion, reason: null },
+      conclusion: { level: conclusion, label: null, head: null },
       caution: null,
       path: null,
     }) satisfies InferResult

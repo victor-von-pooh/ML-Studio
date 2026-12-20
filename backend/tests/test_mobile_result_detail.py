@@ -90,6 +90,7 @@ def test_result_detail() -> None:
         "brief": {
             "decided": "決めた",
             "verdict": "reliable",
+            "level": "good",
             "reason": "信頼できる",
             "next": "次",
             "headline": "12 件のうち 7 件を「解約」と判断した",

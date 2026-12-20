@@ -43,6 +43,23 @@
     "unreliable": "なぜ当てにできないか",
     "unclear": "差がはっきりしない理由"
   },
+  "level_verdicts": {
+    "good": "この結果: 良い",
+    "unclear": "この結果: 注意",
+    "bad": "この結果: 失敗",
+    "unknown": "この結果: 判定できない"
+  },
+  "level_verdict_heads": {
+    "good": "当てになる",
+    "unclear": "差がはっきりしない",
+    "bad": "当てにならない"
+  },
+  "level_reason_headings": {
+    "good": "当てにできる理由",
+    "unclear": "差がはっきりしない理由",
+    "bad": "なぜ当てにできないか",
+    "unknown": "なぜ判定できないか"
+  },
   "warnings": {
     "loss_not_finite": "loss が NaN か無限大になりました。",
     "loss_stalled": "loss が下がっていません。"

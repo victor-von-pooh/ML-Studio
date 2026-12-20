@@ -512,11 +512,11 @@ ML-Studio のバージョンは, git のタグ `v<major>.<minor>.<patch>` (例 `
 
 | ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `1f8f1c6` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
-| ML-EDA | `a703f70` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
-| ML-ModelControl | `0898efd` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference 経由の依存も含む) |
-| ML-Found | `e74ef3f` | ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (git の依存) |
-| ML-Inference | `8593e1b` | ML-Provide (submodule), ML-Dashboard (git の依存) |
+| ML-Quest | `01317e5` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-EDA | `3c8c267` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
+| ML-ModelControl | `558e374` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference 経由の依存も含む) |
+| ML-Found | `fc9e14e` | ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (git の依存) |
+| ML-Inference | `b64c043` | ML-Provide (submodule), ML-Dashboard (git の依存) |
 
 - ML-Studio の木の中の同じライブラリの submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock のバージョンが, 全てこの表のバージョンであることを, CI で `scripts/check_versions.py` が表を読んで確かめる (アプリの submodule を上げ忘れると, ML-Studio の 1 つの環境のどのバージョンで動いているかが分からなくなるため)
 - バージョンはライブラリの `main` のコミットから選ぶ. バージョンを更新するときは, 各アプリが先に自分の submodule と lock を新しいバージョンに更新し, 最後にこの表と ML-Studio が持つ各アプリの submodule のバージョンを 1 つの PR で更新する (表だけを先に直すと, ML-Studio の CI のバージョンの確認が必ず落ち, アプリごとに ML-Studio の submodule を上げると, ML-Studio の 1 つの環境でバージョンがぶつかるため)
@@ -814,7 +814,7 @@ ML-Studio の使い方 (次にすることのバー. 3 の節):
 
 #### R33. 結論を信じてよいかの判定
 
-- 中身: 学習・評価の段階と推論の段階は, 結論を信じてよいかを 1 つの決め方で判定する. 判定を出すのは ML-Quest の `ml_quest.verdict` だけで, 各アプリは自分で比べ方を作らずにこの関数を呼ぶ (決め方と文は ML-Quest の docs/DESIGN.md の「結果の良し悪しの判定」). 段階ごとに比べる相手や指標が違うと, 学習・評価の画面は「比べる相手を上回りました」と出し, 結論の画面は「確認できない」と出すことがある. そうなると, 使う人はどちらを信じればよいか分からず, 今のやり方より良いかも分からない
+- 中身: 学習・評価の段階と推論の段階は, 結論を信じてよいかを 1 つの決め方で判定する. 判定を出すのは ML-Quest の `ml_quest.verdict` だけで, 各アプリは自分で比べ方を作らずにこの関数を呼ぶ (決め方と文は ML-Quest の docs/DESIGN.md の「結果の良し悪しの判定」). 段階ごとに比べる相手や指標が違うと, 学習・評価の画面は「比べる相手を上回りました」と出し, 結論の画面は「この結果: 注意」と出すことがある. そうなると, 使う人はどちらを信じればよいか分からず, 今のやり方より良いかも分からない
 
 | 決めること | 決まり |
 | --- | --- |
@@ -1284,11 +1284,16 @@ Android のアプリ ML-Mobile が, Mac で動く ML-Studio を外から見て�
 | `states` | 段階の状態の名前 | `parts/stage-names.json` |
 | `levels` | 学習の評価の短い名前 | ML-Quest |
 | `level_badges` | 学習の評価のバッジの語 | ML-Quest |
-| `verdicts` | この結果のラベル | ML-Provide |
-| `verdict_heads` | 理由の文の頭の言葉 | ML-Provide |
-| `reason_headings` | 理由の見出し | ML-Provide |
+| `verdicts` | この結果のラベル (キーは判定のキー `verdict`. `unknown` は黄と灰のどちらも指す) | ML-Provide |
+| `verdict_heads` | 理由の文の頭の言葉 (キーは `verdict`) | ML-Provide |
+| `reason_headings` | 理由の見出し (キーは `verdict`) | ML-Provide |
+| `level_verdicts` | この結果のラベル (キーは判定の色 `level`) | ML-Provide |
+| `level_verdict_heads` | 理由の文の頭の言葉 (キーは `level`. 灰の `unknown` は頭を持たないので無い) | ML-Provide |
+| `level_reason_headings` | 理由の見出し (キーは `level`) | ML-Provide |
 | `warnings` | ジョブの警告の文 | ML-Studio |
 | `series` | loss の曲線の系列名 (`train`, `valid`) | ML-Inference の `SPLIT_NAMES` から ML-Studio が組み立てる |
+
+`verdicts`, `verdict_heads`, `reason_headings` は判定のキー `verdict` で引く前からある表で, v1 の中ではキーも意味も変えない (下の「バージョンの決まり」). 判定の色 `level` で引く表は, `level_` で始まる別の名前の表にする. ML-Mobile は `level_` の表があれば `brief.level` で引く. `level_` の表を返さない前の ML-Studio につないだときは, 前の表を `brief.verdict` で引き, 判定の色も `verdict` から決める (`reliable` は緑, `unreliable` は赤, `unknown` は前の表の語「注意」に合わせて黄). ML-Studio の画面は `level_` の表だけを使い, `level` の無い `unknown` は灰で出す.
 
 
 - 書くエンドポイントは, 写真の推論, 学習の中断, 学習のやり直しの 3 つだけで, 他は全て読むだけ. 中断は動いている学習を止めるだけで, 強制 (プロセスへの割り込み) はできない. 消すことと, 新しい設定で学習を開始することもできない. 学習を開始できるのは, この Mac で前に動かした学習のやり直しだけ (スマホを無くしたときの被害を小さくするため). やり直しで起こりうる被害は, 下の「同じ設定で学習をやり直す」の安全の項に書く
@@ -1874,7 +1879,7 @@ ML-Studio の画面を, 問題を中心に組む. 開くとホーム (問題の�
 - 4 つの段階が全て未着手 (前提の不足を含む) の段は, 全て済んだ段と同じく行を畳み, 頭の文「まだ始めていません。」と, その段の問題の設定の段階を開くリンク「問題の設定を開く」だけを出す. 「4 つの段階を見る」を押すと 4 行が開く (足りないものの文が 4 行並ぶと, どこから手を付けるかが埋もれるため)
 - 実験の行は, 実験の名前 (学習・評価の段階で付けた名前. `RunSummary` の `name`) があれば頭に太字で出し, 時刻, 状態, モデルの定義の名前はその下に小さく出す (チュートリアルのように名前を付けて実験を比べるとき, 時刻だけではどれがどれか分からないため). 名前の無い実験は, 時刻, 状態, モデルの定義の名前を 1 行に並べる
 - 実験の行のモデルの定義の名前は, 実験が定義の場所を記録したときだけ出す (無いときに「-」を並べると, 何の欄か分からないため)
-- 推論の結果の行の段は, 段をつないだ推論なら「段をつないだ推論」, そうでなければ段の呼び名 (「2 段目「傘」」). 段が 1 つの問題では出さない. 文は「決めたこと」(`brief.decided`) で, 推論の段階が意思決定の後の答え (「2026-12-12 は傘を持っていく。」「40 人のうち 7 人に連絡する。」) を返す. 行の右のラベルは, 結論の画面と同じ結論の良し悪し (9 の節の R33 の「判定の定義」のとおり, `brief.level` から「この結果: 良い」「この結果: 注意」「この結果: 失敗」「この結果: 判定できない」のどれか) にする (学習の評価を出すと, 結論の画面と違う良し悪しを読むため). 「この結果: 注意」と「この結果: 判定できない」の行には, その下に理由の文を 2 行まで出し, 全文はマウスを置くと出す. 文は `brief.reason` の頭の判定の言葉 (「差がはっきりしない。」. 灰の文は頭の語を持たない) を外し, 残りに「ただし、」があれば最後の「ただし、」の後ろだけを取ったもの (ML-Provide の結論のカードと一覧と同じ文). ラベルだけでは何に注意すればよいか分からないため. 学習の評価 (`experiment_verdict`) が赤なら「決めたこと」の代わりに「判定が赤のため、結論は出していません。」と出し, ラベルも学習の評価の判定 (「学習の評価: 失敗」) にする. 「この結果: 失敗」の行の「決めたこと」(「12 件のうち 12 件を選ぶ。」など) は灰の文字で出す (当てにならない結論を, 普通の結論と同じ黒の文字で読ませないため). 「決めたこと」が無ければ「結論なし」と出す. 6 件以上あれば「全ての推論の結果を見る」で推論の段階の最初の画面を開く
+- 推論の結果の行の段は, 段をつないだ推論なら「段をつないだ推論」, そうでなければ段の呼び名 (「2 段目「傘」」). 段が 1 つの問題では出さない. 文は「決めたこと」(`brief.decided`) で, 推論の段階が意思決定の後の答え (「2026-12-12 は傘を持っていく。」「40 人のうち 7 人に連絡する。」) を返す. 行の右のラベルは, 結論の画面と同じ結論の良し悪し (9 の節の R33 の「判定の定義」のとおり, `brief.level` から「この結果: 良い」「この結果: 注意」「この結果: 失敗」「この結果: 判定できない」のどれか) にする (学習の評価を出すと, 結論の画面と違う良し悪しを読むため). 黄の行は, ラベルのすぐ後に理由の文の頭「差がはっきりしない」(名前の表の `level_verdict_heads` の `unclear`) を出す (R33. 「注意」だけでは何に注意するかが分からないため). 「この結果: 注意」と「この結果: 判定できない」の行には, その下に理由の文を 2 行まで出し, 全文はマウスを置くと出す. 文は `brief.reason` の頭の判定の言葉 (「差がはっきりしない。」. 灰の文は頭の語を持たない) を外し, 残りに「ただし、」があれば最後の「ただし、」の後ろだけを取ったもの (ML-Provide の結論のカードと一覧と同じ文). ラベルだけでは何に注意すればよいか分からないため. 学習の評価 (`experiment_verdict`) が赤なら「決めたこと」の代わりに「判定が赤のため、結論は出していません。」と出し, ラベルも学習の評価の判定 (「学習の評価: 失敗」) にする. 「この結果: 失敗」の行の「決めたこと」(「12 件のうち 12 件を選ぶ。」など) は灰の文字で出す (当てにならない結論を, 普通の結論と同じ黒の文字で読ませないため). 「決めたこと」が無ければ「結論なし」と出す. 6 件以上あれば「全ての推論の結果を見る」で推論の段階の最初の画面を開く
 - 読めなかった所の文は「<何>が読めませんでした。再読み込みしてください。」の形にする
     - 値が `null` の段階の行は「進みが読めませんでした。再読み込みしてください。」
     - 読めない段階がある段のカードの頭は「段階の進みが読めませんでした。再読み込みしてください。」

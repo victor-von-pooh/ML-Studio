@@ -397,6 +397,7 @@ def make_state() -> dict[str, Any]:
                 "brief": {
                     "decided": "決めた",
                     "verdict": "reliable",
+                    "level": "good",
                     "reason": "信頼できる",
                     "next": "次",
                     "x": LEAK,
@@ -888,6 +889,7 @@ def test_results() -> None:
         "brief": {
             "decided": "決めた",
             "verdict": "reliable",
+            "level": "good",
             "reason": "信頼できる",
             "next": "次",
         },
@@ -1271,6 +1273,36 @@ def test_brief_needs_four_values() -> None:
         items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
         assert items["items"][1]["id"] == "r-1"
         assert items["items"][1]["brief"] is None
+
+
+def test_brief_level() -> None:
+    """
+    要約の判定の色 (level) は, 黄と灰を分けたまま写し, 無いか知らない値を
+    灰 (unknown) にすることを確かめる関数 (黄と灰は verdict がどちらも
+    unknown なので, スマホは level から語と色を決める)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for given, expected in (
+        ({"verdict": "unknown", "level": "unclear"}, "unclear"),
+        ({"verdict": "unknown", "level": "unknown"}, "unknown"),
+        ({"verdict": "unknown", "level": "?"}, "unknown"),
+        ({"verdict": "unknown", "level": None}, "unknown"),
+    ):
+        state = make_state()
+        state["results"][0]["brief"].update(given)
+        items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+        assert items["items"][1]["brief"]["level"] == expected
+    state = make_state()
+    del state["results"][0]["brief"]["level"]
+    items = Setup(state).get(f"/problems/{PROBLEM}/results").json()
+    assert items["items"][1]["brief"]["level"] == "unknown"
 
 
 def test_pick_result_job() -> None:

@@ -200,7 +200,10 @@ def test_screen_names_match_owners() -> None:
     from ml_inference import SPLIT_NAMES
     from ml_provide.verdict_names import (
         REASON_HEADINGS,
-        VERDICT_LABELS,
+        REASON_HEADS,
+        VERDICT_KEY_HEADINGS,
+        VERDICT_KEY_HEADS,
+        VERDICT_KEY_NAMES,
         VERDICT_NAMES,
     )
     from ml_quest.verdict import LEVEL_BADGES, LEVEL_NAMES
@@ -214,9 +217,17 @@ def test_screen_names_match_owners() -> None:
     assert names["states"] == stages["states"]
     assert names["levels"] == LEVEL_NAMES
     assert names["level_badges"] == LEVEL_BADGES
-    assert names["verdicts"] == VERDICT_NAMES
-    assert names["verdict_heads"] == VERDICT_LABELS
-    assert names["reason_headings"] == REASON_HEADINGS
+    # v1 の前からある 3 つの表は, 判定のキー (verdict) で引く前の形のまま
+    assert names["verdicts"] == VERDICT_KEY_NAMES
+    assert names["verdict_heads"] == VERDICT_KEY_HEADS
+    assert names["reason_headings"] == VERDICT_KEY_HEADINGS
+    assert set(names["verdicts"]) == {"reliable", "unreliable", "unknown"}
+    assert names["verdicts"]["unknown"] == "この結果: 注意"
+    # 判定の色 (level) で引く表は別の名前で足す
+    assert names["level_verdicts"] == VERDICT_NAMES
+    assert names["level_verdict_heads"] == REASON_HEADS
+    assert names["level_reason_headings"] == REASON_HEADINGS
+    assert names["level_verdicts"]["unknown"] == "この結果: 判定できない"
     assert names["series"] == {
         split: f"{SPLIT_NAMES[split]}の loss" for split in ("train", "valid")
     }

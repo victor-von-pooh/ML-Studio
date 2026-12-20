@@ -43,6 +43,19 @@ export interface Verdict {
   reason: string | null
 }
 
+/** この結果の判定の色 (R33 の「判定の定義」. 緑, 黄, 赤, 灰) */
+export type ConclusionLevel = 'good' | 'unclear' | 'bad' | 'unknown'
+
+/** 結論の良し悪し (推論の段階の結論の画面と同じラベル) */
+export interface Conclusion {
+  /** 判定の色 (`brief.level`. 要約が無ければ null) */
+  level: ConclusionLevel | null
+  /** バッジの語 (「この結果: 注意」など. 名前の表の level_verdicts. 表が無ければ色の値のまま) */
+  label: string | null
+  /** 黄のときにバッジのすぐ後に出す, 理由の文の頭 (「差がはっきりしない」. 他は null) */
+  head: string | null
+}
+
 /** 実験の 1 件 */
 export interface Experiment {
   job: string
@@ -87,9 +100,9 @@ export interface InferResult {
   decided: string | null
   /** 推論パッケージの元の実験の判定 (学習の評価. `experiment_verdict`) */
   verdict: Verdict
-  /** 結論の良し悪し (`brief.verdict` を結論の画面と同じラベルにしたもの) */
-  conclusion: Verdict
-  /** 「この結果: 注意」のときの, なぜ確認できないかの文 (注意でなければ null) */
+  /** 結論の良し悪し (`brief.level` を結論の画面と同じラベルにしたもの) */
+  conclusion: Conclusion
+  /** 「この結果: 注意」と「この結果: 判定できない」のときの, 何に注意するかの文 (他は null) */
   caution: string | null
   /** 推論の段階の中の行き先 */
   path: string | null
@@ -145,35 +158,56 @@ function toProgressMap(value: unknown): ProgressMap | null {
   return map
 }
 
-/** 結論の良し悪しの値ごとの判定の色の段 (ラベルは名前の表の verdicts. ML-Provide が持つ) */
-const CONCLUSION_LEVELS: Record<string, NonNullable<Verdict['level']>> = {
+const CONCLUSION_LEVELS = ['good', 'unclear', 'bad', 'unknown'] as const
+
+/** 色を持たない前の API の要約の, ラベルのキーから色 (黄か灰かは分からないので灰にする) */
+const VERDICT_COLORS: Record<string, ConclusionLevel> = {
   reliable: 'good',
-  unknown: 'unclear',
   unreliable: 'bad',
+  unknown: 'unknown',
 }
 
-/** 確認できない理由の前に置く接続詞 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
+/**
+ * 要約の判定の色. 色は `brief.level` から決め, ラベルのキー `brief.verdict` からは決めない
+ * (黄と灰はキーがどちらも unknown のため). 色の無い前の API だけキーから決める
+ *
+ * @param brief - 結果の要約 (無ければ null)
+ * @returns 判定の色 (要約が無いか, 知らない値なら null)
+ */
+function levelOf(brief: Raw | null): ConclusionLevel | null {
+  if (brief === null) return null
+  const level = CONCLUSION_LEVELS.find((item) => item === brief.level)
+  if (level !== undefined) return level
+  const verdict = textOf(brief.verdict)
+  return verdict !== null && Object.hasOwn(VERDICT_COLORS, verdict)
+    ? VERDICT_COLORS[verdict]!
+    : null
+}
+
+/** 判定できない理由の前に置く接続詞 (ML-Provide の結果の要約の「ただし、…ので、まだ判断できない。」) */
 const BUT = 'ただし、'
 
 /**
- * 「この結果: 注意」の印に添える, なぜ確認できないかの文を取る. 印だけでは何に注意すればよいか
- * 分からないので, 文を添える. 理由の文の頭の言葉 (名前の表の verdict_heads の unknown に「。」を付けたもの)
- * を外す. ML-Provide の結論のカードと一覧も同じ扱いにしている. 表が無いときは外さない. 残りに「ただし、」が
- * あれば, 最後の「ただし、」の後ろだけを取る
+ * 「この結果: 注意」と「この結果: 判定できない」の印に添える, 何に注意するかの文を取る. 印だけでは
+ * 何に注意すればよいか分からないので, 文を添える. 理由の文の頭の言葉 (名前の表の level_verdict_heads の
+ * 色の語に「。」を付けたもの. 黄の「差がはっきりしない。」) を外す. 黄の頭の言葉は印のすぐ後に出すため.
+ * 灰の理由の文は頭の言葉を持たない. ML-Provide の結論のカードと一覧も同じ扱いにしている.
+ * 表が無いときは外さない. 残りに「ただし、」があれば, 最後の「ただし、」の後ろだけを取る
  * (ML-Studio の API の `brief` には `points` が無いので, ML-Provide と違って理由の文だけから取る.
  * 分類と回帰の要約では, 箇条の「…まだ判断できない。」と同じ文になる)
  *
  * @param brief - 結果の要約 (無ければ null)
  * @param names - 名前の表 (読めていなければ null)
- * @returns なぜ確認できないかの文 (注意でないか, 理由が無ければ null)
+ * @returns 何に注意するかの文 (黄か灰でないか, 理由が無ければ null)
  */
 function toCaution(brief: Raw | null, names: ScreenNames | null): string | null {
-  if (brief === null || textOf(brief.verdict) !== 'unknown') return null
+  const level = levelOf(brief)
+  if (brief === null || (level !== 'unclear' && level !== 'unknown')) return null
   const reason = textOf(brief.reason)
   if (reason === null) return null
   const head =
-    names !== null && Object.hasOwn(names.verdict_heads, 'unknown')
-      ? `${names.verdict_heads.unknown}。`
+    names !== null && Object.hasOwn(names.level_verdict_heads, level)
+      ? `${names.level_verdict_heads[level]}。`
       : null
   const rest = head !== null && reason.startsWith(head) ? reason.slice(head.length) : reason
   const at = rest.lastIndexOf(BUT)
@@ -182,17 +216,21 @@ function toCaution(brief: Raw | null, names: ScreenNames | null): string | null 
 }
 
 /**
- * 結論の良し悪しを, 色の段とラベルにする. ラベルは名前の表の verdicts から引き, 表が無ければ値のまま
+ * 結論の良し悪しを, 色とラベルにする. ラベルは名前の表の level_verdicts (キーは色) から引き, 表が無ければ
+ * 色の値のまま. 黄は, バッジのすぐ後に出す理由の文の頭 (level_verdict_heads の unclear) も返す
  *
  * @param brief - 結果の要約 (無ければ null)
  * @param names - 名前の表 (読めていなければ null)
- * @returns 結論の判定 (知らない値は段もラベルも null)
+ * @returns 結論の判定 (要約が無いか知らない値は, 色もラベルも null)
  */
-function toConclusion(brief: Raw | null, names: ScreenNames | null): Verdict {
-  const value = brief === null ? null : textOf(brief.verdict)
-  if (value === null || !Object.hasOwn(CONCLUSION_LEVELS, value))
-    return { level: null, reason: null }
-  return { level: CONCLUSION_LEVELS[value]!, reason: nameOf(names?.verdicts, value) }
+function toConclusion(brief: Raw | null, names: ScreenNames | null): Conclusion {
+  const level = levelOf(brief)
+  if (level === null) return { level: null, label: null, head: null }
+  const head =
+    level === 'unclear' && names !== null && Object.hasOwn(names.level_verdict_heads, level)
+      ? names.level_verdict_heads[level]!
+      : null
+  return { level, label: nameOf(names?.level_verdicts, level), head }
 }
 
 function toPart(row: Raw): OverviewPart | null {
@@ -575,12 +613,16 @@ export function formatTime(value: string | null): string {
 export const isFailedResult = (item: InferResult): boolean =>
   item.conclusion.level === 'bad' || item.verdict.level === 'bad'
 
-/** 段階の並びの推論の丸に重ねる, 最新の推論の結果の印 (失敗か注意. 良いときと結果が無いときは null) */
-export type ResultMark = 'failed' | 'caution'
+/**
+ * 段階の並びの推論の丸に重ねる, 最新の推論の結果の印 (失敗, 注意, 判定できない. 良いときと結果が無い
+ * ときは null)
+ */
+export type ResultMark = 'failed' | 'caution' | 'unknown'
 
 /**
  * 最新の推論の結果 (`results` の先頭) の印. 失敗は問題のページの最新の結果の欄が赤の枠になる結果
- * (`isFailedResult`), 注意は結論の良し悪しが「この結果: 注意」の結果
+ * (`isFailedResult`), 注意は結論の良し悪しが「この結果: 注意」の結果, 判定できないは
+ * 「この結果: 判定できない」の結果
  *
  * @param view - 問題の値 (まだ読めていなければ null)
  * @returns 印 (良いとき, 結果が無いとき, 結果を読めないときは null)
@@ -589,13 +631,15 @@ export function resultMarkOf(view: Overview | null): ResultMark | null {
   const item = view?.results?.items[0]
   if (item === undefined) return null
   if (isFailedResult(item)) return 'failed'
-  return item.conclusion.level === 'unclear' ? 'caution' : null
+  if (item.conclusion.level === 'unclear') return 'caution'
+  return item.conclusion.level === 'unknown' ? 'unknown' : null
 }
 
 /** 印の読み上げとホバーの文 */
 export const RESULT_MARK_LABELS: Record<ResultMark, string> = {
   failed: '最新の結果: 失敗',
   caution: '最新の結果: 注意',
+  unknown: '最新の結果: 判定できない',
 }
 
 /**

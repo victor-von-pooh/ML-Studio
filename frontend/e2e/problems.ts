@@ -110,9 +110,12 @@ export const UNTESTED_RED_VERDICT = '常に同じ値を返すモデルを明ら�
 /** 損の差で判定し, 今のやり方と比べなかった実験の赤の見出し (いつも同じ行動をとる場合とだけ比べたとき) */
 export const DECISION_UNTESTED_RED_VERDICT = 'いつも同じ行動をとる場合を明らかに下回りました'
 
+/** 損の差や別のデータで数えた値で判定した実験の赤の見出し (偶然で起きる見込みを求めないとき) */
+export const REPORTED_RED_VERDICT = '比べる相手を下回りました'
+
 /** 赤の見出しのどれか (比べた相手の有無と判定の仕方に頼らずに赤を見る) */
 export const RED_VERDICT_NAME = new RegExp(
-  `^(${[RED_VERDICT, UNTESTED_RED_VERDICT, DECISION_UNTESTED_RED_VERDICT].map(escapeRegExp).join('|')})$`,
+  `^(${[RED_VERDICT, UNTESTED_RED_VERDICT, DECISION_UNTESTED_RED_VERDICT, REPORTED_RED_VERDICT].map(escapeRegExp).join('|')})$`,
 )
 
 /** 判定が灰 (判定に使う数が無い) のときの見出し */
@@ -255,7 +258,7 @@ export async function expectResultBar(page: Page) {
   if (verdict === 'unreliable') {
     await expect(bar).toContainText('この画面で、当てにならない結果を確認する', STAGE_SHOWN)
   } else {
-    // 判定は当てになる (reliable) か確認できない (unknown) のどちらか. 他の値は失敗させる
+    // 判定は当てになる (reliable) か, 黄か灰 (どちらも unknown) のどれか. 他の値は失敗させる
     expect(['reliable', 'unknown']).toContain(verdict)
     await expect(bar).toContainText('この画面で、結論を見る', STAGE_SHOWN)
   }
