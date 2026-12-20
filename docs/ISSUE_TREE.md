@@ -217,6 +217,7 @@
 - 推論の段階の推論パッケージを足す方法に, 学習せずに使える推論パッケージを足す「既製のモデルから作る」がある [文書やコードから言える: ML-Provide の frontend/src/features/bundles/BundlesPage.tsx と ReadyBundleDialog.tsx]
 - 結論に, 問題の設定で答えた成功の基準での判定が出ない (点群のセグメンテーションの課題では mIoU 0.8 以上, 柱の IoU 0.6 以上) [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
 - 推論した後に, 元の実験の評価の出し方か判定の決め方が変わると, ML-Dashboard の段をつないだ判定が, 推論の段階の結果の画面に出る判定と食い違う [文書やコードから言える: ML-Provide の docs/DESIGN.md の 15 の節 (コピーは書いた時点の判定で, 後で書き直さない), ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py]
+- 結論の画面は受け渡しの `training.other` を読まず, 「その他」の指標が記録されないことと, 最良のモデルを選んだ指標が出ない [文書やコードから言える: ML-Provide の backend は ML-Quest の handoff の training の other を読まない]
 
 ### 運用
 
