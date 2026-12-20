@@ -255,11 +255,12 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(
     treatedCard.getByRole('status').filter({ hasText: `${treated} 行のうち 1 から 100 行目` }),
   ).toHaveCount(treated > 100 ? 1 : 0)
-  // 効果の結果 (Qini 係数) が, 実験の評価と渡した表で数え直した評価に出る
+  // 効果の結果 (Qini 係数) が, 実験の評価と渡した表で数え直した評価に出る. 列の見出しの後ろの良い向きの
+  // 文は ML-Quest の指標の表が決めるので, 写さずに括弧があることだけを許す
   await expect(
     page
       .getByRole('table', { name: /^実験の評価/ })
-      .getByRole('columnheader', { name: 'Qini 係数', exact: true }),
+      .getByRole('columnheader', { name: /^Qini 係数( \(.+\))?$/ }),
   ).toBeVisible()
   await expect(page.getByText(/^渡した表の処置と結果で数えた Qini 係数 -?\d/)).toBeVisible()
   await expect(page.getByRole('img', { name: /^検証用の Qini 曲線/ })).toBeVisible()

@@ -474,6 +474,18 @@ describe('問題のページの次にすること', () => {
     })
   })
 
+  it('後ろの段階が全て不要なら, 1 段目の問題の設定の段階の短い文を出す', () => {
+    const skip = mark('skip')
+    const declined = mark('done', '機械学習を使わないと決めました (データでは確かめていません)。')
+    const rest = { data: skip, model: skip, train: skip }
+    expect(
+      overviewStepOf(parted(part({ problem: declined, ...rest }), part(rest), skip), '傘'),
+    ).toMatchObject({
+      stage: null,
+      detail: '機械学習を使わないと決めました (データでは確かめていません)。',
+    })
+  })
+
   it('採る組より前に読めない組があれば決めない', () => {
     const view = parted(part({ model: null }), part({ data: mark('none') }))
     expect(overviewStepOf(view, '1 段目')).toBeNull()

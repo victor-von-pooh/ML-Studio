@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 import { expect, type Page, test } from '@playwright/test'
 
@@ -13,16 +13,14 @@ import {
   openProblemStage,
   openSample,
   openStudio,
+  PROBLEM_STORE,
   problemName,
-  confirmText,
   escapeRegExp,
-  unfoldQuestions,
   modelDecide,
   openFold,
   openModelEditor,
   sampleWithModel,
 } from './problems.ts'
-import { choiceLabel, questionTitle } from './quest.ts'
 
 /** URL の検索の引数の段 (段の名前は符号化して入れる. docs/DESIGN.md 12 の節の「段の受け渡し」) */
 const partParam = (name: string) => `part=${encodeURIComponent(name)}`
@@ -1144,11 +1142,14 @@ test('選んだ問題を URL に持ち, 別のタブと再読み込みと戻る�
   expect(errors).toEqual([])
 })
 
-// 不要の段階 (skip) は次にする段階に選ばれず, 段階の画面のボタンが飛ばして次の要る段階を開く
-// (R13, R14). 既製のモデルをそのまま使う問題は, データの分析, モデルの作成・選定, 学習・評価の
-// 段階が要らず, 推論の段階だけが要る. 問題は API で作る (テスト用の問題の答えを 4 つ替えるだけで, 手元の
-// データは要らない)
-test('不要の段階は次にする段階に選ばれず, 案内のボタンが次の要る段階を開く', async ({ page }) => {
+// 不要の段階 (skip) は次にする段階に選ばれない (R13, R14). 機械学習を使わないと決めた問題は, 後ろの 4 つの
+// 段階が全て不要になる. このときバーは「全ての段階が済みました。」と出さず, 問題の設定の段階の短い文
+// (使わない判断をデータで確かめていないこと) を出し, 戻るボタンも出さない (9 の節の R13 の「ML-Studio の
+// 使い方」). 短い文は ML-Pathfinder が決めるので, 進捗の API から読んで比べる. 問題は ML-Quest のテスト用の
+// 問題で作る (手元のデータは要らない)
+test('機械学習を使わない問題では, 後ろの段階を選ばず, バーは問題の設定の段階の短い文を出す', async ({
+  page,
+}) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('dialog', (dialog) => {
@@ -1157,55 +1158,71 @@ test('不要の段階は次にする段階に選ばれず, 案内のボタンが
   })
 
   await openProblemStage(page)
+  const id = await openSample(page, '問い合わせの振り分け (機械学習なし)', null)
+  const progress = await page.request.get(`/api/problem/progress?problem=${id}`)
+  expect(progress.ok(), '問題の設定の段階の進捗を読めませんでした').toBe(true)
+  const { state, summary } = (await progress.json()) as { state: string; summary: string }
+  expect(state, '問題の設定の段階が済みではありません').toBe('done')
 
-  // テスト用の問題を開いて, 作り方を既製のモデルをそのままにし, 出どころと名前と重みを答える (手元のデータは
-  // 要らない. 画面の操作で通す)
-  await openSample(page, '解約の引き止め', 'churn.csv')
-  await expect(page).toHaveURL(/\/problem\/problems\/[^/]+(\?.*)?$/)
-  const id = new URL(page.url()).pathname.split('/').pop()!
-  await page
-    .getByRole('navigation', { name: '問いの節' })
-    .getByRole('button', { name: /^5\b/ })
-    .click()
-  // 型のカードを選んだ段では, 型が答えを入れた問い (作り方など) が閉じているので, 開いてから答える
-  await unfoldQuestions(page)
-  await page.getByRole('radio', { name: choiceLabel('ml.parts.0.method', 'pretrained') }).check()
-  await page
-    .getByRole('radio', { name: choiceLabel('ml.parts.0.ready.library', 'torchvision') })
-    .check()
-  // 問いは 1 問ずつ出るので, 「確定」で答えを保存すると次の問い (重み) が出る. 重みの問いはモデルの名前を
-  // 保存するまで畳まれているので, 保存したと出るのを待ってから書く
-  await confirmText(
-    page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.model') }),
-    'resnet18',
-  )
-  await expect(
-    page.getByText(`「${questionTitle('ml.parts.0.ready.model')}」を保存しました`),
-  ).toBeVisible()
-  await confirmText(
-    page.getByRole('textbox', { name: questionTitle('ml.parts.0.ready.weights') }),
-    'IMAGENET1K_V1',
-  )
-  await expect(
-    page.getByText(`「${questionTitle('ml.parts.0.ready.weights')}」を保存しました`),
-  ).toBeVisible()
+  // 後ろの 4 つの段階は薄く出て (skip), 次にする段階は無い
+  await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'skip'], null)
+  // バーは短い文を題にし, 理由の行とボタンを出さない
+  const bar = page.getByRole('region', { name: '次にすること' })
+  await expect(bar.getByTestId('next-step-title')).toHaveText(summary, STAGE_SHOWN)
+  await expect(bar).not.toContainText('全ての段階が済みました')
+  await expect(bar.getByTestId('next-step-detail')).toHaveCount(0)
+  await expect(bar.getByRole('link')).toHaveCount(0)
 
+  // 不要の段階も押せば開ける (中を見たいときのため). 選んだ問題とバーの文はそのまま
   const stages = page.getByRole('navigation', { name: '段階' })
-  // 開くと, 不要の 3 つの段階は薄く出て (skip), 次にする段階は問題の設定の段階
-  await expectMarks(page, ['none', 'skip', 'skip', 'skip', 'none'], '問題の設定')
-
-  // 「書き出して次の段階へ」の 1 回で既定の場所に書き出し, 不要の 3 つを飛ばして推論の段階へ移る
-  await exportAndGo(page, await problemName(page, id), '推論')
-  // 書き出すと問題の設定の目印が「済み」になり, 次にする段階は不要の 3 つを飛ばして推論の段階
-  await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'none'], '推論')
-  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))
-  await expect(page.getByLabel('問題', { exact: true })).toHaveValue(id)
-
-  // 不要の段階も押せば開ける (中を見たいときのため). 選んだ問題はそのまま
   await stages.getByRole('link', { name: /^データの分析 / }).click()
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
-  // 段階を移っても目印は読み直されて残る
-  await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'none'], '推論')
+  await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'skip'], null)
+  await expect(bar.getByTestId('next-step-title')).toHaveText(summary)
+
+  expect(errors).toEqual([])
+})
+
+// 作り方の選択肢から外した「既製のモデルをそのまま」で答えた古い問題を開いても止まらず, 問題の設定の段階が
+// 作り方を選び直すよう案内する. 推論の段階は学習しない推論パッケージを作らないので, 前提が不足で問題の設定へ
+// 戻る (9 の節の R16). 今の問題の設定の段階では外した作り方を答えられないので, テスト用の問題の
+// problem.yaml を書き換えて古い問題を作る. 案内の文は ML-Pathfinder が決めるので, 進捗の API から読んで比べる
+test('外した作り方の古い問題では, どの段階からも問題の設定で作り方を選び直すよう案内する', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  await openProblemStage(page)
+  const id = await openSample(page, '解約の引き止め', 'churn.csv')
+  const refused = await page.request.put(`/api/problem/problems/${id}/answers`, {
+    data: { id: 'ml.parts.0.method', value: 'pretrained' },
+  })
+  expect(refused.ok(), '外した作り方を答えられました').toBe(false)
+  const file = `${PROBLEM_STORE}/${id}/problem.yaml`
+  const before = readFileSync(file, 'utf-8')
+  const after = before.replace(/^(\s+method: )scratch$/m, '$1pretrained')
+  expect(after, 'problem.yaml に作り方の答えがありません').not.toBe(before)
+  writeFileSync(file, after)
+  const progress = await page.request.get(`/api/problem/progress?problem=${id}`)
+  expect(progress.ok(), '問題の設定の段階の進捗を読めませんでした').toBe(true)
+  const { next } = (await progress.json()) as { next: { label: string } | null }
+  expect(next, '問題の設定の段階が次にすることを返しません').not.toBeNull()
+  const label = next!.label
+
+  // 推論の段階を開くと, 後ろの 4 つの段階は問題の設定を待ち, 次にする段階は問題の設定の段階
+  await page.goto(`/infer?project=${id}`)
+  await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
+  const bar = page.getByRole('region', { name: '次にすること' })
+  await expect(bar.getByTestId('next-step-title')).toHaveText(
+    `問題の設定の段階で、${label}`,
+    STAGE_SHOWN,
+  )
+
+  // ボタンを押すと, 問題の設定の段階の作り方を答える節が開く
+  await bar.getByRole('link', { name: label, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?(.*&)?section=5(&|$)`))
+  await expect(bar.getByTestId('next-step-title')).toHaveText(`この画面で、${label}`)
 
   expect(errors).toEqual([])
 })
@@ -1753,32 +1770,19 @@ test('段を足した直後に上部のバーに段の欄が出て, その段で
 })
 
 // 次にすることのバーは, 問題のページと同じ規則で段をまたいで次にすることを選ぶ (docs/DESIGN.md 12 の節).
-// 1 段目が済み 2 段目が手付かずなら, 1 段目の段階にいても推論へ誘わず 2 段目の段階を出し, ボタンで段も
-// 替えてその段階を開く. 1 段目は既製のモデルをそのまま使う形にして, 書き出すだけで済ませる (データの分析,
-// モデルの作成・選定, 学習・評価の段階が要らない). 問題は API で作る. 既製のモデルをそのまま使う段の後ろには
-// 段を足せない (前の段にできるのは表の列を予測する段だけ) ので, 段を足してから 1 段目の作り方を替える.
-// 1 段目には前の段の決まりのエラーが残る. それでも書き出した 1 段目の問題の設定の段階は「済み」になる.
-// テストはこの前提に頼るので, 画面を見る前に 1 段目の進捗 (`GET /progress` の `part` に段の名前) が
-// `done` であることを確かめる. 見るのは段をまたぐバーの選び方だけなので, エラーが残っても構わない
-test('次にすることのバーが段をまたいで 2 段目の段階を出し, 押すと段も替わる', async ({ page }) => {
+// 2 段目の段階にいても, 1 段目に手付かずの段階が残っていれば 1 段目の段階を出し, ボタンで段も替えてその段階を
+// 開く. 問題は API で作り, 1 段目だけ学習のプロジェクトを書き出す (1 段目の次にすることはデータの分析の
+// 「この問題から始める」になる). 1 段目が済んで 2 段目へ進む向きは, journey-parts.spec.ts が学習まで通して
+// 確かめる
+test('次にすることのバーが段をまたいで 1 段目の段階を出し, 押すと段も替わる', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
 
   await openProblemStage(page)
   const id = await openSample(page, '解約の引き止め', 'churn.csv')
   const base = `/api/problem/problems/${id}`
-  const answers: [string, string][] = [
-    ['ml.parts.0.method', 'pretrained'],
-    ['ml.parts.0.ready.library', 'torchvision'],
-    ['ml.parts.0.ready.model', 'resnet18'],
-    ['ml.parts.0.ready.weights', 'IMAGENET1K_V1'],
-  ]
   const added = await page.request.post(`${base}/parts`, { data: { name: '引き止め方' } })
   expect(added.ok(), '段を足せませんでした').toBe(true)
-  for (const [question, value] of answers) {
-    const answered = await page.request.put(`${base}/answers`, { data: { id: question, value } })
-    expect(answered.ok(), `${question} に答えられませんでした`).toBe(true)
-  }
   // 1 段目だけ学習のプロジェクトを書き出す
   const exported = await page.request.post(`${base}/project`, {
     data: { path: `${SAMPLE_DATA}/../ml-projects/across-${id}`, part: 0 },
@@ -1792,47 +1796,44 @@ test('次にすることのバーが段をまたいで 2 段目の段階を出�
     'done',
   )
 
-  // 1 段目の学習・評価の段階を開く (URL の段は 1 段目)
-  const firstTrain = `/train?project=${id}&${partParam('1 段目')}`
-  await page.goto(firstTrain)
+  // 2 段目の学習・評価の段階を開く (URL の段は 2 段目)
+  const secondTrain = `/train?project=${id}&${partParam('引き止め方')}`
+  await page.goto(secondTrain)
   // 問題の設定の段階の画面にも「段」の欄があるので, 上部のバーの段の欄を役割で選ぶ
   const part = page.getByRole('combobox', { name: '段', exact: true })
-  await expect(part).toHaveValue('1 段目', STAGE_SHOWN)
+  await expect(part).toHaveValue('引き止め方', STAGE_SHOWN)
 
-  // バーは推論でなく 2 段目の問題の設定を出す. 段の欄 (1 段目) と違う段なので, 題の頭で段を替えると書く
+  // バーは 1 段目のデータの分析を出す. 段の欄 (2 段目) と違う段なので, 題の頭で段を替えると書く
   const bar = page.getByRole('region', { name: '次にすること' })
-  await expect(bar.getByTestId('next-step-part')).toHaveText('2 段目「引き止め方」', STAGE_SHOWN)
+  await expect(bar.getByTestId('next-step-part')).toHaveText('1 段目', STAGE_SHOWN)
   await expect(bar.getByTestId('next-step-title')).toHaveText(
-    '2 段目「引き止め方」に切り替えて、問題の設定の段階で、問いに答える',
+    '1 段目に切り替えて、データの分析の段階で、この問題から始める',
   )
   const detail = await bar.getByTestId('next-step-detail').innerText()
 
   // 問題のページの次にすることも同じ段と段階を指す
   await page.getByRole('link', { name: '問題のページ', exact: true }).click()
   const overview = page.getByRole('region', { name: '次にすること' })
-  await expect(overview.getByTestId('overview-next-part')).toHaveText('2 段目「引き止め方」')
+  await expect(overview.getByTestId('overview-next-part')).toHaveText('1 段目')
   await expect(overview).toContainText(detail)
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(firstTrain)}$`))
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(secondTrain)}$`))
 
-  // ボタンを押すと, 段の欄を触らずに 2 段目に替わり, 問題の設定の段階の行き先が開く
+  // ボタンを押すと, 段の欄を触らずに 1 段目に替わり, データの分析の段階が開く
   await bar
-    .getByRole('link', {
-      name: '2 段目「引き止め方」で、問題の設定の段階を開いて、問いに答える',
-    })
+    .getByRole('link', { name: '1 段目で、データの分析の段階を開いて、この問題から始める' })
     .click()
-  await expect(page).toHaveURL(new RegExp(`/problem/problems/${id}\\?`))
-  await expect(page).toHaveURL(new RegExp(`[?&]${partParam('引き止め方')}(&|$)`))
-  await expect(part).toHaveValue('引き止め方')
+  await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}&${partParam('1 段目')}$`))
+  await expect(part).toHaveValue('1 段目')
   // 行き先に着いたので, 題を「この画面で、」にし, ボタンの代わりに「この画面です ↓」と出す
-  await expect(bar.getByTestId('next-step-title')).toHaveText('この画面で、問いに答える')
+  await expect(bar.getByTestId('next-step-title')).toHaveText('この画面で、この問題から始める')
   await expect(bar.getByTestId('next-step-here')).toBeVisible()
   await expect(bar.getByRole('link')).toHaveCount(0)
 
-  // 戻ると, 学習・評価の段階に戻り, 段も 1 段目に戻る (違う段の画面を開かない)
+  // 戻ると, 学習・評価の段階に戻り, 段も 2 段目に戻る (違う段の画面を開かない)
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(firstTrain)}$`))
-  await expect(part).toHaveValue('1 段目')
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(secondTrain)}$`))
+  await expect(part).toHaveValue('引き止め方')
 
   expect(errors).toEqual([])
 })

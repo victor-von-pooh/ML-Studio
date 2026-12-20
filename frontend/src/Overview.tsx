@@ -502,12 +502,18 @@ function ProgressSection({
     }
     const open = STAGE_KEYS.filter((stage) => !settled(stage))
     const folded = STAGE_KEYS.filter(settled)
+    // 後ろの段階が全て不要 (機械学習を使わないと決めた問題) なら, 推論まで済んだとは出さない
+    const declined = STAGE_KEYS.every(
+      (stage) => stage === 'problem' || progress[stage]?.state === 'skip',
+    )
     const summary =
       open.length > 0
         ? `済んだ段階: ${folded.map((stage) => labelOf(stage)).join('、')}`
-        : folded.some((stage) => progress[stage]?.state === 'skip')
-          ? '推論まで済みました (不要な段階を含む)'
-          : `推論まで済みました (${STAGE_KEYS.length} つの段階が全て済み)`
+        : declined
+          ? '問題の設定で終えました (後ろの段階は不要)'
+          : folded.some((stage) => progress[stage]?.state === 'skip')
+            ? '推論まで済みました (不要な段階を含む)'
+            : `推論まで済みました (${STAGE_KEYS.length} つの段階が全て済み)`
     return (
       <Section title="進み具合">
         <div className="rounded-xl border border-line bg-surface px-5 py-2">

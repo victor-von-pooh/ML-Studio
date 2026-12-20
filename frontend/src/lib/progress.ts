@@ -228,6 +228,29 @@ export function backStepOf(
   return fallback(back, from, item)
 }
 
+/** 全ての段階が済みか不要で, どの段階も `next` を持たないときの既定の文 */
+export const ALL_DONE = '全ての段階が済みました。'
+
+/**
+ * 全ての段階が済みか不要で, どの段階も `next` を持たないときの文 (docs/DESIGN.md 9 の節の R13 の
+ * 「ML-Studio の使い方」)
+ *
+ * 問題の設定より後ろの段階が全て不要 (機械学習を使わないと決めた問題) なら, 問題の設定の段階の
+ * 短い文を出す. 使わない判断はデータで確かめていないので, 「全ての段階が済みました。」と出して
+ * 確かめ終えたと読ませないため. 短い文が空なら既定の文にする
+ *
+ * @param problem - 問題の設定の段階の進み
+ * @param rest - 問題の設定より後ろの段階の進み
+ */
+export function settledDetailOf(
+  problem: StageProgress | null | undefined,
+  rest: (StageProgress | null | undefined)[],
+): string {
+  const declined = rest.length > 0 && rest.every((item) => item?.state === 'skip')
+  const summary = problem?.summary.trim() ?? ''
+  return declined && summary !== '' ? summary : ALL_DONE
+}
+
 /**
  * 次にすること (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
  *
@@ -235,7 +258,7 @@ export function backStepOf(
  * あれば戻る段階. 文とボタンは {@link backStepOf}). その段階の `next` を出し, 無ければ
  * 「<段階の名前>を開く」と状態の短い文.
  * 実行中の段階が先にあれば, その段階が動いていると出す. 全て済みか不要なら, 後ろから見て
- * `next` を持つ最初の段階. 選んだ段階より前に読めない段階があるとき (戻る段階を読めない
+ * `next` を持つ最初の段階 (どれも持たなければ {@link settledDetailOf} の文). 選んだ段階より前に読めない段階があるとき (戻る段階を読めない
  * ときも) と, 全て済みか不要の形で読めない段階があるときは null (読めない段階が本当は
  * 次にすることかもしれず, 誤った案内をしないため)
  *
@@ -281,10 +304,11 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
     const item = progress[stage.key]
     if (item?.next) return fromNext(stage.key, item.next, false, stage.key, item)
   }
+  const rest = STAGES.filter((stage) => stage.key !== 'problem').map((stage) => progress[stage.key])
   return {
     stage: null,
     label: '',
-    detail: '全ての段階が済みました。',
+    detail: settledDetailOf(progress.problem, rest),
     path: null,
     marked: false,
     opens: true,

@@ -13,6 +13,7 @@ import {
   labelOf,
   nextStepOf,
   reasonOf,
+  settledDetailOf,
   toProgress,
   type NextStep,
   type ProgressMap,
@@ -364,7 +365,8 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
  * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `partial`, `blocked` の組を採り (`blocked` で戻る
  * 段階があれば同じ段の戻る段階. 文とボタンは `backStepOf`), それより前に `running` の組が
  * あれば, その段階が動いていると出す.
- * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す. 選んだ組より
+ * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す (無ければ
+ * {@link settledDetailOf} の文). 選んだ組より
  * 前に読めない組があるときは null (読めない組が本当は次にすることかもしれないため). 段階の `next`
  * が段の名前 (`part`) を添えたときは, その段を開く (前の節に残る他の段の問いを指すことがあるため)
  *
@@ -422,7 +424,10 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
   return {
     stage: null,
     label: '',
-    detail: '全ての段階が済みました。',
+    detail: settledDetailOf(
+      slots.find((slot) => slot.stage === 'problem')?.item,
+      slots.filter((slot) => slot.stage !== 'problem').map((slot) => slot.item),
+    ),
     path: null,
     marked: false,
     opens: true,

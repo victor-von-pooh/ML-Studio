@@ -52,6 +52,9 @@ export async function openProblemStage(page: Page): Promise<void> {
 /** e2e/serve.sh が backend/tests/sample_data.py で作るデータの場所 */
 export const SAMPLE_DATA = `${process.cwd()}/e2e/.work/home/data`
 
+/** e2e/serve.sh が問題の設定の段階に渡す保存場所の, 問題を置く場所 (問題ごとに `<識別子>/problem.yaml`) */
+export const PROBLEM_STORE = `${process.cwd()}/e2e/.work/home/.ml-pathfinder/problems`
+
 /**
  * テスト用の問題の設定 (ML-Quest の EXAMPLES) を問題の設定の段階の API で作り, 手元のデータを入れてから
  * 問題の画面を開く. 画面には答えの埋まった問題の一覧が無いので, テストが作る. 名前を指定しないので,
