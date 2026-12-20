@@ -270,7 +270,7 @@
 
 #### タスクに依らない
 
-- ML-Dashboard の段をつないだ判定の名前と理由の見出しはコピーの文を出すので, 名前の表が変わった後に ML-Provide を一度も起動していないと, 推論の段階と違う古い名前が出る [文書やコードから言える: ML-Dashboard の docs/DESIGN.md と backend/src/ml_dashboard/core/chain_verdicts.py, ML-Provide の backend/src/ml_provide/verdict_names.py (表はここにしか無い)]
+- 名前の表が変わった後に ML-Provide を一度も起動していないと, ML-Dashboard の段をつないだ判定に, 推論の段階と違う古い名前と理由の見出しが出る [文書やコードから言える: ML-Dashboard の docs/DESIGN.md と backend/src/ml_dashboard/core/chain_verdicts.py, ML-Provide の backend/src/ml_provide/verdict_names.py]
 - Mac の ML-Studio が起動し直すと, QR コードを読み直すまで ML-Mobile がつながらない [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章 (起動し直すと全てのスマホのトークンが効かなくなる)]
 - ML-Mobile を ML-Studio につなぐ方法が, Mac のターミナルに出る QR コードをカメラで読むことしか無い (接続のリンクの文字を貼り付けるなど, ほかの方法が無い) [文書やコードから言える: ML-Mobile の ConnectScreen]
 - 学習のタブの「loss の曲線」で, 縦の軸の説明は「縦は loss」なのに, valid/accuracy も同じ縦の軸に重なって出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
