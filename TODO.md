@@ -1109,5 +1109,5 @@
 
 木の事実のうち, どの項目のつながりにも入っていないものは次の 2 件. どちらも TODO を作った後に木に足した事実で, まだ docs/THINKING.md の進め方で項目にしていない.
 
-- 必要な機能要件 → 結論の取り出し → 意思決定: 需要の予測の課題で, 同じ損 (order_cost) が, 判定の文では「発注の数の損」, 評価の表の見出しでは「選んだ発注の数での損」と別の名前で出る [文書やコードから言える: ML-Quest の src/ml_quest/verdict.py の DIFF_METRIC_NAMES と src/ml_quest/evaluation_names.py]
-- 必要な機能要件 → 運用 → タスクに依らない: ML-Dashboard の段をつないだ判定に, ML-Provide #467 より前に推論した結果では「確認できない」「なぜ確認できないか」が出る (推論し直すと出なくなる) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]
+- 必要な機能要件 → 結論の取り出し → 意思決定: 需要の予測の課題で, 損の指標 order_cost の名前が, 判定の文では「発注の数の損」, 評価の表の見出しでは「選んだ発注の数での損」と食い違う [文書やコードから言える: ML-Quest の src/ml_quest/verdict.py の DIFF_METRIC_NAMES と src/ml_quest/evaluation_names.py, ML-Provide の frontend/src/features/results/DemandCards.tsx]
+- 必要な機能要件 → 運用 → タスクに依らない: ML-Dashboard の段をつないだ判定で, ML-Provide #467 より前に推論した黄と灰の結果には「確認できない」が出る (灰の結果は理由の見出しも「なぜ確認できないか」) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]

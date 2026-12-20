@@ -191,7 +191,7 @@
 
 #### 意思決定
 
-- 需要の予測の課題で, 同じ損 (order_cost) が, 判定の文では「発注の数の損」, 評価の表の見出しでは「選んだ発注の数での損」と別の名前で出る [文書やコードから言える: ML-Quest の src/ml_quest/verdict.py の DIFF_METRIC_NAMES と src/ml_quest/evaluation_names.py]
+- 需要の予測の課題で, 損の指標 order_cost の名前が, 判定の文では「発注の数の損」, 評価の表の見出しでは「選んだ発注の数での損」と食い違う [文書やコードから言える: ML-Quest の src/ml_quest/verdict.py の DIFF_METRIC_NAMES と src/ml_quest/evaluation_names.py, ML-Provide の frontend/src/features/results/DemandCards.tsx]
 - 結論の MAE と常に平均値を返すモデルとの比べが, まとめて予測した 4 つの座標の列のうち grasp_x の 1 列だけで出る [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 結論が「18 件で、grasp_x、grasp_y、place_x、place_y を予測した」と列の名前で出て, どこをつかみどこに置くかという課題の言葉で出ない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 結論と学習の結果に, 課題の指標 (指示どおりに置けた割合) が出ない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
@@ -234,7 +234,7 @@
 
 #### タスクに依らない
 
-- ML-Dashboard の段をつないだ判定に, ML-Provide #467 より前に推論した結果では「確認できない」「なぜ確認できないか」が出る (推論し直すと出なくなる) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]
+- ML-Dashboard の段をつないだ判定で, ML-Provide #467 より前に推論した黄と灰の結果には「確認できない」が出る (灰の結果は理由の見出しも「なぜ確認できないか」) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]
 - Mac の ML-Studio が起動し直すと, QR コードを読み直すまで ML-Mobile がつながらない [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章 (起動し直すと全てのスマホのトークンが効かなくなる)]
 
 ## nice-to-have な機能要件
