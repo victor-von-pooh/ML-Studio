@@ -62,12 +62,15 @@ export const PROBLEM_STORE = `${process.cwd()}/e2e/.work/home/.ml-pathfinder/pro
  *
  * @param example - テスト用の問題の設定の名前
  * @param data - 入れるデータの SAMPLE_DATA からの相対の場所 (null は入れない)
+ * @param answers - 開く前に API で替える答え (問いの鍵と値の組. 替えた答えで新しく出る任意の問いも
+ *   「答えない」を記録する)
  * @returns 作った問題の識別子
  */
 export async function openSample(
   page: Page,
   example: string,
   data: string | null,
+  answers: [string, unknown][] = [],
 ): Promise<string> {
   const created = await page.request.post('/api/problem/problems', { data: { example } })
   expect(created.status(), `問題 ${example} を作れませんでした`).toBe(201)
@@ -78,6 +81,13 @@ export async function openSample(
       { data: { path: `${SAMPLE_DATA}/${data}` } },
     )
     expect(attached.ok(), `問題 ${example} にデータを入れられませんでした`).toBe(true)
+  }
+  for (const [question, value] of answers) {
+    const answered = await page.request.put(
+      `/api/problem/problems/${encodeURIComponent(id)}/answers`,
+      { data: { id: question, value } },
+    )
+    expect(answered.ok(), `問題 ${example} の ${question} に答えられませんでした`).toBe(true)
   }
   // テスト用の問題は流れで問う任意の問い (当たりのクラスなど) に答えていないことがある. 残っていると
   // 次にすることがその問いを指し, 書き出しへ進まない. ここでは「答えない」を記録して先へ進める
