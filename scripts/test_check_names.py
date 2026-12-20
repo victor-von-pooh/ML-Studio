@@ -4,15 +4,21 @@ unittest. python -m unittest discover -s scripts. 持ち主の表の import は
 ML-Studio のバックエンドの環境が要るので, ここでは確かめない)
 """
 
+import contextlib
+import io
+import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_names  # noqa: E402
+import check_parts  # noqa: E402
 
 
 class ScriptLiteralsTest(unittest.TestCase):
@@ -189,6 +195,124 @@ class FindCopiesTest(unittest.TestCase):
                 )
             ],
         )
+
+
+class StaleCopiesTest(unittest.TestCase):
+    """
+    名前の写し (names.json) と ML-Quest の表を比べる所のテスト. ML-Quest の
+    表は import せず, 手で作った表を渡す
+    """
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.tables: dict[str, Any] = {
+            "metrics": {"rmse": "RMSE", "order_cost": "発注の損"},
+            "evaluation_columns": {
+                "demand": {"order_cost": "発注の損", "rows": "行の数"},
+            },
+        }
+        # 全てのアプリの画面のディレクトリ (main の submodule の確認のため)
+        for app in check_parts.APPS:
+            (self.root / app / "frontend").mkdir(parents=True)
+        for app in check_names.QUEST_COPY_APPS:
+            self.write(app, {"tasks": {}, **self.tables})
+
+    def write(self, app: str, names: Any) -> None:
+        path = self.root / app / check_names.QUEST_COPY
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(names, ensure_ascii=False)
+        path.write_text(text, encoding="utf-8")
+
+    def run_main(self) -> tuple[int, str]:
+        # 持ち主の表の読み込みと走査は空にし, 名前の写しの比べだけを動かす
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                mock.patch.object(check_names, "ROOT", self.root)
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    check_names, "owner_tables", return_value=({}, set(), [])
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(check_names, "source_roots", return_value=[])
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    check_names, "read_allowed", return_value=set()
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    check_names, "quest_tables", return_value=self.tables
+                )
+            )
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            code = check_names.main([])
+        return code, out.getvalue()
+
+    def test_same_copies(self) -> None:
+        # 写しのキー以外の表 (tasks) は見ない
+        self.assertEqual(check_names.stale_copies(self.root, self.tables), [])
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("名前の写しは ML-Quest の表と同じです", out)
+
+    def test_changed_name(self) -> None:
+        # ML-Quest で名前を変えたのに, 写しを作り直していない
+        demand = self.tables["evaluation_columns"]["demand"]
+        demand["order_cost"] = "発注のコスト"
+        stale = check_names.stale_copies(self.root, self.tables)
+        self.assertEqual(len(stale), len(check_names.QUEST_COPY_APPS))
+        self.assertTrue(
+            stale[0].startswith(
+                "ML-Dashboard/frontend/src/test/names.json: "
+                "evaluation_columns.demand.order_cost が違います"
+            ),
+            stale[0],
+        )
+        self.assertIn("発注の損", stale[0])
+        self.assertIn("発注のコスト", stale[0])
+
+    def test_added_and_removed_keys(self) -> None:
+        # ML-Quest で足したキーと消したキーを, どちらも出す
+        self.tables["metrics"]["miou"] = "mIoU"
+        del self.tables["metrics"]["rmse"]
+        stale = check_names.stale_copies(self.root, self.tables)
+        place = "ML-Fathom/frontend/src/test/names.json"
+        self.assertIn(f"{place}: metrics.miou が写しにありません", stale)
+        self.assertIn(f"{place}: metrics.rmse は ML-Quest にありません", stale)
+
+    def test_missing_table(self) -> None:
+        self.write("ML-Provide", {"metrics": self.tables["metrics"]})
+        self.assertEqual(
+            check_names.stale_copies(self.root, self.tables),
+            [
+                "ML-Provide/frontend/src/test/names.json: "
+                "evaluation_columns がありません"
+            ],
+        )
+
+    def test_main_returns_1_when_copy_differs(self) -> None:
+        names = {**self.tables, "metrics": {"rmse": "RMSE"}}
+        self.write("ML-Provide", names)
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "ML-Provide/frontend/src/test/names.json: "
+            "metrics.order_cost が写しにありません",
+            out,
+        )
+        self.assertIn("名前の写しが ML-Quest の表と 1 か所違います", out)
+
+    def test_main_returns_2_when_copy_is_unreadable(self) -> None:
+        path = self.root / "ML-Fathom" / check_names.QUEST_COPY
+        path.write_text("{", encoding="utf-8")
+        code, _ = self.run_main()
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":
