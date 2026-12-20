@@ -1183,6 +1183,51 @@ test('機械学習を使わない問題では, 後ろの段階を選ばず, バ�
   expect(errors).toEqual([])
 })
 
+// 機械学習を使う問題でも, 不要の段階 (skip) は次にする段階に選ばれず, 「書き出して次の段階へ」が飛ばして次に
+// 要る段階を開く (R13, R14). 方策の問題 (効果の見積もりの役割で, 方策として動かすと答えた問題) は,
+// 環境の中で試して学ぶのでデータの分析の段階が要らない (ML-Quest の stage_needs). テスト用の問題
+// 「クーポンを配る相手 (効果の見積もり)」の答えを API で方策に替えて作る. データは e2e/serve.sh が作る
+// coupons.csv を入れる. 今は方策の問題でも手元のデータの問いが空だと次にすることが書き出しを指さないので,
+// 入れて避けている (ML-Pathfinder #365 の不具合. 直ったらデータを入れない道で確かめる)
+test('方策の問題では, 「書き出して次の段階へ」がデータの分析を飛ばしてモデルの作成・選定を開く', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('dialog', (dialog) => {
+    errors.push(`想定しない確かめ: ${dialog.message()}`)
+    void dialog.dismiss()
+  })
+
+  await openProblemStage(page)
+  const part = 'ml.parts.0'
+  const id = await openSample(page, 'クーポンを配る相手 (効果の見積もり)', 'coupons/coupons.csv', [
+    [`${part}.autonomous`, true],
+    [`${part}.collect`, 'simulator'],
+    [`${part}.simulator`, 'mujoco'],
+    [`${part}.policy.action_limits`, '行動の下限: -0.5, -0.5\n行動の上限: 0.5, 0.5'],
+    [`${part}.policy.stop`, '観測の下限: , 0\n観測の上限: , 0.3'],
+    [`${part}.policy.fallback`, 'handover'],
+    [`${part}.policy.approver`, '設備の責任者'],
+    // 方策の雛形は最良を選ぶ指標が報酬か loss のときだけ組めるので, 指標とつながりも方策に合わせる
+    [`${part}.evaluation.metric`, 'reward'],
+    [`${part}.evaluation.link`, '報酬が大きいほど、増える購入が多い'],
+  ])
+
+  // データの分析の段階は薄く出て (skip), 後ろの 3 つの段階は問題の設定を待ち, 次にする段階は問題の設定の段階
+  await expectMarks(page, ['none', 'skip', 'waiting', 'waiting', 'waiting'], '問題の設定')
+
+  // 「書き出して次の段階へ」の 1 回で既定の場所に書き出し, データの分析を飛ばしてモデルの作成・選定の段階へ
+  // 移る (押す前に出る文も, 移る先をモデルの作成・選定の段階と書く)
+  await exportAndGo(page, await problemName(page, id), 'モデルの作成・選定')
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`), STAGE_SHOWN)
+  await expect(page.getByLabel('問題', { exact: true })).toHaveValue(id)
+  // 書き出すと問題の設定の目印が「済み」になり, 次にする段階はデータの分析を飛ばしてモデルの作成・選定の段階
+  await expectMarks(page, ['done', 'skip', 'none', 'none', 'waiting'], 'モデルの作成・選定')
+
+  expect(errors).toEqual([])
+})
+
 // 作り方の選択肢から外した「既製のモデルをそのまま」で答えた古い問題を開いても止まらず, 問題の設定の段階が
 // 作り方を選び直すよう案内する. 推論の段階は学習しない推論パッケージを作らないので, 前提が不足で問題の設定へ
 // 戻る (9 の節の R16). 今の問題の設定の段階では外した作り方を答えられないので, テスト用の問題の
