@@ -366,8 +366,8 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
  * 段階があれば同じ段の戻る段階. 文とボタンは `backStepOf`), それより前に `running` の組が
  * あれば, その段階が動いていると出す.
  * どの段にも無ければ推論の段階を見る. 全て済みか不要なら, 後ろから `next` を探す (無ければ
- * {@link settledDetailOf} の文). 選んだ組より
- * 前に読めない組があるときは null (読めない組が本当は次にすることかもしれないため). 段階の `next`
+ * {@link settledDetailOf} の文). 選んだ組より前に読めない組があるときは null (読めない組が
+ * 本当は次にすることかもしれないため). 段階の `next`
  * が段の名前 (`part`) を添えたときは, その段を開く (前の節に残る他の段の問いを指すことがあるため)
  *
  * @param view - 問題のページの値
