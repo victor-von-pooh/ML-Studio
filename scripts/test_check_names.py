@@ -212,7 +212,8 @@ class StaleCopiesTest(unittest.TestCase):
                 "demand": {"order_cost": "発注の損", "rows": "行の数"},
             },
         }
-        # 全てのアプリの画面のディレクトリ (main の submodule の確認のため)
+        # 全てのアプリの画面のディレクトリ (check_names.main が submodule の
+        # 取り忘れを確認するため)
         for app in check_parts.APPS:
             (self.root / app / "frontend").mkdir(parents=True)
         for app in check_names.QUEST_COPY_APPS:
@@ -307,6 +308,12 @@ class StaleCopiesTest(unittest.TestCase):
             out,
         )
         self.assertIn("名前の写しが ML-Quest の表と 1 か所違います", out)
+
+    def test_main_returns_2_when_copy_is_missing(self) -> None:
+        path = self.root / "ML-Dashboard" / check_names.QUEST_COPY
+        path.unlink()
+        code, _ = self.run_main()
+        self.assertEqual(code, 2)
 
     def test_main_returns_2_when_copy_is_unreadable(self) -> None:
         path = self.root / "ML-Fathom" / check_names.QUEST_COPY

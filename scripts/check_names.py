@@ -29,16 +29,16 @@ docstring と f 文字列の一部は除く) と, 画面のコードのタグの
 - 空白を除いて 3 字未満の値 (MIN_LENGTH の理由を参照)
 - 許可の一覧 (scripts/names_allow.txt) に「ファイル: 値: 理由」で書いた組
 
-あわせて, 画面のテストが使う名前の写し (QUEST_COPY_APPS のアプリの
-frontend/src/test/names.json) の指標の名前と評価の列の名前が, ML-Quest の
-表 (QUEST_COPY_TABLES) と同じかを見る. ML-Quest で名前を変えたときに,
-写しの作り直し忘れを見つけるため.
+あわせて, 画面のテストが使う名前の写し (QUEST_COPY_APPS の各アプリの
+frontend/src/test/names.json) が, ML-Quest の表 (QUEST_COPY_TABLES) と
+同じかを見る. 見るのは指標の名前と評価の列の名前. ML-Quest で名前を
+変えたのに写しを作り直し忘れたら, ここで見つかる.
 
 見つけたら, ファイル, 行, 値, 持ち主の表の名前を出して 1 で終わる. 許可の
 一覧に使われていない行があるときと, 名前の写しが ML-Quest の表と違う
 ときも 1 で終わる. 何も無ければ 0 で終わる. 持ち主の表を読めないとき,
-submodule を取っていないとき, ソースや許可の一覧, 名前の写しを読めない
-ときは 2 で終わる.
+submodule を取っていないとき, ソース, 許可の一覧, 名前の写しのどれかを
+読めないときは 2 で終わる.
 ML-Studio のバックエンドの環境で動かす (cd backend && uv run python
 ../scripts/check_names.py)
 """
@@ -698,19 +698,29 @@ def quest_tables() -> dict[str, Any]:
     Returns
     ----------
     tables: dict[str, Any]
-        名前の写しのキーから, ML-Quest の表の中身
+        キーが名前の写しのキー, 値が ML-Quest の表の中身の辞書
 
     Raises
     ----------
     ImportError
         ML-Quest を import できないか, 表が無いとき
+    ValueError
+        表を JSON にできないとき
     """
     module = importlib.import_module("ml_quest")
     tables: dict[str, Any] = {}
     for key, attr in QUEST_COPY_TABLES.items():
         if not hasattr(module, attr):
             raise ImportError(f"ml_quest に {attr} がありません")
-        tables[key] = getattr(module, attr)
+        # GET /api/names と同じく JSON を通した形にそろえる (tuple や
+        # 数のキーを, 写しと同じ形で比べるため)
+        table = getattr(module, attr)
+        try:
+            text = json.dumps(table, ensure_ascii=False)
+        except TypeError as error:
+            message = f"ml_quest.{attr} を JSON にできません"
+            raise ValueError(message) from error
+        tables[key] = json.loads(text)
 
     return tables
 
@@ -765,12 +775,13 @@ def stale_copies(root: Path, tables: dict[str, Any]) -> list[str]:
     root: Path
         ML-Studio のリポジトリのルート
     tables: dict[str, Any]
-        名前の写しのキーから, ML-Quest の表の中身
+        キーが名前の写しのキー, 値が ML-Quest の表の中身の辞書
 
     Returns
     ----------
     stale: list[str]
-        写しのファイル (ルートからのパス) と違う所をつないだ説明
+        違う所ごとの説明の一覧. 各行は, 写しのファイル (ルートからの
+        パス) と違う所を「: 」でつないだ文字列
 
     Raises
     ----------
