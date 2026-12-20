@@ -221,8 +221,8 @@ class CheckPartsTest(unittest.TestCase):
         )
 
     def test_finder_copies(self) -> None:
-        # Finder を使う 3 つのアプリだけを比べる. 無いコピーは数えず,
-        # 正と違うコピーは差に数える
+        # Finder を使う 3 つのアプリだけを比べる. 正と違うコピーと無いコピーを
+        # 差に数える
         self.assertEqual(
             set(check_parts.FINDER_COPIES),
             {"ML-Pathfinder", "ML-Fathom", "ML-Provide"},
@@ -235,16 +235,19 @@ class CheckPartsTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             differences = check_parts.report_finder(self.root)
         self.assertEqual(differences, [
+            "ML-Pathfinder: backend/src/ml_pathfinder/finder.py がありません "
+            "(正をコピーしてください)",
+            "ML-Pathfinder: frontend/src/components/finder-buttons.tsx が"
+            "ありません (正をコピーしてください)",
             "ML-Fathom: frontend/src/components/finder-buttons.tsx が"
             "正と違います (1 行)",
+            "ML-Provide: backend/src/ml_provide/finder.py がありません "
+            "(正をコピーしてください)",
+            "ML-Provide: frontend/src/components/finder-buttons.tsx が"
+            "ありません (正をコピーしてください)",
         ])
         self.assertIn(
             "ML-Fathom: backend/src/ml_fathom/finder.py は合っています",
-            out.getvalue(),
-        )
-        self.assertIn(
-            "ML-Provide: backend/src/ml_provide/finder.py は"
-            "まだコピーしていません",
             out.getvalue(),
         )
         self.assertNotIn("ML-Dashboard", out.getvalue())
