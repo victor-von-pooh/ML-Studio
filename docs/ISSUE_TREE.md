@@ -236,7 +236,6 @@
 - 学習に無かった画像のパスを持つ表を推論しても, 学習に無い画像だという注意が出ない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 雛形の無い課題で自分で書いた学習のスクリプトの実験からは, モデルの定義とデータの分析の段階のデータセットの形に書き直さないと推論パッケージを作れない [文書やコードから言える: ML-Studio の docs/DESIGN.md の R35 の「今の動き」. ML-Inference の src/ml_inference/bundle.py と ML-Provide の backend に, 自分で書いた入口 (script) から作る推論パッケージが無い]
 - 結論に, 問題の設定で答えた成功の基準での判定が出ない (点群のセグメンテーションの課題では mIoU 0.8 以上, 柱の IoU 0.6 以上) [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
-- 推論した後に, 元の実験の評価の出し方か判定の決め方が変わると, ML-Dashboard の段をつないだ判定が, 推論の段階の結果の画面に出る判定と食い違う [文書やコードから言える: ML-Provide の docs/DESIGN.md の 15 の節 (コピーは書いた時点の判定で, 後で書き直さない), ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py]
 - 推論の段階で .m4a のフォルダを選ぶと「… を読めません (… に音声のファイルがありません)。」と出て, 回り道の案内が無い [確かめた: ML-Inference b64c043 の read_source に, 音声の推論パッケージの代わりの値 (種類が audio, 読み込みが audio_folder) と .m4a のフォルダを渡した]
 - 推論の段階で .m4a のファイル 1 つを選ぶと, 止まらずに「… は WAVE (RIFF) ではありません。」のエラーの行の入った 1 行のデータになる [確かめた: 同じ代わりの値と .m4a のファイルを ML-Inference b64c043 の read_source に渡した]
 - 「機械学習を使いますか」に「使わない」と答えると, 規則や今のやり方をデータで評価しないまま問題の設定が終わる [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の finished_without_ml と declined_progress, ML-Quest の src/ml_quest/handoff.py の NO_ML]
@@ -271,7 +270,7 @@
 
 #### タスクに依らない
 
-- ML-Dashboard の段をつないだ判定で, ML-Provide #467 より前に推論した黄と灰の結果には「確認できない」が出る (灰の結果は理由の見出しも「なぜ確認できないか」) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]
+- ML-Dashboard の段をつないだ判定の名前と理由の見出しはコピーの文を出すので, 名前の表が変わった後に ML-Provide を一度も起動していないと, 推論の段階と違う古い名前が出る [文書やコードから言える: ML-Dashboard の docs/DESIGN.md と backend/src/ml_dashboard/core/chain_verdicts.py, ML-Provide の backend/src/ml_provide/verdict_names.py (表はここにしか無い)]
 - Mac の ML-Studio が起動し直すと, QR コードを読み直すまで ML-Mobile がつながらない [文書やコードから言える: ML-Studio の docs/GUIDE.md の 11 章 (起動し直すと全てのスマホのトークンが効かなくなる)]
 - ML-Mobile を ML-Studio につなぐ方法が, Mac のターミナルに出る QR コードをカメラで読むことしか無い (接続のリンクの文字を貼り付けるなど, ほかの方法が無い) [文書やコードから言える: ML-Mobile の ConnectScreen]
 - 学習のタブの「loss の曲線」で, 縦の軸の説明は「縦は loss」なのに, valid/accuracy も同じ縦の軸に重なって出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
