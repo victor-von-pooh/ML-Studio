@@ -95,10 +95,6 @@
 - 画像のパスの列を持つ表を入れると, 表だけを問題の保存場所と学習のプロジェクトの data/ にコピーし, パスの先の画像はコピーしない [確かめた: VLM でアームにピックアンドプレイスさせる課題で見つけ, ML-Studio efd239a で ML-Quest の attach_data に画像のパスの列を持つ表を渡して確かめた]
 - 画像のフォルダと, 画像のパスの列を持つ表 (episodes.csv) を入れたフォルダを選ぶと, 「表のファイル 1 個 (episodes.csv) は使っていません」と出て, 画像と表を組にして読まない [確かめた: VLM でアームにピックアンドプレイスさせる課題で見つけ, ML-Studio efd239a で ML-EDA の check_place に同じ置き方のフォルダを渡して確かめた]
 - 5 の節で型を選ぶ前に, 次にすることのバーが「この画面で、データを選ぶ」と出るが, 次に答える問いは型と役割の問いになっている [確かめた: 傘の課題を f90d229 で通した]
-- 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に, 学習しない「既製のモデルをそのまま (指示、例、検索を足す)」がある (雛形を書き出せるのは役割が予測する (画像の分類), まとめる, ランキングのときで, どれも学習をしない雛形になる) [文書やコードから言える: ML-Quest の src/ml_quest/questions.py の METHODS と ml.use の問い, src/ml_quest/skeleton.py と ready_skeleton.py の ready_message]
-- 作り方に「規則 (機械学習でない)」を選んでも, 作り方についての確認が何も出ない (選択肢は 5 の節で「機械学習を使いますか」に「使う」と答えた後に出る. 問いの説明は「学習しないなら、モデルの作成・選定と学習・評価の段階を通りません。」) [確かめた: ML-Quest 01317e5 で, 問題の例の「解約の引き止め」と「図形の写真の仕分け (自前の学習)」の作り方を「規則」に替え, 雛形の型と後ろの段階に渡す値を「一から学習」と比べた]
-- 作り方に「規則」を選ぶと, 作り方に「一から学習」を選んだときと同じプロジェクトが書き出される [確かめた: ML-Quest 01317e5 で, 問題の例の「解約の引き止め」と「図形の写真の仕分け (自前の学習)」の作り方を「規則」に替え, 雛形の型と後ろの段階に渡す値を「一から学習」と比べた]
-- 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, 問題の設定の段階の受け渡しのカードに「一から学習しないので、合う雛形はありません」と出る [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/HandoffCard.tsx (作り方が scratch でなければこの文を出す)]
 - 期間を分けて落とした同じ列の CSV を 2 つ入れたフォルダを, 問題の設定の段階で選ぶと「表のファイルが 2 個あり、まとめては読めません」と出て, 1 つの表として入れられない (チュートリアルの 2 章は, データ量の棒が端まで届くときは期間を分けて落とすよう案内している) [確かめた: ML-EDA 3c8c267 の check_place に, 同じ列の CSV を 2 つ入れたフォルダを渡した. ML-Pathfinder の api.py はこの check_place の値で読めるかを決める]
 - データの分析の段階の「データを登録」のダイアログで, 同じ列の表を 2 つ以上まとめて選び, 1 つの表として登録する方法が無い [文書やコードから言える: ML-Fathom の frontend/src/features/sources/AddSourceDialog.tsx (選べるのは 1 つ), backend/src/ml_fathom/api.py (ML-EDA の load_tables を呼ぶ所が無い)]
 - m4a などの音声 (.m4a, .aac, .wma, .amr, .caf) を選ぶと読めず, ffmpeg などで wav に変えるよう出る [確かめた: ML-EDA 3c8c267 の check_place に .m4a を渡した. 拡張子の一覧は place.py の OTHER_AUDIO_EXTENSIONS]
@@ -176,7 +172,6 @@
 
 #### タスクに依らない
 
-- 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, モデルの作成・選定の段階が雛形を勧めない (列の予測のほか, 効果の見積もり, クラスタリング, ランキングでも同じ) [文書やコードから言える: ML-Quest の src/ml_quest/handoff.py の model_example と column_model_applies (作り方が scratch でなければ雛形を返さない), ML-Pathfinder の backend/src/ml_pathfinder/api.py の column_examples_of, ML-CreateArchitecture の backend/src/ml_createarchitecture/project.py の recommended_example]
 - 1 段目の判定が赤 (比べる相手を明らかに下回りました) のとき, 次にすることのバーは 1 段目を見直す案内を出さず, 2 段目の書き出しへ進むよう出す [確かめた: 傘の課題を f90d229 で通した]
 - 16 ビットの画像 (png, tif) の値の幅が, 読み込みで 0〜255 の 8 ビットに縮む [確かめた: ML-EDA 3c8c267 の media.py の read_image に 16 ビットの png を渡すと, 4096 種の値が 255 種の uint8 になった]
 - 値が 0〜4095 に収まる 16 ビットの白黒の画像 (png) は, 読み込みで 0〜15 の 16 段階しか残らない [確かめた: ML-EDA 3c8c267 の media.py の read_image に, 値が 0〜4095 の 16 ビットの png (I;16) を渡すと, uint8 の 0〜15 になった]
@@ -240,14 +235,12 @@
 - ガードレール指標 (つかみ損ねて物を落とす回数) を推論の結果で数えない (「使う場で数えて守れているかを確認してください」と出る) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 学習に無かった画像のパスを持つ表を推論しても, 学習に無い画像だという注意が出ない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 雛形の無い課題で自分で書いた学習のスクリプトの実験からは, モデルの定義とデータの分析の段階のデータセットの形に書き直さないと推論パッケージを作れない [文書やコードから言える: ML-Studio の docs/DESIGN.md の R35 の「今の動き」. ML-Inference の src/ml_inference/bundle.py と ML-Provide の backend に, 自分で書いた入口 (script) から作る推論パッケージが無い]
-- 推論の段階の推論パッケージを足す方法に, 学習せずに使える推論パッケージを足す「既製のモデルから作る」がある [文書やコードから言える: ML-Provide の frontend/src/features/bundles/BundlesPage.tsx と ReadyBundleDialog.tsx]
 - 結論に, 問題の設定で答えた成功の基準での判定が出ない (点群のセグメンテーションの課題では mIoU 0.8 以上, 柱の IoU 0.6 以上) [確かめた: 点群のセグメンテーションの課題を 1 点 1 行の表のクラス分類にして c40655f で通した]
 - 推論した後に, 元の実験の評価の出し方か判定の決め方が変わると, ML-Dashboard の段をつないだ判定が, 推論の段階の結果の画面に出る判定と食い違う [文書やコードから言える: ML-Provide の docs/DESIGN.md の 15 の節 (コピーは書いた時点の判定で, 後で書き直さない), ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py]
 - 推論の段階で .m4a のフォルダを選ぶと「… を読めません (… に音声のファイルがありません)。」と出て, 回り道の案内が無い [確かめた: ML-Inference b64c043 の read_source に, 音声の推論パッケージの代わりの値 (種類が audio, 読み込みが audio_folder) と .m4a のフォルダを渡した]
 - 推論の段階で .m4a のファイル 1 つを選ぶと, 止まらずに「… は WAVE (RIFF) ではありません。」のエラーの行の入った 1 行のデータになる [確かめた: 同じ代わりの値と .m4a のファイルを ML-Inference b64c043 の read_source に渡した]
 - 「機械学習を使いますか」に「使わない」と答えると, 規則や今のやり方をデータで評価しないまま問題の設定が終わる [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の finished_without_ml と declined_progress, ML-Quest の src/ml_quest/handoff.py の NO_ML]
 - 「機械学習を使いますか」に「使わない」と答えた問題に, 結論 (機械学習ではやめることと, その根拠) が出ない [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の declined_progress, ML-Pathfinder の frontend/src/features/problems/FinishNote.tsx, ML-Quest の src/ml_quest/handoff.py の NO_ML]
-- 「機械学習を使いますか」に「使わない」と答えた問題で, ML-Studio は後ろの 4 つの段階を不要とし, 全ての段階が済んだと出す [文書やコードから言える: ML-Pathfinder の backend/src/ml_pathfinder/api.py の declined_progress の説明, ML-Studio の docs/DESIGN.md の 9 の節 (全てが done か skip で `next` が無ければ「全ての段階が済みました。」)]
 - 推論の段階の答え合わせで比べる相手と比べる指標は, MAE と accuracy だけである [文書やコードから言える: ML-Provide の backend/src/ml_provide/rivals.py の AMOUNT_METRIC と CLASS_METRIC]
 
 ### 運用
