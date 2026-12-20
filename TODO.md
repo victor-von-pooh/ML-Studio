@@ -1107,7 +1107,10 @@
 
 ## どの項目のつながりにも入っていない事実
 
-木の事実のうち, どの項目のつながりにも入っていないものは次の 2 件. どちらも TODO を作った後に木に足した事実で, まだ docs/THINKING.md の進め方で項目にしていない.
+木の事実のうち, どの項目のつながりにも入っていないものは次の 5 件. どれも TODO を作った後に木に足した事実で, まだ docs/THINKING.md の進め方で項目にしていない.
 
+- 必要な機能要件 → 課題とデータの準備 → タスクに依らない: 5 の節で「機械学習を使いますか」に「使う」と答えた後の作り方の選択肢に「規則 (機械学習でない)」があり, 選んでも作り方についての確認は何も出ず, 作り方に「一から学習」を選んだときと同じプロジェクトが書き出される (問いの説明は「学習しないなら、モデルの作成・選定と学習・評価の段階を通りません。」) [確かめた: ML-Quest 01317e5 で, 問題の例の「解約の引き止め」と「図形の写真の仕分け (自前の学習)」の作り方を「規則」に替え, 雛形の型と後ろの段階に渡す値を「一から学習」と比べた]
+- 必要な機能要件 → 課題とデータの準備 → タスクに依らない: 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, 問題の設定の段階の受け渡しのカードに「一から学習しないので、合う雛形はありません」と出る [文書やコードから言える: ML-Pathfinder の frontend/src/features/problems/HandoffCard.tsx (作り方が scratch でなければこの文を出す)]
+- 必要な機能要件 → モデルの作成と学習 → タスクに依らない: 作り方に「規則」を選ぶと, 書き出すプロジェクトは「一から学習」と同じなのに, モデルの作成・選定の段階が雛形を勧めない (列の予測のほか, 効果の見積もり, クラスタリング, ランキングでも同じ) [文書やコードから言える: ML-Quest の src/ml_quest/handoff.py の model_example と column_model_applies (作り方が scratch でなければ雛形を返さない), ML-Pathfinder の backend/src/ml_pathfinder/api.py の column_examples_of, ML-CreateArchitecture の backend/src/ml_createarchitecture/project.py の recommended_example]
 - 必要な機能要件 → 結論の取り出し → 意思決定: 需要の予測の課題で, 損の指標 order_cost の名前が, 判定の文では「発注の数の損」, 評価の表の見出しでは「選んだ発注の数での損」と食い違う [文書やコードから言える: ML-Quest の src/ml_quest/verdict.py の DIFF_METRIC_NAMES と src/ml_quest/evaluation_names.py, ML-Provide の frontend/src/features/results/DemandCards.tsx]
 - 必要な機能要件 → 運用 → タスクに依らない: ML-Dashboard の段をつないだ判定で, ML-Provide #467 より前に推論した黄と灰の結果には「確認できない」が出る (灰の結果は理由の見出しも「なぜ確認できないか」) [文書やコードから言える: ML-Dashboard の backend/src/ml_dashboard/core/chain_verdicts.py (ML-Provide の result.yaml の chain_verdict を読む)]
