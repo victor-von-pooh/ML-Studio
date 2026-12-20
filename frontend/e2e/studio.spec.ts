@@ -1216,8 +1216,8 @@ test('方策の問題では, 「書き出して次の段階へ」がデータの
 
   // データの分析の段階は薄く出て (skip), 後ろの 3 つの段階は問題の設定を待ち, 次にする段階は問題の設定の段階
   await expectMarks(page, ['none', 'skip', 'waiting', 'waiting', 'waiting'], '問題の設定')
-  // データを入れていなくても, 問題の設定の段階の次にすることは書き出しで, バーも書き出すダイアログを開く
-  // 問題の画面を指す
+  // データを入れていなくても, 問題の設定の段階の次にすることは書き出しで, バーも, 書き出すダイアログを
+  // 開いた問題の画面を指す
   const progress = await page.request.get(`/api/problem/progress?problem=${id}`)
   expect(progress.ok(), '問題の設定の段階の進捗を読めませんでした').toBe(true)
   const { next } = (await progress.json()) as { next: { label: string } | null }
