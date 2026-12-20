@@ -43,6 +43,8 @@
 - 「目的変数はどれですか」の問いに, 他の列から目的変数の列を作る方法への案内が無い [確かめた: 傘の課題 (自分で用意した列名つきの CSV) を f90d229 で通した]
 - チュートリアルの傘の課題のデータは, 気象庁のページで地点, 11 の項目, 期間を選んで CSV を落とす手順でしか用意できない [文書やコードから言える: ML-Studio の docs/TUTORIAL.md の 2 章]
 - 役割を予測する, 出力の形と正解の種類を文にした問題 (出力が文の予測の課題) は, 学習のプロジェクトを書き出せない (「雛形を書き出せるのは予測するで正解の種類が表の列, 画像の領域, 点群, 異常, 予測期間の需要の場合と, … (方策でなく試して集める効果の見積もりと, 他の正解の種類はまだ扱えません)」と出る) [確かめた: 音声を入れて文を出す課題 (文字起こし) で, ML-Quest ed26354 の project_error に, 1 件の単位, 正解の出どころ, 作り方, 読み込みを変えた 32 通りの合成の問題を渡した. ML-Quest 09d8a79 でも同じ文]
+- 音声のファイルと正解の文の組 (同じ名前の wav と txt の対, 音声のフォルダとパスと文の列を持つ表) を入れると, 音声だけを読み, 正解の文を読まない [確かめた: 音声を入れて文を出す課題で, ML-EDA 5a92541 の check_place と load_data に, 合成の音声と文の 4 つの置き方を渡した]
+- 音声のファイルと正解の文の組を入れて文を読まなかったとき, 読まなかったという知らせが出ない [確かめた: 音声を入れて文を出す課題で, ML-EDA 5a92541 の check_place と load_data に, 合成の音声と文の 4 つの置き方を渡した]
 
 #### 密な予測 (セグメンテーション・検出)
 
@@ -116,11 +118,9 @@
 - ROS の記録 (.mcap, .bag) を選ぶと, 形式の名前の無い「の形式 (.mcap) は読めません。」と出る [確かめた: ML-EDA 3c8c267 の check_place に, 先頭の印だけを書いた合成の .mcap と .bag を渡した. 本物の記録では試していない]
 - いくつもの表をキーで結んで 1 つの表にする方法が無い [文書やコードから言える: ML-EDA の src/ml_eda/recipe.py の STEPS (データの分析の手順) に表を結ぶ手順が無く, ML-Fathom の backend/src/ml_fathom/api.py と frontend/src/features/source, sources に表を結ぶ所が無い]
 - 時刻の無い課題で意思決定の型を「意思決定しない」にすると, 「今のやり方をデータでどう書きますか」に, 比べられる答え方が無い [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/questions.py の BASELINE_TYPES (意思決定しないときの選択肢は k 期前と直前の k 期の平均だけ) と src/ml_quest/problem.py の選択肢の絞り込み, src/ml_quest/baseline_skeleton.py の baseline_reason (k 期前と平均は時刻の列と間隔を求める)]
-- 使う人が手で書いて取り込める問題の設定のファイル (problem.yaml) の書き方が, 使う人向けの文書に無い (ML-Pathfinder の docs/GUIDE.md は, 取り込む物を「書き出した problem.yaml」とだけ書く) [確かめた: 課題と指標だけを手で書いた problem.yaml と, それを置いたフォルダは, ML-Pathfinder ccb7e96 の load_problem と problem_view で取り込めた. 形は ML-Quest の docs/DESIGN.md の 5 の節にある. 使う人向けの文書は ML-Studio の README.md, docs/GUIDE.md, docs/TUTORIAL.md と ML-Pathfinder の docs/GUIDE.md を見た]
+- 使う人が手で書いて取り込める問題の設定のファイル (problem.yaml) の書き方が, 使う人向けの文書に無い (ML-Pathfinder の docs/GUIDE.md は, 取り込む物を「書き出した problem.yaml」と書き, 手で書いた problem.yaml は困ったときの表に 1 行あるだけ) [確かめた: 課題と指標だけを手で書いた problem.yaml と, それを置いたフォルダは, ML-Pathfinder ccb7e96 の load_problem と problem_view で取り込めた. 形は ML-Quest の docs/DESIGN.md の 5 の節にある. 使う人向けの文書は ML-Studio の README.md, docs/GUIDE.md, docs/TUTORIAL.md と ML-Pathfinder の docs/GUIDE.md を見た]
 - 取り込んだ problem.yaml に知らないキー (書き間違えた `isue` など) があると, 知らせが出ずに読み飛ばされる [確かめた: ML-Pathfinder ccb7e96 の load_problem, problem_view と ML-Quest ed26354 の check に, `isue` のキーを持つ手で書いた problem.yaml を渡した]
 - 取り込んだ problem.yaml で, 選択肢に無い値 (`issue.kpi.better` の `smaller`) を書くと, 答えたことになり, 確認の知らせが出ない [確かめた: ML-Pathfinder ccb7e96 の load_problem, problem_view と ML-Quest ed26354 の check に, `issue.kpi.better` を `smaller` にした problem.yaml を渡した]
-- 音声のファイルと正解の文の組 (同じ名前の wav と txt の対, 音声のフォルダとパスと文の列を持つ表) を入れると, 音声だけを読み, 正解の文を読まない [確かめた: 音声を入れて文を出す課題で, ML-EDA 5a92541 の check_place と load_data に, 合成の音声と文の 4 つの置き方を渡した]
-- 音声のファイルと正解の文の組を入れて文を読まなかったとき, 読まなかったという知らせが出ない [確かめた: 音声を入れて文を出す課題で, ML-EDA 5a92541 の check_place と load_data に, 合成の音声と文の 4 つの置き方を渡した]
 
 ### モデルの作成と学習
 
@@ -145,7 +145,7 @@
 - データの分析の下書きの手順で, 画像のパスの列 (image) が削除される [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を 583355d で通した]
 - 学習の判定が, 問題の設定で答えた比べる相手と比べていない [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰. 比べる相手は画像の中央をつかみ, 中央に置く) を 583355d で通した]
 - 入れたデータが画像, 文, 音声, 点群のとき, 学習のスクリプトは問題の設定で答えた比べる相手と比べない (理由の文「入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群で, …」を出す) [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/baseline_skeleton.py の baseline_reason と src/ml_quest/skeleton.py の training_script]
-- 枠と部品の表で, 文を出す部品を足す先の生成の枠が受ける条件の入力に, 音声が無い (受けるのは文, 画像, 表の列) [文書やコードから言える: ML-Quest 09d8a79 の docs/DESIGN.md の 14 の節の枠の表と無い部品の表]
+- 枠と部品の表で, 生成の枠が受ける条件の入力に音声が無い (受けるのは文, 画像, 表の列. 文を出す部品はこの枠に足す) [文書やコードから言える: ML-Quest 09d8a79 の docs/DESIGN.md の 14 の節の枠の表と無い部品の表]
 
 #### 密な予測 (セグメンテーション・検出)
 
@@ -186,7 +186,7 @@
 - 32 ビットの整数の画像と, 最大が 1 より大きい浮動小数の画像は, 同じ値が画像ごとに違う明るさになる [確かめた: ML-EDA 3c8c267 の media.py の read_image に, 値 1000 の画素を持つ 32 ビットの整数の tif を 2 つ (最大が 2000 と 1000) 渡すと, 127 と 255 になった]
 - 比べる相手 (今のやり方) の評価は学習を回すときにだけ数え, 学習を回さずに比べる相手だけを数える操作が無い [文書やコードから言える: ML-Quest の src/ml_quest/baseline_skeleton.py の compare_baseline (学習した後のモデルを引数に取る) と src/ml_quest/skeleton.py の呼び出し]
 - 作り方を「頭だけ学習」「一部を微調整」「全体を微調整」にすると, モデルの作成・選定の段階が雛形 (同梱の例) を勧めない [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/handoff.py の model_example (作り方が scratch でなければ None を返す)]
-- モデルの作成・選定に, 音声を入力にする既製のモデル (Whisper, wav2vec 2.0 など) の重みを読む部品が無い [文書やコードから言える: ML-ModelControl 89057a3 (ML-Studio の submodule の版) と e0d7f8e の src/ml_modelcontrol/external.py の HUGGINGFACE_MODELS は, 入力が文か画像のモデルだけ]
+- モデルの作成・選定に, 音声を入力にする既製のモデル (Whisper, wav2vec 2.0 など) の重みを読む部品が無い [文書やコードから言える: ML-ModelControl 89057a3 (ML-Studio の submodule の版) と e0d7f8e の src/ml_modelcontrol/external.py の HUGGINGFACE_MODELS は, 入力が文か画像のモデルだけ. libraries.py の torchaudio の部品 (Conformer, Wav2Letter など) は重みを読まない]
 - 作り方が既製の重みを元に学ぶ課題で, 微調整の前の既製のモデルを比べる相手として数える所が無い (比べる相手の選び方は k 期前, 直前の k 期の平均, 今のやり方の値の列) [文書やコードから言える: ML-Quest ed26354 の src/ml_quest/questions.py の BASELINE_TYPES と src/ml_quest/baseline_skeleton.py の compare_baseline]
 
 ### 結論の取り出し
@@ -203,7 +203,7 @@
 - 画像のフォルダで学んだ画像の分類の結果に, 「次にすること」として「学習に使うデータを増やすか、使う列を見直して学び直してください。」と表の列を見直すよう出る [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
 - 推論用のデータの最後の日に, モデルが前の日の値として読む列が空だと, 先の日の答えが出ない (傘の課題で, 期間の終わりを今日にしたときの雲量) [確かめた: ML-Studio 9ba479e の ML-Inference b64c043 の future_rows に, 最後の日の cloud だけが空の 5 日の表を渡すと, 先の行が足されなかった]
 - 最後の日に値が空の列があり, 先の日の答えが出なかったとき, 答えが出なかったことと空だった列が, 推論の結果の画面に出ない [文書やコードから言える: ML-Provide の chains.py の 842〜846 行と ML-Inference の future.py の future_rows (足さなかったことを返さない), frontend/src/features/results (足さなかったときの文が無い)]
-- 出力が文の予測の課題で, 最良を選ぶ指標に CER を選べるのに, 判定と結論に CER が出ない [文書やコードから言える: ML-Quest ed26354 の src/ml_quest/questions.py (cer) と src/ml_quest/verdict.py (判定の指標は mae, rmse, loss, accuracy), ML-Inference b64c043 と ML-Provide 1bb38d5 の src に cer が無い]
+- 出力が文の予測の課題で, 問題の設定で選んだ指標の CER が, 判定と結論に出ない [文書やコードから言える: ML-Quest ed26354 の src/ml_quest/questions.py (cer) と src/ml_quest/verdict.py (判定の指標は mae, rmse, loss, accuracy), ML-Inference b64c043 と ML-Provide 1bb38d5 の src に cer が無い]
 
 #### 密な予測 (セグメンテーション・検出)
 
