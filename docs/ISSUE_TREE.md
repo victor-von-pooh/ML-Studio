@@ -75,7 +75,7 @@
 - 5 の節の型の一覧に, 画像と指示の文から動作を決める型が無い (学習する型は時系列予測, クラス分類, アップリフトモデリングの 3 つで, 作り方はどれも「一から学習」) [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した. 型の作り方は ML-Quest の src/ml_quest/types.py の TYPE_DEFINITIONS]
 - 方策の止める条件は観測の要素ごとの数の範囲 (観測の下限, 観測の上限) でしか書けず, 観測が画像と指示の文のときの書き方が無い (数の無い答えには「数が 1 つもありません」と出る) [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (方策) を 583355d で通した]
 - 問題を作ってから, 本筋の答えでは書き出せないと分かるまでに約 10 分かかる [確かめた: VLM でアームにピックアンドプレイスさせる課題を 583355d で通した]
-- 時刻の列の無い表 (1 回の動作を 1 行にしたデモの記録) で, 効果の確認の方法に「学習に使わないまとまりで確かめる」が出ず, 「過去のデータでバックテストする」を選ぶと「どの期間でバックテストしますか」と期間を問われる [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を ML-Studio f5be2d9 と同じ中身で, 画面から通した. 選べる条件は ML-Quest baec5ca の src/ml_quest/questions.py の VERIFICATIONS]
+- 時刻の列の無い表 (1 回の動作を 1 行にしたデモの記録) で, 効果の確認の方法に「学習に使わないまとまりで確かめる」が出ず, 「過去のデータでバックテストする」を選ぶと「どの期間でバックテストしますか」と期間を問われる [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を ML-Studio f5be2d9 と同じ中身で, 画面から通した. 選べる条件は ML-Quest baec5ca の src/ml_quest/questions.py の VERIFICATIONS で, 表の読み込みでは同じなので, 点群のセグメンテーションの課題を 1 点 1 行の表にした回り道も同じ]
 
 #### タスクに依らない
 
@@ -152,6 +152,7 @@
 - 役割を「生成する」にして出力の形を「3D の形」にすると, 点群もメッシュも出す雛形が無い (生成の雛形は画像だけ) [文書やコードから言える: ML-Quest の src/ml_quest/generate_skeleton.py (出力と正解が image だけ), skeleton.py (点群の雛形を選ぶのは役割が予測で正解の種類が点群のときだけ). メッシュを読み書きする所は ML-Quest, ML-ModelControl, ML-EDA, ML-Provide, ML-Inference に無い]
 - 役割が生成で正解の種類が画像のとき, モデルの作成・選定が勧める同梱の例が無い [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/handoff.py の MODEL_EXAMPLES (生成の鍵は ("generate", "table") だけ) と model_example]
 - 生成の学習の雛形は, 条件の無い拡散のモデルを学ぶ形で, 文や画像の条件の入力を受けない [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/generate_skeleton.py の学習のスクリプトの頭の説明]
+- 役割を「生成する」にして, 指標に要件を満たした割合 (構造化された生成物), BLEU か chrF (文), Chamfer 距離 (3D の形) を選んでも, 書き出す雛形はその指標を記録せず, 最良のモデルを loss で選ぶ [文書やコードから言える: ML-Quest baec5ca の src/ml_quest/questions.py の METRICS (fits の recorded: False) と src/ml_quest/check.py の stand_in_metric]
 
 #### 順位付けとグループ化
 
@@ -165,7 +166,7 @@
 - モデルの作成・選定に, 画像と指示の文を一緒に読む既製のモデル (VLM. Qwen2-VL-2B-Instruct など) の重みを読む部品が無い (Hugging Face の部品は入力が文だけか画像だけ) [文書やコードから言える: ML-CreateArchitecture/ML-ModelControl の src/ml_modelcontrol/external.py の HUGGINGFACE_MODELS]
 - 方策の学習の雛形は観測が 1 次元の Box の環境だけを扱い, 画像や文の観測では「観測の空間 … は扱えません」と出て止まる [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/policy_skeleton.py の model_args と space_kind]
 - 最良を選ぶ指標を許容範囲に入った割合にしても, 学習・評価の判定は許容範囲に入った割合で比べる相手と比べない [文書やコードから言える: ML-Quest baec5ca の src/ml_quest/verdict.py の TESTED_METRICS (mae, rmse, loss, position_error) と src/ml_quest/skeleton.py の metric_constants]
-- 平均位置誤差を選んだ実験の学習・評価の画面で, 判定の枠は最も手強い相手 (常に列ごとの中央値を返すモデルなど) と比べた値を出し, 要点は常に列ごとの平均値を返すモデルと比べた値を出すので, 同じ指標の比べる相手の値が 2 つ並ぶ (例: 70 と 89.45) [文書やコードから言える: ML-Dashboard bf91694 の backend/src/ml_dashboard/core/briefs.py の MEAN_RIVALS と要点の文, ML-Quest baec5ca の src/ml_quest/skeleton.py の position_metric_rows. ML-Dashboard #486 の本文の「決めたこと」]
+- 平均位置誤差を選んだ実験の学習・評価の画面で, 判定の枠は最も手強い相手 (常に列ごとの中央値を返すモデルなど) と比べた値を出し, 要点は常に列ごとの平均値を返すモデルと比べた値を出すので, 同じ指標の比べる相手の値が 2 つ並ぶ (例: 70 と 89.45. 予測 (分類・回帰) の葉の, 傘の課題の降水量の MAE で 2 つの比べる相手が食い違う行と同じ形) [文書やコードから言える: ML-Dashboard bf91694 の backend/src/ml_dashboard/core/briefs.py の MEAN_RIVALS と要点の文, ML-Quest baec5ca の src/ml_quest/skeleton.py の position_metric_rows. ML-Dashboard #486 の本文の「決めたこと」]
 
 #### タスクに依らない
 
