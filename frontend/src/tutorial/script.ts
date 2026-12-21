@@ -351,7 +351,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     run: onlyOwnProblem((ctx) => answerSection(ctx, 4)),
   },
   {
-    text: '5 の節「機械学習の役割」で、「機械学習を使いますか」に「はい」と答え、その理由を入れます。',
+    text: '5 の節「機械学習の役割」で、「機械学習を使いますか」に「はい」と答えます。',
     panelStep: 5,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'ml.parts.0.role')),

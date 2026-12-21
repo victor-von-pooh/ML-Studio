@@ -3561,6 +3561,18 @@ describe('ホーム', () => {
     expect(stage.props?.project).toBeNull()
   })
 
+  it('問題が無いときの「リポジトリから作る」は, 問題の設定の段階を問題を選ばずに開く', async () => {
+    // リポジトリの ml-studio フォルダから作る欄は, 問題の設定の段階の一覧にある
+    mockProblems([])
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })
+    fireEvent.click(screen.getByRole('link', { name: 'リポジトリから作る' }))
+    await waitForStage('ML-Pathfinder')
+    expect(window.location.pathname + window.location.search).toBe('/problem')
+    expect(stage.props?.project).toBeNull()
+  })
+
   it('localStorage に問題があっても, / はホームを出し, 残した問題を消さない', async () => {
     mockProblems([{ id: '111111111111', name: '傘', parts: [] }])
     studio.list = { status: 200, body: { items: [singleItem('111111111111', '傘')] } }

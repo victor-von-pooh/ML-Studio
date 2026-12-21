@@ -63,7 +63,6 @@ const ANSWERS: [string, unknown][] = [
   ['action.who', '自分'],
   ['action.when', 'その日の朝'],
   ['ml.use', true],
-  ['ml.reason', '3 日後の気温は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
   ['ml.parts.0.unit', 'window'],
   ['ml.parts.0.output', 'value'],
@@ -83,11 +82,7 @@ const ANSWERS: [string, unknown][] = [
   ['information.unknown', ['humidity', 'pressure']],
   ['action.decision', { type: 'none' }],
   ['ml.parts.0.evaluation.metric', 'mae'],
-  ['ml.parts.0.evaluation.link', '気温の誤差が小さいほど服装が合う'],
-  ['verification.method', 'backtest'],
-  ['verification.backtest', 'テスト用と同じ期間'],
   ['verification.success', '前の日と同じと答えるより誤差が小さい'],
-  ['operation.review', '月に 1 回'],
 ]
 
 /**

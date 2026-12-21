@@ -32,7 +32,6 @@ export const BEFORE_DATA: readonly (readonly [string, unknown])[] = [
   ['action.who', '自分'],
   ['action.when', 'その日の朝'],
   ['ml.use', true],
-  ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
   // 付録は型の「時系列予測」を選ぶので, 1 件の単位は型と同じ行にする
   ['ml.parts.0.unit', 'row'],

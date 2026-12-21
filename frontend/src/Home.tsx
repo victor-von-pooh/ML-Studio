@@ -1,4 +1,12 @@
-import { BookOpen, ChevronRight, Ellipsis, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronRight,
+  Ellipsis,
+  FolderGit2,
+  LoaderCircle,
+  Plus,
+  TriangleAlert,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
@@ -45,6 +53,29 @@ function CreateButton({
     >
       <Plus size={16} aria-hidden />
       新しい問題を作る
+    </a>
+  )
+}
+
+/**
+ * 「リポジトリから作る」のボタン. リポジトリの ml-studio フォルダから作る欄は問題の設定の段階の一覧に
+ * あるので, 「新しい問題を作る」と同じく問題を選ばずに問題の設定の段階を開く
+ */
+function RepositoryButton({
+  onOpenProblemStage,
+  className,
+}: {
+  onOpenProblemStage: HomeActions['onOpenProblemStage']
+  className: string
+}) {
+  return (
+    <a
+      href={stageUrl('problem', null)}
+      onClick={(event) => plainClick(event, () => onOpenProblemStage(null))}
+      className={className}
+    >
+      <FolderGit2 size={16} aria-hidden />
+      リポジトリから作る
     </a>
   )
 }
@@ -126,9 +157,13 @@ function Welcome({
         </StartCard>
         <StartCard
           title="自分の課題で始める"
-          text="解きたい問題に名前を付けて、問題の設定から始めます。"
+          text="解きたい問題に名前を付けて、問題の設定から始めます。リポジトリの ml-studio フォルダに書いた問題のファイルからも作れます。"
         >
-          <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+          {/* 2 つの作り方はどちらも問題の設定の段階で作るので, 同じカードに枠のボタンで並べる */}
+          <div className="flex flex-wrap gap-2">
+            <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+            <RepositoryButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+          </div>
         </StartCard>
       </div>
     </section>

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 import { CHAPTERS, chapterHeading, type TutorialChapter } from '../src/tutorial/chapters.ts'
 
@@ -35,6 +35,25 @@ export function stepNames(
     const text = typeof step === 'string' ? step : [step.text, ...step.items].join('\n')
     if (!pick(text)) continue
     for (const name of quoted(text)) names.add(name)
+  }
+  return [...names].map((name) => ({ name, chapter: chapterHeading(chapter) }))
+}
+
+/**
+ * 章の手順で, 開いた画面 (ダイアログ) の中で押すと書いた名前を返す. 「「<画面の名前>」の画面が開くので、…。」と
+ * 「開いた「<画面の名前>」の画面で…。」の「…」の中の「」に囲んだ名前を取る. 名前が画面のどこかにあるかを見る
+ * ScreenWords の照らしでは, 開いた画面の外にある同じ名前 (段の行の「書き出す」など) でも通ってしまうので,
+ * 開いた画面の中だけで照らすために使う
+ *
+ * @param chapter - 章
+ * @param screen - 開いた画面の名前 (ダイアログの題)
+ */
+export function namesInScreen(chapter: TutorialChapter, screen: string): StepName[] {
+  const opened = new RegExp(`「${screen}」の画面(?:が開くので|で)([^。]*)`, 'g')
+  const names = new Set<string>()
+  for (const step of chapter.steps) {
+    const text = typeof step === 'string' ? step : [step.text, ...step.items].join('\n')
+    for (const match of text.matchAll(opened)) for (const name of quoted(match[1])) names.add(name)
   }
   return [...names].map((name) => ({ name, chapter: chapterHeading(chapter) }))
 }
@@ -95,9 +114,14 @@ export class ScreenWords {
   private readonly names = new Set<string>()
   private readonly sentences: string[] = []
 
-  /** 今の画面の名前を足す */
-  async look(page: Page): Promise<void> {
-    const found = await page.locator('body').evaluate(
+  /**
+   * 今の画面の名前を足す
+   *
+   * @param page - 画面
+   * @param scope - 集める範囲 (開いたダイアログなど). 省くと画面の全体
+   */
+  async look(page: Page, scope?: Locator): Promise<void> {
+    const found = await (scope ?? page.locator('body')).evaluate(
       (body, { named, sentences, attributes }) => {
         // e2e の型には DOM が無いので, 使うものだけを形で書く
         interface Element {

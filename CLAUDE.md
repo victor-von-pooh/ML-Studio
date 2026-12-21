@@ -37,6 +37,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 | README.md | 何のアプリか, 画面の例, できること, 使い方 (必要なもの, 導入と起動), 文書, 開発, ライセンス |
 | docs/GUIDE.md | 画面の順の操作ガイド. 目次, 準備 (番号なし), 1. 起動する, その後に番号付きの章, 最後に困ったとき |
 | docs/TUTORIAL.md | 自分の課題を結論まで持っていくチュートリアル. 0 章のはじめにから 7 章と付録. 各章は, この章で決めること, 自分の課題なら, 傘の課題での答え (例) の順. 付録は傘の課題の問題の設定の答えの一覧 |
+| docs/REPOSITORY.md | 使う人のリポジトリの `ml-studio/` に置く問題のファイルの書き方. 最後のキー, 問い, 選べる値の表は `scripts/check_repository_table.py` が ML-Quest の問いの表から書き, 手で直さない |
 | docs/DESIGN.md | 今の設計と決まり. 1. 役割と位置づけ, 2. 使うアプリと約束, 3. 画面, 4. API, 5. 用語, 6. 保存場所, 7. 安全, その後にこのリポジトリに固有の節 |
 | TODO.md | まだやっていないこと (優先度の順. 形はファイルの先頭に書いてある) |
 | docs/THINKING.md | 課題の整理と TODO の決め方 (12 のリポジトリで共通). 課題の木, 事実と所感と打ち手, 打ち手を疑い直す仕組み |
@@ -54,6 +55,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
     - 共通のライブラリのバージョンの確認 (`python scripts/check_versions.py`)
     - 共通の部品のコピーと正の差の確認 (`python scripts/check_parts.py`) と, 正の検査 (`scripts/lint_parts.sh`. ML-Studio の frontend で pnpm install をした後に実行する)
     - 画面に出す名前の写しの確認 (`cd backend && uv run python ../scripts/check_names.py`). 見るのは, 持ち主の表と同じ名前を別のリポジトリが手で書いた所 (docs/DESIGN.md の 5 の節の「名前の置き場所」)
+    - 手引きの表と ML-Quest の問いの表の差の確認 (`cd backend && uv run python ../scripts/check_repository_table.py`)
     - 検査とテスト (`make check`)
 3. **セルフレビュー**: 複数のエージェントを並行して動かし, 少なくとも次の観点で確認する
     - ML-Studio のバックエンドのコード: バグ, パスの扱いとセキュリティ (トークンと Origin の確認), 各アプリの載せ方, CODING_STYLE.md への準拠
