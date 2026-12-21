@@ -1,0 +1,54 @@
+import { GUIDE_OFF, guideReducer, type GuideState } from './useGuide'
+
+describe('画面の案内の進め方', () => {
+  const started = guideReducer(GUIDE_OFF, { type: 'start' })
+
+  it('始めると最初の手順で「次へ」を待ち, 「次へ」で手順をして, 終えたら次の手順を待つ', () => {
+    expect(started).toMatchObject({ active: true, index: 0, phase: 'ready' })
+    const running = guideReducer(started, { type: 'next' })
+    expect(running).toMatchObject({ index: 0, phase: 'running', attempt: 1 })
+    // 手順をしている間の「次へ」は受けない
+    expect(guideReducer(running, { type: 'next' })).toBe(running)
+    expect(guideReducer(running, { type: 'finished', total: 3 })).toMatchObject({
+      index: 1,
+      phase: 'ready',
+    })
+  })
+
+  it('最後の手順を終えたら done にし, 位置は最後の手順に留める', () => {
+    const last: GuideState = { ...started, index: 2, phase: 'running' }
+    expect(guideReducer(last, { type: 'finished', total: 3 })).toMatchObject({
+      index: 2,
+      phase: 'done',
+    })
+  })
+
+  it('手順の途中で触られたら止め, 続きを任されたら同じ手順をやり直す', () => {
+    const running = guideReducer(started, { type: 'next' })
+    const paused = guideReducer(running, { type: 'touched' })
+    expect(paused).toMatchObject({ index: 0, phase: 'paused' })
+    // 止めた後に届いた手順の終わりは受けない
+    expect(guideReducer(paused, { type: 'finished', total: 3 })).toBe(paused)
+    const resumed = guideReducer(paused, { type: 'resume' })
+    expect(resumed).toMatchObject({ index: 0, phase: 'running', attempt: 2 })
+  })
+
+  it('画面が台本と合わなければ理由を持って止め, もう一度試せる', () => {
+    const running = guideReducer(started, { type: 'next' })
+    const failed = guideReducer(running, {
+      type: 'failed',
+      message: '「作る」が画面に出ませんでした。',
+    })
+    expect(failed).toMatchObject({ phase: 'error', message: '「作る」が画面に出ませんでした。' })
+    expect(guideReducer(failed, { type: 'resume' })).toMatchObject({
+      phase: 'running',
+      message: null,
+    })
+  })
+
+  it('やめると出さない状態に戻り, 出していない間の操作は受けない', () => {
+    expect(guideReducer(started, { type: 'stop' })).toEqual(GUIDE_OFF)
+    expect(guideReducer(GUIDE_OFF, { type: 'next' })).toBe(GUIDE_OFF)
+    expect(guideReducer(GUIDE_OFF, { type: 'touched' })).toBe(GUIDE_OFF)
+  })
+})

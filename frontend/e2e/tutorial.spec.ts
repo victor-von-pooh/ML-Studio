@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 import { openFold, openStudio, STAGE_SHOWN } from './problems.ts'
+import { BEFORE_DATA, UMBRELLA_NAME } from '../src/tutorial/answers.ts'
 import { chapterHeading } from '../src/tutorial/chapters.ts'
 
 import { chapterOf, ScreenWords, stepNames } from './tutorial-names.ts'
@@ -69,39 +70,6 @@ function writeWeather(): string {
  * ML-Studio の submodule がまだ古い間は, ここに置いて見つからなくても落とさない
  */
 const WAITING: Record<string, string> = {}
-
-/** 1〜4 の節と, 5 の節の手元のデータの前までの付録の答え (問いの識別子と答え) */
-const BEFORE_DATA: [string, unknown][] = [
-  ['issue.owner', '自分'],
-  ['issue.pain', '傘を持っていくかを決められず、濡れたり無駄に持ち歩いたりする'],
-  ['issue.current', '前の日の天気予報を見て決める'],
-  ['issue.kpi.name', '濡れた日と、持っていったのに降らなかった日の数'],
-  ['issue.kpi.unit', '日'],
-  ['issue.kpi.better', 'lower'],
-  [
-    'decomposition',
-    [
-      {
-        cause: '3 日後の天気が分からない',
-        lever: '3 日後の天気を予測して傘が要るかを決める',
-        ml: true,
-      },
-    ],
-  ],
-  ['action.what', '3 日後に折り畳み傘を持っていくか'],
-  ['action.who', '自分'],
-  ['action.when', 'その日の朝'],
-  ['ml.use', true],
-  ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
-  ['ml.parts.0.role', 'predict'],
-  // 付録は型の「時系列予測」を選ぶので, 1 件の単位は型と同じ行にする
-  ['ml.parts.0.unit', 'row'],
-  ['ml.parts.0.output', 'value'],
-  ['ml.parts.0.target.source', 'column'],
-  ['ml.parts.0.method', 'scratch'],
-  ['ml.parts.0.target.kind', 'column'],
-  ['ml.parts.0.what', '3 日後の気温、湿度、気圧'],
-]
 
 /** 手元のデータを入れた後の, 5 の節の 1 段目の残りの付録の答え */
 const AFTER_DATA: [string, unknown][] = [
@@ -189,7 +157,7 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   const name = page.getByLabel(/問題の名前/)
   await expect(name).toBeVisible(STAGE_SHOWN)
   await words.look(page)
-  await name.fill('3 日後に折り畳み傘を持っていくか')
+  await name.fill(UMBRELLA_NAME)
   await page.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/problem\/problems\/[^/?]+(\?.*)?$/, STAGE_SHOWN)
   const id = new URL(page.url()).pathname.split('/').pop()!

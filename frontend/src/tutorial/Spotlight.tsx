@@ -1,0 +1,176 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+
+import { openDialog } from './driver'
+import { BUBBLE_WIDTH, RING_GAP, bubblePlace, sameBox, type Box } from './place'
+import { GUIDE_ATTRIBUTE, type Guide } from './useGuide'
+
+/** 塗りの緑のボタン (次に押すもの) */
+const PRIMARY =
+  'rounded-md border border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] px-3 py-1 text-sm font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+/** 枠だけのボタン */
+const PLAIN =
+  'rounded-md border border-line px-3 py-1 text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/**
+ * 画面の案内の重ねと吹き出し (docs/DESIGN.md の 12 の節の「画面の案内」). 今光らせる要素のまわりを残して
+ * 画面を暗くし, 横に吹き出しを出す. 重ねは押せない (pointer-events: none) ので, 使う人は光らせた所も
+ * 他の所も触れる. ダイアログが開いている間は, ダイアログの外の物を押せないので, 重ねと吹き出しを
+ * 開いているダイアログの中に描く
+ */
+export function Spotlight({ guide }: { guide: Guide }) {
+  const { active, phase, step, index, total, message, currentTarget } = guide
+  // 描く先 (開いているダイアログか body)
+  const [parent, setParent] = useState<HTMLElement | null>(null)
+  const [box, setBox] = useState<Box | null>(null)
+  const scrolled = useRef<Element | null>(null)
+  // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
+  // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
+  useEffect(() => {
+    if (!active) return
+    let frame = 0
+    const tick = () => {
+      const dialog = openDialog()
+      const want = dialog ?? document.body
+      setParent((now) => (now === want ? now : want))
+      const target = currentTarget()
+      // 待っている間に新しく光らせる要素は, 見える所までスクロールする
+      if (target !== null && target !== scrolled.current && phase !== 'running') {
+        scrolled.current = target
+        target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      }
+      // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
+      const shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
+      const rect = shown?.getBoundingClientRect()
+      const next =
+        rect && rect.width + rect.height > 0
+          ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
+          : null
+      setBox((now) => (sameBox(now, next) ? now : next))
+      frame = window.requestAnimationFrame(tick)
+    }
+    tick()
+    return () => window.cancelAnimationFrame(frame)
+  }, [active, currentTarget, phase])
+  // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる)
+  const host = useMemo(() => {
+    if (parent === null) return null
+    const element = document.createElement('div')
+    element.setAttribute(GUIDE_ATTRIBUTE, '')
+    return element
+  }, [parent])
+  useLayoutEffect(() => {
+    if (parent === null || host === null) return
+    parent.append(host)
+    return () => host.remove()
+  }, [parent, host])
+  // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」に focus を移す (キーボードでも続けて進めるように)
+  const nextButton = useRef<HTMLButtonElement>(null)
+  const bubble = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(180)
+  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため)
+  useLayoutEffect(() => {
+    const measured = bubble.current?.offsetHeight
+    if (measured) setHeight(measured)
+  }, [phase, index, message, host])
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (phase === 'ready' && wasRunning.current) nextButton.current?.focus()
+    wasRunning.current = phase === 'running'
+  }, [phase, index])
+  if (!active || step === null || host === null) return null
+  const view = { width: window.innerWidth, height: window.innerHeight }
+  const place = bubblePlace(box, height, view)
+  const text =
+    phase === 'done'
+      ? '案内はここまでです。ここから先は欄の手順で進めてください。'
+      : phase === 'paused'
+        ? '画面を触ったので、入れるのを止めました。続きをアプリに任せるか、ここから自分で進めるかを選んでください。'
+        : phase === 'error'
+          ? (message ?? '画面の操作に失敗しました。')
+          : step.text
+  return createPortal(
+    <>
+      {box !== null && (
+        <div
+          aria-hidden
+          data-testid="tutorial-spotlight"
+          className="pointer-events-none fixed z-[60] rounded-lg outline-3 outline-[#f59e0b] transition-all duration-200 motion-reduce:transition-none"
+          style={{
+            top: box.top - RING_GAP,
+            left: box.left - RING_GAP,
+            width: box.width + RING_GAP * 2,
+            height: box.height + RING_GAP * 2,
+            boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.45)',
+          }}
+        />
+      )}
+      <div
+        ref={bubble}
+        role="region"
+        aria-label="画面の案内"
+        className="fixed z-[61] flex flex-col gap-2 rounded-lg border border-line bg-surface p-3 text-ink shadow-xl"
+        style={{ top: place.top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
+      >
+        <div className="flex items-center gap-2 text-xs text-ink-2">
+          <span className="font-bold text-accent-text">画面の案内</span>
+          <span>
+            {index + 1} / {total}
+          </span>
+        </div>
+        <p aria-live="polite" className="text-sm">
+          {text}
+        </p>
+        {phase === 'running' && (
+          <p role="status" className="text-xs text-ink-2">
+            アプリが入れています。途中で画面を触ると止まります。
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {(phase === 'ready' || phase === 'running') && (
+            <>
+              <button
+                ref={nextButton}
+                type="button"
+                onClick={guide.next}
+                disabled={phase === 'running'}
+                className={PRIMARY}
+              >
+                次へ
+              </button>
+              <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
+                案内をやめる
+              </button>
+            </>
+          )}
+          {phase === 'paused' && (
+            <>
+              <button type="button" onClick={guide.resume} className={PRIMARY}>
+                続きを任せる
+              </button>
+              <button type="button" onClick={guide.stop} className={PLAIN}>
+                自分で進める
+              </button>
+            </>
+          )}
+          {phase === 'error' && (
+            <>
+              <button type="button" onClick={guide.resume} className={PRIMARY}>
+                もう一度試す
+              </button>
+              <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
+                案内をやめる
+              </button>
+            </>
+          )}
+          {phase === 'done' && (
+            <button type="button" onClick={guide.stop} className={PLAIN}>
+              案内を閉じる
+            </button>
+          )}
+        </div>
+      </div>
+    </>,
+    host,
+  )
+}

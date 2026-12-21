@@ -1,0 +1,117 @@
+import { BEFORE_DATA, umbrellaAnswer } from './answers'
+import { CHAPTERS } from './chapters'
+import { GuideMismatch } from './driver'
+import {
+  CHAPTER3_GUIDE,
+  answerQuestion,
+  currentSection,
+  guideFor,
+  type GuideContext,
+} from './script'
+
+/** 光らせずにすぐ入れて押す, テスト用の案内の部品 */
+function fakeContext(pressed: string[]): GuideContext {
+  return {
+    signal: new AbortController().signal,
+    doc: document,
+    point: async () => {},
+    type: async (element, text) => {
+      element.value = text
+    },
+    press: async (element) => {
+      pressed.push(element.textContent?.trim() || element.getAttribute('value') || element.id)
+      element.click()
+    },
+  }
+}
+
+describe('画面の案内の台本', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('3 章にだけ台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
+    expect(guideFor(3)).toBe(CHAPTER3_GUIDE)
+    expect(guideFor(2)).toBeNull()
+    expect(guideFor(null)).toBeNull()
+    const chapter = CHAPTERS.find((item) => item.number === 3)!
+    for (const step of CHAPTER3_GUIDE) {
+      expect(step.text).toMatch(/。$/)
+      expect(step.text).not.toMatch(/[^ -~], |[^ -~]\. /)
+      expect(step.panelStep).toBeGreaterThanOrEqual(0)
+      expect(step.panelStep).toBeLessThan(chapter.steps.length)
+    }
+    // 最後の手順だけが使う人に任せる手順
+    expect(CHAPTER3_GUIDE.map((step) => step.handOff === true)).toEqual(
+      CHAPTER3_GUIDE.map((_, index) => index === CHAPTER3_GUIDE.length - 1),
+    )
+  })
+
+  it('付録の答えは問いごとに 1 つ', () => {
+    const ids = BEFORE_DATA.map(([id]) => id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(umbrellaAnswer('issue.owner')).toBe('自分')
+    expect(umbrellaAnswer('無い問い')).toBeUndefined()
+  })
+
+  it('節の見出しから今の節を読み, 「調整する」の欄の見出しは除く', () => {
+    document.body.innerHTML = '<h2>2. 解けたと言える指標の任意の問い</h2><h2>3. 課題の分解</h2>'
+    expect(currentSection(document)).toBe(3)
+    document.body.innerHTML = '<h2>要点</h2>'
+    expect(currentSection(document)).toBeNull()
+  })
+
+  it('文の問いは入れてから一番近い「確定」を押す', async () => {
+    document.body.innerHTML = `
+      <div><input id="q-issue.owner" /><button>確定</button></div>
+      <div><input id="q-issue.current" /><button>確定</button></div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'issue.owner')
+    expect((document.getElementById('q-issue.owner') as HTMLInputElement).value).toBe('自分')
+    expect(pressed).toEqual(['確定'])
+  })
+
+  it('選択肢の問いは付録の値の選択肢を選ぶ', async () => {
+    document.body.innerHTML = `
+      <div role="radiogroup">
+        <input type="radio" id="q-ml.use" name="ml.use" value="true" />
+        <input type="radio" name="ml.use" value="false" />
+      </div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'ml.use')
+    const yes = document.querySelector<HTMLInputElement>('input[value="true"]')!
+    expect(yes.checked).toBe(true)
+    expect(pressed).toEqual(['true'])
+  })
+
+  it('3 の節の要因と打ち手は行ごとに入れ, 印を付けて「保存」を押す', async () => {
+    document.body.innerHTML = `
+      <div>
+        <textarea id="q-decomposition" aria-label="要因 1"></textarea>
+        <textarea aria-label="打ち手 1"></textarea>
+        <input type="checkbox" aria-label="1 行目を機械学習で手伝う" />
+        <button>行を足す</button><button>保存</button>
+      </div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'decomposition')
+    expect(document.querySelector<HTMLTextAreaElement>('[aria-label="打ち手 1"]')!.value).toBe(
+      '3 日後の天気を予測して傘が要るかを決める',
+    )
+    expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
+    expect(pressed.at(-1)).toBe('保存')
+  })
+
+  it('付録に答えの無い流れの任意の問いは「答えない」を押し, それも無ければ理由を出して止まる', async () => {
+    document.body.innerHTML =
+      '<div><input id="q-issue.kpi.target" /><button>答えない</button></div>'
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'issue.kpi.target')
+    expect(pressed).toEqual(['答えない'])
+    document.body.innerHTML =
+      '<div><input id="q-issue.kpi.target" /><label id="t-issue.kpi.target">今の値</label></div>'
+    await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(GuideMismatch)
+    await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(
+      '「今の値」の答えが案内の台本にありません。',
+    )
+  })
+})
