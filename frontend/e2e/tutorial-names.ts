@@ -107,8 +107,8 @@ function isQuestion(name: string): boolean {
 /**
  * 開いた場面の画面から, ボタンや欄の名前を要素ごとに集めるもの. 集めるのはボタン, リンク, 欄の名前, 選択肢,
  * 見出し, 表の見出し, タブの文と, aria-label, placeholder, title. 「。」で終わる名前のために, 段落と
- * 状態の文も別に集める. チュートリアルの欄 (#tutorial-panel) の中は集めない (欄の手順の文から名前が
- * 見つかってしまうため)
+ * 状態の文も別に集める. チュートリアルの欄 (#tutorial-panel) と画面の案内の吹き出し ([data-tutorial-guide]) の
+ * 中は集めない (欄と吹き出しの文から名前が見つかってしまうため)
  */
 export class ScreenWords {
   private readonly names = new Set<string>()
@@ -133,7 +133,8 @@ export class ScreenWords {
         const root = body as unknown as {
           querySelectorAll: (selector: string) => Iterable<Element>
         }
-        const outside = (element: Element) => element.closest('#tutorial-panel') === null
+        const outside = (element: Element) =>
+          element.closest('#tutorial-panel, [data-tutorial-guide]') === null
         const text = (element: Element) => element.innerText ?? element.textContent ?? ''
         const names: string[] = []
         for (const element of root.querySelectorAll(named)) {

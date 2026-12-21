@@ -69,7 +69,10 @@ import {
 } from './stages'
 import { CHAPTERS } from './tutorial/chapters'
 import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
+import { guideFor } from './tutorial/script'
+import { Spotlight } from './tutorial/Spotlight'
 import { TutorialPanel } from './tutorial/TutorialPanel'
+import { useGuide } from './tutorial/useGuide'
 
 /** ML-Studio がルートの部品に渡す props (段階の進みを読み直す知らせの受け口と, 段階を移る受け口と行き先を加える) */
 // onStageChange と nextStage は各アプリの StageAppProps に同じ型を足すまでの間, ML-Studio の型にアプリ側と
@@ -879,6 +882,16 @@ export function Shell() {
     closeTutorial()
     tutorialButton.current?.focus()
   }, [closeTutorial])
+  // 画面の案内 (12 の節の「画面の案内」). 欄を開いている章に台本があれば出せる. 章を替えるか欄を閉じたらやめる
+  const guide = useGuide(
+    tutorial.open ? guideFor(CHAPTERS[tutorial.chapter - 1]?.number ?? null) : null,
+  )
+  // 案内を始めたら, 重ねる幅では欄を畳む (欄が光らせる所を覆わず, 後ろの画面に inert を付けないため)
+  const { start: startGuide } = guide
+  const beginGuide = useCallback(() => {
+    if (!wide) setTutorialCollapsed(true)
+    startGuide()
+  }, [wide, setTutorialCollapsed, startGuide])
   // 章が画面でする章なら, 今の画面がその段階と段かを見る. 段の名前は使う人が決めるので順で引き,
   // 段に分けていない問題と, 段が足りない問題では段を見ない
   const place = CHAPTERS[tutorial.chapter - 1]?.place ?? null
@@ -1185,8 +1198,15 @@ export function Shell() {
             onClose={hideTutorial}
             onOpenPlace={openPlace}
             headingRef={tutorialHeading}
+            guide={{
+              available: guide.available,
+              active: guide.active,
+              panelStep: guide.step?.panelStep ?? null,
+              onStart: beginGuide,
+            }}
           />
         )}
+        <Spotlight guide={guide} />
       </div>
     </div>
   )

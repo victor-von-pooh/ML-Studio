@@ -1,4 +1,12 @@
-import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, PanelRightClose, X } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  MousePointerClick,
+  PanelRightClose,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
@@ -17,11 +25,15 @@ function richText(text: string): ReactNode[] {
   )
 }
 
-/** 手順の 1 行 */
-function Step({ step }: { step: TutorialStep }) {
-  if (typeof step === 'string') return <li>{richText(step)}</li>
+/** 画面の案内が今している手順の行の見た目 (左に青い線を引き, 地を淡くする) */
+const CURRENT_STEP = '-ml-2 rounded-r-md border-l-4 border-accent bg-accent-soft py-1 pr-1 pl-1'
+
+/** 手順の 1 行 (current は画面の案内が今している行か) */
+function Step({ step, current }: { step: TutorialStep; current: boolean }) {
+  const mark = current ? { 'aria-current': 'step' as const, className: CURRENT_STEP } : {}
+  if (typeof step === 'string') return <li {...mark}>{richText(step)}</li>
   return (
-    <li>
+    <li {...mark}>
       {richText(step.text)}
       <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-2">
         {step.items.map((item) => (
@@ -51,7 +63,10 @@ function Notes({ title, notes }: { title: string; notes: string[] | undefined })
 const BUTTON =
   'inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-sm hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
-/** 塗りの緑の色 (「この画面を開く」と, それが無い章の「次の章」. 欄の中の緑はどの章でも 1 つだけ) */
+/**
+ * 塗りの緑の色 (「画面で案内する」, 「この画面を開く」, それらが無い章の「次の章」. 欄の中の緑はどの章でも 1 つだけ.
+ * 画面の案内をしている間は, 次に押すものは吹き出しの「次へ」なので欄には出さない)
+ */
 const FILL =
   'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] font-bold text-[var(--primary-text,#ffffff)] hover:brightness-110'
 
@@ -73,6 +88,7 @@ export function TutorialPanel({
   onClose,
   onOpenPlace,
   headingRef,
+  guide,
 }: {
   /** 開いている章の欄の中の位置 (1 から. 章の題の番号とは別) */
   chapter: number
@@ -92,6 +108,11 @@ export function TutorialPanel({
   onClose: () => void
   onOpenPlace: () => void
   headingRef: RefObject<HTMLHeadingElement | null>
+  /**
+   * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
+   * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null)
+   */
+  guide: { available: boolean; active: boolean; panelStep: number | null; onStart: () => void }
 }) {
   const item = CHAPTERS[chapter - 1] ?? CHAPTERS[0]
   const body = useRef<HTMLDivElement>(null)
@@ -144,7 +165,12 @@ export function TutorialPanel({
   const last = CHAPTERS.length
   // 移る先のボタン (「この画面を開く」) が無い章は, 「次の章」を緑にする (欄の中の緑を, 次に押すもの 1 つにするため.
   // 最後の章は「次の章」も押せないので緑を出さない)
-  const nextFilled = (place === null || placeButton === null) && chapter < last
+  // 台本のある章では「画面で案内する」を緑にする. 案内をしている間は欄に緑を出さない
+  const guideFilled = guide.available && !guide.active
+  const placeFilled = !guide.available && place !== null && placeButton !== null
+  const nextFilled = !guide.available && (place === null || placeButton === null) && chapter < last
+  // 案内をしている間は「この画面を開く」を出さない (案内が自分で画面を移るため)
+  const placeShown = guide.active ? null : place
   return (
     <aside
       id="tutorial-panel"
@@ -184,14 +210,37 @@ export function TutorialPanel({
         </h2>
         <h3 className="mt-3 text-sm font-bold">この章で決めること</h3>
         <p className="mt-1 text-sm">{item.summary}</p>
-        {place !== null && (
+        {guide.available && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
+            {guide.active ? (
+              <span className="min-w-0 flex-1">
+                画面で案内しています。吹き出しの「次へ」を押すと、アプリが値を入れて次へ進みます。
+              </span>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1">
+                  アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。
+                </span>
+                <button
+                  type="button"
+                  onClick={guide.onStart}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1 text-sm ${guideFilled ? FILL : 'border-line hover:bg-surface-2'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+                >
+                  <MousePointerClick size={14} aria-hidden />
+                  画面で案内する
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {placeShown !== null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
-            <span className="min-w-0 flex-1">{place}</span>
+            <span className="min-w-0 flex-1">{placeShown}</span>
             {placeButton !== null && (
               <button
                 type="button"
                 onClick={onOpenPlace}
-                className={`shrink-0 rounded-md border px-3 py-1 text-sm ${FILL} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+                className={`shrink-0 rounded-md border px-3 py-1 text-sm ${placeFilled ? FILL : 'border-line hover:bg-surface-2'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
               >
                 {placeButton}
               </button>
@@ -218,8 +267,12 @@ export function TutorialPanel({
         )}
         <h3 className="mt-4 text-sm font-bold">手順</h3>
         <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm">
-          {item.steps.map((step) => (
-            <Step key={typeof step === 'string' ? step : step.text} step={step} />
+          {item.steps.map((step, index) => (
+            <Step
+              key={typeof step === 'string' ? step : step.text}
+              step={step}
+              current={guide.active && guide.panelStep === index}
+            />
           ))}
         </ol>
         <Notes title="自分の課題なら" notes={item.own} />
