@@ -31,6 +31,14 @@ export interface GuideContext {
   type: (element: HTMLInputElement | HTMLTextAreaElement, text: string) => Promise<void>
   /** 要素を光らせてから押す */
   press: (element: HTMLElement) => Promise<void>
+  /** 案内を始めてから覚えておく値 (案内を始め直すと空に戻る) */
+  memo: GuideMemo
+}
+
+/** 案内を始めてから覚えておく値 */
+export interface GuideMemo {
+  /** 案内が作った問題の識別子 (まだ作っていなければ null) */
+  problem: string | null
 }
 
 /** 台本の手順の 1 つ */
@@ -43,7 +51,10 @@ export interface GuideStep {
   target: (doc: Document) => Element | null
   /** 「次へ」を押したときにアプリがすること */
   run: (ctx: GuideContext) => Promise<void>
-  /** 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か */
+  /**
+   * 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か. 吹き出しには「次へ」を出さず,
+   * 文と「案内を閉じる」だけを出す
+   */
   handOff?: boolean
 }
 
@@ -52,9 +63,29 @@ function nameField(doc: Document): HTMLElement | null {
   return findByRole(doc, 'textbox', /^問題の名前/)
 }
 
-/** 問題の画面 (`/problem/problems/<識別子>`) を開いているか */
-function onProblemPage(doc: Document): boolean {
-  return /^\/problem\/problems\/[^/]+/.test(doc.location?.pathname ?? '')
+/** 開いている問題の画面 (`/problem/problems/<識別子>`) の識別子 (問題の画面でなければ null) */
+export function openedProblem(doc: Document): string | null {
+  const match = /^\/problem\/problems\/([^/]+)/.exec(doc.location?.pathname ?? '')
+  return match === null ? null : decodeURIComponent(match[1] ?? '')
+}
+
+/** 案内が作った問題の画面を開いているか */
+function onOwnProblem(ctx: GuideContext): boolean {
+  return ctx.memo.problem !== null && openedProblem(ctx.doc) === ctx.memo.problem
+}
+
+/**
+ * 問題に答えを入れる手順を, 案内が作った問題の画面を開いているときだけ動かす (使う人が自分の問題の画面へ
+ * 移っていたら, 傘の答えをその問題に入れないため)
+ */
+function onlyOwnProblem(run: (ctx: GuideContext) => Promise<void>) {
+  return async (ctx: GuideContext): Promise<void> => {
+    if (!onOwnProblem(ctx))
+      throw new GuideMismatch(
+        '案内で作った問題が開いていません。「案内をやめる」を押して、もう一度「画面で案内する」から始めてください。',
+      )
+    await run(ctx)
+  }
 }
 
 /**
@@ -142,7 +173,7 @@ export async function answerQuestion(ctx: GuideContext, id: string): Promise<voi
   if (value === undefined) {
     const skip = nearestByRole(field, 'button', '答えない')
     if (skip === null)
-      throw new GuideMismatch(`「${questionTitle(doc, id)}」の答えが案内の台本にありません。`)
+      throw new GuideMismatch(`「${questionTitle(doc, id)}」の答えが付録にありません。`)
     await ctx.press(skip)
     return
   }
@@ -155,7 +186,7 @@ export async function answerQuestion(ctx: GuideContext, id: string): Promise<voi
       (radio) => radio.name === id && radio.value === String(value),
     )
     if (choice === undefined)
-      throw new GuideMismatch(`「${questionTitle(doc, id)}」に台本の選択肢がありません。`)
+      throw new GuideMismatch(`「${questionTitle(doc, id)}」に付録の答えの選択肢がありません。`)
     if (!choice.checked) await ctx.press(choice)
     return
   }
@@ -248,7 +279,9 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     target: (doc) => findByRole(doc, 'link', '新しい問題を作る'),
     run: async (ctx) => {
       const { doc, signal } = ctx
-      if (nameField(doc) !== null || onProblemPage(doc)) return
+      // 案内が作った問題を開いているか, 問題を作る画面 (問題を選んでいない問題の設定) を開いていれば済み.
+      // 他の問題の画面では, その問題に触らずにホームから新しく作る
+      if (onOwnProblem(ctx) || (nameField(doc) !== null && openedProblem(doc) === null)) return
       let link = findByRole(doc, 'link', '新しい問題を作る')
       if (link === null) {
         // ホームでなければ, 上部のバーのアプリの名前 (ホームへのリンク) で先にホームへ戻る
@@ -271,14 +304,20 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     target: nameField,
     run: async (ctx) => {
       const { doc, signal } = ctx
-      if (onProblemPage(doc)) return
+      if (onOwnProblem(ctx)) return
       const field = await waitFor(() => nameField(doc), signal, '「問題の名前」の欄')
       if (!isTextField(field)) throw new GuideMismatch('「問題の名前」が文の欄ではありません。')
       await ctx.type(field, UMBRELLA_NAME)
       const create = findByRole(doc, 'button', '作る')
       if (create === null) throw new GuideMismatch('「作る」が画面に出ませんでした。')
       await ctx.press(create)
-      await waitFor(() => onProblemPage(doc) && nextQuestionId(doc), signal, '問題の画面')
+      await waitFor(
+        () => openedProblem(doc) !== null && nextQuestionId(doc),
+        signal,
+        '作った問題の画面',
+      )
+      // 後の手順は, この問題の画面を開いているときだけ答えを入れる
+      ctx.memo.problem = openedProblem(doc)
     },
   },
   {
@@ -288,69 +327,69 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
-    run: (ctx) => answerSection(ctx, 1),
+    run: onlyOwnProblem((ctx) => answerSection(ctx, 1)),
   },
   {
     text: '2 の節「解けたと言える指標」に答えます。指標の単位は「調整する」の欄にあるので、欄を開いて入れます。',
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: async (ctx) => {
+    run: onlyOwnProblem(async (ctx) => {
       await answerSection(ctx, 2)
       await answerAdjusted(ctx, 'issue.kpi.unit')
-    },
+    }),
   },
   {
-    text: '3 の節「課題の分解」で、要因と打ち手を 1 行書き、「機械学習で手伝う」に印を付けて保存します。',
+    text: '3 の節「課題の分解」で、要因と打ち手を 1 行書き、「機械学習で手伝う」にチェックを入れて保存します。',
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: (ctx) => answerSection(ctx, 3),
+    run: onlyOwnProblem((ctx) => answerSection(ctx, 3)),
   },
   {
     text: '4 の節「決めること」で、何を、誰が、いつ決めるかを入れます。',
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: (ctx) => answerSection(ctx, 4),
+    run: onlyOwnProblem((ctx) => answerSection(ctx, 4)),
   },
   {
     text: '5 の節「機械学習の役割」で、「機械学習を使いますか」に「はい」と答え、その理由を入れます。',
     panelStep: 5,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: (ctx) => answerSection(ctx, 5, 'ml.parts.0.role'),
+    run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'ml.parts.0.role')),
   },
   {
     text: '1 段目の型は「時系列予測」を押します。役割から問題の種類までの答えがまとめて入ります。',
     panelStep: 6,
     target: (doc) => findByRole(doc, 'button', /^時系列予測/),
-    run: async (ctx) => {
+    run: onlyOwnProblem(async (ctx) => {
       const { doc, signal } = ctx
       if (nextQuestionId(doc) !== 'ml.parts.0.role') return
       const card = findByRole(doc, 'button', /^時系列予測/)
       if (card === null) throw new GuideMismatch('型の「時系列予測」が画面に出ませんでした。')
       await ctx.press(card)
       await waitFor(() => nextQuestionId(doc) !== 'ml.parts.0.role', signal, '型を入れた後の問い')
-    },
+    }),
   },
   {
     text: '「何を出させますか」に、1 段目で予測する値を入れます。',
     panelStep: 7,
     target: (doc) => questionField('ml.parts.0.what', doc),
-    run: (ctx) => answerSection(ctx, 5, 'data.source'),
+    run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'data.source')),
   },
   {
     text: '「手元のデータはどこにありますか」の「データを入れる」を押して、ファイルを選ぶダイアログを開きます。',
     panelStep: 7,
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
-    run: async (ctx) => {
+    run: onlyOwnProblem(async (ctx) => {
       const { doc, signal } = ctx
       if (openDialog(doc) !== null) return
       const open = buttonNear(doc, 'data.source', 'データを入れる')
       if (open === null) throw new GuideMismatch('「データを入れる」が画面に出ませんでした。')
       await ctx.press(open)
       await waitFor(() => openDialog(doc), signal, 'ファイルを選ぶダイアログ')
-    },
+    }),
   },
   {
-    text: 'このダイアログで、2 章で落とした 10 年分の CSV を選びます。ファイルの場所はアプリには分からないので、「パス」に場所を書くか一覧から選んでください。',
+    text: 'このダイアログで、2 章でダウンロードした 10 年分の CSV を選びます。アプリはファイルの場所を知らないので、ダイアログの「パス」に書くか、一覧から選んでください。案内はここまでです。ここから先は欄の手順で進めてください。',
     panelStep: 7,
     target: (doc) => {
       const dialog = openDialog(doc)

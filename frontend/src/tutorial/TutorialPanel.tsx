@@ -214,12 +214,12 @@ export function TutorialPanel({
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
             {guide.active ? (
               <span className="min-w-0 flex-1">
-                画面で案内しています。吹き出しの「次へ」を押すと、アプリが次の所を光らせて値を入れます。
+                画面で案内しています。吹き出しの「次へ」を押すと、アプリが値を入れて次へ進みます。
               </span>
             ) : (
               <>
                 <span className="min-w-0 flex-1">
-                  アプリが次の所を光らせて値を入れます。見ながら「次へ」を押すだけで進めます。
+                  アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。
                 </span>
                 <button
                   type="button"

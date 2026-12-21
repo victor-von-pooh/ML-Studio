@@ -177,7 +177,10 @@ export function nextQuestionId(doc: Document = document): string | null {
   return null
 }
 
-/** 入力の欄の値を React の制御された欄にも届く形で替える (原型の setter で替えて input を送る) */
+/**
+ * 入力の欄の値を React の制御された欄にも届く形で替える (入力の要素の元の setter (prototype のもの) で値を替えて,
+ * input のイベントを送る)
+ */
 function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto =
     element instanceof HTMLTextAreaElement
@@ -191,7 +194,7 @@ function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement, value: 
 
 /**
  * 欄に text を 1 字ずつ入れる (使う人が見て分かる速さで). 今の値が text と同じなら何もしない. 違う値が
- * 入っていれば先に空にする. 入れ終えたら blur する (離れたときに保存する欄のため)
+ * 入っていれば先に空にする. 保存は欄の横のボタン (「確定」など) を押してする
  */
 export async function typeText(
   element: HTMLInputElement | HTMLTextAreaElement,

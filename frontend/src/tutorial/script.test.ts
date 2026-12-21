@@ -6,6 +6,7 @@ import {
   answerQuestion,
   currentSection,
   guideFor,
+  openedProblem,
   type GuideContext,
 } from './script'
 
@@ -22,6 +23,7 @@ function fakeContext(pressed: string[]): GuideContext {
       pressed.push(element.textContent?.trim() || element.getAttribute('value') || element.id)
       element.click()
     },
+    memo: { problem: null },
   }
 }
 
@@ -84,7 +86,7 @@ describe('画面の案内の台本', () => {
     expect(pressed).toEqual(['true'])
   })
 
-  it('3 の節の要因と打ち手は行ごとに入れ, 印を付けて「保存」を押す', async () => {
+  it('3 の節の要因と打ち手は行ごとに入れ, チェックを入れて「保存」を押す', async () => {
     document.body.innerHTML = `
       <div>
         <textarea id="q-decomposition" aria-label="要因 1"></textarea>
@@ -111,7 +113,25 @@ describe('画面の案内の台本', () => {
       '<div><input id="q-issue.kpi.target" /><label id="t-issue.kpi.target">今の値</label></div>'
     await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(GuideMismatch)
     await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(
-      '「今の値」の答えが案内の台本にありません。',
+      '「今の値」の答えが付録にありません。',
     )
+  })
+  it('開いている問題の識別子を URL から読み, 問題の画面でなければ null を返す', () => {
+    window.history.replaceState(null, '', '/problem/problems/abc%20d')
+    expect(openedProblem(document)).toBe('abc d')
+    window.history.replaceState(null, '', '/problem/')
+    expect(openedProblem(document)).toBeNull()
+  })
+
+  it('案内が作っていない問題の画面では, 答えを入れずに理由を出して止まる', async () => {
+    window.history.replaceState(null, '', '/problem/problems/mine')
+    document.body.innerHTML = '<div><input id="q-issue.owner" /><button>確定</button></div>'
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    const answerStep = CHAPTER3_GUIDE[2]!
+    await expect(answerStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
+    expect(pressed).toEqual([])
+    expect(document.querySelector<HTMLInputElement>('input')!.value).toBe('')
+    window.history.replaceState(null, '', '/')
   })
 })

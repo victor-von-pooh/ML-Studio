@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
 import { GuideAborted, GuideMismatch, sleep, typeText } from './driver'
-import type { GuideContext, GuideStep } from './script'
+import type { GuideContext, GuideMemo, GuideStep } from './script'
 
 /**
  * 画面の案内の進め方 (docs/DESIGN.md の 12 の節の「画面の案内」).
@@ -88,6 +88,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   const [state, dispatch] = useReducer(guideReducer, GUIDE_OFF)
   // アプリが光らせている要素 (手順をしている間)
   const pointed = useRef<Element | null>(null)
+  // 案内を始めてから覚えておく値 (案内が作った問題). 始め直すと空に戻す
+  const memo = useRef<GuideMemo>({ problem: null })
   // 台本が替わったら案内をやめる
   useEffect(() => {
     dispatch({ type: 'stop' })
@@ -108,6 +110,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const ctx: GuideContext = {
       signal,
       doc: document,
+      memo: memo.current,
       point,
       type: async (element, text) => {
         await point(element)
@@ -140,7 +143,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           message:
             error instanceof GuideMismatch
               ? error.message
-              : '画面の操作に失敗しました。もう一度試すか、欄の手順で進めてください。',
+              : '画面が案内の想定と違い、続けられませんでした。もう一度試すか、案内をやめて欄の手順で進めてください。',
         })
       })
     return () => {
@@ -161,7 +164,10 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const target = step.target(document)
     return target ?? (pointed.current?.isConnected ? pointed.current : null)
   }, [step, state.phase])
-  const start = useCallback(() => dispatch({ type: 'start' }), [])
+  const start = useCallback(() => {
+    memo.current = { problem: null }
+    dispatch({ type: 'start' })
+  }, [])
   const next = useCallback(() => dispatch({ type: 'next' }), [])
   const resume = useCallback(() => dispatch({ type: 'resume' }), [])
   const stop = useCallback(() => dispatch({ type: 'stop' }), [])

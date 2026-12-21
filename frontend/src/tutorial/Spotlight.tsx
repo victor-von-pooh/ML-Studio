@@ -23,12 +23,14 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Box | null>(null)
+  // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
+  const [frame, setFrame] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
     if (!active) return
-    let frame = 0
+    let request = 0
     const tick = () => {
       const dialog = openDialog()
       const want = dialog ?? document.body
@@ -47,24 +49,31 @@ export function Spotlight({ guide }: { guide: Guide }) {
           ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
           : null
       setBox((now) => (sameBox(now, next) ? now : next))
-      frame = window.requestAnimationFrame(tick)
+      const edge = dialog?.getBoundingClientRect()
+      const around = edge
+        ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
+        : null
+      setFrame((now) => (sameBox(now, around) ? now : around))
+      request = window.requestAnimationFrame(tick)
     }
     tick()
-    return () => window.cancelAnimationFrame(frame)
+    return () => window.cancelAnimationFrame(request)
   }, [active, currentTarget, phase])
-  // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる)
+  // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる). 案内をやめたら
+  // 入れ物を外す (ダイアログや body に空の入れ物を残さないため)
   const host = useMemo(() => {
-    if (parent === null) return null
+    if (!active || parent === null) return null
     const element = document.createElement('div')
     element.setAttribute(GUIDE_ATTRIBUTE, '')
     return element
-  }, [parent])
+  }, [active, parent])
   useLayoutEffect(() => {
     if (parent === null || host === null) return
     parent.append(host)
     return () => host.remove()
   }, [parent, host])
-  // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」に focus を移す (キーボードでも続けて進めるように)
+  // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
+  // (キーボードでも続けて進めるように)
   const nextButton = useRef<HTMLButtonElement>(null)
   const bubble = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(180)
@@ -80,14 +89,16 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }, [phase, index])
   if (!active || step === null || host === null) return null
   const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, height, view)
+  const place = bubblePlace(box, height, view, frame)
+  // 使う人に任せる最後の手順は, 「次へ」を出さずに文と「案内を閉じる」だけを出す
+  const closing = phase === 'done' || (phase === 'ready' && step.handOff === true)
   const text =
     phase === 'done'
       ? '案内はここまでです。ここから先は欄の手順で進めてください。'
       : phase === 'paused'
-        ? '画面を触ったので、入れるのを止めました。続きをアプリに任せるか、ここから自分で進めるかを選んでください。'
+        ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
         : phase === 'error'
-          ? (message ?? '画面の操作に失敗しました。')
+          ? (message ?? '画面が案内の想定と違い、続けられませんでした。')
           : step.text
   return createPortal(
     <>
@@ -127,7 +138,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {(phase === 'ready' || phase === 'running') && (
+          {!closing && (phase === 'ready' || phase === 'running') && (
             <>
               <button
                 ref={nextButton}
@@ -163,8 +174,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
               </button>
             </>
           )}
-          {phase === 'done' && (
-            <button type="button" onClick={guide.stop} className={PLAIN}>
+          {closing && (
+            <button ref={nextButton} type="button" onClick={guide.stop} className={PLAIN}>
               案内を閉じる
             </button>
           )}
