@@ -1,11 +1,13 @@
-import { BookOpen, ChevronRight, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
-import { useId } from 'react'
-import type { ReactNode } from 'react'
+import { BookOpen, ChevronRight, Ellipsis, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 
+import { DeleteProblemsDialog, type DeleteTarget } from './DeleteProblems'
 import { Emil } from './Emil'
 import { plainClick } from './lib/click'
 import { NO_STEP, homeStepOf, staleCount, useHomeList } from './lib/home'
 import { formatTime, partNameOf, type Overview } from './lib/overview'
+import { PROJECT_KEY, readStorage, writeStorage } from './lib/storage'
 import { useStudioVersion } from './lib/version'
 import { overviewUrl, stageUrl } from './stages'
 
@@ -23,6 +25,8 @@ export interface HomeActions {
   onOpenProblemStage: (project: string | null) => void
   /** チュートリアルの欄を開く (章を省けば, 前に読んでいた章から) */
   onOpenTutorial: (chapter?: number) => void
+  /** 問題を消した (消せた問題の識別子. 上部のバーの問題の欄を読み直すため) */
+  onDeleted?: (ids: string[]) => void
 }
 
 /** 「新しい問題を作る」のボタン (問題を作る画面は問題の設定の段階が持つ) */
@@ -131,42 +135,162 @@ function Welcome({
   )
 }
 
+/**
+ * 一覧の行の「⋯」のメニュー (たまにしか使わない操作をまとめる. 今は「消す」だけ). 押すか下の矢印で開き,
+ * 開いたら最初の操作へ focus を移す. Esc, 外を押す, もう一度「⋯」を押す, Tab で離れる, のどれでも閉じる.
+ * 選んだときは「⋯」に focus を戻してから操作を呼ぶ (ダイアログを閉じた後にここへ戻れるように)
+ */
+function RowMenu({ name, onDelete }: { name: string; onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  const menuId = useId()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const itemRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    itemRef.current?.focus()
+    // 外を押したら閉じる
+    const outside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  const closeToTrigger = () => {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && open) {
+      event.stopPropagation()
+      closeToTrigger()
+    } else if (event.key === 'Tab') setOpen(false)
+  }
+  return (
+    <div ref={rootRef} className="relative z-10" onKeyDown={keyDown}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`「${name}」の操作`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        data-testid="home-menu"
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !open) {
+            event.preventDefault()
+            setOpen(true)
+          }
+        }}
+        // 見た目は 32px 角, 押せる範囲は擬似要素で 44px 角に広げる (指でも押せるように)
+        className={`relative flex size-8 items-center justify-center rounded-md text-ink-2 before:absolute before:-inset-1.5 before:content-[''] hover:bg-surface-2 hover:text-ink ${FOCUS}`}
+      >
+        <Ellipsis size={18} aria-hidden />
+      </button>
+      {open && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label={`「${name}」の操作`}
+          className="absolute top-full right-0 mt-1 min-w-32 rounded-md border border-line bg-surface py-1 shadow-lg"
+        >
+          <button
+            ref={itemRef}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeToTrigger()
+              onDelete()
+            }}
+            className="block w-full px-4 py-1.5 text-left text-[15px] text-critical-text hover:bg-critical/10 focus-visible:bg-critical/10 focus-visible:outline-none"
+          >
+            消す
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** 一覧の 1 行 (行のどこを押しても, 名前のリンクで開く) */
 function ProblemRow({
   view,
   emil,
   onOpenProblem,
   onOpenProblemStage,
+  selecting,
+  selected,
+  onToggle,
+  onDelete,
 }: {
   view: Overview
   /** 次にすることを選べない文の横にエミルを置くか (画面に 1 つだけにするため, 一番上の行だけ) */
   emil: boolean
   onOpenProblem: HomeActions['onOpenProblem']
   onOpenProblemStage: HomeActions['onOpenProblemStage']
+  /** 消す問題を選んでいる間か (行を押すと選ぶ. 開かない) */
+  selecting: boolean
+  /** 消す問題に選んだか */
+  selected: boolean
+  /** 選ぶか外す */
+  onToggle: () => void
+  /** 「⋯」のメニューの「消す」 */
+  onDelete: () => void
 }) {
   const id = useId()
-  // 名前のリンクの ::after で行の全体を覆い, 行を押しても開けるようにする. focus の枠も行の全体に出す
+  // 名前のリンクの ::after で行の全体を覆い, 行を押しても開けるようにする. focus の枠も行の全体に出す.
+  // 選んでいる間は, 選ぶ欄のラベルで行の全体を覆い, 行を押すと選ぶ
   const stretched =
     "after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent"
-  const row = 'relative rounded-xl border border-line bg-surface px-5 py-4 hover:bg-surface-2'
+  const covered =
+    "after:absolute after:inset-0 after:rounded-xl after:content-[''] has-focus-visible:after:outline-2 has-focus-visible:after:outline-offset-2 has-focus-visible:after:outline-accent"
+  const row = `relative rounded-xl border px-5 py-4 hover:bg-surface-2 ${selected ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}`
+  /** 選ぶ欄と名前 (選んでいる間だけ, 名前のリンクの代わりに出す) */
+  const choice = (described: string) => (
+    <label
+      className={`flex min-w-0 cursor-pointer items-center gap-3 text-[17px] font-bold break-words text-ink ${covered}`}
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={onToggle}
+        aria-describedby={described}
+        data-testid="home-select"
+        className="relative z-10 size-4 shrink-0 focus-visible:outline-none"
+      />
+      {view.name}
+    </label>
+  )
+  /** 行の右の「⋯」のメニュー (選んでいる間は出さない) */
+  const menu = !selecting && <RowMenu name={view.name} onDelete={onDelete} />
   // 読めない問題は名前と「開けません」だけを出し, 直す手段のある問題の設定の段階を開く
   if (view.broken)
     return (
       <li className={row} data-testid="home-problem">
         <div className="flex items-center gap-3">
           <TriangleAlert size={16} className="shrink-0 text-critical-text" aria-hidden />
-          <a
-            href={stageUrl('problem', view.id)}
-            onClick={(event) => plainClick(event, () => onOpenProblemStage(view.id))}
-            aria-describedby={id}
-            className={`min-w-0 text-[17px] font-bold break-words text-ink ${stretched}`}
-          >
-            {view.name}
-          </a>
+          {selecting ? (
+            choice(id)
+          ) : (
+            <a
+              href={stageUrl('problem', view.id)}
+              onClick={(event) => plainClick(event, () => onOpenProblemStage(view.id))}
+              aria-describedby={id}
+              className={`min-w-0 text-[17px] font-bold break-words text-ink ${stretched}`}
+            >
+              {view.name}
+            </a>
+          )}
           <span id={id} className="text-[15px] text-critical-text">
             開けません (押すと問題の設定の段階で直せます)
           </span>
-          <ChevronRight size={18} className="ml-auto shrink-0 text-ink-3" aria-hidden />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {menu}
+            {!selecting && <ChevronRight size={18} className="text-ink-3" aria-hidden />}
+          </div>
         </div>
       </li>
     )
@@ -184,94 +308,152 @@ function ProblemRow({
     .join(' ')
   return (
     <li className={row} data-testid="home-problem">
-      {/* 時刻は, 幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <a
-              href={overviewUrl(view.id)}
-              onClick={(event) => plainClick(event, () => onOpenProblem(view.id))}
-              aria-describedby={described}
-              className={`min-w-0 text-[17px] font-bold break-words text-ink ${stretched}`}
-            >
-              {view.name}
-            </a>
-            {parted && (
-              <span
-                id={`${id}-parts`}
-                className="rounded-full border border-line px-2.5 py-0.5 text-[13px] text-ink-2"
-              >
-                {`${view.parts.length} つの段に分けた問題`}
-              </span>
-            )}
-            {/* 作り直しが要る問題を, 開かずに見つけられるようにする */}
-            {stale > 0 && (
-              <span
-                id={`${id}-stale`}
-                data-testid="home-stale"
-                className="inline-flex items-center gap-1 rounded-full border border-label-warn-border bg-label-warn-bg px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap text-label-warn-text"
-              >
-                {/* 古いの印は段階の並びと同じ三角 (「状態の印と色」の注意) */}
-                <TriangleAlert size={14} className="shrink-0" aria-hidden data-shape="triangle" />
-                {`古い段階 ${stale}`}
-              </span>
-            )}
+      <div className="flex items-center gap-2">
+        {/* 時刻は, 幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {selecting ? (
+                choice(described)
+              ) : (
+                <a
+                  href={overviewUrl(view.id)}
+                  onClick={(event) => plainClick(event, () => onOpenProblem(view.id))}
+                  aria-describedby={described}
+                  className={`min-w-0 text-[17px] font-bold break-words text-ink ${stretched}`}
+                >
+                  {view.name}
+                </a>
+              )}
+              {parted && (
+                <span
+                  id={`${id}-parts`}
+                  className="rounded-full border border-line px-2.5 py-0.5 text-[13px] text-ink-2"
+                >
+                  {`${view.parts.length} つの段に分けた問題`}
+                </span>
+              )}
+              {/* 作り直しが要る問題を, 開かずに見つけられるようにする */}
+              {stale > 0 && (
+                <span
+                  id={`${id}-stale`}
+                  data-testid="home-stale"
+                  className="inline-flex items-center gap-1 rounded-full border border-label-warn-border bg-label-warn-bg px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap text-label-warn-text"
+                >
+                  {/* 古いの印は段階の並びと同じ三角 (「状態の印と色」の注意) */}
+                  <TriangleAlert size={14} className="shrink-0" aria-hidden data-shape="triangle" />
+                  {`古い段階 ${stale}`}
+                </span>
+              )}
+            </div>
+            <p id={id} data-testid="home-next" className="text-[15px] text-ink">
+              {emil && step.text === NO_STEP && (
+                <Emil pose="tilt" className="mr-2 inline-block h-8 align-middle" />
+              )}
+              <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
+              {/* 段の名前は, 次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 つの文として読みにくいため) */}
+              {step.part !== null && (
+                <>
+                  <span data-testid="home-next-part" className="mr-2 text-[13px] text-ink-2">
+                    {partNameOf(view.parts, step.part)}
+                  </span>{' '}
+                </>
+              )}
+              {step.text}
+            </p>
           </div>
-          <p id={id} data-testid="home-next" className="text-[15px] text-ink">
-            {emil && step.text === NO_STEP && (
-              <Emil pose="tilt" className="mr-2 inline-block h-8 align-middle" />
-            )}
-            <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
-            {/* 段の名前は, 次にすることのバーと同じ小さなラベルで文の前に出す (「: 」でつなぐと 1 文として読みにくいため) */}
-            {step.part !== null && (
-              <>
-                <span data-testid="home-next-part" className="mr-2 text-[13px] text-ink-2">
-                  {partNameOf(view.parts, step.part)}
-                </span>{' '}
-              </>
-            )}
-            {step.text}
-          </p>
+          <span
+            id={`${id}-time`}
+            data-testid="home-time"
+            className="col-start-1 row-start-2 text-[13px] text-ink-3 sm:col-start-2 sm:row-start-1"
+          >
+            {`更新 ${formatTime(view.updatedAt)}`}
+          </span>
+          {!selecting && (
+            <ChevronRight
+              size={18}
+              className="col-start-2 row-span-2 row-start-1 text-ink-3 sm:col-start-3 sm:row-span-1"
+              aria-hidden
+            />
+          )}
         </div>
-        <span
-          id={`${id}-time`}
-          data-testid="home-time"
-          className="col-start-1 row-start-2 text-[13px] text-ink-3 sm:col-start-2 sm:row-start-1"
-        >
-          {`更新 ${formatTime(view.updatedAt)}`}
-        </span>
-        <ChevronRight
-          size={18}
-          className="col-start-2 row-span-2 row-start-1 text-ink-3 sm:col-start-3 sm:row-span-1"
-          aria-hidden
-        />
+        {menu}
       </div>
     </li>
   )
 }
 
+/** 消す問題を選ぶ間の状態と操作 (一覧の上の見出しに渡す) */
+interface Selection {
+  /** 選んでいる間か */
+  selecting: boolean
+  /** 選んだ数 */
+  count: number
+  /** 選び始める */
+  onStart: () => void
+  /** 選ぶのをやめる */
+  onStop: () => void
+  /** 選んだ問題を消す (確認のダイアログを開く) */
+  onDelete: () => void
+}
+
+/** 小さな文字のボタン (チュートリアルを開く, 選んで消す) */
+const TEXT_BUTTON = `rounded text-[15px] text-accent-text underline-offset-2 hover:underline ${FOCUS}`
+
+/** 消すボタン (取り消せない操作なので赤の文字) */
+const DANGER = `inline-flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-[15px] font-bold text-critical-text hover:bg-critical/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`
+
 /** 一覧の上に出す見出しと操作 */
-function ListHeader({ onOpenProblemStage, onOpenTutorial }: HomeActions) {
+function ListHeader({
+  onOpenProblemStage,
+  onOpenTutorial,
+  selection,
+}: HomeActions & { selection: Selection }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         <h1 className="text-[28px] leading-tight font-bold">問題の一覧</h1>
         <p className="mt-1 text-[15px] text-ink-2">
-          問題を開くと、段ごとの進み具合と実験の結果が見られます。
+          {selection.selecting
+            ? '消す問題を選んでください。行を押すと選べます。'
+            : '問題を開くと、段ごとの進み具合と実験の結果が見られます。'}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-4">
-        {/* 2 回目からは一覧を先に見せ, チュートリアルへの入口も小さく残す */}
-        <button
-          type="button"
-          onClick={() => onOpenTutorial()}
-          className={`rounded text-[15px] text-accent-text underline-offset-2 hover:underline ${FOCUS}`}
-        >
-          チュートリアルを開く
-        </button>
-        {/* 一覧では自分の問題を探すのが主なので, 塗りでなく枠のボタンにする */}
-        <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
-      </div>
+      {selection.selecting ? (
+        <div className="flex flex-wrap items-center gap-4">
+          {/* 選び終えたら消す. 押すと確認のダイアログが開く */}
+          <button
+            type="button"
+            onClick={selection.onDelete}
+            disabled={selection.count === 0}
+            data-return="home-select"
+            className={DANGER}
+          >
+            {`選んだ ${selection.count} 個を消す`}
+          </button>
+          <button type="button" onClick={selection.onStop} className={SECONDARY}>
+            やめる
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-4">
+          {/* 2 回目からは一覧を先に見せ, チュートリアルへの入口も小さく残す */}
+          <button type="button" onClick={() => onOpenTutorial()} className={TEXT_BUTTON}>
+            チュートリアルを開く
+          </button>
+          {/* 片付けはたまにしかしないので, 小さな文字のボタンにする */}
+          <button
+            type="button"
+            onClick={selection.onStart}
+            data-return="home-select"
+            className={TEXT_BUTTON}
+          >
+            選んで消す
+          </button>
+          {/* 一覧では自分の問題を探すのが主なので, 塗りでなく枠のボタンにする */}
+          <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
+        </div>
+      )}
     </header>
   )
 }
@@ -300,6 +482,39 @@ export function HomePage({
 }: HomeActions & { tutorialOpen?: boolean }) {
   const [load, reload] = useHomeList()
   const version = useStudioVersion()
+  // 消す問題を選んでいる間か, 選んだ問題, 確認のダイアログで消す問題
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [deleting, setDeleting] = useState<DeleteTarget[] | null>(null)
+  const items = load.status === 'ready' ? load.items : []
+  // 一覧に今ある問題だけを選んだ数に入れる (読み直して消えた問題を数えないため)
+  const chosen = items.filter((view) => selected.has(view.id))
+  const toggle = (id: string) =>
+    setSelected((now) => {
+      const next = new Set(now)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const stopSelecting = () => {
+    setSelecting(false)
+    setSelected(new Set())
+  }
+  const deleted = (ids: string[]) => {
+    // 選んだ問題を消したら, 選ぶのも終える. 消した問題を前に開いていたら, その記録も消す
+    if (ids.length > 0) {
+      for (const id of ids) if (readStorage(PROJECT_KEY) === id) writeStorage(PROJECT_KEY, null)
+      setSelected((now) => new Set([...now].filter((id) => !ids.includes(id))))
+      actions.onDeleted?.(ids)
+    }
+    reload()
+  }
+  const selection: Selection = {
+    selecting,
+    count: chosen.length,
+    onStart: () => setSelecting(true),
+    onStop: stopSelecting,
+    onDelete: () => setDeleting(chosen.map(({ id, name }) => ({ id, name }))),
+  }
   // 次にすることを選べない行のうち, 一番上の行 (エミルを置く行)
   const firstStuck =
     load.status === 'ready'
@@ -335,7 +550,7 @@ export function HomePage({
         )}
         {load.status === 'ready' && load.items.length > 0 && (
           <>
-            <ListHeader {...actions} />
+            <ListHeader {...actions} selection={selection} />
             <ul aria-label="問題の一覧" className="flex flex-col gap-3">
               {load.items.map((view) => (
                 <ProblemRow
@@ -344,12 +559,28 @@ export function HomePage({
                   emil={view.id === firstStuck}
                   onOpenProblem={actions.onOpenProblem}
                   onOpenProblemStage={actions.onOpenProblemStage}
+                  selecting={selecting}
+                  selected={selected.has(view.id)}
+                  onToggle={() => toggle(view.id)}
+                  onDelete={() => setDeleting([{ id: view.id, name: view.name }])}
                 />
               ))}
             </ul>
           </>
         )}
       </main>
+      {/* 消す前の確認 (1 つのときは行の「⋯」から, まとめてのときは「選んだ N 個を消す」から開く) */}
+      {deleting !== null && (
+        <DeleteProblemsDialog
+          targets={deleting}
+          onClose={() => {
+            setDeleting(null)
+            // まとめて消し終えたら, 選ぶのも終える
+            if (deleting.length > 1 || selecting) stopSelecting()
+          }}
+          onDeleted={deleted}
+        />
+      )}
       {/* 動いている ML-Studio のバージョン (端末に出す文と同じ. 更新した後にどのバージョンで動いているかを確かめるため) */}
       {version !== null && (
         <footer className="mx-auto max-w-[1040px] px-6 pb-6 text-center text-xs text-ink-2">

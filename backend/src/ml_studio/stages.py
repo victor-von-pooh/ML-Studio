@@ -95,6 +95,18 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("train", "POST", re.compile(rf"/jobs/{_ID}/rerun")),
 ]
 
+# 問題を消すときだけ呼んでよい段階の API のパス (形は ALLOWED_CALLS と同じ).
+# 問題と一緒に消える物を数える API と, 消す API (docs/DESIGN.md の 12 の節の
+# 「問題を消す」). ホームの消す操作の StageClient だけが使い, スマホ用の
+# API と問題のページの読み出しからは呼べないように表を分ける
+OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
+    ("problem", "GET", re.compile(rf"/problems/{_ID}/owned")),
+    ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
+    ("data", "POST", re.compile(r"/problems/owned(?:/delete)?")),
+    ("train", "POST", re.compile(r"/problems/owned(?:/delete)?")),
+    ("infer", "POST", re.compile(r"/problems/owned(?:/delete)?")),
+]
+
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値
 PROGRESS_STATES = {
     "skip",
@@ -145,7 +157,8 @@ class StageError(Exception):
 
 
 # ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
-# (呼べるのは ALLOWED_CALLS のエンドポイントだけ. ネットワークとポートは通らない)
+# (呼べるのは作ったときに渡した表 (既定は ALLOWED_CALLS) のエンドポイントだけ.
+# ネットワークとポートは通らない)
 class StageClient:
     def __init__(
         self,
@@ -154,10 +167,15 @@ class StageClient:
         limit: Optional[asyncio.Semaphore] = None,
         deadline: Optional[float] = None,
         finished: Optional[set[tuple[str, str, int]]] = None,
+        calls: Optional[
+            list[tuple[Optional[str], str, re.Pattern[str]]]
+        ] = None,
     ):
         # 段階の鍵ごとの API と, 1 回の呼び出しの秒数の上限
         self.apis = apis
         self.timeout = timeout
+        # 呼んでよいエンドポイントの表 (None なら ALLOWED_CALLS)
+        self.calls = ALLOWED_CALLS if calls is None else calls
         # 1 つの要求の中で同時に呼ぶ数の上限と, 要求の全体の期限
         # (イベントループの時刻. どちらも None なら置かない)
         self.limit = limit
@@ -191,12 +209,17 @@ class StageClient:
             asyncio.Semaphore(MAX_CONCURRENT),
             asyncio.get_running_loop().time() + seconds,
             self.finished,
+            self.calls,
         )
 
         return stages
 
     async def get(
-        self, stage: str, path: str, params: Optional[dict[str, str]] = None
+        self,
+        stage: str,
+        path: str,
+        params: Optional[dict[str, str]] = None,
+        timeout: Optional[float] = None,
     ) -> Any:
         """
         段階の API のパスを GET で呼び, JSON を返す関数
@@ -209,6 +232,9 @@ class StageClient:
             段階の API のパス (mount の頭を除いた形)
         params: Optional[dict[str, str]] = None
             クエリ
+        timeout: Optional[float] = None
+            この呼び出しの秒数の上限, None の場合は既定 (一度も呼び終えて
+            いないエンドポイントは既定の FIRST_CALL_FACTOR 倍)
 
         Returns
         ----------
@@ -221,7 +247,9 @@ class StageClient:
             段階が落ちた, 時間の上限を超えた, 2xx 以外か JSON でないものを返した
             場合 (status は段階が返した状態)
         """
-        body = await self.call("GET", stage, path, params=params)
+        body = await self.call(
+            "GET", stage, path, params=params, timeout=timeout
+        )
 
         return body
 
@@ -262,6 +290,43 @@ class StageClient:
 
         return body
 
+    async def delete(
+        self,
+        stage: str,
+        path: str,
+        params: Optional[dict[str, str]] = None,
+        timeout: Optional[float] = None,
+    ) -> Any:
+        """
+        段階の API のパスを DELETE で呼び, JSON を返す関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵
+        path: str
+            段階の API のパス (mount の頭を除いた形)
+        params: Optional[dict[str, str]] = None
+            クエリ
+        timeout: Optional[float] = None
+            この呼び出しの秒数の上限, None の場合は get と同じ既定
+
+        Returns
+        ----------
+        body: Any
+            段階が返した JSON (本文の無い 204 は None)
+
+        Raises
+        ----------
+        StageError
+            get と同じ場合
+        """
+        body = await self.call(
+            "DELETE", stage, path, params=params, timeout=timeout
+        )
+
+        return body
+
     async def call(
         self,
         method: str,
@@ -277,7 +342,7 @@ class StageClient:
         Parameters
         ----------
         method: str
-            GET か POST
+            GET, POST, DELETE のどれか
         stage: str
             段階の鍵
         path: str
@@ -293,7 +358,7 @@ class StageClient:
         Returns
         ----------
         body: Any
-            段階が返した JSON
+            段階が返した JSON (本文の無い 204 は None)
 
         Raises
         ----------
@@ -301,10 +366,11 @@ class StageClient:
             get と同じ場合
         """
         # 表に無いエンドポイントは呼ばない (ML-Studio の確認を通らない呼び出しのため)
+        # (表は作ったときに渡したもの. 既定は ALLOWED_CALLS)
         index = next(
             (
                 index
-                for index, (key, verb, pattern) in enumerate(ALLOWED_CALLS)
+                for index, (key, verb, pattern) in enumerate(self.calls)
                 if key in (None, stage)
                 and verb == method
                 and pattern.fullmatch(path) is not None
@@ -363,6 +429,8 @@ class StageClient:
             if isinstance(found, str):
                 detail = found
             raise StageError(stage, response.status_code, detail)
+        if response.status_code == 204:
+            return None
         try:
             body = response.json()
         except ValueError as error:

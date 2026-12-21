@@ -1117,6 +1117,8 @@ export function Shell() {
                 onOpenProblemStage={(id) => openStage('problem', id)}
                 onOpenTutorial={showTutorial}
                 tutorialOpen={tutorialShown}
+                // 消した問題を上部のバーの問題の欄からも外す
+                onDeleted={projects.reload}
               />
             ) : location.overview ? (
               project !== null && (

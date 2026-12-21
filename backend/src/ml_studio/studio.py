@@ -16,7 +16,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
 from ml_studio.names import job_state_name, screen_names
+from ml_studio.owned import (
+    DELETE_REQUEST_SECONDS,
+    DeleteFailed,
+    delete_owned,
+    read_owned,
+    shown_path,
+)
 from ml_studio.stages import (
+    OWNED_CALLS,
     STAGE_NAMES,
     STAGE_TIMEOUT,
     StageClient,
@@ -295,6 +303,10 @@ def create_studio_api(
     """
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     client = StageClient(apis or {}, timeout)
+    # 問題を消す操作だけが使う, 数える API と消す API を呼べるもの. 消す操作は
+    # 同時に 1 つだけにする (まとめて消すときも画面が 1 つずつ呼ぶ)
+    owner = StageClient(apis or {}, timeout, calls=OWNED_CALLS)
+    deleting = asyncio.Lock()
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -529,5 +541,101 @@ def create_studio_api(
         }
 
         return found
+
+    @api.get("/problems/{problem}/owned")
+    async def get_owned(problem: str) -> dict[str, Any]:
+        """
+        問題と一緒に消える物を段階ごとに数えて返す関数 (何も変えない)
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            id, stages (段階ごとの stage, name, remove, keep, busy),
+            projects (今あるフォルダの path, shown (ホームを ~ にした
+            場所), part, shared, reason)
+
+        Raises
+        ----------
+        HTTPException
+            識別子の形が違うか, 一覧に無い問題は 404
+        """
+        if not is_identifier(problem):
+            raise HTTPException(404, MISSING_PROBLEM)
+        stages = owner.for_request(DELETE_REQUEST_SECONDS)
+        try:
+            owned = await read_owned(stages, problem)
+        except StageError as error:
+            if error.stage == "problem" and error.status == 404:
+                raise HTTPException(404, MISSING_PROBLEM) from error
+            raise
+        # 今は無いフォルダは消す物が無いので出さない
+        projects = [
+            {
+                **{
+                    key: item[key]
+                    for key in ("path", "part", "shared", "reason")
+                },
+                "shown": shown_path(item["path"]),
+            }
+            for item in owned["projects"]
+            if item["exists"]
+        ]
+        body = {
+            "id": owned["id"],
+            "stages": owned["stages"],
+            "projects": projects,
+        }
+
+        return body
+
+    @api.delete("/problems/{problem}", response_model=None)
+    async def delete_problem(
+        problem: str, projects: bool = False
+    ) -> dict[str, Any] | JSONResponse:
+        """
+        問題と, 問題につながる各段階の物を消す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        projects: bool = False
+            学習のプロジェクトのフォルダも消すか
+
+        Returns
+        ----------
+        body: dict[str, Any] | JSONResponse
+            消せたら id と stages (段階ごとの消した物と残した物). 消せ
+            なければ detail (どの段階まで消したかの文) と removed (消し
+            終えた段階の鍵) を, 途中の処理なら 409, 段階が断ったなら
+            その状態の数, 応答が無ければ 502 で返す
+
+        Raises
+        ----------
+        HTTPException
+            識別子の形が違うか, 一覧に無い問題は 404
+        """
+        if not is_identifier(problem):
+            raise HTTPException(404, MISSING_PROBLEM)
+        async with deleting:
+            stages = owner.for_request(DELETE_REQUEST_SECONDS)
+            try:
+                deleted = await delete_owned(stages, problem, projects)
+            except StageError as error:
+                if error.stage == "problem" and error.status == 404:
+                    raise HTTPException(404, MISSING_PROBLEM) from error
+                raise
+            except DeleteFailed as error:
+                return JSONResponse(
+                    {"detail": error.detail, "removed": error.removed},
+                    status_code=error.status,
+                )
+
+        return deleted
 
     return api
