@@ -1,4 +1,4 @@
-import { BEFORE_DATA, umbrellaAnswer } from './answers'
+import { UMBRELLA_ANSWERS, umbrellaAnswer } from './answers'
 import { CHAPTERS } from './chapters'
 import { GuideMismatch } from './driver'
 import {
@@ -23,6 +23,7 @@ function fakeContext(pressed: string[]): GuideContext {
       pressed.push(element.textContent?.trim() || element.getAttribute('value') || element.id)
       element.click()
     },
+    waitUser: async () => {},
     memo: { problem: null },
   }
 }
@@ -43,14 +44,14 @@ describe('画面の案内の台本', () => {
       expect(step.panelStep).toBeGreaterThanOrEqual(0)
       expect(step.panelStep).toBeLessThan(chapter.steps.length)
     }
-    // 最後の手順だけが使う人に任せる手順
+    // 2 つの段の書き出しまで台本があり, 最後の手順だけが使う人に任せる手順
     expect(CHAPTER3_GUIDE.map((step) => step.handOff === true)).toEqual(
       CHAPTER3_GUIDE.map((_, index) => index === CHAPTER3_GUIDE.length - 1),
     )
   })
 
   it('付録の答えは問いごとに 1 つ', () => {
-    const ids = BEFORE_DATA.map(([id]) => id)
+    const ids = UMBRELLA_ANSWERS.map(([id]) => id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(umbrellaAnswer('issue.owner')).toBe('自分')
     expect(umbrellaAnswer('無い問い')).toBeUndefined()
@@ -132,6 +133,90 @@ describe('画面の案内の台本', () => {
     await expect(answerStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
     expect(pressed).toEqual([])
     expect(document.querySelector<HTMLInputElement>('input')!.value).toBe('')
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('列を選ぶ問いは列ごとに印を付けてから「選び終えた」を押す', async () => {
+    document.body.innerHTML = `
+      <div>
+        <fieldset>
+          <label><input type="checkbox" id="q-ml.parts.0.target.extra" />humidity</label>
+          <label><input type="checkbox" />pressure</label>
+          <label><input type="checkbox" />rain</label>
+        </fieldset>
+        <button>選び終えた</button>
+      </div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'ml.parts.0.target.extra')
+    const checked = Array.from(document.querySelectorAll<HTMLInputElement>('input'))
+      .filter((box) => box.checked)
+      .map((box) => box.closest('label')!.textContent)
+    expect(checked).toEqual(['humidity', 'pressure'])
+    expect(pressed.at(-1)).toBe('選び終えた')
+  })
+
+  it('段のつなぎは前の段の出力の列ごとに入れる列を書き, 「保存」を押す', async () => {
+    document.body.innerHTML = `
+      <div><ul>
+        <li><input id="q-ml.parts.1.from-1 段目-temp_mean" /></li>
+        <li><input id="q-ml.parts.1.from-1 段目-humidity" /></li>
+        <li><input id="q-ml.parts.1.from-1 段目-pressure" /></li>
+        <li><input id="q-ml.parts.1.from-1 段目-rain" /></li>
+      </ul><button>保存</button></div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'ml.parts.1.from')
+    const values = Array.from(document.querySelectorAll<HTMLInputElement>('input')).map(
+      (input) => input.value,
+    )
+    expect(values).toEqual(['temp_mean', 'humidity', 'pressure', ''])
+    expect(pressed).toEqual(['保存'])
+  })
+
+  it('損得の問いは型を選んでから欄に入れ, 「保存」を押す', async () => {
+    document.body.innerHTML = `
+      <div>
+        <select id="q-action.decision"><option value="">型を選ぶ</option><option value="triage">振り分ける</option></select>
+        <input id="d-action.decision-miss_cost" />
+        <input id="d-action.decision-false_alarm_cost" />
+        <button>保存</button>
+      </div>`
+    const pressed: string[] = []
+    await answerQuestion(fakeContext(pressed), 'action.decision')
+    expect((document.getElementById('q-action.decision') as HTMLSelectElement).value).toBe('triage')
+    expect((document.getElementById('d-action.decision-miss_cost') as HTMLInputElement).value).toBe(
+      '5',
+    )
+    expect(
+      (document.getElementById('d-action.decision-false_alarm_cost') as HTMLInputElement).value,
+    ).toBe('1')
+    expect(pressed).toEqual(['保存'])
+  })
+
+  it('書き出すダイアログに直すところの印があれば, 使う人が印を付けるのを待ってから書き出す', async () => {
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <label><input type="checkbox" />それでも書き出す (一覧を確認した)</label>
+        <button>答えていない問いが残ったまま書き出して次の段階へ</button>
+      </dialog>`
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.waitUser = async (target, text, done) => {
+      asked.push(text)
+      // 光らせるのは印. 使う人が印を付けたことにする
+      const box = target(document) as HTMLInputElement
+      box.checked = true
+      expect(done()).toBe(true)
+    }
+    const go = document.querySelector('button')!
+    go.addEventListener('click', () => window.history.replaceState(null, '', '/data/sources'))
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.startsWith('「書き出して次の段階へ」'),
+    )!
+    await exportStep.run(ctx)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('「それでも書き出す」に印を付けてください。')
+    expect(pressed).toEqual(['答えていない問いが残ったまま書き出して次の段階へ'])
     window.history.replaceState(null, '', '/')
   })
 })

@@ -219,7 +219,7 @@ export function TutorialPanel({
             ) : (
               <>
                 <span className="min-w-0 flex-1">
-                  アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。
+                  アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。ファイルを選ぶ所と、自分で決める所は自分で押します。
                 </span>
                 <button
                   type="button"

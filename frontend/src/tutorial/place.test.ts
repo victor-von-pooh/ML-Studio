@@ -1,4 +1,4 @@
-import { bubblePlace, sameBox, type Box } from './place'
+import { COMPACT_HEIGHT, bubblePlace, expandedTop, sameBox, type Box } from './place'
 
 /** 2 つの矩形が重なるか */
 function overlaps(a: Box, b: Box): boolean {
@@ -39,10 +39,45 @@ describe('画面の案内の吹き出しの位置', () => {
     const tall = { top: 200, left: 416, width: 768, height: 600 }
     const over = bubblePlace(field, height, view, tall)
     expect(over.top + height).toBeLessThanOrEqual(tall.top)
-    // 枠の上下どちらにも入らなければ, 光らせる所の下に戻す (右には置かない)
-    const full = { top: 20, left: 16, width: 1568, height: 860 }
-    const inside = bubblePlace(field, height, view, full)
-    expect(inside.top).toBeGreaterThan(field.top + field.height)
+    expect(under.compact).toBe(false)
+    expect(over.compact).toBe(false)
+  })
+
+  it('ダイアログの枠の外に入らなければ, 畳んだ 1 行を枠の外に置く', () => {
+    // 狭い画面: ダイアログが画面の高さのほとんどを占め, 上下に 1 行分だけ空く
+    const narrow = { width: 420, height: 800 }
+    const frame = { top: 90, left: 16, width: 388, height: 620 }
+    const field = { top: 200, left: 30, width: 300, height: 30 }
+    const place = bubblePlace(field, height, narrow, frame)
+    expect(place).toMatchObject({ compact: true, edge: 'bottom' })
+    expect(place.top).toBeGreaterThanOrEqual(frame.top + frame.height)
+    expect(place.top + COMPACT_HEIGHT).toBeLessThanOrEqual(narrow.height)
+    // 下に入らなければ枠の外の上
+    const low = { top: 160, left: 16, width: 388, height: 620 }
+    const over = bubblePlace(field, height, narrow, low)
+    expect(over).toMatchObject({ compact: true, edge: 'top' })
+    expect(over.top + COMPACT_HEIGHT).toBeLessThanOrEqual(low.top)
+    // 1 行も入らなければ, 光らせる所から遠い側の端に置く
+    const full = { top: 4, left: 0, width: 420, height: 792 }
+    expect(bubblePlace(field, height, narrow, full)).toMatchObject({
+      compact: true,
+      edge: 'bottom',
+    })
+    const deep = { ...field, top: 700 }
+    expect(bubblePlace(deep, height, narrow, full)).toMatchObject({
+      compact: true,
+      edge: 'top',
+      top: 12,
+    })
+  })
+
+  it('畳んだ吹き出しを開くと, 寄せた側の端から広げて画面に収める', () => {
+    const narrow = { width: 420, height: 800 }
+    const bottom = { top: 722, left: 16, compact: true, edge: 'bottom' } as const
+    const top = expandedTop(bottom, 200, narrow)
+    expect(top + 200).toBe(bottom.top + COMPACT_HEIGHT)
+    const upper = { top: 12, left: 16, compact: true, edge: 'top' } as const
+    expect(expandedTop(upper, 200, narrow)).toBe(12)
   })
 
   it('左右は画面の中に収め, 光らせる所が無ければ下の中ほどに置く', () => {

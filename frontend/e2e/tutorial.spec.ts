@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
-
 import { expect, test, type Page } from '@playwright/test'
 
 import { openFold, openStudio, STAGE_SHOWN } from './problems.ts'
@@ -7,63 +5,12 @@ import { BEFORE_DATA, UMBRELLA_NAME } from '../src/tutorial/answers.ts'
 import { chapterHeading } from '../src/tutorial/chapters.ts'
 
 import { chapterOf, namesInScreen, ScreenWords, stepNames } from './tutorial-names.ts'
+import { ITEMS, writeWeather } from './weather.ts'
 
 // チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す (docs/DESIGN.md の 12 の節の
 // 「チュートリアルの欄」). 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
 // 確かめるのは, 2 章の「読み方を決める」の手順, 3 章, 付録, 6 章の「読み方を変える」の手順の名前.
 // 4 章から 6 章の他の名前は journey.spec.ts が確かめる
-
-/** 気象庁の CSV の項目 (列の名前の行の名前と, チュートリアルで付ける名前) */
-const ITEMS = [
-  ['平均気温(℃)', 'temp_mean'],
-  ['最高気温(℃)', 'temp_max'],
-  ['最低気温(℃)', 'temp_min'],
-  ['降水量の合計(mm)', 'rain'],
-  ['日照時間(時間)', 'sunshine'],
-  ['平均風速(m/s)', 'wind'],
-  ['平均湿度(％)', 'humidity'],
-  ['平均海面気圧(hPa)', 'pressure_sea'],
-  ['平均現地気圧(hPa)', 'pressure'],
-  ['平均雲量(10分比)', 'cloud'],
-] as const
-
-/**
- * 気象庁のページで落とす形の CSV を作る (先頭に説明の行, 地点の行, 項目の行, 補足の行. 1 つの項目が値と
- * 品質情報の列に分かれる)
- *
- * @returns 作ったファイルの場所
- */
-function writeWeather(): string {
-  const rows = [
-    'ダウンロードした時刻：2026/12/08 21:28:31',
-    '',
-    ['', ...ITEMS.flatMap(() => ['東京', '東京'])].join(','),
-    ['年月日', ...ITEMS.flatMap(([label]) => [label, label])].join(','),
-    ['', ...ITEMS.flatMap(() => ['', '品質情報'])].join(','),
-  ]
-  for (let day = 0; day < 120; day++) {
-    const date = new Date(Date.UTC(2016, 0, 1 + day))
-    const ymd = `${date.getUTCFullYear()}/${date.getUTCMonth() + 1}/${date.getUTCDate()}`
-    const values = [
-      5 + (day % 7),
-      10 + (day % 5),
-      day % 4,
-      day % 3 === 0 ? 2.5 : 0,
-      (day % 9) + 0.5,
-      2 + (day % 3),
-      50 + (day % 20),
-      1010 + (day % 8),
-      1008 + (day % 8),
-      day % 10,
-    ]
-    rows.push([ymd, ...values.flatMap((value) => [value.toFixed(1), '8'])].join(','))
-  }
-  const dir = `${process.cwd()}/e2e/.work/home/data/tutorial`
-  mkdirSync(dir, { recursive: true })
-  const file = `${dir}/data.csv`
-  writeFileSync(file, rows.join('\n') + '\n')
-  return file
-}
 
 /**
  * 次の取り込みで画面に出る名前と, 待っている理由. チュートリアルは各アプリの main の画面に合わせて書くので,

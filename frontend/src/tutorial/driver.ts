@@ -232,3 +232,22 @@ export function isTextField(
       ['text', 'search', 'number', 'email', 'url', ''].includes(element.type))
   )
 }
+
+/** 開いているダイアログのうち, 名前が name に合うもの (無ければ null) */
+export function namedDialog(doc: Document, name: string | RegExp): HTMLDialogElement | null {
+  for (const dialog of Array.from(doc.querySelectorAll<HTMLDialogElement>('dialog[open]'))) {
+    const own = accessibleName(dialog)
+    if (typeof name === 'string' ? own === name : name.test(own)) return dialog
+  }
+  return null
+}
+
+/** root の中の, 名前の合う見えている枠 (`section` か `role="region"` で名前のあるもの. 無ければ null) */
+export function findRegion(root: ParentNode, name: string): HTMLElement | null {
+  const regions = root.querySelectorAll<HTMLElement>(
+    'section[aria-label], section[aria-labelledby], [role="region"]',
+  )
+  for (const region of Array.from(regions))
+    if (isVisible(region) && accessibleName(region) === name) return region
+  return null
+}

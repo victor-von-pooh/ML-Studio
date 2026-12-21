@@ -51,4 +51,21 @@ describe('画面の案内の進め方', () => {
     expect(guideReducer(GUIDE_OFF, { type: 'next' })).toBe(GUIDE_OFF)
     expect(guideReducer(GUIDE_OFF, { type: 'touched' })).toBe(GUIDE_OFF)
   })
+
+  it('手順の途中で使う人を待つ間は, 触られても止めず, 待ち終えたら文を戻す', () => {
+    const running = guideReducer(started, { type: 'next' })
+    const asking = guideReducer(running, { type: 'ask', text: 'ファイルを選んでください。' })
+    expect(asking).toMatchObject({ phase: 'running', asking: 'ファイルを選んでください。' })
+    expect(guideReducer(asking, { type: 'touched' })).toBe(asking)
+    const asked = guideReducer(asking, { type: 'asked' })
+    expect(asked).toMatchObject({ phase: 'running', asking: null })
+    // 待っている間に手順を終えたら, 次の手順は待たない形で始める
+    expect(guideReducer(asking, { type: 'finished', total: 3 })).toMatchObject({
+      index: 1,
+      phase: 'ready',
+      asking: null,
+    })
+    // 手順をしていないときの待ちは受けない
+    expect(guideReducer(started, { type: 'ask', text: '文' })).toBe(started)
+  })
 })

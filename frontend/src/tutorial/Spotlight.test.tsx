@@ -23,6 +23,7 @@ function fakeGuide(over: Partial<Guide>): Guide {
     phase: 'ready',
     message: null,
     attempt: 0,
+    asking: null,
     available: true,
     step: step(false),
     total: 2,
@@ -54,5 +55,15 @@ describe('画面の案内の吹き出し', () => {
     expect(document.querySelectorAll(`[${GUIDE_ATTRIBUTE}]`)).toHaveLength(1)
     rerender(<Spotlight guide={fakeGuide({ active: false })} />)
     expect(document.querySelectorAll(`[${GUIDE_ATTRIBUTE}]`)).toHaveLength(0)
+  })
+
+  it('使う人を待っている間は, 待つ文と「案内をやめる」だけを出す', () => {
+    render(
+      <Spotlight guide={fakeGuide({ phase: 'running', asking: 'ファイルを選んでください。' })} />,
+    )
+    expect(screen.getByText('ファイルを選んでください。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('button', { name: '案内をやめる' })).toBeInTheDocument()
   })
 })

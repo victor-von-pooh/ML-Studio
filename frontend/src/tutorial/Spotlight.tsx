@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { openDialog } from './driver'
-import { BUBBLE_WIDTH, RING_GAP, bubblePlace, sameBox, type Box } from './place'
+import { BUBBLE_WIDTH, RING_GAP, bubblePlace, expandedTop, sameBox, type Box } from './place'
 import { GUIDE_ATTRIBUTE, type Guide } from './useGuide'
 
 /** 塗りの緑のボタン (次に押すもの) */
@@ -19,7 +19,7 @@ const PLAIN =
  * 開いているダイアログの中に描く
  */
 export function Spotlight({ guide }: { guide: Guide }) {
-  const { active, phase, step, index, total, message, currentTarget } = guide
+  const { active, phase, step, index, total, message, asking, currentTarget } = guide
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Box | null>(null)
@@ -77,19 +77,31 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const nextButton = useRef<HTMLButtonElement>(null)
   const bubble = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(180)
-  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため)
+  // 畳んだ吹き出しを使う人が開いたか (手順が替わると畳んだ形に戻す)
+  const [expanded, setExpanded] = useState(false)
+  const [expandedFor, setExpandedFor] = useState(index)
+  if (expandedFor !== index) {
+    setExpandedFor(index)
+    setExpanded(false)
+  }
+  const view = { width: window.innerWidth, height: window.innerHeight }
+  const place = bubblePlace(box, height, view, frame)
+  const folded = place.compact && !expanded
+  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため).
+  // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
   useLayoutEffect(() => {
     const measured = bubble.current?.offsetHeight
-    if (measured) setHeight(measured)
-  }, [phase, index, message, host])
+    if (measured && !folded) setHeight(measured)
+  }, [phase, index, message, asking, host, folded])
   const wasRunning = useRef(false)
   useEffect(() => {
     if (phase === 'ready' && wasRunning.current) nextButton.current?.focus()
     wasRunning.current = phase === 'running'
   }, [phase, index])
   if (!active || step === null || host === null) return null
-  const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, height, view, frame)
+  const top = place.compact && expanded ? expandedTop(place, height, view) : place.top
+  // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
+  const waiting = phase === 'running' && asking !== null
   // 使う人に任せる最後の手順は, 「次へ」を出さずに文と「案内を閉じる」だけを出す
   const closing = phase === 'done' || (phase === 'ready' && step.handOff === true)
   const text =
@@ -99,7 +111,32 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
         : phase === 'error'
           ? (message ?? '画面が案内の想定と違い、続けられませんでした。')
-          : step.text
+          : waiting
+            ? asking
+            : step.text
+  const showNext = !closing && !waiting && (phase === 'ready' || phase === 'running')
+  const nextControl = (
+    <button
+      ref={nextButton}
+      type="button"
+      onClick={guide.next}
+      disabled={phase === 'running'}
+      className={PRIMARY}
+    >
+      次へ
+    </button>
+  )
+  // 畳んだ吹き出しを開く, 開いた吹き出しを畳むボタン (畳んで置く所でだけ出す)
+  const fold = place.compact && (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+      className={`shrink-0 ${PLAIN}`}
+    >
+      {expanded ? '畳む' : '文を読む'}
+    </button>
+  )
   return createPortal(
     <>
       {box !== null && (
@@ -116,71 +153,89 @@ export function Spotlight({ guide }: { guide: Guide }) {
           }}
         />
       )}
-      <div
-        ref={bubble}
-        role="region"
-        aria-label="画面の案内"
-        className="fixed z-[61] flex flex-col gap-2 rounded-lg border border-line bg-surface p-3 text-ink shadow-xl"
-        style={{ top: place.top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
-      >
-        <div className="flex items-center gap-2 text-xs text-ink-2">
-          <span className="font-bold text-accent-text">画面の案内</span>
-          <span>
-            {index + 1} / {total}
+      {folded ? (
+        <div
+          ref={bubble}
+          role="region"
+          aria-label="画面の案内"
+          data-compact=""
+          className="fixed z-[61] flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-ink shadow-xl"
+          style={{ top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
+        >
+          <span className="shrink-0 text-xs text-ink-2">
+            <span className="font-bold text-accent-text">案内</span> {index + 1} / {total}
           </span>
-        </div>
-        <p aria-live="polite" className="text-sm">
-          {text}
-        </p>
-        {phase === 'running' && (
-          <p role="status" className="text-xs text-ink-2">
-            アプリが入れています。途中で画面を触ると止まります。
+          <p aria-live="polite" className="min-w-0 flex-1 truncate text-xs" title={text}>
+            {text}
           </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {!closing && (phase === 'ready' || phase === 'running') && (
-            <>
-              <button
-                ref={nextButton}
-                type="button"
-                onClick={guide.next}
-                disabled={phase === 'running'}
-                className={PRIMARY}
-              >
-                次へ
-              </button>
-              <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
-                案内をやめる
-              </button>
-            </>
-          )}
-          {phase === 'paused' && (
-            <>
-              <button type="button" onClick={guide.resume} className={PRIMARY}>
-                続きを任せる
-              </button>
-              <button type="button" onClick={guide.stop} className={PLAIN}>
-                自分で進める
-              </button>
-            </>
-          )}
-          {phase === 'error' && (
-            <>
-              <button type="button" onClick={guide.resume} className={PRIMARY}>
-                もう一度試す
-              </button>
-              <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
-                案内をやめる
-              </button>
-            </>
-          )}
-          {closing && (
-            <button ref={nextButton} type="button" onClick={guide.stop} className={PLAIN}>
-              案内を閉じる
-            </button>
-          )}
+          {fold}
+          {showNext && nextControl}
         </div>
-      </div>
+      ) : (
+        <div
+          ref={bubble}
+          role="region"
+          aria-label="画面の案内"
+          className="fixed z-[61] flex flex-col gap-2 rounded-lg border border-line bg-surface p-3 text-ink shadow-xl"
+          style={{ top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
+        >
+          <div className="flex items-center gap-2 text-xs text-ink-2">
+            <span className="font-bold text-accent-text">画面の案内</span>
+            <span>
+              {index + 1} / {total}
+            </span>
+            {fold && <span className="ml-auto">{fold}</span>}
+          </div>
+          <p aria-live="polite" className="text-sm">
+            {text}
+          </p>
+          {phase === 'running' && !waiting && (
+            <p role="status" className="text-xs text-ink-2">
+              アプリが入れています。途中で画面を触ると止まります。
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {showNext && (
+              <>
+                {nextControl}
+                <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
+                  案内をやめる
+                </button>
+              </>
+            )}
+            {waiting && (
+              <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
+                案内をやめる
+              </button>
+            )}
+            {phase === 'paused' && (
+              <>
+                <button type="button" onClick={guide.resume} className={PRIMARY}>
+                  続きを任せる
+                </button>
+                <button type="button" onClick={guide.stop} className={PLAIN}>
+                  自分で進める
+                </button>
+              </>
+            )}
+            {phase === 'error' && (
+              <>
+                <button type="button" onClick={guide.resume} className={PRIMARY}>
+                  もう一度試す
+                </button>
+                <button type="button" onClick={guide.stop} className={`ml-auto ${PLAIN}`}>
+                  案内をやめる
+                </button>
+              </>
+            )}
+            {closing && (
+              <button ref={nextButton} type="button" onClick={guide.stop} className={PLAIN}>
+                案内を閉じる
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </>,
     host,
   )

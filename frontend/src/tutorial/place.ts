@@ -26,10 +26,23 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(Math.min(value, max), min)
 }
 
+/** 畳んだ吹き出し (1 行) の高さ (px) */
+export const COMPACT_HEIGHT = 44
+
+/** 吹き出しの位置. compact は畳んで 1 行にするか, edge は畳んだときに寄せる側 */
+export interface BubblePlace {
+  top: number
+  left: number
+  compact: boolean
+  edge: 'top' | 'bottom'
+}
+
 /**
  * 吹き出しの位置. 置き方は次の順に, 画面に入る最初のものにする.
  * 1. frame (開いているダイアログの枠) があれば, 枠の外の下, 入らなければ枠の外の上 (ダイアログの中で
- *    使う人が次に押すボタンや一覧を隠さないため)
+ *    使う人が次に押すボタンや一覧を隠さないため). どちらにも入らなければ, 畳んで 1 行にし, 枠の外の下か
+ *    上に置く. 1 行も入らなければ, 光らせる所から遠い側の画面の端に置く (狭い画面でダイアログが画面の
+ *    ほとんどを占めても, 吹き出しがダイアログの中のボタンや一覧を覆わないようにするため)
  * 2. 光らせる所の右 (欄のすぐ下にある「確定」などを隠さないため. ダイアログの中では使わない)
  * 3. 光らせる所の下, 入らなければ上
  * 光らせる所が無ければ画面の下の中ほどに置く. 左右は画面の中に収める
@@ -39,24 +52,52 @@ export function bubblePlace(
   height: number,
   view: { width: number; height: number },
   frame: Box | null = null,
-): { top: number; left: number } {
+): BubblePlace {
   const width = Math.min(BUBBLE_WIDTH, view.width - MARGIN * 2)
   const maxLeft = view.width - width - MARGIN
   const maxTop = view.height - height - MARGIN
+  const open = { compact: false, edge: 'bottom' } as const
   if (frame !== null) {
     const left = clamp(frame.left, MARGIN, maxLeft)
     const under = frame.top + frame.height + MARGIN
-    if (under <= maxTop) return { top: under, left }
+    if (under <= maxTop) return { top: under, left, ...open }
     const over = frame.top - MARGIN - height
-    if (over >= MARGIN) return { top: over, left }
+    if (over >= MARGIN) return { top: over, left, ...open }
+    if (under + COMPACT_HEIGHT + MARGIN <= view.height)
+      return { top: under, left, compact: true, edge: 'bottom' }
+    const overCompact = frame.top - MARGIN - COMPACT_HEIGHT
+    if (overCompact >= MARGIN) return { top: overCompact, left, compact: true, edge: 'top' }
+    // 光らせる所が画面の上の半分にあれば下の端, 下の半分にあれば上の端に置く
+    const low = box !== null && box.top + box.height / 2 > view.height / 2
+    return low
+      ? { top: MARGIN, left, compact: true, edge: 'top' }
+      : { top: view.height - COMPACT_HEIGHT - MARGIN, left, compact: true, edge: 'bottom' }
   }
   if (box === null)
-    return { top: clamp(maxTop - MARGIN * 2, MARGIN, maxTop), left: (view.width - width) / 2 }
+    return {
+      top: clamp(maxTop - MARGIN * 2, MARGIN, maxTop),
+      left: (view.width - width) / 2,
+      ...open,
+    }
   const right = box.left + box.width + RING_GAP + MARGIN
-  if (frame === null && right <= maxLeft)
-    return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: right }
+  if (right <= maxLeft)
+    return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: right, ...open }
   const below = box.top + box.height + RING_GAP + MARGIN
   const above = box.top - RING_GAP - MARGIN - height
   const top = below <= maxTop || above < MARGIN ? Math.min(below, maxTop) : above
-  return { top: Math.max(top, MARGIN), left: clamp(box.left, MARGIN, maxLeft) }
+  return { top: Math.max(top, MARGIN), left: clamp(box.left, MARGIN, maxLeft), ...open }
+}
+
+/**
+ * 畳んだ吹き出しを開いたときの上の位置 (畳んだ吹き出しを寄せた側の端から, 開いた高さ height の分だけ
+ * 広げる)
+ */
+export function expandedTop(
+  place: BubblePlace,
+  height: number,
+  view: { width: number; height: number },
+): number {
+  if (place.edge === 'top')
+    return Math.min(place.top, Math.max(view.height - height - MARGIN, MARGIN))
+  return clamp(place.top + COMPACT_HEIGHT - height, MARGIN, view.height - height - MARGIN)
 }

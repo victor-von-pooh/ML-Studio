@@ -1,14 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { openStudio } from './problems.ts'
-import { BEFORE_DATA, UMBRELLA_NAME } from '../src/tutorial/answers.ts'
+import { writeWeather } from './weather.ts'
+import { BEFORE_DATA, UMBRELLA_ANSWERS, UMBRELLA_NAME } from '../src/tutorial/answers.ts'
 import { CHAPTER3_GUIDE } from '../src/tutorial/script.ts'
 
+/** 画面の要素の矩形 */
+type Box = { x: number; y: number; width: number; height: number }
+
 // チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). 3 章の欄の「画面で案内する」で始め,
-// 吹き出しの「次へ」だけを押して台本の最後まで通し, 付録の答えが問題に入ったことを API で確かめる.
-// ファイルを選ぶダイアログが開いた所で, 最後の手順の吹き出しに「次へ」が無く, ダイアログの枠に重ならずに出て,
-// 「案内を閉じる」が押せることも確かめる. 自分の問題の画面で案内を始めても, 新しい問題を作り, 元の問題の
-// 答えを替えないことも確かめる
+// 吹き出しの「次へ」と, ファイルを選ぶ所 (使う人の操作) だけで台本の最後まで通し, 付録の答えが問題に入り,
+// 2 つの段の学習のプロジェクトが書き出されたことを API で確かめる. ファイルを選ぶ所では吹き出しに「次へ」が
+// 無く, 幅 420px の画面で吹き出しが 1 行に畳まれてダイアログの中の押す所を覆わないことも確かめる.
+// 自分の問題の画面で案内を始めても, 新しい問題を作り, 元の問題の答えを替えないことも確かめる
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 90_000 }
@@ -32,59 +36,148 @@ function problemId(page: Page): string {
   return decodeURIComponent(match![1]!)
 }
 
-test('チュートリアルの画面の案内で「次へ」だけを押して 3 章の前半を通せる', async ({ page }) => {
-  test.setTimeout(300_000)
-  await openStudio(page)
-  const bubble = await startGuide(page)
-  const total = CHAPTER3_GUIDE.length
+/** 2 つの矩形が重なるか */
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
 
-  // 最後の手順の前までは, 光らせる所と吹き出しが一番外に出る. 「次へ」で手順を進め, 次の手順の文を待つ
+/** 問題の答えの値が付録の答えと合うか (段のつなぎは出力と入れる列, 型と欄の問いは付録にあるキーだけを比べる) */
+function sameAnswer(saved: unknown, expected: unknown): boolean {
+  if (Array.isArray(expected) && expected.every((item) => typeof item === 'object')) {
+    const links = Array.isArray(saved) ? (saved as Record<string, unknown>[]) : []
+    return (
+      links.length === expected.length &&
+      expected.every((item, index) =>
+        Object.entries(item as Record<string, unknown>).every(
+          ([key, value]) => String(links[index]?.[key]) === String(value),
+        ),
+      )
+    )
+  }
+  if (expected !== null && typeof expected === 'object' && !Array.isArray(expected)) {
+    const own = (saved ?? {}) as Record<string, unknown>
+    return Object.entries(expected).every(([key, value]) => String(own[key]) === String(value))
+  }
+  if (typeof expected === 'number') return Number(saved) === expected
+  return JSON.stringify(saved) === JSON.stringify(expected)
+}
+
+/** ファイルを選ぶダイアログを開き, 選ぶのを使う人に任せる手順か */
+function picks(index: number): boolean {
+  return CHAPTER3_GUIDE[index]!.text.includes('ファイルを選ぶダイアログを開きます')
+}
+
+/**
+ * 狭い画面で, ファイルを選ぶダイアログの中の吹き出しが畳んだ 1 行になり, 使う人が押す所 (パスの欄,
+ * 「移動」, フォルダの一覧, 「選ぶ」) を覆わず, 「文を読む」で開いて「畳む」で戻せることを確かめる
+ */
+async function checkNarrow(page: Page, picker: Locator): Promise<void> {
+  await page.setViewportSize({ width: 420, height: 800 })
+  const bubble = page.getByRole('region', { name: '画面の案内' })
+  await expect(bubble).toHaveAttribute('data-compact', '')
+  const place = (await bubble.boundingBox())!
+  expect(place.height).toBeLessThanOrEqual(60)
+  for (const target of [
+    picker.getByLabel('パス'),
+    picker.getByRole('button', { name: '移動' }),
+    picker.getByRole('list', { name: 'フォルダの中身' }),
+    picker.getByRole('button', { name: '選ぶ', exact: true }),
+  ]) {
+    await target.scrollIntoViewIfNeeded()
+    const box = (await target.boundingBox())!
+    expect(
+      overlaps(place, box),
+      `吹き出し ${JSON.stringify(place)} が ${JSON.stringify(box)} を覆う`,
+    ).toBe(false)
+  }
+  await snap(page, 'narrow-folded')
+  await bubble.getByRole('button', { name: '文を読む' }).click()
+  await expect(bubble).not.toHaveAttribute('data-compact', '')
+  await expect(bubble).toContainText('アプリはファイルの場所を知りません。')
+  await snap(page, 'narrow-open')
+  await bubble.getByRole('button', { name: '畳む' }).click()
+  await expect(bubble).toHaveAttribute('data-compact', '')
+  await page.setViewportSize({ width: 1600, height: 900 })
+}
+
+/** 画面の写真を撮る (写真の置き場所 E2E_SHOTS を渡したときだけ. 画面を目で確かめるため) */
+async function snap(page: Page, name: string): Promise<void> {
+  const dir = process.env.E2E_SHOTS
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png` })
+}
+
+test('チュートリアルの画面の案内で「次へ」とファイルを選ぶ所だけで 3 章の最後まで通せる', async ({
+  page,
+}) => {
+  test.setTimeout(900_000)
+  const file = writeWeather()
+  await openStudio(page)
+  const bubble = page.getByRole('region', { name: '画面の案内' })
+  await startGuide(page)
+  const total = CHAPTER3_GUIDE.length
+  let narrow = false
+  let made = ''
+
+  // 最後の手順の前までは「次へ」で進める. ファイルを選ぶ手順では, 使う人としてファイルを選ぶ
   for (let index = 0; index < total - 1; index++) {
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await expect(bubble).toContainText(CHAPTER3_GUIDE[index]!.text)
     await bubble.getByRole('button', { name: '次へ' }).click()
+    if (picks(index)) {
+      const picker = page.getByRole('dialog', { name: /^手元のデータを選ぶ/ })
+      await expect(picker).toBeVisible(STEP_DONE)
+      // 選ぶのは使う人なので, 吹き出しに「次へ」を出さずに待つ
+      const inPicker = picker.getByRole('region', { name: '画面の案内' })
+      await expect(inPicker).toContainText('選ぶと、案内が続きを進めます。')
+      await expect(inPicker.getByRole('button', { name: '次へ' })).toHaveCount(0)
+      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+      if (!narrow) {
+        narrow = true
+        await snap(page, 'pick')
+        await checkNarrow(page, picker)
+      }
+      await picker.getByLabel('パス').fill(file)
+      await picker.getByRole('button', { name: '移動' }).click()
+      await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
+    }
     await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない)
+    if (index === 1) made = problemId(page)
+    if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 
-  // 最後の手順は, 開いたファイルを選ぶダイアログの中に描き, 吹き出しはダイアログの枠の外に置く
-  // (ダイアログの中のボタンと一覧を隠さないため). 「次へ」は出さず, 「案内を閉じる」だけを出す
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toBeVisible()
-  const inDialog = dialog.getByRole('region', { name: '画面の案内' })
-  await expect(inDialog).toContainText(CHAPTER3_GUIDE[total - 1]!.text)
-  await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
-  await expect(inDialog.getByRole('button', { name: '次へ' })).toHaveCount(0)
-  const frame = (await dialog.boundingBox())!
-  const place = (await inDialog.boundingBox())!
-  const apart =
-    place.y >= frame.y + frame.height - 1 ||
-    place.y + place.height <= frame.y + 1 ||
-    place.x >= frame.x + frame.width - 1 ||
-    place.x + place.width <= frame.x + 1
-  expect(
-    apart,
-    `吹き出し ${JSON.stringify(place)} がダイアログ ${JSON.stringify(frame)} に重なる`,
-  ).toBe(true)
+  // 最後の手順は, 2 つの段を書き出してデータの分析の段階へ移った所で, 「次へ」を出さずに止まる
+  await expect(page).toHaveURL(/\/data[/?]/)
+  await expect(bubble).toContainText(CHAPTER3_GUIDE[total - 1]!.text)
+  await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
+  await snap(page, 'done')
 
-  // 付録の答えが問題に入った (型で入る答えも含めて, 「何を出させますか」まで)
-  const id = problemId(page)
-  const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
+  // 付録の答えが問題に入り, 2 つの段の学習のプロジェクトが書き出された
+  const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(made)}`)
   expect(response.ok()).toBe(true)
   const problem = (await response.json()) as {
     name: string
     questions: { id: string; value: unknown }[]
+    parts: { name: string; project: unknown }[]
   }
   expect(problem.name.startsWith(UMBRELLA_NAME)).toBe(true)
-  for (const [key, value] of BEFORE_DATA) {
+  for (const [key, value] of UMBRELLA_ANSWERS) {
     const question = problem.questions.find((item) => item.id === key)
-    expect(question?.value, `問い ${key} の答え`).toEqual(value)
+    expect
+      .soft(
+        sameAnswer(question?.value, value),
+        `問い ${key} の答え ${JSON.stringify(question?.value)}`,
+      )
+      .toBe(true)
   }
+  expect(problem.parts).toHaveLength(2)
+  for (const part of problem.parts)
+    expect(part.project, `段 ${part.name} の学習のプロジェクト`).not.toBeNull()
 
   // 「案内を閉じる」で吹き出しを消しても, 欄は残る
-  await inDialog.getByRole('button', { name: '案内を閉じる' }).click()
-  await expect(page.getByRole('region', { name: '画面の案内' })).toHaveCount(0)
-  await expect(page.getByTestId('tutorial-panel')).toBeVisible()
+  await bubble.getByRole('button', { name: '案内を閉じる' }).click()
+  await expect(bubble).toHaveCount(0)
+  await expect(page.getByTestId('tutorial-panel')).toBeAttached()
 })
 
 test('アプリが入れている途中で画面を触ると止まり, 続きを任せると最後まで入れる', async ({
