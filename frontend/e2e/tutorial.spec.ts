@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { openFold, openStudio, STAGE_SHOWN } from './problems.ts'
 import { chapterHeading } from '../src/tutorial/chapters.ts'
 
-import { chapterOf, ScreenWords, stepNames } from './tutorial-names.ts'
+import { chapterOf, namesInScreen, ScreenWords, stepNames } from './tutorial-names.ts'
 
 // チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す (docs/DESIGN.md の 12 の節の
 // 「チュートリアルの欄」). 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
@@ -263,8 +263,8 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   await page.reload()
   await lookSections(page, words)
 
-  // 5 の節の頭の「段」の欄で, 1 段目の行の「書き出す」を押すと, 書き出す画面が開き, もう一度「書き出す」と,
-  // 6 章で付ける「実験の名前」の欄がある (書き出さずに閉じる)
+  // 5 の節の頭の「段」の欄で, 1 段目の行の「書き出す」を押すと, 書き出す画面が開き, 3 章の手順がその画面で
+  // 押すボタンと, 6 章で付ける「実験の名前」の欄がある (書き出さずに閉じる)
   await openSection(page, 5)
   await page
     .getByRole('region', { name: '段', exact: true })
@@ -275,6 +275,13 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   const project = page.getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
   await expect(project).toBeVisible()
   await words.look(page)
+  // 3 章の手順がこの画面で押すと書いたボタンは, この画面の中で探す (段の行にも「書き出す」があり, 画面の
+  // 全体から探すと, ダイアログのボタンの名前とずれていても通ってしまうため)
+  const inProject = new ScreenWords()
+  await inProject.look(page, project)
+  const projectNames = namesInScreen(chapterOf(3), '学習のプロジェクトを書き出す')
+  expect(projectNames, '3 章の手順に, 書き出す画面で押すボタンがありません').not.toEqual([])
+  inProject.expectAll(projectNames)
   await page.keyboard.press('Escape')
   await expect(project).toHaveCount(0)
 
