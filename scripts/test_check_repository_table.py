@@ -54,7 +54,7 @@ class RenderTest(unittest.TestCase):
     def test_choices_merge_and_drop_same_name(self) -> None:
         # 値と同じ名前は値だけ, 同じ値の違う名前は 1 つにまとめる
         text = table.choices_text(ROWS[2]["choices"])
-        self.assertEqual(text, "`mae`, `loss` (cross-entropy loss / loss)")
+        self.assertEqual(text, "`mae`, `loss` (cross-entropy loss)")
 
     def test_boolean_values_are_yaml(self) -> None:
         text = table.choices_text(ROWS[1]["choices"])

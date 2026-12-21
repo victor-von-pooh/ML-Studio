@@ -57,7 +57,7 @@ KIND_TEXTS = {
     "decision": "type に選べる値の 1 つと, 型ごとの欄",
     "baseline": "type に選べる値の 1 つと, periods か column",
     "links": "part, output, column の組の並び (見本を参照)",
-    "source": "データの場所 (リポジトリの直下からの相対パスか絶対パス)",
+    "source": "データの場所 (リポジトリの中を指す相対パスか絶対パス)",
 }
 
 # 選べる値が今の答えで決まる選ぶ問い (最終の答えを決める段など. 表に
@@ -142,6 +142,11 @@ def choices_text(choices: Sequence[dict]) -> str:
         found = names.setdefault(key, [])
         if name and name not in found:
             found.append(name)
+    # 違う名前があるときは, 値と同じ名前を外す (「`loss` (loss)」の重なり)
+    for key, found in names.items():
+        other = [name for name in found if name.lower() != key.lower()]
+        if other:
+            found[:] = other
     parts = [
         f"`{key}`" if all(name.lower() == key.lower() for name in found)
         else f"`{key}` ({LABEL_JOINT.join(found)})"

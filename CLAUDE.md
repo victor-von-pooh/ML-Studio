@@ -55,6 +55,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
     - 共通のライブラリのバージョンの確認 (`python scripts/check_versions.py`)
     - 共通の部品のコピーと正の差の確認 (`python scripts/check_parts.py`) と, 正の検査 (`scripts/lint_parts.sh`. ML-Studio の frontend で pnpm install をした後に実行する)
     - 画面に出す名前の写しの確認 (`cd backend && uv run python ../scripts/check_names.py`). 見るのは, 持ち主の表と同じ名前を別のリポジトリが手で書いた所 (docs/DESIGN.md の 5 の節の「名前の置き場所」)
+    - 手引きの表と ML-Quest の問いの表の差の確認 (`cd backend && uv run python ../scripts/check_repository_table.py`)
     - 検査とテスト (`make check`)
 3. **セルフレビュー**: 複数のエージェントを並行して動かし, 少なくとも次の観点で確認する
     - ML-Studio のバックエンドのコード: バグ, パスの扱いとセキュリティ (トークンと Origin の確認), 各アプリの載せ方, CODING_STYLE.md への準拠
