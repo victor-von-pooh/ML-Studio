@@ -68,7 +68,6 @@ const FIRST_PART: [string, unknown][] = [
   ['action.who', '自分'],
   ['action.when', '前の夜'],
   ['ml.use', true],
-  ['ml.reason', '先の降水を今のやり方で追えない'],
   ['ml.parts.0.role', 'predict'],
   ['ml.parts.0.unit', 'row'],
   ['ml.parts.0.output', 'value'],
@@ -80,14 +79,9 @@ const FIRST_PART: [string, unknown][] = [
   ['information.known', ['a', 'b']],
   ['information.unknown', ['c', 'label']],
   ['ml.parts.0.what', '雨の量'],
-  ['ml.parts.0.item', '日ごとの 1 行'],
   ['ml.parts.0.baseline', '前の日と同じ'],
   ['ml.parts.0.evaluation.metric', 'mae'],
-  ['ml.parts.0.evaluation.link', '雨の量の誤差が小さいほど判断が当たる'],
-  ['verification.method', 'backtest'],
-  ['verification.backtest', '過去 1 年で外れの割合を比べる'],
   ['verification.success', '外れの割合が今のやり方より小さい'],
-  ['operation.review', '月に 1 回'],
 ]
 
 /** 2 段目 (傘が要るかの分類) の答え. 1 段目の予測 rain を, 2 段目の rain の列に入れる */
@@ -107,10 +101,8 @@ const SECOND_PART: [string, unknown][] = [
   ['ml.parts.1.information.unknown', ['a', 'b', 'c']],
   ['ml.parts.1.from', [{ part: '天気', output: 'rain', column: 'rain' }]],
   ['ml.parts.1.what', '傘が要るか'],
-  ['ml.parts.1.item', '日ごとの 1 行'],
   ['ml.parts.1.baseline', '予報で雨なら持っていく'],
   ['ml.parts.1.evaluation.metric', 'accuracy'],
-  ['ml.parts.1.evaluation.link', '判断の外れが減る'],
   ['action.part', '傘'],
   ['action.decision', { type: 'none' }],
 ]

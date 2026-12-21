@@ -109,7 +109,8 @@ build:
 serve: check-port build
 	cd backend && uv run ml-studio --port $(PORT)$(if $(filter 0,$(OPEN)),, --open) $(ARGS)
 
-# lint, 整形のチェック, 型検査, テスト
+# lint, 整形のチェック, 型検査, テスト (名前の写しと, リポジトリから作る手引きの表が
+# ML-Quest の問いと合うかの確認も含む)
 check:
-	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src tests && uv run pytest -q && uv run python ../scripts/check_names.py
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src tests && uv run pytest -q && uv run python ../scripts/check_names.py && uv run python ../scripts/check_repository_table.py
 	cd frontend && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test

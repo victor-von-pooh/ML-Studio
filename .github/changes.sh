@@ -25,6 +25,8 @@ jobs_for() {
     # テストとビルドが読む文書 (chapters.test.ts が読む章の題と,
     # 画面が読むロゴとエミルの絵, brand.test.ts が比べるアイコン)
     docs/TUTORIAL.md | docs/brand/*) echo frontend e2e journey; return ;;
+    # 表を ML-Quest の問いと比べる手引き (check_repository_table.py は backend のジョブ)
+    docs/REPOSITORY.md) echo backend; return ;;
     # 文書
     docs/* | LICENSE) return ;;
     backend/*) echo backend e2e journey; return ;;

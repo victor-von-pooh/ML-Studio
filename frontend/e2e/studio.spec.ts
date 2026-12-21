@@ -1211,7 +1211,6 @@ test('方策の問題では, 「書き出して次の段階へ」がデータの
     [`${part}.policy.approver`, '設備の責任者'],
     // 方策の雛形は最良を選ぶ指標が報酬か loss のときだけ組めるので, 指標とつながりも方策に合わせる
     [`${part}.evaluation.metric`, 'reward'],
-    [`${part}.evaluation.link`, '報酬が大きいほど、増える購入が多い'],
   ])
 
   // データの分析の段階は薄く出て (skip), 後ろの 3 つの段階は問題の設定を待ち, 次にする段階は問題の設定の段階
@@ -1913,10 +1912,8 @@ test('問題の設定を書き出した直後は, データの分析の段階を
     [`${part}.target.source`, 'none'],
     [`${part}.method`, 'scratch'],
     [`${part}.what`, '会員のグループ'],
-    [`${part}.item`, '会員 1 人'],
     [`${part}.baseline`, '今の区分 (プラン)'],
     [`${part}.evaluation.metric`, 'silhouette'],
-    [`${part}.evaluation.link`, 'グループごとに連絡の仕方を変える'],
     [`${part}.group.columns`, ['months', 'inquiries', 'monthly_fee']],
     [`${part}.group.id`, 'member_id'],
     [`${part}.group.k`, 3],

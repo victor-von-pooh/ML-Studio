@@ -74,7 +74,6 @@ const BEFORE_DATA: [string, unknown][] = [
   ['action.who', '自分'],
   ['action.when', 'その日の朝'],
   ['ml.use', true],
-  ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
   ['ml.parts.0.unit', 'row'],
   ['ml.parts.0.output', 'value'],
@@ -102,9 +101,7 @@ const AFTER_DATA: [string, unknown][] = [
   ['action.terms.unit', '日'],
   ['action.basis', '濡れるのは持ち歩く手間の 5 倍くらい嫌だから'],
   ['ml.parts.0.evaluation.metric', 'mae'],
-  ['verification.method', 'backtest'],
   ['verification.success', '損がいつも持っていく場合より小さい'],
-  ['operation.review', '月に 1 回'],
 ]
 
 /** 2 段目「傘」の答え */
@@ -136,9 +133,6 @@ const SECOND_AFTER_DATA: [string, unknown][] = [
   ['ml.parts.1.information.unknown', ['rain']],
   ['ml.parts.1.evaluation.metric', 'loss'],
   ['action.part', '傘'],
-  ['ml.parts.0.evaluation.link', '濡れた日と無駄に持ち歩いた日が減る'],
-  ['ml.parts.1.evaluation.link', '濡れた日と無駄に持ち歩いた日が減る'],
-  ['verification.backtest', 'テスト用と同じ期間'],
 ]
 
 /**
