@@ -92,7 +92,6 @@ const BEFORE_DATA: [string, unknown][] = [
   ['action.who', '自分'],
   ['action.when', 'その日の朝'],
   ['ml.use', true],
-  ['ml.reason', '3 日後の天気は観測の並びから予測できるため'],
   ['ml.parts.0.role', 'predict'],
   // 付録は型の「時系列予測」を選ぶので, 1 件の単位は型と同じ行にする
   ['ml.parts.0.unit', 'row'],
@@ -116,7 +115,7 @@ const AFTER_DATA: [string, unknown][] = [
   ['ml.parts.0.baseline', '3 日後も前の日と同じと答える'],
 ]
 
-/** 6〜10 の節の付録の答え (6 の節の分かっている列は画面で選ぶ) */
+/** 6〜9 の節の付録の答え (6 の節の分かっている列は画面で選ぶ) */
 const LATER_SECTIONS: [string, unknown][] = [
   [
     'information.unknown',
@@ -127,9 +126,7 @@ const LATER_SECTIONS: [string, unknown][] = [
   ['action.terms.unit', '日'],
   ['action.basis', '濡れるのは持ち歩く手間の 5 倍くらい嫌だから'],
   ['ml.parts.0.evaluation.metric', 'mae'],
-  ['verification.method', 'backtest'],
   ['verification.success', '損がいつも持っていく場合より小さい'],
-  ['operation.review', '月に 1 回'],
 ]
 
 /** 2 段目の付録の答え */

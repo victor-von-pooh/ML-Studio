@@ -102,6 +102,13 @@ describe('ホームの始め方', () => {
     const link = within(create).getByRole('link', { name: '新しい問題を作る' })
     expect(link).toHaveAttribute('href', '/problem')
     expect(link).not.toHaveClass(FILLED)
+    // リポジトリから作る入口も同じカードに枠のボタンで置き, 問題の設定の段階の一覧 (作る欄がある所) を開く
+    expect(create).toHaveTextContent(
+      'リポジトリの ml-studio フォルダに書いた問題のファイルからも作れます。',
+    )
+    const repository = within(create).getByRole('link', { name: 'リポジトリから作る' })
+    expect(repository).toHaveAttribute('href', '/problem')
+    expect(repository).not.toHaveClass(FILLED)
     expect(document.querySelectorAll(`.${FILLED}`)).toHaveLength(1)
   })
 

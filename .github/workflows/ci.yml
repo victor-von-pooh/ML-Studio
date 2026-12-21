@@ -76,6 +76,8 @@ jobs:
       - run: uv run pytest -q
       # 持ち主の表と同じ名前を別のリポジトリが手で書いていないか (docs/DESIGN.md の 5 の節の「名前の置き場所」)
       - run: uv run python ../scripts/check_names.py
+      # リポジトリから問題を作る手引き (docs/REPOSITORY.md) の表が, ML-Quest の問いの表 (question_table) と合うか
+      - run: uv run python ../scripts/check_repository_table.py
       # そろえたバージョンのライブラリで各アプリの API が動くかを, ML-Studio の環境のまま各アプリのテストで確かめる
       - run: uv run --project ../../backend --frozen pytest -q
         working-directory: ML-Pathfinder/backend

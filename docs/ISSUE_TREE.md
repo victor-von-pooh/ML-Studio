@@ -83,7 +83,7 @@
 - ガードレール指標の守る線を, 2 の節 (数の欄と, 任意の単位の問い) と 7 の節 (同じ待ち時間の上限をミリ秒で) の 2 か所で答える形になる [確かめた: 類似画像検索の課題を c40655f で通した]
 - 書き出した README に, 同じ守る線が「1 を超えない」と「1,000 ms」で並ぶ [確かめた: 類似画像検索の課題を c40655f で通した]
 - ガードレール指標の守る線に「1 件 1 秒まで」と答えると「数で答えてください」と出て保存されない [確かめた: 類似画像検索の課題で見つけ, ML-Studio efd239a で ML-Quest の answer に同じ答えを渡して確かめた]
-- 成功の基準に「1 件の検索が 1 秒以内に終わる」と書いても, 「ガードレール指標 (1 件の検索にかかる時間) が成功の基準 (9) にも止める条件 (10) にもありません」と出る [確かめた: 類似画像検索の課題を c40655f で通した]
+- 成功の基準に「1 件の検索が 1 秒以内に終わる」と書いても, 「ガードレール指標 (1 件の検索にかかる時間) が成功の基準 (9) にありません。」と出る [確かめた: 類似画像検索の課題を c40655f で通した. 今の文は ML-Quest 8bef0de の src/ml_quest/check.py の check_guard (成功の基準の文にガードレール指標の名前がそのまま入っているかだけを見る)]
 - 画像のパスの列を持つ表を入れると, 表だけを問題の保存場所と学習のプロジェクトの data/ にコピーし, パスの先の画像はコピーしない [確かめた: VLM でアームにピックアンドプレイスさせる課題で見つけ, ML-Studio efd239a で ML-Quest の attach_data に画像のパスの列を持つ表を渡して確かめた]
 - 画像のフォルダと, 画像のパスの列を持つ表 (episodes.csv) を入れたフォルダを選ぶと, 「表のファイル 1 個 (episodes.csv) は使っていません」と出て, 画像と表を組にして読まない [確かめた: VLM でアームにピックアンドプレイスさせる課題で見つけ, ML-Studio efd239a で ML-EDA の check_place に同じ置き方のフォルダを渡して確かめた]
 - 5 の節で型を選ぶ前に, 次にすることのバーが「この画面で、データを選ぶ」と出るが, 次に答える問いは型と役割の問いになっている [確かめた: 傘の課題を f90d229 で通した]
@@ -108,10 +108,6 @@
 - ROS の記録 (.mcap, .bag) を選ぶと, 形式の名前の無い「の形式 (.mcap) は読めません。」と出る [確かめた: ML-EDA 3c8c267 の check_place に, 先頭の印だけを書いた合成の .mcap と .bag を渡した. 本物の記録では試していない]
 - いくつもの表をキーで結んで 1 つの表にする方法が無い [文書やコードから言える: ML-EDA の src/ml_eda/recipe.py の STEPS (データの分析の手順) に表を結ぶ手順が無く, ML-Fathom の backend/src/ml_fathom/api.py と frontend/src/features/source, sources に表を結ぶ所が無い]
 - 時刻の無い課題で意思決定の型を「意思決定しない」にすると, 「今のやり方をデータでどう書きますか」に, 比べられる答え方が無い [文書やコードから言える: ML-Pathfinder/ML-Quest の src/ml_quest/questions.py の BASELINE_TYPES (意思決定しないときの選択肢は k 期前と直前の k 期の平均だけ) と src/ml_quest/problem.py の選択肢の絞り込み, src/ml_quest/baseline_skeleton.py の baseline_reason (k 期前と平均は時刻の列と間隔を求める)]
-- 使う人が手で書いて取り込める問題の設定のファイル (problem.yaml) の書き方が, 使う人向けの文書に無い (ML-Pathfinder の docs/GUIDE.md は, 取り込む物を「書き出した problem.yaml」と書き, 手で書いた problem.yaml は困ったときの表に 1 行あるだけ) [確かめた: 課題と指標だけを手で書いた problem.yaml と, それを置いたフォルダは, ML-Pathfinder ccb7e96 の load_problem と problem_view で取り込めた. 形は ML-Quest の docs/DESIGN.md の 5 の節にある. 使う人向けの文書は ML-Studio の README.md, docs/GUIDE.md, docs/TUTORIAL.md と ML-Pathfinder の docs/GUIDE.md を見た]
-- 取り込んだ problem.yaml に知らないキー (書き間違えた `isue` など) があると, 通知が出ずに読み飛ばされる [確かめた: ML-Pathfinder ccb7e96 の load_problem, problem_view と ML-Quest ed26354 の check に, `isue` のキーを持つ手で書いた problem.yaml を渡した]
-- 取り込んだ problem.yaml で, 選択肢に無い値 (`issue.kpi.better` の `smaller`) を書くと, 答えたことになり, 確認の通知が出ない [確かめた: ML-Pathfinder ccb7e96 の load_problem, problem_view と ML-Quest ed26354 の check に, `issue.kpi.better` を `smaller` にした problem.yaml を渡した]
-- 時刻の列の無い表 (1 回の動作を 1 行にしたデモの記録) で, 効果の確認の方法に「学習に使わないまとまりで確かめる」が出ず, 「過去のデータでバックテストする」を選ぶと「どの期間でバックテストしますか」と期間を問われる [確かめた: VLM でアームにピックアンドプレイスさせる課題の回り道 (座標の回帰) を ML-Studio f5be2d9 と同じ中身で, 画面から通した. 選べる条件は ML-Quest baec5ca の src/ml_quest/questions.py の VERIFICATIONS で, 表の読み込みでは同じなので, 点群のセグメンテーションの課題を 1 点 1 行の表にした回り道も同じ]
 
 ### モデルの作成と学習
 
@@ -433,7 +429,7 @@
 #### タスクに依らない
 
 - 全てが手入力である [文書やコードから言える: 5 つのアプリと ML-Studio の画面のコードに音声入力 (SpeechRecognition など) が無い]
-- 問題の設定で答えた見直しの頻度 (例: 月に 1 回) で自動で推論する仕組みが無い (推論は「推論する」を押したときだけ動く) [文書やコードから言える: ML-Provide の backend/src/ml_provide に定期で動かす仕組みが無い]
+- 決まった頻度 (例: 月に 1 回) で自動で推論する仕組みが無い (推論は「推論する」を押したときだけ動く). 問題の設定にも見直しの頻度を答える問いが無い [文書やコードから言える: ML-Provide の backend/src/ml_provide に定期で動かす仕組みが無い. ML-Quest 8bef0de の src/ml_quest/questions.py に見直しの頻度の問い (operation.review) が無い]
 - 問題の一覧のカードに出るのは, 名前, 次にすること, 更新の時刻, 段に分けた問題の段の数, 古い段階の数の印だけである [文書やコードから言える: ML-Studio の frontend/src/Home.tsx の ProblemRow. 名前, 次にすること, 更新の時刻は解約の課題 (合成の表) を cf82fe7 で通して確かめた]
 - 保存した接続先の名前がどの Mac でも「ML-Studio」になり, 設定の接続先の一覧では宛先の URL でしか見分けられない [文書やコードから言える: ML-Studio の backend/src/ml_studio/mobile.py の /info (name は「ML-Studio」), ML-Mobile の ConnectViewModel.kt (info の name を保存する). 設定の画面の表示は確かめた]
 - 同じ問題の 2 つの学習の終わりの通知が, 同じ文 (「学習が終わりました。」, 問題の名前, 「検証用の loss 0.673 (14 エポック目)」) で並び, 開始時刻など学習を見分ける手がかりが出ない [確かめた: 画像の分類の課題を 8f9f3cb と ML-Mobile 0ef3f45 で通した]
