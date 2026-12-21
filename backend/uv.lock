@@ -1296,8 +1296,9 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "soundfile", marker = "extra == 'audio'", specifier = ">=0.12" },
     { name = "tokenizers", marker = "extra == 'text'", specifier = ">=0.20,<1" },
+    { name = "transformers", marker = "extra == 'huggingface'", specifier = ">=4.40" },
 ]
-provides-extras = ["parquet", "excel", "image", "text", "audio", "all", "dev"]
+provides-extras = ["parquet", "excel", "image", "text", "audio", "huggingface", "all", "dev"]
 
 [[package]]
 name = "ml-fathom"
@@ -1382,6 +1383,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ml-eda", extras = ["all"], marker = "extra == 'all'", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
+    { name = "ml-eda", extras = ["huggingface"], marker = "extra == 'huggingface'", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-eda", extras = ["parquet"], git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-modelcontrol", git = "https://github.com/victor-von-pooh/ML-ModelControl.git" },
     { name = "numpy" },
@@ -1390,7 +1392,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "torch", specifier = ">=2.2" },
 ]
-provides-extras = ["all", "dev"]
+provides-extras = ["all", "huggingface", "dev"]
 
 [[package]]
 name = "ml-modelcontrol"
@@ -1523,7 +1525,7 @@ data = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=e22287e" },
+    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=8f77059" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml" },
