@@ -40,6 +40,7 @@ ML-Provide/ML-Inference/src/ml_inference/demand.py: 売れ残りの損: ML-Infer
 ML-Provide/ML-Inference/src/ml_inference/uplift.py: 確率の差: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が EFFECT_UNIT_NAMES と同じことを確かめる
 ML-Provide/ML-Inference/src/ml_inference/uplift.py: 値の差: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が EFFECT_UNIT_NAMES と同じことを確かめる
 ML-Provide/ML-Inference/src/ml_inference/anomaly.py: 回せる件数の上限: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が DECISION_FIELD_NAMES と同じことを確かめる
+ML-Provide/ML-Inference/src/ml_inference/demand.py: 発注の損: ML-Inference は ML-Quest に依存できない. 持ち主は ML-Quest の METRIC_NAMES の order_cost. ML-Inference の test_demand_bundle が結果の文に「発注の損」と出ることを確かめる. ML-Quest の test_names で METRIC_NAMES と同じことを確かめるテストはまだ無い
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
@@ -56,6 +57,7 @@ ML-Fathom/frontend/src/features/source/SamplesTab.tsx: チャンネルの数: �
 ML-Fathom/frontend/src/features/source/SourcePage.tsx: 時系列: タブの題で, データの種類の名前ではない
 ML-Fathom/frontend/src/features/source/SourcePage.tsx: グループ分け: タブの題で, タスクの名前ではない
 ML-Fathom/frontend/src/lib/decisions.ts: 削除する: 列を消すボタンの文で, 正解の欠けた行の扱いの名前ではない
+ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: 分からない: ライセンスが読めなかったときの文で, 正解の出どころの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/bundle.py: 分からない: ライセンスが分からないときの文で, 正解の出どころの名前ではない
 ML-Provide/frontend/src/features/reading/ReadingPanel.tsx: 分からない: 文字コードを決めていないときの選択肢で, 正解の出どころの名前ではない
 ML-Provide/frontend/src/lib/headings.ts: チャンネルの数: 画像のチャンネルの数の列の見出しで, 音声の手順の引数ではない
