@@ -30,6 +30,7 @@
 
 - 端末を使わずに ML-Studio を入れる方法が無い (README の手順は, 端末で uv, Node.js 24, pnpm を入れ, git clone --recursive と make setup を打つ) [文書やコードから言える: ML-Studio の README.md の「必要なもの」と「導入と起動」, Makefile]
 - 端末を使わずに ML-Studio を起動する方法が無い (起動のたびに, 端末で ML-Studio のディレクトリに移って make serve を打つ) [文書やコードから言える: ML-Studio の README.md の「導入と起動」. リポジトリに .app や起動の設定のファイルが無い]
+- 段階の画面の中で次に押すボタンや入れる欄を示す仕組みが, チュートリアルの欄に無い (欄が示すのは, 「この画面を開く」で章の段階へ移ることまで). 使う人は, 欄の手順に「」で囲んで書かれたボタンや欄の名前を画面から探して押し, 値を入れ, 章も「次の章」で進める [文書やコードから言える: ML-Studio の frontend/src/tutorial/chapters.ts, frontend/src/tutorial/TutorialPanel.tsx, docs/DESIGN.md の 12 の節の「チュートリアルの欄」]
 
 ### 課題とデータの準備
 
