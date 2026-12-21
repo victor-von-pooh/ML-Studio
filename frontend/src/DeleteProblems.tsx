@@ -33,7 +33,7 @@ type Phase =
   | { kind: 'ready' }
   | { kind: 'deleting'; done: number }
   /** 消し終えた (消せなかった問題と理由の並び) */
-  | { kind: 'finished'; failures: { name: string; detail: string }[] }
+  | { kind: 'finished'; failures: { id: string; name: string; detail: string }[] }
 
 /** 小さな見出しと中身 */
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -118,12 +118,14 @@ export function DeleteProblemsDialog({
   const keeping = totals.filter((stage) => stage.keep.length > 0)
   const registrations = registrationsOf(totals)
   const errors = counted.flatMap((item) =>
-    'error' in item ? [{ name: item.target.name, text: item.error }] : [],
+    'error' in item ? [{ id: item.target.id, name: item.target.name, text: item.error }] : [],
   )
   const busy = counted.flatMap((item) =>
     'owned' in item
       ? item.owned.stages.flatMap((stage) =>
-          stage.busy ? [{ name: item.target.name, stage: stage.name, text: stage.busy }] : [],
+          stage.busy
+            ? [{ id: item.target.id, name: item.target.name, stage: stage.name, text: stage.busy }]
+            : [],
         )
       : [],
   )
@@ -136,7 +138,11 @@ export function DeleteProblemsDialog({
   const ready = counted.filter((item) => 'owned' in item && !busyIds.has(item.target.id))
   const projects = counted.flatMap((item) =>
     'owned' in item
-      ? item.owned.projects.map((folder) => ({ ...folder, problem: item.target.name }))
+      ? item.owned.projects.map((folder) => ({
+          ...folder,
+          id: item.target.id,
+          problem: item.target.name,
+        }))
       : [],
   )
   const removable = projects.some((folder) => folder.reason === null)
@@ -149,17 +155,22 @@ export function DeleteProblemsDialog({
   }
 
   const remove = async () => {
-    const failures: { name: string; detail: string }[] = []
+    const failures: { id: string; name: string; detail: string }[] = []
     const deleted: string[] = []
     // 消せない問題 (数えられないか途中の処理がある) は呼ばずに理由を出す
     for (const item of counted) {
-      if ('error' in item) failures.push({ name: item.target.name, detail: item.error })
+      if ('error' in item)
+        failures.push({ id: item.target.id, name: item.target.name, detail: item.error })
       else if (busyIds.has(item.target.id)) {
         const reasons = item.owned.stages
           .filter((stage) => stage.busy)
           .map((stage) => `${stage.name}の段階: ${stage.busy}`)
           .join(' ')
-        failures.push({ name: item.target.name, detail: `途中の処理があります。${reasons}` })
+        failures.push({
+          id: item.target.id,
+          name: item.target.name,
+          detail: `途中の処理があります。${reasons}`,
+        })
       }
     }
     setPhase({ kind: 'deleting', done: 0 })
@@ -167,7 +178,7 @@ export function DeleteProblemsDialog({
     for (const item of ready) {
       const detail = await deleteProblem(item.target.id, folders)
       if (detail === null) deleted.push(item.target.id)
-      else failures.push({ name: item.target.name, detail })
+      else failures.push({ id: item.target.id, name: item.target.name, detail })
       done += 1
       setPhase({ kind: 'deleting', done })
     }
@@ -202,7 +213,7 @@ export function DeleteProblemsDialog({
             <ul className="flex flex-col gap-2">
               {phase.failures.map((failure) => (
                 <li
-                  key={failure.name}
+                  key={failure.id}
                   className="rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
                 >
                   <span className="font-bold">{`「${failure.name}」`}</span>
@@ -216,7 +227,10 @@ export function DeleteProblemsDialog({
           </Part>
         ) : (
           <>
-            <p>問題と一緒に、各段階の次の物も消えます。元に戻せません。</p>
+            {/* 表があるときだけ表を指す. 表が無ければ取り消せないことだけを伝える */}
+            <p>
+              {removing.length > 0 ? '下の表の物が消えます。元に戻せません。' : '元に戻せません。'}
+            </p>
             {phase.kind === 'counting' && (
               <p role="status" className="flex items-center gap-2 text-ink-2">
                 <LoaderCircle
@@ -235,7 +249,7 @@ export function DeleteProblemsDialog({
                 className="flex flex-col gap-1 rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
               >
                 {errors.map((error) => (
-                  <p key={error.name}>{single ? error.text : `「${error.name}」: ${error.text}`}</p>
+                  <p key={error.id}>{single ? error.text : `「${error.name}」: ${error.text}`}</p>
                 ))}
               </div>
             )}
@@ -251,7 +265,7 @@ export function DeleteProblemsDialog({
                     : '途中の処理がある問題は、消さずに残します。'}
                 </p>
                 {busy.map((item) => (
-                  <p key={`${item.name}-${item.stage}`}>
+                  <p key={`${item.id}-${item.stage}`}>
                     {single
                       ? `${item.stage}の段階: ${item.text}`
                       : `「${item.name}」の${item.stage}の段階: ${item.text}`}
@@ -268,7 +282,7 @@ export function DeleteProblemsDialog({
                         段階
                       </th>
                       <th scope="col" className={TH}>
-                        名前
+                        種類
                       </th>
                       <th scope="col" className={`${TH} text-right`}>
                         数
@@ -308,7 +322,7 @@ export function DeleteProblemsDialog({
                         段階
                       </th>
                       <th scope="col" className={TH}>
-                        名前
+                        種類
                       </th>
                       <th scope="col" className={`${TH} text-right`}>
                         数
@@ -355,19 +369,23 @@ export function DeleteProblemsDialog({
                 ) : null}
                 <p id={folderId} className="text-[13px] text-ink-2">
                   {removable
-                    ? '実験と重みが入っているフォルダです。印を付けたときだけ、フォルダごと消えます。'
-                    : '次のフォルダは消さずに残ります。'}
+                    ? `実験と重みが入っているフォルダです。印を付けたときだけ、フォルダごと消えます。${
+                        projects.some((folder) => folder.reason !== null)
+                          ? '理由が出ているフォルダは、印を付けても残ります。'
+                          : ''
+                      }`
+                    : '次のフォルダは消しません。'}
                 </p>
                 <ul className="flex flex-col gap-1.5">
                   {projects.map((folder) => (
-                    <li key={`${folder.problem}-${folder.path}`} className="flex flex-col">
+                    <li key={`${folder.id}-${folder.path}`} className="flex flex-col">
                       <span title={folder.path} className="font-mono text-[13px] break-all">
                         {folder.shown}
                       </span>
                       {(!single || folder.part !== null) && (
                         <span className="text-[13px] text-ink-2">
                           {[
-                            !single ? `「${folder.problem}」` : null,
+                            !single ? `問題「${folder.problem}」` : null,
                             folder.part !== null ? `段「${folder.part}」` : null,
                           ]
                             .filter((item) => item !== null)
@@ -375,9 +393,7 @@ export function DeleteProblemsDialog({
                         </span>
                       )}
                       {folder.reason !== null && (
-                        <span className="text-[13px] text-label-warn-text">
-                          {removable ? `印を付けても残ります。${folder.reason}` : folder.reason}
-                        </span>
+                        <span className="text-[13px] text-label-warn-text">{folder.reason}</span>
                       )}
                     </li>
                   ))}

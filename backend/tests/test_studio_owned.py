@@ -621,8 +621,8 @@ def test_shown_path(monkeypatch: pytest.MonkeyPatch) -> None:
     ----------
     None
     """
-    monkeypatch.setenv("HOME", "/home/me")
-    assert shown_path("/home/me/ml-projects/傘") == "~/ml-projects/傘"
-    assert shown_path("/home/me") == "~"
-    assert shown_path("/home/mean/x") == "/home/mean/x"
+    monkeypatch.setenv("HOME", "/srv/me")
+    assert shown_path("/srv/me/ml-projects/傘") == "~/ml-projects/傘"
+    assert shown_path("/srv/me") == "~"
+    assert shown_path("/srv/mean/x") == "/srv/mean/x"
     assert shown_path("/data/x") == "/data/x"

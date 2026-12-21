@@ -64,7 +64,7 @@ const owned = (busy: string | null = null, reason: string | null = null) => ({
   ],
   projects: [
     {
-      path: '/home/me/ml-projects/umbrella',
+      path: '/srv/me/ml-projects/umbrella',
       shown: '~/ml-projects/umbrella',
       part: null,
       shared: false,
@@ -198,7 +198,8 @@ describe('1 つの問題を消す', () => {
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByText('手元のデータが入っているので残ります。')
     expect(within(dialog).queryByRole('checkbox')).toBeNull()
-    expect(dialog).toHaveTextContent('次のフォルダは消さずに残ります。')
+    expect(dialog).toHaveTextContent('次のフォルダは消しません。')
+    expect(dialog).not.toHaveTextContent('印を付けても残ります。')
   })
 
   it('途中の処理があれば、理由を出して消すボタンを押せなくする', async () => {
