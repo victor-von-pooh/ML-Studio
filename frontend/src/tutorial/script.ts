@@ -1343,7 +1343,8 @@ function dialogBusy(doc: Document, name: string): boolean {
  * region の中の状態の文 (role="status") が, 今から替わった後に text を含んだか (作った時点の文を覚えておく).
  * 段を替えても前の段の「入れました」「に保存しました」が残るので, 文があるだけでは済みとみなさない. 押すと
  * 文はすぐに空に戻るので, 同じ文がもう一度出たときも, 空になったのを見ていれば替わったとみなす. 応答が速いと
- * 空になったのを見逃すので, busy (押したボタンが「読んでいます…」などに替わった) を見たときも替わったとみなす
+ * 空になったのを見逃すので, busy (押したボタンが「読んでいます…」などに替わった) を見たときも替わったとみなす.
+ * busy の間は前の文が残っていることがあるので, 済みとはみなさない (読み終わる前に次へ進まないため)
  */
 export function statusChanged(
   region: () => ParentNode | null,
@@ -1358,8 +1359,9 @@ export function statusChanged(
   let changed = false
   return () => {
     const now = read()
-    if (now !== before || busy?.() === true) changed = true
-    return changed && now.includes(text)
+    const working = busy?.() === true
+    if (now !== before || working) changed = true
+    return changed && !working && now.includes(text)
   }
 }
 

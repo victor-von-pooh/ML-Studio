@@ -590,7 +590,8 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${name}」の推論パッケージだけ)`,
     exact: true,
   })
-  await expect(showAll).not.toBeChecked()
+  // 推論パッケージの一覧は, 保存場所に溜まった問題と推論パッケージの数で読み込みに数秒かかる
+  await expect(showAll).not.toBeChecked(STAGE_SHOWN)
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('listitem')).toHaveCount(1)
   await checkScreen(page, words, '表の通し: 推論の推論パッケージの一覧', [name, bundleName])
@@ -600,7 +601,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(bundleLink).toBeVisible()
   await select.selectOption(opened)
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
-  await expect(showAll).not.toBeChecked()
+  await expect(showAll).not.toBeChecked(STAGE_SHOWN)
   await expect(bundleLink).toBeVisible()
 
   // 推論パッケージの一覧にいるときは, バーのボタンが結果の画面 (結論の画面) を開く.
@@ -733,7 +734,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await goStage(page, '推論', /\/infer(\?.*)?$/)
   await select.selectOption(opened)
   await expect(page).toHaveURL(/\/infer(\?.*)?$/)
-  await expect(showAll).not.toBeChecked()
+  await expect(showAll).not.toBeChecked(STAGE_SHOWN)
   await expect(bundleLink).toBeVisible()
   await expect(bundles.getByRole('listitem')).toHaveCount(1)
 

@@ -1260,7 +1260,7 @@ describe('6 章の台本', () => {
 })
 
 describe('押した後に済んだかを見る所', () => {
-  it('押す前と同じ文が出ても, ボタンが処理中の名前に替わったのを見ていれば済みとみなす', () => {
+  it('押す前と同じ文が出ても, ボタンが処理中の名前に替わって戻ったのを見ていれば済みとみなす', () => {
     document.body.innerHTML =
       '<section id="r"><p role="status">入れました</p></section><button id="b">入力と出力を作る</button>'
     let busy = false
@@ -1271,7 +1271,11 @@ describe('押した後に済んだかを見る所', () => {
     )
     // 押す前の文が残っているだけでは済みとみなさない
     expect(done()).toBe(false)
+    // 処理中の間は, 前の段の文が残っていても済みとみなさない
     busy = true
+    expect(done()).toBe(false)
+    // 処理が終わり, 文が出ていれば済み
+    busy = false
     expect(done()).toBe(true)
     // busy を渡さなければ, 同じ文のままでは済みとみなさない
     const plain = statusChanged(() => document.getElementById('r'), '入れました')
