@@ -975,6 +975,8 @@ function onPath(doc: Document, re: RegExp): boolean {
 const DATA_SOURCE = /^\/data\/sources\/[^/]+/
 /** モデルの作成・選定の段階 */
 const MODEL_STAGE = /^\/model(\/|$)/
+/** 学習・評価の段階 */
+const TRAIN_STAGE = /^\/train(\/|$)/
 /** 学習・評価の段階の学習を起動する画面 */
 const LAUNCH = /^\/train\/projects\/[^/]+\/launch/
 /** 学習・評価の段階の学習のプロジェクトの画面 (実験の一覧) */
@@ -1235,6 +1237,22 @@ async function goModel(ctx: GuideContext): Promise<void> {
       `「${TO_MODEL}」が画面に出ませんでした。`,
     )
     await ctx.press(entry)
+    // 次の段階のボタンの行き先は ML-Studio が進みを読み直すたびに替わる. 見つけてから押すまでに行き先が
+    // 学習・評価の段階になって (前にモデルを保存した問題) そちらへ移ったときは, 段階の並びから移り直す
+    const landed = await waitFor(
+      () => (onPath(doc, MODEL_STAGE) ? 'model' : onPath(doc, TRAIN_STAGE) ? 'train' : null),
+      signal,
+      'モデルの作成・選定の段階',
+      30_000,
+    )
+    if (landed === 'train') {
+      const nav = doc.querySelector('nav[aria-label="段階"]')
+      const link = nav === null ? null : findByRole(nav, 'link', /^モデルの作成・選定/)
+      if (link === null)
+        throw new GuideMismatch('段階の並びの「モデルの作成・選定」が画面に出ませんでした。')
+      await ctx.press(link)
+      await waitFor(() => onPath(doc, MODEL_STAGE), signal, 'モデルの作成・選定の段階', 30_000)
+    }
   }
   // 段階の並びから移ったときはダイアログが自動では開かないので, 開くボタンを押す
   const opened = await waitFor(

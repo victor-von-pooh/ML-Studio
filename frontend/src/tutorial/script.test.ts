@@ -684,6 +684,31 @@ describe('4 章の台本', () => {
     expect(modelEntry(document)).toBeNull()
   })
 
+  it('「モデルの作成・選定の段階へ」の行き先が押すまでに学習・評価に替わっても, 段階の並びからモデルの作成・選定へ移り直す', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `<nav aria-label="段階"><a id="model" href="/model">モデルの作成・選定 済み</a></nav>
+      <section aria-label="学習のプロジェクトへ書き出す"><p role="status">学習のプロジェクトへ書き出しました</p></section>
+      <button id="next">モデルの作成・選定の段階へ</button>`
+    // 押したときには行き先が学習・評価の段階に替わっている
+    document.getElementById('next')!.addEventListener('click', () => {
+      window.history.replaceState(null, '', '/train/projects/x?project=p1')
+    })
+    document.getElementById('model')!.addEventListener('click', (event) => {
+      event.preventDefault()
+      window.history.replaceState(null, '', '/model?project=p1')
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<dialog open aria-label="データセットと学習のプロジェクト"></dialog>',
+      )
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「モデルの作成・選定の段階へ」を押します').run(ctx)
+    expect(pressed).toEqual(['モデルの作成・選定の段階へ', 'モデルの作成・選定 済み'])
+    expect(window.location.pathname).toBe('/model')
+  })
+
   it('前に学習をした問題で「学習・評価の段階へ」が出なければ, 保存した後に段階の並びの「学習・評価」へ移る', () => {
     const nav = '<nav aria-label="段階"><a href="/train">学習・評価 済み</a></nav>'
     const dialog = (
