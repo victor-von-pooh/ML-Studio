@@ -65,6 +65,14 @@ async function addSamples(page: Page) {
   await others.getByRole('button', { name: '見本のデータを入れる' }).click()
 }
 
+/**
+ * 見本を入れた結果の文 (role=status). 同じ画面の別の欄も読み込みの間は「読み込み中」の status を出すので,
+ * 見本の文に絞る (絞らないと, 読み込みが残っている間は 2 つに当たって止まる)
+ */
+function samplesStatus(page: Page) {
+  return page.getByRole('status').filter({ hasText: /^見本/ })
+}
+
 // ML-Studio を開き, 問題の設定の段階で問題を作り, 問題の欄で選んで開く
 test('問題を作り, 問題の欄で選んで開く', async ({ page }, testInfo) => {
   // 画面の例外と console のエラー (React を 2 つ読んだときなど) を集める
@@ -213,7 +221,7 @@ test('選んだ問題を引き継いでデータの分析の段階を開く', as
   await addSamples(page)
   expect((await samples).status()).toBe(200)
   const first = testInfo.retry === 0 && testInfo.repeatEachIndex === 0
-  await expect(page.getByRole('status')).toHaveText(
+  await expect(samplesStatus(page)).toHaveText(
     first ? /^見本を 5 件登録しました/ : /^(見本を \d+ 件登録しました|見本は登録済みです)/,
     { timeout: 30_000 },
   )
@@ -1298,12 +1306,9 @@ test('データの分析の調整する欄を開いてもページ全体がス�
     .getByRole('link', { name: 'データの分析' })
     .click()
   await addSamples(page)
-  await expect(page.getByRole('status')).toHaveText(
-    /^(見本を \d+ 件登録しました|見本は登録済みです)/,
-    {
-      timeout: 30_000,
-    },
-  )
+  await expect(samplesStatus(page)).toHaveText(/^(見本を \d+ 件登録しました|見本は登録済みです)/, {
+    timeout: 30_000,
+  })
   await page.getByLabel(/^全てのデータを出す/).check()
   await page.getByRole('link', { name: '顧客の解約 (表)', exact: true }).click()
   // 前処理の手順 (足す手順の欄) は「調整する」の欄にたたんであるので, 開く. 移る前のデータの一覧には

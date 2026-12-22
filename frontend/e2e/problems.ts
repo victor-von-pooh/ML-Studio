@@ -114,50 +114,30 @@ export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** 学習・評価の段階の判定が赤のときの見出し (判定のカードと推論の段階の一覧の行で同じ文) */
-export const RED_VERDICT = '比べる相手を明らかに下回りました'
-
-/** 今のやり方と比べなかった実験の赤の見出し (常に同じ値を返すモデルとだけ比べたとき) */
-export const UNTESTED_RED_VERDICT = '常に同じ値を返すモデルを明らかに下回りました'
-
-/** 損の差で判定し, 今のやり方と比べなかった実験の赤の見出し (いつも同じ行動をとる場合とだけ比べたとき) */
-export const DECISION_UNTESTED_RED_VERDICT = 'いつも同じ行動をとる場合を明らかに下回りました'
-
-/** 損の差や別のデータで数えた値で判定した実験の赤の見出し (偶然で起きる見込みを求めないとき) */
-export const REPORTED_RED_VERDICT = '比べる相手を下回りました'
-
-/** 赤の見出しのどれか (比べた相手の有無と判定の仕方に頼らずに赤を見る) */
-export const RED_VERDICT_NAME = new RegExp(
-  `^(${[RED_VERDICT, UNTESTED_RED_VERDICT, DECISION_UNTESTED_RED_VERDICT, REPORTED_RED_VERDICT].map(escapeRegExp).join('|')})$`,
-)
+/**
+ * 学習・評価の段階の判定が赤のときの見出し (判定のカードと推論の段階の一覧の行で同じ文). ML-Quest の
+ * verdict.py の見出しは, 比べた相手の名前を前に置き (「既製の特徴の上に頭だけ学習したモデルを明らかに
+ * 下回りました」「比べる相手を下回りました」など), 終わり方で色が決まる. 相手の名前は問題と作り方で
+ * 変わるので, 名前を決め打ちせずに終わり方で選ぶ
+ */
+export const RED_VERDICT_NAME = /^.+を(明らかに)?下回りました$/
 
 /** 判定が灰 (判定に使う数が無い) のときの見出し */
 export const UNKNOWN_VERDICT = '判定できません'
 
+/** 判定のカードの見出しのどれか (赤, 黄, 緑, 灰. 赤と同じく終わり方で選ぶ) */
+export const VERDICT_TITLE =
+  /^(.+(を(明らかに)?下回りました|と差があるとは言えません|を上回りました)|判定できません)$/
+
 /**
- * 判定のカードの見出し. ML-Quest の次の 3 つの表と同じ文.
- * - TITLES: 赤, 黄, 緑, 灰
- * - UNTESTED_TITLES: 今のやり方と比べなかった実験の赤, 黄, 緑
- * - DECISION_UNTESTED_TITLES: 損の差で判定し, 今のやり方と比べなかった実験の赤, 黄, 緑
+ * 既製の特徴の上に頭だけ学習したモデル (微調整する分類の判定の比べる相手) の呼び方. ML-Quest の
+ * verdict.py の KIND_NAMES の head の写しで, backend/tests/test_names_allow.py が同じことを確かめる
  */
-export const VERDICT_TITLES = [
-  RED_VERDICT,
-  '比べる相手と差があるとは言えません',
-  '比べる相手を上回りました',
-  UNKNOWN_VERDICT,
-  UNTESTED_RED_VERDICT,
-  '常に同じ値を返すモデルと差があるとは言えません',
-  '常に同じ値を返すモデルを上回りました',
-  DECISION_UNTESTED_RED_VERDICT,
-  'いつも同じ行動をとる場合と差があるとは言えません',
-  'いつも同じ行動をとる場合を上回りました',
-]
+export const HEAD_RIVAL = '既製の特徴の上に頭だけ学習したモデル'
 
 /** 判定のカードの region を, 見出しのどれかの名前で選ぶ */
 export function verdictCard(scope: Page | Locator): Locator {
-  return scope.getByRole('region', {
-    name: new RegExp(`^(${VERDICT_TITLES.map(escapeRegExp).join('|')})$`),
-  })
+  return scope.getByRole('region', { name: VERDICT_TITLE })
 }
 
 /**
