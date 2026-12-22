@@ -20,6 +20,13 @@ export class GuideMismatch extends Error {
   }
 }
 
+/**
+ * 画面の案内の待ちを 0 にする目印. e2e が起動のときに window に true で置く (`page.addInitScript`). 置いた
+ * ときは, 値を入れる間と光らせてから押すまでの間を 0 にする (useGuide.ts). 画面の動き (光らせる所, 入れる値,
+ * 押すボタン) は変えない. e2e が 1 字ずつ入れるのを待つ時間を縮めるため
+ */
+export const INSTANT_GUIDE = '__mlStudioInstantGuide'
+
 /** 止める合図が来ていれば GuideAborted を投げる */
 export function checkAbort(signal: AbortSignal): void {
   if (signal.aborted) throw new GuideAborted()

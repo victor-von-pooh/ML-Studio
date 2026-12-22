@@ -2,6 +2,13 @@ import { SECOND_PART_NAME, UMBRELLA_ANSWERS, UMBRELLA_NAME, umbrellaAnswer } fro
 import { CHAPTERS } from './chapters'
 import { GuideMismatch } from './driver'
 import {
+  APPENDIX_GUIDE,
+  CHAPTER0_GUIDE,
+  CHAPTER1_GUIDE,
+  CHAPTER2_GUIDE,
+  CHAPTER7_GUIDE,
+} from './reading'
+import {
   CHAPTER3_GUIDE,
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
@@ -56,24 +63,35 @@ describe('画面の案内の台本', () => {
     document.body.innerHTML = ''
   })
 
-  it('3 章から 6 章に台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
+  it('0 章から 7 章と付録の全てに台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
+    expect(guideFor(0)).toBe(CHAPTER0_GUIDE)
+    expect(guideFor(1)).toBe(CHAPTER1_GUIDE)
+    expect(guideFor(2)).toBe(CHAPTER2_GUIDE)
     expect(guideFor(3)).toBe(CHAPTER3_GUIDE)
     expect(guideFor(4)).toBe(CHAPTER4_GUIDE)
     expect(guideFor(5)).toBe(CHAPTER5_GUIDE)
-    expect(guideFor(2)).toBeNull()
     expect(guideFor(6)).toBe(CHAPTER6_GUIDE)
-    expect(guideFor(7)).toBeNull()
-    expect(guideFor(null)).toBeNull()
+    expect(guideFor(7)).toBe(CHAPTER7_GUIDE)
+    expect(guideFor(null)).toBe(APPENDIX_GUIDE)
+    expect(guideFor(8)).toBeNull()
     for (const [number, guide] of [
+      [0, CHAPTER0_GUIDE],
+      [1, CHAPTER1_GUIDE],
+      [2, CHAPTER2_GUIDE],
       [3, CHAPTER3_GUIDE],
       [4, CHAPTER4_GUIDE],
       [5, CHAPTER5_GUIDE],
       [6, CHAPTER6_GUIDE],
+      [7, CHAPTER7_GUIDE],
+      [null, APPENDIX_GUIDE],
     ] as const) {
       const chapter = CHAPTERS.find((item) => item.number === number)!
       for (const step of guide) {
         expect(step.text).toMatch(/。$/)
         expect(step.text).not.toMatch(/[^ -~], |[^ -~]\. /)
+        // 「。」の後に括弧を続けない
+        expect(step.text).not.toMatch(/。[ (（]/)
+        if (step.panelStep === null) continue
         expect(step.panelStep).toBeGreaterThanOrEqual(0)
         expect(step.panelStep).toBeLessThan(chapter.steps.length)
       }

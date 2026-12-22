@@ -28,6 +28,13 @@ import {
   sleep,
   waitFor,
 } from './driver.ts'
+import {
+  APPENDIX_GUIDE,
+  CHAPTER0_GUIDE,
+  CHAPTER1_GUIDE,
+  CHAPTER2_GUIDE,
+  CHAPTER7_GUIDE,
+} from './reading.ts'
 
 /**
  * 画面の案内の台本 (docs/DESIGN.md の 12 の節の「画面の案内」). 1 回の「次へ」で 1 つの手順を進める.
@@ -77,8 +84,8 @@ export interface GuideMemo {
 export interface GuideStep {
   /** 吹き出しに出す, この手順でアプリがすること (画面の文) */
   text: string
-  /** チュートリアルの欄の手順の並びで, この手順に当たる行の位置 (0 から) */
-  panelStep: number
+  /** チュートリアルの欄の手順の並びで, この手順に当たる行の位置 (0 から. 当たる行が無ければ null) */
+  panelStep: number | null
   /** 「次へ」を待つ間に光らせる所 (無ければ null) */
   target: (doc: Document) => Element | null
   /** 「次へ」を押したときにアプリがすること */
@@ -88,6 +95,11 @@ export interface GuideStep {
    * 文と「案内を閉じる」だけを出す
    */
   handOff?: boolean
+  /**
+   * 光らせる所が無いときに, 吹き出しを画面の中ほどに出すか (読むだけの章. 指定しなければ画面の下の中ほど.
+   * 画面を操作する章では, 吹き出しが段階の画面の真ん中を覆わないようにするため)
+   */
+  centered?: boolean
 }
 
 /** 問題の設定の, 問題の名前の欄 */
@@ -2662,13 +2674,17 @@ function stageLink(doc: Document): HTMLElement | null {
 
 /** 章の番号ごとの台本 (台本の無い章は欄の手順だけで進める) */
 const GUIDES: Readonly<Record<number, readonly GuideStep[]>> = {
+  0: CHAPTER0_GUIDE,
+  1: CHAPTER1_GUIDE,
+  2: CHAPTER2_GUIDE,
   3: CHAPTER3_GUIDE,
   4: CHAPTER4_GUIDE,
   5: CHAPTER5_GUIDE,
   6: CHAPTER6_GUIDE,
+  7: CHAPTER7_GUIDE,
 }
 
-/** 章の番号の台本 (無ければ null) */
+/** 章の番号の台本 (null は付録. 無ければ null) */
 export function guideFor(chapterNumber: number | null): readonly GuideStep[] | null {
-  return chapterNumber === null ? null : (GUIDES[chapterNumber] ?? null)
+  return chapterNumber === null ? APPENDIX_GUIDE : (GUIDES[chapterNumber] ?? null)
 }

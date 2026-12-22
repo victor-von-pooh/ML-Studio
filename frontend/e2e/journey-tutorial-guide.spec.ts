@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
+import { instantGuide } from './guide.ts'
 import { openLaunchDetails, openStudio, placeTrainingPython, register } from './problems.ts'
 import { writeWeather } from './weather.ts'
 import { TRIAL_MISS_COST, umbrellaAnswer } from '../src/tutorial/answers.ts'
@@ -19,7 +20,7 @@ import {
 // 結果の画面から始まるので, 同じ通しの続きで「次へ」と使う人が決める所だけで, 損の比を動かして戻し, 傘の決め方を
 // 5 mm にして 2 段目を作り直し, 2 つの結果を比べの画面に並べる. 学習を含むので journey の project で
 // 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする
-// (使う人として, 学習を開始する前に欄を書き替える)
+// (使う人として, 学習を開始する前に欄を書き替える). 案内の待ち (1 字 45ms と光らせてから 0.45 秒) は 0 にする
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 90_000 }
@@ -111,6 +112,7 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
 }) => {
   test.setTimeout(2_700_000)
   const file = writeWeather()
+  await instantGuide(page)
   await openStudio(page)
   const made = await runChapter3(page, file)
 

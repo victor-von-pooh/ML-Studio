@@ -1,4 +1,12 @@
-import { GUIDE_OFF, guideReducer, type GuideState } from './useGuide'
+import { INSTANT_GUIDE } from './driver'
+import {
+  CHAR_DELAY,
+  GUIDE_OFF,
+  POINT_DELAY,
+  guideDelays,
+  guideReducer,
+  type GuideState,
+} from './useGuide'
 
 describe('画面の案内の進め方', () => {
   const started = guideReducer(GUIDE_OFF, { type: 'start' })
@@ -67,5 +75,22 @@ describe('画面の案内の進め方', () => {
     })
     // 手順をしていないときの待ちは受けない
     expect(guideReducer(started, { type: 'ask', text: '文' })).toBe(started)
+  })
+})
+
+describe('画面の案内の待ち', () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
+  })
+
+  it('既定は 1 字 45ms と光らせてから 0.45 秒で, e2e が目印を置いたときだけ 0 にする', () => {
+    expect(guideDelays()).toEqual({ char: CHAR_DELAY, point: POINT_DELAY })
+    expect(CHAR_DELAY).toBe(45)
+    expect(POINT_DELAY).toBe(450)
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    expect(guideDelays()).toEqual({ char: 0, point: 0 })
+    // true 以外の値では縮めない
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = 'yes'
+    expect(guideDelays()).toEqual({ char: CHAR_DELAY, point: POINT_DELAY })
   })
 })
