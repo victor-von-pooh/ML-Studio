@@ -1,12 +1,18 @@
-import { UMBRELLA_ANSWERS, umbrellaAnswer } from './answers'
+import { SECOND_PART_NAME, UMBRELLA_ANSWERS, UMBRELLA_NAME, umbrellaAnswer } from './answers'
 import { CHAPTERS } from './chapters'
 import { GuideMismatch } from './driver'
 import {
   CHAPTER3_GUIDE,
+  CHAPTER4_GUIDE,
   answerQuestion,
   currentSection,
   guideFor,
   openedProblem,
+  openedProject,
+  launchLink,
+  modelEntry,
+  trainEntry,
+  verdictCard,
   type GuideContext,
 } from './script'
 
@@ -33,21 +39,33 @@ describe('画面の案内の台本', () => {
     document.body.innerHTML = ''
   })
 
-  it('3 章にだけ台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
+  it('3 章と 4 章に台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
     expect(guideFor(3)).toBe(CHAPTER3_GUIDE)
+    expect(guideFor(4)).toBe(CHAPTER4_GUIDE)
     expect(guideFor(2)).toBeNull()
+    expect(guideFor(5)).toBeNull()
     expect(guideFor(null)).toBeNull()
-    const chapter = CHAPTERS.find((item) => item.number === 3)!
-    for (const step of CHAPTER3_GUIDE) {
-      expect(step.text).toMatch(/。$/)
-      expect(step.text).not.toMatch(/[^ -~], |[^ -~]\. /)
-      expect(step.panelStep).toBeGreaterThanOrEqual(0)
-      expect(step.panelStep).toBeLessThan(chapter.steps.length)
+    for (const [number, guide] of [
+      [3, CHAPTER3_GUIDE],
+      [4, CHAPTER4_GUIDE],
+    ] as const) {
+      const chapter = CHAPTERS.find((item) => item.number === number)!
+      for (const step of guide) {
+        expect(step.text).toMatch(/。$/)
+        expect(step.text).not.toMatch(/[^ -~], |[^ -~]\. /)
+        expect(step.panelStep).toBeGreaterThanOrEqual(0)
+        expect(step.panelStep).toBeLessThan(chapter.steps.length)
+      }
+      // 最後の手順だけが使う人に任せる手順
+      expect(guide.map((step) => step.handOff === true)).toEqual(
+        guide.map((_, index) => index === guide.length - 1),
+      )
     }
-    // 2 つの段の書き出しまで台本があり, 最後の手順だけが使う人に任せる手順
-    expect(CHAPTER3_GUIDE.map((step) => step.handOff === true)).toEqual(
-      CHAPTER3_GUIDE.map((_, index) => index === CHAPTER3_GUIDE.length - 1),
-    )
+    // 4 章は 2 つの段で同じ手順 (データの画面を開く, 書き出す, …, 判定を読む) を繰り返す
+    expect(CHAPTER4_GUIDE).toHaveLength(19)
+    expect(
+      CHAPTER4_GUIDE.filter((step) => step.text.startsWith('判定のカードを読みます')),
+    ).toHaveLength(2)
   })
 
   it('付録の答えは問いごとに 1 つ', () => {
@@ -222,6 +240,42 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('書き出す場所に前のファイルがあって書き出せなければ, 使う人が「上書きする」にチェックを入れるのを待って書き出し直す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <label><input type="checkbox" />既にあるファイル (problem.yaml) を上書きする</label>
+        <p id="note"></p>
+        <button>書き出して次の段階へ</button>
+      </dialog>`
+    const box = document.querySelector<HTMLInputElement>('input')!
+    document.querySelector('button')!.addEventListener('click', () => {
+      if (box.checked) window.history.replaceState(null, '', '/data/sources')
+      else
+        document.getElementById('note')!.textContent =
+          '同じ名前のファイルがあるので書き出せませんでした。'
+    })
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (target, text, done) => {
+      asked.push(text)
+      expect(target(document)).toBe(box)
+      expect(done()).toBe(false)
+      box.checked = true
+      expect(done()).toBe(true)
+    }
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.startsWith('「書き出して次の段階へ」'),
+    )!
+    await exportStep.run(ctx)
+    expect(asked).toEqual([expect.stringContaining('「上書きする」にチェックを入れてください。')])
+    expect(pressed).toEqual(['書き出して次の段階へ', '書き出して次の段階へ'])
+    expect(window.location.pathname).toBe('/data/sources')
+    window.history.replaceState(null, '', '/')
+  })
+
   it('案内が作っていない問題の書き出すダイアログは書き出さずに理由を出して止まる', async () => {
     window.history.replaceState(null, '', '/problem/problems/mine')
     document.body.innerHTML = `
@@ -283,5 +337,325 @@ describe('画面の案内の台本', () => {
     expect(pressed).toEqual(['5 解き方', 'データを入れる'])
     expect(seen).toEqual([false, true])
     window.history.replaceState(null, '', '/')
+  })
+
+  it('読み方を決めるダイアログを使う人が閉じていたら, ファイルを選ぶ所からやり直す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `<nav aria-label="問いの節"><button>5 解き方</button></nav>
+      <h2>5. 解き方</h2>
+      <div><p id="n-data.source">次に答える問い</p><input id="q-data.source" /><button>データを入れる</button></div>`
+    const open = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'データを入れる',
+    )!
+    open.addEventListener('click', () =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<dialog open aria-label="手元のデータを選ぶ"><input aria-label="パス" /></dialog>',
+      ),
+    )
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (_target, text) => {
+      asked.push(text)
+      // 使う人がファイルを選び, 読み方を決めるダイアログが開いた. 読み方は入れず, 閉じずに読む所で止める
+      document.querySelector('dialog')!.remove()
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<dialog open aria-label="読み方を決める: data.csv"><button>作る列を足す</button></dialog>',
+      )
+      throw new GuideMismatch('ここまで')
+    }
+    const shapeStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.startsWith('「読み方を決める」で、列'),
+    )!
+    await expect(shapeStep.run(ctx)).rejects.toThrow('ここまで')
+    expect(pressed).toEqual(['データを入れる'])
+    expect(asked[0]).toContain('2 章でダウンロードした 10 年分の CSV を選んでください。')
+    window.history.replaceState(null, '', '/')
+  })
+})
+
+describe('4 章の台本', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    window.history.replaceState(null, '', '/')
+  })
+
+  /** 上部のバーの問題の欄と段の欄 (問題 id で name の問題を選び, 段は parts) */
+  const bar = (id: string, name: string, parts = ['天気', SECOND_PART_NAME]) =>
+    `<select aria-label="問題"><option value="-">-</option><option value="${id}" selected>${name}</option></select>
+      <select aria-label="段">${parts.map((part) => `<option value="${part}">${part}</option>`).join('')}</select>`
+
+  /** 4 章の, 文が text で始まる手順 */
+  const step = (text: string) => CHAPTER4_GUIDE.find((item) => item.text.startsWith(text))!
+
+  it('開いている問題を URL の project から読む', () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p%201&part=a')
+    expect(openedProject(document)).toBe('p 1')
+    window.history.replaceState(null, '', '/')
+    expect(openedProject(document)).toBeNull()
+  })
+
+  it('始めたときに開いていた問題で進め, 問題が無いときと別の問題へ移ったときは止まる', async () => {
+    document.body.innerHTML = `${bar('p1', UMBRELLA_NAME)}<section aria-label="次にすること">
+      <a href="/data/sources/s1">学習のプロジェクトへ書き出す</a></section>`
+    document
+      .querySelector('a')!
+      .setAttribute('aria-label', '1 段目「天気」で、学習のプロジェクトへ書き出す')
+    const first = CHAPTER4_GUIDE[0]!
+    const ctx = fakeContext([])
+    await expect(first.run(ctx)).rejects.toThrow('問題が開いていません。')
+    expect(ctx.memo.problem).toBeNull()
+
+    // 開いている問題を覚え, バーの 1 段目のボタンでデータの画面を開く
+    window.history.replaceState(null, '', '/data?project=p1')
+    const pressed: string[] = []
+    const opened = fakeContext(pressed)
+    document.querySelector('a')!.addEventListener('click', (event) => {
+      event.preventDefault()
+      window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>',
+      )
+    })
+    await first.run(opened)
+    expect(opened.memo.problem).toBe('p1')
+    expect(pressed).toEqual(['学習のプロジェクトへ書き出す'])
+
+    // 別の問題へ移っていたら, 何も押さずに止まる
+    window.history.replaceState(null, '', '/data/sources/s9?project=mine')
+    const moved: string[] = []
+    const other = fakeContext(moved)
+    other.memo.problem = 'p1'
+    await expect(step('「保存と書き出し」の欄で、1 段目').run(other)).rejects.toThrow(
+      '案内を始めた問題が開いていません。',
+    )
+    expect(moved).toEqual([])
+  })
+
+  it('傘の課題でない問題では, 何も押さずに理由を出して止まる', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=mine')
+    const link = `<section aria-label="次にすること"><a href="/data/sources/s1" aria-label="1 段目「天気」で、学習のプロジェクトへ書き出す">学習のプロジェクトへ書き出す</a></section>`
+    // 名前が違う問題
+    document.body.innerHTML = bar('mine', '来店数の予測') + link
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    await expect(CHAPTER4_GUIDE[0]!.run(ctx)).rejects.toThrow(
+      '4 章の案内は、3 章で作った傘の課題の問題で使えます。',
+    )
+    // 名前は傘でも, 段が傘の課題の 2 つでない問題
+    document.body.innerHTML = bar('mine', UMBRELLA_NAME, ['天気', '別の段']) + link
+    await expect(CHAPTER4_GUIDE[0]!.run(ctx)).rejects.toThrow(
+      '4 章の案内は、3 章で作った傘の課題の問題で使えます。',
+    )
+    expect(pressed).toEqual([])
+    expect(ctx.memo.problem).toBeNull()
+  })
+
+  it('既にその段のデータの画面なら, バーを押さずに書き出す欄が出るのを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `${bar('p1', `${UMBRELLA_NAME} (2)`)}
+      <section aria-label="次にすること"><p>この画面です</p></section>`
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    const done = CHAPTER4_GUIDE[0]!.run(ctx)
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>',
+    )
+    await done
+    expect(pressed).toEqual([])
+    expect(ctx.memo.problem).toBe('p1')
+  })
+
+  it('下書きが問題と食い違っていなければ書き出し, 書き出したことを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+      <section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button><p role="status"></p></section>`
+    document.querySelector('button')!.addEventListener('click', () => {
+      document.querySelector('[role="status"]')!.textContent = '学習のプロジェクトへ書き出しました'
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual(['学習のプロジェクトへ書き出す'])
+    // 書き出した後にもう一度動かしても, 押し直さない
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toHaveLength(1)
+  })
+
+  it('前に書き出したデータセットがあれば, 使う人が上書きを押すのを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+      <section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button><p role="status"></p></section>`
+    document
+      .querySelector('button')!
+      .addEventListener('click', () =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="学習のプロジェクトへ書き出す"><button>上書きして書き出す</button><button>やめる</button></dialog>',
+        ),
+      )
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (target, text, done) => {
+      asked.push(text)
+      expect(target(document)?.textContent).toBe('上書きして書き出す')
+      expect(done()).toBe(false)
+      // 使う人が上書きを押した
+      document.querySelector('dialog')!.remove()
+      document.querySelector('[role="status"]')!.textContent = '学習のプロジェクトへ書き出しました'
+      expect(done()).toBe(true)
+    }
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual(['学習のプロジェクトへ書き出す'])
+    expect(asked).toEqual([expect.stringContaining('「上書きして書き出す」を押してください。')])
+  })
+
+  it('学習を開始して終わるのを待ち, 失敗したら理由を出して止まる', async () => {
+    const run = step('「学習を開始」を押します').run
+    for (const [state, fails] of [
+      ['完了', false],
+      ['失敗', true],
+    ] as const) {
+      window.history.replaceState(null, '', '/train/projects/x/launch?project=p1')
+      document.body.innerHTML = '<div id="stage"><main><button>学習を開始</button></main></div>'
+      document.querySelector('button')!.addEventListener('click', () => {
+        window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
+        document.querySelector('main')!.innerHTML =
+          '<section aria-label="ジョブ"><span role="img" aria-label="状態: 実行中"></span><button>区切りで止める</button></section>'
+      })
+      const pressed: string[] = []
+      const asked: string[] = []
+      const ctx = fakeContext(pressed)
+      ctx.memo.problem = 'p1'
+      ctx.waitUser = async (target, text, done) => {
+        asked.push(text)
+        // 待つ間はジョブの欄の枠を光らせ (吹き出しが止めるボタンと進み具合を覆わないように), 学習が
+        // 終わるまでは済まない
+        expect(target(document)?.getAttribute('aria-label')).toBe('ジョブ')
+        expect(done()).toBe(false)
+        document.querySelector('[role="img"]')!.setAttribute('aria-label', `状態: ${state}`)
+        expect(done()).toBe(true)
+      }
+      if (fails) await expect(run(ctx)).rejects.toThrow('学習が最後まで進みませんでした。')
+      else await run(ctx)
+      expect(pressed).toEqual(['学習を開始'])
+      expect(asked).toEqual([expect.stringContaining('学習が終わるのを待っています。')])
+    }
+  })
+
+  it('前に保存したモデルの定義があれば, 使う人が「この場所に保存」を押すのを待つ', async () => {
+    const save = step('「この場所に保存」を押して')
+    for (const [note, waits] of [
+      ['既にファイルがあります。保存すると上書きします。', true],
+      ['今保存したファイルがあります。もう一度保存すると上書きします。', false],
+      ['', false],
+    ] as const) {
+      window.history.replaceState(null, '', '/model?project=p1')
+      document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+        <section aria-label="学習のプロジェクトに保存"><p>${note}</p><button>この場所に保存</button><p role="status"></p></section></dialog>`
+      document.querySelector('dialog button')!.addEventListener('click', () => {
+        document.querySelector('[role="status"]')!.textContent = 'models/a.py に保存しました'
+      })
+      const pressed: string[] = []
+      const asked: string[] = []
+      const ctx = fakeContext(pressed)
+      ctx.memo.problem = 'p1'
+      ctx.waitUser = async (target, text, done) => {
+        asked.push(text)
+        const button = target(document) as HTMLButtonElement | null
+        expect(button?.textContent).toBe('この場所に保存')
+        expect(done()).toBe(false)
+        button!.click()
+        expect(done()).toBe(true)
+      }
+      await save.run(ctx)
+      expect(pressed).toEqual(waits ? [] : ['この場所に保存'])
+      expect(asked).toEqual(
+        waits ? [expect.stringContaining('前に保存したモデルの定義があります。')] : [],
+      )
+    }
+  })
+
+  it('判定のカードは実験の画面で見出し (h2) を名前にした一番上の枠とする', () => {
+    document.body.innerHTML = `<div id="stage"><main>
+      <section aria-labelledby="h1x"><h3 id="h1x">名前</h3></section>
+      <section aria-labelledby="v"><h2 id="v">比べる相手を上回りました</h2></section>
+      <section aria-labelledby="t"><h2 id="t">次に試すこと</h2></section></main></div>`
+    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+    expect(verdictCard(document)?.getAttribute('aria-labelledby')).toBe('v')
+    window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
+    expect(verdictCard(document)).toBeNull()
+  })
+
+  it('前に登録した学習のプロジェクトでは, プロジェクトの画面の「学習を起動」を押す', () => {
+    document.body.innerHTML = '<a href="/train/projects/x/launch">学習を起動</a>'
+    window.history.replaceState(null, '', '/train/projects/x?project=p1')
+    expect(launchLink(document)?.textContent).toBe('学習を起動')
+    window.history.replaceState(null, '', '/train/projects/x/launch?project=p1')
+    expect(launchLink(document)).toBeNull()
+  })
+
+  it('モデルを前に保存した問題では, 段階の並びの「モデルの作成・選定」へ移る', () => {
+    const nav = '<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>'
+    const written =
+      '<section aria-label="学習のプロジェクトへ書き出す"><p role="status">学習のプロジェクトへ書き出しました: outputs/dataset</p></section>'
+    // 書き出した後のボタンが「学習・評価の段階へ」のとき
+    document.body.innerHTML = `${nav}${written}<button>学習・評価の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定 済み')
+    // 次にすることのバーが別の段階を勧め, 次の段階へのボタンがどちらも無いとき
+    document.body.innerHTML = `${nav}${written}<button>推論の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定 済み')
+    // 「モデルの作成・選定の段階へ」があれば, それを押す
+    document.body.innerHTML = `${nav}${written}<button>モデルの作成・選定の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定の段階へ')
+    // 書き出す前は押す物が無い
+    document.body.innerHTML = `${nav}<section aria-label="学習のプロジェクトへ書き出す"><p role="status"></p></section>`
+    expect(modelEntry(document)).toBeNull()
+  })
+
+  it('前に学習をした問題で「学習・評価の段階へ」が出なければ, 保存した後に段階の並びの「学習・評価」へ移る', () => {
+    const nav = '<nav aria-label="段階"><a href="/train">学習・評価 済み</a></nav>'
+    const dialog = (
+      status: string,
+      button = '',
+    ) => `${nav}<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="学習のプロジェクトに保存"><p role="status">${status}</p>${button}</section></dialog>`
+    document.body.innerHTML = dialog(
+      'models/model.yaml に保存しました。',
+      '<button>学習・評価の段階へ</button>',
+    )
+    expect(trainEntry(document)?.textContent).toBe('学習・評価の段階へ')
+    document.body.innerHTML = dialog('models/model.yaml に保存しました。')
+    expect(trainEntry(document)?.textContent).toBe('学習・評価 済み')
+    // 保存する前は押す物が無い
+    document.body.innerHTML = dialog('')
+    expect(trainEntry(document)).toBeNull()
+  })
+
+  it('定義を読み込む間に「入力と出力を作る」を押して押し直すよう返されたら, 少し置いて押し直す', async () => {
+    window.history.replaceState(null, '', '/model?project=p1')
+    document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="データセットから入力と出力を作る"><button>入力と出力を作る</button><div role="status"></div></section></dialog>`
+    let clicks = 0
+    document.querySelector('dialog button')!.addEventListener('click', () => {
+      clicks += 1
+      document.querySelector('[role="status"]')!.textContent =
+        clicks === 1
+          ? '入力と出力を作る間に定義が変わったので、何も変えていません。もう一度「入力と出力を作る」を押してください。'
+          : 'データセットから入れました: 入力 x [4, 3]'
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「入力と出力を作る」を押して').run(ctx)
+    expect(pressed).toEqual(['入力と出力を作る', '入力と出力を作る'])
   })
 })
