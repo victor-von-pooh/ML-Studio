@@ -131,6 +131,19 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
           .getByRole('button', { name: '上書きして書き出す' })
           .click()
       await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
+    } else if (text.includes('「この場所に保存」を押して')) {
+      // 前の通しが同じ場所にモデルの定義を保存していると, 上書きするかを使う人に任せて待つ
+      const next = bubble.getByText(`${index + 2} / ${total}`)
+      const overwrite = bubble.getByText(/前に保存したモデルの定義があります。/)
+      await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
+      if (await overwrite.isVisible()) {
+        await snap(page, `model-overwrite-${index}`)
+        await page
+          .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+          .getByRole('button', { name: 'この場所に保存' })
+          .click()
+      }
+      await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     } else await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     if (text.includes('「この問題から始める」')) await snap(page, 'second-part')
   }

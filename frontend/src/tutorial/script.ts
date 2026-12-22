@@ -1017,6 +1017,15 @@ function jobStatus(doc: Document): HTMLElement | null {
   return findByRole(main, 'img', /^状態: /)
 }
 
+/**
+ * 学習を待つ間に光らせる, ジョブの欄の枠 (状態の表示を含む section. 無ければ状態の表示). 状態の表示だけを
+ * 光らせると, 吹き出しが右に出て, 止めるボタンと進み具合の行を覆うため
+ */
+function jobCard(doc: Document): HTMLElement | null {
+  const status = jobStatus(doc)
+  return status?.closest<HTMLElement>('section') ?? status
+}
+
 /** 学習が終わった (完了, 失敗, 中断) ときの状態の表示の名前 */
 const SETTLED = /^状態: (完了|失敗|中断)$/
 
@@ -1036,9 +1045,48 @@ export function verdictCard(doc: Document): HTMLElement | null {
   return null
 }
 
+/** 上部のバーの問題の欄で選んでいる問題の名前 (読み込み中や問題が無ければ null) */
+function problemName(doc: Document): string | null {
+  const select = findByRole(doc, 'combobox', '問題')
+  if (!(select instanceof HTMLSelectElement)) return null
+  const option = select.selectedOptions[0]
+  if (option === undefined || option.value !== openedProject(doc)) return null
+  const name = (option.textContent ?? '').trim()
+  return name === '' || name === '読み込み中' ? null : name
+}
+
+/** 段の欄が, 傘の課題の 2 つの段 (2 段目が SECOND_PART_NAME) か */
+function umbrellaParts(select: HTMLSelectElement): boolean {
+  return select.options.length === 2 && select.options[1]?.value === SECOND_PART_NAME
+}
+
+/** 上部のバーの段の欄 (無ければ null) */
+function partSelect(doc: Document): HTMLSelectElement | null {
+  const select = findByRole(doc, 'combobox', '段')
+  return select instanceof HTMLSelectElement ? select : null
+}
+
+/** 傘の課題でない問題で 4 章の案内を始めたときの文 */
+const NOT_UMBRELLA =
+  '4 章の案内は、3 章で作った傘の課題の問題で使えます。自分の課題では、欄の手順で進めてください。'
+
 /**
- * 4 章の手順を, 案内が始めた問題を開いているときだけ動かす. 4 章は問題に答えを入れず, 次にすることのバーが
- * 勧める操作を押すだけなので, 案内を始めたときに開いていた問題で進める. 途中で別の問題へ移っていたら止める
+ * 開いている問題が傘の課題の問題かを見る. 名前が UMBRELLA_NAME で始まり, 段が 2 つ (2 段目が
+ * SECOND_PART_NAME) のときだけ傘の問題とする. 違えば理由を出して止める
+ */
+async function requireUmbrella(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  const name = await waitFor(() => problemName(doc), signal, '問題の名前', 20_000)
+  if (!name.startsWith(UMBRELLA_NAME)) throw new GuideMismatch(NOT_UMBRELLA)
+  // 段の欄は問題を読んだ後に出る. 出なければ段の無い問題なので, 傘の問題ではない
+  const parts = await waitFor(() => partSelect(doc), signal, '段の欄', 20_000, NOT_UMBRELLA)
+  if (!umbrellaParts(parts)) throw new GuideMismatch(NOT_UMBRELLA)
+}
+
+/**
+ * 4 章の手順を, 案内を始めたときに開いていた傘の課題の問題でだけ動かす. 4 章はモデルの定義を保存して学習を
+ * 始めるので, 使う人の自分の課題の問題には触らない. 再読み込みした後も傘の問題を開けば続けられるよう, 問題は
+ * URL で開いている物を使う. 途中で別の問題へ移っていたら止める
  */
 function onlyStartedProblem(run: (ctx: GuideContext) => Promise<void>) {
   return async (ctx: GuideContext): Promise<void> => {
@@ -1048,6 +1096,7 @@ function onlyStartedProblem(run: (ctx: GuideContext) => Promise<void>) {
         throw new GuideMismatch(
           '問題が開いていません。3 章で書き出した問題を開いてから、もう一度「画面で案内する」を押してください。',
         )
+      await requireUmbrella(ctx)
       ctx.memo.problem = opened
     }
     if (opened !== ctx.memo.problem)
@@ -1074,7 +1123,13 @@ async function openPartData(ctx: GuideContext, part: number): Promise<void> {
   )
   if (link !== 'here') await ctx.press(link)
   // 書き出す欄は下書きを読んだ後に出る
-  await waitFor(opened, signal, `${part + 1} 段目のデータの画面`, 60_000)
+  await waitFor(
+    opened,
+    signal,
+    `${part + 1} 段目のデータの画面`,
+    60_000,
+    `${part + 1} 段目のデータの画面が開きませんでした。`,
+  )
 }
 
 /**
@@ -1103,11 +1158,11 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
     const dialog = namedDialog(doc, DATASET_EXPORT)
     return dialog === null ? null : findByRole(dialog, 'button', OVERWRITE_DATASET)
   }
-  const failed = '学習のプロジェクトへ書き出せませんでした。画面の文を読んでください。'
+  const failed = '学習のプロジェクトへの書き出しが終わりませんでした。画面の文を読んでください。'
   const first = await waitFor(
     () => (written() ? 'written' : overwrite()),
     signal,
-    '書き出しの終わり',
+    '書き出し',
     60_000,
     failed,
   )
@@ -1118,7 +1173,7 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
     `前に書き出したデータセットがあります。上書きしてよければ「${OVERWRITE_DATASET}」を押してください。押すと、案内が続きを進めます。`,
     () => written() || namedDialog(doc, DATASET_EXPORT) === null,
   )
-  await waitFor(written, signal, '書き出しの終わり', 60_000, failed)
+  await waitFor(written, signal, '書き出し', 60_000, failed)
 }
 
 /** データの分析の段階で, 前に書き出したデータセットを上書きするボタン */
@@ -1194,7 +1249,7 @@ async function makeInputs(ctx: GuideContext): Promise<void> {
     '「入力と出力を作る」',
   )
   await ctx.press(button)
-  await waitFor(made, signal, '入力と出力', 30_000)
+  await waitFor(made, signal, '入力と出力', 30_000, '入力と出力を作れませんでした。')
 }
 
 /** 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ */
@@ -1207,8 +1262,18 @@ async function saveModel(ctx: GuideContext): Promise<void> {
     signal,
     '「この場所に保存」',
   )
+  // 前に保存したモデルの定義がある. 上書きするかは使う人が決めるので, ボタンを光らせて待つ
+  const place = modelRegion(doc, '学習のプロジェクトに保存')
+  if ((place?.textContent ?? '').includes('既にファイルがあります。')) {
+    await ctx.waitUser(
+      () => dialogButton(doc, 'この場所に保存'),
+      'この場所には、前に保存したモデルの定義があります。上書きしてよければ「この場所に保存」を押してください。押すと、案内が続きを進めます。',
+      saved,
+    )
+    return
+  }
   await ctx.press(button)
-  await waitFor(saved, signal, '保存の終わり', 30_000)
+  await waitFor(saved, signal, '保存', 30_000, '保存が終わりませんでした。')
 }
 
 /** 「学習・評価の段階へ」を押し, 学習を起動する画面が開くのを待つ */
@@ -1229,10 +1294,17 @@ async function goTrain(ctx: GuideContext): Promise<void> {
     signal,
     '学習を起動する画面',
     60_000,
+    '学習を起動する画面が開きませんでした。',
   )
   if (reached === 'launch') return
   await ctx.press(reached)
-  await waitFor(() => onPath(doc, LAUNCH), signal, '学習を起動する画面', 60_000)
+  await waitFor(
+    () => onPath(doc, LAUNCH),
+    signal,
+    '学習を起動する画面',
+    60_000,
+    '学習を起動する画面が開きませんでした。',
+  )
 }
 
 /** 学習を待つ間の吹き出しの文 */
@@ -1256,9 +1328,15 @@ async function train(ctx: GuideContext): Promise<void> {
       '「学習を開始」',
     )
     await ctx.press(button)
-    await waitFor(() => jobStatus(doc), signal, '学習のジョブの画面', 60_000)
+    await waitFor(
+      () => jobStatus(doc),
+      signal,
+      '学習のジョブの画面',
+      60_000,
+      '学習のジョブの画面が開きませんでした。',
+    )
   }
-  await ctx.waitUser(jobStatus, TRAINING, () =>
+  await ctx.waitUser(jobCard, TRAINING, () =>
     SETTLED.test(jobStatus(doc)?.getAttribute('aria-label') ?? ''),
   )
   if (jobStatus(doc)?.getAttribute('aria-label') !== '状態: 完了')
