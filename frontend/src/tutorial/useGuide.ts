@@ -106,21 +106,18 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
 
 /**
  * 案内の速さ (ms). ユーザーが見て遅い, 早いと言ったら, ここだけを直す.
- * 見本は ML-CreateArchitecture の操作の動画 (カーソルを距離に合わせてゆっくり動かし, 当ててから 0.4 秒置いて
- * 押し, 押した後も 0.9 秒置く. 字は 1 字 90ms で入れる)
+ * 目で追えるよう, カーソルは 3 秒かけて動かし, 当ててから 3 秒置いて押し, 押した後と画面が替わった後も 3 秒
+ * 置く. 文は 1 字 250ms, 最低 5 秒出す. 字は 1 字 90ms で入れる (ユーザーが見て決めた値)
  */
 export const GUIDE_TIMING = {
   /** 文を出しておく時間の, 1 字あたりの長さ */
-  linePerChar: 120,
+  linePerChar: 250,
   /** 文を出しておく時間の下限 */
-  lineMin: 2000,
+  lineMin: 5000,
   /** 文を替えるときのフェードアウトとフェードインの長さ (それぞれ) */
   fade: 300,
-  /** カーソルが 1px 動く時間 */
-  cursorPerPx: 0.9,
-  /** カーソルが動く時間の下限と上限 */
-  cursorMin: 400,
-  cursorMax: 1400,
+  /** カーソルが押す所まで動く時間 (距離によらない. 動かさなくてよいときは 0) */
+  cursor: 3000,
   /**
    * 押す所が画面の外にあるときに, スクロールし終えるのを待つ時間. ブラウザがスクロールの終わり (scrollend) を
    * 知らせないときに使う. 知らせるときは, 知らせが来るまで scrollMax を上限に待つ
@@ -128,9 +125,9 @@ export const GUIDE_TIMING = {
   scroll: 600,
   scrollMax: 1500,
   /** カーソルを当ててから押すか入れるまでの間 */
-  beforePress: 400,
-  /** 押した後の間 (画面が替わるのを目で追えるように) */
-  afterPress: 900,
+  beforePress: 3000,
+  /** 押した後と, 画面が替わった後の間 (画面が替わるのを目で追えるように) */
+  afterPress: 3000,
   /** 1 字を入れる間 */
   char: 90,
   /** 入れ終えた後の間 */
@@ -159,9 +156,7 @@ export function guideTiming(): GuideTiming {
     return {
       ...GUIDE_TIMING,
       fade: 0,
-      cursorPerPx: 0,
-      cursorMin: 0,
-      cursorMax: 0,
+      cursor: 0,
       scroll: 0,
       scrollMax: 0,
       motion: false,
@@ -174,10 +169,9 @@ export function lineTime(text: string, timing: GuideTiming): number {
   return Math.max(timing.lineMin, Array.from(text).length * timing.linePerChar)
 }
 
-/** カーソルが distance px 動く時間 (ms. 距離に合わせ, 下限と上限の間に収める) */
+/** カーソルが distance px 動く時間 (ms. 距離によらず cursor. 動かさなくてよいときは 0) */
 export function cursorTime(distance: number, timing: GuideTiming): number {
-  if (timing.cursorPerPx === 0 || distance < 1) return 0
-  return Math.min(timing.cursorMax, Math.max(timing.cursorMin, distance * timing.cursorPerPx))
+  return distance < 1 ? 0 : timing.cursor
 }
 
 /** 要素が画面の中に全て見えているか (見えていなければ, 押す前にスクロールする) */
@@ -288,7 +282,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       changedAt = Date.now()
       // ダイアログが開いたか閉じたら, カーソルは次に指す所まで出さない (元の場所に残ると, 吹き出しなど
       // 関係の無い所を指して見えるため)
-      cursor.current?.hide()
+      cursor.current?.hide(timing.motion)
     })
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     const poll = window.setInterval(() => {
@@ -312,22 +306,31 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         await sleep(timing.scroll, signal)
         return
       }
-      const known = 'onscrollend' in window
+      // スクロールの終わりの知らせ, 上限の時間, 止める合図のうち, 先に来たもので抜ける
+      const limit = 'onscrollend' in window ? timing.scrollMax : timing.scroll
       let ended = () => {}
+      let timer = 0
       const done = new Promise<void>((resolve) => {
         ended = () => resolve()
+        timer = window.setTimeout(resolve, limit)
       })
       document.addEventListener('scrollend', ended, true)
+      signal.addEventListener('abort', ended)
       try {
         element.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
-        await Promise.race([done, sleep(known ? timing.scrollMax : timing.scroll, signal)])
+        await done
+        checkAbort(signal)
       } finally {
+        window.clearTimeout(timer)
         document.removeEventListener('scrollend', ended, true)
+        signal.removeEventListener('abort', ended)
       }
     }
     // 出すよう頼まれた文の位置 (cue と say). 文は前の文を出し終えてから, 1 つずつ出す
     const last = lines.length - 1
     let goal = 0
+    // 何も操作しなかった手順で最後の文に替えたら, cue で頼まれていた文を流さない
+    let skipping = false
     let pumping: Promise<void> | null = null
     const pump = (): Promise<void> => {
       if (pumping !== null) return pumping
@@ -335,8 +338,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       let run: Promise<void> | null = null
       run = (async () => {
         try {
-          while (shown < goal) {
+          while (shown < goal && !skipping) {
             await settle(shownUntil)
+            if (skipping) break
             shown += 1
             shownAt = Date.now()
             const near = nearFor?.line === shown ? nearFor.element : null
@@ -468,8 +472,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     }
     // 済んだ所を飛ばして何も操作しなかった手順は, 途中の文 (起きていない操作) を流さず, 最後の文に替える
     const skipToLast = async () => {
-      if (pumping !== null) await pumping
       if (shown >= last) return
+      // cue で頼まれて流れている途中の文も止め, 最後の文に替える
+      skipping = true
       await settle()
       checkAbort(signal)
       goal = last

@@ -554,7 +554,7 @@ export const PICK_TEXTS = [
   ],
   [
     '1 段目と同じ 10 年分の CSV を選んでください。',
-    '選び方は 1 段目と同じです。',
+    '「パス」と一覧のどちらで選んでもかまいません。',
     '「選ぶ」を押すと、案内が続きます。',
   ],
 ] as const satisfies readonly (readonly string[])[]

@@ -101,8 +101,15 @@ describe('画面の案内の速さ', () => {
     delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
   })
 
-  it('既定は見本の動画の速さで, e2e が目印を置いたときだけ全て 0 にする', () => {
-    expect(GUIDE_TIMING).toMatchObject({ char: 90, beforePress: 400, afterPress: 900 })
+  it('既定は目で追える速さで, e2e が目印を置いたときだけ全て 0 にする', () => {
+    expect(GUIDE_TIMING).toMatchObject({
+      cursor: 3000,
+      beforePress: 3000,
+      afterPress: 3000,
+      linePerChar: 250,
+      lineMin: 5000,
+      char: 90,
+    })
     expect(guideTiming()).toMatchObject({ ...GUIDE_TIMING, motion: true })
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     const instant = guideTiming()
@@ -121,26 +128,30 @@ describe('画面の案内の速さ', () => {
     })) as unknown as typeof window.matchMedia
     try {
       const reduced = guideTiming()
-      expect(reduced).toMatchObject({ fade: 0, cursorMax: 0, scroll: 0, motion: false })
-      expect(reduced).toMatchObject({ beforePress: 400, afterPress: 900, lineMin: 2000, char: 90 })
+      expect(reduced).toMatchObject({ fade: 0, cursor: 0, scroll: 0, motion: false })
+      expect(reduced).toMatchObject({
+        beforePress: 3000,
+        afterPress: 3000,
+        lineMin: 5000,
+        char: 90,
+      })
       expect(cursorTime(500, reduced)).toBe(0)
     } finally {
       window.matchMedia = original
     }
   })
 
-  it('文を出しておく時間は字数で決め, 短い文でも 2 秒は出す', () => {
+  it('文を出しておく時間は字数で決め, 短い文でも 5 秒は出す', () => {
     const timing = guideTiming()
-    expect(lineTime('短い文。', timing)).toBe(2000)
-    expect(lineTime('あ'.repeat(30), timing)).toBe(3600)
+    expect(lineTime('短い文。', timing)).toBe(5000)
+    expect(lineTime('あ'.repeat(30), timing)).toBe(7500)
   })
 
-  it('カーソルが動く時間は距離に合わせ, 下限と上限の間に収める', () => {
+  it('カーソルが動く時間は距離によらず 3 秒で, 動かさなくてよいときは 0', () => {
     const timing = guideTiming()
     expect(cursorTime(0, timing)).toBe(0)
-    expect(cursorTime(10, timing)).toBe(GUIDE_TIMING.cursorMin)
-    expect(cursorTime(1000, timing)).toBe(900)
-    expect(cursorTime(5000, timing)).toBe(GUIDE_TIMING.cursorMax)
+    expect(cursorTime(10, timing)).toBe(3000)
+    expect(cursorTime(5000, timing)).toBe(3000)
   })
 })
 
@@ -326,6 +337,27 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.start())
     await vi.waitFor(() => expect(result.current.phase).toBe('done'))
     expect(result.current.line).toBe(2)
+    expect(seen).not.toContain(1)
+  })
+
+  it('cue で文を頼んでから何も操作せずに終えた手順も, 頼んだ途中の文を流さずに最後の文にする', async () => {
+    vi.useFakeTimers()
+    const seen: number[] = []
+    const steps = [
+      recorder(['「作る」を押します。', '画面が開きます。', '済みました。'], async (ctx) => {
+        ctx.cue(2)
+      }),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(result.current).toMatchObject({ phase: 'done', line: 2 })
     expect(seen).not.toContain(1)
   })
 

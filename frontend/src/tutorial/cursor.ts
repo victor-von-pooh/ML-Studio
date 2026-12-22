@@ -17,8 +17,11 @@ export interface GuideCursor {
    * 出す)
    */
   move: (x: number, y: number, ms: number, appear?: number) => void
-  /** 次に動かすまで隠す (ダイアログが開いたか閉じたとき. 元の場所に残ると, 関係の無い所を指して見えるため) */
-  hide: () => void
+  /**
+   * 次に動かすまで隠す (ダイアログが開いたか閉じたとき. 元の場所に残ると, 関係の無い所を指して見えるため).
+   * animate が false (動きを減らす設定) ならすぐ消す
+   */
+  hide: (animate?: boolean) => void
   /** 隠しているか */
   hidden: () => boolean
   /** 押した所が分かるように波紋を出す. animate が false なら, 動かさずに色だけを一瞬替える */
@@ -102,11 +105,11 @@ export function createCursor(doc: Document, marker: string): GuideCursor {
         dot.style.opacity = '1'
       }
     },
-    hide: () => {
+    hide: (animate = true) => {
       if (hidden) return
       hidden = true
       // 押した直後に開くことが多いので, 波紋が見えるようにゆっくり消す
-      dot.style.transition = 'opacity 400ms ease-out'
+      dot.style.transition = animate ? 'opacity 400ms ease-out' : 'none'
       dot.style.opacity = '0'
     },
     hidden: () => hidden,

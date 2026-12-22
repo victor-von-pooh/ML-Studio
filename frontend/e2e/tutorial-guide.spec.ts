@@ -27,7 +27,7 @@ type Box = { x: number; y: number; width: number; height: number }
 // 光らせることを確かめる. 入れている途中で画面を触る通し以外は, 案内の待ちを 0 にする (instantGuide)
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
-const STEP_DONE = { timeout: 90_000 }
+const STEP_DONE = { timeout: 180_000 }
 
 /**
  * 上部のバーの「チュートリアル」で欄を開き, 「次の章」で 3 章まで進めて案内を始める (今開いている画面のまま.
@@ -234,7 +234,8 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
 test('アプリが入れている途中で画面を触ると止まり, 続きを任せると最後まで入れる', async ({
   page,
 }) => {
-  test.setTimeout(180_000)
+  // 本当の速さ (カーソルの移動と押す前後の間が 3 秒ずつ) で流すので, 長めに取る
+  test.setTimeout(600_000)
   await openStudio(page)
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length

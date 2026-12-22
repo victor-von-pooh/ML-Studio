@@ -39,4 +39,13 @@ describe('画面の案内のカーソル', () => {
     expect(dot.style.left).toBe('10px')
     cursor.remove()
   })
+
+  it('動きを減らす設定では, フェードせずにすぐ隠す', () => {
+    const cursor = createCursor(document, 'data-tutorial-guide')
+    const dot = document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    cursor.hide(false)
+    expect(dot.style.transition).toBe('none')
+    expect(dot.style.opacity).toBe('0')
+    cursor.remove()
+  })
 })
