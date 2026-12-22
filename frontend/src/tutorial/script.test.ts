@@ -13,6 +13,7 @@ import {
   missField,
   partButton,
   reshapeButton,
+  secondPartDerive,
   statusChanged,
   trialCheck,
   conclusionCard,
@@ -972,7 +973,31 @@ describe('6 章の台本', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     window.history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
   })
+
+  /** 問題の API が, 2 段目の作る列 umbrella の比べる値を value として返すようにする */
+  const problemWithDerive = (value: string) => {
+    const fetched = vi.fn(async () =>
+      Response.json({
+        parts: [
+          { name: '1 段目', handoff: { data: { source: { options: { derive: [] } } } } },
+          {
+            name: SECOND_PART_NAME,
+            handoff: {
+              data: {
+                source: {
+                  options: { derive: [{ name: 'umbrella', column: 'rain', compare: '>=', value }] },
+                },
+              },
+            },
+          },
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', fetched)
+    return fetched
+  }
 
   /** 6 章の, 文が text で始まる手順 */
   const step = (text: string) => CHAPTER6_GUIDE.find((item) => item.text.startsWith(text))!
@@ -984,7 +1009,7 @@ describe('6 章の台本', () => {
     return ctx
   }
 
-  it('今の画面が手順のどこに当たるかを, 経路と作り直しの進みで見分ける', () => {
+  it('今の画面が手順のどこに当たるかを, URL と作り直しの進みで見分ける', () => {
     const place = (url: string, redo?: 'redo' | 'inferred') => {
       window.history.replaceState(null, '', url)
       return chapter6Place(document, { problem: 'p1', redo })
@@ -997,7 +1022,7 @@ describe('6 章の台本', () => {
     expect(place('/train/projects/x/runs/r2?project=p1')).toBe(4)
     expect(place('/infer/chains/p1?project=p1', 'redo')).toBe(5)
     expect(place('/infer/chains/p1?project=p1', 'inferred')).toBe(8)
-    // 比べの画面の経路も /infer/results/ で始まるが, 結果の画面とはみなさない
+    // 比べの画面の URL も /infer/results/ で始まるが, 結果の画面とはみなさない
     expect(place('/infer/results/compare?ids=a,b&project=p1', 'inferred')).toBe(9)
   })
 
@@ -1040,13 +1065,76 @@ describe('6 章の台本', () => {
     expect(pressed).toEqual(['調整する 既定のまま', '元に戻す'])
   })
 
+  it('見逃しの損が既に試す値のときは, 別の値を入れて結論を決め直させる', async () => {
+    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
+    document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>2026-12-13 は傘を持っていく</p></section>
+      <section aria-labelledby="f"><h2 id="f"><button aria-expanded="true">調整する 既定のまま</button></h2>
+      <section aria-labelledby="t"><div><h2 id="t">前提を変えて試す</h2></div>
+      <input type="text" aria-label="見逃し 1 日の損 (数)" value="2" /><div id="check"></div></section></section></div>`
+    const typed: string[] = []
+    const ctx = started([])
+    ctx.type = async (element, text) => {
+      typed.push(text)
+      // 同じ値を入れても結論は決め直されないので, 違う値のときだけ数え直しの表を出す
+      if (element.value !== text)
+        document.getElementById('check')!.innerHTML =
+          '<div><h3>試した前提で答え合わせを数え直す</h3><table></table></div>'
+      element.value = text
+    }
+    await step('「前提を変えて試す」で、見逃しの損を').run(ctx)
+    expect(typed).toEqual(['3'])
+    expect(trialCheck(document)).not.toBeNull()
+  })
+
   it('作り直しを始めた後の画面では, 損の比の手順を飛ばす', async () => {
     window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    const fetched = problemWithDerive('5')
     const pressed: string[] = []
     const ctx = started(pressed)
     for (const index of [0, 1, 2, 3, 4, 5]) await CHAPTER6_GUIDE[index]!.run(ctx)
     expect(pressed).toEqual([])
     expect(ctx.memo.redo).toBe('redo')
+    // 問題から読むのは, 作り直しを始めたかを覚えていない最初の 1 回だけ
+    expect(fetched).toHaveBeenCalledTimes(1)
+    expect(fetched.mock.calls[0]).toEqual(['/api/problem/problems/p1', expect.objectContaining({})])
+  })
+
+  it('覚えが無いまま実験の画面で始め, 2 段目の比べる値が変わっていなければ, 問題の設定へ戻る所から始める', async () => {
+    window.history.replaceState(null, '', '/train/projects/x/runs/r2?project=p1')
+    document.body.innerHTML = `<nav aria-label="段階"><a href="/problem/problems/p1">問題の設定</a></nav>`
+    problemWithDerive('1')
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    document.querySelector('a')!.addEventListener('click', (event) => {
+      event.preventDefault()
+      window.history.replaceState(null, '', '/problem/problems/p1')
+      document.body.innerHTML = '<nav aria-label="問いの節"></nav>'
+    })
+    // 損の比の手順は飛ばし, 問題の設定へ戻る手順は飛ばさない
+    for (const index of [0, 1, 2, 3, 4, 5]) await CHAPTER6_GUIDE[index]!.run(ctx)
+    expect(pressed).toEqual([])
+    expect(ctx.memo.redo).toBeUndefined()
+    await step('次は傘の決め方を').run(ctx)
+    expect(pressed).toEqual(['問題の設定'])
+    expect(ctx.memo.redo).toBe('redo')
+  })
+
+  it('問題の API から 2 段目の作る列の比べる値を読み, 読めなければ null を返す', async () => {
+    const signal = new AbortController().signal
+    problemWithDerive('5')
+    expect(await secondPartDerive('p1', signal)).toBe('5')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    )
+    expect(await secondPartDerive('p1', signal)).toBeNull()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('network')
+      }),
+    )
+    expect(await secondPartDerive('p1', signal)).toBeNull()
   })
 
   it('5 の節の段の欄の 2 段目と, データの読み方の 2 段目の「読み方を変える」を探す', () => {
@@ -1083,7 +1171,7 @@ describe('6 章の台本', () => {
     const pressed: string[] = []
     const ctx = started(pressed)
     ctx.memo.redo = 'redo'
-    await step('「推論するデータ」には').run(ctx)
+    await step('「推論するデータ」に').run(ctx)
     expect(pressed).toEqual([])
   })
 

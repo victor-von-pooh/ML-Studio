@@ -151,6 +151,9 @@ export function umbrellaAnswer(id: string): unknown {
 /** 6 章で「前提を変えて試す」の見逃しの損に入れる値 (付録の損得の 5 から下げる) */
 export const TRIAL_MISS_COST = '2'
 
+/** 問題の見逃しの損が既に TRIAL_MISS_COST のとき (前に試した値を問題に反映したとき) に代わりに入れる値 */
+export const TRIAL_MISS_COST_ELSE = '3'
+
 /** 6 章で傘の決め方を変えるときの, 作る列 `umbrella` の比べる値 (降水量が 5 mm 以上の日を 1 にする) */
 export const REDO_DERIVE_VALUE = '5'
 

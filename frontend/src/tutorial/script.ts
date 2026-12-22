@@ -7,12 +7,14 @@ import {
   SHAPE_NAMES,
   SHAPE_UNUSED,
   TRIAL_MISS_COST,
+  TRIAL_MISS_COST_ELSE,
   UMBRELLA_NAME,
   umbrellaAnswer,
 } from './answers.ts'
 import {
   GuideMismatch,
   accessibleName,
+  checkAbort,
   findByRole,
   findRegion,
   findText,
@@ -1969,7 +1971,7 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
 /** 推論の段階の結果どうしの比べの画面 (`/infer/results/compare`) */
 const COMPARE = /^\/infer\/results\/compare\/?$/
 
-/** 結果の画面か (比べの画面は除く. 比べの画面の経路も `/infer/results/` で始まるため) */
+/** 結果の画面か (比べの画面は除く. 比べの画面の URL も `/infer/results/` で始まるため) */
 function onResult(doc: Document): boolean {
   return onPath(doc, RESULT) && !onPath(doc, COMPARE)
 }
@@ -1978,7 +1980,7 @@ function onResult(doc: Document): boolean {
  * 6 章で今の画面が手順のどこに当たるか. 0 は作り直す前の結果の画面, 1 は問題の設定, 2 はデータの分析,
  * 3 はモデルの作成・選定, 4 は学習・評価, 5 は推論の段階 (作り直した問題で推論する前), 7 は作り直した後の
  * 結果の画面, 8 は推論した後の段をつなぐ画面, 9 は比べの画面. 結果の画面と段をつなぐ画面は, 作り直す前と後で
- * 経路が同じなので, 案内が覚えている進み (memo.redo) で見分ける
+ * URL が同じなので, 案内が覚えている進み (memo.redo) で見分ける
  */
 export function chapter6Place(doc: Document, memo: GuideMemo): number {
   if (onPath(doc, COMPARE)) return 9
@@ -1993,14 +1995,51 @@ export function chapter6Place(doc: Document, memo: GuideMemo): number {
 }
 
 /**
+ * 問題の 2 段目の作る列 umbrella の比べる値を, 問題の API から読む (読めなければ null). 案内が覚えている進みが
+ * 無いまま実験の画面で始めたときに, 作り直しが済んでいるかを見るため
+ */
+export async function secondPartDerive(
+  problem: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/problem/problems/${encodeURIComponent(problem)}`, { signal })
+    if (!response.ok) return null
+    const body = (await response.json()) as {
+      parts?: {
+        name?: string
+        handoff?: {
+          data?: { source?: { options?: { derive?: { name?: string; value?: unknown }[] } } }
+        }
+      }[]
+    }
+    const part = body.parts?.find((item) => item.name === SECOND_PART_NAME)
+    const rule = part?.handoff?.data?.source?.options?.derive?.find(
+      (item) => item.name === 'umbrella',
+    )
+    return rule === undefined ? null : String(rule.value)
+  } catch {
+    checkAbort(signal)
+    return null
+  }
+}
+
+/**
  * 6 章の手順を, 今の画面が手順の place より先なら飛ばす形にする (案内を始め直したときに, 済んだ所から
- * 続けるため). 問題の設定から学習・評価までの画面にいれば, 作り直しを始めたとみなす. 問題は 4 章と 5 章と
- * 同じく, 案内を始めたときに開いていた傘の課題の問題でだけ動かす
+ * 続けるため). 問題の設定の画面にいれば, 作り直しを始めたとみなす. 覚えている進みが無いままデータの分析から
+ * 推論の段階までの画面にいれば, 2 段目の比べる値を問題から読み, REDO_DERIVE_VALUE なら作り直しを始めたと
+ * みなす. 違えば問題の設定の画面にいるとみなし, 問題の設定へ戻る所から始める. 問題は 4 章と 5 章と同じく,
+ * 案内を始めたときに開いていた傘の課題の問題でだけ動かす
  */
 function chapter6(place: number, run: (ctx: GuideContext) => Promise<void>) {
   return onlyStartedProblem(async (ctx) => {
-    const now = chapter6Place(ctx.doc, ctx.memo)
-    if (now >= 1 && now <= 4 && ctx.memo.redo === undefined) ctx.memo.redo = 'redo'
+    let now = chapter6Place(ctx.doc, ctx.memo)
+    if (now === 1 && ctx.memo.redo === undefined) ctx.memo.redo = 'redo'
+    if (now >= 2 && now <= 5 && ctx.memo.redo === undefined) {
+      const value = await secondPartDerive(ctx.memo.problem ?? '', ctx.signal)
+      if (value === REDO_DERIVE_VALUE) ctx.memo.redo = 'redo'
+      else now = 1
+    }
     if (now > place) return
     await run(ctx)
   })
@@ -2069,7 +2108,7 @@ async function openTrial(ctx: GuideContext): Promise<void> {
 }
 
 /**
- * 見逃しの損に TRIAL_MISS_COST を 1 字ずつ入れ, 結論が試した前提で決め直されるのを待つ (決め直しは少し
+ * 見逃しの損に TRIAL_MISS_COST (既にその値なら TRIAL_MISS_COST_ELSE) を 1 字ずつ入れ, 結論が試した前提で決め直されるのを待つ (決め直しは少し
  * 待ってから送られる. 答え合わせの無い結果では数え直しの表が出ないので, 結論の文が替わるか表が出るかで見る)
  */
 async function tryMissCost(ctx: GuideContext): Promise<void> {
@@ -2077,7 +2116,11 @@ async function tryMissCost(ctx: GuideContext): Promise<void> {
   await openTrial(ctx)
   const field = await waitFor(() => missField(doc), signal, '見逃しの損の欄')
   const before = conclusionCard(doc)?.textContent ?? ''
-  await ctx.type(field, TRIAL_MISS_COST)
+  // 前に試した値を問題に反映していると, 欄は既に TRIAL_MISS_COST で, 入れても結論が決め直されないため
+  await ctx.type(
+    field,
+    field.value.trim() === TRIAL_MISS_COST ? TRIAL_MISS_COST_ELSE : TRIAL_MISS_COST,
+  )
   await waitFor(
     () => trialCheck(doc) !== null || (conclusionCard(doc)?.textContent ?? before) !== before,
     signal,
@@ -2103,7 +2146,13 @@ async function resetTrial(ctx: GuideContext): Promise<void> {
   const reset = trialButton(doc, '元に戻す')
   if (reset === null) return
   await ctx.press(reset)
-  await waitFor(() => trialButton(doc, '元に戻す') === null, signal, '問題の値に戻す所')
+  await waitFor(
+    () => trialButton(doc, '元に戻す') === null,
+    signal,
+    '問題の値',
+    20_000,
+    '「元に戻す」で問題の値に戻せませんでした。画面の文を読んでください。',
+  )
 }
 
 /** 問題の設定の段階へ戻る (問題の設定の段階を開いていれば何もしない) */
@@ -2145,7 +2194,9 @@ async function selectSecondPart(ctx: GuideContext): Promise<void> {
   await waitFor(
     () => partButton(doc, '2 段目')?.getAttribute('aria-pressed') === 'true',
     signal,
-    '2 段目を選んだ所',
+    '2 段目',
+    20_000,
+    '2 段目を選べませんでした。「段」の欄を見てください。',
   )
 }
 
@@ -2274,7 +2325,13 @@ async function nameResult(ctx: GuideContext): Promise<void> {
   const button = nameButton(doc)
   if (button === null) return
   await ctx.press(button)
-  await waitFor(() => nameButton(doc) === null, signal, '名前を付けた所')
+  await waitFor(
+    () => nameButton(doc) === null,
+    signal,
+    '結果の名前',
+    20_000,
+    '結果に名前を付けられませんでした。画面の文を読んでください。',
+  )
 }
 
 /** 結果の画面の見出しの上のパンくずの, 問題の名前 (段をつなぐ画面へのリンク. 無ければ null) */
@@ -2389,7 +2446,7 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     run: chapter6(0, openTrial),
   },
   {
-    text: `「前提を変えて試す」で、見逃しの損を ${TRIAL_MISS_COST} にします。数の欄に値を入れると、結論がその場で決め直されます。結果と問題は変わりません。`,
+    text: `「前提を変えて試す」で、見逃しの損を ${TRIAL_MISS_COST} にします (問題の値が既に ${TRIAL_MISS_COST} なら ${TRIAL_MISS_COST_ELSE} にします)。数の欄に値を入れると、結論がその場で決め直されます。結果と問題は変わりません。`,
     panelStep: 0,
     target: (doc) => missField(doc) ?? trialCard(doc),
     run: chapter6(0, tryMissCost),
@@ -2478,7 +2535,7 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     run: chapter6(5, goInfer),
   },
   {
-    text: '「推論するデータ」には、前に推論したファイルが選ばれています。学習のときと同じ読み方で読めれば、そのまま使います。選ばれていなければ、ファイルを選ぶダイアログを開くので、あなたが選びます。',
+    text: '「推論するデータ」に前に推論したファイルが選ばれていて、学習のときと同じ読み方で読めれば、そのまま使います。選ばれていなければ、ファイルを選ぶダイアログを開くので、あなたが選びます。',
     panelStep: 3,
     target: (doc) => sourceField(doc) ?? sourceButton(doc),
     run: chapter6(5, keepSource),
@@ -2508,7 +2565,7 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     run: chapter6(8, compareResults),
   },
   {
-    text: '「何が違うか」を読みます。2 つの結果で変えた所 (傘の決め方) が出ます。',
+    text: '「何が違うか」を読みます。2 つの結果で変えた所が出ます。この章のとおりに進めたなら、傘の決め方です。',
     panelStep: 4,
     target: changesCard,
     run: chapter6(9, readCompare(changesCard, '「何が違うか」')),
