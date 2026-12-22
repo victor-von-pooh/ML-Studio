@@ -9,9 +9,12 @@ import type { GuideStep } from './script.ts'
  * 画面の中ほどに出す (centered)
  */
 
-/** ML-Studio の上部のバー */
+/**
+ * ML-Studio の上部のバー. 段階の画面にも header があるので, 問題の欄 (`studio-project`. どの画面にも出す)
+ * を含む header にする
+ */
 export function topBar(doc: Document): HTMLElement | null {
-  return doc.querySelector<HTMLElement>('header')
+  return doc.getElementById('studio-project')?.closest('header') ?? null
 }
 
 /** 上部のバーの, ホームへ戻るリンク (家の絵とアプリの名前) */
@@ -109,7 +112,7 @@ export const CHAPTER0_GUIDE: readonly GuideStep[] = [
     stageList,
   ),
   read(
-    '次にすることのバーです。次に何をするか、その理由、そこへ行くボタンを 1 つ出します。3 章で問題を書き出した後は、このボタンを押していけば結論の画面まで着きます。ホームでは出ず、問題の段階の画面を開くと出ます。',
+    '次にすることのバーです。次に何をするか、その理由、そこへ行くボタンを 1 つ出します。3 章で問題を書き出した後は、バーのボタンを押していけば結論の画面まで着きます。ホームでは出ず、問題の段階の画面を開くと出ます。',
     3,
     nextStepBar,
   ),

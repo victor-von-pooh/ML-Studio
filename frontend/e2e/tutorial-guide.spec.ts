@@ -396,7 +396,10 @@ test('0 章の案内は問題の段階の画面で段階の並びと次にする
   await expect(page.locator('[id="q-issue.owner"]')).toBeVisible({ timeout: 20_000 })
   const textOf = (find: string) => CHAPTER0_GUIDE.findIndex((step) => step.text.startsWith(find))
   const places = new Map<number, Locator>([
-    [textOf('画面の一番上の、上部のバー'), page.locator('header')],
+    [
+      textOf('画面の一番上の、上部のバー'),
+      page.locator('header', { has: page.locator('#studio-project') }),
+    ],
     [textOf('「問題」の欄'), page.getByRole('combobox', { name: '問題', exact: true })],
     [textOf('段階の並び'), page.getByRole('navigation', { name: '段階' })],
     [textOf('次にすることのバー'), page.getByRole('region', { name: '次にすること' })],

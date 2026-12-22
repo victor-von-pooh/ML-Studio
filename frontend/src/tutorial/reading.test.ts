@@ -84,22 +84,27 @@ describe('画面を操作しない章の台本', () => {
     document.body.innerHTML = `
       <header>
         <a href="/"><span>ML-Studio</span></a>
-        <label for="p">問題</label><select id="p"><option>-</option></select>
+        <label for="studio-project">問題</label><select id="studio-project"><option>-</option></select>
         <nav aria-label="段階"><a href="/problem">問題の設定</a></nav>
       </header>
       <section aria-labelledby="next-step-name"><span id="next-step-name">次にすること</span></section>
       <aside id="tutorial-panel"><ol><li>手順</li></ol><button>次の章</button></aside>`
     expect(topBar(document)?.tagName).toBe('HEADER')
     expect(homeLink(document)?.getAttribute('href')).toBe('/')
-    expect(problemSelect(document)?.id).toBe('p')
+    expect(problemSelect(document)?.id).toBe('studio-project')
     expect(stageList(document)?.tagName).toBe('NAV')
     expect(nextStepBar(document)?.tagName).toBe('SECTION')
     expect(tutorialPanel(document)?.id).toBe('tutorial-panel')
     expect(nextChapter(document)?.textContent).toBe('次の章')
     // ホームでは段階の並びと次にすることのバーが無い. 欄を畳んだときは右の端のつまみを光らせる
     document.body.innerHTML = `
-      <header><a href="/"><span>ML-Studio</span></a></header>
+      <header>
+        <a href="/"><span>ML-Studio</span></a><select id="studio-project"></select>
+      </header>
+      <header><a href="/"><span>段階の画面の見出し</span></a></header>
       <button data-testid="tutorial-handle">チュートリアル</button>`
+    expect(topBar(document)).toBe(document.querySelector('header'))
+    expect(homeLink(document)?.textContent).toBe('ML-Studio')
     expect(stageList(document)).toBeNull()
     expect(nextStepBar(document)).toBeNull()
     expect(tutorialPanel(document)?.dataset.testid).toBe('tutorial-handle')
