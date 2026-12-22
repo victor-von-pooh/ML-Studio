@@ -220,7 +220,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
           </p>
           {phase === 'running' && !waiting && (
             <p role="status" className="text-xs text-ink-2">
-              途中で画面を触ると止まります。
+              アプリが操作している間に画面を触ると止まります。
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">

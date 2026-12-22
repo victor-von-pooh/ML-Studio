@@ -81,7 +81,7 @@ async function runChapter3(page: Page, file: string): Promise<string> {
     // 前の通し (同じ ML-Studio の他の e2e) が同じ名前の問題を書き出していると, 書き出す場所に前の
     // ファイルがあり, 案内は「上書きする」のチェックを使う人に任せて待つ. 使う人としてチェックを入れる
     const next = stepDone(bubble)
-    const overwrite = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+    const overwrite = bubble.getByText(/入れると、案内がもう一度書き出します。/)
     await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
     if (await overwrite.isVisible())
       await page
@@ -112,7 +112,8 @@ async function placePython(page: Page): Promise<void> {
 
 /**
  * 学習を起動する画面で, エポック数を 1 にする (使う人として書き替える). 吹き出しは前の手順の
- * 最後の文を出したまま「調整する」の欄の上に重なることがあるので, 欄はキーボードで開く
+ * 最後の文を出したまま「調整する」の欄の上に重なることがあるので, 欄はキーボードで開く (使う人も,
+ * 重なっている間はマウスでは押せない. 「次へ」を待つ間の吹き出しの置き場所は, まだ決めていない)
  */
 async function oneEpoch(page: Page): Promise<void> {
   const fold = page.getByRole('button', { name: /^調整する/ })
@@ -302,7 +303,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
  */
 async function settle(page: Page, bubble: Locator, next: Locator, file: string): Promise<void> {
   const retry = bubble.getByRole('button', { name: 'もう一度試す' })
-  const overwriteBox = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+  const overwriteBox = bubble.getByText(/入れると、案内がもう一度書き出します。/)
   const overwriteDataset = bubble.getByText(/「上書きして書き出す」を押してください。/)
   const overwriteModel = bubble.getByText(/前に保存したモデルの定義があります。/)
   const held = bubble.getByText(/「(承知の上で進む|承知の上で結論を見る)」を押してください。/)

@@ -69,12 +69,13 @@ export interface GuideContext {
   press: (element: HTMLElement) => Promise<void>
   /**
    * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) か, 時間のかかる処理 (学習) の様子を光らせ, 吹き出しに
-   * text を出して, done が true を返すまで待つ. 時間の上限は置かない. 待つ間は, 使う人が画面を触っても
-   * 止めない. 光らせる所は target で探し直す
+   * text を出して, done が true を返すまで待つ. text が文の配列なら, 手順の文と同じく 1 つずつ替え, 最後の文を
+   * 出したまま待つ. 時間の上限は置かない. 待つ間は, 使う人が画面を触っても止めない. 光らせる所は target で
+   * 探し直す
    */
   waitUser: (
     target: (doc: Document) => Element | null,
-    text: string,
+    text: string | readonly string[],
     done: () => boolean,
   ) => Promise<void>
   /** 案内を始めてから覚えておく値 (案内を始め直すと空に戻る) */
@@ -508,7 +509,7 @@ interface PickLines {
 async function pickData(
   ctx: GuideContext,
   part: number,
-  text: string,
+  text: readonly string[],
   lines?: PickLines,
 ): Promise<void> {
   const { doc, signal } = ctx
@@ -542,11 +543,21 @@ async function pickData(
   )
 }
 
-/** ファイルを選ぶのを待つ間の吹き出しの文 (段の順ごと) */
-const PICK_TEXTS = [
-  '2 章でダウンロードした 10 年分の CSV を選んでください。アプリはファイルの場所を知りません。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
-  '1 段目と同じ CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
-] as const
+/** ファイルを選ぶのを待つ間の吹き出しの文 (段の順ごと. 1 つずつ出し, 最後の文で止まる) */
+export const PICK_TEXTS = [
+  [
+    '2 章でダウンロードした 10 年分の CSV を選んでください。',
+    'アプリはファイルの場所を知りません。',
+    '「パス」に場所を書いて、「移動」を押します。',
+    '一覧から選んでもかまいません。',
+    '「選ぶ」を押すと、案内が続きます。',
+  ],
+  [
+    '1 段目と同じ 10 年分の CSV を選んでください。',
+    '選び方は 1 段目と同じです。',
+    '「選ぶ」を押すと、案内が続きます。',
+  ],
+] as const satisfies readonly (readonly string[])[]
 
 /** 読み方を決める所で, 手順の文を出す位置 (列の名前, 作る列を足す, 作る列の中身, 「この読み方で読む」) */
 interface ShapeLines {
@@ -671,6 +682,23 @@ async function openExport(
 /** 書き出すダイアログで, 直すところが残っていても書き出すと決めるチェック (直すところが残っているときだけ出る) */
 const ACCEPT = /^それでも書き出す/
 
+/** 「それでも書き出す」のチェックを使う人が入れるのを待つ間の吹き出しの文 */
+export const ACCEPT_TEXTS = [
+  '答えていない問いや直すところが残っています。',
+  '一覧を読んでください。',
+  'このまま書き出すかは、自分で決めます。',
+  '「それでも書き出す」にチェックを入れてください。',
+  'チェックを入れると、案内が続きます。',
+] as const
+
+/** 前に書き出したファイルを上書きするかを使う人が決めるのを待つ間の吹き出しの文 */
+export const OVERWRITE_TEXTS = [
+  '書き出す場所に、前に書き出したファイルがあります。',
+  '上書きするかは、自分で決めます。',
+  'よければ「上書きする」にチェックを入れてください。',
+  '入れると、案内がもう一度書き出します。',
+] as const
+
 /**
  * 書き出すダイアログで「書き出して次の段階へ」を押し, データの分析の段階へ移るのを待つ. 直すところが
  * 残っていれば, 書き出すかは使う人が決めるので, チェックを光らせて使う人が入れるのを待つ
@@ -692,7 +720,7 @@ async function exportAndGo(
         const open = namedDialog(now, EXPORT)
         return open === null ? null : findByRole(open, 'checkbox', ACCEPT)
       },
-      '答えていない問いや直すところが残っています。一覧を読み、このまま書き出すなら「それでも書き出す」にチェックを入れてください。チェックを入れると、案内が続きを進めます。',
+      ACCEPT_TEXTS,
       () => accept.checked || !accept.isConnected,
     )
   const go = await waitFor(
@@ -718,7 +746,7 @@ async function exportAndGo(
   // 書き出す場所に前に書き出したファイルがあった. 上書きするかは使う人が決めるので, チェックを光らせて待つ
   await ctx.waitUser(
     (now) => overwriteBox(now),
-    '書き出す場所に、前に書き出したファイルがあります。上書きしてよければ「上書きする」にチェックを入れてください。チェックを入れると、案内がもう一度書き出します。',
+    OVERWRITE_TEXTS,
     () => refused.checked || !refused.isConnected,
   )
   const again = await waitFor(
@@ -921,7 +949,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
   },
   {
     lines: [
-      '「読み方を決める」で読み方を入れます。',
+      '「読み方を決める」のダイアログで入れます。',
       '列の名前を 2 章の名前に替えます。',
       '降水量から、作る列 umbrella を足します。',
       '降水量が 1 mm 以上の日を 1 にする列です。',
@@ -937,7 +965,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
   {
     lines: [
       '1 段目の残りの問いに答えます。',
-      '目的変数、時刻の列、何期先などです。',
+      '問いは、目的変数、時刻の列、何期先などです。',
       '比べる相手なども、ここで入れます。',
       '列を選ぶ問いは、選んでから「選び終えた」を押します。',
     ],
@@ -1185,7 +1213,8 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     ],
     panelStep: 10,
     target: () => null,
-    run: async () => {},
+    // 画面を操作しない手順なので, 文を全て順に出す (何も操作しなかった手順は最後の文だけを出すため)
+    run: (ctx) => ctx.say(4),
     handOff: true,
   },
 ]

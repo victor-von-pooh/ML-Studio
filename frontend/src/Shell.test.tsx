@@ -191,6 +191,8 @@ afterEach(() => {
   vi.restoreAllMocks()
   resetScreenNames()
   resetStudioVersion()
+  // 画面の案内の待ちを 0 にする目印は, テストが途中で落ちても後のテストに残さない
+  delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
 })
 
 /**
@@ -3574,7 +3576,6 @@ describe('ホーム', () => {
     await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
     fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
     expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
-    delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
     fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))

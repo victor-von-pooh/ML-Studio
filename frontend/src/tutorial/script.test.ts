@@ -9,6 +9,7 @@ import {
   CHAPTER7_GUIDE,
 } from './reading'
 import {
+  ACCEPT_TEXTS,
   CHAPTER3_GUIDE,
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
@@ -18,6 +19,8 @@ import {
   chapter6Place,
   gapRow,
   missField,
+  OVERWRITE_TEXTS,
+  PICK_TEXTS,
   partButton,
   reshapeButton,
   secondPartDerive,
@@ -42,6 +45,11 @@ import {
 } from './script'
 
 /** 光らせずにすぐ入れて押す, テスト用の案内の部品 */
+/** 待つ間の文 (1 つの文か文の配列) を 1 つの文字列にする */
+function joined(text: string | readonly string[]): string {
+  return typeof text === 'string' ? text : text.join('')
+}
+
 function fakeContext(pressed: string[]): GuideContext {
   return {
     signal: new AbortController().signal,
@@ -113,8 +121,13 @@ describe('画面の案内の台本', () => {
     ).toHaveLength(2)
   })
 
-  it('3 章の文は 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
-    const lines = CHAPTER3_GUIDE.flatMap((step) => step.lines)
+  it('3 章の文は, 使う人を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+    const lines = [
+      ...CHAPTER3_GUIDE.flatMap((step) => step.lines),
+      ...PICK_TEXTS.flat(),
+      ...ACCEPT_TEXTS,
+      ...OVERWRITE_TEXTS,
+    ]
     for (const line of lines) {
       // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
       const ascii = (line.match(/[ -~]/g) ?? []).length
@@ -277,7 +290,7 @@ describe('画面の案内の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       // 光らせるのはチェックボックス. 使う人がチェックを入れたことにする
       const box = target(document) as HTMLInputElement
       box.checked = true
@@ -315,7 +328,7 @@ describe('画面の案内の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       expect(target(document)).toBe(box)
       expect(done()).toBe(false)
       box.checked = true
@@ -413,7 +426,7 @@ describe('画面の案内の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (_target, text) => {
-      asked.push(text)
+      asked.push(joined(text))
       // 使う人がファイルを選び, 読み方を決めるダイアログが開いた. 読み方は入れず, 閉じずに読む所で止める
       document.querySelector('dialog')!.remove()
       document.body.insertAdjacentHTML(
@@ -423,7 +436,7 @@ describe('画面の案内の台本', () => {
       throw new GuideMismatch('ここまで')
     }
     const shapeStep = CHAPTER3_GUIDE.find((step) =>
-      guideText(step).startsWith('「読み方を決める」で読み方を入れます。'),
+      guideText(step).startsWith('「読み方を決める」のダイアログで入れます。'),
     )!
     await expect(shapeStep.run(ctx)).rejects.toThrow('ここまで')
     expect(pressed).toEqual(['データを入れる'])
@@ -580,7 +593,7 @@ describe('4 章の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       expect(target(document)?.textContent).toBe('上書きして書き出す')
       expect(done()).toBe(false)
       // 使う人が上書きを押した
@@ -611,7 +624,7 @@ describe('4 章の台本', () => {
       const ctx = fakeContext(pressed)
       ctx.memo.problem = 'p1'
       ctx.waitUser = async (target, text, done) => {
-        asked.push(text)
+        asked.push(joined(text))
         // 待つ間はジョブの欄の枠を光らせ (吹き出しが止めるボタンと進み具合を覆わないように), 学習が
         // 終わるまでは済まない
         expect(target(document)?.getAttribute('aria-label')).toBe('ジョブ')
@@ -644,7 +657,7 @@ describe('4 章の台本', () => {
       const ctx = fakeContext(pressed)
       ctx.memo.problem = 'p1'
       ctx.waitUser = async (target, text, done) => {
-        asked.push(text)
+        asked.push(joined(text))
         const button = target(document) as HTMLButtonElement | null
         expect(button?.textContent).toBe('この場所に保存')
         expect(done()).toBe(false)
@@ -879,7 +892,7 @@ describe('5 章の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       expect(target(document)?.textContent).toBe('承知の上で進む')
       expect(done()).toBe(false)
       // 使う人が押すと, 次の段階への案内が出る
@@ -940,7 +953,7 @@ describe('5 章の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       // 待つ間はダイアログの「パス」を光らせる. ダイアログを閉じただけで欄が空なら済まない
       expect(target(document)?.id).toBe('p')
       expect(done()).toBe(false)
@@ -973,7 +986,7 @@ describe('5 章の台本', () => {
     const ctx = fakeContext([])
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       if (asked.length === 1) {
         // 前に推論したファイルが入っていれば, 閉じただけでもそのファイルを使う
         document.querySelector('dialog')!.remove()
@@ -1020,7 +1033,7 @@ describe('5 章の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
-      asked.push(text)
+      asked.push(joined(text))
       if (asked.length === 1) {
         expect(done()).toBe(true)
         return

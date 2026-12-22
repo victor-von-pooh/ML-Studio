@@ -12,8 +12,15 @@ export const CURSOR_SIZE = 28
 export interface GuideCursor {
   /** 今の位置 (画面の左上から. まだ動かしていなければ画面の中ほど) */
   position: () => { x: number; y: number }
-  /** ms かけて (x, y) へ動かす. 0 ならすぐ移す */
-  move: (x: number, y: number, ms: number) => void
+  /**
+   * ms かけて (x, y) へ動かす. 0 ならすぐ移す. 隠していたら出す (appear ms かけてフェードインする. 0 ならすぐ
+   * 出す)
+   */
+  move: (x: number, y: number, ms: number, appear?: number) => void
+  /** 次に動かすまで隠す (ダイアログが開いたか閉じたとき. 元の場所に残ると, 関係の無い所を指して見えるため) */
+  hide: () => void
+  /** 隠しているか */
+  hidden: () => boolean
   /** 押した所が分かるように波紋を出す. animate が false なら, 動かさずに色だけを一瞬替える */
   tap: (animate: boolean) => void
   /** 外す */
@@ -79,15 +86,30 @@ export function createCursor(doc: Document, marker: string): GuideCursor {
     })
     observer.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
   }
+  let hidden = false
   return {
     position: () => ({ x, y }),
-    move: (nextX, nextY, ms) => {
+    move: (nextX, nextY, ms, appear = 0) => {
       x = nextX
       y = nextY
-      dot.style.transition = ms > 0 ? `left ${ms}ms ease-in-out, top ${ms}ms ease-in-out` : 'none'
+      const moves = ms > 0 ? [`left ${ms}ms ease-in-out`, `top ${ms}ms ease-in-out`] : []
+      const fades = hidden && appear > 0 ? [`opacity ${appear}ms ease-in`] : []
+      dot.style.transition = [...moves, ...fades].join(', ') || 'none'
       dot.style.left = `${x}px`
       dot.style.top = `${y}px`
+      if (hidden) {
+        hidden = false
+        dot.style.opacity = '1'
+      }
     },
+    hide: () => {
+      if (hidden) return
+      hidden = true
+      // 押した直後に開くことが多いので, 波紋が見えるようにゆっくり消す
+      dot.style.transition = 'opacity 400ms ease-out'
+      dot.style.opacity = '0'
+    },
+    hidden: () => hidden,
     tap: (animate) => {
       if (animate && typeof ring.animate === 'function') {
         ring.animate(

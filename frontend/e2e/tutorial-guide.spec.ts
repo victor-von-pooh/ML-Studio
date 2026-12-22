@@ -94,8 +94,13 @@ async function waitReady(bubble: Locator, index: number, total: number): Promise
  * 「移動」, フォルダの一覧, 「選ぶ」) を覆わず, 「文を読む」で開いて「畳む」で戻せることを確かめる
  */
 async function checkNarrow(page: Page, picker: Locator): Promise<void> {
-  await page.setViewportSize({ width: 420, height: 800 })
   const bubble = page.getByRole('region', { name: '画面の案内' })
+  // 待つ間の文は短いので, 高さに余裕があるとダイアログの外に開いた形で入る. 入らなくなる高さまで縮める
+  for (const height of [800, 640, 520]) {
+    await page.setViewportSize({ width: 420, height })
+    await page.waitForTimeout(300)
+    if ((await bubble.getAttribute('data-compact')) !== null) break
+  }
   await expect(bubble).toHaveAttribute('data-compact', '')
   const place = (await bubble.boundingBox())!
   expect(place.height).toBeLessThanOrEqual(60)
@@ -115,7 +120,7 @@ async function checkNarrow(page: Page, picker: Locator): Promise<void> {
   await snap(page, 'narrow-folded')
   await bubble.getByRole('button', { name: '文を読む' }).click()
   await expect(bubble).not.toHaveAttribute('data-compact', '')
-  await expect(bubble).toContainText('アプリはファイルの場所を知りません。')
+  await expect(bubble).toContainText('「選ぶ」を押すと、案内が続きます。')
   await snap(page, 'narrow-open')
   await bubble.getByRole('button', { name: '畳む' }).click()
   await expect(bubble).toHaveAttribute('data-compact', '')
@@ -136,7 +141,7 @@ async function wanderWhilePicking(page: Page, picker: Locator, place: string): P
   // 案内が先へ進んでいないことを, 少し置いてから見る
   await page.waitForTimeout(1500)
   await expect(bubble).toContainText(place)
-  await expect(bubble).toContainText('選ぶと、案内が続きを進めます。')
+  await expect(bubble).toContainText('「選ぶ」を押すと、案内が続きます。')
   await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
   await sections.getByRole('button', { name: /^5(?!\d)/ }).click()
   await page.getByRole('button', { name: 'データを入れる' }).first().click()
@@ -171,7 +176,7 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
       await expect(picker).toBeVisible(STEP_DONE)
       // 選ぶのは使う人なので, 吹き出しに「次へ」を出さずに待つ
       const inPicker = picker.getByRole('region', { name: '画面の案内' })
-      await expect(inPicker).toContainText('選ぶと、案内が続きを進めます。')
+      await expect(inPicker).toContainText('「選ぶ」を押すと、案内が続きます。')
       await expect(inPicker.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       if (!narrow) {
@@ -241,11 +246,15 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
   await expect(page.getByTestId('tutorial-cursor')).toBeAttached()
 
   // 1 の節の問いを入れている途中 (2 つ目の問いを入れ始めた所) で, 段階の画面の左の余白を押す.
-  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため)
+  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため). 止めるのはアプリが
+  // 操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を出して待つ間に当たったら押し直す
   await bubble.getByRole('button', { name: '次へ' }).click()
   await expect(page.locator('[id="q-issue.pain"]')).not.toHaveValue('', STEP_DONE)
-  await page.mouse.click(8, 400)
-  await expect(bubble.getByRole('button', { name: '続きを任せる' })).toBeVisible()
+  const resume = bubble.getByRole('button', { name: '続きを任せる' })
+  await expect(async () => {
+    await page.mouse.click(8, 400)
+    await expect(resume).toBeVisible({ timeout: 300 })
+  }).toPass({ timeout: 30_000 })
   await expect(bubble).toContainText(`3 / ${total}`)
 
   // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れて止まる
