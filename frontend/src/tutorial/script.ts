@@ -1445,7 +1445,7 @@ function trainSteps(part: number, verdict: string): GuideStep[] {
       run: onlyStartedProblem(saveModel),
     },
     {
-      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。このボタンが出ないときは、上の段階の並びの「学習・評価」から開きます。',
+      text: '「学習・評価の段階へ」を押します。このボタンが出ないときは、上の段階の並びの「学習・評価」から開きます。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。',
       panelStep: 3,
       target: (doc) => trainEntry(doc) ?? launchLink(doc),
       run: onlyStartedProblem(goTrain),
