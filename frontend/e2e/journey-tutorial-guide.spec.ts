@@ -2,14 +2,22 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { openLaunchDetails, openStudio, placeTrainingPython, register } from './problems.ts'
 import { writeWeather } from './weather.ts'
-import { CHAPTER3_GUIDE, CHAPTER4_GUIDE, CHAPTER5_GUIDE } from '../src/tutorial/script.ts'
+import { TRIAL_MISS_COST, umbrellaAnswer } from '../src/tutorial/answers.ts'
+import {
+  CHAPTER3_GUIDE,
+  CHAPTER4_GUIDE,
+  CHAPTER5_GUIDE,
+  CHAPTER6_GUIDE,
+} from '../src/tutorial/script.ts'
 
 // チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」) で, 4 章 (分析から学習まで) と 5 章
 // (推論と結論) を通す. 3 章の案内で傘の課題の問題を作って 2 つの段を書き出した後, 欄の「次の章」で 4 章へ進み,
 // 「画面で案内する」と吹き出しの「次へ」だけで 2 つの段の学習と判定を読む所まで進め, 2 つの段に学習の判定が
 // 出たことを API で確認する. 続けて「次の章」で 5 章へ進み, 「次へ」と推論するデータを選ぶ所だけで結論と理由を
 // 読む所まで進め, 推論の結果ができたことを API で確認する. 5 章は学習の済んだ問題が要るので, 4 章の続きとして
-// 同じ通しに置く (別の通しにすると 3 章と 4 章をもう一度通すことになるため). 学習を含むので journey の project で
+// 同じ通しに置く (別の通しにすると 3 章と 4 章をもう一度通すことになるため). 6 章 (前提と条件を変える) も 5 章の
+// 結果の画面から始まるので, 同じ通しの続きで「次へ」と使う人が決める所だけで, 損の比を動かして戻し, 傘の決め方を
+// 5 mm にして 2 段目を作り直し, 2 つの結果を比べの画面に並べる. 学習を含むので journey の project で
 // 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする
 // (使う人として, 学習を開始する前に欄を書き替える)
 
@@ -98,10 +106,10 @@ async function oneEpoch(page: Page): Promise<void> {
   await epochs.press('Enter')
 }
 
-test('チュートリアルの画面の案内で 3 章の後に「次へ」だけで 4 章の学習と判定から 5 章の結論まで通せる', async ({
+test('チュートリアルの画面の案内で 3 章の後に「次へ」だけで 4 章の学習と判定から 6 章の結果の比べまで通せる', async ({
   page,
 }) => {
-  test.setTimeout(1_800_000)
+  test.setTimeout(2_700_000)
   const file = writeWeather()
   await openStudio(page)
   const made = await runChapter3(page, file)
@@ -176,6 +184,7 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
     )
   }
   await runChapter5(page, file, made)
+  await runChapter6(page, file, made)
 })
 
 /** 5 章の案内を, 「次へ」と推論するデータを選ぶ所だけで最後まで進め, 推論の結果ができたことを API で確認する */
@@ -261,6 +270,120 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
   expect((body.results?.items ?? []).map((item) => item.id)).toContain(
     decodeURIComponent(match![1]!),
   )
+  await bubble.getByRole('button', { name: '案内を閉じる' }).click()
+  await expect(bubble).toHaveCount(0)
+}
+
+/**
+ * 6 章の手順の「次へ」を押した後, 次の手順に進むまでに案内が使う人に任せる所 (上書きするか, 判定が赤のときに
+ * 進むか, 推論するデータを選ぶか) を, 使う人として済ませる
+ */
+async function settle(page: Page, bubble: Locator, next: Locator, file: string): Promise<void> {
+  const retry = bubble.getByRole('button', { name: 'もう一度試す' })
+  const overwriteBox = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+  const overwriteDataset = bubble.getByText(/「上書きして書き出す」を押してください。/)
+  const overwriteModel = bubble.getByText(/前に保存したモデルの定義があります。/)
+  const held = bubble.getByText(/「(承知の上で進む|承知の上で結論を見る)」を押してください。/)
+  const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
+  for (let round = 0; round < 10; round++) {
+    await expect(
+      next.or(retry).or(overwriteBox).or(overwriteDataset).or(overwriteModel).or(held).or(picker),
+    ).toBeVisible(TRAINED)
+    if (await next.isVisible()) return
+    if (await overwriteBox.isVisible()) {
+      await snap(page, 'redo-overwrite')
+      await page
+        .getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+        .getByRole('checkbox', { name: /を上書きする$/ })
+        .check()
+    } else if (await overwriteDataset.isVisible())
+      await page
+        .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
+        .getByRole('button', { name: '上書きして書き出す' })
+        .click()
+    else if (await overwriteModel.isVisible())
+      await page
+        .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+        .getByRole('button', { name: 'この場所に保存' })
+        .click()
+    else if (await held.isVisible())
+      await page.getByRole('button', { name: /^(承知の上で進む|承知の上で結論を見る)$/ }).click()
+    else if (await picker.isVisible()) {
+      await picker.getByLabel('パス').fill(file)
+      await picker.getByRole('button', { name: '移動' }).click()
+      await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
+    } else if (await retry.isVisible()) {
+      await registerHeld(page, bubble, next)
+      return
+    }
+    // 使う人の操作を受けて, 案内が次の手順へ進むか, 次に任せる所を出すまで少し置く
+    await page.waitForTimeout(1_000)
+  }
+}
+
+/**
+ * 6 章の案内を, 「次へ」と使う人が決める所だけで最後まで進める. 比べの画面に 2 つの結果が並び, 「前提を変えて
+ * 試す」で動かした見逃しの損が問題に書かれていない (「元に戻す」で戻し, 「この値を問題に反映する」は押さない)
+ * ことを API で確認する
+ */
+async function runChapter6(page: Page, file: string, made: string): Promise<void> {
+  const total = CHAPTER6_GUIDE.length
+  const bubble = await startGuide(page, '6 / 7', total)
+  for (let index = 0; index < total - 1; index++) {
+    const text = CHAPTER6_GUIDE[index]!.text
+    await expect(bubble).toContainText(`${index + 1} / ${total}`)
+    await expect(bubble).toContainText(text)
+    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    if (text.includes('「学習・評価の段階へ」を押します')) await placePython(page)
+    if (text.includes('「学習を開始」を押します')) await oneEpoch(page)
+    // 読む所と, 使う人が決める所は光らせて止まる
+    if (
+      /^(「結論」|「試した前提|この値を採るか|「何が違うか」|「比べる相手との損の差」)/.test(text)
+    ) {
+      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+      await snap(page, `ch6-${index}`)
+    }
+    await bubble.getByRole('button', { name: '次へ' }).click()
+    if (text.includes('見逃しの損を')) {
+      // 損の値は 1 字ずつ入るので, 入れている途中を撮る
+      if (text.startsWith('「前提を変えて試す」で')) {
+        await page.waitForTimeout(500)
+        await snap(page, 'ch6-typing-miss')
+      }
+    }
+    if (text.includes('「比べる値」を')) {
+      await page.waitForTimeout(700)
+      await snap(page, 'ch6-typing-derive')
+    }
+    await settle(page, bubble, bubble.getByText(`${index + 2} / ${total}`), file)
+    await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
+  }
+
+  // 最後の手順は「次へ」を出さずに止まる
+  await expect(bubble).toContainText(CHAPTER6_GUIDE[total - 1]!.text)
+  await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
+
+  // 比べの画面に 2 つの結果が並び, 何が違うかが出た
+  await expect(page).toHaveURL(/\/infer\/results\/compare\?/)
+  await expect(page.getByRole('region', { name: '何が違うか' })).toBeVisible()
+  const ids = new URL(page.url()).searchParams.get('ids')?.split(',') ?? []
+  expect(ids).toHaveLength(2)
+  const response = await page.request.get(`/api/studio/problems/${encodeURIComponent(made)}`)
+  expect(response.ok()).toBe(true)
+  const body = (await response.json()) as { results: { items: { id: string }[] } | null }
+  const known = (body.results?.items ?? []).map((item) => item.id)
+  for (const id of ids) expect(known).toContain(decodeURIComponent(id))
+
+  // 試した見逃しの損は問題に書かれず, 付録の値のまま
+  const problem = await page.request.get(`/api/problem/problems/${encodeURIComponent(made)}`)
+  expect(problem.ok()).toBe(true)
+  const { questions } = (await problem.json()) as { questions: { id: string; value: unknown }[] }
+  const decision = questions.find((item) => item.id === 'action.decision')?.value as
+    { miss_cost?: number } | undefined
+  expect(decision?.miss_cost).toBe(
+    (umbrellaAnswer('action.decision') as { miss_cost: number }).miss_cost,
+  )
+  expect(String(decision?.miss_cost)).not.toBe(TRIAL_MISS_COST)
   await bubble.getByRole('button', { name: '案内を閉じる' }).click()
   await expect(bubble).toHaveCount(0)
 }

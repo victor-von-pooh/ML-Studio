@@ -5,7 +5,16 @@ import {
   CHAPTER3_GUIDE,
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
+  CHAPTER6_GUIDE,
   answerQuestion,
+  changesCard,
+  chapter6Place,
+  gapRow,
+  missField,
+  partButton,
+  reshapeButton,
+  statusChanged,
+  trialCheck,
   conclusionCard,
   finalAnswer,
   inferEntry,
@@ -46,17 +55,19 @@ describe('画面の案内の台本', () => {
     document.body.innerHTML = ''
   })
 
-  it('3 章から 5 章に台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
+  it('3 章から 6 章に台本があり, 手順の文は「。」で閉じ, 欄の手順の行を指す', () => {
     expect(guideFor(3)).toBe(CHAPTER3_GUIDE)
     expect(guideFor(4)).toBe(CHAPTER4_GUIDE)
     expect(guideFor(5)).toBe(CHAPTER5_GUIDE)
     expect(guideFor(2)).toBeNull()
-    expect(guideFor(6)).toBeNull()
+    expect(guideFor(6)).toBe(CHAPTER6_GUIDE)
+    expect(guideFor(7)).toBeNull()
     expect(guideFor(null)).toBeNull()
     for (const [number, guide] of [
       [3, CHAPTER3_GUIDE],
       [4, CHAPTER4_GUIDE],
       [5, CHAPTER5_GUIDE],
+      [6, CHAPTER6_GUIDE],
     ] as const) {
       const chapter = CHAPTERS.find((item) => item.number === number)!
       for (const step of guide) {
@@ -954,5 +965,183 @@ describe('5 章の台本', () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     expect(finalAnswer(document)).toBeNull()
     expect(lossLine(document)).toBeNull()
+  })
+})
+
+describe('6 章の台本', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    window.history.replaceState(null, '', '/')
+  })
+
+  /** 6 章の, 文が text で始まる手順 */
+  const step = (text: string) => CHAPTER6_GUIDE.find((item) => item.text.startsWith(text))!
+
+  /** 傘の課題の問題 p1 を始めた案内の部品 */
+  const started = (pressed: string[]) => {
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    return ctx
+  }
+
+  it('今の画面が手順のどこに当たるかを, 経路と作り直しの進みで見分ける', () => {
+    const place = (url: string, redo?: 'redo' | 'inferred') => {
+      window.history.replaceState(null, '', url)
+      return chapter6Place(document, { problem: 'p1', redo })
+    }
+    expect(place('/infer/results/r1?project=p1')).toBe(0)
+    expect(place('/infer/results/r1?project=p1', 'redo')).toBe(7)
+    expect(place('/problem/problems/p1')).toBe(1)
+    expect(place('/data/sources/s1?project=p1')).toBe(2)
+    expect(place('/model?project=p1')).toBe(3)
+    expect(place('/train/projects/x/runs/r2?project=p1')).toBe(4)
+    expect(place('/infer/chains/p1?project=p1', 'redo')).toBe(5)
+    expect(place('/infer/chains/p1?project=p1', 'inferred')).toBe(8)
+    // 比べの画面の経路も /infer/results/ で始まるが, 結果の画面とはみなさない
+    expect(place('/infer/results/compare?ids=a,b&project=p1', 'inferred')).toBe(9)
+  })
+
+  it('結果の画面で見逃しの損を入れ, 決め直した結論を待ち, 「この値を問題に反映する」は押さずに「元に戻す」で戻す', async () => {
+    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
+    document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>2026-12-13 は傘を持っていく</p></section>
+      <section aria-labelledby="f"><h2 id="f"><button aria-expanded="false">調整する 既定のまま</button></h2><div id="fold"></div></section></div>`
+    const fold = document.querySelector('button')!
+    fold.addEventListener('click', () => {
+      fold.setAttribute('aria-expanded', 'true')
+      document.getElementById('fold')!.innerHTML =
+        `<section aria-labelledby="t"><div><h2 id="t">前提を変えて試す</h2>
+        <button id="reset" disabled>元に戻す</button></div>
+        <label for="m">見逃し 1 日の損</label><input id="m" type="range" />
+        <input type="text" aria-label="見逃し 1 日の損 (数)" value="5" /><div id="check"></div></section>`
+    })
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    ctx.type = async (element, text) => {
+      element.value = text
+      // 値を動かすと「元に戻す」と「この値を問題に反映する」が出て, 試した前提で結論が決め直される
+      ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
+      document.getElementById('check')!.innerHTML =
+        '<div><h3>試した前提で答え合わせを数え直す</h3><table></table></div><div><button>この値を問題に反映する</button></div>'
+      document
+        .querySelector('[aria-label="結論"]')!
+        .insertAdjacentHTML('beforeend', '<p>前提を変えて試した結論。</p>')
+    }
+    for (const index of [0, 1, 2, 3, 4]) await CHAPTER6_GUIDE[index]!.run(ctx)
+    expect(pressed).toEqual(['調整する 既定のまま'])
+    expect(missField(document)?.value).toBe('2')
+    expect(trialCheck(document)?.querySelector('h3')?.textContent).toBe(
+      '試した前提で答え合わせを数え直す',
+    )
+    // 「元に戻す」は押すが, 「この値を問題に反映する」は押さない
+    document.getElementById('reset')!.addEventListener('click', (event) => {
+      ;(event.target as HTMLButtonElement).disabled = true
+    })
+    await step('「元に戻す」を押して').run(ctx)
+    expect(pressed).toEqual(['調整する 既定のまま', '元に戻す'])
+  })
+
+  it('作り直しを始めた後の画面では, 損の比の手順を飛ばす', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    for (const index of [0, 1, 2, 3, 4, 5]) await CHAPTER6_GUIDE[index]!.run(ctx)
+    expect(pressed).toEqual([])
+    expect(ctx.memo.redo).toBe('redo')
+  })
+
+  it('5 の節の段の欄の 2 段目と, データの読み方の 2 段目の「読み方を変える」を探す', () => {
+    document.body.innerHTML = `<section aria-label="段"><ol aria-label="段の並び">
+      <li><button aria-pressed="true">1 段目「天気」</button><button>書き出す</button></li>
+      <li><button aria-pressed="false">2 段目「傘」</button><button>書き出す</button></li></ol></section>
+      <section aria-labelledby="r"><h3 id="r">データの読み方</h3><ul>
+      <li><span>「天気」の段: data.csv</span><button>読み方を変える</button></li>
+      <li><span>「傘」の段: data.csv</span><button id="second">読み方を変える</button></li></ul></section>`
+    expect(partButton(document, '2 段目')?.textContent).toBe('2 段目「傘」')
+    expect(reshapeButton(document)?.id).toBe('second')
+  })
+
+  it('読み方を決めるダイアログで作る列の比べる値を入れ直して読む', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `<dialog open aria-label="読み方を決める: data.csv">
+      <div aria-label="1 番目の作る列"><input value="umbrella" /><select aria-label="元の列"><option>rain</option></select>
+      <input id="value" value="1" /></div><button>この読み方で読む</button></dialog>`
+    document.querySelector('dialog button')!.addEventListener('click', () => {
+      document.querySelector('dialog')!.removeAttribute('open')
+    })
+    const pressed: string[] = []
+    await step('作る列 umbrella の「比べる値」を').run(started(pressed))
+    expect((document.getElementById('value') as HTMLInputElement).value).toBe('5')
+    expect(pressed).toEqual(['この読み方で読む'])
+  })
+
+  it('推論するデータに前のファイルが入っていて読めれば, 選ばずにそのまま進む', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = `<div id="stage"><label for="s0">推論パッケージ</label>
+      <select id="s0"><option value="b2" selected>b2</option></select>
+      <label for="src">推論するデータ</label><div><input id="src" value="~/data/recent.csv"><button>選ぶ</button></div>
+      <div><h3>読み方を決める</h3><p>学習のときと同じ読み方で読めます (14 行)。</p></div></div>`
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'redo'
+    await step('「推論するデータ」には').run(ctx)
+    expect(pressed).toEqual([])
+  })
+
+  it('段をつなぐ画面で新しい 2 つの結果にチェックを入れて比べ, 比べの画面の読む所を指す', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = `<div id="stage"><section aria-labelledby="d"><h2 id="d">
+      <button aria-expanded="false">詳しく見る</button></h2><div id="more"></div></section></div>`
+    const fold = document.querySelector('button')!
+    fold.addEventListener('click', () => {
+      fold.setAttribute('aria-expanded', 'true')
+      document.getElementById('more')!.innerHTML =
+        `<section aria-labelledby="c"><header><h2 id="c">この問題の結果</h2>
+        <button id="go" disabled>選んだ結果を比べる (0 件)</button></header><ul>
+        <li><input type="checkbox" aria-label="傘は5mm以上 (12/22 10:00) の結果を比べる" /></li>
+        <li><input type="checkbox" aria-label="12/22 09:00 の結果を比べる" /></li>
+        <li><input type="checkbox" aria-label="12/21 09:00 の結果を比べる" /></li></ul></section>`
+      document.querySelectorAll('input').forEach((box) =>
+        box.addEventListener('click', () => {
+          const chosen = document.querySelectorAll('input:checked').length
+          ;(document.getElementById('go') as HTMLButtonElement).disabled = chosen < 2
+        }),
+      )
+      document.getElementById('go')!.addEventListener('click', () => {
+        window.history.replaceState(null, '', '/infer/results/compare?ids=a,b&project=p1')
+        document.body.innerHTML = `<div id="stage"><section aria-labelledby="w"><h2 id="w">何が違うか</h2></section>
+          <table><tbody><tr><th scope="row">比べる相手との損の差 違う</th><td>比べる相手より 2 大きい</td></tr></tbody></table></div>`
+      })
+    })
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'inferred'
+    await step('「詳しく見る」の欄を開き').run(ctx)
+    // チェックボックスは名前の文字を持たないので, 押した記録は空の文字になる
+    expect(pressed).toEqual(['詳しく見る', '', '', '選んだ結果を比べる (0 件)'])
+    expect(changesCard(document)?.textContent).toBe('何が違うか')
+    expect(gapRow(document)?.querySelector('td')?.textContent).toBe('比べる相手より 2 大きい')
+    // 比べの画面で始め直しても, 比べ直さない
+    await step('「詳しく見る」の欄を開き').run(ctx)
+    expect(pressed).toHaveLength(4)
+  })
+})
+
+describe('押した後に済んだかを見る所', () => {
+  it('押す前と同じ文が出ても, ボタンが処理中の名前に替わったのを見ていれば済みとみなす', () => {
+    document.body.innerHTML =
+      '<section id="r"><p role="status">入れました</p></section><button id="b">入力と出力を作る</button>'
+    let busy = false
+    const done = statusChanged(
+      () => document.getElementById('r'),
+      '入れました',
+      () => busy,
+    )
+    // 押す前の文が残っているだけでは済みとみなさない
+    expect(done()).toBe(false)
+    busy = true
+    expect(done()).toBe(true)
+    // busy を渡さなければ, 同じ文のままでは済みとみなさない
+    const plain = statusChanged(() => document.getElementById('r'), '入れました')
+    expect(plain()).toBe(false)
   })
 })

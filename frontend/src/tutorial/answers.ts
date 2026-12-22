@@ -147,3 +147,12 @@ export const UMBRELLA_ANSWERS: readonly (readonly [string, unknown])[] = [
 export function umbrellaAnswer(id: string): unknown {
   return UMBRELLA_ANSWERS.find(([key]) => key === id)?.[1]
 }
+
+/** 6 章で「前提を変えて試す」の見逃しの損に入れる値 (付録の損得の 5 から下げる) */
+export const TRIAL_MISS_COST = '2'
+
+/** 6 章で傘の決め方を変えるときの, 作る列 `umbrella` の比べる値 (降水量が 5 mm 以上の日を 1 にする) */
+export const REDO_DERIVE_VALUE = '5'
+
+/** 6 章で作り直した 2 段目を書き出すときの実験の名前 */
+export const REDO_EXPERIMENT_NAME = '傘は5mm以上'
