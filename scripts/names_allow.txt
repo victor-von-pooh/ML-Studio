@@ -41,6 +41,11 @@ ML-Provide/ML-Inference/src/ml_inference/uplift.py: 確率の差: ML-Inference �
 ML-Provide/ML-Inference/src/ml_inference/uplift.py: 値の差: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が EFFECT_UNIT_NAMES と同じことを確かめる
 ML-Provide/ML-Inference/src/ml_inference/anomaly.py: 回せる件数の上限: ML-Inference は ML-Quest に依存できない. ML-Quest の test_names が DECISION_FIELD_NAMES と同じことを確かめる
 ML-Provide/ML-Inference/src/ml_inference/demand.py: 発注の損: ML-Inference は ML-Quest に依存できない. 持ち主は ML-Quest の METRIC_NAMES の order_cost. ML-Quest の test_names が METRIC_NAMES と同じことを確かめる (ML-Quest #425 で足したテスト. 1d3c0ea から入る)
+ML-Provide/ML-Inference/src/ml_inference/baseline.py: 今のやり方: ML-Inference は ML-Quest に依存できない. ML-Quest の verdict.KIND_NAMES の current と同じ呼び方
+ML-Provide/ML-Inference/src/ml_inference/decision.py: 今のやり方: ML-Inference は ML-Quest に依存できない. ML-Quest の verdict.KIND_NAMES の current と同じ呼び方
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. ML-ModelControl の templates.ARG_NAMES の condition と同じ呼び方
+ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Inference の names.OWN_BUNDLE_KIND_NAMES と同じ呼び方
+ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Inference の names.OWN_BUNDLE_KIND_NAMES と同じ呼び方
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
