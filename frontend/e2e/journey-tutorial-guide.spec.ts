@@ -49,6 +49,16 @@ async function runChapter3(page: Page, file: string): Promise<string> {
       await picker.getByRole('button', { name: '移動' }).click()
       await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
     }
+    // 前の通し (同じ ML-Studio の他の e2e) が同じ名前の問題を書き出していると, 書き出す場所に前の
+    // ファイルがあり, 案内は「上書きする」のチェックを使う人に任せて待つ. 使う人としてチェックを入れる
+    const next = bubble.getByText(`${index + 2} / ${total}`)
+    const overwrite = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+    await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
+    if (await overwrite.isVisible())
+      await page
+        .getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+        .getByRole('checkbox', { name: /を上書きする$/ })
+        .check()
     await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     if (index === 1) made = new URL(page.url()).pathname.split('/').pop()!
   }
@@ -110,6 +120,17 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
       await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await snap(page, `training-${index}`)
       await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
+    } else if (text.includes('「学習のプロジェクトへ書き出す」を押します')) {
+      // 前の通しが同じ場所にデータセットを書き出していると, 上書きするかを使う人に任せて待つ
+      const next = bubble.getByText(`${index + 2} / ${total}`)
+      const overwrite = bubble.getByText(/「上書きして書き出す」を押してください。/)
+      await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
+      if (await overwrite.isVisible())
+        await page
+          .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
+          .getByRole('button', { name: '上書きして書き出す' })
+          .click()
+      await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     } else await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
     if (text.includes('「この問題から始める」')) await snap(page, 'second-part')
   }

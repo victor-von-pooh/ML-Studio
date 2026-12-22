@@ -9,6 +9,8 @@ import {
   guideFor,
   openedProblem,
   openedProject,
+  launchLink,
+  modelEntry,
   verdictCard,
   type GuideContext,
 } from './script'
@@ -237,6 +239,42 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('書き出す場所に前のファイルがあって書き出せなければ, 使う人が「上書きする」にチェックを入れるのを待って書き出し直す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <label><input type="checkbox" />既にあるファイル (problem.yaml) を上書きする</label>
+        <p id="note"></p>
+        <button>書き出して次の段階へ</button>
+      </dialog>`
+    const box = document.querySelector<HTMLInputElement>('input')!
+    document.querySelector('button')!.addEventListener('click', () => {
+      if (box.checked) window.history.replaceState(null, '', '/data/sources')
+      else
+        document.getElementById('note')!.textContent =
+          '同じ名前のファイルがあるので書き出せませんでした。'
+    })
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (target, text, done) => {
+      asked.push(text)
+      expect(target(document)).toBe(box)
+      expect(done()).toBe(false)
+      box.checked = true
+      expect(done()).toBe(true)
+    }
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.startsWith('「書き出して次の段階へ」'),
+    )!
+    await exportStep.run(ctx)
+    expect(asked).toEqual([expect.stringContaining('「上書きする」にチェックを入れてください。')])
+    expect(pressed).toEqual(['書き出して次の段階へ', '書き出して次の段階へ'])
+    expect(window.location.pathname).toBe('/data/sources')
+    window.history.replaceState(null, '', '/')
+  })
+
   it('案内が作っていない問題の書き出すダイアログは書き出さずに理由を出して止まる', async () => {
     window.history.replaceState(null, '', '/problem/problems/mine')
     document.body.innerHTML = `
@@ -425,6 +463,36 @@ describe('4 章の台本', () => {
     expect(pressed).toHaveLength(1)
   })
 
+  it('前に書き出したデータセットがあれば, 使う人が上書きを押すのを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+      <section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button><p role="status"></p></section>`
+    document
+      .querySelector('button')!
+      .addEventListener('click', () =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="学習のプロジェクトへ書き出す"><button>上書きして書き出す</button><button>やめる</button></dialog>',
+        ),
+      )
+    const pressed: string[] = []
+    const asked: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (target, text, done) => {
+      asked.push(text)
+      expect(target(document)?.textContent).toBe('上書きして書き出す')
+      expect(done()).toBe(false)
+      // 使う人が上書きを押した
+      document.querySelector('dialog')!.remove()
+      document.querySelector('[role="status"]')!.textContent = '学習のプロジェクトへ書き出しました'
+      expect(done()).toBe(true)
+    }
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual(['学習のプロジェクトへ書き出す'])
+    expect(asked).toEqual([expect.stringContaining('「上書きして書き出す」を押してください。')])
+  })
+
   it('学習を開始して終わるのを待ち, 失敗したら理由を出して止まる', async () => {
     const run = step('「学習を開始」を押します').run
     for (const [state, fails] of [
@@ -466,5 +534,25 @@ describe('4 章の台本', () => {
     expect(verdictCard(document)?.getAttribute('aria-labelledby')).toBe('v')
     window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
     expect(verdictCard(document)).toBeNull()
+  })
+
+  it('前に登録した学習のプロジェクトでは, プロジェクトの画面の「学習を起動」を押す', () => {
+    document.body.innerHTML = '<a href="/train/projects/x/launch">学習を起動</a>'
+    window.history.replaceState(null, '', '/train/projects/x?project=p1')
+    expect(launchLink(document)?.textContent).toBe('学習を起動')
+    window.history.replaceState(null, '', '/train/projects/x/launch?project=p1')
+    expect(launchLink(document)).toBeNull()
+  })
+
+  it('モデルを前に保存した問題では, 段階の並びの「モデルの作成・選定」へ移る', () => {
+    document.body.innerHTML = `<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>
+      <button>学習・評価の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定 済み')
+    document.body.innerHTML = `<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>
+      <button>モデルの作成・選定の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定の段階へ')
+    // 書き出す前 (次の段階へのボタンが無い) は押す物が無い
+    document.body.innerHTML = '<nav aria-label="段階"><a href="/model">モデルの作成・選定</a></nav>'
+    expect(modelEntry(document)).toBeNull()
   })
 })

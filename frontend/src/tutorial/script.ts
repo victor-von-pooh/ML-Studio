@@ -618,12 +618,49 @@ async function exportAndGo(ctx: GuideContext): Promise<void> {
     '「書き出して次の段階へ」',
   )
   await ctx.press(go)
-  await waitFor(
-    () => /^\/data(\/|$)/.test(doc.location?.pathname ?? ''),
+  const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
+  const refused = await waitFor(
+    () => (moved() ? 'moved' : overwriteRefused(doc)),
     signal,
     'データの分析の段階',
     60_000,
   )
+  if (refused === 'moved') return
+  // 書き出す場所に前に書き出したファイルがあった. 上書きするかは使う人が決めるので, チェックを光らせて待つ
+  await ctx.waitUser(
+    (now) => overwriteBox(now),
+    '書き出す場所に、前に書き出したファイルがあります。上書きしてよければ「上書きする」にチェックを入れてください。チェックを入れると、案内がもう一度書き出します。',
+    () => refused.checked || !refused.isConnected,
+  )
+  const again = await waitFor(
+    () => {
+      const open = namedDialog(doc, EXPORT)
+      const button = open === null ? null : findByRole(open, 'button', /書き出して次の段階へ$/)
+      return button instanceof HTMLButtonElement && !button.disabled ? button : null
+    },
+    signal,
+    '「書き出して次の段階へ」',
+  )
+  await ctx.press(again)
+  await waitFor(moved, signal, 'データの分析の段階', 60_000)
+}
+
+/** 書き出すダイアログの, 既にあるファイルを上書きするチェック (無ければ null) */
+function overwriteBox(doc: Document): HTMLInputElement | null {
+  const dialog = namedDialog(doc, EXPORT)
+  const box = dialog === null ? null : findByRole(dialog, 'checkbox', /を上書きする$/)
+  return box instanceof HTMLInputElement ? box : null
+}
+
+/**
+ * 同じ名前のファイルがあって書き出せなかったときの, 上書きするチェック (チェックが入っていないときだけ.
+ * 書き出せていれば null)
+ */
+function overwriteRefused(doc: Document): HTMLInputElement | null {
+  const box = overwriteBox(doc)
+  if (box === null || box.checked) return null
+  const text = namedDialog(doc, EXPORT)?.textContent ?? ''
+  return text.includes('書き出せませんでした') ? box : null
 }
 
 /** 段の型のカード name を, 段 part の役割の問いの近くから押す */
@@ -929,6 +966,14 @@ const DATA_SOURCE = /^\/data\/sources\/[^/]+/
 const MODEL_STAGE = /^\/model(\/|$)/
 /** 学習・評価の段階の学習を起動する画面 */
 const LAUNCH = /^\/train\/projects\/[^/]+\/launch/
+/** 学習・評価の段階の学習のプロジェクトの画面 (実験の一覧) */
+const PROJECT_PAGE = /^\/train\/projects\/[^/]+\/?$/
+
+/** 学習のプロジェクトの画面にある「学習を起動」のリンク (その画面でなければ null) */
+export function launchLink(doc: Document): HTMLElement | null {
+  return onPath(doc, PROJECT_PAGE) ? findByRole(doc, 'link', '学習を起動') : null
+}
+
 /** 学習・評価の段階のジョブの画面 */
 const JOB = /^\/train\/jobs\/[^/]+/
 /** 学習・評価の段階の実験の画面 */
@@ -1053,30 +1098,81 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
   if (button === null)
     throw new GuideMismatch('「学習のプロジェクトへ書き出す」が画面に出ませんでした。')
   await ctx.press(button)
-  await waitFor(
-    () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました'),
+  const written = () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました')
+  const overwrite = () => {
+    const dialog = namedDialog(doc, DATASET_EXPORT)
+    return dialog === null ? null : findByRole(dialog, 'button', OVERWRITE_DATASET)
+  }
+  const failed = '学習のプロジェクトへ書き出せませんでした。画面の文を読んでください。'
+  const first = await waitFor(
+    () => (written() ? 'written' : overwrite()),
     signal,
     '書き出しの終わり',
     60_000,
-    '学習のプロジェクトへ書き出せませんでした。画面の文を読んでください。',
+    failed,
   )
+  if (first === 'written') return
+  // 前に書き出したデータセットがある. 上書きするかは使う人が決めるので, ボタンを光らせて待つ
+  await ctx.waitUser(
+    overwrite,
+    `前に書き出したデータセットがあります。上書きしてよければ「${OVERWRITE_DATASET}」を押してください。押すと、案内が続きを進めます。`,
+    () => written() || namedDialog(doc, DATASET_EXPORT) === null,
+  )
+  await waitFor(written, signal, '書き出しの終わり', 60_000, failed)
 }
 
-/** 「モデルの作成・選定の段階へ」を押し, 学習のプロジェクトのダイアログが開くのを待つ */
+/** データの分析の段階で, 前に書き出したデータセットを上書きするボタン */
+const OVERWRITE_DATASET = '上書きして書き出す'
+
+/** データの分析の段階から次の段階へ移るボタン */
+const TO_MODEL = 'モデルの作成・選定の段階へ'
+const TO_TRAIN = '学習・評価の段階へ'
+/** モデルの作成・選定の段階で学習のプロジェクトのダイアログを開くボタン */
+const OPEN_MODEL_DIALOG = MODEL_DIALOG
+
+/**
+ * モデルの作成・選定の段階へ移る所. 書き出した後は「モデルの作成・選定の段階へ」が出る. 前にモデルを
+ * 保存した問題では次の段階が学習・評価になり, そのボタンの代わりに「学習・評価の段階へ」が出るので, 段階の
+ * 並びの「モデルの作成・選定」を使う (書き出し直したデータセットから入力と出力を作り直すため)
+ */
+export function modelEntry(doc: Document): HTMLElement | null {
+  const button = findByRole(doc, 'button', TO_MODEL)
+  if (button !== null) return button
+  if (findByRole(doc, 'button', TO_TRAIN) === null) return null
+  const nav = doc.querySelector('nav[aria-label="段階"]')
+  return nav === null ? null : findByRole(nav, 'link', /^モデルの作成・選定/)
+}
+
+/** モデルの作成・選定の段階へ移り, 学習のプロジェクトのダイアログが開くのを待つ */
 async function goModel(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (namedDialog(doc, MODEL_DIALOG) !== null || onPath(doc, /^\/train(\/|$)/)) return
   if (!onPath(doc, MODEL_STAGE)) {
-    const button = findByRole(doc, 'button', 'モデルの作成・選定の段階へ')
-    if (button === null)
-      throw new GuideMismatch('「モデルの作成・選定の段階へ」が画面に出ませんでした。')
-    await ctx.press(button)
+    const entry = await waitFor(
+      () => modelEntry(doc),
+      signal,
+      `「${TO_MODEL}」`,
+      30_000,
+      `「${TO_MODEL}」が画面に出ませんでした。`,
+    )
+    await ctx.press(entry)
   }
+  // 段階の並びから移ったときはダイアログが自動では開かないので, 開くボタンを押す
+  const opened = await waitFor(
+    () =>
+      namedDialog(doc, MODEL_DIALOG) ??
+      (onPath(doc, MODEL_STAGE) ? findByRole(doc, 'button', OPEN_MODEL_DIALOG) : null),
+    signal,
+    `「${MODEL_DIALOG}」のダイアログ`,
+    60_000,
+  )
+  if (opened instanceof HTMLDialogElement) return
+  await ctx.press(opened)
   await waitFor(
     () => namedDialog(doc, MODEL_DIALOG),
     signal,
     `「${MODEL_DIALOG}」のダイアログ`,
-    60_000,
+    30_000,
   )
 }
 
@@ -1119,12 +1215,23 @@ async function saveModel(ctx: GuideContext): Promise<void> {
 async function goTrain(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, LAUNCH) || onPath(doc, JOB) || onPath(doc, RUN)) return
-  const button = await waitFor(
-    () => dialogButton(doc, '学習・評価の段階へ'),
+  if (!onPath(doc, PROJECT_PAGE)) {
+    const button = await waitFor(
+      () => dialogButton(doc, '学習・評価の段階へ'),
+      signal,
+      '「学習・評価の段階へ」',
+    )
+    await ctx.press(button)
+  }
+  // 前に登録した学習のプロジェクトでは, 学習を起動する画面でなくプロジェクトの画面が開く
+  const reached = await waitFor(
+    () => (onPath(doc, LAUNCH) ? 'launch' : launchLink(doc)),
     signal,
-    '「学習・評価の段階へ」',
+    '学習を起動する画面',
+    60_000,
   )
-  await ctx.press(button)
+  if (reached === 'launch') return
+  await ctx.press(reached)
   await waitFor(() => onPath(doc, LAUNCH), signal, '学習を起動する画面', 60_000)
 }
 
@@ -1193,9 +1300,9 @@ function trainSteps(part: number, verdict: string): GuideStep[] {
       run: onlyStartedProblem(exportDataset),
     },
     {
-      text: '「モデルの作成・選定の段階へ」を押します。学習のプロジェクトのダイアログが開き、役割に合う雛形が入ります。',
+      text: '「モデルの作成・選定の段階へ」を押します。学習のプロジェクトのダイアログが開き、役割に合う雛形が入ります。前にモデルを保存した問題では、このボタンが出ないので、上の段階の並びの「モデルの作成・選定」から開きます。',
       panelStep: 2,
-      target: (doc) => findByRole(doc, 'button', 'モデルの作成・選定の段階へ'),
+      target: modelEntry,
       run: onlyStartedProblem(goModel),
     },
     {
@@ -1211,9 +1318,9 @@ function trainSteps(part: number, verdict: string): GuideStep[] {
       run: onlyStartedProblem(saveModel),
     },
     {
-      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。',
+      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。',
       panelStep: 3,
-      target: (doc) => dialogButton(doc, '学習・評価の段階へ'),
+      target: (doc) => dialogButton(doc, '学習・評価の段階へ') ?? launchLink(doc),
       run: onlyStartedProblem(goTrain),
     },
     {
