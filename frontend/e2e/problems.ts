@@ -129,6 +129,12 @@ export const UNKNOWN_VERDICT = '判定できません'
 export const VERDICT_TITLE =
   /^(.+(を(明らかに)?下回りました|と差があるとは言えません|を上回りました)|判定できません)$/
 
+/**
+ * 既製の特徴の上に頭だけ学習したモデル (微調整する分類の判定の比べる相手) の呼び方. ML-Quest の
+ * verdict.py の KIND_NAMES の head の写しで, backend/tests/test_names_allow.py が同じことを確かめる
+ */
+export const HEAD_RIVAL = '既製の特徴の上に頭だけ学習したモデル'
+
 /** 判定のカードの region を, 見出しのどれかの名前で選ぶ */
 export function verdictCard(scope: Page | Locator): Locator {
   return scope.getByRole('region', { name: VERDICT_TITLE })

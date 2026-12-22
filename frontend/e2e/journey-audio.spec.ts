@@ -4,8 +4,10 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
 import {
+  escapeRegExp,
   exportAndGo,
   expectRecipeOpened,
+  HEAD_RIVAL,
   modelDecide,
   openLaunchDetails,
   openResultDetails,
@@ -16,13 +18,17 @@ import {
   SAMPLE_DATA,
   showConclusion,
   STAGE_SHOWN,
+  UNKNOWN_VERDICT,
+  verdictCard,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 既製の音声モデルを微調整する音声の分類 (ML-Studio の docs/DESIGN.md の R36 の最初の組) を, 5 つの段階で
 // 画面から通す. journey.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない. 確かめるのは,
 // データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピ, 定義, 推論パッケージに同じに残る
-// ことと, 定義の名前だけを書き換えると保存の前に止まり, リビジョンを枝の名前にすると警告が出ること.
+// ことと, 定義の名前だけを書き換えると保存の前に止まり, リビジョンを枝の名前にすると警告が出ること. 学習・評価の
+// 判定は既製の特徴の上に頭だけ学習したモデルとも比べ, 推論の結論はその相手を数え直せない相手として挙げて,
+// 学習のときの判定で結論を出すことも確かめる (R33).
 // 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (ネットワークに出ない). 音声は
 // e2e/serve.sh が作る tones (低い音と高い音の 8 kHz の音声. 学習に入れるデータと推論で選ぶデータを兼ねる)
 
@@ -234,6 +240,13 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
+  // 判定のカードが出て, 灰でない. 一部の微調整の分類なので, 既製の特徴の上に頭だけ学習したモデルも
+  // 比べる相手になる. 赤と黄の見出しは色を決めた相手しか言わないので, 比べた相手を全て並べる本文
+  // (「この判定は、…とだけ比べています。」) で確かめる
+  const verdict = verdictCard(page)
+  await expect(verdict).toBeVisible(STAGE_SHOWN)
+  await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
+  await expect(verdict.getByText(/とだけ比べています。/)).toContainText(HEAD_RIVAL)
   await proceedToStage(page, '推論')
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
@@ -265,6 +278,22 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 120_000 })
   await showConclusion(page)
   await openResultDetails(page)
+  // 頭だけ学習したモデルは渡したデータで数え直せないので, 結論の理由はそう言い, 学習のときの判定で結論を出す
+  await expect(
+    page
+      .getByText(
+        new RegExp(
+          `「${escapeRegExp(HEAD_RIVAL)}[^」]*」は渡した表で数え直せないので比べていません。`,
+        ),
+      )
+      .first(),
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole('listitem')
+      .filter({ hasText: /^学習のときの評価 \(学習に使っていない行\): / })
+      .first(),
+  ).toContainText(HEAD_RIVAL)
   // フォルダの 24 件が全て予測される (予測の中身は乱数の重みの小さなモデルで決まるので確かめない)
   await expect(page.getByText(/^24 件のうち 24 件を予測。$/)).toBeVisible({ timeout: 20_000 })
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -84,3 +85,27 @@ def test_allowed_copy_matches_owner(pair: tuple[str, str], owner: str) -> None:
     assert value == owner
     assert pair in allowed_pairs()
     assert value in (ROOT / place).read_text(encoding="utf-8")
+
+
+def test_e2e_head_rival_matches_owner() -> None:
+    """
+    E2E テストが判定と結論の文で探す, 頭だけ学習したモデルの呼び方
+    (frontend/e2e/problems.ts の HEAD_RIVAL) が, ML-Quest の KIND_NAMES の
+    head と同じことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problems = ROOT / "frontend" / "e2e" / "problems.ts"
+    found = re.search(
+        r"^export const HEAD_RIVAL = '([^']+)'$",
+        problems.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert found is not None
+    assert found.group(1) == KIND_NAMES["head"]
