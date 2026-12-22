@@ -1365,33 +1365,73 @@ export function statusChanged(
   }
 }
 
-/** 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ */
+/** 保存を断った ML-CreateArchitecture の文 (データセットと形が合わないので, 入力と出力を作り直すよう返す) */
+const REMAKE_BEFORE_SAVE = '「入力と出力を作る」で作り直してから保存してください'
+
+/**
+ * 「この場所に保存」が, データセットと形が合わないので作り直すよう断られたか (作った時点で出ていた断りは,
+ * 一度消えるまで数えない)
+ */
+function saveRefused(doc: Document): () => boolean {
+  const asked = () =>
+    (modelRegion(doc, '学習のプロジェクトに保存')?.textContent ?? '').includes(REMAKE_BEFORE_SAVE)
+  let gone = !asked()
+  return () => {
+    const now = asked()
+    if (!now) gone = true
+    return gone && now
+  }
+}
+
+/**
+ * 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ. データセットと形が合わないと
+ * 断られたら, 入力と出力を作り直してから保存し直す (2 回まで). ML-CreateArchitecture は, 問題の定義の読み込みが
+ * 「入力と出力を作る」の後に終わると, 編集中の定義と状態の文を前の段の物に戻すことがあり, 押した後の文だけでは
+ * 見分けられないため
+ */
 async function saveModel(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   // 「に保存しました」が出ていても保存し直す (前の段の文が残るため. makeInputs と同じ)
   if (onPath(doc, /^\/train(\/|$)/)) return
-  const button = await waitFor(
-    () => dialogButton(doc, 'この場所に保存'),
-    signal,
-    '「この場所に保存」',
-  )
-  const saved = statusChanged(
-    () => modelRegion(doc, '学習のプロジェクトに保存'),
-    'に保存しました',
-    () => dialogBusy(doc, '保存しています…'),
-  )
-  // 前に保存したモデルの定義がある. 上書きするかは使う人が決めるので, ボタンを光らせて待つ
-  const place = modelRegion(doc, '学習のプロジェクトに保存')
-  if ((place?.textContent ?? '').includes('既にファイルがあります。')) {
-    await ctx.waitUser(
+  for (let attempt = 0; ; attempt++) {
+    const button = await waitFor(
       () => dialogButton(doc, 'この場所に保存'),
-      'この場所には、前に保存したモデルの定義があります。上書きしてよければ「この場所に保存」を押してください。押すと、案内が続きを進めます。',
-      saved,
+      signal,
+      '「この場所に保存」',
     )
-    return
+    const saved = statusChanged(
+      () => modelRegion(doc, '学習のプロジェクトに保存'),
+      'に保存しました',
+      () => dialogBusy(doc, '保存しています…'),
+    )
+    const refused = saveRefused(doc)
+    let done = false
+    let remake = false
+    const settled = () => {
+      if (saved()) done = true
+      else if (refused()) remake = true
+      return done || remake
+    }
+    // 前に保存したモデルの定義がある. 上書きするかは使う人が決めるので, ボタンを光らせて待つ. 作り直して
+    // 保存し直すときは, 使う人が上書きを決めた後なので, 案内が押す
+    const place = modelRegion(doc, '学習のプロジェクトに保存')
+    if (attempt === 0 && (place?.textContent ?? '').includes('既にファイルがあります。')) {
+      await ctx.waitUser(
+        () => dialogButton(doc, 'この場所に保存'),
+        'この場所には、前に保存したモデルの定義があります。上書きしてよければ「この場所に保存」を押してください。押すと、案内が続きを進めます。',
+        settled,
+      )
+    } else {
+      await ctx.press(button)
+      await waitFor(settled, signal, '保存', 30_000, '保存が終わりませんでした。')
+    }
+    if (done) return
+    if (attempt >= 2)
+      throw new GuideMismatch(
+        '入力と出力を作り直しても、モデルの定義を保存できませんでした。画面の文を読んでください。',
+      )
+    await makeInputs(ctx)
   }
-  await ctx.press(button)
-  await waitFor(saved, signal, '保存', 30_000, '保存が終わりませんでした。')
 }
 
 /** 「学習・評価の段階へ」を押し, 学習を起動する画面が開くのを待つ */

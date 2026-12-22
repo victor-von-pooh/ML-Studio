@@ -647,6 +647,42 @@ describe('4 章の台本', () => {
     expect(status.textContent).toContain('umbrella')
   })
 
+  it('保存がデータセットと形が合わないと断られたら, 入力と出力を作り直してから保存し直す', async () => {
+    window.history.replaceState(null, '', '/model?project=p1&part=x')
+    // 定義の読み込みが後から終わり, 1 段目の入力と出力の文に戻っている
+    document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
+      <div role="status">データセットから入れました: 目的変数 temp_mean</div></section>
+      <section aria-label="学習のプロジェクトに保存"><p></p><button id="save">この場所に保存</button>
+      <p role="status"></p><div id="refused"></div></section></dialog>`
+    const refused = document.getElementById('refused')!
+    const saveStatus = document.querySelector(
+      '[aria-label="学習のプロジェクトに保存"] [role="status"]',
+    )!
+    let saves = 0
+    document.getElementById('save')!.addEventListener('click', () => {
+      saves++
+      if (saves === 1)
+        refused.innerHTML =
+          '<p role="alert">保存しませんでした。「入力と出力を作る」で作り直してから保存してください。</p>'
+      else {
+        refused.innerHTML = ''
+        saveStatus.textContent = 'models/umbrella.yaml に保存しました。'
+      }
+    })
+    document.getElementById('make')!.addEventListener('click', () => {
+      document.querySelector(
+        '[aria-label="データセットから入力と出力を作る"] [role="status"]',
+      )!.textContent = 'データセットから入れました: 目的変数 umbrella'
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「この場所に保存」を押して').run(ctx)
+    expect(pressed).toEqual(['この場所に保存', '入力と出力を作る', 'この場所に保存'])
+    expect(saveStatus.textContent).toContain('umbrella')
+  })
+
   it('判定のカードは実験の画面で見出し (h2) を名前にした一番上の枠とする', () => {
     document.body.innerHTML = `<div id="stage"><main>
       <section aria-labelledby="h1x"><h3 id="h1x">名前</h3></section>
