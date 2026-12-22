@@ -37,7 +37,8 @@ import {
 } from './reading.ts'
 
 /**
- * 画面の案内の台本 (docs/DESIGN.md の 12 の節の「画面の案内」). 1 回の「次へ」で 1 つの手順を進める.
+ * 画面の案内の台本 (docs/DESIGN.md の 12 の節の「画面の案内」). 1 回の「次へ」で 1 つの手順が流れる.
+ * 手順の文は短い文の配列 (lines) にし, 手順の中から ctx.say で, 画面で起きる順に 1 つずつ出す.
  * 問題の設定の問いは答えで後の問いが変わるので, 並びを決め打ちにせず, 画面の「次に答える問い」の識別子を
  * 見て, 付録の答え (answers.ts) を入れる. 手順は「この状態にする」の形で書き, 既に済んでいる所は飛ばす
  * (使う人が途中で触っても, 続きを任されたときに同じ手順からやり直せるようにするため)
@@ -49,11 +50,22 @@ export interface GuideContext {
   signal: AbortSignal
   /** 案内が見ている document */
   doc: Document
-  /** 要素を光らせて, 見て分かる間だけ待つ */
+  /**
+   * 手順の文 (lines) の line 番目までを, 1 つずつ出す (前の文を出しておく時間を待ってから替える). 出し終えて
+   * から戻る. near を渡すと, 先にその要素を光らせ, 画面の外にあればスクロールする (押す所が見えないまま
+   * 文を出さないため). 既に出した文の番号なら何もしない
+   */
+  say: (line: number, near?: Element | null) => Promise<void>
+  /**
+   * 手順の文の line 番目までを, 手順を進めながら 1 つずつ出すよう頼む (待たずに戻る). 問いに順に答える所の
+   * ように, 文と操作を 1 つずつ合わせにくい所で使う
+   */
+  cue: (line: number) => void
+  /** 要素を光らせ, カーソルを動かして当て, 見て分かる間だけ待つ */
   point: (element: Element) => Promise<void>
-  /** 要素を光らせて, 値を 1 字ずつ入れる */
+  /** 要素を光らせ, カーソルを当てて, 値を 1 字ずつ入れる */
   type: (element: HTMLInputElement | HTMLTextAreaElement, text: string) => Promise<void>
-  /** 要素を光らせてから押す */
+  /** 要素を光らせ, カーソルを当ててから押す */
   press: (element: HTMLElement) => Promise<void>
   /**
    * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) か, 時間のかかる処理 (学習) の様子を光らせ, 吹き出しに
@@ -82,17 +94,20 @@ export interface GuideMemo {
 
 /** 台本の手順の 1 つ */
 export interface GuideStep {
-  /** 吹き出しに出す, この手順でアプリがすること (画面の文) */
-  text: string
+  /**
+   * 吹き出しに 1 つずつ出す, この手順でアプリがすること (画面の文). 1 つの文は 30 字ほどまでにし,
+   * 画面で起きる順に並べる. 手順の後に残った文は, 順に出してから止まる
+   */
+  lines: readonly string[]
   /** チュートリアルの欄の手順の並びで, この手順に当たる行の位置 (0 から. 当たる行が無ければ null) */
   panelStep: number | null
-  /** 「次へ」を待つ間に光らせる所 (無ければ null) */
+  /** この手順で光らせる所 (アプリがまだ何も指していないときと, 指した所が画面から消えたときに使う. 無ければ null) */
   target: (doc: Document) => Element | null
   /** 「次へ」を押したときにアプリがすること */
   run: (ctx: GuideContext) => Promise<void>
   /**
-   * 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か. 吹き出しには「次へ」を出さず,
-   * 文と「案内を閉じる」だけを出す
+   * 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か. 流れ終えたら吹き出しには「次へ」を
+   * 出さず, 文と「案内を閉じる」だけを出す
    */
   handOff?: boolean
   /**
@@ -100,6 +115,11 @@ export interface GuideStep {
    * 画面を操作する章では, 吹き出しが段階の画面の真ん中を覆わないようにするため)
    */
   centered?: boolean
+}
+
+/** 手順の文を全てつないだ文 (台本の文を一覧にして調べるため) */
+export function guideText(step: GuideStep): string {
+  return step.lines.join('')
 }
 
 /** 問題の設定の, 問題の名前の欄 */
@@ -472,13 +492,25 @@ function sourceAnswered(doc: Document, id: string): boolean {
   return next !== null && next !== id
 }
 
+/** ファイルを選ぶ所で, 手順の文を出す位置 (押す前, ダイアログが開いた後, 使う人を待つ前) */
+interface PickLines {
+  open: number
+  opened: number
+  own: number
+}
+
 /**
  * 段 part の「データを入れる」を押してファイルを選ぶダイアログを開き, 使う人がファイルを選ぶのを待つ.
  * 選ぶと読み方を決めるダイアログが開くか, 手元のデータの問いに答えが入るので, そこで手順を終える
  * (ファイルの場所はアプリが知らないので, 選ぶのは使う人). 読み方を決めるダイアログを使う人が閉じたときも,
  * ここからやり直す
  */
-async function pickData(ctx: GuideContext, part: number, text: string): Promise<void> {
+async function pickData(
+  ctx: GuideContext,
+  part: number,
+  text: string,
+  lines?: PickLines,
+): Promise<void> {
   const { doc, signal } = ctx
   const id = sourceId(part)
   const picked = () => namedDialog(doc, SHAPE) !== null || sourceAnswered(doc, id)
@@ -489,8 +521,13 @@ async function pickData(ctx: GuideContext, part: number, text: string): Promise<
   if (namedDialog(doc, PICKER) === null) {
     const open = buttonNear(doc, id, 'データを入れる')
     if (open === null) throw new GuideMismatch('「データを入れる」が画面に出ませんでした。')
+    if (lines) await ctx.say(lines.open, open)
     await ctx.press(open)
     await waitFor(() => namedDialog(doc, PICKER), signal, 'ファイルを選ぶダイアログ')
+  }
+  if (lines) {
+    await ctx.say(lines.opened)
+    await ctx.say(lines.own)
   }
   // ダイアログを閉じてしまったときは「データを入れる」を光らせ, もう一度開いてもらう
   await ctx.waitUser(
@@ -511,11 +548,19 @@ const PICK_TEXTS = [
   '1 段目と同じ CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
 ] as const
 
+/** 読み方を決める所で, 手順の文を出す位置 (列の名前, 作る列を足す, 作る列の中身, 「この読み方で読む」) */
+interface ShapeLines {
+  names: number
+  derive?: number
+  rule?: number
+  read: number
+}
+
 /**
  * 読み方を決めるダイアログで, 列の名前を 2 章の名前にし, 天気概況の列の「使う」を外し, 傘が要るかの作る列を
  * 足して「この読み方で読む」を押す. 既にその形なら入れ直さない (2 段目は 1 段目の読み方が入って開くため)
  */
-async function fillShape(ctx: GuideContext, part: number): Promise<void> {
+async function fillShape(ctx: GuideContext, part: number, lines?: ShapeLines): Promise<void> {
   const { doc, signal } = ctx
   const id = sourceId(part)
   let dialog = namedDialog(doc, SHAPE)
@@ -528,6 +573,7 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
     dialog = await waitFor(() => namedDialog(doc, SHAPE), signal, '「読み方を決める」のダイアログ')
   }
   const names = new Map(SHAPE_NAMES)
+  if (lines) await ctx.say(lines.names)
   for (const field of Array.from(dialog.querySelectorAll<HTMLInputElement>('input'))) {
     const match = /^(\d+) 列目（(.*)）の名前$/.exec(accessibleName(field))
     if (match === null || !isVisible(field)) continue
@@ -546,6 +592,7 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
   if (rule === null) {
     const add = findByRole(dialog, 'button', '作る列を足す')
     if (add === null) throw new GuideMismatch('「作る列を足す」が画面に出ませんでした。')
+    if (lines?.derive !== undefined) await ctx.say(lines.derive, add)
     await ctx.press(add)
     rule = await waitFor(
       () => dialog.querySelector<HTMLElement>('[aria-label="1 番目の作る列"]'),
@@ -559,6 +606,8 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
     (item) => isTextField(item) && isVisible(item),
   )
   const name = texts[0] ?? null
+  if (lines?.derive !== undefined) await ctx.say(lines.derive, rule)
+  if (lines?.rule !== undefined) ctx.cue(lines.rule)
   if (isTextField(name)) await ctx.type(name, SHAPE_DERIVE.name)
   const from = findByRole(rule, 'combobox', '元の列')
   if (from instanceof HTMLSelectElement) {
@@ -574,6 +623,7 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
   if (isTextField(value)) await ctx.type(value, SHAPE_DERIVE.value)
   const read = findByRole(dialog, 'button', 'この読み方で読む')
   if (read === null) throw new GuideMismatch('「この読み方で読む」が画面に出ませんでした。')
+  if (lines) await ctx.say(lines.read, read)
   await ctx.press(read)
   // 保存先にコピーして読むので, 問いの待ちより長く待つ
   await waitFor(
@@ -597,12 +647,23 @@ function exportButton(doc: Document, row: string): HTMLElement | null {
   return null
 }
 
-/** 段の行の「書き出す」を押し, 学習のプロジェクトを書き出すダイアログを開く */
-async function openExport(ctx: GuideContext, row: string): Promise<void> {
+/**
+ * 段の行の「書き出す」を押し, 学習のプロジェクトを書き出すダイアログを開く. lines を渡すと, 5 の節を開いた
+ * 後に「段」の欄を指す文を, 「書き出す」を押す前に押す所の文を出す
+ */
+async function openExport(
+  ctx: GuideContext,
+  row: string,
+  lines?: { region: number; press: number },
+): Promise<void> {
   const { doc, signal } = ctx
   if (namedDialog(doc, EXPORT) !== null) return
   await openSection(ctx, 5)
   const button = await waitFor(() => exportButton(doc, row), signal, `${row}の行の「書き出す」`)
+  if (lines) {
+    await ctx.say(lines.region, findRegion(doc, '段'))
+    await ctx.say(lines.press, button)
+  }
   await ctx.press(button)
   await waitFor(() => namedDialog(doc, EXPORT), signal, '書き出すダイアログ')
 }
@@ -614,7 +675,10 @@ const ACCEPT = /^それでも書き出す/
  * 書き出すダイアログで「書き出して次の段階へ」を押し, データの分析の段階へ移るのを待つ. 直すところが
  * 残っていれば, 書き出すかは使う人が決めるので, チェックを光らせて使う人が入れるのを待つ
  */
-async function exportAndGo(ctx: GuideContext): Promise<void> {
+async function exportAndGo(
+  ctx: GuideContext,
+  lines?: { press: number; after: number },
+): Promise<void> {
   const { doc, signal } = ctx
   const dialog = namedDialog(doc, EXPORT)
   // 書き出してデータの分析の段階へ移った後なら済み. 問題の画面の URL ではないので, 案内が作った問題かより先に見る
@@ -640,7 +704,9 @@ async function exportAndGo(ctx: GuideContext): Promise<void> {
     signal,
     '「書き出して次の段階へ」',
   )
+  if (lines) await ctx.say(lines.press, go)
   await ctx.press(go)
+  if (lines) ctx.cue(lines.after)
   const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
   const refused = await waitFor(
     () => (moved() ? 'moved' : overwriteRefused(doc)),
@@ -693,6 +759,7 @@ async function pressPartType(ctx: GuideContext, part: number, name: RegExp): Pro
   if (nextQuestionId(doc) !== role) return
   const card = buttonNear(doc, role, name)
   if (card === null) throw new GuideMismatch('型のカードが画面に出ませんでした。')
+  await ctx.say(1, card)
   await ctx.press(card)
   await waitFor(() => nextQuestionId(doc) !== role, signal, '型を入れた後の問い')
 }
@@ -700,7 +767,7 @@ async function pressPartType(ctx: GuideContext, part: number, name: RegExp): Pro
 /** 3 章 (問題の設定) の台本. 新しい問題を作る所から, 2 つの段の学習のプロジェクトを書き出す所まで */
 export const CHAPTER3_GUIDE: readonly GuideStep[] = [
   {
-    text: 'ホームの「新しい問題を作る」を押して、問題を作る画面を開きます。',
+    lines: ['ホームの「新しい問題を作る」を押します。', '問題を作る画面が開きます。'],
     panelStep: 0,
     target: (doc) => findByRole(doc, 'link', '新しい問題を作る'),
     run: async (ctx) => {
@@ -722,10 +789,15 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       }
       await ctx.press(link)
       await waitFor(() => nameField(doc), signal, '「問題の名前」の欄')
+      await ctx.say(1)
     },
   },
   {
-    text: `「問題の名前」に「${UMBRELLA_NAME}」と入れて、「作る」を押します。`,
+    lines: [
+      '「問題の名前」に名前を入れます。',
+      `名前は「${UMBRELLA_NAME}」です。`,
+      '「作る」を押します。',
+    ],
     panelStep: 0,
     target: nameField,
     run: async (ctx) => {
@@ -733,9 +805,11 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       if (onOwnProblem(ctx)) return
       const field = await waitFor(() => nameField(doc), signal, '「問題の名前」の欄')
       if (!isTextField(field)) throw new GuideMismatch('「問題の名前」が文の欄ではありません。')
+      await ctx.say(1, field)
       await ctx.type(field, UMBRELLA_NAME)
       const create = findByRole(doc, 'button', '作る')
       if (create === null) throw new GuideMismatch('「作る」が画面に出ませんでした。')
+      await ctx.say(2, create)
       await ctx.press(create)
       await waitFor(
         () => openedProblem(doc) !== null && nextQuestionId(doc),
@@ -747,79 +821,142 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     },
   },
   {
-    text: '1 の節「課題」の問いに、付録の答えを順に入れます。文の答えは入れた後に「確定」を押します。',
+    lines: [
+      '1 の節「課題」に答えます。',
+      '付録の答えを、問いの順に入れます。',
+      '文の答えは、入れた後に「確定」を押します。',
+    ],
     panelStep: 1,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 1)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(2)
+      await answerSection(ctx, 1)
+    }),
   },
   {
-    text: '2 の節「解けたと言える指標」に答えます。指標の単位は「調整する」の欄にあるので、欄を開いて入れます。',
+    lines: [
+      '2 の節「解けたと言える指標」に答えます。',
+      '指標の単位は「調整する」の欄にあります。',
+      '欄を開いて、単位を入れます。',
+    ],
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(1)
       await answerSection(ctx, 2)
+      await ctx.say(2, findByRole(ctx.doc, 'button', /^調整する/))
       await answerAdjusted(ctx, 'issue.kpi.unit')
     }),
   },
   {
-    text: '3 の節「課題の分解」で、要因と打ち手を 1 行書き、「機械学習で手伝う」にチェックを入れて保存します。',
+    lines: [
+      '3 の節「課題の分解」に答えます。',
+      '要因と打ち手を 1 行書きます。',
+      '「機械学習で手伝う」にチェックを入れます。',
+      '最後に「保存」を押します。',
+    ],
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 3)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(3)
+      await answerSection(ctx, 3)
+    }),
   },
   {
-    text: '4 の節「決めること」で、何を、誰が、いつ決めるかを入れます。',
+    lines: ['4 の節「決めること」に答えます。', '何を、誰が、いつ決めるかを入れます。'],
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 4)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(1)
+      await answerSection(ctx, 4)
+    }),
   },
   {
-    text: '5 の節「機械学習の役割」で、「機械学習を使いますか」に「はい」と答えます。',
+    lines: [
+      '5 の節「機械学習の役割」を開きます。',
+      '「機械学習を使いますか」に答えます。',
+      '「はい」を選びます。',
+    ],
     panelStep: 5,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'ml.parts.0.role')),
+    run: onlyOwnProblem(async (ctx) => {
+      await openSection(ctx, 5)
+      await ctx.say(1, questionField('ml.use', ctx.doc))
+      ctx.cue(2)
+      await answerSection(ctx, 5, 'ml.parts.0.role')
+    }),
   },
   {
-    text: '1 段目の型は「時系列予測」を押します。役割から問題の種類までの答えがまとめて入ります。',
+    lines: [
+      '1 段目の型を選びます。',
+      '「時系列予測」を押します。',
+      '役割から問題の種類までが、まとめて入ります。',
+    ],
     panelStep: 6,
     target: (doc) => buttonNear(doc, 'ml.parts.0.role', /^時系列予測/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 0, /^時系列予測/)),
   },
   {
-    text: '「何を出させますか」に、1 段目で予測する値を入れます。',
+    lines: ['「何を出させますか」に答えます。', '1 段目で予測する値を入れます。'],
     panelStep: 7,
     target: (doc) => questionField('ml.parts.0.what', doc),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'data.source')),
+    run: onlyOwnProblem(async (ctx) => {
+      await ctx.say(1, questionField('ml.parts.0.what', ctx.doc))
+      await answerSection(ctx, 5, 'data.source')
+    }),
   },
   {
-    text: '「手元のデータはどこにありますか」の「データを入れる」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。',
+    lines: [
+      '次は「手元のデータはどこにありますか」です。',
+      '「データを入れる」を押します。',
+      'ファイルを選ぶダイアログが開きます。',
+      'ファイルは自分で選びます。',
+    ],
     panelStep: 7,
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
-    run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0])),
+    run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0], { open: 1, opened: 2, own: 3 })),
   },
   {
-    text: '「読み方を決める」で、列の名前を 2 章の名前に替え、降水量が 1 mm 以上の日を 1 にする列 umbrella を作って、「この読み方で読む」を押します。',
+    lines: [
+      '「読み方を決める」で読み方を入れます。',
+      '列の名前を 2 章の名前に替えます。',
+      '降水量から、作る列 umbrella を足します。',
+      '降水量が 1 mm 以上の日を 1 にする列です。',
+      '「この読み方で読む」を押します。',
+    ],
     panelStep: 7,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
     },
-    run: onlyOwnProblem((ctx) => fillShape(ctx, 0)),
+    run: onlyOwnProblem((ctx) => fillShape(ctx, 0, { names: 1, derive: 2, rule: 3, read: 4 })),
   },
   {
-    text: '1 段目の残りの問い (目的変数、時刻の列、何期先、比べる相手など) に答えます。列を選ぶ問いは、選んだ後に「選び終えた」を押します。',
+    lines: [
+      '1 段目の残りの問いに答えます。',
+      '目的変数、時刻の列、何期先などです。',
+      '比べる相手なども、ここで入れます。',
+      '列を選ぶ問いは、選んでから「選び終えた」を押します。',
+    ],
     panelStep: 4,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 5)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(3)
+      await answerSection(ctx, 5)
+    }),
   },
   {
-    text: `「調整する」の欄を開き、「足す段の名前」に「${SECOND_PART_NAME}」と入れて「段を足す」を押します。`,
+    lines: [
+      '「調整する」の欄を開きます。',
+      `「足す段の名前」に「${SECOND_PART_NAME}」と入れます。`,
+      '「段を足す」を押します。',
+    ],
     panelStep: 8,
     target: (doc) => findByRole(doc, 'button', /^調整する/),
     run: onlyOwnProblem(async (ctx) => {
@@ -837,102 +974,171 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
         '「足す段の名前」の欄',
       )
       if (!isTextField(field)) throw new GuideMismatch('「足す段の名前」が文の欄ではありません。')
+      await ctx.say(1, field)
       await ctx.type(field, SECOND_PART_NAME)
       const add = nearestByRole(field, 'button', '段を足す')
       if (add === null) throw new GuideMismatch('「段を足す」が画面に出ませんでした。')
+      await ctx.say(2, add)
       await ctx.press(add)
       await waitFor(added, signal, '2 段目の問い')
     }),
   },
   {
-    text: '2 段目の「前の段の出力のどれを、この段の入力に使いますか」で、1 段目の temp_mean、humidity、pressure を同じ名前の列に入れて保存します。',
+    lines: [
+      '2 段目の最初の問いに答えます。',
+      '「前の段の出力のどれを、この段の入力に使いますか」です。',
+      '1 段目の出力を 3 つ使います。',
+      'temp_mean、humidity、pressure です。',
+      'それぞれ同じ名前の列に入れて、保存します。',
+    ],
     panelStep: 8,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : (questionField(id, doc) ?? doc.getElementById(`t-${id}`))
     },
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 5, 'ml.parts.1.role')),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(4)
+      await answerSection(ctx, 5, 'ml.parts.1.role')
+    }),
   },
   {
-    text: '2 段目の型は「クラス分類」を押します。1 段目と同じく、問題の種類までの答えがまとめて入ります。',
+    lines: [
+      '2 段目の型を選びます。',
+      '「クラス分類」を押します。',
+      '1 段目と同じく、問題の種類までがまとめて入ります。',
+    ],
     panelStep: 8,
     target: (doc) => buttonNear(doc, 'ml.parts.1.role', /^クラス分類/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 1, /^クラス分類/)),
   },
   {
-    text: '2 段目の「何を出させますか」に答えます。',
+    lines: ['2 段目の「何を出させますか」に答えます。'],
     panelStep: 8,
     target: (doc) => questionField('ml.parts.1.what', doc),
     run: onlyOwnProblem((ctx) => answerSection(ctx, 5, sourceId(1))),
   },
   {
-    text: '2 段目の「データを入れる」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。',
+    lines: [
+      '2 段目の「データを入れる」を押します。',
+      'ファイルを選ぶダイアログが開きます。',
+      'ファイルは自分で選びます。',
+    ],
     panelStep: 8,
     target: (doc) => buttonNear(doc, sourceId(1), 'データを入れる'),
-    run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1])),
+    run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1], { open: 0, opened: 1, own: 2 })),
   },
   {
-    text: '「読み方を決める」には 1 段目の読み方が入っています。同じ形かを確認して、「この読み方で読む」を押します。',
+    lines: [
+      '「読み方を決める」には 1 段目の読み方が入っています。',
+      '同じ形かを確認します。',
+      '「この読み方で読む」を押します。',
+    ],
     panelStep: 8,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
     },
-    run: onlyOwnProblem((ctx) => fillShape(ctx, 1)),
+    run: onlyOwnProblem((ctx) => fillShape(ctx, 1, { names: 1, read: 2 })),
   },
   {
-    text: '2 段目の残りの問い (目的変数、当たりのクラス、時刻の列、比べる相手) に答えます。',
+    lines: [
+      '2 段目の残りの問いに答えます。',
+      '目的変数と当たりのクラスを入れます。',
+      '時刻の列と比べる相手も入れます。',
+    ],
     panelStep: 8,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 5)),
-  },
-  {
-    text: '6 の節で、予測の時点で分かっている列と分からない列を段ごとに選び、「選び終えた」を押します。',
-    panelStep: 4,
-    target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 6)),
-  },
-  {
-    text: '7 の節で、1 段目の比べる相手、最終の答えを決める段、損得を入れます。行動の言い表し方と損得の根拠は「調整する」の欄で入れます。',
-    panelStep: 4,
-    target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
-      await answerSection(ctx, 7)
-      for (const [id] of LATER_ADJUSTED) await answerAdjusted(ctx, id)
+      ctx.cue(2)
+      await answerSection(ctx, 5)
     }),
   },
   {
-    text: '8 の節で、段ごとに最も良いモデルを選ぶ指標を選びます。',
+    lines: [
+      '6 の節に進みます。',
+      '予測の時点で分かっている列を選びます。',
+      '分からない列も選びます。',
+      '段ごとに選び、「選び終えた」を押します。',
+    ],
     panelStep: 4,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 8)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(3)
+      await answerSection(ctx, 6)
+    }),
   },
   {
-    text: '9 の節で、どうなれば成功かを入れます。',
+    lines: [
+      '7 の節に進みます。',
+      '1 段目の比べる相手を入れます。',
+      '最終の答えを決める段を選びます。',
+      '損得を入れます。',
+      '行動の言い表し方は「調整する」の欄で入れます。',
+      '損得の根拠も、同じ欄で入れます。',
+    ],
+    panelStep: 4,
+    target: (doc) => findByRole(doc, 'button', '先へ進む'),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(3)
+      await answerSection(ctx, 7)
+      await ctx.say(4, findByRole(ctx.doc, 'button', /^調整する/))
+      for (const [id] of LATER_ADJUSTED) {
+        if (id === 'action.basis') await ctx.say(5, questionField(id, ctx.doc))
+        await answerAdjusted(ctx, id)
+      }
+    }),
+  },
+  {
+    lines: ['8 の節に進みます。', '段ごとに、最も良いモデルを選ぶ指標を選びます。'],
+    panelStep: 4,
+    target: (doc) => findByRole(doc, 'button', '先へ進む'),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(1)
+      await answerSection(ctx, 8)
+    }),
+  },
+  {
+    lines: ['9 の節に進みます。', 'どうなれば成功かを入れます。'],
     panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
-    run: onlyOwnProblem((ctx) => answerSection(ctx, 9)),
+    run: onlyOwnProblem(async (ctx) => {
+      ctx.cue(1)
+      await answerSection(ctx, 9)
+    }),
   },
   {
-    text: '5 の節の頭の「段」の欄で、1 段目の行の「書き出す」を押します。',
+    lines: [
+      '5 の節を開きます。',
+      '節の頭の「段」の欄を見ます。',
+      '1 段目の行の「書き出す」を押します。',
+    ],
     panelStep: 9,
     target: (doc) => exportButton(doc, '1 段目'),
-    run: onlyOwnProblem((ctx) => openExport(ctx, '1 段目')),
+    run: onlyOwnProblem((ctx) => openExport(ctx, '1 段目', { region: 1, press: 2 })),
   },
   {
-    text: '「書き出して次の段階へ」を押して、1 段目の学習のプロジェクトを書き出します。書き出すと、データの分析の段階へ移ります。',
+    lines: [
+      '1 段目の学習のプロジェクトを書き出します。',
+      '「書き出して次の段階へ」を押します。',
+      '書き出すと、データの分析の段階へ移ります。',
+    ],
     panelStep: 9,
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
-    run: exportAndGo,
+    run: (ctx) => exportAndGo(ctx, { press: 1, after: 2 }),
   },
   {
-    text: '2 段目も書き出すので、上部のバーの段階の並びで「問題の設定」を押して戻ります。',
+    lines: [
+      '次は 2 段目を書き出します。',
+      '問題の設定の段階へ戻ります。',
+      '上部のバーの段階の並びを使います。',
+      '「問題の設定」を押します。',
+    ],
     panelStep: 10,
     target: stageLink,
     run: async (ctx) => {
@@ -941,6 +1147,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const link = stageLink(doc)
       if (link === null)
         throw new GuideMismatch('段階の並びの「問題の設定」が画面に出ませんでした。')
+      await ctx.say(3, link)
       await ctx.press(link)
       await waitFor(
         () => onOwnProblem(ctx) && doc.querySelector('nav[aria-label="問いの節"]'),
@@ -950,22 +1157,32 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     },
   },
   {
-    text: `5 の節の頭の「段」の欄で、2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
+    lines: [
+      '5 の節を開きます。',
+      '節の頭の「段」の欄を見ます。',
+      `2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
+    ],
     panelStep: 10,
     target: (doc) => exportButton(doc, '2 段目'),
-    run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目')),
+    run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
-    text: '「書き出して次の段階へ」を押して、2 段目の学習のプロジェクトを書き出します。',
+    lines: ['2 段目の学習のプロジェクトを書き出します。', '「書き出して次の段階へ」を押します。'],
     panelStep: 10,
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
-    run: exportAndGo,
+    run: (ctx) => exportAndGo(ctx, { press: 1, after: 1 }),
   },
   {
-    text: '3 章の案内はここまでです。2 つの段の学習のプロジェクトを書き出し、データの分析の段階へ移りました。欄の「次の章」で 4 章へ進み、「画面で案内する」を押すと、続きも案内します。',
+    lines: [
+      '3 章の案内はここまでです。',
+      '2 つの段の学習のプロジェクトを書き出しました。',
+      'データの分析の段階へ移りました。',
+      '欄の「次の章」で 4 章へ進みます。',
+      '「画面で案内する」を押すと、続きも案内します。',
+    ],
     panelStep: 10,
     target: () => null,
     run: async () => {},
@@ -1558,7 +1775,9 @@ function trainSteps(part: number, verdict: string, panel?: number): GuideStep[] 
   const name = part === 0 ? '1 段目' : `2 段目「${SECOND_PART_NAME}」`
   const steps: GuideStep[] = [
     {
-      text: `「保存と書き出し」の欄で、${name}の下書きが問題と食い違っていないことを確認して、「学習のプロジェクトへ書き出す」を押します。`,
+      lines: [
+        `「保存と書き出し」の欄で、${name}の下書きが問題と食い違っていないことを確認して、「学習のプロジェクトへ書き出す」を押します。`,
+      ],
       panelStep: 1,
       target: (doc) => {
         const region = findRegion(doc, DATASET_EXPORT)
@@ -1567,43 +1786,47 @@ function trainSteps(part: number, verdict: string, panel?: number): GuideStep[] 
       run: onlyStartedProblem(exportDataset),
     },
     {
-      text: '「モデルの作成・選定の段階へ」を押します。学習のプロジェクトのダイアログが開き、役割に合う雛形が入ります。前にモデルを保存した問題では、このボタンが出ないので、上の段階の並びの「モデルの作成・選定」から開きます。',
+      lines: [
+        '「モデルの作成・選定の段階へ」を押します。学習のプロジェクトのダイアログが開き、役割に合う雛形が入ります。前にモデルを保存した問題では、このボタンが出ないので、上の段階の並びの「モデルの作成・選定」から開きます。',
+      ],
       panelStep: 2,
       target: modelEntry,
       run: onlyStartedProblem(goModel),
     },
     {
-      text: '「入力と出力を作る」を押して、データセットの列からモデルの入力と出力を作ります。',
+      lines: ['「入力と出力を作る」を押して、データセットの列からモデルの入力と出力を作ります。'],
       panelStep: 2,
       target: (doc) => dialogButton(doc, '入力と出力を作る'),
       run: onlyStartedProblem(makeInputs),
     },
     {
-      text: '「この場所に保存」を押して、モデルの定義を学習のプロジェクトに保存します。',
+      lines: ['「この場所に保存」を押して、モデルの定義を学習のプロジェクトに保存します。'],
       panelStep: 2,
       target: (doc) => dialogButton(doc, 'この場所に保存'),
       run: onlyStartedProblem(saveModel),
     },
     {
-      text: '「学習・評価の段階へ」を押します。このボタンが出ないときは、上の段階の並びの「学習・評価」から開きます。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。',
+      lines: [
+        '「学習・評価の段階へ」を押します。このボタンが出ないときは、上の段階の並びの「学習・評価」から開きます。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。',
+      ],
       panelStep: 3,
       target: (doc) => trainEntry(doc) ?? launchLink(doc),
       run: onlyStartedProblem(goTrain),
     },
     {
-      text: '「学習を開始」を押します。エポック数などは既定のままにします。',
+      lines: ['「学習を開始」を押します。エポック数などは既定のままにします。'],
       panelStep: 3,
       target: (doc) => findByRole(doc, 'button', '学習を開始'),
       run: onlyStartedProblem(train),
     },
     {
-      text: '学習が終わりました。「実験を開く」を押して、判定を見ます。',
+      lines: ['学習が終わりました。「実験を開く」を押して、判定を見ます。'],
       panelStep: 4,
       target: (doc) => findByRole(doc, 'link', '実験を開く'),
       run: onlyStartedProblem(openRun),
     },
     {
-      text: verdict,
+      lines: [verdict],
       panelStep: 4,
       target: verdictCard,
       run: onlyStartedProblem(readVerdict),
@@ -1615,7 +1838,9 @@ function trainSteps(part: number, verdict: string, panel?: number): GuideStep[] 
 /** 4 章 (分析から学習まで) の台本. 2 つの段で, データの分析から学習・評価の判定を読むまで */
 export const CHAPTER4_GUIDE: readonly GuideStep[] = [
   {
-    text: '次にすることのバーの 1 段目のボタン (「学習のプロジェクトへ書き出す」) を押して、1 段目のデータの画面を開きます。既に開いていれば、そのまま進みます。',
+    lines: [
+      '次にすることのバーの 1 段目のボタン (「学習のプロジェクトへ書き出す」) を押して、1 段目のデータの画面を開きます。既に開いていれば、そのまま進みます。',
+    ],
     panelStep: 0,
     target: (doc) => barLink(doc, 0) ?? findRegion(doc, DATASET_EXPORT),
     run: onlyStartedProblem((ctx) => openPartData(ctx, 0)),
@@ -1625,7 +1850,9 @@ export const CHAPTER4_GUIDE: readonly GuideStep[] = [
     '判定のカードを読みます。1 段目は、7 の節で決めた比べる相手 (k 期前と同じ) に MAE で勝てたかで判定します。列ごとの表が出ていれば、temp_mean、humidity、pressure のそれぞれが上回ったかを見ます。傘の課題の例では黄の判定で、黄でも先へ進めます。この段を使うか直すかは、あなたが決めます。',
   ),
   {
-    text: `次にすることのバーの「この問題から始める」を押します。段が 2 段目「${SECOND_PART_NAME}」に替わり、2 段目のデータの画面が開きます。`,
+    lines: [
+      `次にすることのバーの「この問題から始める」を押します。段が 2 段目「${SECOND_PART_NAME}」に替わり、2 段目のデータの画面が開きます。`,
+    ],
     panelStep: 5,
     target: (doc) => barLink(doc, 1),
     run: onlyStartedProblem((ctx) => openPartData(ctx, 1)),
@@ -1635,7 +1862,9 @@ export const CHAPTER4_GUIDE: readonly GuideStep[] = [
     '判定のカードを読みます。2 段目は、8 の節で選んだ cross-entropy loss で、学習用データの割合をそのまま答える場合に勝てたかで判定します。傘の課題の例では緑の判定です。「今のやり方をデータでどう書きますか」に答えるよう勧められても、傘の課題では答えずに進みます。この段を使うか直すかは、あなたが決めます。',
   ),
   {
-    text: '4 章の案内はここまでです。2 つの段の学習が終わり、判定を読みました。欄の「次の章」で 5 章へ進み、「画面で案内する」を押すと、続きも案内します。',
+    lines: [
+      '4 章の案内はここまでです。2 つの段の学習が終わり、判定を読みました。欄の「次の章」で 5 章へ進み、「画面で案内する」を押すと、続きも案内します。',
+    ],
     panelStep: 5,
     target: () => null,
     run: async () => {},
@@ -2002,43 +2231,57 @@ function readResult(find: (doc: Document) => Element | null, what: string) {
 /** 5 章 (推論と結論) の台本. 2 段目の実験の画面から, 結果の画面で結論と理由を読むまで */
 export const CHAPTER5_GUIDE: readonly GuideStep[] = [
   {
-    text: '2 段目の実験の画面で「推論の段階へ」を押します。段ごとの推論パッケージが登録され、段をつなぐ画面が開きます。「推論の段階へ」が出ないときは、上の段階の並びの「推論」から開きます。',
+    lines: [
+      '2 段目の実験の画面で「推論の段階へ」を押します。段ごとの推論パッケージが登録され、段をつなぐ画面が開きます。「推論の段階へ」が出ないときは、上の段階の並びの「推論」から開きます。',
+    ],
     panelStep: 0,
     target: (doc) => inferEntry(doc, true) ?? findByRole(doc, 'button', PROCEED),
     run: onlyStartedProblem(goInfer),
   },
   {
-    text: '「推論するデータ」の「選ぶ」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。段ごとの推論パッケージは、推論の段階が自動で登録した最新のもの (比べる相手を明らかに下回った実験は除く) が選ばれています。',
+    lines: [
+      '「推論するデータ」の「選ぶ」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。段ごとの推論パッケージは、推論の段階が自動で登録した最新のもの (比べる相手を明らかに下回った実験は除く) が選ばれています。',
+    ],
     panelStep: 1,
     target: sourceButton,
     run: onlyStartedProblem(pickSource),
   },
   {
-    text: `「学習のときと同じ読み方で読めます」と出ていれば、そのまま推論できます。「${RUN_CHAIN}」を押します。段ごとに順に推論し、結果の画面が開きます。`,
+    lines: [
+      `「学習のときと同じ読み方で読めます」と出ていれば、そのまま推論できます。「${RUN_CHAIN}」を押します。段ごとに順に推論し、結果の画面が開きます。`,
+    ],
     panelStep: 2,
     target: runChainButton,
     run: onlyStartedProblem(runChain),
   },
   {
-    text: '結果の頭の「最終の答え」を読みます。推論したデータから出せる一番先の日の答え (傘を持っていくか) が大きく出ます。下の表には日ごとの答えと確率が並び、答え合わせできた日は実際の値も並びます。',
+    lines: [
+      '結果の頭の「最終の答え」を読みます。推論したデータから出せる一番先の日の答え (傘を持っていくか) が大きく出ます。下の表には日ごとの答えと確率が並び、答え合わせできた日は実際の値も並びます。',
+    ],
     panelStep: 3,
     target: finalAnswer,
     run: onlyStartedProblem(readResult(finalAnswer, '「最終の答え」')),
   },
   {
-    text: '「結論」の欄を読みます。結論は「最終の答え」と同じ一番先の日の答えで、下にどの日までの値から出した答えかが出ます。上のラベルは判定の色です。緑は当てにできること、黄は比べる相手との差がはっきりしないこと、灰は答え合わせできた日が無いなど判定に使う数が無いこと、赤は当てにできないことを表します。',
+    lines: [
+      '「結論」の欄を読みます。結論は「最終の答え」と同じ一番先の日の答えで、下にどの日までの値から出した答えかが出ます。上のラベルは判定の色です。緑は当てにできること、黄は比べる相手との差がはっきりしないこと、灰は答え合わせできた日が無いなど判定に使う数が無いこと、赤は当てにできないことを表します。',
+    ],
     panelStep: 3,
     target: conclusionCard,
     run: onlyStartedProblem(readResult(conclusionCard, '「結論」')),
   },
   {
-    text: '理由の欄の頭の損の 1 行を読みます。「この結論どおりにした場合」はモデルの答えどおりに動いたときの損です。その横に、いつも傘を持っていく場合の損と、いつも持っていかない場合の損が並びます。モデルの損が比べる相手の損より小さいかを見ます。受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
+    lines: [
+      '理由の欄の頭の損の 1 行を読みます。「この結論どおりにした場合」はモデルの答えどおりに動いたときの損です。その横に、いつも傘を持っていく場合の損と、いつも持っていかない場合の損が並びます。モデルの損が比べる相手の損より小さいかを見ます。受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
+    ],
     panelStep: 3,
     target: lossLine,
     run: onlyStartedProblem(readResult(lossLine, '理由の欄')),
   },
   {
-    text: '5 章の案内はここまでです。段をつないで推論し、結論と理由を読みました。傘の課題での読み方は欄の「傘の課題での答え」にあります。どうするかを決めたら、この結果の画面のまま欄の「次の章」で 6 章へ進み、「画面で案内する」を押すと、前提と条件を変える所も案内します。',
+    lines: [
+      '5 章の案内はここまでです。段をつないで推論し、結論と理由を読みました。傘の課題での読み方は欄の「傘の課題での答え」にあります。どうするかを決めたら、この結果の画面のまま欄の「次の章」で 6 章へ進み、「画面で案内する」を押すと、前提と条件を変える所も案内します。',
+    ],
     panelStep: 3,
     target: () => null,
     run: async () => {},
@@ -2518,25 +2761,33 @@ function readCompare(find: (doc: Document) => Element | null, what: string) {
  */
 export const CHAPTER6_GUIDE: readonly GuideStep[] = [
   {
-    text: '結果の画面のたたんだ「調整する」の欄を開きます。「決めた前提」と「前提を変えて試す」が出ます。',
+    lines: [
+      '結果の画面のたたんだ「調整する」の欄を開きます。「決めた前提」と「前提を変えて試す」が出ます。',
+    ],
     panelStep: 0,
     target: resultFold,
     run: chapter6(0, openTrial),
   },
   {
-    text: `「前提を変えて試す」で、見逃しの損を ${TRIAL_MISS_COST} にします (問題の値が既に ${TRIAL_MISS_COST} なら ${TRIAL_MISS_COST_ELSE} にします)。数の欄に値を入れると、結論がその場で決め直されます。結果と問題は変わりません。`,
+    lines: [
+      `「前提を変えて試す」で、見逃しの損を ${TRIAL_MISS_COST} にします (問題の値が既に ${TRIAL_MISS_COST} なら ${TRIAL_MISS_COST_ELSE} にします)。数の欄に値を入れると、結論がその場で決め直されます。結果と問題は変わりません。`,
+    ],
     panelStep: 0,
     target: (doc) => missField(doc) ?? trialCard(doc),
     run: chapter6(0, tryMissCost),
   },
   {
-    text: '「結論」の欄を読みます。前提を変えて試した結論だと添えて出ます。結論の答えが替わったかを見ます。',
+    lines: [
+      '「結論」の欄を読みます。前提を変えて試した結論だと添えて出ます。結論の答えが替わったかを見ます。',
+    ],
     panelStep: 0,
     target: conclusionCard,
     run: chapter6(0, readTrial(conclusionCard, '「結論」')),
   },
   {
-    text: '「試した前提で答え合わせを数え直す」の表を読みます。傘を持っていくと答えた日の数が、動かす前と試した前提でどう変わったかを見ます。見逃しの損を下げると、境目の確率が上がるので、持っていく日は同じか少なくなります。',
+    lines: [
+      '「試した前提で答え合わせを数え直す」の表を読みます。傘を持っていくと答えた日の数が、動かす前と試した前提でどう変わったかを見ます。見逃しの損を下げると、境目の確率が上がるので、持っていく日は同じか少なくなります。',
+    ],
     panelStep: 0,
     target: (doc) => trialCheck(doc) ?? trialCard(doc),
     run: chapter6(
@@ -2545,37 +2796,45 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     ),
   },
   {
-    text: 'この値を採るかは、あなたが決めます。採るなら「この値を問題に反映する」を押すと、問題の設定の損得が書き換わり、次の推論から使われます。案内はこのボタンを押しません。',
+    lines: [
+      'この値を採るかは、あなたが決めます。採るなら「この値を問題に反映する」を押すと、問題の設定の損得が書き換わり、次の推論から使われます。案内はこのボタンを押しません。',
+    ],
     panelStep: 0,
     target: (doc) => trialButton(doc, 'この値を問題に反映する') ?? trialCard(doc),
     run: chapter6(0, async () => {}),
   },
   {
-    text: '「元に戻す」を押して、見逃しの損を問題の値に戻します。',
+    lines: ['「元に戻す」を押して、見逃しの損を問題の値に戻します。'],
     panelStep: 0,
     target: (doc) => trialButton(doc, '元に戻す'),
     run: chapter6(0, resetTrial),
   },
   {
-    text: '次は傘の決め方を 1 mm から 5 mm にして作り直します。上部のバーの段階の並びで「問題の設定」を押して戻ります。',
+    lines: [
+      '次は傘の決め方を 1 mm から 5 mm にして作り直します。上部のバーの段階の並びで「問題の設定」を押して戻ります。',
+    ],
     panelStep: 1,
     target: stageLink,
     run: chapter6(1, goProblem),
   },
   {
-    text: `5 の節の頭の「段」の欄で、2 段目「${SECOND_PART_NAME}」を選びます。`,
+    lines: [`5 の節の頭の「段」の欄で、2 段目「${SECOND_PART_NAME}」を選びます。`],
     panelStep: 1,
     target: (doc) => partButton(doc, '2 段目'),
     run: chapter6(1, selectSecondPart),
   },
   {
-    text: `「調整する」の欄を開き、データの読み方の「${SECOND_PART_NAME}」の段の「読み方を変える」を押します。`,
+    lines: [
+      `「調整する」の欄を開き、データの読み方の「${SECOND_PART_NAME}」の段の「読み方を変える」を押します。`,
+    ],
     panelStep: 1,
     target: (doc) => reshapeButton(doc) ?? findByRole(doc, 'button', /^調整する/),
     run: chapter6(1, openReshape),
   },
   {
-    text: `作る列 umbrella の「比べる値」を ${REDO_DERIVE_VALUE} にして、「この読み方で読む」を押します。降水量が ${REDO_DERIVE_VALUE} mm 以上の日を、傘が要る日にします。`,
+    lines: [
+      `作る列 umbrella の「比べる値」を ${REDO_DERIVE_VALUE} にして、「この読み方で読む」を押します。降水量が ${REDO_DERIVE_VALUE} mm 以上の日を、傘が要る日にします。`,
+    ],
     panelStep: 1,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)
@@ -2584,19 +2843,25 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     run: chapter6(1, redoDerive),
   },
   {
-    text: `5 の節の頭の「段」の欄で、2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
+    lines: [
+      `5 の節の頭の「段」の欄で、2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
+    ],
     panelStep: 2,
     target: (doc) => exportButton(doc, '2 段目'),
     run: chapter6(1, (ctx) => openExport(ctx, '2 段目')),
   },
   {
-    text: `「実験の名前」に「${REDO_EXPERIMENT_NAME}」と入れて、「書き出して次の段階へ」を押します。前に書き出した場所に書き出し直すので、上書きするかを聞かれたら、あなたが決めます。`,
+    lines: [
+      `「実験の名前」に「${REDO_EXPERIMENT_NAME}」と入れて、「書き出して次の段階へ」を押します。前に書き出した場所に書き出し直すので、上書きするかを聞かれたら、あなたが決めます。`,
+    ],
     panelStep: 2,
     target: experimentName,
     run: chapter6(1, exportRedo),
   },
   {
-    text: `次にすることのバーの 2 段目のボタンを押して、2 段目「${SECOND_PART_NAME}」のデータの画面を開きます。既に開いていれば、そのまま進みます。`,
+    lines: [
+      `次にすることのバーの 2 段目のボタンを押して、2 段目「${SECOND_PART_NAME}」のデータの画面を開きます。既に開いていれば、そのまま進みます。`,
+    ],
     panelStep: 2,
     target: (doc) => barLink(doc, 1) ?? findRegion(doc, DATASET_EXPORT),
     run: chapter6(2, (ctx) => openPartData(ctx, 1)),
@@ -2607,49 +2872,61 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     2,
   ).map((step) => ({ ...step, run: chapter6(4, step.run) })),
   {
-    text: '「推論の段階へ」を押します。作り直した実験の推論パッケージが登録され、段をつなぐ画面が開きます。「推論の段階へ」が出ないときは、上の段階の並びの「推論」から開きます。',
+    lines: [
+      '「推論の段階へ」を押します。作り直した実験の推論パッケージが登録され、段をつなぐ画面が開きます。「推論の段階へ」が出ないときは、上の段階の並びの「推論」から開きます。',
+    ],
     panelStep: 3,
     target: (doc) => inferEntry(doc, true) ?? findByRole(doc, 'button', PROCEED),
     run: chapter6(5, goInfer),
   },
   {
-    text: '「推論するデータ」に前に推論したファイルが選ばれていて、学習のときと同じ読み方で読めれば、そのまま使います。選ばれていなければ、ファイルを選ぶダイアログを開くので、あなたが選びます。',
+    lines: [
+      '「推論するデータ」に前に推論したファイルが選ばれていて、学習のときと同じ読み方で読めれば、そのまま使います。選ばれていなければ、ファイルを選ぶダイアログを開くので、あなたが選びます。',
+    ],
     panelStep: 3,
     target: (doc) => sourceField(doc) ?? sourceButton(doc),
     run: chapter6(5, keepSource),
   },
   {
-    text: `「${RUN_CHAIN}」を押します。段ごとに順に推論し、結果の画面が開きます。`,
+    lines: [`「${RUN_CHAIN}」を押します。段ごとに順に推論し、結果の画面が開きます。`],
     panelStep: 3,
     target: runChainButton,
     run: chapter6(5, runRedo),
   },
   {
-    text: '結果の画面の「調整する」の欄を開き、名前の案の「この名前にする」を押します。後で結果を並べたときに見分けやすくなります。',
+    lines: [
+      '結果の画面の「調整する」の欄を開き、名前の案の「この名前にする」を押します。後で結果を並べたときに見分けやすくなります。',
+    ],
     panelStep: 4,
     target: (doc) => nameButton(doc) ?? resultFold(doc),
     run: chapter6(7, nameResult),
   },
   {
-    text: '見出しの上のパンくずで問題の名前を押して、段をつなぐ画面へ移ります。',
+    lines: ['見出しの上のパンくずで問題の名前を押して、段をつなぐ画面へ移ります。'],
     panelStep: 4,
     target: chainCrumb,
     run: chapter6(7, goChain),
   },
   {
-    text: '「詳しく見る」の欄を開き、「この問題の結果」で新しい 2 つの結果 (作り直した結果と、5 章の結果) にチェックを入れて、「選んだ結果を比べる」を押します。',
+    lines: [
+      '「詳しく見る」の欄を開き、「この問題の結果」で新しい 2 つの結果 (作り直した結果と、5 章の結果) にチェックを入れて、「選んだ結果を比べる」を押します。',
+    ],
     panelStep: 4,
     target: (doc) => chainResults(doc) ?? findByRole(doc, 'button', /^詳しく見る/),
     run: chapter6(8, compareResults),
   },
   {
-    text: '「何が違うか」を読みます。2 つの結果で変えた所が出ます。この章のとおりに進めたなら、傘の決め方です。',
+    lines: [
+      '「何が違うか」を読みます。2 つの結果で変えた所が出ます。この章のとおりに進めたなら、傘の決め方です。',
+    ],
     panelStep: 4,
     target: changesCard,
     run: chapter6(9, readCompare(changesCard, '「何が違うか」')),
   },
   {
-    text: '「比べる相手との損の差」の行を読みます。傘の決め方を変えると何を当てるかが変わり、損は別の物差しになります。損の数をそのまま比べず、それぞれが自分の比べる相手にどれだけ勝ったかで比べます。1 mm と 5 mm のどちらを採るかは、あなたが決めます。',
+    lines: [
+      '「比べる相手との損の差」の行を読みます。傘の決め方を変えると何を当てるかが変わり、損は別の物差しになります。損の数をそのまま比べず、それぞれが自分の比べる相手にどれだけ勝ったかで比べます。1 mm と 5 mm のどちらを採るかは、あなたが決めます。',
+    ],
     panelStep: 4,
     target: (doc) => gapRow(doc) ?? changesCard(doc),
     run: chapter6(
@@ -2658,7 +2935,9 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
     ),
   },
   {
-    text: '6 章の案内はここまでです。損の比を動かして戻し、傘の決め方を変えて作り直した結果を、前の結果と並べました。どれを採るかを決めたら、欄の「次の章」で 7 章へ進んでください。',
+    lines: [
+      '6 章の案内はここまでです。損の比を動かして戻し、傘の決め方を変えて作り直した結果を、前の結果と並べました。どれを採るかを決めたら、欄の「次の章」で 7 章へ進んでください。',
+    ],
     panelStep: 4,
     target: () => null,
     run: async () => {},

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
-import { GuideAborted, GuideMismatch, INSTANT_GUIDE, sleep, typeText } from './driver'
+import { createCursor, type GuideCursor } from './cursor'
+import { GuideAborted, GuideMismatch, INSTANT_GUIDE, checkAbort, sleep, typeText } from './driver'
+import { trace } from './trace'
 import type { GuideContext, GuideMemo, GuideStep } from './script'
 
 /**
- * 画面の案内の進め方 (docs/DESIGN.md の 12 の節の「画面の案内」).
- * - ready: 手順の文を出し, 光らせて「次へ」を待つ
- * - running: アプリが手順をしている (「次へ」は押せない). asking が null でなければ, 手順の途中で使う人が
- *   する所 (ファイルを選ぶ, 使う人が決める確認) を待っている
+ * 画面の案内の進め方 (docs/DESIGN.md の 12 の節の「画面の案内」). 「画面で案内する」で最初の手順が流れ,
+ * 手順を終えたら最後の文を出したまま「次へ」を待つ. 「次へ」で次の手順が流れる.
+ * - running: アプリが手順をしている (文を 1 つずつ替え, カーソルを動かして押す. 「次へ」は押せない).
+ *   asking が null でなければ, 手順の途中で使う人がする所 (ファイルを選ぶ, 使う人が決める確認) を待っている
+ * - ready: 手順を終え, 最後の文を出したまま「次へ」を待つ
  * - paused: アプリがしている間に使う人が画面を触ったので止めた (続きを任せるか, 自分で進めるかを選ぶ)
  * - error: 画面が台本の思う形にならなかった (もう一度試すか, やめるかを選ぶ)
- * - done: 台本の最後まで来た
+ * - done: 台本の最後の手順を終えた
  */
 export type GuidePhase = 'ready' | 'running' | 'paused' | 'error' | 'done'
 
@@ -26,12 +29,14 @@ export interface GuideState {
   attempt: number
   /** 手順の途中で使う人を待っている間の, 吹き出しの文 (待っていなければ null) */
   asking: string | null
+  /** 吹き出しに出している, 手順の文 (lines) の位置 (0 から) */
+  line: number
 }
 
 /** 案内の状態を替える操作 */
 export type GuideAction =
   | { type: 'start' }
-  | { type: 'next' }
+  | { type: 'next'; total: number }
   | { type: 'finished'; total: number }
   | { type: 'touched' }
   | { type: 'failed'; message: string }
@@ -39,6 +44,7 @@ export type GuideAction =
   | { type: 'stop' }
   | { type: 'ask'; text: string }
   | { type: 'asked' }
+  | { type: 'line'; line: number }
 
 /** 案内を出していないときの状態 */
 export const GUIDE_OFF: GuideState = {
@@ -48,28 +54,35 @@ export const GUIDE_OFF: GuideState = {
   message: null,
   attempt: 0,
   asking: null,
+  line: 0,
 }
 
 /** 案内の状態を 1 つの操作で替える (使う人の操作と, 手順の終わりの両方をここで受ける) */
 export function guideReducer(state: GuideState, action: GuideAction): GuideState {
   switch (action.type) {
     case 'start':
-      return { ...GUIDE_OFF, active: true }
+      return { ...GUIDE_OFF, active: true, phase: 'running', attempt: 1 }
     case 'stop':
       return GUIDE_OFF
     case 'next':
-      if (!state.active || state.phase !== 'ready') return state
-      return { ...state, phase: 'running', attempt: state.attempt + 1 }
+      if (!state.active || state.phase !== 'ready' || state.index + 1 >= action.total) return state
+      return {
+        ...state,
+        index: state.index + 1,
+        phase: 'running',
+        attempt: state.attempt + 1,
+        line: 0,
+      }
     case 'resume':
       if (!state.active || (state.phase !== 'paused' && state.phase !== 'error')) return state
-      return { ...state, phase: 'running', message: null, attempt: state.attempt + 1 }
-    case 'finished': {
+      return { ...state, phase: 'running', message: null, attempt: state.attempt + 1, line: 0 }
+    case 'finished':
       if (!state.active || state.phase !== 'running') return state
-      const index = state.index + 1
-      return index >= action.total
-        ? { ...state, index: action.total - 1, phase: 'done', asking: null }
-        : { ...state, index, phase: 'ready', asking: null }
-    }
+      return {
+        ...state,
+        phase: state.index + 1 >= action.total ? 'done' : 'ready',
+        asking: null,
+      }
     case 'touched':
       return state.active && state.phase === 'running' && state.asking === null
         ? { ...state, phase: 'paused' }
@@ -82,18 +95,94 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
       return state.active && state.phase === 'running' ? { ...state, asking: action.text } : state
     case 'asked':
       return state.asking === null ? state : { ...state, asking: null }
+    case 'line':
+      return state.active && state.phase === 'running' && action.line > state.line
+        ? { ...state, line: action.line }
+        : state
   }
 }
 
-/** 1 字を入れる間 (ms. 打っていく様子が目で追える速さ) */
-export const CHAR_DELAY = 45
-/** 光らせてから押すか入れるまでの間 (ms. どこを触るかを目で追えるように) */
-export const POINT_DELAY = 450
+/**
+ * 案内の速さ (ms). ユーザーが見て遅い, 早いと言ったら, ここだけを直す.
+ * 見本は ML-CreateArchitecture の操作の動画 (カーソルを距離に合わせてゆっくり動かし, 当ててから 0.4 秒置いて
+ * 押し, 押した後も 0.9 秒置く. 字は 1 字 90ms で入れる)
+ */
+export const GUIDE_TIMING = {
+  /** 文を出しておく時間の, 1 字あたりの長さ */
+  linePerChar: 120,
+  /** 文を出しておく時間の下限 */
+  lineMin: 2000,
+  /** 文を替えるときのフェードアウトとフェードインの長さ (それぞれ) */
+  fade: 300,
+  /** カーソルが 1px 動く時間 */
+  cursorPerPx: 0.9,
+  /** カーソルが動く時間の下限と上限 */
+  cursorMin: 400,
+  cursorMax: 1400,
+  /** 押す所が画面の外にあるときに, スクロールし終えるのを待つ時間 */
+  scroll: 600,
+  /** カーソルを当ててから押すか入れるまでの間 */
+  beforePress: 400,
+  /** 押した後の間 (画面が替わるのを目で追えるように) */
+  afterPress: 900,
+  /** 1 字を入れる間 */
+  char: 90,
+  /** 入れ終えた後の間 */
+  afterType: 500,
+} as const
 
-/** 1 字を入れる間と, 光らせてから押すまでの間 (ms. INSTANT_GUIDE を置いたときは 0) */
-export function guideDelays(): { char: number; point: number } {
+/** 案内の速さの値 (GUIDE_TIMING と同じ形) */
+export type GuideTiming = { [key in keyof typeof GUIDE_TIMING]: number } & {
+  /** フェード, カーソルの移動, スクロールを動きで見せるか */
+  motion: boolean
+}
+
+/**
+ * 今使う案内の速さ. e2e が INSTANT_GUIDE を置いたときは全て 0 にする (画面に出る文と操作は変えない).
+ * 動きを減らす設定 (prefers-reduced-motion) のときは, フェード, カーソルの移動, スクロールの動きを省き,
+ * 文を出しておく時間と押す前後の間は残す
+ */
+export function guideTiming(): GuideTiming {
   const instant = (window as unknown as Record<string, unknown>)[INSTANT_GUIDE] === true
-  return instant ? { char: 0, point: 0 } : { char: CHAR_DELAY, point: POINT_DELAY }
+  if (instant) {
+    const zero = Object.fromEntries(Object.keys(GUIDE_TIMING).map((key) => [key, 0]))
+    return { ...(zero as { [key in keyof typeof GUIDE_TIMING]: number }), motion: false }
+  }
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  if (reduced)
+    return {
+      ...GUIDE_TIMING,
+      fade: 0,
+      cursorPerPx: 0,
+      cursorMin: 0,
+      cursorMax: 0,
+      scroll: 0,
+      motion: false,
+    }
+  return { ...GUIDE_TIMING, motion: true }
+}
+
+/** 文 text を出しておく時間 (ms. 字数で決め, 下限は lineMin) */
+export function lineTime(text: string, timing: GuideTiming): number {
+  return Math.max(timing.lineMin, Array.from(text).length * timing.linePerChar)
+}
+
+/** カーソルが distance px 動く時間 (ms. 距離に合わせ, 下限と上限の間に収める) */
+export function cursorTime(distance: number, timing: GuideTiming): number {
+  if (timing.cursorPerPx === 0 || distance < 1) return 0
+  return Math.min(timing.cursorMax, Math.max(timing.cursorMin, distance * timing.cursorPerPx))
+}
+
+/** 要素が画面の中に全て見えているか (見えていなければ, 押す前にスクロールする) */
+function inView(element: Element): boolean {
+  const rect = element.getBoundingClientRect()
+  if (rect.width + rect.height === 0) return true
+  return (
+    rect.top >= 0 &&
+    rect.left >= 0 &&
+    rect.bottom <= window.innerHeight &&
+    rect.right <= window.innerWidth
+  )
 }
 
 /** 案内の部品 (吹き出し) の要素に付ける目印. この中の操作は「使う人が触った」に数えない */
@@ -104,16 +193,30 @@ export const GUIDE_ATTRIBUTE = 'data-tutorial-guide'
  */
 export function useGuide(steps: readonly GuideStep[] | null) {
   const [state, dispatch] = useReducer(guideReducer, GUIDE_OFF)
-  // アプリが光らせている要素 (手順をしている間)
+  // アプリが光らせている要素 (手順をしている間と, 手順を終えて「次へ」を待つ間)
   const pointed = useRef<Element | null>(null)
   // 案内を始めてから覚えておく値 (案内が作った問題). 始め直すと空に戻す
   const memo = useRef<GuideMemo>({ problem: null })
   // 使う人を待っている間に光らせる所の探し方 (待っていなければ null)
   const asked = useRef<((doc: Document) => Element | null) | null>(null)
+  // カーソル (案内を出している間だけ置く)
+  const cursor = useRef<GuideCursor | null>(null)
+  // 吹き出しが最後に文を見せ始めた時刻 (フェードインを始めた時刻. 文を出しておく時間を, 見え始めてから測るため)
+  const visible = useRef<{ text: string; at: number }>({ text: '', at: 0 })
   // 台本が替わったら案内をやめる
   useEffect(() => {
     dispatch({ type: 'stop' })
   }, [steps])
+  // 案内を出している間だけカーソルを置く
+  useEffect(() => {
+    if (!state.active) return
+    const made = createCursor(document, GUIDE_ATTRIBUTE)
+    cursor.current = made
+    return () => {
+      made.remove()
+      if (cursor.current === made) cursor.current = null
+    }
+  }, [state.active])
   const step = state.active && steps ? (steps[state.index] ?? null) : null
   const total = steps?.length ?? 0
   // 手順をする. 手順が替わるか止めたら (phase が running でなくなったら) 止める合図を送る
@@ -122,29 +225,152 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     if (!running || step === null) return
     const controller = new AbortController()
     const { signal } = controller
-    const delays = guideDelays()
+    const timing = guideTiming()
+    const lines = step.lines
+    pointed.current = null
+    // 出している文の位置と, その文を出した時刻
+    let shown = 0
+    let shownAt = Date.now()
+    // 文を出し終える時刻. 吹き出しが文を見せ始めてから (フェードインを終えてから), 文を出しておく時間だけ
+    // 出す. 吹き出しがまだ見せていなければ, フェードアウトとフェードインの間を足した時刻で見積もる
+    const shownUntil = () => {
+      const seen = visible.current
+      const start =
+        seen.text === lines[shown] && seen.at >= shownAt
+          ? seen.at + timing.fade
+          : shownAt + timing.fade * 2
+      return start + lineTime(lines[shown] ?? '', timing)
+    }
+    // ctx.say で押す所と一緒に出した文 (その文を出した時刻に, 押す所が画面の中にあるかを記録するため)
+    let nearFor: { line: number; element: Element } | null = null
+    // 押した時刻か, 画面が替わった (URL が替わった, ダイアログが開いたか閉じた) 時刻. その後は, 次の文と
+    // カーソルの動きまで間を置く (押した所と替わった画面を目で追えるように)
+    let changedAt = 0
+    let path = document.location?.pathname ?? ''
+    const watcher = new MutationObserver((records) => {
+      if (records.some((record) => (record.target as Element).tagName === 'DIALOG'))
+        changedAt = Date.now()
+    })
+    watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
+    const poll = window.setInterval(() => {
+      const now = document.location?.pathname ?? ''
+      if (now === path) return
+      path = now
+      changedAt = Date.now()
+    }, 50)
+    const settle = async (until: () => number = () => 0) => {
+      for (;;) {
+        const wait = Math.max(until(), changedAt + timing.afterPress) - Date.now()
+        if (wait <= 0) return
+        await sleep(wait, signal)
+      }
+    }
+    // 押す所が画面の外にあれば, 画面の中ほどへスクロールして待つ
+    const reveal = async (element: Element) => {
+      if (inView(element)) return
+      element.scrollIntoView?.({ block: 'center', behavior: timing.motion ? 'smooth' : 'auto' })
+      await sleep(timing.scroll, signal)
+    }
+    // 出すよう頼まれた文の位置 (cue と say). 文は前の文を出し終えてから, 1 つずつ出す
+    const last = lines.length - 1
+    let goal = 0
+    let pumping: Promise<void> | null = null
+    const pump = (): Promise<void> => {
+      if (pumping !== null) return pumping
+      if (shown >= goal) return Promise.resolve()
+      let run: Promise<void> | null = null
+      run = (async () => {
+        try {
+          while (shown < goal) {
+            await settle(shownUntil)
+            shown += 1
+            shownAt = Date.now()
+            const near = nearFor?.line === shown ? nearFor.element : null
+            trace('line', {
+              index: state.index,
+              line: shown,
+              text: lines[shown],
+              nearInView: near === null ? null : inView(near),
+            })
+            dispatch({ type: 'line', line: shown })
+          }
+        } finally {
+          // 終えた後に頼まれた文は, 次の pump で出す
+          if (pumping === run) pumping = null
+        }
+      })()
+      pumping = run
+      return run
+    }
+    const cue = (line: number) => {
+      goal = Math.max(goal, Math.min(line, last))
+      // 止める合図で抜けたときは, 手順の方が GuideAborted で止まるので, ここでは受け流す
+      pump().catch(() => {})
+    }
+    const say = async (line: number, near?: Element | null) => {
+      if (near) {
+        pointed.current = near
+        nearFor = { line, element: near }
+        await reveal(near)
+      }
+      cue(line)
+      const want = Math.min(line, last)
+      while (shown < want) {
+        checkAbort(signal)
+        await pump()
+      }
+      // 替えた文がフェードインし終えるまで待つ
+      await sleep(Math.max(0, shownAt + timing.fade * 2 - Date.now()), signal)
+    }
     const point = async (element: Element) => {
+      await settle()
       pointed.current = element
-      element.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
-      await sleep(delays.point, signal)
+      await reveal(element)
+      const rect = element.getBoundingClientRect()
+      const x = rect.left + Math.min(rect.width / 2, 60)
+      const y = rect.top + rect.height / 2
+      const now = cursor.current?.position() ?? { x, y }
+      const ms = cursorTime(Math.hypot(x - now.x, y - now.y), timing)
+      trace('move', { from: now, to: { x, y }, ms, inView: inView(element) })
+      cursor.current?.move(x, y, ms)
+      await sleep(ms, signal)
+      trace('arrive', { x, y })
+      await sleep(timing.beforePress, signal)
     }
     const ctx: GuideContext = {
       signal,
       doc: document,
       memo: memo.current,
+      say,
+      cue,
       point,
       type: async (element, text) => {
         await point(element)
-        await typeText(element, text, signal, delays.char)
+        if (element.value === text) return
+        trace('type', { chars: Array.from(text).length })
+        await typeText(element, text, signal, timing.char)
+        trace('typed')
+        await sleep(timing.afterType, signal)
       },
       press: async (element) => {
         await point(element)
         if (signal.aborted) throw new GuideAborted()
+        cursor.current?.tap(timing.motion)
+        trace('press', {
+          name: element.textContent?.trim().slice(0, 30) ?? '',
+          inView: inView(element),
+        })
         element.click()
+        // 押した後も, 画面が替わった後と同じく, 次の文とカーソルの動きまで間を置く
+        changedAt = Date.now()
+        await sleep(timing.afterPress, signal)
       },
       waitUser: async (target, text, done) => {
         if (done()) return
+        // 今の文を出し終えてから, 待つ文に替える
+        await settle(shownUntil)
         asked.current = target
+        trace('ask', { text })
         dispatch({ type: 'ask', text })
         try {
           // 使う人がするのを待つので, 時間の上限は置かない (止める合図で抜ける)
@@ -165,10 +391,17 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     }
     document.addEventListener('pointerdown', onTouch, true)
     document.addEventListener('keydown', onTouch, true)
+    trace('step', { index: state.index, text: lines[0] })
     step
       .run(ctx)
+      // 手順の後に残った文も, 順に出してから止まる
+      .then(() => say(lines.length - 1))
+      // 最後の文を出し終えてから「次へ」を押せるようにする
+      .then(() => settle(shownUntil))
       .then(() => {
-        if (!signal.aborted) dispatch({ type: 'finished', total })
+        if (signal.aborted) return
+        trace('ready', { index: state.index, line: shown, last: shown === last })
+        dispatch({ type: 'finished', total })
       })
       .catch((error: unknown) => {
         if (signal.aborted || error instanceof GuideAborted) return
@@ -181,31 +414,40 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         })
       })
     return () => {
+      watcher.disconnect()
+      window.clearInterval(poll)
       document.removeEventListener('pointerdown', onTouch, true)
       document.removeEventListener('keydown', onTouch, true)
       controller.abort()
     }
     // attempt が替わったら同じ手順でもやり直す
-  }, [running, step, total, state.attempt])
-  // 手順を替えたら, 前の手順で光らせた要素を外す
+  }, [running, step, total, state.attempt, state.index])
+  // 案内をやめたら, 光らせた要素を外す
   useEffect(() => {
-    pointed.current = null
-  }, [state.index, state.active])
-  /** 今光らせる要素. 手順をしている間はアプリが指した所, 待っている間は手順の光らせる所 */
+    if (!state.active) pointed.current = null
+  }, [state.active])
+  /**
+   * 今光らせる要素. 使う人を待っている間は待つ所, 他はアプリが最後に指した所 (まだ指していないか, 画面から
+   * 消えたときは手順の光らせる所)
+   */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
     if (state.phase === 'running' && asked.current !== null) return asked.current(document)
-    if (state.phase === 'running') return pointed.current
-    const target = step.target(document)
-    return target ?? (pointed.current?.isConnected ? pointed.current : null)
+    const last = pointed.current
+    if (last !== null && last.isConnected) return last
+    return step.target(document)
   }, [step, state.phase])
   const start = useCallback(() => {
     memo.current = { problem: null }
     dispatch({ type: 'start' })
   }, [])
-  const next = useCallback(() => dispatch({ type: 'next' }), [])
+  const next = useCallback(() => dispatch({ type: 'next', total }), [total])
   const resume = useCallback(() => dispatch({ type: 'resume' }), [])
   const stop = useCallback(() => dispatch({ type: 'stop' }), [])
+  /** 吹き出しが文 text を見せ始めたときに呼ぶ (Spotlight.tsx) */
+  const onShown = useCallback((text: string) => {
+    visible.current = { text, at: Date.now() }
+  }, [])
   return useMemo(
     () => ({
       ...state,
@@ -217,8 +459,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       next,
       resume,
       stop,
+      onShown,
     }),
-    [state, steps, step, total, currentTarget, start, next, resume, stop],
+    [state, steps, step, total, currentTarget, start, next, resume, stop, onShown],
   )
 }
 

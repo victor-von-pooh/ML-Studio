@@ -1,14 +1,14 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
 import type { GuideStep } from './script'
 import { Spotlight } from './Spotlight'
-import { GUIDE_ATTRIBUTE, type Guide } from './useGuide'
+import { GUIDE_ATTRIBUTE, GUIDE_TIMING, type Guide } from './useGuide'
 
 // 画面の案内の吹き出し (docs/DESIGN.md 12 の節の「画面の案内」) のボタンと, 描く先の入れ物を確かめる
 
 /** テスト用の手順 */
 const step = (handOff: boolean): GuideStep => ({
-  text: '手順の文です。',
+  lines: ['手順の文です。', '次の文です。'],
   panelStep: 0,
   target: () => null,
   run: async () => {},
@@ -24,6 +24,7 @@ function fakeGuide(over: Partial<Guide>): Guide {
     message: null,
     attempt: 0,
     asking: null,
+    line: 0,
     available: true,
     step: step(false),
     total: 2,
@@ -32,6 +33,7 @@ function fakeGuide(over: Partial<Guide>): Guide {
     next: () => {},
     resume: () => {},
     stop: () => {},
+    onShown: () => {},
     ...over,
   }
 }
@@ -43,9 +45,33 @@ describe('画面の案内の吹き出し', () => {
     expect(screen.getByRole('button', { name: '案内をやめる' })).toBeInTheDocument()
   })
 
-  it('使う人に任せる最後の手順は, 「次へ」を出さずに文と「案内を閉じる」だけを出す', () => {
-    render(<Spotlight guide={fakeGuide({ index: 1, step: step(true) })} />)
-    expect(screen.getByText('手順の文です。')).toBeInTheDocument()
+  it('手順の文は line 番目の 1 つだけを出す', () => {
+    render(<Spotlight guide={fakeGuide({ phase: 'running', line: 1 })} />)
+    expect(screen.getByText('次の文です。')).toBeInTheDocument()
+    expect(screen.queryByText('手順の文です。')).toBeNull()
+    // 手順をしている間は「次へ」を押せない
+    expect(screen.getByRole('button', { name: '次へ' })).toBeDisabled()
+  })
+
+  it('文が替わると, フェードアウトしてから次の文に替える', () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender } = render(<Spotlight guide={fakeGuide({ phase: 'running' })} />)
+      rerender(<Spotlight guide={fakeGuide({ phase: 'running', line: 1 })} />)
+      const shown = screen.getByText('手順の文です。')
+      expect(shown).toHaveStyle({ opacity: '0' })
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade)
+      })
+      expect(screen.getByText('次の文です。')).toHaveStyle({ opacity: '1' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('最後の手順を終えたら, 「次へ」を出さずに最後の文と「案内を閉じる」だけを出す', () => {
+    render(<Spotlight guide={fakeGuide({ index: 1, step: step(true), phase: 'done', line: 1 })} />)
+    expect(screen.getByText('次の文です。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
     expect(screen.getByRole('button', { name: '案内を閉じる' })).toBeInTheDocument()
   })
@@ -87,7 +113,11 @@ describe('画面の案内の吹き出し', () => {
     it.each([
       ['止まったとき', { phase: 'paused' as const }, '続きを任せる'],
       ['失敗したとき', { phase: 'error' as const, message: '続けられません。' }, 'もう一度試す'],
-      ['最後の手順', { index: 1, step: step(true) }, '案内を閉じる'],
+      [
+        '最後の手順を終えたとき',
+        { index: 1, step: step(true), phase: 'done' as const },
+        '案内を閉じる',
+      ],
     ])('%sは畳まずに開いて出し, 吹き出しのボタンを見せる', (_, over, button) => {
       render(<Spotlight guide={fakeGuide(over)} />)
       expect(screen.getByRole('region', { name: '画面の案内' })).not.toHaveAttribute('data-compact')

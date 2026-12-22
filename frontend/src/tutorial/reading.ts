@@ -77,7 +77,7 @@ function read(
   panelStep: number | null,
   target: (doc: Document) => Element | null = () => null,
 ): GuideStep {
-  return { text, panelStep, target, run: async () => {}, centered: true }
+  return { lines: [text], panelStep, target, run: async () => {}, centered: true }
 }
 
 /** 章の最後の手順 (光らせて止まり, 「次へ」を出さない) */

@@ -14,7 +14,7 @@ import {
   topBar,
   tutorialPanel,
 } from './reading'
-import { CHAPTER3_GUIDE } from './script'
+import { CHAPTER3_GUIDE, guideText } from './script'
 
 /** 読むだけの章の台本 */
 const READING = [CHAPTER0_GUIDE, CHAPTER1_GUIDE, CHAPTER2_GUIDE, CHAPTER7_GUIDE, APPENDIX_GUIDE]
@@ -40,6 +40,8 @@ describe('画面を操作しない章の台本', () => {
       signal: new AbortController().signal,
       doc: document,
       memo: { problem: null },
+      say: async () => {},
+      cue: () => {},
       point: async () => void touched.push('point'),
       type: async () => void touched.push('type'),
       press: async () => void touched.push('press'),
@@ -62,15 +64,15 @@ describe('画面を操作しない章の台本', () => {
       [CHAPTER2_GUIDE, '3 章'],
       [CHAPTER7_GUIDE, '付録'],
     ] as const) {
-      const text = guide.at(-1)!.text
+      const text = guideText(guide.at(-1)!)
       expect(text).toContain('欄の「次の章」で')
       expect(text).toContain(next)
     }
-    expect(APPENDIX_GUIDE.at(-1)!.text).toContain('「新しい問題を作る」')
+    expect(guideText(APPENDIX_GUIDE.at(-1)!)).toContain('「新しい問題を作る」')
   })
 
   it('2 章は気象庁のページを光らせず, 2 つの CSV の名前と選ぶ章を出す', () => {
-    const texts = CHAPTER2_GUIDE.map((step) => step.text).join('')
+    const texts = CHAPTER2_GUIDE.map(guideText).join('')
     expect(texts).toContain('tokyo_10y.csv')
     expect(texts).toContain('tokyo_recent.csv')
     expect(texts).toContain('アプリは光らせません')

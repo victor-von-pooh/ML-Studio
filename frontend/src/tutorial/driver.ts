@@ -22,8 +22,8 @@ export class GuideMismatch extends Error {
 
 /**
  * 画面の案内の待ちを 0 にする目印. e2e が起動のときに window に true で置く (`page.addInitScript`). 置いた
- * ときは, 値を入れる間と光らせてから押すまでの間を 0 にする (useGuide.ts). 画面の動き (光らせる所, 入れる値,
- * 押すボタン) は変えない. e2e が 1 字ずつ入れるのを待つ時間を縮めるため
+ * ときは, 案内の速さの値 (useGuide.ts の GUIDE_TIMING) を全て 0 にする. 画面の動き (吹き出しの文, 光らせる所,
+ * 入れる値, 押すボタン) は変えない. e2e が案内の動きを待つ時間を縮めるため
  */
 export const INSTANT_GUIDE = '__mlStudioInstantGuide'
 

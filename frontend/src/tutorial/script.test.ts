@@ -31,6 +31,7 @@ import {
   readingState,
   currentSection,
   guideFor,
+  guideText,
   openedProblem,
   openedProject,
   launchLink,
@@ -45,6 +46,8 @@ function fakeContext(pressed: string[]): GuideContext {
   return {
     signal: new AbortController().signal,
     doc: document,
+    say: async () => {},
+    cue: () => {},
     point: async () => {},
     type: async (element, text) => {
       element.value = text
@@ -87,10 +90,13 @@ describe('画面の案内の台本', () => {
     ] as const) {
       const chapter = CHAPTERS.find((item) => item.number === number)!
       for (const step of guide) {
-        expect(step.text).toMatch(/。$/)
-        expect(step.text).not.toMatch(/[^ -~], |[^ -~]\. /)
-        // 「。」の後に括弧を続けない
-        expect(step.text).not.toMatch(/。[ (（]/)
+        expect(step.lines.length).toBeGreaterThan(0)
+        for (const line of step.lines) {
+          expect(line).toMatch(/。$/)
+          expect(line).not.toMatch(/[^ -~], |[^ -~]\. /)
+          // 「。」の後に括弧を続けない
+          expect(line).not.toMatch(/。[ (（]/)
+        }
         if (step.panelStep === null) continue
         expect(step.panelStep).toBeGreaterThanOrEqual(0)
         expect(step.panelStep).toBeLessThan(chapter.steps.length)
@@ -103,8 +109,18 @@ describe('画面の案内の台本', () => {
     // 4 章は 2 つの段で同じ手順 (データの画面を開く, 書き出す, …, 判定を読む) を繰り返す
     expect(CHAPTER4_GUIDE).toHaveLength(19)
     expect(
-      CHAPTER4_GUIDE.filter((step) => step.text.startsWith('判定のカードを読みます')),
+      CHAPTER4_GUIDE.filter((step) => guideText(step).startsWith('判定のカードを読みます')),
     ).toHaveLength(2)
+  })
+
+  it('3 章の文は 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+    const lines = CHAPTER3_GUIDE.flatMap((step) => step.lines)
+    for (const line of lines) {
+      // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
+      const ascii = (line.match(/[ -~]/g) ?? []).length
+      expect(Array.from(line).length - ascii / 3, line).toBeLessThanOrEqual(30)
+      expect(line.match(/。/g), line).toHaveLength(1)
+    }
   })
 
   it('付録の答えは問いごとに 1 つ', () => {
@@ -270,7 +286,7 @@ describe('画面の案内の台本', () => {
     const go = document.querySelector('button')!
     go.addEventListener('click', () => window.history.replaceState(null, '', '/data/sources'))
     const exportStep = CHAPTER3_GUIDE.find((step) =>
-      step.text.startsWith('「書き出して次の段階へ」'),
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await exportStep.run(ctx)
     expect(asked).toHaveLength(1)
@@ -306,7 +322,7 @@ describe('画面の案内の台本', () => {
       expect(done()).toBe(true)
     }
     const exportStep = CHAPTER3_GUIDE.find((step) =>
-      step.text.startsWith('「書き出して次の段階へ」'),
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await exportStep.run(ctx)
     expect(asked).toEqual([expect.stringContaining('「上書きする」にチェックを入れてください。')])
@@ -325,7 +341,7 @@ describe('画面の案内の台本', () => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     const exportStep = CHAPTER3_GUIDE.find((step) =>
-      step.text.startsWith('「書き出して次の段階へ」'),
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await expect(exportStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
     expect(pressed).toEqual([])
@@ -369,7 +385,7 @@ describe('画面の案内の台本', () => {
       seen.push(done())
     }
     const pickStep = CHAPTER3_GUIDE.find((step) =>
-      step.text.includes('ファイルを選ぶダイアログを開きます'),
+      guideText(step).includes('ファイルを選ぶダイアログが開きます'),
     )!
     await pickStep.run(ctx)
     // 初めに 5 の節を開いてから「データを入れる」を押す
@@ -407,7 +423,7 @@ describe('画面の案内の台本', () => {
       throw new GuideMismatch('ここまで')
     }
     const shapeStep = CHAPTER3_GUIDE.find((step) =>
-      step.text.startsWith('「読み方を決める」で、列'),
+      guideText(step).startsWith('「読み方を決める」で読み方を入れます。'),
     )!
     await expect(shapeStep.run(ctx)).rejects.toThrow('ここまで')
     expect(pressed).toEqual(['データを入れる'])
@@ -428,7 +444,7 @@ describe('4 章の台本', () => {
       <select aria-label="段">${parts.map((part) => `<option value="${part}">${part}</option>`).join('')}</select>`
 
   /** 4 章の, 文が text で始まる手順 */
-  const step = (text: string) => CHAPTER4_GUIDE.find((item) => item.text.startsWith(text))!
+  const step = (text: string) => CHAPTER4_GUIDE.find((item) => guideText(item).startsWith(text))!
 
   it('開いている問題を URL の project から読む', () => {
     window.history.replaceState(null, '', '/data/sources/s1?project=p%201&part=a')
@@ -831,7 +847,7 @@ describe('5 章の台本', () => {
   })
 
   /** 5 章の, 文が text で始まる手順 */
-  const step = (text: string) => CHAPTER5_GUIDE.find((item) => item.text.startsWith(text))!
+  const step = (text: string) => CHAPTER5_GUIDE.find((item) => guideText(item).startsWith(text))!
 
   /** 段をつなぐ画面 (推論パッケージは段ごとに選んである. 推論するデータは source) */
   const chainPage = (source = '', bundle = 'b1') =>
@@ -1099,7 +1115,7 @@ describe('6 章の台本', () => {
   }
 
   /** 6 章の, 文が text で始まる手順 */
-  const step = (text: string) => CHAPTER6_GUIDE.find((item) => item.text.startsWith(text))!
+  const step = (text: string) => CHAPTER6_GUIDE.find((item) => guideText(item).startsWith(text))!
 
   /** 傘の課題の問題 p1 を始めた案内の部品 */
   const started = (pressed: string[]) => {
