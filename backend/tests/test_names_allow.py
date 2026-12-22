@@ -1,0 +1,86 @@
+from pathlib import Path
+
+import pytest
+from ml_inference.names import OWN_BUNDLE_KIND_NAMES
+from ml_modelcontrol.templates import ARG_NAMES
+from ml_quest.verdict import KIND_NAMES
+
+# ML-Studio のルート
+ROOT = Path(__file__).resolve().parents[2]
+
+# 許可の一覧 (scripts/names_allow.txt) の「依存の向きで import できない写し」の
+# うち, 持ち主のリポジトリのテストで確かめていない組と, その持ち主の値. 各
+# リポジトリは依存の向きで持ち主を import できないが, ML-Studio は 5 つの
+# アプリと全てのライブラリを持つので, ここで同じ値かを確かめる
+COPIES: dict[tuple[str, str], str] = {
+    (
+        "ML-Provide/ML-Inference/src/ml_inference/baseline.py",
+        "今のやり方",
+    ): KIND_NAMES["current"],
+    (
+        "ML-Provide/ML-Inference/src/ml_inference/decision.py",
+        "今のやり方",
+    ): KIND_NAMES["current"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/contract.py",
+        "条件の次元",
+    ): ARG_NAMES["condition"],
+    (
+        "ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx",
+        "既製のモデル",
+    ): OWN_BUNDLE_KIND_NAMES["ready"],
+    (
+        "ML-Fathom/frontend/src/features/source/ModelHintsView.tsx",
+        "既製のモデル",
+    ): OWN_BUNDLE_KIND_NAMES["ready"],
+}
+
+
+def allowed_pairs() -> set[tuple[str, str]]:
+    """
+    許可の一覧の (ファイル, 値) の組を読む関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    pairs: set[tuple[str, str]]
+        許可の一覧に書いた (ファイル, 値) の組 (# で始まる行と空の行は
+        読まない)
+    """
+    path = ROOT / "scripts" / "names_allow.txt"
+    pairs: set[tuple[str, str]] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        place, value, _ = line.split(": ", 2)
+        pairs.add((place, value))
+
+    return pairs
+
+
+@pytest.mark.parametrize(("pair", "owner"), list(COPIES.items()))
+def test_allowed_copy_matches_owner(pair: tuple[str, str], owner: str) -> None:
+    """
+    依存の向きで import できない写しが, 持ち主の値と同じことを確かめる関数
+
+    許可の一覧に書いてあり, 写した側のファイルに今もその値があることも
+    確かめる (一覧とこのテストの組がずれないように)
+
+    Parameters
+    ----------
+    pair: tuple[str, str]
+        写したファイル (ML-Studio のルートからのパス) と値
+    owner: str
+        持ち主の表の値
+
+    Returns
+    ----------
+    None
+    """
+    place, value = pair
+    assert value == owner
+    assert pair in allowed_pairs()
+    assert value in (ROOT / place).read_text(encoding="utf-8")
