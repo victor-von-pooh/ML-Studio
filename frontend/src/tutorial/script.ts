@@ -12,6 +12,7 @@ import {
   accessibleName,
   findByRole,
   findRegion,
+  findText,
   isTextField,
   isVisible,
   namedDialog,
@@ -42,8 +43,9 @@ export interface GuideContext {
   /** 要素を光らせてから押す */
   press: (element: HTMLElement) => Promise<void>
   /**
-   * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) を光らせ, 吹き出しに text を出して, done が true を
-   * 返すまで待つ. 待つ間は, 使う人が画面を触っても止めない. 光らせる所は target で探し直す
+   * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) か, 時間のかかる処理 (学習) の様子を光らせ, 吹き出しに
+   * text を出して, done が true を返すまで待つ. 時間の上限は置かない. 待つ間は, 使う人が画面を触っても
+   * 止めない. 光らせる所は target で探し直す
    */
   waitUser: (
     target: (doc: Document) => Element | null,
@@ -450,7 +452,8 @@ function sourceAnswered(doc: Document, id: string): boolean {
 /**
  * 段 part の「データを入れる」を押してファイルを選ぶダイアログを開き, 使う人がファイルを選ぶのを待つ.
  * 選ぶと読み方を決めるダイアログが開くか, 手元のデータの問いに答えが入るので, そこで手順を終える
- * (ファイルの場所はアプリが知らないので, 選ぶのは使う人)
+ * (ファイルの場所はアプリが知らないので, 選ぶのは使う人). 読み方を決めるダイアログを使う人が閉じたときも,
+ * ここからやり直す
  */
 async function pickData(ctx: GuideContext, part: number, text: string): Promise<void> {
   const { doc, signal } = ctx
@@ -479,6 +482,12 @@ async function pickData(ctx: GuideContext, part: number, text: string): Promise<
   )
 }
 
+/** ファイルを選ぶのを待つ間の吹き出しの文 (段の順ごと) */
+const PICK_TEXTS = [
+  '2 章でダウンロードした 10 年分の CSV を選んでください。アプリはファイルの場所を知りません。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
+  '1 段目と同じ CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
+] as const
+
 /**
  * 読み方を決めるダイアログで, 列の名前を 2 章の名前にし, 天気概況の列の「使う」を外し, 傘が要るかの作る列を
  * 足して「この読み方で読む」を押す. 既にその形なら入れ直さない (2 段目は 1 段目の読み方が入って開くため)
@@ -486,11 +495,14 @@ async function pickData(ctx: GuideContext, part: number, text: string): Promise<
 async function fillShape(ctx: GuideContext, part: number): Promise<void> {
   const { doc, signal } = ctx
   const id = sourceId(part)
-  const dialog = namedDialog(doc, SHAPE)
+  let dialog = namedDialog(doc, SHAPE)
   if (dialog === null) {
     await openSection(ctx, 5)
     if (sourceAnswered(doc, id)) return
-    throw new GuideMismatch('「読み方を決める」のダイアログが開いていません。')
+    // 使う人が読み方を決めるダイアログを閉じたときは, ファイルを選ぶ所からやり直す
+    await pickData(ctx, part, PICK_TEXTS[part === 0 ? 0 : 1])
+    if (sourceAnswered(doc, id) && namedDialog(doc, SHAPE) === null) return
+    dialog = await waitFor(() => namedDialog(doc, SHAPE), signal, '「読み方を決める」のダイアログ')
   }
   const names = new Map(SHAPE_NAMES)
   for (const field of Array.from(dialog.querySelectorAll<HTMLInputElement>('input'))) {
@@ -726,13 +738,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     text: '「手元のデータはどこにありますか」の「データを入れる」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。',
     panelStep: 7,
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
-    run: onlyOwnProblem((ctx) =>
-      pickData(
-        ctx,
-        0,
-        '2 章でダウンロードした 10 年分の CSV を選んでください。アプリはファイルの場所を知りません。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
-      ),
-    ),
+    run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0])),
   },
   {
     text: '「読み方を決める」で、列の名前を 2 章の名前に替え、降水量が 1 mm 以上の日を 1 にする列 umbrella を作って、「この読み方で読む」を押します。',
@@ -803,13 +809,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     text: '2 段目の「データを入れる」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。',
     panelStep: 8,
     target: (doc) => buttonNear(doc, sourceId(1), 'データを入れる'),
-    run: onlyOwnProblem((ctx) =>
-      pickData(
-        ctx,
-        1,
-        '1 段目と同じ CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が続きを進めます。',
-      ),
-    ),
+    run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1])),
   },
   {
     text: '「読み方を決める」には 1 段目の読み方が入っています。同じ形かを確認して、「この読み方で読む」を押します。',
@@ -905,8 +905,363 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     run: exportAndGo,
   },
   {
-    text: '3 章の案内はここまでです。2 つの段の学習のプロジェクトを書き出し、データの分析の段階へ移りました。欄の「次の章」で 4 章へ進んでください。',
+    text: '3 章の案内はここまでです。2 つの段の学習のプロジェクトを書き出し、データの分析の段階へ移りました。欄の「次の章」で 4 章へ進み、「画面で案内する」を押すと、続きも案内します。',
     panelStep: 10,
+    target: () => null,
+    run: async () => {},
+    handOff: true,
+  },
+]
+
+/** 開いている画面の URL で選んでいる問題 (検索の引数 `project`. 無ければ null) */
+export function openedProject(doc: Document): string | null {
+  return new URLSearchParams(doc.location?.search ?? '').get('project')
+}
+
+/** 開いている画面の経路が re に合うか */
+function onPath(doc: Document, re: RegExp): boolean {
+  return re.test(doc.location?.pathname ?? '')
+}
+
+/** データの分析の段階のデータの画面 (`/data/sources/<識別子>`) */
+const DATA_SOURCE = /^\/data\/sources\/[^/]+/
+/** モデルの作成・選定の段階 */
+const MODEL_STAGE = /^\/model(\/|$)/
+/** 学習・評価の段階の学習を起動する画面 */
+const LAUNCH = /^\/train\/projects\/[^/]+\/launch/
+/** 学習・評価の段階のジョブの画面 */
+const JOB = /^\/train\/jobs\/[^/]+/
+/** 学習・評価の段階の実験の画面 */
+const RUN = /^\/train\/projects\/[^/]+\/runs\/[^/]+/
+
+/** モデルの作成・選定の段階で開くダイアログ */
+const MODEL_DIALOG = 'データセットと学習のプロジェクト'
+/** データの分析の段階の, 学習のプロジェクトへ書き出す欄 */
+const DATASET_EXPORT = '学習のプロジェクトへ書き出す'
+
+/** 上部のバーの「段」の欄で選んでいる段の順 (0 から. 段の欄が無ければ 0) */
+function currentPart(doc: Document): number {
+  const select = findByRole(doc, 'combobox', '段')
+  return select instanceof HTMLSelectElement ? Math.max(select.selectedIndex, 0) : 0
+}
+
+/** 次にすることのバーの, 段 part (0 から) の行き先のボタン (無ければ null) */
+function barLink(doc: Document, part: number): HTMLElement | null {
+  const bar = findRegion(doc, '次にすること')
+  return bar === null ? null : findByRole(bar, 'link', new RegExp(`^${part + 1} 段目`))
+}
+
+/** 欄の中の状態の文 (role="status") が text を含むか */
+function statusSays(root: ParentNode | null, text: string): boolean {
+  if (root === null) return false
+  return Array.from(root.querySelectorAll('[role="status"]')).some((item) =>
+    (item.textContent ?? '').includes(text),
+  )
+}
+
+/** モデルの作成・選定の段階のダイアログの中の, 名前の合う枠 (無ければ null) */
+function modelRegion(doc: Document, name: string): HTMLElement | null {
+  const dialog = namedDialog(doc, MODEL_DIALOG)
+  return dialog === null ? null : findRegion(dialog, name)
+}
+
+/** 学習のジョブの状態の表示 (「状態: 完了」など. ジョブの画面でなければ null) */
+function jobStatus(doc: Document): HTMLElement | null {
+  if (!onPath(doc, JOB)) return null
+  const main = doc.querySelector('#stage main') ?? doc
+  return findByRole(main, 'img', /^状態: /)
+}
+
+/** 学習が終わった (完了, 失敗, 中断) ときの状態の表示の名前 */
+const SETTLED = /^状態: (完了|失敗|中断)$/
+
+/**
+ * 実験の画面の判定のカード (無ければ null). 判定の見出しの文は ML-Quest が持ち, 結果で変わるので, 文では
+ * 探さない. 実験の画面で, 見出し (h2) を名前にした一番上の枠を判定のカードとする
+ */
+export function verdictCard(doc: Document): HTMLElement | null {
+  if (!onPath(doc, RUN)) return null
+  const stage = doc.getElementById('stage') ?? doc.body
+  for (const section of Array.from(
+    stage.querySelectorAll<HTMLElement>('section[aria-labelledby]'),
+  )) {
+    const heading = doc.getElementById(section.getAttribute('aria-labelledby') ?? '')
+    if (heading?.tagName === 'H2' && isVisible(section)) return section
+  }
+  return null
+}
+
+/**
+ * 4 章の手順を, 案内が始めた問題を開いているときだけ動かす. 4 章は問題に答えを入れず, 次にすることのバーが
+ * 勧める操作を押すだけなので, 案内を始めたときに開いていた問題で進める. 途中で別の問題へ移っていたら止める
+ */
+function onlyStartedProblem(run: (ctx: GuideContext) => Promise<void>) {
+  return async (ctx: GuideContext): Promise<void> => {
+    const opened = openedProject(ctx.doc)
+    if (ctx.memo.problem === null) {
+      if (opened === null)
+        throw new GuideMismatch(
+          '問題が開いていません。3 章で書き出した問題を開いてから、もう一度「画面で案内する」を押してください。',
+        )
+      ctx.memo.problem = opened
+    }
+    if (opened !== ctx.memo.problem)
+      throw new GuideMismatch(
+        '案内を始めた問題が開いていません。「案内をやめる」を押して、その問題を開いてから始めてください。',
+      )
+    await run(ctx)
+  }
+}
+
+/** 段 part のデータの分析の画面を, 次にすることのバーのボタンで開く */
+async function openPartData(ctx: GuideContext, part: number): Promise<void> {
+  const { doc, signal } = ctx
+  const onData = () => onPath(doc, DATA_SOURCE) && currentPart(doc) === part
+  const opened = () => onData() && findRegion(doc, DATASET_EXPORT)
+  // データの分析の段階は, 開いた直後に問題から始めたデータの画面へ自分で移ることがある. その段のデータの
+  // 画面になるか, バーにその段のボタンが出るのを待つ
+  const link = await waitFor(
+    () => (onData() ? 'here' : barLink(doc, part)),
+    signal,
+    `${part + 1} 段目のボタン`,
+    30_000,
+    `次にすることのバーに、${part + 1} 段目のボタンが出ていません。`,
+  )
+  if (link !== 'here') await ctx.press(link)
+  // 書き出す欄は下書きを読んだ後に出る
+  await waitFor(opened, signal, `${part + 1} 段目のデータの画面`, 60_000)
+}
+
+/**
+ * 下書きが問題と食い違っていないことを見てから, 「学習のプロジェクトへ書き出す」を押す. 食い違っていたら,
+ * 直すかは使う人が決めるので止める
+ */
+async function exportDataset(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  // 書き出して先の段階へ移った後なら済み
+  if (onPath(doc, MODEL_STAGE) || onPath(doc, /^\/train(\/|$)/)) return
+  const region = await waitFor(() => findRegion(doc, DATASET_EXPORT), signal, '書き出す欄')
+  if (statusSays(region, '書き出しました')) return
+  await waitFor(
+    () => findText(doc, '問題との食い違いはありません。'),
+    signal,
+    '食い違いの確認',
+    30_000,
+    '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
+  )
+  const button = findByRole(region, 'button', DATASET_EXPORT)
+  if (button === null)
+    throw new GuideMismatch('「学習のプロジェクトへ書き出す」が画面に出ませんでした。')
+  await ctx.press(button)
+  await waitFor(
+    () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました'),
+    signal,
+    '書き出しの終わり',
+    60_000,
+    '学習のプロジェクトへ書き出せませんでした。画面の文を読んでください。',
+  )
+}
+
+/** 「モデルの作成・選定の段階へ」を押し, 学習のプロジェクトのダイアログが開くのを待つ */
+async function goModel(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  if (namedDialog(doc, MODEL_DIALOG) !== null || onPath(doc, /^\/train(\/|$)/)) return
+  if (!onPath(doc, MODEL_STAGE)) {
+    const button = findByRole(doc, 'button', 'モデルの作成・選定の段階へ')
+    if (button === null)
+      throw new GuideMismatch('「モデルの作成・選定の段階へ」が画面に出ませんでした。')
+    await ctx.press(button)
+  }
+  await waitFor(
+    () => namedDialog(doc, MODEL_DIALOG),
+    signal,
+    `「${MODEL_DIALOG}」のダイアログ`,
+    60_000,
+  )
+}
+
+/** ダイアログの中の名前の合うボタン (押せる物. 無ければ null) */
+function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
+  const dialog = namedDialog(doc, MODEL_DIALOG)
+  const button = dialog === null ? null : findByRole(dialog, 'button', name)
+  return button instanceof HTMLButtonElement && !button.disabled ? button : null
+}
+
+/** 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ */
+async function makeInputs(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  const made = () => statusSays(modelRegion(doc, 'データセットから入力と出力を作る'), '入れました')
+  if (onPath(doc, /^\/train(\/|$)/) || made()) return
+  const button = await waitFor(
+    () => dialogButton(doc, '入力と出力を作る'),
+    signal,
+    '「入力と出力を作る」',
+  )
+  await ctx.press(button)
+  await waitFor(made, signal, '入力と出力', 30_000)
+}
+
+/** 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ */
+async function saveModel(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  const saved = () => statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')
+  if (onPath(doc, /^\/train(\/|$)/) || saved()) return
+  const button = await waitFor(
+    () => dialogButton(doc, 'この場所に保存'),
+    signal,
+    '「この場所に保存」',
+  )
+  await ctx.press(button)
+  await waitFor(saved, signal, '保存の終わり', 30_000)
+}
+
+/** 「学習・評価の段階へ」を押し, 学習を起動する画面が開くのを待つ */
+async function goTrain(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  if (onPath(doc, LAUNCH) || onPath(doc, JOB) || onPath(doc, RUN)) return
+  const button = await waitFor(
+    () => dialogButton(doc, '学習・評価の段階へ'),
+    signal,
+    '「学習・評価の段階へ」',
+  )
+  await ctx.press(button)
+  await waitFor(() => onPath(doc, LAUNCH), signal, '学習を起動する画面', 60_000)
+}
+
+/** 学習を待つ間の吹き出しの文 */
+const TRAINING =
+  '学習が終わるのを待っています。学習の環境を初めて作るときは、数分かかります。終わると、案内が次の手順へ進みます。'
+
+/**
+ * 「学習を開始」を押し, 学習が終わるのを待つ. 待つ時間は打ち切らない. 失敗したら理由を見るのは使う人なので,
+ * 失敗したことを出して止める
+ */
+async function train(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  if (onPath(doc, RUN)) return
+  if (!onPath(doc, JOB)) {
+    const button = await waitFor(
+      () => {
+        const found = findByRole(doc, 'button', '学習を開始')
+        return found instanceof HTMLButtonElement && !found.disabled ? found : null
+      },
+      signal,
+      '「学習を開始」',
+    )
+    await ctx.press(button)
+    await waitFor(() => jobStatus(doc), signal, '学習のジョブの画面', 60_000)
+  }
+  await ctx.waitUser(jobStatus, TRAINING, () =>
+    SETTLED.test(jobStatus(doc)?.getAttribute('aria-label') ?? ''),
+  )
+  if (jobStatus(doc)?.getAttribute('aria-label') !== '状態: 完了')
+    throw new GuideMismatch(
+      '学習が最後まで進みませんでした。ジョブの画面で理由を読み、直してから学習を起動し直してください。',
+    )
+}
+
+/** 「実験を開く」を押し, 実験の画面の判定のカードが出るのを待つ */
+async function openRun(ctx: GuideContext): Promise<void> {
+  const { doc, signal } = ctx
+  if (!onPath(doc, RUN)) {
+    const link = findByRole(doc, 'link', '実験を開く')
+    if (link === null) throw new GuideMismatch('「実験を開く」が画面に出ませんでした。')
+    await ctx.press(link)
+  }
+  await waitFor(() => verdictCard(doc), signal, '判定のカード', 60_000)
+}
+
+/** 判定のカードが出ているかを見る (読むのは使う人. 案内は判定で何も決めない) */
+async function readVerdict(ctx: GuideContext): Promise<void> {
+  if (verdictCard(ctx.doc) === null)
+    throw new GuideMismatch(
+      '判定のカードが画面に出ていません。実験の画面を開いてから試してください。',
+    )
+}
+
+/** 段 part (0 から) のデータの分析から判定を読むまでの手順. 判定の読み方の文は段ごとに渡す */
+function trainSteps(part: number, verdict: string): GuideStep[] {
+  const name = part === 0 ? '1 段目' : `2 段目「${SECOND_PART_NAME}」`
+  return [
+    {
+      text: `「保存と書き出し」の欄で、${name}の下書きが問題と食い違っていないことを確認して、「学習のプロジェクトへ書き出す」を押します。`,
+      panelStep: 1,
+      target: (doc) => {
+        const region = findRegion(doc, DATASET_EXPORT)
+        return region === null ? null : findByRole(region, 'button', DATASET_EXPORT)
+      },
+      run: onlyStartedProblem(exportDataset),
+    },
+    {
+      text: '「モデルの作成・選定の段階へ」を押します。学習のプロジェクトのダイアログが開き、役割に合う雛形が入ります。',
+      panelStep: 2,
+      target: (doc) => findByRole(doc, 'button', 'モデルの作成・選定の段階へ'),
+      run: onlyStartedProblem(goModel),
+    },
+    {
+      text: '「入力と出力を作る」を押して、データセットの列からモデルの入力と出力を作ります。',
+      panelStep: 2,
+      target: (doc) => dialogButton(doc, '入力と出力を作る'),
+      run: onlyStartedProblem(makeInputs),
+    },
+    {
+      text: '「この場所に保存」を押して、モデルの定義を学習のプロジェクトに保存します。',
+      panelStep: 2,
+      target: (doc) => dialogButton(doc, 'この場所に保存'),
+      run: onlyStartedProblem(saveModel),
+    },
+    {
+      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。',
+      panelStep: 3,
+      target: (doc) => dialogButton(doc, '学習・評価の段階へ'),
+      run: onlyStartedProblem(goTrain),
+    },
+    {
+      text: '「学習を開始」を押します。エポック数などは既定のままにします。',
+      panelStep: 3,
+      target: (doc) => findByRole(doc, 'button', '学習を開始'),
+      run: onlyStartedProblem(train),
+    },
+    {
+      text: '学習が終わりました。「実験を開く」を押して、判定を見ます。',
+      panelStep: 4,
+      target: (doc) => findByRole(doc, 'link', '実験を開く'),
+      run: onlyStartedProblem(openRun),
+    },
+    {
+      text: verdict,
+      panelStep: 4,
+      target: verdictCard,
+      run: onlyStartedProblem(readVerdict),
+    },
+  ]
+}
+
+/** 4 章 (分析から学習まで) の台本. 2 つの段で, データの分析から学習・評価の判定を読むまで */
+export const CHAPTER4_GUIDE: readonly GuideStep[] = [
+  {
+    text: '次にすることのバーの 1 段目のボタン (「学習のプロジェクトへ書き出す」) を押して、1 段目のデータの画面を開きます。既に開いていれば、そのまま進みます。',
+    panelStep: 0,
+    target: (doc) => barLink(doc, 0) ?? findRegion(doc, DATASET_EXPORT),
+    run: onlyStartedProblem((ctx) => openPartData(ctx, 0)),
+  },
+  ...trainSteps(
+    0,
+    '判定のカードを読みます。1 段目は、7 の節で決めた比べる相手 (k 期前と同じ) に MAE で勝てたかで判定します。列ごとの表が出ていれば、temp_mean、humidity、pressure のそれぞれが上回ったかを見ます。傘の課題の例では黄の判定で、黄でも先へ進めます。この段を使うか直すかは、あなたが決めます。',
+  ),
+  {
+    text: `次にすることのバーの「この問題から始める」を押します。段が 2 段目「${SECOND_PART_NAME}」に替わり、2 段目のデータの画面が開きます。`,
+    panelStep: 5,
+    target: (doc) => barLink(doc, 1),
+    run: onlyStartedProblem((ctx) => openPartData(ctx, 1)),
+  },
+  ...trainSteps(
+    1,
+    '判定のカードを読みます。2 段目は、8 の節で選んだ cross-entropy loss で、学習用データの割合をそのまま答える場合に勝てたかで判定します。傘の課題の例では緑の判定です。「今のやり方をデータでどう書きますか」に答えるよう勧められても、傘の課題では答えずに進みます。この段を使うか直すかは、あなたが決めます。',
+  ),
+  {
+    text: '4 章の案内はここまでです。2 つの段の学習が終わり、判定を読みました。欄の「次の章」で 5 章へ進んでください。',
+    panelStep: 5,
     target: () => null,
     run: async () => {},
     handOff: true,
@@ -920,7 +1275,10 @@ function stageLink(doc: Document): HTMLElement | null {
 }
 
 /** 章の番号ごとの台本 (台本の無い章は欄の手順だけで進める) */
-const GUIDES: Readonly<Record<number, readonly GuideStep[]>> = { 3: CHAPTER3_GUIDE }
+const GUIDES: Readonly<Record<number, readonly GuideStep[]>> = {
+  3: CHAPTER3_GUIDE,
+  4: CHAPTER4_GUIDE,
+}
 
 /** 章の番号の台本 (無ければ null) */
 export function guideFor(chapterNumber: number | null): readonly GuideStep[] | null {

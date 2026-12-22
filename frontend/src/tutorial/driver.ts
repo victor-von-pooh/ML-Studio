@@ -116,6 +116,7 @@ const ROLE_SELECTORS = {
   checkbox: 'input[type="checkbox"], [role="checkbox"]',
   radio: 'input[type="radio"], [role="radio"]',
   combobox: 'select',
+  img: '[role="img"]',
 } as const
 
 /** 探せる役割 */
@@ -232,6 +233,19 @@ export function isTextField(
     (element instanceof HTMLInputElement &&
       ['text', 'search', 'number', 'email', 'url', ''].includes(element.type))
   )
+}
+
+/**
+ * root の中の, 文字が text と同じ見えている要素 (状態の文「…はありません。」を待つため. 無ければ null).
+ * 中の文字が同じ入れ子の要素では, 一番内側のものを返す
+ */
+export function findText(root: ParentNode, text: string): HTMLElement | null {
+  let found: HTMLElement | null = null
+  for (const element of Array.from(root.querySelectorAll<HTMLElement>('p, span, div, li'))) {
+    if (squash(element.textContent) !== text || !isVisible(element)) continue
+    found = element
+  }
+  return found
 }
 
 /** 開いているダイアログのうち, 名前が name に合うもの (無ければ null) */

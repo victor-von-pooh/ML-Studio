@@ -2084,22 +2084,21 @@ describe('チュートリアルの欄', () => {
     expect(
       within(panel()).getByText('この章は「データの分析」の段階 (1 段目) でする。'),
     ).toBeInTheDocument()
-    // 「この画面を開く」が出る章は, それを緑にし, 「次の章」は枠のまま (欄の中の緑は 1 つだけ)
-    expect(within(panel()).getByRole('button', { name: 'この画面を開く' })).toHaveClass(
+    // 4 章は台本があるので「画面で案内する」を緑にし, 「この画面を開く」と「次の章」は枠のまま
+    // (欄の中の緑は 1 つだけ)
+    expect(within(panel()).getByRole('button', { name: '画面で案内する' })).toHaveClass(
       'bg-[var(--primary-bg,#1f883d)]',
     )
-    expect(within(panel()).getByRole('button', { name: '次の章' })).not.toHaveClass(
-      'bg-[var(--primary-bg,#1f883d)]',
-    )
+    for (const name of ['この画面を開く', '次の章'])
+      expect(within(panel()).getByRole('button', { name })).not.toHaveClass(
+        'bg-[var(--primary-bg,#1f883d)]',
+      )
     fireEvent.click(within(panel()).getByRole('button', { name: 'この画面を開く' }))
     await waitForStage('ML-Fathom')
     await waitFor(() => expect(stage.props?.part).toBe('天気'))
     expect(screen.getByRole('combobox', { name: '段' })).toHaveValue('天気')
-    // 着いたら出さず, 代わりに「次の章」を緑にする
+    // 着いたら出さない
     expect(within(panel()).queryByRole('button', { name: 'この画面を開く' })).toBeNull()
-    expect(within(panel()).getByRole('button', { name: '次の章' })).toHaveClass(
-      'bg-[var(--primary-bg,#1f883d)]',
-    )
     // 戻ると, 段階も段も前に戻る
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/problem'))
