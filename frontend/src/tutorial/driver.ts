@@ -53,13 +53,14 @@ export async function waitFor<T>(
   signal: AbortSignal,
   what: string,
   timeout = 20_000,
+  missing = `${what}が画面に出ませんでした。`,
 ): Promise<T> {
   const end = Date.now() + timeout
   for (;;) {
     checkAbort(signal)
     const found = find()
     if (found !== null && found !== undefined && found !== false) return found
-    if (Date.now() > end) throw new GuideMismatch(`${what}が画面に出ませんでした。`)
+    if (Date.now() > end) throw new GuideMismatch(missing)
     await sleep(100, signal)
   }
 }
@@ -231,4 +232,23 @@ export function isTextField(
     (element instanceof HTMLInputElement &&
       ['text', 'search', 'number', 'email', 'url', ''].includes(element.type))
   )
+}
+
+/** 開いているダイアログのうち, 名前が name に合うもの (無ければ null) */
+export function namedDialog(doc: Document, name: string | RegExp): HTMLDialogElement | null {
+  for (const dialog of Array.from(doc.querySelectorAll<HTMLDialogElement>('dialog[open]'))) {
+    const own = accessibleName(dialog)
+    if (typeof name === 'string' ? own === name : name.test(own)) return dialog
+  }
+  return null
+}
+
+/** root の中の, 名前の合う見えている枠 (`section` か `role="region"` で名前のあるもの. 無ければ null) */
+export function findRegion(root: ParentNode, name: string): HTMLElement | null {
+  const regions = root.querySelectorAll<HTMLElement>(
+    'section[aria-label], section[aria-labelledby], [role="region"]',
+  )
+  for (const region of Array.from(regions))
+    if (isVisible(region) && accessibleName(region) === name) return region
+  return null
 }

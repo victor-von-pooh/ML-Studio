@@ -6,7 +6,8 @@ import type { GuideContext, GuideMemo, GuideStep } from './script'
 /**
  * 画面の案内の進め方 (docs/DESIGN.md の 12 の節の「画面の案内」).
  * - ready: 手順の文を出し, 光らせて「次へ」を待つ
- * - running: アプリが手順をしている (「次へ」は押せない)
+ * - running: アプリが手順をしている (「次へ」は押せない). asking が null でなければ, 手順の途中で使う人が
+ *   する所 (ファイルを選ぶ, 使う人が決める確認) を待っている
  * - paused: アプリがしている間に使う人が画面を触ったので止めた (続きを任せるか, 自分で進めるかを選ぶ)
  * - error: 画面が台本の思う形にならなかった (もう一度試すか, やめるかを選ぶ)
  * - done: 台本の最後まで来た
@@ -23,6 +24,8 @@ export interface GuideState {
   message: string | null
   /** 手順を始めた回数 (同じ手順をやり直すときに, 手順を動かし直すため) */
   attempt: number
+  /** 手順の途中で使う人を待っている間の, 吹き出しの文 (待っていなければ null) */
+  asking: string | null
 }
 
 /** 案内の状態を替える操作 */
@@ -34,6 +37,8 @@ export type GuideAction =
   | { type: 'failed'; message: string }
   | { type: 'resume' }
   | { type: 'stop' }
+  | { type: 'ask'; text: string }
+  | { type: 'asked' }
 
 /** 案内を出していないときの状態 */
 export const GUIDE_OFF: GuideState = {
@@ -42,6 +47,7 @@ export const GUIDE_OFF: GuideState = {
   phase: 'ready',
   message: null,
   attempt: 0,
+  asking: null,
 }
 
 /** 案内の状態を 1 つの操作で替える (使う人の操作と, 手順の終わりの両方をここで受ける) */
@@ -61,15 +67,21 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
       if (!state.active || state.phase !== 'running') return state
       const index = state.index + 1
       return index >= action.total
-        ? { ...state, index: action.total - 1, phase: 'done' }
-        : { ...state, index, phase: 'ready' }
+        ? { ...state, index: action.total - 1, phase: 'done', asking: null }
+        : { ...state, index, phase: 'ready', asking: null }
     }
     case 'touched':
-      return state.active && state.phase === 'running' ? { ...state, phase: 'paused' } : state
+      return state.active && state.phase === 'running' && state.asking === null
+        ? { ...state, phase: 'paused' }
+        : state
     case 'failed':
       return state.active && state.phase === 'running'
-        ? { ...state, phase: 'error', message: action.message }
+        ? { ...state, phase: 'error', message: action.message, asking: null }
         : state
+    case 'ask':
+      return state.active && state.phase === 'running' ? { ...state, asking: action.text } : state
+    case 'asked':
+      return state.asking === null ? state : { ...state, asking: null }
   }
 }
 
@@ -90,6 +102,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   const pointed = useRef<Element | null>(null)
   // 案内を始めてから覚えておく値 (案内が作った問題). 始め直すと空に戻す
   const memo = useRef<GuideMemo>({ problem: null })
+  // 使う人を待っている間に光らせる所の探し方 (待っていなければ null)
+  const asked = useRef<((doc: Document) => Element | null) | null>(null)
   // 台本が替わったら案内をやめる
   useEffect(() => {
     dispatch({ type: 'stop' })
@@ -121,10 +135,23 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         if (signal.aborted) throw new GuideAborted()
         element.click()
       },
+      waitUser: async (target, text, done) => {
+        if (done()) return
+        asked.current = target
+        dispatch({ type: 'ask', text })
+        try {
+          // 使う人がするのを待つので, 時間の上限は置かない (止める合図で抜ける)
+          while (!done()) await sleep(200, signal)
+        } finally {
+          asked.current = null
+          if (!signal.aborted) dispatch({ type: 'asked' })
+        }
+      },
     }
-    // 使う人が画面を触ったら止める (案内が送るイベントは isTrusted が false. 吹き出しの中の操作は除く)
+    // 使う人が画面を触ったら止める (案内が送るイベントは isTrusted が false. 吹き出しの中の操作と,
+    // 使う人を待っている間の操作は除く)
     const onTouch = (event: Event) => {
-      if (!event.isTrusted) return
+      if (!event.isTrusted || asked.current !== null) return
       if (event.target instanceof Element && event.target.closest(`[${GUIDE_ATTRIBUTE}]`)) return
       controller.abort()
       dispatch({ type: 'touched' })
@@ -160,6 +187,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   /** 今光らせる要素. 手順をしている間はアプリが指した所, 待っている間は手順の光らせる所 */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
+    if (state.phase === 'running' && asked.current !== null) return asked.current(document)
     if (state.phase === 'running') return pointed.current
     const target = step.target(document)
     return target ?? (pointed.current?.isConnected ? pointed.current : null)
