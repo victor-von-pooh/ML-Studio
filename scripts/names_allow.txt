@@ -22,6 +22,7 @@ ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプショ�
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 多視点の撮影: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 観測の要素の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 行動の数か次元の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 止める: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 元の制御に戻す: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 決めた行動にする: ML-Quest は ML-Inference に依存できない. test_names が FALLBACK_NAMES と同じことを確かめる
@@ -49,6 +50,8 @@ ML-Fathom/backend/src/ml_fathom/problems.py: グループの数: API の項目�
 ML-Fathom/backend/src/ml_fathom/demand.py: 日付の列: API の項目の説明で, 画面に出す名前ではない
 
 # 偶然の一致
+ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: 特徴を取り出した Hugging Face のモデルの呼び方で, 推論パッケージの種類の名前ではない
+ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: 前処理に使った Hugging Face のモデルの行の見出しで, 推論パッケージの種類の名前ではない
 ML-CreateArchitecture/frontend/src/features/editor/ProjectDialogs.tsx: 未着手: チェックリストの項目の印で, 段階の状態の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/check.py: 時刻の列: ランキングの時刻の列の呼び方で, 分割の手順の引数ではない
 ML-Fathom/frontend/src/features/datasets/PairExportPage.tsx: 画像のフォルダ: 書き出す画像の置き場所の欄で, 読み込みの名前ではない

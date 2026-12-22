@@ -1362,8 +1362,9 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'examples'" },
     { name = "torch", specifier = ">=2.2" },
     { name = "tqdm" },
+    { name = "transformers", marker = "extra == 'huggingface'", specifier = ">=4.40" },
 ]
-provides-extras = ["dev", "examples", "rl", "mujoco", "fid"]
+provides-extras = ["dev", "examples", "rl", "mujoco", "fid", "huggingface"]
 
 [[package]]
 name = "ml-inference"
@@ -1386,6 +1387,7 @@ requires-dist = [
     { name = "ml-eda", extras = ["huggingface"], marker = "extra == 'huggingface'", git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-eda", extras = ["parquet"], git = "https://github.com/victor-von-pooh/ML-EDA.git" },
     { name = "ml-modelcontrol", git = "https://github.com/victor-von-pooh/ML-ModelControl.git" },
+    { name = "ml-modelcontrol", extras = ["huggingface"], marker = "extra == 'huggingface'", git = "https://github.com/victor-von-pooh/ML-ModelControl.git" },
     { name = "numpy" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
@@ -1525,7 +1527,7 @@ data = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=8f77059" },
+    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=817dbaa" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml" },
