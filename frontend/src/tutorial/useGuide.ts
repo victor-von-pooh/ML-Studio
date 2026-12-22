@@ -107,7 +107,7 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
 /**
  * 案内の速さ (ms). ユーザーが見て遅い, 早いと言ったら, ここだけを直す.
  * 目で追えるよう, カーソルは 3 秒かけて動かし, 当ててから 3 秒置いて押し, 押した後と画面が替わった後も 3 秒
- * 置く. 文は 1 字 250ms, 最低 5 秒出す. 字は 1 字 90ms で入れる (ユーザーが見て決めた値)
+ * 置く. 文は 1 字 250ms, 最低 5 秒出す. 入れる字は 1 字 90ms (ユーザーが見て決めた値)
  */
 export const GUIDE_TIMING = {
   /** 文を出しておく時間の, 1 字あたりの長さ */
