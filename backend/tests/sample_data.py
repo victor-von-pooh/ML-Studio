@@ -2,12 +2,14 @@
 E2E テストで使う手元のデータを作るスクリプト
 
 ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き止め (churn.csv),
-図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータを
-指定の場所に作る. e2e/serve.sh が起動の前に流す (利用者の画面からは使わない)
+図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
+音声の分類の通しに使う音声 (tones) を指定の場所に作る. e2e/serve.sh が起動の
+前に流す (利用者の画面からは使わない)
 """
 
 import argparse
 import csv
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -139,9 +141,46 @@ def write_coupons(root: Path) -> None:
                 )
 
 
+def write_tones(root: Path) -> None:
+    """
+    音の高さで分ける音声の分類の音声を, 高さごとのフォルダに書く関数
+
+    低い音 (220 Hz) と高い音 (880 Hz) の正弦波に雑音を足した 8 kHz,
+    16 bit, 1 チャンネルの音声を高さごとに 12 件. 長さ, 位相, 音量を揺らす.
+    種は固定. 8 kHz にするのは, データの分析の段階で既製のモデルの周波数
+    (16 kHz) にそろえる手順を通すため
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ (下に low と high を作る)
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    rate = 8000
+    for kind, pitch in (("low", 220.0), ("high", 880.0)):
+        (root / kind).mkdir(parents=True, exist_ok=True)
+        for index in range(12):
+            frames = int(rate * rng.uniform(0.6, 1.0))
+            times = np.arange(frames) / rate
+            tone = rng.uniform(0.3, 0.6) * np.sin(
+                2 * np.pi * pitch * times + rng.uniform(0, np.pi)
+            )
+            noisy = np.clip(tone + rng.normal(0, 0.02, frames), -1, 1)
+            samples = (noisy * 32767).astype("<i2")
+            with wave.open(str(root / kind / f"{index:02d}.wav"), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(rate)
+                out.writeframes(samples.tobytes())
+
+
 def main() -> None:
     """
-    指定の場所に 3 つのデータを作る関数
+    指定の場所に 4 つのデータを作る関数
 
     Parameters
     ----------
@@ -158,6 +197,7 @@ def main() -> None:
     write_churn(root / "churn.csv")
     write_shapes(root / "shapes")
     write_coupons(root / "coupons")
+    write_tones(root / "tones")
     print(f"E2E テストのデータを作りました: {root}")
 
 
