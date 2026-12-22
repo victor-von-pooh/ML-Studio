@@ -7,6 +7,7 @@ import { resetScreenNames } from './lib/names'
 import { resetStudioVersion } from './lib/version'
 import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
+import { CHAPTER0_GUIDE } from './tutorial/reading'
 import type { StageKey } from './stages'
 import screenNames from './test/screen-names.json'
 
@@ -3544,14 +3545,30 @@ describe('ホーム', () => {
     expect(screen.getByRole('button', { name: 'チュートリアルで始める' })).not.toHaveClass(
       'bg-primary-bg',
     )
-    // 0 章は移る先のボタンが無いので, 欄の「次の章」を緑にし, 画面の緑をちょうど 1 つにする
+    // 0 章にも台本があるので, 欄の「画面で案内する」を緑にし, 画面の緑をちょうど 1 つにする
     const tutorialPanel = screen.getByRole('complementary', { name: /^0\. / })
-    expect(within(tutorialPanel).getByRole('button', { name: '次の章' })).toHaveClass(
+    expect(within(tutorialPanel).getByRole('button', { name: '画面で案内する' })).toHaveClass(
+      'bg-[var(--primary-bg,#1f883d)]',
+    )
+    expect(within(tutorialPanel).getByRole('button', { name: '次の章' })).not.toHaveClass(
       'bg-[var(--primary-bg,#1f883d)]',
     )
     expect(
       document.querySelectorAll('.bg-primary-bg, [class*="bg-[var(--primary-bg"]'),
     ).toHaveLength(1)
+    // 0 章の案内は読むだけの章の文を出し, 「次へ」で上部のバーの次の所へ進む. 何も入れない
+    expect(tutorialPanel).toHaveTextContent('アプリは画面に何も入れず')
+    fireEvent.click(within(tutorialPanel).getByRole('button', { name: '画面で案内する' }))
+    const bubble = await screen.findByRole('region', { name: '画面の案内' })
+    expect(bubble).toHaveTextContent(`1 / ${CHAPTER0_GUIDE.length}`)
+    expect(bubble).toHaveTextContent(CHAPTER0_GUIDE[0]!.text)
+    expect(tutorialPanel).toHaveTextContent(
+      '吹き出しを読んで「次へ」を押すと、次の要点へ進みます。',
+    )
+    fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
+    await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
+    fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
+    expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く
     fireEvent.click(screen.getByRole('link', { name: '新しい問題を作る' }))

@@ -85,7 +85,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
     setExpanded(false)
   }
   const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, height, view, frame)
+  const place = bubblePlace(box, height, view, frame, step?.centered === true)
   // 止まったとき, 失敗したとき, 最後の手順では畳まない (理由の文を読み, 吹き出しのボタンを押す場面のため)
   const mustOpen =
     phase === 'paused' ||

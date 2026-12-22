@@ -110,9 +110,16 @@ export function TutorialPanel({
   headingRef: RefObject<HTMLHeadingElement | null>
   /**
    * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
-   * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null)
+   * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null), reading は
+   * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録)
    */
-  guide: { available: boolean; active: boolean; panelStep: number | null; onStart: () => void }
+  guide: {
+    available: boolean
+    active: boolean
+    panelStep: number | null
+    reading?: boolean
+    onStart: () => void
+  }
 }) {
   const item = CHAPTERS[chapter - 1] ?? CHAPTERS[0]
   const body = useRef<HTMLDivElement>(null)
@@ -214,12 +221,16 @@ export function TutorialPanel({
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
             {guide.active ? (
               <span className="min-w-0 flex-1">
-                画面で案内しています。吹き出しの「次へ」を押すと、アプリが値を入れて次へ進みます。
+                {guide.reading
+                  ? '画面で案内しています。吹き出しを読んで「次へ」を押すと、次の要点へ進みます。'
+                  : '画面で案内しています。吹き出しの「次へ」を押すと、アプリが値を入れて次へ進みます。'}
               </span>
             ) : (
               <>
                 <span className="min-w-0 flex-1">
-                  アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。ファイルを選ぶ所と、自分で決める所は自分で押します。
+                  {guide.reading
+                    ? 'この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、「次へ」で進みます。'
+                    : 'アプリが次に押す所や入れる欄を光らせ、「次へ」を押すと値を入れます。ファイルを選ぶ所と、自分で決める所は自分で押します。'}
                 </span>
                 <button
                   type="button"

@@ -69,6 +69,7 @@ import {
 } from './stages'
 import { CHAPTERS } from './tutorial/chapters'
 import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
+import { isReadingGuide } from './tutorial/reading'
 import { guideFor } from './tutorial/script'
 import { Spotlight } from './tutorial/Spotlight'
 import { TutorialPanel } from './tutorial/TutorialPanel'
@@ -883,9 +884,9 @@ export function Shell() {
     tutorialButton.current?.focus()
   }, [closeTutorial])
   // 画面の案内 (12 の節の「画面の案内」). 欄を開いている章に台本があれば出せる. 章を替えるか欄を閉じたらやめる
-  const guide = useGuide(
-    tutorial.open ? guideFor(CHAPTERS[tutorial.chapter - 1]?.number ?? null) : null,
-  )
+  const guideChapter = tutorial.open ? CHAPTERS[tutorial.chapter - 1] : undefined
+  const guideSteps = guideChapter === undefined ? null : guideFor(guideChapter.number)
+  const guide = useGuide(guideSteps)
   // 案内を始めたら, 重ねる幅では欄を畳む (欄が光らせる所を覆わず, 後ろの画面に inert を付けないため)
   const { start: startGuide } = guide
   const beginGuide = useCallback(() => {
@@ -1202,6 +1203,7 @@ export function Shell() {
               available: guide.available,
               active: guide.active,
               panelStep: guide.step?.panelStep ?? null,
+              reading: isReadingGuide(guideSteps),
               onStart: beginGuide,
             }}
           />

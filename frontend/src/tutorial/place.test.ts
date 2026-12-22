@@ -30,6 +30,22 @@ describe('画面の案内の吹き出しの位置', () => {
     expect(above.top + height).toBeLessThan(800)
   })
 
+  it('上にも下にも入らない縦に長い所 (チュートリアルの欄) は, 光らせる所の左に置いて重ねない', () => {
+    const panel = { top: 60, left: 1240, width: 360, height: 840 }
+    const place = bubblePlace(panel, height, view)
+    expect(overlaps({ ...place, width: 340, height }, panel)).toBe(false)
+    expect(place.left + 340).toBeLessThanOrEqual(panel.left)
+  })
+
+  it('光らせる所が無ければ下の中ほどに置き, centered なら画面の真ん中に置く', () => {
+    const bottom = bubblePlace(null, height, view)
+    expect(bottom.left).toBe((view.width - 340) / 2)
+    expect(bottom.top + height).toBeGreaterThan(view.height - 60)
+    const center = bubblePlace(null, height, view, null, true)
+    expect(center.left).toBe((view.width - 340) / 2)
+    expect(center.top + height / 2).toBe(view.height / 2)
+  })
+
   it('ダイアログが開いていれば枠の外の下に置き, 入らなければ枠の外の上に置く', () => {
     const field = { top: 410, left: 430, width: 680, height: 30 }
     const frame = { top: 265, left: 416, width: 768, height: 372 }

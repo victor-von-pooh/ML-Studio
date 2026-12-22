@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
-import { GuideAborted, GuideMismatch, sleep, typeText } from './driver'
+import { GuideAborted, GuideMismatch, INSTANT_GUIDE, sleep, typeText } from './driver'
 import type { GuideContext, GuideMemo, GuideStep } from './script'
 
 /**
@@ -90,6 +90,12 @@ export const CHAR_DELAY = 45
 /** 光らせてから押すか入れるまでの間 (ms. どこを触るかを目で追えるように) */
 export const POINT_DELAY = 450
 
+/** 1 字を入れる間と, 光らせてから押すまでの間 (ms. INSTANT_GUIDE を置いたときは 0) */
+export function guideDelays(): { char: number; point: number } {
+  const instant = (window as unknown as Record<string, unknown>)[INSTANT_GUIDE] === true
+  return instant ? { char: 0, point: 0 } : { char: CHAR_DELAY, point: POINT_DELAY }
+}
+
 /** 案内の部品 (吹き出し) の要素に付ける目印. この中の操作は「使う人が触った」に数えない */
 export const GUIDE_ATTRIBUTE = 'data-tutorial-guide'
 
@@ -116,10 +122,11 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     if (!running || step === null) return
     const controller = new AbortController()
     const { signal } = controller
+    const delays = guideDelays()
     const point = async (element: Element) => {
       pointed.current = element
       element.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
-      await sleep(POINT_DELAY, signal)
+      await sleep(delays.point, signal)
     }
     const ctx: GuideContext = {
       signal,
@@ -128,7 +135,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       point,
       type: async (element, text) => {
         await point(element)
-        await typeText(element, text, signal, CHAR_DELAY)
+        await typeText(element, text, signal, delays.char)
       },
       press: async (element) => {
         await point(element)

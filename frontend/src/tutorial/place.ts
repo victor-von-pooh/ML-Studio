@@ -45,13 +45,17 @@ export interface BubblePlace {
  *    ほとんどを占めても, 吹き出しがダイアログの中のボタンや一覧を覆わないようにするため)
  * 2. 光らせる所の右 (欄のすぐ下にある「確定」などを隠さないため. ダイアログの中では使わない)
  * 3. 光らせる所の下, 入らなければ上
- * 光らせる所が無ければ画面の下の中ほどに置く. 左右は画面の中に収める
+ * 4. 上にも下にも入らなければ (欄のように縦に長い所), 光らせる所の左. 左にも入らなければ, 下の端に
+ *    寄せて重ねる
+ * 光らせる所が無ければ画面の下の中ほどに置く. centered のときは画面の真ん中に置く (読むだけの章で,
+ * 吹き出しが読む物のため). 左右は画面の中に収める
  */
 export function bubblePlace(
   box: Box | null,
   height: number,
   view: { width: number; height: number },
   frame: Box | null = null,
+  centered = false,
 ): BubblePlace {
   const width = Math.min(BUBBLE_WIDTH, view.width - MARGIN * 2)
   const maxLeft = view.width - width - MARGIN
@@ -75,7 +79,7 @@ export function bubblePlace(
   }
   if (box === null)
     return {
-      top: clamp(maxTop - MARGIN * 2, MARGIN, maxTop),
+      top: clamp(centered ? (view.height - height) / 2 : maxTop - MARGIN * 2, MARGIN, maxTop),
       left: (view.width - width) / 2,
       ...open,
     }
@@ -84,6 +88,9 @@ export function bubblePlace(
     return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: right, ...open }
   const below = box.top + box.height + RING_GAP + MARGIN
   const above = box.top - RING_GAP - MARGIN - height
+  const leftSide = box.left - RING_GAP - MARGIN - width
+  if (below > maxTop && above < MARGIN && leftSide >= MARGIN)
+    return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: leftSide, ...open }
   const top = below <= maxTop || above < MARGIN ? Math.min(below, maxTop) : above
   return { top: Math.max(top, MARGIN), left: clamp(box.left, MARGIN, maxLeft), ...open }
 }
