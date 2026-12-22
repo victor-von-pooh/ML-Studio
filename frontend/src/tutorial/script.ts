@@ -1166,9 +1166,15 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
     30_000,
     '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
   )
-  const button = findByRole(region, 'button', DATASET_EXPORT)
-  if (button === null)
-    throw new GuideMismatch('「学習のプロジェクトへ書き出す」が画面に出ませんでした。')
+  // 食い違いの確認を待つ間に書き出す欄が描き直されることがあるので, 欄から探し直す
+  const button = await waitFor(
+    () => {
+      const now = findRegion(doc, DATASET_EXPORT)
+      return now === null ? null : findByRole(now, 'button', DATASET_EXPORT)
+    },
+    signal,
+    `「${DATASET_EXPORT}」`,
+  )
   await ctx.press(button)
   const written = () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました')
   const overwrite = () => {

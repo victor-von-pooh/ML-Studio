@@ -509,6 +509,26 @@ describe('4 章の台本', () => {
     expect(pressed).toHaveLength(1)
   })
 
+  it('食い違いの確認を待つ間に書き出す欄が描き直されても, 新しい欄のボタンを押す', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    document.body.innerHTML = `<div id="check"></div>
+      <section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>`
+    // 少し後に, 確認の文が出るのと同時に書き出す欄が作り直される
+    setTimeout(() => {
+      document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+        <section aria-label="学習のプロジェクトへ書き出す"><button id="fresh">学習のプロジェクトへ書き出す</button><p role="status"></p></section>`
+      document.getElementById('fresh')!.addEventListener('click', () => {
+        document.querySelector('[role="status"]')!.textContent =
+          '学習のプロジェクトへ書き出しました'
+      })
+    }, 200)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual(['学習のプロジェクトへ書き出す'])
+  })
+
   it('前に書き出したデータセットがあれば, 使う人が上書きを押すのを待つ', async () => {
     window.history.replaceState(null, '', '/data/sources/s1?project=p1')
     document.body.innerHTML = `<p>問題との食い違いはありません。</p>
