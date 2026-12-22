@@ -114,7 +114,7 @@ describe('画面の案内の台本', () => {
       '<div><input id="q-issue.kpi.target" /><label id="t-issue.kpi.target">今の値</label></div>'
     await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(GuideMismatch)
     await expect(answerQuestion(fakeContext([]), 'issue.kpi.target')).rejects.toThrow(
-      '「今の値」の答えが付録にありません。',
+      '「今の値」の答えが付録にありません (issue.kpi.target)。',
     )
   })
   it('開いている問題の識別子を URL から読み, 問題の画面でなければ null を返す', () => {
@@ -136,7 +136,7 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('列を選ぶ問いは列ごとに印を付けてから「選び終えた」を押す', async () => {
+  it('列を選ぶ問いは列ごとにチェックを入れてから「選び終えた」を押す', async () => {
     document.body.innerHTML = `
       <div>
         <fieldset>
@@ -192,7 +192,8 @@ describe('画面の案内の台本', () => {
     expect(pressed).toEqual(['保存'])
   })
 
-  it('書き出すダイアログに直すところの印があれば, 使う人が印を付けるのを待ってから書き出す', async () => {
+  it('書き出すダイアログに「それでも書き出す」のチェックがあれば, 使う人が入れるのを待ってから書き出す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
     document.body.innerHTML = `
       <dialog open aria-label="学習のプロジェクトを書き出す">
         <label><input type="checkbox" />それでも書き出す (一覧を確認した)</label>
@@ -201,9 +202,10 @@ describe('画面の案内の台本', () => {
     const pressed: string[] = []
     const asked: string[] = []
     const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
     ctx.waitUser = async (target, text, done) => {
       asked.push(text)
-      // 光らせるのは印. 使う人が印を付けたことにする
+      // 光らせるのはチェックボックス. 使う人がチェックを入れたことにする
       const box = target(document) as HTMLInputElement
       box.checked = true
       expect(done()).toBe(true)
@@ -215,8 +217,71 @@ describe('画面の案内の台本', () => {
     )!
     await exportStep.run(ctx)
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toContain('「それでも書き出す」に印を付けてください。')
+    expect(asked[0]).toContain('「それでも書き出す」にチェックを入れてください。')
     expect(pressed).toEqual(['答えていない問いが残ったまま書き出して次の段階へ'])
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('案内が作っていない問題の書き出すダイアログは書き出さずに理由を出して止まる', async () => {
+    window.history.replaceState(null, '', '/problem/problems/mine')
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <button>書き出して次の段階へ</button>
+      </dialog>`
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.startsWith('「書き出して次の段階へ」'),
+    )!
+    await expect(exportStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
+    expect(pressed).toEqual([])
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('ファイルを選ぶのを待つ間に使う人が別の節を開いても, 選んだとは取らずに待ち続ける', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    const nav = '<nav aria-label="問いの節"><button>1 課題</button><button>5 解き方</button></nav>'
+    const section1 = `${nav}<h2>1. 課題</h2><input id="q-issue.owner" />`
+    const section5 = (next: string) => `${nav}<h2>5. 解き方</h2>
+      <div><p id="n-${next}">次に答える問い</p><input id="q-data.source" /><button>データを入れる</button></div>`
+    const show = (html: string) => {
+      document.body.innerHTML = html
+      for (const button of Array.from(document.querySelectorAll('nav button')))
+        button.addEventListener('click', () =>
+          show(button.textContent!.startsWith('5') ? section5('data.source') : section1),
+        )
+      const open = Array.from(document.querySelectorAll('button')).find(
+        (button) => button.textContent === 'データを入れる',
+      )
+      open?.addEventListener('click', () =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="手元のデータを選ぶ"><input aria-label="パス" /></dialog>',
+        ),
+      )
+    }
+    // 使う人が 1 の節を開いた所から始める
+    show(section1)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    const seen: boolean[] = []
+    ctx.waitUser = async (_target, _text, done) => {
+      // ダイアログを閉じて 1 の節を開いた (次に答える問いの表示が見えない) 間は, 選んだとは取らない
+      show(section1)
+      seen.push(done())
+      // 5 の節へ戻ってファイルを選び, 手元のデータの問いに答えが入った
+      show(section5('ml.parts.0.information.known'))
+      seen.push(done())
+    }
+    const pickStep = CHAPTER3_GUIDE.find((step) =>
+      step.text.includes('ファイルを選ぶダイアログを開きます'),
+    )!
+    await pickStep.run(ctx)
+    // 初めに 5 の節を開いてから「データを入れる」を押す
+    expect(pressed).toEqual(['5 解き方', 'データを入れる'])
+    expect(seen).toEqual([false, true])
     window.history.replaceState(null, '', '/')
   })
 })

@@ -179,7 +179,7 @@ async function answerRows(ctx: GuideContext, id: string, rows: LeverRow[]): Prom
   await ctx.press(save)
 }
 
-/** 列を選ぶ問い id の, 列 name の印 (無ければ null) */
+/** 列を選ぶ問い id の, 列 name のチェックボックス (無ければ null) */
 function columnBox(doc: Document, id: string, name: string): HTMLInputElement | null {
   const group = questionField(id, doc)?.closest('fieldset')
   if (!group || group.getAttribute('aria-busy') === 'true') return null
@@ -191,16 +191,26 @@ function columnBox(doc: Document, id: string, name: string): HTMLInputElement | 
 }
 
 /**
- * 列を選ぶ問い id で, 列 names に 1 つずつ印を付け, 「選び終えた」を押す (印を付けるたびに保存されるので,
- * 保存が済んで欄が作り直されるのを待ってから次の印を付ける)
+ * 列を選ぶ問い id で, 列 names に 1 つずつチェックを入れ, 「選び終えた」を押す (チェックを入れるたびに保存される
+ * ので, 保存が済んで欄が作り直されるのを待ってから次のチェックを入れる)
  */
 async function answerColumns(ctx: GuideContext, id: string, names: string[]): Promise<void> {
   const { doc, signal } = ctx
   for (const name of names) {
-    const box = await waitFor(() => columnBox(doc, id, name), signal, `列 ${name} の印`)
+    const box = await waitFor(
+      () => columnBox(doc, id, name),
+      signal,
+      `列 ${name} のチェックボックス`,
+    )
     if (box.checked) continue
     await ctx.press(box)
-    await waitFor(() => columnBox(doc, id, name)?.checked, signal, `列 ${name} の保存`)
+    await waitFor(
+      () => columnBox(doc, id, name)?.checked,
+      signal,
+      `列 ${name} のチェック`,
+      20_000,
+      `列 ${name} のチェックが保存されませんでした。`,
+    )
   }
   const done = await waitFor(
     () => {
@@ -281,7 +291,7 @@ async function answerFields(
 
 /**
  * 問い id に付録の答えを入れる. 答えの形は画面の欄の形で決める (文と数は 1 字ずつ入れて「確定」,
- * 選択肢は選ぶ, 列は選ぶか印を付けて「選び終えた」, 型と欄の問いは型を選んで欄を書き「保存」).
+ * 選択肢は選ぶ, 列は選ぶかチェックを入れて「選び終えた」, 型と欄の問いは型を選んで欄を書き「保存」).
  * 付録に答えが無い流れの任意の問いは「答えない」を押す
  */
 export async function answerQuestion(ctx: GuideContext, id: string): Promise<void> {
@@ -310,7 +320,7 @@ export async function answerQuestion(ctx: GuideContext, id: string): Promise<voi
       return
     }
     if (skip === null)
-      throw new GuideMismatch(`「${questionTitle(doc, id)}」の答えが付録にありません。(${id})`)
+      throw new GuideMismatch(`「${questionTitle(doc, id)}」の答えが付録にありません (${id})。`)
     await ctx.press(skip)
     return
   }
@@ -429,6 +439,15 @@ const SHAPE = /^読み方を決める/
 const EXPORT = '学習のプロジェクトを書き出す'
 
 /**
+ * 手元のデータの問い id に答えが入ったか. 次に答える問いが見えていて, それが id でないときだけ入ったとする
+ * (別の節を開いていると「次に答える問い」の表示は隠れるので, 見えないことを答えが入ったと取らない)
+ */
+function sourceAnswered(doc: Document, id: string): boolean {
+  const next = nextQuestionId(doc)
+  return next !== null && next !== id
+}
+
+/**
  * 段 part の「データを入れる」を押してファイルを選ぶダイアログを開き, 使う人がファイルを選ぶのを待つ.
  * 選ぶと読み方を決めるダイアログが開くか, 手元のデータの問いに答えが入るので, そこで手順を終える
  * (ファイルの場所はアプリが知らないので, 選ぶのは使う人)
@@ -436,7 +455,10 @@ const EXPORT = '学習のプロジェクトを書き出す'
 async function pickData(ctx: GuideContext, part: number, text: string): Promise<void> {
   const { doc, signal } = ctx
   const id = sourceId(part)
-  const picked = () => namedDialog(doc, SHAPE) !== null || nextQuestionId(doc) !== id
+  const picked = () => namedDialog(doc, SHAPE) !== null || sourceAnswered(doc, id)
+  if (namedDialog(doc, SHAPE) !== null) return
+  // 使う人が別の節を開いていても, 光らせる「データを入れる」が見えるように 5 の節を開く
+  if (namedDialog(doc, PICKER) === null) await openSection(ctx, 5)
   if (picked()) return
   if (namedDialog(doc, PICKER) === null) {
     const open = buttonNear(doc, id, 'データを入れる')
@@ -466,7 +488,8 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
   const id = sourceId(part)
   const dialog = namedDialog(doc, SHAPE)
   if (dialog === null) {
-    if (nextQuestionId(doc) !== id) return
+    await openSection(ctx, 5)
+    if (sourceAnswered(doc, id)) return
     throw new GuideMismatch('「読み方を決める」のダイアログが開いていません。')
   }
   const names = new Map(SHAPE_NAMES)
@@ -519,7 +542,7 @@ async function fillShape(ctx: GuideContext, part: number): Promise<void> {
   await ctx.press(read)
   // 保存先にコピーして読むので, 問いの待ちより長く待つ
   await waitFor(
-    () => namedDialog(doc, SHAPE) === null && nextQuestionId(doc) !== id,
+    () => namedDialog(doc, SHAPE) === null && sourceAnswered(doc, id),
     signal,
     '読み込んだデータ',
     60_000,
@@ -549,20 +572,20 @@ async function openExport(ctx: GuideContext, row: string): Promise<void> {
   await waitFor(() => namedDialog(doc, EXPORT), signal, '書き出すダイアログ')
 }
 
-/** 書き出すダイアログで直すところを承知する印 (直すところが残っているときだけ出る) */
+/** 書き出すダイアログで, 直すところが残っていても書き出すと決めるチェック (直すところが残っているときだけ出る) */
 const ACCEPT = /^それでも書き出す/
 
 /**
  * 書き出すダイアログで「書き出して次の段階へ」を押し, データの分析の段階へ移るのを待つ. 直すところが
- * 残っていれば, 書き出すかは使う人が決めるので, 印を光らせて使う人が付けるのを待つ
+ * 残っていれば, 書き出すかは使う人が決めるので, チェックを光らせて使う人が入れるのを待つ
  */
 async function exportAndGo(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   const dialog = namedDialog(doc, EXPORT)
-  if (dialog === null) {
-    if (/^\/data(\/|$)/.test(doc.location?.pathname ?? '')) return
-    throw new GuideMismatch('書き出すダイアログが開いていません。')
-  }
+  // 書き出してデータの分析の段階へ移った後なら済み. 問題の画面の URL ではないので, 案内が作った問題かより先に見る
+  if (dialog === null && /^\/data(\/|$)/.test(doc.location?.pathname ?? '')) return
+  await onlyOwnProblem(async () => {})(ctx)
+  if (dialog === null) throw new GuideMismatch('書き出すダイアログが開いていません。')
   const accept = findByRole(dialog, 'checkbox', ACCEPT)
   if (accept instanceof HTMLInputElement && !accept.checked)
     await ctx.waitUser(
@@ -570,7 +593,7 @@ async function exportAndGo(ctx: GuideContext): Promise<void> {
         const open = namedDialog(now, EXPORT)
         return open === null ? null : findByRole(open, 'checkbox', ACCEPT)
       },
-      'まだ答えていない問いか、直すところが残っています。一覧を読み、このまま書き出すなら「それでも書き出す」に印を付けてください。印を付けると、案内が続きを進めます。',
+      '答えていない問いや直すところが残っています。一覧を読み、このまま書き出すなら「それでも書き出す」にチェックを入れてください。チェックを入れると、案内が続きを進めます。',
       () => accept.checked || !accept.isConnected,
     )
   const go = await waitFor(
@@ -789,7 +812,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     ),
   },
   {
-    text: '「読み方を決める」には 1 段目の読み方が入っています。同じ形かを確かめて、「この読み方で読む」を押します。',
+    text: '「読み方を決める」には 1 段目の読み方が入っています。同じ形かを確認して、「この読み方で読む」を押します。',
     panelStep: 8,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)

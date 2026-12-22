@@ -53,13 +53,14 @@ export async function waitFor<T>(
   signal: AbortSignal,
   what: string,
   timeout = 20_000,
+  missing = `${what}が画面に出ませんでした。`,
 ): Promise<T> {
   const end = Date.now() + timeout
   for (;;) {
     checkAbort(signal)
     const found = find()
     if (found !== null && found !== undefined && found !== false) return found
-    if (Date.now() > end) throw new GuideMismatch(`${what}が画面に出ませんでした。`)
+    if (Date.now() > end) throw new GuideMismatch(missing)
     await sleep(100, signal)
   }
 }

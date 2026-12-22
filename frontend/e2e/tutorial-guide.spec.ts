@@ -100,6 +100,27 @@ async function checkNarrow(page: Page, picker: Locator): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 })
 }
 
+/**
+ * ファイルを選ぶのを待つ間に, 使う人がダイアログを閉じて別の節 (1 の節) を開いても, 案内は選んだとは取らずに
+ * 同じ手順で待ち続けることを確かめる. その後 5 の節へ戻り, 光っている「データを入れる」でダイアログを開き直す
+ */
+async function wanderWhilePicking(page: Page, picker: Locator, place: string): Promise<void> {
+  const bubble = page.getByRole('region', { name: '画面の案内' })
+  await picker.getByRole('button', { name: '閉じる', exact: true }).click()
+  await expect(picker).toBeHidden()
+  const sections = page.getByRole('navigation', { name: '問いの節' })
+  await sections.getByRole('button', { name: /^1(?!\d)/ }).click()
+  await expect(page.getByRole('heading', { level: 2, name: /^1\. / })).toBeVisible()
+  // 案内が先へ進んでいないことを, 少し置いてから見る
+  await page.waitForTimeout(1500)
+  await expect(bubble).toContainText(place)
+  await expect(bubble).toContainText('選ぶと、案内が続きを進めます。')
+  await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+  await sections.getByRole('button', { name: /^5(?!\d)/ }).click()
+  await page.getByRole('button', { name: 'データを入れる' }).first().click()
+  await expect(picker).toBeVisible()
+}
+
 /** 画面の写真を撮る (写真の置き場所 E2E_SHOTS を渡したときだけ. 画面を目で確かめるため) */
 async function snap(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_SHOTS
@@ -134,6 +155,7 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
         narrow = true
         await snap(page, 'pick')
         await checkNarrow(page, picker)
+        await wanderWhilePicking(page, picker, `${index + 1} / ${total}`)
       }
       await picker.getByLabel('パス').fill(file)
       await picker.getByRole('button', { name: '移動' }).click()

@@ -86,7 +86,14 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }
   const view = { width: window.innerWidth, height: window.innerHeight }
   const place = bubblePlace(box, height, view, frame)
-  const folded = place.compact && !expanded
+  // 止まったとき, 失敗したとき, 最後の手順では畳まない (理由の文を読み, 吹き出しのボタンを押す場面のため)
+  const mustOpen =
+    phase === 'paused' ||
+    phase === 'error' ||
+    phase === 'done' ||
+    (phase === 'ready' && step?.handOff === true)
+  const opened = expanded || mustOpen
+  const folded = place.compact && !opened
   // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため).
   // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
   useLayoutEffect(() => {
@@ -99,7 +106,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
     wasRunning.current = phase === 'running'
   }, [phase, index])
   if (!active || step === null || host === null) return null
-  const top = place.compact && expanded ? expandedTop(place, height, view) : place.top
+  const top = place.compact && opened ? expandedTop(place, height, view) : place.top
   // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
   const waiting = phase === 'running' && asking !== null
   // 使う人に任せる最後の手順は, 「次へ」を出さずに文と「案内を閉じる」だけを出す
@@ -126,8 +133,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
       次へ
     </button>
   )
-  // 畳んだ吹き出しを開く, 開いた吹き出しを畳むボタン (畳んで置く所でだけ出す)
-  const fold = place.compact && (
+  // 畳んだ吹き出しを開く, 開いた吹き出しを畳むボタン (畳んで置く所でだけ出す. 畳まない場面では出さない)
+  const fold = place.compact && !mustOpen && (
     <button
       type="button"
       aria-expanded={expanded}
