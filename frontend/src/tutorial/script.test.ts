@@ -11,6 +11,7 @@ import {
   openedProject,
   launchLink,
   modelEntry,
+  trainEntry,
   verdictCard,
   type GuideContext,
 } from './script'
@@ -603,14 +604,58 @@ describe('4 章の台本', () => {
   })
 
   it('モデルを前に保存した問題では, 段階の並びの「モデルの作成・選定」へ移る', () => {
-    document.body.innerHTML = `<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>
-      <button>学習・評価の段階へ</button>`
+    const nav = '<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>'
+    const written =
+      '<section aria-label="学習のプロジェクトへ書き出す"><p role="status">学習のプロジェクトへ書き出しました: outputs/dataset</p></section>'
+    // 書き出した後のボタンが「学習・評価の段階へ」のとき
+    document.body.innerHTML = `${nav}${written}<button>学習・評価の段階へ</button>`
     expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定 済み')
-    document.body.innerHTML = `<nav aria-label="段階"><a href="/model">モデルの作成・選定 済み</a></nav>
-      <button>モデルの作成・選定の段階へ</button>`
+    // 次にすることのバーが別の段階を勧め, 次の段階へのボタンがどちらも無いとき
+    document.body.innerHTML = `${nav}${written}<button>推論の段階へ</button>`
+    expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定 済み')
+    // 「モデルの作成・選定の段階へ」があれば, それを押す
+    document.body.innerHTML = `${nav}${written}<button>モデルの作成・選定の段階へ</button>`
     expect(modelEntry(document)?.textContent).toBe('モデルの作成・選定の段階へ')
-    // 書き出す前 (次の段階へのボタンが無い) は押す物が無い
-    document.body.innerHTML = '<nav aria-label="段階"><a href="/model">モデルの作成・選定</a></nav>'
+    // 書き出す前は押す物が無い
+    document.body.innerHTML = `${nav}<section aria-label="学習のプロジェクトへ書き出す"><p role="status"></p></section>`
     expect(modelEntry(document)).toBeNull()
+  })
+
+  it('前に学習をした問題で「学習・評価の段階へ」が出なければ, 保存した後に段階の並びの「学習・評価」へ移る', () => {
+    const nav = '<nav aria-label="段階"><a href="/train">学習・評価 済み</a></nav>'
+    const dialog = (
+      status: string,
+      button = '',
+    ) => `${nav}<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="学習のプロジェクトに保存"><p role="status">${status}</p>${button}</section></dialog>`
+    document.body.innerHTML = dialog(
+      'models/model.yaml に保存しました。',
+      '<button>学習・評価の段階へ</button>',
+    )
+    expect(trainEntry(document)?.textContent).toBe('学習・評価の段階へ')
+    document.body.innerHTML = dialog('models/model.yaml に保存しました。')
+    expect(trainEntry(document)?.textContent).toBe('学習・評価 済み')
+    // 保存する前は押す物が無い
+    document.body.innerHTML = dialog('')
+    expect(trainEntry(document)).toBeNull()
+  })
+
+  it('定義を読み込む間に「入力と出力を作る」を押して押し直すよう返されたら, 少し置いて押し直す', async () => {
+    window.history.replaceState(null, '', '/model?project=p1')
+    document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="データセットから入力と出力を作る"><button>入力と出力を作る</button><div role="status"></div></section></dialog>`
+    let clicks = 0
+    document.querySelector('dialog button')!.addEventListener('click', () => {
+      clicks += 1
+      document.querySelector('[role="status"]')!.textContent =
+        clicks === 1
+          ? '入力と出力を作る間に定義が変わったので、何も変えていません。もう一度「入力と出力を作る」を押してください。'
+          : 'データセットから入れました: 入力 x [4, 3]'
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「入力と出力を作る」を押して').run(ctx)
+    expect(pressed).toEqual(['入力と出力を作る', '入力と出力を作る'])
   })
 })

@@ -20,6 +20,7 @@ import {
   nextQuestionId,
   questionField,
   selectValue,
+  sleep,
   waitFor,
 } from './driver.ts'
 
@@ -1179,21 +1180,22 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
 /** データの分析の段階で, 前に書き出したデータセットを上書きするボタン */
 const OVERWRITE_DATASET = '上書きして書き出す'
 
-/** データの分析の段階から次の段階へ移るボタン */
+/** データの分析の段階からモデルの作成・選定の段階へ移るボタン */
 const TO_MODEL = 'モデルの作成・選定の段階へ'
-const TO_TRAIN = '学習・評価の段階へ'
 /** モデルの作成・選定の段階で学習のプロジェクトのダイアログを開くボタン */
 const OPEN_MODEL_DIALOG = MODEL_DIALOG
 
 /**
  * モデルの作成・選定の段階へ移る所. 書き出した後は「モデルの作成・選定の段階へ」が出る. 前にモデルを
- * 保存した問題では次の段階が学習・評価になり, そのボタンの代わりに「学習・評価の段階へ」が出るので, 段階の
- * 並びの「モデルの作成・選定」を使う (書き出し直したデータセットから入力と出力を作り直すため)
+ * 保存した問題では次の段階が先へ進み, このボタンが出ないので, 段階の並びの「モデルの作成・選定」を使う
+ * (書き出し直したデータセットから入力と出力を作り直すため)
  */
 export function modelEntry(doc: Document): HTMLElement | null {
   const button = findByRole(doc, 'button', TO_MODEL)
   if (button !== null) return button
-  if (findByRole(doc, 'button', TO_TRAIN) === null) return null
+  // 書き出した後なら, 次にすることのバーが何を勧めていても (前に学習を登録した問題では推論などを勧める)
+  // 段階の並びから移る. 段階の並びのリンクは段階の状態に関わらず出る
+  if (!statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました')) return null
   const nav = doc.querySelector('nav[aria-label="段階"]')
   return nav === null ? null : findByRole(nav, 'link', /^モデルの作成・選定/)
 }
@@ -1248,8 +1250,39 @@ async function makeInputs(ctx: GuideContext): Promise<void> {
     signal,
     '「入力と出力を作る」',
   )
-  await ctx.press(button)
-  await waitFor(made, signal, '入力と出力', 30_000, '入力と出力を作れませんでした。')
+  // 定義を読み込んでいる間に押すと, ML-CreateArchitecture は何も入れずに押し直すよう返す. そのときは
+  // 少し置いて押し直す (読み込みの終わりの合図は, 問題に記録した定義が無いときには出ないので待てない)
+  let current = button
+  for (let attempt = 0; ; attempt++) {
+    await ctx.press(current)
+    const pressed = Date.now()
+    const result = await waitFor(
+      () => (made() ? 'made' : Date.now() - pressed > 1_500 && pressAgain(doc) ? 'again' : null),
+      signal,
+      '入力と出力',
+      30_000,
+      '入力と出力を作れませんでした。',
+    )
+    if (result === 'made') return
+    if (attempt >= INPUTS_RETRIES) throw new GuideMismatch('入力と出力を作れませんでした。')
+    await sleep(1_000, signal)
+    current = await waitFor(
+      () => dialogButton(doc, '入力と出力を作る'),
+      signal,
+      '「入力と出力を作る」',
+    )
+  }
+}
+
+/** 「入力と出力を作る」を押し直す回数の上限 */
+const INPUTS_RETRIES = 3
+
+/** 入力と出力を作る間に定義が変わり, 押し直すよう返されたか */
+function pressAgain(doc: Document): boolean {
+  return statusSays(
+    modelRegion(doc, 'データセットから入力と出力を作る'),
+    'もう一度「入力と出力を作る」を押してください',
+  )
 }
 
 /** 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ */
@@ -1281,12 +1314,15 @@ async function goTrain(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, LAUNCH) || onPath(doc, JOB) || onPath(doc, RUN)) return
   if (!onPath(doc, PROJECT_PAGE)) {
-    const button = await waitFor(
-      () => dialogButton(doc, '学習・評価の段階へ'),
-      signal,
-      '「学習・評価の段階へ」',
-    )
-    await ctx.press(button)
+    const entry = await waitFor(() => trainEntry(doc), signal, '「学習・評価の段階へ」')
+    // 段階の並びのリンクはダイアログの外にあるので, ダイアログを閉じてから押す
+    const dialog = namedDialog(doc, MODEL_DIALOG)
+    if (dialog !== null && !dialog.contains(entry)) {
+      const close = findByRole(dialog, 'button', '閉じる')
+      if (close !== null) await ctx.press(close)
+      await waitFor(() => namedDialog(doc, MODEL_DIALOG) === null, signal, 'ダイアログを閉じる所')
+    }
+    await ctx.press(entry)
   }
   // 前に登録した学習のプロジェクトでは, 学習を起動する画面でなくプロジェクトの画面が開く
   const reached = await waitFor(
@@ -1305,6 +1341,19 @@ async function goTrain(ctx: GuideContext): Promise<void> {
     60_000,
     '学習を起動する画面が開きませんでした。',
   )
+}
+
+/**
+ * 学習・評価の段階へ移る所. 保存した後はダイアログに「学習・評価の段階へ」が出る. 前に学習をした問題では
+ * 次にすることが先へ進み (2 段目の分析など), このボタンが出ないので, 保存した後なら段階の並びの
+ * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く)
+ */
+export function trainEntry(doc: Document): HTMLElement | null {
+  const button = dialogButton(doc, '学習・評価の段階へ')
+  if (button !== null) return button
+  if (!statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')) return null
+  const nav = doc.querySelector('nav[aria-label="段階"]')
+  return nav === null ? null : findByRole(nav, 'link', /^学習・評価/)
 }
 
 /** 学習を待つ間の吹き出しの文 */
@@ -1396,9 +1445,9 @@ function trainSteps(part: number, verdict: string): GuideStep[] {
       run: onlyStartedProblem(saveModel),
     },
     {
-      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。',
+      text: '「学習・評価の段階へ」を押します。学習のプロジェクトが登録され、学習を起動する画面が開きます。前に登録したプロジェクトでは、プロジェクトの画面が開くので、「学習を起動」を押します。このボタンが出ないときは、上の段階の並びの「学習・評価」から開きます。',
       panelStep: 3,
-      target: (doc) => dialogButton(doc, '学習・評価の段階へ') ?? launchLink(doc),
+      target: (doc) => trainEntry(doc) ?? launchLink(doc),
       run: onlyStartedProblem(goTrain),
     },
     {
