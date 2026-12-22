@@ -593,6 +593,28 @@ describe('4 章の台本', () => {
     }
   })
 
+  it('前の段の「に保存しました」が残っていても, 「この場所に保存」を押し直す', async () => {
+    window.history.replaceState(null, '', '/model?project=p1&part=x')
+    // 1 段目で保存したときの文が残っている
+    document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="学習のプロジェクトに保存"><p></p><button>この場所に保存</button>
+      <p role="status">models/weather.yaml に保存しました。</p></section></dialog>`
+    const status = document.querySelector('[role="status"]')!
+    document.querySelector('dialog button')!.addEventListener('click', () => {
+      // 押すと文を空に戻し, 少し後にこの段の保存先を出す
+      status.textContent = ''
+      setTimeout(() => {
+        status.textContent = 'models/umbrella.yaml に保存しました。'
+      }, 150)
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「この場所に保存」を押して').run(ctx)
+    expect(pressed).toEqual(['この場所に保存'])
+    expect(status.textContent).toContain('umbrella')
+  })
+
   it('判定のカードは実験の画面で見出し (h2) を名前にした一番上の枠とする', () => {
     document.body.innerHTML = `<div id="stage"><main>
       <section aria-labelledby="h1x"><h3 id="h1x">名前</h3></section>
@@ -667,6 +689,28 @@ describe('4 章の台本', () => {
     await step('「入力と出力を作る」を押して').run(ctx)
     expect(pressed).toEqual(['入力と出力を作る', '入力と出力を作る'])
   })
+
+  it('前の段の「入れました」が残っていても, 「入力と出力を作る」を押し直す', async () => {
+    window.history.replaceState(null, '', '/model?project=p1&part=x')
+    // 1 段目で作ったときの文が残っている (段を替えても編集中の定義と文が残る)
+    document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+      <section aria-label="データセットから入力と出力を作る"><button>入力と出力を作る</button>
+      <div role="status">データセットから入れました: 入力 x [4, 3]、タスク 時系列の予測</div></section></dialog>`
+    const status = document.querySelector('[role="status"]')!
+    document.querySelector('dialog button')!.addEventListener('click', () => {
+      // 押すと結果の文を空に戻し, 少し後にこの段のデータセットから入れた文を出す
+      status.textContent = ''
+      setTimeout(() => {
+        status.textContent = 'データセットから入れました: 入力 x [4, 3]、タスク クラス分類'
+      }, 150)
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「入力と出力を作る」を押して').run(ctx)
+    expect(pressed).toEqual(['入力と出力を作る'])
+    expect(status.textContent).toContain('クラス分類')
+  })
 })
 
 describe('5 章の台本', () => {
@@ -700,7 +744,7 @@ describe('5 章の台本', () => {
     expect(inferEntry(document, false)?.textContent).toBe('推論の段階へ')
   })
 
-  it('判定が赤なら, 使う人が「承知の上で進む」を押すのを待ってから「推論の段階へ」を押す', async () => {
+  it('判定が赤なら, 使う人が「承知の上で進む」を押すのを待ち, 推論の段階を開いてから登録の仕方を出して止まる', async () => {
     window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
     document.body.innerHTML = '<div id="stage"><button>承知の上で進む</button></div>'
     const pressed: string[] = []
@@ -718,9 +762,28 @@ describe('5 章の台本', () => {
       })
       expect(done()).toBe(true)
     }
-    await CHAPTER5_GUIDE[0]!.run(ctx)
+    // 赤の実験は自動で登録されないので, 前の推論パッケージで推論しないよう止まる
+    await expect(CHAPTER5_GUIDE[0]!.run(ctx)).rejects.toThrow(
+      '判定が赤の実験は、推論パッケージとして自動では登録されません。',
+    )
     expect(asked).toEqual([expect.stringContaining('「承知の上で進む」を押してください。')])
     expect(pressed).toEqual(['推論の段階へ'])
+  })
+
+  it('「承知の上で進む」を押した後に案内を始めても, 判定が赤なら止まる', async () => {
+    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+    document.body.innerHTML =
+      '<div id="stage"><button>直し方を見る</button><button>推論の段階へ</button></div>'
+    document.querySelectorAll('button')[1]!.addEventListener('click', () => {
+      window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    })
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await expect(CHAPTER5_GUIDE[0]!.run(ctx)).rejects.toThrow('判定が赤の実験は、')
+    expect(pressed).toEqual(['推論の段階へ'])
+    // 登録して「もう一度試す」を押すと, 段をつなぐ画面からそのまま進む
+    await CHAPTER5_GUIDE[0]!.run(ctx)
   })
 
   it('傘の課題でない問題では, 何も押さずに理由を出して止まる', async () => {

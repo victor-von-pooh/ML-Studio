@@ -1243,8 +1243,10 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 /** 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ */
 async function makeInputs(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
-  const made = () => statusSays(modelRegion(doc, 'データセットから入力と出力を作る'), '入れました')
-  if (onPath(doc, /^\/train(\/|$)/) || made()) return
+  // 「入れました」が出ていても押し直す (押し直しても入力と出力を作り直すだけ). 段を替えても
+  // ML-CreateArchitecture は編集中の定義と前の段の結果の文を残すので, 文だけを見ると 1 段目の入力と出力の
+  // まま 2 段目を保存してしまうため
+  if (onPath(doc, /^\/train(\/|$)/)) return
   const button = await waitFor(
     () => dialogButton(doc, '入力と出力を作る'),
     signal,
@@ -1254,6 +1256,11 @@ async function makeInputs(ctx: GuideContext): Promise<void> {
   // 少し置いて押し直す (読み込みの終わりの合図は, 問題に記録した定義が無いときには出ないので待てない)
   let current = button
   for (let attempt = 0; ; attempt++) {
+    // 押す前の文を覚え, 押した後に文が替わってから「入れました」が出たときだけ済みとみなす
+    const made = statusChanged(
+      () => modelRegion(doc, 'データセットから入力と出力を作る'),
+      '入れました',
+    )
     await ctx.press(current)
     const pressed = Date.now()
     const result = await waitFor(
@@ -1285,16 +1292,36 @@ function pressAgain(doc: Document): boolean {
   )
 }
 
+/**
+ * region の中の状態の文 (role="status") が, 今から替わった後に text を含んだか (作った時点の文を覚えておく).
+ * 段を替えても前の段の「入れました」「に保存しました」が残るので, 文があるだけでは済みとみなさない. 押すと
+ * 文はすぐに空に戻るので, 同じ文がもう一度出たときも, 空になったのを見ていれば替わったとみなす
+ */
+export function statusChanged(region: () => ParentNode | null, text: string): () => boolean {
+  const read = () =>
+    Array.from(region()?.querySelectorAll('[role="status"]') ?? [])
+      .map((item) => item.textContent ?? '')
+      .join('\n')
+  const before = read()
+  let changed = false
+  return () => {
+    const now = read()
+    if (now !== before) changed = true
+    return changed && now.includes(text)
+  }
+}
+
 /** 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ */
 async function saveModel(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
-  const saved = () => statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')
-  if (onPath(doc, /^\/train(\/|$)/) || saved()) return
+  // 「に保存しました」が出ていても保存し直す (前の段の文が残るため. makeInputs と同じ)
+  if (onPath(doc, /^\/train(\/|$)/)) return
   const button = await waitFor(
     () => dialogButton(doc, 'この場所に保存'),
     signal,
     '「この場所に保存」',
   )
+  const saved = statusChanged(() => modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')
   // 前に保存したモデルの定義がある. 上書きするかは使う人が決めるので, ボタンを光らせて待つ
   const place = modelRegion(doc, '学習のプロジェクトに保存')
   if ((place?.textContent ?? '').includes('既にファイルがあります。')) {
@@ -1508,6 +1535,8 @@ const CHAIN = /^\/infer\/chains\/[^/]+/
 const RESULT = /^\/infer\/results\/[^/]+/
 /** 推論の段階 (推論パッケージの一覧など) */
 const INFER_STAGE = /^\/infer(\/|$)/
+/** 推論の段階の推論パッケージの一覧 (`/infer`) */
+const INFER_LIST = /^\/infer\/?$/
 
 /** 段をつなぐ画面の, 推論するデータの欄の名前 (後ろに補足の括弧が付く) */
 const SOURCE = /^推論するデータ/
@@ -1572,7 +1601,13 @@ async function openChain(ctx: GuideContext): Promise<void> {
     '段をつなぐ画面が開きませんでした。推論の段階の画面の文を読んでください。',
   )
   if (link !== 'here') await ctx.press(link)
-  await waitFor(() => onPath(doc, CHAIN), signal, '段をつなぐ画面', 30_000)
+  await waitFor(
+    () => onPath(doc, CHAIN),
+    signal,
+    '段をつなぐ画面',
+    30_000,
+    '段をつなぐ画面が開きませんでした。',
+  )
 }
 
 /**
@@ -1582,8 +1617,17 @@ async function openChain(ctx: GuideContext): Promise<void> {
 async function goInfer(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, CHAIN) || onPath(doc, RESULT)) return
-  if (!onPath(doc, INFER_STAGE)) {
-    if (onPath(doc, RUN) && findByRole(doc, 'button', PROCEED) !== null)
+  // 判定が赤の実験か (赤の実験は推論パッケージとして自動では登録されない)
+  let red = false
+  // 推論パッケージの画面 (赤の実験を登録した後など) からは, 段階の並びの「推論」で一覧へ戻る
+  if (!onPath(doc, INFER_LIST)) {
+    // 赤の判定のカードには「直し方を見る」が出る (「承知の上で進む」は押した後に消える)
+    red =
+      onPath(doc, RUN) &&
+      (findByRole(doc, 'button', '直し方を見る') !== null ||
+        findByRole(doc, 'link', '直し方を見る') !== null ||
+        findByRole(doc, 'button', PROCEED) !== null)
+    if (red && findByRole(doc, 'button', PROCEED) !== null)
       await ctx.waitUser(
         (now) => findByRole(now, 'button', PROCEED),
         '判定が赤で、比べる相手を下回りました。それでも推論へ進むなら「承知の上で進む」を押してください。押すと、案内が続きを進めます。',
@@ -1598,10 +1642,23 @@ async function goInfer(ctx: GuideContext): Promise<void> {
       '「推論の段階へ」が画面に出ませんでした。',
     )
     await ctx.press(entry)
-    await waitFor(() => onPath(doc, INFER_STAGE), signal, '推論の段階', 30_000)
+    await waitFor(
+      () => onPath(doc, INFER_LIST) || onPath(doc, CHAIN),
+      signal,
+      '推論の段階',
+      30_000,
+      '推論の段階が開きませんでした。',
+    )
   }
   await openChain(ctx)
+  // 赤の実験は自動で登録されないので, 段の欄に選ばれているのは前に登録した推論パッケージか空. 今の実験で
+  // 推論するかは使う人が決めるので, 登録の仕方を出して止まる
+  if (red) throw new GuideMismatch(RED_NOT_REGISTERED)
 }
+
+/** 判定が赤の実験から推論の段階へ進んだときの文 */
+const RED_NOT_REGISTERED =
+  '判定が赤の実験は、推論パッケージとして自動では登録されません。2 段目の欄に選ばれているのは、前に登録した推論パッケージです (無ければ空です)。今の実験を使うなら、推論パッケージの一覧の「推論パッケージを足す」から「実験の一覧から登録」で登録してください。登録してから「もう一度試す」を押すと、案内が段をつなぐ画面を開き直します。'
 
 /** 段をつなぐ画面の推論するデータの欄 (無ければ null) */
 function sourceField(doc: Document): HTMLInputElement | null {
@@ -1674,11 +1731,11 @@ const NO_BUNDLE =
 
 /** ファイルを選ぶのを待つ間の吹き出しの文 */
 const PICK_SOURCE =
-  '2 章で落とした直近の CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、案内が読めるかを確認して続きを進めます。'
+  '2 章でダウンロードした、推論に使う直近の CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、ファイルが読めるかを案内が確認して、続きを進めます。'
 
 /** 推論するデータを学習のときの読み方で読めなかったときの吹き出しの文 */
 const UNREADABLE =
-  'このファイルは、学習のときと同じ読み方では読めませんでした。画面の文を読み、「選ぶ」で 2 章で落とした直近の CSV を選び直すか、「読み方を決める」の欄で読み方を直してください。「段をつないで推論する」が押せるようになると、案内が続きを進めます。'
+  'このファイルは、学習のときと同じ読み方では読めませんでした。画面の文を読み、「選ぶ」で 2 章でダウンロードした直近の CSV を選び直すか、「読み方を決める」の欄で読み方を直してください。「段をつないで推論する」が押せるようになると、案内が続きを進めます。'
 
 /**
  * 段をつなぐ画面で, 推論するデータの「選ぶ」を押してファイルを選ぶダイアログを開き, 使う人がファイルを選ぶのを
@@ -1837,7 +1894,7 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
     run: onlyStartedProblem(goInfer),
   },
   {
-    text: '「推論するデータ」の「選ぶ」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。段ごとの推論パッケージは最新のものが選ばれています。',
+    text: '「推論するデータ」の「選ぶ」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。段ごとの推論パッケージは、推論の段階が自動で登録した最新のもの (比べる相手を明らかに下回った実験は除く) が選ばれています。',
     panelStep: 1,
     target: sourceButton,
     run: onlyStartedProblem(pickSource),
@@ -1855,13 +1912,13 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
     run: onlyStartedProblem(readResult(finalAnswer, '「最終の答え」')),
   },
   {
-    text: '「結論」の欄を読みます。結論は「最終の答え」と同じ一番先の日の答えで、下にどの日までの値から出した答えかが出ます。上のラベルは判定の色です。緑は当てにできる、黄は比べる相手との差がはっきりしない、灰は答え合わせできた日が無いなど判定に使う数が無い、赤は当てにできないことを言います。',
+    text: '「結論」の欄を読みます。結論は「最終の答え」と同じ一番先の日の答えで、下にどの日までの値から出した答えかが出ます。上のラベルは判定の色です。緑は当てにできること、黄は比べる相手との差がはっきりしないこと、灰は答え合わせできた日が無いなど判定に使う数が無いこと、赤は当てにできないことを表します。',
     panelStep: 3,
     target: conclusionCard,
     run: onlyStartedProblem(readResult(conclusionCard, '「結論」')),
   },
   {
-    text: '理由の欄の頭の損の 1 行を読みます。「この結論どおりにした場合」がモデルの答えどおりに動いたときの損で、いつも傘を持っていく場合と、いつも持っていかない場合の損が並びます。モデルの損が比べる相手の損より小さいかを見ます。受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
+    text: '理由の欄の頭の損の 1 行を読みます。「この結論どおりにした場合」はモデルの答えどおりに動いたときの損です。その横に、いつも傘を持っていく場合の損と、いつも持っていかない場合の損が並びます。モデルの損が比べる相手の損より小さいかを見ます。受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
     panelStep: 3,
     target: lossLine,
     run: onlyStartedProblem(readResult(lossLine, '理由の欄')),

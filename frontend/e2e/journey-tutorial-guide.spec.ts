@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { openLaunchDetails, openStudio, placeTrainingPython } from './problems.ts'
+import { openLaunchDetails, openStudio, placeTrainingPython, register } from './problems.ts'
 import { writeWeather } from './weather.ts'
 import { CHAPTER3_GUIDE, CHAPTER4_GUIDE, CHAPTER5_GUIDE } from '../src/tutorial/script.ts'
 
@@ -179,6 +179,33 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
 })
 
 /** 5 章の案内を, 「次へ」と推論するデータを選ぶ所だけで最後まで進め, 推論の結果ができたことを API で確認する */
+/**
+ * 判定が赤の実験は推論パッケージとして自動では登録されないので, 案内は段をつなぐ画面で登録の仕方を出して
+ * 止まる (小さなデータの 1 エポックの学習は赤になることがある). そのときは使う人として「実験の一覧から
+ * 登録」で承知の上で登録し, 「もう一度試す」を押す. 赤の段の数だけ繰り返す
+ */
+async function registerHeld(page: Page, bubble: Locator, next: Locator): Promise<void> {
+  const retry = bubble.getByRole('button', { name: 'もう一度試す' })
+  for (let round = 0; round < 3; round++) {
+    await expect(next.or(retry)).toBeVisible(TRAINED)
+    if (!(await retry.isVisible())) return
+    await snap(page, `held-register-${round}`)
+    await page
+      .getByRole('navigation', { name: '段階' })
+      .getByRole('link', { name: /^推論/ })
+      .click()
+    const toggle = page.getByRole('button', { name: '推論パッケージを足す', exact: true })
+    await expect(toggle).toBeVisible(STEP_DONE)
+    const fromRuns = page.getByRole('button', { name: '実験の一覧から登録', exact: true })
+    if (!(await fromRuns.isVisible())) await toggle.click()
+    await fromRuns.click()
+    const dialog = page.getByRole('dialog', { name: '実験の一覧から登録' })
+    await register(dialog, dialog.getByRole('button', { name: / を承知の上で登録する$/ }).first())
+    await expect(page).toHaveURL(/\/infer\/bundles\/[^/]+(\?.*)?$/, STEP_DONE)
+    await retry.click()
+  }
+}
+
 async function runChapter5(page: Page, file: string, made: string): Promise<void> {
   const total = CHAPTER5_GUIDE.length
   const bubble = await startGuide(page, '5 / 7', total)
@@ -212,6 +239,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
       await snap(page, `held-${index}`)
       await page.getByRole('button', { name: /^(承知の上で進む|承知の上で結論を見る)$/ }).click()
     }
+    if (index === 0) await registerHeld(page, bubble, next)
     await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
     if (index === 0) {
       // 段をつなぐ画面で, 推論するデータの「選ぶ」を光らせる
