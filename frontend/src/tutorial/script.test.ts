@@ -11,6 +11,7 @@ import {
 import {
   ACCEPT_TEXTS,
   CHAPTER3_GUIDE,
+  CHAPTER3_PARTS,
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
   CHAPTER6_GUIDE,
@@ -35,6 +36,8 @@ import {
   currentSection,
   guideFor,
   guideText,
+  joinParts,
+  type GuidePart,
   openedProblem,
   openedProject,
   launchLink,
@@ -56,6 +59,7 @@ function fakeContext(pressed: string[]): GuideContext {
     doc: document,
     say: async () => {},
     cue: () => {},
+    jump: () => {},
     point: async () => {},
     type: async (element, text) => {
       element.value = text
@@ -119,6 +123,59 @@ describe('画面の案内の台本', () => {
     expect(
       CHAPTER4_GUIDE.filter((step) => guideText(step).startsWith('判定のカードを読みます')),
     ).toHaveLength(2)
+  })
+
+  it('3 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
+    const chapter = CHAPTERS.find((item) => item.number === 3)!
+    expect(chapter.steps).toHaveLength(9)
+    // 最後に止まる手順のほかは, 見出しの順に 1 つずつ
+    expect(CHAPTER3_GUIDE.map((step) => step.panelStep)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 8])
+    expect(CHAPTER3_PARTS).toHaveLength(chapter.steps.length)
+    for (const [index, parts] of CHAPTER3_PARTS.entries())
+      expect(CHAPTER3_GUIDE[index]!.lines).toEqual(parts.flatMap((part) => part.lines))
+  })
+
+  it('区切りをつないだ手順は, 区切りの文の番号を直し, 何もしなかった区切りの文を流さない', async () => {
+    const calls: string[] = []
+    const part = (lines: string[], work: boolean): GuidePart => ({
+      lines,
+      target: () => null,
+      run: async (ctx) => {
+        if (!work) return
+        ctx.cue(1)
+        await ctx.press(document.body)
+        await ctx.say(0)
+      },
+    })
+    const step = joinParts(
+      [part(['a。', 'b。'], true), part(['c。', 'd。'], false), part(['e。', 'f。'], true)],
+      0,
+    )
+    expect(step.lines).toEqual(['a。', 'b。', 'c。', 'd。', 'e。', 'f。'])
+    const ctx = fakeContext([])
+    ctx.say = async (line) => void calls.push(`say ${line}`)
+    ctx.cue = (line) => void calls.push(`cue ${line}`)
+    ctx.jump = (line) => void calls.push(`jump ${line}`)
+    ctx.press = async () => void calls.push('press')
+    await step.run(ctx)
+    expect(calls).toEqual([
+      // 1 つ目の区切り: 頼まれた文は操作を始めるときに流し, 終えたら残りの文を出す
+      'cue 1',
+      'press',
+      'say 0',
+      'say 1',
+      // 2 つ目の区切りは何もしなかったので文を出さない. 3 つ目は c と d を飛ばして e から出す
+      'jump 4',
+      'say 4',
+      'cue 5',
+      'press',
+      'say 4',
+      'say 5',
+    ])
+    // 最後の区切りが何もしなかったときは, 最後の文へ飛ぶ
+    calls.length = 0
+    await joinParts([part(['a。'], true), part(['b。', 'c。'], false)], 0).run(ctx)
+    expect(calls).toEqual(['cue 0', 'press', 'say 0', 'say 0', 'jump 2'])
   })
 
   it('3 章の文は, 使う人を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
@@ -215,7 +272,7 @@ describe('画面の案内の台本', () => {
     document.body.innerHTML = '<div><input id="q-issue.owner" /><button>確定</button></div>'
     const pressed: string[] = []
     const ctx = fakeContext(pressed)
-    const answerStep = CHAPTER3_GUIDE[2]!
+    const answerStep = CHAPTER3_GUIDE[1]!
     await expect(answerStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
     expect(pressed).toEqual([])
     expect(document.querySelector<HTMLInputElement>('input')!.value).toBe('')
@@ -298,7 +355,7 @@ describe('画面の案内の台本', () => {
     }
     const go = document.querySelector('button')!
     go.addEventListener('click', () => window.history.replaceState(null, '', '/data/sources'))
-    const exportStep = CHAPTER3_GUIDE.find((step) =>
+    const exportStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await exportStep.run(ctx)
@@ -334,7 +391,7 @@ describe('画面の案内の台本', () => {
       box.checked = true
       expect(done()).toBe(true)
     }
-    const exportStep = CHAPTER3_GUIDE.find((step) =>
+    const exportStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await exportStep.run(ctx)
@@ -353,7 +410,7 @@ describe('画面の案内の台本', () => {
     const pressed: string[] = []
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
-    const exportStep = CHAPTER3_GUIDE.find((step) =>
+    const exportStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).includes('「書き出して次の段階へ」を押します。'),
     )!
     await expect(exportStep.run(ctx)).rejects.toThrow('案内で作った問題が開いていません。')
@@ -397,7 +454,7 @@ describe('画面の案内の台本', () => {
       show(section5('ml.parts.0.information.known'))
       seen.push(done())
     }
-    const pickStep = CHAPTER3_GUIDE.find((step) =>
+    const pickStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).includes('ファイルを選ぶダイアログが開きます'),
     )!
     await pickStep.run(ctx)
@@ -435,7 +492,7 @@ describe('画面の案内の台本', () => {
       )
       throw new GuideMismatch('ここまで')
     }
-    const shapeStep = CHAPTER3_GUIDE.find((step) =>
+    const shapeStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).startsWith('「読み方を決める」のダイアログで入れます。'),
     )!
     await expect(shapeStep.run(ctx)).rejects.toThrow('ここまで')

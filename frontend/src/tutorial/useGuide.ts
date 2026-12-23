@@ -414,6 +414,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     let goal = 0
     // 何も操作しなかった手順で最後の文に替えたら, cue で頼まれていた文を流さない
     let skipping = false
+    // 次に出す文の番号の下限 (jump で飛ばした文は出さない)
+    let floor = 0
     let pumping: Promise<void> | null = null
     const pump = (): Promise<void> => {
       if (pumping !== null) return pumping
@@ -424,7 +426,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           while (shown < goal && !skipping) {
             await settle(shownUntil)
             if (skipping) break
-            shown += 1
+            shown = Math.max(shown + 1, floor)
             shownAt = Date.now()
             const near = nearFor?.line === shown ? nearFor.element : null
             trace('line', {
@@ -447,6 +449,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       goal = Math.max(goal, Math.min(line, last))
       // 止める合図で抜けたときは, 手順の方が GuideAborted で止まるので, ここでは受け流す
       pump().catch(() => {})
+    }
+    const jump = (line: number) => {
+      floor = Math.max(floor, Math.min(line, last))
     }
     const say = async (line: number, near?: Element | null) => {
       if (near) {
@@ -514,6 +519,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       memo: memo.current,
       say,
       cue,
+      jump,
       point,
       type: async (element, text) => {
         await point(element)

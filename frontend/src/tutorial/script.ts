@@ -61,6 +61,11 @@ export interface GuideContext {
    * ように, 文と操作を 1 つずつ合わせにくい所で使う
    */
   cue: (line: number) => void
+  /**
+   * line より前のまだ出していない文を出さずに, 次に出す文を line にする (出すのは次の say か cue). 手順の中の
+   * 区切りのうち, 済んでいて何もしなかった区切りの文を流さないため (起きていない操作を語らないため)
+   */
+  jump: (line: number) => void
   /** 要素を光らせ, カーソルを動かして当て, 見て分かる間だけ待つ */
   point: (element: Element) => Promise<void>
   /** 要素を光らせ, カーソルを当てて, 値を 1 字ずつ入れる */
@@ -118,8 +123,96 @@ export interface GuideStep {
   centered?: boolean
 }
 
+/**
+ * 手順の中の区切り (3 章で, 欄の手順の見出し 1 つに当たる手順を, 前の手順の区切りのまま幾つかに分けた物).
+ * lines, target, run は GuideStep と同じで, run の中の文の番号は, この区切りの lines の中の番号
+ */
+export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'run'>
+
+/**
+ * 区切り parts を順に流す 1 つの手順を作る. 区切りの文をつないで手順の文にし, 区切りの中の文の番号を手順の
+ * 中の番号へ直す. 2 つ目からの区切りは, 画面を操作し始めるときに, その区切りの最初の文を区切りの光らせる所と
+ * 一緒に出す. 済んでいて何もしなかった区切りは, 文を出さずに飛ばす (起きていない操作を語らないため). 区切りを
+ * 終えたら, その区切りの残りの文を順に出してから次へ移る (前の区切りの文を出しきってから次の操作へ進むため)
+ */
+export function joinParts(parts: readonly GuidePart[], panelStep: number): GuideStep {
+  const starts: number[] = []
+  let count = 0
+  for (const part of parts) {
+    starts.push(count)
+    count += part.lines.length
+  }
+  // 今流している区切り (光らせる所を, その区切りの物にするため)
+  let active = 0
+  return {
+    lines: parts.flatMap((part) => part.lines),
+    panelStep,
+    target: (doc) => parts[active]?.target(doc) ?? null,
+    run: async (ctx) => {
+      active = 0
+      let touchedLast = false
+      for (const [index, part] of parts.entries()) {
+        const start = starts[index] ?? 0
+        const end = start + part.lines.length - 1
+        // この区切りで, 文を出すか画面を操作し始めたか
+        let touched = false
+        // 始める前に流すよう頼まれた文 (区切りの中の番号)
+        let cued = -1
+        const local = (line: number) => start + Math.min(line, part.lines.length - 1)
+        const begin = async () => {
+          if (touched) return
+          touched = true
+          // 最初の区切りの最初の文は, 手順を始めたときに出ている
+          if (index > 0) {
+            active = index
+            ctx.jump(start)
+            await ctx.say(start, part.target(ctx.doc))
+          }
+          if (cued >= 0) ctx.cue(local(cued))
+        }
+        const inner: GuideContext = {
+          ...ctx,
+          say: async (line, near) => {
+            await begin()
+            await ctx.say(local(line), near)
+          },
+          cue: (line) => {
+            if (touched) ctx.cue(local(line))
+            else cued = Math.max(cued, line)
+          },
+          jump: (line) => ctx.jump(local(line)),
+          point: async (element) => {
+            await begin()
+            await ctx.point(element)
+          },
+          type: async (element, text) => {
+            await begin()
+            await ctx.type(element, text)
+          },
+          press: async (element) => {
+            await begin()
+            await ctx.press(element)
+          },
+          waitUser: async (target, text, done) => {
+            await begin()
+            await ctx.waitUser(target, text, done)
+          },
+        }
+        await part.run(inner)
+        if (touched) await ctx.say(end)
+        touchedLast = touched
+      }
+      // 最後の区切りが済んでいて何もしなかったときは, 手順の最後の文だけを出す
+      if (!touchedLast) {
+        active = parts.length - 1
+        ctx.jump(count - 1)
+      }
+    },
+  }
+}
+
 /** 手順の文を全てつないだ文 (台本の文を一覧にして調べるため) */
-export function guideText(step: GuideStep): string {
+export function guideText(step: Pick<GuideStep, 'lines'>): string {
   return step.lines.join('')
 }
 
@@ -792,11 +885,13 @@ async function pressPartType(ctx: GuideContext, part: number, name: RegExp): Pro
   await waitFor(() => nextQuestionId(doc) !== role, signal, '型を入れた後の問い')
 }
 
-/** 3 章 (問題の設定) の台本. 新しい問題を作る所から, 2 つの段の学習のプロジェクトを書き出す所まで */
-export const CHAPTER3_GUIDE: readonly GuideStep[] = [
+// 3 章 (問題の設定) の台本. 新しい問題を作る所から, 2 つの段の学習のプロジェクトを書き出す所まで.
+// 欄の手順の見出しごとに, 手順の中の区切り (GuidePart) を並べ, joinParts で 1 つの手順にする
+
+/** 問題を作る */
+const CREATE: readonly GuidePart[] = [
   {
     lines: ['ホームの「新しい問題を作る」を押します。', '問題を作る画面が開きます。'],
-    panelStep: 0,
     target: (doc) => findByRole(doc, 'link', '新しい問題を作る'),
     run: async (ctx) => {
       const { doc, signal } = ctx
@@ -826,7 +921,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       `名前は「${UMBRELLA_NAME}」です。`,
       '「作る」を押します。',
     ],
-    panelStep: 0,
     target: nameField,
     run: async (ctx) => {
       const { doc, signal } = ctx
@@ -848,19 +942,25 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       ctx.memo.problem = openedProblem(doc)
     },
   },
+]
+
+/** 1〜4 の節に答える. 答えの保存と直し方も, この中の文で出す */
+const FIRST_SECTIONS: readonly GuidePart[] = [
   {
     lines: [
       '1 の節「課題」に答えます。',
       '付録の答えを、問いの順に入れます。',
       '文の答えは、入れた後に「確定」を押します。',
+      '「確定」を押すと、答えが保存されます。',
+      '選択肢は、選んだときに保存されます。',
+      '答えた問いは、題と答えの 1 行に畳まれます。',
     ],
-    panelStep: 1,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
     run: onlyOwnProblem(async (ctx) => {
-      ctx.cue(2)
+      ctx.cue(5)
       await answerSection(ctx, 1)
     }),
   },
@@ -870,7 +970,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '指標の単位は「調整する」の欄にあります。',
       '欄を開いて、単位を入れます。',
     ],
-    panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
@@ -886,7 +985,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '「機械学習で手伝う」にチェックを入れます。',
       '最後に「保存」を押します。',
     ],
-    panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(3)
@@ -894,21 +992,29 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     }),
   },
   {
-    lines: ['4 の節「決めること」に答えます。', '何を、誰が、いつ決めるかを入れます。'],
-    panelStep: 1,
+    lines: [
+      '4 の節「決めること」に答えます。',
+      '何を、誰が、いつ決めるかを入れます。',
+      '答えを直すときは、畳んだ行を押して開きます。',
+      '選択肢の問いは、そのまま選び直します。',
+      '文の問いは「修正」で書き直し、「確定」を押します。',
+    ],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
       await answerSection(ctx, 4)
     }),
   },
+]
+
+/** 機械学習を使うと答える */
+const USE_ML: readonly GuidePart[] = [
   {
     lines: [
       '5 の節「機械学習の役割」を開きます。',
       '「機械学習を使いますか」に答えます。',
       '「はい」を選びます。',
     ],
-    panelStep: 5,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       await openSection(ctx, 5)
@@ -917,19 +1023,25 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       await answerSection(ctx, 5, 'ml.parts.0.role')
     }),
   },
+]
+
+/** 1 段目の型を選ぶ */
+const FIRST_TYPE: readonly GuidePart[] = [
   {
     lines: [
       '1 段目の型を選びます。',
       '「時系列予測」を押します。',
       '役割から問題の種類までが、まとめて入ります。',
     ],
-    panelStep: 6,
     target: (doc) => buttonNear(doc, 'ml.parts.0.role', /^時系列予測/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 0, /^時系列予測/)),
   },
+]
+
+/** 10 年分のデータを入れる. 2 段目の境目は 1 段目の出力から選ぶので, 1 段目の残りの問いもここで答える */
+const FIRST_DATA: readonly GuidePart[] = [
   {
     lines: ['「何を出させますか」に答えます。', '1 段目で予測する値を入れます。'],
-    panelStep: 7,
     target: (doc) => questionField('ml.parts.0.what', doc),
     run: onlyOwnProblem(async (ctx) => {
       await ctx.say(1, questionField('ml.parts.0.what', ctx.doc))
@@ -943,7 +1055,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       'ファイルを選ぶダイアログが開きます。',
       'ファイルは自分で選びます。',
     ],
-    panelStep: 7,
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0], { open: 1, opened: 2, own: 3 })),
   },
@@ -955,7 +1066,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '降水量が 1 mm 以上の日を 1 にする列です。',
       '「この読み方で読む」を押します。',
     ],
-    panelStep: 7,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
@@ -967,25 +1077,28 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '1 段目の残りの問いに答えます。',
       '問いは、目的変数、時刻の列、何期先などです。',
       '比べる相手なども、ここで入れます。',
+      '目的変数、何期先、比べる相手は、結論を左右します。',
       '列を選ぶ問いは、選んでから「選び終えた」を押します。',
     ],
-    panelStep: 4,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
     },
     run: onlyOwnProblem(async (ctx) => {
-      ctx.cue(3)
+      ctx.cue(4)
       await answerSection(ctx, 5)
     }),
   },
+]
+
+/** 2 段目「傘」を足す */
+const SECOND_PART: readonly GuidePart[] = [
   {
     lines: [
       '「調整する」の欄を開きます。',
       `「足す段の名前」に「${SECOND_PART_NAME}」と入れます。`,
       '「段を足す」を押します。',
     ],
-    panelStep: 8,
     target: (doc) => findByRole(doc, 'button', /^調整する/),
     run: onlyOwnProblem(async (ctx) => {
       const { doc, signal } = ctx
@@ -1018,8 +1131,8 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '1 段目の出力を 3 つ使います。',
       'temp_mean、humidity、pressure です。',
       'それぞれ同じ名前の列に入れて、保存します。',
+      'どの出力を使うかも、結論を左右します。',
     ],
-    panelStep: 8,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : (questionField(id, doc) ?? doc.getElementById(`t-${id}`))
@@ -1035,13 +1148,11 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '「クラス分類」を押します。',
       '1 段目と同じく、問題の種類までがまとめて入ります。',
     ],
-    panelStep: 8,
     target: (doc) => buttonNear(doc, 'ml.parts.1.role', /^クラス分類/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 1, /^クラス分類/)),
   },
   {
     lines: ['2 段目の「何を出させますか」に答えます。'],
-    panelStep: 8,
     target: (doc) => questionField('ml.parts.1.what', doc),
     run: onlyOwnProblem((ctx) => answerSection(ctx, 5, sourceId(1))),
   },
@@ -1051,7 +1162,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       'ファイルを選ぶダイアログが開きます。',
       'ファイルは自分で選びます。',
     ],
-    panelStep: 8,
     target: (doc) => buttonNear(doc, sourceId(1), 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1], { open: 0, opened: 1, own: 2 })),
   },
@@ -1061,7 +1171,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '同じ形かを確認します。',
       '「この読み方で読む」を押します。',
     ],
-    panelStep: 8,
     target: (doc) => {
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
@@ -1074,7 +1183,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '目的変数と当たりのクラスを入れます。',
       '時刻の列と比べる相手も入れます。',
     ],
-    panelStep: 8,
     target: (doc) => {
       const id = nextQuestionId(doc)
       return id === null ? null : questionField(id, doc)
@@ -1084,17 +1192,22 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       await answerSection(ctx, 5)
     }),
   },
+]
+
+/** 6〜9 の節に答える. 結論を左右する問いの注意も, この中の文で出す */
+const LATER_SECTIONS: readonly GuidePart[] = [
   {
     lines: [
+      '6〜9 の節には、結論を左右する問いがあります。',
+      '自分の課題では、よく考えて答えます。',
       '6 の節に進みます。',
       '予測の時点で分かっている列を選びます。',
       '分からない列も選びます。',
       '段ごとに選び、「選び終えた」を押します。',
     ],
-    panelStep: 4,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
-      ctx.cue(3)
+      ctx.cue(5)
       await answerSection(ctx, 6)
     }),
   },
@@ -1107,7 +1220,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '行動の言い表し方は「調整する」の欄で入れます。',
       '損得の根拠も、同じ欄で入れます。',
     ],
-    panelStep: 4,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(3)
@@ -1121,7 +1233,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
   },
   {
     lines: ['8 の節に進みます。', '段ごとに、最も良いモデルを選ぶ指標を選びます。'],
-    panelStep: 4,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
@@ -1130,20 +1241,22 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
   },
   {
     lines: ['9 の節に進みます。', 'どうなれば成功かを入れます。'],
-    panelStep: 1,
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
       await answerSection(ctx, 9)
     }),
   },
+]
+
+/** 1 段目を書き出す */
+const FIRST_EXPORT: readonly GuidePart[] = [
   {
     lines: [
       '5 の節を開きます。',
       '節の頭の「段」の欄を見ます。',
       '1 段目の行の「書き出す」を押します。',
     ],
-    panelStep: 9,
     target: (doc) => exportButton(doc, '1 段目'),
     run: onlyOwnProblem((ctx) => openExport(ctx, '1 段目', { region: 1, press: 2 })),
   },
@@ -1153,13 +1266,16 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '「書き出して次の段階へ」を押します。',
       '書き出すと、データの分析の段階へ移ります。',
     ],
-    panelStep: 9,
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
     run: (ctx) => exportAndGo(ctx, { press: 1, after: 2 }),
   },
+]
+
+/** 2 段目も書き出す */
+const SECOND_EXPORT: readonly GuidePart[] = [
   {
     lines: [
       '次は 2 段目を書き出します。',
@@ -1167,7 +1283,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '上部のバーの段階の並びを使います。',
       '「問題の設定」を押します。',
     ],
-    panelStep: 10,
     target: stageLink,
     run: async (ctx) => {
       const { doc, signal } = ctx
@@ -1190,20 +1305,43 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '節の頭の「段」の欄を見ます。',
       `2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
     ],
-    panelStep: 10,
     target: (doc) => exportButton(doc, '2 段目'),
     run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
     lines: ['2 段目の学習のプロジェクトを書き出します。', '「書き出して次の段階へ」を押します。'],
-    panelStep: 10,
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
     run: (ctx) => exportAndGo(ctx, { press: 1, after: 1 }),
   },
+]
+
+/**
+ * 3 章の手順の中の区切り. 欄の手順の見出し 1 つが, 区切りの 1 つの組に当たる (単体テストで区切りごとに
+ * 確かめるため)
+ */
+export const CHAPTER3_PARTS: readonly (readonly GuidePart[])[] = [
+  CREATE,
+  FIRST_SECTIONS,
+  USE_ML,
+  FIRST_TYPE,
+  FIRST_DATA,
+  SECOND_PART,
+  LATER_SECTIONS,
+  FIRST_EXPORT,
+  SECOND_EXPORT,
+]
+
+/**
+ * 3 章の台本. 欄の手順の見出し 1 つに 1 つの手順を当て (1 回の「次へ」で見出し 1 つが流れる), 最後に止まる
+ * 手順を置く. 見出しと「次へ」の区切りを合わせ, 案内が見出しを行ったり来たりしないようにするため
+ */
+export const CHAPTER3_GUIDE: readonly GuideStep[] = [
+  ...CHAPTER3_PARTS.map((parts, panelStep) => joinParts(parts, panelStep)),
   {
+    panelStep: 8,
     lines: [
       '3 章の案内はここまでです。',
       '2 つの段の学習のプロジェクトを書き出しました。',
@@ -1211,7 +1349,6 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '欄の「次の章」で 4 章へ進みます。',
       '「画面で案内する」を押すと、続きも案内します。',
     ],
-    panelStep: 10,
     target: () => null,
     // 画面を操作しない手順なので, 文を全て順に出す (何も操作しなかった手順は最後の文だけを出すため)
     run: (ctx) => ctx.say(4),

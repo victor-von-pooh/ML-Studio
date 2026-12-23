@@ -90,7 +90,7 @@ async function runChapter3(page: Page, file: string): Promise<string> {
         .check()
     await expect(next).toBeVisible(STEP_DONE)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
-    if (index === 1) made = new URL(page.url()).pathname.split('/').pop()!
+    if (index === 0) made = new URL(page.url()).pathname.split('/').pop()!
   }
   await expect(page).toHaveURL(/\/data[/?]/)
   return decodeURIComponent(made)

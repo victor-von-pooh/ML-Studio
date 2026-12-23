@@ -207,7 +207,7 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
     await waitReady(bubble, index, total)
     await expectPanelMark(page, CHAPTER3_GUIDE[index]!.panelStep)
     // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない)
-    if (index === 1) made = problemId(page)
+    if (index === 0) made = problemId(page)
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 
@@ -254,10 +254,8 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
   await openStudio(page)
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
-  // 問題を作るまでの 2 つの手順を流す (本当の速さのまま)
+  // 問題を作る手順を流す (本当の速さのまま)
   await waitReady(bubble, 0, total)
-  await bubble.getByRole('button', { name: '次へ' }).click()
-  await waitReady(bubble, 1, total)
   // 案内が動かすカーソルを出している
   await expect(page.getByTestId('tutorial-cursor')).toBeAttached()
 
@@ -271,18 +269,27 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
     await page.mouse.click(8, 400)
     await expect(resume).toBeVisible({ timeout: 300 })
   }).toPass({ timeout: 30_000 })
-  await expect(bubble).toContainText(`3 / ${total}`)
+  await expect(bubble).toContainText(`2 / ${total}`)
 
-  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れて止まる
+  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れる (同じ手順は 4 の節まで続くので,
+  // 手順を終えるのは待たずに, 1 の節の答えが入ったかを API で見る)
   await bubble.getByRole('button', { name: '続きを任せる' }).click()
-  await waitReady(bubble, 2, total)
   const id = problemId(page)
-  const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
-  const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
-  for (const key of ['issue.owner', 'issue.pain', 'issue.current'])
-    expect(problem.questions.find((item) => item.id === key)?.value, `問い ${key} の答え`).toEqual(
-      BEFORE_DATA.find(([item]) => item === key)?.[1],
+  const answers = async () => {
+    const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
+    const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
+    return ['issue.owner', 'issue.pain', 'issue.current'].map(
+      (key) => problem.questions.find((item) => item.id === key)?.value ?? null,
     )
+  }
+  await expect
+    .poll(answers, { timeout: 300_000, intervals: [2_000] })
+    .toEqual(
+      ['issue.owner', 'issue.pain', 'issue.current'].map(
+        (key) => BEFORE_DATA.find(([item]) => item === key)?.[1],
+      ),
+    )
+  await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
   await bubble.getByRole('button', { name: '案内をやめる' }).click()
   await expect(page.getByRole('region', { name: '画面の案内' })).toHaveCount(0)
 })
@@ -303,12 +310,10 @@ test('自分の問題の画面で案内を始めても, 新しい問題を作り
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
 
-  // 問題を作る 2 つの手順と, 1 の節に答える手順を流す
+  // 問題を作る手順と, 1〜4 の節に答える手順を流す
   await waitReady(bubble, 0, total)
-  for (const index of [1, 2]) {
-    await bubble.getByRole('button', { name: '次へ' }).click()
-    await waitReady(bubble, index, total)
-  }
+  await bubble.getByRole('button', { name: '次へ' }).click()
+  await waitReady(bubble, 1, total)
   // 答えは案内が作った新しい問題に入り, 開いていた問題は答えが空のまま
   const made = problemId(page)
   expect(made).not.toBe(mine)

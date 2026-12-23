@@ -246,6 +246,30 @@ describe('画面の案内の手順の流れ', () => {
     expect(result.current.line).toBe(2)
   })
 
+  it('jump で飛ばした文は出さず, 次に頼んだ文から出す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const button = document.createElement('button')
+    document.body.append(button)
+    const seen: number[] = []
+    const steps = [
+      recorder(['一つ目。', '二つ目。', '三つ目。', '四つ目。'], async (ctx) => {
+        ctx.jump(2)
+        await ctx.say(2)
+        await ctx.press(button)
+      }),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current.line).toBe(3)
+    expect(seen).not.toContain(1)
+    expect(new Set(seen)).toEqual(new Set([0, 2, 3]))
+  })
+
   it('本当の速さでは, 前の文を字数で決めた時間だけ出してから次の文に替える', async () => {
     vi.useFakeTimers()
     const steps = [
