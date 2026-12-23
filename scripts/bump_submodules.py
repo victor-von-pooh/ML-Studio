@@ -21,6 +21,19 @@ from typing import Optional
 
 import tomllib
 
+# 更新するものの種類 (submodule, tool.uv.sources の git の依存, pyproject の
+# 依存の並びに「@ git+URL@<コミット>」で書いた固定, lock にだけある間接の依存)
+SUBMODULE = "submodule"
+GIT_SOURCE = "git の依存"
+PINNED = "pyproject の固定"
+INDIRECT = "間接の依存"
+
+# pyproject の依存の並びの「名前[extra] @ git+URL@<コミット>」の 1 つ
+PINNED_LINE = re.compile(
+    r"^\s*([A-Za-z0-9_.-]+)(\[[^\]]*\])?\s*@\s*git\+([^@\s]+)"
+    r"@([0-9a-f]{7,40})\s*$"
+)
+
 # ML-Studio のルート (取り込む側のリポジトリを, その親の下で名前で探す)
 STUDIO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -157,9 +170,9 @@ class Target:
     name: str
         取り込まれる側のリポジトリの名前
     kind: str
-        "submodule" か "git の依存"
+        SUBMODULE, GIT_SOURCE, PINNED, INDIRECT のどれか
     key: str
-        submodule のパスか, git の依存のパッケージ名
+        submodule のパスか, 依存のパッケージ名
     url: str
         取り込まれる側の URL
     old: str
@@ -173,6 +186,20 @@ class Target:
     url: str
     old: str
     new: str
+
+    def same(self) -> bool:
+        """
+        今のバージョンが更新先のバージョンと同じかを返す関数
+
+        Returns
+        ----------
+        same: bool
+            同じなら True (pyproject の固定は 7 桁などの短い書き方なので,
+            更新先のコミットの頭が合えば同じとみなす)
+        """
+        same = self.new.startswith(self.old)
+
+        return same
 
 
 @dataclass
@@ -458,17 +485,77 @@ def submodule_targets(shell: Shell, repo: Path) -> list[Target]:
         if len(tree) < 3 or tree[1] != "commit" or not url:
             raise BumpError(f"{path}: submodule の記録が読めません")
         targets.append(Target(
-            name=repo_name(url), kind="submodule", key=path, url=url,
+            name=repo_name(url), kind=SUBMODULE, key=path, url=url,
             old=tree[2], new=remote_head(shell, url, repo)
         ))
 
     return targets
 
 
-def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
+def pinned_lines(project: dict[str, object]) -> list[str]:
     """
-    origin/main の lock に固定した git の依存の今のバージョンと更新先のバージョンを
-    集める関数
+    pyproject の依存の並びの文字列を全て集める関数
+
+    Parameters
+    ----------
+    project: dict[str, object]
+        pyproject.toml の中身
+
+    Returns
+    ----------
+    lines: list[str]
+        project の dependencies と optional-dependencies, dependency-groups
+        の文字列 (書いた順)
+    """
+    table = project.get("project")
+    groups: list[object] = []
+    if isinstance(table, dict):
+        groups.append(table.get("dependencies"))
+        optional = table.get("optional-dependencies")
+        if isinstance(optional, dict):
+            groups += list(optional.values())
+    dependency_groups = project.get("dependency-groups")
+    if isinstance(dependency_groups, dict):
+        groups += list(dependency_groups.values())
+    lines = [
+        item for group in groups if isinstance(group, list)
+        for item in group if isinstance(item, str)
+    ]
+
+    return lines
+
+
+def url_owner(url: str) -> str:
+    """
+    git の URL から持ち主までの部分を取る関数
+
+    Parameters
+    ----------
+    url: str
+        git の URL
+
+    Returns
+    ----------
+    owner: str
+        リポジトリの名前を除いた部分 (「https://github.com/持ち主」)
+    """
+    owner = url.split("#")[0].split("?")[0].rstrip("/").rsplit("/", 1)[0]
+
+    return owner
+
+
+def git_dependency_targets(
+    shell: Shell, repo: Path, owners: Optional[set[str]] = None
+) -> list[Target]:
+    """
+    origin/main の pyproject と lock に固定した git の依存の今のバージョンと
+    更新先のバージョンを集める関数
+
+    集めるのは 3 つ. 1. tool.uv.sources に書いて lock に固定した依存.
+    2. pyproject の依存の並びに「@ git+URL@<コミット>」で書いた固定 (lock
+    が無くても集める). 3. lock にだけある間接の依存 (他のライブラリを通して
+    入るもの. 取り込まれる側と同じ持ち主の URL だけ). 3 を集めるのは,
+    間にあるライブラリだけを上げても, lock の間接の依存は古いまま残るため
 
     Parameters
     ----------
@@ -476,21 +563,28 @@ def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
         コマンドを流すもの
     repo: Path
         取り込む側のリポジトリのルート
+    owners: Optional[set[str]] = None
+        間接の依存として集める URL の持ち主 (submodule の URL の持ち主.
+        1 と 2 の URL の持ち主も足す)
 
     Returns
     ----------
     targets: list[Target]
-        git の依存ごとの更新するもの
+        依存ごとの更新するもの
     """
-    # backend かルートの pyproject.toml と uv.lock の組
+    # backend かルートの pyproject.toml (lock は無くてもよい)
     targets: list[Target] = []
     for prefix in ("backend/", ""):
         project_text = read_blob(shell, repo, f"{prefix}pyproject.toml")
-        lock_text = read_blob(shell, repo, f"{prefix}uv.lock")
-        if project_text is None or lock_text is None:
+        if project_text is None:
             continue
+        lock_text = read_blob(shell, repo, f"{prefix}uv.lock")
         project = tomllib.loads(project_text)
-        lock = tomllib.loads(lock_text)
+        lock = tomllib.loads(lock_text) if lock_text is not None else {}
+        packages = [
+            entry for entry in lock.get("package", [])
+            if isinstance(entry, dict)
+        ]
         sources = project.get("tool", {}).get("uv", {}).get("sources", {})
         for package, source in sorted(sources.items()):
             entries = source if isinstance(source, list) else [source]
@@ -502,14 +596,44 @@ def git_dependency_targets(shell: Shell, repo: Path) -> list[Target]:
                 continue
             locked = [
                 entry.get("source", {}).get("git", "")
-                for entry in lock.get("package", [])
-                if entry.get("name") == package
+                for entry in packages if entry.get("name") == package
             ]
             if not locked or "#" not in locked[0]:
                 raise BumpError(f"{prefix}uv.lock: {package} のバージョンが無い")
             targets.append(Target(
-                name=repo_name(url), kind="git の依存", key=package,
+                name=repo_name(url), kind=GIT_SOURCE, key=package,
                 url=url, old=locked[0].rsplit("#", 1)[1],
+                new=remote_head(shell, url, repo)
+            ))
+        # pyproject の依存の並びに書いた固定 (同じ固定は 1 つにまとめる)
+        for line in pinned_lines(project):
+            matched = PINNED_LINE.match(line)
+            if matched is None:
+                continue
+            package, _, url, rev = matched.groups()
+            if any(target.key == package for target in targets):
+                continue
+            targets.append(Target(
+                name=repo_name(url), kind=PINNED, key=package, url=url,
+                old=rev, new=remote_head(shell, url, repo)
+            ))
+        # lock にだけある間接の依存
+        known = set(owners or set()) | {
+            url_owner(target.url) for target in targets
+        }
+        for entry in sorted(packages, key=lambda item: str(item.get("name"))):
+            package = str(entry.get("name"))
+            source = entry.get("source", {}).get("git", "")
+            if (
+                not source or "#" not in source
+                or url_owner(source) not in known
+                or any(target.key == package for target in targets)
+            ):
+                continue
+            url = source.split("#")[0].split("?")[0]
+            targets.append(Target(
+                name=repo_name(url), kind=INDIRECT, key=package, url=url,
+                old=source.rsplit("#", 1)[1],
                 new=remote_head(shell, url, repo)
             ))
         break
@@ -575,7 +699,7 @@ def version_lines(targets: list[Target]) -> list[str]:
     """
     lines = [
         f"{target.name} ({target.kind}): {target.old[:7]} → "
-        f"{target.new[:7]}" + ("" if target.old != target.new else " (同じ)")
+        f"{target.new[:7]}" + (" (同じ)" if target.same() else "")
         for target in targets
     ]
 
@@ -657,7 +781,7 @@ def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
 
 def check_locked_versions(lock: Path, targets: list[Target]) -> None:
     """
-    lock の git の依存のバージョンが更新先のバージョンになったかを確かめる関数
+    lock の依存のバージョンが更新先のバージョンになったかを確かめる関数
 
     Parameters
     ----------
@@ -670,21 +794,73 @@ def check_locked_versions(lock: Path, targets: list[Target]) -> None:
     ----------
     None
     """
-    # 違えば BumpError (main が lock の後に進んだ場合など)
+    # 違えば BumpError (main が lock の後に進んだ場合, 間にあるライブラリが
+    # 古いバージョンに固定している場合など)
     locked = tomllib.loads(lock.read_text(encoding="utf-8"))
     for target in targets:
-        if target.kind != "git の依存":
+        if target.kind == SUBMODULE:
             continue
         commits = [
             entry.get("source", {}).get("git", "").rsplit("#", 1)[-1]
             for entry in locked.get("package", [])
             if entry.get("name") == target.key
         ]
-        if not commits or any(c != target.new for c in commits):
-            raise BumpError(
-                f"uv.lock: {target.key} のバージョンが {target.new[:7]} になりません"
-                f" (lock のバージョン: {', '.join(c[:7] for c in commits) or 'なし'})"
+        if commits and all(c == target.new for c in commits):
+            continue
+        if target.kind == PINNED and not commits:
+            # lock を通さない固定 (取り込む側が依存にしていない extra など)
+            continue
+        message = (
+            f"uv.lock: {target.key} のバージョンが {target.new[:7]} になりません"
+            f" (lock のバージョン: {', '.join(c[:7] for c in commits) or 'なし'})"
+        )
+        if target.kind == INDIRECT:
+            message += (
+                f". {target.key} は他のライブラリを通して入る依存です."
+                f" 間にあるライブラリの pyproject が {target.name} を古い"
+                f"バージョンに固定していれば, 先にそのライブラリへ"
+                f" {target.name} を取り込んでください"
             )
+        raise BumpError(message)
+
+
+def update_pins(tree: Path, targets: list[Target]) -> Optional[str]:
+    """
+    pyproject の依存の並びに書いた固定を更新先のバージョンにする関数
+
+    Parameters
+    ----------
+    tree: Path
+        作業ツリーのルート
+    targets: list[Target]
+        バージョンの変わる更新するもの
+
+    Returns
+    ----------
+    changed: Optional[str]
+        書き換えた pyproject.toml の作業ツリーからのパス (無ければ None)
+    """
+    pins = [target for target in targets if target.kind == PINNED]
+    changed = None
+    for place in (tree / "backend", tree):
+        project = place / "pyproject.toml"
+        if not pins or not project.is_file():
+            continue
+        text = project.read_text(encoding="utf-8")
+        updated = text
+        for target in pins:
+            # 書き方の桁 (7 桁など) は今の固定に合わせる
+            pattern = re.compile(
+                rf"(@\s*git\+{re.escape(target.url)}@){target.old}\b"
+            )
+            commit = target.new[:len(target.old)]
+            updated = pattern.sub(rf"\g<1>{commit}", updated)
+        if updated != text:
+            project.write_text(updated, encoding="utf-8")
+            changed = str(project.relative_to(tree))
+        break
+
+    return changed
 
 
 def tree_versions(tree: Path) -> dict[str, set[str]]:
@@ -1172,7 +1348,8 @@ def pr_url(output: str, branch: str) -> str:
 
 def pr_body(
     targets: list[Target], passed: list[str],
-    lock_changed: Optional[bool], table_changed: bool
+    lock_changed: Optional[bool], table_changed: bool,
+    pinned: Optional[str] = None
 ) -> str:
     """
     PR の本文を作る関数
@@ -1187,6 +1364,8 @@ def pr_body(
         uv.lock が変わったか (lock が無ければ None)
     table_changed: bool
         DESIGN.md のバージョンの表を書き換えたか
+    pinned: Optional[str] = None
+        依存の並びの固定を書き換えた pyproject.toml のパス (無ければ None)
 
     Returns
     ----------
@@ -1196,6 +1375,8 @@ def pr_body(
     lines = ["## 更新したバージョン", ""]
     lines += [f"- {line}" for line in version_lines(targets)]
     files = []
+    if pinned is not None:
+        files.append(f"- {pinned}: 依存の並びの固定を新しいバージョンにした")
     if lock_changed is not None:
         files.append(
             "- uv.lock: 作り直した" if lock_changed
@@ -1252,17 +1433,24 @@ def bump(
     # 更新するものとバージョン (origin/main の記録と, 取り込まれる側の main の
     # 最新のコミット)
     must(shell, ["git", "fetch", "origin", BRANCH], repo)
-    found = submodule_targets(shell, repo) + git_dependency_targets(
-        shell, repo
+    modules = submodule_targets(shell, repo)
+    found = modules + git_dependency_targets(
+        shell, repo, {url_owner(target.url) for target in modules}
     )
     if not found:
         print("更新するものがありません (submodule も, lock に固定した git の"
               "依存もありません)")
         return 0
     chosen = choose_targets(found, names, take_all)
+    # 間接の依存は, 名前で選ばなくても一緒に上げる (間にあるライブラリだけを
+    # 上げると, lock に古いバージョンが残るため)
+    chosen += [
+        target for target in found
+        if target.kind == INDIRECT and target not in chosen
+    ]
     for line in version_lines(chosen):
         print(line)
-    moving = [target for target in chosen if target.old != target.new]
+    moving = [target for target in chosen if not target.same()]
     if dry_run:
         return 0
     if not moving:
@@ -1346,7 +1534,7 @@ def apply(
     # submodule を新しいバージョンにして記録し, 中の submodule もそろえる
     changed_paths: list[str] = []
     for target in moving:
-        if target.kind != "submodule":
+        if target.kind != SUBMODULE:
             continue
         place = tree / target.key
         must(shell, ["git", "fetch", "origin", BRANCH], place)
@@ -1356,12 +1544,17 @@ def apply(
     must(shell, ["git", "submodule", "update", "--init", "--recursive"],
          tree)
 
+    # pyproject の依存の並びに書いた固定
+    pinned = update_pins(tree, moving)
+    if pinned is not None:
+        changed_paths.append(pinned)
+
     # lock (git の依存は新しいバージョンへ, editable の依存は変化を反映する)
     lock_changed: Optional[bool] = None
     locked = lock_dir(tree)
     if locked is not None:
         upgrade = [
-            arg for target in moving if target.kind == "git の依存"
+            arg for target in moving if target.kind != SUBMODULE
             for arg in ("--upgrade-package", target.key)
         ]
         must(shell, ["uv", "lock", *upgrade], locked)
@@ -1410,7 +1603,7 @@ def apply(
             body_file = logs / "pr-body.md"
             body_file.write_text(
                 pr_body(moving, [item.name for item in steps], lock_changed,
-                        table_changed), encoding="utf-8"
+                        table_changed, pinned), encoding="utf-8"
             )
             for line in next_steps(
                 step, steps[index + 1:], changed_paths, title, branch,
@@ -1425,7 +1618,7 @@ def apply(
     must(shell, ["git", "commit", "-m", commit_message(title, co_author)],
          tree)
     must(shell, ["git", "push", "-u", "origin", branch], tree)
-    body = pr_body(moving, passed, lock_changed, table_changed)
+    body = pr_body(moving, passed, lock_changed, table_changed, pinned)
     created = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
                            branch, "--title", title, "--body", body], tree)
     url = pr_url(created, branch)

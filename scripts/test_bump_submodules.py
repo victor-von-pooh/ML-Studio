@@ -266,6 +266,158 @@ class TargetTest(unittest.TestCase):
         ).startswith("ML-EDA, ML-Found, ML-Quest を"))
 
 
+MODELCONTROL_URL = "https://github.com/example/ML-ModelControl.git"
+
+# 依存の並びに固定を書いた pyproject (lock の無いライブラリの形)
+PINNED_PROJECT = f"""
+[project]
+name = "library"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+data = ["ml-eda[image,audio] @ git+{EDA_URL}@{OLD[:7]}"]
+"""
+
+# 間接の依存 (ml-modelcontrol) と, 持ち主の違う git の依存を持つ lock
+INDIRECT_LOCK = f"""
+version = 1
+
+[[package]]
+name = "ml-eda"
+source = {{ git = "{EDA_URL}#{OLD}" }}
+
+[[package]]
+name = "ml-modelcontrol"
+source = {{ git = "{MODELCONTROL_URL}?rev={OLD[:7]}#{OLD}" }}
+
+[[package]]
+name = "other"
+source = {{ git = "https://github.com/someone/other.git#{OLD}" }}
+"""
+
+
+class PinTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.work = self.base / "work"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_collect_pinned_and_indirect(self) -> None:
+        rules = remote_rules(NEW)
+        rules[("git", "show", "origin/main:backend/uv.lock")] = bump.Result(
+            0, INDIRECT_LOCK
+        )
+        shell = FakeShell(rules)
+        repo = make_repo(self.base)
+        found = bump.git_dependency_targets(
+            shell, repo, {"https://github.com/example"}
+        )
+        self.assertEqual(
+            [(t.name, t.kind, t.key, t.old) for t in found],
+            [("ML-EDA", bump.GIT_SOURCE, "ml-eda", OLD),
+             ("ML-ModelControl", bump.INDIRECT, "ml-modelcontrol", OLD)]
+        )
+        self.assertEqual(found[1].url, MODELCONTROL_URL)
+
+    def test_collect_pin_without_lock(self) -> None:
+        rules = remote_rules(NEW)
+        rules[("git", "show", "origin/main:backend/pyproject.toml")] = (
+            bump.Result(128, "")
+        )
+        rules[("git", "show", "origin/main:pyproject.toml")] = bump.Result(
+            0, PINNED_PROJECT
+        )
+        found = bump.git_dependency_targets(FakeShell(rules), self.base)
+        self.assertEqual(
+            [(t.name, t.kind, t.key, t.old, t.url) for t in found],
+            [("ML-EDA", bump.PINNED, "ml-eda", OLD[:7], EDA_URL)]
+        )
+        self.assertFalse(found[0].same())
+        same = bump.Target("ML-EDA", bump.PINNED, "ml-eda", EDA_URL,
+                           NEW[:7], NEW)
+        self.assertTrue(same.same())
+
+    def test_bump_rewrites_pin(self) -> None:
+        # lock も submodule も無いライブラリ (ML-Quest の形)
+        repo = self.base / "library"
+        (repo / ".git").mkdir(parents=True)
+        rules = remote_rules(NEW)
+        rules[("git", "cat-file")] = bump.Result(1, "")
+        rules[("git", "show", "origin/main:backend/pyproject.toml")] = (
+            bump.Result(128, "")
+        )
+        rules[("git", "show", "origin/main:pyproject.toml")] = bump.Result(
+            0, PINNED_PROJECT
+        )
+        tree = self.work / "tree"
+
+        def make_library() -> None:
+            tree.mkdir(parents=True)
+            (tree / "pyproject.toml").write_text(
+                PINNED_PROJECT, encoding="utf-8"
+            )
+            (tree / "Makefile").write_text("check:\n", encoding="utf-8")
+
+        shell = FakeShell(rules, {("git", "worktree", "add"): make_library})
+        code, out = run_bump(shell, repo, [], take_all=True,
+                             workdir=self.work)
+        self.assertEqual(code, 0, out)
+        self.assertIn("ML-EDA (pyproject の固定): aaaaaaa → bbbbbbb", out)
+        text = (tree / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn(f"git+{EDA_URL}@{NEW[:7]}\"", text)
+        self.assertNotIn(OLD[:7], text)
+        self.assertIn(["git", "add", "--", "pyproject.toml"], shell.calls)
+        self.assertFalse(shell.called("uv", "lock"))
+        body = shell.calls[
+            [args[:3] for args in shell.calls].index(["gh", "pr", "create"])
+        ]
+        self.assertIn("pyproject.toml: 依存の並びの固定", body[-1])
+
+    def test_indirect_stuck_stops_with_guide(self) -> None:
+        repo = make_repo(self.base)
+        (repo / "backend" / "uv.lock").write_text(
+            INDIRECT_LOCK, encoding="utf-8"
+        )
+        rules = remote_rules(NEW)
+        rules[("git", "show", "origin/main:backend/uv.lock")] = bump.Result(
+            0, INDIRECT_LOCK
+        )
+        tree = self.work / "tree"
+
+        def make_indirect() -> None:
+            make_tree(tree)
+            (tree / "backend" / "uv.lock").write_text(
+                INDIRECT_LOCK, encoding="utf-8"
+            )
+
+        # uv lock で直接の依存だけが上がり, 間接の依存は古いまま残る
+        def lock_direct() -> None:
+            (tree / "backend" / "uv.lock").write_text(
+                INDIRECT_LOCK.replace(f"{EDA_URL}#{OLD}", f"{EDA_URL}#{NEW}"),
+                encoding="utf-8",
+            )
+
+        shell = FakeShell(rules, {
+            ("git", "worktree", "add"): make_indirect,
+            ("uv", "lock"): lock_direct,
+        })
+        # 名前で選ばなくても間接の依存は一緒に上げる
+        with self.assertRaises(bump.BumpError) as caught:
+            run_bump(shell, repo, ["ML-EDA"], workdir=self.work)
+        message = str(caught.exception)
+        self.assertIn("ml-modelcontrol のバージョンが bbbbbbb になりません",
+                      message)
+        self.assertIn("先にそのライブラリへ ML-ModelControl を取り込んで",
+                      message)
+        lock_call = next(args for args in shell.calls
+                         if args[:2] == ["uv", "lock"])
+        self.assertIn("ml-modelcontrol", lock_call)
+        self.assertNotIn("other", lock_call)
+
+
 class DesignTableTest(unittest.TestCase):
     def test_update_only_decided_rows(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
