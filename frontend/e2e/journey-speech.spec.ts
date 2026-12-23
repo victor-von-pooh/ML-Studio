@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
@@ -13,7 +13,6 @@ import {
   placeTrainingPython,
   proceedToStage,
   reachBundle,
-  RED_VERDICT_NAME,
   SAMPLE_DATA,
   showConclusion,
   STAGE_SHOWN,
@@ -21,6 +20,14 @@ import {
   verdictCard,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
+import {
+  findFiles,
+  modelPlaced,
+  numberOf,
+  readInt64Npy,
+  topBlock,
+  verdictLevel,
+} from './text-output.ts'
 
 // 既製の文字起こしのモデルを微調整する文字起こし (ML-Studio の docs/DESIGN.md の R36 の 2 つ目の組) を,
 // 5 つの段階で画面から通す. journey-audio.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない.
@@ -42,49 +49,6 @@ const MODEL = 'ml-studio-e2e/tiny-whisper'
 /** 作る問題の名前 */
 const NAME = '音の高さの書き起こし (既製の重み)'
 
-/** ホームの下の, 5 つの段階の保存場所と学習のプロジェクト */
-const HOME = `${process.cwd()}/e2e/.work/home`
-
-/** e2e/serve.sh が小さな Whisper を置いたか (transformers が無い環境では置かない) */
-function modelPlaced(): boolean {
-  const repo = `${HOME}/.cache/huggingface/hub/models--${MODEL.replace('/', '--')}`
-  return existsSync(repo)
-}
-
-/**
- * 判定のカードの見出しから, 結論の画面のバッジの語 (ML-Quest の verdict.py の LEVEL_BADGES) を返す.
- * 見出しは終わり方で色が決まる (problems.ts の VERDICT_TITLE)
- */
-function verdictLevel(title: string): string {
-  if (/を上回りました$/.test(title)) return '良い'
-  if (/と差があるとは言えません$/.test(title)) return '注意'
-  if (RED_VERDICT_NAME.test(title)) return '失敗'
-  throw new Error(`判定の見出しの色が分かりません: ${title}`)
-}
-
-/** ディレクトリの下から, 名前の合うファイルを全て返す (学習の実験の推論パッケージを探すため) */
-function findFiles(root: string, name: string): string[] {
-  if (!existsSync(root)) return []
-  return readdirSync(root).flatMap((entry) => {
-    const full = path.join(root, entry)
-    if (statSync(full).isDirectory()) return findFiles(full, name)
-    return entry === name ? [full] : []
-  })
-}
-
-/**
- * YAML の文から, 一番上の階層の鍵の下の行だけを返す (レシピと定義の手順やノードごとに確かめるため.
- * 画面のパッケージに YAML を読むライブラリが無いので, 行の字下げで切り出す)
- */
-function topBlock(text: string, key: string): string {
-  const lines = text.split('\n')
-  const start = lines.indexOf(`${key}:`)
-  expect(start, `${key} がありません`).toBeGreaterThanOrEqual(0)
-  const rest = lines.slice(start + 1)
-  const end = rest.findIndex((line) => line !== '' && !/^[\s-]/.test(line))
-  return rest.slice(0, end === -1 ? undefined : end).join('\n')
-}
-
 /** YAML の文の中の, 鍵の下に並べた数の並び (「prefix:」の下の「- 257」の行など) を返す */
 function numberList(block: string, key: string): number[] {
   const lines = block.split('\n')
@@ -97,33 +61,6 @@ function numberList(block: string, key: string): number[] {
     numbers.push(Number(found[1]))
   }
   return numbers
-}
-
-/** YAML の文の中の, 鍵に書いた数 (「pad: 256」など) を返す */
-function numberOf(block: string, key: string): number {
-  const found = new RegExp(`^\\s*${key}: (\\d+)$`, 'm').exec(block)
-  expect(found, `${key} がありません`).toBeTruthy()
-  return Number(found![1])
-}
-
-/**
- * 64 bit の整数の .npy を読む (ML-EDA が書き出す正解の文の番号の並び). 形と, 平らにした値を返す
- */
-function readInt64Npy(file: string): { shape: number[]; values: number[] } {
-  const bytes = readFileSync(file)
-  const headerLength = bytes.readUInt16LE(8)
-  const header = bytes.subarray(10, 10 + headerLength).toString('latin1')
-  expect(header).toContain("'descr': '<i8'")
-  expect(header).toContain("'fortran_order': False")
-  const shape = (/'shape': \(([^)]*)\)/.exec(header)?.[1] ?? '')
-    .split(',')
-    .filter((part) => part.trim() !== '')
-    .map(Number)
-  const body = bytes.subarray(10 + headerLength)
-  const values = Array.from({ length: body.length / 8 }, (_, k) =>
-    Number(body.readBigInt64LE(k * 8)),
-  )
-  return { shape, values }
 }
 
 /**
@@ -185,7 +122,7 @@ test('既製の文字起こしのモデルを微調整する文字起こしを 5
   // 小さな Whisper は transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(
-    !process.env.CI && !modelPlaced(),
+    !process.env.CI && !modelPlaced(MODEL),
     'transformers が無いので飛ばします (make extras EXTRAS="huggingface" で入れてから流す)',
   )
   test.setTimeout(600_000)

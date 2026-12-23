@@ -4,7 +4,8 @@ E2E テストで使う手元のデータを作るスクリプト
 ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き止め (churn.csv),
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
 音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
-(speech) を指定の場所に作る. e2e/serve.sh が起動の前に流す (利用者の画面
+(speech), 翻訳の通しに使う元の文と訳 (sentences), 画像の説明文の通しに使う
+画像と説明文 (captions) を指定の場所に作る. e2e/serve.sh が起動の前に流す (利用者の画面
 からは使わない)
 """
 
@@ -217,17 +218,116 @@ def write_speech(root: Path) -> None:
             out.setframerate(rate)
             out.writeframes(samples.tobytes())
         rows.append([name, text])
+    write_text_table(root, rows)
+
+
+# 翻訳の通しの元の文 (英語) と訳 (かな). sample_seq2seq_models.py の小さな
+# 翻訳のモデルの語彙は, この文に出る文字だけを持つ
+SENTENCE_PAIRS = [
+    ("dog", "いぬ"),
+    ("cat", "ねこ"),
+    ("water", "みず"),
+    ("good night", "おやすみ"),
+]
+
+# 画像の説明文の通しの色と説明文 (丸の色を言う)
+CAPTION_COLORS = [
+    ("red ball", (220, 30, 30)),
+    ("blue ball", (30, 30, 220)),
+]
+
+
+def write_text_table(
+    root: Path, rows: list[list[str]], column: str = "text"
+) -> None:
+    """
+    フォルダの正解の文の表 metadata.csv (file_name と正解の文の列) を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    rows: list[list[str]]
+        ファイルの名前と正解の文の組
+    column: str
+        正解の文の列の名前
+
+    Returns
+    ----------
+    None
+    """
     with (root / "metadata.csv").open(
         "w", encoding="utf-8", newline=""
     ) as file:
         writer = csv.writer(file)
-        writer.writerow(["file_name", "text"])
+        writer.writerow(["file_name", column])
         writer.writerows(rows)
+
+
+def write_sentences(root: Path) -> None:
+    """
+    翻訳の元の文を 1 件 1 ファイルで書き, 訳を正解の文の表に書く関数
+
+    SENTENCE_PAIRS を順に 24 件並べる. 元の文のファイルは 1 行で, 末尾を
+    改行で終える (ML-EDA の文のフォルダの読み込みが末尾の改行を落とす形).
+    訳の列は translation にする (文のフォルダの読み込みが元の文を text の
+    列に入れるので, 同じ名前にすると読み込みが止まる)
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for index in range(24):
+        source, target = SENTENCE_PAIRS[index % len(SENTENCE_PAIRS)]
+        name = f"{index:02d}.txt"
+        (root / name).write_text(source + "\n", encoding="utf-8")
+        rows.append([name, target])
+    write_text_table(root, rows, "translation")
+
+
+def write_captions(root: Path) -> None:
+    """
+    色の違う丸の画像を 1 件 1 ファイルで書き, 説明文を正解の文の表に書く関数
+
+    32x32 の RGB の画像を 24 枚. 丸の色は CAPTION_COLORS を順に使い,
+    大きさと位置を揺らす. 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(2)
+    yy, xx = np.mgrid[:32, :32]
+    root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for index in range(24):
+        text, color = CAPTION_COLORS[index % len(CAPTION_COLORS)]
+        cy, cx = 15.5 + rng.uniform(-3, 3, size=2)
+        size = rng.uniform(7, 11)
+        shape = (yy - cy) ** 2 + (xx - cx) ** 2 <= size**2
+        image = np.full((32, 32, 3), 245, dtype=np.uint8)
+        image[shape] = color
+        name = f"{index:02d}.png"
+        write_png(root / name, image)
+        rows.append([name, text])
+    write_text_table(root, rows)
 
 
 def main() -> None:
     """
-    指定の場所に 5 つのデータを作る関数
+    指定の場所に 7 つのデータを作る関数
 
     Parameters
     ----------
@@ -246,6 +346,8 @@ def main() -> None:
     write_coupons(root / "coupons")
     write_tones(root / "tones")
     write_speech(root / "speech")
+    write_sentences(root / "sentences")
+    write_captions(root / "captions")
     print(f"E2E テストのデータを作りました: {root}")
 
 
