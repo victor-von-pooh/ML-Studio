@@ -3,9 +3,11 @@ import { act, renderHook } from '@testing-library/react'
 import { INSTANT_GUIDE } from './driver'
 import type { GuideContext, GuideStep } from './script'
 import {
+  FOLLOW_MS,
   GUIDE_OFF,
   GUIDE_TIMING,
   cursorTime,
+  goneReason,
   guideEvents,
   guideReducer,
   guideTiming,
@@ -180,6 +182,13 @@ describe('画面の案内の手順の流れ', () => {
     target: () => null,
     run,
   })
+
+  /** 要素に画面の枠を持たせる (jsdom は描画しないので, 枠の大きさが全て 0 になるため) */
+  const boxed = <T extends Element>(element: T, top = 100, left = 50): T => {
+    element.getBoundingClientRect = () =>
+      ({ top, left, width: 40, height: 20, right: left + 40, bottom: top + 20 }) as DOMRect
+    return element
+  }
 
   it('待ちを 0 にすると, 文を 1 つずつ出し, カーソルを当てて押し, 最後の文のまま止まる', async () => {
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
@@ -416,7 +425,7 @@ describe('画面の案内の手順の流れ', () => {
     const dialog = document.createElement('dialog')
     const open = document.createElement('button')
     open.addEventListener('click', () => dialog.setAttribute('open', ''))
-    const inner = document.createElement('button')
+    const inner = boxed(document.createElement('button'))
     dialog.append(inner)
     document.body.append(open, dialog)
     let afterOpen = ''
@@ -465,6 +474,8 @@ describe('画面の案内の手順の流れ', () => {
     })
     expect(cursorElement().style.top).toBe('310px')
     expect(cursorElement().style.left).toBe('70px')
+    // 30px より大きく動いたときは, 短く動いて付いていく
+    expect(cursorElement().style.transition).toContain(`top ${FOLLOW_MS}ms`)
     // 当てた要素が画面から消えたら, 次に指す所までカーソルを隠す
     button.remove()
     await act(async () => {
@@ -474,11 +485,183 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.stop())
   })
 
+  it('当てた要素が画面に残ったまま見えなくなったら, 左上の角へ動かさずに隠す', async () => {
+    vi.useFakeTimers()
+    const section = document.createElement('section')
+    const zero = boxed(document.createElement('button'))
+    const folded = boxed(document.createElement('button'))
+    section.append(folded)
+    document.body.append(zero, section)
+    const steps = [
+      recorder(['一つ目を指します。'], async (ctx) => {
+        await ctx.point(zero)
+      }),
+      recorder(['二つ目を指します。'], async (ctx) => {
+        await ctx.point(folded)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 500)
+    })
+    expect(cursorElement().style.opacity).not.toBe('0')
+    // 閉じたダイアログの中のように, 要素が残ったまま大きさが全て 0 になる
+    zero.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }) as DOMRect
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(cursorElement().style.opacity).toBe('0')
+    expect(cursorElement().style.top).toBe('110px')
+    expect(cursorElement().style.left).toBe('70px')
+    // 次に指す所で出し直し, 畳んだ欄 (hidden) の中に入ったときも隠す
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(result.current.phase).toBe('ready')
+    act(() => result.current.next())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 500)
+    })
+    expect(cursorElement().style.opacity).toBe('1')
+    section.hidden = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(cursorElement().style.opacity).toBe('0')
+    expect(cursorElement().style.top).toBe('110px')
+    act(() => result.current.stop())
+  })
+
+  it('見えない要素を指すときは, カーソルを左上の角へ動かさずに隠したまま, 押して先へ進む', async () => {
+    vi.useFakeTimers()
+    const shown = boxed(document.createElement('button'))
+    const folded = document.createElement('section')
+    folded.hidden = true
+    const inside = document.createElement('button')
+    const clicked = vi.fn()
+    inside.addEventListener('click', clicked)
+    folded.append(inside)
+    document.body.append(shown, folded)
+    const steps = [
+      recorder(['見える所を指します。', '見えない所を押します。'], async (ctx) => {
+        await ctx.point(shown)
+        await ctx.say(1)
+        await ctx.press(inside)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 500)
+    })
+    expect(cursorElement().style.opacity).not.toBe('0')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(result.current.phase).toBe('done')
+    expect(clicked).toHaveBeenCalledTimes(1)
+    // 見えない要素の枠 (全て 0) へは動かず, 前に指した所で隠れている
+    expect(cursorElement().style.opacity).toBe('0')
+    expect(cursorElement().style.top).toBe('110px')
+    expect(cursorElement().style.left).toBe('70px')
+    act(() => result.current.stop())
+  })
+
+  it('カーソルが動いている間に指す要素が見えなくなったら, 左上の角へ動かさずに隠す', async () => {
+    vi.useFakeTimers()
+    const button = boxed(document.createElement('button'))
+    document.body.append(button)
+    const steps = [
+      recorder(['指します。'], async (ctx) => {
+        await ctx.point(button)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // カーソルが要素へ動き始めるまで進める (動く時間は 1 秒以上)
+    for (let i = 0; i < 100 && cursorElement()?.style.top !== '110px'; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+    }
+    expect(cursorElement()?.style.top).toBe('110px')
+    expect(cursorElement()?.style.opacity).not.toBe('0')
+    // 動いている間に, 閉じたダイアログの中のように大きさが全て 0 になる
+    button.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }) as DOMRect
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(result.current.phase).toBe('done')
+    expect(cursorElement()?.style.opacity).toBe('0')
+    expect(cursorElement()?.style.top).toBe('110px')
+    expect(cursorElement()?.style.left).toBe('70px')
+    act(() => result.current.stop())
+  })
+
+  it('当てた要素の大きさと見え方から, カーソルを置いておけるかを決める', () => {
+    const button = document.createElement('button')
+    expect(goneReason(button)).toBe('removed')
+    document.body.append(button)
+    // jsdom は描画しないので枠の大きさが 0 で, 見えないときと同じに扱う
+    expect(goneReason(button)).toBe('hidden')
+    boxed(button)
+    expect(goneReason(button)).toBeNull()
+    button.hidden = true
+    expect(goneReason(button)).toBe('hidden')
+  })
+
+  it('動きを減らす設定では, 当てた要素が大きく動いても, 時間をかけずにすぐ合わせる', async () => {
+    vi.useFakeTimers()
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('reduce'),
+    })) as unknown as typeof window.matchMedia
+    try {
+      const button = document.createElement('button')
+      document.body.append(button)
+      let top = 100
+      button.getBoundingClientRect = () =>
+        ({ top, left: 50, width: 40, height: 20, right: 90, bottom: top + 20 }) as DOMRect
+      const steps = [
+        recorder(['押します。'], async (ctx) => {
+          await ctx.press(button)
+        }),
+      ]
+      const cursorElement = () =>
+        document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      expect(cursorElement().style.top).toBe('110px')
+      // 30px より大きく動いても, 時間をかけずに合わせる
+      top = 400
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(cursorElement().style.top).toBe('410px')
+      expect(cursorElement().style.transition).toBe('none')
+      act(() => result.current.stop())
+    } finally {
+      window.matchMedia = original
+    }
+  })
+
   it('画面 (URL) が替わったら, 次に指す所までカーソルを隠す', async () => {
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     const go = document.createElement('button')
     go.addEventListener('click', () => window.history.pushState(null, '', '/next-page'))
-    const after = document.createElement('button')
+    const after = boxed(document.createElement('button'))
     document.body.append(go, after)
     let afterGo = ''
     const steps = [
