@@ -515,11 +515,11 @@ ML-Studio のバージョンは, git のタグ `v<major>.<minor>.<patch>` (例 `
 
 | ライブラリ | バージョン | 使うアプリ |
 | --- | --- | --- |
-| ML-Quest | `a2b2294` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
-| ML-EDA | `401e510` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
-| ML-ModelControl | `f5ea61f` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference 経由の依存も含む) |
+| ML-Quest | `b7912d0` | ML-Pathfinder (submodule), ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (submodule) |
+| ML-EDA | `e360f0e` | ML-Fathom (submodule), ML-CreateArchitecture (git の依存), ML-Dashboard (git の依存), ML-Provide (git の依存. ML-Inference 経由の依存も含む), ML-Pathfinder (ML-Quest を通して) |
+| ML-ModelControl | `606fb70` | ML-CreateArchitecture (submodule), ML-Provide (git の依存. ML-Inference 経由の依存も含む) |
 | ML-Found | `22fadd5` | ML-CreateArchitecture (git の依存), ML-Dashboard (submodule), ML-Provide (git の依存) |
-| ML-Inference | `32a65ca` | ML-Provide (submodule), ML-Dashboard (git の依存) |
+| ML-Inference | `520906c` | ML-Provide (submodule), ML-Dashboard (git の依存) |
 
 - ML-Studio の木の中の同じライブラリの submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock のバージョンが, 全てこの表のバージョンであることを, CI で `scripts/check_versions.py` が表を読んで確かめる (アプリの submodule を上げ忘れると, ML-Studio の 1 つの環境のどのバージョンで動いているかが分からなくなるため)
 - バージョンはライブラリの `main` のコミットから選ぶ. バージョンを更新するときは, 各アプリが先に自分の submodule と lock を新しいバージョンに更新し, 最後にこの表と ML-Studio が持つ各アプリの submodule のバージョンを 1 つの PR で更新する (表だけを先に直すと, ML-Studio の CI のバージョンの確認が必ず落ち, アプリごとに ML-Studio の submodule を上げると, ML-Studio の 1 つの環境でバージョンがぶつかるため)
