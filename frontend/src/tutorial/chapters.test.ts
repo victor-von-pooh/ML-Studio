@@ -1,6 +1,6 @@
 import tutorialMd from '../../../docs/TUTORIAL.md?raw'
 
-import { CHAPTERS, chapterHeading, chapterPosition } from './chapters'
+import { CHAPTERS, chapterHeading, chapterPosition, reachedPanelStep } from './chapters'
 
 /** docs/TUTORIAL.md の章の見出し (`## 0. はじめに` と `## 付録 …`) を順に読む */
 function docHeadings(): string[] {
@@ -42,15 +42,36 @@ describe('チュートリアルの章', () => {
         chapter.summary,
         ...(chapter.own ?? []),
         ...(chapter.example ?? []),
-        ...chapter.steps.map((step) => (typeof step === 'string' ? step : step.text)),
+        ...chapter.steps.map((step) => step.text),
       ]
       for (const text of texts.filter(Boolean)) expect(text).toMatch(/。$/)
       const all = [
         ...texts,
-        ...chapter.steps.flatMap((step) => (typeof step === 'string' ? [] : step.items)),
+        ...chapter.steps.flatMap((step) => step.items ?? []),
+        ...chapter.steps.map((step) => step.heading),
       ]
       // 数の並び (0.5) は残し, 日本語の文の間の「, 」「. 」だけを見る
       for (const text of all) expect(text).not.toMatch(/[^ -~], |[^ -~]\. /)
     }
+  })
+
+  it('手順の見出しは 16 字までの短い言い方で, 「。」で閉じず, 章の中で重ならない', () => {
+    for (const chapter of CHAPTERS) {
+      const headings = chapter.steps.map((step) => step.heading)
+      for (const heading of headings) {
+        expect(heading.length, heading).toBeGreaterThan(0)
+        expect(heading.length, heading).toBeLessThanOrEqual(16)
+        expect(heading).not.toMatch(/[。、]$/)
+      }
+      expect(new Set(headings).size).toBe(headings.length)
+    }
+  })
+
+  it('案内が戻って前の行を指しても, それまでに指した一番後ろの行までを済みにする', () => {
+    const steps = [{ panelStep: null }, { panelStep: 0 }, { panelStep: 3 }, { panelStep: 1 }]
+    expect(reachedPanelStep(steps, 0)).toBeNull()
+    expect(reachedPanelStep(steps, 1)).toBe(0)
+    expect(reachedPanelStep(steps, 2)).toBe(3)
+    expect(reachedPanelStep(steps, 3)).toBe(3)
   })
 })

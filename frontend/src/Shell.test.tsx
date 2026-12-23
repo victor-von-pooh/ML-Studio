@@ -8,6 +8,7 @@ import { resetStudioVersion } from './lib/version'
 import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import { INSTANT_GUIDE } from './tutorial/driver'
+import { CHAPTERS } from './tutorial/chapters'
 import { CHAPTER0_GUIDE } from './tutorial/reading'
 import type { StageKey } from './stages'
 import screenNames from './test/screen-names.json'
@@ -3559,6 +3560,21 @@ describe('ホーム', () => {
     expect(
       document.querySelectorAll('.bg-primary-bg, [class*="bg-[var(--primary-bg"]'),
     ).toHaveLength(1)
+    // 欄には手順の見出しだけを並べ, 章の説明の全文は「この章の説明を読む」で開いたときだけ出す
+    const steps = within(tutorialPanel).getByRole('list', { name: '手順' })
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(CHAPTERS[0]!.steps.map((step, index) => `${index + 1}. ${step.heading}`))
+    expect(tutorialPanel).not.toHaveTextContent('この章で決めること')
+    expect(tutorialPanel).not.toHaveTextContent(CHAPTERS[0]!.steps[0]!.text)
+    const detail = within(tutorialPanel).getByRole('button', { name: 'この章の説明を読む' })
+    expect(detail).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(detail)
+    expect(detail).toHaveAttribute('aria-expanded', 'true')
+    expect(tutorialPanel).toHaveTextContent('この章で決めること')
+    expect(tutorialPanel).toHaveTextContent(CHAPTERS[0]!.steps[0]!.text)
     // 0 章の案内は読むだけの章の文を出し, 「次へ」で上部のバーの次の所へ進む. 何も入れない
     expect(tutorialPanel).toHaveTextContent('アプリは画面に何も入れず')
     // 案内の待ち (文を出しておく時間など) は 0 にする (e2e と同じ目印)
@@ -3574,7 +3590,25 @@ describe('ホーム', () => {
     await waitFor(() => expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled())
     fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
     await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
+    // 案内が欄の手順を指したら, その行に今の印を付け, それより前の行を済みにする
+    const pointed = CHAPTER0_GUIDE.findIndex((step) => step.panelStep !== null)
+    const row = CHAPTER0_GUIDE[pointed]!.panelStep!
+    for (let index = 2; index <= pointed; index++) {
+      await waitFor(() =>
+        expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled(),
+      )
+      fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
+      await waitFor(() =>
+        expect(bubble).toHaveTextContent(`${index + 1} / ${CHAPTER0_GUIDE.length}`),
+      )
+    }
+    const rows = within(steps).getAllByRole('listitem')
+    expect(rows[row]).toHaveAttribute('aria-current', 'step')
+    expect(rows.filter((item) => item.textContent?.endsWith('(済み)'))).toEqual(rows.slice(0, row))
     fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
+    // 案内をやめたら印を外す
+    expect(within(steps).queryByText(/\(済み\)/)).toBeNull()
+    expect(rows[row]).not.toHaveAttribute('aria-current')
     expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
 
     // 「新しい問題を作る」は問題の設定の段階を問題を選ばずに開く

@@ -32,7 +32,7 @@ export function stepNames(
 ): StepName[] {
   const names = new Set<string>()
   for (const step of chapter.steps) {
-    const text = typeof step === 'string' ? step : [step.text, ...step.items].join('\n')
+    const text = [step.text, ...(step.items ?? [])].join('\n')
     if (!pick(text)) continue
     for (const name of quoted(text)) names.add(name)
   }
@@ -52,7 +52,7 @@ export function namesInScreen(chapter: TutorialChapter, screen: string): StepNam
   const opened = new RegExp(`「${screen}」の画面(?:が開くので|で)([^。]*)`, 'g')
   const names = new Set<string>()
   for (const step of chapter.steps) {
-    const text = typeof step === 'string' ? step : [step.text, ...step.items].join('\n')
+    const text = [step.text, ...(step.items ?? [])].join('\n')
     for (const match of text.matchAll(opened)) for (const name of quoted(match[1])) names.add(name)
   }
   return [...names].map((name) => ({ name, chapter: chapterHeading(chapter) }))
