@@ -335,7 +335,7 @@ export function TutorialPanel({
           type="button"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
-          aria-controls="tutorial-detail"
+          aria-controls={expanded ? 'tutorial-detail' : undefined}
           className="mt-3 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-sm text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-accent"
         >
           {expanded ? (

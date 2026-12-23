@@ -9,7 +9,7 @@ import { OVERVIEW_TIMEOUT_MS } from './lib/overview'
 import { Shell } from './Shell'
 import { INSTANT_GUIDE } from './tutorial/driver'
 import { CHAPTERS } from './tutorial/chapters'
-import { CHAPTER0_GUIDE } from './tutorial/reading'
+import { CHAPTER0_GUIDE, CHAPTER1_GUIDE } from './tutorial/reading'
 import type { StageKey } from './stages'
 import screenNames from './test/screen-names.json'
 
@@ -3590,24 +3590,34 @@ describe('ホーム', () => {
     await waitFor(() => expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled())
     fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
     await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
-    // 案内が欄の手順を指したら, その行に今の印を付け, それより前の行を済みにする
-    const pointed = CHAPTER0_GUIDE.findIndex((step) => step.panelStep !== null)
-    const row = CHAPTER0_GUIDE[pointed]!.panelStep!
-    for (let index = 2; index <= pointed; index++) {
+    // 0 章の手順は 1 章から 6 章の目次なので, 案内の途中でも済みの印を付けない
+    expect(within(steps).queryByText(/\(済み\)/)).toBeNull()
+    fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
+    expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
+
+    // 1 章の案内が欄の手順を指したら, その行に今の印を付け, それより前の行を済みにする
+    fireEvent.click(within(tutorialPanel).getByRole('button', { name: '次の章' }))
+    const chapter1 = screen.getByRole('complementary', { name: /^1\. / })
+    fireEvent.click(within(chapter1).getByRole('button', { name: '画面で案内する' }))
+    const bubble1 = await screen.findByRole('region', { name: '画面の案内' })
+    const pointed = CHAPTER1_GUIDE.findIndex((step) => (step.panelStep ?? 0) > 0)
+    const row = CHAPTER1_GUIDE[pointed]!.panelStep!
+    for (let index = 1; index <= pointed; index++) {
       await waitFor(() =>
-        expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled(),
+        expect(within(bubble1).getByRole('button', { name: '次へ' })).toBeEnabled(),
       )
-      fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
+      fireEvent.click(within(bubble1).getByRole('button', { name: '次へ' }))
       await waitFor(() =>
-        expect(bubble).toHaveTextContent(`${index + 1} / ${CHAPTER0_GUIDE.length}`),
+        expect(bubble1).toHaveTextContent(`${index + 1} / ${CHAPTER1_GUIDE.length}`),
       )
     }
-    const rows = within(steps).getAllByRole('listitem')
+    const list1 = within(chapter1).getByRole('list', { name: '手順' })
+    const rows = within(list1).getAllByRole('listitem')
     expect(rows[row]).toHaveAttribute('aria-current', 'step')
     expect(rows.filter((item) => item.textContent?.endsWith('(済み)'))).toEqual(rows.slice(0, row))
-    fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
+    fireEvent.click(within(bubble1).getByRole('button', { name: '案内をやめる' }))
     // 案内をやめたら印を外す
-    expect(within(steps).queryByText(/\(済み\)/)).toBeNull()
+    expect(within(list1).queryByText(/\(済み\)/)).toBeNull()
     expect(rows[row]).not.toHaveAttribute('aria-current')
     expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
 
