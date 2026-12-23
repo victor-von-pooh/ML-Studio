@@ -17,7 +17,7 @@ import { expectMarks } from './stage-marks.ts'
 // 決まりで, 段階の間で値やファイルを手で写さない. 確かめるのは, データの分析の段階で選んだ既製のモデルの
 // 名前とリビジョンが, レシピの正解の文の手順と定義の文を出すノードに同じに残ることと, 正解の文が tokenizer
 // で番号になって書き出されることと, モデルの作成・選定の段階で勧める同梱の例が開いて保存できること.
-// 学習・評価と推論は R36 のまだ作っていない所なので, 定義を保存したところで止める.
+// 学習・評価と推論はまだ画面の通しで確かめていないので, 定義を保存したところで止める.
 // 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の tokenizer を持つ.
 // ネットワークに出ない). 音声は e2e/serve.sh が作る speech (低い音に low, 高い音に high の文を付けた
 // 8 kHz の音声と, 正解の文の表 metadata.csv)
@@ -220,11 +220,16 @@ test('既製の文字起こしのモデルを微調整する文字起こしを, 
   // 正解の文は tokenizer で番号の並びになって書き出される. 1 件は番号の並びと, 番号のある所を 1 にした印の
   // 2 行. 並びは始まりの番号 (書き起こしの始まり, 言語, 課題, 時刻なし) の後に文の番号, 終わりの番号が続き,
   // 残りを詰め物で埋める. 小さな Whisper の tokenizer は 1 バイト 1 語で, 見える ASCII の文字は文字の
-  // 番号から 33 を引いた番号になる (GPT-2 の bytes_to_unicode の並び)
+  // 番号から 33 を引いた番号になる (GPT-2 の bytes_to_unicode の並び). 始まりの番号と終わりの番号は
+  // backend/tests/sample_audio_model.py の tokenizer で決まる値と比べる (レシピの値だけで比べると, 言語や
+  // 課題を取り違えても通るため). 終わりの番号と詰め物は同じ番号で, 印で見分ける
   const prefix = numberList(targetSteps, 'prefix')
-  expect(prefix, '正解の文の手順が始まりの番号を持ちません').toHaveLength(4)
+  expect(prefix, '始まりの番号が, 英語の書き起こしで時刻なしの番号ではありません').toEqual([
+    257, 258, 261, 265,
+  ])
   const eos = numberOf(targetSteps, 'eos')
   const pad = numberOf(targetSteps, 'pad')
+  expect([eos, pad]).toEqual([256, 256])
   const length = numberOf(targetSteps, 'length')
   expect(readFileSync(`${dataset}/dataset.yaml`, 'utf-8')).toContain(
     'target_items: train_target_items.npy',
@@ -257,8 +262,8 @@ test('既製の文字起こしのモデルを微調整する文字起こしを, 
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
 
   // 3. モデルの作成・選定: 勧める同梱の例 (Whisper の tiny をそのまま使う文字起こし) が開き, 入力と出力を
-  // 作ると, 文を出すノードの名前とリビジョンがデータセットと同じになる. 保存すると, 正解の文の tokenizer と
-  // 文を出すノードの比べを通って定義が書き出される
+  // 作ると, 文を出すノードの名前とリビジョンがデータセットと同じになり, 保存できる. 文を出すノードの名前だけを
+  // 替えて送り直すと, 保存の前に止まる
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
@@ -279,6 +284,9 @@ test('既製の文字起こしのモデルを微調整する文字起こしを, 
     `whisper の revision を、データセットの前処理と同じ ${revision} にしました。`,
   )
   const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
+  const saved = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/api/model/project/model'),
+  )
   await saving.getByRole('button', { name: 'この場所に保存' }).click()
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   // 定義の文を出すノード (出力 logits を出す whisper) に, レシピの正解の文の手順と同じ名前とリビジョンが残る
@@ -288,6 +296,25 @@ test('既製の文字起こしのモデルを微調整する文字起こしを, 
   expect(whisper).toContain('  whisper:\n    unit: hf.AutoModelForSpeechSeq2Seq\n')
   expect(whisper).toContain(`model_name: ${MODEL}`)
   expect(whisper).toContain(`revision: ${revision}`)
+
+  // 画面が送った保存の要求を, 文を出すノードの名前だけを替えて送り直すと, 保存の前に止まり (409), 定義は
+  // 書き換わらない. 入力の前処理と正解の文の tokenizer は同じモデルなので, 止めた理由は文を出すノードの
+  // 1 件にまとまる (ML-CreateArchitecture は同じ食い違いを 2 度出さない)
+  const body = JSON.parse((await saved).postData() ?? '{}') as {
+    spec: { nodes: Record<string, { params: Record<string, unknown> }> }
+  }
+  const changed = structuredClone(body)
+  changed.spec.nodes.whisper.params.model_name = 'openai/whisper-base'
+  const renamed = await page.request.put('/api/model/project/model', {
+    data: { ...changed, overwrite: true },
+  })
+  expect(renamed.status()).toBe(409)
+  const stopped = (await renamed.json()) as {
+    detail: { kind: string; findings: { id: string }[] }
+  }
+  expect(stopped.detail.kind).toBe('pretrained')
+  expect(stopped.detail.findings.map((item) => item.id)).toEqual(['nodes.whisper.model_name'])
+  expect(readFileSync(`${projectDir}/models/model.yaml`, 'utf-8')).toBe(spec)
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
 
   expect(errors).toEqual([])
