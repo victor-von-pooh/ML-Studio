@@ -7,6 +7,8 @@ import {
   INSTANT_GUIDE,
   checkAbort,
   isVisible,
+  openDialog,
+  selectValue,
   sleep,
   typeText,
 } from './driver'
@@ -268,6 +270,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   const [state, dispatch] = useReducer(guideReducer, GUIDE_OFF)
   // アプリが光らせている要素 (手順をしている間と, 手順を終えて「次へ」を待つ間)
   const pointed = useRef<Element | null>(null)
+  // 手順の最後にアプリがしたことが, 押すか入れるかだったか (読む所を指して終えた手順と分けるため).
+  // true の手順を終えて「次へ」を待つ間は, 次の手順で押す所を光らせる (nextTarget)
+  const acted = useRef(false)
   // 案内を始めてから覚えておく値 (案内が作った問題). 始め直すと空に戻す
   const memo = useRef<GuideMemo>({ problem: null })
   // 使う人を待っている間に光らせる所の探し方 (待っていなければ null)
@@ -334,6 +339,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const timing = guideTiming()
     const lines = step.lines
     pointed.current = null
+    acted.current = false
     // 出している文の位置と, その文を出した時刻 (続けるときは, 手順が決めた初めの文から)
     const firstLine = Math.min(startLine.current, lines.length - 1)
     let shown = firstLine
@@ -466,6 +472,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const say = async (line: number, near?: Element | null) => {
       if (near) {
         pointed.current = near
+        acted.current = false
         trace('point', { near: true })
         nearFor = { line, element: near }
         await reveal(near)
@@ -484,6 +491,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       await settle()
       await operate(async () => {
         pointed.current = element
+        acted.current = false
         resting.current = null
         trace('point', { near: false })
         await reveal(element)
@@ -533,12 +541,17 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       point,
       type: async (element, text) => {
         await point(element)
-        if (element.value === text) return
+        if (element.value === text) {
+          // 既に入っている値は入れ直さないが, 入れ終えた所として扱う
+          acted.current = true
+          return
+        }
         await operate(async () => {
           trace('type', { chars: Array.from(text).length })
           await typeText(element, text, signal, timing.char)
           trace('typed')
         })
+        acted.current = true
         await sleep(timing.afterType, signal)
       },
       press: async (element) => {
@@ -552,9 +565,19 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           })
           element.click()
         })
+        acted.current = true
         // 押した後も, 画面が替わった後と同じく, 次の文とカーソルの動きまで間を置く
         changedAt = Date.now()
         await sleep(timing.afterPress, signal)
+      },
+      choose: async (element, value) => {
+        await point(element)
+        if (signal.aborted) throw new GuideAborted()
+        await operate(async () => {
+          trace('choose', { value })
+          selectValue(element, value)
+        })
+        acted.current = true
       },
       waitUser: async (target, text, done) => {
         if (done()) return
@@ -620,7 +643,12 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       .then(() => (lines.length > 1 ? settle(shownUntil) : undefined))
       .then(() => {
         if (signal.aborted) return
-        trace('ready', { index: state.index, line: shown, last: shown === last })
+        trace('ready', {
+          index: state.index,
+          line: shown,
+          last: shown === last,
+          acted: acted.current,
+        })
         dispatch({ type: 'finished', total })
       })
       .catch((error: unknown) => {
@@ -647,22 +675,43 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     if (!state.active) pointed.current = null
   }, [state.active])
   /**
-   * 今光らせる要素. 使う人を待っている間は待つ所, 他はアプリが最後に指した所 (まだ指していないか, 画面から
-   * 消えたときは手順の光らせる所)
+   * 「次へ」を待つ間に光らせる, 次の手順で最初に押す所 (次の手順の firstTarget, 無ければ target). 押すか入れるかで終えた手順の後だけ
+   * 使う (読む所を指して終えた手順では, 読む所を光らせたままにするため). 次の手順で押す所がまだ画面に無いか
+   * 見えないとき, 開いているダイアログの外にあるときは null (前の置き方のままにする)
+   */
+  const nextTarget = useCallback((): Element | null => {
+    if (state.phase !== 'ready' || !acted.current || steps === null) return null
+    const coming = steps[state.index + 1]
+    const element = (coming?.firstTarget ?? coming?.target)?.(document) ?? null
+    if (element === null || goneReason(element) !== null) return null
+    const dialog = openDialog()
+    return dialog === null || dialog.contains(element) ? element : null
+  }, [steps, state.index, state.phase])
+  /**
+   * 今光らせる要素. 使う人を待っている間は待つ所. 押すか入れるかで手順を終えて「次へ」を待つ間は, 次の手順で
+   * 押す所 (nextTarget. 吹き出しもその近くへ移る). 他はアプリが最後に指した所. まだ指していなければ手順で最初に
+   * 押す所 (firstTarget, 無ければ target), 指した所が画面から消えたときは手順の光らせる所 (target)
    */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
     if (state.phase === 'running' && asked.current !== null) return asked.current(document)
+    const ahead = nextTarget()
+    if (ahead !== null) return ahead
     const last = pointed.current
-    if (last !== null && last.isConnected) return last
-    return step.target(document)
-  }, [step, state.phase])
+    if (last !== null) return last.isConnected ? last : step.target(document)
+    // まだ何も指していなければ, 手順で最初に押す所 (「次へ」を待つ間に光らせていた所)
+    return (step.firstTarget ?? step.target)(document)
+  }, [step, state.phase, nextTarget])
   const start = useCallback(() => {
     memo.current = { problem: null }
     startLine.current = 0
     dispatch({ type: 'start', total })
   }, [total])
   const next = useCallback(() => {
+    // 次の手順が流れ始めたときに, 前の手順で指した所へ枠と吹き出しが一度戻らないよう, 先に外す
+    // (次の手順では, 指すまで手順で最初に押す所 (firstTarget, 無ければ target), つまり待つ間に光らせていた所を
+    // 光らせる)
+    pointed.current = null
     startLine.current = 0
     dispatch({ type: 'next', total })
   }, [total])

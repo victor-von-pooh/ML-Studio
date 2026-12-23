@@ -205,8 +205,8 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: uv sync --locked --python 3.13
         working-directory: backend
-      # 既製の音声モデルを微調整する通し (journey-audio.spec.ts と journey-speech.spec.ts) に transformers が
-      # 要る. 使う人と同じ入れ方で足す (docs/DESIGN.md の 8 の節)
+      # 既製のモデルを微調整する通し (journey-audio, journey-speech, journey-translate, journey-caption の spec) に
+      # transformers が要る. 使う人と同じ入れ方で足す (docs/DESIGN.md の 8 の節)
       - run: make extras EXTRAS="huggingface"
       - run: pnpm install --frozen-lockfile
         working-directory: frontend

@@ -20,15 +20,17 @@ mkdir -p "$HOME_DIR"
 
 # テスト用の問題の設定に入れる手元のデータ (表の通しは churn.csv, 画像の分類の通しは shapes,
 # 効果の見積もりの通しは coupons の下の coupons.csv と coupons_trial.csv, 音声の分類の通しは tones,
-# 文字起こしの通しは speech を使う)
+# 文字起こしの通しは speech, 翻訳の通しは sentences, 画像の説明文の通しは captions を使う)
 uv run python tests/sample_data.py "$HOME_DIR/data"
 
-# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) を, ホームの下の Hugging Face の
-# キャッシュに置き, ネットワークに出ずに名前で読む (transformers が無ければ置かない. 手元の HF_HOME とキャッシュは使わない)
+# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, 翻訳と画像の説明文の通しで
+# 使う小さなモデルを, ホームの下の Hugging Face のキャッシュに置き, ネットワークに出ずに名前で読む
+# (transformers が無ければ置かない. 手元の HF_HOME とキャッシュは使わない)
 HF_HOME="$HOME_DIR/.cache/huggingface"
 HF_HUB_OFFLINE=1
 export HF_HOME HF_HUB_OFFLINE
 uv run python tests/sample_audio_model.py "$HF_HOME/hub"
+uv run python tests/sample_seq2seq_models.py "$HF_HOME/hub"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う

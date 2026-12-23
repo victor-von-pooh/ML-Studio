@@ -46,6 +46,7 @@ describe('画面を操作しない章の台本', () => {
       point: async () => void touched.push('point'),
       type: async () => void touched.push('type'),
       press: async () => void touched.push('press'),
+      choose: async () => void touched.push('choose'),
       waitUser: async () => void touched.push('wait'),
     }
     for (const guide of READING) for (const step of guide) await step.run(ctx)

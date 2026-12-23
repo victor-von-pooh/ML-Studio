@@ -207,8 +207,24 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
     if (index === total - 1) break
     await waitReady(bubble, index, total)
     await expectPanelMark(page, CHAPTER3_GUIDE[index]!.panelStep)
-    // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない)
-    if (index === 0) made = problemId(page)
+    // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない).
+    // 「作る」を押して終えたので, 「次へ」を待つ間は次の手順で入れる 1 の節の最初の問いを光らせ, 吹き出しも
+    // その近くに出す
+    if (index === 0) {
+      made = problemId(page)
+      await expectAhead(page, bubble)
+    }
+    // ファイルを選ぶ区切りと読み方を決める区切りは同じ手順にあるので, 「次へ」を待つ間は読み方を決めるダイアログが
+    // 閉じていて, 最後に押す「この読み方で読む」は光らない. 1 段目のデータを入れた後は, 次の手順で最初に押す
+    // 「調整する」(欄が開いていれば, 最初に入れる「足す段の名前」) を光らせる
+    if (picks(index)) {
+      await expect(page.getByRole('dialog', { name: /^読み方を決める/ })).toHaveCount(0)
+      if (CHAPTER3_GUIDE[index + 1]!.lines.includes('「段を足す」を押します。')) {
+        const name = page.getByRole('textbox', { name: '足す段の名前' })
+        const fold = page.getByRole('button', { name: /^調整する/ }).first()
+        await spotlightAround(page, (await name.count()) > 0 ? name : fold)
+      }
+    }
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 
@@ -383,6 +399,24 @@ async function openChapter(page: Page, position: string): Promise<Locator> {
     if (now === want) return panel
     await panel.getByRole('button', { name: now < want ? '次の章' : '前の章' }).click()
   }
+}
+
+/**
+ * 押して終えた手順の後に「次へ」を待つ間, 次の手順で最初に入れる問い (画面の「次に答える問い」) を光らせ,
+ * 吹き出しがその欄を覆わずに近くにあるか
+ */
+async function expectAhead(page: Page, bubble: Locator): Promise<void> {
+  const mark = page.locator('p[id^="n-"]', { hasText: /^\s*次に答える問い\s*$/ }).first()
+  const id = (await mark.getAttribute('id'))!.slice(2)
+  const field = page.locator(`[id="q-${id}"]`)
+  await spotlightAround(page, field)
+  const place = (await bubble.boundingBox())!
+  const box = (await field.boundingBox())!
+  expect(overlaps(place, box), `吹き出し ${JSON.stringify(place)} が次に入れる欄を覆う`).toBe(false)
+  // 近く: 吹き出しの上の端が, 欄の上の端から 200px の内にある
+  expect(Math.abs(place.y - box.y), `吹き出し ${JSON.stringify(place)} が欄から遠い`).toBeLessThan(
+    200,
+  )
 }
 
 /** 光らせる枠が locator の要素を囲んでいるか */
