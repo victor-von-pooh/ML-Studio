@@ -31,7 +31,7 @@ import { expectMarks } from './stage-marks.ts'
 // - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
 //   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
 // - 推論の段階で全ての件に文が出る. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの判定と
-//   同じ色と見出しで出し, そう断る (R36 の「学習・評価と結論の画面に同じ判定が出る」)
+//   同じ色で出し, 結論のカードの文に学習の判定の見出しを入れて, そう断る (R36 の「学習・評価と結論の画面に同じ判定が出る」)
 // 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の tokenizer を持つ.
 // ネットワークに出ない). 音声は e2e/serve.sh が作る speech (低い音に low, 高い音に high の文を付けた
 // 8 kHz の音声と, 正解の文の表 metadata.csv. 学習に入れるデータと推論で選ぶデータを兼ねる)
@@ -438,11 +438,13 @@ test('既製の文字起こしのモデルを微調整する文字起こしを 5
   await openResultDetails(page)
   await expect(page.getByText(/^24 件のうち 24 件を推論。$/)).toBeVisible({ timeout: 20_000 })
   // 文の出力は渡したデータの正解と比べられないので, 結論は推論パッケージの元の学習の判定で出す. 結論の
-  // 判定は灰でなく, 学習・評価の判定のカードと同じ色と見出しになり, 理由に学習のときの評価の文と断りが並ぶ
+  // 判定は灰でなく, 学習・評価の判定のカードと同じ色になり, カードの文に学習の判定の見出しが入り, 理由に学習のときの評価の文と断りが並ぶ
   const level = verdictLevel(trainingTitle)
-  await expect(page.getByText(`この結果: ${level}`, { exact: true }).first()).toBeVisible()
+  // 色と学習の見出しの文は結論のカードの中で見る (「詳しく見る」の元の学習の欄にも学習の見出しが出るため)
+  const conclusion = page.getByRole('region', { name: '結論', exact: true })
+  await expect(conclusion.getByText(`この結果: ${level}`, { exact: true })).toBeVisible()
+  await expect(conclusion).toContainText(`学習の評価で${trainingTitle}。`)
   await expect(page.getByText(`学習の評価: ${level}`, { exact: true }).first()).toBeVisible()
-  await expect(page.getByText(trainingTitle, { exact: true }).first()).toBeVisible()
   await expect(
     page
       .getByText(
