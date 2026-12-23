@@ -720,6 +720,19 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('1 段目を書き出す手順で最初に押すのは, 9 の節からなら節の一覧の 5 の節, 5 の節が開いていれば 1 段目の行の「書き出す」', () => {
+    const step = CHAPTER3_GUIDE.find((item) => guideText(item).startsWith('5 の節を開きます。'))!
+    const nav =
+      '<nav aria-label="問いの節"><button>5 機械学習の役割</button><button>9 成功の基準</button></nav>'
+    // 6〜9 の節に答える手順の後は, 9 の節で最後に押した所でなく, 5 の節を開くボタンを光らせる
+    document.body.innerHTML = `${nav}<h2>9. 成功の基準</h2><button>修正</button>`
+    expect(step.firstTarget?.(document)?.textContent).toBe('5 機械学習の役割')
+    document.body.innerHTML = `${nav}<h2>5. 機械学習の役割</h2>
+      <section aria-label="段"><ul><li>1 段目 <button>書き出す</button></li></ul></section>`
+    expect(step.firstTarget?.(document)?.textContent).toBe('書き出す')
+    document.body.innerHTML = ''
+  })
+
   it('「調整する」の欄が開いていれば, 段を足す手順で最初に入れるのは「足す段の名前」', () => {
     const add = CHAPTER3_GUIDE.find((step) => guideText(step).includes('「段を足す」を押します。'))!
     document.body.innerHTML = '<button aria-expanded="false">調整する</button>'

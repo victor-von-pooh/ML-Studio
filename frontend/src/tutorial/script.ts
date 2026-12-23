@@ -332,16 +332,24 @@ function questionTitle(doc: Document, id: string): string {
   return title || id
 }
 
-/** 問いの節 section を開く */
-async function openSection(ctx: GuideContext, section: number): Promise<void> {
-  const { doc, signal } = ctx
+/**
+ * 問いの節 section を開くときに押すボタン (開いていれば null). 前の節を終えたところなら節の終わりの「先へ進む」,
+ * それ以外は節の一覧の節
+ */
+function sectionEntry(doc: Document, section: number): HTMLElement | null {
   const now = currentSection(doc)
-  if (now === section) return
-  // 前の節を終えたところなら節の終わりの「先へ進む」を, それ以外は節の一覧の節を押す
+  if (now === section) return null
   const forward = now === section - 1 ? findByRole(doc, 'button', '先へ進む') : null
   const nav = doc.querySelector('nav[aria-label="問いの節"]')
   const listed = nav ? findByRole(nav, 'button', new RegExp(`^${section}(?!\\d)`)) : null
-  const button = forward ?? listed
+  return forward ?? listed
+}
+
+/** 問いの節 section を開く */
+async function openSection(ctx: GuideContext, section: number): Promise<void> {
+  const { doc, signal } = ctx
+  if (currentSection(doc) === section) return
+  const button = sectionEntry(doc, section)
   if (button === null)
     throw new GuideMismatch(`${section} の節へ進むボタンが画面に出ませんでした。`)
   await ctx.press(button)
@@ -1439,6 +1447,8 @@ const FIRST_EXPORT: readonly GuidePart[] = [
       '1 段目の行の「書き出す」を押します。',
     ],
     target: (doc) => exportButton(doc, '1 段目'),
+    // 9 の節を終えた所から始まるので, 最初に押すのは 5 の節を開くボタン (target の行は 5 の節を開くまで出ない)
+    firstTarget: (doc) => exportButton(doc, '1 段目') ?? sectionEntry(doc, 5),
     run: onlyOwnProblem((ctx) => openExport(ctx, '1 段目', { region: 1, press: 2 })),
   },
   {

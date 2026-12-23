@@ -214,6 +214,12 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
       made = problemId(page)
       await expectAhead(page, bubble)
     }
+    // 9 の節に答えて終えた後は, 9 の節で最後に押した所でなく, 次の手順で最初に押す節の一覧の 5 の節を光らせる
+    if (CHAPTER3_GUIDE[index + 1]!.lines[0] === '5 の節を開きます。')
+      await spotlightAround(
+        page,
+        page.getByRole('navigation', { name: '問いの節' }).getByRole('button', { name: /^5\b/ }),
+      )
     // ファイルを選ぶ区切りと読み方を決める区切りは同じ手順にあるので, 「次へ」を待つ間は読み方を決めるダイアログが
     // 閉じていて, 最後に押す「この読み方で読む」は光らない. 1 段目のデータを入れた後は, 次の手順で最初に押す
     // 「調整する」(欄が開いていれば, 最初に入れる「足す段の名前」) を光らせる
