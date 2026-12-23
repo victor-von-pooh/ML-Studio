@@ -176,6 +176,28 @@ describe('画面の案内の台本', () => {
     calls.length = 0
     await joinParts([part(['a。'], true), part(['b。', 'c。'], false)], 0).run(ctx)
     expect(calls).toEqual(['cue 0', 'press', 'say 0', 'say 0', 'jump 2'])
+    // 区切りが操作を始める前に飛ぶよう頼んだときは, 区切りの最初の文を出してから飛ぶ
+    calls.length = 0
+    const skip: GuidePart = {
+      lines: ['b。', 'c。', 'd。'],
+      target: () => null,
+      run: async (inner) => {
+        inner.jump(2)
+        await inner.say(2)
+      },
+    }
+    await joinParts([part(['a。'], true), skip], 0).run(ctx)
+    expect(calls).toEqual([
+      'cue 0',
+      'press',
+      'say 0',
+      'say 0',
+      'jump 1',
+      'say 1',
+      'jump 3',
+      'say 3',
+      'say 3',
+    ])
   })
 
   it('区切りをつないだ手順が止まったら, 続けるときは止まった区切りから流し, 前の区切りの文も出さない', async () => {

@@ -176,8 +176,9 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
         const end = start + part.lines.length - 1
         // この区切りで, 文を出すか画面を操作し始めたか
         let touched = false
-        // 始める前に流すよう頼まれた文 (区切りの中の番号)
+        // 始める前に流すよう頼まれた文と, 飛ぶよう頼まれた文 (区切りの中の番号)
         let cued = -1
+        let jumped = -1
         const local = (line: number) => start + Math.min(line, part.lines.length - 1)
         const begin = async () => {
           if (touched) return
@@ -189,6 +190,8 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
             await ctx.say(start, part.target(ctx.doc))
           }
           if (cued >= 0) ctx.cue(local(cued))
+          // 区切りの最初の文を出す前に飛ぶと, 最初の文が出ないため, 飛ぶのは最初の文の後にする
+          if (jumped >= 0) ctx.jump(local(jumped))
         }
         const inner: GuideContext = {
           ...ctx,
@@ -200,7 +203,10 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
             if (touched) ctx.cue(local(line))
             else cued = Math.max(cued, line)
           },
-          jump: (line) => ctx.jump(local(line)),
+          jump: (line) => {
+            if (touched) ctx.jump(local(line))
+            else jumped = Math.max(jumped, line)
+          },
           point: async (element) => {
             await begin()
             await ctx.point(element)
@@ -553,11 +559,38 @@ export async function answerSection(
 }
 
 /**
- * 「調整する」の欄の問い id に, 付録の答えが確定して入っているか (欄を開いていなければ分からないので false)
+ * 「調整する」の欄の問い ids のうち, 付録の答えがまだ入っていない問い. 欄が開いていれば, 欄に確定した値で見る.
+ * 欄が閉じていれば, 問題の API が返す保存した答えで見る (閉じた欄を開かずに, 済んだかを知るため). API を
+ * 読めなければ, 入っていないとみなす
  */
-function adjustedDone(doc: Document, id: string): boolean {
-  const field = questionField(id, doc)
-  return isTextField(field) && field.readOnly && field.value === String(umbrellaAnswer(id) ?? '')
+async function adjustedLeft(ctx: GuideContext, ids: readonly string[]): Promise<string[]> {
+  let saved: Map<string, unknown> | null = null
+  const left: string[] = []
+  for (const id of ids) {
+    const answer = String(umbrellaAnswer(id) ?? '')
+    const field = questionField(id, ctx.doc)
+    if (field !== null) {
+      if (!(isTextField(field) && field.readOnly && field.value === answer)) left.push(id)
+      continue
+    }
+    saved ??= await savedAnswers(ctx.memo.problem ?? '', ctx.signal)
+    const value = saved.get(id)
+    if (value === undefined || value === null || String(value) !== answer) left.push(id)
+  }
+  return left
+}
+
+/** 問題 problem の保存した答え (問いの識別子から答え). 問題の API を読めなければ空 */
+async function savedAnswers(problem: string, signal: AbortSignal): Promise<Map<string, unknown>> {
+  try {
+    const response = await fetch(`/api/problem/problems/${encodeURIComponent(problem)}`, { signal })
+    if (!response.ok) return new Map()
+    const body = (await response.json()) as { questions?: { id?: string; value?: unknown }[] }
+    return new Map((body.questions ?? []).map((question) => [question.id ?? '', question.value]))
+  } catch {
+    checkAbort(signal)
+    return new Map()
+  }
 }
 
 /** 「調整する」の欄の問い id に付録の答えを入れる (欄が閉じていれば開く) */
@@ -1016,9 +1049,10 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
       await answerSection(ctx, 2)
-      // 単位が入っていれば, 入れる文を出さない (区切りの途中から続けたときに, 起きていない操作を語らないため)
-      if (!adjustedDone(ctx.doc, 'issue.kpi.unit'))
-        await ctx.say(2, findByRole(ctx.doc, 'button', /^調整する/))
+      // 単位が入っていれば, 入れる文を出さず, 欄も開かない (区切りの途中から続けたときに, 起きていない操作を
+      // 語らないため)
+      if ((await adjustedLeft(ctx, ['issue.kpi.unit'])).length === 0) return
+      await ctx.say(2, findByRole(ctx.doc, 'button', /^調整する/))
       await answerAdjusted(ctx, 'issue.kpi.unit')
     }),
   },
@@ -1044,7 +1078,7 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
       '選択肢の問いは、そのまま選び直します。',
       '文と数の問いは「修正」で書き直し、「確定」を押します。',
       '答えたばかりの問いは、次に答えるまで開いています。',
-      '全て答えた節は、畳まずに全部出ます。',
+      '全て答えた節を開くと、畳まずに全部出ます。',
     ],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
@@ -1277,11 +1311,17 @@ const LATER_SECTIONS: readonly GuidePart[] = [
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(4)
       await answerSection(ctx, 7)
-      // 入っている欄の文は出さない (区切りの途中から続けたときに, 起きていない操作を語らないため)
-      const left = LATER_ADJUSTED.filter(([id]) => !adjustedDone(ctx.doc, id))
-      if (left.length > 0) await ctx.say(5, findByRole(ctx.doc, 'button', /^調整する/))
-      for (const [id] of left) {
-        if (id === 'action.basis') await ctx.say(6, questionField(id, ctx.doc))
+      // 入っている欄の文は出さない (区切りの途中から続けたときに, 起きていない操作を語らないため). 根拠だけが
+      // 残っていれば, 言い表し方の文を飛ばす
+      const left = await adjustedLeft(
+        ctx,
+        LATER_ADJUSTED.map(([id]) => id),
+      )
+      const fold = () => findByRole(ctx.doc, 'button', /^調整する/)
+      if (left.some((id) => id.startsWith('action.terms.'))) await ctx.say(5, fold())
+      else if (left.length > 0) ctx.jump(6)
+      for (const id of left) {
+        if (id === 'action.basis') await ctx.say(6, questionField(id, ctx.doc) ?? fold())
         await answerAdjusted(ctx, id)
       }
     }),
