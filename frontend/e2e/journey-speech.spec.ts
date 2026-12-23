@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
@@ -6,21 +7,34 @@ import {
   exportAndGo,
   expectRecipeOpened,
   modelDecide,
+  openLaunchDetails,
+  openResultDetails,
   openStudio,
+  placeTrainingPython,
+  proceedToStage,
+  reachBundle,
+  RED_VERDICT_NAME,
   SAMPLE_DATA,
+  showConclusion,
   STAGE_SHOWN,
+  UNKNOWN_VERDICT,
+  verdictCard,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 既製の文字起こしのモデルを微調整する文字起こし (ML-Studio の docs/DESIGN.md の R36 の 2 つ目の組) を,
-// 問題の設定, データの分析, モデルの作成・選定の 3 つの段階で画面から通す. journey-audio.spec.ts と同じ
-// 決まりで, 段階の間で値やファイルを手で写さない. 確かめるのは, データの分析の段階で選んだ既製のモデルの
-// 名前とリビジョンが, レシピの正解の文の手順と定義の文を出すノードに同じに残ることと, 正解の文が tokenizer
-// で番号になって書き出されることと, モデルの作成・選定の段階で勧める同梱の例が開いて保存できること.
-// 学習・評価と推論はまだ画面の通しで確かめていないので, 定義を保存したところで止める.
+// 5 つの段階で画面から通す. journey-audio.spec.ts と同じ決まりで, 段階の間で値やファイルを手で写さない.
+// 確かめるのは次のこと.
+// - データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピの特徴の抽出と正解の文の手順, 定義の
+//   文を出すノード, 推論パッケージの定義とレシピの写しに同じに残る. 定義の名前だけを替えると保存の前に止まる
+// - 正解の文が tokenizer で番号になって書き出される
+// - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
+//   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
+// - 推論の段階で全ての件に文が出る. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの判定と
+//   同じ色と見出しで出し, そう断る (R36 の「学習・評価と結論の画面に同じ判定が出る」)
 // 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の tokenizer を持つ.
 // ネットワークに出ない). 音声は e2e/serve.sh が作る speech (低い音に low, 高い音に high の文を付けた
-// 8 kHz の音声と, 正解の文の表 metadata.csv)
+// 8 kHz の音声と, 正解の文の表 metadata.csv. 学習に入れるデータと推論で選ぶデータを兼ねる)
 
 /** e2e/serve.sh が置く小さな Whisper の名前 (backend/tests/sample_audio_model.py の MODEL_NAME) */
 const MODEL = 'ml-studio-e2e/tiny-whisper'
@@ -35,6 +49,27 @@ const HOME = `${process.cwd()}/e2e/.work/home`
 function modelPlaced(): boolean {
   const repo = `${HOME}/.cache/huggingface/hub/models--${MODEL.replace('/', '--')}`
   return existsSync(repo)
+}
+
+/**
+ * 判定のカードの見出しから, 結論の画面のバッジの語 (ML-Quest の verdict.py の LEVEL_BADGES) を返す.
+ * 見出しは終わり方で色が決まる (problems.ts の VERDICT_TITLE)
+ */
+function verdictLevel(title: string): string {
+  if (/を上回りました$/.test(title)) return '良い'
+  if (/と差があるとは言えません$/.test(title)) return '注意'
+  if (RED_VERDICT_NAME.test(title)) return '失敗'
+  throw new Error(`判定の見出しの色が分かりません: ${title}`)
+}
+
+/** ディレクトリの下から, 名前の合うファイルを全て返す (学習の実験の推論パッケージを探すため) */
+function findFiles(root: string, name: string): string[] {
+  if (!existsSync(root)) return []
+  return readdirSync(root).flatMap((entry) => {
+    const full = path.join(root, entry)
+    if (statSync(full).isDirectory()) return findFiles(full, name)
+    return entry === name ? [full] : []
+  })
 }
 
 /**
@@ -146,16 +181,14 @@ async function openSpeechProblem(page: Page): Promise<string> {
   return id
 }
 
-test('既製の文字起こしのモデルを微調整する文字起こしを, モデルの作成・選定の段階まで通す', async ({
-  page,
-}) => {
+test('既製の文字起こしのモデルを微調整する文字起こしを 5 つの段階で通す', async ({ page }) => {
   // 小さな Whisper は transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(
     !process.env.CI && !modelPlaced(),
     'transformers が無いので飛ばします (make extras EXTRAS="huggingface" で入れてから流す)',
   )
-  test.setTimeout(300_000)
+  test.setTimeout(600_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('dialog', (dialog) => {
@@ -316,6 +349,114 @@ test('既製の文字起こしのモデルを微調整する文字起こしを, 
   expect(stopped.detail.findings.map((item) => item.id)).toEqual(['nodes.whisper.model_name'])
   expect(readFileSync(`${projectDir}/models/model.yaml`, 'utf-8')).toBe(spec)
   await expectMarks(page, ['done', 'done', 'done', 'none', 'waiting'], '学習・評価')
+  placeTrainingPython(projectDir)
+  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`), { timeout: 30_000 })
+
+  // 4. 学習・評価: 全体の微調整を 2 エポック学習する
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  await openLaunchDetails(page)
+  const epochs = page.getByLabel('エポック数')
+  await epochs.fill('2')
+  await epochs.press('Enter')
+  await page.getByRole('button', { name: '学習を開始' }).click()
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  const main = page.getByRole('main')
+  const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
+  await expect(settled).toBeVisible({ timeout: 300_000 })
+  expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'none'], '推論')
+  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//, { timeout: 30_000 })
+  // 判定のカードが出て, 灰でない. 指標が CER なので, 件ごとの比べは誤った文字の数で言う
+  const verdict = verdictCard(page)
+  await expect(verdict).toBeVisible(STAGE_SHOWN)
+  await expect(verdict.getByRole('heading', { name: UNKNOWN_VERDICT })).toHaveCount(0)
+  const trainingTitle = await verdict.getByRole('heading').first().innerText()
+  await expect(verdict).toContainText('誤った文字の数')
+  // カードが比べた相手として微調整の前のモデルを挙げるのは, そのモデルと誤った文字の数が違う件が 1 件でも
+  // あったときだけ (全ての件で同じなら判定できた相手にならない). どちらになるかは学習の結果しだいなので,
+  // 学習のスクリプトが書いた判定の表 (trivial_test.json) の, 指標の無い微調整の前のモデルの行と照らす
+  const tables = findFiles(`${projectDir}/outputs`, 'trivial_test.json')
+  expect(tables, '学習の実験に判定の表がありません').toHaveLength(1)
+  const { rows: rivalRows } = JSON.parse(readFileSync(tables[0], 'utf-8')) as {
+    rows: {
+      trivial_kind: string
+      metric: string | null
+      better_rows: number | null
+      worse_rows: number | null
+    }[]
+  }
+  const before = rivalRows.find((row) => row.trivial_kind === 'before' && row.metric === null)
+  expect(before, '判定の表に微調整の前のモデルの行がありません').toBeTruthy()
+  const beforeDiffers = (before!.better_rows ?? 0) + (before!.worse_rows ?? 0) > 0
+  const comparedBefore = verdict.getByText(/この判定は、.*微調整の前のモデル.*とだけ比べています。/)
+  await expect(comparedBefore).toHaveCount(beforeDiffers ? 1 : 0)
+  // 比べる相手の表 (評価のタブの trivial_test) には, 差の有無によらず, 微調整の前の既製のモデルの行が
+  // CER の行と並んで出る
+  const details = page.getByRole('region', { name: '詳しく見る', exact: true })
+  await details.getByRole('button', { name: '詳しく見る', exact: true }).click()
+  await page.getByRole('tab', { name: /^評価/ }).click()
+  const rivals = page.getByRole('row').filter({
+    hasText: `微調整の前の既製のモデル (whisper: ${MODEL})`,
+  })
+  await expect(rivals.filter({ hasText: 'CER' })).toHaveCount(1)
+  await proceedToStage(page, '推論')
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
+
+  // 5. 推論: 学習の実験に作った推論パッケージ (inference) の定義とレシピの写しに, データセットのレシピと
+  // 定義と同じ名前とリビジョンが残る. 音声のフォルダを推論すると全ての件で文が出る (中身は乱数に近い小さな
+  // モデルで決まるので確かめない)
+  await reachBundle(page, NAME)
+  const bundles = findFiles(`${projectDir}/outputs`, 'inference.yaml').map((file) =>
+    path.dirname(file),
+  )
+  expect(bundles, '学習の実験に推論パッケージがありません').toHaveLength(1)
+  const bundledSpec = readFileSync(path.join(bundles[0], 'model_spec.yaml'), 'utf-8')
+  expect(bundledSpec).toContain(`model_name: ${MODEL}`)
+  expect(bundledSpec).toContain(`revision: ${revision}`)
+  const bundledRecipe = readFileSync(path.join(bundles[0], 'dataset', 'recipe.yaml'), 'utf-8')
+  for (const key of ['item_steps', 'target_steps']) {
+    const steps = topBlock(bundledRecipe, key)
+    expect(steps).toContain(`    model: ${MODEL}`)
+    expect(steps).toContain(`    revision: ${revision}`)
+  }
+  const source = page.getByLabel(/^推論するデータ/)
+  await source.locator('xpath=..').getByRole('button', { name: '選ぶ', exact: true }).click()
+  const chooser = page.getByRole('dialog', { name: /^推論するデータ/ })
+  await chooser.getByLabel('パス', { exact: true }).fill(SAMPLE_DATA)
+  await chooser.getByRole('button', { name: '移動' }).click()
+  await chooser
+    .getByRole('list', { name: 'フォルダの中身' })
+    .getByRole('button', { name: 'speech', exact: true })
+    .click()
+  await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
+  await expect(source).toHaveValue(`${SAMPLE_DATA}/speech`)
+  await page.getByRole('button', { name: '推論する', exact: true }).click()
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 120_000 })
+  await showConclusion(page)
+  await openResultDetails(page)
+  await expect(page.getByText(/^24 件のうち 24 件を推論。$/)).toBeVisible({ timeout: 20_000 })
+  // 文の出力は渡したデータの正解と比べられないので, 結論は推論パッケージの元の学習の判定で出す. 結論の
+  // 判定は灰でなく, 学習・評価の判定のカードと同じ色と見出しになり, 理由に学習のときの評価の文と断りが並ぶ
+  const level = verdictLevel(trainingTitle)
+  await expect(page.getByText(`この結果: ${level}`, { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(`学習の評価: ${level}`, { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(trainingTitle, { exact: true }).first()).toBeVisible()
+  await expect(
+    page
+      .getByText(
+        'この出力は渡したデータの正解と比べられないので、学習のときの評価で判定しています。',
+        {
+          exact: true,
+        },
+      )
+      .first(),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/^学習のときの評価 \(学習に使っていない件\): /).first(),
+  ).toContainText('誤った文字の数')
+  await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
   expect(errors).toEqual([])
 })
