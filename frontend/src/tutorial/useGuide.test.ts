@@ -573,6 +573,40 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.stop())
   })
 
+  it('カーソルが動いている間に指す要素が見えなくなったら, 左上の角へ動かさずに隠す', async () => {
+    vi.useFakeTimers()
+    const button = boxed(document.createElement('button'))
+    document.body.append(button)
+    const steps = [
+      recorder(['指します。'], async (ctx) => {
+        await ctx.point(button)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // カーソルが要素へ動き始めるまで進める (動く時間は 1 秒以上)
+    for (let i = 0; i < 100 && cursorElement()?.style.top !== '110px'; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+    }
+    expect(cursorElement()?.style.top).toBe('110px')
+    expect(cursorElement()?.style.opacity).not.toBe('0')
+    // 動いている間に, 閉じたダイアログの中のように大きさが全て 0 になる
+    button.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }) as DOMRect
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(result.current.phase).toBe('done')
+    expect(cursorElement()?.style.opacity).toBe('0')
+    expect(cursorElement()?.style.top).toBe('110px')
+    expect(cursorElement()?.style.left).toBe('70px')
+    act(() => result.current.stop())
+  })
+
   it('当てた要素の大きさと見え方から, カーソルを置いておけるかを決める', () => {
     const button = document.createElement('button')
     expect(goneReason(button)).toBe('removed')
@@ -585,7 +619,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(goneReason(button)).toBe('hidden')
   })
 
-  it('動きを減らす設定では, 当てた要素が大きく動いても, 動かさずにすぐ合わせる', async () => {
+  it('動きを減らす設定では, 当てた要素が大きく動いても, 時間をかけずにすぐ合わせる', async () => {
     vi.useFakeTimers()
     const original = window.matchMedia
     window.matchMedia = ((query: string) => ({
