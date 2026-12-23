@@ -28,6 +28,9 @@ GIT_SOURCE = "git の依存"
 PINNED = "pyproject の固定"
 INDIRECT = "間接の依存"
 
+# 間接の依存を固定しているライブラリの名前が lock から分からないときの言い方
+HOLDER = "間にあるライブラリ"
+
 # pyproject の依存の並びの「名前[extra] @ git+URL@<コミット>」の 1 つ (後ろ
 # の環境の条件や #subdirectory は見ない. URL は最後の @ の前まで)
 PINNED_LINE = re.compile(
@@ -746,7 +749,7 @@ def indirect_targets(
             held = ", ".join(sorted(
                 str(other.get("name")) for other in packages
                 if package in needed_names(other)
-            )) or "間にあるライブラリ"
+            )) or HOLDER
         url = locked.split("#")[0].split("?")[0]
         targets.append(Target(
             name=repo_name(url), kind=INDIRECT, key=package, url=url,
@@ -817,7 +820,9 @@ def version_lines(targets: list[Target]) -> list[str]:
         f"{target.name} ({target.kind}): {target.old[:7]} → "
         f"{target.new[:7]}" + (
             " (同じ)" if target.same()
-            else f" (上げない: {target.held}が {target.old[:7]} に固定して"
+            else f" (上げない: {target.held}"
+            + ("" if target.held == HOLDER else " ")
+            + f"が {target.old[:7]} に固定して"
             f"います. 先にそのライブラリへ {target.name} を取り込むと"
             "上がります)" if target.held else ""
         )

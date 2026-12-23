@@ -459,7 +459,7 @@ data = [{ name = "ml-modelcontrol" }]
         self.assertEqual(code, 0, out)
         self.assertIn(
             "ML-ModelControl (間接の依存): aaaaaaa → bbbbbbb (上げない: "
-            "ml-questが aaaaaaa に固定しています. 先にそのライブラリへ "
+            "ml-quest が aaaaaaa に固定しています. 先にそのライブラリへ "
             "ML-ModelControl を取り込むと上がります)", out
         )
         lock_call = next(args for args in shell.calls
@@ -530,9 +530,12 @@ data = [{ name = "ml-modelcontrol" }]
         branch = {"project": {"dependencies": [
             f"ml-eda @ git+{EDA_URL}@deadbeef-fix"
         ]}}
-        self.assertEqual(bump.pinned_targets(
-            FakeShell(remote_rules(NEW)), self.base, branch, []
-        ), [])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(bump.pinned_targets(
+                FakeShell(remote_rules(NEW)), self.base, branch, []
+            ), [])
+        self.assertIn("警告: 読めない git の固定を飛ばします", out.getvalue())
         # 同じ固定を 2 か所に書くのは 1 つにまとめる
         same = {"project": {"optional-dependencies": {
             "a": [f"ml-eda[image] @ git+{EDA_URL}@{OLD[:7]}"],
