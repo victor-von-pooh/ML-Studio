@@ -102,8 +102,17 @@ export interface GuideStep {
   lines: readonly string[]
   /** チュートリアルの欄の手順の並びで, この手順に当たる行の位置 (0 から. 当たる行が無ければ null) */
   panelStep: number | null
-  /** この手順で光らせる所 (アプリがまだ何も指していないときと, 指した所が画面から消えたときに使う. 無ければ null) */
+  /**
+   * この手順で光らせる所 (アプリがまだ何も指していないときと, 指した所が画面から消えたときに使う. 無ければ null).
+   * 前の手順を終えて「次へ」を待つ間も, この手順で最初に押す所として光らせ, 吹き出しをその近くへ移す
+   * (firstTarget が無いとき)
+   */
   target: (doc: Document) => Element | null
+  /**
+   * この手順で最初に押す所. 前の手順を終えて「次へ」を待つ間に光らせる. target が手順の途中で替わる手順
+   * (流している所で光らせる所を替える手順) だけに置く. 無ければ target を使う
+   */
+  firstTarget?: (doc: Document) => Element | null
   /** 「次へ」を押したときにアプリがすること */
   run: (ctx: GuideContext) => Promise<void>
   /**

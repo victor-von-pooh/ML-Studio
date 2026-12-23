@@ -702,4 +702,165 @@ describe('画面の案内の手順の流れ', () => {
     expect(reached).toBe(false)
     expect(result.current.active).toBe(false)
   })
+
+  describe('「次へ」を待つ間に光らせる所', () => {
+    /** target を持つ手順 */
+    const aimed = (
+      target: (doc: Document) => Element | null,
+      run: (ctx: GuideContext) => Promise<void> = async () => {},
+    ): GuideStep => ({ lines: ['文。'], panelStep: null, target, run })
+
+    /** 押す所 (last) と, 次の手順で押す所 (coming) を置く */
+    const place = () => {
+      const last = boxed(document.createElement('button'), 100)
+      const coming = boxed(document.createElement('button'), 400)
+      document.body.append(last, coming)
+      return { last, coming }
+    }
+
+    it('押して終えた手順の後は, 次の手順で押す所を光らせ, 「次へ」の後もそこから始める', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      const steps = [
+        aimed(
+          () => last,
+          (ctx) => ctx.press(last),
+        ),
+        aimed(
+          () => coming,
+          (ctx) => ctx.press(coming),
+        ),
+        aimed(() => null),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(coming)
+      // 「次へ」の後は, 前の手順で押した所へ戻らずに, 次の手順の光らせる所から始める
+      act(() => result.current.next())
+      expect(result.current.currentTarget()).toBe(coming)
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.index).toBe(1)
+    })
+
+    it('入れて終えた手順の後も, 次の手順で押す所を光らせる', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { coming } = place()
+      const field = boxed(document.createElement('input'), 200)
+      document.body.append(field)
+      const steps = [
+        aimed(
+          () => field,
+          (ctx) => ctx.type(field, 'abc'),
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(field.value).toBe('abc')
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('読む所を指して終えた手順の後は, 読む所を光らせたままにする', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      const card = boxed(document.createElement('section'), 250)
+      document.body.append(card)
+      const steps = [
+        aimed(
+          () => card,
+          async (ctx) => {
+            await ctx.press(last)
+            // 押した後に読む所を指して終える (判定のカードを読む所など)
+            await ctx.point(card)
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(card)
+    })
+
+    it('次の手順で押す所が画面に無いか見えないときは, 最後に押した所を光らせたままにする', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      coming.remove()
+      const steps = [
+        aimed(
+          () => last,
+          (ctx) => ctx.press(last),
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(last)
+      // 画面に出たら, そこを光らせる
+      document.body.append(coming)
+      expect(result.current.currentTarget()).toBe(coming)
+      // 見えなくなったら (畳んだ欄の中など), 最後に押した所に戻す
+      coming.hidden = true
+      expect(result.current.currentTarget()).toBe(last)
+    })
+
+    it('開いているダイアログの外にある所は, 次の手順で押す所でも光らせない', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { coming } = place()
+      const dialog = document.createElement('dialog')
+      const inner = boxed(document.createElement('button'), 300)
+      dialog.append(inner)
+      document.body.append(dialog)
+      const steps = [
+        aimed(
+          () => inner,
+          async (ctx) => {
+            dialog.setAttribute('open', '')
+            await ctx.press(inner)
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(inner)
+    })
+
+    it('次の手順に firstTarget があれば, target でなくそこを光らせる', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      const later = boxed(document.createElement('button'), 600)
+      document.body.append(later)
+      const steps = [
+        aimed(
+          () => last,
+          (ctx) => ctx.press(last),
+        ),
+        { ...aimed(() => later), firstTarget: () => coming },
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('最後の手順を終えたときは, 最後に押した所を光らせたままにする', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last } = place()
+      const steps = [
+        aimed(
+          () => null,
+          (ctx) => ctx.press(last),
+        ),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+      expect(result.current.currentTarget()).toBe(last)
+    })
+  })
 })

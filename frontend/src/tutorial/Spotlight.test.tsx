@@ -93,6 +93,80 @@ describe('画面の案内の吹き出し', () => {
     expect(screen.getByRole('button', { name: '案内をやめる' })).toBeInTheDocument()
   })
 
+  describe('「次へ」を待つ間に光らせる所が替わったとき', () => {
+    /** 画面の枠を持つボタン (jsdom は描画しないので枠を持たせる) */
+    const boxed = (top: number, left: number) => {
+      const element = document.createElement('button')
+      element.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: left, y: top, width: 80, height: 30 })
+      document.body.append(element)
+      return element
+    }
+    afterEach(() => {
+      vi.useRealTimers()
+      document.body.innerHTML = ''
+    })
+
+    it('吹き出しをフェードアウトしてから, 新しく光らせる所の近くへ移してフェードインする', () => {
+      vi.useFakeTimers()
+      const last = boxed(100, 40)
+      const coming = boxed(500, 40)
+      let target: Element = last
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      expect(region()).toHaveStyle({ opacity: '1' })
+      // 手順を終えて「次へ」を待つ形になり, 次の手順で押す所を光らせる
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      // フェードアウトの間は, 前の所に残る
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      // 新しい所の近くへ移ってフェードインする
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).not.toBe(before)
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('光らせる所が無かった後に次に押す所が出たときも, フェードしてから移す', () => {
+      vi.useFakeTimers()
+      const coming = boxed(500, 40)
+      let target: Element | null = null
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).not.toBe(before)
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {
+      vi.useFakeTimers()
+      const last = boxed(100, 40)
+      const coming = boxed(500, 40)
+      let target: Element = last
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
+      const region = screen.getByRole('region', { name: '画面の案内' })
+      expect(region).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region.style.top)).toBeGreaterThan(400)
+    })
+  })
+
   describe('ダイアログが画面の全てを占めるとき', () => {
     let dialog: HTMLDialogElement
     beforeEach(() => {
