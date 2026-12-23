@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
 import { createCursor, type GuideCursor } from './cursor'
-import { GuideAborted, GuideMismatch, INSTANT_GUIDE, checkAbort, sleep, typeText } from './driver'
+import {
+  GuideAborted,
+  GuideMismatch,
+  INSTANT_GUIDE,
+  checkAbort,
+  isVisible,
+  sleep,
+  typeText,
+} from './driver'
 import type { Box } from './place'
 import { trace } from './trace'
 import type { GuideContext, GuideMemo, GuideStep } from './script'
@@ -200,6 +208,20 @@ function spotOf(element: Element): { x: number; y: number; rect: Box } {
   }
 }
 
+/** 当てた要素が大きく動いたときに, カーソルが付いていく時間 (ms) */
+export const FOLLOW_MS = 150
+
+/**
+ * 当てたままの要素にカーソルを置いておけない理由. 画面から消えたら removed, 画面に残ったまま見えなくなったか
+ * 大きさが 0 になったら (畳んだ欄, 閉じたダイアログの中) hidden. 置いておけるなら null
+ */
+export function goneReason(element: Element): 'removed' | 'hidden' | null {
+  if (!element.isConnected) return 'removed'
+  if (!isVisible(element)) return 'hidden'
+  const rect = element.getBoundingClientRect()
+  return rect.width === 0 && rect.height === 0 ? 'hidden' : null
+}
+
 /** 要素が画面の中に全て見えているか (見えていなければ, 押す前にスクロールする) */
 function inView(element: Element): boolean {
   const rect = element.getBoundingClientRect()
@@ -262,21 +284,23 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     let request = 0
     const follow = () => {
       const element = resting.current
-      if (element !== null && !element.isConnected) {
-        // 当てた要素が画面から消えた (押した後に描き直された, 欄が閉じた) ときは, カーソルを次に指す所まで
-        // 隠す (消えた要素の場所に残ると, 光らせる枠と離れて関係の無い所を指して見えるため)
+      const gone = element === null ? null : goneReason(element)
+      if (gone !== null) {
+        // 当てた要素が画面から消えたか, 残ったまま見えなくなった (押した後に描き直された, 欄を畳んだ,
+        // ダイアログを閉じた) ときは, カーソルを次に指す所まで隠す (消えた要素の場所に残るか, 大きさが 0 の
+        // 枠の位置 (画面の左上の角) へ動くと, 光らせる枠と離れて関係の無い所を指して見えるため)
         resting.current = null
         made.hide(guideTiming().motion)
-        trace('rest-end', { reason: 'removed' })
-        trace('hide', { reason: 'removed' })
+        trace('rest-end', { reason: gone })
+        trace('hide', { reason: gone })
       } else if (element !== null && !made.hidden()) {
         const at = spotOf(element)
         const now = made.position()
         const gap = Math.hypot(at.x - now.x, at.y - now.y)
         if (gap > 1) {
           // 押した後にボタンが動いた (「確定」が「修正」に替わって上へ移るなど) ように大きく動いたときは,
-          // 跳ばずに短く動いて付いていく. 少しのずれ (スクロール) はすぐ合わせる
-          made.move(at.x, at.y, gap > 30 ? 150 : 0)
+          // 跳ばずに短く動いて付いていく. 少しのずれ (スクロール) と, 動きを減らす設定のときはすぐ合わせる
+          made.move(at.x, at.y, gap > 30 && guideTiming().motion ? FOLLOW_MS : 0)
           trace('follow', { x: at.x, y: at.y, rect: at.rect })
         }
       }
