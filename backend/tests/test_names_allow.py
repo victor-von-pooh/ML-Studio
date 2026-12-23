@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
-from ml_inference.names import OWN_BUNDLE_KIND_NAMES
+from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES
 from ml_modelcontrol.templates import ARG_NAMES
 from ml_quest.verdict import KIND_NAMES
 
@@ -34,6 +34,10 @@ COPIES: dict[tuple[str, str], str] = {
         "ML-Fathom/frontend/src/features/source/ModelHintsView.tsx",
         "既製のモデル",
     ): OWN_BUNDLE_KIND_NAMES["ready"],
+    (
+        "ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py",
+        "ベクトル",
+    ): FORM_NAMES["vector"],
 }
 
 

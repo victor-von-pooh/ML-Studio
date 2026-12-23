@@ -3,8 +3,9 @@ E2E テストで使う手元のデータを作るスクリプト
 
 ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き止め (churn.csv),
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
-音声の分類の通しに使う音声 (tones) を指定の場所に作る. e2e/serve.sh が起動の
-前に流す (利用者の画面からは使わない)
+音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
+(speech) を指定の場所に作る. e2e/serve.sh が起動の前に流す (利用者の画面
+からは使わない)
 """
 
 import argparse
@@ -178,9 +179,55 @@ def write_tones(root: Path) -> None:
                 out.writeframes(samples.tobytes())
 
 
+def write_speech(root: Path) -> None:
+    """
+    音の高さを書き起こす文字起こしの音声と, 正解の文の表を書く関数
+
+    低い音 (220 Hz) に「low」, 高い音 (880 Hz) に「high」の文を付ける.
+    音声は write_tones と同じ作り方の 8 kHz, 16 bit, 1 チャンネルで, 1 つの
+    フォルダに 24 件並べ, 正解の文は metadata.csv (file_name, text) に書く
+    (ML-EDA の音声のフォルダの読み込みが, 正解の表として読む形). 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(1)
+    rate = 8000
+    root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for index in range(24):
+        text, pitch = ("low", 220.0) if index % 2 == 0 else ("high", 880.0)
+        frames = int(rate * rng.uniform(0.6, 1.0))
+        times = np.arange(frames) / rate
+        tone = rng.uniform(0.3, 0.6) * np.sin(
+            2 * np.pi * pitch * times + rng.uniform(0, np.pi)
+        )
+        noisy = np.clip(tone + rng.normal(0, 0.02, frames), -1, 1)
+        samples = (noisy * 32767).astype("<i2")
+        name = f"{index:02d}.wav"
+        with wave.open(str(root / name), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            out.writeframes(samples.tobytes())
+        rows.append([name, text])
+    with (root / "metadata.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as file:
+        writer = csv.writer(file)
+        writer.writerow(["file_name", "text"])
+        writer.writerows(rows)
+
+
 def main() -> None:
     """
-    指定の場所に 4 つのデータを作る関数
+    指定の場所に 5 つのデータを作る関数
 
     Parameters
     ----------
@@ -198,6 +245,7 @@ def main() -> None:
     write_shapes(root / "shapes")
     write_coupons(root / "coupons")
     write_tones(root / "tones")
+    write_speech(root / "speech")
     print(f"E2E テストのデータを作りました: {root}")
 
 

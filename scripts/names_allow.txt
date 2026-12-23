@@ -46,6 +46,7 @@ ML-Provide/ML-Inference/src/ml_inference/decision.py: 今のやり方: ML-Infere
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-ModelControl の templates.ARG_NAMES の condition と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
+ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: ベクトル: 1 件あたりの出力の形 vector の名前で, ML-Inference の FORM_NAMES と同じ物を指す. ML-CreateArchitecture の本体は ML-Inference に依存できない. ML-Studio の test_names_allow が同じことを確かめる
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
