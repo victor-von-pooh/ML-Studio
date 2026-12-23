@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 
 import { openDialog } from './driver'
 import { BUBBLE_WIDTH, RING_GAP, bubblePlace, expandedTop, sameBox, type Box } from './place'
-import { GUIDE_ATTRIBUTE, type Guide } from './useGuide'
+import { trace } from './trace'
+import { GUIDE_ATTRIBUTE, guideTiming, type Guide } from './useGuide'
 
 /** 塗りの緑のボタン (次に押すもの) */
 const PRIMARY =
@@ -14,18 +15,24 @@ const PLAIN =
 
 /**
  * 画面の案内の重ねと吹き出し (docs/DESIGN.md の 12 の節の「画面の案内」). 今光らせる要素のまわりを残して
- * 画面を暗くし, 横に吹き出しを出す. 重ねは押せない (pointer-events: none) ので, 使う人は光らせた所も
+ * 画面を暗くし, 横に吹き出しを出す. 吹き出しの文は 1 つずつ出し, 替えるときはフェードアウトしてから次の文を
+ * フェードインする. 重ねは押せない (pointer-events: none) ので, 使う人は光らせた所も
  * 他の所も触れる. ダイアログが開いている間は, ダイアログの外の物を押せないので, 重ねと吹き出しを
  * 開いているダイアログの中に描く
  */
 export function Spotlight({ guide }: { guide: Guide }) {
-  const { active, phase, step, index, total, message, asking, currentTarget } = guide
+  const { active, phase, step, index, total, message, asking, line, currentTarget } = guide
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Box | null>(null)
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
   const [frame, setFrame] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
+  // 枠を光らせている要素と, 枠を動きで移す (transition) 時刻の終わり. 光らせる要素が替わったときだけ枠を
+  // 動きで移し, 同じ要素がスクロールや描き直しで動いたときは, 遅れずに付いていく
+  const ringOn = useRef<Element | null>(null)
+  const glideUntil = useRef(0)
+  const [glide, setGlide] = useState(false)
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
@@ -48,7 +55,16 @@ export function Spotlight({ guide }: { guide: Guide }) {
         rect && rect.width + rect.height > 0
           ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
           : null
-      setBox((now) => (sameBox(now, next) ? now : next))
+      if (shown !== ringOn.current) {
+        if (ringOn.current !== null && shown !== null) glideUntil.current = Date.now() + 250
+        ringOn.current = shown
+      }
+      setGlide(Date.now() < glideUntil.current)
+      setBox((now) => {
+        if (sameBox(now, next)) return now
+        trace('ring', { box: next })
+        return next
+      })
       const edge = dialog?.getBoundingClientRect()
       const around = edge
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
@@ -86,12 +102,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }
   const view = { width: window.innerWidth, height: window.innerHeight }
   const place = bubblePlace(box, height, view, frame, step?.centered === true)
-  // 止まったとき, 失敗したとき, 最後の手順では畳まない (理由の文を読み, 吹き出しのボタンを押す場面のため)
-  const mustOpen =
-    phase === 'paused' ||
-    phase === 'error' ||
-    phase === 'done' ||
-    (phase === 'ready' && step?.handOff === true)
+  // 止まったとき, 失敗したとき, 最後の手順を終えたときは畳まない (理由の文を読み, 吹き出しのボタンを押す
+  // 場面のため)
+  const mustOpen = phase === 'paused' || phase === 'error' || phase === 'done'
   const opened = expanded || mustOpen
   const folded = place.compact && !opened
   // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため).
@@ -99,28 +112,46 @@ export function Spotlight({ guide }: { guide: Guide }) {
   useLayoutEffect(() => {
     const measured = bubble.current?.offsetHeight
     if (measured && !folded) setHeight(measured)
-  }, [phase, index, message, asking, host, folded])
+  }, [phase, index, message, asking, host, folded, line])
   const wasRunning = useRef(false)
   useEffect(() => {
-    if (phase === 'ready' && wasRunning.current) nextButton.current?.focus()
+    if ((phase === 'ready' || phase === 'done') && wasRunning.current) nextButton.current?.focus()
     wasRunning.current = phase === 'running'
   }, [phase, index])
-  if (!active || step === null || host === null) return null
-  const top = place.compact && opened ? expandedTop(place, height, view) : place.top
   // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
   const waiting = phase === 'running' && asking !== null
-  // 使う人に任せる最後の手順は, 「次へ」を出さずに文と「案内を閉じる」だけを出す
-  const closing = phase === 'done' || (phase === 'ready' && step.handOff === true)
   const text =
-    phase === 'done'
-      ? '案内はここまでです。ここから先は欄の手順で進めてください。'
-      : phase === 'paused'
-        ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
-        : phase === 'error'
-          ? (message ?? '画面が案内の想定と違い、続けられませんでした。')
-          : waiting
-            ? asking
-            : step.text
+    phase === 'paused'
+      ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
+      : phase === 'error'
+        ? (message ?? '画面が案内の想定と違い、続けられませんでした。')
+        : waiting
+          ? asking
+          : (step?.lines[line] ?? '')
+  // 出している文. 文が替わったら, 前の文をフェードアウトしてから次の文に替えてフェードインする
+  // (フェードの長さが 0 のときは, すぐに替える)
+  const fade = guideTiming().fade
+  const [faded, setFaded] = useState(text)
+  useEffect(() => {
+    if (text === faded) return
+    const timer = window.setTimeout(() => setFaded(text), fade)
+    return () => window.clearTimeout(timer)
+  }, [text, faded, fade])
+  const shown = fade === 0 ? text : faded
+  const visible = shown === text
+  // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
+  // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
+  const { onShown } = guide
+  useEffect(() => {
+    if (!active || shown === '') return
+    trace(visible ? 'shown' : 'fading', { text: shown })
+    if (visible) onShown(shown)
+  }, [active, shown, visible, onShown])
+  if (!active || step === null || host === null) return null
+  const top = place.compact && opened ? expandedTop(place, height, view) : place.top
+  // 最後の手順を終えたら, 「次へ」を出さずに文と「案内を閉じる」だけを出す
+  const closing = phase === 'done'
+  const fadeStyle = { opacity: visible ? 1 : 0, transition: `opacity ${fade}ms ease-in-out` }
   const showNext = !closing && !waiting && (phase === 'ready' || phase === 'running')
   const nextControl = (
     <button
@@ -150,7 +181,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         <div
           aria-hidden
           data-testid="tutorial-spotlight"
-          className="pointer-events-none fixed z-[60] rounded-lg outline-3 outline-[#f59e0b] transition-all duration-200 motion-reduce:transition-none"
+          className={`pointer-events-none fixed z-[60] rounded-lg outline-3 outline-[#f59e0b] ${glide ? 'transition-all duration-200 motion-reduce:transition-none' : ''}`}
           style={{
             top: box.top - RING_GAP,
             left: box.left - RING_GAP,
@@ -172,8 +203,13 @@ export function Spotlight({ guide }: { guide: Guide }) {
           <span className="shrink-0 text-xs text-ink-2">
             <span className="font-bold text-accent-text">案内</span> {index + 1} / {total}
           </span>
-          <p aria-live="polite" className="min-w-0 flex-1 truncate text-xs" title={text}>
-            {text}
+          <p
+            aria-live="polite"
+            className="min-w-0 flex-1 truncate text-xs"
+            title={shown}
+            style={fadeStyle}
+          >
+            {shown}
           </p>
           {fold}
           {showNext && nextControl}
@@ -193,12 +229,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
             </span>
             {fold && <span className="ml-auto">{fold}</span>}
           </div>
-          <p aria-live="polite" className="text-sm">
-            {text}
+          <p aria-live="polite" className="text-base font-medium" style={fadeStyle}>
+            {shown}
           </p>
           {phase === 'running' && !waiting && (
             <p role="status" className="text-xs text-ink-2">
-              アプリが入れています。途中で画面を触ると止まります。
+              アプリが操作している間に触ると止まります。
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">

@@ -16,8 +16,9 @@ import { CHAPTER3_GUIDE, type GuideStep } from '../src/tutorial/script.ts'
 /** 画面の要素の矩形 */
 type Box = { x: number; y: number; width: number; height: number }
 
-// チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). 3 章の欄の「画面で案内する」で始め,
-// 吹き出しの「次へ」と, ファイルを選ぶ所 (使う人の操作) だけで台本の最後まで通し, 付録の答えが問題に入り,
+// チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). 3 章の欄の「画面で案内する」で始め
+// (最初の手順が流れる), 手順を終えて止まるたびに吹き出しの「次へ」を押し, ファイルを選ぶ所 (使う人の操作) だけで
+// 台本の最後まで通し, 付録の答えが問題に入り,
 // 2 つの段の学習のプロジェクトが書き出されたことを API で確かめる. ファイルを選ぶ所では吹き出しに「次へ」が
 // 無く, 幅 420px の画面で吹き出しが 1 行に畳まれてダイアログの中の押す所を覆わないことも確かめる.
 // 自分の問題の画面で案内を始めても, 新しい問題を作り, 元の問題の答えを替えないことも確かめる.
@@ -26,9 +27,12 @@ type Box = { x: number; y: number; width: number; height: number }
 // 光らせることを確かめる. 入れている途中で画面を触る通し以外は, 案内の待ちを 0 にする (instantGuide)
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
-const STEP_DONE = { timeout: 90_000 }
+const STEP_DONE = { timeout: 180_000 }
 
-/** 上部のバーの「チュートリアル」で欄を開き, 「次の章」で 3 章まで進めて案内を始める (今開いている画面のまま) */
+/**
+ * 上部のバーの「チュートリアル」で欄を開き, 「次の章」で 3 章まで進めて案内を始める (今開いている画面のまま.
+ * 最初の手順が流れ始める)
+ */
 async function startGuide(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'チュートリアル', exact: true }).click()
   const panel = page.getByTestId('tutorial-panel')
@@ -75,7 +79,14 @@ function sameAnswer(saved: unknown, expected: unknown): boolean {
 
 /** ファイルを選ぶダイアログを開き, 選ぶのを使う人に任せる手順か */
 function picks(index: number): boolean {
-  return CHAPTER3_GUIDE[index]!.text.includes('ファイルを選ぶダイアログを開きます')
+  return CHAPTER3_GUIDE[index]!.lines.includes('ファイルを選ぶダイアログが開きます。')
+}
+
+/** 手順 index を終えて止まり, 吹き出しの「次へ」が押せるようになるのを待つ */
+async function waitReady(bubble: Locator, index: number, total: number): Promise<void> {
+  await expect(bubble).toContainText(`${index + 1} / ${total}`, STEP_DONE)
+  await expect(bubble.getByRole('button', { name: '次へ' })).toBeEnabled(STEP_DONE)
+  await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
 }
 
 /**
@@ -83,8 +94,13 @@ function picks(index: number): boolean {
  * 「移動」, フォルダの一覧, 「選ぶ」) を覆わず, 「文を読む」で開いて「畳む」で戻せることを確かめる
  */
 async function checkNarrow(page: Page, picker: Locator): Promise<void> {
-  await page.setViewportSize({ width: 420, height: 800 })
   const bubble = page.getByRole('region', { name: '画面の案内' })
+  // 待つ間の文は短いので, 高さに余裕があるとダイアログの外に開いた形で入る. 入らなくなる高さまで縮める
+  for (const height of [800, 640, 520]) {
+    await page.setViewportSize({ width: 420, height })
+    await page.waitForTimeout(300)
+    if ((await bubble.getAttribute('data-compact')) !== null) break
+  }
   await expect(bubble).toHaveAttribute('data-compact', '')
   const place = (await bubble.boundingBox())!
   expect(place.height).toBeLessThanOrEqual(60)
@@ -104,7 +120,7 @@ async function checkNarrow(page: Page, picker: Locator): Promise<void> {
   await snap(page, 'narrow-folded')
   await bubble.getByRole('button', { name: '文を読む' }).click()
   await expect(bubble).not.toHaveAttribute('data-compact', '')
-  await expect(bubble).toContainText('アプリはファイルの場所を知りません。')
+  await expect(bubble).toContainText('「選ぶ」を押すと、案内が続きます。')
   await snap(page, 'narrow-open')
   await bubble.getByRole('button', { name: '畳む' }).click()
   await expect(bubble).toHaveAttribute('data-compact', '')
@@ -125,7 +141,7 @@ async function wanderWhilePicking(page: Page, picker: Locator, place: string): P
   // 案内が先へ進んでいないことを, 少し置いてから見る
   await page.waitForTimeout(1500)
   await expect(bubble).toContainText(place)
-  await expect(bubble).toContainText('選ぶと、案内が続きを進めます。')
+  await expect(bubble).toContainText('「選ぶ」を押すと、案内が続きます。')
   await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
   await sections.getByRole('button', { name: /^5(?!\d)/ }).click()
   await page.getByRole('button', { name: 'データを入れる' }).first().click()
@@ -151,16 +167,16 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
   let narrow = false
   let made = ''
 
-  // 最後の手順の前までは「次へ」で進める. ファイルを選ぶ手順では, 使う人としてファイルを選ぶ
-  for (let index = 0; index < total - 1; index++) {
+  // 手順を終えて止まるたびに「次へ」で次の手順を流す. ファイルを選ぶ手順では, 使う人としてファイルを選ぶ
+  for (let index = 0; index < total; index++) {
+    if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await bubble.getByRole('button', { name: '次へ' }).click()
     if (picks(index)) {
       const picker = page.getByRole('dialog', { name: /^手元のデータを選ぶ/ })
       await expect(picker).toBeVisible(STEP_DONE)
       // 選ぶのは使う人なので, 吹き出しに「次へ」を出さずに待つ
       const inPicker = picker.getByRole('region', { name: '画面の案内' })
-      await expect(inPicker).toContainText('選ぶと、案内が続きを進めます。')
+      await expect(inPicker).toContainText('「選ぶ」を押すと、案内が続きます。')
       await expect(inPicker.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       if (!narrow) {
@@ -173,16 +189,17 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
       await picker.getByRole('button', { name: '移動' }).click()
       await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
     }
-    await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
-    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    if (index === total - 1) break
+    await waitReady(bubble, index, total)
     // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない)
     if (index === 1) made = problemId(page)
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 
-  // 最後の手順は, 2 つの段を書き出してデータの分析の段階へ移った所で, 「次へ」を出さずに止まる
+  // 最後の手順は, 2 つの段を書き出してデータの分析の段階へ移った所で, 最後の文を出し, 「次へ」を出さずに止まる
   await expect(page).toHaveURL(/\/data[/?]/)
-  await expect(bubble).toContainText(CHAPTER3_GUIDE[total - 1]!.text)
+  await expect(bubble.getByRole('button', { name: '案内を閉じる' })).toBeVisible(STEP_DONE)
+  await expect(bubble).toContainText(CHAPTER3_GUIDE[total - 1]!.lines.at(-1)!)
   await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
   await snap(page, 'done')
 
@@ -217,27 +234,33 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
 test('アプリが入れている途中で画面を触ると止まり, 続きを任せると最後まで入れる', async ({
   page,
 }) => {
-  test.setTimeout(180_000)
+  // 本当の速さ (カーソルの移動と押す前後の間が 3 秒ずつ) で流すので, 長めに取る
+  test.setTimeout(600_000)
   await openStudio(page)
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
-  // 問題を作るまでの 2 つの手順は「次へ」で進める
-  for (const index of [1, 2]) {
-    await bubble.getByRole('button', { name: '次へ' }).click()
-    await expect(bubble).toContainText(`${index + 1} / ${total}`, STEP_DONE)
-  }
+  // 問題を作るまでの 2 つの手順を流す (本当の速さのまま)
+  await waitReady(bubble, 0, total)
+  await bubble.getByRole('button', { name: '次へ' }).click()
+  await waitReady(bubble, 1, total)
+  // 案内が動かすカーソルを出している
+  await expect(page.getByTestId('tutorial-cursor')).toBeAttached()
 
   // 1 の節の問いを入れている途中 (2 つ目の問いを入れ始めた所) で, 段階の画面の左の余白を押す.
-  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため)
+  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため). 止めるのはアプリが
+  // 操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を出して待つ間に当たったら押し直す
   await bubble.getByRole('button', { name: '次へ' }).click()
   await expect(page.locator('[id="q-issue.pain"]')).not.toHaveValue('', STEP_DONE)
-  await page.mouse.click(8, 400)
-  await expect(bubble.getByRole('button', { name: '続きを任せる' })).toBeVisible()
+  const resume = bubble.getByRole('button', { name: '続きを任せる' })
+  await expect(async () => {
+    await page.mouse.click(8, 400)
+    await expect(resume).toBeVisible({ timeout: 300 })
+  }).toPass({ timeout: 30_000 })
   await expect(bubble).toContainText(`3 / ${total}`)
 
-  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れる
+  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れて止まる
   await bubble.getByRole('button', { name: '続きを任せる' }).click()
-  await expect(bubble).toContainText(`4 / ${total}`, STEP_DONE)
+  await waitReady(bubble, 2, total)
   const id = problemId(page)
   const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
   const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
@@ -265,11 +288,11 @@ test('自分の問題の画面で案内を始めても, 新しい問題を作り
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
 
-  // 問題を作る 2 つの手順と, 1 の節に答える手順を進める
-  for (const index of [1, 2, 3]) {
+  // 問題を作る 2 つの手順と, 1 の節に答える手順を流す
+  await waitReady(bubble, 0, total)
+  for (const index of [1, 2]) {
     await bubble.getByRole('button', { name: '次へ' }).click()
-    await expect(bubble).toContainText(`${index + 1} / ${total}`, STEP_DONE)
-    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    await waitReady(bubble, index, total)
   }
   // 答えは案内が作った新しい問題に入り, 開いていた問題は答えが空のまま
   const made = problemId(page)
@@ -330,7 +353,7 @@ async function spotlightAround(page: Page, target: Locator): Promise<void> {
 }
 
 /**
- * 位置 position の章の「画面で案内する」で始め, 「次へ」だけで最後の吹き出しまで進める. 手順ごとに shot で
+ * 位置 position の章の「画面で案内する」で始め (最初の手順が流れる), 「次へ」だけで最後の吹き出しまで進める. 手順ごとに shot で
  * 写真を撮る (写真の名前の頭). 最後の吹き出しに「次へ」が無く, 「案内を閉じる」で閉じられることを確かめる
  */
 async function readChapter(
@@ -348,7 +371,7 @@ async function readChapter(
   const total = steps.length
   for (let index = 0; index < total; index++) {
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await expect(bubble).toContainText(steps[index]!.text)
+    await expect(bubble).toContainText(steps[index]!.lines.at(-1)!)
     await onStep?.(index)
     await snap(page, `${shot}-${index + 1}`)
     if (index === total - 1) break
@@ -394,7 +417,8 @@ test('0 章の案内は問題の段階の画面で段階の並びと次にする
   const { id } = (await created.json()) as { id: string }
   await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
   await expect(page.locator('[id="q-issue.owner"]')).toBeVisible({ timeout: 20_000 })
-  const textOf = (find: string) => CHAPTER0_GUIDE.findIndex((step) => step.text.startsWith(find))
+  const textOf = (find: string) =>
+    CHAPTER0_GUIDE.findIndex((step) => step.lines[0]!.startsWith(find))
   const places = new Map<number, Locator>([
     [
       textOf('画面の一番上の、上部のバー'),

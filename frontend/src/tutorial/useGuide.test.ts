@@ -1,49 +1,66 @@
+import { act, renderHook } from '@testing-library/react'
+
 import { INSTANT_GUIDE } from './driver'
+import type { GuideContext, GuideStep } from './script'
 import {
-  CHAR_DELAY,
   GUIDE_OFF,
-  POINT_DELAY,
-  guideDelays,
+  GUIDE_TIMING,
+  cursorTime,
+  guideEvents,
   guideReducer,
+  guideTiming,
+  lineTime,
+  touchStops,
+  useGuide,
   type GuideState,
 } from './useGuide'
 
 describe('画面の案内の進め方', () => {
-  const started = guideReducer(GUIDE_OFF, { type: 'start' })
+  it('手順の無い台本では始めない', () => {
+    expect(guideReducer(GUIDE_OFF, { type: 'start', total: 0 })).toBe(GUIDE_OFF)
+  })
 
-  it('始めると最初の手順で「次へ」を待ち, 「次へ」で手順をして, 終えたら次の手順を待つ', () => {
-    expect(started).toMatchObject({ active: true, index: 0, phase: 'ready' })
-    const running = guideReducer(started, { type: 'next' })
-    expect(running).toMatchObject({ index: 0, phase: 'running', attempt: 1 })
+  const started = guideReducer(GUIDE_OFF, { type: 'start', total: 3 })
+
+  it('始めると最初の手順が流れ, 終えたら最後の文のまま「次へ」を待ち, 「次へ」で次の手順が流れる', () => {
+    expect(started).toMatchObject({ active: true, index: 0, phase: 'running', line: 0 })
     // 手順をしている間の「次へ」は受けない
-    expect(guideReducer(running, { type: 'next' })).toBe(running)
-    expect(guideReducer(running, { type: 'finished', total: 3 })).toMatchObject({
+    expect(guideReducer(started, { type: 'next', total: 3 })).toBe(started)
+    const shown = guideReducer(started, { type: 'line', line: 2 })
+    expect(shown.line).toBe(2)
+    // 文は戻さない
+    expect(guideReducer(shown, { type: 'line', line: 1 })).toBe(shown)
+    const ready = guideReducer(shown, { type: 'finished', total: 3 })
+    expect(ready).toMatchObject({ index: 0, phase: 'ready', line: 2 })
+    // 手順を終えた後は文を替えない
+    expect(guideReducer(ready, { type: 'line', line: 3 })).toBe(ready)
+    expect(guideReducer(ready, { type: 'next', total: 3 })).toMatchObject({
       index: 1,
-      phase: 'ready',
+      phase: 'running',
+      line: 0,
+      attempt: 2,
     })
   })
 
   it('最後の手順を終えたら done にし, 位置は最後の手順に留める', () => {
     const last: GuideState = { ...started, index: 2, phase: 'running' }
-    expect(guideReducer(last, { type: 'finished', total: 3 })).toMatchObject({
-      index: 2,
-      phase: 'done',
-    })
+    const done = guideReducer(last, { type: 'finished', total: 3 })
+    expect(done).toMatchObject({ index: 2, phase: 'done' })
+    expect(guideReducer(done, { type: 'next', total: 3 })).toBe(done)
   })
 
-  it('手順の途中で触られたら止め, 続きを任されたら同じ手順をやり直す', () => {
-    const running = guideReducer(started, { type: 'next' })
+  it('手順の途中で触られたら止め, 続きを任されたら同じ手順を最初の文からやり直す', () => {
+    const running = guideReducer(started, { type: 'line', line: 1 })
     const paused = guideReducer(running, { type: 'touched' })
     expect(paused).toMatchObject({ index: 0, phase: 'paused' })
     // 止めた後に届いた手順の終わりは受けない
     expect(guideReducer(paused, { type: 'finished', total: 3 })).toBe(paused)
     const resumed = guideReducer(paused, { type: 'resume' })
-    expect(resumed).toMatchObject({ index: 0, phase: 'running', attempt: 2 })
+    expect(resumed).toMatchObject({ index: 0, phase: 'running', attempt: 2, line: 0 })
   })
 
   it('画面が台本と合わなければ理由を持って止め, もう一度試せる', () => {
-    const running = guideReducer(started, { type: 'next' })
-    const failed = guideReducer(running, {
+    const failed = guideReducer(started, {
       type: 'failed',
       message: '「作る」が画面に出ませんでした。',
     })
@@ -56,41 +73,450 @@ describe('画面の案内の進め方', () => {
 
   it('やめると出さない状態に戻り, 出していない間の操作は受けない', () => {
     expect(guideReducer(started, { type: 'stop' })).toEqual(GUIDE_OFF)
-    expect(guideReducer(GUIDE_OFF, { type: 'next' })).toBe(GUIDE_OFF)
+    expect(guideReducer(GUIDE_OFF, { type: 'next', total: 3 })).toBe(GUIDE_OFF)
     expect(guideReducer(GUIDE_OFF, { type: 'touched' })).toBe(GUIDE_OFF)
+    expect(guideReducer(GUIDE_OFF, { type: 'line', line: 1 })).toBe(GUIDE_OFF)
   })
 
   it('手順の途中で使う人を待つ間は, 触られても止めず, 待ち終えたら文を戻す', () => {
-    const running = guideReducer(started, { type: 'next' })
-    const asking = guideReducer(running, { type: 'ask', text: 'ファイルを選んでください。' })
+    const asking = guideReducer(started, { type: 'ask', text: 'ファイルを選んでください。' })
     expect(asking).toMatchObject({ phase: 'running', asking: 'ファイルを選んでください。' })
     expect(guideReducer(asking, { type: 'touched' })).toBe(asking)
     const asked = guideReducer(asking, { type: 'asked' })
     expect(asked).toMatchObject({ phase: 'running', asking: null })
-    // 待っている間に手順を終えたら, 次の手順は待たない形で始める
+    // 待っている間に手順を終えたら, 待ちを外して「次へ」を待つ
     expect(guideReducer(asking, { type: 'finished', total: 3 })).toMatchObject({
-      index: 1,
+      index: 0,
       phase: 'ready',
       asking: null,
     })
     // 手順をしていないときの待ちは受けない
-    expect(guideReducer(started, { type: 'ask', text: '文' })).toBe(started)
+    const ready = guideReducer(started, { type: 'finished', total: 3 })
+    expect(guideReducer(ready, { type: 'ask', text: '文' })).toBe(ready)
   })
 })
 
-describe('画面の案内の待ち', () => {
+describe('画面の案内の速さ', () => {
   afterEach(() => {
     delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
   })
 
-  it('既定は 1 字 45ms と光らせてから 0.45 秒で, e2e が目印を置いたときだけ 0 にする', () => {
-    expect(guideDelays()).toEqual({ char: CHAR_DELAY, point: POINT_DELAY })
-    expect(CHAR_DELAY).toBe(45)
-    expect(POINT_DELAY).toBe(450)
+  it('既定は目で追える速さで, e2e が目印を置いたときだけ全て 0 にする', () => {
+    expect(GUIDE_TIMING).toMatchObject({
+      cursorMin: 1000,
+      cursorMax: 2000,
+      beforePress: 3000,
+      afterPress: 3000,
+      linePerChar: 250,
+      lineMin: 5000,
+      char: 90,
+    })
+    expect(guideTiming()).toMatchObject({ ...GUIDE_TIMING, motion: true })
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
-    expect(guideDelays()).toEqual({ char: 0, point: 0 })
+    const instant = guideTiming()
+    for (const key of Object.keys(GUIDE_TIMING))
+      expect(instant[key as keyof typeof GUIDE_TIMING], key).toBe(0)
+    expect(instant.motion).toBe(false)
     // true 以外の値では縮めない
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = 'yes'
-    expect(guideDelays()).toEqual({ char: CHAR_DELAY, point: POINT_DELAY })
+    expect(guideTiming()).toMatchObject(GUIDE_TIMING)
+  })
+
+  it('動きを減らす設定では, フェードとカーソルの移動を省き, 間は残す', () => {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('reduce'),
+    })) as unknown as typeof window.matchMedia
+    try {
+      const reduced = guideTiming()
+      expect(reduced).toMatchObject({
+        fade: 0,
+        cursorMin: 0,
+        cursorMax: 0,
+        scroll: 0,
+        motion: false,
+      })
+      expect(reduced).toMatchObject({
+        beforePress: 3000,
+        afterPress: 3000,
+        lineMin: 5000,
+        char: 90,
+      })
+      expect(cursorTime(500, reduced, 1600)).toBe(0)
+    } finally {
+      window.matchMedia = original
+    }
+  })
+
+  it('文を出しておく時間は字数で決め, 短い文でも 5 秒は出す', () => {
+    const timing = guideTiming()
+    expect(lineTime('短い文。', timing)).toBe(5000)
+    expect(lineTime('あ'.repeat(30), timing)).toBe(7500)
+  })
+
+  it('カーソルが動く時間は, 近い所で 1 秒, 画面の幅だけ離れると 2 秒で, 動かさなくてよいときは 0', () => {
+    const timing = guideTiming()
+    expect(cursorTime(0, timing, 1600)).toBe(0)
+    expect(cursorTime(16, timing, 1600)).toBe(1010)
+    expect(cursorTime(800, timing, 1600)).toBe(1500)
+    expect(cursorTime(1600, timing, 1600)).toBe(2000)
+    // 画面の幅より遠くても 2 秒まで
+    expect(cursorTime(3000, timing, 1600)).toBe(2000)
+  })
+})
+
+describe('画面の案内の手順の流れ', () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
+    document.body.innerHTML = ''
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** 文を出した順を集める手順 */
+  const recorder = (lines: string[], run: (ctx: GuideContext) => Promise<void>): GuideStep => ({
+    lines,
+    panelStep: null,
+    target: () => null,
+    run,
+  })
+
+  it('待ちを 0 にすると, 文を 1 つずつ出し, カーソルを当てて押し, 最後の文のまま止まる', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const button = document.createElement('button')
+    button.textContent = '作る'
+    document.body.append(button)
+    const clicked = vi.fn()
+    button.addEventListener('click', clicked)
+    const seen: number[] = []
+    const steps = [
+      recorder(['一つ目。', '二つ目。', '三つ目。'], async (ctx) => {
+        await ctx.say(1)
+        await ctx.press(button)
+      }),
+      recorder(['次の手順。'], async () => {}),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+    expect(clicked).toHaveBeenCalledTimes(1)
+    // 手順の後に残った文も出してから止まる
+    expect(result.current.line).toBe(2)
+    expect(new Set(seen)).toEqual(new Set([0, 1, 2]))
+    // カーソルを置き, 押した所へ動かした
+    const cursor = document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    expect(cursor).not.toBeNull()
+    act(() => result.current.next())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current).toMatchObject({ index: 1, line: 0 })
+    act(() => result.current.stop())
+    // やめるとカーソルを外す
+    expect(document.querySelector('[data-testid="tutorial-cursor"]')).toBeNull()
+  })
+
+  it('出した文をもう一度頼んでも止まらず, 次の文へ進める', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const steps = [
+      recorder(['一つ目。', '二つ目。', '三つ目。'], async (ctx) => {
+        // 既に出した文を頼むと, 何もせずに戻る (文を進める処理が空回りしない)
+        await ctx.say(0)
+        ctx.cue(0)
+        await ctx.say(1)
+        await ctx.say(1)
+        ctx.cue(1)
+        await ctx.say(2)
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current.line).toBe(2)
+  })
+
+  it('本当の速さでは, 前の文を字数で決めた時間だけ出してから次の文に替える', async () => {
+    vi.useFakeTimers()
+    const steps = [
+      recorder(['一つ目の文です。', '二つ目。'], async (ctx) => {
+        await ctx.say(1)
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    const first = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(first - 100)
+    })
+    expect(result.current.line).toBe(0)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(result.current.line).toBe(1)
+    // 最後の文も, 出しておく時間を終えてから「次へ」を待つ形にする
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin - 300)
+    })
+    expect(result.current.phase).toBe('running')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(result.current.phase).toBe('done')
+  })
+
+  it('触って止めるのは, アプリが画面を操作している間に, 吹き出しの外を使う人が触ったときだけ', () => {
+    vi.spyOn(guideEvents, 'byUser').mockReturnValue(true)
+    const bubble = document.createElement('div')
+    bubble.setAttribute('data-tutorial-guide', '')
+    document.body.append(bubble)
+    const outside = new MouseEvent('pointerdown', { bubbles: true })
+    Object.defineProperty(outside, 'target', { value: document.body })
+    const inside = new MouseEvent('pointerdown', { bubbles: true })
+    Object.defineProperty(inside, 'target', { value: bubble })
+    expect(touchStops(outside, 1, false)).toBe(true)
+    // 文を出して待っているだけの間, 使う人を待つ間, 吹き出しの中の操作では止めない
+    expect(touchStops(outside, 0, false)).toBe(false)
+    expect(touchStops(outside, 1, true)).toBe(false)
+    expect(touchStops(inside, 1, false)).toBe(false)
+    // 案内が送るイベント (isTrusted が false) では止めない
+    vi.spyOn(guideEvents, 'byUser').mockReturnValue(false)
+    expect(touchStops(outside, 1, false)).toBe(false)
+  })
+
+  it('文を出しているだけの間に画面を触っても止めず, 操作の中で触ったら止めて文も進めない', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(guideEvents, 'byUser').mockReturnValue(true)
+    const button = document.createElement('button')
+    document.body.append(button)
+    const clicked = vi.fn()
+    button.addEventListener('click', clicked)
+    const steps = [
+      recorder(['一つ目。', '二つ目。', '三つ目。'], async (ctx) => {
+        await ctx.say(1)
+        await ctx.press(button)
+        await ctx.say(2)
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // 一つ目の文を出している間 (操作の前) に触っても止めない
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    })
+    expect(result.current.phase).toBe('running')
+    // 二つ目の文に替わり, カーソルが押す所へ動いている間に触ると止める
+    const second = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(second - 500 + GUIDE_TIMING.fade * 2 + 700)
+    })
+    expect(result.current.line).toBe(1)
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    expect(result.current.phase).toBe('paused')
+    expect(result.current.line).toBe(1)
+    expect(clicked).not.toHaveBeenCalled()
+  })
+
+  it('文が 1 つの手順は, 文を出しておく時間を待たずに「次へ」を押せる (読む章)', async () => {
+    vi.useFakeTimers()
+    const steps = [recorder(['長い文を読んでから次へ進む手順の文です。'], async () => {})]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(result.current.phase).toBe('done')
+  })
+
+  it('何も操作しなかった手順 (済んだ所を飛ばした) は, 途中の文を出さずに最後の文にする', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const seen: number[] = []
+    const steps = [
+      recorder(['「作る」を押します。', '画面が開きます。', '済みました。'], async () => {}),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current.line).toBe(2)
+    expect(seen).not.toContain(1)
+  })
+
+  it('cue で文を頼んでから何も操作せずに終えた手順も, 頼んだ途中の文を流さずに最後の文にする', async () => {
+    vi.useFakeTimers()
+    const seen: number[] = []
+    const steps = [
+      recorder(['「作る」を押します。', '画面が開きます。', '済みました。'], async (ctx) => {
+        ctx.cue(2)
+      }),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(result.current).toMatchObject({ phase: 'done', line: 2 })
+    expect(seen).not.toContain(1)
+  })
+
+  it('使う人を待つ前に今の文を出し終え, 待つ間の文も 1 つずつ出して最後の文で待つ', async () => {
+    vi.useFakeTimers()
+    let picked = false
+    const steps = [
+      recorder(['ファイルを選びます。'], async (ctx) => {
+        await ctx.waitUser(
+          () => null,
+          ['一つ目の待つ文。', '二つ目の待つ文。'],
+          () => picked,
+        )
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    const once = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once - 100)
+    })
+    // 手順の文を出しておく時間の間は, 待つ文に替えない
+    expect(result.current.asking).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(result.current.asking).toBe('一つ目の待つ文。')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once)
+    })
+    expect(result.current.asking).toBe('二つ目の待つ文。')
+    // 最後の文のまま待ち続ける
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(result.current).toMatchObject({ phase: 'running', asking: '二つ目の待つ文。' })
+    picked = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(result.current).toMatchObject({ phase: 'done', asking: null })
+  })
+
+  it('ダイアログが開いたらカーソルを隠し, 次に指す所で出し直す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const dialog = document.createElement('dialog')
+    const open = document.createElement('button')
+    open.addEventListener('click', () => dialog.setAttribute('open', ''))
+    const inner = document.createElement('button')
+    dialog.append(inner)
+    document.body.append(open, dialog)
+    let afterOpen = ''
+    const steps = [
+      recorder(['開きます。', '中を押します。'], async (ctx) => {
+        await ctx.press(open)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        afterOpen = cursorElement()?.style.opacity ?? ''
+        await ctx.say(1)
+        await ctx.press(inner)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(afterOpen).toBe('0')
+    expect(cursorElement()?.style.opacity).toBe('1')
+  })
+
+  it('当てた要素が動いたらカーソルも付いていき, 消えたら隠す', async () => {
+    vi.useFakeTimers()
+    const button = document.createElement('button')
+    document.body.append(button)
+    let top = 100
+    button.getBoundingClientRect = () =>
+      ({ top, left: 50, width: 40, height: 20, right: 90, bottom: top + 20 }) as DOMRect
+    const steps = [
+      recorder(['押します。'], async (ctx) => {
+        await ctx.press(button)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // カーソルが着いた後 (押す前の間) に, 要素が下へ動く
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 500)
+    })
+    expect(cursorElement().style.top).toBe('110px')
+    top = 300
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(cursorElement().style.top).toBe('310px')
+    expect(cursorElement().style.left).toBe('70px')
+    // 当てた要素が画面から消えたら, 次に指す所までカーソルを隠す
+    button.remove()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(cursorElement().style.opacity).toBe('0')
+    act(() => result.current.stop())
+  })
+
+  it('画面 (URL) が替わったら, 次に指す所までカーソルを隠す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const go = document.createElement('button')
+    go.addEventListener('click', () => window.history.pushState(null, '', '/next-page'))
+    const after = document.createElement('button')
+    document.body.append(go, after)
+    let afterGo = ''
+    const steps = [
+      recorder(['移ります。', '次を押します。'], async (ctx) => {
+        await ctx.press(go)
+        // URL の変化は 50ms ごとに見る
+        await new Promise((resolve) => setTimeout(resolve, 120))
+        afterGo = cursorElement()?.style.opacity ?? ''
+        await ctx.say(1)
+        await ctx.press(after)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(afterGo).toBe('0')
+    expect(cursorElement()?.style.opacity).toBe('1')
+    window.history.pushState(null, '', '/')
+  })
+
+  it('案内をやめると, 文を出している途中でも止める合図で手順を抜ける', async () => {
+    vi.useFakeTimers()
+    let reached = false
+    const steps = [
+      recorder(['一つ目。', '二つ目。'], async (ctx) => {
+        await ctx.say(1)
+        reached = true
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    act(() => result.current.stop())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(reached).toBe(false)
+    expect(result.current.active).toBe(false)
   })
 })

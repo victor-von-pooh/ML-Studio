@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { instantGuide } from './guide.ts'
-import { openLaunchDetails, openStudio, placeTrainingPython, register } from './problems.ts'
+import { openStudio, placeTrainingPython, register } from './problems.ts'
 import { writeWeather } from './weather.ts'
 import { TRIAL_MISS_COST, umbrellaAnswer } from '../src/tutorial/answers.ts'
 import {
@@ -9,18 +9,20 @@ import {
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
   CHAPTER6_GUIDE,
+  guideText,
 } from '../src/tutorial/script.ts'
 
 // チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」) で, 4 章 (分析から学習まで) と 5 章
 // (推論と結論) を通す. 3 章の案内で傘の課題の問題を作って 2 つの段を書き出した後, 欄の「次の章」で 4 章へ進み,
-// 「画面で案内する」と吹き出しの「次へ」だけで 2 つの段の学習と判定を読む所まで進め, 2 つの段に学習の判定が
+// 「画面で案内する」(最初の手順が流れる) と, 手順を終えて止まるたびに押す吹き出しの「次へ」だけで 2 つの段の学習と判定を読む所まで進め, 2 つの段に学習の判定が
 // 出たことを API で確認する. 続けて「次の章」で 5 章へ進み, 「次へ」と推論するデータを選ぶ所だけで結論と理由を
 // 読む所まで進め, 推論の結果ができたことを API で確認する. 5 章は学習の済んだ問題が要るので, 4 章の続きとして
 // 同じ通しに置く (別の通しにすると 3 章と 4 章をもう一度通すことになるため). 6 章 (前提と条件を変える) も 5 章の
 // 結果の画面から始まるので, 同じ通しの続きで「次へ」と使う人が決める所だけで, 損の比を動かして戻し, 傘の決め方を
 // 5 mm にして 2 段目を作り直し, 2 つの結果を比べの画面に並べる. 学習を含むので journey の project で
 // 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする
-// (使う人として, 学習を開始する前に欄を書き替える). 案内の待ち (1 字 45ms と光らせてから 0.45 秒) は 0 にする
+// (使う人として, 学習を開始する前に欄を書き替える). 案内の待ち (文を出しておく時間, カーソルの動き, 1 字ずつ
+// 入れる間, 押す前後の間) は 0 にする
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 90_000 }
@@ -38,7 +40,17 @@ async function snap(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${dir}/${name}.png` })
 }
 
-/** 欄の「次の章」で位置 position の章まで進めて, 「画面で案内する」で案内を始める */
+/**
+ * 手順を終えて止まったことを表す吹き出しのボタン (押せる「次へ」か, 最後の手順を終えた後の「案内を閉じる」).
+ * 手順を流している間の「次へ」は押せない
+ */
+function stepDone(bubble: Locator): Locator {
+  return bubble
+    .getByRole('button', { name: /^(次へ|案内を閉じる)$/ })
+    .and(bubble.locator('button:enabled'))
+}
+
+/** 欄の「次の章」で位置 position の章まで進めて, 「画面で案内する」で案内を始める (最初の手順が流れる) */
 async function startGuide(page: Page, position: string, total: number): Promise<Locator> {
   const panel = page.getByTestId('tutorial-panel')
   if ((await panel.count()) === 0)
@@ -56,10 +68,10 @@ async function runChapter3(page: Page, file: string): Promise<string> {
   const total = CHAPTER3_GUIDE.length
   const bubble = await startGuide(page, '3 / 7', total)
   let made = ''
-  for (let index = 0; index < total - 1; index++) {
+  for (let index = 0; index < total; index++) {
+    if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await bubble.getByRole('button', { name: '次へ' }).click()
-    if (CHAPTER3_GUIDE[index]!.text.includes('ファイルを選ぶダイアログを開きます')) {
+    if (CHAPTER3_GUIDE[index]!.lines.includes('ファイルを選ぶダイアログが開きます。')) {
       const picker = page.getByRole('dialog', { name: /^手元のデータを選ぶ/ })
       await expect(picker).toBeVisible(STEP_DONE)
       await picker.getByLabel('パス').fill(file)
@@ -68,15 +80,16 @@ async function runChapter3(page: Page, file: string): Promise<string> {
     }
     // 前の通し (同じ ML-Studio の他の e2e) が同じ名前の問題を書き出していると, 書き出す場所に前の
     // ファイルがあり, 案内は「上書きする」のチェックを使う人に任せて待つ. 使う人としてチェックを入れる
-    const next = bubble.getByText(`${index + 2} / ${total}`)
-    const overwrite = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+    const next = stepDone(bubble)
+    const overwrite = bubble.getByText(/入れると、案内がもう一度書き出します。/)
     await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
     if (await overwrite.isVisible())
       await page
         .getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
         .getByRole('checkbox', { name: /を上書きする$/ })
         .check()
-    await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
+    await expect(next).toBeVisible(STEP_DONE)
+    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     if (index === 1) made = new URL(page.url()).pathname.split('/').pop()!
   }
   await expect(page).toHaveURL(/\/data[/?]/)
@@ -97,9 +110,19 @@ async function placePython(page: Page): Promise<void> {
   placeTrainingPython(place.replace(/\/models\/model\.yaml$/, ''))
 }
 
-/** 学習を起動する画面で, エポック数を 1 にする (使う人として書き替える) */
+/**
+ * 学習を起動する画面で, エポック数を 1 にする (使う人として書き替える). 吹き出しは前の手順の
+ * 最後の文を出したまま「調整する」の欄の上に重なることがあるので, 欄はキーボードで開く (使う人も,
+ * 重なっている間はマウスでは押せない. 「次へ」を待つ間の吹き出しの置き場所は, まだ決めていない)
+ */
 async function oneEpoch(page: Page): Promise<void> {
-  await openLaunchDetails(page)
+  const fold = page.getByRole('button', { name: /^調整する/ })
+  await expect(fold).toBeVisible({ timeout: 30_000 })
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') {
+    await fold.focus()
+    await fold.press('Enter')
+  }
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
   const epochs = page.getByLabel('エポック数')
   // 学習の設定は, 学習のプロジェクトの Python で読んでからフォームに出す (初めは時間がかかる)
   await expect(epochs).toBeVisible({ timeout: 180_000 })
@@ -119,28 +142,23 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
   // 4 章へ進み, 案内を始める. 案内は開いている問題 (3 章で作った問題) で進む
   const total = CHAPTER4_GUIDE.length
   const bubble = await startGuide(page, '4 / 7', total)
-  for (let index = 0; index < total - 1; index++) {
-    const text = CHAPTER4_GUIDE[index]!.text
-    await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await expect(bubble).toContainText(text)
-    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+  for (let index = 0; index < total; index++) {
+    const text = guideText(CHAPTER4_GUIDE[index]!)
+    const next = stepDone(bubble)
+    // 次の手順を流す前に, 使う人として学習の準備をする
     if (text.includes('「学習・評価の段階へ」を押します')) await placePython(page)
     if (text.includes('「学習を開始」を押します')) await oneEpoch(page)
-    if (text.startsWith('判定のカードを読みます')) {
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
-      await snap(page, `verdict-${index}`)
-    }
-    await bubble.getByRole('button', { name: '次へ' }).click()
+    if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
+    await expect(bubble).toContainText(`${index + 1} / ${total}`)
     if (text.includes('「学習を開始」を押します')) {
       // 学習を待つ間は, 吹き出しに待っていることと「案内をやめる」を出し, 「次へ」は出さない
       await expect(bubble).toContainText('学習が終わるのを待っています。', STEP_DONE)
       await expect(bubble.getByRole('button', { name: '案内をやめる' })).toBeVisible()
       await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await snap(page, `training-${index}`)
-      await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
+      await expect(next).toBeVisible(TRAINED)
     } else if (text.includes('「学習のプロジェクトへ書き出す」を押します')) {
       // 前の通しが同じ場所にデータセットを書き出していると, 上書きするかを使う人に任せて待つ
-      const next = bubble.getByText(`${index + 2} / ${total}`)
       const overwrite = bubble.getByText(/「上書きして書き出す」を押してください。/)
       await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
       if (await overwrite.isVisible())
@@ -148,10 +166,9 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
           .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
           .getByRole('button', { name: '上書きして書き出す' })
           .click()
-      await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
+      await expect(next).toBeVisible(STEP_DONE)
     } else if (text.includes('「この場所に保存」を押して')) {
       // 前の通しが同じ場所にモデルの定義を保存していると, 上書きするかを使う人に任せて待つ
-      const next = bubble.getByText(`${index + 2} / ${total}`)
       const overwrite = bubble.getByText(/前に保存したモデルの定義があります。/)
       await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
       if (await overwrite.isVisible()) {
@@ -161,13 +178,19 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
           .getByRole('button', { name: 'この場所に保存' })
           .click()
       }
-      await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
-    } else await expect(bubble).toContainText(`${index + 2} / ${total}`, STEP_DONE)
+      await expect(next).toBeVisible(STEP_DONE)
+    } else await expect(next).toBeVisible(STEP_DONE)
+    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    await expect(bubble).toContainText(CHAPTER4_GUIDE[index]!.lines.at(-1)!)
+    // 判定のカードを読む手順は, カードを光らせたまま止まる
+    if (text.startsWith('判定のカードを読みます')) {
+      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+      await snap(page, `verdict-${index}`)
+    }
     if (text.includes('「この問題から始める」')) await snap(page, 'second-part')
   }
 
-  // 最後の手順は「次へ」を出さずに止まる
-  await expect(bubble).toContainText(CHAPTER4_GUIDE[total - 1]!.text)
+  // 最後の手順を終えたら「次へ」を出さずに止まる
   await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
 
   // 2 つの段に学習の判定が出た
@@ -220,18 +243,11 @@ async function registerHeld(page: Page, bubble: Locator, next: Locator): Promise
 async function runChapter5(page: Page, file: string, made: string): Promise<void> {
   const total = CHAPTER5_GUIDE.length
   const bubble = await startGuide(page, '5 / 7', total)
-  for (let index = 0; index < total - 1; index++) {
-    const text = CHAPTER5_GUIDE[index]!.text
+  for (let index = 0; index < total; index++) {
+    const text = guideText(CHAPTER5_GUIDE[index]!)
+    const next = stepDone(bubble)
+    if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await expect(bubble).toContainText(text)
-    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
-    if (index >= 3) {
-      // 結果の画面で読む所 (最終の答え, 結論, 損の 1 行) を光らせて止まる
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
-      await snap(page, `result-${index}`)
-    }
-    await bubble.getByRole('button', { name: '次へ' }).click()
-    const next = bubble.getByText(`${index + 2} / ${total}`)
     if (text.includes('ファイルを選ぶダイアログを開きます')) {
       // 推論するデータは使う人が選ぶ. 吹き出しに「次へ」は出ない
       const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
@@ -251,16 +267,21 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
       await page.getByRole('button', { name: /^(承知の上で進む|承知の上で結論を見る)$/ }).click()
     }
     if (index === 0) await registerHeld(page, bubble, next)
-    await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
+    await expect(next).toBeVisible(TRAINED)
+    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    await expect(bubble).toContainText(CHAPTER5_GUIDE[index]!.lines.at(-1)!)
     if (index === 0) {
-      // 段をつなぐ画面で, 推論するデータの「選ぶ」を光らせる
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible(STEP_DONE)
+      // 段をつなぐ画面へ移った. 押した所 (推論パッケージの登録の後の画面) を光らせたまま止まる
       await snap(page, 'chain')
+    }
+    if (index >= 3 && index < total - 1) {
+      // 結果の画面で読む所 (最終の答え, 結論, 損の 1 行) を光らせて止まる
+      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+      await snap(page, `result-${index}`)
     }
   }
 
-  // 最後の手順は「次へ」を出さずに止まる
-  await expect(bubble).toContainText(CHAPTER5_GUIDE[total - 1]!.text)
+  // 最後の手順を終えたら「次へ」を出さずに止まる
   await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
 
   // 推論の結果ができ, 問題の結果の一覧に今開いている結果がある
@@ -277,12 +298,12 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
 }
 
 /**
- * 6 章の手順の「次へ」を押した後, 次の手順に進むまでに案内が使う人に任せる所 (上書きするか, 判定が赤のときに
+ * 6 章の手順の「次へ」を押した後, 手順を終えて止まるまでに案内が使う人に任せる所 (上書きするか, 判定が赤のときに
  * 進むか, 推論するデータを選ぶか) を, 使う人として済ませる
  */
 async function settle(page: Page, bubble: Locator, next: Locator, file: string): Promise<void> {
   const retry = bubble.getByRole('button', { name: 'もう一度試す' })
-  const overwriteBox = bubble.getByText(/「上書きする」にチェックを入れてください。/)
+  const overwriteBox = bubble.getByText(/入れると、案内がもう一度書き出します。/)
   const overwriteDataset = bubble.getByText(/「上書きして書き出す」を押してください。/)
   const overwriteModel = bubble.getByText(/前に保存したモデルの定義があります。/)
   const held = bubble.getByText(/「(承知の上で進む|承知の上で結論を見る)」を押してください。/)
@@ -331,21 +352,14 @@ async function settle(page: Page, bubble: Locator, next: Locator, file: string):
 async function runChapter6(page: Page, file: string, made: string): Promise<void> {
   const total = CHAPTER6_GUIDE.length
   const bubble = await startGuide(page, '6 / 7', total)
-  for (let index = 0; index < total - 1; index++) {
-    const text = CHAPTER6_GUIDE[index]!.text
-    await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    await expect(bubble).toContainText(text)
-    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+  for (let index = 0; index < total; index++) {
+    const text = guideText(CHAPTER6_GUIDE[index]!)
+    const next = stepDone(bubble)
+    // 次の手順を流す前に, 使う人として学習の準備をする
     if (text.includes('「学習・評価の段階へ」を押します')) await placePython(page)
     if (text.includes('「学習を開始」を押します')) await oneEpoch(page)
-    // 読む所と, 使う人が決める所は光らせて止まる
-    if (
-      /^(「結論」|「試した前提|この値を採るか|「何が違うか」|「比べる相手との損の差」)/.test(text)
-    ) {
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
-      await snap(page, `ch6-${index}`)
-    }
-    await bubble.getByRole('button', { name: '次へ' }).click()
+    if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
+    await expect(bubble).toContainText(`${index + 1} / ${total}`)
     if (text.includes('見逃しの損を')) {
       // 損の値は 1 字ずつ入るので, 入れている途中を撮る
       if (text.startsWith('「前提を変えて試す」で')) {
@@ -357,12 +371,20 @@ async function runChapter6(page: Page, file: string, made: string): Promise<void
       await page.waitForTimeout(700)
       await snap(page, 'ch6-typing-derive')
     }
-    await settle(page, bubble, bubble.getByText(`${index + 2} / ${total}`), file)
-    await expect(bubble).toContainText(`${index + 2} / ${total}`, TRAINED)
+    await settle(page, bubble, next, file)
+    await expect(next).toBeVisible(TRAINED)
+    await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
+    await expect(bubble).toContainText(CHAPTER6_GUIDE[index]!.lines.at(-1)!)
+    // 読む所と, 使う人が決める所は光らせたまま止まる
+    if (
+      /^(「結論」|「試した前提|この値を採るか|「何が違うか」|「比べる相手との損の差」)/.test(text)
+    ) {
+      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+      await snap(page, `ch6-${index}`)
+    }
   }
 
-  // 最後の手順は「次へ」を出さずに止まる
-  await expect(bubble).toContainText(CHAPTER6_GUIDE[total - 1]!.text)
+  // 最後の手順を終えたら「次へ」を出さずに止まる
   await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
 
   // 比べの画面に 2 つの結果が並び, 何が違うかが出た
