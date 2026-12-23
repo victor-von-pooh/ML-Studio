@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 
 import { createCursor, type GuideCursor } from './cursor'
 import { GuideAborted, GuideMismatch, INSTANT_GUIDE, checkAbort, sleep, typeText } from './driver'
+import type { Box } from './place'
 import { trace } from './trace'
 import type { GuideContext, GuideMemo, GuideStep } from './script'
 
@@ -106,8 +107,9 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
 
 /**
  * 案内の速さ (ms). ユーザーが見て遅い, 早いと言ったら, ここだけを直す.
- * 目で追えるよう, カーソルは 3 秒かけて動かし, 当ててから 3 秒置いて押し, 押した後と画面が替わった後も 3 秒
- * 置く. 文は 1 字 250ms, 最低 5 秒出す. 入れる字は 1 字 90ms (ユーザーが見て決めた値)
+ * 目で追えるよう, カーソルは 1 秒から 2 秒 (画面の端から端まで) かけて動かし, 当ててから 3 秒置いて押し,
+ * 押した後と画面が替わった後も 3 秒置く. 文は 1 字 250ms, 最低 5 秒出す. 入れる字は 1 字 90ms
+ * (ユーザーが見て決めた値)
  */
 export const GUIDE_TIMING = {
   /** 文を出しておく時間の, 1 字あたりの長さ */
@@ -116,8 +118,12 @@ export const GUIDE_TIMING = {
   lineMin: 5000,
   /** 文を替えるときのフェードアウトとフェードインの長さ (それぞれ) */
   fade: 300,
-  /** カーソルが押す所まで動く時間 (距離によらない. 動かさなくてよいときは 0) */
-  cursor: 3000,
+  /**
+   * カーソルが押す所まで動く時間. 近い所は cursorMin, 画面の幅だけ離れた所は cursorMax で, 間は距離に
+   * 合わせる (動かさなくてよいときは 0)
+   */
+  cursorMin: 1000,
+  cursorMax: 2000,
   /**
    * 押す所が画面の外にあるときに, スクロールし終えるのを待つ時間. ブラウザがスクロールの終わり (scrollend) を
    * 知らせないときに使う. 知らせるときは, 知らせが来るまで scrollMax を上限に待つ
@@ -156,7 +162,8 @@ export function guideTiming(): GuideTiming {
     return {
       ...GUIDE_TIMING,
       fade: 0,
-      cursor: 0,
+      cursorMin: 0,
+      cursorMax: 0,
       scroll: 0,
       scrollMax: 0,
       motion: false,
@@ -169,9 +176,28 @@ export function lineTime(text: string, timing: GuideTiming): number {
   return Math.max(timing.lineMin, Array.from(text).length * timing.linePerChar)
 }
 
-/** カーソルが distance px 動く時間 (ms. 距離によらず cursor. 動かさなくてよいときは 0) */
-export function cursorTime(distance: number, timing: GuideTiming): number {
-  return distance < 1 ? 0 : timing.cursor
+/**
+ * カーソルが distance px 動く時間 (ms). cursorMin に, 画面の幅 width に対する距離の割合 (1 まで) だけ
+ * cursorMax との差を足す. 動かさなくてよいときは 0
+ */
+export function cursorTime(
+  distance: number,
+  timing: GuideTiming,
+  width = window.innerWidth,
+): number {
+  if (distance < 1) return 0
+  const share = Math.min(1, distance / Math.max(1, width))
+  return timing.cursorMin + (timing.cursorMax - timing.cursorMin) * share
+}
+
+/** カーソルを当てる位置 (幅の広い要素は左寄り) と, 要素の枠 (記録のため) */
+function spotOf(element: Element): { x: number; y: number; rect: Box } {
+  const rect = element.getBoundingClientRect()
+  return {
+    x: rect.left + Math.min(rect.width / 2, 60),
+    y: rect.top + rect.height / 2,
+    rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+  }
 }
 
 /** 要素が画面の中に全て見えているか (見えていなければ, 押す前にスクロールする) */
@@ -225,12 +251,41 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   useEffect(() => {
     dispatch({ type: 'stop' })
   }, [steps])
-  // 案内を出している間だけカーソルを置く
+  // カーソルを当てたまま置いている要素 (着いてから, 次に動かすまで. 無ければ null)
+  const resting = useRef<Element | null>(null)
+  // 案内を出している間だけカーソルを置く. 当てた要素がスクロール, 描き直し, 大きさの変化で動いたら,
+  // カーソルも毎フレーム付いていく (光らせる枠は要素に付いて動くので, カーソルだけが離れて見えないように)
   useEffect(() => {
     if (!state.active) return
     const made = createCursor(document, GUIDE_ATTRIBUTE)
     cursor.current = made
+    let request = 0
+    const follow = () => {
+      const element = resting.current
+      if (element !== null && !element.isConnected) {
+        // 当てた要素が画面から消えた (押した後に描き直された, 欄が閉じた) ときは, カーソルを次に指す所まで
+        // 隠す (消えた要素の場所に残ると, 光らせる枠と離れて関係の無い所を指して見えるため)
+        resting.current = null
+        made.hide(guideTiming().motion)
+        trace('rest-end', { reason: 'removed' })
+        trace('hide', { reason: 'removed' })
+      } else if (element !== null && !made.hidden()) {
+        const at = spotOf(element)
+        const now = made.position()
+        const gap = Math.hypot(at.x - now.x, at.y - now.y)
+        if (gap > 1) {
+          // 押した後にボタンが動いた (「確定」が「修正」に替わって上へ移るなど) ように大きく動いたときは,
+          // 跳ばずに短く動いて付いていく. 少しのずれ (スクロール) はすぐ合わせる
+          made.move(at.x, at.y, gap > 30 ? 150 : 0)
+          trace('follow', { x: at.x, y: at.y, rect: at.rect })
+        }
+      }
+      request = window.requestAnimationFrame(follow)
+    }
+    request = window.requestAnimationFrame(follow)
     return () => {
+      window.cancelAnimationFrame(request)
+      resting.current = null
       made.remove()
       if (cursor.current === made) cursor.current = null
     }
@@ -283,6 +338,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       // ダイアログが開いたか閉じたら, カーソルは次に指す所まで出さない (元の場所に残ると, 吹き出しなど
       // 関係の無い所を指して見えるため)
       cursor.current?.hide(timing.motion)
+      trace('hide', { reason: 'dialog' })
     })
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     const poll = window.setInterval(() => {
@@ -290,6 +346,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       if (now === path) return
       path = now
       changedAt = Date.now()
+      // 画面が替わったときも, ダイアログの開閉と同じく次に指す所までカーソルを隠す
+      cursor.current?.hide(timing.motion)
+      trace('hide', { reason: 'url' })
     }, 50)
     const settle = async (until: () => number = () => 0) => {
       for (;;) {
@@ -368,6 +427,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const say = async (line: number, near?: Element | null) => {
       if (near) {
         pointed.current = near
+        trace('point', { near: true })
         nearFor = { line, element: near }
         await reveal(near)
       }
@@ -381,16 +441,14 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       await sleep(Math.max(0, shownAt + timing.fade * 2 - Date.now()), signal)
     }
     // カーソルを当てる位置 (幅の広い要素は左寄り)
-    const spot = (element: Element) => {
-      const rect = element.getBoundingClientRect()
-      return { x: rect.left + Math.min(rect.width / 2, 60), y: rect.top + rect.height / 2 }
-    }
     const point = async (element: Element) => {
       await settle()
       await operate(async () => {
         pointed.current = element
+        resting.current = null
+        trace('point', { near: false })
         await reveal(element)
-        const { x, y } = spot(element)
+        const { x, y } = spotOf(element)
         const now = cursor.current?.position() ?? { x, y }
         // ダイアログの開閉で隠したカーソルは, 動かさずに当てる所でフェードインして出す
         const hidden = cursor.current?.hidden() === true
@@ -398,9 +456,11 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         trace('move', { from: now, to: { x, y }, ms, inView: inView(element), appear: hidden })
         cursor.current?.move(x, y, hidden ? 0 : ms, hidden ? timing.fade : 0)
         await sleep(ms, signal)
-        // 動いている間にスクロールか描き直しで要素がずれたら, 着いた所で置き直す
-        const at = spot(element)
+        // 動いている間にスクロールか描き直しで要素がずれたら, 着いた所で置き直す. 着いた後は, 要素が動いても
+        // 付いていく (resting)
+        const at = spotOf(element)
         if (Math.hypot(at.x - x, at.y - y) > 2) cursor.current?.move(at.x, at.y, 0)
+        resting.current = element
         trace('arrive', at)
         await sleep(timing.beforePress, signal)
       })

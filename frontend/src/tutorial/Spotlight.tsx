@@ -28,6 +28,11 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
   const [frame, setFrame] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
+  // 枠を光らせている要素と, 枠を動きで移す (transition) 時刻の終わり. 光らせる要素が替わったときだけ枠を
+  // 動きで移し, 同じ要素がスクロールや描き直しで動いたときは, 遅れずに付いていく
+  const ringOn = useRef<Element | null>(null)
+  const glideUntil = useRef(0)
+  const [glide, setGlide] = useState(false)
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
@@ -50,7 +55,16 @@ export function Spotlight({ guide }: { guide: Guide }) {
         rect && rect.width + rect.height > 0
           ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
           : null
-      setBox((now) => (sameBox(now, next) ? now : next))
+      if (shown !== ringOn.current) {
+        if (ringOn.current !== null && shown !== null) glideUntil.current = Date.now() + 250
+        ringOn.current = shown
+      }
+      setGlide(Date.now() < glideUntil.current)
+      setBox((now) => {
+        if (sameBox(now, next)) return now
+        trace('ring', { box: next })
+        return next
+      })
       const edge = dialog?.getBoundingClientRect()
       const around = edge
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
@@ -167,7 +181,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         <div
           aria-hidden
           data-testid="tutorial-spotlight"
-          className="pointer-events-none fixed z-[60] rounded-lg outline-3 outline-[#f59e0b] transition-all duration-200 motion-reduce:transition-none"
+          className={`pointer-events-none fixed z-[60] rounded-lg outline-3 outline-[#f59e0b] ${glide ? 'transition-all duration-200 motion-reduce:transition-none' : ''}`}
           style={{
             top: box.top - RING_GAP,
             left: box.left - RING_GAP,
