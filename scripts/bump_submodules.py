@@ -28,10 +28,11 @@ GIT_SOURCE = "git の依存"
 PINNED = "pyproject の固定"
 INDIRECT = "間接の依存"
 
-# pyproject の依存の並びの「名前[extra] @ git+URL@<コミット>」の 1 つ
+# pyproject の依存の並びの「名前[extra] @ git+URL@<コミット>」の 1 つ (後ろ
+# の環境の条件や #subdirectory は見ない. URL は最後の @ の前まで)
 PINNED_LINE = re.compile(
-    r"^\s*([A-Za-z0-9_.-]+)(\[[^\]]*\])?\s*@\s*git\+([^@\s]+)"
-    r"@([0-9a-f]{7,40})\s*$"
+    r"^\s*([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*@\s*git\+(\S+)"
+    r"@([0-9a-fA-F]{7,40})(?![0-9a-fA-F])"
 )
 
 # ML-Studio のルート (取り込む側のリポジトリを, その親の下で名前で探す)
@@ -179,6 +180,9 @@ class Target:
         今のバージョン (コミット)
     new: str
         更新先のバージョン (コミット)
+    held: str
+        間接の依存を古いバージョンに固定している, 間にあるライブラリの名前
+        (固定が無ければ空. 固定があれば, このリポジトリでは上げられない)
     """
     name: str
     kind: str
@@ -186,6 +190,7 @@ class Target:
     url: str
     old: str
     new: str
+    held: str = ""
 
     def same(self) -> bool:
         """
@@ -197,7 +202,7 @@ class Target:
             同じなら True (pyproject の固定は 7 桁などの短い書き方なので,
             更新先のコミットの頭が合えば同じとみなす)
         """
-        same = self.new.startswith(self.old)
+        same = self.new.startswith(self.old.lower())
 
         return same
 
@@ -551,11 +556,14 @@ def git_dependency_targets(
     origin/main の pyproject と lock に固定した git の依存の今のバージョンと
     更新先のバージョンを集める関数
 
-    集めるのは 3 つ. 1. tool.uv.sources に書いて lock に固定した依存.
-    2. pyproject の依存の並びに「@ git+URL@<コミット>」で書いた固定 (lock
-    が無くても集める). 3. lock にだけある間接の依存 (他のライブラリを通して
-    入るもの. 取り込まれる側と同じ持ち主の URL だけ). 3 を集めるのは,
-    間にあるライブラリだけを上げても, lock の間接の依存は古いまま残るため
+    集めるのは次の 3 つ.
+
+    - tool.uv.sources に書いて lock に固定した依存 (lock があるときだけ)
+    - pyproject の依存の並びに「@ git+URL@<コミット>」で書いた固定 (lock
+      が無くても集める)
+    - lock にだけある間接の依存 (他のライブラリを通して入るもの. URL の
+      持ち主が submodule と同じものだけ. 間にあるライブラリだけを上げても,
+      lock の間接の依存は古いまま残るため)
 
     Parameters
     ----------
@@ -565,14 +573,14 @@ def git_dependency_targets(
         取り込む側のリポジトリのルート
     owners: Optional[set[str]] = None
         間接の依存として集める URL の持ち主 (submodule の URL の持ち主.
-        1 と 2 の URL の持ち主も足す)
+        無ければ間接の依存は集めない)
 
     Returns
     ----------
     targets: list[Target]
         依存ごとの更新するもの
     """
-    # backend かルートの pyproject.toml (lock は無くてもよい)
+    # backend かルートの pyproject.toml
     targets: list[Target] = []
     for prefix in ("backend/", ""):
         project_text = read_blob(shell, repo, f"{prefix}pyproject.toml")
@@ -586,13 +594,14 @@ def git_dependency_targets(
             if isinstance(entry, dict)
         ]
         sources = project.get("tool", {}).get("uv", {}).get("sources", {})
+        # tool.uv.sources の git の依存 (lock が無ければ固定が無いので見ない)
         for package, source in sorted(sources.items()):
             entries = source if isinstance(source, list) else [source]
             url = next((
                 entry["git"] for entry in entries
                 if isinstance(entry, dict) and "git" in entry
             ), None)
-            if url is None:
+            if url is None or lock_text is None:
                 continue
             locked = [
                 entry.get("source", {}).get("git", "")
@@ -605,38 +614,122 @@ def git_dependency_targets(
                 url=url, old=locked[0].rsplit("#", 1)[1],
                 new=remote_head(shell, url, repo)
             ))
-        # pyproject の依存の並びに書いた固定 (同じ固定は 1 つにまとめる)
-        for line in pinned_lines(project):
-            matched = PINNED_LINE.match(line)
-            if matched is None:
-                continue
-            package, _, url, rev = matched.groups()
-            if any(target.key == package for target in targets):
-                continue
-            targets.append(Target(
-                name=repo_name(url), kind=PINNED, key=package, url=url,
-                old=rev, new=remote_head(shell, url, repo)
-            ))
-        # lock にだけある間接の依存
-        known = set(owners or set()) | {
-            url_owner(target.url) for target in targets
-        }
-        for entry in sorted(packages, key=lambda item: str(item.get("name"))):
-            package = str(entry.get("name"))
-            source = entry.get("source", {}).get("git", "")
-            if (
-                not source or "#" not in source
-                or url_owner(source) not in known
-                or any(target.key == package for target in targets)
-            ):
-                continue
-            url = source.split("#")[0].split("?")[0]
-            targets.append(Target(
-                name=repo_name(url), kind=INDIRECT, key=package, url=url,
-                old=source.rsplit("#", 1)[1],
-                new=remote_head(shell, url, repo)
-            ))
+        targets += pinned_targets(shell, repo, project, targets)
+        targets += indirect_targets(shell, repo, packages, owners, targets)
         break
+
+    return targets
+
+
+def pinned_targets(
+    shell: Shell, repo: Path, project: dict[str, object],
+    found: list[Target]
+) -> list[Target]:
+    """
+    pyproject の依存の並びに書いた固定を集める関数
+
+    Parameters
+    ----------
+    shell: Shell
+        コマンドを流すもの
+    repo: Path
+        取り込む側のリポジトリのルート
+    project: dict[str, object]
+        pyproject.toml の中身
+    found: list[Target]
+        先に集めた tool.uv.sources の git の依存 (同じパッケージは除く)
+
+    Returns
+    ----------
+    targets: list[Target]
+        パッケージごとの固定 (同じパッケージを同じ固定で何度書いても 1 つ)
+    """
+    # 同じパッケージを違う URL かコミットで固定していれば止める (1 つだけを
+    # 書き換えると, 残りが古いまま残るため)
+    pins: dict[str, tuple[str, str]] = {}
+    written: dict[str, str] = {}
+    for line in pinned_lines(project):
+        matched = PINNED_LINE.match(line)
+        if matched is None:
+            if "git+" in line:
+                print(f"警告: 読めない git の固定を飛ばします: {line}")
+            continue
+        package, url, rev = matched.groups()
+        pin = (url, rev.lower())
+        written.setdefault(package, rev)
+        if pins.setdefault(package, pin) != pin:
+            raise BumpError(
+                f"pyproject.toml: {package} の固定が食い違っています"
+                f" ({pins[package][0]}@{pins[package][1]} と {url}@{rev})."
+                " 1 つにそろえてから流してください"
+            )
+    targets = [
+        Target(
+            name=repo_name(url), kind=PINNED, key=package, url=url,
+            old=written[package], new=remote_head(shell, url, repo)
+        )
+        for package, (url, _) in pins.items()
+        if not any(target.key == package for target in found)
+    ]
+
+    return targets
+
+
+def indirect_targets(
+    shell: Shell, repo: Path, packages: list[dict[str, object]],
+    owners: Optional[set[str]], found: list[Target]
+) -> list[Target]:
+    """
+    lock にだけある間接の依存を集める関数
+
+    Parameters
+    ----------
+    shell: Shell
+        コマンドを流すもの
+    repo: Path
+        取り込む側のリポジトリのルート
+    packages: list[dict[str, object]]
+        lock の package の並び
+    owners: Optional[set[str]]
+        集める URL の持ち主 (無ければ集めない)
+    found: list[Target]
+        先に集めた更新するもの (同じパッケージは除く)
+
+    Returns
+    ----------
+    targets: list[Target]
+        間接の依存ごとの更新するもの. lock の URL に ?rev= があれば, 間に
+        あるライブラリが固定しているので, その名前を held に入れる
+    """
+    targets: list[Target] = []
+    for entry in sorted(packages, key=lambda item: str(item.get("name"))):
+        package = str(entry.get("name"))
+        source = entry.get("source")
+        locked = source.get("git", "") if isinstance(source, dict) else ""
+        if (
+            not owners or not isinstance(locked, str) or "#" not in locked
+            or url_owner(locked) not in owners
+            or any(target.key == package for target in found)
+        ):
+            continue
+        held = ""
+        if "?rev=" in locked.split("#")[0]:
+            # 固定しているのは, この依存を依存に持つパッケージ
+            holders = []
+            for other in packages:
+                needs = other.get("dependencies")
+                if isinstance(needs, list) and any(
+                    isinstance(item, dict) and item.get("name") == package
+                    for item in needs
+                ):
+                    holders.append(str(other.get("name")))
+            held = ", ".join(sorted(holders)) or "間にあるライブラリ"
+        url = locked.split("#")[0].split("?")[0]
+        targets.append(Target(
+            name=repo_name(url), kind=INDIRECT, key=package, url=url,
+            old=locked.rsplit("#", 1)[1], new=remote_head(shell, url, repo),
+            held=held,
+        ))
 
     return targets
 
@@ -699,7 +792,12 @@ def version_lines(targets: list[Target]) -> list[str]:
     """
     lines = [
         f"{target.name} ({target.kind}): {target.old[:7]} → "
-        f"{target.new[:7]}" + (" (同じ)" if target.same() else "")
+        f"{target.new[:7]}" + (
+            " (同じ)" if target.same()
+            else f" (上げない: {target.held} が {target.old[:7]} に固定して"
+            f"います. 先に {target.held} へ {target.name} を取り込むと"
+            "上がります)" if target.held else ""
+        )
         for target in targets
     ]
 
@@ -817,9 +915,9 @@ def check_locked_versions(lock: Path, targets: list[Target]) -> None:
         if target.kind == INDIRECT:
             message += (
                 f". {target.key} は他のライブラリを通して入る依存です."
-                f" 間にあるライブラリの pyproject が {target.name} を古い"
-                f"バージョンに固定していれば, 先にそのライブラリへ"
-                f" {target.name} を取り込んでください"
+                f" 取り込まれる側の main が lock の後に進んだか, 間にある"
+                f"ライブラリが {target.name} を古いバージョンに固定している"
+                "かを確かめてください"
             )
         raise BumpError(message)
 
@@ -1438,8 +1536,8 @@ def bump(
         shell, repo, {url_owner(target.url) for target in modules}
     )
     if not found:
-        print("更新するものがありません (submodule も, lock に固定した git の"
-              "依存もありません)")
+        print("更新するものがありません (submodule も, git の依存も, "
+              "pyproject の固定もありません)")
         return 0
     chosen = choose_targets(found, names, take_all)
     # 間接の依存は, 名前で選ばなくても一緒に上げる (間にあるライブラリだけを
@@ -1450,7 +1548,9 @@ def bump(
     ]
     for line in version_lines(chosen):
         print(line)
-    moving = [target for target in chosen if not target.same()]
+    moving = [
+        target for target in chosen if not target.same() and not target.held
+    ]
     if dry_run:
         return 0
     if not moving:
@@ -1549,7 +1649,8 @@ def apply(
     if pinned is not None:
         changed_paths.append(pinned)
 
-    # lock (git の依存は新しいバージョンへ, editable の依存は変化を反映する)
+    # lock (submodule 以外は新しいバージョンへ, editable の依存は変化を
+    # 反映する)
     lock_changed: Optional[bool] = None
     locked = lock_dir(tree)
     if locked is not None:
