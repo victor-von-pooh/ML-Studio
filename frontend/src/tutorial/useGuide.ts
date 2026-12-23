@@ -472,6 +472,19 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         resting.current = null
         trace('point', { near: false })
         await reveal(element)
+        // 指す要素が見えない (畳んだ欄, 閉じたダイアログの中で大きさが 0) ときは, カーソルを動かさずに隠したまま
+        // にする (大きさが 0 の枠の位置, 画面の左上の角へ動くと, 関係の無い所を指して見えるため). 案内の流れは
+        // 見えるときと同じく進める
+        const hide = (reason: 'removed' | 'hidden') => {
+          cursor.current?.hide(timing.motion)
+          trace('hide', { reason })
+        }
+        const before = goneReason(element)
+        if (before !== null) {
+          hide(before)
+          await sleep(timing.beforePress, signal)
+          return
+        }
         const { x, y } = spotOf(element)
         const now = cursor.current?.position() ?? { x, y }
         // ダイアログの開閉で隠したカーソルは, 動かさずに当てる所でフェードインして出す
@@ -481,7 +494,13 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         cursor.current?.move(x, y, hidden ? 0 : ms, hidden ? timing.fade : 0)
         await sleep(ms, signal)
         // 動いている間にスクロールか描き直しで要素がずれたら, 着いた所で置き直す. 着いた後は, 要素が動いても
-        // 付いていく (resting)
+        // 付いていく (resting). 動いている間に見えなくなったら, そこで隠す
+        const after = goneReason(element)
+        if (after !== null) {
+          hide(after)
+          await sleep(timing.beforePress, signal)
+          return
+        }
         const at = spotOf(element)
         if (Math.hypot(at.x - x, at.y - y) > 2) cursor.current?.move(at.x, at.y, 0)
         resting.current = element

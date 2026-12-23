@@ -536,6 +536,43 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.stop())
   })
 
+  it('見えない要素を指すときは, カーソルを左上の角へ動かさずに隠したまま, 押して先へ進む', async () => {
+    vi.useFakeTimers()
+    const shown = boxed(document.createElement('button'))
+    const folded = document.createElement('section')
+    folded.hidden = true
+    const inside = document.createElement('button')
+    const clicked = vi.fn()
+    inside.addEventListener('click', clicked)
+    folded.append(inside)
+    document.body.append(shown, folded)
+    const steps = [
+      recorder(['見える所を指します。', '見えない所を押します。'], async (ctx) => {
+        await ctx.point(shown)
+        await ctx.say(1)
+        await ctx.press(inside)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 500)
+    })
+    expect(cursorElement().style.opacity).not.toBe('0')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(result.current.phase).toBe('done')
+    expect(clicked).toHaveBeenCalledTimes(1)
+    // 見えない要素の枠 (全て 0) へは動かず, 前に指した所で隠れている
+    expect(cursorElement().style.opacity).toBe('0')
+    expect(cursorElement().style.top).toBe('110px')
+    expect(cursorElement().style.left).toBe('70px')
+    act(() => result.current.stop())
+  })
+
   it('当てた要素の大きさと見え方から, カーソルを置いておけるかを決める', () => {
     const button = document.createElement('button')
     expect(goneReason(button)).toBe('removed')
