@@ -64,11 +64,9 @@ export function nextChapter(doc: Document): HTMLElement | null {
   return inPanel(doc, 'button', '次の章') ?? tutorialPanel(doc)
 }
 
-/** チュートリアルの欄の手順の並び (欄を畳んでいれば, 欄のつまみ) */
-function panelSteps(doc: Document): HTMLElement | null {
-  const panel = doc.getElementById('tutorial-panel')
-  const list = panel?.querySelector<HTMLElement>('ol') ?? null
-  return list ?? tutorialPanel(doc)
+/** チュートリアルの欄の「この章の説明を読む」(欄を畳んでいれば, 欄のつまみ) */
+function detailButton(doc: Document): HTMLElement | null {
+  return inPanel(doc, 'button', 'この章の説明を読む') ?? tutorialPanel(doc)
 }
 
 /** 読むだけの手順 (アプリは何もしない) */
@@ -113,13 +111,18 @@ export const CHAPTER0_GUIDE: readonly GuideStep[] = [
   ),
   read(
     '次にすることのバーです。次に何をするか、その理由、そこへ行くボタンを 1 つ出します。3 章で問題を書き出した後は、バーのボタンを押していけば結論の画面まで着きます。ホームでは出ず、問題の段階の画面を開くと出ます。',
-    3,
+    null,
     nextStepBar,
   ),
   read(
-    'チュートリアルの欄です。章ごとに、この章で決めること、手順、自分の課題ならどう決めるか、傘の課題での答えが並びます。段階を移っても開いたまま残ります。',
+    'チュートリアルの欄です。章ごとに手順の見出しが並びます。段階を移っても開いたまま残ります。',
     null,
     tutorialPanel,
+  ),
+  read(
+    '欄の「この章の説明を読む」を開くと、この章で決めること、手順の全文、自分の課題ならどう決めるか、傘の課題での答えが読めます。',
+    null,
+    detailButton,
   ),
   read(
     'あなたが決めるのは、課題をどう言い表すかと、出た結論を受け入れるかです。データの読み込みから学習と推論までの作業は、アプリが引き受けます。時間をかけるのは、3 章の問いと 5 章の結論の読み方です。',
@@ -164,7 +167,7 @@ export const CHAPTER1_GUIDE: readonly GuideStep[] = [
     2,
   ),
   last(
-    '1 章の案内はここまでです。自分の課題での決め方は、欄の「自分の課題なら」にあります。欄の「次の章」で 2 章へ進み、「画面で案内する」を押すと、データの用意の仕方を順に出します。',
+    '1 章の案内はここまでです。自分の課題での決め方は、欄の「この章の説明を読む」を開くと「自分の課題なら」に書いてあります。欄の「次の章」で 2 章へ進み、「画面で案内する」を押すと、データの用意の仕方を順に出します。',
     2,
     nextChapter,
   ),
@@ -265,9 +268,9 @@ export const APPENDIX_GUIDE: readonly GuideStep[] = [
     null,
   ),
   read(
-    '3 章から 6 章の画面の案内は、この一覧の答えを問題に入れます。案内で進めたなら、ここの答えを書き写さなくてかまいません。',
+    '答えの一覧は、欄の「この章の説明を読む」を開くと出ます。3 章から 6 章の画面の案内は、この一覧の答えを問題に入れます。案内で進めたなら、ここの答えを書き写さなくてかまいません。',
     null,
-    panelSteps,
+    detailButton,
   ),
   read(
     '流れで問われる任意の問いのうち、一覧に無いものは「答えない」を押してください。「調整する」の欄にたたんである問いのうち、一覧に無いものは開かずに進めてかまいません。',

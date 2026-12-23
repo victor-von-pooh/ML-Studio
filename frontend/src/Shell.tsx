@@ -67,7 +67,7 @@ import {
   stageUrl,
   type StageKey,
 } from './stages'
-import { CHAPTERS } from './tutorial/chapters'
+import { CHAPTERS, reachedPanelStep } from './tutorial/chapters'
 import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
 import { isReadingGuide } from './tutorial/reading'
 import { guideFor } from './tutorial/script'
@@ -1203,6 +1203,10 @@ export function Shell() {
               available: guide.available,
               active: guide.active,
               panelStep: guide.step?.panelStep ?? null,
+              reached:
+                guide.active && guideSteps !== null
+                  ? reachedPanelStep(guideSteps, guide.index)
+                  : null,
               reading: isReadingGuide(guideSteps),
               onStart: beginGuide,
             }}

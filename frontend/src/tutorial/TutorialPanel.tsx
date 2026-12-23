@@ -1,16 +1,26 @@
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   MousePointerClick,
   PanelRightClose,
+  Play,
   X,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
-import { CHAPTERS, chapterHeading, chapterPosition, type TutorialStep } from './chapters'
+import {
+  CHAPTERS,
+  TROUBLE,
+  chapterHeading,
+  chapterPosition,
+  type TutorialLink,
+  type TutorialStep,
+} from './chapters'
 
 /** 手順の文の `` で囲んだ所を等幅の字にする (列の名前などの入れる値) */
 function richText(text: string): ReactNode[] {
@@ -25,22 +35,75 @@ function richText(text: string): ReactNode[] {
   )
 }
 
-/** 画面の案内が今している手順の行の見た目 (左に青い線を引き, 地を淡くする) */
-const CURRENT_STEP = '-ml-2 rounded-r-md border-l-4 border-accent bg-accent-soft py-1 pr-1 pl-1'
+/** 画面の案内が今している手順の見出しの見た目 (左に青い線を引き, 地を淡くする) */
+const CURRENT_STEP = 'rounded-r-md border-l-4 border-accent bg-accent-soft font-bold'
 
-/** 手順の 1 行 (current は画面の案内が今している行か) */
-function Step({ step, current }: { step: TutorialStep; current: boolean }) {
-  const mark = current ? { 'aria-current': 'step' as const, className: CURRENT_STEP } : {}
-  if (typeof step === 'string') return <li {...mark}>{richText(step)}</li>
+/**
+ * 手順の見出しの 1 行. mark は画面の案内から見た行の様子 (current は今している行, done は済んだ行, null は
+ * 案内をしていないか, まだ先の行)
+ */
+function StepHeading({
+  step,
+  number,
+  mark,
+}: {
+  step: TutorialStep
+  number: number
+  mark: 'current' | 'done' | null
+}) {
   return (
-    <li {...mark}>
-      {richText(step.text)}
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-2">
-        {step.items.map((item) => (
-          <li key={item}>{richText(item)}</li>
-        ))}
-      </ul>
+    <li
+      aria-current={mark === 'current' ? 'step' : undefined}
+      className={`flex items-center gap-1.5 py-1 pr-1 pl-1 ${mark === 'current' ? CURRENT_STEP : 'border-l-4 border-transparent'} ${mark === 'done' ? 'text-ink-2' : ''}`}
+    >
+      <span aria-hidden className="inline-flex w-4 shrink-0 justify-center">
+        {mark === 'done' && <Check size={14} className="text-good-text" />}
+        {mark === 'current' && <Play size={12} className="fill-current text-accent-text" />}
+      </span>
+      <span className="min-w-0">
+        {number}. {step.heading}
+        {mark === 'done' && <span className="sr-only"> (済み)</span>}
+      </span>
     </li>
+  )
+}
+
+/** 手順の全文の 1 行 (「この章の説明を読む」の中に出す) */
+function StepText({ step }: { step: TutorialStep }) {
+  return (
+    <li>
+      {richText(step.text)}
+      {step.items !== undefined && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-2">
+          {step.items.map((item) => (
+            <li key={item}>{richText(item)}</li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+/** 新しいタブで開くリンクの並び */
+function Links({ links }: { links: readonly TutorialLink[] }) {
+  if (links.length === 0) return null
+  return (
+    <ul className="mt-3 space-y-1 text-sm">
+      {links.map((link) => (
+        <li key={link.href}>
+          <a
+            href={link.href}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-accent-text underline"
+          >
+            {link.label}
+            <ExternalLink size={12} aria-hidden />
+            <span className="sr-only">(新しいタブで開く)</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -59,6 +122,17 @@ function Notes({ title, notes }: { title: string; notes: string[] | undefined })
   )
 }
 
+/** 「この章の説明を読む」の中に出す, 画面の案内の注意 (案内をしている間は, 今どう進むかを出す) */
+function guideNote(active: boolean, reading: boolean): string {
+  if (active)
+    return reading
+      ? '画面で案内しています。吹き出しを読んで「次へ」を押すと、次の要点へ進みます。'
+      : '画面で案内しています。手順ごとに止まるので、吹き出しの「次へ」で次の手順へ進みます。'
+  return reading
+    ? '「画面で案内する」を押すと、この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、「次へ」で進みます。'
+    : '「画面で案内する」を押すと、アプリがカーソルを動かし、値を入れてボタンを押して見せます。手順ごとに止まり、「次へ」で次の手順へ進みます。ファイルを選ぶ所と、自分で決める所は自分で押します。'
+}
+
 /** 欄の下と頭のボタンの見た目 */
 const BUTTON =
   'inline-flex items-center gap-1 rounded-md border border-line px-2.5 py-1 text-sm hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
@@ -74,8 +148,9 @@ const FILL =
 const NEXT_FILLED = `inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-sm ${FILL} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`
 
 /**
- * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, この章で決めること, 手順,
- * 自分の課題なら, 傘の課題での答えと, 前の章, 次の章, 閉じるのボタンを出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
+ * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, 手順の見出しと, 前の章, 次の章, 閉じるのボタンを
+ * 出す. この章で決めること, 画面の案内の注意, 止まったときの戻り方, 手順の全文, 自分の課題なら, 傘の課題での答えは,
+ * 「この章の説明を読む」で開いたときだけ出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
  */
 export function TutorialPanel({
   chapter,
@@ -111,17 +186,21 @@ export function TutorialPanel({
   /**
    * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
    * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null), reading は
-   * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録)
+   * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録). reached は, 案内が今までに指した行の
+   * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null)
    */
   guide: {
     available: boolean
     active: boolean
     panelStep: number | null
+    reached?: number | null
     reading?: boolean
     onStart: () => void
   }
 }) {
   const item = CHAPTERS[chapter - 1] ?? CHAPTERS[0]
+  // 「この章の説明を読む」を開いているか (章を替えても開いたままにする. 案内を使わずに全文を読みながら進める人のため)
+  const [expanded, setExpanded] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement | null>(null)
   // 「前の章」「次の章」で替えたか (替えたときだけ章の題に focus を移す. 開いた直後や再読み込みでは移さない)
@@ -178,6 +257,13 @@ export function TutorialPanel({
   const nextFilled = !guide.available && (place === null || placeButton === null) && chapter < last
   // 案内をしている間は「この画面を開く」を出さない (案内が自分で画面を移るため)
   const placeShown = guide.active ? null : place
+  // 案内をしている間だけ, 今の行と済んだ行に印を付ける
+  const reached = guide.reached ?? guide.panelStep
+  const stepMark = (index: number): 'current' | 'done' | null => {
+    if (!guide.active) return null
+    if (guide.panelStep === index) return 'current'
+    return reached !== null && index <= reached ? 'done' : null
+  }
   return (
     <aside
       id="tutorial-panel"
@@ -215,34 +301,15 @@ export function TutorialPanel({
         >
           {chapterHeading(item)}
         </h2>
-        <h3 className="mt-3 text-sm font-bold">この章で決めること</h3>
-        <p className="mt-1 text-sm">{item.summary}</p>
-        {guide.available && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-            {guide.active ? (
-              <span className="min-w-0 flex-1">
-                {guide.reading
-                  ? '画面で案内しています。吹き出しを読んで「次へ」を押すと、次の要点へ進みます。'
-                  : '画面で案内しています。手順ごとに止まるので、吹き出しの「次へ」で次の手順へ進みます。'}
-              </span>
-            ) : (
-              <>
-                <span className="min-w-0 flex-1">
-                  {guide.reading
-                    ? 'この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、「次へ」で進みます。'
-                    : 'アプリがカーソルを動かし、値を入れてボタンを押して見せます。手順ごとに止まり、「次へ」で次の手順へ進みます。ファイルを選ぶ所と、自分で決める所は自分で押します。'}
-                </span>
-                <button
-                  type="button"
-                  onClick={guide.onStart}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1 text-sm ${guideFilled ? FILL : 'border-line hover:bg-surface-2'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
-                >
-                  <MousePointerClick size={14} aria-hidden />
-                  画面で案内する
-                </button>
-              </>
-            )}
-          </div>
+        {guide.available && !guide.active && (
+          <button
+            type="button"
+            onClick={guide.onStart}
+            className={`mt-3 inline-flex items-center gap-1 rounded-md border px-3 py-1 text-sm ${guideFilled ? FILL : 'border-line hover:bg-surface-2'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+          >
+            <MousePointerClick size={14} aria-hidden />
+            画面で案内する
+          </button>
         )}
         {placeShown !== null && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
@@ -258,36 +325,50 @@ export function TutorialPanel({
             )}
           </div>
         )}
-        {item.links && (
-          <ul className="mt-3 space-y-1 text-sm">
-            {item.links.map((link) => (
-              <li key={link.href}>
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-accent-text underline"
-                >
-                  {link.label}
-                  <ExternalLink size={12} aria-hidden />
-                  <span className="sr-only">(新しいタブで開く)</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-        <h3 className="mt-4 text-sm font-bold">手順</h3>
-        <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm">
+        <Links links={item.links ?? []} />
+        <ol aria-label="手順" className="mt-3 space-y-0.5 text-sm">
           {item.steps.map((step, index) => (
-            <Step
-              key={typeof step === 'string' ? step : step.text}
-              step={step}
-              current={guide.active && guide.panelStep === index}
-            />
+            <StepHeading key={step.heading} step={step} number={index + 1} mark={stepMark(index)} />
           ))}
         </ol>
-        <Notes title="自分の課題なら" notes={item.own} />
-        <Notes title="傘の課題での答え (例)" notes={item.example} />
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          aria-controls={expanded ? 'tutorial-detail' : undefined}
+          className="mt-3 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-sm text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {expanded ? (
+            <ChevronDown size={14} aria-hidden />
+          ) : (
+            <ChevronRight size={14} aria-hidden />
+          )}
+          この章の説明を読む
+        </button>
+        {expanded && (
+          <div
+            id="tutorial-detail"
+            data-testid="tutorial-detail"
+            className="mt-2 border-t border-line pt-2"
+          >
+            <h3 className="text-sm font-bold">この章で決めること</h3>
+            <p className="mt-1 text-sm">{item.summary}</p>
+            {guide.available && (
+              <p className="mt-3 rounded-md border border-line px-3 py-2 text-sm">
+                {guideNote(guide.active, guide.reading === true)}
+              </p>
+            )}
+            {item.place !== null && <Links links={[TROUBLE]} />}
+            <h3 className="mt-4 text-sm font-bold">手順</h3>
+            <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm">
+              {item.steps.map((step) => (
+                <StepText key={step.heading} step={step} />
+              ))}
+            </ol>
+            <Notes title="自分の課題なら" notes={item.own} />
+            <Notes title="傘の課題での答え (例)" notes={item.example} />
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 border-t border-line px-4 py-2">
         <button

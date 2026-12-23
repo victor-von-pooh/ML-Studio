@@ -148,6 +148,20 @@ async function wanderWhilePicking(page: Page, picker: Locator, place: string): P
   await expect(picker).toBeVisible()
 }
 
+/**
+ * 欄の手順の見出しで, 案内が今指している行 (panelStep. 0 から) に今の印が付き, 最初の行が済みになっているか
+ * (どの行も指していない手順では見ない)
+ */
+async function expectPanelMark(page: Page, panelStep: number | null): Promise<void> {
+  if (panelStep === null) return
+  const rows = page
+    .getByTestId('tutorial-panel')
+    .getByRole('list', { name: '手順' })
+    .getByRole('listitem')
+  await expect(rows.nth(panelStep)).toHaveAttribute('aria-current', 'step')
+  if (panelStep > 0) await expect(rows.first()).toContainText('(済み)')
+}
+
 /** 画面の写真を撮る (写真の置き場所 E2E_SHOTS を渡したときだけ. 画面を目で確かめるため) */
 async function snap(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_SHOTS
@@ -191,6 +205,7 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
     }
     if (index === total - 1) break
     await waitReady(bubble, index, total)
+    await expectPanelMark(page, CHAPTER3_GUIDE[index]!.panelStep)
     // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない)
     if (index === 1) made = problemId(page)
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
@@ -364,14 +379,20 @@ async function readChapter(
   onStep?: (index: number) => Promise<void>,
 ): Promise<void> {
   const panel = await openChapter(page, position)
-  await expect(panel).toContainText('アプリは画面に何も入れず')
+  // 案内の注意は, 「この章の説明を読む」で開いたときだけ出す (開いたかは章を替えても残る)
+  const detail = panel.getByRole('button', { name: 'この章の説明を読む' })
+  if ((await detail.getAttribute('aria-expanded')) !== 'true') await detail.click()
+  await expect(panel.getByTestId('tutorial-detail')).toContainText('アプリは画面に何も入れず')
   await panel.getByRole('button', { name: '画面で案内する' }).click()
-  await expect(panel).toContainText('吹き出しを読んで「次へ」を押すと、次の要点へ進みます。')
+  await expect(panel.getByTestId('tutorial-detail')).toContainText(
+    '吹き出しを読んで「次へ」を押すと、次の要点へ進みます。',
+  )
   const bubble = page.getByRole('region', { name: '画面の案内' })
   const total = steps.length
   for (let index = 0; index < total; index++) {
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
     await expect(bubble).toContainText(steps[index]!.lines.at(-1)!)
+    await expectPanelMark(page, steps[index]!.panelStep)
     await onStep?.(index)
     await snap(page, `${shot}-${index + 1}`)
     if (index === total - 1) break
