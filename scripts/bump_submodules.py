@@ -32,7 +32,7 @@ INDIRECT = "間接の依存"
 # の環境の条件や #subdirectory は見ない. URL は最後の @ の前まで)
 PINNED_LINE = re.compile(
     r"^\s*([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*@\s*git\+(\S+)"
-    r"@([0-9a-fA-F]{7,40})(?![0-9a-fA-F])"
+    r"@([0-9a-fA-F]{7,40})(?![\w.-])"
 )
 
 # ML-Studio のルート (取り込む側のリポジトリを, その親の下で名前で探す)
@@ -675,6 +675,33 @@ def pinned_targets(
     return targets
 
 
+def needed_names(entry: dict[str, object]) -> set[str]:
+    """
+    lock の package 1 つが依存に持つパッケージの名前を集める関数
+
+    Parameters
+    ----------
+    entry: dict[str, object]
+        lock の package の 1 つ
+
+    Returns
+    ----------
+    names: set[str]
+        dependencies, optional-dependencies, dev-dependencies の名前
+    """
+    groups: list[object] = [entry.get("dependencies")]
+    for key in ("optional-dependencies", "dev-dependencies"):
+        table = entry.get(key)
+        if isinstance(table, dict):
+            groups += list(table.values())
+    names = {
+        str(item.get("name")) for group in groups if isinstance(group, list)
+        for item in group if isinstance(item, dict)
+    }
+
+    return names
+
+
 def indirect_targets(
     shell: Shell, repo: Path, packages: list[dict[str, object]],
     owners: Optional[set[str]], found: list[Target]
@@ -713,17 +740,13 @@ def indirect_targets(
         ):
             continue
         held = ""
-        if "?rev=" in locked.split("#")[0]:
-            # 固定しているのは, この依存を依存に持つパッケージ
-            holders = []
-            for other in packages:
-                needs = other.get("dependencies")
-                if isinstance(needs, list) and any(
-                    isinstance(item, dict) and item.get("name") == package
-                    for item in needs
-                ):
-                    holders.append(str(other.get("name")))
-            held = ", ".join(sorted(holders)) or "間にあるライブラリ"
+        if re.search(r"\?(rev|tag)=", locked.split("#")[0]):
+            # 固定しているのは, この依存を依存に持つパッケージ (extra と
+            # 開発用の依存の並びも見る)
+            held = ", ".join(sorted(
+                str(other.get("name")) for other in packages
+                if package in needed_names(other)
+            )) or "間にあるライブラリ"
         url = locked.split("#")[0].split("?")[0]
         targets.append(Target(
             name=repo_name(url), kind=INDIRECT, key=package, url=url,
@@ -794,8 +817,8 @@ def version_lines(targets: list[Target]) -> list[str]:
         f"{target.name} ({target.kind}): {target.old[:7]} → "
         f"{target.new[:7]}" + (
             " (同じ)" if target.same()
-            else f" (上げない: {target.held} が {target.old[:7]} に固定して"
-            f"います. 先に {target.held} へ {target.name} を取り込むと"
+            else f" (上げない: {target.held}が {target.old[:7]} に固定して"
+            f"います. 先にそのライブラリへ {target.name} を取り込むと"
             "上がります)" if target.held else ""
         )
         for target in targets

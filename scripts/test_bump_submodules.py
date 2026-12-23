@@ -447,7 +447,9 @@ class PinTest(unittest.TestCase):
 [[package]]
 name = "ml-quest"
 source = { editable = "../ML-Quest" }
-dependencies = [{ name = "ml-modelcontrol" }]
+
+[package.optional-dependencies]
+data = [{ name = "ml-modelcontrol" }]
 """
         repo, shell = self.indirect_run(
             held,
@@ -457,7 +459,7 @@ dependencies = [{ name = "ml-modelcontrol" }]
         self.assertEqual(code, 0, out)
         self.assertIn(
             "ML-ModelControl (間接の依存): aaaaaaa → bbbbbbb (上げない: "
-            "ml-quest が aaaaaaa に固定しています. 先に ml-quest へ "
+            "ml-questが aaaaaaa に固定しています. 先にそのライブラリへ "
             "ML-ModelControl を取り込むと上がります)", out
         )
         lock_call = next(args for args in shell.calls
@@ -524,6 +526,13 @@ dependencies = [{ name = "ml-modelcontrol" }]
             bump.pinned_targets(FakeShell(remote_rules(NEW)), self.base,
                                 project, [])
         self.assertIn("ml-eda の固定が食い違っています", str(caught.exception))
+        # 16 進で始まるブランチ名はコミットと読まない
+        branch = {"project": {"dependencies": [
+            f"ml-eda @ git+{EDA_URL}@deadbeef-fix"
+        ]}}
+        self.assertEqual(bump.pinned_targets(
+            FakeShell(remote_rules(NEW)), self.base, branch, []
+        ), [])
         # 同じ固定を 2 か所に書くのは 1 つにまとめる
         same = {"project": {"optional-dependencies": {
             "a": [f"ml-eda[image] @ git+{EDA_URL}@{OLD[:7]}"],
