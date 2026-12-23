@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 
-import { INSTANT_GUIDE } from './driver'
+import { GuideMismatch, INSTANT_GUIDE } from './driver'
 import type { GuideContext, GuideStep } from './script'
 import {
   FOLLOW_MS,
@@ -762,6 +762,71 @@ describe('画面の案内の手順の流れ', () => {
       expect(result.current.currentTarget()).toBe(coming)
     })
 
+    it('既に同じ値が入っていて入れ直さなかった欄も, 入れて終えた手順として扱う', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { coming } = place()
+      const field = boxed(document.createElement('input'), 200)
+      field.value = 'abc'
+      document.body.append(field)
+      const steps = [
+        aimed(
+          () => field,
+          async (ctx) => {
+            await ctx.press(coming)
+            // 押した後に, 既に同じ値の欄を指す (入れ直さない)
+            await ctx.type(field, 'abc')
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('選択の欄で選んで終えた手順も, 入れて終えた手順として扱う', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { coming } = place()
+      const select = boxed(document.createElement('select'), 200)
+      select.innerHTML = '<option value="a">a</option><option value="b">b</option>'
+      document.body.append(select)
+      const changed = vi.fn()
+      select.addEventListener('change', changed)
+      const steps = [
+        aimed(
+          () => select,
+          (ctx) => ctx.choose(select, 'b'),
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(select.value).toBe('b')
+      expect(changed).toHaveBeenCalledTimes(1)
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('押した後に画面が台本と合わずに止まったときは, 次の手順で押す所を光らせない', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      const steps = [
+        aimed(
+          () => last,
+          async (ctx) => {
+            await ctx.press(last)
+            throw new GuideMismatch('合いません。')
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('error'))
+      expect(result.current.currentTarget()).toBe(last)
+    })
+
     it('読む所を指して終えた手順の後は, 読む所を光らせたままにする', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { last, coming } = place()
@@ -845,6 +910,10 @@ describe('画面の案内の手順の流れ', () => {
       const { result } = renderHook(() => useGuide(steps))
       act(() => result.current.start())
       await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(coming)
+      // 「次へ」の後も, まだ何も指していない間は firstTarget を光らせる (待つ間と同じ所)
+      act(() => result.current.next())
+      expect(result.current.phase).toBe('running')
       expect(result.current.currentTarget()).toBe(coming)
     })
 

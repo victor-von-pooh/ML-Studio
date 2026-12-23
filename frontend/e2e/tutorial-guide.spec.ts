@@ -213,6 +213,12 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
       made = problemId(page)
       await expectAhead(page, bubble)
     }
+    // ファイルを選んで「次へ」を待つ間は, 読み方を決めるダイアログの最後に押す「この読み方で読む」でなく,
+    // 次の手順で最初に入れる列の名前の欄を光らせる
+    if (picks(index)) {
+      const shape = page.getByRole('dialog', { name: /^読み方を決める/ })
+      await spotlightAround(page, shape.getByRole('textbox', { name: /^1 列目（年月日）の名前$/ }))
+    }
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
 

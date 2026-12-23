@@ -1,8 +1,9 @@
 import { act, render, screen } from '@testing-library/react'
 
+import { INSTANT_GUIDE } from './driver'
 import type { GuideStep } from './script'
 import { Spotlight } from './Spotlight'
-import { GUIDE_ATTRIBUTE, GUIDE_TIMING, type Guide } from './useGuide'
+import { GUIDE_ATTRIBUTE, GUIDE_TIMING, useGuide, type Guide } from './useGuide'
 
 // 画面の案内の吹き出し (docs/DESIGN.md 12 の節の「画面の案内」) のボタンと, 描く先の入れ物を確かめる
 
@@ -150,6 +151,84 @@ describe('画面の案内の吹き出し', () => {
       expect(region()).toHaveStyle({ opacity: '1' })
       expect(region().style.top).not.toBe(before)
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('前に光らせていた所が画面から消えていれば, フェードせずにすぐ移す', () => {
+      vi.useFakeTimers()
+      const last = boxed(100, 40)
+      const coming = boxed(500, 40)
+      let target: Element = last
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      last.remove()
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      const region = screen.getByRole('region', { name: '画面の案内' })
+      expect(region).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region.style.top)).toBeGreaterThan(400)
+    })
+
+    it('動きを減らす設定では, フェードせずにすぐ移す', () => {
+      vi.useFakeTimers()
+      const original = window.matchMedia
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('reduce'),
+      })) as unknown as typeof window.matchMedia
+      try {
+        const last = boxed(100, 40)
+        const coming = boxed(500, 40)
+        let target: Element = last
+        const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        target = coming
+        rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+        const region = screen.getByRole('region', { name: '画面の案内' })
+        expect(region).toHaveStyle({ opacity: '1' })
+        expect(Number.parseFloat(region.style.top)).toBeGreaterThan(400)
+      } finally {
+        window.matchMedia = original
+      }
+    })
+
+    it('「次へ」を押した直後に, 枠が前の手順で押した所へ戻らない', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      try {
+        const last = boxed(100, 40)
+        const coming = boxed(500, 40)
+        const steps: GuideStep[] = [
+          {
+            lines: ['押します。'],
+            panelStep: null,
+            target: () => last,
+            run: (ctx) => ctx.press(last),
+          },
+          {
+            lines: ['次を押します。'],
+            panelStep: null,
+            target: () => coming,
+            run: (ctx) => ctx.press(coming),
+          },
+          { lines: ['終わりです。'], panelStep: null, target: () => null, run: async () => {} },
+        ]
+        const holder: { guide: Guide | null } = { guide: null }
+        function Both() {
+          const guide = useGuide(steps)
+          holder.guide = guide
+          return <Spotlight guide={guide} />
+        }
+        render(<Both />)
+        act(() => holder.guide!.start())
+        await vi.waitFor(() => expect(holder.guide!.phase).toBe('ready'))
+        const ring = () => Number.parseFloat(screen.getByTestId('tutorial-spotlight').style.top)
+        await vi.waitFor(() => expect(ring()).toBeGreaterThan(400))
+        // 「次へ」の後, 吹き出しの描き直しの最初のフレームでも, 枠は待つ間に光らせていた所に残る
+        act(() => holder.guide!.next())
+        expect(holder.guide!.phase).toBe('running')
+        expect(ring()).toBeGreaterThan(400)
+        act(() => holder.guide!.stop())
+      } finally {
+        delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
+      }
     })
 
     it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {

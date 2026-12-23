@@ -8,6 +8,7 @@ import {
   checkAbort,
   isVisible,
   openDialog,
+  selectValue,
   sleep,
   typeText,
 } from './driver'
@@ -553,6 +554,15 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         changedAt = Date.now()
         await sleep(timing.afterPress, signal)
       },
+      choose: async (element, value) => {
+        await point(element)
+        if (signal.aborted) throw new GuideAborted()
+        await operate(async () => {
+          trace('choose', { value })
+          selectValue(element, value)
+        })
+        acted.current = true
+      },
       waitUser: async (target, text, done) => {
         if (done()) return
         // 今の文を出し終えてから, 待つ文に替える
@@ -663,8 +673,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   }, [steps, state.index, state.phase])
   /**
    * 今光らせる要素. 使う人を待っている間は待つ所. 押すか入れるかで手順を終えて「次へ」を待つ間は, 次の手順で
-   * 押す所 (nextTarget. 吹き出しもその近くへ移る). 他はアプリが最後に指した所 (まだ指していないか, 画面から
-   * 消えたときは手順の光らせる所)
+   * 押す所 (nextTarget. 吹き出しもその近くへ移る). 他はアプリが最後に指した所. まだ指していなければ手順で最初に
+   * 押す所 (firstTarget, 無ければ target), 指した所が画面から消えたときは手順の光らせる所 (target)
    */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
@@ -672,8 +682,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const ahead = nextTarget()
     if (ahead !== null) return ahead
     const last = pointed.current
-    if (last !== null && last.isConnected) return last
-    return step.target(document)
+    if (last !== null) return last.isConnected ? last : step.target(document)
+    // まだ何も指していなければ, 手順で最初に押す所 (「次へ」を待つ間に光らせていた所)
+    return (step.firstTarget ?? step.target)(document)
   }, [step, state.phase, nextTarget])
   const start = useCallback(() => {
     memo.current = { problem: null }
@@ -681,7 +692,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   }, [total])
   const next = useCallback(() => {
     // 次の手順が流れ始めたときに, 前の手順で指した所へ枠と吹き出しが一度戻らないよう, 先に外す
-    // (次の手順では, 指すまで手順の光らせる所, つまり待つ間に光らせていた所を光らせる)
+    // (次の手順では, 指すまで手順で最初に押す所 (firstTarget, 無ければ target), つまり待つ間に光らせていた所を
+    // 光らせる)
     pointed.current = null
     dispatch({ type: 'next', total })
   }, [total])

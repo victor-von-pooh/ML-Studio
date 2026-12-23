@@ -271,7 +271,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     await expect(bubble).toContainText(CHAPTER5_GUIDE[index]!.lines.at(-1)!)
     if (index === 0) {
-      // 段をつなぐ画面へ移った. 押した所 (推論パッケージの登録の後の画面) を光らせたまま止まる
+      // 段をつなぐ画面へ移った. 次の手順で押す「推論するデータ」の「選ぶ」を光らせて止まる
       await snap(page, 'chain')
     }
     if (index >= 3 && index < total - 1) {
