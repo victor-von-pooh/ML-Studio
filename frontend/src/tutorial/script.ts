@@ -732,14 +732,15 @@ export const OVERWRITE_TEXTS = [
 ] as const
 
 /**
- * 書き出すダイアログで, exportAndGo が最初に光らせる所 (ダイアログが開いていなければ null). 直すところが
- * 残っていて「それでも書き出す」にチェックが無ければそのチェック (使う人が決める所), 他は「書き出して次の段階へ」
+ * 書き出すダイアログで, exportAndGo が最初に押す「書き出して次の段階へ」(ダイアログが開いていなければ null).
+ * 直すところが残っていて「それでも書き出す」にチェックが無ければ null (前の置き方のまま). 書き出すかは使う人が
+ * 決める所なので, 一覧を読むよう出す文 (「次へ」の後に出る) より前に光らせないため
  */
 export function exportFirst(doc: Document): HTMLElement | null {
   const dialog = namedDialog(doc, EXPORT)
   if (dialog === null) return null
   const accept = findByRole(dialog, 'checkbox', ACCEPT)
-  if (accept instanceof HTMLInputElement && !accept.checked) return accept
+  if (accept instanceof HTMLInputElement && !accept.checked) return null
   return findByRole(dialog, 'button', /書き出して次の段階へ$/)
 }
 
@@ -767,25 +768,36 @@ async function exportAndGo(
       ACCEPT_TEXTS,
       () => accept.checked || !accept.isConnected,
     )
+  const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
+  // 「次へ」を待つ間に光らせた「書き出して次の段階へ」を使う人が押していれば, 押し直さずに続きを待つ.
+  // 書き出している間はボタンが押せないので, データの分析の段階へ移るか, 上書きを断られるまで待つ
   const go = await waitFor(
     () => {
+      if (moved()) return 'moved'
+      const box = overwriteRefused(doc)
+      if (box !== null) return box
       const open = namedDialog(doc, EXPORT)
       const button = open === null ? null : findByRole(open, 'button', /書き出して次の段階へ$/)
       return button instanceof HTMLButtonElement && !button.disabled ? button : null
     },
     signal,
     '「書き出して次の段階へ」',
-  )
-  if (lines) await ctx.say(lines.press, go)
-  await ctx.press(go)
-  if (lines) ctx.cue(lines.after)
-  const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
-  const refused = await waitFor(
-    () => (moved() ? 'moved' : overwriteRefused(doc)),
-    signal,
-    'データの分析の段階',
     60_000,
   )
+  if (go === 'moved') return
+  // 使う人が押して上書きを断られていれば, go は「上書きする」のチェック
+  let refused: HTMLInputElement | 'moved'
+  if (go instanceof HTMLButtonElement) {
+    if (lines) await ctx.say(lines.press, go)
+    await ctx.press(go)
+    if (lines) ctx.cue(lines.after)
+    refused = await waitFor(
+      () => (moved() ? 'moved' : overwriteRefused(doc)),
+      signal,
+      'データの分析の段階',
+      60_000,
+    )
+  } else refused = go
   if (refused === 'moved') return
   // 書き出す場所に前に書き出したファイルがあった. 上書きするかは使う人が決めるので, チェックを光らせて待つ
   await ctx.waitUser(
@@ -1305,6 +1317,8 @@ const RUN = /^\/train\/projects\/[^/]+\/runs\/[^/]+/
 const MODEL_DIALOG = 'データセットと学習のプロジェクト'
 /** データの分析の段階の, 学習のプロジェクトへ書き出す欄 */
 const DATASET_EXPORT = '学習のプロジェクトへ書き出す'
+/** 書き出している間の「学習のプロジェクトへ書き出す」の名前 */
+const EXPORTING_DATASET = '書き出し中…'
 
 /** 上部のバーの「段」の欄で選んでいる段の順 (0 から. 段の欄が無ければ 0) */
 function currentPart(doc: Document): number {
@@ -1470,27 +1484,35 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
   if (onPath(doc, MODEL_STAGE) || onPath(doc, /^\/train(\/|$)/)) return
   const region = await waitFor(() => findRegion(doc, DATASET_EXPORT), signal, '書き出す欄')
   if (statusSays(region, '書き出しました')) return
-  await waitFor(
-    () => findText(doc, '問題との食い違いはありません。'),
-    signal,
-    '食い違いの確認',
-    30_000,
-    '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
-  )
-  // 食い違いの確認を待つ間に書き出す欄が描き直されることがあるので, 欄から探し直す
-  const button = await waitFor(
-    () => {
-      const now = findRegion(doc, DATASET_EXPORT)
-      return now === null ? null : findByRole(now, 'button', DATASET_EXPORT)
-    },
-    signal,
-    `「${DATASET_EXPORT}」`,
-  )
-  await ctx.press(button)
   const written = () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました')
   const overwrite = () => {
     const dialog = namedDialog(doc, DATASET_EXPORT)
     return dialog === null ? null : findByRole(dialog, 'button', OVERWRITE_DATASET)
+  }
+  // 「次へ」を待つ間に光らせたボタンを使う人が押していれば (書き出している途中か, 上書きを聞かれている),
+  // 押し直さずに続きを待つ
+  const exporting = () => {
+    const now = findRegion(doc, DATASET_EXPORT)
+    return now !== null && findByRole(now, 'button', EXPORTING_DATASET) !== null
+  }
+  if (!exporting() && overwrite() === null) {
+    await waitFor(
+      () => findText(doc, '問題との食い違いはありません。'),
+      signal,
+      '食い違いの確認',
+      30_000,
+      '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
+    )
+    // 食い違いの確認を待つ間に書き出す欄が描き直されることがあるので, 欄から探し直す
+    const button = await waitFor(
+      () => {
+        const now = findRegion(doc, DATASET_EXPORT)
+        return now === null ? null : findByRole(now, 'button', DATASET_EXPORT)
+      },
+      signal,
+      `「${DATASET_EXPORT}」`,
+    )
+    await ctx.press(button)
   }
   const failed = '学習のプロジェクトへの書き出しが終わりませんでした。画面の文を読んでください。'
   const first = await waitFor(
@@ -1748,15 +1770,23 @@ async function goTrain(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, LAUNCH) || onPath(doc, JOB) || onPath(doc, RUN)) return
   if (!onPath(doc, PROJECT_PAGE)) {
-    const entry = await waitFor(() => trainEntry(doc), signal, '「学習・評価の段階へ」')
-    // 段階の並びのリンクはダイアログの外にあるので, ダイアログを閉じてから押す
-    const dialog = namedDialog(doc, MODEL_DIALOG)
-    if (dialog !== null && !dialog.contains(entry)) {
-      const close = findByRole(dialog, 'button', '閉じる')
-      if (close !== null) await ctx.press(close)
-      await waitFor(() => namedDialog(doc, MODEL_DIALOG) === null, signal, 'ダイアログを閉じる所')
+    // 「次へ」を待つ間に光らせた「学習・評価の段階へ」を使う人が押していれば, 学習・評価の段階へ移るので,
+    // 押し直さずに続きを待つ
+    const entry = await waitFor(
+      () => (onPath(doc, TRAIN_STAGE) ? 'moved' : trainEntry(doc)),
+      signal,
+      '「学習・評価の段階へ」',
+    )
+    if (entry !== 'moved') {
+      // 段階の並びのリンクはダイアログの外にあるので, ダイアログを閉じてから押す
+      const dialog = namedDialog(doc, MODEL_DIALOG)
+      if (dialog !== null && !dialog.contains(entry)) {
+        const close = findByRole(dialog, 'button', '閉じる')
+        if (close !== null) await ctx.press(close)
+        await waitFor(() => namedDialog(doc, MODEL_DIALOG) === null, signal, 'ダイアログを閉じる所')
+      }
+      await ctx.press(entry)
     }
-    await ctx.press(entry)
   }
   // 前に登録した学習のプロジェクトでは, 学習を起動する画面でなくプロジェクトの画面が開く
   const reached = await waitFor(

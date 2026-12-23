@@ -517,14 +517,15 @@ describe('画面の案内の台本', () => {
     ).toHaveLength(2)
   })
 
-  it('書き出す手順で最初に光らせるのは, チェックの無い「それでも書き出す」か「書き出して次の段階へ」', () => {
+  it('書き出す手順で最初に押すのは「書き出して次の段階へ」で, チェックの無い「それでも書き出す」があれば光らせない', () => {
     document.body.innerHTML = `
       <dialog open aria-label="学習のプロジェクトを書き出す">
         <label><input type="checkbox" />それでも書き出す (一覧を確認した)</label>
         <button>答えていない問いが残ったまま書き出して次の段階へ</button>
       </dialog>`
     const box = document.querySelector('input')!
-    expect(exportFirst(document)).toBe(box)
+    // 書き出すかは使う人が決める所なので, 一覧を読むよう出す文より前に光らせない
+    expect(exportFirst(document)).toBeNull()
     box.checked = true
     expect(exportFirst(document)).toBe(document.querySelector('button'))
     const steps = CHAPTER3_GUIDE.filter((step) =>
@@ -534,6 +535,28 @@ describe('画面の案内の台本', () => {
     for (const step of steps) expect(step.firstTarget).toBe(exportFirst)
     document.body.innerHTML = ''
     expect(exportFirst(document)).toBeNull()
+  })
+
+  it('「次へ」を待つ間に使う人が「書き出して次の段階へ」を押していれば, 押し直さずにデータの分析の段階へ移るのを待つ', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    // 使う人が押した後で, 書き出している間はボタンが押せず, 少し後にデータの分析の段階へ移る
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <button disabled>書き出しています…書き出して次の段階へ</button>
+      </dialog>`
+    setTimeout(() => {
+      document.querySelector('dialog')!.remove()
+      window.history.replaceState(null, '', '/data/sources')
+    }, 50)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
+    )!
+    await exportStep.run(ctx)
+    expect(pressed).toEqual([])
+    window.history.replaceState(null, '', '/')
   })
 
   it('「調整する」の欄が開いていれば, 段を足す手順で最初に入れるのは「足す段の名前」', () => {
@@ -655,6 +678,37 @@ describe('4 章の台本', () => {
     // 書き出した後にもう一度動かしても, 押し直さない
     await step('「保存と書き出し」の欄で、1 段目').run(ctx)
     expect(pressed).toHaveLength(1)
+  })
+
+  it('「次へ」を待つ間に使う人が「学習のプロジェクトへ書き出す」を押していれば, 押し直さずに書き出したことを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    // 書き出している間は, ボタンの名前が「書き出し中…」に替わる
+    document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+      <section aria-label="学習のプロジェクトへ書き出す"><button disabled>書き出し中…</button><p role="status"></p></section>`
+    setTimeout(() => {
+      document.querySelector('section')!.innerHTML =
+        '<button>学習のプロジェクトへ書き出す</button><p role="status">学習のプロジェクトへ書き出しました</p>'
+    }, 50)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual([])
+  })
+
+  it('「次へ」を待つ間に使う人が「学習・評価の段階へ」を押していれば, 押し直さずに学習を起動する画面を待つ', async () => {
+    window.history.replaceState(null, '', '/model/editor?project=p1')
+    // 押した後でダイアログが閉じ, 少し後に学習・評価の段階へ移る
+    document.body.innerHTML = '<div id="stage"></div>'
+    setTimeout(
+      () => window.history.replaceState(null, '', '/train/projects/x/launch?project=p1'),
+      50,
+    )
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「学習・評価の段階へ」を押します').run(ctx)
+    expect(pressed).toEqual([])
   })
 
   it('食い違いの確認を待つ間に書き出す欄が描き直されても, 新しい欄のボタンを押す', async () => {
