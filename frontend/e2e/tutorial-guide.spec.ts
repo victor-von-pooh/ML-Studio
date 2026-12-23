@@ -11,7 +11,8 @@ import {
   CHAPTER2_GUIDE,
   CHAPTER7_GUIDE,
 } from '../src/tutorial/reading.ts'
-import { CHAPTER3_GUIDE, type GuideStep } from '../src/tutorial/script.ts'
+import { CHAPTER3_GUIDE, CHAPTER3_PARTS, type GuideStep } from '../src/tutorial/script.ts'
+import { GUIDE_TRACE } from '../src/tutorial/trace.ts'
 
 /** 画面の要素の矩形 */
 type Box = { x: number; y: number; width: number; height: number }
@@ -246,11 +247,13 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
   await expect(page.getByTestId('tutorial-panel')).toBeAttached()
 })
 
-test('アプリが入れている途中で画面を触ると止まり, 続きを任せると最後まで入れる', async ({
+test('アプリが入れている途中で画面を触ると止まり, 続きを任せると止まった区切りから続けて, 前の区切りを語り直さない', async ({
   page,
 }) => {
   // 本当の速さ (カーソルの移動と押す前後の間が 3 秒ずつ) で流すので, 長めに取る
-  test.setTimeout(600_000)
+  test.setTimeout(900_000)
+  // 案内の動きの記録を残す (続けた後に出した文を見るため)
+  await page.addInitScript(`window[${JSON.stringify(GUIDE_TRACE)}] = []`)
   await openStudio(page)
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
@@ -258,37 +261,63 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
   await waitReady(bubble, 0, total)
   // 案内が動かすカーソルを出している
   await expect(page.getByTestId('tutorial-cursor')).toBeAttached()
+  const resume = bubble.getByRole('button', { name: '続きを任せる' })
+  // 段階の画面の左の余白を押して止める. 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き
+  // 直されるため). 止めるのはアプリが操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を
+  // 出して待つ間に当たったら押し直す
+  const touch = async () => {
+    await expect(async () => {
+      await page.mouse.click(8, 400)
+      await expect(resume).toBeVisible({ timeout: 300 })
+    }).toPass({ timeout: 60_000 })
+    await expect(bubble).toContainText(`2 / ${total}`)
+  }
+  const id = () => problemId(page)
+  /** 問い keys の保存した答え */
+  const answers = async (keys: string[]) => {
+    const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id())}`)
+    const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
+    return keys.map((key) => problem.questions.find((item) => item.id === key)?.value ?? null)
+  }
+  const expected = (keys: string[]) =>
+    keys.map((key) => BEFORE_DATA.find(([item]) => item === key)?.[1])
 
-  // 1 の節の問いを入れている途中 (2 つ目の問いを入れ始めた所) で, 段階の画面の左の余白を押す.
-  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため). 止めるのはアプリが
-  // 操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を出して待つ間に当たったら押し直す
+  // 1 の節 (1〜4 の節に答える手順の 1 つ目の区切り) の問いを入れている途中で止め, 続きを任せると,
+  // 1 の節を最後まで入れる
   await bubble.getByRole('button', { name: '次へ' }).click()
   await expect(page.locator('[id="q-issue.pain"]')).not.toHaveValue('', STEP_DONE)
-  const resume = bubble.getByRole('button', { name: '続きを任せる' })
-  await expect(async () => {
-    await page.mouse.click(8, 400)
-    await expect(resume).toBeVisible({ timeout: 300 })
-  }).toPass({ timeout: 30_000 })
-  await expect(bubble).toContainText(`2 / ${total}`)
-
-  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れる (同じ手順は 4 の節まで続くので,
-  // 手順を終えるのは待たずに, 1 の節の答えが入ったかを API で見る)
-  await bubble.getByRole('button', { name: '続きを任せる' }).click()
-  const id = problemId(page)
-  const answers = async () => {
-    const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
-    const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
-    return ['issue.owner', 'issue.pain', 'issue.current'].map(
-      (key) => problem.questions.find((item) => item.id === key)?.value ?? null,
-    )
-  }
+  await touch()
+  await resume.click()
+  const first = ['issue.owner', 'issue.pain', 'issue.current']
   await expect
-    .poll(answers, { timeout: 300_000, intervals: [2_000] })
-    .toEqual(
-      ['issue.owner', 'issue.pain', 'issue.current'].map(
-        (key) => BEFORE_DATA.find(([item]) => item === key)?.[1],
-      ),
-    )
+    .poll(() => answers(first), { timeout: 300_000, intervals: [2_000] })
+    .toEqual(expected(first))
+
+  // 3 の節 (3 つ目の区切り) の途中で止めて続きを任せると, 3 の節の最初の文から出し, 1 の節と 2 の節へ
+  // 戻らずに, 4 の節まで入れて止まる
+  const [, , third] = CHAPTER3_PARTS[1]!
+  await expect(bubble).toContainText(third!.lines[0]!, STEP_DONE)
+  await touch()
+  const mark = await page.evaluate(
+    (key) => ((window as unknown as Record<string, unknown[]>)[key] ?? []).length,
+    GUIDE_TRACE,
+  )
+  await resume.click()
+  await expect(bubble).toContainText(third!.lines[0]!)
+  await waitReady(bubble, 1, total)
+  const after = await page.evaluate(
+    ([key, from]) =>
+      ((window as unknown as Record<string, { kind: string; text?: string }[]>)[key] ?? [])
+        .slice(from)
+        .filter((entry) => entry.kind === 'step' || entry.kind === 'line')
+        .map((entry) => entry.text ?? ''),
+    [GUIDE_TRACE, mark] as const,
+  )
+  const earlier = CHAPTER3_PARTS[1]!.slice(0, 2).flatMap((part) => part.lines)
+  expect(after[0]).toBe(third!.lines[0])
+  expect(after.filter((text) => earlier.includes(text))).toEqual([])
+  const later = ['issue.kpi.unit', 'action.what', 'action.who', 'action.when']
+  expect(await answers(later)).toEqual(expected(later))
   await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
   await bubble.getByRole('button', { name: '案内をやめる' }).click()
   await expect(page.getByRole('region', { name: '画面の案内' })).toHaveCount(0)

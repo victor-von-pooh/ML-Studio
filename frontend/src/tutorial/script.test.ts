@@ -178,6 +178,43 @@ describe('画面の案内の台本', () => {
     expect(calls).toEqual(['cue 0', 'press', 'say 0', 'say 0', 'jump 2'])
   })
 
+  it('区切りをつないだ手順が止まったら, 続けるときは止まった区切りから流し, 前の区切りの文も出さない', async () => {
+    const ran: string[] = []
+    let fail = true
+    const part = (name: string, lines: string[], stop = false): GuidePart => ({
+      lines,
+      target: () => null,
+      run: async (ctx) => {
+        ran.push(name)
+        await ctx.press(document.body)
+        if (stop && fail) throw new GuideMismatch('止まった')
+      },
+    })
+    const step = joinParts(
+      [part('a', ['a。']), part('b', ['b1。', 'b2。'], true), part('c', ['c。'])],
+      4,
+    )
+    const ctx = fakeContext([])
+    const shown: number[] = []
+    ctx.say = async (line) => void shown.push(line)
+    // 初めは 1 つ目の区切りから流し, 2 つ目の区切りで止まる
+    expect(step.firstLine?.(ctx.memo)).toBe(0)
+    await expect(step.run(ctx)).rejects.toThrow('止まった')
+    expect(ran).toEqual(['a', 'b'])
+    expect(ctx.memo.resume).toEqual({ step: 4, part: 1 })
+    // 続けるときは, 2 つ目の区切りの最初の文から出し, 1 つ目の区切りは流さない
+    expect(step.firstLine?.(ctx.memo)).toBe(1)
+    ran.length = 0
+    shown.length = 0
+    fail = false
+    await step.run(ctx)
+    expect(ran).toEqual(['b', 'c'])
+    expect(Math.min(...shown)).toBe(2)
+    // 最後まで終えたら覚えた区切りを消す
+    expect(ctx.memo.resume).toBeUndefined()
+    expect(step.firstLine?.(ctx.memo)).toBe(0)
+  })
+
   it('3 章の文は, 使う人を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
     const lines = [
       ...CHAPTER3_GUIDE.flatMap((step) => step.lines),

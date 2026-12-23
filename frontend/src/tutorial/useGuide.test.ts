@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 
-import { INSTANT_GUIDE } from './driver'
+import { GuideMismatch, INSTANT_GUIDE } from './driver'
 import type { GuideContext, GuideStep } from './script'
 import {
   FOLLOW_MS,
@@ -243,6 +243,36 @@ describe('画面の案内の手順の流れ', () => {
     const { result } = renderHook(() => useGuide(steps))
     act(() => result.current.start())
     await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current.line).toBe(2)
+  })
+
+  it('止まった手順を続けるときは, 手順が決めた初めの文から出す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    let fail = true
+    const seen: number[] = []
+    const steps = [
+      {
+        ...recorder(['一つ目。', '二つ目。', '三つ目。'], async (ctx) => {
+          await ctx.say(1)
+          if (fail) throw new GuideMismatch('止まりました。')
+          await ctx.say(2)
+        }),
+        firstLine: () => (fail ? 0 : 1),
+      },
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('error'))
+    fail = false
+    seen.length = 0
+    act(() => result.current.resume())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    // 続けた後は, 初めの文 (0) を出さずに 1 から出す
+    expect(seen).not.toContain(0)
     expect(result.current.line).toBe(2)
   })
 
