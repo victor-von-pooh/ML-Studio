@@ -24,7 +24,6 @@ import {
   nearestByRole,
   nextQuestionId,
   questionField,
-  selectValue,
   sleep,
   waitFor,
 } from './driver.ts'
@@ -67,6 +66,8 @@ export interface GuideContext {
   type: (element: HTMLInputElement | HTMLTextAreaElement, text: string) => Promise<void>
   /** 要素を光らせ, カーソルを当ててから押す */
   press: (element: HTMLElement) => Promise<void>
+  /** 選択の欄を光らせ, カーソルを当ててから value を選ぶ */
+  choose: (element: HTMLSelectElement, value: string) => Promise<void>
   /**
    * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) か, 時間のかかる処理 (学習) の様子を光らせ, 吹き出しに
    * text を出して, done が true を返すまで待つ. text が文の配列なら, 手順の文と同じく 1 つずつ替え, 最後の文を
@@ -102,8 +103,19 @@ export interface GuideStep {
   lines: readonly string[]
   /** チュートリアルの欄の手順の並びで, この手順に当たる行の位置 (0 から. 当たる行が無ければ null) */
   panelStep: number | null
-  /** この手順で光らせる所 (アプリがまだ何も指していないときと, 指した所が画面から消えたときに使う. 無ければ null) */
+  /**
+   * この手順で光らせる所 (アプリがまだ何も指していないときと, 指した所が画面から消えたときに使う. 無ければ null).
+   * 前の手順を終えて「次へ」を待つ間も, firstTarget が無ければ, この手順で最初に押す所として光らせ, 吹き出しを
+   * その近くへ移す
+   */
   target: (doc: Document) => Element | null
+  /**
+   * この手順で最初に押すか入れる所 (カーソルが最初に向かう所). 前の手順を終えて「次へ」を待つ間と, この手順が
+   * 流れ始めてまだ何も指していない間に光らせる. target が, この手順で最初に押すか入れる所と違う手順に置く
+   * (target が手順の最後に押すボタンを指す手順や, 手順を流している間に光らせる所を替える手順). 無ければ
+   * target を使う
+   */
+  firstTarget?: (doc: Document) => Element | null
   /** 「次へ」を押したときにアプリがすること */
   run: (ctx: GuideContext) => Promise<void>
   /**
@@ -290,8 +302,7 @@ async function answerLinks(ctx: GuideContext, id: string, links: Link[]): Promis
     last = field
     if (field instanceof HTMLSelectElement) {
       if (field.value === link.column) continue
-      await ctx.point(field)
-      selectValue(field, link.column)
+      await ctx.choose(field, link.column)
     } else if (isTextField(field)) await ctx.type(field, link.column)
   }
   const save = last === null ? null : nearestByRole(last, 'button', '保存')
@@ -311,10 +322,7 @@ async function answerFields(
 ): Promise<void> {
   const { doc, signal } = ctx
   const type = String(value.type ?? '')
-  if (field.value !== type) {
-    await ctx.point(field)
-    selectValue(field, type)
-  }
+  if (field.value !== type) await ctx.choose(field, type)
   const box = field.parentElement ?? field
   for (const [key, item] of Object.entries(value)) {
     if (key === 'type') continue
@@ -325,10 +333,8 @@ async function answerFields(
       signal,
       `「${questionTitle(doc, id)}」の欄`,
     )
-    if (input instanceof HTMLSelectElement) {
-      await ctx.point(input)
-      selectValue(input, String(item))
-    } else if (isTextField(input)) await ctx.type(input, String(item))
+    if (input instanceof HTMLSelectElement) await ctx.choose(input, String(item))
+    else if (isTextField(input)) await ctx.type(input, String(item))
   }
   const save = nearestByRole(field, 'button', '保存')
   if (save === null) throw new GuideMismatch('「保存」が画面に出ませんでした。')
@@ -392,8 +398,7 @@ export async function answerQuestion(ctx: GuideContext, id: string): Promise<voi
     return
   }
   if (field instanceof HTMLSelectElement) {
-    await ctx.point(field)
-    selectValue(field, String(value))
+    await ctx.choose(field, String(value))
     return
   }
   if (isTextField(field)) {
@@ -568,6 +573,36 @@ interface ShapeLines {
 }
 
 /**
+ * 読み方を決めるダイアログで, fillShape が最初に押すか入れる所 (ダイアログが開いていなければ null). 列ごとの
+ * 欄を fillShape と同じ順に見て, 最初に「使う」を外す列のチェックか, 名前を入れる欄を返す. どちらも無ければ
+ * 作る列の欄 (無ければ「作る列を足す」), 最後に「この読み方で読む」を返す. 「次へ」を待つ間に, 手順の最後に
+ * 押す「この読み方で読む」を光らせないため (使う人が押すと, 列の名前と作る列の無い読み方で読まれる)
+ */
+export function shapeFirst(doc: Document): HTMLElement | null {
+  const dialog = namedDialog(doc, SHAPE)
+  if (dialog === null) return null
+  const names = new Map(SHAPE_NAMES)
+  for (const field of Array.from(dialog.querySelectorAll<HTMLInputElement>('input'))) {
+    const match = /^(\d+) 列目（(.*)）の名前$/.exec(accessibleName(field))
+    if (match === null || !isVisible(field)) continue
+    const header = match[2] ?? ''
+    const use = findByRole(dialog, 'checkbox', `${match[1]} 列目（${header}）を使う`)
+    if (SHAPE_UNUSED.test(header)) {
+      if (use instanceof HTMLInputElement && use.checked) return use
+      continue
+    }
+    if (use instanceof HTMLInputElement && !use.checked) continue
+    if (names.has(header) && isTextField(field) && !field.disabled) return field
+  }
+  const rule = dialog.querySelector<HTMLElement>('[aria-label="1 番目の作る列"]')
+  if (rule === null) return findByRole(dialog, 'button', '作る列を足す')
+  const name = Array.from(rule.querySelectorAll('input')).find(
+    (item) => isTextField(item) && isVisible(item),
+  )
+  return name ?? findByRole(dialog, 'button', 'この読み方で読む')
+}
+
+/**
  * 読み方を決めるダイアログで, 列の名前を 2 章の名前にし, 天気概況の列の「使う」を外し, 傘が要るかの作る列を
  * 足して「この読み方で読む」を押す. 既にその形なら入れ直さない (2 段目は 1 段目の読み方が入って開くため)
  */
@@ -625,10 +660,7 @@ async function fillShape(ctx: GuideContext, part: number, lines?: ShapeLines): P
     const option = Array.from(from.options).find((item) => item.text === SHAPE_DERIVE.from)
     if (option === undefined)
       throw new GuideMismatch(`「元の列」に ${SHAPE_DERIVE.from} がありません。`)
-    if (from.value !== option.value) {
-      await ctx.point(from)
-      selectValue(from, option.value)
-    }
+    if (from.value !== option.value) await ctx.choose(from, option.value)
   }
   const value = texts.length > 1 ? (texts.at(-1) ?? null) : null
   if (isTextField(value)) await ctx.type(value, SHAPE_DERIVE.value)
@@ -700,6 +732,19 @@ export const OVERWRITE_TEXTS = [
 ] as const
 
 /**
+ * 書き出すダイアログで, exportAndGo が最初に押す「書き出して次の段階へ」(ダイアログが開いていなければ null).
+ * 直すところが残っていて「それでも書き出す」にチェックが無ければ null (前の置き方のまま). 書き出すかは使う人が
+ * 決める所なので, 一覧を読むよう出す文 (「次へ」の後に出る) より前に光らせないため
+ */
+export function exportFirst(doc: Document): HTMLElement | null {
+  const dialog = namedDialog(doc, EXPORT)
+  if (dialog === null) return null
+  const accept = findByRole(dialog, 'checkbox', ACCEPT)
+  if (accept instanceof HTMLInputElement && !accept.checked) return null
+  return findByRole(dialog, 'button', /書き出して次の段階へ$/)
+}
+
+/**
  * 書き出すダイアログで「書き出して次の段階へ」を押し, データの分析の段階へ移るのを待つ. 直すところが
  * 残っていれば, 書き出すかは使う人が決めるので, チェックを光らせて使う人が入れるのを待つ
  */
@@ -723,25 +768,36 @@ async function exportAndGo(
       ACCEPT_TEXTS,
       () => accept.checked || !accept.isConnected,
     )
+  const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
+  // 「次へ」を待つ間に光らせた「書き出して次の段階へ」を使う人が押していれば, 押し直さずに続きを待つ.
+  // 書き出している間はボタンが押せないので, データの分析の段階へ移るか, 上書きを断られるまで待つ
   const go = await waitFor(
     () => {
+      if (moved()) return 'moved'
+      const box = overwriteRefused(doc)
+      if (box !== null) return box
       const open = namedDialog(doc, EXPORT)
       const button = open === null ? null : findByRole(open, 'button', /書き出して次の段階へ$/)
       return button instanceof HTMLButtonElement && !button.disabled ? button : null
     },
     signal,
     '「書き出して次の段階へ」',
-  )
-  if (lines) await ctx.say(lines.press, go)
-  await ctx.press(go)
-  if (lines) ctx.cue(lines.after)
-  const moved = () => /^\/data(\/|$)/.test(doc.location?.pathname ?? '')
-  const refused = await waitFor(
-    () => (moved() ? 'moved' : overwriteRefused(doc)),
-    signal,
-    'データの分析の段階',
     60_000,
   )
+  if (go === 'moved') return
+  // 使う人が押して上書きを断られていれば, go は「上書きする」のチェック
+  let refused: HTMLInputElement | 'moved'
+  if (go instanceof HTMLButtonElement) {
+    if (lines) await ctx.say(lines.press, go)
+    await ctx.press(go)
+    if (lines) ctx.cue(lines.after)
+    refused = await waitFor(
+      () => (moved() ? 'moved' : overwriteRefused(doc)),
+      signal,
+      'データの分析の段階',
+      60_000,
+    )
+  } else refused = go
   if (refused === 'moved') return
   // 書き出す場所に前に書き出したファイルがあった. 上書きするかは使う人が決めるので, チェックを光らせて待つ
   await ctx.waitUser(
@@ -960,6 +1016,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
     },
+    firstTarget: shapeFirst,
     run: onlyOwnProblem((ctx) => fillShape(ctx, 0, { names: 1, derive: 2, rule: 3, read: 4 })),
   },
   {
@@ -987,6 +1044,9 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
     ],
     panelStep: 8,
     target: (doc) => findByRole(doc, 'button', /^調整する/),
+    // 「調整する」の欄が開いていれば, 最初に入れるのは「足す段の名前」
+    firstTarget: (doc) =>
+      findByRole(doc, 'textbox', '足す段の名前') ?? findByRole(doc, 'button', /^調整する/),
     run: onlyOwnProblem(async (ctx) => {
       const { doc, signal } = ctx
       const added = () => (nextQuestionId(doc) ?? '').startsWith('ml.parts.1.')
@@ -1066,6 +1126,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
     },
+    firstTarget: shapeFirst,
     run: onlyOwnProblem((ctx) => fillShape(ctx, 1, { names: 1, read: 2 })),
   },
   {
@@ -1158,6 +1219,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
+    firstTarget: exportFirst,
     run: (ctx) => exportAndGo(ctx, { press: 1, after: 2 }),
   },
   {
@@ -1201,6 +1263,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
+    firstTarget: exportFirst,
     run: (ctx) => exportAndGo(ctx, { press: 1, after: 1 }),
   },
   {
@@ -1254,6 +1317,8 @@ const RUN = /^\/train\/projects\/[^/]+\/runs\/[^/]+/
 const MODEL_DIALOG = 'データセットと学習のプロジェクト'
 /** データの分析の段階の, 学習のプロジェクトへ書き出す欄 */
 const DATASET_EXPORT = '学習のプロジェクトへ書き出す'
+/** 書き出している間の「学習のプロジェクトへ書き出す」の名前 */
+const EXPORTING_DATASET = '書き出し中…'
 
 /** 上部のバーの「段」の欄で選んでいる段の順 (0 から. 段の欄が無ければ 0) */
 function currentPart(doc: Document): number {
@@ -1419,27 +1484,35 @@ async function exportDataset(ctx: GuideContext): Promise<void> {
   if (onPath(doc, MODEL_STAGE) || onPath(doc, /^\/train(\/|$)/)) return
   const region = await waitFor(() => findRegion(doc, DATASET_EXPORT), signal, '書き出す欄')
   if (statusSays(region, '書き出しました')) return
-  await waitFor(
-    () => findText(doc, '問題との食い違いはありません。'),
-    signal,
-    '食い違いの確認',
-    30_000,
-    '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
-  )
-  // 食い違いの確認を待つ間に書き出す欄が描き直されることがあるので, 欄から探し直す
-  const button = await waitFor(
-    () => {
-      const now = findRegion(doc, DATASET_EXPORT)
-      return now === null ? null : findByRole(now, 'button', DATASET_EXPORT)
-    },
-    signal,
-    `「${DATASET_EXPORT}」`,
-  )
-  await ctx.press(button)
   const written = () => statusSays(findRegion(doc, DATASET_EXPORT), '書き出しました')
   const overwrite = () => {
     const dialog = namedDialog(doc, DATASET_EXPORT)
     return dialog === null ? null : findByRole(dialog, 'button', OVERWRITE_DATASET)
+  }
+  // 「次へ」を待つ間に光らせたボタンを使う人が押していれば (書き出している途中か, 上書きを聞かれている),
+  // 押し直さずに続きを待つ
+  const exporting = () => {
+    const now = findRegion(doc, DATASET_EXPORT)
+    return now !== null && findByRole(now, 'button', EXPORTING_DATASET) !== null
+  }
+  if (!exporting() && overwrite() === null) {
+    await waitFor(
+      () => findText(doc, '問題との食い違いはありません。'),
+      signal,
+      '食い違いの確認',
+      30_000,
+      '下書きが問題の設定の答えと食い違っています。画面の注意を読み、直すか、案内をやめて欄の手順で進めてください。',
+    )
+    // 食い違いの確認を待つ間に書き出す欄が描き直されることがあるので, 欄から探し直す
+    const button = await waitFor(
+      () => {
+        const now = findRegion(doc, DATASET_EXPORT)
+        return now === null ? null : findByRole(now, 'button', DATASET_EXPORT)
+      },
+      signal,
+      `「${DATASET_EXPORT}」`,
+    )
+    await ctx.press(button)
   }
   const failed = '学習のプロジェクトへの書き出しが終わりませんでした。画面の文を読んでください。'
   const first = await waitFor(
@@ -1697,15 +1770,23 @@ async function goTrain(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, LAUNCH) || onPath(doc, JOB) || onPath(doc, RUN)) return
   if (!onPath(doc, PROJECT_PAGE)) {
-    const entry = await waitFor(() => trainEntry(doc), signal, '「学習・評価の段階へ」')
-    // 段階の並びのリンクはダイアログの外にあるので, ダイアログを閉じてから押す
-    const dialog = namedDialog(doc, MODEL_DIALOG)
-    if (dialog !== null && !dialog.contains(entry)) {
-      const close = findByRole(dialog, 'button', '閉じる')
-      if (close !== null) await ctx.press(close)
-      await waitFor(() => namedDialog(doc, MODEL_DIALOG) === null, signal, 'ダイアログを閉じる所')
+    // 「次へ」を待つ間に光らせた「学習・評価の段階へ」を使う人が押していれば, 学習・評価の段階へ移るので,
+    // 押し直さずに続きを待つ
+    const entry = await waitFor(
+      () => (onPath(doc, TRAIN_STAGE) ? 'moved' : trainEntry(doc)),
+      signal,
+      '「学習・評価の段階へ」',
+    )
+    if (entry !== 'moved') {
+      // 段階の並びのリンクはダイアログの外にあるので, ダイアログを閉じてから押す
+      const dialog = namedDialog(doc, MODEL_DIALOG)
+      if (dialog !== null && !dialog.contains(entry)) {
+        const close = findByRole(dialog, 'button', '閉じる')
+        if (close !== null) await ctx.press(close)
+        await waitFor(() => namedDialog(doc, MODEL_DIALOG) === null, signal, 'ダイアログを閉じる所')
+      }
+      await ctx.press(entry)
     }
-    await ctx.press(entry)
   }
   // 前に登録した学習のプロジェクトでは, 学習を起動する画面でなくプロジェクトの画面が開く
   const reached = await waitFor(
@@ -1751,15 +1832,17 @@ async function train(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, RUN)) return
   if (!onPath(doc, JOB)) {
+    // 「次へ」を待つ間に光らせた「学習を開始」を使う人が押していれば, ジョブの画面へ移るのを待つだけにする
     const button = await waitFor(
       () => {
+        if (onPath(doc, JOB)) return 'started'
         const found = findByRole(doc, 'button', '学習を開始')
         return found instanceof HTMLButtonElement && !found.disabled ? found : null
       },
       signal,
       '「学習を開始」',
     )
-    await ctx.press(button)
+    if (button !== 'started') await ctx.press(button)
     await waitFor(
       () => jobStatus(doc),
       signal,
@@ -2175,14 +2258,19 @@ async function runChain(ctx: GuideContext): Promise<void> {
   const { doc, signal } = ctx
   if (!onPath(doc, RESULT)) {
     await openChain(ctx)
+    // 「次へ」を待つ間に光らせたボタンを使う人が押していれば (推論している途中か, 結果の画面が開いた),
+    // 押し直さずに結果の画面を待つ
     const button = await waitFor(
-      () => runChainButton(doc),
+      () =>
+        onPath(doc, RESULT) || findByRole(doc, 'button', RUNNING_CHAIN) !== null
+          ? 'pressed'
+          : runChainButton(doc),
       signal,
       `「${RUN_CHAIN}」`,
       30_000,
       `「${RUN_CHAIN}」が押せません。段ごとの推論パッケージと推論するデータを確認してください。`,
     )
-    await ctx.press(button)
+    if (button !== 'pressed') await ctx.press(button)
     // 押した直後はまだボタンが「推論しています…」に替わっていないので, 替わったのを見た後で押せる形に
     // 戻ったときだけ, 結果の画面が開かずに終わったとみなす
     let running = false
@@ -2582,6 +2670,20 @@ async function openReshape(ctx: GuideContext): Promise<void> {
 }
 
 /**
+ * 読み方を決めるダイアログの, 1 番目の作る列の「比べる値」の欄 (無ければ null). 作る列の欄の名前は ML-EDA の表が
+ * 持つので, 写さずに欄の並びで探す (文の欄は, 作る列の名前, 比べる値の順)
+ */
+export function deriveValueField(doc: Document): HTMLInputElement | HTMLTextAreaElement | null {
+  const rule = namedDialog(doc, SHAPE)?.querySelector<HTMLElement>('[aria-label="1 番目の作る列"]')
+  if (!rule) return null
+  const texts = Array.from(rule.querySelectorAll('input')).filter(
+    (item) => isTextField(item) && isVisible(item),
+  )
+  const value = texts.length > 1 ? (texts.at(-1) ?? null) : null
+  return isTextField(value) ? value : null
+}
+
+/**
  * 読み方を決めるダイアログで, 作る列 umbrella の比べる値を REDO_DERIVE_VALUE にして「この読み方で読む」を押し,
  * ダイアログが閉じるのを待つ (ダイアログが閉じていれば, 「読み方を変える」から開き直す)
  */
@@ -2593,14 +2695,10 @@ async function redoDerive(ctx: GuideContext): Promise<void> {
     signal,
     '「読み方を決める」のダイアログ',
   )
-  const rule = dialog.querySelector<HTMLElement>('[aria-label="1 番目の作る列"]')
-  if (rule === null) throw new GuideMismatch('作る列の欄が画面に出ませんでした。')
-  // 作る列の欄の名前は ML-EDA の表が持つので, 写さずに欄の並びで探す (文の欄は, 作る列の名前, 比べる値の順)
-  const texts = Array.from(rule.querySelectorAll('input')).filter(
-    (item) => isTextField(item) && isVisible(item),
-  )
-  const value = texts.length > 1 ? (texts.at(-1) ?? null) : null
-  if (!isTextField(value)) throw new GuideMismatch('作る列の「比べる値」が画面に出ませんでした。')
+  if (dialog.querySelector('[aria-label="1 番目の作る列"]') === null)
+    throw new GuideMismatch('作る列の欄が画面に出ませんでした。')
+  const value = deriveValueField(doc)
+  if (value === null) throw new GuideMismatch('作る列の「比べる値」が画面に出ませんでした。')
   await ctx.type(value, REDO_DERIVE_VALUE)
   const read = findByRole(dialog, 'button', 'この読み方で読む')
   if (read === null) throw new GuideMismatch('「この読み方で読む」が画面に出ませんでした。')
@@ -2869,6 +2967,7 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
       const dialog = namedDialog(doc, SHAPE)
       return dialog === null ? null : findByRole(dialog, 'button', 'この読み方で読む')
     },
+    firstTarget: deriveValueField,
     run: chapter6(1, redoDerive),
   },
   {

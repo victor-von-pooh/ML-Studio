@@ -1,6 +1,6 @@
 import { SECOND_PART_NAME, UMBRELLA_ANSWERS, UMBRELLA_NAME, umbrellaAnswer } from './answers'
 import { CHAPTERS } from './chapters'
-import { GuideMismatch } from './driver'
+import { GuideMismatch, selectValue } from './driver'
 import {
   APPENDIX_GUIDE,
   CHAPTER0_GUIDE,
@@ -11,6 +11,10 @@ import {
 import {
   ACCEPT_TEXTS,
   CHAPTER3_GUIDE,
+  deriveValueField,
+  exportFirst,
+  shapeFirst,
+  type GuideStep,
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
   CHAPTER6_GUIDE,
@@ -63,6 +67,9 @@ function fakeContext(pressed: string[]): GuideContext {
     press: async (element) => {
       pressed.push(element.textContent?.trim() || element.getAttribute('value') || element.id)
       element.click()
+    },
+    choose: async (element, value) => {
+      selectValue(element, value)
     },
     waitUser: async () => {},
     memo: { problem: null },
@@ -443,6 +450,123 @@ describe('画面の案内の台本', () => {
     expect(asked[0]).toContain('2 章でダウンロードした 10 年分の CSV を選んでください。')
     window.history.replaceState(null, '', '/')
   })
+
+  /** 読み方を決めるダイアログ (列 columns の「使う」と名前の欄, 作る列の欄 rule を置く) */
+  const shapeDialog = (columns: [string, boolean][], rule = '') =>
+    `<dialog open aria-label="読み方を決める: data.csv">${columns
+      .map(
+        ([header, used], index) =>
+          `<label><input type="checkbox"${used ? ' checked' : ''} />${index + 1} 列目（${header}）を使う</label>
+          <label>${index + 1} 列目（${header}）の名前<input /></label>`,
+      )
+      .join('')}${rule}<button>作る列を足す</button><button>この読み方で読む</button></dialog>`
+
+  it('読み方を決める所で最初に押すか入れる所は, 外す「使う」か, 名前を入れる欄で, 最後に押すボタンではない', () => {
+    // 先に天気概況の列があり「使う」が入っていれば, それを外すのが最初
+    document.body.innerHTML = shapeDialog([
+      ['天気概況(昼：06時～18時)', true],
+      ['年月日', true],
+    ])
+    expect(shapeFirst(document)?.parentElement?.textContent).toBe(
+      '1 列目（天気概況(昼：06時～18時)）を使う',
+    )
+    // 「使う」が外れていれば, 名前を入れる最初の欄
+    document.body.innerHTML = shapeDialog([
+      ['天気概況(昼：06時～18時)', false],
+      ['年月日', true],
+    ])
+    expect(shapeFirst(document)?.parentElement?.textContent).toBe('2 列目（年月日）の名前')
+    // 名前を入れる列が無ければ, 作る列の名前の欄 (作る列が無ければ「作る列を足す」)
+    document.body.innerHTML = shapeDialog([])
+    expect(shapeFirst(document)?.textContent).toBe('作る列を足す')
+    document.body.innerHTML = shapeDialog(
+      [],
+      '<div aria-label="1 番目の作る列"><input id="name" value="umbrella" /><input id="value" value="1" /></div>',
+    )
+    expect(shapeFirst(document)?.id).toBe('name')
+    // ダイアログが開いていなければ null
+    document.body.innerHTML = ''
+    expect(shapeFirst(document)).toBeNull()
+  })
+
+  it('target が最後に押す「この読み方で読む」の手順は, 最初に押すか入れる所を firstTarget に持つ', () => {
+    document.body.innerHTML = shapeDialog(
+      [['年月日', true]],
+      '<div aria-label="1 番目の作る列"><input id="name" value="umbrella" /><input id="value" value="1" /></div>',
+    )
+    const read = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'この読み方で読む',
+    )
+    const steps: GuideStep[] = [
+      ...CHAPTER3_GUIDE,
+      ...CHAPTER4_GUIDE,
+      ...CHAPTER5_GUIDE,
+      ...CHAPTER6_GUIDE,
+    ].filter((step) => step.target(document) === read)
+    // 3 章の 1 段目と 2 段目, 6 章の作り直し
+    expect(steps).toHaveLength(3)
+    for (const step of steps) {
+      expect(step.firstTarget, guideText(step)).toBeDefined()
+      expect(step.firstTarget!(document), guideText(step)).not.toBe(read)
+    }
+    const redo = CHAPTER6_GUIDE.find((step) => guideText(step).startsWith('作る列 umbrella の'))!
+    expect(redo.firstTarget).toBe(deriveValueField)
+    expect(deriveValueField(document)?.id).toBe('value')
+    expect(
+      CHAPTER3_GUIDE.filter((step) => step.firstTarget === shapeFirst).map(guideText),
+    ).toHaveLength(2)
+  })
+
+  it('書き出す手順で最初に押すのは「書き出して次の段階へ」で, チェックの無い「それでも書き出す」があれば光らせない', () => {
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <label><input type="checkbox" />それでも書き出す (一覧を確認した)</label>
+        <button>答えていない問いが残ったまま書き出して次の段階へ</button>
+      </dialog>`
+    const box = document.querySelector('input')!
+    // 書き出すかは使う人が決める所なので, 一覧を読むよう出す文より前に光らせない
+    expect(exportFirst(document)).toBeNull()
+    box.checked = true
+    expect(exportFirst(document)).toBe(document.querySelector('button'))
+    const steps = CHAPTER3_GUIDE.filter((step) =>
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
+    )
+    expect(steps).toHaveLength(2)
+    for (const step of steps) expect(step.firstTarget).toBe(exportFirst)
+    document.body.innerHTML = ''
+    expect(exportFirst(document)).toBeNull()
+  })
+
+  it('「次へ」を待つ間に使う人が「書き出して次の段階へ」を押していれば, 押し直さずにデータの分析の段階へ移るのを待つ', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    // 使う人が押した後で, 書き出している間はボタンが押せず, 少し後にデータの分析の段階へ移る
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <button disabled>書き出しています…書き出して次の段階へ</button>
+      </dialog>`
+    setTimeout(() => {
+      document.querySelector('dialog')!.remove()
+      window.history.replaceState(null, '', '/data/sources')
+    }, 50)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    const exportStep = CHAPTER3_GUIDE.find((step) =>
+      guideText(step).includes('「書き出して次の段階へ」を押します。'),
+    )!
+    await exportStep.run(ctx)
+    expect(pressed).toEqual([])
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('「調整する」の欄が開いていれば, 段を足す手順で最初に入れるのは「足す段の名前」', () => {
+    const add = CHAPTER3_GUIDE.find((step) => guideText(step).includes('「段を足す」を押します。'))!
+    document.body.innerHTML = '<button aria-expanded="false">調整する</button>'
+    expect(add.firstTarget!(document)?.textContent).toBe('調整する')
+    document.body.innerHTML =
+      '<button aria-expanded="true">調整する</button><label>足す段の名前<input id="part" /></label>'
+    expect(add.firstTarget!(document)?.id).toBe('part')
+  })
 })
 
 describe('4 章の台本', () => {
@@ -556,6 +680,37 @@ describe('4 章の台本', () => {
     expect(pressed).toHaveLength(1)
   })
 
+  it('「次へ」を待つ間に使う人が「学習のプロジェクトへ書き出す」を押していれば, 押し直さずに書き出したことを待つ', async () => {
+    window.history.replaceState(null, '', '/data/sources/s1?project=p1')
+    // 書き出している間は, ボタンの名前が「書き出し中…」に替わる
+    document.body.innerHTML = `<p>問題との食い違いはありません。</p>
+      <section aria-label="学習のプロジェクトへ書き出す"><button disabled>書き出し中…</button><p role="status"></p></section>`
+    setTimeout(() => {
+      document.querySelector('section')!.innerHTML =
+        '<button>学習のプロジェクトへ書き出す</button><p role="status">学習のプロジェクトへ書き出しました</p>'
+    }, 50)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「保存と書き出し」の欄で、1 段目').run(ctx)
+    expect(pressed).toEqual([])
+  })
+
+  it('「次へ」を待つ間に使う人が「学習・評価の段階へ」を押していれば, 押し直さずに学習を起動する画面を待つ', async () => {
+    window.history.replaceState(null, '', '/model/editor?project=p1')
+    // 押した後でダイアログが閉じ, 少し後に学習・評価の段階へ移る
+    document.body.innerHTML = '<div id="stage"></div>'
+    setTimeout(
+      () => window.history.replaceState(null, '', '/train/projects/x/launch?project=p1'),
+      50,
+    )
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「学習・評価の段階へ」を押します').run(ctx)
+    expect(pressed).toEqual([])
+  })
+
   it('食い違いの確認を待つ間に書き出す欄が描き直されても, 新しい欄のボタンを押す', async () => {
     window.history.replaceState(null, '', '/data/sources/s1?project=p1')
     document.body.innerHTML = `<div id="check"></div>
@@ -637,6 +792,23 @@ describe('4 章の台本', () => {
       expect(pressed).toEqual(['学習を開始'])
       expect(asked).toEqual([expect.stringContaining('学習が終わるのを待っています。')])
     }
+  })
+
+  it('「次へ」を待つ間に使う人が「学習を開始」を押していれば, 押し直さずにジョブの画面へ移るのを待つ', async () => {
+    window.history.replaceState(null, '', '/train/projects/x/launch?project=p1')
+    // 使う人が押した後で, ボタンは押せない形になり, 少し後にジョブの画面へ移る
+    document.body.innerHTML =
+      '<div id="stage"><main><button disabled>学習を開始</button></main></div>'
+    setTimeout(() => {
+      window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
+      document.querySelector('main')!.innerHTML =
+        '<section aria-label="ジョブ"><span role="img" aria-label="状態: 完了"></span></section>'
+    }, 50)
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    await step('「学習を開始」を押します').run(ctx)
+    expect(pressed).toEqual([])
   })
 
   it('前に保存したモデルの定義があれば, 使う人が「この場所に保存」を押すのを待つ', async () => {
@@ -1053,6 +1225,27 @@ describe('5 章の台本', () => {
     // 結果の画面の後にもう一度動かしても, 推論し直さない
     await step('「学習のときと同じ読み方で読めます」と出ていれば').run(ctx)
     expect(pressed).toHaveLength(1)
+  })
+
+  it('「次へ」を待つ間に使う人が「段をつないで推論する」を押していれば, 押し直さずに結果の画面を待つ', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = chainPage('~/data/recent.csv')
+    reading('学習のときと同じ読み方で読めます (14 行)。', true)
+    const run = document.getElementById('run') as HTMLButtonElement
+    run.textContent = '推論しています…'
+    run.disabled = true
+    const pressed: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    ctx.waitUser = async (_target, _text, done) => {
+      expect(done()).toBe(false)
+      window.history.replaceState(null, '', '/infer/results/r1?project=p1&part=x')
+      document.body.innerHTML =
+        '<div id="stage"><section aria-label="最終の答え"></section><section aria-label="結論"></section></div>'
+      expect(done()).toBe(true)
+    }
+    await step('「学習のときと同じ読み方で読めます」と出ていれば').run(ctx)
+    expect(pressed).toEqual([])
   })
 
   it('押した直後のボタンは推論の終わりとみなさず, 推論した後に結果の画面が開かなければ止まる', async () => {

@@ -33,6 +33,10 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const ringOn = useRef<Element | null>(null)
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
+  // 「次へ」を待つ間に光らせる要素が替わったとき (次の手順で押す所へ移るとき) は, 吹き出しをフェードアウトして
+  // から新しい所へ移し, フェードインする. to は移る先の要素, until はフェードアウトを終える時刻
+  const moving = useRef<{ to: Element; until: number } | null>(null)
+  const [hiding, setHiding] = useState(false)
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
@@ -49,7 +53,29 @@ export function Spotlight({ guide }: { guide: Guide }) {
         target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
       }
       // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
-      const shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
+      let shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
+      // 「次へ」を待つ間に光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す
+      // (前に光らせる所が無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). フェードの長さが
+      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す
+      const from = ringOn.current
+      const fade = guideTiming().fade
+      if (phase !== 'ready' || fade === 0) moving.current = null
+      else if (
+        shown !== null &&
+        shown !== from &&
+        (from === null || from.isConnected) &&
+        moving.current?.to !== shown
+      ) {
+        moving.current = { to: shown, until: Date.now() + fade }
+        trace('balloon-move', { fade })
+      }
+      const held =
+        moving.current !== null &&
+        moving.current.to === shown &&
+        (from === null || from.isConnected) &&
+        Date.now() < moving.current.until
+      if (held) shown = from
+      setHiding((now) => (now === held ? now : held))
       const rect = shown?.getBoundingClientRect()
       const next =
         rect && rect.width + rect.height > 0
@@ -152,6 +178,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 最後の手順を終えたら, 「次へ」を出さずに文と「案内を閉じる」だけを出す
   const closing = phase === 'done'
   const fadeStyle = { opacity: visible ? 1 : 0, transition: `opacity ${fade}ms ease-in-out` }
+  // 吹き出しを次に押す所の近くへ移す間は, 吹き出しごとフェードアウトし, 移した所でフェードインする
+  const moveStyle = { opacity: hiding ? 0 : 1, transition: `opacity ${fade}ms ease-in-out` }
   const showNext = !closing && !waiting && (phase === 'ready' || phase === 'running')
   const nextControl = (
     <button
@@ -198,7 +226,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
           aria-label="画面の案内"
           data-compact=""
           className="fixed z-[61] flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-ink shadow-xl"
-          style={{ top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
+          style={{
+            top,
+            left: place.left,
+            width: Math.min(BUBBLE_WIDTH, view.width - 24),
+            ...moveStyle,
+          }}
         >
           <span className="shrink-0 text-xs text-ink-2">
             <span className="font-bold text-accent-text">案内</span> {index + 1} / {total}
@@ -220,7 +253,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
           role="region"
           aria-label="画面の案内"
           className="fixed z-[61] flex flex-col gap-2 rounded-lg border border-line bg-surface p-3 text-ink shadow-xl"
-          style={{ top, left: place.left, width: Math.min(BUBBLE_WIDTH, view.width - 24) }}
+          style={{
+            top,
+            left: place.left,
+            width: Math.min(BUBBLE_WIDTH, view.width - 24),
+            ...moveStyle,
+          }}
         >
           <div className="flex items-center gap-2 text-xs text-ink-2">
             <span className="font-bold text-accent-text">画面の案内</span>
