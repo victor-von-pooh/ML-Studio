@@ -280,10 +280,13 @@ export async function openResultDetails(page: Page) {
  * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
  * 作ると依存をネットワークから取得して重くなるので, E2E テストでは作らずに ML-Studio の
  * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストで確かめる (ML-Dashboard の
- * e2e は知らせの文だけ)
+ * e2e は知らせの文だけ). ML-Studio の環境は uv と同じく UV_PROJECT_ENVIRONMENT があればそこを,
+ * 無ければ backend/.venv を使う (e2e/serve.sh の uv run が使う環境と同じ Python で学習するため)
  */
 export function placeTrainingPython(projectDir: string): void {
-  const python = path.resolve(import.meta.dirname, '..', '..', 'backend', '.venv', 'bin', 'python')
+  const backend = path.resolve(import.meta.dirname, '..', '..', 'backend')
+  const environment = path.resolve(backend, process.env.UV_PROJECT_ENVIRONMENT || '.venv')
+  const python = path.join(environment, 'bin', 'python')
   const bin = path.join(projectDir, '.venv', 'bin')
   mkdirSync(bin, { recursive: true })
   const wrapper = path.join(bin, 'python')
