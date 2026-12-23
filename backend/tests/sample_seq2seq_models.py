@@ -7,9 +7,9 @@ E2E テストの翻訳と画像の説明文で使う, 小さな文を出すモ�
 Marian, 画像の説明文は pretrained_image_to_text
 (nlpconnect/vit-gpt2-image-captioning) と同じ ViT と GPT-2 の組で, どちらも
 層を 1 つにして小さくする. 翻訳の tokenizer は sentencepiece を使わず, 1 文字
-1 語の語彙を tokenizers で作る (sample_data.py の翻訳の文に出る文字だけを
-持つ). 画像の説明文の tokenizer は GPT-2 と同じく 1 バイト 1 語で, 始まりと
-終わりと詰め物に同じ番号を使う. sample_audio_model.py と同じく Hugging Face の
+1 語の語彙を tokenizers で作る (英小文字と sample_data.py の元の文のかなを
+持つ. 本物の MarianTokenizer と違い, 元の文と訳で語彙を分けない). 画像の説明文の tokenizer は GPT-2 と同じく 1 バイト 1 語で, 始まりと
+終わりに同じ番号を使い, 詰め物の語を持たない. sample_audio_model.py と同じく Hugging Face の
 キャッシュの形で置く. e2e/serve.sh が起動の前に流す. transformers が無い環境
 では何もしない (通しはテストの側で飛ばす)
 """
@@ -28,8 +28,11 @@ from sample_data import SENTENCE_PAIRS
 TRANSLATE_MODEL = "ml-studio-e2e/tiny-marian"
 CAPTION_MODEL = "ml-studio-e2e/tiny-vit-gpt2"
 
-# 翻訳の tokenizer の特別な語 (Marian と同じく詰め物が 0, 終わりが 1)
-TRANSLATE_SPECIALS = ["<pad>", "</s>", "<unk>"]
+# 翻訳の tokenizer の語彙の並び. opus-mt と同じく終わりが 0, 分からない語が
+# 1 で, 詰め物を最後に置く. 間は語の区切りの印, 英小文字, 元の文のかなの順
+# (e2e の journey-translate.spec.ts が, 正解の英語の文の番号をこの並びで
+# 求める)
+TRANSLATE_HEAD = ["</s>", "<unk>", "▁", *"abcdefghijklmnopqrstuvwxyz"]
 
 # 画像の大きさ (画像の前処理器がこの大きさにそろえる)
 IMAGE_SIZE = 32
@@ -58,15 +61,11 @@ def place_translate(
     """
     path = snapshot_dir(cache, TRANSLATE_MODEL)
 
-    # 語彙は特別な語, 語の区切りの印, 翻訳の文に出る文字の順. 文の後ろに
-    # 終わりの番号を付ける (Marian の tokenizer と同じ)
-    letters = sorted(
-        {char for pair in SENTENCE_PAIRS for char in "".join(pair)}
-    )
-    vocab = {token: number for number, token in enumerate(TRANSLATE_SPECIALS)}
-    for char in ["▁", *letters]:
-        if char != " ":
-            vocab.setdefault(char, len(vocab))
+    # 文の後ろに終わりの番号を付ける (Marian の tokenizer と同じ)
+    kana = sorted({char for source, _ in SENTENCE_PAIRS for char in source})
+    vocab = {token: number for number, token in enumerate(TRANSLATE_HEAD)}
+    for char in [*kana, "<pad>"]:
+        vocab.setdefault(char, len(vocab))
     tokenizer = tokenizers.Tokenizer(
         tokenizers.models.WordLevel(vocab=vocab, unk_token="<unk>")
     )
@@ -101,10 +100,10 @@ def place_translate(
         encoder_ffn_dim=32,
         decoder_ffn_dim=32,
         max_position_embeddings=512,
-        pad_token_id=0,
-        eos_token_id=1,
-        decoder_start_token_id=0,
-        forced_eos_token_id=1,
+        pad_token_id=vocab["<pad>"],
+        eos_token_id=0,
+        decoder_start_token_id=vocab["<pad>"],
+        forced_eos_token_id=0,
     )
     transformers.MarianMTModel(config).save_pretrained(path)
 
@@ -136,8 +135,10 @@ def place_caption(
     )
     path = snapshot_dir(cache, CAPTION_MODEL)
 
-    # 1 バイト 1 語の語彙. 番号 0 が <|endoftext|> で, 始まりと終わりと
-    # 詰め物を兼ねる (GPT-2 と同じ)
+    # 1 バイト 1 語の語彙. 番号 0 が <|endoftext|> で, 始まりと終わりを
+    # 兼ね, 詰め物の語は持たない (GPT-2 と同じ. ML-EDA が終わりの番号で
+    # 詰める). 見える ASCII の文字は文字の番号から 32 を引いた番号になる
+    # (e2e の journey-caption.spec.ts がこの並びで正解の番号を求める)
     vocab = {"<|endoftext|>": 0}
     for char in convert.bytes_to_unicode().values():
         vocab.setdefault(char, len(vocab))
@@ -154,7 +155,6 @@ def place_caption(
         eos_token="<|endoftext|>",
         unk_token="<|endoftext|>",
     )
-    fast.pad_token = fast.eos_token
     fast.save_pretrained(path)
     transformers.ViTImageProcessor(
         size={"height": IMAGE_SIZE, "width": IMAGE_SIZE},

@@ -5,8 +5,8 @@ ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
 音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
 (speech), 翻訳の通しに使う元の文と訳 (sentences), 画像の説明文の通しに使う
-画像と説明文 (captions) を指定の場所に作る. e2e/serve.sh が起動の前に流す (利用者の画面
-からは使わない)
+画像と説明文 (captions) を指定の場所に作る. e2e/serve.sh が起動の前に流す
+(利用者の画面からは使わない)
 """
 
 import argparse
@@ -221,13 +221,15 @@ def write_speech(root: Path) -> None:
     write_text_table(root, rows)
 
 
-# 翻訳の通しの元の文 (英語) と訳 (かな). sample_seq2seq_models.py の小さな
-# 翻訳のモデルの語彙は, この文に出る文字だけを持つ
+# 翻訳の通しの元の文 (かな) と訳 (英語). 勧める同梱の例
+# (Helsinki-NLP/opus-mt-ja-en) と同じく日本語を英語に訳す.
+# sample_seq2seq_models.py の小さな翻訳のモデルの語彙は, 英小文字と, この
+# 元の文に出るかなを持つ
 SENTENCE_PAIRS = [
-    ("dog", "いぬ"),
-    ("cat", "ねこ"),
-    ("water", "みず"),
-    ("good night", "おやすみ"),
+    ("いぬ", "dog"),
+    ("ねこ", "cat"),
+    ("みず", "water"),
+    ("おやすみ", "good night"),
 ]
 
 # 画像の説明文の通しの色と説明文 (丸の色を言う)

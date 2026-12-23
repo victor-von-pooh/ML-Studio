@@ -22,10 +22,10 @@ import {
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 既製のモデルを微調整して文を出す通し (ML-Studio の docs/DESIGN.md の R36 の組) で共通に使う部品.
+// 既製のモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品 (docs/DESIGN.md の R36).
 // 文字起こし (journey-speech.spec.ts), 翻訳 (journey-translate.spec.ts), 画像の説明文
-// (journey-caption.spec.ts) が使う. 入力の種類で違うのは, データ, 既製のモデル, 1 件ごとの前処理の手順,
-// 勧める同梱の例と文を出すノードで, 段階の進め方と確かめることは同じにする
+// (journey-caption.spec.ts) が使う. 段階の進め方と確かめることは 3 つで同じにする.
+// 入力の種類ごとに違うもの (データ, 既製のモデル, 前処理の手順, 雛形, 正解の番号) は TextJourney に書く
 
 /** ホームの下の, 5 つの段階の保存場所と学習のプロジェクト */
 export const HOME = `${process.cwd()}/e2e/.work/home`
@@ -70,6 +70,20 @@ export function topBlock(text: string, key: string): string {
   return rest.slice(0, end === -1 ? undefined : end).join('\n')
 }
 
+/** YAML の文の中の, 鍵の下に並べた数の並び (「prefix:」の下の「- 257」の行など) を返す */
+export function numberList(block: string, key: string): number[] {
+  const lines = block.split('\n')
+  const start = lines.findIndex((line) => line.trim() === `${key}:`)
+  expect(start, `${key} がありません`).toBeGreaterThanOrEqual(0)
+  const numbers: number[] = []
+  for (const line of lines.slice(start + 1)) {
+    const found = /^\s*- (\d+)$/.exec(line)
+    if (!found) break
+    numbers.push(Number(found[1]))
+  }
+  return numbers
+}
+
 /** YAML の文の中の, 鍵に書いた数 (「pad: 256」など) を返す */
 export function numberOf(block: string, key: string): number {
   const found = new RegExp(`^\\s*${key}: (\\d+)$`, 'm').exec(block)
@@ -111,13 +125,27 @@ export interface TextJourney {
   model: string
   /** レシピの下書きと勧める同梱の例が使う既製のモデルの名前 */
   draftModel: string
-  /** 1 件ごとの前処理の, 既製のモデルを使う手順 (ML-EDA の op) */
+  /** 1 件ごとの前処理の, 既製のモデルを使う手順 (ML-EDA の op) と, 下書きの手順の数 */
   itemOp: string
+  itemCount: number
   /** 勧める同梱の例 (ML-ModelControl) */
   example: string
   /** 同梱の例の, 文を出すノードの名前と部品 */
   node: string
   unit: string
+  /**
+   * 書き出した正解の番号の並びの決まり. 手元の小さなモデルの tokenizer で決まる値を書く (レシピの値だけと
+   * 比べると, 始まりの番号や正解の列を取り違えても通るため). prefix は文の前に付く始まりの番号, eos は
+   * 文の後ろの終わりの番号, pad は詰め物の番号. encode は正解の文を tokenizer の番号にする関数で, texts は
+   * データに出る正解の文の全て
+   */
+  target: {
+    prefix: number[]
+    eos: number
+    pad: number
+    encode: (text: string) => number[]
+    texts: string[]
+  }
 }
 
 /**
@@ -179,10 +207,10 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
  * - データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピの 1 件ごとの前処理と正解の文の
  *   手順, 定義の文を出すノード, 推論パッケージの定義とレシピの写しに同じに残る. 定義の名前だけを替えると
  *   保存の前に止まる
- * - 正解の文が tokenizer で番号になって書き出され, 文の後ろに終わりの番号が付く
+ * - 正解の文が tokenizer で番号になって書き出され, 始まりの番号, 文の番号, 終わりの番号, 詰め物の順に並ぶ
  * - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
  *   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
- * - 推論の段階で全ての件に文が出る. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの
+ * - 推論の段階で全ての件を推論する. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの
  *   判定と同じ色で出し, 結論のカードの文に学習の判定の見出しを入れて, そう断る
  */
 export async function runTextJourney(page: Page, journey: TextJourney): Promise<void> {
@@ -197,6 +225,9 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   // 同じモデルの tokenizer で番号にする手順) が入った状態で始まる. 1 件ごとの前処理の既製のモデルの
   // 名前を手元の小さなモデルに替え, 正解の文の手順は画面の「そろえる」で同じモデルにする
   await expectRecipeOpened(page)
+  await expect(
+    page.getByRole('heading', { name: `1 件ごとの前処理 (${journey.itemCount})`, exact: true }),
+  ).toBeVisible()
   const targetCard = page.getByRole('region', { name: '正解の文の手順', exact: true })
   await expect(targetCard).toBeVisible()
   const targetModel = targetCard.getByLabel('既製のモデルの名前', { exact: true })
@@ -239,27 +270,36 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   expect(targetSteps).toContain(`    revision: ${revision}`)
 
   // 正解の文は tokenizer で番号の並びになって書き出される. 1 件は番号の並びと, 番号のある所を 1 にした
-  // 印の 2 行. 印のある所の最後は終わりの番号で (tokenizer が付けなくても ML-EDA が足す), その後ろは
-  // 詰め物で埋める. 終わりの番号と詰め物が同じモデル (GPT-2) もあるので, 印で見分ける
+  // 印の 2 行. 並びは始まりの番号, 文の番号, 終わりの番号の順で (tokenizer が付けなければ ML-EDA が
+  // 足す), 残りを詰め物で埋める. 終わりの番号と詰め物が同じモデルもあるので, 印で見分ける
+  const { target } = journey
+  const prefix = numberList(targetSteps, 'prefix')
+  expect(prefix, '始まりの番号が tokenizer で決まる値ではありません').toEqual(target.prefix)
   const eos = numberOf(targetSteps, 'eos')
   const pad = numberOf(targetSteps, 'pad')
+  expect([eos, pad]).toEqual([target.eos, target.pad])
   const length = numberOf(targetSteps, 'length')
   expect(readFileSync(`${dataset}/dataset.yaml`, 'utf-8')).toContain(
     'target_items: train_target_items.npy',
   )
   const targets = readInt64Npy(`${dataset}/train_target_items.npy`)
   const [rows, two, width] = targets.shape
-  expect(rows).toBeGreaterThan(0)
   expect([two, width]).toEqual([2, length])
+  const seen = new Set<string>()
   for (let row = 0; row < rows; row++) {
     const ids = targets.values.slice(row * 2 * width, row * 2 * width + width)
     const mask = targets.values.slice(row * 2 * width + width, (row + 1) * 2 * width)
-    const used = mask.filter((value) => value === 1).length
-    expect(used, `${row} 件目の正解の番号が短すぎます: ${ids}`).toBeGreaterThan(1)
-    expect(mask).toEqual(Array.from({ length: width }, (_, k) => (k < used ? 1 : 0)))
-    expect(ids[used - 1], `${row} 件目の正解の番号が終わりの番号で終わりません: ${ids}`).toBe(eos)
+    const text = target.texts.find((candidate) => {
+      const expected = [...prefix, ...target.encode(candidate), eos]
+      return JSON.stringify(ids.slice(0, expected.length)) === JSON.stringify(expected)
+    })
+    expect(text, `${row} 件目の正解の番号が, どの正解の文の番号でもありません: ${ids}`).toBeTruthy()
+    const used = prefix.length + target.encode(text!).length + 1
     expect(ids.slice(used).every((id) => id === pad)).toBe(true)
+    expect(mask).toEqual(Array.from({ length: width }, (_, k) => (k < used ? 1 : 0)))
+    seen.add(text!)
   }
+  expect([...seen].sort()).toEqual([...target.texts].sort())
   await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`), { timeout: 30_000 })
@@ -376,7 +416,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`), { timeout: 30_000 })
 
   // 5. 推論: 学習の実験に作った推論パッケージの定義とレシピの写しに, データセットのレシピと定義と同じ
-  // 名前とリビジョンが残る. データのフォルダを推論すると全ての件で文が出る (中身は乱数に近い小さな
+  // 名前とリビジョンが残る. データのフォルダを推論すると全ての件を推論する (出る文の中身は乱数に近い小さな
   // モデルで決まるので確かめない)
   await reachBundle(page, journey.name)
   const bundles = findFiles(`${projectDir}/outputs`, 'inference.yaml').map((file) =>
