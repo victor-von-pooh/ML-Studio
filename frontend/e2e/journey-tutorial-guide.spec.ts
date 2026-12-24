@@ -207,7 +207,7 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
   const bubble = await startGuide(page, '4 / 7', total)
   const rows = page
     .getByTestId('tutorial-panel')
-    .getByRole('list', { name: '手順' })
+    .getByRole('list', { name: '手順', exact: true })
     .getByRole('listitem')
   for (let index = 0; index < total; index++) {
     const step = CHAPTER4_GUIDE[index]!

@@ -3590,10 +3590,11 @@ describe('ホーム', () => {
     await waitFor(() => expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled())
     fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
     await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
-    // 0 章の案内も見出しの順に進むので, 今の見出しに印を付け, 前の見出しを済みにする
+    // 0 章の案内も見出しの順に進むので, 今の見出しに印を付ける. 0 章の見出しは後の章でする作業の紹介なので,
+    // 読み終えた見出しは済みにしない
     const rows0 = within(steps).getAllByRole('listitem')
     expect(rows0[1]).toHaveAttribute('aria-current', 'step')
-    expect(rows0.filter((item) => item.textContent?.endsWith('(済み)'))).toEqual(rows0.slice(0, 1))
+    expect(rows0.filter((item) => item.textContent?.endsWith('(済み)'))).toEqual([])
     fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
     expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
 

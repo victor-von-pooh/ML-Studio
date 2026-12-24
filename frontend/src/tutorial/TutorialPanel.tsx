@@ -187,7 +187,8 @@ export function TutorialPanel({
    * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
    * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null), reading は
    * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録). reached は, 案内が今までに指した行の
-   * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null)
+   * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null). outline は,
+   * 見出しが後の章でする作業の紹介になっている章 (0 章) か (読み終えた見出しに済みの印を付けない)
    */
   guide: {
     available: boolean
@@ -195,6 +196,7 @@ export function TutorialPanel({
     panelStep: number | null
     reached?: number | null
     reading?: boolean
+    outline?: boolean
     onStart: () => void
   }
 }) {
@@ -262,6 +264,9 @@ export function TutorialPanel({
   const stepMark = (index: number): 'current' | 'done' | null => {
     if (!guide.active) return null
     if (guide.panelStep === index) return 'current'
+    // 0 章の見出しは後の章でする作業の紹介なので, 読み終えても済みにしない (まだしていない作業を済んだように
+    // 見せないため)
+    if (guide.outline === true) return null
     return reached !== null && index <= reached ? 'done' : null
   }
   return (

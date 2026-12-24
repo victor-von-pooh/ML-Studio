@@ -581,3 +581,11 @@ const READING: ReadonlySet<readonly GuideStep[]> = new Set([
 export function isReadingGuide(steps: readonly GuideStep[] | null): boolean {
   return steps !== null && READING.has(steps)
 }
+
+/**
+ * 台本 steps が, 欄の見出しが後の章でする作業の紹介になっている章 (0 章) の台本か. 欄では, 読み終えた見出しに
+ * 済みの印を付けない (まだしていない作業を済んだように見せないため)
+ */
+export function isOutlineGuide(steps: readonly GuideStep[] | null): boolean {
+  return steps === CHAPTER0_GUIDE
+}

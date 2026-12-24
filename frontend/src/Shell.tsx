@@ -69,7 +69,7 @@ import {
 } from './stages'
 import { CHAPTERS, reachedPanelStep } from './tutorial/chapters'
 import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
-import { isReadingGuide } from './tutorial/reading'
+import { isOutlineGuide, isReadingGuide } from './tutorial/reading'
 import { guideFor } from './tutorial/script'
 import { Spotlight } from './tutorial/Spotlight'
 import { TutorialPanel } from './tutorial/TutorialPanel'
@@ -1208,6 +1208,7 @@ export function Shell() {
                   ? reachedPanelStep(guideSteps, guide.index)
                   : null,
               reading: isReadingGuide(guideSteps),
+              outline: isOutlineGuide(guideSteps),
               onStart: beginGuide,
             }}
           />

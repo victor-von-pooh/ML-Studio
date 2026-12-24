@@ -158,16 +158,22 @@ async function wanderWhilePicking(page: Page, picker: Locator, place: string): P
 
 /**
  * 欄の手順の見出しで, 案内が今指している行 (panelStep. 0 から) に今の印が付き, 最初の行が済みになっているか
- * (どの行も指していない手順では見ない)
+ * (どの行も指していない手順では見ない). outline (0 章) では, 見出しが後の章でする作業の紹介なので, どの行も
+ * 済みにならないかを見る
  */
-async function expectPanelMark(page: Page, panelStep: number | null): Promise<void> {
+async function expectPanelMark(
+  page: Page,
+  panelStep: number | null,
+  outline = false,
+): Promise<void> {
   if (panelStep === null) return
   const rows = page
     .getByTestId('tutorial-panel')
-    .getByRole('list', { name: '手順' })
+    .getByRole('list', { name: '手順', exact: true })
     .getByRole('listitem')
   await expect(rows.nth(panelStep)).toHaveAttribute('aria-current', 'step')
-  if (panelStep > 0) await expect(rows.first()).toContainText('(済み)')
+  if (outline) await expect(rows.filter({ hasText: '(済み)' })).toHaveCount(0)
+  else if (panelStep > 0) await expect(rows.first()).toContainText('(済み)')
 }
 
 /** 画面の写真を撮る (写真の置き場所 E2E_SHOTS を渡したときだけ. 画面を目で確かめるため) */
@@ -476,7 +482,7 @@ async function readChapter(
   for (let index = 0; index < total; index++) {
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
     await expect(bubble).toContainText(steps[index]!.lines.at(-1)!)
-    await expectPanelMark(page, steps[index]!.panelStep)
+    await expectPanelMark(page, steps[index]!.panelStep, steps === CHAPTER0_GUIDE)
     await onStep?.(index)
     await snap(page, `${shot}-${index + 1}`)
     if (index === total - 1) break
