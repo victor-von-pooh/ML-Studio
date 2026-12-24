@@ -334,6 +334,65 @@ describe('画面の案内の吹き出し', () => {
       ])
     })
 
+    it('動きを減らす設定では, 光らせる所へ動きを付けずにスクロールする', () => {
+      const original = window.matchMedia
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('reduce'),
+      })) as unknown as typeof window.matchMedia
+      try {
+        const element = boxed(100, 40)
+        const behaviors: (ScrollBehavior | undefined)[] = []
+        element.scrollIntoView = (options?: boolean | ScrollIntoViewOptions) => {
+          behaviors.push(typeof options === 'object' ? options.behavior : undefined)
+        }
+        render(<Spotlight guide={fakeGuide({ phase: 'ready', currentTarget: () => element })} />)
+        expect(behaviors).toEqual(['auto'])
+      } finally {
+        window.matchMedia = original
+      }
+    })
+
+    it('文ごとに光らせる所を決めた手順は, 流している間も吹き出しをフェードアウトしてから移す', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      let target: Element | null = first
+      const reading: GuideStep = {
+        ...step(false),
+        lines: ['1 つ目の文です。', '2 つ目の文です。', '3 つ目の文です。'],
+        lineTargets: [() => first, () => second, () => null],
+      }
+      const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      // 案内を始めた所では, フェードせずにすぐ置く
+      expect(region()).toHaveStyle({ opacity: '1' })
+      const before = region().style.top
+      expect(Number.parseFloat(before)).toBeLessThan(400)
+      // 文が替わり, 光らせる所も替わる. フェードアウトの間は, 前の所に残る
+      target = second
+      rerender(<Spotlight guide={{ ...guide, line: 1, currentTarget: () => target }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region()).toHaveTextContent('2 つ目の文です。')
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+      // 光らせる所が無くなるときも, フェードアウトしてから吹き出しを移す
+      const placed = region().style.top
+      target = null
+      rerender(<Spotlight guide={{ ...guide, line: 2, currentTarget: () => target }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(placed)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).not.toBe(placed)
+    })
+
     it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {
       vi.useFakeTimers()
       const last = boxed(100, 40)

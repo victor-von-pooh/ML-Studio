@@ -34,16 +34,22 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
   // 「次へ」を待つ間に光らせる要素が替わったとき (次の手順で押す所へ移るとき) は, 吹き出しをフェードアウトして
-  // から新しい所へ移し, フェードインする. to は移る先の要素, until はフェードアウトを終える時刻
-  const moving = useRef<{ to: Element; until: number } | null>(null)
+  // から新しい所へ移し, フェードインする. to は移る先の要素 (画面を操作しない章で光らせる所が無くなるときは
+  // null), until はフェードアウトを終える時刻
+  const moving = useRef<{ to: Element | null; until: number } | null>(null)
   const [hiding, setHiding] = useState(false)
+  // 案内を始めてから, 吹き出しを一度置いたか (始めた所では, フェードせずにすぐ置くため)
+  const placed = useRef(false)
   // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
   // しない (押す所を指さない) ので, 光らせる所が替わったらここでスクロールする
   const byLine = step?.lineTargets !== undefined
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
-    if (!active) return
+    if (!active) {
+      placed.current = false
+      return
+    }
     let request = 0
     const tick = () => {
       const dialog = openDialog()
@@ -52,22 +58,30 @@ export function Spotlight({ guide }: { guide: Guide }) {
       const target = currentTarget()
       // 待っている間 (文ごとに光らせる所を決めた手順は流している間も) に新しく光らせる要素は, 見える所まで
       // スクロールする. 画面の半分より高い要素 (付録の答えの一覧など) は頭を見せる (真ん中に合わせると, 画面に
-      // 収まらない要素の頭が隠れるため)
+      // 収まらない要素の頭が隠れるため). 動きを減らす設定のときは, 動きを付けずにスクロールする
       if (target !== null && target !== scrolled.current && (phase !== 'running' || byLine)) {
         scrolled.current = target
         const tall = target.getBoundingClientRect().height > window.innerHeight / 2
-        target.scrollIntoView?.({ block: tall ? 'start' : 'center', behavior: 'smooth' })
+        target.scrollIntoView?.({
+          block: tall ? 'start' : 'center',
+          behavior: guideTiming().motion ? 'smooth' : 'auto',
+        })
       }
       // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
       let shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
       // 「次へ」を待つ間に光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す
       // (前に光らせる所が無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). フェードの長さが
-      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す
+      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す. 文ごとに光らせる所を決めた
+      // 手順 (画面を操作しない章) は, 流している間に文と一緒に光らせる所が替わるときも同じにし, 光らせる所が
+      // 無くなるとき (吹き出しを画面の真ん中へ移すとき) もフェードしてから移す (前の文のままの吹き出しが, 新しい
+      // 所へ跳んで見えないため. 文のフェードアウトと同じ長さなので, 前の所で消えて新しい所で次の文と出る). 案内を
+      // 始めた所では, 前に置いた所が無いのでフェードせずにすぐ置く
       const from = ringOn.current
       const fade = guideTiming().fade
-      if (phase !== 'ready' || fade === 0) moving.current = null
+      const movable = phase === 'ready' || (byLine && phase === 'running' && placed.current)
+      if (!movable || fade === 0) moving.current = null
       else if (
-        shown !== null &&
+        (shown !== null || byLine) &&
         shown !== from &&
         (from === null || from.isConnected) &&
         moving.current?.to !== shown
@@ -102,6 +116,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
         : null
       setFrame((now) => (sameBox(now, around) ? now : around))
+      placed.current = true
       request = window.requestAnimationFrame(tick)
     }
     tick()
