@@ -26,6 +26,7 @@ function fakeGuide(over: Partial<Guide>): Guide {
     message: null,
     attempt: 0,
     asking: null,
+    waited: null,
     line: 0,
     available: true,
     step: step(false),
@@ -253,6 +254,46 @@ describe('画面の案内の吹き出し', () => {
       expect(region()).toHaveStyle({ opacity: '1' })
     })
 
+    it('フェードの長さが過ぎても吹き出しが消えきっていなければ, 消えきるまで移さない', () => {
+      vi.useFakeTimers()
+      const last = boxed(100, 40)
+      const coming = boxed(500, 40)
+      let target: Element = last
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      // 画面の描き直しが重く, フェードアウトが遅れて始まった (吹き出しがまだ半分見えている)
+      const real = window.getComputedStyle.bind(window)
+      let halfShown = true
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+        const style = real(element, pseudo)
+        if (!halfShown || element.getAttribute('aria-label') !== '画面の案内') return style
+        return new Proxy(style, {
+          get: (source, key) => {
+            if (key === 'opacity') return '0.5'
+            const value: unknown = Reflect.get(source, key, source)
+            return typeof value === 'function' ? value.bind(source) : value
+          },
+        })
+      })
+      const advance = (ms: number) => {
+        for (let spent = 0; spent < ms; spent += 50)
+          act(() => {
+            vi.advanceTimersByTime(50)
+          })
+      }
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      advance(GUIDE_TIMING.fade + 100)
+      // 半分見えている間は, 前の置き場所から動かさない
+      expect(region().style.top).toBe(before)
+      halfShown = false
+      advance(100)
+      // 消えきったら, 新しい所の近くへ移す
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
     it('移して出した後に移す先が少し動いても, 吹き出しを消し直さずに付いて動かす', () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)
@@ -444,9 +485,11 @@ describe('画面の案内の吹き出し', () => {
         expect(Number.parseFloat(region().style.left)).toBeLessThan(600)
         target = second
         rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
-        act(() => {
-          vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
-        })
+        // 画面と同じく, フレームごとに描き直す (吹き出しが消えきってから移すので, 消えた形を描いてから進める)
+        for (let spent = 0; spent < GUIDE_TIMING.fade + 200; spent += 50)
+          act(() => {
+            vi.advanceTimersByTime(50)
+          })
         // 新しい所では短い文の高さで置くので, 上に置く
         expect(region()).toHaveTextContent('次の短い文です。')
         expect(region().style.left).toBe('600px')
@@ -557,19 +600,115 @@ describe('画面の案内の吹き出し', () => {
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
     })
 
-    it('前に光らせていた所が画面から消えていれば, フェードせずにすぐ移す', () => {
+    it('前に光らせていた所が画面から消えていても, 前の置き場所でフェードアウトしてから移す', () => {
       vi.useFakeTimers()
       const last = boxed(100, 40)
       const coming = boxed(500, 40)
       let target: Element = last
       const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
       const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      // 押した後に描き直されて, 押した所が画面から消えた (大きさが 0 の枠になる)
       last.remove()
+      last.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
       target = coming
-      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
-      const region = screen.getByRole('region', { name: '画面の案内' })
-      expect(region).toHaveStyle({ opacity: '1' })
-      expect(Number.parseFloat(region.style.top)).toBeGreaterThan(400)
+      rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('光らせている所が見えなくなったら, 枠を消し, 吹き出しは前の置き場所に残す', () => {
+      vi.useFakeTimers()
+      const pressed = boxed(500, 40)
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => pressed })
+      render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      expect(Number.parseFloat(before)).toBeGreaterThan(400)
+      expect(screen.getByTestId('tutorial-spotlight')).toBeInTheDocument()
+      // 押した所が畳まれて見えなくなった (大きさが 0 の枠になる)
+      pressed.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(screen.queryByTestId('tutorial-spotlight')).toBeNull()
+      // 吹き出しは画面の下の中ほどへ跳ばず, 見えたまま前の置き場所に残る
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).toBe(before)
+    })
+
+    it('光らせている所が消えて次に光らせる所がまだ無い間は, 吹き出しを前の置き場所に残し, 次の所が出たら消してから移す', () => {
+      vi.useFakeTimers()
+      const pressed = boxed(100, 40)
+      let target: Element | null = pressed
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      // 押した所が描き直されて画面から消え, 次に光らせる所はまだ描かれていない
+      pressed.remove()
+      pressed.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      target = null
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+      })
+      // 枠は消すが, 吹き出しは消さずに前の置き場所に残す (画面の下の中ほどへ移ってから次の所へもう一度移らない)
+      expect(screen.queryByTestId('tutorial-spotlight')).toBeNull()
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).toBe(before)
+      // 次に光らせる所が出たら, 前の置き場所で消してから移す
+      target = boxed(500, 40)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      for (let spent = 0; spent < GUIDE_TIMING.fade + 100; spent += 50)
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('アプリが手順をしている間にダイアログが開いて描く先が替わったら, 吹き出しを消してから出す', () => {
+      vi.useFakeTimers()
+      const outside = boxed(100, 40)
+      const dialog = document.createElement('dialog')
+      const inner = document.createElement('button')
+      inner.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 500, width: 80, height: 30 })
+      dialog.append(inner)
+      document.body.append(dialog)
+      let target: Element = outside
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      // 押した所の外にダイアログが開いた. ダイアログの中に描き直した吹き出しは, 消した形から出す
+      dialog.setAttribute('open', '')
+      act(() => {
+        vi.advanceTimersByTime(20)
+      })
+      expect(dialog.contains(region())).toBe(true)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      // ダイアログの中の所を指したときも, フェードアウトしてから移す
+      target = inner
+      rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
     })
 
     it('動きを減らす設定では, フェードせずにすぐ移す', () => {
@@ -744,18 +883,147 @@ describe('画面の案内の吹き出し', () => {
       expect(region().style.top).not.toBe(placed)
     })
 
-    it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {
+    it('アプリが手順をしている間に光らせる所が替わったときも, 吹き出しをフェードアウトしてから移す', () => {
       vi.useFakeTimers()
       const last = boxed(100, 40)
       const coming = boxed(500, 40)
       let target: Element = last
       const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
       const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      // アプリが次に押す所を指す. フェードアウトの間は, 前の所に残る
       target = coming
       rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
-      const region = screen.getByRole('region', { name: '画面の案内' })
-      expect(region).toHaveStyle({ opacity: '1' })
-      expect(Number.parseFloat(region.style.top)).toBeGreaterThan(400)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('文を出している途中で吹き出しを消して移したときは, 消していた間だけ見せ始めた時刻をずらして伝える', () => {
+      vi.useFakeTimers()
+      const last = boxed(100, 40)
+      const coming = boxed(500, 40)
+      let target: Element = last
+      const reported: [string, number][] = []
+      const guide = fakeGuide({
+        phase: 'running',
+        currentTarget: () => target,
+        onShown: (text, at) => reported.push([text, at ?? -1]),
+      })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const start = Date.now()
+      expect(reported).toEqual([['手順の文です。', start]])
+      act(() => {
+        vi.advanceTimersByTime(1_000)
+      })
+      // 同じ文のまま, アプリが次に押す所を指したので吹き出しを消して移す
+      target = coming
+      rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+      })
+      expect(screen.getByRole('region', { name: '画面の案内' })).toHaveStyle({ opacity: '1' })
+      // 出し直した時刻から測り直さず, 消していた間 (フェードアウトの長さほど) だけずらす
+      expect(reported).toHaveLength(2)
+      const [text, at] = reported[1]!
+      expect(text).toBe('手順の文です。')
+      expect(at - start).toBeGreaterThanOrEqual(GUIDE_TIMING.fade)
+      expect(at - start).toBeLessThan(GUIDE_TIMING.fade + 100)
+    })
+
+    /** useGuide と吹き出しを一緒に描き, 案内の値を holder に置く */
+    const renderBoth = (steps: readonly GuideStep[]) => {
+      const holder: { guide: Guide | null } = { guide: null }
+      function Both() {
+        const guide = useGuide(steps)
+        holder.guide = guide
+        return <Spotlight guide={guide} />
+      }
+      render(<Both />)
+      return holder
+    }
+    // React の描き直しを act の区切りごとに流すので, 時間は 50ms ずつ進める (文のフェードのタイマーは, 描き
+    // 直した後に置かれるため)
+    const advance = async (ms: number) => {
+      for (let passed = 0; passed < ms; passed += 50)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(Math.min(50, ms - passed))
+        })
+    }
+
+    it('押す所と一緒に出す文は, 前の文のまま押す所へ移らず, 前の所で消えてから新しい所で出る', async () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      const holder = renderBoth([
+        {
+          lines: ['一つ目の文です。', '押す所の文です。'],
+          panelStep: null,
+          target: () => first,
+          run: async (ctx) => {
+            await ctx.say(0, first)
+            await ctx.say(1, second)
+          },
+        },
+      ])
+      act(() => holder.guide!.start())
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      // 吹き出しが見えている間, 押す所の近く (下) に出すのは押す所の文だけ. 一つ目の文は上の所の近くに出す
+      const seen = new Set<string>()
+      for (let t = 0; t < 15_000; t += 50) {
+        await advance(50)
+        if (Number.parseFloat(region().style.opacity || '1') === 0) continue
+        const text = region().querySelector('p[aria-live]')
+        if (text === null || (text as HTMLElement).style.opacity === '0') continue
+        const low = Number.parseFloat(region().style.top) > 400
+        seen.add(`${text.textContent} ${low ? '下' : '上'}`)
+      }
+      expect(seen).toEqual(new Set(['一つ目の文です。 上', '押す所の文です。 下']))
+      act(() => holder.guide!.stop())
+    })
+
+    it('使う人を待ち終えた後は, 待つ前の文に戻さず, 次の文まで待つ文を出しておく', async () => {
+      vi.useFakeTimers()
+      // 使う人がファイルを選ぶダイアログ (選ぶと閉じる. 閉じた後は, 次の文まで 3 秒の間を置く)
+      const picker = document.createElement('dialog')
+      picker.setAttribute('open', '')
+      document.body.append(picker)
+      let picked = false
+      const holder = renderBoth([
+        {
+          lines: ['ファイルは自分で選びます。', '選んだファイルを読みます。'],
+          panelStep: null,
+          target: () => null,
+          run: async (ctx) => {
+            await ctx.waitUser(
+              () => null,
+              '「選ぶ」を押すと、案内が続きます。',
+              () => picked,
+            )
+            await ctx.say(1)
+          },
+        },
+      ])
+      act(() => holder.guide!.start())
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      await advance(GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin + 2_000)
+      expect(region()).toHaveTextContent('「選ぶ」を押すと、案内が続きます。')
+      picked = true
+      picker.removeAttribute('open')
+      // 待ち終えてから次の文が出るまでに, 待つ前の文を出さない
+      const texts: string[] = []
+      for (let t = 0; t < 15_000; t += 100) {
+        await advance(100)
+        texts.push(region().querySelector('p[aria-live]')?.textContent ?? '')
+      }
+      expect(texts).not.toContain('ファイルは自分で選びます。')
+      expect(texts.at(-1)).toBe('選んだファイルを読みます。')
+      act(() => holder.guide!.stop())
     })
   })
 

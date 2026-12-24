@@ -21,10 +21,15 @@ const PRIMARY =
 const PLAIN =
   'rounded-md border border-line px-3 py-1 text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
-/** 吹き出しを移す先の要素がスクロールで動いている間, フェードアウトを終えてから移すのを待つ長さの上限 (ms) */
+/**
+ * 吹き出しを移す先の要素がスクロールで動いている間と, 吹き出しが消えきるまで, フェードアウトを終えてから
+ * 移すのを待つ長さの上限 (ms)
+ */
 const SETTLE_LIMIT = 1000
 /** 吹き出しを移す先の要素が, この長さ (ms) 続けて動かなければ止まったとみなす */
 const SETTLE_CALM = 100
+/** 吹き出しの濃さがこれ以下なら, 消えきったとみなす (移してよい) */
+const GONE = 0.02
 
 /**
  * 画面の案内の重ねと吹き出し (docs/DESIGN.md の 12 の節の「画面の案内」). 今光らせる要素のまわりを残して
@@ -34,10 +39,15 @@ const SETTLE_CALM = 100
  * 開いているダイアログの中に描く
  */
 export function Spotlight({ guide }: { guide: Guide }) {
-  const { active, phase, step, index, total, message, asking, line, currentTarget } = guide
+  const { active, phase, step, index, total, message, asking, waited, line, currentTarget } = guide
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
+  // 光らせる枠 (光らせる要素が無いか, 画面から消えたか見えなくなったときは null)
   const [box, setBox] = useState<Box | null>(null)
+  // 吹き出しを置く基準の枠. 光らせる要素が画面から消えたか見えなくなったときは, 前の枠のままにする (枠は消し,
+  // 吹き出しは前の置き場所に残す. 光らせる所の無い置き場所 (画面の下の中ほど) へ跳ばないため). 光らせる所が
+  // 無い手順では null
+  const [anchor, setAnchor] = useState<Box | null>(null)
   // 枠と吹き出しを置いている要素 (光らせる所が無ければ null)
   const [lit, setLit] = useState<Element | null>(null)
   // 文ごとに光らせる所を決めた手順で, 同じ所を光らせたまま文が替わるときは, その所で測った一番高い吹き出しの
@@ -48,8 +58,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
     height: 0,
   })
   // 案内をやめたら戻す (次に始めたときに, 前の回の置いた要素と吹き出しの高さで置き場所を決めないため)
-  if (!active && (lit !== null || tallest.on !== null || tallest.height !== 0)) {
+  if (!active && (lit !== null || anchor !== null || tallest.on !== null || tallest.height !== 0)) {
     setLit(null)
+    setAnchor(null)
     setTallest({ on: null, height: 0 })
   }
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
@@ -60,20 +71,27 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const ringOn = useRef<Element | null>(null)
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
-  // 「次へ」を待つ間に光らせる要素が替わったとき (次の手順で押す所へ移るとき) は, 吹き出しをフェードアウトして
-  // から新しい所へ移し, フェードインする. to は移る先の要素 (画面を操作しない章で光らせる所が無くなるときは
+  // 光らせる要素が替わったとき (次の手順で押す所へ移るとき, アプリが押す所を指したときなど) は, 吹き出しを
+  // フェードアウトしてから新しい所へ移し, フェードインする. to は移る先の要素 (光らせる所が無くなるときは
   // null), until はフェードアウトを終える時刻, at は移る先の要素を前のフレームで読んだ位置, moved は移る先の
-  // 要素が最後に動いた時刻. 移る先の要素がスクロールで動いている間は, SETTLE_CALM 続けて止まるまで
-  // (フェードアウトを終えてから SETTLE_LIMIT まで) 移すのを待つ (動いている所に出すと, 置き場所が光らせる所の
-  // 上から横へ替わるなどして, 出てくる途中の吹き出しが跳ぶため). 移し終えたら null に戻す (移した後に移る先が
-  // 動いても, 吹き出しは消え直さずに付いて動く)
+  // 要素が最後に動いた時刻. 移る先の要素がスクロールで動いている間は, SETTLE_CALM 続けて止まるまで移すのを
+  // 待つ (動いている所に出すと, 置き場所が光らせる所の上から横へ替わるなどして, 出てくる途中の吹き出しが跳ぶ
+  // ため). 吹き出しがまだ消えきっていないときも待つ. どちらも, フェードアウトを終えてから SETTLE_LIMIT まで.
+  // 移し終えたら null に戻す (移した後に移る先が動いても, 吹き出しは消え直さずに付いて動く)
   const moving = useRef<{
     to: Element | null
     until: number
     at: { top: number; left: number } | null
     moved: number
   } | null>(null)
+  // 吹き出しを描いている先 (ダイアログが開くか閉じて描く先が替わったときも, 吹き出しを消してから出すため)
+  const drawnIn = useRef<HTMLElement | null>(null)
+  // 光らせていた要素が画面から消えたか見えなくなり, 次に光らせる所がまだ無いか (その間は, 吹き出しを前の置き
+  // 場所に残す. 光らせる所の無い置き場所 (画面の下の中ほど) へ移すと, 次に光らせる所へもう一度移るため)
+  const stranded = useRef(false)
   const [hiding, setHiding] = useState(false)
+  // 吹き出しの要素
+  const bubble = useRef<HTMLDivElement>(null)
   // 案内を始めてから, 吹き出しを一度置いたか (始めた所では, フェードせずにすぐ置くため)
   const placed = useRef(false)
   // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
@@ -90,6 +108,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
     if (!active) {
       placed.current = false
       moving.current = null
+      drawnIn.current = null
+      stranded.current = false
       return
     }
     let request = 0
@@ -111,22 +131,29 @@ export function Spotlight({ guide }: { guide: Guide }) {
       }
       // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
       let shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
-      // 「次へ」を待つ間に光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す
-      // (前に光らせる所が無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). フェードの長さが
-      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す. 文ごとに光らせる所を決めた
-      // 手順 (画面を操作しない章) は, 流している間に文と一緒に光らせる所が替わるときも同じにし, 光らせる所が
-      // 無くなるとき (吹き出しを画面の真ん中へ移すとき) もフェードしてから移す (前の文のままの吹き出しが, 新しい
-      // 所へ跳んで見えないため. 文のフェードアウトと同じ長さなので, 前の所で消えて新しい所で次の文と出る). 案内を
-      // 始めた所では, 前に置いた所が無いのでフェードせずにすぐ置く
+      // 光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す (前に光らせる所が
+      // 無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). 「次へ」を待つ間だけでなく, 手順を
+      // 流している間 (アプリが押す所を指したとき, 文と一緒に光らせる所が替わったとき, 使う人を待つ所を光らせた
+      // とき) も同じにする (前の文のままの吹き出しが, 見えたまま新しい所へ跳んで見えないため. 文のフェードアウトと
+      // 同じ長さなので, 前の所で消えて新しい所で次の文と出る). 前の要素が画面から消えていても, 前の置き場所で
+      // フェードアウトしてから移す. 前の要素が消えて次に光らせる所がまだ無い間は, 移さずに前の置き場所に残す.
+      // 光らせる所が無くなるとき (吹き出しを画面の真ん中か下の中ほどへ移すとき) と, ダイアログが開くか閉じて
+      // 描く先が替わったときも, フェードしてから出す. フェードの長さが 0 (動きを減らす
+      // 設定, e2e) のときはすぐ移す. 案内を始めた所では, 前に置いた所が無いのでフェードせずにすぐ置く
       const from = ringOn.current
       const fade = guideTiming().fade
-      const movable = phase === 'ready' || (byLine && phase === 'running' && placed.current)
+      const movable = phase === 'ready' || (phase === 'running' && placed.current)
+      const redrawn = drawnIn.current !== null && drawnIn.current !== want
+      drawnIn.current = want
+      if (shown === null && from !== null) {
+        const last = from.getBoundingClientRect()
+        if (!from.isConnected || last.width + last.height === 0) stranded.current = true
+      }
       if (!movable || fade === 0) moving.current = null
       else if (
-        (shown !== null || byLine) &&
-        shown !== from &&
-        (from === null || from.isConnected) &&
-        moving.current?.to !== shown
+        (shown !== from || redrawn) &&
+        moving.current?.to !== shown &&
+        !(stranded.current && shown === null && !redrawn)
       ) {
         moving.current = { to: shown, until: Date.now() + fade, at: null, moved: Date.now() }
         trace('balloon-move', { fade })
@@ -139,15 +166,20 @@ export function Spotlight({ guide }: { guide: Guide }) {
           moving.current.moved = now
         moving.current.at = { top: at.top, left: at.left }
       }
+      // 吹き出しが消えきったか. 画面の描き直しが重いと, フェードアウトが始まるのが遅れ, フェードの長さが過ぎても
+      // 吹き出しが半分見えていることがある. そのまま移すと, 半分見えた吹き出しが跳ぶため
+      const gone =
+        bubble.current === null || Number(getComputedStyle(bubble.current).opacity) <= GONE
       const held =
         moving.current !== null &&
         moving.current.to === shown &&
-        (from === null || from.isConnected) &&
         (now < moving.current.until ||
-          (now - moving.current.moved < SETTLE_CALM && now < moving.current.until + SETTLE_LIMIT))
+          ((!gone || now - moving.current.moved < SETTLE_CALM) &&
+            now < moving.current.until + SETTLE_LIMIT))
       // 移し終えたら, 移す動きを終える (移した後に移る先が動いても, 消え直さずに付いて動くため)
       if (!held && moving.current !== null && now >= moving.current.until) moving.current = null
-      if (held) shown = from
+      // 消している間は前の要素に残す. 前の要素が開いたダイアログの外にあれば, 枠は描かない
+      if (held) shown = from !== null && (dialog === null || dialog.contains(from)) ? from : null
       setHiding((now) => (now === held ? now : held))
       if (focusLater.current && !held && nextButton.current !== null) {
         focusLater.current = false
@@ -168,6 +200,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
         if (sameBox(now, next)) return now
         trace('ring', { box: next })
         return next
+      })
+      // 光らせる要素が画面から消えたか見えなくなったときは, 吹き出しを前の置き場所に残す
+      if (!held && shown !== null) stranded.current = false
+      setAnchor((now) => {
+        const place = next ?? (shown === null && !stranded.current ? null : now)
+        return sameBox(now, place) ? now : place
       })
       const edge = dialog?.getBoundingClientRect()
       const around = edge
@@ -193,7 +231,6 @@ export function Spotlight({ guide }: { guide: Guide }) {
     parent.append(host)
     return () => host.remove()
   }, [parent, host])
-  const bubble = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(180)
   // 畳んだ吹き出しを使う人が開いたか (手順が替わると畳んだ形に戻す)
   const [expanded, setExpanded] = useState(false)
@@ -206,7 +243,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const view = { width: window.innerWidth, height: window.innerHeight }
   // 吹き出しをフェードアウトしてから移す間は, フェードアウトを始めた時の置き場所から動かさない (前の要素が
   // スクロールで動くと, 置き場所が光らせる所の横から上へ替わるなどして, 消える途中の吹き出しが跳ぶため)
-  const placeNow = bubblePlace(box, planned, view, frame, step?.centered === true)
+  const placeNow = bubblePlace(anchor, planned, view, frame, step?.centered === true)
   const [kept, setKept] = useState<BubblePlace | null>(null)
   if (hiding && kept === null) setKept(placeNow)
   if (!hiding && kept !== null) setKept(null)
@@ -225,6 +262,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }, [phase, index])
   // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
   const waiting = phase === 'running' && asking !== null
+  // 待ち終えた後は, 次の文を出すまで最後の待つ文を出しておく (待つ前の文へ戻さない)
   const text =
     phase === 'paused'
       ? '画面を触ったので、入れるのを止めました。続きを任せるか、自分で進めるかを選んでください。'
@@ -232,7 +270,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? (message ?? '画面が案内の想定と違い、続けられませんでした。')
         : waiting
           ? asking
-          : (step?.lines[line] ?? '')
+          : phase === 'running' && waited !== null
+            ? waited
+            : (step?.lines[line] ?? '')
   // 出している文. 文が替わったら, 前の文をフェードアウトしてから次の文に替えてフェードインする
   // (フェードの長さが 0 のときは, すぐに替える)
   const fade = guideTiming().fade
@@ -263,14 +303,36 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
   // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
   const { onShown } = guide
-  // 吹き出しを消して移している間に替わった文は, 吹き出しを出したときから測る (文を出しておく時間を, 読める
-  // 時間で守るため)
+  // 案内に伝えた, 見せている文と見せ始めた時刻. hidden は, その文のまま吹き出しを消して移し始めた時刻 (消して
+  // いなければ null). logged は, 消え始めたことを記録に残した文 (同じ文の消え始めを 2 度残さないため)
+  const seen = useRef<{ text: string; at: number; hidden: number | null; logged: string | null }>({
+    text: '',
+    at: 0,
+    hidden: null,
+    logged: null,
+  })
+  // 吹き出しを消して移している間に替わった文は, 吹き出しを出したときから測る. 文を出している途中で吹き出しを
+  // 消して移したときは, 消していた間を足す (どちらも, 文を出しておく時間を, 読める時間で守るため. 出し直す
+  // たびに測り直すと, 文が操作より遅れるため)
   useEffect(() => {
+    // 案内をやめたら戻す (次に始めたときに, 前の回の文と時刻を使わないため)
+    if (!active) seen.current = { text: '', at: 0, hidden: null, logged: null }
     if (!active || shown === '') return
-    if (!visible) trace('fading', { text: shown })
-    else if (!hiding) {
+    const now = Date.now()
+    const last = seen.current
+    if (!visible) {
+      if (last.logged !== shown) trace('fading', { text: shown })
+      seen.current = { text: '', at: 0, hidden: null, logged: shown }
+    } else if (hiding) {
+      if (last.text === shown && last.hidden === null) last.hidden = now
+    } else if (last.text !== shown) {
       trace('shown', { text: shown })
-      onShown(shown)
+      seen.current = { text: shown, at: now, hidden: null, logged: null }
+      onShown(shown, now)
+    } else if (last.hidden !== null) {
+      last.at += now - last.hidden
+      last.hidden = null
+      onShown(shown, last.at)
     }
   }, [active, shown, visible, hiding, onShown])
   if (!active || step === null || host === null) return null

@@ -2830,7 +2830,7 @@ describe('6 章の台本', () => {
       ctx.memo.redo = 'redo'
       expect(await shownLines(part(3, 1), ctx, [], waited), source || '空').toEqual(want)
       expect(pressed).toEqual(pressing)
-      // 使う人が選ぶのを待つ間の後に戻る文は, 「選ぶ」を押す文ではなく, 押した後も合う文
+      // 使う人が選ぶのを待つ直前の文は, 「選ぶ」を押す文ではなく, ファイルを選ぶのが使う人だと伝える文
       expect(waited).toEqual(pressing.length === 0 ? [] : ['ファイルはあなたが選びます。'])
     }
   })
@@ -2851,7 +2851,7 @@ describe('6 章の台本', () => {
     expect(await shownLines(part(3, 2), ctx, near, waited)).toEqual([0, 1, 2, 3])
     expect(pressed).toEqual(['段をつないで推論する'])
     expect(near).toEqual(['run', 'run', '調整する 既定のまま'])
-    // 推論を待つ所の後に戻る文は, 押す文ではなく, 推論した後も合う文
+    // 推論を待つ直前の文は, 押す文ではなく, 推論が何をするかを伝える文
     expect(waited).toEqual(['前の段の予測を、次の段の入力に渡します。'])
     expect(ctx.memo.redo).toBe('inferred')
   })
