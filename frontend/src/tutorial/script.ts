@@ -1021,8 +1021,8 @@ async function exportAndGo(
     signal,
     '「書き出して次の段階へ」',
   )
-  // 使う人が押して断られたときは, 押す文と押した後の文をまだ出していない. 押し直す前に出す (手順の後に残った文が,
-  // 移った後に出ないため). 案内が押して断られたときは出し終えているので, 何も出さない
+  // 使う人が押して断られたときは, 押す文と押した後の文をまだ出していない. 押し直す前に出す (出さずに押すと, 手順の
+  // 後に残った文として, 移った後の画面で出るため). 案内が押して断られたときは出し終えているので, 何も出さない
   if (lines) await ctx.say(lines.press, again)
   await ctx.press(again)
   if (lines) ctx.cue(lines.after)
@@ -1235,7 +1235,7 @@ const FIRST_DATA: readonly GuidePart[] = [
       '次は「手元のデータはどこにありますか」です。',
       '「データを入れる」を押します。',
       'ファイルを選ぶダイアログが開きます。',
-      'ファイルは自分で選びます。',
+      'ファイルはあなたが選びます。',
     ],
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0], { open: 1, opened: 2, own: 3 })),
@@ -1348,7 +1348,7 @@ const SECOND_PART: readonly GuidePart[] = [
     lines: [
       '2 段目の「データを入れる」を押します。',
       'ファイルを選ぶダイアログが開きます。',
-      'ファイルは自分で選びます。',
+      'ファイルはあなたが選びます。',
     ],
     target: (doc) => buttonNear(doc, sourceId(1), 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1], { open: 0, opened: 1, own: 2 })),
@@ -1599,8 +1599,9 @@ const MODEL_DIALOG = 'データセットと学習のプロジェクト'
 /** データの分析の段階の, 学習のプロジェクトへ書き出す欄 */
 const DATASET_EXPORT = '学習のプロジェクトへ書き出す'
 /**
- * 書き出している間の「学習のプロジェクトへ書き出す」の名前 (ML-Fathom の画面の名前の写し. e2e の通しでは通らない
- * 所で使うので, scripts/check_names.py の SCREEN_OWNERS が, 持ち主の画面のファイルに同じ名前があることを確かめる)
+ * 書き出している間の「学習のプロジェクトへ書き出す」の名前 (ML-Fathom が画面に出す名前の写し. e2e の通しでは確かめ
+ * られない所で使うので, scripts/check_names.py の SCREEN_OWNERS が, 持ち主の画面のファイルに同じ名前があることを
+ * 確かめる)
  */
 const EXPORTING_DATASET = '書き出し中…'
 
@@ -2462,7 +2463,7 @@ function partLabel(part: number): string {
 const FIRST_DATA_PAGE: readonly GuidePart[] = [
   {
     lines: [
-      '案内の途中で画面が操作を求めたら、それに従います。',
+      '案内の途中で画面が操作を求めたら、その指示に従ってください。',
       '次にすることのバーの、1 段目のボタンを押します。',
       '1 段目のボタンは「学習のプロジェクトへ書き出す」です。',
       'ここが 1 段目のデータの画面です。',
@@ -2537,7 +2538,7 @@ const INPUTS_PART: GuidePart = {
 const SAVE_PART: GuidePart = {
   lines: [
     '「この場所に保存」を押します。',
-    '定義の形がデータセットと合わず、入力と出力を作り直します。',
+    '入力と出力を、データセットに合わせて作り直します。',
     'モデルの定義を、学習のプロジェクトに保存しました。',
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
@@ -3401,7 +3402,7 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
       '段をつないで推論し、結論と理由を読みました。',
       '傘の課題での読み方の例は、チュートリアルの欄にあります。',
       '「この章の説明を読む」で、「傘の課題での答え」を読めます。',
-      'どうするかを決めたら、6 章へ進めます。',
+      'どうするかを決めたら、6 章へ進んでください。',
       '結果の画面のまま、欄の「次の章」を押してください。',
       '6 章では、案内が前提と条件を変えて比べます。',
     ],
