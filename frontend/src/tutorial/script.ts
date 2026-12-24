@@ -918,7 +918,7 @@ const ACCEPT = /^それでも書き出す/
 export const ACCEPT_TEXTS = [
   '答えていない問いや直すところが残っています。',
   '一覧を読んでください。',
-  'このまま書き出すかは、自分で決めます。',
+  'このまま書き出すかは、あなたが決めます。',
   '「それでも書き出す」にチェックを入れてください。',
   'チェックを入れると、案内が続きます。',
 ] as const
@@ -926,7 +926,7 @@ export const ACCEPT_TEXTS = [
 /** 前に書き出したファイルを上書きするかを使う人が決めるのを待つ間の吹き出しの文 */
 export const OVERWRITE_TEXTS = [
   '書き出す場所に、前に書き出したファイルがあります。',
-  '上書きするかは、自分で決めます。',
+  '上書きしてよいかは、あなたが決めます。',
   'よければ「上書きする」にチェックを入れてください。',
   '入れると、案内がもう一度書き出します。',
 ] as const
@@ -1014,7 +1014,11 @@ async function exportAndGo(
     signal,
     '「書き出して次の段階へ」',
   )
+  // 使う人が押して断られたときは, 押す文と押した後の文をまだ出していない. 押し直す前に出す (手順の後に残った文が,
+  // 移った後に出ないため). 案内が押して断られたときは出し終えているので, 何も出さない
+  if (lines) await ctx.say(lines.press, again)
   await ctx.press(again)
+  if (lines) ctx.cue(lines.after)
   await waitFor(moved, signal, 'データの分析の段階', 60_000)
 }
 
@@ -1398,7 +1402,7 @@ const LATER_SECTIONS: readonly GuidePart[] = [
       '損得を入れます。',
       '損得は、結論を左右します。',
       '行動の言い表し方は「調整する」の欄で入れます。',
-      '損得の根拠も、同じ欄で入れます。',
+      '損得の根拠は「調整する」の欄で入れます。',
     ],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
@@ -1542,7 +1546,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '3 章の案内はここまでです。',
       '2 つの段の学習のプロジェクトを書き出しました。',
       'データの分析の段階へ移りました。',
-      '欄の「次の章」で 4 章へ進みます。',
+      '欄の「次の章」で 4 章へ進んでください。',
       '「画面で案内する」を押すと、続きも案内します。',
     ],
     target: () => null,
@@ -2523,7 +2527,7 @@ const INPUTS_PART: GuidePart = {
 const SAVE_PART: GuidePart = {
   lines: [
     '「この場所に保存」を押します。',
-    'データセットと形が合わないので、入力と出力を作り直します。',
+    '定義の形がデータセットと合わず、入力と出力を作り直します。',
     'モデルの定義を、学習のプロジェクトに保存しました。',
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
@@ -2666,7 +2670,7 @@ export const CHAPTER4_GUIDE: readonly GuideStep[] = [
     lines: [
       '4 章の案内はここまでです。',
       '2 つの段の学習が終わり、判定を読みました。',
-      '欄の「次の章」で 5 章へ進みます。',
+      '欄の「次の章」で 5 章へ進んでください。',
       '「画面で案内する」を押すと、続きも案内します。',
     ],
     target: () => null,
@@ -3388,7 +3392,7 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
       '傘の課題での読み方の例は、チュートリアルの欄にあります。',
       '「この章の説明を読む」で、「傘の課題での答え」を読めます。',
       'どうするかを決めたら、6 章へ進めます。',
-      '結果の画面のまま、欄の「次の章」を押します。',
+      '結果の画面のまま、欄の「次の章」を押してください。',
       '6 章では、案内が前提と条件を変えて比べます。',
     ],
     target: () => null,
@@ -3603,6 +3607,15 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
     20_000,
     '試した前提で結論を決め直せませんでした。画面の文を読んでください。',
   )
+}
+
+/**
+ * 「前提を変えて試す」で案内が見逃しの損を上げたか. 案内は, 問題の値が既に TRIAL_MISS_COST のときだけ
+ * TRIAL_MISS_COST_ELSE を入れて上げ, 他は TRIAL_MISS_COST を入れて付録の値から下げる (tryMissCost) ので,
+ * 欄の値で見分ける
+ */
+function missRaised(doc: Document): boolean {
+  return missField(doc)?.value.trim() === TRIAL_MISS_COST_ELSE
 }
 
 /**
@@ -4213,16 +4226,23 @@ const TRY_COST: readonly GuidePart[] = [
   {
     lines: [
       '「試した前提で答え合わせを数え直す」の表を読みます。',
+      '見逃しの損を上げると、境目の確率が下がります。',
+      '境目の確率が下がると、持っていく日は同じか多くなります。',
+      '見逃しの損を下げると、境目の確率が上がります。',
+      '境目の確率が上がると、持っていく日は同じか少なくなります。',
       '傘を持っていくと答えた日の数を見ます。',
       '日の数が試す前とどう変わったかを見ます。',
-      '見逃しの損を下げると、境目の確率が上がります。',
-      'そのため、持っていく日は同じか少なくなります。',
     ],
     target: (doc) => trialCheck(doc) ?? trialCard(doc),
-    run: chapter6(
-      0,
-      readTrial((doc) => trialCheck(doc) ?? trialCard(doc), '数え直した表'),
-    ),
+    run: chapter6(0, async (ctx) => {
+      await readTrial((doc) => trialCheck(doc) ?? trialCard(doc), '数え直した表')(ctx)
+      // 見逃しの損を上げたか下げたかに合う文だけを出す (問題の値が既に TRIAL_MISS_COST で, 案内が
+      // TRIAL_MISS_COST_ELSE に上げたときに, 下げたときの文を出さないため)
+      if (missRaised(ctx.doc)) {
+        await ctx.say(2)
+        ctx.jump(5)
+      } else ctx.jump(3)
+    }),
   },
   {
     lines: [
