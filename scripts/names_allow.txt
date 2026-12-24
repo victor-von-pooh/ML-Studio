@@ -47,6 +47,9 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-Mo
 ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: ベクトル: 1 件あたりの出力の形 vector の名前で, ML-Inference の FORM_NAMES と同じ物を指す. ML-CreateArchitecture の本体は ML-Inference に依存できない. ML-Studio の test_names_allow が同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: クラス数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/segments.py: 検証用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/segments.py: テスト用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
@@ -67,6 +70,8 @@ ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: 分か
 ML-Provide/ML-Inference/src/ml_inference/bundle.py: 分からない: ライセンスが分からないときの文で, 正解の出どころの名前ではない
 ML-Provide/frontend/src/features/reading/ReadingPanel.tsx: 分からない: 文字コードを決めていないときの選択肢で, 正解の出どころの名前ではない
 ML-Provide/frontend/src/lib/headings.ts: チャンネルの数: 画像のチャンネルの数の列の見出しで, 音声の手順の引数ではない
+ML-Fathom/frontend/src/features/source/ProblemCard.tsx: 正解の文: 問題のカードの正解の文の欄の見出しで, ML-Quest の文の例の表の列 (target) の名前ではない
+ML-Provide/frontend/src/features/results/SegmentsCard.tsx: クラス: 推論の結果の区間のクラスの列の見出しで, 出力の形の名前や評価の表の列の名前ではない
 ML-Provide/frontend/src/features/results/DemandCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
 ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決定の欄を答えていないときのカードの題で, タスクの名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
