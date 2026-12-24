@@ -27,6 +27,7 @@ const JOURNEY: TextJourney = {
   // Marian と同じく, 始まりは詰め物の番号 (tokenizer に無いのでモデルの設定の decoder_start_token_id から
   // 取る), 終わりは 0. 文は語の区切りの印 (2) で始め, 空白も区切りの印にし, 英小文字は a を 3 とする
   target: {
+    decoding: 'autoregressive',
     prefix: [MARIAN_PAD],
     eos: 0,
     pad: MARIAN_PAD,
