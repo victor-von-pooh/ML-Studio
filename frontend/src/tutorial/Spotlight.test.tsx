@@ -231,6 +231,32 @@ describe('画面の案内の吹き出し', () => {
       }
     })
 
+    it('文ごとに光らせる所を決めた手順は, 流している間も新しく光らせる所を見える所までスクロールする', () => {
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      const scrolled: Element[] = []
+      for (const element of [first, second])
+        element.scrollIntoView = function (this: Element) {
+          scrolled.push(this)
+        }
+      let target: Element = first
+      // 画面を操作する章の手順は, 流している間はスクロールしない (アプリが押す所へスクロールするため)
+      const operating = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={operating} />)
+      target = second
+      rerender(<Spotlight guide={{ ...operating, currentTarget: () => target }} />)
+      expect(scrolled).toEqual([])
+      // 読む章の手順 (lineTargets) は, 文と一緒に光らせる所が替わったらスクロールする
+      const reading = { ...step(false), lineTargets: [() => first, () => second] }
+      target = first
+      rerender(<Spotlight guide={{ ...operating, step: reading, currentTarget: () => target }} />)
+      target = second
+      rerender(
+        <Spotlight guide={{ ...operating, step: reading, line: 1, currentTarget: () => target }} />,
+      )
+      expect(scrolled).toEqual([first, second])
+    })
+
     it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {
       vi.useFakeTimers()
       const last = boxed(100, 40)

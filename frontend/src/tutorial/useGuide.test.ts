@@ -396,7 +396,7 @@ describe('画面の案内の手順の流れ', () => {
     expect(clicked).not.toHaveBeenCalled()
   })
 
-  it('文が 1 つの手順は, 文を出しておく時間を待たずに「次へ」を押せる (読む章)', async () => {
+  it('文が 1 つの手順は, 文を出しておく時間を待たずに「次へ」を押せる', async () => {
     vi.useFakeTimers()
     const steps = [recorder(['長い文を読んでから次へ進む手順の文です。'], async () => {})]
     const { result } = renderHook(() => useGuide(steps))
@@ -405,6 +405,61 @@ describe('画面の案内の手順の流れ', () => {
       await vi.advanceTimersByTimeAsync(10)
     })
     expect(result.current.phase).toBe('done')
+  })
+
+  it('文ごとに光らせる所を決めた手順は, 吹き出しに出している文の所を光らせ, 文を替えるときに一緒に替える', async () => {
+    vi.useFakeTimers()
+    const bar = boxed(document.createElement('header'), 10)
+    const panel = boxed(document.createElement('aside'), 300)
+    const next = boxed(document.createElement('button'), 500)
+    document.body.append(bar, panel, next)
+    const steps: GuideStep[] = [
+      {
+        ...recorder(['上部のバーです。', '上部のバーの文です。', '欄の文です。'], (ctx) =>
+          ctx.say(2),
+        ),
+        lineTargets: [() => bar, () => bar, () => panel],
+      },
+      {
+        ...recorder(['光らせる所が無い文です。', '次の章の文です。'], (ctx) => ctx.say(1)),
+        lineTargets: [() => null, () => next],
+      },
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    expect(result.current.currentTarget()).toBe(bar)
+    // 1 つ目の文を出しておく時間の間は, 次の区切りの所 (欄) を先に光らせない
+    const shown = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(shown + 100)
+    })
+    expect(result.current.line).toBe(1)
+    expect(result.current.currentTarget()).toBe(bar)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.lineMin - 400)
+    })
+    expect(result.current.line).toBe(1)
+    expect(result.current.currentTarget()).toBe(bar)
+    // 文を替えるときに, 光らせる所も替える
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.fade * 2 + 400)
+    })
+    expect(result.current.line).toBe(2)
+    expect(result.current.currentTarget()).toBe(panel)
+    // 「次へ」を待つ間は, 最後の文の所を光らせたまま (読む所を指して終えた手順のため)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin)
+    })
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.currentTarget()).toBe(panel)
+    // 次の手順は, 最初の文の所 (光らせる所が無い) から始める
+    act(() => result.current.next())
+    expect(result.current.currentTarget()).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync((GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin) * 2 + 100)
+    })
+    expect(result.current.phase).toBe('done')
+    expect(result.current.currentTarget()).toBe(next)
   })
 
   it('何も操作しなかった手順 (済んだ所を飛ばした) は, 途中の文を出さずに最後の文にする', async () => {

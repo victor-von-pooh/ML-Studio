@@ -37,6 +37,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // から新しい所へ移し, フェードインする. to は移る先の要素, until はフェードアウトを終える時刻
   const moving = useRef<{ to: Element; until: number } | null>(null)
   const [hiding, setHiding] = useState(false)
+  // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
+  // しない (押す所を指さない) ので, 光らせる所が替わったらここでスクロールする
+  const byLine = step?.lineTargets !== undefined
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
@@ -47,8 +50,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
       const want = dialog ?? document.body
       setParent((now) => (now === want ? now : want))
       const target = currentTarget()
-      // 待っている間に新しく光らせる要素は, 見える所までスクロールする
-      if (target !== null && target !== scrolled.current && phase !== 'running') {
+      // 待っている間 (文ごとに光らせる所を決めた手順は流している間も) に新しく光らせる要素は, 見える所まで
+      // スクロールする
+      if (target !== null && target !== scrolled.current && (phase !== 'running' || byLine)) {
         scrolled.current = target
         target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
       }
@@ -100,7 +104,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
     }
     tick()
     return () => window.cancelAnimationFrame(request)
-  }, [active, currentTarget, phase])
+  }, [active, currentTarget, phase, byLine])
   // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる). 案内をやめたら
   // 入れ物を外す (ダイアログや body に空の入れ物を残さないため)
   const host = useMemo(() => {

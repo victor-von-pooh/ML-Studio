@@ -3575,23 +3575,25 @@ describe('ホーム', () => {
     expect(detail).toHaveAttribute('aria-expanded', 'true')
     expect(tutorialPanel).toHaveTextContent('この章で決めること')
     expect(tutorialPanel).toHaveTextContent(CHAPTERS[0]!.steps[0]!.text)
-    // 0 章の案内は読むだけの章の文を出し, 「次へ」で上部のバーの次の所へ進む. 何も入れない
+    // 0 章の案内は読むだけの章の文を出し, 「次へ」で次の見出しへ進む. 何も入れない
     expect(tutorialPanel).toHaveTextContent('アプリは画面に何も入れず')
     // 案内の待ち (文を出しておく時間など) は 0 にする (e2e と同じ目印)
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     fireEvent.click(within(tutorialPanel).getByRole('button', { name: '画面で案内する' }))
     const bubble = await screen.findByRole('region', { name: '画面の案内' })
     expect(bubble).toHaveTextContent(`1 / ${CHAPTER0_GUIDE.length}`)
-    // 吹き出しの文はフェードインで出し, 手順を終えたら「次へ」を押せる形で止まる
-    await waitFor(() => expect(bubble).toHaveTextContent(CHAPTER0_GUIDE[0]!.lines[0]!))
+    // 吹き出しの文はフェードインで出し, 手順の文を出しきったら最後の文のまま「次へ」を押せる形で止まる
+    await waitFor(() => expect(bubble).toHaveTextContent(CHAPTER0_GUIDE[0]!.lines.at(-1)!))
     expect(tutorialPanel).toHaveTextContent(
-      '吹き出しを読んで「次へ」を押すと、次の要点へ進みます。',
+      '見出しごとに止まるので、吹き出しの「次へ」で次の見出しへ進みます。',
     )
     await waitFor(() => expect(within(bubble).getByRole('button', { name: '次へ' })).toBeEnabled())
     fireEvent.click(within(bubble).getByRole('button', { name: '次へ' }))
     await waitFor(() => expect(bubble).toHaveTextContent(`2 / ${CHAPTER0_GUIDE.length}`))
-    // 0 章の手順は 1 章から 6 章の目次なので, 案内の途中でも済みの印を付けない
-    expect(within(steps).queryByText(/\(済み\)/)).toBeNull()
+    // 0 章の案内も見出しの順に進むので, 今の見出しに印を付け, 前の見出しを済みにする
+    const rows0 = within(steps).getAllByRole('listitem')
+    expect(rows0[1]).toHaveAttribute('aria-current', 'step')
+    expect(rows0.filter((item) => item.textContent?.endsWith('(済み)'))).toEqual(rows0.slice(0, 1))
     fireEvent.click(within(bubble).getByRole('button', { name: '案内をやめる' }))
     expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
 

@@ -10,6 +10,13 @@ import {
   CHAPTER1_GUIDE,
   CHAPTER2_GUIDE,
   CHAPTER7_GUIDE,
+  detailButton,
+  nextChapter,
+  nextStepBar,
+  problemSelect,
+  stageList,
+  topBar,
+  tutorialPanel,
 } from '../src/tutorial/reading.ts'
 import { CHAPTER3_GUIDE, CHAPTER3_PARTS, type GuideStep } from '../src/tutorial/script.ts'
 import { GUIDE_TRACE } from '../src/tutorial/trace.ts'
@@ -24,8 +31,8 @@ type Box = { x: number; y: number; width: number; height: number }
 // 無く, 幅 420px の画面で吹き出しが 1 行に畳まれてダイアログの中の押す所を覆わないことも確かめる.
 // 自分の問題の画面で案内を始めても, 新しい問題を作り, 元の問題の答えを替えないことも確かめる.
 // 画面を操作しない章 (0 章, 1 章, 2 章, 7 章, 付録) も, 欄の「画面で案内する」で始め, 「次へ」だけで最後の
-// 吹き出しまで進められることを確かめる. 0 章は問題の段階の画面でも通し, 段階の並びと次にすることのバーを
-// 光らせることを確かめる. 入れている途中で画面を触る通し以外は, 案内の待ちを 0 にする (instantGuide)
+// 吹き出しまで, 欄の手順の見出しの順に進められることを確かめる. 0 章は問題の段階の画面でも通し, 段階の並びと
+// 次にすることのバーを光らせることを確かめる. 入れている途中で画面を触る通し以外は, 案内の待ちを 0 にする (instantGuide)
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 180_000 }
@@ -462,7 +469,7 @@ async function readChapter(
   await expect(panel.getByTestId('tutorial-detail')).toContainText('アプリは画面に何も入れず')
   await panel.getByRole('button', { name: '画面で案内する' }).click()
   await expect(panel.getByTestId('tutorial-detail')).toContainText(
-    '吹き出しを読んで「次へ」を押すと、次の要点へ進みます。',
+    '見出しごとに止まるので、吹き出しの「次へ」で次の見出しへ進みます。',
   )
   const bubble = page.getByRole('region', { name: '画面の案内' })
   const total = steps.length
@@ -502,6 +509,12 @@ test('画面を操作しない章 (0 章, 1 章, 2 章, 7 章, 付録) を「次
           page,
           page.getByTestId('tutorial-panel').getByRole('button', { name: '次の章' }),
         )
+      // 付録の見出しの手順は, 開いた説明の中の, その見出しの答えを光らせて止まる
+      if (position === '付録' && index < steps.length - 1)
+        await spotlightAround(
+          page,
+          page.locator('#tutorial-detail ol[aria-label="手順の全文"] > li').nth(index),
+        )
     })
   }
 })
@@ -515,21 +528,25 @@ test('0 章の案内は問題の段階の画面で段階の並びと次にする
   const { id } = (await created.json()) as { id: string }
   await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
   await expect(page.locator('[id="q-issue.owner"]')).toBeVisible({ timeout: 20_000 })
-  const textOf = (find: string) =>
-    CHAPTER0_GUIDE.findIndex((step) => step.lines[0]!.startsWith(find))
-  const places = new Map<number, Locator>([
-    [
-      textOf('画面の一番上の、上部のバー'),
-      page.locator('header', { has: page.locator('#studio-project') }),
-    ],
-    [textOf('「問題」の欄'), page.getByRole('combobox', { name: '問題', exact: true })],
-    [textOf('段階の並び'), page.getByRole('navigation', { name: '段階' })],
-    [textOf('次にすることのバー'), page.getByRole('region', { name: '次にすること' })],
-    [textOf('チュートリアルの欄'), page.getByTestId('tutorial-panel')],
+  // 手順を終えて「次へ」を待つ間は, 手順の最後の文の所を光らせる (問題の設定の見出しは段階の並び, 次にすることの
+  // バーの見出しはバーの文で終える)
+  const panel = page.getByTestId('tutorial-panel')
+  const places = new Map<(doc: Document) => Element | null, Locator>([
+    [topBar, page.locator('header', { has: page.locator('#studio-project') })],
+    [problemSelect, page.getByRole('combobox', { name: '問題', exact: true })],
+    [stageList, page.getByRole('navigation', { name: '段階' })],
+    [nextStepBar, page.getByRole('region', { name: '次にすること' })],
+    [tutorialPanel, panel],
+    [detailButton, panel.getByRole('button', { name: 'この章の説明を読む' })],
+    [nextChapter, panel.getByRole('button', { name: '次の章' })],
   ])
-  expect([...places.keys()].every((index) => index >= 0)).toBe(true)
+  const lit = new Set<(doc: Document) => Element | null>()
   await readChapter(page, '0 / 7', CHAPTER0_GUIDE, 'ch0-stage', async (index) => {
-    const target = places.get(index)
-    if (target !== undefined) await spotlightAround(page, target)
+    const last = CHAPTER0_GUIDE[index]!.lineTargets!.at(-1)!
+    const target = places.get(last)
+    if (target === undefined) return
+    await spotlightAround(page, target)
+    lit.add(last)
   })
+  expect(lit.has(stageList) && lit.has(nextStepBar)).toBe(true)
 })

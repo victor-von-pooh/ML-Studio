@@ -126,10 +126,10 @@ function Notes({ title, notes }: { title: string; notes: string[] | undefined })
 function guideNote(active: boolean, reading: boolean): string {
   if (active)
     return reading
-      ? '画面で案内しています。吹き出しを読んで「次へ」を押すと、次の要点へ進みます。'
+      ? '画面で案内しています。見出しごとに止まるので、吹き出しの「次へ」で次の見出しへ進みます。'
       : '画面で案内しています。手順ごとに止まるので、吹き出しの「次へ」で次の手順へ進みます。'
   return reading
-    ? '「画面で案内する」を押すと、この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、「次へ」で進みます。'
+    ? '「画面で案内する」を押すと、この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、見出しごとに止まって「次へ」で進みます。'
     : '「画面で案内する」を押すと、アプリがカーソルを動かし、値を入れてボタンを押して見せます。手順ごとに止まり、「次へ」で次の手順へ進みます。ファイルを選ぶ所と、自分で決める所は自分で押します。'
 }
 
@@ -360,7 +360,7 @@ export function TutorialPanel({
             )}
             {item.place !== null && <Links links={[TROUBLE]} />}
             <h3 className="mt-4 text-sm font-bold">手順</h3>
-            <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm">
+            <ol aria-label="手順の全文" className="mt-1 list-decimal space-y-2 pl-5 text-sm">
               {item.steps.map((step) => (
                 <StepText key={step.heading} step={step} />
               ))}
