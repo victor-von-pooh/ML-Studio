@@ -1798,7 +1798,7 @@ describe('5 章の台本', () => {
     const calls: string[] = []
     await CHAPTER5_GUIDE[0]!.run(recording(calls))
     // 最後の 'say 4' は, 区切りを終えて残りの文を出しきる所
-    expect(calls).toEqual(['say 0 go', 'jump 2', 'press go', 'say 2', 'jump 4', 'say 4', 'say 4'])
+    expect(calls).toEqual(['say 1 go', 'jump 3', 'press go', 'say 3', 'jump 5', 'say 5', 'say 5'])
   })
 
   it('推論の段階へ移る手順は, 段階の並びの「推論」と一覧の「段に分けた問題」を使ったときだけ, その文を出す', async () => {
@@ -1824,15 +1824,18 @@ describe('5 章の台本', () => {
       const running = CHAPTER5_GUIDE[0]!.run(recording(calls))
       await vi.advanceTimersByTimeAsync(20_000)
       await running
+      // 「推論の段階へ」を押す文は飛ばす. 最初の文 (流し始めたときに出る) は押す文でない
+      expect(CHAPTER5_GUIDE[0]!.lines[0]).not.toMatch(/押します/)
       expect(calls).toEqual([
-        'say 1 nav',
+        'jump 2',
+        'say 2 nav',
         'press nav',
-        'say 2',
-        'say 3 list',
+        'say 3',
+        'say 4 list',
         'press list',
-        'jump 4',
-        'say 4',
-        'say 4',
+        'jump 5',
+        'say 5',
+        'say 5',
       ])
     } finally {
       vi.useRealTimers()
@@ -1869,7 +1872,7 @@ describe('5 章の台本', () => {
     )
     expect(asked).toEqual([PROCEED_TEXTS.join('')])
     // 赤の実験は自動で登録されないので, 推論パッケージが登録される文を出さない
-    expect(calls).toEqual(['say 0 推論の段階へ', 'jump 2', 'press 推論の段階へ', 'jump 3'])
+    expect(calls).toEqual(['say 1 推論の段階へ', 'jump 3', 'press 推論の段階へ', 'jump 4'])
   })
 
   it('「承知の上で進む」を押した後に案内を始めても, 判定が赤なら止まる', async () => {
@@ -2026,14 +2029,14 @@ describe('5 章の台本', () => {
     await CHAPTER5_GUIDE[2]!.run(ctx)
     // 押す前にボタンを指し, 結果の画面が開いたら, 次の手順で最初に読む「最終の答え」の大きく出る答えの
     // 近くに文を出す
-    expect(calls).toEqual(['say 0 run', 'press run', 'say 1 latest', 'say 1'])
+    expect(calls).toEqual(['say 1 run', 'press run', 'say 2 latest', 'say 2'])
     expect(asked).toEqual([INFERRING_TEXTS.join(''), HELD_TEXTS.join('')])
     const next = CHAPTER5_GUIDE[3]!
     expect(next.firstTarget?.(document)?.id).toBe('latest')
     // 結果の画面の後にもう一度動かしても, 推論し直さず, 起きていない操作の文を出さない
     calls.length = 0
     await CHAPTER5_GUIDE[2]!.run(ctx)
-    expect(calls).toEqual(['jump 1'])
+    expect(calls).toEqual(['jump 2'])
   })
 
   it('「次へ」を待つ間に使う人が「段をつないで推論する」を押していれば, 押し直さずに結果の画面を待つ', async () => {
@@ -2043,18 +2046,19 @@ describe('5 章の台本', () => {
     const run = document.getElementById('run') as HTMLButtonElement
     run.textContent = '推論しています…'
     run.disabled = true
-    const pressed: string[] = []
-    const ctx = fakeContext(pressed)
-    ctx.memo.problem = 'p1'
+    const calls: string[] = []
+    const ctx = recording(calls)
     ctx.waitUser = async (_target, _text, done) => {
       expect(done()).toBe(false)
       window.history.replaceState(null, '', '/infer/results/r1?project=p1&part=x')
       document.body.innerHTML =
-        '<div id="stage"><section aria-label="最終の答え"><div><p>最も新しい答え</p></div></section><section aria-label="結論"></section></div>'
+        '<div id="stage"><section aria-label="最終の答え"><div id="latest"><p>最も新しい答え</p></div></section><section aria-label="結論"></section></div>'
       expect(done()).toBe(true)
     }
     await CHAPTER5_GUIDE[2]!.run(ctx)
-    expect(pressed).toEqual([])
+    // 押さず, 案内が押す文も出さない (最初の文は押したかに関わらず合う文)
+    expect(calls).toEqual(['jump 2', 'say 2 latest', 'say 2'])
+    expect(CHAPTER5_GUIDE[2]!.lines[0]).not.toMatch(/押します/)
   })
 
   it('結果の画面で大きく出る答えが少し待っても出なければ, 「最終の答え」の枠の近くに開いたことの文を出す', async () => {
@@ -2077,10 +2081,10 @@ describe('5 章の台本', () => {
       const running = CHAPTER5_GUIDE[2]!.run(ctx)
       await vi.advanceTimersByTimeAsync(4_000)
       // 5 秒までは大きく出る答えを待つ
-      expect(calls).toEqual(['say 0 run', 'press run'])
+      expect(calls).toEqual(['say 1 run', 'press run'])
       await vi.advanceTimersByTimeAsync(2_000)
       await running
-      expect(calls).toEqual(['say 0 run', 'press run', 'say 1 最終の答え', 'say 1'])
+      expect(calls).toEqual(['say 1 run', 'press run', 'say 2 最終の答え', 'say 2'])
     } finally {
       vi.useRealTimers()
     }

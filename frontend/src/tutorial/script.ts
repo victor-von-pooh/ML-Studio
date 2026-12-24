@@ -2852,7 +2852,10 @@ async function goInfer(ctx: GuideContext, lines?: InferLines): Promise<void> {
       if (entry === findByRole(doc, 'button', '推論の段階へ')) {
         await ctx.say(lines.press, entry)
         ctx.jump(lines.registered)
-      } else await ctx.say(lines.nav, entry)
+      } else {
+        ctx.jump(lines.nav)
+        await ctx.say(lines.nav, entry)
+      }
     }
     await ctx.press(entry)
     // 押した後の文は, 段をつなぐ画面を待つ前に出しきる (待つ間に段をつなぐ画面が開いて, 文を飛ばさないため).
@@ -3127,7 +3130,7 @@ async function runChain(
     if (button !== 'pressed') {
       if (lines) await ctx.say(lines.press, button)
       await ctx.press(button)
-    }
+    } else if (lines) ctx.jump(lines.opened)
     // 押した直後はまだボタンが「推論しています…」に替わっていないので, 替わったのを見た後で押せる形に
     // 戻ったときだけ, 結果の画面が開かずに終わったとみなす
     let running = false
@@ -3261,7 +3264,9 @@ function readArea(doc: Document, find: (doc: Document) => Element | null, what: 
 /** 推論の段階へ移る */
 const TO_INFER: readonly GuidePart[] = [
   {
+    // 最初の文は, どの移り方でも合う文にする (手順の最初の文は流し始めたときに出るため)
     lines: [
+      '推論の段階へ移り、段をつなぐ画面を開きます。',
       '2 段目の実験の画面で「推論の段階へ」を押します。',
       '「推論の段階へ」が無いので、段階の並びの「推論」を押します。',
       '段ごとの推論パッケージが登録されます。',
@@ -3271,7 +3276,7 @@ const TO_INFER: readonly GuidePart[] = [
     // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」
     target: (doc) => findByRole(doc, 'button', PROCEED) ?? inferEntry(doc, true),
     run: onlyStartedProblem((ctx) =>
-      goInfer(ctx, { press: 0, nav: 1, registered: 2, list: 3, opened: 4 }),
+      goInfer(ctx, { press: 1, nav: 2, registered: 3, list: 4, opened: 5 }),
     ),
   },
 ]
@@ -3305,9 +3310,15 @@ const CHOOSE_SOURCE: readonly GuidePart[] = [
 /** 段をつないで推論する */
 const INFER_CHAIN: readonly GuidePart[] = [
   {
-    lines: [`「${RUN_CHAIN}」を押します。`, '推論が終わり、結果の画面が開きました。'],
+    // 最初の文は, 「次へ」を待つ間に光らせた「段をつないで推論する」を使う人が先に押していても合う文にする
+    // (手順の最初の文は流し始めたときに出るため. 押す文は案内が押すときだけ出す)
+    lines: [
+      '段をつないで推論し、結果を出します。',
+      `「${RUN_CHAIN}」を押します。`,
+      '推論が終わり、結果の画面が開きました。',
+    ],
     target: runChainButton,
-    run: onlyStartedProblem((ctx) => runChain(ctx, { press: 0, opened: 1 })),
+    run: onlyStartedProblem((ctx) => runChain(ctx, { press: 1, opened: 2 })),
   },
 ]
 
