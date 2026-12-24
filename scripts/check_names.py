@@ -331,9 +331,9 @@ def screen_owners(
     ----------
     owners: dict[str, list[tuple[str, str]]]
         名前から, 持ち主のファイル (ルートからのパス) と持ち主の
-        リポジトリの名前の組の並び. 持ち主のファイルに無くなった名前と,
-        無くなった持ち主のファイルの名前も入れる (写した所を写しとして
-        数え, 許可の一覧の行が使われていないと出さないようにするため)
+        リポジトリの名前の組の並び. 持ち主のファイルから無くなった名前も,
+        持ち主のファイルごと無くなった名前も入れる (写した所を写しとして
+        数え, 許可の一覧の行を「使われていない」と出さないようにするため)
     missing: list[str]
         持ち主のファイルが無いときと, 名前が持ち主のファイルの, 文字列の
         リテラルとタグの間の文字に無いときの説明 (ファイルか名前ごとに 1 つ)
@@ -917,7 +917,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{module_name} が無いので, その表は見ませんでした")
     try:
         screens, gone = screen_owners(root)
-    except OSError as error:
+    except (OSError, ValueError) as error:
         print(f"段階の画面のファイルを読めません ({error})", file=sys.stderr)
         return 2
     for value, found in screens.items():

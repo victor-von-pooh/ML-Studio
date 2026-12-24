@@ -348,6 +348,14 @@ class StaleCopiesTest(unittest.TestCase):
         code, _ = self.run_main()
         self.assertEqual(code, 2)
 
+    def test_main_returns_2_when_screen_file_is_not_utf8(self) -> None:
+        # 持ち主の画面のファイルが UTF-8 で読めない
+        self.screens_error = UnicodeDecodeError(
+            "utf-8", b"\xff", 0, 1, "invalid start byte"
+        )
+        code, _ = self.run_main()
+        self.assertEqual(code, 2)
+
 
 class ScreenOwnersTest(unittest.TestCase):
     """
