@@ -788,6 +788,7 @@ describe('画面の案内の吹き出し', () => {
     it.each([
       ['「次へ」を待つ形になった', { phase: 'ready' as const }],
       ['次の手順に替わった', { phase: 'running' as const, index: 1 }],
+      ['最後の手順を終えた', { phase: 'done' as const }],
     ])(
       '光らせている所が消えた後, 光らせる所の無いまま%sら, 前の置き場所で消してから画面の下の中ほどへ移す',
       (_, change) => {
@@ -818,6 +819,148 @@ describe('画面の案内の吹き出し', () => {
         expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
       },
     )
+
+    it.each([
+      ['止めた', { phase: 'paused' as const }],
+      ['エラーになった', { phase: 'error' as const, message: '画面が案内の想定と違います。' }],
+    ])(
+      '光らせている所が消えて前の置き場所に残している間に%sら, 吹き出しをそこに残す',
+      (_, change) => {
+        vi.useFakeTimers()
+        const pressed = boxed(100, 40)
+        let target: Element | null = pressed
+        const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        const before = region().style.top
+        // 押した所が画面から消え, 次に光らせる所がまだ無い間に止まった
+        pressed.remove()
+        pressed.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+        target = null
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+        })
+        rerender(<Spotlight guide={{ ...guide, ...change }} />)
+        // 止めた後は吹き出しを消して移さないので, 画面の下の中ほどへ見えたまま跳ばさず, 前の置き場所に残す
+        for (let spent = 0; spent < GUIDE_TIMING.fade + 200; spent += 50)
+          act(() => {
+            vi.advanceTimersByTime(50)
+          })
+        expect(region()).toHaveStyle({ opacity: '1' })
+        expect(region().style.top).toBe(before)
+      },
+    )
+
+    it('前の手順で光らせた所が隠れたまま画面に残り, 次の手順に光らせる所が無ければ, 前の置き場所で消してから画面の下の中ほどへ移す', () => {
+      vi.useFakeTimers()
+      const folded = boxed(100, 40)
+      let target: Element | null = folded
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = region().style.top
+      // 光らせた所が畳まれて見えなくなったが, 画面からは外れず, 「次へ」を待つ間も光らせる所として返る
+      folded.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+      })
+      expect(region().style.top).toBe(before)
+      // 次の手順には光らせる所が無い. 前の手順で光らせた所が隠れていても, 前の置き場所には残さない
+      target = null
+      rerender(<Spotlight guide={{ ...guide, phase: 'running', index: 1 }} />)
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect(region().style.top).toBe(before)
+      for (let spent = 0; spent < GUIDE_TIMING.fade + 100; spent += 50)
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('「次へ」を待つ間に光らせた所を次の手順で押して画面から消えたときも, 吹き出しを前の置き場所に残す', () => {
+      vi.useFakeTimers()
+      const coming = boxed(100, 40)
+      let target: Element | null = coming
+      const guide = fakeGuide({ phase: 'ready', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+      })
+      const before = region().style.top
+      // 「次へ」の後も同じ所を光らせ, アプリが押すと描き直されて画面から消えた. 次に光らせる所はまだ無い
+      rerender(<Spotlight guide={{ ...guide, phase: 'running', index: 1 }} />)
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      coming.remove()
+      coming.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      target = null
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.top).toBe(before)
+    })
+
+    it('動きを減らす設定では, 前の置き場所に残していた後に「次へ」を待つ形になると, すぐ画面の下の中ほどに置く', () => {
+      vi.useFakeTimers()
+      const original = window.matchMedia
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('reduce'),
+      })) as unknown as typeof window.matchMedia
+      try {
+        const pressed = boxed(100, 40)
+        let target: Element | null = pressed
+        const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        const before = region().style.top
+        pressed.remove()
+        pressed.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+        target = null
+        act(() => {
+          vi.advanceTimersByTime(100)
+        })
+        expect(region().style.top).toBe(before)
+        rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+        expect(region()).toHaveStyle({ opacity: '1' })
+        expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+      } finally {
+        window.matchMedia = original
+      }
+    })
+
+    it('チュートリアルの欄の中で光らせていた所が消えて次に光らせる所がまだ無い間も, 吹き出しを欄の左に残す', () => {
+      vi.useFakeTimers()
+      const panel = document.createElement('aside')
+      panel.id = 'tutorial-panel'
+      panel.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 664, y: 0, width: 360, height: 768 })
+      const link = document.createElement('a')
+      link.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 680, y: 120, width: 300, height: 20 })
+      panel.append(link)
+      document.body.append(panel)
+      let target: Element | null = link
+      render(<Spotlight guide={fakeGuide({ phase: 'running', currentTarget: () => target })} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      const before = { top: region().style.top, left: region().style.left }
+      expect(Number.parseFloat(before.left) + 340).toBeLessThanOrEqual(664)
+      // 欄の中の所が描き直されて消え, 次に光らせる所はまだ描かれていない
+      link.remove()
+      link.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      target = null
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+      })
+      // 欄に重ねず, 欄の左の前の置き場所に残す
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.left).toBe(before.left)
+      expect(region().style.top).toBe(before.top)
+    })
 
     it('アプリが手順をしている間にダイアログが開いて描く先が替わったら, 吹き出しを消してから出す', () => {
       vi.useFakeTimers()
