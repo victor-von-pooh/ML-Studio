@@ -650,8 +650,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       .run(ctx)
       // 手順の後に残った文も, 順に出してから止まる. 何も操作しなかった手順は最後の文だけを出す
       .then(() => (operated ? say(last) : skipToLast()))
-      // 最後の文を出し終えてから「次へ」を押せるようにする. 文が 1 つだけの手順は待たずに「次へ」を
-      // 押せるようにする (前からの動き. 今の台本には文が 1 つだけの手順は無い)
+      // 最後の文を出しておく時間が過ぎてから「次へ」を押せるようにする. 文が 1 つだけの手順は待たずに
+      // 「次へ」を押せるようにする (長い文を読み終えた人を待たせないため)
       .then(() => (lines.length > 1 ? settle(shownUntil) : undefined))
       .then(() => {
         if (signal.aborted) return
