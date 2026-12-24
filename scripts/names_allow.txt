@@ -1,12 +1,16 @@
 # scripts/check_names.py が写しとして出さない組
 #
 # 1 行に「ファイル: 値: 理由」で書く. ファイルは ML-Studio のルートからの
-# パス. 書いてよいのは次の 3 つだけ.
+# パス. 書いてよいのは次の 5 つだけ.
 # - 依存の向きで import できない写し: 持ち主と同じことをテストで確かめて
 #   いるもの (docs/DESIGN.md の 5 の節の「名前の置き場所」)
 # - 画面に出ない文: API の項目の説明 (OpenAPI の description) など, 画面に
 #   出さない文の中の語
 # - 偶然の一致: 同じ文字列だが, 持ち主の表のキーとは別の物を指す
+# - 受け取る形に直す途中の写し: TODO.md に消す項目があるもの
+# - 画面の案内が段階の画面の要素を探す名前: 持ち主の画面のファイルを
+#   check_names.py の SCREEN_OWNERS に書き, 同じ名前があることを確かめて
+#   いるもの
 
 # 依存の向きで import できない写し
 ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: 異常の検知: ML-EDA は ML-Quest に依存できない. ML-Quest の test_names が同じことを確かめる
@@ -19,6 +23,9 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のアイテムの数: ML-
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が ENTRY_KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの秒数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 多視点の撮影: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 観測の要素の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 行動の数か次元の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
@@ -87,3 +94,6 @@ ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.te
 ML-Provide/ML-Inference/src/ml_inference/grouping.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
 ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
 ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
+
+# 画面の案内が段階の画面の要素を探す名前 (check_names.py の SCREEN_OWNERS が持ち主の画面のファイルに同じ名前があることを確かめる)
+frontend/src/tutorial/script.ts: 書き出し中…: 使う人が先に「学習のプロジェクトへ書き出す」を押したとき, 画面の案内は ML-Fathom が書き出している途中かをこのボタンの名前で見る. 名前は ML-Fathom が画面の部品に直に書いた文字列で, 定数として export していないので import できない

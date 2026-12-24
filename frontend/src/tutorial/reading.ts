@@ -252,7 +252,7 @@ export const CHAPTER0_GUIDE: readonly GuideStep[] = [
       ),
       show(
         nextChapter,
-        '欄の「次の章」で 1 章へ進みます。',
+        '欄の「次の章」で 1 章へ進んでください。',
         '1 章で「画面で案内する」を押してください。',
         '1 章の案内は、段に分けるかの要点を出します。',
       ),
@@ -314,7 +314,7 @@ export const CHAPTER1_GUIDE: readonly GuideStep[] = [
       ),
       show(
         nextChapter,
-        '欄の「次の章」で 2 章へ進みます。',
+        '欄の「次の章」で 2 章へ進んでください。',
         '2 章で「画面で案内する」を押してください。',
         '2 章の案内は、データの用意の仕方を出します。',
       ),
@@ -416,8 +416,8 @@ export const CHAPTER2_GUIDE: readonly GuideStep[] = [
       '始めを早めるほど、5 章で答え合わせできる日が増えます。',
       '推論用の CSV も、data.csv という名前で保存されます。',
       'data.csv は、tokyo_recent.csv に変えてください。',
-      '3 章では、学習用の tokyo_10y.csv を選びます。',
-      '5 章では、推論用の tokyo_recent.csv を選びます。',
+      '3 章で、学習用の tokyo_10y.csv を選んでください。',
+      '5 章で、推論用の tokyo_recent.csv を選んでください。',
     ),
   ]),
   // 読み方を決める
@@ -434,7 +434,7 @@ export const CHAPTER2_GUIDE: readonly GuideStep[] = [
       ),
       show(
         nextChapter,
-        '2 つの CSV ができたら、欄の「次の章」で 3 章へ進みます。',
+        '2 つの CSV ができたら、欄の「次の章」で進んでください。',
         '3 章で「画面で案内する」を押してください。',
         '3 章の案内は、新しい問題を作る所から始めます。',
       ),
@@ -478,7 +478,7 @@ export const CHAPTER7_GUIDE: readonly GuideStep[] = [
       show(none, '7 章の案内はここまでです。'),
       show(
         nextChapter,
-        '欄の「次の章」で付録へ進みます。',
+        '欄の「次の章」で付録へ進んでください。',
         '付録では、傘の課題の答えの一覧が読めます。',
       ),
     ],

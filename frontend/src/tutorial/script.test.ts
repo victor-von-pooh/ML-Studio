@@ -851,6 +851,172 @@ describe('画面の案内の台本', () => {
   })
 })
 
+describe('3 章の 7 の節と書き出し直す所', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    window.history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
+  })
+
+  /**
+   * 問題 p1 を作った案内の部品. 文を出す所 (say, cue, jump), 押す所, 使う人を待つ所を, 呼んだ順に log に残す.
+   * say は文の番号と近くに置いた要素 (id か名前), 待つ所は最後の文を残す. wait は使う人がすることを真似る
+   */
+  const logged = (log: string[], wait: () => void = () => {}): GuideContext => {
+    const ctx = fakeContext([])
+    ctx.memo.problem = 'p1'
+    const press = ctx.press
+    const name = (element: Element) =>
+      element.id || element.getAttribute('aria-label') || (element.textContent ?? '').trim()
+    ctx.say = async (line, near) =>
+      void log.push(near ? `say ${line} ${name(near)}` : `say ${line}`)
+    ctx.cue = (line) => void log.push(`cue ${line}`)
+    ctx.jump = (line) => void log.push(`jump ${line}`)
+    ctx.press = async (element) => {
+      log.push(`press ${name(element)}`)
+      await press(element)
+    }
+    ctx.waitUser = async (_target, text, done) => {
+      log.push(`wait ${typeof text === 'string' ? text : text.at(-1)}`)
+      wait()
+      expect(done()).toBe(true)
+    }
+    return ctx
+  }
+
+  /** 7 の節に答える区切り */
+  const section7 = () =>
+    CHAPTER3_PARTS.flat().find((part) => part.lines[0] === '7 の節に進みます。')!
+
+  /** 「調整する」の欄の問い id の欄 (value が入っていれば確定した形). 「確定」を押すと確定した形になる */
+  const adjusted = (id: string, value = '') =>
+    `<div><input id="q-${id}" value="${value}"${value ? ' readonly' : ''} /><button>確定</button></div>`
+
+  /** 7 の節を開いた問題 p1 の画面 (「調整する」の欄が開いていれば fields を出す) */
+  const problemPage = (expanded: boolean, fields = '') => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `<h2>7. 損得</h2>
+      <button id="fold" aria-expanded="${expanded}">調整する</button><div id="more">${fields}</div>`
+    for (const button of Array.from(document.querySelectorAll('button')))
+      if (button.textContent === '確定') confirmOnClick(button)
+  }
+
+  /** 「確定」を押すと, 隣の欄を確定した形にする */
+  const confirmOnClick = (button: HTMLButtonElement) =>
+    button.addEventListener('click', () => {
+      ;(button.previousElementSibling as HTMLInputElement).readOnly = true
+    })
+
+  /** 「調整する」を押すと, 欄を開いて fields を出す */
+  const openOnClick = (fields: string) =>
+    document.getElementById('fold')!.addEventListener('click', () => {
+      document.getElementById('fold')!.setAttribute('aria-expanded', 'true')
+      document.getElementById('more')!.innerHTML = fields
+      for (const button of Array.from(document.querySelectorAll('#more button')))
+        confirmOnClick(button as HTMLButtonElement)
+    })
+
+  /** 問題の API が, 保存した答えとして questions を返すようにする */
+  const savedQuestions = (questions: { id: string; value: unknown }[]) => {
+    const fetched = vi.fn(async () => Response.json({ questions }))
+    vi.stubGlobal('fetch', fetched)
+    return fetched
+  }
+
+  const TERMS = ['action.terms.action', 'action.terms.unit'] as const
+  /** 付録の答えの文 */
+  const answer = (id: string) => String(umbrellaAnswer(id))
+
+  it('損得の根拠の文は, 言い表し方の文を飛ばしても, どの欄で入れるかが分かる', () => {
+    const lines = section7().lines
+    expect(lines[5]).toBe('行動の言い表し方は「調整する」の欄で入れます。')
+    expect(lines[6]).toBe('損得の根拠は「調整する」の欄で入れます。')
+  })
+
+  it('「調整する」の欄が開いていて根拠だけが残っていれば, 欄の値で見て, 言い表し方の文を飛ばして根拠を入れる', async () => {
+    const fetched = savedQuestions([])
+    problemPage(
+      true,
+      TERMS.map((id) => adjusted(id, answer(id))).join('') + adjusted('action.basis'),
+    )
+    const log: string[] = []
+    await section7().run(logged(log))
+    expect(log).toEqual(['cue 4', 'jump 6', 'say 6 q-action.basis', 'press 確定'])
+    expect((document.getElementById('q-action.basis') as HTMLInputElement).value).toBe(
+      answer('action.basis'),
+    )
+    // 欄が見えるときは, 問題の API を読まない
+    expect(fetched).not.toHaveBeenCalled()
+  })
+
+  it('「調整する」の欄が閉じていれば, 問題の API の保存した答えで見て, 根拠だけなら言い表し方の文を飛ばす', async () => {
+    const fetched = savedQuestions([
+      ...TERMS.map((id) => ({ id, value: answer(id) })),
+      { id: 'action.basis', value: null },
+    ])
+    problemPage(false)
+    openOnClick(TERMS.map((id) => adjusted(id, answer(id))).join('') + adjusted('action.basis'))
+    const log: string[] = []
+    await section7().run(logged(log))
+    // 根拠の欄はまだ出ていないので, 文は「調整する」の近くに出してから欄を開く
+    expect(log).toEqual(['cue 4', 'jump 6', 'say 6 fold', 'press fold', 'press 確定'])
+    expect(fetched).toHaveBeenCalledWith('/api/problem/problems/p1', expect.anything())
+    // 全て保存してあれば, 欄を開かず, 言い表し方と根拠の文も出さない
+    savedQuestions([
+      ...TERMS.map((id) => ({ id, value: answer(id) })),
+      { id: 'action.basis', value: answer('action.basis') },
+    ])
+    problemPage(false)
+    const done: string[] = []
+    await section7().run(logged(done))
+    expect(done).toEqual(['cue 4'])
+  })
+
+  it('問題の API を読めなければ入っていないとみなし, 言い表し方の文から出して全てを入れる', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    )
+    problemPage(false)
+    openOnClick([...TERMS, 'action.basis'].map((id) => adjusted(id)).join(''))
+    const log: string[] = []
+    await section7().run(logged(log))
+    expect(log).toEqual([
+      'cue 4',
+      'say 5 fold',
+      'press fold',
+      'press 確定',
+      'press 確定',
+      'say 6 q-action.basis',
+      'press 確定',
+    ])
+  })
+
+  it('使う人が押して上書きを断られていたら, チェックを待った後に, 押す文を出してから押し直す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    // 「次へ」を待つ間に使う人が「書き出して次の段階へ」を押し, 書き出す場所に前のファイルがあって断られた
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <label><input type="checkbox" />既にあるファイル (problem.yaml) を上書きする</label>
+        <p>同じ名前のファイルがあるので書き出せませんでした。</p>
+        <button id="go">書き出して次の段階へ</button>
+      </dialog>`
+    const box = document.querySelector<HTMLInputElement>('input')!
+    document.getElementById('go')!.addEventListener('click', () => {
+      if (box.checked) window.history.replaceState(null, '', '/data/sources')
+    })
+    const part = CHAPTER3_PARTS.flat().find((item) =>
+      item.lines.includes('「書き出して次の段階へ」を押します。'),
+    )!
+    const log: string[] = []
+    await part.run(logged(log, () => (box.checked = true)))
+    // 押す文 (1) と押した後の文 (2) は, 押し直す時に出す (データの分析の段階へ移った後に押す文を出さない)
+    expect(part.lines[1]).toBe('「書き出して次の段階へ」を押します。')
+    expect(log).toEqual([`wait ${OVERWRITE_TEXTS.at(-1)}`, 'say 1 go', 'press go', 'cue 2'])
+    expect(window.location.pathname).toBe('/data/sources')
+  })
+})
+
 describe('4 章の台本', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -1034,7 +1200,7 @@ describe('4 章の台本', () => {
     const part = step('「学習を開始」を押します。')
     const job =
       '<section aria-label="ジョブ"><span role="img" aria-label="状態: 完了"></span></section>'
-    // 「次へ」を待つ間に押していて, ジョブの画面から続ける
+    // 先に押していて (止めた後に続きを任せたときなど), ジョブの画面から続ける
     window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
     document.body.innerHTML = `<div id="stage"><main>${job}</main></div>`
     const pressed: string[] = []
@@ -2650,10 +2816,15 @@ describe('6 章の台本', () => {
     expect(calls).toEqual([])
   })
 
-  it('見逃しの損が既に試す値のときは, 別の値を入れる文を出して結論を決め直させる', async () => {
+  it('見逃しの損が試す値以下のときは, 上げる値を入れる文を出して結論を決め直させる', async () => {
     for (const [miss, want, typed] of [
       ['5', [0, 1, 3, 4], TRIAL_MISS_COST],
+      ['3', [0, 1, 3, 4], TRIAL_MISS_COST],
+      // 空の欄は 0 と数えず, 試す値を入れる
+      ['', [0, 1, 3, 4], TRIAL_MISS_COST],
       [TRIAL_MISS_COST, [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
+      [`${TRIAL_MISS_COST}.0`, [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
+      ['1', [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
     ] as const) {
       resultPage(true, trial(miss))
       const values: string[] = []
@@ -2672,24 +2843,50 @@ describe('6 章の台本', () => {
     }
   })
 
+  it('数え直した表を読む所は, 見逃しの損を下げたか上げたかに合う文だけを出す', async () => {
+    const read = part(0, 3)
+    expect(read.lines[0]).toBe('「試した前提で答え合わせを数え直す」の表を読みます。')
+    for (const [miss, want] of [
+      // 付録の値から TRIAL_MISS_COST に下げた: 境目の確率が上がり, 持っていく日は同じか少なくなる
+      [TRIAL_MISS_COST, [0, 3, 4, 5, 6]],
+      // 問題の値が TRIAL_MISS_COST 以下で, TRIAL_MISS_COST_ELSE に上げた: 持っていく日は同じか多くなる
+      [TRIAL_MISS_COST_ELSE, [0, 1, 2, 5, 6]],
+    ] as const) {
+      resultPage(true, trial(miss))
+      document.getElementById('check')!.innerHTML =
+        '<div id="table"><h3>試した前提で答え合わせを数え直す</h3><table></table></div>'
+      const near: string[] = []
+      const shown = await shownLines(read, started(), near)
+      expect(shown).toEqual(want)
+      expect(near).toEqual(['table'])
+      const texts = shown.map((line) => read.lines[line]!)
+      expect(
+        texts.some((text) => text.includes(miss === TRIAL_MISS_COST ? '多く' : '少なく')),
+      ).toBe(false)
+    }
+  })
+
   it('この区切りで試した値が欄に残っていれば, 入れ直さず, 入れる文も出さずに決め直した結論を待つ', async () => {
-    // 試す値を入れた後に止めて続けた: 欄は試した値のままで, 「元に戻す」が押せる
-    resultPage(true, trial(TRIAL_MISS_COST))
-    ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
-    const values: string[] = []
-    const ctx = started()
-    ctx.type = async (_element, text) => void values.push(text)
-    // 決め直しは少し後に届く
-    setTimeout(() => {
-      document
-        .querySelector('[aria-label="結論"]')!
-        .insertAdjacentHTML('beforeend', '<p data-tried>前提を変えて試した結論。</p>')
-    }, 50)
-    const near: string[] = []
-    expect(await shownLines(part(0, 1), ctx, near)).toEqual([0, 3, 4])
-    expect(values).toEqual([])
-    expect(near).toEqual(['見逃し 1 日の損 (数)'])
-    expect(conclusionCard(document)?.querySelector('[data-tried]')).not.toBeNull()
+    // 試す値を入れた後に止めて続けた: 欄は試した値のままで, 「元に戻す」が押せる. 問題の値が試す値以下で
+    // 上げる値を入れた後も同じ
+    for (const miss of [TRIAL_MISS_COST, TRIAL_MISS_COST_ELSE]) {
+      resultPage(true, trial(miss))
+      ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
+      const values: string[] = []
+      const ctx = started()
+      ctx.type = async (_element, text) => void values.push(text)
+      // 決め直しは少し後に届く
+      setTimeout(() => {
+        document
+          .querySelector('[aria-label="結論"]')!
+          .insertAdjacentHTML('beforeend', '<p data-tried>前提を変えて試した結論。</p>')
+      }, 50)
+      const near: string[] = []
+      expect(await shownLines(part(0, 1), ctx, near), miss).toEqual([0, 3, 4])
+      expect(values, miss).toEqual([])
+      expect(near).toEqual(['見逃し 1 日の損 (数)'])
+      expect(conclusionCard(document)?.querySelector('[data-tried]')).not.toBeNull()
+    }
   })
 
   it('2 段目を書き出し直す区切りは, 名前を入れる前に名前の文を出し, 書き出した後に続けたときは何もしない', async () => {
