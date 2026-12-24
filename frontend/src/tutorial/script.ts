@@ -3712,6 +3712,17 @@ export function chainCrumb(doc: Document): HTMLElement | null {
   return links.length > 1 ? (links.at(-1) ?? null) : null
 }
 
+/**
+ * 段をつなぐ画面が描かれたか. URL が替わった直後は, 前の結果の画面がまだ残る. 結果の画面にも「詳しく見る」の
+ * 欄があるので, URL だけで見ると, 消える前の画面の欄を押してしまう
+ */
+function chainDrawn(doc: Document): boolean {
+  return (
+    onPath(doc, CHAIN) &&
+    (findByRole(doc, 'button', RUN_CHAIN) ?? findByRole(doc, 'button', RUNNING_CHAIN)) !== null
+  )
+}
+
 /** パンくずの問題の名前で, 段をつなぐ画面へ移る. line を渡すと, 押す前に手順の文の line 番目を出す */
 async function goChain(ctx: GuideContext, line?: number): Promise<void> {
   const { doc, signal } = ctx
@@ -3719,7 +3730,7 @@ async function goChain(ctx: GuideContext, line?: number): Promise<void> {
   const link = await waitFor(() => chainCrumb(doc), signal, 'パンくずの問題の名前')
   if (line !== undefined) await ctx.say(line, link)
   await ctx.press(link)
-  await waitFor(() => onPath(doc, CHAIN), signal, '段をつなぐ画面', 30_000)
+  await waitFor(() => chainDrawn(doc), signal, '段をつなぐ画面', 30_000)
 }
 
 /** 段をつなぐ画面の「この問題の結果」の枠 (無ければ null) */
@@ -3761,6 +3772,7 @@ async function compareResults(ctx: GuideContext, lines?: CompareLines): Promise<
   const { doc, signal } = ctx
   if (onPath(doc, COMPARE)) return
   if (!onPath(doc, CHAIN)) throw new GuideMismatch('段をつなぐ画面が開いていません。')
+  await waitFor(() => chainDrawn(doc), signal, '段をつなぐ画面', 30_000)
   if (chainResults(doc) === null) {
     const fold = findByRole(doc, 'button', /^詳しく見る/)
     if (fold === null) throw new GuideMismatch('「詳しく見る」の欄が画面に出ませんでした。')

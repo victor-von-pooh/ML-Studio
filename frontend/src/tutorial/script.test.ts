@@ -2380,6 +2380,24 @@ describe('6 章の台本', () => {
     red.say = async (line) => void shown.push(line)
     await expect(part(3, 0).run(red)).rejects.toThrow('判定が赤の実験は、')
     expect(shown).toEqual([0, 1])
+    // 「承知の上で進む」が出ていれば, それを光らせ, 押すよう頼んで待つ (案内は押さない)
+    runPage(true)
+    document
+      .getElementById('stage')!
+      .insertAdjacentHTML('afterbegin', '<button id="proceed">承知の上で進む</button>')
+    expect(CHAPTER6_GUIDE[3]!.target(document)?.id).toBe('proceed')
+    const asking = started()
+    asking.memo.redo = 'redo'
+    const asked: string[] = []
+    asking.waitUser = async (target, text, done) => {
+      asked.push(joined(text))
+      expect(target(document)?.id).toBe('proceed')
+      // 使う人が押すと消える
+      document.getElementById('proceed')!.remove()
+      expect(done()).toBe(true)
+    }
+    await expect(part(3, 0).run(asking)).rejects.toThrow('判定が赤の実験は、')
+    expect(asked).toEqual([expect.stringContaining('「承知の上で進む」を押してください。')])
   })
 
   it('推論するデータは, 前のファイルが読めればそのまま使い, 選ばれていないか読めなければ選ぶ文を出す', async () => {
@@ -2460,35 +2478,71 @@ describe('6 章の台本', () => {
     expect(await shownLines(part(4, 0), again)).toEqual([0, 2, 3])
   })
 
-  it('段をつなぐ画面で新しい 2 つの結果にチェックを入れて比べ, 比べの画面の読む所を指す', async () => {
-    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
-    document.body.innerHTML = `<div id="stage"><section aria-labelledby="d"><h2 id="d">
-      <button aria-expanded="false">詳しく見る</button></h2><div id="more"></div></section></div>`
-    const fold = document.querySelector('button')!
-    fold.addEventListener('click', () => {
-      fold.setAttribute('aria-expanded', 'true')
-      document.getElementById('more')!.innerHTML =
-        `<section aria-labelledby="c"><header><h2 id="c">この問題の結果</h2>
-        <button id="go" disabled>選んだ結果を比べる (0 件)</button></header><ul>
-        <li><input type="checkbox" aria-label="傘は5mm以上 (12/22 10:00) の結果を比べる" /></li>
-        <li><input type="checkbox" aria-label="12/22 09:00 の結果を比べる" /></li>
-        <li><input type="checkbox" aria-label="12/21 09:00 の結果を比べる" /></li></ul></section>`
-      document.querySelectorAll('input').forEach((box) =>
-        box.addEventListener('click', () => {
-          const chosen = document.querySelectorAll('input:checked').length
-          ;(document.getElementById('go') as HTMLButtonElement).disabled = chosen < 2
-        }),
-      )
-      document.getElementById('go')!.addEventListener('click', () => {
-        window.history.replaceState(null, '', '/infer/results/compare?ids=a,b&project=p1')
-        document.body.innerHTML = `<div id="stage"><section aria-labelledby="w"><h2 id="w">何が違うか</h2></section>
-          <table><tbody><tr><th scope="row">比べる相手との損の差 違う</th><td>比べる相手より 2 大きい</td></tr></tbody></table></div>`
-      })
+  it('パンくずで段をつなぐ画面へ移る区切りは, URL が替わった後も画面が描かれるまで待つ', async () => {
+    resultPage(true)
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      '<nav aria-label="パンくず"><a href="/infer">推論</a><a href="/infer/chains/p1">傘の問題</a></nav>',
+    )
+    let drawn = false
+    document.querySelector('nav a:last-child')!.addEventListener('click', (event) => {
+      event.preventDefault()
+      // URL は先に替わり, 段をつなぐ画面は少し後で描かれる
+      window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+      setTimeout(() => {
+        document.body.innerHTML = '<div id="stage"><button>段をつないで推論する</button></div>'
+        drawn = true
+      }, 150)
     })
     const pressed: string[] = []
     const ctx = started(pressed)
     ctx.memo.redo = 'inferred'
+    expect(await shownLines(part(4, 1), ctx)).toEqual([0, 1, 2])
+    expect(pressed).toEqual(['傘の問題'])
+    expect(drawn).toBe(true)
+  })
+
+  it('段をつなぐ画面で新しい 2 つの結果にチェックを入れて比べ, 比べの画面の読む所を指す', async () => {
+    /** 段をつなぐ画面 (「詳しく見る」を開くと, 「この問題の結果」が出る) */
+    const drawChain = () => {
+      document.body.innerHTML = `<div id="stage"><button>段をつないで推論する</button>
+        <section aria-labelledby="d"><h2 id="d"><button id="fold" aria-expanded="false">詳しく見る</button></h2>
+        <div id="more"></div></section></div>`
+      const fold = document.getElementById('fold')!
+      fold.addEventListener('click', () => {
+        fold.setAttribute('aria-expanded', 'true')
+        document.getElementById('more')!.innerHTML =
+          `<section aria-labelledby="c"><header><h2 id="c">この問題の結果</h2>
+        <button id="go" disabled>選んだ結果を比べる (0 件)</button></header><ul>
+        <li><input type="checkbox" aria-label="傘は5mm以上 (12/22 10:00) の結果を比べる" /></li>
+        <li><input type="checkbox" aria-label="12/22 09:00 の結果を比べる" /></li>
+        <li><input type="checkbox" aria-label="12/21 09:00 の結果を比べる" /></li></ul></section>`
+        document.querySelectorAll('input').forEach((box) =>
+          box.addEventListener('click', () => {
+            const chosen = document.querySelectorAll('input:checked').length
+            ;(document.getElementById('go') as HTMLButtonElement).disabled = chosen < 2
+          }),
+        )
+        document.getElementById('go')!.addEventListener('click', () => {
+          window.history.replaceState(null, '', '/infer/results/compare?ids=a,b&project=p1')
+          document.body.innerHTML = `<div id="stage"><section aria-labelledby="w"><h2 id="w">何が違うか</h2></section>
+          <table><tbody><tr><th scope="row">比べる相手との損の差 違う</th><td>比べる相手より 2 大きい</td></tr></tbody></table></div>`
+        })
+      })
+    }
+    // URL が段をつなぐ画面に替わった直後は, 前の結果の画面 (そこにも「詳しく見る」がある) が残る. 消える前の
+    // 画面の欄を押さず, 段をつなぐ画面が描かれるのを待つ
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = `<div id="stage"><section aria-labelledby="r"><h2 id="r">
+      <button id="stale" aria-expanded="false">詳しく見る</button></h2></section></div>`
+    let stale = false
+    document.getElementById('stale')!.addEventListener('click', () => (stale = true))
+    setTimeout(drawChain, 150)
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'inferred'
     expect(await shownLines(part(4, 2), ctx)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(stale).toBe(false)
     // チェックボックスは名前の文字を持たないので, 押した記録は空の文字になる
     expect(pressed).toEqual(['詳しく見る', '', '', '選んだ結果を比べる (0 件)'])
     expect(changesCard(document)?.textContent).toBe('何が違うか')
