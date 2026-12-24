@@ -752,10 +752,18 @@ async function pickData(
     if (open === null) throw new GuideMismatch('「データを入れる」が画面に出ませんでした。')
     if (lines) await ctx.say(lines.open, open)
     await ctx.press(open)
-    await waitFor(() => namedDialog(doc, PICKER), signal, 'ファイルを選ぶダイアログ')
+    // 押した後の間に使う人がファイルを選び終えていれば (ダイアログが閉じて, 読み方を決めるダイアログが開いた
+    // など), ダイアログを待たずに進む
+    await waitFor(
+      () => namedDialog(doc, PICKER) !== null || picked(),
+      signal,
+      'ファイルを選ぶダイアログ',
+    )
   }
   if (lines) {
-    await ctx.say(lines.opened)
+    // 選び終えていれば, ダイアログが開いたことの文は飛ばす (済んだ操作を後から語らないため)
+    if (picked()) ctx.jump(lines.own)
+    else await ctx.say(lines.opened)
     await ctx.say(lines.own)
   }
   // ダイアログを閉じてしまったときは「データを入れる」を光らせ, もう一度開いてもらう
@@ -3086,6 +3094,10 @@ async function pickSource(ctx: GuideContext, lines?: SourceLines): Promise<void>
   if (onPath(doc, RESULT)) return
   await openChain(ctx)
   const field = await waitFor(() => sourceField(doc), signal, '「推論するデータ」の欄', 30_000)
+  // ファイルを選び終えたか (ダイアログが閉じて, 欄にファイルが入っている). 前に推論したファイルが欄に入って
+  // いれば, ダイアログを閉じただけでもそのファイルを使う
+  const chosen = () =>
+    sourcePicker(doc) === null && (sourceField(doc)?.value ?? field.value).trim() !== ''
   // 推論パッケージの無い段があれば, 登録するかは使う人が決めるので止める
   if (missingBundle(doc)) throw new GuideMismatch(NO_BUNDLE)
   if (sourcePicker(doc) === null) {
@@ -3100,21 +3112,24 @@ async function pickSource(ctx: GuideContext, lines?: SourceLines): Promise<void>
       await ctx.say(lines.open, open)
     }
     await ctx.press(open)
-    await waitFor(() => sourcePicker(doc), signal, 'ファイルを選ぶダイアログ')
+    // 押した後の間に使う人がファイルを選び終えていれば (ダイアログが閉じて, 欄にファイルが入った), ダイアログを
+    // 待たずに進む
+    await waitFor(() => sourcePicker(doc) !== null || chosen(), signal, 'ファイルを選ぶダイアログ')
   } else if (lines) ctx.jump(lines.opened)
   if (lines) {
-    await ctx.say(lines.opened)
+    // 選び終えていれば, ダイアログが開いたことの文は飛ばす (済んだ操作を後から語らないため)
+    if (chosen()) ctx.jump(lines.own)
+    else await ctx.say(lines.opened)
     await ctx.say(lines.own)
   }
-  // ダイアログを閉じてしまったときは「選ぶ」を光らせ, もう一度開いてもらう. 前に推論したファイルが欄に
-  // 入っていれば, 閉じただけでもそのファイルを使う
+  // ダイアログを閉じてしまったときは「選ぶ」を光らせ, もう一度開いてもらう
   await ctx.waitUser(
     (now) => {
       const picker = sourcePicker(now)
       return picker !== null ? findByRole(picker, 'textbox', 'パス') : sourceButton(now)
     },
     PICK_SOURCE_TEXTS,
-    () => sourcePicker(doc) === null && (sourceField(doc)?.value ?? field.value).trim() !== '',
+    chosen,
   )
   const state = await waitFor(
     () => readingState(doc),
