@@ -236,6 +236,7 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
  *   CTC のモデルでは始まりと終わりの番号が無く, 文の番号の後ろを空白を兼ねる詰め物で埋める
  * - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
  *   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
+ * - 推論パッケージの戻し方がレシピの戻し方に合う (CTC のモデルでは生成の手順が無く, 出力に空白の番号がある)
  * - 推論の段階で全ての件を推論する. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの
  *   判定と同じ色で出し, 結論のカードの文に学習の判定の見出しを入れて, そう断る
  */
@@ -463,6 +464,18 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     path.dirname(file),
   )
   expect(bundles, '学習の実験に推論パッケージがありません').toHaveLength(1)
+  // 推論パッケージの戻し方は, レシピの戻し方に合う. 1 語ずつ生成するモデルは生成の手順 (greedy) を持ち,
+  // 出力に空白の番号を持たない. CTC のモデルは生成の手順を持たず, 出力の空白の番号で刻みごとの番号を
+  // 縮めてから文にする
+  const manifest = readFileSync(path.join(bundles[0], 'inference.yaml'), 'utf-8')
+  const outputBlock = topBlock(manifest, 'output')
+  if (target.decoding === 'ctc') {
+    expect(numberOf(outputBlock, 'blank')).toBe(pad)
+    expect(manifest).toContain('\nprocedure: null\n')
+  } else {
+    expect(outputBlock).not.toContain('blank:')
+    expect(wordOf(topBlock(manifest, 'procedure'), 'name')).toBe('greedy')
+  }
   const bundledSpec = readFileSync(path.join(bundles[0], 'model_spec.yaml'), 'utf-8')
   expect(bundledSpec).toContain(`model_name: ${model}`)
   expect(bundledSpec).toContain(`revision: ${revision}`)
