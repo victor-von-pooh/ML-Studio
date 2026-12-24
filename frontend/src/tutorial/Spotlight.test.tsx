@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 
 import { INSTANT_GUIDE } from './driver'
+import { RING_GAP } from './place'
 import type { GuideStep } from './script'
 import { Spotlight } from './Spotlight'
 import { GUIDE_ATTRIBUTE, GUIDE_TIMING, useGuide, type Guide } from './useGuide'
@@ -143,6 +144,46 @@ describe('画面の案内の吹き出し', () => {
       expect(region()).toHaveStyle({ opacity: '1' })
       expect(region().style.top).not.toBe(before)
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
+    it('上に置いた吹き出しは, フェードの後に出した文の高さで置き直し, 光らせる所に重ならない', () => {
+      vi.useFakeTimers()
+      // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('aria-label') !== '画面の案内') return 0
+          return this.textContent?.includes('長い') ? 160 : 120
+        },
+      })
+      try {
+        // 画面の右下の所 (右にも下にも入らないので, 吹き出しは上に置く)
+        const corner = boxed(700, 900)
+        const reading: GuideStep = {
+          ...step(false),
+          lines: ['短い文です。', '長い文で、吹き出しが 2 行になります。'],
+          lineTargets: [() => corner, () => corner],
+        }
+        const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => corner })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+        // 吹き出しの下の端は, 枠の上の端 (要素の上から RING_GAP) より上
+        const ringTop = 700 - RING_GAP
+        const bottom = () => Number.parseFloat(region().style.top) + region().offsetHeight
+        expect(bottom()).toBeLessThan(ringTop)
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+        })
+        expect(region()).toHaveTextContent('長い文で')
+        expect(bottom()).toBeLessThan(ringTop)
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+      }
     })
 
     it('光らせる所が無かった後に次に押す所が出たときも, フェードしてから移す', () => {

@@ -139,12 +139,6 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const mustOpen = phase === 'paused' || phase === 'error' || phase === 'done'
   const opened = expanded || mustOpen
   const folded = place.compact && !opened
-  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため).
-  // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
-  useLayoutEffect(() => {
-    const measured = bubble.current?.offsetHeight
-    if (measured && !folded) setHeight(measured)
-  }, [phase, index, message, asking, host, folded, line])
   const wasRunning = useRef(false)
   useEffect(() => {
     if ((phase === 'ready' || phase === 'done') && wasRunning.current) nextButton.current?.focus()
@@ -171,6 +165,14 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }, [text, faded, fade])
   const shown = fade === 0 ? text : faded
   const visible = shown === text
+  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため). 文は
+  // フェードアウトを終えてから替わるので, 出している文 (shown) が替わったときも測る (文の番号が替わった時点では
+  // 前の文の高さのままで, 次の文が長いと吹き出しが下へ伸びて光らせる所に重なるため).
+  // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
+  useLayoutEffect(() => {
+    const measured = bubble.current?.offsetHeight
+    if (measured && !folded) setHeight(measured)
+  }, [phase, index, message, asking, host, folded, line, shown])
   // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
   // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
   const { onShown } = guide
