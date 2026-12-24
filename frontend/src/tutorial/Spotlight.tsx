@@ -2,7 +2,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { openDialog } from './driver'
-import { BUBBLE_WIDTH, RING_GAP, bubblePlace, expandedTop, sameBox, type Box } from './place'
+import {
+  BUBBLE_WIDTH,
+  RING_GAP,
+  bubblePlace,
+  expandedTop,
+  sameBox,
+  type Box,
+  type BubblePlace,
+} from './place'
 import { trace } from './trace'
 import { GUIDE_ATTRIBUTE, guideTiming, type Guide } from './useGuide'
 
@@ -12,6 +20,11 @@ const PRIMARY =
 /** 枠だけのボタン */
 const PLAIN =
   'rounded-md border border-line px-3 py-1 text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/** 吹き出しを移す先の要素がスクロールで動いている間, フェードアウトを終えてから移すのを待つ長さの上限 (ms) */
+const SETTLE_LIMIT = 1000
+/** 吹き出しを移す先の要素が, この長さ (ms) 続けて動かなければ止まったとみなす */
+const SETTLE_CALM = 100
 
 /**
  * 画面の案内の重ねと吹き出し (docs/DESIGN.md の 12 の節の「画面の案内」). 今光らせる要素のまわりを残して
@@ -25,6 +38,20 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Box | null>(null)
+  // 枠と吹き出しを置いている要素 (光らせる所が無ければ null)
+  const [lit, setLit] = useState<Element | null>(null)
+  // 文ごとに光らせる所を決めた手順で, 同じ所を光らせたまま文が替わるときは, その所で測った一番高い吹き出しの
+  // 高さで置き場所を決める (短い文と長い文が替わるたびに, 吹き出しが光らせる所の上と横を行き来して跳ばないため).
+  // on は高さを測ったときに置いていた要素
+  const [tallest, setTallest] = useState<{ on: Element | null; height: number }>({
+    on: null,
+    height: 0,
+  })
+  // 案内をやめたら戻す (次に始めたときに, 前の回の置いた要素と吹き出しの高さで置き場所を決めないため)
+  if (!active && (lit !== null || tallest.on !== null || tallest.height !== 0)) {
+    setLit(null)
+    setTallest({ on: null, height: 0 })
+  }
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
   const [frame, setFrame] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
@@ -34,48 +61,98 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
   // 「次へ」を待つ間に光らせる要素が替わったとき (次の手順で押す所へ移るとき) は, 吹き出しをフェードアウトして
-  // から新しい所へ移し, フェードインする. to は移る先の要素, until はフェードアウトを終える時刻
-  const moving = useRef<{ to: Element; until: number } | null>(null)
+  // から新しい所へ移し, フェードインする. to は移る先の要素 (画面を操作しない章で光らせる所が無くなるときは
+  // null), until はフェードアウトを終える時刻, at は移る先の要素を前のフレームで読んだ位置, moved は移る先の
+  // 要素が最後に動いた時刻. 移る先の要素がスクロールで動いている間は, SETTLE_CALM 続けて止まるまで
+  // (フェードアウトを終えてから SETTLE_LIMIT まで) 移すのを待つ (動いている所に出すと, 置き場所が光らせる所の
+  // 上から横へ替わるなどして, 出てくる途中の吹き出しが跳ぶため). 移し終えたら null に戻す (移した後に移る先が
+  // 動いても, 吹き出しは消え直さずに付いて動く)
+  const moving = useRef<{
+    to: Element | null
+    until: number
+    at: { top: number; left: number } | null
+    moved: number
+  } | null>(null)
   const [hiding, setHiding] = useState(false)
+  // 案内を始めてから, 吹き出しを一度置いたか (始めた所では, フェードせずにすぐ置くため)
+  const placed = useRef(false)
+  // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
+  // (キーボードでも続けて進めるように). 吹き出しを消して移している間は移さず, 出してから移す (見えない
+  // 「次へ」に focus を置かないため). focusLater は, focus をまだ移していないかどうか
+  const nextButton = useRef<HTMLButtonElement>(null)
+  const focusLater = useRef(false)
+  // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
+  // しない (押す所を指さない) ので, 光らせる所が替わったらここでスクロールする
+  const byLine = step?.lineTargets !== undefined
   // 毎フレーム, 光らせる要素の位置と開いているダイアログを読み直す (段階の中の枠のスクロール, 折りたたみの開閉,
   // 遅れて届く値による段のずれを全て拾うため. 案内を出している間だけ動かす)
   useEffect(() => {
-    if (!active) return
+    if (!active) {
+      placed.current = false
+      moving.current = null
+      return
+    }
     let request = 0
     const tick = () => {
       const dialog = openDialog()
       const want = dialog ?? document.body
       setParent((now) => (now === want ? now : want))
       const target = currentTarget()
-      // 待っている間に新しく光らせる要素は, 見える所までスクロールする
-      if (target !== null && target !== scrolled.current && phase !== 'running') {
+      // 待っている間 (文ごとに光らせる所を決めた手順は流している間も) に新しく光らせる要素は, 見える所まで
+      // スクロールする. 画面の半分より高い要素 (付録の答えの一覧など) は頭を見せる (真ん中に合わせると, 画面に
+      // 収まらない要素の頭が隠れるため). 動きを減らす設定のときは, 動きを付けずにスクロールする
+      if (target !== null && target !== scrolled.current && (phase !== 'running' || byLine)) {
         scrolled.current = target
-        target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+        const tall = target.getBoundingClientRect().height > window.innerHeight / 2
+        target.scrollIntoView?.({
+          block: tall ? 'start' : 'center',
+          behavior: guideTiming().motion ? 'smooth' : 'auto',
+        })
       }
       // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
       let shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
       // 「次へ」を待つ間に光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す
       // (前に光らせる所が無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). フェードの長さが
-      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す
+      // 0 (動きを減らす設定, e2e) のときと, 前の要素が画面から消えたときはすぐ移す. 文ごとに光らせる所を決めた
+      // 手順 (画面を操作しない章) は, 流している間に文と一緒に光らせる所が替わるときも同じにし, 光らせる所が
+      // 無くなるとき (吹き出しを画面の真ん中へ移すとき) もフェードしてから移す (前の文のままの吹き出しが, 新しい
+      // 所へ跳んで見えないため. 文のフェードアウトと同じ長さなので, 前の所で消えて新しい所で次の文と出る). 案内を
+      // 始めた所では, 前に置いた所が無いのでフェードせずにすぐ置く
       const from = ringOn.current
       const fade = guideTiming().fade
-      if (phase !== 'ready' || fade === 0) moving.current = null
+      const movable = phase === 'ready' || (byLine && phase === 'running' && placed.current)
+      if (!movable || fade === 0) moving.current = null
       else if (
-        shown !== null &&
+        (shown !== null || byLine) &&
         shown !== from &&
         (from === null || from.isConnected) &&
         moving.current?.to !== shown
       ) {
-        moving.current = { to: shown, until: Date.now() + fade }
+        moving.current = { to: shown, until: Date.now() + fade, at: null, moved: Date.now() }
         trace('balloon-move', { fade })
+      }
+      const now = Date.now()
+      if (moving.current !== null && moving.current.to !== null) {
+        const at = moving.current.to.getBoundingClientRect()
+        const last = moving.current.at
+        if (last !== null && Math.abs(at.top - last.top) + Math.abs(at.left - last.left) > 1)
+          moving.current.moved = now
+        moving.current.at = { top: at.top, left: at.left }
       }
       const held =
         moving.current !== null &&
         moving.current.to === shown &&
         (from === null || from.isConnected) &&
-        Date.now() < moving.current.until
+        (now < moving.current.until ||
+          (now - moving.current.moved < SETTLE_CALM && now < moving.current.until + SETTLE_LIMIT))
+      // 移し終えたら, 移す動きを終える (移した後に移る先が動いても, 消え直さずに付いて動くため)
+      if (!held && moving.current !== null && now >= moving.current.until) moving.current = null
       if (held) shown = from
       setHiding((now) => (now === held ? now : held))
+      if (focusLater.current && !held && nextButton.current !== null) {
+        focusLater.current = false
+        nextButton.current.focus()
+      }
       const rect = shown?.getBoundingClientRect()
       const next =
         rect && rect.width + rect.height > 0
@@ -86,6 +163,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ringOn.current = shown
       }
       setGlide(Date.now() < glideUntil.current)
+      setLit((now) => (now === shown ? now : shown))
       setBox((now) => {
         if (sameBox(now, next)) return now
         trace('ring', { box: next })
@@ -96,11 +174,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
         : null
       setFrame((now) => (sameBox(now, around) ? now : around))
+      placed.current = true
       request = window.requestAnimationFrame(tick)
     }
     tick()
     return () => window.cancelAnimationFrame(request)
-  }, [active, currentTarget, phase])
+  }, [active, currentTarget, phase, byLine])
   // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる). 案内をやめたら
   // 入れ物を外す (ダイアログや body に空の入れ物を残さないため)
   const host = useMemo(() => {
@@ -114,9 +193,6 @@ export function Spotlight({ guide }: { guide: Guide }) {
     parent.append(host)
     return () => host.remove()
   }, [parent, host])
-  // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
-  // (キーボードでも続けて進めるように)
-  const nextButton = useRef<HTMLButtonElement>(null)
   const bubble = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(180)
   // 畳んだ吹き出しを使う人が開いたか (手順が替わると畳んだ形に戻す)
@@ -126,22 +202,25 @@ export function Spotlight({ guide }: { guide: Guide }) {
     setExpandedFor(index)
     setExpanded(false)
   }
+  const planned = byLine && tallest.on === lit ? Math.max(tallest.height, height) : height
   const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, height, view, frame, step?.centered === true)
+  // 吹き出しをフェードアウトしてから移す間は, フェードアウトを始めた時の置き場所から動かさない (前の要素が
+  // スクロールで動くと, 置き場所が光らせる所の横から上へ替わるなどして, 消える途中の吹き出しが跳ぶため)
+  const placeNow = bubblePlace(box, planned, view, frame, step?.centered === true)
+  const [kept, setKept] = useState<BubblePlace | null>(null)
+  if (hiding && kept === null) setKept(placeNow)
+  if (!hiding && kept !== null) setKept(null)
+  const place = hiding && kept !== null ? kept : placeNow
   // 止まったとき, 失敗したとき, 最後の手順を終えたときは畳まない (理由の文を読み, 吹き出しのボタンを押す
   // 場面のため)
   const mustOpen = phase === 'paused' || phase === 'error' || phase === 'done'
   const opened = expanded || mustOpen
   const folded = place.compact && !opened
-  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため).
-  // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
-  useLayoutEffect(() => {
-    const measured = bubble.current?.offsetHeight
-    if (measured && !folded) setHeight(measured)
-  }, [phase, index, message, asking, host, folded, line])
   const wasRunning = useRef(false)
   useEffect(() => {
-    if ((phase === 'ready' || phase === 'done') && wasRunning.current) nextButton.current?.focus()
+    // focus は毎フレームの処理で, 吹き出しを出しているときに移す
+    if ((phase === 'ready' || phase === 'done') && wasRunning.current) focusLater.current = true
+    if (phase !== 'ready' && phase !== 'done') focusLater.current = false
     wasRunning.current = phase === 'running'
   }, [phase, index])
   // 使う人がする所を待っている間 (ファイルを選ぶ, 使う人が決める確認)
@@ -165,21 +244,47 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }, [text, faded, fade])
   const shown = fade === 0 ? text : faded
   const visible = shown === text
+  // 吹き出しの高さを測り直す (文とボタンが替わると高さが変わり, 上に置くときの位置が変わるため). 文は
+  // フェードアウトを終えてから替わるので, 出している文 (shown) が替わったときも測る (文の番号が替わった時点では
+  // 前の文の高さのままで, 次の文が長いと吹き出しが下へ伸びて光らせる所に重なるため).
+  // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
+  useLayoutEffect(() => {
+    const measured = bubble.current?.offsetHeight
+    if (!measured || folded) return
+    setHeight(measured)
+    setTallest((now) =>
+      now.on !== lit
+        ? { on: lit, height: measured }
+        : measured > now.height
+          ? { on: lit, height: measured }
+          : now,
+    )
+  }, [phase, index, message, asking, host, folded, line, shown, lit])
   // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
   // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
   const { onShown } = guide
+  // 吹き出しを消して移している間に替わった文は, 吹き出しを出したときから測る (文を出しておく時間を, 読める
+  // 時間で守るため)
   useEffect(() => {
     if (!active || shown === '') return
-    trace(visible ? 'shown' : 'fading', { text: shown })
-    if (visible) onShown(shown)
-  }, [active, shown, visible, onShown])
+    if (!visible) trace('fading', { text: shown })
+    else if (!hiding) {
+      trace('shown', { text: shown })
+      onShown(shown)
+    }
+  }, [active, shown, visible, hiding, onShown])
   if (!active || step === null || host === null) return null
   const top = place.compact && opened ? expandedTop(place, height, view) : place.top
   // 最後の手順を終えたら, 「次へ」を出さずに文と「案内を閉じる」だけを出す
   const closing = phase === 'done'
   const fadeStyle = { opacity: visible ? 1 : 0, transition: `opacity ${fade}ms ease-in-out` }
   // 吹き出しを次に押す所の近くへ移す間は, 吹き出しごとフェードアウトし, 移した所でフェードインする
-  const moveStyle = { opacity: hiding ? 0 : 1, transition: `opacity ${fade}ms ease-in-out` }
+  // (消している間は, 見えない吹き出しが押されないようにする)
+  const moveStyle = {
+    opacity: hiding ? 0 : 1,
+    transition: `opacity ${fade}ms ease-in-out`,
+    pointerEvents: hiding ? ('none' as const) : undefined,
+  }
   const showNext = !closing && !waiting && (phase === 'ready' || phase === 'running')
   const nextControl = (
     <button
@@ -270,7 +375,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
           <p aria-live="polite" className="text-base font-medium" style={fadeStyle}>
             {shown}
           </p>
-          {phase === 'running' && !waiting && (
+          {/* 画面を操作しない章 (byLine) はアプリが操作しないので, 触っても止まらない. 注意を出さない */}
+          {phase === 'running' && !waiting && !byLine && (
             <p role="status" className="text-xs text-ink-2">
               アプリが操作している間に触ると止まります。
             </p>

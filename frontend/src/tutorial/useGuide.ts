@@ -650,8 +650,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       .run(ctx)
       // 手順の後に残った文も, 順に出してから止まる. 何も操作しなかった手順は最後の文だけを出す
       .then(() => (operated ? say(last) : skipToLast()))
-      // 最後の文を出し終えてから「次へ」を押せるようにする. 文が 1 つの手順 (読む章と, 文を分けていない章)
-      // は待たずに「次へ」を押せるようにする (前からの動き)
+      // 最後の文を出しておく時間が過ぎてから「次へ」を押せるようにする. 文が 1 つだけの手順は待たずに
+      // 「次へ」を押せるようにする (長い文を読み終えた人を待たせないため)
       .then(() => (lines.length > 1 ? settle(shownUntil) : undefined))
       .then(() => {
         if (signal.aborted) return
@@ -701,19 +701,21 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   }, [steps, state.index, state.phase])
   /**
    * 今光らせる要素. 使う人を待っている間は待つ所. 押すか入れるかで手順を終えて「次へ」を待つ間は, 次の手順で
-   * 押す所 (nextTarget. 吹き出しもその近くへ移る). 他はアプリが最後に指した所. まだ指していなければ手順で最初に
-   * 押す所 (firstTarget, 無ければ target), 指した所が画面から消えたときは手順の光らせる所 (target)
+   * 押す所 (nextTarget. 吹き出しもその近くへ移る). 文ごとに光らせる所を決めた手順 (lineTargets) は, 吹き出しに
+   * 出している文の物. 他はアプリが最後に指した所. まだ指していなければ手順で最初に押す所 (firstTarget, 無ければ
+   * target), 指した所が画面から消えたときは手順の光らせる所 (target)
    */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
     if (state.phase === 'running' && asked.current !== null) return asked.current(document)
     const ahead = nextTarget()
     if (ahead !== null) return ahead
+    if (step.lineTargets !== undefined) return step.lineTargets[state.line]?.(document) ?? null
     const last = pointed.current
     if (last !== null) return last.isConnected ? last : step.target(document)
     // まだ何も指していなければ, 手順で最初に押す所 (「次へ」を待つ間に光らせていた所)
     return (step.firstTarget ?? step.target)(document)
-  }, [step, state.phase, nextTarget])
+  }, [step, state.phase, state.line, nextTarget])
   const start = useCallback(() => {
     memo.current = { problem: null }
     startLine.current = 0
