@@ -1,6 +1,6 @@
 /**
  * 画面の案内のカーソル (docs/DESIGN.md の 12 の節の「画面の案内」). 案内が押す所と入れる欄へ動く, 半透明の
- * 赤い丸. 指すときだけ出すので, 隠した形で作り, 最初に動かす所で出す. 押せない形 (pointer-events: none)
+ * 赤い丸. 指すときだけ出すので, 隠した形で作り, 最初に指す所で出す. 押せない形 (pointer-events: none)
  * にし, 使う人の操作を妨げない. 段階の画面のダイアログ (showModal) は最上の層に出るので, カーソルも popover
  * で最上の層に置き, ダイアログが開くたびに上へ出し直す. React の外で DOM を直に動かす (位置を毎フレーム
  * 描き直さずに, CSS の transition で動かすため)
@@ -14,8 +14,8 @@ export interface GuideCursor {
   /** 今の位置 (画面の左上から. まだ動かしていなければ画面の中ほど) */
   position: () => { x: number; y: number }
   /**
-   * ms かけて (x, y) へ動かす. 0 ならすぐ移す. 隠していたら出す (appear ms かけてフェードインする. 0 ならすぐ
-   * 出す)
+   * ms かけて (x, y) へ動かす. 0 ならすぐ移す. 隠していたら (隠している途中も), ms によらずすぐ移し, そこで
+   * 出す (appear ms かけて濃さ 0 からフェードインする. 0 ならすぐ出す)
    */
   move: (x: number, y: number, ms: number, appear?: number) => void
   /**
@@ -37,7 +37,7 @@ function canPopover(element: HTMLElement): boolean {
 }
 
 /**
- * カーソルを隠した形で doc の body に足す (最初に動かすときに出す). marker は案内の部品に付ける目印 (この中の
+ * カーソルを隠した形で doc の body に足す (最初に指すときに出す). marker は案内の部品に付ける目印 (この中の
  * 操作は使う人の操作に数えない)
  */
 export function createCursor(doc: Document, marker: string): GuideCursor {
@@ -101,15 +101,24 @@ export function createCursor(doc: Document, marker: string): GuideCursor {
     move: (nextX, nextY, ms, appear = 0) => {
       x = nextX
       y = nextY
-      const moves = ms > 0 ? [`left ${ms}ms ease-in-out`, `top ${ms}ms ease-in-out`] : []
-      const fades = hidden && appear > 0 ? [`opacity ${appear}ms ease-in`] : []
-      dot.style.transition = [...moves, ...fades].join(', ') || 'none'
+      if (hidden) {
+        // 隠している途中 (フェードアウトの途中) でも, 先に濃さを 0 にしてから位置を移し, 描かせてから
+        // フェードインする (半分見えたカーソルが, 新しい位置へ跳んで見えないように)
+        hidden = false
+        dot.style.transition = 'none'
+        dot.style.opacity = '0'
+        dot.style.left = `${x}px`
+        dot.style.top = `${y}px`
+        // 要素の枠を読み, 濃さ 0 と新しい位置をここで確定させる (読まないと, 次の transition が
+        // フェードアウトの途中の濃さから効く)
+        dot.getBoundingClientRect()
+        dot.style.transition = appear > 0 ? `opacity ${appear}ms ease-in` : 'none'
+        dot.style.opacity = '1'
+        return
+      }
+      dot.style.transition = ms > 0 ? `left ${ms}ms ease-in-out, top ${ms}ms ease-in-out` : 'none'
       dot.style.left = `${x}px`
       dot.style.top = `${y}px`
-      if (hidden) {
-        hidden = false
-        dot.style.opacity = '1'
-      }
     },
     hide: (animate = true) => {
       if (hidden) return

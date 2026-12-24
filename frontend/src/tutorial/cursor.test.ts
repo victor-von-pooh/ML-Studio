@@ -27,7 +27,7 @@ describe('画面の案内のカーソル', () => {
     }
   })
 
-  it('作ったときは隠していて, 最初に動かす所でフェードインして出す (画面の中ほどから動かさない)', () => {
+  it('作ったときは隠していて, 最初に指す所でフェードインして出す (画面の中ほどから動いてこない)', () => {
     const cursor = createCursor(document, 'data-tutorial-guide')
     const dot = document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
     expect(cursor.hidden()).toBe(true)
@@ -55,6 +55,41 @@ describe('画面の案内のカーソル', () => {
     expect(cursor.hidden()).toBe(false)
     expect(dot.style.opacity).toBe('1')
     expect(dot.style.left).toBe('10px')
+    cursor.remove()
+  })
+
+  it('隠している途中で次に指しても, 半分見えたまま跳ばずに, 濃さ 0 から指す所で出す', () => {
+    const cursor = createCursor(document, 'data-tutorial-guide')
+    const dot = document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    cursor.move(100, 100, 0)
+    // フェードアウトを始めた直後 (400ms の途中) に, 次の所を指す
+    cursor.hide()
+    const watcher = new MutationObserver(() => {})
+    watcher.observe(dot, { attributes: true, attributeFilter: ['style'], attributeOldValue: true })
+    cursor.move(500, 300, 0, 300)
+    // style が替わるたびの形 (替わる前の形を順に並べ, 最後に今の形を足す)
+    const states = [
+      ...watcher.takeRecords().map((record) => record.oldValue ?? ''),
+      dot.getAttribute('style') ?? '',
+    ].map((style) => {
+      const probe = document.createElement('div')
+      probe.setAttribute('style', style)
+      return {
+        left: probe.style.left,
+        opacity: probe.style.opacity,
+        transition: probe.style.transition,
+      }
+    })
+    watcher.disconnect()
+    // 新しい位置に替わったときは, 濃さが 0 で動きも無い (フェードアウトの途中の濃さのまま跳ばない)
+    const moved = states.find((state) => state.left === '500px')
+    expect(moved).toMatchObject({ opacity: '0', transition: 'none' })
+    // その後に, 濃さだけをフェードで替えて出す
+    expect(states.at(-1)).toMatchObject({
+      left: '500px',
+      opacity: '1',
+      transition: 'opacity 300ms ease-in',
+    })
     cursor.remove()
   })
 
