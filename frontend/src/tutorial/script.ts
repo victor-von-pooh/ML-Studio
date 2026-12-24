@@ -3796,21 +3796,19 @@ async function exportRedo(
 }
 
 /**
- * 4 章と 5 章の部品 (openPartData, goInfer, pickSource, runChain) に渡す ctx. 部品が要素を押す前に before を,
- * 押した後に after を呼ぶ. 部品は 4 章と 5 章と同じ物を使い, 6 章では, 案内が押した所の文を押す要素に合わせて
- * 出すため
+ * 4 章と 5 章の部品 (openPartData, pickSource, runChain) に渡す ctx. 部品が要素を押す前に before を呼ぶ. 部品は
+ * 4 章と 5 章と同じ物を使い, 6 章では, 案内が押した所の文を押す要素に合わせて出すため (5 章の部品が渡す文の
+ * 位置は 5 章の文の並びに合わせてあり, 6 章の文の並びと違うため)
  */
 function aroundPress(
   ctx: GuideContext,
   before: (element: HTMLElement) => Promise<void>,
-  after: (element: HTMLElement) => Promise<void> = async () => {},
 ): GuideContext {
   return {
     ...ctx,
     press: async (element) => {
       await before(element)
       await ctx.press(element)
-      await after(element)
     },
   }
 }
@@ -3841,60 +3839,6 @@ async function openRedoData(
     lines.opened,
     region === null ? null : (findByRole(region, 'button', DATASET_EXPORT) ?? region),
   )
-}
-
-/**
- * 推論の段階へ移る所で, 手順の文を出す位置. press は「推論の段階へ」を押す前, nav は段階の並びの「推論」を
- * 押す前, registered は押した後, list は一覧の「段に分けた問題」から開く前, opened は段をつなぐ画面が開いた後.
- * press, nav, list は, その操作をしたときだけ出す
- */
-interface InferAgainLines {
-  press: number
-  nav: number
-  registered: number
-  list: number
-  opened: number
-}
-
-/**
- * 作り直した 2 段目の実験の画面から, 5 章と同じ goInfer で段をつなぐ画面を開く. 押す要素に合わせて手順の文を
- * 出す. 判定が赤の実験は推論パッケージが自動では登録されないので, 登録される文を出さない (goInfer が止まる)
- */
-async function inferAgain(ctx: GuideContext, lines: InferAgainLines): Promise<void> {
-  const { doc } = ctx
-  const red =
-    onPath(doc, RUN) &&
-    (findByRole(doc, 'button', '直し方を見る') ??
-      findByRole(doc, 'link', '直し方を見る') ??
-      findByRole(doc, 'button', PROCEED)) !== null
-  // 押したのが次の段階へ移るボタン (「推論の段階へ」か段階の並びの「推論」) か
-  let entered = false
-  await goInfer(
-    aroundPress(
-      ctx,
-      async (element) => {
-        entered = false
-        if (element === findByRole(doc, 'button', '推論の段階へ')) {
-          entered = true
-          await ctx.say(lines.press, element)
-        } else if (element === stageNav(doc, '推論')) {
-          entered = true
-          ctx.jump(lines.nav)
-          await ctx.say(lines.nav, element)
-        } else if (element === chainLink(doc)) {
-          ctx.jump(lines.list)
-          await ctx.say(lines.list, element)
-        }
-      },
-      async () => {
-        if (!entered || red) return
-        ctx.jump(lines.registered)
-        await ctx.say(lines.registered)
-      },
-    ),
-  )
-  // 段をつなぐ画面が自分で開いたときは, 一覧から開く文を出さない
-  ctx.jump(lines.opened)
 }
 
 /**
@@ -4359,10 +4303,14 @@ const INFER_AGAIN: readonly GuidePart[] = [
       '一覧の「段に分けた問題」から、この問題を開きます。',
       '段をつなぐ画面が開きました。',
     ],
-    // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」
-    target: (doc) => findByRole(doc, 'button', PROCEED) ?? inferEntry(doc, true),
+    // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」. 段をつなぐ画面か結果の画面で始めた
+    // (この区切りで何もしない) ときは, 段階の並びの「推論」を光らせない
+    target: (doc) =>
+      findByRole(doc, 'button', PROCEED) ??
+      (onPath(doc, CHAIN) || onPath(doc, RESULT) ? null : inferEntry(doc, true)),
+    // 推論の段階の操作と, 押した所に合わせて出す文は 5 章と同じ goInfer に任せる (文の位置も 5 章と同じ並び)
     run: chapter6(5, (ctx) =>
-      inferAgain(ctx, { press: 1, nav: 2, registered: 3, list: 4, opened: 5 }),
+      goInfer(ctx, { press: 1, nav: 2, registered: 3, list: 4, opened: 5 }),
     ),
   },
   {

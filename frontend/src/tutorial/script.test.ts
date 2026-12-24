@@ -2701,7 +2701,11 @@ describe('6 章の台本', () => {
       expect(done()).toBe(true)
     }
     await expect(part(3, 0).run(asking)).rejects.toThrow('判定が赤の実験は、')
-    expect(asked).toEqual([expect.stringContaining('「承知の上で進む」を押してください。')])
+    expect(asked).toEqual([PROCEED_TEXTS.join('')])
+    // 段をつなぐ画面で始めたときは, 何もしないので段階の並びの「推論」を光らせない
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = '<nav aria-label="段階"><a href="/infer">推論</a></nav>'
+    expect(part(3, 0).target(document)).toBeNull()
   })
 
   it('推論するデータは, 前のファイルが読めればそのまま使い, 選ばれていないか読めなければ選ぶ文を出す', async () => {
