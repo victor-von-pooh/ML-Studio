@@ -9,6 +9,8 @@ import {
   CHAPTER4_GUIDE,
   CHAPTER5_GUIDE,
   CHAPTER6_GUIDE,
+  HELD_TEXTS,
+  PROCEED_TEXTS,
   guideText,
 } from '../src/tutorial/script.ts'
 
@@ -240,6 +242,32 @@ async function registerHeld(page: Page, bubble: Locator, next: Locator): Promise
   }
 }
 
+/** 判定が赤のときに, 推論へ進むか結論を見るかを使う人に任せて待つ間の, 吹き出しの最後の文 */
+function heldAsked(bubble: Locator): Locator {
+  return bubble.getByText(PROCEED_TEXTS.at(-1)!).or(bubble.getByText(HELD_TEXTS.at(-1)!))
+}
+
+/** 光らせる枠が locator の要素を囲んでいるか (「次へ」を待つ間に光らせる所を確かめるため) */
+async function expectSpotlight(page: Page, target: Locator, what: string): Promise<void> {
+  const ring = page.getByTestId('tutorial-spotlight')
+  await expect(ring, `${what}: 光らせる枠が出ていません`).toBeVisible()
+  // 枠は毎フレーム位置を読み直す. 画面の中身が動く間 (次にすることのバーの文が替わって高さが変わるなど) は,
+  // 枠と要素を測る時刻の差でずれて見えるので, 囲むまで測り直す
+  await expect(async () => {
+    const outer = (await ring.boundingBox())!
+    const inner = (await target.boundingBox())!
+    const inside =
+      outer.x <= inner.x + 1 &&
+      outer.y <= inner.y + 1 &&
+      outer.x + outer.width >= inner.x + inner.width - 1 &&
+      outer.y + outer.height >= inner.y + inner.height - 1
+    expect(
+      inside,
+      `${what}: 光らせる枠 ${JSON.stringify(outer)} が ${JSON.stringify(inner)} を囲んでいません`,
+    ).toBe(true)
+  }).toPass({ timeout: 5_000 })
+}
+
 async function runChapter5(page: Page, file: string, made: string): Promise<void> {
   const total = CHAPTER5_GUIDE.length
   const bubble = await startGuide(page, '5 / 7', total)
@@ -248,7 +276,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
     const next = stepDone(bubble)
     if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    if (text.includes('ファイルを選ぶダイアログを開きます')) {
+    if (text.includes('ファイルを選ぶダイアログが開きます。')) {
       // 推論するデータは使う人が選ぶ. 吹き出しに「次へ」は出ない
       const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
       await expect(picker).toBeVisible(STEP_DONE)
@@ -260,7 +288,7 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
       await expect(page.getByText(/^学習のときと同じ読み方で/)).toBeVisible(STEP_DONE)
     }
     // 判定が赤なら, 推論へ進むか, 結論を見るかを使う人に任せて待つ. 使う人として押す
-    const asked = bubble.getByText(/「(承知の上で進む|承知の上で結論を見る)」を押してください。/)
+    const asked = heldAsked(bubble)
     await expect(next.or(asked)).toBeVisible(TRAINED)
     if (await asked.isVisible()) {
       await snap(page, `held-${index}`)
@@ -270,12 +298,34 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
     await expect(next).toBeVisible(TRAINED)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     await expect(bubble).toContainText(CHAPTER5_GUIDE[index]!.lines.at(-1)!)
+    // 「次へ」を待つ間は, 次の手順で最初に指す所を光らせて止まる
     if (index === 0) {
-      // 段をつなぐ画面へ移った. 次の手順で押す「推論するデータ」の「選ぶ」を光らせて止まる
+      // 段をつなぐ画面へ移った. 次の手順で最初に読む 1 段目の推論パッケージの欄
+      await expectSpotlight(
+        page,
+        page.getByRole('combobox', { name: '推論パッケージ', exact: true }).first(),
+        '段をつなぐ画面',
+      )
       await snap(page, 'chain')
     }
-    if (index >= 3 && index < total - 1) {
-      // 結果の画面で読む所 (最終の答え, 結論, 損の 1 行) を光らせて止まる
+    if (index === 1)
+      await expectSpotlight(
+        page,
+        page.getByRole('button', { name: '段をつないで推論する', exact: true }),
+        '推論するデータを選んだ後',
+      )
+    if (index === 2)
+      // 「最終の答え」の枠の頭の, 大きく出る答えの塊
+      await expectSpotlight(
+        page,
+        page
+          .getByRole('region', { name: '最終の答え', exact: true })
+          .getByText('最も新しい答え', { exact: true })
+          .locator('..'),
+        '結果の画面が開いた後',
+      )
+    if (index === 3) {
+      // 結論と理由を読む手順は, 読む所 (最後は理由の欄の頭の損の 1 行) を光らせたまま止まる
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       await snap(page, `result-${index}`)
     }
@@ -306,7 +356,7 @@ async function settle(page: Page, bubble: Locator, next: Locator, file: string):
   const overwriteBox = bubble.getByText(/入れると、案内がもう一度書き出します。/)
   const overwriteDataset = bubble.getByText(/「上書きして書き出す」を押してください。/)
   const overwriteModel = bubble.getByText(/前に保存したモデルの定義があります。/)
-  const held = bubble.getByText(/「(承知の上で進む|承知の上で結論を見る)」を押してください。/)
+  const held = heldAsked(bubble)
   const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
   for (let round = 0; round < 10; round++) {
     await expect(
