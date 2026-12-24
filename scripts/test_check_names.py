@@ -218,6 +218,12 @@ class StaleCopiesTest(unittest.TestCase):
             (self.root / app / "frontend").mkdir(parents=True)
         for app in check_names.QUEST_COPY_APPS:
             self.write(app, {"tasks": {}, **self.tables})
+        # 段階の画面のファイルが持つ名前 (screen_owners の返す値)
+        self.screens: tuple[dict[str, Any], set[Path], list[str]] = (
+            {},
+            set(),
+            [],
+        )
 
     def write(self, app: str, names: Any) -> None:
         path = self.root / app / check_names.QUEST_COPY
@@ -235,6 +241,11 @@ class StaleCopiesTest(unittest.TestCase):
             stack.enter_context(
                 mock.patch.object(
                     check_names, "owner_tables", return_value=({}, set(), [])
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    check_names, "screen_owners", return_value=self.screens
                 )
             )
             stack.enter_context(
@@ -320,6 +331,66 @@ class StaleCopiesTest(unittest.TestCase):
         path.write_text("{", encoding="utf-8")
         code, _ = self.run_main()
         self.assertEqual(code, 2)
+
+    def test_main_returns_1_when_screen_name_is_gone(self) -> None:
+        # 段階の画面で名前を変えて, 案内が写した名前が無くなった
+        gone = "ML-Fathom/frontend/src/a.tsx に「書き出し中…」がありません"
+        self.screens = ({}, set(), [gone])
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn(gone, out)
+        self.assertIn("写した名前が 1 件無くなっています", out)
+
+
+class ScreenOwnersTest(unittest.TestCase):
+    """
+    段階の画面のファイルが持つ名前 (SCREEN_OWNERS) を読む所のテスト. 持ち主
+    のファイルは手で作る
+    """
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.place = Path("ML-Fathom/frontend/src/features/Export.tsx")
+        path = self.root / self.place
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "<Button>{busy ? '書き出し中…' : '書き出す'}</Button>\n",
+            encoding="utf-8",
+        )
+
+    def read(
+        self, names: tuple[str, ...]
+    ) -> tuple[dict[str, list[tuple[str, str]]], set[Path], list[str]]:
+        owners = ((self.place, names),)
+        with mock.patch.object(check_names, "SCREEN_OWNERS", owners):
+            return check_names.screen_owners(self.root)
+
+    def test_name_in_owner_file(self) -> None:
+        owners, files, missing = self.read(("書き出し中…",))
+        place = self.place.as_posix()
+        self.assertEqual(owners, {"書き出し中…": [(place, "ML-Fathom")]})
+        self.assertEqual(files, {(self.root / self.place).resolve()})
+        self.assertEqual(missing, [])
+
+    def test_name_gone_from_owner_file(self) -> None:
+        # 無くなった名前も持ち主に入れ, 写しとして数える
+        owners, _, missing = self.read(("書き出しています…",))
+        self.assertIn("書き出しています…", owners)
+        self.assertEqual(
+            missing,
+            [f"{self.place.as_posix()} に「書き出しています…」がありません"],
+        )
+
+    def test_listed_owner_files_have_names(self) -> None:
+        # ML-Studio の SCREEN_OWNERS の名前が, 今の段階の画面にあること
+        # (submodule を取っていなければ見ない)
+        root = Path(check_names.__file__).resolve().parent.parent
+        places = [place for place, _ in check_names.SCREEN_OWNERS]
+        if not all((root / place).is_file() for place in places):
+            self.skipTest("submodule を取っていません")
+        _, _, missing = check_names.screen_owners(root)
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":
