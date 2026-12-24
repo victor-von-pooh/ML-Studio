@@ -1797,7 +1797,7 @@ describe('5 章の台本', () => {
     expect(CHAPTER5_GUIDE[0]!.firstTarget?.(document)?.id).toBe('go')
     const calls: string[] = []
     await CHAPTER5_GUIDE[0]!.run(recording(calls))
-    // 最後の 'say 4' は, 区切りを終えて残りの文を出しきる所
+    // 最後の 'say 5' は, 区切りを終えて残りの文を出しきる所
     expect(calls).toEqual(['say 1 go', 'jump 3', 'press go', 'say 3', 'jump 5', 'say 5', 'say 5'])
   })
 
@@ -2005,10 +2005,11 @@ describe('5 章の台本', () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = chainPage('~/data/recent.csv')
     reading('学習のときと同じ読み方で読めます (14 行)。', true)
+    // 元の実験の判定が赤の結果の画面は, 「承知の上で結論を見る」を押すまで, 結論を止めた枠だけを出す
+    // (「最終の答え」も出さない)
     document.getElementById('run')!.addEventListener('click', () => {
       window.history.replaceState(null, '', '/infer/results/r1?project=p1&part=x')
-      document.body.innerHTML = `<div id="stage"><section aria-label="最終の答え"><div id="latest">
-        <p>最も新しい答え</p><p>2026-12-13: 傘を持っていく</p></div></section>
+      document.body.innerHTML = `<div id="stage">
         <section aria-label="結論はまだ出していません"><button>承知の上で結論を見る</button></section></div>`
     })
     const calls: string[] = []
@@ -2021,16 +2022,21 @@ describe('5 章の台本', () => {
         return
       }
       expect(target(document)?.textContent).toBe('承知の上で結論を見る')
+      // 開いたことの文は, 使う人が結論を出すまで出さない
+      expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run'])
       expect(done()).toBe(false)
-      document.querySelector('[aria-label="結論はまだ出していません"]')!.outerHTML =
-        '<section aria-label="結論"></section>'
+      document.getElementById('stage')!.innerHTML =
+        `<section aria-label="最終の答え"><div id="latest">
+        <p>最も新しい答え</p><p>2026-12-13: 傘を持っていく</p></div></section>
+        <section aria-label="結論"></section>`
       expect(done()).toBe(true)
     }
     await CHAPTER5_GUIDE[2]!.run(ctx)
-    // 押す前にボタンを指し, 結果の画面が開いたら, 次の手順で最初に読む「最終の答え」の大きく出る答えの
-    // 近くに文を出す
+    // 押す前にボタンを指し, 結論が出たら, 次の手順で最初に読む「最終の答え」の大きく出る答えの近くに文を出す
     expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run', 'say 3 latest', 'say 3'])
     expect(asked).toEqual([INFERRING_TEXTS.join(''), HELD_TEXTS.join('')])
+    // 指した所が消えたときと, 手順を飛ばしたときに, 「次へ」を待つ間に光らせる所も大きく出る答え
+    expect(CHAPTER5_GUIDE[2]!.target?.(document)?.id).toBe('latest')
     const next = CHAPTER5_GUIDE[3]!
     expect(next.firstTarget?.(document)?.id).toBe('latest')
     // 結果の画面の後にもう一度動かしても, 推論し直さず, 起きていない操作の文を出さない
@@ -2111,6 +2117,30 @@ describe('5 章の台本', () => {
     await expect(CHAPTER5_GUIDE[2]!.run(ctx)).rejects.toThrow('推論が終わりませんでした。')
   })
 
+  it('推論の段階へ移る手順と推論する手順は, 始めた画面に合わせて, 「次へ」を待つ間に光らせる所を変える', () => {
+    // 段をつなぐ画面で始めたときは, 段階の並びの「推論」でなく, 次の手順で最初に読む推論パッケージの欄
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = `<nav aria-label="段階"><a id="nav" href="/infer">推論</a></nav>${chainPage('')}`
+    expect(CHAPTER5_GUIDE[0]!.target?.(document)?.id).toBe('s0')
+    reading('学習のときと同じ読み方で読めます (14 行)。', true)
+    expect(CHAPTER5_GUIDE[2]!.target?.(document)?.id).toBe('run')
+    // 結果の画面で始めたときは, 推論の段階へ移る手順は何も光らせない. 推論する手順は「最終の答え」の頭
+    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
+    document.body.innerHTML = `<nav aria-label="段階"><a id="nav" href="/infer">推論</a></nav>
+      <div id="stage"><section id="final" aria-label="最終の答え"><div id="latest"><p>最も新しい答え</p></div></section>
+      <section aria-label="結論"></section></div>`
+    expect(CHAPTER5_GUIDE[0]!.target?.(document)).toBeNull()
+    expect(CHAPTER5_GUIDE[2]!.target?.(document)?.id).toBe('latest')
+    // 大きく出る答えがまだ無ければ, 「最終の答え」の枠
+    document.getElementById('latest')!.remove()
+    expect(CHAPTER5_GUIDE[2]!.target?.(document)?.id).toBe('final')
+    // 実験の画面では, 段階の並びの「推論」(「推論の段階へ」が無いとき)
+    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+    document.body.innerHTML =
+      '<nav aria-label="段階"><a id="nav" href="/infer">推論</a></nav><div id="stage"></div>'
+    expect(CHAPTER5_GUIDE[0]!.target?.(document)?.id).toBe('nav')
+  })
+
   it('結果の画面で, 最終の答え, 結論, 理由の欄の頭の損の 1 行を指す', () => {
     window.history.replaceState(null, '', '/infer/results/r1?project=p1')
     document.body.innerHTML = `<div id="stage"><section aria-label="最終の答え">
@@ -2160,12 +2190,12 @@ describe('5 章の台本', () => {
       'say 9 label',
       'say 14',
       'say 14',
-      // 損の 1 行 (15〜22)
+      // 損の 1 行 (15〜21)
       'jump 15',
       'say 15 loss',
       'say 15 loss',
-      'say 22',
-      'say 22',
+      'say 21',
+      'say 21',
     ])
     // 大きく出る答え, 表, 判定のラベルが無ければ, 枠ごと光らせる
     document.getElementById('latest')!.remove()
