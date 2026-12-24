@@ -2,7 +2,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { openDialog } from './driver'
-import { BUBBLE_WIDTH, RING_GAP, bubblePlace, expandedTop, sameBox, type Box } from './place'
+import {
+  BUBBLE_WIDTH,
+  RING_GAP,
+  bubblePlace,
+  expandedTop,
+  sameBox,
+  type Box,
+  type BubblePlace,
+} from './place'
 import { trace } from './trace'
 import { GUIDE_ATTRIBUTE, guideTiming, type Guide } from './useGuide'
 
@@ -159,7 +167,13 @@ export function Spotlight({ guide }: { guide: Guide }) {
   })
   const planned = byLine && tallest.on === lit ? Math.max(tallest.height, height) : height
   const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, planned, view, frame, step?.centered === true)
+  // 吹き出しをフェードアウトしてから移す間は, フェードアウトを始めた時の置き場所から動かさない (前の要素が
+  // スクロールで動くと, 置き場所が光らせる所の横から上へ替わるなどして, 消える途中の吹き出しが跳ぶため)
+  const placeNow = bubblePlace(box, planned, view, frame, step?.centered === true)
+  const [kept, setKept] = useState<BubblePlace | null>(null)
+  if (hiding && kept === null) setKept(placeNow)
+  if (!hiding && kept !== null) setKept(null)
+  const place = hiding && kept !== null ? kept : placeNow
   // 止まったとき, 失敗したとき, 最後の手順を終えたときは畳まない (理由の文を読み, 吹き出しのボタンを押す
   // 場面のため)
   const mustOpen = phase === 'paused' || phase === 'error' || phase === 'done'

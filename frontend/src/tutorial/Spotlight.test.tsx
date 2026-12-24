@@ -146,6 +146,46 @@ describe('画面の案内の吹き出し', () => {
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
     })
 
+    it('フェードアウトしている間に前の所がスクロールで動いても, 吹き出しは前の置き場所から動かさない', () => {
+      vi.useFakeTimers()
+      let top = 100
+      const first = document.createElement('button')
+      first.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: top, width: 80, height: 30 })
+      document.body.append(first)
+      const second = boxed(500, 40)
+      const reading: GuideStep = {
+        ...step(false),
+        lines: ['最初の文です。', '次の文です。'],
+        lineTargets: [() => first, () => second],
+      }
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      const before = { top: region().style.top, left: region().style.left }
+      // 次の文に替わってフェードアウトを始めた後に, 前の所がスクロールで動く
+      target = second
+      rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+      act(() => {
+        vi.advanceTimersByTime(20)
+      })
+      top = 300
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade / 2)
+      })
+      expect(region()).toHaveStyle({ opacity: '0' })
+      expect({ top: region().style.top, left: region().style.left }).toEqual(before)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade)
+      })
+      // フェードアウトを終えたら, 新しい所の近くへ移す
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
     it('文ごとに光らせる所を決めた手順で同じ所を光らせたまま短い文に替わっても, 吹き出しを長い文の所に残す', () => {
       vi.useFakeTimers()
       // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)
