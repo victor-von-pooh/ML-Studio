@@ -2708,9 +2708,10 @@ function chainLink(doc: Document): HTMLElement | null {
 
 /**
  * 段をつなぐ画面を開く. 推論の段階は, 開いたときに推論パッケージを自動で登録して段をつなぐ画面へ移る. 移らない
- * とき (前に推論した問題など) は, 一覧の「段に分けた問題」の欄から開く
+ * とき (前に推論した問題など) は, 一覧の「段に分けた問題」の欄から開く. lines を渡すと, 一覧から開くときだけ,
+ * 押す前に手順の文の lines.list 番目を出す
  */
-async function openChain(ctx: GuideContext): Promise<void> {
+async function openChain(ctx: GuideContext, lines?: { list: number }): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, CHAIN)) return
   if (!onPath(doc, INFER_STAGE))
@@ -2730,7 +2731,10 @@ async function openChain(ctx: GuideContext): Promise<void> {
     60_000,
     '段をつなぐ画面が開きませんでした。推論の段階の画面の文を読んでください。',
   )
-  if (link !== 'here') await ctx.press(link)
+  if (link !== 'here') {
+    if (lines) await ctx.say(lines.list, link)
+    await ctx.press(link)
+  }
   await waitFor(
     () => onPath(doc, CHAIN),
     signal,
@@ -2740,11 +2744,31 @@ async function openChain(ctx: GuideContext): Promise<void> {
   )
 }
 
+/** 判定が赤の実験で, 推論へ進むかを使う人が決めるのを待つ間の吹き出しの文 (1 つずつ出し, 最後の文で止まる) */
+export const PROCEED_TEXTS = [
+  '実験の判定が赤で、比べる相手を下回りました。',
+  '判定が赤でも推論へ進むかは、あなたが決めます。',
+  `「${PROCEED}」を押すと、案内が続きます。`,
+] as const
+
+/**
+ * 推論の段階へ移る所で, 手順の文を出す位置. press は「推論の段階へ」を押す前, nav は「推論の段階へ」が出ずに
+ * 段階の並びの「推論」を押す前, registered は押した後, list は一覧の「段に分けた問題」から開く前, opened は
+ * 段をつなぐ画面が開いた後. nav と list は, その操作をしたときだけ出す (起きていない操作を語らないため)
+ */
+interface InferLines {
+  press: number
+  nav: number
+  registered: number
+  list: number
+  opened: number
+}
+
 /**
  * 2 段目の実験の画面で「推論の段階へ」を押し, 段をつなぐ画面が開くのを待つ. 判定が赤の実験では, 進むかは
- * 使う人が決めるので, 「承知の上で進む」を光らせて待つ
+ * 使う人が決めるので, 「承知の上で進む」を光らせて待つ. lines を渡すと, 操作に合わせて手順の文を出す
  */
-async function goInfer(ctx: GuideContext): Promise<void> {
+async function goInfer(ctx: GuideContext, lines?: InferLines): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, CHAIN) || onPath(doc, RESULT)) return
   // 判定が赤の実験か (赤の実験は推論パッケージとして自動では登録されない)
@@ -2760,7 +2784,7 @@ async function goInfer(ctx: GuideContext): Promise<void> {
     if (red && findByRole(doc, 'button', PROCEED) !== null)
       await ctx.waitUser(
         (now) => findByRole(now, 'button', PROCEED),
-        '判定が赤で、比べる相手を下回りました。それでも推論へ進むなら「承知の上で進む」を押してください。押すと、案内が続きを進めます。',
+        PROCEED_TEXTS,
         () => findByRole(doc, 'button', PROCEED) === null,
       )
     const started = Date.now()
@@ -2771,7 +2795,22 @@ async function goInfer(ctx: GuideContext): Promise<void> {
       30_000,
       '「推論の段階へ」が画面に出ませんでした。',
     )
+    if (lines) {
+      if (entry === findByRole(doc, 'button', '推論の段階へ')) {
+        await ctx.say(lines.press, entry)
+        ctx.jump(lines.registered)
+      } else {
+        ctx.jump(lines.nav)
+        await ctx.say(lines.nav, entry)
+      }
+    }
     await ctx.press(entry)
+    // 押した後の文は, 段をつなぐ画面を待つ前に出しきる (待つ間に段をつなぐ画面が開いて, 文を飛ばさないため).
+    // 赤の実験は自動で登録されないので, 登録される文を出さない
+    if (lines) {
+      if (red) ctx.jump(lines.list)
+      else await ctx.say(lines.registered)
+    }
     await waitFor(
       () => onPath(doc, INFER_LIST) || onPath(doc, CHAIN),
       signal,
@@ -2779,11 +2818,15 @@ async function goInfer(ctx: GuideContext): Promise<void> {
       30_000,
       '推論の段階が開きませんでした。',
     )
-  }
-  await openChain(ctx)
+  } else if (lines) ctx.jump(lines.list)
+  await openChain(ctx, lines)
   // 赤の実験は自動で登録されないので, 段の欄に選ばれているのは前に登録した推論パッケージか空. 今の実験で
   // 推論するかは使う人が決めるので, 登録の仕方を出して止まる
   if (red) throw new GuideMismatch(RED_NOT_REGISTERED)
+  if (lines) {
+    ctx.jump(lines.opened)
+    await ctx.say(lines.opened)
+  }
 }
 
 /** 判定が赤の実験から推論の段階へ進んだときの文 */
@@ -2832,10 +2875,26 @@ export function readingState(doc: Document): 'readable' | 'unreadable' | null {
   const text = box.textContent ?? ''
   if (text.includes('ファイルを確認しています') || text.includes('読み方の案を作り直しています'))
     return null
-  const said = Array.from(box.querySelectorAll('p')).some((item) =>
-    (item.textContent ?? '').trim().startsWith(READABLE),
+  return readableLine(doc) !== null ? 'readable' : 'unreadable'
+}
+
+/** 推論するデータの読み方の欄の, 学習のときの読み方で読めたことを言う 1 行 (無ければ null) */
+export function readableLine(doc: Document): HTMLElement | null {
+  const box = readingBox(doc)
+  if (box === null) return null
+  return (
+    Array.from(box.querySelectorAll<HTMLElement>('p')).find((item) =>
+      (item.textContent ?? '').trim().startsWith(READABLE),
+    ) ?? null
   )
-  return said ? 'readable' : 'unreadable'
+}
+
+/**
+ * 段をつなぐ画面の, 1 段目の推論パッケージの欄 (無ければ null). 段ごとの推論パッケージが選ばれていることを
+ * 読む所として光らせる
+ */
+export function bundleField(doc: Document): HTMLElement | null {
+  return onPath(doc, CHAIN) ? findByRole(doc, 'combobox', '推論パッケージ') : null
 }
 
 /**
@@ -2859,20 +2918,47 @@ export function missingBundle(doc: Document): boolean {
 const NO_BUNDLE =
   '推論パッケージの無い段があります。比べる相手を明らかに下回った実験は、自動では登録されません。使うかは自分で決め、その段の欄の「実験の一覧を開く」から登録し、段をつなぐ画面へ戻ってから「もう一度試す」を押してください。'
 
-/** ファイルを選ぶのを待つ間の吹き出しの文 */
-const PICK_SOURCE =
-  '2 章でダウンロードした、推論に使う直近の CSV を選んでください。「パス」に場所を書いて「移動」を押すか、一覧から選び、「選ぶ」を押します。選ぶと、ファイルが読めるかを案内が確認して、続きを進めます。'
+/** 推論するデータのファイルを選ぶのを待つ間の吹き出しの文 (1 つずつ出し, 最後の文で止まる) */
+export const PICK_SOURCE_TEXTS = [
+  '推論に使う直近の CSV を選んでください。',
+  '直近の CSV は、2 章でダウンロードしたファイルです。',
+  '「パス」に場所を書いて、「移動」を押します。',
+  'フォルダの一覧から選んでもかまいません。',
+  '「選ぶ」の後、ファイルが読めるかを案内が確認します。',
+] as const
 
-/** 推論するデータを学習のときの読み方で読めなかったときの吹き出しの文 */
-const UNREADABLE =
-  'このファイルは、学習のときと同じ読み方では読めませんでした。画面の文を読み、「選ぶ」で 2 章でダウンロードした直近の CSV を選び直すか、「読み方を決める」の欄で読み方を直してください。「段をつないで推論する」が押せるようになると、案内が続きを進めます。'
+/** 推論するデータを学習のときの読み方で読めなかったときの吹き出しの文 (1 つずつ出し, 最後の文で止まる) */
+export const UNREADABLE_TEXTS = [
+  '選んだファイルは、学習のときと同じ読み方で読めませんでした。',
+  '画面の文を読んでください。',
+  '「選ぶ」で、直近の CSV を選び直してください。',
+  '直近の CSV は、2 章でダウンロードしたファイルです。',
+  '「読み方を決める」の欄で、読み方を直してもかまいません。',
+  `「${RUN_CHAIN}」が押せると、案内が続きます。`,
+] as const
+
+/**
+ * 推論するデータを選ぶ所で, 手順の文を出す位置. bundles から open の前までは段ごとの推論パッケージを読む文,
+ * open は「選ぶ」を押す前, opened はダイアログが開いた後, own は使う人を待つ前, readable は学習のときの読み方で
+ * 読めたとき (読めたときだけ出す), ready は推論できるようになったとき
+ */
+interface SourceLines {
+  bundles: number
+  open: number
+  opened: number
+  own: number
+  readable: number
+  ready: number
+}
 
 /**
  * 段をつなぐ画面で, 推論するデータの「選ぶ」を押してファイルを選ぶダイアログを開き, 使う人がファイルを選ぶのを
  * 待つ (ファイルの場所はアプリが知らないので, 選ぶのは使う人). 選んだら, 学習のときの読み方で読めるかを見る.
- * 読めなければ, 何をすればよいかを出して, 推論できる形になるまで待つ
+ * 読めなければ, 何をすればよいかを出して, 推論できる形になるまで待つ. lines を渡すと, 押す前に段ごとの推論
+ * パッケージの欄を光らせて読む文を出し, 操作に合わせて手順の文を出す. 最後は「段をつないで推論する」を指して
+ * 終える (次の手順で最初に押す所のため)
  */
-async function pickSource(ctx: GuideContext): Promise<void> {
+async function pickSource(ctx: GuideContext, lines?: SourceLines): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, RESULT)) return
   await openChain(ctx)
@@ -2883,8 +2969,19 @@ async function pickSource(ctx: GuideContext): Promise<void> {
     const open = sourceButton(doc)
     if (open === null)
       throw new GuideMismatch('「推論するデータ」の「選ぶ」が画面に出ませんでした。')
+    if (lines) {
+      // 段ごとの推論パッケージの欄を光らせたまま, 選ばれている物の文を出してから「選ぶ」へ移る
+      const bundle = bundleField(doc)
+      for (let line = lines.bundles; line < lines.open; line++)
+        await ctx.say(line, line === lines.bundles ? bundle : undefined)
+      await ctx.say(lines.open, open)
+    }
     await ctx.press(open)
     await waitFor(() => sourcePicker(doc), signal, 'ファイルを選ぶダイアログ')
+  } else if (lines) ctx.jump(lines.opened)
+  if (lines) {
+    await ctx.say(lines.opened)
+    await ctx.say(lines.own)
   }
   // ダイアログを閉じてしまったときは「選ぶ」を光らせ, もう一度開いてもらう. 前に推論したファイルが欄に
   // 入っていれば, 閉じただけでもそのファイルを使う
@@ -2893,7 +2990,7 @@ async function pickSource(ctx: GuideContext): Promise<void> {
       const picker = sourcePicker(now)
       return picker !== null ? findByRole(picker, 'textbox', 'パス') : sourceButton(now)
     },
-    PICK_SOURCE,
+    PICK_SOURCE_TEXTS,
     () => sourcePicker(doc) === null && (sourceField(doc)?.value ?? field.value).trim() !== '',
   )
   const state = await waitFor(
@@ -2903,12 +3000,26 @@ async function pickSource(ctx: GuideContext): Promise<void> {
     60_000,
     '推論するデータを確認できませんでした。画面の文を読んでください。',
   )
-  if (state === 'readable') return
-  await ctx.waitUser(
-    (now) => readingBox(now),
-    UNREADABLE,
-    () => readingState(doc) === 'readable' || runChainButton(doc) !== null,
+  if (state === 'unreadable')
+    await ctx.waitUser(
+      (now) => readingBox(now),
+      UNREADABLE_TEXTS,
+      () => readingState(doc) === 'readable' || runChainButton(doc) !== null,
+    )
+  if (!lines) return
+  // 読めたことの文は, 読めたときだけ出す (使う人が読み方を直して推論できる形にしたときは飛ばす)
+  const readable = readableLine(doc)
+  if (readable !== null) await ctx.say(lines.readable, readable)
+  else ctx.jump(lines.ready)
+  // 推論のボタンは, 読めた後に押せる形になる. 少し待っても押せなければ, 光らせずに文だけを出す (押せない
+  // 理由は次の手順で出す)
+  const asked = Date.now()
+  const run = await waitFor(
+    () => runChainButton(doc) ?? (Date.now() - asked > 5_000 ? 'late' : null),
+    signal,
+    `「${RUN_CHAIN}」`,
   )
+  await ctx.say(lines.ready, run === 'late' ? null : run)
 }
 
 /** 段をつなぐ画面の「推論する」の欄にエラーが出ているか */
@@ -2917,8 +3028,19 @@ function chainError(doc: Document): boolean {
   return region?.querySelector('[role="alert"]') != null
 }
 
-/** 推論している間の吹き出しの文 */
-const INFERRING = '段ごとに順に推論しています。終わると、結果の画面が開きます。'
+/** 推論している間の吹き出しの文 (1 つずつ出し, 最後の文で止まる) */
+export const INFERRING_TEXTS = [
+  '段ごとに順に推論しています。',
+  '推論が終わると、結果の画面が開きます。',
+] as const
+
+/** 元の実験の判定が赤の結果で, 結論を見るかを使う人が決めるのを待つ間の吹き出しの文 */
+export const HELD_TEXTS = [
+  '元の実験の判定が、比べる相手を下回りました。',
+  '判定が赤なので、結論はまだ出ていません。',
+  '判定を読み、結論を見るかはあなたが決めます。',
+  `「${SHOW_HELD}」を押すと、案内が続きます。`,
+] as const
 
 /** 結果の画面の結論 (元の実験の判定が赤なら, 結論の代わりの枠) が出たか */
 function resultShown(doc: Document): boolean {
@@ -2927,10 +3049,17 @@ function resultShown(doc: Document): boolean {
 
 /**
  * 「段をつないで推論する」を押し, 結果の画面が開くのを待つ. 推論の長さはデータで変わるので打ち切らない.
- * 元の実験の判定が赤なら, 結論を見るかは使う人が決めるので, 「承知の上で結論を見る」を光らせて待つ
+ * 元の実験の判定が赤なら, 結論を見るかは使う人が決めるので, 「承知の上で結論を見る」を光らせて待つ.
+ * lines を渡すと, 押す前に手順の文の lines.press 番目と lines.chained 番目を出す. 結果の画面が開いたら (判定が赤なら
+ * 使う人が結論を出した後で), lines.opened 番目を「最終の答え」の近くに出す
  */
-async function runChain(ctx: GuideContext): Promise<void> {
+async function runChain(
+  ctx: GuideContext,
+  lines?: { press: number; chained: number; opened: number },
+): Promise<void> {
   const { doc, signal } = ctx
+  // この手順で推論したか (結果の画面から始めたときは推論しない)
+  let inferred = false
   if (!onPath(doc, RESULT)) {
     await openChain(ctx)
     // 「次へ」を待つ間に光らせたボタンを使う人が押していれば (推論している途中か, 結果の画面が開いた),
@@ -2945,13 +3074,21 @@ async function runChain(ctx: GuideContext): Promise<void> {
       30_000,
       `「${RUN_CHAIN}」が押せません。段ごとの推論パッケージと推論するデータを確認してください。`,
     )
-    if (button !== 'pressed') await ctx.press(button)
+    if (button !== 'pressed') {
+      if (lines) {
+        await ctx.say(lines.press, button)
+        // 推論を待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に推論の後も合う
+        // 文を出しておく
+        await ctx.say(lines.chained, button)
+      }
+      await ctx.press(button)
+    } else if (lines) ctx.jump(lines.opened)
     // 押した直後はまだボタンが「推論しています…」に替わっていないので, 替わったのを見た後で押せる形に
     // 戻ったときだけ, 結果の画面が開かずに終わったとみなす
     let running = false
     await ctx.waitUser(
       (now) => findByRole(now, 'button', new RegExp(`^(${RUN_CHAIN}|${RUNNING_CHAIN})$`)),
-      INFERRING,
+      INFERRING_TEXTS,
       () => {
         if (onPath(doc, RESULT) || chainError(doc)) return true
         if (findByRole(doc, 'button', RUNNING_CHAIN) !== null) running = true
@@ -2962,6 +3099,7 @@ async function runChain(ctx: GuideContext): Promise<void> {
       throw new GuideMismatch(
         '推論が終わりませんでした。段をつなぐ画面のエラーの文を読んでください。',
       )
+    inferred = true
   }
   await waitFor(
     () => resultShown(doc),
@@ -2970,20 +3108,54 @@ async function runChain(ctx: GuideContext): Promise<void> {
     60_000,
     '結果の画面が出ませんでした。',
   )
-  if (findRegion(doc, HELD) === null) return
-  await ctx.waitUser(
-    (now) => {
-      const held = findRegion(now, HELD)
-      return held === null ? null : findByRole(held, 'button', SHOW_HELD)
-    },
-    `元の実験の判定が比べる相手を下回ったので、結論はまだ出ていません。判定を読み、承知の上で結論を見るなら「${SHOW_HELD}」を押してください。押すと、案内が続きを進めます。`,
-    () => findRegion(doc, HELD) === null && findRegion(doc, '結論') !== null,
-  )
+  // 元の実験の判定が赤の結果は, 結論の代わりに「結論はまだ出していません」の枠だけを出す (「最終の答え」も
+  // 出さない). 結論を見るかは使う人が決めるので, 「承知の上で結論を見る」を光らせて待ち, 開いたことの文は
+  // その後で出す
+  if (findRegion(doc, HELD) !== null)
+    await ctx.waitUser(
+      (now) => {
+        const held = findRegion(now, HELD)
+        return held === null ? null : findByRole(held, 'button', SHOW_HELD)
+      },
+      HELD_TEXTS,
+      () => findRegion(doc, HELD) === null && findRegion(doc, '結論') !== null,
+    )
+  // 開いた結果の画面の頭 (次の手順で最初に読む「最終の答え」の大きく出る答え) の近くに出す. 結果の画面から
+  // 始めたときは, 推論していないので出さない
+  if (lines && inferred) {
+    // 「最終の答え」の中身は結果の画面が開いた後に読み込むので, 大きく出る答えが出るのを少し待つ. 出なければ
+    // (予測できた行が無いなど) 枠の近くに出す
+    const asked = Date.now()
+    const latest = await waitFor(
+      () => latestAnswer(doc) ?? (Date.now() - asked > 5_000 ? 'late' : null),
+      signal,
+      '「最終の答え」',
+    )
+    await ctx.say(
+      lines.opened,
+      latest !== 'late' ? latest : (finalAnswer(doc) ?? conclusionCard(doc)),
+    )
+  }
 }
 
 /** 結果の画面の「最終の答え」の枠 (無ければ null) */
 export function finalAnswer(doc: Document): HTMLElement | null {
   return onPath(doc, RESULT) ? findRegion(doc, '最終の答え') : null
+}
+
+/**
+ * 「最終の答え」の枠の頭の, 大きく出る答えの塊 (「最も新しい答え」と答え. 読み込み中か, 予測できた行が無ければ
+ * null). 枠は答え合わせの数と日ごとの表を含んで画面より高くなる. 枠ごと光らせると, 中ほどへのスクロールで
+ * 枠の頭の見出しが隠れるので, 読む文ではこの塊を光らせる
+ */
+export function latestAnswer(doc: Document): HTMLElement | null {
+  const area = finalAnswer(doc)
+  if (area === null) return null
+  for (const line of Array.from(area.querySelectorAll<HTMLElement>('p'))) {
+    if ((line.textContent ?? '').trim() === '最も新しい答え' && isVisible(line))
+      return line.parentElement
+  }
+  return null
 }
 
 /** 結果の画面の「結論」の枠 (無ければ null) */
@@ -3012,71 +3184,199 @@ export function lossLine(doc: Document): HTMLElement | null {
   return null
 }
 
-/** 結果の画面の, 読む所 find が出ているかを見る (読むのは使う人. 案内は結論で何も決めない) */
-function readResult(find: (doc: Document) => Element | null, what: string) {
-  return async (ctx: GuideContext): Promise<void> => {
-    if (find(ctx.doc) === null)
-      throw new GuideMismatch(`${what}が画面に出ていません。結果の画面を開いてから試してください。`)
-  }
+/**
+ * 「最終の答え」の枠の, 日ごとの答えの表 (無ければ null). 表は高さを決めた枠の中でスクロールするので, 表を囲む
+ * 枠を返す (表だけを光らせると, 枠の外まで光るため)
+ */
+export function answerTable(doc: Document): HTMLElement | null {
+  const table = finalAnswer(doc)?.querySelector('table') ?? null
+  if (table === null || !isVisible(table)) return null
+  return table.parentElement ?? table
 }
 
-/** 5 章 (推論と結論) の台本. 2 段目の実験の画面から, 結果の画面で結論と理由を読むまで */
-export const CHAPTER5_GUIDE: readonly GuideStep[] = [
+/**
+ * 「結論」の欄の, 判定の色のラベル (無ければ null). ラベルの文は判定の色で替わり ML-Provide が持つので, 文では
+ * 探さず, ラベルの枠の目印 (`data-verdict`) で探す
+ */
+export function verdictLabel(doc: Document): HTMLElement | null {
+  const label = conclusionCard(doc)?.querySelector<HTMLElement>('[data-verdict]') ?? null
+  return label !== null && isVisible(label) ? label : null
+}
+
+/** 結果の画面の, 読む所 find を返す. 無ければ理由を出して止める (読むのは使う人. 案内は結論で何も決めない) */
+function readArea(doc: Document, find: (doc: Document) => Element | null, what: string): Element {
+  const area = find(doc)
+  if (area === null)
+    throw new GuideMismatch(`${what}が画面に出ていません。結果の画面を開いてから試してください。`)
+  return area
+}
+
+// 5 章 (推論と結論) の台本. 2 段目の実験の画面から, 結果の画面で結論と理由を読む所まで. 3 章と同じく,
+// 欄の手順の見出しごとに, 手順の中の区切り (GuidePart) を並べ, joinParts で 1 つの手順にする
+
+/** 推論の段階へ移る */
+const TO_INFER: readonly GuidePart[] = [
   {
+    // 最初の文は, どの移り方でも合う文にする (手順の最初の文は流し始めたときに出るため)
     lines: [
-      '2 段目の実験の画面で「推論の段階へ」を押します。段ごとの推論パッケージが登録され、段をつなぐ画面が開きます。「推論の段階へ」が出ないときは、上の段階の並びの「推論」から開きます。',
+      '推論の段階へ移り、段をつなぐ画面を開きます。',
+      '2 段目の実験の画面で「推論の段階へ」を押します。',
+      '「推論の段階へ」が無いので、段階の並びの「推論」を押します。',
+      '段ごとの推論パッケージが登録されます。',
+      '「段に分けた問題」の欄から、この問題を開きます。',
+      '段をつなぐ画面が開きます。',
     ],
-    panelStep: 0,
-    target: (doc) => inferEntry(doc, true) ?? findByRole(doc, 'button', PROCEED),
-    run: onlyStartedProblem(goInfer),
+    // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」. 段をつなぐ画面か結果の画面で始めた
+    // (この手順で何もしない) ときは, 段階の並びの「推論」を光らせず, 段をつなぐ画面では次の手順で最初に読む
+    // 推論パッケージの欄を光らせる
+    target: (doc) =>
+      findByRole(doc, 'button', PROCEED) ??
+      (onPath(doc, CHAIN) ? bundleField(doc) : onPath(doc, RESULT) ? null : inferEntry(doc, true)),
+    run: onlyStartedProblem((ctx) =>
+      goInfer(ctx, { press: 1, nav: 2, registered: 3, list: 4, opened: 5 }),
+    ),
   },
+]
+
+/** 推論するデータを選ぶ. 段ごとの推論パッケージが選ばれていることも, この中の文で出す */
+const CHOOSE_SOURCE: readonly GuidePart[] = [
   {
     lines: [
-      '「推論するデータ」の「選ぶ」を押して、ファイルを選ぶダイアログを開きます。ファイルは自分で選びます。段ごとの推論パッケージは、推論の段階が自動で登録した最新のもの (比べる相手を明らかに下回った実験は除く) が選ばれています。',
+      '段ごとの推論パッケージが、もう選ばれています。',
+      '選ばれているのは、推論の段階が自動で登録した最新のものです。',
+      '比べる相手を明らかに下回った実験は、自動で登録されません。',
+      '「推論するデータ」の「選ぶ」を押します。',
+      'ファイルを選ぶダイアログが開きます。',
+      'ファイルはあなたが選びます。',
+      '「学習のときと同じ読み方で読めます」と出ました。',
+      // 「段をつないで推論する」がまだ押せないときも合う文にする
+      `次は「${RUN_CHAIN}」で推論します。`,
     ],
-    panelStep: 1,
     target: sourceButton,
-    run: onlyStartedProblem(pickSource),
+    // 最初に読むのは段ごとの推論パッケージの欄. ファイルを選ぶダイアログが開いていれば, その「パス」
+    firstTarget: (doc) => {
+      const picker = sourcePicker(doc)
+      if (picker !== null) return findByRole(picker, 'textbox', 'パス')
+      return bundleField(doc) ?? sourceButton(doc)
+    },
+    run: onlyStartedProblem((ctx) =>
+      pickSource(ctx, { bundles: 0, open: 3, opened: 4, own: 5, readable: 6, ready: 7 }),
+    ),
+  },
+]
+
+/** 段をつないで推論する */
+const INFER_CHAIN: readonly GuidePart[] = [
+  {
+    // 最初の文は, 「次へ」を待つ間に光らせた「段をつないで推論する」を使う人が先に押していても合う文にする
+    // (手順の最初の文は流し始めたときに出るため. 押す文は案内が押すときだけ出す)
+    lines: [
+      '段をつないで推論し、結果を出します。',
+      `「${RUN_CHAIN}」を押します。`,
+      '前の段の予測を、次の段の入力に渡します。',
+      '推論が終わり、結果の画面が開きました。',
+    ],
+    // 結果の画面では, 次の手順で最初に読む「最終の答え」の頭 (指した所が消えたときと, 手順を飛ばしたときに,
+    // 「次へ」を待つ間に光らせるため)
+    target: (doc) => runChainButton(doc) ?? latestAnswer(doc) ?? finalAnswer(doc),
+    run: onlyStartedProblem((ctx) => runChain(ctx, { press: 1, chained: 2, opened: 3 })),
+  },
+]
+
+/**
+ * 結論と理由を読む. 「最終の答え」, 「結論」, 理由の欄の頭の損の 1 行を, 文に合わせて光らせる所を移しながら
+ * 読む (読むのは使う人. 案内は結論を見て進み方を変えない)
+ */
+const READ_RESULT: readonly GuidePart[] = [
+  {
+    lines: [
+      '結果の「最終の答え」を読みます。',
+      '大きく出るのは、一番先の日の答えです。',
+      '一番先の日は、推論したデータから答えを出せる最後の日です。',
+      '傘の課題では、傘を持っていくかを答えます。',
+      '下の表には、日ごとの答えと確率が並びます。',
+      '答え合わせできた日は、表に実際の値も並びます。',
+    ],
+    // 枠の頭の大きく出る答えを指す (枠ごとでは画面より高く, 枠の頭が隠れるため). 無ければ枠
+    target: (doc) => latestAnswer(doc) ?? finalAnswer(doc),
+    run: onlyStartedProblem(async (ctx) => {
+      const area = readArea(ctx.doc, finalAnswer, '「最終の答え」')
+      await ctx.say(0, latestAnswer(ctx.doc) ?? area)
+      await ctx.say(3)
+      await ctx.say(4, answerTable(ctx.doc) ?? area)
+      await ctx.say(5)
+    }),
   },
   {
     lines: [
-      `「学習のときと同じ読み方で読めます」と出ていれば、そのまま推論できます。「${RUN_CHAIN}」を押します。段ごとに順に推論し、結果の画面が開きます。`,
+      '「結論」の欄を読みます。',
+      '結論も、「最終の答え」と同じ日の答えです。',
+      '結論の下に、どの日までの値から出した答えかが出ます。',
+      '結論の上にあるラベルは、判定の色です。',
+      '緑は、当てにできることを表します。',
+      '黄は、比べる相手との差がはっきりしないことを表します。',
+      '灰は、判定に使う数が無いことを表します。',
+      '灰になるのは、答え合わせできた日が無いときなどです。',
+      '赤は、当てにできないことを表します。',
     ],
-    panelStep: 2,
-    target: runChainButton,
-    run: onlyStartedProblem(runChain),
-  },
-  {
-    lines: [
-      '結果の頭の「最終の答え」を読みます。推論したデータから出せる一番先の日の答え (傘を持っていくか) が大きく出ます。下の表には日ごとの答えと確率が並び、答え合わせできた日は実際の値も並びます。',
-    ],
-    panelStep: 3,
-    target: finalAnswer,
-    run: onlyStartedProblem(readResult(finalAnswer, '「最終の答え」')),
-  },
-  {
-    lines: [
-      '「結論」の欄を読みます。結論は「最終の答え」と同じ一番先の日の答えで、下にどの日までの値から出した答えかが出ます。上のラベルは判定の色です。緑は当てにできること、黄は比べる相手との差がはっきりしないこと、灰は答え合わせできた日が無いなど判定に使う数が無いこと、赤は当てにできないことを表します。',
-    ],
-    panelStep: 3,
     target: conclusionCard,
-    run: onlyStartedProblem(readResult(conclusionCard, '「結論」')),
+    run: onlyStartedProblem(async (ctx) => {
+      const card = readArea(ctx.doc, conclusionCard, '「結論」')
+      await ctx.say(0, card)
+      await ctx.say(2)
+      await ctx.say(3, verdictLabel(ctx.doc) ?? card)
+      await ctx.say(8)
+    }),
   },
   {
     lines: [
-      '理由の欄の頭の損の 1 行を読みます。「この結論どおりにした場合」はモデルの答えどおりに動いたときの損です。その横に、いつも傘を持っていく場合の損と、いつも持っていかない場合の損が並びます。モデルの損が比べる相手の損より小さいかを見ます。受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
+      '理由の欄では、「損」で始まる 1 行を読みます。',
+      '「この結論どおりにした場合」が、モデルの損です。',
+      'モデルの損は、モデルの答えどおりに動いたときの損です。',
+      '同じ行に、いつも傘を持っていく場合の損が並びます。',
+      'いつも傘を持っていかない場合の損も並びます。',
+      'モデルの損が、比べる相手の損より小さいかを見ます。',
+      '受け入れるか、前提を直すか、作り直すかは、あなたが決めます。',
     ],
-    panelStep: 3,
     target: lossLine,
-    run: onlyStartedProblem(readResult(lossLine, '理由の欄')),
+    run: onlyStartedProblem(async (ctx) => {
+      await ctx.say(0, readArea(ctx.doc, lossLine, '理由の欄'))
+      await ctx.say(6)
+    }),
   },
+]
+
+/**
+ * 5 章の手順の中の区切り. 欄の手順の見出し 1 つが, 区切りの 1 つの組に当たる (単体テストで区切りごとに
+ * 確かめるため)
+ */
+export const CHAPTER5_PARTS: readonly (readonly GuidePart[])[] = [
+  TO_INFER,
+  CHOOSE_SOURCE,
+  INFER_CHAIN,
+  READ_RESULT,
+]
+
+/**
+ * 5 章の台本. 欄の手順の見出し 1 つに 1 つの手順を当て (1 回の「次へ」で見出し 1 つが流れる), 最後に止まる
+ * 手順を置く. 見出しと「次へ」の区切りを合わせ, 案内が見出しを行ったり来たりしないようにするため
+ */
+export const CHAPTER5_GUIDE: readonly GuideStep[] = [
+  ...CHAPTER5_PARTS.map((parts, panelStep) => joinParts(parts, panelStep)),
   {
-    lines: [
-      '5 章の案内はここまでです。段をつないで推論し、結論と理由を読みました。傘の課題での読み方は、欄の「この章の説明を読む」を開くと「傘の課題での答え」に書いてあります。どうするかを決めたら、この結果の画面のまま欄の「次の章」で 6 章へ進み、「画面で案内する」を押すと、前提と条件を変える所も案内します。',
-    ],
     panelStep: 3,
+    lines: [
+      '5 章の案内はここまでです。',
+      '段をつないで推論し、結論と理由を読みました。',
+      '傘の課題での読み方の例は、チュートリアルの欄にあります。',
+      '「この章の説明を読む」で、「傘の課題での答え」を読めます。',
+      'どうするかを決めたら、6 章へ進めます。',
+      '結果の画面のまま、欄の「次の章」を押します。',
+      '6 章では、案内が前提と条件を変えて比べます。',
+    ],
     target: () => null,
-    run: async () => {},
+    // 画面を操作しない手順なので, 文を全て順に出す (何も操作しなかった手順は最後の文だけを出すため)
+    run: (ctx) => ctx.say(6),
     handOff: true,
   },
 ]
