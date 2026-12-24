@@ -78,7 +78,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const placed = useRef(false)
   // 手順を終えて「次へ」を待つ形に戻ったら, 「次へ」(最後の手順では「案内を閉じる」) に focus を移す
   // (キーボードでも続けて進めるように). 吹き出しを消して移している間は移さず, 出してから移す (見えない
-  // 「次へ」に focus を置かないため). focusLater は, まだ移していないか
+  // 「次へ」に focus を置かないため). focusLater は, focus をまだ移していないかどうか
   const nextButton = useRef<HTMLButtonElement>(null)
   const focusLater = useRef(false)
   // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
@@ -145,7 +145,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         (from === null || from.isConnected) &&
         (now < moving.current.until ||
           (now - moving.current.moved < SETTLE_CALM && now < moving.current.until + SETTLE_LIMIT))
-      // 移し終えたら, 移し方を終える (移した後に移る先が動いても, 消え直さずに付いて動くため)
+      // 移し終えたら, 移す動きを終える (移した後に移る先が動いても, 消え直さずに付いて動くため)
       if (!held && moving.current !== null && now >= moving.current.until) moving.current = null
       if (held) shown = from
       setHiding((now) => (now === held ? now : held))
