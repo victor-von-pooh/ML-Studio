@@ -21,6 +21,7 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習に使う列の数: ML-Quest 
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のユーザーの数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のアイテムの数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/contract.py: チャンネル数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #476 の雑音の除去の部品の幅 channels)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が ENTRY_KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
@@ -88,6 +89,7 @@ ML-Fathom/frontend/src/features/source/DemandFields.tsx: 日付の列: 需要の
 ML-Pathfinder/frontend/src/features/problems/HandoffCard.tsx: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/features/bundles/BundlePage.tsx: 日付の列: 推論パッケージの説明の日付の列の行の名前で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/lib/compare.ts: まとめる列: 結果の決まりの group_by の行の名前で, 同じ日の行をまとめる手順の引数ではない
+ML-Fathom/frontend/src/lib/targetSteps.ts: チャンネル数: 書き出したデータセットの正解の音声のチャンネル数の行の名前で, 雛形の引数 channels ではない (ML-Fathom は ML-ModelControl を持たない)
 
 # 受け取る形に直す途中の写し (TODO.md の項目で消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). TODO.md の「問題の言葉の短い名前を ML-Quest が持ち, ML-Provide が受け取る」で消す
