@@ -730,7 +730,7 @@ interface PickLines {
 
 /**
  * element を押し, 押している間 (押した後に置く間も含む) に found が一度でも真になったかを返す関数を返す.
- * 押した後の間に使う人がダイアログを閉じても, ダイアログが開かなかったときと見分けるため
+ * 押した後の間に使う人がダイアログを閉じたときを, ダイアログが開かなかったときと見分けるため
  */
 async function pressWatching(
   ctx: GuideContext,
@@ -773,7 +773,7 @@ async function pickData(
     if (open === null) throw new GuideMismatch('「データを入れる」が画面に出ませんでした。')
     if (lines) await ctx.say(lines.open, open)
     // 押した後の間に, 使う人がファイルを選び終えるか, ファイルを選ぶダイアログを閉じることがある. そのときも
-    // 止めずに進む. 選び終えたかは picked で見る (読み方を決めるダイアログが開いたか, 手元のデータの問いに
+    // 止まらずに進む. 選び終えたかは picked で見る (読み方を決めるダイアログが開いたか, 手元のデータの問いに
     // 答えが入ったか)
     const opened = await pressWatching(ctx, open, () => namedDialog(doc, PICKER) !== null)
     await waitFor(() => opened() || picked(), signal, 'ファイルを選ぶダイアログ')
@@ -3130,7 +3130,7 @@ async function pickSource(ctx: GuideContext, lines?: SourceLines): Promise<void>
       await ctx.say(lines.open, open)
     }
     // 押した後の間に, 使う人がファイルを選び終えるか, ファイルを選ぶダイアログを閉じることがある. そのときも
-    // 止めずに進む. 欄に前のファイルが入っているときは, 欄が替わったときだけ選び終えたとみなす (押しても
+    // 止まらずに進む. 欄に前のファイルが入っているときは, 欄が替わったときだけ選び終えたとみなす (押しても
     // ダイアログが開かなかったときに, 前のファイルで進まないため)
     const before = (sourceField(doc) ?? field).value
     const opened = await pressWatching(ctx, open, () => sourcePicker(doc) !== null)

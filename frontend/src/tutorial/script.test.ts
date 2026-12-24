@@ -662,7 +662,7 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('「データを入れる」を押した後の間に使う人がファイルを選び終えていれば, 止めずに進み, 開くと伝える文を飛ばす', async () => {
+  it('「データを入れる」を押した後の間に使う人がファイルを選び終えていれば, 止まらずに進み, 開くと伝える文を飛ばす', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     const pickStep = CHAPTER3_PARTS.flat().find((step) =>
       guideText(step).includes('ファイルを選ぶダイアログが開きます'),
@@ -706,7 +706,7 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('「データを入れる」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止めずに開くボタンを光らせて待つ', async () => {
+  it('「データを入れる」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止まらずに「データを入れる」を光らせて待つ', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     document.body.innerHTML = `<nav aria-label="問いの節"><button>5 解き方</button></nav>
       <h2>5. 解き方</h2>
@@ -2444,7 +2444,7 @@ describe('5 章の台本', () => {
     expect((next.firstTarget ?? next.target)(document)?.id).toBe('run')
   })
 
-  it('「選ぶ」を押した後の間に使う人がファイルを選び終えていれば, 止めずに進み, 開くと伝える文を飛ばす', async () => {
+  it('「選ぶ」を押した後の間に使う人がファイルを選び終えていれば, 止まらずに進み, 開くと伝える文を飛ばす', async () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = chainPage()
     document.querySelector('button')!.addEventListener('click', () => {
@@ -2477,7 +2477,7 @@ describe('5 章の台本', () => {
     ])
   })
 
-  it('「選ぶ」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止めずに「選ぶ」を光らせて待つ', async () => {
+  it('「選ぶ」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止まらずに「選ぶ」を光らせて待つ', async () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = chainPage()
     document
