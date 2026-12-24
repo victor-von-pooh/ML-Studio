@@ -2017,26 +2017,22 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 }
 
 /**
- * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. lines を渡すと, 保存先の確認が少し
- * 待っても済まないときだけ lines.wait 番目の文を出し, 押した後に何を作っているかの文 (lines.made) を出す
+ * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. madeLine を渡すと, 押した後に
+ * 何を作っているかの文を出す. そのときは, ダイアログの準備 (保存先の確認と雛形の読み込み) が前の文を出し
+ * 終えても済んでいなければ, 待つ文 (SETTLE_TEXT) も出す
  */
-async function makeInputs(
-  ctx: GuideContext,
-  lines?: { wait: number; made: number },
-): Promise<void> {
+async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
   const { doc, signal } = ctx
   // 「入れました」が出ていても押し直す (押し直しても入力と出力を作り直すだけ). 段を替えても
   // ML-CreateArchitecture は編集中の定義と前の段の結果の文を残すので, 文だけを見ると 1 段目の入力と出力の
   // まま 2 段目を保存してしまうため
   if (onPath(doc, /^\/train(\/|$)/)) return
-  await waitSettled(ctx, lines?.wait)
+  await waitSettled(ctx, madeLine !== undefined)
   const button = await waitFor(
     () => dialogButton(doc, '入力と出力を作る'),
     signal,
     '「入力と出力を作る」',
   )
-  // 保存先の確認を待つ文を出さなかったときは, その文を飛ばす
-  if (lines) ctx.jump(lines.made)
   // 定義を読み込んでいる間に押すと, ML-CreateArchitecture は何も入れずに押し直すよう返す. そのときは
   // 少し置いて押し直す (読み込みの終わりの合図は, 問題に記録した定義が無いときには出ないので待てない)
   let current = button
@@ -2048,7 +2044,7 @@ async function makeInputs(
       () => dialogBusy(doc, '読んでいます…'),
     )
     await ctx.press(current)
-    if (lines) ctx.cue(lines.made)
+    if (madeLine !== undefined) ctx.cue(madeLine)
     const pressed = Date.now()
     const result = await waitFor(
       () => (made() ? 'made' : Date.now() - pressed > 1_500 && pressAgain(doc) ? 'again' : null),
@@ -2088,33 +2084,49 @@ const SETTLE_HOLD = 300
 /** 保存先の確認と雛形の読み込みを待つ上限 */
 const SETTLE_LIMIT = 20_000
 
-/** 保存先の確認と雛形の読み込みを, 待つ文を出さずに待つ長さ (普通の速さで済めば, 待つ文を出さないため) */
-const SETTLE_QUIET = 1_000
+/**
+ * 学習のプロジェクトのダイアログの準備 (保存先の確認と雛形の読み込み) を待つ間の吹き出しの文. 待ち終えた後も,
+ * 「入力と出力を作る」を押して次の文を出すまで出しておくので, 押すことも書く
+ */
+export const SETTLE_TEXT = 'ダイアログの準備が済んだら、「入力と出力を作る」を押します。'
 
 /**
  * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えるまで待つ.
  * ML-CreateArchitecture は保存先を確認した後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
- * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す). waitLine を渡すと,
- * SETTLE_QUIET 待っても済まないときに, その文を保存の枠の近くに出す (吹き出しに何も出さずに待つと, 止まった
- * ように見えるため)
+ * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す). asking を true にすると,
+ * 前の文を出し終えても済んでいなければ, SETTLE_TEXT を保存の枠の近くに出して待つ (ctx.waitUser. 吹き出しの
+ * 文を替えずに待つと, 止まったように見えるため). 前の文を出し終えるまでに済んでいれば出さない
  */
-async function waitSettled(ctx: GuideContext, waitLine?: number): Promise<void> {
+async function waitSettled(ctx: GuideContext, asking = false): Promise<void> {
   const { doc, signal } = ctx
-  const began = Date.now()
-  const end = began + SETTLE_LIMIT
+  const end = Date.now() + SETTLE_LIMIT
+  // 済んだ形が SETTLE_HOLD 続いたか (since は済んだ形を最初に見た時刻. 済んでいない形を見たら戻す)
   let since: number | null = null
-  let said = false
+  const settled = () => {
+    if (!dialogSettled(doc)) {
+      since = null
+      return false
+    }
+    since ??= Date.now()
+    return Date.now() - since >= SETTLE_HOLD
+  }
+  if (asking) {
+    // waitUser が今の文を出し終えるのを待つ間も, 済んだ形が続いているかを見ておく (出し終えたときに済んで
+    // いれば, 待つ文を出さないため)
+    const timer = setInterval(settled, 100)
+    try {
+      await ctx.waitUser(
+        (current) => modelRegion(current, '学習のプロジェクトに保存'),
+        SETTLE_TEXT,
+        () => Date.now() >= end || settled(),
+      )
+    } finally {
+      clearInterval(timer)
+    }
+  }
+  // 待つ文を出さないときと, 待ち終えた後に, 済んだ形が続くかを細かく見る (waitUser が済んだかを見る間は空く)
   while (Date.now() < end) {
-    if (!dialogSettled(doc)) since = null
-    else {
-      since ??= Date.now()
-      if (Date.now() - since >= SETTLE_HOLD) return
-    }
-    if (waitLine !== undefined && !said && since === null && Date.now() - began >= SETTLE_QUIET) {
-      said = true
-      await ctx.say(waitLine, modelRegion(doc, '学習のプロジェクトに保存'))
-      continue
-    }
+    if (settled()) return
     await sleep(100, signal)
   }
 }
@@ -2600,13 +2612,12 @@ const MODEL_PART: GuidePart = {
 const INPUTS_PART: GuidePart = {
   lines: [
     '「入力と出力を作る」を押します。',
-    '「入力と出力を作る」を押す前に、保存先の確認を待ちます。',
     'データセットの列から、モデルの入力と出力を作ります。',
   ],
   target: (doc) => dialogButton(doc, '入力と出力を作る'),
   // ダイアログが閉じていれば, 続けるときは前の区切りでダイアログを開き直す
   resumable: modelDialogOpen,
-  run: onlyStartedProblem((ctx) => makeInputs(ctx, { wait: 1, made: 2 })),
+  run: onlyStartedProblem((ctx) => makeInputs(ctx, 1)),
 }
 
 /** モデルの定義を学習のプロジェクトに保存する区切り */

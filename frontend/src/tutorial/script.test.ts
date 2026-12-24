@@ -40,6 +40,7 @@ import {
   PICK_TEXTS,
   TRAINING_TEXTS,
   REDO_TRAINING_TEXTS,
+  SETTLE_TEXT,
   partButton,
   reshapeButton,
   secondPartDerive,
@@ -1740,46 +1741,70 @@ describe('4 章の台本', () => {
     expect(early).toBe(false)
   })
 
-  it('保存先の確認が少し待っても済まなければ, 待つ文を保存の枠の近くに出してから「入力と出力を作る」を押す', async () => {
+  it('ダイアログの準備が前の文を出し終えても済まなければ, 待つ文を保存の枠の近くに出し, 済んでいれば出さない', async () => {
     vi.useFakeTimers()
     try {
       window.history.replaceState(null, '', '/model?project=p1&part=x')
-      document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
-        <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
-        <div role="status"></div></section>
-        <section aria-label="学習のプロジェクトに保存"><button id="check" disabled>確認しています…</button>
-        <div id="place"></div></section></dialog>`
-      document.getElementById('make')!.addEventListener('click', () => {
-        document.querySelector(
-          '[aria-label="データセットから入力と出力を作る"] [role="status"]',
-        )!.textContent = 'データセットから入れました: 入力 x [4, 3]'
-      })
+      const open = () => {
+        document.body.innerHTML = `<dialog open aria-label="データセットと学習のプロジェクト">
+          <section aria-label="データセットから入力と出力を作る"><button id="make">入力と出力を作る</button>
+          <div role="status"></div></section>
+          <section aria-label="学習のプロジェクトに保存"><button id="check" disabled>確認しています…</button>
+          <div id="place"></div></section></dialog>`
+        document.getElementById('make')!.addEventListener('click', () => {
+          document.querySelector(
+            '[aria-label="データセットから入力と出力を作る"] [role="status"]',
+          )!.textContent = 'データセットから入れました: 入力 x [4, 3]'
+        })
+      }
       const settle = (ms: number) =>
         setTimeout(() => {
           document.getElementById('check')!.textContent = '保存先を確認する'
           document.getElementById('place')!.innerHTML = '<button>この場所に保存</button>'
         }, ms)
       const part = step('「入力と出力を作る」を押します。')
-      // 済むのに 3 秒かかる: 待つ文を出す
+      expect(part.lines).not.toContain(SETTLE_TEXT)
+      // useGuide の waitUser と同じく, 前の文を出し終えるまで (ここでは 5 秒) 待ってから済んだかを見て,
+      // 済んでいなければ待つ文を出し, 済むまで待つ
+      const asked: string[] = []
+      const pressedAt: number[] = []
+      const ctx = () => {
+        const made = started()
+        made.waitUser = async (target, text, done) => {
+          if (done()) return
+          await new Promise((resolve) => setTimeout(resolve, 5_000))
+          if (done()) return
+          asked.push(`${String(text)} | ${target(document)?.textContent?.trim() ?? ''}`)
+          while (!done()) await new Promise((resolve) => setTimeout(resolve, 200))
+        }
+        const press = made.press
+        made.press = async (element) => {
+          pressedAt.push(Date.now())
+          await press(element)
+        }
+        return made
+      }
+      // 確認に 8 秒かかる: 前の文を出し終えた時点で済んでいないので, 待つ文を保存の枠の近くに出す
+      open()
+      settle(8_000)
+      let began = Date.now()
+      const slow = shownLines(part, ctx())
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await slow).toEqual([0, 1])
+      expect(asked).toEqual([`${SETTLE_TEXT} | 確認しています…`])
+      // 済んでから押す
+      expect(pressedAt[0]! - began).toBeGreaterThanOrEqual(8_000)
+      // 確認が 3 秒で済む: 前の文を出し終える前に済むので, 待つ文を出さない
+      open()
+      asked.length = 0
+      pressedAt.length = 0
       settle(3_000)
-      const near: string[] = []
-      const shown = shownLines(part, started(), near)
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(await shown).toEqual([0, 1, 2])
-      expect(part.lines[1]).toBe('「入力と出力を作る」を押す前に、保存先の確認を待ちます。')
-      expect(near).toEqual([expect.stringContaining('確認しています…')])
-      // すぐ済む: 待つ文を出さずに, 押した後の文へ飛ぶ
-      document.getElementById('check')!.textContent = '確認しています…'
-      document.getElementById('place')!.innerHTML = ''
-      document.querySelector(
-        '[aria-label="データセットから入力と出力を作る"] [role="status"]',
-      )!.textContent = ''
-      settle(200)
-      const quick: string[] = []
-      const fast = shownLines(part, started(), quick)
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(await fast).toEqual([0, 2])
-      expect(quick).toEqual([])
+      began = Date.now()
+      const quick = shownLines(part, ctx())
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(await quick).toEqual([0, 1])
+      expect(asked).toEqual([])
+      expect(pressedAt[0]! - began).toBeLessThan(5_500)
     } finally {
       vi.useRealTimers()
     }
