@@ -1,4 +1,5 @@
 import {
+  REDO_EXPERIMENT_NAME,
   SECOND_PART_NAME,
   TRIAL_MISS_COST,
   TRIAL_MISS_COST_ELSE,
@@ -38,6 +39,7 @@ import {
   OVERWRITE_TEXTS,
   PICK_TEXTS,
   TRAINING_TEXTS,
+  REDO_TRAINING_TEXTS,
   partButton,
   reshapeButton,
   secondPartDerive,
@@ -2273,14 +2275,22 @@ describe('6 章の台本', () => {
   /**
    * 区切り item を流し, 吹き出しに出る文の番号を順に返す (4 章の台本のテストと同じ). 区切りの最初の文は始めから
    * 出ている. jump は次に出す文を先へ送り, say と cue はその文まで 1 つずつ出す. 最後は joinParts と同じく,
-   * 区切りの最後の文まで出す. near を渡すと, say で文の近くに置いた要素を, id, 枠の名前, 文の順で足す
+   * 区切りの最後の文まで出す. near を渡すと, say で文の近くに置いた要素を, id, 枠の名前, 文の順で足す. waited を
+   * 渡すと, 使う人を待つ所 (waitUser) を呼んだときに吹き出しに出ている文を足す (待ちを終えると吹き出しはこの文に
+   * 戻る)
    */
   const shownLines = async (
     item: GuidePart,
     ctx: GuideContext,
     near: string[] = [],
+    waited: string[] = [],
   ): Promise<number[]> => {
     const shown = [0]
+    const wait = ctx.waitUser
+    ctx.waitUser = async (target, texts, done) => {
+      waited.push(item.lines[shown.at(-1)!]!)
+      await wait(target, texts, done)
+    }
     let floor = 0
     const reach = (line: number) => {
       while (shown.at(-1)! < line) shown.push(Math.max(shown.at(-1)! + 1, floor))
@@ -2350,8 +2360,8 @@ describe('6 章の台本', () => {
     expect(retrain).toHaveLength(11)
   })
 
-  it('6 章の文は, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
-    for (const line of CHAPTER6_GUIDE.flatMap((step) => step.lines)) {
+  it('6 章の文は, 学習を待つ間の文も, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+    for (const line of [...CHAPTER6_GUIDE.flatMap((step) => step.lines), ...REDO_TRAINING_TEXTS]) {
       // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
       const ascii = (line.match(/[ -~]/g) ?? []).length
       expect(Array.from(line).length - ascii / 3, line).toBeLessThanOrEqual(30)
@@ -2383,16 +2393,24 @@ describe('6 章の台本', () => {
     document.body.innerHTML =
       '<nav aria-label="問いの節"><button>5 段</button></nav><h2>4. 解き方</h2>'
     expect(first(2)).toBe('5 段')
-    // もう一度推論する: 「推論の段階へ」. 判定が赤なら, 使う人が決める「承知の上で進む」
-    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
-    document.body.innerHTML = '<div id="stage"><button>推論の段階へ</button></div>'
-    expect(first(3)).toBe('推論の段階へ')
-    document.body.innerHTML =
-      '<div id="stage"><button>直し方を見る</button><button>承知の上で進む</button></div>'
-    expect(first(3)).toBe('承知の上で進む')
+    // もう一度推論する手順の前は, 学習までやり直す手順が判定のカードを読んで終わるので, 待つ間は判定のカードが
+    // 光ったまま (次の手順の最初の所は使わない. 下のテストで見る)
     // 2 つの結果を比べる: 結果の画面のたたんだ「調整する」
     resultPage(false)
     expect(first(4)).toBe('調整する 既定のまま')
+  })
+
+  it('もう一度推論する手順を始めたときは, 最初に「推論の段階へ」を光らせ, 判定が赤なら「承知の上で進む」を光らせる', () => {
+    const first = () => {
+      const element = CHAPTER6_GUIDE[3]!.firstTarget?.(document)
+      return element?.textContent?.trim()
+    }
+    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+    document.body.innerHTML = '<div id="stage"><button>推論の段階へ</button></div>'
+    expect(first()).toBe('推論の段階へ')
+    document.body.innerHTML =
+      '<div id="stage"><button>直し方を見る</button><button>承知の上で進む</button></div>'
+    expect(first()).toBe('承知の上で進む')
   })
 
   it('今の画面が手順のどこに当たるかを, URL と作り直しの進みで見分ける', () => {
@@ -2485,6 +2503,78 @@ describe('6 章の台本', () => {
     }
   })
 
+  it('この区切りで試した値が欄に残っていれば, 入れ直さず, 入れる文も出さずに決め直した結論を待つ', async () => {
+    // 試す値を入れた後に止めて続けた: 欄は試した値のままで, 「元に戻す」が押せる
+    resultPage(true, trial(TRIAL_MISS_COST))
+    ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
+    const values: string[] = []
+    const ctx = started()
+    ctx.type = async (_element, text) => void values.push(text)
+    // 決め直しは少し後に届く
+    setTimeout(() => {
+      document
+        .querySelector('[aria-label="結論"]')!
+        .insertAdjacentHTML('beforeend', '<p data-tried>前提を変えて試した結論。</p>')
+    }, 50)
+    const near: string[] = []
+    expect(await shownLines(part(0, 1), ctx, near)).toEqual([0, 3, 4])
+    expect(values).toEqual([])
+    expect(near).toEqual(['見逃し 1 日の損 (数)'])
+    expect(conclusionCard(document)?.querySelector('[data-tried]')).not.toBeNull()
+  })
+
+  it('2 段目を書き出し直す区切りは, 名前を入れる前に名前の文を出し, 書き出した後に続けたときは何もしない', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `<dialog open aria-label="学習のプロジェクトを書き出す">
+      <label for="name">実験の名前</label><input id="name" />
+      <button>書き出して次の段階へ</button></dialog>`
+    document.querySelector('button')!.addEventListener('click', () => {
+      document.querySelector('dialog')!.removeAttribute('open')
+      window.history.replaceState(null, '', '/data/sources?project=p1')
+    })
+    const pressed: string[] = []
+    const near: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'redo'
+    expect(await shownLines(part(2, 1), ctx, near)).toEqual([0, 1, 2, 3, 4])
+    expect((document.getElementById('name') as HTMLInputElement).value).toBe(REDO_EXPERIMENT_NAME)
+    expect(pressed).toEqual(['書き出して次の段階へ'])
+    expect(near).toEqual(['name', '書き出して次の段階へ'])
+    // 書き出してデータの分析の段階へ移った後は, 名前を入れず, 文も出さない. 最初の文は済んでいても合う
+    const calls: string[] = []
+    const again = started()
+    again.memo.redo = 'redo'
+    again.say = async (line) => void calls.push(`say ${line}`)
+    again.type = async () => void calls.push('type')
+    await part(2, 1).run(again)
+    expect(calls).toEqual([])
+    expect(part(2, 1).lines[0]).toBe('作り直した 2 段目に、実験の名前を付けます。')
+  })
+
+  it('6 章で学習を待つ間は, 「次へ」を待たずに実験の画面を開くことを出す (4 章の文は変えない)', async () => {
+    const startPart = CHAPTER6_PARTS[2]!.find((item) =>
+      item.lines.includes('「学習を開始」を押します。'),
+    )!
+    window.history.replaceState(null, '', '/train/projects/x/launch?project=p1')
+    document.body.innerHTML = '<div id="stage"><main><button>学習を開始</button></main></div>'
+    document.querySelector('button')!.addEventListener('click', () => {
+      window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
+      document.querySelector('main')!.innerHTML =
+        '<section aria-label="ジョブ"><span role="img" aria-label="状態: 完了"></span></section>'
+    })
+    const asked: string[] = []
+    const ctx = started()
+    ctx.memo.redo = 'redo'
+    ctx.waitUser = async (_target, text, done) => {
+      asked.push(joined(text))
+      expect(done()).toBe(true)
+    }
+    await startPart.run(ctx)
+    expect(asked).toEqual([REDO_TRAINING_TEXTS.join('')])
+    expect(REDO_TRAINING_TEXTS.at(-1)).not.toContain('次へ')
+    expect(REDO_TRAINING_TEXTS.slice(0, -1)).toEqual(TRAINING_TEXTS.slice(0, -1))
+  })
+
   it('作り直しを始めた後の画面では, 損の比の手順を飛ばす', async () => {
     window.history.replaceState(null, '', '/data/sources/s1?project=p1')
     const fetched = problemWithDerive('5')
@@ -2493,12 +2583,12 @@ describe('6 章の台本', () => {
     await CHAPTER6_GUIDE[0]!.run(ctx)
     expect(pressed).toEqual([])
     expect(ctx.memo.redo).toBe('redo')
-    // 問題から読むのは, 作り直しを始めたかを覚えていない最初の 1 回だけ
+    // 問題から読むのは, 作り直しを始めたかを記録していない最初の 1 回だけ
     expect(fetched).toHaveBeenCalledTimes(1)
     expect(fetched.mock.calls[0]).toEqual(['/api/problem/problems/p1', expect.objectContaining({})])
   })
 
-  it('覚えが無いまま実験の画面で始め, 2 段目の比べる値が変わっていなければ, 問題の設定へ戻る所から始める', async () => {
+  it('作り直しの進みを記録していないまま実験の画面で始め, 2 段目の比べる値が変わっていなければ, 問題の設定へ戻る所から始める', async () => {
     window.history.replaceState(null, '', '/train/projects/x/runs/r2?project=p1')
     document.body.innerHTML = `<nav aria-label="段階"><a href="/problem/problems/p1">問題の設定</a></nav>`
     problemWithDerive('1')
@@ -2729,20 +2819,23 @@ describe('6 章の台本', () => {
     const readable = '<h3>読み方を決める</h3><p>学習のときと同じ読み方で読めます (14 行)。</p>'
     const unreadable = '<h3>読み方を決める</h3><p>列 rain がありません。</p>'
     for (const [source, reading, want, pressing] of [
-      ['~/data/recent.csv', readable, [0, 1, 2, 6], []],
-      ['', '', [0, 3, 5, 6], ['選ぶ']],
-      ['~/data/old.csv', unreadable, [0, 1, 4, 5, 6], ['選ぶ']],
+      ['~/data/recent.csv', readable, [0, 1, 2, 7], []],
+      ['', '', [0, 3, 5, 6, 7], ['選ぶ']],
+      ['~/data/old.csv', unreadable, [0, 1, 4, 5, 6, 7], ['選ぶ']],
     ] as const) {
       chainPage(source, reading)
       const pressed: string[] = []
+      const waited: string[] = []
       const ctx = started(pressed)
       ctx.memo.redo = 'redo'
-      expect(await shownLines(part(3, 1), ctx), source || '空').toEqual(want)
+      expect(await shownLines(part(3, 1), ctx, [], waited), source || '空').toEqual(want)
       expect(pressed).toEqual(pressing)
+      // 使う人が選ぶのを待つ間の後に戻る文は, 「選ぶ」を押す文ではなく, 押した後も合う文
+      expect(waited).toEqual(pressing.length === 0 ? [] : ['ファイルはあなたが選びます。'])
     }
   })
 
-  it('段をつないで推論したら, 結果の画面の「調整する」の近くに文を出し, 推論したことを覚える', async () => {
+  it('段をつないで推論したら, 結果の画面の「調整する」の近くに文を出し, 推論したことを記録する', async () => {
     window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
     document.body.innerHTML = '<div id="stage"><button id="run">段をつないで推論する</button></div>'
     document.getElementById('run')!.addEventListener('click', () => {
@@ -2752,11 +2845,14 @@ describe('6 章の台本', () => {
     })
     const pressed: string[] = []
     const near: string[] = []
+    const waited: string[] = []
     const ctx = started(pressed)
     ctx.memo.redo = 'redo'
-    expect(await shownLines(part(3, 2), ctx, near)).toEqual([0, 1, 2])
+    expect(await shownLines(part(3, 2), ctx, near, waited)).toEqual([0, 1, 2, 3])
     expect(pressed).toEqual(['段をつないで推論する'])
-    expect(near).toEqual(['run', '調整する 既定のまま'])
+    expect(near).toEqual(['run', 'run', '調整する 既定のまま'])
+    // 推論を待つ所の後に戻る文は, 押す文ではなく, 推論した後も合う文
+    expect(waited).toEqual(['前の段の予測を、次の段の入力に渡します。'])
     expect(ctx.memo.redo).toBe('inferred')
   })
 

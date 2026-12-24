@@ -435,12 +435,44 @@ async function runChapter6(page: Page, file: string, made: string): Promise<void
     await expect(next).toBeVisible(TRAINED)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
     await expect(bubble).toContainText(step.lines.at(-1)!)
-    // 判定のカードと比べの表を読む手順は, 読む所を光らせたまま止まる
-    if (
-      step.lines.includes('作り直した 2 段目の、判定のカードを読みます。') ||
-      step.lines.includes('「比べる相手との損の差」の行を読みます。')
-    )
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
+    // 「次へ」を待つ間は, 次の手順で最初に押す所を光らせて止まる. 判定のカードと比べの表を読む手順は, 読む所を
+    // 光らせたまま止まる
+    if (index === 0)
+      await expectSpotlight(
+        page,
+        page.getByRole('navigation', { name: '段階' }).getByRole('link', { name: /問題の設定/ }),
+        '損の比を元に戻した後',
+      )
+    if (index === 1)
+      await expectSpotlight(
+        page,
+        page
+          .getByRole('region', { name: '段', exact: true })
+          .getByRole('listitem')
+          .filter({ hasText: '2 段目' })
+          .getByRole('button', { name: '書き出す', exact: true }),
+        '2 段目を読み直した後',
+      )
+    if (index === 2)
+      await expectSpotlight(
+        page,
+        page.locator('#stage section[aria-labelledby]:has(> h2)').first(),
+        '作り直した 2 段目の判定を読んだ後',
+      )
+    if (index === 3)
+      await expectSpotlight(
+        page,
+        page.getByRole('button', { name: /^調整する/ }),
+        'もう一度推論した後',
+      )
+    if (index === 4)
+      await expectSpotlight(
+        page,
+        page.getByRole('row').filter({
+          has: page.getByRole('rowheader', { name: /^比べる相手との損の差/ }),
+        }),
+        '2 つの結果を比べた後',
+      )
     await snap(page, `ch6-${index}`)
   }
 

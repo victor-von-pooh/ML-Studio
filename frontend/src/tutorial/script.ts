@@ -2319,6 +2319,15 @@ export const TRAINING_TEXTS = [
 ] as const
 
 /**
+ * 6 章で学習を待つ間の吹き出しの文. 6 章は学習の後に「次へ」を待たずに実験の画面を開くので, 最後の文だけ替える
+ */
+export const REDO_TRAINING_TEXTS = [
+  '学習が終わるのを待っています。',
+  '学習の環境を初めて作るときは、数分かかります。',
+  '学習が終わると、案内が実験の画面を開きます。',
+] as const
+
+/**
  * 「学習を開始」を押す所で, 手順の文を出す位置 (ボタンが押せるようになるまで待つ, 学習の設定を既定のままにする).
  * 待たずに押せるときは, 待つ文を飛ばす
  */
@@ -2331,9 +2340,13 @@ interface StartLines {
 /**
  * 「学習を開始」を押し, 学習が終わるのを待つ. 待つ時間は打ち切らない. 失敗したら理由を見るのは使う人なので,
  * 失敗したことを出して止める. lines を渡すと, 押せるようになるまで待つ文と, 押す前に学習の設定を既定のままに
- * する文を出す
+ * する文を出す. texts は学習を待つ間の吹き出しの文
  */
-async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
+async function train(
+  ctx: GuideContext,
+  lines?: StartLines,
+  texts: readonly string[] = TRAINING_TEXTS,
+): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, RUN)) return
   // 案内が「学習を開始」を押したか
@@ -2385,7 +2398,7 @@ async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
   // 使う人が押していたか, ジョブの画面から続けるときは, 押す所までの文を飛ばす (学習を待った後に, 起きていない
   // 操作を語らないため)
   if (lines && !pressed) ctx.jump(lines.done)
-  await ctx.waitUser(jobCard, TRAINING_TEXTS, () =>
+  await ctx.waitUser(jobCard, texts, () =>
     SETTLED.test(jobStatus(doc)?.getAttribute('aria-label') ?? ''),
   )
   if (jobStatus(doc)?.getAttribute('aria-label') !== '状態: 完了')
@@ -2543,17 +2556,21 @@ const TRAIN_STAGE_PART: GuidePart = {
   ),
 }
 
-/** 「学習を開始」を押し, 学習が終わるのを待つ区切り */
-const START_PART: GuidePart = {
-  lines: [
-    '「学習を開始」を押します。',
-    '「学習を開始」が押せるようになるまで待ちます。',
-    'エポック数などは、既定のままにします。',
-    '学習が終わりました。',
-  ],
-  target: (doc) => findByRole(doc, 'button', '学習を開始'),
-  run: onlyStartedProblem((ctx) => train(ctx, { wait: 1, defaults: 2, done: 3 })),
+/** 「学習を開始」を押し, 学習が終わるのを待つ区切り. texts は学習を待つ間の吹き出しの文 */
+function startPart(texts: readonly string[] = TRAINING_TEXTS): GuidePart {
+  return {
+    lines: [
+      '「学習を開始」を押します。',
+      '「学習を開始」が押せるようになるまで待ちます。',
+      'エポック数などは、既定のままにします。',
+      '学習が終わりました。',
+    ],
+    target: (doc) => findByRole(doc, 'button', '学習を開始'),
+    run: onlyStartedProblem((ctx) => train(ctx, { wait: 1, defaults: 2, done: 3 }, texts)),
+  }
 }
+
+const START_PART = startPart()
 
 /**
  * 「実験を開く」を押し, 実験の画面を開く区切り. 最初の文は, 使う人が先に「実験を開く」を押していて案内が
@@ -3553,6 +3570,23 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
   await openTrial(ctx)
   const field = await waitFor(() => missField(doc), signal, '見逃しの損の欄')
   const before = conclusionCard(doc)?.textContent ?? ''
+  const tried = field.value.trim() === TRIAL_MISS_COST && trialButton(doc, '元に戻す') !== null
+  if (tried) {
+    // この区切りで TRIAL_MISS_COST を入れた後に止めて続けたときは, 試した値が欄に残っている (「元に戻す」が
+    // 押せる). 入れ直さず, 入れる文も飛ばして, 試した前提で決め直されるのを待つ
+    if (lines) {
+      ctx.jump(lines.after)
+      await ctx.say(lines.after, field)
+    }
+    await waitFor(
+      () => trialCheck(doc) !== null || conclusionCard(doc)?.querySelector('[data-tried]') != null,
+      signal,
+      '試した前提の結論',
+      20_000,
+      '試した前提で結論を決め直せませんでした。画面の文を読んでください。',
+    )
+    return
+  }
   // 前に試した値を問題に反映していると, 欄は既に TRIAL_MISS_COST で, 入れても結論が決め直されないため
   const again = field.value.trim() === TRIAL_MISS_COST
   if (lines) {
@@ -3780,19 +3814,20 @@ export function experimentName(doc: Document): HTMLInputElement | null {
 }
 
 /**
- * 「実験の名前」に REDO_EXPERIMENT_NAME を入れ, 「書き出して次の段階へ」で書き出す. lines は exportAndGo に
- * 渡す文の位置
+ * 「実験の名前」に REDO_EXPERIMENT_NAME を入れ, 「書き出して次の段階へ」で書き出す. lines を渡すと, 入れる前に
+ * lines.name 番目の文を欄の近くに出す. press と after は exportAndGo に渡す文の位置
  */
 async function exportRedo(
   ctx: GuideContext,
-  lines?: { press: number; after: number },
+  lines?: { name: number; press: number; after: number },
 ): Promise<void> {
   const { doc, signal } = ctx
   // 書き出してデータの分析の段階へ移った後なら済み
   if (namedDialog(doc, EXPORT) === null && onPath(doc, /^\/data(\/|$)/)) return
   const field = await waitFor(() => experimentName(doc), signal, '「実験の名前」の欄')
+  if (lines) await ctx.say(lines.name, field)
   await ctx.type(field, REDO_EXPERIMENT_NAME)
-  await exportAndGo(ctx, lines)
+  await exportAndGo(ctx, lines && { press: lines.press, after: lines.after })
 }
 
 /**
@@ -3842,9 +3877,10 @@ async function openRedoData(
 }
 
 /**
- * 推論するデータを確かめる所で, 手順の文を出す位置. kept は前に推論したファイルが選ばれているとき, readable は
+ * 推論するデータを確認する所で, 手順の文を出す位置. kept は前に推論したファイルが選ばれているとき, readable は
  * そのファイルを学習のときの読み方で読めたとき, empty はファイルが選ばれていないとき, unreadable は読めない
- * とき, open は「選ぶ」を押す前, ready は推論するデータが決まった後
+ * とき, open と own は「選ぶ」を押す前 (own は使う人が選ぶのを待った後も合う文), ready は推論するデータが
+ * 決まった後
  */
 interface KeepSourceLines {
   kept: number
@@ -3852,6 +3888,7 @@ interface KeepSourceLines {
   empty: number
   unreadable: number
   open: number
+  own: number
   ready: number
 }
 
@@ -3899,6 +3936,9 @@ async function keepSource(ctx: GuideContext, lines?: KeepSourceLines): Promise<v
           if (element !== sourceButton(doc)) return
           ctx.jump(lines.open)
           await ctx.say(lines.open, element)
+          // 使う人が選ぶのを待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に
+          // 待った後も合う文を出しておく (5 章と同じ)
+          await ctx.say(lines.own, element)
         })
       : ctx,
   )
@@ -3906,13 +3946,14 @@ async function keepSource(ctx: GuideContext, lines?: KeepSourceLines): Promise<v
 }
 
 /**
- * 作り直した問題で, 5 章と同じ runChain で段をつないで推論し, 推論したことを覚える. lines を渡すと,
- * 「段をつないで推論する」を案内が押すときだけ lines.press 番目の文を出し, 結果の画面が開いたら lines.opened
- * 番目の文を, 次の手順で最初に押す「調整する」の近くに出す (「次へ」を待つ間にそこを光らせるため)
+ * 作り直した問題で, 5 章と同じ runChain で段をつないで推論し, 推論したことを記録する. lines を渡すと,
+ * 「段をつないで推論する」を案内が押すときだけ lines.press 番目と lines.chained 番目の文を出し, 結果の画面が
+ * 開いたら lines.opened 番目の文を, 次の手順で最初に押す「調整する」の近くに出す (「次へ」を待つ間にそこを
+ * 光らせるため)
  */
 async function runRedo(
   ctx: GuideContext,
-  lines?: { press: number; opened: number },
+  lines?: { press: number; chained: number; opened: number },
 ): Promise<void> {
   const { doc } = ctx
   const inferred = !onPath(doc, RESULT)
@@ -3923,6 +3964,9 @@ async function runRedo(
           if (element !== runChainButton(doc)) return
           pressed = true
           await ctx.say(lines.press, element)
+          // 推論を待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に推論の後も合う
+          // 文を出しておく (5 章と同じ)
+          await ctx.say(lines.chained, element)
         })
       : ctx,
   )
@@ -4003,7 +4047,13 @@ async function goChain(ctx: GuideContext, line?: number): Promise<void> {
   const link = await waitFor(() => chainCrumb(doc), signal, 'パンくずの問題の名前')
   if (line !== undefined) await ctx.say(line, link)
   await ctx.press(link)
-  await waitFor(() => chainDrawn(doc), signal, '段をつなぐ画面', 30_000)
+  await waitFor(
+    () => chainDrawn(doc),
+    signal,
+    '段をつなぐ画面',
+    30_000,
+    '段をつなぐ画面が開きませんでした。',
+  )
 }
 
 /** 段をつなぐ画面の「この問題の結果」の枠 (無ければ null) */
@@ -4045,7 +4095,13 @@ async function compareResults(ctx: GuideContext, lines?: CompareLines): Promise<
   const { doc, signal } = ctx
   if (onPath(doc, COMPARE)) return
   if (!onPath(doc, CHAIN)) throw new GuideMismatch('段をつなぐ画面が開いていません。')
-  await waitFor(() => chainDrawn(doc), signal, '段をつなぐ画面', 30_000)
+  await waitFor(
+    () => chainDrawn(doc),
+    signal,
+    '段をつなぐ画面',
+    30_000,
+    '段をつなぐ画面が開きませんでした。',
+  )
   if (chainResults(doc) === null) {
     const fold = findByRole(doc, 'button', /^詳しく見る/)
     if (fold === null) throw new GuideMismatch('「詳しく見る」の欄が画面に出ませんでした。')
@@ -4138,8 +4194,8 @@ const TRY_COST: readonly GuidePart[] = [
     lines: [
       '「前提を変えて試す」で、見逃しの損を動かします。',
       `見逃しの損を ${TRIAL_MISS_COST} にします。`,
-      `問題の値が既に ${TRIAL_MISS_COST} なので、${TRIAL_MISS_COST_ELSE} にします。`,
-      '数の欄に入れると、結論がその場で決め直されます。',
+      `問題の値が既に ${TRIAL_MISS_COST} なので、${TRIAL_MISS_COST_ELSE} を入れます。`,
+      '数の欄に値を入れると、結論が決め直されます。',
       '結果と問題は変わりません。',
     ],
     target: (doc) => missField(doc) ?? trialCard(doc),
@@ -4148,7 +4204,7 @@ const TRY_COST: readonly GuidePart[] = [
   {
     lines: [
       '「結論」の欄を読みます。',
-      '前提を変えて試した結論だと、添えて出ます。',
+      '試した結論には、試しただけだという文が添えて出ます。',
       '結論の答えが替わったかを見ます。',
     ],
     target: conclusionCard,
@@ -4158,7 +4214,7 @@ const TRY_COST: readonly GuidePart[] = [
     lines: [
       '「試した前提で答え合わせを数え直す」の表を読みます。',
       '傘を持っていくと答えた日の数を見ます。',
-      '動かす前と試した前提で、どう変わったかを見ます。',
+      '日の数が試す前とどう変わったかを見ます。',
       '見逃しの損を下げると、境目の確率が上がります。',
       'そのため、持っていく日は同じか少なくなります。',
     ],
@@ -4171,7 +4227,7 @@ const TRY_COST: readonly GuidePart[] = [
   {
     lines: [
       '試した値を採るかは、あなたが決めます。',
-      '採るなら「この値を問題に反映する」を押します。',
+      '採るなら、「この値を問題に反映する」を押してください。',
       '問題の設定の損得が、試した値に書き換わります。',
       '次の推論から、試した値が使われます。',
       '案内は「この値を問題に反映する」を押しません。',
@@ -4198,7 +4254,7 @@ const CHANGE_RULE: readonly GuidePart[] = [
     lines: [
       `次は、傘の決め方を ${SHAPE_DERIVE.value} mm から ${REDO_DERIVE_VALUE} mm にします。`,
       '問題の設定の段階へ戻ります。',
-      '上部のバーの、段階の並びの「問題の設定」を押します。',
+      '上のバーの段階の並びで、「問題の設定」を押します。',
     ],
     target: stageLink,
     run: chapter6(1, (ctx) => goProblem(ctx, 2)),
@@ -4218,7 +4274,7 @@ const CHANGE_RULE: readonly GuidePart[] = [
     lines: [
       '「調整する」の欄で、2 段目のデータの読み方を変えます。',
       '「調整する」の欄を開きます。',
-      `「${SECOND_PART_NAME}」の段の「読み方を変える」を押します。`,
+      `データの読み方の「${SECOND_PART_NAME}」の段で、「読み方を変える」を押します。`,
       '「読み方を決める」のダイアログが開きました。',
     ],
     target: (doc) => reshapeButton(doc) ?? findByRole(doc, 'button', /^調整する/),
@@ -4249,7 +4305,7 @@ const RETRAIN: readonly GuidePart[] = [
     lines: [
       '2 段目を書き出して、学習までやり直します。',
       '5 の節を開きます。',
-      '節の頭の「段」の欄を見ます。',
+      '「段」の欄は、節の頭にあります。',
       `2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
     ],
     target: (doc) => exportButton(doc, '2 段目'),
@@ -4257,14 +4313,17 @@ const RETRAIN: readonly GuidePart[] = [
     run: chapter6(1, (ctx) => openExport(ctx, '2 段目', { open: 1, region: 2, press: 3 })),
   },
   {
+    // 最初の文は, 止めて続けたときに使う人が先に書き出していて案内が何もしないときも合う文にする (手順の
+    // 最初の文は流し始めたときに出るため)
     lines: [
+      '作り直した 2 段目に、実験の名前を付けます。',
       `「実験の名前」に「${REDO_EXPERIMENT_NAME}」と入れます。`,
       '「書き出して次の段階へ」を押します。',
       '前に書き出した場所に、書き出し直します。',
       'データの分析の段階へ移りました。',
     ],
     target: experimentName,
-    run: chapter6(1, (ctx) => exportRedo(ctx, { press: 1, after: 2 })),
+    run: chapter6(1, (ctx) => exportRedo(ctx, { name: 1, press: 2, after: 3 })),
   },
   {
     lines: [
@@ -4282,7 +4341,7 @@ const RETRAIN: readonly GuidePart[] = [
     INPUTS_PART,
     SAVE_PART,
     TRAIN_STAGE_PART,
-    START_PART,
+    startPart(REDO_TRAINING_TEXTS),
     RUN_PART,
     verdictPart([
       '作り直した 2 段目の、判定のカードを読みます。',
@@ -4300,7 +4359,7 @@ const INFER_AGAIN: readonly GuidePart[] = [
       '「推論の段階へ」を押します。',
       '「推論の段階へ」が無いので、段階の並びの「推論」を押します。',
       '作り直した実験の推論パッケージが登録されます。',
-      '一覧の「段に分けた問題」から、この問題を開きます。',
+      '一覧の「段に分けた問題」から、作り直した問題を開きます。',
       '段をつなぐ画面が開きました。',
     ],
     // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」. 段をつなぐ画面か結果の画面で始めた
@@ -4321,21 +4380,31 @@ const INFER_AGAIN: readonly GuidePart[] = [
       'ファイルが選ばれていません。',
       '選ばれたファイルは、学習のときと同じ読み方で読めません。',
       '「推論するデータ」の「選ぶ」を押します。',
+      'ファイルはあなたが選びます。',
       '「推論するデータ」が決まりました。',
     ],
     target: (doc) => sourceField(doc) ?? sourceButton(doc),
     run: chapter6(5, (ctx) =>
-      keepSource(ctx, { kept: 1, readable: 2, empty: 3, unreadable: 4, open: 5, ready: 6 }),
+      keepSource(ctx, {
+        kept: 1,
+        readable: 2,
+        empty: 3,
+        unreadable: 4,
+        open: 5,
+        own: 6,
+        ready: 7,
+      }),
     ),
   },
   {
     lines: [
       '段をつないで推論し、結果を出します。',
       `「${RUN_CHAIN}」を押します。`,
+      '前の段の予測を、次の段の入力に渡します。',
       '推論が終わり、結果の画面が開きました。',
     ],
     target: runChainButton,
-    run: chapter6(5, (ctx) => runRedo(ctx, { press: 1, opened: 2 })),
+    run: chapter6(5, (ctx) => runRedo(ctx, { press: 1, chained: 2, opened: 3 })),
   },
 ]
 
@@ -4365,7 +4434,7 @@ const COMPARE_TWO: readonly GuidePart[] = [
       '2 つの結果を、比べの画面で並べます。',
       '「詳しく見る」の欄を開きます。',
       '「この問題の結果」で、新しい 2 つにチェックを入れます。',
-      '作り直した結果と、5 章の結果です。',
+      '新しい 2 つは、作り直した結果と 5 章の結果です。',
       '「選んだ結果を比べる」を押します。',
       '結果どうしの比べの画面が開きました。',
     ],
@@ -4376,7 +4445,7 @@ const COMPARE_TWO: readonly GuidePart[] = [
     lines: [
       '「何が違うか」を読みます。',
       '2 つの結果で、変えた所が出ます。',
-      'この章のとおりに進めたなら、傘の決め方です。',
+      '変えた所は、この章のとおりなら傘の決め方です。',
     ],
     target: changesCard,
     run: chapter6(9, readCompare(changesCard, '「何が違うか」')),
@@ -4386,8 +4455,8 @@ const COMPARE_TWO: readonly GuidePart[] = [
       '「比べる相手との損の差」の行を読みます。',
       '傘の決め方を変えると、何を当てるかが変わります。',
       'そのため、損は別の物差しになります。',
-      '損の数を、そのまま並べて比べません。',
-      '結果ごとの比べる相手に、どれだけ勝ったかで比べます。',
+      '損の数は、そのまま並べて比べられません。',
+      '結果ごとに、比べる相手にどれだけ勝ったかで比べます。',
       `${SHAPE_DERIVE.value} mm と ${REDO_DERIVE_VALUE} mm のどちらを採るかは、あなたが決めます。`,
     ],
     target: (doc) => gapRow(doc) ?? changesCard(doc),
@@ -4423,8 +4492,8 @@ export const CHAPTER6_GUIDE: readonly GuideStep[] = [
       '損の比を動かして、元に戻しました。',
       '傘の決め方を変えて、2 段目を作り直しました。',
       '作り直した結果を、前の結果と並べました。',
-      'どちらを採るかを決めたら、7 章へ進みます。',
-      '欄の「次の章」を押します。',
+      'どちらを採るかを決めてください。',
+      '7 章へは、欄の「次の章」を押して進んでください。',
     ],
     target: () => null,
     // 画面を操作しない手順なので, 文を全て順に出す (何も操作しなかった手順は最後の文だけを出すため)
