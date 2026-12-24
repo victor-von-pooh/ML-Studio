@@ -148,14 +148,17 @@ export function Spotlight({ guide }: { guide: Guide }) {
       const redrawn = drawnIn.current !== null && drawnIn.current !== want
       drawnIn.current = want
       const stage = `${index}:${phase}`
-      if (shown === null && from !== null) {
+      // 吹き出しを消して移している間は立てない (前の要素から既に移し始めている)
+      if (shown === null && from !== null && moving.current === null) {
         const last = from.getBoundingClientRect()
         if (!from.isConnected || last.width + last.height === 0) stranded.current = stage
       }
       // 手順か phase が替わったら, 前の置き場所に残すのをやめる. 光らせる所がまだ無ければ, 前の置き場所で
       // フェードアウトしてから光らせる所の無い置き場所へ移す (前に光らせた所は既に外してあり, 光らせる所が
-      // 替わったとは見えないので, ここで移す動きを立てる)
-      if (stranded.current !== null && stranded.current !== stage) {
+      // 替わったとは見えないので, ここで移す動きを立てる). ダイアログが開くか閉じて描く先が替わったときもやめる
+      // (描き直すので吹き出しはどのみち移る. 前の要素の枠だけで置くと, ダイアログの外に置いていた所とも違う所に
+      // 出るため)
+      if (stranded.current !== null && (stranded.current !== stage || redrawn)) {
         stranded.current = null
         if (movable && fade > 0 && shown === null && moving.current === null) {
           moving.current = { to: null, until: Date.now() + fade, at: null, moved: Date.now() }

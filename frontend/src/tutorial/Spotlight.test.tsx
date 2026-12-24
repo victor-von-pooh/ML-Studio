@@ -745,6 +745,33 @@ describe('画面の案内の吹き出し', () => {
       expect(region()).toHaveStyle({ opacity: '1' })
     })
 
+    it('ダイアログの中で押した所がダイアログと一緒に消えたら, 前の置き場所に残さず, 消してから画面の下の中ほどに出す', () => {
+      vi.useFakeTimers()
+      const dialog = document.createElement('dialog')
+      const inner = document.createElement('button')
+      inner.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 100, width: 80, height: 30 })
+      dialog.append(inner)
+      dialog.setAttribute('open', '')
+      document.body.append(dialog)
+      let target: Element | null = inner
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      expect(dialog.contains(region())).toBe(true)
+      // 押すとダイアログが閉じ, 押した所も一緒に消えた. 次に光らせる所はまだ無い
+      inner.remove()
+      inner.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+      dialog.remove()
+      target = null
+      for (let spent = 0; spent < GUIDE_TIMING.fade + 150; spent += 50)
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+      expect(document.body.contains(region())).toBe(true)
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+    })
+
     it('動きを減らす設定では, フェードせずにすぐ移す', () => {
       vi.useFakeTimers()
       const original = window.matchMedia
