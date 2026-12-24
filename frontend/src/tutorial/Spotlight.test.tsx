@@ -146,6 +146,56 @@ describe('画面の案内の吹き出し', () => {
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
     })
 
+    it('文ごとに光らせる所を決めた手順で同じ所を光らせたまま短い文に替わっても, 吹き出しを長い文の所に残す', () => {
+      vi.useFakeTimers()
+      // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('aria-label') !== '画面の案内') return 0
+          return this.textContent?.includes('長い') ? 160 : 120
+        },
+      })
+      try {
+        // 縦に長い所 (右にも下にも入らず, 上には短い文の吹き出しだけが入る. 長い文の吹き出しは左に置く)
+        const tall = document.createElement('li')
+        tall.getBoundingClientRect = () =>
+          DOMRect.fromRect({ x: 600, y: 150, width: 300, height: 560 })
+        document.body.append(tall)
+        const reading: GuideStep = {
+          ...step(false),
+          lines: ['短い文です。', '長い文で、吹き出しが 2 行になります。', '次の短い文です。'],
+          lineTargets: [() => tall, () => tall, () => tall],
+        }
+        const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => tall })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+        // 短い文は光らせる所の上に置く
+        expect(region().style.left).toBe('600px')
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+        })
+        // 長い文は上に入らないので左に置く
+        expect(region()).toHaveTextContent('長い文で')
+        const left = region().style.left
+        expect(Number.parseFloat(left)).toBeLessThan(600)
+        rerender(<Spotlight guide={{ ...guide, line: 2 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+        })
+        // 次の短い文でも, 上へ戻さずに左に残す
+        expect(region()).toHaveTextContent('次の短い文です。')
+        expect(region().style.left).toBe(left)
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+      }
+    })
+
     it('上に置いた吹き出しは, フェードの後に出した文の高さで置き直し, 光らせる所に重ならない', () => {
       vi.useFakeTimers()
       // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)

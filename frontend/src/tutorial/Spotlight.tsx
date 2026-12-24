@@ -25,6 +25,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 描く先 (開いているダイアログか body)
   const [parent, setParent] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Box | null>(null)
+  // 枠と吹き出しを置いている要素 (光らせる所が無ければ null)
+  const [lit, setLit] = useState<Element | null>(null)
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
   const [frame, setFrame] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
@@ -106,6 +108,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ringOn.current = shown
       }
       setGlide(Date.now() < glideUntil.current)
+      setLit((now) => (now === shown ? now : shown))
       setBox((now) => {
         if (sameBox(now, next)) return now
         trace('ring', { box: next })
@@ -147,8 +150,16 @@ export function Spotlight({ guide }: { guide: Guide }) {
     setExpandedFor(index)
     setExpanded(false)
   }
+  // 文ごとに光らせる所を決めた手順で, 同じ所を光らせたまま文が替わるときは, その所で測った一番高い吹き出しの
+  // 高さで置き場所を決める (短い文と長い文が替わるたびに, 吹き出しが光らせる所の上と横を行き来して跳ばないため).
+  // on は高さを測ったときに置いていた要素
+  const [tallest, setTallest] = useState<{ on: Element | null; height: number }>({
+    on: null,
+    height: 0,
+  })
+  const planned = byLine && tallest.on === lit ? Math.max(tallest.height, height) : height
   const view = { width: window.innerWidth, height: window.innerHeight }
-  const place = bubblePlace(box, height, view, frame, step?.centered === true)
+  const place = bubblePlace(box, planned, view, frame, step?.centered === true)
   // 止まったとき, 失敗したとき, 最後の手順を終えたときは畳まない (理由の文を読み, 吹き出しのボタンを押す
   // 場面のため)
   const mustOpen = phase === 'paused' || phase === 'error' || phase === 'done'
@@ -186,8 +197,16 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 畳んだ形の高さは測らない (開いた高さで, 枠の外に入るかを決めるため)
   useLayoutEffect(() => {
     const measured = bubble.current?.offsetHeight
-    if (measured && !folded) setHeight(measured)
-  }, [phase, index, message, asking, host, folded, line, shown])
+    if (!measured || folded) return
+    setHeight(measured)
+    setTallest((now) =>
+      now.on !== lit
+        ? { on: lit, height: measured }
+        : measured > now.height
+          ? { on: lit, height: measured }
+          : now,
+    )
+  }, [phase, index, message, asking, host, folded, line, shown, lit])
   // 文が見え始めた時刻と消え始めた時刻を, e2e で本当の速さの動きを測るときの記録に残す. 見え始めた時刻は
   // 案内にも伝える (文を出しておく時間を, 見え始めてから測るため)
   const { onShown } = guide
