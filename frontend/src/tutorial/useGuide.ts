@@ -40,6 +40,11 @@ export interface GuideState {
   attempt: number
   /** 手順の途中で使う人を待っている間の, 吹き出しの文 (待っていなければ null) */
   asking: string | null
+  /**
+   * 使う人を待ち終えた後も, 手順の次の文を出すまで吹き出しに出しておく, 最後に出した待つ文 (無ければ null).
+   * 待ち終えたときに待つ前の文へ戻すと, 済んだ操作を語る文をもう一度出すため
+   */
+  waited: string | null
   /** 吹き出しに出している, 手順の文 (lines) の位置 (0 から) */
   line: number
 }
@@ -65,6 +70,7 @@ export const GUIDE_OFF: GuideState = {
   message: null,
   attempt: 0,
   asking: null,
+  waited: null,
   line: 0,
 }
 
@@ -85,6 +91,7 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
         phase: 'running',
         attempt: state.attempt + 1,
         line: 0,
+        waited: null,
       }
     case 'resume':
       if (!state.active || (state.phase !== 'paused' && state.phase !== 'error')) return state
@@ -95,29 +102,35 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
         message: null,
         attempt: state.attempt + 1,
         line: Math.max(0, action.line ?? 0),
+        waited: null,
       }
     case 'finished':
       if (!state.active || state.phase !== 'running') return state
+      // 「次へ」を待つ間は, 手順の最後の文を出す
       return {
         ...state,
         phase: state.index + 1 >= action.total ? 'done' : 'ready',
         asking: null,
+        waited: null,
       }
     case 'touched':
       return state.active && state.phase === 'running' && state.asking === null
-        ? { ...state, phase: 'paused' }
+        ? { ...state, phase: 'paused', waited: null }
         : state
     case 'failed':
       return state.active && state.phase === 'running'
-        ? { ...state, phase: 'error', message: action.message, asking: null }
+        ? { ...state, phase: 'error', message: action.message, asking: null, waited: null }
         : state
     case 'ask':
-      return state.active && state.phase === 'running' ? { ...state, asking: action.text } : state
+      return state.active && state.phase === 'running'
+        ? { ...state, asking: action.text, waited: null }
+        : state
     case 'asked':
-      return state.asking === null ? state : { ...state, asking: null }
+      // 待ち終えても待つ前の文へ戻さず, 次の文を出すまで最後の待つ文を出しておく
+      return state.asking === null ? state : { ...state, asking: null, waited: state.asking }
     case 'line':
       return state.active && state.phase === 'running' && action.line > state.line
-        ? { ...state, line: action.line }
+        ? { ...state, line: action.line, waited: null }
         : state
   }
 }
@@ -355,6 +368,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const firstLine = Math.min(startLine.current, lines.length - 1)
     let shown = firstLine
     let shownAt = Date.now()
+    // 使う人を待ち終えた後に出しておく待つ文と, その文を出した時刻 (次の文を出すまで. 無ければ null)
+    let held: { text: string; at: number } | null = null
     // 文を出し終える時刻. 吹き出しが文を見せ始めてから (フェードインを終えてから), 文を出しておく時間だけ
     // 出す. 吹き出しがまだ見せていなければ, フェードアウトとフェードインの間を足した時刻で見積もる
     const untilShown = (text: string, at: number) => {
@@ -363,7 +378,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         seen.text === text && seen.at >= at ? seen.at + timing.fade : at + timing.fade * 2
       return start + lineTime(text, timing)
     }
-    const shownUntil = () => untilShown(lines[shown] ?? '', shownAt)
+    // 今出している文を出し終える時刻 (待ち終えた後は, 出しておく待つ文の物)
+    const shownUntil = () =>
+      held !== null ? untilShown(held.text, held.at) : untilShown(lines[shown] ?? '', shownAt)
     // アプリが画面を操作している数 (point, type, press の中). 使う人が触って止めるのは, この間だけ
     let operating = 0
     // 手順の中で一度でも画面を操作したか (済んだ所を飛ばした手順では, 起きていない操作を語る文を流さない)
@@ -377,7 +394,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         operating -= 1
       }
     }
-    // ctx.say で押す所と一緒に出した文 (その文を出した時刻に, 押す所が画面の中にあるかを記録するため)
+    // ctx.say で押す所と一緒に出すよう頼まれた文と, その押す所. 押す所は, その文を出すときに光らせる
+    // (前の文を出している間に光らせる所を移すと, 吹き出しの文と光らせる所が食い違うため)
     let nearFor: { line: number; element: Element } | null = null
     // 押した時刻か, 画面が替わった (URL が替わった, ダイアログが開いたか閉じた) 時刻. その後は, 次の文と
     // カーソルの動きまで間を置く (押した所と替わった画面を目で追えるように)
@@ -444,6 +462,17 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     // 次に出す文の番号の下限 (jump で飛ばした文は出さない)
     let floor = firstLine
     let pumping: Promise<void> | null = null
+    // 押す所 near を光らせる (吹き出しもその近くへ移る)
+    const aim = (near: Element) => {
+      pointed.current = near
+      acted.current = false
+      trace('point', { near: true })
+    }
+    // 光らせた押す所が画面の外にあればスクロールし, スクロールし終えたときに画面の中にあるかを記録する
+    const show = async (near: Element, line: number) => {
+      await reveal(near)
+      trace('near', { line, inView: inView(near) })
+    }
     const pump = (): Promise<void> => {
       if (pumping !== null) return pumping
       if (shown >= goal) return Promise.resolve()
@@ -455,14 +484,23 @@ export function useGuide(steps: readonly GuideStep[] | null) {
             if (skipping) break
             shown = Math.max(shown + 1, floor)
             shownAt = Date.now()
-            const near = nearFor?.line === shown ? nearFor.element : null
+            held = null
+            // 押す所と一緒に頼まれた文を出すときは, 文と一緒に押す所を光らせる. 画面の外にあれば, 文を替えて
+            // からスクロールする (光らせる所が替わるときは, 吹き出しは光らせる所が止まってから出る.
+            // Spotlight.tsx)
+            const near = nearFor !== null && shown >= nearFor.line ? nearFor.element : null
+            if (near !== null) {
+              nearFor = null
+              aim(near)
+            }
             trace('line', {
               index: state.index,
               line: shown,
               text: lines[shown],
-              nearInView: near === null ? null : inView(near),
+              near: near !== null,
             })
             dispatch({ type: 'line', line: shown })
+            if (near !== null) await show(near, shown)
           }
         } finally {
           // 終えた後に頼まれた文は, 次の pump で出す
@@ -481,15 +519,13 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       floor = Math.max(floor, Math.min(line, last))
     }
     const say = async (line: number, near?: Element | null) => {
-      if (near) {
-        pointed.current = near
-        acted.current = false
-        trace('point', { near: true })
-        nearFor = { line, element: near }
-        await reveal(near)
-      }
-      cue(line)
       const want = Math.min(line, last)
+      if (near && shown >= want) {
+        // 既に出した文の番号で頼まれたときは, 押す所をすぐ光らせる
+        aim(near)
+        await show(near, shown)
+      } else if (near) nearFor = { line: want, element: near }
+      cue(line)
       while (shown < want) {
         checkAbort(signal)
         await pump()
@@ -593,25 +629,33 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       },
       waitUser: async (target, text, done) => {
         if (done()) return
-        // 今の文を出し終えてから, 待つ文に替える
+        // 今の文を出し終えてから, 待つ文に替える. 出し終えるまでに使う人が済ませていたら, 待つ文は出さない
         await settle(shownUntil)
+        if (done()) return
         asked.current = target
         const texts = typeof text === 'string' ? [text] : text
+        // 最後に出した待つ文と, その文を出した時刻
+        let said: { text: string; at: number } | null = null
         try {
           // 待つ間の文も 1 つずつ替え (前の文を出しておく時間を待つ), 最後の文を出したまま待つ.
           // 使う人が先に済ませたら, 残りの文は出さない
-          for (const [index, said] of texts.entries()) {
+          for (const [index, line] of texts.entries()) {
             const at = Date.now()
             const final = index === texts.length - 1
-            trace('ask', { text: said, last: final })
-            dispatch({ type: 'ask', text: said })
+            said = { text: line, at }
+            trace('ask', { text: line, last: final })
+            dispatch({ type: 'ask', text: line })
             if (final) break
-            while (!done() && Date.now() < untilShown(said, at))
-              await sleep(Math.min(200, Math.max(1, untilShown(said, at) - Date.now())), signal)
+            while (!done() && Date.now() < untilShown(line, at))
+              await sleep(Math.min(200, Math.max(1, untilShown(line, at) - Date.now())), signal)
             if (done()) break
           }
           // 使う人がするのを待つので, 時間の上限は置かない (止める合図で抜ける)
           while (!done()) await sleep(200, signal)
+          // 待ち終えたら, 待つ前の文へ戻さず, 次の文を出すまで最後の待つ文を出しておく (次の文は, その文を
+          // 出しておく時間が過ぎてから出す)
+          held = said
+          trace('asked', { text: said?.text })
         } finally {
           asked.current = null
           if (!signal.aborted) dispatch({ type: 'asked' })
@@ -634,11 +678,12 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       goal = last
       shown = last
       shownAt = Date.now()
+      held = null
       trace('line', {
         index: state.index,
         line: shown,
         text: lines[shown],
-        nearInView: null,
+        near: false,
         skipped: true,
       })
       dispatch({ type: 'line', line: shown })
@@ -735,9 +780,12 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     dispatch({ type: 'resume', line })
   }, [step])
   const stop = useCallback(() => dispatch({ type: 'stop' }), [])
-  /** 吹き出しが文 text を見せ始めたときに呼ぶ (Spotlight.tsx) */
-  const onShown = useCallback((text: string) => {
-    visible.current = { text, at: Date.now() }
+  /**
+   * 吹き出しが文 text を見せ始めたときに呼ぶ (Spotlight.tsx). at は見せ始めた時刻. 文を出している途中で
+   * 吹き出しを消して移したときは, 消していた間だけ後ろへずらした時刻
+   */
+  const onShown = useCallback((text: string, at: number = Date.now()) => {
+    visible.current = { text, at }
   }, [])
   return useMemo(
     () => ({
