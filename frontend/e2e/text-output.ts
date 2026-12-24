@@ -171,6 +171,55 @@ export interface TextJourney {
     encode: (text: string) => number[]
     texts: string[]
   }
+  /**
+   * データの入力が同じ中身の件を繰り返し, 推論で選ぶ件が全て学習に使った件と同じ中身になるか. そのときは
+   * 推論の段階が正解と比べず, 理由を出す (学習に使った件で測った数は良く出すぎるため)
+   */
+  allLearned?: boolean
+}
+
+/** 結論の判定を学習のときの評価で出すときに, 正解と比べた数か比べなかった理由に続ける断り */
+const TRUTH_REFERENCE = '結論の判定は、学習のときの評価で出しています。'
+
+/**
+ * 推論の段階が渡したデータの正解と比べた数 (ML-Inference が結果のファイル result.yaml の truth_metric に
+ * 書く) を, 結論が参考の数として出すことを確かめる. 学習に使った件は学習のときのデータセットの指紋で
+ * 見分けて外し, 外した件の数を添える. 比べる相手が無いので判定には使わず, 結論の判定は学習のときの評価で
+ * 出すと断る. 全ての件が学習に使った件なら, 比べずにその理由を出す. metric は文の中の指標の名前
+ * (英字の名前は前後に空白を置いた形)
+ */
+export async function expectTruthPoint(
+  page: Page,
+  metric: string,
+  allLearned = false,
+): Promise<void> {
+  const resultId = /\/infer\/results\/([^/?]+)/.exec(page.url())?.[1]
+  expect(resultId, '推論の結果の画面ではありません').toBeTruthy()
+  const result = readFileSync(`${HOME}/.ml-provide/results/${resultId}/result.yaml`, 'utf-8')
+  const truth = topBlock(result, 'truth_metric')
+  const rows = numberOf(truth, 'rows')
+  const learned = numberOrNullOf(truth, 'learned') ?? 0
+  expect(learned, '学習に使った件を見分けられませんでした').toBeGreaterThan(0)
+  if (allLearned) {
+    expect(rows).toBe(0)
+    await expect(
+      page
+        .getByText(
+          `正解のある件は全て学習に使った件なので、正解と比べていません。${TRUTH_REFERENCE}`,
+          {
+            exact: true,
+          },
+        )
+        .first(),
+    ).toBeVisible()
+    return
+  }
+  expect(rows, '学習に使っていない件がありません').toBeGreaterThan(0)
+  const measured = new RegExp(
+    `^渡したデータの、学習に使っていない ${rows} 件で測った${metric}は .+ です。` +
+      `学習に使った ${learned} 件(と、.+)?は外しました。${TRUTH_REFERENCE}$`,
+  )
+  await expect(page.getByText(measured).first()).toBeVisible()
 }
 
 /**
@@ -237,8 +286,9 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
  * - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
  *   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
  * - 推論パッケージの戻し方がレシピの戻し方に合う (CTC のモデルでは生成の手順が無く, 出力に空白の番号がある)
- * - 推論の段階で全ての件を推論する. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの
- *   判定と同じ色で出し, 結論のカードの文に学習の判定の見出しを入れて, そう断る
+ * - 推論の段階で全ての件を推論する. 渡したデータの正解と比べた CER は比べる相手が無いので参考の数にし,
+ *   結論は学習のときの判定と同じ色で出して, 結論のカードの文に学習の判定の見出しを入れる. 比べた数は
+ *   学習に使った件を外して数える
  */
 export async function runTextJourney(page: Page, journey: TextJourney): Promise<void> {
   const { model } = journey
@@ -504,22 +554,15 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   await expect(
     page.getByText(new RegExp(`^${journey.rows} 件のうち ${journey.rows} 件を推論。$`)),
   ).toBeVisible({ timeout: 20_000 })
-  // 文の出力は渡したデータの正解と比べられないので, 結論は推論パッケージの元の学習の判定で出す. 結論の
-  // 判定は灰でなく, 学習・評価の判定のカードと同じ色になり, カードの文に学習の判定の見出しが入り, 理由に
-  // 学習のときの評価の文と断りが並ぶ
+  // 渡したデータの正解と比べた CER は比べる相手が無いので参考の数にし, 結論は推論パッケージの元の学習の
+  // 判定で出す. 結論の判定は灰でなく, 学習・評価の判定のカードと同じ色になり, カードの文に学習の判定の
+  // 見出しが入り, 理由に学習のときの評価の文と, 比べた数に続けた断りが並ぶ
   const level = verdictLevel(trainingTitle)
   const conclusion = page.getByRole('region', { name: '結論', exact: true })
   await expect(conclusion.getByText(`この結果: ${level}`, { exact: true })).toBeVisible()
   await expect(conclusion).toContainText(`学習の評価で${trainingTitle}。`)
   await expect(page.getByText(`学習の評価: ${level}`, { exact: true }).first()).toBeVisible()
-  await expect(
-    page
-      .getByText(
-        'この出力は渡したデータの正解と比べられないので、学習のときの評価で判定しています。',
-        { exact: true },
-      )
-      .first(),
-  ).toBeVisible()
+  await expectTruthPoint(page, ' CER ', journey.allLearned)
   await expect(
     page.getByText(/^学習のときの評価 \(学習に使っていない件\): /).first(),
   ).toContainText('誤った文字の数')

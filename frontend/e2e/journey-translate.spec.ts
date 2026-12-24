@@ -16,6 +16,8 @@ const JOURNEY: TextJourney = {
   folder: 'sentences',
   rows: 24,
   targetColumn: 'translation',
+  // 元の文は backend/tests/sample_data.py の SENTENCE_PAIRS の 4 つを繰り返すので, 推論で選ぶ件は全て学習に使った件と同じ中身になる
+  allLearned: true,
   // backend/tests/sample_seq2seq_models.py の TRANSLATE_MODEL
   model: 'ml-studio-e2e/tiny-marian',
   draftModel: 'Helsinki-NLP/opus-mt-ja-en',

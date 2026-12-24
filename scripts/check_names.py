@@ -8,7 +8,9 @@ import, GET /api/names, parts/ のコピーのどれかで受け取る (docs/DES
 
 持ち主の表は, ML-Studio のバックエンドの環境で持ち主のモジュールを import
 して読む (表を組み立てる関数も呼ぶので, 実際に画面に出る値と同じになる).
-段階の名前と段階の状態の名前は parts/stage-names.json から読む.
+段階の名前と段階の状態の名前は parts/stage-names.json から読む. ML-Studio
+の画面の案内が写して使う段階の画面の名前 (SCREEN_OWNERS) は, 持ち主の画面
+のファイルにある, 文字列のリテラルとタグの間の文字から読む.
 
 走査するのは, ML-Studio が submodule で持つ 5 つのアプリの frontend/src と
 backend/src, 入れ子のライブラリの src, ML-Studio 自身の frontend/src と
@@ -35,10 +37,11 @@ frontend/src/test/names.json) が, ML-Quest の表 (QUEST_COPY_TABLES) と
 変えたのに写しを作り直し忘れたら, ここで見つかる.
 
 見つけたら, ファイル, 行, 値, 持ち主の表の名前を出して 1 で終わる. 許可の
-一覧に使われていない行があるときと, 名前の写しが ML-Quest の表と違う
-ときも 1 で終わる. 何も無ければ 0 で終わる. 持ち主の表を読めないとき,
-submodule を取っていないとき, ソース, 許可の一覧, 名前の写しのどれかを
-読めないときは 2 で終わる.
+一覧に使われていない行があるとき, 名前の写しが ML-Quest の表と違うとき,
+SCREEN_OWNERS の名前か持ち主の画面のファイルが無くなったときも 1 で
+終わる. 何も無ければ 0 で終わる. 持ち主の表を読めないとき,
+submodule を取っていないとき, ソース, 許可の一覧, 名前の写し, 段階の画面の
+ファイルのどれかを読めないときは 2 で終わる.
 ML-Studio のバックエンドの環境で動かす (cd backend && uv run python
 ../scripts/check_names.py)
 """
@@ -90,6 +93,20 @@ OWNERS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # 古いバージョンのライブラリに無いことがある持ち主のモジュール (読めない
 # ときは飛ばしたことを出し, 落とさない)
 OPTIONAL_OWNERS = frozenset({"ml_quest.evaluation_names"})
+
+# ML-Studio の画面の案内が段階の画面の要素を探すのに写して使う名前のうち,
+# e2e の通しでは確かめられない物. 持ち主のファイル (ML-Studio のルートからの
+# パス) と名前の組で書く. 持ち主のファイルにある, 文字列のリテラルとタグの間の
+# 文字から読み, 名前かファイルが無くなっていれば落とす (段階の画面で名前を
+# 変えたときに, 案内の写しが古いまま残らないようにするため)
+SCREEN_OWNERS: tuple[tuple[Path, tuple[str, ...]], ...] = (
+    # 「学習のプロジェクトへ書き出す」が書き出している間の名前. 案内は,
+    # 使う人が先に押して書き出している途中かを, この名前で見る
+    (
+        Path("ML-Fathom/frontend/src/features/source/ProjectExport.tsx"),
+        ("書き出し中…",),
+    ),
+)
 
 # 画面のテストが使う名前の写し (各アプリのバックエンドの /api/names と同じ
 # 中身) を持つアプリと, 写しの置き場所 (アプリのルートから)
@@ -297,6 +314,56 @@ def owner_tables(
             add(f"{module_name}.{attr}", table, path)
 
     return owners, files, skipped
+
+
+def screen_owners(
+    root: Path,
+) -> tuple[dict[str, list[tuple[str, str]]], list[str]]:
+    """
+    段階の画面のファイルが持つ名前 (SCREEN_OWNERS) を読む関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+
+    Returns
+    ----------
+    owners: dict[str, list[tuple[str, str]]]
+        名前から, 持ち主のファイル (ルートからのパス) と持ち主の
+        リポジトリの名前の組の並び. 持ち主のファイルから無くなった名前も,
+        持ち主のファイルごと無くなった名前も入れる (写した所を写しとして
+        数え, 許可の一覧の行を「使われていない」と出さないようにするため)
+    missing: list[str]
+        持ち主のファイルが無いときと, 名前が持ち主のファイルの, 文字列の
+        リテラルとタグの間の文字に無いときの説明 (ファイルか名前ごとに 1 つ)
+
+    Raises
+    ----------
+    OSError
+        持ち主のファイルはあるが, 読めなかったとき
+    """
+    owners: dict[str, list[tuple[str, str]]] = {}
+    missing: list[str] = []
+    for place, names in SCREEN_OWNERS:
+        path = root / place
+        owner = (place.as_posix(), repository(place))
+        for name in names:
+            owners.setdefault(name, []).append(owner)
+        if not path.is_file():
+            missing.append(f"{place.as_posix()} がありません")
+            continue
+        found = {
+            value
+            for _, value in script_literals(path.read_text(encoding="utf-8"))
+        }
+        missing.extend(
+            f"{place.as_posix()} に「{name}」がありません"
+            for name in names
+            if name not in found
+        )
+
+    return owners, missing
 
 
 def python_literals(text: str) -> Iterator[tuple[int, str]]:
@@ -816,9 +883,11 @@ def main(argv: list[str] | None = None) -> int:
     Returns
     ----------
     code: int
-        終わりのコード. 手で書いた名前か, 許可の一覧の使われていない行が
-        あれば 1. 何も無ければ 0. 持ち主の表, submodule, ソース, 許可の
-        一覧のどれかを読めなければ 2
+        終わりのコード. 手で書いた名前, 許可の一覧の使われていない行,
+        ML-Quest の表と違う名前の写し, 無くなった SCREEN_OWNERS の名前か
+        持ち主の画面のファイルのどれかがあれば 1. 何も無ければ 0. 持ち主の
+        表, submodule, ソース, 許可の一覧, 名前の写し, 段階の画面のファイル
+        のどれかを読めなければ 2
     """
     parser = argparse.ArgumentParser(
         description="持ち主の表と同じ名前を手で書いた所 (写し) を探す"
@@ -846,6 +915,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     for module_name in skipped:
         print(f"{module_name} が無いので, その表は見ませんでした")
+    try:
+        screens, gone = screen_owners(root)
+    except (OSError, ValueError) as error:
+        print(f"段階の画面のファイルを読めません ({error})", file=sys.stderr)
+        return 2
+    for value, found in screens.items():
+        owners.setdefault(value, []).extend(found)
 
     # 写しを探し, 許可の一覧の組を除く
     try:
@@ -899,7 +975,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         print("名前の写しは ML-Quest の表と同じです")
-    code = 1 if shown or unused or stale else 0
+    for message in gone:
+        print(message)
+    if gone:
+        print(
+            "ML-Studio の画面の案内が写した名前を, 段階の画面で見つけられない"
+            f"所が {len(gone)} 件あります. 案内の写しを段階の画面の今の名前に"
+            "直し, SCREEN_OWNERS のファイルと名前も直してください"
+        )
+    code = 1 if shown or unused or stale or gone else 0
 
     return code
 

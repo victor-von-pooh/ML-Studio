@@ -218,6 +218,10 @@ class StaleCopiesTest(unittest.TestCase):
             (self.root / app / "frontend").mkdir(parents=True)
         for app in check_names.QUEST_COPY_APPS:
             self.write(app, {"tasks": {}, **self.tables})
+        # 段階の画面のファイルが持つ名前 (screen_owners の返す値)
+        self.screens: tuple[dict[str, Any], list[str]] = ({}, [])
+        # screen_owners が投げるエラー (None なら self.screens を返す)
+        self.screens_error: Exception | None = None
 
     def write(self, app: str, names: Any) -> None:
         path = self.root / app / check_names.QUEST_COPY
@@ -235,6 +239,14 @@ class StaleCopiesTest(unittest.TestCase):
             stack.enter_context(
                 mock.patch.object(
                     check_names, "owner_tables", return_value=({}, set(), [])
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    check_names,
+                    "screen_owners",
+                    return_value=self.screens,
+                    side_effect=self.screens_error,
                 )
             )
             stack.enter_context(
@@ -320,6 +332,87 @@ class StaleCopiesTest(unittest.TestCase):
         path.write_text("{", encoding="utf-8")
         code, _ = self.run_main()
         self.assertEqual(code, 2)
+
+    def test_main_returns_1_when_screen_name_is_gone(self) -> None:
+        # 段階の画面で名前を変えて, 案内が写した名前が無くなった
+        gone = "ML-Fathom/frontend/src/a.tsx に「書き出し中…」がありません"
+        self.screens = ({}, [gone])
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn(gone, out)
+        self.assertIn("段階の画面で見つけられない所が 1 件あります", out)
+
+    def test_main_returns_2_when_screen_file_is_unreadable(self) -> None:
+        # 持ち主の画面のファイルはあるが, 読めない
+        self.screens_error = PermissionError("ProjectExport.tsx")
+        code, _ = self.run_main()
+        self.assertEqual(code, 2)
+
+    def test_main_returns_2_when_screen_file_is_not_utf8(self) -> None:
+        # 持ち主の画面のファイルが UTF-8 で読めない
+        self.screens_error = UnicodeDecodeError(
+            "utf-8", b"\xff", 0, 1, "invalid start byte"
+        )
+        code, _ = self.run_main()
+        self.assertEqual(code, 2)
+
+
+class ScreenOwnersTest(unittest.TestCase):
+    """
+    段階の画面のファイルが持つ名前 (SCREEN_OWNERS) を読む所のテスト. 持ち主
+    のファイルは手で作る
+    """
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.place = Path("ML-Fathom/frontend/src/features/Export.tsx")
+        path = self.root / self.place
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            "<Button>{busy ? '書き出し中…' : '書き出す'}</Button>\n",
+            encoding="utf-8",
+        )
+
+    def read(
+        self, names: tuple[str, ...]
+    ) -> tuple[dict[str, list[tuple[str, str]]], list[str]]:
+        owners = ((self.place, names),)
+        with mock.patch.object(check_names, "SCREEN_OWNERS", owners):
+            return check_names.screen_owners(self.root)
+
+    def test_name_in_owner_file(self) -> None:
+        owners, missing = self.read(("書き出し中…",))
+        place = self.place.as_posix()
+        self.assertEqual(owners, {"書き出し中…": [(place, "ML-Fathom")]})
+        self.assertEqual(missing, [])
+
+    def test_name_gone_from_owner_file(self) -> None:
+        # 無くなった名前も持ち主に入れ, 写しとして数える
+        owners, missing = self.read(("書き出しています…",))
+        self.assertIn("書き出しています…", owners)
+        self.assertEqual(
+            missing,
+            [f"{self.place.as_posix()} に「書き出しています…」がありません"],
+        )
+
+    def test_owner_file_gone(self) -> None:
+        # 段階の画面でファイルを動かした. 名前は持ち主に入れ, ファイルが無い
+        # ことを出す
+        (self.root / self.place).unlink()
+        owners, missing = self.read(("書き出し中…",))
+        self.assertIn("書き出し中…", owners)
+        self.assertEqual(missing, [f"{self.place.as_posix()} がありません"])
+
+    def test_listed_owner_files_have_names(self) -> None:
+        # ML-Studio の SCREEN_OWNERS のファイルと名前が, 今の段階の画面に
+        # あること (持ち主のアプリの submodule を取っていなければ見ない)
+        root = Path(check_names.__file__).resolve().parent.parent
+        apps = {place.parts[0] for place, _ in check_names.SCREEN_OWNERS}
+        if not all((root / app / "frontend").is_dir() for app in apps):
+            self.skipTest("submodule を取っていません")
+        _, missing = check_names.screen_owners(root)
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":
