@@ -981,7 +981,7 @@ describe('4 章の台本', () => {
     const part = step('「学習を開始」を押します。')
     const job =
       '<section aria-label="ジョブ"><span role="img" aria-label="状態: 完了"></span></section>'
-    // 「次へ」を待つ間に押していて, ジョブの画面から続ける
+    // 先に押していて (止めた後に続きを任せたときなど), ジョブの画面から続ける
     window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
     document.body.innerHTML = `<div id="stage"><main>${job}</main></div>`
     const pressed: string[] = []
