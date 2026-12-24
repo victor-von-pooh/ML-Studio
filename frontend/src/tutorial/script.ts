@@ -137,7 +137,7 @@ export interface GuideStep {
   run: (ctx: GuideContext) => Promise<void>
   /**
    * 止まった手順を続けるとき (続きを任せる, もう一度試す) に, 初めに出す文の位置 (無ければ 0). 途中の区切りから
-   * 流し直す手順で, 済んだ区切りの文を出さないため. doc は今の画面 (止めた後に変わった画面に合わせて, どこから
+   * 流し直す手順で, 済んだ区切りの文を出さないため. doc は今の画面 (止めた後に替わった画面に合わせて, どこから
    * 流すかを決めるため)
    */
   firstLine?: (memo: GuideMemo, doc: Document) => number
@@ -159,7 +159,8 @@ export interface GuideStep {
  */
 export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'run'> & {
   /**
-   * 止まった手順を続けるときに, この区切りから流せる画面か (無ければ流せる). 流せなければ, 前の区切りから流す.
+   * 止まった手順を続けるときに, この区切りから流せる画面か (resumable が無ければ, いつも流せるとみなす). 流せ
+   * なければ, 前の区切りから流す.
    * 区切りに要る画面 (前の区切りが開いたダイアログ) が, 止めた後に無くなったときに, 前の区切りで作り直すため
    * (使う人がダイアログの外を押すか Escape で止めると, ダイアログも閉じる)
    */
@@ -178,7 +179,7 @@ export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'ru
  * 終えたら, その区切りの残りの文を順に出してから次へ移る (前の区切りの文を出しきってから次の操作へ進むため).
  * 途中で止まった手順を続けるとき (続きを任せる, もう一度試す) は, 止まったときに流していた区切りから流す
  * (前の区切りの文は出さず, 前の区切りの操作もしない). その区切りに要る画面が止めた後に無くなっていれば
- * (resumable), 画面を作る前の区切りまで戻って流す
+ * (resumable), その画面を作る区切り (前の区切り) まで戻って流す
  */
 export function joinParts(parts: readonly GuidePart[], panelStep: number): GuideStep {
   const starts: number[] = []
@@ -2009,7 +2010,7 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 }
 
 /**
- * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. lines を渡すと, 保存先の確認を少し
+ * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. lines を渡すと, 保存先の確認が少し
  * 待っても済まないときだけ lines.wait 番目の文を出し, 押した後に何を作っているかの文 (lines.made) を出す
  */
 async function makeInputs(
@@ -2080,7 +2081,7 @@ const SETTLE_HOLD = 300
 /** 保存先の確認と雛形の読み込みを待つ上限 */
 const SETTLE_LIMIT = 20_000
 
-/** 保存先の確認と雛形の読み込みを, 待つ文を出さずに待つ長さ (済むのが普通の速さなら, 待つ文を出さないため) */
+/** 保存先の確認と雛形の読み込みを, 待つ文を出さずに待つ長さ (普通の速さで済めば, 待つ文を出さないため) */
 const SETTLE_QUIET = 1_000
 
 /**
@@ -2287,6 +2288,7 @@ interface TrainLines {
   press: number
   missing: number
   nav: number
+  closedNav: number
   registered: number
   project: number
   launch: number
@@ -2311,7 +2313,11 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
       const close =
         dialog !== null && !dialog.contains(entry) ? findByRole(dialog, 'button', '閉じる') : null
       if (lines) {
-        if (inStageNav(entry)) {
+        if (inStageNav(entry) && dialog === null) {
+          // ダイアログが閉じていれば (止めた後に閉じたなど), 閉じる文を出さずに段階の並びを押す
+          ctx.jump(lines.closedNav)
+          await ctx.say(lines.closedNav, entry)
+        } else if (inStageNav(entry)) {
           ctx.jump(lines.missing)
           await ctx.say(lines.nav, close ?? entry)
         } else await ctx.say(lines.press, entry)
@@ -2357,12 +2363,17 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
 /**
  * 学習・評価の段階へ移る所. 保存した後はダイアログに「学習・評価の段階へ」が出る. 前に学習をした問題では
  * 次にすることが先へ進み (2 段目の分析など), このボタンが出ないので, 保存した後なら段階の並びの
- * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く)
+ * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く).
+ * モデルの作成・選定の段階でダイアログが閉じているとき (保存した後に止めて, 使う人がダイアログの外を押すか
+ * Escape で閉じたなど) も, 段階の並びの「学習・評価」を使う. この所を探すのは保存の区切りを終えた後なので,
+ * 開き直して保存し直さない (保存し直すと, 保存したばかりの定義の上書きを使う人に聞くことになるため)
  */
 export function trainEntry(doc: Document): HTMLElement | null {
   const button = dialogButton(doc, '学習・評価の段階へ')
   if (button !== null) return button
-  if (!statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')) return null
+  const closed = onPath(doc, MODEL_STAGE) && namedDialog(doc, MODEL_DIALOG) === null
+  if (!closed && !statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました'))
+    return null
   const nav = doc.querySelector('nav[aria-label="段階"]')
   return nav === null ? null : findByRole(nav, 'link', /^学習・評価/)
 }
@@ -2612,6 +2623,7 @@ const TRAIN_STAGE_PART: GuidePart = {
     '「学習・評価の段階へ」を押します。',
     '「学習・評価の段階へ」が出ないときは、段階の並びを使います。',
     'ダイアログを閉じて、段階の並びの「学習・評価」を押します。',
+    '段階の並びの「学習・評価」を押します。',
     '学習のプロジェクトが登録されます。',
     '前に登録したプロジェクトでは、プロジェクトの画面が開きます。',
     'そのときは「学習を起動」を押します。',
@@ -2623,10 +2635,11 @@ const TRAIN_STAGE_PART: GuidePart = {
       press: 1,
       missing: 2,
       nav: 3,
-      registered: 4,
-      project: 5,
-      launch: 6,
-      opened: 7,
+      closedNav: 4,
+      registered: 5,
+      project: 6,
+      launch: 7,
+      opened: 8,
     }),
   ),
 }

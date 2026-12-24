@@ -733,7 +733,7 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.stop())
   })
 
-  it('カーソルが動いている間にダイアログが開いて隠したら, 着いた所で置き直さずに隠したままにする', async () => {
+  it('カーソルが動いている間にダイアログが開いてカーソルを隠したら, 着いたときに置き直さずに隠したままにする', async () => {
     vi.useFakeTimers()
     let top = 100
     const button = document.createElement('button')
@@ -888,7 +888,7 @@ describe('画面の案内の手順の流れ', () => {
     window.history.pushState(null, '', '/')
   })
 
-  it('押さずに画面 (URL) が替わっても, ブラウザが知らせたらタイマーを待たずにすぐカーソルを隠す', async () => {
+  it('押さずに画面 (URL) が替わっても, Navigation API のイベントが届いたらタイマーを待たずにすぐカーソルを隠す', async () => {
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     const interval = window.setInterval.bind(window)
     vi.spyOn(window, 'setInterval').mockImplementation(((
@@ -896,7 +896,7 @@ describe('画面の案内の手順の流れ', () => {
       ms?: number,
       ...rest: unknown[]
     ) => (ms === 50 ? 0 : interval(handler, ms, ...rest))) as typeof window.setInterval)
-    // Navigation API の代わり (jsdom には無い). URL が替わると currententrychange を知らせる
+    // Navigation API の代わり (jsdom には無い). URL が替わると currententrychange のイベントを送る
     const navigation = new EventTarget()
     ;(window as unknown as Record<string, unknown>).navigation = navigation
     try {
@@ -1307,7 +1307,7 @@ describe('画面の案内の手順の流れ', () => {
       expect(result.current.currentTarget()).toBe(coming)
     })
 
-    it('使う人がするのを待って終えた手順の後も, 待つ間に光らせた所でなく次の手順で押す所を光らせる', async () => {
+    it('使う人を待って終えた手順の後も, 「次へ」を待つ間は, 使う人を待つ間に光らせた所でなく次の手順で押す所を光らせる', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { last, coming } = place()
       let decided = false

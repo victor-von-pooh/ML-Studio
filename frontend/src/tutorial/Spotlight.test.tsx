@@ -330,6 +330,32 @@ describe('画面の案内の吹き出し', () => {
       expect(screen.getByRole('button', { name: '次へ' })).not.toHaveFocus()
     })
 
+    it('focus があった所が吹き出しを出すまでの間に画面から消えて body に戻ったら, 「次へ」へ focus を移す', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      // 手順を終えたときに focus があった所 (押した後に描き直されるボタンなど)
+      const pressed = document.createElement('button')
+      document.body.append(pressed)
+      pressed.focus()
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      target = second
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      // 吹き出しを消して移している間に, focus があった所が画面から消え, focus は body に戻る
+      pressed.remove()
+      expect(document.activeElement).toBe(document.body)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 100)
+      })
+      expect(screen.getByRole('region', { name: '画面の案内' })).toHaveStyle({ opacity: '1' })
+      expect(screen.getByRole('button', { name: '次へ' })).toHaveFocus()
+    })
+
     it('文ごとに光らせる所を決めた手順で, 移す先が動いて吹き出しを消している間に替わった文は, 出してから時間を測る', () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)

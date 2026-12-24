@@ -1143,7 +1143,7 @@ describe('4 章の台本', () => {
     window.history.replaceState(null, '', '/model?project=p1')
     document.body.innerHTML = modelDialog(`${saved}<button>学習・評価の段階へ</button>`)
     onClick(document.querySelector('dialog button')!, launch)
-    expect(await shownLines(part, started())).toEqual([0, 1, 4, 7])
+    expect(await shownLines(part, started())).toEqual([0, 1, 5, 8])
     // 前に登録したプロジェクトでは, プロジェクトの画面から「学習を起動」を押す
     window.history.replaceState(null, '', '/model?project=p1')
     document.body.innerHTML = modelDialog(`${saved}<button>学習・評価の段階へ</button>`)
@@ -1158,7 +1158,7 @@ describe('4 章の台本', () => {
       window.history.replaceState(null, '', launch)
     })
     const project: string[] = []
-    expect(await shownLines(part, started(project))).toEqual([0, 1, 4, 5, 6, 7])
+    expect(await shownLines(part, started(project))).toEqual([0, 1, 5, 6, 7, 8])
     expect(project).toEqual(['学習・評価の段階へ', '学習を起動'])
     // ダイアログにボタンが無いときは, ダイアログを閉じて段階の並びの「学習・評価」を押す
     window.history.replaceState(null, '', '/model?project=p1')
@@ -1170,8 +1170,15 @@ describe('4 章の台本', () => {
       .addEventListener('click', () => document.querySelector('dialog')!.remove())
     onClick(document.querySelector('nav a')!, launch)
     const nav: string[] = []
-    expect(await shownLines(part, started(nav))).toEqual([0, 2, 3, 4, 7])
+    expect(await shownLines(part, started(nav))).toEqual([0, 2, 3, 5, 8])
     expect(nav).toEqual(['閉じる', '学習・評価'])
+    // 保存した後に止めてダイアログが閉じていれば, 閉じる文を出さずに段階の並びの「学習・評価」を押す
+    window.history.replaceState(null, '', '/model?project=p1')
+    document.body.innerHTML = '<nav aria-label="段階"><a href="/train">学習・評価</a></nav>'
+    onClick(document.querySelector('nav a')!, launch)
+    const closed: string[] = []
+    expect(await shownLines(part, started(closed))).toEqual([0, 4, 5, 8])
+    expect(closed).toEqual(['学習・評価'])
   })
 
   it('「学習を開始」が押せないうちは, 押せるようになるまで待つ文を出してから押す', async () => {
@@ -2006,6 +2013,13 @@ describe('4 章の台本', () => {
     expect(trainEntry(document)?.textContent).toBe('学習・評価 済み')
     // 保存する前は押す物が無い
     document.body.innerHTML = dialog('')
+    expect(trainEntry(document)).toBeNull()
+    // モデルの作成・選定の段階でダイアログが閉じていれば (保存した後に止めて閉じたなど), 段階の並びを使う
+    window.history.replaceState(null, '', '/model?project=p1')
+    document.body.innerHTML = nav
+    expect(trainEntry(document)?.textContent).toBe('学習・評価 済み')
+    // 他の段階では使わない
+    window.history.replaceState(null, '', '/data?project=p1')
     expect(trainEntry(document)).toBeNull()
   })
 
