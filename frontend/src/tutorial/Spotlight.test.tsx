@@ -54,6 +54,18 @@ describe('画面の案内の吹き出し', () => {
     expect(screen.getByRole('button', { name: '次へ' })).toBeDisabled()
   })
 
+  it('手順を流している間は触ると止まることを出し, 画面を操作しない章では出さない', () => {
+    const { rerender } = render(<Spotlight guide={fakeGuide({ phase: 'running' })} />)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'アプリが操作している間に触ると止まります。',
+    )
+    // 読む章 (文ごとに光らせる所を決めた手順) はアプリが操作しないので, 触っても止まらない
+    const reading = { ...step(false), lineTargets: [() => null, () => null] }
+    rerender(<Spotlight guide={fakeGuide({ phase: 'running', step: reading })} />)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('button', { name: '次へ' })).toBeDisabled()
+  })
+
   it('文が替わると, フェードアウトしてから次の文に替える', () => {
     vi.useFakeTimers()
     try {
@@ -255,6 +267,30 @@ describe('画面の案内の吹き出し', () => {
         <Spotlight guide={{ ...operating, step: reading, line: 1, currentTarget: () => target }} />,
       )
       expect(scrolled).toEqual([first, second])
+    })
+
+    it('画面の半分より高い要素は頭を見せ, それより低い要素は真ん中に合わせてスクロールする', () => {
+      const small = boxed(100, 40)
+      const tall = boxed(100, 40)
+      tall.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 40, y: 100, width: 300, height: window.innerHeight })
+      const blocks: [Element, ScrollLogicalPosition | undefined][] = []
+      for (const element of [small, tall])
+        element.scrollIntoView = function (
+          this: Element,
+          options?: boolean | ScrollIntoViewOptions,
+        ) {
+          blocks.push([this, typeof options === 'object' ? options.block : undefined])
+        }
+      let target: Element = small
+      const guide = fakeGuide({ phase: 'ready', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      target = tall
+      rerender(<Spotlight guide={{ ...guide, currentTarget: () => target }} />)
+      expect(blocks).toEqual([
+        [small, 'center'],
+        [tall, 'start'],
+      ])
     })
 
     it('手順をしている間に光らせる所が替わったときは, フェードせずにすぐ移す', () => {

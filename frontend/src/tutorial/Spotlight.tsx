@@ -51,10 +51,12 @@ export function Spotlight({ guide }: { guide: Guide }) {
       setParent((now) => (now === want ? now : want))
       const target = currentTarget()
       // 待っている間 (文ごとに光らせる所を決めた手順は流している間も) に新しく光らせる要素は, 見える所まで
-      // スクロールする
+      // スクロールする. 画面の半分より高い要素 (付録の答えの一覧など) は頭を見せる (真ん中に合わせると, 画面に
+      // 収まらない要素の頭が隠れるため)
       if (target !== null && target !== scrolled.current && (phase !== 'running' || byLine)) {
         scrolled.current = target
-        target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+        const tall = target.getBoundingClientRect().height > window.innerHeight / 2
+        target.scrollIntoView?.({ block: tall ? 'start' : 'center', behavior: 'smooth' })
       }
       // ダイアログが開いている間は, ダイアログの外の要素を光らせない (暗い背景の下に隠れるため)
       let shown = target !== null && (dialog === null || dialog.contains(target)) ? target : null
@@ -274,7 +276,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
           <p aria-live="polite" className="text-base font-medium" style={fadeStyle}>
             {shown}
           </p>
-          {phase === 'running' && !waiting && (
+          {/* 画面を操作しない章 (byLine) はアプリが操作しないので, 触っても止まらない. 注意を出さない */}
+          {phase === 'running' && !waiting && !byLine && (
             <p role="status" className="text-xs text-ink-2">
               アプリが操作している間に触ると止まります。
             </p>
