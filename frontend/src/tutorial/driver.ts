@@ -12,7 +12,7 @@ export class GuideAborted extends Error {
   }
 }
 
-/** 画面が台本の思う形にならなかったときに投げる (待つ要素が出ない, 答えが台本に無い) */
+/** 画面が台本どおりの形にならなかったときに投げる (待つ要素が出ない, 答えが台本に無い) */
 export class GuideMismatch extends Error {
   constructor(message: string) {
     super(message)

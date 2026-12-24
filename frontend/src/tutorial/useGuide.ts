@@ -23,7 +23,7 @@ import type { GuideContext, GuideMemo, GuideStep } from './script'
  *   asking が null でなければ, 手順の途中で使う人がする所 (ファイルを選ぶ, 使う人が決める確認) を待っている
  * - ready: 手順を終え, 最後の文を出したまま「次へ」を待つ
  * - paused: アプリがしている間に使う人が画面を触ったので止めた (続きを任せるか, 自分で進めるかを選ぶ)
- * - error: 画面が台本の思う形にならなかった (もう一度試すか, やめるかを選ぶ)
+ * - error: 画面が台本どおりの形にならなかった (もう一度試すか, やめるかを選ぶ)
  * - done: 台本の最後の手順を終えた
  */
 export type GuidePhase = 'ready' | 'running' | 'paused' | 'error' | 'done'

@@ -925,7 +925,7 @@ const ACCEPT = /^それでも書き出す/
 export const ACCEPT_TEXTS = [
   '答えていない問いや直すところが残っています。',
   '一覧を読んでください。',
-  'このまま書き出すかは、自分で決めます。',
+  'このまま書き出すかは、あなたが決めます。',
   '「それでも書き出す」にチェックを入れてください。',
   'チェックを入れると、案内が続きます。',
 ] as const
@@ -933,7 +933,7 @@ export const ACCEPT_TEXTS = [
 /** 前に書き出したファイルを上書きするかを使う人が決めるのを待つ間の吹き出しの文 */
 export const OVERWRITE_TEXTS = [
   '書き出す場所に、前に書き出したファイルがあります。',
-  '上書きするかは、自分で決めます。',
+  '上書きしてよいかは、あなたが決めます。',
   'よければ「上書きする」にチェックを入れてください。',
   '入れると、案内がもう一度書き出します。',
 ] as const
@@ -1021,7 +1021,11 @@ async function exportAndGo(
     signal,
     '「書き出して次の段階へ」',
   )
+  // 使う人が押して断られたときは, 押す文と押した後の文をまだ出していない. 押し直す前に出す (出さずに押すと, 手順の
+  // 後に残った文として, 移った後の画面で出るため). 案内が押して断られたときは出し終えているので, 何も出さない
+  if (lines) await ctx.say(lines.press, again)
   await ctx.press(again)
+  if (lines) ctx.cue(lines.after)
   await waitFor(moved, signal, 'データの分析の段階', 60_000)
 }
 
@@ -1231,7 +1235,7 @@ const FIRST_DATA: readonly GuidePart[] = [
       '次は「手元のデータはどこにありますか」です。',
       '「データを入れる」を押します。',
       'ファイルを選ぶダイアログが開きます。',
-      'ファイルは自分で選びます。',
+      'ファイルはあなたが選びます。',
     ],
     target: (doc) => buttonNear(doc, 'data.source', 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 0, PICK_TEXTS[0], { open: 1, opened: 2, own: 3 })),
@@ -1344,7 +1348,7 @@ const SECOND_PART: readonly GuidePart[] = [
     lines: [
       '2 段目の「データを入れる」を押します。',
       'ファイルを選ぶダイアログが開きます。',
-      'ファイルは自分で選びます。',
+      'ファイルはあなたが選びます。',
     ],
     target: (doc) => buttonNear(doc, sourceId(1), 'データを入れる'),
     run: onlyOwnProblem((ctx) => pickData(ctx, 1, PICK_TEXTS[1], { open: 0, opened: 1, own: 2 })),
@@ -1405,7 +1409,7 @@ const LATER_SECTIONS: readonly GuidePart[] = [
       '損得を入れます。',
       '損得は、結論を左右します。',
       '行動の言い表し方は「調整する」の欄で入れます。',
-      '損得の根拠も、同じ欄で入れます。',
+      '損得の根拠は「調整する」の欄で入れます。',
     ],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
@@ -1549,7 +1553,7 @@ export const CHAPTER3_GUIDE: readonly GuideStep[] = [
       '3 章の案内はここまでです。',
       '2 つの段の学習のプロジェクトを書き出しました。',
       'データの分析の段階へ移りました。',
-      '欄の「次の章」で 4 章へ進みます。',
+      '欄の「次の章」で 4 章へ進んでください。',
       '「画面で案内する」を押すと、続きも案内します。',
     ],
     target: () => null,
@@ -1594,7 +1598,11 @@ const RUN = /^\/train\/projects\/[^/]+\/runs\/[^/]+/
 const MODEL_DIALOG = 'データセットと学習のプロジェクト'
 /** データの分析の段階の, 学習のプロジェクトへ書き出す欄 */
 const DATASET_EXPORT = '学習のプロジェクトへ書き出す'
-/** 書き出している間の「学習のプロジェクトへ書き出す」の名前 */
+/**
+ * 書き出している間の「学習のプロジェクトへ書き出す」の名前 (ML-Fathom が画面に出す名前の写し. e2e の通しでは確かめ
+ * られない所で使うので, scripts/check_names.py の SCREEN_OWNERS が, 持ち主の画面のファイルに同じ名前があることを
+ * 確かめる)
+ */
 const EXPORTING_DATASET = '書き出し中…'
 
 /** 上部のバーの「段」の欄で選んでいる段の順 (0 から. 段の欄が無ければ 0) */
@@ -2455,7 +2463,7 @@ function partLabel(part: number): string {
 const FIRST_DATA_PAGE: readonly GuidePart[] = [
   {
     lines: [
-      '案内の途中で画面が操作を求めたら、それに従います。',
+      '案内の途中で画面が操作を求めたら、その指示に従ってください。',
       '次にすることのバーの、1 段目のボタンを押します。',
       '1 段目のボタンは「学習のプロジェクトへ書き出す」です。',
       'ここが 1 段目のデータの画面です。',
@@ -2530,7 +2538,7 @@ const INPUTS_PART: GuidePart = {
 const SAVE_PART: GuidePart = {
   lines: [
     '「この場所に保存」を押します。',
-    'データセットと形が合わないので、入力と出力を作り直します。',
+    '入力と出力を、データセットに合わせて作り直します。',
     'モデルの定義を、学習のプロジェクトに保存しました。',
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
@@ -2673,7 +2681,7 @@ export const CHAPTER4_GUIDE: readonly GuideStep[] = [
     lines: [
       '4 章の案内はここまでです。',
       '2 つの段の学習が終わり、判定を読みました。',
-      '欄の「次の章」で 5 章へ進みます。',
+      '欄の「次の章」で 5 章へ進んでください。',
       '「画面で案内する」を押すと、続きも案内します。',
     ],
     target: () => null,
@@ -3394,8 +3402,8 @@ export const CHAPTER5_GUIDE: readonly GuideStep[] = [
       '段をつないで推論し、結論と理由を読みました。',
       '傘の課題での読み方の例は、チュートリアルの欄にあります。',
       '「この章の説明を読む」で、「傘の課題での答え」を読めます。',
-      'どうするかを決めたら、6 章へ進めます。',
-      '結果の画面のまま、欄の「次の章」を押します。',
+      'どうするかを決めたら、6 章へ進んでください。',
+      '結果の画面のまま、欄の「次の章」を押してください。',
       '6 章では、案内が前提と条件を変えて比べます。',
     ],
     target: () => null,
@@ -3558,8 +3566,8 @@ async function openTrial(
 }
 
 /**
- * 見逃しの損を入れる所で, 手順の文を出す位置. cost は TRIAL_MISS_COST を入れる前, other は欄が既に
- * TRIAL_MISS_COST なので TRIAL_MISS_COST_ELSE を入れる前 (どちらか一方だけを出す), after は入れた後
+ * 見逃しの損を入れる所で, 手順の文を出す位置. cost は TRIAL_MISS_COST を入れる前, other は欄が
+ * TRIAL_MISS_COST 以下なので TRIAL_MISS_COST_ELSE を入れる前 (どちらか一方だけを出す), after は入れた後
  */
 interface MissCostLines {
   cost: number
@@ -3568,7 +3576,7 @@ interface MissCostLines {
 }
 
 /**
- * 見逃しの損に TRIAL_MISS_COST (既にその値なら TRIAL_MISS_COST_ELSE) を 1 字ずつ入れ, 結論が試した前提で
+ * 見逃しの損に TRIAL_MISS_COST (欄がその値以下なら TRIAL_MISS_COST_ELSE) を 1 字ずつ入れ, 結論が試した前提で
  * 決め直されるのを待つ (決め直しは少し待ってから送られる. 答え合わせの無い結果では数え直しの表が出ないので,
  * 結論の文が替わるか表が出るかで見る). lines を渡すと, 入れる値に合う文を出してから入れる
  */
@@ -3577,10 +3585,13 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
   await openTrial(ctx)
   const field = await waitFor(() => missField(doc), signal, '見逃しの損の欄')
   const before = conclusionCard(doc)?.textContent ?? ''
-  const tried = field.value.trim() === TRIAL_MISS_COST && trialButton(doc, '元に戻す') !== null
+  const value = field.value.trim()
+  const tried =
+    (value === TRIAL_MISS_COST || value === TRIAL_MISS_COST_ELSE) &&
+    trialButton(doc, '元に戻す') !== null
   if (tried) {
-    // この区切りで TRIAL_MISS_COST を入れた後に止めて続けたときは, 試した値が欄に残っている (「元に戻す」が
-    // 押せる). 入れ直さず, 入れる文も飛ばして, 試した前提で決め直されるのを待つ
+    // この区切りで TRIAL_MISS_COST か TRIAL_MISS_COST_ELSE を入れた後に止めて続けたときは, 試した値が欄に残って
+    // いる (「元に戻す」が押せる). 入れ直さず, 入れる文も飛ばして, 試した前提で決め直されるのを待つ
     if (lines) {
       ctx.jump(lines.after)
       await ctx.say(lines.after, field)
@@ -3594,8 +3605,10 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
     )
     return
   }
-  // 前に試した値を問題に反映していると, 欄は既に TRIAL_MISS_COST で, 入れても結論が決め直されないため
-  const again = field.value.trim() === TRIAL_MISS_COST
+  // 問題の値が TRIAL_MISS_COST 以下なら, TRIAL_MISS_COST_ELSE を入れて上げる. 前に試した値を問題に反映して
+  // いると欄は既に TRIAL_MISS_COST で, 同じ値を入れても結論が決め直されない. 上げたか下げたかは, 後で欄の
+  // 値から見分ける (missRaised). 空の欄には TRIAL_MISS_COST を入れる
+  const again = value !== '' && Number(value) <= Number(TRIAL_MISS_COST)
   if (lines) {
     if (again) ctx.jump(lines.other)
     await ctx.say(again ? lines.other : lines.cost, field)
@@ -3610,6 +3623,14 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
     20_000,
     '試した前提で結論を決め直せませんでした。画面の文を読んでください。',
   )
+}
+
+/**
+ * 「前提を変えて試す」で案内が見逃しの損を上げたか. 案内は, 問題の値が TRIAL_MISS_COST 以下のときだけ
+ * TRIAL_MISS_COST_ELSE を入れて上げ, 他は TRIAL_MISS_COST を入れて下げる (tryMissCost) ので, 欄の値で見分ける
+ */
+function missRaised(doc: Document): boolean {
+  return missField(doc)?.value.trim() === TRIAL_MISS_COST_ELSE
 }
 
 /**
@@ -4201,7 +4222,7 @@ const TRY_COST: readonly GuidePart[] = [
     lines: [
       '「前提を変えて試す」で、見逃しの損を動かします。',
       `見逃しの損を ${TRIAL_MISS_COST} にします。`,
-      `問題の値が既に ${TRIAL_MISS_COST} なので、${TRIAL_MISS_COST_ELSE} を入れます。`,
+      `問題の値が ${TRIAL_MISS_COST} 以下なので、${TRIAL_MISS_COST_ELSE} を入れます。`,
       '数の欄に値を入れると、結論が決め直されます。',
       '結果と問題は変わりません。',
     ],
@@ -4220,16 +4241,23 @@ const TRY_COST: readonly GuidePart[] = [
   {
     lines: [
       '「試した前提で答え合わせを数え直す」の表を読みます。',
+      '見逃しの損を上げると、境目の確率が下がります。',
+      '境目の確率が下がると、持っていく日は同じか多くなります。',
+      '見逃しの損を下げると、境目の確率が上がります。',
+      '境目の確率が上がると、持っていく日は同じか少なくなります。',
       '傘を持っていくと答えた日の数を見ます。',
       '日の数が試す前とどう変わったかを見ます。',
-      '見逃しの損を下げると、境目の確率が上がります。',
-      'そのため、持っていく日は同じか少なくなります。',
     ],
     target: (doc) => trialCheck(doc) ?? trialCard(doc),
-    run: chapter6(
-      0,
-      readTrial((doc) => trialCheck(doc) ?? trialCard(doc), '数え直した表'),
-    ),
+    run: chapter6(0, async (ctx) => {
+      await readTrial((doc) => trialCheck(doc) ?? trialCard(doc), '数え直した表')(ctx)
+      // 見逃しの損を上げたか下げたかに合う文だけを出す (問題の値が TRIAL_MISS_COST 以下で, 案内が
+      // TRIAL_MISS_COST_ELSE に上げたときに, 下げたときの文を出さないようにするため)
+      if (missRaised(ctx.doc)) {
+        await ctx.say(2)
+        ctx.jump(5)
+      } else ctx.jump(3)
+    }),
   },
   {
     lines: [
