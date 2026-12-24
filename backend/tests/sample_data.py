@@ -322,8 +322,10 @@ def write_noisy(root: Path) -> None:
             2 * np.pi * pitch * times + rng.uniform(0, np.pi)
         )
         noisy = clean + rng.normal(0, 0.1, rate)
-        for path, values in ((root / CLEAN_FOLDER / name, clean),
-                             (root / name, noisy)):
+        for path, values in (
+            (root / CLEAN_FOLDER / name, clean),
+            (root / name, noisy),
+        ):
             samples = (np.clip(values, -1, 1) * 32767).astype("<i2")
             with wave.open(str(path), "wb") as out:
                 out.setnchannels(1)
