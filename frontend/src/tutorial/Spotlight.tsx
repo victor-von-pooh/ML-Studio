@@ -21,6 +21,9 @@ const PRIMARY =
 const PLAIN =
   'rounded-md border border-line px-3 py-1 text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
+/** 吹き出しを移す先の要素がスクロールで動いている間, フェードアウトを終えてから移すのを待つ長さの上限 (ms) */
+const SETTLE_LIMIT = 1000
+
 /**
  * 画面の案内の重ねと吹き出し (docs/DESIGN.md の 12 の節の「画面の案内」). 今光らせる要素のまわりを残して
  * 画面を暗くし, 横に吹き出しを出す. 吹き出しの文は 1 つずつ出し, 替えるときはフェードアウトしてから次の文を
@@ -45,8 +48,14 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const [glide, setGlide] = useState(false)
   // 「次へ」を待つ間に光らせる要素が替わったとき (次の手順で押す所へ移るとき) は, 吹き出しをフェードアウトして
   // から新しい所へ移し, フェードインする. to は移る先の要素 (画面を操作しない章で光らせる所が無くなるときは
-  // null), until はフェードアウトを終える時刻
-  const moving = useRef<{ to: Element | null; until: number } | null>(null)
+  // null), until はフェードアウトを終える時刻, at は移る先の要素を前のフレームで読んだ位置. 移る先の要素が
+  // スクロールで動いている間は, 止まるまで (フェードアウトを終えてから SETTLE_LIMIT まで) 移すのを待つ (動いて
+  // いる所に出すと, 置き場所が光らせる所の上から横へ替わるなどして, 出てくる途中の吹き出しが跳ぶため)
+  const moving = useRef<{
+    to: Element | null
+    until: number
+    at: { top: number; left: number } | null
+  } | null>(null)
   const [hiding, setHiding] = useState(false)
   // 案内を始めてから, 吹き出しを一度置いたか (始めた所では, フェードせずにすぐ置くため)
   const placed = useRef(false)
@@ -96,14 +105,22 @@ export function Spotlight({ guide }: { guide: Guide }) {
         (from === null || from.isConnected) &&
         moving.current?.to !== shown
       ) {
-        moving.current = { to: shown, until: Date.now() + fade }
+        moving.current = { to: shown, until: Date.now() + fade, at: null }
         trace('balloon-move', { fade })
       }
+      let stirring = false
+      if (moving.current !== null && moving.current.to !== null) {
+        const at = moving.current.to.getBoundingClientRect()
+        const last = moving.current.at
+        stirring = last === null || Math.abs(at.top - last.top) + Math.abs(at.left - last.left) > 1
+        moving.current.at = { top: at.top, left: at.left }
+      }
+      const now = Date.now()
       const held =
         moving.current !== null &&
         moving.current.to === shown &&
         (from === null || from.isConnected) &&
-        Date.now() < moving.current.until
+        (now < moving.current.until || (stirring && now < moving.current.until + SETTLE_LIMIT))
       if (held) shown = from
       setHiding((now) => (now === held ? now : held))
       const rect = shown?.getBoundingClientRect()
