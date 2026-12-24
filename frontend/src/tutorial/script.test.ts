@@ -2647,10 +2647,15 @@ describe('6 章の台本', () => {
     expect(calls).toEqual([])
   })
 
-  it('見逃しの損が既に試す値のときは, 別の値を入れる文を出して結論を決め直させる', async () => {
+  it('見逃しの損が試す値以下のときは, 上げる値を入れる文を出して結論を決め直させる', async () => {
     for (const [miss, want, typed] of [
       ['5', [0, 1, 3, 4], TRIAL_MISS_COST],
+      ['3', [0, 1, 3, 4], TRIAL_MISS_COST],
+      // 空の欄は 0 と数えず, 試す値を入れる
+      ['', [0, 1, 3, 4], TRIAL_MISS_COST],
       [TRIAL_MISS_COST, [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
+      [`${TRIAL_MISS_COST}.0`, [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
+      ['1', [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
     ] as const) {
       resultPage(true, trial(miss))
       const values: string[] = []
@@ -2675,7 +2680,7 @@ describe('6 章の台本', () => {
     for (const [miss, want] of [
       // 付録の値から TRIAL_MISS_COST に下げた: 境目の確率が上がり, 持っていく日は同じか少なくなる
       [TRIAL_MISS_COST, [0, 3, 4, 5, 6]],
-      // 問題の値が既に TRIAL_MISS_COST で, TRIAL_MISS_COST_ELSE に上げた: 持っていく日は同じか多くなる
+      // 問題の値が TRIAL_MISS_COST 以下で, TRIAL_MISS_COST_ELSE に上げた: 持っていく日は同じか多くなる
       [TRIAL_MISS_COST_ELSE, [0, 1, 2, 5, 6]],
     ] as const) {
       resultPage(true, trial(miss))
@@ -2693,23 +2698,26 @@ describe('6 章の台本', () => {
   })
 
   it('この区切りで試した値が欄に残っていれば, 入れ直さず, 入れる文も出さずに決め直した結論を待つ', async () => {
-    // 試す値を入れた後に止めて続けた: 欄は試した値のままで, 「元に戻す」が押せる
-    resultPage(true, trial(TRIAL_MISS_COST))
-    ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
-    const values: string[] = []
-    const ctx = started()
-    ctx.type = async (_element, text) => void values.push(text)
-    // 決め直しは少し後に届く
-    setTimeout(() => {
-      document
-        .querySelector('[aria-label="結論"]')!
-        .insertAdjacentHTML('beforeend', '<p data-tried>前提を変えて試した結論。</p>')
-    }, 50)
-    const near: string[] = []
-    expect(await shownLines(part(0, 1), ctx, near)).toEqual([0, 3, 4])
-    expect(values).toEqual([])
-    expect(near).toEqual(['見逃し 1 日の損 (数)'])
-    expect(conclusionCard(document)?.querySelector('[data-tried]')).not.toBeNull()
+    // 試す値を入れた後に止めて続けた: 欄は試した値のままで, 「元に戻す」が押せる. 問題の値が試す値以下で
+    // 上げる値を入れた後も同じ
+    for (const miss of [TRIAL_MISS_COST, TRIAL_MISS_COST_ELSE]) {
+      resultPage(true, trial(miss))
+      ;(document.getElementById('reset') as HTMLButtonElement).disabled = false
+      const values: string[] = []
+      const ctx = started()
+      ctx.type = async (_element, text) => void values.push(text)
+      // 決め直しは少し後に届く
+      setTimeout(() => {
+        document
+          .querySelector('[aria-label="結論"]')!
+          .insertAdjacentHTML('beforeend', '<p data-tried>前提を変えて試した結論。</p>')
+      }, 50)
+      const near: string[] = []
+      expect(await shownLines(part(0, 1), ctx, near), miss).toEqual([0, 3, 4])
+      expect(values, miss).toEqual([])
+      expect(near).toEqual(['見逃し 1 日の損 (数)'])
+      expect(conclusionCard(document)?.querySelector('[data-tried]')).not.toBeNull()
+    }
   })
 
   it('2 段目を書き出し直す区切りは, 名前を入れる前に名前の文を出し, 書き出した後に続けたときは何もしない', async () => {

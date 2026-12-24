@@ -3565,8 +3565,8 @@ async function openTrial(
 }
 
 /**
- * 見逃しの損を入れる所で, 手順の文を出す位置. cost は TRIAL_MISS_COST を入れる前, other は欄が既に
- * TRIAL_MISS_COST なので TRIAL_MISS_COST_ELSE を入れる前 (どちらか一方だけを出す), after は入れた後
+ * 見逃しの損を入れる所で, 手順の文を出す位置. cost は TRIAL_MISS_COST を入れる前, other は欄が
+ * TRIAL_MISS_COST 以下なので TRIAL_MISS_COST_ELSE を入れる前 (どちらか一方だけを出す), after は入れた後
  */
 interface MissCostLines {
   cost: number
@@ -3575,7 +3575,7 @@ interface MissCostLines {
 }
 
 /**
- * 見逃しの損に TRIAL_MISS_COST (既にその値なら TRIAL_MISS_COST_ELSE) を 1 字ずつ入れ, 結論が試した前提で
+ * 見逃しの損に TRIAL_MISS_COST (欄がその値以下なら TRIAL_MISS_COST_ELSE) を 1 字ずつ入れ, 結論が試した前提で
  * 決め直されるのを待つ (決め直しは少し待ってから送られる. 答え合わせの無い結果では数え直しの表が出ないので,
  * 結論の文が替わるか表が出るかで見る). lines を渡すと, 入れる値に合う文を出してから入れる
  */
@@ -3584,10 +3584,13 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
   await openTrial(ctx)
   const field = await waitFor(() => missField(doc), signal, '見逃しの損の欄')
   const before = conclusionCard(doc)?.textContent ?? ''
-  const tried = field.value.trim() === TRIAL_MISS_COST && trialButton(doc, '元に戻す') !== null
+  const value = field.value.trim()
+  const tried =
+    (value === TRIAL_MISS_COST || value === TRIAL_MISS_COST_ELSE) &&
+    trialButton(doc, '元に戻す') !== null
   if (tried) {
-    // この区切りで TRIAL_MISS_COST を入れた後に止めて続けたときは, 試した値が欄に残っている (「元に戻す」が
-    // 押せる). 入れ直さず, 入れる文も飛ばして, 試した前提で決め直されるのを待つ
+    // この区切りで TRIAL_MISS_COST か TRIAL_MISS_COST_ELSE を入れた後に止めて続けたときは, 試した値が欄に残って
+    // いる (「元に戻す」が押せる). 入れ直さず, 入れる文も飛ばして, 試した前提で決め直されるのを待つ
     if (lines) {
       ctx.jump(lines.after)
       await ctx.say(lines.after, field)
@@ -3601,8 +3604,10 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
     )
     return
   }
-  // 前に試した値を問題に反映していると, 欄は既に TRIAL_MISS_COST で, 入れても結論が決め直されないため
-  const again = field.value.trim() === TRIAL_MISS_COST
+  // 問題の値が TRIAL_MISS_COST 以下なら, TRIAL_MISS_COST_ELSE を入れて上げる. 前に試した値を問題に反映して
+  // いると欄は既に TRIAL_MISS_COST で, 同じ値を入れても結論が決め直されない. 上げたか下げたかは, 後で欄の
+  // 値から見分ける (missRaised). 空の欄には TRIAL_MISS_COST を入れる
+  const again = value !== '' && Number(value) <= Number(TRIAL_MISS_COST)
   if (lines) {
     if (again) ctx.jump(lines.other)
     await ctx.say(again ? lines.other : lines.cost, field)
@@ -3620,9 +3625,8 @@ async function tryMissCost(ctx: GuideContext, lines?: MissCostLines): Promise<vo
 }
 
 /**
- * 「前提を変えて試す」で案内が見逃しの損を上げたか. 案内は, 問題の値が既に TRIAL_MISS_COST のときだけ
- * TRIAL_MISS_COST_ELSE を入れて上げ, 他は TRIAL_MISS_COST を入れて付録の値から下げる (tryMissCost) ので,
- * 欄の値で見分ける
+ * 「前提を変えて試す」で案内が見逃しの損を上げたか. 案内は, 問題の値が TRIAL_MISS_COST 以下のときだけ
+ * TRIAL_MISS_COST_ELSE を入れて上げ, 他は TRIAL_MISS_COST を入れて下げる (tryMissCost) ので, 欄の値で見分ける
  */
 function missRaised(doc: Document): boolean {
   return missField(doc)?.value.trim() === TRIAL_MISS_COST_ELSE
@@ -4217,7 +4221,7 @@ const TRY_COST: readonly GuidePart[] = [
     lines: [
       '「前提を変えて試す」で、見逃しの損を動かします。',
       `見逃しの損を ${TRIAL_MISS_COST} にします。`,
-      `問題の値が既に ${TRIAL_MISS_COST} なので、${TRIAL_MISS_COST_ELSE} を入れます。`,
+      `問題の値が ${TRIAL_MISS_COST} 以下なので、${TRIAL_MISS_COST_ELSE} を入れます。`,
       '数の欄に値を入れると、結論が決め直されます。',
       '結果と問題は変わりません。',
     ],
@@ -4246,8 +4250,8 @@ const TRY_COST: readonly GuidePart[] = [
     target: (doc) => trialCheck(doc) ?? trialCard(doc),
     run: chapter6(0, async (ctx) => {
       await readTrial((doc) => trialCheck(doc) ?? trialCard(doc), '数え直した表')(ctx)
-      // 見逃しの損を上げたか下げたかに合う文だけを出す (問題の値が既に TRIAL_MISS_COST で, 案内が
-      // TRIAL_MISS_COST_ELSE に上げたときに, 下げたときの文を出さないため)
+      // 見逃しの損を上げたか下げたかに合う文だけを出す (問題の値が TRIAL_MISS_COST 以下で, 案内が
+      // TRIAL_MISS_COST_ELSE に上げたときに, 下げたときの文を出さないようにするため)
       if (missRaised(ctx.doc)) {
         await ctx.say(2)
         ctx.jump(5)
