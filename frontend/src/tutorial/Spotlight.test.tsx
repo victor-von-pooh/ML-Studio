@@ -226,6 +226,138 @@ describe('画面の案内の吹き出し', () => {
       expect(Math.abs(Number.parseFloat(region().style.top) - stopped)).toBeLessThan(80)
     })
 
+    it('移す先の所が動き続けても, フェードアウトを終えてから 1 秒で待つのをやめて移す', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      let start = 0
+      const second = document.createElement('button')
+      second.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 40, y: 600 - ((Date.now() - start) % 200), width: 80, height: 30 })
+      document.body.append(second)
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      target = second
+      start = Date.now()
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 900)
+      })
+      // 移す先が動き続けている間は消したまま待つ
+      expect(region()).toHaveStyle({ opacity: '0' })
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      // 待つ長さの上限を過ぎたら, 動いていても移して出す
+      expect(region()).toHaveStyle({ opacity: '1' })
+    })
+
+    it('移して出した後に移す先が少し動いても, 吹き出しを消し直さずに付いて動かす', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      let y = 500
+      const second = document.createElement('button')
+      second.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y, width: 80, height: 30 })
+      document.body.append(second)
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      target = second
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 100)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      const before = Number.parseFloat(region().style.top)
+      // 移した後に, 読み込みで画面がずれて移す先が 40px 下がる
+      y = 540
+      for (let i = 0; i < 10; i++) {
+        act(() => {
+          vi.advanceTimersByTime(20)
+        })
+        expect(region()).toHaveStyle({ opacity: '1' })
+      }
+      expect(Number.parseFloat(region().style.top)).toBe(before + 40)
+    })
+
+    it('吹き出しを消して移している間は押せず, 「次へ」への focus は出してから移す', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      // 手順を終えて「次へ」を待つ形になり, 次の手順で押す所へ移す
+      target = second
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      expect(region()).toHaveStyle({ opacity: '0', pointerEvents: 'none' })
+      expect(screen.getByRole('button', { name: '次へ' })).not.toHaveFocus()
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 100)
+      })
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(region().style.pointerEvents).toBe('')
+      expect(screen.getByRole('button', { name: '次へ' })).toHaveFocus()
+    })
+
+    it('文ごとに光らせる所を決めた手順で, 移す先が動いて吹き出しを消している間に替わった文は, 出してから時間を測る', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      let start = 0
+      const second = document.createElement('button')
+      // 次の所は, 文が替わってからフェードの長さより 300ms 長くスクロールで動き続ける
+      second.getBoundingClientRect = () => {
+        const moved = start === 0 ? 0 : Math.min(Date.now() - start, GUIDE_TIMING.fade + 300)
+        return DOMRect.fromRect({ x: 40, y: 600 - moved / 2, width: 80, height: 30 })
+      }
+      document.body.append(second)
+      const reading: GuideStep = {
+        ...step(false),
+        lines: ['最初の文です。', '次の文です。'],
+        lineTargets: [() => first, () => second],
+      }
+      const shownAt: { text: string; visible: string }[] = []
+      const region = () => screen.getByRole('region', { name: '画面の案内' })
+      let target: Element = first
+      const guide = fakeGuide({
+        phase: 'running',
+        step: reading,
+        currentTarget: () => target,
+        onShown: (text) =>
+          shownAt.push({
+            text,
+            visible:
+              document.querySelector<HTMLElement>('[aria-label="画面の案内"]')?.style.opacity ?? '',
+          }),
+      })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      target = second
+      start = Date.now()
+      rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 100)
+      })
+      // 文は替わったが, 吹き出しを消している間は見え始めたことにしない
+      expect(region()).toHaveTextContent('次の文です。')
+      expect(shownAt.map((item) => item.text)).toEqual(['最初の文です。'])
+      act(() => {
+        vi.advanceTimersByTime(400)
+      })
+      // 吹き出しを出したときに, 見え始めたことにする
+      expect(region()).toHaveStyle({ opacity: '1' })
+      expect(shownAt.at(-1)).toEqual({ text: '次の文です。', visible: '1' })
+      expect(shownAt.filter((item) => item.text === '次の文です。')).toHaveLength(1)
+    })
+
     it('文ごとに光らせる所を決めた手順で同じ所を光らせたまま短い文に替わっても, 吹き出しを長い文の所に残す', () => {
       vi.useFakeTimers()
       // jsdom は描画しないので, 吹き出しの高さを文の長さで決める (長い文は 2 行)
@@ -271,6 +403,95 @@ describe('画面の案内の吹き出し', () => {
         // 次の短い文でも, 上へ戻さずに左に残す
         expect(region()).toHaveTextContent('次の短い文です。')
         expect(region().style.left).toBe(left)
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+      }
+    })
+
+    it('光らせる所が替わったら, 前の所で測った一番高い高さを使わない', () => {
+      vi.useFakeTimers()
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('aria-label') !== '画面の案内') return 0
+          return this.textContent?.includes('長い') ? 160 : 120
+        },
+      })
+      try {
+        // 縦に長い所を 2 つ (同じ置き場所. 上には短い文の吹き出しだけが入る)
+        const tall = () => {
+          const element = document.createElement('li')
+          element.getBoundingClientRect = () =>
+            DOMRect.fromRect({ x: 600, y: 150, width: 300, height: 560 })
+          document.body.append(element)
+          return element
+        }
+        const first = tall()
+        const second = tall()
+        const reading: GuideStep = {
+          ...step(false),
+          lines: ['長い文で、吹き出しが 2 行になります。', '次の短い文です。'],
+          lineTargets: [() => first, () => second],
+        }
+        let target: Element = first
+        const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => target })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+        expect(Number.parseFloat(region().style.left)).toBeLessThan(600)
+        target = second
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+        })
+        // 新しい所では短い文の高さで置くので, 上に置く
+        expect(region()).toHaveTextContent('次の短い文です。')
+        expect(region().style.left).toBe('600px')
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+      }
+    })
+
+    it('文ごとに光らせる所を決めていない手順 (3 章から 6 章) では, 一番高い高さを使わずに置き直す', () => {
+      vi.useFakeTimers()
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('aria-label') !== '画面の案内') return 0
+          return this.textContent?.includes('長い') ? 160 : 120
+        },
+      })
+      try {
+        const tall = document.createElement('li')
+        tall.getBoundingClientRect = () =>
+          DOMRect.fromRect({ x: 600, y: 150, width: 300, height: 560 })
+        document.body.append(tall)
+        const operating: GuideStep = {
+          ...step(false),
+          lines: ['短い文です。', '長い文で、吹き出しが 2 行になります。', '次の短い文です。'],
+        }
+        const guide = fakeGuide({ phase: 'running', step: operating, currentTarget: () => tall })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        act(() => {
+          vi.advanceTimersByTime(50)
+        })
+        expect(region().style.left).toBe('600px')
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+        })
+        expect(Number.parseFloat(region().style.left)).toBeLessThan(600)
+        rerender(<Spotlight guide={{ ...guide, line: 2 }} />)
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 50)
+        })
+        // 短い文に戻ったら, 前と同じく上に置き直す
+        expect(region().style.left).toBe('600px')
       } finally {
         if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
       }
