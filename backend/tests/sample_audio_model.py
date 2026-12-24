@@ -1,6 +1,6 @@
 """
-E2E テストの音声の分類と文字起こしで使う, 小さな Whisper と小さな wav2vec2 を
-手元のキャッシュに置くスクリプト
+E2E テストの音声の分類, 文字起こし, 時間の区間で使う, 小さな Whisper と
+小さな wav2vec2 を手元のキャッシュに置くスクリプト
 
 既製の音声モデルを微調整する通しを, ネットワークに出ずに流すため. 隠れ層の
 大きさと入力の形は openai/whisper-tiny と同じにし (勧める同梱の例
@@ -11,6 +11,9 @@ tests/test_text_assembly.py の save_tiny_whisper と同じ作り方).
 CTC で文字起こしをする通しには, 1 文字 1 語の語彙の Wav2Vec2ForCTC を置く
 (勧める同梱の例 pretrained_speech_to_text_ctc の
 facebook/wav2vec2-base-960h と同じ作り. 層を減らして小さくする).
+時間の区間の通しには, 頭の無い Wav2Vec2Model を置く (勧める同梱の例
+pretrained_audio_segments の facebook/wav2vec2-base と同じ作りで, 隠れ層の
+大きさを例の頭の幅 768 にそろえ, 層を減らす).
 Hugging Face のキャッシュの形 (models--<名前>/snapshots/<ハッシュ>, refs/main)
 で置くので, ネットワークに出ない設定 (HF_HUB_OFFLINE) でも名前で読め,
 ML-EDA がリビジョンをハッシュに固定できる. e2e/serve.sh が起動の前に流す.
@@ -32,6 +35,10 @@ MODEL_NAME = "ml-studio-e2e/tiny-whisper"
 # CTC の小さな wav2vec2 の名前 (e2e の journey-speech-ctc.spec.ts がデータの
 # 分析の段階で書く)
 CTC_MODEL_NAME = "ml-studio-e2e/tiny-wav2vec2-ctc"
+
+# 頭の無い小さな wav2vec2 の名前 (e2e の journey-segments.spec.ts がデータの
+# 分析の段階で書く)
+BASE_MODEL_NAME = "ml-studio-e2e/tiny-wav2vec2"
 
 # CTC の tokenizer の語彙の並び. wav2vec2-base-960h と同じく, 詰め物 (CTC の
 # 空白を兼ねる) が 0, 始まりと終わりと分からない語が 1 から 3, 語の区切りの
@@ -158,6 +165,54 @@ def place_ctc(cache: Path, torch: Any, transformers: Any) -> None:
     transformers.Wav2Vec2ForCTC(config).save_pretrained(path)
 
 
+def place_base(cache: Path, torch: Any, transformers: Any) -> None:
+    """
+    頭の無い小さな Wav2Vec2Model と, 波形の feature extractor をキャッシュに
+    置く関数
+
+    Parameters
+    ----------
+    cache: Path
+        キャッシュの hub のディレクトリ
+    torch: Any
+        torch のモジュール
+    transformers: Any
+        transformers のモジュール
+
+    Returns
+    ----------
+    None
+    """
+    path = snapshot_dir(cache, BASE_MODEL_NAME)
+
+    # 16 kHz の波形をそのまま受け, 注意のマスクを返さない (wav2vec2-base と
+    # 同じ. ML-EDA の特徴の抽出は秒数で長さをそろえる)
+    transformers.Wav2Vec2FeatureExtractor(
+        feature_size=1,
+        sampling_rate=16000,
+        padding_value=0.0,
+        do_normalize=True,
+        return_attention_mask=False,
+    ).save_pretrained(path)
+
+    # 畳み込みの刻みと窓は wav2vec2-base と同じで (16 kHz の 1 秒が 49 の
+    # 刻みになる), 畳み込みの幅と層を減らす. 隠れ層は, 勧める同梱の例の
+    # 正規化と頭が受ける wav2vec2-base の 768 のままにする (違うと, 入力と
+    # 出力を作っても正規化と頭の幅が合わない). 保存した設定の
+    # architectures は Wav2Vec2Model になる. 重みは種を固定した乱数
+    torch.manual_seed(0)
+    config = transformers.Wav2Vec2Config(
+        hidden_size=768,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        intermediate_size=64,
+        conv_dim=(16,) * 7,
+        num_conv_pos_embeddings=16,
+        num_conv_pos_embedding_groups=16,
+    )
+    transformers.Wav2Vec2Model(config).save_pretrained(path)
+
+
 def main() -> None:
     """
     小さな Whisper と小さな wav2vec2 を, tokenizer と feature extractor と
@@ -230,7 +285,11 @@ def main() -> None:
     transformers.WhisperForConditionalGeneration(config).save_pretrained(path)
     transformers.WhisperFeatureExtractor().save_pretrained(path)
     place_ctc(cache, torch, transformers)
-    print(f"音声のモデルを置きました: {MODEL_NAME}, {CTC_MODEL_NAME}")
+    place_base(cache, torch, transformers)
+    print(
+        "音声のモデルを置きました: "
+        f"{MODEL_NAME}, {CTC_MODEL_NAME}, {BASE_MODEL_NAME}"
+    )
 
 
 if __name__ == "__main__":

@@ -30,8 +30,9 @@ import {
 // 5 mm にして 2 段目を作り直し, 2 つの結果を比べの画面に並べる. 学習を含むので journey の project で
 // 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする.
 // 4 章は学習・評価の段階へ移ってから学習を開始するまでを 1 つの手順で流すので, 4 章を始める前に, 既定で使う
-// 差分で 1 にする. 6 章は, e2e が使う人として, 学習を開始する前に欄を書き替える. 案内の待ち (文を出しておく時間,
-// カーソルの動き, 1 字ずつ入れる間, 押す前後の間) は 0 にする
+// 差分で 1 にする. 6 章も 2 段目を書き出し直してから学習を開始するまでを 1 つの手順で流すので, 書き出し直して
+// データの分析の段階へ移ったら, 同じ差分で 1 にし直す. 案内の待ち (文を出しておく時間, カーソルの動き, 1 字ずつ
+// 入れる間, 押す前後の間) は 0 にする
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 180_000 }
@@ -158,40 +159,6 @@ async function overwriteUntil(
     await page.waitForTimeout(1_000)
   }
   await expect(stop).toBeVisible(wait)
-}
-
-/**
- * 学習のプロジェクトのダイアログの保存先の場所を読み, 学習の環境に ML-Studio の Python を置く (環境を
- * 作らずに学習を始めるため. journey.spec.ts と同じ)
- */
-async function placePython(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
-  const target = dialog
-    .getByRole('region', { name: '学習のプロジェクトに保存' })
-    .getByRole('group', { name: '保存先' })
-  await target.getByText('場所', { exact: true }).click()
-  const place = await target.getByText(/\/models\/model\.yaml$/).innerText()
-  placeTrainingPython(place.replace(/\/models\/model\.yaml$/, ''))
-}
-
-/**
- * 学習を起動する画面で, エポック数を 1 にする (使う人として書き替える). 吹き出しは前の手順の
- * 最後の文を出したまま「調整する」の欄の上に重なることがあるので, 欄はキーボードで開く (使う人も,
- * 重なっている間はマウスでは押せない. 「次へ」を待つ間の吹き出しの置き場所は, まだ決めていない)
- */
-async function oneEpoch(page: Page): Promise<void> {
-  const fold = page.getByRole('button', { name: /^調整する/ })
-  await expect(fold).toBeVisible({ timeout: 30_000 })
-  if ((await fold.getAttribute('aria-expanded')) !== 'true') {
-    await fold.focus()
-    await fold.press('Enter')
-  }
-  await expect(fold).toHaveAttribute('aria-expanded', 'true')
-  const epochs = page.getByLabel('エポック数')
-  // 学習の設定は, 学習のプロジェクトの Python で読んでからフォームに出す (初めは時間がかかる)
-  await expect(epochs).toBeVisible({ timeout: 180_000 })
-  await epochs.fill('1')
-  await epochs.press('Enter')
 }
 
 test('チュートリアルの画面の案内で 3 章の後に「次へ」だけで 4 章の学習と判定から 6 章の結果の比べまで通せる', async ({
@@ -447,36 +414,66 @@ async function settle(page: Page, bubble: Locator, next: Locator, file: string):
 async function runChapter6(page: Page, file: string, made: string): Promise<void> {
   const total = CHAPTER6_GUIDE.length
   const bubble = await startGuide(page, '6 / 7', total)
+  const rows = page
+    .getByTestId('tutorial-panel')
+    .getByRole('list', { name: '手順' })
+    .getByRole('listitem')
   for (let index = 0; index < total; index++) {
-    const text = guideText(CHAPTER6_GUIDE[index]!)
+    const step = CHAPTER6_GUIDE[index]!
     const next = stepDone(bubble)
-    // 次の手順を流す前に, 使う人として学習の準備をする
-    if (text.includes('「学習・評価の段階へ」を押します')) await placePython(page)
-    if (text.includes('「学習を開始」を押します')) await oneEpoch(page)
+    // 2 段目を書き出し直すと, 既定で使う差分は書き出した既定に戻る. 学習までやり直す手順は書き出しから学習の
+    // 開始までを 1 つの手順で流すので, データの分析の段階へ移ったら, 使う人として学習の準備をし直す
+    const prepared = step.lines.includes('「学習を開始」を押します。')
+      ? page.waitForURL(/\/data[/?]/, TRAINED).then(() => prepareTraining(page, made))
+      : null
     if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    if (text.includes('見逃しの損を')) {
-      // 損の値は 1 字ずつ入るので, 入れている途中を撮る
-      if (text.startsWith('「前提を変えて試す」で')) {
-        await page.waitForTimeout(500)
-        await snap(page, 'ch6-typing-miss')
-      }
-    }
-    if (text.includes('「比べる値」を')) {
-      await page.waitForTimeout(700)
-      await snap(page, 'ch6-typing-derive')
-    }
+    // 欄では, 流している手順の見出しの行に今の印が付く (1 つの手順が見出し 1 つに当たる)
+    await expect(rows.nth(step.panelStep!)).toHaveAttribute('aria-current', 'step')
     await settle(page, bubble, next, file)
+    await prepared
     await expect(next).toBeVisible(TRAINED)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
-    await expect(bubble).toContainText(CHAPTER6_GUIDE[index]!.lines.at(-1)!)
-    // 読む所と, 使う人が決める所は光らせたまま止まる
-    if (
-      /^(「結論」|「試した前提|この値を採るか|「何が違うか」|「比べる相手との損の差」)/.test(text)
-    ) {
-      await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
-      await snap(page, `ch6-${index}`)
-    }
+    await expect(bubble).toContainText(step.lines.at(-1)!)
+    // 「次へ」を待つ間は, 次の手順で最初に押す所を光らせて止まる. 判定のカードと比べの表を読む手順は, 読む所を
+    // 光らせたまま止まる
+    if (index === 0)
+      await expectSpotlight(
+        page,
+        page.getByRole('navigation', { name: '段階' }).getByRole('link', { name: /問題の設定/ }),
+        '損の比を元に戻した後',
+      )
+    if (index === 1)
+      await expectSpotlight(
+        page,
+        page
+          .getByRole('region', { name: '段', exact: true })
+          .getByRole('listitem')
+          .filter({ hasText: '2 段目' })
+          .getByRole('button', { name: '書き出す', exact: true }),
+        '2 段目を読み直した後',
+      )
+    if (index === 2)
+      await expectSpotlight(
+        page,
+        page.locator('#stage section[aria-labelledby]:has(> h2)').first(),
+        '作り直した 2 段目の判定を読んだ後',
+      )
+    if (index === 3)
+      await expectSpotlight(
+        page,
+        page.getByRole('button', { name: /^調整する/ }),
+        'もう一度推論した後',
+      )
+    if (index === 4)
+      await expectSpotlight(
+        page,
+        page.getByRole('row').filter({
+          has: page.getByRole('rowheader', { name: /^比べる相手との損の差/ }),
+        }),
+        '2 つの結果を比べた後',
+      )
+    await snap(page, `ch6-${index}`)
   }
 
   // 最後の手順を終えたら「次へ」を出さずに止まる

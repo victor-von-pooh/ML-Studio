@@ -2,7 +2,8 @@ import re
 from pathlib import Path
 
 import pytest
-from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES
+from ml_eda.segments import unseen_labels
+from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES, SPLIT_NAMES
 from ml_modelcontrol.templates import ARG_NAMES
 from ml_quest.verdict import KIND_NAMES
 
@@ -113,3 +114,35 @@ def test_e2e_head_rival_matches_owner() -> None:
     )
     assert found is not None
     assert found.group(1) == KIND_NAMES["head"]
+
+
+def test_eda_unseen_labels_split_names() -> None:
+    """
+    ML-EDA の区間の正解の手順が, 検証用とテスト用の分割に学習用に無い区間の
+    種類があると止めるときの文 (ml_eda.segments の unseen_labels) が, 分割を
+    ML-Inference の SPLIT_NAMES の valid と test の名前で呼ぶことを確かめる
+    関数
+
+    ML-EDA は ML-Inference に依存できないので, 名前を写している. 許可の
+    一覧にその写しが書いてあることも確かめる
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    found = {
+        "train": [[(0.0, 0.5, "low")]],
+        "valid": [[(0.0, 0.5, "mid")]],
+        "test": [[(0.1, 0.4, "high")]],
+    }
+    message = unseen_labels(found, ["low"])
+    assert message is not None
+    assert f"{SPLIT_NAMES['valid']}: mid" in message
+    assert f"{SPLIT_NAMES['test']}: high" in message
+    place = "ML-Fathom/ML-EDA/src/ml_eda/segments.py"
+    for split in ("valid", "test"):
+        assert (place, SPLIT_NAMES[split]) in allowed_pairs()
