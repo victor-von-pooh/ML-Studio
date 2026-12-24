@@ -1,8 +1,9 @@
 /**
  * 画面の案内のカーソル (docs/DESIGN.md の 12 の節の「画面の案内」). 案内が押す所と入れる欄へ動く, 半透明の
- * 赤い丸. 押せない形 (pointer-events: none) にし, 使う人の操作を妨げない. 段階の画面のダイアログ
- * (showModal) は最上の層に出るので, カーソルも popover で最上の層に置き, ダイアログが開くたびに上へ出し直す.
- * React の外で DOM を直に動かす (位置を毎フレーム描き直さずに, CSS の transition で動かすため)
+ * 赤い丸. 指すときだけ出すので, 隠した形で作り, 最初に動かす所で出す. 押せない形 (pointer-events: none)
+ * にし, 使う人の操作を妨げない. 段階の画面のダイアログ (showModal) は最上の層に出るので, カーソルも popover
+ * で最上の層に置き, ダイアログが開くたびに上へ出し直す. React の外で DOM を直に動かす (位置を毎フレーム
+ * 描き直さずに, CSS の transition で動かすため)
  */
 
 /** カーソルの丸の直径 (px) */
@@ -18,8 +19,8 @@ export interface GuideCursor {
    */
   move: (x: number, y: number, ms: number, appear?: number) => void
   /**
-   * 次に動かすまで隠す (ダイアログが開いたか閉じたとき. 元の場所に残ると, 関係の無い所を指して見えるため).
-   * animate が false (動きを減らす設定) ならすぐ消す
+   * 次に動かすまで隠す (指していない間. 元の場所に残ると, 関係の無い所を指して見えるため). animate が
+   * false (動きを減らす設定) ならすぐ消す
    */
   hide: (animate?: boolean) => void
   /** 隠しているか */
@@ -35,7 +36,10 @@ function canPopover(element: HTMLElement): boolean {
   return typeof element.showPopover === 'function' && typeof element.hidePopover === 'function'
 }
 
-/** カーソルを doc の body に足す. marker は案内の部品に付ける目印 (この中の操作は使う人の操作に数えない) */
+/**
+ * カーソルを隠した形で doc の body に足す (最初に動かすときに出す). marker は案内の部品に付ける目印 (この中の
+ * 操作は使う人の操作に数えない)
+ */
 export function createCursor(doc: Document, marker: string): GuideCursor {
   const view = doc.defaultView
   let x = (view?.innerWidth ?? 1200) / 2
@@ -61,6 +65,8 @@ export function createCursor(doc: Document, marker: string): GuideCursor {
     pointerEvents: 'none',
     zIndex: '2147483647',
     boxSizing: 'border-box',
+    // 指すまで出さない (どこも指していないのに画面の中ほどに出ていると, そこを指して見えるため)
+    opacity: '0',
   })
   const ring = doc.createElement('span')
   Object.assign(ring.style, {
@@ -89,7 +95,7 @@ export function createCursor(doc: Document, marker: string): GuideCursor {
     })
     observer.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
   }
-  let hidden = false
+  let hidden = true
   return {
     position: () => ({ x, y }),
     move: (nextX, nextY, ms, appear = 0) => {
