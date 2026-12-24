@@ -5,8 +5,9 @@ ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
 音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
 (speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
-元の文と訳 (sentences), 画像の説明文の通しに使う画像と説明文 (captions) を
-指定の場所に作る. e2e/serve.sh が起動の前に流す
+元の文と訳 (sentences), 画像の説明文の通しに使う画像と説明文 (captions),
+雑音の除去の通しに使う雑音の入った音声と雑音の無い音声 (noisy) を指定の
+場所に作る. e2e/serve.sh が起動の前に流す
 (利用者の画面からは使わない)
 """
 
@@ -284,6 +285,55 @@ def write_beeps(root: Path) -> None:
         writer.writerows(rows)
 
 
+# 雑音の除去の通しの, 正解の表で雑音の無い音声を指す列の名前と, 雑音の無い
+# 音声を置くフォルダの名前
+CLEAN_COLUMN = "clean"
+CLEAN_FOLDER = "clean"
+
+
+def write_noisy(root: Path) -> None:
+    """
+    雑音の入った音声と, 雑音の無い正解の音声を書く関数
+
+    1 秒の 8 kHz, 16 bit, 1 チャンネルの音声を 24 件書く. 雑音の無い音声は
+    高さと大きさの違う正弦波で, CLEAN_FOLDER の下に置く. 雑音の入った音声は
+    それに白色雑音を足したもので, フォルダの直下に置く. 正解の表
+    metadata.csv の file_name の列が雑音の入った音声を, CLEAN_COLUMN の列が
+    雑音の無い音声 (フォルダからの相対パス) を指す. 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(3)
+    rate = 8000
+    (root / CLEAN_FOLDER).mkdir(parents=True, exist_ok=True)
+    times = np.arange(rate) / rate
+    rows = []
+    for index in range(24):
+        name = f"{index:02d}.wav"
+        pitch = rng.uniform(200, 800)
+        clean = rng.uniform(0.3, 0.6) * np.sin(
+            2 * np.pi * pitch * times + rng.uniform(0, np.pi)
+        )
+        noisy = clean + rng.normal(0, 0.1, rate)
+        for path, values in ((root / CLEAN_FOLDER / name, clean),
+                             (root / name, noisy)):
+            samples = (np.clip(values, -1, 1) * 32767).astype("<i2")
+            with wave.open(str(path), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(rate)
+                out.writeframes(samples.tobytes())
+        rows.append([name, f"{CLEAN_FOLDER}/{name}"])
+    write_text_table(root, rows, CLEAN_COLUMN)
+
+
 # 翻訳の通しの元の文 (かな) と訳 (英語). 勧める同梱の例
 # (Helsinki-NLP/opus-mt-ja-en) と同じく日本語を英語に訳す.
 # sample_seq2seq_models.py の小さな翻訳のモデルの語彙は, 英小文字と, この
@@ -414,6 +464,7 @@ def main() -> None:
     write_beeps(root / "beeps")
     write_sentences(root / "sentences")
     write_captions(root / "captions")
+    write_noisy(root / "noisy")
     print(f"E2E テストのデータを作りました: {root}")
 
 

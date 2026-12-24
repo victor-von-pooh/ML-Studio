@@ -345,12 +345,12 @@ verification:
 | `ml.reason` | そう決めた理由は何ですか | 文 | 必須 |  |
 | `ml.parts.N.role` | 機械学習はどの役割を担いますか | 選べる値の 1 つ | 必須 | `predict` (予測する), `generate` (生成する), `rank` (ランキング), `group` (クラスタリング), `effect` (効果を見積もる), `act` (観測から動作を決める) |
 | `ml.parts.N.unit` | 1 件の単位は何ですか | 選べる値の 1 つ | 必須 | `row` (行), `bundle` (まとまり), `pair` (対), `query` (要求と候補の組), `collection` (集まり), `window` (まとめる期間) |
-| `ml.parts.N.output` | 出力の形は何ですか | 選べる値の 1 つ | 必須 | `class` (クラス), `value` (値), `distribution` (分布), `region` (領域), `boxes` (バウンディングボックス), `position` (座標), `shape` (3D の形), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `ranking` (順位), `cluster` (グループ), `effect` (行動ごとの差), `action` (行動), `segments` (時間の区間) |
+| `ml.parts.N.output` | 出力の形は何ですか | 選べる値の 1 つ | 必須 | `class` (クラス), `value` (値), `distribution` (分布), `region` (領域), `boxes` (バウンディングボックス), `position` (座標), `shape` (3D の形), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `ranking` (順位), `cluster` (グループ), `effect` (行動ごとの差), `action` (行動), `segments` (時間の区間), `audio` (音声) |
 | `ml.parts.N.target.source` | 正解は誰が、いつ、どう確定させますか (正解の出どころ) | 選べる値の 1 つ | 必須 | `column` (データの列), `files` (対のファイル), `self` (自分自身), `none` (無い), `few` (少し), `process` (今の処理の出力), `objective` (目的の式), `feedback` (行動の結果), `intervention` (介入の記録), `human` (人の判断と好み), `instruction` (指示) |
 | `ml.parts.N.target.process.name` | 正解を作る今の処理の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.target.process.settings` | その処理の設定は何ですか | 文 | 任意 |  |
 | `ml.parts.N.method` | どう作りますか (作り方) | 選べる値の 1 つ | 必須 | `head` (既製の特徴の上に頭だけ学習), `partial` (一部を微調整), `finetune` (全体を微調整), `scratch` (一から学習) |
-| `ml.parts.N.target.kind` | 正解 (出力) の種類は何ですか | 選べる値の 1 つ | 必須 | `column` (表の列), `mask` (画像の領域), `boxes` (バウンディングボックス), `point_labels` (点ごとのクラス), `point_cloud` (点群), `position` (座標), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `anomaly` (異常か正常か), `demand` (予測期間の需要), `action` (行動), `segments` (時間の区間) |
+| `ml.parts.N.target.kind` | 正解 (出力) の種類は何ですか | 選べる値の 1 つ | 必須 | `column` (表の列), `mask` (画像の領域), `boxes` (バウンディングボックス), `point_labels` (点ごとのクラス), `point_cloud` (点群), `position` (座標), `text` (文), `structured` (構造化された生成物), `image` (画像), `table` (表), `anomaly` (異常か正常か), `demand` (予測期間の需要), `action` (行動), `segments` (時間の区間), `audio` (音声) |
 | `ml.parts.N.what` | 何を出させますか | 文 | 必須 |  |
 | `ml.parts.N.autonomous` | 機械学習が続けて自分で行動を選びますか (方策) | true か false | 任意 | `true` (はい), `false` (いいえ) |
 | `ml.parts.N.collect` | 行動の結果のデータはどう集めますか | 選べる値の 1 つ | 任意 | `log` (今ある記録から), `online` (実際に試しながら集める), `simulator` (シミュレータで試して集める) |
@@ -448,7 +448,7 @@ verification:
 
 | キー | 問い | 書き方 | 必須 | 選べる値 |
 | --- | --- | --- | --- | --- |
-| `ml.parts.N.evaluation.metric` | 最も良いモデルを何で選びますか | 選べる値の 1 つ | 必須 | `accuracy`, `loss` (cross-entropy loss), `mae`, `rmse`, `reward` (報酬), `iou`, `chamfer` (Chamfer 距離), `cer`, `segment_error` (区間の誤り率), `bleu`, `chrf`, `pass_rate` (要件を満たした割合), `miou`, `map`, `position_error` (平均位置誤差), `within_tolerance` (許容範囲に入った割合), `success_rate` (成功率), `fid`, `column_distance` (作った表と本物の表の列ごとの分布の近さ), `average_precision` (PR-AUC), `precision_at_k` (Precision@K), `recall_at_k` (Recall@K), `ndcg`, `silhouette` (シルエット係数), `qini` (Qini 係数), `other` (その他) |
+| `ml.parts.N.evaluation.metric` | 最も良いモデルを何で選びますか | 選べる値の 1 つ | 必須 | `accuracy`, `loss` (cross-entropy loss), `mae`, `rmse`, `reward` (報酬), `si_sdr` (SI-SDR), `iou`, `chamfer` (Chamfer 距離), `cer`, `segment_error` (区間の誤り率), `bleu`, `chrf`, `pass_rate` (要件を満たした割合), `miou`, `map`, `position_error` (平均位置誤差), `within_tolerance` (許容範囲に入った割合), `success_rate` (成功率), `fid`, `column_distance` (作った表と本物の表の列ごとの分布の近さ), `average_precision` (PR-AUC), `precision_at_k` (Precision@K), `recall_at_k` (Recall@K), `ndcg`, `silhouette` (シルエット係数), `qini` (Qini 係数), `other` (その他) |
 | `ml.parts.N.evaluation.name` | その指標の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.evaluation.better` | その指標は小さいほど良いですか、大きいほど良いですか | 選べる値の 1 つ | 必須 | `lower` (小さいほど良い), `higher` (大きいほど良い) |
 | `ml.parts.N.uplift.k` | 評価で見る上位の割合 K はいくつですか (0 より大きく 1 以下) | 数 | 必須 |  |
