@@ -416,7 +416,7 @@ async function runChapter6(page: Page, file: string, made: string): Promise<void
   const bubble = await startGuide(page, '6 / 7', total)
   const rows = page
     .getByTestId('tutorial-panel')
-    .getByRole('list', { name: '手順' })
+    .getByRole('list', { name: '手順', exact: true })
     .getByRole('listitem')
   for (let index = 0; index < total; index++) {
     const step = CHAPTER6_GUIDE[index]!
