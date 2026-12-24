@@ -3103,12 +3103,12 @@ function resultShown(doc: Document): boolean {
 /**
  * 「段をつないで推論する」を押し, 結果の画面が開くのを待つ. 推論の長さはデータで変わるので打ち切らない.
  * 元の実験の判定が赤なら, 結論を見るかは使う人が決めるので, 「承知の上で結論を見る」を光らせて待つ.
- * lines を渡すと, 押す前に手順の文の lines.press 番目を, 結果の画面が開いたら lines.opened 番目を
+ * lines を渡すと, 押す前に手順の文の lines.press 番目と lines.chained 番目を, 結果の画面が開いたら lines.opened 番目を
  * 「最終の答え」の近くに出す
  */
 async function runChain(
   ctx: GuideContext,
-  lines?: { press: number; opened: number },
+  lines?: { press: number; chained: number; opened: number },
 ): Promise<void> {
   const { doc, signal } = ctx
   // この手順で推論したか (結果の画面から始めたときは推論しない)
@@ -3128,7 +3128,12 @@ async function runChain(
       `「${RUN_CHAIN}」が押せません。段ごとの推論パッケージと推論するデータを確認してください。`,
     )
     if (button !== 'pressed') {
-      if (lines) await ctx.say(lines.press, button)
+      if (lines) {
+        await ctx.say(lines.press, button)
+        // 推論を待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に推論の後も合う
+        // 文を出しておく
+        await ctx.say(lines.chained, button)
+      }
       await ctx.press(button)
     } else if (lines) ctx.jump(lines.opened)
     // 押した直後はまだボタンが「推論しています…」に替わっていないので, 替わったのを見た後で押せる形に
@@ -3315,10 +3320,11 @@ const INFER_CHAIN: readonly GuidePart[] = [
     lines: [
       '段をつないで推論し、結果を出します。',
       `「${RUN_CHAIN}」を押します。`,
+      '前の段の予測を、次の段の入力に渡します。',
       '推論が終わり、結果の画面が開きました。',
     ],
     target: runChainButton,
-    run: onlyStartedProblem((ctx) => runChain(ctx, { press: 1, opened: 2 })),
+    run: onlyStartedProblem((ctx) => runChain(ctx, { press: 1, chained: 2, opened: 3 })),
   },
 ]
 

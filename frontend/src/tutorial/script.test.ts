@@ -2029,14 +2029,14 @@ describe('5 章の台本', () => {
     await CHAPTER5_GUIDE[2]!.run(ctx)
     // 押す前にボタンを指し, 結果の画面が開いたら, 次の手順で最初に読む「最終の答え」の大きく出る答えの
     // 近くに文を出す
-    expect(calls).toEqual(['say 1 run', 'press run', 'say 2 latest', 'say 2'])
+    expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run', 'say 3 latest', 'say 3'])
     expect(asked).toEqual([INFERRING_TEXTS.join(''), HELD_TEXTS.join('')])
     const next = CHAPTER5_GUIDE[3]!
     expect(next.firstTarget?.(document)?.id).toBe('latest')
     // 結果の画面の後にもう一度動かしても, 推論し直さず, 起きていない操作の文を出さない
     calls.length = 0
     await CHAPTER5_GUIDE[2]!.run(ctx)
-    expect(calls).toEqual(['jump 2'])
+    expect(calls).toEqual(['jump 3'])
   })
 
   it('「次へ」を待つ間に使う人が「段をつないで推論する」を押していれば, 押し直さずに結果の画面を待つ', async () => {
@@ -2057,7 +2057,7 @@ describe('5 章の台本', () => {
     }
     await CHAPTER5_GUIDE[2]!.run(ctx)
     // 押さず, 案内が押す文も出さない (最初の文は押したかに関わらず合う文)
-    expect(calls).toEqual(['jump 2', 'say 2 latest', 'say 2'])
+    expect(calls).toEqual(['jump 3', 'say 3 latest', 'say 3'])
     expect(CHAPTER5_GUIDE[2]!.lines[0]).not.toMatch(/押します/)
   })
 
@@ -2081,10 +2081,10 @@ describe('5 章の台本', () => {
       const running = CHAPTER5_GUIDE[2]!.run(ctx)
       await vi.advanceTimersByTimeAsync(4_000)
       // 5 秒までは大きく出る答えを待つ
-      expect(calls).toEqual(['say 1 run', 'press run'])
+      expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run'])
       await vi.advanceTimersByTimeAsync(2_000)
       await running
-      expect(calls).toEqual(['say 1 run', 'press run', 'say 2 最終の答え', 'say 2'])
+      expect(calls).toEqual(['say 1 run', 'say 2 run', 'press run', 'say 3 最終の答え', 'say 3'])
     } finally {
       vi.useRealTimers()
     }
