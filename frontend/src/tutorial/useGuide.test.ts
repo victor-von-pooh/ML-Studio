@@ -1493,6 +1493,42 @@ describe('画面の案内の手順の流れ', () => {
       expect(result.current.currentTarget()).toBe(coming)
     })
 
+    it('待つ文を出す前に使う人が済ませても, 「次へ」を待つ間は次の手順で押す所を光らせる', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      // 待ち始めたときはまだ済んでおらず, 今の文を出し終えたときには済んでいる
+      let checks = 0
+      const steps = [
+        aimed(
+          () => last,
+          async (ctx) => {
+            await ctx.say(0, last)
+            await ctx.waitUser(
+              () => last,
+              '使う人が押します。',
+              () => {
+                checks += 1
+                return checks > 1
+              },
+            )
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const asked: (string | null)[] = []
+      const { result } = renderHook(() => {
+        const guide = useGuide(steps)
+        asked.push(guide.asking)
+        return guide
+      })
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      // 待つ文は出さずに終え, 使う人を待って終えた手順と同じく, 次の手順で押す所を光らせる
+      expect(checks).toBe(2)
+      expect(asked).not.toContain('使う人が押します。')
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
     it('何も指さないまま止まったときは, 手順の最初に押す所でなく手順の光らせる所に吹き出しを置く', async () => {
       ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
       const { last, coming } = place()

@@ -651,7 +651,11 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         if (done()) return
         // 今の文を出し終えてから, 待つ文に替える. 出し終えるまでに使う人が済ませていたら, 待つ文は出さない
         await settle(shownUntil)
-        if (done()) return
+        if (done()) {
+          // 使う人がしたことか待った処理で済んだので, 下で待ち終えたときと同じく扱う
+          acted.current = true
+          return
+        }
         asked.current = target
         const texts = typeof text === 'string' ? [text] : text
         // 最後に出した待つ文と, その文を出した時刻
