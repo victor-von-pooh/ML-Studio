@@ -93,4 +93,4 @@ ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の�
 ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. TODO.md の「比べる相手の既定の名前を持ち主から受け取る」で消す
 
 # 画面の案内が段階の画面の要素を探す名前 (check_names.py の SCREEN_OWNERS が持ち主の画面のファイルに同じ名前があることを確かめる)
-frontend/src/tutorial/script.ts: 書き出し中…: 使う人が先に「学習のプロジェクトへ書き出す」を押したとき, 画面の案内は ML-Fathom が書き出している途中かをこのボタンの名前で見る. 名前は ML-Fathom の画面の部品に直に書いた文字で, 定数として export していないので import できない
+frontend/src/tutorial/script.ts: 書き出し中…: 使う人が先に「学習のプロジェクトへ書き出す」を押したとき, 画面の案内は ML-Fathom が書き出している途中かをこのボタンの名前で見る. 名前は ML-Fathom が画面の部品に直に書いた文字列で, 定数として export していないので import できない
