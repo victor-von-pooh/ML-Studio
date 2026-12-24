@@ -139,9 +139,10 @@ export interface GuideStep {
   run: (ctx: GuideContext) => Promise<void>
   /**
    * 止まった手順を続けるとき (続きを任せる, もう一度試す) に, 初めに出す文の位置 (無ければ 0). 途中の区切りから
-   * 流し直す手順で, 済んだ区切りの文を出さないため
+   * 流し直す手順で, 済んだ区切りの文を出さないため. doc は今の画面 (止めた後に替わった画面に合わせて, どこから
+   * 流すかを決めるため)
    */
-  firstLine?: (memo: GuideMemo) => number
+  firstLine?: (memo: GuideMemo, doc: Document) => number
   /**
    * 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か. 流れ終えたら吹き出しには「次へ」を
    * 出さず, 文と「案内を閉じる」だけを出す
@@ -158,7 +159,20 @@ export interface GuideStep {
  * 手順の中の区切り (3 章で, 欄の手順の見出し 1 つに当たる手順を, 前の手順の区切りのまま幾つかに分けた物).
  * lines, target, firstTarget, run は GuideStep と同じで, run の中の文の番号は, この区切りの lines の中の番号
  */
-export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'run'>
+export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'run'> & {
+  /**
+   * 止まった手順を続けるときに, この区切りから流せる画面か (resumable が無ければ, いつも流せるとみなす). 流せ
+   * なければ, 前の区切りから流す.
+   * 区切りに要る画面 (前の区切りが開いたダイアログ) が, 止めた後に無くなったときに, 前の区切りで作り直すため
+   * (使う人がダイアログの外を押すか Escape で止めると, ダイアログも閉じる)
+   */
+  resumable?: (doc: Document) => boolean
+  /**
+   * 止まった手順をこの区切りから続けるときに, 初めに出す文 (区切りの中の番号. 無ければ 0). 区切りの途中の操作から
+   * やり直すときに, 済んだ操作を語る文を出さないため
+   */
+  resumeLine?: (doc: Document) => number
+}
 
 /**
  * 区切り parts を順に流す 1 つの手順を作る. 区切りの文をつないで手順の文にし, 区切りの中の文の番号を手順の
@@ -166,7 +180,8 @@ export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'ru
  * 一緒に出す. 済んでいて何もしなかった区切りは, 文を出さずに飛ばす (起きていない操作を語らないため). 区切りを
  * 終えたら, その区切りの残りの文を順に出してから次へ移る (前の区切りの文を出しきってから次の操作へ進むため).
  * 途中で止まった手順を続けるとき (続きを任せる, もう一度試す) は, 止まったときに流していた区切りから流す
- * (前の区切りの文は出さず, 前の区切りの操作もしない)
+ * (前の区切りの文は出さず, 前の区切りの操作もしない). その区切りに要る画面が止めた後に無くなっていれば
+ * (resumable), その画面を作る区切り (前の区切り) まで戻って流す
  */
 export function joinParts(parts: readonly GuidePart[], panelStep: number): GuideStep {
   const starts: number[] = []
@@ -181,6 +196,14 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
   let running = false
   // 止まった手順を続けるときに, 始める区切りの位置 (止まったときに流していた区切り. 無ければ 0)
   const resumeAt = (memo: GuideMemo) => (memo.resume?.step === panelStep ? memo.resume.part : 0)
+  // 止まった手順を続けるときに, 初めに出す文の位置. 止まった区切りに要る画面が無くなっていれば, 流せる区切りまで
+  // 戻り, 戻った区切りを覚え直す (run が同じ区切りから流すため. 続ける前に 1 回だけ呼ぶ)
+  const firstLine = (memo: GuideMemo, doc: Document) => {
+    let part = resumeAt(memo)
+    while (part > 0 && parts[part]?.resumable?.(doc) === false) part -= 1
+    if (memo.resume?.step === panelStep) memo.resume = { step: panelStep, part }
+    return (starts[part] ?? 0) + (parts[part]?.resumeLine?.(doc) ?? 0)
+  }
   // 区切り part で最初に押すか入れる所
   const firstOf = (part: GuidePart | undefined, doc: Document) =>
     part?.firstTarget?.(doc) ?? part?.target(doc) ?? null
@@ -272,7 +295,7 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
     // 「次へ」を待つ間は, 最初の区切りで最初に押す所. 流し始めてまだ何も指していない間は, 流し始めた区切り
     // (続けるときは止まった区切り) で最初に押す所
     firstTarget: (doc) => firstOf(parts[running ? active : 0], doc),
-    firstLine: (memo) => starts[resumeAt(memo)] ?? 0,
+    firstLine,
     run: async (ctx) => {
       const first = resumeAt(ctx.memo)
       active = first
@@ -1514,10 +1537,12 @@ const SECOND_EXPORT: readonly GuidePart[] = [
       `2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
     ],
     target: (doc) => exportButton(doc, '2 段目'),
+    // 問題の設定の段階へ戻った所から始まるので, 最初に押すのは 5 の節を開くボタン (1 段目と同じ)
+    firstTarget: (doc) => exportButton(doc, '2 段目') ?? sectionEntry(doc, 5),
     run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
-    // 1 段目と同じく, 押した後も合う文で終える (「次へ」を待つ間に, 移った後の画面で押す文が出直さないため)
+    // 1 段目と同じく, 押した後も合う文で終える (「次へ」を待つ間に, 移った後の画面で押す文がもう一度出ないため)
     lines: [
       '2 段目の学習のプロジェクトを書き出します。',
       '「書き出して次の段階へ」を押します。',
@@ -1993,7 +2018,8 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 
 /**
  * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. madeLine を渡すと, 押した後に
- * 何を作っているかの文を出す
+ * 何を作っているかの文を出す. そのときは, 前の文を出し終えてもダイアログの準備 (保存先の確認と雛形の
+ * 読み込み) が済んでいなければ, 待つ文 (SETTLE_TEXT) も出す
  */
 async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
   const { doc, signal } = ctx
@@ -2001,7 +2027,7 @@ async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
   // ML-CreateArchitecture は編集中の定義と前の段の結果の文を残すので, 文だけを見ると 1 段目の入力と出力の
   // まま 2 段目を保存してしまうため
   if (onPath(doc, /^\/train(\/|$)/)) return
-  await waitSettled(ctx)
+  await waitSettled(ctx, madeLine !== undefined)
   const button = await waitFor(
     () => dialogButton(doc, '入力と出力を作る'),
     signal,
@@ -2059,20 +2085,48 @@ const SETTLE_HOLD = 300
 const SETTLE_LIMIT = 20_000
 
 /**
+ * 学習のプロジェクトのダイアログで, 準備 (保存先の確認と雛形の読み込み) を待つ間に出す吹き出しの文. 待ち終えた後も,
+ * 「入力と出力を作る」を押して次の文を出すまで出しておくので, 押すことも書く
+ */
+export const SETTLE_TEXT = 'ダイアログの準備が済んだら、「入力と出力を作る」を押します。'
+
+/**
  * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えるまで待つ.
  * ML-CreateArchitecture は保存先を確認した後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
- * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す)
+ * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す). asking を true にすると,
+ * 前の文を出し終えても済んでいなければ, SETTLE_TEXT を保存の枠の近くに出して待つ (ctx.waitUser. 吹き出しの
+ * 文を替えずに待つと, 止まったように見えるため). 前の文を出し終えるまでに済んでいれば出さない
  */
-async function waitSettled(ctx: GuideContext): Promise<void> {
+async function waitSettled(ctx: GuideContext, asking = false): Promise<void> {
   const { doc, signal } = ctx
   const end = Date.now() + SETTLE_LIMIT
+  // 済んだ形が SETTLE_HOLD 続いたか (since は済んだ形を最初に見た時刻. 済んでいない形を見たら戻す)
   let since: number | null = null
-  while (Date.now() < end) {
-    if (!dialogSettled(doc)) since = null
-    else {
-      since ??= Date.now()
-      if (Date.now() - since >= SETTLE_HOLD) return
+  const settled = () => {
+    if (!dialogSettled(doc)) {
+      since = null
+      return false
     }
+    since ??= Date.now()
+    return Date.now() - since >= SETTLE_HOLD
+  }
+  if (asking) {
+    // waitUser が今の文を出し終えるのを待つ間も, 済んだ形が続いているかを見ておく (出し終えたときに済んで
+    // いれば, 待つ文を出さないため)
+    const timer = setInterval(settled, 100)
+    try {
+      await ctx.waitUser(
+        (current) => modelRegion(current, '学習のプロジェクトに保存'),
+        SETTLE_TEXT,
+        () => Date.now() >= end || settled(),
+      )
+    } finally {
+      clearInterval(timer)
+    }
+  }
+  // 待つ文を出さないときと, 待ち終えた後に, 済んだ形が続くかを細かく見る (waitUser が済んだかを見る間は空く)
+  while (Date.now() < end) {
+    if (settled()) return
     await sleep(100, signal)
   }
 }
@@ -2253,6 +2307,7 @@ interface TrainLines {
   press: number
   missing: number
   nav: number
+  closedNav: number
   registered: number
   project: number
   launch: number
@@ -2277,7 +2332,11 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
       const close =
         dialog !== null && !dialog.contains(entry) ? findByRole(dialog, 'button', '閉じる') : null
       if (lines) {
-        if (inStageNav(entry)) {
+        if (inStageNav(entry) && dialog === null) {
+          // ダイアログが閉じていれば (止めた後に閉じたなど), 閉じる文を出さずに段階の並びの「学習・評価」を押す
+          ctx.jump(lines.closedNav)
+          await ctx.say(lines.closedNav, entry)
+        } else if (inStageNav(entry)) {
           ctx.jump(lines.missing)
           await ctx.say(lines.nav, close ?? entry)
         } else await ctx.say(lines.press, entry)
@@ -2323,12 +2382,17 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
 /**
  * 学習・評価の段階へ移る所. 保存した後はダイアログに「学習・評価の段階へ」が出る. 前に学習をした問題では
  * 次にすることが先へ進み (2 段目の分析など), このボタンが出ないので, 保存した後なら段階の並びの
- * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く)
+ * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く).
+ * モデルの作成・選定の段階でダイアログが閉じているとき (保存した後に止めて, 使う人がダイアログの外を押すか
+ * Escape で閉じたなど) も, 段階の並びの「学習・評価」を使う. この所を探すのは保存の区切りを終えた後なので,
+ * 開き直して保存し直さない (保存し直すと, 保存したばかりの定義を上書きするかを, 使う人に聞くことになるため)
  */
 export function trainEntry(doc: Document): HTMLElement | null {
   const button = dialogButton(doc, '学習・評価の段階へ')
   if (button !== null) return button
-  if (!statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました')) return null
+  const closed = onPath(doc, MODEL_STAGE) && namedDialog(doc, MODEL_DIALOG) === null
+  if (!closed && !statusSays(modelRegion(doc, '学習のプロジェクトに保存'), 'に保存しました'))
+    return null
   const nav = doc.querySelector('nav[aria-label="段階"]')
   return nav === null ? null : findByRole(nav, 'link', /^学習・評価/)
 }
@@ -2513,6 +2577,17 @@ function exportPart(
   }
 }
 
+/** モデルの作成・選定の段階へ移る区切りの, 文を出す位置 */
+const MODEL_LINES: ModelLines = { press: 1, missing: 2, nav: 4, open: 5, opened: 6 }
+
+/**
+ * 学習のプロジェクトのダイアログが開いているか, 学習・評価の段階へ移った後か (ダイアログの中で押す区切りを,
+ * 止めた後に続けられるか)
+ */
+function modelDialogOpen(doc: Document): boolean {
+  return namedDialog(doc, MODEL_DIALOG) !== null || onPath(doc, TRAIN_STAGE)
+}
+
 /** モデルの作成・選定の段階へ移り, 学習のプロジェクトのダイアログを開く区切り */
 const MODEL_PART: GuidePart = {
   lines: [
@@ -2526,9 +2601,11 @@ const MODEL_PART: GuidePart = {
     '段の役割に合う雛形が入ります。',
   ],
   target: modelEntry,
-  run: onlyStartedProblem((ctx) =>
-    goModel(ctx, { press: 1, missing: 2, nav: 4, open: 5, opened: 6 }),
-  ),
+  // モデルの作成・選定の段階でダイアログが閉じていれば, 続けるときはダイアログを開く文から出す (段階へ移る文を
+  // 出さないため. 後の区切りで止めた後に使う人がダイアログを閉じたときも, ここからダイアログを開き直す)
+  resumeLine: (doc) =>
+    onPath(doc, MODEL_STAGE) && namedDialog(doc, MODEL_DIALOG) === null ? MODEL_LINES.open : 0,
+  run: onlyStartedProblem((ctx) => goModel(ctx, MODEL_LINES)),
 }
 
 /** 入力と出力を作る区切り */
@@ -2538,6 +2615,8 @@ const INPUTS_PART: GuidePart = {
     'データセットの列から、モデルの入力と出力を作ります。',
   ],
   target: (doc) => dialogButton(doc, '入力と出力を作る'),
+  // ダイアログが閉じていれば, 続けるときは前の区切りでダイアログを開き直す
+  resumable: modelDialogOpen,
   run: onlyStartedProblem((ctx) => makeInputs(ctx, 1)),
 }
 
@@ -2549,6 +2628,9 @@ const SAVE_PART: GuidePart = {
     'モデルの定義を、学習のプロジェクトに保存しました。',
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
+  // ダイアログが閉じていれば, 続けるときは前の区切りまで戻ってダイアログを開き直し, 入力と出力も作り直す
+  // (開き直すと役割に合う雛形が定義を置き換え, 作った入力と出力が消えるため)
+  resumable: modelDialogOpen,
   run: onlyStartedProblem((ctx) => saveModel(ctx, { remake: 1, saved: 2 })),
 }
 
@@ -2559,6 +2641,7 @@ const TRAIN_STAGE_PART: GuidePart = {
     '「学習・評価の段階へ」を押します。',
     '「学習・評価の段階へ」が出ないときは、段階の並びを使います。',
     'ダイアログを閉じて、段階の並びの「学習・評価」を押します。',
+    '段階の並びの「学習・評価」を押します。',
     '学習のプロジェクトが登録されます。',
     '前に登録したプロジェクトでは、プロジェクトの画面が開きます。',
     'そのときは「学習を起動」を押します。',
@@ -2570,10 +2653,11 @@ const TRAIN_STAGE_PART: GuidePart = {
       press: 1,
       missing: 2,
       nav: 3,
-      registered: 4,
-      project: 5,
-      launch: 6,
-      opened: 7,
+      closedNav: 4,
+      registered: 5,
+      project: 6,
+      launch: 7,
+      opened: 8,
     }),
   ),
 }

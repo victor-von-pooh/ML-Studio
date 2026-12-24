@@ -57,10 +57,21 @@ export function Spotlight({ guide }: { guide: Guide }) {
     on: null,
     height: 0,
   })
+  // 光らせる所を含むチュートリアルの欄の枠 (吹き出しを欄の左に置くため. 欄の外を光らせるときは null). 吹き出しを
+  // 前の置き場所に残す間は, anchor と同じく前の枠のままにする
+  const [panel, setPanel] = useState<Box | null>(null)
   // 案内をやめたら戻す (次に始めたときに, 前の回の置いた要素と吹き出しの高さで置き場所を決めないため)
-  if (!active && (lit !== null || anchor !== null || tallest.on !== null || tallest.height !== 0)) {
+  if (
+    !active &&
+    (lit !== null ||
+      anchor !== null ||
+      panel !== null ||
+      tallest.on !== null ||
+      tallest.height !== 0)
+  ) {
     setLit(null)
     setAnchor(null)
+    setPanel(null)
     setTallest({ on: null, height: 0 })
   }
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
@@ -69,6 +80,10 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 枠を光らせている要素と, 枠を動きで移す (transition) 時刻の終わり. 光らせる要素が替わったときだけ枠を
   // 動きで移し, 同じ要素がスクロールや描き直しで動いたときは, 遅れずに付いていく
   const ringOn = useRef<Element | null>(null)
+  // 枠を光らせている要素が最後に見えていたときの, 手順の番号と phase (stranded と同じ形). その要素が消えたときに
+  // 吹き出しを前の置き場所に残すのは, 今の手順と phase で見えていた要素だけにする (前の手順で光らせたまま隠れて
+  // 画面に残った要素が, 次の手順で消えたとみなされ, その手順の間ずっと吹き出しが前の置き場所に残るのを防ぐため)
+  const litStage = useRef<string | null>(null)
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
   // 光らせる要素が替わったとき (次の手順で押す所へ移るとき, アプリが押す所を指したときなど) は, 吹き出しを
@@ -88,7 +103,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const drawnIn = useRef<HTMLElement | null>(null)
   // 光らせていた要素が画面から消えたか見えなくなり, 次に光らせる所がまだ無いか (その間は, 吹き出しを前の置き
   // 場所に残す. 光らせる所の無い置き場所 (画面の下の中ほど) へ移すと, 次に光らせる所へもう一度移るため).
-  // 前の置き場所に残すのは同じ手順を流している間だけなので, 立てたときの手順の番号と phase を覚える
+  // 前の置き場所に残すのは同じ手順を流している間だけなので, 残し始めたときの手順の番号と phase を覚える
   const stranded = useRef<string | null>(null)
   const [hiding, setHiding] = useState(false)
   // 吹き出しの要素
@@ -100,6 +115,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 「次へ」に focus を置かないため). focusLater は, focus をまだ移していないかどうか
   const nextButton = useRef<HTMLButtonElement>(null)
   const focusLater = useRef(false)
+  // focus を後で移すと決めたときに focus があった所. 吹き出しを出すまでの間に使う人が別の所へ focus を移していたら,
+  // 「次へ」へ移さない (使う人が入れ始めた欄などから focus を取らないため)
+  const focusFrom = useRef<Element | null>(null)
   // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
   // しない (押す所を指さない) ので, 光らせる所が替わったらここでスクロールする
   const byLine = step?.lineTargets !== undefined
@@ -144,12 +162,22 @@ export function Spotlight({ guide }: { guide: Guide }) {
       // フェードせずにすぐ置く
       const from = ringOn.current
       const fade = guideTiming().fade
-      const movable = phase === 'ready' || (phase === 'running' && placed.current)
+      // 最後の手順を終えたときも, 光らせる所が替われば消してから移す
+      const movable =
+        phase === 'ready' || ((phase === 'running' || phase === 'done') && placed.current)
       const redrawn = drawnIn.current !== null && drawnIn.current !== want
       drawnIn.current = want
-      const stage = `${index}:${phase}`
-      // 吹き出しを消して移している間は立てない (前の要素から既に移し始めている)
-      if (shown === null && from !== null && moving.current === null) {
+      // 手順の番号と phase. 止めたときとエラーのときは, 流している間と同じとみなし, 前の置き場所に残したままにする
+      // (止めた後は吹き出しを消してから移す動きをしないので, 残すのをやめると光らせる所の無い置き場所へ見えたまま跳ぶため)
+      const stage = `${index}:${phase === 'paused' || phase === 'error' ? 'running' : phase}`
+      // 吹き出しを消して移している間は記録しない (前の要素から既に移し始めている). 今の手順と phase で見えて
+      // いなかった要素が消えても残さない (光らせる所が無くなったときと同じく, 消してから移す)
+      if (
+        shown === null &&
+        from !== null &&
+        moving.current === null &&
+        litStage.current === stage
+      ) {
         const last = from.getBoundingClientRect()
         if (!from.isConnected || last.width + last.height === 0) stranded.current = stage
       }
@@ -157,7 +185,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
       // フェードアウトしてから光らせる所の無い置き場所へ移す (前に光らせた所は既に外してあり, 光らせる所が
       // 替わったと判定できないので, ここで移し始める). ダイアログが開くか閉じて描く先が替わったときもやめる
       // (描く先が替わると吹き出しを描き直すので, 前の置き場所には残せない. 前の要素の枠だけで置き直すと,
-      // ダイアログの枠の外に置いていた所とも違う所に出るため)
+      // ダイアログの枠の外に置いていた所と違う所に出るため)
       if (stranded.current !== null && (stranded.current !== stage || redrawn)) {
         stranded.current = null
         if (movable && fade > 0 && shown === null && moving.current === null) {
@@ -199,7 +227,13 @@ export function Spotlight({ guide }: { guide: Guide }) {
       setHiding((now) => (now === held ? now : held))
       if (focusLater.current && !held && nextButton.current !== null) {
         focusLater.current = false
-        nextButton.current.focus()
+        // focus があった所が画面から消えて body に戻ったときは, 使う人が移したのではないので移す
+        const now = document.activeElement
+        const from = focusFrom.current
+        const kept =
+          now === from ||
+          ((now === null || now === document.body) && (from === null || !from.isConnected))
+        if (kept) nextButton.current.focus()
       }
       const rect = shown?.getBoundingClientRect()
       const next =
@@ -210,6 +244,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
         if (ringOn.current !== null && shown !== null) glideUntil.current = Date.now() + 250
         ringOn.current = shown
       }
+      if (next !== null && !held) litStage.current = stage
       setGlide(Date.now() < glideUntil.current)
       setLit((now) => (now === shown ? now : shown))
       setBox((now) => {
@@ -229,6 +264,17 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
         : null
       setFrame((now) => (sameBox(now, around) ? now : around))
+      // 欄の枠も, 吹き出しを置く基準の枠 (anchor) と同じく, 前の置き場所に残す間は前の枠のままにする (欄の中で
+      // 光らせていた所が消えたときに, 吹き出しが欄に重ならないため)
+      const side = next === null ? null : shown?.closest('#tutorial-panel')?.getBoundingClientRect()
+      const beside = side
+        ? { top: side.top, left: side.left, width: side.width, height: side.height }
+        : null
+      setPanel((now) => {
+        const place =
+          next !== null ? beside : shown === null && stranded.current === null && !held ? null : now
+        return sameBox(now, place) ? now : place
+      })
       placed.current = true
       request = window.requestAnimationFrame(tick)
     }
@@ -260,7 +306,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const view = { width: window.innerWidth, height: window.innerHeight }
   // 吹き出しをフェードアウトしてから移す間は, フェードアウトを始めた時の置き場所から動かさない (前の要素が
   // スクロールで動くと, 置き場所が光らせる所の横から上へ替わるなどして, 消える途中の吹き出しが跳ぶため)
-  const placeNow = bubblePlace(anchor, planned, view, frame, step?.centered === true)
+  const placeNow = bubblePlace(anchor, planned, view, frame, step?.centered === true, panel)
   const [kept, setKept] = useState<BubblePlace | null>(null)
   if (hiding && kept === null) setKept(placeNow)
   if (!hiding && kept !== null) setKept(null)
@@ -273,7 +319,10 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const wasRunning = useRef(false)
   useEffect(() => {
     // focus は毎フレームの処理で, 吹き出しを出しているときに移す
-    if ((phase === 'ready' || phase === 'done') && wasRunning.current) focusLater.current = true
+    if ((phase === 'ready' || phase === 'done') && wasRunning.current) {
+      focusLater.current = true
+      focusFrom.current = document.activeElement
+    }
     if (phase !== 'ready' && phase !== 'done') focusLater.current = false
     wasRunning.current = phase === 'running'
   }, [phase, index])

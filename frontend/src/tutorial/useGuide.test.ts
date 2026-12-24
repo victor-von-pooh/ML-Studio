@@ -891,6 +891,50 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.stop())
   })
 
+  it('カーソルが動いている間にダイアログが開いてカーソルを隠したら, 着いたときに置き直さずに隠したままにする', async () => {
+    vi.useFakeTimers()
+    let top = 100
+    const button = document.createElement('button')
+    button.getBoundingClientRect = () =>
+      ({ top, left: 50, width: 40, height: 20, right: 90, bottom: top + 20 }) as DOMRect
+    const dialog = document.createElement('dialog')
+    document.body.append(button, dialog)
+    const steps = [
+      recorder(['一つ目を指します。', '二つ目を指します。'], async (ctx) => {
+        await ctx.point(button)
+        await ctx.say(1)
+        top = 300
+        await ctx.point(button)
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')!
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // 1 つ目で出し, 2 つ目へ動き始めるまで進める (要素が下へ動いたので, カーソルが動く)
+    for (let i = 0; i < 2000 && cursorElement().style.top !== '310px'; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10)
+      })
+    }
+    expect(cursorElement().style.top).toBe('310px')
+    expect(cursorElement().style.opacity).toBe('1')
+    // 動いている間に, ダイアログが開いてカーソルを隠し, 指す要素も描き直されて少しずれる
+    await act(async () => {
+      dialog.setAttribute('open', '')
+      top = 320
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(cursorElement().style.opacity).toBe('0')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GUIDE_TIMING.cursorMax + 100)
+    })
+    // 着いた所で置き直さないので, 隠したまま (置き直すと, その場でカーソルが出る)
+    expect(cursorElement().style.opacity).toBe('0')
+    expect(cursorElement().style.top).toBe('310px')
+    act(() => result.current.stop())
+  })
+
   it('当てた要素の大きさと見え方から, カーソルを置いておけるかを決める', () => {
     const button = document.createElement('button')
     expect(goneReason(button)).toBe('removed')
@@ -972,6 +1016,73 @@ describe('画面の案内の手順の流れ', () => {
     expect(afterGo).toBe('0')
     expect(atAfter).toBe('1')
     window.history.pushState(null, '', '/')
+  })
+
+  it('押して画面 (URL) が替わったら, タイマーを待たずにすぐカーソルを隠す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    // URL を見るタイマーを止め, 押した直後に見る所だけで隠すかを確かめる
+    const interval = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((
+      handler: TimerHandler,
+      ms?: number,
+      ...rest: unknown[]
+    ) => (ms === 50 ? 0 : interval(handler, ms, ...rest))) as typeof window.setInterval)
+    const go = boxed(document.createElement('button'), 200)
+    go.addEventListener('click', () => window.history.pushState(null, '', '/pressed-page'))
+    document.body.append(go)
+    let afterGo = ''
+    const steps = [
+      recorder(['移ります。'], async (ctx) => {
+        await ctx.press(go)
+        afterGo = cursorElement()?.style.opacity ?? ''
+      }),
+    ]
+    const cursorElement = () =>
+      document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(afterGo).toBe('0')
+    window.history.pushState(null, '', '/')
+  })
+
+  it('押さずに画面 (URL) が替わっても, Navigation API のイベントが届いたらタイマーを待たずにすぐカーソルを隠す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const interval = window.setInterval.bind(window)
+    vi.spyOn(window, 'setInterval').mockImplementation(((
+      handler: TimerHandler,
+      ms?: number,
+      ...rest: unknown[]
+    ) => (ms === 50 ? 0 : interval(handler, ms, ...rest))) as typeof window.setInterval)
+    // Navigation API の代わり (jsdom には無い). URL が替わると currententrychange のイベントを送る
+    const navigation = new EventTarget()
+    ;(window as unknown as Record<string, unknown>).navigation = navigation
+    try {
+      const button = boxed(document.createElement('button'), 200)
+      document.body.append(button)
+      let atButton = ''
+      let afterMove = ''
+      const steps = [
+        recorder(['指します。'], async (ctx) => {
+          await ctx.point(button)
+          atButton = cursorElement()?.style.opacity ?? ''
+          // 段階の画面が自分で移る (保存の後に次の画面へ移るなど)
+          window.history.pushState(null, '', '/moved-page')
+          navigation.dispatchEvent(new Event('currententrychange'))
+          afterMove = cursorElement()?.style.opacity ?? ''
+        }),
+      ]
+      const cursorElement = () =>
+        document.querySelector<HTMLElement>('[data-testid="tutorial-cursor"]')
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+      expect(atButton).toBe('1')
+      expect(afterMove).toBe('0')
+    } finally {
+      delete (window as unknown as Record<string, unknown>).navigation
+      window.history.pushState(null, '', '/')
+    }
   })
 
   describe('カーソルは指すときだけ出す', () => {
@@ -1351,6 +1462,96 @@ describe('画面の案内の手順の流れ', () => {
       // 「次へ」の後も, まだ何も指していない間は firstTarget を光らせる (待つ間と同じ所)
       act(() => result.current.next())
       expect(result.current.phase).toBe('running')
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('使う人を待って終えた手順の後も, 「次へ」を待つ間は, 使う人を待つ間に光らせた所でなく次の手順で押す所を光らせる', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      let decided = false
+      const steps = [
+        aimed(
+          () => last,
+          async (ctx) => {
+            // 押す所の近くに文を出してから, 押すかを使う人に任せる (上書きの確認など)
+            await ctx.say(0, last)
+            setTimeout(() => {
+              decided = true
+            }, 50)
+            await ctx.waitUser(
+              () => last,
+              '使う人が押します。',
+              () => decided,
+            )
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('待つ文を出す前に使う人が済ませても, 「次へ」を待つ間は次の手順で押す所を光らせる', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      // 待ち始めたときはまだ済んでおらず, 今の文を出し終えたときには済んでいる
+      let checks = 0
+      const steps = [
+        aimed(
+          () => last,
+          async (ctx) => {
+            await ctx.say(0, last)
+            await ctx.waitUser(
+              () => last,
+              '使う人が押します。',
+              () => {
+                checks += 1
+                return checks > 1
+              },
+            )
+          },
+        ),
+        aimed(() => coming),
+      ]
+      const asked: (string | null)[] = []
+      const { result } = renderHook(() => {
+        const guide = useGuide(steps)
+        asked.push(guide.asking)
+        return guide
+      })
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('ready'))
+      // 待つ文は出さずに終え, 使う人を待って終えた手順と同じく, 次の手順で押す所を光らせる
+      expect(checks).toBe(2)
+      expect(asked).not.toContain('使う人が押します。')
+      expect(result.current.currentTarget()).toBe(coming)
+    })
+
+    it('何も指さないまま止まったときは, 手順の最初に押す所でなく手順の光らせる所に吹き出しを置く', async () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const { last, coming } = place()
+      const steps = [
+        {
+          // 区切りをつないだ手順のように, 最初に押す所 (前の区切りの物) と光らせる所 (止まった区切りの物) が違う
+          ...aimed(
+            () => coming,
+            async () => {
+              throw new GuideMismatch('合いません。')
+            },
+          ),
+          firstTarget: () => last,
+        },
+      ]
+      const { result } = renderHook(() => useGuide(steps))
+      act(() => result.current.start())
+      await vi.waitFor(() => expect(result.current.phase).toBe('error'))
+      expect(result.current.currentTarget()).toBe(coming)
+      // もう一度試して, 何も指さないうちにまた止まっても同じ
+      act(() => result.current.resume())
+      await vi.waitFor(() => expect(result.current.phase).toBe('error'))
+      expect(result.current.attempt).toBe(2)
       expect(result.current.currentTarget()).toBe(coming)
     })
 
