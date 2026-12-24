@@ -1,4 +1,11 @@
-import { SECOND_PART_NAME, UMBRELLA_ANSWERS, UMBRELLA_NAME, umbrellaAnswer } from './answers'
+import {
+  SECOND_PART_NAME,
+  TRIAL_MISS_COST,
+  TRIAL_MISS_COST_ELSE,
+  UMBRELLA_ANSWERS,
+  UMBRELLA_NAME,
+  umbrellaAnswer,
+} from './answers'
 import { CHAPTERS } from './chapters'
 import { GuideMismatch, selectValue } from './driver'
 import {
@@ -20,6 +27,7 @@ import {
   CHAPTER4_PARTS,
   CHAPTER5_GUIDE,
   CHAPTER6_GUIDE,
+  CHAPTER6_PARTS,
   answerQuestion,
   changesCard,
   chapter6Place,
@@ -689,7 +697,7 @@ describe('画面の案内の台本', () => {
       ...CHAPTER3_PARTS.flat(),
       ...CHAPTER4_PARTS.flat(),
       ...CHAPTER5_GUIDE,
-      ...CHAPTER6_GUIDE,
+      ...CHAPTER6_PARTS.flat(),
     ].filter((step) => step.target(document) === read)
     // 3 章の 2 段目の区切り, 6 章の作り直し (3 章の 1 段目の区切りは, target が最初の列の名前の欄を指す)
     expect(steps).toHaveLength(2)
@@ -700,7 +708,9 @@ describe('画面の案内の台本', () => {
     // 3 章の区切りをつないだ手順も, 「次へ」を待つ間に「この読み方で読む」を光らせない
     for (const step of CHAPTER3_GUIDE)
       expect(step.firstTarget?.(document) ?? step.target(document), guideText(step)).not.toBe(read)
-    const redo = CHAPTER6_GUIDE.find((step) => guideText(step).startsWith('作る列 umbrella の'))!
+    const redo = CHAPTER6_PARTS.flat().find((part) =>
+      part.lines[0]!.startsWith('作る列 umbrella の'),
+    )!
     expect(redo.firstTarget).toBe(deriveValueField)
     expect(deriveValueField(document)?.id).toBe('value')
     expect(
@@ -1988,15 +1998,140 @@ describe('6 章の台本', () => {
     return fetched
   }
 
-  /** 6 章の, 文が text で始まる手順 */
-  const step = (text: string) => CHAPTER6_GUIDE.find((item) => guideText(item).startsWith(text))!
+  /** 6 章の見出し heading (0 から) の, index 番目の区切り */
+  const part = (heading: number, index: number) => CHAPTER6_PARTS[heading]![index]!
 
   /** 傘の課題の問題 p1 を始めた案内の部品 */
-  const started = (pressed: string[]) => {
+  const started = (pressed: string[] = []) => {
     const ctx = fakeContext(pressed)
     ctx.memo.problem = 'p1'
     return ctx
   }
+
+  /**
+   * 区切り item を流し, 吹き出しに出る文の番号を順に返す (4 章の台本のテストと同じ). 区切りの最初の文は始めから
+   * 出ている. jump は次に出す文を先へ送り, say と cue はその文まで 1 つずつ出す. 最後は joinParts と同じく,
+   * 区切りの最後の文まで出す. near を渡すと, say で文の近くに置いた要素を, id, 枠の名前, 文の順で足す
+   */
+  const shownLines = async (
+    item: GuidePart,
+    ctx: GuideContext,
+    near: string[] = [],
+  ): Promise<number[]> => {
+    const shown = [0]
+    let floor = 0
+    const reach = (line: number) => {
+      while (shown.at(-1)! < line) shown.push(Math.max(shown.at(-1)! + 1, floor))
+    }
+    ctx.say = async (line, element) => {
+      if (element)
+        near.push(
+          element.id || element.getAttribute('aria-label') || (element.textContent ?? '').trim(),
+        )
+      reach(line)
+    }
+    ctx.cue = reach
+    ctx.jump = (line) => {
+      floor = Math.max(floor, line)
+    }
+    await item.run(ctx)
+    reach(item.lines.length - 1)
+    return shown
+  }
+
+  /** 結果の画面 (「調整する」の欄の開閉のボタンを持つ. expanded なら開いている) */
+  const resultPage = (expanded: boolean, inner = '') => {
+    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
+    document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>2026-12-13 は傘を持っていく</p></section>
+      <section aria-labelledby="f"><h2 id="f"><button aria-expanded="${expanded}">調整する 既定のまま</button></h2>
+      <div id="fold">${inner}</div></section></div>`
+  }
+
+  /** 「前提を変えて試す」の枠 (見逃しの損は miss) */
+  const trial = (
+    miss: string,
+  ) => `<section id="trial" aria-labelledby="t"><div><h2 id="t">前提を変えて試す</h2>
+    <button id="reset" disabled>元に戻す</button></div>
+    <label for="m">見逃し 1 日の損</label><input id="m" type="range" />
+    <input type="text" aria-label="見逃し 1 日の損 (数)" value="${miss}" /><div id="check"></div></section>`
+
+  /** 問題の設定の 5 の節 (「段」の欄で 2 段目を選んでいるかは second. 開閉の欄の中身は fold) */
+  const sectionFive = (
+    second: boolean,
+    fold = '',
+  ) => `<nav aria-label="問いの節"><button>5 段</button></nav>
+    <h2>5. 段</h2><section aria-label="段"><ol aria-label="段の並び">
+    <li><button aria-pressed="${!second}">1 段目「天気」</button><button>書き出す</button></li>
+    <li><button id="second" aria-pressed="${second}">2 段目「${SECOND_PART_NAME}」</button><button>書き出す</button></li></ol></section>${fold}`
+
+  it('6 章の案内は, 欄の手順の見出し 1 つに 1 つの手順を当て, 見出しを前へ戻らない', () => {
+    const chapter = CHAPTERS.find((item) => item.number === 6)!
+    expect(chapter.steps.map((item) => item.heading)).toEqual([
+      '損の比を動かす',
+      '傘の決め方を変える',
+      '学習までやり直す',
+      'もう一度推論する',
+      '2 つの結果を比べる',
+    ])
+    // 最後に止まる手順のほかは, 見出しの順に 1 つずつ
+    expect(CHAPTER6_GUIDE.map((step) => step.panelStep)).toEqual([0, 1, 2, 3, 4, 4])
+    expect(CHAPTER6_PARTS).toHaveLength(chapter.steps.length)
+    for (const [index, parts] of CHAPTER6_PARTS.entries())
+      expect(CHAPTER6_GUIDE[index]!.lines).toEqual(parts.flatMap((item) => item.lines))
+    // 学習までやり直す所は, 4 章の 2 段目と同じ区切りを使う (書き出す区切りは頭の 1 文だけが違う)
+    const lines = (items: readonly GuidePart[]) => items.map((item) => item.lines)
+    const retrain = CHAPTER6_PARTS[2]!
+    const [secondTrain, secondVerdict] = [CHAPTER4_PARTS[6]!, CHAPTER4_PARTS[7]!]
+    expect(retrain[3]!.lines.slice(1)).toEqual(secondTrain[0]!.lines.slice(1))
+    expect(lines(retrain.slice(4, 9))).toEqual(lines(secondTrain.slice(1)))
+    expect(retrain[9]!.lines).toEqual(secondVerdict[0]!.lines)
+    expect(retrain).toHaveLength(11)
+  })
+
+  it('6 章の文は, 30 字ほどまでの短い文で, 1 つの文に 1 つの「。」だけを置く', () => {
+    for (const line of CHAPTER6_GUIDE.flatMap((step) => step.lines)) {
+      // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
+      const ascii = (line.match(/[ -~]/g) ?? []).length
+      expect(Array.from(line).length - ascii / 3, line).toBeLessThanOrEqual(30)
+      expect(line.match(/。/g), line).toHaveLength(1)
+    }
+  })
+
+  it('「次へ」を待つ間は, 次の見出しの手順で最初に押すか入れる所を光らせる', () => {
+    const first = (heading: number) => {
+      const element = CHAPTER6_GUIDE[heading]!.firstTarget?.(document)
+      return element?.id || element?.getAttribute('aria-label') || element?.textContent?.trim()
+    }
+    // 損の比を動かす: たたんだ「調整する」. 開いていれば見逃しの損の欄
+    resultPage(false)
+    expect(first(0)).toBe('調整する 既定のまま')
+    resultPage(true, trial('5'))
+    expect(first(0)).toBe('見逃し 1 日の損 (数)')
+    // 傘の決め方を変える: 段階の並びの「問題の設定」
+    document.body.innerHTML =
+      '<nav aria-label="段階"><a href="/problem/problems/p1">問題の設定</a></nav>'
+    expect(first(1)).toBe('問題の設定')
+    // 学習までやり直す: 2 段目の行の「書き出す」. 5 の節が開いていなければ, 5 の節を開くボタン
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = sectionFive(true)
+    expect(CHAPTER6_GUIDE[2]!.firstTarget?.(document)?.textContent).toBe('書き出す')
+    expect(CHAPTER6_GUIDE[2]!.firstTarget?.(document)?.closest('li')?.textContent).toContain(
+      '2 段目',
+    )
+    document.body.innerHTML =
+      '<nav aria-label="問いの節"><button>5 段</button></nav><h2>4. 解き方</h2>'
+    expect(first(2)).toBe('5 段')
+    // もう一度推論する: 「推論の段階へ」. 判定が赤なら, 使う人が決める「承知の上で進む」
+    window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+    document.body.innerHTML = '<div id="stage"><button>推論の段階へ</button></div>'
+    expect(first(3)).toBe('推論の段階へ')
+    document.body.innerHTML =
+      '<div id="stage"><button>直し方を見る</button><button>承知の上で進む</button></div>'
+    expect(first(3)).toBe('承知の上で進む')
+    // 2 つの結果を比べる: 結果の画面のたたんだ「調整する」
+    resultPage(false)
+    expect(first(4)).toBe('調整する 既定のまま')
+  })
 
   it('今の画面が手順のどこに当たるかを, URL と作り直しの進みで見分ける', () => {
     const place = (url: string, redo?: 'redo' | 'inferred') => {
@@ -2016,17 +2151,16 @@ describe('6 章の台本', () => {
   })
 
   it('結果の画面で見逃しの損を入れ, 決め直した結論を待ち, 「この値を問題に反映する」は押さずに「元に戻す」で戻す', async () => {
-    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
-    document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>2026-12-13 は傘を持っていく</p></section>
-      <section aria-labelledby="f"><h2 id="f"><button aria-expanded="false">調整する 既定のまま</button></h2><div id="fold"></div></section></div>`
+    resultPage(false)
     const fold = document.querySelector('button')!
     fold.addEventListener('click', () => {
       fold.setAttribute('aria-expanded', 'true')
-      document.getElementById('fold')!.innerHTML =
-        `<section aria-labelledby="t"><div><h2 id="t">前提を変えて試す</h2>
-        <button id="reset" disabled>元に戻す</button></div>
-        <label for="m">見逃し 1 日の損</label><input id="m" type="range" />
-        <input type="text" aria-label="見逃し 1 日の損 (数)" value="5" /><div id="check"></div></section>`
+      document.getElementById('fold')!.innerHTML = trial('5')
+    })
+    // 「元に戻す」を押すと, 問題の値に戻って押せなくなる
+    document.getElementById('stage')!.addEventListener('click', (event) => {
+      const target = event.target as HTMLButtonElement
+      if (target.id === 'reset') target.disabled = true
     })
     const pressed: string[] = []
     const ctx = started(pressed)
@@ -2040,39 +2174,53 @@ describe('6 章の台本', () => {
         .querySelector('[aria-label="結論"]')!
         .insertAdjacentHTML('beforeend', '<p>前提を変えて試した結論。</p>')
     }
-    for (const index of [0, 1, 2, 3, 4]) await CHAPTER6_GUIDE[index]!.run(ctx)
-    expect(pressed).toEqual(['調整する 既定のまま'])
-    expect(missField(document)?.value).toBe('2')
+    await CHAPTER6_GUIDE[0]!.run(ctx)
+    // 「元に戻す」は押すが, 「この値を問題に反映する」は押さない
+    expect(pressed).toEqual(['調整する 既定のまま', '元に戻す'])
+    expect(missField(document)?.value).toBe(TRIAL_MISS_COST)
     expect(trialCheck(document)?.querySelector('h3')?.textContent).toBe(
       '試した前提で答え合わせを数え直す',
     )
-    // 「元に戻す」は押すが, 「この値を問題に反映する」は押さない
-    document.getElementById('reset')!.addEventListener('click', (event) => {
-      ;(event.target as HTMLButtonElement).disabled = true
-    })
-    await step('「元に戻す」を押して').run(ctx)
-    expect(pressed).toEqual(['調整する 既定のまま', '元に戻す'])
   })
 
-  it('見逃しの損が既に試す値のときは, 別の値を入れて結論を決め直させる', async () => {
-    window.history.replaceState(null, '', '/infer/results/r1?project=p1')
-    document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>2026-12-13 は傘を持っていく</p></section>
-      <section aria-labelledby="f"><h2 id="f"><button aria-expanded="true">調整する 既定のまま</button></h2>
-      <section aria-labelledby="t"><div><h2 id="t">前提を変えて試す</h2></div>
-      <input type="text" aria-label="見逃し 1 日の損 (数)" value="2" /><div id="check"></div></section></section></div>`
-    const typed: string[] = []
-    const ctx = started([])
-    ctx.type = async (element, text) => {
-      typed.push(text)
-      // 同じ値を入れても結論は決め直されないので, 違う値のときだけ数え直しの表を出す
-      if (element.value !== text)
-        document.getElementById('check')!.innerHTML =
-          '<div><h3>試した前提で答え合わせを数え直す</h3><table></table></div>'
-      element.value = text
+  it('「調整する」の欄を開く区切りは, 開いていれば何も言わず, 開いたときは開いた枠の近くに文を出す', async () => {
+    resultPage(false)
+    const fold = document.querySelector('button')!
+    fold.addEventListener('click', () => {
+      fold.setAttribute('aria-expanded', 'true')
+      document.getElementById('fold')!.innerHTML = trial('5')
+    })
+    const near: string[] = []
+    expect(await shownLines(part(0, 0), started(), near)).toEqual([0, 1, 2])
+    expect(near).toEqual(['調整する 既定のまま', 'trial'])
+    // 開いていれば, 文を出さない (区切りを飛ばす)
+    const calls: string[] = []
+    const ctx = started()
+    ctx.say = async (line) => void calls.push(`say ${line}`)
+    await part(0, 0).run(ctx)
+    expect(calls).toEqual([])
+  })
+
+  it('見逃しの損が既に試す値のときは, 別の値を入れる文を出して結論を決め直させる', async () => {
+    for (const [miss, want, typed] of [
+      ['5', [0, 1, 3, 4], TRIAL_MISS_COST],
+      [TRIAL_MISS_COST, [0, 2, 3, 4], TRIAL_MISS_COST_ELSE],
+    ] as const) {
+      resultPage(true, trial(miss))
+      const values: string[] = []
+      const ctx = started()
+      ctx.type = async (element, text) => {
+        values.push(text)
+        // 同じ値を入れても結論は決め直されないので, 違う値のときだけ数え直しの表を出す
+        if (element.value !== text)
+          document.getElementById('check')!.innerHTML =
+            '<div><h3>試した前提で答え合わせを数え直す</h3><table></table></div>'
+        element.value = text
+      }
+      expect(await shownLines(part(0, 1), ctx)).toEqual(want)
+      expect(values).toEqual([typed])
+      expect(trialCheck(document)).not.toBeNull()
     }
-    await step('「前提を変えて試す」で、見逃しの損を').run(ctx)
-    expect(typed).toEqual(['3'])
-    expect(trialCheck(document)).not.toBeNull()
   })
 
   it('作り直しを始めた後の画面では, 損の比の手順を飛ばす', async () => {
@@ -2080,7 +2228,7 @@ describe('6 章の台本', () => {
     const fetched = problemWithDerive('5')
     const pressed: string[] = []
     const ctx = started(pressed)
-    for (const index of [0, 1, 2, 3, 4, 5]) await CHAPTER6_GUIDE[index]!.run(ctx)
+    await CHAPTER6_GUIDE[0]!.run(ctx)
     expect(pressed).toEqual([])
     expect(ctx.memo.redo).toBe('redo')
     // 問題から読むのは, 作り直しを始めたかを覚えていない最初の 1 回だけ
@@ -2099,11 +2247,11 @@ describe('6 章の台本', () => {
       window.history.replaceState(null, '', '/problem/problems/p1')
       document.body.innerHTML = '<nav aria-label="問いの節"></nav>'
     })
-    // 損の比の手順は飛ばし, 問題の設定へ戻る手順は飛ばさない
-    for (const index of [0, 1, 2, 3, 4, 5]) await CHAPTER6_GUIDE[index]!.run(ctx)
+    // 損の比の手順は飛ばし, 問題の設定へ戻る区切りは飛ばさない
+    await CHAPTER6_GUIDE[0]!.run(ctx)
     expect(pressed).toEqual([])
     expect(ctx.memo.redo).toBeUndefined()
-    await step('次は傘の決め方を').run(ctx)
+    expect(await shownLines(part(1, 0), ctx)).toEqual([0, 1, 2])
     expect(pressed).toEqual(['問題の設定'])
     expect(ctx.memo.redo).toBe('redo')
   })
@@ -2137,6 +2285,62 @@ describe('6 章の台本', () => {
     expect(reshapeButton(document)?.id).toBe('second')
   })
 
+  it('2 段目を選ぶ区切りは, 押したときだけ押す文を出し, 最後に選ばれた 2 段目を指す', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    // 5 の節が開いておらず, 2 段目も選ばれていない
+    document.body.innerHTML =
+      '<nav aria-label="問いの節"><button>5 段</button></nav><h2>4. 解き方</h2>'
+    document.querySelector('nav button')!.addEventListener('click', () => {
+      document.body.innerHTML = sectionFive(false)
+      document.getElementById('second')!.addEventListener('click', (event) => {
+        ;(event.target as Element).setAttribute('aria-pressed', 'true')
+      })
+    })
+    const pressed: string[] = []
+    const near: string[] = []
+    expect(await shownLines(part(1, 1), started(pressed), near)).toEqual([0, 1, 2, 3])
+    expect(pressed).toEqual(['5 段', `2 段目「${SECOND_PART_NAME}」`])
+    expect(near).toEqual(['5 段', 'second', 'second'])
+    // 開いていて選ばれていれば, 選ばれた 2 段目を指す文だけを出す
+    document.body.innerHTML = sectionFive(true)
+    const again: string[] = []
+    expect(await shownLines(part(1, 1), started(again))).toEqual([0, 3])
+    expect(again).toEqual([])
+  })
+
+  it('読み方を変える区切りは, 「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    const rows = `<section aria-labelledby="r"><h3 id="r">データの読み方</h3><ul>
+      <li><span>「${SECOND_PART_NAME}」の段: data.csv</span><button id="reshape">読み方を変える</button></li></ul></section>`
+    const openShape = () =>
+      document.getElementById('reshape')!.addEventListener('click', () => {
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="読み方を決める: data.csv"></dialog>',
+        )
+      })
+    document.body.innerHTML = sectionFive(
+      true,
+      '<h2><button id="fold" aria-expanded="false">調整する</button></h2><div id="more"></div>',
+    )
+    document.getElementById('fold')!.addEventListener('click', () => {
+      document.getElementById('fold')!.setAttribute('aria-expanded', 'true')
+      document.getElementById('more')!.innerHTML = rows
+      openShape()
+    })
+    const pressed: string[] = []
+    expect(await shownLines(part(1, 2), started(pressed))).toEqual([0, 1, 2, 3])
+    expect(pressed).toEqual(['調整する', '読み方を変える'])
+    document.body.innerHTML = sectionFive(
+      true,
+      `<h2><button aria-expanded="true">調整する</button></h2>${rows}`,
+    )
+    openShape()
+    const again: string[] = []
+    expect(await shownLines(part(1, 2), started(again))).toEqual([0, 2, 3])
+    expect(again).toEqual(['読み方を変える'])
+  })
+
   it('読み方を決めるダイアログで作る列の比べる値を入れ直して読む', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     document.body.innerHTML = `<dialog open aria-label="読み方を決める: data.csv">
@@ -2146,22 +2350,114 @@ describe('6 章の台本', () => {
       document.querySelector('dialog')!.removeAttribute('open')
     })
     const pressed: string[] = []
-    await step('作る列 umbrella の「比べる値」を').run(started(pressed))
+    const near: string[] = []
+    expect(await shownLines(part(1, 3), started(pressed), near)).toEqual([0, 1, 2, 3, 4])
     expect((document.getElementById('value') as HTMLInputElement).value).toBe('5')
     expect(pressed).toEqual(['この読み方で読む'])
+    expect(near).toEqual(['value', 'この読み方で読む'])
   })
 
-  it('推論するデータに前のファイルが入っていて読めれば, 選ばずにそのまま進む', async () => {
-    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
-    document.body.innerHTML = `<div id="stage"><label for="s0">推論パッケージ</label>
-      <select id="s0"><option value="b2" selected>b2</option></select>
-      <label for="src">推論するデータ</label><div><input id="src" value="~/data/recent.csv"><button>選ぶ</button></div>
-      <div><h3>読み方を決める</h3><p>学習のときと同じ読み方で読めます (14 行)。</p></div></div>`
+  it('推論の段階へ移る区切りは, 押した所の文だけを出し, 判定が赤なら登録される文を出さない', async () => {
+    const runPage = (red: boolean) => {
+      window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')
+      document.body.innerHTML = `<nav aria-label="段階"><a href="/infer">推論</a></nav><div id="stage">
+        ${red ? '<button>直し方を見る</button>' : ''}<button id="go">推論の段階へ</button></div>`
+      document.getElementById('go')!.addEventListener('click', () => {
+        window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+      })
+    }
+    runPage(false)
     const pressed: string[] = []
     const ctx = started(pressed)
     ctx.memo.redo = 'redo'
-    await step('「推論するデータ」に').run(ctx)
-    expect(pressed).toEqual([])
+    expect(await shownLines(part(3, 0), ctx)).toEqual([0, 1, 3, 5])
+    expect(pressed).toEqual(['推論の段階へ'])
+    // 判定が赤の実験は自動で登録されないので, 登録される文を出さずに止まる
+    runPage(true)
+    const red = started()
+    red.memo.redo = 'redo'
+    const shown: number[] = [0]
+    red.say = async (line) => void shown.push(line)
+    await expect(part(3, 0).run(red)).rejects.toThrow('判定が赤の実験は、')
+    expect(shown).toEqual([0, 1])
+  })
+
+  it('推論するデータは, 前のファイルが読めればそのまま使い, 選ばれていないか読めなければ選ぶ文を出す', async () => {
+    /** 段をつなぐ画面 (推論するデータは source, 読み方の欄の文は reading) */
+    const chainPage = (source: string, reading: string) => {
+      window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+      document.body.innerHTML = `<div id="stage"><label for="s0">推論パッケージ</label>
+        <select id="s0"><option value="b2" selected>b2</option></select>
+        <label for="src">推論するデータ</label><div><input id="src" value="${source}"><button id="pick">選ぶ</button></div>
+        <div id="reading">${reading}</div></div>`
+      // 「選ぶ」でダイアログが開き, 使う人が選ぶと, 学習のときの読み方で読める
+      document.getElementById('pick')!.addEventListener('click', () => {
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="推論するデータを選ぶ"></dialog>',
+        )
+        document.getElementById('reading')!.innerHTML =
+          '<h3>読み方を決める</h3><p>学習のときと同じ読み方で読めます (14 行)。</p>'
+      })
+    }
+    const readable = '<h3>読み方を決める</h3><p>学習のときと同じ読み方で読めます (14 行)。</p>'
+    const unreadable = '<h3>読み方を決める</h3><p>列 rain がありません。</p>'
+    for (const [source, reading, want, pressing] of [
+      ['~/data/recent.csv', readable, [0, 1, 2, 6], []],
+      ['', '', [0, 3, 5, 6], ['選ぶ']],
+      ['~/data/old.csv', unreadable, [0, 1, 4, 5, 6], ['選ぶ']],
+    ] as const) {
+      chainPage(source, reading)
+      const pressed: string[] = []
+      const ctx = started(pressed)
+      ctx.memo.redo = 'redo'
+      expect(await shownLines(part(3, 1), ctx), source || '空').toEqual(want)
+      expect(pressed).toEqual(pressing)
+    }
+  })
+
+  it('段をつないで推論したら, 結果の画面の「調整する」の近くに文を出し, 推論したことを覚える', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = '<div id="stage"><button id="run">段をつないで推論する</button></div>'
+    document.getElementById('run')!.addEventListener('click', () => {
+      window.history.replaceState(null, '', '/infer/results/r2?project=p1')
+      document.body.innerHTML = `<div id="stage"><section aria-label="結論"><p>傘を持っていく</p></section>
+        <h2><button aria-expanded="false">調整する 既定のまま</button></h2></div>`
+    })
+    const pressed: string[] = []
+    const near: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'redo'
+    expect(await shownLines(part(3, 2), ctx, near)).toEqual([0, 1, 2])
+    expect(pressed).toEqual(['段をつないで推論する'])
+    expect(near).toEqual(['run', '調整する 既定のまま'])
+    expect(ctx.memo.redo).toBe('inferred')
+  })
+
+  it('名前を付ける区切りは, 「調整する」の欄が開いていれば欄を開く文を出さない', async () => {
+    const named = () =>
+      document.getElementById('stage')!.addEventListener('click', (event) => {
+        const target = event.target as Element
+        if (target.textContent !== 'この名前にする') return
+        target.replaceWith('名前: 傘は5mm以上')
+      })
+    resultPage(false)
+    const fold = document.querySelector('button')!
+    fold.addEventListener('click', () => {
+      fold.setAttribute('aria-expanded', 'true')
+      document.getElementById('fold')!.innerHTML = '<button>この名前にする</button>'
+    })
+    named()
+    const pressed: string[] = []
+    const ctx = started(pressed)
+    ctx.memo.redo = 'inferred'
+    expect(await shownLines(part(4, 0), ctx)).toEqual([0, 1, 2, 3])
+    expect(pressed).toEqual(['調整する 既定のまま', 'この名前にする'])
+    resultPage(true, '<button>この名前にする</button>')
+    named()
+    const again = started()
+    again.memo.redo = 'inferred'
+    expect(await shownLines(part(4, 0), again)).toEqual([0, 2, 3])
   })
 
   it('段をつなぐ画面で新しい 2 つの結果にチェックを入れて比べ, 比べの画面の読む所を指す', async () => {
@@ -2192,14 +2488,19 @@ describe('6 章の台本', () => {
     const pressed: string[] = []
     const ctx = started(pressed)
     ctx.memo.redo = 'inferred'
-    await step('「詳しく見る」の欄を開き').run(ctx)
+    expect(await shownLines(part(4, 2), ctx)).toEqual([0, 1, 2, 3, 4, 5])
     // チェックボックスは名前の文字を持たないので, 押した記録は空の文字になる
     expect(pressed).toEqual(['詳しく見る', '', '', '選んだ結果を比べる (0 件)'])
     expect(changesCard(document)?.textContent).toBe('何が違うか')
     expect(gapRow(document)?.querySelector('td')?.textContent).toBe('比べる相手より 2 大きい')
     // 比べの画面で始め直しても, 比べ直さない
-    await step('「詳しく見る」の欄を開き').run(ctx)
+    await part(4, 2).run(ctx)
     expect(pressed).toHaveLength(4)
+    // 読む区切りは, 「何が違うか」と損の差の行を光らせる
+    const near: string[] = []
+    await shownLines(part(4, 3), ctx, near)
+    await shownLines(part(4, 4), ctx, near)
+    expect(near).toEqual(['何が違うか', '比べる相手との損の差 違う比べる相手より 2 大きい'])
   })
 })
 
