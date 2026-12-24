@@ -51,7 +51,7 @@ export type GuideAction =
   | { type: 'finished'; total: number }
   | { type: 'touched' }
   | { type: 'failed'; message: string }
-  | { type: 'resume' }
+  | { type: 'resume'; line?: number }
   | { type: 'stop' }
   | { type: 'ask'; text: string }
   | { type: 'asked' }
@@ -88,7 +88,14 @@ export function guideReducer(state: GuideState, action: GuideAction): GuideState
       }
     case 'resume':
       if (!state.active || (state.phase !== 'paused' && state.phase !== 'error')) return state
-      return { ...state, phase: 'running', message: null, attempt: state.attempt + 1, line: 0 }
+      // 続ける手順の初めの文 (区切りの途中から流し直す手順は, 済んだ区切りの文を出さない)
+      return {
+        ...state,
+        phase: 'running',
+        message: null,
+        attempt: state.attempt + 1,
+        line: Math.max(0, action.line ?? 0),
+      }
     case 'finished':
       if (!state.active || state.phase !== 'running') return state
       return {
@@ -280,6 +287,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   }, [steps])
   // カーソルを当てたまま置いている要素 (着いてから, 次に動かすまで. 無ければ null)
   const resting = useRef<Element | null>(null)
+  // 次に流す手順の初めの文の位置 (続けるときに手順が決める. 「次へ」と始めるときは 0)
+  const startLine = useRef(0)
   // 案内を出している間だけカーソルを置く. 当てた要素がスクロール, 描き直し, 大きさの変化で動いたら,
   // カーソルも毎フレーム付いていく (光らせる枠は要素に付いて動くので, カーソルだけが離れて見えないように)
   useEffect(() => {
@@ -331,8 +340,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const lines = step.lines
     pointed.current = null
     acted.current = false
-    // 出している文の位置と, その文を出した時刻
-    let shown = 0
+    // 出している文の位置と, その文を出した時刻 (続けるときは, 手順が決めた初めの文から)
+    const firstLine = Math.min(startLine.current, lines.length - 1)
+    let shown = firstLine
     let shownAt = Date.now()
     // 文を出し終える時刻. 吹き出しが文を見せ始めてから (フェードインを終えてから), 文を出しておく時間だけ
     // 出す. 吹き出しがまだ見せていなければ, フェードアウトとフェードインの間を足した時刻で見積もる
@@ -417,9 +427,11 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     }
     // 出すよう頼まれた文の位置 (cue と say). 文は前の文を出し終えてから, 1 つずつ出す
     const last = lines.length - 1
-    let goal = 0
+    let goal = firstLine
     // 何も操作しなかった手順で最後の文に替えたら, cue で頼まれていた文を流さない
     let skipping = false
+    // 次に出す文の番号の下限 (jump で飛ばした文は出さない)
+    let floor = firstLine
     let pumping: Promise<void> | null = null
     const pump = (): Promise<void> => {
       if (pumping !== null) return pumping
@@ -430,7 +442,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           while (shown < goal && !skipping) {
             await settle(shownUntil)
             if (skipping) break
-            shown += 1
+            shown = Math.max(shown + 1, floor)
             shownAt = Date.now()
             const near = nearFor?.line === shown ? nearFor.element : null
             trace('line', {
@@ -453,6 +465,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       goal = Math.max(goal, Math.min(line, last))
       // 止める合図で抜けたときは, 手順の方が GuideAborted で止まるので, ここでは受け流す
       pump().catch(() => {})
+    }
+    const jump = (line: number) => {
+      floor = Math.max(floor, Math.min(line, last))
     }
     const say = async (line: number, near?: Element | null) => {
       if (near) {
@@ -522,6 +537,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       memo: memo.current,
       say,
       cue,
+      jump,
       point,
       type: async (element, text) => {
         await point(element)
@@ -617,7 +633,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     }
     document.addEventListener('pointerdown', onTouch, true)
     document.addEventListener('keydown', onTouch, true)
-    trace('step', { index: state.index, text: lines[0] })
+    trace('step', { index: state.index, text: lines[shown] })
     step
       .run(ctx)
       // 手順の後に残った文も, 順に出してから止まる. 何も操作しなかった手順は最後の文だけを出す
@@ -688,6 +704,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   }, [step, state.phase, nextTarget])
   const start = useCallback(() => {
     memo.current = { problem: null }
+    startLine.current = 0
     dispatch({ type: 'start', total })
   }, [total])
   const next = useCallback(() => {
@@ -695,9 +712,14 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     // (次の手順では, 指すまで手順で最初に押す所 (firstTarget, 無ければ target), つまり待つ間に光らせていた所を
     // 光らせる)
     pointed.current = null
+    startLine.current = 0
     dispatch({ type: 'next', total })
   }, [total])
-  const resume = useCallback(() => dispatch({ type: 'resume' }), [])
+  const resume = useCallback(() => {
+    const line = step?.firstLine?.(memo.current) ?? 0
+    startLine.current = line
+    dispatch({ type: 'resume', line })
+  }, [step])
   const stop = useCallback(() => dispatch({ type: 'stop' }), [])
   /** 吹き出しが文 text を見せ始めたときに呼ぶ (Spotlight.tsx) */
   const onShown = useCallback((text: string) => {

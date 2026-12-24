@@ -42,6 +42,7 @@ describe('画面を操作しない章の台本', () => {
       memo: { problem: null },
       say: async () => {},
       cue: () => {},
+      jump: () => {},
       point: async () => void touched.push('point'),
       type: async () => void touched.push('type'),
       press: async () => void touched.push('press'),
@@ -50,6 +51,14 @@ describe('画面を操作しない章の台本', () => {
     }
     for (const guide of READING) for (const step of guide) await step.run(ctx)
     expect(touched).toEqual([])
+  })
+
+  it('0 章の案内は, 最後の手順のほかは欄の手順の行を指さない', () => {
+    // 0 章の欄の手順は 1 章から 6 章の目次なので, まだ始めていない章に済みの印を付けない
+    expect(CHAPTER0_GUIDE.slice(0, -1).map((step) => step.panelStep)).toEqual(
+      CHAPTER0_GUIDE.slice(0, -1).map(() => null),
+    )
+    expect(CHAPTER0_GUIDE.at(-1)!.panelStep).not.toBeNull()
   })
 
   it('読むだけの章の台本と, 値を入れる章の台本を見分ける', () => {

@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 
 import { GuideMismatch, INSTANT_GUIDE } from './driver'
 import type { GuideContext, GuideStep } from './script'
+import { GUIDE_TRACE, type TraceEntry } from './trace'
 import {
   FOLLOW_MS,
   GUIDE_OFF,
@@ -244,6 +245,70 @@ describe('画面の案内の手順の流れ', () => {
     act(() => result.current.start())
     await vi.waitFor(() => expect(result.current.phase).toBe('done'))
     expect(result.current.line).toBe(2)
+  })
+
+  it('止まった手順を続けるときは, 手順が決めた初めの文から出す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    let fail = true
+    const seen: number[] = []
+    const steps = [
+      {
+        ...recorder(['一つ目。', '二つ目。', '三つ目。'], async (ctx) => {
+          await ctx.say(1)
+          if (fail) throw new GuideMismatch('止まりました。')
+          await ctx.say(2)
+        }),
+        firstLine: () => (fail ? 0 : 1),
+      },
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('error'))
+    fail = false
+    seen.length = 0
+    // 続けた後に案内が出した文を, 動きの記録で見る (reducer の line だけでなく, 手順を流す側が出す文も
+    // 初めの文から始まるかを見るため)
+    const log: TraceEntry[] = []
+    ;(window as unknown as Record<string, unknown>)[GUIDE_TRACE] = log
+    try {
+      act(() => result.current.resume())
+      await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    } finally {
+      delete (window as unknown as Record<string, unknown>)[GUIDE_TRACE]
+    }
+    // 続けた後は, 初めの文 (0) を出さずに 1 から出す
+    expect(seen).not.toContain(0)
+    expect(result.current.line).toBe(2)
+    expect(log.find((entry) => entry.kind === 'step')?.text).toBe('二つ目。')
+    expect(log.filter((entry) => entry.kind === 'line').map((entry) => entry.line)).toEqual([2])
+  })
+
+  it('jump で飛ばした文は出さず, 次に頼んだ文から出す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const button = document.createElement('button')
+    document.body.append(button)
+    const seen: number[] = []
+    const steps = [
+      recorder(['一つ目。', '二つ目。', '三つ目。', '四つ目。'], async (ctx) => {
+        ctx.jump(2)
+        await ctx.say(2)
+        await ctx.press(button)
+      }),
+    ]
+    const { result } = renderHook(() => {
+      const guide = useGuide(steps)
+      seen.push(guide.line)
+      return guide
+    })
+    act(() => result.current.start())
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(result.current.line).toBe(3)
+    expect(seen).not.toContain(1)
+    expect(new Set(seen)).toEqual(new Set([0, 2, 3]))
   })
 
   it('本当の速さでは, 前の文を字数で決めた時間だけ出してから次の文に替える', async () => {

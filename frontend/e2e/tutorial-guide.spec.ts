@@ -11,7 +11,8 @@ import {
   CHAPTER2_GUIDE,
   CHAPTER7_GUIDE,
 } from '../src/tutorial/reading.ts'
-import { CHAPTER3_GUIDE, type GuideStep } from '../src/tutorial/script.ts'
+import { CHAPTER3_GUIDE, CHAPTER3_PARTS, type GuideStep } from '../src/tutorial/script.ts'
+import { GUIDE_TRACE } from '../src/tutorial/trace.ts'
 
 /** 画面の要素の矩形 */
 type Box = { x: number; y: number; width: number; height: number }
@@ -209,15 +210,26 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
     // 問題を作る手順の後に, 案内が作った問題を覚える (他の通しが同じ名前の問題を作るため, 名前では探さない).
     // 「作る」を押して終えたので, 「次へ」を待つ間は次の手順で入れる 1 の節の最初の問いを光らせ, 吹き出しも
     // その近くに出す
-    if (index === 1) {
+    if (index === 0) {
       made = problemId(page)
       await expectAhead(page, bubble)
     }
-    // ファイルを選んで「次へ」を待つ間は, 読み方を決めるダイアログの最後に押す「この読み方で読む」でなく,
-    // 次の手順で最初に入れる列の名前の欄を光らせる
+    // 9 の節に答えて終えた後は, 9 の節で最後に押した所でなく, 次の手順で最初に押す節の一覧の 5 の節を光らせる
+    if (CHAPTER3_GUIDE[index + 1]!.lines[0] === '5 の節を開きます。')
+      await spotlightAround(
+        page,
+        page.getByRole('navigation', { name: '問いの節' }).getByRole('button', { name: /^5\b/ }),
+      )
+    // ファイルを選ぶ区切りと読み方を決める区切りは同じ手順にあるので, 「次へ」を待つ間は読み方を決めるダイアログが
+    // 閉じていて, 最後に押す「この読み方で読む」は光らない. 1 段目のデータを入れた後は, 次の手順で最初に押す
+    // 「調整する」(欄が開いていれば, 最初に入れる「足す段の名前」) を光らせる
     if (picks(index)) {
-      const shape = page.getByRole('dialog', { name: /^読み方を決める/ })
-      await spotlightAround(page, shape.getByRole('textbox', { name: /^1 列目（年月日）の名前$/ }))
+      await expect(page.getByRole('dialog', { name: /^読み方を決める/ })).toHaveCount(0)
+      if (CHAPTER3_GUIDE[index + 1]!.lines.includes('「段を足す」を押します。')) {
+        const name = page.getByRole('textbox', { name: '足す段の名前' })
+        const fold = page.getByRole('button', { name: /^調整する/ }).first()
+        await spotlightAround(page, (await name.count()) > 0 ? name : fold)
+      }
     }
     if (picks(index) && narrow) await snap(page, `after-pick-${index}`)
   }
@@ -257,43 +269,81 @@ test('チュートリアルの画面の案内で「次へ」とファイルを�
   await expect(page.getByTestId('tutorial-panel')).toBeAttached()
 })
 
-test('アプリが入れている途中で画面を触ると止まり, 続きを任せると最後まで入れる', async ({
+test('アプリが入れている途中で画面を触ると止まり, 続きを任せると止まった区切りから続けて, 前の区切りを語り直さない', async ({
   page,
 }) => {
   // 本当の速さ (カーソルの移動と押す前後の間が 3 秒ずつ) で流すので, 長めに取る
-  test.setTimeout(600_000)
+  test.setTimeout(900_000)
+  // 案内の動きの記録を残す (続けた後に出した文を見るため)
+  await page.addInitScript(`window[${JSON.stringify(GUIDE_TRACE)}] = []`)
   await openStudio(page)
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
-  // 問題を作るまでの 2 つの手順を流す (本当の速さのまま)
+  // 問題を作る手順を流す (本当の速さのまま)
   await waitReady(bubble, 0, total)
-  await bubble.getByRole('button', { name: '次へ' }).click()
-  await waitReady(bubble, 1, total)
   // 案内が動かすカーソルを出している
   await expect(page.getByTestId('tutorial-cursor')).toBeAttached()
+  const resume = bubble.getByRole('button', { name: '続きを任せる' })
+  // 段階の画面の左の余白を押して止める. 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き
+  // 直されるため). 止めるのはアプリが操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を
+  // 出して待つ間に当たったら押し直す
+  const touch = async () => {
+    await expect(async () => {
+      await page.mouse.click(8, 400)
+      await expect(resume).toBeVisible({ timeout: 300 })
+    }).toPass({ timeout: 60_000 })
+    await expect(bubble).toContainText(`2 / ${total}`)
+  }
+  const id = () => problemId(page)
+  /** 問い keys の保存した答え */
+  const answers = async (keys: string[]) => {
+    const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id())}`)
+    const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
+    return keys.map((key) => problem.questions.find((item) => item.id === key)?.value ?? null)
+  }
+  const expected = (keys: string[]) =>
+    keys.map((key) => BEFORE_DATA.find(([item]) => item === key)?.[1])
 
-  // 1 の節の問いを入れている途中 (2 つ目の問いを入れ始めた所) で, 段階の画面の左の余白を押す.
-  // 押す先の要素を待たないよう, 位置で押す (画面は答えるたびに描き直されるため). 止めるのはアプリが
-  // 操作している間 (カーソルを動かす, 入れる, 押す間) だけなので, 文を出して待つ間に当たったら押し直す
+  // 1 の節 (1〜4 の節に答える手順の 1 つ目の区切り) の問いを入れている途中で止め, 続きを任せると,
+  // 1 の節を最後まで入れる
   await bubble.getByRole('button', { name: '次へ' }).click()
   await expect(page.locator('[id="q-issue.pain"]')).not.toHaveValue('', STEP_DONE)
-  const resume = bubble.getByRole('button', { name: '続きを任せる' })
-  await expect(async () => {
-    await page.mouse.click(8, 400)
-    await expect(resume).toBeVisible({ timeout: 300 })
-  }).toPass({ timeout: 30_000 })
-  await expect(bubble).toContainText(`3 / ${total}`)
+  await touch()
+  await resume.click()
+  const first = ['issue.owner', 'issue.pain', 'issue.current']
+  await expect
+    .poll(() => answers(first), { timeout: 300_000, intervals: [2_000] })
+    .toEqual(expected(first))
 
-  // 続きを任せると, 同じ手順をやり直し, 1 の節を最後まで入れて止まる
-  await bubble.getByRole('button', { name: '続きを任せる' }).click()
-  await waitReady(bubble, 2, total)
-  const id = problemId(page)
-  const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
-  const problem = (await response.json()) as { questions: { id: string; value: unknown }[] }
-  for (const key of ['issue.owner', 'issue.pain', 'issue.current'])
-    expect(problem.questions.find((item) => item.id === key)?.value, `問い ${key} の答え`).toEqual(
-      BEFORE_DATA.find(([item]) => item === key)?.[1],
-    )
+  // 3 の節 (3 つ目の区切り) の途中で止めて続きを任せると, 3 の節の最初の文から出し, 1 の節と 2 の節へ
+  // 戻らずに, 4 の節まで入れて止まる
+  const [, , third] = CHAPTER3_PARTS[1]!
+  await expect(bubble).toContainText(third!.lines[0]!, STEP_DONE)
+  await touch()
+  const mark = await page.evaluate(
+    (key) => ((window as unknown as Record<string, unknown[]>)[key] ?? []).length,
+    GUIDE_TRACE,
+  )
+  await resume.click()
+  await expect(bubble).toContainText(third!.lines[0]!)
+  await waitReady(bubble, 1, total)
+  const after = await page.evaluate(
+    ([key, from]) =>
+      ((window as unknown as Record<string, { kind: string; text?: string }[]>)[key] ?? [])
+        .slice(from)
+        .filter((entry) => entry.kind === 'step' || entry.kind === 'line')
+        .map((entry) => entry.text ?? ''),
+    [GUIDE_TRACE, mark] as const,
+  )
+  const earlier = CHAPTER3_PARTS[1]!.slice(0, 2).flatMap((part) => part.lines)
+  expect(after[0]).toBe(third!.lines[0])
+  expect(after.filter((text) => earlier.includes(text))).toEqual([])
+  const later = ['issue.kpi.unit', 'action.what', 'action.who', 'action.when']
+  expect(await answers(later)).toEqual(expected(later))
+  // 続けた区切りの答え (3 の節の要因と打ち手) も入っている
+  const [decomposition] = await answers(['decomposition'])
+  expect(sameAnswer(decomposition, expected(['decomposition'])[0])).toBe(true)
+  await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
   await bubble.getByRole('button', { name: '案内をやめる' }).click()
   await expect(page.getByRole('region', { name: '画面の案内' })).toHaveCount(0)
 })
@@ -314,12 +364,10 @@ test('自分の問題の画面で案内を始めても, 新しい問題を作り
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
 
-  // 問題を作る 2 つの手順と, 1 の節に答える手順を流す
+  // 問題を作る手順と, 1〜4 の節に答える手順を流す
   await waitReady(bubble, 0, total)
-  for (const index of [1, 2]) {
-    await bubble.getByRole('button', { name: '次へ' }).click()
-    await waitReady(bubble, index, total)
-  }
+  await bubble.getByRole('button', { name: '次へ' }).click()
+  await waitReady(bubble, 1, total)
   // 答えは案内が作った新しい問題に入り, 開いていた問題は答えが空のまま
   const made = problemId(page)
   expect(made).not.toBe(mine)

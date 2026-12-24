@@ -25,7 +25,7 @@ import {
 // 入れる間, 押す前後の間) は 0 にする
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
-const STEP_DONE = { timeout: 90_000 }
+const STEP_DONE = { timeout: 180_000 }
 /** 学習が終わるのを待つ上限 (環境は ML-Studio の Python を使うので作らない) */
 const TRAINED = { timeout: 300_000 }
 
@@ -90,7 +90,7 @@ async function runChapter3(page: Page, file: string): Promise<string> {
         .check()
     await expect(next).toBeVisible(STEP_DONE)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
-    if (index === 1) made = new URL(page.url()).pathname.split('/').pop()!
+    if (index === 0) made = new URL(page.url()).pathname.split('/').pop()!
   }
   await expect(page).toHaveURL(/\/data[/?]/)
   return decodeURIComponent(made)
