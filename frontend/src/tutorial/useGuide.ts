@@ -328,6 +328,17 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       if (cursor.current === made) cursor.current = null
     }
   }, [state.active])
+  // カーソルは指すときだけ出す. 手順を終えて「次へ」を待つ間, 止めた間, 最後の手順を終えた後 (running でない
+  // 間) は隠し, 次に指す所 (point) でフェードインして出す. 待つ間は吹き出しと光らせる所が次に押す所へ移るので,
+  // 前に押した所に残ると, そこを指して見えるため
+  useEffect(() => {
+    if (!state.active || state.phase === 'running') return
+    resting.current = null
+    const made = cursor.current
+    if (made === null || made.hidden()) return
+    made.hide(guideTiming().motion)
+    trace('hide', { reason: state.phase })
+  }, [state.active, state.phase])
   const step = state.active && steps ? (steps[state.index] ?? null) : null
   const total = steps?.length ?? 0
   // 手順をする. 手順が替わるか止めたら (phase が running でなくなったら) 止める合図を送る
@@ -510,7 +521,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
         }
         const { x, y } = spotOf(element)
         const now = cursor.current?.position() ?? { x, y }
-        // ダイアログの開閉で隠したカーソルは, 動かさずに当てる所でフェードインして出す
+        // 隠しているカーソル (作ったばかりのとき, 「次へ」を待つ間に隠したとき, ダイアログの開閉で隠したとき)
+        // は, 動かさずに当てる所でフェードインして出す
         const hidden = cursor.current?.hidden() === true
         const ms = hidden ? timing.fade : cursorTime(Math.hypot(x - now.x, y - now.y), timing)
         trace('move', { from: now, to: { x, y }, ms, inView: inView(element), appear: hidden })
