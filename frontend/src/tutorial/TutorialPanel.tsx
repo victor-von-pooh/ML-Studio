@@ -126,10 +126,10 @@ function Notes({ title, notes }: { title: string; notes: string[] | undefined })
 function guideNote(active: boolean, reading: boolean): string {
   if (active)
     return reading
-      ? '画面で案内しています。吹き出しを読んで「次へ」を押すと、次の要点へ進みます。'
+      ? '画面で案内しています。見出しごとに止まるので、吹き出しの「次へ」で次の見出しへ進みます。'
       : '画面で案内しています。手順ごとに止まるので、吹き出しの「次へ」で次の手順へ進みます。'
   return reading
-    ? '「画面で案内する」を押すと、この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、「次へ」で進みます。'
+    ? '「画面で案内する」を押すと、この章の要点を吹き出しで 1 つずつ出します。アプリは画面に何も入れず、見出しごとに止まって「次へ」で進みます。'
     : '「画面で案内する」を押すと、アプリがカーソルを動かし、値を入れてボタンを押して見せます。手順ごとに止まり、「次へ」で次の手順へ進みます。ファイルを選ぶ所と、自分で決める所は自分で押します。'
 }
 
@@ -187,7 +187,9 @@ export function TutorialPanel({
    * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
    * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null), reading は
    * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録). reached は, 案内が今までに指した行の
-   * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null)
+   * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null). outline は,
+   * 見出しが後の章でする作業の紹介になっている章 (0 章) かどうか. そうなら, 読み終えた見出しに済みの印を
+   * 付けない
    */
   guide: {
     available: boolean
@@ -195,6 +197,7 @@ export function TutorialPanel({
     panelStep: number | null
     reached?: number | null
     reading?: boolean
+    outline?: boolean
     onStart: () => void
   }
 }) {
@@ -262,6 +265,9 @@ export function TutorialPanel({
   const stepMark = (index: number): 'current' | 'done' | null => {
     if (!guide.active) return null
     if (guide.panelStep === index) return 'current'
+    // 0 章の見出しは後の章でする作業の紹介なので, 読み終えても済みにしない (まだしていない作業を済んだように
+    // 見せないため)
+    if (guide.outline === true) return null
     return reached !== null && index <= reached ? 'done' : null
   }
   return (
@@ -360,7 +366,7 @@ export function TutorialPanel({
             )}
             {item.place !== null && <Links links={[TROUBLE]} />}
             <h3 className="mt-4 text-sm font-bold">手順</h3>
-            <ol className="mt-1 list-decimal space-y-2 pl-5 text-sm">
+            <ol aria-label="手順の全文" className="mt-1 list-decimal space-y-2 pl-5 text-sm">
               {item.steps.map((step) => (
                 <StepText key={step.heading} step={step} />
               ))}

@@ -126,6 +126,13 @@ export interface GuideStep {
    * target を使う
    */
   firstTarget?: (doc: Document) => Element | null
+  /**
+   * 文ごとに光らせる所 (lines と同じ並び. 画面を操作しない章). あれば, 手順を流している間も「次へ」を待つ間も,
+   * 吹き出しに出している文の物を光らせ, 文を替えるときに一緒に替える (target と firstTarget より先に使う).
+   * 文を出す前に光らせる所を替えると, 前の文を出している間に次の文の所が光り, 文と光らせる所が合わないため.
+   * 手順の中で say の near と point を使わない手順に置く
+   */
+  lineTargets?: readonly ((doc: Document) => Element | null)[]
   /** 「次へ」を押したときにアプリがすること */
   run: (ctx: GuideContext) => Promise<void>
   /**
