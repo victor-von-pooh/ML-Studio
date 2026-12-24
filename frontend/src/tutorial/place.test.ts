@@ -39,7 +39,7 @@ describe('画面の案内の吹き出しの位置', () => {
 
   it('チュートリアルの欄の中を光らせるときは, 下に入っても欄の左に置き, 欄の見出しの並びを隠さない', () => {
     const panel = { top: 60, left: 1240, width: 360, height: 840 }
-    // 欄の頭の近くのリンク (2 章の気象庁のページへのリンクなど). 下には見出しの並びがある
+    // 欄の頭の近くのリンク (2 章で気象庁のページを開くリンクなど). 下には見出しの並びがある
     const link = { top: 150, left: 1256, width: 300, height: 20 }
     const headings = { top: 180, left: 1256, width: 300, height: 200 }
     const place = bubblePlace(link, height, view, null, false, panel)

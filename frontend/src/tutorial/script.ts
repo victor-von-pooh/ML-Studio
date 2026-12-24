@@ -2018,8 +2018,8 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 
 /**
  * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. madeLine を渡すと, 押した後に
- * 何を作っているかの文を出す. そのときは, ダイアログの準備 (保存先の確認と雛形の読み込み) が前の文を出し
- * 終えても済んでいなければ, 待つ文 (SETTLE_TEXT) も出す
+ * 何を作っているかの文を出す. そのときは, 前の文を出し終えてもダイアログの準備 (保存先の確認と雛形の
+ * 読み込み) が済んでいなければ, 待つ文 (SETTLE_TEXT) も出す
  */
 async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
   const { doc, signal } = ctx
@@ -2085,7 +2085,7 @@ const SETTLE_HOLD = 300
 const SETTLE_LIMIT = 20_000
 
 /**
- * 学習のプロジェクトのダイアログの準備 (保存先の確認と雛形の読み込み) を待つ間の吹き出しの文. 待ち終えた後も,
+ * 学習のプロジェクトのダイアログで, 準備 (保存先の確認と雛形の読み込み) を待つ間に出す吹き出しの文. 待ち終えた後も,
  * 「入力と出力を作る」を押して次の文を出すまで出しておくので, 押すことも書く
  */
 export const SETTLE_TEXT = 'ダイアログの準備が済んだら、「入力と出力を作る」を押します。'
@@ -2333,7 +2333,7 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
         dialog !== null && !dialog.contains(entry) ? findByRole(dialog, 'button', '閉じる') : null
       if (lines) {
         if (inStageNav(entry) && dialog === null) {
-          // ダイアログが閉じていれば (止めた後に閉じたなど), 閉じる文を出さずに段階の並びを押す
+          // ダイアログが閉じていれば (止めた後に閉じたなど), 閉じる文を出さずに段階の並びの「学習・評価」を押す
           ctx.jump(lines.closedNav)
           await ctx.say(lines.closedNav, entry)
         } else if (inStageNav(entry)) {
@@ -2385,7 +2385,7 @@ async function goTrain(ctx: GuideContext, lines?: TrainLines): Promise<void> {
  * 「学習・評価」を使う (学習・評価の段階は, 問題の学習のプロジェクトを登録していれば, その画面を開く).
  * モデルの作成・選定の段階でダイアログが閉じているとき (保存した後に止めて, 使う人がダイアログの外を押すか
  * Escape で閉じたなど) も, 段階の並びの「学習・評価」を使う. この所を探すのは保存の区切りを終えた後なので,
- * 開き直して保存し直さない (保存し直すと, 保存したばかりの定義の上書きを使う人に聞くことになるため)
+ * 開き直して保存し直さない (保存し直すと, 保存したばかりの定義を上書きするかを, 使う人に聞くことになるため)
  */
 export function trainEntry(doc: Document): HTMLElement | null {
   const button = dialogButton(doc, '学習・評価の段階へ')

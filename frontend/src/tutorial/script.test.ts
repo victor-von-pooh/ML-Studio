@@ -381,6 +381,7 @@ describe('画面の案内の台本', () => {
       ...OVERWRITE_DATASET_TEXTS,
       ...OVERWRITE_MODEL_TEXTS,
       ...TRAINING_TEXTS,
+      SETTLE_TEXT,
     ]
     for (const line of lines) {
       // 英字の列の名前は日本語の字より幅が狭いので, 3 字を 2 字に数える
@@ -1741,7 +1742,7 @@ describe('4 章の台本', () => {
     expect(early).toBe(false)
   })
 
-  it('ダイアログの準備が前の文を出し終えても済まなければ, 待つ文を保存の枠の近くに出し, 済んでいれば出さない', async () => {
+  it('前の文を出し終えてもダイアログの準備が済まなければ, 待つ文を保存の枠の近くに出し, 済んでいれば出さない', async () => {
     vi.useFakeTimers()
     try {
       window.history.replaceState(null, '', '/model?project=p1&part=x')

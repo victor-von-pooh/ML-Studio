@@ -841,7 +841,7 @@ describe('画面の案内の吹き出し', () => {
           vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
         })
         rerender(<Spotlight guide={{ ...guide, ...change }} />)
-        // 止めた後は吹き出しを消して移さないので, 画面の下の中ほどへ見えたまま跳ばさず, 前の置き場所に残す
+        // 止めた後は吹き出しを消してから移す動きをしないので, 画面の下の中ほどへ見えたまま跳ばさず, 前の置き場所に残す
         for (let spent = 0; spent < GUIDE_TIMING.fade + 200; spent += 50)
           act(() => {
             vi.advanceTimersByTime(50)

@@ -82,7 +82,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const ringOn = useRef<Element | null>(null)
   // 枠を光らせている要素が最後に見えていたときの, 手順の番号と phase (stranded と同じ形). その要素が消えたときに
   // 吹き出しを前の置き場所に残すのは, 今の手順と phase で見えていた要素だけにする (前の手順で光らせたまま隠れて
-  // 画面に残った要素を, 次の手順で消えたとみなし, その手順の間ずっと前の置き場所に残さないため)
+  // 画面に残った要素が, 次の手順で消えたとみなされ, その手順の間ずっと吹き出しが前の置き場所に残るのを防ぐため)
   const litStage = useRef<string | null>(null)
   const glideUntil = useRef(0)
   const [glide, setGlide] = useState(false)
@@ -167,8 +167,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
         phase === 'ready' || ((phase === 'running' || phase === 'done') && placed.current)
       const redrawn = drawnIn.current !== null && drawnIn.current !== want
       drawnIn.current = want
-      // 手順の番号と phase. 止めたときとエラーのときは, 流している間と同じに数え, 前の置き場所に残したままにする
-      // (止めた後は吹き出しを消して移さないので, 残すのをやめると光らせる所の無い置き場所へ見えたまま跳ぶため)
+      // 手順の番号と phase. 止めたときとエラーのときは, 流している間と同じとみなし, 前の置き場所に残したままにする
+      // (止めた後は吹き出しを消してから移す動きをしないので, 残すのをやめると光らせる所の無い置き場所へ見えたまま跳ぶため)
       const stage = `${index}:${phase === 'paused' || phase === 'error' ? 'running' : phase}`
       // 吹き出しを消して移している間は記録しない (前の要素から既に移し始めている). 今の手順と phase で見えて
       // いなかった要素が消えても残さない (光らせる所が無くなったときと同じく, 消してから移す)
