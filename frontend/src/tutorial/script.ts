@@ -137,9 +137,10 @@ export interface GuideStep {
   run: (ctx: GuideContext) => Promise<void>
   /**
    * 止まった手順を続けるとき (続きを任せる, もう一度試す) に, 初めに出す文の位置 (無ければ 0). 途中の区切りから
-   * 流し直す手順で, 済んだ区切りの文を出さないため
+   * 流し直す手順で, 済んだ区切りの文を出さないため. doc は今の画面 (止めた後に変わった画面に合わせて, どこから
+   * 流すかを決めるため)
    */
-  firstLine?: (memo: GuideMemo) => number
+  firstLine?: (memo: GuideMemo, doc: Document) => number
   /**
    * 最後に光らせて止まる手順 (アプリは何もせず, 使う人に任せる所) か. 流れ終えたら吹き出しには「次へ」を
    * 出さず, 文と「案内を閉じる」だけを出す
@@ -156,7 +157,19 @@ export interface GuideStep {
  * 手順の中の区切り (3 章で, 欄の手順の見出し 1 つに当たる手順を, 前の手順の区切りのまま幾つかに分けた物).
  * lines, target, firstTarget, run は GuideStep と同じで, run の中の文の番号は, この区切りの lines の中の番号
  */
-export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'run'>
+export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'run'> & {
+  /**
+   * 止まった手順を続けるときに, この区切りから流せる画面か (無ければ流せる). 流せなければ, 前の区切りから流す.
+   * 区切りに要る画面 (前の区切りが開いたダイアログ) が, 止めた後に無くなったときに, 前の区切りで作り直すため
+   * (使う人がダイアログの外を押すか Escape で止めると, ダイアログも閉じる)
+   */
+  resumable?: (doc: Document) => boolean
+  /**
+   * 止まった手順をこの区切りから続けるときに, 初めに出す文 (区切りの中の番号. 無ければ 0). 区切りの途中の操作から
+   * やり直すときに, 済んだ操作を語る文を出さないため
+   */
+  resumeLine?: (doc: Document) => number
+}
 
 /**
  * 区切り parts を順に流す 1 つの手順を作る. 区切りの文をつないで手順の文にし, 区切りの中の文の番号を手順の
@@ -164,7 +177,8 @@ export type GuidePart = Pick<GuideStep, 'lines' | 'target' | 'firstTarget' | 'ru
  * 一緒に出す. 済んでいて何もしなかった区切りは, 文を出さずに飛ばす (起きていない操作を語らないため). 区切りを
  * 終えたら, その区切りの残りの文を順に出してから次へ移る (前の区切りの文を出しきってから次の操作へ進むため).
  * 途中で止まった手順を続けるとき (続きを任せる, もう一度試す) は, 止まったときに流していた区切りから流す
- * (前の区切りの文は出さず, 前の区切りの操作もしない)
+ * (前の区切りの文は出さず, 前の区切りの操作もしない). その区切りに要る画面が止めた後に無くなっていれば
+ * (resumable), 画面を作る前の区切りまで戻って流す
  */
 export function joinParts(parts: readonly GuidePart[], panelStep: number): GuideStep {
   const starts: number[] = []
@@ -179,6 +193,14 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
   let running = false
   // 止まった手順を続けるときに, 始める区切りの位置 (止まったときに流していた区切り. 無ければ 0)
   const resumeAt = (memo: GuideMemo) => (memo.resume?.step === panelStep ? memo.resume.part : 0)
+  // 止まった手順を続けるときに, 初めに出す文の位置. 止まった区切りに要る画面が無くなっていれば, 流せる区切りまで
+  // 戻り, 戻った区切りを覚え直す (run が同じ区切りから流すため. 続ける前に 1 回だけ呼ぶ)
+  const firstLine = (memo: GuideMemo, doc: Document) => {
+    let part = resumeAt(memo)
+    while (part > 0 && parts[part]?.resumable?.(doc) === false) part -= 1
+    if (memo.resume?.step === panelStep) memo.resume = { step: panelStep, part }
+    return (starts[part] ?? 0) + (parts[part]?.resumeLine?.(doc) ?? 0)
+  }
   // 区切り part で最初に押すか入れる所
   const firstOf = (part: GuidePart | undefined, doc: Document) =>
     part?.firstTarget?.(doc) ?? part?.target(doc) ?? null
@@ -270,7 +292,7 @@ export function joinParts(parts: readonly GuidePart[], panelStep: number): Guide
     // 「次へ」を待つ間は, 最初の区切りで最初に押す所. 流し始めてまだ何も指していない間は, 流し始めた区切り
     // (続けるときは止まった区切り) で最初に押す所
     firstTarget: (doc) => firstOf(parts[running ? active : 0], doc),
-    firstLine: (memo) => starts[resumeAt(memo)] ?? 0,
+    firstLine,
     run: async (ctx) => {
       const first = resumeAt(ctx.memo)
       active = first
@@ -1508,6 +1530,8 @@ const SECOND_EXPORT: readonly GuidePart[] = [
       `2 段目「${SECOND_PART_NAME}」の行の「書き出す」を押します。`,
     ],
     target: (doc) => exportButton(doc, '2 段目'),
+    // 問題の設定の段階へ戻った所から始まるので, 最初に押すのは 5 の節を開くボタン (1 段目と同じ)
+    firstTarget: (doc) => exportButton(doc, '2 段目') ?? sectionEntry(doc, 5),
     run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
@@ -1977,21 +2001,26 @@ function dialogButton(doc: Document, name: string): HTMLButtonElement | null {
 }
 
 /**
- * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. madeLine を渡すと, 押した後に
- * 何を作っているかの文を出す
+ * 学習のプロジェクトのダイアログで「入力と出力を作る」を押し, 入るのを待つ. lines を渡すと, 保存先の確認を少し
+ * 待っても済まないときだけ lines.wait 番目の文を出し, 押した後に何を作っているかの文 (lines.made) を出す
  */
-async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
+async function makeInputs(
+  ctx: GuideContext,
+  lines?: { wait: number; made: number },
+): Promise<void> {
   const { doc, signal } = ctx
   // 「入れました」が出ていても押し直す (押し直しても入力と出力を作り直すだけ). 段を替えても
   // ML-CreateArchitecture は編集中の定義と前の段の結果の文を残すので, 文だけを見ると 1 段目の入力と出力の
   // まま 2 段目を保存してしまうため
   if (onPath(doc, /^\/train(\/|$)/)) return
-  await waitSettled(ctx)
+  await waitSettled(ctx, lines?.wait)
   const button = await waitFor(
     () => dialogButton(doc, '入力と出力を作る'),
     signal,
     '「入力と出力を作る」',
   )
+  // 保存先の確認を待つ文を出さなかったときは, その文を飛ばす
+  if (lines) ctx.jump(lines.made)
   // 定義を読み込んでいる間に押すと, ML-CreateArchitecture は何も入れずに押し直すよう返す. そのときは
   // 少し置いて押し直す (読み込みの終わりの合図は, 問題に記録した定義が無いときには出ないので待てない)
   let current = button
@@ -2003,7 +2032,7 @@ async function makeInputs(ctx: GuideContext, madeLine?: number): Promise<void> {
       () => dialogBusy(doc, '読んでいます…'),
     )
     await ctx.press(current)
-    if (madeLine !== undefined) ctx.cue(madeLine)
+    if (lines) ctx.cue(lines.made)
     const pressed = Date.now()
     const result = await waitFor(
       () => (made() ? 'made' : Date.now() - pressed > 1_500 && pressAgain(doc) ? 'again' : null),
@@ -2043,20 +2072,32 @@ const SETTLE_HOLD = 300
 /** 保存先の確認と雛形の読み込みを待つ上限 */
 const SETTLE_LIMIT = 20_000
 
+/** 保存先の確認と雛形の読み込みを, 待つ文を出さずに待つ長さ (済むのが普通の速さなら, 待つ文を出さないため) */
+const SETTLE_QUIET = 1_000
+
 /**
  * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えるまで待つ.
  * ML-CreateArchitecture は保存先を確認した後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
- * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す)
+ * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す). waitLine を渡すと,
+ * SETTLE_QUIET 待っても済まないときに, その文を保存の枠の近くに出す (吹き出しに何も出さずに待つと, 止まった
+ * ように見えるため)
  */
-async function waitSettled(ctx: GuideContext): Promise<void> {
+async function waitSettled(ctx: GuideContext, waitLine?: number): Promise<void> {
   const { doc, signal } = ctx
-  const end = Date.now() + SETTLE_LIMIT
+  const began = Date.now()
+  const end = began + SETTLE_LIMIT
   let since: number | null = null
+  let said = false
   while (Date.now() < end) {
     if (!dialogSettled(doc)) since = null
     else {
       since ??= Date.now()
       if (Date.now() - since >= SETTLE_HOLD) return
+    }
+    if (waitLine !== undefined && !said && since === null && Date.now() - began >= SETTLE_QUIET) {
+      said = true
+      await ctx.say(waitLine, modelRegion(doc, '学習のプロジェクトに保存'))
+      continue
     }
     await sleep(100, signal)
   }
@@ -2498,6 +2539,17 @@ function exportPart(
   }
 }
 
+/** モデルの作成・選定の段階へ移る区切りの, 文を出す位置 */
+const MODEL_LINES: ModelLines = { press: 1, missing: 2, nav: 4, open: 5, opened: 6 }
+
+/**
+ * 学習のプロジェクトのダイアログが開いているか, 学習・評価の段階へ移った後か (ダイアログの中で押す区切りを,
+ * 止めた後に続けられるか)
+ */
+function modelDialogOpen(doc: Document): boolean {
+  return namedDialog(doc, MODEL_DIALOG) !== null || onPath(doc, TRAIN_STAGE)
+}
+
 /** モデルの作成・選定の段階へ移り, 学習のプロジェクトのダイアログを開く区切り */
 const MODEL_PART: GuidePart = {
   lines: [
@@ -2511,19 +2563,24 @@ const MODEL_PART: GuidePart = {
     '段の役割に合う雛形が入ります。',
   ],
   target: modelEntry,
-  run: onlyStartedProblem((ctx) =>
-    goModel(ctx, { press: 1, missing: 2, nav: 4, open: 5, opened: 6 }),
-  ),
+  // モデルの作成・選定の段階でダイアログが閉じていれば, 続けるときはダイアログを開く文から出す (段階へ移る文を
+  // 出さないため. 後の区切りで止めた後に使う人がダイアログを閉じたときも, ここからダイアログを開き直す)
+  resumeLine: (doc) =>
+    onPath(doc, MODEL_STAGE) && namedDialog(doc, MODEL_DIALOG) === null ? MODEL_LINES.open : 0,
+  run: onlyStartedProblem((ctx) => goModel(ctx, MODEL_LINES)),
 }
 
 /** 入力と出力を作る区切り */
 const INPUTS_PART: GuidePart = {
   lines: [
     '「入力と出力を作る」を押します。',
+    '「入力と出力を作る」を押す前に、保存先の確認を待ちます。',
     'データセットの列から、モデルの入力と出力を作ります。',
   ],
   target: (doc) => dialogButton(doc, '入力と出力を作る'),
-  run: onlyStartedProblem((ctx) => makeInputs(ctx, 1)),
+  // ダイアログが閉じていれば, 続けるときは前の区切りでダイアログを開き直す
+  resumable: modelDialogOpen,
+  run: onlyStartedProblem((ctx) => makeInputs(ctx, { wait: 1, made: 2 })),
 }
 
 /** モデルの定義を学習のプロジェクトに保存する区切り */
@@ -2534,6 +2591,9 @@ const SAVE_PART: GuidePart = {
     'モデルの定義を、学習のプロジェクトに保存しました。',
   ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
+  // ダイアログが閉じていれば, 続けるときは前の区切りまで戻ってダイアログを開き直し, 入力と出力も作り直す
+  // (開き直すと役割に合う雛形が定義を置き換え, 作った入力と出力が消えるため)
+  resumable: modelDialogOpen,
   run: onlyStartedProblem((ctx) => saveModel(ctx, { remake: 1, saved: 2 })),
 }
 

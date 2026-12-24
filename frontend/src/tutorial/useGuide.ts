@@ -270,8 +270,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
   const [state, dispatch] = useReducer(guideReducer, GUIDE_OFF)
   // アプリが光らせている要素 (手順をしている間と, 手順を終えて「次へ」を待つ間)
   const pointed = useRef<Element | null>(null)
-  // 手順の最後にアプリがしたことが, 押すか入れるかだったか (読む所を指して終えた手順と分けるため).
-  // true の手順を終えて「次へ」を待つ間は, 次の手順で押す所を光らせる (nextTarget)
+  // 手順の最後にしたことが, 押すか入れるかだったか (読む所を指して終えた手順と分けるため). 使う人がするのを
+  // 待って済んだ所 (waitUser) も, 押して終えた所と同じく true にする. true の手順を終えて「次へ」を待つ間は,
+  // 次の手順で押す所を光らせる (nextTarget)
   const acted = useRef(false)
   // 案内を始めてから覚えておく値 (案内が作った問題). 始め直すと空に戻す
   const memo = useRef<GuideMemo>({ problem: null })
@@ -382,7 +383,6 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     // 押した時刻か, 画面が替わった (URL が替わった, ダイアログが開いたか閉じた) 時刻. その後は, 次の文と
     // カーソルの動きまで間を置く (押した所と替わった画面を目で追えるように)
     let changedAt = 0
-    let path = document.location?.pathname ?? ''
     const watcher = new MutationObserver((records) => {
       if (!records.some((record) => (record.target as Element).tagName === 'DIALOG')) return
       changedAt = Date.now()
@@ -392,14 +392,29 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       trace('hide', { reason: 'dialog' })
     })
     watcher.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
+    // 画面 (URL) が替わったときも, ダイアログの開閉と同じく次に指す所までカーソルを隠す. 新しい画面を描き終わるのを
+    // 待たずに, 替わったらすぐ隠す (描く間はタイマーが遅れるので, タイマーで見るとカーソルが押した所に残るため).
+    // すぐ知るのは, ブラウザの知らせ (Navigation API の currententrychange) と, 押した直後に見る所. 知らせの無い
+    // ブラウザでは, 次のタイマーで見る
+    let hiddenPath = document.location?.pathname ?? ''
+    const hideOnUrl = () => {
+      const now = document.location?.pathname ?? ''
+      if (now === hiddenPath) return
+      hiddenPath = now
+      cursor.current?.hide(timing.motion)
+      trace('hide', { reason: 'url' })
+    }
+    const navigation = (window as unknown as { navigation?: EventTarget }).navigation
+    navigation?.addEventListener('currententrychange', hideOnUrl)
+    // 間を置く起点 (changedAt) は, タイマーで画面が替わったのを見た時刻にする (タイマーは新しい画面を描き終えてから
+    // 動くので, 描き終えた画面を目で追う間を置ける)
+    let path = hiddenPath
     const poll = window.setInterval(() => {
+      hideOnUrl()
       const now = document.location?.pathname ?? ''
       if (now === path) return
       path = now
       changedAt = Date.now()
-      // 画面が替わったときも, ダイアログの開閉と同じく次に指す所までカーソルを隠す
-      cursor.current?.hide(timing.motion)
-      trace('hide', { reason: 'url' })
     }, 50)
     const settle = async (until: () => number = () => 0) => {
       for (;;) {
@@ -537,7 +552,10 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           return
         }
         const at = spotOf(element)
-        if (Math.hypot(at.x - x, at.y - y) > 2) cursor.current?.move(at.x, at.y, 0)
+        // 動いている間にダイアログが開くか画面が替わってカーソルを隠したときは, 置き直さない (隠したカーソルを
+        // 動かすと, その場で出るため)
+        if (cursor.current?.hidden() !== true && Math.hypot(at.x - x, at.y - y) > 2)
+          cursor.current?.move(at.x, at.y, 0)
         resting.current = element
         trace('arrive', at)
         await sleep(timing.beforePress, signal)
@@ -576,6 +594,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
             inView: inView(element),
           })
           element.click()
+          // 押して画面が替わったら, タイマーを待たずにすぐカーソルを隠す
+          hideOnUrl()
         })
         acted.current = true
         // 押した後も, 画面が替わった後と同じく, 次の文とカーソルの動きまで間を置く
@@ -612,6 +632,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
           }
           // 使う人がするのを待つので, 時間の上限は置かない (止める合図で抜ける)
           while (!done()) await sleep(200, signal)
+          // 使う人がしたこと (押す, チェックを入れる) か待った処理で済んだので, 押して終えた手順と同じく扱う. この
+          // 待ちで手順を終えたら, 「次へ」を待つ間は待つ間に光らせた所でなく, 次の手順で押す所を光らせる
+          acted.current = true
         } finally {
           asked.current = null
           if (!signal.aborted) dispatch({ type: 'asked' })
@@ -675,6 +698,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       })
     return () => {
       watcher.disconnect()
+      navigation?.removeEventListener('currententrychange', hideOnUrl)
       window.clearInterval(poll)
       document.removeEventListener('pointerdown', onTouch, true)
       document.removeEventListener('keydown', onTouch, true)
@@ -687,8 +711,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     if (!state.active) pointed.current = null
   }, [state.active])
   /**
-   * 「次へ」を待つ間に光らせる, 次の手順で最初に押す所 (次の手順の firstTarget, 無ければ target). 押すか入れるかで終えた手順の後だけ
-   * 使う (読む所を指して終えた手順では, 読む所を光らせたままにするため). 次の手順で押す所がまだ画面に無いか
+   * 「次へ」を待つ間に光らせる, 次の手順で最初に押す所 (次の手順の firstTarget, 無ければ target). 押すか入れるか,
+   * 使う人がするのを待って終えた手順の後だけ使う (読む所を指して終えた手順では, 読む所を光らせたままにするため). 次の手順で押す所がまだ画面に無いか
    * 見えないとき, 開いているダイアログの外にあるときは null (前の置き方のままにする)
    */
   const nextTarget = useCallback((): Element | null => {
@@ -703,7 +727,8 @@ export function useGuide(steps: readonly GuideStep[] | null) {
    * 今光らせる要素. 使う人を待っている間は待つ所. 押すか入れるかで手順を終えて「次へ」を待つ間は, 次の手順で
    * 押す所 (nextTarget. 吹き出しもその近くへ移る). 文ごとに光らせる所を決めた手順 (lineTargets) は, 吹き出しに
    * 出している文の物. 他はアプリが最後に指した所. まだ指していなければ手順で最初に押す所 (firstTarget, 無ければ
-   * target), 指した所が画面から消えたときは手順の光らせる所 (target)
+   * target), 指した所が画面から消えたときは手順の光らせる所 (target). 何も指さないまま止まったとき (paused,
+   * error) も, 手順の光らせる所 (target)
    */
   const currentTarget = useCallback((): Element | null => {
     if (step === null) return null
@@ -713,6 +738,9 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     if (step.lineTargets !== undefined) return step.lineTargets[state.line]?.(document) ?? null
     const last = pointed.current
     if (last !== null) return last.isConnected ? last : step.target(document)
+    // 止まったときは, 止まった所の光らせる所. 区切りをつないだ手順 (joinParts) の firstTarget は, 流していない間は
+    // 最初の区切りの物を返すので, 止まった区切りより前の区切りの所 (手順の最初の欄など) に吹き出しが寄るため
+    if (state.phase === 'paused' || state.phase === 'error') return step.target(document)
     // まだ何も指していなければ, 手順で最初に押す所 (「次へ」を待つ間に光らせていた所)
     return (step.firstTarget ?? step.target)(document)
   }, [step, state.phase, state.line, nextTarget])
@@ -730,7 +758,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     dispatch({ type: 'next', total })
   }, [total])
   const resume = useCallback(() => {
-    const line = step?.firstLine?.(memo.current) ?? 0
+    const line = step?.firstLine?.(memo.current, document) ?? 0
     startLine.current = line
     dispatch({ type: 'resume', line })
   }, [step])

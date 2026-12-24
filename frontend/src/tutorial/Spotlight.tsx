@@ -54,6 +54,8 @@ export function Spotlight({ guide }: { guide: Guide }) {
   }
   // 開いているダイアログの枠 (吹き出しを枠の外に置くため. 無ければ null)
   const [frame, setFrame] = useState<Box | null>(null)
+  // 光らせる所を含むチュートリアルの欄の枠 (吹き出しを欄の左に置くため. 欄の外を光らせるときは null)
+  const [panel, setPanel] = useState<Box | null>(null)
   const scrolled = useRef<Element | null>(null)
   // 枠を光らせている要素と, 枠を動きで移す (transition) 時刻の終わり. 光らせる要素が替わったときだけ枠を
   // 動きで移し, 同じ要素がスクロールや描き直しで動いたときは, 遅れずに付いていく
@@ -81,6 +83,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 「次へ」に focus を置かないため). focusLater は, focus をまだ移していないかどうか
   const nextButton = useRef<HTMLButtonElement>(null)
   const focusLater = useRef(false)
+  // focus を後で移すと決めたときに focus があった所. 吹き出しを出すまでの間に使う人が別の所へ focus を移していたら,
+  // 「次へ」へ移さない (使う人が入れ始めた欄などから focus を取らないため)
+  const focusFrom = useRef<Element | null>(null)
   // 文ごとに光らせる所を決めた手順 (画面を操作しない章) か. 手順を流している間は, アプリが押す所へスクロール
   // しない (押す所を指さない) ので, 光らせる所が替わったらここでスクロールする
   const byLine = step?.lineTargets !== undefined
@@ -151,7 +156,13 @@ export function Spotlight({ guide }: { guide: Guide }) {
       setHiding((now) => (now === held ? now : held))
       if (focusLater.current && !held && nextButton.current !== null) {
         focusLater.current = false
-        nextButton.current.focus()
+        // focus があった所が画面から消えて body に戻ったときは, 使う人が移したのではないので移す
+        const now = document.activeElement
+        const from = focusFrom.current
+        const kept =
+          now === from ||
+          ((now === null || now === document.body) && (from === null || !from.isConnected))
+        if (kept) nextButton.current.focus()
       }
       const rect = shown?.getBoundingClientRect()
       const next =
@@ -174,6 +185,11 @@ export function Spotlight({ guide }: { guide: Guide }) {
         ? { top: edge.top, left: edge.left, width: edge.width, height: edge.height }
         : null
       setFrame((now) => (sameBox(now, around) ? now : around))
+      const side = shown?.closest('#tutorial-panel')?.getBoundingClientRect()
+      const beside = side
+        ? { top: side.top, left: side.left, width: side.width, height: side.height }
+        : null
+      setPanel((now) => (sameBox(now, beside) ? now : beside))
       placed.current = true
       request = window.requestAnimationFrame(tick)
     }
@@ -206,7 +222,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const view = { width: window.innerWidth, height: window.innerHeight }
   // 吹き出しをフェードアウトしてから移す間は, フェードアウトを始めた時の置き場所から動かさない (前の要素が
   // スクロールで動くと, 置き場所が光らせる所の横から上へ替わるなどして, 消える途中の吹き出しが跳ぶため)
-  const placeNow = bubblePlace(box, planned, view, frame, step?.centered === true)
+  const placeNow = bubblePlace(box, planned, view, frame, step?.centered === true, panel)
   const [kept, setKept] = useState<BubblePlace | null>(null)
   if (hiding && kept === null) setKept(placeNow)
   if (!hiding && kept !== null) setKept(null)
@@ -219,7 +235,10 @@ export function Spotlight({ guide }: { guide: Guide }) {
   const wasRunning = useRef(false)
   useEffect(() => {
     // focus は毎フレームの処理で, 吹き出しを出しているときに移す
-    if ((phase === 'ready' || phase === 'done') && wasRunning.current) focusLater.current = true
+    if ((phase === 'ready' || phase === 'done') && wasRunning.current) {
+      focusLater.current = true
+      focusFrom.current = document.activeElement
+    }
     if (phase !== 'ready' && phase !== 'done') focusLater.current = false
     wasRunning.current = phase === 'running'
   }, [phase, index])

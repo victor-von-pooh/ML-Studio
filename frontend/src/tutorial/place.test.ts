@@ -37,6 +37,27 @@ describe('画面の案内の吹き出しの位置', () => {
     expect(place.left + 340).toBeLessThanOrEqual(panel.left)
   })
 
+  it('チュートリアルの欄の中を光らせるときは, 下に入っても欄の左に置き, 欄の見出しの並びを隠さない', () => {
+    const panel = { top: 60, left: 1240, width: 360, height: 840 }
+    // 欄の頭の近くのリンク (2 章の気象庁のページへのリンクなど). 下には見出しの並びがある
+    const link = { top: 150, left: 1256, width: 300, height: 20 }
+    const headings = { top: 180, left: 1256, width: 300, height: 200 }
+    const place = bubblePlace(link, height, view, null, false, panel)
+    expect(place.left + 340).toBeLessThanOrEqual(panel.left)
+    expect(overlaps({ ...place, width: 340, height }, headings)).toBe(false)
+    expect(place.top).toBe(link.top - 6)
+    // 欄の下の端のボタン (「次の章」) も, 上でなく欄の左に置く
+    const next = { top: 860, left: 1256, width: 80, height: 28 }
+    const low = bubblePlace(next, height, view, null, false, panel)
+    expect(low.left + 340).toBeLessThanOrEqual(panel.left)
+    expect(low.top + height).toBeLessThanOrEqual(view.height)
+    // 欄の左に入らない狭い画面では, いつもの決まり (下) で置く
+    const narrow = { width: 600, height: 900 }
+    const wide = { top: 60, left: 240, width: 360, height: 840 }
+    const fallback = bubblePlace({ ...link, left: 256 }, height, narrow, null, false, wide)
+    expect(fallback.top).toBeGreaterThan(link.top + link.height)
+  })
+
   it('光らせる所が無ければ下の中ほどに置き, centered なら画面の真ん中に置く', () => {
     const bottom = bubblePlace(null, height, view)
     expect(bottom.left).toBe((view.width - 340) / 2)

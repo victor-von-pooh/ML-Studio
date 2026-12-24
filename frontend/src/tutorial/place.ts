@@ -47,6 +47,8 @@ export interface BubblePlace {
  * 3. 光らせる所の下, 入らなければ上
  * 4. 上にも下にも入らなければ (欄のように縦に長い所), 光らせる所の左. 左にも入らなければ, 下の端に
  *    寄せて重ねる
+ * panel (光らせる所を含むチュートリアルの欄の枠) があれば, 2 から 4 より先に, 欄の左に置く (欄の中の物を光らせる
+ * 間に, 欄の手順の見出しの並びと今の行の印を隠さないため). 欄の左に入らなければ, 2 から 4 で置く.
  * 光らせる所が無ければ画面の下の中ほどに置く. centered のときは画面の真ん中に置く (読むだけの章で,
  * 吹き出しが読む物のため). 左右は画面の中に収める
  */
@@ -56,6 +58,7 @@ export function bubblePlace(
   view: { width: number; height: number },
   frame: Box | null = null,
   centered = false,
+  panel: Box | null = null,
 ): BubblePlace {
   const width = Math.min(BUBBLE_WIDTH, view.width - MARGIN * 2)
   const maxLeft = view.width - width - MARGIN
@@ -83,6 +86,11 @@ export function bubblePlace(
       left: (view.width - width) / 2,
       ...open,
     }
+  if (panel !== null) {
+    const outside = panel.left - MARGIN - width
+    if (outside >= MARGIN)
+      return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: outside, ...open }
+  }
   const right = box.left + box.width + RING_GAP + MARGIN
   if (right <= maxLeft)
     return { top: clamp(box.top - RING_GAP, MARGIN, maxTop), left: right, ...open }

@@ -306,6 +306,30 @@ describe('画面の案内の吹き出し', () => {
       expect(screen.getByRole('button', { name: '次へ' })).toHaveFocus()
     })
 
+    it('吹き出しを出すまでの間に使う人が別の所へ focus を移していたら, 「次へ」へ focus を移さない', () => {
+      vi.useFakeTimers()
+      const first = boxed(100, 40)
+      const second = boxed(500, 40)
+      const field = document.createElement('input')
+      document.body.append(field)
+      let target: Element = first
+      const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+      const { rerender } = render(<Spotlight guide={guide} />)
+      target = second
+      rerender(<Spotlight guide={{ ...guide, phase: 'ready' }} />)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+      // 吹き出しを消して移している間に, 使う人が欄に focus を移す
+      field.focus()
+      act(() => {
+        vi.advanceTimersByTime(GUIDE_TIMING.fade + 100)
+      })
+      expect(screen.getByRole('region', { name: '画面の案内' })).toHaveStyle({ opacity: '1' })
+      expect(field).toHaveFocus()
+      expect(screen.getByRole('button', { name: '次へ' })).not.toHaveFocus()
+    })
+
     it('文ごとに光らせる所を決めた手順で, 移す先が動いて吹き出しを消している間に替わった文は, 出してから時間を測る', () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)
@@ -453,6 +477,64 @@ describe('画面の案内の吹き出し', () => {
       } finally {
         if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
       }
+    })
+
+    it('案内をやめたら光らせた所と一番高い高さを戻し, 次に始めたときに前の回の高さで置かない', () => {
+      ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('aria-label') !== '画面の案内') return 0
+          return this.textContent?.includes('長い') ? 160 : 120
+        },
+      })
+      try {
+        // 縦に長い所 (上には短い文の吹き出しだけが入る. 長い文の吹き出しは左に置く)
+        const tall = document.createElement('li')
+        tall.getBoundingClientRect = () =>
+          DOMRect.fromRect({ x: 600, y: 150, width: 300, height: 560 })
+        document.body.append(tall)
+        const reading: GuideStep = {
+          ...step(false),
+          lines: ['長い文で、吹き出しが 2 行になります。', '短い文です。'],
+          lineTargets: [() => tall, () => tall],
+        }
+        const guide = fakeGuide({ phase: 'running', step: reading, currentTarget: () => tall })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        expect(Number.parseFloat(region().style.left)).toBeLessThan(600)
+        // 同じ回のうちは, 短い文でも長い文の所に残す
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        expect(Number.parseFloat(region().style.left)).toBeLessThan(600)
+        // やめて, 同じ所の短い文から始め直す
+        rerender(<Spotlight guide={{ ...guide, active: false }} />)
+        expect(screen.queryByRole('region', { name: '画面の案内' })).toBeNull()
+        rerender(<Spotlight guide={{ ...guide, line: 1 }} />)
+        // 前の回の長い文の高さを使わず, 短い文の高さで上に置く
+        expect(region()).toHaveTextContent('短い文です。')
+        expect(region().style.left).toBe('600px')
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+        delete (window as unknown as Record<string, unknown>)[INSTANT_GUIDE]
+      }
+    })
+
+    it('チュートリアルの欄の中を光らせるときは, 吹き出しを欄の左に置く', () => {
+      const panel = document.createElement('aside')
+      panel.id = 'tutorial-panel'
+      panel.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 664, y: 0, width: 360, height: 768 })
+      const link = document.createElement('a')
+      link.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 680, y: 120, width: 300, height: 20 })
+      panel.append(link)
+      document.body.append(panel)
+      render(<Spotlight guide={fakeGuide({ phase: 'running', currentTarget: () => link })} />)
+      const region = screen.getByRole('region', { name: '画面の案内' })
+      // 下 (欄の見出しの並び) に置かず, 欄の左に置く
+      expect(Number.parseFloat(region.style.left) + 340).toBeLessThanOrEqual(664)
+      expect(Number.parseFloat(region.style.top)).toBe(120 - RING_GAP)
     })
 
     it('文ごとに光らせる所を決めていない手順 (3 章から 6 章) では, 一番高い高さを使わずに置き直す', () => {
