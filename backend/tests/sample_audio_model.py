@@ -1,6 +1,6 @@
 """
-E2E テストの音声の分類と文字起こしで使う, 小さな Whisper を手元のキャッシュに
-置くスクリプト
+E2E テストの音声の分類と文字起こしで使う, 小さな Whisper と小さな wav2vec2 を
+手元のキャッシュに置くスクリプト
 
 既製の音声モデルを微調整する通しを, ネットワークに出ずに流すため. 隠れ層の
 大きさと入力の形は openai/whisper-tiny と同じにし (勧める同梱の例
@@ -8,6 +8,9 @@ pretrained_audio_classifier の頭の幅 384 にそろえるため), 層の数�
 文字起こしの通しは正解の文を tokenizer で番号にし, 文を出す頭も使うので,
 1 バイト 1 語の語彙の tokenizer と, 頭のある Whisper を置く (ML-Quest の
 tests/test_text_assembly.py の save_tiny_whisper と同じ作り方).
+CTC で文字起こしをする通しには, 1 文字 1 語の語彙の Wav2Vec2ForCTC を置く
+(勧める同梱の例 pretrained_speech_to_text_ctc の
+facebook/wav2vec2-base-960h と同じ作り. 層を減らして小さくする).
 Hugging Face のキャッシュの形 (models--<名前>/snapshots/<ハッシュ>, refs/main)
 で置くので, ネットワークに出ない設定 (HF_HUB_OFFLINE) でも名前で読め,
 ML-EDA がリビジョンをハッシュに固定できる. e2e/serve.sh が起動の前に流す.
@@ -18,12 +21,32 @@ import argparse
 import hashlib
 import importlib
 import importlib.util
+import json
 from pathlib import Path
 from typing import Any
 
 # 置くモデルの名前 (e2e の journey-audio.spec.ts と journey-speech.spec.ts が
 # データの分析の段階で書く)
 MODEL_NAME = "ml-studio-e2e/tiny-whisper"
+
+# CTC の小さな wav2vec2 の名前 (e2e の journey-speech-ctc.spec.ts がデータの
+# 分析の段階で書く)
+CTC_MODEL_NAME = "ml-studio-e2e/tiny-wav2vec2-ctc"
+
+# CTC の tokenizer の語彙の並び. wav2vec2-base-960h と同じく, 詰め物 (CTC の
+# 空白を兼ねる) が 0, 始まりと終わりと分からない語が 1 から 3, 語の区切りの
+# 印 | が 4 で, その後に文字が並ぶ. 文字は英小文字とアポストロフィ (本物は
+# 大文字だが, E2E の正解の文 low と high が小文字なので小文字にする. e2e の
+# journey-speech-ctc.spec.ts が, 正解の文の番号をこの並びで求める)
+CTC_VOCAB = [
+    "<pad>",
+    "<s>",
+    "</s>",
+    "<unk>",
+    "|",
+    *"abcdefghijklmnopqrstuvwxyz",
+    "'",
+]
 
 # tokenizer の特別な番号 (Whisper と同じ並び. 言語は 2 つだけ)
 SPECIALS = [
@@ -68,9 +91,77 @@ def snapshot_dir(cache: Path, name: str) -> Path:
     return path
 
 
+def place_ctc(cache: Path, torch: Any, transformers: Any) -> None:
+    """
+    小さな Wav2Vec2ForCTC と, 1 文字 1 語の tokenizer と, 波形の feature
+    extractor をキャッシュに置く関数
+
+    Parameters
+    ----------
+    cache: Path
+        キャッシュの hub のディレクトリ
+    torch: Any
+        torch のモジュール
+    transformers: Any
+        transformers のモジュール
+
+    Returns
+    ----------
+    None
+    """
+    path = snapshot_dir(cache, CTC_MODEL_NAME)
+
+    # tokenizer は語彙のファイル (vocab.json) から作る. 文の空白は語の区切りの
+    # 印 | になる
+    vocab = path / "vocab.json"
+    vocab.write_text(
+        json.dumps({token: number for number, token in enumerate(CTC_VOCAB)}),
+        encoding="utf-8",
+    )
+    tokenizer = transformers.Wav2Vec2CTCTokenizer(
+        str(vocab),
+        unk_token="<unk>",
+        pad_token="<pad>",
+        word_delimiter_token="|",
+    )
+    tokenizer.save_pretrained(path)
+
+    # 16 kHz の波形をそのまま受け, 注意のマスクを返さない (wav2vec2-base-960h
+    # と同じ. ML-EDA の特徴の抽出は秒数で長さをそろえる)
+    transformers.Wav2Vec2FeatureExtractor(
+        feature_size=1,
+        sampling_rate=16000,
+        padding_value=0.0,
+        do_normalize=True,
+        return_attention_mask=False,
+    ).save_pretrained(path)
+
+    # 畳み込みの刻みと窓は wav2vec2-base と同じで (16 kHz の 1 秒が 49 の
+    # 刻みになる), 幅と層を減らして小さくする. 位置は畳み込みで表すので, 並びの長さの上限は無い. 語彙は
+    # tokenizer と同じ数で, 詰め物の番号が CTC の空白. 保存した設定の
+    # architectures は Wav2Vec2ForCTC になる (ML-EDA が戻し方を ctc にする).
+    # 重みは種を固定した乱数
+    torch.manual_seed(0)
+    config = transformers.Wav2Vec2Config(
+        hidden_size=32,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        intermediate_size=64,
+        conv_dim=(16,) * 7,
+        num_conv_pos_embeddings=16,
+        num_conv_pos_embedding_groups=4,
+        vocab_size=len(tokenizer),
+        pad_token_id=tokenizer.pad_token_id,
+        bos_token_id=tokenizer.bos_token_id,
+        eos_token_id=tokenizer.eos_token_id,
+    )
+    transformers.Wav2Vec2ForCTC(config).save_pretrained(path)
+
+
 def main() -> None:
     """
-    小さな Whisper と tokenizer と feature extractor をキャッシュに置く関数
+    小さな Whisper と小さな wav2vec2 を, tokenizer と feature extractor と
+    一緒にキャッシュに置く関数
 
     Parameters
     ----------
@@ -138,7 +229,8 @@ def main() -> None:
     )
     transformers.WhisperForConditionalGeneration(config).save_pretrained(path)
     transformers.WhisperFeatureExtractor().save_pretrained(path)
-    print(f"音声のモデルを置きました: {MODEL_NAME}")
+    place_ctc(cache, torch, transformers)
+    print(f"音声のモデルを置きました: {MODEL_NAME}, {CTC_MODEL_NAME}")
 
 
 if __name__ == "__main__":

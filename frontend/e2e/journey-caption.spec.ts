@@ -25,6 +25,7 @@ const JOURNEY: TextJourney = {
   // 持たない (ML-EDA が終わりの番号を足し, 終わりの番号で詰める). 見える ASCII の文字は文字の番号から
   // 32 を引いた番号で, 空白は 221 (GPT-2 の bytes_to_unicode の並び)
   target: {
+    decoding: 'autoregressive',
     prefix: [0],
     eos: 0,
     pad: 0,

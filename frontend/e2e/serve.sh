@@ -23,8 +23,9 @@ mkdir -p "$HOME_DIR"
 # 文字起こしの通しは speech, 翻訳の通しは sentences, 画像の説明文の通しは captions を使う)
 uv run python tests/sample_data.py "$HOME_DIR/data"
 
-# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, 翻訳と画像の説明文の通しで
-# 使う小さなモデルを, ホームの下の Hugging Face のキャッシュに置き, ネットワークに出ずに名前で読む
+# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, CTC で文字起こしをする通しで
+# 使う小さな wav2vec2 と, 翻訳と画像の説明文の通しで使う小さなモデルを, ホームの下の Hugging Face の
+# キャッシュに置き, ネットワークに出ずに名前で読む
 # (transformers が無ければ置かない. 手元の HF_HOME とキャッシュは使わない)
 HF_HOME="$HOME_DIR/.cache/huggingface"
 HF_HUB_OFFLINE=1

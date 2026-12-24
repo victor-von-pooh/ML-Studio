@@ -25,6 +25,7 @@ const JOURNEY: TextJourney = {
   // 始まりは書き起こしの始まり, 英語, 書き起こし, 時刻なしの番号. 終わりと詰め物は <|endoftext|>.
   // 見える ASCII の文字は文字の番号から 33 を引いた番号 (GPT-2 の bytes_to_unicode の並び)
   target: {
+    decoding: 'autoregressive',
     prefix: [257, 258, 261, 265],
     eos: 256,
     pad: 256,
