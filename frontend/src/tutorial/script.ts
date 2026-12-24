@@ -1119,6 +1119,7 @@ const CREATE: readonly GuidePart[] = [
       '「問題の名前」に名前を入れます。',
       `名前は「${UMBRELLA_NAME}」です。`,
       '「作る」を押します。',
+      '問題ができました。',
     ],
     target: nameField,
     run: async (ctx) => {
@@ -1219,6 +1220,7 @@ const USE_ML: readonly GuidePart[] = [
       '5 の節「機械学習の役割」を開きます。',
       '「機械学習を使いますか」に答えます。',
       '「はい」を選びます。',
+      '機械学習を使うと答えました。',
     ],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
@@ -1289,6 +1291,7 @@ const FIRST_DATA: readonly GuidePart[] = [
       '比べる相手なども、ここで入れます。',
       '目的変数、何期先、比べる相手は、結論を左右します。',
       '列を選ぶ問いは、選んでから「選び終えた」を押します。',
+      '1 段目の残りの問いに答えました。',
     ],
     target: (doc) => {
       const id = nextQuestionId(doc)
@@ -1396,6 +1399,7 @@ const SECOND_PART: readonly GuidePart[] = [
       '2 段目の残りの問いに答えます。',
       '目的変数と当たりのクラスを入れます。',
       '時刻の列と比べる相手も入れます。',
+      '2 段目の残りの問いに答えました。',
     ],
     target: (doc) => {
       const id = nextQuestionId(doc)
@@ -1468,7 +1472,7 @@ const LATER_SECTIONS: readonly GuidePart[] = [
     }),
   },
   {
-    lines: ['9 の節に進みます。', 'どうなれば成功かを入れます。'],
+    lines: ['9 の節に進みます。', 'どうなれば成功かを入れます。', '6〜9 の節に答えました。'],
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(1)
@@ -3346,7 +3350,7 @@ const TO_INFER: readonly GuidePart[] = [
       '「推論の段階へ」が無いので、段階の並びの「推論」を押します。',
       '段ごとの推論パッケージが登録されます。',
       '「段に分けた問題」の欄から、この問題を開きます。',
-      '段をつなぐ画面が開きます。',
+      '段をつなぐ画面が開きました。',
     ],
     // 判定が赤の実験では, 最初に押すのは使う人が決める「承知の上で進む」. 段をつなぐ画面か結果の画面で始めた
     // (この手順で何もしない) ときは, 段階の並びの「推論」を光らせず, 段をつなぐ画面では次の手順で最初に読む

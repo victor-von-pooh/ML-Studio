@@ -391,6 +391,16 @@ describe('画面の案内の台本', () => {
     }
   })
 
+  it('3 章から 6 章の手順の最後の文は, 押す文でなく済んだ様子を表す文にする', () => {
+    // 最後の文は「次へ」を待つ間も出しておき, その間は吹き出しが次の手順で最初に押す所へ移る. 押す文のまま
+    // 残すと, 光らせた所と違う物を指して見える. 最後の手順は止まるだけなので除く
+    for (const guide of [CHAPTER3_GUIDE, CHAPTER4_GUIDE, CHAPTER5_GUIDE, CHAPTER6_GUIDE])
+      for (const step of guide.slice(0, -1)) {
+        const last = step.lines.at(-1)!
+        expect(last, last).not.toMatch(/(押し|選び|入れ|開き)ます。$/)
+      }
+  })
+
   it('付録の答えは問いごとに 1 つ', () => {
     const ids = UMBRELLA_ANSWERS.map(([id]) => id)
     expect(new Set(ids).size).toBe(ids.length)
