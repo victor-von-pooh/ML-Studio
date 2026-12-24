@@ -1817,6 +1817,10 @@ async function exportDataset(ctx: GuideContext, lines?: ExportLines): Promise<vo
     }
     await ctx.press(button)
     if (lines) ctx.cue(lines.after)
+  } else if (lines) {
+    // 使う人が押していたので, 案内が押す所までの文は飛ばす (上書きを待つときも, 待った後に起きていない操作を
+    // 語らないため)
+    ctx.jump(lines.after)
   }
   const failed = '学習のプロジェクトへの書き出しが終わりませんでした。画面の文を読んでください。'
   const first = await waitFor(
@@ -1848,7 +1852,7 @@ const SAVE_AND_EXPORT = '保存と書き出し'
  */
 export const OVERWRITE_DATASET_TEXTS = [
   '前に書き出したデータセットがあります。',
-  '上書きするかは、自分で決めます。',
+  '上書きしてよいかは、あなたが決めます。',
   `「${OVERWRITE_DATASET}」を押すと、案内が続きます。`,
 ] as const
 
@@ -2014,7 +2018,7 @@ const INPUTS_RETRIES = 3
 
 /**
  * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えたか. 「この場所に保存」は
- * 保存先を確かめた後にだけ出る. 保存の枠が無ければ待たない
+ * 保存先を確認した後にだけ出る. 保存の枠が無ければ待たない
  */
 function dialogSettled(doc: Document): boolean {
   const place = modelRegion(doc, '学習のプロジェクトに保存')
@@ -2023,7 +2027,7 @@ function dialogSettled(doc: Document): boolean {
   return findByRole(place, 'button', 'この場所に保存') !== null
 }
 
-/** dialogSettled が続けて成り立てば済んだとみなす時間 (確かめた結果と雛形の読み始めは別の描画で出るため) */
+/** dialogSettled が続けて成り立てば済んだとみなす時間 (確認した結果と雛形の読み始めは別の描画で出るため) */
 const SETTLE_HOLD = 300
 
 /** 保存先の確認と雛形の読み込みを待つ上限 */
@@ -2031,7 +2035,7 @@ const SETTLE_LIMIT = 20_000
 
 /**
  * 学習のプロジェクトのダイアログが, 開いた後の保存先の確認と雛形の読み込みを終えるまで待つ.
- * ML-CreateArchitecture は保存先を確かめた後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
+ * ML-CreateArchitecture は保存先を確認した後に役割に合う雛形を開いて定義を置き換えるので, その前に作った
  * 入力と出力は消える. 上限を過ぎたら待たずに進む (消えたときは saveModel が作り直す)
  */
 async function waitSettled(ctx: GuideContext): Promise<void> {
@@ -2114,14 +2118,31 @@ function saveRefused(doc: Document): () => boolean {
   }
 }
 
+/** モデルの定義を保存する所で, 手順の文を出す位置 (入力と出力を作り直す, 保存した) */
+interface SaveLines {
+  remake: number
+  saved: number
+}
+
 /**
  * 学習のプロジェクトのダイアログで「この場所に保存」を押し, 保存されるのを待つ. データセットと形が合わないと
  * 断られたか, 形が合わないので押せない形になったら (押す前でも押した後でも), 入力と出力を作り直してから
  * 保存し直す (2 回まで). ML-CreateArchitecture は, 問題の定義や役割に合う雛形の読み込みが「入力と出力を作る」
- * の後に終わると, 編集中の定義と状態の文を前の物に戻すことがあり, 押した後の文だけでは見分けられないため
+ * の後に終わると, 編集中の定義と状態の文を前の物に戻すことがあり, 押した後の文だけでは見分けられないため.
+ * lines を渡すと, 作り直す前に作り直す文を出す (作り直さなければ, その文は飛ばす)
  */
-async function saveModel(ctx: GuideContext): Promise<void> {
+async function saveModel(ctx: GuideContext, lines?: SaveLines): Promise<void> {
   const { doc, signal } = ctx
+  // 入力と出力を作り直す. 吹き出しの文と押す所を食い違わせないよう, 先に作り直す文を出す
+  const makeAgain = async () => {
+    if (lines)
+      await ctx.say(
+        lines.remake,
+        dialogButton(doc, '入力と出力を作る') ??
+          modelRegion(doc, 'データセットから入力と出力を作る'),
+      )
+    await makeInputs(ctx)
+  }
   // 「に保存しました」が出ていても保存し直す (前の段の文が残るため. makeInputs と同じ)
   if (onPath(doc, /^\/train(\/|$)/)) return
   // 前に保存したモデルの定義を上書きするかを, 使う人が決めたか (押せない形になって作り直したときは, まだ
@@ -2145,7 +2166,7 @@ async function saveModel(ctx: GuideContext): Promise<void> {
         throw new GuideMismatch(
           '入力と出力を作り直しても、モデルの定義を保存できませんでした。画面の文を読んでください。',
         )
-      await makeInputs(ctx)
+      await makeAgain()
       continue
     }
     const saved = statusChanged(
@@ -2176,12 +2197,15 @@ async function saveModel(ctx: GuideContext): Promise<void> {
       await ctx.press(button)
       await waitFor(settled, signal, '保存', 30_000, '保存が終わりませんでした。')
     }
-    if (done) return
+    if (done) {
+      if (lines) ctx.jump(lines.saved)
+      return
+    }
     if (attempt >= 2)
       throw new GuideMismatch(
         '入力と出力を作り直しても、モデルの定義を保存できませんでした。画面の文を読んでください。',
       )
-    await makeInputs(ctx)
+    await makeAgain()
   }
 }
 
@@ -2191,7 +2215,7 @@ async function saveModel(ctx: GuideContext): Promise<void> {
  */
 export const OVERWRITE_MODEL_TEXTS = [
   'この場所には、前に保存したモデルの定義があります。',
-  '上書きするかは、自分で決めます。',
+  '上書きしてよいかは、あなたが決めます。',
   '「この場所に保存」を押すと、案内が続きます。',
 ] as const
 
@@ -2298,6 +2322,7 @@ export const TRAINING_TEXTS = [
 interface StartLines {
   wait: number
   defaults: number
+  done: number
 }
 
 /**
@@ -2308,6 +2333,8 @@ interface StartLines {
 async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
   const { doc, signal } = ctx
   if (onPath(doc, RUN)) return
+  // 案内が「学習を開始」を押したか
+  let pressed = false
   if (!onPath(doc, JOB)) {
     const startButton = () => {
       const found = findByRole(doc, 'button', '学習を開始')
@@ -2342,6 +2369,7 @@ async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
         await ctx.say(lines.defaults, button)
       }
       await ctx.press(button)
+      pressed = true
     }
     await waitFor(
       () => jobStatus(doc),
@@ -2351,6 +2379,9 @@ async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
       '学習のジョブの画面が開きませんでした。',
     )
   }
+  // 使う人が押していたか, ジョブの画面から続けるときは, 押す所までの文を飛ばす (学習を待った後に, 起きていない
+  // 操作を語らないため)
+  if (lines && !pressed) ctx.jump(lines.done)
   await ctx.waitUser(jobCard, TRAINING_TEXTS, () =>
     SETTLED.test(jobStatus(doc)?.getAttribute('aria-label') ?? ''),
   )
@@ -2360,12 +2391,15 @@ async function train(ctx: GuideContext, lines?: StartLines): Promise<void> {
     )
 }
 
-/** 「実験を開く」を押し, 実験の画面の判定のカードが出るのを待つ */
-async function openRun(ctx: GuideContext): Promise<void> {
+/**
+ * 「実験を開く」を押し, 実験の画面の判定のカードが出るのを待つ. pressLine を渡すと, 押す前に押す所の文を出す
+ */
+async function openRun(ctx: GuideContext, pressLine?: number): Promise<void> {
   const { doc, signal } = ctx
   if (!onPath(doc, RUN)) {
     const link = findByRole(doc, 'link', '実験を開く')
     if (link === null) throw new GuideMismatch('「実験を開く」が画面に出ませんでした。')
+    if (pressLine !== undefined) await ctx.say(pressLine, link)
     await ctx.press(link)
   }
   await waitFor(() => verdictCard(doc), signal, '判定のカード', 60_000)
@@ -2452,13 +2486,13 @@ function partLabel(part: number): string {
   return part === 0 ? '1 段目' : '2 段目'
 }
 
-/** 1 段目のデータの画面を開く. 画面が他の操作を求めたときの注意も, ここで出す */
+/** 1 段目のデータの画面を開く. 案内の途中で画面が操作を求めたときの注意も, ここで出す */
 const FIRST_DATA_PAGE: readonly GuidePart[] = [
   {
     lines: [
-      '画面が他の操作を求めたら、それに従います。',
+      '案内の途中で画面が操作を求めたら、それに従います。',
       '次にすることのバーの、1 段目のボタンを押します。',
-      'ボタンの名前は「学習のプロジェクトへ書き出す」です。',
+      '1 段目のボタンは「学習のプロジェクトへ書き出す」です。',
       'ここが 1 段目のデータの画面です。',
     ],
     target: (doc) => barLink(doc, 0) ?? findRegion(doc, DATASET_EXPORT),
@@ -2502,15 +2536,16 @@ const MODEL_PART: GuidePart = {
   lines: [
     'モデルの作成・選定の段階へ移ります。',
     '「モデルの作成・選定の段階へ」を押します。',
-    '前にモデルを保存した問題では、このボタンが出ません。',
+    '「モデルの作成・選定の段階へ」が出ないことがあります。',
+    '前にモデルを保存した問題のときです。',
     'そのときは、段階の並びの「モデルの作成・選定」を押します。',
-    '「データセットと学習のプロジェクト」を押します。',
+    '「データセットと学習のプロジェクト」でダイアログを開きます。',
     '学習のプロジェクトのダイアログが開きます。',
-    '役割に合う雛形が入ります。',
+    '段の役割に合う雛形が入ります。',
   ],
   target: modelEntry,
   run: onlyStartedProblem((ctx) =>
-    goModel(ctx, { press: 1, missing: 2, nav: 3, open: 4, opened: 5 }),
+    goModel(ctx, { press: 1, missing: 2, nav: 4, open: 5, opened: 6 }),
   ),
 }
 
@@ -2526,9 +2561,13 @@ const INPUTS_PART: GuidePart = {
 
 /** モデルの定義を学習のプロジェクトに保存する区切り */
 const SAVE_PART: GuidePart = {
-  lines: ['「この場所に保存」を押します。', 'モデルの定義を、学習のプロジェクトに保存しました。'],
+  lines: [
+    '「この場所に保存」を押します。',
+    'データセットと形が合わないので、入力と出力を作り直します。',
+    'モデルの定義を、学習のプロジェクトに保存しました。',
+  ],
   target: (doc) => dialogButton(doc, 'この場所に保存'),
-  run: onlyStartedProblem(saveModel),
+  run: onlyStartedProblem((ctx) => saveModel(ctx, { remake: 1, saved: 2 })),
 }
 
 /** 学習・評価の段階へ移り, 学習を起動する画面を開く区切り */
@@ -2536,7 +2575,7 @@ const TRAIN_STAGE_PART: GuidePart = {
   lines: [
     '学習・評価の段階へ移ります。',
     '「学習・評価の段階へ」を押します。',
-    'このボタンが出ない問題では、段階の並びを使います。',
+    '「学習・評価の段階へ」が出ないときは、段階の並びを使います。',
     'ダイアログを閉じて、段階の並びの「学習・評価」を押します。',
     '学習のプロジェクトが登録されます。',
     '前に登録したプロジェクトでは、プロジェクトの画面が開きます。',
@@ -2561,19 +2600,22 @@ const TRAIN_STAGE_PART: GuidePart = {
 const START_PART: GuidePart = {
   lines: [
     '「学習を開始」を押します。',
-    'ボタンが押せるようになるまで待ちます。',
+    '「学習を開始」が押せるようになるまで待ちます。',
     'エポック数などは、既定のままにします。',
     '学習が終わりました。',
   ],
   target: (doc) => findByRole(doc, 'button', '学習を開始'),
-  run: onlyStartedProblem((ctx) => train(ctx, { wait: 1, defaults: 2 })),
+  run: onlyStartedProblem((ctx) => train(ctx, { wait: 1, defaults: 2, done: 3 })),
 }
 
-/** 「実験を開く」を押し, 実験の画面を開く区切り */
+/**
+ * 「実験を開く」を押し, 実験の画面を開く区切り. 最初の文は, 使う人が先に「実験を開く」を押していて案内が
+ * 押さないときも合う文にする (手順の最初の文は流し始めたときに出るため)
+ */
 const RUN_PART: GuidePart = {
-  lines: ['「実験を開く」を押します。', '実験の画面が開きます。'],
+  lines: ['実験の画面で判定を見ます。', '「実験を開く」を押します。', '実験の画面が開きます。'],
   target: (doc) => findByRole(doc, 'link', '実験を開く'),
-  run: onlyStartedProblem(openRun),
+  run: onlyStartedProblem((ctx) => openRun(ctx, 1)),
 }
 
 /**
@@ -2618,12 +2660,12 @@ export const CHAPTER4_PARTS: readonly (readonly GuidePart[])[] = [
     RUN_PART,
     verdictPart([
       '判定のカードを読みます。',
-      '1 段目は、7 の節で決めた比べる相手と比べます。',
+      '1 段目では、7 の節で決めた比べる相手を使います。',
       '比べる相手は「k 期前と同じ」です。',
-      'MAE で勝てたかで判定します。',
-      '列ごとの表が出ていれば、列ごとに見ます。',
+      'この相手に MAE で勝てたかで判定します。',
+      '列ごとの表が出ていれば、その表で列ごとに見ます。',
       '列は temp_mean、humidity、pressure です。',
-      'それぞれが上回ったかを見ます。',
+      'どの列も、比べる相手を上回ったかを見ます。',
       '傘の課題の例では、黄の判定です。',
       '黄でも、先へ進めます。',
       'この段を使うか直すかは、あなたが決めます。',
@@ -2641,7 +2683,7 @@ export const CHAPTER4_PARTS: readonly (readonly GuidePart[])[] = [
       'この相手に勝てたかで判定します。',
       '傘の課題の例では、緑の判定です。',
       '判定のカードは、ある問いに答えるよう勧めることがあります。',
-      '「今のやり方をデータでどう書きますか」です。',
+      'その問いは「今のやり方をデータでどう書きますか」です。',
       '傘の課題では、答えずに進みます。',
       'この段を使うか直すかは、あなたが決めます。',
     ]),
