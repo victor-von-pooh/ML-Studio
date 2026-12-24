@@ -8,6 +8,7 @@ import {
   expectRecipeOpened,
   HEAD_RIVAL,
   modelDecide,
+  openFold,
   openLaunchDetails,
   openResultDetails,
   openStudio,
@@ -22,6 +23,7 @@ import {
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 import {
+  expectTruthPoint,
   findFiles,
   HOME,
   modelPlaced,
@@ -355,6 +357,15 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   // レシピと定義と同じ名前とリビジョンが残る. 音声のフォルダを推論すると, 全ての件を推論し, 見つけた
   // 区間の数を結論で言う
   await reachBundle(page, NAME)
+  // 推論パッケージは出力の形が問題と同じなので問題につながる. 問題のカードは, 意思決定を付けず出力の形
+  // ごとの決め方で結論を出すと言う (カードは ② 調整する欄の中)
+  await expect(
+    page.getByText(`選んだ問題「${NAME}」につなぎました。`, { exact: false }),
+  ).toBeVisible()
+  await openFold(page, /^調整する/)
+  await expect(page.getByRole('region', { name: '問題', exact: true })).toContainText(
+    'この問題の出力は時間の区間です。意思決定は付けず、結論は出力の形ごとの決め方で出します。',
+  )
   const bundles = findFiles(`${projectDir}/outputs`, 'inference.yaml').map((file) =>
     path.dirname(file),
   )
@@ -412,6 +423,8 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
   await expect(conclusion).toContainText(
     '音声は先頭から 1 秒までしか見ていないので、それより後ろの区間は出ない。',
   )
+  // 渡したデータの区間の表と比べた区間の誤り率は, 学習に使った件を外した参考の数として出す
+  await expectTruthPoint(page, '区間の誤り率')
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
   expect(errors).toEqual([])

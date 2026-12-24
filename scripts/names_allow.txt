@@ -19,6 +19,9 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学習用のアイテムの数: ML-
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が ENTRY_KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの秒数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 多視点の撮影: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 観測の要素の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 行動の数か次元の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
