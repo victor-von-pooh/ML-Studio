@@ -699,7 +699,7 @@ describe('画面の案内の吹き出し', () => {
         })
         expect(region().style.top).toBe(before)
         rerender(<Spotlight guide={{ ...guide, ...change }} />)
-        // 前の置き場所に残したまま見えたまま跳ばず, そこで消してから移す
+        // 前の置き場所に残した吹き出しは, 見えたまま跳ばず, そこで消えてから移る
         expect(region()).toHaveStyle({ opacity: '0' })
         expect(region().style.top).toBe(before)
         for (let spent = 0; spent < GUIDE_TIMING.fade + 100; spent += 50)
