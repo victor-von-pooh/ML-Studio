@@ -962,6 +962,24 @@ describe('3 章の 7 の節と書き出し直す所', () => {
     expect(log).toEqual([`wait ${OVERWRITE_TEXTS.at(-1)}`, 'say 1 go', 'press go', 'cue 2'])
     expect(window.location.pathname).toBe('/data/sources')
   })
+
+  it('2 段目の書き出しも, 押した後も合う文で終える', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <button id="go">書き出して次の段階へ</button>
+      </dialog>`
+    document
+      .getElementById('go')!
+      .addEventListener('click', () => window.history.replaceState(null, '', '/data/sources'))
+    const part = CHAPTER3_PARTS.at(-1)!.at(-1)!
+    const log: string[] = []
+    await part.run(logged(log))
+    // 「次へ」を待つ間は手順の最後の文を出すので, 最後の文は移った後の画面でも合う文にする (押す文を出し直さない)
+    expect(part.lines.at(-1)).toBe('書き出すと、データの分析の段階へ移ります。')
+    expect(log).toEqual(['say 1 go', 'press go', 'cue 2'])
+    expect(window.location.pathname).toBe('/data/sources')
+  })
 })
 
 describe('4 章の台本', () => {

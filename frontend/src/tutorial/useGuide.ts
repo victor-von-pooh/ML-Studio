@@ -521,7 +521,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
     const say = async (line: number, near?: Element | null) => {
       const want = Math.min(line, last)
       if (near && shown >= want) {
-        // 既に出している文の所を指すときは, すぐ光らせる
+        // 既に出した文の番号で頼まれたときは, 押す所をすぐ光らせる
         aim(near)
         await show(near, shown)
       } else if (near) nearFor = { line: want, element: near }

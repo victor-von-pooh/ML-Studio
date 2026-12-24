@@ -22,13 +22,13 @@ const PLAIN =
   'rounded-md border border-line px-3 py-1 text-sm hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 /**
- * 吹き出しを移す先の要素がスクロールで動いている間と, 吹き出しが消えきるまで, フェードアウトを終えてから
- * 移すのを待つ長さの上限 (ms)
+ * フェードアウトを終えた後, 吹き出しを移すのを待つ長さの上限 (ms). 移す先の要素がスクロールで動いている間と,
+ * 吹き出しがまだ消えきっていない間に待つ
  */
 const SETTLE_LIMIT = 1000
 /** 吹き出しを移す先の要素が, この長さ (ms) 続けて動かなければ止まったとみなす */
 const SETTLE_CALM = 100
-/** 吹き出しの濃さがこれ以下なら, 消えきったとみなす (移してよい) */
+/** 吹き出しの不透明度 (opacity) がこれ以下なら, 消えきったとみなす (移してよい) */
 const GONE = 0.02
 
 /**
@@ -87,8 +87,9 @@ export function Spotlight({ guide }: { guide: Guide }) {
   // 吹き出しを描いている先 (ダイアログが開くか閉じて描く先が替わったときも, 吹き出しを消してから出すため)
   const drawnIn = useRef<HTMLElement | null>(null)
   // 光らせていた要素が画面から消えたか見えなくなり, 次に光らせる所がまだ無いか (その間は, 吹き出しを前の置き
-  // 場所に残す. 光らせる所の無い置き場所 (画面の下の中ほど) へ移すと, 次に光らせる所へもう一度移るため)
-  const stranded = useRef(false)
+  // 場所に残す. 光らせる所の無い置き場所 (画面の下の中ほど) へ移すと, 次に光らせる所へもう一度移るため).
+  // 前の置き場所に残すのは同じ手順を流している間だけなので, 立てたときの手順の番号と phase を覚える
+  const stranded = useRef<string | null>(null)
   const [hiding, setHiding] = useState(false)
   // 吹き出しの要素
   const bubble = useRef<HTMLDivElement>(null)
@@ -109,7 +110,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
       placed.current = false
       moving.current = null
       drawnIn.current = null
-      stranded.current = false
+      stranded.current = null
       return
     }
     let request = 0
@@ -134,26 +135,38 @@ export function Spotlight({ guide }: { guide: Guide }) {
       // 光らせる要素が替わったら, フェードアウトを終えるまでは前の要素に枠と吹き出しを残す (前に光らせる所が
       // 無かったときは, 吹き出しを前の置き場所 (画面の下の中ほど) に残す). 「次へ」を待つ間だけでなく, 手順を
       // 流している間 (アプリが押す所を指したとき, 文と一緒に光らせる所が替わったとき, 使う人を待つ所を光らせた
-      // とき) も同じにする (前の文のままの吹き出しが, 見えたまま新しい所へ跳んで見えないため. 文のフェードアウトと
-      // 同じ長さなので, 前の所で消えて新しい所で次の文と出る). 前の要素が画面から消えていても, 前の置き場所で
-      // フェードアウトしてから移す. 前の要素が消えて次に光らせる所がまだ無い間は, 移さずに前の置き場所に残す.
-      // 光らせる所が無くなるとき (吹き出しを画面の真ん中か下の中ほどへ移すとき) と, ダイアログが開くか閉じて
-      // 描く先が替わったときも, フェードしてから出す. フェードの長さが 0 (動きを減らす
-      // 設定, e2e) のときはすぐ移す. 案内を始めた所では, 前に置いた所が無いのでフェードせずにすぐ置く
+      // とき) も同じにする (前の文のままの吹き出しが, 見えたまま新しい所へ跳ばないようにするため. 文の
+      // フェードアウトと同じ長さなので, 前の所で消えて新しい所で次の文と出る). 前の要素が画面から消えていても,
+      // 前の置き場所でフェードアウトしてから移す. 前の要素が消えて次に光らせる所がまだ無い間は, 同じ手順を
+      // 流している間だけ, 移さずに前の置き場所に残す. 光らせる所の無い文や手順に替わるとき (吹き出しを画面の
+      // 真ん中か下の中ほどへ移すとき) と, ダイアログが開くか閉じて描く先が替わったときも, フェードしてから出す.
+      // フェードの長さが 0 (動きを減らす設定, e2e) のときはすぐ移す. 案内を始めた所では, 前に置いた所が無いので
+      // フェードせずにすぐ置く
       const from = ringOn.current
       const fade = guideTiming().fade
       const movable = phase === 'ready' || (phase === 'running' && placed.current)
       const redrawn = drawnIn.current !== null && drawnIn.current !== want
       drawnIn.current = want
+      const stage = `${index}:${phase}`
       if (shown === null && from !== null) {
         const last = from.getBoundingClientRect()
-        if (!from.isConnected || last.width + last.height === 0) stranded.current = true
+        if (!from.isConnected || last.width + last.height === 0) stranded.current = stage
+      }
+      // 手順か phase が替わったら, 前の置き場所に残すのをやめる. 光らせる所がまだ無ければ, 前の置き場所で
+      // フェードアウトしてから光らせる所の無い置き場所へ移す (前に光らせた所は既に外してあり, 光らせる所が
+      // 替わったとは見えないので, ここで移す動きを立てる)
+      if (stranded.current !== null && stranded.current !== stage) {
+        stranded.current = null
+        if (movable && fade > 0 && shown === null && moving.current === null) {
+          moving.current = { to: null, until: Date.now() + fade, at: null, moved: Date.now() }
+          trace('balloon-move', { fade })
+        }
       }
       if (!movable || fade === 0) moving.current = null
       else if (
         (shown !== from || redrawn) &&
         moving.current?.to !== shown &&
-        !(stranded.current && shown === null && !redrawn)
+        !(stranded.current !== null && shown === null && !redrawn)
       ) {
         moving.current = { to: shown, until: Date.now() + fade, at: null, moved: Date.now() }
         trace('balloon-move', { fade })
@@ -201,10 +214,11 @@ export function Spotlight({ guide }: { guide: Guide }) {
         trace('ring', { box: next })
         return next
       })
-      // 光らせる要素が画面から消えたか見えなくなったときは, 吹き出しを前の置き場所に残す
-      if (!held && shown !== null) stranded.current = false
+      // 光らせる要素が画面から消えたか見えなくなったときと, 吹き出しを消している間は, 吹き出しを前の置き場所に
+      // 残す
+      if (!held && shown !== null) stranded.current = null
       setAnchor((now) => {
-        const place = next ?? (shown === null && !stranded.current ? null : now)
+        const place = next ?? (shown === null && stranded.current === null && !held ? null : now)
         return sameBox(now, place) ? now : place
       })
       const edge = dialog?.getBoundingClientRect()
@@ -217,7 +231,7 @@ export function Spotlight({ guide }: { guide: Guide }) {
     }
     tick()
     return () => window.cancelAnimationFrame(request)
-  }, [active, currentTarget, phase, byLine])
+  }, [active, currentTarget, phase, index, byLine])
   // 描く先ごとに 1 つの入れ物を作って足す (ダイアログが閉じると入れ物も一緒に外れる). 案内をやめたら
   // 入れ物を外す (ダイアログや body に空の入れ物を残さないため)
   const host = useMemo(() => {

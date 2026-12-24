@@ -576,7 +576,7 @@ describe('画面の案内の手順の流れ', () => {
     ]
     const { result } = renderHook(() => useGuide(steps))
     act(() => result.current.start())
-    // 手順の文, 一つ目の待つ文を出しておく時間を終え, 最後の待つ文を出す
+    // 手順の文と一つ目の待つ文を出しておく時間が過ぎ, 最後の待つ文を出す
     const once = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
     await act(async () => {
       await vi.advanceTimersByTimeAsync(once * 2 + 100)

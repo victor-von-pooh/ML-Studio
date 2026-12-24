@@ -52,8 +52,8 @@ export interface GuideContext {
   /**
    * 手順の文 (lines) の line 番目までを, 1 つずつ出す (前の文を出しておく時間を待ってから替える). 出し終えて
    * から戻る. near を渡すと, line 番目の文に替えるときに一緒にその要素を光らせ, 画面の外にあればスクロール
-   * する (前の文を出している間に光らせる所を移さないため. 光らせる所が替わるときは, 吹き出しはスクロールで
-   * 止まってから出る). 既に出した文の番号なら, 文は替えずに near を光らせる
+   * する (前の文を出している間に光らせる所を移さないため. 光らせる所が替わるときは, 吹き出しは, スクロールで
+   * 動く要素が止まってから出る). 既に出した文の番号なら, 文は替えずに near を光らせる
    */
   say: (line: number, near?: Element | null) => Promise<void>
   /**
@@ -1517,13 +1517,18 @@ const SECOND_EXPORT: readonly GuidePart[] = [
     run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
-    lines: ['2 段目の学習のプロジェクトを書き出します。', '「書き出して次の段階へ」を押します。'],
+    // 1 段目と同じく, 押した後も合う文で終える (「次へ」を待つ間に, 移った後の画面で押す文が出直さないため)
+    lines: [
+      '2 段目の学習のプロジェクトを書き出します。',
+      '「書き出して次の段階へ」を押します。',
+      '書き出すと、データの分析の段階へ移ります。',
+    ],
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
     firstTarget: exportFirst,
-    run: (ctx) => exportAndGo(ctx, { press: 1, after: 1 }),
+    run: (ctx) => exportAndGo(ctx, { press: 1, after: 2 }),
   },
 ]
 

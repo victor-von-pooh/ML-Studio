@@ -122,9 +122,8 @@ function show(target: Find, ...lines: string[]): ReadPart {
 
 /**
  * 欄の手順の panelStep 番目の見出しに当てる, 読むだけの手順. 区切りの文をつないで 1 つずつ出し, 吹き出しに
- * 出している文の区切りの所を光らせる (lineTargets). 3 章の区切り (joinParts) は区切りを始めるときに光らせる所を
- * 先に替えるので, 読む章では文と光らせる所がずれるため, 文ごとに持たせる. last は章の最後の手順 (流れ終えたら
- * 「次へ」を出さずに止まる)
+ * 出している文の区切りの所を光らせる (lineTargets). 読む章はアプリが押す所を指さないので, 光らせる所を文ごとに
+ * 持たせる. last は章の最後の手順 (流れ終えたら「次へ」を出さずに止まる)
  */
 function readStep(panelStep: number, parts: readonly ReadPart[], last = false): GuideStep {
   const lines = parts.flatMap((part) => part.lines)

@@ -677,6 +677,40 @@ describe('画面の案内の吹き出し', () => {
       expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
     })
 
+    it.each([
+      ['「次へ」を待つ形になった', { phase: 'ready' as const }],
+      ['次の手順に替わった', { phase: 'running' as const, index: 1 }],
+    ])(
+      '光らせている所が消えた後, 光らせる所の無いまま%sら, 前の置き場所で消してから画面の下の中ほどへ移す',
+      (_, change) => {
+        vi.useFakeTimers()
+        const pressed = boxed(100, 40)
+        let target: Element | null = pressed
+        const guide = fakeGuide({ phase: 'running', currentTarget: () => target })
+        const { rerender } = render(<Spotlight guide={guide} />)
+        const region = () => screen.getByRole('region', { name: '画面の案内' })
+        const before = region().style.top
+        // 押した所が画面から消え, 次に光らせる所が無いまま手順を終える
+        pressed.remove()
+        pressed.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 })
+        target = null
+        act(() => {
+          vi.advanceTimersByTime(GUIDE_TIMING.fade + 200)
+        })
+        expect(region().style.top).toBe(before)
+        rerender(<Spotlight guide={{ ...guide, ...change }} />)
+        // 前の置き場所に残したまま見えたまま跳ばず, そこで消してから移す
+        expect(region()).toHaveStyle({ opacity: '0' })
+        expect(region().style.top).toBe(before)
+        for (let spent = 0; spent < GUIDE_TIMING.fade + 100; spent += 50)
+          act(() => {
+            vi.advanceTimersByTime(50)
+          })
+        expect(region()).toHaveStyle({ opacity: '1' })
+        expect(Number.parseFloat(region().style.top)).toBeGreaterThan(400)
+      },
+    )
+
     it('アプリが手順をしている間にダイアログが開いて描く先が替わったら, 吹き出しを消してから出す', () => {
       vi.useFakeTimers()
       const outside = boxed(100, 40)
@@ -956,7 +990,7 @@ describe('画面の案内の吹き出し', () => {
         })
     }
 
-    it('押す所と一緒に出す文は, 前の文のまま押す所へ移らず, 前の所で消えてから新しい所で出る', async () => {
+    it('押す所と一緒に出す文では, 吹き出しは前の文のまま押す所へ移らず, 前の所で消えてから新しい所に出る', async () => {
       vi.useFakeTimers()
       const first = boxed(100, 40)
       const second = boxed(500, 40)
@@ -973,7 +1007,7 @@ describe('画面の案内の吹き出し', () => {
       ])
       act(() => holder.guide!.start())
       const region = () => screen.getByRole('region', { name: '画面の案内' })
-      // 吹き出しが見えている間, 押す所の近く (下) に出すのは押す所の文だけ. 一つ目の文は上の所の近くに出す
+      // 吹き出しが見えている間, 押す所の近く (下) に出すのは押す所の文だけ. 一つ目の文は上にある所 (first) の近くに出す
       const seen = new Set<string>()
       for (let t = 0; t < 15_000; t += 50) {
         await advance(50)
