@@ -2357,6 +2357,48 @@ describe('6 章の台本', () => {
     expect(near).toEqual(['value', 'この読み方で読む'])
   })
 
+  it('2 段目のデータの画面を開く区切りは, バーのボタンの名前を書いた文を出し, 開いたら書き出す欄を指す', async () => {
+    const dataPart = CHAPTER6_PARTS[2]!.find((item) =>
+      item.lines.includes('ここが 2 段目のデータの画面です。'),
+    )!
+    const region =
+      '<section aria-label="学習のプロジェクトへ書き出す"><button>学習のプロジェクトへ書き出す</button></section>'
+    const parts = `<select aria-label="段"><option>天気</option><option>${SECOND_PART_NAME}</option></select>`
+    /** データの分析の段階の一覧で, バーに 2 段目のボタン (見える名前は label) が出ている画面 */
+    const listPage = (label: string) => {
+      window.history.replaceState(null, '', '/data?project=p1')
+      document.body.innerHTML = `${parts}<section aria-label="次にすること">
+        <a href="/data/sources/s2" aria-label="2 段目「${SECOND_PART_NAME}」の${label}">${label}</a></section>`
+      document.querySelector('a')!.addEventListener('click', (event) => {
+        event.preventDefault()
+        window.history.replaceState(null, '', '/data/sources/s2?project=p1')
+        document.querySelector<HTMLSelectElement>('select')!.selectedIndex = 1
+        document.body.insertAdjacentHTML('beforeend', region)
+      })
+    }
+    for (const [label, want] of [
+      ['学習のプロジェクトへ書き出す', [0, 1, 3]],
+      ['この問題から始める', [0, 2, 3]],
+    ] as const) {
+      listPage(label)
+      const pressed: string[] = []
+      const near: string[] = []
+      expect(await shownLines(dataPart, started(pressed), near), label).toEqual(want)
+      expect(pressed).toEqual([label])
+      expect(near).toEqual([
+        `2 段目「${SECOND_PART_NAME}」の${label}`,
+        '学習のプロジェクトへ書き出す',
+      ])
+    }
+    // 既に開いていれば, バーを押す文を出さない
+    window.history.replaceState(null, '', '/data/sources/s2?project=p1')
+    document.body.innerHTML = parts + region
+    document.querySelector<HTMLSelectElement>('select')!.selectedIndex = 1
+    const near: string[] = []
+    expect(await shownLines(dataPart, started(), near)).toEqual([0, 3])
+    expect(near).toEqual(['学習のプロジェクトへ書き出す'])
+  })
+
   it('推論の段階へ移る区切りは, 押した所の文だけを出し, 判定が赤なら登録される文を出さない', async () => {
     const runPage = (red: boolean) => {
       window.history.replaceState(null, '', '/train/projects/x/runs/r1?project=p1')

@@ -3496,8 +3496,9 @@ async function exportRedo(
 }
 
 /**
- * 5 章の推論の段階の部品 (goInfer, pickSource, runChain) に渡す ctx. 部品が要素を押す前に before を, 押した後に
- * after を呼ぶ. 部品は 5 章と同じ物を使い, 6 章では, 案内が押した所の文を押す要素に合わせて出すため
+ * 4 章と 5 章の部品 (openPartData, goInfer, pickSource, runChain) に渡す ctx. 部品が要素を押す前に before を,
+ * 押した後に after を呼ぶ. 部品は 4 章と 5 章と同じ物を使い, 6 章では, 案内が押した所の文を押す要素に合わせて
+ * 出すため
  */
 function aroundPress(
   ctx: GuideContext,
@@ -3512,6 +3513,34 @@ function aroundPress(
       await after(element)
     },
   }
+}
+
+/**
+ * 作り直した 2 段目のデータの画面を, 4 章と同じ openPartData で開く. 次にすることのバーの 2 段目のボタンを押す
+ * ときは, ボタンの名前が「学習のプロジェクトへ書き出す」なら lines.named 番目の文を, 他の名前なら lines.other
+ * 番目の文を出す. 開いたら, 次の区切りで最初に押す「学習のプロジェクトへ書き出す」の近くに lines.opened 番目の
+ * 文を出す
+ */
+async function openRedoData(
+  ctx: GuideContext,
+  lines: { named: number; other: number; opened: number },
+): Promise<void> {
+  const { doc } = ctx
+  await openPartData(
+    aroundPress(ctx, async (element) => {
+      if (element !== barLink(doc, 1)) return
+      const named = (element.textContent ?? '').trim() === DATASET_EXPORT
+      if (!named) ctx.jump(lines.other)
+      await ctx.say(named ? lines.named : lines.other, element)
+    }),
+    1,
+  )
+  const region = findRegion(doc, DATASET_EXPORT)
+  ctx.jump(lines.opened)
+  await ctx.say(
+    lines.opened,
+    region === null ? null : (findByRole(region, 'button', DATASET_EXPORT) ?? region),
+  )
 }
 
 /**
@@ -3996,11 +4025,12 @@ const RETRAIN: readonly GuidePart[] = [
   {
     lines: [
       '2 段目のデータの画面を開きます。',
+      `次にすることの「${DATASET_EXPORT}」を押します。`,
       '次にすることのバーの、2 段目のボタンを押します。',
       'ここが 2 段目のデータの画面です。',
     ],
     target: (doc) => barLink(doc, 1) ?? findRegion(doc, DATASET_EXPORT),
-    run: chapter6(2, (ctx) => openPartData(ctx, 1, { press: 1, opened: 2 })),
+    run: chapter6(2, (ctx) => openRedoData(ctx, { named: 1, other: 2, opened: 3 })),
   },
   ...[
     exportPart(1, ['ここからは、4 章と同じ手順で学習まで進めます。']),
