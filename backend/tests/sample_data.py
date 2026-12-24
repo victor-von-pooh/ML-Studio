@@ -4,8 +4,9 @@ E2E テストで使う手元のデータを作るスクリプト
 ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き止め (churn.csv),
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
 音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
-(speech), 翻訳の通しに使う元の文と訳 (sentences), 画像の説明文の通しに使う
-画像と説明文 (captions) を指定の場所に作る. e2e/serve.sh が起動の前に流す
+(speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
+元の文と訳 (sentences), 画像の説明文の通しに使う画像と説明文 (captions) を
+指定の場所に作る. e2e/serve.sh が起動の前に流す
 (利用者の画面からは使わない)
 """
 
@@ -221,6 +222,68 @@ def write_speech(root: Path) -> None:
     write_text_table(root, rows)
 
 
+# 時間の区間の通しの, 件の番号の余りごとの区間 (ラベル, 始まりの秒, 終わりの
+# 秒). 2 つの音が重なる件と, 区間の無い件もある (ML-Quest の
+# tests/test_segments_assembly.py の合成の音声と同じ作り)
+BEEP_PATTERNS = [
+    [("high", 0.2, 0.6)],
+    [("low", 0.4, 0.9)],
+    [("high", 0.1, 0.5), ("low", 0.3, 0.8)],
+    [],
+    [("low", 0.6, 0.95)],
+]
+
+# 時間の区間の通しの, ラベルごとの音の高さ (Hz)
+BEEP_PITCHES = {"low": 300.0, "high": 1200.0}
+
+
+def write_beeps(root: Path) -> None:
+    """
+    低い音と高い音が鳴る区間を持つ音声と, 区間の表を書く関数
+
+    1 秒の 8 kHz, 16 bit, 1 チャンネルの音声を 24 件, 1 つのフォルダに並べ,
+    BEEP_PATTERNS の区間に正弦波を鳴らして, 全体に小さな雑音を足す. 区間は
+    segments.csv (file_name, start, end, label. ML-EDA が区間の正解として
+    読む形) に 1 行 1 区間で書く. 区間の無い件は表に行を書かない. 種は固定
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(2)
+    rate = 8000
+    root.mkdir(parents=True, exist_ok=True)
+    times = np.arange(rate) / rate
+    rows = []
+    for index in range(24):
+        name = f"{index:02d}.wav"
+        values = rng.normal(0, 0.02, rate)
+        for label, start, end in BEEP_PATTERNS[index % len(BEEP_PATTERNS)]:
+            inside = (times >= start) & (times < end)
+            volume = rng.uniform(0.3, 0.5)
+            phase = rng.uniform(0, np.pi)
+            tone = np.sin(2 * np.pi * BEEP_PITCHES[label] * times + phase)
+            values += inside * volume * tone
+            rows.append([name, start, end, label])
+        samples = (np.clip(values, -1, 1) * 32767).astype("<i2")
+        with wave.open(str(root / name), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            out.writeframes(samples.tobytes())
+    with (root / "segments.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as file:
+        writer = csv.writer(file)
+        writer.writerow(["file_name", "start", "end", "label"])
+        writer.writerows(rows)
+
+
 # 翻訳の通しの元の文 (かな) と訳 (英語). 勧める同梱の例
 # (Helsinki-NLP/opus-mt-ja-en) と同じく日本語を英語に訳す.
 # sample_seq2seq_models.py の小さな翻訳のモデルの語彙は, 英小文字と, この
@@ -329,7 +392,7 @@ def write_captions(root: Path) -> None:
 
 def main() -> None:
     """
-    指定の場所に 7 つのデータを作る関数
+    指定の場所に 8 つのデータを作る関数
 
     Parameters
     ----------
@@ -348,6 +411,7 @@ def main() -> None:
     write_coupons(root / "coupons")
     write_tones(root / "tones")
     write_speech(root / "speech")
+    write_beeps(root / "beeps")
     write_sentences(root / "sentences")
     write_captions(root / "captions")
     print(f"E2E テストのデータを作りました: {root}")
