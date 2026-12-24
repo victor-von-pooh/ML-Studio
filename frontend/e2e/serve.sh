@@ -20,12 +20,13 @@ mkdir -p "$HOME_DIR"
 
 # テスト用の問題の設定に入れる手元のデータ (表の通しは churn.csv, 画像の分類の通しは shapes,
 # 効果の見積もりの通しは coupons の下の coupons.csv と coupons_trial.csv, 音声の分類の通しは tones,
-# 文字起こしの通しは speech, 翻訳の通しは sentences, 画像の説明文の通しは captions を使う)
+# 文字起こしの通しは speech, 時間の区間の通しは beeps, 翻訳の通しは sentences, 画像の説明文の通しは
+# captions を使う)
 uv run python tests/sample_data.py "$HOME_DIR/data"
 
-# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, CTC で文字起こしをする通しで
-# 使う小さな wav2vec2 と, 翻訳と画像の説明文の通しで使う小さなモデルを, ホームの下の Hugging Face の
-# キャッシュに置き, ネットワークに出ずに名前で読む
+# 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, CTC で文字起こしをする通しと
+# 時間の区間の通しで使う小さな wav2vec2 と, 翻訳と画像の説明文の通しで使う小さなモデルを, ホームの下の
+# Hugging Face のキャッシュに置き, ネットワークに出ずに名前で読む
 # (transformers が無ければ置かない. 手元の HF_HOME とキャッシュは使わない)
 HF_HOME="$HOME_DIR/.cache/huggingface"
 HF_HUB_OFFLINE=1
