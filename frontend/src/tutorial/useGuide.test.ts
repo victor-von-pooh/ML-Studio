@@ -81,17 +81,38 @@ describe('画面の案内の進め方', () => {
     expect(guideReducer(GUIDE_OFF, { type: 'line', line: 1 })).toBe(GUIDE_OFF)
   })
 
-  it('手順の途中で使う人を待つ間は, 触られても止めず, 待ち終えたら文を戻す', () => {
+  it('手順の途中で使う人を待つ間は, 触られても止めず, 待ち終えたら次の文を出すまで待つ文を出しておく', () => {
     const asking = guideReducer(started, { type: 'ask', text: 'ファイルを選んでください。' })
     expect(asking).toMatchObject({ phase: 'running', asking: 'ファイルを選んでください。' })
     expect(guideReducer(asking, { type: 'touched' })).toBe(asking)
+    // 待ち終えても, 待つ前の文 (line) へ戻さず, 最後の待つ文を出しておく
     const asked = guideReducer(asking, { type: 'asked' })
-    expect(asked).toMatchObject({ phase: 'running', asking: null })
+    expect(asked).toMatchObject({
+      phase: 'running',
+      asking: null,
+      waited: 'ファイルを選んでください。',
+      line: 0,
+    })
+    // 次の文を出したら, 出しておいた待つ文を外す
+    expect(guideReducer(asked, { type: 'line', line: 1 })).toMatchObject({ line: 1, waited: null })
+    // 手順を終えたら, 最後の文を出して「次へ」を待つ
+    expect(guideReducer(asked, { type: 'finished', total: 3 })).toMatchObject({
+      phase: 'ready',
+      waited: null,
+    })
+    // 次に待つときと, 止まったときも外す
+    expect(guideReducer(asked, { type: 'ask', text: '次の待つ文。' }).waited).toBeNull()
+    expect(guideReducer(asked, { type: 'touched' })).toMatchObject({
+      phase: 'paused',
+      waited: null,
+    })
+    expect(guideReducer(asked, { type: 'failed', message: '止まりました。' }).waited).toBeNull()
     // 待っている間に手順を終えたら, 待ちを外して「次へ」を待つ
     expect(guideReducer(asking, { type: 'finished', total: 3 })).toMatchObject({
       index: 0,
       phase: 'ready',
       asking: null,
+      waited: null,
     })
     // 手順をしていないときの待ちは受けない
     const ready = guideReducer(started, { type: 'finished', total: 3 })
@@ -538,6 +559,143 @@ describe('画面の案内の手順の流れ', () => {
       await vi.advanceTimersByTimeAsync(500)
     })
     expect(result.current).toMatchObject({ phase: 'done', asking: null })
+  })
+
+  it('待ち終えたら待つ前の文へ戻さず, 最後の待つ文を出しておく時間が過ぎてから次の文を出す', async () => {
+    vi.useFakeTimers()
+    let picked = false
+    const steps = [
+      recorder(['ファイルを選びます。', '選んだファイルを読みます。'], async (ctx) => {
+        await ctx.waitUser(
+          () => null,
+          ['一つ目の待つ文。', '最後の待つ文。'],
+          () => picked,
+        )
+        await ctx.say(1)
+      }),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // 手順の文と一つ目の待つ文を出しておく時間が過ぎ, 最後の待つ文を出す
+    const once = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once * 2 + 100)
+    })
+    expect(result.current.asking).toBe('最後の待つ文。')
+    // 最後の待つ文を出してから 1 秒で使う人が済ませる
+    picked = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    // 待つ前の文 (line 0) へ戻さず, 最後の待つ文を出しておく
+    expect(result.current).toMatchObject({
+      phase: 'running',
+      asking: null,
+      waited: '最後の待つ文。',
+      line: 0,
+    })
+    // 次の文は, 最後の待つ文を出しておく時間が過ぎてから出す (待つ前の文の時間をもう一度取らない)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once - 1_000 - 300)
+    })
+    expect(result.current).toMatchObject({ waited: '最後の待つ文。', line: 0 })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(result.current).toMatchObject({ waited: null, line: 1 })
+  })
+
+  it('前の文を出し終える前に使う人が済ませていたら, 待つ文を出さない', async () => {
+    vi.useFakeTimers()
+    let picked = false
+    const asked: (string | null)[] = []
+    const steps = [
+      recorder(['ファイルを選びます。', '選んだファイルを読みます。'], async (ctx) => {
+        await ctx.waitUser(
+          () => null,
+          '待つ文。',
+          () => picked,
+        )
+        await ctx.say(1)
+      }),
+    ]
+    const log: TraceEntry[] = []
+    ;(window as unknown as Record<string, unknown>)[GUIDE_TRACE] = log
+    try {
+      const { result } = renderHook(() => {
+        const guide = useGuide(steps)
+        asked.push(guide.asking, guide.waited)
+        return guide
+      })
+      act(() => result.current.start())
+      // 手順の文を出している間に, 使う人が済ませる
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+      picked = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin)
+      })
+      expect(result.current.line).toBe(1)
+    } finally {
+      delete (window as unknown as Record<string, unknown>)[GUIDE_TRACE]
+    }
+    expect(asked.filter((text) => text !== null)).toEqual([])
+    expect(log.filter((entry) => entry.kind === 'ask')).toEqual([])
+  })
+
+  it('押す所と一緒に出す文は, 前の文を出し終えてから, 押す所を光らせて出す', async () => {
+    vi.useFakeTimers()
+    const first = boxed(document.createElement('button'), 100)
+    const second = boxed(document.createElement('button'), 500)
+    // 画面の外にある押す所 (スクロールして見せる)
+    const outside = boxed(document.createElement('button'), 2_000)
+    const scrolled = vi.fn()
+    outside.scrollIntoView = scrolled
+    document.body.append(first, second, outside)
+    const steps = [
+      recorder(
+        ['一つ目の文です。', '二つ目の押す所の文。', '三つ目の押す所の文。'],
+        async (ctx) => {
+          await ctx.say(0, first)
+          await ctx.say(1, second)
+          await ctx.say(2, outside)
+        },
+      ),
+    ]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    const once = GUIDE_TIMING.fade * 2 + GUIDE_TIMING.lineMin
+    // 既に出している文の押す所は, すぐ光らせる
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(result.current.currentTarget()).toBe(first)
+    // 一つ目の文を出している間は, 二つ目の文の押す所を先に光らせない
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once - 300)
+    })
+    expect(result.current).toMatchObject({ line: 0 })
+    expect(result.current.currentTarget()).toBe(first)
+    // 文を替えるときに, 光らせる所も替える
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(result.current).toMatchObject({ line: 1 })
+    expect(result.current.currentTarget()).toBe(second)
+    // 画面の外にある押す所も, 前の文を出している間はスクロールせず, 文を替えるときにスクロールする
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(once - 400)
+    })
+    expect(result.current).toMatchObject({ line: 1 })
+    expect(result.current.currentTarget()).toBe(second)
+    expect(scrolled).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    expect(result.current).toMatchObject({ line: 2 })
+    expect(result.current.currentTarget()).toBe(outside)
+    expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
   it('ダイアログが開いたらカーソルを隠し, 次に指す所で出し直す', async () => {

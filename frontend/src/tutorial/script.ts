@@ -51,8 +51,9 @@ export interface GuideContext {
   doc: Document
   /**
    * 手順の文 (lines) の line 番目までを, 1 つずつ出す (前の文を出しておく時間を待ってから替える). 出し終えて
-   * から戻る. near を渡すと, 先にその要素を光らせ, 画面の外にあればスクロールする (押す所が見えないまま
-   * 文を出さないため). 既に出した文の番号なら何もしない
+   * から戻る. near を渡すと, line 番目の文に替えるときに一緒にその要素を光らせ, 画面の外にあればスクロール
+   * する (前の文を出している間に光らせる所を移さないため. 光らせる所が替わるときは, 吹き出しは, スクロールで
+   * 動く要素が止まってから出る). 既に出した文の番号なら, 文は替えずに near を光らせる
    */
   say: (line: number, near?: Element | null) => Promise<void>
   /**
@@ -76,8 +77,9 @@ export interface GuideContext {
   /**
    * 使う人がする所 (ファイルを選ぶ, 使う人が決める確認) か, 時間のかかる処理 (学習) の様子を光らせ, 吹き出しに
    * text を出して, done が true を返すまで待つ. text が文の配列なら, 手順の文と同じく 1 つずつ替え, 最後の文を
-   * 出したまま待つ. 時間の上限は置かない. 待つ間は, 使う人が画面を触っても止めない. 光らせる所は target で
-   * 探し直す
+   * 出したまま待つ. 待つ文は今の文を出し終えてから出し, それまでに done が true になれば出さない. 待ち終えた
+   * 後は, 待つ前の文に戻さず, 次の文を出すまで最後の待つ文を出しておく. 時間の上限は置かない. 待つ間は, 使う人が
+   * 画面を触っても止めない. 光らせる所は target で探し直す
    */
   waitUser: (
     target: (doc: Document) => Element | null,
@@ -1540,13 +1542,18 @@ const SECOND_EXPORT: readonly GuidePart[] = [
     run: onlyOwnProblem((ctx) => openExport(ctx, '2 段目', { region: 1, press: 2 })),
   },
   {
-    lines: ['2 段目の学習のプロジェクトを書き出します。', '「書き出して次の段階へ」を押します。'],
+    // 1 段目と同じく, 押した後も合う文で終える (「次へ」を待つ間に, 移った後の画面で押す文が出直さないため)
+    lines: [
+      '2 段目の学習のプロジェクトを書き出します。',
+      '「書き出して次の段階へ」を押します。',
+      '書き出すと、データの分析の段階へ移ります。',
+    ],
     target: (doc) => {
       const dialog = namedDialog(doc, EXPORT)
       return dialog === null ? null : findByRole(dialog, 'button', /書き出して次の段階へ$/)
     },
     firstTarget: exportFirst,
-    run: (ctx) => exportAndGo(ctx, { press: 1, after: 1 }),
+    run: (ctx) => exportAndGo(ctx, { press: 1, after: 2 }),
   },
 ]
 
@@ -3182,8 +3189,7 @@ async function runChain(
     if (button !== 'pressed') {
       if (lines) {
         await ctx.say(lines.press, button)
-        // 推論を待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に推論の後も合う
-        // 文を出しておく
+        // 押す文に続けて, 押した後に推論が何をするか (前の段の予測を次の段の入力に渡す) を出しておく
         await ctx.say(lines.chained, button)
       }
       await ctx.press(button)
@@ -3980,7 +3986,7 @@ async function openRedoData(
 /**
  * 推論するデータを確認する所で, 手順の文を出す位置. kept は前に推論したファイルが選ばれているとき, readable は
  * そのファイルを学習のときの読み方で読めたとき, empty はファイルが選ばれていないとき, unreadable は読めない
- * とき, open と own は「選ぶ」を押す前 (own は使う人が選ぶのを待った後も合う文), ready は推論するデータが
+ * とき, open と own は「選ぶ」を押す前 (own はファイルを選ぶのが使う人だと伝える文), ready は推論するデータが
  * 決まった後
  */
 interface KeepSourceLines {
@@ -4037,8 +4043,7 @@ async function keepSource(ctx: GuideContext, lines?: KeepSourceLines): Promise<v
           if (element !== sourceButton(doc)) return
           ctx.jump(lines.open)
           await ctx.say(lines.open, element)
-          // 使う人が選ぶのを待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に
-          // 待った後も合う文を出しておく (5 章と同じ)
+          // 押す文に続けて, ファイルを選ぶのが使う人だと出しておく (5 章と同じ)
           await ctx.say(lines.own, element)
         })
       : ctx,
@@ -4065,8 +4070,7 @@ async function runRedo(
           if (element !== runChainButton(doc)) return
           pressed = true
           await ctx.say(lines.press, element)
-          // 推論を待つ所を終えると, 吹き出しは待つ前の文に戻る. 押す文に戻らないよう, 押す前に推論の後も合う
-          // 文を出しておく (5 章と同じ)
+          // 押す文に続けて, 押した後に推論が何をするかを出しておく (5 章と同じ)
           await ctx.say(lines.chained, element)
         })
       : ctx,

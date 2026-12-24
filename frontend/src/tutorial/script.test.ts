@@ -1015,6 +1015,24 @@ describe('3 章の 7 の節と書き出し直す所', () => {
     expect(log).toEqual([`wait ${OVERWRITE_TEXTS.at(-1)}`, 'say 1 go', 'press go', 'cue 2'])
     expect(window.location.pathname).toBe('/data/sources')
   })
+
+  it('2 段目の書き出しも, 押した後も合う文で終える', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `
+      <dialog open aria-label="学習のプロジェクトを書き出す">
+        <button id="go">書き出して次の段階へ</button>
+      </dialog>`
+    document
+      .getElementById('go')!
+      .addEventListener('click', () => window.history.replaceState(null, '', '/data/sources'))
+    const part = CHAPTER3_PARTS.at(-1)!.at(-1)!
+    const log: string[] = []
+    await part.run(logged(log))
+    // 「次へ」を待つ間は手順の最後の文を出すので, 最後の文は移った後の画面でも合う文にする (押す文を出し直さない)
+    expect(part.lines.at(-1)).toBe('書き出すと、データの分析の段階へ移ります。')
+    expect(log).toEqual(['say 1 go', 'press go', 'cue 2'])
+    expect(window.location.pathname).toBe('/data/sources')
+  })
 })
 
 describe('4 章の台本', () => {
@@ -3210,7 +3228,7 @@ describe('6 章の台本', () => {
       ctx.memo.redo = 'redo'
       expect(await shownLines(part(3, 1), ctx, [], waited), source || '空').toEqual(want)
       expect(pressed).toEqual(pressing)
-      // 使う人が選ぶのを待つ間の後に戻る文は, 「選ぶ」を押す文ではなく, 押した後も合う文
+      // 使う人が選ぶのを待つ直前の文は, 「選ぶ」を押す文ではなく, ファイルを選ぶのが使う人だと伝える文
       expect(waited).toEqual(pressing.length === 0 ? [] : ['ファイルはあなたが選びます。'])
     }
   })
@@ -3231,7 +3249,7 @@ describe('6 章の台本', () => {
     expect(await shownLines(part(3, 2), ctx, near, waited)).toEqual([0, 1, 2, 3])
     expect(pressed).toEqual(['段をつないで推論する'])
     expect(near).toEqual(['run', 'run', '調整する 既定のまま'])
-    // 推論を待つ所の後に戻る文は, 押す文ではなく, 推論した後も合う文
+    // 推論を待つ直前の文は, 押す文ではなく, 推論が何をするかを伝える文
     expect(waited).toEqual(['前の段の予測を、次の段の入力に渡します。'])
     expect(ctx.memo.redo).toBe('inferred')
   })
