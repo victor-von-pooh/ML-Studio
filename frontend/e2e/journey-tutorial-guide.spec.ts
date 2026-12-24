@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { instantGuide } from './guide.ts'
@@ -12,6 +15,9 @@ import {
   HELD_TEXTS,
   PROCEED_TEXTS,
   guideText,
+  OVERWRITE_DATASET_TEXTS,
+  OVERWRITE_MODEL_TEXTS,
+  TRAINING_TEXTS,
 } from '../src/tutorial/script.ts'
 
 // チュートリアルの画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」) で, 4 章 (分析から学習まで) と 5 章
@@ -22,9 +28,10 @@ import {
 // 同じ通しに置く (別の通しにすると 3 章と 4 章をもう一度通すことになるため). 6 章 (前提と条件を変える) も 5 章の
 // 結果の画面から始まるので, 同じ通しの続きで「次へ」と使う人が決める所だけで, 損の比を動かして戻し, 傘の決め方を
 // 5 mm にして 2 段目を作り直し, 2 つの結果を比べの画面に並べる. 学習を含むので journey の project で
-// 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする
-// (使う人として, 学習を開始する前に欄を書き替える). 案内の待ち (文を出しておく時間, カーソルの動き, 1 字ずつ
-// 入れる間, 押す前後の間) は 0 にする
+// 流す. 学習は journey.spec.ts と同じく, 学習の環境に ML-Studio の Python を使い, エポック数を 1 にする.
+// 4 章は学習・評価の段階へ移ってから学習を開始するまでを 1 つの手順で流すので, 4 章を始める前に, 既定で使う
+// 差分で 1 にする. 6 章は, e2e が使う人として, 学習を開始する前に欄を書き替える. 案内の待ち (文を出しておく時間,
+// カーソルの動き, 1 字ずつ入れる間, 押す前後の間) は 0 にする
 
 /** 案内の 1 つの手順を待つ上限 (1 つの節の問いを 1 字ずつ入れるので, 既定の 5 秒より長い) */
 const STEP_DONE = { timeout: 180_000 }
@@ -98,6 +105,61 @@ async function runChapter3(page: Page, file: string): Promise<string> {
   return decodeURIComponent(made)
 }
 
+/** 上書きするかを使う人に任せて待つ間の, 吹き出しの最後の文 (書き出す所とモデルの定義を保存する所) */
+const OVERWRITE_DATASET = OVERWRITE_DATASET_TEXTS.at(-1)!
+const OVERWRITE_MODEL = OVERWRITE_MODEL_TEXTS.at(-1)!
+
+/**
+ * 3 章で書き出した段ごとの学習のプロジェクトに, 学習の環境として ML-Studio の Python を置き, 既定で使う差分
+ * (configs/experiment/train.yaml) でエポック数を 1 にする. 4 章の案内は学習・評価の段階へ移ってから学習を開始
+ * するまでを 1 つの手順で流し, 使う人が欄を書き替える間が無いため. 学習を起動する画面は, 既定でこの差分を使う
+ */
+async function prepareTraining(page: Page, made: string): Promise<void> {
+  const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(made)}/owned`)
+  expect(response.ok()).toBe(true)
+  const { projects } = (await response.json()) as { projects: { path: string }[] }
+  expect(projects).toHaveLength(2)
+  for (const project of projects) {
+    placeTrainingPython(project.path)
+    writeFileSync(
+      path.join(project.path, 'configs', 'experiment', 'train.yaml'),
+      'trainer:\n  epochs: 1\n',
+    )
+  }
+}
+
+/**
+ * 4 章の手順の「次へ」を押した後, 前の通しが同じ場所に書き出した物があって案内が上書きするかを使う人に任せたら,
+ * 使う人として上書きする. stop が出たら戻る (待つ上限は wait)
+ */
+async function overwriteUntil(
+  page: Page,
+  bubble: Locator,
+  stop: Locator,
+  wait = STEP_DONE,
+): Promise<void> {
+  const dataset = bubble.getByText(OVERWRITE_DATASET)
+  const model = bubble.getByText(OVERWRITE_MODEL)
+  for (let round = 0; round < 5; round++) {
+    await expect(stop.or(dataset).or(model)).toBeVisible(wait)
+    if (await dataset.isVisible())
+      await page
+        .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
+        .getByRole('button', { name: '上書きして書き出す' })
+        .click()
+    else if (await model.isVisible()) {
+      await snap(page, `model-overwrite-${round}`)
+      await page
+        .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+        .getByRole('button', { name: 'この場所に保存' })
+        .click()
+    } else return
+    // 使う人の操作を受けて, 案内が続きを流すまで少し置く
+    await page.waitForTimeout(1_000)
+  }
+  await expect(stop).toBeVisible(wait)
+}
+
 /**
  * 学習のプロジェクトのダイアログの保存先の場所を読み, 学習の環境に ML-Studio の Python を置く (環境を
  * 作らずに学習を始めるため. journey.spec.ts と同じ)
@@ -141,55 +203,38 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
   await openStudio(page)
   const made = await runChapter3(page, file)
 
-  // 4 章へ進み, 案内を始める. 案内は開いている問題 (3 章で作った問題) で進む
+  // 4 章へ進み, 案内を始める. 案内は開いている問題 (3 章で作った問題) で進む. 学習の準備は先に済ませる
+  await prepareTraining(page, made)
   const total = CHAPTER4_GUIDE.length
   const bubble = await startGuide(page, '4 / 7', total)
+  const rows = page
+    .getByTestId('tutorial-panel')
+    .getByRole('list', { name: '手順' })
+    .getByRole('listitem')
   for (let index = 0; index < total; index++) {
-    const text = guideText(CHAPTER4_GUIDE[index]!)
+    const step = CHAPTER4_GUIDE[index]!
     const next = stepDone(bubble)
-    // 次の手順を流す前に, 使う人として学習の準備をする
-    if (text.includes('「学習・評価の段階へ」を押します')) await placePython(page)
-    if (text.includes('「学習を開始」を押します')) await oneEpoch(page)
     if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
-    if (text.includes('「学習を開始」を押します')) {
-      // 学習を待つ間は, 吹き出しに待っていることと「案内をやめる」を出し, 「次へ」は出さない
-      await expect(bubble).toContainText('学習が終わるのを待っています。', STEP_DONE)
+    // 欄では, 流している手順の見出しの行に今の印が付く (1 つの手順が見出し 1 つに当たる)
+    await expect(rows.nth(step.panelStep!)).toHaveAttribute('aria-current', 'step')
+    if (step.lines.includes('「学習を開始」を押します。')) {
+      // 学習を待つ間は, 吹き出しに待っていることと「案内をやめる」を出し, 「次へ」は出さない. 学習を起動する
+      // 画面は, 環境の確認と設定の読み込みが済むまで「学習を開始」を押せないので, 長めに待つ
+      await overwriteUntil(page, bubble, bubble.getByText(TRAINING_TEXTS.at(-1)!), TRAINED)
       await expect(bubble.getByRole('button', { name: '案内をやめる' })).toBeVisible()
       await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await snap(page, `training-${index}`)
       await expect(next).toBeVisible(TRAINED)
-    } else if (text.includes('「学習のプロジェクトへ書き出す」を押します')) {
-      // 前の通しが同じ場所にデータセットを書き出していると, 上書きするかを使う人に任せて待つ
-      const overwrite = bubble.getByText(/「上書きして書き出す」を押してください。/)
-      await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
-      if (await overwrite.isVisible())
-        await page
-          .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
-          .getByRole('button', { name: '上書きして書き出す' })
-          .click()
-      await expect(next).toBeVisible(STEP_DONE)
-    } else if (text.includes('「この場所に保存」を押して')) {
-      // 前の通しが同じ場所にモデルの定義を保存していると, 上書きするかを使う人に任せて待つ
-      const overwrite = bubble.getByText(/前に保存したモデルの定義があります。/)
-      await expect(next.or(overwrite)).toBeVisible(STEP_DONE)
-      if (await overwrite.isVisible()) {
-        await snap(page, `model-overwrite-${index}`)
-        await page
-          .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
-          .getByRole('button', { name: 'この場所に保存' })
-          .click()
-      }
-      await expect(next).toBeVisible(STEP_DONE)
-    } else await expect(next).toBeVisible(STEP_DONE)
+    } else await overwriteUntil(page, bubble, next)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)
-    await expect(bubble).toContainText(CHAPTER4_GUIDE[index]!.lines.at(-1)!)
+    await expect(bubble).toContainText(step.lines.at(-1)!)
     // 判定のカードを読む手順は, カードを光らせたまま止まる
-    if (text.startsWith('判定のカードを読みます')) {
+    if (step.lines.includes('判定のカードを読みます。')) {
       await expect(page.getByTestId('tutorial-spotlight')).toBeVisible()
       await snap(page, `verdict-${index}`)
     }
-    if (text.includes('「この問題から始める」')) await snap(page, 'second-part')
+    if (step.lines.includes('ここが 2 段目のデータの画面です。')) await snap(page, 'second-part')
   }
 
   // 最後の手順を終えたら「次へ」を出さずに止まる
@@ -354,8 +399,8 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
 async function settle(page: Page, bubble: Locator, next: Locator, file: string): Promise<void> {
   const retry = bubble.getByRole('button', { name: 'もう一度試す' })
   const overwriteBox = bubble.getByText(/入れると、案内がもう一度書き出します。/)
-  const overwriteDataset = bubble.getByText(/「上書きして書き出す」を押してください。/)
-  const overwriteModel = bubble.getByText(/前に保存したモデルの定義があります。/)
+  const overwriteDataset = bubble.getByText(OVERWRITE_DATASET)
+  const overwriteModel = bubble.getByText(OVERWRITE_MODEL)
   const held = heldAsked(bubble)
   const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
   for (let round = 0; round < 10; round++) {
