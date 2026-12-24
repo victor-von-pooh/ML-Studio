@@ -70,11 +70,15 @@ export function topBlock(text: string, key: string): string {
   return rest.slice(0, end === -1 ? undefined : end).join('\n')
 }
 
-/** YAML の文の中の, 鍵の下に並べた数の並び (「prefix:」の下の「- 257」の行など) を返す */
+/**
+ * YAML の文の中の, 鍵の下に並べた数の並び (「prefix:」の下の「- 257」の行など) を返す. 空の並びは
+ * 「prefix: []」と 1 行で書かれるので, 空の並びを返す
+ */
 export function numberList(block: string, key: string): number[] {
   const lines = block.split('\n')
-  const start = lines.findIndex((line) => line.trim() === `${key}:`)
+  const start = lines.findIndex((line) => line.trim() === `${key}:` || line.trim() === `${key}: []`)
   expect(start, `${key} がありません`).toBeGreaterThanOrEqual(0)
+  if (lines[start].trim() === `${key}: []`) return []
   const numbers: number[] = []
   for (const line of lines.slice(start + 1)) {
     const found = /^\s*- (\d+)$/.exec(line)
@@ -89,6 +93,20 @@ export function numberOf(block: string, key: string): number {
   const found = new RegExp(`^\\s*${key}: (\\d+)$`, 'm').exec(block)
   expect(found, `${key} がありません`).toBeTruthy()
   return Number(found![1])
+}
+
+/** YAML の文の中の, 鍵に書いた数か null (「eos: null」など) を返す. null のときは null を返す */
+export function numberOrNullOf(block: string, key: string): number | null {
+  const found = new RegExp(`^\\s*${key}: (\\d+|null)$`, 'm').exec(block)
+  expect(found, `${key} がありません`).toBeTruthy()
+  return found![1] === 'null' ? null : Number(found![1])
+}
+
+/** YAML の文の中の, 鍵に書いた語 (「decoding: ctc」など) を返す */
+export function wordOf(block: string, key: string): string {
+  const found = new RegExp(`^\\s*${key}: (\\w+)$`, 'm').exec(block)
+  expect(found, `${key} がありません`).toBeTruthy()
+  return found![1]
 }
 
 /**
@@ -128,6 +146,11 @@ export interface TextJourney {
   /** 1 件ごとの前処理の, 既製のモデルを使う手順 (ML-EDA の op) と, 下書きの手順の数 */
   itemOp: string
   itemCount: number
+  /**
+   * 既製のモデルを替えた後に, 1 件ごとの前処理の画面で書き足す引数 (欄の名前, レシピの鍵, 値). 波形を
+   * そのまま受けるモデルでは, 長さをそろえる秒数を書く. 無ければ書き足さない
+   */
+  itemParams?: { label: string; key: string; value: string }[]
   /** 勧める同梱の例 (ML-ModelControl) */
   example: string
   /** 同梱の例の, 文を出すノードの名前と部品 */
@@ -135,13 +158,15 @@ export interface TextJourney {
   unit: string
   /**
    * 書き出した正解の番号の並びの決まり. 手元の小さなモデルの tokenizer で決まる値を書く (レシピの値だけと
-   * 比べると, 始まりの番号や正解の列を取り違えても通るため). prefix は文の前に付く始まりの番号, eos は
-   * 文の後ろの終わりの番号, pad は詰め物の番号. encode は正解の文を tokenizer の番号にする関数で, texts は
-   * データに出る正解の文の全て
+   * 比べると, 始まりの番号や正解の列を取り違えても通るため). decoding は ML-EDA がモデルの設定から決める
+   * 戻し方 (1 語ずつ生成するモデルは autoregressive, CTC のモデルは ctc). prefix は文の前に付く始まりの
+   * 番号, eos は文の後ろの終わりの番号 (ctc では足さないので null), pad は詰め物の番号 (ctc では空白を
+   * 兼ねる). encode は正解の文を tokenizer の番号にする関数で, texts はデータに出る正解の文の全て
    */
   target: {
+    decoding: 'autoregressive' | 'ctc'
     prefix: number[]
-    eos: number
+    eos: number | null
     pad: number
     encode: (text: string) => number[]
     texts: string[]
@@ -207,9 +232,11 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
  * - データの分析の段階で選んだ既製のモデルの名前とリビジョンが, レシピの 1 件ごとの前処理と正解の文の
  *   手順, 定義の文を出すノード, 推論パッケージの定義とレシピの写しに同じに残る. 定義の名前だけを替えると
  *   保存の前に止まる
- * - 正解の文が tokenizer で番号になって書き出され, 始まりの番号, 文の番号, 終わりの番号, 詰め物の順に並ぶ
+ * - 正解の文が tokenizer で番号になって書き出され, 始まりの番号, 文の番号, 終わりの番号, 詰め物の順に並ぶ.
+ *   CTC のモデルでは始まりと終わりの番号が無く, 文の番号の後ろを空白を兼ねる詰め物で埋める
  * - モデルの作成・選定の段階で勧める同梱の例が開いて保存でき, 学習・評価の段階で学習が終わる. 判定は灰で
  *   なく, 件ごとの比べを誤った文字の数で言い, 比べる相手に微調整の前のモデルが入る
+ * - 推論パッケージの戻し方がレシピの戻し方に合う (CTC のモデルでは生成の手順が無く, 出力に空白の番号がある)
  * - 推論の段階で全ての件を推論する. 文の出力は渡したデータの正解と比べられないので, 結論は学習のときの
  *   判定と同じ色で出し, 結論のカードの文に学習の判定の見出しを入れて, そう断る
  */
@@ -232,12 +259,16 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   await expect(targetCard).toBeVisible()
   const targetModel = targetCard.getByLabel('既製のモデルの名前', { exact: true })
   await expect(targetModel).toHaveValue(journey.draftModel)
-  const itemModel = page
-    .getByRole('region', { name: '1 件ごとの前処理', exact: true })
-    .getByLabel('既製のモデルの名前', { exact: true })
+  const itemCard = page.getByRole('region', { name: '1 件ごとの前処理', exact: true })
+  const itemModel = itemCard.getByLabel('既製のモデルの名前', { exact: true })
   await expect(itemModel).toHaveValue(journey.draftModel)
   await itemModel.fill(model)
   await itemModel.press('Tab')
+  for (const param of journey.itemParams ?? []) {
+    const field = itemCard.getByLabel(param.label, { exact: true })
+    await field.fill(param.value)
+    await field.press('Tab')
+  }
   const align = targetCard.getByRole('button', { name: `${model} にそろえる`, exact: true })
   await align.click()
   await expect(targetModel).toHaveValue(model)
@@ -264,6 +295,10 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   expect(itemSteps).toContain(`- op: ${journey.itemOp}`)
   expect(itemSteps).toContain(`    model: ${model}`)
   expect(itemSteps).toContain(`    revision: ${revision}`)
+  // 書き足した引数は手順の引数の字下げ (当てはめた値の state より浅い) に残る
+  for (const param of journey.itemParams ?? []) {
+    expect(itemSteps).toContain(`\n  ${param.key}: ${param.value}\n`)
+  }
   const targetSteps = topBlock(recipe, 'target_steps')
   expect(targetSteps).toContain('- op: pretrained_tokenizer')
   expect(targetSteps).toContain(`    model: ${model}`)
@@ -271,13 +306,19 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
 
   // 正解の文は tokenizer で番号の並びになって書き出される. 1 件は番号の並びと, 番号のある所を 1 にした
   // 印の 2 行. 並びは始まりの番号, 文の番号, 終わりの番号の順で (tokenizer が付けなければ ML-EDA が
-  // 足す), 残りを詰め物で埋める. 終わりの番号と詰め物が同じモデルもあるので, 印で見分ける
+  // 足す), 残りを詰め物で埋める. 終わりの番号と詰め物が同じモデルもあるので, 印で見分ける. CTC の
+  // モデルでは始まりと終わりの番号を足さず, 詰め物の番号を空白 (blank) にも書く
   const { target } = journey
+  expect(wordOf(targetSteps, 'decoding'), '戻し方がモデルで決まる値ではありません').toBe(
+    target.decoding,
+  )
   const prefix = numberList(targetSteps, 'prefix')
   expect(prefix, '始まりの番号が tokenizer で決まる値ではありません').toEqual(target.prefix)
-  const eos = numberOf(targetSteps, 'eos')
+  const eos = numberOrNullOf(targetSteps, 'eos')
   const pad = numberOf(targetSteps, 'pad')
   expect([eos, pad]).toEqual([target.eos, target.pad])
+  expect(numberOrNullOf(targetSteps, 'blank')).toBe(target.decoding === 'ctc' ? pad : null)
+  const end = eos === null ? [] : [eos]
   const length = numberOf(targetSteps, 'length')
   expect(readFileSync(`${dataset}/dataset.yaml`, 'utf-8')).toContain(
     'target_items: train_target_items.npy',
@@ -290,11 +331,11 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     const ids = targets.values.slice(row * 2 * width, row * 2 * width + width)
     const mask = targets.values.slice(row * 2 * width + width, (row + 1) * 2 * width)
     const text = target.texts.find((candidate) => {
-      const expected = [...prefix, ...target.encode(candidate), eos]
+      const expected = [...prefix, ...target.encode(candidate), ...end]
       return JSON.stringify(ids.slice(0, expected.length)) === JSON.stringify(expected)
     })
     expect(text, `${row} 件目の正解の番号が, どの正解の文の番号でもありません: ${ids}`).toBeTruthy()
-    const used = prefix.length + target.encode(text!).length + 1
+    const used = prefix.length + target.encode(text!).length + end.length
     expect(ids.slice(used).every((id) => id === pad)).toBe(true)
     expect(mask).toEqual(Array.from({ length: width }, (_, k) => (k < used ? 1 : 0)))
     seen.add(text!)
@@ -423,6 +464,18 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
     path.dirname(file),
   )
   expect(bundles, '学習の実験に推論パッケージがありません').toHaveLength(1)
+  // 推論パッケージの戻し方は, レシピの戻し方に合う. 1 語ずつ生成するモデルは生成の手順 (greedy) を持ち,
+  // 出力に空白の番号を持たない. CTC のモデルは生成の手順を持たず, 出力の空白の番号で刻みごとの番号を
+  // 縮めてから文にする
+  const manifest = readFileSync(path.join(bundles[0], 'inference.yaml'), 'utf-8')
+  const outputBlock = topBlock(manifest, 'output')
+  if (target.decoding === 'ctc') {
+    expect(numberOf(outputBlock, 'blank')).toBe(pad)
+    expect(manifest).toContain('\nprocedure: null\n')
+  } else {
+    expect(outputBlock).not.toContain('blank:')
+    expect(wordOf(topBlock(manifest, 'procedure'), 'name')).toBe('greedy')
+  }
   const bundledSpec = readFileSync(path.join(bundles[0], 'model_spec.yaml'), 'utf-8')
   expect(bundledSpec).toContain(`model_name: ${model}`)
   expect(bundledSpec).toContain(`revision: ${revision}`)
