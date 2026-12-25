@@ -8,7 +8,7 @@ import {
 
 export { AFTER_STALE_LABEL, AFTER_STALE_NOTE, STATE_LABELS, type ProgressState }
 
-/** 段階が返す次にすること */
+/** 段階が返す次にすること (`next`) */
 export interface StageNext {
   /** 押すボタンの文 */
   label: string
@@ -316,7 +316,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
 }
 
 /**
- * 今の段階より後で, 次に進む段階
+ * 今の段階より後で, 次に進む段階 (`nextStage`)
  *
  * 後ろの段階のうち, 不要 (`skip`) と済み (`done`) を除いた最初の段階を選ぶ. 済みの段階を除くのは,
  * 書き出し直してもモデルの定義がそのまま使えるとき, 部品の案内がバーの次にすること (学習・評価) と

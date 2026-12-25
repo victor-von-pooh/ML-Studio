@@ -30,8 +30,8 @@ backend/tests/unexpected_messages.json のコピーと比べる (各アプリの
 Finder のダイアログを開く処理の正 parts/finder.py とボタンの正
 parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設定, データの
 分析, 推論の段階) のコピー (backend/src/<パッケージ>/finder.py と
-frontend/src/components/finder-buttons.tsx) と比べる. 無いときも違うときも差に数える (Finder を使わなくなったアプリに
-気付くため).
+frontend/src/components/finder-buttons.tsx) と比べる. 無いときも違うときも
+差に数える (Finder を使わなくなったアプリに気付くため).
 
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから

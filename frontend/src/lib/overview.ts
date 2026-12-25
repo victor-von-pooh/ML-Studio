@@ -44,7 +44,7 @@ export interface Verdict {
   reason: string | null
 }
 
-/** この結果の判定の色 */
+/** この結果の判定の色 (緑, 黄, 赤, 灰) */
 export type ConclusionLevel = 'good' | 'unclear' | 'bad' | 'unknown'
 
 /** 結論の良し悪し (推論の段階の結論の画面と同じラベル) */
@@ -97,7 +97,7 @@ export interface InferResult {
    * 最終の答えを決める段. 分からなければ null)
    */
   answerPart: string | null
-  /** 要約の「決めたこと」 */
+  /** 要約の「決めたこと」 (`brief.decided`. 無ければ null) */
   decided: string | null
   /** 推論パッケージの元の実験の判定 (学習の評価. `experiment_verdict`) */
   verdict: Verdict

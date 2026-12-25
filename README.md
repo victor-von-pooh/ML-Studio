@@ -210,7 +210,7 @@ cd frontend && pnpm e2e   # ML-Studio の E2E テスト
 | `ML-CreateArchitecture/` | モデルの作成・選定の段階のアプリ (submodule) |
 | `ML-Dashboard/` | 学習・評価の段階のアプリ (submodule) |
 | `ML-Provide/` | 推論の段階のアプリ (submodule) |
-| `docs/` | チュートリアル, 操作ガイド, リポジトリから問題を作る手引き, 設計, README と操作ガイドの画面の例 (`images/`) |
+| `docs/` | チュートリアル, 操作ガイド, リポジトリから問題を作る手引き, README と操作ガイドの画面の例 (`images/`) |
 
 ## ライセンス
 

@@ -115,7 +115,7 @@ export function searchWithPart(search: string, part: string | null): string {
 export const stageUrl = (key: StageKey, project: string | null, part: string | null = null) =>
   `${stageBase(key)}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
-/** 問題のページのパス */
+/** 問題のページのパス (段階の鍵と重ならない) */
 export const OVERVIEW_BASE = '/overview'
 
 /** パスが問題のページか (末尾の `/` は見ない) */
@@ -125,7 +125,7 @@ export const isOverviewPath = (pathname: string) => pathname.replace(/\/+$/, '')
 export const overviewUrl = (project: string | null, part: string | null = null) =>
   `${OVERVIEW_BASE}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
-/** ホームのパス */
+/** ホームのパス (知らない経路もここに移す) */
 export const HOME_PATH = '/'
 
 /** パスがホームか */

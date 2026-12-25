@@ -17,7 +17,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - 構成とツールは 5 つのアプリにそろえる (ML-Studio に載せたアプリと同じツールで検査し, 共通の部品を使い回せるようにするため)
 - ドキュメントとコードのコメントでは, 「機械学習を全て GUI 上で行う」という目的のために開発しているリポジトリ (今は ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile) 以外に触れない. ローカルのディレクトリ構成やパスも書かない
 - してはいけないこと (使わない機能, 断る入力など) は, テストで確かめる
-- わざとそうしている所は, 理由をその所のコメントに書く
+- わざとそうしている所は, そこのコメントに理由を書く
 
 ## 日本語の書き方
 

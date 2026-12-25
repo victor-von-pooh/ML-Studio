@@ -555,7 +555,7 @@ function NextStepBar({
   // 640px 以上ではいつも全て出す. 全ての段階が済んだときは本文を題にするので, 本文の行と開閉を出さない
   const [open, setOpen] = useState(false)
   const done = target === null
-  // エミルの場面
+  // エミルの場面 (眠る, 実をくわえる, この画面, 指すの順に見て最初に当たるもの)
   const scene = step.running ? 'sleep' : done ? 'fruit' : here ? 'here' : 'point'
   // 次にすることの中身 (段, 段階, label, path) が替わった時と, バーを出した時だけ首を伸ばす. 題の頭の
   // 「この段階で、」のように今いる場所で替わる部分は比べない (同じ行き先のまま段階を移るたびに動かないため)
@@ -997,7 +997,7 @@ export function Shell() {
           {/* 家の絵で, ここを押すとホームに戻れると分かるようにする.
               スマホの幅では家の絵だけにして, 1 行目に問題の欄の幅を残す */}
           <House size={18} aria-hidden className="shrink-0 max-sm:size-5" />
-          {/* 名前はロゴの絵で出す.
+          {/* 名前はロゴの絵で出す (バーは暗い地なので暗い背景用).
               高さはバーの行より 8px 高い 40px にし, 上下の余白に 4px ずつはみ出して, バーの高さを変えない.
               読み上げの名前は「ML-Studio」の文字で持つ */}
           <img
