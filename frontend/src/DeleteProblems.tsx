@@ -10,7 +10,7 @@ import {
   type ProblemOwned,
 } from './lib/deleteProblems'
 
-// ホームから問題を消す前の確認のダイアログ (docs/DESIGN.md 12 の節の「問題を消す」)
+// ホームから問題を消す前の確認のダイアログ
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 

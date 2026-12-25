@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-// マスコットのエミル (docs/DESIGN.md 14 の節) の動かし方. 動きを減らす設定と, ボタンを光らせる動き
+// マスコットのエミルの動かし方. 動きを減らす設定と, ボタンを光らせる動き
 
 /** 動きを減らす設定 */
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'

@@ -1,11 +1,12 @@
 """
-ML-Studio の木の中の共通のライブラリが, 決めたバージョンにそろっているかを
+ML-Studio の木の中の共通のライブラリが, 1 つのバージョンにそろっているかを
 確かめるスクリプト
 
-docs/DESIGN.md の「共通のライブラリのバージョン」の表を読み, submodule の中の
-submodule と, 載せた各アプリが git の依存で直に持つライブラリの lock の
-バージョンが表と違えば, 場所を出して 1 で終わる. submodule を取ってから (git
-submodule update --init --recursive), Python 3.11 以上 (tomllib) で動かす
+submodule の中の submodule と, 載せた各アプリが git の依存で直に持つライブラリの
+lock から, ライブラリごとのバージョンを集める. 同じライブラリに違うバージョンが
+あれば, 場所とバージョンを出して 1 で終わる. 1 つの環境でどのバージョンが動いて
+いるかを分かるようにするため. submodule を取ってから (git submodule update
+--init --recursive), Python 3.11 以上 (tomllib) で動かす
 """
 import re
 import subprocess
@@ -14,15 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import tomllib
-
-# 表の見出しの名前と, 表の行 (| ライブラリ | `バージョン` | 使うアプリ |)
-TABLE_TITLE = "共通のライブラリのバージョン"
-TABLE_HEADING = f"### {TABLE_TITLE}"
-TABLE_ROW = re.compile(r"^\| (ML-[A-Za-z]+) \| `([0-9a-f]{7,40})` \|")
-
-# 表の見出しの行と区切りの行 (バージョンの行として読まない)
-TABLE_HEAD = re.compile(r"^\| ライブラリ \|")
-TABLE_RULE = re.compile(r"^\|[\s\-|:]+\|$")
 
 # git submodule status の行 (目印, コミット, パス, 名前の付いたバージョン).
 # 目印は空白 (記録と同じ), - (取っていない), + (記録と違う), U (衝突)
@@ -35,44 +27,6 @@ FLAG_ERRORS = {
     "--recursive)",
     "U": "衝突しています",
 }
-
-
-def decided_versions(design: Path) -> tuple[dict[str, str], list[str]]:
-    """
-    設計の文書の表から, ライブラリごとの決めたバージョンを読む関数
-
-    Parameters
-    ----------
-    design: Path
-        docs/DESIGN.md
-
-    Returns
-    ----------
-    versions: dict[str, str]
-        ライブラリの名前からバージョン (コミットの頭) への対応
-    errors: list[str]
-        読めない表の行の説明の並び (黙って確認から外さないため)
-    """
-    # 見出しの後から, 次の見出しまでの表の行
-    versions: dict[str, str] = {}
-    errors: list[str] = []
-    inside = False
-    lines = design.read_text(encoding="utf-8").splitlines()
-    for number, line in enumerate(lines, start=1):
-        if line.startswith("#"):
-            inside = line.strip() == TABLE_HEADING
-            continue
-        if not inside or not line.startswith("|"):
-            continue
-        if TABLE_HEAD.match(line) or TABLE_RULE.match(line):
-            continue
-        found = TABLE_ROW.match(line)
-        if found:
-            versions[found.group(1)] = found.group(2)
-        else:
-            errors.append(f"docs/DESIGN.md:{number}: 表の行を読めません")
-
-    return versions, errors
 
 
 def submodule_versions(root: Path) -> list[tuple[str, str, str]]:
@@ -256,7 +210,7 @@ def lock_versions(
 
 def version_errors(root: Path) -> list[str]:
     """
-    表のバージョンとずれた submodule と lock を探す関数
+    同じライブラリなのにバージョンが違う submodule と lock を探す関数
 
     Parameters
     ----------
@@ -268,31 +222,19 @@ def version_errors(root: Path) -> list[str]:
     errors: list[str]
         崩れの説明の並び
     """
-    # 表が読めないことも崩れ (確認が黙って何も見なくなるため).
-    # 名前は大文字小文字を除いて比べる (GitHub の URL は区別しないため)
-    versions, errors = decided_versions(root / "docs" / "DESIGN.md")
-    if not versions:
-        errors.append(f"docs/DESIGN.md: 「{TABLE_TITLE}」の表が読めません")
-        return errors
-    decided = {name.lower(): version for name, version in versions.items()}
-
-    # 全ての submodule の目印と, 段階のアプリの中のライブラリのバージョンの確認
-    # (ML-Studio の直下の段階のアプリのバージョンは ML-Studio が選ぶので, 表と
-    # 比べない)
-    seen: set[str] = set()
+    # 全ての submodule の目印と, 段階のアプリの中のライブラリのバージョン
+    # (ML-Studio の直下の段階のアプリのバージョンは ML-Studio が選ぶので比べ
+    # ない). 名前は大文字小文字を除いて比べる (GitHub の URL は区別しないため)
+    errors: list[str] = []
+    places: dict[str, list[tuple[str, str]]] = {}
     statuses = submodule_versions(root)
     for flag, path, commit in statuses:
         if flag in FLAG_ERRORS:
             errors.append(f"{path}: {FLAG_ERRORS[flag]}")
             continue
-        name = Path(path).name.lower()
-        if "/" not in path or name not in decided:
-            continue
-        seen.add(name)
-        if not commit.startswith(decided[name]):
-            errors.append(
-                f"{path}: {commit[:7]} (表のバージョンは {decided[name]})"
-            )
+        if "/" in path:
+            name = Path(path).name.lower()
+            places.setdefault(name, []).append((path, commit))
 
     # ML-Studio の直下の段階のアプリが git の依存で直に持つライブラリの lock の
     # バージョン
@@ -304,20 +246,19 @@ def version_errors(root: Path) -> list[str]:
         found, lock_errors = lock_versions(root / app, root)
         errors.extend(lock_errors)
         for library, commit in found:
-            name = library.lower()
-            if name not in decided:
-                continue
-            seen.add(name)
-            if not commit.startswith(decided[name]):
-                errors.append(
-                    f"{app}/backend/uv.lock: {library} {commit[:7]} "
-                    f"(表のバージョンは {decided[name]})"
-                )
+            place = f"{app}/backend/uv.lock の {library}"
+            places.setdefault(library.lower(), []).append((place, commit))
 
-    # 表に載せたのに木の中 (submodule と lock) に無いライブラリ
-    for name in sorted(versions):
-        if name.lower() not in seen:
-            errors.append(f"{name}: ML-Studio のリポジトリの中にありません")
+    # 同じライブラリに 2 つ以上のバージョンがあれば, 全ての場所を出す
+    for name in sorted(places):
+        commits = {commit for _, commit in places[name]}
+        if len(commits) < 2:
+            continue
+        for place, commit in places[name]:
+            errors.append(
+                f"{place}: {commit[:7]} (同じライブラリに {len(commits)} 通りの"
+                "バージョンがあります)"
+            )
 
     return errors
 

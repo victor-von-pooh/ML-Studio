@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-/** 動いている ML-Studio のバージョンのエンドポイント (docs/DESIGN.md 8 の節の「ML-Studio のバージョン」) */
+/** 動いている ML-Studio のバージョンのエンドポイント */
 const VERSION_URL = '/api/studio/version'
 
 /** バージョンを待つ時間の上限 (ミリ秒) */

@@ -1,6 +1,6 @@
 import { failureText } from './auth'
 
-// ホームから問題を消す (docs/DESIGN.md 12 の節の「問題を消す」) ときの値. 消す前に
+// ホームから問題を消すときの値. 消す前に
 // `GET /api/studio/problems/{識別子}/owned` で一緒に消える物を数え, `DELETE /api/studio/problems/{識別子}`
 // で消す
 

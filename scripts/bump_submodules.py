@@ -2,9 +2,8 @@
 取り込む側のリポジトリの submodule と git の依存を, 取り込まれる側の
 main の最新のコミットに更新し, 検査とテストが通れば PR を作るスクリプト
 
-docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準の Python
-3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で差し替え
-られる (テストのため)
+標準の Python 3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で
+差し替えられる (テストのため)
 """
 import argparse
 import os
@@ -59,10 +58,6 @@ PR_FOOTER = (
 # PR を作った直後に CI の結果がまだ無いときに試し直す回数と間隔 (秒)
 CHECKS_RETRIES = 6
 CHECKS_INTERVAL = 10.0
-
-# DESIGN.md の「共通のライブラリのバージョン」の表の行
-TABLE_HEADING = "### 共通のライブラリのバージョン"
-TABLE_ROW = re.compile(r"^(\| (ML-[A-Za-z]+) \| `)([0-9a-f]{7,40})(` \|.*)$")
 
 # e2e の画面の操作 (locator) の待ちの上限 (ミリ秒). 欄が見つからないときに 1 本ごとに
 # 長く待たないよう, スクリプトから渡す (CI と playwright.config の既定は変えない)
@@ -854,57 +849,6 @@ def pr_title(targets: list[Target]) -> str:
     return title
 
 
-def update_design_table(design: Path, versions: dict[str, set[str]]) -> bool:
-    """
-    DESIGN.md の「共通のライブラリのバージョン」の表を木の中のバージョンに書き換える関数
-
-    見出しが見つからないときは, 警告を標準エラー出力に出して何も書き換えない
-
-    Parameters
-    ----------
-    design: Path
-        docs/DESIGN.md
-    versions: dict[str, set[str]]
-        ライブラリの名前 (小文字) から, 木の中にあるバージョンの集まりへの対応
-
-    Returns
-    ----------
-    changed: bool
-        書き換えたか
-    """
-    # バージョンが 1 つに決まる行だけを書き換え, 残りは check_versions に任せる
-    lines = design.read_text(encoding="utf-8").splitlines(keepends=True)
-    inside = False
-    heading = False
-    changed = False
-    for index, line in enumerate(lines):
-        if line.startswith("#"):
-            inside = line.strip() == TABLE_HEADING
-            heading = heading or inside
-            continue
-        found = TABLE_ROW.match(line.rstrip("\n")) if inside else None
-        seen = versions.get(found.group(2).lower(), set()) if found else set()
-        if found is None or len(seen) != 1:
-            continue
-        new = next(iter(seen))[:7]
-        if found.group(3) != new:
-            lines[index] = (
-                f"{found.group(1)}{new}{found.group(4)}"
-                + ("\n" if line.endswith("\n") else "")
-            )
-            changed = True
-    if not heading:
-        print(
-            f"警告: {design} に見出し「{TABLE_HEADING.lstrip('# ')}」が"
-            "見つからないので, 表を更新しませんでした. 見出しを確かめてください",
-            file=sys.stderr,
-        )
-    if changed:
-        design.write_text("".join(lines), encoding="utf-8")
-
-    return changed
-
-
 def check_locked_versions(lock: Path, targets: list[Target]) -> None:
     """
     lock の依存のバージョンが更新先のバージョンになったかを確かめる関数
@@ -987,38 +931,6 @@ def update_pins(tree: Path, targets: list[Target]) -> Optional[str]:
         break
 
     return changed
-
-
-def tree_versions(tree: Path) -> dict[str, set[str]]:
-    """
-    ML-Studio の木の中のライブラリのバージョンを集める関数
-
-    Parameters
-    ----------
-    tree: Path
-        ML-Studio の作業ツリーのルート
-
-    Returns
-    ----------
-    versions: dict[str, set[str]]
-        ライブラリの名前 (小文字) からバージョンの集まりへの対応
-    """
-    # check_versions.py と同じ読み方 (入れ子の submodule と各アプリの lock)
-    sys.path.insert(0, str(tree / "scripts"))
-    import check_versions
-
-    versions: dict[str, set[str]] = {}
-    statuses = check_versions.submodule_versions(tree)
-    for _, path, commit in statuses:
-        if "/" in path:
-            versions.setdefault(Path(path).name.lower(), set()).add(commit)
-    for _, path, _ in statuses:
-        if "/" not in path:
-            found, _ = check_versions.lock_versions(tree / path, tree)
-            for library, commit in found:
-                versions.setdefault(library.lower(), set()).add(commit)
-
-    return versions
 
 
 def check_steps(tree: Path, e2e: bool) -> list[Step]:
@@ -1474,8 +1386,7 @@ def pr_url(output: str, branch: str) -> str:
 
 def pr_body(
     targets: list[Target], passed: list[str],
-    lock_changed: Optional[bool], table_changed: bool,
-    pinned: Optional[str] = None
+    lock_changed: Optional[bool], pinned: Optional[str] = None
 ) -> str:
     """
     PR の本文を作る関数
@@ -1488,8 +1399,6 @@ def pr_body(
         成功した検査の名前
     lock_changed: Optional[bool]
         uv.lock が変わったか (lock が無ければ None)
-    table_changed: bool
-        DESIGN.md のバージョンの表を書き換えたか
     pinned: Optional[str] = None
         依存の並びの固定を書き換えた pyproject.toml のパス (無ければ None)
 
@@ -1507,10 +1416,6 @@ def pr_body(
         files.append(
             "- uv.lock: 作り直した" if lock_changed
             else "- uv.lock: 変化なし"
-        )
-    if table_changed:
-        files.append(
-            "- docs/DESIGN.md: 「共通のライブラリのバージョン」の表を新しいバージョンにした"
         )
     if files:
         lines += ["", "## ファイル", ""] + files
@@ -1694,14 +1599,6 @@ def apply(
         if lock_changed:
             changed_paths.append(lock_file)
 
-    # ML-Studio のバージョンの表
-    table_changed = False
-    design = tree / "docs" / "DESIGN.md"
-    if (tree / "scripts" / "check_versions.py").is_file() and design.exists():
-        table_changed = update_design_table(design, tree_versions(tree))
-        if table_changed:
-            changed_paths.append("docs/DESIGN.md")
-
     # 変わるファイルが無ければ, 検査を流さずに終える
     if not changed_paths:
         print("変化なし: 作業ツリーで変わるファイルがありません")
@@ -1732,7 +1629,7 @@ def apply(
             body_file = logs / "pr-body.md"
             body_file.write_text(
                 pr_body(moving, [item.name for item in steps], lock_changed,
-                        table_changed, pinned), encoding="utf-8"
+                        pinned), encoding="utf-8"
             )
             for line in next_steps(
                 step, steps[index + 1:], changed_paths, title, branch,
@@ -1747,7 +1644,7 @@ def apply(
     must(shell, ["git", "commit", "-m", commit_message(title, co_author)],
          tree)
     must(shell, ["git", "push", "-u", "origin", branch], tree)
-    body = pr_body(moving, passed, lock_changed, table_changed, pinned)
+    body = pr_body(moving, passed, lock_changed, pinned)
     created = must(shell, ["gh", "pr", "create", "--base", BRANCH, "--head",
                            branch, "--title", title, "--body", body], tree)
     url = pr_url(created, branch)

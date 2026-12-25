@@ -13,8 +13,6 @@ ML-Studio を新しいバージョン (git のタグ) に更新するスクリ�
 5. タグのコミットに切り替え, submodule もそのコミットの記録に合わせる
 6. 切り替えた先の make setup で, 依存と足した extra を入れ直す
    (切り替えた先のバージョンの入れ方で入れるため)
-
-流れと決まりは docs/DESIGN.md の 8 の節の「更新」
 """
 import argparse
 import io

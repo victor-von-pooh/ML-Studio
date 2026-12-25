@@ -8,7 +8,7 @@ import type { ProjectChange } from './location'
 export interface ProjectItem {
   id: string
   name: string
-  /** 段に分けた問題の段の名前 (段が 1 つの問題では空. 9 の節の R25) */
+  /** 段に分けた問題の段の名前 (段が 1 つの問題では空) */
   parts: string[]
 }
 
