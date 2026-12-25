@@ -10,7 +10,7 @@ ML-Studio を起動した後に画面の外でやることをまとめる. 入�
 - 問題や学習の記録は ML-Studio のディレクトリの外 (下の「保存場所」) にあるので, 更新しても消えない
 - 動いている ML-Studio は, 更新の後に止めて `make serve` で起動し直す. 今のバージョンは, 起動したときの端末の `ML-Studio のバージョン: …` の行とホームの下に出る
 
-タグがまだ 1 つも無い間は, `make update` は「バージョンのタグ (v0.1.0 の形) がまだありません」と出して止まる. その間は次のように更新する. `make setup` は足した extra を外すので, extra を足していたら `EXTRAS` に書く.
+タグがまだ 1 つも無い間は, `make update` は「バージョンのタグ (v0.1.0 の形) がまだありません」と出して止まる. `make update` では更新できないので, 次のようにする. `make setup` は足した extra を外すので, extra を足していたら `EXTRAS` に書く.
 
 ```bash
 git pull
@@ -47,7 +47,7 @@ make serve
 
 ## 外部のライブラリの部品を足す
 
-ML-Studio に最初から入っている外部のライブラリは torchvision だけだ. ほかのライブラリ (huggingface, timm など) は, モデルの作成・選定の段階で, よく使う部品だけが薄く出て置けない. extra を足すと, そのライブラリの部品が全て出て置けるようになる. 足すときは ML-Studio を止めて次のどれかを実行し, 起動し直す.
+ML-Studio に最初から入っている外部のライブラリは torchvision だけだ. ほかのライブラリ (huggingface, timm など) は, モデルの作成・選定の段階で, よく使う部品だけが薄い色で出て, 置けない. extra を足すと, そのライブラリの部品が全て出て置けるようになる. 足すときは ML-Studio を止めて次のどれかを実行し, 起動し直す.
 
 ```bash
 make extras-list                  # 選べる名前を出す
@@ -56,12 +56,12 @@ make setup EXTRAS="timm einops"   # 書いた extra だけにし直す (EXTRAS �
 ```
 
 - `make extras` と `make setup` のどちらも, 入っている依存のバージョンは変えない
-- 薄く出た部品の理由に出る入れ方 (ML-CreateArchitecture を単独で起動したときの `make setup EXTRAS="project …"`) も, そのまま使える. `project` は ML-Studio に最初から入っているので, 書いても書かなくてもよい
+- 薄く出た部品に添えて出る入れ方 (ML-CreateArchitecture を単独で起動したときの `make setup EXTRAS="project …"`) も, そのまま使える. `project` は ML-Studio に最初から入っているので, 書いても書かなくてもよい
 - Linux では torchaudio の部品は足しても使えない
 
 ## 学習に使う Python
 
-学習は, 学習・評価の段階に登録したプロジェクトの仮想環境を使って, 別のプロセスで動く. プロジェクトか, それを含むリポジトリにある `.venv` か `venv` を使う. 登録するときに Python を選ぶこともできる. 選ばず, `.venv` も `venv` も無ければ, ML-Studio の Python で動く. 学習は ML-Studio とは別のプロセスなので, ML-Studio を止めても動き続ける. 学習を止めるときは学習・評価の画面で止める.
+学習は, 学習・評価の段階に登録したプロジェクトの仮想環境を使って, 別のプロセスで動く. プロジェクトか, それを含むリポジトリにある `.venv` か `venv` を使う. 登録するときに Python を選ぶこともできる. 選ばず, `.venv` も `venv` も無ければ, ML-Studio の Python で動く. そのため, ML-Studio を止めても学習は動き続ける. 学習を止めるときは学習・評価の画面で止める.
 
 ## 自作の部品と手順を読み込む
 
@@ -73,7 +73,7 @@ make setup EXTRAS="timm einops"   # 書いた extra だけにし直す (EXTRAS �
 | 推論 | `ML_PROVIDE_UNITS` | 部品 |
 | 推論 | `ML_PROVIDE_PROCEDURES` | 繰り返しの手順 |
 
-モジュールは, ML-Studio のバックエンドの Python から import できる場所に置く. 環境変数 `PYTHONPATH` に足すか, バックエンドの環境にパッケージとして入れる. `make serve` は `backend` のディレクトリで起動するので, `PYTHONPATH` は絶対パスで書く. モジュールを直したら起動し直す. 書いたモジュールは起動のときにそのまま動くので, 自分や仲間が書いた信頼できるコードだけを書く.
+モジュールを置いたディレクトリは, 環境変数 `PYTHONPATH` に足して, ML-Studio のバックエンドの Python から import できるようにする. `make serve` は `backend` のディレクトリで起動するので, `PYTHONPATH` は絶対パスで書く. バックエンドの環境にパッケージとして入れると, `make setup` と `make update` のたびに消える. モジュールを直したら起動し直す. 環境変数に書いたモジュールは, 読み込んだときに中のコードがそのまま動く. そのため, 自分や仲間が書いた信頼できるものだけを書く.
 
 登録した部品は 2 つの段階で共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, ML-Studio は `起動できません: …` と理由を出して止まる. 部品の書き方は [ML-ModelControl の README](https://github.com/victor-von-pooh/ML-ModelControl#readme) にある. 手順は ML-Inference の `register_procedure` で登録する.
 
@@ -103,7 +103,6 @@ Android のアプリ ML-Mobile から, Mac で動いている ML-Studio の問�
 
 | 症状 | 対処 |
 | --- | --- |
-| 起動すると `起動できません: …` と出て止まる | 出た文のとおりに直す. 自作の部品と手順の環境変数に読めないモジュールがあるときもこう出る (「自作の部品と手順を読み込む」を見る) |
 | ML-Mobile に「ML-Studio に接続できません。」と出る | Mac と Pixel の Tailscale が両方つながっていて, 同じアカウントでログインしているかを確かめる. MagicDNS がオンか, `--mobile-host` の名前がメニューバーで見た名前と同じかも確かめる |
 | 上のバーにスマホの絵のボタンが出ない | `--mobile` を付けて起動したかを確かめる |
-| 大きなモデルの推論でメモリが足りない | 推論の段階は組み立てたモデルを 4 つまでメモリに残して使い回すので, 環境変数 `ML_PROVIDE_MODEL_CACHE=1` を付けて起動し, 1 つにする |
+| 大きなモデルの推論でメモリが足りない | 推論の段階は推論パッケージ 4 つ分のモデルをメモリに残して使い回すので, 環境変数 `ML_PROVIDE_MODEL_CACHE=1` を付けて起動し, 1 つにする |
