@@ -6,7 +6,7 @@ import type { GuideStep } from './script'
 import { Spotlight } from './Spotlight'
 import { GUIDE_ATTRIBUTE, GUIDE_TIMING, useGuide, type Guide } from './useGuide'
 
-// 画面の案内の吹き出し (docs/DESIGN.md 12 の節の「画面の案内」) のボタンと, 描く先の入れ物を確かめる
+// 画面の案内の吹き出しのボタンと, 描く先の入れ物を確かめる
 
 /** テスト用の手順 */
 const step = (handOff: boolean): GuideStep => ({

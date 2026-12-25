@@ -508,7 +508,7 @@ function Notice({ children }: { children: ReactNode }) {
 }
 
 /**
- * ホーム (docs/DESIGN.md 12 の節). 問題の一覧と, それぞれの次にすることを出す. 問題が無いときは
+ * ホーム. 問題の一覧と, それぞれの次にすることを出す. 問題が無いときは
  * 初めての人への入口を出す. 開くたびに一覧を読み直す. `tutorialOpen` はチュートリアルの欄が見えているか
  */
 export function HomePage({

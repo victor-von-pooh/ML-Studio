@@ -3,7 +3,7 @@
 
 各アプリの API を中から読んでまとめる. 進捗と推論の結果のまとめ方は
 スマホ用の API と同じ関数 (ml_studio.stages) を使い, 実験のまとめ方は
-ここで作る (docs/DESIGN.md の 12 の節の「使うエンドポイント」)
+ここで作る
 """
 
 import asyncio
@@ -51,7 +51,7 @@ MAX_OVERVIEW_RESULTS = 5
 # 実験の名前の字数の上限 (問題のページの 1 行に出すため)
 MAX_RUN_NAME_CHARS = 100
 
-# 実験の判定 (R22) を読むジョブの状態 (判定は完了した実験にだけ付くため)
+# 実験の判定を読むジョブの状態 (判定は完了した実験にだけ付くため)
 JUDGED_STATES = frozenset({"completed"})
 
 # 1 つの要求の全体で段階の API を呼んでよい秒数. 超えた後の呼び出しは
@@ -414,9 +414,8 @@ def create_studio_api(
         """
         画面が出す名前の表を返す関数
 
-        画面は判定のバッジなどの名前を自分で持たず, ここから受け取る
-        (DESIGN の 5 の節の「名前の置き場所」). スマホ用の API の GET /names
-        と同じ表
+        画面は判定のバッジなどの名前を自分で持たず, ここから受け取る.
+        スマホ用の API の GET /names と同じ表
 
         Parameters
         ----------
@@ -437,7 +436,6 @@ def create_studio_api(
         動いている ML-Studio のバージョンを返す関数
 
         画面は文を自分で組み立てず, 端末と同じ label をそのまま出す
-        (docs/DESIGN.md の 8 の節の「ML-Studio のバージョン」)
 
         Parameters
         ----------

@@ -68,7 +68,7 @@ async function goStage(page: Page, name: string, path: RegExp) {
 }
 
 /**
- * ML-Studio で選んだ問題を替えて URL を直に開く (R18). 一覧の応答 (5xx は各アプリが 1 回だけ再試行するので,
+ * ML-Studio で選んだ問題を替えて URL を直に開く. 一覧の応答 (5xx は各アプリが 1 回だけ再試行するので,
  * 成功した応答) を待ち, ML-Studio の欄が替えた問題になるまで待つ. 描画の完了は呼び出し側が, 応答から
  * 描かれる要素で確かめる
  */
@@ -97,7 +97,7 @@ async function openWith(page: Page, url: string, project: string, listed: RegExp
   await expect(page.getByRole('combobox', { name: '問題', exact: true })).toHaveValue(project)
 }
 
-/** 食い違いの文と一覧へのボタンの確認で使う段階ごとの値 (R18) */
+/** 食い違いの文と一覧へのボタンの確認で使う段階ごとの値 */
 interface MismatchStage {
   /** 物の画面の URL */
   url: string
@@ -116,7 +116,7 @@ interface MismatchStage {
 }
 
 /**
- * 開いた物が選んだ問題の物でないときの食い違いの文 (R18) を確かめる. 食い違う問題を選んだまま
+ * 開いた物が選んだ問題の物でないときの食い違いの文を確かめる. 食い違う問題を選んだまま
  * 直に開くと文が出て, ボタンで一覧へ移り (ML-Studio の選びは替わらない), 物の問題の一覧から物へ移ると
  * 文が出ない (一覧の要素が描かれた後に移るので, 応答の反映の前に「出ない」で通ることは無い)
  */
@@ -186,7 +186,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   // 開いた問題の名前 (やり直しや先に流れたテストが同じ問題を作っていると「 (2)」などが付く)
   const name = await problemName(page, opened)
   expect(name).toMatch(/^解約の引き止め( \(\d+\))?$/)
-  // 段階の並びの目印 (R13): 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
+  // 段階の並びの目印: 開いたばかりの問題は, 問題の設定の段階が次にする段階で, 後ろの段階は
   // 前の段階が済んでいないので「前提が不足」でなく「未着手」と薄く出る (理由の文を出さない)
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
   // ② 調整する欄と ③ 詳しく見る欄の中の文も見るので, 2 つを開いてから確かめる
@@ -231,9 +231,9 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   ).toBeVisible()
   await expect(positive).toHaveValue('yes')
   // 小さな表なので「見直す」の確認は出るが, 直すところは無い. 主なボタン「書き出して次の段階へ」の
-  // 1 回で既定の場所に書き出し, 次にする段階 (R14) へ選んだ問題のまま移る
+  // 1 回で既定の場所に書き出し, 次にする段階へ選んだ問題のまま移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
-  // 書き出すと目印が進む (R13)
+  // 書き出すと目印が進む
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')
 
   // 2. データの分析: ML-Studio で選んだ問題のデータがまだ無いので, 段階を開くと押さずに問題から始まり,
@@ -270,7 +270,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(encodeHint).toHaveCount(0)
   await checkScreen(page, words, '表の通し: データの分析のデータの画面', [name, sourceName])
 
-  // 前提が不足段階 (R16): データセットを書き出す前にモデルの作成・選定の段階を開くと,
+  // 前提が不足段階: データセットを書き出す前にモデルの作成・選定の段階を開くと,
   // データの分析の段階へ戻る文とボタンが出て, 押すとデータの分析の段階が選んだ問題のまま開く.
   // 問題のデータは既にあるので, 戻っても自動では始め直さず, 一覧に始めたデータが出る
   await goStage(page, 'モデルの作成・選定', /\/model(\?.*)?$/)
@@ -283,7 +283,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     page.getByRole('region', { name: '選んだ問題', exact: true }).getByText(name, { exact: true }),
   ).toBeVisible(STAGE_SHOWN)
   await expect(page.getByRole('link', { name: sourceName, exact: true })).toBeVisible(STAGE_SHOWN)
-  // ML-Studio のバーの次にすること (R13) は, このデータの書き出しを指す. ボタンを押すと,
+  // ML-Studio のバーの次にすることは, このデータの書き出しを指す. ボタンを押すと,
   // このデータの画面が「調整する」の欄を開いて出る
   await page
     .getByRole('region', { name: '次にすること', exact: true })
@@ -304,7 +304,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   )
 
   await expectMarks(page, ['done', 'done', 'none', 'waiting', 'waiting'], 'モデルの作成・選定')
-  // データの分析の段階にいる間の次にすることは, 次の段階の操作なので段階の名前を前に出す (R13)
+  // データの分析の段階にいる間の次にすることは, 次の段階の操作なので段階の名前を前に出す
   await expect(page.getByTestId('next-step-title')).toHaveText(
     'モデルの作成・選定の段階で、入力と出力を作る',
   )
@@ -383,7 +383,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await checkScreen(page, words, '表の通し: 学習・評価の学習を起動する画面', [name, trainName])
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  // 学習の間は学習・評価の段階が「実行中」と出る (R13)
+  // 学習の間は学習・評価の段階が「実行中」と出る
   await expect(
     page
       .getByRole('navigation', { name: '段階' })
@@ -404,7 +404,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await checkScreen(page, words, '表の通し: 学習・評価のジョブの画面', [name, trainName])
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
-  // 完了した実験の画面に判定のカードが出る (R22). 色は小さなデータで変わるので見出しが 4 つの
+  // 完了した実験の画面に判定のカードが出る. 色は小さなデータで変わるので見出しが 4 つの
   // どれかであることだけを確かめ, 書き出した骨組みは判定に使う数を書くので灰でないことを確かめる
   const verdict = verdictCard(page)
   await expect(verdict).toBeVisible(STAGE_SHOWN)
@@ -504,7 +504,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(acted).toBe(chosen)
   await checkScreen(page, words, '表の通し: 推論の結果の画面の詳しく', [name, bundleName])
 
-  // 結論の画面 (R26): 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで人数の上限を 0 に
+  // 結論の画面: 一文の結論と根拠のカードが出る. 「前提を変えて試す」のスライダーで人数の上限を 0 に
   // すると結論の文が替わり (選ぶ件数が 0 でなければ), 問題はまだ変わらない. 「この値を問題に反映する」で
   // 問題の設定の値が変わる. 「1 枚に書き出す」で開いたタブに根拠と前提が入る (結果が当てにならないときは, 結論の文は無い)
   const conclusionCard = page.getByRole('region', { name: '結論', exact: true })
@@ -634,12 +634,13 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(other).not.toBe(opened)
   await expect(select).toHaveValue(other)
   await goStage(page, '推論', /\/infer(\?.*)?$/)
+  // 1 回目に開いたときと同じく, 一覧の読み込みに数秒かかるので待つ
   await expect(
     page.getByRole('checkbox', {
       name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${otherName}」の推論パッケージだけ)`,
       exact: true,
     }),
-  ).not.toBeChecked()
+  ).not.toBeChecked(STAGE_SHOWN)
   await expect(
     page.getByText(
       /^選んだ問題の推論パッケージはまだ無い。\s*ほかの問題の分は「全ての推論パッケージを出す」で出る。$/,
@@ -648,7 +649,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await expect(bundles).toHaveCount(0)
   await expect(bundleLink).toHaveCount(0)
 
-  // 開いている物と選んだ問題の食い違い (R18): 元の問題で作ったデータ, 学習のプロジェクト, 推論パッケージの
+  // 開いている物と選んだ問題の食い違い: 元の問題で作ったデータ, 学習のプロジェクト, 推論パッケージの
   // URL を, ML-Studio で 2 つ目の問題を選んだまま直に開くと, 各段階が食い違いの文と一覧へのボタンを出す
   await expectMismatch(
     page,
@@ -704,7 +705,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
 
-  // 前提が不足段階 (R16): 仕上がっていないこの問題では, 後ろの段階は段階の並びで未着手と出るが,
+  // 前提が不足段階: 仕上がっていないこの問題では, 後ろの段階は段階の並びで未着手と出るが,
   // 段階を開くと前提が不足と出て, データの分析の段階のボタンが問題の設定の段階へ選んだ問題のまま戻る
   await expectMarks(page, ['none', 'waiting', 'waiting', 'waiting', 'waiting'], '問題の設定')
   await goStage(page, 'データの分析', /\/data(\?.*)?$/)
@@ -799,7 +800,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await saveModel(false)
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
-  // 前の段階を直すと, 結果が変わる段階だけが古いと出る (R13 の 2 つ目の決まりと R15). 問題の設定の段階で
+  // 前の段階を直すと, 結果が変わる段階だけが古いと出る. 問題の設定の段階で
   // 答え (何に困っていますか) を直すと, 全ての答えを比べる問題の設定の段階だけが古いと出る. この答えは
   // データセットに効かないので, データの分析の段階と, 比べる物 (データセット, モデルの定義) が変わらない
   // 後ろの段階はそのまま
@@ -832,10 +833,10 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   await overwriteDataset()
   await expectMarks(page, ['stale', 'done', 'done', 'done', 'done'], '問題の設定')
 
-  // 中身が変わるデータセットを書き出し直すと, それで学習した実験が古いと出る (R15). 前処理の手順から
+  // 中身が変わるデータセットを書き出し直すと, それで学習した実験が古いと出る. 前処理の手順から
   // 標準化を外す. 手順を保存すると, 書き出したデータセットが今の手順と合わないので, データの分析の段階が
   // 古いと出る. 書き出すとデータの分析の段階は「済み」に戻り, 学習・評価の段階が古いと出る. 学習に使う列の
-  // 数は 6 のままで入力と出力に関わる値が変わらないので, モデルの作成・選定の段階は「済み」のまま (R13).
+  // 数は 6 のままで入力と出力に関わる値が変わらないので, モデルの作成・選定の段階は「済み」のまま.
   // 開き直した画面では「詳しく見る」の欄がたたまれているので, レシピの手順の一覧を見るために開く
   await openFold(page, /^詳しく見る/)
   const steps = page.getByRole('list', { name: 'レシピの手順' })
@@ -853,7 +854,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(confirmed).toHaveLength(0)
   await expectMarks(page, ['stale', 'done', 'done', 'stale', 'done'], '問題の設定')
 
-  // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る (R15). 推論の段階は
+  // 推論パッケージを作った後に問題の設定を替えてパッケージとずれると, 推論の段階が古いと出る. 推論の段階は
   // 問題につないだパッケージだけを今の問題と比べる (登録のときにつないである. つないだだけでは
   // ずれず, 推論の段階は「済み」のまま). ずれは目的の列を替えて作る. 問題の設定の確認が
   // エラーにして「前提が不足」にならないよう, 先に意思決定を「しない」にし (対象を選ぶ意思決定は

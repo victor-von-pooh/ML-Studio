@@ -1,5 +1,5 @@
 /**
- * 共通の部品の正の画面のテスト (ML-Studio の docs/DESIGN.md の R12). scripts/lint_parts.sh が
+ * 共通の部品の正の画面のテスト. scripts/lint_parts.sh が
  * 正と一緒にアプリの src の下へ写して, そのアプリの vitest で動かす. 各アプリには写さない
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'

@@ -148,7 +148,7 @@ const FILL =
 const NEXT_FILLED = `inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-sm ${FILL} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`
 
 /**
- * チュートリアルの欄 (docs/DESIGN.md の 12 の節). 章の題, 今の位置, 手順の見出しと, 前の章, 次の章, 閉じるのボタンを
+ * チュートリアルの欄. 章の題, 今の位置, 手順の見出しと, 前の章, 次の章, 閉じるのボタンを
  * 出す. この章で決めること, 画面の案内の注意, 止まったときの戻り方, 手順の全文, 自分の課題なら, 傘の課題での答えは,
  * 「この章の説明を読む」で開いたときだけ出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
  */
@@ -184,7 +184,7 @@ export function TutorialPanel({
   onOpenPlace: () => void
   headingRef: RefObject<HTMLHeadingElement | null>
   /**
-   * 画面の案内 (docs/DESIGN.md の 12 の節の「画面の案内」). available はこの章に台本があるか, active は案内を
+   * 画面の案内. available はこの章に台本があるか, active は案内を
    * 出しているか, panelStep は案内が今している手順の行の位置 (0 から. 案内していなければ null), reading は
    * 画面に値を入れない読むだけの章の台本か (0 章, 1 章, 2 章, 7 章, 付録). reached は, 案内が今までに指した行の
    * うち一番後ろの行の位置 (それより前の行と, その行を済みとして見せる. 案内していなければ null). outline は,
