@@ -36,9 +36,10 @@ uv run python tests/sample_seq2seq_models.py "$HF_HOME/hub"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う
-# (替えたホームの下で取得し直さないように). 設定 (uv の uv.toml など) も元のホームの物を読む
-UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
-UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
+# (替えたホームの下で取得し直さないように). 設定 (uv の uv.toml など) も元のホームの物を読む.
+# Playwright は FORCE_COLOR を渡すので, パスに色の制御文字が混ざらないように色を付けずに出す
+UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir --color never)}"
+UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir --color never)}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR XDG_CONFIG_HOME
 
