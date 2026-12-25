@@ -490,6 +490,49 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('機械学習を使うと答える手順は, 既に答えてあれば「はい」を選ぶ文を出さずに最後の文へ飛ぶ', async () => {
+    const useStep = CHAPTER3_PARTS.flat().find((step) =>
+      step.lines.includes('「はい」を選びます。'),
+    )!
+    const record = (pressed: string[]) => {
+      const ctx = fakeContext(pressed)
+      ctx.memo.problem = 'p1'
+      const said: number[] = []
+      const cued: number[] = []
+      const jumped: number[] = []
+      ctx.say = async (line) => void said.push(line)
+      ctx.cue = (line) => void cued.push(line)
+      ctx.jump = (line) => void jumped.push(line)
+      return { ctx, said, cued, jumped }
+    }
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    // 答えてあれば, 次に答える問いは 1 段目の役割
+    document.body.innerHTML = `<h2>5. 機械学習の役割</h2>
+      <div><p id="n-ml.parts.0.role">次に答える問い</p></div>`
+    const answered = record([])
+    await useStep.run(answered.ctx)
+    expect(answered.said).toEqual([])
+    expect(answered.cued).toEqual([])
+    expect(answered.jumped).toEqual([useStep.lines.length - 1])
+    // 答えていなければ, 答える文を出してから「はい」を選ぶ
+    document.body.innerHTML = `<h2>5. 機械学習の役割</h2>
+      <div><p id="n-ml.use">次に答える問い</p><div role="radiogroup">
+        <input type="radio" id="q-ml.use" name="ml.use" value="true" />
+        <input type="radio" name="ml.use" value="false" />
+      </div></div>`
+    document.querySelector('input[value="true"]')!.addEventListener('click', () => {
+      document.querySelector('p[id^="n-"]')!.id = 'n-ml.parts.0.role'
+    })
+    const pressed: string[] = []
+    const fresh = record(pressed)
+    await useStep.run(fresh.ctx)
+    expect(fresh.said).toEqual([1])
+    expect(fresh.cued).toEqual([2])
+    expect(fresh.jumped).toEqual([])
+    expect(pressed).toEqual(['true'])
+    window.history.replaceState(null, '', '/')
+  })
+
   it('列を選ぶ問いは列ごとにチェックを入れてから「選び終えた」を押す', async () => {
     document.body.innerHTML = `
       <div>
