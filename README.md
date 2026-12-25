@@ -26,7 +26,7 @@
   </tr>
   <tr>
     <td><b>モデルの作成・選定</b>. データセットに合う入力と出力を作ってモデルを組み, 学習のプロジェクトに保存する</td>
-    <td><b>学習・評価</b>. 記録した学習のプロジェクトを登録し, 画面から学習を起動して進捗を見る. 終えた実験には, 結果の良し悪しの判定 (赤・黄・緑・灰) が出る. 判定は単純な答えとの比較で決まる</td>
+    <td><b>学習・評価</b>. 記録した学習のプロジェクトを登録し, 画面から学習を起動して進捗を見る. 学習する場所は, この PC と Google Colab の GPU から選べる. 終えた実験には, 結果の良し悪しの判定 (赤・黄・緑・灰) が出る. 判定は単純な答えとの比較で決まる</td>
   </tr>
   <tr>
     <td><img src="docs/images/infer.png" alt="推論: 2 つの段をつないで推論した結果. 最終の答え (2016-07-22 は傘を持っていく) と決め方, 答え合わせの日数が出る"></td>
@@ -61,6 +61,7 @@
 - [uv](https://docs.astral.sh/uv/) 0.13.10 以上 (Python 3.11 以上が必要. uv が用意する)
 - Node.js 24 以上と [pnpm](https://pnpm.io/) 11 系 (バージョンは `frontend/package.json` の `packageManager` にある). pnpm は `corepack enable` で入る. corepack が使えない環境 (corepack が付かないバージョンの Node.js や, 別の方法で入れた Node.js) では, `npm install -g pnpm@11` などで入れる
 - git (submodule の取得に使う)
+- Google アカウント (Google Colab の GPU で学習するときだけ使う)
 - python3 (`make doctor` と, `make serve` の前の確認に使う. macOS と多くの Linux には最初から入っている)
 
 macOS では [Homebrew](https://brew.sh/) で入れる.
