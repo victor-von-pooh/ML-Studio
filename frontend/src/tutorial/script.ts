@@ -1225,8 +1225,12 @@ const USE_ML: readonly GuidePart[] = [
     target: (doc) => findByRole(doc, 'button', '先へ進む'),
     run: onlyOwnProblem(async (ctx) => {
       await openSection(ctx, 5)
-      await ctx.say(1, questionField('ml.use', ctx.doc))
-      ctx.cue(2)
+      // 「機械学習を使いますか」が次に答える問いのときだけ, 答える文を出す. 答えてあれば最後の文へ飛ぶ
+      // (起きていない操作を語らないため)
+      if (nextQuestionId(ctx.doc) === 'ml.use') {
+        await ctx.say(1, questionField('ml.use', ctx.doc))
+        ctx.cue(2)
+      } else ctx.jump(3)
       await answerSection(ctx, 5, 'ml.parts.0.role')
     }),
   },
