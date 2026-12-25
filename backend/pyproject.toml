@@ -57,7 +57,7 @@ dev = [
 # ML-Inference は ML-Provide の submodule と ML-Dashboard の git の依存の
 # 2 か所から来て URL がぶつかるので, 上書きして ML-Provide の submodule を指す
 # 外部のライブラリの部品の extra (ML-ModelControl の timm など) はここと
-# lock に書かず, 利用者が make extras で足す (docs/DESIGN.md の 8 の節)
+# lock に書かず, 利用者が make extras で足す (docs/DESIGN.md の「起動と取り込み」)
 [tool.uv]
 override-dependencies = [
     "ml-eda[parquet,excel,image,text,audio]",

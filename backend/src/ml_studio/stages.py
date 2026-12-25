@@ -3,7 +3,7 @@
 
 スマホ用の API (/api/mobile/v1) と, ホームと問題のページの API
 (/api/studio) が同じ関数を使う (スマホと Mac の画面で, 同じ問題の状態が
-食い違わないようにするため. docs/DESIGN.md の 11 と 12 の節)
+食い違わないようにするため. docs/DESIGN.md の「画面」と「スマホ用の API」)
 """
 
 import asyncio
@@ -42,11 +42,11 @@ RUN_NAME_PIECE = (
 )
 
 # 結果の job の形. 学習・評価の段階がジョブに付ける識別子と同じ 12 桁の
-# 16 進数 (9 の節の R24)
+# 16 進数
 RESULT_JOB = re.compile(r"[0-9a-f]{12}")
 
 # 段階の鍵ごとの名前 (502 の文に使う). 正は parts/stage-names.json で,
-# パッケージの中のコピーから読む (DESIGN の 5 の節の「名前の置き場所」)
+# パッケージの中のコピーから読む (docs/DESIGN.md の「名前と言葉」)
 STAGE_NAMES: dict[str, str] = STAGE_WORDS["stages"]
 
 # 段階の API の 1 回の呼び出しに許す秒数
@@ -96,8 +96,8 @@ ALLOWED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 ]
 
 # 問題を消すときだけ呼んでよい段階の API のパス (形は ALLOWED_CALLS と同じ).
-# 問題と一緒に消える物を数える API と, 消す API (docs/DESIGN.md の 12 の節の
-# 「問題を消す」). ホームの消す操作の StageClient だけが使い, スマホ用の
+# 問題と一緒に消える物を数える API と, 消す API (docs/DESIGN.md の
+# 「API」). ホームの消す操作の StageClient だけが使い, スマホ用の
 # API と問題のページの読み出しからは呼べないように表を分ける
 OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}/owned")),
@@ -615,7 +615,7 @@ def overall_progress(
 
     段の順で最初に済んでいない段 (done でも skip でもない段) の進みにし,
     全ての段が済んでいれば最後の段の進みにする. summary の頭に段の名前を
-    付ける (11 の節の「段に分けた問題」)
+    付ける
 
     Parameters
     ----------
@@ -893,7 +893,7 @@ def pick_result_job(job: Any) -> Optional[str]:
 
 def belongs_to(bundle: dict[str, Any], problem: str) -> bool:
     """
-    推論パッケージが問題のものかを調べる関数 (11 の節の「問題の推論パッケージ」)
+    推論パッケージが問題のものかを調べる関数
 
     Parameters
     ----------
@@ -984,7 +984,7 @@ def progress_calls(problem: dict[str, Any]) -> list[tuple[str, Optional[str]]]:
 
     段が 1 つの問題は 5 つの段階を段を渡さずに読む. 段に分けた問題は,
     問題の設定と推論を段を渡さずに読み, 問題の設定, データの分析,
-    モデルの作成・選定, 学習・評価を段ごとに読む (11 の節の「段に分けた問題」)
+    モデルの作成・選定, 学習・評価を段ごとに読む
 
     Parameters
     ----------

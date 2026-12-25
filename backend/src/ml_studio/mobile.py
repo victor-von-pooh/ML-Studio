@@ -1007,7 +1007,6 @@ def remaining_after(value: Any) -> Optional[str]:
 def pick_early_stop(run: Any) -> Optional[dict[str, Any]]:
     """
     実験が早期終了で止まっていれば, 止めたエポックと見ていた指標を返す関数
-    (11 の節の「学習の早期終了」)
 
     Parameters
     ----------
@@ -1922,8 +1921,8 @@ def create_mobile_api(
         """
         スマホのアプリが画面に出す名前の表を返す関数
 
-        スマホのアプリは名前を自分で持たず, ここから受け取る (DESIGN の
-        5 の節の「名前の置き場所」)
+        スマホのアプリは名前を自分で持たず, ここから受け取る (docs/DESIGN.md の
+        「名前と言葉」)
 
         Parameters
         ----------
@@ -1944,7 +1943,7 @@ def create_mobile_api(
         問題ごとの識別子と名前と段階ごとの進みを返す関数
 
         段に分けた問題では, 段ごとの進みと, それから決めた段を選ばない進みを
-        返す (11 の節の「段に分けた問題」)
+        返す
 
         Parameters
         ----------
@@ -2511,7 +2510,7 @@ def create_mobile_api(
     @api.get("/problems/{problem}/results/{result}")
     async def get_result(problem: str, result: str) -> dict[str, Any]:
         """
-        問題の推論の結果 1 件の詳細を返す関数 (11 の節の「結果の詳細」)
+        問題の推論の結果 1 件の詳細を返す関数
 
         Parameters
         ----------
@@ -2568,7 +2567,7 @@ def create_mobile_api(
         limit: str = str(CHOSEN_PAGE),
     ) -> dict[str, Any]:
         """
-        結論が選んだ行の一覧を返す関数 (11 の節の「選ばれた行の一覧」)
+        結論が選んだ行の一覧を返す関数
 
         Parameters
         ----------

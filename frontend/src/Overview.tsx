@@ -930,7 +930,7 @@ function ProblemLink({
   )
 }
 
-/** 読めないときの案内 (`emil` なら, 文の左に首をかしげるエミルを置く. docs/DESIGN.md 14 の節) */
+/** 読めないときの案内 (`emil` なら, 文の左に首をかしげるエミルを置く. docs/DESIGN.md の「画面」) */
 function Notice({ emil = false, children }: { emil?: boolean; children: ReactNode }) {
   return (
     <div
@@ -944,7 +944,7 @@ function Notice({ emil = false, children }: { emil?: boolean; children: ReactNod
 }
 
 /**
- * 問題のページ (docs/DESIGN.md 12 の節). 上から, 問題の名前と問題の設定の段階を開くリンク,
+ * 問題のページ (docs/DESIGN.md の「画面」). 上から, 問題の名前と問題の設定の段階を開くリンク,
  * 次にすること, 段ごとの進み具合, 実験と推論の結果を並べる. 開くたびに値を読み直す
  *
  * @param project - 問題の識別子

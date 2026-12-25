@@ -5,7 +5,7 @@ import { registrationsOf, totalOf, toProblemOwned } from './lib/deleteProblems'
 import { PROJECT_KEY } from './lib/storage'
 import { resetStudioVersion } from './lib/version'
 
-// ホームから問題を消す (docs/DESIGN.md 12 の節の「問題を消す」) 操作を確かめる
+// ホームから問題を消す (docs/DESIGN.md の「API」) 操作を確かめる
 
 /** 一覧の API の応答の 1 件 */
 const item = (id: string, name: string) => ({

@@ -38,7 +38,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 | docs/GUIDE.md | 画面の順の操作ガイド. 目次, 準備 (番号なし), 1. 起動する, その後に番号付きの章, 最後に困ったとき |
 | docs/TUTORIAL.md | 自分の課題を結論まで持っていくチュートリアル. 0 章のはじめにから 7 章と付録. 各章は, この章で決めること, 自分の課題なら, 傘の課題での答え (例) の順. 付録は傘の課題の問題の設定の答えの一覧 |
 | docs/REPOSITORY.md | 使う人のリポジトリの `ml-studio/` に置く問題のファイルの書き方. 最後のキー, 問い, 選べる値の表は `scripts/check_repository_table.py` が ML-Quest の問いの表から書き, 手で直さない |
-| docs/DESIGN.md | 今の設計と決まり. 1. 役割と位置づけ, 2. 使うアプリと約束, 3. 画面, 4. API, 5. 用語, 6. 保存場所, 7. 安全, その後にこのリポジトリに固有の節 |
+| docs/DESIGN.md | 全体の形と段階をまたぐ決まり (1. 役割と位置づけ, 2. 全体の形, 3. 段階をまたぐ決まり) と, ML-Studio の決まり (4. 画面, 5. API, 6. 保存場所, 7. 安全, 8. 起動と取り込み, 9. スマホ用の API) |
 | TODO.md | まだやっていないこと (優先度の順. 形はファイルの先頭に書いてある) |
 | docs/THINKING.md | 課題の整理と TODO の決め方 (12 のリポジトリで共通). 課題の木, 事実と所感と打ち手, 打ち手を疑い直す仕組み |
 | docs/ISSUE_TREE.md | 課題の木. 根の目的を妨げている今の事実を, THINKING.md の 3 つの段で分けた葉に並べる |
@@ -52,15 +52,17 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - コードと一致していなければならない表 (版の一覧, 名前の表など) は, スクリプトで突き合わせる
 - DESIGN.md は, このリポジトリを直す人が読み切れる大きさに保つ. 直すときは, 書き足す前に, 今ある文を書き換えるか消せないかを見る
 - docs/DESIGN.md は, 5 つの段階の全体の形と段階の間の約束を持つ唯一の文書なので, 全体を決める人が 1 回で通して読める大きさにする
+- DESIGN.md の字数と 1 行の長さの上限, 書かない語は `scripts/check_design.py` が CI で確かめる. 上限を上げるときは, 先にユーザーの了承を取る
 
 ## 進める流れ
 
-1. 方針を変える場合や新しい機能を加える場合は, 先に docs/DESIGN.md を直す
+1. 段階の間の約束や決まりを変える場合だけ, 先に docs/DESIGN.md を直す. 今の約束の中で機能を足す場合と不具合を直す場合は, DESIGN.md を触らない
 2. 次の確認, 検査, テストを通し, 実際に起動して画面を確かめる
+    - DESIGN.md の大きさと書かない語の確認 (`python scripts/check_design.py`)
     - 文書とファイルの決まりの確認 (`python scripts/check_docs.py`). 見るのは, 触れてよいリポジトリの一覧に無い名前と手元のパス
     - 共通のライブラリのバージョンの確認 (`python scripts/check_versions.py`)
     - 共通の部品のコピーと正の差の確認 (`python scripts/check_parts.py`) と, 正の検査 (`scripts/lint_parts.sh`. ML-Studio の frontend で pnpm install をした後に実行する)
-    - 画面に出す名前の写しの確認 (`cd backend && uv run python ../scripts/check_names.py`). 見るのは, 持ち主の表と同じ名前を別のリポジトリが手で書いた所 (docs/DESIGN.md の 5 の節の「名前の置き場所」)
+    - 画面に出す名前の写しの確認 (`cd backend && uv run python ../scripts/check_names.py`). 見るのは, 持ち主の表と同じ名前を別のリポジトリが手で書いた所 (docs/DESIGN.md の「名前と言葉」)
     - 手引きの表と ML-Quest の問いの表の差の確認 (`cd backend && uv run python ../scripts/check_repository_table.py`)
     - 検査とテスト (`make check`)
 3. **セルフレビュー**: 複数のエージェントを並行して動かし, 少なくとも次の観点で確認する
@@ -75,4 +77,4 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - CI が通ったことを確かめてからマージする. 自分の PR は GitHub の仕様で Approve できないので, 確かめた内容をレビューのコメントに残してからマージする
 - コミット, プッシュ, PR のマージは Claude が自分の判断で行ってよい. ただし次の 4 つを全て満たす. 1. 全ての変更をブランチと PR を通す 2. PR を, 書いたエージェントとは別のエージェントがレビューする 3. PR の最後のコミットで CI が通っている 4. 確かめた内容をレビューのコメントに残す. `main` に直接プッシュしない
 - コミットメッセージと PR のタイトルは日本語の 1 行
-- 取り込み (submodule と git の依存のバージョンを, 取り込まれる側の `main` の最新のコミットに更新する) は `scripts/bump_submodules.py` で行う. 例: `python scripts/bump_submodules.py ML-Pathfinder ML-Quest` (取り込む側と更新するものの名前), `python scripts/bump_submodules.py ML-Studio --all --e2e --watch` (全てを更新し, e2e を流し, CI を待つ), `--dry-run` (更新するバージョンの一覧だけを出す), `--co-author "名前 <メール>"` (コミットの末尾の共同作者の行. 環境変数 `BUMP_CO_AUTHOR` でも渡せる. 渡さなければ付けない). 作業ツリーの作成から PR の作成までを行い, マージはしない. 落ちたときは, 出た検査の名前, 止まった操作と spec の行, 作業ツリーの状態と次の手順を見て, 残った作業ツリーで直す. 前の回の作業ツリーに未コミットの変更が残っていれば消さずに止まり, 消してよいときのコマンドを出す. 流れは docs/DESIGN.md の 8 の節の「取り込みのスクリプト」
+- 取り込み (submodule と git の依存のバージョンを, 取り込まれる側の `main` の最新のコミットに更新する) は `scripts/bump_submodules.py` で行う. 例: `python scripts/bump_submodules.py ML-Pathfinder ML-Quest` (取り込む側と更新するものの名前), `python scripts/bump_submodules.py ML-Studio --all --e2e --watch` (全てを更新し, e2e を流し, CI を待つ), `--dry-run` (更新するバージョンの一覧だけを出す), `--co-author "名前 <メール>"` (コミットの末尾の共同作者の行. 環境変数 `BUMP_CO_AUTHOR` でも渡せる. 渡さなければ付けない). 作業ツリーの作成から PR の作成までを行い, マージはしない. 落ちたときは, 出た検査の名前, 止まった操作と spec の行, 作業ツリーの状態と次の手順を見て, 残った作業ツリーで直す. 前の回の作業ツリーに未コミットの変更が残っていれば消さずに止まり, 消してよいときのコマンドを出す. 決まりは docs/DESIGN.md の「起動と取り込み」

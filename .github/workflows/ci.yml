@@ -36,7 +36,7 @@ jobs:
 
   # 文書とファイルの決まり (触れてよいリポジトリ, 手元のパス) と,
   # ML-Studio の木の中の共通のライブラリのバージョン (docs/DESIGN.md の表) と,
-  # 各アプリの共通の部品のコピーと ML-Studio の正の差 (R12. 差があれば落とす)
+  # 各アプリの共通の部品のコピーと ML-Studio の正の差 (docs/DESIGN.md の「画面の部品」. 差があれば落とす)
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -47,6 +47,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: python scripts/check_docs.py
+      # DESIGN.md の大きさの上限と書かない語 (CLAUDE.md の「文書」)
+      - run: python scripts/check_design.py
       - run: python scripts/check_versions.py
       - run: python scripts/check_parts.py --strict
       # 導入の前の確認 (make doctor) と取り込みのスクリプトのテスト
@@ -74,7 +76,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy src tests
       - run: uv run pytest -q
-      # 持ち主の表と同じ名前を別のリポジトリが手で書いていないか (docs/DESIGN.md の 5 の節の「名前の置き場所」)
+      # 持ち主の表と同じ名前を別のリポジトリが手で書いていないか (docs/DESIGN.md の「名前と言葉」)
       - run: uv run python ../scripts/check_names.py
       # リポジトリから問題を作る手引き (docs/REPOSITORY.md) の表が, ML-Quest の問いの表 (question_table) と合うか
       - run: uv run python ../scripts/check_repository_table.py
@@ -112,7 +114,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # 共通の部品の正 (parts/) を ML-Pathfinder の画面のツールと設定で確かめる (R12)
+      # 共通の部品の正 (parts/) を ML-Pathfinder の画面のツールと設定で確かめる (docs/DESIGN.md の「画面の部品」)
       - run: bash ../scripts/lint_parts.sh
       - run: pnpm lint
       - run: pnpm format:check
@@ -121,8 +123,8 @@ jobs:
       - run: pnpm build
 
   # ML-Studio を起動し, ブラウザで問題の設定を作ってプロジェクトの欄で選んで開き,
-  # データの分析, モデルの作成・選定, 学習・評価, 推論の段階に移る. ML-Studio のバーのキー (R9) と
-  # 段階を移ったときの下書き (R10) も確かめる
+  # データの分析, モデルの作成・選定, 学習・評価, 推論の段階に移る. ML-Studio のバーのキーと
+  # 段階を移ったときの下書きも確かめる (docs/DESIGN.md の「画面の部品」)
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
@@ -206,7 +208,7 @@ jobs:
       - run: uv sync --locked --python 3.13
         working-directory: backend
       # 既製のモデルを微調整する通し (journey-audio, journey-speech, journey-translate, journey-caption の spec) に
-      # transformers が要る. 使う人と同じ入れ方で足す (docs/DESIGN.md の 8 の節)
+      # transformers が要る. 使う人と同じ入れ方で足す (docs/DESIGN.md の「起動と取り込み」)
       - run: make extras EXTRAS="huggingface"
       - run: pnpm install --frozen-lockfile
         working-directory: frontend

@@ -3,8 +3,8 @@
 
 バージョンは git のタグ (v<major>.<minor>.<patch>) で決まり, ML-Studio の
 checkout で git describe を動かして読む. 画面, 端末, スマホ用の API の
-GET /info は, ここで作る同じ文を出す (docs/DESIGN.md の 8 の節の
-「ML-Studio のバージョン」)
+GET /info は, ここで作る同じ文を出す (docs/DESIGN.md の
+「起動と取り込み」)
 """
 
 import re

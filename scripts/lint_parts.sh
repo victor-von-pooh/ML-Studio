@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ML-Studio の共通の部品の正 (parts/) を, 1 つのアプリの画面のツールと設定で確かめる
-# (docs/DESIGN.md の R12 と R21). 正を写したときと同じ形で, アプリの src の下に一時の
+# (docs/DESIGN.md の「画面の部品」と「安全」). 正を写したときと同じ形で, アプリの src の下に一時の
 # ディレクトリを作って置き, 型の検査 (tsc), oxlint (警告もエラー), Prettier,
 # 正の画面のテスト (parts/ の *.test.tsx を vitest で) にかけて, 終わったら消す.
 # ML-Studio の画面で pnpm install を済ませてから動かす.

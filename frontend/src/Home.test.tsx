@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import { HomePage, type HomeActions } from './Home'
 import { resetStudioVersion } from './lib/version'
 
-// ホーム (docs/DESIGN.md 12 の節の「ホーム」) の始め方と, ボタンの強さを確かめる.
+// ホーム (docs/DESIGN.md の「画面」) の始め方と, ボタンの強さを確かめる.
 // 押した後の移り先は Shell.test.tsx が確かめる
 
 /** 塗りのボタン (`primary`) の印になる class */
@@ -138,7 +138,7 @@ describe('ホームの始め方', () => {
   })
 })
 
-// マスコットのエミル (docs/DESIGN.md 14 の節). 飾りなので読み上げから外し, 1 つの画面に 1 つだけ出す
+// マスコットのエミル (docs/DESIGN.md の「画面」). 飾りなので読み上げから外し, 1 つの画面に 1 つだけ出す
 describe('ホームのエミル', () => {
   it('問題が無ければ, 入口の見出しの横に実を見上げるエミルを出す', async () => {
     renderHome([])

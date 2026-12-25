@@ -8,7 +8,7 @@ import {
 
 export { AFTER_STALE_LABEL, AFTER_STALE_NOTE, STATE_LABELS, type ProgressState }
 
-/** 段階が返す次にすること (docs/DESIGN.md 9 の節の R13 の `next`) */
+/** 段階が返す次にすること (docs/DESIGN.md の「進捗と次にすること」の `next`) */
 export interface StageNext {
   /** 押すボタンの文 */
   label: string
@@ -94,7 +94,7 @@ export function toProgress(body: unknown): StageProgress | null {
 const UNFINISHED: readonly ProgressState[] = ['none', 'blocked', 'running']
 
 /**
- * 前の段階を進めれば外れる前提の不足か (docs/DESIGN.md 9 の節の R13 の ML-Studio が持つもの)
+ * 前の段階を進めれば外れる前提の不足か (docs/DESIGN.md の「進捗と次にすること」)
  *
  * `blocked` で, 戻る段階の状態が未着手, 前提が不足, 実行中のどれかなら真. 段階の並びでは
  * 「未着手」と薄く出し, 短い文を出さない. 戻る段階が無いか読めないときと, 戻る段階が済みか
@@ -112,11 +112,11 @@ export function isWaiting(progress: ProgressMap, key: StageKey): boolean {
 }
 
 /**
- * 古い段階より後ろにある済みの段階か (docs/DESIGN.md 9 の節の R13 の ML-Studio が持つもの)
+ * 古い段階より後ろにある済みの段階か (docs/DESIGN.md の「進捗と次にすること」)
  *
  * 段階の並びの順で, 前のどこかに古い (`stale`) 段階がある済み (`done`) の段階なら真. 段階の並びと
  * 問題のページでは薄く出し, 古くなっているかもしれないと添える. 前の段階を作り直しても, 結果が
- * 変わらなければ後ろは済みのままなので (R13 の 2 つ目の決まり), 古いとは言い切らない. 応答の
+ * 変わらなければ後ろは済みのままなので (docs/DESIGN.md の「進捗と次にすること」), 古いとは言い切らない. 応答の
  * 状態は替えない
  *
  * @param progress - 段階ごとの進捗
@@ -205,7 +205,7 @@ export const fromNext = (
 })
 
 /**
- * 前提が不足の段階から戻る段階へ案内する次にすること (docs/DESIGN.md 9 の節の R13)
+ * 前提が不足の段階から戻る段階へ案内する次にすること (docs/DESIGN.md の「進捗と次にすること」)
  *
  * 前提が不足の段階が短い文 (足りないものを書いた理由) を持つときは, その文と「<戻る段階の名前>を
  * 開く」を出す. 戻る段階の `next` は, その段階の中の別の事柄 (学習・評価の段階の赤の直し方など)
@@ -232,8 +232,8 @@ export function backStepOf(
 export const ALL_DONE = '全ての段階が済みました。'
 
 /**
- * 全ての段階が済みか不要で, どの段階も `next` を持たないときの文 (docs/DESIGN.md 9 の節の R13 の
- * 「ML-Studio の使い方」)
+ * 全ての段階が済みか不要で, どの段階も `next` を持たないときの文 (docs/DESIGN.md の
+ * 「進捗と次にすること」)
  *
  * 問題の設定より後ろの段階が全て不要 (機械学習を使わないと決めた問題) なら, 問題の設定の段階の
  * 短い文を出す. 使わない判断はデータで確かめていないので, 「全ての段階が済みました。」と出して
@@ -252,7 +252,7 @@ export function settledDetailOf(
 }
 
 /**
- * 次にすること (docs/DESIGN.md 9 の節の R13 の ML-Studio の使い方)
+ * 次にすること (docs/DESIGN.md の「進捗と次にすること」)
  *
  * 段階の並びの順に見て, 最初の未着手, 古い, 途中, 前提が不足の段階を採る (前提が不足で戻る段階が
  * あれば戻る段階. 文とボタンは {@link backStepOf}). その段階の `next` を出し, 無ければ
@@ -317,7 +317,7 @@ export function nextStepOf(progress: ProgressMap): NextStep | null {
 }
 
 /**
- * 今の段階より後で, 次に進む段階 (R14 の `nextStage`)
+ * 今の段階より後で, 次に進む段階 (docs/DESIGN.md の「画面の部品」の `nextStage`)
  *
  * 後ろの段階のうち, 不要 (`skip`) と済み (`done`) を除いた最初の段階を選ぶ. 済みの段階を除くのは,
  * 書き出し直してもモデルの定義がそのまま使えるとき, 部品の案内がバーの次にすること (学習・評価) と

@@ -5,7 +5,7 @@ import { failureText } from './auth'
 import { PART_STAGES, overviewStepOf, stepPartOf, toOverview, type Overview } from './overview'
 import { labelOf } from './progress'
 
-// ホーム (docs/DESIGN.md 12 の節の「ホーム」) の値. `GET /api/studio/problems` の応答を読み,
+// ホーム (docs/DESIGN.md の「画面」) の値. `GET /api/studio/problems` の応答を読み,
 // 1 行に出す次にすることと古い段階の数を決める
 
 /** 一覧の 1 行に出す次にすることの文 (問題のページと同じ規則で選ぶ) */

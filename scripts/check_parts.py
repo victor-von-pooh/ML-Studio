@@ -2,7 +2,7 @@
 5 つのアプリの画面の共通の部品と, 画面で使わない語の表が, ML-Studio の正の
 ファイルのコピーかを確かめるスクリプト
 
-ML-Studio の parts/ の正のファイル (docs/DESIGN.md の R12) と, 載せた各アプリの
+ML-Studio の parts/ の正のファイル (docs/DESIGN.md の「画面の部品」) と, 載せた各アプリの
 frontend/src/components/ の同じ名前のコピーを SHA-256 で比べ, 合う, 違う,
 無いをアプリとファイルごとに出す. 違うときは差の行の数も出す.
 
@@ -31,7 +31,7 @@ Finder のダイアログを開く処理の正 parts/finder.py とボタンの�
 parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設定, データの
 分析, 推論の段階) のコピー (backend/src/<パッケージ>/finder.py と
 frontend/src/components/finder-buttons.tsx) と比べる (docs/DESIGN.md の
-R21). 無いときも違うときも差に数える (Finder を使わなくなったアプリに
+「安全」). 無いときも違うときも差に数える (Finder を使わなくなったアプリに
 気付くため).
 
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
@@ -73,7 +73,7 @@ STUDIO_STAGE_COPIES = (
 APP_STAGE_COPY = COPY_DIR / STAGE_NAMES_NAME
 
 # Finder の処理とボタンの正の名前と, それを使うアプリごとのコピー
-# (アプリのルートから. docs/DESIGN.md の R21)
+# (アプリのルートから. docs/DESIGN.md の「安全」)
 FINDER_NAMES = ("finder.py", "finder-buttons.tsx")
 FINDER_COPIES = {
     app: (

@@ -2,7 +2,7 @@
 
 import names from './stage-names.json' with { type: 'json' }
 
-/** 段階の状態 (docs/DESIGN.md 9 の節の R13) */
+/** 段階の状態 (docs/DESIGN.md の「進捗と次にすること」) */
 export type ProgressState = 'skip' | 'blocked' | 'running' | 'stale' | 'partial' | 'done' | 'none'
 
 /** 段階の状態の名前 (目印と段階の名前に出す語). 正は parts/stage-names.json */

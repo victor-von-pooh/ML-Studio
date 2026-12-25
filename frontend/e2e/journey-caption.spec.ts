@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して画像の説明文を出す課題 (docs/DESIGN.md の R36 の 3 つ目の組) を, 5 つの段階で
+// 既製のモデルを微調整して画像の説明文を出す課題 (docs/DESIGN.md の「既製のモデルと部品の組」) を, 5 つの段階で
 // 画面から通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 画像は 1 件 1
 // ファイルの画像のフォルダで, 説明文は同じフォルダの正解の文の表 metadata.csv の text の列
 // (e2e/serve.sh が作る captions). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな ViT と

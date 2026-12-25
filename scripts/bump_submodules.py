@@ -2,7 +2,7 @@
 取り込む側のリポジトリの submodule と git の依存を, 取り込まれる側の
 main の最新のコミットに更新し, 検査とテストが通れば PR を作るスクリプト
 
-docs/DESIGN.md の「取り込みのスクリプト」に流れを書く. 標準の Python
+決まりは docs/DESIGN.md の「起動と取り込み」. 標準の Python
 3.11 以上 (tomllib) で動かす. git, gh, uv を呼ぶ所は Shell で差し替え
 られる (テストのため)
 """

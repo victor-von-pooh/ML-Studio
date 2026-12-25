@@ -1,4 +1,4 @@
-// マスコットのエミル (docs/DESIGN.md 14 の節). 絵の正は docs/brand/mascot/ にあり, 形を変えずに読む
+// マスコットのエミル (docs/DESIGN.md の「画面」). 絵の正は docs/brand/mascot/ にあり, 形を変えずに読む
 import fruitUrl from '../../docs/brand/mascot/emil-fruit.svg'
 import lookUpUrl from '../../docs/brand/mascot/emil-look-up.svg'
 import pointStillUrl from '../../docs/brand/mascot/emil-point-still.svg'
