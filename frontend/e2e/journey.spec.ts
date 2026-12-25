@@ -634,12 +634,13 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   expect(other).not.toBe(opened)
   await expect(select).toHaveValue(other)
   await goStage(page, '推論', /\/infer(\?.*)?$/)
+  // 1 回目に開いたときと同じく, 一覧の読み込みに数秒かかるので待つ
   await expect(
     page.getByRole('checkbox', {
       name: `全ての推論パッケージを出す (出さなければ、選んだ問題「${otherName}」の推論パッケージだけ)`,
       exact: true,
     }),
-  ).not.toBeChecked()
+  ).not.toBeChecked(STAGE_SHOWN)
   await expect(
     page.getByText(
       /^選んだ問題の推論パッケージはまだ無い。\s*ほかの問題の分は「全ての推論パッケージを出す」で出る。$/,
