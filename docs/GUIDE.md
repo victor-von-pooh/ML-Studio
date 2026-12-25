@@ -61,7 +61,7 @@ make setup EXTRAS="timm einops"   # 書いた extra だけにし直す (EXTRAS �
 
 ## 学習に使う Python
 
-学習は, 学習・評価の段階に登録したプロジェクトの仮想環境を使って, 別のプロセスで動く. プロジェクトか, それを含むリポジトリにある `.venv` か `venv` を使う. 登録するときに Python を選ぶこともできる. 選ばず, `.venv` も `venv` も無ければ, ML-Studio の Python で動く.
+学習は, 学習・評価の段階に登録したプロジェクトの仮想環境を使って, 別のプロセスで動く. プロジェクトか, それを含むリポジトリにある `.venv` か `venv` を使う. 登録するときに Python を選ぶこともできる. 選ばず, `.venv` も `venv` も無ければ, ML-Studio の Python で動く. 学習は ML-Studio とは別のプロセスなので, ML-Studio を止めても動き続ける. 学習を止めるときは学習・評価の画面で止める.
 
 ## 自作の部品と手順を読み込む
 
@@ -73,7 +73,7 @@ make setup EXTRAS="timm einops"   # 書いた extra だけにし直す (EXTRAS �
 | 推論 | `ML_PROVIDE_UNITS` | 部品 |
 | 推論 | `ML_PROVIDE_PROCEDURES` | 繰り返しの手順 |
 
-モジュールは, ML-Studio のバックエンドの Python から import できる場所に置く. 環境変数 `PYTHONPATH` に足すか, バックエンドの環境にパッケージとして入れる. `make serve` は `backend` のディレクトリで起動するので, `PYTHONPATH` は絶対パスで書く. 書いたモジュールは起動のときにそのまま動くので, 自分や仲間が書いた信頼できるコードだけを書く.
+モジュールは, ML-Studio のバックエンドの Python から import できる場所に置く. 環境変数 `PYTHONPATH` に足すか, バックエンドの環境にパッケージとして入れる. `make serve` は `backend` のディレクトリで起動するので, `PYTHONPATH` は絶対パスで書く. モジュールを直したら起動し直す. 書いたモジュールは起動のときにそのまま動くので, 自分や仲間が書いた信頼できるコードだけを書く.
 
 登録した部品は 2 つの段階で共有するので, 同じモジュールを両方に書いてよい. 読めないモジュールがあると, ML-Studio は `起動できません: …` と理由を出して止まる. 部品の書き方は [ML-ModelControl の README](https://github.com/victor-von-pooh/ML-ModelControl#readme) にある. 手順は ML-Inference の `register_procedure` で登録する.
 
@@ -106,4 +106,4 @@ Android のアプリ ML-Mobile から, Mac で動いている ML-Studio の問�
 | 起動すると `起動できません: …` と出て止まる | 出た文のとおりに直す. 自作の部品と手順の環境変数に読めないモジュールがあるときもこう出る (「自作の部品と手順を読み込む」を見る) |
 | ML-Mobile に「ML-Studio に接続できません。」と出る | Mac と Pixel の Tailscale が両方つながっていて, 同じアカウントでログインしているかを確かめる. MagicDNS がオンか, `--mobile-host` の名前がメニューバーで見た名前と同じかも確かめる |
 | 上のバーにスマホの絵のボタンが出ない | `--mobile` を付けて起動したかを確かめる |
-| 大きなモデルの推論でメモリが足りない | 推論の段階は組み立てたモデルを 4 つまで覚えて使い回すので, 環境変数 `ML_PROVIDE_MODEL_CACHE=1` を付けて起動し, 1 つにする |
+| 大きなモデルの推論でメモリが足りない | 推論の段階は組み立てたモデルを 4 つまでメモリに残して使い回すので, 環境変数 `ML_PROVIDE_MODEL_CACHE=1` を付けて起動し, 1 つにする |
