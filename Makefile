@@ -1,4 +1,4 @@
-# よく使うコマンドをまとめる. 詳しくは README を参照
+# よく使うコマンドをまとめる. 詳しくは README と docs/GUIDE.md を参照
 
 # 待ち受けるポート (make serve PORT=8800 のように変更)
 PORT ?= 8760
