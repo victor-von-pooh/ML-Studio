@@ -6,7 +6,7 @@ import type { MouseEvent } from 'react'
  *
  * @param event - 押したときの事象
  */
-export const isPlainClick = (event: MouseEvent<Element>) =>
+const isPlainClick = (event: MouseEvent<Element>) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 
 /**

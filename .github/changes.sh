@@ -22,9 +22,8 @@ jobs_for() {
     # CI とスクリプト, 依存, 共通の部品を変えたら全てを流す
     .github/* | scripts/* | Makefile | .gitmodules | parts/*) echo all; return ;;
     *.lock | *pnpm-lock.yaml | *pyproject.toml | *package.json) echo all; return ;;
-    # テストとビルドが読む文書 (chapters.test.ts が読む章の題と,
-    # 画面が読むロゴとエミルの絵, brand.test.ts が比べるアイコン)
-    docs/TUTORIAL.md | docs/brand/*) echo frontend e2e journey; return ;;
+    # 画面が読むロゴとエミルの絵と, brand.test.ts が比べるアイコン
+    docs/brand/*) echo frontend e2e journey; return ;;
     # 表を ML-Quest の問いと比べる手引き (check_repository_table.py は backend のジョブ)
     docs/REPOSITORY.md) echo backend; return ;;
     # 文書

@@ -25,7 +25,7 @@ export default defineConfig({
         '../ML-CreateArchitecture/frontend',
         '../ML-Dashboard/frontend',
         '../ML-Provide/frontend',
-        // チュートリアルの章の題を docs/TUTORIAL.md と比べる単体テストが読む
+        // 画面が読むロゴとエミルの絵 (docs/brand)
         '../docs',
       ],
     },
