@@ -48,7 +48,7 @@ dev = [
 # 段階のアプリごとの求め方 (submodule のバージョン, git のバージョン) を上書きし, ML-Fathom
 # の submodule の ML-EDA と ML-Quest, ML-CreateArchitecture の submodule の
 # ML-ModelControl を指す (どのアプリの submodule と lock も
-# docs/DESIGN.md の「共通のライブラリのバージョン」のバージョン).
+# 同じバージョン. scripts/check_versions.py が確かめる).
 # 上書きは extra ごと置き換えるので, 段階のアプリが使う extra を全て書く
 # (ML-EDA の all は自分を指す extra で上書きでは効かないため, 中身を並べる).
 # ML-ModelControl は ML-Inference が tool.uv.sources の git で求めるので,
@@ -57,7 +57,7 @@ dev = [
 # ML-Inference は ML-Provide の submodule と ML-Dashboard の git の依存の
 # 2 か所から来て URL がぶつかるので, 上書きして ML-Provide の submodule を指す
 # 外部のライブラリの部品の extra (ML-ModelControl の timm など) はここと
-# lock に書かず, 利用者が make extras で足す (docs/DESIGN.md の 8 の節)
+# lock に書かず, 利用者が make extras で足す
 [tool.uv]
 override-dependencies = [
     "ml-eda[parquet,excel,image,text,audio]",

@@ -57,7 +57,7 @@ export function projectFromSearch(search: string): string | null {
   return value !== null && PROJECT_ID_PATTERN.test(value) ? value : null
 }
 
-/** 段に分けた問題で開いている段の名前を入れる検索の引数の名前 (docs/DESIGN.md 12 の節の「段の受け渡し」) */
+/** 段に分けた問題で開いている段の名前を入れる検索の引数の名前 */
 export const PART_PARAM = 'part'
 
 /** 検索の文字列から段の名前を読む (無いか空なら null. 問題の段かは確かめない) */
@@ -115,7 +115,7 @@ export function searchWithPart(search: string, part: string | null): string {
 export const stageUrl = (key: StageKey, project: string | null, part: string | null = null) =>
   `${stageBase(key)}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
-/** 問題のページのパス (docs/DESIGN.md 12 の節. 段階の鍵と重ならない) */
+/** 問題のページのパス (段階の鍵と重ならない) */
 export const OVERVIEW_BASE = '/overview'
 
 /** パスが問題のページか (末尾の `/` は見ない) */
@@ -125,7 +125,7 @@ export const isOverviewPath = (pathname: string) => pathname.replace(/\/+$/, '')
 export const overviewUrl = (project: string | null, part: string | null = null) =>
   `${OVERVIEW_BASE}${searchWithPart(searchWithProject('', project), project === null ? null : part)}`
 
-/** ホームのパス (docs/DESIGN.md 12 の節. 知らない経路もここに移す) */
+/** ホームのパス (知らない経路もここに移す) */
 export const HOME_PATH = '/'
 
 /** パスがホームか */

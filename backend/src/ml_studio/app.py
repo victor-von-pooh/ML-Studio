@@ -74,7 +74,7 @@ SIGN_IN_NEEDED = (
 )
 
 # 前に起動したときの URL (トークンが合わない GET /api/auth) を開いたときに出す,
-# 今の URL を開くよう知らせる文 (docs/DESIGN.md の 3 の節)
+# 今の URL を開くよう知らせる文
 STALE_URL = (
     "この URL は前に make serve を動かしたときのものです。ターミナルに最後に出た"
     "「ML-Studio を開く」の URL を開いてください。"

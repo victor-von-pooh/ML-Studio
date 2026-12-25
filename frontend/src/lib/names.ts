@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 export type NameTable = Readonly<Record<string, string>>
 
 /**
- * 画面が出す名前の表 (`GET /api/studio/names`). 持ち主は docs/DESIGN.md 5 の節の「名前の置き場所」で,
- * 画面は判定の名前を自分で持たない
+ * 画面が出す名前の表 (`GET /api/studio/names`). 名前は値を決めている
+ * リポジトリが持ち, 画面は判定の名前を自分で持たない
  */
 export interface ScreenNames {
   /** 学習の評価の段階 (good, unclear, bad, unknown) のバッジの名前 */

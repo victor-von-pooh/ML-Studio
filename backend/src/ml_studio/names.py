@@ -1,6 +1,5 @@
 """
-ML-Studio の画面とスマホ用の API が出す名前を引く (DESIGN の 5 の節の
-「名前の置き場所」)
+ML-Studio の画面とスマホ用の API が出す名前を引く
 
 名前は値を決めている持ち主の表から読み, ここは表を組み合わせて引くだけに
 する. ジョブの状態は学習・評価の段階 (ML-Dashboard の job_state_names),
@@ -137,7 +136,7 @@ def screen_names() -> dict[str, dict[str, str]]:
     ML-Studio の画面とスマホのアプリが出す名前の表を返す関数
 
     ML-Studio の画面の GET /api/studio/names と, スマホ用の API の
-    GET /names が同じ表を返す (DESIGN の 11 の節と 12 の節)
+    GET /names が同じ表を返す
 
     Parameters
     ----------
@@ -160,7 +159,7 @@ def screen_names() -> dict[str, dict[str, str]]:
         level_reason_headings: 理由の見出し (キーは level)
 
         verdict で引く 3 つの表は, スマホ用の API の v1 の中でキーと意味を
-        変えないために前の形のまま返す (DESIGN の 11 の節). 新しい画面と
+        変えないために前の形のまま返す. 新しい画面と
         スマホのアプリは level で引く 3 つの表を使う
         warnings: 学習の警告の文
         series: loss の曲線の系列名

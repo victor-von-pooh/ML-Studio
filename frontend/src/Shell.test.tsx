@@ -1635,7 +1635,7 @@ describe('ML-Studio の画面', () => {
         expect(within(bar()).queryByRole('link')).toBeNull()
       })
 
-      // マスコットのエミル (docs/DESIGN.md 14 の節). 場面で絵を替え, 中身が替わった時とバーを出した時だけ動かす
+      // マスコットのエミル. 場面で絵を替え, 中身が替わった時とバーを出した時だけ動かす
       describe('エミル', () => {
         const emil = () => within(bar()).getByTestId('emil')
         /** ボタンを光らせた回数 (jsdom には Element.animate が無いので代わりを置く) */
@@ -2666,7 +2666,7 @@ describe('問題のページ', () => {
     expect(within(rest).getByTestId('overview-row-problem')).toBeInTheDocument()
     cleanup()
 
-    // 2 つだけ済んだときは, 済んだ段階の名前を並べた 1 行に畳む (docs/DESIGN.md 12 の節の例)
+    // 2 つだけ済んだときは, 済んだ段階の名前を並べた 1 行に畳む
     studio.reply = {
       status: 200,
       body: {
@@ -2704,7 +2704,7 @@ describe('問題のページ', () => {
     expect(screen.getByRole('region', { name: '次にすること' })).toHaveTextContent(
       '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。',
     )
-    // 文の横に首をかしげるエミルを 1 つだけ出す (docs/DESIGN.md 14 の節)
+    // 文の横に首をかしげるエミルを 1 つだけ出す
     const emil = within(screen.getByRole('region', { name: '次にすること' })).getByTestId('emil')
     expect(emil).toHaveAttribute('data-pose', 'tilt')
     expect(screen.getAllByTestId('emil')).toHaveLength(1)

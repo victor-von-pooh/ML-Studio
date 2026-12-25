@@ -23,7 +23,7 @@ import {
 import { expectMarks } from './stage-marks.ts'
 import { expectTruthPoint, findFiles, HOME, topBlock, verdictLevel, wordOf } from './text-output.ts'
 
-// 雑音の入った音声から雑音を除いた音声を出す課題 (docs/DESIGN.md の R36 の雑音の除去の組) を, 一から
+// 雑音の入った音声から雑音を除いた音声を出す課題を, 一から
 // 学習する作り方で 5 つの段階で画面から通す. journey.spec.ts と同じ決まりで, 段階の間で値やファイルを
 // 手で写さない. 音声は e2e/serve.sh が作る noisy (1 秒の 8 kHz の正弦波に白色雑音を足した音声をフォルダの
 // 直下に置き, 雑音の無い正解の音声を clean/ に置いて, 正解の表 metadata.csv の clean の列で指したもの.

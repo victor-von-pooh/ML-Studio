@@ -127,7 +127,7 @@ interface Resolved {
 }
 
 /**
- * 今の URL から画面と問題を選ぶ (docs/DESIGN.md 3 の節と 12 の節)
+ * 今の URL から画面と問題を選ぶ
  *
  * `/` はホームにし, 段階に合わない経路 (知らない頭) はホームに置き換える (履歴を増やさない).
  * ホームは問題を持たないので, `localStorage` の `studio-project` があっても段階の画面へ移さず,
@@ -343,12 +343,12 @@ function keepProject(onChange: () => void): () => void {
  *
  * 選んだ問題は URL の検索の引数 `project` に入れる (`/<段階の鍵>?project=<識別子>`). 経路の頭
  * (basename) に入れると, 問題を替えるたびに部品を作り直すことになり, 部品が外れずに問題を
- * 替えて下書きを守る形 (R10) と合わないため. 部品のルーターが移動で検索の引数を落としても,
+ * 替えて下書きを守る形と合わないため. 部品のルーターが移動で検索の引数を落としても,
  * 履歴を包んで今の問題を足し戻す. ML-Studio は react-router を使わず, 段階を移るときは
  * `history.pushState` で URL を段階の頭に替え, 戻ると進むは `popstate` で知る. 同じ段階の
  * 間の戻ると進みでは, 問題が同じなら部品を作り直さず, 問題が替われば作り直す. 選んだ問題は
  * `localStorage` にも残す (URL に問題が無いときの既定). 段に分けた問題で開いている段は URL の
- * `part` に入れ, 問題と同じく足し戻す (docs/DESIGN.md 12 の節の「段の受け渡し」)
+ * `part` に入れ, 問題と同じく足し戻す
  */
 export function useStageLocation(): {
   location: StageLocation

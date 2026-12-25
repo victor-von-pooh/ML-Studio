@@ -1,5 +1,5 @@
 /**
- * 「Finder で選ぶ」のボタンの正の画面のテスト (ML-Studio の docs/DESIGN.md の R21).
+ * 「Finder で選ぶ」のボタンの正の画面のテスト.
  * scripts/lint_parts.sh が正と一緒にアプリの src の下へ写して, そのアプリの vitest で動かす.
  * 各アプリには写さない
  */

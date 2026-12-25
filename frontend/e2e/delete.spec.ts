@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { PROBLEM_STORE, STAGE_SHOWN, openStudio } from './problems.ts'
 
-// ホームの問題の一覧から問題を消す (docs/DESIGN.md 12 の節の「問題を消す」). 消すのはこのテストで作った
+// ホームの問題の一覧から問題を消す. 消すのはこのテストで作った
 // 問題だけにする (ほかのテストの問題は ML-Studio の保存場所を共有しているため)
 
 /** 学習のプロジェクトのフォルダを置く場所 (e2e/serve.sh が作業用にしたホームの下) */

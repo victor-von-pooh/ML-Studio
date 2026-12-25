@@ -81,7 +81,7 @@ import { useGuide } from './tutorial/useGuide'
 type ShellStageProps = StageAppProps & {
   /** 問題の設定の段階の API のベース URL (推論の段階の「この値を問題に反映する」が使う. 他の段階は読まない) */
   problemApiBase?: string
-  /** 段に分けた問題で選んだ段の名前 (R25. 各アプリの型に足すまでの間, ML-Studio の型に書く) */
+  /** 段に分けた問題で選んだ段の名前 (各アプリの型に足すまでの間, ML-Studio の型に書く) */
   part?: string | null
   onProgressChange?: () => void
   onStageChange?: (stage: StageKey, path?: string) => void
@@ -246,7 +246,7 @@ function PartedFields({ parted, children }: { parted: boolean; children: ReactNo
   )
 }
 
-/** 段の欄 (段に分けた問題を選んだときだけ. 選んだ段で段階の並びの進捗と段階の画面を決める. R25) */
+/** 段の欄 (段に分けた問題を選んだときだけ. 選んだ段で段階の並びの進捗と段階の画面を決める) */
 function PartSelect({
   parts,
   part,
@@ -461,7 +461,7 @@ function StageNav({
 }
 
 /**
- * 次にすることのバーの題 (1 行目. docs/DESIGN.md 3 の節の「題の形」). 段に分けた問題では段の呼び名を頭に
+ * 次にすることのバーの題 (1 行目). 段に分けた問題では段の呼び名を頭に
  * 付け, 開いている段と別の段なら「<段>に切り替えて、」と書く (段の欄と違う段の話だと, 頭で分かるようにするため)
  */
 function NextStepTitle({
@@ -513,7 +513,7 @@ function NextStepTitle({
 /**
  * 次にすることのバー (上部のバーの下に 1 つだけ出す). 1 行目に何をするか (題), 2 行目に理由 (本文),
  * 3 行目にそこへ行く緑のボタンを出す. 行き先にいるときは 3 行目を「この画面です ↓」にする.
- * 段に分けた問題では, 段をまたいで選んだ次にすること (12 の節) を出し, ボタンで段も替える
+ * 段に分けた問題では, 段をまたいで選んだ次にすることを出し, ボタンで段も替える
  */
 function NextStepBar({
   step,
@@ -555,7 +555,7 @@ function NextStepBar({
   // 640px 以上ではいつも全て出す. 全ての段階が済んだときは本文を題にするので, 本文の行と開閉を出さない
   const [open, setOpen] = useState(false)
   const done = target === null
-  // エミルの場面 (docs/DESIGN.md 14 の節. 眠る, 実をくわえる, この画面, 指すの順に見て最初に当たるもの)
+  // エミルの場面 (眠る, 実をくわえる, この画面, 指すの順に見て最初に当たるもの)
   const scene = step.running ? 'sleep' : done ? 'fruit' : here ? 'here' : 'point'
   // 次にすることの中身 (段, 段階, label, path) が替わった時と, バーを出した時だけ首を伸ばす. 題の頭の
   // 「この段階で、」のように今いる場所で替わる部分は比べない (同じ行き先のまま段階を移るたびに動かないため)
@@ -696,7 +696,7 @@ export function Shell() {
   const listed =
     project !== null && projects.loaded && projects.items.some((item) => item.id === project)
   const parts = projects.items.find((item) => item.id === project)?.parts ?? []
-  // 次にすることは, 問題のページと同じ値と規則で段をまたいで選ぶ (12 の節). 問題のページでは
+  // 次にすることは, 問題のページと同じ値と規則で段をまたいで選ぶ. 問題のページでは
   // ページの中に出すので読まない
   const [view, reloadView, viewSettled] = useOverviewView(
     listed && !location.overview ? project : null,
@@ -714,7 +714,7 @@ export function Shell() {
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
   // 次にすることの値を読み終えたか (読めなかったときも読み終えたとする)
   const barSettled = location.overview ? pageView?.project === project : viewSettled
-  // 段に分けた問題で開いている段は URL の `part` を正にする (12 の節の「段の受け渡し」).
+  // 段に分けた問題で開いている段は URL の `part` を正にする.
   // URL に段が無いか問題に無い段のときは, 次にすることの段にする. 次にすることが無いか推論の段階なら
   // 1 段目にする. 決めた段は履歴を増やさずに URL に入れる (下の useEffect)
   const parted = listed && parts.length > 1
@@ -748,12 +748,12 @@ export function Shell() {
       (guessPart !== null && parts.includes(guessPart) ? guessPart : (parts[0] ?? null)))
   const step = listed && view !== null ? overviewStepOf(view, part) : null
   // 段階の並びの進み (開いている段) も同じ値から出す. 段階の進みの API を別に読まない (段階を移った
-  // ときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため. 3 の節)
+  // ときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため)
   const progress = listed ? stageProgressOf(barView, part) : EMPTY
   // 段階の並びは開いている段の進みなので, 次にすることが別の段の段階なら目立たせない
   const stepPart = stepPartOf(step)
   const next = step?.marked && (stepPart === null || stepPart === part) ? step.stage : null
-  // 古い段階より後ろの済みの段階は薄く出す (R13. 判定は問題のページと同じ関数)
+  // 古い段階より後ろの済みの段階は薄く出す (判定は問題のページと同じ関数)
   const afterStale = (key: StageKey) => isDimmedDone(progress, key, barView)
   // 問題の設定の段階にいる間に, 次にすることが指す段か段階が替わり, 別の段を指すようになったら, 段の欄も
   // その段に合わせる (読み方を変えた直後に, 次にすることは 2 段目「傘」の話なのに, 段階の並びが 1 段目の
@@ -854,7 +854,7 @@ export function Shell() {
   // 開くため). 行き先は go が段階ごとに確かめてから使う
   const goStage = useCallback((key: StageKey, path?: string) => go(key, path ?? null), [go])
   const nextStage = nextRequiredStage(progress, location.stage)
-  // チュートリアルの欄 (12 の節. 開いたら章の題に, 閉じたらバーのボタンに focus を移す)
+  // チュートリアルの欄 (開いたら章の題に, 閉じたらバーのボタンに focus を移す)
   const tutorial = useTutorial()
   const wide = useWide()
   const tutorialButton = useRef<HTMLButtonElement>(null)
@@ -883,7 +883,7 @@ export function Shell() {
     closeTutorial()
     tutorialButton.current?.focus()
   }, [closeTutorial])
-  // 画面の案内 (12 の節の「画面の案内」). 欄を開いている章に台本があれば出せる. 章を替えるか欄を閉じたらやめる
+  // 画面の案内. 欄を開いている章に台本があれば出せる. 章を替えるか欄を閉じたらやめる
   const guideChapter = tutorial.open ? CHAPTERS[tutorial.chapter - 1] : undefined
   const guideSteps = guideChapter === undefined ? null : guideFor(guideChapter.number)
   const guide = useGuide(guideSteps)
@@ -940,7 +940,7 @@ export function Shell() {
     event.preventDefault()
     showTutorial(1)
   }
-  // 問題のページから段と段階を開く. 行き先の段を URL に入れて開く (docs/DESIGN.md 12 の節の「段の受け渡し」)
+  // 問題のページから段と段階を開く. 行き先の段を URL に入れて開く
   // 問題のページで問題の欄を「-」にしたときは, 問題の一覧のあるホームへ移す
   // (問題のページは問題が無いと出せないため). 問題を外した履歴を置き換え, 戻るで問題のページに
   // 戻れるようにする (問題の無い問題のページの履歴を残さない)
@@ -949,7 +949,7 @@ export function Shell() {
     if (leaveOverview) goHome('replace')
   }, [leaveOverview, goHome])
   // 次にすることのバーのボタンも同じに, 行き先の段を URL に入れて開く. 段を替える移動は履歴を増やす
-  // (戻るで前の段に戻すため. docs/DESIGN.md 3 の節)
+  // (戻るで前の段に戻すため)
   const openWithPart: OverviewOpen = (key, path, name) => {
     if (project === null || name === null || name === part || !parts.includes(name)) {
       go(key, path, 'push', part ?? undefined)
@@ -997,7 +997,7 @@ export function Shell() {
           {/* 家の絵で, ここを押すとホームに戻れると分かるようにする.
               スマホの幅では家の絵だけにして, 1 行目に問題の欄の幅を残す */}
           <House size={18} aria-hidden className="shrink-0 max-sm:size-5" />
-          {/* 名前はロゴの絵で出す (docs/DESIGN.md の 13 の節. バーは暗い地なので暗い背景用).
+          {/* 名前はロゴの絵で出す (バーは暗い地なので暗い背景用).
               高さはバーの行より 8px 高い 40px にし, 上下の余白に 4px ずつはみ出して, バーの高さを変えない.
               読み上げの名前は「ML-Studio」の文字で持つ */}
           <img
@@ -1148,7 +1148,7 @@ export function Shell() {
             ) : (
               <>
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す
-                    (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため. R25).
+                    (部品の中の読み込みのキャッシュを, 前の段の問題で残さないため).
                     問題の設定の段階は段を読まないので作り直さない (段を足した直後に, 答えている途中の状態を消さないため).
                     推論の段階も段を読まないので作り直さない (結果の画面で段の欄を結果の段に合わせたときに,
                     開いた欄や書きかけの名前を消さないため) */}

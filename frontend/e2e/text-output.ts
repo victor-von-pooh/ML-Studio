@@ -22,7 +22,7 @@ import {
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
-// 既製のモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品 (docs/DESIGN.md の R36).
+// 既製のモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品.
 // 文字起こし (journey-speech.spec.ts), 翻訳 (journey-translate.spec.ts), 画像の説明文
 // (journey-caption.spec.ts) が使う. 段階の進め方と確かめることは 3 つで同じにする.
 // 入力の種類ごとに違うもの (データ, 既製のモデル, 前処理の手順, 雛形, 正解の番号) は TextJourney に書く

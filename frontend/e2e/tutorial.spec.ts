@@ -7,8 +7,8 @@ import { chapterHeading } from '../src/tutorial/chapters.ts'
 import { chapterOf, namesInScreen, ScreenWords, stepNames } from './tutorial-names.ts'
 import { ITEMS, writeWeather } from './weather.ts'
 
-// チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す (docs/DESIGN.md の 12 の節の
-// 「チュートリアルの欄」). 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
+// チュートリアルの欄の手順の名前を, 問題の設定の段階の画面から探す.
+// 傘の課題を手順の順に作り, 名前の出る場面を開くたびに画面の文字を集める.
 // 確かめるのは, 2 章の「読み方を決める」の手順, 3 章, 付録, 6 章の「読み方を変える」の手順の名前.
 // 4 章から 6 章の他の名前は journey.spec.ts が確かめる
 
