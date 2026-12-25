@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して文字起こしをする課題 (docs/DESIGN.md の R36 の 2 つ目の組) を, 5 つの段階で
+// 既製のモデルを微調整して文字起こしをする課題を, 5 つの段階で
 // 画面から通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 音声は
 // e2e/serve.sh が作る speech (低い音に low, 高い音に high の文を付けた 8 kHz の音声と, 正解の文の表
 // metadata.csv). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Whisper (1 バイト 1 語の

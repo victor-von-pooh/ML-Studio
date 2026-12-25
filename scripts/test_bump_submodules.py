@@ -39,21 +39,6 @@ name = "ml-eda"
 source = {{ git = "{EDA_URL}#{OLD}" }}
 """
 
-DESIGN = """# 設計
-
-### 共通のライブラリのバージョン
-
-| ライブラリ | バージョン | 使うアプリ |
-| --- | --- | --- |
-| ML-Quest | `aaaaaaa` | ML-Pathfinder (submodule) |
-| ML-EDA | `aaaaaaa` | ML-Fathom (submodule) |
-
-## 9. 次の節
-
-| ML-Quest | `aaaaaaa` | 表の外 |
-"""
-
-
 class FakeShell(bump.Shell):
     """
     コマンドの先頭の引数ごとに決めた結果を返し, 流したコマンドを記録する偽の
@@ -246,7 +231,7 @@ class TargetTest(unittest.TestCase):
 
     def test_body_headings(self) -> None:
         target = bump.Target("ML-Quest", "submodule", "ML-Quest", "", OLD, NEW)
-        body = bump.pr_body([target], ["make check"], True, True)
+        body = bump.pr_body([target], ["make check"], True)
         self.assertIn("## 更新したバージョン", body)
         self.assertIn("## ファイル", body)
         self.assertNotIn("通った", body)
@@ -546,32 +531,6 @@ data = [{ name = "ml-modelcontrol" }]
         )), 1)
 
 
-class DesignTableTest(unittest.TestCase):
-    def test_update_only_decided_rows(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            design = Path(temp) / "DESIGN.md"
-            design.write_text(DESIGN, encoding="utf-8")
-            changed = bump.update_design_table(
-                design, {"ml-quest": {NEW}, "ml-eda": {OLD, NEW}}
-            )
-            text = design.read_text(encoding="utf-8")
-        self.assertTrue(changed)
-        self.assertIn("| ML-Quest | `bbbbbbb` | ML-Pathfinder", text)
-        # バージョンが 2 つある行と表の外の行は書き換えない
-        self.assertIn("| ML-EDA | `aaaaaaa` |", text)
-        self.assertIn("| ML-Quest | `aaaaaaa` | 表の外", text)
-
-    def test_warn_when_heading_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            design = Path(temp) / "DESIGN.md"
-            design.write_text("# 設計\n\n本文\n", encoding="utf-8")
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                changed = bump.update_design_table(design, {"ml-quest": {NEW}})
-        self.assertFalse(changed)
-        self.assertIn("警告: ", err.getvalue())
-
-
 class FailedTestsTest(unittest.TestCase):
     def test_pick_names(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -756,7 +715,7 @@ class BumpTest(unittest.TestCase):
         shell = self.shell({
             ("pnpm", "e2e"): bump.Result(1, PLAYWRIGHT_LOG),
             ("git", "status"): bump.Result(
-                0, "M  ML-Quest\n M docs/DESIGN.md\n?? note.txt\n"
+                0, "M  ML-Quest\n M README.md\n?? note.txt\n"
             ),
         })
         code, out = run_bump(shell, self.repo, ["ML-Quest"],
@@ -767,7 +726,7 @@ class BumpTest(unittest.TestCase):
         self.assertIn("spec の行: studio.spec.ts:14:58", out)
         self.assertIn("コミット済み 0 件", out)
         self.assertIn("add 済み (未コミット) の変更 1 件: ML-Quest", out)
-        self.assertIn("add していない変更 2 件: docs/DESIGN.md, note.txt", out)
+        self.assertIn("add していない変更 2 件: README.md, note.txt", out)
         self.assertIn("(cd frontend && E2E_ACTION_TIMEOUT=30000 pnpm e2e)",
                       out)
         self.assertIn("\n     git add -- ML-Quest\n", out)

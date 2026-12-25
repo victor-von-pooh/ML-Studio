@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
-// 既製のモデルを微調整して翻訳する課題 (docs/DESIGN.md の R36 の 3 つ目の組) を, 5 つの段階で画面から
+// 既製のモデルを微調整して翻訳する課題を, 5 つの段階で画面から
 // 通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 元の文 (かな) は 1 件
 // 1 ファイルの文のフォルダで, 訳 (英語) は同じフォルダの正解の文の表 metadata.csv の translation の列
 // (e2e/serve.sh が作る sentences). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Marian

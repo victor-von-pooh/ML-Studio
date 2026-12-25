@@ -6,8 +6,7 @@ import { STAGES } from '../src/stages.ts'
 // 段階の並びの目印の確認 (journey.spec.ts と studio.spec.ts で使う)
 
 /**
- * 段階の並びの目印. 状態の値か, 戻る段階が済んでいない前提が不足 (`waiting`. 「未着手」と薄く出す.
- * docs/DESIGN.md 9 の節の R13)
+ * 段階の並びの目印. 状態の値か, 戻る段階が済んでいない前提が不足 (`waiting`. 「未着手」と薄く出す)
  */
 export type Mark = ProgressState | 'waiting'
 
@@ -37,12 +36,12 @@ export async function expectMarks(
   const stages = page.getByRole('navigation', { name: '段階' })
   for (const [index, stage] of STAGES.entries()) {
     const mark = states[index]!
-    // 古い段階より後ろの済みの段階は, 薄く出して「古いかもしれない」を足す (R13).
+    // 古い段階より後ろの済みの段階は, 薄く出して「古いかもしれない」を足す.
     // 開いている段の状態だけで組むので, 段に分けた問題で別の段が古く推論の段階が済みの場面とは食い違う (今その場面を通る e2e は無い)
     const afterStale = mark === 'done' && states.slice(0, index).includes('stale')
     const name = markedName(stage.label, mark, stage.label === next, afterStale)
-    // 推論の段階は, 最新の推論の結果が失敗, 注意, 判定できないなら名前の末尾に「最新の結果: …」が付く (3 の節.
-    // 結果の良し悪しはこの関数では見ない)
+    // 推論の段階は, 最新の推論の結果が失敗, 注意, 判定できないなら名前の末尾に「最新の結果: …」が付く (結果の
+    // 良し悪しはこの関数では見ない)
     const link = stages.getByRole('link', {
       name:
         stage.key === 'infer'

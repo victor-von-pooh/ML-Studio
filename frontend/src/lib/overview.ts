@@ -20,7 +20,7 @@ import {
   type StageProgress,
 } from './progress'
 
-// 問題のページ (docs/DESIGN.md 12 の節) の値. `GET /api/studio/problems/{識別子}` の応答を読み,
+// 問題のページの値. `GET /api/studio/problems/{識別子}` の応答を読み,
 // 次にすることとカードの頭の文を選ぶ
 
 /** 段ごとに持つ段階 (推論の段階は段を選ばない) */
@@ -38,13 +38,13 @@ export interface OverviewPart {
   progress: PartProgress
 }
 
-/** 実験と推論の結果の判定 (R22. 赤は `bad`. 判定が無いか灰なら `level` は null) */
+/** 実験と推論の結果の判定 (赤は `bad`. 判定が無いか灰なら `level` は null) */
 export interface Verdict {
   level: 'good' | 'unclear' | 'bad' | null
   reason: string | null
 }
 
-/** この結果の判定の色 (R33 の「判定の定義」. 緑, 黄, 赤, 灰) */
+/** この結果の判定の色 (緑, 黄, 赤, 灰) */
 export type ConclusionLevel = 'good' | 'unclear' | 'bad' | 'unknown'
 
 /** 結論の良し悪し (推論の段階の結論の画面と同じラベル) */
@@ -97,7 +97,7 @@ export interface InferResult {
    * 最終の答えを決める段. 分からなければ null)
    */
   answerPart: string | null
-  /** 要約の「決めたこと」 (R20 の `brief.decided`. 無ければ null) */
+  /** 要約の「決めたこと」 (`brief.decided`. 無ければ null) */
   decided: string | null
   /** 推論パッケージの元の実験の判定 (学習の評価. `experiment_verdict`) */
   verdict: Verdict
@@ -359,7 +359,7 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
 }
 
 /**
- * 問題のページの次にすること (docs/DESIGN.md 12 の節の「問題のページ」)
+ * 問題のページの次にすること
  *
  * 段が 1 つの問題は, 段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は, 段の順に
  * 見て段の中は段階の順に見る. 最初の `none`, `stale`, `partial`, `blocked` の組を採り (`blocked` で戻る
@@ -531,7 +531,7 @@ export function isInferWaiting(view: Overview): boolean {
 }
 
 /**
- * 古い段階より後ろの済みの段階として薄く出すか (docs/DESIGN.md 9 の節の R13). 段階の並びと
+ * 古い段階より後ろの済みの段階として薄く出すか. 段階の並びと
  * 問題のページの進み具合は, この関数だけで決める
  *
  * 5 つの段階の進捗で, 前に古い段階がある済みの段階なら真 (`isAfterStale`). 段に分けた問題の
@@ -682,7 +682,7 @@ export const unreadable = (what: string) => `${what}が読めませんでした�
 
 /**
  * 問題の値を読むのを諦めるまでの時間 (ミリ秒). 応答が無いまま待つと, 段に分けた問題を段の無い URL で
- * 開いたときに, 段を決められず読み込み中のまま止まるため (docs/DESIGN.md 12 の節の「段の受け渡し」)
+ * 開いたときに, 段を決められず読み込み中のまま止まるため
  */
 export const OVERVIEW_TIMEOUT_MS = 15_000
 
@@ -768,7 +768,7 @@ export function useOverview(project: string): [OverviewLoad, () => void] {
 }
 
 /**
- * 段階の並びに出す, 開いている段の 5 つの段階の進み (docs/DESIGN.md 3 の節)
+ * 段階の並びに出す, 開いている段の 5 つの段階の進み
  *
  * 問題の値 (`GET /api/studio/problems/{識別子}`) が持つ進みから組む. 段階の進みの API を別に読まない
  * (段階を移ったときと部品が進捗を通知したときに, 同じ進みを 2 回読まないため). 段に分けた問題は,
@@ -788,7 +788,7 @@ export function stageProgressOf(view: Overview | null, part: string | null): Pro
 }
 
 /**
- * 次にすることのバーが使う問題の値を読む (docs/DESIGN.md 3 の節と 12 の節)
+ * 次にすることのバーが使う問題の値を読む
  *
  * 問題のページと同じ `GET /api/studio/problems/{識別子}` を, 問題を選んだとき, `visit` が
  * 替わったとき (段階を移ったとき), 返す `reload` を呼んだとき (部品の `onProgressChange`) に

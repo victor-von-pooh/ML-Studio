@@ -1,9 +1,7 @@
 import json
-import re
 from pathlib import Path
 
 import pytest
-from ml_dashboard.core.job_state import job_state_names
 from ml_quest import TASK_NAMES
 
 from ml_studio.names import (
@@ -12,38 +10,6 @@ from ml_studio.names import (
     kind_name,
     screen_names,
 )
-
-# スマホ用の API の節の, 推論パッケージの種類の表の行 (| `kind` | 意味 |)
-KIND_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \|$")
-
-# ジョブの状態の節の, 状態の表の行 (| `state` | 名前 | 意味 |)
-STATE_ROW = re.compile(r"^\| `([a-z_]+)` \| (.+?) \| .+ \|$")
-
-
-def design_kinds() -> dict[str, str]:
-    """
-    docs/DESIGN.md のスマホ用の API の節にある種類の表を読む関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    kinds: dict[str, str]
-        種類の符号から意味の欄の名前への対応
-    """
-    design = Path(__file__).resolve().parents[2] / "docs" / "DESIGN.md"
-    lines = design.read_text(encoding="utf-8").splitlines()
-    start = lines.index("| `kind` | 意味 |")
-    kinds: dict[str, str] = {}
-    for line in lines[start + 2 :]:
-        match = KIND_ROW.match(line)
-        if match is None:
-            break
-        kinds[match.group(1)] = match.group(2)
-
-    return kinds
 
 
 @pytest.mark.parametrize(
@@ -75,48 +41,6 @@ def test_job_state_name(state: str, name: str) -> None:
     None
     """
     assert job_state_name(state) == name
-
-
-def design_states() -> dict[str, str]:
-    """
-    docs/DESIGN.md のジョブの状態の節にある状態の表を読む関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    states: dict[str, str]
-        状態から名前の欄への対応
-    """
-    design = Path(__file__).resolve().parents[2] / "docs" / "DESIGN.md"
-    lines = design.read_text(encoding="utf-8").splitlines()
-    start = lines.index("| 状態 | 名前 (`state_name`) | 意味 |")
-    states: dict[str, str] = {}
-    for line in lines[start + 2 :]:
-        match = STATE_ROW.match(line)
-        if match is None:
-            break
-        states[match.group(1)] = match.group(2)
-
-    return states
-
-
-def test_job_states_match_design() -> None:
-    """
-    DESIGN のジョブの状態の表と, 持ち主の表の状態と名前が同じことを確かめる
-    関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    assert design_states() == job_state_names()
 
 
 def test_task_kinds_have_names() -> None:
@@ -163,25 +87,6 @@ def test_kind_name(kind: str | None, name: str) -> None:
     None
     """
     assert kind_name(kind) == name
-
-
-def test_kind_names_match_design() -> None:
-    """
-    DESIGN のスマホ用の API の種類の表と, 返す名前が同じことを確かめる
-    関数
-
-    Parameters
-    ----------
-    None
-
-    Returns
-    ----------
-    None
-    """
-    kinds = design_kinds()
-    assert len(kinds) == 16
-    for kind, name in kinds.items():
-        assert kind_name(kind) == name, kind
 
 
 def test_screen_names_match_owners() -> None:

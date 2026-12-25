@@ -2,8 +2,8 @@ import { expect, type Locator, type Page } from '@playwright/test'
 
 import { CHAPTERS, chapterHeading, type TutorialChapter } from '../src/tutorial/chapters.ts'
 
-// チュートリアルの欄の手順に「」で書いたボタンと欄の名前を, 実際の画面から探す (docs/DESIGN.md の 12 の節の
-// 「チュートリアルの欄」). 各段階のアプリの画面の文が変わると, 欄の手順だけが古い名前のまま残り, 手順どおりに
+// チュートリアルの欄の手順に「」で書いたボタンと欄の名前を, 実際の画面から探す.
+// 各段階のアプリの画面の文が変わると, 欄の手順だけが古い名前のまま残り, 手順どおりに
 // 探しても見つからなくなるため. e2e が手順の場面を開くたびに画面の文字を集め, 最後に手順の名前が全て
 // 集めた文字の中にあるかを確かめる
 
