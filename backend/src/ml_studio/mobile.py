@@ -2899,7 +2899,9 @@ def create_mobile_api(
         """
         終わったジョブと同じ設定で, 新しい学習を 1 つ開始する関数
 
-        ジョブが動いているかは調べず, 学習・評価の段階の判定に任せる
+        ジョブが動いているかは調べず, 学習・評価の段階の判定に任せる.
+        Google Colab で学習したジョブは断る. やり直すとファイルを Google に
+        送り, Colab の残高も使うが, スマホの画面ではそれを確認できないため
 
         Parameters
         ----------
@@ -2914,8 +2916,8 @@ def create_mobile_api(
         Raises
         ----------
         HTTPException
-            ジョブが無い (404), このジョブの設定で開始できない (400),
-            ジョブが終わっていないか学習の環境を準備中か, 同じジョブの
+            ジョブが無い (404), このジョブの設定で開始できないか, Google
+            Colab で学習したジョブ (400), ジョブが終わっていないか学習の環境を準備中か, 同じジョブの
             やり直しを処理中 (409), 段階が応答しない (502)
         """
         # 処理中の同じジョブは段階を呼ばずに断る
@@ -2931,9 +2933,20 @@ def create_mobile_api(
             "学習・評価の段階が応答しません。一覧を読み直し、学習が"
             "始まっていなければもう一度試してください。",
         )
-        # 段階の rerun を 1 回だけ呼び, エラーを ML-Studio の文に替える
+        # 学習した場所を見てから, 段階の rerun を 1 回だけ呼び, エラーを
+        # ML-Studio の文に替える. 場所が読めなければ, 送る前に止める
         rerunning.add(job)
         try:
+            source = await stages.call("GET", "train", f"/jobs/{job}")
+            if not isinstance(source, dict):
+                raise silent
+            if source.get("place") == "colab":
+                raise HTTPException(
+                    400,
+                    "Google Colab で学習したジョブは、スマホからやり直せま"
+                    "せん。ファイルを Google に送るので、Mac の ML-Studio の"
+                    "画面でやり直してください。",
+                )
             result = await stages.call(
                 "POST", "train", f"/jobs/{job}/rerun", timeout=RERUN_TIMEOUT
             )

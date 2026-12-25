@@ -24,6 +24,10 @@ REFUSED = (
     "このジョブの設定では学習を開始できません。Mac の ML-Studio の画面で"
     "確認してください。"
 )
+COLAB = (
+    "Google Colab で学習したジョブは、スマホからやり直せません。ファイルを"
+    " Google に送るので、Mac の ML-Studio の画面でやり直してください。"
+)
 SILENT = (
     "学習・評価の段階が応答しません。一覧を読み直し、学習が始まって"
     "いなければもう一度試してください。"
@@ -67,11 +71,44 @@ def test_rerun_starts_job() -> None:
     assert body["job"] == "job-a-again" and body["state"] == "running"
     assert body["warning"] is None
     assert LEAK not in response.text
-    # 状態を調べに行かず, rerun だけを呼ぶ
-    assert setup.calls == [("train", "POST", "/jobs/job-a/rerun")]
+    # 学習した場所を見てから, rerun を 1 回だけ呼ぶ
+    assert setup.calls == [
+        ("train", "GET", "/jobs/job-a"),
+        ("train", "POST", "/jobs/job-a/rerun"),
+    ]
     assert state["reruns"] == ["job-a"]
     # 本文は送らない (前のジョブの設定だけを使うため)
     assert state["rerun_bodies"] == [b""]
+
+
+def test_rerun_refuses_colab() -> None:
+    """
+    Google Colab で学習したジョブのやり直しは, 学習を始めずに断ることと,
+    この PC で学習したジョブはやり直せることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["jobs"] = [
+        make_job("job-a", state="completed", place="colab", gpu="T4"),
+        make_job("job-b", state="completed", place="local", gpu=None),
+    ]
+    setup = Setup(state)
+    response = setup.client.post("/jobs/job-a/rerun")
+    assert response.status_code == 400
+    assert response.json() == {"detail": COLAB}
+    assert "reruns" not in state
+
+    # 断った後も, 処理中の印が残らない
+    assert setup.client.post("/jobs/job-a/rerun").status_code == 400
+    assert setup.client.post("/jobs/job-b/rerun").status_code == 201
+    assert state["reruns"] == ["job-b"]
 
 
 @pytest.mark.parametrize(
@@ -103,6 +140,7 @@ def test_rerun_stage_errors(status: int, code: int, detail: str) -> None:
     None
     """
     state = make_state()
+    state["jobs"] = [make_job("job-a", state="completed")]
     state["rerun_status"] = status
     setup = Setup(state)
     response = setup.client.post("/jobs/job-a/rerun")
@@ -131,6 +169,7 @@ def test_rerun_limit_detail() -> None:
     None
     """
     state = make_state()
+    state["jobs"] = [make_job("job-a", state="completed")]
     state["rerun_status"] = 409
     state["rerun_detail"] = LIMIT
     response = Setup(state).client.post("/jobs/job-a/rerun")
@@ -169,8 +208,11 @@ def test_rerun_stage_failures() -> None:
     response = Setup(state).client.post("/jobs/job-a/rerun")
     assert response.status_code == 502
     assert response.json() == {"detail": SILENT}
+    # 学習した場所が分からないので, 学習を始めない
+    assert "reruns" not in state
 
     state = make_state()
+    state["jobs"] = [make_job("job-a", state="completed")]
     state["rerun_result"] = ["not", "a", "job"]
     response = Setup(state).client.post("/jobs/job-a/rerun")
     assert response.status_code == 502
