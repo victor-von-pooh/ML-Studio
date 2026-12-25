@@ -490,7 +490,7 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('機械学習を使うと答える手順は, 既に答えてあれば「はい」を選ぶ文を出さずに最後の文へ飛ぶ', async () => {
+  it('機械学習を使うと答える手順は, 既に答えてあれば「機械学習を使いますか」に答える文も「はい」を選ぶ文も出さずに最後の文へ飛ぶ', async () => {
     const useStep = CHAPTER3_PARTS.flat().find((step) =>
       step.lines.includes('「はい」を選びます。'),
     )!
