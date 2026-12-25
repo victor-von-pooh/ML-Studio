@@ -2723,7 +2723,7 @@ const RUN_PART: GuidePart = {
 }
 
 /**
- * 判定のカードを光らせて読む区切り. 文は docs/TUTORIAL.md の 4 章の傘の課題での答えに合わせ, 学習するたびに
+ * 判定のカードを光らせて読む区切り. 文は欄の 4 章の傘の課題での答え (chapters.ts) に合わせ, 学習するたびに
  * 変わる数は書かない
  */
 function verdictPart(lines: readonly string[]): GuidePart {

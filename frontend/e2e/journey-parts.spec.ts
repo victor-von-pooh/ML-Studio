@@ -52,7 +52,7 @@ function writeWeather(): string {
   return file
 }
 
-/** 手元のデータを入れる前の答え (docs/TUTORIAL.md の付録の答え. 問いは答えた順に出るので, この順に答える) */
+/** 手元のデータを入れる前の答え (チュートリアルの付録の答え. 問いは答えた順に出るので, この順に答える) */
 const BEFORE_DATA: [string, unknown][] = [
   ['issue.owner', '自分'],
   ['issue.pain', '傘を持っていくかを決められず、濡れたり無駄に持ち歩いたりする'],

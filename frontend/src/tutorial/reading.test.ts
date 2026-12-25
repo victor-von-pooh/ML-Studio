@@ -158,7 +158,7 @@ describe('画面を操作しない章の台本', () => {
     // 気象庁のページの手順の文では, 欄の気象庁のページへのリンクのほかは光らせない
     const lit = new Set(CHAPTER2_GUIDE.flatMap((step) => step.lineTargets!))
     expect(lit).toEqual(new Set([none, jmaLink, nextChapter]))
-    // 欄の手順の文は TUTORIAL.md と同じ言い方 (チェックを入れる, ダウンロードする) にする
+    // 欄の手順の文は「チェックを入れる」「ダウンロードする」と言い, 「印を付ける」「落とす」とは言わない
     const chapter = CHAPTERS.find((item) => item.number === 2)!
     const panel = JSON.stringify(chapter)
     expect(panel).not.toMatch(/落と|印を/)

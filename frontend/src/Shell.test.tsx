@@ -59,12 +59,6 @@ const mockStageApp = vi.hoisted(() => async (app: string) => {
           <button type="button" onClick={() => props.onProjectsChange()}>
             一覧が変わった
           </button>
-          <a href="https://github.com/victor-von-pooh/ML-Studio/blob/main/docs/TUTORIAL.md">
-            ML-Studio のチュートリアル
-          </a>
-          <a href="https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md">
-            操作ガイド
-          </a>
         </div>
       )
     },
@@ -2137,29 +2131,6 @@ describe('チュートリアルの欄', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: '問題の設定を開く' }))
     await waitForStage('ML-Pathfinder')
     expect(within(panel()).queryByRole('button', { name: '問題の設定を開く' })).toBeNull()
-  })
-
-  it('段階の画面の中の GitHub のチュートリアルへのリンクは, 欄を最初の章から開く', async () => {
-    mockProblems([])
-    localStorage.setItem('studio-tutorial', JSON.stringify({ open: false, chapter: 6 }))
-    await renderShell()
-    const link = screen.getByRole('link', { name: 'ML-Studio のチュートリアル' })
-    // 既定の動き (GitHub を開く) を止める
-    expect(fireEvent.click(link)).toBe(false)
-    expect(screen.getByRole('heading', { name: '0. はじめに' })).toHaveFocus()
-  })
-
-  it('修飾キー付きで押したリンクと, チュートリアルでないリンクは横取りしない', async () => {
-    mockProblems([])
-    await renderShell()
-    const link = screen.getByRole('link', { name: 'ML-Studio のチュートリアル' })
-    // 新しいタブで開く操作 (修飾キー付き) と, 左以外のボタンの押下はブラウザに任せる
-    for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const)
-      expect(fireEvent.click(link, { [key]: true })).toBe(true)
-    expect(fireEvent.click(link, { button: 1 })).toBe(true)
-    // チュートリアルでないリンクはそのまま
-    expect(fireEvent.click(screen.getByRole('link', { name: '操作ガイド' }))).toBe(true)
-    expect(screen.queryByRole('complementary')).toBeNull()
   })
 
   it('狭い画面では重ねて出し, 後ろを inert にし, 畳むと右の端のつまみになる', async () => {

@@ -2,7 +2,6 @@ import type { StageKey } from '../stages.ts'
 
 /**
  * チュートリアルの欄に出す章の中身.
- * 章の分け方, 番号, 題は docs/TUTORIAL.md と同じにする (chapters.test.ts で確かめる).
  * 手順の中で「」に囲んだ所はボタンと欄の名前で, 画面に出ている文と同じにする. 画面の外の章 (気象庁のページ) の「」は
  * そのページの名前. 入れる値の列の名前などは `` で囲む (欄では等幅の字で出す)
  */
@@ -36,15 +35,15 @@ export interface TutorialLink {
 
 /** チュートリアルの章の 1 つ */
 export interface TutorialChapter {
-  /** 章の番号 (docs/TUTORIAL.md の見出しの番号. 0 から数える. 付録は null) */
+  /** 章の番号 (0 から数える. 付録は null) */
   number: number | null
-  /** 章の題 (docs/TUTORIAL.md の見出しから番号を外したもの) */
+  /** 章の題 (番号は付けない) */
   title: string
   /** この章で決めることの 1〜2 文 */
   summary: string
   /** 画面でする章の段階と段 (画面の外でする章は null) */
   place: TutorialPlace | null
-  /** 手順の見出しの前に出すリンク (止まったときの戻り方は, 画面でする章の説明の中に出すのでここに置かない) */
+  /** 手順の見出しの前に出すリンク */
   links?: TutorialLink[]
   /** 手順 (どの画面で, 何という名前のボタンや欄に, 何を入れるか) */
   steps: TutorialStep[]
@@ -92,12 +91,6 @@ export function reachedPanelStep(
 const JMA_DOWNLOAD: TutorialLink = {
   label: '気象庁の過去の気象データ・ダウンロード',
   href: 'https://www.data.jma.go.jp/risk/obsdl/index.php',
-}
-
-/** 操作ガイドの「困ったとき」(画面でする章で止まったときに開く. 欄の「この章の説明を読む」の中に出す) */
-export const TROUBLE: TutorialLink = {
-  label: '止まったときの戻り方 (操作ガイドの「困ったとき」)',
-  href: 'https://github.com/victor-von-pooh/ML-Studio/blob/main/docs/GUIDE.md#12-困ったとき',
 }
 
 /** 傘を例にしたチュートリアルの章 (0 章から 7 章と付録) */

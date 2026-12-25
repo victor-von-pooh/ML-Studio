@@ -46,7 +46,7 @@ import {
   nextRequiredStage,
   type ProgressMap,
 } from './lib/progress'
-import { isPlainClick, plainClick } from './lib/click'
+import { plainClick } from './lib/click'
 import { GLOW_FRAMES, GLOW_MS, useReducedMotion } from './lib/emil'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
@@ -68,7 +68,7 @@ import {
   type StageKey,
 } from './stages'
 import { CHAPTERS, reachedPanelStep } from './tutorial/chapters'
-import { isTutorialDocUrl, useTutorial, useWide } from './tutorial/state'
+import { useTutorial, useWide } from './tutorial/state'
 import { isOutlineGuide, isReadingGuide } from './tutorial/reading'
 import { guideFor } from './tutorial/script'
 import { Spotlight } from './tutorial/Spotlight'
@@ -931,15 +931,6 @@ export function Shell() {
     // 段を替えるときは, 次にすることのボタンと同じに履歴を増やす (戻るで前の段に戻すため)
     openWithPart(place.stage, null, placePart)
   }
-  // 段階の画面の中の, GitHub の docs/TUTORIAL.md へのリンク (問題の設定の段階の「まだ問題がありません」) は,
-  // GitHub を開かずに欄を最初の章から開く. 新しいタブで開く操作はブラウザに任せる
-  const openTutorialLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (!isPlainClick(event)) return
-    const link = event.target instanceof Element ? event.target.closest('a') : null
-    if (link === null || !isTutorialDocUrl(link.href)) return
-    event.preventDefault()
-    showTutorial(1)
-  }
   // 問題のページから段と段階を開く. 行き先の段を URL に入れて開く
   // 問題のページで問題の欄を「-」にしたときは, 問題の一覧のあるホームへ移す
   // (問題のページは問題が無いと出せないため). 問題を外した履歴を置き換え, 戻るで問題のページに
@@ -1121,7 +1112,6 @@ export function Shell() {
           <div
             id="stage"
             tabIndex={-1}
-            onClickCapture={openTutorialLink}
             className="relative min-h-0 flex-1 overflow-clip outline-none"
           >
             {location.home ? (

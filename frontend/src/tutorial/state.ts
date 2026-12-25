@@ -100,19 +100,3 @@ export function useWide(): boolean {
     return () => query.removeEventListener('change', onChange)
   }, isWide)
 }
-
-/**
- * GitHub の docs/TUTORIAL.md へのリンクか. 段階の画面 (問題の設定の「まだ問題がありません」) が出すリンクを,
- * GitHub を開かずにチュートリアルの欄で開くために見分ける
- */
-export function isTutorialDocUrl(href: string): boolean {
-  try {
-    const url = new URL(href)
-    return (
-      url.hostname === 'github.com' &&
-      /\/ML-Studio\/blob\/[^/]+\/docs\/TUTORIAL\.md$/.test(url.pathname)
-    )
-  } catch {
-    return false
-  }
-}

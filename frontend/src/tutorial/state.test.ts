@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 
-import { TUTORIAL_KEY, clampChapter, isTutorialDocUrl, readTutorial, useTutorial } from './state'
+import { TUTORIAL_KEY, clampChapter, readTutorial, useTutorial } from './state'
 
 describe('チュートリアルの欄の状態', () => {
   beforeEach(() => localStorage.clear())
@@ -22,16 +22,6 @@ describe('チュートリアルの欄の状態', () => {
     expect(clampChapter(4)).toBe(4)
   })
 
-  it('GitHub の ML-Studio の docs/TUTORIAL.md へのリンクだけを見分ける', () => {
-    expect(
-      isTutorialDocUrl('https://github.com/victor-von-pooh/ML-Studio/blob/main/docs/TUTORIAL.md'),
-    ).toBe(true)
-    expect(
-      isTutorialDocUrl('https://github.com/victor-von-pooh/ML-Pathfinder/blob/main/docs/GUIDE.md'),
-    ).toBe(false)
-    expect(isTutorialDocUrl('https://example.com/ML-Studio/blob/main/docs/TUTORIAL.md')).toBe(false)
-    expect(isTutorialDocUrl('not a url')).toBe(false)
-  })
   it('別のタブで章を替えると, この欄も同じ章と開閉になる', () => {
     const tabA = renderHook(() => useTutorial())
     const tabB = renderHook(() => useTutorial())

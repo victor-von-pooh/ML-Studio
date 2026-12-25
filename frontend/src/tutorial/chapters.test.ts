@@ -1,16 +1,7 @@
-import tutorialMd from '../../../docs/TUTORIAL.md?raw'
-
-import { CHAPTERS, chapterHeading, chapterPosition, reachedPanelStep } from './chapters'
-
-/** docs/TUTORIAL.md の章の見出し (`## 0. はじめに` と `## 付録 …`) を順に読む */
-function docHeadings(): string[] {
-  return [...tutorialMd.matchAll(/^## (\d+\. .+|付録 .+)$/gm)].map((match) => match[1] ?? '')
-}
+import { CHAPTERS, chapterPosition, reachedPanelStep } from './chapters'
 
 describe('チュートリアルの章', () => {
-  it('章の数, 番号, 題が docs/TUTORIAL.md と同じ', () => {
-    expect(CHAPTERS.map(chapterHeading)).toEqual(docHeadings())
-    // 番号は 0 から順に振り, 付録は最後に置く
+  it('章の番号は 0 から順に振り, 付録は最後に置く', () => {
     const numbers = CHAPTERS.map((chapter) => chapter.number)
     expect(numbers).toEqual([...numbers.filter((n) => n !== null).map((_, i) => i), null])
   })

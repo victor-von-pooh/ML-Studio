@@ -15,7 +15,6 @@ import type { ReactNode, RefObject } from 'react'
 
 import {
   CHAPTERS,
-  TROUBLE,
   chapterHeading,
   chapterPosition,
   type TutorialLink,
@@ -149,7 +148,7 @@ const NEXT_FILLED = `inline-flex items-center gap-1 rounded-md border px-2.5 py-
 
 /**
  * チュートリアルの欄. 章の題, 今の位置, 手順の見出しと, 前の章, 次の章, 閉じるのボタンを
- * 出す. この章で決めること, 画面の案内の注意, 止まったときの戻り方, 手順の全文, 自分の課題なら, 傘の課題での答えは,
+ * 出す. この章で決めること, 画面の案内の注意, 手順の全文, 自分の課題なら, 傘の課題での答えは,
  * 「この章の説明を読む」で開いたときだけ出す. 広い画面では段階の画面の右に並べ, 狭い画面では重ねて出す
  */
 export function TutorialPanel({
@@ -364,7 +363,6 @@ export function TutorialPanel({
                 {guideNote(guide.active, guide.reading === true)}
               </p>
             )}
-            {item.place !== null && <Links links={[TROUBLE]} />}
             <h3 className="mt-4 text-sm font-bold">手順</h3>
             <ol aria-label="手順の全文" className="mt-1 list-decimal space-y-2 pl-5 text-sm">
               {item.steps.map((step) => (

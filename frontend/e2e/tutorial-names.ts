@@ -210,7 +210,7 @@ export class ScreenWords {
     expect
       .soft(
         missing,
-        'チュートリアルの欄の手順の名前が画面にありません. 画面の文に合わせて frontend/src/tutorial/chapters.ts と docs/TUTORIAL.md を直してください',
+        'チュートリアルの欄の手順の名前が画面にありません. 画面の文に合わせて frontend/src/tutorial/chapters.ts を直してください',
       )
       .toEqual([])
     const arrived = Object.keys(waiting).filter((name) => this.has(name))
