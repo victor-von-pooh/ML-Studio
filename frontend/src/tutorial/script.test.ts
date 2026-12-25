@@ -718,6 +718,89 @@ describe('画面の案内の台本', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it('「データを入れる」を押した後の間に使う人がファイルを選び終えていれば, 止まらずに進み, 開くと伝える文を飛ばす', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    const pickStep = CHAPTER3_PARTS.flat().find((step) =>
+      guideText(step).includes('ファイルを選ぶダイアログが開きます'),
+    )!
+    for (const fast of [false, true]) {
+      document.body.innerHTML = `<nav aria-label="問いの節"><button>5 解き方</button></nav>
+        <h2>5. 解き方</h2>
+        <div><p id="n-data.source">次に答える問い</p><input id="q-data.source" /><button>データを入れる</button></div>`
+      const open = Array.from(document.querySelectorAll('button')).find(
+        (button) => button.textContent === 'データを入れる',
+      )!
+      open.addEventListener('click', () => {
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="手元のデータを選ぶ"><input aria-label="パス" /></dialog>',
+        )
+        if (!fast) return
+        // 押した後の間に使う人がファイルを選び, 読み方を決めるダイアログが開いた
+        document.querySelector('dialog')!.remove()
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="読み方を決める: data.csv"><button>作る列を足す</button></dialog>',
+        )
+      })
+      const pressed: string[] = []
+      const calls: string[] = []
+      const ctx = fakeContext(pressed)
+      ctx.memo.problem = 'p1'
+      ctx.say = async (line) => void calls.push(`say ${line}`)
+      ctx.jump = (line) => void calls.push(`jump ${line}`)
+      ctx.waitUser = async (_target, _text, done) => void calls.push(`wait ${done()}`)
+      await pickStep.run(ctx)
+      expect(pressed).toEqual(['データを入れる'])
+      // 選び終えていれば, 「ファイルを選ぶダイアログが開きます。」(2) を飛ばし, 待つ文も出さない
+      expect(calls).toEqual(
+        fast
+          ? ['say 1', 'jump 3', 'say 3', 'wait true']
+          : ['say 1', 'say 2', 'say 3', 'wait false'],
+      )
+    }
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('「データを入れる」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止まらずに「データを入れる」を光らせて待つ', async () => {
+    window.history.replaceState(null, '', '/problem/problems/p1')
+    document.body.innerHTML = `<nav aria-label="問いの節"><button>5 解き方</button></nav>
+      <h2>5. 解き方</h2>
+      <div><p id="n-data.source">次に答える問い</p><input id="q-data.source" /><button>データを入れる</button></div>`
+    const open = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'データを入れる',
+    )!
+    open.addEventListener('click', () =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<dialog open aria-label="手元のデータを選ぶ"><input aria-label="パス" /></dialog>',
+      ),
+    )
+    const pressed: string[] = []
+    const calls: string[] = []
+    const ctx = fakeContext(pressed)
+    ctx.memo.problem = 'p1'
+    const press = ctx.press
+    ctx.press = async (element) => {
+      await press(element)
+      // 押した後の間にダイアログが開き, 使う人が選ばずに閉じた
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      document.querySelector('dialog')!.remove()
+    }
+    ctx.say = async (line) => void calls.push(`say ${line}`)
+    ctx.jump = (line) => void calls.push(`jump ${line}`)
+    ctx.waitUser = async (target, _text, done) =>
+      void calls.push(`wait ${done()} ${target(document)?.textContent}`)
+    const pickStep = CHAPTER3_PARTS.flat().find((step) =>
+      guideText(step).includes('ファイルを選ぶダイアログが開きます'),
+    )!
+    await pickStep.run(ctx)
+    expect(pressed).toEqual(['データを入れる'])
+    // 開くと伝える文 (2) を飛ばし, 「データを入れる」を光らせて, もう一度開いてもらう
+    expect(calls).toEqual(['say 1', 'jump 3', 'say 3', 'wait false データを入れる'])
+    window.history.replaceState(null, '', '/')
+  })
+
   it('読み方を決めるダイアログを使う人が閉じていたら, ファイルを選ぶ所からやり直す', async () => {
     window.history.replaceState(null, '', '/problem/problems/p1')
     document.body.innerHTML = `<nav aria-label="問いの節"><button>5 解き方</button></nav>
@@ -2415,6 +2498,70 @@ describe('5 章の台本', () => {
     // 次の手順で最初に押すのは, 最後に指した「段をつないで推論する」
     const next = CHAPTER5_GUIDE[2]!
     expect((next.firstTarget ?? next.target)(document)?.id).toBe('run')
+  })
+
+  it('「選ぶ」を押した後の間に使う人がファイルを選び終えていれば, 止まらずに進み, 開くと伝える文を飛ばす', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = chainPage()
+    document.querySelector('button')!.addEventListener('click', () => {
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<dialog open aria-label="推論するデータ"><label for="p">パス</label><input id="p"></dialog>',
+      )
+      // 押した後の間に使う人がファイルを選び, ダイアログが閉じて欄にファイルが入った
+      document.querySelector('dialog')!.remove()
+      ;(document.getElementById('src') as HTMLInputElement).value = '~/data/recent.csv'
+      reading('学習のときと同じ読み方で読めます (14 行)。', true)
+    })
+    const calls: string[] = []
+    const ctx = recording(calls)
+    ctx.waitUser = async (_target, _text, done) => void calls.push(`wait ${done()}`)
+    await CHAPTER5_GUIDE[1]!.run(ctx)
+    // 「ファイルを選ぶダイアログが開きます。」(4) を飛ばし, 待つ文も出さない
+    expect(calls).toEqual([
+      'say 0 s0',
+      'say 1',
+      'say 2',
+      'say 3 選ぶ',
+      'press 選ぶ',
+      'jump 5',
+      'say 5',
+      'wait true',
+      'say 6 学習のときと同じ読み方で読めます (14 行)。',
+      'say 7 run',
+      'say 7',
+    ])
+  })
+
+  it('「選ぶ」を押した後の間に使う人がファイルを選ばずにダイアログを閉じたら, 止まらずに「選ぶ」を光らせて待つ', async () => {
+    window.history.replaceState(null, '', '/infer/chains/p1?project=p1')
+    document.body.innerHTML = chainPage()
+    document
+      .querySelector('button')!
+      .addEventListener('click', () =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<dialog open aria-label="推論するデータ"><label for="p">パス</label><input id="p"></dialog>',
+        ),
+      )
+    const calls: string[] = []
+    const ctx = recording(calls)
+    const press = ctx.press
+    ctx.press = async (element) => {
+      await press(element)
+      // 押した後の間にダイアログが開き, 使う人が選ばずに閉じた (欄は空のまま)
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      document.querySelector('dialog')!.remove()
+    }
+    ctx.waitUser = async (target, _text, done) => {
+      calls.push(`wait ${done()} ${target(document)?.textContent}`)
+      // 使う人がもう一度開いてファイルを選んだ
+      ;(document.getElementById('src') as HTMLInputElement).value = '~/data/recent.csv'
+      reading('学習のときと同じ読み方で読めます (14 行)。', true)
+    }
+    await CHAPTER5_GUIDE[1]!.run(ctx)
+    // 開くと伝える文 (4) を飛ばし, 「選ぶ」を光らせて, もう一度開いてもらう
+    expect(calls.slice(4, 8)).toEqual(['press 選ぶ', 'jump 5', 'say 5', 'wait false 選ぶ'])
   })
 
   it('学習のときの読み方で読めなければ, 何をすればよいかを出して推論できる形になるまで待つ', async () => {
