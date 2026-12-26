@@ -88,7 +88,11 @@ CONCLUSION = {
 NEXT = {"text": "問い合わせの回数を足すと良くなるか", "kind": "usable"}
 
 # 段をつないだ推論の結果の記録
-CHAIN = {"final": "傘", "parts": [{"id": "気温"}, {"id": "傘"}]}
+CHAIN = {
+    "problem_id": PROBLEM,
+    "final": "傘",
+    "parts": [{"id": "気温"}, {"id": "傘"}],
+}
 
 
 def brief(level: Optional[str], **extra: Any) -> dict[str, Any]:
@@ -179,7 +183,8 @@ class Answers:
                 (
                     item
                     for item in self.made_results("b-1")
-                    if item.get("chain") or not self.parts
+                    if item.get("chain", {}).get("problem_id") == PROBLEM
+                    or not self.parts
                 ),
                 key=lambda item: str(item["created_at"]),
             )
@@ -1372,8 +1377,11 @@ def test_list_renewed(answers: Answers, level: str, parted: bool) -> None:
     # 答えの根拠にした結果が最も新しい間は, 読まない
     later = "2126-12-01T10:00:00+09:00"
     if parted:
-        # 1 つの段だけの結果は, 後からできても最終の答えではない
+        # 1 つの段だけの結果と, 同じ推論パッケージを段に使うほかの問題の結果は,
+        # 後からできても, この問題の最終の答えではない
+        other = {"chain": {**CHAIN, "problem_id": "f" * 12}}
         answers.results.append(brief(level, created_at=later))
+        answers.results.append(brief(level, created_at=later, **other))
     answers.reads.clear()
     link = answers.listed()["theme"]
     assert "renewed" not in link and answers.reads == []
@@ -1384,9 +1392,9 @@ def test_list_renewed(answers: Answers, level: str, parted: bool) -> None:
     answers.results.append(brief(level, created_at=later, **chain))
     if parted:
         # その後に 1 つの段だけの結果ができても, 段をつないだ結果で決める
-        other = "unknown" if level in ("good", "bad") else "good"
+        single = "unknown" if level in ("good", "bad") else "good"
         later = "2126-12-03T10:00:00+09:00"
-        answers.results.append(brief(other, created_at=later))
+        answers.results.append(brief(single, created_at=later))
     answers.reads.clear()
     link = answers.listed()["theme"]
     assert answers.reads == [PROBLEM]
