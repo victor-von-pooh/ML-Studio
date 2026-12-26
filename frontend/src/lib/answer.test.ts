@@ -21,23 +21,26 @@ import {
   formOf as formFrom,
   initialForm,
   isHeld,
-  isOutdated,
   isSaved,
   isStuck,
   isUnchanged,
   keptAnswer,
   measureBody,
-  missingNotes,
+  missingFrom,
+  outdatedOf,
   readDraft,
+  replacedAnswer,
   settleNext,
   unsentOf,
   verdictOf,
   withMeasured,
+  withSeen,
   withoutAnswer,
   withoutNext,
   writeDraft,
   type AnswerDraft,
   type AnswerForm,
+  type AnswerSource,
 } from './answer'
 
 /** 言い切れない推論の結果 */
@@ -48,11 +51,18 @@ const stuck = {
 
 /** 1 つ目の問いの答えを見直すときの元の値 */
 const again = (question = firstOf()) =>
-  sourceOf({ theme: themeOf({ questions: [question] }), question: FIRST })
+  sourceOf({ theme: themeOf({ questions: [question] }), question: FIRST, keeps: true })
 
-/** 下書きのままの欄に, 今の推論の結果を見て触った欄を重ねる */
+/** 何も書いていない書きかけに, 今の画面を見て欄を 1 つずつ書く */
+const draftOf = (touched: Partial<AnswerForm>, source: AnswerSource = sourceOf()): AnswerDraft =>
+  Object.entries(touched).reduce<AnswerDraft>(
+    (draft, [key, value]) => editDraft(source, draft, key as keyof AnswerForm, value),
+    { touched: {}, seen: {} },
+  )
+
+/** 下書きのままの欄に, 今の結果を見て触った欄を重ねる */
 const formOf = (source = sourceOf(), touched: Partial<AnswerForm> = {}) =>
-  formFrom(source, { touched, result: source.result?.id ?? null })
+  formFrom(source, draftOf(touched, source))
 
 describe('答えと次の問いの下書き', () => {
   it('初めての答えは, 推論の結果の下書きを入れる', () => {
@@ -76,12 +86,14 @@ describe('答えと次の問いの下書き', () => {
     expect(evidenceOf(source)[0]).toMatchObject({ name: '需要の推論', problem: PROBLEM })
 
     const evidence = conclusionOf().evidence.map((item) => ({ ...item, id: 'dddddddddddd' }))
-    const old = { ...again(firstOf({ conclusions: [conclusionOf({ evidence })] })), renewed: true }
+    const old = { ...again(firstOf({ conclusions: [conclusionOf({ evidence })] })), keeps: false }
     expect(keptAnswer(old)).toBeNull()
+    expect(replacedAnswer(old)?.version).toBe(1)
     expect(initialForm(old).answer).toBe('12 店のうち 3 店で発注を増やす。')
     expect(evidenceOf(old).map((item) => item.id)).toEqual([RESULT, JOB])
-    // 新しい結果が出ていなければ, 前の答えの根拠が今の結果に無くても前の答えを出す
-    expect(keptAnswer({ ...old, renewed: false })?.version).toBe(1)
+    // そのまま使えるなら, 前の答えの根拠が今の結果に無くても前の答えを出す
+    expect(keptAnswer({ ...old, keeps: true })?.version).toBe(1)
+    expect(replacedAnswer({ ...old, keeps: true })).toBeNull()
   })
 
   it('問い方を替えると, 書き直していない問いの文だけがその問い方の下書きに替わる', () => {
@@ -117,7 +129,7 @@ describe('答えを確定できるか', () => {
     expect(isStuck(sourceOf(), formOf())).toBe(false)
     expect(isHeld(source, formOf(source))).toBe(false)
 
-    const answered = { ...again(), ...stuck, renewed: true }
+    const answered = { ...again(), ...stuck, renewed: true, keeps: false }
     const form = formOf(answered, { answer: '', nextText: '' })
     expect(isHeld(answered, form)).toBe(true)
     expect(formErrors(answered, form)).toEqual({ nextText: '次の問いを書いてください。' })
@@ -205,12 +217,36 @@ describe('前のモデルと同じ行で測った結果', () => {
       expect(body({ kind: 'choose', margin })).toMatchObject({ margin: null })
   })
 
-  it('限界の欄に入っていない注意だけを返す', () => {
-    const { report } = measuredOf()
-    const [note] = report!.notes
-    expect(missingNotes(null, [])).toEqual([])
-    expect(missingNotes(report, ['ほかの限界'])).toEqual([note])
-    expect(missingNotes(report, [` ${note} `])).toEqual([])
+  it('限界の欄に入っていない文だけを返す', () => {
+    const [note] = measuredOf().cautions
+    expect(missingFrom([], [])).toEqual([])
+    expect(missingFrom([note!], ['ほかの限界'])).toEqual([note])
+    expect(missingFrom([note!], [` ${note} `])).toEqual([])
+  })
+
+  it('前の答えは, 測り終えてそのまま使えると分かったときだけ欄に入れ, 測った結果の根拠は今のものにする', () => {
+    const past = measuredOf().draft.evidence[0]!
+    const answered = conclusionOf({
+      evidence: [
+        { ...past, id: 'm0', problem: { id: PROBLEM, name: '需要', missing: false } },
+        ...conclusionOf().evidence,
+      ],
+    })
+    const theme = themeOf({ questions: [firstOf(), secondOf({ conclusions: [answered] })] })
+    const source = measuringOf({ theme })
+    expect(initialForm(source).answer).toBe('')
+
+    const kept = withMeasured(source, measuredOf({ keeps: true }))
+    expect(initialForm(kept).answer).toBe(answered.answer)
+    expect(evidenceOf(kept).map((item) => item.id)).toEqual(['m1', RESULT])
+
+    const changed = withMeasured(source, measuredOf())
+    expect(initialForm(changed)).toMatchObject({
+      answer: '使ってよい線に届いています。',
+      verdict: 'good',
+    })
+    expect(evidenceOf(changed).map((item) => item.id)).toEqual(['m1', RESULT, JOB])
+    expect(replacedAnswer(changed)).toBe(answered)
   })
 
   it('見た結果の番号と気にしない差の範囲を送り, 測っていなければ番号を送らない', () => {
@@ -284,16 +320,13 @@ describe('書きかけ', () => {
   const NEW = 'dddddddddddd'
   /** 推論をやり直した後の元の値 */
   const renewed = sourceOf({ result: { id: NEW, level: 'good' } })
-  const draftOf = (touched: Partial<AnswerForm>, result: string | null = RESULT): AnswerDraft => ({
-    touched,
-    result,
-  })
+  const empty: AnswerDraft = { touched: {}, seen: {} }
 
-  it('触った欄だけを, 見ていた推論の結果と一緒に問題ごとに残し, 空にすると消す', () => {
+  it('触った欄だけを, 見ていたものと一緒に問題ごとに残し, 空にすると消す', () => {
     const draft = draftOf({ answer: '使える。', limits: ['休日'] })
     writeDraft(PROBLEM, draft)
     expect(readDraft(PROBLEM)).toEqual(draft)
-    expect(readDraft('222222222222')).toEqual(draftOf({}, null))
+    expect(readDraft('222222222222')).toEqual(empty)
     writeDraft(PROBLEM, draftOf({}))
     expect(localStorage).toHaveLength(0)
   })
@@ -301,37 +334,91 @@ describe('書きかけ', () => {
   it('壊れた値と形の違う欄は除く', () => {
     for (const saved of ['{', 'null', '3', '{"touched":null}']) {
       localStorage.setItem(`studio-answer:${PROBLEM}`, saved)
-      expect(readDraft(PROBLEM)).toEqual(draftOf({}, null))
+      expect(readDraft(PROBLEM)).toEqual(empty)
     }
     const touched = { answer: 3, limits: [1], verdict: 'maybe', kind: 'usable', toString: 'x' }
-    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify({ touched, result: 3 }))
-    expect(readDraft(PROBLEM)).toEqual(draftOf({ kind: 'usable' }, null))
+    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify({ touched, seen: 3 }))
+    expect(readDraft(PROBLEM)).toEqual({ touched: { kind: 'usable' }, seen: {} })
   })
 
-  it('推論の結果が替わると, 前に選んだ答えだけを外し, 選び直すまで新しい結果の答えにしない', () => {
+  it('推論の結果だけを一緒に残していた前の書きかけも読む', () => {
+    const saved = { touched: { answer: '使える。', line: '1' }, result: RESULT }
+    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify(saved))
+    const draft = readDraft(PROBLEM)
+    expect(draft).toEqual(draftOf({ answer: '使える。', line: '1' }))
+    expect(outdatedOf(sourceOf(), draft)).toBeNull()
+    expect(outdatedOf(renewed, draft)).toEqual({ cause: 'result', written: true })
+    // 測った結果は見ていなかったので, 測り終えたら確かめてもらう
+    const after = withMeasured(measuringOf(), measuredOf())
+    expect(outdatedOf(after, draft)).toEqual({ cause: 'measured', written: true })
+  })
+
+  it('推論の結果が替わると, 前に選んだ答えを外し, 書いた文は使うかを選ぶまで残す', () => {
     const draft = draftOf({ verdict: 'good', line: '0.5', answer: '線に届く。' })
-    expect(isOutdated(sourceOf(), draft)).toBe(false)
-    expect(isOutdated(renewed, draft)).toBe(true)
+    expect(outdatedOf(sourceOf(), draft)).toBeNull()
+    expect(outdatedOf(renewed, draft)).toEqual({ cause: 'result', written: true })
     expect(formFrom(renewed, draft)).toMatchObject({ verdict: null, answer: '線に届く。' })
     // 答えの欄を触っていなければ, 新しい下書きに替わるだけ
-    expect(isOutdated(renewed, draftOf({ goal: '別の目標', nextText: '次' }))).toBe(false)
+    expect(outdatedOf(renewed, draftOf({ goal: '別の目標', nextText: '次' }))).toBeNull()
 
-    const written = editDraft(renewed, draft, 'answer', '書き直した。')
-    expect(isOutdated(renewed, written)).toBe(true)
-    const chosen = editDraft(renewed, written, 'verdict', 'unclear')
-    expect(chosen).toEqual(
-      draftOf({ verdict: 'unclear', line: '0.5', answer: '書き直した。' }, NEW),
-    )
-    expect(withoutAnswer(draft).touched).toEqual({ line: '0.5' })
+    // 答えを選び直しただけでは, 前の結果を見て書いた文を確定できない
+    const chosen = editDraft(renewed, draft, 'verdict', 'unclear')
+    expect(formFrom(renewed, chosen).verdict).toBe('unclear')
+    expect(outdatedOf(renewed, chosen)).toEqual({ cause: 'result', written: true })
+    expect(formErrors(renewed, formFrom(renewed, chosen), true)).toHaveProperty('answer')
+    // 書き直すか, そのまま使うと決めれば確定できる. 答えを選び直していなければ, 選ぶまで残る
+    expect(outdatedOf(renewed, editDraft(renewed, chosen, 'answer', '線に届かない。'))).toBeNull()
+    expect(outdatedOf(renewed, withSeen(renewed, chosen))).toBeNull()
+    expect(outdatedOf(renewed, withSeen(renewed, draft))).toEqual({
+      cause: 'result',
+      written: false,
+    })
+    expect(withoutAnswer(draft)).toEqual({ touched: { line: '0.5' }, seen: {} })
   })
 
-  it('答えを選ばない問い方では, 文を直すまで確定させない', () => {
+  it('測った結果か線が変わって下書きが変わると, 前の下書きに書き足した文を確かめてもらう', () => {
+    const source = measuringOf()
+    const [seen, evidence] = [withMeasured(source, measuredOf()), measuredOf().draft.evidence]
+    const draft = draftOf({ answer: '使ってよい線に届いています。店長も納得。', line: '1' }, seen)
+    expect(outdatedOf(seen, draft)).toBeNull()
+    // 測り直している間は, 変わったかがまだ分からない
+    expect(outdatedOf(source, draft)).toBeNull()
+
+    const [rows, ...rest] = evidence
+    for (const changed of [
+      { answer: '使ってよい線に届いていません。' },
+      { evidence: [{ ...rows!, text: '評価用の同じ 598 行で、前のモデルが 0.1。' }, ...rest] },
+      { evidence: rest },
+    ]) {
+      const now = withMeasured(source, measuredOf({ draft: { ...measuredOf().draft, ...changed } }))
+      expect(outdatedOf(now, draft)).toEqual({ cause: 'draft', written: true })
+      expect(outdatedOf(now, withSeen(now, draft))).toBeNull()
+    }
+    // 番号が替わっても, 下書きと数の文が同じなら確かめてもらわない
+    const same = [{ ...rows!, id: 'm9' }, ...rest]
+    const renumbered = measuredOf({ draft: { ...measuredOf().draft, evidence: same } })
+    expect(outdatedOf(withMeasured(source, renumbered), draft)).toBeNull()
+  })
+
+  it('測り終える前に書いた文は, 測り終えたら確かめてもらう', () => {
+    const source = measuringOf()
+    const after = withMeasured(source, measuredOf())
+    expect(outdatedOf(after, draftOf({ answer: '良くなるはず。' }, source))).toEqual({
+      cause: 'measured',
+      written: true,
+    })
+    // 前に測った結果を見て書いた文の続きを, 測り終える前に書いても, 見ていたことは残る
+    const before = draftOf({ answer: '使える。' }, after)
+    expect(outdatedOf(after, editDraft(source, before, 'answer', '使えそう。'))).toBeNull()
+  })
+
+  it('ほかの欄を直しても, 前の結果を見て書いた文を確かめたことにはしない', () => {
     const draft = draftOf({ kind: 'describe', answer: '0.4 だった。' })
     const form = formFrom(renewed, draft)
     expect(formErrors(renewed, form, true)).toHaveProperty('answer')
     expect(formErrors(renewed, form, false)).toEqual({})
-    expect(isOutdated(renewed, editDraft(renewed, draft, 'line', '1'))).toBe(true)
-    expect(isOutdated(renewed, editDraft(renewed, draft, 'answer', '0.9 だった。'))).toBe(false)
+    expect(outdatedOf(renewed, editDraft(renewed, draft, 'line', '1'))).not.toBeNull()
+    expect(outdatedOf(renewed, editDraft(renewed, draft, 'answer', '0.9 だった。'))).toBeNull()
   })
 
   it('もう進んだ問いと同じ文は, 次の問いの欄から外す', () => {

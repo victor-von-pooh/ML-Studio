@@ -1,7 +1,7 @@
 import { askedOf, type AnswerSource, type Report, type ReportRow } from './lib/answer'
 import type { Measuring } from './lib/measuring'
 import { nameOf, useScreenNames } from './lib/names'
-import { againOf } from './lib/themes'
+import { againOf, type QuestionKind } from './lib/themes'
 import { AddAgain, Alert, Card, SECONDARY } from './ThemeParts'
 
 // 答えを決める画面の, 前のモデルと新しいモデルを同じ行で測った結果を出す所
@@ -80,10 +80,13 @@ function ReportView({ report }: { report: Report }) {
 /** 前のモデルとの比較 (測っている間, 測り終えたとき, 測れないとき, 比べられないとき) */
 export function MeasuredCard({
   source,
+  kind,
   measuring,
   onOpenAnswer,
 }: {
   source: AnswerSource
+  /** 書きかけの問い方 */
+  kind: QuestionKind
   measuring: Measuring
   /** 前の問いの答えと次の問いを決める画面を開く */
   onOpenAnswer: (project: string) => void
@@ -95,6 +98,11 @@ export function MeasuredCard({
   const reason = failure ?? measured?.reason ?? null
   const question = askedOf(source)
   const again = source.theme && question && againOf(source.theme, question)
+  const retryButton = (
+    <button type="button" onClick={retry} disabled={starting} className={SECONDARY}>
+      {starting ? '測っています。' : 'もう一度測る'}
+    </button>
+  )
   return (
     <Card title="前のモデルとの比較">
       {!source.measures ? (
@@ -103,7 +111,11 @@ export function MeasuredCard({
           {again && <AddAgain again={again} onOpenAnswer={onOpenAnswer} />}
         </div>
       ) : report !== null ? (
-        <ReportView report={report} />
+        <>
+          <ReportView report={report} />
+          {/* 前のモデルだけを測れなかったときは, 直した後にここで測り直せる */}
+          {!report.compared && <div>{retryButton}</div>}
+        </>
       ) : starting ? (
         <p role="status" className="text-[15px] text-ink-2">
           {`前のモデルと新しいモデルを、評価用に取り分けた${rows}で測っています。終わるまで、ほかの欄を書いて待てます。`}
@@ -111,10 +123,11 @@ export function MeasuredCard({
       ) : reason !== null ? (
         <Alert title="前のモデルと同じ行で測れませんでした。">
           <p>{reason}</p>
-          {failure === null && <p>答えは、推論の結果の判定から決めてください。</p>}
-          <button type="button" onClick={retry} className={SECONDARY}>
-            もう一度測る
-          </button>
+          {/* 「どれにするか」は, 比べられなければ言い切れない */}
+          {failure === null && kind !== 'choose' && (
+            <p>答えは、推論の結果の判定から決めてください。</p>
+          )}
+          {retryButton}
         </Alert>
       ) : null}
     </Card>

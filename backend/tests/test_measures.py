@@ -1,8 +1,9 @@
 import asyncio
+import hashlib
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from test_answers import CONCLUSION, PROBLEM, brief
 from test_theme_rows import ROWS, Rows, read_rows, write_rows
 
-from ml_studio.answer_api import UNCOMPARED
+from ml_studio.answer_api import UNVERIFIED_LINE
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_drafts import (
     Settings,
@@ -31,11 +32,13 @@ from ml_studio.theme_measures import (
     NO_ANSWERED,
     UNMEASURED,
 )
-from ml_studio.theme_reports import CHOICE_HEADS, NO_GAP
+from ml_studio.theme_reports import CHOICE_HEADS, NO_GAP, UNCOMPARED
 from ml_studio.theme_results import (
     ALONE_ROWS,
     COMPARED_ROWS,
+    UNDECIDED_CHOICE,
     UNDECIDED_ROWS,
+    Measured,
 )
 from ml_studio.theme_rows import INFER_AGAIN
 from ml_studio.theme_store import CHANGED_THEME
@@ -77,6 +80,29 @@ def hits_of(right: int, start: int = 0) -> Hits:
     hits: Hits = [int(start <= index < start + right) for index in range(HELD)]
 
     return hits
+
+
+def sent_evidence(seen: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """
+    下書きの根拠を, 答えを確定するときに送る形にする関数
+
+    Parameters
+    ----------
+    seen: Mapping[str, Any]
+        見ていた下書き (Measuring.measured の値)
+
+    Returns
+    ----------
+    evidence: list[dict[str, Any]]
+        kind, id, problem, text だけの根拠
+    """
+    names = ("kind", "id", "problem", "text")
+    evidence = [
+        {name: item[name] for name in names}
+        for item in seen["draft"]["evidence"]
+    ]
+
+    return evidence
 
 
 class Meter:
@@ -147,7 +173,13 @@ class Meter:
             {"learned": self.hits[name].count(None)},
             None if name in kinds else self.checked,
         )
-        number = f"m-{name}-{result['evaluation']['version'][:8]}"
+        # 本物と同じく, 同じ場所で作り直したモデルは番号が変わる
+        content = json.dumps(items).encode()
+        marks = (
+            result["evaluation"]["version"][:8],
+            hashlib.sha256(content).hexdigest()[:8],
+        )
+        number = "-".join(["m", name, *marks])
         self.kept[number] = result
 
         return {"id": number, **result}
@@ -400,7 +432,7 @@ class Measuring(Rows):
         self,
         problem: str,
         verdict: Optional[str],
-        seen: Optional[str],
+        seen: Mapping[str, Any],
         status: int = 201,
         **question: Any,
     ) -> dict[str, Any]:
@@ -413,8 +445,8 @@ class Measuring(Rows):
             問題の識別子
         verdict: Optional[str]
             「使ってよいか」の答え
-        seen: Optional[str]
-            見ていた測った結果の番号
+        seen: Mapping[str, Any]
+            見ていた下書き (measured の値)
         status: int = 201
             返るはずの状態の数
         **question: Any
@@ -425,10 +457,6 @@ class Measuring(Rows):
         found: dict[str, Any]
             応答の JSON
         """
-        evidence = [
-            {"kind": "measurement", "id": seen or "m-none"},
-            {"kind": "result", "id": SECOND},
-        ]
         found = self.answer(
             problem,
             status,
@@ -440,12 +468,10 @@ class Measuring(Rows):
             conclusion={
                 **CONCLUSION,
                 "verdict": verdict,
-                "evidence": [
-                    {**item, "problem": problem} for item in evidence
-                ],
+                "evidence": sent_evidence(seen),
             },
             next_question=None,
-            measurement=seen,
+            measurement=seen["measurement"],
         )
 
         return found
@@ -526,7 +552,7 @@ def test_measured_draft(answers: Measuring) -> None:
         "experiment",
     ]
     evidence = draft["evidence"][0]
-    assert evidence["id"] == found["measurement"]
+    assert evidence["id"].startswith(f"m-{NEW_BUNDLE}-")
     assert evidence["problem"] == problem and evidence["path"] is None
     for words in (gap, "新しいモデルが 0.800", "前のモデルが 0.600", "100 行"):
         assert words in evidence["text"]
@@ -572,7 +598,7 @@ def test_line_changed(answers: Measuring) -> None:
     problem = answers.start()
     first = answers.measured(problem, line=0.7)
     # 線が幅の中にあれば, まだ言い切れない
-    unsure = answers.measured(problem, line=0.8)
+    unsure = answers.measured(problem, line=0.8, reuse=True)
     assert (unsure["verdicts"], unsure["draft"]["verdict"]) == ([], None)
     assert unsure["undecided"]["reason"] == UNDECIDED_ROWS.format(
         COMPARED_ROWS
@@ -581,34 +607,35 @@ def test_line_changed(answers: Measuring) -> None:
     assert unsure["measurement"] == first["measurement"]
     assert first["name"] == COMPARED_ROWS and COMPARED_ROWS in first["ground"]
     assert unsure["report"] == first["report"]
-    missed = answers.measured(problem, line=0.95)
+    missed = answers.measured(problem, line=0.95, reuse=True)
     assert missed["verdicts"] == ["bad"]
     assert missed["draft"]["verdict"] == "bad"
 
     # 線が無ければ, 簡単なやり方と比べるだけなので「使ってよい」は選べない
-    lineless = answers.measured(problem)
+    lineless = answers.measured(problem, reuse=True)
     assert lineless["verdicts"] == ["unclear", "bad"]
 
     # 「どれにするか」は前のモデルと比べて選び, 「どうなっているか」は答えを
     # 求めない
-    chosen = answers.measured(problem, kind="choose")
+    chosen = answers.measured(problem, kind="choose", reuse=True)
     gap = first["report"]["headline"]
     assert chosen["draft"]["answer"] == CHOICE_HEADS["first"] + gap
     assert chosen["undecided"] is None and chosen["verdicts"] == []
-    same = answers.measured(problem, kind="choose", margin=0.5)
+    same = answers.measured(problem, kind="choose", margin=0.5, reuse=True)
     assert same["draft"]["answer"].startswith(CHOICE_HEADS["same"])
-    told = answers.measured(problem, kind="describe")
+    told = answers.measured(problem, kind="describe", reuse=True)
     assert told["draft"]["answer"] == gap
 
     assert len(answers.meter.asked) == 1
     assert len(answers.meter.answered) == 5
     sent = answers.meter.answered[0]
-    assert sent["measurement"] == first["measurement"]
+    evidence = first["draft"]["evidence"][0]
+    assert sent["measurement"] == evidence["id"]
     assert sent["set_aside"] is True and sent["current"] is None
     assert sent["other"].startswith("m-b-1-")
 
-    # 頼まれたら測り直す
-    answers.measured(problem, again=True)
+    # 画面を開いたときと, 頼まれたときは, 測ってもらう
+    answers.measured(problem)
     assert len(answers.meter.asked) == 2
     # 付け忘れると, 比べられないモデルを断ってもらえない
     sent_all = [body for _, body in answers.meter.asked]
@@ -634,21 +661,14 @@ def test_confirm(answers: Measuring) -> None:
     answers.meter.hits["current"] = hits_of(55)
     found = answers.measured(problem)
     assert (found["draft"]["verdict"], found["needs_line"]) == ("good", False)
-    theme = answers.decide(problem, "good", found["measurement"])["theme"]
+    theme = answers.decide(problem, "good", found)["theme"]
     question = theme["questions"][1]
     assert question["conclusions"][0]["verdict"] == "good"
-    kinds = [item["kind"] for item in question["conclusions"][0]["evidence"]]
-    assert kinds == ["measurement", "result"]
+    evidence = question["conclusions"][0]["evidence"]
+    kinds = [item["kind"] for item in evidence]
+    assert kinds == ["measurement", "result", "experiment"]
+    assert evidence[0]["text"] == found["draft"]["evidence"][0]["text"]
     assert question["marks"] == [] and theme["questions"][0]["marks"] == []
-    assert len(answers.meter.asked) == 1
-
-    # 線が無いまま「このままでよい」も選べる
-    path = f"/themes/{theme['id']}/questions/{question['id']}/kept"
-    evaluation = {"metric": {"name": "recall", "better": "higher"}}
-    theme = answers.edit_evaluation(theme, **evaluation)
-    assert theme["questions"][1]["marks"] != []
-    theme = answers.call("POST", path, {"revision": theme["revision"]})
-    assert theme["questions"][1]["marks"] == []
 
 
 def test_confirm_refused(answers: Measuring) -> None:
@@ -666,13 +686,13 @@ def test_confirm_refused(answers: Measuring) -> None:
     None
     """
     problem = answers.start()
-    number = answers.measured(problem, line=0.8)["measurement"]
-    refused = answers.decide(problem, "unclear", number, 400, line=0.8)
+    found = answers.measured(problem, line=0.8)
+    refused = answers.decide(problem, "unclear", found, 400, line=0.8)
     assert UNDECIDED_ROWS.format(COMPARED_ROWS) in refused["detail"]
     assert "測る件数を増やすと、はっきりします。" in refused["detail"]
 
     # 測った答えより良い答えは選べず, 控えめな答えは選べる
-    refused = answers.decide(problem, "good", number, 400)
+    refused = answers.decide(problem, "good", found, 400)
     assert refused["detail"] == (
         "前のモデルと同じ行で測った結果が「条件付き」なので、選べる答えは"
         "「条件付き」「使えない」だけです。"
@@ -682,7 +702,7 @@ def test_confirm_refused(answers: Measuring) -> None:
     body = {**CONCLUSION, "verdict": "good", "revision": theme["revision"]}
     refused = answers.call("POST", f"{path}/conclusions", body, 400)
     assert "前のモデルと同じ行で測った結果が" in refused["detail"]
-    assert answers.decide(problem, "bad", number)["failure"] is None
+    assert answers.decide(problem, "bad", found)["failure"] is None
 
 
 def test_confirm_theme(answers: Measuring) -> None:
@@ -702,13 +722,13 @@ def test_confirm_theme(answers: Measuring) -> None:
     answers.infer(problem, "unknown")
     answers.meter.hits["current"] = hits_of(55)
     theme = answers.draft(problem)["theme"]
-    question = theme["questions"][1]["id"]
-    done = answers.call(
-        "POST",
-        f"/themes/{theme['id']}/questions/{question}/conclusions",
-        {**CONCLUSION, "verdict": "good", "revision": theme["revision"]},
-        201,
-    )
+    path = f"/themes/{theme['id']}/questions/{theme['questions'][1]['id']}"
+    body = {**CONCLUSION, "verdict": "good", "revision": theme["revision"]}
+    # 測った結果を根拠に入れずには, 確定できない
+    refused = answers.call("POST", f"{path}/conclusions", body, 409)
+    assert refused["detail"] == CHANGED_ROWS
+    body["evidence"] = sent_evidence(answers.measured(problem))
+    done = answers.call("POST", f"{path}/conclusions", body, 201)
     assert done["questions"][1]["conclusions"][0]["verdict"] == "good"
 
 
@@ -729,8 +749,8 @@ def test_confirm_changed(answers: Measuring, seen: Optional[str]) -> None:
     None
     """
     problem = answers.start()
-    answers.measured(problem, line=0.7)
-    refused = answers.decide(problem, "good", seen, 409, line=0.7)
+    found = {**answers.measured(problem, line=0.7), "measurement": seen}
+    refused = answers.decide(problem, "good", found, 409, line=0.7)
     assert refused["detail"] == CHANGED_ROWS
 
 
@@ -749,7 +769,7 @@ def test_restart(answers: Measuring) -> None:
     None
     """
     problem = answers.start()
-    number = answers.measured(problem, line=0.7)["measurement"]
+    found = answers.measured(problem, line=0.7)
     apis = {
         "problem": answers.problem_stage(),
         "train": answers.train_stage(),
@@ -759,9 +779,10 @@ def test_restart(answers: Measuring) -> None:
         create_studio_api(apis, themes_dir=answers.directory)
     ) as client:
         answers.client = client
-        done = answers.decide(problem, "good", number, line=0.7)
+        again = answers.measured(problem, line=0.7, reuse=True)
+        assert again["measurement"] == found["measurement"]
+        done = answers.decide(problem, "good", found, line=0.7)
     assert done["failure"] is None
-    assert len(answers.meter.asked) == 2
 
 
 def test_lost_numbers(answers: Measuring) -> None:
@@ -780,9 +801,74 @@ def test_lost_numbers(answers: Measuring) -> None:
     problem = answers.start()
     answers.measured(problem, line=0.7)
     answers.meter.kept.clear()
-    found = answers.measured(problem, line=0.95)
+    found = answers.measured(problem, line=0.95, reuse=True)
     assert found["verdicts"] == ["bad"]
     assert len(answers.meter.asked) == 2
+
+
+def test_number() -> None:
+    """
+    測ったもののどれか 1 つでも替わるか, 測れない理由が替われば, 測った結果の
+    番号も替わることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    reply: dict[str, Any] = {
+        "measurement": {"id": "m-new"},
+        "other": {"measurement": {"id": "m-other"}},
+        "current": {"measurement": None, "reason": "書いていません。"},
+        "simple": {"candidates": ["m-simple"]},
+        "gap_reason": None,
+    }
+    changes: list[dict[str, Any]] = [
+        {},
+        {"measurement": {"id": "m-new-2"}},
+        {"other": {"measurement": {"id": "m-other-2"}}},
+        {"other": None},
+        {"other": None, "gap_reason": "前のモデルがありません。"},
+        {"current": {"measurement": {"id": "m-current"}}},
+        {"current": {"measurement": None, "reason": "読めません。"}},
+        {"simple": {"candidates": ["m-simple", "m-simple-2"]}},
+    ]
+    numbers = {Measured({**reply, **change}).number() for change in changes}
+    assert len(numbers) == len(changes)
+    # 線を替えて答えだけを求め直しても, 番号は替わらない
+    answered = Measured({**reply, "answer": {"value": "good"}})
+    assert answered.number() == Measured(reply).number()
+    assert Measured(None, "測れません。").number() is None
+
+
+def test_unanswered(
+    answers: Measuring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    問いを送ったのに答えが返らなければ, 測った数だけで答えを決めず, 測れて
+    いないものとして扱うことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Measuring
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを返さないようにするもの
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    empty = {"answer": None, "answer_reason": "答えを求められません。"}
+    monkeypatch.setattr(answers.meter, "judge", lambda *_: empty)
+    found = answers.measured(problem, line=0.95)
+    assert (found["report"], found["reason"]) == (None, UNMEASURED)
+    # 「どうなっているか」では答えを求めないので, 測った数をそのまま使う
+    assert answers.measured(problem, kind="describe")["report"] is not None
 
 
 @pytest.mark.parametrize(
@@ -834,15 +920,29 @@ def test_unmeasured(
     asked = len(answers.meter.asked)
 
     # 線を替えても, 測れなかったものを何度も測らない
-    answers.measured(problem, line=0.7)
+    lined = answers.measured(problem, line=0.7, reuse=True)
     assert len(answers.meter.asked) == asked
-    # 直した後に頼めば測り直す
+    assert UNVERIFIED_LINE in lined["draft"]["limits"]
+    # 線が無いか, 問い方が違えば, 線のことは書かない
+    for other in ({}, {"kind": "describe"}, {"kind": "choose"}):
+        found = answers.measured(problem, reuse=True, **other)
+        assert UNVERIFIED_LINE not in found["draft"]["limits"]
+    # 「使ってよい」を選べなければ, 線に届いたかを断る必要も無い
+    answers.results = [brief("bad")]
+    unusable = answers.measured(problem, line=0.7, reuse=True)
+    assert unusable["verdicts"] == ["bad"]
+    assert UNVERIFIED_LINE not in unusable["draft"]["limits"]
+    answers.results = [brief("good")]
+    # 直した後に開き直せば測り直す
     answers.meter.refusal = None
-    again = answers.measured(problem, line=0.7, again=True)
-    assert again["report"] is not None
+    again = answers.measured(problem, line=0.7)
+    assert again["report"] is not None and again["measurement"]
+    assert UNVERIFIED_LINE not in again["draft"]["limits"]
+    # 測れないものを見て書いた答えは, 測れるようになっていれば確定しない
+    refused = answers.decide(problem, "good", lined, 409, line=0.7)
+    assert refused["detail"] == CHANGED_ROWS
     answers.meter.refusal = HTTPException(status, detail)
-    answers.measured(problem, line=0.7, again=True)
-    done = answers.decide(problem, "good", None, line=0.7)
+    done = answers.decide(problem, "good", lined, line=0.7)
     assert done["failure"] is None
 
 
@@ -891,10 +991,26 @@ def test_alone(answers: Measuring, lost: str) -> None:
     assert "前のモデル" not in names and names[0] == "新しいモデル"
     assert found["draft"]["verdict"] == "good"
 
-    # 「どれにするか」は比べられないので, 推論の結果の判定で決める
-    chosen = answers.measured(problem, kind="choose")
-    assert chosen["needs_line"] is True
+    # 比べていないことを限界にも残す
+    first = reason.split("。")[0] + "。"
+    assert found["draft"]["limits"][0] == UNCOMPARED.format(first)
+    assert found["cautions"][0] == UNCOMPARED.format(first)
+    assert report["compared"] is False
+
+    # 「どれにするか」は比べられなければ言い切れないので, 確定できない
+    chosen = answers.measured(problem, kind="choose", reuse=True)
+    undecided = chosen["undecided"]
+    assert undecided["reason"] == UNDECIDED_CHOICE + first
+    assert undecided["reason"] + undecided["next"] == UNDECIDED_CHOICE + reason
     assert answers.meter.answered == []
+    refused = answers.decide(
+        problem, None, chosen, 400, kind="choose", compare=["新", "前"]
+    )
+    assert UNDECIDED_CHOICE in refused["detail"]
+    # 「どうなっているか」なら, 分かったことだけを残せる
+    told = answers.measured(problem, kind="describe", reuse=True)
+    done = answers.decide(problem, None, told, kind="describe")
+    assert done["failure"] is None
 
 
 def test_broken_new(answers: Measuring) -> None:
@@ -917,9 +1033,17 @@ def test_broken_new(answers: Measuring) -> None:
     found = answers.measured(problem, line=0.7)
     assert found["reason"] == LOST_FILE
     answers.unread = {NEW_BUNDLE}
-    found = answers.measured(problem, line=0.7, again=True)
+    found = answers.measured(problem, line=0.7)
     assert found["reason"] == BROKEN_NEW and found["report"] is None
     assert found["verdicts"] == ["good", "unclear", "bad"]
+    # 比べてもいないので, 「どれにするか」は確定できない
+    chosen = answers.measured(problem, kind="choose", reuse=True)
+    first, rest = BROKEN_NEW.split("。", 1)
+    assert chosen["undecided"] == {
+        "reason": f"{UNDECIDED_CHOICE}{first}。",
+        "next": rest,
+        "path": None,
+    }
 
 
 @pytest.mark.parametrize("unread", [True, False])
@@ -954,11 +1078,17 @@ def test_broken_previous(answers: Measuring, unread: bool) -> None:
     )
     assert (found["reason"], found["draft"]["verdict"]) == (None, "good")
     assert found["name"] == ALONE_ROWS and ALONE_ROWS in found["ground"]
-    unsure = answers.measured(problem, line=0.8)
+    unsure = answers.measured(problem, line=0.8, reuse=True)
     assert ALONE_ROWS in unsure["undecided"]["reason"]
     assert found["draft"]["answer"].endswith(first)
     evidence = found["draft"]["evidence"][0]["text"]
     assert first in evidence and reason not in evidence
+
+    # ファイルを元に戻して開き直すと, 比べた結果に替わる
+    answers.meter.broken, answers.unread = {}, set()
+    again = answers.measured(problem, line=0.7)
+    assert again["report"]["compared"] is True
+    assert again["measurement"] != found["measurement"]
 
 
 def test_unmatched(answers: Measuring) -> None:
@@ -1018,7 +1148,7 @@ def test_same_time(answers: Measuring) -> None:
     with ThreadPoolExecutor(3) as pool:
         found = list(
             pool.map(
-                lambda line: answers.measured(problem, line=line),
+                lambda line: answers.measured(problem, line=line, reuse=True),
                 (0.7, 0.8, 0.95),
             )
         )
@@ -1075,8 +1205,8 @@ def test_home(answers: Measuring) -> None:
     None
     """
     problem = answers.start()
-    number = answers.measured(problem, line=0.7)["measurement"]
-    answers.decide(problem, "good", number, line=0.7)
+    found = answers.measured(problem, line=0.7)
+    answers.decide(problem, "good", found, line=0.7)
     answers.results = [
         brief("unknown", id="later", created_at="2999-01-01T00:00:00+09:00")
     ]

@@ -614,12 +614,13 @@ class AnswerInput(Record):
 
 
 # 前のモデルと同じ行で測るときに送る項目. kind, line, margin は書きかけの問いの
-# もの, again は前に測った結果を使わずに測り直すか
+# もの. reuse は, 測った結果を出している画面で線や問い方だけを直したときに真に
+# して, 測り直さずに答えだけを求め直す
 class MeasureInput(Record):
     kind: Kind
     line: Optional[Number] = None
     margin: Optional[Margin] = None
-    again: bool = False
+    reuse: bool = False
 
 
 # テーマを直すときに送る項目

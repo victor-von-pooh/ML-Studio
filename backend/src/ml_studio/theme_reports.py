@@ -23,8 +23,9 @@ from ml_quest.conclusion import (
 )
 from ml_quest.verdict import KIND_SHORT_NAMES
 
-from ml_studio.theme_drafts import UNTESTED_ENDING, mapping, split_sentences
+from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_records import MAX_TEXT_CHARS
+from ml_studio.theme_results import gap_reasons
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -49,14 +50,17 @@ UNUSED_ROWS = (
     "どのモデルも学習に使っていない、評価用の同じ {} 行で測りました。"
 )
 SAME_ROWS = "評価用に取り分けた、同じ {} 行で測りました。"
+NEW_ROWS = "新しいモデルは、評価用に取り分けた {} 行で測りました。"
 LEARNED_ROWS = (
     "評価用に取り分けた {} 行のうち、新しいモデルが学習に使った {} 行を除いた "
     "{} 行で測りました。"
 )
 COUNTLESS_ROWS = "評価用に取り分けた、同じ行で測りました。"
 
-# 前のモデルと比べられないときと, 比べた件が違うときの文
+# 前のモデルと比べられないときの, 答えに残す文と限界に残す文 (どちらも理由が
+# 続く). 比べた件が違うときの文
 NO_GAP = "前のモデルとは比べられませんでした。{}"
+UNCOMPARED = "前のモデルと同じ行では比べていません。{}"
 PREVIOUS_LEARNED = (
     "前のモデルが学習に使った {} 行は、前のモデルとの比較に入れていません。"
 )
@@ -89,11 +93,11 @@ CHOICE_HEADS = {
 
 # 守る線の文 (side_of の値ごと)
 GUARD_TEXTS = {
-    "reached": "守る線（{}）を守れています。新しいモデルの値は {} です。",
-    "missed": "守る線（{}）を守れていません。新しいモデルの値は {} です。",
+    "reached": "守る線（{}）を守れています。新しいモデルの値は {}です。",
+    "missed": "守る線（{}）を守れていません。新しいモデルの値は {}です。",
     "unsure": (
         "守る線（{}）を守れているかは、まだはっきりしません。新しいモデルの"
-        "値は {} です。"
+        "値は {}です。"
     ),
 }
 UNKNOWN_GUARD = "守る線（{}）を確かめられません。{}"
@@ -231,10 +235,11 @@ def value_with_width(entry: Mapping[str, Any]) -> str:
     Returns
     ----------
     words: str
-        「0.842（0.807〜0.873）」の形. 幅が無ければ値だけ
+        「0.842（0.807〜0.873）」の形. 幅が無ければ値だけで, 後ろの語との
+        間を 1 字空ける
     """
     value, width = value_text(entry)
-    words = f"{value}（{width}）" if width else value
+    words = f"{value}（{width}）" if width else f"{value} "
 
     return words
 
@@ -546,6 +551,32 @@ def guard_texts(reply: Mapping[str, Any]) -> list[str]:
     return texts
 
 
+def learned_notes(reply: Mapping[str, Any]) -> list[str]:
+    """
+    評価に使う行のうち, 前のモデルが学習に使った行があることの文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    notes: list[str]
+        その行を比較に入れていないことの文. そういう行が無いか, 前のモデルを
+        測れていないか, 行で数えていなければ空
+    """
+    past = mapping(mapping(reply.get("other")).get("measurement"))
+    count = mapping(past.get("left_out")).get("learned", 0)
+    notes = (
+        [PREVIOUS_LEARNED.format(f"{count:,}")]
+        if count and past.get("unit") == "行"
+        else []
+    )
+
+    return notes
+
+
 def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     """
     何行で測ったかの文を作る関数
@@ -574,7 +605,11 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     if other.get("measurement"):
         checked.append(other["measurement"]["learned_checked"])
     whole = all(item is True for item in checked)
-    sentence = (UNUSED_ROWS if whole else SAME_ROWS).format(f"{count:,}")
+    words = UNUSED_ROWS if whole else SAME_ROWS
+    # 前のモデルが学習に使った行があれば, 前のモデルは同じ行の一部で測っている
+    if learned_notes(reply):
+        words = NEW_ROWS
+    sentence = words.format(f"{count:,}")
 
     return sentence
 
@@ -594,11 +629,10 @@ def headline(reply: Mapping[str, Any]) -> str:
         差の文. 比べられなければ理由の初めの文 (答えと根拠にも残すので, 読み返
         すときに要らない, 次にすることの文は入れない)
     """
-    gap = reply.get("gap")
-    reasons = split_sentences(reply.get("gap_reason") or "")
+    reasons = gap_reasons(reply)
     sentence = (
-        gap_text(gap, reply["measurement"]["metrics"][0])
-        if gap
+        gap_text(reply["gap"], reply["measurement"]["metrics"][0])
+        if reasons is None
         else NO_GAP.format("".join(reasons[:1]))
     )
 
@@ -619,8 +653,7 @@ def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:
     rest: Optional[str]
         詳しい理由か, 次にすることの文. 無いか, 前のモデルと比べられたら None
     """
-    reasons = split_sentences(reply.get("gap_reason") or "")
-    rest = None if reply.get("gap") else "".join(reasons[1:])
+    rest = "".join((gap_reasons(reply) or [])[1:])
 
     return rest or None
 
@@ -641,16 +674,13 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         と, 新しいモデルと差に付いた知らせ (同じ文は 1 つにまとめる)
     """
     measurement = reply["measurement"]
-    answer, other = mapping(reply.get("answer")), mapping(reply.get("other"))
+    answer = mapping(reply.get("answer"))
     notes = [
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
+        *learned_notes(reply),
     ]
-    past = mapping(other.get("measurement"))
-    learned = mapping(past.get("left_out")).get("learned", 0)
-    if learned and past["unit"] == "行":
-        notes.append(PREVIOUS_LEARNED.format(f"{learned:,}"))
     found = list(dict.fromkeys(notes))
 
     return found
@@ -672,14 +702,16 @@ def report_view(
     Returns
     ----------
     report: dict[str, Any]
-        headline (差の文), detail (前のモデルと比べられない理由の続き), lead
-        (測った行の数の文), metric (測った項目の名前), better (その向き), rows
-        (表の行), guards (守る線の文), notes (注意), width (幅の決め方の文)
+        headline (差の文), detail (前のモデルと比べられない理由の続き),
+        compared (前のモデルと比べられたか), lead (測った行の数の文), metric
+        (測った項目の名前), better (その向き), rows (表の行), guards (守る線の
+        文), notes (注意), width (幅の決め方の文)
     """
     metric = reply["measurement"]["metrics"][0]
     report = {
         "headline": headline(reply),
         "detail": rest_of_reason(reply),
+        "compared": gap_reasons(reply) is None,
         "lead": rows_text(reply, total),
         "metric": shown_metric(metric["name"]),
         "better": metric["better"],
@@ -716,11 +748,34 @@ def measured_draft(reply: Mapping[str, Any]) -> str:
     return draft
 
 
-def measured_cautions(
+def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
+    """
+    測った結果から, 答えの限界に残す注意を集める関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    cautions: list[str]
+        前のモデルと比べていないことと, 測った結果を読むときの注意
+    """
+    reasons = gap_reasons(reply)
+    lost = [] if reasons is None else [UNCOMPARED.format("".join(reasons[:1]))]
+    cautions = [
+        item[:MAX_TEXT_CHARS] for item in (*lost, *measured_notes(reply))
+    ]
+
+    return cautions
+
+
+def untested_dropped(
     reply: Mapping[str, Any], drafts: Sequence[str]
 ) -> list[str]:
     """
-    測った結果の注意と, 推論の結果の注意から, 限界の下書きを作る関数
+    推論の結果から作った限界の下書きから, 測って確かめたことを除く関数
 
     Parameters
     ----------
@@ -735,13 +790,11 @@ def measured_cautions(
         限界の文. 今のやり方を同じ行で測れたら, 比べていないという文は除く
     """
     compared = mapping(reply.get("current")).get("measurement") is not None
-    kept = [
+    limits = [
         item
         for item in drafts
         if not (compared and item.endswith(UNTESTED_ENDING))
     ]
-    found = dict.fromkeys([*measured_notes(reply), *kept])
-    limits = [item[:MAX_TEXT_CHARS] for item in found]
 
     return limits
 
@@ -775,11 +828,13 @@ def measured_evidence(
         for row in table_rows(reply)
         if row["value"] is not None
     )
+    space = "" if values.endswith("）") else " "
     metric = shown_metric(measurement["metrics"][0]["name"])
-    found = f"{metric} は、{values}です。" if values else ""
+    found = f"{metric} は、{values}{space}です。" if values else ""
     words = "".join(
         [
             rows_text(reply, total),
+            *learned_notes(reply),
             found,
             headline(reply),
             *guard_texts(reply),

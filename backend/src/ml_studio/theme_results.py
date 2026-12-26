@@ -12,15 +12,17 @@
 """
 
 import asyncio
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from hashlib import sha256
 from typing import Any, NamedTuple, Optional
 
 from ml_quest import USABLE_NAMES
 
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
-from ml_studio.theme_drafts import short_reason
+from ml_studio.theme_drafts import mapping, short_reason, split_sentences
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
@@ -50,6 +52,7 @@ NO_CHAIN_NEXT = (
 )
 UNDECIDED_RESULT = "最も新しい推論の結果が「{}」になっています。"
 UNDECIDED_ROWS = "{}からは、まだ言い切れません。"
+UNDECIDED_CHOICE = "前のモデルと同じ行で比べられていません。"
 
 # 選べる答えを決めたもの (「...なので、「条件付き」だけを選べます。」と続ける)
 RESULT_GROUND = "推論の結果の判定が「{}」"
@@ -81,14 +84,18 @@ class Source(NamedTuple):
 
 
 # 前のモデルと同じ行で測った結果. reply は推論の段階の測る API の返事 (測れなけ
-# れば None で, reason に理由)
+# れば None で, reason に理由), late は時間内に測り終わらなかったか
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
+    late: bool = False
 
     def number(self) -> Optional[str]:
         """
         測った結果の番号を返す関数
+
+        新しいモデルだけでなく, 並べて見せる相手のどれか 1 つでも替わったか,
+        測れるかが変わったら, 違う番号になる
 
         Parameters
         ----------
@@ -97,9 +104,29 @@ class Measured(NamedTuple):
         Returns
         ----------
         number: Optional[str]
-            推論の段階が付けた番号. 測れていなければ None
+            推論の段階が付けた番号と, 測れない理由から作った番号. 測れて
+            いなければ None
         """
-        number = self.reply["measurement"]["id"] if self.reply else None
+        if self.reply is None:
+            return None
+        rivals = [
+            mapping(self.reply.get(key))
+            for key in ("other", "current", "simple")
+        ]
+        parts = [
+            self.reply["measurement"]["id"],
+            self.reply.get("gap_reason"),
+            *(
+                [
+                    mapping(rival.get("measurement")).get("id"),
+                    rival.get("candidates"),
+                    rival.get("reason"),
+                ]
+                for rival in rivals
+            ),
+        ]
+        content = json.dumps(parts, ensure_ascii=False).encode()
+        number = f"r-{sha256(content).hexdigest()[:32]}"
 
         return number
 
@@ -376,6 +403,30 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     return measured
 
 
+def gap_reasons(reply: Mapping[str, Any]) -> Optional[list[str]]:
+    """
+    前のモデルと比べられない理由を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    reasons: Optional[list[str]]
+        理由の文の並び (初めの文が理由で, 2 文目からは詳しい訳か次にすること).
+        前のモデルと比べられたら None
+    """
+    gap = mapping(reply.get("gap"))
+    if gap.get("value") is not None:
+        return None
+    reason = reply.get("gap_reason") or gap.get("reason") or ""
+    reasons = split_sentences(reason)
+
+    return reasons
+
+
 def rows_name(reply: Mapping[str, Any]) -> str:
     """
     測った結果の呼び方を返す関数
@@ -390,7 +441,7 @@ def rows_name(reply: Mapping[str, Any]) -> str:
     name: str
         前のモデルと比べられたかで決まる呼び方
     """
-    name = COMPARED_ROWS if reply.get("gap") else ALONE_ROWS
+    name = COMPARED_ROWS if gap_reasons(reply) is None else ALONE_ROWS
 
     return name
 
@@ -436,10 +487,16 @@ def measured_choices(reply: Mapping[str, Any]) -> Choices:
 
 
 def decide(
-    source: Source, method: Optional[str], measured: Optional[Measured]
+    source: Source,
+    method: Optional[str],
+    measured: Optional[Measured],
+    kind: str,
 ) -> Choices:
     """
     選べる答えと言い切れない理由を, 測った答えか推論の結果の判定から決める関数
+
+    前のモデルと同じ行で測る問いの「どれにするか」は, 比べられなければ言い
+    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため
 
     Parameters
     ----------
@@ -449,6 +506,8 @@ def decide(
         評価の測り方. 評価が無ければ None
     measured: Optional[Measured]
         前のモデルと同じ行で測った結果. 測らない問いでは None
+    kind: str
+        問い方
 
     Returns
     ----------
@@ -456,11 +515,21 @@ def decide(
         測った答えがあれば measured_choices, 無ければ choices_of の値
     """
     reply = measured.reply if measured else None
-    choices = (
-        measured_choices(reply)
-        if reply and reply["answer"]
-        else choices_of(source, method)
-    )
+    if reply is not None and reply.get("answer"):
+        return measured_choices(reply)
+    choices = choices_of(source, method)
+    if measured is not None and kind == "choose":
+        reasons = (
+            gap_reasons(reply)
+            if reply is not None
+            else split_sentences(measured.reason or "")
+        ) or []
+        undecided = {
+            "reason": "".join([UNDECIDED_CHOICE, *reasons[:1]]),
+            "next": "".join(reasons[1:]),
+            "path": None,
+        }
+        choices = choices._replace(undecided=undecided)
 
     return choices
 
@@ -487,6 +556,26 @@ def used_evaluation(
     evaluation = theme.evaluation(question.evaluation) if theme else None
 
     return evaluation
+
+
+def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
+    """
+    評価に取り分けた行の数を返す関数
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだ付いていなければ None
+
+    Returns
+    ----------
+    rows: Optional[int]
+        行の数. 取り分けていなければ None
+    """
+    used = used_evaluation(*attached) if attached else None
+    rows = used.set_aside.evaluation_rows if used and used.set_aside else None
+
+    return rows
 
 
 def undecided_of(
@@ -592,7 +681,9 @@ def review_state(
     stored, question = attached
     source = pick_source(problem, items, question, parted)
     used = used_evaluation(stored, question)
-    choices = decide(source, used.method if used else None, None)
+    choices = decide(
+        source, used.method if used else None, None, question.kind
+    )
     decidable = (
         is_measured(attached, source)
         or undecided_of(choices, question.kind) is None

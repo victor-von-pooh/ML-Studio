@@ -131,6 +131,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   report: {
     headline: '前のモデルより、誤差が 0.08 小さくなりました（差の幅は 0.05〜0.12）。',
     detail: null,
+    compared: true,
     lead: 'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
     metric: '誤差',
     better: 'lower',
@@ -169,6 +170,8 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   undecided: null,
   ground: '前のモデルと同じ行で測った結果が「使ってよい」',
   needs_line: false,
+  keeps: false,
+  cautions: ['評価に使う行が少ないので、幅が広めです。'],
   ...changed,
 })
 
@@ -238,6 +241,8 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     undecided: null,
     ground: '推論の結果の判定が「成功」',
     needs_line: true,
+    keeps: false,
+    cautions: [],
     measures: false,
     rows: null,
     unmatched: null,

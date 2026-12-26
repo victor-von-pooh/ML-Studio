@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { AnswerPage } from './Answer'
 import { readDraft, type AnswerSource } from './lib/answer'
@@ -8,6 +8,7 @@ import {
   PROBLEM,
   SECOND,
   THEME,
+  conclusionOf,
   firstOf,
   measuredOf,
   measuringOf,
@@ -21,6 +22,7 @@ import {
 
 const URL = `/problems/${PROBLEM}/answer`
 const MEASURE = `/problems/${PROBLEM}/measurement`
+const rowsText = measuredOf().draft.evidence[0]!.text
 const done: Answer = [201, { theme: themeOf(), question: SECOND, next: null, failure: null }]
 
 /** 後から決める返事 */
@@ -89,13 +91,19 @@ describe('前のモデルと同じ行で測るとき', () => {
     press('限界を足す')
     write('限界 1', '先に書いた限界')
     await waitFor(() => expect(asked()).toHaveLength(1))
-    expect(asked()).toEqual([{ kind: 'usable', line: 0.5, margin: null, again: false }])
+    expect(asked()).toEqual([{ kind: 'usable', line: 0.5, margin: null, reuse: false }])
 
     answer([200, measuredOf()])
     await headline()
     expect(box('分かったこと')).toHaveValue('先に書いた答え')
     expect(box('限界 1')).toHaveValue('先に書いた限界')
     expect(radio('使ってよい')).toBeChecked()
+    // 結果を見る前に書いた文なので, 使うかを確かめてもらう
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '前のモデルとの比較を測り終えました。測り終える前に書いた文が残っています。今の結果に合うかを確かめて、どちらを使うかを選んでください。今の結果からの下書きは「使ってよい線に届いています。」です。',
+    )
+    press('書いた文を使う')
+    expect(screen.queryByRole('alert')).toBeNull()
     // 自動では入らなかった注意は, 押すと限界の最後に足す
     press('この注意を限界に足す')
     expect(box('限界 1')).toHaveValue('先に書いた限界')
@@ -151,7 +159,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     expect(screen.getByRole('button', { name: '確定する' })).toBeDisabled()
     expect(screen.getByRole('table')).toBeInTheDocument()
     await waitFor(() => expect(asked()).toHaveLength(2))
-    expect(asked()[1]).toEqual({ kind: 'usable', line: 0.3, margin: null, again: false })
+    expect(asked()[1]).toEqual({ kind: 'usable', line: 0.3, margin: null, reuse: true })
     const draft = { ...measuredOf().draft, answer: '線に届いていません。', verdict: 'bad' as const }
     const ground = '前のモデルと同じ行で測った結果が「使えない」'
     answer([200, measuredOf({ draft, verdicts: ['bad'], ground })])
@@ -191,7 +199,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     expect(box('比べるもの')).toHaveValue('新しいモデル\n前のモデル')
     write('気にしない差の範囲', '-1')
     await waitFor(() => expect(asked()).toHaveLength(2))
-    expect(asked()[1]).toEqual({ kind: 'choose', line: null, margin: null, again: false })
+    expect(asked()[1]).toEqual({ kind: 'choose', line: null, margin: null, reuse: true })
     await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
     press('確定する')
     expect(await screen.findByTestId('field-error')).toHaveTextContent(
@@ -218,11 +226,14 @@ describe('前のモデルと同じ行で測るとき', () => {
 
   it('確定するときに測った結果が替わっていたら, 知らせて新しい結果を出し, 書いた文は残す', async () => {
     const report = { ...measuredOf().report!, headline: '前のモデルと差がありません。' }
-    const { confirmed } = await open(
+    const [rows, ...rest] = measuredOf().draft.evidence
+    const evidence = [{ ...rows!, text: '前のモデルと差がありません。' }, ...rest]
+    const draft = { ...measuredOf().draft, evidence }
+    const { asked, confirmed } = await open(
       [measuringOf()],
       [
         [200, measuredOf()],
-        [200, measuredOf({ measurement: 'm2', report })],
+        [200, measuredOf({ measurement: 'm2', report, draft })],
       ],
       [[409, { detail: '測った結果が変わりました。' }], done],
     )
@@ -230,19 +241,151 @@ describe('前のモデルと同じ行で測るとき', () => {
     write('分かったこと', '自分で書いた答え')
     press('確定する')
     expect(await screen.findByText('評価用の行で測った結果が変わりました。')).toBeInTheDocument()
-    expect(await screen.findByText('前のモデルと差がありません。')).toBeInTheDocument()
+    expect(await screen.findAllByText('前のモデルと差がありません。')).not.toHaveLength(0)
     expect(box('分かったこと')).toHaveValue('自分で書いた答え')
+    // 確かめ直すときも, 読み直した画面でも, 覚えている結果ではなく測ってもらう
+    expect(asked().map((body) => body?.reuse)).toEqual([false, false, false])
+    press('書いた文を使う')
     press('確定する')
     await waitFor(() => expect(confirmed()).toHaveLength(2))
-    expect(confirmed()[1]).toMatchObject({ measurement: 'm2' })
+    expect(confirmed()[1]).toMatchObject({
+      measurement: 'm2',
+      conclusion: {
+        answer: '自分で書いた答え',
+        evidence: [{ text: '前のモデルと差がありません。' }, {}, {}],
+      },
+    })
+  })
+
+  it('下書きに書き足してから線を直すと, 書き足した文を使うかを選ぶまで確定させない', async () => {
+    const draft = { ...measuredOf().draft, answer: '線に届いていません。', verdict: 'bad' as const }
+    for (const [name, answer] of [
+      ['書いた文を使う', '使ってよい線に届いています。店長も納得。'],
+      ['新しい下書きに替える', '線に届いていません。'],
+    ] as const) {
+      const { confirmed } = await open(
+        [measuringOf()],
+        [
+          [200, measuredOf()],
+          [200, measuredOf({ draft, verdicts: ['bad'] })],
+        ],
+      )
+      await headline()
+      write('分かったこと', '使ってよい線に届いています。店長も納得。')
+      write('線', '0.3')
+      await waitFor(() => expect(radio('使えない')).toBeChecked())
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '測った結果から言えることが変わりました。変わる前の下書きを見て書いた文が残っています。',
+      )
+      press('確定する')
+      expect(await screen.findByTestId('field-error')).toBeInTheDocument()
+      expect(confirmed()).toHaveLength(0)
+      press(name)
+      expect(box('分かったこと')).toHaveValue(answer)
+      press('確定する')
+      await waitFor(() => expect(confirmed()).toHaveLength(1))
+      expect(confirmed()[0]).toMatchObject({ conclusion: { answer, verdict: 'bad' } })
+      cleanup()
+      localStorage.clear()
+    }
+  })
+})
+
+describe('答えを確定した後に見直すとき', () => {
+  const past = conclusionOf({
+    answer: '使ってよい線に届いています。前のモデルより良い。店長も納得。',
+    verdict: 'good',
+    evidence: [
+      {
+        kind: 'measurement',
+        id: 'm0',
+        problem: { id: PROBLEM, name: '需要', missing: false },
+        text: '前に測った数。',
+      },
+    ],
+    limits: [
+      '夜は確かめていない。',
+      '評価に使う行が少ないので、幅が広めです。',
+      '休日は確かめていない。',
+    ],
+  })
+  const asked = secondOf({
+    problem: { id: PROBLEM, name: '需要', missing: false },
+    conclusions: [past],
+    marks: [{ target: 'question', id: SECOND }],
+  })
+  const reviewing = () =>
+    measuringOf({ theme: themeOf({ questions: [firstOf({ problem: null }), asked] }) })
+  const day = '前の答え（2026-12-01 に確定）は'
+
+  it('測った結果が変わっていれば, 下書きを作り直して前の答えを横に出し, 今測った根拠で確定する', async () => {
+    const { reply, answer } = later()
+    const { confirmed } = await open([reviewing()], [reply])
+    // 測り終えるまでは, 前の答えを欄に入れない
+    expect(box('分かったこと')).toHaveValue('')
+    expect(screen.getByText(`${day}「${past.answer}」です。`)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '前の答えの限界も足す' })).toBeNull()
+
+    answer([200, measuredOf()])
+    await headline()
+    expect(box('分かったこと')).toHaveValue('使ってよい線に届いています。')
+    expect(
+      screen.getByText(
+        `測った結果から言えることが、前に確定したときから変わったので、下書きを作り直しました。${day}「${past.answer}」です。`,
+      ),
+    ).toBeInTheDocument()
+    // 前の答えに書き足した限界も, 黙って消さない
+    const missing = () => screen.getByText('夜は確かめていない。').closest('ul')!.children
+    expect(missing()).toHaveLength(1)
+    // 比較の注意は, 消しても前の答えの限界としては重ねて出さない
+    const note = '評価に使う行が少ないので、幅が広めです。'
+    write('限界 1', '')
+    expect(screen.getByRole('button', { name: 'この注意を限界に足す' })).toBeInTheDocument()
+    expect(missing()).toHaveLength(1)
+    write('限界 1', note)
+    press('前の答えの限界も足す')
+    expect(box('限界 3')).toHaveValue('夜は確かめていない。')
+    expect(screen.queryByRole('button', { name: '前の答えの限界も足す' })).toBeNull()
+
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    expect(confirmed()[0]).toMatchObject({
+      measurement: 'm1',
+      conclusion: {
+        answer: '使ってよい線に届いています。',
+        evidence: [
+          { kind: 'measurement', id: 'm1', text: rowsText },
+          { kind: 'result' },
+          { kind: 'experiment' },
+        ],
+        limits: [...measuredOf().draft.limits, '夜は確かめていない。'],
+      },
+    })
+  })
+
+  it('測った数も言えることも同じなら, 前の答えを欄に入れ, 根拠の番号だけを今のものにする', async () => {
+    const { confirmed } = await open([reviewing()], [[200, measuredOf({ keeps: true })]])
+    await headline()
+    expect(box('分かったこと')).toHaveValue(past.answer)
+    expect(screen.queryByText(new RegExp(day))).toBeNull()
+    expect(screen.queryByRole('button', { name: '前の答えの限界も足す' })).toBeNull()
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    expect(confirmed()[0]).toMatchObject({
+      conclusion: {
+        answer: past.answer,
+        evidence: [{ kind: 'measurement', id: 'm1', text: rowsText }],
+        limits: past.limits,
+      },
+    })
   })
 })
 
 describe('前のモデルと同じ行で測れないとき', () => {
   /** 測れなかったときの返事 (答えは推論の結果の判定で決める) */
   const failed = (reason: string) => {
-    const { draft, verdicts, undecided, ground, needs_line } = sourceOf()
-    const parts = { draft, verdicts, undecided, ground, needs_line }
+    const { draft, verdicts, undecided, ground, needs_line, cautions } = sourceOf()
+    const parts = { draft, verdicts, undecided, ground, needs_line, cautions }
     return measuredOf({ measurement: null, name: null, report: null, reason, ...parts })
   }
 
@@ -251,6 +394,8 @@ describe('前のモデルと同じ行で測れないとき', () => {
     const { asked, confirmed } = await open([measuringOf()], [[200, failed(reason)]])
     expect(await screen.findByText(reason)).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
+    const decide = '答えは、推論の結果の判定から決めてください。'
+    expect(screen.getByText(decide)).toBeInTheDocument()
     expect(screen.getByText(/^推論の結果から下書きを入れました。/)).toBeInTheDocument()
     expect(box('分かったこと')).toHaveValue(sourceOf().draft.answer)
     expect(radio('条件付き')).toBeChecked()
@@ -258,11 +403,31 @@ describe('前のモデルと同じ行で測れないとき', () => {
     // もう一度測っても測れなければ, そのまま確定する
     press('もう一度測る')
     await waitFor(() => expect(asked()).toHaveLength(2))
-    expect(asked().map((body) => body?.again)).toEqual([false, true])
+    expect(asked().map((body) => body?.reuse)).toEqual([false, false])
     await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
     press('確定する')
     await waitFor(() => expect(confirmed()).toHaveLength(1))
     expect(confirmed()[0]).toMatchObject({ measurement: null, conclusion: { verdict: 'unclear' } })
+  })
+
+  it('「どれにするか」では, 推論の結果の判定から決めるようには勧めない', async () => {
+    const reason = '推論パッケージのファイルが、消えたか壊れています。'
+    const undecided = { reason: '比べられていません。', next: '', path: null }
+    const stuck = { ...failed(reason), verdicts: [], undecided }
+    const { asked } = await open(
+      [measuringOf()],
+      [
+        [200, failed(reason)],
+        [200, stuck],
+      ],
+    )
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    fireEvent.click(radio('どれにするか'))
+    await waitFor(() => expect(asked()).toHaveLength(2))
+    expect(await screen.findByText('比べられていません。')).toBeInTheDocument()
+    expect(screen.queryByText('答えは、推論の結果の判定から決めてください。')).toBeNull()
+    expect(screen.getByRole('button', { name: 'もう一度測る' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
   })
 
   it('返事を受け取れなければ, 書いた文を残したまま, もう一度測ってもらう', async () => {
@@ -286,14 +451,29 @@ describe('前のモデルと同じ行で測れないとき', () => {
 
   it('前のモデルだけを測れなかったときは, 次にすることを見出しと分けて出す', async () => {
     const [title, detail] = ['前のモデルとは比べられませんでした。', '推論し直してください。']
-    const report = { ...measuredOf().report!, headline: title, detail }
+    const report = { ...measuredOf().report!, headline: title, detail, compared: false }
     const name = '評価用の行で測った結果'
-    await open([measuringOf()], [[200, measuredOf({ name, report })]])
+    const { reply, answer } = later()
+    const { asked } = await open(
+      [measuringOf()],
+      [[200, measuredOf({ name, report, measurement: 'm0' })], reply],
+    )
     expect(await headline()).toHaveTextContent(new RegExp(`^${title}$`))
     expect(screen.getByText(/から下書きを入れました。/)).toHaveTextContent(
       new RegExp(`^${name}から`),
     )
     expect(screen.getByText(detail)).toBeInTheDocument()
+
+    // ファイルを元に戻した後に, ここで測り直せる
+    press('もう一度測る')
+    await waitFor(() => expect(asked()).toHaveLength(2))
+    expect(asked()[1]).toMatchObject({ reuse: false })
+    expect(screen.getByRole('button', { name: '測っています。' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '確定する' })).toBeDisabled()
+    answer([200, measuredOf()])
+    await waitFor(() => expect(screen.queryByText(detail)).toBeNull())
+    expect(screen.queryByRole('button', { name: 'もう一度測る' })).toBeNull()
+    expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled()
   })
 
   it('同じ行を取り分けられなかった問いでは, 測らずにその理由を出す', async () => {

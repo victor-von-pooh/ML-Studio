@@ -30,7 +30,13 @@ from ml_studio.theme_drafts import (
     read_settings,
     split_sentences,
 )
-from ml_studio.theme_measures import Asked, Measures, check_measured
+from ml_studio.theme_measures import (
+    Asked,
+    Measures,
+    Standing,
+    check_answer,
+    check_measured,
+)
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
@@ -44,17 +50,15 @@ from ml_studio.theme_records import (
     Seen,
 )
 from ml_studio.theme_reports import (
+    UNCOMPARED,
     measured_cautions,
     measured_draft,
-    measured_evidence,
     report_view,
+    untested_dropped,
 )
 from ml_studio.theme_results import (
-    Choices,
-    Measured,
     Source,
-    check_decided,
-    decide,
+    evaluation_rows,
     is_measured,
     level_of,
     read_source,
@@ -99,8 +103,10 @@ LEFT_BEHIND = (
 )
 
 
-# 前のモデルと同じ行で比べていないときに, 限界の下書きに入れる文 (理由が続く)
-UNCOMPARED = "前のモデルと同じ行では比べていません。{}"
+# 新しいモデルを測れないまま線を書いたときに, 限界の下書きに入れる文
+UNVERIFIED_LINE = (
+    "使ってよい線に届いているかは、評価用の行では確かめていません。"
+)
 
 # 測り終えるまでの答えの下書きと選べる答え. 推論の結果の判定で先に埋めると, 測り
 # 終えたときに別の答えに替わり, 読んでいた人を戸惑わせる
@@ -110,6 +116,8 @@ UNFILLED: dict[str, Any] = {
     "undecided": None,
     "ground": "",
     "needs_line": False,
+    "keeps": False,
+    "cautions": (),
 }
 
 
@@ -183,7 +191,7 @@ class Ground(NamedTuple):
 
 
 def answer_parts(
-    ground: Ground, choices: Choices, measured: Optional[Measured]
+    ground: Ground, standing: Standing, asked: Asked
 ) -> dict[str, Any]:
     """
     答えの下書きと, 選べる答えを, 画面に返す形にする関数
@@ -192,10 +200,10 @@ def answer_parts(
     ----------
     ground: Ground
         下書きの元
-    choices: Choices
-        選べる答え
-    measured: Optional[Measured]
-        前のモデルと同じ行で測った結果. 測らない問いでは None
+    standing: Standing
+        今の結果から言えること
+    asked: Asked
+        書きかけの問い方と線
 
     Returns
     ----------
@@ -203,8 +211,12 @@ def answer_parts(
         draft (answer, verdict, evidence, limits の下書き), verdicts (「使って
         よいか」で選べる答え), undecided (「どうなっているか」のほかの問い方
         で, 答えを言い切れない理由. 言い切れるときは None), ground (選べる
-        答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか)
+        答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか),
+        keeps (最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使え
+        るか), cautions (限界の下書きのうち, 測った結果か測れなかったことに
+        ついての注意)
     """
+    choices, measured = standing.choices, standing.measured
     result = ground.source.result
     answer = answer_draft(ground.settings, result)
     evidence = (
@@ -213,51 +225,35 @@ def answer_parts(
     limits = limit_drafts(ground.detail)
     if measured is not None and measured.reply is not None:
         answer = measured_draft(measured.reply)
-        limits = measured_cautions(measured.reply, limits)
-        rows = measured_evidence(
-            measured.reply, evaluation_rows(ground), ground.problem
-        )
-        evidence = [rows, *evidence]
+        cautions = measured_cautions(measured.reply)
+        limits = untested_dropped(measured.reply, limits)
     else:
         reason = measured.reason if measured else ground.unmatched()
         # 測れない理由の 2 文目からは, 次にすることなので入れない
-        if reason:
-            why = split_sentences(reason)[0]
-            limits = [UNCOMPARED.format(why), *limits]
+        cautions = (
+            [UNCOMPARED.format(split_sentences(reason)[0])] if reason else []
+        )
+        lined = asked.kind == "usable" and asked.line is not None
+        if measured is not None and lined and "good" in choices.verdicts:
+            cautions.append(UNVERIFIED_LINE)
+    if standing.evidence is not None:
+        evidence = [standing.evidence, *evidence]
     parts = {
         "draft": {
             "answer": answer,
             "verdict": choices.draft,
             "evidence": evidence,
-            "limits": limits,
+            "limits": list(dict.fromkeys([*cautions, *limits])),
         },
         "verdicts": choices.verdicts,
         "undecided": choices.undecided,
         "ground": choices.ground,
         "needs_line": choices.needs_line,
+        "keeps": standing.keeps,
+        "cautions": cautions,
     }
 
     return parts
-
-
-def evaluation_rows(ground: Ground) -> Optional[int]:
-    """
-    評価に取り分けた行の数を返す関数
-
-    Parameters
-    ----------
-    ground: Ground
-        下書きの元
-
-    Returns
-    ----------
-    rows: Optional[int]
-        行の数. 取り分けていなければ None
-    """
-    used = ground.evaluation()
-    rows = used.set_aside.evaluation_rows if used and used.set_aside else None
-
-    return rows
 
 
 async def create_next(
@@ -517,8 +513,8 @@ def add_answer_routes(
             答えの下書きと選べる答えは空で, measure_rows が返す), rows (評価に
             取り分けた行の数), unmatched (前のモデルと同じ行では比べられない
             理由), draft (goal, question, evaluation と, answer_parts の
-            draft), verdicts, undecided, ground, needs_line (answer_parts の
-            値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
+            draft), verdicts, undecided, ground, needs_line, keeps, cautions
+            (answer_parts の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
@@ -529,12 +525,18 @@ def add_answer_routes(
             ground.settings,
         )
         used, method = ground.evaluation(), ground.method()
-        waits = is_measured(attached, source)
-        parts = (
-            UNFILLED
-            if waits
-            else answer_parts(ground, decide(source, method, None), None)
-        )
+        waits, parts = is_measured(attached, source), UNFILLED
+        if not waits:
+            kind = (
+                attached[1].kind
+                if attached
+                else question_draft(settings)["kind"]
+            )
+            asked = Asked(kind, None, None)
+            standing = await measures.look(
+                problem, attached, method, source, asked
+            )
+            parts = answer_parts(ground, standing, asked)
         takes = (
             method == "fixed"
             and not (used and used.set_aside)
@@ -562,7 +564,7 @@ def add_answer_routes(
             ),
             "renewed": source.renewed,
             "measures": waits,
-            "rows": evaluation_rows(ground),
+            "rows": evaluation_rows(attached),
             "unmatched": ground.unmatched(),
             **parts,
             "draft": {
@@ -582,15 +584,14 @@ def add_answer_routes(
         """
         前のモデルと同じ行で測り, 書きかけの問いへの答えの下書きを返す関数
 
-        もう測ってあれば, 測り直さずに答えだけを求め直す. 測れないときも断らず,
-        理由と, 推論の結果の判定で決めた下書きを返す
+        測れないときも断らず, 理由と, 推論の結果の判定で決めた下書きを返す
 
         Parameters
         ----------
         problem: str
             問題の識別子
         body: MeasureInput
-            kind, line, margin と, 測り直すかの again
+            kind, line, margin と, 覚えている結果を使うかの reuse
 
         Returns
         ----------
@@ -601,25 +602,25 @@ def add_answer_routes(
             answer_parts の値
         """
         ground = await read_ground(problem)
-        measured, choices = await measures.choose(
+        asked = Asked(body.kind, body.line, body.margin)
+        standing = await measures.look(
             problem,
             ground.attached,
             ground.method(),
             ground.source,
-            Asked(body.kind, body.line, body.margin),
-            body.again,
+            asked,
+            reuse=body.reuse,
         )
+        measured = standing.measured
         if measured is None:
             raise ThemeError(409, CHANGED_THEME)
-        reply = measured.reply
+        reply, rows = measured.reply, evaluation_rows(ground.attached)
         found = {
             "measurement": measured.number(),
             "name": rows_name(reply) if reply else None,
             "reason": measured.reason,
-            "report": (
-                report_view(reply, evaluation_rows(ground)) if reply else None
-            ),
-            **answer_parts(ground, choices, measured),
+            "report": report_view(reply, rows) if reply else None,
+            **answer_parts(ground, standing, asked),
         }
 
         return found
@@ -667,16 +668,17 @@ def add_answer_routes(
                 raise ThemeError(409, CHANGED_RESULT)
             used = used_evaluation(*attached) if attached else body.evaluation
             asked = body.question
-            measured, choices = await measures.choose(
+            standing = await measures.look(
                 problem,
                 attached,
                 used.method if used else None,
                 source,
                 Asked(asked.kind, asked.line, asked.margin),
+                wait=False,
             )
-            check_measured(measured, body.measurement)
-            check_decided(choices, asked.kind, body.conclusion.verdict)
-            needs_line = choices.needs_line
+            check_measured(standing.measured, body.measurement)
+            check_answer(standing, asked.kind, body.conclusion)
+            needs_line = standing.choices.needs_line
         answered = await run_in_threadpool(
             store.answer, problem, body, needs_line
         )

@@ -3,11 +3,18 @@ from typing import Any, Optional
 import pytest
 
 from ml_studio.theme_reports import (
+    LEARNED_ROWS,
+    NEW_ROWS,
+    NO_GAP,
+    PREVIOUS_LEARNED,
+    UNCOMPARED,
     gap_text,
     measured_cautions,
+    measured_evidence,
     measured_notes,
     report_view,
     table_rows,
+    untested_dropped,
 )
 
 # 測る項目
@@ -430,25 +437,100 @@ def test_cautions() -> None:
     ----------
     None
     """
-    drafts = [
-        "比べる相手「問い合わせ順」とは比べていません。",
-        "件数が少ない。",
-    ]
+    untested = "比べる相手「問い合わせ順」とは比べていません。"
+    drafts = [untested, "件数が少ない。"]
     unsure = measurement_of(
         0.84, 0.8, 0.88, learned_checked=False, notes=["知らせ。"]
     )
     gap = {**gap_of(0.08, 0.05, 0.12), "notes": ["差の知らせ。"]}
     reply = reply_of(measurement=unsure, gap=gap)
-    limits = measured_cautions(reply, drafts)
-    assert limits[0].startswith("学習に使った件が混ざっていないかを確かめられ")
-    assert limits[1:] == ["知らせ。", "差の知らせ。", *drafts]
+    first, *cautions = measured_cautions(reply)
+    assert first.startswith("学習に使った件が混ざっていないかを確かめられ")
+    assert cautions == ["知らせ。", "差の知らせ。"]
+    assert untested_dropped(reply, drafts) == drafts
 
     current = {"measurement": measurement_of(0.7, 0.66, 0.74), "reason": None}
     answer = {"limits": ["答えの限界。", "件数が少ない。"]}
     compared = {**reply, "current": current, "answer": answer}
-    assert measured_cautions(compared, drafts) == [
+    assert measured_cautions(compared) == [
         "答えの限界。",
         "件数が少ない。",
         "知らせ。",
         "差の知らせ。",
     ]
+    assert untested_dropped(compared, drafts) == ["件数が少ない。"]
+
+    # 前のモデルと比べられなければ, 理由の初めの文と一緒に残す
+    lost = {"gap": None, "gap_reason": "ファイルが無い。作り直してください。"}
+    first, *rest = measured_cautions({**compared, **lost})
+    assert first == UNCOMPARED.format("ファイルが無い。")
+    assert rest == ["答えの限界。", "件数が少ない。", "知らせ。"]
+    # 差を求められなかったときも同じ
+    blank = gap_of(None, None, None, reason="同じ件が無い。詳しい訳。")
+    unknown = {**compared, "gap": blank}
+    assert measured_cautions(unknown)[0] == UNCOMPARED.format("同じ件が無い。")
+    report = report_view(unknown, 360)
+    assert report["headline"] == NO_GAP.format("同じ件が無い。")
+    assert (report["detail"], report["compared"]) == ("詳しい訳。", False)
+
+
+def test_previous_learned() -> None:
+    """
+    前のモデルが評価用の行の一部を学習に使っていたら, どのモデルも使って
+    いないとは書かないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    past = measurement_of(0.76, 0.72, 0.8, left_out={"learned": 10})
+    reply = reply_of(other={"measurement": past, "reason": None})
+    note = PREVIOUS_LEARNED.format("10")
+    report = report_view(reply, 360)
+    assert report["lead"] == NEW_ROWS.format("360")
+    assert report["notes"][-1] == note
+    evidence = measured_evidence(reply, 360, "p-1")["text"]
+    assert evidence.startswith(NEW_ROWS.format("360") + note)
+
+    # 新しいモデルも使っていれば, 除いた数を書く
+    both = measurement_of(0.84, 0.8, 0.88, left_out={"learned": 5})
+    report = report_view({**reply, "measurement": both}, 360)
+    assert report["lead"] == LEARNED_ROWS.format("360", "5", "355")
+    assert report["notes"][-1] == note
+
+    # 行で数えていなければ, 行の数は書かない
+    past["unit"] = "件"
+    assert note not in report_view(reply, 360)["notes"]
+
+
+def test_spaces() -> None:
+    """
+    幅の閉じ括弧の後ろに要らない空白を入れず, 数だけなら 1 字空けることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    measurement = measurement_of(0.84, 0.8, 0.88)
+    guard = {**RECALL, "guard": True, "line": 0.6, "reason": None}
+    width = {"value": 0.71, "low": 0.65, "high": 0.77}
+    measurement["metrics"].append({**guard, **width})
+    reply = reply_of(measurement=measurement)
+    text = measured_evidence(reply, 360, "p-1")["text"]
+    assert "（0.650〜0.770）です。" in text
+    assert "（0.720〜0.800）です。" in text
+    assert "） " not in text
+    for entry in (measurement, reply["other"]["measurement"]):
+        for metric in entry["metrics"]:
+            metric.update({"low": None, "high": None})
+    text = measured_evidence(reply, 360, "p-1")["text"]
+    assert "値は 0.710 です。" in text and "が 0.760 です。" in text

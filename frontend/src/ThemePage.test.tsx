@@ -290,6 +290,22 @@ describe('見直しが必要な問い', () => {
     await waitFor(() => expect(screen.queryByTestId('theme-review')).toBeNull())
     expect(sent[0]!.body).toEqual({ revision: 'r1' })
   })
+
+  it('前の答えのままにできなければ, その訳を出して見直しの案内を残す', async () => {
+    const detail =
+      '前に答えを確定したときから、測った結果で言えることが変わりました。前の答えのままにはできません。「見直す」から答えを確定し直してください。'
+    await open([marked(), marked()], {
+      [`POST /themes/${THEME}/questions/${FIRST}/kept`]: [[409, { detail }]],
+    })
+    const review = () => within(screen.getAllByTestId('theme-review')[0]!)
+    fireEvent.click(review().getByRole('button', { name: 'このままでよい' }))
+    expect(review().getByRole('button', { name: '確かめています。' })).toBeDisabled()
+    // ページの上ではなく, 押した問いの中に出す
+    expect(await within(cards()[0]!).findByText(detail)).toBeInTheDocument()
+    expect(screen.getAllByTestId('theme-review')).toHaveLength(2)
+    expect(review().getByRole('button', { name: 'このままでよい' })).toBeEnabled()
+    expect(review().getByRole('link', { name: '見直す' })).toBeInTheDocument()
+  })
 })
 
 describe('問いと評価を直す', () => {

@@ -44,6 +44,10 @@ interface AnswerParts {
   ground: string
   /** 「使ってよい」と答えるのに, 線が要るか */
   needs_line: boolean
+  /** 前に確定した答えの文と根拠が, 今の結果と線でもそのまま使えるか (確定した答えが無いか, 測り終えていなければ偽) */
+  keeps: boolean
+  /** 限界の下書きのうち, 測った結果か, 測れなかったことについての注意 */
+  cautions: string[]
 }
 
 /** 答えの下書きの欄 */
@@ -69,6 +73,8 @@ export interface Report {
   headline: string
   /** 前のモデルと比べられない理由の続き (次にすることなど. 無ければ null) */
   detail: string | null
+  /** 前のモデルと比べられたか */
+  compared: boolean
   /** 何行で測ったかの文 */
   lead: string
   metric: string
@@ -169,16 +175,29 @@ export interface AnswerForm {
 /** 送れない欄と, その理由の文 */
 export type FormErrors = Partial<Record<keyof AnswerForm, string>>
 
+/** 推論の結果か, 測った結果を見て書く欄 */
+const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
+
+type ResultField = (typeof RESULT_FIELDS)[number]
+
+/** 欄を書いたときに見ていたもの */
+export interface Seen {
+  /** 推論の結果 (無ければ null) */
+  result: string | null
+  /** 前のモデルと同じ行で測った結果からの, 答えの下書きと根拠の文 (測らない問いか, 測り終える前なら null) */
+  draft: string | null
+}
+
 /** 書きかけ */
 export interface AnswerDraft {
   /** 使う人が触った欄の値 */
   touched: Partial<AnswerForm>
-  /** 書いたときに見ていた推論の結果 (無ければ null) */
-  result: string | null
+  /** 結果を見て書く欄ごとの, 書いたときに見ていたもの */
+  seen: Partial<Record<ResultField, Seen>>
 }
 
-/** 推論の結果を見て書く欄 */
-const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
+/** まだ何も書いていない書きかけ */
+export const EMPTY_DRAFT: AnswerDraft = { touched: {}, seen: {} }
 
 /**
  * 測り終えた結果からの下書きと選べる答えを, 画面の元の値に重ねる
@@ -188,13 +207,16 @@ const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
  */
 export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
   if (measured === null) return source
-  const { draft, verdicts, undecided, ground, needs_line, measurement, name } = measured
+  const { draft, verdicts, undecided, ground, needs_line, keeps, cautions, measurement, name } =
+    measured
   return {
     ...source,
     verdicts,
     undecided,
     ground,
     needs_line,
+    keeps,
+    cautions,
     measurement,
     measured_name: name,
     draft: { ...source.draft, ...draft },
@@ -214,9 +236,13 @@ function marginOf(text: string): number | null | undefined {
   return typeof value === 'number' && value < 0 ? undefined : value
 }
 
-/** 測った結果の注意のうち, 限界の欄に入っていないもの */
-export const missingNotes = (report: Report | null, limits: string[]): string[] =>
-  (report?.notes ?? []).filter((note) => !limits.some((item) => item.trim() === note))
+/** 前のモデルと同じ行で測る問いで, まだ測り終えていないか */
+export const isPending = (source: AnswerSource): boolean =>
+  source.measures && source.measurement === undefined
+
+/** 文の並びのうち, 限界の欄に入っていないもの */
+export const missingFrom = (texts: string[], limits: string[]): string[] =>
+  texts.filter((text) => !limits.some((item) => item.trim() === text))
 
 /** 答えている問い (まだテーマが無ければ null) */
 export const askedOf = (source: AnswerSource): Question | null =>
@@ -243,15 +269,19 @@ export const followingOf = (source: AnswerSource): Question[] =>
       ) ?? [])
 
 /**
- * 前に確定した答えのうち, 今の推論の結果でもそのまま使えるもの
+ * 前に確定した答えのうち, 今の結果と線でもそのまま使えるもの
  *
- * 新しい推論の結果が出ているのに前の答えを欄に入れると, 古い数で答え直すことになるため
+ * 結果か線が替わったのに前の答えを欄に入れると, 古い数と文で確定し直すことになるため
  *
  * @param source - 画面の元の値
- * @returns 前の答え (無いか, 新しい結果があれば null)
+ * @returns 前の答え (無いか, そのまま使えないか, まだ測り終えていなければ null)
  */
 export const keptAnswer = (source: AnswerSource): Conclusion | null =>
-  source.renewed ? null : previousOf(source)
+  source.keeps ? previousOf(source) : null
+
+/** 前に確定した答えのうち, 今の下書きには入れていないもの (欄の横に見せて, 書き足した言葉を失わないため) */
+export const replacedAnswer = (source: AnswerSource): Conclusion | null =>
+  source.keeps ? null : previousOf(source)
 
 /** 前のモデルと同じ行で測る問いで, 比べるものの下書き (1 行に 1 つ) */
 const MEASURED_MODELS = '新しいモデル\n前のモデル'
@@ -290,13 +320,63 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
   }
 }
 
-/** 前の推論の結果を見て書いた答えが, 書きかけに残っているか */
-export const isOutdated = (source: AnswerSource, draft: AnswerDraft): boolean =>
-  draft.result !== (source.result?.id ?? null) &&
-  RESULT_FIELDS.some((key) => draft.touched[key] !== undefined)
+/** 今の画面で見ているもの (測り終えるまでは, 測った結果を見ていない) */
+function seenOf(source: AnswerSource): Seen {
+  const rows = source.draft.evidence.find((item) => item.kind === 'measurement')
+  return {
+    result: source.result?.id ?? null,
+    draft:
+      source.measures && !isPending(source)
+        ? JSON.stringify([source.draft.answer, rows?.text ?? null])
+        : null,
+  }
+}
+
+/** 欄を書いたときに見ていたもの (書いていないか, 分からなければ何も見ていないとする) */
+const seenAt = (draft: AnswerDraft, key: ResultField): Seen =>
+  draft.seen[key] ?? { result: null, draft: null }
 
 /**
- * 下書きに, 使う人が触った欄を重ねる. 前の推論の結果を見て選んだ答えは, 選び直してもらうために外す.
+ * 欄に残っている書きかけが, 今出しているものと違う結果か下書きを見て書いたものか
+ *
+ * 測り終えるまでは, 違うかどうかが分からないので偽
+ */
+const isStale = (source: AnswerSource, draft: AnswerDraft, key: ResultField): boolean =>
+  draft.touched[key] !== undefined &&
+  !isPending(source) &&
+  !sameValue(seenAt(draft, key), seenOf(source))
+
+/** 書きかけの答えが, 今の結果に合うかを確かめてもらう知らせ */
+export interface Outdated {
+  /** 何が変わったか (推論の結果, 測り終えた, 測った結果か線) */
+  cause: 'result' | 'measured' | 'draft'
+  /** 書いた文 (答えか限界) が残っているか. 残っていれば, 使うかを選ぶまで確定できない */
+  written: boolean
+}
+
+/** 前の結果か下書きを見て書いた答えが, 書きかけに残っているか (残っていなければ null) */
+export function outdatedOf(source: AnswerSource, draft: AnswerDraft): Outdated | null {
+  const stale = RESULT_FIELDS.filter((key) => isStale(source, draft, key))
+  const first = stale[0]
+  if (first === undefined) return null
+  const before = seenAt(draft, first)
+  const cause =
+    before.result !== (source.result?.id ?? null)
+      ? 'result'
+      : before.draft === null
+        ? 'measured'
+        : 'draft'
+  return { cause, written: stale.some((key) => key !== 'verdict') }
+}
+
+/** 残っている文を, 今の結果を見て確かめたものとする */
+export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft => ({
+  ...draft,
+  seen: { ...draft.seen, answer: seenOf(source), limits: seenOf(source) },
+})
+
+/**
+ * 下書きに, 使う人が触った欄を重ねる. 前の結果か下書きを見て選んだ答えは, 選び直してもらうために外す.
  * 答えを確定した問いの問い方は変えられないので, 書きかけに別の問い方が残っていても使わない
  *
  * @param source - 画面の元の値
@@ -306,14 +386,11 @@ export const isOutdated = (source: AnswerSource, draft: AnswerDraft): boolean =>
 export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   const form = { ...initialForm(source, draft.touched.kind), ...draft.touched }
   if (previousOf(source) !== null) form.kind = askedOf(source)?.kind ?? form.kind
-  return isOutdated(source, draft) ? { ...form, verdict: null } : form
+  return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
 
 /**
- * 欄を直した書きかけを作る
- *
- * 前の推論の結果を見て書いた答えは, 「使ってよいか」なら答えを選び直すまで, ほかの問い方なら答えの文か
- * 限界を直すまで, 新しい結果を見て書いたものとしない
+ * 欄を直した書きかけを作る. 結果を見て書く欄は, 今見ているものを一緒に残す
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -326,23 +403,24 @@ export function editDraft<Key extends keyof AnswerForm>(
   key: Key,
   value: AnswerForm[Key],
 ): AnswerDraft {
-  const { kind } = formOf(source, draft)
-  const seen = kind === 'usable' ? key === 'verdict' : key === 'answer' || key === 'limits'
-  return {
-    touched: { ...draft.touched, [key]: value },
-    result: isOutdated(source, draft) && !seen ? draft.result : (source.result?.id ?? null),
-  }
+  const touched = { ...draft.touched, [key]: value }
+  const field = RESULT_FIELDS.find((item) => item === key)
+  if (field === undefined) return { ...draft, touched }
+  // 測り終える前に続きを書いたときは, 前に見ていたもののままにする
+  const seen = (isPending(source) && draft.seen[field]) || seenOf(source)
+  return { touched, seen: { ...draft.seen, [field]: seen } }
 }
 
 /** 書きかけから, 渡した欄を除く */
-const without = (draft: AnswerDraft, keys: readonly (keyof AnswerForm)[]): AnswerDraft => ({
-  ...draft,
-  touched: Object.fromEntries(
-    Object.entries(draft.touched).filter(([key]) => !keys.some((item) => item === key)),
-  ),
-})
+function without(draft: AnswerDraft, keys: readonly (keyof AnswerForm)[]): AnswerDraft {
+  const rest = <Value extends object>(value: Value) =>
+    Object.fromEntries(
+      Object.entries(value).filter(([key]) => !keys.some((item) => item === key)),
+    ) as Partial<Value>
+  return { touched: rest(draft.touched), seen: rest(draft.seen) }
+}
 
-/** 書きかけの答えを消し, 今の推論の結果からの下書きに替える */
+/** 書きかけの答えを消し, 今の結果からの下書きに替える */
 export const withoutAnswer = (draft: AnswerDraft): AnswerDraft => without(draft, RESULT_FIELDS)
 
 /** 書きかけから, 次の問いを除く */
@@ -357,11 +435,16 @@ export const isAsked = (source: AnswerSource, nextText: string): boolean =>
 export const settleNext = (source: AnswerSource, draft: AnswerDraft): AnswerDraft =>
   isAsked(source, draft.touched.nextText ?? '') ? withoutNext(draft) : draft
 
-/** 今の答えの根拠 (前の答えを直すときは前の根拠, でなければ下書き. 画面に出す名前とパスを足す) */
+/**
+ * 今の答えの根拠 (前の答えを直すときは前の根拠, でなければ下書き. 画面に出す名前とパスを足す). 測った結果は,
+ * 数が同じでも番号が替わることがあるので, いつも今測ったものにする
+ */
 export function evidenceOf(source: AnswerSource): (Evidence<string> & Partial<EvidenceDraft>)[] {
   const kept = keptAnswer(source)
   if (kept === null) return source.draft.evidence
+  const rows = source.draft.evidence.find((item) => item.kind === 'measurement')
   return kept.evidence.map((item) => {
+    if (item.kind === 'measurement' && rows !== undefined) return rows
     const same = source.draft.evidence.find(
       (draft) => draft.kind === item.kind && draft.id === item.id,
     )
@@ -433,10 +516,10 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
- * @param outdated - 前の推論の結果を見て書いた答えのままか
+ * @param stale - 前の結果か下書きを見て書いた文のままか
  * @returns 欄ごとの, 何を書けばよいかの文 (足りていれば空)
  */
-export function formErrors(source: AnswerSource, form: AnswerForm, outdated = false): FormErrors {
+export function formErrors(source: AnswerSource, form: AnswerForm, stale = false): FormErrors {
   const errors: FormErrors = {}
   const need = (key: keyof AnswerForm, filled: boolean, text: string) => {
     if (!filled) errors[key] = text
@@ -457,8 +540,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, outdated = fa
   if (!held) {
     if (form.kind === 'usable')
       need('verdict', verdictOf(source, form) !== null, '答えを選んでください。')
-    else
-      need('answer', !outdated, '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。')
+    need('answer', !stale, '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。')
     need('answer', form.answer.trim() !== '', '答えを書いてください。')
   }
   if (held || isUnchanged(source, form))
@@ -529,7 +611,12 @@ const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 
 /** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの */
 const answerValues = (
   item: Pick<Conclusion, 'answer' | 'verdict' | 'limits'> & { evidence: Evidence<unknown>[] },
-) => [item.answer, item.verdict, item.limits, item.evidence.map(({ kind, id }) => [kind, id])]
+) => [
+  item.answer,
+  item.verdict,
+  item.limits,
+  item.evidence.map(({ kind, id, text }) => [kind, id, text]),
+]
 
 /**
  * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
@@ -620,9 +707,10 @@ export function draftAfter(
   )
     return left
   const { answer, limits } = form
+  const seen = seenOf(before)
   return {
     touched: { ...left.touched, answer, limits, verdict: sent.verdict },
-    result: before.result?.id ?? null,
+    seen: { answer: seen, limits: seen, verdict: seen },
   }
 }
 
@@ -672,29 +760,41 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
   }
 })()
 
+/** 残した値を, 書いたときに見ていたものとして読む (前の形では, 全ての欄に 1 つの推論の結果だけを残していた) */
+function readSeen(saved: Record<string, unknown>, key: ResultField): Seen {
+  const { seen, result } = saved
+  const field = (typeof seen === 'object' && seen !== null ? seen : {}) as Record<string, unknown>
+  const found = (field[key] ?? { result }) as Record<string, unknown>
+  const textOf = (value: unknown) => (typeof value === 'string' ? value : null)
+  return { result: textOf(found.result), draft: textOf(found.draft) }
+}
+
 /**
  * 書きかけを読む. 形の違う値は除く
  *
  * @param project - 問題の識別子
- * @returns 触った欄の値 (無ければ空) と, 書いたときに見ていた推論の結果
+ * @returns 触った欄の値 (無ければ空) と, 書いたときに見ていたもの
  */
 export function readDraft(project: string): AnswerDraft {
-  const empty: AnswerDraft = { touched: {}, result: null }
   try {
     const saved: unknown = JSON.parse(readStorage(draftKey(project)) ?? 'null')
-    if (typeof saved !== 'object' || saved === null) return empty
-    const { touched, result } = saved as Record<string, unknown>
-    if (typeof touched !== 'object' || touched === null) return empty
-    return {
-      touched: Object.fromEntries(
-        Object.entries(touched).filter(
-          ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof AnswerForm](value),
-        ),
+    if (typeof saved !== 'object' || saved === null) return EMPTY_DRAFT
+    const { touched } = saved as Record<string, unknown>
+    if (typeof touched !== 'object' || touched === null) return EMPTY_DRAFT
+    const left: Partial<AnswerForm> = Object.fromEntries(
+      Object.entries(touched).filter(
+        ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof AnswerForm](value),
       ),
-      result: typeof result === 'string' ? result : null,
+    )
+    const written = RESULT_FIELDS.filter((key) => left[key] !== undefined)
+    return {
+      touched: left,
+      seen: Object.fromEntries(
+        written.map((key) => [key, readSeen(saved as Record<string, unknown>, key)]),
+      ),
     }
   } catch {
-    return empty
+    return EMPTY_DRAFT
   }
 }
 

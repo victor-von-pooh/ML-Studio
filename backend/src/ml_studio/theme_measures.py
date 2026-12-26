@@ -5,16 +5,22 @@
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
 では決め直さない
 
-返事は問題ごとに 1 つだけ覚える. 線を書き換えるたびに測り直さず, 番号で答えを
-求め直すためと, 時間内に終わらなかった評価を, 確定するときにもう一度待たせない
-ため. ML-Studio を起動し直すと忘れるが, 推論の段階が同じものを測った結果を残し
-ているので, もう一度測ってもすぐに返る
+画面を開いたとき, 答えを確定するとき, 「このままでよい」を選んだときは, いつも
+推論の段階に測ってもらう. 推論の段階は推論パッケージとデータの中身で同じものかを
+見分け, 前に測った結果を残しているので, 替わっていなければすぐに返る
+
+返事は問題ごとに 1 つだけ覚える. 使うのは, 線を書き換えるたびに測り直さず, 番号で
+答えを求め直すためと, 時間内に終わらなかった評価を, 確定するときにもう一度待たせ
+ないためだけ
+
+確定した答えに残るものは, いつも今測ったものにする. 答えを確定する所と「この
+ままでよい」は, どれも Measures.look と check_answer を通す
 """
 
 import asyncio
 import logging
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 from ml_quest import with_theme
@@ -24,17 +30,23 @@ from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    ConclusionBase,
     Evaluation,
+    Evidence,
     Question,
     Theme,
     shared_evaluation,
 )
+from ml_studio.theme_reports import measured_draft, measured_evidence
 from ml_studio.theme_results import (
     Choices,
     Measured,
     Source,
+    check_decided,
     decide,
+    evaluation_rows,
     is_measured,
+    read_source,
     used_evaluation,
 )
 from ml_studio.theme_rows import (
@@ -83,6 +95,21 @@ CHANGED_ROWS = (
 )
 
 
+# 「このままでよい」を断る文. 初めの 4 つに KEEP_NOTHING が続く
+KEEP_NOTHING = (
+    "前の答えのままにはできません。「見直す」から答えを確定し直してください。"
+)
+NEW_RESULT = "前に答えを確定した後に、新しい推論の結果が出ました。"
+OTHER_ROWS = (
+    "前に答えを確定したときから、評価用の行で測った結果が変わりました。"
+)
+OTHER_ANSWER = (
+    "前に答えを確定したときから、測った結果で言えることが変わりました。"
+)
+UNCHECKED_ROWS = "前に測った結果が今も正しいかを、確かめられません。{}"
+LOST_RESULT = "推論の結果が残っていません。"
+
+
 # 測るもの. bundle は新しいモデル, other は前のモデルの推論パッケージ (無ければ
 # None で, lost に理由), evaluation は ML-Quest がそろえた評価 (バージョン入り)
 class Subject(NamedTuple):
@@ -114,6 +141,17 @@ class Asked(NamedTuple):
     kind: str
     line: Optional[float]
     margin: Optional[float]
+
+
+# 今の結果から言えること. measured は測った結果 (測らない問いでは None), choices は
+# 選べる答え, evidence は測った結果から作った根拠 (測れていなければ None), keeps は
+# 最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使えるか (確定した答えが
+# 無ければ偽)
+class Standing(NamedTuple):
+    measured: Optional[Measured]
+    choices: Choices
+    evidence: Optional[dict[str, Any]]
+    keeps: bool
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -262,6 +300,44 @@ def failure_text(error: StageError) -> str:
     return reason
 
 
+def has_measured(
+    evidence: Sequence[Evidence],
+    now: Optional[Mapping[str, Any]],
+    names: Sequence[str] = ("id", "problem", "text"),
+) -> bool:
+    """
+    根拠に入っている測った結果が, 今測ったものと同じかを返す関数
+
+    番号は新しいモデルのものなので, 前のモデルだけが替わっても変わらない. 数を
+    書いた文まで比べる
+
+    Parameters
+    ----------
+    evidence: Sequence[Evidence]
+        答えの根拠
+    now: Optional[Mapping[str, Any]]
+        今測った結果の根拠 (Standing の evidence)
+    names: Sequence[str] = ("id", "problem", "text")
+        比べる項目. 前に確定した答えが今も合うかを見るときは, 文だけを比べる
+        (測る条件の書き方だけを直すと, 数が同じでも番号は変わる)
+
+    Returns
+    ----------
+    same: bool
+        今測ったものが 1 つだけ入っていれば True. 測っていないときは, 1 つも
+        入っていなければ True
+    """
+    items = [
+        [getattr(item, name) for name in names]
+        for item in evidence
+        if item.kind == "measurement"
+    ]
+    wanted = [] if now is None else [[now[name] for name in names]]
+    same = items == wanted
+
+    return same
+
+
 # 測った結果を受け取り, 問題ごとに覚えておくもの
 class Measures:
     def __init__(self, problems: ThemeProblems):
@@ -376,8 +452,10 @@ class Measures:
                 self.problems, subject.bundle
             )
             reason = BROKEN_NEW if broken else failure_text(error)
-            return Measured(None, reason)
-        if not mapping(mapping(reply).get("measurement")).get("id"):
+            return Measured(None, reason, error.status is None)
+        reply = mapping(reply)
+        answered = "question" not in body or mapping(reply.get("answer"))
+        if not mapping(reply.get("measurement")).get("id") or not answered:
             return Measured(None, UNMEASURED)
         # 前のモデルを測れなかったときの, 差の側の理由は「測れなかった」とだけ
         # 書いてあるので, 測れなかった訳のほうに替える
@@ -393,7 +471,7 @@ class Measures:
 
     async def judge(
         self, reply: Mapping[str, Any], question: Question, asked: Asked
-    ) -> dict[str, Any]:
+    ) -> Optional[dict[str, Any]]:
         """
         前に測った結果から, 測り直さずに答えだけを求め直す関数
 
@@ -408,24 +486,20 @@ class Measures:
 
         Returns
         ----------
-        renewed: dict[str, Any]
-            答えを替えた返事. 測った数は変わらないので, 前のまま
-
-        Raises
-        ----------
-        StageError
-            測った結果が消えているか, 推論の段階が答えない場合
+        renewed: Optional[dict[str, Any]]
+            答えを替えた返事. 測った数は変わらないので, 前のまま. 測った結果が
+            消えているか, 推論の段階が答えなければ None
         """
         numbers = {
             key: mapping(mapping(reply.get(key)).get("measurement")).get("id")
             for key in ("current", "other")
         }
         body = question_body(question, asked, numbers["other"] is not None)
-        found = {"answer": None, "answer_reason": None}
-        if body:
-            answered = await self.problems.owner.for_request(
-                self.problems.seconds
-            ).post(
+        if not body:
+            return {**reply, "answer": None}
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            found = await stages.post(
                 "infer",
                 "/measurements/answer",
                 {
@@ -436,8 +510,11 @@ class Measures:
                     "set_aside": True,
                 },
             )
-            found = {key: answered[key] for key in found}
-        renewed = {**reply, **found}
+        except StageError as error:
+            LOGGER.warning("答えを求め直せません (状態 %s)", error.status)
+            return None
+        answer = mapping(mapping(found).get("answer"))
+        renewed = {**reply, "answer": answer} if answer else None
 
         return renewed
 
@@ -447,10 +524,11 @@ class Measures:
         attached: Attached,
         result: str,
         asked: Asked,
-        again: bool,
+        reuse: bool,
+        wait: bool,
     ) -> Measured:
         """
-        測った結果を返す関数. まだ測っていなければ測る
+        測った結果を返す関数
 
         Parameters
         ----------
@@ -462,8 +540,10 @@ class Measures:
             答えの元にする推論の結果の識別子
         asked: Asked
             書きかけの問い方と線
-        again: bool
-            前に測った結果を使わず, 測る API をもう一度呼ぶか
+        reuse: bool
+            覚えている結果があれば, 測る API を呼ばずに答えだけを求め直すか
+        wait: bool
+            前に時間内に測り終わらなかったものを, もう一度待つか
 
         Returns
         ----------
@@ -480,33 +560,82 @@ class Measures:
             return Measured(None, error.why.reason)
 
         key, before = self.taken.get(problem, (None, None))
-        if before is not None and key == subject.key() and not again:
-            if before.reply is None:
+        if before is not None and key == subject.key():
+            if before.reply is None and (reuse or (before.late and not wait)):
                 return before
-            try:
-                return Measured(
-                    await self.judge(before.reply, question, asked)
-                )
-            except StageError as error:
-                LOGGER.warning("答えを求め直せません (状態 %s)", error.status)
+            if before.reply is not None and reuse:
+                judged = await self.judge(before.reply, question, asked)
+                if judged is not None:
+                    return Measured(judged)
         measured = await self.measure(subject, question, asked)
         self.taken[problem] = (subject.key(), measured)
 
         return measured
 
-    async def choose(
+    async def holds(
+        self,
+        attached: Optional[Attached],
+        source: Source,
+        asked: Asked,
+        measured: Optional[Measured],
+        evidence: Optional[Mapping[str, Any]],
+    ) -> bool:
+        """
+        最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使えるかを
+        返す関数
+
+        Parameters
+        ----------
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. まだ付いていなければ None
+        source: Source
+            答えの元にするもの
+        asked: Asked
+            書きかけの問い方と線
+        measured: Optional[Measured]
+            測った結果. 測らない問いでは None
+        evidence: Optional[Mapping[str, Any]]
+            測った結果から作った根拠. 測れていなければ None
+
+        Returns
+        ----------
+        holds: bool
+            新しい推論の結果も無く, 測った数も, 確定したときの線と今の線で
+            言えることも同じなら True. 確定した答えが無ければ False
+        """
+        question = attached[1] if attached else None
+        latest = question.latest() if question else None
+        if question is None or latest is None or source.renewed:
+            return False
+        if not has_measured(latest.evidence, evidence, ("text",)):
+            return False
+        reply = measured.reply if measured else None
+        basis = latest.basis.question
+        before = asked._replace(line=basis.line, margin=basis.margin)
+        if reply is None or before == asked:
+            return True
+        past = await self.judge(reply, question, before)
+        holds = past is not None and (
+            measured_draft(past) == measured_draft(reply)
+        )
+
+        return holds
+
+    async def look(
         self,
         problem: str,
         attached: Optional[Attached],
         method: Optional[str],
         source: Source,
         asked: Asked,
-        again: bool = False,
-    ) -> tuple[Optional[Measured], Choices]:
+        reuse: bool = False,
+        wait: bool = True,
+    ) -> Standing:
         """
-        測る問いなら測り, 選べる答えを決める関数
+        測る問いなら測り, 今の結果から言えることを決める関数
 
-        画面に出すときも, 答えを確定するときも, この関数で決める
+        画面に出すときも, 答えを確定するときも, 「このままでよい」を選んだとき
+        も, この関数で決める
 
         Parameters
         ----------
@@ -520,15 +649,18 @@ class Measures:
             答えの元にするもの
         asked: Asked
             書きかけの問い方と線
-        again: bool = False
-            前に測った結果を使わず, 測る API をもう一度呼ぶか
+        reuse: bool = False
+            覚えている結果があれば, 測る API を呼ばずに答えだけを求め直すか.
+            開いている画面で, 線や問い方だけを直したときに使う
+        wait: bool = True
+            前に時間内に測り終わらなかったものを, もう一度待つか
 
         Returns
         ----------
-        chosen: tuple[Optional[Measured], Choices]
-            測った結果 (測らない問いでは None) と, 選べる答え
+        standing: Standing
+            測った結果, 選べる答え, 根拠と, 前の答えのままでよいか
         """
-        measured = None
+        measured = evidence = None
         if (
             attached is not None
             and source.result is not None
@@ -536,11 +668,64 @@ class Measures:
         ):
             async with self.locks[problem]:
                 measured = await self.read(
-                    problem, attached, source.result["id"], asked, again
+                    problem,
+                    attached,
+                    source.result["id"],
+                    asked,
+                    reuse,
+                    wait,
                 )
-        chosen = measured, decide(source, method, measured)
+            if measured.reply is not None:
+                evidence = measured_evidence(
+                    measured.reply, evaluation_rows(attached), problem
+                )
+        standing = Standing(
+            measured,
+            decide(source, method, measured, asked.kind),
+            evidence,
+            await self.holds(attached, source, asked, measured, evidence),
+        )
 
-        return chosen
+        return standing
+
+    async def look_saved(
+        self, stored: StoredTheme, question: Question
+    ) -> tuple[Source, Standing]:
+        """
+        テーマに書いてある問いについて, 今の結果から言えることを決める関数
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            問いのあるテーマ
+        question: Question
+            テーマの中の, 問題の付いた問い
+
+        Returns
+        ----------
+        found: tuple[Source, Standing]
+            答えの元にするものと, look の値
+
+        Raises
+        ----------
+        StageError
+            問題の設定か推論の段階が答えない場合
+        """
+        problem, used = (
+            str(question.problem),
+            used_evaluation(stored, question),
+        )
+        source = await read_source(self.problems, problem, question)
+        standing = await self.look(
+            problem,
+            (stored, question),
+            used.method if used else None,
+            source,
+            Asked(question.kind, question.line, question.margin),
+            wait=False,
+        )
+
+        return source, standing
 
 
 def check_measured(measured: Optional[Measured], seen: Optional[str]) -> None:
@@ -565,3 +750,85 @@ def check_measured(measured: Optional[Measured], seen: Optional[str]) -> None:
     """
     if seen != (measured.number() if measured else None):
         raise ThemeError(409, CHANGED_ROWS)
+
+
+def check_answer(
+    standing: Standing, kind: str, conclusion: ConclusionBase
+) -> None:
+    """
+    答えを, 今の結果から確定してよいかを確かめる関数
+
+    Parameters
+    ----------
+    standing: Standing
+        今の結果から言えること (Measures.look の値)
+    kind: str
+        問い方
+    conclusion: ConclusionBase
+        確定する答え
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        まだ言い切れない場合と, 選べない答えの場合は 400, 根拠に入っている
+        測った結果が, 今測ったものと違う場合は 409
+    """
+    check_decided(standing.choices, kind, conclusion.verdict)
+    if not has_measured(conclusion.evidence, standing.evidence):
+        raise ThemeError(409, CHANGED_ROWS)
+
+
+def check_kept(source: Source, standing: Standing, question: Question) -> None:
+    """
+    最後に確定した答えを「このままでよい」としてよいかを確かめる関数
+
+    確定するときと同じ確認に通し, 測って答えた問いでは, 答えの文が今の線でも
+    合うかまで確かめる
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    standing: Standing
+        今の結果から言えること (Measures.look の値)
+    question: Question
+        答えを確定した問い
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        このままにできなければ 409
+    """
+    latest, measured = question.latest(), standing.measured
+    if latest is None:
+        return
+    reason = None
+    if source.renewed:
+        reason = NEW_RESULT
+    elif not has_measured(latest.evidence, standing.evidence, ("text",)):
+        reason = OTHER_ROWS
+        if source.result is None:
+            reason = UNCHECKED_ROWS.format(LOST_RESULT)
+        elif measured is not None and measured.reply is None:
+            reason = UNCHECKED_ROWS.format(measured.reason or "")
+    elif source.result is None:
+        # 推論の結果が消えた後は, 確かめ直す元が無い. 測って答えたのでなければ,
+        # 答えと食い違うものも無い
+        return
+    else:
+        try:
+            check_decided(standing.choices, question.kind, latest.verdict)
+        except ThemeError as error:
+            reason = error.detail
+        if reason is None and measured is not None and not standing.keeps:
+            reason = OTHER_ANSWER
+    if reason is not None:
+        raise ThemeError(409, reason + KEEP_NOTHING)

@@ -386,6 +386,7 @@ function QuestionCard({
   order,
   main,
   step,
+  failure,
   save,
   onMake,
   ...actions
@@ -397,6 +398,8 @@ function QuestionCard({
   main: boolean
   /** 問題の次にすること (分からなければ null) */
   step: string | null
+  /** この問いで押したことができなかった訳 (無ければ null) */
+  failure: string | null
   save: Save
   onMake: (question: Question) => Promise<void>
 } & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
@@ -470,11 +473,12 @@ function QuestionCard({
               onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
               className={SECONDARY}
             >
-              このままでよい
+              {busy ? '確かめています。' : 'このままでよい'}
             </button>
           </div>
         </ReviewBox>
       )}
+      {failure !== null && <Alert tone="bad" title={failure} />}
       {latest === null && (
         <p className="text-[15px] text-ink">
           <span className="font-bold">調べている途中です。</span>
@@ -914,7 +918,8 @@ function Ready({
   onReload: () => Promise<Theme | null>
 } & Omit<ThemeActions, 'onLeave'>) {
   const [editing, setEditing] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  // できなかったこと. 問いのカードで押したなら, 目に入るようにそのカードの中に出す (at は問いの id)
+  const [failure, setFailure] = useState<{ text: string; at: string | null } | null>(null)
   // 問題ごとの次にすること (読めなければ出さない)
   const [problems] = useHomeList(theme.id)
   const stepOf = (project: string | null) => {
@@ -926,6 +931,7 @@ function Ready({
     method: 'POST' | 'PUT',
     path: string,
     body: object = {},
+    at: string | null = null,
   ): Promise<Theme | null> => {
     setFailure(null)
     const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, {
@@ -940,12 +946,16 @@ function Ready({
     // 評価に使う行を取り分けた記録は残っているので, 続けて作り直せるように今の中身に合わせる
     const now = [409, 502].includes(reply.status ?? 0) ? await onReload() : null
     const changed = reply.status === 409 && now !== null && now.revision !== theme.revision
-    setFailure(changed ? CHANGED : reply.message)
+    setFailure({ text: changed ? CHANGED : reply.message, at })
     return null
   }
-  const save: Save = async (method, path, body) => (await call(method, path, body)) !== null
+  const saveAt =
+    (at: string | null): Save =>
+    async (method, path, body) =>
+      (await call(method, path, body, at)) !== null
+  const save = saveAt(null)
   const make = async (question: Question) => {
-    const made = await call('POST', `/questions/${question.id}/problem`)
+    const made = await call('POST', `/questions/${question.id}/problem`, {}, question.id)
     const problem = made?.questions.find((item) => item.id === question.id)?.problem
     if (problem) onMade(problem.id)
   }
@@ -969,7 +979,7 @@ function Ready({
           )}
         </header>
       )}
-      {failure !== null && <Alert tone="bad" title={failure} />}
+      {failure !== null && failure.at === null && <Alert tone="bad" title={failure.text} />}
       <section aria-label="問いと答え" className="flex flex-col gap-3">
         <h2 className="text-[20px] font-bold text-ink">問いと答え</h2>
         {theme.questions.length === 0 ? (
@@ -984,7 +994,8 @@ function Ready({
                 order={index + 1}
                 main={item.id === main?.id}
                 step={stepOf(openable(item))}
-                save={save}
+                failure={failure?.at === item.id ? failure.text : null}
+                save={saveAt(item.id)}
                 onMake={make}
                 {...actions}
               />

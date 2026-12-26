@@ -9,16 +9,17 @@ import {
 } from './answer'
 import { callStudio } from './themes'
 
-// 前のモデルと新しいモデルを同じ行で測った結果の受け取り. 画面を開いたら測り始め, 線や問い方を直したら
-// 答えだけを求め直す (測り直すかは ML-Studio の API が決める)
+// 前のモデルと新しいモデルを同じ行で測った結果の受け取り. 画面を開いたときと「もう一度測る」を押したときは
+// 測ってもらい (替わっていなければ, 推論の段階は前に測った結果をすぐ返す), 線や問い方を直したときは, 答え
+// だけを求め直す
 
 /** 線を書いている途中の数で何度も送らないように待つ時間 (ミリ秒) */
 const WAIT = 400
 
-/** 前のモデルと同じ行で測った結果と, 今の問い方と線での答えを受け取る (測り終えていれば測り直さない) */
+/** 前のモデルと同じ行で測った結果と, 今の問い方と線での答えを受け取る (`reuse` が真なら, 答えだけを求め直す) */
 const readMeasured = (
   project: string,
-  body: MeasureBody & { again: boolean },
+  body: MeasureBody & { reuse: boolean },
   signal?: AbortSignal,
 ) =>
   callStudio<Measured>('POST', `/problems/${encodeURIComponent(project)}/measurement`, body, signal)
@@ -36,7 +37,7 @@ export async function isRemeasured(
   form: AnswerForm,
 ): Promise<boolean> {
   if (!source.measures) return false
-  const reply = await readMeasured(project, { ...measureBody(form), again: false })
+  const reply = await readMeasured(project, { ...measureBody(form), reuse: false })
   return reply.ok && reply.body.measurement !== (source.measurement ?? null)
 }
 
@@ -75,19 +76,19 @@ interface Received {
 export function useMeasured(project: string, source: AnswerSource, form: AnswerForm): Measuring {
   const asked = source.measures ? JSON.stringify(measureBody(form)) : null
   const [received, setReceived] = useState<Received | null>(null)
-  // 「もう一度測る」を押した数と, 返事が届いた分の数
+  // 「もう一度測る」を押した数と, もう測ってもらったときの元の値と数
   const [count, setCount] = useState(0)
-  const answered = useRef(0)
-  const started = useRef(false)
+  const started = useRef<{ source: AnswerSource; count: number } | null>(null)
   useEffect(() => {
     if (asked === null) return
     const controller = new AbortController()
     const send = async () => {
-      started.current = true
-      const body = { ...(JSON.parse(asked) as MeasureBody), again: count > answered.current }
+      const { current } = started
+      const reuse = current?.source === source && current.count === count
+      started.current = { source, count }
+      const body = { ...(JSON.parse(asked) as MeasureBody), reuse }
       const reply = await readMeasured(project, body, controller.signal)
       if (controller.signal.aborted) return
-      answered.current = count
       setReceived({
         source,
         asked,
@@ -96,7 +97,7 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
         failure: reply.ok ? null : reply.message,
       })
     }
-    const timer = setTimeout(() => void send(), started.current ? WAIT : 0)
+    const timer = setTimeout(() => void send(), started.current === null ? 0 : WAIT)
     return () => {
       clearTimeout(timer)
       controller.abort()

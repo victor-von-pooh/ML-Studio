@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
-from ml_studio.theme_measures import Asked, Measures
+from ml_studio.theme_measures import Measures, check_answer, check_kept
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -34,7 +34,6 @@ from ml_studio.theme_records import (
     ThemeInput,
     review_marks,
 )
-from ml_studio.theme_results import check_decided, read_source
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
@@ -925,20 +924,12 @@ def add_theme_routes(
         seen = open_theme(found, body.revision)
         question = get_question(seen, question_id)
         await check_evidence(problems, question, body.evidence)
-        # 問題の無い問いには元にする推論の結果が無く, 「どうなっているか」の
-        # 問いは分かったことだけを残すので, 結果を読まない
+        # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
-        if question.problem is not None and question.kind != "describe":
-            used = seen.evaluation(question.evaluation)
-            _, choices = await measures.choose(
-                question.problem,
-                (found, question),
-                used.method if used else None,
-                await read_source(problems, question.problem, question),
-                Asked(question.kind, question.line, question.margin),
-            )
-            check_decided(choices, question.kind, body.verdict)
-            needs_line = choices.needs_line
+        if question.problem is not None:
+            _, standing = await measures.look_saved(found, question)
+            check_answer(standing, question.kind, body)
+            needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body, needs_line
         )
@@ -952,6 +943,8 @@ def add_theme_routes(
     ) -> dict[str, Any]:
         """
         見直しの印の付いた問いを「このままでよい」とする関数
+
+        今の線と評価で確定できない答えは, 確定するときと同じ確認で断る
 
         Parameters
         ----------
@@ -967,6 +960,16 @@ def add_theme_routes(
         view: dict[str, Any]
             印の消えたテーマ (theme_view の値)
         """
+        found = await run_in_threadpool(store.read, theme_id)
+        seen = open_theme(found, body.revision)
+        question = get_question(seen, question_id)
+        if (
+            question.problem is not None
+            and question.latest() is not None
+            and review_marks(seen, question)
+        ):
+            source, standing = await measures.look_saved(found, question)
+            check_kept(source, standing, question)
         stored = await run_in_threadpool(
             store.keep, theme_id, question_id, body
         )
