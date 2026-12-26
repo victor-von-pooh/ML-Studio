@@ -13,9 +13,11 @@ from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
+from ml_studio.answer_api import add_answer_routes
 from ml_studio.names import job_state_name, screen_names
 from ml_studio.owned import (
     DELETE_REQUEST_SECONDS,
@@ -40,8 +42,10 @@ from ml_studio.stages import (
     run_api_path,
     text,
 )
-from ml_studio.theme_api import add_theme_routes
-from ml_studio.theme_store import ThemeStore
+from ml_studio.theme_api import add_theme_routes, theme_links
+from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_records import THEME_NAMES
+from ml_studio.theme_store import ThemeError, ThemeStore
 from ml_studio.version import studio_version
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
@@ -313,6 +317,8 @@ def create_studio_api(
     # 同時に 1 つだけにする (まとめて消すときも画面が 1 つずつ呼ぶ)
     owner = StageClient(apis or {}, timeout, calls=OWNED_CALLS)
     deleting = asyncio.Lock()
+    store = ThemeStore(themes_dir)
+    problems = ThemeProblems(apis or {}, client, request_seconds, timeout)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -415,13 +421,42 @@ def create_studio_api(
 
         return items
 
+    async def read_links(
+        rows: list[dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        """
+        テーマに付いている問題ごとの, テーマと問いの値を読む関数
+
+        テーマを読めなくても, 問題の一覧とページは出す
+
+        Parameters
+        ----------
+        rows: list[dict[str, Any]]
+            問題の設定の段階の GET /problems の行
+
+        Returns
+        ----------
+        links: dict[str, dict[str, Any]]
+            theme_links の値. 読めなければ空
+        """
+        listed = {
+            row["id"]: "" for row in rows if is_identifier(row.get("id"))
+        }
+        try:
+            themes = await run_in_threadpool(store.list_all)
+        except ThemeError:
+            return {}
+        links = theme_links(themes, listed)
+
+        return links
+
     @api.get("/names")
     def names() -> dict[str, dict[str, str]]:
         """
         画面が出す名前の表を返す関数
 
         画面は判定のバッジなどの名前を自分で持たず, ここから受け取る.
-        スマホ用の API の GET /names と同じ表
+        スマホ用の API の GET /names と同じ表に, テーマの表を足したもの
 
         Parameters
         ----------
@@ -430,9 +465,13 @@ def create_studio_api(
         Returns
         ----------
         body: dict[str, dict[str, str]]
-            表の名前ごとの, キーから名前への表 (names.screen_names)
+            表の名前ごとの, キーから名前への表 (names.screen_names と
+            theme_records.THEME_NAMES)
         """
-        body = screen_names()
+        body = {
+            **screen_names(),
+            **{key: dict(table) for key, table in THEME_NAMES.items()},
+        }
 
         return body
 
@@ -478,14 +517,22 @@ def create_studio_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (read_items の項目)
+            items (read_items の項目に, テーマに付いていれば theme_links の
+            値, 付いていなければ None の theme を足したもの)
         """
         stages = client.for_request(request_seconds)
         body = await stages.get("problem", "/problems")
         rows = [row for row in dicts(body) if is_identifier(row.get("id"))]
-        items = await read_items(stages, rows)
+        items, links = await asyncio.gather(
+            read_items(stages, rows), read_links(rows)
+        )
+        body = {
+            "items": [
+                {**item, "theme": links.get(item["id"])} for item in items
+            ]
+        }
 
-        return {"items": items}
+        return body
 
     @api.get("/problems/{problem}")
     async def get_problem(problem: str) -> dict[str, Any]:
@@ -512,14 +559,18 @@ def create_studio_api(
         if not is_identifier(problem):
             raise HTTPException(404, MISSING_PROBLEM)
         stages = client.for_request(request_seconds)
-        body = await stages.get("problem", "/problems")
-        row = next(
-            (row for row in dicts(body) if row.get("id") == problem), None
-        )
+        rows = dicts(await stages.get("problem", "/problems"))
+        row = next((row for row in rows if row.get("id") == problem), None)
         if row is None:
             raise HTTPException(404, MISSING_PROBLEM)
+        theme = (await read_links(rows)).get(problem)
         if row.get("broken"):
-            return {**broken_item(row), "experiments": None, "results": None}
+            return {
+                **broken_item(row),
+                "theme": theme,
+                "experiments": None,
+                "results": None,
+            }
 
         parts = part_names(row.get("parts"))
         items, experiments, results = await asyncio.gather(
@@ -538,6 +589,7 @@ def create_studio_api(
                 raise value
         found = {
             **items[0],
+            "theme": theme,
             "experiments": (
                 None if isinstance(experiments, BaseException) else experiments
             ),
@@ -642,6 +694,7 @@ def create_studio_api(
 
         return deleted
 
-    add_theme_routes(api, client, ThemeStore(themes_dir), request_seconds)
+    add_theme_routes(api, problems, store)
+    add_answer_routes(api, problems, store)
 
     return api

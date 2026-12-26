@@ -106,6 +106,16 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "POST", re.compile(r"/problems/owned(?:/delete)?")),
 ]
 
+# テーマの問いと問題をつなぐときだけ呼んでよい段階の API のパス (形は
+# ALLOWED_CALLS と同じ). 次の問いの問題を作る API と, 問いと評価を問題に書く
+# API と, 途中で失敗したときに作った問題を消す API
+THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
+    ("problem", "GET", re.compile(rf"/problems/{_ID}")),
+    ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
+    ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
+    ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
+]
+
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値
 PROGRESS_STATES = {
     "skip",
@@ -289,6 +299,43 @@ class StageClient:
 
         return body
 
+    async def put(
+        self,
+        stage: str,
+        path: str,
+        payload: dict[str, Any],
+        timeout: Optional[float] = None,
+    ) -> Any:
+        """
+        段階の API のパスを PUT で呼び, JSON を返す関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵
+        path: str
+            段階の API のパス (mount の頭を除いた形)
+        payload: dict[str, Any]
+            送る JSON
+        timeout: Optional[float] = None
+            この呼び出しの秒数の上限, None の場合は get と同じ既定
+
+        Returns
+        ----------
+        body: Any
+            段階が返した JSON
+
+        Raises
+        ----------
+        StageError
+            get と同じ場合
+        """
+        body = await self.call(
+            "PUT", stage, path, payload=payload, timeout=timeout
+        )
+
+        return body
+
     async def delete(
         self,
         stage: str,
@@ -341,7 +388,7 @@ class StageClient:
         Parameters
         ----------
         method: str
-            GET, POST, DELETE のどれか
+            GET, POST, PUT, DELETE のどれか
         stage: str
             段階の鍵
         path: str

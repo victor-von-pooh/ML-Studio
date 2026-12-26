@@ -1,4 +1,10 @@
-import { hrefWithoutPart, isSamePlace, safeStagePath, stagePathUrl } from './location'
+import {
+  hrefWithoutPart,
+  isSamePlace,
+  resolveLocation,
+  safeStagePath,
+  stagePathUrl,
+} from './location'
 
 describe('段階の中の行き先', () => {
   it('検索の引数は書き方のまま残し, project の組だけを今の問題にする', () => {
@@ -55,5 +61,36 @@ describe('段階の中の行き先', () => {
     expect(isSamePlace('/data/sources/a', 'data', '/sources/a?tab=recipe')).toBe(false)
     expect(isSamePlace('/data/x?a=1&a=2', 'data', '/x?a=1')).toBe(false)
     expect(isSamePlace('/data', 'data', null)).toBe(true)
+  })
+})
+
+describe('答えと次の問いの画面と, テーマの画面の URL', () => {
+  /** URL を開いたときの画面と, 置き換えた後の URL */
+  const open = (url: string) => {
+    window.history.replaceState(null, '', url)
+    const { answer, home, theme, project } = resolveLocation(false)
+    return { answer, home, theme, project, url: window.location.pathname + window.location.search }
+  }
+
+  it('答えは問題に 1 つなので, 段を外して開く. 問題が無ければホームへ移す', () => {
+    expect(open('/themes/next?project=111111111111&part=a')).toEqual({
+      answer: true,
+      home: false,
+      theme: null,
+      project: '111111111111',
+      url: '/themes/next?project=111111111111',
+    })
+    expect(open('/themes/next')).toMatchObject({ answer: false, home: true, url: '/' })
+  })
+
+  it('テーマはいくつもの問題をまとめるので, 問題を外して開く. 識別子の形でなければホームへ移す', () => {
+    expect(open('/themes/aaaaaaaaaaaa?project=111111111111')).toEqual({
+      answer: false,
+      home: false,
+      theme: 'aaaaaaaaaaaa',
+      project: null,
+      url: '/themes/aaaaaaaaaaaa',
+    })
+    expect(open('/themes/AAAA')).toMatchObject({ home: true, theme: null, url: '/' })
   })
 })

@@ -1,0 +1,26 @@
+{
+  "question_kinds": {
+    "usable": "使ってよいか",
+    "choose": "どれにするか",
+    "describe": "どうなっているか"
+  },
+  "measure_methods": {
+    "fixed": "固定のデータ",
+    "moving": "時間とともに進むデータ",
+    "environment": "環境で動かした結果",
+    "human": "人の目"
+  },
+  "betters": {
+    "lower": "小さいほど良い",
+    "higher": "大きいほど良い"
+  },
+  "answer_verdicts": {
+    "good": "使ってよい",
+    "unclear": "条件付き",
+    "bad": "使えない"
+  },
+  "evidence_kinds": {
+    "experiment": "実験",
+    "result": "推論の結果"
+  }
+}
