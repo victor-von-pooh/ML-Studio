@@ -574,6 +574,13 @@ describe('答えを確定してから次の問いへ進むまで', () => {
       detail: 'この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。',
       label: '次の問いへ進む',
     })
+    // 新しい結果が無くても, 測り方を替えて今の結果では確定し直せなくなった問いは, 見直しを勧めない
+    const changed = { ...held, renewed: false }
+    expect(stepOf(infer, { ...changed, next: after })).toMatchObject({ label: '次の問いを開く' })
+    expect(stepOf(infer, changed)).toMatchObject({
+      title: '次の問いへ進む',
+      label: '次の問いへ進む',
+    })
     const following = { question: 'n', text: '天気を足すか', problem: '222222222222' }
     expect(stepOf(infer, { ...answered, next: following })).toMatchObject({
       to: 'problem',

@@ -121,7 +121,7 @@ export interface ThemeLink {
   answered: boolean
   /** 答えの見直しが必要か */
   review: boolean
-  /** 答えを確定した後に, 新しい推論の結果が出たか (一覧では, 見直しが必要な問いだけを読む. ほかは偽) */
+  /** 答えを確定した後に, 新しい推論の結果が出たか (一覧では, 見直しに関わる問いだけに入る. ほかは偽) */
   renewed: boolean
   /** 今の推論の結果で, 答えを確定し直せるか (`renewed` と一緒に読む. 読んでいなければ真) */
   decidable: boolean
@@ -526,8 +526,8 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
       detail: '',
       label: '結論を確定して、次の問いへ進む',
     }
-  // 新しい結果では答えを確定し直せないときは, 見直しを勧めずに, 前の答えのまま次の問いへ進める
-  const held = theme.renewed && !theme.decidable
+  // 今の結果では答えを確定し直せないときは, 見直しを勧めずに, 前の答えのまま次の問いへ進める
+  const held = !theme.decidable
   if (theme.renewed && (!held || theme.next === null))
     return {
       to: 'answer',

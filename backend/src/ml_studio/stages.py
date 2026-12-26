@@ -1229,11 +1229,36 @@ def result_item(
     return item
 
 
+def chained_problem(result: dict[str, Any]) -> Optional[str]:
+    """
+    段をつないだ推論の結果から, どの問題の段をつないだかを返す関数
+
+    Parameters
+    ----------
+    result: dict[str, Any]
+        推論の段階の結果
+
+    Returns
+    ----------
+    problem: Optional[str]
+        問題の識別子. 段をつないだ結果でないか, 記録が無ければ None
+    """
+    chain = result.get("chain")
+    problem = (
+        text(chain.get("problem_id")) if isinstance(chain, dict) else None
+    )
+
+    return problem
+
+
 async def read_results(
     stages: StageClient, problem: str
 ) -> list[dict[str, Any]]:
     """
     問題の推論の結果を全て読み, 新しい順に並べる関数
+
+    段をつないだ結果は, 推論の段階と同じに, 結果に記録された問題で決める
+    (同じ推論パッケージを段に使う, ほかの問題の結果を混ぜないため)
 
     Parameters
     ----------
@@ -1279,6 +1304,7 @@ async def read_results(
         if not isinstance(body, StageError)
         for result in dicts(body)
         if is_identifier(result.get("id"))
+        and chained_problem(result) in (None, problem)
     ]
     items.sort(key=lambda item: item["created_at"] or "", reverse=True)
 
