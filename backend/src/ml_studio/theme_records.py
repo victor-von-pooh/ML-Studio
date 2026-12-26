@@ -6,10 +6,12 @@
 ML-Studio だけが読み書きする
 
 見直しの印は記録に書かない. 問いの線, 評価, 前提の結論の今の中身を, 結論を
-確定したときと比べて, 読むたびに出す (印を書いておくと, 元が変わったときに
-食い違うため)
+確定したときに残した中身と比べて, 読むたびに出す (印を書いておくと, 元が
+変わったときに食い違うため. 中身のハッシュ値を書いておくと, 比べ方を変えた
+ときに全ての問いに印が付くため)
 """
 
+import json
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
@@ -67,6 +69,10 @@ EVIDENCE_NAMES = {"experiment": "実験", "result": "推論の結果"}
 
 # 文の字数の上限
 MAX_TEXT_CHARS = 2000
+
+# データの読み方の設定の入れ子の上限 (深すぎる値は, 読めても比べる途中や返す
+# 途中で止まるため. 読み方の設定は 2, 3 段で足りる)
+MAX_OPTION_DEPTH = 20
 
 
 def one_of(names: Mapping[str, str]) -> Callable[[str], str]:
@@ -137,6 +143,57 @@ def blank_to_none(value: Any) -> Any:
     return result
 
 
+def is_deeper(value: Any, limit: int) -> bool:
+    """
+    並びと辞書の入れ子が, 上限より深いかを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        JSON の値
+    limit: int
+        入れ子の上限
+
+    Returns
+    ----------
+    deeper: bool
+        上限より深ければ True
+    """
+    if not isinstance(value, (dict, list)):
+        return False
+    if limit == 0:
+        return True
+    items = value.values() if isinstance(value, dict) else value
+    deeper = any(is_deeper(item, limit - 1) for item in items)
+
+    return deeper
+
+
+def check_depth(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """
+    深すぎる読み方の設定を断る関数
+
+    Parameters
+    ----------
+    value: dict[str, JsonValue]
+        読み方の設定
+
+    Returns
+    ----------
+    value: dict[str, JsonValue]
+        そのままの設定
+
+    Raises
+    ----------
+    ValueError
+        入れ子が MAX_OPTION_DEPTH より深い場合
+    """
+    if is_deeper(value, MAX_OPTION_DEPTH):
+        raise ValueError(f"入れ子は {MAX_OPTION_DEPTH} 段までにしてください。")
+
+    return value
+
+
 # 欄の値の型. 必ず書く文, 書かなくてよい文, 有限の数 (真偽値と文字列は数と
 # みなさない), 段階が付けた識別子と, 上の表の値
 Text = Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
@@ -149,12 +206,20 @@ Method = Annotated[str, AfterValidator(one_of(METHOD_NAMES))]
 Better = Annotated[str, AfterValidator(one_of(BETTER_NAMES))]
 Verdict = Annotated[str, AfterValidator(one_of(VERDICT_NAMES))]
 EvidenceKind = Annotated[str, AfterValidator(one_of(EVIDENCE_NAMES))]
+Options = Annotated[dict[str, JsonValue], AfterValidator(check_depth)]
 
 
 # 記録と API の値の土台. 知らない項目は断る (読み飛ばすと, 次に保存した
 # ときにその項目が消えるため)
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+# 今あるものを直す, 消す, 確定するときに一緒に送る項目. revision は, 人が見て
+# いたテーマのバージョン. ほかの画面で先に直されていたら断り, 見ていない直しを
+# 元に戻したり, 見ていない中身を認めたりしないようにする
+class Seen(Record):
+    revision: str
 
 
 # 評価の主な項目
@@ -175,7 +240,7 @@ class EvaluationData(Record):
 
     source: Annotated[str, Field(pattern=r"\S")]
     loader: OptionalText = None
-    options: Optional[dict[str, JsonValue]] = None
+    options: Optional[Options] = None
 
 
 # 評価のうち, 人が書く項目
@@ -217,49 +282,20 @@ class EvaluationInput(Record):
         return self
 
 
+# 評価を直すときに送る項目
+class EvaluationEdit(EvaluationInput, Seen):
+    pass
+
+
 # 評価
 class Evaluation(EvaluationInput):
     id: str
-
-    def version(self) -> str:
-        """
-        評価のバージョンを返す関数
-
-        id と name は除く (名前を直しただけなら測った数は変わらず, 結論を
-        見直す必要がないため)
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        version: str
-            id と name を除いた中身の sha256 の 16 進
-        """
-        version: str = content_version(self.model_dump(exclude={"id", "name"}))
-
-        return version
-
-
-# 評価とそのバージョン
-class EvaluationVersion(Record):
-    id: str
-    version: str
 
 
 # 前提にする結論 (問いと, その何番目の結論か)
 class Premise(Record):
     question: str
     conclusion: Annotated[int, Field(strict=True, ge=1)]
-
-
-# 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いの線など,
-# 評価, 直接の前提の結論のバージョン
-class Versions(Record):
-    question: str
-    evaluation: EvaluationVersion
-    premises: list[Premise] = []
 
 
 # 根拠. problem は実験か推論の結果の元の問題で, 問題が消えたことを結論の横に
@@ -272,47 +308,49 @@ class Evidence(Record):
     text: OptionalText = None
 
 
-# 結論のうち, 人が確定するときに送る項目. versions は, 人が見ていた問いの
-# バージョン. 言い切れないものは結論にせず問いを開いたままにするので, 確定した
-# 結論は全て言い切れるもの
-class ConclusionInput(Record):
+# 結論のうち, 人が書く項目. 言い切れないものは結論にせず問いを開いたままに
+# するので, 確定した結論は全て言い切れるもの
+class ConclusionBase(Record):
     answer: Text
     verdict: Optional[Verdict] = None
     evidence: list[Evidence] = []
     limits: list[Text] = []
     next: OptionalText = None
-    versions: Versions
 
 
-# 結論を確定したときの問いの中身
+# 結論を確定するときに送る項目
+class ConclusionInput(ConclusionBase, Seen):
+    pass
+
+
+# 結論を確定したときの問いの中身. problem は, 後で別の問題を付けても, どの
+# 問題から出た結論かをたどれるように残す
 class BasisQuestion(Record):
     text: Text
     line: Optional[Number] = None
     margin: Optional[Margin] = None
     compare: list[Text] = []
+    problem: Optional[Identifier] = None
 
 
-# 結論を確定したときの, 問いと評価の中身. 後で直しても, 何が変わったかを
-# 比べられるように残す
+# 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いと評価の中身と,
+# 前提にした結論. 後で直されたときに, ここと比べて見直しの印を決める
 class Basis(Record):
     question: BasisQuestion
     evaluation: Evaluation
+    premises: list[Premise] = []
 
 
 # 確定した結論. version は問いの中の 1 からの番号
-class Conclusion(ConclusionInput):
+class Conclusion(ConclusionBase):
     basis: Basis
     version: Annotated[int, Field(strict=True, ge=1)]
     confirmed_at: AwareDatetime
 
 
-# 「このままでよい」のうち, 人が送る項目
-class KeepInput(Record):
-    versions: Versions
-
-
-# 「このままでよい」を選んだことと, そのときのバージョン
-class Kept(KeepInput):
+# 「このままでよい」を選んだことと, そのときの中身
+class Kept(Record):
+    basis: Basis
     kept_at: AwareDatetime
 
 
@@ -365,38 +403,17 @@ class QuestionInput(QuestionBase):
     premises: list[str] = []
 
 
+# 問いを直すときに送る項目
+class QuestionEdit(QuestionInput, Seen):
+    pass
+
+
 # 問い
 class Question(QuestionBase):
     id: str
     premises: list[Premise] = []
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
-
-    def version(self) -> str:
-        """
-        問いのバージョンを返す関数
-
-        答えの元になる, 線, 気にしない差の範囲, 比べるものだけから求める.
-        問いの文を直しただけなら, 結論を見直す必要がないため
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        version: str
-            中身の sha256 の 16 進 (比べるものの順は見ない)
-        """
-        version: str = content_version(
-            {
-                "line": self.line,
-                "margin": self.margin,
-                "compare": sorted(self.compare),
-            }
-        )
-
-        return version
 
     def conclusion(self, number: Optional[int]) -> Optional[Conclusion]:
         """
@@ -441,6 +458,11 @@ class Question(QuestionBase):
 class ThemeInput(Record):
     goal: Text
     scope: OptionalText = None
+
+
+# テーマを直すときに送る項目
+class ThemeEdit(ThemeInput, Seen):
+    pass
 
 
 # テーマ (theme.yaml の中身)
@@ -586,9 +608,9 @@ def has_loop(links: Mapping[str, list[str]]) -> bool:
     return found
 
 
-def current_versions(theme: Theme, question: Question) -> Versions:
+def current_basis(theme: Theme, question: Question) -> Basis:
     """
-    問いの線など, 問いが使う評価, 直接の前提の結論の, 今のバージョンを返す関数
+    問い, 問いが使う評価, 直接の前提の結論の, 今の中身を返す関数
 
     Parameters
     ----------
@@ -599,8 +621,8 @@ def current_versions(theme: Theme, question: Question) -> Versions:
 
     Returns
     ----------
-    versions: Versions
-        問いと評価のバージョンと, 前提の問いごとの最後の結論の番号
+    basis: Basis
+        問いと評価の中身と, 前提の問いごとの最後の結論の番号
 
     Raises
     ----------
@@ -620,15 +642,150 @@ def current_versions(theme: Theme, question: Question) -> Versions:
         premises.append(
             Premise(question=premise.question, conclusion=latest.version)
         )
-    versions = Versions(
-        question=question.version(),
-        evaluation=EvaluationVersion(
-            id=evaluation.id, version=evaluation.version()
+    basis = Basis(
+        question=BasisQuestion(
+            text=question.text,
+            line=question.line,
+            margin=question.margin,
+            compare=list(question.compare),
+            problem=question.problem,
         ),
+        evaluation=evaluation.model_copy(deep=True),
         premises=premises,
     )
 
-    return versions
+    return basis
+
+
+def filled(record: Record, exclude: tuple[str, ...] = ()) -> dict[str, Any]:
+    """
+    記録のうち, 書いてある項目だけを返す関数
+
+    空の項目を除き, 書いていないことと空を書いたことを同じにする. 記録の形に
+    任意の項目を後から足しても, 前に残した中身を読むときに既定の値が入るので,
+    今の中身と同じになる. データの読み方の設定の中は, 空の値にも意味がある
+    のでそのまま残す
+
+    Parameters
+    ----------
+    record: Record
+        記録
+    exclude: tuple[str, ...] = ()
+        除く項目の名前 (中の記録には効かない)
+
+    Returns
+    ----------
+    content: dict[str, Any]
+        項目の名前から値への表 (中の記録も同じ形にしたもの)
+    """
+    content: dict[str, Any] = {}
+    for name in type(record).model_fields:
+        value = getattr(record, name)
+        if name in exclude or value is None or value in ("", [], {}):
+            continue
+        if isinstance(value, Record):
+            value = filled(value)
+        elif isinstance(value, list):
+            value = [
+                filled(item) if isinstance(item, Record) else item
+                for item in value
+            ]
+        content[name] = value
+
+    return content
+
+
+def same_content(first: Any, second: Any) -> bool:
+    """
+    2 つの中身が同じかを返す関数
+
+    Parameters
+    ----------
+    first: Any
+        片方の中身 (JSON にできる値)
+    second: Any
+        もう片方の中身
+
+    Returns
+    ----------
+    same: bool
+        辞書のキーの順と, 1 と 1.0 の違いのほかが同じなら True. 0 と false は
+        違うものとする
+    """
+    same = bool(content_version(first) == content_version(second))
+
+    return same
+
+
+def question_content(question: BasisQuestion) -> dict[str, Any]:
+    """
+    問いのうち, 変わると答えを見直す項目を返す関数
+
+    Parameters
+    ----------
+    question: BasisQuestion
+        問いの中身
+
+    Returns
+    ----------
+    content: dict[str, Any]
+        線, 気にしない差の範囲, 比べるもの (順をそろえたもの). 文と問題は,
+        直しても答えの元が変わらないので除く
+    """
+    content = filled(question, ("text", "problem"))
+    if "compare" in content:
+        content["compare"] = sorted(content["compare"])
+
+    return content
+
+
+def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
+    """
+    評価のうち, 変わると答えを見直す項目を返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    content: dict[str, Any]
+        識別子と名前のほかの, 書いてある項目 (守る線は順をそろえたもの).
+        名前を直しただけなら, 測った数は変わらないため
+    """
+    content = filled(evaluation, ("id", "name"))
+    if "guards" in content:
+        content["guards"] = sorted(
+            content["guards"],
+            key=lambda guard: json.dumps(guard, sort_keys=True),
+        )
+
+    return content
+
+
+def answer_content(conclusion: Conclusion) -> dict[str, Any]:
+    """
+    結論のうち, 変わると次の問いに響く項目を返す関数
+
+    Parameters
+    ----------
+    conclusion: Conclusion
+        結論
+
+    Returns
+    ----------
+    content: dict[str, Any]
+        答え, 答えの値, 限界 (順をそろえたもの). 答えの成り立つ条件が変われば
+        次の問いにも響くので, 限界も入れる. 根拠と次にすることは入れない
+    """
+    content = {
+        "answer": conclusion.answer,
+        "verdict": conclusion.verdict,
+        "limits": sorted(conclusion.limits),
+    }
+
+    return content
 
 
 def premise_numbers(premises: list[Premise]) -> dict[str, int]:
@@ -650,62 +807,36 @@ def premise_numbers(premises: list[Premise]) -> dict[str, int]:
     return numbers
 
 
-def same_versions(first: Versions, second: Versions) -> bool:
+def same_premise(source: Question, number: Optional[int]) -> bool:
     """
-    2 つのバージョンの組が同じかを返す関数 (前提の順は見ない)
+    前提にした結論と, 前提の問いの今の結論の答えが同じかを返す関数
 
     Parameters
     ----------
-    first: Versions
-        片方の組
-    second: Versions
-        もう片方の組
+    source: Question
+        前提の問い
+    number: Optional[int]
+        前提にした結論の番号. 前提にしていなければ None
 
     Returns
     ----------
     same: bool
-        問いと評価のバージョンと, 全ての前提の結論の番号が同じなら True
+        答えが同じなら True (確定し直していても, 答えが同じなら変わっていない).
+        前提にしていないか, その番号の結論が無ければ False
     """
+    before, latest = source.conclusion(number), source.latest()
     same = (
-        first.question == second.question
-        and first.evaluation == second.evaluation
-        and premise_numbers(first.premises) == premise_numbers(second.premises)
+        before is not None
+        and latest is not None
+        and same_content(answer_content(before), answer_content(latest))
     )
-
-    return same
-
-
-def same_answer(first: Optional[Conclusion], second: Conclusion) -> bool:
-    """
-    前提にした問いから見て, 2 つの結論の答えが同じかを返す関数
-
-    限界も比べる (答えの成り立つ条件が変われば, それを前提にした問いにも
-    響くため). 根拠と次にすることだけの違いは見ない
-
-    Parameters
-    ----------
-    first: Optional[Conclusion]
-        前に見た結論. 見ていなければ None
-    second: Conclusion
-        今の結論
-
-    Returns
-    ----------
-    same: bool
-        answer, verdict, limits が同じなら True. 見ていなければ False
-    """
-    same = first is not None and (
-        first.answer,
-        first.verdict,
-        first.limits,
-    ) == (second.answer, second.verdict, second.limits)
 
     return same
 
 
 def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     """
-    問いに付ける見直しの印を, 今の中身と比べて決める関数
+    問いに付ける見直しの印を, 残した中身と今の中身を比べて決める関数
 
     結論のある問いは, 最後の結論を確定したときと比べる. 結論の無い問いは,
     まだ何も測っていないので問いの線と評価は比べず, 前提に選んだときの結論と
@@ -727,33 +858,41 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
         変わったものごとの target (question, evaluation, premise のどれか) と
         id (この問い, 評価, 前提の問いの識別子). 見直す所が無ければ空
     """
-    now = current_versions(theme, question)
+    now = current_basis(theme, question)
     latest = question.latest()
-    kept = question.kept.versions if question.kept else None
+    seen = [
+        *([latest.basis] if latest else []),
+        *([question.kept.basis] if question.kept else []),
+    ]
     marks = []
 
     # 問いの線などと評価 (結論のある問いだけ)
     if latest is not None:
-        seen = [latest.versions, *([kept] if kept else [])]
-        if now.question not in [item.question for item in seen]:
+        if not any(
+            same_content(
+                question_content(item.question), question_content(now.question)
+            )
+            for item in seen
+        ):
             marks.append({"target": "question", "id": question.id})
-        if now.evaluation not in [item.evaluation for item in seen]:
+        if not any(
+            same_content(
+                evaluation_content(item.evaluation),
+                evaluation_content(now.evaluation),
+            )
+            for item in seen
+        ):
             marks.append({"target": "evaluation", "id": now.evaluation.id})
 
-    # 直接の前提の結論. 確定し直していても, 答えが同じなら変わっていない
-    based = premise_numbers(
-        latest.versions.premises if latest is not None else question.premises
-    )
-    agreed = premise_numbers(kept.premises) if kept else {}
+    # 直接の前提の結論
+    based = [item.premises for item in seen]
+    if latest is None:
+        based.append(question.premises)
     for premise in now.premises:
         source = theme.question(premise.question)
-        current = source.latest() if source else None
-        if source is None or current is None:
-            continue
-        numbers = (based.get(source.id), agreed.get(source.id))
-        if not any(
-            same_answer(source.conclusion(number), current)
-            for number in numbers
+        if source is not None and not any(
+            same_premise(source, premise_numbers(item).get(source.id))
+            for item in based
         ):
             marks.append({"target": "premise", "id": source.id})
 

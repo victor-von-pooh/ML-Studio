@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from ml_studio.owned import shown_path
 from ml_studio.stages import (
     StageClient,
     StageError,
@@ -22,17 +23,27 @@ from ml_studio.stages import (
     text,
 )
 from ml_studio.theme_records import (
+    Basis,
     ConclusionInput,
+    EvaluationEdit,
     EvaluationInput,
-    KeepInput,
     Question,
+    QuestionEdit,
     QuestionInput,
+    Seen,
     Theme,
+    ThemeEdit,
     ThemeInput,
-    current_versions,
     review_marks,
 )
-from ml_studio.theme_store import ThemeError, ThemeStore, get_question
+from ml_studio.theme_store import (
+    StoredTheme,
+    ThemeError,
+    ThemeStore,
+    get_question,
+    open_theme,
+    used_evidence,
+)
 
 # 付ける問題と根拠の問題が, 問題の一覧に無いときの文
 MISSING_ATTACHED = "選んだ問題は一覧にありません。"
@@ -79,7 +90,7 @@ FIELD_LABELS = {
     "evidence.text": "根拠の説明",
     "limits": "限界",
     "next": "次にすること",
-    "versions": "見ていた問いのバージョン",
+    "revision": "見ていたテーマのバージョン",
 }
 
 
@@ -158,7 +169,7 @@ async def read_problem_names(stages: StageClient) -> dict[str, str]:
 
 def used_problems(theme: Theme) -> set[str]:
     """
-    テーマの問いと根拠が指す問題の識別子を集める関数
+    テーマの問い, 根拠, 残した中身が指す問題の識別子を集める関数
 
     Parameters
     ----------
@@ -167,19 +178,20 @@ def used_problems(theme: Theme) -> set[str]:
 
     Returns
     ----------
-    problems: set[str]
+    found: set[str]
         問題の識別子
     """
-    problems = {
-        item.problem for item in theme.questions if item.problem is not None
-    } | {
-        evidence.problem
-        for item in theme.questions
-        for past in item.conclusions
-        for evidence in past.evidence
-    }
+    problems: set[Optional[str]] = set()
+    for question in theme.questions:
+        problems.add(question.problem)
+        if question.kept:
+            problems.add(question.kept.basis.question.problem)
+        for past in question.conclusions:
+            problems.add(past.basis.question.problem)
+            problems.update(item.problem for item in past.evidence)
+    found = {item for item in problems if item is not None}
 
-    return problems
+    return found
 
 
 def problem_view(
@@ -212,6 +224,30 @@ def problem_view(
     return view
 
 
+def basis_view(
+    basis: Basis, names: Optional[Mapping[str, str]]
+) -> dict[str, Any]:
+    """
+    結論か「このままでよい」に残した中身を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    basis: Basis
+        残した中身
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    view: dict[str, Any]
+        記録の項目. 問いの problem は problem_view の値
+    """
+    view = basis.model_dump(mode="json")
+    view["question"]["problem"] = problem_view(basis.question.problem, names)
+
+    return view
+
+
 def question_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
@@ -230,49 +266,55 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に, versions (今のバージョン. 結論の確定と「このままで
-        よい」にそのまま送り返す), marks (見直しの印) を足したもの.
-        problem は問いも根拠も problem_view の値
+        記録の項目に marks (見直しの印) を足したもの. problem は, 問いも
+        根拠も残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
     view["problem"] = problem_view(question.problem, names)
-    for past in view["conclusions"]:
+    if question.kept:
+        view["kept"]["basis"] = basis_view(question.kept.basis, names)
+    for past, record in zip(
+        view["conclusions"], question.conclusions, strict=True
+    ):
+        past["basis"] = basis_view(record.basis, names)
         for evidence in past["evidence"]:
             evidence["problem"] = problem_view(evidence["problem"], names)
-    view["versions"] = current_versions(theme, question).model_dump()
     view["marks"] = review_marks(theme, question)
 
     return view
 
 
 def theme_view(
-    theme_id: str,
-    theme: Optional[Theme],
-    names: Optional[Mapping[str, str]],
+    stored: StoredTheme, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
     """
     テーマを画面に返す形にする関数
 
     Parameters
     ----------
-    theme_id: str
-        識別子
-    theme: Optional[Theme]
-        テーマ. ファイルを読めなければ None
+    stored: StoredTheme
+        テーマ
     names: Optional[Mapping[str, str]]
         今ある問題の名前. 読めなければ None
 
     Returns
     ----------
     view: dict[str, Any]
-        id, broken (ファイルを読めないか), goal, scope, created_at,
-        updated_at, evaluations (記録の項目と version), questions
-        (question_view の値). 読めないテーマは broken 以外が空
+        id, revision (テーマの今のバージョン. 直す, 消す, 確定するときに
+        そのまま送り返す), broken (ファイルを読めないか), reason (読めない
+        理由の文), file (読めないファイルの場所), goal, scope, created_at,
+        updated_at, evaluations (記録の項目), questions (question_view の
+        値). 読めるテーマは reason と file が None, 読めないテーマは
+        goal から後が空
     """
+    theme = stored.theme
     if theme is None:
         return {
-            "id": theme_id,
+            "id": stored.id,
+            "revision": stored.revision,
             "broken": True,
+            "reason": stored.reason,
+            "file": shown_path(str(stored.path)),
             "goal": "",
             "scope": None,
             "created_at": None,
@@ -282,14 +324,16 @@ def theme_view(
         }
     view = {
         "id": theme.id,
+        "revision": stored.revision,
         "broken": False,
+        "reason": None,
+        "file": None,
         "goal": theme.goal,
         "scope": theme.scope,
         "created_at": theme.created_at.isoformat(),
         "updated_at": theme.updated_at.isoformat(),
         "evaluations": [
-            {**item.model_dump(mode="json"), "version": item.version()}
-            for item in theme.evaluations
+            item.model_dump(mode="json") for item in theme.evaluations
         ],
         "questions": [
             question_view(theme, item, names) for item in theme.questions
@@ -372,9 +416,30 @@ def add_theme_routes(
 
         return response
 
-    async def view_all(
-        items: list[tuple[str, Optional[Theme]]],
-    ) -> list[dict[str, Any]]:
+    @api.exception_handler(400)
+    def unreadable_body(request: Request, error: Exception) -> JSONResponse:
+        """
+        送られた内容を FastAPI が読めないときの 400 を, 日本語の文で返す関数
+
+        この API が断る 400 は ThemeError で返すので, ここには来ない
+
+        Parameters
+        ----------
+        request: Request
+            リクエスト
+        error: Exception
+            文字コードの違う内容か, 深すぎる JSON のエラー
+
+        Returns
+        ----------
+        response: JSONResponse
+            400
+        """
+        response = JSONResponse({"detail": UNREADABLE_BODY}, status_code=400)
+
+        return response
+
+    async def view_all(items: list[StoredTheme]) -> list[dict[str, Any]]:
         """
         テーマの並びを画面に返す形にする関数
 
@@ -382,8 +447,8 @@ def add_theme_routes(
 
         Parameters
         ----------
-        items: list[tuple[str, Optional[Theme]]]
-            識別子とテーマ (読めなければ None) の組
+        items: list[StoredTheme]
+            テーマ
 
         Returns
         ----------
@@ -391,22 +456,22 @@ def add_theme_routes(
             theme_view の値の並び
         """
         names: Optional[dict[str, str]] = {}
-        if any(used_problems(theme) for _, theme in items if theme):
+        if any(used_problems(item.theme) for item in items if item.theme):
             try:
                 names = await read_problem_names(client.for_request(seconds))
             except StageError:
                 names = None
-        views = [theme_view(key, theme, names) for key, theme in items]
+        views = [theme_view(item, names) for item in items]
 
         return views
 
-    async def view_one(theme: Theme) -> dict[str, Any]:
+    async def view_one(stored: StoredTheme) -> dict[str, Any]:
         """
-        読めたテーマ 1 つを画面に返す形にする関数
+        テーマ 1 つを画面に返す形にする関数
 
         Parameters
         ----------
-        theme: Theme
+        stored: StoredTheme
             テーマ
 
         Returns
@@ -414,7 +479,7 @@ def add_theme_routes(
         view: dict[str, Any]
             theme_view の値
         """
-        view = (await view_all([(theme.id, theme)]))[0]
+        view = (await view_all([stored]))[0]
 
         return view
 
@@ -480,8 +545,8 @@ def add_theme_routes(
         view: dict[str, Any]
             作ったテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(store.create, body)
-        view = await view_one(theme)
+        stored = await run_in_threadpool(store.create, body)
+        view = await view_one(stored)
 
         return view
 
@@ -498,15 +563,16 @@ def add_theme_routes(
         Returns
         ----------
         view: dict[str, Any]
-            theme_view の値. ファイルを読めないテーマは broken が真
+            theme_view の値. ファイルを読めないテーマは broken が真で,
+            理由とファイルの場所が付く
         """
-        theme = await run_in_threadpool(store.read, theme_id)
-        view = (await view_all([(theme_id, theme)]))[0]
+        stored = await run_in_threadpool(store.read, theme_id)
+        view = await view_one(stored)
 
         return view
 
     @api.put("/themes/{theme_id}")
-    async def update_theme(theme_id: str, body: ThemeInput) -> dict[str, Any]:
+    async def update_theme(theme_id: str, body: ThemeEdit) -> dict[str, Any]:
         """
         テーマの目指すことと使う範囲を直す関数
 
@@ -514,21 +580,22 @@ def add_theme_routes(
         ----------
         theme_id: str
             テーマの識別子
-        body: ThemeInput
-            goal と scope. 送らない任意の項目は空にする
+        body: ThemeEdit
+            goal, scope と, 見ていたテーマの revision. 送らない任意の項目は
+            空にする
 
         Returns
         ----------
         view: dict[str, Any]
             直したテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(store.update, theme_id, body)
-        view = await view_one(theme)
+        stored = await run_in_threadpool(store.update, theme_id, body)
+        view = await view_one(stored)
 
         return view
 
     @api.delete("/themes/{theme_id}")
-    async def delete_theme(theme_id: str) -> dict[str, str]:
+    async def delete_theme(theme_id: str, revision: str) -> dict[str, str]:
         """
         テーマを消す関数 (付いている問題は消さない)
 
@@ -536,13 +603,15 @@ def add_theme_routes(
         ----------
         theme_id: str
             テーマの識別子
+        revision: str
+            見ていたテーマの revision (クエリで送る)
 
         Returns
         ----------
         body: dict[str, str]
             消したテーマの id
         """
-        await run_in_threadpool(store.delete, theme_id)
+        await run_in_threadpool(store.delete, theme_id, revision)
 
         return {"id": theme_id}
 
@@ -565,20 +634,20 @@ def add_theme_routes(
         view: dict[str, Any]
             足したテーマ (theme_view の値. 足した評価は最後)
         """
-        theme = await run_in_threadpool(store.add_evaluation, theme_id, body)
-        view = await view_one(theme)
+        stored = await run_in_threadpool(store.add_evaluation, theme_id, body)
+        view = await view_one(stored)
 
         return view
 
     @api.put("/themes/{theme_id}/evaluations/{evaluation_id}")
     async def update_evaluation(
-        theme_id: str, evaluation_id: str, body: EvaluationInput
+        theme_id: str, evaluation_id: str, body: EvaluationEdit
     ) -> dict[str, Any]:
         """
         評価を直す関数
 
-        名前のほかを直すと評価のバージョンが変わり, その評価で結論を確定した
-        問いに見直しの印が付く. 前の中身は, 確定した結論に残っている
+        名前のほかを直すと, その評価で結論を確定した問いに見直しの印が付く.
+        前の中身は, 確定した結論に残っている
 
         Parameters
         ----------
@@ -586,24 +655,25 @@ def add_theme_routes(
             テーマの識別子
         evaluation_id: str
             評価の識別子
-        body: EvaluationInput
-            評価の全ての項目. 送らない任意の項目は空にする
+        body: EvaluationEdit
+            評価の全ての項目と, 見ていたテーマの revision. 送らない任意の
+            項目は空にする
 
         Returns
         ----------
         view: dict[str, Any]
             直したテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(
+        stored = await run_in_threadpool(
             store.update_evaluation, theme_id, evaluation_id, body
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view
 
     @api.delete("/themes/{theme_id}/evaluations/{evaluation_id}")
     async def delete_evaluation(
-        theme_id: str, evaluation_id: str
+        theme_id: str, evaluation_id: str, revision: str
     ) -> dict[str, Any]:
         """
         評価を消す関数 (問いが使っている評価は 409)
@@ -614,16 +684,18 @@ def add_theme_routes(
             テーマの識別子
         evaluation_id: str
             評価の識別子
+        revision: str
+            見ていたテーマの revision (クエリで送る)
 
         Returns
         ----------
         view: dict[str, Any]
             消したテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(
-            store.delete_evaluation, theme_id, evaluation_id
+        stored = await run_in_threadpool(
+            store.delete_evaluation, theme_id, evaluation_id, revision
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view
 
@@ -649,14 +721,14 @@ def add_theme_routes(
         """
         if body.problem is not None:
             await check_problems({body.problem}, MISSING_ATTACHED)
-        theme = await run_in_threadpool(store.add_question, theme_id, body)
-        view = await view_one(theme)
+        stored = await run_in_threadpool(store.add_question, theme_id, body)
+        view = await view_one(stored)
 
         return view
 
     @api.put("/themes/{theme_id}/questions/{question_id}")
     async def update_question(
-        theme_id: str, question_id: str, body: QuestionInput
+        theme_id: str, question_id: str, body: QuestionEdit
     ) -> dict[str, Any]:
         """
         問いを直す関数 (確定した結論は変えない)
@@ -670,8 +742,9 @@ def add_theme_routes(
             テーマの識別子
         question_id: str
             問いの識別子
-        body: QuestionInput
-            問いの全ての項目. 送らない任意の項目は空にする
+        body: QuestionEdit
+            問いの全ての項目と, 見ていたテーマの revision. 送らない任意の
+            項目は空にする
 
         Returns
         ----------
@@ -680,19 +753,20 @@ def add_theme_routes(
         """
         # 前から付いている問題は, 消えていても問いを直せるように確かめない
         found = await run_in_threadpool(store.read, theme_id)
-        before = get_question(found, question_id).problem if found else None
+        seen = open_theme(found, body.revision)
+        before = get_question(seen, question_id).problem
         if body.problem is not None and body.problem != before:
             await check_problems({body.problem}, MISSING_ATTACHED)
-        theme = await run_in_threadpool(
+        stored = await run_in_threadpool(
             store.update_question, theme_id, question_id, body
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view
 
     @api.delete("/themes/{theme_id}/questions/{question_id}")
     async def delete_question(
-        theme_id: str, question_id: str
+        theme_id: str, question_id: str, revision: str
     ) -> dict[str, Any]:
         """
         問いを, 確定した結論ごと消す関数
@@ -705,16 +779,18 @@ def add_theme_routes(
             テーマの識別子
         question_id: str
             問いの識別子
+        revision: str
+            見ていたテーマの revision (クエリで送る)
 
         Returns
         ----------
         view: dict[str, Any]
             消したテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(
-            store.delete_question, theme_id, question_id
+        stored = await run_in_threadpool(
+            store.delete_question, theme_id, question_id, revision
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view
 
@@ -735,27 +811,36 @@ def add_theme_routes(
         question_id: str
             問いの識別子
         body: ConclusionInput
-            answer, verdict, evidence, limits, next と, 見ていた問いの
-            versions
+            answer, verdict, evidence, limits, next と, 見ていたテーマの
+            revision
 
         Returns
         ----------
         view: dict[str, Any]
             足したテーマ (theme_view の値)
         """
+        # 前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない
+        found = await run_in_threadpool(store.read, theme_id)
+        seen = open_theme(found, body.revision)
+        used = used_evidence(get_question(seen, question_id))
         await check_problems(
-            {item.problem for item in body.evidence}, MISSING_EVIDENCE
+            {
+                item.problem
+                for item in body.evidence
+                if (item.kind, item.id, item.problem) not in used
+            },
+            MISSING_EVIDENCE,
         )
-        theme = await run_in_threadpool(
+        stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view
 
     @api.post("/themes/{theme_id}/questions/{question_id}/kept")
     async def keep_question(
-        theme_id: str, question_id: str, body: KeepInput
+        theme_id: str, question_id: str, body: Seen
     ) -> dict[str, Any]:
         """
         見直しの印の付いた問いを「このままでよい」とする関数
@@ -766,17 +851,17 @@ def add_theme_routes(
             テーマの識別子
         question_id: str
             問いの識別子
-        body: KeepInput
-            見ていた問いの versions
+        body: Seen
+            見ていたテーマの revision
 
         Returns
         ----------
         view: dict[str, Any]
             印の消えたテーマ (theme_view の値)
         """
-        theme = await run_in_threadpool(
+        stored = await run_in_threadpool(
             store.keep, theme_id, question_id, body
         )
-        view = await view_one(theme)
+        view = await view_one(stored)
 
         return view

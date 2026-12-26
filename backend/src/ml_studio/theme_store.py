@@ -3,8 +3,13 @@
 
 1 つのテーマを themes/<id>/theme.yaml の 1 つのファイルに置く. 問いどうし,
 評価, 前提のつながりの決まりは, 書く前にここで確かめる
+
+ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
+読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
 """
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -13,33 +18,35 @@ import threading
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import yaml
+from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
 from ml_studio.theme_records import (
+    FORMAT_VERSION,
     KIND_NAMES,
     VERDICT_NAMES,
-    Basis,
-    BasisQuestion,
     Conclusion,
     ConclusionInput,
     Evaluation,
+    EvaluationEdit,
     EvaluationInput,
-    KeepInput,
     Kept,
     Premise,
     Question,
+    QuestionEdit,
     QuestionInput,
+    Seen,
     Theme,
+    ThemeEdit,
     ThemeInput,
-    current_versions,
+    current_basis,
     has_loop,
     now_stamp,
     premise_links,
     review_marks,
-    same_versions,
 )
 
 # 保存場所の中の, テーマを置くディレクトリとファイルの名前
@@ -49,10 +56,6 @@ THEME_FILE = "theme.yaml"
 # テーマ, 評価, 問いの識別子の形 (保存場所の外を指せないように)
 ID_PATTERN = re.compile(r"[0-9a-f]{12}")
 
-# 読めないテーマのファイルのエラー (形の違うファイルの pydantic のエラーと
-# 文字コードのエラーは ValueError に入る)
-READ_ERRORS = (OSError, ValueError, yaml.YAMLError)
-
 # エラーの文に入れる, 問いの文と目指すことの字数の上限
 SHOWN_CHARS = 40
 
@@ -60,17 +63,40 @@ SHOWN_CHARS = 40
 MISSING_THEME = "このテーマは一覧にありません。"
 MISSING_EVALUATION = "この評価はテーマにありません。"
 MISSING_QUESTION = "この問いはテーマにありません。"
-BROKEN_THEME = (
-    "このテーマのファイルを読めないので、変えられません。ファイルを直すか、"
-    "テーマを消してください。"
+CHANGED_THEME = (
+    "見ている間に、このテーマがほかの画面で直されました。読み込み直してから、"
+    "もう一度操作してください。"
 )
-CHANGED_VERSIONS = (
-    "見ている間に、問いの線、評価、前提の結論のどれかが変わりました。"
-    "読み直してから、もう一度選んでください。"
+UNKEEPABLE = (
+    "保存できない文字か値が入っているので、保存しませんでした。壊れた文字が"
+    "入っていないかを確かめてください。"
 )
 UNSAVED = (
     "テーマを保存できませんでした。ML-Studio の保存場所に書き込めるかを"
     "確かめてください。"
+)
+UNDELETED = (
+    "テーマを消せませんでした。ML-Studio の保存場所に書き込めるかを確かめて"
+    "ください。"
+)
+UNLISTED = (
+    "テーマの一覧を読めませんでした。ML-Studio の保存場所を開けるかを"
+    "確かめてください。"
+)
+
+# テーマのファイルを読めない理由の文. 新しい形のファイルは中身が壊れている
+# わけではないので, 消すことを勧めない
+NEWER_FILE = (
+    "新しい ML-Studio で作られたテーマなので、この ML-Studio では読めません。"
+    "ML-Studio を新しくしてください。"
+)
+LOCKED_FILE = (
+    "テーマのファイルを開けません。ファイルとフォルダを読む権限があるかを"
+    "確かめてください。"
+)
+FIX_FILE = "ファイルを直すか、テーマを消してください。"
+WRONG_FOLDER = (
+    f"テーマのファイルの id が、フォルダの名前と違います。{FIX_FILE}"
 )
 
 
@@ -80,6 +106,21 @@ class ThemeError(Exception):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+
+
+# YAML としては読めても, このテーマとして扱えないファイルのエラー (文は理由)
+class FileRefused(Exception):
+    pass
+
+
+# 保存場所にあるテーマ. 読めなければ theme が None で, reason に理由の文が
+# 入る. revision はファイルの中身のハッシュ値で, 開けないファイルは空の文字列
+class StoredTheme(NamedTuple):
+    id: str
+    path: Path
+    revision: str
+    theme: Optional[Theme] = None
+    reason: Optional[str] = None
 
 
 def new_id() -> str:
@@ -145,7 +186,212 @@ def id_first(value: Any) -> Any:
     return value
 
 
-def write_atomic(path: Path, text: str) -> None:
+def render(theme: Theme) -> str:
+    """
+    テーマを, ファイルに書く文字列にする関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+
+    Returns
+    ----------
+    text: str
+        YAML の文字列
+    """
+    text = str(
+        yaml.safe_dump(
+            id_first(theme.model_dump(mode="json")),
+            allow_unicode=True,
+            sort_keys=False,
+        )
+    )
+
+    return text
+
+
+def revision_of(content: bytes) -> str:
+    """
+    ファイルの中身から, テーマのバージョンを求める関数
+
+    Parameters
+    ----------
+    content: bytes
+        ファイルの中身
+
+    Returns
+    ----------
+    revision: str
+        sha256 の 16 進
+    """
+    revision = hashlib.sha256(content).hexdigest()
+
+    return revision
+
+
+def sent_content(theme: Theme) -> bytes:
+    """
+    テーマの中身を, 画面に返すときと同じ UTF-8 の JSON にする関数
+
+    pydantic の JSON の形は, 壊れた文字の項目の名前を別の文字に置き換える
+    ので使わない. 置き換わったことに気付けるようにするため
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+
+    Returns
+    ----------
+    content: bytes
+        JSON の中身
+
+    Raises
+    ----------
+    ValueError
+        サロゲートの片方だけの文字のように, 返せない値がある場合
+    """
+    content = json.dumps(
+        theme.model_dump(), ensure_ascii=False, allow_nan=False, default=str
+    ).encode("utf-8")
+
+    return content
+
+
+def parse_theme(content: bytes, theme_id: str) -> Theme:
+    """
+    ファイルの中身をテーマにし, 画面に返せるところまで確かめる関数
+
+    Parameters
+    ----------
+    content: bytes
+        ファイルの中身
+    theme_id: str
+        フォルダの名前の識別子
+
+    Returns
+    ----------
+    theme: Theme
+        テーマ
+
+    Raises
+    ----------
+    Exception
+        読めないか, 返せない場合. 壊れ方によって種類が変わる
+    """
+    body = yaml.safe_load(content.decode("utf-8"))
+    number = body.get("format_version") if isinstance(body, dict) else None
+    if type(number) is int and number > FORMAT_VERSION:
+        raise FileRefused(NEWER_FILE)
+    theme = Theme.model_validate(body)
+
+    # 手でコピーしたフォルダの記録を, 元のテーマと取り違えない
+    if theme.id != theme_id:
+        raise FileRefused(WRONG_FOLDER)
+
+    # 返すときに止まる値と, 印を決められない記録をここで見つける
+    sent_content(theme)
+    for question in theme.questions:
+        review_marks(theme, question)
+
+    return theme
+
+
+def broken_reason(error: Exception) -> str:
+    """
+    テーマのファイルを読めない理由と, どうすればよいかの文を返す関数
+
+    Parameters
+    ----------
+    error: Exception
+        読んだときのエラー
+
+    Returns
+    ----------
+    reason: str
+        画面に出す文
+    """
+    if isinstance(error, FileRefused):
+        return str(error)
+    if isinstance(error, OSError):
+        return LOCKED_FILE
+
+    cause = "テーマのファイルの中身を読めません。"
+    if isinstance(error, UnicodeDecodeError):
+        cause = "テーマのファイルの文字コードが UTF-8 ではありません。"
+    elif isinstance(error, yaml.MarkedYAMLError) and error.problem_mark:
+        line = error.problem_mark.line + 1
+        cause = f"テーマのファイルの {line} 行目を YAML として読めません。"
+    elif isinstance(error, ValidationError):
+        first = error.errors()[0]
+        place = ".".join(str(key) for key in first["loc"])
+        own = first.get("ctx", {}).get("error")
+        cause = (
+            f"テーマのファイルの {shown(place)} が正しくありません。"
+            if place
+            else "テーマのファイルの中身が、テーマの形になっていません。"
+        ) + (str(own) if isinstance(own, ValueError) else "")
+    reason = cause + FIX_FILE
+
+    return reason
+
+
+def check_seen(stored: StoredTheme, revision: str) -> None:
+    """
+    人が見ていたテーマが, 今のテーマと同じかを確かめる関数
+
+    Parameters
+    ----------
+    stored: StoredTheme
+        今のテーマ
+    revision: str
+        人が見ていたテーマのバージョン
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        違えば 409
+    """
+    if stored.revision != revision:
+        raise ThemeError(409, CHANGED_THEME)
+
+
+def open_theme(stored: StoredTheme, revision: Optional[str]) -> Theme:
+    """
+    これから直すテーマを, 直してよいかを確かめて取り出す関数
+
+    Parameters
+    ----------
+    stored: StoredTheme
+        今のテーマ
+    revision: Optional[str]
+        人が見ていたテーマのバージョン. 新しく足すだけで, 今あるものを変えない
+        ときは None
+
+    Returns
+    ----------
+    theme: Theme
+        テーマ
+
+    Raises
+    ----------
+    ThemeError
+        読めないテーマと, 見ていた後に直されたテーマは 409
+    """
+    if stored.theme is None:
+        raise ThemeError(409, stored.reason or FIX_FILE)
+    if revision is not None:
+        check_seen(stored, revision)
+
+    return stored.theme
+
+
+def write_atomic(path: Path, content: bytes) -> None:
     """
     ファイルを一時ファイルに書き終えてから置き換える関数
 
@@ -155,7 +401,7 @@ def write_atomic(path: Path, text: str) -> None:
     ----------
     path: Path
         書くファイル (親のディレクトリはあること)
-    text: str
+    content: bytes
         中身
 
     Returns
@@ -174,8 +420,8 @@ def write_atomic(path: Path, text: str) -> None:
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write(text)
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)
@@ -331,7 +577,7 @@ def build_question(
         theme, data.premises, before.premises if before else []
     )
     question = Question(
-        **data.model_dump(exclude={"premises"}),
+        **data.model_dump(exclude={"premises", "revision"}),
         id=before.id if before else new_id(),
         premises=premises,
         kept=before.kept if before else None,
@@ -369,8 +615,8 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
     Raises
     ----------
     ThemeError
-        「使ってよいか」の問いに値が無い場合と, ほかの問い方に値がある場合は
-        400
+        「使ってよいか」の問いに値が無い場合, 線の無い問いで「使ってよい」を
+        選んだ場合, ほかの問い方に値がある場合は 400
     """
     names = "、".join(VERDICT_NAMES.values())
     if question.kind == "usable" and data.verdict is None:
@@ -378,6 +624,14 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
             400,
             f"答えを {names} のどれかから選んでください。まだ言い切れないとき"
             "は、結論を確定せずに問いを開いたままにしてください。",
+        )
+    # 何を越えれば使ってよいかを決めていないと, 使ってよいとは言い切れない
+    if data.verdict == "good" and question.line is None:
+        raise ThemeError(
+            400,
+            f"問いに線が無いので、「{VERDICT_NAMES['good']}」とは確定できま"
+            f"せん。問いに線を入れるか、「{VERDICT_NAMES['unclear']}」を選んで"
+            "ください。",
         )
     if question.kind != "usable" and data.verdict is not None:
         raise ThemeError(
@@ -387,35 +641,27 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
         )
 
 
-def confirmed_basis(theme: Theme, question: Question) -> Basis:
+def used_evidence(question: Question) -> set[tuple[str, str, str]]:
     """
-    結論に残す, 今の問いと評価の中身を作る関数
+    問いのこれまでの結論が使った根拠を集める関数
 
     Parameters
     ----------
-    theme: Theme
-        テーマ
     question: Question
-        結論を確定する問い
+        問い
 
     Returns
     ----------
-    basis: Basis
-        問いの文, 線, 気にしない差の範囲, 比べるものと, 評価の写し
+    used: set[tuple[str, str, str]]
+        根拠の kind, id, problem の組
     """
-    basis = Basis(
-        question=BasisQuestion(
-            text=question.text,
-            line=question.line,
-            margin=question.margin,
-            compare=list(question.compare),
-        ),
-        evaluation=get_evaluation(theme, question.evaluation).model_copy(
-            deep=True
-        ),
-    )
+    used = {
+        (item.kind, item.id, item.problem)
+        for past in question.conclusions
+        for item in past.evidence
+    }
 
-    return basis
+    return used
 
 
 # テーマの記録を読み書きするクラス
@@ -427,34 +673,7 @@ class ThemeStore:
         # 全てのテーマを見て確かめるので, テーマごとには分けない)
         self.lock = threading.Lock()
 
-    def place(self, theme_id: str) -> Path:
-        """
-        テーマのファイルの場所を返す関数
-
-        Parameters
-        ----------
-        theme_id: str
-            識別子
-
-        Returns
-        ----------
-        path: Path
-            theme.yaml の場所
-
-        Raises
-        ----------
-        ThemeError
-            形の違う識別子か, 無いテーマは 404
-        """
-        if not ID_PATTERN.fullmatch(theme_id):
-            raise ThemeError(404, MISSING_THEME)
-        path = self.themes_dir / theme_id / THEME_FILE
-        if not path.is_file():
-            raise ThemeError(404, MISSING_THEME)
-
-        return path
-
-    def read(self, theme_id: str) -> Optional[Theme]:
+    def read(self, theme_id: str) -> StoredTheme:
         """
         テーマを読む関数
 
@@ -465,28 +684,38 @@ class ThemeStore:
 
         Returns
         ----------
-        theme: Optional[Theme]
-            テーマ. ファイルはあるが読めなければ None
+        stored: StoredTheme
+            テーマ. ファイルはあるが読めなければ, theme が None で理由が付く
 
         Raises
         ----------
         ThemeError
-            無いテーマは 404
+            形の違う識別子か, 無いテーマは 404
         """
-        path = self.place(theme_id)
+        if not ID_PATTERN.fullmatch(theme_id):
+            raise ThemeError(404, MISSING_THEME)
+        path = self.themes_dir / theme_id / THEME_FILE
         try:
-            theme = Theme.model_validate(
-                yaml.safe_load(path.read_text(encoding="utf-8"))
+            content = path.read_bytes()
+        except (FileNotFoundError, NotADirectoryError) as error:
+            raise ThemeError(404, MISSING_THEME) from error
+        except OSError as error:
+            return StoredTheme(theme_id, path, "", reason=broken_reason(error))
+
+        # 壊れ方は数え切れない (深い入れ子の RecursionError など) ので, 種類を
+        # 問わずこのテーマだけを読めないものとし, ほかのテーマは出す
+        revision = revision_of(content)
+        try:
+            theme = parse_theme(content, theme_id)
+        except Exception as error:
+            return StoredTheme(
+                theme_id, path, revision, reason=broken_reason(error)
             )
-            # 手でコピーしたフォルダの記録を, 元のテーマと取り違えない
-            if theme.id != theme_id:
-                raise ValueError("識別子がフォルダの名前と違います。")
-        except READ_ERRORS:
-            return None
+        stored = StoredTheme(theme_id, path, revision, theme=theme)
 
-        return theme
+        return stored
 
-    def list_all(self) -> list[tuple[str, Optional[Theme]]]:
+    def list_all(self) -> list[StoredTheme]:
         """
         テーマを, 更新の新しい順に返す関数
 
@@ -496,31 +725,45 @@ class ThemeStore:
 
         Returns
         ----------
-        items: list[tuple[str, Optional[Theme]]]
-            識別子とテーマの組. 読めないテーマは None にして最後に並べる
+        items: list[StoredTheme]
+            テーマ. 読めないものは最後に並べる
+
+        Raises
+        ----------
+        ThemeError
+            保存場所のフォルダを開けない場合は 500
         """
         # 保存場所が無ければ空 (読むだけでは作らない)
-        if not self.themes_dir.is_dir():
+        try:
+            names = sorted(os.listdir(self.themes_dir))
+        except FileNotFoundError:
             return []
+        except OSError as error:
+            raise ThemeError(500, UNLISTED) from error
         found = []
-        for child in sorted(self.themes_dir.iterdir()):
+        for name in names:
             try:
-                found.append((child.name, self.read(child.name)))
+                found.append(self.read(name))
             except ThemeError:
                 # テーマでないフォルダと, 読む間に消えたテーマ
                 continue
-        readable = [item for item in found if item[1] is not None]
-        readable.sort(
-            key=lambda item: item[1].updated_at.timestamp() if item[1] else 0,
+        items = sorted(
+            found,
+            key=lambda item: (
+                item.theme.updated_at.timestamp() if item.theme else 0
+            ),
             reverse=True,
         )
-        items = [*readable, *(item for item in found if item[1] is None)]
+        items.sort(key=lambda item: item.theme is None)
 
         return items
 
-    def write(self, theme: Theme) -> None:
+    def write(self, theme: Theme) -> StoredTheme:
         """
         テーマをファイルに書く関数 (ロックは呼び出し側が取る)
+
+        書いた後で読めないファイルになると, そのテーマを開けなくなるので,
+        書く前に読み直して同じ中身になるかを確かめる
 
         Parameters
         ----------
@@ -529,26 +772,39 @@ class ThemeStore:
 
         Returns
         ----------
-        None
+        stored: StoredTheme
+            書いたテーマ
 
         Raises
         ----------
         ThemeError
-            書き込めない場合は 500
+            読み直すと同じ中身にならない値があれば 400, 書き込めない場合は
+            500
         """
         path = self.themes_dir / theme.id / THEME_FILE
-        text = yaml.safe_dump(
-            id_first(theme.model_dump(mode="json")),
-            allow_unicode=True,
-            sort_keys=False,
-        )
+        try:
+            content = render(theme).encode("utf-8")
+            again = parse_theme(content, theme.id)
+            same = sent_content(again) == sent_content(theme)
+        except Exception as error:
+            raise ThemeError(400, UNKEEPABLE) from error
+        if not same:
+            raise ThemeError(400, UNKEEPABLE)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(path, text)
+            write_atomic(path, content)
         except OSError as error:
             raise ThemeError(500, UNSAVED) from error
+        stored = StoredTheme(theme.id, path, revision_of(content), theme=theme)
 
-    def change(self, theme_id: str, edit: Callable[[Theme], None]) -> Theme:
+        return stored
+
+    def change(
+        self,
+        theme_id: str,
+        revision: Optional[str],
+        edit: Callable[[Theme], None],
+    ) -> StoredTheme:
         """
         テーマを読み, 直して書く関数
 
@@ -559,31 +815,35 @@ class ThemeStore:
         ----------
         theme_id: str
             識別子
+        revision: Optional[str]
+            人が見ていたテーマのバージョン. 新しく足すだけで, 今あるものを
+            変えないときは None
         edit: Callable[[Theme], None]
             テーマを直す関数 (断るときは ThemeError を出す)
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             直したテーマ. 中身が変わらなければ書かず, 更新の時刻も変えない
 
         Raises
         ----------
         ThemeError
-            無いテーマは 404, 読めないテーマは 409, 書き込めない場合は 500,
-            ほかは edit が断った場合
+            無いテーマは 404, 読めないテーマと, 見ていた後に直されたテーマは
+            409, 保存できない値があれば 400, 書き込めない場合は 500, ほかは
+            edit が断った場合
         """
         with self.lock:
-            theme = self.read(theme_id)
-            if theme is None:
-                raise ThemeError(409, BROKEN_THEME)
-            before = theme.model_copy(deep=True)
+            stored = self.read(theme_id)
+            theme = open_theme(stored, revision)
+            # Python では 0 と False が等しいので, 書く文字列で比べる
+            before = render(theme)
             edit(theme)
-            if theme != before:
+            if render(theme) != before:
                 theme.updated_at = now_stamp()
-                self.write(theme)
+                stored = self.write(theme)
 
-        return theme
+        return stored
 
     def check_free(self, problem: str, question_id: Optional[str]) -> None:
         """
@@ -608,18 +868,18 @@ class ThemeStore:
         ThemeError
             ほかの問いに付いていれば 409
         """
-        for _, theme in self.list_all():
-            for item in theme.questions if theme else []:
+        themes = [item.theme for item in self.list_all() if item.theme]
+        for theme in themes:
+            for item in theme.questions:
                 if item.problem == problem and item.id != question_id:
                     raise ThemeError(
                         409,
                         "この問題は、もう別の問いに付いています (テーマ"
-                        f"「{shown(theme.goal if theme else '')}」の問い"
-                        f"「{shown(item.text)}」)。1 つの問題は 1 つの問いに"
-                        "だけ付けられます。",
+                        f"「{shown(theme.goal)}」の問い「{shown(item.text)}」)。"
+                        "1 つの問題は 1 つの問いにだけ付けられます。",
                     )
 
-    def create(self, data: ThemeInput) -> Theme:
+    def create(self, data: ThemeInput) -> StoredTheme:
         """
         新しいテーマを置く関数
 
@@ -630,13 +890,13 @@ class ThemeStore:
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             置いたテーマ (評価と問いは空)
 
         Raises
         ----------
         ThemeError
-            書き込めない場合は 500
+            保存できない値があれば 400, 書き込めない場合は 500
         """
         stamp = now_stamp()
         theme = Theme(
@@ -646,11 +906,11 @@ class ThemeStore:
             updated_at=stamp,
         )
         with self.lock:
-            self.write(theme)
+            stored = self.write(theme)
 
-        return theme
+        return stored
 
-    def update(self, theme_id: str, data: ThemeInput) -> Theme:
+    def update(self, theme_id: str, data: ThemeEdit) -> StoredTheme:
         """
         テーマの目指すことと使う範囲を直す関数
 
@@ -658,12 +918,12 @@ class ThemeStore:
         ----------
         theme_id: str
             識別子
-        data: ThemeInput
-            目指すことと使う範囲
+        data: ThemeEdit
+            目指すことと使う範囲と, 見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             直したテーマ
 
         Raises
@@ -676,11 +936,11 @@ class ThemeStore:
             theme.goal = data.goal
             theme.scope = data.scope
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, data.revision, edit)
 
-        return theme
+        return stored
 
-    def delete(self, theme_id: str) -> None:
+    def delete(self, theme_id: str, revision: str) -> None:
         """
         テーマを, 確定した結論ごと消す関数
 
@@ -691,6 +951,8 @@ class ThemeStore:
         ----------
         theme_id: str
             識別子
+        revision: str
+            人が見ていたテーマのバージョン
 
         Returns
         ----------
@@ -699,18 +961,22 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無いテーマは 404, 消せない場合は 500
+            無いテーマは 404, 見ていた後に直されたテーマは 409, 消せない
+            場合は 500
         """
         with self.lock:
-            place = self.place(theme_id).parent
+            stored = self.read(theme_id)
+            check_seen(stored, revision)
             removing = self.themes_dir / f".removing-{uuid.uuid4().hex}"
             try:
-                place.rename(removing)
+                stored.path.parent.rename(removing)
             except OSError as error:
-                raise ThemeError(500, UNSAVED) from error
+                raise ThemeError(500, UNDELETED) from error
         shutil.rmtree(removing, ignore_errors=True)
 
-    def add_evaluation(self, theme_id: str, data: EvaluationInput) -> Theme:
+    def add_evaluation(
+        self, theme_id: str, data: EvaluationInput
+    ) -> StoredTheme:
         """
         テーマの評価の最後に, 新しい評価を足す関数
 
@@ -723,7 +989,7 @@ class ThemeStore:
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             足したテーマ
 
         Raises
@@ -737,13 +1003,13 @@ class ThemeStore:
                 Evaluation(**data.model_dump(), id=new_id())
             )
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, None, edit)
 
-        return theme
+        return stored
 
     def update_evaluation(
-        self, theme_id: str, evaluation_id: str, data: EvaluationInput
-    ) -> Theme:
+        self, theme_id: str, evaluation_id: str, data: EvaluationEdit
+    ) -> StoredTheme:
         """
         評価を直す関数
 
@@ -753,12 +1019,12 @@ class ThemeStore:
             テーマの識別子
         evaluation_id: str
             評価の識別子
-        data: EvaluationInput
-            評価の項目
+        data: EvaluationEdit
+            評価の項目と, 見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             直したテーマ
 
         Raises
@@ -772,14 +1038,16 @@ class ThemeStore:
                 get_evaluation(theme, evaluation_id)
             )
             theme.evaluations[index] = Evaluation(
-                **data.model_dump(), id=evaluation_id
+                **data.model_dump(exclude={"revision"}), id=evaluation_id
             )
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, data.revision, edit)
 
-        return theme
+        return stored
 
-    def delete_evaluation(self, theme_id: str, evaluation_id: str) -> Theme:
+    def delete_evaluation(
+        self, theme_id: str, evaluation_id: str, revision: str
+    ) -> StoredTheme:
         """
         評価を消す関数
 
@@ -789,10 +1057,12 @@ class ThemeStore:
             テーマの識別子
         evaluation_id: str
             評価の識別子
+        revision: str
+            人が見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             消したテーマ
 
         Raises
@@ -814,11 +1084,11 @@ class ThemeStore:
                     )
             theme.evaluations.remove(found)
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, revision, edit)
 
-        return theme
+        return stored
 
-    def add_question(self, theme_id: str, data: QuestionInput) -> Theme:
+    def add_question(self, theme_id: str, data: QuestionInput) -> StoredTheme:
         """
         テーマの問いの最後に, 新しい問いを足す関数
 
@@ -831,7 +1101,7 @@ class ThemeStore:
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             足したテーマ
 
         Raises
@@ -847,13 +1117,13 @@ class ThemeStore:
                 self.check_free(question.problem, None)
             theme.questions.append(question)
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, None, edit)
 
-        return theme
+        return stored
 
     def update_question(
-        self, theme_id: str, question_id: str, data: QuestionInput
-    ) -> Theme:
+        self, theme_id: str, question_id: str, data: QuestionEdit
+    ) -> StoredTheme:
         """
         問いを直す関数 (確定した結論は変えない)
 
@@ -863,12 +1133,12 @@ class ThemeStore:
             テーマの識別子
         question_id: str
             問いの識別子
-        data: QuestionInput
-            問いの項目
+        data: QuestionEdit
+            問いの項目と, 見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             直したテーマ
 
         Raises
@@ -885,11 +1155,13 @@ class ThemeStore:
                 self.check_free(question.problem, question_id)
             theme.questions[theme.questions.index(before)] = question
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, data.revision, edit)
 
-        return theme
+        return stored
 
-    def delete_question(self, theme_id: str, question_id: str) -> Theme:
+    def delete_question(
+        self, theme_id: str, question_id: str, revision: str
+    ) -> StoredTheme:
         """
         問いを, 確定した結論ごと消す関数
 
@@ -899,10 +1171,12 @@ class ThemeStore:
             テーマの識別子
         question_id: str
             問いの識別子
+        revision: str
+            人が見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             消したテーマ
 
         Raises
@@ -923,7 +1197,7 @@ class ThemeStore:
                     *(
                         premise
                         for past in item.conclusions
-                        for premise in past.versions.premises
+                        for premise in past.basis.premises
                     ),
                 ]
                 if any(
@@ -936,13 +1210,13 @@ class ThemeStore:
                     )
             theme.questions.remove(found)
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, revision, edit)
 
-        return theme
+        return stored
 
     def confirm(
         self, theme_id: str, question_id: str, data: ConclusionInput
-    ) -> Theme:
+    ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
 
@@ -953,33 +1227,28 @@ class ThemeStore:
         question_id: str
             問いの識別子
         data: ConclusionInput
-            結論. versions は, 人が見ていた問いのバージョン
+            結論と, 見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             足したテーマ
 
         Raises
         ----------
         ThemeError
-            無い問いは 404, 答えの値が問い方に合わなければ 400, versions が
-            今のバージョンと違えば 409 (見ていない線, 評価, 前提に基づく結論に
-            しないため), ほかは change と同じ場合
+            無い問いは 404, 答えの値が問い方に合わないか, 線の無い問いで
+            「使ってよい」を選んだ場合は 400, ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
             check_verdict(question, data)
-            if not same_versions(
-                data.versions, current_versions(theme, question)
-            ):
-                raise ThemeError(409, CHANGED_VERSIONS)
             latest = question.latest()
             question.conclusions.append(
                 Conclusion(
-                    **data.model_dump(),
-                    basis=confirmed_basis(theme, question),
+                    **data.model_dump(exclude={"revision"}),
+                    basis=current_basis(theme, question),
                     version=latest.version + 1 if latest else 1,
                     confirmed_at=now_stamp(),
                 )
@@ -987,13 +1256,13 @@ class ThemeStore:
             # 前の結論についての「このままでよい」は, 新しい結論には効かない
             question.kept = None
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, data.revision, edit)
 
-        return theme
+        return stored
 
-    def keep(self, theme_id: str, question_id: str, data: KeepInput) -> Theme:
+    def keep(self, theme_id: str, question_id: str, data: Seen) -> StoredTheme:
         """
-        見直しの印の付いた問いを「このままでよい」とし, そのときのバージョンを
+        見直しの印の付いた問いを「このままでよい」とし, そのときの中身を
         記録する関数
 
         Parameters
@@ -1002,33 +1271,27 @@ class ThemeStore:
             テーマの識別子
         question_id: str
             問いの識別子
-        data: KeepInput
-            人が見ていた問いのバージョン
+        data: Seen
+            見ていたテーマのバージョン
 
         Returns
         ----------
-        theme: Theme
+        stored: StoredTheme
             記録したテーマ. 印の無い問いは何も書かない
 
         Raises
         ----------
         ThemeError
-            無い問いは 404, versions が今のバージョンと違えば 409 (見て
-            いない変更まで「このままでよい」としないため), ほかは change と
-            同じ場合
+            無い問いは 404, ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
-            if not same_versions(
-                data.versions, current_versions(theme, question)
-            ):
-                raise ThemeError(409, CHANGED_VERSIONS)
             if review_marks(theme, question):
                 question.kept = Kept(
-                    versions=data.versions, kept_at=now_stamp()
+                    basis=current_basis(theme, question), kept_at=now_stamp()
                 )
 
-        theme = self.change(theme_id, edit)
+        stored = self.change(theme_id, data.revision, edit)
 
-        return theme
+        return stored

@@ -8,8 +8,7 @@ def studio_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     全てのテストで ML-Studio の保存場所を一時ディレクトリに替える関数
 
-    テーマの記録とスマホの写真の置き場が, 実際のホームの下に書かれない
-    ようにするため
+    テーマの記録とスマホの写真を, 実際のホームの下に書かないようにするため
 
     Parameters
     ----------

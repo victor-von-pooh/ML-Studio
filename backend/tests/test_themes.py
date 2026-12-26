@@ -1,3 +1,4 @@
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -8,19 +9,24 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from ml_quest.problem import content_version
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 
+from ml_studio import theme_store
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_api import MISSING_ATTACHED, MISSING_EVIDENCE
-from ml_studio.theme_records import METHOD_NAMES
+from ml_studio.theme_records import METHOD_NAMES, Theme
 from ml_studio.theme_store import (
-    BROKEN_THEME,
-    CHANGED_VERSIONS,
+    CHANGED_THEME,
+    LOCKED_FILE,
     MISSING_EVALUATION,
     MISSING_QUESTION,
     MISSING_THEME,
+    NEWER_FILE,
+    UNDELETED,
+    UNKEEPABLE,
+    UNLISTED,
     UNSAVED,
+    render,
 )
 
 # 問題の設定の段階にある 2 つの問題
@@ -36,7 +42,7 @@ EVALUATION = {
     "data": {"source": "orders/test.csv"},
 }
 
-# データの場所だけを変えた評価 (バージョンが変わる)
+# データの場所だけを変えた評価
 MOVED = {**EVALUATION, "data": {"source": "orders/october.csv"}}
 
 
@@ -88,6 +94,39 @@ class Themes:
         response = self.client.request(method, f"/themes{path}", json=body)
         assert response.status_code == status, response.text
         found = response.json()
+
+        return found
+
+    def edit(
+        self, method: str, path: str, body: Any = None, status: int = 200
+    ) -> Any:
+        """
+        今のテーマを見ている人として, 今あるものを変える API を呼ぶ関数
+
+        Parameters
+        ----------
+        method: str
+            メソッド
+        path: str
+            /themes の後のパス
+        body: Any = None
+            送る JSON (テーマのバージョンは, ここで足す)
+        status: int = 200
+            返るはずの状態の数
+
+        Returns
+        ----------
+        found: Any
+            応答の JSON
+        """
+        revision = self.call("GET", f"/{path.split('/')[1]}")["revision"]
+        if method == "DELETE":
+            found = self.call(
+                method, f"{path}?revision={revision}", None, status
+            )
+        else:
+            sent = {**(body or {}), "revision": revision}
+            found = self.call(method, path, sent, status)
 
         return found
 
@@ -159,7 +198,7 @@ class Themes:
         **extra: Any,
     ) -> dict[str, Any]:
         """
-        問いの結論を, 今のバージョンで確定する関数
+        今のテーマを見ている人として, 問いの結論を確定する関数
 
         Parameters
         ----------
@@ -178,14 +217,10 @@ class Themes:
             確定したテーマか, 断った応答
         """
         question = self.read(theme)["questions"][index]
-        body = self.call(
+        body = self.edit(
             "POST",
             f"/{theme['id']}/questions/{question['id']}/conclusions",
-            {
-                "answer": "分かったこと",
-                "versions": question["versions"],
-                **extra,
-            },
+            {"answer": "分かったこと", **extra},
             status,
         )
 
@@ -298,6 +333,52 @@ def marks(theme: dict[str, Any]) -> list[list[str]]:
     return found
 
 
+def nested(depth: int) -> list[Any]:
+    """
+    空の並びを重ねた値を作る関数
+
+    Parameters
+    ----------
+    depth: int
+        重ねる数
+
+    Returns
+    ----------
+    value: list[Any]
+        depth 段の並び
+    """
+    value: list[Any] = []
+    for _ in range(depth - 1):
+        value = [value]
+
+    return value
+
+
+def with_options(
+    record: dict[str, Any], options: dict[str, Any]
+) -> dict[str, Any]:
+    """
+    最初の評価のデータの読み方の設定を替えた記録を作る関数
+
+    Parameters
+    ----------
+    record: dict[str, Any]
+        テーマのファイルの中身
+    options: dict[str, Any]
+        読み方の設定
+
+    Returns
+    ----------
+    changed: dict[str, Any]
+        替えた中身
+    """
+    first = record["evaluations"][0]
+    data = {**first["data"], "options": options}
+    changed = {**record, "evaluations": [{**first, "data": data}]}
+
+    return changed
+
+
 def test_empty(themes: Themes) -> None:
     """
     テーマが 1 つも無ければ空の一覧を返し, 読むだけでは保存場所を作らない
@@ -345,13 +426,13 @@ def test_theme_edit(themes: Themes) -> None:
     items = themes.call("GET", "")["items"]
     assert [item["id"] for item in items] == [first["id"], second["id"]]
 
-    edited = themes.call(
+    edited = themes.edit(
         "PUT", f"/{second['id']}", {"goal": "欠品を無くす", "scope": "10 店"}
     )
     assert edited["goal"] == "欠品を無くす" and edited["scope"] == "10 店"
     assert themes.read(second) == edited
 
-    assert themes.call("DELETE", f"/{first['id']}") == {"id": first["id"]}
+    assert themes.edit("DELETE", f"/{first['id']}") == {"id": first["id"]}
     assert themes.call("GET", f"/{first['id']}", status=404) == {
         "detail": MISSING_THEME
     }
@@ -373,9 +454,9 @@ def test_same_content_not_written(themes: Themes) -> None:
     """
     theme = themes.start()
     before = themes.file(theme).stat().st_mtime_ns
-    themes.call("PUT", f"/{theme['id']}", {"goal": theme["goal"]})
+    themes.edit("PUT", f"/{theme['id']}", {"goal": theme["goal"]})
     evaluation = theme["evaluations"][0]["id"]
-    themes.call("PUT", f"/{theme['id']}/evaluations/{evaluation}", EVALUATION)
+    themes.edit("PUT", f"/{theme['id']}/evaluations/{evaluation}", EVALUATION)
     assert themes.file(theme).stat().st_mtime_ns == before
 
 
@@ -421,43 +502,39 @@ def test_review_flow(themes: Themes) -> None:
     assert marks(theme) == [[]]
     root = f"/{theme['id']}"
     evaluation = f"{root}/evaluations/{theme['evaluations'][0]['id']}"
-    first = theme["evaluations"][0]["version"]
 
-    # 名前だけの直しでは, バージョンも印も変わらない
-    renamed = themes.call("PUT", evaluation, {**EVALUATION, "name": "別の名"})
-    assert renamed["evaluations"][0]["version"] == first
+    # 名前だけの直しでは印が付かない
+    renamed = themes.edit("PUT", evaluation, {**EVALUATION, "name": "別の名"})
+    assert renamed["evaluations"][0]["name"] == "別の名"
     assert marks(renamed) == [[]]
 
     # 測り方の中身を変えると印が付く
-    theme = themes.call("PUT", evaluation, MOVED)
-    assert theme["evaluations"][0]["version"] != first
+    theme = themes.edit("PUT", evaluation, MOVED)
     question = theme["questions"][0]
     assert question["marks"] == [
         {"target": "evaluation", "id": theme["evaluations"][0]["id"]}
     ]
-    assert question["conclusions"][0]["versions"]["evaluation"] == {
-        "id": theme["evaluations"][0]["id"],
-        "version": first,
-    }
 
-    # 「このままでよい」で消え, 記録するのは選んだこととバージョンだけ
+    # 「このままでよい」で消え, 記録するのは選んだことと, そのときの中身だけ
     keep = f"{root}/questions/{question['id']}/kept"
-    kept = themes.call("POST", keep, {"versions": question["versions"]})
+    kept = themes.edit("POST", keep)
     assert marks(kept) == [[]]
     saved = yaml.safe_load(themes.file(theme).read_text(encoding="utf-8"))
-    assert set(saved["questions"][0]["kept"]) == {"versions", "kept_at"}
-    assert saved["questions"][0]["kept"]["versions"] == question["versions"]
+    assert set(saved["questions"][0]["kept"]) == {"basis", "kept_at"}
+    basis = saved["questions"][0]["kept"]["basis"]
+    assert basis["evaluation"] == theme["evaluations"][0]
+    assert basis["question"]["problem"] == PROBLEM
     assert "marks" not in themes.file(theme).read_text(encoding="utf-8")
 
     # 印が無いときの「このままでよい」は何も書かない
     before = themes.file(theme).read_bytes()
-    themes.call("POST", keep, {"versions": question["versions"]})
+    themes.edit("POST", keep)
     assert themes.file(theme).read_bytes() == before
 
     # もう一度変えるとまた付き, 確定したときの中身に戻すと消える
-    again = themes.call("PUT", evaluation, {**EVALUATION, "method": "moving"})
+    again = themes.edit("PUT", evaluation, {**EVALUATION, "method": "moving"})
     assert marks(again) == [["evaluation"]]
-    assert marks(themes.call("PUT", evaluation, EVALUATION)) == [[]]
+    assert marks(themes.edit("PUT", evaluation, EVALUATION)) == [[]]
 
 
 def test_kept_only_for_its_conclusion(themes: Themes) -> None:
@@ -477,16 +554,12 @@ def test_kept_only_for_its_conclusion(themes: Themes) -> None:
     theme = themes.confirm(themes.ask(themes.start(), "損はいくらか"), 0)
     root = f"/{theme['id']}"
     evaluation = f"{root}/evaluations/{theme['evaluations'][0]['id']}"
-    question = themes.call("PUT", evaluation, MOVED)["questions"][0]
-    themes.call(
-        "POST",
-        f"{root}/questions/{question['id']}/kept",
-        {"versions": question["versions"]},
-    )
-    themes.call("PUT", evaluation, EVALUATION)
+    question = themes.edit("PUT", evaluation, MOVED)["questions"][0]
+    themes.edit("POST", f"{root}/questions/{question['id']}/kept")
+    themes.edit("PUT", evaluation, EVALUATION)
     theme = themes.confirm(theme, 0)
     assert theme["questions"][0]["kept"] is None
-    assert marks(themes.call("PUT", evaluation, MOVED)) == [["evaluation"]]
+    assert marks(themes.edit("PUT", evaluation, MOVED)) == [["evaluation"]]
 
 
 def test_mark_direct_premise_only(themes: Themes) -> None:
@@ -517,13 +590,11 @@ def test_mark_direct_premise_only(themes: Themes) -> None:
 
     # 手前の問いが「このままでよい」なら, その先には付かないまま
     keep = f"/{theme['id']}/questions/{ids[1]}/kept"
-    versions = theme["questions"][1]["versions"]
-    assert versions["premises"] == [{"question": ids[0], "conclusion": 2}]
-    assert marks(themes.call("POST", keep, {"versions": versions})) == [
-        [],
-        [],
-        [],
+    kept = themes.edit("POST", keep)
+    assert kept["questions"][1]["kept"]["basis"]["premises"] == [
+        {"question": ids[0], "conclusion": 2}
     ]
+    assert marks(kept) == [[], [], []]
 
     # 手前の問いの答えが変わると, その先に付く
     theme = themes.confirm(theme, 1)
@@ -554,13 +625,13 @@ def test_mark_open_question(themes: Themes) -> None:
     ]
     root = f"/{theme['id']}"
     evaluation = f"{root}/evaluations/{theme['evaluations'][0]['id']}"
-    changed = themes.call("PUT", evaluation, MOVED)
+    changed = themes.edit("PUT", evaluation, MOVED)
     assert marks(changed) == [["evaluation"], []]
     theme = themes.confirm(theme, 0, answer="別の答え")
     assert marks(theme) == [[], ["premise"]]
 
     question = theme["questions"][1]
-    theme = themes.call(
+    theme = themes.edit(
         "PUT",
         f"{root}/questions/{question['id']}",
         question_body(question, text="直した文"),
@@ -575,8 +646,8 @@ def test_mark_open_question(themes: Themes) -> None:
 
 def test_mark_new_premise_and_evaluation(themes: Themes) -> None:
     """
-    結論のある問いに, 前提を足すか別の評価に替えると印が付くことを確かめる
-    関数
+    結論のある問いに, 前提を足すか中身の違う評価に替えると印が付き, 中身の
+    同じ評価に替えただけでは付かないことを確かめる関数
 
     Parameters
     ----------
@@ -588,30 +659,28 @@ def test_mark_new_premise_and_evaluation(themes: Themes) -> None:
     None
     """
     theme = themes.start()
-    theme = themes.call(
-        "POST",
-        f"/{theme['id']}/evaluations",
-        {**EVALUATION, "name": "もう 1 つ"},
-        201,
-    )
+    for body in (MOVED, {**EVALUATION, "name": "名前だけ違う"}):
+        theme = themes.call("POST", f"/{theme['id']}/evaluations", body, 201)
     for index, name in enumerate(("1 つ目", "2 つ目")):
         theme = themes.confirm(themes.ask(theme, name), index)
     first, second = theme["questions"]
     path = f"/{theme['id']}/questions/{second['id']}"
-    added = themes.call(
+    added = themes.edit(
         "PUT", path, question_body(second, premises=[first["id"]])
     )
     assert marks(added) == [[], ["premise"]]
-    other = theme["evaluations"][1]["id"]
-    swapped = themes.call("PUT", path, question_body(second, evaluation=other))
+    moved, alike = (item["id"] for item in theme["evaluations"][1:])
+    swapped = themes.edit("PUT", path, question_body(second, evaluation=moved))
     assert marks(swapped) == [[], ["evaluation"]]
+    swapped = themes.edit("PUT", path, question_body(second, evaluation=alike))
+    assert marks(swapped) == [[], []]
 
 
 def test_mark_same_answer(themes: Themes) -> None:
     """
-    前提の結論を確定し直しても, 根拠と次にすることだけの違いなら次の問いに
-    印が付かず, 答えの値か限界が変わると付いて, 元に戻すと消えることを
-    確かめる関数
+    前提の結論を確定し直しても, 根拠と次にすることと限界の順だけの違いなら
+    次の問いに印が付かず, 答えの値か限界が変わると付いて, 元に戻すと消える
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -622,11 +691,11 @@ def test_mark_same_answer(themes: Themes) -> None:
     ----------
     None
     """
-    theme = themes.ask(themes.start(), "1 つ目", kind="usable")
+    theme = themes.ask(themes.start(), "1 つ目", kind="usable", line=0.8)
     same: dict[str, Any] = {
         "answer": "使ってよい",
         "verdict": "good",
-        "limits": ["10 店だけ"],
+        "limits": ["10 店だけ", "夏だけ"],
     }
     theme = themes.confirm(theme, 0, **same)
     first = theme["questions"][0]["id"]
@@ -639,6 +708,10 @@ def test_mark_same_answer(themes: Themes) -> None:
         theme, 0, **same, evidence=evidence, next="別のこと"
     )
     assert theme["questions"][0]["conclusions"][-1]["version"] == 2
+    assert marks(theme) == [[], [], []]
+    theme = themes.confirm(
+        theme, 0, **{**same, "limits": ["夏だけ", "10 店だけ"]}
+    )
     assert marks(theme) == [[], [], []]
 
     # 結論のある問いにも, まだ無い問いにも付く
@@ -692,32 +765,27 @@ def test_mark_own_question(themes: Themes, change: dict[str, Any]) -> None:
     # 結論を確定する前は, 変えても印は付かない
     question = theme["questions"][0]
     assert marks(
-        themes.call("PUT", path, question_body(question, **change))
+        themes.edit("PUT", path, question_body(question, **change))
     ) == [[]]
-    themes.call("PUT", path, question_body(question))
+    themes.edit("PUT", path, question_body(question))
     theme = themes.confirm(theme, 0)
     theme = themes.ask(theme, "次の問い", premises=[question["id"]])
     theme = themes.confirm(theme, 1)
 
     same = {"text": "直した文", "compare": ["方策 B", "方策 A"]}
-    edited = themes.call("PUT", path, question_body(question, **same))
+    edited = themes.edit("PUT", path, question_body(question, **same))
     assert marks(edited) == [[], []]
 
-    edited = themes.call("PUT", path, question_body(question, **change))
+    edited = themes.edit("PUT", path, question_body(question, **change))
     assert marks(edited) == [["question"], []]
     assert edited["questions"][0]["marks"][0]["id"] == question["id"]
 
-    # 変える前のバージョンでは, 確定も「このままでよい」も断る
-    old = {"versions": theme["questions"][0]["versions"]}
-    refused = themes.call("POST", f"{path}/kept", old, 409)
-    assert refused == {"detail": CHANGED_VERSIONS}
-    now = {"versions": edited["questions"][0]["versions"]}
-    assert marks(themes.call("POST", f"{path}/kept", now)) == [[], []]
-    again = themes.call(
+    assert marks(themes.edit("POST", f"{path}/kept")) == [[], []]
+    again = themes.edit(
         "PUT", path, question_body(question, line=0.7, margin=0.3)
     )
     assert marks(again) == [["question"], []]
-    assert marks(themes.call("PUT", path, question_body(question))) == [[], []]
+    assert marks(themes.edit("PUT", path, question_body(question))) == [[], []]
 
 
 def test_basis(themes: Themes) -> None:
@@ -741,6 +809,7 @@ def test_basis(themes: Themes) -> None:
         line=0.8,
         margin=0.01,
         compare=["方策 A", "方策 B"],
+        problem=PROBLEM,
     )
     refused = themes.confirm(theme, 0, 422, basis={})
     assert refused == {"detail": "basis という項目は使えません。"}
@@ -753,25 +822,26 @@ def test_basis(themes: Themes) -> None:
         "line": 0.8,
         "margin": 0.01,
         "compare": ["方策 A", "方策 B"],
+        "problem": {"id": PROBLEM, "name": "需要の予測", "missing": False},
     }
-    assert {**basis["evaluation"], "version": evaluation["version"]} == (
-        evaluation
-    )
+    assert basis["evaluation"] == evaluation
+    assert basis["premises"] == []
 
     root = f"/{theme['id']}"
-    themes.call(
+    themes.edit(
         "PUT",
         f"{root}/evaluations/{evaluation['id']}",
         {**MOVED, "name": "別の名前"},
     )
-    theme = themes.call(
+    theme = themes.edit(
         "PUT",
         f"{root}/questions/{question['id']}",
-        question_body(question, text="直した文", line=0.9),
+        question_body(question, text="直した文", line=0.9, problem=OTHER),
     )
     assert theme["questions"][0]["conclusions"][0]["basis"] == basis
     second = themes.confirm(theme, 0)["questions"][0]["conclusions"][1]
     assert second["basis"]["question"]["line"] == 0.9
+    assert second["basis"]["question"]["problem"]["id"] == OTHER
     assert second["basis"]["evaluation"]["data"] == {
         "source": "orders/october.csv",
         "loader": None,
@@ -782,7 +852,7 @@ def test_basis(themes: Themes) -> None:
 def test_evaluation_data(themes: Themes) -> None:
     """
     データの読み方をそのまま記録し, 環境と人の目の評価にはデータが無くても
-    よく, 読み方を変えると評価のバージョンが変わることを確かめる関数
+    よいことを確かめる関数
 
     Parameters
     ----------
@@ -801,11 +871,10 @@ def test_evaluation_data(themes: Themes) -> None:
         "loader": "csv",
         "options": {"sep": "\t", "skip": [1, 2], "2026-01-01": True},
     }
-    changed = themes.call("PUT", path, {**EVALUATION, "data": data})
+    changed = themes.edit("PUT", path, {**EVALUATION, "data": data})
     found = themes.read(theme)["evaluations"][0]
     assert found == changed["evaluations"][0]
     assert found["data"] == data
-    assert found["version"] != theme["evaluations"][0]["version"]
     for method in ("environment", "human"):
         body = {**EVALUATION, "method": method}
         del body["data"]
@@ -839,24 +908,25 @@ def test_conclusions_kept(themes: Themes) -> None:
 
     question = theme["questions"][0]
     path = f"/{theme['id']}/questions/{question['id']}"
-    refused = themes.call(
+    refused = themes.edit(
         "PUT", path, question_body(question, conclusions=[]), 422
     )
     assert refused == {"detail": "conclusions という項目は使えません。"}
-    edited = themes.call("PUT", path, question_body(question, text="別の文"))
+    edited = themes.edit("PUT", path, question_body(question, text="別の文"))
     assert edited["questions"][0]["conclusions"] == found
 
     # 問い方で答えの形が決まるので, 結論のある問いの問い方は変えない
-    refused = themes.call(
+    refused = themes.edit(
         "PUT", path, question_body(question, kind="usable"), 409
     )
     assert "問い方は変えられません" in refused["detail"]
 
 
-def test_stale_versions_refused(themes: Themes) -> None:
+def test_stale_screen_refused(themes: Themes) -> None:
     """
-    見ている間に評価が変わったら, 結論の確定も「このままでよい」も断ることを
-    確かめる関数
+    見ている間にテーマが直されたら, 今あるものを直す, 消す, 確定する, 「この
+    ままでよい」を選ぶ操作を全て断って何も変えず, 評価と問いを足すことは
+    できるのを確かめる関数
 
     Parameters
     ----------
@@ -867,22 +937,182 @@ def test_stale_versions_refused(themes: Themes) -> None:
     ----------
     None
     """
-    theme = themes.confirm(themes.ask(themes.start(), "損はいくらか"), 0)
+    theme = themes.ask(themes.start(), "損はいくらか", line=0.8)
+    theme = themes.confirm(theme, 0)
     question = theme["questions"][0]
     root = f"/{theme['id']}"
-    themes.call(
-        "PUT",
-        f"{root}/evaluations/{theme['evaluations'][0]['id']}",
-        MOVED,
-    )
-    old = {"versions": question["versions"]}
+    evaluation = f"{root}/evaluations/{theme['evaluations'][0]['id']}"
     path = f"{root}/questions/{question['id']}"
-    refused = {"detail": CHANGED_VERSIONS}
-    assert themes.call("POST", f"{path}/kept", old, 409) == refused
-    body = {"answer": "同じ", **old}
-    assert themes.call("POST", f"{path}/conclusions", body, 409) == refused
-    found = themes.read(theme)["questions"][0]
-    assert len(found["conclusions"]) == 1 and found["kept"] is None
+
+    # 足すだけの操作では, 前に見ていたテーマでも断らない
+    themes.call("POST", f"{root}/evaluations", MOVED, 201)
+    themes.ask(theme, "もう 1 つの問い")
+
+    # ほかの画面で線が直された後の, 古い画面からの操作
+    themes.edit("PUT", path, question_body(question, line=0.9))
+    saved = themes.file(theme).read_bytes()
+    old = theme["revision"]
+    refused = {"detail": CHANGED_THEME}
+    changes: list[tuple[str, str, dict[str, Any]]] = [
+        ("PUT", root, {"goal": "別"}),
+        ("PUT", evaluation, EVALUATION),
+        ("PUT", path, question_body(question, text="直した文")),
+        ("POST", f"{path}/conclusions", {"answer": "同じ"}),
+        ("POST", f"{path}/kept", {}),
+    ]
+    for method, place, body in changes:
+        sent = {**body, "revision": old}
+        assert themes.call(method, place, sent, 409) == refused
+        missing = themes.call(method, place, body, 422)
+        assert missing == {
+            "detail": "見ていたテーマのバージョンを入れてください。"
+        }
+    for place in (root, evaluation, path):
+        found = themes.call("DELETE", f"{place}?revision={old}", None, 409)
+        assert found == refused
+        themes.call("DELETE", place, None, 422)
+    assert themes.file(theme).read_bytes() == saved
+
+
+def test_revision(themes: Themes) -> None:
+    """
+    テーマのバージョンが, 直すたびに変わり, 読むだけと中身の変わらない直しと
+    ほかのテーマの直しでは変わらず, どの応答でも同じ値になることを確かめる
+    関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    first = themes.call("POST", "", {"goal": "廃棄を減らす"}, 201)
+    theme = themes.call("POST", f"/{first['id']}/evaluations", EVALUATION, 201)
+    assert theme["revision"] != first["revision"]
+    themes.start()
+    assert themes.read(theme) == theme
+    same = themes.edit("PUT", f"/{theme['id']}", {"goal": "廃棄を減らす"})
+    assert same == theme
+    listed = themes.call("GET", "")["items"]
+    assert theme in listed
+
+
+def test_mark_added_item(themes: Themes) -> None:
+    """
+    前に残した中身に無い任意の項目が, 空か既定のままなら印が付かず, 守る線の
+    順だけの違いでも付かないことを確かめる関数
+
+    後のバージョンの ML-Studio が任意の項目を足したときと同じ形にするため,
+    残した中身から項目を除いたファイルを読ませる
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    guards = [
+        {"name": "欠品の割合", "better": "lower", "line": 0.05},
+        {"name": "利益", "better": "higher", "line": 1},
+    ]
+    path = f"/{theme['id']}/evaluations/{theme['evaluations'][0]['id']}"
+    themes.edit("PUT", path, {**EVALUATION, "guards": guards})
+    theme = themes.confirm(themes.ask(theme, "損はいくらか"), 0)
+    file = themes.file(theme)
+    record = yaml.safe_load(file.read_text(encoding="utf-8"))
+    basis = record["questions"][0]["conclusions"][0]["basis"]
+    for part, names in (
+        (basis["question"], ("line", "margin", "compare", "problem")),
+        (basis["evaluation"]["data"], ("loader", "options")),
+        (basis, ("premises",)),
+    ):
+        for name in names:
+            del part[name]
+    file.write_text(yaml.safe_dump(record), encoding="utf-8")
+    assert marks(themes.read(theme)) == [[]]
+
+    turned = {**EVALUATION, "guards": guards[::-1]}
+    assert marks(themes.edit("PUT", path, turned)) == [[]]
+    data = {"source": "orders/test.csv", "loader": " ", "options": {}}
+    same = themes.edit(
+        "PUT", path, {**EVALUATION, "guards": guards, "data": data}
+    )
+    assert marks(same) == [[]]
+    moved = [guards[0], {**guards[1], "line": 2}]
+    changed = themes.edit("PUT", path, {**EVALUATION, "guards": moved})
+    assert marks(changed) == [["evaluation"]]
+
+
+def test_problem_swapped(themes: Themes) -> None:
+    """
+    付いている問題を付け替えても印は付かず, 結論にはそのときの問題が残る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.ask(themes.start(), "損はいくらか", problem=PROBLEM)
+    theme = themes.confirm(theme, 0)
+    question = theme["questions"][0]
+    path = f"/{theme['id']}/questions/{question['id']}"
+    for problem in (OTHER, None):
+        body = question_body(question, problem=problem)
+        theme = themes.edit("PUT", path, body)
+        assert marks(theme) == [[]]
+
+    # 残した中身だけが指す問題も, 今もあるかが分かる
+    def past() -> Any:
+        found = themes.read(theme)["questions"][0]["conclusions"][0]
+        return found["basis"]["question"]["problem"]
+
+    there = {"id": PROBLEM, "name": "需要の予測", "missing": False}
+    assert past() == there
+    del themes.problems[PROBLEM]
+    assert past() == {"id": PROBLEM, "name": None, "missing": True}
+
+
+def test_options_kinds(themes: Themes) -> None:
+    """
+    データの読み方の設定の 0 と false の違いを, 保存でも見直しの印でも区別し,
+    応答とファイルが同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    path = f"/{theme['id']}/evaluations/{theme['evaluations'][0]['id']}"
+
+    def put(header: Any) -> dict[str, Any]:
+        data = {"source": "a.csv", "options": {"header": header}}
+        found = themes.edit("PUT", path, {**EVALUATION, "data": data})
+        assert found["evaluations"][0]["data"]["options"]["header"] is header
+        assert themes.read(theme) == found
+        return dict(found)
+
+    put(0)
+    theme = themes.confirm(themes.ask(theme, "損はいくらか"), 0)
+    assert marks(put(False)) == [["evaluation"]]
+    assert marks(put(None)) == [["evaluation"]]
+    assert marks(put(0)) == [[]]
 
 
 def test_premise_loop_refused(themes: Themes) -> None:
@@ -915,7 +1145,7 @@ def test_premise_loop_refused(themes: Themes) -> None:
     before = themes.file(theme).read_bytes()
     # 自分, すぐ次の問い, 2 つ先の問い
     for item in theme["questions"]:
-        refused = themes.call(
+        refused = themes.edit(
             "PUT",
             f"/{theme['id']}/questions/{first}",
             question_body(question, premises=[item["id"]]),
@@ -953,13 +1183,13 @@ def test_problem_only_once(themes: Themes) -> None:
     other = themes.ask(other, "別のテーマの問い")
     path = f"/{other['id']}/questions/{other['questions'][0]['id']}"
     body = question_body(other["questions"][0], problem=PROBLEM)
-    themes.call("PUT", path, body, 409)
+    themes.edit("PUT", path, body, 409)
 
     # 付いている問いは, 付けたまま直せる. 外すとほかの問いに付けられる
     mine = f"/{theme['id']}/questions/{question['id']}"
-    themes.call("PUT", mine, question_body(question, text="直した文"))
-    themes.call("PUT", mine, question_body(question, problem=None))
-    found = themes.call("PUT", path, body)
+    themes.edit("PUT", mine, question_body(question, text="直した文"))
+    themes.edit("PUT", mine, question_body(question, problem=None))
+    found = themes.edit("PUT", path, body)
     assert found["questions"][0]["problem"]["id"] == PROBLEM
 
     # 一覧に無い問題は付けられない
@@ -970,7 +1200,8 @@ def test_problem_only_once(themes: Themes) -> None:
 def test_problem_deleted(themes: Themes) -> None:
     """
     付いている問題と根拠の問題が消えても, テーマと結論が読めて, 無くなった
-    ことが分かり, 問いも直せることを確かめる関数
+    ことが分かり, 問いを直すことと, 前の結論の根拠で確定し直すことができる
+    のを確かめる関数
 
     Parameters
     ----------
@@ -994,14 +1225,24 @@ def test_problem_deleted(themes: Themes) -> None:
     assert themes.call("GET", "")["items"][0]["questions"][0] == question
     assert themes.file(theme).read_bytes() == saved
 
-    edited = themes.call(
+    edited = themes.edit(
         "PUT",
         f"/{theme['id']}/questions/{question['id']}",
         question_body(question, text="直した文"),
     )
     assert edited["questions"][0]["problem"] == gone
-    refused = themes.confirm(theme, 0, 400, evidence=[evidence])
+    again = {**evidence, "text": "見た数"}
+    theme = themes.confirm(theme, 0, answer="直した答え", evidence=[again])
+    found = theme["questions"][0]["conclusions"][1]["evidence"][0]
+    assert found == {**again, "problem": gone}
+
+    # 前の結論に無い根拠と, ほかの問いの結論の根拠は, 確かめられないので断る
+    refused = themes.confirm(
+        theme, 0, 400, evidence=[{**evidence, "id": "job-2"}]
+    )
     assert refused == {"detail": MISSING_EVIDENCE}
+    theme = themes.ask(theme, "2 つ目")
+    themes.confirm(theme, 1, 400, evidence=[evidence])
 
 
 def test_problem_stage_down(themes: Themes) -> None:
@@ -1058,9 +1299,9 @@ def test_delete_in_use_refused(themes: Themes) -> None:
     theme = themes.confirm(theme, 1)
     second = theme["questions"][1]
 
-    refused = themes.call("DELETE", f"{root}/evaluations/{used}", status=409)
+    refused = themes.edit("DELETE", f"{root}/evaluations/{used}", status=409)
     assert "「1 つ目」がこの評価を使っている" in refused["detail"]
-    refused = themes.call(
+    refused = themes.edit(
         "DELETE", f"{root}/questions/{first['id']}", status=409
     )
     assert "「2 つ目」がこの問いの結論を前提に" in refused["detail"]
@@ -1068,27 +1309,26 @@ def test_delete_in_use_refused(themes: Themes) -> None:
     # 今は前提にしていなくても, 確定した結論が前提にしていれば消せない.
     # 評価は, 中身が結論に残っているので消せる
     for item in (first, second):
-        themes.call(
+        themes.edit(
             "PUT",
             f"{root}/questions/{item['id']}",
             question_body(item, evaluation=spare, premises=[]),
         )
-    themes.call("DELETE", f"{root}/questions/{first['id']}", status=409)
-    left = themes.call("DELETE", f"{root}/evaluations/{used}")
+    themes.edit("DELETE", f"{root}/questions/{first['id']}", status=409)
+    left = themes.edit("DELETE", f"{root}/evaluations/{used}")
     assert [item["id"] for item in left["evaluations"]] == [spare]
     basis = left["questions"][0]["conclusions"][0]["basis"]
     assert basis["evaluation"]["id"] == used
-    assert marks(left) == [["evaluation"], ["evaluation"]]
+    assert marks(left) == [[], []]
 
-    themes.call("DELETE", f"{root}/questions/{second['id']}")
-    left = themes.call("DELETE", f"{root}/questions/{first['id']}")
+    themes.edit("DELETE", f"{root}/questions/{second['id']}")
+    left = themes.edit("DELETE", f"{root}/questions/{first['id']}")
     assert left["questions"] == []
 
 
 def test_methods(themes: Themes) -> None:
     """
-    4 つの測り方を全て記録でき, 評価のバージョンが id と name を除いた中身の
-    sha256 になることを確かめる関数
+    4 つの測り方を全て記録できることを確かめる関数
 
     Parameters
     ----------
@@ -1110,12 +1350,6 @@ def test_methods(themes: Themes) -> None:
         )
     found = theme["evaluations"]
     assert [item["method"] for item in found] == list(METHOD_NAMES)
-    for item in found:
-        body = {
-            key: item[key] for key in ("metric", "guards", "method", "data")
-        }
-        assert item["version"] == content_version(body)
-    assert len({item["version"] for item in found}) == 4
 
 
 @pytest.mark.parametrize(
@@ -1218,22 +1452,31 @@ def test_evaluation_refused(themes: Themes) -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "extra", "status", "part"),
+    ("kind", "line", "extra", "status", "part"),
     [
-        ("usable", {"verdict": "good"}, 201, ""),
-        ("usable", {"verdict": "unclear"}, 201, ""),
-        ("usable", {"verdict": "bad"}, 201, ""),
-        ("usable", {}, 400, "結論を確定せずに問いを開いたままに"),
+        ("usable", 0, {"verdict": "good"}, 201, ""),
+        ("usable", None, {"verdict": "good"}, 400, "問いに線が無いので"),
+        ("usable", None, {"verdict": "unclear"}, 201, ""),
+        ("usable", None, {"verdict": "bad"}, 201, ""),
+        ("usable", 0, {}, 400, "結論を確定せずに問いを開いたままに"),
         (
             "usable",
+            0,
             {"verdict": "unknown"},
             422,
             "使える値は good、unclear、bad",
         ),
-        ("describe", {}, 201, ""),
-        ("describe", {"verdict": "good"}, 400, "「使ってよいか」の問いだけ"),
+        ("describe", None, {}, 201, ""),
         (
             "describe",
+            0,
+            {"verdict": "good"},
+            400,
+            "「使ってよいか」の問いだけ",
+        ),
+        (
+            "describe",
+            None,
             {"certain": False},
             422,
             "certain という項目は使えません",
@@ -1241,11 +1484,16 @@ def test_evaluation_refused(themes: Themes) -> None:
     ],
 )
 def test_verdict(
-    themes: Themes, kind: str, extra: dict[str, Any], status: int, part: str
+    themes: Themes,
+    kind: str,
+    line: Optional[float],
+    extra: dict[str, Any],
+    status: int,
+    part: str,
 ) -> None:
     """
-    「使ってよいか」の問いにだけ答えの値が必要で, 言い切れない結論を確定する
-    道が無いことを確かめる関数
+    「使ってよいか」の問いにだけ答えの値が必要で, 線の無い問いは「使って
+    よい」とは確定できないことを確かめる関数
 
     Parameters
     ----------
@@ -1253,6 +1501,8 @@ def test_verdict(
         テーマの API の利用者
     kind: str
         問い方
+    line: Optional[float]
+        問いの線
     extra: dict[str, Any]
         結論の項目
     status: int
@@ -1264,7 +1514,7 @@ def test_verdict(
     ----------
     None
     """
-    theme = themes.ask(themes.start(), "使ってよいか", kind=kind)
+    theme = themes.ask(themes.start(), "使ってよいか", kind=kind, line=line)
     found = themes.confirm(theme, 0, status, **extra)
     if status == 201:
         conclusion = found["questions"][0]["conclusions"][0]
@@ -1294,15 +1544,15 @@ def test_missing_ids(themes: Themes) -> None:
     for key in ("0" * 12, "..", "%2E%2E", "..%2F..", "A" * 12, ".removing-1"):
         response = themes.client.get(f"/themes/{key}")
         assert response.status_code == 404
-        response = themes.client.delete(f"/themes/{key}")
+        response = themes.client.delete(f"/themes/{key}?revision=")
         assert response.status_code in (404, 405)
     assert outside.exists()
     root = f"/{theme['id']}"
-    refused = themes.call(
+    refused = themes.edit(
         "PUT", f"{root}/evaluations/{'0' * 12}", EVALUATION, 404
     )
     assert refused == {"detail": MISSING_EVALUATION}
-    refused = themes.call("DELETE", f"{root}/questions/{'0' * 12}", None, 404)
+    refused = themes.edit("DELETE", f"{root}/questions/{'0' * 12}", None, 404)
     assert refused == {"detail": MISSING_QUESTION}
 
 
@@ -1331,7 +1581,7 @@ def test_write_stopped(
         raise OSError("空きが無い")
 
     monkeypatch.setattr(os, "fsync", stop)
-    refused = themes.call(
+    refused = themes.edit(
         "PUT", f"/{theme['id']}", {"goal": "別の目指すこと"}, 500
     )
     assert refused == {"detail": UNSAVED}
@@ -1380,41 +1630,76 @@ def test_edits_at_once(themes: Themes) -> None:
 
 
 @pytest.mark.parametrize(
-    "break_record",
+    ("break_record", "part"),
     [
-        lambda record: "goal: [",
-        lambda record: "",
-        lambda record: {**record, "format_version": 2},
-        lambda record: {**record, "later": "新しい項目"},
-        lambda record: {**record, "id": "0" * 12},
-        lambda record: {**record, "evaluations": []},
-        lambda record: {
-            **record,
-            "questions": [
-                {
-                    **record["questions"][0],
-                    "premises": [
-                        {
-                            "question": record["questions"][0]["id"],
-                            "conclusion": 1,
-                        }
-                    ],
-                }
-            ],
-        },
+        (
+            lambda record: "goal: a\nscope: [",
+            " 行目を YAML として読めません。",
+        ),
+        (lambda record: "", "テーマの形になっていません。"),
+        (lambda record: "[" * 3000, "中身を読めません。"),
+        (lambda record: "!!int ''", "中身を読めません。"),
+        (
+            lambda record: "goal: 廃棄".encode("cp932"),
+            "UTF-8 ではありません。",
+        ),
+        (lambda record: {**record, "later": "新しい項目"}, " later が正しく"),
+        (
+            lambda record: {**record, "\ud800": 1},
+            "テーマの形になっていません。",
+        ),
+        (
+            lambda record: {**record, "id": "0" * 12},
+            "フォルダの名前と違います。",
+        ),
+        (lambda record: {**record, "evaluations": []}, "無い評価を使う"),
+        (lambda record: {**record, "goal": 3}, " goal が正しくありません。"),
+        (
+            lambda record: {**record, "updated_at": "2026-02-30"},
+            " updated_at が正しくありません。",
+        ),
+        (
+            lambda record: with_options(
+                {**record, "questions": []}, {"a": "\ud800"}
+            ),
+            "中身を読めません。",
+        ),
+        (
+            lambda record: with_options(record, {"a": nested(100)}),
+            "入れ子は 20 段までにしてください。",
+        ),
+        (
+            lambda record: {
+                **record,
+                "questions": [
+                    {
+                        **record["questions"][0],
+                        "premises": [
+                            {
+                                "question": record["questions"][0]["id"],
+                                "conclusion": 1,
+                            }
+                        ],
+                    }
+                ],
+            },
+            "問いの前提が輪になっています。",
+        ),
     ],
 )
-def test_broken_file(themes: Themes, break_record: Any) -> None:
+def test_broken_file(themes: Themes, break_record: Any, part: str) -> None:
     """
-    読めないテーマのファイルが, ほかのテーマの邪魔をせず, 書き換えられず,
-    消せることを確かめる関数
+    読めないテーマのファイルが, ほかのテーマの邪魔をせず, 理由と場所が分かり,
+    書き換えられず, 消せることを確かめる関数
 
     Parameters
     ----------
     themes: Themes
         テーマの API の利用者
     break_record: Any
-        記録から, 読めない中身 (文字か辞書) を作る関数
+        記録から, 読めない中身 (バイト列, 文字, 辞書のどれか) を作る関数
+    part: str
+        理由の文に入るはずの言葉
 
     Returns
     ----------
@@ -1424,21 +1709,246 @@ def test_broken_file(themes: Themes, break_record: Any) -> None:
     other = themes.start()
     path = themes.file(theme)
     made = break_record(yaml.safe_load(path.read_text(encoding="utf-8")))
-    content = made if isinstance(made, str) else yaml.safe_dump(made)
-    path.write_text(content, encoding="utf-8")
+    if isinstance(made, dict):
+        made = yaml.safe_dump(made)
+    content = made if isinstance(made, bytes) else made.encode("utf-8")
+    path.write_bytes(content)
 
     items = themes.call("GET", "")["items"]
     assert [(item["id"], item["broken"]) for item in items] == [
         (other["id"], False),
         (theme["id"], True),
     ]
-    assert themes.read(theme) == items[1]
-    refused = themes.call("PUT", f"/{theme['id']}", {"goal": "別"}, 409)
-    assert refused == {"detail": BROKEN_THEME}
+    broken = items[1]
+    assert part in broken["reason"]
+    assert broken["reason"].endswith(
+        "ファイルを直すか、テーマを消してください。"
+    )
+    assert broken["file"] == str(path)
+    assert items[0]["reason"] is None and items[0]["file"] is None
+    assert set(broken) == set(items[0])
+    assert themes.read(theme) == broken
+    refused = themes.edit("PUT", f"/{theme['id']}", {"goal": "別"}, 409)
+    assert refused == {"detail": broken["reason"]}
     themes.ask(theme | {"evaluations": other["evaluations"]}, "2 つ目", 409)
-    assert path.read_text(encoding="utf-8") == content
-    themes.call("DELETE", f"/{theme['id']}")
+    assert path.read_bytes() == content
+    themes.edit("DELETE", f"/{theme['id']}")
     assert len(themes.call("GET", "")["items"]) == 1
+
+
+def test_newer_file(themes: Themes) -> None:
+    """
+    新しい形のファイルには, 知らない項目があっても, 消すことでなく ML-Studio
+    を新しくすることを勧めるのを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    path = themes.file(theme)
+    record = yaml.safe_load(path.read_text(encoding="utf-8"))
+    record.update(format_version=2, later="新しい項目")
+    path.write_text(yaml.safe_dump(record), encoding="utf-8")
+    found = themes.read(theme)
+    assert found["broken"] and found["reason"] == NEWER_FILE
+    assert "消して" not in NEWER_FILE
+    refused = themes.edit("PUT", f"/{theme['id']}", {"goal": "別"}, 409)
+    assert refused == {"detail": NEWER_FILE}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root は権限が無くても読める")
+@pytest.mark.parametrize("target", ["file", "folder"])
+def test_locked_theme(themes: Themes, target: str) -> None:
+    """
+    読む権限の無いファイルかフォルダのテーマがあっても, ほかのテーマが出て,
+    権限を確かめるよう伝えることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+    target: str
+        権限を外すもの
+
+    Returns
+    ----------
+    None
+    """
+    theme, other = themes.start(), themes.start()
+    path = themes.file(theme)
+    locked = path if target == "file" else path.parent
+    mode = locked.stat().st_mode
+    locked.chmod(0)
+    try:
+        items = themes.call("GET", "")["items"]
+        refused = themes.edit("PUT", f"/{theme['id']}", {"goal": "別"}, 409)
+    finally:
+        locked.chmod(mode)
+    assert [(item["id"], item["reason"]) for item in items] == [
+        (other["id"], None),
+        (theme["id"], LOCKED_FILE),
+    ]
+    assert items[1]["revision"] == ""
+    assert refused == {"detail": LOCKED_FILE}
+    assert themes.read(theme) == theme
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root は権限が無くても書ける")
+def test_locked_directory(themes: Themes) -> None:
+    """
+    保存場所のフォルダの権限が足りないときに, 消せなかったことと一覧を読め
+    なかったことを, それぞれの文で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    mode = themes.directory.stat().st_mode
+    try:
+        themes.directory.chmod(0o500)
+        refused = themes.edit("DELETE", f"/{theme['id']}", status=500)
+        assert refused == {"detail": UNDELETED}
+        themes.directory.chmod(0)
+        assert themes.call("GET", "", status=500) == {"detail": UNLISTED}
+    finally:
+        themes.directory.chmod(mode)
+    assert themes.read(theme) == theme
+
+
+@pytest.mark.parametrize(
+    ("options", "status", "detail"),
+    [
+        ('{"a": "\\ud800"}', 400, UNKEEPABLE),
+        ('{"\\ud800": 1}', 400, UNKEEPABLE),
+        (
+            f'{{"a": {"[" * 20}{"]" * 20}}}',
+            422,
+            "データの読み方の設定の値が正しくありません。"
+            "入れ子は 20 段までにしてください。",
+        ),
+        (f'{{"a": {"[" * 19}{"]" * 19}}}', 201, None),
+        ('{"a": "\\ud83d\\ude00", "b": "\\u0000\\u0085\\ufeff"}', 201, None),
+        ('{"<<": 1, "=": 2, "null": 3, "1": 4, "": 5}', 201, None),
+        (
+            '{"a": 1e-7, "b": 1e22, "c": -0.0, "d": 12345678901234567890}',
+            201,
+            None,
+        ),
+    ],
+)
+def test_options_kept(
+    themes: Themes, options: str, status: int, detail: Optional[str]
+) -> None:
+    """
+    読み直すと別のものになるか返せなくなる設定は, 何も書かずに断り, 書けた
+    設定は同じ値で読めることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+    options: str
+        データの読み方の設定の JSON
+    status: int
+        返るはずの状態の数
+    detail: Optional[str]
+        断る文. 断らないものは None
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    before = themes.file(theme).read_bytes()
+    body = json.dumps(EVALUATION).replace(
+        '"source"', f'"options": {options}, "source"'
+    )
+    response = themes.client.post(
+        f"/themes/{theme['id']}/evaluations",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == status, response.text
+    found = themes.call("GET", "")["items"][0]
+    if detail is None:
+        saved = found["evaluations"][1]["data"]["options"]
+        assert saved == json.loads(options)
+    else:
+        assert response.json() == {"detail": detail}
+        assert found == theme
+        assert themes.file(theme).read_bytes() == before
+
+
+def test_changed_by_writing_refused(
+    themes: Themes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    書く文字列を読み直すと別の中身になるときに, 何も書かずに断ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.start()
+    before = themes.file(theme).read_bytes()
+
+    def lossy(record: Theme) -> str:
+        return render(record).replace("欠品の割合", "欠品")
+
+    monkeypatch.setattr(theme_store, "render", lossy)
+    refused = themes.edit("PUT", f"/{theme['id']}", {"goal": "別"}, 400)
+    assert refused == {"detail": UNKEEPABLE}
+    assert themes.file(theme).read_bytes() == before
+
+
+def test_unreadable_request(themes: Themes) -> None:
+    """
+    壊れた文字の項目の名前と, 深すぎる JSON と, UTF-8 でない内容を, 日本語の
+    文で断ることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+
+    Returns
+    ----------
+    None
+    """
+    for content in (
+        b'{"goal": "a", "\\ud800": 1}',
+        b'{"goal": "\\ud800"}',
+        b'{"goal": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+        b'{"goal": "\xff"}',
+    ):
+        response = themes.client.post(
+            "/themes",
+            content=content,
+            headers={"content-type": "application/json"},
+        )
+        assert response.status_code in (400, 422), response.text
+        assert response.json()["detail"].endswith("。")
+    assert not themes.directory.exists()
 
 
 def test_file_shape(themes: Themes) -> None:
