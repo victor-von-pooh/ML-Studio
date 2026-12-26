@@ -80,6 +80,8 @@ export interface AnswerActions {
   onOpenProblem: (project?: string) => void
   /** テーマの画面を開く */
   onOpenTheme: (theme: string) => void
+  /** 渡した問題の答えと次の問いを決める画面を開く */
+  onOpenAnswer: (project: string) => void
   /** 答えを確定し, 次の問いの問題ができた */
   onNext: (project: string) => void
   /** 問題を外してホームへ移る (一覧に無い問題のとき) */
@@ -608,6 +610,7 @@ function Ready({
   onOpenStage,
   onOpenProblem,
   onOpenTheme,
+  onOpenAnswer,
   onNext,
 }: { first: AnswerSource; project: string } & AnswerActions) {
   const names = useScreenNames()
@@ -877,7 +880,7 @@ function Ready({
         )}
       </Card>
 
-      <MeasuredCard source={source} measuring={measuring} />
+      <MeasuredCard source={source} measuring={measuring} onOpenAnswer={onOpenAnswer} />
 
       <Card title="答え">
         {stuck && undecided !== null && (

@@ -149,7 +149,7 @@ describe('評価に使う行', () => {
   it('取り分けた行の数を測り方に出し, データは元の表の名前のままにする', async () => {
     const { evaluation_digest } = takenOf().set_aside!
     const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
-    const passed = { evaluation_digest, ...rows, reason: null }
+    const passed = { evaluation_digest, ...rows, reason: null, again: null }
     await open([
       themeOf({ evaluations: [takenOf()], questions: [firstOf(), secondOf({ passed })] }),
     ])
@@ -199,11 +199,27 @@ describe('評価に使う行', () => {
   it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {
     const reason = '段に分けた問題では、評価に使う行を取り分けられません。'
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
-    const passed = { evaluation_digest: null, ...rows, reason }
+    const passed = { evaluation_digest: null, ...rows, reason, again: null }
     await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
-    expect(screen.getByTestId('theme-evaluation')).toHaveTextContent(
+    const evaluation = screen.getByTestId('theme-evaluation')
+    expect(evaluation).toHaveTextContent(
       `評価に使う行2 つ目の問いは、前のモデルと同じ行では比べられません。${reason}`,
     )
+    expect(within(evaluation).queryByRole('link')).toBeNull()
+  })
+
+  it('足し直せば取り分けられるときは, 次にすることと, 前の問いから足す入口を出す', async () => {
+    const reason = '評価に使う行を取り分けられませんでした。'
+    const again = '前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。'
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const passed = { evaluation_digest: null, ...rows, reason, again }
+    const { actions } = await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
+    const evaluation = screen.getByTestId('theme-evaluation')
+    expect(within(evaluation).getByText(again)).toBeInTheDocument()
+    const link = within(evaluation).getByRole('link', { name: '1 つ目の問いから、次の問いを足す' })
+    expect(link).toHaveAttribute('href', `/themes/next?project=${PROBLEM}`)
+    fireEvent.click(link)
+    expect(actions.onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
   })
 
   it('問題を作る間は取り分けていることを伝え, 2 度押せないようにする', async () => {

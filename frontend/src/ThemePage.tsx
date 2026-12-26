@@ -1,5 +1,5 @@
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import { plainClick } from './lib/click'
@@ -13,7 +13,7 @@ import {
   dataSourceOf,
   dayOf,
   evaluationChanges,
-  evaluationRowsTexts,
+  evaluationRowsNotes,
   latestOf,
   lineText,
   linesOf,
@@ -32,6 +32,7 @@ import {
   type Theme,
 } from './lib/themes'
 import {
+  AddAgain,
   Alert,
   AnswerBadge,
   Card,
@@ -761,15 +762,16 @@ function EvaluationView({
   theme,
   evaluation,
   save,
+  onOpenAnswer,
 }: {
   theme: Theme
   evaluation: Evaluation
   save: Save
-}) {
+} & Pick<ThemeActions, 'onOpenAnswer'>) {
   const names = useScreenNames()
   const [editing, setEditing] = useState(false)
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
-  const rows = evaluationRowsTexts(theme, evaluation)
+  const rows = evaluationRowsNotes(theme, evaluation)
   const source = dataSourceOf(evaluation)
   if (editing)
     return (
@@ -804,8 +806,11 @@ function EvaluationView({
         )}
         {rows.length > 0 && (
           <Row label="評価に使う行">
-            {rows.map((text) => (
-              <p key={text}>{text}</p>
+            {rows.map(({ text, again }) => (
+              <Fragment key={text}>
+                <p>{text}</p>
+                {again !== null && <AddAgain again={again} onOpenAnswer={onOpenAnswer} />}
+              </Fragment>
             ))}
           </Row>
         )}
@@ -994,7 +999,13 @@ function Ready({
         >
           <ul className="flex flex-col gap-4">
             {theme.evaluations.map((item) => (
-              <EvaluationView key={item.id} theme={theme} evaluation={item} save={save} />
+              <EvaluationView
+                key={item.id}
+                theme={theme}
+                evaluation={item}
+                save={save}
+                onOpenAnswer={actions.onOpenAnswer}
+              />
             ))}
           </ul>
         </Card>

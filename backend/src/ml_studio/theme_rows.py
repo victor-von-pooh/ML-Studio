@@ -53,12 +53,18 @@ ROWS_LOADER = "csv"
 # 問題の設定の, データの場所の問いの識別子
 DATA_QUESTION = "data.source"
 
+# 消えた推論パッケージを作り直す手順の文 (ボタンの名前は推論の段階のもの)
+MAKE_BUNDLE = (
+    "推論の段階で、「推論パッケージを足す」の「学習の結果から作る」を選んで、"
+    "推論パッケージを作り直してください。"
+)
+
 # 取り分けられなかったときに, 次にすることの文. もう一度試せば取り分けられる
 # ことがあるとき, 評価のデータの場所が今のデータに合っていないとき, 前の答えの
-# 根拠から推論の結果をたどれないとき, 前の問題の設定が途中のときの 4 つ.
-# 問題を消すと作ったモデルと推論の結果も消えるので, 問題を消して作り直すこと
-# は勧めない. 同じ文の次の問いは今ある問いを開く (same_following) ので, 文を
-# 変えてもらう
+# 根拠から推論の結果をたどれないとき, その推論パッケージを読めないとき, 前の
+# 問題の設定が途中のときの 5 つ. 問題を消すと作ったモデルと推論の結果も消える
+# ので, 問題を消して作り直すことは勧めない. 同じ文の次の問いは今ある問いを開く
+# (same_following) ので, 文を変えてもらう
 TAKE_AGAIN = (
     "前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。"
 )
@@ -69,47 +75,74 @@ POINT_AGAIN = (
 INFER_AGAIN = (
     f"前の問題で推論して、答えを確定し直してください。その後で{TAKE_AGAIN}"
 )
+MAKE_AGAIN = (
+    f"前の問題の{MAKE_BUNDLE}作り直したもので推論し、答えを確定し直してください"
+    f"。その後で{TAKE_AGAIN}"
+)
 FIX_AGAIN = f"前の問題の設定を直してください。その後で{TAKE_AGAIN}"
 
-# 前のモデルと同じ行では比べられない理由の文. 使う人が何をしても取り分けられない
-# ときは, 次にすることを書かない
+
+# 前のモデルと同じ行では比べられない理由と, 次にすること. 使う人が何をしても取り
+# 分けられないときは again を None にする. 問いを足し直した後は again を出さない
+# (画面が, 足し直した問いがあるかを見て決める) ので, 理由の文には混ぜない
+class Why(NamedTuple):
+    reason: str
+    again: Optional[str] = None
+
+
 OTHER_METHOD = "「{}」で測る評価では、評価に使う行を取り分けません。"
-PARTED = "段に分けた問題では、評価に使う行を取り分けられません。"
-NOT_FILE = (
+PARTED = Why("段に分けた問題では、評価に使う行を取り分けられません。")
+NOT_FILE = Why(
     "前の問題のデータが 1 つの表のファイルではないので、評価に使う行を"
     "取り分けられません。"
 )
-UNREAD = (
+UNREAD = Why(
     "前の問題の設定に答えていない問いか直す所があり、データの読み方を確かめ"
-    f"られません。{FIX_AGAIN}"
+    "られません。",
+    FIX_AGAIN,
 )
-OTHER_DATA = f"評価のデータが、前の問題のデータと違います。{POINT_AGAIN}"
-OTHER_READING = "評価のデータの読み方が、前の問題の設定と違います。"
-NO_RESULT = (
+OTHER_DATA = Why(
+    "評価のデータが、前の問題のデータと違います。",
+    POINT_AGAIN,
+)
+OTHER_READING = Why("評価のデータの読み方が、前の問題の設定と違います。")
+NO_RESULT = Why(
     "前の問いの答えの根拠に推論の結果が無いので、前のモデルが学習に使って"
-    f"いない行が分かりません。{INFER_AGAIN}"
+    "いない行が分かりません。",
+    INFER_AGAIN,
 )
-NO_BUNDLE = (
+NO_BUNDLE = Why(
     "前の問いの答えの根拠にした推論の結果か、その推論パッケージが残っていない"
-    f"ので、前のモデルが学習に使っていない行が分かりません。{INFER_AGAIN}"
+    "ので、前のモデルが学習に使っていない行が分かりません。",
+    INFER_AGAIN,
 )
-UNFINISHED = f"評価に使う行を取り分けられませんでした。{TAKE_AGAIN}"
-REPLACED = (
+BROKEN_BUNDLE = Why(
+    "前の問題の推論パッケージのファイルが、消えたか壊れているので、前のモデル"
+    "が学習に使っていない行が分かりません。",
+    MAKE_AGAIN,
+)
+UNFINISHED = Why("評価に使う行を取り分けられませんでした。", TAKE_AGAIN)
+CHANGED = Why(CHANGED_EVALUATION, TAKE_AGAIN)
+REPLACED = Why(
     "前の問題のデータが、評価に使う行を取り分けた後に替わったので、評価に使う"
-    f"行が入っていないかを確かめられません。{POINT_AGAIN}"
+    "行が入っていないかを確かめられません。",
+    POINT_AGAIN,
 )
-LOST_REST = (
-    "評価に使う行を除いた残りの行のファイルが、消えたか、変わっています。"
-    f"{POINT_AGAIN}"
+LOST_REST = Why(
+    "評価に使う行を除いた残りの行のファイルが、消えたか、変わっています。",
+    POINT_AGAIN,
 )
-UNPASSED = (
-    f"評価に使う行を除いた残りの行を、次の問題に渡せませんでした。{TAKE_AGAIN}"
+UNPASSED = Why(
+    "評価に使う行を除いた残りの行を、次の問題に渡せませんでした。",
+    TAKE_AGAIN,
 )
 
 
-# 前のモデルと同じ行では比べられないことを表すエラー (文は理由)
+# 前のモデルと同じ行では比べられないことを表すエラー
 class Unmatched(Exception):
-    pass
+    def __init__(self, why: Why):
+        super().__init__(why.reason)
+        self.why = why
 
 
 # 次の問いの問題に渡すデータ (None なら前の問題のデータのまま) と, 問いに残す
@@ -340,6 +373,33 @@ async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
     return bundle
 
 
+async def is_broken(problems: ThemeProblems, bundle: str) -> bool:
+    """
+    登録してある推論パッケージのファイルが, 消えたか壊れているかを返す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    bundle: str
+        推論パッケージの識別子
+
+    Returns
+    ----------
+    broken: bool
+        推論の段階が読めないと答えたら True. 答えなければ, 分からないので
+        False
+    """
+    stages = problems.owner.for_request(problems.seconds)
+    try:
+        body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
+    except StageError:
+        return False
+    broken = body.get("ok") is False
+
+    return broken
+
+
 async def write_sides(
     problems: ThemeProblems, bundle: str, data: EvaluationData, place: Path
 ) -> Sides:
@@ -385,14 +445,18 @@ async def write_sides(
         # ただし, 失敗したのにフォルダがあるときは, 書き出す場所が埋まってい
         # たことを伝える文. これとほかの失敗は, 使う人に直せることが無いので
         # 決まった文にする
-        refused = error.status == 400 and not place.exists()
-        words = f"{error.detail}{TAKE_AGAIN}" if refused else None
+        why, detail = UNFINISHED, text(error.detail)
         if error.status == 404:
-            words = NO_BUNDLE
-        raise Unmatched(words or UNFINISHED) from error
+            why = NO_BUNDLE
+        elif error.status == 400 and detail and not place.exists():
+            # ファイルが消えたときの段階の文には, 長い場所だけがあって直し方
+            # が無い
+            broken = await is_broken(problems, bundle)
+            why = BROKEN_BUNDLE if broken else Why(detail, TAKE_AGAIN)
+        raise Unmatched(why) from error
     reason = text(body.get("reason"))
     if reason:
-        raise Unmatched(reason)
+        raise Unmatched(Why(reason))
     evaluation = written_rows(body.get("evaluation"), place)
     rest = written_rows(body.get("rest"), place)
     if evaluation is None or rest is None:
@@ -445,9 +509,8 @@ async def take_rows(
     """
     used = evaluation.data
     if evaluation.method != "fixed" or used is None:
-        raise Unmatched(
-            OTHER_METHOD.format(MEASURE_METHOD_NAMES[evaluation.method])
-        )
+        name = MEASURE_METHOD_NAMES[evaluation.method]
+        raise Unmatched(Why(OTHER_METHOD.format(name)))
     if digest is None:
         raise Unmatched(NOT_FILE)
     if data is None:
@@ -504,7 +567,7 @@ async def take_rows(
         if isinstance(error, ValidationError):
             raise Unmatched(UNFINISHED) from error
         if isinstance(error, ThemeError) and error.status in (404, 409):
-            raise Unmatched(f"{CHANGED_EVALUATION}{TAKE_AGAIN}") from error
+            raise Unmatched(CHANGED) from error
         raise
 
     return made
@@ -642,25 +705,26 @@ async def hand_rows(
     try:
         handed = await pick_rows(problems, store, found, question, source)
     except Unmatched as error:
-        handed = whole(str(error))
+        handed = whole(error.why)
 
     return handed
 
 
-def whole(reason: str) -> Handed:
+def whole(why: Why) -> Handed:
     """
     前の問題のデータを丸ごと渡すことと, その理由を返す関数
 
     Parameters
     ----------
-    reason: str
-        前のモデルと同じ行では比べられない理由
+    why: Why
+        前のモデルと同じ行では比べられない理由と, 次にすること
 
     Returns
     ----------
     handed: Handed
         渡すデータと記録
     """
-    handed = Handed(None, Passed(reason=reason[:MAX_TEXT_CHARS]))
+    passed = Passed(reason=why.reason[:MAX_TEXT_CHARS], again=why.again)
+    handed = Handed(None, passed)
 
     return handed

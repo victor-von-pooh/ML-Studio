@@ -79,6 +79,8 @@ export interface Passed {
   rest_rows: number | null
   excluded_rows: number | null
   reason: string | null
+  /** 理由があるとき, 次の問いを足し直せるようにするためにすること (できることが無ければ null) */
+  again: string | null
 }
 
 /** 付いている問題 (`missing` は消えたか. 分からなければ null) */
@@ -316,44 +318,93 @@ export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'exclu
 export const passedText = ({ evaluation_rows, rest_rows, excluded_rows }: PassedRows) =>
   `前の問題のデータから、評価に使う ${rowsText(evaluation_rows)}を除いた ${rowsText(rest_rows)}を引き継ぎました。${excludedText(excluded_rows)}`
 
-/**
- * 次の問いを足し直すと, 今の評価に使う行を除いたデータを渡せる, 前の問い (無ければ null)
- *
- * 今の行を取り分けた問題のほかから足すと, 評価に使う行を除けないことがある (間の問いで列を足したときなど)
- */
-function againFrom(theme: Theme, evaluation: Evaluation, question: Question): Question | null {
-  const before = question.premises
-    .map((premise) => theme.questions.find((item) => item.id === premise.question))
-    .find((item) => item?.problem?.missing === false)
-  return before?.evaluation === evaluation.id &&
-    before.problem?.id === evaluation.set_aside?.problem
-    ? before
-    : null
+/** 次の問いを足し直して, 前のモデルと同じ行で比べられるようにする手順 */
+export interface Again {
+  text: string
+  /** 次の問いを足し直す, 前の問いの呼び方 */
+  name: string
+  /** 前の問いの問題 */
+  project: string
 }
 
+/** 評価に使う行について知らせる文と, 次にすること (無ければ null) */
+export interface RowsNote {
+  text: string
+  again: Again | null
+}
+
+/** 問いの前提にした問いのうち, 問題が残っているもの (無ければ null) */
+const beforeOf = (theme: Theme, question: Question): Question | null =>
+  question.premises
+    .map((premise) => theme.questions.find((item) => item.id === premise.question))
+    .find((item) => item?.problem?.missing === false) ?? null
+
+/** 今の評価に使う行を除いたデータを渡した問いか */
+const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
+  evaluation.set_aside !== null &&
+  passed?.evaluation_digest === evaluation.set_aside.evaluation_digest
+
+/** 後から同じ問いを前提に足した問いで, もう今の評価に使う行を除いて渡しているか */
+const isAddedAgain = (theme: Theme, evaluation: Evaluation, question: Question, before: Question) =>
+  theme.questions
+    .slice(theme.questions.indexOf(question) + 1)
+    .some(
+      (item) =>
+        item.evaluation === evaluation.id &&
+        item.premises.some((premise) => premise.question === before.id) &&
+        hasCurrentRows(evaluation, item),
+    )
+
 /**
- * 今の評価に使う行を除かずに渡した問いを文にする. 問題を作った後に, 別の行を取り分け直したときに起きる
+ * 前のモデルと同じ行で比べられるようにするために, 次にすることを求める
  *
- * 問題を消すと, 作ったモデルも消えるので, 消して作り直すことは勧めない. 同じ文の次の問いは今ある問いを
- * 開くので, 文を変えてもらう
+ * 足し直した問いでもう取り分けられていれば, 同じことを勧めない
  *
  * @param theme - テーマ
- * @param evaluation - テーマの中の, 行を取り分けた評価
- * @param questions - 今の評価に使う行を除かずに渡した問い
+ * @param question - テーマの中の問い
+ * @returns 次にすること (できることが無いか, もう済んでいれば null)
  */
-function mixedRowsTexts(theme: Theme, evaluation: Evaluation, questions: Question[]): string[] {
-  const befores = questions.map((item) => againFrom(theme, evaluation, item))
-  return [...new Set(befores)].map((before) => {
-    const names = questions
-      .filter((_, index) => befores[index] === before)
-      .map((item) => questionNameOf(theme, item.id))
-      .join('、')
-    const again =
-      before === null
-        ? ''
-        : `${questionNameOf(theme, before.id)}から、今と違う文で次の問いを足し直すと、評価に使う行を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`
-    return `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。${again}`
-  })
+export function againOf(theme: Theme, question: Question): Again | null {
+  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const from = beforeOf(theme, question)
+  const project = from?.problem?.id
+  const { passed } = question
+  if (!evaluation || !passed || !from || !project) return null
+  if (isAddedAgain(theme, evaluation, question, from)) return null
+  const name = questionNameOf(theme, from.id)
+  if (passed.reason !== null)
+    return passed.again === null ? null : { text: passed.again, name, project }
+  // 今の行を取り分けた問題のほかから足すと, 評価に使う行を除けないことがある (間の問いで列を足した
+  // ときなど). 問題を消すと, 作ったモデルも消えるので, 消して作り直すことは勧めない. 同じ文の次の
+  // 問いは今ある問いを開くので, 文を変えてもらう
+  const taken = evaluation.set_aside
+  if (taken === null || hasCurrentRows(evaluation, question)) return null
+  if (from.evaluation !== evaluation.id || project !== taken.problem) return null
+  return {
+    text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う行を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`,
+    name,
+    project,
+  }
+}
+
+/** 理由と次にすることが同じ問いを, 1 つの文にまとめる */
+function groupedNotes(
+  theme: Theme,
+  questions: Question[],
+  textOf: (names: string, question: Question) => string,
+): RowsNote[] {
+  const groups = new Map<string, { question: Question; again: Again | null; names: string[] }>()
+  for (const question of questions) {
+    const again = againOf(theme, question)
+    const key = JSON.stringify([question.passed?.reason, again])
+    const group = groups.get(key) ?? { question, again, names: [] }
+    group.names.push(questionNameOf(theme, question.id))
+    groups.set(key, group)
+  }
+  return [...groups.values()].map(({ question, again, names }) => ({
+    text: textOf(names.join('、'), question),
+    again,
+  }))
 }
 
 /**
@@ -361,33 +412,34 @@ function mixedRowsTexts(theme: Theme, evaluation: Evaluation, questions: Questio
  *
  * @param theme - テーマ
  * @param evaluation - テーマの中の評価
- * @returns 文の並び (どちらも無ければ空)
+ * @returns 文と次にすることの並び (知らせることが無ければ空)
  */
-export function evaluationRowsTexts(theme: Theme, evaluation: Evaluation): string[] {
+export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsNote[] {
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
   const taken = evaluation.set_aside
   const given = used.filter((item) => item.passed?.rest_rows != null)
-  const isCurrent = (item: Question) => item.passed?.evaluation_digest === taken?.evaluation_digest
-  // 同じ理由の問いは 1 つの文にまとめる
-  const names = new Map<string, string[]>()
-  for (const { id, passed } of used)
-    if (passed?.reason)
-      names.set(passed.reason, [...(names.get(passed.reason) ?? []), questionNameOf(theme, id)])
+  const isCurrent = (item: Question) => hasCurrentRows(evaluation, item)
+  const lost = used.filter((item) => item.passed?.reason != null)
   return [
     ...(taken === null
       ? []
       : [
-          `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+          {
+            text: `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+            again: null,
+          },
+          // 問題を作った後に, 別の行を取り分け直したときに起きる
+          ...groupedNotes(
+            theme,
+            given.filter((item) => !isCurrent(item)),
+            (names) =>
+              `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。`,
+          ),
         ]),
-    ...(taken === null
-      ? []
-      : mixedRowsTexts(
-          theme,
-          evaluation,
-          given.filter((item) => !isCurrent(item)),
-        )),
-    ...[...names].map(
-      ([reason, items]) => `${items.join('、')}は、前のモデルと同じ行では比べられません。${reason}`,
+    ...groupedNotes(
+      theme,
+      lost,
+      (names, { passed }) => `${names}は、前のモデルと同じ行では比べられません。${passed?.reason}`,
     ),
   ]
 }

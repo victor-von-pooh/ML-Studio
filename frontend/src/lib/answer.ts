@@ -246,6 +246,9 @@ export const followingOf = (source: AnswerSource): Question[] =>
 export const keptAnswer = (source: AnswerSource): Conclusion | null =>
   source.renewed ? null : previousOf(source)
 
+/** 前のモデルと同じ行で測る問いで, 比べるものの下書き (1 行に 1 つ) */
+const MEASURED_MODELS = '新しいモデル\n前のモデル'
+
 /**
  * 触っていない欄に入れる値を作る
  *
@@ -265,7 +268,11 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     metric: metric.name,
     better: metric.better,
     line: question?.line == null ? '' : String(question.line),
-    compare: question?.compare.join('\n') ?? '',
+    compare: question?.compare.length
+      ? question.compare.join('\n')
+      : source.measures
+        ? MEASURED_MODELS
+        : '',
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,

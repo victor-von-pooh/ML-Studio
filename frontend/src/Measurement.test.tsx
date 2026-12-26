@@ -4,7 +4,17 @@ import { AnswerPage } from './Answer'
 import { readDraft, type AnswerSource } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubStudio, type Answer } from './test/themeFetch'
-import { PROBLEM, SECOND, THEME, measuredOf, measuringOf, sourceOf, themeOf } from './test/themes'
+import {
+  PROBLEM,
+  SECOND,
+  THEME,
+  firstOf,
+  measuredOf,
+  measuringOf,
+  secondOf,
+  sourceOf,
+  themeOf,
+} from './test/themes'
 
 // 前のモデルと同じ行で測った結果から答えを決めるところ. 測っている間も書けることと, 書いた文を替えない
 // ことと, 測れなくても先へ進めることを確かめる
@@ -34,6 +44,7 @@ async function open(
     [`POST ${URL}`]: posts,
   })
   const onOpenTheme = vi.fn<(theme: string) => void>()
+  const onOpenAnswer = vi.fn<(project: string) => void>()
   const never = vi.fn<() => void>()
   render(
     <AnswerPage
@@ -41,6 +52,7 @@ async function open(
       onOpenStage={never}
       onOpenProblem={never}
       onOpenTheme={onOpenTheme}
+      onOpenAnswer={onOpenAnswer}
       onNext={never}
       onLeave={never}
     />,
@@ -48,7 +60,7 @@ async function open(
   await screen.findByRole('heading', { level: 1 })
   const asked = () => sent.filter((item) => item.path === MEASURE).map((item) => item.body)
   const confirmed = () => sent.filter((item) => item.path === URL).map((item) => item.body)
-  return { asked, confirmed, onOpenTheme }
+  return { asked, confirmed, onOpenTheme, onOpenAnswer }
 }
 
 const box = (name: string) => screen.getByRole('textbox', { name })
@@ -176,7 +188,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     await headline()
     expect(screen.queryByRole('textbox', { name: '気にしない差の範囲' })).toBeNull()
     fireEvent.click(radio('どれにするか'))
-    write('比べるもの', '新しいモデル\n前のモデル')
+    expect(box('比べるもの')).toHaveValue('新しいモデル\n前のモデル')
     write('気にしない差の範囲', '-1')
     await waitFor(() => expect(asked()).toHaveLength(2))
     expect(asked()[1]).toEqual({ kind: 'choose', line: null, margin: null, again: false })
@@ -282,6 +294,18 @@ describe('前のモデルと同じ行で測れないとき', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled()
     expect(asked()).toHaveLength(0)
+  })
+
+  it('足し直せば取り分けられるときは, 次にすることと, 前の問いから足す入口を出す', async () => {
+    const unmatched = '評価に使う行を取り分けられませんでした。'
+    const again = '前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。'
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const passed = { evaluation_digest: null, ...rows, reason: unmatched, again }
+    const theme = themeOf({ questions: [firstOf(), secondOf({ passed })] })
+    const { onOpenAnswer } = await open([sourceOf({ theme, question: SECOND, unmatched })], [])
+    expect(screen.getByText(again)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: '1 つ目の問いから、次の問いを足す' }))
+    expect(onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
   })
 
   it('比べる前のモデルが無い初めての問いでは, 比較の所を出さない', async () => {

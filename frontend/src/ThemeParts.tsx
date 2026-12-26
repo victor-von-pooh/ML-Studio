@@ -2,8 +2,10 @@ import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from 'lu
 import { useId } from 'react'
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
+import { plainClick } from './lib/click'
 import { nameOf, useScreenNames } from './lib/names'
-import { QUESTION_KINDS, type AnswerVerdict, type QuestionKind } from './lib/themes'
+import { QUESTION_KINDS, type Again, type AnswerVerdict, type QuestionKind } from './lib/themes'
+import { answerUrl } from './stages'
 
 // 答えと次の問いを決める画面と, テーマの画面で使う部品
 
@@ -316,5 +318,34 @@ export function Loading({ children }: { children: ReactNode }) {
       <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
       {children}
     </div>
+  )
+}
+
+/**
+ * 前のモデルと同じ行で比べられるようにするために, 次にすることと, 次の問いを足し直す入口
+ *
+ * @param again - 次にすること
+ * @param onOpenAnswer - 問題の答えと次の問いを決める画面を開く
+ */
+export function AddAgain({
+  again: { text, name, project },
+  onOpenAnswer,
+}: {
+  again: Again
+  onOpenAnswer: (project: string) => void
+}) {
+  return (
+    <>
+      <p>{text}</p>
+      <p>
+        <a
+          href={answerUrl(project)}
+          onClick={(event) => plainClick(event, () => onOpenAnswer(project))}
+          className={LINK}
+        >
+          {`${name}から、次の問いを足す`}
+        </a>
+      </p>
+    </>
   )
 }

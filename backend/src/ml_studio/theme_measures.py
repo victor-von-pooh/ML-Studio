@@ -37,7 +37,14 @@ from ml_studio.theme_results import (
     is_measured,
     used_evaluation,
 )
-from ml_studio.theme_rows import NO_BUNDLE, Unmatched, answer_bundle
+from ml_studio.theme_rows import (
+    MAKE_BUNDLE,
+    NO_BUNDLE,
+    Unmatched,
+    Why,
+    answer_bundle,
+    is_broken,
+)
 from ml_studio.theme_store import Attached, StoredTheme, ThemeError
 
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +58,15 @@ LOST_BUNDLE = (
     "推論の結果の元の推論パッケージが残っていません。推論の段階で登録し直して"
     "推論してください。"
 )
+BROKEN_NEW = (
+    f"推論パッケージのファイルが、消えたか壊れています。{MAKE_BUNDLE}その後で"
+    "推論し直すと測れます。"
+)
 LOST_OTHER = "前のモデルの推論パッケージが残っていません。"
+BROKEN_OTHER = (
+    "前のモデルの推論パッケージのファイルが、消えたか壊れています。前の問題の"
+    f"{MAKE_BUNDLE}その後で推論し、前の問いの答えを確定し直すと比べられます。"
+)
 UNREAD_OTHER = "前のモデルの推論パッケージを読めませんでした。"
 NO_ANSWERED = "前の問いの答えの根拠に、推論の結果がありません。"
 UNREACHED = "時間内に測り終わりませんでした。しばらくしてから、もう一度測ってください。"
@@ -289,10 +304,11 @@ class Measures:
             detail = mapping(await stages.get("infer", f"/results/{result}"))
         except StageError as error:
             gone = error.status == 404
-            raise Unmatched(LOST_BUNDLE if gone else UNMEASURED) from error
+            why = Why(LOST_BUNDLE if gone else UNMEASURED)
+            raise Unmatched(why) from error
         bundle = text(detail.get("bundle_id"))
         if stored.theme is None or not is_identifier(bundle):
-            raise Unmatched(LOST_BUNDLE)
+            raise Unmatched(Why(LOST_BUNDLE))
 
         previous = previous_question(stored.theme, question)
         other, lost = None, None if previous else NO_ANSWERED
@@ -300,7 +316,7 @@ class Measures:
             try:
                 other = await answer_bundle(self.problems, previous)
             except Unmatched as error:
-                gone = str(error) == NO_BUNDLE
+                gone = error.why == NO_BUNDLE
                 lost = LOST_OTHER if gone else UNREAD_OTHER
         subject = Subject(
             str(bundle),
@@ -352,11 +368,21 @@ class Measures:
             if error.status == 404 and subject.other is not None:
                 alone = subject._replace(other=None, lost=LOST_OTHER)
                 return await self.measure(alone, question, asked)
-            return Measured(None, failure_text(error))
+            broken = error.status == 400 and await is_broken(
+                self.problems, subject.bundle
+            )
+            reason = BROKEN_NEW if broken else failure_text(error)
+            return Measured(None, reason)
         if not mapping(mapping(reply).get("measurement")).get("id"):
             return Measured(None, UNMEASURED)
-        if subject.lost is not None:
-            reply = {**reply, "gap_reason": subject.lost}
+        # 前のモデルを測れなかったときの, 差の側の理由は「測れなかった」とだけ
+        # 書いてあるので, 測れなかった訳のほうに替える
+        lost, other = subject.lost, mapping(reply.get("other"))
+        if subject.other is not None and not other.get("measurement"):
+            broken = await is_broken(self.problems, subject.other)
+            lost = BROKEN_OTHER if broken else text(other.get("reason"))
+        if lost is not None:
+            reply = {**reply, "gap_reason": lost}
         measured = Measured(reply)
 
         return measured
@@ -447,7 +473,7 @@ class Measures:
         try:
             subject = await self.subject(stored, question, evaluation, result)
         except Unmatched as error:
-            return Measured(None, str(error))
+            return Measured(None, error.why.reason)
 
         key, before = self.taken.get(problem, (None, None))
         if before is not None and key == subject.key() and not again:

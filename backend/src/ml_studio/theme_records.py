@@ -38,7 +38,7 @@ from ml_studio.stages import is_identifier
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
-# を足した
+# と passed の again を足した
 FORMAT_VERSION: Literal[3] = 3
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
@@ -495,8 +495,9 @@ class QuestionEdit(QuestionInput, Seen):
 
 # 問いの問題を作ったときに, 前の問題から渡したデータ. 評価に使う行を除いて
 # 渡したなら 3 つの行の数 (SetAside と同じもの) を, 除けなかったなら, 前の
-# モデルと同じ行では比べられない理由を持つ. 同じ評価を使う問いでも, 渡した
-# データは問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
+# モデルと同じ行では比べられない理由と, 除けるようにする手順 (again. 使う人に
+# できることが無ければ None) を持つ. 同じ評価を使う問いでも, 渡したデータは
+# 問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
 # た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
 # 行が入っていることがあるので, 今の評価と見比べるために持つ
 class Passed(Record):
@@ -505,6 +506,7 @@ class Passed(Record):
     rest_rows: Optional[RowCount] = None
     excluded_rows: Optional[Excluded] = None
     reason: OptionalText = None
+    again: OptionalText = None
 
 
 # 問い

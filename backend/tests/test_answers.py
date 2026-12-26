@@ -146,6 +146,8 @@ class Answers:
         self.parts: list[str] = []
         self.results: list[dict[str, Any]] = [brief("good")]
         self.fail: set[str] = set()
+        # ファイルが消えて読めない推論パッケージ
+        self.unread: set[str] = set()
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
         self.progress: list[str] = []
@@ -419,6 +421,10 @@ class Answers:
             return [
                 {"id": "b-1", "name": "解約の予測", "problem_id": self.solved}
             ]
+
+        @stage.get("/bundles/{bundle}")
+        def one(bundle: str) -> dict[str, Any]:
+            return {"id": bundle, "ok": bundle not in self.unread}
 
         @stage.get("/results")
         def results(bundle: str) -> list[dict[str, Any]]:

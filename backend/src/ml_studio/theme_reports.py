@@ -22,7 +22,7 @@ from ml_quest.conclusion import (
     side_of,
 )
 
-from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
+from ml_studio.theme_drafts import UNTESTED_ENDING, mapping, split_sentences
 from ml_studio.theme_records import MAX_TEXT_CHARS
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
@@ -578,7 +578,7 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     return sentence
 
 
-def headline(reply: Mapping[str, Any]) -> str:
+def headline(reply: Mapping[str, Any], brief: bool = False) -> str:
     """
     前のモデルより良くなったかの文を作る関数
 
@@ -586,6 +586,9 @@ def headline(reply: Mapping[str, Any]) -> str:
     ----------
     reply: Mapping[str, Any]
         測る API の返事
+    brief: bool = False
+        比べられない理由の, 次にすることの文を除くか (答えと根拠に残す文では,
+        読み返すときに要らないので除く)
 
     Returns
     ----------
@@ -593,10 +596,11 @@ def headline(reply: Mapping[str, Any]) -> str:
         差の文. 比べられなければ理由
     """
     gap = reply.get("gap")
+    reasons = split_sentences(reply.get("gap_reason") or "")
     sentence = (
         gap_text(gap, reply["measurement"]["metrics"][0])
         if gap
-        else NO_GAP.format(reply.get("gap_reason") or "")
+        else NO_GAP.format("".join(reasons[:1] if brief else reasons))
     )
 
     return sentence
@@ -687,7 +691,7 @@ def measured_draft(reply: Mapping[str, Any]) -> str:
     reasons = "".join(
         reason for reason in answer.get("reasons", []) if reason != BETTER
     )
-    draft = f"{head}{reasons}{headline(reply)}"[:MAX_TEXT_CHARS]
+    draft = f"{head}{reasons}{headline(reply, True)}"[:MAX_TEXT_CHARS]
 
     return draft
 
@@ -757,7 +761,7 @@ def measured_evidence(
         [
             rows_text(reply, total),
             found,
-            headline(reply),
+            headline(reply, True),
             *guard_texts(reply),
             WIDTH_NOTE,
         ]

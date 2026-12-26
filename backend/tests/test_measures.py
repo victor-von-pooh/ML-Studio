@@ -23,6 +23,8 @@ from ml_studio.theme_drafts import (
     metric_draft,
 )
 from ml_studio.theme_measures import (
+    BROKEN_NEW,
+    BROKEN_OTHER,
     CHANGED_ROWS,
     LOST_BUNDLE,
     LOST_OTHER,
@@ -43,6 +45,9 @@ NEW_BUNDLE = "b-2"
 
 # 分類で測る項目
 ACCURACY = {"name": "accuracy", "better": "higher"}
+
+# 推論パッケージのファイルが消えたときの, 推論の段階の文
+LOST_FILE = "/長い/場所/inference に inference.yaml がありません。"
 
 # モデルとやり方の, 評価に使う行ごとの当たり (1 は当たり, 0 は外れ, None は学習
 # に使ったので数えない)
@@ -81,7 +86,8 @@ class Meter:
     def __init__(self) -> None:
         # 行ごとの当たり (推論パッケージの識別子か, 簡単なやり方の simple と
         # 今のやり方の current から), 受けた内容, 測るのにかかる秒数, 断る文,
-        # 無い推論パッケージ, 学習に使った行を照らし合わせられたか
+        # 無い推論パッケージ, 測れない推論パッケージとその理由, 学習に使った行
+        # を照らし合わせられたか
         self.hits: dict[str, Hits] = {
             "b-1": hits_of(60),
             NEW_BUNDLE: hits_of(80),
@@ -92,6 +98,7 @@ class Meter:
         self.seconds = 0.0
         self.refusal: Optional[HTTPException] = None
         self.gone: set[str] = set()
+        self.broken: dict[Optional[str], str] = {}
         self.checked = True
         self.kept: dict[str, dict[str, Any]] = {}
 
@@ -207,6 +214,10 @@ class Meter:
         other = body.get("other_bundle")
         if {bundle, other} & self.gone:
             raise HTTPException(404, "無い推論パッケージ")
+        if bundle in self.broken:
+            raise HTTPException(400, LOST_FILE)
+        # 測れない相手がいても, 新しいモデルは測る
+        known, other = other, None if other in self.broken else other
         names = {
             "new": bundle,
             "other": other,
@@ -261,9 +272,12 @@ class Meter:
                 "reason": None,
                 "candidates": [found["simple"]["id"]],
             },
-            "other": {"measurement": view(before), "reason": None},
+            "other": {
+                "measurement": view(before),
+                "reason": self.broken.get(known),
+            },
             "gap": gap,
-            "gap_reason": None if gap else "比べる相手がありません。",
+            "gap_reason": None if gap else "比べる相手を測れませんでした。",
             **self.judge(body.get("question"), found),
         }
 
@@ -873,6 +887,63 @@ def test_alone(answers: Measuring, lost: str) -> None:
     assert answers.meter.answered == []
 
 
+def test_broken_new(answers: Measuring) -> None:
+    """
+    新しいモデルの推論パッケージのファイルが消えていたら, 長い場所の入った段階の
+    文の代わりに, 作り直し方を理由にすることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Measuring
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.meter.broken = {NEW_BUNDLE: LOST_FILE}
+    # 推論の段階が読めると言うなら, 段階の文をそのまま出す
+    found = answers.measured(problem, line=0.7)
+    assert found["reason"] == LOST_FILE
+    answers.unread = {NEW_BUNDLE}
+    found = answers.measured(problem, line=0.7, again=True)
+    assert found["reason"] == BROKEN_NEW and found["report"] is None
+    assert found["verdicts"] == ["good", "unclear", "bad"]
+
+
+@pytest.mark.parametrize("unread", [True, False])
+def test_broken_previous(answers: Measuring, unread: bool) -> None:
+    """
+    前のモデルを測れないときは, 比べられない訳を画面に出し, 答えの下書きには次に
+    することを入れないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Measuring
+        利用者
+    unread: bool
+        前のモデルの推論パッケージのファイルが消えているか. 偽なら, 評価に使う
+        行の列が足りない
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    why = "列 (回数) がありません。" + "データを選び直してください。"
+    answers.meter.broken = {"b-1": LOST_FILE if unread else why}
+    answers.unread = {"b-1"} if unread else set()
+    found = answers.measured(problem, line=0.7)
+    reason = BROKEN_OTHER if unread else why
+    assert found["report"]["headline"] == NO_GAP.format(reason)
+    assert (found["reason"], found["draft"]["verdict"]) == (None, "good")
+    first = NO_GAP.format(reason.split("。")[0] + "。")
+    assert found["draft"]["answer"].endswith(first)
+    evidence = found["draft"]["evidence"][0]["text"]
+    assert first in evidence and reason not in evidence
+
+
 def test_unmatched(answers: Measuring) -> None:
     """
     評価に使う行を取り分けていない問題では測らず, 理由を返すことを確かめる
@@ -894,8 +965,8 @@ def test_unmatched(answers: Measuring) -> None:
     assert seen["measures"] is False
     assert seen["unmatched"] == passed["reason"] is not None
     # 次にすることの文は, 限界には入れない
-    assert passed["reason"].endswith(INFER_AGAIN)
-    why = passed["reason"].removesuffix(INFER_AGAIN)
+    assert passed["again"] == INFER_AGAIN
+    why = passed["reason"]
     assert seen["draft"]["limits"][0] == UNCOMPARED.format(why)
     assert seen["verdicts"] == ["good", "unclear", "bad"]
     refused = answers.client.post(

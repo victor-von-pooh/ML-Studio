@@ -36,6 +36,7 @@ const actionsOf = () => ({
   onOpenStage: vi.fn<AnswerActions['onOpenStage']>(),
   onOpenProblem: vi.fn<AnswerActions['onOpenProblem']>(),
   onOpenTheme: vi.fn<AnswerActions['onOpenTheme']>(),
+  onOpenAnswer: vi.fn<AnswerActions['onOpenAnswer']>(),
   onNext: vi.fn<AnswerActions['onNext']>(),
   onLeave: vi.fn<AnswerActions['onLeave']>(),
 })
@@ -700,6 +701,7 @@ describe('読めないとき', () => {
       onOpenStage: none,
       onOpenProblem: none,
       onOpenTheme: none,
+      onOpenAnswer: none,
       onNext: none,
       onLeave,
     }

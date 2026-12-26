@@ -1,7 +1,8 @@
-import type { AnswerSource, Report, ReportRow } from './lib/answer'
+import { askedOf, type AnswerSource, type Report, type ReportRow } from './lib/answer'
 import type { Measuring } from './lib/measuring'
 import { nameOf, useScreenNames } from './lib/names'
-import { Alert, Card, SECONDARY } from './ThemeParts'
+import { againOf } from './lib/themes'
+import { AddAgain, Alert, Card, SECONDARY } from './ThemeParts'
 
 // 答えを決める画面の, 前のモデルと新しいモデルを同じ行で測った結果を出す所
 
@@ -79,21 +80,27 @@ function ReportView({ report }: { report: Report }) {
 export function MeasuredCard({
   source,
   measuring,
+  onOpenAnswer,
 }: {
   source: AnswerSource
   measuring: Measuring
+  /** 前の問いの答えと次の問いを決める画面を開く */
+  onOpenAnswer: (project: string) => void
 }) {
   const { measured, starting, failure, retry } = measuring
   if (!source.measures && source.unmatched === null) return null
   const rows = source.rows === null ? '行' : ` ${source.rows.toLocaleString('ja-JP')} 行`
   const report = measured?.report ?? null
   const reason = failure ?? measured?.reason ?? null
+  const question = askedOf(source)
+  const again = source.theme && question && againOf(source.theme, question)
   return (
     <Card title="前のモデルとの比較">
       {!source.measures ? (
-        <p className="text-[15px] text-ink-2">
-          {`前のモデルと同じ行では比べられません。${source.unmatched}`}
-        </p>
+        <div className="text-[15px] text-ink-2">
+          <p>{`前のモデルと同じ行では比べられません。${source.unmatched}`}</p>
+          {again && <AddAgain again={again} onOpenAnswer={onOpenAnswer} />}
+        </div>
       ) : report !== null ? (
         <ReportView report={report} />
       ) : starting ? (

@@ -219,7 +219,7 @@ def answer_parts(
         evidence = [rows, *evidence]
     else:
         reason = measured.reason if measured else ground.unmatched()
-        # 理由の 2 文目からは, 次にすることなので入れない
+        # 測れない理由の 2 文目からは, 次にすることなので入れない
         if reason:
             why = split_sentences(reason)[0]
             limits = [UNCOMPARED.format(why), *limits]

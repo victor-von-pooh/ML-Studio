@@ -1219,6 +1219,7 @@ export function Shell() {
                   onOpenStage={go}
                   onOpenProblem={openOverview}
                   onOpenTheme={openTheme}
+                  onOpenAnswer={openAnswer}
                   onNext={openMade}
                   onLeave={() => selectProject(null)}
                 />
