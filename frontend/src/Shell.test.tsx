@@ -12,6 +12,7 @@ import { CHAPTERS } from './tutorial/chapters'
 import { CHAPTER0_GUIDE, CHAPTER1_GUIDE } from './tutorial/reading'
 import type { StageKey } from './stages'
 import screenNames from './test/screen-names.json'
+import { FIRST, SECOND, THEME, sourceOf, themeOf } from './test/themes'
 
 /** 最後に描いたルートの部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
@@ -90,6 +91,8 @@ const studio = vi.hoisted(() => ({
   byId: {} as Record<string, { status: number; body: unknown }>,
   /** ホームの一覧 (`/api/studio/problems`) の応答 */
   list: { status: 200, body: { items: [] } } as { status: number; body: unknown },
+  /** 答えの確定 (`POST /api/studio/problems/{識別子}/answer`) の応答 */
+  confirmed: null as unknown,
   urls: [] as string[],
 }))
 
@@ -118,7 +121,9 @@ function stubFetch(list: () => Promise<Response>) {
   const listMock = vi.fn(list)
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && input.endsWith('/answer'))
+        return new Response(JSON.stringify(studio.confirmed), { status: 201 })
       // --mobile の起動ではない (つないでいるスマホの欄を出さない)
       if (input === '/api/mobile-enabled')
         return new Response(JSON.stringify({ enabled: false }), { status: 200 })
@@ -174,6 +179,7 @@ beforeEach(() => {
   studio.reply = null
   studio.byId = {}
   studio.list = { status: 200, body: { items: [] } }
+  studio.confirmed = null
   studio.urls = []
   localStorage.clear()
   sessionStorage.clear()
@@ -1589,7 +1595,14 @@ describe('ML-Studio の画面', () => {
         )
       })
 
-      it('全ての段階が済んで next が無ければ, 済んだと出してボタンを出さない', async () => {
+      /** 答えを確定する画面を開くボタン (行き止まりにしないため, 段階のボタンが無くても出す) */
+      const expectAnswerStep = () => {
+        const link = within(bar()).getByRole('link', { name: '結論を確定して、次の問いへ進む' })
+        expect(link).toHaveAttribute('href', '/themes/next?project=111111111111')
+        expect(within(bar()).getAllByRole('link')).toEqual([link])
+      }
+
+      it('全ての段階が済んで next が無ければ, 済んだと出して, 次の問いへ進むボタンだけを出す', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({
           problem: ['done', ''],
@@ -1607,10 +1620,10 @@ describe('ML-Studio の画面', () => {
         )
         expect(screen.queryByTestId('next-step-detail')).toBeNull()
         expect(screen.queryByTestId('next-step-here')).toBeNull()
-        expect(within(bar()).queryByRole('link')).toBeNull()
+        expectAnswerStep()
       })
 
-      it('後ろの段階が全て不要なら, 問題の設定の段階の短い文を出してボタンを出さない', async () => {
+      it('後ろの段階が全て不要なら, 問題の設定の段階の短い文を出して, 次の問いへ進むボタンだけを出す', async () => {
         localStorage.setItem('studio-project', '111111111111')
         reply({
           problem: ['done', '機械学習を使わないと決めました (データでは確かめていません)。'],
@@ -1626,7 +1639,7 @@ describe('ML-Studio の画面', () => {
           /^機械学習を使わないと決めました \(データでは確かめていません\)。$/,
         )
         expect(screen.queryByTestId('next-step-detail')).toBeNull()
-        expect(within(bar()).queryByRole('link')).toBeNull()
+        expectAnswerStep()
       })
 
       // マスコットのエミル. 場面で絵を替え, 中身が替わった時とバーを出した時だけ動かす
@@ -1644,6 +1657,10 @@ describe('ML-Studio の画面', () => {
         afterEach(() => {
           delete (HTMLElement.prototype as { animate?: unknown }).animate
         })
+
+        /** 光らせた回数が `count` になるまで待つ (画面に出た後の処理で光らせるため, すぐには数えない) */
+        const waitForGlows = (count: number) =>
+          waitFor(() => expect(glows).toHaveBeenCalledTimes(count))
 
         /** データの分析の段階の next が `label` の問題を, 問題の設定の段階で開く */
         async function openWithNext(label: string) {
@@ -1669,7 +1686,7 @@ describe('ML-Studio の画面', () => {
           expect(emil()).toHaveAttribute('alt', '')
           expect(emil()).toHaveAttribute('aria-hidden', 'true')
           expect(emil().getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
-          expect(glows).toHaveBeenCalledTimes(1)
+          await waitForGlows(1)
           expect(glows.mock.instances[0]).toBe(
             within(bar()).getByRole('link', { name: '書き出す' }),
           )
@@ -1678,6 +1695,7 @@ describe('ML-Studio の画面', () => {
 
         it('中身が替わると動かし直し, 同じ中身のまま段階を移っても動かさない', async () => {
           await openWithNext('書き出す')
+          await waitForGlows(1)
           expect(emil()).toHaveAttribute('data-play', '1')
           // 段階を移っても行き先が同じなら, 絵を置き直さない
           fireEvent.click(
@@ -1695,11 +1713,12 @@ describe('ML-Studio の画面', () => {
           await within(bar()).findByRole('link', { name: '書き出し直す' })
           expect(emil()).toHaveAttribute('data-pose', 'point')
           expect(emil()).toHaveAttribute('data-play', '2')
-          expect(glows).toHaveBeenCalledTimes(2)
+          await waitForGlows(2)
         })
 
         it('行き先の画面では止まった絵にし, 離れても同じ中身なら動かさない', async () => {
           await openWithNext('書き出す')
+          await waitForGlows(1)
           fireEvent.click(within(bar()).getByRole('link', { name: '書き出す' }))
           await waitForStage('ML-Fathom')
           await waitFor(() => expect(emil()).toHaveAttribute('data-pose', 'point-still'))
@@ -3922,5 +3941,154 @@ describe('上部のバーの段階の丸と家の絵', () => {
     expect(list.querySelectorAll('svg.lucide-chevron-right')).toHaveLength(4)
     for (const arrow of Array.from(list.querySelectorAll('svg.lucide-chevron-right')))
       expect(arrow).toHaveAttribute('aria-hidden', 'true')
+  })
+})
+
+describe('答えを確定して次の問いへ進む', () => {
+  const NEXT = '222222222222'
+  const done = mark('done', '済みました。')
+
+  /** 推論まで済んだ問題のページの応答 (次にすることは, 最も新しい推論の結果の結論を見ること) */
+  const concluded = (theme: unknown = null) => ({
+    ...derivedOverview('111111111111'),
+    name: '需要',
+    theme,
+    progress: {
+      problem: done,
+      data: done,
+      model: done,
+      train: done,
+      infer: {
+        ...done,
+        next: { label: '結論を見る', detail: '結論と根拠を見ます。', path: '/results/r' },
+      },
+    },
+  })
+
+  /** 推論の結果の一覧 */
+  const results = {
+    more: false,
+    items: [
+      {
+        id: 'r',
+        kind: 'classification',
+        chained: false,
+        part: null,
+        created_at: '2026-12-01T09:00:00',
+        decided: '3 店で発注を増やす。',
+        verdict: { level: 'good', headline: '' },
+        path: '/results/r',
+      },
+    ],
+  }
+
+  /** 1 つ目の問いに答え, 2 つ目の問いへ進んだテーマとのつながり */
+  const link = {
+    id: THEME,
+    goal: '売り切れを減らす',
+    question: FIRST,
+    order: 1,
+    answered: true,
+    review: false,
+    next: { question: SECOND, text: '天気を足すと誤差が下がるか', problem: NEXT },
+  }
+  const first = { id: '111111111111', name: '需要' }
+  const second = { id: NEXT, name: '天気を足すと誤差が下がるか' }
+  const here = () => window.location.pathname + window.location.search
+
+  it('結論を見ている画面から答えを確定すると, 次の問いの問題の設定が開く', async () => {
+    mockProblems([first], [first, second])
+    studio.byId['111111111111'] = { status: 200, body: concluded() }
+    studio.byId['answer'] = { status: 200, body: sourceOf() }
+    studio.confirmed = {
+      theme: themeOf(),
+      question: FIRST,
+      next: { question: SECOND, problem: NEXT },
+      failure: null,
+    }
+    window.history.replaceState(null, '', '/infer/results/r?project=111111111111')
+    await renderShell()
+    const bar = await screen.findByRole('region', { name: '次にすること' })
+    const button = await within(bar).findByRole('link', { name: '結論を確定して、次の問いへ進む' })
+    fireEvent.click(button)
+    expect(here()).toBe('/themes/next?project=111111111111')
+    const next = await screen.findByRole('textbox', { name: '次の問い' })
+    // 次に押すものは画面の中の 1 つだけにし, バーは出さない. 段階の並びはどこも今の段階にしない
+    expect(screen.queryByRole('region', { name: '次にすること' })).toBeNull()
+    expect(
+      within(screen.getByRole('navigation', { name: '段階' })).queryByRole('link', {
+        current: 'step',
+      }),
+    ).toBeNull()
+
+    fireEvent.change(next, { target: { value: second.name } })
+    fireEvent.click(screen.getByRole('button', { name: '確定して次の問いへ進む' }))
+    await waitForStage('ML-Pathfinder')
+    expect(here()).toBe(`/problem?project=${NEXT}`)
+    expect(stage.props?.project).toBe(NEXT)
+    // 作ったばかりの問題の名前が, 問題の欄に出ている
+    expect(screen.getByRole('combobox', { name: '問題' })).toHaveDisplayValue(second.name)
+  })
+
+  it('答えた問題では, バーも問題のページも次の問いへ進むことを出す', async () => {
+    mockProblems([first, second])
+    studio.byId['111111111111'] = { status: 200, body: { ...concluded(link), results } }
+    studio.byId[THEME] = { status: 200, body: themeOf() }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const bar = await screen.findByRole('region', { name: '次にすること' })
+    expect(within(bar).getByTestId('next-step-title')).toHaveTextContent(
+      '次の問い「天気を足すと誤差が下がるか」へ進む',
+    )
+    expect(within(bar).getByRole('link', { name: '次の問いを開く' })).toHaveAttribute(
+      'href',
+      `/overview?project=${NEXT}`,
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: '問題のページ' }))
+    const line = await screen.findByTestId('overview-theme')
+    expect(line).toHaveTextContent('テーマ「売り切れを減らす」の 1 つ目の問い')
+    const step = screen.getByRole('region', { name: '次にすること' })
+    expect(within(step).getByRole('link', { name: '次の問いを開く' })).toBeInTheDocument()
+    // 次にすることに出ているので, 最新の結果には入り口を重ねない
+    expect(screen.getAllByTestId('answer-step')).toHaveLength(1)
+
+    // テーマの画面は問題を持たない. 問題の欄で選ぶと, その問題のページを開く
+    fireEvent.click(within(line).getByRole('link'))
+    expect(here()).toBe(`/themes/${THEME}`)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '売り切れを減らす' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '段階' })).toBeNull()
+    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), { target: { value: NEXT } })
+    expect(here()).toBe(`/overview?project=${NEXT}`)
+  })
+
+  it('まだ答えていない問題のページは, テーマの行を出さず, 最新の結果に入り口を出す', async () => {
+    mockProblems([first])
+    studio.byId['111111111111'] = {
+      status: 200,
+      body: { ...concluded(), results },
+    }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    render(<Shell />)
+    const latest = await screen.findByRole('region', { name: '最新の結果' })
+    expect(screen.queryByTestId('overview-theme')).toBeNull()
+    expect(document.body).not.toHaveTextContent('テーマ')
+    fireEvent.click(within(latest).getByRole('link', { name: '結論を確定して、次の問いへ進む' }))
+    expect(here()).toBe('/themes/next?project=111111111111')
+  })
+
+  it('問題の決まらない答えの画面と, 形の違うテーマの URL はホームへ移す', async () => {
+    for (const path of ['/themes/next', '/themes', '/themes/none']) {
+      mockProblems([])
+      window.history.replaceState(null, '', path)
+      const { unmount } = render(<Shell />)
+      expect(
+        await screen.findByRole('heading', { name: 'ML-Studio へようこそ' }),
+      ).toBeInTheDocument()
+      expect(here()).toBe('/')
+      unmount()
+    }
   })
 })

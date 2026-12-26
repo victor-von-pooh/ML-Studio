@@ -1,0 +1,143 @@
+import { expect, test } from '@playwright/test'
+
+import {
+  exportAndGo,
+  modelDecide,
+  openLaunchDetails,
+  openProblemStage,
+  openSample,
+  placeTrainingPython,
+  problemName,
+  proceedToStage,
+  reachBundle,
+  showConclusion,
+  STAGE_SHOWN,
+} from './problems.ts'
+
+// 1 つ目の問いの答えを確定し, 次の問いの問題が開くまでの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」)
+// を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
+test('推論まで終えた問題の答えを確定し, 次の問いの問題へ進む', async ({ page }) => {
+  // 学習を含むので長めに待つ
+  test.setTimeout(300_000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  // 1. 問題の設定: テスト用の問題をデータを入れて作り, 書き出してデータの分析の段階へ移る
+  await openProblemStage(page)
+  const opened = await openSample(page, '解約の引き止め', 'churn.csv')
+  const name = await problemName(page, opened)
+  const projectDir = await exportAndGo(page, name, 'データの分析')
+
+  // 2. データの分析: 開くと手順が作られるので, データセットを書き出す
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  await expect(
+    page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
+  ).toBeVisible({ timeout: 30_000 })
+  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+  await exportDataset
+    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
+    .click()
+  await expect(exportDataset.getByRole('status')).toContainText(
+    '学習のプロジェクトへ書き出しました',
+    { timeout: 30_000 },
+  )
+  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
+
+  // 3. モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
+  const project = page.getByRole('dialog', {
+    name: 'データセットと学習のプロジェクト',
+    exact: true,
+  })
+  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
+    timeout: 20_000,
+  })
+  await project.getByRole('button', { name: '入力と出力を作る' }).click()
+  await expect(
+    project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
+  ).toContainText('データセットから入れました', { timeout: 20_000 })
+  const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
+  await saving.getByRole('button', { name: 'この場所に保存' }).click()
+  await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
+  placeTrainingPython(projectDir)
+  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
+
+  // 4. 学習・評価: 段階を開くと学習を起動する画面へ直接移る. 1 エポックだけ学習し, 実験から推論の段階へ進む
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  await openLaunchDetails(page)
+  const epochs = page.getByLabel('エポック数')
+  await epochs.fill('1')
+  await epochs.press('Enter')
+  await page.getByRole('button', { name: '学習を開始' }).click()
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  const main = page.getByRole('main')
+  const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
+  await expect(settled).toBeVisible({ timeout: 180_000 })
+  expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
+  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
+  await proceedToStage(page, '推論')
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
+
+  // 5. 推論: 推論パッケージを登録し, 学習に使ったデータセットのテスト用の分割で推論する
+  await reachBundle(page, name)
+  const split = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
+  await expect(split).toBeVisible(STAGE_SHOWN)
+  if (!(await split.isChecked())) await split.check()
+  await page.getByRole('button', { name: '推論する', exact: true }).click()
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
+  await showConclusion(page)
+
+  // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 下書きが入っているので, 直す所だけを書く
+  await page
+    .getByRole('region', { name: '次にすること' })
+    .getByRole('link', { name: '結論を確定して、次の問いへ進む' })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/themes/next\\?project=${opened}$`))
+  const answer = page.getByRole('textbox', { name: '分かったこと' })
+  await expect(answer).not.toHaveValue('', STAGE_SHOWN)
+  await expect(page.getByRole('textbox', { name: '目指すこと' })).not.toHaveValue('')
+  await answer.fill('今のモデルでは、全員に連絡するのと変わらない。')
+  await page
+    .getByRole('group', { name: '使ってよいか' })
+    .getByText('使えない', { exact: true })
+    .click()
+  // 画面を離れて戻っても, 書いた文が残る
+  await page.goto('/')
+  await page.goto(`/themes/next?project=${opened}`)
+  await expect(answer).toHaveValue('今のモデルでは、全員に連絡するのと変わらない。', STAGE_SHOWN)
+  const question = `問い合わせの増え方を足すと得になるか ${opened}`
+  await page.getByRole('textbox', { name: '次の問い' }).fill(question)
+  await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
+
+  // 7. 次の問いの問題の設定が開く. 答えは引き継がれ, 前と違う所 (名前と学習のプロジェクトの場所) だけが替わる
+  await page.waitForURL(
+    (url) =>
+      url.pathname.startsWith('/problem') &&
+      ![null, opened].includes(url.searchParams.get('project')),
+  )
+  const next = new URL(page.url()).searchParams.get('project')!
+  await expect(page.getByRole('combobox', { name: '問題' })).toHaveValue(next)
+  await expect(page.getByRole('combobox', { name: '問題' }).locator('option:checked')).toHaveText(
+    question,
+  )
+  await expect(page.getByRole('region', { name: '次にすること' })).toBeVisible(STAGE_SHOWN)
+
+  // 8. 前の問題のページから次の問いへ進め, テーマの画面では前の答えを読み返せる
+  await page.goto(`/overview?project=${opened}`)
+  const step = page.getByRole('region', { name: '次にすること' })
+  await expect(step).toContainText(`次の問い「${question}」へ進む`, STAGE_SHOWN)
+  await page.getByTestId('overview-theme').getByRole('link').click()
+  const questions = page.getByTestId('theme-question')
+  await expect(questions).toHaveCount(2, STAGE_SHOWN)
+  await expect(questions.nth(0)).toContainText('使えない')
+  await expect(questions.nth(0)).toContainText('今のモデルでは、全員に連絡するのと変わらない。')
+  await expect(questions.nth(1)).toContainText('調べている途中です。')
+  await questions.nth(1).getByRole('link', { name: '続きを進める' }).click()
+  await expect(page).toHaveURL(new RegExp(`/overview\\?project=${next}$`))
+  expect(errors).toEqual([])
+})

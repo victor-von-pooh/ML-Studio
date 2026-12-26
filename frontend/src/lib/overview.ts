@@ -109,6 +109,22 @@ export interface InferResult {
   path: string | null
 }
 
+/** 問題が付いているテーマと問い */
+export interface ThemeLink {
+  /** テーマの識別子 */
+  id: string
+  /** テーマの目指すこと */
+  goal: string
+  /** 何番目の問いか (1 から) */
+  order: number
+  /** 答えを確定したか */
+  answered: boolean
+  /** 答えの見直しが必要か */
+  review: boolean
+  /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
+  next: { text: string; problem: string | null } | null
+}
+
 /** 問題のページの値 */
 export interface Overview {
   id: string
@@ -126,6 +142,8 @@ export interface Overview {
   experiments: ExperimentGroup[] | null
   /** 推論の結果 (推論の段階を読めなければ null) */
   results: { items: InferResult[]; more: boolean } | null
+  /** 付いているテーマと問い (付いていなければ null) */
+  theme: ThemeLink | null
 }
 
 /** 中身の型を見ずに読む値 */
@@ -281,6 +299,22 @@ function toResult(row: Raw, names: ScreenNames | null): InferResult | null {
   }
 }
 
+function toThemeLink(value: unknown): ThemeLink | null {
+  if (!isRaw(value)) return null
+  const id = textOf(value.id)
+  if (id === null || typeof value.order !== 'number') return null
+  const next = isRaw(value.next) ? value.next : null
+  const text = next === null ? null : textOf(next.text)
+  return {
+    id,
+    goal: textOf(value.goal) ?? id,
+    order: value.order,
+    answered: value.answered === true,
+    review: value.review === true,
+    next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
+  }
+}
+
 /**
  * `GET /api/studio/problems/{識別子}` の応答を読む
  *
@@ -319,6 +353,7 @@ export function toOverview(body: unknown, names: ScreenNames | null = null): Ove
     partProgress: rawList(body.part_progress).flatMap((row) => toPart(row) ?? []),
     experiments,
     results,
+    theme: toThemeLink(body.theme),
   }
 }
 
@@ -433,6 +468,85 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
     opens: true,
     part: null,
   }
+}
+
+/** 推論まで済んだ問題で, 答えを確定してからその次の問いへ進むまでにすること */
+export interface AnswerStep {
+  /**
+   * 行き先. `answer` は答えと次の問いを決める画面, `problem` は次の問いの問題のページ, `theme` は
+   * テーマの画面
+   */
+  to: 'answer' | 'problem' | 'theme'
+  /** 答えをもう確定しているか (確定していれば, 結論を見ることより先に出す) */
+  answered: boolean
+  /** 何をするか */
+  title: string
+  /** なぜするか */
+  detail: string
+  /** ボタンの文 */
+  label: string
+}
+
+/** 答えと次の問いについてすることと, その行き先 */
+export interface AnswerTarget {
+  step: AnswerStep
+  /** 新しいタブでも開けるようにする行き先の URL */
+  href: string
+  open: () => void
+}
+
+/**
+ * 答えを確定できる所まで進んだ問題の, 答えと次の問いについてすること
+ *
+ * 推論まで済むと, 次にすることは推論の結果の画面 (「結論を見る」など) を指すか, 指す所が無くなる.
+ * そこから先の, 答えを確定して次の問いへ進むまでを決める. 途中の段階が残っている問題と, 古い段階の
+ * ある問題では null (先にそちらを進める)
+ *
+ * @param view - 問題のページの値
+ * @param step - 次にすること (`overviewStepOf`)
+ * @returns すること (まだ答えを確定する所まで進んでいなければ null)
+ */
+export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerStep | null {
+  if (step === null || step.marked) return null
+  const concluded =
+    step.stage === null || (step.stage === 'infer' && step.path?.startsWith('/results/') === true)
+  if (!concluded) return null
+  const theme = view.theme
+  if (theme === null || !theme.answered)
+    return {
+      to: 'answer',
+      answered: false,
+      title: '結論を確定して、次の問いへ進む',
+      detail: '',
+      label: '結論を確定して、次の問いへ進む',
+    }
+  if (theme.review)
+    return {
+      to: 'answer',
+      answered: true,
+      title: 'この問いの答えを見直す',
+      detail: '答えを確定した後に、答えの元にしたものが変わりました。',
+      label: '答えを見直す',
+    }
+  const done = 'この問いの答えは確定しています。'
+  if (theme.next === null)
+    return {
+      to: 'answer',
+      answered: true,
+      title: '次の問いへ進む',
+      detail: `${done}次に確かめたいことがあれば、続けて進められます。`,
+      label: '次の問いへ進む',
+    }
+  const title = `次の問い「${theme.next.text}」へ進む`
+  return theme.next.problem === null
+    ? {
+        to: 'theme',
+        answered: true,
+        title,
+        detail: `${done}次の問いの問題は、まだできていません。`,
+        label: 'テーマの画面で問題を作る',
+      }
+    : { to: 'problem', answered: true, title, detail: done, label: '次の問いを開く' }
 }
 
 /**

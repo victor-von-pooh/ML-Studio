@@ -57,7 +57,7 @@ ANSWERS = {
     "issue.kpi.better": "lower",
     "action.what": "引き止めの連絡をする会員",
 }
-HANDOFF = {
+HANDOFF: dict[str, Any] = {
     "data": {
         "split": "random",
         "source": {"source": "/data/churn.csv", "loader": "csv"},
@@ -843,7 +843,7 @@ def test_attach_unsaved(
 
     def fill() -> None:
         # 問題を作ったところで, ディスクの空きが無くなった場合
-        monkeypatch.setattr(theme_store.os, "fsync", full)
+        monkeypatch.setattr("os.fsync", full)
 
     answers.fail, answers.during = fail, fill
     done = answers.answer()
@@ -878,7 +878,7 @@ def test_unsaved(answers: Answers, monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError("空きが無い")
 
     sent = answers.body()
-    monkeypatch.setattr(theme_store.os, "fsync", full)
+    monkeypatch.setattr("os.fsync", full)
     refused = answers.call("POST", f"/problems/{PROBLEM}/answer", sent, 500)
     assert refused == {"detail": UNSAVED}
     monkeypatch.undo()

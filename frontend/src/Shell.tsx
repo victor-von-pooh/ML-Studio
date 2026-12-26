@@ -22,6 +22,7 @@ import {
   useStageLocation,
 } from './lib/location'
 import {
+  answerStepOf,
   isDimmedDone,
   overviewStepOf,
   partNameOf,
@@ -32,6 +33,7 @@ import {
   stepButtonName,
   stepPartOf,
   useOverviewView,
+  type AnswerTarget,
   type Overview,
   type OverviewStep,
   type ResultMark,
@@ -52,19 +54,23 @@ import { useProjects, useSelectedProject, type ProjectItem } from './lib/project
 import { useMobileDevices } from './lib/mobileDevices'
 import { useTheme } from './lib/theme'
 import studioLogo from '../../docs/brand/logo-studio-dark.svg'
+import { AnswerPage } from './Answer'
 import { Emil } from './Emil'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
 import { StageCircle } from './StageDot'
+import { ThemePage } from './ThemePage'
 import {
   HOME_PATH,
   STAGES,
+  answerUrl,
   overviewUrl,
   partFromSearch,
   stageApiBase,
   stageBase,
   stageUrl,
+  themeUrl,
   type StageKey,
 } from './stages'
 import { CHAPTERS, reachedPanelStep } from './tutorial/chapters'
@@ -305,6 +311,9 @@ const BAR = {
     'border-[var(--primary-border,#1a7f37)] bg-[var(--primary-bg,#1f883d)] text-[var(--primary-text,#ffffff)] dark:border-[var(--primary-border,#2ea043)] dark:bg-[var(--primary-bg,#238636)]',
 } as const
 
+/** 次にすることのバーのボタン */
+const STEP_BUTTON = `mt-0.5 shrink-0 rounded-md border px-4 py-1.5 text-[15px] font-bold hover:brightness-110 max-sm:mt-0 max-sm:px-3 max-sm:py-1 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`
+
 /** 段階の並び (`stage` は今の段階. 問題のページでは null) */
 function StageNav({
   stage,
@@ -513,7 +522,9 @@ function NextStepTitle({
 /**
  * 次にすることのバー (上部のバーの下に 1 つだけ出す). 1 行目に何をするか (題), 2 行目に理由 (本文),
  * 3 行目にそこへ行く緑のボタンを出す. 行き先にいるときは 3 行目を「この画面です ↓」にする.
- * 段に分けた問題では, 段をまたいで選んだ次にすることを出し, ボタンで段も替える
+ * 段に分けた問題では, 段をまたいで選んだ次にすることを出し, ボタンで段も替える. 推論の結果を見ている間と,
+ * 全ての段階が済んだときは, そこで終わらずに答えを確定して次の問いへ進むボタンを出す. 答えを
+ * 確定した問題では, どの画面でも次の問いへ進むこと (か答えの見直し) を出す
  */
 function NextStepBar({
   step,
@@ -522,6 +533,7 @@ function NextStepBar({
   parts,
   href,
   project,
+  answer,
   onGo,
 }: {
   step: OverviewStep
@@ -532,8 +544,12 @@ function NextStepBar({
   parts: string[]
   href: string
   project: string | null
+  /** 答えと次の問いについてすること (まだ答えを確定する所まで進んでいなければ null) */
+  answer: AnswerTarget | null
   onGo: OverviewOpen
 }) {
+  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す
+  const after = answer?.step.answered ? answer : null
   // 行き先の段階の頭でよい既定 (path が null) は, その段階にいればどこでも出さない
   // (段階の中で作業している所から頭へ戻さないため). 段階の中の行き先は同じ経路にいるときだけ出さない.
   // 段階の外を指す行き先は段階の頭とみなす. 別の段の段階は, 同じ段階にいても別の場所とみなす
@@ -544,9 +560,11 @@ function NextStepBar({
   const shownName = shownPart === null ? null : partNameOf(parts, shownPart)
   const samePart = shownPart === null || shownPart === part
   const here =
-    target === null
-      ? true
-      : samePart && (path === null ? stage === target : isSamePlace(href, target, path))
+    after !== null
+      ? false
+      : target === null
+        ? true
+        : samePart && (path === null ? stage === target : isSamePlace(href, target, path))
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     if (target === null) return
     plainClick(event, () => onGo(target, path, shownPart))
@@ -554,12 +572,18 @@ function NextStepBar({
   // スマホの幅では題を 1 行に切り詰め, 本文は「詳しく」で開く (上の帯を低く保つため).
   // 640px 以上ではいつも全て出す. 全ての段階が済んだときは本文を題にするので, 本文の行と開閉を出さない
   const [open, setOpen] = useState(false)
-  const done = target === null
+  const done = target === null && after === null
   // エミルの場面 (眠る, 実をくわえる, この画面, 指すの順に見て最初に当たるもの)
   const scene = step.running ? 'sleep' : done ? 'fruit' : here ? 'here' : 'point'
   // 次にすることの中身 (段, 段階, label, path) が替わった時と, バーを出した時だけ首を伸ばす. 題の頭の
   // 「この段階で、」のように今いる場所で替わる部分は比べない (同じ行き先のまま段階を移るたびに動かないため)
-  const contentKey = [shownPart ?? '', target ?? '', step.label, step.path ?? ''].join('\u0000')
+  const contentKey = [
+    shownPart ?? '',
+    target ?? '',
+    step.label,
+    step.path ?? '',
+    after?.step.title ?? '',
+  ].join('\u0000')
   const reduced = useReducedMotion()
   const [play, setPlay] = useState(() => ({
     key: contentKey,
@@ -617,13 +641,17 @@ function NextStepBar({
               data-testid="next-step-title"
               className={`text-base font-bold max-sm:text-sm ${open ? '' : 'max-sm:line-clamp-1'}`}
             >
-              <NextStepTitle
-                step={step}
-                here={here}
-                inStage={!here && samePart && target === stage}
-                partName={shownName}
-                samePart={samePart}
-              />
+              {after !== null ? (
+                after.step.title
+              ) : (
+                <NextStepTitle
+                  step={step}
+                  here={here}
+                  inStage={!here && samePart && target === stage}
+                  partName={shownName}
+                  samePart={samePart}
+                />
+              )}
             </p>
             {!done && (
               <p
@@ -631,27 +659,41 @@ function NextStepBar({
                 data-testid="next-step-detail"
                 className={`text-[15px] text-ink-2 max-sm:text-sm ${open ? '' : 'max-sm:sr-only'}`}
               >
-                {step.detail}
+                {after?.step.detail ?? step.detail}
               </p>
             )}
             {/* 3 行目: そこへ行くボタン. 行き先にいるときは, ボタンの代わりに今の画面ですることを示す */}
-            {!done &&
-              (here ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {here && !done && (
                 <p data-testid="next-step-here" className="py-1 text-[13px] text-ink-3">
                   この画面です
                   <span aria-hidden> ↓</span>
                 </p>
-              ) : (
+              )}
+              {!here && target !== null && after === null && (
                 <a
                   ref={goRef}
                   href={stagePathUrl(target, path, project, shownPart ?? part)}
                   onClick={click}
                   aria-label={stepButtonName(step, parts)}
-                  className={`mt-0.5 shrink-0 rounded-md border px-4 py-1.5 text-[15px] font-bold hover:brightness-110 max-sm:mt-0 max-sm:px-3 max-sm:py-1 max-sm:text-sm ${BAR.primary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+                  className={STEP_BUTTON}
                 >
                   {step.label}
                 </a>
-              ))}
+              )}
+              {/* 結論を見ている間も, 見終えた後の行き先を出す (結論の画面で行き止まりにしないため) */}
+              {answer !== null && (here || after !== null) && (
+                <a
+                  ref={after === null ? undefined : goRef}
+                  href={answer.href}
+                  onClick={(event) => plainClick(event, answer.open)}
+                  data-testid="answer-step"
+                  className={STEP_BUTTON}
+                >
+                  {answer.step.label}
+                </a>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -661,20 +703,34 @@ function NextStepBar({
 
 /**
  * ML-Studio の画面. 上に共通のバー (名前, 問題の欄, 段階の並び, ライトモードとダークモードの切り替え),
- * その下にホーム, 問題のページ, 経路の頭で選んだ段階のルートの部品のどれかを置く
+ * その下にホーム, 問題のページ, 答えと次の問いを決める画面, テーマの画面, 経路の頭で選んだ段階の
+ * ルートの部品のどれかを置く
  */
 export function Shell() {
-  const { location, go, changeProject, openOverview, goHome, openStage, changePart } =
-    useStageLocation()
+  const {
+    location,
+    go,
+    changeProject,
+    openOverview,
+    goHome,
+    openAnswer,
+    openTheme,
+    openStage,
+    changePart,
+  } = useStageLocation()
   const projects = useProjects()
   const [project, selectInBar, acceptProject] = useSelectedProject(
     projects,
     location.project,
     changeProject,
   )
-  // ホームの問題の欄で選んだときは, その問題の問題のページを開く (ホームは問題を持たないため)
+  // 問題を選んでいない画面 (ホームと, いくつもの問題をまとめるテーマの画面)
+  const outside = location.home || location.theme !== null
+  // 段階のアプリの画面を開いているか
+  const onStage = !outside && !location.overview && !location.answer
+  // ホームとテーマの画面の問題の欄で選んだときは, その問題の問題のページを開く
   const selectProject = (next: string | null) => {
-    if (location.home) {
+    if (outside) {
       if (next !== null) openOverview(next)
       return
     }
@@ -700,7 +756,8 @@ export function Shell() {
   // ページの中に出すので読まない
   const [view, reloadView, viewSettled] = useOverviewView(
     listed && !location.overview ? project : null,
-    location.stage,
+    // 答えを確定する画面から同じ問題の画面へ移ったときも読み直す (答えたかどうかが替わるため)
+    location.answer ? 'answer' : location.stage,
   )
   // 問題のページを開いている間は, ページが読んだ同じ値を受け取る (段階の並びで薄く出す段階を決めるため.
   // 同じ値を 2 度読まない)
@@ -769,7 +826,7 @@ export function Shell() {
     key: string
     parted: boolean
   } | null>(null)
-  const onProblemStage = !location.home && !location.overview && location.stage === 'problem'
+  const onProblemStage = onStage && location.stage === 'problem'
   if (
     project !== null &&
     stepKey !== null &&
@@ -802,7 +859,7 @@ export function Shell() {
   // 問題のページの API が返す結果の一覧に結果が無い間は合わせない. 一覧が届く前に欄を触ったら,
   // 届いた後も引き戻さない
   const resultPart =
-    view !== null && !location.home && !location.overview && location.stage === 'infer'
+    view !== null && onStage && location.stage === 'infer'
       ? (view.results?.items.find(
           (item) => item.path !== null && isSamePlace(location.href, 'infer', item.path),
         )?.answerPart ?? null)
@@ -843,7 +900,7 @@ export function Shell() {
   }
   // 決めた段と合わせた段を, 履歴を増やさずに URL に入れる. 段が 1 つの問題では `part` を外す.
   // 段を決めるまでと, 問題が一覧に無い間は触らない
-  const settlePart = listed && !partPending
+  const settlePart = listed && !partPending && !location.answer
   useEffect(() => {
     if (!settlePart) return
     if (location.part !== part) changePart(part, 'replace')
@@ -903,19 +960,17 @@ export function Shell() {
   const atPlace =
     place === null ||
     (project === null
-      ? !location.home && !location.overview && location.stage === 'problem'
-      : !location.overview &&
-        location.stage === place.stage &&
-        (placePart === null || part === placePart))
+      ? onStage && location.stage === 'problem'
+      : onStage && location.stage === place.stage && (placePart === null || part === placePart))
   // ホームでは, 問題の設定の段階の章は問題を作りに行けるが, 他の段階の章は問題を開いてから進める
   // (ホームの一覧から問題を開くと問題のページが出るため, 問題を選ばずに段階を開くボタンは出さない)
-  const homeNeedsProblem = location.home && place !== null && place.stage !== 'problem'
+  const homeNeedsProblem = outside && place !== null && place.stage !== 'problem'
   const placeText =
     place === null || atPlace
       ? null
       : homeNeedsProblem
         ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の一覧から問題を開く。`
-        : location.home
+        : outside
           ? `この章は「${labelOf(place.stage)}」の段階でする。`
           : project === null
             ? `この章は「${labelOf(place.stage)}」の段階でする。まず問題の設定の段階で問題を選ぶ。`
@@ -935,7 +990,7 @@ export function Shell() {
   // 問題のページで問題の欄を「-」にしたときは, 問題の一覧のあるホームへ移す
   // (問題のページは問題が無いと出せないため). 問題を外した履歴を置き換え, 戻るで問題のページに
   // 戻れるようにする (問題の無い問題のページの履歴を残さない)
-  const leaveOverview = location.overview && project === null
+  const leaveOverview = (location.overview || location.answer) && project === null
   useEffect(() => {
     if (leaveOverview) goHome('replace')
   }, [leaveOverview, goHome])
@@ -948,6 +1003,22 @@ export function Shell() {
     }
     go(key, path, 'push', name)
   }
+  // 段の欄を出すか (答えは問題に 1 つなので, 答えを決める画面では出さない)
+  const showParts = project !== null && part !== null && !location.answer
+  // 答えと次の問いについてすることと, その行き先 (問題のページと次にすることのバーで同じにする)
+  const answerTarget = (value: Overview | null): AnswerTarget | null => {
+    const target = value === null ? null : answerStepOf(value, overviewStepOf(value, part))
+    if (value === null || target === null) return null
+    const { theme } = value
+    const next = theme?.next?.problem ?? null
+    if (target.to === 'problem' && next !== null)
+      return { step: target, href: overviewUrl(next), open: () => openOverview(next) }
+    if (target.to === 'theme' && theme !== null)
+      return { step: target, href: themeUrl(theme.id), open: () => openTheme(theme.id) }
+    return { step: target, href: answerUrl(value.id), open: () => openAnswer(value.id) }
+  }
+  // 次の問いの問題を作ったら, 一覧を読み直してから (欄に名前が出るように) 問題の設定の段階を開く
+  const openMade = (made: string) => projects.reloadThen(() => openStage('problem', made))
   // ブラウザの戻る, 進むで段の入った URL に来たら, URL の段を使い, 結果の段には合わせない.
   // 段の無い URL では, 合わせない URL から外し, もう一度結果の段に合わせる (前の画面の段のまま,
   // 別の段の結果を見せないため). ML-Studio が段階の中の行き先へ移るときに送る popstate は除く
@@ -968,7 +1039,7 @@ export function Shell() {
         href="#stage"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2"
       >
-        {location.home
+        {!onStage && !location.overview
           ? '本文へ移る'
           : location.overview
             ? '問題のページへ移る'
@@ -1000,16 +1071,16 @@ export function Shell() {
           />
           <span className="sr-only">ML-Studio</span>
         </a>
-        <PartedFields parted={project !== null && part !== null}>
+        <PartedFields parted={showParts}>
           <ProjectSelect
             items={projects.items}
             loaded={projects.loaded}
             error={projects.error}
             project={project}
-            parted={project !== null && part !== null}
+            parted={showParts}
             onSelect={selectProject}
           />
-          {project !== null && part !== null && (
+          {showParts && part !== null && (
             <PartSelect
               parts={parts}
               part={part}
@@ -1037,13 +1108,13 @@ export function Shell() {
         )}
         {/* 問題のページのリンクと段階の並びの間の区切り (リンクが 6 つ目の段階に見えないようにするため).
             1536px より狭い画面では, 段階の並びの幅を残すため出さない (リンクが絵だけになり, 段階と見分けられる) */}
-        {!location.home && project !== null && (
+        {!outside && project !== null && (
           <span aria-hidden className="h-5 w-px shrink-0 bg-[#59636e] max-[1536px]:hidden" />
         )}
-        {/* ホームでは段階の並びを出さない (段階は問題を開いてから進むため) */}
-        {!location.home && (
+        {/* ホームとテーマの画面では段階の並びを出さない (段階は問題を開いてから進むため) */}
+        {!outside && (
           <StageNav
-            stage={location.overview ? null : location.stage}
+            stage={onStage ? location.stage : null}
             project={project}
             part={part}
             progress={progress}
@@ -1095,8 +1166,9 @@ export function Shell() {
       <div className="relative flex min-h-0 flex-1">
         {/* 重ねている間は, 後ろの次にすることのバーと段階の画面を操作と読み上げから外す (inert) */}
         <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
-          {/* 問題のページでは次にすることをページの中に出すので, バーを出さない */}
-          {step && !location.overview && !location.home && (
+          {/* 問題のページでは次にすることをページの中に出すので, バーを出さない. 答えを決める画面とテーマの
+              画面も, 次に押すものを画面の中に出す */}
+          {step && onStage && (
             <NextStepBar
               step={step}
               stage={location.stage}
@@ -1104,6 +1176,7 @@ export function Shell() {
               parts={view?.parts ?? parts}
               href={location.href}
               project={project}
+              answer={answerTarget(view)}
               onGo={openWithPart}
             />
           )}
@@ -1120,6 +1193,7 @@ export function Shell() {
                 onOpenProblem={openOverview}
                 onOpenProblemStage={(id) => openStage('problem', id)}
                 onOpenTutorial={showTutorial}
+                onOpenTheme={openTheme}
                 tutorialOpen={tutorialShown}
                 // 消した問題を上部のバーの問題の欄からも外す
                 onDeleted={projects.reload}
@@ -1130,11 +1204,35 @@ export function Shell() {
                   key={location.key}
                   project={project}
                   openPart={part}
+                  answerTarget={answerTarget}
+                  onOpenTheme={openTheme}
                   onOpen={openWithPart}
                   onLeave={() => selectProject(null)}
                   onView={onPageView}
                 />
               )
+            ) : location.answer ? (
+              project !== null && (
+                <AnswerPage
+                  key={`${location.key}\u0000${project}`}
+                  project={project}
+                  onOpenStage={go}
+                  onOpenProblem={openOverview}
+                  onOpenTheme={openTheme}
+                  onNext={openMade}
+                  onLeave={() => selectProject(null)}
+                />
+              )
+            ) : location.theme !== null ? (
+              <ThemePage
+                key={location.key}
+                id={location.theme}
+                onOpenProblem={openOverview}
+                onOpenAnswer={openAnswer}
+                onOpenStage={openStage}
+                onMade={openMade}
+                onLeave={() => goHome()}
+              />
             ) : (
               <>
                 {/* 段階を移ると境界も作り直し, 前の段階のエラーを残さない. 段を替えたときも作り直す

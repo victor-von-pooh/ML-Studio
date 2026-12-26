@@ -1,0 +1,976 @@
+import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+
+import { plainClick } from './lib/click'
+import { homeStepOf, useHomeList } from './lib/home'
+import { stagePathUrl } from './lib/location'
+import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
+import {
+  callStudio,
+  dayOf,
+  evaluationChanges,
+  latestOf,
+  lineText,
+  linesOf,
+  numberOf,
+  orderOf,
+  questionNameOf,
+  reviewTexts,
+  sameValue,
+  type Conclusion,
+  type Evaluation,
+  type EvaluationInput,
+  type Evidence,
+  type Question,
+  type Reply,
+  type Theme,
+} from './lib/themes'
+import {
+  Alert,
+  AnswerBadge,
+  Card,
+  Field,
+  FieldError,
+  LINK,
+  Loading,
+  PRIMARY,
+  ReviewBox,
+  SECONDARY,
+  Select,
+  TextArea,
+  TextInput,
+} from './ThemeParts'
+import { HOME_PATH, answerUrl, overviewUrl, type StageKey } from './stages'
+
+/** テーマの画面から開く先 */
+export interface ThemeActions {
+  /** 問題のページを開く */
+  onOpenProblem: (project: string) => void
+  /** 問題の答えと次の問いを決める画面を開く */
+  onOpenAnswer: (project: string) => void
+  /** 問題の段階の中を開く */
+  onOpenStage: (stage: StageKey, project: string, path?: string) => void
+  /** 次の問いの問題を作った */
+  onMade: (project: string) => void
+  /** ホームへ移る (無いテーマのとき) */
+  onLeave: () => void
+}
+
+/** テーマを直す API を呼び, 直せたら真を返す関数 (見ていたテーマのバージョンは, 呼ばれた側が足す) */
+type Save = (method: 'POST' | 'PUT', path: string, body?: object) => Promise<boolean>
+
+/** ほかの画面で先に直されていたときの文 */
+const CHANGED =
+  'ほかの画面で直されていたので、読み直しました。今の中身を確かめてから、もう一度操作してください。'
+
+/** 開いている問題か (消えていないか. 分からないときは開けるものとする) */
+const openable = (question: Question): string | null =>
+  question.problem !== null && question.problem.missing !== true ? question.problem.id : null
+
+/** 答えが付いて見直しも要らない問いか */
+const isSettled = (question: Question) => latestOf(question) !== null && question.marks.length === 0
+
+/** 名前と値を 1 行に並べる */
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[15px]">
+      <dt className="w-24 shrink-0 text-[13px] leading-6 text-ink-3">{label}</dt>
+      <dd className="min-w-0 flex-[1_1_240px] break-words text-ink">{children}</dd>
+    </div>
+  )
+}
+
+/** 直す欄の下のボタン */
+function EditButtons({ busy, onCancel }: { busy: boolean; onCancel: () => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" disabled={busy} className={SECONDARY}>
+        直した内容を残す
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={busy}
+        className={`text-[15px] ${LINK} px-2`}
+      >
+        やめる
+      </button>
+    </div>
+  )
+}
+
+/** 「直す」のボタン */
+function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={`inline-flex shrink-0 items-center gap-1 text-[15px] ${LINK}`}
+    >
+      <Pencil size={14} aria-hidden />
+      直す
+    </button>
+  )
+}
+
+/** 直す欄の値 (触った欄だけを持ち, 触っていない欄は今の値に合わせる) と, 保存している間か */
+function useEdit<Form extends object>(
+  now: Form,
+): [Form, <Key extends keyof Form>(key: Key, value: Form[Key]) => void] {
+  const [touched, setTouched] = useState<Partial<Form>>({})
+  const change = <Key extends keyof Form>(key: Key, value: Form[Key]) =>
+    setTouched((prev) => ({ ...prev, [key]: value }))
+  return [{ ...now, ...touched }, change]
+}
+
+/** 送る間はボタンを止め, 直せたら欄を閉じる */
+function useSubmit(save: () => Promise<boolean>, onDone: () => void) {
+  const [busy, setBusy] = useState(false)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    const saved = await save()
+    setBusy(false)
+    if (saved) onDone()
+  }
+  return [busy, submit] as const
+}
+
+/** テーマの目指すことと使う範囲を直す欄 */
+function GoalForm({ theme, save, onDone }: { theme: Theme; save: Save; onDone: () => void }) {
+  const [form, change] = useEdit({ goal: theme.goal, scope: theme.scope ?? '' })
+  const [busy, submit] = useSubmit(() => save('PUT', '', form), onDone)
+  return (
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5"
+    >
+      <Field label="目指すこと">
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            required
+            value={form.goal}
+            onChange={(event) => change('goal', event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="使う範囲" hint="答えを、どこで、誰が使うかです。書かなくても進められます。">
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            value={form.scope}
+            onChange={(event) => change('scope', event.target.value)}
+          />
+        )}
+      </Field>
+      <EditButtons busy={busy} onCancel={onDone} />
+    </form>
+  )
+}
+
+/** 直すと見直しが必要になる問いを知らせる文 */
+function ReviewNotice({ questions, theme }: { questions: Question[]; theme: Theme }) {
+  if (questions.length === 0) return null
+  const names = questions.map((item) => questionNameOf(theme, item.id)).join('、')
+  return (
+    <p
+      role="status"
+      data-testid="review-notice"
+      className="flex items-start gap-1.5 text-[15px] font-medium text-ink"
+    >
+      <RotateCcw size={16} className="mt-1 shrink-0" aria-hidden />
+      {`直すと、${names}の答えは見直しが必要になります。`}
+    </p>
+  )
+}
+
+/** 問いの文と線を直す欄 */
+function QuestionForm({
+  theme,
+  question,
+  save,
+  onDone,
+}: {
+  theme: Theme
+  question: Question
+  save: Save
+  onDone: () => void
+}) {
+  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const [form, change] = useEdit({
+    text: question.text,
+    line: question.line === null ? '' : String(question.line),
+    compare: question.compare.join('\n'),
+  })
+  const line = numberOf(form.line)
+  const compare = linesOf(form.compare)
+  const [busy, submit] = useSubmit(
+    async () =>
+      line !== undefined &&
+      (await save('PUT', `/questions/${question.id}`, {
+        text: form.text,
+        kind: question.kind,
+        evaluation: question.evaluation,
+        line,
+        margin: question.margin,
+        compare,
+        problem: question.problem?.id ?? null,
+        // 前提は受け取った番号のまま送る (今の番号に替えると, 前提の答えが変わったことに気付けなくなる)
+        premises: question.premises,
+      })),
+    onDone,
+  )
+  // 文を直しただけなら, 答えの元は変わらない
+  const changed =
+    line !== undefined && (line !== question.line || !sameValue(compare, question.compare))
+  return (
+    <form
+      onSubmit={submit}
+      className={`flex flex-col gap-4 ${latestOf(question) === null ? '' : 'border-b border-line pb-4'}`}
+    >
+      <Field label="問い">
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            required
+            value={form.text}
+            onChange={(event) => change('text', event.target.value)}
+          />
+        )}
+      </Field>
+      {question.kind === 'usable' && evaluation !== undefined && (
+        <Field
+          label="使ってよいと言える線"
+          hint={`「${evaluation.metric.name}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
+          error={line === undefined ? '線は数で書いてください。' : undefined}
+        >
+          {(props) => (
+            <TextInput
+              {...props}
+              inputMode="decimal"
+              className="w-32"
+              value={form.line}
+              onChange={(event) => change('line', event.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      {question.kind === 'choose' && (
+        <Field label="比べるもの" hint="1 行に 1 つ書いてください。">
+          {(props) => (
+            <TextArea
+              {...props}
+              rows={2}
+              required
+              value={form.compare}
+              onChange={(event) => change('compare', event.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <ReviewNotice
+        theme={theme}
+        questions={changed && latestOf(question) !== null ? [question] : []}
+      />
+      <EditButtons busy={busy} onCancel={onDone} />
+    </form>
+  )
+}
+
+/** 根拠の並び */
+function EvidenceList({
+  items,
+  onOpenStage,
+}: {
+  items: Evidence[]
+  onOpenStage: ThemeActions['onOpenStage']
+}) {
+  const names = useScreenNames()
+  if (items.length === 0) return null
+  return (
+    <Row label="根拠">
+      <ul className="flex flex-col gap-2">
+        {items.map((item) => {
+          const stage = item.kind === 'result' ? 'infer' : 'train'
+          const path = item.kind === 'result' ? `/results/${item.id}` : `/jobs/${item.id}`
+          const kind = nameOf(names?.evidence_kinds, item.kind)
+          const missing = item.problem.missing === true
+          return (
+            <li key={`${item.kind}:${item.id}`}>
+              {/* 中身を開けるものは初めの 3 行だけを出す. 開けないものは, 残した文が頼りなので全て出す */}
+              <span className={missing ? 'block' : 'line-clamp-3'}>{item.text ?? kind}</span>
+              {missing ? (
+                <span className="text-[13px] text-ink-3">元の問題は消されています。</span>
+              ) : (
+                <a
+                  href={stagePathUrl(stage, path, item.problem.id)}
+                  onClick={(event) =>
+                    plainClick(event, () => onOpenStage(stage, item.problem.id, path))
+                  }
+                  className={`whitespace-nowrap ${LINK}`}
+                >
+                  {`${kind}を開く`}
+                </a>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Row>
+  )
+}
+
+/** 確定した答え (使ってよいかの印, 答え, 限界, 根拠, 確定した日) */
+function ConclusionView({
+  item,
+  folded = false,
+  onOpenStage,
+}: {
+  item: Conclusion
+  /** 限界と根拠を畳むか (今の答えでは, 答えを先に読めるようにするため) */
+  folded?: boolean
+  onOpenStage: ThemeActions['onOpenStage']
+}) {
+  const details = (
+    <dl className="flex flex-col gap-2">
+      {item.limits.length > 0 && (
+        <Row label="限界">
+          <ul className="flex flex-col gap-1">
+            {item.limits.map((limit, index) => (
+              <li key={index}>{limit}</li>
+            ))}
+          </ul>
+        </Row>
+      )}
+      <EvidenceList items={item.evidence} onOpenStage={onOpenStage} />
+    </dl>
+  )
+  const empty = item.limits.length === 0 && item.evidence.length === 0
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {item.verdict !== null && <AnswerBadge verdict={item.verdict} />}
+        <span className="text-[13px] text-ink-3">{`${dayOf(item.confirmed_at)} に確定`}</span>
+      </div>
+      <p className="text-base break-words whitespace-pre-line text-ink">{item.answer}</p>
+      {!empty &&
+        (folded ? (
+          <details>
+            <summary className="cursor-pointer text-[15px] text-ink-2">限界と根拠を見る</summary>
+            <div className="mt-2">{details}</div>
+          </details>
+        ) : (
+          details
+        ))}
+    </div>
+  )
+}
+
+/** 問いの 1 つ */
+function QuestionCard({
+  theme,
+  question,
+  order,
+  main,
+  step,
+  save,
+  onMake,
+  ...actions
+}: {
+  theme: Theme
+  question: Question
+  order: number
+  /** テーマの中で次にすることのある問いか (この問いのボタンだけを塗る) */
+  main: boolean
+  /** 問題の次にすること (分からなければ null) */
+  step: string | null
+  save: Save
+  onMake: (question: Question) => Promise<void>
+} & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const latest = latestOf(question)
+  const project = openable(question)
+  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const reviews = reviewTexts(theme, question)
+  const names = useScreenNames()
+  const run = (work: () => Promise<unknown>) => async () => {
+    setBusy(true)
+    await work()
+    setBusy(false)
+  }
+  const answerLink = (label: string, look: string) =>
+    project !== null && (
+      <a
+        href={answerUrl(project)}
+        onClick={(event) => plainClick(event, () => actions.onOpenAnswer(project))}
+        className={look}
+      >
+        {label}
+      </a>
+    )
+  const look = main ? PRIMARY : SECONDARY
+  return (
+    <li
+      data-testid="theme-question"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-5 py-4 max-sm:px-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-[13px] text-ink-3">
+          {`${orderOf(order)}の問い`}
+          <span aria-hidden> ・ </span>
+          <span className="sr-only">、</span>
+          {nameOf(names?.question_kinds, question.kind)}
+        </p>
+        {!editing && (
+          <EditButton label={`${orderOf(order)}の問いを直す`} onClick={() => setEditing(true)} />
+        )}
+      </div>
+      {editing ? (
+        <QuestionForm
+          theme={theme}
+          question={question}
+          save={save}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div>
+          <h3 className="text-[19px] leading-snug font-bold break-words text-ink">
+            {question.text}
+          </h3>
+          {question.line !== null && evaluation !== undefined && (
+            <p className="mt-1 text-[15px] text-ink-2">{`線: ${lineText(evaluation.metric, question.line)}`}</p>
+          )}
+          {question.compare.length > 0 && (
+            <p className="mt-1 text-[15px] text-ink-2">{`比べるもの: ${question.compare.join('、')}`}</p>
+          )}
+        </div>
+      )}
+      {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
+      {reviews.length > 0 && (
+        <ReviewBox answered={latest !== null} texts={reviews}>
+          <div className="flex flex-wrap gap-2">
+            {latest !== null && answerLink('見直す', look)}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
+              className={SECONDARY}
+            >
+              このままでよい
+            </button>
+          </div>
+        </ReviewBox>
+      )}
+      {latest === null && (
+        <p className="text-[15px] text-ink">
+          <span className="font-bold">調べている途中です。</span>
+          {project !== null && step !== null && (
+            <>
+              {' '}
+              <span className="text-[13px] font-bold text-next-label">次にすること</span> {step}
+            </>
+          )}
+          {question.problem?.missing === true && ' この問いの問題は消されています。'}
+          {question.problem === null && ' この問いの問題は、まだありません。'}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {project !== null && latest !== null && (
+          <a
+            href={overviewUrl(project)}
+            onClick={(event) => plainClick(event, () => actions.onOpenProblem(project))}
+            className={`text-[15px] ${LINK}`}
+          >
+            {question.problem?.name ? `問題「${question.problem.name}」を開く` : '問題を開く'}
+          </a>
+        )}
+        {/* 推論をやり直したときなど, 見直しの知らせが出ていなくても答え直せるようにする */}
+        {!main && isSettled(question) && answerLink('答えを見直す', `text-[15px] ${LINK}`)}
+        {project !== null && latest === null && (
+          <a
+            href={overviewUrl(project)}
+            onClick={(event) => plainClick(event, () => actions.onOpenProblem(project))}
+            className={look}
+          >
+            続きを進める
+          </a>
+        )}
+        {project === null && latest === null && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={run(() => onMake(question))}
+            className={look}
+          >
+            {busy ? '問題を作っています。' : 'この問いの問題を作る'}
+          </button>
+        )}
+        {main && isSettled(question) && answerLink('次の問いへ進む', PRIMARY)}
+      </div>
+      {question.conclusions.length > 1 && (
+        <details>
+          <summary className="cursor-pointer text-[15px] text-ink-2">
+            {`前に確定した答えを見る (${question.conclusions.length - 1})`}
+          </summary>
+          <ol className="mt-2 flex flex-col gap-4 border-l-2 border-line pl-4">
+            {question.conclusions.slice(0, -1).map((item) => (
+              <li key={item.version}>
+                <ConclusionView item={item} onOpenStage={actions.onOpenStage} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </li>
+  )
+}
+
+/** 評価を直す欄の値 (数は書いたままの文で持つ) */
+interface EvaluationForm {
+  name: string
+  metric: string
+  better: string
+  method: string
+  conditions: string
+  source: string
+  guards: { name: string; better: string; line: string }[]
+}
+
+/** 評価を直す欄 */
+function EvaluationEdit({
+  theme,
+  evaluation,
+  save,
+  onDone,
+}: {
+  theme: Theme
+  evaluation: Evaluation
+  save: Save
+  onDone: () => void
+}) {
+  const names = useScreenNames()
+  const [form, change] = useEdit<EvaluationForm>({
+    name: evaluation.name,
+    metric: evaluation.metric.name,
+    better: evaluation.metric.better,
+    method: evaluation.method,
+    conditions: evaluation.conditions ?? '',
+    source: evaluation.data?.source ?? '',
+    guards: evaluation.guards.map((item) => ({ ...item, line: String(item.line) })),
+  })
+  const betters = Object.entries(names?.betters ?? { higher: 'higher', lower: 'lower' })
+  const methods = Object.entries(
+    names?.measure_methods ?? { [evaluation.method]: evaluation.method },
+  )
+  const toBetter = (value: string) => (value === 'higher' ? 'higher' : 'lower')
+  // 空の欄は, 送るときにブラウザが知らせる
+  const badGuard = form.guards.some((item) => numberOf(item.line) === undefined)
+  // データの読み方の設定は, この画面では直さずそのまま送る. 場所を空にしたらデータを外す
+  const sent: EvaluationInput = {
+    name: form.name.trim(),
+    metric: { name: form.metric.trim(), better: toBetter(form.better) },
+    guards: form.guards.map((item) => ({
+      name: item.name.trim(),
+      better: toBetter(item.better),
+      line: numberOf(item.line) ?? 0,
+    })),
+    method: form.method,
+    conditions: form.conditions.trim() === '' ? null : form.conditions.trim(),
+    data:
+      form.source.trim() === ''
+        ? null
+        : {
+            source: form.source,
+            loader: evaluation.data?.loader ?? null,
+            options: evaluation.data?.options ?? null,
+          },
+  }
+  const [busy, submit] = useSubmit(
+    async () => !badGuard && (await save('PUT', `/evaluations/${evaluation.id}`, sent)),
+    onDone,
+  )
+  const affected =
+    evaluationChanges(evaluation, sent).length > 0
+      ? theme.questions.filter(
+          (item) => item.evaluation === evaluation.id && latestOf(item) !== null,
+        )
+      : []
+  const changeGuard = (index: number, value: Partial<EvaluationForm['guards'][number]>) =>
+    change(
+      'guards',
+      form.guards.map((item, at) => (at === index ? { ...item, ...value } : item)),
+    )
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Field label="評価の名前">
+        {(props) => (
+          <TextInput
+            {...props}
+            required
+            value={form.name}
+            onChange={(event) => change('name', event.target.value)}
+          />
+        )}
+      </Field>
+      <div className="flex flex-wrap gap-4">
+        <Field label="測る項目">
+          {(props) => (
+            <TextInput
+              {...props}
+              required
+              value={form.metric}
+              onChange={(event) => change('metric', event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="良い向き">
+          {(props) => (
+            <Select
+              {...props}
+              value={form.better}
+              options={betters}
+              onChange={(value) => change('better', value)}
+            />
+          )}
+        </Field>
+        <Field label="測り方">
+          {(props) => (
+            <Select
+              {...props}
+              value={form.method}
+              options={methods}
+              onChange={(value) => change('method', value)}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label="データの場所">
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            value={form.source}
+            onChange={(event) => change('source', event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="測る条件" hint="何回測ったか、誰が見たかなどです。書かなくても進められます。">
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            value={form.conditions}
+            onChange={(event) => change('conditions', event.target.value)}
+          />
+        )}
+      </Field>
+      <fieldset className="flex min-w-0 flex-col items-start gap-2">
+        <legend className="mb-1 text-[15px] font-bold text-ink">守る線</legend>
+        <p className="text-[13px] text-ink-2">
+          測る項目のほかに、越えてはいけない線があれば書いてください。
+        </p>
+        {form.guards.map((item, index) => (
+          <div key={index} className="flex max-w-full flex-wrap items-center gap-2 text-[15px]">
+            <TextInput
+              aria-label={`守る線 ${index + 1} の項目`}
+              required
+              value={item.name}
+              onChange={(event) => changeGuard(index, { name: event.target.value })}
+              className="w-44"
+            />
+            <span>が</span>
+            <TextInput
+              aria-label={`守る線 ${index + 1} の値`}
+              required
+              inputMode="decimal"
+              value={item.line}
+              onChange={(event) => changeGuard(index, { line: event.target.value })}
+              className="w-24"
+            />
+            <Select
+              aria-label={`守る線 ${index + 1} の向き`}
+              value={item.better}
+              options={[
+                ['higher', '以上'],
+                ['lower', '以下'],
+              ]}
+              onChange={(value) => changeGuard(index, { better: value })}
+            />
+            <button
+              type="button"
+              aria-label={`守る線 ${index + 1} を消す`}
+              title="消す"
+              onClick={() =>
+                change(
+                  'guards',
+                  form.guards.filter((_, at) => at !== index),
+                )
+              }
+              className={`p-2 text-ink-2 hover:text-ink ${LINK}`}
+            >
+              <Trash2 size={17} aria-hidden />
+            </button>
+          </div>
+        ))}
+        {badGuard && <FieldError>守る線の値は数で書いてください。</FieldError>}
+        <button
+          type="button"
+          onClick={() =>
+            change('guards', [...form.guards, { name: '', better: 'lower', line: '' }])
+          }
+          className={SECONDARY}
+        >
+          <Plus size={16} aria-hidden />
+          守る線を足す
+        </button>
+      </fieldset>
+      <ReviewNotice theme={theme} questions={affected} />
+      <EditButtons busy={busy} onCancel={onDone} />
+    </form>
+  )
+}
+
+/** 評価の 1 つ */
+function EvaluationView({
+  theme,
+  evaluation,
+  save,
+}: {
+  theme: Theme
+  evaluation: Evaluation
+  save: Save
+}) {
+  const names = useScreenNames()
+  const [editing, setEditing] = useState(false)
+  const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
+  if (editing)
+    return (
+      <li className="border-t border-line pt-4 first:border-t-0 first:pt-0">
+        <EvaluationEdit
+          theme={theme}
+          evaluation={evaluation}
+          save={save}
+          onDone={() => setEditing(false)}
+        />
+      </li>
+    )
+  return (
+    <li
+      data-testid="theme-evaluation"
+      className="flex min-w-0 flex-col gap-2 border-t border-line pt-4 first:border-t-0 first:pt-0"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 className="min-w-0 text-[17px] font-bold break-words text-ink">{evaluation.name}</h3>
+        <EditButton label={`${evaluation.name}を直す`} onClick={() => setEditing(true)} />
+      </div>
+      <dl className="flex flex-col gap-1.5">
+        <Row label="測る項目">
+          {`${evaluation.metric.name} (${nameOf(names?.betters, evaluation.metric.better)})`}
+        </Row>
+        <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
+        {evaluation.data !== null && (
+          <Row label="データ">
+            {/* 場所は長くなるので, 小さい字にして欄の幅いっぱいで折り返す */}
+            <span className="text-[13px] leading-5 break-all text-ink-2">
+              {evaluation.data.source}
+            </span>
+          </Row>
+        )}
+        {evaluation.conditions !== null && <Row label="測る条件">{evaluation.conditions}</Row>}
+        {evaluation.guards.length > 0 && (
+          <Row label="守る線">
+            {evaluation.guards
+              .map(
+                (item) =>
+                  `${item.name} が ${item.line} ${item.better === 'higher' ? '以上' : '以下'}`,
+              )
+              .join('、')}
+          </Row>
+        )}
+        <Row label="使っている問い">
+          {used.length === 0
+            ? 'ありません'
+            : used.map((item) => questionNameOf(theme, item.id)).join('、')}
+        </Row>
+      </dl>
+    </li>
+  )
+}
+
+/** テーマを読む (名前の表も一緒に読み, 名前でない値が一瞬出ないようにする) */
+async function readTheme(id: string, signal?: AbortSignal): Promise<Reply<Theme>> {
+  const [reply] = await Promise.all([
+    callStudio<Theme>('GET', `/themes/${encodeURIComponent(id)}`, undefined, signal),
+    loadScreenNames(),
+  ])
+  return reply
+}
+
+/**
+ * テーマの画面. 上から, 目指すことと使う範囲, 順に並べた問いと答え, 答えを測る評価を出す
+ *
+ * @param id - テーマの識別子
+ */
+export function ThemePage({ id, onLeave, ...actions }: { id: string } & ThemeActions) {
+  const [reply, setReply] = useState<Reply<Theme> | null>(null)
+  const reload = async () => {
+    const found = await readTheme(id)
+    setReply(found)
+    return found.ok ? found.body : null
+  }
+  useEffect(() => {
+    const controller = new AbortController()
+    // 読み終えてから値を替える (描く途中では替えない)
+    void readTheme(id, controller.signal).then((found) => {
+      if (!controller.signal.aborted) setReply(found)
+    })
+    return () => controller.abort()
+  }, [id])
+  return (
+    <div className="h-full overflow-auto bg-bg">
+      <main className="mx-auto flex max-w-[860px] flex-col gap-6 px-6 py-6 max-sm:px-4">
+        {reply === null && <Loading>テーマを読み込んでいます。</Loading>}
+        {reply?.ok === false && (
+          <Alert title={reply.message}>
+            {reply.status === 404 ? (
+              <a href={HOME_PATH} onClick={(event) => plainClick(event, onLeave)} className={LINK}>
+                問題の一覧を開く
+              </a>
+            ) : (
+              <button type="button" onClick={() => void reload()} className={SECONDARY}>
+                再読み込み
+              </button>
+            )}
+          </Alert>
+        )}
+        {reply?.ok && reply.body.broken && (
+          <Alert title="このテーマのファイルを読めません。">
+            <p>{reply.body.reason}</p>
+            <p className="break-all text-ink-2">{reply.body.file}</p>
+          </Alert>
+        )}
+        {reply?.ok && !reply.body.broken && (
+          <Ready
+            theme={reply.body}
+            onTheme={(theme) => setReply({ ok: true, body: theme })}
+            onReload={reload}
+            {...actions}
+          />
+        )}
+      </main>
+    </div>
+  )
+}
+
+/** 読めたテーマの画面の中身 */
+function Ready({
+  theme,
+  onTheme,
+  onReload,
+  onMade,
+  ...actions
+}: {
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  /** 読み直して, 今のテーマを返す (読めなければ null) */
+  onReload: () => Promise<Theme | null>
+} & Omit<ThemeActions, 'onLeave'>) {
+  const [editing, setEditing] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  // 問題ごとの次にすること (読めなければ出さない)
+  const [problems] = useHomeList()
+  const stepOf = (project: string | null) => {
+    const view =
+      problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined
+    return view === undefined || view.broken ? null : homeStepOf(view).text
+  }
+  const call = async (
+    method: 'POST' | 'PUT',
+    path: string,
+    body: object = {},
+  ): Promise<Theme | null> => {
+    setFailure(null)
+    const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, {
+      ...body,
+      revision: theme.revision,
+    })
+    if (reply.ok) {
+      onTheme(reply.body)
+      return reply.body
+    }
+    // 見ていた後に直されていたときは, 今の中身を見せてからやり直してもらう
+    const now = reply.status === 409 ? await onReload() : null
+    setFailure(now !== null && now.revision !== theme.revision ? CHANGED : reply.message)
+    return null
+  }
+  const save: Save = async (method, path, body) => (await call(method, path, body)) !== null
+  const make = async (question: Question) => {
+    const made = await call('POST', `/questions/${question.id}/problem`)
+    const problem = made?.questions.find((item) => item.id === question.id)?.problem
+    if (problem) onMade(problem.id)
+  }
+  // 次にすることは, 前から見て最初に残っている問いに 1 つだけ出す. 全て済んでいれば, 最後の問いから次へ進む
+  const main = theme.questions.find((item) => !isSettled(item)) ?? theme.questions.at(-1)
+  return (
+    <>
+      {editing ? (
+        <GoalForm theme={theme} save={save} onDone={() => setEditing(false)} />
+      ) : (
+        <header>
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-[13px] text-ink-3">テーマ</p>
+            <EditButton label="目指すことを直す" onClick={() => setEditing(true)} />
+          </div>
+          <h1 className="text-[28px] leading-tight font-bold break-words max-sm:text-[24px]">
+            {theme.goal}
+          </h1>
+          {theme.scope !== null && (
+            <p className="mt-1 text-[15px] whitespace-pre-line text-ink-2">{`使う範囲: ${theme.scope}`}</p>
+          )}
+        </header>
+      )}
+      {failure !== null && <Alert tone="bad" title={failure} />}
+      <section aria-label="問いと答え" className="flex flex-col gap-3">
+        <h2 className="text-[20px] font-bold text-ink">問いと答え</h2>
+        {theme.questions.length === 0 ? (
+          <p className="text-[15px] text-ink-2">まだ問いがありません。</p>
+        ) : (
+          <ol className="flex flex-col gap-4">
+            {theme.questions.map((item, index) => (
+              <QuestionCard
+                key={item.id}
+                theme={theme}
+                question={item}
+                order={index + 1}
+                main={item.id === main?.id}
+                step={stepOf(openable(item))}
+                save={save}
+                onMake={make}
+                {...actions}
+              />
+            ))}
+          </ol>
+        )}
+      </section>
+      {theme.evaluations.length > 0 && (
+        <Card
+          title="答えの測り方"
+          lead="どの問いも同じ測り方で比べると、答えを順に積み重ねられます。"
+        >
+          <ul className="flex flex-col gap-4">
+            {theme.evaluations.map((item) => (
+              <EvaluationView key={item.id} theme={theme} evaluation={item} save={save} />
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  )
+}

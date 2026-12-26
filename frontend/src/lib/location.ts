@@ -6,6 +6,8 @@ import {
   PROJECT_ID_PATTERN,
   PART_PARAM,
   PROJECT_PARAM,
+  answerUrl,
+  isAnswerPath,
   isHomePath,
   isOverviewPath,
   overviewUrl,
@@ -17,6 +19,8 @@ import {
   stageFromPath,
   stageBase,
   stageUrl,
+  themeFromPath,
+  themeUrl,
   type StageKey,
 } from '../stages'
 import { PROJECT_KEY, readStorage, writeStorage } from './storage'
@@ -29,6 +33,10 @@ export interface StageLocation {
   home: boolean
   /** 問題のページ (`/overview`) を開いているか */
   overview: boolean
+  /** 答えと次の問いを決める画面 (`/themes/next`) を開いているか */
+  answer: boolean
+  /** 開いているテーマの画面 (`/themes/<識別子>`) のテーマの識別子 (開いていなければ null) */
+  theme: string | null
   /** 検索の引数 `project` で選んだ問題の識別子 (入っていなければ null) */
   project: string | null
   /** ルートの部品の key (段階を移るか, 同じ段階を押し直すたびに替わる) */
@@ -59,8 +67,17 @@ export type OverviewGo = (project?: string) => void
 /** ホームを開く関数 (`replace` は今の履歴を置き換える. 既定は履歴を増やす) */
 export type HomeGo = (mode?: 'push' | 'replace') => void
 
-/** 問題を決めて段階の頭を開く関数 (ホームから問題の設定の段階を開くときに使う. 履歴を増やす) */
-export type StageOpen = (stage: StageKey, project: string | null) => void
+/** 問題の答えと次の問いを決める画面を開く関数 (履歴を増やす) */
+export type AnswerGo = (project: string) => void
+
+/** テーマの画面を開く関数 (履歴を増やす) */
+export type ThemeGo = (id: string) => void
+
+/**
+ * 問題を決めて段階を開く関数 (問題を持たないホームとテーマの画面から開くときに使う. `path` は段階の
+ * 頭からの相対の行き先で, 省けば段階の頭. 履歴を増やす)
+ */
+export type StageOpen = (stage: StageKey, project: string | null, path?: string | null) => void
 
 /** 問題を替える関数 (`push` は履歴を増やす. `replace` は今の履歴を置き換える) */
 export type ProjectChange = (project: string | null, mode: 'push' | 'replace') => void
@@ -117,13 +134,29 @@ function currentWith(project: string | null, part: string | null): string {
 /** 今の URL の段 */
 const currentPart = () => partFromSearch(window.location.search)
 
-/** 今の URL で開く画面 (`replaced` は URL を置き換えたか) */
-interface Resolved {
+/** 開いている画面 (段階の画面なら, 後ろの 4 つはどれも立たない) */
+interface Page {
   stage: StageKey
   project: string | null
-  replaced: boolean
   overview: boolean
   home: boolean
+  answer: boolean
+  theme: string | null
+}
+
+/** 今の URL で開く画面 (`replaced` は URL を置き換えたか) */
+interface Resolved extends Page {
+  replaced: boolean
+}
+
+/** 問題を選んでいない最初の段階 (画面を替えるときは, ここに替わる所だけを重ねる) */
+const FIRST_PAGE: Page = {
+  stage: FIRST_STAGE,
+  project: null,
+  overview: false,
+  home: false,
+  answer: false,
+  theme: null,
 }
 
 /**
@@ -133,7 +166,7 @@ interface Resolved {
  * ホームは問題を持たないので, `localStorage` の `studio-project` があっても段階の画面へ移さず,
  * URL の `project` も外す. 段階の画面と問題のページは URL の問題を先にし, 開いたとき (`initial`) に
  * URL に問題が無ければ `studio-project` を既定にして URL に入れる (古いブックマークの補い).
- * 問題のページで問題が決まらなければホームへ移す
+ * 問題のページと, 答えと次の問いを決める画面で問題が決まらなければホームへ移す
  */
 export function resolveLocation(initial: boolean): Resolved {
   const { pathname, search, hash } = window.location
@@ -142,13 +175,7 @@ export function resolveLocation(initial: boolean): Resolved {
   const fromUrl = projectFromSearch(search)
   const saved = initial ? readStorage(PROJECT_KEY) : null
   const stored = saved !== null && PROJECT_ID_PATTERN.test(saved) ? saved : null
-  const home = (replaced: boolean): Resolved => ({
-    stage: FIRST_STAGE,
-    project: null,
-    replaced,
-    overview: false,
-    home: true,
-  })
+  const home = (replaced: boolean): Resolved => ({ ...FIRST_PAGE, home: true, replaced })
   if (isOverviewPath(pathname)) {
     const project = fromUrl ?? stored
     if (project === null) {
@@ -159,7 +186,25 @@ export function resolveLocation(initial: boolean): Resolved {
     const part = project === fromUrl ? partFromSearch(search) : null
     const replaced = project !== raw || `${pathname}${search}` !== overviewUrl(project, part)
     if (replaced) original.replaceState(replacedState(), '', `${overviewUrl(project, part)}${hash}`)
-    return { stage: FIRST_STAGE, project, replaced, overview: true, home: false }
+    return { ...FIRST_PAGE, project, overview: true, replaced }
+  }
+  if (isAnswerPath(pathname)) {
+    // 答えは問題に 1 つなので, 段は外す
+    const project = fromUrl ?? stored
+    if (project === null) {
+      original.replaceState(replacedState(), '', `${HOME_PATH}${hash}`)
+      return home(true)
+    }
+    const replaced = `${pathname}${search}` !== answerUrl(project)
+    if (replaced) original.replaceState(replacedState(), '', `${answerUrl(project)}${hash}`)
+    return { ...FIRST_PAGE, project, answer: true, replaced }
+  }
+  const theme = themeFromPath(pathname)
+  if (theme !== null) {
+    // テーマはいくつもの問題をまとめるので, 問題を持たない
+    const replaced = `${pathname}${search}` !== themeUrl(theme)
+    if (replaced) original.replaceState(replacedState(), '', `${themeUrl(theme)}${hash}`)
+    return { ...FIRST_PAGE, theme, replaced }
   }
   if (known === null) {
     // 知らない経路と, 問題か段の入った `/` は `/` に置き換える (# は残す)
@@ -177,9 +222,9 @@ export function resolveLocation(initial: boolean): Resolved {
       '',
       currentWith(project, project === fromUrl ? partFromSearch(search) : null),
     )
-    return { stage: known, project, replaced: true, overview: false, home: false }
+    return { ...FIRST_PAGE, stage: known, project, replaced: true }
   }
-  return { stage: known, project, replaced: false, overview: false, home: false }
+  return { ...FIRST_PAGE, stage: known, project, replaced: false }
 }
 
 /** 今の経路と検索の文字列 */
@@ -356,12 +401,14 @@ export function useStageLocation(): {
   changeProject: ProjectChange
   openOverview: OverviewGo
   goHome: HomeGo
+  openAnswer: AnswerGo
+  openTheme: ThemeGo
   openStage: StageOpen
   changePart: PartChange
 } {
-  const [state, setState] = useState(() => {
-    const { stage, project, overview, home } = resolveLocation(true)
-    return { stage, project, overview, home, visit: 0 }
+  const [state, setState] = useState<Page & { visit: number }>(() => {
+    const { replaced: _, ...page } = resolveLocation(true)
+    return { ...page, visit: 0 }
   })
   // 段階の中の移動でも替わる今の場所と, URL を替えた回数 (同じ URL へ移っても数える)
   const [place, setPlace] = useState(() => ({ href: currentHref(), moves: 0 }))
@@ -369,17 +416,23 @@ export function useStageLocation(): {
   useEffect(() => {
     const restore = keepProject(() => setPlace(moved))
     const onPopState = () => {
-      const { stage, project, replaced, overview, home } = resolveLocation(false)
+      const { replaced, ...page } = resolveLocation(false)
       setPlace(moved)
       setState((prev) => {
-        if (prev.stage !== stage || prev.overview !== overview || prev.home !== home)
-          return { stage, project, overview, home, visit: prev.visit + 1 }
+        const next = { ...page, visit: prev.visit + 1 }
+        if (
+          prev.stage !== page.stage ||
+          prev.overview !== page.overview ||
+          prev.home !== page.home ||
+          prev.answer !== page.answer ||
+          prev.theme !== page.theme
+        )
+          return next
         // 段階の頭を置き換えたときは, 部品のルーターが置き換えの前の経路を読んでいるので作り直す
-        if (replaced) return { stage, project, overview, home, visit: prev.visit + 1 }
+        if (replaced) return next
         // 問題が替わったときも作り直す (部品の見張りが欄での選び直しと取り違えて段階の最初の画面へ移り,
         // 戻った先の履歴を置き換えないため. 作り直した部品は, 戻った先の URL の画面をそのまま開く)
-        if (prev.project !== project)
-          return { stage, project, overview, home, visit: prev.visit + 1 }
+        if (prev.project !== page.project) return next
         return prev
       })
     }
@@ -418,13 +471,7 @@ export function useStageLocation(): {
       original.replaceState(replacedState(), '', url)
     else original.pushState(null, '', url)
     setPlace(moved)
-    setState((prev) => ({
-      stage: next,
-      project,
-      overview: false,
-      home: false,
-      visit: prev.visit + 1,
-    }))
+    setState((prev) => ({ ...FIRST_PAGE, stage: next, project, visit: prev.visit + 1 }))
   }, [])
 
   const openOverview = useCallback<OverviewGo>((chosen) => {
@@ -438,11 +485,12 @@ export function useStageLocation(): {
       original.replaceState(replacedState(), '', url)
     else original.pushState(null, '', url)
     setPlace(moved)
+    // 段階は替えない (次にすることの値を, 段階が替わったと見て 2 度読まないため)
     setState((prev) => ({
-      ...prev,
+      ...FIRST_PAGE,
+      stage: prev.stage,
       project,
       overview: true,
-      home: false,
       visit: prev.visit + 1,
     }))
   }, [])
@@ -453,25 +501,25 @@ export function useStageLocation(): {
       original.replaceState(null, '', HOME_PATH)
     else original.pushState(null, '', HOME_PATH)
     setPlace(moved)
-    setState((prev) => ({
-      stage: FIRST_STAGE,
-      project: null,
-      overview: false,
-      home: true,
-      visit: prev.visit + 1,
-    }))
+    setState((prev) => ({ ...FIRST_PAGE, home: true, visit: prev.visit + 1 }))
   }, [])
 
-  const openStage = useCallback<StageOpen>((next, project) => {
-    original.pushState(null, '', stageUrl(next, project))
+  const openAnswer = useCallback<AnswerGo>((project) => {
+    original.pushState(null, '', answerUrl(project))
     setPlace(moved)
-    setState((prev) => ({
-      stage: next,
-      project,
-      overview: false,
-      home: false,
-      visit: prev.visit + 1,
-    }))
+    setState((prev) => ({ ...FIRST_PAGE, project, answer: true, visit: prev.visit + 1 }))
+  }, [])
+
+  const openTheme = useCallback<ThemeGo>((theme) => {
+    original.pushState(null, '', themeUrl(theme))
+    setPlace(moved)
+    setState((prev) => ({ ...FIRST_PAGE, theme, visit: prev.visit + 1 }))
+  }, [])
+
+  const openStage = useCallback<StageOpen>((next, project, path = null) => {
+    original.pushState(null, '', stagePathUrl(next, path, project))
+    setPlace(moved)
+    setState((prev) => ({ ...FIRST_PAGE, stage: next, project, visit: prev.visit + 1 }))
   }, [])
 
   const changeProject = useCallback<ProjectChange>((next, mode) => {
@@ -495,12 +543,22 @@ export function useStageLocation(): {
     setPlace(moved)
   }, [])
 
-  const page = state.home ? 'home' : state.overview ? 'overview' : state.stage
+  const page = state.home
+    ? 'home'
+    : state.overview
+      ? 'overview'
+      : state.answer
+        ? 'answer'
+        : state.theme !== null
+          ? 'theme'
+          : state.stage
   return {
     location: {
       stage: state.stage,
       home: state.home,
       overview: state.overview,
+      answer: state.answer,
+      theme: state.theme,
       project: state.project,
       key: `${page}:${state.visit}`,
       href: place.href,
@@ -511,6 +569,8 @@ export function useStageLocation(): {
     changeProject,
     openOverview,
     goHome,
+    openAnswer,
+    openTheme,
     openStage,
     changePart,
   }

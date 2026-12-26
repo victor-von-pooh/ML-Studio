@@ -1,0 +1,748 @@
+import { Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+
+import {
+  answerBody,
+  askedOf,
+  evaluationOf,
+  evidenceOf,
+  formErrors,
+  initialForm,
+  isStuck,
+  isUnchanged,
+  keptAnswer,
+  readDraft,
+  verdictOf,
+  writeDraft,
+  type AnswerForm,
+  type AnswerSource,
+  type Answered,
+  type FormErrors,
+} from './lib/answer'
+import { plainClick } from './lib/click'
+import { stagePathUrl } from './lib/location'
+import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
+import { formatTime } from './lib/overview'
+import {
+  ANSWER_VERDICTS,
+  callStudio,
+  dayOf,
+  latestOf,
+  numberOf,
+  orderOf,
+  reviewTexts,
+  sideOf,
+  themeChanges,
+  type Reply,
+} from './lib/themes'
+import {
+  Alert,
+  Card,
+  Choice,
+  Field,
+  FieldError,
+  KindField,
+  LINK,
+  Loading,
+  PRIMARY,
+  ReviewBox,
+  SECONDARY,
+  Select,
+  TextArea,
+  TextInput,
+} from './ThemeParts'
+import { HOME_PATH, overviewUrl, themeUrl, type StageKey } from './stages'
+
+/** 答えと次の問いを決める画面から開く先 */
+export interface AnswerActions {
+  /** 今の問題の段階の中を開く */
+  onOpenStage: (stage: StageKey, path: string | null) => void
+  /** 今の問題か, 渡した問題の問題のページを開く */
+  onOpenProblem: (project?: string) => void
+  /** テーマの画面を開く */
+  onOpenTheme: (theme: string) => void
+  /** 答えを確定し, 次の問いの問題ができた */
+  onNext: (project: string) => void
+  /** 問題を外してホームへ移る (一覧に無い問題のとき) */
+  onLeave: () => void
+}
+
+/** 欄の値を替える関数 */
+type Change = <Key extends keyof AnswerForm>(key: Key, value: AnswerForm[Key]) => void
+
+/** 画面の元の値を読む (名前の表も一緒に読み, 欄に名前でない値が一瞬出ないようにする) */
+async function readSource(project: string, signal?: AbortSignal): Promise<Reply<AnswerSource>> {
+  const [reply] = await Promise.all([
+    callStudio<AnswerSource>(
+      'GET',
+      `/problems/${encodeURIComponent(project)}/answer`,
+      undefined,
+      signal,
+    ),
+    loadScreenNames(),
+  ])
+  return reply
+}
+
+/** 根拠の 1 つ (名前と日時と見た数を出し, 中身を開くリンクを付ける) */
+function EvidenceRow({
+  item,
+  project,
+  onOpenStage,
+}: {
+  item: ReturnType<typeof evidenceOf>[number]
+  project: string
+  onOpenStage: AnswerActions['onOpenStage']
+}) {
+  const names = useScreenNames()
+  const stage = item.kind === 'result' ? 'infer' : 'train'
+  const path = item.path ?? (item.kind === 'result' ? `/results/${item.id}` : `/jobs/${item.id}`)
+  const kind = nameOf(names?.evidence_kinds, item.kind)
+  // 名前と日時があれば別に出し, 無ければ (前の答えの根拠) 残した文をそのまま出す
+  const head = item.name ? `${item.name}、` : null
+  const at = item.created_at ? formatTime(item.created_at) : ''
+  const text = item.text ?? ''
+  const rest = head !== null && text.startsWith(head) ? text.slice(text.indexOf(': ') + 2) : null
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-line py-2.5 text-[15px] first:border-t-0">
+      <span className="w-24 shrink-0 text-[13px] text-ink-3">{kind}</span>
+      <span className="min-w-0 flex-[1_1_260px] break-words">
+        {item.name ? (
+          <>
+            <span className="font-medium text-ink">{item.name}</span>
+            {at && <span className="ml-2 text-[13px] text-ink-3">{at}</span>}
+            {rest && <span className="line-clamp-2 text-ink-2">{rest}</span>}
+          </>
+        ) : (
+          <span className="text-ink">{text || item.id}</span>
+        )}
+      </span>
+      <a
+        href={stagePathUrl(stage, path, item.problem)}
+        onClick={(event) => {
+          // 別の問題の根拠は, ブラウザの移動に任せる (この画面が開いているのは今の問題のため)
+          if (item.problem === project) plainClick(event, () => onOpenStage(stage, path))
+        }}
+        className={`shrink-0 ${LINK}`}
+      >
+        {`${kind}を開く`}
+      </a>
+    </li>
+  )
+}
+
+/** 限界の欄 (1 つずつ足す, 直す, 消す) */
+function LimitsField({
+  limits,
+  onChange,
+}: {
+  limits: string[]
+  onChange: (limits: string[]) => void
+}) {
+  // 足した欄に focus を移すための, 欄の並び
+  const list = useRef<HTMLUListElement>(null)
+  const added = useRef(false)
+  useEffect(() => {
+    if (!added.current) return
+    added.current = false
+    list.current?.querySelector<HTMLTextAreaElement>('li:last-child textarea')?.focus()
+  }, [limits.length])
+  const empty = limits.every((item) => item.trim() === '')
+  return (
+    <div className="flex flex-col items-start gap-3">
+      {limits.length > 0 && (
+        <ul ref={list} aria-label="限界" className="flex w-full flex-col gap-2">
+          {limits.map((item, index) => (
+            // 並びの中の位置のほかに見分けるものが無い (同じ文を 2 つ書けるため)
+            <li key={index} className="flex items-start gap-2">
+              <TextArea
+                rows={1}
+                aria-label={`限界 ${index + 1}`}
+                value={item}
+                onChange={(event) =>
+                  onChange(limits.map((old, at) => (at === index ? event.target.value : old)))
+                }
+              />
+              <button
+                type="button"
+                aria-label={`限界 ${index + 1} を消す`}
+                title="消す"
+                onClick={() => onChange(limits.filter((_, at) => at !== index))}
+                className={`mt-0.5 shrink-0 p-2 text-ink-2 hover:text-ink ${LINK}`}
+              >
+                <Trash2 size={17} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          added.current = true
+          onChange([...limits, ''])
+        }}
+        className={SECONDARY}
+      >
+        <Plus size={16} aria-hidden />
+        限界を足す
+      </button>
+      {empty && (
+        <p data-testid="no-limits" className="text-[13px] text-ink-2">
+          限界を書いていません。このままでも確定できます。
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 「使ってよいか」の答えと, 使ってよいと言うための線 */
+function VerdictFields({
+  source,
+  form,
+  errors,
+  change,
+}: {
+  source: AnswerSource
+  form: AnswerForm
+  errors: FormErrors
+  change: Change
+}) {
+  const names = useScreenNames()
+  const id = useId()
+  const verdict = verdictOf(form)
+  const hasLine = typeof numberOf(form.line) === 'number'
+  const metric = evaluationOf(source).metric
+  return (
+    <>
+      <fieldset aria-describedby={errors.verdict ? `${id}-error` : undefined}>
+        <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいか</legend>
+        <div className="flex flex-wrap gap-2">
+          {ANSWER_VERDICTS.map((value) => (
+            <Choice
+              key={value}
+              name={`${id}-verdict`}
+              label={nameOf(names?.answer_verdicts, value)}
+              verdict={value}
+              checked={verdict === value}
+              disabled={value === 'good' && !hasLine}
+              describedBy={value === 'good' && !hasLine ? `${id}-line` : undefined}
+              onChoose={() => change('verdict', value)}
+            />
+          ))}
+        </div>
+        {errors.verdict && (
+          <div className="mt-1.5">
+            <FieldError id={`${id}-error`}>{errors.verdict}</FieldError>
+          </div>
+        )}
+      </fieldset>
+      <fieldset>
+        <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいと言える線</legend>
+        {/* 1 つの文として読めるように, 欄を文の中に並べる */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[15px]">
+          {source.theme === null ? (
+            <TextInput
+              aria-label="測る項目"
+              aria-invalid={errors.metric ? true : undefined}
+              value={form.metric}
+              onChange={(event) => change('metric', event.target.value)}
+              className="field-sizing-content max-w-full min-w-24"
+            />
+          ) : (
+            <span className="font-medium break-words">{metric.name}</span>
+          )}
+          <span>が</span>
+          <TextInput
+            aria-label="線"
+            aria-describedby={`${id}-line`}
+            aria-invalid={errors.line ? true : undefined}
+            inputMode="decimal"
+            value={form.line}
+            onChange={(event) => change('line', event.target.value)}
+            className="w-28"
+          />
+          {source.theme === null ? (
+            <Select
+              aria-label="線の向き"
+              value={form.better}
+              options={[
+                ['higher', sideOf('higher')],
+                ['lower', sideOf('lower')],
+              ]}
+              onChange={(value) => change('better', value === 'higher' ? 'higher' : 'lower')}
+            />
+          ) : (
+            <span>{sideOf(metric.better)}</span>
+          )}
+          <span>なら使ってよい</span>
+        </div>
+        <p id={`${id}-line`} className="mt-1.5 text-[13px] text-ink-2">
+          {hasLine
+            ? '次の問いでも、同じ項目とデータで測ります。'
+            : `「${nameOf(names?.answer_verdicts, 'good')}」は、線を決めると選べます。`}
+        </p>
+        {(errors.metric ?? errors.line) && (
+          <div className="mt-1.5">
+            <FieldError>{errors.metric ?? errors.line}</FieldError>
+          </div>
+        )}
+      </fieldset>
+    </>
+  )
+}
+
+/** 比べるものの欄 */
+function CompareField({
+  value,
+  error,
+  onChange,
+}: {
+  value: string
+  error: string | undefined
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="比べるもの" hint="1 行に 1 つ書いてください。" error={error}>
+      {(props) => (
+        <TextArea
+          {...props}
+          rows={2}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  )
+}
+
+/** 答えを言い切れないときの, 足りないものと戻る先 */
+function Undecided({ undecided }: { undecided: NonNullable<AnswerSource['undecided']> }) {
+  return (
+    <Alert title="まだ答えを確定できません。">
+      <p>{`${undecided.reason}${undecided.next}`}</p>
+      <p className="text-[13px] text-ink-2">
+        ここに書いた文は、このブラウザに残ります。戻ってきたら続きから書けます。
+      </p>
+    </Alert>
+  )
+}
+
+/**
+ * 答えと次の問いを決める画面. 上から, 目指すこと (最初の 1 回だけ), この問い, 答え, 根拠, 限界, 次の問いを
+ * 並べ, 1 つのボタンで確定して次へ進む. 書きかけはこのブラウザに残し, 確定できたら消す
+ */
+export function AnswerPage({ project, ...actions }: { project: string } & AnswerActions) {
+  const [load, setLoad] = useState<{ version: number; reply: Reply<AnswerSource> } | null>(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    void readSource(project, controller.signal).then((reply) => {
+      if (!controller.signal.aborted) setLoad({ version, reply })
+    })
+    return () => controller.abort()
+  }, [project, version])
+  const reply = load?.version === version ? load.reply : null
+  return (
+    <div className="h-full overflow-auto bg-bg">
+      <main className="mx-auto flex max-w-[800px] flex-col gap-5 px-6 py-6 max-sm:px-4">
+        {reply === null && <Loading>答えの下書きを作っています。</Loading>}
+        {reply?.ok === false && (
+          <Alert title={reply.message}>
+            {reply.status === 404 ? (
+              <a
+                href={HOME_PATH}
+                onClick={(event) => plainClick(event, actions.onLeave)}
+                className={LINK}
+              >
+                問題の一覧を開く
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setVersion((count) => count + 1)}
+                className={SECONDARY}
+              >
+                再読み込み
+              </button>
+            )}
+          </Alert>
+        )}
+        {reply?.ok && <Ready first={reply.body} project={project} {...actions} />}
+      </main>
+    </div>
+  )
+}
+
+/** 送った後の様子 */
+type Sending =
+  | { status: 'idle' }
+  | { status: 'busy' }
+  /** 断られたか, 届かなかった */
+  | { status: 'failed'; message: string }
+  /** 答えは確定したが, 次の問いの問題を作れなかった */
+  | { status: 'half'; theme: string; message: string }
+
+/** 読めた画面の中身 */
+function Ready({
+  first,
+  project,
+  onOpenStage,
+  onOpenProblem,
+  onOpenTheme,
+  onNext,
+}: { first: AnswerSource; project: string } & AnswerActions) {
+  const names = useScreenNames()
+  // 元の値 (ほかの画面で変わっていたら読み直す) と, 触った欄の値. 触っていない欄は元の値に合わせて替わる
+  const [source, setSource] = useState(first)
+  const [touched, setTouched] = useState<Partial<AnswerForm>>(() => readDraft(project))
+  const form: AnswerForm = { ...initialForm(source), ...touched }
+  const change: Change = (key, value) => {
+    const next = { ...touched, [key]: value }
+    setTouched(next)
+    writeDraft(project, next)
+  }
+  const [sending, setSending] = useState<Sending>({ status: 'idle' })
+  // ほかの画面で変わった所 (変わっていなければ空)
+  const [changes, setChanges] = useState<string[]>([])
+  // 一度押した後は, 足りない欄を書きながら確かめられるようにする
+  const [checked, setChecked] = useState(false)
+  const errors = checked ? formErrors(source, form) : {}
+  const root = useRef<HTMLFormElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように)
+  const bringNotice = useCallback(() => {
+    requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
+  }, [])
+
+  const send = async () => {
+    setChecked(true)
+    if (Object.keys(formErrors(source, form)).length > 0) {
+      requestAnimationFrame(() => {
+        const field = root.current?.querySelector('[data-testid="field-error"]')
+        field?.scrollIntoView?.({ block: 'center' })
+      })
+      return
+    }
+    setSending({ status: 'busy' })
+    setChanges([])
+    const reply = await callStudio<Answered>(
+      'POST',
+      `/problems/${encodeURIComponent(project)}/answer`,
+      answerBody(source, form),
+    )
+    if (reply.ok) {
+      writeDraft(project, {})
+      const { theme, next, failure } = reply.body
+      if (next?.problem) onNext(next.problem)
+      else if (failure !== null) {
+        setSending({ status: 'half', theme: theme.id, message: failure })
+        bringNotice()
+      } else onOpenTheme(theme.id)
+      return
+    }
+    if (reply.status === 409) {
+      // ほかの画面で直されていた. 書いた文は残したまま読み直し, 変わった所を見せる
+      const again = await readSource(project)
+      if (again.ok && again.body.theme?.revision !== source.theme?.revision) {
+        setChanges(themeChanges(source.theme, again.body.theme, again.body.question))
+        setSource(again.body)
+        setSending({ status: 'idle' })
+        bringNotice()
+        return
+      }
+    }
+    setSending({ status: 'failed', message: reply.message })
+  }
+
+  if (sending.status === 'half')
+    return (
+      <div ref={notice}>
+        <Alert title="答えと次の問いは残しました。">
+          <p>{sending.message}</p>
+          <p>テーマの画面から、問題だけをもう一度作れます。</p>
+          <a
+            href={themeUrl(sending.theme)}
+            onClick={(event) => plainClick(event, () => onOpenTheme(sending.theme))}
+            className={PRIMARY}
+          >
+            テーマの画面を開く
+          </a>
+        </Alert>
+      </div>
+    )
+
+  const { theme, undecided } = source
+  const question = askedOf(source)
+  const order = theme === null ? 1 : theme.questions.findIndex((item) => item === question) + 1
+  const previous = question === null ? null : latestOf(question)
+  const reviews = theme === null || question === null ? [] : reviewTexts(theme, question)
+  const following =
+    theme?.questions.filter((item) =>
+      item.premises.some((premise) => premise.question === question?.id),
+    ) ?? []
+  const evidence = evidenceOf(source)
+  const stuck = isStuck(source, form)
+  const unchanged = isUnchanged(source, form)
+  const hasNext = form.nextText.trim() !== ''
+  const busy = sending.status === 'busy'
+  const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
+  return (
+    <form
+      ref={root}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy) void send()
+      }}
+      className="flex min-w-0 flex-col gap-5"
+    >
+      <header>
+        <p className="text-[13px] text-ink-3">
+          <a
+            href={overviewUrl(project)}
+            onClick={(event) => plainClick(event, () => onOpenProblem())}
+            className={LINK}
+          >
+            {`問題「${source.problem.name}」`}
+          </a>
+        </p>
+        <h1 className="text-[28px] leading-tight font-bold break-words max-sm:text-[24px]">
+          {previous === null ? '答えを決めて、次の問いへ進む' : '答えを見直して、次の問いへ進む'}
+        </h1>
+        <p className="mt-1 text-[15px] text-ink-2">
+          {previous === null
+            ? `${evidence.length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。直してから確定してください。確定した答えは、後から見返せます。`
+            : '前に確定した答えを出しています。直して確定すると、前の答えも残ります。'}
+        </p>
+      </header>
+
+      {changes.length > 0 && (
+        <div ref={notice}>
+          <Alert title="ほかの画面で、記録が変わっていました。">
+            <ul className="list-disc pl-5">
+              {changes.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+            <p>
+              書いた文はそのまま残しています。変わった所を確かめてから、もう一度確定してください。
+            </p>
+          </Alert>
+        </div>
+      )}
+
+      {theme === null ? (
+        <Card
+          title="目指すこと"
+          lead="この問いの答えを、何のために使うかです。次の問いも、同じ目指すことのために続けていきます。"
+        >
+          <Field label="目指すこと" titled error={errors.goal}>
+            {(props) => (
+              <TextArea
+                {...props}
+                rows={1}
+                value={form.goal}
+                onChange={(event) => change('goal', event.target.value)}
+              />
+            )}
+          </Field>
+        </Card>
+      ) : (
+        <p className="text-[15px] text-ink-2">
+          テーマ
+          <a
+            href={themeUrl(theme.id)}
+            onClick={(event) => plainClick(event, () => onOpenTheme(theme.id))}
+            className={LINK}
+          >
+            {`「${theme.goal}」`}
+          </a>
+          {`の ${orderOf(order)}の問い`}
+        </p>
+      )}
+
+      {reviews.length > 0 && changes.length === 0 && (
+        <ReviewBox answered={previous !== null} texts={reviews} />
+      )}
+
+      <Card title="この問い">
+        <Field label="問い" titled error={errors.text}>
+          {(props) => (
+            <TextArea
+              {...props}
+              rows={1}
+              value={form.text}
+              onChange={(event) => change('text', event.target.value)}
+            />
+          )}
+        </Field>
+        {/* 答えを確定した問いの問い方は変えられない (答えの形が変わるため) */}
+        {previous === null && (
+          <KindField
+            legend="問い方"
+            value={form.kind}
+            onChange={(value) => change('kind', value)}
+          />
+        )}
+        {form.kind === 'choose' && (
+          <CompareField
+            value={form.compare}
+            error={errors.compare}
+            onChange={(value) => change('compare', value)}
+          />
+        )}
+      </Card>
+
+      <Card title="答え">
+        {stuck && undecided !== null && <Undecided undecided={undecided} />}
+        {previous !== null && keptAnswer(source) === null && (
+          <p className="text-[15px] text-ink-2">
+            {`新しい推論の結果から、下書きを作り直しました。前の答え (${dayOf(previous.confirmed_at)} に確定) は「${previous.answer}」です。`}
+          </p>
+        )}
+        {form.kind === 'usable' && (
+          <VerdictFields source={source} form={form} errors={errors} change={change} />
+        )}
+        <Field label="分かったこと" error={errors.answer}>
+          {(props) => (
+            <TextArea
+              {...props}
+              rows={2}
+              value={form.answer}
+              onChange={(event) => change('answer', event.target.value)}
+            />
+          )}
+        </Field>
+      </Card>
+
+      <Card title="根拠">
+        {evidence.length === 0 ? (
+          <p className="text-[15px] text-ink-2">この問題には、推論の結果がありません。</p>
+        ) : (
+          <ul className="-my-2 flex flex-col">
+            {evidence.map((item) => (
+              <EvidenceRow
+                key={`${item.kind}:${item.id}`}
+                item={item}
+                project={project}
+                onOpenStage={onOpenStage}
+              />
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title="限界" lead="この答えが当てはまらない場合や、まだ確かめていないことです。">
+        <LimitsField limits={form.limits} onChange={(value) => change('limits', value)} />
+      </Card>
+
+      <Card
+        title="次の問い"
+        lead="答えが出て、次に確かめたくなったことを書いてください。今の問題のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。"
+      >
+        {following.length > 0 && (
+          <p className="text-[15px] text-ink-2">
+            {`この答えからは、もう次の問い${following.map((item) => `「${item.text}」`).join('、')}へ進んでいます。別の問いも足せます。`}
+          </p>
+        )}
+        <Field
+          label="次の問い"
+          titled
+          hint={unchanged ? undefined : '空のままなら、答えだけを確定します。'}
+          error={errors.nextText}
+        >
+          {(props) => (
+            <TextArea
+              {...props}
+              rows={1}
+              placeholder="例: 学習に使う項目を足すと、さらに良くなるか"
+              value={form.nextText}
+              onChange={(event) => change('nextText', event.target.value)}
+            />
+          )}
+        </Field>
+        {hasNext && (
+          <KindField
+            legend="次の問い方"
+            value={form.nextKind}
+            onChange={(value) => change('nextKind', value)}
+          />
+        )}
+        {hasNext && form.nextKind === 'choose' && (
+          <CompareField
+            value={form.nextCompare}
+            error={errors.nextCompare}
+            onChange={(value) => change('nextCompare', value)}
+          />
+        )}
+      </Card>
+
+      <div className="flex flex-col items-start gap-3">
+        {sending.status === 'failed' && (
+          <Alert tone="bad" title="確定できませんでした。">
+            <p>{sending.message}</p>
+            <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
+          </Alert>
+        )}
+        <Submit
+          stuck={stuck ? undecided : null}
+          project={project}
+          busy={busy}
+          label={action}
+          onOpenStage={onOpenStage}
+        >
+          {busy && hasNext && (
+            <p role="status" className="text-[13px] text-ink-2">
+              次の問いの問題を作っています。データが大きいと、しばらくかかります。
+            </p>
+          )}
+        </Submit>
+      </div>
+      {/* 名前の表が読めないときも, 欄は値のまま出して書けるようにする */}
+      {names === null && (
+        <p className="text-[13px] text-ink-3">
+          名前の一部を読めませんでした。再読み込みしてください。
+        </p>
+      )}
+    </form>
+  )
+}
+
+/** 画面の一番下のボタン (答えを言い切れない間は, 足りないものを見に戻るボタンにする) */
+function Submit({
+  stuck,
+  project,
+  busy,
+  label,
+  onOpenStage,
+  children,
+}: {
+  /** 言い切れない理由と戻る先 (言い切れるなら null) */
+  stuck: AnswerSource['undecided']
+  project: string
+  busy: boolean
+  label: string
+  onOpenStage: AnswerActions['onOpenStage']
+  children: ReactNode
+}) {
+  if (stuck !== null)
+    return (
+      <a
+        href={stagePathUrl('infer', stuck.path, project)}
+        onClick={(event) => plainClick(event, () => onOpenStage('infer', stuck.path))}
+        className={PRIMARY}
+      >
+        {stuck.path === null ? '推論の段階を開く' : '推論の結果を開く'}
+      </a>
+    )
+  return (
+    <>
+      <button type="submit" disabled={busy} className={PRIMARY}>
+        {busy ? '確定しています。' : label}
+      </button>
+      {children}
+    </>
+  )
+}

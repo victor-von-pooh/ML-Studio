@@ -1,0 +1,303 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { resetScreenNames } from './lib/names'
+import type { Theme } from './lib/themes'
+import { ThemePage, type ThemeActions } from './ThemePage'
+import { stubStudio, type Answer } from './test/themeFetch'
+import {
+  FIRST,
+  NEXT_PROBLEM,
+  PROBLEM,
+  SECOND,
+  THEME,
+  conclusionOf,
+  evaluationOf,
+  firstOf,
+  secondOf,
+  themeOf,
+} from './test/themes'
+
+// テーマの画面. 答えを後から読めることと, 線や評価を直したときの見直しの知らせを確かめる
+
+/** 塗りのボタンの印になる class (1 つの画面に 1 つ) */
+const FILLED = 'bg-primary-bg'
+
+/** ホームの一覧の 1 件 (2 つ目の問題. 問題の設定の段階の問いが残っている) */
+const mark = (state: string, next: unknown = null) => ({ state, summary: '', back: null, next })
+const listed = {
+  id: NEXT_PROBLEM,
+  name: '天気を足すと誤差が下がるか',
+  updated_at: null,
+  broken: false,
+  parts: [],
+  progress: {
+    problem: mark('none', { label: '問いに答える', detail: '', path: null }),
+    data: mark('blocked'),
+    model: mark('blocked'),
+    train: mark('blocked'),
+    infer: mark('blocked'),
+  },
+  part_progress: [],
+}
+
+async function open(themes: Theme[], replies: Record<string, Answer[]> = {}) {
+  const sent = stubStudio({
+    [`GET /themes/${THEME}`]: themes.map((theme): Answer => [200, theme]),
+    'GET /problems': [[200, { items: [listed] }]],
+    ...replies,
+  })
+  const actions = {
+    onOpenProblem: vi.fn<ThemeActions['onOpenProblem']>(),
+    onOpenAnswer: vi.fn<ThemeActions['onOpenAnswer']>(),
+    onOpenStage: vi.fn<ThemeActions['onOpenStage']>(),
+    onMade: vi.fn<ThemeActions['onMade']>(),
+    onLeave: vi.fn<ThemeActions['onLeave']>(),
+  }
+  render(<ThemePage id={THEME} {...actions} />)
+  await screen.findByRole('heading', { level: 1 })
+  return { sent, actions }
+}
+
+const cards = () => screen.getAllByTestId('theme-question')
+const filled = () =>
+  Array.from(document.querySelectorAll(`.${FILLED}`)).map((item) => item.textContent)
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetScreenNames()
+})
+
+describe('問いと答えの並び', () => {
+  it('答えた問いは答えと確定した日を, 途中の問いは次にすることを出す', async () => {
+    const { actions } = await open([themeOf({ scope: '全店の発注' })])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('売り切れを減らす')
+    expect(screen.getByText('使う範囲: 全店の発注')).toBeInTheDocument()
+    const [first, second] = cards()
+    expect(first).toHaveTextContent('1 つ目の問い')
+    expect(first).toHaveTextContent('線: 誤差 が 0.5 以下なら使ってよい')
+    expect(first).toHaveTextContent('条件付き')
+    expect(first).toHaveTextContent('2026-12-01 に確定')
+    expect(first).toHaveTextContent('平日の発注には使える。')
+    await waitFor(() =>
+      expect(second).toHaveTextContent('次にすること 問題の設定の段階で、問いに答える'),
+    )
+    expect(second).toHaveTextContent('調べている途中です。')
+    // 塗りのボタンは, 途中の問いを進める 1 つだけ
+    expect(filled()).toEqual(['続きを進める'])
+    fireEvent.click(within(second!).getByRole('link', { name: '続きを進める' }))
+    expect(actions.onOpenProblem).toHaveBeenCalledWith(NEXT_PROBLEM)
+    fireEvent.click(within(first!).getByRole('link', { name: '問題「需要」を開く' }))
+    expect(actions.onOpenProblem).toHaveBeenLastCalledWith(PROBLEM)
+    // 答えた問いは, 後からでも答え直せる
+    fireEvent.click(within(first!).getByRole('link', { name: '答えを見直す' }))
+    expect(actions.onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
+  })
+
+  it('全て答えたら, 最後の問いから次の問いへ進める', async () => {
+    const { actions } = await open([themeOf({ questions: [firstOf()] })])
+    expect(filled()).toEqual(['次の問いへ進む'])
+    expect(screen.queryByRole('link', { name: '答えを見直す' })).toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: '次の問いへ進む' }))
+    expect(actions.onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
+  })
+
+  it('前に確定した答えは畳み, 確定した順に全て残す', async () => {
+    const conclusions = [
+      conclusionOf({ answer: '1 回目の答え' }),
+      conclusionOf({ version: 2, answer: '2 回目の答え', verdict: 'good' }),
+      conclusionOf({ version: 3, answer: '3 回目の答え', verdict: 'bad' }),
+    ]
+    await open([themeOf({ questions: [firstOf({ conclusions })] })])
+    const past = screen.getByText('前に確定した答えを見る (2)').closest('details')!
+    expect(past).not.toHaveAttribute('open')
+    const items = within(past).getAllByText(/回目の答え/)
+    expect(items.map((item) => item.textContent)).toEqual(['1 回目の答え', '2 回目の答え'])
+    expect(past).not.toHaveTextContent('3 回目の答え')
+  })
+
+  it('元の問題が消えた根拠は, 残した文を出してリンクを付けない', async () => {
+    const evidence = conclusionOf().evidence.map((item) => ({
+      ...item,
+      problem: { ...item.problem, missing: true },
+    }))
+    await open([themeOf({ questions: [firstOf({ conclusions: [conclusionOf({ evidence })] })] })])
+    const [first] = cards()
+    expect(first).toHaveTextContent('誤差は 0.4元の問題は消されています。')
+    expect(within(first!).queryByRole('link', { name: '推論の結果を開く' })).toBeNull()
+  })
+
+  it('問題がまだ無い問いと, 問題が消えた問いは, 問題を作って進める', async () => {
+    const made = themeOf({ revision: 'r2' })
+    const { sent, actions } = await open(
+      [themeOf({ questions: [firstOf(), secondOf({ problem: null })] })],
+      { [`POST /themes/${THEME}/questions/${SECOND}/problem`]: [[201, made]] },
+    )
+    expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
+    fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
+    await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent[0]!.body).toEqual({ revision: 'r1' })
+  })
+})
+
+describe('見直しが必要な問い', () => {
+  const marked = () =>
+    themeOf({
+      questions: [
+        firstOf({ line: 0.4, marks: [{ target: 'question', id: FIRST }] }),
+        secondOf({ marks: [{ target: 'premise', id: FIRST }] }),
+      ],
+    })
+
+  it('変わった所を文で出し, 見直すか, このままでよいかを選べる', async () => {
+    const { sent, actions } = await open([marked()], {
+      [`POST /themes/${THEME}/questions/${FIRST}/kept`]: [[200, themeOf({ revision: 'r2' })]],
+    })
+    const reviews = screen.getAllByTestId('theme-review')
+    expect(reviews[0]).toHaveTextContent('見直しが必要です線が 0.5 から 0.4 に変わりました。')
+    // まだ答えていない問いでは, 前提だけを確かめてもらう
+    expect(reviews[1]).toHaveTextContent(
+      '前提を確かめてください前提にした 1 つ目の問いの答えが変わりました。',
+    )
+    expect(within(reviews[1]!).queryByRole('link')).toBeNull()
+    expect(filled()).toEqual(['見直す'])
+    fireEvent.click(within(reviews[0]!).getByRole('link', { name: '見直す' }))
+    expect(actions.onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
+
+    fireEvent.click(within(reviews[0]!).getByRole('button', { name: 'このままでよい' }))
+    await waitFor(() => expect(screen.queryByTestId('theme-review')).toBeNull())
+    expect(sent[0]!.body).toEqual({ revision: 'r1' })
+  })
+})
+
+describe('問いと評価を直す', () => {
+  it('線を直す前に見直しが必要になることを知らせ, 文だけなら知らせない. 前提は受け取ったまま送る', async () => {
+    const question = secondOf({
+      premises: [{ question: FIRST, conclusion: 1 }],
+      marks: [{ target: 'premise', id: FIRST }],
+      conclusions: [conclusionOf()],
+    })
+    const first = firstOf({ conclusions: [conclusionOf(), conclusionOf({ version: 2 })] })
+    const { sent } = await open([themeOf({ questions: [first, question] })], {
+      [`PUT /themes/${THEME}/questions/${SECOND}`]: [[200, themeOf({ revision: 'r2' })]],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '2 つ目の問いを直す' }))
+    const card = within(cards()[1]!)
+    fireEvent.change(card.getByRole('textbox', { name: '問い' }), {
+      target: { value: '気温を足すと下がるか' },
+    })
+    expect(card.queryByTestId('review-notice')).toBeNull()
+    const line = card.getByRole('textbox', { name: '使ってよいと言える線' })
+    fireEvent.change(line, { target: { value: '半分' } })
+    expect(card.getByTestId('field-error')).toHaveTextContent('線は数で書いてください。')
+    fireEvent.change(line, { target: { value: '0.3' } })
+    expect(card.getByTestId('review-notice')).toHaveTextContent(
+      '直すと、2 つ目の問いの答えは見直しが必要になります。',
+    )
+    fireEvent.click(card.getByRole('button', { name: '直した内容を残す' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      text: '気温を足すと下がるか',
+      line: 0.3,
+      problem: NEXT_PROBLEM,
+      premises: [{ question: FIRST, conclusion: 1 }],
+      revision: 'r1',
+    })
+    // 直せたら欄を閉じる
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '直した内容を残す' })).toBeNull(),
+    )
+  })
+
+  it('評価を直す前に, その評価で答えた問いだけを挙げる', async () => {
+    const third = firstOf({ id: '000000000003', evaluation: 'ffffffffffff' })
+    const theme = themeOf({
+      evaluations: [evaluationOf(), evaluationOf({ id: 'ffffffffffff', name: '人の目' })],
+      questions: [firstOf(), secondOf(), third],
+    })
+    const { sent } = await open([theme], {
+      [`PUT /themes/${THEME}/evaluations/${evaluationOf().id}`]: [[200, theme]],
+    })
+    const views = screen.getAllByTestId('theme-evaluation')
+    expect(views[0]).toHaveTextContent('使っている問い1 つ目の問い、2 つ目の問い')
+    fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '評価の名前' }), {
+      target: { value: '誤差の評価' },
+    })
+    expect(screen.queryByTestId('review-notice')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '守る線を足す' }))
+    // 足したばかりの空の欄を, 間違いとして出さない
+    expect(screen.queryByTestId('field-error')).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: '守る線 1 の項目' }), {
+      target: { value: '時間' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '守る線 1 の値' }), {
+      target: { value: '10' },
+    })
+    expect(screen.getByTestId('review-notice')).toHaveTextContent(
+      '直すと、1 つ目の問いの答えは見直しが必要になります。',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toEqual({
+      name: '誤差の評価',
+      metric: { name: '誤差', better: 'lower' },
+      guards: [{ name: '時間', better: 'lower', line: 10 }],
+      method: 'fixed',
+      conditions: null,
+      data: { source: '/data/sales.csv', loader: null, options: null },
+      revision: 'r1',
+    })
+  })
+
+  it('ほかの画面で直されていたら, 読み直したことを伝え, 書いた文は欄に残す', async () => {
+    const { sent } = await open([themeOf(), themeOf({ revision: 'r2', goal: '欠品を減らす' })], {
+      [`PUT /themes/${THEME}`]: [
+        [409, { detail: 'ほかの画面で直されていました。' }],
+        [200, themeOf({ revision: 'r3', goal: '自分が書いた目標' })],
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '目指すことを直す' }))
+    const goal = screen.getByRole('textbox', { name: '目指すこと' })
+    fireEvent.change(goal, { target: { value: '自分が書いた目標' } })
+    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ほかの画面で直されていたので、読み直しました。',
+    )
+    expect(goal).toHaveValue('自分が書いた目標')
+    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('自分が書いた目標')
+    expect(sent.map((item) => item.body!.revision)).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('読めないテーマ', () => {
+  const none = vi.fn()
+  const props = {
+    onOpenProblem: none,
+    onOpenAnswer: none,
+    onOpenStage: none,
+    onMade: none,
+    onLeave: none,
+  }
+
+  it('無いテーマは, 問題の一覧へ戻れる', async () => {
+    stubStudio({ [`GET /themes/${THEME}`]: [[404, { detail: 'このテーマはありません。' }]] })
+    render(<ThemePage id={THEME} {...props} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('このテーマはありません。')
+    expect(screen.getByRole('link', { name: '問題の一覧を開く' })).toHaveAttribute('href', '/')
+  })
+
+  it('読めないファイルは, 理由と場所を出す', async () => {
+    const broken = {
+      ...themeOf({ evaluations: [], questions: [] }),
+      broken: true,
+      reason: '3 行目を読めません。',
+      file: 'themes/a.yaml',
+    }
+    stubStudio({ [`GET /themes/${THEME}`]: [[200, broken]] })
+    render(<ThemePage id={THEME} {...props} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('このテーマのファイルを読めません。3 行目を読めません。')
+    expect(alert).toHaveTextContent('themes/a.yaml')
+  })
+})
