@@ -130,3 +130,26 @@ export const HOME_PATH = '/'
 
 /** パスがホームか */
 export const isHomePath = (pathname: string) => pathname === HOME_PATH || pathname === ''
+
+/** テーマの画面の経路の頭 (段階の鍵と重ならない) */
+export const THEMES_BASE = '/themes'
+
+/** 答えと次の問いを決める画面の経路 */
+const ANSWER_PATH = `${THEMES_BASE}/next`
+
+/** パスが答えと次の問いを決める画面か (末尾の `/` は見ない) */
+export const isAnswerPath = (pathname: string) => pathname.replace(/\/+$/, '') === ANSWER_PATH
+
+/** 答えと次の問いを決める画面の URL */
+export const answerUrl = (project: string | null) =>
+  `${ANSWER_PATH}${searchWithProject('', project)}`
+
+/** テーマの画面のパスからテーマの識別子を読む (テーマの画面でないか, 識別子の形でないなら null) */
+export function themeFromPath(pathname: string): string | null {
+  const [, head, id = '', rest] = pathname.replace(/\/+$/, '').split('/')
+  // テーマの識別子は問題と同じ 12 桁の 16 進
+  return `/${head}` === THEMES_BASE && rest === undefined && PROJECT_ID_PATTERN.test(id) ? id : null
+}
+
+/** テーマの画面の URL */
+export const themeUrl = (id: string) => `${THEMES_BASE}/${id}`

@@ -35,12 +35,14 @@ import {
   unreadable,
   useOverview,
   waitingSummary,
+  type AnswerTarget,
   type Experiment,
   type ExperimentGroup,
   type InferResult,
   type Overview,
   type OverviewStep,
   type PartProgress,
+  type ThemeLink,
   type Verdict,
 } from './lib/overview'
 import {
@@ -51,8 +53,9 @@ import {
   labelOf,
   type StageProgress,
 } from './lib/progress'
+import { orderOf } from './lib/themes'
 import { StageDot } from './StageDot'
-import { HOME_PATH, stageUrl, type StageKey } from './stages'
+import { HOME_PATH, stageUrl, themeUrl, type StageKey } from './stages'
 
 /** 段と段階を開く関数 (`part` が null なら段を替えない) */
 export type OverviewOpen = (stage: StageKey, path: string | null, part: string | null) => void
@@ -198,17 +201,55 @@ function Unreadable({ what, onReload }: { what: string; onReload: () => void }) 
   )
 }
 
+/** 塗りのボタン (1 つの画面に 1 つ) */
+const PRIMARY =
+  'shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/** 答えを確定するか, 次の問いへ進むボタン */
+function AnswerLink({ answer, className }: { answer: AnswerTarget; className: string }) {
+  return (
+    <a
+      href={answer.href}
+      onClick={(event) => plainClick(event, answer.open)}
+      data-testid="answer-step"
+      className={className}
+    >
+      {answer.step.label}
+    </a>
+  )
+}
+
+/** 付いているテーマの何番目の問いか (押すとテーマの画面を開く) */
+function ThemeLine({ theme, onOpen }: { theme: ThemeLink; onOpen: (id: string) => void }) {
+  return (
+    <p data-testid="overview-theme" className="mt-1 text-[15px] text-ink-2">
+      テーマ
+      <a
+        href={themeUrl(theme.id)}
+        onClick={(event) => plainClick(event, () => onOpen(theme.id))}
+        className={`break-words ${LINK}`}
+      >
+        {`「${theme.goal}」`}
+      </a>
+      {`の ${orderOf(theme.order)}の問い`}
+    </p>
+  )
+}
+
 /**
  * 次にすること (問題に 1 つ. 段に分けた問題の段の段階なら, 太字の上に段の名前を小さく出し,
  * ボタンの読み上げの名前にも段の名前を入れる)
  */
 function NextStepBox({
   step,
+  answer,
   parts,
   project,
   onOpen,
 }: {
   step: OverviewStep | null
+  /** 答えと次の問いについてすること (まだ答えを確定する所まで進んでいなければ null) */
+  answer: AnswerTarget | null
   /** 問題の段の並び (段の名前を段のカードの題と同じ形で出すため) */
   parts: string[]
   project: string
@@ -223,6 +264,8 @@ function NextStepBox({
       : step.opens
         ? step.label
         : `${labelOf(step.stage)}の段階で、${step.label}`
+  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す
+  const after = answer?.step.answered ? answer : null
   return (
     <section
       aria-labelledby={id}
@@ -238,6 +281,11 @@ function NextStepBox({
             <Emil pose="tilt" className="h-10" />
             <span>{NO_STEP}</span>
           </p>
+        ) : after !== null ? (
+          <>
+            <p className="font-bold break-words">{after.step.title}</p>
+            <p className="font-medium">{after.step.detail}</p>
+          </>
         ) : (
           <>
             {part !== null && (
@@ -251,7 +299,7 @@ function NextStepBox({
           </>
         )}
       </div>
-      {step?.stage != null && (
+      {after === null && step?.stage != null ? (
         <OpenLink
           stage={step.stage}
           path={step.path}
@@ -259,10 +307,12 @@ function NextStepBox({
           project={project}
           onOpen={onOpen}
           label={stepButtonName(step, parts)}
-          className="shrink-0 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className={PRIMARY}
         >
           {step.label}
         </OpenLink>
+      ) : (
+        answer !== null && <AnswerLink answer={answer} className={PRIMARY} />
       )}
     </section>
   )
@@ -719,7 +769,8 @@ function ResultRow({
             {item.chained ? '段をつないだ推論' : item.part ? partNameOf(parts, item.part) : '-'}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-[15px] font-medium">
+        {/* 狭い画面では, 印の横の細い列に押し込まず, 決めたことを 1 行目に出して印を下に回す */}
+        <span className="min-w-0 flex-[1_1_180px] text-[15px] font-medium">
           {red ? (
             <span className="font-normal text-ink-3">判定が赤のため、結論は出していません。</span>
           ) : item.decided === null ? (
@@ -844,10 +895,13 @@ function ResultsSections({
 function LatestSection({
   view,
   project,
+  answer,
   onOpen,
 }: {
   view: Overview
   project: string
+  /** この結果から答えを確定する入り口 (次にすることの欄に出しているときは null) */
+  answer: AnswerTarget | null
   onOpen: OverviewOpen
 }) {
   const id = useId()
@@ -905,6 +959,12 @@ function LatestSection({
           </ul>
         </div>
       )}
+      {answer !== null && (
+        <AnswerLink
+          answer={answer}
+          className="mt-1 self-start rounded-md border border-line bg-surface px-4 py-2 text-[15px] font-medium text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        />
+      )}
     </section>
   )
 }
@@ -949,18 +1009,24 @@ function Notice({ emil = false, children }: { emil?: boolean; children: ReactNod
  *
  * @param project - 問題の識別子
  * @param openPart - 上部のバーの段の欄で今選んでいる段 (段が 1 つの問題は null)
+ * @param answerTarget - 答えと次の問いについてすることと行き先を決める関数
+ * @param onOpenTheme - テーマの画面を開く関数
  * @param onOpen - 段と段階を開く関数
  * @param onLeave - 問題を外してホームへ移る関数 (一覧に無い問題のとき)
  */
 export function OverviewPage({
   project,
   openPart,
+  answerTarget,
+  onOpenTheme,
   onOpen,
   onLeave,
   onView,
 }: {
   project: string
   openPart: string | null
+  answerTarget: (view: Overview) => AnswerTarget | null
+  onOpenTheme: (id: string) => void
   onOpen: OverviewOpen
   onLeave: () => void
   /**
@@ -1016,7 +1082,14 @@ export function OverviewPage({
           </Notice>
         )}
         {load.status === 'ready' && (
-          <Ready view={load.view} openPart={openPart} onReload={reload} onOpen={onOpen} />
+          <Ready
+            view={load.view}
+            openPart={openPart}
+            answer={answerTarget(load.view)}
+            onOpenTheme={onOpenTheme}
+            onReload={reload}
+            onOpen={onOpen}
+          />
         )}
       </main>
     </div>
@@ -1027,15 +1100,22 @@ export function OverviewPage({
 function Ready({
   view,
   openPart,
+  answer,
+  onOpenTheme,
   onReload,
   onOpen,
 }: {
   view: Overview
   openPart: string | null
+  answer: AnswerTarget | null
+  onOpenTheme: (id: string) => void
   onReload: () => void
   onOpen: OverviewOpen
 }) {
   const project = view.id
+  const step = overviewStepOf(view, openPart)
+  // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
+  const boxed = answer !== null && (answer.step.answered || step?.stage == null)
   return (
     <>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -1047,6 +1127,7 @@ function Ready({
               {`${partListOf(view.parts)}の ${view.parts.length} つの段に分けた問題です。`}
             </p>
           )}
+          {view.theme !== null && <ThemeLine theme={view.theme} onOpen={onOpenTheme} />}
         </div>
         <ProblemLink project={project} onOpen={onOpen}>
           問題の設定を開く
@@ -1062,12 +1143,18 @@ function Ready({
       ) : (
         <>
           <NextStepBox
-            step={overviewStepOf(view, openPart)}
+            step={step}
+            answer={boxed ? answer : null}
             parts={view.parts}
             project={project}
             onOpen={onOpen}
           />
-          <LatestSection view={view} project={project} onOpen={onOpen} />
+          <LatestSection
+            view={view}
+            project={project}
+            answer={boxed ? null : answer}
+            onOpen={onOpen}
+          />
           <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
           <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
         </>

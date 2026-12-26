@@ -1,0 +1,320 @@
+import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react'
+import { useId } from 'react'
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+
+import { nameOf, useScreenNames } from './lib/names'
+import { QUESTION_KINDS, type AnswerVerdict, type QuestionKind } from './lib/themes'
+
+// 答えと次の問いを決める画面と, テーマの画面で使う部品
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+/** 塗りのボタン (1 つの画面に 1 つ) */
+export const PRIMARY = `inline-flex items-center justify-center gap-2 rounded-md border border-primary-border bg-primary-bg px-4 py-2 text-[15px] font-bold text-primary-text hover:brightness-110 disabled:cursor-progress disabled:opacity-70 ${FOCUS}`
+
+/** 枠のボタン */
+export const SECONDARY = `inline-flex items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 py-1.5 text-[15px] text-ink hover:bg-surface-2 disabled:cursor-progress disabled:opacity-70 ${FOCUS}`
+
+/** 文の中のリンクと, 文字だけのボタン */
+export const LINK = `rounded text-accent-text underline-offset-2 hover:underline ${FOCUS}`
+
+/** 書く欄の枠 */
+const INPUT = `rounded-md border border-line bg-surface px-3 py-2 text-[15px] text-ink placeholder:text-ink-3 aria-invalid:border-critical ${FOCUS}`
+
+/** 「使ってよいか」の答えごとの印と色 (色はこの答えにだけ付ける) */
+const VERDICT_LOOKS = {
+  good: {
+    icon: CircleCheck,
+    className: 'border-label-done-border bg-label-done-bg text-label-done-text',
+  },
+  unclear: {
+    icon: TriangleAlert,
+    className: 'border-label-warn-border bg-label-warn-bg text-label-warn-text',
+  },
+  bad: {
+    icon: CircleX,
+    className: 'border-label-fail-border bg-label-fail-bg text-label-fail-text',
+  },
+} as const
+
+/** 「使ってよいか」の答えの印 */
+export function AnswerBadge({ verdict }: { verdict: AnswerVerdict }) {
+  const names = useScreenNames()
+  const { icon: Icon, className } = VERDICT_LOOKS[verdict]
+  return (
+    <span
+      data-verdict={verdict}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap ${className}`}
+    >
+      <Icon size={14} className="shrink-0" aria-hidden />
+      {nameOf(names?.answer_verdicts, verdict)}
+    </span>
+  )
+}
+
+/** いくつかから 1 つを選ぶ欄の 1 つ (選ぶと枠を濃くする. 「使ってよいか」の答えなら, その色にする) */
+export function Choice({
+  name,
+  label,
+  checked,
+  disabled = false,
+  verdict,
+  describedBy,
+  onChoose,
+}: {
+  /** 同じ欄の選択肢をまとめる名前 */
+  name: string
+  label: string
+  checked: boolean
+  disabled?: boolean
+  verdict?: AnswerVerdict
+  describedBy?: string
+  onChoose: () => void
+}) {
+  const look = verdict === undefined ? null : VERDICT_LOOKS[verdict]
+  const Icon = look?.icon
+  const chosen = look?.className ?? 'border-accent bg-accent-soft text-ink'
+  return (
+    <label
+      className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-[15px] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${checked ? `${chosen} font-bold` : 'border-line bg-surface text-ink'} ${disabled ? 'cursor-not-allowed text-ink-3' : 'cursor-pointer hover:brightness-95 dark:hover:brightness-110'}`}
+    >
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onChange={onChoose}
+        className="size-4 shrink-0 accent-accent focus-visible:outline-none"
+      />
+      {Icon && <Icon size={15} className="shrink-0" aria-hidden />}
+      {label}
+    </label>
+  )
+}
+
+/** 問い方を選ぶ欄 */
+export function KindField({
+  legend,
+  value,
+  onChange,
+}: {
+  legend: string
+  value: QuestionKind
+  onChange: (kind: QuestionKind) => void
+}) {
+  const names = useScreenNames()
+  const name = useId()
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-[15px] font-bold text-ink">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {QUESTION_KINDS.map((kind) => (
+          <Choice
+            key={kind}
+            name={name}
+            label={nameOf(names?.question_kinds, kind)}
+            checked={value === kind}
+            onChoose={() => onChange(kind)}
+          />
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+/** 書く欄の名前と, 書くことの説明と, 足りないときの文 */
+export function Field({
+  label,
+  titled = false,
+  hint,
+  error,
+  children,
+}: {
+  label: string
+  /** 囲みの見出しが欄の名前を兼ねるか (同じ名前を 2 度見せないよう, 欄の名前は読み上げだけにする) */
+  titled?: boolean
+  hint?: ReactNode
+  error?: string
+  /** 書く欄 (欄の名前と説明につなぐ値を受け取る) */
+  children: (props: {
+    id: string
+    'aria-describedby': string | undefined
+    'aria-invalid': boolean | undefined
+  }) => ReactNode
+}) {
+  const id = useId()
+  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(
+    (item) => item !== null,
+  )
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className={titled ? 'sr-only' : 'text-[15px] font-bold text-ink'}>
+        {label}
+      </label>
+      {hint && (
+        <p id={`${id}-hint`} className="text-[13px] text-ink-2">
+          {hint}
+        </p>
+      )}
+      {children({
+        id,
+        'aria-describedby': described.length > 0 ? described.join(' ') : undefined,
+        'aria-invalid': error ? true : undefined,
+      })}
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </div>
+  )
+}
+
+/** 欄が足りないことの文 */
+export function FieldError({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} data-testid="field-error" className="text-[13px] font-medium text-critical-text">
+      {children}
+    </p>
+  )
+}
+
+/** 1 行の欄 */
+export function TextInput({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input type="text" {...props} className={`${INPUT} min-w-0 ${className}`} />
+}
+
+/** 何行か書ける欄 (書いた分だけ伸びる. 伸ばせないブラウザでは, 手で広げるつまみを出す) */
+export function TextArea({
+  className = '',
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      {...props}
+      className={`field-sizing-content w-full resize-y leading-relaxed supports-[field-sizing:content]:resize-none ${INPUT} ${className}`}
+    />
+  )
+}
+
+/** 選ぶ欄 */
+export function Select({
+  value,
+  options,
+  onChange,
+  ...props
+}: {
+  id?: string
+  'aria-label'?: string
+  'aria-describedby'?: string
+  value: string
+  /** 値と名前の組の並び */
+  options: readonly (readonly [string, string])[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <select
+      {...props}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={`${INPUT} min-w-0`}
+    >
+      {options.map(([key, label]) => (
+        <option key={key} value={key}>
+          {label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** 見出しの付いた囲み */
+export function Card({
+  title,
+  lead,
+  children,
+}: {
+  title: string
+  /** 見出しの下に添える説明 */
+  lead?: ReactNode
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 max-sm:px-4"
+    >
+      <div>
+        <h2 id={id} className="text-[20px] font-bold text-ink">
+          {title}
+        </h2>
+        {lead && <p className="mt-1 text-[15px] text-ink-2">{lead}</p>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/**
+ * 答えの元にしたものが変わったことを知らせる囲み (色は「使ってよいか」の印だけに使うので, 記号と文で出す)
+ *
+ * @param answered - 答えをもう確定しているか (まだなら, 前提だけを確かめてもらう)
+ * @param texts - 変わった所の文
+ * @param children - 選べる操作
+ */
+export function ReviewBox({
+  answered,
+  texts,
+  children,
+}: {
+  answered: boolean
+  texts: string[]
+  children?: ReactNode
+}) {
+  return (
+    <div
+      data-testid="theme-review"
+      className="flex min-w-0 flex-col items-start gap-2 rounded-lg border border-line bg-bg px-4 py-3 text-[15px]"
+    >
+      <p className="flex items-center gap-1.5 font-bold text-ink">
+        <RotateCcw size={16} className="shrink-0" aria-hidden />
+        {answered ? '見直しが必要です' : '前提を確かめてください'}
+      </p>
+      <ul className="text-ink-2">
+        {texts.map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+      {children}
+    </div>
+  )
+}
+
+/** 読めないことか, 思ったとおりに進まなかったことを知らせる囲み (`tone` は, 直すことが必要なら `bad`) */
+export function Alert({
+  tone = 'note',
+  title,
+  children,
+}: {
+  tone?: 'note' | 'bad'
+  title: string
+  children?: ReactNode
+}) {
+  return (
+    <div
+      role="alert"
+      className={`flex min-w-0 flex-col items-start gap-2 rounded-lg border px-4 py-3 text-[15px] text-ink ${tone === 'bad' ? 'border-critical bg-critical/5' : 'border-next-border bg-next-bg'}`}
+    >
+      <p className="font-bold break-words">{title}</p>
+      {children}
+    </div>
+  )
+}
+
+/** 読み込んでいる間の表示 */
+export function Loading({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="flex items-center gap-2 py-12 text-sm text-ink-2">
+      <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
+      {children}
+    </div>
+  )
+}

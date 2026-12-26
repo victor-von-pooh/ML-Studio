@@ -17,7 +17,26 @@ export interface ScreenNames {
   level_verdicts: NameTable
   /** この結果の判定の理由の文の頭の言葉 (キーは色. 「差がはっきりしない」など. 灰は頭を持たない) */
   level_verdict_heads: NameTable
+  /** テーマの問い方 (使ってよいか, どれにするか, どうなっているか) */
+  question_kinds?: NameTable
+  /** 評価の測り方 (固定のデータ, 人の目など) */
+  measure_methods?: NameTable
+  /** 測る項目の良い向き (大きいほど良い, 小さいほど良い) */
+  betters?: NameTable
+  /** 「使ってよいか」の答え (使ってよい, 条件付き, 使えない) */
+  answer_verdicts?: NameTable
+  /** 根拠の種類 (実験, 推論の結果) */
+  evidence_kinds?: NameTable
 }
+
+/** テーマの画面だけが使う表 (形が違っても, ほかの画面の名前は出せるように, 無いものとして進む) */
+const THEME_TABLES = [
+  'question_kinds',
+  'measure_methods',
+  'betters',
+  'answer_verdicts',
+  'evidence_kinds',
+] as const
 
 /** 名前の表のエンドポイント */
 const NAMES_URL = '/api/studio/names'
@@ -49,7 +68,13 @@ async function requestNames(): Promise<ScreenNames | null> {
     if (!isTable(level_badges) || !isTable(level_verdicts) || !isTable(level_verdict_heads)) {
       return null
     }
-    return { level_badges, level_verdicts, level_verdict_heads }
+    const themeTables = Object.fromEntries(
+      THEME_TABLES.flatMap((key) => {
+        const table = (body as Record<string, unknown>)[key]
+        return isTable(table) ? [[key, table]] : []
+      }),
+    )
+    return { level_badges, level_verdicts, level_verdict_heads, ...themeTables }
   } catch {
     return null
   }

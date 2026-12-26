@@ -1,4 +1,4 @@
-import { homeStepOf, staleCount, toHomeItems } from './home'
+import { homeGroupsOf, homeStepOf, staleCount, toHomeItems } from './home'
 import { toOverview, type Overview } from './overview'
 
 /** 段階の進みの応答の 1 つ */
@@ -128,5 +128,45 @@ describe('動いている段階の印', () => {
     expect(
       homeStepOf(single({ model: mark('stale', 'モデルの作成・選定が動いています。') })).text,
     ).toBe('モデルの作成・選定を開く')
+  })
+})
+
+describe('同じテーマの問題', () => {
+  const themed = (id: string, order: number, changed: Record<string, unknown> = {}) =>
+    view({
+      id,
+      parts: [],
+      part_progress: [],
+      progress: { problem: DONE, data: DONE, model: DONE, train: DONE, infer: DONE },
+      theme: { id: 'aaaaaaaaaaaa', goal: '売り切れを減らす', order, answered: true, ...changed },
+    })
+
+  it('答えた問題の行は, 次の問いの文を付けずに短く出す', () => {
+    const next = { question: 'q', text: '長い問いの文', problem: '222222222222' }
+    expect(homeStepOf(themed('111111111111', 1, { next })).text).toBe('次の問いへ進む')
+    expect(homeStepOf(themed('111111111111', 1, { next: { ...next, problem: null } })).text).toBe(
+      '次の問いの問題を作る',
+    )
+    expect(homeStepOf(themed('111111111111', 1)).text).toBe('次の問いへ進む')
+    expect(homeStepOf(themed('111111111111', 1, { review: true })).text).toBe(
+      'この問いの答えを見直す',
+    )
+  })
+
+  it('問いの順にまとめ, まとまりは最初に出る所に置く. 付いていない問題はそのまま並べる', () => {
+    const alone = single({})
+    const groups = homeGroupsOf([
+      themed('222222222222', 2),
+      alone,
+      themed('111111111111', 1),
+      single({}),
+    ])
+    expect(groups.map((group) => [group.theme?.goal ?? null, group.items.length])).toEqual([
+      ['売り切れを減らす', 2],
+      [null, 1],
+      [null, 1],
+    ])
+    expect(groups[0]!.items.map((item) => item.id)).toEqual(['111111111111', '222222222222'])
+    expect(groups[1]!.items[0]).toBe(alone)
   })
 })

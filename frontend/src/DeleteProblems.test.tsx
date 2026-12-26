@@ -107,6 +107,7 @@ function renderHome(
       onOpenProblem={vi.fn()}
       onOpenProblemStage={vi.fn()}
       onOpenTutorial={vi.fn()}
+      onOpenTheme={vi.fn()}
       onDeleted={onDeleted}
     />,
   )
