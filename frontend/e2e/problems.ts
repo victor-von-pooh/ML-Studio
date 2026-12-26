@@ -89,11 +89,20 @@ export async function openSample(
     )
     expect(answered.ok(), `問題 ${example} の ${question} に答えられませんでした`).toBe(true)
   }
-  // テスト用の問題は流れで問う任意の問い (当たりのクラスなど) に答えていないことがある. 残っていると
-  // 次にすることがその問いを指し, 書き出しへ進まない. ここでは「答えない」を記録して先へ進める
-  // (流れで問う問いの動きは ML-Pathfinder の e2e で確かめる)
+  await declineRest(page, id)
+  await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
+  await expect(page.getByRole('heading', { name: example })).toBeVisible(STAGE_SHOWN)
+  return id
+}
+
+/**
+ * まだ答えていない任意の問いに「答えない」を記録する. テスト用の問題は流れで問う任意の問い (当たりの
+ * クラスなど) に答えていないことがある. 残っていると次にすることがその問いを指し, 書き出しへ進まない
+ * (流れで問う問いの動きは ML-Pathfinder の e2e で確かめる)
+ */
+export async function declineRest(page: Page, id: string): Promise<void> {
   const view = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
-  expect(view.ok(), `問題 ${example} を読めませんでした`).toBe(true)
+  expect(view.ok(), `問題 ${id} を読めませんでした`).toBe(true)
   const { questions } = (await view.json()) as {
     questions: { id: string; ask: boolean; applies: boolean; answered: boolean }[]
   }
@@ -104,9 +113,6 @@ export async function openSample(
     )
     expect(declined.ok(), `問い ${question.id} に「答えない」を記録できませんでした`).toBe(true)
   }
-  await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
-  await expect(page.getByRole('heading', { name: example })).toBeVisible(STAGE_SHOWN)
-  return id
 }
 
 /** 正規表現の特別な文字を逃がす (名前を正規表現に埋めるため) */

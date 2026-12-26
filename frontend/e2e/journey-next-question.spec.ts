@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import {
+  declineRest,
   exportAndGo,
   modelDecide,
   openLaunchDetails,
@@ -21,22 +22,9 @@ import {
 /** CSV の, 列の名前を除いた行 */
 const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/).slice(1)
 
-// 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
-// までの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」) を推論まで進める所は,
-// journey-states.spec.ts と同じ手順を使う
-test('推論まで終えた問題の答えを確定し, 次の問いの問題へ進む', async ({ page }) => {
-  // 学習を含むので長めに待つ
-  test.setTimeout(300_000)
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-
-  // 1. 問題の設定: テスト用の問題をデータを入れて作り, 書き出してデータの分析の段階へ移る
-  await openProblemStage(page)
-  const opened = await openSample(page, '解約の引き止め', 'churn.csv')
-  const name = await problemName(page, opened)
-  const projectDir = await exportAndGo(page, name, 'データの分析')
-
-  // 2. データの分析: 開くと手順が作られるので, データセットを書き出す
+/** 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める */
+async function solve(page: Page, id: string, name: string, projectDir: string) {
+  // データの分析: 開くと手順が作られるので, データセットを書き出す
   await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
     timeout: 30_000,
   })
@@ -52,9 +40,9 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
     { timeout: 30_000 },
   )
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/model\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`))
 
-  // 3. モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
+  // モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
@@ -72,9 +60,9 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
   placeTrainingPython(projectDir)
   await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/train\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
 
-  // 4. 学習・評価: 段階を開くと学習を起動する画面へ直接移る. 1 エポックだけ学習し, 実験から推論の段階へ進む
+  // 学習・評価: 段階を開くと学習を起動する画面へ直接移る. 1 エポックだけ学習し, 実験から推論の段階へ進む
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
@@ -89,9 +77,9 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await main.getByRole('link', { name: '実験を開く', exact: true }).click()
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
   await proceedToStage(page, '推論')
-  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${opened}$`))
+  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))
 
-  // 5. 推論: 推論パッケージを登録し, 学習に使ったデータセットのテスト用の分割で推論する
+  // 推論: 推論パッケージを登録し, 学習に使ったデータセットのテスト用の分割で推論する
   await reachBundle(page, name)
   const split = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
   await expect(split).toBeVisible(STAGE_SHOWN)
@@ -99,6 +87,27 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await page.getByRole('button', { name: '推論する', exact: true }).click()
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   await showConclusion(page)
+}
+
+// 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
+// までと, 次の問題で作ったモデルを前のモデルと同じ行で比べるまでの通し. 小さな表 (テスト用の問題の
+// 設定「解約の引き止め」) を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
+test('推論まで終えた問題の答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
+  page,
+}) => {
+  // 学習を 2 回含むので長めに待つ
+  test.setTimeout(600_000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+
+  // 1. 問題の設定: テスト用の問題をデータを入れて作り, 書き出してデータの分析の段階へ移る
+  await openProblemStage(page)
+  const opened = await openSample(page, '解約の引き止め', 'churn.csv')
+  const name = await problemName(page, opened)
+  const projectDir = await exportAndGo(page, name, 'データの分析')
+
+  // 2〜5. データの分析から推論まで
+  await solve(page, opened, name, projectDir)
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 1 エポックだけの学習では比べる相手との差が
   // はっきりしないので, 「使ってよいか」の答えは確定できず, 足りないものと進み方が出る
@@ -183,5 +192,34 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
   await questions.nth(1).getByRole('link', { name: '続きを進める' }).click()
   await expect(page).toHaveURL(new RegExp(`/overview\\?project=${next}$`))
+
+  // 9. 次の問題でもモデルを作り, 推論まで進める. 成功の基準は問いごとに違うので, 引き継がずにもう一度聞く
+  const success = await page.request.put(`/api/problem/problems/${next}/answers`, {
+    data: { id: 'verification.success', value: '前のモデルより多く当たる' },
+  })
+  expect(success.ok()).toBe(true)
+  await declineRest(page, next)
+  await page.goto(`/problem/problems/${next}?project=${next}`)
+  await solve(page, next, question, await exportAndGo(page, question, 'データの分析'))
+
+  // 10. 答えを決める画面を開くと, 2 つのモデルを取り分けた行で測った結果が出て, 答えの下書きに入る
+  await page.goto(`/themes/next?project=${next}`)
+  const headline = page.getByTestId('measured-headline')
+  await expect(headline).toContainText('前のモデル', { timeout: 60_000 })
+  const card = page.getByRole('region', { name: '前のモデルとの比較' })
+  await expect(card).toContainText(`評価用の同じ ${held} 行で測りました。`)
+  for (const model of ['新しいモデル', '前のモデル'])
+    await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
+  await page.getByRole('radio', { name: 'どうなっているか' }).first().check()
+  await expect(answer).toHaveValue(await headline.innerText())
+  await page.getByRole('button', { name: '確定する', exact: true }).click()
+
+  // 11. 確定した答えの根拠に, 同じ行で測った結果が残る
+  await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/)
+  await expect(questions.nth(1)).toContainText(
+    `評価用の同じ ${held} 行で測りました。accuracy は、新しいモデルが`,
+    STAGE_SHOWN,
+  )
+  await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
   expect(errors).toEqual([])
 })
