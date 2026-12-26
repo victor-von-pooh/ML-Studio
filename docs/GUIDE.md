@@ -29,8 +29,9 @@ make setup EXTRAS="timm"   # extra を足していなければ make setup だけ
 | モデルの作成・選定 | `~/.ml-createarchitecture/` | `ML_CREATEARCHITECTURE_HOME` | 保存したモデルの定義 |
 | 学習・評価 | `~/.ml-dashboard/` | `ML_DASHBOARD_HOME` | 登録した学習のプロジェクト, 学習のジョブの記録 |
 | 推論 | `~/.ml-provide/` | `ML_PROVIDE_HOME` | 登録した推論パッケージ, 推論の結果 |
+| 段階によらないもの | `~/.ml-studio/` | `ML_STUDIO_HOME` | テーマ (問いと, 確定した結論のつながり). 1 つのテーマを `themes/` の下の 1 つのフォルダに置く |
 
-試すときに普段の場所を使いたくなければ, 6 つの環境変数に別の場所を書いて起動する. 次の例は一時フォルダの下を使う. 同じ端末で `make serve` し直せば, 同じ場所を開く.
+試すときに普段の場所を使いたくなければ, 7 つの環境変数に別の場所を書いて起動する. 次の例は一時フォルダの下を使う. 同じ端末で `make serve` し直せば, 同じ場所を開く.
 
 ```bash
 STUDIO_TRY=$(mktemp -d)
@@ -40,6 +41,7 @@ export ML_FATHOM_HOME=$STUDIO_TRY/fathom
 export ML_CREATEARCHITECTURE_HOME=$STUDIO_TRY/createarchitecture
 export ML_DASHBOARD_HOME=$STUDIO_TRY/dashboard
 export ML_PROVIDE_HOME=$STUDIO_TRY/provide
+export ML_STUDIO_HOME=$STUDIO_TRY/studio
 make serve
 ```
 
