@@ -2,10 +2,10 @@
 問題の答えを確定し, 次の問いへ進む API のモジュール
 
 使う人には 1 回の操作に見えるが, 中では, 答えと次の問いをテーマに書くこと,
-次の問いの問題を作ること, 問いと評価を問題に書くことの 3 つを行う. 書いた文を
-失わないよう, 先にテーマへ書く. その後で問題を作れなくても, 答えと次の問いは
-残り, テーマの画面から問題だけを作り直せる. 作った問題を問いにつなげなければ,
-作った問題を消す
+評価に使う行を取り分けること, 残りの行で次の問いの問題を作ること, 問いと評価を
+問題に書くことの 4 つを行う. 書いた文を失わないよう, 先にテーマへ書く. その後で
+問題を作れなくても, 答えと次の問いは残り, テーマの画面から問題だけを作り直せる.
+作った問題を問いにつなげなければ, 作った問題を消す
 """
 
 import asyncio
@@ -31,7 +31,7 @@ from ml_studio.theme_problems import (
     problem_name,
     source_problem,
 )
-from ml_studio.theme_records import AnswerInput, Seen
+from ml_studio.theme_records import AnswerInput, Passed, Seen
 from ml_studio.theme_results import (
     VERDICT_DRAFTS,
     check_decided,
@@ -40,6 +40,7 @@ from ml_studio.theme_results import (
     read_source,
     used_evaluation,
 )
+from ml_studio.theme_rows import UNPASSED, Handed, hand_rows, has_table, whole
 from ml_studio.theme_store import (
     CHANGED_THEME,
     TAKEN_QUESTION,
@@ -76,6 +77,46 @@ LEFT_BEHIND = (
 )
 
 
+async def create_next(
+    problems: ThemeProblems, source: str, name: str, handed: Handed
+) -> tuple[str, Passed]:
+    """
+    次の問いの問題を作る関数
+
+    取り分けた残りの行を問題の設定の段階が読めないときは, 前の問題のデータを
+    丸ごと渡して作る
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    source: str
+        引き継ぐ元の問題の識別子
+    name: str
+        作る問題の名前
+    handed: Handed
+        渡すデータと, 問いに残す記録
+
+    Returns
+    ----------
+    created: tuple[str, Passed]
+        作った問題の識別子と, 渡したデータの記録
+
+    Raises
+    ----------
+    ThemeError
+        問題を作れなければ 502
+    """
+    try:
+        made = await problems.create(source, name, handed.data)
+    except StageError as error:
+        if handed.data is None or error.status != 400:
+            raise ThemeError(502, NOT_MADE) from error
+        return await create_next(problems, source, name, whole(UNPASSED))
+
+    return made, handed.passed
+
+
 async def make_problem(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -86,7 +127,9 @@ async def make_problem(
     """
     まだ問題の無い問いの問題を作り, 問いに付ける関数
 
-    問題が消えた問いにも, 新しい問題を作って付け直せる
+    前のモデルと次のモデルを同じ行で比べられるように, 評価に使う行を除いた
+    データを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を作って付け
+    直せる
 
     Parameters
     ----------
@@ -127,13 +170,16 @@ async def make_problem(
         if source is None:
             raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
-        try:
-            made = await problems.create(source, name)
-        except StageError as error:
-            raise ThemeError(502, NOT_MADE) from error
+        handed = await hand_rows(problems, store, found, question, source)
+        made, passed = await create_next(problems, source, name, handed)
         try:
             stored = await run_in_threadpool(
-                store.attach, theme_id, question_id, made, question.problem
+                store.attach,
+                theme_id,
+                question_id,
+                made,
+                question.problem,
+                passed,
             )
         except ThemeError as error:
             if not await problems.discard(made):
@@ -235,7 +281,9 @@ def add_answer_routes(
             draft (goal, question, evaluation, answer, verdict, evidence,
             limits の下書き), verdicts (「使ってよいか」で選べる答え),
             undecided (「どうなっているか」のほかの問い方で, 答えを言い
-            切れない理由. 言い切れるときは None)
+            切れない理由. 言い切れるときは None), sets_aside (次の問いへ
+            進むと, 評価に使う行を取り分けるか. 時間がかかることを画面が
+            先に伝えるため)
         """
         await check_listed(problem)
         try:
@@ -287,6 +335,13 @@ def add_answer_routes(
             },
             "verdicts": verdicts,
             "undecided": undecided,
+            "sets_aside": (
+                method == "fixed"
+                and not (used and used.set_aside)
+                and result is not None
+                and not source.parted
+                and has_table(view)
+            ),
         }
 
         return body

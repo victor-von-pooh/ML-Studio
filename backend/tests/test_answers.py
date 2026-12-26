@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Callable, Iterator
+import shutil
+from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
@@ -87,6 +88,9 @@ CONCLUSION = {
 }
 NEXT = {"text": "問い合わせの回数を足すと良くなるか", "kind": "usable"}
 
+# 評価に使う行を取り分ける操作の代わり (推論パッケージの識別子と, 送られた内容)
+Split = Callable[[str, dict[str, Any]], Awaitable[Any]]
+
 # 段をつないだ推論の結果の記録
 CHAIN = {
     "problem_id": PROBLEM,
@@ -124,7 +128,9 @@ class Answers:
         # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, write,
         # delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
         # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
-        # いるか
+        # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
+        # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
+        # ものとする)
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -143,6 +149,8 @@ class Answers:
         self.progress: list[str] = []
         self.reads: list[str] = []
         self.concluded = False
+        self.solved = PROBLEM
+        self.split: Optional[Split] = None
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -271,6 +279,43 @@ class Answers:
 
         return self.problems[problem]
 
+    def copied(
+        self, problem: str, made: str, passed: Optional[dict[str, Any]]
+    ) -> Optional[dict[str, Any]]:
+        """
+        作る問題の中に, 渡されたデータか前の問題のデータをコピーする関数
+
+        Parameters
+        ----------
+        problem: str
+            前の問題の識別子
+        made: str
+            作る問題の識別子
+        passed: Optional[dict[str, Any]]
+            前の問題のデータの代わりに渡された path と options. 無ければ None
+
+        Returns
+        ----------
+        data: Optional[dict[str, Any]]
+            コピーした source, loader, options. 前の問題にデータのファイルが
+            無ければ None
+        """
+        data = self.problems[problem].get("data")
+        if passed is not None:
+            data = {
+                "source": passed["path"],
+                "loader": "csv",
+                "options": passed["options"],
+            }
+        if data is None:
+            return None
+        source = Path(data["source"])
+        copy = self.directory.parent / "problems" / made / source.name
+        copy.parent.mkdir(parents=True)
+        shutil.copy2(source, copy)
+
+        return {**data, "source": str(copy)}
+
     def problem_stage(self) -> FastAPI:
         """
         問題の設定の段階の代わりを作る関数
@@ -302,7 +347,17 @@ class Answers:
         @stage.get("/problems/{problem}")
         def view(problem: str) -> dict[str, Any]:
             self.guard("view")
-            return {"name": self.owned(problem)["name"], **self.settings}
+            item = self.owned(problem)
+            data = item.get("data") or HANDOFF["data"]["source"]
+            handoff = {**HANDOFF, "data": {**HANDOFF["data"], "source": data}}
+            asked = {"id": "data.source", "value": data["source"]}
+            settings = {
+                **self.settings,
+                "questions": [*self.settings["questions"], asked],
+                # 設定に直す所がある問題では, 受け渡しの値が無い
+                "handoff": None if item.get("unfinished") else handoff,
+            }
+            return {"name": item["name"], **settings}
 
         @stage.post("/problems/{problem}/next", status_code=201)
         async def make(problem: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -315,6 +370,7 @@ class Answers:
                 "name": body["name"],
                 "theme": None,
                 "source": problem,
+                "data": self.copied(problem, made, body.get("data")),
             }
             self.written.append(("make", made))
             if self.during is not None:
@@ -355,7 +411,9 @@ class Answers:
         @stage.get("/bundles")
         def bundles() -> list[dict[str, Any]]:
             self.guard("results")
-            return [{"id": "b-1", "name": "解約の予測", "problem_id": PROBLEM}]
+            return [
+                {"id": "b-1", "name": "解約の予測", "problem_id": self.solved}
+            ]
 
         @stage.get("/results")
         def results(bundle: str) -> list[dict[str, Any]]:
@@ -366,10 +424,19 @@ class Answers:
             self.reads.append(problem)
             return {"parts": []}
 
+        @stage.post("/bundles/{bundle}/set-aside")
+        async def set_aside(bundle: str, body: dict[str, Any]) -> Any:
+            if self.split is None:
+                raise HTTPException(404, "無い推論パッケージ")
+            return await self.split(bundle, body)
+
         @stage.get("/results/{result}")
         def result(result: str) -> dict[str, Any]:
             self.guard("result")
+            if "gone-result" in self.fail:
+                raise HTTPException(404, "無い推論の結果")
             return {
+                "bundle_id": "b-1",
                 "brief": BRIEF,
                 "decision": {"notes": ["件数が少ない。", "件数が少ない。"]},
                 "table": {"notes": None},
@@ -729,6 +796,7 @@ def test_second_answer(answers: Answers) -> None:
         "order": 1,
         "answered": True,
         "review": False,
+        "passed": None,
         "next": {
             "question": first["next"]["question"],
             "text": NEXT["text"],
@@ -1068,7 +1136,7 @@ def test_changed(answers: Answers) -> None:
     theme = done["theme"]
     evaluation = {k: v for k, v in theme["evaluations"][0].items()}
     changed = {**evaluation, "name": "別の名前"}
-    changed.pop("id")
+    del changed["id"], changed["set_aside"]
     answers.call(
         "PUT",
         f"/themes/{theme['id']}/evaluations/{evaluation['id']}",
@@ -1431,6 +1499,7 @@ def test_list_review(answers: Answers) -> None:
     page = f"/problems/{PROBLEM}"
     (used,) = theme["evaluations"]
     path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
+    del used["set_aside"]
     fixed = {**used, "method": "fixed", "revision": theme["revision"]}
     answers.call("PUT", path, fixed)
     link = answers.listed()["theme"]

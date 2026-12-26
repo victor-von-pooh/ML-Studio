@@ -14,6 +14,7 @@ import {
   evaluationOf,
   firstOf,
   secondOf,
+  takenOf,
   themeOf,
 } from './test/themes'
 
@@ -136,6 +137,82 @@ describe('問いと答えの並び', () => {
     fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
     expect(sent[0]!.body).toEqual({ revision: 'r1' })
+  })
+})
+
+describe('評価に使う行', () => {
+  const waiting = secondOf({ problem: null })
+  const makeUrl = `POST /themes/${THEME}/questions/${SECOND}/problem`
+  const make = () => fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
+  const taking = /前のモデルが使っていない行を、評価用に取り分けています。/
+
+  it('取り分けた行の数を測り方に出し, データは元の表の名前のままにする', async () => {
+    const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }
+    await open([
+      themeOf({ evaluations: [takenOf()], questions: [firstOf(), secondOf({ passed })] }),
+    ])
+    const evaluation = screen.getByTestId('theme-evaluation')
+    expect(evaluation).toHaveTextContent(
+      '評価に使う行598 行。次の問題には残りの 2,402 行を渡しました。',
+    )
+    expect(within(evaluation).getByText('sales.csv')).toHaveAttribute('title', '/data/sales.csv')
+    expect(screen.queryByText('見直しが必要')).toBeNull()
+
+    // 直す欄には測っている表の場所を出し, 触らなければ同じ場所のまま送る
+    fireEvent.click(within(evaluation).getByRole('button', { name: '売り場の誤差を直す' }))
+    const place = screen.getByRole('textbox', { name: 'データの場所' })
+    expect(place).toHaveValue(takenOf().data!.source)
+    expect(place).toHaveAccessibleDescription(
+      '評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。',
+    )
+  })
+
+  it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {
+    const reason = '段に分けた問題では、評価に使う行を取り分けられません。'
+    const passed = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason }
+    await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
+    expect(screen.getByTestId('theme-evaluation')).toHaveTextContent(
+      `評価に使う行2 つ目の問いは、前のモデルと同じ行では比べられません。${reason}`,
+    )
+  })
+
+  it('問題を作る間は取り分けていることを伝え, 2 度押せないようにする', async () => {
+    const { sent, actions } = await open([themeOf({ questions: [firstOf(), waiting] })], {
+      [makeUrl]: [[201, themeOf({ revision: 'r2' })]],
+    })
+    expect(screen.queryByText(taking)).toBeNull()
+    make()
+    expect(screen.getByText(taking)).toHaveAttribute('role', 'status')
+    const button = screen.getByRole('button', { name: '問題を作っています。' })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent).toHaveLength(1)
+    expect(screen.queryByText(taking)).toBeNull()
+  })
+
+  it('取り分けた後に問題を作れなくても, 続けて作り直せる', async () => {
+    const failure = '次の問いの問題を作れませんでした。'
+    const taken = { evaluations: [takenOf()], questions: [firstOf(), waiting] }
+    const { sent, actions } = await open(
+      [themeOf({ questions: [firstOf(), waiting] }), themeOf({ ...taken, revision: 'r2' })],
+      {
+        [makeUrl]: [
+          [502, { detail: failure }],
+          [201, themeOf({ revision: 'r3' })],
+        ],
+      },
+    )
+    make()
+    expect(await screen.findByText(failure)).toBeInTheDocument()
+    expect(screen.getByTestId('theme-evaluation')).toHaveTextContent(
+      '598 行。次の問題には残りの 2,402 行を渡します。',
+    )
+    make()
+    // もう取り分けてあるので, 取り分けていることは出さない
+    expect(screen.queryByText(taking)).toBeNull()
+    await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent.map((item) => item.body)).toEqual([{ revision: 'r1' }, { revision: 'r2' }])
   })
 })
 

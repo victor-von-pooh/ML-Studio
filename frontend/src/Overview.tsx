@@ -53,7 +53,7 @@ import {
   labelOf,
   type StageProgress,
 } from './lib/progress'
-import { orderOf } from './lib/themes'
+import { orderOf, passedText } from './lib/themes'
 import { StageDot } from './StageDot'
 import { HOME_PATH, stageUrl, themeUrl, type StageKey } from './stages'
 
@@ -325,6 +325,7 @@ function StageRow({
   waiting,
   afterStale = false,
   parted = false,
+  note = null,
   part,
   partName,
   project,
@@ -338,6 +339,8 @@ function StageRow({
   afterStale?: boolean
   /** 段に分けた問題の行か (推論の未着手の文を段に合わせる) */
   parted?: boolean
+  /** 短い文の下に添える文 (無ければ null) */
+  note?: string | null
   part: string | null
   /** 読み上げのリンクの名前に付ける段の呼び名 (partNameOf. 段の行でなければ null) */
   partName: string | null
@@ -383,6 +386,11 @@ function StageRow({
           : waiting
             ? waitingSummary(stage, item, parted)
             : item.summary || '-'}
+        {note !== null && (
+          <span data-testid={`overview-note-${stage}`} className="block">
+            {note}
+          </span>
+        )}
       </span>
       <OpenLink
         stage={stage}
@@ -537,6 +545,7 @@ function ProgressSection({
         item={progress[stage]}
         waiting={isWaiting(progress, stage)}
         afterStale={isDimmedDone(progress, stage, view)}
+        note={stage === 'data' && view.theme?.passed ? passedText(view.theme.passed) : null}
         part={null}
         partName={null}
         project={project}

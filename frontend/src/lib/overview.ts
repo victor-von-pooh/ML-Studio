@@ -19,6 +19,7 @@ import {
   type ProgressMap,
   type StageProgress,
 } from './progress'
+import type { PassedRows } from './themes'
 
 // 問題のページの値. `GET /api/studio/problems/{識別子}` の応答を読み,
 // 次にすることとカードの頭の文を選ぶ
@@ -127,6 +128,8 @@ export interface ThemeLink {
   decidable: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
+  /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を除いていなければ null) */
+  passed: PassedRows | null
 }
 
 /** 問題のページの値 */
@@ -303,6 +306,16 @@ function toResult(row: Raw, names: ScreenNames | null): InferResult | null {
   }
 }
 
+function toPassed(value: unknown): ThemeLink['passed'] {
+  if (!isRaw(value)) return null
+  const { evaluation_rows, rest_rows, excluded_rows } = value
+  return typeof evaluation_rows === 'number' &&
+    typeof rest_rows === 'number' &&
+    typeof excluded_rows === 'number'
+    ? { evaluation_rows, rest_rows, excluded_rows }
+    : null
+}
+
 function toThemeLink(value: unknown): ThemeLink | null {
   if (!isRaw(value)) return null
   const id = textOf(value.id)
@@ -318,6 +331,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     renewed: value.renewed === true,
     decidable: value.decidable !== false,
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
+    passed: toPassed(value.passed),
   }
 }
 

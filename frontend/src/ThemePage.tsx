@@ -7,10 +7,13 @@ import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import {
+  TAKING_ROWS,
   callStudio,
   dataNameOf,
+  dataSourceOf,
   dayOf,
   evaluationChanges,
+  evaluationRowsTexts,
   latestOf,
   lineText,
   linesOf,
@@ -19,6 +22,7 @@ import {
   questionNameOf,
   reviewTexts,
   sameValue,
+  takesRows,
   type Conclusion,
   type Evaluation,
   type EvaluationInput,
@@ -515,6 +519,11 @@ function QuestionCard({
         )}
         {main && isSettled(question) && answerLink('次の問いへ進む', PRIMARY)}
       </div>
+      {busy && latest === null && takesRows(theme, question) && (
+        <p role="status" className="text-[13px] text-ink-2">
+          {TAKING_ROWS}
+        </p>
+      )}
       {question.conclusions.length > 1 && (
         <details>
           <summary className="cursor-pointer text-[15px] text-ink-2">
@@ -652,7 +661,14 @@ function EvaluationEdit({
           )}
         </Field>
       </div>
-      <Field label="データの場所">
+      <Field
+        label="データの場所"
+        hint={
+          evaluation.set_aside === null
+            ? undefined
+            : '評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。'
+        }
+      >
         {(props) => (
           <TextArea
             {...props}
@@ -751,6 +767,8 @@ function EvaluationView({
   const names = useScreenNames()
   const [editing, setEditing] = useState(false)
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
+  const rows = evaluationRowsTexts(theme, evaluation)
+  const source = dataSourceOf(evaluation)
   if (editing)
     return (
       <li className="border-t border-line pt-4 first:border-t-0 first:pt-0">
@@ -776,10 +794,17 @@ function EvaluationView({
           {`${evaluation.metric.name} (${nameOf(names?.betters, evaluation.metric.better)})`}
         </Row>
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
-        {evaluation.data !== null && (
+        {source !== null && (
           <Row label="データ">
             {/* 場所は長いので名前だけを出し, マウスを乗せると分かるようにする. 直す欄では場所を出す */}
-            <span title={evaluation.data.source}>{dataNameOf(theme, evaluation.data.source)}</span>
+            <span title={source}>{dataNameOf(theme, source)}</span>
+          </Row>
+        )}
+        {rows.length > 0 && (
+          <Row label="評価に使う行">
+            {rows.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
           </Row>
         )}
         {evaluation.conditions !== null && <Row label="測る条件">{evaluation.conditions}</Row>}
@@ -904,9 +929,11 @@ function Ready({
       onTheme(reply.body)
       return reply.body
     }
-    // 見ていた後に直されていたときは, 今の中身を見せてからやり直してもらう
-    const now = reply.status === 409 ? await onReload() : null
-    setFailure(now !== null && now.revision !== theme.revision ? CHANGED : reply.message)
+    // 見ていた後に直されていたときは, 今の中身を見せてからやり直してもらう. 問題を作れなかったときも,
+    // 評価に使う行を取り分けた記録は残っているので, 続けて作り直せるように今の中身に合わせる
+    const now = [409, 502].includes(reply.status ?? 0) ? await onReload() : null
+    const changed = reply.status === 409 && now !== null && now.revision !== theme.revision
+    setFailure(changed ? CHANGED : reply.message)
     return null
   }
   const save: Save = async (method, path, body) => (await call(method, path, body)) !== null

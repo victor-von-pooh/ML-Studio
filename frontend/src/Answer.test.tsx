@@ -467,6 +467,24 @@ describe('途中で断られたとき', () => {
     )
   })
 
+  it('評価に使う行を取り分ける間は, そのことを伝える', async () => {
+    const taking = /前のモデルが使っていない行を、評価用に取り分けています。/
+    const { actions, unmount } = await open([sourceOf({ sets_aside: true })])
+    write('次の問い', '天気を足すと誤差が下がるか')
+    expect(screen.queryByText(taking)).toBeNull()
+    press('確定して次の問いへ進む')
+    expect(screen.getByText(taking)).toHaveAttribute('role', 'status')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    unmount()
+
+    // もう取り分けてあるか, 取り分けない評価なら, 問題を作っていることだけを伝える
+    await open([sourceOf()])
+    write('次の問い', '天気を足すと誤差が下がるか')
+    press('確定して次の問いへ進む')
+    expect(screen.queryByText(taking)).toBeNull()
+    expect(screen.getByText(/次の問いの問題を作っています。/)).toBeInTheDocument()
+  })
+
   it('送っている間は, もう一度押しても 2 度送らない', async () => {
     const { sent, actions } = await open([sourceOf()])
     const button = screen.getByRole('button', { name: '確定する' })
