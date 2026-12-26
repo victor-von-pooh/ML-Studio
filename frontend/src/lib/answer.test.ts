@@ -6,9 +6,11 @@ import {
   SECOND,
   conclusionOf,
   firstOf,
+  secondOf,
   sourceOf,
   themeOf,
 } from '../test/themes'
+import type { Question, Theme } from './themes'
 import {
   answerBody,
   editDraft,
@@ -24,6 +26,7 @@ import {
   keptAnswer,
   readDraft,
   settleNext,
+  unsentOf,
   verdictOf,
   withoutAnswer,
   withoutNext,
@@ -282,13 +285,77 @@ describe('書きかけ', () => {
   })
 
   it('送った答えと次の問いがもう残っているかを見分ける', () => {
-    const source = sourceOf({ theme: themeOf(), question: FIRST })
-    const saved = (touched: Partial<AnswerForm>, from = source) =>
-      isSaved(from, formOf(from, touched))
-    expect(saved({ nextText: '天気を足すと誤差が下がるか' })).toBe(true)
+    const before = sourceOf()
+    const evidence = before.draft.evidence.map((item) => ({
+      ...item,
+      problem: { id: PROBLEM, name: '需要', missing: false },
+    }))
+    const { answer, verdict } = before.draft
+    const latest = conclusionOf({ answer, verdict, evidence })
+    const now = (question: Partial<Question> = {}, theme: Partial<Theme> = {}) =>
+      sourceOf({
+        theme: themeOf({
+          questions: [firstOf({ conclusions: [latest], ...question }), secondOf()],
+          ...theme,
+        }),
+        question: FIRST,
+      })
+    const saved = (touched: Partial<AnswerForm>, after = now()) =>
+      isSaved(before, answerBody(before, formOf(before, { line: '0.5', ...touched })), after)
     expect(saved({})).toBe(true)
-    expect(saved({ nextText: '休日も同じか' })).toBe(false)
-    expect(saved({ answer: '別の答え' })).toBe(false)
+    expect(saved({ nextText: '天気を足すと誤差が下がるか' })).toBe(true)
+    // 1 つでも違えば, 残っているのはほかの画面の答え
+    const touched: Partial<AnswerForm>[] = [
+      { goal: '欠品を減らす' },
+      { metric: '売り切れの数' },
+      { better: 'higher' },
+      { text: '別の問い' },
+      { kind: 'describe' },
+      { line: '0.4' },
+      { answer: '別の答え' },
+      { verdict: 'bad' },
+      { limits: [] },
+      { nextText: '休日も同じか' },
+      { nextText: '天気を足すと誤差が下がるか', nextKind: 'describe' },
+    ]
+    for (const item of touched) expect([item, saved(item)]).toEqual([item, false])
+    // 別の結果を根拠にした答えと, 見直しが要る前の答えは, 送った答えではない
+    const other = conclusionOf({ answer, verdict })
+    expect(saved({}, now({ conclusions: [other] }))).toBe(false)
+    expect(saved({}, now({ marks: [{ target: 'question', id: FIRST }] }))).toBe(false)
     expect(saved({}, sourceOf())).toBe(false)
+  })
+
+  it('次の問いだけを送ったときは, 前提にした答えが替わっていなければ残っているとみなす', () => {
+    const before = again()
+    const sent = answerBody(before, formOf(before, { nextText: '天気を足すと誤差が下がるか' }))
+    const after = (conclusions = firstOf().conclusions) =>
+      sourceOf({
+        theme: themeOf({ questions: [firstOf({ conclusions }), secondOf()] }),
+        question: FIRST,
+      })
+    expect(sent.conclusion).toBeNull()
+    expect(isSaved(before, sent, after())).toBe(true)
+    expect(isSaved(before, sent, before)).toBe(false)
+    const newer = conclusionOf({ version: 2, answer: '使えない。' })
+    expect(isSaved(before, sent, after([conclusionOf(), newer]))).toBe(false)
+  })
+
+  it('答えを確定した問いでは, 書きかけに残った別の問い方を使わない', () => {
+    expect(formOf(again(), { kind: 'describe' }).kind).toBe('usable')
+    const second = sourceOf({ theme: themeOf(), question: SECOND })
+    expect(formOf(second, { kind: 'describe' }).kind).toBe('describe')
+  })
+
+  it('テーマができて送れなくなった, 目指すことと測る項目だけを言い表す', () => {
+    const touched = { goal: '欠品を減らす', metric: '売り切れの数', better: 'higher' } as const
+    expect(unsentOf(sourceOf(), draftOf(touched))).toEqual([])
+    expect(unsentOf(again(), draftOf(touched))).toEqual([
+      '目指すことに書いた「欠品を減らす」',
+      '測る項目に書いた「売り切れの数」',
+      '線の向きに選んだ「以上」',
+    ])
+    const same = { goal: ' 売り切れを減らす ', metric: '誤差', better: 'lower' } as const
+    expect(unsentOf(again(), draftOf(same))).toEqual([])
   })
 })

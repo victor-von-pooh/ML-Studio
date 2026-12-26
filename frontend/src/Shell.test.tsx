@@ -4084,6 +4084,30 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(here()).toBe('/themes/next?project=111111111111')
   })
 
+  it('新しい結果では答えを確定し直せないとき, 次の問いを開くか, 次の問いを足す画面へ進める', async () => {
+    mockProblems([first, second])
+    const held = { ...link, renewed: true, decidable: false }
+    studio.byId['111111111111'] = { status: 200, body: { ...concluded(held), results } }
+    window.history.replaceState(null, '', '/overview?project=111111111111')
+    const { unmount } = render(<Shell />)
+    const step = await screen.findByRole('region', { name: '次にすること' })
+    expect(within(step).getByRole('link', { name: '次の問いを開く' })).toBeInTheDocument()
+    expect(step).not.toHaveTextContent('見直')
+    unmount()
+
+    studio.byId['111111111111'] = {
+      status: 200,
+      body: { ...concluded({ ...held, next: null }), results },
+    }
+    render(<Shell />)
+    const alone = await screen.findByRole('region', { name: '次にすること' })
+    expect(alone).toHaveTextContent(
+      '新しい推論の結果があります。この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。',
+    )
+    fireEvent.click(within(alone).getByRole('link', { name: '次の問いへ進む' }))
+    expect(here()).toBe('/themes/next?project=111111111111')
+  })
+
   it('まだ答えていない問題のページは, テーマの行を出さず, 最新の結果に入り口を出す', async () => {
     mockProblems([first])
     studio.byId['111111111111'] = {

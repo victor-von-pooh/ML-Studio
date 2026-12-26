@@ -546,6 +546,7 @@ describe('答えを確定してから次の問いへ進むまで', () => {
       ...answered,
       review: true,
       renewed: true,
+      decidable: true,
       next: { question: 'n', text: '天気を足すか', problem: '222222222222' },
     })
     expect(renewed).toEqual({
@@ -556,6 +557,23 @@ describe('答えを確定してから次の問いへ進むまで', () => {
       label: '答えを見直す',
     })
     expect(stepOf(infer, answered)).toMatchObject({ to: 'answer', label: '次の問いへ進む' })
+    // 新しい結果では確定し直せなければ, 見直しを勧めずに次の問いを出す
+    const held = { ...answered, review: true, renewed: true, decidable: false }
+    const after = { question: 'n', text: '天気を足すか', problem: '222222222222' }
+    expect(stepOf(infer, { ...held, next: after })).toMatchObject({
+      to: 'problem',
+      label: '次の問いを開く',
+    })
+    expect(stepOf(infer, { ...held, next: { ...after, problem: null } })).toMatchObject({
+      to: 'theme',
+    })
+    expect(stepOf(infer, held)).toEqual({
+      to: 'answer',
+      answered: true,
+      title: '新しい推論の結果があります。',
+      detail: 'この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。',
+      label: '次の問いへ進む',
+    })
     const following = { question: 'n', text: '天気を足すか', problem: '222222222222' }
     expect(stepOf(infer, { ...answered, next: following })).toMatchObject({
       to: 'problem',

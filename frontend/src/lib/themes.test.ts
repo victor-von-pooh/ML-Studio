@@ -1,3 +1,5 @@
+import screenNames from '../test/screen-names.json'
+import themeNames from '../test/theme-names.json'
 import {
   FIRST,
   NEXT_PROBLEM,
@@ -23,6 +25,7 @@ import {
   themeChanges,
 } from './themes'
 
+const names = { ...screenNames, ...themeNames }
 const evaluationMark = { target: 'evaluation' as const, id: evaluationOf().id }
 const questionMark = { target: 'question' as const, id: FIRST }
 
@@ -157,12 +160,12 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
 
 describe('答えを書いている間に変わった所の文', () => {
   it('テーマが消されたときと, 新しく付いたときを伝える', () => {
-    expect(themeChanges(themeOf(), null, FIRST)).toEqual([
+    expect(themeChanges(themeOf(), null, FIRST, names)).toEqual([
       'このテーマは消されました。もう一度確定すると、新しいテーマとして残ります。',
     ])
-    expect(themeChanges(null, themeOf(), FIRST)).toEqual([
+    expect(themeChanges(null, themeOf(), FIRST, names)).toEqual([
       'この問題は、テーマ「売り切れを減らす」の問いになりました。',
-      'この問いの答えは、「平日の発注には使える。」で確定されました。',
+      'この問いの答えは、「条件付き」で確定されました。分かったことは「平日の発注には使える。」です。',
     ])
   })
 
@@ -174,14 +177,19 @@ describe('答えを書いている間に変わった所の文', () => {
         firstOf({
           text: '休日の発注にも使ってよいか',
           line: 0.4,
-          conclusions: [conclusionOf(), conclusionOf({ version: 2, answer: '使えない。' })],
+          kind: 'describe',
+          conclusions: [
+            conclusionOf(),
+            conclusionOf({ version: 2, answer: '使えない。', verdict: null }),
+          ],
         }),
         secondOf(),
       ],
     })
-    expect(themeChanges(themeOf(), after, FIRST)).toEqual([
+    expect(themeChanges(themeOf(), after, FIRST, names)).toEqual([
       '目指すことが「欠品を減らす」に変わりました。',
       'この問いの文が「休日の発注にも使ってよいか」に変わりました。',
+      '問い方が「どうなっているか」に変わりました。',
       '線が 0.5 から 0.4 に変わりました。',
       '測り方が変わりました。',
       'この問いの答えは、「使えない。」で確定されました。',
@@ -190,10 +198,10 @@ describe('答えを書いている間に変わった所の文', () => {
 
   it('ほかの問いだけが変わったときも, 空にはしない', () => {
     const after = themeOf({ questions: [firstOf()] })
-    expect(themeChanges(themeOf(), after, FIRST)).toEqual([
+    expect(themeChanges(themeOf(), after, FIRST, names)).toEqual([
       '同じテーマのほかの問いが変わりました。',
     ])
-    expect(themeChanges(themeOf(), themeOf({ scope: '全店' }), FIRST)).toEqual([
+    expect(themeChanges(themeOf(), themeOf({ scope: '全店' }), FIRST, names)).toEqual([
       'このテーマの記録が変わりました。',
     ])
   })

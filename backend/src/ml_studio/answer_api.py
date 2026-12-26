@@ -31,18 +31,14 @@ from ml_studio.theme_problems import (
     problem_name,
     source_problem,
 )
-from ml_studio.theme_records import (
-    AnswerInput,
-    Evaluation,
-    Question,
-    Seen,
-)
+from ml_studio.theme_records import AnswerInput, Seen
 from ml_studio.theme_results import (
     VERDICT_DRAFTS,
     check_decided,
     choices_of,
     level_of,
     read_source,
+    used_evaluation,
 )
 from ml_studio.theme_store import (
     CHANGED_THEME,
@@ -78,30 +74,6 @@ LEFT_BEHIND = (
     "次の問いの問題「{}」を作りましたが、問いにつなげませんでした。ホームで"
     "この問題を消してから、もう一度作ってください。"
 )
-
-
-def used_evaluation(
-    stored: StoredTheme, question: Question
-) -> Optional[Evaluation]:
-    """
-    問いが使う評価を返す関数
-
-    Parameters
-    ----------
-    stored: StoredTheme
-        問いのあるテーマ
-    question: Question
-        問い
-
-    Returns
-    ----------
-    evaluation: Optional[Evaluation]
-        評価. テーマを読めないか評価が無ければ None
-    """
-    theme = stored.theme
-    evaluation = theme.evaluation(question.evaluation) if theme else None
-
-    return evaluation
 
 
 async def make_problem(

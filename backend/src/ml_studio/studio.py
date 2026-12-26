@@ -45,7 +45,7 @@ from ml_studio.stages import (
 from ml_studio.theme_api import add_theme_routes, theme_links
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import THEME_NAMES
-from ml_studio.theme_results import final_results, is_renewed
+from ml_studio.theme_results import UNREAD_STATE, review_state
 from ml_studio.theme_store import ThemeError, ThemeStore
 from ml_studio.version import studio_version
 
@@ -496,10 +496,9 @@ def create_studio_api(
 
     async def read_latest(
         stages: StageClient, problem: str, parted: bool
-    ) -> tuple[dict[str, Any], bool]:
+    ) -> tuple[dict[str, Any], dict[str, bool]]:
         """
-        問題のページに出す推論の結果と, 答えを確定した後に新しい結果が出たか
-        を読む関数
+        問題のページに出す推論の結果と, 答えを見直すかどうかの値を読む関数
 
         Parameters
         ----------
@@ -512,9 +511,8 @@ def create_studio_api(
 
         Returns
         ----------
-        latest: tuple[dict[str, Any], bool]
-            overview_results の値と, 新しい結果が出たか. テーマを読めないか,
-            問いに付いていなければ False
+        latest: tuple[dict[str, Any], dict[str, bool]]
+            overview_results の値と review_state の値
 
         Raises
         ----------
@@ -526,11 +524,47 @@ def create_studio_api(
             attached = await run_in_threadpool(store.attached, problem)
         except ThemeError:
             attached = None
-        question = attached[1] if attached else None
-        renewed = is_renewed(problem, final_results(found, parted), question)
-        latest = (overview_results(found), renewed)
+        state = review_state(problem, found, attached, parted)
+        latest = (overview_results(found), state)
 
         return latest
+
+    async def read_review(
+        stages: StageClient,
+        row: dict[str, Any],
+        link: Optional[dict[str, Any]],
+    ) -> Optional[dict[str, Any]]:
+        """
+        一覧の 1 件の, テーマと問いの値を読む関数
+
+        見直しが必要な問いだけは, 一覧でも問題のページと同じことを勧めるため
+        に, 推論の結果も読む (ほかの問題の結果は, 一覧を遅くしないために
+        読まない)
+
+        Parameters
+        ----------
+        stages: StageClient
+            段階の API を呼ぶもの
+        row: dict[str, Any]
+            問題の設定の段階の GET /problems の行
+        link: Optional[dict[str, Any]]
+            theme_links の値. テーマに付いていなければ None
+
+        Returns
+        ----------
+        review: Optional[dict[str, Any]]
+            link に, 結果を読んだときだけ review_state の値を足したもの
+        """
+        if link is None or not link["review"]:
+            return link
+        parted = bool(part_names(row.get("parts")))
+        try:
+            _, state = await read_latest(stages, row["id"], parted)
+        except StageError:
+            return link
+        review = {**link, **state}
+
+        return review
 
     @api.get("/problems")
     async def list_problems(theme: Optional[str] = None) -> dict[str, Any]:
@@ -549,7 +583,7 @@ def create_studio_api(
         Returns
         ----------
         body: dict[str, Any]
-            items (read_items の項目に, テーマに付いていれば theme_links の
+            items (read_items の項目に, テーマに付いていれば read_review の
             値, 付いていなければ None の theme を足したもの)
         """
         stages = client.for_request(request_seconds)
@@ -562,10 +596,14 @@ def create_studio_api(
                 for row in rows
                 if row["id"] in links and links[row["id"]]["id"] == theme
             ]
-        items = await read_items(stages, rows)
+        items, *reviews = await asyncio.gather(
+            read_items(stages, rows),
+            *(read_review(stages, row, links.get(row["id"])) for row in rows),
+        )
         body = {
             "items": [
-                {**item, "theme": links.get(item["id"])} for item in items
+                {**item, "theme": review}
+                for item, review in zip(items, reviews, strict=True)
             ]
         }
 
@@ -587,7 +625,7 @@ def create_studio_api(
             一覧の 1 件の項目に, experiments (段ごとの実験. 読めなければ
             None) と results (推論の結果. 読めなければ None) を足したもの.
             読めない問題は 2 つとも None. テーマに付いていれば, theme には
-            renewed (答えを確定した後に新しい推論の結果が出たか) も入れる
+            review_state の値も入れる
 
         Raises
         ----------
@@ -626,12 +664,14 @@ def create_studio_api(
             ):
                 raise value
         # 結果を読めないときは, 新しい結果が出たとは言わない
-        shown, renewed = (
-            (None, False) if isinstance(results, BaseException) else results
+        shown, state = (
+            (None, UNREAD_STATE)
+            if isinstance(results, BaseException)
+            else results
         )
         found = {
             **items[0],
-            "theme": {**theme, "renewed": renewed} if theme else None,
+            "theme": {**theme, **state} if theme else None,
             "experiments": (
                 None if isinstance(experiments, BaseException) else experiments
             ),

@@ -666,7 +666,8 @@ def test_second_answer(answers: Answers) -> None:
     assert links[second]["next"]["problem"] == last
     assert links[last]["answered"] is False and links[last]["next"] is None
     page = answers.call("GET", f"/problems/{second}")
-    assert page["theme"] == {**links[second], "renewed": False}
+    state = {"renewed": False, "decidable": True}
+    assert page["theme"] == {**links[second], **state}
 
 
 def test_answer_only(answers: Answers) -> None:
@@ -1208,6 +1209,107 @@ def test_renewed(answers: Answers) -> None:
     assert answers.call("GET", page)["theme"]["renewed"] is False
     seen = answers.draft()
     assert seen["renewed"] is False and seen["result"]["id"] == "result-2"
+
+
+@pytest.mark.parametrize(
+    ("kind", "method", "level", "decidable"),
+    [
+        ("usable", "fixed", "good", True),
+        ("usable", "fixed", "bad", True),
+        ("usable", "fixed", "unclear", False),
+        ("usable", "fixed", "unknown", False),
+        ("choose", "fixed", "unclear", False),
+        ("describe", "fixed", "unclear", True),
+        ("usable", "human", "unknown", True),
+        ("usable", "human", "unclear", False),
+    ],
+)
+def test_decidable(
+    answers: Answers, kind: str, method: str, level: str, decidable: bool
+) -> None:
+    """
+    答えを確定した後の新しい結果で確定し直せるかを, 確定するときと同じ規則で
+    問題のページに返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    kind: str
+        問い方
+    method: str
+        評価の測り方
+    level: str
+        新しい推論の結果の判定の色
+    decidable: bool
+        確定し直せるか
+
+    Returns
+    ----------
+    None
+    """
+    evaluation = {**answers.draft()["draft"]["evaluation"], "method": method}
+    compare = ["今のやり方"] if kind == "choose" else []
+    question = {"text": "問い", "kind": kind, "compare": compare}
+    verdict = "bad" if kind == "usable" else None
+    conclusion = {**CONCLUSION, "verdict": verdict}
+    answers.answer(
+        evaluation=evaluation, question=question, conclusion=conclusion
+    )
+    page = f"/problems/{PROBLEM}"
+    theme = answers.call("GET", page)["theme"]
+    assert theme["renewed"] is False and theme["decidable"] is True
+
+    later = "2126-12-01T10:00:00+09:00"
+    answers.results.append(brief(level, created_at=later))
+    theme = answers.call("GET", page)["theme"]
+    assert theme["renewed"] is True and theme["decidable"] is decidable
+    # 問題のページの値と, 確定できるかが食い違わない
+    answers.answer(
+        question=question,
+        conclusion=conclusion,
+        next_question=None,
+        status=201 if decidable else 400,
+    )
+
+
+def test_list_review(answers: Answers) -> None:
+    """
+    見直しが必要な問いだけは, 一覧でも推論の結果を読み, 問題のページと同じ値を
+    返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+
+    def listed() -> dict[str, Any]:
+        items = answers.call("GET", "/problems")["items"]
+        found = {item["id"]: item["theme"] for item in items}
+        return dict(found[PROBLEM])
+
+    answers.answer()
+    later = "2126-12-01T10:00:00+09:00"
+    answers.results.append(brief("unclear", created_at=later))
+    link = listed()
+    assert link["review"] is False and "renewed" not in link
+
+    # 答えを確定した後に線を決めると, 見直しが必要になる
+    answers.answer(question={**QUESTION, "line": 0.9}, conclusion=None)
+    link = listed()
+    assert link["review"] is True
+    assert link["renewed"] is True and link["decidable"] is False
+    assert link == answers.call("GET", f"/problems/{PROBLEM}")["theme"]
+
+    # 結果を読めなくても, 一覧は出す
+    answers.fail = {"results"}
+    link = listed()
+    assert link["review"] is True and "renewed" not in link
 
 
 def test_renewed_first(answers: Answers) -> None:

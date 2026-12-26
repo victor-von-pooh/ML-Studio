@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { AnswerPage, type AnswerActions } from './Answer'
 import { readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
-import { stubStudio, type Answer } from './test/themeFetch'
+import { stubAnswers, stubStudio, type Answer } from './test/themeFetch'
 import {
   FIRST,
   NEXT_PROBLEM,
@@ -31,19 +31,22 @@ const answered = (changed: Partial<Answered> = {}): Answered => ({
   ...changed,
 })
 
+/** 画面から開く先 */
+const actionsOf = () => ({
+  onOpenStage: vi.fn<AnswerActions['onOpenStage']>(),
+  onOpenProblem: vi.fn<AnswerActions['onOpenProblem']>(),
+  onOpenTheme: vi.fn<AnswerActions['onOpenTheme']>(),
+  onNext: vi.fn<AnswerActions['onNext']>(),
+  onLeave: vi.fn<AnswerActions['onLeave']>(),
+})
+
 /** 画面を出して, 読み終えるまで待つ */
 async function open(sources: AnswerSource[], posts: Answer[] = [[201, answered()]]) {
   const sent = stubStudio({
     [`GET ${URL}`]: sources.map((source): Answer => [200, source]),
     [`POST ${URL}`]: posts,
   })
-  const actions = {
-    onOpenStage: vi.fn<AnswerActions['onOpenStage']>(),
-    onOpenProblem: vi.fn<AnswerActions['onOpenProblem']>(),
-    onOpenTheme: vi.fn<AnswerActions['onOpenTheme']>(),
-    onNext: vi.fn<AnswerActions['onNext']>(),
-    onLeave: vi.fn<AnswerActions['onLeave']>(),
-  }
+  const actions = actionsOf()
   const view = render(<AnswerPage project={PROBLEM} {...actions} />)
   await screen.findByRole('heading', { level: 1 })
   return { sent, actions, ...view }
@@ -346,6 +349,13 @@ describe('書いている間に推論の結果が替わったとき', () => {
 })
 
 describe('途中で断られたとき', () => {
+  /** 下書きの根拠のまま, 答えが残った問い */
+  const evidence = sourceOf().draft.evidence.map((item) => ({
+    ...item,
+    problem: { id: PROBLEM, name: '需要', missing: false },
+  }))
+  const saved = firstOf({ conclusions: [conclusionOf({ evidence })] })
+
   it('答えは残り問題だけを作れなかったら, テーマの画面から続けてもらう', async () => {
     const failure = 'ディスクの空きを確かめてください。'
     const { actions } = await open(
@@ -390,7 +400,7 @@ describe('途中で断られたとき', () => {
   })
 
   it('前に送った答えがもう残っていたら, 同じ次の問いへそのまま進む', async () => {
-    const theme = themeOf({ questions: [firstOf(), secondOf()] })
+    const theme = themeOf({ questions: [saved, secondOf()] })
     const { sent, actions } = await open(
       [sourceOf(), sourceOf({ theme, question: FIRST })],
       [
@@ -415,7 +425,7 @@ describe('途中で断られたとき', () => {
   })
 
   it('答えだけを送って残っていたら, もう送らずにテーマの画面を開く', async () => {
-    const theme = themeOf({ questions: [firstOf()] })
+    const theme = themeOf({ questions: [saved] })
     const { sent, actions } = await open(
       [sourceOf(), sourceOf({ theme, question: FIRST })],
       [[409, { detail: 'ほかの画面で直されていました。' }]],
@@ -444,6 +454,156 @@ describe('途中で断られたとき', () => {
     fireEvent.submit(button.closest('form')!)
     await waitFor(() => expect(actions.onNext).toHaveBeenCalled())
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe('2 つの画面で同じ問いを開いたとき', () => {
+  /** 同じ中身を読み書きする画面を, もう 1 つ出す */
+  async function another() {
+    const actions = actionsOf()
+    const { container } = render(<AnswerPage project={PROBLEM} {...actions} />)
+    const view = within(container)
+    await view.findByRole('heading', { level: 1 })
+    return {
+      actions,
+      view,
+      write: (name: string, value: string) =>
+        fireEvent.change(view.getByRole('textbox', { name }), { target: { value } }),
+      choose: (name: string) => fireEvent.click(view.getByRole('radio', { name })),
+      press: (name: string) => fireEvent.click(view.getByRole('button', { name })),
+    }
+  }
+
+  it('目指すことだけを直した側も, 答えが違えば知らせ, 送った答えと書いた文を残す', async () => {
+    const store = stubAnswers()
+    const [first, second] = [await another(), await another()]
+    first.choose('使えない')
+    first.press('確定する')
+    await waitFor(() => expect(first.actions.onOpenTheme).toHaveBeenCalled())
+
+    second.write('目指すこと', '欠品を月 3 件まで減らす')
+    second.press('確定する')
+    const alert = await second.view.findByRole('alert')
+    expect(alert).toHaveTextContent('この問題は、テーマ「売り切れを減らす」の問いになりました。')
+    // 分かったことの文が同じでも, 選んだ答えの違いが分かる
+    expect(alert).toHaveTextContent(
+      'この問いの答えは、「使えない」で確定されました。分かったことは「12 店のうち 3 店で発注を増やす。」です。',
+    )
+    expect(alert).toHaveTextContent('もう一度確定してください。')
+    expect(second.actions.onOpenTheme).not.toHaveBeenCalled()
+    // 触っていない答えも, 相手の答えに替えずに送ったときのまま残す
+    expect(second.view.getByRole('radio', { name: '条件付き' })).toBeChecked()
+    expect(readDraft(PROBLEM)).toMatchObject({
+      touched: { goal: '欠品を月 3 件まで減らす', verdict: 'unclear' },
+      result: RESULT,
+    })
+    // 送れなくなった目指すことは, 書いた文を出して直せる所を伝える
+    expect(
+      second.view.getByText(
+        /^目指すことに書いた「欠品を月 3 件まで減らす」は、保存されていません。/,
+      ),
+    ).toBeInTheDocument()
+
+    second.press('確定する')
+    await waitFor(() => expect(second.actions.onOpenTheme).toHaveBeenCalledWith(THEME))
+    const [question] = store.source.theme!.questions
+    expect(question!.conclusions.map((item) => item.verdict)).toEqual(['bad', 'unclear'])
+    expect(store.sent).toHaveLength(3)
+  })
+
+  it('文だけを直した側の答えに, 相手が選んだ答えを混ぜない', async () => {
+    const store = stubAnswers()
+    const [first, second] = [await another(), await another()]
+    first.choose('使えない')
+    first.write('分かったこと', '誤差が大きい。')
+    first.press('限界 1 を消す')
+    first.press('確定する')
+    await waitFor(() => expect(first.actions.onOpenTheme).toHaveBeenCalled())
+
+    second.write('分かったこと', '平日の発注には使える。')
+    second.press('確定する')
+    await second.view.findByRole('alert')
+    second.press('確定する')
+    await waitFor(() => expect(second.actions.onOpenTheme).toHaveBeenCalled())
+    expect(store.source.theme!.questions[0]!.conclusions.at(-1)).toMatchObject({
+      answer: '平日の発注には使える。',
+      verdict: 'unclear',
+      limits: ['休日は確かめていない。'],
+    })
+  })
+
+  it('問いの文と問い方と測る項目と線が替わっていたら, 替わった所を全て出す', async () => {
+    stubAnswers()
+    const [first, second] = [await another(), await another()]
+    first.write('問い', '休日の発注に使ってよいか')
+    first.write('測る項目', '売り切れの数')
+    first.write('線', '3')
+    first.press('確定する')
+    await waitFor(() => expect(first.actions.onOpenTheme).toHaveBeenCalled())
+
+    second.choose('どうなっているか')
+    second.press('確定する')
+    const alert = await second.view.findByRole('alert')
+    expect(
+      within(alert)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'この問題は、テーマ「売り切れを減らす」の問いになりました。',
+      'この問いの答えは、「条件付き」で確定されました。分かったことは「12 店のうち 3 店で発注を増やす。」です。',
+      'この問いの文が「休日の発注に使ってよいか」に変わりました。',
+      '問い方が「使ってよいか」に変わりました。',
+      '線を 3 に決めました。',
+      '測る項目が「誤差」から「売り切れの数」に変わりました。',
+    ])
+    // 確定した問いの問い方は変えられないので, 選んでいなかった答えを選んでもらう
+    expect(second.view.queryByRole('group', { name: '問い方' })).toBeNull()
+    expect(second.view.queryByTestId('field-error')).toBeNull()
+    second.press('確定する')
+    expect(await second.view.findByTestId('field-error')).toHaveTextContent(
+      '答えを選んでください。',
+    )
+  })
+
+  it('返事が届かなかっただけなら, 知らせを出さずに, 送った次の問いへ進む', async () => {
+    const store = stubAnswers()
+    const { actions, view, ...screenOf } = await another()
+    screenOf.write('目指すこと', '欠品を減らす')
+    screenOf.write('測る項目', '売り切れの数')
+    screenOf.write('線', '３')
+    screenOf.write('次の問い', '休日も同じか')
+    store.silent = true
+    screenOf.press('確定して次の問いへ進む')
+    expect(await view.findByRole('alert')).toHaveTextContent('確定できませんでした。')
+    screenOf.press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(store.source.theme!.questions).toHaveLength(2)
+    expect(store.source.theme!.questions[0]!.conclusions).toHaveLength(1)
+    expect(readDraft(PROBLEM).touched).toEqual({})
+  })
+
+  it('前の答えのまま足した次の問いの返事が届かなくても, もう一度押すと先へ進む', async () => {
+    const theme = themeOf({ questions: [firstOf()] })
+    const store = stubAnswers(
+      sourceOf({
+        theme,
+        question: FIRST,
+        renewed: true,
+        result: { id: 'dddddddddddd', level: 'unclear' },
+        verdicts: [],
+        undecided: { reason: '差がはっきりしません。', next: '', path: null },
+      }),
+    )
+    const { actions, view, ...screenOf } = await another()
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(/^次の問いへ進む$/)
+    screenOf.write('次の問い', '休日も同じか')
+    store.silent = true
+    screenOf.press('次の問いへ進む')
+    expect(await view.findByText('確定できませんでした。')).toBeInTheDocument()
+    screenOf.press('次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(store.source.theme!.questions).toHaveLength(2)
   })
 })
 

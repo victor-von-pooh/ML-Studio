@@ -29,7 +29,7 @@ export interface HomeStep {
 export const NO_STEP =
   '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。'
 
-/** 答えを確定した問題の行に出す短い文 (無い行き先は, 問題のページと同じ文のまま) */
+/** 答えを確定した問題の行に出す短い文 (無い行き先は, 問題のページのボタンと同じ文) */
 const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
   problem: '答えを確定しました。',
   theme: '次の問いの問題を作る',
@@ -53,7 +53,7 @@ export function homeStepOf(view: Overview): HomeStep {
   const step = overviewStepOf(view, null)
   if (step === null) return { part: null, text: NO_STEP }
   const answer = answerStepOf(view, step)
-  if (answer?.answered) return { part: null, text: HOME_ANSWER[answer.to] ?? answer.title }
+  if (answer?.answered) return { part: null, text: HOME_ANSWER[answer.to] ?? answer.label }
   if (step.stage === null) return { part: null, text: step.detail }
   const label = labelOf(step.stage)
   const text = !step.opens

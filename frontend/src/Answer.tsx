@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import {
   answerBody,
   askedOf,
+  draftAfter,
   editDraft,
   evaluationOf,
   evidenceOf,
@@ -19,10 +20,13 @@ import {
   previousOf,
   readDraft,
   settleNext,
+  sourceChanges,
+  unsentOf,
   verdictOf,
   withoutAnswer,
   withoutNext,
   writeDraft,
+  type AnswerBody,
   type AnswerDraft,
   type AnswerForm,
   type AnswerSource,
@@ -41,7 +45,6 @@ import {
   orderOf,
   reviewTexts,
   sideOf,
-  themeChanges,
   type AnswerVerdict,
   type Reply,
 } from './lib/themes'
@@ -510,12 +513,8 @@ function Ready({
     requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
   }, [])
 
-  const post = (seen: AnswerSource) =>
-    callStudio<Answered>(
-      'POST',
-      `/problems/${encodeURIComponent(project)}/answer`,
-      answerBody(seen, formOf(seen, draft)),
-    )
+  const post = (body: AnswerBody) =>
+    callStudio<Answered>('POST', `/problems/${encodeURIComponent(project)}/answer`, body)
   const send = async () => {
     setChecked(true)
     if (Object.keys(formErrors(source, form, outdated)).length > 0) {
@@ -529,30 +528,34 @@ function Ready({
     setChanges([])
     // 前の答えのまま次の問いだけを足したときは, 書きかけの答えを残す
     const left = isHeld(source, form) ? withoutNext(draft) : { ...draft, touched: {} }
-    let reply = await post(source)
+    const sent = answerBody(source, form)
+    let reply = await post(sent)
     if (!reply.ok && reply.status === 409) {
       // ほかの画面で直されたか, 推論の結果が新しくなったか, 前に送った返事が届いていなかった
       const again = await readSource(project)
       const now = again.ok ? again.body : null
-      if (now?.theme && isSaved(now, formOf(now, draft))) {
+      if (now?.theme && isSaved(source, sent, now)) {
         // 送った内容はもう残っている. 続きの, 次の問いへ進むことだけを行う
-        if (form.nextText.trim() === '') {
+        const { question, next_question } = sent
+        if (next_question === null) {
           writeDraft(project, left)
           onOpenTheme(now.theme.id)
           return
         }
-        reply = await post(now)
+        reply = await post({
+          revision: now.theme.revision,
+          result: now.result?.id ?? null,
+          question,
+          conclusion: null,
+          next_question,
+        })
       } else if (now !== null) {
-        const changed = [
-          ...(now.result?.id === source.result?.id ? [] : ['推論の結果が新しくなりました。']),
-          ...(now.theme?.revision === source.theme?.revision
-            ? []
-            : themeChanges(source.theme, now.theme, now.question)),
-        ]
+        const changed = sourceChanges(source, sent, now, names)
         if (changed.length > 0) {
           setChanges(changed)
           setSource(now)
-          setDraft(settleNext(now, draft))
+          edit(draftAfter(source, draft, now))
+          setChecked(false)
           setSending({ status: 'idle' })
           bringNotice()
           return
@@ -596,6 +599,7 @@ function Ready({
   const reviews = theme === null || question === null ? [] : reviewTexts(theme, question)
   const following = followingOf(source)
   const evidence = evidenceOf(source)
+  const unsent = unsentOf(source, draft)
   const stuck = isStuck(source, form)
   const held = isHeld(source, form)
   const choosing = form.kind === 'usable' && source.verdicts.length > 0
@@ -625,14 +629,18 @@ function Ready({
           </a>
         </p>
         <h1 className="text-[28px] leading-tight font-bold break-words max-sm:text-[24px]">
-          {previous === null ? '答えを決めて、次の問いへ進む' : '答えを見直して、次の問いへ進む'}
+          {previous === null
+            ? '答えを決めて、次の問いへ進む'
+            : held
+              ? '次の問いへ進む'
+              : '答えを見直して、次の問いへ進む'}
         </h1>
         <p className="mt-1 text-[15px] text-ink-2">
           {previous === null
             ? `${evidence.length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。直してから確定してください。確定した答えは、後から見返せます。`
             : source.renewed
-              ? '答えを確定した後に、新しい推論の結果が出ました。答えを見直して確定しても、前の答えは残ります。'
-              : '前に確定した答えを出しています。直して確定すると、前の答えも残ります。'}
+              ? `答えを確定した後に、新しい推論の結果が出ました。${held ? '' : '答えを見直して確定しても、前の答えは残ります。'}`
+              : 'この問いの答えは、もう確定しています。直して確定すると、前の答えも残ります。'}
         </p>
       </header>
 
@@ -645,8 +653,11 @@ function Ready({
               ))}
             </ul>
             <p>
-              書いた文はそのまま残しています。変わった所を確かめてから、もう一度確定してください。
+              {`書いた文はそのまま残しています。変わった所を確かめてから、${unchanged ? '続けてください' : 'もう一度確定してください'}。`}
             </p>
+            {previous !== null && !unchanged && (
+              <p>確定すると、この画面に出ている答えが新しい答えになります。前の答えも残ります。</p>
+            )}
           </Alert>
         </div>
       )}
@@ -678,6 +689,11 @@ function Ready({
             {`「${theme.goal}」`}
           </a>
           {`の ${orderOf(order)}の問い`}
+        </p>
+      )}
+      {unsent.length > 0 && (
+        <p className="text-[15px] text-ink-2">
+          {`${unsent.join('と、')}は、保存されていません。使うときは、上のテーマの画面で直してください。`}
         </p>
       )}
 

@@ -1,5 +1,16 @@
 import screenNames from './screen-names.json'
 import themeNames from './theme-names.json'
+import type { AnswerBody, AnswerSource } from '../lib/answer'
+import {
+  FIRST,
+  NEXT_PROBLEM,
+  PROBLEM,
+  conclusionOf,
+  firstOf,
+  secondOf,
+  sourceOf,
+  themeOf,
+} from './themes'
 
 // テーマの画面のテストで, ML-Studio の API の代わりに応答する fetch
 
@@ -41,4 +52,86 @@ export function stubStudio(replies: Record<string, Answer[]>): Sent[] {
     }),
   )
   return sent
+}
+
+/** 確定の API の代わり */
+export interface AnswerStore {
+  /** 今の画面の元の値 */
+  source: AnswerSource
+  /** 真にすると, 次の確定を残した後に返事を返さない */
+  silent: boolean
+  /** 受けた確定 (断ったものも含む) */
+  sent: AnswerBody[]
+}
+
+/**
+ * 確定した答えを本当に残す, 確定の API に替える. 開いている全ての画面が同じ中身を読み書きするので, 2 つの
+ * 画面で同じ問いを開いたときと, 返事が届かなかったときを通せる. 断り方は ML-Studio と同じに, 見ていた
+ * テーマのバージョンか推論の結果が今と違えば 409 にする
+ *
+ * @param source - 初めの画面の元の値
+ */
+export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
+  const store: AnswerStore = { source, silent: false, sent: [] }
+  const confirm = (body: AnswerBody): [number, unknown] => {
+    const { theme, result } = store.source
+    const seen = 'revision' in body ? body.revision : null
+    if (seen !== (theme?.revision ?? null))
+      return [409, { detail: 'ほかの画面で、記録が変わっていました。' }]
+    if (body.conclusion !== null && body.result !== (result?.id ?? null))
+      return [409, { detail: '推論の結果が新しくなりました。' }]
+    const before = theme?.questions[0]
+    const conclusions = [...(before?.conclusions ?? [])]
+    const problem = { id: PROBLEM, name: '需要', missing: false }
+    if (body.conclusion !== null)
+      conclusions.push(
+        conclusionOf({
+          ...body.conclusion,
+          version: conclusions.length + 1,
+          evidence: body.conclusion.evidence.map((item) => ({ ...item, problem })),
+        }),
+      )
+    const following = theme?.questions.slice(1) ?? []
+    const next = body.next_question
+    const same = following.find((item) => item.text === next?.text)
+    if (next !== null && same === undefined)
+      following.push(
+        secondOf({
+          ...next,
+          problem: { id: NEXT_PROBLEM, name: next.text, missing: false },
+          premises: [{ question: FIRST, conclusion: conclusions.length }],
+        }),
+      )
+    const made = themeOf({
+      goal: theme?.goal ?? ('goal' in body ? body.goal : ''),
+      revision: `r${store.sent.length}`,
+      evaluations:
+        theme?.evaluations ??
+        ('evaluation' in body ? [{ ...body.evaluation, id: 'eeeeeeeeeeee' }] : []),
+      questions: [firstOf({ ...body.question, conclusions }), ...following],
+    })
+    store.source = { ...store.source, theme: made, question: FIRST, renewed: false }
+    const answered = {
+      theme: made,
+      question: FIRST,
+      next: next === null ? null : { question: following.at(-1)!.id, problem: NEXT_PROBLEM },
+      failure: null,
+    }
+    return [201, answered]
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+      if (url.endsWith('/names')) return json(200, { ...screenNames, ...themeNames })
+      if (init?.method !== 'POST') return json(200, store.source)
+      const body = JSON.parse(String(init.body)) as AnswerBody
+      store.sent.push(body)
+      const reply = confirm(body)
+      if (!store.silent) return json(...reply)
+      store.silent = false
+      throw new TypeError('Failed to fetch')
+    }),
+  )
+  return store
 }

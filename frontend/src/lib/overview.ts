@@ -121,8 +121,10 @@ export interface ThemeLink {
   answered: boolean
   /** 答えの見直しが必要か */
   review: boolean
-  /** 答えを確定した後に, 新しい推論の結果が出たか (一覧では読まないので偽) */
+  /** 答えを確定した後に, 新しい推論の結果が出たか (一覧では, 見直しが必要な問いだけを読む. ほかは偽) */
   renewed: boolean
+  /** 今の推論の結果で, 答えを確定し直せるか (`renewed` と一緒に読む. 読んでいなければ真) */
+  decidable: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
 }
@@ -314,6 +316,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     answered: value.answered === true,
     review: value.review === true,
     renewed: value.renewed === true,
+    decidable: value.decidable !== false,
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
   }
 }
@@ -523,15 +526,19 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
       detail: '',
       label: '結論を確定して、次の問いへ進む',
     }
-  if (theme.renewed)
+  // 新しい結果では答えを確定し直せないときは, 見直しを勧めずに, 前の答えのまま次の問いへ進める
+  const held = theme.renewed && !theme.decidable
+  if (theme.renewed && (!held || theme.next === null))
     return {
       to: 'answer',
       answered: true,
       title: '新しい推論の結果があります。',
-      detail: '答えを見直してください。',
-      label: '答えを見直す',
+      detail: held
+        ? 'この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。'
+        : '答えを見直してください。',
+      label: held ? '次の問いへ進む' : '答えを見直す',
     }
-  if (theme.review)
+  if (theme.review && !held)
     return {
       to: 'answer',
       answered: true,

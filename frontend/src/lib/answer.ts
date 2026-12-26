@@ -1,11 +1,16 @@
+import type { ScreenNames } from './names'
 import { readStorage, writeStorage } from './storage'
 import {
   ANSWER_VERDICTS,
   QUESTION_KINDS,
+  evaluationChanges,
   latestOf,
   linesOf,
   numberOf,
+  questionChanges,
   sameValue,
+  sideOf,
+  themeChanges,
   type AnswerVerdict,
   type Better,
   type Conclusion,
@@ -164,7 +169,8 @@ export const isOutdated = (source: AnswerSource, draft: AnswerDraft): boolean =>
   RESULT_FIELDS.some((key) => draft.touched[key] !== undefined)
 
 /**
- * 下書きに, 使う人が触った欄を重ねる. 前の推論の結果を見て選んだ答えは, 選び直してもらうために外す
+ * 下書きに, 使う人が触った欄を重ねる. 前の推論の結果を見て選んだ答えは, 選び直してもらうために外す.
+ * 答えを確定した問いの問い方は変えられないので, 書きかけに別の問い方が残っていても使わない
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -172,6 +178,7 @@ export const isOutdated = (source: AnswerSource, draft: AnswerDraft): boolean =>
  */
 export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   const form = { ...initialForm(source, draft.touched.kind), ...draft.touched }
+  if (previousOf(source) !== null) form.kind = askedOf(source)?.kind ?? form.kind
   return isOutdated(source, draft) ? { ...form, verdict: null } : form
 }
 
@@ -294,15 +301,6 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
 }
 
 /**
- * 欄の値を, もう全て残してあるか (送った返事が届かなかっただけか)
- *
- * @param source - 読み直した画面の元の値
- * @param form - 送った欄の値
- */
-export const isSaved = (source: AnswerSource, form: AnswerForm): boolean =>
-  isUnchanged(source, form) && (form.nextText.trim() === '' || isAsked(source, form.nextText))
-
-/**
  * 足りない欄を探す
  *
  * @param source - 画面の元の値
@@ -378,6 +376,142 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
             compare: form.nextKind === 'choose' ? linesOf(form.nextCompare) : [],
           },
   }
+}
+
+/** 送る内容 */
+export type AnswerBody = ReturnType<typeof answerBody>
+
+/** 2 つの値が, 同じときに確定した同じ答えか */
+const isSameAnswer = (first: Conclusion | null, second: Conclusion | null): boolean =>
+  first?.version === second?.version && first?.confirmed_at === second?.confirmed_at
+
+/** 問いのうち, 使う人が決めて送る値 */
+const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'compare'>) => [
+  item.text,
+  item.kind,
+  item.line,
+  item.compare,
+]
+
+/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの */
+const answerValues = (
+  item: Pick<Conclusion, 'answer' | 'verdict' | 'limits'> & { evidence: Evidence<unknown>[] },
+) => [item.answer, item.verdict, item.limits, item.evidence.map(({ kind, id }) => [kind, id])]
+
+/**
+ * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
+ *
+ * 送った値そのものを, 読み直した中身と比べる. 読み直した値に書きかけを重ねて比べると, 触っていない欄は
+ * ほかの画面で確定した値になるので, 自分の答えが残っていないことに気付けない
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param sent - 送った内容
+ * @param now - 読み直した画面の元の値
+ */
+export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSource): boolean {
+  const question = askedOf(now)
+  const latest = previousOf(now)
+  if (now.theme === null || question === null || latest === null) return false
+  // 初めての答えでは, 目指すことと測る項目も送っている
+  if ('goal' in sent && sent.goal !== now.theme.goal) return false
+  if ('evaluation' in sent && !sameValue(sent.evaluation.metric, evaluationOf(now).metric))
+    return false
+  if (!sameValue(askedValues(sent.question), askedValues(question))) return false
+  const { conclusion, next_question: next } = sent
+  // 次の問いだけを送ったときは, 前提にした答えが, ほかの画面で替わっていないかを見る.
+  // 確定し直したばかりの答えに, 見直しは要らない (要るなら, 残っているのは前の答え)
+  const answered =
+    conclusion === null
+      ? isSameAnswer(previousOf(before), latest)
+      : question.marks.length === 0 && sameValue(answerValues(conclusion), answerValues(latest))
+  const asked =
+    next === null ||
+    followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
+  return answered && asked
+}
+
+/**
+ * 送った後に, ほかの画面か新しい推論の結果で変わった所を文にする
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param sent - 送った内容
+ * @param now - 読み直した画面の元の値
+ * @param names - 答えと問い方の名前の表 (読めていなければ null)
+ * @returns 変わった所の文 (変わっていなければ空)
+ */
+export function sourceChanges(
+  before: AnswerSource,
+  sent: AnswerBody,
+  now: AnswerSource,
+  names: ScreenNames | null,
+): string[] {
+  const changes = before.result?.id === now.result?.id ? [] : ['推論の結果が新しくなりました。']
+  if (before.theme?.revision === now.theme?.revision) return changes
+  changes.push(...themeChanges(before.theme, now.theme, now.question, names))
+  // 初めての答えでは, 前のテーマの代わりに, 送った値から替わる所を出す
+  const question = askedOf(now)
+  if (question !== null && 'evaluation' in sent) {
+    const evaluation = evaluationOf(now)
+    changes.push(...questionChanges(sent.question, question, names))
+    if (question.kind === 'usable')
+      changes.push(
+        ...evaluationChanges({ ...evaluation, metric: sent.evaluation.metric }, evaluation),
+      )
+  }
+  return changes
+}
+
+/**
+ * 断られた後に, 読み直した値へ重ねる書きかけを作る
+ *
+ * ほかの画面で答えが確定されていたら, 送った答えを, 触っていない欄も含めて書きかけに残す. 触った欄だけを
+ * 残すと, 自分の文と相手が選んだ答えが混ざったまま確定できてしまうため
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param draft - 送ったときの書きかけ
+ * @param now - 読み直した画面の元の値
+ * @returns 書きかけ
+ */
+export function draftAfter(
+  before: AnswerSource,
+  draft: AnswerDraft,
+  now: AnswerSource,
+): AnswerDraft {
+  const left = settleNext(now, draft)
+  const form = formOf(before, draft)
+  const sent = answerBody(before, form).conclusion
+  if (
+    sent === null ||
+    previousOf(now) === null ||
+    isSameAnswer(previousOf(before), previousOf(now))
+  )
+    return left
+  const { answer, limits } = form
+  return {
+    touched: { ...left.touched, answer, limits, verdict: sent.verdict },
+    result: before.result?.id ?? null,
+  }
+}
+
+/**
+ * テーマがもうあるので送れない, 書きかけの目指すことと測る項目を言い表す
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ * @returns 「目指すことに書いた「…」」の並び (無ければ空)
+ */
+export function unsentOf(source: AnswerSource, draft: AnswerDraft): string[] {
+  if (source.theme === null) return []
+  const { metric } = evaluationOf(source)
+  const { goal = '', metric: name = '', better } = draft.touched
+  const isNew = (written: string, saved: string) => !['', saved].includes(written.trim())
+  return [
+    ...(isNew(goal, source.theme.goal) ? [`目指すことに書いた「${goal.trim()}」`] : []),
+    ...(isNew(name, metric.name) ? [`測る項目に書いた「${name.trim()}」`] : []),
+    ...(better !== undefined && better !== metric.better
+      ? [`線の向きに選んだ「${sideOf(better)}」`]
+      : []),
+  ]
 }
 
 /** 書きかけを残す localStorage の鍵 (問題ごと) */

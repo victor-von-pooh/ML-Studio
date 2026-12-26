@@ -1,4 +1,5 @@
 import { failureText } from './auth'
+import { nameOf, type ScreenNames } from './names'
 
 // テーマの値. テーマは, 1 つの目指すことのために順に答えていく問いと, 確定した答えと, 答えを測る評価を
 // まとめたもの. `/api/studio/themes` と `/api/studio/problems/{識別子}/answer` の応答の形と, 画面に出す文を
@@ -272,8 +273,31 @@ export function evaluationChanges(before: EvaluationInput, now: EvaluationInput)
   return changes
 }
 
+/**
+ * 答えを書いている間に, 問いの文と問い方と線などの変わった所を文にする
+ *
+ * @param before - 書き始めたときの問いか, 送った問い
+ * @param now - 今の問い
+ * @param names - 問い方の名前の表 (読めていなければ null)
+ * @returns 変わった所の文
+ */
+export function questionChanges(
+  before: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 'compare'>,
+  now: Question,
+  names: ScreenNames | null,
+): string[] {
+  const changes: string[] = []
+  if (before.text !== now.text) changes.push(`この問いの文が「${now.text}」に変わりました。`)
+  if (before.kind !== now.kind)
+    changes.push(`問い方が「${nameOf(names?.question_kinds, now.kind)}」に変わりました。`)
+  return [...changes, ...lineChanges(before, now)]
+}
+
 /** 問いの線などの変わった所を文にする */
-function questionChanges(before: Basis['question'], now: Question): string[] {
+function lineChanges(
+  before: Pick<Question, 'line' | 'margin' | 'compare'>,
+  now: Question,
+): string[] {
   const changes: string[] = []
   if (before.line !== now.line)
     changes.push(
@@ -301,7 +325,7 @@ export function reviewTexts(theme: Theme, question: Question): string[] {
     if (mark.target === 'premise')
       return [`前提にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
     if (basis === null) return []
-    if (mark.target === 'question') return questionChanges(basis.question, question)
+    if (mark.target === 'question') return lineChanges(basis.question, question)
     const now = theme.evaluations.find((item) => item.id === mark.id)
     if (now === undefined) return []
     return now.id === basis.evaluation.id
@@ -320,29 +344,35 @@ export function reviewTexts(theme: Theme, question: Question): string[] {
  * @param before - 書き始めたときのテーマ (まだ無ければ null)
  * @param after - 今のテーマ (無ければ null)
  * @param id - 答えている問いの識別子 (今のテーマの中の問い)
+ * @param names - 答えと問い方の名前の表 (読めていなければ null)
  * @returns 変わった所の文
  */
 export function themeChanges(
   before: Theme | null,
   after: Theme | null,
   id: string | null,
+  names: ScreenNames | null,
 ): string[] {
   if (after === null)
     return ['このテーマは消されました。もう一度確定すると、新しいテーマとして残ります。']
   const now = after.questions.find((item) => item.id === id)
   const answered = now === undefined ? null : latestOf(now)
-  const confirmed = (count: number) =>
-    answered !== null && (now?.conclusions.length ?? 0) > count
-      ? [`この問いの答えは、「${answered.answer}」で確定されました。`]
-      : []
+  const confirmed = (count: number) => {
+    if (answered === null || (now?.conclusions.length ?? 0) <= count) return []
+    // 分かったことの文が同じでも, 選んだ答えの違いが分かるようにする
+    return [
+      answered.verdict === null
+        ? `この問いの答えは、「${answered.answer}」で確定されました。`
+        : `この問いの答えは、「${nameOf(names?.answer_verdicts, answered.verdict)}」で確定されました。分かったことは「${answered.answer}」です。`,
+    ]
+  }
   if (before === null)
     return [`この問題は、テーマ「${after.goal}」の問いになりました。`, ...confirmed(0)]
   const changes: string[] = []
   if (before.goal !== after.goal) changes.push(`目指すことが「${after.goal}」に変わりました。`)
   const old = before.questions.find((item) => item.id === id)
   if (now !== undefined && old !== undefined) {
-    if (old.text !== now.text) changes.push(`この問いの文が「${now.text}」に変わりました。`)
-    changes.push(...questionChanges(old, now))
+    changes.push(...questionChanges(old, now, names))
     const used = (theme: Theme, question: Question) =>
       theme.evaluations.find((item) => item.id === question.evaluation)
     const [first, second] = [used(before, old), used(after, now)]
