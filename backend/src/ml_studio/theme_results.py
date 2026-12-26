@@ -49,11 +49,16 @@ NO_CHAIN_NEXT = (
     "推論の段階で段をつないで推論してから、もう一度開いてください。"
 )
 UNDECIDED_RESULT = "最も新しい推論の結果が「{}」になっています。"
-UNDECIDED_ROWS = "前のモデルと同じ行で測った結果からは、まだ言い切れません。"
+UNDECIDED_ROWS = "{}からは、まだ言い切れません。"
 
 # 選べる答えを決めたもの (「...なので、「条件付き」だけを選べます。」と続ける)
 RESULT_GROUND = "推論の結果の判定が「{}」"
-ROWS_GROUND = "前のモデルと同じ行で測った結果が「{}」"
+ROWS_GROUND = "{}が「{}」"
+
+# 評価に取り分けた行で測った結果の呼び方. 前のモデルを測れなかったときは, 同じ
+# 行で比べたように書かない
+COMPARED_ROWS = "前のモデルと同じ行で測った結果"
+ALONE_ROWS = "評価用の行で測った結果"
 
 # 推論の段階の中の, 結果の画面のパスの頭
 RESULT_PATH = "/results/"
@@ -371,7 +376,26 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     return measured
 
 
-def measured_choices(answer: Mapping[str, Any]) -> Choices:
+def rows_name(reply: Mapping[str, Any]) -> str:
+    """
+    測った結果の呼び方を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    name: str
+        前のモデルと比べられたかで決まる呼び方
+    """
+    name = COMPARED_ROWS if reply.get("gap") else ALONE_ROWS
+
+    return name
+
+
+def measured_choices(reply: Mapping[str, Any]) -> Choices:
     """
     前のモデルと同じ行で測った答えから, 選べる答えと言い切れない理由を決める
     関数
@@ -381,21 +405,24 @@ def measured_choices(answer: Mapping[str, Any]) -> Choices:
 
     Parameters
     ----------
-    answer: Mapping[str, Any]
-        測る API の返事の answer (「使ってよいか」は ML-Quest の judge_usable,
-        「どれにするか」は judge_choice の値)
+    reply: Mapping[str, Any]
+        測る API の返事. answer は, 「使ってよいか」では ML-Quest の
+        judge_usable, 「どれにするか」では judge_choice の値
 
     Returns
     ----------
     choices: Choices
         選べる答え (「どれにするか」では空) と, 言い切れない理由
     """
+    answer, name = reply["answer"], rows_name(reply)
     usable = answer["kind"] == "usable"
     level = answer["level"] if usable else answer["answer"]
-    ground = ROWS_GROUND.format(USABLE_NAMES[level]) if usable else ""
+    ground = ROWS_GROUND.format(name, USABLE_NAMES[level]) if usable else ""
     if level == "unknown":
         undecided = {
-            "reason": UNDECIDED_ROWS + "".join(answer["reasons"]),
+            "reason": "".join(
+                [UNDECIDED_ROWS.format(name), *answer["reasons"]]
+            ),
             "next": "".join(answer["missing"]),
             "path": None,
         }
@@ -428,9 +455,11 @@ def decide(
     choices: Choices
         測った答えがあれば measured_choices, 無ければ choices_of の値
     """
-    answer = measured.reply["answer"] if measured and measured.reply else None
+    reply = measured.reply if measured else None
     choices = (
-        measured_choices(answer) if answer else choices_of(source, method)
+        measured_choices(reply)
+        if reply and reply["answer"]
+        else choices_of(source, method)
     )
 
     return choices

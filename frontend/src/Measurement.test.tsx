@@ -229,9 +229,7 @@ describe('前のモデルと同じ行で測るとき', () => {
     await headline()
     write('分かったこと', '自分で書いた答え')
     press('確定する')
-    expect(
-      await screen.findByText('前のモデルと同じ行で測った結果が変わりました。'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('評価用の行で測った結果が変わりました。')).toBeInTheDocument()
     expect(await screen.findByText('前のモデルと差がありません。')).toBeInTheDocument()
     expect(box('分かったこと')).toHaveValue('自分で書いた答え')
     press('確定する')
@@ -245,7 +243,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
   const failed = (reason: string) => {
     const { draft, verdicts, undecided, ground, needs_line } = sourceOf()
     const parts = { draft, verdicts, undecided, ground, needs_line }
-    return measuredOf({ measurement: null, report: null, reason, ...parts })
+    return measuredOf({ measurement: null, name: null, report: null, reason, ...parts })
   }
 
   it('理由を出し, 推論の結果の判定から答えを決めて先へ進める', async () => {
@@ -289,8 +287,12 @@ describe('前のモデルと同じ行で測れないとき', () => {
   it('前のモデルだけを測れなかったときは, 次にすることを見出しと分けて出す', async () => {
     const [title, detail] = ['前のモデルとは比べられませんでした。', '推論し直してください。']
     const report = { ...measuredOf().report!, headline: title, detail }
-    await open([measuringOf()], [[200, measuredOf({ report })]])
+    const name = '評価用の行で測った結果'
+    await open([measuringOf()], [[200, measuredOf({ name, report })]])
     expect(await headline()).toHaveTextContent(new RegExp(`^${title}$`))
+    expect(screen.getByText(/から下書きを入れました。/)).toHaveTextContent(
+      new RegExp(`^${name}から`),
+    )
     expect(screen.getByText(detail)).toBeInTheDocument()
   })
 

@@ -32,7 +32,11 @@ from ml_studio.theme_measures import (
     UNMEASURED,
 )
 from ml_studio.theme_reports import CHOICE_HEADS, NO_GAP
-from ml_studio.theme_results import UNDECIDED_ROWS
+from ml_studio.theme_results import (
+    ALONE_ROWS,
+    COMPARED_ROWS,
+    UNDECIDED_ROWS,
+)
 from ml_studio.theme_rows import INFER_AGAIN
 from ml_studio.theme_store import CHANGED_THEME
 
@@ -570,9 +574,12 @@ def test_line_changed(answers: Measuring) -> None:
     # 線が幅の中にあれば, まだ言い切れない
     unsure = answers.measured(problem, line=0.8)
     assert (unsure["verdicts"], unsure["draft"]["verdict"]) == ([], None)
-    assert unsure["undecided"]["reason"] == UNDECIDED_ROWS
+    assert unsure["undecided"]["reason"] == UNDECIDED_ROWS.format(
+        COMPARED_ROWS
+    )
     assert "信頼区間が線をまたいでいます" in unsure["undecided"]["next"]
     assert unsure["measurement"] == first["measurement"]
+    assert first["name"] == COMPARED_ROWS and COMPARED_ROWS in first["ground"]
     assert unsure["report"] == first["report"]
     missed = answers.measured(problem, line=0.95)
     assert missed["verdicts"] == ["bad"]
@@ -661,7 +668,7 @@ def test_confirm_refused(answers: Measuring) -> None:
     problem = answers.start()
     number = answers.measured(problem, line=0.8)["measurement"]
     refused = answers.decide(problem, "unclear", number, 400, line=0.8)
-    assert UNDECIDED_ROWS in refused["detail"]
+    assert UNDECIDED_ROWS.format(COMPARED_ROWS) in refused["detail"]
     assert "測る件数を増やすと、はっきりします。" in refused["detail"]
 
     # 測った答えより良い答えは選べず, 控えめな答えは選べる
@@ -946,6 +953,9 @@ def test_broken_previous(answers: Measuring, unread: bool) -> None:
         reason
     )
     assert (found["reason"], found["draft"]["verdict"]) == (None, "good")
+    assert found["name"] == ALONE_ROWS and ALONE_ROWS in found["ground"]
+    unsure = answers.measured(problem, line=0.8)
+    assert ALONE_ROWS in unsure["undecided"]["reason"]
     assert found["draft"]["answer"].endswith(first)
     evidence = found["draft"]["evidence"][0]["text"]
     assert first in evidence and reason not in evidence

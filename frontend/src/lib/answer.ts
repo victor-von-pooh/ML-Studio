@@ -86,6 +86,8 @@ export interface Report {
 export interface Measured extends AnswerParts {
   /** 測った結果の番号 (測れなければ null で, `reason` に理由) */
   measurement: string | null
+  /** 測った結果の呼び方 (「前のモデルと同じ行で測った結果」のように, 「から」と続く形. 測れなければ null) */
+  name: string | null
   reason: string | null
   report: Report | null
   draft: ConclusionDraft
@@ -116,6 +118,8 @@ export interface AnswerSource extends AnswerParts {
   unmatched: string | null
   /** 見ている, 前のモデルと同じ行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
   measurement?: string | null
+  /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
+  measured_name?: string | null
   draft: ConclusionDraft & {
     goal: string
     /** `texts` は問い方ごとの問いの文 */
@@ -184,7 +188,7 @@ const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
  */
 export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
   if (measured === null) return source
-  const { draft, verdicts, undecided, ground, needs_line, measurement } = measured
+  const { draft, verdicts, undecided, ground, needs_line, measurement, name } = measured
   return {
     ...source,
     verdicts,
@@ -192,6 +196,7 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     ground,
     needs_line,
     measurement,
+    measured_name: name,
     draft: { ...source.draft, ...draft },
   }
 }

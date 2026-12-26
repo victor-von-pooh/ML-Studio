@@ -58,6 +58,7 @@ from ml_studio.theme_results import (
     is_measured,
     level_of,
     read_source,
+    rows_name,
     used_evaluation,
 )
 from ml_studio.theme_rows import UNPASSED, Handed, hand_rows, has_table, whole
@@ -594,9 +595,10 @@ def add_answer_routes(
         Returns
         ----------
         measured: dict[str, Any]
-            measurement (測った結果の番号. 測れなければ None), reason (測れ
-            ない理由), report (画面に出す report_view の値. 測れなければ
-            None) と, answer_parts の値
+            measurement (測った結果の番号. 測れなければ None), name (測った
+            結果の呼び方. 測れなければ None), reason (測れない理由), report
+            (画面に出す report_view の値. 測れなければ None) と,
+            answer_parts の値
         """
         ground = await read_ground(problem)
         measured, choices = await measures.choose(
@@ -612,6 +614,7 @@ def add_answer_routes(
         reply = measured.reply
         found = {
             "measurement": measured.number(),
+            "name": rows_name(reply) if reply else None,
             "reason": measured.reason,
             "report": (
                 report_view(reply, evaluation_rows(ground)) if reply else None

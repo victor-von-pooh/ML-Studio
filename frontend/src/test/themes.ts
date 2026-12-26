@@ -126,6 +126,7 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
 /** 前のモデルと同じ行で測った結果 */
 export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   measurement: 'm1',
+  name: '前のモデルと同じ行で測った結果',
   reason: null,
   report: {
     headline: '前のモデルより、誤差が 0.08 小さくなりました（差の幅は 0.05〜0.12）。',

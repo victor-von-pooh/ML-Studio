@@ -597,7 +597,7 @@ type Sending =
 
 /** 答えの下書きを何から作ったかの文 */
 function draftOrigin(source: AnswerSource): string {
-  if (source.measurement) return '前のモデルと同じ行で測った結果から下書きを入れました。'
+  if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
   if (source.measures && source.measurement === undefined)
     return '前のモデルと同じ行で測り終えたら、下書きを入れます。'
   return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
@@ -684,7 +684,7 @@ function Ready({
       } else if (now !== null) {
         const changed = sourceChanges(source, sent, now, names)
         if (changed.length === 0 && (await isRemeasured(project, source, form)))
-          changed.push('前のモデルと同じ行で測った結果が変わりました。')
+          changed.push('評価用の行で測った結果が変わりました。')
         if (changed.length > 0) {
           setChanges(changed)
           setLoaded(now)
