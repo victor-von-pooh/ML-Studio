@@ -67,7 +67,7 @@ ml:
 
 どの問いも省いてよい. 書いた問いだけが答えた状態になり, 残りは画面で答える. 既に決まっている答えから書くとよい. 目安は次のとおり.
 
-- 課題の種類 (`issue.kind`). モデルや仕組みを作る課題 (`build`) とデータから何かを知る課題 (`learn`) では, 1〜4 の節で書くのは, 種類のほかは作りたいものか知りたいこと (`issue.pain`) だけでよい
+- 課題の種類 (`issue.kind`). モデルや仕組みを作る課題 (`build`) とデータから何かを知る課題 (`learn`) では, 1〜4 の節で書くのは, 種類のほかは作りたいものか知りたいこと (`issue.pain`) だけでよい. 行動の損得 (`action.decision`) も書かなくてよく, 書いても使わない. ただし, 値段か発注の数を決める段がある問題では, 計算に要るので, 書くか画面で答える
 - 課題 (`issue.owner`, `issue.pain`, `issue.current`)
 - 解けたと言える指標 (`issue.kpi.name`, `issue.kpi.better`. 分かれば単位, 今の値, 目指す値)
 - 機械学習を使うか (`ml.use`) と段の型 (`ml.parts.N.type`)
@@ -297,7 +297,7 @@ verification:
 - 必須: ほかの答えによってその問いが出るときに, 答えが要るか. 例えば `ml.reason` は, `ml.use` を `false` にしたときだけ出る
 - 選べる値: 書く値と, 画面での名前. 名前は括弧の中の説明を省いている. 意思決定の型 (`action.decision`) と今のやり方の書き方 (`action.current`, `ml.parts.N.current`) は, `type` に書く値
 
-表では, 段の型 (`ml.parts.N.type`) と段に分けた問題だけの問いを, 節の最後に置いている. 画面では, 段の型は型のカードで選ぶ. 段の名前とつなぎは段の問いの初めに, 段の比べる相手 (`ml.parts.N.current`) は段の問いの終わりに, 最終の答えを決める段 (`action.part`) は損得の前に出る. 段に分けた問題だけの問いは, 段が 2 つ以上のときに出る.
+表では, 段の型 (`ml.parts.N.type`) と段に分けた問題だけの問いを, 節の最後に置いている. 画面では, 段の型は型のカードで選ぶ. 段の名前とつなぎは段の問いの初めに, 段の比べる相手 (`ml.parts.N.current`) は段の問いの終わりに, 最終の答えを決める段 (`action.part`) は損得の前に出る. 段に分けた問題だけの問いは, 段が 2 つ以上のときに出る. 7 の節の名前は, 行動の損得を聞かない問題の画面では「比べる相手と制約」か「制約」になる.
 
 <!-- 表の始まり. scripts/check_repository_table.py --write が作るので手で直さない -->
 
@@ -402,7 +402,7 @@ verification:
 | `ml.parts.N.target.extra` | 目的変数の他にも、まとめて予測する列はありますか | 列の名前の並び | 任意 |  |
 | `ml.parts.N.target.frame` | 座標はどの座標系で書かれていますか | 選べる値の 1 つ | 必須 | `pixel` (画像の画素の座標), `normalized` (画像の幅と高さで割った 0 から 1 の座標), `robot` (ロボットの座標), `pointcloud` (入力の点群の座標) |
 | `ml.parts.N.group_column` | 同じ相手の行をまとめる列はどれですか (分割をまたがせない) | 列の名前 | 任意 |  |
-| `ml.parts.N.positive` | 当たりのクラスはどれですか (2 クラスの分類で行動を決める場合) | 文 | 任意 |  |
+| `ml.parts.N.positive` | 当たりのクラスはどれですか (2 クラスの分類で行動を決める場合) / 当たりのクラスはどれですか (2 クラスの分類の場合) | 文 | 任意 |  |
 | `ml.parts.N.time_column` | 時刻の列はどれですか | 列の名前 | 必須 |  |
 | `ml.parts.N.split_time_column` | 時刻の順で分けて確かめるなら、その時刻の列はどれですか | 列の名前 | 任意 |  |
 | `ml.parts.N.series_by` | 系列を分ける列はどれですか (複数の系列が並ぶ場合) | 列の名前の並び | 任意 |  |
@@ -429,11 +429,11 @@ verification:
 
 | キー | 問い | 書き方 | 必須 | 選べる値 |
 | --- | --- | --- | --- | --- |
-| `action.decision` | 行動の損得と制約は何ですか | type に選べる値の 1 つと, 型ごとの欄 | 必須 | `quantity` (量を決める), `select` (対象を選ぶ), `triage` (振り分ける), `move` (位置を決めて動かす), `none` (意思決定しない), `treat` (効果の上位から配る), `price` (利益が最も大きい値段を選ぶ), `order` (損の比で発注の数を決める) |
+| `action.decision` | 行動の損得と制約は何ですか / 値段や発注の数を決めるのに必要な数値は何ですか | type に選べる値の 1 つと, 型ごとの欄 | 必須 | `quantity` (量を決める), `select` (対象を選ぶ), `triage` (振り分ける), `move` (位置を決めて動かす), `none` (意思決定しない), `treat` (効果の上位から配る), `price` (利益が最も大きい値段を選ぶ), `order` (損の比で発注の数を決める) |
 | `action.terms.action` | 決めた行動を、どう言い表しますか | 文 | 任意 |  |
 | `action.terms.unit` | 行動の対象を、何で数えますか | 文 | 任意 |  |
-| `action.terms.loss_unit` | 損得の値は、何の単位ですか | 文 | 任意 |  |
-| `ml.parts.N.anomaly.capacity` | 回せる件数の上限 (人が 1 回に確認する件数) はいくつですか (ガードレール指標) | 数 | 必須 |  |
+| `action.terms.loss_unit` | 損得の値は、何の単位ですか / 足りないときの損と余ったときの損の単位は何ですか | 文 | 任意 |  |
+| `ml.parts.N.anomaly.capacity` | 回せる件数の上限 (人が 1 回に確認する件数) はいくつですか (ガードレール指標) / 異常スコアの高い順に、何件を取り出しますか (Precision@K の K) | 数 | 必須 |  |
 | `action.current` | 今のやり方をデータでどう書きますか | type に選べる値の 1 つと, periods か column | 任意 | `lag` (k 期前と同じ), `mean` (直前の k 期の平均), `column` (今のやり方の値の列) |
 | `issue.guard.counted` | ガードレール指標は、バックテストで数えられる量のどれに当たりますか | 選べる値の 1 つ | 任意 | `shortage_rate` (足りなかった行の割合), `shortage` (足りなかった量の合計), `surplus` (余った量の合計), `selected` (選んだ件数), `selected_cost` (選んだ行の費用の合計), `selected_hit_rate` (選んだ行のうち当たりの割合), `routed` (回した件数), `missed` (見逃した件数), `false_alarms` (空振りの件数), `none` (指さない) |
 | `action.basis` | 損得の値の根拠は何ですか | 文 | 任意 |  |
@@ -445,7 +445,7 @@ verification:
 | `ml.parts.N.policy.fallback_action` | その決めた行動は何ですか | 文 | 任意 |  |
 | `ml.parts.N.policy.safety_key` | 安全の違反を知らせる信号の名前は何ですか | 文 | 任意 |  |
 | `ml.parts.N.current` | この段の予測は、データの上の何と比べますか | type に選べる値の 1 つと, periods か column | 任意 | `lag` (k 期前と同じ), `mean` (直前の k 期の平均), `column` (今のやり方の値の列) |
-| `action.part` | 最終の答えは、どの段の出力から決めますか | 今の答えで決まる値の 1 つ | 必須 |  |
+| `action.part` | 最終の答えは、どの段の出力から決めますか / 最終の答えは、どの段の出力ですか | 今の答えで決まる値の 1 つ | 必須 |  |
 
 ### 8 の節: 学習で見る指標
 
@@ -454,6 +454,7 @@ verification:
 | `ml.parts.N.evaluation.metric` | 最も良いモデルを何で選びますか | 選べる値の 1 つ | 必須 | `accuracy`, `loss` (cross-entropy loss), `mae`, `rmse`, `reward` (報酬), `si_sdr` (SI-SDR), `iou`, `chamfer` (Chamfer 距離), `cer`, `segment_error` (区間の誤り率), `bleu`, `chrf`, `pass_rate` (要件を満たした割合), `miou`, `map`, `position_error` (平均位置誤差), `within_tolerance` (許容範囲に入った割合), `success_rate` (成功率), `fid`, `column_distance` (作った表と本物の表の列ごとの分布の近さ), `average_precision` (PR-AUC), `precision_at_k` (Precision@K), `recall_at_k` (Recall@K), `ndcg`, `silhouette` (シルエット係数), `qini` (Qini 係数), `other` (その他) |
 | `ml.parts.N.evaluation.name` | その指標の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.evaluation.better` | その指標は小さいほど良いですか、大きいほど良いですか | 選べる値の 1 つ | 必須 | `lower` (小さいほど良い), `higher` (大きいほど良い) |
+| `ml.parts.N.evaluation.tolerance` | 成功とみなすずれの上限はいくつですか | 数 | 必須 |  |
 | `ml.parts.N.uplift.k` | 評価で見る上位の割合 K はいくつですか (0 より大きく 1 以下) | 数 | 必須 |  |
 | `ml.parts.N.evaluation.current` | 今のやり方 (人の目視や今の仕組み) で、この指標はいくつですか (分かれば) | 数 | 任意 |  |
 
