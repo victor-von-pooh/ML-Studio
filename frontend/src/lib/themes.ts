@@ -187,6 +187,32 @@ export function questionNameOf(theme: Theme, id: string): string {
   return index < 0 ? '前の問い' : `${orderOf(index + 1)}の問い`
 }
 
+/** 問題に取り込んだデータの場所 (`…/problems/<問題の識別子>/data/<コピーごとの名前>/<元の名前>`) */
+const COPIED = /\/problems\/([^/]+)\/data\/[^/]+\/[^/]+\/*$/
+
+/** 名前だけでは何のデータか分からない, ありふれた名前 */
+const COMMON_NAME = /^(data|dataset|train|test|input|table|\d+)(\.[^/]+)?$/i
+
+/** 場所の最後の名前 (ファイルかフォルダの名前) */
+const lastName = (source: string) => source.split('/').findLast((part) => part !== '') ?? source
+
+/**
+ * 評価のデータの呼び方. ファイルかフォルダの名前だけを出す. 名前だけでは分からないとき (ありふれた名前か,
+ * テーマの中に同じ名前の別のデータがある) は, 取り込んだ問題の名前を添える
+ */
+export function dataNameOf(theme: Theme, source: string): string {
+  const name = lastName(source)
+  const doubled = theme.evaluations.some(
+    ({ data }) => data !== null && data.source !== source && lastName(data.source) === name,
+  )
+  if (!doubled && !COMMON_NAME.test(name)) return name
+  const id = COPIED.exec(source)?.[1]
+  const problem = theme.questions
+    .flatMap((item) => [item.problem, ...item.conclusions.map((one) => one.basis.question.problem)])
+    .find((item) => item?.id === id && item?.name)
+  return problem ? `「${problem.name}」のデータ (${name})` : name
+}
+
 /** 問いの最後に確定した答え (まだ無ければ null) */
 export const latestOf = (question: Question): Conclusion | null =>
   question.conclusions.at(-1) ?? null
