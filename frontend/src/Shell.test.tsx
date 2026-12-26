@@ -4108,6 +4108,38 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(here()).toBe('/themes/next?project=111111111111')
   })
 
+  it('答えた問いのバーと問題のページとホームは, 同じことを勧める', async () => {
+    const renewed = { renewed: true, decidable: true }
+    // 元にしたものだけが変わり, 今の結果では確定し直せない (測り方を替えたときなど)
+    const held = { review: true, renewed: false, decidable: false }
+    for (const [changed, label, row] of [
+      [renewed, '答えを見直す', '答えを見直す'],
+      [{ ...renewed, next: null }, '答えを見直す', '答えを見直す'],
+      [{ review: true }, '答えを見直す', '答えを見直す'],
+      // 次の問いの問題がもうあるので, ホームではすることをその問題の行に出す
+      [{}, '次の問いを開く', '答えを確定しました。'],
+      [held, '次の問いを開く', '答えを確定しました。'],
+      [{ ...held, renewed: true }, '次の問いを開く', '答えを確定しました。'],
+      [{ ...held, next: null }, '次の問いへ進む', '次の問いへ進む'],
+      [{ ...held, renewed: true, next: null }, '次の問いへ進む', '次の問いへ進む'],
+    ] as const) {
+      const item = concluded({ ...link, ...changed })
+      mockProblems([first, second])
+      studio.list = { status: 200, body: { items: [item] } }
+      studio.byId['111111111111'] = { status: 200, body: { ...item, results } }
+      window.history.replaceState(null, '', '/data?project=111111111111')
+      const { unmount } = render(<Shell />)
+      for (const place of ['バー', '問題のページ']) {
+        if (place !== 'バー') fireEvent.click(screen.getByRole('link', { name: place }))
+        const step = await screen.findByRole('region', { name: '次にすること' })
+        expect(await within(step).findByRole('link', { name: label })).toBeInTheDocument()
+      }
+      fireEvent.click(screen.getByRole('link', { name: 'ML-Studio' }))
+      expect(await screen.findByTestId('home-next')).toHaveTextContent(row)
+      unmount()
+    }
+  })
+
   it('まだ答えていない問題のページは, テーマの行を出さず, 最新の結果に入り口を出す', async () => {
     mockProblems([first])
     studio.byId['111111111111'] = {

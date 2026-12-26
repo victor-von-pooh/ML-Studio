@@ -45,8 +45,13 @@ from ml_studio.stages import (
 from ml_studio.theme_api import add_theme_routes, theme_links
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import THEME_NAMES
-from ml_studio.theme_results import UNREAD_STATE, review_state
-from ml_studio.theme_store import ThemeError, ThemeStore
+from ml_studio.theme_results import UNREAD_STATE, needs_results, review_state
+from ml_studio.theme_store import (
+    Attached,
+    ThemeError,
+    ThemeStore,
+    attached_questions,
+)
 from ml_studio.version import studio_version
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
@@ -415,11 +420,12 @@ def create_studio_api(
 
     async def read_links(
         rows: list[dict[str, Any]],
-    ) -> dict[str, dict[str, Any]]:
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Attached]]:
         """
         テーマに付いている問題ごとの, テーマと問いの値を読む関数
 
-        テーマを読めなくても, 問題の一覧とページは出す
+        テーマのファイルは 1 度だけ読み, 答えを見直すかを決めるときにも同じ
+        値を使う. テーマを読めなくても, 問題の一覧とページは出す
 
         Parameters
         ----------
@@ -428,8 +434,9 @@ def create_studio_api(
 
         Returns
         ----------
-        links: dict[str, dict[str, Any]]
-            theme_links の値. 読めなければ空
+        found: tuple[dict[str, dict[str, Any]], dict[str, Attached]]
+            theme_links の値と attached_questions の値. 読めなければどちらも
+            空
         """
         listed = {
             row["id"]: "" for row in rows if is_identifier(row.get("id"))
@@ -437,10 +444,10 @@ def create_studio_api(
         try:
             themes = await run_in_threadpool(store.list_all)
         except ThemeError:
-            return {}
-        links = theme_links(themes, listed)
+            return {}, {}
+        found = (theme_links(themes, listed), attached_questions(themes))
 
-        return links
+        return found
 
     @api.get("/names")
     def names() -> dict[str, dict[str, str]]:
@@ -495,7 +502,10 @@ def create_studio_api(
         return body
 
     async def read_latest(
-        stages: StageClient, problem: str, parted: bool
+        stages: StageClient,
+        problem: str,
+        attached: Optional[Attached],
+        parted: bool,
     ) -> tuple[dict[str, Any], dict[str, bool]]:
         """
         問題のページに出す推論の結果と, 答えを見直すかどうかの値を読む関数
@@ -506,6 +516,8 @@ def create_studio_api(
             段階の API を呼ぶもの
         problem: str
             問題の識別子
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. 付いていなければ None
         parted: bool
             段に分けた問題か
 
@@ -520,10 +532,6 @@ def create_studio_api(
             推論の結果を読めない場合 (read_results と同じ)
         """
         found = await read_results(stages, problem)
-        try:
-            attached = await run_in_threadpool(store.attached, problem)
-        except ThemeError:
-            attached = None
         state = review_state(problem, found, attached, parted)
         latest = (overview_results(found), state)
 
@@ -531,35 +539,41 @@ def create_studio_api(
 
     async def read_review(
         stages: StageClient,
-        row: dict[str, Any],
+        item: dict[str, Any],
         link: Optional[dict[str, Any]],
+        attached: Optional[Attached],
     ) -> Optional[dict[str, Any]]:
         """
         一覧の 1 件の, テーマと問いの値を読む関数
 
-        見直しが必要な問いだけは, 一覧でも問題のページと同じことを勧めるため
-        に, 推論の結果も読む (ほかの問題の結果は, 一覧を遅くしないために
-        読まない)
+        問題のページと同じことを勧めるために, 答えの見直しに関わる問いだけは
+        推論の結果も読む (needs_results. ほかの問題の結果は, 一覧を遅くしない
+        ために読まない)
 
         Parameters
         ----------
         stages: StageClient
             段階の API を呼ぶもの
-        row: dict[str, Any]
-            問題の設定の段階の GET /problems の行
+        item: dict[str, Any]
+            read_items の項目
         link: Optional[dict[str, Any]]
             theme_links の値. テーマに付いていなければ None
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. 付いていなければ None
 
         Returns
         ----------
         review: Optional[dict[str, Any]]
             link に, 結果を読んだときだけ review_state の値を足したもの
         """
-        if link is None or not link["review"]:
+        if link is None or attached is None or item["progress"] is None:
             return link
-        parted = bool(part_names(row.get("parts")))
+        problem, infer = item["id"], item["progress"]["infer"]
+        if not needs_results(problem, attached[1], link["review"], infer):
+            return link
+        parted = bool(item["parts"])
         try:
-            _, state = await read_latest(stages, row["id"], parted)
+            _, state = await read_latest(stages, problem, attached, parted)
         except StageError:
             return link
         review = {**link, **state}
@@ -589,16 +603,24 @@ def create_studio_api(
         stages = client.for_request(request_seconds)
         body = await stages.get("problem", "/problems")
         rows = [row for row in dicts(body) if is_identifier(row.get("id"))]
-        links = await read_links(rows)
+        links, attached = await read_links(rows)
         if theme is not None:
             rows = [
                 row
                 for row in rows
                 if row["id"] in links and links[row["id"]]["id"] == theme
             ]
-        items, *reviews = await asyncio.gather(
-            read_items(stages, rows),
-            *(read_review(stages, row, links.get(row["id"])) for row in rows),
+        items = await read_items(stages, rows)
+        reviews = await asyncio.gather(
+            *(
+                read_review(
+                    stages,
+                    item,
+                    links.get(item["id"]),
+                    attached.get(item["id"]),
+                )
+                for item in items
+            )
         )
         body = {
             "items": [
@@ -639,7 +661,8 @@ def create_studio_api(
         row = next((row for row in rows if row.get("id") == problem), None)
         if row is None:
             raise HTTPException(404, MISSING_PROBLEM)
-        theme = (await read_links(rows)).get(problem)
+        links, attached = await read_links(rows)
+        theme = links.get(problem)
         if row.get("broken"):
             return {
                 **broken_item(row),
@@ -652,7 +675,7 @@ def create_studio_api(
         items, experiments, results = await asyncio.gather(
             read_items(stages, [row]),
             read_experiments(stages, problem, parts),
-            read_latest(stages, problem, bool(parts)),
+            read_latest(stages, problem, attached.get(problem), bool(parts)),
             return_exceptions=True,
         )
         if isinstance(items, BaseException):

@@ -39,6 +39,8 @@ from ml_studio.theme_store import (
     NOTHING_SENT,
     TAKEN_QUESTION,
     UNSAVED,
+    StoredTheme,
+    ThemeStore,
 )
 
 # 最初の問題と, その推論の結果と元の実験
@@ -117,7 +119,8 @@ class Answers:
         # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
         # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, write,
         # delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
-        # の並び, 進みを読まれた問題
+        # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
+        # いるか
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -134,6 +137,8 @@ class Answers:
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
         self.progress: list[str] = []
+        self.reads: list[str] = []
+        self.concluded = False
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -142,12 +147,13 @@ class Answers:
             "train": self.train_stage(),
             "infer": self.infer_stage(),
         }
-        # 進みは, どの段階も答えられないことにする (答えの確定では読まない)
+        # 進みは, 推論まで済んでいなければ, どの段階も答えられないことにする
+        # (答えの確定では読まない)
         for key, stage in apis.items():
             stage.add_api_route("/progress", self.read_progress(key))
         self.client = TestClient(create_studio_api(apis, themes_dir=directory))
 
-    def read_progress(self, stage: str) -> Callable[..., None]:
+    def read_progress(self, stage: str) -> Callable[..., Any]:
         """
         進みを読まれた問題を残す, 段階の API を作る関数
 
@@ -158,15 +164,62 @@ class Answers:
 
         Returns
         ----------
-        read: Callable[..., None]
+        read: Callable[..., Any]
             段階の GET /progress
         """
 
-        def read(problem: str) -> None:
+        def read(problem: str) -> Any:
             if stage == "infer":
                 self.progress.append(problem)
+            if not self.concluded:
+                return None
+            # 推論の段階は, 最も新しい結果 (段に分けた問題では段をつないだ
+            # 結果) の画面を指す
+            newest = max(
+                (
+                    item
+                    for item in self.made_results("b-1")
+                    if item.get("chain") or not self.parts
+                ),
+                key=lambda item: str(item["created_at"]),
+            )
+            path = f"/results/{newest['id']}"
+            step = {"label": "結論を見る", "detail": "", "path": path}
+            return {
+                "state": "done",
+                "summary": "済みました。",
+                "back": None,
+                "next": step if stage == "infer" else None,
+            }
 
         return read
+
+    def made_results(self, bundle: str) -> list[dict[str, Any]]:
+        """
+        推論の段階が返す, 推論の結果の並びを作る関数
+
+        Parameters
+        ----------
+        bundle: str
+            推論パッケージの識別子
+
+        Returns
+        ----------
+        items: list[dict[str, Any]]
+            results に識別子と日時と実験を足したもの (古い順)
+        """
+        items = [
+            {
+                "id": f"result-{index}",
+                "bundle_id": bundle,
+                "created_at": f"2026-11-0{index}T10:00:00+09:00",
+                "job": JOB,
+                **item,
+            }
+            for index, item in enumerate(self.results, start=1)
+        ]
+
+        return items
 
     def guard(self, name: str) -> None:
         """
@@ -301,16 +354,12 @@ class Answers:
 
         @stage.get("/results")
         def results(bundle: str) -> list[dict[str, Any]]:
-            return [
-                {
-                    "id": f"result-{index}",
-                    "bundle_id": bundle,
-                    "created_at": f"2026-11-0{index}T10:00:00+09:00",
-                    "job": JOB,
-                    **item,
-                }
-                for index, item in enumerate(self.results, start=1)
-            ]
+            return self.made_results(bundle)
+
+        @stage.get("/chains/{problem}")
+        def chains(problem: str) -> dict[str, Any]:
+            self.reads.append(problem)
+            return {"parts": []}
 
         @stage.get("/results/{result}")
         def result(result: str) -> dict[str, Any]:
@@ -459,6 +508,25 @@ class Answers:
         )
 
         return dict(found)
+
+    def listed(self, problem: str = PROBLEM) -> dict[str, Any]:
+        """
+        ホームの一覧の 1 件を読む関数
+
+        Parameters
+        ----------
+        problem: str = PROBLEM
+            問題の識別子
+
+        Returns
+        ----------
+        item: dict[str, Any]
+            GET /problems の項目
+        """
+        items = self.call("GET", "/problems")["items"]
+        item = next(item for item in items if item["id"] == problem)
+
+        return dict(item)
 
     def themes(self) -> list[dict[str, Any]]:
         """
@@ -1273,10 +1341,70 @@ def test_decidable(
     )
 
 
+@pytest.mark.parametrize("parted", [False, True])
+@pytest.mark.parametrize("level", ["good", "bad", "unclear", "unknown"])
+def test_list_renewed(answers: Answers, level: str, parted: bool) -> None:
+    """
+    答えた後に新しい推論の結果が出た問いだけ, 一覧でも結果を読み, 問題の
+    ページと同じ値を返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    level: str
+        新しい推論の結果の判定の色
+    parted: bool
+        段に分けた問題か
+
+    Returns
+    ----------
+    None
+    """
+    chain = {"chain": CHAIN} if parted else {}
+    answers.parts = ["気温", "傘"] if parted else []
+    answers.results = [brief("good", **chain)]
+    answers.concluded = True
+    answers.reads.clear()
+    assert answers.listed()["theme"] is None and answers.reads == []
+    answers.answer()
+
+    # 答えの根拠にした結果が最も新しい間は, 読まない
+    later = "2126-12-01T10:00:00+09:00"
+    if parted:
+        # 1 つの段だけの結果は, 後からできても最終の答えではない
+        answers.results.append(brief(level, created_at=later))
+    answers.reads.clear()
+    link = answers.listed()["theme"]
+    assert "renewed" not in link and answers.reads == []
+    page = answers.call("GET", f"/problems/{PROBLEM}")["theme"]
+    assert page == {**link, "renewed": False, "decidable": True}
+
+    later = "2126-12-02T10:00:00+09:00"
+    answers.results.append(brief(level, created_at=later, **chain))
+    if parted:
+        # その後に 1 つの段だけの結果ができても, 段をつないだ結果で決める
+        other = "unknown" if level in ("good", "bad") else "good"
+        later = "2126-12-03T10:00:00+09:00"
+        answers.results.append(brief(other, created_at=later))
+    answers.reads.clear()
+    link = answers.listed()["theme"]
+    assert answers.reads == [PROBLEM]
+    assert link["renewed"] is True
+    assert link["decidable"] is (level in ("good", "bad"))
+    assert link == answers.call("GET", f"/problems/{PROBLEM}")["theme"]
+
+    # 推論をやり直す所まで戻っていれば, 見直しより先に進めるので読まない
+    answers.concluded = False
+    answers.reads.clear()
+    assert "renewed" not in answers.listed()["theme"]
+    assert answers.reads == []
+
+
 def test_list_review(answers: Answers) -> None:
     """
-    見直しが必要な問いだけは, 一覧でも推論の結果を読み, 問題のページと同じ値を
-    返すことを確かめる関数
+    答えの元にしたものが変わった問いは, 新しい結果が無くても一覧で結果を
+    読み, 確定し直せるかを問題のページと同じに返すことを確かめる関数
 
     Parameters
     ----------
@@ -1287,29 +1415,75 @@ def test_list_review(answers: Answers) -> None:
     ----------
     None
     """
-
-    def listed() -> dict[str, Any]:
-        items = answers.call("GET", "/problems")["items"]
-        found = {item["id"]: item["theme"] for item in items}
-        return dict(found[PROBLEM])
-
-    answers.answer()
-    later = "2126-12-01T10:00:00+09:00"
-    answers.results.append(brief("unclear", created_at=later))
-    link = listed()
-    assert link["review"] is False and "renewed" not in link
-
-    # 答えを確定した後に線を決めると, 見直しが必要になる
-    answers.answer(question={**QUESTION, "line": 0.9}, conclusion=None)
-    link = listed()
-    assert link["review"] is True
-    assert link["renewed"] is True and link["decidable"] is False
-    assert link == answers.call("GET", f"/problems/{PROBLEM}")["theme"]
+    # 人の目で確かめて答えた後に, 決まったデータで測ることにする
+    answers.results = [brief("unknown")]
+    answers.concluded = True
+    evaluation = {**answers.draft()["draft"]["evaluation"], "method": "human"}
+    theme = answers.answer(evaluation=evaluation)["theme"]
+    page = f"/problems/{PROBLEM}"
+    (used,) = theme["evaluations"]
+    path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
+    fixed = {**used, "method": "fixed", "revision": theme["revision"]}
+    answers.call("PUT", path, fixed)
+    link = answers.listed()["theme"]
+    assert link["review"] is True and link["renewed"] is False
+    assert link["decidable"] is False
+    assert link == answers.call("GET", page)["theme"]
 
     # 結果を読めなくても, 一覧は出す
     answers.fail = {"results"}
-    link = listed()
+    link = answers.listed()["theme"]
     assert link["review"] is True and "renewed" not in link
+
+
+def test_list_reads(answers: Answers, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    見直しが必要な問いが増えても, 一覧と問題のページがテーマのファイルを
+    1 度ずつしか読まないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    monkeypatch: pytest.MonkeyPatch
+        テーマを読んだ回数を数えるため
+
+    Returns
+    ----------
+    None
+    """
+    others = [f"{index:012x}" for index in range(0xA0, 0xA3)]
+    compared = {"kind": "choose", "text": "どれにするか"}
+    for problem in others:
+        answers.problems[problem] = {"name": problem, "theme": None}
+        asked = {"kind": "describe", "text": "どうなっているか"}
+        answers.answer(
+            problem,
+            question=asked,
+            conclusion={"answer": "分からない"},
+            next_question=None,
+        )
+        answers.answer(
+            problem,
+            question={**asked, "compare": ["今のやり方"]},
+            conclusion=None,
+            next_question=compared | {"compare": ["A"]},
+        )
+    read: list[str] = []
+    real = ThemeStore.read
+
+    def count(store: ThemeStore, theme_id: str) -> StoredTheme:
+        read.append(theme_id)
+        return real(store, theme_id)
+
+    monkeypatch.setattr(ThemeStore, "read", count)
+    items = answers.call("GET", "/problems")["items"]
+    links = {item["id"]: item["theme"] for item in items}
+    assert [links[problem]["review"] for problem in others] == [True] * 3
+    assert len(read) == len(set(read)) == 3
+    read.clear()
+    answers.call("GET", f"/problems/{others[0]}")
+    assert len(read) == len(set(read)) == 3
 
 
 def test_renewed_first(answers: Answers) -> None:

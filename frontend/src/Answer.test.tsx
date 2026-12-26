@@ -262,6 +262,27 @@ describe('答えを言い切れないとき', () => {
   })
 })
 
+describe('人の目で答えた後に, 測り方を決まったデータに替えたとき', () => {
+  it('今の結果で確定し直せなければ, 見直しを勧めずに次の問いだけを足せる', async () => {
+    const theme = themeOf({ questions: [firstOf()] })
+    await open([
+      sourceOf({
+        theme,
+        question: FIRST,
+        renewed: false,
+        result: { id: RESULT, level: 'unknown' },
+        verdicts: [],
+        undecided: { reason: '判定できません。', next: '', path: null },
+      }),
+    ])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^次の問いへ進む$/)
+    expect(document.body).toHaveTextContent('この問いの答えは、もう確定しています。')
+    expect(document.body).not.toHaveTextContent('直して確定すると')
+    expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
+    expect(screen.getByRole('button', { name: '次の問いへ進む' })).toBeInTheDocument()
+  })
+})
+
 describe('書いている間に推論の結果が替わったとき', () => {
   const NEW = 'dddddddddddd'
   const { draft } = sourceOf()

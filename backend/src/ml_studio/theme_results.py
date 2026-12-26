@@ -22,7 +22,7 @@ from ml_studio.theme_records import (
     Evaluation,
     Question,
 )
-from ml_studio.theme_store import StoredTheme, ThemeError
+from ml_studio.theme_store import Attached, StoredTheme, ThemeError
 
 # データで測る問いで, 判定の色ごとに選べる「使ってよいか」の答え. ここに無い色
 # (差がはっきりしない, 判定できない) では, どの答えも言い切れない. 良い結果でも,
@@ -43,6 +43,9 @@ NO_CHAIN_NEXT = (
     "推論の段階で段をつないで推論してから、もう一度開いてください。"
 )
 UNDECIDED_RESULT = "最も新しい推論の結果が「{}」になっています。"
+
+# 推論の段階の中の, 結果の画面のパスの頭
+RESULT_PATH = "/results/"
 
 # 推論の結果を読めないときの, review_state の値
 UNREAD_STATE = {"renewed": False, "decidable": True}
@@ -292,7 +295,7 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
         {
             "reason": UNDECIDED_RESULT.format(badge) + short_reason(brief),
             "next": text(brief.get("next")) or "",
-            "path": f"/results/{result['id']}",
+            "path": f"{RESULT_PATH}{result['id']}",
         },
     )
 
@@ -352,10 +355,56 @@ def undecided_of(
     return undecided
 
 
+def needs_results(
+    problem: str,
+    question: Question,
+    review: bool,
+    progress: Optional[Mapping[str, Any]],
+) -> bool:
+    """
+    一覧で, 問題のページと同じことを勧めるのに, 推論の結果まで読むかを決める
+    関数
+
+    推論まで済んだ問題では, 推論の段階の次にすることが, 最も新しい結果の画面を
+    指す (段に分けた問題では, 段をつないだ結果). その結果が答えの根拠にあれば,
+    答えた後に新しい結果は出ていないので読まない. ほかの所を指していれば,
+    答えの見直しより先に段階を進めるので読まない
+
+    Parameters
+    ----------
+    problem: str
+        問題の識別子
+    question: Question
+        問題の付いた問い
+    review: bool
+        答えの元にしたものが変わり, 見直しが必要か. 必要なら, 確定し直せるか
+        を知るために必ず読む
+    progress: Optional[Mapping[str, Any]]
+        推論の段階の進み (next を入れて読んだもの). 読めなければ None
+
+    Returns
+    ----------
+    needed: bool
+        読むか. まだ答えていない問いは読まない
+    """
+    if question.latest() is None:
+        return False
+    if review:
+        return True
+    step = (progress or {}).get("next") or {}
+    path = text(step.get("path")) or ""
+    newest = path.removeprefix(RESULT_PATH)
+    needed = path.startswith(RESULT_PATH) and newest not in used_results(
+        problem, question
+    )
+
+    return needed
+
+
 def review_state(
     problem: str,
     items: Sequence[dict[str, Any]],
-    attached: Optional[tuple[StoredTheme, Question]],
+    attached: Optional[Attached],
     parted: bool,
 ) -> dict[str, bool]:
     """
@@ -367,7 +416,7 @@ def review_state(
         問題の識別子
     items: Sequence[dict[str, Any]]
         read_results の項目 (新しい順)
-    attached: Optional[tuple[StoredTheme, Question]]
+    attached: Optional[Attached]
         問題の付いたテーマと問い. 付いていなければ None
     parted: bool
         段に分けた問題か

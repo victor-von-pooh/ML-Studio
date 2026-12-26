@@ -150,6 +150,9 @@ describe('同じテーマの問題', () => {
     )
     expect(homeStepOf(themed('111111111111', 1)).text).toBe('次の問いへ進む')
     expect(homeStepOf(themed('111111111111', 1, { review: true })).text).toBe('答えを見直す')
+    // 答えた後に新しい結果が出た問いは, 次の問いがあっても見直しを勧める
+    const renewed = { renewed: true, decidable: true }
+    expect(homeStepOf(themed('111111111111', 1, { ...renewed, next })).text).toBe('答えを見直す')
     // 新しい結果では確定し直せない問いは, 問題のページと同じに, 見直しを勧めない
     const held = { review: true, renewed: true, decidable: false }
     expect(homeStepOf(themed('111111111111', 1, { ...held, next })).text).toBe(

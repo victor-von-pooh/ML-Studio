@@ -140,6 +140,10 @@ class StoredTheme(NamedTuple):
     reason: Optional[str] = None
 
 
+# 問題の付いたテーマと, その中の問い
+Attached = tuple[StoredTheme, Question]
+
+
 def new_id() -> str:
     """
     新しい識別子を作る関数
@@ -753,6 +757,30 @@ def asked_question(
     return asked
 
 
+def attached_questions(items: list[StoredTheme]) -> dict[str, Attached]:
+    """
+    問題ごとの, 付いているテーマと問いをまとめる関数
+
+    Parameters
+    ----------
+    items: list[StoredTheme]
+        テーマ (読めないテーマは飛ばす)
+
+    Returns
+    ----------
+    attached: dict[str, Attached]
+        問題の識別子から, テーマと問いへの表. 2 つの問いに付いていれば,
+        items で先に出る方
+    """
+    attached: dict[str, Attached] = {}
+    for stored in items:
+        for question in stored.theme.questions if stored.theme else []:
+            if question.problem is not None:
+                attached.setdefault(question.problem, (stored, question))
+
+    return attached
+
+
 def same_following(
     theme: Theme, question: Question, text: str
 ) -> Optional[Question]:
@@ -1127,7 +1155,7 @@ class ThemeStore:
                         "1 つの問題は 1 つの問いにだけ付けられます。",
                     )
 
-    def attached(self, problem: str) -> Optional[tuple[StoredTheme, Question]]:
+    def attached(self, problem: str) -> Optional[Attached]:
         """
         問題が付いているテーマと問いを探す関数
 
@@ -1138,7 +1166,7 @@ class ThemeStore:
 
         Returns
         ----------
-        found: Optional[tuple[StoredTheme, Question]]
+        found: Optional[Attached]
             テーマと問い. どの問いにも付いていなければ None
 
         Raises
@@ -1146,16 +1174,7 @@ class ThemeStore:
         ThemeError
             保存場所のフォルダを開けない場合は 500
         """
-        found = next(
-            (
-                (stored, item)
-                for stored in self.list_all()
-                if stored.theme
-                for item in stored.theme.questions
-                if item.problem == problem
-            ),
-            None,
-        )
+        found = attached_questions(self.list_all()).get(problem)
 
         return found
 
