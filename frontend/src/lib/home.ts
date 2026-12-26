@@ -31,7 +31,7 @@ export const NO_STEP =
 
 /** 答えを確定した問題の行に出す短い文 (無い行き先は, 問題のページと同じ文のまま) */
 const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
-  problem: '次の問いへ進む',
+  problem: '答えを確定しました。',
   theme: '次の問いの問題を作る',
 }
 
@@ -42,8 +42,8 @@ const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
  * 「<段階の名前>の段階で、<label>」, 段階が動いていれば「<段階の名前>が動いています。」,
  * 段階を開くだけの既定なら `label` (「<段階の名前>を開く」) にする. 全ての段階が済んでいれば
  * 「全ての段階が済みました。」 (後ろの段階が全て不要なら問題の設定の段階の短い文). 答えを確定した
- * 問題は, 次の問いへ進むことか答えの見直しを出す (次の問いの文は付けない. 長い文が行を折り返し,
- * 次の問いの行にも同じ文が出るため). 読めない段階があって選べなければ, 問題のページと同じ文で
+ * 問題は, 次の問いへ進むことか答えの見直しを出し, 次の問いの問題がもうあれば, 確定したことだけを出す
+ * (次にすることは, 次の問いの行に出るため). 読めない段階があって選べなければ, 問題のページと同じ文で
  * 読めなかったことを出す
  *
  * @param view - 一覧の 1 件
@@ -140,9 +140,10 @@ export function toHomeItems(body: unknown): Overview[] | null {
  * ホームの一覧を読む. ホームを開くたび (部品を作るたび) と, 返す `reload` を呼んだときに読み直す
  * (キャッシュしない. 段階の画面で進めた後に戻ると, すぐ新しい状態を見せるため)
  *
+ * @param theme - テーマの識別子 (渡すと, このテーマに付いた問題だけを読む)
  * @returns 読んだ結果と, 読み直す関数
  */
-export function useHomeList(): [HomeLoad, () => void] {
+export function useHomeList(theme?: string): [HomeLoad, () => void] {
   const [load, setLoad] = useState<{ version: number; value: HomeLoad }>({
     version: 0,
     value: { status: 'loading' },
@@ -151,9 +152,12 @@ export function useHomeList(): [HomeLoad, () => void] {
 
   useEffect(() => {
     const controller = new AbortController()
+    const query = theme === undefined ? '' : `?theme=${encodeURIComponent(theme)}`
     const read = async (): Promise<HomeLoad> => {
       try {
-        const response = await fetch('/api/studio/problems', { signal: controller.signal })
+        const response = await fetch(`/api/studio/problems${query}`, {
+          signal: controller.signal,
+        })
         if (!response.ok) return { status: 'error', message: failureText(response, UNREADABLE) }
         const items = toHomeItems(await response.json())
         return items === null
@@ -167,7 +171,7 @@ export function useHomeList(): [HomeLoad, () => void] {
       if (!controller.signal.aborted) setLoad({ version, value })
     })
     return () => controller.abort()
-  }, [version])
+  }, [theme, version])
 
   const reload = useCallback(() => setVersion((count) => count + 1), [])
   // 読み直しの前の値は出さない

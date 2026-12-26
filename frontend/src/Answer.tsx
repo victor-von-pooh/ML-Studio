@@ -1,20 +1,29 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
   answerBody,
   askedOf,
+  editDraft,
   evaluationOf,
   evidenceOf,
+  followingOf,
   formErrors,
-  initialForm,
+  formOf,
+  isHeld,
+  isOutdated,
+  isSaved,
   isStuck,
   isUnchanged,
-  keptAnswer,
+  previousOf,
   readDraft,
+  settleNext,
   verdictOf,
+  withoutAnswer,
+  withoutNext,
   writeDraft,
+  type AnswerDraft,
   type AnswerForm,
   type AnswerSource,
   type Answered,
@@ -28,12 +37,12 @@ import {
   ANSWER_VERDICTS,
   callStudio,
   dayOf,
-  latestOf,
   numberOf,
   orderOf,
   reviewTexts,
   sideOf,
   themeChanges,
+  type AnswerVerdict,
   type Reply,
 } from './lib/themes'
 import {
@@ -211,33 +220,59 @@ function VerdictFields({
 }) {
   const names = useScreenNames()
   const id = useId()
-  const verdict = verdictOf(form)
+  const { result, verdicts } = source
+  const verdict = verdictOf(source, form)
   const hasLine = typeof numberOf(form.line) === 'number'
   const metric = evaluationOf(source).metric
+  const nameVerdict = (value: AnswerVerdict) => nameOf(names?.answer_verdicts, value)
+  const limited = verdicts.length < ANSWER_VERDICTS.length
+  // 選べない答えの, 理由の文 (推論の結果の判定に合わないか, 線が無い)
+  const reasonOf = (value: AnswerVerdict): string | undefined => {
+    if (!verdicts.includes(value)) return `${id}-limited`
+    return value === 'good' && !hasLine ? `${id}-line` : undefined
+  }
+  const lineHint = hasLine
+    ? '次の問いにも、この線を引き継ぎます。'
+    : verdicts.includes('good')
+      ? `「${nameVerdict('good')}」は、線を決めると選べます。`
+      : null
   return (
     <>
-      <fieldset aria-describedby={errors.verdict ? `${id}-error` : undefined}>
-        <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいか</legend>
-        <div className="flex flex-wrap gap-2">
-          {ANSWER_VERDICTS.map((value) => (
-            <Choice
-              key={value}
-              name={`${id}-verdict`}
-              label={nameOf(names?.answer_verdicts, value)}
-              verdict={value}
-              checked={verdict === value}
-              disabled={value === 'good' && !hasLine}
-              describedBy={value === 'good' && !hasLine ? `${id}-line` : undefined}
-              onChoose={() => change('verdict', value)}
-            />
-          ))}
-        </div>
-        {errors.verdict && (
-          <div className="mt-1.5">
-            <FieldError id={`${id}-error`}>{errors.verdict}</FieldError>
+      {/* 言い切れない間は, 選べる答えが無い */}
+      {verdicts.length > 0 && (
+        <fieldset aria-describedby={errors.verdict ? `${id}-error` : undefined}>
+          <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいか</legend>
+          <div className="flex flex-wrap gap-2">
+            {ANSWER_VERDICTS.map((value) => (
+              <Choice
+                key={value}
+                name={`${id}-verdict`}
+                label={nameVerdict(value)}
+                verdict={value}
+                checked={verdict === value}
+                disabled={reasonOf(value) !== undefined}
+                describedBy={reasonOf(value)}
+                onChoose={() => change('verdict', value)}
+              />
+            ))}
           </div>
-        )}
-      </fieldset>
+          {limited && result !== null && (
+            <p id={`${id}-limited`} className="mt-1.5 text-[13px] text-ink-2">
+              {`推論の結果の判定が「${nameOf(names?.level_badges, result.level)}」なので、${verdicts.map((value) => `「${nameVerdict(value)}」`).join('')}だけを選べます。`}
+            </p>
+          )}
+          {verdict === 'good' && result?.level === 'good' && (
+            <p role="status" className="mt-1.5 text-[13px] text-ink-2">
+              線に届いているかは、まだ自動では確かめていません。推論の結果の数と見比べて決めてください。
+            </p>
+          )}
+          {errors.verdict && (
+            <div className="mt-1.5">
+              <FieldError id={`${id}-error`}>{errors.verdict}</FieldError>
+            </div>
+          )}
+        </fieldset>
+      )}
       <fieldset>
         <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいと言える線</legend>
         {/* 1 つの文として読めるように, 欄を文の中に並べる */}
@@ -256,7 +291,7 @@ function VerdictFields({
           <span>が</span>
           <TextInput
             aria-label="線"
-            aria-describedby={`${id}-line`}
+            aria-describedby={lineHint === null ? undefined : `${id}-line`}
             aria-invalid={errors.line ? true : undefined}
             inputMode="decimal"
             value={form.line}
@@ -278,11 +313,11 @@ function VerdictFields({
           )}
           <span>なら使ってよい</span>
         </div>
-        <p id={`${id}-line`} className="mt-1.5 text-[13px] text-ink-2">
-          {hasLine
-            ? '次の問いでも、同じ項目とデータで測ります。'
-            : `「${nameOf(names?.answer_verdicts, 'good')}」は、線を決めると選べます。`}
-        </p>
+        {lineHint !== null && (
+          <p id={`${id}-line`} className="mt-1.5 text-[13px] text-ink-2">
+            {lineHint}
+          </p>
+        )}
         {(errors.metric ?? errors.line) && (
           <div className="mt-1.5">
             <FieldError>{errors.metric ?? errors.line}</FieldError>
@@ -317,14 +352,72 @@ function CompareField({
   )
 }
 
-/** 答えを言い切れないときの, 足りないものと戻る先 */
-function Undecided({ undecided }: { undecided: NonNullable<AnswerSource['undecided']> }) {
+/** 答えを言い切れないときの, 足りないものと, ここから先へ進む方法 */
+function Undecided({
+  undecided,
+  held,
+  onDescribe,
+}: {
+  undecided: NonNullable<AnswerSource['undecided']>
+  /** 前に確定した答えのまま, 次の問いだけを足せるか */
+  held: boolean
+  /** 問い方を「どうなっているか」に替える */
+  onDescribe: () => void
+}) {
+  const names = useScreenNames()
+  const describe = nameOf(names?.question_kinds, 'describe')
   return (
     <Alert title="まだ答えを確定できません。">
       <p>{`${undecided.reason}${undecided.next}`}</p>
+      {held ? (
+        <p>
+          前に確定した答えは、そのまま残っています。次の問いを書けば、前の答えのまま先へ進めます。
+        </p>
+      ) : (
+        <>
+          <p>{`問い方を「${describe}」に替えると、今分かったことだけを残して次の問いへ進めます。`}</p>
+          <button type="button" onClick={onDescribe} className={SECONDARY}>
+            {`「${describe}」に替える`}
+          </button>
+        </>
+      )}
       <p className="text-[13px] text-ink-2">
         ここに書いた文は、このブラウザに残ります。戻ってきたら続きから書けます。
       </p>
+    </Alert>
+  )
+}
+
+/** 前の推論の結果を見て書いた答えが残っていることの知らせ */
+function Outdated({
+  draft,
+  choosing,
+  onKeep,
+  onReplace,
+}: {
+  /** 新しい推論の結果からの, 答えの下書き */
+  draft: string
+  /** 「使ってよいか」の答えを選び直してもらうか (選ぶと知らせは消える) */
+  choosing: boolean
+  onKeep: () => void
+  onReplace: () => void
+}) {
+  return (
+    <Alert title="推論の結果が新しくなりました。">
+      <p>
+        {`前の結果を見て書いた答えが残っています。新しい結果に合うかを確かめて、${choosing ? '答えを選び直してください。' : 'どちらを使うかを選んでください。'}`}
+      </p>
+      {draft !== '' && <p>{`新しい結果からの下書きは「${draft}」です。`}</p>}
+      <div className="flex flex-wrap gap-2">
+        {!choosing && (
+          <button type="button" onClick={onKeep} className={SECONDARY}>
+            書いた文を使う
+          </button>
+        )}
+        <button type="button" onClick={onReplace} className={SECONDARY}>
+          新しい下書きに替える
+        </button>
+      </div>
     </Alert>
   )
 }
@@ -396,19 +489,20 @@ function Ready({
   const names = useScreenNames()
   // 元の値 (ほかの画面で変わっていたら読み直す) と, 触った欄の値. 触っていない欄は元の値に合わせて替わる
   const [source, setSource] = useState(first)
-  const [touched, setTouched] = useState<Partial<AnswerForm>>(() => readDraft(project))
-  const form: AnswerForm = { ...initialForm(source), ...touched }
-  const change: Change = (key, value) => {
-    const next = { ...touched, [key]: value }
-    setTouched(next)
+  const [draft, setDraft] = useState(() => settleNext(first, readDraft(project)))
+  const form = formOf(source, draft)
+  const outdated = isOutdated(source, draft)
+  const edit = (next: AnswerDraft) => {
+    setDraft(next)
     writeDraft(project, next)
   }
+  const change: Change = (key, value) => edit(editDraft(source, draft, key, value))
   const [sending, setSending] = useState<Sending>({ status: 'idle' })
   // ほかの画面で変わった所 (変わっていなければ空)
   const [changes, setChanges] = useState<string[]>([])
   // 一度押した後は, 足りない欄を書きながら確かめられるようにする
   const [checked, setChecked] = useState(false)
-  const errors = checked ? formErrors(source, form) : {}
+  const errors = checked ? formErrors(source, form, outdated) : {}
   const root = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように)
@@ -416,9 +510,15 @@ function Ready({
     requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
   }, [])
 
+  const post = (seen: AnswerSource) =>
+    callStudio<Answered>(
+      'POST',
+      `/problems/${encodeURIComponent(project)}/answer`,
+      answerBody(seen, formOf(seen, draft)),
+    )
   const send = async () => {
     setChecked(true)
-    if (Object.keys(formErrors(source, form)).length > 0) {
+    if (Object.keys(formErrors(source, form, outdated)).length > 0) {
       requestAnimationFrame(() => {
         const field = root.current?.querySelector('[data-testid="field-error"]')
         field?.scrollIntoView?.({ block: 'center' })
@@ -427,33 +527,49 @@ function Ready({
     }
     setSending({ status: 'busy' })
     setChanges([])
-    const reply = await callStudio<Answered>(
-      'POST',
-      `/problems/${encodeURIComponent(project)}/answer`,
-      answerBody(source, form),
-    )
-    if (reply.ok) {
-      writeDraft(project, {})
-      const { theme, next, failure } = reply.body
-      if (next?.problem) onNext(next.problem)
-      else if (failure !== null) {
-        setSending({ status: 'half', theme: theme.id, message: failure })
-        bringNotice()
-      } else onOpenTheme(theme.id)
-      return
-    }
-    if (reply.status === 409) {
-      // ほかの画面で直されていた. 書いた文は残したまま読み直し, 変わった所を見せる
+    // 前の答えのまま次の問いだけを足したときは, 書きかけの答えを残す
+    const left = isHeld(source, form) ? withoutNext(draft) : { ...draft, touched: {} }
+    let reply = await post(source)
+    if (!reply.ok && reply.status === 409) {
+      // ほかの画面で直されたか, 推論の結果が新しくなったか, 前に送った返事が届いていなかった
       const again = await readSource(project)
-      if (again.ok && again.body.theme?.revision !== source.theme?.revision) {
-        setChanges(themeChanges(source.theme, again.body.theme, again.body.question))
-        setSource(again.body)
-        setSending({ status: 'idle' })
-        bringNotice()
-        return
+      const now = again.ok ? again.body : null
+      if (now?.theme && isSaved(now, formOf(now, draft))) {
+        // 送った内容はもう残っている. 続きの, 次の問いへ進むことだけを行う
+        if (form.nextText.trim() === '') {
+          writeDraft(project, left)
+          onOpenTheme(now.theme.id)
+          return
+        }
+        reply = await post(now)
+      } else if (now !== null) {
+        const changed = [
+          ...(now.result?.id === source.result?.id ? [] : ['推論の結果が新しくなりました。']),
+          ...(now.theme?.revision === source.theme?.revision
+            ? []
+            : themeChanges(source.theme, now.theme, now.question)),
+        ]
+        if (changed.length > 0) {
+          setChanges(changed)
+          setSource(now)
+          setDraft(settleNext(now, draft))
+          setSending({ status: 'idle' })
+          bringNotice()
+          return
+        }
       }
     }
-    setSending({ status: 'failed', message: reply.message })
+    if (!reply.ok) {
+      setSending({ status: 'failed', message: reply.message })
+      return
+    }
+    writeDraft(project, left)
+    const { theme, next, failure } = reply.body
+    if (next?.problem) onNext(next.problem)
+    else if (failure !== null) {
+      setSending({ status: 'half', theme: theme.id, message: failure })
+      bringNotice()
+    } else onOpenTheme(theme.id)
   }
 
   if (sending.status === 'half')
@@ -476,15 +592,15 @@ function Ready({
   const { theme, undecided } = source
   const question = askedOf(source)
   const order = theme === null ? 1 : theme.questions.findIndex((item) => item === question) + 1
-  const previous = question === null ? null : latestOf(question)
+  const previous = previousOf(source)
   const reviews = theme === null || question === null ? [] : reviewTexts(theme, question)
-  const following =
-    theme?.questions.filter((item) =>
-      item.premises.some((premise) => premise.question === question?.id),
-    ) ?? []
+  const following = followingOf(source)
   const evidence = evidenceOf(source)
   const stuck = isStuck(source, form)
-  const unchanged = isUnchanged(source, form)
+  const held = isHeld(source, form)
+  const choosing = form.kind === 'usable' && source.verdicts.length > 0
+  // 前の答えのまま, 次の問いだけを足すか
+  const unchanged = held || isUnchanged(source, form)
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
@@ -514,13 +630,15 @@ function Ready({
         <p className="mt-1 text-[15px] text-ink-2">
           {previous === null
             ? `${evidence.length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。直してから確定してください。確定した答えは、後から見返せます。`
-            : '前に確定した答えを出しています。直して確定すると、前の答えも残ります。'}
+            : source.renewed
+              ? '答えを確定した後に、新しい推論の結果が出ました。答えを見直して確定しても、前の答えは残ります。'
+              : '前に確定した答えを出しています。直して確定すると、前の答えも残ります。'}
         </p>
       </header>
 
       {changes.length > 0 && (
         <div ref={notice}>
-          <Alert title="ほかの画面で、記録が変わっていました。">
+          <Alert title="この画面を開いた後に、変わった所があります。">
             <ul className="list-disc pl-5">
               {changes.map((text) => (
                 <li key={text}>{text}</li>
@@ -596,8 +714,30 @@ function Ready({
       </Card>
 
       <Card title="答え">
-        {stuck && undecided !== null && <Undecided undecided={undecided} />}
-        {previous !== null && keptAnswer(source) === null && (
+        {stuck && undecided !== null && (
+          <Undecided
+            undecided={undecided}
+            held={held}
+            onDescribe={() => {
+              change('kind', 'describe')
+              // 押したボタンは消えるので, 替わった問い方の欄へ focus を移す
+              requestAnimationFrame(() =>
+                root.current
+                  ?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
+                  ?.focus(),
+              )
+            }}
+          />
+        )}
+        {outdated && !held && (
+          <Outdated
+            draft={source.draft.answer}
+            choosing={choosing}
+            onKeep={() => edit({ ...draft, result: source.result?.id ?? null })}
+            onReplace={() => edit(withoutAnswer(draft))}
+          />
+        )}
+        {previous !== null && source.renewed && (
           <p className="text-[15px] text-ink-2">
             {`新しい推論の結果から、下書きを作り直しました。前の答え (${dayOf(previous.confirmed_at)} に確定) は「${previous.answer}」です。`}
           </p>
@@ -644,13 +784,33 @@ function Ready({
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">
-            {`この答えからは、もう次の問い${following.map((item) => `「${item.text}」`).join('、')}へ進んでいます。別の問いも足せます。`}
+            この答えからは、もう次の問い
+            {following.map((item, index) => {
+              const made = item.problem?.missing === false ? item.problem.id : null
+              return (
+                <Fragment key={item.id}>
+                  {index > 0 && '、'}
+                  {made === null ? (
+                    `「${item.text}」`
+                  ) : (
+                    <a
+                      href={overviewUrl(made)}
+                      onClick={(event) => plainClick(event, () => onNext(made))}
+                      className={LINK}
+                    >
+                      {`「${item.text}」`}
+                    </a>
+                  )}
+                </Fragment>
+              )
+            })}
+            へ進んでいます。別の問いも足せます。
           </p>
         )}
         <Field
           label="次の問い"
           titled
-          hint={unchanged ? undefined : '空のままなら、答えだけを確定します。'}
+          hint={unchanged || stuck ? undefined : '空のままなら、答えだけを確定します。'}
           error={errors.nextText}
         >
           {(props) => (
@@ -688,6 +848,7 @@ function Ready({
         )}
         <Submit
           stuck={stuck ? undecided : null}
+          held={held}
           project={project}
           busy={busy}
           label={action}
@@ -710,9 +871,10 @@ function Ready({
   )
 }
 
-/** 画面の一番下のボタン (答えを言い切れない間は, 足りないものを見に戻るボタンにする) */
+/** 画面の一番下のボタン (答えを言い切れない間は, 足りないものを見に戻るボタンを出す) */
 function Submit({
   stuck,
+  held,
   project,
   busy,
   label,
@@ -721,27 +883,32 @@ function Submit({
 }: {
   /** 言い切れない理由と戻る先 (言い切れるなら null) */
   stuck: AnswerSource['undecided']
+  /** 言い切れなくても, 前の答えのまま次の問いだけを足せるか */
+  held: boolean
   project: string
   busy: boolean
   label: string
   onOpenStage: AnswerActions['onOpenStage']
   children: ReactNode
 }) {
-  if (stuck !== null)
-    return (
-      <a
-        href={stagePathUrl('infer', stuck.path, project)}
-        onClick={(event) => plainClick(event, () => onOpenStage('infer', stuck.path))}
-        className={PRIMARY}
-      >
-        {stuck.path === null ? '推論の段階を開く' : '推論の結果を開く'}
-      </a>
-    )
   return (
     <>
-      <button type="submit" disabled={busy} className={PRIMARY}>
-        {busy ? '確定しています。' : label}
-      </button>
+      <div className="flex flex-wrap gap-3">
+        {(stuck === null || held) && (
+          <button type="submit" disabled={busy} className={PRIMARY}>
+            {busy ? '確定しています。' : label}
+          </button>
+        )}
+        {stuck !== null && (
+          <a
+            href={stagePathUrl('infer', stuck.path, project)}
+            onClick={(event) => plainClick(event, () => onOpenStage('infer', stuck.path))}
+            className={held ? SECONDARY : PRIMARY}
+          >
+            {stuck.path === null ? '推論の段階を開く' : '推論の結果を開く'}
+          </a>
+        )}
+      </div>
       {children}
     </>
   )

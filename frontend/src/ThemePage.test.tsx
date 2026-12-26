@@ -43,7 +43,7 @@ const listed = {
 async function open(themes: Theme[], replies: Record<string, Answer[]> = {}) {
   const sent = stubStudio({
     [`GET /themes/${THEME}`]: themes.map((theme): Answer => [200, theme]),
-    'GET /problems': [[200, { items: [listed] }]],
+    [`GET /problems?theme=${THEME}`]: [[200, { items: [listed] }]],
     ...replies,
   })
   const actions = {

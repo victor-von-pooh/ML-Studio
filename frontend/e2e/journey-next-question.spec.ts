@@ -14,8 +14,9 @@ import {
   STAGE_SHOWN,
 } from './problems.ts'
 
-// 1 つ目の問いの答えを確定し, 次の問いの問題が開くまでの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」)
-// を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
+// 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
+// までの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」) を推論まで進める所は,
+// journey-states.spec.ts と同じ手順を使う
 test('推論まで終えた問題の答えを確定し, 次の問いの問題へ進む', async ({ page }) => {
   // 学習を含むので長めに待つ
   test.setTimeout(300_000)
@@ -92,7 +93,8 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
   await showConclusion(page)
 
-  // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 下書きが入っているので, 直す所だけを書く
+  // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 1 エポックだけの学習では比べる相手との差が
+  // はっきりしないので, 「使ってよいか」の答えは確定できず, 足りないものと進み方が出る
   await page
     .getByRole('region', { name: '次にすること' })
     .getByRole('link', { name: '結論を確定して、次の問いへ進む' })
@@ -101,11 +103,20 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   const answer = page.getByRole('textbox', { name: '分かったこと' })
   await expect(answer).not.toHaveValue('', STAGE_SHOWN)
   await expect(page.getByRole('textbox', { name: '目指すこと' })).not.toHaveValue('')
+  const text = page.getByRole('textbox', { name: '問い', exact: true })
+  await expect(text).toHaveValue(/使ってよいか$/)
+  const undecided = page.getByRole('alert')
+  await expect(undecided).toContainText('まだ答えを確定できません。')
+  await expect(undecided).toContainText('最も新しい推論の結果が「注意」になっています。')
+  await expect(page.getByRole('button', { name: /確定/ })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: '使ってよいか', exact: true })).toHaveCount(0)
+
+  // 問い方を替えると, 問いの文も替わり, 今分かったことだけを残して進める. 下書きが入っているので,
+  // 直す所だけを書く
+  await undecided.getByRole('button', { name: '「どうなっているか」に替える' }).click()
+  await expect(undecided).toHaveCount(0)
+  await expect(text).toHaveValue(/どこまで役に立つか$/)
   await answer.fill('今のモデルでは、全員に連絡するのと変わらない。')
-  await page
-    .getByRole('group', { name: '使ってよいか' })
-    .getByText('使えない', { exact: true })
-    .click()
   // 画面を離れて戻っても, 書いた文が残る
   await page.goto('/')
   await page.goto(`/themes/next?project=${opened}`)
@@ -134,7 +145,7 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await page.getByTestId('overview-theme').getByRole('link').click()
   const questions = page.getByTestId('theme-question')
   await expect(questions).toHaveCount(2, STAGE_SHOWN)
-  await expect(questions.nth(0)).toContainText('使えない')
+  await expect(questions.nth(0)).toContainText('どこまで役に立つか')
   await expect(questions.nth(0)).toContainText('今のモデルでは、全員に連絡するのと変わらない。')
   await expect(questions.nth(1)).toContainText('調べている途中です。')
   await questions.nth(1).getByRole('link', { name: '続きを進める' }).click()

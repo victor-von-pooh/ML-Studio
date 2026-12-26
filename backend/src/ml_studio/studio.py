@@ -45,6 +45,7 @@ from ml_studio.stages import (
 from ml_studio.theme_api import add_theme_routes, theme_links
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import THEME_NAMES
+from ml_studio.theme_results import final_results, is_renewed
 from ml_studio.theme_store import ThemeError, ThemeStore
 from ml_studio.version import studio_version
 
@@ -247,31 +248,22 @@ async def read_experiments(
     return groups
 
 
-async def read_overview_results(
-    stages: StageClient, problem: str
-) -> dict[str, Any]:
+def overview_results(found: list[dict[str, Any]]) -> dict[str, Any]:
     """
-    問題の推論の結果を新しい順に MAX_OVERVIEW_RESULTS 件まで返す関数
+    問題の推論の結果のうち, 問題のページに出す分をまとめる関数
 
     Parameters
     ----------
-    stages: StageClient
-        段階の API を呼ぶもの
-    problem: str
-        問題の識別子
+    found: list[dict[str, Any]]
+        read_results の項目 (新しい順)
 
     Returns
     ----------
     results: dict[str, Any]
-        items (スマホ用の API の結果の一覧の項目に, 推論の段階の中の結果の
-        画面のパス path を足したもの) と, それより多いかを表す more
-
-    Raises
-    ----------
-    StageError
-        推論の結果を読めない場合 (read_results と同じ)
+        items (新しい順に MAX_OVERVIEW_RESULTS 件まで. スマホ用の API の結果
+        の一覧の項目に, 推論の段階の中の結果の画面のパス path を足したもの)
+        と, それより多いかを表す more
     """
-    found = await read_results(stages, problem)
     results = {
         "items": [
             {**item, "path": f"/results/{item['id']}"}
@@ -502,17 +494,57 @@ def create_studio_api(
 
         return body
 
-    @api.get("/problems")
-    async def list_problems() -> dict[str, Any]:
+    async def read_latest(
+        stages: StageClient, problem: str, parted: bool
+    ) -> tuple[dict[str, Any], bool]:
         """
-        ホームの問題の一覧を返す関数
+        問題のページに出す推論の結果と, 答えを確定した後に新しい結果が出たか
+        を読む関数
+
+        Parameters
+        ----------
+        stages: StageClient
+            段階の API を呼ぶもの
+        problem: str
+            問題の識別子
+        parted: bool
+            段に分けた問題か
+
+        Returns
+        ----------
+        latest: tuple[dict[str, Any], bool]
+            overview_results の値と, 新しい結果が出たか. テーマを読めないか,
+            問いに付いていなければ False
+
+        Raises
+        ----------
+        StageError
+            推論の結果を読めない場合 (read_results と同じ)
+        """
+        found = await read_results(stages, problem)
+        try:
+            attached = await run_in_threadpool(store.attached, problem)
+        except ThemeError:
+            attached = None
+        question = attached[1] if attached else None
+        renewed = is_renewed(problem, final_results(found, parted), question)
+        latest = (overview_results(found), renewed)
+
+        return latest
+
+    @api.get("/problems")
+    async def list_problems(theme: Optional[str] = None) -> dict[str, Any]:
+        """
+        ホームとテーマの画面の, 問題の一覧を返す関数
 
         並びは問題の設定の段階の一覧のまま (更新の新しい順). 読めない問題も
         載せる (ホームで「開けません」を出すため)
 
         Parameters
         ----------
-        None
+        theme: Optional[str] = None
+            テーマの識別子. 渡すと, このテーマに付いた問題だけを返す (ほかの
+            問題の進みは読まない)
 
         Returns
         ----------
@@ -523,9 +555,14 @@ def create_studio_api(
         stages = client.for_request(request_seconds)
         body = await stages.get("problem", "/problems")
         rows = [row for row in dicts(body) if is_identifier(row.get("id"))]
-        items, links = await asyncio.gather(
-            read_items(stages, rows), read_links(rows)
-        )
+        links = await read_links(rows)
+        if theme is not None:
+            rows = [
+                row
+                for row in rows
+                if row["id"] in links and links[row["id"]]["id"] == theme
+            ]
+        items = await read_items(stages, rows)
         body = {
             "items": [
                 {**item, "theme": links.get(item["id"])} for item in items
@@ -549,7 +586,8 @@ def create_studio_api(
         body: dict[str, Any]
             一覧の 1 件の項目に, experiments (段ごとの実験. 読めなければ
             None) と results (推論の結果. 読めなければ None) を足したもの.
-            読めない問題は 2 つとも None
+            読めない問題は 2 つとも None. テーマに付いていれば, theme には
+            renewed (答えを確定した後に新しい推論の結果が出たか) も入れる
 
         Raises
         ----------
@@ -576,7 +614,7 @@ def create_studio_api(
         items, experiments, results = await asyncio.gather(
             read_items(stages, [row]),
             read_experiments(stages, problem, parts),
-            read_overview_results(stages, problem),
+            read_latest(stages, problem, bool(parts)),
             return_exceptions=True,
         )
         if isinstance(items, BaseException):
@@ -587,13 +625,17 @@ def create_studio_api(
                 value, StageError
             ):
                 raise value
+        # 結果を読めないときは, 新しい結果が出たとは言わない
+        shown, renewed = (
+            (None, False) if isinstance(results, BaseException) else results
+        )
         found = {
             **items[0],
-            "theme": theme,
+            "theme": {**theme, "renewed": renewed} if theme else None,
             "experiments": (
                 None if isinstance(experiments, BaseException) else experiments
             ),
-            "results": None if isinstance(results, BaseException) else results,
+            "results": shown,
         }
 
         return found

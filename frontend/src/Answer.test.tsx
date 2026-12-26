@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { AnswerPage, type AnswerActions } from './Answer'
-import { readDraft, type AnswerSource, type Answered } from './lib/answer'
+import { readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
@@ -73,18 +73,19 @@ describe('初めての答え', () => {
     write('分かったこと', '平日の発注には使える。')
     write('次の問い', '天気を足すと誤差が下がるか')
     expect(readDraft(PROBLEM)).toEqual({
-      answer: '平日の発注には使える。',
-      nextText: '天気を足すと誤差が下がるか',
+      touched: { answer: '平日の発注には使える。', nextText: '天気を足すと誤差が下がるか' },
+      result: RESULT,
     })
     press('確定して次の問いへ進む')
     await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
     expect(sent).toHaveLength(1)
     expect(sent[0]!.body).toMatchObject({
       goal: '売り切れを減らす',
+      result: RESULT,
       conclusion: { answer: '平日の発注には使える。' },
       next_question: { text: '天気を足すと誤差が下がるか' },
     })
-    expect(readDraft(PROBLEM)).toEqual({})
+    expect(readDraft(PROBLEM).touched).toEqual({})
   })
 
   it('次の問いを書かなければ, 確定してテーマの画面を開く', async () => {
@@ -103,19 +104,49 @@ describe('初めての答え', () => {
     expect(box('分かったこと')).toHaveValue('書きかけの答え')
   })
 
-  it('「使ってよい」は線を決めると選べ, 色は選んだ答えにだけ付く', async () => {
+  it('「使ってよい」は線を決めると選べ, 選ぶまでは「条件付き」のままにする', async () => {
     await open([sourceOf()])
-    const good = screen.getByRole('radio', { name: '使ってよい' })
+    const radio = (name: string) => screen.getByRole('radio', { name })
+    const good = radio('使ってよい')
     expect(good).toBeDisabled()
     expect(good).toHaveAccessibleDescription('「使ってよい」は、線を決めると選べます。')
+    expect(radio('条件付き')).toBeChecked()
     write('線', '0.5')
     expect(good).toBeEnabled()
+    expect(radio('条件付き')).toBeChecked()
+    expect(screen.getByText('次の問いにも、この線を引き継ぎます。')).toBeInTheDocument()
+    // 線に届いているかは, 選んだ人に確かめてもらう
+    const note = /^線に届いているかは、まだ自動では確かめていません。/
+    expect(screen.queryByText(note)).toBeNull()
     fireEvent.click(good)
     expect(good).toBeChecked()
+    expect(screen.getByText(note)).toBeInTheDocument()
     // 線を消すと, 選んでいた「使ってよい」は外れる
     write('線', '')
     expect(good).toBeDisabled()
     expect(good).not.toBeChecked()
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
+  it('推論の結果の判定が「失敗」なら, 線があっても「使えない」だけを選べる', async () => {
+    const { sent } = await open([
+      sourceOf({
+        result: { id: RESULT, level: 'bad' },
+        verdicts: ['bad'],
+        draft: { ...sourceOf().draft, verdict: 'bad' },
+      }),
+    ])
+    write('線', '0.5')
+    for (const name of ['使ってよい', '条件付き']) {
+      expect(screen.getByRole('radio', { name })).toBeDisabled()
+      expect(screen.getByRole('radio', { name })).toHaveAccessibleDescription(
+        '推論の結果の判定が「失敗」なので、「使えない」だけを選べます。',
+      )
+    }
+    expect(screen.getByRole('radio', { name: '使えない' })).toBeChecked()
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({ conclusion: { verdict: 'bad' } })
   })
 
   it('足りない欄があれば送らず, 欄のすぐ下に何を書けばよいかを出す', async () => {
@@ -154,34 +185,163 @@ describe('初めての答え', () => {
 })
 
 describe('答えを言い切れないとき', () => {
-  const undecided = {
-    reason: '正解が足りません。',
-    next: '行を足してください。',
-    path: `/results/${RESULT}`,
+  const stuck: Partial<AnswerSource> = {
+    result: { id: RESULT, level: 'unclear' },
+    verdicts: [],
+    undecided: {
+      reason: '差がはっきりしません。',
+      next: '行を足してください。',
+      path: `/results/${RESULT}`,
+    },
   }
 
   it('確定のボタンを出さず, 足りないものと戻る先を出し, 書いた文は残す', async () => {
-    const { actions } = await open([sourceOf({ undecided })])
+    const { actions } = await open([sourceOf(stuck)])
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'まだ答えを確定できません。正解が足りません。行を足してください。',
+      'まだ答えを確定できません。差がはっきりしません。行を足してください。',
     )
     expect(screen.queryByRole('button', { name: /確定/ })).toBeNull()
+    expect(screen.queryByRole('radio', { name: '条件付き' })).toBeNull()
+    expect(screen.queryByText('空のままなら、答えだけを確定します。')).toBeNull()
     write('分かったこと', '途中まで書いた。')
     // 根拠の並びにも同じ名前のリンクがある. 画面の下のボタンは最後
     fireEvent.click(screen.getAllByRole('link', { name: '推論の結果を開く' }).at(-1)!)
     expect(actions.onOpenStage).toHaveBeenCalledWith('infer', `/results/${RESULT}`)
-    expect(readDraft(PROBLEM)).toEqual({ answer: '途中まで書いた。' })
+    expect(readDraft(PROBLEM).touched).toEqual({ answer: '途中まで書いた。' })
   })
 
-  it('「どうなっているか」を答える問いなら確定できる', async () => {
-    await open([sourceOf({ undecided })])
-    fireEvent.click(
-      within(screen.getByRole('group', { name: '問い方' })).getByRole('radio', {
-        name: 'どうなっているか',
-      }),
+  it('案内のボタンで「どうなっているか」に替えると, 問いの文も替わり, 確定して進める', async () => {
+    const { sent, actions } = await open([sourceOf(stuck)])
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '問い方を「どうなっているか」に替えると、今分かったことだけを残して次の問いへ進めます。',
     )
+    press('「どうなっているか」に替える')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled()
+    expect(box('問い')).toHaveValue('発注にどこまで役に立つか')
+    const chosen = screen.getByRole('radio', { name: 'どうなっているか' })
+    expect(chosen).toBeChecked()
+    await waitFor(() => expect(chosen).toHaveFocus())
+    write('次の問い', '行を足すと差がはっきりするか')
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalled())
+    expect(sent[0]!.body).toMatchObject({
+      question: { text: '発注にどこまで役に立つか', kind: 'describe' },
+      conclusion: { verdict: null },
+    })
+  })
+
+  it('自分で書いた問いの文は, 問い方を替えても替えない', async () => {
+    await open([sourceOf(stuck)])
+    write('問い', '自分で書いた問い')
+    press('「どうなっているか」に替える')
+    expect(box('問い')).toHaveValue('自分で書いた問い')
+  })
+
+  it('答えた後の新しい結果で言い切れなければ, 前の答えのまま次の問いだけを足せる', async () => {
+    const theme = themeOf({ questions: [firstOf()] })
+    const { sent, actions } = await open([
+      sourceOf({ ...stuck, theme, question: FIRST, renewed: true }),
+    ])
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '前に確定した答えは、そのまま残っています。次の問いを書けば、前の答えのまま先へ進めます。',
+    )
+    expect(screen.queryByRole('button', { name: /どうなっているか/ })).toBeNull()
+    write('分かったこと', '新しい結果から書いた文')
+    write('次の問い', '休日も同じか')
+    press('次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalled())
+    expect(sent[0]!.body).toMatchObject({
+      conclusion: null,
+      next_question: { text: '休日も同じか' },
+    })
+    // 送っていない答えの文は残す
+    expect(readDraft(PROBLEM).touched).toEqual({ answer: '新しい結果から書いた文' })
+  })
+})
+
+describe('書いている間に推論の結果が替わったとき', () => {
+  const NEW = 'dddddddddddd'
+  const { draft } = sourceOf()
+  const renewed = sourceOf({
+    result: { id: NEW, level: 'bad' },
+    verdicts: ['bad'],
+    draft: {
+      ...draft,
+      answer: '誤差は 0.9。',
+      verdict: 'bad',
+      evidence: draft.evidence.map((item) =>
+        item.kind === 'result' ? { ...item, id: NEW } : item,
+      ),
+    },
+  })
+
+  it('知らせて答えを選び直してもらい, 書いた文は残す', async () => {
+    const { unmount } = await open([sourceOf()])
+    write('線', '0.5')
+    fireEvent.click(screen.getByRole('radio', { name: '使ってよい' }))
+    write('分かったこと', '誤差は 0.4 で線に届く。')
+    unmount()
+
+    const { sent } = await open([renewed])
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '推論の結果が新しくなりました。前の結果を見て書いた答えが残っています。新しい結果に合うかを確かめて、答えを選び直してください。新しい結果からの下書きは「誤差は 0.9。」です。',
+    )
+    expect(box('分かったこと')).toHaveValue('誤差は 0.4 で線に届く。')
+    expect(screen.getByRole('radio', { name: '使えない' })).not.toBeChecked()
+    press('確定する')
+    expect(await screen.findByTestId('field-error')).toHaveTextContent('答えを選んでください。')
+    expect(sent).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('radio', { name: '使えない' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    write('分かったこと', '誤差が 0.9 で線に届かない。')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      result: NEW,
+      conclusion: { verdict: 'bad', answer: '誤差が 0.9 で線に届かない。' },
+    })
+  })
+
+  it('答えを選ばない問い方では, 書いた文と新しい下書きのどちらを使うかを選んでもらう', async () => {
+    for (const [name, answer] of [
+      ['書いた文を使う', '0.4 だった。'],
+      ['新しい下書きに替える', '誤差は 0.9。'],
+    ] as const) {
+      writeDraft(PROBLEM, { touched: { kind: 'describe', answer: '0.4 だった。' }, result: RESULT })
+      const { sent, unmount } = await open([renewed])
+      press('確定する')
+      expect(await screen.findByTestId('field-error')).toHaveTextContent(
+        '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。',
+      )
+      press(name)
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(box('分かったこと')).toHaveValue(answer)
+      press('確定する')
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]!.body).toMatchObject({ conclusion: { answer } })
+      unmount()
+    }
+  })
+
+  it('確定を断られたら読み直して知らせ, 新しい結果を見てもう一度確定できる', async () => {
+    const { sent } = await open(
+      [sourceOf(), renewed],
+      [
+        [409, { detail: '推論の結果が新しくなりました。' }],
+        [201, answered()],
+      ],
+    )
+    press('確定する')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'この画面を開いた後に、変わった所があります。推論の結果が新しくなりました。',
+    )
+    expect(alert).not.toHaveTextContent('テーマは消されました')
+    expect(box('分かったこと')).toHaveValue('誤差は 0.9。')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent.map((item) => item.body!.result)).toEqual([RESULT, NEW])
   })
 })
 
@@ -229,6 +389,45 @@ describe('途中で断られたとき', () => {
     expect(sent[1]!.body).toMatchObject({ conclusion: { answer: '自分が書いた答え' } })
   })
 
+  it('前に送った答えがもう残っていたら, 同じ次の問いへそのまま進む', async () => {
+    const theme = themeOf({ questions: [firstOf(), secondOf()] })
+    const { sent, actions } = await open(
+      [sourceOf(), sourceOf({ theme, question: FIRST })],
+      [
+        [500, { detail: '返事が届きませんでした。' }],
+        [409, { detail: 'ほかの画面で直されていました。' }],
+        [201, answered()],
+      ],
+    )
+    write('線', '0.5')
+    write('分かったこと', '平日の発注には使える。')
+    write('次の問い', '天気を足すと誤差が下がるか')
+    press('確定して次の問いへ進む')
+    expect(await screen.findByRole('alert')).toHaveTextContent('確定できませんでした。')
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent.at(-1)!.body).toMatchObject({
+      revision: 'r1',
+      conclusion: null,
+      next_question: { text: '天気を足すと誤差が下がるか' },
+    })
+    expect(readDraft(PROBLEM).touched).toEqual({})
+  })
+
+  it('答えだけを送って残っていたら, もう送らずにテーマの画面を開く', async () => {
+    const theme = themeOf({ questions: [firstOf()] })
+    const { sent, actions } = await open(
+      [sourceOf(), sourceOf({ theme, question: FIRST })],
+      [[409, { detail: 'ほかの画面で直されていました。' }]],
+    )
+    write('線', '0.5')
+    write('分かったこと', '平日の発注には使える。')
+    press('確定する')
+    await waitFor(() => expect(actions.onOpenTheme).toHaveBeenCalledWith(THEME))
+    expect(sent).toHaveLength(1)
+    expect(readDraft(PROBLEM).touched).toEqual({})
+  })
+
   it('テーマが変わっていないのに断られたら, 断られた理由をそのまま出す', async () => {
     await open([sourceOf()], [[409, { detail: '問題が動いています。' }]])
     press('確定する')
@@ -271,15 +470,24 @@ describe('答えた後にもう一度開いたとき', () => {
       marks: [{ target: 'question', id: FIRST }],
       conclusions: [conclusionOf({ basis })],
     })
-    await open([
+    writeDraft(PROBLEM, {
+      touched: { nextText: '天気を足すと誤差が下がるか' },
+      result: RESULT,
+    })
+    const { actions } = await open([
       sourceOf({ theme: themeOf({ questions: [question, secondOf()] }), question: FIRST }),
     ])
     expect(screen.getByTestId('theme-review')).toHaveTextContent(
       '見直しが必要です線が 0.5 から 0.4 に変わりました。',
     )
-    expect(
-      screen.getByText(/もう次の問い「天気を足すと誤差が下がるか」へ進んでいます。/),
-    ).toBeInTheDocument()
+    // もう進んだ問いと同じ文は欄に残さず, 進んだ先を開けるようにする
+    expect(box('次の問い')).toHaveValue('')
+    const link = screen.getByRole('link', { name: '「天気を足すと誤差が下がるか」' })
+    expect(link.closest('p')).toHaveTextContent(
+      'この答えからは、もう次の問い「天気を足すと誤差が下がるか」へ進んでいます。別の問いも足せます。',
+    )
+    fireEvent.click(link)
+    expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM)
     expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled()
   })
 })

@@ -884,7 +884,7 @@ function Ready({
   const [editing, setEditing] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   // 問題ごとの次にすること (読めなければ出さない)
-  const [problems] = useHomeList()
+  const [problems] = useHomeList(theme.id)
   const stepOf = (project: string | null) => {
     const view =
       problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined

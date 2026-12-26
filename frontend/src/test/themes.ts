@@ -104,9 +104,18 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,
     question: null,
+    result: { id: RESULT, level: 'good' },
+    renewed: false,
     draft: {
       goal: '売り切れを減らす',
-      question: { text: '発注に使ってよいか', kind: 'usable' },
+      question: {
+        kind: 'usable',
+        texts: {
+          usable: '発注に使ってよいか',
+          choose: '発注にどれを使うか',
+          describe: '発注にどこまで役に立つか',
+        },
+      },
       evaluation,
       answer: '12 店のうち 3 店で発注を増やす。',
       verdict: 'unclear',
@@ -132,6 +141,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
       ],
       limits: ['休日は確かめていない。'],
     },
+    verdicts: ['good', 'unclear', 'bad'],
     undecided: null,
     ...changed,
   }

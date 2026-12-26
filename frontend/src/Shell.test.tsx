@@ -4064,6 +4064,26 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(here()).toBe(`/overview?project=${NEXT}`)
   })
 
+  it('答えた後に新しい推論の結果が出たら, バーも問題のページも答えの見直しへ進める', async () => {
+    mockProblems([first, second])
+    studio.byId['111111111111'] = {
+      status: 200,
+      body: { ...concluded({ ...link, renewed: true }), results },
+    }
+    window.history.replaceState(null, '', '/data?project=111111111111')
+    await renderShell()
+    const bar = await screen.findByRole('region', { name: '次にすること' })
+    expect(within(bar).getByTestId('next-step-title')).toHaveTextContent(
+      '新しい推論の結果があります。',
+    )
+    expect(bar).toHaveTextContent('答えを見直してください。')
+    fireEvent.click(screen.getByRole('link', { name: '問題のページ' }))
+    const step = await screen.findByRole('region', { name: '次にすること' })
+    expect(step).toHaveTextContent('新しい推論の結果があります。答えを見直してください。')
+    fireEvent.click(within(step).getByRole('link', { name: '答えを見直す' }))
+    expect(here()).toBe('/themes/next?project=111111111111')
+  })
+
   it('まだ答えていない問題のページは, テーマの行を出さず, 最新の結果に入り口を出す', async () => {
     mockProblems([first])
     studio.byId['111111111111'] = {

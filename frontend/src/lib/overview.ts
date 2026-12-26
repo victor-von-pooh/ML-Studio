@@ -121,6 +121,8 @@ export interface ThemeLink {
   answered: boolean
   /** 答えの見直しが必要か */
   review: boolean
+  /** 答えを確定した後に, 新しい推論の結果が出たか (一覧では読まないので偽) */
+  renewed: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
 }
@@ -311,6 +313,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     order: value.order,
     answered: value.answered === true,
     review: value.review === true,
+    renewed: value.renewed === true,
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
   }
 }
@@ -519,6 +522,14 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
       title: '結論を確定して、次の問いへ進む',
       detail: '',
       label: '結論を確定して、次の問いへ進む',
+    }
+  if (theme.renewed)
+    return {
+      to: 'answer',
+      answered: true,
+      title: '新しい推論の結果があります。',
+      detail: '答えを見直してください。',
+      label: '答えを見直す',
     }
   if (theme.review)
     return {

@@ -47,13 +47,15 @@ MOVED = {**EVALUATION, "data": {"source": "orders/october.csv"}}
 
 
 class Themes:
-    """テーマの API の利用者と, 問題の設定の段階の代わり"""
+    """テーマの API の利用者と, 問題の設定と推論の段階の代わり"""
 
     def __init__(self, directory: Path):
-        # 保存場所, 今ある問題 (識別子から名前), 段階が答えるか
+        # 保存場所, 今ある問題 (識別子から名前), 段階が答えるか, 推論の結果の
+        # 判定の色
         self.directory = directory
         self.problems = {PROBLEM: "需要の予測", OTHER: "発注の量"}
         self.down = False
+        self.level = "good"
         stage = FastAPI()
 
         @stage.get("/problems")
@@ -65,9 +67,34 @@ class Themes:
                 for key, name in self.problems.items()
             ]
 
-        self.client = TestClient(
-            create_studio_api({"problem": stage}, themes_dir=directory)
-        )
+        infer = FastAPI()
+
+        @infer.get("/bundles")
+        def bundles() -> list[dict[str, Any]]:
+            return [
+                {"id": key, "name": name, "problem_id": key}
+                for key, name in self.problems.items()
+            ]
+
+        @infer.get("/results")
+        def results(bundle: str) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": f"result-{bundle}",
+                    "bundle_id": bundle,
+                    "created_at": "2026-11-01T10:00:00+09:00",
+                    "brief": {
+                        "level": self.level,
+                        "verdict": "reliable",
+                        "decided": "今のやり方より損が少ない。",
+                        "reason": "4 週間分で測った。",
+                        "next": "使い始める。",
+                    },
+                }
+            ]
+
+        apis = {"problem": stage, "infer": infer}
+        self.client = TestClient(create_studio_api(apis, themes_dir=directory))
 
     def call(
         self, method: str, path: str, body: Any = None, status: int = 200
@@ -906,6 +933,47 @@ def test_mark_unseen_pair(themes: Themes) -> None:
     assert marks(themes.edit("PUT", evaluation, EVALUATION)) == [[]]
     assert line(4) == [["evaluation"]]
     assert marks(themes.edit("PUT", evaluation, MOVED)) == [[]]
+
+
+@pytest.mark.parametrize(
+    ("level", "verdict", "status"),
+    [
+        ("good", "good", 201),
+        ("good", "bad", 201),
+        ("unclear", "unclear", 400),
+        ("bad", "unclear", 400),
+        ("bad", "bad", 201),
+    ],
+)
+def test_confirm_level(
+    themes: Themes, level: str, verdict: str, status: int
+) -> None:
+    """
+    テーマの画面の API から確定するときも, 付いている問題の推論の結果から
+    言い切れない答えを断ることを確かめる関数
+
+    Parameters
+    ----------
+    themes: Themes
+        テーマの API の利用者
+    level: str
+        推論の結果の判定の色
+    verdict: str
+        選ぶ答え
+    status: int
+        返るはずの状態の数
+
+    Returns
+    ----------
+    None
+    """
+    themes.level = level
+    theme = themes.ask(
+        themes.start(), "使ってよいか", kind="usable", line=5, problem=PROBLEM
+    )
+    themes.confirm(theme, 0, status, verdict=verdict)
+    found = themes.read(theme)["questions"][0]["conclusions"]
+    assert len(found) == (1 if status == 201 else 0)
 
 
 def test_keep_without_line_refused(themes: Themes) -> None:

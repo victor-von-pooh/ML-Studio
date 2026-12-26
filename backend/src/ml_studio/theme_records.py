@@ -540,9 +540,11 @@ class QuestionDraft(Record):
 # まだテーマに付いていないときだけ送る. revision は人が見ていたテーマの
 # バージョンで, 付いていなければ送らない. conclusion を送らなければ, 前に
 # 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
-# だけを確定する
+# だけを確定する. result は人が見ていた推論の結果で, 結果が無ければ送らない
+# (書いている間に新しい結果が出たことに気付けるようにするため)
 class AnswerInput(Record):
     revision: Optional[str] = None
+    result: Optional[Identifier] = None
     goal: OptionalText = None
     evaluation: Optional[EvaluationInput] = None
     question: QuestionDraft

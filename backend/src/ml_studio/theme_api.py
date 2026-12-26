@@ -33,6 +33,7 @@ from ml_studio.theme_records import (
     ThemeInput,
     review_marks,
 )
+from ml_studio.theme_results import check_decided, read_source
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
@@ -346,9 +347,9 @@ def theme_links(
     links: dict[str, dict[str, Any]]
         問題の識別子から, id と goal (テーマ), question (問いの識別子), order
         (何番目の問いか), answered (答えを確定したか), review (見直しが必要
-        か), next (この答えを前提にした問いの question, text, problem. まだ
-        答えていない問いを先にする. 問題が無いか消えていれば problem は
-        None. 問いが無ければ None) への表
+        か), next (この答えを前提にした問いの question, text, problem. 問題が
+        今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
+        無いか消えていれば problem は None. 問いが無ければ None) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -363,7 +364,12 @@ def theme_links(
                     for premise in item.premises
                 )
             ]
-            after.sort(key=lambda item: item.latest() is not None)
+            after.sort(
+                key=lambda item: (
+                    item.problem not in names,
+                    item.latest() is not None,
+                )
+            )
             links[question.problem] = {
                 "id": theme.id,
                 "goal": theme.goal,
@@ -907,9 +913,18 @@ def add_theme_routes(
         """
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
-        await check_evidence(
-            problems, get_question(seen, question_id), body.evidence
-        )
+        question = get_question(seen, question_id)
+        await check_evidence(problems, question, body.evidence)
+        # 問題の無い問いには元にする推論の結果が無く, 「どうなっているか」の
+        # 問いは分かったことだけを残すので, 結果を読まない
+        if question.problem is not None and question.kind != "describe":
+            used = seen.evaluation(question.evaluation)
+            check_decided(
+                await read_source(problems, question.problem, question),
+                used.method if used else None,
+                question.kind,
+                body.verdict,
+            )
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body
         )

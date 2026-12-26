@@ -14,11 +14,7 @@ from typing import Any, Optional
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import (
-    StageError,
-    is_identifier,
-    read_results,
-)
+from ml_studio.stages import StageError, is_identifier
 from ml_studio.theme_api import check_evidence, read_view
 from ml_studio.theme_drafts import (
     answer_draft,
@@ -29,15 +25,25 @@ from ml_studio.theme_drafts import (
     mapping,
     question_draft,
     read_settings,
-    undecided_of,
-    verdict_draft,
 )
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
     source_problem,
 )
-from ml_studio.theme_records import DATA_METHODS, AnswerInput, Seen
+from ml_studio.theme_records import (
+    AnswerInput,
+    Evaluation,
+    Question,
+    Seen,
+)
+from ml_studio.theme_results import (
+    VERDICT_DRAFTS,
+    check_decided,
+    choices_of,
+    level_of,
+    read_source,
+)
 from ml_studio.theme_store import (
     CHANGED_THEME,
     TAKEN_QUESTION,
@@ -56,8 +62,11 @@ BROKEN_PROBLEM = (
     "段階で開いて、直し方を確かめてください。"
 )
 
-# 推論の結果から言い切れないのに, 答えを確定しようとしたときの文
-UNDECIDED = "推論の結果からはまだ言い切れないので、答えを確定できません。{}{}"
+# 画面を開いた後に, 元にする推論の結果が替わったときの文
+CHANGED_RESULT = (
+    "画面を開いた後に、推論の結果が新しくなりました。画面を開き直して、新しい"
+    "結果を見てから答えを確定してください。"
+)
 
 # 次の問いの問題を作れないときの文
 NO_SOURCE = "引き継ぐ元の問題が残っていないので、次の問いの問題を作れません。"
@@ -71,34 +80,28 @@ LEFT_BEHIND = (
 )
 
 
-async def latest_result(
-    problems: ThemeProblems, problem: str
-) -> Optional[dict[str, Any]]:
+def used_evaluation(
+    stored: StoredTheme, question: Question
+) -> Optional[Evaluation]:
     """
-    問題の最も新しい推論の結果を読む関数
+    問いが使う評価を返す関数
 
     Parameters
     ----------
-    problems: ThemeProblems
-        段階の API を呼ぶもの
-    problem: str
-        問題の識別子
+    stored: StoredTheme
+        問いのあるテーマ
+    question: Question
+        問い
 
     Returns
     ----------
-    result: Optional[dict[str, Any]]
-        read_results の項目. 結果が無ければ None
-
-    Raises
-    ----------
-    StageError
-        推論の段階が答えない場合
+    evaluation: Optional[Evaluation]
+        評価. テーマを読めないか評価が無ければ None
     """
-    stages = problems.client.for_request(problems.seconds)
-    found = await read_results(stages, problem)
-    result = found[0] if found else None
+    theme = stored.theme
+    evaluation = theme.evaluation(question.evaluation) if theme else None
 
-    return result
+    return evaluation
 
 
 async def make_problem(
@@ -106,6 +109,7 @@ async def make_problem(
     store: ThemeStore,
     theme_id: str,
     question_id: str,
+    reuse: bool = False,
 ) -> StoredTheme:
     """
     まだ問題の無い問いの問題を作り, 問いに付ける関数
@@ -122,6 +126,8 @@ async def make_problem(
         テーマの識別子
     question_id: str
         問いの識別子
+    reuse: bool = False
+        もう問題のある問いを, 断らずにそのまま返すか
 
     Returns
     ----------
@@ -142,6 +148,8 @@ async def make_problem(
         question = get_question(theme, question_id)
         names = await problems.names()
         if question.problem in names:
+            if reuse:
+                return found
             raise ThemeError(409, TAKEN_QUESTION)
         source = source_problem(theme, question, names)
         if source is None:
@@ -250,9 +258,12 @@ def add_answer_routes(
         body: dict[str, Any]
             problem (id と name), theme (付いているテーマの theme_view の値.
             付いていなければ None), question (付いている問いの識別子),
+            result (答えの元にした推論の結果の id と level (判定の色).
+            無ければ None), renewed (答えを確定した後に新しい結果が出たか),
             draft (goal, question, evaluation, answer, verdict, evidence,
-            limits の下書き), undecided (答えを言い切れない理由. 言い切れる
-            ときは None)
+            limits の下書き), verdicts (「使ってよいか」で選べる答え),
+            undecided (「どうなっているか」のほかの問い方で, 答えを言い
+            切れない理由. 言い切れるときは None)
         """
         await check_listed(problem)
         try:
@@ -265,75 +276,48 @@ def add_answer_routes(
             if error.status is None:
                 raise
             raise ThemeError(409, BROKEN_PROBLEM) from error
-        attached, result = await asyncio.gather(
-            run_in_threadpool(store.attached, problem),
-            latest_result(problems, problem),
+        attached = await run_in_threadpool(store.attached, problem)
+        source = await read_source(
+            problems, problem, attached[1] if attached else None
         )
+        result = source.result
         detail, job = await asyncio.gather(
-            read_optional("infer", "results", result and result["id"]),
-            read_optional("train", "jobs", result and result["job"]),
+            read_optional("infer", "results", (result or {}).get("id")),
+            read_optional("train", "jobs", (result or {}).get("job")),
         )
         settings = read_settings(view)
+        evaluation = evaluation_draft(settings)
+        used = attached and used_evaluation(*attached)
+        method = used.method if used else evaluation["method"]
+        verdicts, undecided = choices_of(source, method)
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
                 await read_view(problems, attached[0]) if attached else None
             ),
             "question": attached[1].id if attached else None,
+            "result": (
+                {"id": result["id"], "level": level_of(source)}
+                if result
+                else None
+            ),
+            "renewed": source.renewed,
             "draft": {
                 "goal": goal_draft(settings),
                 "question": question_draft(settings),
-                "evaluation": evaluation_draft(settings),
+                "evaluation": evaluation,
                 "answer": answer_draft(settings, result),
-                "verdict": verdict_draft(result),
+                "verdict": VERDICT_DRAFTS.get(level_of(source)),
                 "evidence": (
                     evidence_drafts(problem, result, job) if result else []
                 ),
                 "limits": limit_drafts(detail),
             },
-            "undecided": undecided_of(result),
+            "verdicts": verdicts,
+            "undecided": undecided,
         }
 
         return body
-
-    async def check_decided(
-        problem: str, kind: str, method: Optional[str]
-    ) -> None:
-        """
-        推論の結果から言い切れる答えかを確かめる関数
-
-        「どうなっているか」の問いと, 人の目や環境で測る評価は, 推論の結果の
-        判定で決まらないので確かめない (グループ分けと生成の結果は, 正解が
-        無いのでいつも「判定できない」になる)
-
-        Parameters
-        ----------
-        problem: str
-            問題の識別子
-        kind: str
-            問い方
-        method: Optional[str]
-            評価の測り方. 評価が無ければ None (後で断るので確かめない)
-
-        Returns
-        ----------
-        None
-
-        Raises
-        ----------
-        ThemeError
-            推論の結果が無いか「判定できない」なら 400
-        StageError
-            推論の段階が答えない場合
-        """
-        if kind == "describe" or method not in DATA_METHODS:
-            return
-        undecided = undecided_of(await latest_result(problems, problem))
-        if undecided is not None:
-            raise ThemeError(
-                400,
-                UNDECIDED.format(undecided["reason"], undecided["next"]),
-            )
 
     @api.post("/problems/{problem}/answer", status_code=201)
     async def confirm_answer(
@@ -347,9 +331,9 @@ def add_answer_routes(
         problem: str
             問題の識別子
         body: AnswerInput
-            question, conclusion, next_question と, 見ていたテーマの revision.
-            まだテーマに付いていない問題では, revision の代わりに goal と
-            evaluation
+            question, conclusion, next_question と, 見ていたテーマの revision
+            と推論の結果の result. まだテーマに付いていない問題では, revision
+            の代わりに goal と evaluation
 
         Returns
         ----------
@@ -369,22 +353,24 @@ def add_answer_routes(
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
         if body.conclusion is not None:
-            await check_evidence(
-                problems,
-                attached[1] if attached else None,
-                body.conclusion.evidence,
+            question = attached[1] if attached else None
+            await check_evidence(problems, question, body.conclusion.evidence)
+            source = await read_source(problems, problem, question)
+            if body.result != (source.result and source.result["id"]):
+                raise ThemeError(409, CHANGED_RESULT)
+            used = used_evaluation(*attached) if attached else body.evaluation
+            check_decided(
+                source,
+                used.method if used else None,
+                body.question.kind,
+                body.conclusion.verdict,
             )
-            method = body.evaluation.method if body.evaluation else None
-            if attached and attached[0].theme:
-                used = attached[0].theme.evaluation(attached[1].evaluation)
-                method = used.method if used else None
-            await check_decided(problem, body.question.kind, method)
         answered = await run_in_threadpool(store.answer, problem, body)
         stored, failure = answered.stored, None
         if answered.next_id is not None:
             try:
                 stored = await make_problem(
-                    problems, store, stored.id, answered.next_id
+                    problems, store, stored.id, answered.next_id, reuse=True
                 )
             except ThemeError as error:
                 failure = error.detail

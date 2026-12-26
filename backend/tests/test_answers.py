@@ -8,11 +8,11 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from test_mobile import TOKEN, build_app
-from test_studio import RED
 
 from ml_studio import theme_store
 from ml_studio.answer_api import (
     BROKEN_PROBLEM,
+    CHANGED_RESULT,
     LEFT_BEHIND,
     MISSING_PROBLEM,
     NO_SOURCE,
@@ -20,18 +20,16 @@ from ml_studio.answer_api import (
 )
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_drafts import (
-    NO_RESULT,
     answer_draft,
     evaluation_draft,
     goal_draft,
     limit_drafts,
     question_draft,
     read_settings,
-    undecided_of,
-    verdict_draft,
 )
 from ml_studio.theme_problems import MAX_PROBLEM_NAME
 from ml_studio.theme_records import MAX_TEXT_CHARS
+from ml_studio.theme_results import NO_CHAIN, NO_RESULT, UNDECIDED_RESULT
 from ml_studio.theme_store import (
     CHANGED_THEME,
     MISSING_QUESTION,
@@ -87,14 +85,39 @@ CONCLUSION = {
 }
 NEXT = {"text": "問い合わせの回数を足すと良くなるか", "kind": "usable"}
 
+# 段をつないだ推論の結果の記録
+CHAIN = {"final": "傘", "parts": [{"id": "気温"}, {"id": "傘"}]}
+
+
+def brief(level: Optional[str], **extra: Any) -> dict[str, Any]:
+    """
+    判定の色を替えた推論の結果を作る関数
+
+    Parameters
+    ----------
+    level: Optional[str]
+        判定の色. 判定の無い結果は None
+    **extra: Any
+        結論のほかに足す項目 (chain)
+
+    Returns
+    ----------
+    result: dict[str, Any]
+        brief と, 足した項目
+    """
+    result = {"brief": {**BRIEF, "level": level}, **extra}
+
+    return result
+
 
 class Answers:
     """答えを確定する画面の利用者と, 段階の代わり"""
 
     def __init__(self, directory: Path):
-        # 今ある問題 (識別子から名前と, 書かれた問いと評価), 失敗させる操作
-        # (list, view, make, write, delete, results), 問題を作る間に
-        # 割り込む操作, 段階が受けた書き込みの並び
+        # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
+        # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, write,
+        # delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
+        # の並び, 進みを読まれた問題
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -105,10 +128,12 @@ class Answers:
             "handoff": HANDOFF,
             "parts": [],
         }
-        self.briefs: list[dict[str, Any]] = [BRIEF]
+        self.parts: list[str] = []
+        self.results: list[dict[str, Any]] = [brief("good")]
         self.fail: set[str] = set()
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
+        self.progress: list[str] = []
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -118,9 +143,30 @@ class Answers:
             "infer": self.infer_stage(),
         }
         # 進みは, どの段階も答えられないことにする (答えの確定では読まない)
-        for stage in apis.values():
-            stage.add_api_route("/progress", lambda: None)
+        for key, stage in apis.items():
+            stage.add_api_route("/progress", self.read_progress(key))
         self.client = TestClient(create_studio_api(apis, themes_dir=directory))
+
+    def read_progress(self, stage: str) -> Callable[..., None]:
+        """
+        進みを読まれた問題を残す, 段階の API を作る関数
+
+        Parameters
+        ----------
+        stage: str
+            段階の鍵
+
+        Returns
+        ----------
+        read: Callable[..., None]
+            段階の GET /progress
+        """
+
+        def read(problem: str) -> None:
+            if stage == "infer":
+                self.progress.append(problem)
+
+        return read
 
     def guard(self, name: str) -> None:
         """
@@ -186,7 +232,12 @@ class Answers:
         def problems() -> list[dict[str, Any]]:
             self.guard("list")
             return [
-                {"id": key, "name": item["name"], "broken": None}
+                {
+                    "id": key,
+                    "name": item["name"],
+                    "broken": None,
+                    "parts": self.parts if key == PROBLEM else [],
+                }
                 for key, item in self.problems.items()
             ]
 
@@ -255,17 +306,17 @@ class Answers:
                     "id": f"result-{index}",
                     "bundle_id": bundle,
                     "created_at": f"2026-11-0{index}T10:00:00+09:00",
-                    "brief": brief,
                     "job": JOB,
+                    **item,
                 }
-                for index, brief in enumerate(self.briefs, start=1)
+                for index, item in enumerate(self.results, start=1)
             ]
 
         @stage.get("/results/{result}")
         def result(result: str) -> dict[str, Any]:
             self.guard("result")
             return {
-                "brief": self.briefs[-1],
+                "brief": BRIEF,
                 "decision": {"notes": ["件数が少ない。", "件数が少ない。"]},
                 "table": {"notes": None},
             }
@@ -361,7 +412,7 @@ class Answers:
         ----------
         body: dict[str, Any]
             送る内容 (テーマがあれば見ていたバージョン, 無ければ目指すことと
-            評価を入れる)
+            評価を入れる. 見ていた推論の結果は, いつも入れる)
         """
         seen = self.draft(problem)
         theme = seen["theme"]
@@ -371,6 +422,7 @@ class Answers:
         }
         body = {
             **({"revision": theme["revision"]} if theme else start),
+            "result": seen["result"] and seen["result"]["id"],
             "question": QUESTION,
             "conclusion": CONCLUSION,
             "next_question": NEXT,
@@ -465,14 +517,19 @@ def test_draft(answers: Answers) -> None:
     body = answers.draft()
     assert body["problem"] == {"id": PROBLEM, "name": "解約の引き止め"}
     assert body["theme"] is None and body["question"] is None
-    assert body["undecided"] is None
+    assert body["result"] == {"id": RESULT, "level": "good"}
+    assert body["undecided"] is None and body["renewed"] is False
+    assert body["verdicts"] == ["good", "unclear", "bad"]
     draft = body["draft"]
     assert draft["goal"] == "月の解約の件数を 1,340 件 / 月まで下げる"
+    aim = "引き止めの連絡をする会員を決めるのに"
     assert draft["question"] == {
-        "text": (
-            "引き止めの連絡をする会員を決めるのに、作ったモデルを使ってよいか"
-        ),
         "kind": "usable",
+        "texts": {
+            "usable": f"{aim}、作ったモデルを使ってよいか",
+            "choose": f"{aim}、どれを使うか",
+            "describe": f"{aim}、作ったモデルはどこまで役に立つか",
+        },
     }
     assert draft["evaluation"]["metric"] == {
         "name": "roc_auc",
@@ -483,7 +540,8 @@ def test_draft(answers: Answers) -> None:
     assert draft["answer"] == (
         "比べる相手より良い。120 件で測った。差は 0.1。"
     )
-    assert draft["verdict"] == "good"
+    # 良い結果でも, 線に届いているかは確かめていない
+    assert draft["verdict"] == "unclear"
     assert draft["limits"] == [
         "今のやり方とは比べていません。",
         "件数が少ない。",
@@ -608,7 +666,7 @@ def test_second_answer(answers: Answers) -> None:
     assert links[second]["next"]["problem"] == last
     assert links[last]["answered"] is False and links[last]["next"] is None
     page = answers.call("GET", f"/problems/{second}")
-    assert page["theme"] == links[second]
+    assert page["theme"] == {**links[second], "renewed": False}
 
 
 def test_answer_only(answers: Answers) -> None:
@@ -955,38 +1013,64 @@ def test_changed(answers: Answers) -> None:
 
 
 @pytest.mark.parametrize(
-    ("briefs", "extra", "status"),
+    ("level", "method", "kind", "verdict", "status"),
     [
-        ([], {}, 400),
-        ([{**BRIEF, "level": "unknown"}], {}, 400),
-        ([{**BRIEF, "level": None}], {}, 400),
-        ([BRIEF, {**BRIEF, "level": "unknown"}], {}, 400),
-        ([{**BRIEF, "level": "unknown"}, BRIEF], {}, 201),
-        ([], {"kind": "choose", "compare": ["今のやり方"]}, 400),
-        ([], {"kind": "describe"}, 201),
-        ([], {"method": "human"}, 201),
-        ([], {"method": "environment"}, 201),
-        ([], {"method": "moving"}, 400),
+        # 良い結果は, 3 つのどれも選べる
+        ("good", "fixed", "usable", "good", 201),
+        ("good", "fixed", "usable", "unclear", 201),
+        ("good", "moving", "usable", "bad", 201),
+        ("good", "fixed", "choose", None, 201),
+        # 差がはっきりしない結果と判定できない結果からは, 何も言い切れない
+        ("unclear", "fixed", "usable", "good", 400),
+        ("unclear", "fixed", "usable", "unclear", 400),
+        ("unclear", "moving", "usable", "bad", 400),
+        ("unclear", "human", "usable", "unclear", 400),
+        ("unclear", "fixed", "choose", None, 400),
+        ("unknown", "fixed", "usable", "unclear", 400),
+        (None, "fixed", "usable", "unclear", 400),
+        ("missing", "fixed", "usable", "unclear", 400),
+        ("missing", "moving", "choose", None, 400),
+        # 悪い結果は「使えない」だけ
+        ("bad", "fixed", "usable", "good", 400),
+        ("bad", "fixed", "usable", "unclear", 400),
+        ("bad", "human", "usable", "unclear", 400),
+        ("bad", "fixed", "usable", "bad", 201),
+        ("bad", "fixed", "choose", None, 201),
+        # 人の目と環境で確かめる評価は, 判定が無くても本人が選べる
+        ("unknown", "human", "usable", "good", 201),
+        ("unknown", "environment", "usable", "unclear", 201),
+        ("missing", "human", "usable", "bad", 201),
+        # 分かったことだけを残す問い
+        ("unclear", "fixed", "describe", None, 201),
+        ("unknown", "fixed", "describe", None, 201),
+        ("missing", "fixed", "describe", None, 201),
+        ("bad", "fixed", "describe", None, 201),
     ],
 )
-def test_undecided(
+def test_levels(
     answers: Answers,
-    briefs: list[dict[str, Any]],
-    extra: dict[str, Any],
+    level: Optional[str],
+    method: str,
+    kind: str,
+    verdict: Optional[str],
     status: int,
 ) -> None:
     """
-    最も新しい推論の結果から言い切れない間は確定できず, 結果の判定で決まら
-    ない問いと評価では確定できることを確かめる関数
+    推論の結果の判定と測り方から, 確定できる答えだけを受けることを確かめる
+    関数
 
     Parameters
     ----------
     answers: Answers
         画面の利用者
-    briefs: list[dict[str, Any]]
-        推論の結果の結論 (古い順)
-    extra: dict[str, Any]
-        問い方, 比べるもの, 測り方
+    level: Optional[str]
+        最も新しい推論の結果の判定の色 (missing は結果が無い)
+    method: str
+        測り方
+    kind: str
+        問い方
+    verdict: Optional[str]
+        「使ってよいか」の答え
     status: int
         返るはずの状態の数
 
@@ -994,33 +1078,297 @@ def test_undecided(
     ----------
     None
     """
-    answers.briefs = briefs
-    seen = answers.draft()
-    kind = extra.get("kind", "usable")
-    evaluation = {
-        **seen["draft"]["evaluation"],
-        "method": extra.get("method", "fixed"),
+    if level == "missing":
+        answers.results = []
+    else:
+        answers.results = [brief("good"), brief(level)]
+    evaluation = {**answers.draft()["draft"]["evaluation"], "method": method}
+    question = {
+        "text": "問い",
+        "kind": kind,
+        "line": 0.8 if kind == "usable" else None,
+        "compare": ["今のやり方"] if kind == "choose" else [],
     }
-    body = answers.answer(
-        status=status,
+    sent = answers.body(
         evaluation=evaluation,
-        question={
-            "text": "問い",
-            "kind": kind,
-            "compare": extra.get("compare", []),
-        },
-        conclusion={
-            "answer": "答え",
-            "verdict": "unclear" if kind == "usable" else None,
-        },
+        question=question,
+        conclusion={"answer": "答え", "verdict": verdict},
     )
-    last = briefs[-1]["level"] if briefs else None
-    assert (seen["undecided"] is None) is (last == "good")
-    if status == 400:
-        # 何が足りないかと, 次にすることを 1 つの文で返す
-        assert seen["undecided"]["reason"] in body["detail"]
-        assert seen["undecided"]["next"] in body["detail"]
-        assert answers.themes() == [] and answers.written == []
+    path = f"/problems/{PROBLEM}/answer"
+    answers.call("POST", path, sent, status)
+    assert len(answers.themes()) == (1 if status == 201 else 0)
+    assert bool(answers.written) is (status == 201)
+
+
+@pytest.mark.parametrize(
+    ("level", "verdict", "verdicts", "badge"),
+    [
+        ("good", "unclear", ["good", "unclear", "bad"], None),
+        ("bad", "bad", ["bad"], None),
+        ("unclear", None, [], "注意"),
+        ("unknown", None, [], "判定できない"),
+    ],
+)
+def test_level_draft(
+    answers: Answers,
+    level: str,
+    verdict: Optional[str],
+    verdicts: list[str],
+    badge: Optional[str],
+) -> None:
+    """
+    推論の結果の判定から, 選べる答えと先に選んでおく答えを決め, 言い切れない
+    ときは足りないものと戻る先を返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    level: str
+        推論の結果の判定の色
+    verdict: Optional[str]
+        先に選んでおく答え
+    verdicts: list[str]
+        選べる答え
+    badge: Optional[str]
+        言い切れない理由に入る, 判定の名前. 言い切れるときは None
+
+    Returns
+    ----------
+    None
+    """
+    answers.results = [brief(level)]
+    seen = answers.draft()
+    assert seen["draft"]["verdict"] == verdict
+    assert seen["verdicts"] == verdicts
+    if badge is None:
+        assert seen["undecided"] is None
+        return
+    assert seen["undecided"] == {
+        "reason": UNDECIDED_RESULT.format(badge)
+        + "120 件で測った。差は 0.1。",
+        "next": BRIEF["next"],
+        "path": f"/results/{RESULT}",
+    }
+    refused = answers.answer(status=400)
+    assert seen["undecided"]["reason"] in refused["detail"]
+    assert seen["undecided"]["next"] in refused["detail"]
+
+
+def test_renewed(answers: Answers) -> None:
+    """
+    答えを確定した後に推論をやり直すと, 問題のページの値と下書きで分かり,
+    新しい結果から答え直すと消えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.answer()
+    page = f"/problems/{PROBLEM}"
+    assert answers.call("GET", page)["theme"]["renewed"] is False
+
+    # 確定より前にできた結果は, 新しい結果ではない. 根拠にした結果を元にする
+    answers.results = [
+        brief("good"),
+        brief("unclear", created_at="2026-12-01T10:00:00+09:00"),
+    ]
+    assert answers.call("GET", page)["theme"]["renewed"] is False
+    seen = answers.draft()
+    assert seen["renewed"] is False and seen["result"]["id"] == RESULT
+    assert seen["undecided"] is None
+
+    old = answers.body()
+    answers.results[1] = brief("bad", created_at="2126-12-01T10:00:00+09:00")
+    assert answers.call("GET", page)["theme"]["renewed"] is True
+    seen = answers.draft()
+    assert seen["renewed"] is True
+    assert seen["result"] == {"id": "result-2", "level": "bad"}
+    assert seen["draft"]["evidence"][0]["id"] == "result-2"
+
+    # 前の結果を見て書いた答えは受けず, 次の問いだけなら足せる
+    path = f"/problems/{PROBLEM}/answer"
+    refused = answers.call("POST", path, old, 409)
+    assert refused == {"detail": CHANGED_RESULT}
+    added = answers.answer(
+        conclusion=None, next_question={"text": "別の問い", "kind": "describe"}
+    )
+    assert len(added["theme"]["questions"][0]["conclusions"]) == 1
+    assert answers.call("GET", page)["theme"]["renewed"] is True
+
+    evidence = [{"kind": "result", "id": "result-2", "problem": PROBLEM}]
+    answers.answer(
+        conclusion={"answer": "無理", "verdict": "bad", "evidence": evidence}
+    )
+    assert answers.call("GET", page)["theme"]["renewed"] is False
+    seen = answers.draft()
+    assert seen["renewed"] is False and seen["result"]["id"] == "result-2"
+
+
+def test_renewed_first(answers: Answers) -> None:
+    """
+    初めての確定でも, 書いている間に推論の結果が替わっていれば断ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    sent = answers.body()
+    answers.results.append(brief("good"))
+    path = f"/problems/{PROBLEM}/answer"
+    refused = answers.call("POST", path, sent, 409)
+    assert refused == {"detail": CHANGED_RESULT}
+    assert answers.themes() == [] and answers.written == []
+
+
+def test_parts(answers: Answers) -> None:
+    """
+    段に分けた問題では, 1 つの段だけの新しい結果でなく, 段をつないだ結果を
+    答えの元にすることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.results = []
+    assert answers.draft()["undecided"]["reason"] == NO_RESULT
+    answers.parts = ["気温", "傘"]
+    later = "2126-12-01T10:00:00+09:00"
+    answers.results = [brief("good")]
+    seen = answers.draft()
+    assert seen["result"] is None and seen["draft"]["evidence"] == []
+    assert seen["undecided"]["reason"] == NO_CHAIN
+    answers.answer(status=400)
+
+    answers.results = [
+        brief("unclear", chain=CHAIN),
+        brief("good", created_at=later),
+    ]
+    seen = answers.draft()
+    assert seen["result"] == {"id": RESULT, "level": "unclear"}
+    assert seen["undecided"]["path"] == f"/results/{RESULT}"
+    answers.answer(status=400)
+
+    # 確定した後に 1 つの段だけを推論しても, 答えは見直さない
+    answers.results[0] = brief("good", chain=CHAIN)
+    answers.answer()
+    page = f"/problems/{PROBLEM}"
+    assert answers.call("GET", page)["theme"]["renewed"] is False
+    answers.results[1]["chain"] = CHAIN
+    assert answers.call("GET", page)["theme"]["renewed"] is True
+
+
+def test_same_next(answers: Answers) -> None:
+    """
+    同じ答えから同じ文の次の問いを送り直しても, 問いも問題も増えず, 今ある
+    問いを返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.answer()
+    again = answers.answer(conclusion=None)
+    assert again["next"] == first["next"] and again["failure"] is None
+    # 同じ答えで確定し直しても同じ
+    again = answers.answer()
+    assert again["next"] == first["next"]
+    assert len(again["theme"]["questions"]) == 2 and len(answers.problems) == 2
+
+    # 問題がまだ無ければ, 今ある問いに作って付ける
+    del answers.problems[first["next"]["problem"]]
+    again = answers.answer(conclusion=None)
+    assert again["next"]["question"] == first["next"]["question"]
+    assert again["next"]["problem"] in answers.problems
+    assert len(again["theme"]["questions"]) == 2 and len(answers.problems) == 2
+
+    # 文か答えが違えば, 別の問い
+    other = {"text": "別の問い", "kind": "describe"}
+    added = answers.answer(conclusion=None, next_question=other)
+    assert len(added["theme"]["questions"]) == 3
+    changed = {**CONCLUSION, "answer": "使えると分かった。"}
+    added = answers.answer(conclusion=changed)
+    assert len(added["theme"]["questions"]) == 4
+
+
+def test_next_left(answers: Answers) -> None:
+    """
+    次の問いが 2 つあり, 先の問いの問題を消したときは, 問題の残っている問いを
+    次に進む先として返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.answer()
+    other = {"text": "別の問い", "kind": "describe"}
+    second = answers.answer(conclusion=None, next_question=other)
+
+    def following() -> Any:
+        items = answers.call("GET", "/problems")["items"]
+        return items[0]["theme"]["next"]
+
+    assert following()["problem"] == first["next"]["problem"]
+    del answers.problems[first["next"]["problem"]]
+    assert following() == {**second["next"], "text": other["text"]}
+    del answers.problems[second["next"]["problem"]]
+    assert following()["problem"] is None
+
+
+def test_theme_problems(answers: Answers) -> None:
+    """
+    テーマを渡すと, そのテーマに付いた問題だけを返し, ほかの問題の進みは
+    読まないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    done = answers.answer()
+    answers.problems["ba9876543210"] = {"name": "別の問題", "theme": None}
+    mine = [PROBLEM, done["next"]["problem"]]
+
+    def listed(query: str) -> list[str]:
+        answers.progress.clear()
+        items = answers.call("GET", f"/problems{query}")["items"]
+        found = [item["id"] for item in items]
+        assert sorted(answers.progress) == sorted(found)
+        return found
+
+    assert listed("") == [PROBLEM, mine[1], "ba9876543210"]
+    assert listed(f"?theme={done['theme']['id']}") == mine
+    assert listed("?theme=ffffffffffff") == []
 
 
 def test_double_click(answers: Answers) -> None:
@@ -1249,6 +1597,51 @@ def test_detach(answers: Answers) -> None:
             "費用",
             "moving",
         ),
+        # 良い向きに答えていなければ, 上げるか下げるかを書かない
+        (
+            {"issue.kpi.better": None, "action.what": None},
+            HANDOFF,
+            "月の解約の件数を 1,340 件 / 月にする",
+            {
+                "text": "「解約」に、作ったモデルを使ってよいか",
+                "kind": "usable",
+            },
+            "roc_auc",
+            "fixed",
+        ),
+        # 正解の無い生成は, 指標とデータがあっても人の目で確かめる
+        (
+            {"issue.kpi.better": None, "issue.kpi.target": None},
+            {
+                **HANDOFF,
+                "part": {"role": "generate", "target_kind": "image"},
+            },
+            "月の解約の件数を良くする",
+            {
+                "text": (
+                    "引き止めの連絡をする会員を決めるのに、"
+                    "作ったモデルを使ってよいか"
+                ),
+                "kind": "usable",
+            },
+            "月の解約の件数",
+            "human",
+        ),
+        # 正解と比べられる文の生成は, 指標で測る
+        (
+            {},
+            {**HANDOFF, "part": {"role": "generate", "target_kind": "text"}},
+            "月の解約の件数を 1,340 件 / 月まで下げる",
+            {
+                "text": (
+                    "引き止めの連絡をする会員を決めるのに、"
+                    "作ったモデルを使ってよいか"
+                ),
+                "kind": "usable",
+            },
+            "roc_auc",
+            "fixed",
+        ),
     ],
 )
 def test_drafts(
@@ -1293,7 +1686,9 @@ def test_drafts(
     }
     settings = read_settings(view)
     assert goal_draft(settings) == goal
-    assert question_draft(settings) == question
+    drafted = question_draft(settings)
+    assert drafted["kind"] == question["kind"]
+    assert drafted["texts"][question["kind"]] == question["text"]
     evaluation = evaluation_draft(settings)
     assert evaluation["metric"]["name"] == metric
     assert evaluation["method"] == method
@@ -1341,12 +1736,6 @@ def test_draft_edges() -> None:
     long = {"decision": {"notes": ["あ" * (MAX_TEXT_CHARS + 1)]}}
     assert len(limit_drafts(long)[0]) == MAX_TEXT_CHARS
 
-    assert undecided_of(None) is not None
-    assert undecided_of(None)["reason"] == NO_RESULT  # type: ignore[index]
-    red = {"id": RESULT, "brief": {"level": RED["level"]}}
-    assert undecided_of(red) is None and verdict_draft(red) == "bad"
-    assert verdict_draft({"brief": {"level": "unknown"}}) is None
-
 
 def test_shell_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
@@ -1377,7 +1766,7 @@ def test_shell_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     problem = call("POST", "/problem/problems", {"name": "解約"})["id"]
     seen = call("GET", f"/studio/problems/{problem}/answer")
-    assert seen["undecided"]["reason"] == NO_RESULT
+    assert seen["result"] is None and seen["draft"]["evidence"] == []
     done = call(
         "POST",
         f"/studio/problems/{problem}/answer",

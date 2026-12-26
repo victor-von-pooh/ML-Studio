@@ -541,6 +541,20 @@ describe('答えを確定してから次の問いへ進むまで', () => {
       to: 'answer',
       label: '答えを見直す',
     })
+    // 新しい推論の結果が出ていれば, 次の問いがあっても先に答えの見直しを出す
+    const renewed = stepOf(infer, {
+      ...answered,
+      review: true,
+      renewed: true,
+      next: { question: 'n', text: '天気を足すか', problem: '222222222222' },
+    })
+    expect(renewed).toEqual({
+      to: 'answer',
+      answered: true,
+      title: '新しい推論の結果があります。',
+      detail: '答えを見直してください。',
+      label: '答えを見直す',
+    })
     expect(stepOf(infer, answered)).toMatchObject({ to: 'answer', label: '次の問いへ進む' })
     const following = { question: 'n', text: '天気を足すか', problem: '222222222222' }
     expect(stepOf(infer, { ...answered, next: following })).toMatchObject({

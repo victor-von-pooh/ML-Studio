@@ -143,7 +143,8 @@ describe('同じテーマの問題', () => {
 
   it('答えた問題の行は, 次の問いの文を付けずに短く出す', () => {
     const next = { question: 'q', text: '長い問いの文', problem: '222222222222' }
-    expect(homeStepOf(themed('111111111111', 1, { next })).text).toBe('次の問いへ進む')
+    // 次の問いの問題がもうあれば, することはその問題の行に出る
+    expect(homeStepOf(themed('111111111111', 1, { next })).text).toBe('答えを確定しました。')
     expect(homeStepOf(themed('111111111111', 1, { next: { ...next, problem: null } })).text).toBe(
       '次の問いの問題を作る',
     )

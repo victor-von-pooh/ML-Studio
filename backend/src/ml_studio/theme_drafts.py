@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, NamedTuple, Optional
 
+from ml_quest.check import GENERATE_KINDS
 from pydantic import ValidationError
 
 from ml_studio.stages import dicts, number, run_api_path, text
@@ -20,16 +21,20 @@ TIME_SPLITS = ("time", "group_time")
 # 測る項目が問題の設定から決まらないときの, 仮の項目
 EYE_METRIC = {"name": "人の目で見た良さ", "better": "higher"}
 
-# 答えの下書きに使う, 推論の結果の理由の文の数 (残りは根拠の説明に入れる)
+# 答えの下書きと, 言い切れない理由に使う, 推論の結果の理由の文の数 (残りは根拠の
+# 説明と, 推論の結果の画面で読める)
 REASON_SENTENCES = 2
 
 # 比べる相手に選んだのに比べていないことを言う文の終わり (限界の下書きに使う)
 UNTESTED_ENDING = "とは比べていません。"
 
-# 答えを確定できない理由と, 次にすることの文
-NO_RESULT = "この問題には、推論の結果がまだありません。"
-NO_RESULT_NEXT = "推論まで進めてから、もう一度開いてください。"
-UNKNOWN_RESULT = "最も新しい推論の結果が「判定できない」になっています。"
+# 目指すことの下書きの, 良い向きごとの言い方 (目指す値が無いときと, あるとき).
+# 良い向きに答えていなければ, 上げるか下げるかを決めつけない
+GOAL_VERBS = {
+    "higher": ("上げる", "まで上げる"),
+    "lower": ("下げる", "まで下げる"),
+}
+UNKNOWN_VERBS = ("良くする", "にする")
 
 
 # 問題の設定の答え (問いの識別子から値) と, 受け渡しの値. 段に分けた問題では,
@@ -148,22 +153,23 @@ def goal_draft(settings: Settings) -> str:
     name = first_line(answers.get("issue.kpi.name"))
     if name is None:
         return first_line(answers.get("issue.pain")) or settings.name
-    verb = (
-        "上げる" if answers.get("issue.kpi.better") == "higher" else ("下げる")
-    )
+    better = text(answers.get("issue.kpi.better")) or ""
+    verb, reach = GOAL_VERBS.get(better, UNKNOWN_VERBS)
     target = number(answers.get("issue.kpi.target"))
     if target is None:
         return f"{name}を{verb}"
     unit = first_line(answers.get("issue.kpi.unit"))
     amount = number_text(target) + (f" {unit}" if unit else "")
-    goal = f"{name}を {amount}まで{verb}"
+    goal = f"{name}を {amount}{reach}"
 
     return goal
 
 
-def question_draft(settings: Settings) -> dict[str, str]:
+def question_draft(settings: Settings) -> dict[str, Any]:
     """
     問題が答えようとしている問いの下書きを作る関数
+
+    問い方を替えたときに問いの文も合うように, 文は問い方ごとに作る
 
     Parameters
     ----------
@@ -172,24 +178,54 @@ def question_draft(settings: Settings) -> dict[str, str]:
 
     Returns
     ----------
-    question: dict[str, str]
-        text (問いの文) と kind (問い方). 知るための課題とグループ分けは
-        「どうなっているか」, ほかは「使ってよいか」
+    question: dict[str, Any]
+        kind (問い方) と texts (問い方ごとの問いの文). 知るための課題と
+        グループ分けは「どうなっているか」, ほかは「使ってよいか」
     """
     answers = settings.answers
     what = first_line(answers.get("action.what"))
-    pain = first_line(answers.get("issue.pain"))
     aim = f"{what}を決めるのに" if what else f"「{settings.name}」に"
-    kind = "usable"
+    kind, known = "usable", f"{aim}、作ったモデルはどこまで役に立つか"
     if answers.get("ml.use") is False:
-        kind, words = "describe", f"{aim}、機械学習は必要か"
+        kind, known = "describe", f"{aim}、機械学習は必要か"
     elif answers.get("issue.kind") == "learn" or settings.handoff.get("group"):
-        kind, words = "describe", pain or settings.name
-    else:
-        words = f"{aim}、作ったモデルを使ってよいか"
-    question = {"text": words, "kind": kind}
+        pain = first_line(answers.get("issue.pain"))
+        kind, known = "describe", pain or settings.name
+    question = {
+        "kind": kind,
+        "texts": {
+            "usable": f"{aim}、作ったモデルを使ってよいか",
+            "choose": f"{aim}、どれを使うか",
+            "describe": known,
+        },
+    }
 
     return question
+
+
+def is_unmeasured(handoff: Mapping[str, Any]) -> bool:
+    """
+    正解の無い生成 (画像か表を作る役割) の問題かを返す関数
+
+    学習の指標があっても, 作ったものの良し悪しは表さない
+
+    Parameters
+    ----------
+    handoff: Mapping[str, Any]
+        受け渡しの値
+
+    Returns
+    ----------
+    unmeasured: bool
+        画像か表の生成なら True
+    """
+    part = mapping(handoff.get("part"))
+    unmeasured = (
+        part.get("role") == "generate"
+        and part.get("target_kind") in GENERATE_KINDS
+    )
+
+    return unmeasured
 
 
 def evaluation_draft(settings: Settings) -> dict[str, Any]:
@@ -205,7 +241,8 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     ----------
     evaluation: dict[str, Any]
         EvaluationInput の項目. 学習の指標と問題のデータで測る. 指標を
-        選ばない問題は, 課題の数字か人の目で見る評価にする
+        選ばない問題は, 課題の数字か人の目で見る評価にする. 正解の無い
+        生成は, 指標があっても人の目で見る評価にする
     """
     answers, handoff = settings.answers, settings.handoff
     training = mapping(handoff.get("training"))
@@ -213,6 +250,8 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     data = mapping(handoff.get("data"))
     source = mapping(data.get("source"))
     name = text(other.get("name")) or text(training.get("metric"))
+    if is_unmeasured(handoff):
+        name = None
     better = text(other.get("better")) or (
         "higher" if training.get("mode") == "max" else "lower"
     )
@@ -273,6 +312,26 @@ def split_sentences(value: str) -> list[str]:
     return sentences
 
 
+def short_reason(brief: Mapping[str, Any]) -> str:
+    """
+    推論の結果の理由の, 最初の文だけを返す関数
+
+    Parameters
+    ----------
+    brief: Mapping[str, Any]
+        推論の結果の結論
+
+    Returns
+    ----------
+    reason: str
+        理由の最初の REASON_SENTENCES 文. 理由が無ければ空の文字列
+    """
+    sentences = split_sentences(text(brief.get("reason")) or "")
+    reason = "".join(sentences[:REASON_SENTENCES])
+
+    return reason
+
+
 def answer_draft(
     settings: Settings, result: Optional[Mapping[str, Any]]
 ) -> str:
@@ -297,8 +356,7 @@ def answer_draft(
         return f"必要ない。{reason}".strip()
     brief = mapping(result.get("brief")) if result else {}
     decided = text(brief.get("decided")) or ""
-    reasons = split_sentences(text(brief.get("reason")) or "")
-    answer = "".join([decided, *reasons[:REASON_SENTENCES]])
+    answer = decided + short_reason(brief)
 
     return answer[:MAX_TEXT_CHARS]
 
@@ -462,54 +520,3 @@ def evidence_drafts(
         )
 
     return evidence
-
-
-def undecided_of(
-    result: Optional[Mapping[str, Any]],
-) -> Optional[dict[str, Optional[str]]]:
-    """
-    推論の結果から答えを言い切れない理由と, 次にすることを返す関数
-
-    Parameters
-    ----------
-    result: Optional[Mapping[str, Any]]
-        最も新しい推論の結果. 無ければ None
-
-    Returns
-    ----------
-    undecided: Optional[dict[str, Optional[str]]]
-        reason (何が足りないか), next (次にすること), path (推論の段階の中の
-        結果の画面. 結果が無ければ None). 言い切れるときは None
-    """
-    if result is None:
-        return {"reason": NO_RESULT, "next": NO_RESULT_NEXT, "path": None}
-    brief = mapping(result.get("brief"))
-    if brief.get("level") not in (None, "unknown"):
-        return None
-    undecided: dict[str, Optional[str]] = {
-        "reason": UNKNOWN_RESULT + (text(brief.get("reason")) or ""),
-        "next": text(brief.get("next")) or "",
-        "path": f"/results/{result['id']}",
-    }
-
-    return undecided
-
-
-def verdict_draft(result: Optional[Mapping[str, Any]]) -> Optional[str]:
-    """
-    推論の結果の判定の色から, 「使ってよいか」の答えの下書きを決める関数
-
-    Parameters
-    ----------
-    result: Optional[Mapping[str, Any]]
-        最も新しい推論の結果. 無ければ None
-
-    Returns
-    ----------
-    verdict: Optional[str]
-        good, unclear, bad のどれか. 判定できなければ None
-    """
-    level = mapping(result.get("brief")).get("level") if result else None
-    verdict = level if level in ("good", "unclear", "bad") else None
-
-    return verdict

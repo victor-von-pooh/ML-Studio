@@ -115,6 +115,35 @@ class ThemeProblems:
         # 問題を作るのは 1 つずつ (同じ問いの問題を 2 つ作らないように)
         self.making = asyncio.Lock()
 
+    async def rows(self) -> dict[str, dict[str, Any]]:
+        """
+        今ある問題の一覧を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        rows: dict[str, dict[str, Any]]
+            問題の識別子から, 問題の設定の段階の一覧の行への表 (読めない問題
+            も含む)
+
+        Raises
+        ----------
+        StageError
+            問題の設定の段階が答えない場合
+        """
+        stages = self.client.for_request(self.seconds)
+        body = await stages.get("problem", "/problems")
+        rows = {
+            row["id"]: row
+            for row in dicts(body)
+            if is_identifier(row.get("id"))
+        }
+
+        return rows
+
     async def names(self) -> dict[str, str]:
         """
         今ある問題の名前を読む関数
@@ -133,13 +162,8 @@ class ThemeProblems:
         StageError
             問題の設定の段階が答えない場合
         """
-        stages = self.client.for_request(self.seconds)
-        body = await stages.get("problem", "/problems")
-        names = {
-            row["id"]: text(row.get("name")) or ""
-            for row in dicts(body)
-            if is_identifier(row.get("id"))
-        }
+        rows = await self.rows()
+        names = {key: text(row.get("name")) or "" for key, row in rows.items()}
 
         return names
 

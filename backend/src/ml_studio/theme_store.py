@@ -50,6 +50,7 @@ from ml_studio.theme_records import (
     now_stamp,
     premise_links,
     review_marks,
+    same_premise,
 )
 
 # 保存場所の中の, テーマを置くディレクトリとファイルの名前
@@ -750,6 +751,46 @@ def asked_question(
     )
 
     return asked
+
+
+def same_following(
+    theme: Theme, question: Question, text: str
+) -> Optional[Question]:
+    """
+    問いの今の答えを前提にした, 同じ文の問いを探す関数
+
+    返事が届かずに送り直したときや, 書きかけが残った画面からもう一度送った
+    ときに, 同じ問いを 2 つ作らないため
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        答えを確定した問い
+    text: str
+        次の問いの文
+
+    Returns
+    ----------
+    found: Optional[Question]
+        同じ問い. 無いか, 前と答えが変わっていれば None
+    """
+    found = next(
+        (
+            item
+            for item in theme.questions
+            if item.text == text
+            and any(
+                premise.question == question.id
+                and same_premise(question, premise.conclusion)
+                for premise in item.premises
+            )
+        ),
+        None,
+    )
+
+    return found
 
 
 def first_theme(problem: str, data: AnswerInput) -> Theme:
@@ -1546,7 +1587,8 @@ class ThemeStore:
         Returns
         ----------
         answered: Answered
-            書いたテーマと, 問いと次の問いの識別子
+            書いたテーマと, 問いと次の問いの識別子. 同じ答えから同じ文の
+            次の問いに進んでいれば, 新しく足さずに今ある問いを返す
 
         Raises
         ----------
@@ -1577,7 +1619,12 @@ class ThemeStore:
             latest = question.latest()
             if latest is None:
                 raise ThemeError(400, NO_ANSWER)
-            if data.next_question is not None:
+            if data.next_question is None:
+                return
+            following = same_following(
+                theme, question, data.next_question.text
+            )
+            if following is None:
                 premise = Premise(
                     question=question.id, conclusion=latest.version
                 )
@@ -1592,7 +1639,7 @@ class ThemeStore:
                     None,
                 )
                 theme.questions.append(following)
-                added.append(following.id)
+            added.append(following.id)
 
         with self.lock:
             found = self.attached(problem)
