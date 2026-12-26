@@ -53,11 +53,16 @@ ROWS_LOADER = "csv"
 DATA_QUESTION = "data.source"
 
 # 取り分けられなかったときに, 次にすることの文. もう一度試せば取り分けられる
-# ことがあるときと, 評価のデータの場所が今のデータに合っていないとき
+# ことがあるとき, 評価のデータの場所が今のデータに合っていないとき, 前の答えの
+# 根拠から推論の結果をたどれないときの 3 つ
 TAKE_AGAIN = "この問いの問題を消して作り直すと、もう一度取り分けます。"
 POINT_AGAIN = (
-    "答えの測り方でデータの場所を前の問題の今のデータに替えると、次に問題を"
-    "作るときに取り分け直します。"
+    "答えの測り方でデータの場所を前の問題の今のデータに替えてから、この問い"
+    "の問題を消して作り直すと、もう一度取り分けます。"
+)
+INFER_AGAIN = (
+    "前の問題で推論して答えを確定し直してから、この問いの問題を消して作り直"
+    "すと、もう一度取り分けます。"
 )
 
 # 前のモデルと同じ行では比べられない理由の文. 使う人が何をしても取り分けられない
@@ -77,13 +82,11 @@ OTHER_DATA = f"評価のデータが、前の問題のデータと違います�
 OTHER_READING = "評価のデータの読み方が、前の問題の設定と違います。"
 NO_RESULT = (
     "前の問いの答えの根拠に推論の結果が無いので、前のモデルが学習に使って"
-    "いない行が分かりません。"
+    f"いない行が分かりません。{INFER_AGAIN}"
 )
 NO_BUNDLE = (
     "前の問いの答えの根拠にした推論の結果か、その推論パッケージが残っていない"
-    "ので、前のモデルが学習に使っていない行が分かりません。前の問題で推論し"
-    "て答えを確定し直してから、この問いの問題を消して作り直すと、もう一度取り"
-    "分けます。"
+    f"ので、前のモデルが学習に使っていない行が分かりません。{INFER_AGAIN}"
 )
 UNFINISHED = f"評価に使う行を取り分けられませんでした。{TAKE_AGAIN}"
 REPLACED = (
@@ -441,13 +444,17 @@ async def take_rows(
             )
             for side in (sides.evaluation, sides.rest)
         )
-        rest_digest = await run_in_threadpool(file_digest, rest.source)
+        rows_digest, rest_digest = [
+            await run_in_threadpool(file_digest, item.source)
+            for item in (rows, rest)
+        ]
         made = SetAside(
             problem=source,
             original=used,
             original_digest=digest,
-            rest=rest,
             # 読めなければ空になり, 記録の形に合わないので使わない
+            evaluation_digest=rows_digest or "",
+            rest=rest,
             rest_digest=rest_digest or "",
             evaluation_rows=sides.evaluation.rows,
             rest_rows=sides.rest.rows,
@@ -550,9 +557,11 @@ def passed_rows(made: SetAside) -> Passed:
     Returns
     ----------
     passed: Passed
-        評価に使う行と, 渡した残りの行と, どちらにも入れなかった行の数
+        除いた評価に使う行と, 渡した残りの行と, どちらにも入れなかった行
+        の数
     """
     passed = Passed(
+        evaluation_digest=made.evaluation_digest,
         evaluation_rows=made.evaluation_rows,
         rest_rows=made.rest_rows,
         excluded_rows=made.excluded_rows,

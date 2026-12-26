@@ -1,5 +1,6 @@
 import asyncio
 import csv
+import hashlib
 import os
 import threading
 import time
@@ -60,9 +61,12 @@ ROWS = [["member_id", "churned"], *([str(i), str(i % 2)] for i in range(12))]
 OPTIONS = {"time_column": None, "kind": "table"}
 # 取り分けた行の読み方 (推論の段階が CSV に書き直すので, 前の問題の読み方とは
 # 違う. 値の無い項目は, 後のモデルに残っている設定を打ち消して, どのモデルで
-# 測っても同じ順で読むための指示なので, 落とすと意味が変わる)
+# 測っても同じ順で読むための指示なので, 落とすと意味が変わる). COUNTS は, 次の
+# 問いに残る記録
 READING = {"encoding": "utf-8-sig", "sep": ",", "time_column": None}
+HELD = b"member_id,churned\r\n0,0\r\n4,0\r\n8,0\r\n"
 COUNTS = {
+    "evaluation_digest": hashlib.sha256(HELD).hexdigest(),
     "evaluation_rows": 3,
     "rest_rows": 9,
     "excluded_rows": 0,
@@ -225,11 +229,13 @@ class Rows(Answers):
             "options": OPTIONS,
         }
         # 取り分けを頼まれた内容, 取り分けにかかる秒数, 表を書いた後に割り込む
-        # 操作
+        # 操作, 推論パッケージごとの, 4 行のうち何番目を評価に使う行にするか
+        # (書いていなければ最初の行)
         self.split = self.set_aside
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.seconds = 0.0
         self.between: Any = None
+        self.turns: dict[str, int] = {}
 
     async def set_aside(self, bundle: str, body: dict[str, Any]) -> Any:
         """
@@ -258,7 +264,7 @@ class Rows(Answers):
             picked = [
                 row
                 for index, row in enumerate(rows[1:])
-                if (index % 4 == 0) is held
+                if (index % 4 == self.turns.get(bundle, 0)) is held
             ]
             path = place / f"churn_{name}.csv"
             write_rows(path, [rows[0], *picked])
@@ -444,6 +450,7 @@ def test_set_aside(answers: Rows) -> None:
     assert record["original"]["source"] == answers.source
     assert record["original"]["options"] == OPTIONS
     assert record["original_digest"] == file_digest(answers.source)
+    assert record["rest_digest"] == file_digest(record["rest"]["source"])
     assert record["rest"]["source"] == str(place / "churn_rest.csv")
     assert {key: record.get(key) for key in COUNTS} == COUNTS
 
@@ -1414,7 +1421,7 @@ def test_edit_evaluation(answers: Rows) -> None:
 def test_take_again(answers: Rows, tmp_path: Path, place: str) -> None:
     """
     評価のデータの場所を替えると, 次に問題を作るときに取り分け直すことと,
-    同じデータから取り分け直したら見直しの印が消えることを確かめる関数
+    前と同じ行になったら見直しの印が消えることを確かめる関数
 
     Parameters
     ----------
@@ -1467,7 +1474,120 @@ def test_take_again(answers: Rows, tmp_path: Path, place: str) -> None:
     assert len(answers.asked) == 2
     mark = {"target": "evaluation", "id": used["id"]}
     marks = done["theme"]["questions"][0]["marks"]
-    assert marks == ([mark] if place in ("reread", "moved") else [])
+    assert marks == ([mark] if place == "moved" else [])
+
+
+@pytest.mark.parametrize("turn", [0, 1])
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_other_rows(answers: Rows, turn: int, confirmed: bool) -> None:
+    """
+    前のモデルを作り直してから取り分け直したとき, 前と同じ行になれば見直しの
+    印が消え, 別の行になれば, 前の行で測った答えの印と中身が残ることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+    turn: int
+        作り直したモデルが, 4 行のうち何番目を学習に使わなかったか (前のモデ
+        ルは 0)
+    confirmed: bool
+        作り直したモデルの結果で, 1 つ目の答えを確定し直してから取り分け直す
+        か
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.answer()
+    second = first["next"]["problem"]
+    theme = answers.go_on(second)["theme"]
+    olds = [
+        item["conclusions"][0]["basis"]["evaluation"]
+        for item in theme["questions"][:2]
+    ]
+    used = theme["evaluations"][0]
+    assert olds == [used, used]
+
+    # 作り直したモデルの推論パッケージに替えて, 評価のデータを取り分ける前に
+    # 戻す
+    answers.bundles[RESULT] = "b-2"
+    answers.turns["b-2"] = turn
+    data = {"source": answers.source, "loader": None, "options": None}
+    theme = answers.edit_evaluation(theme, data=data)
+    mark = {"target": "evaluation", "id": used["id"]}
+    assert [q["marks"] for q in theme["questions"][:2]] == [[mark], [mark]]
+    asked = {**NEXT, "text": "別の列を足すと良くなるか"}
+    extra: dict[str, Any] = {} if confirmed else {"conclusion": None}
+    done = answers.answer(next_question=asked, **extra)
+    assert [bundle for bundle, _ in answers.asked] == ["b-1", "b-2"]
+
+    after = done["theme"]["questions"]
+    (now,) = done["theme"]["evaluations"]
+    held = read_rows(now["data"]["source"])
+    assert held == [[str(i), str(i % 2)] for i in range(turn, 12, 4)]
+    bases = [
+        item["conclusions"][0]["basis"]["evaluation"] for item in after[:2]
+    ]
+    marks = [item["marks"] for item in after[:2]]
+    if turn == 0:
+        assert marks == [[], []] and bases == [now, now]
+    else:
+        assert marks == [[] if confirmed else [mark], [mark]]
+        assert bases == olds
+    if confirmed:
+        latest = after[0]["conclusions"][-1]
+        assert latest["version"] == 2
+        assert latest["basis"]["evaluation"] == now
+
+    # 2 つ目の問題のデータに今の評価の行が入っていることは, 記録で分かる
+    digests = [item["passed"]["evaluation_digest"] for item in after[1:]]
+    current = now["set_aside"]["evaluation_digest"]
+    assert [item == current for item in digests] == [turn == 0] * 2 + [True]
+    mixed = [row for row in answers.data_of(second) if row in held]
+    assert mixed == ([] if turn == 0 else held)
+
+
+@pytest.mark.parametrize("changed", ["evaluation", "rest", "reading"])
+def test_partly_same_rows(answers: Rows, changed: str) -> None:
+    """
+    取り分け直した行の片側だけか, 評価に使う行の読み方だけが前と違うときも,
+    見直しの印が残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+    changed: str
+        前と違うもの (評価に使う行, 残りの行, 評価に使う行の読み方)
+
+    Returns
+    ----------
+    None
+    """
+    theme = answers.answer()["theme"]
+    old = theme["evaluations"][0]
+
+    async def split(bundle: str, body: dict[str, Any]) -> Any:
+        found = await answers.set_aside(bundle, body)
+        if changed == "reading":
+            found["evaluation"]["options"] = {**READING, "sep": ";"}
+        else:
+            side = found[changed]
+            rows = [ROWS[0], *read_rows(side["path"]), ["12", "0"]]
+            write_rows(Path(side["path"]), rows)
+            side["rows"] += 1
+        return found
+
+    answers.split = split
+    theme = answers.edit_evaluation(theme, data=old["set_aside"]["original"])
+    asked = {**NEXT, "text": "別の列を足すと良くなるか"}
+    after = answers.answer(conclusion=None, next_question=asked)["theme"]
+    assert after["evaluations"][0]["set_aside"] is not None
+    first = after["questions"][0]
+    assert first["marks"] == [{"target": "evaluation", "id": old["id"]}]
+    assert first["conclusions"][0]["basis"]["evaluation"] == old
 
 
 def test_edit_question(answers: Rows) -> None:

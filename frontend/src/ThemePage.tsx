@@ -582,11 +582,10 @@ function EvaluationEdit({
   const toBetter = (value: string) => (value === 'higher' ? 'higher' : 'lower')
   // 空の欄は, 送るときにブラウザが知らせる
   const badGuard = form.guards.some((item) => numberOf(item.line) === undefined)
-  // データの読み方の設定は, この画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らず,
-  // 取り分ける前の場所に戻したら, そのときの読み方に戻す. 場所を空にしたらデータを外す
-  const before = [evaluation.data, evaluation.set_aside?.original].find(
-    (item) => item?.source === form.source,
-  )
+  // データの読み方の設定は, この画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らない.
+  // 取り分ける前の場所に戻したときも, 同じ場所のデータを別の読み方で入れ直していることがあるので送らず,
+  // 次に取り分けるときに前の問題の読み方で読む. 場所を空にしたらデータを外す
+  const source = form.source.trim()
   const sent: EvaluationInput = {
     name: form.name.trim(),
     metric: { name: form.metric.trim(), better: toBetter(form.better) },
@@ -598,13 +597,11 @@ function EvaluationEdit({
     method: form.method,
     conditions: form.conditions.trim() === '' ? null : form.conditions.trim(),
     data:
-      form.source.trim() === ''
+      source === ''
         ? null
-        : {
-            source: form.source,
-            loader: before?.loader ?? null,
-            options: before?.options ?? null,
-          },
+        : evaluation.data?.source.trim() === source
+          ? evaluation.data
+          : { source, loader: null, options: null },
   }
   const [busy, submit] = useSubmit(
     async () => !badGuard && (await save('PUT', `/evaluations/${evaluation.id}`, sent)),

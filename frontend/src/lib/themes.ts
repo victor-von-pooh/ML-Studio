@@ -56,6 +56,8 @@ export interface SetAside {
   original: EvaluationData
   /** 次の問題に渡す残りの行 */
   rest: EvaluationData
+  /** 評価に使う行の中身を見分ける値 */
+  evaluation_digest: string
   evaluation_rows: number
   rest_rows: number
   /** 前のモデルが重複として落とすので, 評価にも残りにも入れなかった行の数 */
@@ -71,6 +73,8 @@ export interface Evaluation extends EvaluationInput {
 
 /** 問いの問題を作ったときに渡したデータ (評価に使う行を除けなければ, 行の数は null で理由が入る) */
 export interface Passed {
+  /** 除いた行の中身を見分ける値 */
+  evaluation_digest: string | null
   evaluation_rows: number | null
   rest_rows: number | null
   excluded_rows: number | null
@@ -313,7 +317,9 @@ export const passedText = ({ evaluation_rows, rest_rows, excluded_rows }: Passed
   `前の問題のデータから、評価に使う ${rowsText(evaluation_rows)}を除いた ${rowsText(rest_rows)}を引き継ぎました。${excludedText(excluded_rows)}`
 
 /**
- * 評価に使う行を取り分けたことと, 前のモデルと同じ行では比べられない問いを文にする
+ * 評価に使う行を取り分けたことと, 前のモデルと同じ行では比べられないか, 比べられる行が減る問いを文にする
+ *
+ * 問題を作った後に別の行を取り分け直すと, その問題のデータに今の評価に使う行が入っていることがある
  *
  * @param theme - テーマ
  * @param evaluation - テーマの中の評価
@@ -322,7 +328,9 @@ export const passedText = ({ evaluation_rows, rest_rows, excluded_rows }: Passed
 export function evaluationRowsTexts(theme: Theme, evaluation: Evaluation): string[] {
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
   const taken = evaluation.set_aside
-  const passed = used.some((item) => item.passed?.rest_rows != null)
+  const given = used.filter((item) => item.passed?.rest_rows != null)
+  const isCurrent = (item: Question) => item.passed?.evaluation_digest === taken?.evaluation_digest
+  const old = given.filter((item) => !isCurrent(item))
   // 同じ理由の問いは 1 つの文にまとめる
   const names = new Map<string, string[]>()
   for (const { id, passed } of used)
@@ -332,7 +340,12 @@ export function evaluationRowsTexts(theme: Theme, evaluation: Evaluation): strin
     ...(taken === null
       ? []
       : [
-          `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${passed ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+          `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+        ]),
+    ...(taken === null || old.length === 0
+      ? []
+      : [
+          `${old.map((item) => questionNameOf(theme, item.id)).join('、')}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。この問いの問題を消して作り直すと、今の評価に使う行を除いて渡し直します。`,
         ]),
     ...[...names].map(
       ([reason, items]) => `${items.join('、')}は、前のモデルと同じ行では比べられません。${reason}`,
@@ -363,14 +376,14 @@ export function takesRows(theme: Theme, question: Question): boolean {
  * 評価の変わった所を文にする
  *
  * 名前だけの直しは, 測った数が変わらないので入れない. 同じデータから評価に使う行を取り分けたことも,
- * 使う人がデータを替えたのではないので入れない
+ * 使う人がデータを替えたのではないので入れない. ただし, 取り分け直して別の行になったことは伝える
  *
  * @param before - 答えを確定したときの評価
  * @param now - 今の評価
  * @returns 変わった所の文 (変わっていなければ空)
  */
 export function evaluationChanges(
-  before: EvaluationInput,
+  before: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
   now: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
 ): string[] {
   const changes: string[] = []
@@ -379,7 +392,12 @@ export function evaluationChanges(
     changes.push(`測る項目が「${before.metric.name}」から「${now.metric.name}」に変わりました。`)
   else if (before.metric.better !== now.metric.better)
     changes.push(`「${now.metric.name}」の良い向きが変わりました。`)
-  if (!same) changes.push('評価のデータが変わりました。')
+  if (!same)
+    changes.push(
+      before.set_aside && before.set_aside.original.source === now.set_aside?.original.source
+        ? '評価に使う行が変わりました。'
+        : '評価のデータが変わりました。',
+    )
   if (before.method !== now.method) changes.push('測り方が変わりました。')
   if (before.conditions !== now.conditions) changes.push('測る条件が変わりました。')
   if (!sameSet(before.guards, now.guards)) changes.push('守る線が変わりました。')

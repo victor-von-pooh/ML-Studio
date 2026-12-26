@@ -130,7 +130,7 @@ class Answers:
         # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
-        # ものとする)
+        # ものとする), 推論の結果の推論パッケージ (書いていない結果は b-1)
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -151,6 +151,7 @@ class Answers:
         self.concluded = False
         self.solved = PROBLEM
         self.split: Optional[Split] = None
+        self.bundles: dict[str, str] = {}
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -436,7 +437,7 @@ class Answers:
             if "gone-result" in self.fail:
                 raise HTTPException(404, "無い推論の結果")
             return {
-                "bundle_id": "b-1",
+                "bundle_id": self.bundles.get(result, "b-1"),
                 "brief": BRIEF,
                 "decision": {"notes": ["件数が少ない。", "件数が少ない。"]},
                 "table": {"notes": None},

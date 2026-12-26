@@ -40,6 +40,7 @@ export const takenOf = (changed: Partial<Evaluation> = {}): Evaluation =>
         loader: 'csv',
         options: {},
       },
+      evaluation_digest: 'a'.repeat(64),
       evaluation_rows: 598,
       rest_rows: 2402,
       excluded_rows: 0,

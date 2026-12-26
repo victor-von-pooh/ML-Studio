@@ -337,12 +337,14 @@ class EvaluationEdit(EvaluationInput, Seen):
 # original は取り分ける前のデータ, rest は次の問題に渡す残りの行の表,
 # excluded_rows は, 前のモデルが重複として落とすので, 評価にも残りにも入れな
 # かった行の数 (3 つの行の数を足すと, 取り分ける前の行の数になる).
-# 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるため,
-# ファイルの sha256 も持つ
+# 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるためと,
+# 取り分け直した行が前と同じかを確かめるために, ファイルの sha256 も持つ
+# (evaluation_digest は, 評価に使う行の表のもの)
 class SetAside(Record):
     problem: Identifier
     original: EvaluationData
     original_digest: Digest
+    evaluation_digest: Digest
     rest: EvaluationData
     rest_digest: Digest
     evaluation_rows: RowCount
@@ -499,8 +501,11 @@ class QuestionEdit(QuestionInput, Seen):
 # 問いの問題を作ったときに, 前の問題から渡したデータ. 評価に使う行を除いて
 # 渡したなら 3 つの行の数 (SetAside と同じもの) を, 除けなかったなら, 前の
 # モデルと同じ行では比べられない理由を持つ. 同じ評価を使う問いでも, 渡した
-# データは問題ごとに違うので, 評価でなく問いに書く
+# データは問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
+# た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
+# 行が入っていることがあるので, 今の評価と見比べるために持つ
 class Passed(Record):
+    evaluation_digest: Optional[Digest] = None
     evaluation_rows: Optional[RowCount] = None
     rest_rows: Optional[RowCount] = None
     excluded_rows: Optional[Excluded] = None
@@ -969,26 +974,37 @@ def same_data(
     return same
 
 
-def same_original(first: Optional[SetAside], second: SetAside) -> bool:
+def same_rows(
+    evaluation: Evaluation, data: EvaluationData, made: SetAside
+) -> bool:
     """
-    2 つの取り分けた記録が, 同じデータから取り分けたものかを返す関数
+    取り分けた評価の行と残りの行が, 取り分け直したものと同じかを返す関数
+
+    同じデータから取り分け直しても, 前のモデルが分け方を変えて学習し直して
+    いれば別の行になる. そのため, 取り分ける前のデータではなく, 取り分けた表
+    を比べる
 
     Parameters
     ----------
-    first: Optional[SetAside]
-        取り分けた記録. 取り分けていなければ None
-    second: SetAside
-        比べる記録
+    evaluation: Evaluation
+        評価
+    data: EvaluationData
+        取り分け直した, 評価に使う行の表
+    made: SetAside
+        取り分け直した記録
 
     Returns
     ----------
     same: bool
-        取り分ける前のデータの中身と読み方が同じなら True
+        評価に使う行の中身と読み方も, 残りの行の中身も同じなら True. まだ
+        取り分けていない評価なら False
     """
+    taken = evaluation.set_aside
     same = (
-        first is not None
-        and first.original_digest == second.original_digest
-        and same_reading(first.original, second.original)
+        taken is not None
+        and taken.evaluation_digest == made.evaluation_digest
+        and taken.rest_digest == made.rest_digest
+        and same_reading(evaluation.data, data)
     )
 
     return same
@@ -1002,9 +1018,10 @@ def use_set_aside(
 
     測る行を決めただけで, 答えも線も変わっていないので, 確定した答えに見直し
     の印を付けない. 答えに残した評価の中身のうち, 替える前の評価と同じデータ
-    を指すものと, 同じデータから取り分けたものを一緒に替える. ほかの項目は
-    そのまま残すので, 測る項目などを替えて付いていた印は, その項目を元に戻す
-    まで消えない
+    を指すものと, 前にも全く同じ行を取り分けていたものを一緒に替える. 前と
+    違う行になったなら, その答えは別の行で測ったものなので替えず, 印を残す.
+    ほかの項目はそのまま残すので, 測る項目などを替えて付いていた印は, その
+    項目を元に戻すまで消えない
 
     Parameters
     ----------
@@ -1032,7 +1049,7 @@ def use_set_aside(
         if basis.evaluation.id == evaluation.id
         and (
             same_data(basis.evaluation.data, before)
-            or same_original(basis.evaluation.set_aside, made)
+            or same_rows(basis.evaluation, data, made)
         )
     ]
     for item in (evaluation, *kept):

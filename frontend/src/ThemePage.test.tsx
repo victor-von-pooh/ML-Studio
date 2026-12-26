@@ -147,7 +147,9 @@ describe('評価に使う行', () => {
   const taking = /前のモデルが使っていない行を、評価用に取り分けています。/
 
   it('取り分けた行の数を測り方に出し, データは元の表の名前のままにする', async () => {
-    const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }
+    const { evaluation_digest } = takenOf().set_aside!
+    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
+    const passed = { evaluation_digest, ...rows, reason: null }
     await open([
       themeOf({ evaluations: [takenOf()], questions: [firstOf(), secondOf({ passed })] }),
     ])
@@ -169,29 +171,35 @@ describe('評価に使う行', () => {
 
   const original = { source: '/data/old.csv', loader: 'csv', options: { sep: ';' } }
   const taken = takenOf({ set_aside: { ...takenOf().set_aside!, original } })
+  const unread = { loader: null, options: null }
   it.each([
     ['評価の名前だけを直す', '評価の名前', '別の名前', taken.data],
-    ['取り分ける前の場所に戻す', 'データの場所', original.source, original],
+    ['場所の後ろに空白が付いただけの', 'データの場所', `${taken.data!.source} `, taken.data],
     [
-      '別の場所に替える',
+      '取り分ける前の場所に戻す',
       'データの場所',
-      '/data/new.csv',
-      { source: '/data/new.csv', loader: null, options: null },
+      original.source,
+      { source: original.source, ...unread },
     ],
-  ])('%sときは, データの場所に合う読み方だけを送る', async (_, field, value, data) => {
-    const { sent } = await open([themeOf({ evaluations: [taken] })], {
-      [`PUT /themes/${THEME}/evaluations/${taken.id}`]: [[200, themeOf({ revision: 'r2' })]],
-    })
-    fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
-    fireEvent.change(screen.getByRole('textbox', { name: field }), { target: { value } })
-    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
-    await waitFor(() => expect(sent).toHaveLength(1))
-    expect(sent[0]!.body).toMatchObject({ data })
-  })
+    ['別の場所に替える', 'データの場所', ' /data/new.csv ', { source: '/data/new.csv', ...unread }],
+  ])(
+    '%sときは, 場所を替えていなければ今の読み方を, 替えたら場所だけを送る',
+    async (_, field, value, data) => {
+      const { sent } = await open([themeOf({ evaluations: [taken] })], {
+        [`PUT /themes/${THEME}/evaluations/${taken.id}`]: [[200, themeOf({ revision: 'r2' })]],
+      })
+      fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
+      fireEvent.change(screen.getByRole('textbox', { name: field }), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]!.body).toMatchObject({ data })
+    },
+  )
 
   it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {
     const reason = '段に分けた問題では、評価に使う行を取り分けられません。'
-    const passed = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const passed = { evaluation_digest: null, ...rows, reason }
     await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
     expect(screen.getByTestId('theme-evaluation')).toHaveTextContent(
       `評価に使う行2 つ目の問いは、前のモデルと同じ行では比べられません。${reason}`,
