@@ -21,6 +21,7 @@
   },
   "evidence_kinds": {
     "experiment": "実験",
-    "result": "推論の結果"
+    "result": "推論の結果",
+    "measurement": "測った結果"
   }
 }

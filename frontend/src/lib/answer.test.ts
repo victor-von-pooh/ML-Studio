@@ -6,6 +6,8 @@ import {
   SECOND,
   conclusionOf,
   firstOf,
+  measuredOf,
+  measuringOf,
   secondOf,
   sourceOf,
   themeOf,
@@ -24,10 +26,13 @@ import {
   isStuck,
   isUnchanged,
   keptAnswer,
+  measureBody,
+  missingNotes,
   readDraft,
   settleNext,
   unsentOf,
   verdictOf,
+  withMeasured,
   withoutAnswer,
   withoutNext,
   writeDraft,
@@ -160,6 +165,63 @@ describe('答えを確定できるか', () => {
     const marked = again(firstOf({ marks: [{ target: 'question', id: FIRST }] }))
     expect(isUnchanged(marked, formOf(marked))).toBe(false)
     expect(isUnchanged(sourceOf(), formOf())).toBe(false)
+  })
+})
+
+describe('前のモデルと同じ行で測った結果', () => {
+  it('測り終えると, 下書きと選べる答えだけが入れ替わる', () => {
+    const source = measuringOf()
+    expect(withMeasured(source, null)).toBe(source)
+    expect(initialForm(source)).toMatchObject({ answer: '', verdict: null, limits: [] })
+    const measured = measuredOf({ verdicts: ['unclear', 'bad'] })
+    const after = withMeasured(source, measured)
+    expect(after.verdicts).toEqual(['unclear', 'bad'])
+    expect(after.draft).toEqual({ ...source.draft, ...measured.draft })
+    expect(initialForm(after)).toMatchObject({
+      text: '天気を足すと誤差が下がるか',
+      answer: '使ってよい線に届いています。',
+      limits: measured.draft.limits,
+    })
+    // 使う人が書いた欄は, 測り終えても替えない
+    expect(formOf(after, { answer: '自分で書いた答え' }).answer).toBe('自分で書いた答え')
+  })
+
+  it('測った結果で「使ってよい」と分かれば, 線が無くても選べる', () => {
+    const after = withMeasured(measuringOf(), measuredOf())
+    expect(verdictOf(after, formOf(after, { line: '' }))).toBe('good')
+    const lined = withMeasured(measuringOf(), measuredOf({ needs_line: true }))
+    expect(verdictOf(lined, formOf(lined, { line: '' }))).toBeNull()
+    expect(verdictOf(lined, formOf(lined, { line: '0.5' }))).toBe('good')
+  })
+
+  it('答えを求めるときは, 問い方に合う数だけを送り, 数でないものは送らない', () => {
+    const body = (touched: Partial<AnswerForm>) => measureBody(formOf(measuringOf(), touched))
+    const typed = { line: '0.3', margin: '0.01' }
+    expect(body({ ...typed, kind: 'usable' })).toEqual({ kind: 'usable', line: 0.3, margin: null })
+    expect(body({ ...typed, kind: 'choose' })).toEqual({ kind: 'choose', line: null, margin: 0.01 })
+    expect(body({ ...typed, kind: 'describe' })).toMatchObject({ line: null, margin: null })
+    expect(body({ kind: 'usable', line: '0.x' })).toMatchObject({ line: null })
+    for (const margin of ['', '-1', '少し'])
+      expect(body({ kind: 'choose', margin })).toMatchObject({ margin: null })
+  })
+
+  it('限界の欄に入っていない注意だけを返す', () => {
+    const { report } = measuredOf()
+    const [note] = report!.notes
+    expect(missingNotes(null, [])).toEqual([])
+    expect(missingNotes(report, ['ほかの限界'])).toEqual([note])
+    expect(missingNotes(report, [` ${note} `])).toEqual([])
+  })
+
+  it('見た結果の番号と気にしない差の範囲を送り, 測っていなければ番号を送らない', () => {
+    const after = withMeasured(measuringOf(), measuredOf())
+    const touched = { kind: 'choose', compare: '前\n後', margin: '0.01' } as const
+    const next = { nextText: '次はどれか', nextKind: 'choose', nextCompare: '後\n次' } as const
+    const body = answerBody(after, formOf(after, { ...touched, ...next }))
+    expect(body.measurement).toBe('m1')
+    expect(body.question).toMatchObject({ kind: 'choose', margin: 0.01 })
+    expect(body.next_question).toMatchObject({ kind: 'choose', margin: 0.01 })
+    expect(answerBody(sourceOf(), formOf()).measurement).toBeNull()
   })
 })
 

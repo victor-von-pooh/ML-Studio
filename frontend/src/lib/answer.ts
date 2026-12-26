@@ -16,6 +16,7 @@ import {
   type Conclusion,
   type EvaluationInput,
   type Evidence,
+  type Metric,
   type Question,
   type QuestionKind,
   type Theme,
@@ -30,8 +31,72 @@ export interface EvidenceDraft extends Evidence<string> {
   path: string | null
 }
 
+/** 答えの下書きと, 選べる答え */
+interface AnswerParts {
+  /** 「使ってよいか」で選べる答え (言い切れなければ空) */
+  verdicts: AnswerVerdict[]
+  /**
+   * 「どうなっているか」のほかの問い方で, 言い切れない理由と, 次にすることと, 戻る先 (言い切れれば null.
+   * 戻る先が無ければ `path` は null)
+   */
+  undecided: { reason: string; next: string; path: string | null } | null
+  /** 選べる答えを決めたもの (「推論の結果の判定が「成功」」のように, 「なので、」と続く形) */
+  ground: string
+  /** 「使ってよい」と答えるのに, 線が要るか */
+  needs_line: boolean
+}
+
+/** 答えの下書きの欄 */
+interface ConclusionDraft {
+  answer: string
+  verdict: AnswerVerdict | null
+  evidence: EvidenceDraft[]
+  limits: string[]
+}
+
+/** 同じ行で測った値の表の 1 行 (測れなければ `value` は null で, `note` に理由) */
+export interface ReportRow {
+  name: string
+  value: string | null
+  /** 値の幅 (出せなければ null) */
+  width: string | null
+  note: string | null
+}
+
+/** 前のモデルと同じ行で測った結果 (数と文は ML-Studio の API が作り, 画面はそのまま並べる) */
+export interface Report {
+  /** 前のモデルより良くなったかの文 */
+  headline: string
+  /** 何行で測ったかの文 */
+  lead: string
+  metric: string
+  better: Better
+  rows: ReportRow[]
+  /** 守る線の文 */
+  guards: string[]
+  /** 読むときの注意 */
+  notes: string[]
+  /** 幅の決め方の文 */
+  width: string
+}
+
+/** `POST /api/studio/problems/{識別子}/measurement` の応答 */
+export interface Measured extends AnswerParts {
+  /** 測った結果の番号 (測れなければ null で, `reason` に理由) */
+  measurement: string | null
+  reason: string | null
+  report: Report | null
+  draft: ConclusionDraft
+}
+
+/** 選べる測る項目 (`note` は, 選んだときに添える文) */
+export interface MetricChoice extends Metric {
+  label: string
+  note: string | null
+}
+
 /** `GET /api/studio/problems/{識別子}/answer` の応答 */
-export interface AnswerSource {
+export interface AnswerSource extends AnswerParts {
   problem: { id: string; name: string }
   /** 問題が付いているテーマ (まだ無ければ null) */
   theme: Theme | null
@@ -41,25 +106,31 @@ export interface AnswerSource {
   result: { id: string; level: string } | null
   /** 答えを確定した後に, 新しい推論の結果が出たか */
   renewed: boolean
-  draft: {
+  /** 前のモデルと同じ行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
+  measures: boolean
+  /** 評価に取り分けた行の数 (取り分けていなければ null) */
+  rows: number | null
+  /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
+  unmatched: string | null
+  /** 見ている, 前のモデルと同じ行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
+  measurement?: string | null
+  draft: ConclusionDraft & {
     goal: string
     /** `texts` は問い方ごとの問いの文 */
     question: { kind: QuestionKind; texts: Record<QuestionKind, string> }
     evaluation: EvaluationInput
-    answer: string
-    verdict: AnswerVerdict | null
-    evidence: EvidenceDraft[]
-    limits: string[]
   }
-  /** 「使ってよいか」で選べる答え (言い切れなければ空) */
-  verdicts: AnswerVerdict[]
-  /**
-   * 「どうなっているか」のほかの問い方で, 推論の結果から言い切れない理由と, 次にすることと, 戻る先
-   * (言い切れれば null)
-   */
-  undecided: { reason: string; next: string; path: string | null } | null
   /** 次の問いへ進むときに, 評価に使う行を取り分けるか */
   sets_aside: boolean
+  /** 選べる測る項目 (決まっていなければ空) */
+  metrics: MetricChoice[]
+}
+
+/** 測った結果から答えを求めるときに送る, 書きかけの問い */
+export interface MeasureBody {
+  kind: QuestionKind
+  line: number | null
+  margin: number | null
 }
 
 /** `POST /api/studio/problems/{識別子}/answer` の応答 */
@@ -79,6 +150,8 @@ export interface AnswerForm {
   better: Better
   line: string
   compare: string
+  /** 「どれにするか」で, 気にしない差の範囲 */
+  margin: string
   answer: string
   verdict: AnswerVerdict | null
   limits: string[]
@@ -100,6 +173,43 @@ export interface AnswerDraft {
 
 /** 推論の結果を見て書く欄 */
 const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
+
+/**
+ * 測り終えた結果からの下書きと選べる答えを, 画面の元の値に重ねる
+ *
+ * @param source - 画面の元の値
+ * @param measured - 前のモデルと同じ行で測った結果 (測らないか, 測り終えていなければ null)
+ */
+export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
+  if (measured === null) return source
+  const { draft, verdicts, undecided, ground, needs_line, measurement } = measured
+  return {
+    ...source,
+    verdicts,
+    undecided,
+    ground,
+    needs_line,
+    measurement,
+    draft: { ...source.draft, ...draft },
+  }
+}
+
+/** 測った結果から答えを求めるときに送る内容を作る (数になっていない線と範囲は, 無いものとして送る) */
+export const measureBody = (form: AnswerForm): MeasureBody => ({
+  kind: form.kind,
+  line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : null,
+  margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : null,
+})
+
+/** 気にしない差の範囲を数にする (0 より小さいか, 数でなければ undefined) */
+function marginOf(text: string): number | null | undefined {
+  const value = numberOf(text)
+  return typeof value === 'number' && value < 0 ? undefined : value
+}
+
+/** 測った結果の注意のうち, 限界の欄に入っていないもの */
+export const missingNotes = (report: Report | null, limits: string[]): string[] =>
+  (report?.notes ?? []).filter((note) => !limits.some((item) => item.trim() === note))
 
 /** 答えている問い (まだテーマが無ければ null) */
 export const askedOf = (source: AnswerSource): Question | null =>
@@ -156,6 +266,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     better: metric.better,
     line: question?.line == null ? '' : String(question.line),
     compare: question?.compare.join('\n') ?? '',
+    margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
     limits: kept?.limits ?? draft.limits,
@@ -244,14 +355,15 @@ export function evidenceOf(source: AnswerSource): (Evidence<string> & Partial<Ev
   })
 }
 
-/** 選んでいる答え (推論の結果の判定に合わない答えと, 線の無い「使ってよい」は選んでいないものとする) */
+/** 選んでいる答え (選べない答えと, 線が要るのに無い「使ってよい」は, 選んでいないものとする) */
 export function verdictOf(source: AnswerSource, form: AnswerForm): AnswerVerdict | null {
   if (form.kind !== 'usable' || form.verdict === null) return null
   if (!source.verdicts.includes(form.verdict)) return null
-  return form.verdict === 'good' && typeof numberOf(form.line) !== 'number' ? null : form.verdict
+  const lineless = source.needs_line && typeof numberOf(form.line) !== 'number'
+  return form.verdict === 'good' && lineless ? null : form.verdict
 }
 
-/** 推論の結果から言い切れないので, 今の問い方では確定できないか */
+/** まだ言い切れないので, 今の問い方では確定できないか */
 export const isStuck = (source: AnswerSource, form: AnswerForm): boolean =>
   source.undecided !== null && form.kind !== 'describe'
 
@@ -268,7 +380,7 @@ function askedBody(source: AnswerSource, form: AnswerForm) {
     kind: form.kind,
     // 欄を出していない項目は, 前に決めた値のまま送る
     line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : (same?.line ?? null),
-    margin: same?.margin ?? null,
+    margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : (same?.margin ?? null),
     compare: form.kind === 'choose' ? linesOf(form.compare) : (same?.compare ?? []),
   }
 }
@@ -317,8 +429,10 @@ export function formErrors(source: AnswerSource, form: AnswerForm, outdated = fa
   }
   if (source.theme === null) need('goal', form.goal.trim() !== '', '目指すことを書いてください。')
   need('text', form.text.trim() !== '', '問いを書いてください。')
-  if (form.kind === 'choose')
+  if (form.kind === 'choose') {
     need('compare', linesOf(form.compare).length > 0, '比べるものを 1 行に 1 つ書いてください。')
+    need('margin', marginOf(form.margin) !== undefined, '範囲は 0 以上の数で書いてください。')
+  }
   if (form.kind === 'usable') {
     if (source.theme === null)
       need('metric', form.metric.trim() !== '', '測る項目の名前を書いてください。')
@@ -347,8 +461,8 @@ export function formErrors(source: AnswerSource, form: AnswerForm, outdated = fa
 /**
  * 送る内容を組む
  *
- * まだテーマが無ければ目指すことと評価を, あれば見ていたテーマのバージョンを入れる. 次の問いの線は,
- * 同じ項目で測るので, この問いで決めた線を引き継ぐ (次の答えを書くときに直せる)
+ * まだテーマが無ければ目指すことと評価を, あれば見ていたテーマのバージョンを入れる. 次の問いの線と, 気に
+ * しない差の範囲は, 同じ項目で測るので, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -365,6 +479,7 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
       ? { goal: form.goal.trim(), evaluation }
       : { revision: source.theme.revision }),
     result: source.result?.id ?? null,
+    measurement: source.measurement ?? null,
     question,
     conclusion:
       isHeld(source, form) || isUnchanged(source, form) ? null : conclusionBody(source, form),
@@ -375,6 +490,7 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
             text: form.nextText.trim(),
             kind: form.nextKind,
             line: form.nextKind === 'usable' ? question.line : null,
+            margin: form.nextKind === 'choose' ? question.margin : null,
             compare: form.nextKind === 'choose' ? linesOf(form.nextCompare) : [],
           },
   }
@@ -388,10 +504,11 @@ const isSameAnswer = (first: Conclusion | null, second: Conclusion | null): bool
   first?.version === second?.version && first?.confirmed_at === second?.confirmed_at
 
 /** 問いのうち, 使う人が決めて送る値 */
-const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'compare'>) => [
+const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 'compare'>) => [
   item.text,
   item.kind,
   item.line,
+  item.margin,
   item.compare,
 ]
 
@@ -531,6 +648,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     better: (value: unknown) => value === 'lower' || value === 'higher',
     line: text,
     compare: text,
+    margin: text,
     answer: text,
     verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),

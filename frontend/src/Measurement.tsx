@@ -1,0 +1,114 @@
+import type { AnswerSource, Report, ReportRow } from './lib/answer'
+import type { Measuring } from './lib/measuring'
+import { nameOf, useScreenNames } from './lib/names'
+import { Alert, Card, SECONDARY } from './ThemeParts'
+
+// 答えを決める画面の, 前のモデルと新しいモデルを同じ行で測った結果を出す所
+
+/** 表の 1 行 (名前と, 値と幅と, 値の読み方の注意) */
+function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
+  return (
+    <tr className="border-t border-line align-baseline">
+      <th scope="row" className="py-2 pr-4 text-left font-normal text-ink">
+        <span className={first ? 'font-bold' : ''}>{row.name}</span>
+        {row.note && <span className="block text-[13px] text-ink-2">{row.note}</span>}
+      </th>
+      <td className="py-2 whitespace-nowrap text-ink tabular-nums">
+        {row.value === null ? (
+          <span className="text-[13px] text-ink-3">値なし</span>
+        ) : (
+          <>
+            <span className={first ? 'font-bold' : ''}>{row.value}</span>
+            {row.width && (
+              <span className="ml-2 text-[13px] text-ink-2 max-sm:ml-0 max-sm:block">
+                {row.width}
+              </span>
+            )}
+          </>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+/** 測った結果 (良くなったかの文, 何行で測ったか, 同じ行での値, 守る線, 注意の順) */
+function ReportView({ report }: { report: Report }) {
+  const names = useScreenNames()
+  const texts = [...report.guards, ...report.notes]
+  return (
+    <>
+      <div>
+        <p
+          data-testid="measured-headline"
+          className="text-[17px] leading-relaxed font-bold text-ink"
+        >
+          {report.headline}
+        </p>
+        <p className="mt-1 text-[15px] text-ink-2">{report.lead}</p>
+      </div>
+      <table className="w-full text-[15px]">
+        <thead>
+          <tr className="align-baseline text-[13px] text-ink-2">
+            <th scope="col" className="pb-1.5 text-left font-normal">
+              比べるもの
+            </th>
+            <th scope="col" className="pb-1.5 text-left font-normal sm:whitespace-nowrap">
+              {`${report.metric}（${nameOf(names?.betters, report.better)}）`}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.rows.map((row, index) => (
+            <ValueRow key={row.name} row={row} first={index === 0} />
+          ))}
+        </tbody>
+      </table>
+      {texts.length > 0 && (
+        <ul className="list-disc pl-5 text-[15px] text-ink-2">
+          {texts.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[13px] text-ink-3">{report.width}</p>
+    </>
+  )
+}
+
+/** 前のモデルとの比較 (測っている間, 測り終えたとき, 測れないとき, 比べられないとき) */
+export function MeasuredCard({
+  source,
+  measuring,
+}: {
+  source: AnswerSource
+  measuring: Measuring
+}) {
+  const { measured, starting, failure, retry } = measuring
+  if (!source.measures && source.unmatched === null) return null
+  const rows = source.rows === null ? '行' : ` ${source.rows.toLocaleString('ja-JP')} 行`
+  const report = measured?.report ?? null
+  const reason = failure ?? measured?.reason ?? null
+  return (
+    <Card title="前のモデルとの比較">
+      {!source.measures ? (
+        <p className="text-[15px] text-ink-2">
+          {`前のモデルと同じ行では比べられません。${source.unmatched}`}
+        </p>
+      ) : report !== null ? (
+        <ReportView report={report} />
+      ) : starting ? (
+        <p role="status" className="text-[15px] text-ink-2">
+          {`前のモデルと新しいモデルを、評価用に取り分けた${rows}で測っています。終わるまで、ほかの欄を書いて待てます。`}
+        </p>
+      ) : reason !== null ? (
+        <Alert title="前のモデルと同じ行で測れませんでした。">
+          <p>{reason}</p>
+          {failure === null && <p>答えは、推論の結果の判定から決めてください。</p>}
+          <button type="button" onClick={retry} className={SECONDARY}>
+            もう一度測る
+          </button>
+        </Alert>
+      ) : null}
+    </Card>
+  )
+}

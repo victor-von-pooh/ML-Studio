@@ -306,13 +306,14 @@ function EvidenceList({
           const path = item.kind === 'result' ? `/results/${item.id}` : `/jobs/${item.id}`
           const kind = nameOf(names?.evidence_kinds, item.kind)
           const missing = item.problem.missing === true
+          const opens = !missing && item.kind !== 'measurement'
           return (
             <li key={`${item.kind}:${item.id}`}>
               {/* 中身を開けるものは初めの 3 行だけを出す. 開けないものは, 残した文が頼りなので全て出す */}
-              <span className={missing ? 'block' : 'line-clamp-3'}>{item.text ?? kind}</span>
+              <span className={opens ? 'line-clamp-3' : 'block'}>{item.text ?? kind}</span>
               {missing ? (
                 <span className="text-[13px] text-ink-3">元の問題は消されています。</span>
-              ) : (
+              ) : item.kind === 'measurement' ? null : (
                 <a
                   href={stagePathUrl(stage, path, item.problem.id)}
                   onClick={(event) =>

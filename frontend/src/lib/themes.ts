@@ -90,7 +90,7 @@ export interface ProblemRef {
 
 /** 根拠 */
 export interface Evidence<Problem = ProblemRef> {
-  kind: 'result' | 'experiment'
+  kind: 'result' | 'experiment' | 'measurement'
   id: string
   problem: Problem
   text: string | null

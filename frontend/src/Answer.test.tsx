@@ -136,6 +136,7 @@ describe('初めての答え', () => {
       sourceOf({
         result: { id: RESULT, level: 'bad' },
         verdicts: ['bad'],
+        ground: '推論の結果の判定が「失敗」',
         draft: { ...sourceOf().draft, verdict: 'bad' },
       }),
     ])

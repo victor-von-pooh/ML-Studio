@@ -17,6 +17,9 @@ import {
 /** 応答 (状態の数と本文) */
 export type Answer = [status: number, body: unknown]
 
+/** すぐに返す応答か, 後から返す応答 */
+type Later = Answer | Promise<Answer>
+
 /** 送った要求 */
 export interface Sent {
   method: string
@@ -31,7 +34,7 @@ export interface Sent {
  * @param replies - 応答の表
  * @returns 送った要求 (書き込みだけ. 送った順)
  */
-export function stubStudio(replies: Record<string, Answer[]>): Sent[] {
+export function stubStudio(replies: Record<string, Later[]>): Sent[] {
   const sent: Sent[] = []
   vi.stubGlobal(
     'fetch',
@@ -47,7 +50,7 @@ export function stubStudio(replies: Record<string, Answer[]>): Sent[] {
           body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
         })
       const list = replies[`${method} ${path}`] ?? [[404, { detail: '見つかりません。' }]]
-      const [status, body] = (list.length > 1 ? list.shift() : list[0])!
+      const [status, body] = await (list.length > 1 ? list.shift() : list[0])!
       return new Response(JSON.stringify(body), { status })
     }),
   )
