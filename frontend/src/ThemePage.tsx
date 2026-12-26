@@ -8,6 +8,7 @@ import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import {
   callStudio,
+  dataNameOf,
   dayOf,
   evaluationChanges,
   latestOf,
@@ -777,10 +778,8 @@ function EvaluationView({
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
         {evaluation.data !== null && (
           <Row label="データ">
-            {/* 場所は長くなるので, 小さい字にして欄の幅いっぱいで折り返す */}
-            <span className="text-[13px] leading-5 break-all text-ink-2">
-              {evaluation.data.source}
-            </span>
+            {/* 場所は長いので名前だけを出し, マウスを乗せると分かるようにする. 直す欄では場所を出す */}
+            <span title={evaluation.data.source}>{dataNameOf(theme, evaluation.data.source)}</span>
           </Row>
         )}
         {evaluation.conditions !== null && <Row label="測る条件">{evaluation.conditions}</Row>}

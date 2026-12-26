@@ -219,7 +219,11 @@ describe('問いと評価を直す', () => {
     })
     const views = screen.getAllByTestId('theme-evaluation')
     expect(views[0]).toHaveTextContent('使っている問い1 つ目の問い、2 つ目の問い')
+    // データは名前だけを出し, 場所はマウスを乗せたときと直す欄で分かるようにする
+    expect(views[0]).not.toHaveTextContent('/data/')
+    expect(within(views[0]!).getByText('sales.csv')).toHaveAttribute('title', '/data/sales.csv')
     fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
+    expect(screen.getByRole('textbox', { name: 'データの場所' })).toHaveValue('/data/sales.csv')
     fireEvent.change(screen.getByRole('textbox', { name: '評価の名前' }), {
       target: { value: '誤差の評価' },
     })

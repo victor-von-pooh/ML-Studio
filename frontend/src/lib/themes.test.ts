@@ -1,6 +1,16 @@
-import { FIRST, conclusionOf, evaluationOf, firstOf, secondOf, themeOf } from '../test/themes'
+import {
+  FIRST,
+  NEXT_PROBLEM,
+  PROBLEM,
+  conclusionOf,
+  evaluationOf,
+  firstOf,
+  secondOf,
+  themeOf,
+} from '../test/themes'
 import {
   callStudio,
+  dataNameOf,
   dayOf,
   evaluationChanges,
   linesOf,
@@ -22,6 +32,36 @@ describe('テーマの値の読み方', () => {
     expect(orderOf(10)).toBe('10 個目')
     expect(questionNameOf(themeOf(), FIRST)).toBe('1 つ目の問い')
     expect(questionNameOf(themeOf(), 'ffffffffffff')).toBe('前の問い')
+  })
+
+  it('データはファイルかフォルダの名前で呼び, 名前で分からないときだけ問題の名前を添える', () => {
+    const copy = (problem: string, name: string) => `/store/problems/${problem}/data/0f1e2d/${name}`
+    const at = (id: string, source: string) =>
+      evaluationOf({ id, data: { source, loader: null, options: null } })
+    const named = (source: string, others: string[] = [], questions = themeOf().questions) =>
+      dataNameOf(
+        themeOf({
+          evaluations: [source, ...others].map((item, index) => at(String(index), item)),
+          questions,
+        }),
+        source,
+      )
+    expect(named(copy(PROBLEM, 'churn.csv'))).toBe('churn.csv')
+    expect(named(`${copy(PROBLEM, 'shapes')}/`)).toBe('shapes')
+    expect(named('/data/sales.csv')).toBe('sales.csv')
+    // ありふれた名前
+    expect(named(copy(PROBLEM, 'data.csv'))).toBe('「需要」のデータ (data.csv)')
+    expect(named(copy(PROBLEM, 'train'))).toBe('「需要」のデータ (train)')
+    // 同じ名前の別のデータ. 同じデータを使う評価が 2 つあるだけなら, 名前だけでよい
+    const both = [copy(PROBLEM, 'churn.csv'), copy(NEXT_PROBLEM, 'churn.csv')] as const
+    expect(named(both[0], [both[1]])).toBe('「需要」のデータ (churn.csv)')
+    expect(named(both[1], [both[0]])).toBe('「天気を足すと誤差が下がるか」のデータ (churn.csv)')
+    expect(named(both[0], [both[0]])).toBe('churn.csv')
+    // 問いから問題を外した後も, 答えに残る問題の名前を使う. 分からなければ名前だけ
+    const loose = firstOf({ problem: null })
+    expect(named(copy(PROBLEM, 'data.csv'), [], [loose])).toBe('「需要」のデータ (data.csv)')
+    expect(named(copy('999999999999', 'data.csv'))).toBe('data.csv')
+    expect(named('/data/data.csv', [], [loose])).toBe('data.csv')
   })
 
   it('線は, 良い向きを「以下」か「以上」にした文にする', () => {
