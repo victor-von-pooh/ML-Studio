@@ -578,7 +578,7 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     return sentence
 
 
-def headline(reply: Mapping[str, Any], brief: bool = False) -> str:
+def headline(reply: Mapping[str, Any]) -> str:
     """
     前のモデルより良くなったかの文を作る関数
 
@@ -586,24 +586,42 @@ def headline(reply: Mapping[str, Any], brief: bool = False) -> str:
     ----------
     reply: Mapping[str, Any]
         測る API の返事
-    brief: bool = False
-        比べられない理由の, 次にすることの文を除くか (答えと根拠に残す文では,
-        読み返すときに要らないので除く)
 
     Returns
     ----------
     sentence: str
-        差の文. 比べられなければ理由
+        差の文. 比べられなければ理由の初めの文 (答えと根拠にも残すので, 読み返
+        すときに要らない, 次にすることの文は入れない)
     """
     gap = reply.get("gap")
     reasons = split_sentences(reply.get("gap_reason") or "")
     sentence = (
         gap_text(gap, reply["measurement"]["metrics"][0])
         if gap
-        else NO_GAP.format("".join(reasons[:1] if brief else reasons))
+        else NO_GAP.format("".join(reasons[:1]))
     )
 
     return sentence
+
+
+def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:
+    """
+    前のモデルと比べられない理由の, 2 文目からを返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    rest: Optional[str]
+        詳しい理由か, 次にすることの文. 無いか, 前のモデルと比べられたら None
+    """
+    reasons = split_sentences(reply.get("gap_reason") or "")
+    rest = None if reply.get("gap") else "".join(reasons[1:])
+
+    return rest or None
 
 
 def measured_notes(reply: Mapping[str, Any]) -> list[str]:
@@ -653,13 +671,14 @@ def report_view(
     Returns
     ----------
     report: dict[str, Any]
-        headline (差の文), lead (測った行の数の文), metric (測った項目の名前),
-        better (その向き), rows (表の行), guards (守る線の文), notes (注意),
-        width (幅の決め方の文)
+        headline (差の文), detail (前のモデルと比べられない理由の続き), lead
+        (測った行の数の文), metric (測った項目の名前), better (その向き), rows
+        (表の行), guards (守る線の文), notes (注意), width (幅の決め方の文)
     """
     metric = reply["measurement"]["metrics"][0]
     report = {
         "headline": headline(reply),
+        "detail": rest_of_reason(reply),
         "lead": rows_text(reply, total),
         "metric": shown_metric(metric["name"]),
         "better": metric["better"],
@@ -691,7 +710,7 @@ def measured_draft(reply: Mapping[str, Any]) -> str:
     reasons = "".join(
         reason for reason in answer.get("reasons", []) if reason != BETTER
     )
-    draft = f"{head}{reasons}{headline(reply, True)}"[:MAX_TEXT_CHARS]
+    draft = f"{head}{reasons}{headline(reply)}"[:MAX_TEXT_CHARS]
 
     return draft
 
@@ -761,7 +780,7 @@ def measured_evidence(
         [
             rows_text(reply, total),
             found,
-            headline(reply, True),
+            headline(reply),
             *guard_texts(reply),
             WIDTH_NOTE,
         ]

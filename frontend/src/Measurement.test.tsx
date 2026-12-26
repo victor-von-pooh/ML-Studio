@@ -286,6 +286,14 @@ describe('前のモデルと同じ行で測れないとき', () => {
     expect(readDraft(PROBLEM).touched).toEqual({ answer: '自分で書いた答え' })
   })
 
+  it('前のモデルだけを測れなかったときは, 次にすることを見出しと分けて出す', async () => {
+    const [title, detail] = ['前のモデルとは比べられませんでした。', '推論し直してください。']
+    const report = { ...measuredOf().report!, headline: title, detail }
+    await open([measuringOf()], [[200, measuredOf({ report })]])
+    expect(await headline()).toHaveTextContent(new RegExp(`^${title}$`))
+    expect(screen.getByText(detail)).toBeInTheDocument()
+  })
+
   it('同じ行を取り分けられなかった問いでは, 測らずにその理由を出す', async () => {
     const unmatched = '段に分けた問題では、評価に使う行を取り分けられません。'
     const { asked } = await open([sourceOf({ unmatched })], [])

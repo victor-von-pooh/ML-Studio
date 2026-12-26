@@ -45,6 +45,7 @@ function ReportView({ report }: { report: Report }) {
         >
           {report.headline}
         </p>
+        {report.detail !== null && <p className="mt-1 text-[15px] text-ink">{report.detail}</p>}
         <p className="mt-1 text-[15px] text-ink-2">{report.lead}</p>
       </div>
       <table className="w-full text-[15px]">

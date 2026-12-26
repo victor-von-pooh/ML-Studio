@@ -129,6 +129,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   reason: null,
   report: {
     headline: '前のモデルより、誤差が 0.08 小さくなりました（差の幅は 0.05〜0.12）。',
+    detail: null,
     lead: 'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
     metric: '誤差',
     better: 'lower',

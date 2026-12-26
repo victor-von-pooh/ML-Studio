@@ -501,7 +501,7 @@ def test_measured_draft(answers: Measuring) -> None:
     gap = "前のモデルより、100 件あたり 20 件多く当たります（差の幅は 14〜27 件）。"
     assert found["reason"] is None
     report = found["report"]
-    assert report["headline"] == gap
+    assert (report["headline"], report["detail"]) == (gap, None)
     assert report["lead"] == (
         "どのモデルも学習に使っていない、評価用の同じ 100 行で測りました。"
     )
@@ -876,7 +876,10 @@ def test_alone(answers: Measuring, lost: str) -> None:
         )
         answers.infer(problem, "good")
     found = answers.measured(problem, line=0.7)
-    assert found["report"]["headline"] == NO_GAP.format(reason)
+    report = found["report"]
+    assert report["headline"] + (report["detail"] or "") == NO_GAP.format(
+        reason
+    )
     names = [row["name"] for row in found["report"]["rows"]]
     assert "前のモデル" not in names and names[0] == "新しいモデル"
     assert found["draft"]["verdict"] == "good"
@@ -936,9 +939,13 @@ def test_broken_previous(answers: Measuring, unread: bool) -> None:
     answers.unread = {"b-1"} if unread else set()
     found = answers.measured(problem, line=0.7)
     reason = BROKEN_OTHER if unread else why
-    assert found["report"]["headline"] == NO_GAP.format(reason)
-    assert (found["reason"], found["draft"]["verdict"]) == (None, "good")
     first = NO_GAP.format(reason.split("。")[0] + "。")
+    report = found["report"]
+    assert report["headline"] == first
+    assert report["detail"] and first + report["detail"] == NO_GAP.format(
+        reason
+    )
+    assert (found["reason"], found["draft"]["verdict"]) == (None, "good")
     assert found["draft"]["answer"].endswith(first)
     evidence = found["draft"]["evidence"][0]["text"]
     assert first in evidence and reason not in evidence

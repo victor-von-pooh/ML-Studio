@@ -335,8 +335,10 @@ export function AddAgain({
   onOpenAnswer: (project: string) => void
 }) {
   return (
-    <>
-      <p>{text}</p>
+    <div className="mt-1.5">
+      <p>
+        <span className="text-[13px] font-bold text-next-label">次にすること</span> {text}
+      </p>
       <p>
         <a
           href={answerUrl(project)}
@@ -346,6 +348,6 @@ export function AddAgain({
           {`${name}から、次の問いを足す`}
         </a>
       </p>
-    </>
+    </div>
   )
 }

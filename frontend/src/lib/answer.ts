@@ -67,6 +67,8 @@ export interface ReportRow {
 export interface Report {
   /** 前のモデルより良くなったかの文 */
   headline: string
+  /** 前のモデルと比べられない理由の続き (次にすることなど. 無ければ null) */
+  detail: string | null
   /** 何行で測ったかの文 */
   lead: string
   metric: string
