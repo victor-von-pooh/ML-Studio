@@ -20,7 +20,7 @@ mkdir -p "$HOME_DIR"
 
 # テスト用の問題の設定に入れる手元のデータ (表の通しは churn.csv, 画像の分類の通しは shapes,
 # 効果の見積もりの通しは coupons の下の coupons.csv と coupons_trial.csv, 音声の分類の通しは tones,
-# 文字起こしの通しは speech, 時間の区間の通しは beeps, 翻訳の通しは sentences, 画像の説明文の通しは
+# 文字起こしの通しは speech, 時間の区間の通しは beeps, 翻訳の通しは sentences と pairs.csv, 画像の説明文の通しは
 # captions, 雑音の除去の通しは noisy を使う)
 uv run python tests/sample_data.py "$HOME_DIR/data"
 

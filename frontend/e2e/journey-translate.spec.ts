@@ -1,11 +1,12 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { modelPlaced, runTextJourney, type TextJourney } from './text-output.ts'
 
 // 既製のモデルを微調整して翻訳する課題を, 5 つの段階で画面から
 // 通す. 段階の進め方と確かめることは text-output.ts の runTextJourney に書いた. 元の文 (かな) は 1 件
 // 1 ファイルの文のフォルダで, 訳 (英語) は同じフォルダの正解の文の表 metadata.csv の translation の列
-// (e2e/serve.sh が作る sentences). 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Marian
+// (e2e/serve.sh が作る sentences). 同じ中身を 1 行に 1 組ずつ並べた表 (pairs.csv) でも, ファイルを分けずに
+// 通す. 既製のモデルは e2e/serve.sh が手元のキャッシュに置く小さな Marian
 // (1 文字 1 語の tokenizer を持つ. ネットワークに出ない)
 
 /** 小さな Marian の詰め物の番号 (backend/tests/sample_seq2seq_models.py の語彙の最後. 語彙の数は元の文のかなで決まる) */
@@ -41,11 +42,20 @@ const JOURNEY: TextJourney = {
   },
 }
 
-test('既製のモデルを微調整して翻訳を 5 つの段階で通す', async ({ page }) => {
+/** 元の文と訳を 1 行に並べた表で通すところ (番号や雛形は文のフォルダと同じ) */
+const TABLE_JOURNEY: TextJourney = {
+  ...JOURNEY,
+  name: '対訳の表の英訳 (既製の重み)',
+  folder: 'pairs.csv',
+  textColumn: 'source',
+}
+
+/** 翻訳の課題を 5 つの段階で通し, 画面のエラーと想定しない確認が出ないことを見る */
+async function runTranslate(page: Page, journey: TextJourney): Promise<void> {
   // 小さなモデルは transformers を入れた環境 (make extras EXTRAS="huggingface") にだけ置く.
   // CI は入れてから流すので, CI では飛ばさずに失敗させる
   test.skip(
-    !process.env.CI && !modelPlaced(JOURNEY.model),
+    !process.env.CI && !modelPlaced(journey.model),
     'transformers が無いので飛ばします (make extras EXTRAS="huggingface" で入れてから流す)',
   )
   test.setTimeout(600_000)
@@ -55,6 +65,14 @@ test('既製のモデルを微調整して翻訳を 5 つの段階で通す', as
     errors.push(`想定しない確かめ: ${dialog.message()}`)
     void dialog.dismiss()
   })
-  await runTextJourney(page, JOURNEY)
+  await runTextJourney(page, journey)
   expect(errors).toEqual([])
+}
+
+test('既製のモデルを微調整して翻訳を 5 つの段階で通す', async ({ page }) => {
+  await runTranslate(page, JOURNEY)
+})
+
+test('元の文と訳を並べた表 1 つで翻訳を 5 つの段階で通す', async ({ page }) => {
+  await runTranslate(page, TABLE_JOURNEY)
 })

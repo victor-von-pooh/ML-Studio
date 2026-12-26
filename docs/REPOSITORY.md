@@ -418,6 +418,7 @@ verification:
 
 | キー | 問い | 書き方 | 必須 | 選べる値 |
 | --- | --- | --- | --- | --- |
+| `information.text_column` | 入力の文の列はどれですか | 列の名前 | 必須 |  |
 | `information.known` | 予測の時点で分かっている列はどれですか | 列の名前の並び | 必須 |  |
 | `information.unknown` | 予測の時点では分からない列はどれですか | 列の名前の並び | 任意 |  |
 | `information.forbidden` | 分かっていても使ってはいけない列はどれですか | 列の名前の並び | 任意 |  |
