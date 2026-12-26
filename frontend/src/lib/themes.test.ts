@@ -4,6 +4,7 @@ import {
   FIRST,
   NEXT_PROBLEM,
   PROBLEM,
+  SECOND,
   conclusionOf,
   evaluationOf,
   firstOf,
@@ -219,26 +220,57 @@ describe('評価に使う行の文', () => {
     expect(evaluationRowsTexts(themeOf(), evaluationOf())).toEqual([])
   })
 
-  it('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることと, 渡し直し方を書く', () => {
+  describe('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることを書く', () => {
     const old = { ...passed, evaluation_digest: 'b'.repeat(64) }
-    const textsOf = (questions: Question[], evaluation = takenOf()) =>
+    const third = (changed: Partial<Question>) =>
+      secondOf({ id: 'q3', premises: [{ question: SECOND, conclusion: 1 }], ...changed })
+    const fourth = secondOf({ id: 'q4', passed })
+    const textsOf = (questions: Question[], evaluation = takenOf(), first = firstOf()) =>
       evaluationRowsTexts(
-        themeOf({ evaluations: [evaluation], questions: [firstOf(), ...questions] }),
+        themeOf({ evaluations: [evaluation], questions: [first, ...questions] }),
         evaluation,
       )
-    const third = (value: typeof passed | null) => secondOf({ id: 'q3', passed: value })
+    const given = '598 行。次の問題には残りの 2,402 行を渡しました。'
     const lessOf = (names: string) =>
-      `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。この問いの問題を消して作り直すと、今の評価に使う行を除いて渡し直します。`
-    expect(textsOf([secondOf({ passed: old }), third(passed)])).toEqual([
-      '598 行。次の問題には残りの 2,402 行を渡しました。',
-      lessOf('2 つ目の問い'),
-    ])
-    expect(textsOf([secondOf({ passed: old }), third(old)])).toEqual([
-      '598 行。次の問題には残りの 2,402 行を渡します。',
-      lessOf('2 つ目の問い、3 つ目の問い'),
-    ])
-    // 場所を替えて, まだ取り分け直していない間は, 今の評価に使う行が決まっていない
-    expect(textsOf([secondOf({ passed: old })], evaluationOf())).toEqual([])
+      `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。`
+    const again =
+      '1 つ目の問いから、今と違う文で次の問いを足し直すと、評価に使う行を除いたデータを渡します。今の問いとモデルは、そのまま残ります。'
+
+    it('今の行を取り分けた問題から進んだ問いにだけ, 足し直す道を勧める', () => {
+      // 1 つ目のモデルを作り直して, 1 つ目の問題から取り分け直した
+      expect(textsOf([secondOf({ passed: old }), third({ passed: old }), fourth])).toEqual([
+        given,
+        `${lessOf('2 つ目の問い')}${again}`,
+        lessOf('3 つ目の問い'),
+      ])
+      const others = [secondOf({ passed: old }), secondOf({ id: 'q3', passed: old })]
+      expect(textsOf(others)).toEqual([
+        '598 行。次の問題には残りの 2,402 行を渡します。',
+        `${lessOf('2 つ目の問い、3 つ目の問い')}${again}`,
+      ])
+    })
+
+    it('列を足した 2 つ目の問題から取り分け直したら, 足し直しても除けないので勧めない', () => {
+      const set_aside = { ...takenOf().set_aside!, problem: NEXT_PROBLEM }
+      const questions = [secondOf({ passed: old }), third({ passed })]
+      expect(textsOf(questions, takenOf({ set_aside }))).toEqual([given, lessOf('2 つ目の問い')])
+    })
+
+    it('足し直せる問いが残っていないか, 別の測り方なら勧めない', () => {
+      const problem = { id: PROBLEM, name: '需要', missing: true }
+      for (const first of [
+        firstOf({ problem }),
+        firstOf({ problem: null }),
+        firstOf({ evaluation: 'other' }),
+      ])
+        expect(textsOf([secondOf({ passed: old })], takenOf(), first)[1]).toBe(
+          lessOf('2 つ目の問い'),
+        )
+    })
+
+    it('場所を替えて, まだ取り分け直していない間は, 今の評価に使う行が決まっていない', () => {
+      expect(textsOf([secondOf({ passed: old })], evaluationOf())).toEqual([])
+    })
   })
 
   it('同じ行で比べられない問いは, 理由ごとにまとめて出す', () => {

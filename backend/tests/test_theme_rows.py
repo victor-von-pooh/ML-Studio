@@ -1549,6 +1549,98 @@ def test_other_rows(answers: Rows, turn: int, confirmed: bool) -> None:
     assert mixed == ([] if turn == 0 else held)
 
 
+def test_add_again(answers: Rows) -> None:
+    """
+    評価に使う行が替わった後に, 前の問いから次の問いを足し直すと, 今の行を
+    除いたデータが渡り, 前の問いの問題とモデルは残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.answer()
+    old = first["next"]["problem"]
+    answers.bundles[RESULT] = "b-2"
+    answers.turns["b-2"] = 1
+    data = {"source": answers.source, "loader": None, "options": None}
+    answers.edit_evaluation(first["theme"], data=data)
+    for text in ("別の列を足すと良くなるか", "渡し直すと良くなるか"):
+        asked = {**NEXT, "text": text}
+        done = answers.answer(conclusion=None, next_question=asked)
+    (now,) = done["theme"]["evaluations"]
+    second, _, added = done["theme"]["questions"][1:]
+    held = read_rows(now["data"]["source"])
+    assert now["set_aside"]["problem"] == PROBLEM
+    assert (
+        added["premises"][0]["question"] == second["premises"][0]["question"]
+    )
+    current = now["set_aside"]["evaluation_digest"]
+    assert added["passed"]["evaluation_digest"] == current
+    rest = answers.data_of(done["next"]["problem"])
+    assert sorted([*held, *rest]) == sorted(ROWS[1:])
+    assert second["problem"]["id"] == old and old in answers.problems
+    assert len(answers.asked) == 2
+
+    # 今と同じ文なら, 今ある問いの問題を開く
+    done = answers.answer(conclusion=None, next_question=NEXT)
+    assert done["next"]["problem"] == old
+    assert len(done["theme"]["questions"]) == 4
+
+
+def test_added_column(answers: Rows, tmp_path: Path) -> None:
+    """
+    2 つ目の問題で列を足し, そのデータから取り分け直すと, 取り分けた問題とし
+    て 2 つ目の問題が残り, 1 つ目の問いから足し直しても, 評価に使う行を除け
+    ないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    rows = answers.data_of(second)
+    added = {"source": str(tmp_path / "added.csv"), "loader": "csv"}
+    write_rows(
+        Path(added["source"]),
+        [[*ROWS[0], "age"], *([*row, "30"] for row in rows)],
+    )
+    answers.problems[second]["data"] = {**added, "options": None}
+    theme = answers.go_on(second)["theme"]
+    assert theme["questions"][2]["passed"] == reason_of(REPLACED)
+
+    # 理由の勧めのとおりに, 場所を替えて, 2 つ目の問いから足し直す
+    data = {"source": added["source"], "loader": None, "options": None}
+    theme = answers.edit_evaluation(theme, data=data)
+    asked = {**NEXT, "text": "年代を足し直すと良くなるか"}
+    answers.solved = second
+    done = answers.answer(second, conclusion=None, next_question=asked)
+    (now,) = done["theme"]["evaluations"]
+    questions = done["theme"]["questions"]
+    current = now["set_aside"]["evaluation_digest"]
+    assert now["set_aside"]["problem"] == second
+    assert questions[3]["passed"]["evaluation_digest"] == current
+    assert questions[1]["passed"]["evaluation_digest"] != current
+
+    # 1 つ目の問いから足し直すと, 1 つ目の問題のデータを丸ごと渡す
+    answers.solved = PROBLEM
+    asked = {**NEXT, "text": "問い合わせを足し直すと良くなるか"}
+    done = answers.answer(conclusion=None, next_question=asked)
+    passed = done["theme"]["questions"][4]["passed"]
+    assert passed == reason_of(REPLACED)
+
+
 @pytest.mark.parametrize("changed", ["evaluation", "rest", "reading"])
 def test_partly_same_rows(answers: Rows, changed: str) -> None:
     """
