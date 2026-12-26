@@ -963,11 +963,12 @@ def test_too_slow(answers: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(theme_rows, "SET_ASIDE_SECONDS", 0.05)
     late: list[Path] = []
+    checked = threading.Event()
 
     async def split(bundle: str, body: dict[str, Any]) -> Any:
         # 呼び出し側が待つのをやめても, 推論の段階のスレッドは書き続ける
         def write() -> None:
-            time.sleep(0.2)
+            checked.wait(10)
             place = Path(body["directory"])
             place.mkdir(parents=True)
             late.append(place)
@@ -977,6 +978,7 @@ def test_too_slow(answers: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
 
     answers.split = split
     check_whole(answers, answers.answer(), UNFINISHED)
+    checked.set()
     for _ in range(100):
         if late:
             break

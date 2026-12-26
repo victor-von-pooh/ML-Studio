@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs'
+
 import { expect, test } from '@playwright/test'
 
 import {
@@ -7,12 +9,17 @@ import {
   openProblemStage,
   openSample,
   placeTrainingPython,
+  PROBLEM_STORE,
   problemName,
   proceedToStage,
   reachBundle,
+  SAMPLE_DATA,
   showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
+
+/** CSV の, 列の名前を除いた行 */
+const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/).slice(1)
 
 // 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
 // までの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」) を推論まで進める所は,
@@ -138,6 +145,27 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   )
   await expect(page.getByRole('region', { name: '次にすること' })).toBeVisible(STAGE_SHOWN)
 
+  // 前のモデルが学習に使っていない行を評価に取り分け, 残りの行だけを次の問題に渡す
+  await page.goto(`/overview?project=${next}`)
+  const passed = page.getByTestId('overview-note-data')
+  await expect(passed).toContainText(
+    /評価に使う \d+ 行を除いた \d+ 行を引き継ぎました。/,
+    STAGE_SHOWN,
+  )
+  const [held, rest] = [...(await passed.innerText()).matchAll(/(\d+) 行/g)].map((found) =>
+    Number(found[1]),
+  ) as [number, number]
+  const { theme } = (await (
+    await page.request.get(`/api/studio/problems/${next}/answer`)
+  ).json()) as { theme: { evaluations: { data: { source: string } }[] } }
+  const measured = rowsOf(theme.evaluations[0]!.data.source)
+  const problem = `${PROBLEM_STORE}/${next}/data`
+  const learned = rowsOf(
+    `${problem}/${readdirSync(problem, { recursive: true }).find((name) => `${name}`.endsWith('.csv'))}`,
+  )
+  expect([measured.length, learned.length]).toEqual([held, rest])
+  expect([...measured, ...learned].sort()).toEqual(rowsOf(`${SAMPLE_DATA}/churn.csv`).sort())
+
   // 8. 前の問題のページから次の問いへ進め, テーマの画面では前の答えを読み返せる
   await page.goto(`/overview?project=${opened}`)
   const step = page.getByRole('region', { name: '次にすること' })
@@ -148,6 +176,11 @@ test('推論まで終えた問題の答えを確定し, 次の問いの問題へ
   await expect(questions.nth(0)).toContainText('どこまで役に立つか')
   await expect(questions.nth(0)).toContainText('今のモデルでは、全員に連絡するのと変わらない。')
   await expect(questions.nth(1)).toContainText('調べている途中です。')
+  await expect(page.getByTestId('theme-evaluation')).toContainText(
+    `${held} 行。次の問題には残りの ${rest} 行を渡しました。`,
+  )
+  // 行を取り分けただけでは, 確定した答えの見直しは要らない
+  await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
   await questions.nth(1).getByRole('link', { name: '続きを進める' }).click()
   await expect(page).toHaveURL(new RegExp(`/overview\\?project=${next}$`))
   expect(errors).toEqual([])
