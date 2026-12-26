@@ -157,7 +157,7 @@ async def make_problem(
     StageError
         問題の一覧を読めない場合
     """
-    async with problems.making:
+    async with problems.making[theme_id]:
         found = await run_in_threadpool(store.read, theme_id)
         theme = open_theme(found, None)
         question = get_question(theme, question_id)

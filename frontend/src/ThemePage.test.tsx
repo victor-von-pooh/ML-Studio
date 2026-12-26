@@ -163,8 +163,30 @@ describe('評価に使う行', () => {
     const place = screen.getByRole('textbox', { name: 'データの場所' })
     expect(place).toHaveValue(takenOf().data!.source)
     expect(place).toHaveAccessibleDescription(
-      '評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。',
+      '評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。取り分ける前のデータは /data/sales.csv です。',
     )
+  })
+
+  const original = { source: '/data/old.csv', loader: 'csv', options: { sep: ';' } }
+  const taken = takenOf({ set_aside: { ...takenOf().set_aside!, original } })
+  it.each([
+    ['評価の名前だけを直す', '評価の名前', '別の名前', taken.data],
+    ['取り分ける前の場所に戻す', 'データの場所', original.source, original],
+    [
+      '別の場所に替える',
+      'データの場所',
+      '/data/new.csv',
+      { source: '/data/new.csv', loader: null, options: null },
+    ],
+  ])('%sときは, データの場所に合う読み方だけを送る', async (_, field, value, data) => {
+    const { sent } = await open([themeOf({ evaluations: [taken] })], {
+      [`PUT /themes/${THEME}/evaluations/${taken.id}`]: [[200, themeOf({ revision: 'r2' })]],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
+    fireEvent.change(screen.getByRole('textbox', { name: field }), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({ data })
   })
 
   it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {

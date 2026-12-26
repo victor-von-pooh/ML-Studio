@@ -37,8 +37,11 @@ from ml_studio.theme_rows import (
     NOT_FILE,
     OTHER_DATA,
     OTHER_METHOD,
+    OTHER_READING,
     PARTED,
+    POINT_AGAIN,
     REPLACED,
+    TAKE_AGAIN,
     UNFINISHED,
     UNPASSED,
     UNREAD,
@@ -55,6 +58,10 @@ from ml_studio.theme_store import (
 # 評価に使う行にする
 ROWS = [["member_id", "churned"], *([str(i), str(i % 2)] for i in range(12))]
 OPTIONS = {"time_column": None, "kind": "table"}
+# 取り分けた行の読み方 (推論の段階が CSV に書き直すので, 前の問題の読み方とは
+# 違う. 値の無い項目は, 後のモデルに残っている設定を打ち消して, どのモデルで
+# 測っても同じ順で読むための指示なので, 落とすと意味が変わる)
+READING = {"encoding": "utf-8-sig", "sep": ",", "time_column": None}
 COUNTS = {
     "evaluation_rows": 3,
     "rest_rows": 9,
@@ -81,10 +88,6 @@ def reason_of(reason: str) -> dict[str, Any]:
 
     return passed
 
-
-# 評価に使う行の読み方. 値の無い項目は, 後のモデルに残っている設定を打ち消して,
-# どのモデルで測っても同じ順で読むための指示なので, 落とすと意味が変わる
-READING = {"time_column": None, "kind": "table"}
 
 # 前の形 (バージョン 1) のテーマの記録
 OLD_THEME = """\
@@ -306,7 +309,7 @@ class Rows(Answers):
 
     def edit_evaluation(self, theme: dict[str, Any], **extra: Any) -> Any:
         """
-        テーマの評価を直す関数
+        テーマの最初の評価を直す関数
 
         Parameters
         ----------
@@ -320,7 +323,7 @@ class Rows(Answers):
         theme: Any
             直したテーマ
         """
-        (used,) = theme["evaluations"]
+        used = theme["evaluations"][0]
         sent = {k: v for k, v in used.items() if k not in ("id", "set_aside")}
         path = f"/themes/{theme['id']}/evaluations/{used['id']}"
         body = {**sent, **extra, "revision": theme["revision"]}
@@ -608,7 +611,7 @@ def test_replaced_data(answers: Rows) -> None:
             conclusion=None, next_question={**NEXT, "text": text}
         )
         reason = branch["theme"]["questions"][-1]["passed"]["reason"]
-        assert reason == REPLACED
+        assert reason == REPLACED and POINT_AGAIN in reason
     assert len(answers.asked) == 1
 
 
@@ -726,7 +729,7 @@ def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
         ("folder", NOT_FILE),
         ("no-data", NOT_FILE),
         ("other-data", OTHER_DATA),
-        ("other-reading", OTHER_DATA),
+        ("other-reading", OTHER_READING),
         ("no-evidence", NO_RESULT),
         ("gone-result", NO_BUNDLE),
         ("result", UNFINISHED),
@@ -803,7 +806,7 @@ def test_not_taken(answers: Rows, case: str, reason: str) -> None:
     ("found", "reason"),
     [
         ({"reason": "全ての行を使っています。"}, "全ての行を使っています。"),
-        (HTTPException(400, "列がありません。"), "列がありません。"),
+        (HTTPException(400, "列がない。"), f"列がない。{TAKE_AGAIN}"),
         (HTTPException(404, "無い"), NO_BUNDLE),
         (HTTPException(500, "Internal"), UNFINISHED),
         (HTTPException(409, "使用中"), UNFINISHED),
@@ -1076,7 +1079,7 @@ def test_leftovers(answers: Rows) -> None:
 def test_marks_stay(answers: Rows) -> None:
     """
     取り分けても, 前から付いていた見直しの印は消えず, 新しい印も付かないこと
-    を確かめる関数
+    と, 印の元になった項目を戻せば消えることを確かめる関数
 
     Parameters
     ----------
@@ -1115,13 +1118,69 @@ def test_marks_stay(answers: Rows) -> None:
     after = done["theme"]["questions"]
     assert done["theme"]["evaluations"][0]["set_aside"] is not None
     assert [item["marks"] for item in after] == [[], [mark], [], []]
-    old, new = after[0]["conclusions"]
-    assert old["basis"]["evaluation"]["data"]["source"] == answers.source
-    assert new["basis"]["evaluation"] == done["theme"]["evaluations"][0]
-    assert (
-        after[1]["conclusions"][0]["basis"]
-        == (theme["questions"][1]["conclusions"][0]["basis"])
-    )
+    (used,) = done["theme"]["evaluations"]
+    old, new = (item["basis"] for item in after[0]["conclusions"])
+    assert new["evaluation"] == used
+    past = theme["questions"][1]["conclusions"][0]["basis"]
+    taken = {key: used[key] for key in ("data", "set_aside")}
+    for basis in (old, after[1]["conclusions"][0]["basis"]):
+        assert basis["evaluation"] == {**past["evaluation"], **taken}
+
+    # 測る項目を元に戻すと, 替える前に答えた問いの印が消える
+    metric = past["evaluation"]["metric"]
+    back = answers.edit_evaluation(done["theme"], metric=metric)["questions"]
+    assert [item["marks"] for item in back] == [[mark], [], [], []]
+
+
+def test_other_basis(answers: Rows, tmp_path: Path) -> None:
+    """
+    取り分けても, ほかのデータや, ほかの評価で確定した答えの中身は替えない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    theme = answers.answer(next_question=None)["theme"]
+    path = f"/themes/{theme['id']}"
+    (used,) = theme["evaluations"]
+    moved = {"source": str(tmp_path / "old.csv")}
+    copied = {key: used[key] for key in ("name", "metric", "method", "data")}
+
+    # 2 つ目の問いはデータを替えた評価で, 3 つ目の問いは同じデータを使う別の
+    # 評価で確定する
+    theme = answers.edit_evaluation(theme, data=moved)
+    theme = answers.call("POST", f"{path}/evaluations", copied, 201)
+    other = theme["evaluations"][1]["id"]
+    for text, evaluation in (("替えた後", used["id"]), ("別の評価", other)):
+        asked = {"text": text, "kind": "describe", "evaluation": evaluation}
+        theme = answers.call("POST", f"{path}/questions", asked, 201)
+        question = theme["questions"][-1]["id"]
+        theme = answers.call(
+            "POST",
+            f"{path}/questions/{question}/conclusions",
+            {"answer": "分かった", "revision": theme["revision"]},
+            201,
+        )
+    answers.edit_evaluation(theme, data=used["data"])
+
+    after = answers.answer()["theme"]
+    bases = [
+        question["conclusions"][0]["basis"]["evaluation"]
+        for question in after["questions"][:3]
+    ]
+    assert after["evaluations"][0]["set_aside"] is not None
+    assert bases[0]["data"] == after["evaluations"][0]["data"]
+    assert [item["set_aside"] for item in bases[1:]] == [None, None]
+    assert bases[1]["data"]["source"] == moved["source"]
+    assert bases[2]["data"] == used["data"]
 
 
 def test_changed_meanwhile(answers: Rows) -> None:
@@ -1150,7 +1209,8 @@ def test_changed_meanwhile(answers: Rows) -> None:
     done = answers.answer()
     assert done["failure"] is None
     theme = done["theme"]
-    assert theme["questions"][1]["passed"]["reason"] == CHANGED_EVALUATION
+    reason = theme["questions"][1]["passed"]["reason"]
+    assert reason == f"{CHANGED_EVALUATION}{TAKE_AGAIN}"
     (evaluation,) = theme["evaluations"]
     assert evaluation["metric"]["name"] == "f1"
     assert evaluation["data"]["source"] == answers.source
@@ -1287,6 +1347,39 @@ def test_double_click(answers: Rows) -> None:
     assert len(answers.problems) == 2
 
 
+def test_other_theme(answers: Rows) -> None:
+    """
+    行を取り分けている間も, ほかのテーマの次の問いの問題は待たずに作れること
+    を確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    other = "b" * 12
+    answers.problems[other] = {"name": "来店の予測", "theme": None}
+    written = answers.body(
+        other,
+        question={"text": "誰が来店するか", "kind": "describe"},
+        conclusion={"answer": "近くに住む会員"},
+        next_question={"text": "年代で違うか", "kind": "describe"},
+    )
+    answers.seconds = 1.0
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(answers.answer)
+        while not answers.asked:
+            time.sleep(0.01)
+        done = answers.call("POST", f"/problems/{other}/answer", written, 201)
+        assert not first.done()
+        assert done["failure"] is None and done["next"]["problem"]
+        assert first.result()["failure"] is None
+
+
 def test_edit_evaluation(answers: Rows) -> None:
     """
     評価の名前や項目を直しても取り分けた記録は残り, データを替えると外れる
@@ -1315,6 +1408,66 @@ def test_edit_evaluation(answers: Rows) -> None:
     path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
     body = {**used, "set_aside": record, "revision": theme["revision"]}
     answers.call("PUT", path, body, 422)
+
+
+@pytest.mark.parametrize("place", ["original", "typed", "reread", "moved"])
+def test_take_again(answers: Rows, tmp_path: Path, place: str) -> None:
+    """
+    評価のデータの場所を替えると, 次に問題を作るときに取り分け直すことと,
+    同じデータから取り分け直したら見直しの印が消えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+    place: str
+        替える場所 (取り分ける前のデータ, 読み方を書かずに同じ場所, 前の
+        問題の読み方を替えてから同じ場所, 中身を替えた前の問題のデータを
+        別の場所に置いたもの)
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.answer()
+    used = first["theme"]["evaluations"][0]
+    assert used["data"]["options"] == READING
+    rows, data = ROWS, used["set_aside"]["original"]
+    if place != "original":
+        data = {"source": answers.source, "loader": None, "options": None}
+    options = OPTIONS
+    if place == "reread":
+        options = {**OPTIONS, "encoding": "cp932"}
+        answers.problems[PROBLEM]["data"]["options"] = options
+    if place == "moved":
+        # 前の問題のデータは取り分けた後に替わっていて, そのままでは使えない
+        rows = [*ROWS, ["12", "0"], ["13", "1"]]
+        write_rows(Path(answers.source), rows)
+        data["source"] = str(tmp_path / "copied.csv")
+        write_rows(Path(data["source"]), rows)
+    theme = answers.edit_evaluation(first["theme"], data=data)
+    assert theme["evaluations"][0]["set_aside"] is None
+    assert theme["questions"][0]["marks"] != []
+
+    asked = {**NEXT, "text": "別の列を足すと良くなるか"}
+    done = answers.answer(conclusion=None, next_question=asked)
+    passed = done["theme"]["questions"][-1]["passed"]
+    assert passed["reason"] is None
+    made = done["theme"]["evaluations"][0]["set_aside"]
+    assert made["original"] == {
+        **data,
+        "loader": "csv",
+        "options": options,
+    }
+    held = read_rows(done["theme"]["evaluations"][0]["data"]["source"])
+    rest = answers.data_of(done["next"]["problem"])
+    assert sorted([*held, *rest]) == sorted(rows[1:])
+    assert len(answers.asked) == 2
+    mark = {"target": "evaluation", "id": used["id"]}
+    marks = done["theme"]["questions"][0]["marks"]
+    assert marks == ([mark] if place in ("reread", "moved") else [])
 
 
 def test_edit_question(answers: Rows) -> None:

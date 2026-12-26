@@ -969,6 +969,31 @@ def same_data(
     return same
 
 
+def same_original(first: Optional[SetAside], second: SetAside) -> bool:
+    """
+    2 つの取り分けた記録が, 同じデータから取り分けたものかを返す関数
+
+    Parameters
+    ----------
+    first: Optional[SetAside]
+        取り分けた記録. 取り分けていなければ None
+    second: SetAside
+        比べる記録
+
+    Returns
+    ----------
+    same: bool
+        取り分ける前のデータの中身と読み方が同じなら True
+    """
+    same = (
+        first is not None
+        and first.original_digest == second.original_digest
+        and same_reading(first.original, second.original)
+    )
+
+    return same
+
+
 def use_set_aside(
     theme: Theme, evaluation: Evaluation, data: EvaluationData, made: SetAside
 ) -> None:
@@ -976,9 +1001,10 @@ def use_set_aside(
     評価のデータを, 取り分けた評価の行に替える関数
 
     測る行を決めただけで, 答えも線も変わっていないので, 確定した答えに見直し
-    の印を付けない. 答えに残した評価の中身のうち, 替える前の評価と同じものを
-    一緒に替える. 替える前から違っていた中身はそのまま残すので, 前から付いて
-    いた印は消えない
+    の印を付けない. 答えに残した評価の中身のうち, 替える前の評価と同じデータ
+    を指すものと, 同じデータから取り分けたものを一緒に替える. ほかの項目は
+    そのまま残すので, 測る項目などを替えて付いていた印は, その項目を元に戻す
+    まで消えない
 
     Parameters
     ----------
@@ -995,7 +1021,7 @@ def use_set_aside(
     ----------
     None
     """
-    before = evaluation_content(evaluation)
+    before = evaluation.data
     kept = [
         basis.evaluation
         for question in theme.questions
@@ -1003,7 +1029,11 @@ def use_set_aside(
             *(past.basis for past in question.conclusions),
             *([question.kept.basis] if question.kept else []),
         )
-        if same_content(evaluation_content(basis.evaluation), before)
+        if basis.evaluation.id == evaluation.id
+        and (
+            same_data(basis.evaluation.data, before)
+            or same_original(basis.evaluation.set_aside, made)
+        )
     ]
     for item in (evaluation, *kept):
         item.data = data.model_copy(deep=True)

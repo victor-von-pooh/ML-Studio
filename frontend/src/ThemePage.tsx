@@ -582,7 +582,11 @@ function EvaluationEdit({
   const toBetter = (value: string) => (value === 'higher' ? 'higher' : 'lower')
   // 空の欄は, 送るときにブラウザが知らせる
   const badGuard = form.guards.some((item) => numberOf(item.line) === undefined)
-  // データの読み方の設定は, この画面では直さずそのまま送る. 場所を空にしたらデータを外す
+  // データの読み方の設定は, この画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らず,
+  // 取り分ける前の場所に戻したら, そのときの読み方に戻す. 場所を空にしたらデータを外す
+  const before = [evaluation.data, evaluation.set_aside?.original].find(
+    (item) => item?.source === form.source,
+  )
   const sent: EvaluationInput = {
     name: form.name.trim(),
     metric: { name: form.metric.trim(), better: toBetter(form.better) },
@@ -598,8 +602,8 @@ function EvaluationEdit({
         ? null
         : {
             source: form.source,
-            loader: evaluation.data?.loader ?? null,
-            options: evaluation.data?.options ?? null,
+            loader: before?.loader ?? null,
+            options: before?.options ?? null,
           },
   }
   const [busy, submit] = useSubmit(
@@ -666,7 +670,7 @@ function EvaluationEdit({
         hint={
           evaluation.set_aside === null
             ? undefined
-            : '評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。'
+            : `評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。取り分ける前のデータは ${evaluation.set_aside.original.source} です。`
         }
       >
         {(props) => (

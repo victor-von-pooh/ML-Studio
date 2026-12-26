@@ -8,6 +8,7 @@ API を通す. 問いと評価を問題にも書いておくのは, 段階のア
 
 import asyncio
 import logging
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Optional, TypeVar
 
@@ -119,8 +120,9 @@ class ThemeProblems:
         self.client = client
         self.owner = StageClient(apis, timeout, calls=THEME_CALLS)
         self.seconds = seconds
-        # 問題を作るのは 1 つずつ (同じ問いの問題を 2 つ作らないように)
-        self.making = asyncio.Lock()
+        # 問題を作るのは, テーマごとに 1 つずつ (同じ問いの問題を 2 つ作らない
+        # ように. 取り分けに時間がかかるので, ほかのテーマは待たせない)
+        self.making: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def rows(self) -> dict[str, dict[str, Any]]:
         """

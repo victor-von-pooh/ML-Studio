@@ -52,7 +52,16 @@ ROWS_LOADER = "csv"
 # 問題の設定の, データの場所の問いの識別子
 DATA_QUESTION = "data.source"
 
-# 前のモデルと同じ行では比べられない理由の文
+# 取り分けられなかったときに, 次にすることの文. もう一度試せば取り分けられる
+# ことがあるときと, 評価のデータの場所が今のデータに合っていないとき
+TAKE_AGAIN = "この問いの問題を消して作り直すと、もう一度取り分けます。"
+POINT_AGAIN = (
+    "答えの測り方でデータの場所を前の問題の今のデータに替えると、次に問題を"
+    "作るときに取り分け直します。"
+)
+
+# 前のモデルと同じ行では比べられない理由の文. 使う人が何をしても取り分けられない
+# ときは, 次にすることを書かない
 OTHER_METHOD = "「{}」で測る評価では、評価に使う行を取り分けません。"
 PARTED = "段に分けた問題では、評価に使う行を取り分けられません。"
 NOT_FILE = (
@@ -61,26 +70,33 @@ NOT_FILE = (
 )
 UNREAD = (
     "前の問題の設定に答えていない問いか直す所があり、データの読み方を確かめ"
-    "られません。"
+    "られません。前の問題の設定を直してから、この問いの問題を消して作り直す"
+    "と、もう一度取り分けます。"
 )
-OTHER_DATA = "評価のデータが、前の問題のデータと違います。"
+OTHER_DATA = f"評価のデータが、前の問題のデータと違います。{POINT_AGAIN}"
+OTHER_READING = "評価のデータの読み方が、前の問題の設定と違います。"
 NO_RESULT = (
     "前の問いの答えの根拠に推論の結果が無いので、前のモデルが学習に使って"
     "いない行が分かりません。"
 )
 NO_BUNDLE = (
     "前の問いの答えの根拠にした推論の結果か、その推論パッケージが残っていない"
-    "ので、前のモデルが学習に使っていない行が分かりません。"
+    "ので、前のモデルが学習に使っていない行が分かりません。前の問題で推論し"
+    "て答えを確定し直してから、この問いの問題を消して作り直すと、もう一度取り"
+    "分けます。"
 )
-UNFINISHED = "評価に使う行を取り分けられませんでした。"
+UNFINISHED = f"評価に使う行を取り分けられませんでした。{TAKE_AGAIN}"
 REPLACED = (
-    "前の問題のデータが、評価に使う行を取り分けた後に替わっています。評価に"
-    "使う行が学習に入っているかもしれません。"
+    "前の問題のデータが、評価に使う行を取り分けた後に替わったので、評価に使う"
+    f"行が入っていないかを確かめられません。{POINT_AGAIN}"
 )
 LOST_REST = (
     "評価に使う行を除いた残りの行のファイルが、消えたか、変わっています。"
+    f"{POINT_AGAIN}"
 )
-UNPASSED = "評価に使う行を除いた残りの行を、次の問題に渡せませんでした。"
+UNPASSED = (
+    f"評価に使う行を除いた残りの行を、次の問題に渡せませんでした。{TAKE_AGAIN}"
+)
 
 
 # 前のモデルと同じ行では比べられないことを表すエラー (文は理由)
@@ -334,7 +350,7 @@ async def write_sides(
         # たことを伝える文. これとほかの失敗は, 使う人に直せることが無いので
         # 決まった文にする
         refused = error.status == 400 and not place.exists()
-        words = error.detail if refused else None
+        words = f"{error.detail}{TAKE_AGAIN}" if refused else None
         if error.status == 404:
             words = NO_BUNDLE
         raise Unmatched(words or UNFINISHED) from error
@@ -402,8 +418,16 @@ async def take_rows(
     same = data.source == used.source or digest == await run_in_threadpool(
         file_digest, used.source
     )
-    if not same or not same_reading(data, used):
+    if not same:
         raise Unmatched(OTHER_DATA)
+    # 読み方の書いていない評価 (テーマの画面で場所だけを替えたもの) は, 前の
+    # 問題と同じ読み方で読む
+    if used.loader is None and not used.options:
+        used = EvaluationData(
+            source=used.source, loader=data.loader, options=data.options
+        )
+    if not same_reading(data, used):
+        raise Unmatched(OTHER_READING)
 
     theme = open_theme(found, None)
     bundle = await used_bundle(problems, theme, source)
@@ -438,7 +462,7 @@ async def take_rows(
         if isinstance(error, ValidationError):
             raise Unmatched(UNFINISHED) from error
         if isinstance(error, ThemeError) and error.status in (404, 409):
-            raise Unmatched(CHANGED_EVALUATION) from error
+            raise Unmatched(f"{CHANGED_EVALUATION}{TAKE_AGAIN}") from error
         raise
 
     return made
