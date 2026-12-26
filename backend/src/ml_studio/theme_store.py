@@ -28,7 +28,9 @@ from ml_studio.theme_records import (
     FORMAT_VERSION,
     KIND_NAMES,
     VERDICT_NAMES,
+    AnswerInput,
     Conclusion,
+    ConclusionBase,
     ConclusionInput,
     Evaluation,
     EvaluationEdit,
@@ -36,6 +38,7 @@ from ml_studio.theme_records import (
     Kept,
     Premise,
     Question,
+    QuestionDraft,
     QuestionEdit,
     QuestionInput,
     Seen,
@@ -82,6 +85,11 @@ UNDELETED = (
     "テーマを消せませんでした。ML-Studio の保存場所に書き込めるかを確かめて"
     "ください。"
 )
+TAKEN_QUESTION = "この問いには、もう問題が付いています。"
+NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
+NOTHING_SENT = "答えか、次の問いを書いてください。"
+NO_GOAL = "目指すことを入れてください。"
+NO_EVALUATION = "何で測るかを入れてください。"
 UNLISTED = (
     "テーマの一覧を読めませんでした。ML-Studio の保存場所を開けるかを"
     "確かめてください。"
@@ -166,6 +174,14 @@ def shown(text: str) -> str:
     short = text if len(text) <= SHOWN_CHARS else text[: SHOWN_CHARS - 1] + "…"
 
     return short
+
+
+# 答えを確定したテーマと, その問いと, 足した次の問い (足さなければ None) の
+# 識別子
+class Answered(NamedTuple):
+    stored: StoredTheme
+    question_id: str
+    next_id: Optional[str]
 
 
 def id_first(value: Any) -> Any:
@@ -619,7 +635,7 @@ def build_question(
     return question
 
 
-def check_verdict(question: Question, data: ConclusionInput) -> None:
+def check_verdict(question: Question, data: ConclusionBase) -> None:
     """
     「使ってよいか」の答えの値が, 問い方に合うかを確かめる関数
 
@@ -627,7 +643,7 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
     ----------
     question: Question
         結論を確定する問い
-    data: ConclusionInput
+    data: ConclusionBase
         送られた結論
 
     Returns
@@ -661,6 +677,116 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
             f"{names} の答えは、「{KIND_NAMES['usable']}」の問いだけで選べ"
             "ます。",
         )
+
+
+def conclude(theme: Theme, question: Question, data: ConclusionBase) -> None:
+    """
+    問いの結論を確定し, 前の結論の後ろに足す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    data: ConclusionBase
+        結論
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        check_verdict と同じ場合
+    """
+    check_verdict(question, data)
+    latest = question.latest()
+    basis = current_basis(theme, question)
+    question.conclusions.append(
+        Conclusion(
+            **data.model_dump(exclude={"revision"}),
+            basis=basis,
+            version=latest.version + 1 if latest else 1,
+            confirmed_at=now_stamp(),
+        )
+    )
+    # 前の結論についての「このままでよい」は, 新しい結論には効かない
+    question.kept = None
+    question.premises = list(basis.premises)
+
+
+def asked_question(
+    draft: QuestionDraft,
+    evaluation: str,
+    premises: list[Premise],
+    problem: Optional[str],
+) -> QuestionInput:
+    """
+    送られた問いに, 使う評価, 前提, 付ける問題を足す関数
+
+    Parameters
+    ----------
+    draft: QuestionDraft
+        送られた問い
+    evaluation: str
+        使う評価の識別子
+    premises: list[Premise]
+        前提にする結論
+    problem: Optional[str]
+        付ける問題の識別子. まだ無ければ None
+
+    Returns
+    ----------
+    asked: QuestionInput
+        問いの項目
+    """
+    asked = QuestionInput(
+        **draft.model_dump(),
+        evaluation=evaluation,
+        premises=premises,
+        problem=problem,
+    )
+
+    return asked
+
+
+def first_theme(problem: str, data: AnswerInput) -> Theme:
+    """
+    まだテーマに付いていない問題の, 評価と問いが 1 つずつのテーマを作る関数
+
+    Parameters
+    ----------
+    problem: str
+        問題の識別子
+    data: AnswerInput
+        目指すこと, 評価, 問い
+
+    Returns
+    ----------
+    theme: Theme
+        テーマ (まだ書いていない)
+
+    Raises
+    ----------
+    ThemeError
+        目指すことか評価が無い場合は 400
+    """
+    if data.goal is None:
+        raise ThemeError(400, NO_GOAL)
+    if data.evaluation is None:
+        raise ThemeError(400, NO_EVALUATION)
+    stamp = now_stamp()
+    theme = Theme(
+        goal=data.goal, id=new_id(), created_at=stamp, updated_at=stamp
+    )
+    evaluation = Evaluation(**data.evaluation.model_dump(), id=new_id())
+    theme.evaluations.append(evaluation)
+    asked = asked_question(data.question, evaluation.id, [], problem)
+    theme.questions.append(build_question(theme, asked, None))
+
+    return theme
 
 
 def check_keep(question: Question) -> None:
@@ -884,14 +1010,45 @@ class ThemeStore:
             edit が断った場合
         """
         with self.lock:
-            stored = self.read(theme_id)
-            theme = open_theme(stored, revision)
-            # Python では 0 と False が等しいので, 書く文字列で比べる
-            before = render(theme)
-            edit(theme)
-            if render(theme) != before:
-                theme.updated_at = now_stamp()
-                stored = self.write(theme)
+            stored = self.rewrite(self.read(theme_id), revision, edit)
+
+        return stored
+
+    def rewrite(
+        self,
+        stored: StoredTheme,
+        revision: Optional[str],
+        edit: Callable[[Theme], None],
+    ) -> StoredTheme:
+        """
+        読んだテーマを直して書く関数 (ロックは呼び出し側が取る)
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            今のテーマ
+        revision: Optional[str]
+            change と同じ
+        edit: Callable[[Theme], None]
+            change と同じ
+
+        Returns
+        ----------
+        stored: StoredTheme
+            change と同じ
+
+        Raises
+        ----------
+        ThemeError
+            change と同じ場合
+        """
+        theme = open_theme(stored, revision)
+        # Python では 0 と False が等しいので, 書く文字列で比べる
+        before = render(theme)
+        edit(theme)
+        if render(theme) != before:
+            theme.updated_at = now_stamp()
+            stored = self.write(theme)
 
         return stored
 
@@ -928,6 +1085,38 @@ class ThemeStore:
                         f"「{shown(theme.goal)}」の問い「{shown(item.text)}」)。"
                         "1 つの問題は 1 つの問いにだけ付けられます。",
                     )
+
+    def attached(self, problem: str) -> Optional[tuple[StoredTheme, Question]]:
+        """
+        問題が付いているテーマと問いを探す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        found: Optional[tuple[StoredTheme, Question]]
+            テーマと問い. どの問いにも付いていなければ None
+
+        Raises
+        ----------
+        ThemeError
+            保存場所のフォルダを開けない場合は 500
+        """
+        found = next(
+            (
+                (stored, item)
+                for stored in self.list_all()
+                if stored.theme
+                for item in stored.theme.questions
+                if item.problem == problem
+            ),
+            None,
+        )
+
+        return found
 
     def create(self, data: ThemeInput) -> StoredTheme:
         """
@@ -1294,21 +1483,7 @@ class ThemeStore:
         """
 
         def edit(theme: Theme) -> None:
-            question = get_question(theme, question_id)
-            check_verdict(question, data)
-            latest = question.latest()
-            basis = current_basis(theme, question)
-            question.conclusions.append(
-                Conclusion(
-                    **data.model_dump(exclude={"revision"}),
-                    basis=basis,
-                    version=latest.version + 1 if latest else 1,
-                    confirmed_at=now_stamp(),
-                )
-            )
-            # 前の結論についての「このままでよい」は, 新しい結論には効かない
-            question.kept = None
-            question.premises = list(basis.premises)
+            conclude(theme, get_question(theme, question_id), data)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -1350,5 +1525,131 @@ class ThemeStore:
                 question.premises = list(basis.premises)
 
         stored = self.change(theme_id, data.revision, edit)
+
+        return stored
+
+    def answer(self, problem: str, data: AnswerInput) -> Answered:
+        """
+        問題の付いた問いの答えを確定し, 次の問いを足す関数
+
+        問題がまだテーマに付いていなければ, テーマと評価と問いもここで作る.
+        全てを 1 回で書くので, 途中で止まっても半分だけは残らない. 次の問いに
+        問題は付けない (問題を作れたら attach で付ける)
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        data: AnswerInput
+            問い, 答え, 次の問いと, 人が見ていたテーマのバージョン
+
+        Returns
+        ----------
+        answered: Answered
+            書いたテーマと, 問いと次の問いの識別子
+
+        Raises
+        ----------
+        ThemeError
+            人が見ていた後にテーマが作られたか直されていれば 409. 答えも次の
+            問いも無い場合, 確定した答えが無い場合, テーマを作るのに目指す
+            ことか評価が無い場合は 400. ほかは build_question, conclude,
+            write と同じ場合
+        """
+        if data.conclusion is None and data.next_question is None:
+            raise ThemeError(400, NOTHING_SENT)
+        added: list[str] = []
+
+        def edit(theme: Theme) -> None:
+            before = next(
+                item for item in theme.questions if item.problem == problem
+            )
+            question = build_question(
+                theme,
+                asked_question(
+                    data.question, before.evaluation, before.premises, problem
+                ),
+                before,
+            )
+            theme.questions[theme.questions.index(before)] = question
+            if data.conclusion is not None:
+                conclude(theme, question, data.conclusion)
+            latest = question.latest()
+            if latest is None:
+                raise ThemeError(400, NO_ANSWER)
+            if data.next_question is not None:
+                premise = Premise(
+                    question=question.id, conclusion=latest.version
+                )
+                following = build_question(
+                    theme,
+                    asked_question(
+                        data.next_question,
+                        question.evaluation,
+                        [premise],
+                        None,
+                    ),
+                    None,
+                )
+                theme.questions.append(following)
+                added.append(following.id)
+
+        with self.lock:
+            found = self.attached(problem)
+            if found is not None:
+                # 見ていたときにテーマが無ければ, 空の文字列で違うものにする
+                stored = self.rewrite(found[0], data.revision or "", edit)
+                question_id = found[1].id
+            elif data.revision is not None:
+                raise ThemeError(409, CHANGED_THEME)
+            else:
+                theme = first_theme(problem, data)
+                question_id = theme.questions[0].id
+                edit(theme)
+                stored = self.write(theme)
+        answered = Answered(stored, question_id, added[0] if added else None)
+
+        return answered
+
+    def attach(
+        self,
+        theme_id: str,
+        question_id: str,
+        problem: str,
+        before: Optional[str] = None,
+    ) -> StoredTheme:
+        """
+        まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            問いの識別子
+        problem: str
+            作った問題の識別子
+        before: Optional[str] = None
+            問いに付いていた, 消えた問題の識別子. 付いていなければ None
+
+        Returns
+        ----------
+        stored: StoredTheme
+            付けたテーマ
+
+        Raises
+        ----------
+        ThemeError
+            無い問いは 404, 別の問題が付いていれば 409, ほかは change と同じ
+            場合
+        """
+
+        def edit(theme: Theme) -> None:
+            question = get_question(theme, question_id)
+            if question.problem != before:
+                raise ThemeError(409, TAKEN_QUESTION)
+            question.problem = problem
+
+        stored = self.change(theme_id, None, edit)
 
         return stored

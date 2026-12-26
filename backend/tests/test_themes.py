@@ -2400,10 +2400,12 @@ def test_shell_themes(
     routes = [
         (method, route.path)
         for route in create_studio_api().routes
-        if isinstance(route, APIRoute) and route.path.startswith("/themes")
+        if isinstance(route, APIRoute)
+        and (route.path.startswith("/themes") or "answer" in route.path)
         for method in route.methods or ()
     ]
-    assert len(routes) == 13
+    # テーマの API が 14, 問題の答えを読むものと確定するものが 2
+    assert len(routes) == 16
     for method, path in routes:
         for headers in ({}, {"x-studio-token": MOBILE_TOKEN}):
             refused = client.request(

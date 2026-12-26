@@ -69,6 +69,15 @@ VERDICT_NAMES = {
 # 根拠の種類
 EVIDENCE_NAMES = {"experiment": "実験", "result": "推論の結果"}
 
+# 画面に出す名前の表 (GET /names で, 判定の名前と一緒に返す)
+THEME_NAMES = {
+    "question_kinds": KIND_NAMES,
+    "measure_methods": METHOD_NAMES,
+    "betters": BETTER_NAMES,
+    "answer_verdicts": VERDICT_NAMES,
+    "evidence_kinds": EVIDENCE_NAMES,
+}
+
 # 文の字数の上限
 MAX_TEXT_CHARS = 2000
 
@@ -377,6 +386,40 @@ class QuestionBase(Record):
     premises: list[Premise] = []
 
 
+def check_question_kind(
+    kind: str, compare: list[str], margin: Optional[float]
+) -> None:
+    """
+    問い方に合わない項目を断る関数
+
+    Parameters
+    ----------
+    kind: str
+        問い方
+    compare: list[str]
+        比べるもの
+    margin: Optional[float]
+        気にしない差の範囲
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        「どれにするか」に比べるものが無い場合と, ほかの問い方に気にしない
+        差の範囲がある場合
+    """
+    name = KIND_NAMES["choose"]
+    if kind == "choose" and not compare:
+        raise ValueError(f"「{name}」の問いには、比べるものを入れてください。")
+    if kind != "choose" and margin is not None:
+        raise ValueError(
+            f"気にしない差の範囲は、「{name}」の問いにだけ入れられます。"
+        )
+
+
 # 問いを足すときに送る項目
 class QuestionInput(QuestionBase):
     @model_validator(mode="after")
@@ -396,18 +439,9 @@ class QuestionInput(QuestionBase):
         Raises
         ----------
         ValueError
-            「どれにするか」に比べるものが無い場合と, ほかの問い方に
-            気にしない差の範囲がある場合
+            check_question_kind と同じ場合
         """
-        name = KIND_NAMES["choose"]
-        if self.kind == "choose" and not self.compare:
-            raise ValueError(
-                f"「{name}」の問いには、比べるものを入れてください。"
-            )
-        if self.kind != "choose" and self.margin is not None:
-            raise ValueError(
-                f"気にしない差の範囲は、「{name}」の問いにだけ入れられます。"
-            )
+        check_question_kind(self.kind, self.compare, self.margin)
 
         return self
 
@@ -466,6 +500,54 @@ class Question(QuestionBase):
 class ThemeInput(Record):
     goal: Text
     scope: OptionalText = None
+
+
+# 答えを確定する問いか, 次の問いとして送る項目. 評価と前提は, 送る人でなく
+# 保存する側が決める (評価はこの問いのものを引き継ぎ, 前提は確定した答えに
+# する)
+class QuestionDraft(Record):
+    text: Text
+    kind: Kind
+    line: Optional[Number] = None
+    margin: Optional[Margin] = None
+    compare: list[Text] = []
+
+    @model_validator(mode="after")
+    def check_kind(self) -> "QuestionDraft":
+        """
+        問い方に合わない項目を断る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        self: QuestionDraft
+            そのままの問い
+
+        Raises
+        ----------
+        ValueError
+            QuestionInput と同じ場合
+        """
+        check_question_kind(self.kind, self.compare, self.margin)
+
+        return self
+
+
+# 答えを確定して次の問いへ進むときに送る項目. goal と evaluation は, 問題が
+# まだテーマに付いていないときだけ送る. revision は人が見ていたテーマの
+# バージョンで, 付いていなければ送らない. conclusion を送らなければ, 前に
+# 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
+# だけを確定する
+class AnswerInput(Record):
+    revision: Optional[str] = None
+    goal: OptionalText = None
+    evaluation: Optional[EvaluationInput] = None
+    question: QuestionDraft
+    conclusion: Optional[ConclusionBase] = None
+    next_question: Optional[QuestionDraft] = None
 
 
 # テーマを直すときに送る項目
