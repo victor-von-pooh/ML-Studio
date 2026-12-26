@@ -1175,6 +1175,7 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
   {
     lines: [
       '1 の節「課題」に答えます。',
+      '最初の問いで、課題の種類を選びます。',
       '付録の答えを、問いの順に入れます。',
       '文と数の答えは、入れた後に「確定」を押します。',
       '「確定」を押すと、答えが保存されます。',
@@ -1186,7 +1187,7 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
       return id === null ? null : questionField(id, doc)
     },
     run: onlyOwnProblem(async (ctx) => {
-      ctx.cue(5)
+      ctx.cue(6)
       await answerSection(ctx, 1)
     }),
   },
