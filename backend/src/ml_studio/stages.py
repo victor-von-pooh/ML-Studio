@@ -116,6 +116,8 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/set-aside")),
+    ("infer", "POST", re.compile(rf"/bundles/{_ID}/measure")),
+    ("infer", "POST", re.compile(r"/measurements/answer")),
 ]
 
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値

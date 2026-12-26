@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
+from ml_quest import MEASURE_METHOD_NAMES
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -25,7 +26,6 @@ from ml_studio.theme_drafts import mapping, read_settings
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
-    METHOD_NAMES,
     Evaluation,
     EvaluationData,
     Passed,
@@ -288,12 +288,40 @@ async def used_bundle(
     asked = next(
         (item for item in theme.questions if item.problem == problem), None
     )
-    latest = asked.latest() if asked else None
+    if asked is None:
+        raise Unmatched(NO_RESULT)
+    bundle = await answer_bundle(problems, asked)
+
+    return bundle
+
+
+async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
+    """
+    問いの答えの根拠にした推論の結果の, 推論パッケージを探す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    asked: Question
+        答えを確定した問い
+
+    Returns
+    ----------
+    bundle: str
+        推論パッケージの識別子
+
+    Raises
+    ----------
+    Unmatched
+        used_bundle と同じ場合
+    """
+    latest = asked.latest()
     result = next(
         (
             item.id
             for item in (latest.evidence if latest else [])
-            if item.kind == "result" and item.problem == problem
+            if item.kind == "result" and asked.problem in (None, item.problem)
         ),
         None,
     )
@@ -417,7 +445,9 @@ async def take_rows(
     """
     used = evaluation.data
     if evaluation.method != "fixed" or used is None:
-        raise Unmatched(OTHER_METHOD.format(METHOD_NAMES[evaluation.method]))
+        raise Unmatched(
+            OTHER_METHOD.format(MEASURE_METHOD_NAMES[evaluation.method])
+        )
     if digest is None:
         raise Unmatched(NOT_FILE)
     if data is None:

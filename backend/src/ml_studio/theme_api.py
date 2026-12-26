@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
+from ml_studio.theme_measures import Asked, Measures
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -495,7 +496,10 @@ async def check_evidence(
 
 
 def add_theme_routes(
-    api: FastAPI, problems: ThemeProblems, store: ThemeStore
+    api: FastAPI,
+    problems: ThemeProblems,
+    store: ThemeStore,
+    measures: Measures,
 ) -> None:
     """
     テーマの API をホームと問題のページの API に足す関数
@@ -511,6 +515,8 @@ def add_theme_routes(
         テーマに付く問題を読み書きするもの
     store: ThemeStore
         テーマの記録
+    measures: Measures
+        前のモデルと同じ行で測った結果を受け取るもの
 
     Returns
     ----------
@@ -921,16 +927,20 @@ def add_theme_routes(
         await check_evidence(problems, question, body.evidence)
         # 問題の無い問いには元にする推論の結果が無く, 「どうなっているか」の
         # 問いは分かったことだけを残すので, 結果を読まない
+        needs_line = True
         if question.problem is not None and question.kind != "describe":
             used = seen.evaluation(question.evaluation)
-            check_decided(
-                await read_source(problems, question.problem, question),
+            _, choices = await measures.choose(
+                question.problem,
+                (found, question),
                 used.method if used else None,
-                question.kind,
-                body.verdict,
+                await read_source(problems, question.problem, question),
+                Asked(question.kind, question.line, question.margin),
             )
+            check_decided(choices, question.kind, body.verdict)
+            needs_line = choices.needs_line
         stored = await run_in_threadpool(
-            store.confirm, theme_id, question_id, body
+            store.confirm, theme_id, question_id, body, needs_line
         )
         view = await read_view(problems, stored)
 

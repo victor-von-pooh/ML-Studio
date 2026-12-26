@@ -12,6 +12,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 from fastapi import HTTPException
+from ml_quest import MEASURE_METHOD_NAMES
 from test_answers import (
     CHAIN,
     CONCLUSION,
@@ -30,7 +31,7 @@ from ml_studio.stages import (
     THEME_CALLS,
     StageClient,
 )
-from ml_studio.theme_records import FORMAT_VERSION, METHOD_NAMES
+from ml_studio.theme_records import FORMAT_VERSION
 from ml_studio.theme_rows import (
     LOST_REST,
     NO_BUNDLE,
@@ -695,7 +696,7 @@ def test_other_method(answers: Rows, method: str) -> None:
     """
     evaluation = answers.draft()["draft"]["evaluation"]
     done = answers.answer(evaluation={**evaluation, "method": method})
-    reason = OTHER_METHOD.format(METHOD_NAMES[method])
+    reason = OTHER_METHOD.format(MEASURE_METHOD_NAMES[method])
     check_whole(answers, done, reason)
     assert answers.asked == [] and answers.draft()["sets_aside"] is False
 
@@ -1751,6 +1752,35 @@ def test_old_theme(answers: Rows) -> None:
     first = written["questions"][0]["conclusions"][0]
     before = record["questions"][0]["conclusions"][0]
     assert {**first, "basis": None} == {**before, "basis": None}
+
+
+def test_second_theme(answers: Rows) -> None:
+    """
+    評価に使う行を取り分けた, 1 つ前の形 (バージョン 2) の記録も読め, 見直しの
+    印が付かないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = answers.answer()["theme"]
+    path = answers.directory / theme["id"] / THEME_FILE
+    text = path.read_text(encoding="utf-8")
+    now = f"format_version: {FORMAT_VERSION}"
+    assert text.startswith(now)
+    path.write_text(
+        text.replace(now, "format_version: 2", 1), encoding="utf-8"
+    )
+    (found,) = answers.themes()
+    assert found["broken"] is False
+    assert [item["marks"] for item in found["questions"]] == [[], []]
+    assert found["questions"][1]["passed"] == COUNTS
+    assert found["evaluations"] == theme["evaluations"]
 
 
 def test_missing_reading(answers: Rows, tmp_path: Path) -> None:

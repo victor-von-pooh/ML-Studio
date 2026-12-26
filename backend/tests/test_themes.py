@@ -9,12 +9,13 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from ml_quest import MEASURE_METHOD_NAMES
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 
 from ml_studio import theme_store
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_api import MISSING_ATTACHED, MISSING_EVIDENCE
-from ml_studio.theme_records import FORMAT_VERSION, METHOD_NAMES, Theme
+from ml_studio.theme_records import FORMAT_VERSION, Theme
 from ml_studio.theme_store import (
     CHANGED_THEME,
     LOCKED_FILE,
@@ -1708,8 +1709,13 @@ def test_methods(themes: Themes) -> None:
     None
     """
     theme = themes.call("POST", "", {"goal": "廃棄を減らす"}, 201)
-    assert list(METHOD_NAMES) == ["fixed", "moving", "environment", "human"]
-    for method in METHOD_NAMES:
+    assert list(MEASURE_METHOD_NAMES) == [
+        "fixed",
+        "moving",
+        "environment",
+        "human",
+    ]
+    for method in MEASURE_METHOD_NAMES:
         theme = themes.call(
             "POST",
             f"/{theme['id']}/evaluations",
@@ -1717,7 +1723,7 @@ def test_methods(themes: Themes) -> None:
             201,
         )
     found = theme["evaluations"]
-    assert [item["method"] for item in found] == list(METHOD_NAMES)
+    assert [item["method"] for item in found] == list(MEASURE_METHOD_NAMES)
 
 
 @pytest.mark.parametrize(

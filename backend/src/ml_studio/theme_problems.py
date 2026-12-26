@@ -24,7 +24,13 @@ from ml_studio.stages import (
     is_identifier,
     text,
 )
-from ml_studio.theme_records import EvaluationData, Question, Theme, filled
+from ml_studio.theme_records import (
+    EvaluationData,
+    Question,
+    Theme,
+    filled,
+    shared_evaluation,
+)
 from ml_studio.theme_store import ThemeError
 
 LOGGER = logging.getLogger(__name__)
@@ -226,7 +232,7 @@ class ThemeProblems:
             content = {
                 "id": theme.id,
                 "question": filled(question, THEME_ONLY),
-                "evaluation": filled(evaluation, ("set_aside",)),
+                "evaluation": shared_evaluation(evaluation),
             }
             try:
                 await stages.put(

@@ -130,7 +130,9 @@ class Answers:
         # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
-        # ものとする), 推論の結果の推論パッケージ (書いていない結果は b-1)
+        # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
+        # パッケージが無いものとする), 推論の結果の推論パッケージ (書いていない
+        # 結果は b-1), 推論の結果の中身に足す項目
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -151,7 +153,9 @@ class Answers:
         self.concluded = False
         self.solved = PROBLEM
         self.split: Optional[Split] = None
+        self.meter: Any = None
         self.bundles: dict[str, str] = {}
+        self.detail: dict[str, Any] = {}
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -431,6 +435,16 @@ class Answers:
                 raise HTTPException(404, "無い推論パッケージ")
             return await self.split(bundle, body)
 
+        @stage.post("/bundles/{bundle}/measure", status_code=201)
+        async def measure(bundle: str, body: dict[str, Any]) -> Any:
+            if self.meter is None:
+                raise HTTPException(404, "無い推論パッケージ")
+            return await self.meter.measure(bundle, body)
+
+        @stage.post("/measurements/answer")
+        async def answer(body: dict[str, Any]) -> Any:
+            return await self.meter.answer(body)
+
         @stage.get("/results/{result}")
         def result(result: str) -> dict[str, Any]:
             self.guard("result")
@@ -441,6 +455,7 @@ class Answers:
                 "brief": BRIEF,
                 "decision": {"notes": ["件数が少ない。", "件数が少ない。"]},
                 "table": {"notes": None},
+                **self.detail,
             }
 
         return stage
