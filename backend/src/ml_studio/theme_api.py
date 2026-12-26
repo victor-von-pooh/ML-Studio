@@ -41,6 +41,9 @@ MISSING_EVIDENCE = "根拠に選んだ問題は一覧にありません。"
 # 送られた内容を JSON として読めないときの文
 UNREADABLE_BODY = "送られた内容を読めません。"
 
+# 書いていない項目のエラーの種類 (pattern は, 空白だけのデータの場所)
+EMPTY_ERRORS = ("missing", "string_too_short", "string_pattern_mismatch")
+
 # 送られた項目 (並びの番号を除いて . でつないだ場所) の, エラーの文での呼び方.
 # 無い場所は 1 つ上の呼び方を使う
 FIELD_LABELS = {
@@ -56,6 +59,9 @@ FIELD_LABELS = {
     "guards.line": "守る線の値",
     "method": "測り方",
     "data": "データ",
+    "data.source": "データの場所",
+    "data.loader": "データの読み込み",
+    "data.options": "データの読み方の設定",
     "text": "問いの文",
     "kind": "問い方",
     "evaluation": "使う評価",
@@ -66,7 +72,6 @@ FIELD_LABELS = {
     "problem": "付ける問題",
     "answer": "答え",
     "verdict": "使ってよいかの答え",
-    "certain": "言い切れるか",
     "evidence": "根拠",
     "evidence.kind": "根拠の種類",
     "evidence.id": "根拠の識別子",
@@ -74,7 +79,7 @@ FIELD_LABELS = {
     "evidence.text": "根拠の説明",
     "limits": "限界",
     "next": "次にすること",
-    "versions": "評価と前提の結論のバージョン",
+    "versions": "見ていた問いのバージョン",
 }
 
 
@@ -110,7 +115,7 @@ def invalid_text(errors: Sequence[Any]) -> str:
     if label is None:
         # 問いの全体を見た決まりのエラーは, 決まりの文だけで分かる
         detail = own or UNREADABLE_BODY
-    elif kind in ("missing", "string_too_short") or error["input"] is None:
+    elif kind in EMPTY_ERRORS or error["input"] is None:
         detail = f"{label}を入れてください。"
     elif kind == "string_too_long":
         detail = f"{label}は {context['max_length']} 字までにしてください。"
@@ -573,7 +578,7 @@ def add_theme_routes(
         評価を直す関数
 
         名前のほかを直すと評価のバージョンが変わり, その評価で結論を確定した
-        問いに見直しの印が付く
+        問いに見直しの印が付く. 前の中身は, 確定した結論に残っている
 
         Parameters
         ----------
@@ -601,7 +606,7 @@ def add_theme_routes(
         theme_id: str, evaluation_id: str
     ) -> dict[str, Any]:
         """
-        評価を消す関数 (問いか結論が使っている評価は 409)
+        評価を消す関数 (問いが使っている評価は 409)
 
         Parameters
         ----------
@@ -655,6 +660,9 @@ def add_theme_routes(
     ) -> dict[str, Any]:
         """
         問いを直す関数 (確定した結論は変えない)
+
+        線, 気にしない差の範囲, 比べるものを直すと, 結論を確定した問いに
+        見直しの印が付く. 文だけを直しても付かない
 
         Parameters
         ----------
@@ -727,8 +735,8 @@ def add_theme_routes(
         question_id: str
             問いの識別子
         body: ConclusionInput
-            answer, verdict, certain, evidence, limits, next と, 見ていた
-            問いの versions
+            answer, verdict, evidence, limits, next と, 見ていた問いの
+            versions
 
         Returns
         ----------

@@ -5,9 +5,9 @@
 問いと, 問いごとに確定した結論を持つ. 段階のアプリはテーマを知らず,
 ML-Studio だけが読み書きする
 
-見直しの印は記録に書かない. 評価と前提の結論の今のバージョンを, 結論を
-確定したときのバージョンと比べて, 読むたびに出す (印を書いておくと, 元が
-変わったときに食い違うため)
+見直しの印は記録に書かない. 問いの線, 評価, 前提の結論の今の中身を, 結論を
+確定したときと比べて, 読むたびに出す (印を書いておくと, 元が変わったときに
+食い違うため)
 """
 
 from collections.abc import Callable, Mapping
@@ -22,7 +22,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    StrictBool,
+    JsonValue,
     model_validator,
 )
 
@@ -48,14 +48,18 @@ METHOD_NAMES = {
     "human": "人の目",
 }
 
+# データの場所を必ず書く測り方
+DATA_METHODS = ("fixed", "moving")
+
 # 測る項目の良い向き
 BETTER_NAMES = {"lower": "小さいほど良い", "higher": "大きいほど良い"}
 
-# 「使ってよいか」の問いの答え (まだ分からないときは値を持たない)
+# 「使ってよいか」の問いの答え (値は判定の色と同じ. まだ分からないものは結論に
+# しないので, 灰の unknown は無い)
 VERDICT_NAMES = {
-    "usable": "使ってよい",
-    "conditional": "条件付き",
-    "unusable": "使えない",
+    "good": "使ってよい",
+    "unclear": "条件付き",
+    "bad": "使えない",
 }
 
 # 根拠の種類
@@ -164,13 +168,53 @@ class Guard(Metric):
     line: Number
 
 
+# 評価で測るデータの場所と読み方 (問題の設定の data と同じ名前). 区切り文字の
+# タブのように空白だけの設定もあるので, 前後の空白を除かない
+class EvaluationData(Record):
+    model_config = ConfigDict(str_strip_whitespace=False, allow_inf_nan=False)
+
+    source: Annotated[str, Field(pattern=r"\S")]
+    loader: OptionalText = None
+    options: Optional[dict[str, JsonValue]] = None
+
+
 # 評価のうち, 人が書く項目
 class EvaluationInput(Record):
     name: Text
     metric: Metric
     guards: list[Guard] = []
     method: Method
-    data: Text
+    data: Optional[EvaluationData] = None
+
+    @model_validator(mode="after")
+    def check_data(self) -> "EvaluationInput":
+        """
+        データで測る評価に, データがあるかを確かめる関数
+
+        環境で動かす評価と人の目で見る評価は, データの場所が無いことも
+        あるので求めない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        self: EvaluationInput
+            そのままの評価
+
+        Raises
+        ----------
+        ValueError
+            固定のデータか時間とともに進むデータで測るのに, データが無い場合
+        """
+        if self.method in DATA_METHODS and self.data is None:
+            raise ValueError(
+                f"「{METHOD_NAMES[self.method]}」で測る評価には、データを"
+                "入れてください。"
+            )
+
+        return self
 
 
 # 評価
@@ -198,7 +242,7 @@ class Evaluation(EvaluationInput):
         return version
 
 
-# 結論を確定したとき (か「このままでよい」を選んだとき) の評価とバージョン
+# 評価とそのバージョン
 class EvaluationVersion(Record):
     id: str
     version: str
@@ -210,8 +254,10 @@ class Premise(Record):
     conclusion: Annotated[int, Field(strict=True, ge=1)]
 
 
-# 評価と, 直接の前提の結論のバージョン
+# 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いの線など,
+# 評価, 直接の前提の結論のバージョン
 class Versions(Record):
+    question: str
     evaluation: EvaluationVersion
     premises: list[Premise] = []
 
@@ -226,20 +272,36 @@ class Evidence(Record):
     text: OptionalText = None
 
 
-# 結論のうち, 人が確定するときに送る項目. versions は, 人が見ていた評価と
-# 前提の結論のバージョン
+# 結論のうち, 人が確定するときに送る項目. versions は, 人が見ていた問いの
+# バージョン. 言い切れないものは結論にせず問いを開いたままにするので, 確定した
+# 結論は全て言い切れるもの
 class ConclusionInput(Record):
     answer: Text
     verdict: Optional[Verdict] = None
-    certain: StrictBool
     evidence: list[Evidence] = []
     limits: list[Text] = []
     next: OptionalText = None
     versions: Versions
 
 
+# 結論を確定したときの問いの中身
+class BasisQuestion(Record):
+    text: Text
+    line: Optional[Number] = None
+    margin: Optional[Margin] = None
+    compare: list[Text] = []
+
+
+# 結論を確定したときの, 問いと評価の中身. 後で直しても, 何が変わったかを
+# 比べられるように残す
+class Basis(Record):
+    question: BasisQuestion
+    evaluation: Evaluation
+
+
 # 確定した結論. version は問いの中の 1 からの番号
 class Conclusion(ConclusionInput):
+    basis: Basis
     version: Annotated[int, Field(strict=True, ge=1)]
     confirmed_at: AwareDatetime
 
@@ -309,6 +371,53 @@ class Question(QuestionBase):
     premises: list[Premise] = []
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
+
+    def version(self) -> str:
+        """
+        問いのバージョンを返す関数
+
+        答えの元になる, 線, 気にしない差の範囲, 比べるものだけから求める.
+        問いの文を直しただけなら, 結論を見直す必要がないため
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        version: str
+            中身の sha256 の 16 進 (比べるものの順は見ない)
+        """
+        version: str = content_version(
+            {
+                "line": self.line,
+                "margin": self.margin,
+                "compare": sorted(self.compare),
+            }
+        )
+
+        return version
+
+    def conclusion(self, number: Optional[int]) -> Optional[Conclusion]:
+        """
+        確定した結論を番号で探す関数
+
+        Parameters
+        ----------
+        number: Optional[int]
+            結論の番号
+
+        Returns
+        ----------
+        found: Optional[Conclusion]
+            結論. 番号が無いか, その番号の結論が無ければ None
+        """
+        found = next(
+            (item for item in self.conclusions if item.version == number),
+            None,
+        )
+
+        return found
 
     def latest(self) -> Optional[Conclusion]:
         """
@@ -479,7 +588,7 @@ def has_loop(links: Mapping[str, list[str]]) -> bool:
 
 def current_versions(theme: Theme, question: Question) -> Versions:
     """
-    問いが使う評価と, 直接の前提の結論の, 今のバージョンを返す関数
+    問いの線など, 問いが使う評価, 直接の前提の結論の, 今のバージョンを返す関数
 
     Parameters
     ----------
@@ -491,7 +600,7 @@ def current_versions(theme: Theme, question: Question) -> Versions:
     Returns
     ----------
     versions: Versions
-        評価のバージョンと, 前提の問いごとの最後の結論の番号
+        問いと評価のバージョンと, 前提の問いごとの最後の結論の番号
 
     Raises
     ----------
@@ -512,6 +621,7 @@ def current_versions(theme: Theme, question: Question) -> Versions:
             Premise(question=premise.question, conclusion=latest.version)
         )
     versions = Versions(
+        question=question.version(),
         evaluation=EvaluationVersion(
             id=evaluation.id, version=evaluation.version()
         ),
@@ -554,23 +664,52 @@ def same_versions(first: Versions, second: Versions) -> bool:
     Returns
     ----------
     same: bool
-        評価のバージョンと, 全ての前提の結論の番号が同じなら True
+        問いと評価のバージョンと, 全ての前提の結論の番号が同じなら True
     """
-    same = first.evaluation == second.evaluation and premise_numbers(
-        first.premises
-    ) == premise_numbers(second.premises)
+    same = (
+        first.question == second.question
+        and first.evaluation == second.evaluation
+        and premise_numbers(first.premises) == premise_numbers(second.premises)
+    )
+
+    return same
+
+
+def same_answer(first: Optional[Conclusion], second: Conclusion) -> bool:
+    """
+    前提にした問いから見て, 2 つの結論の答えが同じかを返す関数
+
+    限界も比べる (答えの成り立つ条件が変われば, それを前提にした問いにも
+    響くため). 根拠と次にすることだけの違いは見ない
+
+    Parameters
+    ----------
+    first: Optional[Conclusion]
+        前に見た結論. 見ていなければ None
+    second: Conclusion
+        今の結論
+
+    Returns
+    ----------
+    same: bool
+        answer, verdict, limits が同じなら True. 見ていなければ False
+    """
+    same = first is not None and (
+        first.answer,
+        first.verdict,
+        first.limits,
+    ) == (second.answer, second.verdict, second.limits)
 
     return same
 
 
 def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     """
-    問いに付ける見直しの印を, 今のバージョンと比べて決める関数
+    問いに付ける見直しの印を, 今の中身と比べて決める関数
 
-    結論のある問いは, 最後の結論を確定したときのバージョンと比べる. 結論の
-    無い問いは, まだ何も測っていないので評価は比べず, 前提に選んだときの
-    結論の番号とだけ比べる. 「このままでよい」を選んだときのバージョンと
-    同じものには印を付けない
+    結論のある問いは, 最後の結論を確定したときと比べる. 結論の無い問いは,
+    まだ何も測っていないので問いの線と評価は比べず, 前提に選んだときの結論と
+    だけ比べる. 「このままでよい」を選んだときと同じものには印を付けない
 
     見るのは直接の前提だけにする. その先の問いにも同時に印を付けると,
     どこから見直せばよいかが分からなくなるため
@@ -585,32 +724,38 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     Returns
     ----------
     marks: list[dict[str, str]]
-        変わったものごとの target (evaluation か premise) と id (評価か
-        前提の問いの識別子). 見直す所が無ければ空
+        変わったものごとの target (question, evaluation, premise のどれか) と
+        id (この問い, 評価, 前提の問いの識別子). 見直す所が無ければ空
     """
     now = current_versions(theme, question)
     latest = question.latest()
     kept = question.kept.versions if question.kept else None
     marks = []
 
-    # 評価 (結論のある問いだけ)
-    if latest is not None and now.evaluation not in (
-        latest.versions.evaluation,
-        kept.evaluation if kept else None,
-    ):
-        marks.append({"target": "evaluation", "id": now.evaluation.id})
+    # 問いの線などと評価 (結論のある問いだけ)
+    if latest is not None:
+        seen = [latest.versions, *([kept] if kept else [])]
+        if now.question not in [item.question for item in seen]:
+            marks.append({"target": "question", "id": question.id})
+        if now.evaluation not in [item.evaluation for item in seen]:
+            marks.append({"target": "evaluation", "id": now.evaluation.id})
 
-    # 直接の前提の結論
+    # 直接の前提の結論. 確定し直していても, 答えが同じなら変わっていない
     based = premise_numbers(
         latest.versions.premises if latest is not None else question.premises
     )
     agreed = premise_numbers(kept.premises) if kept else {}
     for premise in now.premises:
-        if premise.conclusion not in (
-            based.get(premise.question),
-            agreed.get(premise.question),
+        source = theme.question(premise.question)
+        current = source.latest() if source else None
+        if source is None or current is None:
+            continue
+        numbers = (based.get(source.id), agreed.get(source.id))
+        if not any(
+            same_answer(source.conclusion(number), current)
+            for number in numbers
         ):
-            marks.append({"target": "premise", "id": premise.question})
+            marks.append({"target": "premise", "id": source.id})
 
     return marks
 

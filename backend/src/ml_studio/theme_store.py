@@ -21,6 +21,8 @@ from ml_studio.settings import get_data_dir
 from ml_studio.theme_records import (
     KIND_NAMES,
     VERDICT_NAMES,
+    Basis,
+    BasisQuestion,
     Conclusion,
     ConclusionInput,
     Evaluation,
@@ -63,8 +65,8 @@ BROKEN_THEME = (
     "テーマを消してください。"
 )
 CHANGED_VERSIONS = (
-    "見ている間に、評価か前提の結論が変わりました。読み直してから、もう一度"
-    "選んでください。"
+    "見ている間に、問いの線、評価、前提の結論のどれかが変わりました。"
+    "読み直してから、もう一度選んでください。"
 )
 UNSAVED = (
     "テーマを保存できませんでした。ML-Studio の保存場所に書き込めるかを"
@@ -351,7 +353,7 @@ def build_question(
 
 def check_verdict(question: Question, data: ConclusionInput) -> None:
     """
-    「使ってよいか」の答えの値が, 問い方と言い切れるかに合うかを確かめる関数
+    「使ってよいか」の答えの値が, 問い方に合うかを確かめる関数
 
     Parameters
     ----------
@@ -367,19 +369,53 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
     Raises
     ----------
     ThemeError
-        「使ってよいか」の問いで言い切れるのに値が無い場合と, それ以外で
-        値がある場合は 400
+        「使ってよいか」の問いに値が無い場合と, ほかの問い方に値がある場合は
+        400
     """
-    needed = question.kind == "usable" and data.certain
-    if needed and data.verdict is None:
-        names = "、".join(VERDICT_NAMES.values())
-        raise ThemeError(400, f"答えを {names} のどれかから選んでください。")
-    if not needed and data.verdict is not None:
+    names = "、".join(VERDICT_NAMES.values())
+    if question.kind == "usable" and data.verdict is None:
         raise ThemeError(
             400,
-            f"{'、'.join(VERDICT_NAMES.values())} の答えは、"
-            f"「{KIND_NAMES['usable']}」の問いで言い切れるときだけ選べます。",
+            f"答えを {names} のどれかから選んでください。まだ言い切れないとき"
+            "は、結論を確定せずに問いを開いたままにしてください。",
         )
+    if question.kind != "usable" and data.verdict is not None:
+        raise ThemeError(
+            400,
+            f"{names} の答えは、「{KIND_NAMES['usable']}」の問いだけで選べ"
+            "ます。",
+        )
+
+
+def confirmed_basis(theme: Theme, question: Question) -> Basis:
+    """
+    結論に残す, 今の問いと評価の中身を作る関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        結論を確定する問い
+
+    Returns
+    ----------
+    basis: Basis
+        問いの文, 線, 気にしない差の範囲, 比べるものと, 評価の写し
+    """
+    basis = Basis(
+        question=BasisQuestion(
+            text=question.text,
+            line=question.line,
+            margin=question.margin,
+            compare=list(question.compare),
+        ),
+        evaluation=get_evaluation(theme, question.evaluation).model_copy(
+            deep=True
+        ),
+    )
+
+    return basis
 
 
 # テーマの記録を読み書きするクラス
@@ -762,9 +798,9 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い評価は 404. 問いが使っているか, その評価で確定した結論が
-            残っていれば 409 (何で測った結論かが分からなくなるため). ほかは
-            change と同じ場合
+            無い評価は 404, 問いが使っていれば 409, ほかは change と同じ
+            場合. 今の問いが使っていなければ, 前の結論が使っていても消せる
+            (確定したときの評価の中身は, 結論に残っているため)
         """
 
         def edit(theme: Theme) -> None:
@@ -775,15 +811,6 @@ class ThemeStore:
                         409,
                         f"問い「{shown(item.text)}」がこの評価を使っているので、"
                         "消せません。",
-                    )
-                if any(
-                    past.versions.evaluation.id == evaluation_id
-                    for past in item.conclusions
-                ):
-                    raise ThemeError(
-                        409,
-                        f"問い「{shown(item.text)}」にこの評価で確定した結論が"
-                        "あるので、消せません。",
                     )
             theme.evaluations.remove(found)
 
@@ -926,7 +953,7 @@ class ThemeStore:
         question_id: str
             問いの識別子
         data: ConclusionInput
-            結論. versions は, 人が見ていた評価と前提の結論のバージョン
+            結論. versions は, 人が見ていた問いのバージョン
 
         Returns
         ----------
@@ -937,7 +964,7 @@ class ThemeStore:
         ----------
         ThemeError
             無い問いは 404, 答えの値が問い方に合わなければ 400, versions が
-            今のバージョンと違えば 409 (見ていない評価や前提に基づく結論に
+            今のバージョンと違えば 409 (見ていない線, 評価, 前提に基づく結論に
             しないため), ほかは change と同じ場合
         """
 
@@ -952,6 +979,7 @@ class ThemeStore:
             question.conclusions.append(
                 Conclusion(
                     **data.model_dump(),
+                    basis=confirmed_basis(theme, question),
                     version=latest.version + 1 if latest else 1,
                     confirmed_at=now_stamp(),
                 )
@@ -975,7 +1003,7 @@ class ThemeStore:
         question_id: str
             問いの識別子
         data: KeepInput
-            人が見ていた評価と前提の結論のバージョン
+            人が見ていた問いのバージョン
 
         Returns
         ----------
