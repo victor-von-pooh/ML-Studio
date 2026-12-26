@@ -3,11 +3,12 @@
 
 各アプリの API を中から読んでまとめる. 進捗と推論の結果のまとめ方は
 スマホ用の API と同じ関数 (ml_studio.stages) を使い, 実験のまとめ方は
-ここで作る
+ここで作る. テーマの API (ml_studio.theme_api) もここで足す
 """
 
 import asyncio
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request
@@ -39,6 +40,8 @@ from ml_studio.stages import (
     run_api_path,
     text,
 )
+from ml_studio.theme_api import add_theme_routes
+from ml_studio.theme_store import ThemeStore
 from ml_studio.version import studio_version
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
@@ -280,6 +283,7 @@ def create_studio_api(
     apis: Optional[Mapping[str, ASGIApp]] = None,
     timeout: float = STAGE_TIMEOUT,
     request_seconds: float = REQUEST_SECONDS,
+    themes_dir: Optional[Path] = None,
 ) -> FastAPI:
     """
     ホームと問題のページの値を返す API を作る関数
@@ -295,6 +299,8 @@ def create_studio_api(
         段階の API の 1 回の呼び出しの秒数の上限
     request_seconds: float = REQUEST_SECONDS
         1 つの要求の全体で段階の API を呼んでよい秒数
+    themes_dir: Optional[Path] = None
+        テーマの保存場所, None の場合は ML-Studio の保存場所の下の themes
 
     Returns
     ----------
@@ -635,5 +641,7 @@ def create_studio_api(
                 )
 
         return deleted
+
+    add_theme_routes(api, client, ThemeStore(themes_dir), request_seconds)
 
     return api

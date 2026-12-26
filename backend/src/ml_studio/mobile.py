@@ -35,7 +35,7 @@ from ml_studio.names import (
     kind_name,
     screen_names,
 )
-from ml_studio.samples import HOME_ENV
+from ml_studio.settings import get_data_dir
 from ml_studio.stages import (
     MAX_CONCURRENT,
     STAGE_NAMES,
@@ -1285,9 +1285,7 @@ def default_photo_dir() -> Path:
         ML_STUDIO_HOME の下の mobile-photos. 無ければ
         ~/.ml-studio/mobile-photos
     """
-    home = os.environ.get(HOME_ENV)
-    base = Path(home) if home else Path.home() / ".ml-studio"
-    path = base / PHOTO_DIR_NAME
+    path = get_data_dir() / PHOTO_DIR_NAME
 
     return path
 

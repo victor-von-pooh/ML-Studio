@@ -27,8 +27,12 @@ dependencies = [
     # 判定の見出しの名前を持つライブラリ (ML-Fathom の submodule の
     # ML-Quest. 段階が見出しを返さない判定に, 同じ見出しを付けるため)
     "ml-quest",
+    # テーマの記録と, テーマの API が受け取る内容の形を確かめる
+    "pydantic>=2.9",
     # スマホ用の API が写真の multipart を解く
     "python-multipart>=0.0.20",
+    # テーマの記録 (theme.yaml) を読み書きする
+    "pyyaml>=6.0",
     # スマホ用の API の QR コードを端末の文字で描く (Python だけで動く)
     "segno>=1.6",
     "uvicorn>=0.32"

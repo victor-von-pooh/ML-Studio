@@ -1549,7 +1549,9 @@ dependencies = [
     { name = "ml-pathfinder" },
     { name = "ml-provide" },
     { name = "ml-quest", extra = ["data"] },
+    { name = "pydantic" },
     { name = "python-multipart" },
+    { name = "pyyaml" },
     { name = "segno" },
     { name = "uvicorn" },
 ]
@@ -1571,7 +1573,9 @@ requires-dist = [
     { name = "ml-pathfinder", editable = "../ML-Pathfinder/backend" },
     { name = "ml-provide", editable = "../ML-Provide/backend" },
     { name = "ml-quest", editable = "../ML-Fathom/ML-Quest" },
+    { name = "pydantic", specifier = ">=2.9" },
     { name = "python-multipart", specifier = ">=0.0.20" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "segno", specifier = ">=1.6" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
