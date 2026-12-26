@@ -323,7 +323,7 @@ test('アプリが入れている途中で画面を触ると止まり, 続きを
   await expect(page.locator('[id="q-issue.pain"]')).not.toHaveValue('', STEP_DONE)
   await touch()
   await resume.click()
-  const first = ['issue.owner', 'issue.pain', 'issue.current']
+  const first = ['issue.kind', 'issue.owner', 'issue.pain', 'issue.current']
   await expect
     .poll(() => answers(first), { timeout: 300_000, intervals: [2_000] })
     .toEqual(expected(first))
@@ -373,7 +373,7 @@ test('自分の問題の画面で案内を始めても, 新しい問題を作り
   await page.goto(
     `/problem/problems/${encodeURIComponent(mine)}?project=${encodeURIComponent(mine)}`,
   )
-  await expect(page.locator('[id="q-issue.owner"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[id="q-issue.kind"]')).toBeVisible({ timeout: 20_000 })
   const bubble = await startGuide(page)
   const total = CHAPTER3_GUIDE.length
 
@@ -533,7 +533,7 @@ test('0 章の案内は問題の段階の画面で段階の並びと次にする
   expect(created.status()).toBe(201)
   const { id } = (await created.json()) as { id: string }
   await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
-  await expect(page.locator('[id="q-issue.owner"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[id="q-issue.kind"]')).toBeVisible({ timeout: 20_000 })
   // 手順を終えて「次へ」を待つ間は, 手順の最後の文の所を光らせる (問題の設定の見出しは段階の並び, 次にすることの
   // バーの見出しはバーの文で終える)
   const panel = page.getByTestId('tutorial-panel')

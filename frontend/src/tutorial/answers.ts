@@ -12,6 +12,7 @@ export const UMBRELLA_NAME = '3 日後に折り畳み傘を持っていくか'
  * 並びは画面で問いが出る順にする
  */
 export const BEFORE_DATA: readonly (readonly [string, unknown])[] = [
+  ['issue.kind', 'decide'],
   ['issue.owner', '自分'],
   ['issue.pain', '傘を持っていくかを決められず、濡れたり無駄に持ち歩いたりする'],
   ['issue.current', '前の日の天気予報を見て決める'],

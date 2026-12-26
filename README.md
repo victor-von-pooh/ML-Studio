@@ -13,7 +13,7 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 段に分けた問題「3 日後に折り畳み傘を持っていくか」. 全ての節に答えると, 要点と課題から行動までの筋道が出る"></td>
+    <td width="50%"><img src="docs/images/problem.png" alt="問題の設定: 段に分けた問題「3 日後に折り畳み傘を持っていくか」. 左に 10 の節, 中央に問い, 右に要点と確認が並ぶ. 最初の問いで課題の種類を選ぶ"></td>
     <td width="50%"><img src="docs/images/data.png" alt="データの分析: 問題から始めた 1 段目の日ごとの観測の表 (200 行, 6 列). 目的変数 temp_mean, 時系列の読み方, 気付きが出る"></td>
   </tr>
   <tr>
