@@ -30,7 +30,9 @@ from pydantic import (
 
 from ml_studio.stages import is_identifier
 
-# theme.yaml の形のバージョン
+# theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
+# (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
+# ない)
 FORMAT_VERSION: Literal[1] = 1
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す
@@ -195,7 +197,10 @@ def check_depth(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
 
 
 # 欄の値の型. 必ず書く文, 書かなくてよい文, 有限の数 (真偽値と文字列は数と
-# みなさない), 段階が付けた識別子と, 上の表の値
+# みなさない), 段階が付けた識別子と, 上の表の値.
+# 送られた内容と記録の両方をこの型で読むので, 後から厳しくしない (前に保存した
+# 記録が読めなくなる). 断る決まりを増やすときは, 送る項目だけのクラス (...Input)
+# か保存する側に書く
 Text = Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
 OptionalText = Annotated[Optional[Text], BeforeValidator(blank_to_none)]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -243,14 +248,19 @@ class EvaluationData(Record):
     options: Optional[Options] = None
 
 
-# 評価のうち, 人が書く項目
-class EvaluationInput(Record):
+# 評価のうち, 人が書く項目. conditions は測る条件 (何で何回動かしたか, 誰が何人で
+# 見たかなど). 名前は直しても見直しの印を付けないので, 測る条件はここに書く
+class EvaluationBase(Record):
     name: Text
     metric: Metric
     guards: list[Guard] = []
     method: Method
+    conditions: OptionalText = None
     data: Optional[EvaluationData] = None
 
+
+# 評価を足すときに送る項目
+class EvaluationInput(EvaluationBase):
     @model_validator(mode="after")
     def check_data(self) -> "EvaluationInput":
         """
@@ -288,7 +298,7 @@ class EvaluationEdit(EvaluationInput, Seen):
 
 
 # 評価
-class Evaluation(EvaluationInput):
+class Evaluation(EvaluationBase):
     id: str
 
 
@@ -354,7 +364,8 @@ class Kept(Record):
     kept_at: AwareDatetime
 
 
-# 問いのうち, 人が書く項目と記録とで形の同じ項目
+# 問いのうち, 人が書く項目. 前提は, 人が見ていた結論の番号まで持つ (その後に
+# 答えが変わったことに気付けるようにするため)
 class QuestionBase(Record):
     text: Text
     kind: Kind
@@ -363,9 +374,13 @@ class QuestionBase(Record):
     margin: Optional[Margin] = None
     compare: list[Text] = []
     problem: Optional[Identifier] = None
+    premises: list[Premise] = []
 
+
+# 問いを足すときに送る項目
+class QuestionInput(QuestionBase):
     @model_validator(mode="after")
-    def check_kind(self) -> "QuestionBase":
+    def check_kind(self) -> "QuestionInput":
         """
         問い方に合わない項目を断る関数
 
@@ -375,7 +390,7 @@ class QuestionBase(Record):
 
         Returns
         ----------
-        self: QuestionBase
+        self: QuestionInput
             そのままの問い
 
         Raises
@@ -397,12 +412,6 @@ class QuestionBase(Record):
         return self
 
 
-# 問いのうち, 人が書く項目. 前提は問いの識別子だけを送り, どの結論かは
-# 保存するときに決める
-class QuestionInput(QuestionBase):
-    premises: list[str] = []
-
-
 # 問いを直すときに送る項目
 class QuestionEdit(QuestionInput, Seen):
     pass
@@ -411,7 +420,6 @@ class QuestionEdit(QuestionInput, Seen):
 # 問い
 class Question(QuestionBase):
     id: str
-    premises: list[Premise] = []
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -480,7 +488,7 @@ class Theme(ThemeInput):
         評価と前提のつながりが切れているか輪になっている記録を断る関数
 
         手で直したファイルを読んだときに, 印を決める途中で止まらないように
-        するため
+        するため. 前に保存した記録が読めなくなるので, 後から厳しくしない
 
         Parameters
         ----------
@@ -751,10 +759,11 @@ def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        識別子と名前のほかの, 書いてある項目 (守る線は順をそろえたもの).
-        名前を直しただけなら, 測った数は変わらないため
+        名前のほかの, 書いてある項目 (守る線は順をそろえたもの). 名前を直した
+        だけなら測った数は変わらないので除く. 識別子は, 名前にしか違いの出て
+        いない別の評価に替えたことが分かるように入れる
     """
-    content = filled(evaluation, ("id", "name"))
+    content = filled(evaluation, ("name",))
     if "guards" in content:
         content["guards"] = sorted(
             content["guards"],
@@ -834,16 +843,88 @@ def same_premise(source: Question, number: Optional[int]) -> bool:
     return same
 
 
+def premise_marks(
+    theme: Theme, now: list[Premise], before: list[Premise]
+) -> list[dict[str, str]]:
+    """
+    前に見た結論から答えの変わった前提に, 印を付ける関数
+
+    見るのは直接の前提だけにする. その先の問いにも同時に印を付けると,
+    どこから見直せばよいかが分からなくなるため
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    now: list[Premise]
+        今の前提
+    before: list[Premise]
+        前に見た結論の番号
+
+    Returns
+    ----------
+    marks: list[dict[str, str]]
+        変わった前提ごとの印 (review_marks の値と同じ形)
+    """
+    numbers = premise_numbers(before)
+    marks = []
+    for premise in now:
+        source = theme.question(premise.question)
+        if source is not None and not same_premise(
+            source, numbers.get(source.id)
+        ):
+            marks.append({"target": "premise", "id": source.id})
+
+    return marks
+
+
+def basis_marks(
+    theme: Theme, question: Question, before: Basis
+) -> list[dict[str, str]]:
+    """
+    残した中身から変わった項目に, 印を付ける関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    before: Basis
+        残した中身
+
+    Returns
+    ----------
+    marks: list[dict[str, str]]
+        変わったものごとの印 (review_marks の値と同じ形)
+    """
+    now = current_basis(theme, question)
+    marks = []
+    if not same_content(
+        question_content(before.question), question_content(now.question)
+    ):
+        marks.append({"target": "question", "id": question.id})
+    if not same_content(
+        evaluation_content(before.evaluation),
+        evaluation_content(now.evaluation),
+    ):
+        marks.append({"target": "evaluation", "id": now.evaluation.id})
+    marks.extend(premise_marks(theme, now.premises, before.premises))
+
+    return marks
+
+
 def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     """
     問いに付ける見直しの印を, 残した中身と今の中身を比べて決める関数
 
-    結論のある問いは, 最後の結論を確定したときと比べる. 結論の無い問いは,
-    まだ何も測っていないので問いの線と評価は比べず, 前提に選んだときの結論と
-    だけ比べる. 「このままでよい」を選んだときと同じものには印を付けない
+    結論のある問いは, 最後の結論を確定したときと, その後に「このままでよい」を
+    選んだときの中身と比べる. 今の全体がどちらかと同じなら印を付けず, どちら
+    とも違えば新しいほうから変わった項目に付ける. 項目ごとに別の時の中身と
+    比べると, 誰も見ていない組み合わせに印が付かないため
 
-    見るのは直接の前提だけにする. その先の問いにも同時に印を付けると,
-    どこから見直せばよいかが分からなくなるため
+    結論の無い問いは, まだ何も測っていないので問いの線と評価は比べず, 前提の
+    結論を最後に見たときとだけ比べる
 
     Parameters
     ----------
@@ -858,43 +939,12 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
         変わったものごとの target (question, evaluation, premise のどれか) と
         id (この問い, 評価, 前提の問いの識別子). 見直す所が無ければ空
     """
-    now = current_basis(theme, question)
     latest = question.latest()
-    seen = [
-        *([latest.basis] if latest else []),
-        *([question.kept.basis] if question.kept else []),
-    ]
-    marks = []
-
-    # 問いの線などと評価 (結論のある問いだけ)
-    if latest is not None:
-        if not any(
-            same_content(
-                question_content(item.question), question_content(now.question)
-            )
-            for item in seen
-        ):
-            marks.append({"target": "question", "id": question.id})
-        if not any(
-            same_content(
-                evaluation_content(item.evaluation),
-                evaluation_content(now.evaluation),
-            )
-            for item in seen
-        ):
-            marks.append({"target": "evaluation", "id": now.evaluation.id})
-
-    # 直接の前提の結論
-    based = [item.premises for item in seen]
     if latest is None:
-        based.append(question.premises)
-    for premise in now.premises:
-        source = theme.question(premise.question)
-        if source is not None and not any(
-            same_premise(source, premise_numbers(item).get(source.id))
-            for item in based
-        ):
-            marks.append({"target": "premise", "id": source.id})
+        return premise_marks(theme, question.premises, question.premises)
+    seen = [latest.basis, *([question.kept.basis] if question.kept else [])]
+    found = [basis_marks(theme, question, basis) for basis in seen]
+    marks = found[-1] if all(found) else []
 
     return marks
 

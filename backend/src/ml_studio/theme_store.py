@@ -56,6 +56,9 @@ THEME_FILE = "theme.yaml"
 # テーマ, 評価, 問いの識別子の形 (保存場所の外を指せないように)
 ID_PATTERN = re.compile(r"[0-9a-f]{12}")
 
+# 知らない項目があるときの pydantic のエラーの種類
+EXTRA_FIELD = "extra_forbidden"
+
 # エラーの文に入れる, 問いの文と目指すことの字数の上限
 SHOWN_CHARS = 40
 
@@ -93,6 +96,11 @@ NEWER_FILE = (
 LOCKED_FILE = (
     "テーマのファイルを開けません。ファイルとフォルダを読む権限があるかを"
     "確かめてください。"
+)
+UNKNOWN_FIELD = (
+    "この ML-Studio の知らない項目 ({}) がテーマのファイルにあるので、読め"
+    "ません。新しい ML-Studio で作ったテーマなら、ML-Studio を新しくして"
+    "ください。手で足した項目なら、その項目をファイルから除いてください。"
 )
 FIX_FILE = "ファイルを直すか、テーマを消してください。"
 WRONG_FOLDER = (
@@ -232,8 +240,9 @@ def revision_of(content: bytes) -> str:
 
 def sent_content(theme: Theme) -> bytes:
     """
-    テーマの中身を, 画面に返すときと同じ UTF-8 の JSON にする関数
+    テーマの中身を, 比べられるように項目の順をそろえた UTF-8 の JSON にする関数
 
+    画面にも UTF-8 の JSON で返すので, ここで変換できない値は返せない.
     pydantic の JSON の形は, 壊れた文字の項目の名前を別の文字に置き換える
     ので使わない. 置き換わったことに気付けるようにするため
 
@@ -253,7 +262,11 @@ def sent_content(theme: Theme) -> bytes:
         サロゲートの片方だけの文字のように, 返せない値がある場合
     """
     content = json.dumps(
-        theme.model_dump(), ensure_ascii=False, allow_nan=False, default=str
+        theme.model_dump(),
+        ensure_ascii=False,
+        allow_nan=False,
+        default=str,
+        sort_keys=True,
     ).encode("utf-8")
 
     return content
@@ -324,6 +337,14 @@ def broken_reason(error: Exception) -> str:
         line = error.problem_mark.line + 1
         cause = f"テーマのファイルの {line} 行目を YAML として読めません。"
     elif isinstance(error, ValidationError):
+        # 知らない項目は, 新しい ML-Studio が書いたかもしれないので, テーマを
+        # 消すことを勧めない
+        extra = [
+            item for item in error.errors() if item["type"] == EXTRA_FIELD
+        ]
+        if extra:
+            name = ".".join(str(key) for key in extra[0]["loc"])
+            return UNKNOWN_FIELD.format(shown(name))
         first = error.errors()[0]
         place = ".".join(str(key) for key in first["loc"])
         own = first.get("ctx", {}).get("error")
@@ -486,54 +507,57 @@ def get_question(theme: Theme, question_id: str) -> Question:
     return found
 
 
-def pick_premises(
-    theme: Theme, wanted: list[str], before: list[Premise]
-) -> list[Premise]:
+def pick_premises(theme: Theme, wanted: list[Premise]) -> list[Premise]:
     """
-    前提に選んだ問いから, 前提にする結論を決める関数
+    前提に選んだ結論が, テーマにあるかを確かめる関数
 
-    前から前提にしていた問いは, 選んだときの結論の番号を残す (問いの文を
-    直しただけで, 見直しの印が消えないようにするため). 新しく選んだ問いは
-    最後の結論にする
+    番号は, 最後の結論でなくても人が見ていたものをそのまま使う. 見た後に
+    答えが変わっていれば, 見直しの印が付く
 
     Parameters
     ----------
     theme: Theme
         テーマ
-    wanted: list[str]
-        前提の問いの識別子 (同じものは 1 つにまとめる)
-    before: list[Premise]
-        直す前の前提
+    wanted: list[Premise]
+        前提の問いと, 人が見ていた結論の番号 (同じものは 1 つにまとめる)
 
     Returns
     ----------
-    premises: list[Premise]
+    chosen: list[Premise]
         wanted の順の前提
 
     Raises
     ----------
     ThemeError
-        テーマに無い問いは 400, まだ結論の無い問いは 409
+        テーマに無い問いか結論と, 1 つの問いの 2 つの結論を選んだ場合は 400,
+        まだ結論の無い問いは 409
     """
-    kept = {item.question: item for item in before}
-    premises = []
-    for question_id in dict.fromkeys(wanted):
-        found = theme.question(question_id)
+    premises: dict[str, Premise] = {}
+    for item in wanted:
+        found = theme.question(item.question)
         if found is None:
             raise ThemeError(400, "前提に選んだ問いがテーマにありません。")
-        latest = found.latest()
-        if latest is None:
+        if found.latest() is None:
             raise ThemeError(
                 409,
                 f"問い「{shown(found.text)}」はまだ結論を確定していないので、"
                 "前提にできません。",
             )
-        premises.append(
-            kept.get(question_id)
-            or Premise(question=question_id, conclusion=latest.version)
-        )
+        if found.conclusion(item.conclusion) is None:
+            raise ThemeError(
+                400,
+                f"問い「{shown(found.text)}」に {item.conclusion} 番目の結論は"
+                "ありません。",
+            )
+        if premises.get(item.question, item) != item:
+            raise ThemeError(
+                400,
+                f"問い「{shown(found.text)}」の結論は、1 つだけ選んでください。",
+            )
+        premises[item.question] = item
+    chosen = list(premises.values())
 
-    return premises
+    return chosen
 
 
 def build_question(
@@ -559,7 +583,7 @@ def build_question(
     Raises
     ----------
     ThemeError
-        無い評価か無い問いを指す場合は 400. 前提が輪になる場合, 結論の無い
+        無い評価, 問い, 結論を指す場合は 400. 前提が輪になる場合, 結論の無い
         問いを前提にした場合, 結論のある問いの問い方を変えた場合は 409
     """
     if theme.evaluation(data.evaluation) is None:
@@ -573,9 +597,7 @@ def build_question(
             "ください。",
         )
 
-    premises = pick_premises(
-        theme, data.premises, before.premises if before else []
-    )
+    premises = pick_premises(theme, data.premises)
     question = Question(
         **data.model_dump(exclude={"premises", "revision"}),
         id=before.id if before else new_id(),
@@ -638,6 +660,34 @@ def check_verdict(question: Question, data: ConclusionInput) -> None:
             400,
             f"{names} の答えは、「{KIND_NAMES['usable']}」の問いだけで選べ"
             "ます。",
+        )
+
+
+def check_keep(question: Question) -> None:
+    """
+    前の結論を「このままでよい」とできるかを確かめる関数
+
+    Parameters
+    ----------
+    question: Question
+        問い
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        「使ってよい」で確定した後に線を消していれば 409 (線が無ければ, 使って
+        よいとは言い切れないため)
+    """
+    latest = question.latest()
+    if latest and latest.verdict == "good" and question.line is None:
+        raise ThemeError(
+            409,
+            f"問いの線を消したので、「{VERDICT_NAMES['good']}」の結論をこの"
+            "ままにはできません。線を入れ直すか、結論を確定し直してください。",
         )
 
 
@@ -1151,7 +1201,9 @@ class ThemeStore:
         def edit(theme: Theme) -> None:
             before = get_question(theme, question_id)
             question = build_question(theme, data, before)
-            if question.problem is not None:
+            # 前から付いている問題は確かめない. ファイルを直して 2 つの問いに
+            # 付いてしまった後でも, 文や線を直せるようにするため
+            if question.problem not in (None, before.problem):
                 self.check_free(question.problem, question_id)
             theme.questions[theme.questions.index(before)] = question
 
@@ -1245,16 +1297,18 @@ class ThemeStore:
             question = get_question(theme, question_id)
             check_verdict(question, data)
             latest = question.latest()
+            basis = current_basis(theme, question)
             question.conclusions.append(
                 Conclusion(
                     **data.model_dump(exclude={"revision"}),
-                    basis=current_basis(theme, question),
+                    basis=basis,
                     version=latest.version + 1 if latest else 1,
                     confirmed_at=now_stamp(),
                 )
             )
             # 前の結論についての「このままでよい」は, 新しい結論には効かない
             question.kept = None
+            question.premises = list(basis.premises)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -1282,15 +1336,18 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い問いは 404, ほかは change と同じ場合
+            無い問いは 404, 「使ってよい」で確定した問いに線が無ければ 409,
+            ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
+            check_keep(question)
             if review_marks(theme, question):
-                question.kept = Kept(
-                    basis=current_basis(theme, question), kept_at=now_stamp()
-                )
+                basis = current_basis(theme, question)
+                question.kept = Kept(basis=basis, kept_at=now_stamp())
+                # 前提の番号も, 見て認めた今の結論に進める
+                question.premises = list(basis.premises)
 
         stored = self.change(theme_id, data.revision, edit)
 

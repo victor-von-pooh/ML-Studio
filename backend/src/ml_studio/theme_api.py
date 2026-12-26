@@ -69,6 +69,7 @@ FIELD_LABELS = {
     "guards.better": "守る線の良い向き",
     "guards.line": "守る線の値",
     "method": "測り方",
+    "conditions": "測る条件",
     "data": "データ",
     "data.source": "データの場所",
     "data.loader": "データの読み込み",
@@ -80,6 +81,8 @@ FIELD_LABELS = {
     "margin": "気にしない差の範囲",
     "compare": "比べるもの",
     "premises": "前提にする結論",
+    "premises.question": "前提にする問い",
+    "premises.conclusion": "前提にする結論の番号",
     "problem": "付ける問題",
     "answer": "答え",
     "verdict": "使ってよいかの答え",
@@ -131,7 +134,7 @@ def invalid_text(errors: Sequence[Any]) -> str:
     elif kind == "string_too_long":
         detail = f"{label}は {context['max_length']} 字までにしてください。"
     elif kind == "greater_than_equal":
-        detail = f"{label}は 0 以上の数にしてください。"
+        detail = f"{label}は {context['ge']:g} 以上の数にしてください。"
     else:
         detail = f"{label}の値が正しくありません。{own}"
 
@@ -627,7 +630,7 @@ def add_theme_routes(
         theme_id: str
             テーマの識別子
         body: EvaluationInput
-            name, metric, guards, method, data
+            name, metric, guards, method, conditions, data
 
         Returns
         ----------
@@ -712,7 +715,7 @@ def add_theme_routes(
             テーマの識別子
         body: QuestionInput
             text, kind, evaluation, line, margin, compare, premises (前提に
-            する結論の問いの識別子), problem
+            する問いの question と, 見ていた結論の番号の conclusion), problem
 
         Returns
         ----------
