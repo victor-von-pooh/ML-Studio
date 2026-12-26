@@ -142,12 +142,10 @@ const SECOND_AFTER_DATA: [string, unknown][] = [
  * @returns 作った問題の識別子と名前
  */
 async function createUmbrella(page: Page): Promise<{ id: string; name: string }> {
-  // やり直し (CI の retries) では前の回の問題と学習のプロジェクトが残るので, 名前に回の番号を付ける
+  // 書き出すフォルダは問題の名前で決まる. やり直し (CI の retries) では前の回のフォルダが残り, チュートリアルの
+  // 案内のテストも同じ名前の問題を書き出すので, 名前に回の番号を付けて重ならないようにする
   const { repeatEachIndex, retry } = test.info()
-  const label =
-    repeatEachIndex === 0 && retry === 0
-      ? '3 日後に折り畳み傘を持っていくか'
-      : `3 日後に折り畳み傘を持っていくか ${repeatEachIndex + 1}-${retry + 1}`
+  const label = `3 日後に折り畳み傘を持っていくか ${repeatEachIndex + 1}-${retry + 1}`
   const created = await page.request.post('/api/problem/problems', { data: { name: label } })
   expect(created.status(), '傘の問題を作れませんでした').toBe(201)
   const { id, name } = (await created.json()) as { id: string; name: string }
