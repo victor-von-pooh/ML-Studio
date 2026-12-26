@@ -4,7 +4,13 @@ import { execFileSync } from 'node:child_process'
  * ML-Quest の問いの題と選択肢の名前を, 問いの識別子から引く
  * (問いの文は ML-Quest が決めるので, 文を写さず, 取り込みのたびにテストが落ちないため)
  */
-const IDS = ['information.columns', 'ml.parts.0.target.column', 'ml.parts.0.positive', 'issue.pain']
+const IDS = [
+  'information.columns',
+  'information.text_column',
+  'ml.parts.0.target.column',
+  'ml.parts.0.positive',
+  'issue.pain',
+]
 
 const PICK = `
 import json

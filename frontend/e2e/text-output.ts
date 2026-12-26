@@ -20,6 +20,7 @@ import {
   UNKNOWN_VERDICT,
   verdictCard,
 } from './problems.ts'
+import { questionTitle } from './quest.ts'
 import { expectMarks } from './stage-marks.ts'
 
 // 既製のモデルを微調整して文を出す課題を, 5 つの段階で画面から通す部品.
@@ -133,8 +134,10 @@ export function readInt64Npy(file: string): { shape: number[]; values: number[] 
 export interface TextJourney {
   /** 作る問題の名前 */
   name: string
-  /** e2e/serve.sh が作るデータのフォルダの名前 (SAMPLE_DATA の下. 学習と推論で兼ねる) */
+  /** e2e/serve.sh が作るデータのフォルダか表のファイルの名前 (SAMPLE_DATA の下. 学習と推論で兼ねる) */
   folder: string
+  /** 表のファイルを入れる通しの, 入力の文の列 (正解の文の列と合わせて, 画面の問いに答えて選ぶ) */
+  textColumn?: string
   /** データの件数 */
   rows: number
   /** 正解の文の列 */
@@ -225,7 +228,8 @@ export async function expectTruthPoint(
 /**
  * テスト用の問題「解約の引き止め」から, 文を出す問題を問題の設定の段階の API で作り, 問題の画面を
  * 開く. データのフォルダを入れ, 正解の種類と出力の形を文, 目的の列を正解の文の列, 作り方を全体の
- * 微調整, 指標を CER, 意思決定を「しない」にする. 流れで問う任意の問いは「答えない」を記録する
+ * 微調整, 指標を CER, 意思決定を「しない」にする. 流れで問う任意の問いは「答えない」を記録する.
+ * 表のファイルを入れる通しでは, 正解の文の列と入力の文の列に答えずに開き, 画面の問いに答えて選ぶ
  */
 async function openTextProblem(page: Page, journey: TextJourney): Promise<string> {
   const api = '/api/problem/problems'
@@ -246,7 +250,7 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
   const answers: [string, unknown][] = [
     ['ml.parts.0.target.kind', 'text'],
     ['ml.parts.0.output', 'text'],
-    ['ml.parts.0.target.column', journey.targetColumn],
+    ['ml.parts.0.target.column', journey.textColumn ? null : journey.targetColumn],
     ['information.known', columns.filter((name) => name !== journey.targetColumn)],
     ['information.forbidden', []],
     ['ml.parts.0.method', 'finetune'],
@@ -273,7 +277,22 @@ async function openTextProblem(page: Page, journey: TextJourney): Promise<string
   }
   await page.goto(`/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`)
   await expect(page.getByRole('heading', { name: journey.name })).toBeVisible(STAGE_SHOWN)
+  if (journey.textColumn) {
+    await chooseColumn(page, 'ml.parts.0.target.column', journey.targetColumn)
+    await chooseColumn(page, 'information.text_column', journey.textColumn)
+  }
   return id
+}
+
+/** 確認の欄が次に答えるよう案内する問いへ移り, データからの候補を押して列を答える */
+async function chooseColumn(page: Page, question: string, column: string): Promise<void> {
+  const title = questionTitle(question)
+  await expect(page.getByText(`の節の「${title}」です。`).first()).toBeVisible(STAGE_SHOWN)
+  await page.getByRole('button', { name: 'この問いへ移る' }).first().click()
+  const field = page.getByRole('combobox', { name: title })
+  await expect(field).toHaveValue('')
+  await page.getByRole('button', { name: column, exact: true }).click()
+  await expect(field).toHaveValue(column)
 }
 
 /**
@@ -543,7 +562,10 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   await chooser.getByRole('button', { name: '移動' }).click()
   await chooser
     .getByRole('list', { name: 'フォルダの中身' })
-    .getByRole('button', { name: journey.folder, exact: true })
+    // ファイルのボタンの名前には大きさ (373 B など) が続く
+    .getByRole('button', {
+      name: new RegExp(`^${journey.folder.replace('.', '\\.')}( [\\d.,]+ [A-Z]?B)?$`),
+    })
     .click()
   await chooser.getByRole('button', { name: '選ぶ', exact: true }).click()
   await expect(source).toHaveValue(`${SAMPLE_DATA}/${journey.folder}`)

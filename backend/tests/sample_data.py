@@ -5,9 +5,9 @@ ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き
 図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
 音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
 (speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
-元の文と訳 (sentences), 画像の説明文の通しに使う画像と説明文 (captions),
-雑音の除去の通しに使う雑音の入った音声と雑音の無い音声 (noisy) を指定の
-場所に作る. e2e/serve.sh が起動の前に流す
+元の文と訳 (文のフォルダ sentences と, 1 行に並べた表 pairs.csv),
+画像の説明文の通しに使う画像と説明文 (captions), 雑音の除去の通しに使う
+雑音の入った音声と雑音の無い音声 (noisy) を指定の場所に作る. e2e/serve.sh が起動の前に流す
 (利用者の画面からは使わない)
 """
 
@@ -409,6 +409,31 @@ def write_sentences(root: Path) -> None:
     write_text_table(root, rows, "translation")
 
 
+def write_pairs(path: Path) -> None:
+    """
+    翻訳の元の文と訳を, 1 行に 1 組ずつ並べた表を書く関数
+
+    中身と件数は文のフォルダ (write_sentences) と同じ. 文でない番号の列も
+    置く
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+
+    Returns
+    ----------
+    None
+    """
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["number", "source", "translation"])
+        for index in range(24):
+            writer.writerow(
+                [index, *SENTENCE_PAIRS[index % len(SENTENCE_PAIRS)]]
+            )
+
+
 def write_captions(root: Path) -> None:
     """
     色の違う丸の画像を 1 件 1 ファイルで書き, 説明文を正解の文の表に書く関数
@@ -465,6 +490,7 @@ def main() -> None:
     write_speech(root / "speech")
     write_beeps(root / "beeps")
     write_sentences(root / "sentences")
+    write_pairs(root / "pairs.csv")
     write_captions(root / "captions")
     write_noisy(root / "noisy")
     print(f"E2E テストのデータを作りました: {root}")
