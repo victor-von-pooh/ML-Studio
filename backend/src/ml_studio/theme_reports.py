@@ -21,6 +21,7 @@ from ml_quest.conclusion import (
     measured_limits,
     side_of,
 )
+from ml_quest.verdict import KIND_SHORT_NAMES
 
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping, split_sentences
 from ml_studio.theme_records import MAX_TEXT_CHARS
@@ -40,7 +41,7 @@ EXTRA_DECIMALS = 6
 # 比べるものの呼び方
 NEW_NAME = "新しいモデル"
 PREVIOUS_NAME = "前のモデル"
-CURRENT_NAME = "今のやり方"
+CURRENT_NAME = KIND_SHORT_NAMES["current"]
 SIMPLE_NAME = "簡単なやり方"
 
 # 測った行の数の文
