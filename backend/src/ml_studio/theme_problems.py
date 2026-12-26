@@ -1,0 +1,343 @@
+"""
+テーマの問いと, 問題の設定の段階の問題をつなぐモジュール
+
+問題のファイルは問題の設定の段階のものなので, ML-Studio は直接書かず, 段階の
+API を通す. 問いと評価を問題にも書いておくのは, 段階のアプリがテーマを
+知らずに, 問題だけを読んで同じ評価で測れるようにするため
+"""
+
+import asyncio
+import logging
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Optional, TypeVar
+
+from starlette.concurrency import run_in_threadpool
+from starlette.types import ASGIApp
+
+from ml_studio.stages import (
+    STAGE_TIMEOUT,
+    THEME_CALLS,
+    StageClient,
+    StageError,
+    dicts,
+    is_identifier,
+    text,
+)
+from ml_studio.theme_records import Question, Theme, filled
+from ml_studio.theme_store import ThemeError
+
+LOGGER = logging.getLogger(__name__)
+
+# テーマを変える関数が返すもの
+Changed = TypeVar("Changed")
+
+# 次の問いの問題を作るのに許す秒数. 前の問題のデータをコピーするので, 大きな
+# データでも終わるように長くする. 途中で諦めても段階の側は作り続けるので,
+# 誰も知らない問題が一覧に残るため
+MAKE_SECONDS = 3600.0
+
+# 問題の名前に使える字数 (問題の設定の段階の上限と同じ)
+MAX_PROBLEM_NAME = 80
+
+# 問題に書かない, 問いの項目 (テーマの中だけで使う)
+THEME_ONLY = ("evaluation", "problem", "premises", "kept", "conclusions")
+
+
+def problem_name(question: Question) -> str:
+    """
+    問いの文から, 問題の名前を作る関数
+
+    Parameters
+    ----------
+    question: Question
+        問い
+
+    Returns
+    ----------
+    name: str
+        1 行の MAX_PROBLEM_NAME 字まで. 超えたら切って「…」を付けた文
+    """
+    name = " ".join(question.text.split())
+    if len(name) > MAX_PROBLEM_NAME:
+        name = name[: MAX_PROBLEM_NAME - 1] + "…"
+
+    return name
+
+
+def source_problem(
+    theme: Theme, question: Question, names: Mapping[str, str]
+) -> Optional[str]:
+    """
+    次の問いの問題が, 答えとデータを引き継ぐ元の問題を選ぶ関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        まだ問題の無い問い
+    names: Mapping[str, str]
+        今ある問題の名前
+
+    Returns
+    ----------
+    source: Optional[str]
+        前提の問いの問題. 消えていれば, ほかの問いの問題のうち最も後のもの.
+        どれも残っていなければ None
+    """
+    premises = [theme.question(item.question) for item in question.premises]
+    asked = [*premises, *reversed(theme.questions)]
+    source = next(
+        (
+            item.problem
+            for item in asked
+            if item is not None and item.problem in names
+        ),
+        None,
+    )
+
+    return source
+
+
+# テーマの問いに付く問題を, 問題の設定の段階の API で読み書きするクラス
+class ThemeProblems:
+    def __init__(
+        self,
+        apis: Mapping[str, ASGIApp],
+        client: StageClient,
+        seconds: float,
+        timeout: float = STAGE_TIMEOUT,
+    ):
+        # 一覧を読むものと, テーマのためだけの API を呼べるもの
+        self.client = client
+        self.owner = StageClient(apis, timeout, calls=THEME_CALLS)
+        self.seconds = seconds
+        # 問題を作るのは 1 つずつ (同じ問いの問題を 2 つ作らないように)
+        self.making = asyncio.Lock()
+
+    async def names(self) -> dict[str, str]:
+        """
+        今ある問題の名前を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        names: dict[str, str]
+            問題の識別子から名前への表 (読めない問題も含む)
+
+        Raises
+        ----------
+        StageError
+            問題の設定の段階が答えない場合
+        """
+        stages = self.client.for_request(self.seconds)
+        body = await stages.get("problem", "/problems")
+        names = {
+            row["id"]: text(row.get("name")) or ""
+            for row in dicts(body)
+            if is_identifier(row.get("id"))
+        }
+
+        return names
+
+    async def check(self, problems: set[str], missing: str) -> None:
+        """
+        新しく選んだ問題が今もあるかを確かめる関数
+
+        Parameters
+        ----------
+        problems: set[str]
+            問題の識別子
+        missing: str
+            無いときの文
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ThemeError
+            一覧に無い問題があれば 400
+        StageError
+            問題の設定の段階が答えない場合 (確かめられないので付けない)
+        """
+        if problems and not problems <= set(await self.names()):
+            raise ThemeError(400, missing)
+
+    async def write(self, theme: Theme) -> None:
+        """
+        テーマに付いている全ての問題に, 問いと評価を書く関数
+
+        中身が同じ問題は, 段階の側が書かない. 書けなかった問題はログに残して
+        進む. 次にテーマを開いたときにもう一度書くので, 使う人の操作は止めない
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+
+        Returns
+        ----------
+        None
+        """
+        stages = self.owner.for_request(self.seconds)
+
+        async def write_one(question: Question) -> None:
+            evaluation = theme.evaluation(question.evaluation)
+            if question.problem is None or evaluation is None:
+                return
+            content = {
+                "id": theme.id,
+                "question": filled(question, THEME_ONLY),
+                "evaluation": filled(evaluation),
+            }
+            try:
+                await stages.put(
+                    "problem",
+                    f"/problems/{question.problem}/theme",
+                    {"theme": content},
+                )
+            except StageError as error:
+                # 消えた問題は, 書く先が無いだけなので残さない
+                if error.status != 404:
+                    LOGGER.warning(
+                        "問題 %s に問いと評価を書けません (状態 %s)",
+                        question.problem,
+                        error.status,
+                    )
+
+        await asyncio.gather(*(write_one(item) for item in theme.questions))
+
+    async def release(self, problems: Iterable[Optional[str]]) -> None:
+        """
+        テーマから外す問題から, 書いておいた問いと評価を除く関数
+
+        テーマを変える前に呼ぶ. 先に変えると, 除けなかったときに, 付いて
+        いないテーマの評価で測り続ける問題が残るため
+
+        Parameters
+        ----------
+        problems: Iterable[Optional[str]]
+            外す問題の識別子 (None は飛ばす)
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            除けない場合 (もう無い問題は飛ばす)
+        """
+        stages = self.owner.for_request(self.seconds)
+        for problem in problems:
+            if problem is None:
+                continue
+            try:
+                await stages.put(
+                    "problem", f"/problems/{problem}/theme", {"theme": None}
+                )
+            except StageError as error:
+                if error.status != 404:
+                    raise
+
+    async def detach(
+        self,
+        theme: Theme,
+        gone: list[Optional[str]],
+        change: Callable[[], Changed],
+    ) -> Changed:
+        """
+        問題を外すテーマの操作を, 問題から問いと評価を除いてから行う関数
+
+        Parameters
+        ----------
+        theme: Theme
+            操作の前のテーマ
+        gone: list[Optional[str]]
+            外す問題の識別子
+        change: Callable[[], Changed]
+            テーマを変える関数
+
+        Returns
+        ----------
+        changed: Changed
+            change の値
+
+        Raises
+        ----------
+        StageError
+            問いと評価を除けない場合 (テーマは変えていない)
+        ThemeError
+            change が断った場合 (除いたものは書き戻す)
+        """
+        await self.release(gone)
+        try:
+            changed = await run_in_threadpool(change)
+        except ThemeError:
+            await self.write(theme)
+            raise
+
+        return changed
+
+    async def create(self, source: str, name: str) -> str:
+        """
+        前の問題の答えとデータを引き継いで, 次の問いの問題を作る関数
+
+        Parameters
+        ----------
+        source: str
+            前の問題の識別子
+        name: str
+            次の問いの問題の名前
+
+        Returns
+        ----------
+        problem: str
+            作った問題の識別子
+
+        Raises
+        ----------
+        StageError
+            作れない場合 (段階の側は, 途中で失敗すると何も残さない)
+        """
+        stages = self.owner.for_request(MAKE_SECONDS)
+        body: Any = await stages.post(
+            "problem",
+            f"/problems/{source}/next",
+            {"name": name},
+            timeout=MAKE_SECONDS,
+        )
+        problem = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(problem, str) or not is_identifier(problem):
+            raise StageError("problem")
+
+        return problem
+
+    async def discard(self, problem: str) -> bool:
+        """
+        作ったばかりで問いにつなげなかった問題を消す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        removed: bool
+            残っていなければ True
+        """
+        stages = self.owner.for_request(self.seconds)
+        try:
+            await stages.delete("problem", f"/problems/{problem}")
+        except StageError as error:
+            removed = error.status == 404
+        else:
+            removed = True
+
+        return removed

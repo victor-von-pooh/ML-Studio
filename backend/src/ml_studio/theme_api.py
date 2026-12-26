@@ -6,6 +6,7 @@
 返すたびに決める
 """
 
+import functools
 from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
@@ -15,18 +16,14 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
-from ml_studio.stages import (
-    StageClient,
-    StageError,
-    dicts,
-    is_identifier,
-    text,
-)
+from ml_studio.stages import StageError
+from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
     ConclusionInput,
     EvaluationEdit,
     EvaluationInput,
+    Evidence,
     Question,
     QuestionEdit,
     QuestionInput,
@@ -40,6 +37,7 @@ from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
     ThemeStore,
+    check_seen,
     get_question,
     open_theme,
     used_evidence,
@@ -96,6 +94,14 @@ FIELD_LABELS = {
     "revision": "見ていたテーマのバージョン",
 }
 
+# 中に項目のまとまりを持つ項目と, 中の項目の呼び方の前に付ける言葉
+GROUPS = {
+    "question": "この",
+    "next_question": "次の",
+    "conclusion": "",
+    "evaluation": "",
+}
+
 
 def invalid_text(errors: Sequence[Any]) -> str:
     """
@@ -114,6 +120,10 @@ def invalid_text(errors: Sequence[Any]) -> str:
     error = errors[0]
     kind = error["type"]
     keys = [key for key in error["loc"][1:] if isinstance(key, str)]
+    head = ""
+    if len(keys) > 1 and keys[0] in GROUPS:
+        head = GROUPS[keys[0]]
+        keys = keys[1:]
     if kind == "json_invalid":
         return UNREADABLE_BODY
     if kind == "extra_forbidden":
@@ -126,6 +136,7 @@ def invalid_text(errors: Sequence[Any]) -> str:
         keys = keys[:-1]
     context = error.get("ctx") or {}
     own = str(context["error"]) if kind == "value_error" else ""
+    label = head + label if label else None
     if label is None:
         # 問いの全体を見た決まりのエラーは, 決まりの文だけで分かる
         detail = own or UNREADABLE_BODY
@@ -139,35 +150,6 @@ def invalid_text(errors: Sequence[Any]) -> str:
         detail = f"{label}の値が正しくありません。{own}"
 
     return detail
-
-
-async def read_problem_names(stages: StageClient) -> dict[str, str]:
-    """
-    問題の設定の段階から, 今ある問題の名前を読む関数
-
-    Parameters
-    ----------
-    stages: StageClient
-        要求ごとの段階の API を呼ぶもの
-
-    Returns
-    ----------
-    names: dict[str, str]
-        問題の識別子から名前への表 (読めない問題も含む)
-
-    Raises
-    ----------
-    StageError
-        問題の設定の段階が答えない場合
-    """
-    body = await stages.get("problem", "/problems")
-    names = {
-        row["id"]: text(row.get("name")) or ""
-        for row in dicts(body)
-        if is_identifier(row.get("id"))
-    }
-
-    return names
 
 
 def used_problems(theme: Theme) -> set[str]:
@@ -346,8 +328,164 @@ def theme_view(
     return view
 
 
+def theme_links(
+    items: list[StoredTheme], names: Mapping[str, str]
+) -> dict[str, dict[str, Any]]:
+    """
+    テーマに付いている問題ごとに, ホームと問題のページに出す値をまとめる関数
+
+    Parameters
+    ----------
+    items: list[StoredTheme]
+        テーマ (読めないテーマは飛ばす)
+    names: Mapping[str, str]
+        今ある問題の名前
+
+    Returns
+    ----------
+    links: dict[str, dict[str, Any]]
+        問題の識別子から, id と goal (テーマ), question (問いの識別子), order
+        (何番目の問いか), answered (答えを確定したか), review (見直しが必要
+        か), next (この答えを前提にした問いの question, text, problem. まだ
+        答えていない問いを先にする. 問題が無いか消えていれば problem は
+        None. 問いが無ければ None) への表
+    """
+    links: dict[str, dict[str, Any]] = {}
+    for theme in [item.theme for item in items if item.theme]:
+        for order, question in enumerate(theme.questions, start=1):
+            if question.problem is None or question.problem in links:
+                continue
+            after = [
+                item
+                for item in theme.questions
+                if any(
+                    premise.question == question.id
+                    for premise in item.premises
+                )
+            ]
+            after.sort(key=lambda item: item.latest() is not None)
+            links[question.problem] = {
+                "id": theme.id,
+                "goal": theme.goal,
+                "question": question.id,
+                "order": order,
+                "answered": question.latest() is not None,
+                "review": bool(review_marks(theme, question)),
+                "next": {
+                    "question": after[0].id,
+                    "text": after[0].text,
+                    "problem": (
+                        after[0].problem if after[0].problem in names else None
+                    ),
+                }
+                if after
+                else None,
+            }
+
+    return links
+
+
+async def read_views(
+    problems: ThemeProblems, items: list[StoredTheme]
+) -> list[dict[str, Any]]:
+    """
+    テーマの並びを, 今ある問題の名前を読んで画面に返す形にする関数
+
+    問題の設定の段階が答えなくても, テーマと結論は返す
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    items: list[StoredTheme]
+        テーマ
+
+    Returns
+    ----------
+    views: list[dict[str, Any]]
+        theme_view の値の並び
+    """
+    names: Optional[dict[str, str]] = {}
+    if any(used_problems(item.theme) for item in items if item.theme):
+        try:
+            names = await problems.names()
+        except StageError:
+            names = None
+    views = [theme_view(item, names) for item in items]
+
+    return views
+
+
+async def read_view(
+    problems: ThemeProblems, stored: StoredTheme
+) -> dict[str, Any]:
+    """
+    開いたか直したテーマの問いと評価を問題にも書き, 画面に返す形にする関数
+
+    開くたびに書くのは, 前に書けなかった問題をそろえるため
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    stored: StoredTheme
+        テーマ
+
+    Returns
+    ----------
+    view: dict[str, Any]
+        theme_view の値
+    """
+    if stored.theme is not None:
+        await problems.write(stored.theme)
+    view = (await read_views(problems, [stored]))[0]
+
+    return view
+
+
+async def check_evidence(
+    problems: ThemeProblems,
+    question: Optional[Question],
+    evidence: Sequence[Evidence],
+) -> None:
+    """
+    根拠に選んだ問題が今もあるかを確かめる関数
+
+    前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    question: Optional[Question]
+        結論を確定する問い. まだテーマに無ければ None
+    evidence: Sequence[Evidence]
+        送られた根拠
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        新しい根拠の問題が一覧に無ければ 400
+    StageError
+        問題の設定の段階が答えない場合
+    """
+    used = used_evidence(question) if question else set()
+    await problems.check(
+        {
+            item.problem
+            for item in evidence
+            if (item.kind, item.id, item.problem) not in used
+        },
+        MISSING_EVIDENCE,
+    )
+
+
 def add_theme_routes(
-    api: FastAPI, client: StageClient, store: ThemeStore, seconds: float
+    api: FastAPI, problems: ThemeProblems, store: ThemeStore
 ) -> None:
     """
     テーマの API をホームと問題のページの API に足す関数
@@ -359,12 +497,10 @@ def add_theme_routes(
     ----------
     api: FastAPI
         ホームと問題のページの API
-    client: StageClient
-        段階の API を呼ぶもの (問題の一覧を読むのに使う)
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
     store: ThemeStore
         テーマの記録
-    seconds: float
-        1 つの要求の全体で段階の API を呼んでよい秒数
 
     Returns
     ----------
@@ -442,78 +578,6 @@ def add_theme_routes(
 
         return response
 
-    async def view_all(items: list[StoredTheme]) -> list[dict[str, Any]]:
-        """
-        テーマの並びを画面に返す形にする関数
-
-        問題の設定の段階が答えなくても, テーマと結論は返す
-
-        Parameters
-        ----------
-        items: list[StoredTheme]
-            テーマ
-
-        Returns
-        ----------
-        views: list[dict[str, Any]]
-            theme_view の値の並び
-        """
-        names: Optional[dict[str, str]] = {}
-        if any(used_problems(item.theme) for item in items if item.theme):
-            try:
-                names = await read_problem_names(client.for_request(seconds))
-            except StageError:
-                names = None
-        views = [theme_view(item, names) for item in items]
-
-        return views
-
-    async def view_one(stored: StoredTheme) -> dict[str, Any]:
-        """
-        テーマ 1 つを画面に返す形にする関数
-
-        Parameters
-        ----------
-        stored: StoredTheme
-            テーマ
-
-        Returns
-        ----------
-        view: dict[str, Any]
-            theme_view の値
-        """
-        view = (await view_all([stored]))[0]
-
-        return view
-
-    async def check_problems(problems: set[str], missing: str) -> None:
-        """
-        新しく選んだ問題が今もあるかを確かめる関数
-
-        Parameters
-        ----------
-        problems: set[str]
-            問題の識別子
-        missing: str
-            無いときの文
-
-        Returns
-        ----------
-        None
-
-        Raises
-        ----------
-        ThemeError
-            一覧に無い問題があれば 400
-        StageError
-            問題の設定の段階が答えない場合 (確かめられないので付けない)
-        """
-        if not problems:
-            return
-        names = await read_problem_names(client.for_request(seconds))
-        if not problems <= set(names):
-            raise ThemeError(400, missing)
-
     @api.get("/themes")
     async def list_themes() -> dict[str, Any]:
         """
@@ -529,7 +593,7 @@ def add_theme_routes(
             items (theme_view の値. 更新の新しい順で, 読めないテーマは最後)
         """
         items = await run_in_threadpool(store.list_all)
-        body = {"items": await view_all(items)}
+        body = {"items": await read_views(problems, items)}
 
         return body
 
@@ -549,7 +613,7 @@ def add_theme_routes(
             作ったテーマ (theme_view の値)
         """
         stored = await run_in_threadpool(store.create, body)
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -570,7 +634,7 @@ def add_theme_routes(
             理由とファイルの場所が付く
         """
         stored = await run_in_threadpool(store.read, theme_id)
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -593,7 +657,7 @@ def add_theme_routes(
             直したテーマ (theme_view の値)
         """
         stored = await run_in_threadpool(store.update, theme_id, body)
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -614,7 +678,14 @@ def add_theme_routes(
         body: dict[str, str]
             消したテーマの id
         """
-        await run_in_threadpool(store.delete, theme_id, revision)
+        found = await run_in_threadpool(store.read, theme_id)
+        check_seen(found, revision)
+        remove = functools.partial(store.delete, theme_id, revision)
+        if found.theme is None:
+            await run_in_threadpool(remove)
+        else:
+            gone = [item.problem for item in found.theme.questions]
+            await problems.detach(found.theme, gone, remove)
 
         return {"id": theme_id}
 
@@ -638,7 +709,7 @@ def add_theme_routes(
             足したテーマ (theme_view の値. 足した評価は最後)
         """
         stored = await run_in_threadpool(store.add_evaluation, theme_id, body)
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -670,7 +741,7 @@ def add_theme_routes(
         stored = await run_in_threadpool(
             store.update_evaluation, theme_id, evaluation_id, body
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -698,7 +769,7 @@ def add_theme_routes(
         stored = await run_in_threadpool(
             store.delete_evaluation, theme_id, evaluation_id, revision
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -723,9 +794,9 @@ def add_theme_routes(
             足したテーマ (theme_view の値. 足した問いは最後)
         """
         if body.problem is not None:
-            await check_problems({body.problem}, MISSING_ATTACHED)
+            await problems.check({body.problem}, MISSING_ATTACHED)
         stored = await run_in_threadpool(store.add_question, theme_id, body)
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -737,7 +808,9 @@ def add_theme_routes(
         問いを直す関数 (確定した結論は変えない)
 
         線, 気にしない差の範囲, 比べるものを直すと, 結論を確定した問いに
-        見直しの印が付く. 文だけを直しても付かない
+        見直しの印が付く. 文だけを直しても付かない. 前提を変えないときは,
+        応答の premises をそのまま送り返す (番号を最新にして送ると, 「このまま
+        でよい」を選んでいないのに, 前提の答えが変わった印が消えるため)
 
         Parameters
         ----------
@@ -759,11 +832,15 @@ def add_theme_routes(
         seen = open_theme(found, body.revision)
         before = get_question(seen, question_id).problem
         if body.problem is not None and body.problem != before:
-            await check_problems({body.problem}, MISSING_ATTACHED)
-        stored = await run_in_threadpool(
-            store.update_question, theme_id, question_id, body
+            await problems.check({body.problem}, MISSING_ATTACHED)
+        stored = await problems.detach(
+            seen,
+            [before] if body.problem != before else [],
+            functools.partial(
+                store.update_question, theme_id, question_id, body
+            ),
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -790,10 +867,16 @@ def add_theme_routes(
         view: dict[str, Any]
             消したテーマ (theme_view の値)
         """
-        stored = await run_in_threadpool(
-            store.delete_question, theme_id, question_id, revision
+        found = await run_in_threadpool(store.read, theme_id)
+        seen = open_theme(found, revision)
+        stored = await problems.detach(
+            seen,
+            [get_question(seen, question_id).problem],
+            functools.partial(
+                store.delete_question, theme_id, question_id, revision
+            ),
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -822,22 +905,15 @@ def add_theme_routes(
         view: dict[str, Any]
             足したテーマ (theme_view の値)
         """
-        # 前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
-        used = used_evidence(get_question(seen, question_id))
-        await check_problems(
-            {
-                item.problem
-                for item in body.evidence
-                if (item.kind, item.id, item.problem) not in used
-            },
-            MISSING_EVIDENCE,
+        await check_evidence(
+            problems, get_question(seen, question_id), body.evidence
         )
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
 
@@ -865,6 +941,6 @@ def add_theme_routes(
         stored = await run_in_threadpool(
             store.keep, theme_id, question_id, body
         )
-        view = await view_one(stored)
+        view = await read_view(problems, stored)
 
         return view
