@@ -2,7 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { STAGES } from '../stages'
 import { failureText } from './auth'
-import { PART_STAGES, overviewStepOf, stepPartOf, toOverview, type Overview } from './overview'
+import {
+  PART_STAGES,
+  answerStepOf,
+  overviewStepOf,
+  stepPartOf,
+  toOverview,
+  type AnswerStep,
+  type Overview,
+  type ThemeLink,
+} from './overview'
 import { labelOf } from './progress'
 
 // ホームの値. `GET /api/studio/problems` の応答を読み,
@@ -20,14 +29,22 @@ export interface HomeStep {
 export const NO_STEP =
   '読めない段階があるので、次にすることを選べませんでした。再読み込みしてください。'
 
+/** 答えを確定した問題の行に出す短い文 (無い行き先は, 問題のページのボタンと同じ文) */
+const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
+  problem: '答えを確定しました。',
+  theme: '次の問いの問題を作る',
+}
+
 /**
  * 一覧の 1 行に出す次にすること
  *
  * 問題のページの次にすること (`overviewStepOf`) を, 開いている段を決めずに選ぶ. 段階の `next` なら
  * 「<段階の名前>の段階で、<label>」, 段階が動いていれば「<段階の名前>が動いています。」,
  * 段階を開くだけの既定なら `label` (「<段階の名前>を開く」) にする. 全ての段階が済んでいれば
- * 「全ての段階が済みました。」 (後ろの段階が全て不要なら問題の設定の段階の短い文). 読めない段階が
- * あって選べなければ, 問題のページと同じ文で読めなかったことを出す
+ * 「全ての段階が済みました。」 (後ろの段階が全て不要なら問題の設定の段階の短い文). 答えを確定した
+ * 問題は, 次の問いへ進むことか答えの見直しを出し, 次の問いの問題がもうあれば, 確定したことだけを出す
+ * (次にすることは, 次の問いの行に出るため). 読めない段階があって選べなければ, 問題のページと同じ文で
+ * 読めなかったことを出す
  *
  * @param view - 一覧の 1 件
  * @returns 段の名前と文
@@ -35,6 +52,8 @@ export const NO_STEP =
 export function homeStepOf(view: Overview): HomeStep {
   const step = overviewStepOf(view, null)
   if (step === null) return { part: null, text: NO_STEP }
+  const answer = answerStepOf(view, step)
+  if (answer?.answered) return { part: null, text: HOME_ANSWER[answer.to] ?? answer.label }
   if (step.stage === null) return { part: null, text: step.detail }
   const label = labelOf(step.stage)
   const text = !step.opens
@@ -66,6 +85,34 @@ export function staleCount(view: Overview): number {
   )
 }
 
+/** ホームの一覧のまとまり (同じテーマの問題か, テーマに付いていない 1 つの問題) */
+export interface HomeGroup {
+  /** テーマ (付いていなければ null) */
+  theme: ThemeLink | null
+  /** まとまりの中の問題 (テーマでは問いの順) */
+  items: Overview[]
+}
+
+/**
+ * 同じテーマの問題をまとめる. まとまりは, 中の問題が一覧で最初に出る所に置く (一覧の並びは
+ * できるだけ替えない)
+ *
+ * @param items - 一覧
+ * @returns まとまりの並び
+ */
+export function homeGroupsOf(items: Overview[]): HomeGroup[] {
+  const groups: HomeGroup[] = []
+  for (const view of items) {
+    const found =
+      view.theme === null ? undefined : groups.find((group) => group.theme?.id === view.theme?.id)
+    if (found) found.items.push(view)
+    else groups.push({ theme: view.theme, items: [view] })
+  }
+  for (const group of groups)
+    group.items.sort((a, b) => (a.theme?.order ?? 0) - (b.theme?.order ?? 0))
+  return groups
+}
+
 /** ホームの一覧を読んだ結果 */
 export type HomeLoad =
   | { status: 'loading' }
@@ -93,9 +140,10 @@ export function toHomeItems(body: unknown): Overview[] | null {
  * ホームの一覧を読む. ホームを開くたび (部品を作るたび) と, 返す `reload` を呼んだときに読み直す
  * (キャッシュしない. 段階の画面で進めた後に戻ると, すぐ新しい状態を見せるため)
  *
+ * @param theme - テーマの識別子 (渡すと, このテーマに付いた問題だけを読む)
  * @returns 読んだ結果と, 読み直す関数
  */
-export function useHomeList(): [HomeLoad, () => void] {
+export function useHomeList(theme?: string): [HomeLoad, () => void] {
   const [load, setLoad] = useState<{ version: number; value: HomeLoad }>({
     version: 0,
     value: { status: 'loading' },
@@ -104,9 +152,12 @@ export function useHomeList(): [HomeLoad, () => void] {
 
   useEffect(() => {
     const controller = new AbortController()
+    const query = theme === undefined ? '' : `?theme=${encodeURIComponent(theme)}`
     const read = async (): Promise<HomeLoad> => {
       try {
-        const response = await fetch('/api/studio/problems', { signal: controller.signal })
+        const response = await fetch(`/api/studio/problems${query}`, {
+          signal: controller.signal,
+        })
         if (!response.ok) return { status: 'error', message: failureText(response, UNREADABLE) }
         const items = toHomeItems(await response.json())
         return items === null
@@ -120,7 +171,7 @@ export function useHomeList(): [HomeLoad, () => void] {
       if (!controller.signal.aborted) setLoad({ version, value })
     })
     return () => controller.abort()
-  }, [version])
+  }, [theme, version])
 
   const reload = useCallback(() => setVersion((count) => count + 1), [])
   // 読み直しの前の値は出さない

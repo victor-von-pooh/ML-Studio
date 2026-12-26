@@ -1174,12 +1174,12 @@ test('機械学習を使わない問題では, 後ろの段階を選ばず, バ�
 
   // 後ろの 4 つの段階は薄く出て (skip), 次にする段階は無い
   await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'skip'], null)
-  // バーは短い文を題にし, 理由の行とボタンを出さない
+  // バーは短い文を題にし, 理由の行を出さない. ボタンは, 答えを確定して次の問いへ進むものだけ
   const bar = page.getByRole('region', { name: '次にすること' })
   await expect(bar.getByTestId('next-step-title')).toHaveText(summary, STAGE_SHOWN)
   await expect(bar).not.toContainText('全ての段階が済みました')
   await expect(bar.getByTestId('next-step-detail')).toHaveCount(0)
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(bar.getByRole('link')).toHaveText(['結論を確定して、次の問いへ進む'])
 
   // 不要の段階も押せば開ける (中を見たいときのため). 選んだ問題とバーの文はそのまま
   const stages = page.getByRole('navigation', { name: '段階' })
@@ -1187,6 +1187,12 @@ test('機械学習を使わない問題では, 後ろの段階を選ばず, バ�
   await expect(page).toHaveURL(new RegExp(`/data\\?project=${id}$`))
   await expectMarks(page, ['done', 'skip', 'skip', 'skip', 'skip'], null)
   await expect(bar.getByTestId('next-step-title')).toHaveText(summary)
+
+  // 推論の結果が無くても, 問題の設定の答えから下書きを入れ, 確定できる
+  await bar.getByRole('link').click()
+  await expect(page.getByRole('textbox', { name: '分かったこと' })).toHaveValue(/^必要ない。/)
+  await expect(page.getByRole('radio', { name: 'どうなっているか' })).toBeChecked()
+  await expect(page.getByRole('button', { name: '確定する' })).toBeEnabled()
 
   expect(errors).toEqual([])
 })

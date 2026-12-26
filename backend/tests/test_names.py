@@ -10,6 +10,7 @@ from ml_studio.names import (
     kind_name,
     screen_names,
 )
+from ml_studio.theme_records import THEME_NAMES
 
 
 @pytest.mark.parametrize(
@@ -140,3 +141,21 @@ def test_screen_names_match_owners() -> None:
     assert set(names["warnings"]) == {"loss_not_finite", "loss_stalled"}
     copy = root / "frontend" / "src" / "test" / "screen-names.json"
     assert names == json.loads(copy.read_text(encoding="utf-8"))
+
+
+def test_theme_names_match_copy() -> None:
+    """
+    テーマの名前の表が, 画面のテストのコピー
+    (frontend/src/test/theme-names.json) と同じことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    root = Path(__file__).resolve().parents[2]
+    copy = root / "frontend" / "src" / "test" / "theme-names.json"
+    assert THEME_NAMES == json.loads(copy.read_text(encoding="utf-8"))

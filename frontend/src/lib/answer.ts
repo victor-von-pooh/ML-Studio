@@ -1,0 +1,578 @@
+import type { ScreenNames } from './names'
+import { readStorage, writeStorage } from './storage'
+import {
+  ANSWER_VERDICTS,
+  QUESTION_KINDS,
+  evaluationChanges,
+  latestOf,
+  linesOf,
+  numberOf,
+  questionChanges,
+  sameValue,
+  sideOf,
+  themeChanges,
+  type AnswerVerdict,
+  type Better,
+  type Conclusion,
+  type EvaluationInput,
+  type Evidence,
+  type Question,
+  type QuestionKind,
+  type Theme,
+} from './themes'
+
+// 答えと次の問いを決める画面の値. 下書きから欄の値を作り, 書きかけを残し, 送る内容を組む
+
+/** 根拠の下書き (`path` は中身を開く, 段階の中のパス) */
+export interface EvidenceDraft extends Evidence<string> {
+  name: string
+  created_at: string | null
+  path: string | null
+}
+
+/** `GET /api/studio/problems/{識別子}/answer` の応答 */
+export interface AnswerSource {
+  problem: { id: string; name: string }
+  /** 問題が付いているテーマ (まだ無ければ null) */
+  theme: Theme | null
+  /** 問題が付いている問いの識別子 */
+  question: string | null
+  /** 答えの元にする推論の結果と, その判定の色 (無ければ null) */
+  result: { id: string; level: string } | null
+  /** 答えを確定した後に, 新しい推論の結果が出たか */
+  renewed: boolean
+  draft: {
+    goal: string
+    /** `texts` は問い方ごとの問いの文 */
+    question: { kind: QuestionKind; texts: Record<QuestionKind, string> }
+    evaluation: EvaluationInput
+    answer: string
+    verdict: AnswerVerdict | null
+    evidence: EvidenceDraft[]
+    limits: string[]
+  }
+  /** 「使ってよいか」で選べる答え (言い切れなければ空) */
+  verdicts: AnswerVerdict[]
+  /**
+   * 「どうなっているか」のほかの問い方で, 推論の結果から言い切れない理由と, 次にすることと, 戻る先
+   * (言い切れれば null)
+   */
+  undecided: { reason: string; next: string; path: string | null } | null
+}
+
+/** `POST /api/studio/problems/{識別子}/answer` の応答 */
+export interface Answered {
+  theme: Theme
+  question: string
+  next: { question: string; problem: string | null } | null
+  failure: string | null
+}
+
+/** 欄の値 (数と並びも, 書いたままの文で持つ) */
+export interface AnswerForm {
+  goal: string
+  text: string
+  kind: QuestionKind
+  metric: string
+  better: Better
+  line: string
+  compare: string
+  answer: string
+  verdict: AnswerVerdict | null
+  limits: string[]
+  nextText: string
+  nextKind: QuestionKind
+  nextCompare: string
+}
+
+/** 送れない欄と, その理由の文 */
+export type FormErrors = Partial<Record<keyof AnswerForm, string>>
+
+/** 書きかけ */
+export interface AnswerDraft {
+  /** 使う人が触った欄の値 */
+  touched: Partial<AnswerForm>
+  /** 書いたときに見ていた推論の結果 (無ければ null) */
+  result: string | null
+}
+
+/** 推論の結果を見て書く欄 */
+const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
+
+/** 答えている問い (まだテーマが無ければ null) */
+export const askedOf = (source: AnswerSource): Question | null =>
+  source.theme?.questions.find((item) => item.id === source.question) ?? null
+
+/** 答えている問いを測る評価 (まだテーマが無ければ下書き) */
+export function evaluationOf(source: AnswerSource): EvaluationInput {
+  const id = askedOf(source)?.evaluation
+  return source.theme?.evaluations.find((item) => item.id === id) ?? source.draft.evaluation
+}
+
+/** 答えている問いの, 前に確定した答え (無ければ null) */
+export function previousOf(source: AnswerSource): Conclusion | null {
+  const question = askedOf(source)
+  return question === null ? null : latestOf(question)
+}
+
+/** この問いの答えを前提にした次の問い */
+export const followingOf = (source: AnswerSource): Question[] =>
+  source.question === null
+    ? []
+    : (source.theme?.questions.filter((item) =>
+        item.premises.some((premise) => premise.question === source.question),
+      ) ?? [])
+
+/**
+ * 前に確定した答えのうち, 今の推論の結果でもそのまま使えるもの
+ *
+ * 新しい推論の結果が出ているのに前の答えを欄に入れると, 古い数で答え直すことになるため
+ *
+ * @param source - 画面の元の値
+ * @returns 前の答え (無いか, 新しい結果があれば null)
+ */
+export const keptAnswer = (source: AnswerSource): Conclusion | null =>
+  source.renewed ? null : previousOf(source)
+
+/**
+ * 触っていない欄に入れる値を作る
+ *
+ * @param source - 画面の元の値
+ * @param chosen - 使う人が選んだ問い方 (まだテーマに無い問いの文を, 問い方に合わせる)
+ */
+export function initialForm(source: AnswerSource, chosen?: QuestionKind): AnswerForm {
+  const { draft } = source
+  const question = askedOf(source)
+  const metric = evaluationOf(source).metric
+  const kept = keptAnswer(source)
+  const kind = question?.kind ?? draft.question.kind
+  return {
+    goal: draft.goal,
+    text: question?.text ?? draft.question.texts[chosen ?? kind],
+    kind,
+    metric: metric.name,
+    better: metric.better,
+    line: question?.line == null ? '' : String(question.line),
+    compare: question?.compare.join('\n') ?? '',
+    answer: kept?.answer ?? draft.answer,
+    verdict: kept?.verdict ?? draft.verdict,
+    limits: kept?.limits ?? draft.limits,
+    nextText: '',
+    nextKind: 'usable',
+    nextCompare: '',
+  }
+}
+
+/** 前の推論の結果を見て書いた答えが, 書きかけに残っているか */
+export const isOutdated = (source: AnswerSource, draft: AnswerDraft): boolean =>
+  draft.result !== (source.result?.id ?? null) &&
+  RESULT_FIELDS.some((key) => draft.touched[key] !== undefined)
+
+/**
+ * 下書きに, 使う人が触った欄を重ねる. 前の推論の結果を見て選んだ答えは, 選び直してもらうために外す.
+ * 答えを確定した問いの問い方は変えられないので, 書きかけに別の問い方が残っていても使わない
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ * @returns 欄の値
+ */
+export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
+  const form = { ...initialForm(source, draft.touched.kind), ...draft.touched }
+  if (previousOf(source) !== null) form.kind = askedOf(source)?.kind ?? form.kind
+  return isOutdated(source, draft) ? { ...form, verdict: null } : form
+}
+
+/**
+ * 欄を直した書きかけを作る
+ *
+ * 前の推論の結果を見て書いた答えは, 「使ってよいか」なら答えを選び直すまで, ほかの問い方なら答えの文か
+ * 限界を直すまで, 新しい結果を見て書いたものとしない
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ * @param key - 直した欄
+ * @param value - 新しい値
+ */
+export function editDraft<Key extends keyof AnswerForm>(
+  source: AnswerSource,
+  draft: AnswerDraft,
+  key: Key,
+  value: AnswerForm[Key],
+): AnswerDraft {
+  const { kind } = formOf(source, draft)
+  const seen = kind === 'usable' ? key === 'verdict' : key === 'answer' || key === 'limits'
+  return {
+    touched: { ...draft.touched, [key]: value },
+    result: isOutdated(source, draft) && !seen ? draft.result : (source.result?.id ?? null),
+  }
+}
+
+/** 書きかけから, 渡した欄を除く */
+const without = (draft: AnswerDraft, keys: readonly (keyof AnswerForm)[]): AnswerDraft => ({
+  ...draft,
+  touched: Object.fromEntries(
+    Object.entries(draft.touched).filter(([key]) => !keys.some((item) => item === key)),
+  ),
+})
+
+/** 書きかけの答えを消し, 今の推論の結果からの下書きに替える */
+export const withoutAnswer = (draft: AnswerDraft): AnswerDraft => without(draft, RESULT_FIELDS)
+
+/** 書きかけから, 次の問いを除く */
+export const withoutNext = (draft: AnswerDraft): AnswerDraft =>
+  without(draft, ['nextText', 'nextKind', 'nextCompare'])
+
+/** 次の問いの欄の文が, もう進んだ問いと同じか */
+export const isAsked = (source: AnswerSource, nextText: string): boolean =>
+  followingOf(source).some((item) => item.text === nextText.trim())
+
+/** もう進んだ問いと同じ文を, 次の問いの欄から外す (同じ問いへ 2 度進まないように) */
+export const settleNext = (source: AnswerSource, draft: AnswerDraft): AnswerDraft =>
+  isAsked(source, draft.touched.nextText ?? '') ? withoutNext(draft) : draft
+
+/** 今の答えの根拠 (前の答えを直すときは前の根拠, でなければ下書き. 画面に出す名前とパスを足す) */
+export function evidenceOf(source: AnswerSource): (Evidence<string> & Partial<EvidenceDraft>)[] {
+  const kept = keptAnswer(source)
+  if (kept === null) return source.draft.evidence
+  return kept.evidence.map((item) => {
+    const same = source.draft.evidence.find(
+      (draft) => draft.kind === item.kind && draft.id === item.id,
+    )
+    return { ...same, kind: item.kind, id: item.id, problem: item.problem.id, text: item.text }
+  })
+}
+
+/** 選んでいる答え (推論の結果の判定に合わない答えと, 線の無い「使ってよい」は選んでいないものとする) */
+export function verdictOf(source: AnswerSource, form: AnswerForm): AnswerVerdict | null {
+  if (form.kind !== 'usable' || form.verdict === null) return null
+  if (!source.verdicts.includes(form.verdict)) return null
+  return form.verdict === 'good' && typeof numberOf(form.line) !== 'number' ? null : form.verdict
+}
+
+/** 推論の結果から言い切れないので, 今の問い方では確定できないか */
+export const isStuck = (source: AnswerSource, form: AnswerForm): boolean =>
+  source.undecided !== null && form.kind !== 'describe'
+
+/** 今は確定できないが, 前に確定した答えのまま次の問いだけを足せるか */
+export const isHeld = (source: AnswerSource, form: AnswerForm): boolean =>
+  isStuck(source, form) && previousOf(source) !== null
+
+/** 問いの項目を送る形にする */
+function askedBody(source: AnswerSource, form: AnswerForm) {
+  const before = askedOf(source)
+  const same = before?.kind === form.kind ? before : null
+  return {
+    text: form.text.trim(),
+    kind: form.kind,
+    // 欄を出していない項目は, 前に決めた値のまま送る
+    line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : (same?.line ?? null),
+    margin: same?.margin ?? null,
+    compare: form.kind === 'choose' ? linesOf(form.compare) : (same?.compare ?? []),
+  }
+}
+
+/** 答えの項目を送る形にする */
+const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
+  answer: form.answer.trim(),
+  verdict: verdictOf(source, form),
+  evidence: evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
+  limits: form.limits.map((item) => item.trim()).filter((item) => item !== ''),
+})
+
+/**
+ * 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか)
+ *
+ * 見直しが必要な答えは, 文を変えなくても, 今の問いと評価で確定し直したことを残すので偽
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ */
+export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
+  const question = askedOf(source)
+  const kept = keptAnswer(source)
+  if (question === null || kept === null || question.marks.length > 0) return false
+  const { text, kind, line, margin, compare } = question
+  const { answer, verdict, limits } = kept
+  const now = conclusionBody(source, form)
+  return (
+    sameValue(askedBody(source, form), { text, kind, line, margin, compare }) &&
+    sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits])
+  )
+}
+
+/**
+ * 足りない欄を探す
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ * @param outdated - 前の推論の結果を見て書いた答えのままか
+ * @returns 欄ごとの, 何を書けばよいかの文 (足りていれば空)
+ */
+export function formErrors(source: AnswerSource, form: AnswerForm, outdated = false): FormErrors {
+  const errors: FormErrors = {}
+  const need = (key: keyof AnswerForm, filled: boolean, text: string) => {
+    if (!filled) errors[key] = text
+  }
+  if (source.theme === null) need('goal', form.goal.trim() !== '', '目指すことを書いてください。')
+  need('text', form.text.trim() !== '', '問いを書いてください。')
+  if (form.kind === 'choose')
+    need('compare', linesOf(form.compare).length > 0, '比べるものを 1 行に 1 つ書いてください。')
+  if (form.kind === 'usable') {
+    if (source.theme === null)
+      need('metric', form.metric.trim() !== '', '測る項目の名前を書いてください。')
+    need('line', numberOf(form.line) !== undefined, '線は数で書いてください。')
+  }
+  // 前の答えのまま次の問いだけを足すときは, 答えの欄は送らない
+  const held = isHeld(source, form)
+  if (!held) {
+    if (form.kind === 'usable')
+      need('verdict', verdictOf(source, form) !== null, '答えを選んでください。')
+    else
+      need('answer', !outdated, '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。')
+    need('answer', form.answer.trim() !== '', '答えを書いてください。')
+  }
+  if (held || isUnchanged(source, form))
+    need('nextText', form.nextText.trim() !== '', '次の問いを書いてください。')
+  if (form.nextText.trim() !== '' && form.nextKind === 'choose')
+    need(
+      'nextCompare',
+      linesOf(form.nextCompare).length > 0,
+      '比べるものを 1 行に 1 つ書いてください。',
+    )
+  return errors
+}
+
+/**
+ * 送る内容を組む
+ *
+ * まだテーマが無ければ目指すことと評価を, あれば見ていたテーマのバージョンを入れる. 次の問いの線は,
+ * 同じ項目で測るので, この問いで決めた線を引き継ぐ (次の答えを書くときに直せる)
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ * @returns `POST /api/studio/problems/{識別子}/answer` に送る内容
+ */
+export function answerBody(source: AnswerSource, form: AnswerForm) {
+  const question = askedBody(source, form)
+  const evaluation = {
+    ...source.draft.evaluation,
+    metric: { name: form.metric.trim(), better: form.better },
+  }
+  return {
+    ...(source.theme === null
+      ? { goal: form.goal.trim(), evaluation }
+      : { revision: source.theme.revision }),
+    result: source.result?.id ?? null,
+    question,
+    conclusion:
+      isHeld(source, form) || isUnchanged(source, form) ? null : conclusionBody(source, form),
+    next_question:
+      form.nextText.trim() === ''
+        ? null
+        : {
+            text: form.nextText.trim(),
+            kind: form.nextKind,
+            line: form.nextKind === 'usable' ? question.line : null,
+            compare: form.nextKind === 'choose' ? linesOf(form.nextCompare) : [],
+          },
+  }
+}
+
+/** 送る内容 */
+export type AnswerBody = ReturnType<typeof answerBody>
+
+/** 2 つの値が, 同じときに確定した同じ答えか */
+const isSameAnswer = (first: Conclusion | null, second: Conclusion | null): boolean =>
+  first?.version === second?.version && first?.confirmed_at === second?.confirmed_at
+
+/** 問いのうち, 使う人が決めて送る値 */
+const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'compare'>) => [
+  item.text,
+  item.kind,
+  item.line,
+  item.compare,
+]
+
+/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの */
+const answerValues = (
+  item: Pick<Conclusion, 'answer' | 'verdict' | 'limits'> & { evidence: Evidence<unknown>[] },
+) => [item.answer, item.verdict, item.limits, item.evidence.map(({ kind, id }) => [kind, id])]
+
+/**
+ * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
+ *
+ * 送った値そのものを, 読み直した中身と比べる. 読み直した値に書きかけを重ねて比べると, 触っていない欄は
+ * ほかの画面で確定した値になるので, 自分の答えが残っていないことに気付けない
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param sent - 送った内容
+ * @param now - 読み直した画面の元の値
+ */
+export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSource): boolean {
+  const question = askedOf(now)
+  const latest = previousOf(now)
+  if (now.theme === null || question === null || latest === null) return false
+  // 初めての答えでは, 目指すことと測る項目も送っている
+  if ('goal' in sent && sent.goal !== now.theme.goal) return false
+  if ('evaluation' in sent && !sameValue(sent.evaluation.metric, evaluationOf(now).metric))
+    return false
+  if (!sameValue(askedValues(sent.question), askedValues(question))) return false
+  const { conclusion, next_question: next } = sent
+  // 次の問いだけを送ったときは, 前提にした答えが, ほかの画面で替わっていないかを見る.
+  // 確定し直したばかりの答えに, 見直しは要らない (要るなら, 残っているのは前の答え)
+  const answered =
+    conclusion === null
+      ? isSameAnswer(previousOf(before), latest)
+      : question.marks.length === 0 && sameValue(answerValues(conclusion), answerValues(latest))
+  const asked =
+    next === null ||
+    followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
+  return answered && asked
+}
+
+/**
+ * 送った後に, ほかの画面か新しい推論の結果で変わった所を文にする
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param sent - 送った内容
+ * @param now - 読み直した画面の元の値
+ * @param names - 答えと問い方の名前の表 (読めていなければ null)
+ * @returns 変わった所の文 (変わっていなければ空)
+ */
+export function sourceChanges(
+  before: AnswerSource,
+  sent: AnswerBody,
+  now: AnswerSource,
+  names: ScreenNames | null,
+): string[] {
+  const changes = before.result?.id === now.result?.id ? [] : ['推論の結果が新しくなりました。']
+  if (before.theme?.revision === now.theme?.revision) return changes
+  changes.push(...themeChanges(before.theme, now.theme, now.question, names))
+  // 初めての答えでは, 前のテーマの代わりに, 送った値から替わる所を出す
+  const question = askedOf(now)
+  if (question !== null && 'evaluation' in sent) {
+    const evaluation = evaluationOf(now)
+    changes.push(...questionChanges(sent.question, question, names))
+    if (question.kind === 'usable')
+      changes.push(
+        ...evaluationChanges({ ...evaluation, metric: sent.evaluation.metric }, evaluation),
+      )
+  }
+  return changes
+}
+
+/**
+ * 断られた後に, 読み直した値へ重ねる書きかけを作る
+ *
+ * ほかの画面で答えが確定されていたら, 送った答えを, 触っていない欄も含めて書きかけに残す. 触った欄だけを
+ * 残すと, 自分の文と相手が選んだ答えが混ざったまま確定できてしまうため
+ *
+ * @param before - 送ったときの画面の元の値
+ * @param draft - 送ったときの書きかけ
+ * @param now - 読み直した画面の元の値
+ * @returns 書きかけ
+ */
+export function draftAfter(
+  before: AnswerSource,
+  draft: AnswerDraft,
+  now: AnswerSource,
+): AnswerDraft {
+  const left = settleNext(now, draft)
+  const form = formOf(before, draft)
+  const sent = answerBody(before, form).conclusion
+  if (
+    sent === null ||
+    previousOf(now) === null ||
+    isSameAnswer(previousOf(before), previousOf(now))
+  )
+    return left
+  const { answer, limits } = form
+  return {
+    touched: { ...left.touched, answer, limits, verdict: sent.verdict },
+    result: before.result?.id ?? null,
+  }
+}
+
+/**
+ * テーマがもうあるので送れない, 書きかけの目指すことと測る項目を言い表す
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ * @returns 「目指すことに書いた「…」」の並び (無ければ空)
+ */
+export function unsentOf(source: AnswerSource, draft: AnswerDraft): string[] {
+  if (source.theme === null) return []
+  const { metric } = evaluationOf(source)
+  const { goal = '', metric: name = '', better } = draft.touched
+  const isNew = (written: string, saved: string) => !['', saved].includes(written.trim())
+  return [
+    ...(isNew(goal, source.theme.goal) ? [`目指すことに書いた「${goal.trim()}」`] : []),
+    ...(isNew(name, metric.name) ? [`測る項目に書いた「${name.trim()}」`] : []),
+    ...(better !== undefined && better !== metric.better
+      ? [`線の向きに選んだ「${sideOf(better)}」`]
+      : []),
+  ]
+}
+
+/** 書きかけを残す localStorage の鍵 (問題ごと) */
+const draftKey = (project: string) => `studio-answer:${project}`
+
+/** 欄ごとの, 残した値の形の確認 */
+const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() => {
+  const text = (value: unknown) => typeof value === 'string'
+  const kind = (value: unknown) => QUESTION_KINDS.some((item) => item === value)
+  return {
+    goal: text,
+    text,
+    kind,
+    metric: text,
+    better: (value: unknown) => value === 'lower' || value === 'higher',
+    line: text,
+    compare: text,
+    answer: text,
+    verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
+    limits: (value: unknown) => Array.isArray(value) && value.every(text),
+    nextText: text,
+    nextKind: kind,
+    nextCompare: text,
+  }
+})()
+
+/**
+ * 書きかけを読む. 形の違う値は除く
+ *
+ * @param project - 問題の識別子
+ * @returns 触った欄の値 (無ければ空) と, 書いたときに見ていた推論の結果
+ */
+export function readDraft(project: string): AnswerDraft {
+  const empty: AnswerDraft = { touched: {}, result: null }
+  try {
+    const saved: unknown = JSON.parse(readStorage(draftKey(project)) ?? 'null')
+    if (typeof saved !== 'object' || saved === null) return empty
+    const { touched, result } = saved as Record<string, unknown>
+    if (typeof touched !== 'object' || touched === null) return empty
+    return {
+      touched: Object.fromEntries(
+        Object.entries(touched).filter(
+          ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof AnswerForm](value),
+        ),
+      ),
+      result: typeof result === 'string' ? result : null,
+    }
+  } catch {
+    return empty
+  }
+}
+
+/**
+ * 書きかけを残す (画面を移っても, 閉じても, 書いた文を失わないため). 触った欄が無ければ消す
+ *
+ * @param project - 問題の識別子
+ * @param draft - 書きかけ
+ */
+export function writeDraft(project: string, draft: AnswerDraft): void {
+  writeStorage(
+    draftKey(project),
+    Object.keys(draft.touched).length === 0 ? null : JSON.stringify(draft),
+  )
+}

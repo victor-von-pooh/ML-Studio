@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { HomePage, type HomeActions } from './Home'
 import { resetStudioVersion } from './lib/version'
@@ -36,8 +36,10 @@ function renderHome(items: ReturnType<typeof item>[], tutorialOpen?: boolean) {
     onOpenProblem: vi.fn(),
     onOpenProblemStage: vi.fn(),
     onOpenTutorial: vi.fn(),
+    onOpenTheme: vi.fn(),
   }
   render(<HomePage {...actions} tutorialOpen={tutorialOpen} />)
+  return actions
 }
 
 afterEach(() => {
@@ -60,7 +62,12 @@ describe('ホームのバージョン', () => {
       ),
     )
     render(
-      <HomePage onOpenProblem={vi.fn()} onOpenProblemStage={vi.fn()} onOpenTutorial={vi.fn()} />,
+      <HomePage
+        onOpenProblem={vi.fn()}
+        onOpenProblemStage={vi.fn()}
+        onOpenTutorial={vi.fn()}
+        onOpenTheme={vi.fn()}
+      />,
     )
     expect(await screen.findByRole('contentinfo')).toHaveTextContent(
       'ML-Studio のバージョン: v0.1.0 の後の 3 コミット (1a2b3c4)',
@@ -155,7 +162,12 @@ describe('ホームのエミル', () => {
       vi.fn(async () => new Response('{}', { status: 502 })),
     )
     render(
-      <HomePage onOpenProblem={vi.fn()} onOpenProblemStage={vi.fn()} onOpenTutorial={vi.fn()} />,
+      <HomePage
+        onOpenProblem={vi.fn()}
+        onOpenProblemStage={vi.fn()}
+        onOpenTutorial={vi.fn()}
+        onOpenTheme={vi.fn()}
+      />,
     )
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('問題の一覧が読めませんでした。再読み込みしてください。')
@@ -184,5 +196,33 @@ describe('ホームのエミル', () => {
     renderHome([item('111111111111', '需要')])
     await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
     expect(screen.queryByTestId('emil')).toBeNull()
+  })
+})
+
+describe('ホームの同じテーマの問題', () => {
+  it('テーマの下に問いの順でまとめ, テーマの画面を開ける. 付いていない問題には何も添えない', async () => {
+    const themed = (id: string, name: string, order: number) => ({
+      ...item(id, name),
+      theme: { id: 'aaaaaaaaaaaa', goal: '売り切れを減らす', order, answered: false },
+    })
+    const { onOpenTheme } = renderHome([
+      themed('222222222222', '天気を足す', 2),
+      item('333333333333', '解約'),
+      themed('111111111111', '需要', 1),
+    ])
+    const group = await screen.findByTestId('home-theme')
+    const rows = within(group).getAllByTestId('home-problem')
+    expect(rows[0]).toHaveTextContent('1 つ目の問い需要')
+    expect(rows[1]).toHaveTextContent('2 つ目の問い天気を足す')
+    expect(screen.getAllByTestId('home-problem')[2]).not.toHaveTextContent('つ目の問い')
+    fireEvent.click(within(group).getByRole('link', { name: '「売り切れを減らす」' }))
+    expect(onOpenTheme).toHaveBeenCalledWith('aaaaaaaaaaaa')
+  })
+
+  it('テーマが 1 つも無ければ, テーマのことを何も出さない', async () => {
+    renderHome([item('111111111111', '需要')])
+    await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
+    expect(screen.queryByTestId('home-theme')).toBeNull()
+    expect(document.body).not.toHaveTextContent('テーマ')
   })
 })

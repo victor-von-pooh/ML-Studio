@@ -13,11 +13,12 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { DeleteProblemsDialog, type DeleteTarget } from './DeleteProblems'
 import { Emil } from './Emil'
 import { plainClick } from './lib/click'
-import { NO_STEP, homeStepOf, staleCount, useHomeList } from './lib/home'
-import { formatTime, partNameOf, type Overview } from './lib/overview'
+import { NO_STEP, homeGroupsOf, homeStepOf, staleCount, useHomeList } from './lib/home'
+import { formatTime, partNameOf, type Overview, type ThemeLink } from './lib/overview'
 import { PROJECT_KEY, readStorage, writeStorage } from './lib/storage'
+import { orderOf } from './lib/themes'
 import { useStudioVersion } from './lib/version'
-import { overviewUrl, stageUrl } from './stages'
+import { overviewUrl, stageUrl, themeUrl } from './stages'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
@@ -33,6 +34,8 @@ export interface HomeActions {
   onOpenProblemStage: (project: string | null) => void
   /** チュートリアルの欄を開く (章を省けば, 前に読んでいた章から) */
   onOpenTutorial: (chapter?: number) => void
+  /** テーマの画面を開く */
+  onOpenTheme: (theme: string) => void
   /** 問題を消した (消せた問題の識別子. 上部のバーの問題の欄を読み直すため) */
   onDeleted?: (ids: string[]) => void
 }
@@ -282,6 +285,8 @@ function ProblemRow({
     "after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent"
   const covered =
     "after:absolute after:inset-0 after:rounded-xl after:content-[''] has-focus-visible:after:outline-2 has-focus-visible:after:outline-offset-2 has-focus-visible:after:outline-accent"
+  // テーマの囲みの中では, 問いの順を名前の上に出す
+  const order = view.theme === null ? null : `${orderOf(view.theme.order)}の問い`
   const row = `relative rounded-xl border px-5 py-4 hover:bg-surface-2 ${selected ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}`
   /** 選ぶ欄と名前 (選んでいる間だけ, 名前のリンクの代わりに出す) */
   const choice = (described: string) => (
@@ -334,6 +339,7 @@ function ProblemRow({
   const parted = view.parts.length > 1
   // 読み上げでも, 見えている段の数, 古い段階の数, 次にすること, 更新の時刻をリンクの説明として読む
   const described = [
+    order !== null ? `${id}-order` : null,
     parted ? `${id}-parts` : null,
     stale > 0 ? `${id}-stale` : null,
     id,
@@ -347,6 +353,11 @@ function ProblemRow({
         {/* 時刻は, 幅が広いときは行の右に出し, 狭いときは名前と次にすることの下に回す (名前を細い列に押し込まないため) */}
         <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
+            {order !== null && (
+              <p id={`${id}-order`} className="-mb-1 text-[13px] text-ink-3">
+                {order}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {selecting ? (
                 choice(described)
@@ -414,6 +425,33 @@ function ProblemRow({
         </div>
         {menu}
       </div>
+    </li>
+  )
+}
+
+/** 同じテーマの問題の囲み (上にテーマの目指すことを出し, 押すとテーマの画面を開く) */
+function ThemeGroup({
+  theme,
+  onOpenTheme,
+  children,
+}: {
+  theme: ThemeLink
+  onOpenTheme: HomeActions['onOpenTheme']
+  children: ReactNode
+}) {
+  return (
+    <li data-testid="home-theme" className="rounded-xl border border-line bg-surface-2 p-3">
+      <p className="mb-2 px-2 text-[15px] text-ink-2">
+        テーマ
+        <a
+          href={themeUrl(theme.id)}
+          onClick={(event) => plainClick(event, () => onOpenTheme(theme.id))}
+          className={`font-bold break-words text-accent-text underline-offset-2 hover:underline ${FOCUS}`}
+        >
+          {`「${theme.goal}」`}
+        </a>
+      </p>
+      <ul className="flex flex-col gap-2">{children}</ul>
     </li>
   )
 }
@@ -555,6 +593,19 @@ export function HomePage({
     load.status === 'ready'
       ? load.items.find((view) => !view.broken && homeStepOf(view).text === NO_STEP)?.id
       : undefined
+  const row = (view: Overview) => (
+    <ProblemRow
+      key={view.id}
+      view={view}
+      emil={view.id === firstStuck}
+      onOpenProblem={actions.onOpenProblem}
+      onOpenProblemStage={actions.onOpenProblemStage}
+      selecting={selecting}
+      selected={selected.has(view.id)}
+      onToggle={() => toggle(view.id)}
+      onDelete={() => setDeleting([{ id: view.id, name: view.name }])}
+    />
+  )
   return (
     <div className="h-full overflow-auto bg-bg">
       <main className="mx-auto flex max-w-[1040px] flex-col gap-6 px-6 py-6">
@@ -587,19 +638,15 @@ export function HomePage({
           <>
             <ListHeader {...actions} selection={selection} />
             <ul aria-label="問題の一覧" className="flex flex-col gap-3">
-              {load.items.map((view) => (
-                <ProblemRow
-                  key={view.id}
-                  view={view}
-                  emil={view.id === firstStuck}
-                  onOpenProblem={actions.onOpenProblem}
-                  onOpenProblemStage={actions.onOpenProblemStage}
-                  selecting={selecting}
-                  selected={selected.has(view.id)}
-                  onToggle={() => toggle(view.id)}
-                  onDelete={() => setDeleting([{ id: view.id, name: view.name }])}
-                />
-              ))}
+              {homeGroupsOf(load.items).map(({ theme, items: rows }) =>
+                theme === null ? (
+                  rows.map(row)
+                ) : (
+                  <ThemeGroup key={theme.id} theme={theme} onOpenTheme={actions.onOpenTheme}>
+                    {rows.map(row)}
+                  </ThemeGroup>
+                ),
+              )}
             </ul>
           </>
         )}

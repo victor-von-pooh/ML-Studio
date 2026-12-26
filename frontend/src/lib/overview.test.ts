@@ -2,6 +2,7 @@ import { EMPTY, toProgress } from './progress'
 import screenNames from '../test/screen-names.json'
 
 import {
+  answerStepOf,
   formatTime,
   isDimmedDone,
   isFailedResult,
@@ -499,6 +500,94 @@ describe('問題のページの次にすること', () => {
       part_progress: [],
     })!
     expect(overviewStepOf(view, null)).toMatchObject({ stage: 'data', part: null })
+  })
+})
+
+describe('答えを確定してから次の問いへ進むまで', () => {
+  const next = (path: string) => ({ next: { label: '結論を見る', detail: '', path } })
+  const link = { id: 'aaaaaaaaaaaa', goal: '売り切れを減らす', question: 'q', order: 1 }
+  /** 推論の段階の進みと, テーマとのつながりから, すること */
+  const stepOf = (infer: unknown, theme: unknown = null, data: unknown = DONE) => {
+    const view = read({
+      id: '111111111111',
+      parts: [],
+      progress: { ...part({ data }), infer },
+      part_progress: [],
+      theme,
+    })!
+    return answerStepOf(view, overviewStepOf(view, null))
+  }
+
+  it('結論を見る所まで進むか, 全て済めば, 答えを確定して次へ進むことを出す', () => {
+    const start = {
+      to: 'answer',
+      answered: false,
+      label: '結論を確定して、次の問いへ進む',
+    }
+    expect(stepOf(mark('done', '', next('/results/r')))).toMatchObject(start)
+    expect(stepOf(mark('done'))).toMatchObject(start)
+    // 推論をやり直す段階や, 前の段階が残っている間は出さない
+    expect(stepOf(mark('done', '', next('/predict')))).toBeNull()
+    expect(stepOf(mark('stale', '', next('/results/r')))).toBeNull()
+    expect(stepOf(mark('done', '', next('/results/r')), null, mark('stale'))).toBeNull()
+    expect(stepOf(null)).toBeNull()
+  })
+
+  it('答えた後は, 見直し, 次の問い, 次の問いの問題作りのうち, 残っている 1 つを出す', () => {
+    const infer = mark('done', '', next('/results/r'))
+    const answered = { ...link, answered: true, review: false, next: null }
+    expect(stepOf(infer, { ...answered, answered: false })).toMatchObject({ answered: false })
+    expect(stepOf(infer, { ...answered, review: true })).toMatchObject({
+      to: 'answer',
+      label: '答えを見直す',
+    })
+    // 新しい推論の結果が出ていれば, 次の問いがあっても先に答えの見直しを出す
+    const renewed = stepOf(infer, {
+      ...answered,
+      review: true,
+      renewed: true,
+      decidable: true,
+      next: { question: 'n', text: '天気を足すか', problem: '222222222222' },
+    })
+    expect(renewed).toEqual({
+      to: 'answer',
+      answered: true,
+      title: '新しい推論の結果があります。',
+      detail: '答えを見直してください。',
+      label: '答えを見直す',
+    })
+    expect(stepOf(infer, answered)).toMatchObject({ to: 'answer', label: '次の問いへ進む' })
+    // 新しい結果では確定し直せなければ, 見直しを勧めずに次の問いを出す
+    const held = { ...answered, review: true, renewed: true, decidable: false }
+    const after = { question: 'n', text: '天気を足すか', problem: '222222222222' }
+    expect(stepOf(infer, { ...held, next: after })).toMatchObject({
+      to: 'problem',
+      label: '次の問いを開く',
+    })
+    expect(stepOf(infer, { ...held, next: { ...after, problem: null } })).toMatchObject({
+      to: 'theme',
+    })
+    expect(stepOf(infer, held)).toEqual({
+      to: 'answer',
+      answered: true,
+      title: '新しい推論の結果があります。',
+      detail: 'この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。',
+      label: '次の問いへ進む',
+    })
+    const following = { question: 'n', text: '天気を足すか', problem: '222222222222' }
+    expect(stepOf(infer, { ...answered, next: following })).toMatchObject({
+      to: 'problem',
+      title: '次の問い「天気を足すか」へ進む',
+    })
+    expect(stepOf(infer, { ...answered, next: { ...following, problem: null } })).toMatchObject({
+      to: 'theme',
+      label: 'テーマの画面で問題を作る',
+    })
+  })
+
+  it('テーマの値が無い応答と, 形の違う応答は, テーマに付いていないものとして読む', () => {
+    for (const theme of [undefined, null, 'x', { goal: '売り切れ' }, { id: 'a', order: '1' }])
+      expect(read({ id: '111111111111', theme })!.theme).toBeNull()
   })
 })
 
