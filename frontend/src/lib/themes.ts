@@ -48,9 +48,37 @@ export interface EvaluationInput {
   data: EvaluationData | null
 }
 
+/** 前のモデルが学習に使っていない行を, 評価に取り分けた記録 */
+export interface SetAside {
+  /** 引き継ぐ元の問題 */
+  problem: string
+  /** 取り分ける前のデータ */
+  original: EvaluationData
+  /** 次の問題に渡す残りの行 */
+  rest: EvaluationData
+  /** 評価に使う行の中身を見分ける値 */
+  evaluation_digest: string
+  evaluation_rows: number
+  rest_rows: number
+  /** 前のモデルが重複として落とすので, 評価にも残りにも入れなかった行の数 */
+  excluded_rows: number
+}
+
 /** 評価 */
 export interface Evaluation extends EvaluationInput {
   id: string
+  /** 取り分けた記録 (まだ取り分けていなければ null). 取り分けた後の `data` は, 評価に使う行になる */
+  set_aside: SetAside | null
+}
+
+/** 問いの問題を作ったときに渡したデータ (評価に使う行を除けなければ, 行の数は null で理由が入る) */
+export interface Passed {
+  /** 除いた行の中身を見分ける値 */
+  evaluation_digest: string | null
+  evaluation_rows: number | null
+  rest_rows: number | null
+  excluded_rows: number | null
+  reason: string | null
 }
 
 /** 付いている問題 (`missing` は消えたか. 分からなければ null) */
@@ -115,6 +143,8 @@ export interface Question {
   margin: number | null
   compare: string[]
   problem: ProblemRef | null
+  /** 問題を作ったときに渡したデータ (作っていなければ null) */
+  passed: Passed | null
   premises: Premise[]
   kept: { basis: Basis; kept_at: string } | null
   conclusions: Conclusion[]
@@ -198,14 +228,21 @@ const COMMON_NAME = /^(data|dataset|train|test|input|table|\d+)(\.[^/]+)?$/i
 const lastName = (source: string) => source.split('/').findLast((part) => part !== '') ?? source
 
 /**
+ * 評価のデータの, 使う人が選んだ場所 (データが無ければ null). 評価に使う行を取り分けた後の `data` は
+ * ML-Studio が書いた表なので, 取り分ける前の場所にする
+ */
+export const dataSourceOf = ({ data, set_aside }: Evaluation): string | null =>
+  set_aside?.original.source ?? data?.source ?? null
+
+/**
  * 評価のデータの呼び方. ファイルかフォルダの名前だけを出す. 名前だけでは分からないとき (ありふれた名前か,
  * テーマの中に同じ名前の別のデータがある) は, 取り込んだ問題の名前を添える
  */
 export function dataNameOf(theme: Theme, source: string): string {
   const name = lastName(source)
-  const doubled = theme.evaluations.some(
-    ({ data }) => data !== null && data.source !== source && lastName(data.source) === name,
-  )
+  const doubled = theme.evaluations
+    .map(dataSourceOf)
+    .some((other) => other !== null && other !== source && lastName(other) === name)
   if (!doubled && !COMMON_NAME.test(name)) return name
   const id = COPIED.exec(source)?.[1]
   const problem = theme.questions
@@ -253,20 +290,153 @@ const sameSet = (first: readonly unknown[], second: readonly unknown[]) =>
     second.map((item) => JSON.stringify(item)).sort(),
   )
 
+/** 評価に使う行を取り分けている間に出す文 */
+export const TAKING_ROWS =
+  '前のモデルが使っていない行を、評価用に取り分けています。データが大きいと、1 分ほどかかります。'
+
+/** 行の数を文にする (「2,402 行」) */
+const rowsText = (count: number) => `${count.toLocaleString('ja-JP')} 行`
+
+/** どちらにも入れなかった行があれば, 足しても元の行の数にならない理由を文にする (無ければ空) */
+const excludedText = (count: number) =>
+  count === 0
+    ? ''
+    : `前のモデルが重複として使わない ${rowsText(count)}は、どちらにも入れていません。`
+
+/** 評価に使う行を除いて渡した行の数 */
+export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'excluded_rows'>
+
 /**
- * 評価の変わった所を文にする (名前だけの直しは, 測った数が変わらないので入れない)
+ * 問題を作ったときに, 評価に使う行を除いて渡したことを文にする
+ *
+ * 後でデータを替えても正しい文になるように, 作ったときのこととして書く
+ *
+ * @param passed - 渡した行の数
+ */
+export const passedText = ({ evaluation_rows, rest_rows, excluded_rows }: PassedRows) =>
+  `前の問題のデータから、評価に使う ${rowsText(evaluation_rows)}を除いた ${rowsText(rest_rows)}を引き継ぎました。${excludedText(excluded_rows)}`
+
+/**
+ * 次の問いを足し直すと, 今の評価に使う行を除いたデータを渡せる, 前の問い (無ければ null)
+ *
+ * 今の行を取り分けた問題のほかから足すと, 評価に使う行を除けないことがある (間の問いで列を足したときなど)
+ */
+function againFrom(theme: Theme, evaluation: Evaluation, question: Question): Question | null {
+  const before = question.premises
+    .map((premise) => theme.questions.find((item) => item.id === premise.question))
+    .find((item) => item?.problem?.missing === false)
+  return before?.evaluation === evaluation.id &&
+    before.problem?.id === evaluation.set_aside?.problem
+    ? before
+    : null
+}
+
+/**
+ * 今の評価に使う行を除かずに渡した問いを文にする. 問題を作った後に, 別の行を取り分け直したときに起きる
+ *
+ * 問題を消すと, 作ったモデルも消えるので, 消して作り直すことは勧めない. 同じ文の次の問いは今ある問いを
+ * 開くので, 文を変えてもらう
+ *
+ * @param theme - テーマ
+ * @param evaluation - テーマの中の, 行を取り分けた評価
+ * @param questions - 今の評価に使う行を除かずに渡した問い
+ */
+function mixedRowsTexts(theme: Theme, evaluation: Evaluation, questions: Question[]): string[] {
+  const befores = questions.map((item) => againFrom(theme, evaluation, item))
+  return [...new Set(befores)].map((before) => {
+    const names = questions
+      .filter((_, index) => befores[index] === before)
+      .map((item) => questionNameOf(theme, item.id))
+      .join('、')
+    const again =
+      before === null
+        ? ''
+        : `${questionNameOf(theme, before.id)}から、今と違う文で次の問いを足し直すと、評価に使う行を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`
+    return `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。${again}`
+  })
+}
+
+/**
+ * 評価に使う行を取り分けたことと, 前のモデルと同じ行では比べられないか, 比べられる行が減る問いを文にする
+ *
+ * @param theme - テーマ
+ * @param evaluation - テーマの中の評価
+ * @returns 文の並び (どちらも無ければ空)
+ */
+export function evaluationRowsTexts(theme: Theme, evaluation: Evaluation): string[] {
+  const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
+  const taken = evaluation.set_aside
+  const given = used.filter((item) => item.passed?.rest_rows != null)
+  const isCurrent = (item: Question) => item.passed?.evaluation_digest === taken?.evaluation_digest
+  // 同じ理由の問いは 1 つの文にまとめる
+  const names = new Map<string, string[]>()
+  for (const { id, passed } of used)
+    if (passed?.reason)
+      names.set(passed.reason, [...(names.get(passed.reason) ?? []), questionNameOf(theme, id)])
+  return [
+    ...(taken === null
+      ? []
+      : [
+          `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+        ]),
+    ...(taken === null
+      ? []
+      : mixedRowsTexts(
+          theme,
+          evaluation,
+          given.filter((item) => !isCurrent(item)),
+        )),
+    ...[...names].map(
+      ([reason, items]) => `${items.join('、')}は、前のモデルと同じ行では比べられません。${reason}`,
+    ),
+  ]
+}
+
+/**
+ * 問いの問題を作るときに, 評価に使う行を取り分けるか (待つ時間が長くなることを伝えるため)
+ *
+ * @param theme - テーマ
+ * @param question - まだ問題の無い問い
+ */
+export function takesRows(theme: Theme, question: Question): boolean {
+  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const answered = theme.questions.filter((item) =>
+    question.premises.some((premise) => premise.question === item.id),
+  )
+  return (
+    evaluation?.method === 'fixed' &&
+    evaluation.data !== null &&
+    evaluation.set_aside === null &&
+    answered.some((item) => latestOf(item)?.evidence.some((one) => one.kind === 'result'))
+  )
+}
+
+/**
+ * 評価の変わった所を文にする
+ *
+ * 名前だけの直しは, 測った数が変わらないので入れない. 同じデータから評価に使う行を取り分けたことも,
+ * 使う人がデータを替えたのではないので入れない. ただし, 取り分け直して別の行になったことは伝える
  *
  * @param before - 答えを確定したときの評価
  * @param now - 今の評価
  * @returns 変わった所の文 (変わっていなければ空)
  */
-export function evaluationChanges(before: EvaluationInput, now: EvaluationInput): string[] {
+export function evaluationChanges(
+  before: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
+  now: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
+): string[] {
   const changes: string[] = []
+  const same = [now.data, now.set_aside?.original].some((data) => sameValue(before.data, data))
   if (before.metric.name !== now.metric.name)
     changes.push(`測る項目が「${before.metric.name}」から「${now.metric.name}」に変わりました。`)
   else if (before.metric.better !== now.metric.better)
     changes.push(`「${now.metric.name}」の良い向きが変わりました。`)
-  if (!sameValue(before.data, now.data)) changes.push('評価のデータが変わりました。')
+  if (!same)
+    changes.push(
+      before.set_aside && before.set_aside.original.source === now.set_aside?.original.source
+        ? '評価に使う行が変わりました。'
+        : '評価のデータが変わりました。',
+    )
   if (before.method !== now.method) changes.push('測り方が変わりました。')
   if (before.conditions !== now.conditions) changes.push('測る条件が変わりました。')
   if (!sameSet(before.guards, now.guards)) changes.push('守る線が変わりました。')

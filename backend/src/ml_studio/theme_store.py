@@ -1,8 +1,10 @@
 """
 テーマの記録を ML-Studio の保存場所に読み書きするモジュール
 
-1 つのテーマを themes/<id>/theme.yaml の 1 つのファイルに置く. 問いどうし,
-評価, 前提のつながりの決まりは, 書く前にここで確かめる
+1 つのテーマの記録を themes/<id>/theme.yaml の 1 つのファイルに置く. 問い
+どうし, 評価, 前提のつながりの決まりは, 書く前にここで確かめる. 評価に取り
+分けた行の表は, 同じテーマのフォルダの evaluations/ に置く (元の問題を消しても
+残り, テーマを消すと一緒に消えるように)
 
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
@@ -15,6 +17,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -33,29 +36,41 @@ from ml_studio.theme_records import (
     ConclusionBase,
     ConclusionInput,
     Evaluation,
+    EvaluationData,
     EvaluationEdit,
     EvaluationInput,
     Kept,
+    Passed,
     Premise,
     Question,
     QuestionDraft,
     QuestionEdit,
     QuestionInput,
     Seen,
+    SetAside,
     Theme,
     ThemeEdit,
     ThemeInput,
     current_basis,
+    evaluation_content,
     has_loop,
     now_stamp,
     premise_links,
     review_marks,
+    same_content,
+    same_data,
     same_premise,
+    use_set_aside,
 )
 
 # 保存場所の中の, テーマを置くディレクトリとファイルの名前
 THEMES_DIR_NAME = "themes"
 THEME_FILE = "theme.yaml"
+ROWS_DIR_NAME = "evaluations"
+
+# 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
+# 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
+LEFTOVER_SECONDS = 24 * 60 * 60
 
 # テーマ, 評価, 問いの識別子の形 (保存場所の外を指せないように)
 ID_PATTERN = re.compile(r"[0-9a-f]{12}")
@@ -87,6 +102,7 @@ UNDELETED = (
     "ください。"
 )
 TAKEN_QUESTION = "この問いには、もう問題が付いています。"
+CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答えの測り方がほかの画面で直されました。"
 NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
 NOTHING_SENT = "答えか、次の問いを書いてください。"
 NO_GOAL = "目指すことを入れてください。"
@@ -622,6 +638,12 @@ def build_question(
     question = Question(
         **data.model_dump(exclude={"premises", "revision"}),
         id=before.id if before else new_id(),
+        # 別の問題に替えたら, 渡したデータの記録は当てはまらない
+        passed=(
+            before.passed
+            if before and before.problem == data.problem
+            else None
+        ),
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -1273,6 +1295,108 @@ class ThemeStore:
                 raise ThemeError(500, UNDELETED) from error
         shutil.rmtree(removing, ignore_errors=True)
 
+    def rows_place(self, theme_id: str) -> Path:
+        """
+        取り分けた行の表を書く, まだ無いフォルダの場所を決める関数
+
+        毎回新しい名前にする. 待つのをやめた取り分けは推論の段階で続いている
+        ことがあり, 同じ名前を使うと 2 つの書き込みが混ざるため
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+
+        Returns
+        ----------
+        place: Path
+            フォルダの絶対パス (作らない)
+        """
+        places = (
+            self.themes_dir.expanduser().resolve() / theme_id / ROWS_DIR_NAME
+        )
+        place = places / new_id()
+        while place.exists():
+            place = places / new_id()
+
+        return place
+
+    def clear_rows(self, stored: StoredTheme) -> None:
+        """
+        取り分けた行のフォルダのうち, 記録のどこからも使われていないものを
+        消す関数
+
+        記録を残す前に止まったものと, 待つのをやめた後に書き終わったものが
+        残るため. 前の答えに残した評価が使うものは消さない
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            テーマ
+
+        Returns
+        ----------
+        None
+        """
+        if stored.theme is None:
+            return
+        written = render(stored.theme)
+        limit = time.time() - LEFTOVER_SECONDS
+        for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
+            try:
+                old = child.lstat().st_mtime < limit
+            except OSError:
+                continue
+            done = ID_PATTERN.fullmatch(child.name) is not None
+            unused = child.name not in written if done else old
+            if unused and child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+
+    def set_aside(
+        self,
+        theme_id: str,
+        before: Evaluation,
+        data: EvaluationData,
+        made: SetAside,
+    ) -> StoredTheme:
+        """
+        評価のデータを取り分けた評価の行に替え, 取り分けた記録を残す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        before: Evaluation
+            取り分ける前に読んだ評価
+        data: EvaluationData
+            評価に使う行の表
+        made: SetAside
+            取り分けた記録
+
+        Returns
+        ----------
+        stored: StoredTheme
+            記録したテーマ. 確定した答えに, 新しい見直しの印は付かない
+
+        Raises
+        ----------
+        ThemeError
+            取り分けている間に評価が直されていれば 409, 消されていれば 404,
+            ほかは change と同じ場合
+        """
+
+        def edit(theme: Theme) -> None:
+            evaluation = get_evaluation(theme, before.id)
+            if not same_content(
+                evaluation_content(evaluation), evaluation_content(before)
+            ):
+                raise ThemeError(409, CHANGED_EVALUATION)
+            use_set_aside(theme, evaluation, data, made)
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
     def add_evaluation(
         self, theme_id: str, data: EvaluationInput
     ) -> StoredTheme:
@@ -1312,6 +1436,9 @@ class ThemeStore:
         """
         評価を直す関数
 
+        データを替えると, 評価に使う行を取り分けた記録は当てはまらなくなる
+        ので外す. 次の問いへ進むときに, 替えたデータから取り分け直す
+
         Parameters
         ----------
         theme_id: str
@@ -1333,11 +1460,15 @@ class ThemeStore:
         """
 
         def edit(theme: Theme) -> None:
-            index = theme.evaluations.index(
-                get_evaluation(theme, evaluation_id)
-            )
-            theme.evaluations[index] = Evaluation(
-                **data.model_dump(exclude={"revision"}), id=evaluation_id
+            before = get_evaluation(theme, evaluation_id)
+            theme.evaluations[theme.evaluations.index(before)] = Evaluation(
+                **data.model_dump(exclude={"revision"}),
+                id=evaluation_id,
+                set_aside=(
+                    before.set_aside
+                    if same_data(before.data, data.data)
+                    else None
+                ),
             )
 
         stored = self.change(theme_id, data.revision, edit)
@@ -1683,6 +1814,7 @@ class ThemeStore:
         question_id: str,
         problem: str,
         before: Optional[str] = None,
+        passed: Optional[Passed] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -1697,6 +1829,8 @@ class ThemeStore:
             作った問題の識別子
         before: Optional[str] = None
             問いに付いていた, 消えた問題の識別子. 付いていなければ None
+        passed: Optional[Passed] = None
+            作った問題に渡したデータの記録
 
         Returns
         ----------
@@ -1715,6 +1849,7 @@ class ThemeStore:
             if question.problem != before:
                 raise ThemeError(409, TAKEN_QUESTION)
             question.problem = problem
+            question.passed = passed
 
         stored = self.change(theme_id, None, edit)
 

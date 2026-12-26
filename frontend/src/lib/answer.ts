@@ -58,6 +58,8 @@ export interface AnswerSource {
    * (言い切れれば null)
    */
   undecided: { reason: string; next: string; path: string | null } | null
+  /** 次の問いへ進むときに, 評価に使う行を取り分けるか */
+  sets_aside: boolean
 }
 
 /** `POST /api/studio/problems/{識別子}/answer` の応答 */

@@ -8,6 +8,7 @@ API を通す. 問いと評価を問題にも書いておくのは, 段階のア
 
 import asyncio
 import logging
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Optional, TypeVar
 
@@ -23,7 +24,7 @@ from ml_studio.stages import (
     is_identifier,
     text,
 )
-from ml_studio.theme_records import Question, Theme, filled
+from ml_studio.theme_records import EvaluationData, Question, Theme, filled
 from ml_studio.theme_store import ThemeError
 
 LOGGER = logging.getLogger(__name__)
@@ -40,7 +41,14 @@ MAKE_SECONDS = 3600.0
 MAX_PROBLEM_NAME = 80
 
 # 問題に書かない, 問いの項目 (テーマの中だけで使う)
-THEME_ONLY = ("evaluation", "problem", "premises", "kept", "conclusions")
+THEME_ONLY = (
+    "evaluation",
+    "problem",
+    "premises",
+    "kept",
+    "conclusions",
+    "passed",
+)
 
 
 def problem_name(question: Question) -> str:
@@ -112,8 +120,9 @@ class ThemeProblems:
         self.client = client
         self.owner = StageClient(apis, timeout, calls=THEME_CALLS)
         self.seconds = seconds
-        # 問題を作るのは 1 つずつ (同じ問いの問題を 2 つ作らないように)
-        self.making = asyncio.Lock()
+        # 問題を作るのは, テーマごとに 1 つずつ (同じ問いの問題を 2 つ作らない
+        # ように. 取り分けに時間がかかるので, ほかのテーマは待たせない)
+        self.making: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def rows(self) -> dict[str, dict[str, Any]]:
         """
@@ -217,7 +226,7 @@ class ThemeProblems:
             content = {
                 "id": theme.id,
                 "question": filled(question, THEME_ONLY),
-                "evaluation": filled(evaluation),
+                "evaluation": filled(evaluation, ("set_aside",)),
             }
             try:
                 await stages.put(
@@ -308,7 +317,9 @@ class ThemeProblems:
 
         return changed
 
-    async def create(self, source: str, name: str) -> str:
+    async def create(
+        self, source: str, name: str, data: Optional[EvaluationData] = None
+    ) -> str:
         """
         前の問題の答えとデータを引き継いで, 次の問いの問題を作る関数
 
@@ -318,6 +329,9 @@ class ThemeProblems:
             前の問題の識別子
         name: str
             次の問いの問題の名前
+        data: Optional[EvaluationData] = None
+            前の問題のデータの代わりに渡す表. None なら前の問題のデータを
+            引き継ぐ
 
         Returns
         ----------
@@ -330,10 +344,13 @@ class ThemeProblems:
             作れない場合 (段階の側は, 途中で失敗すると何も残さない)
         """
         stages = self.owner.for_request(MAKE_SECONDS)
+        sent: dict[str, Any] = {"name": name}
+        if data is not None:
+            sent["data"] = {"path": data.source, "options": data.options}
         body: Any = await stages.post(
             "problem",
             f"/problems/{source}/next",
-            {"name": name},
+            sent,
             timeout=MAKE_SECONDS,
         )
         problem = body.get("id") if isinstance(body, dict) else None

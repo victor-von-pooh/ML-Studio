@@ -349,7 +349,8 @@ def theme_links(
         (何番目の問いか), answered (答えを確定したか), review (見直しが必要
         か), next (この答えを前提にした問いの question, text, problem. 問題が
         今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
-        無いか消えていれば problem は None. 問いが無ければ None) への表
+        無いか消えていれば problem は None. 問いが無ければ None), passed
+        (問題を作ったときに渡したデータの記録. 無ければ None) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -377,6 +378,9 @@ def theme_links(
                 "order": order,
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
+                "passed": (
+                    question.passed.model_dump() if question.passed else None
+                ),
                 "next": {
                     "question": after[0].id,
                     "text": after[0].text,

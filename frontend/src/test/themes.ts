@@ -20,8 +20,33 @@ export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => (
   method: 'fixed',
   conditions: null,
   data: { source: '/data/sales.csv', loader: null, options: null },
+  set_aside: null,
   ...changed,
 })
+
+/** 評価に使う行を取り分けた後の評価 (答えを確定したときの評価は evaluationOf のまま) */
+export const takenOf = (changed: Partial<Evaluation> = {}): Evaluation =>
+  evaluationOf({
+    data: {
+      source: `/store/themes/${THEME}/evaluations/0f1e2d3c4b5a/sales_evaluation.csv`,
+      loader: 'csv',
+      options: {},
+    },
+    set_aside: {
+      problem: PROBLEM,
+      original: evaluationOf().data!,
+      rest: {
+        source: `/store/themes/${THEME}/evaluations/0f1e2d3c4b5a/sales_rest.csv`,
+        loader: 'csv',
+        options: {},
+      },
+      evaluation_digest: 'a'.repeat(64),
+      evaluation_rows: 598,
+      rest_rows: 2402,
+      excluded_rows: 0,
+    },
+    ...changed,
+  })
 
 /** 1 つ目の問いの答え */
 export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => ({
@@ -63,6 +88,7 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   margin: null,
   compare: [],
   problem: { id: PROBLEM, name: '需要', missing: false },
+  passed: null,
   premises: [],
   kept: null,
   conclusions: [conclusionOf()],
@@ -99,7 +125,7 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
-  const { id: _, ...evaluation } = evaluationOf()
+  const { id: _, set_aside: __, ...evaluation } = evaluationOf()
   return {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,
@@ -143,6 +169,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     },
     verdicts: ['good', 'unclear', 'bad'],
     undecided: null,
+    sets_aside: false,
     ...changed,
   }
 }

@@ -14,7 +14,7 @@ from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from ml_studio import theme_store
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_api import MISSING_ATTACHED, MISSING_EVIDENCE
-from ml_studio.theme_records import METHOD_NAMES, Theme
+from ml_studio.theme_records import FORMAT_VERSION, METHOD_NAMES, Theme
 from ml_studio.theme_store import (
     CHANGED_THEME,
     LOCKED_FILE,
@@ -2183,7 +2183,7 @@ def test_newer_file(themes: Themes) -> None:
     theme = themes.start()
     path = themes.file(theme)
     record = yaml.safe_load(path.read_text(encoding="utf-8"))
-    record.update(format_version=2, later="新しい項目")
+    record.update(format_version=FORMAT_VERSION + 1, later="新しい項目")
     path.write_text(yaml.safe_dump(record), encoding="utf-8")
     found = themes.read(theme)
     assert found["broken"] and found["reason"] == NEWER_FILE
@@ -2405,7 +2405,7 @@ def test_file_shape(themes: Themes) -> None:
         margin=0,
     )
     text = themes.file(theme).read_text(encoding="utf-8")
-    assert text.startswith("format_version: 1\nid: ")
+    assert text.startswith(f"format_version: {FORMAT_VERSION}\nid: ")
     assert "goal: 廃棄を減らす\n" in text
     record = yaml.safe_load(text)
     assert set(record) == {
@@ -2418,6 +2418,16 @@ def test_file_shape(themes: Themes) -> None:
         "evaluations",
         "questions",
     }
+    assert set(record["evaluations"][0]) == {
+        "id",
+        "name",
+        "metric",
+        "guards",
+        "method",
+        "conditions",
+        "data",
+        "set_aside",
+    }
     question = record["questions"][0]
     assert set(question) == {
         "id",
@@ -2428,6 +2438,7 @@ def test_file_shape(themes: Themes) -> None:
         "margin",
         "compare",
         "problem",
+        "passed",
         "premises",
         "kept",
         "conclusions",

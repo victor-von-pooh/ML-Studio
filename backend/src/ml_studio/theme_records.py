@@ -32,8 +32,8 @@ from ml_studio.stages import is_identifier
 
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
-# ない)
-FORMAT_VERSION: Literal[1] = 1
+# ない). 2 で, 評価の set_aside と問いの passed を足した
+FORMAT_VERSION: Literal[2] = 2
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す
 
@@ -205,8 +205,31 @@ def check_depth(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
     return value
 
 
+def upgrade_version(value: Any) -> Any:
+    """
+    前の形のバージョンを, 今のバージョンにする関数
+
+    足した項目は全て任意なので, 中身は直さずに今の形として読める
+
+    Parameters
+    ----------
+    value: Any
+        ファイルの format_version
+
+    Returns
+    ----------
+    version: Any
+        1 なら FORMAT_VERSION, ほかはそのまま (今のバージョンでなければ,
+        読むときに断る)
+    """
+    version = FORMAT_VERSION if type(value) is int and value == 1 else value
+
+    return version
+
+
 # 欄の値の型. 必ず書く文, 書かなくてよい文, 有限の数 (真偽値と文字列は数と
-# みなさない), 段階が付けた識別子と, 上の表の値.
+# みなさない), 1 行以上の表の行の数, 除いた行の数, ファイルの中身の sha256,
+# 段階が付けた識別子と, 上の表の値.
 # 送られた内容と記録の両方をこの型で読むので, 後から厳しくしない (前に保存した
 # 記録が読めなくなる). 断る決まりを増やすときは, 送る項目だけのクラス (...Input)
 # か保存する側に書く
@@ -214,6 +237,9 @@ Text = Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
 OptionalText = Annotated[Optional[Text], BeforeValidator(blank_to_none)]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 Margin = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=0)]
+RowCount = Annotated[int, Field(strict=True, ge=1)]
+Excluded = Annotated[int, Field(strict=True, ge=0)]
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, AfterValidator(check_identifier)]
 Kind = Annotated[str, AfterValidator(one_of(KIND_NAMES))]
 Method = Annotated[str, AfterValidator(one_of(METHOD_NAMES))]
@@ -306,9 +332,30 @@ class EvaluationEdit(EvaluationInput, Seen):
     pass
 
 
-# 評価
+# 前のモデルが学習に使っていない行を, 評価に取り分けた記録. 取り分けた後の
+# 評価のデータは, 評価に使う行の表になる. problem は引き継ぐ元の問題,
+# original は取り分ける前のデータ, rest は次の問題に渡す残りの行の表,
+# excluded_rows は, 前のモデルが重複として落とすので, 評価にも残りにも入れな
+# かった行の数 (3 つの行の数を足すと, 取り分ける前の行の数になる).
+# 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるためと,
+# 取り分け直した行が前と同じかを確かめるために, ファイルの sha256 も持つ
+# (evaluation_digest は, 評価に使う行の表のもの)
+class SetAside(Record):
+    problem: Identifier
+    original: EvaluationData
+    original_digest: Digest
+    evaluation_digest: Digest
+    rest: EvaluationData
+    rest_digest: Digest
+    evaluation_rows: RowCount
+    rest_rows: RowCount
+    excluded_rows: Excluded
+
+
+# 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く
 class Evaluation(EvaluationBase):
     id: str
+    set_aside: Optional[SetAside] = None
 
 
 # 前提にする結論 (問いと, その何番目の結論か)
@@ -451,9 +498,24 @@ class QuestionEdit(QuestionInput, Seen):
     pass
 
 
+# 問いの問題を作ったときに, 前の問題から渡したデータ. 評価に使う行を除いて
+# 渡したなら 3 つの行の数 (SetAside と同じもの) を, 除けなかったなら, 前の
+# モデルと同じ行では比べられない理由を持つ. 同じ評価を使う問いでも, 渡した
+# データは問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
+# た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
+# 行が入っていることがあるので, 今の評価と見比べるために持つ
+class Passed(Record):
+    evaluation_digest: Optional[Digest] = None
+    evaluation_rows: Optional[RowCount] = None
+    rest_rows: Optional[RowCount] = None
+    excluded_rows: Optional[Excluded] = None
+    reason: OptionalText = None
+
+
 # 問い
 class Question(QuestionBase):
     id: str
+    passed: Optional[Passed] = None
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -559,7 +621,9 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Literal[1] = FORMAT_VERSION
+    format_version: Annotated[Literal[2], BeforeValidator(upgrade_version)] = (
+        FORMAT_VERSION
+    )
     id: str
     created_at: AwareDatetime
     updated_at: AwareDatetime
@@ -843,11 +907,12 @@ def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        名前のほかの, 書いてある項目 (守る線は順をそろえたもの). 名前を直した
-        だけなら測った数は変わらないので除く. 識別子は, 名前にしか違いの出て
-        いない別の評価に替えたことが分かるように入れる
+        名前と取り分けた記録のほかの, 書いてある項目 (守る線は順をそろえた
+        もの). 名前を直しただけなら測った数は変わらないので除く. 取り分けた
+        ことは, データの場所に表れる. 識別子は, 名前にしか違いの出ていない
+        別の評価に替えたことが分かるように入れる
     """
-    content = filled(evaluation, ("name",))
+    content = filled(evaluation, ("name", "set_aside"))
     if "guards" in content:
         content["guards"] = sorted(
             content["guards"],
@@ -855,6 +920,141 @@ def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
         )
 
     return content
+
+
+def same_reading(
+    first: Optional[EvaluationData], second: Optional[EvaluationData]
+) -> bool:
+    """
+    2 つのデータの読み方が同じかを返す関数 (場所は見ない)
+
+    Parameters
+    ----------
+    first: Optional[EvaluationData]
+        片方のデータ
+    second: Optional[EvaluationData]
+        もう片方のデータ
+
+    Returns
+    ----------
+    same: bool
+        読み込みと, 読み方の設定が同じなら True. どちらかが無ければ, 両方
+        とも無いときだけ True
+    """
+    if first is None or second is None:
+        return first is second
+    same = same_content(
+        filled(first, ("source",)), filled(second, ("source",))
+    )
+
+    return same
+
+
+def same_data(
+    first: Optional[EvaluationData], second: Optional[EvaluationData]
+) -> bool:
+    """
+    2 つのデータの場所と読み方が同じかを返す関数
+
+    Parameters
+    ----------
+    first: Optional[EvaluationData]
+        片方のデータ
+    second: Optional[EvaluationData]
+        もう片方のデータ
+
+    Returns
+    ----------
+    same: bool
+        場所も読み方も同じなら True
+    """
+    places = [item.source if item else None for item in (first, second)]
+    same = places[0] == places[1] and same_reading(first, second)
+
+    return same
+
+
+def same_rows(
+    evaluation: Evaluation, data: EvaluationData, made: SetAside
+) -> bool:
+    """
+    取り分けた評価の行と残りの行が, 取り分け直したものと同じかを返す関数
+
+    同じデータから取り分け直しても, 前のモデルが分け方を変えて学習し直して
+    いれば別の行になる. そのため, 取り分ける前のデータではなく, 取り分けた表
+    を比べる
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+    data: EvaluationData
+        取り分け直した, 評価に使う行の表
+    made: SetAside
+        取り分け直した記録
+
+    Returns
+    ----------
+    same: bool
+        評価に使う行の中身と読み方も, 残りの行の中身も同じなら True. まだ
+        取り分けていない評価なら False
+    """
+    taken = evaluation.set_aside
+    same = (
+        taken is not None
+        and taken.evaluation_digest == made.evaluation_digest
+        and taken.rest_digest == made.rest_digest
+        and same_reading(evaluation.data, data)
+    )
+
+    return same
+
+
+def use_set_aside(
+    theme: Theme, evaluation: Evaluation, data: EvaluationData, made: SetAside
+) -> None:
+    """
+    評価のデータを, 取り分けた評価の行に替える関数
+
+    測る行を決めただけで, 答えも線も変わっていないので, 確定した答えに見直し
+    の印を付けない. 答えに残した評価の中身のうち, 替える前の評価と同じデータ
+    を指すものと, 前にも全く同じ行を取り分けていたものを一緒に替える. 前と
+    違う行になったなら, その答えは別の行で測ったものなので替えず, 印を残す.
+    ほかの項目はそのまま残すので, 測る項目などを替えて付いていた印は, その
+    項目を元に戻すまで消えない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (中を直す)
+    evaluation: Evaluation
+        テーマの中の評価
+    data: EvaluationData
+        評価に使う行の表
+    made: SetAside
+        取り分けた記録
+
+    Returns
+    ----------
+    None
+    """
+    before = evaluation.data
+    kept = [
+        basis.evaluation
+        for question in theme.questions
+        for basis in (
+            *(past.basis for past in question.conclusions),
+            *([question.kept.basis] if question.kept else []),
+        )
+        if basis.evaluation.id == evaluation.id
+        and (
+            same_data(basis.evaluation.data, before)
+            or same_rows(basis.evaluation, data, made)
+        )
+    ]
+    for item in (evaluation, *kept):
+        item.data = data.model_copy(deep=True)
+        item.set_aside = made.model_copy(deep=True)
 
 
 def answer_content(conclusion: Conclusion) -> dict[str, Any]:

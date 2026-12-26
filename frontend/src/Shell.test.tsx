@@ -4064,6 +4064,30 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(here()).toBe(`/overview?project=${NEXT}`)
   })
 
+  it('評価に使う行を除いて作った問題では, データの所にその行の数を出す', async () => {
+    mockProblems([first, second])
+    const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }
+    const body = (theme: unknown) => ({ ...derivedOverview(NEXT), name: second.name, theme })
+    studio.byId[NEXT] = { status: 200, body: body({ ...link, order: 2, next: null, passed }) }
+    studio.byId['111111111111'] = {
+      status: 200,
+      body: body({
+        ...link,
+        passed: { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: '理由' },
+      }),
+    }
+    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+    render(<Shell />)
+    expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
+      '前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。',
+    )
+    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
+      target: { value: '111111111111' },
+    })
+    await screen.findByText(/1 つ目の問い/)
+    expect(screen.queryByTestId('overview-note-data')).toBeNull()
+  })
+
   it('答えた後に新しい推論の結果が出たら, バーも問題のページも答えの見直しへ進める', async () => {
     mockProblems([first, second])
     studio.byId['111111111111'] = {

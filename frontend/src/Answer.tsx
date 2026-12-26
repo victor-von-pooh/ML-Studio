@@ -39,6 +39,7 @@ import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { formatTime } from './lib/overview'
 import {
   ANSWER_VERDICTS,
+  TAKING_ROWS,
   callStudio,
   dayOf,
   numberOf,
@@ -872,7 +873,9 @@ function Ready({
         >
           {busy && hasNext && (
             <p role="status" className="text-[13px] text-ink-2">
-              次の問いの問題を作っています。データが大きいと、しばらくかかります。
+              {source.sets_aside
+                ? TAKING_ROWS
+                : '次の問いの問題を作っています。データが大きいと、しばらくかかります。'}
             </p>
           )}
         </Submit>
