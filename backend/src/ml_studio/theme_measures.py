@@ -3,7 +3,8 @@
 
 測るのは推論の段階で, ここは何を測るかを決めて渡し, 返事を覚えておくだけに
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
-では決め直さない
+では決め直さない. 学習に使った行が混ざっていないかを確かめられないときだけは,
+「使ってよい」を「条件付き」にする (theme_reports の careful_reply)
 
 画面を開いたとき, 答えを確定するとき, 「このままでよい」を選んだときは, いつも
 推論の段階に測ってもらう. 推論の段階は推論パッケージとデータの中身で同じものかを
@@ -25,12 +26,14 @@ from typing import Any, NamedTuple, Optional
 
 from ml_quest import with_theme
 from ml_quest.parts import THEME_KEY
+from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_columns import (
     UNFINISHED,
     Unwidened,
     added_data,
+    has_added,
     widen_rows,
 )
 from ml_studio.theme_drafts import mapping, split_sentences
@@ -44,7 +47,9 @@ from ml_studio.theme_records import (
     shared_evaluation,
 )
 from ml_studio.theme_reports import (
+    careful_reply,
     few_text,
+    is_checked,
     left_counts,
     measured_draft,
     measured_evidence,
@@ -461,9 +466,36 @@ def is_refused(measured: Measured) -> bool:
     return refused
 
 
+def is_doubtful(measured: Measured) -> bool:
+    """
+    新しいモデルを測れたのに, 学習に使った行が混ざっていないかを確かめられない
+    かを返す関数
+
+    足した列をモデルが使わなければ, 評価に使う行のままでも測れる. ただし学習に
+    使った行とは列が違うので, 同じ行があっても見分けられない
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+
+    Returns
+    ----------
+    doubtful: bool
+        測れていないか, 見分けられていれば False
+    """
+    doubtful = measured.reply is not None and not is_checked(measured.reply)
+
+    return doubtful
+
+
 def checked_rows(measured: Measured, total: Optional[int]) -> Measured:
     """
-    測れた行が少なすぎるときは, 測らなかったことにする関数
+    足した列の値を入れて測れた行が少なすぎるときは, 測らなかったことにする関数
+
+    列を足していなければ, 新しいモデルが学習に使った行を除いた残りの行で, いつ
+    もどおりに測る. 行が少ない分は幅に表れ, 残った行の偏りは答えを控えめにして
+    いる
 
     Parameters
     ----------
@@ -475,10 +507,13 @@ def checked_rows(measured: Measured, total: Optional[int]) -> Measured:
     Returns
     ----------
     checked: Measured
-        半分以上の行で測れていれば measured. そうでなければ理由だけ
+        足した列の値を入れていないか, 半分以上の行で測れていれば measured.
+        そうでなければ理由だけ
     """
     reply = measured.reply
-    if reply is None or total is None or reply["measurement"]["unit"] != "行":
+    if reply is None or total is None or "widened" not in reply:
+        return measured
+    if reply["measurement"]["unit"] != "行":
         return measured
     few = few_text(total, left_counts(reply))
     checked = measured if few is None else Measured(None, few)
@@ -621,7 +656,7 @@ class Measures:
             lost = BROKEN_OTHER if broken else text(other.get("reason"))
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
-        measured = Measured(reply)
+        measured = Measured(careful_reply(dict(reply)))
 
         return measured
 
@@ -634,8 +669,8 @@ class Measures:
         before: Measured,
     ) -> Measured:
         """
-        評価に使う行に無い列をモデルが使うときに, 問題のデータから足した列の
-        値を入れて測り直す関数
+        取り分けたままの行では測れないか, 学習に使った行を見分けられないとき
+        に, 問題のデータから足した列の値を入れて測り直す関数
 
         Parameters
         ----------
@@ -655,7 +690,8 @@ class Measures:
         measured: Measured
             足した列の値を入れた行で測った結果. 問題のデータが, 渡した残り
             の行のままか, 測り直しても測れるものが増えなければ before. 新しい
-            モデルを測れないままなら, 列の値を入れられない理由
+            モデルを測れないままか, before が学習に使った行を見分けられていな
+            ければ, 列の値を入れられない理由
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
@@ -707,7 +743,15 @@ class Measures:
                     }
                     found = Measured({**found.reply, "widened": counts})
         worse = found.reply is None or is_refused(found)
-        measured = before if before.reply is not None and worse else found
+        if before.reply is None or not worse:
+            return found
+        # 学習に使った行が混ざっているかもしれない数には戻さない. 列を足して
+        # いなければ, 値を入れられないのは当たり前なので, 今までどおりに測る
+        measured = before
+        if is_doubtful(before) and await run_in_threadpool(
+            has_added, evaluation.data, data
+        ):
+            measured = found
 
         return measured
 
@@ -767,7 +811,7 @@ class Measures:
         if reply.get("left_out_effect") and not effect:
             return None
         changed = {"answer": answer, "left_out_effect": effect or None}
-        renewed = {**reply, **changed} if answer else None
+        renewed = careful_reply({**reply, **changed}) if answer else None
 
         return renewed
 
@@ -823,7 +867,7 @@ class Measures:
                 if judged is not None:
                     return Measured(judged)
         measured = await self.measure(subject, question, asked)
-        if is_refused(measured):
+        if is_refused(measured) or is_doubtful(measured):
             measured = await self.measure_widened(
                 problem, attached, subject, asked, measured
             )

@@ -125,7 +125,7 @@ class Meter:
         # 今のやり方の current から), 受けた内容, 測るのにかかる秒数, 測るとき
         # に起こすエラー (HTTPException なら断る文, ほかは返事をせずに落ちる),
         # 無い推論パッケージ, 測れない推論パッケージとその理由, 学習に使った行
-        # を照らし合わせられたか
+        # を照らし合わせられない推論パッケージ
         self.hits: dict[str, Hits] = {
             "b-1": hits_of(60),
             NEW_BUNDLE: hits_of(80),
@@ -137,7 +137,7 @@ class Meter:
         self.refusal: Optional[Exception] = None
         self.gone: set[str] = set()
         self.broken: dict[Optional[str], str] = {}
-        self.checked = True
+        self.unchecked: set[str] = set()
         self.kept: dict[str, dict[str, Any]] = {}
 
     def result(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -179,7 +179,7 @@ class Meter:
             "2026-11-03T10:00:00+09:00",
             "data-1",
             {"learned": self.hits[name].count(None)},
-            None if name in kinds else self.checked,
+            None if name in kinds else name not in self.unchecked,
         )
         # 本物と同じく, 同じ場所で作り直したモデルは番号が変わる
         content = json.dumps(items).encode()

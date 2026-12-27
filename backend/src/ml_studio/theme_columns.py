@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
+from ml_quest import read_columns
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, text
@@ -128,6 +129,34 @@ async def added_data(
     found = None if digest in (None, made.rest_digest) else data
 
     return found
+
+
+def has_added(before: EvaluationData, data: EvaluationData) -> bool:
+    """
+    問題のデータに, 評価に使う行に無い列があるかを返す関数
+
+    Parameters
+    ----------
+    before: EvaluationData
+        評価に使う行の表
+    data: EvaluationData
+        次の問題のデータ (added_data の値)
+
+    Returns
+    ----------
+    added: bool
+        列の名前を読めて, 足した列が無いと分かったときだけ False
+    """
+    try:
+        known, names = (
+            set(read_columns(item.source)) for item in (before, data)
+        )
+    except Exception:
+        # (壊れた Excel など, 読む道具ごとに違う例外が出る)
+        return True
+    added = not names <= known
+
+    return added
 
 
 async def widen_rows(

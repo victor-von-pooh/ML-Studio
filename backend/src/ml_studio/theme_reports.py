@@ -2,8 +2,9 @@
 前のモデルと同じ行で測った結果を, 読んで分かる文と表にするモジュール
 
 数と幅の計算, 「使ってよいか」の答えは推論の段階が返したものをそのまま使い, ここ
-では言い方だけを決める. 答えを確定する画面, 答えの下書き, 根拠に残す文は, どれも
-ここの文を使う
+では言い方だけを決める. ただし, 学習に使った行が混ざっていないかを確かめられない
+ときの「使ってよい」だけは「条件付き」にする (careful_reply). 答えを確定する画
+面, 答えの下書き, 根拠に残す文は, どれもここの文を使う
 
 並べて見せる数は, 同じ件にそろえた値だけにする. 前のモデルは, 差 (gap) に入って
 いる値を使う. 前のモデルを測れた全ての件の値 (other) は, 件が違うと差の向きと
@@ -14,7 +15,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
-from ml_quest import METRIC_NAMES, Interval
+from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BETTER,
     difference_side,
@@ -75,13 +76,29 @@ ADDED_COLUMNS = (
 )
 SHOWN_COLUMNS = 3
 
-# 新しいモデルが学習に使った行が多く, 測れる行が少なすぎて比べないときの文. 残っ
-# た行が元の行と偏りなく似ているとは言えないので, 外した行が半分を超えたら測ら
-# ない
+# 足した列の値を入れられる行が少なすぎて, 比べないときの文 (初めの文は, 測れる
+# 行が 1 つも無いときと, 少しはあるとき). 残った行が元の行と偏りなく似ていると
+# は言えないので, 外した行が半分を超えたら測らない
+NONE_LEFT = (
+    "評価用に取り分けた {} 行をどれも測れないので、前のモデルとは比べません。"
+)
 TOO_FEW = (
     "評価用に取り分けた {} 行のうち {} 行しか測れないので、前のモデルとは比べ"
-    "ません。{}この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを"
-    "足した表に替えて学習し直すと、比べられます。"
+    "ません。"
+)
+REWRITTEN_ROWS = (
+    "前からある列の値か書き方が変わった行も、無い行に数えています。"
+)
+SAME_ORDER = (
+    "この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを足した表に"
+    "替えて学習し直すと、比べられます。"
+)
+
+# 新しいモデルが学習に使った行が混ざっていないかを確かめられないまま, 「使って
+# よい」とは答えないことの文. 答えの理由の後ろに続ける
+UNCHECKED_ANSWER = (
+    "ただし、新しいモデルが学習に使った行が混ざっていないかを確かめられないの"
+    "で、使ってよいとは言い切れません。"
 )
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
@@ -712,15 +729,76 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
     Returns
     ----------
     sentence: Optional[str]
-        比べない理由と, 次にすること. 半分以上を測れるか, 学習し直しても
-        半分に届かなければ None
+        比べない理由と, 次にすること. 半分以上を測れるか, 同じ行を 1 つに
+        決められない行だけで半分を超え, 前の問題と同じ行の表に替えても半分に
+        届かなければ None
     """
     count = total - sum(left.values())
-    if count * 2 >= total or (count + left.get("learned", 0)) * 2 < total:
+    if count * 2 >= total or left.get("undecided", 0) * 2 > total:
         return None
-    sentence = TOO_FEW.format(f"{total:,}", f"{count:,}", left_text(left))
+    head = TOO_FEW if count else NONE_LEFT
+    sentence = "".join(
+        [
+            head.format(f"{total:,}", f"{count:,}"),
+            left_text(left),
+            REWRITTEN_ROWS if left.get("missing") else "",
+            SAME_ORDER,
+        ]
+    )
 
     return sentence
+
+
+def is_checked(reply: Mapping[str, Any]) -> bool:
+    """
+    新しいモデルが学習に使った行が混ざっていないかを, 確かめて測ったかを返す
+    関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    checked: bool
+        学習に使った行を見分けられていれば True
+    """
+    checked = reply["measurement"]["learned_checked"] is True
+
+    return checked
+
+
+def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
+    """
+    学習に使った行が混ざっていないかを確かめられないときは, 「使ってよい」を
+    「条件付き」にする関数
+
+    推論の段階は確かめられないことを答えの限界に書くだけで, 答えは変えない.
+    学習に使った行では実際より良く測れるので, 線に届いたとは言い切れない
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    careful: dict[str, Any]
+        確かめられていないのに「使ってよい」なら, 答えと理由を替えた返事. ほか
+        はそのまま
+    """
+    answer = mapping(reply.get("answer"))
+    if answer.get("level") != "good" or is_checked(reply):
+        return reply
+    changed = {
+        "level": "unclear",
+        "label": USABLE_NAMES["unclear"],
+        "reasons": [*answer["reasons"], UNCHECKED_ANSWER],
+    }
+    careful = {**reply, "answer": {**answer, **changed}}
+
+    return careful
 
 
 def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
