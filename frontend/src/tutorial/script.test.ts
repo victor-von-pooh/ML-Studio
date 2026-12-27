@@ -506,22 +506,22 @@ describe('画面の案内の台本', () => {
       return { ctx, said, cued, jumped }
     }
     window.history.replaceState(null, '', '/problem/problems/p1')
-    // 答えてあれば, 次に答える問いは 1 段目の役割
-    document.body.innerHTML = `<h2>5. 機械学習の役割</h2>
-      <div><p id="n-ml.parts.0.role">次に答える問い</p></div>`
+    // 答えてあれば, 次に答える問いは 1 段目の手元に残したいもの
+    document.body.innerHTML = `<h2>5. 作るもの</h2>
+      <div><p id="n-ml.parts.0.keeps">次に答える問い</p></div>`
     const answered = record([])
     await useStep.run(answered.ctx)
     expect(answered.said).toEqual([])
     expect(answered.cued).toEqual([])
     expect(answered.jumped).toEqual([useStep.lines.length - 1])
     // 答えていなければ, 答える文を出してから「はい」を選ぶ
-    document.body.innerHTML = `<h2>5. 機械学習の役割</h2>
+    document.body.innerHTML = `<h2>5. 作るもの</h2>
       <div><p id="n-ml.use">次に答える問い</p><div role="radiogroup">
         <input type="radio" id="q-ml.use" name="ml.use" value="true" />
         <input type="radio" name="ml.use" value="false" />
       </div></div>`
     document.querySelector('input[value="true"]')!.addEventListener('click', () => {
-      document.querySelector('p[id^="n-"]')!.id = 'n-ml.parts.0.role'
+      document.querySelector('p[id^="n-"]')!.id = 'n-ml.parts.0.keeps'
     })
     const pressed: string[] = []
     const fresh = record(pressed)
@@ -956,11 +956,11 @@ describe('画面の案内の台本', () => {
   it('1 段目を書き出す手順で最初に押すのは, 9 の節からなら節の一覧の 5 の節, 5 の節が開いていれば 1 段目の行の「書き出す」', () => {
     const step = CHAPTER3_GUIDE.find((item) => guideText(item).startsWith('5 の節を開きます。'))!
     const nav =
-      '<nav aria-label="問いの節"><button>5 機械学習の役割</button><button>9 成功の基準</button></nav>'
+      '<nav aria-label="問いの節"><button>5 作るもの</button><button>9 成功の基準</button></nav>'
     // 6〜9 の節に答える手順の後は, 9 の節で最後に押した所でなく, 5 の節を開くボタンを光らせる
     document.body.innerHTML = `${nav}<h2>9. 成功の基準</h2><button>修正</button>`
-    expect(step.firstTarget?.(document)?.textContent).toBe('5 機械学習の役割')
-    document.body.innerHTML = `${nav}<h2>5. 機械学習の役割</h2>
+    expect(step.firstTarget?.(document)?.textContent).toBe('5 作るもの')
+    document.body.innerHTML = `${nav}<h2>5. 作るもの</h2>
       <section aria-label="段"><ul><li>1 段目 <button>書き出す</button></li></ul></section>`
     expect(step.firstTarget?.(document)?.textContent).toBe('書き出す')
     document.body.innerHTML = ''
@@ -969,10 +969,10 @@ describe('画面の案内の台本', () => {
   it('2 段目を書き出す手順で最初に押すのは, 問題の設定の段階へ戻った所では節の一覧の 5 の節, 5 の節が開いていれば 2 段目の行の「書き出す」', () => {
     const part = CHAPTER3_PARTS.at(-1)!.find((item) => item.lines[0] === '5 の節を開きます。')!
     const nav =
-      '<nav aria-label="問いの節"><button>5 機械学習の役割</button><button>9 成功の基準</button></nav>'
+      '<nav aria-label="問いの節"><button>5 作るもの</button><button>9 成功の基準</button></nav>'
     document.body.innerHTML = `${nav}<h2>9. 成功の基準</h2><button>修正</button>`
-    expect(part.firstTarget?.(document)?.textContent).toBe('5 機械学習の役割')
-    document.body.innerHTML = `${nav}<h2>5. 機械学習の役割</h2>
+    expect(part.firstTarget?.(document)?.textContent).toBe('5 作るもの')
+    document.body.innerHTML = `${nav}<h2>5. 作るもの</h2>
       <section aria-label="段"><ul><li>1 段目 <button id="first">書き出す</button></li>
       <li>2 段目 <button id="second">書き出す</button></li></ul></section>`
     expect(part.firstTarget?.(document)?.id).toBe('second')
