@@ -23,6 +23,7 @@ from ml_studio.names import screen_names
 from ml_studio.stages import (
     ALLOWED_CALLS,
     MAX_CONCURRENT,
+    MAX_PART_CHARS,
     STAGE_NAMES,
     StageClient,
     StageError,
@@ -1142,3 +1143,41 @@ def test_pick_progress_partial() -> None:
     assert picked is not None and picked["state"] == "partial"
     assert picked["summary"] == "必須の問いが残っています。"
     assert pick_progress({"state": "half"}) is None
+
+
+def test_progress_keeps_next_part() -> None:
+    """
+    次にすることが別の段の問いを指すとき, 段の名前 (part) を捨てずに返し,
+    空か文字でない段の名前は返さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    step = {
+        "label": "問いに答える",
+        "detail": "「傘」の段の「5. 作るもの」に、答えていない問いがあります。",
+        "path": "/problems/x?section=5&handoff=1",
+    }
+    body = {"state": "none", "summary": "", "back": None}
+    picked = pick_progress(
+        {**body, "next": {**step, "part": UMBRELLA}}, with_next=True
+    )
+    assert picked is not None
+    assert picked["next"] == {**step, "part": UMBRELLA}
+    for part in ("", None, 1):
+        picked = pick_progress(
+            {**body, "next": {**step, "part": part}}, with_next=True
+        )
+        assert picked is not None and picked["next"] == step
+    # 段の一覧と同じく, 長すぎる名前は字数の上限で切る
+    picked = pick_progress(
+        {**body, "next": {**step, "part": "あ" * (MAX_PART_CHARS + 1)}},
+        with_next=True,
+    )
+    assert picked is not None
+    assert picked["next"]["part"] == "あ" * MAX_PART_CHARS
