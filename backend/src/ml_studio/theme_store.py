@@ -51,6 +51,7 @@ from ml_studio.theme_records import (
     EvaluationInput,
     FirstRows,
     FirstTrial,
+    Inherited,
     Kept,
     Passed,
     Premise,
@@ -678,6 +679,7 @@ def build_question(
         passed=same.passed if same else None,
         separated=same.separated if same else None,
         uncarried=same.uncarried if same else False,
+        inherited=same.inherited if same else None,
         episodes=same.episodes if same else None,
         started=same.started if same else None,
         reused=same.reused if same else None,
@@ -2343,6 +2345,7 @@ class ThemeStore:
         passed: Optional[Passed] = None,
         separated: Optional[Separated] = None,
         uncarried: bool = False,
+        inherited: Optional[Inherited] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -2363,6 +2366,8 @@ class ThemeStore:
             渡すデータから, 評価に使う行を除き直した記録
         uncarried: bool = False
             前の問題で選んだモデルの定義を引き継げなかったか
+        inherited: Optional[Inherited] = None
+            作った問題に引き継いだ, 前のモデル. 無ければ None
 
         Returns
         ----------
@@ -2384,6 +2389,7 @@ class ThemeStore:
             question.passed = passed
             question.separated = separated
             question.uncarried = uncarried
+            question.inherited = inherited
             question.episodes = None
             question.started = None
             question.reused = None

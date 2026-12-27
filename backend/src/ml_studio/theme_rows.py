@@ -25,8 +25,7 @@ from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_drafts import mapping, read_settings
 from ml_studio.theme_models import (
     Model,
-    carried_model,
-    chosen_previous,
+    compared_model,
     made_model,
 )
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
@@ -339,16 +338,20 @@ async def used_bundle(
     return bundle
 
 
-async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
+async def answer_bundle(
+    problems: ThemeProblems, theme: Theme, question: Question
+) -> str:
     """
-    問いから次の問いに引き継ぐモデルの, 推論パッケージを探す関数
+    問いで比べる相手にする前のモデルの, 推論パッケージを探す関数
 
     Parameters
     ----------
     problems: ThemeProblems
         段階の API を呼ぶもの
-    asked: Question
-        答えを確定した問い
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
 
     Returns
     ----------
@@ -358,15 +361,14 @@ async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
     Raises
     ----------
     Unmatched
-        used_bundle と同じ場合と, 選んだ前のモデルの問題が残っているかを確かめ
-        られない場合
+        used_bundle と同じ場合と, 前のモデルの問題が残っているかを確かめられない
+        場合
     """
-    model = made_model(asked)
-    if chosen_previous(asked) is not None:
-        try:
-            model = carried_model(asked, await problems.names())
-        except StageError as error:
-            raise Unmatched(UNFINISHED) from error
+    try:
+        names = await problems.names()
+    except StageError as error:
+        raise Unmatched(UNFINISHED) from error
+    model = compared_model(theme, question, names)
     bundle = await model_bundle(problems, model)
 
     return bundle

@@ -59,6 +59,7 @@ THEME_ONLY = (
     "passed",
     "separated",
     "uncarried",
+    "inherited",
     "episodes",
     "started",
     "reused",

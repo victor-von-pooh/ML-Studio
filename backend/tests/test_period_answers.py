@@ -467,6 +467,48 @@ def test_second(answers: Forecasting) -> None:
     assert [item["marks"] for item in done["theme"]["questions"]] == [[], []]
 
 
+def test_reselected(answers: Forecasting) -> None:
+    """
+    同じ答えで引き継ぐモデルを選び直して別の問いを足しても, 先に作った問いは始まりに
+    したモデルと, 同じ新しい期間で比べ続けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.go_second()
+    made = []
+    for text, pick in (("1 つ目", "previous"), ("2 つ目", "new")):
+        found = answers.measured(second, line=18)
+        done = answers.answer(
+            second,
+            question={
+                "text": "天気を足すと良くなるか",
+                "kind": "usable",
+                "line": 18,
+            },
+            conclusion={
+                **test_answers.CONCLUSION,
+                "verdict": found["draft"]["verdict"],
+                "evidence": sent_evidence(found),
+                "carries": pick,
+            },
+            next_question={"text": text, "kind": "usable"},
+            measurement=found["measurement"],
+            previous=answers.draft(second)["previous"]["result"],
+        )
+        made.append(done["next"]["problem"])
+    for problem, bundle in zip(made, ("b-1", NEW_BUNDLE), strict=True):
+        answers.solved = problem
+        answers.measured(problem, line=18)
+        assert answers.meter.asked[-1][1]["other_bundle"] == bundle
+
+
 def test_grown(answers: Forecasting) -> None:
     """
     学習し直さずに新しい日付の行を足すと, 同じ場所のままでも測り直すことを確かめる

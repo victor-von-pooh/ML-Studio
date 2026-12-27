@@ -859,6 +859,42 @@ def test_compare(answers: Trying, pick: str, job: str) -> None:
     assert len(answers.started) == 1
 
 
+def test_reselected(answers: Trying) -> None:
+    """
+    同じ答えで引き継ぐ方策を選び直して別の問いを足しても, 先に作った問いは始まりに
+    した方策と比べ続けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    answers.run(second)
+    made = []
+    for text, pick in (("1 つ目", "previous"), ("2 つ目", "new")):
+        seen = answers.seen(second)
+        following = {**answers.asked("choose"), "text": text}
+        done = answers.settle(second, seen, following=following, carries=pick)
+        assert done["failure"] is None
+        made.append(done["next"]["problem"])
+    later = "c" * 12
+    answers.losses[later], answers.rewards[later] = 0, 1.0
+    answers.copy_environment(later)
+    for problem, job in zip(made, (FIRST, SECOND), strict=True):
+        answers.learned.append((later, problem))
+        answers.run(problem)
+        body = answers.started[-1]
+        names = [body[key]["project_id"] for key in ("policy", "other")]
+        assert names == [later, job]
+        assert answers.draft(problem)["previous"]["result"] == job
+        answers.learned.pop()
+
+
 def test_changed(answers: Trying) -> None:
     """
     見ていた結果と違うものになっていれば, 答えを確定しないことを確かめる関数
