@@ -60,7 +60,6 @@ from ml_studio.theme_records import (
 )
 from ml_studio.theme_reports import (
     IDENTIFY_ROWS,
-    KEEP_VALUES,
     LEARN_AGAIN,
     LEARNED_BEFORE,
     REPLACED_ROWS,
@@ -74,7 +73,6 @@ from ml_studio.theme_reports import (
     measured_draft,
     measured_evidence,
     untraced_reply,
-    untraced_text,
 )
 from ml_studio.theme_results import (
     Choices,
@@ -109,7 +107,12 @@ from ml_studio.theme_store import (
     ThemeStore,
     open_theme,
 )
-from ml_studio.theme_traces import Tracing, is_sure
+from ml_studio.theme_traces import (
+    Tracing,
+    is_sure,
+    numbered_reply,
+    untraced_rows,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -985,7 +988,7 @@ class Measures:
             if before.reply is not None and reuse:
                 judged = await self.judge(before.reply, question, asked)
                 if judged is not None:
-                    return Measured(judged)
+                    return before._replace(reply=judged)
         measured = await self.measure(subject, question, asked)
         # 1 つ目の問いの行は, この問題のデータから取り分けたので, 足りない列は無
         # く, 問題のデータに同じ行があるのも当たり前. 下の確かめは通さない
@@ -995,6 +998,7 @@ class Measures:
                     problem, attached, subject, asked, measured
                 )
             measured = await self.traced(problem, attached, subject, measured)
+            measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
         # 確かめが全て済んでから答えを決める. 途中で 1 つずつ「条件付き」に下げ
         # ると, 後から分かった理由が抜ける
@@ -1060,17 +1064,46 @@ class Measures:
             )
         if learned is False:
             return Measured(untraced_reply(reply, REPLACED_ROWS, LEARN_AGAIN))
-        if learned and "widened" in reply:
-            # 列の値を入れて測った行は, 問題のデータに同じ行があったものだけ
-            return measured
         if learned and rows is not None:
             compared = await self.tracing.compare(question, made, used, rows)
         if compared is not None and is_sure(compared):
-            return measured
-        note = compared and untraced_text(compared.lost, compared.column)
-        traced = Measured(untraced_reply(reply, note, KEEP_VALUES))
+            return Measured(numbered_reply(reply, compared))
+        traced = untraced_rows(reply, compared)
 
         return traced
+
+    async def doubted(
+        self, attached: Attached, subject: Subject, measured: Measured
+    ) -> Measured:
+        """
+        前のモデルが評価に使う行を学習に使っていないと言い切れなければ, 測った結果に
+        印を付ける関数
+
+        Parameters
+        ----------
+        attached: Attached
+            テーマと, 問題の付いた問い
+        subject: Subject
+            測るもの
+        measured: Measured
+            測った結果
+
+        Returns
+        ----------
+        doubted: Measured
+            Tracing.doubt_previous の値
+        """
+        stored, question = attached
+        evaluation = used_evaluation(stored, question)
+        made = evaluation.set_aside if evaluation else None
+        if made is None or subject.other is None or measured.reply is None:
+            return measured
+        first, _ = await self.bundles(stored, made, subject)
+        doubted = await self.tracing.doubt_previous(
+            attached, (first, subject.other), measured
+        )
+
+        return doubted
 
     async def holds(
         self,

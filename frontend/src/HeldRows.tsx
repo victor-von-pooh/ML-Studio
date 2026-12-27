@@ -62,7 +62,10 @@ export function HeldRowsStep({
   )
 }
 
-/** 評価用の行を除いたことか, 足した列の値を評価用の行に入れられないことの知らせ (どちらも無ければ出さない) */
+/**
+ * 評価用の行を除いたことか, 足した列の値を評価用の行に入れられないことの知らせと, 新しい行を見分けられない
+ * ことの知らせ (どれも無ければ出さない)
+ */
 export function HeldRowsNote({ held, className }: { held: Held; className: string }) {
   const reason = held.found?.rows === 0 ? held.found.reason : null
   const text =
@@ -71,10 +74,18 @@ export function HeldRowsNote({ held, className }: { held: Held; className: strin
       : reason !== null
         ? `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`
         : null
-  return text === null ? null : (
-    <p role="status" data-testid="held-rows-note" className={`text-[15px] text-ink-2 ${className}`}>
-      {text}
-    </p>
+  // 評価用の行を除いた後のデータでも変わらないので, 除く前から出す
+  const unsure = held.found?.unsure ?? null
+  if (text === null && unsure === null) return null
+  return (
+    <div
+      role="status"
+      data-testid="held-rows-note"
+      className={`text-[15px] text-ink-2 ${className}`}
+    >
+      {text !== null && <p>{text}</p>}
+      {unsure !== null && <p>{unsure}</p>}
+    </div>
   )
 }
 

@@ -134,10 +134,20 @@ UNCHECKED_CHOICE = (
     "新しいモデルが学習に使った行が混ざっていないかを確かめられないので、新しい"
     "モデルが良く見えているだけかもしれません。"
 )
-KEEP_VALUES = (
-    "この問題のデータを、前の問題の行が値を変えずに全部入っている表に替えて学習"
-    "し直すと、確かめられます。"
+UNCHECKED_PREVIOUS = (
+    "前のモデルが評価用の行を学習に使っていないかを確かめられないので、前のモデル"
+    "が良く見えているだけかもしれません。"
 )
+PREVIOUS_AGAIN = (
+    "前の問いの問題で、測った結果の注意に書いてある方法で学習し直し、答えを確定し"
+    "直すと、比べられます。"
+)
+ADD_NUMBERS = (
+    "前の問題の全ての行を値を変えずに残し、会員番号のように表を作り直しても変わら"
+    "ない番号の列を入れた表に替え"
+)
+KEEP_NUMBERS = f"{ADD_NUMBERS}て学習し直すと、確かめられます。"
+TAKE_HELD = "評価用の行を除いたデータに替えて学習し直すと、確かめられます。"
 LEARN_AGAIN = "この問題の今のデータで学習し直すと、確かめられます。"
 
 # 新しいモデルを学習した後に問題のデータが替わっていて, 学習に使った行を見分けられ
@@ -150,12 +160,26 @@ LEARNED_BEFORE = (
     f"{DATA_REPLACED}今のデータで学習し直すと、前のモデルと比べられます。"
 )
 
-# 評価に使う行が問題のデータに見つからず, 学習に使った行を見分けられないときの文
-# (2 つ目は, 値の違う列が分かれば CHANGED_COLUMN)
+# 前の問題に無い行が問題のデータにあり, 評価に使う行の値が変わったものではないと言
+# い切れないときの文. 1 つ目は番号の列で見分けられないとき (2 つ目の {} は, 値の違
+# う列が分かれば CHANGED_COLUMN), 2 つ目は評価に使う行と同じ番号の行があるとき, 3 つ
+# 目は 1 つ目を学習の前に知らせるとき
 UNTRACED_ROWS = (
-    "評価用の {} 行は、全ての列の値が同じ行がこの問題のデータに見つかりません。"
-    "{}値が変わった行を学習に使っていても見分けられません。" + KEEP_VALUES
+    "この問題のデータの {} 行は、前の問題のデータに同じ行がありません。{}新しい行"
+    "か、評価用の行の値が変わったものかを見分けられません。" + KEEP_NUMBERS
 )
+HELD_ROWS = (
+    "この問題のデータに、評価用の行と「{}」が同じで、ほかの値が変わった行が {} 行"
+    "あります。学習に使っていると、実際より良い数に見えます。" + TAKE_HELD
+)
+UNSURE_ROWS = (
+    "この問題のデータの {} 行は、前の問題のデータに同じ行がありません。新しい行"
+    "か、評価用の行の値が変わったものかを見分けられないので、このまま学習すると、"
+    f"良くなったとは言い切れません。{ADD_NUMBERS}ると、言い切れるようになります。"
+)
+
+# 新しい行と評価に使う行を, 番号の列で見分けたことの文
+NUMBERED_ROWS = "評価用の行と新しい行は、列「{}」の値で見分けました。"
 
 # 簡単なやり方よりはっきり良いと言えないので, 「使ってよい」とは答えないことの文と,
 # 次にすること. 答えの理由の後ろに続ける. 初めの 2 つは差がはっきりしないときと,
@@ -1111,7 +1135,8 @@ def careful_reply(
     「使ってよい」は usable_answer で決める. 学習に使った行が混ざっていないかを確
     かめられないときは, 新しいモデルも選ばない. 学習に使った行では実際より良く測
     れるので, 前のモデルより良いとも, 差が無いとも言い切れない. 前のモデルのほう
-    が良いときは変えない
+    が良いときは変えない. 前のモデルで確かめられないとき (previous_untraced) は逆
+    に, 新しいモデルのほうが良いときだけを残す
 
     推論の段階の答えに 1 度だけ通す. 見分けられないと後で分かったとき
     (untraced_reply) も, 印を付け終えてから通す
@@ -1137,7 +1162,14 @@ def careful_reply(
     elif not checked and answer["answer"] in ("first", "same"):
         careful["answer"] = "unknown"
         careful["reasons"] = [UNCHECKED_CHOICE]
-        careful["missing"] = [reply.get("untraced_next") or KEEP_VALUES]
+        careful["missing"] = [reply.get("untraced_next") or KEEP_NUMBERS]
+    elif reply.get("previous_untraced") and answer["answer"] in (
+        "second",
+        "same",
+    ):
+        careful["answer"] = "unknown"
+        careful["reasons"] = [UNCHECKED_PREVIOUS]
+        careful["missing"] = [PREVIOUS_AGAIN]
     if not checked:
         limits = dict.fromkeys([*careful["limits"], NOT_CHECKED])
         careful["limits"] = list(limits)
@@ -1145,14 +1177,14 @@ def careful_reply(
     return {**reply, "answer": careful}
 
 
-def untraced_text(lost: int, column: Optional[str]) -> str:
+def untraced_text(strange: int, column: Optional[str]) -> str:
     """
-    評価に使う行が問題のデータに見つからないことの, 注意の文を作る関数
+    前の問題に無い行を, 新しい行だと言い切れないことの, 注意の文を作る関数
 
     Parameters
     ----------
-    lost: int
-        全ての列の値が同じ行が, 問題のデータに見つからない行の数
+    strange: int
+        全ての列の値が同じ行が, 前の問題のデータに無い行の数
     column: Optional[str]
         値か書き方が前のデータと違う列の名前. 分からなければ None
 
@@ -1162,7 +1194,26 @@ def untraced_text(lost: int, column: Optional[str]) -> str:
         起きていることと, 次にすること
     """
     changed = CHANGED_COLUMN.format(column) if column else ""
-    note = UNTRACED_ROWS.format(f"{lost:,}", changed)
+    note = UNTRACED_ROWS.format(f"{strange:,}", changed)
+
+    return note
+
+
+def unsure_text(strange: int) -> str:
+    """
+    untraced_text と同じことを, 学習の前に知らせる文を作る関数
+
+    Parameters
+    ----------
+    strange: int
+        全ての列の値が同じ行が, 前の問題のデータに無い行の数
+
+    Returns
+    ----------
+    note: str
+        このまま学習すると起きることと, 次にすること
+    """
+    note = UNSURE_ROWS.format(f"{strange:,}")
 
     return note
 
@@ -1570,6 +1621,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
         *([untraced] if untraced else []),
+        *([UNCHECKED_PREVIOUS] if reply.get("previous_untraced") else []),
         *learned_notes(reply),
         *effect_notes(reply),
     ]
@@ -1727,9 +1779,11 @@ def measured_evidence(
     found = f"{metric} は、{values}{space}です。" if values else ""
     # 前のモデルが無ければ, 初めの文は上に並べた値と同じなので繰り返さない
     first = bool(reply.get("first")) and bool(found)
+    numbered = reply.get("numbered")
     words = "".join(
         [
             rows_text(reply, total),
+            *([NUMBERED_ROWS.format(numbered)] if numbered else []),
             *learned_notes(reply),
             found,
             *([] if first else [headline(reply)]),

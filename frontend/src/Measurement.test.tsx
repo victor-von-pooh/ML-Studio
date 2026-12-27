@@ -623,6 +623,14 @@ describe('前のモデルと同じ行で測れないとき', () => {
     expect(onOpenProblem).toHaveBeenCalledTimes(1)
   })
 
+  it('値の変わった評価用の行を学習に使っていて言い切れないときも, 測った結果の下から除ける', async () => {
+    await open([measuringOf()], [[200, measuredOf({ separable: true })]])
+    expect(await headline()).toHaveTextContent(measuredOf().report!.headline)
+    expect(
+      screen.getByRole('button', { name: '評価用の行を除いたデータに替える' }),
+    ).toBeInTheDocument()
+  })
+
   it('「どれにするか」では, 推論の結果の判定から決めるようには勧めない', async () => {
     const reason = '推論パッケージのファイルが、消えたか壊れています。'
     const undecided = { reason: '比べられていません。', next: '', path: null }

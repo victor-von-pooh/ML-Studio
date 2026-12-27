@@ -5,6 +5,10 @@
 列を足した表を書き出し直すと, 評価に使う行も入っていることが多い. そのまま学習する
 と, その行では前のモデルと比べられなくなる. 学習の前に気付けるように, 問題のデータ
 が替わっていたら, 推論の段階に行を分けてもらって, 入っている行の数を知らせる
+
+推論の段階は, 行の中身が全て同じかで見分ける. 評価に使う行の値が変わっていても, 会員
+番号のような番号の列で見分けられれば, 一緒に除く (theme_numbers). 見分けられない行が
+あれば, 学習しても良くなったとは言い切れないので, そのことも学習の前に知らせる
 """
 
 import asyncio
@@ -22,14 +26,19 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError
 from ml_studio.theme_columns import (
+    UNFINISHED,
+    WRITING_PREFIX,
+    Filled,
+    ProblemRows,
     Unwidened,
     fill_columns,
-    is_rest,
+    has_added,
     is_separated,
     keep_rows,
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_numbers import write_rest
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationData,
@@ -39,6 +48,7 @@ from ml_studio.theme_records import (
     SetAside,
     Theme,
 )
+from ml_studio.theme_reports import unsure_text
 from ml_studio.theme_results import used_evaluation
 from ml_studio.theme_rows import (
     REPLACED,
@@ -56,6 +66,7 @@ from ml_studio.theme_store import (
     ThemeStore,
     open_theme,
 )
+from ml_studio.theme_traces import Compared, compare_tables
 
 LOGGER = logging.getLogger(__name__)
 
@@ -83,7 +94,8 @@ COLUMNS_RESET = (
 # 問題のデータを, 評価に使う行と残りの行に分けた結果. total は初めに取り分けた評価
 # に使う行の数, held はそのうち問題のデータに入っている行の数, columns は足した列の
 # 名前, others は一緒に除くほかの行の数. 分けられなければ separated は None で,
-# reason に理由
+# reason に理由. unsure は, 新しい行か, 評価に使う行の値が変わったものかを見分けられ
+# ない行の数
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
@@ -91,6 +103,7 @@ class Found(NamedTuple):
     columns: list[str]
     reason: Optional[str] = None
     others: int = 0
+    unsure: int = 0
 
 
 # 評価に使う行を取り分けた問い. used は取り分けた行の表, made は取り分けた記録
@@ -116,8 +129,10 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         rows (除ける行の数. 無ければ 0), total (初めに取り分けた行の数),
         others (一緒に除くほかの行の数), rest_rows (除いた後の行の数), columns
         (足した列の名前), reason (足した列があるのに, 評価に使う行に値を入れら
-        れない理由)
+        れない理由), unsure (このまま学習しても, 良くなったとは言い切れない理由
+        と, 次にすること)
     """
+    unsure = unsure_text(found.unsure) if found and found.unsure else None
     if found is None or found.separated is None:
         # 列を足していないなら, 取り分けたままの行で測れるので知らせない
         reason = found.reason if found and found.columns else None
@@ -128,6 +143,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
             "rest_rows": 0,
             "columns": found.columns if found else [],
             "reason": reason,
+            "unsure": unsure,
         }
     view = {
         "rows": found.held,
@@ -136,6 +152,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         "rest_rows": found.separated.rest_rows,
         "columns": found.columns,
         "reason": None,
+        "unsure": unsure,
     }
 
     return view
@@ -170,16 +187,50 @@ def count_others(data: EvaluationData, kept: int) -> int:
     return others
 
 
+async def compare_rows(
+    made: SetAside, used: EvaluationData, rows: ProblemRows
+) -> Optional[Compared]:
+    """
+    問題のデータの行を, 前の問題の行と照らし合わせる関数
+
+    Parameters
+    ----------
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表
+    rows: ProblemRows
+        問題のデータ
+
+    Returns
+    ----------
+    compared: Optional[Compared]
+        比べた結果. 表を読めなければ None
+    """
+    try:
+        compared = await run_in_threadpool(
+            compare_tables, rows.data, made, used, rows.targets
+        )
+    except Exception as error:
+        # (壊れた Excel など, 読む道具ごとに違う例外が出る)
+        LOGGER.warning("前の問題の行と比べられません: %s", error)
+        return None
+
+    return compared
+
+
 async def split_rows(
     problems: ThemeProblems,
     store: ThemeStore,
     stored: StoredTheme,
     made: SetAside,
     used: EvaluationData,
-    data: EvaluationData,
+    rows: ProblemRows,
 ) -> Found:
     """
-    推論の段階に, 問題のデータを評価に使う行と残りの行に分けてもらう関数
+    問題のデータを, 評価に使う行と残りの行に分ける関数
+
+    行の中身が同じかは推論の段階に見てもらい, 値の変わった行は番号の列で見分ける
 
     Parameters
     ----------
@@ -193,7 +244,7 @@ async def split_rows(
         評価に使う行を取り分けた記録
     used: EvaluationData
         取り分けた評価に使う行の表
-    data: EvaluationData
+    rows: ProblemRows
         問題のデータ
 
     Returns
@@ -208,44 +259,177 @@ async def split_rows(
     StageError
         推論の段階が答えないか, 時間内に終わらない場合
     """
-    theme = open_theme(stored, None)
+    theme, data = open_theme(stored, None), rows.data
     bundle = await used_bundle(problems, theme, made.problem)
+    compared = await compare_rows(made, used, rows) or Compared(0)
+    numbers = compared.numbers
+    unsure = 0 if numbers else compared.strange
     try:
         filled = await fill_columns(
             problems, store, stored, used, data, (bundle, None)
         )
+        if numbers:
+            filled, numbers = await run_in_threadpool(
+                drop_held, filled, numbers
+            )
         written = [filled.sides["evaluation"], filled.sides["rest"]]
         files = [Path(side.source) for side in written]
         kept = await run_in_threadpool(keep_rows, filled.place, files)
     except Unwidened as error:
         absent = sum(error.left_out.get(key, 0) for key in ABSENT)
-        held = error.total - absent
-        return Found(None, error.total, held, error.columns, error.reason)
-    evaluation, rest = [
-        EvaluationData(
-            source=str(path), loader=ROWS_LOADER, options=side.options
+        found = Found(
+            None,
+            error.total,
+            error.total - absent,
+            error.columns,
+            error.reason,
+            unsure=unsure,
         )
-        for side, (path, _) in zip(written, kept, strict=True)
-    ]
-    counts = {key: count for key, count in filled.left_out.items() if count}
-    # 問題のデータに同じ行が無いか, 正解が違う行は, 除かずに残る
-    held = filled.total - sum(counts.get(key, 0) for key in ABSENT)
-    record = Separated(
-        set_aside_digest=made.evaluation_digest,
-        evaluation=evaluation,
-        evaluation_digest=kept[0][1],
-        rest=rest,
-        rest_digest=kept[1][1],
-        rest_rows=written[1].rows,
-        left_out=counts,
-        columns=filled.columns,
-    )
+        if error.columns or not compared.inside:
+            return found
+        # 列を足していなければ, 評価に使う行は取り分けたままの表で測れる. 値が変
+        # わっていても, 残りの行から除くだけでよい
+        place = store.rows_place(stored.path.parent.name, WRITING_PREFIX)
+        record = await run_in_threadpool(
+            separate_changed, made, used, data, numbers, place
+        )
+        if record is None:
+            return found
+        total, held = made.evaluation_rows, compared.inside
+    else:
+        total = filled.total
+        evaluation, rest = [
+            EvaluationData(
+                source=str(path), loader=ROWS_LOADER, options=side.options
+            )
+            for side, (path, _) in zip(written, kept, strict=True)
+        ]
+        counts = {
+            key: count for key, count in filled.left_out.items() if count
+        }
+        # 問題のデータに同じ行が無いか, 正解が違う行は, 番号で見分けられなければ除
+        # かずに残る
+        held = total - sum(counts.get(key, 0) for key in ABSENT)
+        held = max(held, compared.inside if numbers else 0)
+        record = Separated(
+            set_aside_digest=made.evaluation_digest,
+            evaluation=evaluation,
+            evaluation_digest=kept[0][1],
+            rest=rest,
+            rest_digest=kept[1][1],
+            rest_rows=written[1].rows,
+            left_out=counts,
+            columns=filled.columns,
+            numbers=list(numbers),
+        )
+    held = min(held, total)
     others = await run_in_threadpool(
-        count_others, data, held + written[1].rows
+        count_others, data, held + record.rest_rows
     )
-    found = Found(record, filled.total, held, filled.columns, others=others)
+    found = Found(
+        record, total, held, record.columns, others=others, unsure=unsure
+    )
 
     return found
+
+
+def drop_held(
+    filled: Filled, numbers: dict[str, frozenset[str]]
+) -> tuple[Filled, dict[str, frozenset[str]]]:
+    """
+    推論の段階が分けた残りの行から, 評価に使う行と同じ番号の行を除く関数
+
+    Parameters
+    ----------
+    filled: Filled
+        推論の段階が書いた表
+    numbers: dict[str, frozenset[str]]
+        held_numbers の値
+
+    Returns
+    ----------
+    dropped: tuple[Filled, dict[str, frozenset[str]]]
+        除いた後の表と, 使った番号. 除けなければ, 渡した表のままと空の表
+
+    Raises
+    ----------
+    Unwidened
+        残りの行を書けない場合
+    """
+    rest = filled.sides["rest"]
+    data = EvaluationData(
+        source=rest.source, loader=ROWS_LOADER, options=rest.options
+    )
+    try:
+        written = write_rest(data, numbers, Path(rest.source))
+    except OSError as error:
+        raise Unwidened(UNFINISHED) from error
+    if written is None:
+        return filled, {}
+    sides = {**filled.sides, "rest": written}
+
+    return filled._replace(sides=sides), numbers
+
+
+def separate_changed(
+    made: SetAside,
+    used: EvaluationData,
+    data: EvaluationData,
+    numbers: dict[str, frozenset[str]],
+    place: Path,
+) -> Optional[Separated]:
+    """
+    評価に使う行の多くで値が変わっていて, 推論の段階が分けられないデータを, 番号の列
+    だけで分ける関数
+
+    Parameters
+    ----------
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表
+    data: EvaluationData
+        問題のデータ (列を足していないもの)
+    numbers: dict[str, frozenset[str]]
+        held_numbers の値
+    place: Path
+        書くフォルダ (まだ無いもの)
+
+    Returns
+    ----------
+    record: Optional[Separated]
+        分けた記録. 評価に使う行は, 取り分けたままの表の写し. 書けなければ None
+    """
+    held, target = place / "evaluation.csv", place / "rest.csv"
+    if has_added(used, data):
+        return None
+    try:
+        place.mkdir(parents=True)
+        shutil.copyfile(used.source, held)
+        written = write_rest(data, numbers, target)
+        if written is None:
+            shutil.rmtree(place, ignore_errors=True)
+            return None
+        kept = keep_rows(place, [held, target])
+    except (OSError, Unwidened) as error:
+        LOGGER.warning("残りの行を書けません: %s", error)
+        shutil.rmtree(place, ignore_errors=True)
+        return None
+    record = Separated(
+        set_aside_digest=made.evaluation_digest,
+        evaluation=EvaluationData(
+            source=str(kept[0][0]), loader=ROWS_LOADER, options=used.options
+        ),
+        evaluation_digest=kept[0][1],
+        rest=EvaluationData(
+            source=str(kept[1][0]), loader=ROWS_LOADER, options=written.options
+        ),
+        rest_digest=kept[1][1],
+        rest_rows=written.rows,
+        numbers=list(numbers),
+    )
+
+    return record
 
 
 def passed_record(record: Separated, held: int) -> Passed:
@@ -412,8 +596,9 @@ class Separating:
         Returns
         ----------
         found: Optional[Found]
-            分けた結果. 評価に使う行を取り分けていないか, もう除いたデータか,
-            問題のデータを読めなければ None
+            分けた結果. 評価に使う行を取り分けていないか, 渡した残りの行のまま
+            か, 問題のデータを読めなければ None. もう除いたデータでは, 見分けら
+            れない行の数だけを返す
 
         Raises
         ----------
@@ -433,16 +618,19 @@ class Separating:
                 return None
             stored, question, used, made = asked
             data, digest, _ = read
-            if is_rest(question, made, digest):
+            if digest == made.rest_digest:
                 return None
             options = json.dumps(data.options, sort_keys=True, default=str)
             key = (made.evaluation_digest, digest, options)
             before = self.known.get(problem)
             if before is not None and before[0] == key and is_left(before[1]):
                 return before[1]
-            found = await split_rows(
-                self.problems, self.store, stored, made, used, data
-            )
+            if is_separated(question, made, digest):
+                found = await left_rows(question, made, used, read)
+            else:
+                found = await split_rows(
+                    self.problems, self.store, stored, made, used, read
+                )
             self.known[problem] = (key, found)
 
         return found
@@ -505,6 +693,39 @@ class Separating:
                 raise ThemeError(502, NOT_SEPARATED) from error
 
         return found
+
+
+async def left_rows(
+    question: Question,
+    made: SetAside,
+    used: EvaluationData,
+    rows: ProblemRows,
+) -> Found:
+    """
+    評価に使う行を除いたデータに, 見分けられない行が残っていないかを調べる関数
+
+    Parameters
+    ----------
+    question: Question
+        問題の付いた問い
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表
+    rows: ProblemRows
+        問題のデータ
+
+    Returns
+    ----------
+    found: Found
+        除ける行は無いことと, 見分けられない行の数
+    """
+    record, compared = question.separated, None
+    if record is None or not record.numbers:
+        compared = await compare_rows(made, used, rows)
+    unsure = compared.strange if compared and not compared.numbers else 0
+
+    return Found(None, 0, 0, [], unsure=unsure)
 
 
 def is_left(found: Found) -> bool:
@@ -570,14 +791,13 @@ async def hand_separated(
     read = await problem_rows(problems, source)
     if read is None:
         return None
-    data, digest, _ = read
-    if asked is not None and is_separated(asked, made, digest):
+    if asked is not None and is_separated(asked, made, read.digest):
         # もう残りの行だけなので, 前の問題のデータをそのまま引き継ぐ
         record, rest = asked.separated, None
     else:
         try:
             split = await split_rows(
-                problems, store, found, made, evaluation.data, data
+                problems, store, found, made, evaluation.data, read
             )
         except (Unmatched, StageError):
             return None

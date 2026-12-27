@@ -137,6 +137,8 @@ export function MeasuredCard({
       ) : report !== null ? (
         <>
           <ReportView report={report} />
+          {/* 値の変わった評価用の行を学習に使っていて, 言い切れないとき */}
+          {separable && <TakeRowsAgain project={source.problem.id} onOpenProblem={onOpenProblem} />}
           {/* 前のモデルだけを測れなかったときは, 直した後にここで測り直せる */}
           {!report.compared && <div>{retryButton}</div>}
         </>
