@@ -351,6 +351,28 @@ def test_lost_problem(answers: Carrying, made: bool) -> None:
     assert carried["problem"]["missing"] is True
 
 
+def test_lost_new_model(answers: Carrying) -> None:
+    """
+    新しいモデルを引き継いだ後に, そのモデルの問題が消えても, 選んだ前のモデル
+    が消えたとは伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    third = answers.solve(answers.settle(problem, "new"))
+    assert answers.draft(third)["previous"]["id"] == problem
+    answers.delete(problem)
+    seen = answers.draft(third)
+    assert (seen["previous"], seen["reverted"]) == (None, False)
+
+
 def test_refused(answers: Carrying) -> None:
     """
     前のモデルが無いか消えたときと, 新しいモデルが分からないときは, 引き継ぐモデル
