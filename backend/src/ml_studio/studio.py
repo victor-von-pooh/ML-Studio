@@ -317,7 +317,7 @@ def create_studio_api(
     deleting = asyncio.Lock()
     store = ThemeStore(themes_dir)
     problems = ThemeProblems(apis or {}, client, request_seconds, timeout)
-    measures = Measures(problems)
+    measures = Measures(problems, store)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:

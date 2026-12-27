@@ -55,7 +55,62 @@ LEARNED_ROWS = (
     "評価用に取り分けた {} 行のうち、新しいモデルが学習に使った {} 行を除いた "
     "{} 行で測りました。"
 )
+PARTLY_ROWS = "評価用に取り分けた {} 行のうち、{} 行で測りました。{}"
 COUNTLESS_ROWS = "評価用に取り分けた、同じ行で測りました。"
+
+# 測る前に外した行の, 理由ごとの言い方と, 並べた後の文. 足した列の値を入れると
+# きに, 学習に使った行のほかに, 同じ行を決められない行も外す
+LEFT_WORDS = {
+    "learned": "新しいモデルが学習に使った {} 行",
+    "undecided": "この問題のデータの中で、同じ行を 1 つに決められない {} 行",
+    "corrected": "この問題のデータでは正解が違う {} 行",
+    "missing": "この問題のデータに無い {} 行",
+}
+LEFT_ROWS = "{}は外しました。"
+
+# 足した列の値をどこから入れたかの文. 列の名前は初めのいくつかだけを出す
+ADDED_COLUMNS = (
+    "前のデータに無かった列（{}）の値は、この問題のデータの同じ行から入れて"
+    "います。"
+)
+SHOWN_COLUMNS = 3
+
+# 新しいモデルが学習に使った行が多く, 測れる行が少なすぎて比べないときの文. 残っ
+# た行が元の行と偏りなく似ているとは言えないので, 外した行が半分を超えたら測ら
+# ない
+TOO_FEW = (
+    "評価用に取り分けた {} 行のうち {} 行しか測れないので、前のモデルとは比べ"
+    "ません。{}この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを"
+    "足した表に替えて学習し直すと、比べられます。"
+)
+
+# 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
+# も外す前の行でも測れるので, その変わり方で, 残った行の偏りが分かる
+LEFT_HEAD = "外した {} {}を除くと、"
+MOVED_VALUE = "前のモデル{} {} から {} に{}ます。"
+MOVED_GUARD = "前のモデルの {} も {} から {} に{}ます。"
+MOVED_GAP = "前のモデルと今のやり方の差も、{}「{}」から「{}」に良くなります。"
+EASIER = "残った行はやさしい行に偏っているので、"
+EASIER_GAP = "残った行は今のやり方との差が良く出る行に偏っているので、"
+LOOKS_GOOD = "実際より良い数に見えているかもしれません。"
+FAIR_ROWS = "残った行はやさしい行に偏っていないので、値はそのまま見ています。"
+FAIR_GAP = (
+    "残った行はやさしい行に偏っていますが、今のやり方との差は良くなっていない"
+    "ので、今のやり方より良いかはそのまま見ています。"
+)
+UNKNOWN_ROWS = (
+    "{} {}を外して測りましたが、前のモデルを外す前の行で測れないので、残った行が"
+    "やさしい行に偏っていないかを確かめられません。"
+)
+UNKNOWN_GAP = (
+    "前のモデルと今のやり方の差を外す前の行で求められないので、残った行が差の"
+    "良く出る行に偏っていないかを確かめられません。"
+)
+
+# 答えを決めるもの (left_out_effect の used) と, それを控えめに見ることの文
+CAREFUL = "{}は控えめに見ています。"
+DECIDERS = {"line": "線に届いたか", "current": "今のやり方より良いか"}
+WHOLE_NOTE = "行を外す前は {} です。"
 
 # 前のモデルと比べられないときの, 答えに残す文と限界に残す文 (どちらも理由が
 # 続く). 比べた件が違うときの文
@@ -434,6 +489,31 @@ def is_paired(reply: Mapping[str, Any]) -> bool:
     return paired
 
 
+def whole_note(before: float, after: float, form: str) -> str:
+    """
+    行を外す前の値の注意を作る関数
+
+    Parameters
+    ----------
+    before: float
+        行を外す前の値
+    after: float
+        残った行での値
+    form: str
+        指標の形
+
+    Returns
+    ----------
+    note: str
+        外す前の値の文. 値が変わらなければ空
+    """
+    note = ""
+    if before != after:
+        note = WHOLE_NOTE.format(moved_texts(before, after, form)[0])
+
+    return note
+
+
 def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     """
     前のモデルの値を, 表の 1 行にする関数
@@ -447,26 +527,34 @@ def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     ----------
     row: Optional[dict[str, Any]]
         row_view の値. 比べた件が新しいモデルを測れた件と違うときは, 幅を
-        出さずに注意を付ける. 比べられなければ None
+        出さずに注意を付ける. 外した行があれば, 外す前の値も注意に並べる.
+        比べられなければ None
     """
     gap = reply.get("gap")
     if gap is None or gap["other"] is None:
         return None
     metric = reply["measurement"]["metrics"][0]
+    moved = mapping(reply.get("left_out_effect")).get("metrics")
+    whole = ""
+    if moved:
+        whole = whole_note(moved[0]["whole"], moved[0]["rest"], metric["form"])
     if is_paired(reply):
-        return row_view(
-            PREVIOUS_NAME, reply["other"]["measurement"]["metrics"][0]
-        )
+        entry = reply["other"]["measurement"]["metrics"][0]
+        return row_view(PREVIOUS_NAME, entry, whole or None)
     alone = {"form": metric["form"], "low": None, "high": None}
     note = PAIRED_ROWS.format(
         value_text({**alone, "value": gap["measurement"]})[0]
     )
-    row = row_view(PREVIOUS_NAME, {**alone, "value": gap["other"]}, note)
+    row = row_view(
+        PREVIOUS_NAME, {**alone, "value": gap["other"]}, note + whole
+    )
 
     return row
 
 
-def rival_row(name: str, rival: Any) -> Optional[dict[str, Any]]:
+def rival_row(
+    name: str, rival: Any, whole: Any = None
+) -> Optional[dict[str, Any]]:
     """
     今のやり方か簡単なやり方の値を, 表の 1 行にする関数
 
@@ -476,6 +564,9 @@ def rival_row(name: str, rival: Any) -> Optional[dict[str, Any]]:
         やり方の名前
     rival: Any
         測る API の返事の current か simple
+    whole: Any = None
+        同じやり方を, 行を外す前の評価の行で測った結果 (whole_current). 測れ
+        ていれば, その値も注意に並べる
 
     Returns
     ----------
@@ -491,8 +582,12 @@ def rival_row(name: str, rival: Any) -> Optional[dict[str, Any]]:
         return row_view(name, entry) if reason else None
     if measurement["subject"]["kind"] == "simple":
         name = f"{name}（{measurement['subject']['name']}）"
-    note = "".join(measurement["notes"]) or None
-    row = row_view(name, measurement["metrics"][0], note)
+    note, entry = "".join(measurement["notes"]), measurement["metrics"][0]
+    before = mapping(mapping(whole).get("measurement")).get("metrics")
+    every = before[0]["value"] if before else None
+    if every is not None and entry["value"] is not None:
+        note += whole_note(every, entry["value"], entry["form"])
+    row = row_view(name, entry, note or None)
 
     return row
 
@@ -514,7 +609,9 @@ def table_rows(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
     found = [
         row_view(NEW_NAME, reply["measurement"]["metrics"][0]),
         previous_row(reply),
-        rival_row(CURRENT_NAME, reply.get("current")),
+        rival_row(
+            CURRENT_NAME, reply.get("current"), reply.get("whole_current")
+        ),
         rival_row(SIMPLE_NAME, reply.get("simple")),
     ]
     rows = [row for row in found if row is not None]
@@ -577,6 +674,79 @@ def learned_notes(reply: Mapping[str, Any]) -> list[str]:
     return notes
 
 
+def left_text(left: Mapping[str, int]) -> str:
+    """
+    測る前に外した行の文を作る関数
+
+    Parameters
+    ----------
+    left: Mapping[str, int]
+        外した行の理由ごとの数
+
+    Returns
+    ----------
+    sentence: str
+        LEFT_WORDS にある理由と数. 外した行が無ければ空
+    """
+    words = "、".join(
+        text.format(f"{left[key]:,}")
+        for key, text in LEFT_WORDS.items()
+        if left.get(key)
+    )
+    sentence = LEFT_ROWS.format(words) if words else ""
+
+    return sentence
+
+
+def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
+    """
+    外した行が多すぎて比べないことの文を作る関数
+
+    Parameters
+    ----------
+    total: int
+        取り分けた評価に使う行の数
+    left: Mapping[str, int]
+        測れない行の理由ごとの数
+
+    Returns
+    ----------
+    sentence: Optional[str]
+        比べない理由と, 次にすること. 半分以上を測れるか, 学習し直しても
+        半分に届かなければ None
+    """
+    count = total - sum(left.values())
+    if count * 2 >= total or (count + left.get("learned", 0)) * 2 < total:
+        return None
+    sentence = TOO_FEW.format(f"{total:,}", f"{count:,}", left_text(left))
+
+    return sentence
+
+
+def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
+    """
+    評価に使う行のうち, 新しいモデルを測れなかった行を理由ごとに数える関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事 (widened があれば, 足した列の値を入れるときに外した行
+        も数える)
+
+    Returns
+    ----------
+    left: dict[str, int]
+        理由から行の数への表
+    """
+    left = dict(reply["measurement"]["left_out"])
+    for key, count in mapping(
+        mapping(reply.get("widened")).get("left_out")
+    ).items():
+        left[key] = left.get(key, 0) + count
+
+    return left
+
+
 def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     """
     何行で測ったかの文を作る関数
@@ -592,15 +762,27 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     ----------
     sentence: str
         測った行の数の文. どのモデルも学習に使っていない行だと言い切るのは,
-        全てのモデルで確かめられたときだけ
+        全てのモデルで確かめられたときだけ. 足した列の値を入れて測ったとき
+        は, 値をどこから入れたかの文を続ける
     """
     measurement = reply["measurement"]
     if total is None or measurement["unit"] != "行":
         return COUNTLESS_ROWS
-    left, other = measurement["left_out"], mapping(reply.get("other"))
+    left, other = left_counts(reply), mapping(reply.get("other"))
     count, learned = total - sum(left.values()), left["learned"]
+    columns = mapping(reply.get("widened")).get("columns", [])
+    shown = "、".join(columns[:SHOWN_COLUMNS])
+    if len(columns) > SHOWN_COLUMNS:
+        shown += " など"
+    added = ADDED_COLUMNS.format(shown) if columns else ""
+    if any(left.get(key) for key in LEFT_WORDS if key != "learned"):
+        words = left_text(left)
+        return PARTLY_ROWS.format(f"{total:,}", f"{count:,}", words) + added
     if learned:
-        return LEARNED_ROWS.format(f"{total:,}", f"{learned:,}", f"{count:,}")
+        return (
+            LEARNED_ROWS.format(f"{total:,}", f"{learned:,}", f"{count:,}")
+            + added
+        )
     checked = [measurement["learned_checked"]]
     if other.get("measurement"):
         checked.append(other["measurement"]["learned_checked"])
@@ -609,7 +791,7 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     # 前のモデルが学習に使った行があれば, 前のモデルは同じ行の一部で測っている
     if learned_notes(reply):
         words = NEW_ROWS
-    sentence = words.format(f"{count:,}")
+    sentence = words.format(f"{count:,}") + added
 
     return sentence
 
@@ -658,6 +840,154 @@ def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:
     return rest or None
 
 
+def moved_texts(before: float, after: float, form: str) -> tuple[str, ...]:
+    """
+    行を外す前と後の値と, 動いた向きの語を返す関数
+
+    Parameters
+    ----------
+    before: float
+        行を外す前の値
+    after: float
+        残った行での値
+    form: str
+        指標の形
+
+    Returns
+    ----------
+    words: tuple[str, ...]
+        前の値, 後の値, 「上がり」か「下がり」. 違う値が同じに見える間は桁を
+        足す
+    """
+    values = (before, after)
+    first = decimals_of(values, form)
+    shown = ["", ""]
+    for digits in range(first, first + EXTRA_DECIMALS + 1):
+        shown = [f"{value:,.{digits}f}" for value in values]
+        if shown[0] != shown[1]:
+            break
+    words = (*shown, "上がり" if after > before else "下がり")
+
+    return words
+
+
+def moved_gap(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
+    """
+    前のモデルと今のやり方の差が, 行を外すとどう変わるかの文を作る関数
+
+    Parameters
+    ----------
+    gap: Mapping[str, Any]
+        測る API の返事の left_out_effect の gap (値は 前のモデル - 今のやり方)
+    metric: Mapping[str, Any]
+        測った結果の主な項目
+
+    Returns
+    ----------
+    sentence: str
+        外す前の差と, 残った行での差の文
+    """
+    hits = metric["name"] in HIT_METRICS
+    scale, unit = (100, " 件") if hits else (1, " ")
+    values = [gap["whole"] * scale, gap["rest"] * scale]
+    decimals = 0 if hits else decimals_of(values, metric["form"])
+    shown = edge_texts(
+        values, amount_texts(values, decimals), difference_words(metric), unit
+    )
+    sentence = MOVED_GAP.format("100 件あたり" if hits else "", *shown)
+
+    return sentence
+
+
+def careful_text(effect: Mapping[str, Any], moved: bool) -> str:
+    """
+    行を外したことによる偏りを, 答えでどう見ているかの文を作る関数
+
+    Parameters
+    ----------
+    effect: Mapping[str, Any]
+        測る API の返事の left_out_effect (metrics があるもの)
+    moved: bool
+        前のモデルの主な項目の値が, 行を外すと変わるか
+
+    Returns
+    ----------
+    sentence: str
+        偏りと, 控えめに見ているもの. 偏りも値の変わりも無ければ空
+    """
+    main, *guards = [entry["eased"] > 0 for entry in effect["metrics"]]
+    used, gap = effect.get("used"), mapping(effect.get("gap"))
+    # 今のやり方との差で決めるときも, 守る線は線に届いたかを見る
+    lined = any(guards) or (used == "line" and main)
+    if used == "current" and not gap:
+        words = CAREFUL.format(DECIDERS["current"])
+        return UNKNOWN_GAP + words
+    wide = used == "current" and gap["eased"] > 0
+    if used and (lined or wide):
+        parts = [DECIDERS["line"]] * lined + [DECIDERS["current"]] * wide
+        head = EASIER if lined else EASIER_GAP
+        return head + CAREFUL.format("と、".join(parts))
+    if used and main:
+        return FAIR_GAP
+    if main or any(guards):
+        return EASIER + LOOKS_GOOD
+    sentence = FAIR_ROWS if moved else ""
+
+    return sentence
+
+
+def effect_notes(reply: Mapping[str, Any]) -> list[str]:
+    """
+    行を外したことで, 残った行がやさしい行に偏ったかの文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    notes: list[str]
+        前のモデルの値と, 今のやり方との差の変わり方と, 答えでの見方. 外した
+        行が無いか, 値が変わらなければ空
+    """
+    effect = mapping(reply.get("left_out_effect"))
+    if not effect:
+        return []
+    measurement = reply["measurement"]
+    count, unit = f"{effect['count']:,}", measurement["unit"]
+    used, metrics = effect.get("used"), effect.get("metrics")
+    if metrics is None:
+        words = CAREFUL.format(DECIDERS[used]) if used else ""
+        return [UNKNOWN_ROWS.format(count, unit) + words]
+
+    # 変わった値を, 主な項目, 守る項目, 今のやり方との差の順に並べる
+    entries = measurement["metrics"]
+    parts = []
+    for place, (metric, entry) in enumerate(
+        zip(metrics, entries, strict=True)
+    ):
+        before, after = metric["whole"], metric["rest"]
+        moved = moved_texts(before, after, entry["form"])
+        if place == 0 and before != after:
+            joint = "も" if metric["eased"] > 0 else "は"
+            parts.append(MOVED_VALUE.format(joint, *moved))
+        elif place > 0 and metric["eased"] > 0:
+            name = shown_metric(metric["name"])
+            parts.append(MOVED_GUARD.format(name, *moved))
+    gap = effect.get("gap")
+    if used == "current" and gap is not None and gap["eased"] > 0:
+        parts.append(moved_gap(gap, entries[0]))
+    head = LEFT_HEAD.format(count, unit) if parts else ""
+    note = (
+        head
+        + "".join(parts)
+        + careful_text(effect, metrics[0]["whole"] != metrics[0]["rest"])
+    )
+
+    return [note] if note else []
+
+
 def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     測った結果を読むときの注意を集める関数
@@ -671,7 +1001,8 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     ----------
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
-        と, 新しいモデルと差に付いた知らせ (同じ文は 1 つにまとめる)
+        と, 新しいモデルと差に付いた知らせと, 外した行の偏り (同じ文は 1 つに
+        まとめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -680,6 +1011,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
         *learned_notes(reply),
+        *effect_notes(reply),
     ]
     found = list(dict.fromkeys(notes))
 

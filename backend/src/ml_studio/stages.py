@@ -118,6 +118,7 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
     ("infer", "GET", re.compile(rf"/bundles/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/set-aside")),
+    ("infer", "POST", re.compile(rf"/bundles/{_ID}/widen-evaluation")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/measure")),
     ("infer", "POST", re.compile(r"/measurements/answer")),
 ]

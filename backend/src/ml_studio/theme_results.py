@@ -88,12 +88,15 @@ class Source(NamedTuple):
 # 前のモデルと同じ行で測った結果. reply は推論の段階の測る API の返事 (測れなけ
 # れば None で, reason に理由), late は時間内に測り終わらなかったか, passing は時間
 # を置けば測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が
-# 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す
+# 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す.
+# refused は, 新しいモデルか評価の行の何かが合わないと, 推論の段階が断ったか. 足し
+# た列の値を入れた行で測ったときは, reply の widened に外した行の数などを足しておく
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
     late: bool = False
     passing: bool = False
+    refused: bool = False
 
     def number(self) -> Optional[str]:
         """

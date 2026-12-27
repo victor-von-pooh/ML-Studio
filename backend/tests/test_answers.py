@@ -155,6 +155,7 @@ class Answers:
         self.concluded = False
         self.solved = PROBLEM
         self.split: Optional[Split] = None
+        self.widen: Optional[Split] = None
         self.meter: Any = None
         self.bundles: dict[str, str] = {}
         self.detail: dict[str, Any] = {}
@@ -440,6 +441,12 @@ class Answers:
             if self.split is None:
                 raise HTTPException(404, "無い推論パッケージ")
             return await self.split(bundle, body)
+
+        @stage.post("/bundles/{bundle}/widen-evaluation")
+        async def widen(bundle: str, body: dict[str, Any]) -> Any:
+            if self.widen is None:
+                raise HTTPException(404, "無い推論パッケージ")
+            return await self.widen(bundle, body)
 
         @stage.post("/bundles/{bundle}/measure", status_code=201)
         async def measure(bundle: str, body: dict[str, Any]) -> Any:
