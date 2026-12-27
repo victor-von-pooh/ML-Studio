@@ -1,4 +1,5 @@
 import type { ScreenNames } from './names'
+import type { Sides } from './sides'
 import { readStorage, writeStorage } from './storage'
 import {
   ANSWER_VERDICTS,
@@ -50,6 +51,10 @@ interface AnswerParts {
   keeps: boolean
   /** 限界の下書きのうち, 測った結果か, 測れなかったことについての注意 */
   cautions: string[]
+  /** 確定する答えの限界に必ず残す文 (見比べて答える問いだけ. 画面では消せない) */
+  fixed: string[]
+  /** 前の答えの限界にあっても, 今は当てはまらない文 */
+  unfit: string[]
   /** 測った結果が, 前のモデルから新しいモデルへ替えるものか (測れていなければ偽) */
   improved: boolean
 }
@@ -102,6 +107,8 @@ export interface Measured extends AnswerParts {
   /** 評価用の行を除いたデータに替えて学習し直せば, 前のモデルと比べられるか */
   separable: boolean
   report: Report | null
+  /** 2 つのモデルが作ったものの見比べの様子 (見比べて答える問いでなければ null) */
+  sides: Sides | null
   draft: ConclusionDraft
 }
 
@@ -132,6 +139,8 @@ export interface AnswerSource extends AnswerParts {
   renewed: boolean
   /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
   measures: boolean
+  /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
+  sided: boolean
   /** 前のモデルと比べる, 2 つ目からの問いか */
   compares: boolean
   /** 評価に取り分けた行の数 (取り分けていなければ null) */
@@ -237,7 +246,7 @@ export const EMPTY_DRAFT: AnswerDraft = { touched: {}, seen: {} }
  */
 export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
   if (measured === null) return source
-  const { draft, verdicts, undecided, ground, needs_line, keeps, cautions, improved } = measured
+  const { draft, verdicts, undecided, ground, needs_line, keeps, improved } = measured
   return {
     ...source,
     verdicts,
@@ -245,7 +254,9 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     ground,
     needs_line,
     keeps,
-    cautions,
+    cautions: measured.cautions,
+    fixed: measured.fixed,
+    unfit: measured.unfit,
     improved,
     measurement: measured.measurement,
     measured_name: measured.name,
@@ -358,7 +369,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
-    limits: kept?.limits ?? draft.limits,
+    limits: kept === null ? draft.limits : missingFrom(kept.limits, source.fixed),
     pick: null,
     nextText: '',
     nextKind: 'usable',
@@ -513,7 +524,9 @@ function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm):
  */
 export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerSource {
   const form = formOf(source, draft)
-  if (form.kind !== 'usable' || typeof numberOf(form.line) !== 'number') return source
+  // 見比べて答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
+  if (source.sided || form.kind !== 'usable' || typeof numberOf(form.line) !== 'number')
+    return source
   const unverified =
     !source.measures && source.result?.level === 'good' && verdictOf(source, form) === 'good'
   const notes = [
@@ -687,7 +700,13 @@ const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
   answer: form.answer.trim(),
   verdict: verdictOf(source, form),
   evidence: evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
-  limits: form.limits.map((item) => item.trim()).filter((item) => item !== ''),
+  limits: [
+    ...source.fixed,
+    ...missingFrom(
+      form.limits.map((item) => item.trim()).filter((item) => item !== ''),
+      source.fixed,
+    ),
+  ],
   carries: pickOf(source, form),
 })
 
