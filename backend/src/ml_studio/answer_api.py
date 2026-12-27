@@ -31,7 +31,7 @@ from ml_studio.theme_drafts import (
     read_settings,
     split_sentences,
 )
-from ml_studio.theme_first import Firsts
+from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_measures import (
     Asked,
     Measures,
@@ -59,6 +59,7 @@ from ml_studio.theme_problems import (
 from ml_studio.theme_records import (
     AnswerInput,
     Evaluation,
+    EvaluationInput,
     MeasureInput,
     Seen,
 )
@@ -67,6 +68,7 @@ from ml_studio.theme_reports import (
     is_improved,
     measured_cautions,
     measured_draft,
+    red_result,
     report_view,
     untested_dropped,
 )
@@ -368,7 +370,10 @@ def answer_parts(
     elif measured is not None and measured.reply is not None:
         improved = is_improved(measured.reply, asked.kind)
         answer = measured_draft(measured.reply)
-        cautions = measured_cautions(measured.reply)
+        cautions = [
+            *red_result(measured.reply, ground.source, ground.detail),
+            *measured_cautions(measured.reply),
+        ]
         limits = untested_dropped(measured.reply, limits)
     else:
         reason = measured.reason if measured else ground.unmatched()
@@ -649,6 +654,76 @@ def add_answer_routes(
 
         return ground
 
+    async def look_ground(
+        problem: str,
+        ground: Ground,
+        evaluation: Optional[EvaluationInput],
+        asked: Asked,
+        reuse: bool = False,
+        wait: bool = True,
+    ) -> Looked:
+        """
+        評価用の行で測る問いなら測り, 今の結果から言えることを決める関数
+
+        1 つ目の問いでは, まだテーマに付いていないときと, 答えを確定した後に学
+        習し直したときに, 評価に使う行を先に取り分ける
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        ground: Ground
+            下書きの元
+        evaluation: Optional[EvaluationInput]
+            まだテーマに付いていない問題の, 書きかけの評価
+        asked: Asked
+            書きかけの問い方と線
+        reuse: bool = False
+            覚えている結果があれば, 答えだけを求め直すか
+        wait: bool = True
+            前に時間内に終わらなかったものを, もう一度待つか
+
+        Returns
+        ----------
+        looked: Looked
+            今の結果から言えることと, 答えを確定するときに評価へ書く行
+        """
+        attached, source = ground.attached, ground.source
+        metrics = ground.metrics()
+        if metrics and evaluation is not None:
+            looked = await firsts.look(
+                problem,
+                ground.view,
+                ground.detail,
+                source,
+                evaluation,
+                metrics,
+                asked,
+                reuse,
+                wait,
+            )
+            return looked
+        if attached is not None and renews(attached, source):
+            looked = await firsts.look_again(
+                problem,
+                ground.view,
+                ground.detail,
+                source,
+                attached,
+                asked,
+                reuse,
+                wait,
+            )
+            return looked
+        written = evaluation.method if evaluation else ground.method()
+        method = written if attached is None else ground.method()
+        standing = await measures.look(
+            problem, attached, method, source, asked, reuse, wait
+        )
+        looked = Looked(standing, attached, None)
+
+        return looked
+
     @api.get("/problems/{problem}/answer")
     async def get_answer(problem: str) -> dict[str, Any]:
         """
@@ -671,8 +746,9 @@ def add_answer_routes(
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
             える問いか), compares (前のモデルと比べる問いか), period (学習に
             使っていない新しい期間で測る評価か. 今は測れない問題でも, 画面が線
-            を確かめていないことを書くのに使う), rows (評価に取り分けた行の数),
-            unmatched (前のモデルと同じ行では比べられない理由),
+            を確かめていないことを書くのに使う), rows (評価に取り分けた行の数.
+            これから取り分けるか取り直すなら None), unmatched
+            (前のモデルと同じ行では比べられない理由),
             previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
             None), reverted (is_reverted の値), draft (goal, question,
@@ -740,7 +816,9 @@ def add_answer_routes(
             "sided": sided,
             "compares": ground.compares(),
             "period": method == PERIOD_METHOD,
-            "rows": evaluation_rows(attached),
+            "rows": (
+                None if renews(attached, source) else evaluation_rows(attached)
+            ),
             "unmatched": ground.unmatched(),
             "previous": previous,
             "reverted": reverted,
@@ -786,38 +864,22 @@ def add_answer_routes(
         """
         ground = await read_ground(problem)
         asked = Asked(body.kind, body.line, body.margin)
-        attached = ground.attached
-        if metrics := ground.metrics():
-            if body.evaluation is None:
-                raise ThemeError(400, NO_EVALUATION)
-            standing, attached, _ = await firsts.look(
-                problem,
-                ground.view,
-                ground.detail,
-                ground.source,
-                body.evaluation,
-                metrics,
-                asked,
-                reuse=body.reuse,
-            )
-        else:
-            standing = await measures.look(
-                problem,
-                attached,
-                ground.method(),
-                ground.source,
-                asked,
-                reuse=body.reuse,
-            )
-        measured = standing.measured
+        if ground.metrics() and body.evaluation is None:
+            raise ThemeError(400, NO_EVALUATION)
+        looked = await look_ground(
+            problem, ground, body.evaluation, asked, reuse=body.reuse
+        )
+        standing, measured = looked.standing, looked.standing.measured
         if measured is None:
             raise ThemeError(409, CHANGED_THEME)
-        reply, rows = measured.reply, evaluation_rows(attached)
+        reply, rows = measured.reply, evaluation_rows(looked.attached)
         sides, name, report = measured.sides, None, None
         if reply is not None and sides is not None:
             name = SIDED_NAME
         elif reply is not None:
             name, report = rows_name(reply), report_view(reply, rows)
+        if report is not None and looked.note is not None:
+            report["detail"] = looked.note
         found = {
             "measurement": measured.number(),
             "name": name,
@@ -914,23 +976,17 @@ def add_answer_routes(
             asked = Asked(kind, line, margin)
             # 測れなかったのを見て書いた答えなら, もう一度は待たせない
             wait = body.measurement is not None
-            ground = await read_ground(problem) if attached is None else None
-            metrics = ground.metrics() if ground else []
-            if ground is not None and metrics and body.evaluation is not None:
-                standing, _, rows = await firsts.look(
-                    problem,
-                    ground.view,
-                    ground.detail,
-                    source,
-                    body.evaluation,
-                    metrics,
-                    asked,
-                    wait=wait,
+            if attached is None or renews(attached, source):
+                # 取り分けるには, 問題の設定と推論の結果の中身も要る
+                ground = (await read_ground(problem))._replace(
+                    attached=attached, source=source
                 )
+                looked = await look_ground(
+                    problem, ground, body.evaluation, asked, wait=wait
+                )
+                standing, rows = looked.standing, looked.rows
             else:
-                used = (
-                    used_evaluation(*attached) if attached else body.evaluation
-                )
+                used = used_evaluation(*attached)
                 standing = await measures.look(
                     problem,
                     attached,

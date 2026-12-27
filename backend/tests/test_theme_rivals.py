@@ -11,7 +11,9 @@ from ml_quest.conclusion import (
     BEATS_SIMPLE,
     BEHIND_CURRENT,
     GUARD_MISSED,
+    REACHED,
     SIMPLE_REACHED,
+    WIDE_DIFFERENCE,
 )
 from test_measure_reviews import Reviewing
 from test_measures import HELD, NEW_BUNDLE, hits_of
@@ -25,7 +27,13 @@ from ml_studio.theme_reports import (
     UNKNOWN_SIMPLE,
     UNLINED,
 )
-from ml_studio.theme_rivals import ALWAYS_NAME, NO_RIVAL, Edge, harder
+from ml_studio.theme_rivals import (
+    ALWAYS_NAME,
+    CHANCE_NAME,
+    NO_RIVAL,
+    Edge,
+    harder,
+)
 
 # テストの代わりの推論の段階が測る, 簡単なやり方の名前
 SIMPLE = "常に「no」を返すモデル"
@@ -230,7 +238,7 @@ def test_recall(answers: Reviewing) -> None:
     # 線が無くても, 表に出る相手より良いとは言わない
     seen = answers.measured(problem)
     assert seen["draft"]["verdict"] == "unclear"
-    assert seen["draft"]["answer"].startswith(UNLINED + advice)
+    assert seen["draft"]["answer"].startswith(f"{UNLINED}また、{advice}")
     assert BEATS_SIMPLE not in seen["draft"]["answer"]
     assert seen["report"]["rows"][-1]["value"] == "1.000"
 
@@ -252,8 +260,8 @@ def test_recall(answers: Reviewing) -> None:
         # 当たりの 40 行のうち 28 行を当てたので, 0.6 を守れているかは言えない
         ({"name": "recall", "line": 0.6}, None, "守る線 (recall)"),
         ({"name": "recall", "line": 0.95}, "bad", GUARD_MISSED[:3]),
-        # いつも当たりを返すと, 4 割しか当たらない
-        ({"name": "accuracy", "line": 0.55}, "unclear", NO_RIVAL),
+        # いつも当たりを返すと 4 割しか当たらないので, 比べる相手から外れる
+        ({"name": "accuracy", "line": 0.55}, "good", None),
     ],
 )
 def test_precision_guard(
@@ -292,6 +300,173 @@ def test_precision_guard(
     undecided = found["undecided"] or {"next": ""}
     text = found["draft"]["answer"] + undecided["next"]
     assert "ただし" not in text if words is None else words in text
+
+
+@pytest.mark.parametrize(
+    ("right", "line", "guard", "verdict", "words", "rival"),
+    [
+        # いつも外れと答えても 0.880 になるが, 当たりは 1 つも見つからない
+        ((7, 87), 0.8, 0.15, "good", None, (ALWAYS_NAME, "0.120")),
+        # でたらめに 3 割を当たりと答えたのと変わらないモデル
+        (
+            (4, 62),
+            0.5,
+            0.1,
+            "unclear",
+            EVEN_SIMPLE.format(CHANCE_NAME),
+            (CHANCE_NAME, "0.652"),
+        ),
+    ],
+)
+def test_broken_guard(
+    answers: Reviewing,
+    right: tuple[int, int],
+    line: float,
+    guard: float,
+    verdict: str,
+    words: Optional[str],
+    rival: tuple[str, str],
+) -> None:
+    """
+    当たりが少ない表で, 守る線を守れない「いつも外れ」を比べる相手から外し, でた
+    らめに当たりを混ぜたモデルは「使ってよい」と言わないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+    right: tuple[int, int]
+        モデルが当てた行の数. 正解が当たりの 12 行と, 外れの 88 行の順
+    line: float
+        accuracy の使ってよい線
+    guard: float
+        recall の守る線
+    verdict: str
+        先に選んでおくはずの答え
+    words: Optional[str]
+        答えの理由に足すはずの文. 足さなければ None
+    rival: tuple[str, str]
+        表に出るはずの簡単なやり方の名前と値
+
+    Returns
+    ----------
+    None
+    """
+    actual = [int(index < 12) for index in range(HELD)]
+    answers.meter.actual = actual
+    answers.meter.hits["simple"] = [1 - one for one in actual]
+    answers.meter.hits[NEW_BUNDLE] = [
+        int(index < right[0] or 12 <= index < 12 + right[1])
+        for index in range(HELD)
+    ]
+    problem = answers.start()
+    theme = answers.draft(problem)["theme"]
+    guards = [{"name": "recall", "better": "higher", "line": guard}]
+    answers.edit_evaluation(theme, guards=guards)
+    seen = answers.measured(problem, line=line)
+    # 線を直して答えを求め直しても同じ
+    again = answers.measured(problem, line=line - 0.01, reuse=True)
+    for found in (seen, again):
+        text = found["draft"]["answer"]
+        assert found["draft"]["verdict"] == verdict
+        assert "ただし" not in text if words is None else words in text
+        row = found["report"]["rows"][-1]
+        assert (row["name"], row["value"]) == (
+            f"簡単なやり方（{rival[0]}）",
+            rival[1],
+        )
+
+
+def test_no_rival(answers: Reviewing) -> None:
+    """
+    守る線を守れるやり方が 1 つも無ければ, 比べる相手がいないことを表に出し, 線
+    に届けば「使ってよい」と答えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    theme = answers.draft(problem)["theme"]
+    # (テストの代わりの段階は, 割合でない項目も当たりの数で測る)
+    guards = [{"name": "pass_rate", "better": "higher", "line": 0.65}]
+    answers.edit_evaluation(theme, guards=guards)
+    seen = answers.measured(problem, line=0.6)
+    assert seen["draft"]["verdict"] == "good"
+    row = seen["report"]["rows"][-1]
+    assert (row["value"], row["note"]) == (None, NO_RIVAL)
+    lined = answers.measured(problem, reuse=True)["draft"]
+    assert lined["verdict"] == "unclear"
+    assert lined["answer"].startswith(UNLINED)
+
+
+@pytest.mark.parametrize(
+    ("right", "verdict", "words"),
+    [(90, "unclear", BEATS_SIMPLE), (46, None, WIDE_DIFFERENCE)],
+)
+def test_unlined_precision(
+    answers: Reviewing, right: int, verdict: Optional[str], words: str
+) -> None:
+    """
+    precision で線を書かなくても, 表に出る簡単なやり方と比べて答えることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+    right: int
+        モデルが当てた行の数
+    verdict: Optional[str]
+        先に選んでおくはずの答え. 言い切れなければ None
+    words: str
+        答えか, 言い切れない理由に入るはずの文
+
+    Returns
+    ----------
+    None
+    """
+    answers.meter.actual = ACTUAL
+    answers.meter.hits["simple"] = [1 - actual for actual in ACTUAL]
+    answers.meter.hits[NEW_BUNDLE] = hits_of(right)
+    problem = answers.start({"name": "precision", "better": "higher"})
+    seen = answers.measured(problem)
+    assert seen["draft"]["verdict"] == verdict
+    undecided = seen["undecided"] or {"reason": "", "next": ""}
+    assert words in "".join(
+        [seen["draft"]["answer"], undecided["reason"], undecided["next"]]
+    )
+
+
+def test_recall_of_many(answers: Reviewing) -> None:
+    """
+    当たりのほうが多い表でも, いつも当たりを返すやり方に recall で負けたことを理
+    由に「使えない」とは答えず, precision の守る線を勧めることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    actual = [1 - one for one in ACTUAL]
+    answers.meter.actual = answers.meter.hits["simple"] = actual
+    problem = answers.start({"name": "recall", "better": "higher"})
+    advice = FULL_RECALL.format("recall", ADD_GUARD.format("precision"))
+    unlined = answers.measured(problem)["draft"]
+    assert unlined["verdict"] == "unclear"
+    assert unlined["answer"].startswith(f"{UNLINED}また、{advice}")
+    verdict, words = look(answers, problem, 0.5)
+    assert verdict == "unclear"
+    assert words.startswith(f"{REACHED}ただし、{advice}")
 
 
 def test_behind_current(answers: Reviewing) -> None:

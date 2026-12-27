@@ -3,7 +3,7 @@
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -11,6 +11,7 @@ import pytest
 import test_answers
 from fastapi import HTTPException
 from ml_quest import MEASURE_METHOD_NAMES
+from ml_quest.conclusion import BEATS_SIMPLE, WIDE_DIFFERENCE
 from test_answers import PROBLEM
 from test_measures import NEW_BUNDLE, Meter, sent_evidence
 from test_theme_first import RIVAL_WORDS, Starting
@@ -28,12 +29,15 @@ from ml_studio.theme_period import (
     COMPARED_PERIOD,
     EVEN_PERIOD,
     LEARNED_UNTIL,
+    RED_PERIOD,
     UNCOMPARED_PERIOD,
     UNDECIDED_PERIOD,
+    UNKNOWN_PERIOD,
     UNVERIFIED_PERIOD,
     WAIT,
 )
 from ml_studio.theme_reports import UNLINED
+from ml_studio.theme_rivals import NO_RIVAL
 from ml_studio.theme_rows import OTHER_METHOD
 from ml_studio.theme_store import ThemeStore
 
@@ -49,6 +53,9 @@ RIVALS = {
     "median": "常に「shop」ごとの中央値を返すモデル",
     "simple": "7 期前と同じ値を返すモデル",
 }
+
+# 期間で測ったときの返事には出ないはずの言葉
+HELD_WORD = "評価用"
 
 # 期間で測るときに渡すと, 推論の段階が断る項目
 REFUSED = {"set_aside", "whole_data", "group_column"}
@@ -82,8 +89,9 @@ class Clock(Meter):
 
     def __init__(self) -> None:
         super().__init__()
-        # 断る理由 (推論パッケージごと)
+        # 断る理由 (推論パッケージごと) と, 差を求められない簡単なやり方と理由
         self.reasons: dict[Optional[str], str] = {}
+        self.lost: dict[str, str] = {}
         self.hits = {
             "b-1": errors_of(16),
             NEW_BUNDLE: errors_of(14, swing=0.8),
@@ -202,8 +210,12 @@ class Clock(Meter):
         reply = await super().answer(body)
         other = {**self.found(body["other"]), "id": body["other"], "notes": []}
         other.pop("items")
+        reply["other"] = {"measurement": other, "reason": None}
+        for name, reason in self.lost.items():
+            if body["other"].startswith(f"m-{name}-"):
+                return {**reply, "gap": None, "gap_reason": reason}
 
-        return {**reply, "other": {"measurement": other, "reason": None}}
+        return reply
 
 
 class Forecasting(Starting):
@@ -214,7 +226,12 @@ class Forecasting(Starting):
         self.detail = {"output_form": "value"}
         self.meter = Clock()
 
-    def first(self, line: Optional[float] = None, **extra: Any) -> Any:
+    def first(
+        self,
+        line: Optional[float] = None,
+        guards: Sequence[dict[str, Any]] = (),
+        **extra: Any,
+    ) -> Any:
         """
         1 つ目の問いを, 新しい期間で測った下書きを読む関数
 
@@ -222,6 +239,8 @@ class Forecasting(Starting):
         ----------
         line: Optional[float] = None
             使ってよい線
+        guards: Sequence[dict[str, Any]] = ()
+            守る線
         **extra: Any
             上書きする項目
 
@@ -230,7 +249,33 @@ class Forecasting(Starting):
         found: Any
             応答の JSON
         """
-        return super().first(line, evaluation=self.evaluation(MAE), **extra)
+        evaluation = {**self.evaluation(MAE), "guards": [*guards]}
+        found = super().first(line, evaluation=evaluation, **extra)
+        assert HELD_WORD not in json.dumps(found, ensure_ascii=False)
+
+        return found
+
+    def measured(self, problem: str, **extra: Any) -> dict[str, Any]:
+        """
+        新しい期間で測った下書きを読み, 評価用の行の話が混ざっていないのを確かめる関
+        数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        **extra: Any
+            kind のほかに送る項目
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            応答の JSON
+        """
+        found = super().measured(problem, **extra)
+        assert HELD_WORD not in json.dumps(found, ensure_ascii=False)
+
+        return found
 
     def go_second(self, **extra: Any) -> str:
         """
@@ -523,12 +568,149 @@ def test_every_rival(
     # 線を直したときも, 同じ決まりで答える
     again = answers.first(17, reuse=True)
     assert again["verdicts"] == ["unclear", "bad"]
-    # 線が無ければ, 簡単なやり方より良いとは書かない
+    # 線が無くても, 簡単なやり方より良いとは書かず, 「まだ分からない」にする
+    unlined = answers.first(None, reuse=True)
+    assert BEATS_SIMPLE not in unlined["draft"]["answer"]
+    assert unlined["undecided"]["next"].startswith(WIDE_DIFFERENCE)
+
+
+@pytest.mark.parametrize("rival", ["mean", "simple"])
+def test_unread_rival(answers: Forecasting, rival: str) -> None:
+    """
+    簡単なやり方の 1 つとでも比べられなければ, 簡単なやり方より良いとは書かないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+    rival: str
+        差を求められないやり方
+
+    Returns
+    ----------
+    None
+    """
+    answers.meter.lost[rival] = "測った件が 1 件も重なりません。"
+    words = UNKNOWN_PERIOD.format(answers.meter.lost[rival])
+    found = answers.first(18)
+    assert found["verdicts"] == ["unclear", "bad"]
+    assert words in found["draft"]["answer"]
     unlined = answers.first(None, reuse=True)
     assert unlined["draft"]["verdict"] == "unclear"
     assert unlined["draft"]["answer"].startswith(
-        UNLINED + words.removeprefix("ただし、")
+        UNLINED + words.replace("ただし、", "また、")
     )
+
+
+@pytest.mark.parametrize(
+    ("ahead", "shown"),
+    [
+        # モデルより良いのに守る線を守れないやり方は, 代わりに使えないので比べない
+        (["median"], "simple"),
+        (["simple"], "median"),
+        (["simple", "mean", "median"], None),
+    ],
+)
+def test_guarded_rival(
+    answers: Forecasting, ahead: list[str], shown: Optional[str]
+) -> None:
+    """
+    守る線をはっきり守れない簡単なやり方は, 期間で測るときも比べる相手から外すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+    ahead: list[str]
+        測る項目ではモデルより良いが, 守る線を守れないやり方
+    shown: Optional[str]
+        表に出るはずのやり方. 全て外れれば None
+
+    Returns
+    ----------
+    None
+    """
+    for name in ahead:
+        answers.meter.hits[name] = errors_of(12)
+    assert answers.first(18)["verdicts"][0] != "good"
+
+    # 外れの大きさと同じ数を使うので, 12 のやり方だけが守れない
+    guard = {"name": "mape", "better": "higher", "line": 13}
+    found = answers.first(18, guards=[guard])
+    assert (found["verdicts"][0], found["draft"]["verdict"]) == (
+        "good",
+        "good",
+    )
+    row = found["report"]["rows"][-1]
+    if shown is None:
+        assert (row["value"], row["note"]) == (None, NO_RIVAL)
+    else:
+        assert row["name"] == f"簡単なやり方（{RIVALS[shown]}）"
+
+
+def test_red_result(answers: Forecasting) -> None:
+    """
+    推論の結果の判定が「失敗」なのに「使ってよい」と答えるときは, 新しい期間で測った
+    数で決めたことを限界に残すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.go_second()
+    answers.infer(problem, "bad")
+    found = answers.measured(problem, line=18)
+    assert found["draft"]["verdict"] == "good"
+    assert RED_PERIOD.split("{}")[2] in found["draft"]["limits"][0]
+
+
+def test_learned_again(answers: Forecasting) -> None:
+    """
+    1 つ目の答えを確定した後に学習し直しても, 行を取り分けずに, 新しいモデルを新し
+    い期間で測ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    seen = answers.first(18)
+    asked: dict[str, Any] = {"kind": "usable", "line": 18}
+    done = answers.answer(
+        PROBLEM,
+        evaluation=answers.evaluation(MAE),
+        question={"text": "使ってよいか", **asked},
+        conclusion={
+            **test_answers.CONCLUSION,
+            "verdict": "good",
+            "evidence": sent_evidence(seen),
+        },
+        next_question=None,
+        measurement=seen["measurement"],
+    )
+    answers.meter.hits["r-2"] = errors_of(13)
+    answers.retrain()
+    again = answers.draft()
+    assert (again["renewed"], again["measures"]) == (True, True)
+    assert (again["period"], again["rows"]) == (True, None)
+    found = answers.measured(PROBLEM, line=18)
+    assert answers.meter.asked[-1][0] == "r-2"
+    assert found["name"] == ALONE_PERIOD
+    assert found["measurement"] != seen["measurement"]
+    kept = answers.decide(PROBLEM, "good", found, **asked)
+    assert answers.asked == [] and answers.places() == []
+    assert kept["theme"]["evaluations"] == done["theme"]["evaluations"]
 
 
 def test_behind_current(answers: Forecasting) -> None:

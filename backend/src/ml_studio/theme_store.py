@@ -77,6 +77,9 @@ THEMES_DIR_NAME = "themes"
 THEME_FILE = "theme.yaml"
 ROWS_DIR_NAME = "evaluations"
 FIRST_FILE = "first.json"
+# 1 つ目の答えを確定した後に取り直した行の記録. 答えを確定し直すまで, 評価には
+# 書かない
+AGAIN_FILE = "again.json"
 
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
@@ -921,6 +924,64 @@ def first_theme(
     return theme
 
 
+def replace_rows(theme: Theme, rows: FirstRows) -> None:
+    """
+    テーマの評価のデータを, 取り直した行に替える関数
+
+    前の答えに残した評価は, 前の行で測ったものなので替えない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (中を直す)
+    rows: FirstRows
+        取り直した行
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        評価が無ければ 404
+    """
+    evaluation = get_evaluation(theme, rows.evaluation)
+    evaluation.data = rows.data.model_copy(deep=True)
+    evaluation.set_aside = rows.made.model_copy(deep=True)
+
+
+def load_rows(path: Path, problem: str) -> Optional[FirstRows]:
+    """
+    先に取り分けた行の記録を読む関数
+
+    Parameters
+    ----------
+    path: Path
+        記録のファイル
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    rows: Optional[FirstRows]
+        取り分けた行. 記録が無いか読めないか, 別の問題のものか, 行の表が消えて
+        いれば None
+    """
+    try:
+        rows = FirstRows.model_validate_json(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    tables = (rows.data.source, rows.made.rest.source)
+    usable = (
+        rows.made.problem == problem
+        and rows.theme == path.parent.name
+        and all(Path(table).is_file() for table in tables)
+    )
+
+    return rows if usable else None
+
+
 def check_keep(question: Question) -> None:
     """
     前の結論を「このままでよい」とできるかを確かめる関数
@@ -1423,29 +1484,44 @@ class ThemeStore:
             取り分けた行. 無いか, 記録を読めないか, 行の表が消えていれば None
         """
         for path in sorted(self.themes_dir.glob(f"*/{FIRST_FILE}")):
-            try:
-                rows = FirstRows.model_validate_json(path.read_bytes())
-            except (OSError, ValueError):
+            if (path.parent / THEME_FILE).exists():
                 continue
-            tables = (rows.data.source, rows.made.rest.source)
-            if (
-                rows.made.problem == problem
-                and rows.theme == path.parent.name
-                and not (path.parent / THEME_FILE).exists()
-                and all(Path(table).is_file() for table in tables)
-            ):
+            rows = load_rows(path, problem)
+            if rows is not None:
                 return rows
 
         return None
 
-    def write_first(self, rows: FirstRows) -> None:
+    def read_again(self, theme_id: str, problem: str) -> Optional[FirstRows]:
         """
-        先に取り分けた行の記録を書く関数
+        1 つ目の答えを確定した後に取り直した行を読む関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            取り直した行. 無いか, 記録を読めないか, 行の表が消えていれば None
+        """
+        rows = load_rows(self.themes_dir / theme_id / AGAIN_FILE, problem)
+
+        return rows
+
+    def write_first(self, rows: FirstRows, name: str = FIRST_FILE) -> None:
+        """
+        取り分けた行の記録を書く関数
 
         Parameters
         ----------
         rows: FirstRows
             取り分けた行 (表はもう書いてあること)
+        name: str = FIRST_FILE
+            記録のファイルの名前
 
         Returns
         ----------
@@ -1456,7 +1532,7 @@ class ThemeStore:
         OSError
             書き込めない場合
         """
-        path = self.themes_dir / rows.theme / FIRST_FILE
+        path = self.themes_dir / rows.theme / name
         write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
 
     def drop_first(self, theme_id: str) -> None:
@@ -1889,8 +1965,9 @@ class ThemeStore:
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
         rows: Optional[FirstRows] = None
-            まだテーマに付いていない問題を測るために, 先に取り分けた行. 作る
-            テーマの評価に使う. 取り分けていなければ None
+            まだテーマに付いていない問題を測るために先に取り分けた行か, 答えを
+            確定した後に取り直した行. テーマの評価に使う. どちらも無ければ
+            None
         carried: Optional[Carried] = None
             次の問いに引き継ぐモデル. 選んでいなければ None
 
@@ -1924,6 +2001,8 @@ class ThemeStore:
                 before,
             )
             theme.questions[theme.questions.index(before)] = question
+            if rows is not None:
+                replace_rows(theme, rows)
             if data.conclusion is not None:
                 conclude(theme, question, data.conclusion, needs_line, carried)
             latest = question.latest()
@@ -1952,6 +2031,8 @@ class ThemeStore:
             added.append(following.id)
 
         with self.lock:
+            if rows is not None and not Path(rows.data.source).is_file():
+                raise ThemeError(409, LOST_ROWS)
             found = self.attached(problem)
             if found is not None:
                 # 見ていたときにテーマが無ければ, 空の文字列で違うものにする
@@ -1960,15 +2041,15 @@ class ThemeStore:
             elif data.revision is not None:
                 raise ThemeError(409, CHANGED_THEME)
             else:
-                if rows is not None and not Path(rows.data.source).is_file():
-                    raise ThemeError(409, LOST_ROWS)
                 theme = first_theme(problem, data, rows)
                 question_id = theme.questions[0].id
                 edit(theme)
                 stored = self.write(theme)
-                # 残っても, theme.yaml があるので使われない
-                with contextlib.suppress(OSError):
-                    (stored.path.parent / FIRST_FILE).unlink(missing_ok=True)
+        # 残っても, first.json は theme.yaml があれば使われず, again.json は評価に
+        # 書いた行と同じになる
+        for name in (FIRST_FILE, AGAIN_FILE) if rows is not None else ():
+            with contextlib.suppress(OSError):
+                (stored.path.parent / name).unlink(missing_ok=True)
         answered = Answered(stored, question_id, added[0] if added else None)
 
         return answered

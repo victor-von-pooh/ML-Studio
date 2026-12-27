@@ -541,7 +541,9 @@ class Passed(Record):
 # データにした残りの行の表. left_out は, 評価に使う行のうち表に入れられなかった
 # 行の理由ごとの数, columns は足した列の名前. 取り分け直した行や, 後で替えたデー
 # タのものを使わないように, 元にした評価の行の sha256 (set_aside_digest. SetAside
-# の evaluation_digest) と, 2 つの表の sha256 も持つ
+# の evaluation_digest) と, 2 つの表の sha256 も持つ. numbers は, 値の変わった行も除
+# けるように, 評価に使う行と同じ人 (か物) の行を見分けた番号の列の名前 (見分けられな
+# かったか, 見分けなくてよければ空)
 class Separated(Record):
     set_aside_digest: Digest
     evaluation: EvaluationData
@@ -551,6 +553,7 @@ class Separated(Record):
     rest_rows: RowCount
     left_out: dict[Text, RowCount] = {}
     columns: list[Text] = []
+    numbers: list[Text] = []
 
 
 # 問い

@@ -13,8 +13,11 @@ from ml_studio.theme_reports import (
     BEHIND_SIMPLE,
     CHANCE_SIMPLE,
     EVEN_SIMPLE,
-    KEEP_VALUES,
+    KEEP_NUMBERS,
+    LEARN_WITHOUT,
     LEARNED_ROWS,
+    LEFT_EASIER,
+    LEFT_UNKNOWN,
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
@@ -628,7 +631,11 @@ def test_careful_reply() -> None:
     ):
         metric = {"name": name, "better": "lower", "low": 8.0, "high": 9.0}
         reply = {
-            "measurement": {"learned_checked": checked, "metrics": [metric]},
+            "measurement": {
+                "learned_checked": checked,
+                "metrics": [metric],
+                "unit": "行",
+            },
             "simple": {
                 "measurement": {
                     "subject": {"name": "平均"},
@@ -645,32 +652,79 @@ def test_careful_reply() -> None:
         }
         if expected is not None and not checked:
             expected = {**expected, "limits": [NOT_CHECKED]}
-        assert careful_reply(reply)["answer"] == expected
+        assert careful_reply(reply, 5.0)["answer"] == expected
 
-    # 外した行があるか, 割合でない守る線があれば, 「使ってよい」には戻さない
-    metrics = [RECALL, {**LOSS, "guard": True, "line": 0.5}]
-    result = {"learned_checked": True, "metrics": metrics}
-    ends = {"value": 0.2, "low": 0.1, "high": 0.3}
-    reply = {
-        "measurement": result,
-        "simple": {"measurement": {"metrics": [{**RECALL, **ends}]}},
+
+def test_restored_answer() -> None:
+    """
+    比べる相手を替えて「使ってよい」に戻すときも, 推論の段階が「使ってよい」のと
+    きに見る確かめ (外した行と, 守る線の件の数) を通すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    alone: dict[str, Any] = {
+        "kind": "usable",
+        "level": "unclear",
+        "label": "条件付き",
+        "reasons": [REACHED, SIMPLE_UNCHECKED],
+        "missing": [],
+        "limits": [SIMPLE_ABSENT, "別。"],
+    }
+    counts = {"form": "rate", "count": 20, "groups": 20, "reason": None}
+    main = {**RECALL, **counts, "low": 0.6, "high": 0.8}
+    rival = {**main, "value": 0.2, "low": 0.1, "high": 0.3}
+    guard = {**main, "name": "precision", "guard": True, "line": 0.5}
+    reply: dict[str, Any] = {
+        "measurement": {
+            "learned_checked": True,
+            "metrics": [main, guard],
+            "unit": "行",
+        },
+        "simple": {"measurement": {"metrics": [rival]}},
         EDGE_KEY: {"side": "reached", "reason": None, "replaced": True},
         "answer": alone,
     }
-    assert careful_reply(reply)["answer"] == alone
-    reply["measurement"] = {**result, "metrics": [RECALL]}
-    assert careful_reply(reply)["answer"] == good
-    assert careful_reply({**reply, "left_out_effect": {}})["answer"] == good
-    left = {**reply, "left_out_effect": {"count": 3}}
-    assert careful_reply(left)["answer"] == alone
-    # 比べられたときは, 比べていないという限界を消す
-    beats = {**good, "reasons": ["良い。"], "limits": [SIMPLE_ABSENT, "別。"]}
-    limits = careful_reply({**reply, "answer": beats})["answer"]["limits"]
-    assert limits == ["別。"]
-    # 替えた相手が線に届くかがはっきりしなければ, 限界に残す
-    for line, left_limits in ((0.25, [SIMPLE_UNSURE]), (0.5, [])):
-        found = careful_reply({**reply, "answer": alone}, line)["answer"]
-        assert (found["level"], found["limits"]) == ("good", left_limits)
+    # 比べられたときは, 比べていないという限界を消す. 替えた相手が線に届くかがは
+    # っきりしなければ, 限界に残す
+    for line, limits in ((0.25, ["別。", SIMPLE_UNSURE]), (0.5, ["別。"])):
+        found = careful_reply(reply, line)["answer"]
+        assert found["level"] == "good" and found["reasons"] == [REACHED]
+        assert found["limits"] == limits
+
+    # 割合でない守る線を数えた件が少なければ, 条件付きまで
+    short = {**guard, "form": "mean"}
+    measurement = {**reply["measurement"], "metrics": [main, short]}
+    found = careful_reply({**reply, "measurement": measurement}, 0.5)
+    assert found["answer"]["level"] == "unclear"
+    assert "20 行と少ない" in found["answer"]["limits"][-1]
+
+    # 残った行で良くなった分だけ, 線と守る線を厳しくして見直す
+    def moved(first: float, second: float) -> list[dict[str, float]]:
+        return [{"eased": first}, {"eased": second}]
+
+    for metrics, words in (
+        (moved(0.05, 0.05), None),
+        (moved(-0.2, -0.2), None),
+        (moved(0.15, 0.0), LEFT_EASIER),
+        (moved(0.0, 0.15), LEFT_EASIER),
+        (None, LEFT_UNKNOWN),
+    ):
+        effect = {"count": 1200, "metrics": metrics, "gap": None}
+        left = careful_reply({**reply, "left_out_effect": effect}, 0.5)
+        told = left["answer"]["reasons"]
+        if words is None:
+            assert told == [REACHED]
+        else:
+            assert told == [
+                REACHED,
+                words.format("1,200", "行", LEARN_WITHOUT),
+            ]
 
 
 def test_careful_choice() -> None:
@@ -699,7 +753,7 @@ def test_careful_choice() -> None:
         **first,
         "answer": "unknown",
         "reasons": [UNCHECKED_CHOICE],
-        "missing": [KEEP_VALUES],
+        "missing": [KEEP_NUMBERS],
         "limits": limits,
     }
     for checked, answer, expected in (

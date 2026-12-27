@@ -7,6 +7,10 @@
 データで一番多い種類か平均を答えるやり方だけを測る. precision と recall は, いつも
 当たりを返すほうが良くなるので, ここで測って加える
 
+守る線をはっきり守れないやり方は, 代わりに使えないので比べる相手から外す. 外した
+だけだと, でたらめに当たりを混ぜて守る線を守るモデルが「使ってよい」になりうる. 外
+したときは, モデルと同じ割合ででたらめに当たりを返すやり方も加える
+
 新しい期間で測ったときは, 推論の段階がやり方を 3 つ (店などの系列ごとの平均値と中央値
 と, 前の周期の同じ所の値) 測って返すので, その全てと比べる. いちばん手強いものとの差だ
 けを見ると, 値は少し悪いのに差がはっきりしないやり方を見落とすことがある
@@ -28,18 +32,24 @@ from ml_studio.theme_period import PERIOD_METHOD
 
 LOGGER = logging.getLogger(__name__)
 
-# いつも当たりを返すほうが良くなる項目と, 全ての行の正解が当たりかを読める項目
+# いつも当たりを返すほうが良くなる項目と, 全ての行の正解が当たりかを読める項目と,
+# 当たりと予測したかも一緒に読むための評価
 POSITIVE_METRICS = ("precision", "recall")
 TRUTH_METRIC = "recall"
+TRUTH_METRICS = {
+    "metric": {"name": TRUTH_METRIC, "better": "higher"},
+    "guards": [{"name": "precision", "better": "higher", "line": 0.0}],
+}
 
 # 簡単なやり方の答えには確率が無いので, 比べられない項目
 CHANCE_METRIC = "loss"
 
-# いつも当たりを返すやり方の名前
+# いつも当たりを返すやり方と, モデルと同じ割合ででたらめに当たりを返すやり方の名前
 ALWAYS_NAME = "常に「当たり」を返すモデル"
+CHANCE_NAME = "同じ割合で、でたらめに「当たり」を返すモデル"
 
-# いつも当たりを返すやり方が守る線を守れず, ほかのやり方には値が無いときの理由
-NO_RIVAL = f"{ALWAYS_NAME}は守る線を守れず、ほかに比べる相手がありません。"
+# どのやり方も守る線を守れず, 比べる相手がいないことの文
+NO_RIVAL = "守る線を守れないので、比べる相手から外しました。"
 
 # 比べた結果の, 測った結果に足す項目の名前
 EDGE_KEY = "edge"
@@ -49,17 +59,20 @@ SIDE_ORDER = (None, "missed", "unsure", "reached")
 
 
 # 簡単なやり方と比べた結果. side は差が良い側か悪い側か (reached, missed,
-# unsure. 比べられなければ None), rival は比べた相手の測った結果 (無ければ None),
-# reason は比べられない理由
+# unsure. 比べられなければ None. 守る線を守れるやり方が無ければ, どのやり方より
+# も良いので reached), rival は比べた相手の測った結果 (無ければ None), reason は
+# 比べられない理由
 class Edge(NamedTuple):
     side: Optional[str]
     rival: Optional[dict[str, Any]] = None
     reason: Optional[str] = None
 
 
-def item_values(names: Sequence[str], actual: float) -> dict[str, Any]:
+def item_values(
+    names: Sequence[str], actual: float, share: float
+) -> dict[str, Any]:
     """
-    いつも当たりを返すやり方の, 1 件の分子と分母を作る関数
+    決まった割合で当たりを返すやり方の, 1 件の分子と分母を作る関数
 
     Parameters
     ----------
@@ -67,27 +80,32 @@ def item_values(names: Sequence[str], actual: float) -> dict[str, Any]:
         測る項目と守る線の名前
     actual: float
         正解が当たりなら 1, 違えば 0
+    share: float
+        当たりを返す割合. いつも返すなら 1
 
     Returns
     ----------
     values: dict[str, Any]
         項目の名前から分子と分母. 確率の要る項目は測れないので None
     """
-    values = {
-        name: [actual, actual if name == TRUTH_METRIC else 1.0]
-        if name != CHANCE_METRIC
-        else None
-        for name in names
+    found = {
+        "precision": [share * actual, share],
+        TRUTH_METRIC: [share * actual, actual],
+        "accuracy": [share if actual else 1.0 - share, 1.0],
     }
+    values = {name: found.get(name) for name in names}
 
     return values
 
 
-def always_positive(
-    content: Mapping[str, Any], truth: Mapping[str, Any]
+def positive_rival(
+    content: Mapping[str, Any],
+    truth: Mapping[str, Any],
+    name: str,
+    share: float,
 ) -> dict[str, Any]:
     """
-    いつも当たりを返すやり方を, モデルと同じ行で測った結果を作る関数
+    決まった割合で当たりを返すやり方を, モデルと同じ行で測った結果を作る関数
 
     Parameters
     ----------
@@ -95,10 +113,14 @@ def always_positive(
         モデルを測った結果 (1 件ごとの数を含む)
     truth: Mapping[str, Any]
         同じモデルを recall で測った結果. 分母が, 正解が当たりかになる
+    name: str
+        やり方の名前
+    share: float
+        当たりを返す割合
 
     Returns
     ----------
-    always: dict[str, Any]
+    rival: dict[str, Any]
         ml_quest.measured の値
     """
     names = [entry["name"] for entry in content["metrics"]]
@@ -107,13 +129,15 @@ def always_positive(
         for key, value in content["evaluation"].items()
         if key != "version"
     }
-    always: dict[str, Any] = ml_quest.measured(
+    rival: dict[str, Any] = ml_quest.measured(
         evaluation,
-        {"kind": "simple", "name": ALWAYS_NAME},
+        {"kind": "simple", "name": name},
         [
             {
                 **item,
-                "values": item_values(names, item["values"][TRUTH_METRIC][1]),
+                "values": item_values(
+                    names, item["values"][TRUTH_METRIC][1], share
+                ),
             }
             for item in truth["items"]
         ],
@@ -122,18 +146,96 @@ def always_positive(
         content["data_version"],
     )
 
-    return always
+    return rival
 
 
-async def positive_edge(
+def keeps_guards(rival: Mapping[str, Any]) -> bool:
+    """
+    簡単なやり方が, 守る線を守れているかを返す関数
+
+    Parameters
+    ----------
+    rival: Mapping[str, Any]
+        やり方を測った結果
+
+    Returns
+    ----------
+    kept: bool
+        はっきり守れていない線が 1 つでもあれば False. recall はやり方だけで
+        決まり, 行が違っても変わらないので, 幅ではなく値で見る
+    """
+    metrics = [
+        {**entry, "low": entry["value"], "high": entry["value"]}
+        if entry["name"] == TRUTH_METRIC
+        else entry
+        for entry in rival["metrics"]
+    ]
+    kept = guard_state({**rival, "metrics": metrics})[0] is None
+
+    return kept
+
+
+async def counted_rows(
+    stages: StageClient,
+    bundle: str,
+    evaluation: Mapping[str, Any],
+    content: dict[str, Any],
+    seconds: float,
+    needed: set[str],
+) -> dict[str, Any]:
+    """
+    要る項目の 1 件ごとの数が入った, モデルの結果を返す関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    bundle: str
+        測ったモデルの推論パッケージの識別子
+    evaluation: Mapping[str, Any]
+        測るときに送った評価
+    content: dict[str, Any]
+        もう測ってある, 同じモデルの結果
+    seconds: float
+        測り終えるのを待つ秒数
+    needed: set[str]
+        要る項目の名前. precision と recall のどちらか
+
+    Returns
+    ----------
+    found: dict[str, Any]
+        要る項目が揃っていれば content. 足りなければ, precision と recall を測
+        った結果
+
+    Raises
+    ----------
+    StageError
+        推論の段階が答えない場合
+    """
+    if needed <= {entry["name"] for entry in content["metrics"]}:
+        return content
+    reply = await stages.post(
+        "infer",
+        f"/bundles/{bundle}/measure",
+        {"evaluation": {**evaluation, **TRUTH_METRICS}, "set_aside": True},
+        timeout=seconds,
+    )
+    number = mapping(mapping(reply).get("measurement")).get("id")
+    found = mapping(await stages.get("infer", f"/measurements/{number}"))
+
+    return found
+
+
+async def positive_edges(
     stages: StageClient,
     bundle: str,
     evaluation: Mapping[str, Any],
     number: str,
     seconds: float,
-) -> Optional[Edge]:
+    dropped: bool,
+) -> list[Edge]:
     """
-    precision か recall で測ったモデルを, いつも当たりを返すやり方と比べる関数
+    当たりのある問題のモデルを, いつも当たりを返すやり方などと比べる関数
 
     Parameters
     ----------
@@ -147,12 +249,13 @@ async def positive_edge(
         測った結果の番号
     seconds: float
         測り終えるのを待つ秒数
+    dropped: bool
+        守る線を守れないので, もう外したやり方があるか
 
     Returns
     ----------
-    edge: Optional[Edge]
-        比べた結果. そのやり方が守る線を守れなければ, 比べる相手にならないので
-        None
+    edges: list[Edge]
+        守る線を守れるやり方ごとの, 比べた結果
 
     Raises
     ----------
@@ -160,33 +263,26 @@ async def positive_edge(
         推論の段階が答えない場合
     """
     content = mapping(await stages.get("infer", f"/measurements/{number}"))
-    names = [entry["name"] for entry in content["metrics"]]
-    truth = content
-    if TRUTH_METRIC not in names:
-        # 正解が当たりかは, 当たりと予測した行の外では precision から分からない
-        metric = {**evaluation["metric"], "name": TRUTH_METRIC}
-        found = await stages.post(
-            "infer",
-            f"/bundles/{bundle}/measure",
-            {
-                "evaluation": {**evaluation, "metric": metric, "guards": []},
-                "set_aside": True,
-            },
-            timeout=seconds,
-        )
-        other = mapping(mapping(found).get("measurement")).get("id")
-        truth = mapping(await stages.get("infer", f"/measurements/{other}"))
-    always = always_positive(content, truth)
-    broken, _ = guard_state(always)
-    if broken is not None:
-        return None
-    main = content["metrics"][0]
-    gap = ml_quest.difference(content, always, main["name"], main["form"])
-    always.pop("items")
-    always.update(id=f"{number}-always", notes=[])
-    edge = Edge(difference_side(gap, main["better"]), always)
+    place = (stages, bundle, evaluation, content, seconds)
+    truth = await counted_rows(*place, {TRUTH_METRIC})
+    always = positive_rival(content, truth, ALWAYS_NAME, 1.0)
+    rivals = [always]
+    if dropped or not keeps_guards(always):
+        # 当たりと予測した行は, precision の分母から分かる
+        truth = await counted_rows(*place, {*POSITIVE_METRICS})
+        called = [item["values"]["precision"][1] for item in truth["items"]]
+        share = sum(called) / len(called)
+        rivals.append(positive_rival(content, truth, CHANCE_NAME, share))
+    main, edges = content["metrics"][0], []
+    for index, rival in enumerate(rivals):
+        if not keeps_guards(rival):
+            continue
+        gap = ml_quest.difference(content, rival, main["name"], main["form"])
+        rival.pop("items")
+        rival.update(id=f"{number}-simple-{index}", notes=[])
+        edges.append(Edge(difference_side(gap, main["better"]), rival))
 
-    return edge
+    return edges
 
 
 def found_side(
@@ -261,7 +357,7 @@ async def period_edge(
     stages: StageClient, number: str, simple: Mapping[str, Any], better: str
 ) -> Edge:
     """
-    新しい期間で測ったモデルを, 簡単なやり方の全てと比べる関数
+    新しい期間で測ったモデルを, 守る線を守れる簡単なやり方の全てと比べる関数
 
     Parameters
     ----------
@@ -278,17 +374,17 @@ async def period_edge(
     Returns
     ----------
     edge: Edge
-        差がいちばん言い切れないやり方と比べた結果. 同じなら, いちばん手強いもの
-        (simple の measurement)
+        差がいちばん言い切れないやり方と比べた結果. 同じなら, その中でいちばん
+        手強いもの. 守る線を守れるやり方が無ければ, どのやり方よりも良い
 
     Raises
     ----------
     StageError
         推論の段階が答えない場合
     """
-    rival = simple["measurement"]
-    names = dict.fromkeys([rival["id"], *(simple.get("candidates") or [])])
-    edges = []
+    chosen = simple["measurement"]
+    names = dict.fromkeys([chosen["id"], *(simple.get("candidates") or [])])
+    edge = Edge("reached")
     for name in names:
         found = mapping(
             await stages.post(
@@ -299,9 +395,15 @@ async def period_edge(
         )
         side, reason = found_side(found, better)
         other = mapping(found.get("other")).get("measurement")
-        hardest = name == rival["id"] or not other
-        edges.append(Edge(side, rival if hardest else other, reason))
-    edge = min(edges, key=lambda item: SIDE_ORDER.index(item.side))
+        rival = chosen if name == chosen["id"] or not other else other
+        if not keeps_guards(rival):
+            continue
+        new = Edge(side, rival, reason)
+        ahead = SIDE_ORDER.index(edge.side) - SIDE_ORDER.index(side)
+        if edge.rival is None or ahead > 0:
+            edge = new
+        elif ahead == 0:
+            edge = harder(edge, new)
 
     return edge
 
@@ -334,6 +436,112 @@ def harder(first: Edge, second: Edge) -> Edge:
     return first if ahead else second
 
 
+async def other_edges(
+    stages: StageClient, number: str, others: Sequence[str], better: str
+) -> list[Edge]:
+    """
+    推論の段階が選ばなかった簡単なやり方のうち, 守る線を守れるものと比べる関数
+
+    平均と中央値のように候補が 2 つあるときに, 選んだほうを外した後で使う
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    number: str
+        モデルを測った結果の番号
+    others: Sequence[str]
+        やり方を測った結果の番号
+    better: str
+        測る項目の向き
+
+    Returns
+    ----------
+    edges: list[Edge]
+        やり方ごとの, 比べた結果
+
+    Raises
+    ----------
+    StageError
+        推論の段階が答えない場合
+    """
+    edges = []
+    for other in others:
+        found = mapping(await stages.get("infer", f"/measurements/{other}"))
+        if keeps_guards(found):
+            side, reason = await gap_side(stages, number, other, better)
+            edges.append(Edge(side, {"notes": [], **found}, reason))
+
+    return edges
+
+
+async def hardest_edge(
+    stages: StageClient,
+    reply: Mapping[str, Any],
+    bundle: str,
+    evaluation: Mapping[str, Any],
+    seconds: float,
+) -> Edge:
+    """
+    守る線を守れる簡単なやり方のうち, 一番手強いものと比べる関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    reply: Mapping[str, Any]
+        測る API の返事
+    bundle: str
+        測ったモデルの推論パッケージの識別子
+    evaluation: Mapping[str, Any]
+        測るときに送った評価
+    seconds: float
+        測り終えるのを待つ秒数
+
+    Returns
+    ----------
+    edge: Edge
+        比べた結果
+
+    Raises
+    ----------
+    StageError
+        推論の段階が答えない場合
+    """
+    number = reply["measurement"]["id"]
+    main, *guards = reply["measurement"]["metrics"]
+    simple = mapping(reply.get("simple"))
+    chosen = simple.get("measurement")
+    if chosen is not None and evaluation["method"] == PERIOD_METHOD:
+        return await period_edge(stages, number, simple, main["better"])
+    edges, dropped = [], False
+    if chosen is not None and keeps_guards(chosen):
+        side, reason = await gap_side(
+            stages, number, chosen["id"], main["better"]
+        )
+        edges = [Edge(side, chosen, reason)]
+    elif chosen is not None:
+        dropped = True
+        others = [
+            other
+            for other in simple.get("candidates", [])
+            if other != chosen["id"]
+        ]
+        edges = await other_edges(stages, number, others, main["better"])
+    counted = [main, *guards] if dropped else [main]
+    if any(entry["name"] in POSITIVE_METRICS for entry in counted):
+        edges += await positive_edges(
+            stages, bundle, evaluation, number, seconds, dropped
+        )
+    elif chosen is None:
+        return Edge(None, None, text(simple.get("reason")))
+    edge = edges[0] if edges else Edge("reached")
+    for other in edges[1:]:
+        edge = harder(edge, other)
+
+    return edge
+
+
 async def with_edge(
     stages: StageClient,
     reply: Mapping[str, Any],
@@ -360,48 +568,31 @@ async def with_edge(
     Returns
     ----------
     added: dict[str, Any]
-        edge に side と reason (Edge の値) と, 比べた相手をいつも当たりを返すや
-        り方に替えたかの replaced を足した返事. simple も, 比べた相手の結果に替
-        える
+        edge に side と reason (Edge の値) と, 比べた相手を替えたかの replaced
+        を足した返事. 推論の段階が選んだやり方が守る線を守れないか, ほかのやり
+        方のほうが手強ければ, simple もその結果に替える
     """
-    number = reply["measurement"]["id"]
-    main = reply["measurement"]["metrics"][0]
     simple = mapping(reply.get("simple"))
-    rival = simple.get("measurement")
-    edge = Edge(None, None, text(simple.get("reason")))
-    moving = evaluation["method"] == PERIOD_METHOD
+    chosen = simple.get("measurement")
     try:
-        if rival is not None and moving:
-            edge = await period_edge(stages, number, simple, main["better"])
-        elif rival is not None:
-            side, reason = await gap_side(
-                stages, number, rival["id"], main["better"]
-            )
-            edge = Edge(side, rival, reason)
-        if main["name"] in POSITIVE_METRICS:
-            found = await positive_edge(
-                stages, bundle, evaluation, number, seconds
-            )
-            if found is not None:
-                edge = harder(edge, found)
-            elif rival is None:
-                edge = Edge(None, None, NO_RIVAL)
+        edge = await hardest_edge(stages, reply, bundle, evaluation, seconds)
     except (KeyError, StageError, ValueError) as error:
         # (KeyError と ValueError は, 返事の形が違うとき)
         LOGGER.warning("簡単なやり方と比べられません: %r", error)
         edge = Edge(None)
-    changed = edge.rival is not None and edge.rival is not rival
+    alone = edge.side is not None and edge.rival is None
+    replaced = alone or edge.rival not in (None, chosen)
     added = {
         **reply,
         EDGE_KEY: {
             "side": edge.side,
             "reason": edge.reason,
-            # 期間で測ったときの相手は, どれも推論の段階が答えを決めるのに見たもの
-            # なので, 答えの文は直さない
-            "replaced": changed and not moving,
+            "replaced": replaced,
         },
     }
-    if changed:
-        added["simple"] = {**simple, "measurement": edge.rival, "reason": None}
+    if replaced:
+        reason = None if edge.rival else NO_RIVAL
+        rival = {"measurement": edge.rival, "reason": reason}
+        added["simple"] = {**simple, **rival}
 
     return added
