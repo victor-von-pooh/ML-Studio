@@ -252,6 +252,37 @@ class CheckPartsTest(unittest.TestCase):
         )
         self.assertNotIn("ML-Dashboard", out.getvalue())
 
+    def test_array_copies(self) -> None:
+        # 使う 2 つのアプリだけを比べる. 無いコピーは数えず, 正と違うコピーは
+        # 差に数える
+        self.assertEqual(
+            set(check_parts.ARRAY_APPS), {"ML-Fathom", "ML-Provide"}
+        )
+        place = check_parts.COPY_DIR
+        view, utils = check_parts.ARRAY_NAMES
+        self.put(self.root / "ML-Fathom" / place / view, self.canon(view))
+        self.put(
+            self.root / "ML-Fathom" / place / utils,
+            self.canon(utils) + b"// x\n",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            differences = check_parts.report_array(self.root)
+        self.assertEqual(differences, [
+            "ML-Fathom: frontend/src/components/array-view-utils.ts が"
+            "正と違います (1 行)",
+        ])
+        self.assertIn(
+            "ML-Fathom: frontend/src/components/array-view.tsx は合っています",
+            out.getvalue(),
+        )
+        self.assertIn(
+            "ML-Provide: frontend/src/components/array-view.tsx は"
+            "まだコピーしていません",
+            out.getvalue(),
+        )
+        self.assertNotIn("ML-Dashboard", out.getvalue())
+
     def test_real_studio_copies_match(self) -> None:
         # このリポジトリの ML-Studio 自身のコピーが正と同じ
         canon = (ROOT / "parts" / check_parts.STAGE_NAMES_NAME).read_bytes()
