@@ -338,6 +338,40 @@ async def used_bundle(
     return bundle
 
 
+async def answer_model(
+    problems: ThemeProblems, theme: Theme, question: Question
+) -> Optional[Model]:
+    """
+    問いで比べる相手にする, 前のモデルを探す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    model: Optional[Model]
+        compared_model の値
+
+    Raises
+    ----------
+    Unmatched
+        前のモデルの問題が残っているかを確かめられない場合
+    """
+    try:
+        names = await problems.names()
+    except StageError as error:
+        raise Unmatched(UNFINISHED) from error
+    model = compared_model(theme, question, names)
+
+    return model
+
+
 async def answer_bundle(
     problems: ThemeProblems, theme: Theme, question: Question
 ) -> str:
@@ -361,14 +395,9 @@ async def answer_bundle(
     Raises
     ----------
     Unmatched
-        used_bundle と同じ場合と, 前のモデルの問題が残っているかを確かめられない
-        場合
+        used_bundle と同じ場合と, answer_model と同じ場合
     """
-    try:
-        names = await problems.names()
-    except StageError as error:
-        raise Unmatched(UNFINISHED) from error
-    model = compared_model(theme, question, names)
+    model = await answer_model(problems, theme, question)
     bundle = await model_bundle(problems, model)
 
     return bundle

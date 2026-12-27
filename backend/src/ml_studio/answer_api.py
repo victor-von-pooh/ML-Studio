@@ -65,8 +65,8 @@ from ml_studio.theme_policies import (
     policy_evidence,
     policy_question,
     read_policy,
-    read_run,
     read_used,
+    result_run,
 )
 from ml_studio.theme_problems import (
     ThemeProblems,
@@ -575,16 +575,7 @@ async def chosen_run(
     model = previous_model(theme, question, names)
     if model is None or model.problem != source:
         return None
-    stages = problems.client.for_request(problems.seconds)
-    try:
-        body = await stages.get("infer", f"/results/{model.result}")
-    except StageError as error:
-        if error.status == 404:
-            return None
-        raise
-    job = text(mapping(body).get("job"))
-    known = job is not None and is_identifier(job)
-    trained = await read_run(problems, job) if job and known else None
+    trained = await result_run(problems, model.result)
     run = str(trained["run_id"]) if trained else None
 
     return run

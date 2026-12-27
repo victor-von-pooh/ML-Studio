@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import pytest
 import yaml
-from test_answers import CONCLUSION, PROBLEM, RUN, brief
+from test_answers import CONCLUSION, PROBLEM, RESULT, RUN, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
 
 from ml_studio.theme_models import CHANGED_PREVIOUS, NO_NEW, NO_PREVIOUS
@@ -588,6 +588,41 @@ def test_reselected(answers: Carrying, pick: str, number: int) -> None:
     assert [item["conclusion"] for item in basis] == [2]
     assert answers.rival(third) == f"b-{number}"
     assert answers.draft(third)["previous"] == started
+
+
+@pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
+def test_settings(answers: Carrying, pick: str, number: int) -> None:
+    """
+    引き継ぐモデルを後から選び直しても, 学習の設定は, 測った相手を学習したものと比べ
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    pick: str
+        先に作った問いに引き継ぐと選んだモデル
+    number: int
+        そのモデルを作った問いの順の番号
+
+    Returns
+    ----------
+    None
+    """
+    results = [RESULT, "result-of-2", "result-of-3"]
+    for place, result in enumerate(results, 1):
+        answers.jobs[result] = f"job-{place}"
+        answers.configs[f"job-{place}"] = {"trainer": {"epochs": 10 * place}}
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, pick))
+    answers.show(2)
+    other = "new" if pick == "previous" else "previous"
+    answers.settle(second, other, following="別の条件ではどうか")
+
+    answers.show(3)
+    assert answers.rival(third) == f"b-{number}"
+    words = answers.measured(third)["report"]["settings"]
+    assert f"（エポック数は {10 * number} から 30）" in words
 
 
 @pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])

@@ -502,7 +502,7 @@ async def read_run(
     problems: ThemeProblems, job: str
 ) -> Optional[dict[str, Any]]:
     """
-    方策を学習した実験の, 学習・評価の段階の中の場所を読む関数
+    モデルを学習した実験の, 学習・評価の段階の中の場所を読む関数
 
     Parameters
     ----------
@@ -538,6 +538,45 @@ async def read_run(
         if path is not None
         else None
     )
+
+    return run
+
+
+async def result_run(
+    problems: ThemeProblems, result: str
+) -> Optional[dict[str, Any]]:
+    """
+    推論に使ったモデルを学習した実験の, 学習・評価の段階の中の場所を読む関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    result: str
+        推論の結果の識別子
+
+    Returns
+    ----------
+    run: Optional[dict[str, Any]]
+        read_run の値. 推論の結果か実験の記録が残っていないか, 学習・評価の段階を使わず
+        に学習したモデルなら None
+
+    Raises
+    ----------
+    StageError
+        推論か学習・評価の段階が答えない場合
+    """
+    stages = problems.client.for_request(problems.seconds)
+    try:
+        body = mapping(await stages.get("infer", f"/results/{result}"))
+    except StageError as error:
+        if error.status == 404:
+            return None
+        raise
+    job = text(body.get("job"))
+    if job is None or not is_identifier(job):
+        return None
+    run = await read_run(problems, job)
 
     return run
 

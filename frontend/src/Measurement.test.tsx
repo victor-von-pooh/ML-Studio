@@ -130,12 +130,14 @@ describe('前のモデルと同じ行で測るとき', () => {
     })
   })
 
-  it('片方のモデルだけが入力に使う列があれば, 差の文と一緒に出す', async () => {
+  it('片方のモデルだけが入力に使う列と, 学習の設定の違いがあれば, 差の文と一緒に出す', async () => {
     const inputs = '新しいモデルだけが入力に使う列があります（気温）。'
-    const report = { ...measuredOf().report!, inputs }
+    const settings = '学習の設定が、前のモデルと違います（エポック数は 50 から 200）。'
+    const report = { ...measuredOf().report!, inputs, settings }
     await open([measuringOf()], [[200, measuredOf({ report })]])
     await headline()
     expect(screen.getByText(inputs)).toBeInTheDocument()
+    expect(screen.getByText(settings)).toBeInTheDocument()
   })
 
   it('良くなったかの文と, 同じ行での値と幅と, 守る線と注意を出し, 下書きに入れる', async () => {

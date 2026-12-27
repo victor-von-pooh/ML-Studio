@@ -142,6 +142,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
     compared: true,
     lead: 'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
     inputs: null,
+    settings: null,
     metric: '誤差',
     better: 'lower',
     rows: [

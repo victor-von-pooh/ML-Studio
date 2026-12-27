@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from ml_quest import MEASURE_METHOD_NAMES
 from ml_quest.conclusion import BEATS_SIMPLE, WIDE_DIFFERENCE
 from test_answers import PROBLEM
-from test_measures import NEW_BUNDLE, Meter, sent_evidence
+from test_measures import NEW_BUNDLE, SECOND, Meter, sent_evidence
 from test_theme_first import RIVAL_WORDS, Starting
 from test_theme_rows import read_rows, write_rows
 
@@ -507,6 +507,31 @@ def test_reselected(answers: Forecasting) -> None:
         answers.solved = problem
         answers.measured(problem, line=18)
         assert answers.meter.asked[-1][1]["other_bundle"] == bundle
+
+
+def test_settings(answers: Forecasting) -> None:
+    """
+    新しい期間で測る問いでも, 学習の設定の違いを画面と根拠に出すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.go_second()
+    answers.jobs = {test_answers.RESULT: "job-1", SECOND: "job-2"}
+    answers.configs = {
+        "job-1": {"trainer": {"epochs": 50}},
+        "job-2": {"trainer": {"epochs": 200}},
+    }
+    found = answers.measured(problem, line=18)
+    words = found["report"]["settings"]
+    assert "エポック数は 50 から 200" in words
+    assert found["draft"]["evidence"][0]["text"].endswith(words)
 
 
 def test_grown(answers: Forecasting) -> None:
