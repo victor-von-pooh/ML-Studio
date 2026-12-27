@@ -1,10 +1,11 @@
-"""2 つの方策を同じ環境で動かし始める API と, 止める API のモジュール"""
+"""方策を環境で動かし始める API と, 止める API のモジュール"""
 
 from typing import Any, Optional
 
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
+from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_policies import read_used
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import TrialInput
@@ -14,7 +15,11 @@ from ml_studio.theme_trials import Match, Trials
 
 
 def add_trial_routes(
-    api: FastAPI, problems: ThemeProblems, store: ThemeStore, trials: Trials
+    api: FastAPI,
+    problems: ThemeProblems,
+    store: ThemeStore,
+    trials: Trials,
+    firsts: FirstTrials,
 ) -> None:
     """
     方策を動かす API を, ホームと問題のページの API に足す関数
@@ -30,7 +35,9 @@ def add_trial_routes(
     store: ThemeStore
         テーマの記録
     trials: Trials
-        2 つの方策を動かしてもらうもの
+        テーマに付いた問いの方策を動かしてもらうもの
+    firsts: FirstTrials
+        まだテーマに付いていない問題の方策を動かしてもらうもの
 
     Returns
     ----------
@@ -41,7 +48,7 @@ def add_trial_routes(
         problem: str,
     ) -> tuple[Optional[Attached], Optional[Match]]:
         """
-        問題の付いた問いと, 比べる 2 つの方策を読む関数
+        問題の付いた問いと, 動かす方策を読む関数
 
         Parameters
         ----------
@@ -51,8 +58,8 @@ def add_trial_routes(
         Returns
         ----------
         found: tuple[Optional[Attached], Optional[Match]]
-            付いたテーマと問いと, 比べる 2 つ. 方策を動かして比べる問いでなけれ
-            ば, 比べる 2 つは None
+            付いたテーマと問いと, 動かす方策. 方策を動かして答える問いでなけれ
+            ば, 動かす方策は None
         """
         attached = await run_in_threadpool(store.attached, problem)
         if attached is None:
@@ -67,7 +74,7 @@ def add_trial_routes(
     @api.post("/problems/{problem}/trials", status_code=201)
     async def start_trials(problem: str, body: TrialInput) -> dict[str, Any]:
         """
-        環境を確かめたことを残し, 2 つの方策を動かし始める関数
+        環境を確かめたことを残し, 方策を動かし始める関数
 
         Parameters
         ----------
@@ -85,7 +92,10 @@ def add_trial_routes(
             started (真). 様子は measure_rows で読む
         """
         attached, match = await read_match(problem)
-        await trials.start(attached, match, body)
+        if attached is None:
+            await firsts.start(problem, body)
+        else:
+            await trials.start(attached, match, body)
 
         return {"started": True}
 
@@ -105,6 +115,9 @@ def add_trial_routes(
             stopped (真)
         """
         attached, match = await read_match(problem)
-        await trials.stop(attached, match)
+        if attached is None:
+            await firsts.stop(problem)
+        else:
+            await trials.stop(attached, match)
 
         return {"stopped": True}

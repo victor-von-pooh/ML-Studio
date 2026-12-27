@@ -115,7 +115,7 @@ export interface Measured extends AnswerParts {
   report: Report | null
   /** 2 つのモデルが作ったものの見比べの様子 (見比べて答える問いでなければ null) */
   sides: Sides | null
-  /** 前の方策と新しい方策を動かした様子 (方策を動かして答える問いでなければ null) */
+  /** 方策を環境で動かした様子 (方策を動かして答える問いでなければ null) */
   trials: Trials | null
   draft: ConclusionDraft
 }
@@ -149,12 +149,10 @@ export interface AnswerSource extends AnswerParts {
   measures: boolean
   /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
   sided: boolean
-  /** そのうち, 前の方策と新しい方策を同じ環境で動かして答える問いか */
+  /** そのうち, 方策を環境で動かして答える問いか (2 つ目からの問いでは, 前の方策も同じ環境で動かす) */
   trial: boolean
   /** 強化学習で学習した方策の問題か (答えの元は, 推論の結果でなく学習した実験になる) */
   policy: boolean
-  /** 方策の問題で, 線に届いているかを確かめずに答えたときに, 限界に必ず残す文 (ほかの問題では null) */
-  unchecked: string | null
   /** 学習した環境をテーマに残すことの文 (テーマに付いていない方策の問題だけ. ほかは null) */
   environment: string | null
   /** 前のモデルと比べる, 2 つ目からの問いか */
@@ -565,11 +563,6 @@ export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerS
   // 見比べて答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
   const lined = form.kind === 'usable' && typeof numberOf(form.line) === 'number'
   if (source.sided || !lined) return source
-  // 方策を動かして比べない問いでは, 線に届いているかを確かめる所がまだ無い
-  if (source.policy && !source.trial)
-    return source.unchecked === null
-      ? source
-      : { ...source, fixed: [...source.fixed, source.unchecked] }
   const unverified =
     !source.measures && source.result?.level === 'good' && verdictOf(source, form) === 'good'
   const notes = [

@@ -50,6 +50,7 @@ from ml_studio.theme_store import (
 PROBLEM = "0123456789ab"
 RESULT = "result-1"
 JOB = "abc123def456"
+RUN = "model/2026-11-01/09-00-00"
 
 # 最初の問題の設定の答えと, 受け渡しの値
 ANSWERS = {
@@ -128,8 +129,10 @@ class Answers:
     def __init__(self, directory: Path):
         # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
         # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, owned, make, data,
-        # answers, write, delete, carry, results), 問題を作る間に割り込む操作, 段階が
-        # 受けた書き込みの並び, 分析の手順の引き継ぎを頼まれた問題のファイル, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
+        # answers, write, delete, carry, model, results), 問題を作る間に割り込む操作, 段階が
+        # 受けた書き込みの並び, 分析の手順とモデルの定義の引き継ぎを頼まれた内容,
+        # モデルの作成・選定の段階が返す, 引き継いだ定義 (無ければ None), 推論の結果
+        # の実験 (書いていない結果は JOB), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
@@ -155,6 +158,9 @@ class Answers:
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
         self.carried: list[dict[str, str]] = []
+        self.modeled: list[dict[str, Any]] = []
+        self.spec: Optional[dict[str, Any]] = {"name": "mlp"}
+        self.jobs: dict[str, Optional[str]] = {}
         self.progress: list[str] = []
         self.reads: list[str] = []
         self.concluded = False
@@ -170,7 +176,7 @@ class Answers:
         apis = {
             "problem": self.problem_stage(),
             "data": self.data_stage(),
-            "model": FastAPI(),
+            "model": self.model_stage(),
             "train": self.train_stage(),
             "infer": self.infer_stage(),
         }
@@ -485,6 +491,30 @@ class Answers:
 
         return stage
 
+    def model_stage(self) -> FastAPI:
+        """
+        モデルの作成・選定の段階の代わりを作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        stage: FastAPI
+            段階の API
+        """
+        stage = FastAPI()
+
+        @stage.post("/problems/carry")
+        def carry(body: dict[str, Any]) -> dict[str, Any]:
+            self.guard("model")
+            self.modeled.append(body)
+            reason = None if self.spec else "引き継がない理由"
+            return {"name": "前の問題", "spec": self.spec, "reason": reason}
+
+        return stage
+
     def infer_stage(self) -> FastAPI:
         """
         推論の段階の代わりを作る関数
@@ -566,6 +596,7 @@ class Answers:
                 "brief": BRIEF,
                 "decision": {"notes": ["件数が少ない。", "件数が少ない。"]},
                 "table": {"notes": None},
+                "job": self.jobs.get(result, JOB),
                 **self.detail,
             }
 
@@ -589,10 +620,12 @@ class Answers:
         @stage.get("/jobs/{job}")
         def job(job: str) -> dict[str, Any]:
             self.guard("job")
+            if "gone-job" in self.fail:
+                raise HTTPException(404, "無い実験")
             return {
                 "id": job,
                 "project_id": "p-1",
-                "run_id": "model/2026-11-01/09-00-00",
+                "run_id": RUN if job == JOB else f"{job}/2026-11-02/09-00-00",
                 "run": {"name": "決定木"},
                 "created_at": "2026-11-01T09:00:00+09:00",
             }
@@ -743,6 +776,24 @@ class Answers:
         items = self.call("GET", "/themes")["items"]
 
         return list(items)
+
+    def link(self, problem: str) -> dict[str, Any]:
+        """
+        問題のページに出る, 付いているテーマと問いを読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        link: dict[str, Any]
+            問題のページの theme
+        """
+        link = self.call("GET", f"/problems/{problem}")["theme"]
+
+        return dict(link)
 
 
 @pytest.fixture
@@ -929,6 +980,7 @@ def test_second_answer(answers: Answers) -> None:
         "review": False,
         "policy": False,
         "passed": None,
+        "uncarried": False,
         "next": {
             "question": first["next"]["question"],
             "text": NEXT["text"],
@@ -1134,6 +1186,87 @@ def test_carry(answers: Answers) -> None:
     assert answers.carried == [
         {"path": answers.file_of(made), "previous": answers.file_of(PROBLEM)}
     ]
+
+
+def test_carry_model(answers: Answers) -> None:
+    """
+    次の問いの問題を作ると, 選んだモデルを学習した実験を渡して, モデルの定義の引き継ぎ
+    を 1 回頼むことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    done = answers.answer()
+    made = done["next"]["problem"]
+    assert answers.modeled == [
+        {
+            "path": answers.file_of(made),
+            "previous": answers.file_of(PROBLEM),
+            "run": RUN,
+        }
+    ]
+    assert done["theme"]["questions"][1]["uncarried"] is False
+    assert answers.link(made)["uncarried"] is False
+
+
+@pytest.mark.parametrize("lost", ["gone-result", "gone-job", "no-job"])
+def test_carry_lost_run(answers: Answers, lost: str) -> None:
+    """
+    選んだモデルを学習した実験をたどれなくても問題を作り, 実験が分からないと段階に伝え
+    て, 引き継げなかったことを問題のページで伝えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    lost: str
+        残っていないもの (推論の結果, 実験の記録, 推論の結果に書いた実験)
+
+    Returns
+    ----------
+    None
+    """
+    answers.answer(next_question=None)
+    answers.spec = None
+    answers.fail = {lost}
+    answers.jobs = {RESULT: None} if lost == "no-job" else {}
+    done = answers.answer(conclusion=None)
+    made = done["next"]["problem"]
+    assert done["failure"] is None and made is not None
+    assert [item["run"] for item in answers.modeled] == [None]
+    assert answers.link(made)["uncarried"] is True
+
+
+@pytest.mark.parametrize("fail", ["result", "job", "model"])
+def test_carry_model_fails(answers: Answers, fail: str) -> None:
+    """
+    段階が答えずにモデルの定義を引き継げなくても, 分析の手順を引き継いだ問題を作り, 引
+    き継げなかったことを問題のページで伝えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    fail: str
+        失敗させる段階の操作
+
+    Returns
+    ----------
+    None
+    """
+    answers.answer(next_question=None)
+    answers.fail = {fail}
+    done = answers.answer(conclusion=None)
+    made = done["next"]["problem"]
+    assert done["failure"] is None and made is not None
+    assert len(answers.carried) == 1 and answers.modeled == []
+    assert answers.link(made)["uncarried"] is True
 
 
 @pytest.mark.parametrize("fail", ["carry", "owned"])

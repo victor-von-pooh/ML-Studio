@@ -55,7 +55,7 @@ import {
   labelOf,
   type StageProgress,
 } from './lib/progress'
-import { orderOf, passedText, type PassedRows } from './lib/themes'
+import { orderOf, passedText, UNCARRIED_MODEL, type PassedRows } from './lib/themes'
 import { StageDot } from './StageDot'
 import { HOME_PATH, stageUrl, themeUrl, type StageKey } from './stages'
 
@@ -523,6 +523,7 @@ function AfterStaleNote() {
 function ProgressSection({
   view,
   passed,
+  uncarried,
   project,
   onReload,
   onOpen,
@@ -530,6 +531,8 @@ function ProgressSection({
   view: Overview
   /** 前の問題から引き継いだ行の数 (知らせることが無ければ null) */
   passed: PassedRows | null
+  /** 前の問題で選んだモデルの定義を引き継げなかったか */
+  uncarried: boolean
   project: string
   onReload: () => void
   onOpen: OverviewOpen
@@ -543,6 +546,10 @@ function ProgressSection({
       </Section>
     )
   if (!parted) {
+    const noteOf = (stage: StageKey) => {
+      if (stage === 'data' && passed !== null) return passedText(passed)
+      return stage === 'model' && uncarried ? UNCARRIED_MODEL : null
+    }
     const row = (stage: StageKey) => (
       <StageRow
         key={stage}
@@ -550,7 +557,7 @@ function ProgressSection({
         item={progress[stage]}
         waiting={isWaiting(progress, stage)}
         afterStale={isDimmedDone(progress, stage, view)}
-        note={stage === 'data' && passed !== null ? passedText(passed) : null}
+        note={noteOf(stage)}
         part={null}
         partName={null}
         project={project}
@@ -605,6 +612,7 @@ function ProgressSection({
   )
   return (
     <Section title="段ごとの進み具合">
+      {uncarried && <p className="text-[15px] text-ink-2">{UNCARRIED_MODEL}</p>}
       {view.partProgress.map((item, index) => (
         <PartCard
           key={item.part}
@@ -1184,6 +1192,7 @@ function Ready({
             view={view}
             // 評価用の行が入ったデータに替えた後は, 除いて引き継いだと書かない
             passed={heldRows !== null ? null : (view.theme?.passed ?? null)}
+            uncarried={view.theme?.uncarried === true}
             project={project}
             onReload={onReload}
             onOpen={onOpen}

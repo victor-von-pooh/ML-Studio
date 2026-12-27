@@ -70,6 +70,7 @@ class Stages:
             raise HTTPException(500, "数えられません")
         labels = {
             "data": [("データ", 2), ("前処理の手順", 0)],
+            "model": [],
             "train": [("学習の記録", 3)],
             "infer": [("推論パッケージの登録", 1), ("推論の結果", 4)],
         }
@@ -287,6 +288,7 @@ def test_delete_in_order() -> None:
         ("infer", "POST"),
         ("train", "POST"),
         ("data", "POST"),
+        ("model", "POST"),
         ("problem", "DELETE"),
     ]
     # 数えるのは消す前だけで, 問題の設定の段階の問題は最後まで残る
@@ -307,6 +309,26 @@ def test_delete_in_order() -> None:
         "infer",
     ]
     assert body["stages"][2]["remove"] == [{"label": "学習の記録", "count": 3}]
+
+
+def test_delete_without_copy() -> None:
+    """
+    引き継いだモデルの定義の写しを消せなくても, 問題は消せることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    stages = Stages()
+    stages.fail = {"model": (500, "写しを消せませんでした。")}
+    response = stages.client().delete(f"/problems/{PROBLEM}")
+    assert response.status_code == 200, response.text
+    assert ("model", "POST", "/problems/owned/delete") in stages.calls
+    assert stages.problems == set()
 
 
 def test_delete_keeps_folders_by_default() -> None:

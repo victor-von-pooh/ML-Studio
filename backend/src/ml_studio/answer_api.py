@@ -9,6 +9,8 @@
 """
 
 import asyncio
+import logging
+from collections.abc import Collection
 from typing import Any, NamedTuple, Optional
 
 from fastapi import FastAPI
@@ -33,6 +35,7 @@ from ml_studio.theme_drafts import (
     split_sentences,
 )
 from ml_studio.theme_first import Firsts, Looked, renews
+from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_gains import loses_gain
 from ml_studio.theme_measures import (
     Measures,
@@ -45,6 +48,7 @@ from ml_studio.theme_models import (
     check_left,
     chosen_previous,
     is_reverted,
+    learns_policies,
     previous_model,
 )
 from ml_studio.theme_period import (
@@ -61,6 +65,7 @@ from ml_studio.theme_policies import (
     policy_evidence,
     policy_question,
     read_policy,
+    read_run,
     read_used,
 )
 from ml_studio.theme_problems import (
@@ -73,7 +78,9 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationInput,
     MeasureInput,
+    Question,
     Seen,
+    Theme,
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
@@ -129,12 +136,15 @@ from ml_studio.theme_store import (
     shown,
 )
 from ml_studio.theme_trials import (
-    TRIALS_NAME,
-    UNCHECKED_LINE,
     answer_of,
+    compares,
+    is_single,
     is_trial,
+    name_of,
     trial_draft,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 # 答えの元にする問題を開けないときの文
 MISSING_PROBLEM = "この問題は一覧にありません。"
@@ -273,12 +283,36 @@ class Ground(NamedTuple):
 
         Returns
         ----------
-        compares: bool
+        compared: bool
             1 つ目の問い (まだテーマに付いていない問題も) なら False
         """
-        compares = self.attached is not None and not is_first(self.attached[1])
+        if self.policy is not None:
+            return compares(self.attached)
+        compared = self.attached is not None and not is_first(self.attached[1])
 
-        return compares
+        return compared
+
+    def tries(self) -> bool:
+        """
+        方策を環境で動かして答える問いかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        tries: bool
+            方策を学習し終えた実験があれば True. まだテーマに付いていない問題では,
+            動かす評価の下書きも要る
+        """
+        if self.attached is None:
+            return (
+                self.policy is not None and self.policy.evaluation is not None
+            )
+        tries = is_trial(self.attached, self.source)
+
+        return tries
 
     def takes(self) -> bool:
         """
@@ -395,7 +429,7 @@ def answer_parts(
     if ground.policy is not None and result is not None:
         results = ground.policy.trained.results
         answer = outcome_draft(results)
-        if measured is None and ground.policy.counts_success():
+        if is_single(measured) and ground.policy.counts_success():
             answer += UNCOUNTED
         evidence = [policy_evidence(ground.problem, result, results)]
     if measured is not None and measured.trials is not None:
@@ -500,6 +534,108 @@ async def create_next(
     return made, handed
 
 
+async def chosen_run(
+    problems: ThemeProblems,
+    theme: Theme,
+    question: Question,
+    names: Collection[str],
+    source: str,
+) -> Optional[str]:
+    """
+    次の問いに引き継ぐモデルを学習した実験を探す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    theme: Theme
+        テーマ
+    question: Question
+        これから問題を作る問い
+    names: Collection[str]
+        今ある問題の識別子
+    source: str
+        次の問題の元にした, 前の問題の識別子
+
+    Returns
+    ----------
+    run: Optional[str]
+        <名前>/<日付>/<時刻>. 推論の結果か実験の記録が残っていないか, 学習・評価の段階
+        を使わずに学習したモデルか, 前の問題で作ったモデルでなければ None
+
+    Raises
+    ----------
+    StageError
+        推論か学習・評価の段階が答えない場合
+    """
+    model = previous_model(theme, question, names)
+    if model is None or model.problem != source:
+        return None
+    stages = problems.client.for_request(problems.seconds)
+    try:
+        body = await stages.get("infer", f"/results/{model.result}")
+    except StageError as error:
+        if error.status == 404:
+            return None
+        raise
+    job = text(mapping(body).get("job"))
+    known = job is not None and is_identifier(job)
+    trained = await read_run(problems, job) if job and known else None
+    run = str(trained["run_id"]) if trained else None
+
+    return run
+
+
+async def hand_model(
+    problems: ThemeProblems,
+    theme: Theme,
+    question: Question,
+    names: Collection[str],
+    source: str,
+    made: str,
+) -> bool:
+    """
+    選んだモデルの定義を次の問題に引き継ぎ, 引き継げなかったかを返す関数
+
+    分析の手順と違い, 定義が無くても雛形から作れるので, 失敗しても問題は残す
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    theme: Theme
+        テーマ
+    question: Question
+        問題を作った問い
+    names: Collection[str]
+        今ある問題の識別子
+    source: str
+        前の問題の識別子
+    made: str
+        作った問題の識別子
+
+    Returns
+    ----------
+    uncarried: bool
+        引き継げなかったら True. 方策を学習する問題では, モデルの段階を開かずに学習す
+        ると既定の定義で始まるので, 引き継がずに False を返す
+    """
+    if learns_policies(theme, question):
+        return False
+    try:
+        run = await chosen_run(problems, theme, question, names, source)
+        carried = await problems.carry_model(source, made, run)
+    except StageError as error:
+        LOGGER.warning(
+            "モデルの定義を次の問題に引き継げません (%s, 状態 %s)",
+            error.stage,
+            error.status,
+        )
+        carried = False
+
+    return not carried
+
+
 async def make_problem(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -512,9 +648,10 @@ async def make_problem(
 
     答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
     (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
-    使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順も引き継ぐ.
-    引き継がないと, 使う人が変えた所のほかにも前のモデルと違う所ができて, 比べた差が
-    何の差か分からなくなる. 問題が消えた問いにも, 新しい問題を作って付け直せる
+    使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順と, 選んだ
+    モデルの定義も引き継ぐ (hand_model). 引き継がないと, 使う人が変えた所のほかにも
+    前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が消えた問いに
+    も, 新しい問題を作って付け直せる
 
     Parameters
     ----------
@@ -564,6 +701,9 @@ async def make_problem(
         )
         try:
             await problems.carry(source, made)
+            uncarried = await hand_model(
+                problems, theme, question, names, source, made
+            )
             stored = await run_in_threadpool(
                 store.attach,
                 theme_id,
@@ -572,6 +712,7 @@ async def make_problem(
                 question.problem,
                 handed.passed,
                 handed.separated,
+                uncarried,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):
@@ -590,6 +731,7 @@ def add_answer_routes(
     store: ThemeStore,
     measures: Measures,
     firsts: Firsts,
+    trials: FirstTrials,
 ) -> None:
     """
     答えを確定する API を, ホームと問題のページの API に足す関数
@@ -606,6 +748,8 @@ def add_answer_routes(
         評価用の行で測った結果を受け取るもの
     firsts: Firsts
         まだテーマに付いていない問題のために, 評価に使う行を取り分けるもの
+    trials: FirstTrials
+        まだテーマに付いていない問題のために, 方策を環境で動かしてもらうもの
 
     Returns
     ----------
@@ -741,7 +885,8 @@ def add_answer_routes(
         評価用の行で測る問いなら測り, 今の結果から言えることを決める関数
 
         1 つ目の問いでは, まだテーマに付いていないときと, 答えを確定した後に学
-        習し直したときに, 評価に使う行を先に取り分ける
+        習し直したときに, 評価に使う行を先に取り分ける. 方策の問題では, 確かめて残し
+        た環境で動かした様子を読む
 
         Parameters
         ----------
@@ -764,6 +909,8 @@ def add_answer_routes(
             今の結果から言えることと, 答えを確定するときに評価へ書く行
         """
         attached, source = ground.attached, ground.source
+        if attached is None and ground.policy is not None and ground.tries():
+            return await trials.look(problem, ground.policy, asked)
         metrics = ground.metrics()
         if metrics and evaluation is not None:
             looked = await firsts.look(
@@ -820,8 +967,8 @@ def add_answer_routes(
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
-            える問いか), trial (そのうち, 2 つの方策を環境で動かして答える問い
-            か), policy (学習した方策から答える問題か), environment (まだテー
+            える問いか), trial (そのうち, 方策を環境で動かして答える問いか),
+            policy (学習した方策から答える問題か), environment (まだテー
             マに付いていない方策の問題で, 学習した環境をテーマに残すことの文.
             ほかでは None), compares (前のモデルと比べる問いか), period (学習に
             使っていない新しい期間で測る評価か. 今は測れない問題でも, 画面が線
@@ -847,7 +994,7 @@ def add_answer_routes(
         )
         method, metrics = ground.method(), ground.metrics()
         sided = await measures.sides.pair(attached, source) is not None
-        trial = is_trial(attached, source)
+        trial = ground.tries()
         waits = (
             sided or trial or is_measured(attached, source) or bool(metrics)
         )
@@ -908,7 +1055,6 @@ def add_answer_routes(
             "sided": sided,
             "trial": trial,
             "policy": source.policy,
-            "unchecked": UNCHECKED_LINE if source.policy else None,
             "environment": kept,
             "compares": ground.compares(),
             "period": method == PERIOD_METHOD,
@@ -975,7 +1121,7 @@ def add_answer_routes(
         if reply is not None and sides is not None:
             name = SIDED_NAME
         elif reply is not None and measured.trials is not None:
-            name = TRIALS_NAME
+            name = name_of(measured)
         elif reply is not None:
             name, report = rows_name(reply), report_view(reply, rows)
         if report is not None and looked.note is not None:
@@ -1056,6 +1202,7 @@ def add_answer_routes(
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
         needs_line, rows, carried, tried = True, None, None, False
+        kept = None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -1087,6 +1234,7 @@ def add_answer_routes(
                     problem, ground, body.evaluation, asked, wait=wait
                 )
                 standing, rows = looked.standing, looked.rows
+                kept = looked.trial
             else:
                 standing = await measures.look(
                     problem,
@@ -1120,6 +1268,7 @@ def add_answer_routes(
             rows=rows,
             carried=carried,
             tried=tried,
+            trial=kept,
         )
         stored = await measures.trials.keep_answered(
             answered.stored, answered.question_id

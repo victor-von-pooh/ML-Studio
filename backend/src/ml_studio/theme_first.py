@@ -42,6 +42,7 @@ from ml_studio.theme_records import (
     EvaluationData,
     EvaluationInput,
     FirstRows,
+    FirstTrial,
     QuestionDraft,
     same_reading,
 )
@@ -134,12 +135,14 @@ class Origin(NamedTuple):
 # 測って分かったこと. standing は今の結果から言えること, attached は測る間だけ使う
 # テーマと問い, rows は答えを確定するときに評価へ書く行 (取り分けられなければどちら
 # も None. 新しい期間で測るときは rows だけが None), note は行を取り直したことか,
-# 取り直せなかったことの文
+# 取り直せなかったことの文, trial は答えを確定するときに評価へ書く, 方策を動かした環境
+# (動かしていなければ None)
 class Looked(NamedTuple):
     standing: Standing
     attached: Optional[Attached]
     rows: Optional[FirstRows]
     note: Optional[str] = None
+    trial: Optional[FirstTrial] = None
 
 
 def first_reason(why: Why) -> str:
@@ -167,6 +170,7 @@ def first_attached(
     evaluation: EvaluationInput,
     kind: str,
     directory: Path,
+    trial: Optional[FirstTrial] = None,
 ) -> Attached:
     """
     測る間だけ使う, 答えを確定したときと同じ評価のテーマを作る関数
@@ -185,6 +189,8 @@ def first_attached(
         書きかけの問い方
     directory: Path
         テーマの保存場所
+    trial: Optional[FirstTrial] = None
+        方策を動かすために先に残した環境. 残していなければ None
 
     Returns
     ----------
@@ -195,7 +201,7 @@ def first_attached(
     data = AnswerInput(
         goal=UNWRITTEN, evaluation=evaluation, question=question
     )
-    theme = first_theme(problem, data, rows)
+    theme = first_theme(problem, data, rows, trial)
     path = directory / theme.id / THEME_FILE
     attached = (
         StoredTheme(theme.id, path, "", theme=theme),
