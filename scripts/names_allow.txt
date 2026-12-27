@@ -94,6 +94,7 @@ ML-Provide/ML-Inference/src/ml_inference/arrayinput.py: 正解の配列: 渡し�
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
+frontend/src/HeldRows.tsx: 次にすること: 学習の前に評価用の行を除くことを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Home.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Overview.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Shell.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない

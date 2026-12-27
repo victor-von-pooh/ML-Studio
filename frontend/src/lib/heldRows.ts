@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useState } from 'react'
+
+import { PART_STAGES, type Overview } from './overview'
+import { callStudio } from './themes'
+
+// 問題のデータに, 前のモデルと比べるための評価用の行が入っていないかを確かめ, 入っていれば除く.
+// 列を足した表には評価用の行も入っていることが多く, そのまま学習すると, その行では比べられなくなる
+
+/** `/api/studio/problems/{識別子}/evaluation-rows` の応答 */
+export interface HeldRows {
+  /** 除ける評価用の行の数 (入っていなければ 0) */
+  rows: number
+  /** 初めに取り分けた評価用の行の数 */
+  total: number
+  /** 除いた後の行の数 */
+  rest_rows: number
+  /** 足した列の名前 */
+  columns: string[]
+  /** 列を足したのに, 評価用の行に値を入れられない理由 (入れられるか, 列を足していなければ null) */
+  reason: string | null
+}
+
+/** 評価用の行の様子と, 除く操作 */
+export interface Held {
+  /** 問題のデータに入っている評価用の行 (除く行も知らせる理由も無ければ null) */
+  found: HeldRows | null
+  /** 除いている途中か */
+  busy: boolean
+  /** 今の画面で除いた行 (除いていなければ null) */
+  taken: HeldRows | null
+  /** 除けなかった理由 */
+  failure: string | null
+  /** 除いた回数 (段階の画面を, 替えたデータで作り直すため) */
+  times: number
+  take: () => void
+}
+
+/** 評価用の行の API のパス */
+const pathOf = (project: string) => `/problems/${encodeURIComponent(project)}/evaluation-rows`
+
+/** 評価用の行を除いたデータに替える */
+export const takeHeldRows = (project: string) => callStudio<HeldRows>('POST', pathOf(project))
+
+/**
+ * 確かめる問題か (テーマの問いが付き, まだ答えを確定せず, 今のデータでの学習が済んでいない問題).
+ * 学習した後にデータを替えると, 学習の段階は済みのままで, 前の段階が古くなる
+ */
+function isWatched({ theme, progress }: Overview): boolean {
+  if (theme === null || theme.answered || progress?.train?.state === 'running') return false
+  return PART_STAGES.some((stage) => {
+    const state = progress?.[stage]?.state
+    return state !== 'done' && state !== 'skip'
+  })
+}
+
+/**
+ * 問題のデータに入っている評価用の行を確かめる. 問題のデータが替わったときも確かめ直す
+ *
+ * @param view - 問題の値 (まだ読めていなければ null)
+ * @param place - 今の画面を表す値 (替わったら, 除いたことの知らせを消す)
+ * @param reload - 除いた後に問題の値を読み直す関数
+ */
+export function useHeldRows(view: Overview | null, place: string, reload: () => void): Held {
+  const project = view?.id ?? null
+  const key = view !== null && isWatched(view) ? JSON.stringify([view.id, view.updatedAt]) : null
+  const [found, setFound] = useState<{ key: string; rows: HeldRows } | null>(null)
+  const [taken, setTaken] = useState<{ place: string; rows: HeldRows } | null>(null)
+  const [failed, setFailed] = useState<{ key: string | null; message: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [times, setTimes] = useState(0)
+
+  useEffect(() => {
+    if (project === null || key === null) return
+    const controller = new AbortController()
+    void callStudio<HeldRows>('GET', pathOf(project), undefined, controller.signal).then(
+      (reply) => {
+        // 確かめられなくても学習はできるので, 読めなかったことは出さない
+        if (!controller.signal.aborted && reply.ok) setFound({ key, rows: reply.body })
+      },
+    )
+    return () => controller.abort()
+  }, [project, key])
+
+  const take = useCallback(() => {
+    if (project === null) return
+    setBusy(true)
+    setFailed(null)
+    void takeHeldRows(project).then((reply) => {
+      setBusy(false)
+      if (!reply.ok) {
+        setFailed({ key, message: reply.message })
+        return
+      }
+      setFound(null)
+      setTaken({ place, rows: reply.body })
+      setTimes((count) => count + 1)
+      reload()
+    })
+  }, [project, key, place, reload])
+
+  const now = found !== null && found.key === key ? found.rows : null
+  return {
+    found: now !== null && (now.rows > 0 || now.reason) ? now : null,
+    busy,
+    taken: taken?.place === place ? taken.rows : null,
+    failure: failed !== null && failed.key === key ? failed.message : null,
+    times,
+    take,
+  }
+}
+
+/** 評価用の行を除いた後の知らせ */
+export const takenText = ({ rows, rest_rows }: HeldRows) =>
+  `評価用の ${rows.toLocaleString('ja-JP')} 行を除いた ${rest_rows.toLocaleString('ja-JP')} 行に替えました。`

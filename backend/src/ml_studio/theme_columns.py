@@ -6,6 +6,7 @@
 いつ頼むかと, 書いてもらった表をどこに置くかだけを決める
 """
 
+import hashlib
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
@@ -14,13 +15,19 @@ from typing import Any, NamedTuple, Optional
 from ml_quest import read_columns
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError, text
+from ml_studio.stages import StageError, dicts, text
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_records import EvaluationData, SetAside
+from ml_studio.theme_records import (
+    EvaluationData,
+    Question,
+    Separated,
+    SetAside,
+)
 from ml_studio.theme_rows import (
     ROWS_LOADER,
     SET_ASIDE_SECONDS,
+    Written,
     file_digest,
     problem_data,
     written_rows,
@@ -51,19 +58,33 @@ class Widened(NamedTuple):
     columns: list[str]
 
 
+# 推論の段階が書いた表. place は書いてもらったフォルダ, sides は evaluation (足し
+# た列の値を入れた評価の行) と, 学習の前に頼んだときの rest (残りの行) の表. ほか
+# は Widened と同じ
+class Filled(NamedTuple):
+    place: Path
+    sides: dict[str, Written]
+    total: int
+    left_out: dict[str, int]
+    columns: list[str]
+
+
 # 足した列の値を入れられないことを表すエラー. reason は画面の文, total と
-# left_out は, 同じ行を探した所まで進んだときの数 (進んでいなければ 0 と空)
+# left_out と columns は, 同じ行を探した所まで進んだときの値 (進んでいなければ 0
+# と空)
 class Unwidened(Exception):
     def __init__(
         self,
         reason: str,
         total: int = 0,
         left_out: Optional[dict[str, int]] = None,
+        columns: Optional[list[str]] = None,
     ):
         super().__init__(reason)
         self.reason = reason
         self.total = total
         self.left_out = left_out or {}
+        self.columns = columns or []
 
 
 def counts_of(body: Mapping[str, Any]) -> dict[str, int]:
@@ -96,26 +117,24 @@ def counts_of(body: Mapping[str, Any]) -> dict[str, int]:
     return counts
 
 
-async def added_data(
-    problems: ThemeProblems, problem: str, made: SetAside
-) -> Optional[EvaluationData]:
+async def problem_rows(
+    problems: ThemeProblems, problem: str
+) -> Optional[tuple[EvaluationData, str]]:
     """
-    次の問題のデータを, 渡した残りの行から替わっているときだけ返す関数
+    問題の今のデータの, 場所と読み方と中身の値を返す関数
 
     Parameters
     ----------
     problems: ThemeProblems
         段階の API を呼ぶもの
     problem: str
-        次の問題の識別子
-    made: SetAside
-        評価に使う行を取り分けた記録
+        問題の識別子
 
     Returns
     ----------
-    data: Optional[EvaluationData]
-        データの場所と読み方. 残りの行のままか, 1 つのファイルでないか,
-        読み方が分からなければ None (足した列は無いものとする)
+    rows: Optional[tuple[EvaluationData, str]]
+        データの場所と読み方と, file_digest の値. 段に分けた問題か, 1 つのファ
+        イルでないか, 読み方が分からなければ None
     """
     stages = problems.owner.for_request(problems.seconds)
     try:
@@ -123,12 +142,12 @@ async def added_data(
     except StageError:
         return None
     data = problem_data(view)
-    if data is None:
+    if data is None or dicts(view.get("parts")):
         return None
     digest = await run_in_threadpool(file_digest, data.source)
-    found = None if digest in (None, made.rest_digest) else data
+    rows = None if digest is None else (data, digest)
 
-    return found
+    return rows
 
 
 def has_added(before: EvaluationData, data: EvaluationData) -> bool:
@@ -140,7 +159,7 @@ def has_added(before: EvaluationData, data: EvaluationData) -> bool:
     before: EvaluationData
         評価に使う行の表
     data: EvaluationData
-        次の問題のデータ (added_data の値)
+        次の問題のデータ
 
     Returns
     ----------
@@ -159,14 +178,94 @@ def has_added(before: EvaluationData, data: EvaluationData) -> bool:
     return added
 
 
-async def widen_rows(
+def is_separated(question: Question, made: SetAside, digest: str) -> bool:
+    """
+    問題のデータが, 評価に使う行を除き直した残りの行のままかを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        テーマの中の問い
+    made: SetAside
+        評価に使う行を取り分けた記録
+    digest: str
+        問題のデータの file_digest の値
+
+    Returns
+    ----------
+    separated: bool
+        問いに残した記録が, 今の評価に使う行と今のデータのものなら True
+    """
+    record = question.separated
+    separated = (
+        record is not None
+        and record.set_aside_digest == made.evaluation_digest
+        and record.rest_digest == digest
+    )
+
+    return separated
+
+
+def is_rest(question: Question, made: SetAside, digest: str) -> bool:
+    """
+    問題のデータに, 評価に使う行がもう入っていないかを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        テーマの中の問い
+    made: SetAside
+        評価に使う行を取り分けた記録
+    digest: str
+        問題のデータの file_digest の値
+
+    Returns
+    ----------
+    rest: bool
+        取り分けたときの残りの行か, 除き直した残りの行のままなら True
+    """
+    rest = digest == made.rest_digest or is_separated(question, made, digest)
+
+    return rest
+
+
+def saved_rows(record: Separated, total: int) -> Optional[Widened]:
+    """
+    除き直したときに書いた, 足した列の値を入れた評価の行を返す関数
+
+    Parameters
+    ----------
+    record: Separated
+        除き直した記録
+    total: int
+        初めに取り分けた評価の行の数
+
+    Returns
+    ----------
+    saved: Optional[Widened]
+        評価の行. ファイルが消えたか変わっていれば None
+    """
+    if file_digest(record.evaluation.source) != record.evaluation_digest:
+        return None
+    saved = Widened(
+        record.evaluation,
+        total - sum(record.left_out.values()),
+        total,
+        dict(record.left_out),
+        list(record.columns),
+    )
+
+    return saved
+
+
+async def fill_columns(
     problems: ThemeProblems,
     store: ThemeStore,
     stored: StoredTheme,
     used: EvaluationData,
     data: EvaluationData,
-    bundles: tuple[str, str],
-) -> Widened:
+    bundles: tuple[str, Optional[str]],
+) -> Filled:
     """
     推論の段階に, 評価に使う行へ足した列の値を入れてもらう関数
 
@@ -181,14 +280,15 @@ async def widen_rows(
     used: EvaluationData
         評価に使う行の表
     data: EvaluationData
-        次の問題のデータ (added_data の値)
-    bundles: tuple[str, str]
-        前のモデルと新しいモデルの, 推論パッケージの識別子
+        次の問題のデータ
+    bundles: tuple[str, Optional[str]]
+        評価の行を取り分けたモデルと, 新しいモデルの, 推論パッケージの識別子.
+        新しいモデルが None なら学習の前とみなし, 残りの行も書いてもらう
 
     Returns
     ----------
-    widened: Widened
-        足した列の値を入れた評価の行
+    filled: Filled
+        書いてもらった表
 
     Raises
     ----------
@@ -230,29 +330,80 @@ async def widen_rows(
         raise Unwidened(str(detail) if shown else UNFINISHED) from error
 
     total, counts = body.get("total"), counts_of(body)
+    columns = [str(name) for name in body.get("columns") or []]
     if not isinstance(total, int):
         raise Unwidened(UNFINISHED)
     reason = text(body.get("reason"))
     if reason:
-        raise Unwidened(reason, total, counts)
-    written = written_rows(body.get("evaluation"), place)
-    if written is None:
-        raise Unwidened(UNFINISHED)
-    kept = await run_in_threadpool(keep_rows, place, Path(written.source))
+        raise Unwidened(reason, total, counts, columns)
+    sides = {}
+    for name in ("evaluation",) if bundles[1] else ("evaluation", "rest"):
+        side = written_rows(body.get(name), place)
+        if side is None:
+            raise Unwidened(UNFINISHED)
+        sides[name] = side
+    filled = Filled(place, sides, total, counts, columns)
+
+    return filled
+
+
+async def widen_rows(
+    problems: ThemeProblems,
+    store: ThemeStore,
+    stored: StoredTheme,
+    used: EvaluationData,
+    data: EvaluationData,
+    bundles: tuple[str, str],
+) -> Widened:
+    """
+    学習した後に, 足した列の値を入れた評価の行を用意する関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    store: ThemeStore
+        テーマの記録
+    stored: StoredTheme
+        テーマ
+    used: EvaluationData
+        評価に使う行の表
+    data: EvaluationData
+        次の問題のデータ
+    bundles: tuple[str, str]
+        評価の行を取り分けたモデルと, 新しいモデルの, 推論パッケージの識別子
+
+    Returns
+    ----------
+    widened: Widened
+        足した列の値を入れた評価の行
+
+    Raises
+    ----------
+    Unwidened
+        fill_columns と同じ場合と, 書いてもらった表を読めない場合
+    StageError
+        fill_columns と同じ場合
+    """
+    filled = await fill_columns(problems, store, stored, used, data, bundles)
+    written = filled.sides["evaluation"]
+    ((kept, _),) = await run_in_threadpool(
+        keep_rows, filled.place, [Path(written.source)]
+    )
     widened = Widened(
         EvaluationData(
             source=str(kept), loader=ROWS_LOADER, options=written.options
         ),
-        total - sum(counts.values()),
-        total,
-        counts,
-        [str(name) for name in body.get("columns") or []],
+        filled.total - sum(filled.left_out.values()),
+        filled.total,
+        filled.left_out,
+        filled.columns,
     )
 
     return widened
 
 
-def keep_rows(place: Path, file: Path) -> Path:
+def keep_rows(place: Path, files: list[Path]) -> list[tuple[Path, str]]:
     """
     書いてもらった表を, 中身で決まる名前のフォルダに移す関数
 
@@ -263,33 +414,42 @@ def keep_rows(place: Path, file: Path) -> Path:
     ----------
     place: Path
         書いてもらったフォルダ
-    file: Path
+    files: list[Path]
         その中の表
 
     Returns
     ----------
-    kept: Path
-        移した後の表の場所
+    kept: list[tuple[Path, str]]
+        移した後の表の場所と, file_digest の値 (files の順)
 
     Raises
     ----------
     Unwidened
         表を読めないか, 移せない場合
     """
-    digest = file_digest(str(file))
-    if digest is None:
+    digests = [file_digest(str(file)) or "" for file in files]
+    if "" in digests:
         raise Unwidened(UNFINISHED)
-    kept = place.with_name(f"{KEPT_PREFIX}{digest[:32]}")
+    name = (
+        digests[0]
+        if len(digests) == 1
+        else hashlib.sha256("".join(digests).encode()).hexdigest()
+    )
+    folder = place.with_name(f"{KEPT_PREFIX}{name[:32]}")
+    kept = [
+        (folder / file.name, digest)
+        for file, digest in zip(files, digests, strict=True)
+    ]
     try:
-        if file_digest(str(kept / file.name)) == digest:
+        if all(file_digest(str(path)) == digest for path, digest in kept):
             shutil.rmtree(place, ignore_errors=True)
             # 使っている間は, 使われていないものとして消されないようにする
-            kept.touch()
+            folder.touch()
         else:
-            shutil.rmtree(kept, ignore_errors=True)
-            place.rename(kept)
+            shutil.rmtree(folder, ignore_errors=True)
+            place.rename(folder)
     except OSError as error:
         shutil.rmtree(place, ignore_errors=True)
         raise Unwidened(UNFINISHED) from error
 
-    return kept / file.name
+    return kept

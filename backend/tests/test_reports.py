@@ -1,6 +1,7 @@
 from typing import Any, Optional
 
 import pytest
+from ml_quest.conclusion import NOT_CHECKED
 
 from ml_studio.theme_reports import (
     LEARNED_ROWS,
@@ -541,23 +542,31 @@ def test_spaces() -> None:
 def test_careful_reply() -> None:
     """
     学習に使った行を確かめられないときだけ, 「使ってよい」を「条件付き」に替え, 理
-    由を書き足すことを確かめる関数
+    由と限界を書き足すことを確かめる関数
 
     Returns
     ----------
     None
     """
-    good = {"level": "good", "label": "使ってよい", "reasons": ["理由。"]}
+    good = {
+        "level": "good",
+        "label": "使ってよい",
+        "reasons": ["理由。"],
+        "limits": ["限界。"],
+    }
     careful = {
         "level": "unclear",
         "label": "条件付き",
         "reasons": ["理由。", UNCHECKED_ANSWER],
+        "limits": ["限界。", NOT_CHECKED],
     }
-    bad = {"level": "bad", "label": "使えない", "reasons": ["理由。"]}
+    bad = {**good, "level": "bad", "label": "使えない"}
+    limited = {**bad, "limits": careful["limits"]}
     for checked, answer, expected in (
         (False, good, careful),
         (True, good, good),
-        (False, bad, bad),
+        (False, bad, limited),
+        (False, limited, limited),
         (False, None, None),
     ):
         reply = {

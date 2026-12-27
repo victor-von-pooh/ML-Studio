@@ -22,6 +22,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from typing import Any, NamedTuple, Optional
 
 from ml_quest import with_theme
@@ -32,8 +33,12 @@ from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_columns import (
     UNFINISHED,
     Unwidened,
-    added_data,
+    Widened,
     has_added,
+    is_rest,
+    is_separated,
+    problem_rows,
+    saved_rows,
     widen_rows,
 )
 from ml_studio.theme_drafts import mapping, split_sentences
@@ -41,18 +46,25 @@ from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     ConclusionBase,
     Evaluation,
+    EvaluationData,
     Evidence,
     Question,
+    SetAside,
     Theme,
     shared_evaluation,
 )
 from ml_studio.theme_reports import (
+    LEARN_AGAIN,
+    SAME_ORDER,
+    SEPARATE_FIRST,
     careful_reply,
     few_text,
     is_checked,
+    is_separable,
     left_counts,
     measured_draft,
     measured_evidence,
+    untraced_reply,
 )
 from ml_studio.theme_results import (
     Choices,
@@ -74,12 +86,15 @@ from ml_studio.theme_rows import (
     Why,
     answer_bundle,
     is_broken,
+    used_bundle,
 )
+from ml_studio.theme_separate import Separating
 from ml_studio.theme_store import (
     Attached,
     StoredTheme,
     ThemeError,
     ThemeStore,
+    open_theme,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -515,10 +530,37 @@ def checked_rows(measured: Measured, total: Optional[int]) -> Measured:
         return measured
     if reply["measurement"]["unit"] != "行":
         return measured
-    few = few_text(total, left_counts(reply))
-    checked = measured if few is None else Measured(None, few)
+    checked = too_few(total, left_counts(reply)) or measured
 
     return checked
+
+
+def too_few(total: int, left: Mapping[str, int]) -> Optional[Measured]:
+    """
+    測れる行が少なすぎるときに, 測らなかった理由を作る関数
+
+    Parameters
+    ----------
+    total: int
+        取り分けた評価に使う行の数
+    left: Mapping[str, int]
+        外した理由ごとの行の数
+
+    Returns
+    ----------
+    refused: Optional[Measured]
+        測らない理由. 評価に使う行を除いて学習し直せば比べられるときは few を
+        True にして, 次にすることは後から続ける (Measures.advised). 測ってよい
+        か, 行が少ないほかの理由があれば None
+    """
+    reason = few_text(total, left)
+    if reason is None:
+        return None
+    separable = is_separable(total, left)
+    advice = "" if separable else SAME_ORDER
+    refused = Measured(None, f"{reason}{advice}", few=separable)
+
+    return refused
 
 
 # 測った結果を受け取り, 問題ごとに覚えておくもの
@@ -526,6 +568,8 @@ class Measures:
     def __init__(self, problems: ThemeProblems, store: ThemeStore):
         self.problems = problems
         self.store = store
+        # 評価に使う行が, 問題のデータに入っているかを調べるもの
+        self.separating = Separating(problems, store)
         # 問題の識別子から, 測ったもの (Subject.key) と結果
         self.taken: dict[str, tuple[tuple[Optional[str], ...], Measured]] = {}
         # 測るのは, 問題ごとに 1 つずつ (測っている間に線を直した画面や, もう
@@ -695,38 +739,34 @@ class Measures:
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
+        made = evaluation.set_aside if evaluation else None
         if (
             stored.theme is None
             or evaluation is None
             or evaluation.data is None
-            or evaluation.set_aside is None
+            or made is None
         ):
             return before
-        data = await added_data(self.problems, problem, evaluation.set_aside)
-        if data is None:
+        rows = await problem_rows(self.problems, problem)
+        if rows is None or rows[1] == made.rest_digest:
             return before
         found = Measured(None, subject.lost)
         if subject.other is not None:
             try:
-                widened = await widen_rows(
-                    self.problems,
-                    self.store,
-                    stored,
-                    evaluation.data,
-                    data,
-                    (subject.other, subject.bundle),
+                widened = await self.widened_rows(
+                    attached, made, evaluation.data, rows, subject
                 )
             except Unwidened as error:
                 # 学習し直せば測れるときの文は, この画面でできることで書く
-                few = few_text(error.total, error.left_out)
-                found = Measured(None, few or error.reason)
+                few = too_few(error.total, error.left_out)
+                found = few or Measured(None, error.reason)
             except StageError as error:
                 # 新しいモデルは測ろうとした後なので, 無いのは前のモデル
                 words = LOST_OTHER if error.status == 404 else UNFINISHED
                 found = unmeasured(error, None if error.late else words)
             else:
-                rows = evaluation.model_copy(update={"data": widened.data})
-                content = measured_evaluation(stored.theme, question, rows)
+                wide = evaluation.model_copy(update={"data": widened.data})
+                content = measured_evaluation(stored.theme, question, wide)
                 found = await self.measure(
                     subject._replace(evaluation=content),
                     question,
@@ -749,11 +789,75 @@ class Measures:
         # いなければ, 値を入れられないのは当たり前なので, 今までどおりに測る
         measured = before
         if is_doubtful(before) and await run_in_threadpool(
-            has_added, evaluation.data, data
+            has_added, evaluation.data, rows[0]
         ):
             measured = found
 
         return measured
+
+    async def widened_rows(
+        self,
+        attached: Attached,
+        made: SetAside,
+        used: EvaluationData,
+        rows: tuple[EvaluationData, str],
+        subject: Subject,
+    ) -> Widened:
+        """
+        足した列の値を入れた評価の行を用意する関数
+
+        Parameters
+        ----------
+        attached: Attached
+            問題の付いたテーマと問い
+        made: SetAside
+            評価に使う行を取り分けた記録
+        used: EvaluationData
+            取り分けた評価に使う行の表
+        rows: tuple[EvaluationData, str]
+            問題のデータ (problem_rows の値)
+        subject: Subject
+            測るもの (前のモデルがあるもの)
+
+        Returns
+        ----------
+        widened: Widened
+            学習の前に除いた評価の行. 除いていなければ, 今のデータから書いてもら
+            ったもの
+
+        Raises
+        ----------
+        Unwidened
+            足した列の値を入れられない場合
+        StageError
+            推論の段階が答えないか, 時間内に終わらない場合
+        """
+        stored, question = attached
+        data, digest = rows
+        record = question.separated
+        if record is not None and is_separated(question, made, digest):
+            saved = await run_in_threadpool(
+                saved_rows, record, made.evaluation_rows
+            )
+            if saved is not None:
+                return saved
+        # 前の問いでも列を足していると, 前のモデルは評価の行に無い列を使う. 同じ
+        # 行は, 行を取り分けたモデルの列で探す
+        previous = str(subject.other)
+        with suppress(Unmatched):
+            previous = await used_bundle(
+                self.problems, open_theme(stored, None), made.problem
+            )
+        widened = await widen_rows(
+            self.problems,
+            self.store,
+            stored,
+            used,
+            data,
+            (previous, subject.bundle),
+        )
+
+        return widened
 
     async def judge(
         self, reply: Mapping[str, Any], question: Question, asked: Asked
@@ -871,10 +975,99 @@ class Measures:
             measured = await self.measure_widened(
                 problem, attached, subject, asked, measured
             )
+        measured = await self.traced(problem, attached, measured)
         measured = checked_rows(measured, evaluation_rows(attached))
+        if measured.few:
+            measured = await self.advised(problem, attached, measured)
         self.taken[problem] = (subject.key(), measured)
 
         return measured
+
+    async def traced(
+        self, problem: str, attached: Attached, measured: Measured
+    ) -> Measured:
+        """
+        問題のデータに, 評価に使う行と全ての列の値が同じ行が見つからなければ,
+        学習に使った行を見分けられなかったものとして扱う関数
+
+        学習に使った行は, 全ての列の値が同じかで見分ける. 契約月数が 1 つ進んだ
+        表のように, 同じ人の行でも値が変わっていれば, 学習に使っていても見分け
+        られずに「使っていない」と数えてしまう
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        attached: Attached
+            問題の付いたテーマと問い
+        measured: Measured
+            測った結果
+
+        Returns
+        ----------
+        traced: Measured
+            問題のデータが評価に使う行を除いた残りの行のままか, 評価に使う行が
+            全て見つかれば measured. ほかは, 見分けられなかったことにした結果
+        """
+        stored, question = attached
+        evaluation = used_evaluation(stored, question)
+        made = evaluation.set_aside if evaluation else None
+        reply = measured.reply
+        # 列の値を入れて測った行は, 問題のデータに同じ行があったものだけ
+        if (
+            made is None
+            or reply is None
+            or "widened" in reply
+            or not is_checked(reply)
+        ):
+            return measured
+        rows = await problem_rows(self.problems, problem)
+        if rows is not None and is_rest(question, made, rows[1]):
+            return measured
+        found = None
+        with suppress(Unmatched, StageError):
+            found = await self.separating.look(problem)
+        if found is not None and 0 < found.total == found.held:
+            return measured
+        lost = found.total - found.held if found else 0
+        traced = Measured(untraced_reply(reply, lost))
+
+        return traced
+
+    async def advised(
+        self, problem: str, attached: Attached, measured: Measured
+    ) -> Measured:
+        """
+        測れる行が少なすぎて比べない理由に, 次にすることを続ける関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        attached: Attached
+            問題の付いたテーマと問い
+        measured: Measured
+            few が True の結果
+
+        Returns
+        ----------
+        advised: Measured
+            次にすることまで書いた理由. 評価に使う行を問題のデータからもう除
+            いてあれば, few を False にする
+        """
+        stored, question = attached
+        evaluation = used_evaluation(stored, question)
+        made = evaluation.set_aside if evaluation else None
+        rows = await problem_rows(self.problems, problem) if made else None
+        ready = made is not None and (
+            rows is not None and is_rest(question, made, rows[1])
+        )
+        advice = LEARN_AGAIN if ready else SEPARATE_FIRST
+        advised = measured._replace(
+            reason=f"{measured.reason}{advice}", few=not ready
+        )
+
+        return advised
 
     async def holds(
         self,

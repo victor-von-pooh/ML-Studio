@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
@@ -90,7 +90,7 @@ async function solve(page: Page, id: string, name: string, projectDir: string) {
 }
 
 // 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
-// までと, 次の問題で作ったモデルを前のモデルと同じ行で比べるまでの通し. 小さな表 (テスト用の問題の
+// までと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べるまでの通し. 小さな表 (テスト用の問題の
 // 設定「解約の引き止め」) を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
 test('推論まで終えた問題の答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
   page,
@@ -198,6 +198,41 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
     data: { id: 'verification.success', value: '前のモデルより多く当たる' },
   })
   expect(success.ok()).toBe(true)
+
+  // 新しい列を足した表に替える. 書き出し直した表なので, 評価に取り分けた行も入っている
+  const grown = `${SAMPLE_DATA}/churn_growth.csv`
+  const [columns, ...rows] = readFileSync(`${SAMPLE_DATA}/churn.csv`, 'utf8').trim().split(/\r?\n/)
+  writeFileSync(
+    grown,
+    [`${columns},calls_growth`, ...rows.map((row, place) => `${row},${place % 7}`), ''].join('\n'),
+  )
+  const replaced = await page.request.post(`/api/problem/problems/${next}/data`, {
+    data: { path: grown, options: {} },
+  })
+  expect(replaced.ok(), await replaced.text()).toBe(true)
+  const known = await page.request.put(`/api/problem/problems/${next}/answers`, {
+    data: {
+      id: 'information.known',
+      value: ['plan', 'months', 'inquiries', 'monthly_fee', 'calls_growth'],
+    },
+  })
+  expect(known.ok(), await known.text()).toBe(true)
+
+  // 学習の前に, 評価用の行を除いたデータに替える
+  await page.goto(`/overview?project=${next}`)
+  const holding = page.getByTestId('held-rows')
+  await expect(holding).toContainText(
+    `学習の前に、評価用の ${held} 行をデータから除く`,
+    STAGE_SHOWN,
+  )
+  await expect(page.getByTestId('overview-note-data')).toHaveCount(0)
+  await holding.getByRole('button', { name: '評価用の行を除いたデータに替える' }).click()
+  await expect(page.getByTestId('held-rows-note')).toHaveText(
+    `評価用の ${held} 行を除いた ${rest} 行に替えました。`,
+    { timeout: 60_000 },
+  )
+  await expect(holding).toHaveCount(0)
+
   await declineRest(page, next)
   await page.goto(`/problem/problems/${next}?project=${next}`)
   await solve(page, next, question, await exportAndGo(page, question, 'データの分析'))
@@ -207,7 +242,9 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
   const headline = page.getByTestId('measured-headline')
   await expect(headline).toContainText('前のモデル', { timeout: 60_000 })
   const card = page.getByRole('region', { name: '前のモデルとの比較' })
+  // 足した列の値を評価の行に入れて測るので, 評価の行を 1 つも外さない
   await expect(card).toContainText(`評価用の同じ ${held} 行で測りました。`)
+  await expect(card).toContainText('前のデータに無かった列（calls_growth）の値は')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
   await page.getByRole('radio', { name: 'どうなっているか' }).first().check()
@@ -217,9 +254,10 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
   // 11. 確定した答えの根拠に, 同じ行で測った結果が残る
   await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/)
   await expect(questions.nth(1)).toContainText(
-    `評価用の同じ ${held} 行で測りました。accuracy は、新しいモデルが`,
+    `評価用の同じ ${held} 行で測りました。前のデータに無かった列（calls_growth）の値は`,
     STAGE_SHOWN,
   )
+  await expect(questions.nth(1)).toContainText('accuracy は、新しいモデルが')
   await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
   expect(errors).toEqual([])
 })

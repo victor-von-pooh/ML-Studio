@@ -1,3 +1,4 @@
+import { TakeRowsAgain } from './HeldRows'
 import { askedOf, type AnswerSource, type Report, type ReportRow } from './lib/answer'
 import type { Measuring } from './lib/measuring'
 import { nameOf, useScreenNames } from './lib/names'
@@ -83,6 +84,7 @@ export function MeasuredCard({
   kind,
   measuring,
   onOpenAnswer,
+  onOpenProblem,
 }: {
   source: AnswerSource
   /** 書きかけの問い方 */
@@ -90,12 +92,15 @@ export function MeasuredCard({
   measuring: Measuring
   /** 前の問いの答えと次の問いを決める画面を開く */
   onOpenAnswer: (project: string) => void
+  /** この問題のページを開く */
+  onOpenProblem: () => void
 }) {
   const { measured, starting, failure, retry } = measuring
   if (!source.measures && source.unmatched === null) return null
   const rows = source.rows === null ? '行' : ` ${source.rows.toLocaleString('ja-JP')} 行`
   const report = measured?.report ?? null
   const reason = failure ?? measured?.reason ?? null
+  const separable = failure === null && measured?.separable === true
   const question = askedOf(source)
   const again = source.theme && question && againOf(source.theme, question)
   const retryButton = (
@@ -123,11 +128,17 @@ export function MeasuredCard({
       ) : reason !== null ? (
         <Alert title="前のモデルと同じ行で測れませんでした。">
           <p>{reason}</p>
+          {separable && <TakeRowsAgain project={source.problem.id} onOpenProblem={onOpenProblem} />}
           {/* 「どれにするか」は, 比べられなければ言い切れない */}
           {failure === null && kind !== 'choose' && (
-            <p>答えは、推論の結果の判定から決めてください。</p>
+            <p>
+              {separable
+                ? '学習し直さないなら、答えは推論の結果の判定から決めてください。'
+                : '答えは、推論の結果の判定から決めてください。'}
+            </p>
           )}
-          {retryButton}
+          {/* 学習し直すまでは, 測り直しても同じ理由になる */}
+          {!separable && retryButton}
         </Alert>
       ) : null}
     </Card>

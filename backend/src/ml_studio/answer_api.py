@@ -46,7 +46,6 @@ from ml_studio.theme_records import (
     AnswerInput,
     Evaluation,
     MeasureInput,
-    Passed,
     Seen,
 )
 from ml_studio.theme_reports import (
@@ -65,7 +64,17 @@ from ml_studio.theme_results import (
     rows_name,
     used_evaluation,
 )
-from ml_studio.theme_rows import UNPASSED, Handed, hand_rows, has_table, whole
+from ml_studio.theme_rows import (
+    UNPASSED,
+    Handed,
+    Unmatched,
+    has_table,
+    whole,
+)
+from ml_studio.theme_separate import (
+    hand_rows,
+    held_view,
+)
 from ml_studio.theme_store import (
     CHANGED_THEME,
     TAKEN_QUESTION,
@@ -258,7 +267,7 @@ def answer_parts(
 
 async def create_next(
     problems: ThemeProblems, source: str, name: str, handed: Handed
-) -> tuple[str, Passed]:
+) -> tuple[str, Handed]:
     """
     次の問いの問題を作る関数
 
@@ -278,8 +287,8 @@ async def create_next(
 
     Returns
     ----------
-    created: tuple[str, Passed]
-        作った問題の識別子と, 渡したデータの記録
+    created: tuple[str, Handed]
+        作った問題の識別子と, 渡したデータと記録
 
     Raises
     ----------
@@ -293,7 +302,7 @@ async def create_next(
             raise ThemeError(502, NOT_MADE) from error
         return await create_next(problems, source, name, whole(UNPASSED))
 
-    return made, handed.passed
+    return made, handed
 
 
 async def make_problem(
@@ -350,7 +359,7 @@ async def make_problem(
             raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
         handed = await hand_rows(problems, store, found, question, source)
-        made, passed = await create_next(problems, source, name, handed)
+        made, handed = await create_next(problems, source, name, handed)
         try:
             stored = await run_in_threadpool(
                 store.attach,
@@ -358,7 +367,8 @@ async def make_problem(
                 question_id,
                 made,
                 question.problem,
-                passed,
+                handed.passed,
+                handed.separated,
             )
         except ThemeError as error:
             if not await problems.discard(made):
@@ -393,6 +403,8 @@ def add_answer_routes(
     ----------
     None
     """
+
+    separating = measures.separating
 
     async def check_listed(problem: str) -> None:
         """
@@ -619,6 +631,7 @@ def add_answer_routes(
             "measurement": measured.number(),
             "name": rows_name(reply) if reply else None,
             "reason": measured.reason,
+            "separable": measured.few,
             "report": report_view(reply, rows) if reply else None,
             **answer_parts(ground, standing, asked),
         }
@@ -710,6 +723,52 @@ def add_answer_routes(
             "next": following,
             "failure": failure,
         }
+
+        return view
+
+    @api.get("/problems/{problem}/evaluation-rows")
+    async def get_held_rows(problem: str) -> dict[str, Any]:
+        """
+        問題のデータに入っている, 評価に使う行の数を返す関数
+
+        大きなデータでは時間がかかるので, 問題のページとは別に読む
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            held_view の値. 確かめられなければ, 入っていないときと同じ
+        """
+        await check_listed(problem)
+        try:
+            found = await separating.look(problem)
+        except (Unmatched, StageError):
+            found = None
+        view = held_view(found)
+
+        return view
+
+    @api.post("/problems/{problem}/evaluation-rows")
+    async def take_held_rows(problem: str) -> dict[str, Any]:
+        """
+        問題のデータを, 評価に使う行を除いた残りの行に替える関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            除いた行の held_view の値
+        """
+        await check_listed(problem)
+        view = held_view(await separating.take(problem))
 
         return view
 

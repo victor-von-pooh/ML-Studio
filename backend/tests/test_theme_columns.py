@@ -29,6 +29,7 @@ from ml_studio.theme_measures import (
     NO_ANSWERED,
     checked_rows,
     failure_text,
+    too_few,
 )
 from ml_studio.theme_records import EvaluationData
 from ml_studio.theme_reports import (
@@ -40,6 +41,7 @@ from ml_studio.theme_reports import (
     PARTLY_ROWS,
     REWRITTEN_ROWS,
     SAME_ORDER,
+    SEPARATE_FIRST,
     TOO_FEW,
     UNCHECKED_ANSWER,
     UNUSED_ROWS,
@@ -307,6 +309,8 @@ class Widening(Measuring):
         """
         推論の段階の代わりに, 評価の行に足した列の値を入れて書く関数
 
+        新しいモデルの推論パッケージが無ければ, 残りの行も書く
+
         Parameters
         ----------
         bundle: str
@@ -352,7 +356,9 @@ class Widening(Measuring):
             "columns": [name for name in header if name not in known],
             "reason": self.reason,
         }
-        if not found["columns"] or left["missing"] == len(rows):
+        # 学習の前なら, 足した列が無くても残りの行を書く
+        useless = not found["columns"] and "learned_bundle" in body
+        if useless or left["missing"] == len(rows):
             found["reason"] = "推論の段階の理由。"
         if found["reason"] is None:
             gone = self.learned | self.undecided
@@ -369,8 +375,30 @@ class Widening(Measuring):
                 "rows": len(kept),
                 "options": READING,
             }
+            if "learned_bundle" not in body:
+                held = {row[0] for row in rows}
+                others = [row for row in data if row[0] not in held]
+                write_rows(place / "rest.csv", [header, *others])
+                found["rest"] = {
+                    "path": str(place / "rest.csv"),
+                    "rows": len(others),
+                    "options": {"sep": ","},
+                }
 
         return {**found, **self.changed}
+
+    def filled(self) -> int:
+        """
+        学習した後に, 足した列の値を入れるように頼まれた回数を返す関数
+
+        Returns
+        ----------
+        filled: int
+            回数. 評価の行が問題のデータにあるかだけを調べた回は数えない
+        """
+        filled = sum("learned_bundle" in body for _, body in self.widened)
+
+        return filled
 
     def swap(
         self,
@@ -698,7 +726,8 @@ def test_too_few_rows(answers: Widening, written: bool) -> None:
         answers.reason = "残った行が少なすぎます。"
     seen = answers.measured(problem)
     words = LEFT_ROWS.format(LEFT_WORDS["learned"].format(51))
-    assert seen["reason"] == TOO_FEW.format(100, 49) + words + SAME_ORDER
+    assert seen["reason"] == (TOO_FEW.format(100, 49) + words + SEPARATE_FIRST)
+    assert seen["separable"] is True
     assert seen["report"] is None
 
     # ちょうど半分なら測る
@@ -1076,7 +1105,7 @@ def test_measured_without_columns(answers: Widening) -> None:
     answers.meter.needs = {}
     seen = answers.measured(problem)
     assert seen["report"]["lead"] == UNUSED_ROWS.format(100)
-    assert answers.widened == []
+    assert answers.filled() == 0
 
 
 def test_broken_model_is_not_widened(answers: Widening) -> None:
@@ -1101,14 +1130,14 @@ def test_broken_model_is_not_widened(answers: Widening) -> None:
     answers.meter.broken["b-1"] = "inference.yaml がありません。"
     answers.unread.add("b-1")
     assert answers.measured(problem)["report"]["headline"]
-    assert answers.widened == []
+    assert answers.filled() == 0
     # 評価の行に列が無いためかもしれなければ, 入れてみる. それでも前のモデルを測
     # れないなら, 取り分けたままの行で測った結果を出す
     answers.unread.clear()
     for times, reason in ((1, None), (2, "同じ行が見つかりません。")):
         answers.reason = reason
         seen = answers.measured(problem)
-        assert len(answers.widened) == times
+        assert answers.filled() == times
         assert seen["reason"] is None
         assert FROM_DATA not in seen["report"]["lead"]
 
@@ -1164,7 +1193,7 @@ def test_few_rows_without_columns(answers: Widening) -> None:
     seen = answers.measured(problem, line=0.5)
     assert seen["report"]["lead"] == LEARNED_ROWS.format(100, 75, 25)
     assert seen["report"]["rows"][0]["value"] == "0.800"
-    assert answers.widened == []
+    assert answers.filled() == 0
     answers.decide(problem, "good", seen, line=0.5)
     assert answers.measured(problem, line=0.5)["keeps"] is True
 
@@ -1219,9 +1248,31 @@ def test_few_text() -> None:
         + REWRITTEN_ROWS
         in text
     )
-    assert text.endswith(SAME_ORDER)
+    assert text.endswith(REWRITTEN_ROWS)
     learned = few_text(1000, {"learned": 501, "missing": 0})
     assert learned is not None and REWRITTEN_ROWS not in learned
+
+
+def test_too_few_advice() -> None:
+    """
+    評価に使う行を除いて学習し直せば半分以上を測れるときだけ, 除くように案内する
+    ことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert too_few(1000, {"learned": 500}) is None
+    for left, separable in (
+        ({"learned": 501}, True),
+        ({"learned": 1, "missing": 500}, True),
+        ({"learned": 1, "missing": 501}, False),
+        ({"learned": 300, "missing": 201, "undecided": 300}, False),
+    ):
+        refused = too_few(1000, left)
+        assert refused is not None and refused.reason is not None
+        assert refused.few is separable
+        assert refused.reason.endswith(SAME_ORDER) is not separable
 
 
 def test_leftover_columns_are_cleared(answers: Widening) -> None:
@@ -1288,7 +1339,7 @@ def test_keep_rows(tmp_path: Path) -> None:
         place = tmp_path / name
         place.mkdir()
         (place / "rows.csv").write_text(words)
-        kept.append(keep_rows(place, place / "rows.csv"))
+        kept += [path for path, _ in keep_rows(place, [place / "rows.csv"])]
         assert not place.exists()
     assert kept[0] == kept[1] != kept[2]
     # 前に置いた表の中身が書き換わっていたら, 置き直す
@@ -1296,9 +1347,19 @@ def test_keep_rows(tmp_path: Path) -> None:
     place = tmp_path / "四"
     place.mkdir()
     (place / "rows.csv").write_text("a")
-    assert keep_rows(place, place / "rows.csv").read_text() == "a"
+    ((path, _),) = keep_rows(place, [place / "rows.csv"])
+    assert path.read_text() == "a"
     with pytest.raises(Unwidened, match=UNFINISHED):
-        keep_rows(place, place / "rows.csv")
+        keep_rows(place, [place / "rows.csv"])
+
+    # 2 つの表は, 1 つだけの表と別の場所に置く
+    place = tmp_path / "五"
+    place.mkdir()
+    (place / "rows.csv").write_text("a")
+    (place / "rest.csv").write_text("b")
+    pair = keep_rows(place, [place / "rows.csv", place / "rest.csv"])
+    assert [path.read_text() for path, _ in pair] == ["a", "b"]
+    assert path.exists() and pair[0][0].parent != path.parent
 
 
 def effect_of(

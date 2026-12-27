@@ -125,8 +125,8 @@ class Answers:
 
     def __init__(self, directory: Path):
         # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
-        # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, write,
-        # delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
+        # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, data,
+        # answers, write, delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
         # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
@@ -358,10 +358,16 @@ class Answers:
             item = self.owned(problem)
             data = item.get("data") or HANDOFF["data"]["source"]
             handoff = {**HANDOFF, "data": {**HANDOFF["data"], "source": data}}
-            asked = {"id": "data.source", "value": data["source"]}
+            answers = {
+                "data.source": data["source"],
+                **item.get("answers", {}),
+            }
+            asked = [
+                {"id": key, "value": value} for key, value in answers.items()
+            ]
             settings = {
                 **self.settings,
-                "questions": [*self.settings["questions"], asked],
+                "questions": [*self.settings["questions"], *asked],
                 # 設定に直す所がある問題では, 受け渡しの値が無い
                 "handoff": None if item.get("unfinished") else handoff,
             }
@@ -384,6 +390,28 @@ class Answers:
             if self.during is not None:
                 self.during()
             return {"id": made}
+
+        @stage.post("/problems/{problem}/data")
+        def attach(problem: str, body: dict[str, Any]) -> dict[str, Any]:
+            self.guard("data")
+            item = self.owned(problem)
+            shutil.rmtree(
+                self.directory.parent / "problems" / problem,
+                ignore_errors=True,
+            )
+            item["data"] = self.copied(problem, problem, body)
+            # 使えるデータの列は, 表の全ての列で答え直される
+            header = Path(body["path"]).read_text(encoding="utf-8-sig")
+            columns = header.splitlines()[0].split(",")
+            item["answers"] = {"information.columns": columns}
+            self.written.append(("data", problem))
+            return view(problem)
+
+        @stage.put("/problems/{problem}/answers")
+        def write_answer(problem: str, body: dict[str, Any]) -> dict[str, Any]:
+            self.guard("answers")
+            self.owned(problem)["answers"][body["id"]] = body["value"]
+            return view(problem)
 
         @stage.put("/problems/{problem}/theme")
         def write(problem: str, body: dict[str, Any]) -> dict[str, Any]:

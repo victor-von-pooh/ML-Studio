@@ -110,11 +110,14 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 # ALLOWED_CALLS と同じ). 次の問いの問題を作る API と, 問いと評価を問題に書く
 # API と, 途中で失敗したときに作った問題を消す API と, 推論パッケージを読めるかを
 # 確かめる API と, 前のモデルが学習に使っていない行を評価に取り分ける API と,
-# 取り分けた行で測る API
+# 取り分けた行で測る API と, 評価に使う行を除いたデータに替えて, 使う列の答えを元に
+# 戻す 2 つの API
 THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
+    ("problem", "POST", re.compile(rf"/problems/{_ID}/data")),
+    ("problem", "PUT", re.compile(rf"/problems/{_ID}/answers")),
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
     ("infer", "GET", re.compile(rf"/bundles/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/set-aside")),

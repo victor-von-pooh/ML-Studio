@@ -18,6 +18,7 @@ from typing import Any, NamedTuple, Optional
 from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BETTER,
+    NOT_CHECKED,
     difference_side,
     measured_limits,
     side_of,
@@ -89,6 +90,14 @@ TOO_FEW = (
 REWRITTEN_ROWS = (
     "前からある列の値か書き方が変わった行も、無い行に数えています。"
 )
+
+# 比べない理由の後に続ける, 次にすることの文. 評価に使う行がまだ問題のデータに入っ
+# ているときと, もう除いてあるときと, 除いて学習し直しても足りないとき
+SEPARATE_FIRST = "評価用の行を除いたデータに替えて学習し直すと、比べられます。"
+LEARN_AGAIN = (
+    "この問題のデータからは評価用の行をもう除いてあるので、学習し直すと"
+    "比べられます。"
+)
 SAME_ORDER = (
     "この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを足した表に"
     "替えて学習し直すと、比べられます。"
@@ -99,6 +108,13 @@ SAME_ORDER = (
 UNCHECKED_ANSWER = (
     "ただし、新しいモデルが学習に使った行が混ざっていないかを確かめられないの"
     "で、使ってよいとは言い切れません。"
+)
+
+# 評価に使う行が問題のデータに見つからず, 学習に使った行を見分けられないときの文
+UNTRACED_ROWS = (
+    "評価用の {} 行は、全ての列の値が同じ行がこの問題のデータに見つかりません。"
+    "値が変わった行を学習に使っていても見分けられません。この問題のデータを、"
+    "前の問題の行を値を変えずに残した表に替えて学習し直すと、確かめられます。"
 )
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
@@ -729,9 +745,9 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
     Returns
     ----------
     sentence: Optional[str]
-        比べない理由と, 次にすること. 半分以上を測れるか, 同じ行を 1 つに
-        決められない行だけで半分を超え, 前の問題と同じ行の表に替えても半分に
-        届かなければ None
+        比べない理由 (次にすることは後に続ける). 半分以上を測れるか, 同じ行
+        を 1 つに決められない行だけで半分を超え, 前の問題と同じ行の表に替え
+        ても半分に届かなければ None
     """
     count = total - sum(left.values())
     if count * 2 >= total or left.get("undecided", 0) * 2 > total:
@@ -742,11 +758,34 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
             head.format(f"{total:,}", f"{count:,}"),
             left_text(left),
             REWRITTEN_ROWS if left.get("missing") else "",
-            SAME_ORDER,
         ]
     )
 
     return sentence
+
+
+def is_separable(total: int, left: Mapping[str, int]) -> bool:
+    """
+    問題のデータから評価に使う行を除いて学習し直せば, 半分以上の行で比べられる
+    かを返す関数
+
+    Parameters
+    ----------
+    total: int
+        取り分けた評価に使う行の数
+    left: Mapping[str, int]
+        外した理由ごとの行の数
+
+    Returns
+    ----------
+    separable: bool
+        新しいモデルが学習に使った行のほかに, 外した行が半分を超えていなければ
+        True
+    """
+    others = sum(left.values()) - left.get("learned", 0)
+    separable = others * 2 <= total
+
+    return separable
 
 
 def is_checked(reply: Mapping[str, Any]) -> bool:
@@ -775,7 +814,8 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     「条件付き」にする関数
 
     推論の段階は確かめられないことを答えの限界に書くだけで, 答えは変えない.
-    学習に使った行では実際より良く測れるので, 線に届いたとは言い切れない
+    学習に使った行では実際より良く測れるので, 線に届いたとは言い切れない. 限界
+    の文は, ここで見分けられないと分かったとき (untraced_reply) だけ書き足す
 
     Parameters
     ----------
@@ -786,19 +826,46 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     ----------
     careful: dict[str, Any]
         確かめられていないのに「使ってよい」なら, 答えと理由を替えた返事. ほか
-        はそのまま
+        は, 限界の文だけをそろえた返事
     """
     answer = mapping(reply.get("answer"))
-    if answer.get("level") != "good" or is_checked(reply):
+    if not answer or is_checked(reply):
         return reply
-    changed = {
-        "level": "unclear",
-        "label": USABLE_NAMES["unclear"],
-        "reasons": [*answer["reasons"], UNCHECKED_ANSWER],
-    }
+    limits = list(dict.fromkeys([*answer["limits"], NOT_CHECKED]))
+    changed: dict[str, Any] = {"limits": limits}
+    if answer.get("level") == "good":
+        changed["level"] = "unclear"
+        changed["label"] = USABLE_NAMES["unclear"]
+        changed["reasons"] = [*answer["reasons"], UNCHECKED_ANSWER]
     careful = {**reply, "answer": {**answer, **changed}}
 
     return careful
+
+
+def untraced_reply(reply: dict[str, Any], lost: int) -> dict[str, Any]:
+    """
+    評価に使う行が問題のデータに見つからないときに, 学習に使った行を見分けられ
+    なかった返事にする関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    lost: int
+        全ての列の値が同じ行が, 問題のデータに見つからない行の数. 数えられなけ
+        れば 0
+
+    Returns
+    ----------
+    untraced: dict[str, Any]
+        学習に使った行を見分けられなかったことにした返事. untraced に lost
+    """
+    measurement = {**reply["measurement"], "learned_checked": False}
+    untraced = careful_reply(
+        {**reply, "measurement": measurement, "untraced": lost}
+    )
+
+    return untraced
 
 
 def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
@@ -1084,10 +1151,12 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
+    lost = reply.get("untraced")
     notes = [
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
+        *([UNTRACED_ROWS.format(f"{lost:,}")] if lost else []),
         *learned_notes(reply),
         *effect_notes(reply),
     ]

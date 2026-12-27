@@ -39,8 +39,8 @@ from ml_studio.stages import is_identifier
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
-# と, passed の again と, kept の unmeasured を足した
-FORMAT_VERSION: Literal[3] = 3
+# と, passed の again と, kept の unmeasured を, 4 で問いの separated を足した
+FORMAT_VERSION: Literal[4] = 4
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -513,10 +513,28 @@ class Passed(Record):
     again: OptionalText = None
 
 
+# 問題のデータに列を足すなどして, 評価に使う行がまた入っていたときに, 除き直し
+# た記録. evaluation は, 評価に使う行に足した列の値を入れた表, rest は問題の
+# データにした残りの行の表. left_out は, 評価に使う行のうち表に入れられなかった
+# 行の理由ごとの数, columns は足した列の名前. 取り分け直した行や, 後で替えたデー
+# タのものを使わないように, 元にした評価の行の sha256 (set_aside_digest. SetAside
+# の evaluation_digest) と, 2 つの表の sha256 も持つ
+class Separated(Record):
+    set_aside_digest: Digest
+    evaluation: EvaluationData
+    evaluation_digest: Digest
+    rest: EvaluationData
+    rest_digest: Digest
+    rest_rows: RowCount
+    left_out: dict[Text, RowCount] = {}
+    columns: list[Text] = []
+
+
 # 問い
 class Question(QuestionBase):
     id: str
     passed: Optional[Passed] = None
+    separated: Optional[Separated] = None
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -634,7 +652,7 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[3], BeforeValidator(upgrade_version)] = (
+    format_version: Annotated[Literal[4], BeforeValidator(upgrade_version)] = (
         FORMAT_VERSION
     )
     id: str

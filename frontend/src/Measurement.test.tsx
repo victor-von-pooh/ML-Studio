@@ -40,20 +40,23 @@ async function open(
   sources: AnswerSource[],
   measured: (Answer | Promise<Answer>)[],
   posts: Answer[] = [done],
+  more: Record<string, Answer[]> = {},
 ) {
   const sent = stubStudio({
     [`GET ${URL}`]: sources.map((source): Answer => [200, source]),
     [`POST ${MEASURE}`]: measured,
     [`POST ${URL}`]: posts,
+    ...more,
   })
   const onOpenTheme = vi.fn<(theme: string) => void>()
   const onOpenAnswer = vi.fn<(project: string) => void>()
   const never = vi.fn<() => void>()
+  const onOpenProblem = vi.fn<() => void>()
   render(
     <AnswerPage
       project={PROBLEM}
       onOpenStage={never}
-      onOpenProblem={never}
+      onOpenProblem={onOpenProblem}
       onOpenTheme={onOpenTheme}
       onOpenAnswer={onOpenAnswer}
       onNext={never}
@@ -63,7 +66,7 @@ async function open(
   await screen.findByRole('heading', { level: 1 })
   const asked = () => sent.filter((item) => item.path === MEASURE).map((item) => item.body)
   const confirmed = () => sent.filter((item) => item.path === URL).map((item) => item.body)
-  return { asked, confirmed, onOpenTheme, onOpenAnswer }
+  return { asked, confirmed, onOpenTheme, onOpenAnswer, onOpenProblem }
 }
 
 const box = (name: string) => screen.getByRole('textbox', { name })
@@ -582,6 +585,33 @@ describe('前のモデルと同じ行で測れないとき', () => {
     press('確定する')
     await waitFor(() => expect(confirmed()).toHaveLength(1))
     expect(confirmed()[0]).toMatchObject({ measurement: null, conclusion: { verdict: 'unclear' } })
+  })
+
+  it('評価用の行を多く学習に使っていたら, 除いたデータに替えて学習し直しに行ける', async () => {
+    const reason = '評価用の行を除いたデータに替えて学習し直すと、比べられます。'
+    const held = { rows: 360, total: 360, rest_rows: 2040, columns: [], reason: null }
+    const taking = `/problems/${PROBLEM}/evaluation-rows`
+    const refused: Answer = [502, { detail: '替えられませんでした。' }]
+    const { onOpenProblem } = await open(
+      [measuringOf()],
+      [[200, { ...failed(reason), separable: true }]],
+      [done],
+      { [`POST ${taking}`]: [refused, [200, held]] },
+    )
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    // 学習し直すまでは, 測り直しても同じ理由になる
+    expect(screen.queryByRole('button', { name: 'もう一度測る' })).toBeNull()
+
+    press('評価用の行を除いたデータに替える')
+    expect(await screen.findByText('替えられませんでした。')).toBeInTheDocument()
+    press('評価用の行を除いたデータに替える')
+    expect(
+      await screen.findByText(
+        /^評価用の 360 行を除いた 2,040 行に替えました。学習し直すと、前のモデルと比べられます。/,
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: '問題のページを開く' }))
+    expect(onOpenProblem).toHaveBeenCalledTimes(1)
   })
 
   it('「どれにするか」では, 推論の結果の判定から決めるようには勧めない', async () => {

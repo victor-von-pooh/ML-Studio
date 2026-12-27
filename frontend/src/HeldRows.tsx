@@ -1,0 +1,118 @@
+import { useId, useState } from 'react'
+
+import { Emil } from './Emil'
+import { plainClick } from './lib/click'
+import { takeHeldRows, takenText, type Held, type HeldRows } from './lib/heldRows'
+import { overviewUrl } from './stages'
+import { LINK, PRIMARY, SECONDARY } from './ThemeParts'
+
+// 評価用の行を, 学習の前に問題のデータから除く部品
+
+/** 除くボタンの文 */
+const TAKE = '評価用の行を除いたデータに替える'
+const TAKING = 'データを替えています。'
+
+/**
+ * 学習の前に評価用の行を除くこと (次にすることの代わりに出す). 除くまで先へ進ませないのではなく,
+ * 段階の並びからはいつでも進める
+ */
+export function HeldRowsStep({
+  held,
+  rows,
+  className,
+}: {
+  held: Held
+  /** 除ける行の数 */
+  rows: number
+  className: string
+}) {
+  const id = useId()
+  const count = rows.toLocaleString('ja-JP')
+  return (
+    <section
+      aria-labelledby={id}
+      data-testid="held-rows"
+      className={`border-next-border bg-next-bg text-ink ${className}`}
+    >
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2">
+        <h2 id={id} className="shrink-0 text-[13px] font-bold text-next-label">
+          次にすること
+        </h2>
+        <Emil pose={held.busy ? 'sleep' : 'point-still'} className="h-12 max-sm:hidden" />
+        <div className="min-w-0 flex-[1_1_320px]">
+          <p className="text-base font-bold">{`学習の前に、評価用の ${count} 行をデータから除く`}</p>
+          <p className="text-[15px] text-ink-2">
+            {`この問題のデータには、前のモデルと比べるために取り分けた ${count} 行が入っています。学習に使うと、その行では比べられなくなります。`}
+          </p>
+          {held.failure !== null && (
+            <p role="alert" className="mt-1 text-[15px] font-medium text-critical-text">
+              {held.failure}
+            </p>
+          )}
+        </div>
+        <button type="button" onClick={held.take} disabled={held.busy} className={PRIMARY}>
+          {held.busy ? TAKING : TAKE}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** 評価用の行を除いたことか, 足した列の値を評価用の行に入れられないことの知らせ (どちらも無ければ出さない) */
+export function HeldRowsNote({ held, className }: { held: Held; className: string }) {
+  const reason = held.found?.rows === 0 ? held.found.reason : null
+  const text =
+    held.taken !== null
+      ? takenText(held.taken)
+      : reason !== null
+        ? `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`
+        : null
+  return text === null ? null : (
+    <p role="status" data-testid="held-rows-note" className={`text-[15px] text-ink-2 ${className}`}>
+      {text}
+    </p>
+  )
+}
+
+/** 学習に使った行が多くて比べられないときに, 評価用の行を除いたデータに替えて, 学習し直しに行くこと */
+export function TakeRowsAgain({
+  project,
+  onOpenProblem,
+}: {
+  project: string
+  /** 問題のページを開く */
+  onOpenProblem: () => void
+}) {
+  const [taken, setTaken] = useState<HeldRows | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const take = async () => {
+    setBusy(true)
+    setFailure(null)
+    const reply = await takeHeldRows(project)
+    setBusy(false)
+    if (reply.ok) setTaken(reply.body)
+    else setFailure(reply.message)
+  }
+  if (taken !== null)
+    return (
+      <p role="status">
+        {`${takenText(taken)}学習し直すと、前のモデルと比べられます。`}
+        <a
+          href={overviewUrl(project)}
+          onClick={(event) => plainClick(event, onOpenProblem)}
+          className={LINK}
+        >
+          問題のページを開く
+        </a>
+      </p>
+    )
+  return (
+    <>
+      {failure !== null && <p role="alert">{failure}</p>}
+      <button type="button" onClick={() => void take()} disabled={busy} className={SECONDARY}>
+        {busy ? TAKING : TAKE}
+      </button>
+    </>
+  )
+}

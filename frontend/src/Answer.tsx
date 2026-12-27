@@ -950,6 +950,7 @@ function Ready({
         kind={form.kind}
         measuring={measuring}
         onOpenAnswer={onOpenAnswer}
+        onOpenProblem={onOpenProblem}
       />
 
       <Card title="答え">
