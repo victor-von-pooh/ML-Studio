@@ -677,6 +677,7 @@ def build_question(
         # 別の問題に替えたら, 渡したデータと除き直した行の記録は当てはまらない
         passed=same.passed if same else None,
         separated=same.separated if same else None,
+        uncarried=same.uncarried if same else False,
         episodes=same.episodes if same else None,
         started=same.started if same else None,
         reused=same.reused if same else None,
@@ -2341,6 +2342,7 @@ class ThemeStore:
         before: Optional[str] = None,
         passed: Optional[Passed] = None,
         separated: Optional[Separated] = None,
+        uncarried: bool = False,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -2359,6 +2361,8 @@ class ThemeStore:
             作った問題に渡したデータの記録
         separated: Optional[Separated] = None
             渡すデータから, 評価に使う行を除き直した記録
+        uncarried: bool = False
+            前の問題で選んだモデルの定義を引き継げなかったか
 
         Returns
         ----------
@@ -2379,6 +2383,7 @@ class ThemeStore:
             question.problem = problem
             question.passed = passed
             question.separated = separated
+            question.uncarried = uncarried
             question.episodes = None
             question.started = None
             question.reused = None

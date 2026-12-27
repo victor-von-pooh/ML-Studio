@@ -22,11 +22,27 @@ import {
 /** CSV の, 列の名前を除いた行 */
 const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/).slice(1)
 
+/** 問いごとに聞く成功の基準に, API で答える */
+async function answerSuccess(page: Page, id: string) {
+  const success = await page.request.put(`/api/problem/problems/${id}/answers`, {
+    data: { id: 'verification.success', value: '前のモデルより多く当たる' },
+  })
+  expect(success.ok()).toBe(true)
+}
+
 /**
  * 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める.
- * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文
+ * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文で, started は, モデルの作成・選定
+ * を開いたときに, 何から始めたかを伝える文
  */
-async function solve(page: Page, id: string, name: string, projectDir: string, ready: RegExp) {
+async function solve(
+  page: Page,
+  id: string,
+  name: string,
+  projectDir: string,
+  ready: RegExp,
+  started: RegExp,
+) {
   // データの分析: 開くと手順がそろっているので, データセットを書き出す
   await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
     timeout: 30_000,
@@ -43,15 +59,13 @@ async function solve(page: Page, id: string, name: string, projectDir: string, r
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`))
 
-  // モデルの作成・選定: 雛形が開いてから入力と出力を作り, 学習のプロジェクトに保存する
+  // モデルの作成・選定: 雛形か, 前の問題の定義が開いてから入力と出力を作り, 学習のプロジェクトに保存する
   await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
   const project = page.getByRole('dialog', {
     name: 'データセットと学習のプロジェクト',
     exact: true,
   })
-  await expect(project.getByText(/役割に合う雛形 mlp を開きました/)).toBeVisible({
-    timeout: 20_000,
-  })
+  await expect(project.getByText(started)).toBeVisible({ timeout: 20_000 })
   await project.getByRole('button', { name: '入力と出力を作る' }).click()
   await expect(
     project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
@@ -110,7 +124,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   // 2〜5. データの分析から推論まで
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made)
+  await solve(page, opened, name, projectDir, made, /役割に合う雛形 mlp を開きました/)
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
   // いない行を取り分けて測り, 値と幅を出す
@@ -217,10 +231,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(page).toHaveURL(new RegExp(`/overview\\?project=${next}$`))
 
   // 9. 次の問題でもモデルを作り, 推論まで進める. 成功の基準は問いごとに違うので, 引き継がずにもう一度聞く
-  const success = await page.request.put(`/api/problem/problems/${next}/answers`, {
-    data: { id: 'verification.success', value: '前のモデルより多く当たる' },
-  })
-  expect(success.ok()).toBe(true)
+  await answerSuccess(page, next)
 
   // 新しい列を足した表に替える. 書き出し直した表なので, 評価に取り分けた行も入っている
   const grown = `${SAMPLE_DATA}/churn_growth.csv`
@@ -258,9 +269,16 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   await declineRest(page, next)
   await page.goto(`/problem/problems/${next}?project=${next}`)
-  // 1 つ目の問題で決めた手順を引き継ぐので, 足した列のほかは同じ手順で始まる
+  // 1 つ目の問題で決めた手順と, 選んだモデルの定義を引き継ぐので, 足した列のほかは同じ所から始まる
   const nextDir = await exportAndGo(page, question, 'データの分析')
-  await solve(page, next, question, nextDir, /^前の問題「.+」の手順を引き継ぎました。$/)
+  await solve(
+    page,
+    next,
+    question,
+    nextDir,
+    /^前の問題「.+」の手順を引き継ぎました。$/,
+    /^前の問題「.+」で選んだモデルの定義を開きました。/,
+  )
 
   // 10. 答えを決める画面を開くと, 2 つのモデルを取り分けた行で測った結果が出て, 答えの下書きに入る
   await page.goto(`/themes/next?project=${next}`)
@@ -298,8 +316,19 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   expect(readFileSync(`${given}/${file}`, 'utf8')).not.toContain('calls_growth')
   expect(rowsOf(`${given}/${file}`).sort()).toEqual([...learned].sort())
 
+  // モデルの定義も, 選んだ前のモデルのものを引き継ぐ. 前と同じ種類の問題かは, 成功の基準を答えると決まる
+  await answerSuccess(page, third)
+  await declineRest(page, third)
+  await page.goto(`/model?project=${third}`)
+  await expect(page.getByLabel('前の問題からの引き継ぎ')).toContainText(
+    `前の問題「${name}」で選んだモデルの定義を引き継ぎます。`,
+    STAGE_SHOWN,
+  )
+
   // 11. 確定した答えに, 選んだモデルと, 根拠の同じ行で測った結果が残る
   await page.goto(`/overview?project=${third}`)
+  await expect(page.getByTestId('overview-row-model')).toBeVisible(STAGE_SHOWN)
+  await expect(page.getByTestId('overview-note-model')).toHaveCount(0)
   await page.getByTestId('overview-theme').getByRole('link').click()
   await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/)
   await expect(questions.nth(1)).toContainText(

@@ -159,7 +159,8 @@ describe('問いと答えの並び', () => {
     )
     expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
     // 何を引き継ぐかを, 作る前に出す
-    const carried = /^前の問題の設定とデータと分析の手順を引き継いだ問題を作ります。モデルの定義と/
+    const carried =
+      /^前の問題の設定、データ、分析の手順、モデルの定義を引き継いだ問題を作ります。学習の設定は/
     expect(within(cards()[1]!).getByText(carried)).toBeInTheDocument()
     expect(within(cards()[0]!).queryByText(carried)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
@@ -256,8 +257,12 @@ describe('評価に使う行', () => {
       screen.getByText('次の問いに引き継ぐ方策: 前の方策（問題「歩き方」で学習した方策）'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/同じ行では比べられません/)).toBeNull()
-    // 分析の手順は無いので, 引き継ぐとは書かない
-    expect(screen.getByText(/^前の問題の設定と環境を引き継いだ問題を作ります。/)).toBeVisible()
+    // 分析の手順は無く, モデルの定義は引き継がないので, 引き継ぐとは書かない
+    expect(
+      screen.getByText(
+        /^前の問題の設定と環境を引き継いだ問題を作ります。モデルの定義と学習の設定は/,
+      ),
+    ).toBeVisible()
     // 環境の場所を替えても, 動かす回数は残す
     fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
     const place = screen.getByRole('textbox', { name: 'データの場所' })

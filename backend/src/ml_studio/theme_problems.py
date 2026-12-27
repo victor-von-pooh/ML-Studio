@@ -58,6 +58,7 @@ THEME_ONLY = (
     "conclusions",
     "passed",
     "separated",
+    "uncarried",
     "episodes",
     "started",
     "reused",
@@ -379,12 +380,48 @@ class ThemeProblems:
 
         return problem
 
+    async def carried_files(self, source: str, problem: str) -> dict[str, str]:
+        """
+        引き継ぎを頼むときに段階へ渡す, 2 つの問題のファイルの場所を読む関数
+
+        段階のアプリはテーマを知らないので, 問題どうしのつながりは, ファイルの場所で
+        伝える
+
+        Parameters
+        ----------
+        source: str
+            前の問題の識別子
+        problem: str
+            次の問いの問題の識別子
+
+        Returns
+        ----------
+        files: dict[str, str]
+            path (次の問い) と previous (前の問題)
+
+        Raises
+        ----------
+        StageError
+            問題の設定の段階が答えない場合
+        """
+        stages = self.owner.for_request(MAKE_SECONDS)
+        files = {}
+        for key, item in (("path", problem), ("previous", source)):
+            body = mapping(
+                await stages.get("problem", f"/problems/{item}/owned")
+            )
+            place = text(body.get("problem_file"))
+            if place is None:
+                raise StageError("problem")
+            files[key] = place
+
+        return files
+
     async def carry(self, source: str, problem: str) -> None:
         """
         前の問題で決めた分析の手順を, 次の問いの問題で使うように, データの分析の
         段階に頼む関数
 
-        段階のアプリはテーマを知らないので, 渡すのは 2 つの問題のファイルの場所だけ.
         手順をどう重ね, 何を外したかは, 分析を始めるときに段階が決めて画面で伝える
 
         Parameters
@@ -403,23 +440,48 @@ class ThemeProblems:
         StageError
             段階が答えないか, 手順を写せない場合
         """
+        files = await self.carried_files(source, problem)
         stages = self.owner.for_request(MAKE_SECONDS)
-        files = []
-        for item in (problem, source):
-            body = mapping(
-                await stages.get("problem", f"/problems/{item}/owned")
-            )
-            place = text(body.get("problem_file"))
-            if place is None:
-                raise StageError("problem")
-            files.append(place)
-        path, previous = files
         await stages.post(
-            "data",
-            "/problems/carry",
-            {"path": path, "previous": previous},
-            timeout=MAKE_SECONDS,
+            "data", "/problems/carry", files, timeout=MAKE_SECONDS
         )
+
+    async def carry_model(
+        self, source: str, problem: str, run: Optional[str]
+    ) -> bool:
+        """
+        選んだモデルの定義を, 次の問いの問題の始まりの定義にするように, モデルの作成・
+        選定の段階に頼む関数
+
+        Parameters
+        ----------
+        source: str
+            モデルを作った, 前の問題の識別子
+        problem: str
+            次の問いの問題の識別子
+        run: Optional[str]
+            モデルを学習した実験 (<名前>/<日付>/<時刻>). 分からなければ None
+
+        Returns
+        ----------
+        carried: bool
+            段階が定義を写せたか. 写せなかった理由は, 段階を開いたときに段階が伝える
+
+        Raises
+        ----------
+        StageError
+            段階が答えない場合
+        """
+        files = await self.carried_files(source, problem)
+        stages = self.owner.for_request(self.seconds)
+        body = mapping(
+            await stages.post(
+                "model", "/problems/carry", {**files, "run": run}
+            )
+        )
+        carried = isinstance(body.get("spec"), dict)
+
+        return carried
 
     async def discard(self, problem: str) -> bool:
         """

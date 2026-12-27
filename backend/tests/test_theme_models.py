@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import pytest
 import yaml
-from test_answers import CONCLUSION, PROBLEM, brief
+from test_answers import CONCLUSION, PROBLEM, RUN, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
 
 from ml_studio.theme_models import CHANGED_PREVIOUS, NO_NEW, NO_PREVIOUS
@@ -247,6 +247,43 @@ def answers(tmp_path: Path) -> Iterator[Carrying]:
     answers = Carrying(tmp_path / "studio" / "themes")
     with answers.client:
         yield answers
+
+
+@pytest.mark.parametrize(
+    "pick, number, run",
+    [("previous", 1, RUN), ("new", 2, "def456abc123/2026-11-02/09-00-00")],
+)
+def test_carry_chosen_model(
+    answers: Carrying, pick: str, number: int, run: str
+) -> None:
+    """
+    次の問題に引き継ぐモデルの定義が, 選んだほうのモデルを学習した実験のものになること
+    を確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        引き継ぐモデルを選ぶ人
+    pick: str
+        引き継ぐと選んだモデル
+    number: int
+        そのモデルを作った問いの順の番号
+    run: str
+        そのモデルを学習した実験
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.jobs["result-of-2"] = "def456abc123"
+    third = answers.solve(answers.settle(problem, pick))
+    assert answers.modeled[-1] == {
+        "path": answers.file_of(third),
+        "previous": answers.file_of(answers.asked_problems[number - 1]),
+        "run": run,
+    }
+    assert answers.link(third)["uncarried"] is False
 
 
 def test_carry_previous(answers: Carrying) -> None:

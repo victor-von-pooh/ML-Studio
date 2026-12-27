@@ -9,6 +9,8 @@
 """
 
 import asyncio
+import logging
+from collections.abc import Collection
 from typing import Any, NamedTuple, Optional
 
 from fastapi import FastAPI
@@ -44,6 +46,7 @@ from ml_studio.theme_models import (
     check_left,
     chosen_previous,
     is_reverted,
+    learns_policies,
     previous_model,
 )
 from ml_studio.theme_period import (
@@ -60,6 +63,7 @@ from ml_studio.theme_policies import (
     policy_evidence,
     policy_question,
     read_policy,
+    read_run,
     read_used,
 )
 from ml_studio.theme_problems import (
@@ -72,7 +76,9 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationInput,
     MeasureInput,
+    Question,
     Seen,
+    Theme,
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
@@ -135,6 +141,8 @@ from ml_studio.theme_trials import (
     name_of,
     trial_draft,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 # 答えの元にする問題を開けないときの文
 MISSING_PROBLEM = "この問題は一覧にありません。"
@@ -521,6 +529,108 @@ async def create_next(
     return made, handed
 
 
+async def chosen_run(
+    problems: ThemeProblems,
+    theme: Theme,
+    question: Question,
+    names: Collection[str],
+    source: str,
+) -> Optional[str]:
+    """
+    次の問いに引き継ぐモデルを学習した実験を探す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    theme: Theme
+        テーマ
+    question: Question
+        これから問題を作る問い
+    names: Collection[str]
+        今ある問題の識別子
+    source: str
+        次の問題の元にした, 前の問題の識別子
+
+    Returns
+    ----------
+    run: Optional[str]
+        <名前>/<日付>/<時刻>. 推論の結果か実験の記録が残っていないか, 学習・評価の段階
+        を使わずに学習したモデルか, 前の問題で作ったモデルでなければ None
+
+    Raises
+    ----------
+    StageError
+        推論か学習・評価の段階が答えない場合
+    """
+    model = previous_model(theme, question, names)
+    if model is None or model.problem != source:
+        return None
+    stages = problems.client.for_request(problems.seconds)
+    try:
+        body = await stages.get("infer", f"/results/{model.result}")
+    except StageError as error:
+        if error.status == 404:
+            return None
+        raise
+    job = text(mapping(body).get("job"))
+    known = job is not None and is_identifier(job)
+    trained = await read_run(problems, job) if job and known else None
+    run = str(trained["run_id"]) if trained else None
+
+    return run
+
+
+async def hand_model(
+    problems: ThemeProblems,
+    theme: Theme,
+    question: Question,
+    names: Collection[str],
+    source: str,
+    made: str,
+) -> bool:
+    """
+    選んだモデルの定義を次の問題に引き継ぎ, 引き継げなかったかを返す関数
+
+    分析の手順と違い, 定義が無くても雛形から作れるので, 失敗しても問題は残す
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    theme: Theme
+        テーマ
+    question: Question
+        問題を作った問い
+    names: Collection[str]
+        今ある問題の識別子
+    source: str
+        前の問題の識別子
+    made: str
+        作った問題の識別子
+
+    Returns
+    ----------
+    uncarried: bool
+        引き継げなかったら True. 方策を学習する問題では, モデルの段階を開かずに学習す
+        ると既定の定義で始まるので, 引き継がずに False を返す
+    """
+    if learns_policies(theme, question):
+        return False
+    try:
+        run = await chosen_run(problems, theme, question, names, source)
+        carried = await problems.carry_model(source, made, run)
+    except StageError as error:
+        LOGGER.warning(
+            "モデルの定義を次の問題に引き継げません (%s, 状態 %s)",
+            error.stage,
+            error.status,
+        )
+        carried = False
+
+    return not carried
+
+
 async def make_problem(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -533,9 +643,10 @@ async def make_problem(
 
     答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
     (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
-    使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順も引き継ぐ.
-    引き継がないと, 使う人が変えた所のほかにも前のモデルと違う所ができて, 比べた差が
-    何の差か分からなくなる. 問題が消えた問いにも, 新しい問題を作って付け直せる
+    使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順と, 選んだ
+    モデルの定義も引き継ぐ (hand_model). 引き継がないと, 使う人が変えた所のほかにも
+    前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が消えた問いに
+    も, 新しい問題を作って付け直せる
 
     Parameters
     ----------
@@ -585,6 +696,9 @@ async def make_problem(
         )
         try:
             await problems.carry(source, made)
+            uncarried = await hand_model(
+                problems, theme, question, names, source, made
+            )
             stored = await run_in_threadpool(
                 store.attach,
                 theme_id,
@@ -593,6 +707,7 @@ async def make_problem(
                 question.problem,
                 handed.passed,
                 handed.separated,
+                uncarried,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):
