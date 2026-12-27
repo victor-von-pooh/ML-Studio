@@ -24,6 +24,10 @@ COPIES: dict[tuple[str, str], str] = {
         "今のやり方",
     ): KIND_NAMES["current"],
     (
+        "ML-Provide/frontend/src/lib/headings.ts",
+        "今のやり方",
+    ): KIND_NAMES["current"],
+    (
         "ML-Fathom/ML-Quest/src/ml_quest/contract.py",
         "条件の次元",
     ): ARG_NAMES["condition"],
