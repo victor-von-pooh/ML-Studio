@@ -95,8 +95,9 @@ const MODEL_WORDS = {
   changed: '推論の結果が新しくなりました。',
   /** 答えの元にするものが無いこと */
   none: 'この問題には、推論の結果がありません。',
-  /** 次の問題に, 設定と一緒に引き継ぐもの */
-  passed: 'データと分析の手順',
+  /** 次の問題に引き継ぐものと, 引き継がないもの */
+  passed: '設定、データ、分析の手順、モデルの定義',
+  left: '学習の設定',
   example: '例: 学習に使う項目を足すと、さらに良くなるか',
 }
 
@@ -107,7 +108,8 @@ const POLICY_WORDS: typeof MODEL_WORDS = {
   renewed: '新しい方策を学習し終えました',
   changed: '新しい方策を学習し終えました。',
   none: 'この問題には、学習し終えた方策がまだありません。',
-  passed: '環境',
+  passed: '設定と環境',
+  left: 'モデルの定義と学習の設定',
   example: '例: 報酬を変えると、さらに良くなるか',
 }
 
@@ -358,8 +360,17 @@ const sameSet = (first: readonly unknown[], second: readonly unknown[]) =>
   )
 
 /** 次の問いの問題が前の問題から引き継ぐものと, 引き継がないもの (前の問題の呼び方に続ける) */
-export const carriedParts = (policy: boolean) =>
-  `の設定と${wordsOf(policy).passed}を引き継いだ問題を作ります。モデルの定義と学習の設定は引き継がないので、変えていたら次の問題でも同じに直してください。`
+export const carriedParts = (policy: boolean) => {
+  const { passed, left } = wordsOf(policy)
+  const text = `の${passed}を引き継いだ問題を作ります。${left}は引き継がないので、変えていたら次の問題でも同じに直してください。`
+  return policy
+    ? text
+    : `${text}モデルの定義を引き継げなかったときは、作った問題のページで伝えます。`
+}
+
+/** 前の問題で選んだモデルの定義を引き継げなかった問題の, 問題のページで出す文 */
+export const UNCARRIED_MODEL =
+  '前の問題で選んだモデルの定義は引き継げませんでした。雛形から作るので、前のモデルで変えた所があれば、同じに直してください。'
 
 /** 評価に使う行を取り分けている間に出す文 */
 export const TAKING_ROWS =

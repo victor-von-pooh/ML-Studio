@@ -2449,6 +2449,7 @@ def test_file_shape(themes: Themes) -> None:
         "problem",
         "passed",
         "separated",
+        "uncarried",
         "episodes",
         "started",
         "reused",

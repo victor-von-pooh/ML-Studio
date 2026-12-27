@@ -753,6 +753,9 @@ def test_compare(answers: Trying, pick: str, job: str) -> None:
     )
     assert done["failure"] is None
     passed = answers.problems[done["next"]["problem"]]["environment"]
+    # 方策のモデルの定義は引き継がず, 引き継げなかったとも伝えない
+    assert answers.modeled == []
+    assert answers.link(done["next"]["problem"])["uncarried"] is False
     assert passed == str(answers.root / job / "environment")
     assert len(answers.started) == 1
 

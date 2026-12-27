@@ -26,7 +26,7 @@ export function CarryCard({
   return (
     <Card
       title={title}
-      lead={`次の問いは、選んだ${thing}を${made}問題の${passed}と設定から始めて、選んだ${thing}と比べます。`}
+      lead={`次の問いは、選んだ${thing}を${made}問題の${passed}から始めて、選んだ${thing}と比べます。`}
     >
       {source.reverted && !isCompared(source) && (
         <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>

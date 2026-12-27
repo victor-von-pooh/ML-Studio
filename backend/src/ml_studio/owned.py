@@ -8,10 +8,13 @@ ML-Studio は段階の答えを並べ, 消す順を守るだけにする
 """
 
 import asyncio
+import logging
 from pathlib import Path
 from typing import Any, Optional
 
 from ml_studio.stages import STAGE_NAMES, StageClient, StageError, text
+
+LOGGER = logging.getLogger(__name__)
 
 # 数える API を呼ぶ段階 (問題の設定の段階を除く). 消す順は後の段階から
 # (後の段階が前の段階の物を指すため. 推論パッケージは実験を, 学習の
@@ -20,8 +23,8 @@ from ml_studio.stages import STAGE_NAMES, StageClient, StageError, text
 OWNED_STAGES = ("data", "train", "infer")
 DELETE_ORDER = ("infer", "train", "data")
 
-# 画面に出す段階の並び (段階の並びの順. モデルの作成・選定の段階は問題に
-# つながる物を持たないので並べない)
+# 画面に出す段階の並び (段階の並びの順. モデルの作成・選定の段階が持つのは, 前の問題
+# から引き継いだ定義の写しだけで, 使う人が作った物は無いので並べない)
 SHOWN_STAGES = ("problem", "data", "train", "infer")
 
 # 数える API の 1 回の呼び出しの秒数の上限 (保存場所の一覧を全て読むため,
@@ -371,6 +374,13 @@ async def delete_owned(
         except StageError as error:
             raise failed_text(stage, error, removed) from error
         removed.append(stage)
+    # 引き継いだ定義の写しは, 消せなくても段階が後で片付けるので, 問題を消すのを止めない
+    try:
+        await stages.post("model", "/problems/owned/delete", owned["payload"])
+    except StageError as error:
+        LOGGER.warning(
+            "引き継いだモデルの定義の写しを消せません (状態 %s)", error.status
+        )
     try:
         await stages.delete(
             "problem",

@@ -26,7 +26,7 @@ make setup EXTRAS="timm"   # extra を足していなければ make setup だけ
 | 問題の設定 | `~/.ml-pathfinder/` | `ML_PATHFINDER_HOME` | 問題 |
 | 問題の設定 (書き出し先) | `~/ml-projects/` | `ML_PATHFINDER_PROJECTS` | 書き出した学習のプロジェクト. この下に問題ごとのフォルダを作る. 書き出すときに別の場所も選べる |
 | データの分析 | `~/.ml-fathom/` | `ML_FATHOM_HOME` | 登録したデータ, 前処理の手順, 書き出したデータセット |
-| モデルの作成・選定 | `~/.ml-createarchitecture/` | `ML_CREATEARCHITECTURE_HOME` | 保存したモデルの定義 |
+| モデルの作成・選定 | `~/.ml-createarchitecture/` | `ML_CREATEARCHITECTURE_HOME` | 保存したモデルの定義と, 前の問題から引き継いだ定義の写し |
 | 学習・評価 | `~/.ml-dashboard/` | `ML_DASHBOARD_HOME` | 登録した学習のプロジェクト, 学習のジョブの記録 |
 | 推論 | `~/.ml-provide/` | `ML_PROVIDE_HOME` | 登録した推論パッケージ, 推論の結果 |
 | 段階によらないもの | `~/.ml-studio/` | `ML_STUDIO_HOME` | テーマ (問いと, 確定した結論のつながり, 評価に取り分けた行の表, 強化学習の方策を比べるための環境のコピー). 1 つのテーマを `themes/` の下の 1 つのフォルダに置く. 答えを決める画面を開くと, 確定する前でも, 評価に取り分けた行の表だけのフォルダができる |
