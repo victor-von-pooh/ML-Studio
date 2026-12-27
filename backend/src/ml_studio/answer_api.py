@@ -24,6 +24,7 @@ from ml_studio.theme_drafts import (
     answer_draft,
     evaluation_draft,
     evidence_drafts,
+    gain_decision,
     goal_draft,
     limit_drafts,
     mapping,
@@ -1005,7 +1006,10 @@ def add_answer_routes(
             )
             parts = answer_parts(ground, standing, asked)
         evaluation = evaluation_draft(settings, is_eyed(settings, source))
-        evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
+        gains = gain_decision(settings, ground.detail) is not None
+        evaluation["metric"] = metric_draft(
+            evaluation["metric"], metrics, gains
+        )
         question, kept = question_draft(settings), None
         if ground.policy is not None:
             evaluation = ground.policy.evaluation or evaluation

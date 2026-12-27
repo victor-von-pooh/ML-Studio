@@ -21,6 +21,7 @@ from ml_studio.answer_api import UNVERIFIED_LINE
 from ml_studio.studio import create_studio_api
 from ml_studio.theme_drafts import (
     Settings,
+    gain_decision,
     metric_choices,
     metric_draft,
 )
@@ -63,6 +64,21 @@ NEW_BUNDLE = "b-2"
 
 # 分類で測る項目
 ACCURACY = {"name": "accuracy", "better": "higher"}
+
+# 当たりと答える行を損得で決める意思決定
+SELECT = {
+    "type": "select",
+    "positive": "はい",
+    "value": 24000,
+    "cost": 1000,
+    "effect": 0.3,
+}
+TRIAGE = {
+    "type": "triage",
+    "positive": "はい",
+    "miss_cost": 40,
+    "false_alarm_cost": 10,
+}
 
 # 推論パッケージのファイルが消えたときの, 推論の段階の文
 LOST_FILE = "/長い/場所/inference に inference.yaml がありません。"
@@ -1503,6 +1519,74 @@ def test_metric_choices(
     for item in choices:
         if item["note"] is None:
             assert metric_draft(item, choices)["name"] == item["name"]
+
+
+@pytest.mark.parametrize(
+    ("asked", "used", "start", "line"),
+    [
+        (SELECT, SELECT, "precision", "0.139（13.9%）"),
+        (TRIAGE, TRIAGE, "precision", "0.2（20%）"),
+        # 損得が列の名前なら, 境は行ごとに違う
+        ({**SELECT, "cost": "費用"}, SELECT, "precision", None),
+        # どの行も得にならない損得
+        ({**SELECT, "cost": 9000}, SELECT, "precision", None),
+        # 推論の段階が損得で決めないか, 当たりの確率だけでは決まらない問題
+        ({**SELECT, "effect_kind": "uplift"}, SELECT, "accuracy", None),
+        (SELECT, {**SELECT, "effect_kind": "uplift"}, "accuracy", None),
+        (SELECT, None, "accuracy", None),
+        ({"type": "quantity", "positive": "はい"}, SELECT, "accuracy", None),
+        ({**SELECT, "positive": None}, SELECT, "accuracy", None),
+    ],
+)
+def test_gain_metric(
+    asked: dict[str, Any],
+    used: Optional[dict[str, Any]],
+    start: str,
+    line: Optional[str],
+) -> None:
+    """
+    当たりと答える行を損得で決めて測る問題でだけ, 測る項目の下書きを precision
+    にすることを確かめる関数
+
+    Parameters
+    ----------
+    asked: dict[str, Any]
+        問題の設定の意思決定
+    used: Optional[dict[str, Any]]
+        推論の段階が決めるのに使った意思決定. 決めていなければ None
+    start: str
+        学習の指標が loss のときの下書き
+    line: Optional[str]
+        precision に添える文にある境. 文が無ければ None
+
+    Returns
+    ----------
+    None
+    """
+    settings = Settings("", {}, {"inference": {"decision": asked}})
+    detail = {
+        "output_form": "class",
+        "decision": None if used is None else {"decision": used},
+    }
+    choices = metric_choices(settings, detail)
+    gains = gain_decision(settings, detail) is not None
+    assert gains is (start == "precision")
+
+    def draft(name: str) -> str:
+        metric = {"name": name, "better": "higher"}
+        return str(metric_draft(metric, choices, gains)["name"])
+
+    # 線を書けないか, 測れない学習の指標だけを替える
+    assert [draft("loss"), draft("roc_auc")] == [start, start]
+    assert draft("accuracy") == "accuracy"
+    if gains:
+        assert [draft("precision"), draft("recall")] == ["precision", "recall"]
+    notes = {item["name"]: item["note"] for item in choices}
+    assert (
+        "使ってよいかを決められません" in (notes["accuracy"] or "")
+    ) is gains
+    shown = notes.get("precision")
+    assert shown is None if line is None else line in str(shown)
 
 
 def test_metric_draft(answers: Measuring) -> None:
