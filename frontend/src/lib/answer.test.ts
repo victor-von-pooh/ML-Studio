@@ -9,10 +9,12 @@ import {
   SECOND,
   aloneOf,
   conclusionOf,
+  countedOf,
   firstOf,
   measuredOf,
   measuringOf,
   secondOf,
+  sidingOf,
   sourceOf,
   startingOf,
   themeOf,
@@ -858,6 +860,11 @@ describe('線をいつどう決めたかの注意', () => {
     other.draft.evidence[0]!.id = 'm2'
     const remade = withMeasured(measuringOf({ theme, renewed: true }), other)
     expect(notesOf(remade, [])).toEqual([])
+  })
+
+  it('2 つのモデルが作ったものを見比べる問いでは, 見比べた後に線を書いても何も足さない', () => {
+    const sided = withMeasured(sidingOf(), countedOf())
+    expect(notesOf(sided, [[sided, 'line', '0.6']])).toEqual([])
   })
 
   it('測れない問題で「使ってよい」と答えるときは, 線を確かめていないことを残す', () => {

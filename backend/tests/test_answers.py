@@ -132,7 +132,7 @@ class Answers:
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
         # パッケージが無いものとする), 推論の結果の推論パッケージ (書いていない
-        # 結果は b-1), 推論の結果の中身に足す項目
+        # 結果は b-1), 推論の結果の中身に足す項目, 推論パッケージに足す項目
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -146,8 +146,9 @@ class Answers:
         self.parts: list[str] = []
         self.results: list[dict[str, Any]] = [brief("good")]
         self.fail: set[str] = set()
-        # ファイルが消えて読めない推論パッケージ
+        # ファイルが消えて読めない推論パッケージと, 登録を消した推論パッケージ
         self.unread: set[str] = set()
+        self.gone: set[str] = set()
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
         self.progress: list[str] = []
@@ -159,6 +160,7 @@ class Answers:
         self.meter: Any = None
         self.bundles: dict[str, str] = {}
         self.detail: dict[str, Any] = {}
+        self.described: dict[str, Any] = {}
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -449,11 +451,18 @@ class Answers:
         def bundles() -> list[dict[str, Any]]:
             self.guard("results")
             return [
-                {"id": "b-1", "name": "解約の予測", "problem_id": self.solved}
+                {
+                    "id": "b-1",
+                    "name": "解約の予測",
+                    "problem_id": self.solved,
+                    **self.described,
+                }
             ]
 
         @stage.get("/bundles/{bundle}")
         def one(bundle: str) -> dict[str, Any]:
+            if bundle in self.gone:
+                raise HTTPException(404, "無い推論パッケージ")
             return {"id": bundle, "ok": bundle not in self.unread}
 
         @stage.get("/results")

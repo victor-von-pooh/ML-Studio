@@ -23,6 +23,8 @@ mkdir -p "$HOME_DIR"
 # 文字起こしの通しは speech, 時間の区間の通しは beeps, 翻訳の通しは sentences と pairs.csv, 画像の説明文の通しは
 # captions, 雑音の除去の通しは noisy を使う)
 uv run python tests/sample_data.py "$HOME_DIR/data"
+# 2 つのモデルが作った画像の見比べで使う, 学習しない小さなモデルの定義と重み
+uv run python ../ML-Provide/frontend/e2e/make_images.py "$HOME_DIR/data/denoiser"
 
 # 音声の分類と文字起こしの通しで使う小さな Whisper (tokenizer を含む) と, CTC で文字起こしをする通しと
 # 時間の区間の通しで使う小さな wav2vec2 と, 翻訳と画像の説明文の通しで使う小さなモデルを, ホームの下の
