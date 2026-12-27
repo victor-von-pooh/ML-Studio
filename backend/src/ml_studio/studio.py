@@ -43,6 +43,7 @@ from ml_studio.stages import (
     text,
 )
 from ml_studio.theme_api import add_theme_routes, theme_links
+from ml_studio.theme_first import Firsts
 from ml_studio.theme_measures import Measures
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import THEME_NAMES
@@ -318,6 +319,7 @@ def create_studio_api(
     store = ThemeStore(themes_dir)
     problems = ThemeProblems(apis or {}, client, request_seconds, timeout)
     measures = Measures(problems, store)
+    firsts = Firsts(problems, store, measures)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -802,6 +804,6 @@ def create_studio_api(
         return deleted
 
     add_theme_routes(api, problems, store, measures)
-    add_answer_routes(api, problems, store, measures)
+    add_answer_routes(api, problems, store, measures, firsts)
 
     return api

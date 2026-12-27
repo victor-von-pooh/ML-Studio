@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
-from ml_quest.conclusion import NOT_CHECKED
+from ml_quest.conclusion import NOT_CHECKED, REACHED
 from test_answers import CONCLUSION, NEXT, PROBLEM
 from test_measures import (
     HELD,
@@ -309,6 +309,39 @@ def test_changed_values_are_not_called_unused(
     answers.decide(
         problem, None, chosen, 400, kind="choose", compare=["新", "前"]
     )
+
+
+def test_both_doubts(answers: Separating) -> None:
+    """
+    学習に使った行を見分けられず, 簡単なやり方よりはっきり良くもないときは, 理由
+    を両方出すことを確かめる関数
+
+    学習に使った行は, 簡単なやり方と比べた後で確かめる. 先に「条件付き」に下がっ
+    ていても, 後の理由が抜けないようにする
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem, changed=range(4), added=None)
+    answers.meter.needs = {}
+    # 線には届いていても, 簡単なやり方との差は 3 行だけ
+    answers.meter.hits.update({"simple": hits_of(57), NEW_BUNDLE: hits_of(60)})
+    for line, reuse in ((0.5, False), (0.49, True)):
+        draft = answers.measured(problem, line=line, reuse=reuse)["draft"]
+        assert draft["verdict"] == "unclear"
+        first, second = draft["answer"].split(UNCHECKED_ANSWER)
+        assert first == REACHED
+        assert second.startswith("また、簡単なやり方（")
+        assert "よりはっきり良いとは言えません。" in second
+        assert draft["limits"].count(NOT_CHECKED) == 1
+    assert len(answers.meter.answered) == 1
 
 
 @pytest.mark.parametrize("place", ["残り", "元の表", "除いた表"])

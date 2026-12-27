@@ -1,4 +1,5 @@
 import {
+  BUNDLE,
   FIRST,
   JOB,
   NEXT_PROBLEM,
@@ -6,16 +7,20 @@ import {
   PROBLEM,
   RESULT,
   SECOND,
+  aloneOf,
   conclusionOf,
   firstOf,
   measuredOf,
   measuringOf,
   secondOf,
   sourceOf,
+  startingOf,
   themeOf,
 } from '../test/themes'
 import type { Carried, Question, Theme } from './themes'
 import {
+  LATE_LINE,
+  UNVERIFIED_LINE,
   answerBody,
   editDraft,
   evidenceOf,
@@ -40,6 +45,7 @@ import {
   startOf,
   unsentOf,
   verdictOf,
+  withLineNotes,
   withMeasured,
   withSeen,
   withoutAnswer,
@@ -124,7 +130,10 @@ describe('答えを確定できるか', () => {
     expect(chosen({ kind: 'describe' })).toBeNull()
     // 線を書いただけでは「使ってよい」に替わらない
     expect(chosen({ line: '0.5' })).toBe('unclear')
-    const red = sourceOf({ result: { id: RESULT, level: 'bad' }, verdicts: ['bad'] })
+    const red = sourceOf({
+      result: { id: RESULT, level: 'bad', bundle: BUNDLE },
+      verdicts: ['bad'],
+    })
     expect(chosen({ verdict: 'good', line: '0.5' }, red)).toBeNull()
     expect(chosen({ verdict: 'bad' }, red)).toBe('bad')
   })
@@ -215,7 +224,8 @@ describe('前のモデルと同じ行で測った結果', () => {
   })
 
   it('答えを求めるときは, 問い方に合う数だけを送り, 数でないものは送らない', () => {
-    const body = (touched: Partial<AnswerForm>) => measureBody(formOf(measuringOf(), touched))
+    const source = measuringOf()
+    const body = (touched: Partial<AnswerForm>) => measureBody(source, formOf(source, touched))
     const typed = { line: '0.3', margin: '0.01' }
     expect(body({ ...typed, kind: 'usable' })).toEqual({ kind: 'usable', line: 0.3, margin: null })
     expect(body({ ...typed, kind: 'choose' })).toEqual({ kind: 'choose', line: null, margin: 0.01 })
@@ -223,6 +233,19 @@ describe('前のモデルと同じ行で測った結果', () => {
     expect(body({ kind: 'usable', line: '0.x' })).toMatchObject({ line: null })
     for (const margin of ['', '-1', '少し'])
       expect(body({ kind: 'choose', margin })).toMatchObject({ margin: null })
+  })
+
+  it('まだテーマが無ければ, 何で測るかも送る', () => {
+    const source = startingOf()
+    const { evaluation } = source.draft
+    expect(measureBody(source, formOf(source, { metric: ' 当たった割合 ' }))).toEqual({
+      kind: 'usable',
+      line: null,
+      margin: null,
+      evaluation: { ...evaluation, metric: { name: '当たった割合', better: 'lower' } },
+    })
+    // 比べる前のモデルが無いので, 比べるものは先に入れない
+    expect(formOf(source, { kind: 'choose' }).compare).toBe('')
   })
 
   it('限界の欄に入っていない文だけを返す', () => {
@@ -317,7 +340,7 @@ describe('次の問いに引き継ぐモデル', () => {
     const lined = source({ draft: { ...measuredOf().draft, answer: '線に届いていません。' } })
     expect(pickOf(lined, formFrom(lined, draft))).toBe('previous')
     expect(outdatedOf(lined, draft)).toBeNull()
-    const renewed = source({}, { result: { id: 'r2', level: 'good' } })
+    const renewed = source({}, { result: { id: 'r2', level: 'good', bundle: 'b2' } })
     expect(pickOf(renewed, formFrom(renewed, draft))).toBe('new')
     // 新しい下書きに替えると, 先に選んでおくほうへ戻る
     expect(withoutAnswer(from, draft).touched.pick).toBeUndefined()
@@ -504,7 +527,7 @@ describe('書きかけ', () => {
 
   const NEW = 'dddddddddddd'
   /** 推論をやり直した後の元の値 */
-  const renewed = sourceOf({ result: { id: NEW, level: 'good' } })
+  const renewed = sourceOf({ result: { id: NEW, level: 'good', bundle: BUNDLE } })
   const empty: AnswerDraft = { touched: {}, seen: {} }
 
   it('触った欄だけを, 見ていたものと一緒に問題ごとに残し, 空にすると消す', () => {
@@ -748,5 +771,108 @@ describe('書きかけ', () => {
     ])
     const same = { goal: ' 売り切れを減らす ', metric: '誤差', better: 'lower' } as const
     expect(unsentOf(again(), draftOf(same))).toEqual([])
+  })
+})
+
+describe('線をいつどう決めたかの注意', () => {
+  const loaded = startingOf()
+  const shown = withMeasured(loaded, aloneOf())
+
+  /** 欄を順に直した後の, 限界の下書きに足した文 */
+  const notesOf = (
+    source: AnswerSource,
+    steps: [AnswerSource, keyof AnswerForm, string][],
+    first: AnswerDraft = { touched: {}, seen: {} },
+  ) => {
+    const draft = steps.reduce(
+      (left, [seen, key, value]) => editDraft(seen, left, key, value),
+      first,
+    )
+    const noted = withLineNotes(source, draft)
+    const added = noted.draft.limits.slice(source.draft.limits.length)
+    expect(noted.cautions).toEqual([...source.cautions, ...added])
+    return added
+  }
+
+  it('測った結果を見る前に決めた線には, 何も足さない', () => {
+    expect(notesOf(shown, [])).toEqual([])
+    expect(notesOf(shown, [[loaded, 'line', '0.4']])).toEqual([])
+  })
+
+  it('結果を見てから線を足したか緩めたら限界に残し, 厳しくしただけなら残さない', () => {
+    // 誤差は小さいほど良いので, 大きくすると緩む
+    expect(notesOf(shown, [[shown, 'line', '0.4']])).toEqual([LATE_LINE])
+    const before: [AnswerSource, keyof AnswerForm, string] = [loaded, 'line', '0.4']
+    expect(notesOf(shown, [before, [shown, 'line', '0.5']])).toEqual([LATE_LINE])
+    expect(notesOf(shown, [before, [shown, 'line', '0.3']])).toEqual([])
+    // 書いている途中の数ではなく, 見たときの線と比べる
+    expect(notesOf(shown, [before, [shown, 'line', '0.'], [shown, 'line', '0.35']])).toEqual([])
+    expect(notesOf(shown, [before, [shown, 'line', '0.3'], [shown, 'line', '0.5']])).toEqual([
+      LATE_LINE,
+    ])
+    // 線を消したか, 線を使わない問い方にしたら, 残さない
+    expect(
+      notesOf(shown, [
+        [shown, 'line', '0.4'],
+        [shown, 'line', ''],
+      ]),
+    ).toEqual([])
+    expect(
+      notesOf(shown, [
+        [shown, 'line', '0.4'],
+        [shown, 'kind', 'describe'],
+      ]),
+    ).toEqual([])
+  })
+
+  it('測る項目を替えると, 前の線とは比べられないので, 線を足したものとする', () => {
+    const steps: [AnswerSource, keyof AnswerForm, string][] = [
+      [loaded, 'line', '0.4'],
+      [shown, 'metric', '当たった割合'],
+      [shown, 'line', '0.3'],
+    ]
+    expect(notesOf(shown, steps)).toEqual([LATE_LINE])
+  })
+
+  it('モデルを作り直したら前の結果を見て決めた線は咎めないが, 同じモデルで推論し直しただけなら残す', () => {
+    const inferredBy = (bundle: string) =>
+      withMeasured(startingOf({ result: { id: 'dddddddddddd', level: 'good', bundle } }), aloneOf())
+    expect(notesOf(inferredBy('ffffffffffff'), [[shown, 'line', '0.4']])).toEqual([])
+    expect(notesOf(inferredBy(BUNDLE), [[shown, 'line', '0.4']])).toEqual([LATE_LINE])
+  })
+
+  it('2 つ目からの問いでも同じ. 確定した答えに残した文は, 線を直さなくても消さない', () => {
+    const second = withMeasured(measuringOf(), measuredOf())
+    expect(notesOf(second, [])).toEqual([])
+    expect(notesOf(second, [[second, 'line', '0.6']])).toEqual([LATE_LINE])
+    const evidence = [
+      { ...evidenceOf(second)[0]!, problem: { id: PROBLEM, name: null, missing: false } },
+    ]
+    const kept = secondOf({ conclusions: [conclusionOf({ limits: [LATE_LINE], evidence })] })
+    const theme = themeOf({ questions: [firstOf(), kept] })
+    const again = withMeasured(measuringOf({ theme }), measuredOf())
+    expect(notesOf(again, [])).toEqual([LATE_LINE])
+    // 推論し直しても, 測ったモデルと行が同じなら残す
+    expect(notesOf({ ...again, renewed: true }, [])).toEqual([LATE_LINE])
+    const other = measuredOf()
+    other.draft.evidence[0]!.id = 'm2'
+    const remade = withMeasured(measuringOf({ theme, renewed: true }), other)
+    expect(notesOf(remade, [])).toEqual([])
+  })
+
+  it('測れない問題で「使ってよい」と答えるときは, 線を確かめていないことを残す', () => {
+    const source = sourceOf({ draft: { ...sourceOf().draft, verdict: 'good' } })
+    expect(notesOf(source, [])).toEqual([])
+    expect(notesOf(source, [[source, 'line', '0.4']])).toEqual([UNVERIFIED_LINE])
+    const careful: [AnswerSource, keyof AnswerForm, string] = [source, 'verdict', 'unclear']
+    expect(notesOf(source, [[source, 'line', '0.4'], careful])).toEqual([])
+  })
+
+  it('いつ線を決めたかは, 書きかけと一緒に残して読める', () => {
+    const draft = editDraft(shown, { touched: {}, seen: {} }, 'line', '0.4')
+    writeDraft(PROBLEM, draft)
+    expect(readDraft(PROBLEM).shown).toEqual({ bundle: BUNDLE, line: '' })
+    writeDraft(PROBLEM, { ...draft, shown: { bundle: null, line: 3 as unknown as string } })
+    expect(readDraft(PROBLEM).shown).toBeUndefined()
   })
 })

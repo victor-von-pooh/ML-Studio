@@ -1,10 +1,11 @@
 """
-前のモデルと同じ行で測った結果を, 推論の段階から受け取るモジュール
+評価用の行で測った結果を, 推論の段階から受け取るモジュール
 
 測るのは推論の段階で, ここは何を測るかを決めて渡し, 返事を覚えておくだけに
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
-では決め直さない. 学習に使った行が混ざっていないかを確かめられないときだけは,
-「使ってよい」を「条件付き」にし, 新しいモデルを選ばない (theme_reports の
+では決め直さない. 学習に使った行が混ざっていないかを確かめられないときと, 簡単な
+やり方よりはっきり良いと言えないときだけは, 「使ってよい」を「条件付き」にする.
+学習に使った行を確かめられないときは, 新しいモデルも選ばない (theme_reports の
 careful_reply)
 
 画面を開いたとき, 答えを確定するとき, 「このままでよい」を選んだときは, いつも
@@ -83,11 +84,14 @@ from ml_studio.theme_results import (
     decide,
     evaluation_rows,
     gap_reasons,
+    is_answered,
+    is_first,
     is_measured,
     read_source,
     undecided_of,
     used_evaluation,
 )
+from ml_studio.theme_rivals import with_edge
 from ml_studio.theme_rows import (
     MAKE_BUNDLE,
     NO_BUNDLE,
@@ -195,7 +199,8 @@ KEPT_UNMEASURED = (
 
 
 # 測るもの. bundle は新しいモデル, other は前のモデルの推論パッケージ (無ければ
-# None で, lost に理由), evaluation は ML-Quest がそろえた評価 (バージョン入り)
+# None で, lost に理由. 1 つ目の問いでは, 初めから無いので lost も None),
+# evaluation は ML-Quest がそろえた評価 (バージョン入り)
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -374,25 +379,6 @@ def unmeasured(error: StageError, reason: Optional[str] = None) -> Measured:
     )
 
     return measured
-
-
-def is_answered(evidence: Sequence[Evidence]) -> bool:
-    """
-    測った結果を根拠にした答えかを返す関数
-
-    Parameters
-    ----------
-    evidence: Sequence[Evidence]
-        答えの根拠
-
-    Returns
-    ----------
-    answered: bool
-        測った結果が 1 つでもあれば True
-    """
-    answered = any(item.kind == "measurement" for item in evidence)
-
-    return answered
 
 
 def has_measured(
@@ -601,7 +587,8 @@ class Measures:
             raise Unmatched(Why(LOST_BUNDLE))
 
         previous = previous_question(stored.theme, question)
-        other, lost = None, None if previous else NO_ANSWERED
+        alone = previous is not None or is_first(question)
+        other, lost = None, None if alone else NO_ANSWERED
         if previous is not None:
             try:
                 other = await answer_bundle(self.problems, previous)
@@ -685,9 +672,17 @@ class Measures:
             lost = BROKEN_OTHER if broken else text(other.get("reason"))
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
-        measured = Measured(careful_reply(dict(reply)))
+        if is_first(question):
+            reply = {**reply, "first": True}
+        compared = await with_edge(
+            self.problems.owner.for_request(self.problems.seconds),
+            reply,
+            subject.bundle,
+            subject.evaluation,
+            MEASURE_SECONDS,
+        )
 
-        return measured
+        return Measured(compared)
 
     async def measure_widened(
         self,
@@ -934,7 +929,9 @@ class Measures:
         if reply.get("left_out_effect") and not effect:
             return None
         changed = {"answer": answer, "left_out_effect": effect or None}
-        renewed = careful_reply({**reply, **changed}) if answer else None
+        renewed = (
+            careful_reply({**reply, **changed}, asked.line) if answer else None
+        )
 
         return renewed
 
@@ -990,12 +987,20 @@ class Measures:
                 if judged is not None:
                     return Measured(judged)
         measured = await self.measure(subject, question, asked)
-        if is_refused(measured) or is_doubtful(measured):
-            measured = await self.measure_widened(
-                problem, attached, subject, asked, measured
-            )
-        measured = await self.traced(problem, attached, subject, measured)
-        measured = checked_rows(measured, evaluation_rows(attached))
+        # 1 つ目の問いの行は, この問題のデータから取り分けたので, 足りない列は無
+        # く, 問題のデータに同じ行があるのも当たり前. 下の確かめは通さない
+        if not is_first(question):
+            if is_refused(measured) or is_doubtful(measured):
+                measured = await self.measure_widened(
+                    problem, attached, subject, asked, measured
+                )
+            measured = await self.traced(problem, attached, subject, measured)
+            measured = checked_rows(measured, evaluation_rows(attached))
+        # 確かめが全て済んでから答えを決める. 途中で 1 つずつ「条件付き」に下げ
+        # ると, 後から分かった理由が抜ける
+        if measured.reply is not None:
+            careful = careful_reply(measured.reply, asked.line)
+            measured = measured._replace(reply=careful)
         self.taken[problem] = (subject.key(), measured)
 
         return measured
@@ -1176,7 +1181,13 @@ class Measures:
                 )
         standing = Standing(
             measured,
-            decide(source, method, measured, asked.kind),
+            decide(
+                source,
+                method,
+                measured,
+                asked.kind,
+                attached is not None and is_first(attached[1]),
+            ),
             evidence,
             await self.holds(attached, source, asked, measured, evidence),
         )
@@ -1335,7 +1346,7 @@ def other_rows_text(
         reason = UNCHECKED_ROWS.format(measured.reason or "")
     elif not is_answered(conclusion.evidence):
         reason = FIRST_ROWS
-    elif (reasons := gap_reasons(measured.reply)) is not None:
+    elif reasons := gap_reasons(measured.reply):
         reason = ALONE_ROWS_NOW.format("".join(reasons))
 
     return reason
