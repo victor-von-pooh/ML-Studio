@@ -66,6 +66,7 @@ import {
   Alert,
   Card,
   Choice,
+  CompareField,
   Field,
   FieldError,
   KindField,
@@ -453,30 +454,6 @@ function VerdictFields({
         )}
       </fieldset>
     </>
-  )
-}
-
-/** 比べるものの欄 */
-function CompareField({
-  value,
-  error,
-  onChange,
-}: {
-  value: string
-  error: string | undefined
-  onChange: (value: string) => void
-}) {
-  return (
-    <Field label="比べるもの" hint="1 行に 1 つ書いてください。" error={error}>
-      {(props) => (
-        <TextArea
-          {...props}
-          rows={2}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </Field>
   )
 }
 

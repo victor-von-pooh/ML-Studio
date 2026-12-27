@@ -37,8 +37,10 @@ import {
   Alert,
   AnswerBadge,
   Card,
+  CompareField,
   Field,
   FieldError,
+  KindField,
   LINK,
   Loading,
   PRIMARY,
@@ -89,11 +91,20 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 直す欄の下のボタン */
-function EditButtons({ busy, onCancel }: { busy: boolean; onCancel: () => void }) {
+function EditButtons({
+  label = '直した内容を残す',
+  busy,
+  onCancel,
+}: {
+  /** 送るボタンの名前 */
+  label?: string
+  busy: boolean
+  onCancel: () => void
+}) {
   return (
     <div className="flex flex-wrap gap-2">
       <button type="submit" disabled={busy} className={SECONDARY}>
-        直した内容を残す
+        {label}
       </button>
       <button
         type="button"
@@ -270,23 +281,87 @@ function QuestionForm({
         </Field>
       )}
       {question.kind === 'choose' && (
-        <Field label="比べるもの" hint="1 行に 1 つ書いてください。">
-          {(props) => (
-            <TextArea
-              {...props}
-              rows={2}
-              required
-              value={form.compare}
-              onChange={(event) => change('compare', event.target.value)}
-            />
-          )}
-        </Field>
+        <CompareField
+          required
+          value={form.compare}
+          onChange={(value) => change('compare', value)}
+        />
       )}
       <ReviewNotice
         theme={theme}
         questions={changed && latestOf(question) !== null ? [question] : []}
       />
       <EditButtons busy={busy} onCancel={onDone} />
+    </form>
+  )
+}
+
+/** 問いの答えを前提に, 次の問いを足す欄 (測り方と線は, この問いのものを引き継ぐ) */
+function NextForm({
+  question,
+  answer,
+  add,
+  onDone,
+}: {
+  question: Question
+  answer: Conclusion
+  /** 問いを足し, 足せたら真を返す */
+  add: (body: object) => Promise<boolean>
+  onDone: () => void
+}) {
+  const [form, change] = useEdit({
+    text: '',
+    kind: question.kind,
+    compare: question.compare.join('\n'),
+  })
+  const usable = form.kind === 'usable'
+  const choose = form.kind === 'choose'
+  const [busy, submit] = useSubmit(
+    () =>
+      add({
+        text: form.text,
+        kind: form.kind,
+        evaluation: question.evaluation,
+        line: usable ? question.line : null,
+        margin: choose ? question.margin : null,
+        compare: choose ? linesOf(form.compare) : [],
+        premises: [{ question: question.id, conclusion: answer.version }],
+      }),
+    onDone,
+  )
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4 border-t border-line pt-4">
+      <Field
+        label="次の問い"
+        hint={
+          usable && question.line !== null
+            ? `線は、この問いと同じ ${question.line} にします。足した後に直せます。`
+            : undefined
+        }
+      >
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            required
+            value={form.text}
+            onChange={(event) => change('text', event.target.value)}
+          />
+        )}
+      </Field>
+      <KindField
+        legend="次の問い方"
+        value={form.kind}
+        onChange={(value) => change('kind', value)}
+      />
+      {choose && (
+        <CompareField
+          required
+          value={form.compare}
+          onChange={(value) => change('compare', value)}
+        />
+      )}
+      <EditButtons label="足す" busy={busy} onCancel={onDone} />
     </form>
   )
 }
@@ -390,6 +465,7 @@ function QuestionCard({
   step,
   failure,
   save,
+  add,
   onMake,
   ...actions
 }: {
@@ -403,9 +479,12 @@ function QuestionCard({
   /** この問いで押したことができなかった訳 (無ければ null) */
   failure: string | null
   save: Save
+  /** 次の問いを足す (前の問題を引き継いで作れる問題が, テーマに残っていなければ null) */
+  add: ((body: object) => Promise<boolean>) | null
   onMake: (question: Question) => Promise<void>
 } & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
   const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const latest = latestOf(question)
   const project = openable(question)
@@ -473,22 +552,31 @@ function QuestionCard({
       )}
       {reviews.length > 0 && (
         <ReviewBox answered={latest !== null} texts={reviews}>
-          {question.problem?.missing === true && latest !== null && isMeasuredAnswer(latest) && (
-            <p className="text-ink-2">
-              この問いの問題は消されているので、評価用の行では測り直せません。「このままでよい」を押すと、測り直していないことも残します。
-            </p>
+          {/* 線か評価が変わった後では, 前の答えが今も正しいかを確かめられないので, 選べないようにする */}
+          {question.unkeepable !== null ? (
+            <p className="text-ink">{question.unkeepable}</p>
+          ) : (
+            <>
+              {question.problem?.missing === true &&
+                latest !== null &&
+                isMeasuredAnswer(latest) && (
+                  <p className="text-ink-2">
+                    この問いの問題は消されているので、評価用の行では測り直せません。「このままでよい」を押すと、測り直していないことも残します。
+                  </p>
+                )}
+              <div className="flex flex-wrap gap-2">
+                {latest !== null && answerLink('見直す', look)}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
+                  className={SECONDARY}
+                >
+                  {busy ? '確かめています。' : 'このままでよい'}
+                </button>
+              </div>
+            </>
           )}
-          <div className="flex flex-wrap gap-2">
-            {latest !== null && answerLink('見直す', look)}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
-              className={SECONDARY}
-            >
-              {busy ? '確かめています。' : 'このままでよい'}
-            </button>
-          </div>
         </ReviewBox>
       )}
       {failure !== null && <Alert tone="bad" title={failure} />}
@@ -537,7 +625,17 @@ function QuestionCard({
           </button>
         )}
         {main && isSettled(question) && answerLink('次の問いへ進む', PRIMARY)}
+        {/* 問題が消えると答えの画面を開けないので, 次の問いはここで足す */}
+        {question.problem?.missing === true && latest !== null && add !== null && !adding && (
+          <button type="button" onClick={() => setAdding(true)} className={look}>
+            <Plus size={16} aria-hidden />
+            次の問いを足す
+          </button>
+        )}
       </div>
+      {adding && latest !== null && add !== null && (
+        <NextForm question={question} answer={latest} add={add} onDone={() => setAdding(false)} />
+      )}
       {busy && latest === null && takesRows(theme, question) && (
         <p role="status" className="text-[13px] text-ink-2">
           {TAKING_ROWS}
@@ -940,17 +1038,14 @@ function Ready({
       problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined
     return view === undefined || view.broken ? null : homeStepOf(view).text
   }
-  const call = async (
+  const send = async (
     method: 'POST' | 'PUT',
     path: string,
-    body: object = {},
-    at: string | null = null,
+    body: object,
+    at: string | null,
   ): Promise<Theme | null> => {
     setFailure(null)
-    const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, {
-      ...body,
-      revision: theme.revision,
-    })
+    const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, body)
     if (reply.ok) {
       onTheme(reply.body)
       return reply.body
@@ -962,18 +1057,35 @@ function Ready({
     setFailure({ text: changed ? CHANGED : reply.message, at })
     return null
   }
+  // 今あるものを直すときは, 見ていたテーマのバージョンも送る
+  const call = (
+    method: 'POST' | 'PUT',
+    path: string,
+    body: object = {},
+    at: string | null = null,
+  ) => send(method, path, { ...body, revision: theme.revision }, at)
   const saveAt =
     (at: string | null): Save =>
     async (method, path, body) =>
       (await call(method, path, body, at)) !== null
   const save = saveAt(null)
+  // 次の問いの問題は, テーマに残っている問題を引き継いで作る
+  const canAdd = theme.questions.some((item) => item.problem?.missing === false)
+  const addAt = (at: string) => async (body: object) =>
+    (await send('POST', '/questions', body, at)) !== null
   const make = async (question: Question) => {
     const made = await call('POST', `/questions/${question.id}/problem`, {}, question.id)
     const problem = made?.questions.find((item) => item.id === question.id)?.problem
     if (problem) onMade(problem.id)
   }
+  // もうこの問いでは確かめられず, 続きを次の問いに任せたか
+  const isHandedOver = (item: Question) =>
+    item.unkeepable !== null &&
+    theme.questions.some((next) => next.premises.some((premise) => premise.question === item.id))
   // 次にすることは, 前から見て最初に残っている問いに 1 つだけ出す. 全て済んでいれば, 最後の問いから次へ進む
-  const main = theme.questions.find((item) => !isSettled(item)) ?? theme.questions.at(-1)
+  const main =
+    theme.questions.find((item) => !isSettled(item) && !isHandedOver(item)) ??
+    theme.questions.at(-1)
   return (
     <>
       {editing ? (
@@ -1009,6 +1121,7 @@ function Ready({
                 step={stepOf(openable(item))}
                 failure={failure?.at === item.id ? failure.text : null}
                 save={saveAt(item.id)}
+                add={canAdd ? addAt(item.id) : null}
                 onMake={make}
                 {...actions}
               />

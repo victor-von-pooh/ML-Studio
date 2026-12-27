@@ -93,6 +93,7 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   kept: null,
   conclusions: [conclusionOf()],
   marks: [],
+  unkeepable: null,
   ...changed,
 })
 

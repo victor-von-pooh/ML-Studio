@@ -256,6 +256,39 @@ export function Card({
 }
 
 /**
+ * 比べるものの欄 (1 行に 1 つ)
+ *
+ * @param value - 書いた文
+ * @param error - 直してほしいこと
+ * @param required - 空のまま送ろうとしたら, ブラウザに止めてもらうか
+ */
+export function CompareField({
+  value,
+  error,
+  required = false,
+  onChange,
+}: {
+  value: string
+  error?: string | undefined
+  required?: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="比べるもの" hint="1 行に 1 つ書いてください。" error={error}>
+      {(props) => (
+        <TextArea
+          {...props}
+          rows={2}
+          required={required}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  )
+}
+
+/**
  * 答えの元にしたものが変わったことを知らせる囲み (色は「使ってよいか」の印だけに使うので, 記号と文で出す)
  *
  * @param answered - 答えをもう確定しているか (まだなら, 前提だけを確かめてもらう)

@@ -314,7 +314,8 @@ describe('見直しが必要な問い', () => {
       evidence: [{ kind: 'measurement', id: 'm1', problem, text: '598 行で測りました。' }],
     })
     const [question] = marked().questions
-    const lost = { ...question!, problem, conclusions: [measured] }
+    const marks = [{ target: 'premise' as const, id: SECOND }]
+    const lost = { ...question!, problem, marks, conclusions: [measured] }
     const { basis } = measured
     const kept = { basis, kept_at: '2026-12-03T10:00:00+09:00', unmeasured }
     const done = themeOf({ questions: [{ ...lost, marks: [], kept }] })
@@ -335,6 +336,92 @@ describe('見直しが必要な問い', () => {
     await open([themeOf({ questions: [{ ...lost, conclusions: [conclusionOf()] }] })])
     expect(screen.getByTestId('theme-review')).toBeInTheDocument()
     expect(screen.queryByText(/評価用の行では測り直せません。/)).toBeNull()
+  })
+
+  describe('問題が消えた後に線を変えた問い', () => {
+    const problem = { id: PROBLEM, name: null, missing: true }
+    const unkeepable =
+      'この答えは、線が 0.5 のときに確定したものです。問題が消されているので、0.4 に届くかは確かめられません。線を 0.5 に戻せば、この答えをそのまま使えます。今の線で確かめるには、次の問いを足してください。'
+    const lost = { ...marked().questions[0]!, problem, unkeepable }
+
+    it('このままでよいを選べず, いつの線で決めた答えかと, 次にすることを出す', async () => {
+      await open([themeOf({ questions: [lost, secondOf()] })])
+      const review = within(screen.getByTestId('theme-review'))
+      expect(review.getByText('線が 0.5 から 0.4 に変わりました。')).toBeInTheDocument()
+      expect(review.getByText(unkeepable)).toBeInTheDocument()
+      expect(review.queryByRole('button')).toBeNull()
+      expect(review.queryByRole('link')).toBeNull()
+      // もう次の問いがあるので, 塗りのボタンはそちらに出す
+      expect(filled()).toEqual(['続きを進める'])
+    })
+
+    it('次の問いを, この答えを前提に, 評価と線を引き継いで足せる', async () => {
+      const old = secondOf({
+        id: 'old',
+        premises: [],
+        conclusions: [conclusionOf()],
+        kind: 'describe',
+        line: null,
+      })
+      const added = { ...secondOf(), problem: null, line: 0.4 }
+      const { sent } = await open([themeOf({ questions: [old, lost] })], {
+        [`POST /themes/${THEME}/questions`]: [
+          [400, { detail: '問いを足せませんでした。' }],
+          [201, themeOf({ revision: 'r2', questions: [old, lost, added] })],
+        ],
+      })
+      expect(filled()).toEqual(['次の問いを足す'])
+      fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
+      const card = () => within(cards()[1]!)
+      expect(card().getByText(/^線は、この問いと同じ 0.4 にします。/)).toBeInTheDocument()
+      const text = card().getByRole('textbox', { name: '次の問い' })
+      fireEvent.change(text, { target: { value: '天気を足すと届くか' } })
+      fireEvent.click(card().getByRole('button', { name: '足す' }))
+      // 足せなければ, 訳を出して書いた文を残す
+      expect(await card().findByText('問いを足せませんでした。')).toBeInTheDocument()
+      expect(text).toHaveValue('天気を足すと届くか')
+      fireEvent.click(card().getByRole('button', { name: '足す' }))
+      await waitFor(() => expect(cards()).toHaveLength(3))
+      expect(sent[1]!.body).toEqual({
+        text: '天気を足すと届くか',
+        kind: 'usable',
+        evaluation: lost.evaluation,
+        line: 0.4,
+        margin: null,
+        compare: [],
+        premises: [{ question: FIRST, conclusion: 1 }],
+      })
+      expect(screen.queryByRole('textbox', { name: '次の問い' })).toBeNull()
+      expect(filled()).toEqual(['この問いの問題を作る'])
+    })
+
+    it('比べる問いを足すときは比べるものも送り, ほかの問い方では線を送らない', async () => {
+      const { sent } = await open([themeOf({ questions: [lost, secondOf()] })], {
+        [`POST /themes/${THEME}/questions`]: [[201, themeOf({ revision: 'r2' })]],
+      })
+      fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
+      fireEvent.change(screen.getByRole('textbox', { name: '次の問い' }), {
+        target: { value: 'どちらにするか' },
+      })
+      fireEvent.click(screen.getByRole('radio', { name: 'どれにするか' }))
+      expect(screen.queryByText(/^線は、この問いと同じ/)).toBeNull()
+      fireEvent.change(screen.getByRole('textbox', { name: '比べるもの' }), {
+        target: { value: '前のモデル\n\n新しいモデル' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: '足す' }))
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]!.body).toMatchObject({
+        kind: 'choose',
+        line: null,
+        compare: ['前のモデル', '新しいモデル'],
+      })
+    })
+
+    it('引き継げる問題がテーマに残っていなければ, 次の問いを足す欄を出さない', async () => {
+      await open([themeOf({ questions: [lost] })])
+      expect(screen.getByText(unkeepable)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '次の問いを足す' })).toBeNull()
+    })
   })
 })
 

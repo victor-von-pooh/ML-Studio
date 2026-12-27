@@ -684,8 +684,8 @@ def test_keep_waits(
 @pytest.mark.parametrize("asked", KINDS)
 def test_deleted_problem(answers: Reviewing, asked: str, left: bool) -> None:
     """
-    測って答えた問いの問題を消した後は, 測り直していないことを残して「この
-    ままでよい」とできることを確かめる関数
+    問題を消した後に前提の答えが変わっただけなら, 測り直していないことを残して
+    「このままでよい」とできることを確かめる関数
 
     Parameters
     ----------
@@ -701,14 +701,15 @@ def test_deleted_problem(answers: Reviewing, asked: str, left: bool) -> None:
     None
     """
     problem = answers.settled(asked)
-    theme = answers.themes()[0]
-    answers.edit_evaluation(theme, conditions="平日の昼に測る")
+    answers.again(problem, answer="長く学習し直した答え")
     del answers.problems[problem]
     if not left:
         answers.results = []
     theme = answers.themes()[0]
     question = theme["questions"][1]
     assert question["problem"]["missing"] is True
+    assert [mark["target"] for mark in question["marks"]] == ["premise"]
+    assert question["unkeepable"] is None
     path = f"/themes/{theme['id']}/questions/{question['id']}/kept"
     counted = len(answers.meter.asked)
     kept = answers.call("POST", path, {"revision": theme["revision"]})
@@ -735,8 +736,7 @@ def test_deleted_unmeasured(answers: Reviewing) -> None:
     """
     answers.meter.gone = {NEW_BUNDLE}
     problem = answers.settled("lined")
-    theme = answers.themes()[0]
-    answers.edit_evaluation(theme, conditions="平日の昼に測る")
+    answers.again(problem, answer="長く学習し直した答え")
     del answers.problems[problem]
     theme = answers.themes()[0]
     question = theme["questions"][1]

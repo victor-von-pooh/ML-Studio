@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
+from ml_studio.theme_kept import unkeepable_text
 from ml_studio.theme_measures import (
     KEPT_UNMEASURED,
     Measures,
@@ -258,8 +259,9 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に marks (見直しの印) を足したもの. problem は, 問いも
-        根拠も残した中身も problem_view の値
+        記録の項目に marks (見直しの印) と unkeepable (問題が消えていて
+        「このままでよい」とできない理由. できるなら None) を足したもの.
+        problem は, 問いも根拠も残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
     view["problem"] = problem_view(question.problem, names)
@@ -272,6 +274,7 @@ def question_view(
         for evidence in past["evidence"]:
             evidence["problem"] = problem_view(evidence["problem"], names)
     view["marks"] = review_marks(theme, question)
+    view["unkeepable"] = unkeepable_text(theme, question, names)
 
     return view
 
@@ -954,8 +957,9 @@ def add_theme_routes(
         見直しの印の付いた問いを「このままでよい」とする関数
 
         今の線と評価で確定できない答えは, 確定するときと同じ確認で断る. 問題が
-        消えた問いは, 測り直すことも答え直すこともできないので, 測り直していない
-        ことを残して認める
+        消えた問いは, 測り直すことも答え直すこともできない. 線か評価が変わって
+        いれば断り, 前提の答えが変わっただけなら, 測り直していないことを残して
+        認める
 
         Parameters
         ----------
@@ -970,6 +974,12 @@ def add_theme_routes(
         ----------
         view: dict[str, Any]
             印の消えたテーマ (theme_view の値)
+
+        Raises
+        ----------
+        ThemeError
+            前の答えのままにできなければ 409. ほかは ThemeStore.keep と同じ
+            場合
         """
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
@@ -980,7 +990,11 @@ def add_theme_routes(
             and latest is not None
             and review_marks(seen, question)
         ):
-            if question.problem in await problems.names():
+            names = await problems.names()
+            unkeepable = unkeepable_text(seen, question, names)
+            if unkeepable is not None:
+                raise ThemeError(409, unkeepable)
+            if question.problem in names:
                 source, standing = await measures.look_saved(
                     found, question, wait=True
                 )

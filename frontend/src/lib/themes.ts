@@ -152,6 +152,8 @@ export interface Question {
   kept: { basis: Basis; kept_at: string; unmeasured: string | null } | null
   conclusions: Conclusion[]
   marks: Mark[]
+  /** 問題が消えていて「このままでよい」とできない理由と, 次にすること (できるなら null) */
+  unkeepable: string | null
 }
 
 /** テーマ (読めないテーマは `broken` が真で, `reason` と `file` が付く) */
