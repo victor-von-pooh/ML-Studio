@@ -220,6 +220,43 @@ describe('評価に使う行', () => {
     },
   )
 
+  it('方策を比べるテーマでは, 残した環境と引き継ぐ方策を出し, 行の比べ方には触れない', async () => {
+    const source = '/store/themes/aaaaaaaaaaaa/evaluations/0f1e2d3c4b5a'
+    const data = { source, loader: null, options: { seed: 30000, episodes: 100 } }
+    const evaluation = evaluationOf({ method: 'environment', data })
+    const { basis } = conclusionOf()
+    const conclusion = conclusionOf({
+      carried: {
+        pick: 'previous',
+        problem: { id: PROBLEM, name: '歩き方', missing: false },
+        result: 'job-1',
+      },
+      basis: { ...basis, evaluation },
+    })
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const reason = '評価に使う行を取り分けません。'
+    const passed = { evaluation_digest: null, ...rows, reason, again: null }
+    const theme = themeOf({
+      evaluations: [evaluation],
+      questions: [firstOf({ conclusions: [conclusion] }), secondOf({ passed })],
+    })
+    const { sent } = await open([theme], {
+      [`PUT /themes/${THEME}/evaluations/${evaluation.id}`]: [[200, theme]],
+    })
+    expect(screen.getByText('テーマに残した環境')).toHaveAttribute('title', source)
+    expect(
+      screen.getByText('次の問いに引き継ぐ方策: 前の方策（問題「歩き方」で学習した方策）'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/同じ行では比べられません/)).toBeNull()
+    // 環境の場所を替えても, 動かす回数は残す
+    fireEvent.click(screen.getByRole('button', { name: '売り場の誤差を直す' }))
+    const place = screen.getByRole('textbox', { name: 'データの場所' })
+    fireEvent.change(place, { target: { value: '/work/walk' } })
+    fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({ data: { ...data, source: '/work/walk' } })
+  })
+
   it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {
     const reason = '段に分けた問題では、評価に使う行を取り分けられません。'
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }

@@ -25,6 +25,7 @@ export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => (
   conditions: null,
   data: { source: '/data/sales.csv', loader: null, options: null },
   set_aside: null,
+  simulated_at: null,
   ...changed,
 })
 
@@ -157,6 +158,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
     width: '幅は 90% 信頼区間です。',
   },
   sides: null,
+  trials: null,
   draft: {
     answer: '使ってよい線に届いています。',
     verdict: 'good',
@@ -351,7 +353,7 @@ export const startingOf = (changed: Partial<AnswerSource> = {}): AnswerSource =>
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
-  const { id: _, set_aside: __, ...evaluation } = evaluationOf()
+  const { id: _, set_aside: __, simulated_at: ___, ...evaluation } = evaluationOf()
   return {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,
@@ -404,6 +406,9 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     improved: false,
     measures: false,
     sided: false,
+    trial: false,
+    policy: false,
+    environment: null,
     period: false,
     compares: false,
     rows: null,

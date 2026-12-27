@@ -1,11 +1,12 @@
 import { useId } from 'react'
 
-import { REVERTED, isCompared, isPending, isReplaced, type AnswerSource } from './lib/answer'
-import { nameOf, useScreenNames } from './lib/names'
-import { MODEL_PICKS, type ModelPick } from './lib/themes'
+import { isCompared, isPending, isReplaced, revertedOf, type AnswerSource } from './lib/answer'
+import { comparedOf } from './lib/compared'
+import { useScreenNames } from './lib/names'
+import { MODEL_PICKS, pickName, wordsOf, type ModelPick } from './lib/themes'
 import { Card, Choice } from './ThemeParts'
 
-/** 次の問いに引き継ぐモデルの欄 (前のモデルがあるときだけ出す) */
+/** 次の問いに引き継ぐモデルか方策の欄 (前のものがあるときだけ出す) */
 export function CarryCard({
   source,
   previous,
@@ -20,23 +21,24 @@ export function CarryCard({
 }) {
   const names = useScreenNames()
   const id = useId()
-  const title = '次の問いに引き継ぐモデル'
+  const { thing, made, passed } = wordsOf(source.policy)
+  const title = `次の問いに引き継ぐ${thing}`
   return (
     <Card
       title={title}
-      lead="次の問いは、選んだモデルを作った問題のデータと設定から始めて、選んだモデルと比べます。"
+      lead={`次の問いは、選んだ${thing}を${made}問題の${passed}と設定から始めて、選んだ${thing}と比べます。`}
     >
       {source.reverted && !isCompared(source) && (
-        <p className="text-[15px] text-ink-2">{REVERTED}</p>
+        <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>
       )}
       {isReplaced(source) && (
         <p className="text-[15px] text-ink-2">
-          この答えを確定した後に、前のモデルが替わりました。どちらを引き継ぐかを確かめて、確定し直してください。
+          {`この答えを確定した後に、前の${thing}が替わりました。どちらを引き継ぐかを確かめて、確定し直してください。`}
         </p>
       )}
       {isPending(source) ? (
         <p className="text-[15px] text-ink-2">
-          {source.sided ? '見比べた結果を読み終えると選べます。' : '測り終えると選べます。'}
+          {comparedOf(source)?.carried ?? '測り終えると選べます。'}
         </p>
       ) : (
         <fieldset aria-describedby={`${id}-note`}>
@@ -46,14 +48,14 @@ export function CarryCard({
               <Choice
                 key={pick}
                 name={`${id}-pick`}
-                label={nameOf(names?.model_picks, pick)}
+                label={pickName(pick, source.policy, names)}
                 checked={value === pick}
                 onChoose={() => onChange(pick)}
               />
             ))}
           </div>
           <p id={`${id}-note`} className="mt-1.5 text-[13px] text-ink-2">
-            {`前のモデルは、問題「${previous.name}」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。`}
+            {`前の${thing}は、問題「${previous.name}」で${made}${thing}です。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。`}
           </p>
         </fieldset>
       )}

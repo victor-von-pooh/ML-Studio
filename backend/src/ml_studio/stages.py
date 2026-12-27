@@ -111,7 +111,8 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 # API と, 途中で失敗したときに作った問題を消す API と, 推論パッケージを読めるかを
 # 確かめる API と, 前のモデルが学習に使っていない行を評価に取り分ける API と,
 # 取り分けた行で測る API と, 評価に使う行を除いたデータに替えて, 使う列の答えを元に
-# 戻す 2 つの API と, 2 つのモデルの見比べを始める API と読む API
+# 戻す 2 つの API と, 2 つのモデルの見比べを始める API と読む API と, 方策を学習した
+# 環境のコピーを読む API と作る API と, 2 つの方策を動かす API と読む API と止める API
 THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
@@ -127,6 +128,23 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "GET", re.compile(r"/side-by-side")),
     ("infer", "POST", re.compile(r"/side-by-side")),
     ("infer", "GET", re.compile(rf"/measurements/{_ID}")),
+    (
+        "train",
+        "GET",
+        re.compile(
+            rf"/projects/{_ID}/runs/{RUN_NAME_PIECE}/{_ID}/{_ID}/simulation"
+        ),
+    ),
+    (
+        "train",
+        "POST",
+        re.compile(
+            rf"/projects/{_ID}/runs/{RUN_NAME_PIECE}/{_ID}/{_ID}/simulation"
+        ),
+    ),
+    ("train", "POST", re.compile(r"/policy-measurements")),
+    ("train", "GET", re.compile(rf"/policy-measurements/{_ID}")),
+    ("train", "POST", re.compile(rf"/policy-measurements/{_ID}/stop")),
 ]
 
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値

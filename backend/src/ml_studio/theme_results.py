@@ -26,6 +26,7 @@ from ml_quest import USABLE_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
+from ml_studio.theme_models import MODEL_KINDS
 from ml_studio.theme_period import (
     ALONE_PERIOD,
     COMPARED_PERIOD,
@@ -60,6 +61,8 @@ VERDICT_DRAFTS = {"good": "unclear", "bad": "bad"}
 NO_RESULT = "この問題には、推論の結果がまだありません。"
 NO_RESULT_NEXT = "推論まで進めてから、もう一度開いてください。"
 NO_CHAIN = "この問題には、段をつないだ推論の結果がまだありません。"
+NO_POLICY = "この問題には、学習し終えた方策がまだありません。"
+NO_POLICY_NEXT = "学習を終えてから、もう一度開いてください。"
 NO_CHAIN_NEXT = (
     "推論の段階で段をつないで推論してから、もう一度開いてください。"
 )
@@ -91,11 +94,12 @@ UNMATCHED = "{}なので、選べる答えは「{}」だけです。"
 
 # 問題の推論の結果のうち, 答えの元にするもの. result は read_results の項目 (結果が
 # 無ければ None), renewed は答えを確定した後に新しい結果が出たか, parted は
-# 段に分けた問題か
+# 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか
 class Source(NamedTuple):
     result: Optional[dict[str, Any]]
     renewed: bool
     parted: bool
+    policy: bool = False
 
 
 # 評価用の行で測った結果. reply は推論の段階の測る API の返事 (測れなければ None
@@ -107,8 +111,9 @@ class Source(NamedTuple):
 # いでは, 前のモデルの話を文に出さないように, reply の first を真にしておく. few は,
 # 測れる行が少なすぎて測らなかったが, 評価に使う行を除いたデータに替えて学習し直せば
 # 比べられるか. sides は, 人が見比べて答える問いの見比べの様子 (theme_sides の
-# sides_view の値. 行で測る問いでは None). free は, 今の作りでは誰が何をしても測れ
-# ない問題か
+# sides_view の値. 行で測る問いでは None), trials は, 方策を環境で動かして比べる
+# 問いの様子 (theme_trials の trials_view の値. ほかの問いでは None). free は, 今の
+# 作りでは誰が何をしても測れない問題か
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -117,6 +122,7 @@ class Measured(NamedTuple):
     refused: bool = False
     few: bool = False
     sides: Optional[dict[str, Any]] = None
+    trials: Optional[dict[str, Any]] = None
     free: bool = False
 
     def number(self) -> Optional[str]:
@@ -211,13 +217,13 @@ def used_results(problem: str, question: Optional[Question]) -> set[str]:
     Returns
     ----------
     used: set[str]
-        推論の結果の識別子
+        推論の結果か, 実験の識別子
     """
     latest = question.latest() if question else None
     used = {
         item.id
         for item in (latest.evidence if latest else [])
-        if item.kind == "result" and item.problem == problem
+        if item.kind in MODEL_KINDS and item.problem == problem
     }
 
     return used
@@ -355,6 +361,26 @@ def level_of(source: Source) -> str:
     return level
 
 
+def missing_result(words: tuple[str, str]) -> dict[str, Optional[str]]:
+    """
+    答えの元にするものが無いときの, 言い切れない理由を作る関数
+
+    Parameters
+    ----------
+    words: tuple[str, str]
+        何が足りないかと, 次にすること
+
+    Returns
+    ----------
+    undecided: dict[str, Optional[str]]
+        Choices の undecided の値 (開くものは無い)
+    """
+    reason, following = words
+    undecided = {"reason": reason, "next": following, "path": None}
+
+    return undecided
+
+
 def choices_of(source: Source, method: Optional[str]) -> Choices:
     """
     元にした推論の結果の判定から, 選べる答えと言い切れない理由を決める関数
@@ -379,6 +405,9 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
     ground, draft = RESULT_GROUND.format(badge), VERDICT_DRAFTS.get(level)
     if level in LEVEL_VERDICTS:
         return Choices(LEVEL_VERDICTS[level], None, ground, True, draft)
+    if source.policy and result is None:
+        words = (NO_POLICY, NO_POLICY_NEXT)
+        return Choices((), missing_result(words), ground, True, None)
     if level == "unknown" and method not in DATA_METHODS:
         return Choices(tuple(VERDICT_NAMES), None, ground, True, draft)
     if result is None:
@@ -387,10 +416,9 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
             if source.parted
             else (NO_RESULT, NO_RESULT_NEXT)
         )
-        undecided = {"reason": words[0], "next": words[1], "path": None}
-        return Choices((), undecided, ground, True, None)
+        return Choices((), missing_result(words), ground, True, None)
     brief = result.get("brief") or {}
-    undecided = {
+    undecided: dict[str, Optional[str]] = {
         "reason": UNDECIDED_RESULT.format(badge) + short_reason(brief),
         "next": text(brief.get("next")) or "",
         "path": f"{RESULT_PATH}{result['id']}",
@@ -750,6 +778,7 @@ def review_state(
     items: Sequence[dict[str, Any]],
     attached: Optional[Attached],
     parted: bool,
+    policy: bool = False,
 ) -> dict[str, bool]:
     """
     問題のページに出す, 答えを見直すかどうかの値を作る関数
@@ -764,6 +793,8 @@ def review_state(
         問題の付いたテーマと問い. 付いていなければ None
     parted: bool
         段に分けた問題か
+    policy: bool = False
+        items が, 推論の結果でなく, 方策を学習し終えた実験か
 
     Returns
     ----------
@@ -776,6 +807,7 @@ def review_state(
         return dict(UNREAD_STATE)
     stored, question = attached
     source = pick_source(problem, items, question, parted)
+    source = source._replace(policy=policy)
     used = used_evaluation(stored, question)
     choices = decide(
         source, used.method if used else None, None, question.kind

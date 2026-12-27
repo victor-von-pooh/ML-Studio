@@ -533,6 +533,18 @@ describe('答えを確定してから次の問いへ進むまで', () => {
     expect(stepOf(null)).toBeNull()
   })
 
+  it('方策の問題では, 登録していなくても, 学習を終えたら答えを確定して次へ進める', () => {
+    const start = { to: 'answer', label: '結論を確定して、次の問いへ進む' }
+    expect(stepOf(mark('none', '', next('/policies')))).toMatchObject(start)
+    expect(stepOf(mark('done', '', next('/policies/p')))).toMatchObject(start)
+    expect(stepOf(mark('none', '', next('/policies')), null, mark('stale'))).toBeNull()
+    const renewed = { ...link, policy: true, answered: true, renewed: true, decidable: true }
+    expect(stepOf(mark('none', '', next('/policies')), renewed)).toMatchObject({
+      title: '新しく学習した方策があります。',
+      label: '答えを見直す',
+    })
+  })
+
   it('答えた後は, 見直し, 次の問い, 次の問いの問題作りのうち, 残っている 1 つを出す', () => {
     const infer = mark('done', '', next('/results/r'))
     const answered = { ...link, answered: true, review: false, next: null }

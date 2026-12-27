@@ -69,6 +69,7 @@ from ml_studio.theme_records import (
     same_content,
     same_data,
     same_premise,
+    use_environment,
     use_set_aside,
 )
 
@@ -659,6 +660,7 @@ def build_question(
         # 別の問題に替えたら, 渡したデータと除き直した行の記録は当てはまらない
         passed=same.passed if same else None,
         separated=same.separated if same else None,
+        episodes=same.episodes if same else None,
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -1599,6 +1601,82 @@ class ThemeStore:
 
         return stored
 
+    def use_environment(
+        self, theme_id: str, before: Evaluation, data: EvaluationData
+    ) -> StoredTheme:
+        """
+        評価の環境を, テーマに残したコピーに替える関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        before: Evaluation
+            写す前に読んだ評価
+        data: EvaluationData
+            テーマに残した環境の場所と, 動かし方
+
+        Returns
+        ----------
+        stored: StoredTheme
+            替えたテーマ
+
+        Raises
+        ----------
+        ThemeError
+            無い評価は 404, 写している間に評価の中身が直されていれば 409, ほか
+            は change と同じ場合
+        """
+
+        def edit(theme: Theme) -> None:
+            evaluation = get_evaluation(theme, before.id)
+            if not same_data(evaluation.data, before.data):
+                raise ThemeError(409, CHANGED_THEME)
+            use_environment(theme, evaluation, data)
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
+    def allow_trials(
+        self,
+        theme_id: str,
+        question_id: str,
+        episodes: Optional[int] = None,
+    ) -> StoredTheme:
+        """
+        方策を動かしてよいと人が確かめたことと, 増やした回数を残す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            方策を動かして比べる問い
+        episodes: Optional[int] = None
+            増やした回数. 増やさなければ None
+
+        Returns
+        ----------
+        stored: StoredTheme
+            直したテーマ
+
+        Raises
+        ----------
+        ThemeError
+            無い問いは 404, ほかは change と同じ場合
+        """
+
+        def edit(theme: Theme) -> None:
+            question = get_question(theme, question_id)
+            evaluation = get_evaluation(theme, question.evaluation)
+            evaluation.simulated_at = evaluation.simulated_at or now_stamp()
+            question.episodes = episodes or question.episodes
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
     def add_evaluation(
         self, theme_id: str, data: EvaluationInput
     ) -> StoredTheme:
@@ -1668,6 +1746,11 @@ class ThemeStore:
                 id=evaluation_id,
                 set_aside=(
                     before.set_aside
+                    if same_data(before.data, data.data)
+                    else None
+                ),
+                simulated_at=(
+                    before.simulated_at
                     if same_data(before.data, data.data)
                     else None
                 ),
@@ -2100,6 +2183,7 @@ class ThemeStore:
             question.problem = problem
             question.passed = passed
             question.separated = separated
+            question.episodes = None
 
         stored = self.change(theme_id, None, edit)
 

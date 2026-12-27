@@ -34,7 +34,13 @@ NO_NEW = (
 )
 
 
-# モデルを作った問題と, そのモデルの推論の結果 (推論パッケージはここからたどる)
+# 作ったモデルの目印にする根拠の種類 (先にあるほうを使う). 方策を動かして比べる問い
+# では, 推論の結果でなく, 方策を学習した実験だけを根拠にする
+MODEL_KINDS = ("result", "experiment")
+
+
+# モデルを作った問題と, そのモデルの推論の結果 (推論パッケージはここからたどる).
+# 方策では, 推論の結果の代わりに, 方策を学習した実験
 class Model(NamedTuple):
     problem: str
     result: str
@@ -56,13 +62,15 @@ def evidence_model(
     Returns
     ----------
     model: Optional[Model]
-        根拠にした推論の結果のうち, 付いている問題の最初のもの. 無ければ None
+        根拠にした推論の結果のうち, 付いている問題の最初のもの. 推論の結果が無
+        ければ, 方策を学習した実験. どちらも無ければ None
     """
     model = next(
         (
             Model(item.problem, item.id)
+            for kind in MODEL_KINDS
             for item in evidence
-            if item.kind == "result" and problem in (None, item.problem)
+            if item.kind == kind and problem in (None, item.problem)
         ),
         None,
     )
@@ -183,8 +191,8 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     Returns
     ----------
     previous: Optional[Question]
-        前提にした問いのうち, 答えの根拠に推論の結果がある最初のもの.
-        無ければ None
+        前提にした問いのうち, 答えの根拠に推論の結果か, 方策を学習した実験が
+        ある最初のもの. 無ければ None
     """
     premises = [theme.question(item.question) for item in question.premises]
     previous = next(
@@ -193,7 +201,7 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
             for item in premises
             if item is not None
             and (latest := item.latest()) is not None
-            and any(found.kind == "result" for found in latest.evidence)
+            and evidence_model(latest.evidence, None) is not None
         ),
         None,
     )

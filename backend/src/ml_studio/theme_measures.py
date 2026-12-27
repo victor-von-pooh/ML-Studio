@@ -50,6 +50,7 @@ from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_models import previous_question
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
+from ml_studio.theme_policies import read_used
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     ConclusionBase,
@@ -88,7 +89,6 @@ from ml_studio.theme_results import (
     is_answered,
     is_first,
     is_measured,
-    read_source,
     undecided_of,
     used_evaluation,
 )
@@ -121,6 +121,14 @@ from ml_studio.theme_traces import (
     is_sure,
     numbered_reply,
     untraced_rows,
+)
+from ml_studio.theme_trials import (
+    CHANGED_TRIALS,
+    LOST_TRIALS,
+    OTHER_TRIALS,
+    Trials,
+    trial_choices,
+    trial_evidence,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -578,6 +586,8 @@ class Measures:
         self.separating = Separating(problems, store)
         # 2 つのモデルが作ったものを, 人が見比べた結果を受け取るもの
         self.sides = Sides(problems)
+        # 2 つの方策を同じ環境で動かした結果を受け取るもの
+        self.trials = Trials(problems, store)
         # 学習に使った行が, 評価に使う行に混ざっていないかを確かめるもの
         self.tracing = Tracing(problems, store)
         # 問題の識別子から, 測ったもの (Subject.key) と結果
@@ -1197,6 +1207,9 @@ class Measures:
             return True
         basis = latest.basis.question
         before = asked._replace(line=basis.line, margin=basis.margin)
+        # 方策を動かした結果から言えることは, 気にしない差の範囲だけに依る
+        if measured is not None and measured.trials is not None:
+            return before.margin == asked.margin
         if reply is None or before == asked:
             return True
         past = await self.judge(reply, question, before)
@@ -1247,7 +1260,12 @@ class Measures:
         """
         measured = evidence = None
         pair = await self.sides.pair(attached, source)
-        if pair is not None:
+        match = await self.trials.match(attached, source)
+        if attached is not None and match is not None:
+            measured = await self.trials.read(attached, match, asked.margin)
+            if measured.reply is not None:
+                evidence = trial_evidence(measured, problem)
+        elif pair is not None:
             measured = await self.sides.read(pair)
             if measured.reply is not None:
                 evidence = sided_evidence(measured, problem)
@@ -1269,17 +1287,18 @@ class Measures:
                 evidence = measured_evidence(
                     measured.reply, evaluation_rows(attached), problem
                 )
-        choices = (
-            decide(
+        if measured is not None and measured.trials is not None:
+            choices = trial_choices(source, method, measured, asked.kind)
+        elif measured is not None and measured.sides is not None:
+            choices = sided_choices(source, method, measured, asked.kind)
+        else:
+            choices = decide(
                 source,
                 method,
                 measured,
                 asked.kind,
                 attached is not None and is_first(attached[1]),
             )
-            if measured is None or measured.sides is None
-            else sided_choices(source, method, measured, asked.kind)
-        )
         standing = Standing(
             measured,
             choices,
@@ -1318,7 +1337,7 @@ class Measures:
             str(question.problem),
             used_evaluation(stored, question),
         )
-        source = await read_source(self.problems, problem, question)
+        source = await read_used(self.problems, problem, question, used)
         standing = await self.look(
             problem,
             (stored, question),
@@ -1347,6 +1366,8 @@ def changed_text(measured: Optional[Measured], seen: bool) -> str:
     sentence: str
         起きたことと, 次にすること
     """
+    if measured is not None and measured.trials is not None:
+        return CHANGED_TRIALS
     if measured is not None and measured.sides is not None:
         return CHANGED_SIDES
     if measured is not None and measured.reply is None:
@@ -1439,6 +1460,8 @@ def other_rows_text(
         reason = UNCHECKED_ROWS.format(LOST_RESULT)
     elif measured is None:
         reason = UNSET_ROWS
+    elif measured.trials is not None:
+        reason = OTHER_TRIALS if measured.reply else LOST_TRIALS
     elif measured.sides is not None:
         reason = OTHER_SIDES if measured.reply else LOST_SIDES
     elif measured.reply is None:

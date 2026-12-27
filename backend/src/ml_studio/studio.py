@@ -45,8 +45,9 @@ from ml_studio.stages import (
 from ml_studio.theme_api import add_theme_routes, theme_links
 from ml_studio.theme_first import Firsts
 from ml_studio.theme_measures import Measures
+from ml_studio.theme_policies import policy_items
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_records import THEME_NAMES
+from ml_studio.theme_records import THEME_NAMES, compares_policies
 from ml_studio.theme_results import UNREAD_STATE, needs_results, review_state
 from ml_studio.theme_store import (
     Attached,
@@ -54,6 +55,7 @@ from ml_studio.theme_store import (
     ThemeStore,
     attached_questions,
 )
+from ml_studio.trial_api import add_trial_routes
 from ml_studio.version import studio_version
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
@@ -505,6 +507,35 @@ def create_studio_api(
 
         return body
 
+    async def read_policy_state(
+        stages: StageClient, problem: str, attached: Attached
+    ) -> dict[str, bool]:
+        """
+        学習した方策から答える問いで, 答えを見直すかどうかの値を読む関数
+
+        Parameters
+        ----------
+        stages: StageClient
+            段階の API を呼ぶもの
+        problem: str
+            問題の識別子
+        attached: Attached
+            問題の付いたテーマと問い
+
+        Returns
+        ----------
+        state: dict[str, bool]
+            review_state の値. 実験を読めなければ, 新しい方策があるとは言わない
+        """
+        try:
+            jobs = await stages.get("train", "/jobs")
+        except StageError:
+            return dict(UNREAD_STATE)
+        items = policy_items(jobs, problem)
+        state = review_state(problem, items, attached, False, policy=True)
+
+        return state
+
     async def read_latest(
         stages: StageClient,
         problem: str,
@@ -536,7 +567,11 @@ def create_studio_api(
             推論の結果を読めない場合 (read_results と同じ)
         """
         found = await read_results(stages, problem)
-        state = review_state(problem, found, attached, parted)
+        state = (
+            await read_policy_state(stages, problem, attached)
+            if attached and compares_policies(attached[0].theme, attached[1])
+            else review_state(problem, found, attached, parted)
+        )
         latest = (overview_results(found), state)
 
         return latest
@@ -573,6 +608,16 @@ def create_studio_api(
         if link is None or attached is None or item["progress"] is None:
             return link
         problem, infer = item["id"], item["progress"]["infer"]
+        if link["policy"]:
+            answered = attached[1].latest() is not None
+            return {
+                **link,
+                **(
+                    await read_policy_state(stages, problem, attached)
+                    if answered
+                    else {}
+                ),
+            }
         if not needs_results(problem, attached[1], link["review"], infer):
             return link
         parted = bool(item["parts"])
@@ -805,5 +850,6 @@ def create_studio_api(
 
     add_theme_routes(api, problems, store, measures)
     add_answer_routes(api, problems, store, measures, firsts)
+    add_trial_routes(api, problems, store, measures.trials)
 
     return api

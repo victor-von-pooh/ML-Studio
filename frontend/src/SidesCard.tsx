@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 
 import { Emil } from './Emil'
-import { REVERTED, type AnswerSource } from './lib/answer'
+import { revertedOf, type AnswerSource } from './lib/answer'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import type { Measuring } from './lib/measuring'
@@ -217,7 +217,7 @@ export function SidesCard({
   }
   return (
     <Card title="前のモデルとの見比べ">
-      {source.reverted && <p className="text-[15px] text-ink-2">{REVERTED}</p>}
+      {source.reverted && <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>}
       {body()}
     </Card>
   )

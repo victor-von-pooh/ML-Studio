@@ -1,0 +1,909 @@
+"""2 つの方策を同じ環境で動かした結果で, 次の問いに答えることのテスト"""
+
+import json
+import shutil
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from ml_dashboard.core import policy_trials as trials
+from test_answers import CONCLUSION, PROBLEM, Answers
+from test_measures import sent_evidence
+
+from ml_studio.theme_policies import KEEPS_ENVIRONMENT, KEEPS_LATER
+from ml_studio.theme_results import NO_POLICY
+from ml_studio.theme_trials import (
+    CHANGED_TRIALS,
+    CONFIRM_FIRST,
+    HALTED,
+    LOST_NEW,
+    LOST_OTHER,
+    NO_MORE,
+    NOT_MOVING,
+    NOT_TRIAL,
+    NOT_TRIED,
+    TRIALS_NAME,
+)
+
+# 1 つ目と 2 つ目の問いの方策を学習した実験
+FIRST, SECOND = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+
+# 学習・評価の段階が動かせないと断るときの文
+REFUSED = (
+    "2 つの方策の、観測か行動の形が違うので、同じ環境では比べられません。"
+)
+
+# 環境のコピーに入る環境のコード
+CODE = "class ProjectEnv:\n    goal = {!r}\n"
+
+# 1 回ごとの記録のうち, どの回でも同じ値
+ROW = {
+    "length": 40,
+    "end": "truncated",
+    "ok": 40,
+    "clipped": 0,
+    "fallback": 0,
+    "stop": 0,
+    "handover": 0,
+    "reasons": [],
+    "unsure": [],
+}
+
+
+class Trying(Answers):
+    """
+    学習した方策 2 つを同じ環境で動かして, 次の問いに答える人
+
+    学習・評価の段階の代わりは, 環境を動かす所だけ. 送った内容の確かめ方, 数え方,
+    返事の形は ML-Dashboard のものを使う
+    """
+
+    def __init__(self, directory: Path):
+        # 学習し終えた実験 (古い順), 実験ごとの失敗する回数 (100 回あたり) と 1 回
+        # の報酬の和, 環境が成功を知らせるか, 環境のコピーがある実験, 動かした記録
+        # (送られた内容と状態), 次に動かしたときの状態, 受けた内容, 断る状態と理由
+        self.learned: list[tuple[str, str]] = [(FIRST, PROBLEM)]
+        self.losses = {FIRST: 6, SECOND: 0}
+        self.rewards = {FIRST: 1.0, SECOND: 1.5}
+        self.tells = True
+        self.records: dict[str, dict[str, Any]] = {}
+        self.status = "done"
+        self.started: list[dict[str, Any]] = []
+        self.refusal: Optional[tuple[int, str]] = None
+        super().__init__(directory)
+        self.root = directory.parent / "runs"
+        self.settings["skeleton_type"] = "policy"
+        self.settings["project"] = {"path": str(directory.parent / "project")}
+        self.results = []
+        self.copy_environment(FIRST)
+        self.copy_environment(SECOND)
+
+    def copy_environment(self, job: str, late: bool = False) -> None:
+        """
+        学習した環境のコピーを, 実験のフォルダに置く関数
+
+        Parameters
+        ----------
+        job: str
+            実験の識別子
+        late: bool = False
+            学習が終わった後のコピーか
+
+        Returns
+        ----------
+        None
+        """
+        folder = self.root / job / trials.ENVIRONMENT_DIR
+        code = folder / "files" / "parts" / "env.py"
+        code.parent.mkdir(parents=True)
+        code.write_text(CODE.format(job), encoding="utf-8")
+        # 一覧に無いファイルは, 使う人が後から置いたもの
+        (folder / "files" / ".env").write_text("KEY=1", encoding="utf-8")
+        record = {
+            "format_version": trials.COPY_VERSION,
+            "env_id": None,
+            "entry_point": trials.ENTRY_POINT,
+            "max_episode_steps": None,
+            "success_key": trials.SUCCESS_KEY,
+            "copied_late": late,
+            "files": [{"path": "parts/env.py"}],
+            "left_out": [],
+        }
+        (folder / "environment.json").write_text(
+            json.dumps(record), encoding="utf-8"
+        )
+
+    def simulation(self, job: str) -> dict[str, Any]:
+        """
+        実験の環境のコピーと, 方策を比べるときの評価を返す関数
+
+        Parameters
+        ----------
+        job: str
+            実験の識別子
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            GET .../simulation の応答
+        """
+        found: dict[str, Any] = trials.describe_simulation(
+            self.root / job
+        ).model_dump()
+        name = "success" if self.tells else "reward"
+        form = trials.METRICS[name]
+        metric = {"name": name, "better": "higher", "form": form}
+        found["evaluation"]["metric"] = metric
+
+        return found
+
+    def run_all(self, body: dict[str, Any]) -> dict[str, Any]:
+        """
+        2 つの方策を動かした 1 回ごとの記録を書き, 返す結果を作る関数
+
+        Parameters
+        ----------
+        body: dict[str, Any]
+            送られた内容
+
+        Returns
+        ----------
+        result: dict[str, Any]
+            ML-Dashboard が作る結果
+        """
+        request = trials.PolicyMeasurementRequest.model_validate(body)
+        options = request.evaluation["data"]["options"]
+        names = [body[key]["project_id"] for key in ("policy", "other")]
+        for name in names:
+            rows = []
+            for index in range(options["episodes"]):
+                won = index % 100 >= self.losses[name]
+                rows.append(
+                    {
+                        **ROW,
+                        "seed": options["seed"] + index,
+                        "success": won if self.tells else None,
+                        "reward": self.rewards[name]
+                        + (index * ord(name[0])) % 7 / 10,
+                        "start": f"start-{index}",
+                        "trace": f"trace-{name}-{index}",
+                    }
+                )
+            place = self.root / "rows" / name
+            place.mkdir(parents=True, exist_ok=True)
+            (place / "rows.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            info = {
+                "versions": {},
+                "repeated": True,
+                "measured_at": "2026-12-28T01:00:00+09:00",
+            }
+            (place / "info.json").write_text(
+                json.dumps(info), encoding="utf-8"
+            )
+        job = {
+            "keys": names,
+            "weights": [name * 5 + "0000" for name in names],
+            "environment": "e" * 64,
+            "learned_checked": True,
+            "changed": [],
+            "notes": [],
+            "copied_late": False,
+            "packages": {},
+            "secrets": [],
+        }
+        result: dict[str, Any] = trials.result_view(
+            request, job, self.root / "rows"
+        )
+
+        return result
+
+    def view(self, number: str) -> dict[str, Any]:
+        """
+        方策を動かした記録を, 返す形にする関数
+
+        Parameters
+        ----------
+        number: str
+            記録の番号
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            GET /policy-measurements/{number} の応答
+        """
+        if number not in self.records:
+            raise HTTPException(404, "無い記録")
+        body, status = (
+            self.records[number][key] for key in ("body", "status")
+        )
+        total = body["evaluation"]["data"]["options"]["episodes"]
+        done = total if status == "done" else total // 4
+        found = trials.PolicyMeasurement(
+            id=number,
+            status=status,
+            started_at="2026-12-28T01:00:00+09:00",
+            progress=[
+                trials.TrialProgress(role=role, done=done, total=total)
+                for role in ("measurement", "other")
+            ],
+            error="環境でエラーが出ました。" if status == "failed" else None,
+            result=self.run_all(body) if status == "done" else None,
+        )
+
+        return dict(found.model_dump())
+
+    def train_stage(self) -> FastAPI:
+        """
+        方策の学習と比べる API を足した, 学習・評価の段階の代わりを作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        stage: FastAPI
+            段階の API
+        """
+        stage = FastAPI()
+        base = "/projects/{job}/runs/{name}/{date}/{time}"
+
+        def job_view(job: str, problem: str) -> dict[str, Any]:
+            return {
+                "id": job,
+                "project_id": job,
+                "run_id": f"policy/2026-12-2{len(problem)}/09-00-00",
+                "run": {"name": f"方策 {job[0]}"},
+                "problem_id": problem,
+                "state": "completed",
+                "created_at": "2026-12-27T09:00:00+09:00",
+                "finished_at": f"2026-12-27T1{ord(job[0]) % 7}:00:00+09:00",
+            }
+
+        def found(job: str) -> None:
+            if job not in dict(self.learned):
+                raise HTTPException(404, "無い実験")
+
+        @stage.get("/jobs")
+        def jobs() -> list[dict[str, Any]]:
+            return [job_view(*item) for item in reversed(self.learned)]
+
+        @stage.get("/jobs/{job}")
+        def one(job: str) -> dict[str, Any]:
+            found(job)
+            return job_view(job, dict(self.learned)[job])
+
+        @stage.get(base + "/simulation")
+        def simulation(job: str) -> dict[str, Any]:
+            found(job)
+            return self.simulation(job)
+
+        @stage.post(base + "/simulation")
+        def copy(job: str, simulator: bool = False) -> dict[str, Any]:
+            found(job)
+            assert simulator
+            self.copy_environment(job, late=True)
+            return self.simulation(job)
+
+        @stage.get(base + "/results")
+        def results(job: str) -> dict[str, Any]:
+            ends = [
+                {"end": "truncated", "count": 9},
+                {"end": "stop", "count": 1},
+            ]
+            return {"policy_outcomes": [{"episodes": 10, "ends": ends}]}
+
+        @stage.post("/policy-measurements", status_code=201)
+        def start(body: dict[str, Any]) -> dict[str, Any]:
+            if self.refusal is not None:
+                raise HTTPException(*self.refusal)
+            for key in ("policy", "other"):
+                found(body[key]["project_id"])
+            request = trials.PolicyMeasurementRequest.model_validate(body)
+            trials.check_request(request)
+            trials.read_copy(Path(body["evaluation"]["data"]["source"]))
+            number = trials.digest_of(body)[:32]
+            # 同じ内容なら, 動いているか終わったものは動かし直さない
+            before = self.records.get(number)
+            if before is None or before["status"] in HALTED:
+                self.started.append(body)
+                self.records[number] = {"body": body, "status": self.status}
+            return self.view(number)
+
+        stage.get("/policy-measurements/{number}")(self.view)
+
+        @stage.post("/policy-measurements/{number}/stop")
+        def stop(number: str) -> dict[str, Any]:
+            self.records[number]["status"] = "stopped"
+            return self.view(number)
+
+        return stage
+
+    def begin(self, kind: str = "choose") -> str:
+        """
+        1 つ目の問いに学習した方策で答え, 2 つ目の問題で学習を終える関数
+
+        Parameters
+        ----------
+        kind: str = "choose"
+            2 つ目の問いの問い方
+
+        Returns
+        ----------
+        problem: str
+            2 つ目の問題の識別子
+        """
+        done = self.answer(
+            question={"text": "どんな動き方になるか", "kind": "describe"},
+            conclusion={
+                **CONCLUSION,
+                "verdict": None,
+                "evidence": sent_evidence(self.draft()),
+            },
+            next_question=self.asked(kind),
+        )
+        assert done["failure"] is None
+        problem = str(done["next"]["problem"])
+        self.learned.append((SECOND, problem))
+
+        return problem
+
+    def asked(self, kind: str) -> dict[str, Any]:
+        """
+        2 つ目の問いを作る関数
+
+        Parameters
+        ----------
+        kind: str
+            問い方
+
+        Returns
+        ----------
+        question: dict[str, Any]
+            送る問い
+        """
+        question = {
+            "text": "報酬を変えると良くなるか",
+            "kind": kind,
+            "compare": (
+                ["前の方策", "新しい方策"] if kind == "choose" else []
+            ),
+        }
+
+        return question
+
+    def seen(
+        self,
+        problem: str,
+        kind: str = "choose",
+        margin: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """
+        方策を動かした様子と, 答えの下書きを読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        kind: str = "choose"
+            問い方
+        margin: Optional[float] = None
+            気にしない差の範囲
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            POST /problems/{problem}/measurement の応答
+        """
+        path = f"/problems/{problem}/measurement"
+        body = {"kind": kind, "margin": margin}
+
+        return dict(self.call("POST", path, body))
+
+    def run(
+        self, problem: str, status: int = 201, **sent: Any
+    ) -> dict[str, Any]:
+        """
+        確かめて, 動かして比べるボタンを押す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        status: int = 201
+            返るはずの状態の数
+        **sent: Any
+            送る内容. 無ければ, 環境を確かめたことだけ
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            応答の JSON
+        """
+        path = f"/problems/{problem}/trials"
+        found = self.call("POST", path, sent or {"simulator": True}, status)
+
+        return dict(found)
+
+    def settle(
+        self,
+        problem: str,
+        seen: Mapping[str, Any],
+        status: int = 201,
+        kind: str = "choose",
+        following: Optional[dict[str, Any]] = None,
+        **extra: Any,
+    ) -> dict[str, Any]:
+        """
+        見ていた下書きから, 2 つ目の問いの答えを確定する関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        seen: Mapping[str, Any]
+            見ていた下書き (seen の値)
+        status: int = 201
+            返るはずの状態の数
+        kind: str = "choose"
+            問い方
+        following: Optional[dict[str, Any]] = None
+            次の問い. 作らなければ None
+        **extra: Any
+            上書きする答えの項目
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            応答の JSON
+        """
+        previous = self.draft(problem)["previous"]
+        found = self.answer(
+            problem,
+            status,
+            question=self.asked(kind),
+            conclusion={
+                "answer": seen["draft"]["answer"] or "まだ言えない",
+                "verdict": "unclear" if kind == "usable" else None,
+                "evidence": sent_evidence(seen),
+                "limits": [],
+                **extra,
+            },
+            next_question=following,
+            measurement=seen["measurement"],
+            previous=previous and previous["result"],
+        )
+
+        return found
+
+    def environment(self) -> dict[str, Any]:
+        """
+        テーマの 1 つ目の評価を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        evaluation: dict[str, Any]
+            評価
+        """
+        (theme,) = self.themes()
+        found = self.call("GET", f"/themes/{theme['id']}")
+
+        return dict(found["evaluations"][0])
+
+
+@pytest.fixture
+def answers(tmp_path: Path) -> Iterator[Trying]:
+    """
+    一時ディレクトリを保存場所にした, 方策を比べて答える人を作る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Yields
+    ----------
+    answers: Trying
+        利用者
+    """
+    answers = Trying(tmp_path / "studio" / "themes")
+    with answers.client:
+        yield answers
+
+
+def test_first_question(answers: Trying) -> None:
+    """
+    1 つ目の問いでは学習した方策が根拠に入り, 確定するとその環境がテーマに残り,
+    次の問題を同じ環境から始めることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    seen = answers.draft()
+    assert (seen["policy"], seen["trial"]) == (True, False)
+    assert seen["environment"] == KEEPS_ENVIRONMENT
+    assert seen["result"]["id"] == FIRST
+    assert "作ったモデル" not in json.dumps(
+        seen["draft"]["question"], ensure_ascii=False
+    )
+    evaluation = seen["draft"]["evaluation"]
+    copied = str(answers.root / FIRST / "environment")
+    assert evaluation["method"] == "environment"
+    assert evaluation["metric"] == {"name": "success", "better": "higher"}
+    assert evaluation["data"]["source"] == copied
+    (evidence,) = seen["draft"]["evidence"]
+    assert (evidence["kind"], evidence["id"]) == ("experiment", FIRST)
+    assert "10 回動かし" in evidence["text"]
+
+    problem = answers.begin()
+    kept = answers.environment()
+    place = Path(kept["data"]["source"])
+    assert place.is_relative_to(answers.directory)
+    assert kept["data"]["options"]["episodes"] == 100
+    files = [item for item in place.rglob("*") if item.is_file()]
+    assert sorted(item.name for item in files) == [
+        "env.py",
+        "environment.json",
+    ]
+    assert answers.problems[problem]["environment"] == copied
+    # 環境の置き場所を替えただけなので, 確定した答えを見直さなくてよい
+    assert answers.draft()["theme"]["questions"][0]["marks"] == []
+    item = answers.listed(problem)["theme"]
+    assert item["policy"] is True and item["answered"] is False
+
+
+def test_unfinished(answers: Trying) -> None:
+    """
+    学習し終えた方策が無ければ, 推論の結果でなく学習を勧めることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.learned.pop()
+    seen = answers.draft(problem)
+    assert seen["policy"] is True and seen["trial"] is False
+    assert seen["result"] is None
+    assert seen["undecided"]["reason"] == NO_POLICY
+    # 行で測らない問いなので, 同じ行では比べられないとは伝えない
+    assert seen["unmatched"] is None
+    assert answers.run(problem, 409)["detail"] == NOT_TRIAL
+
+
+@pytest.mark.parametrize(
+    ("pick", "job"), [("new", SECOND), ("previous", FIRST)]
+)
+def test_compare(answers: Trying, pick: str, job: str) -> None:
+    """
+    環境を確かめるまでは動かさず, 確かめると同じ環境で比べた結果が下書きになり,
+    選んだ方策の環境を次の問題へ渡すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    pick: str
+        次の問いに引き継ぐ方策
+    job: str
+        引き継ぐ方策を学習した実験
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    assert answers.draft(problem)["trial"] is True
+    before = answers.seen(problem)
+    assert before["trials"]["state"] == "confirm"
+    assert before["trials"]["copied"] is True
+    assert before["measurement"] is None and before["fixed"] == [NOT_TRIED]
+    refused = answers.run(problem, 400, simulator=False)
+    assert refused["detail"] == CONFIRM_FIRST and answers.started == []
+
+    answers.status = "running"
+    assert answers.run(problem) == {"started": True}
+    moving = answers.seen(problem)["trials"]
+    assert moving["state"] == "running"
+    assert moving["progress"] == [
+        {"name": "前の方策", "done": 25},
+        {"name": "新しい方策", "done": 25},
+    ]
+    (body,) = answers.started
+    assert body["simulator"] is True and body["compared"] == 2
+    assert [body[key]["project_id"] for key in ("policy", "other")] == [
+        SECOND,
+        FIRST,
+    ]
+    source = Path(body["evaluation"]["data"]["source"])
+    assert source.is_relative_to(answers.directory)
+
+    for record in answers.records.values():
+        record["status"] = "done"
+    seen = answers.seen(problem)
+    assert seen["name"] == TRIALS_NAME
+    assert [row["count"] for row in seen["trials"]["rows"]] == [
+        "94 回",
+        "100 回",
+    ]
+    assert "6 ポイント高くなり、良くなりました" in seen["trials"]["headline"]
+    assert seen["draft"]["answer"].startswith("新しい方策を選びます。")
+    assert [item["kind"] for item in seen["draft"]["evidence"]] == [
+        "measurement",
+        "experiment",
+    ]
+    assert seen["improved"] is True and NOT_TRIED in seen["unfit"]
+
+    done = answers.settle(
+        problem, seen, following=answers.asked("choose"), carries=pick
+    )
+    assert done["failure"] is None
+    passed = answers.problems[done["next"]["problem"]]["environment"]
+    assert passed == str(answers.root / job / "environment")
+    assert len(answers.started) == 1
+
+
+def test_changed(answers: Trying) -> None:
+    """
+    見ていた結果と違うものになっていれば, 答えを確定しないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.run(problem)
+    seen = answers.seen(problem)
+    answers.losses[SECOND] = 50
+    refused = answers.settle(problem, seen, 409)
+    assert refused["detail"] == CHANGED_TRIALS
+
+
+@pytest.mark.parametrize("status", ["failed", "stopped", "interrupted"])
+def test_halted(answers: Trying, status: str) -> None:
+    """
+    失敗したか止めたものは, 画面を開いただけでは動かし直さず, 頼むと続きから
+    動かすことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    status: str
+        止まった様子
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.status = "running"
+    answers.run(problem)
+    path = f"/problems/{problem}/trials/stop"
+    if status == "stopped":
+        assert answers.call("POST", path, {}) == {"stopped": True}
+    for record in answers.records.values():
+        record["status"] = status
+    for _ in range(2):
+        seen = answers.seen(problem)
+        assert seen["trials"]["state"] == status
+        assert seen["measurement"] is None and seen["fixed"] == [NOT_TRIED]
+    assert bool(seen["trials"]["error"]) is (status == "failed")
+    assert len(answers.started) == 1
+
+    # 確かめたことは残っているので, もう聞かない
+    answers.status = "done"
+    answers.run(problem, simulator=False)
+    assert answers.seen(problem)["trials"]["state"] == "done"
+    assert len(answers.started) == 2
+
+
+def test_stop_nothing(answers: Trying) -> None:
+    """
+    動いていないものを止めようとすると断ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    path = f"/problems/{problem}/trials/stop"
+    assert answers.call("POST", path, {}, 409)["detail"] == NOT_MOVING
+
+
+def test_more(answers: Trying) -> None:
+    """
+    どちらが良いか決まらなければ 1 度だけ回数を増やせて, 気にしない差の範囲を
+    書いただけでは増やしたことにならないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.losses = {FIRST: 2, SECOND: 0}
+    problem = answers.begin()
+    answers.run(problem)
+    seen = answers.seen(problem)
+    assert seen["trials"]["more"] == 400
+    assert "400 回に増やす" in seen["undecided"]["next"]
+    assert seen["improved"] is False
+
+    wide = answers.seen(problem, margin=0.2)
+    assert wide["draft"]["answer"].startswith("どちらを選んでも変わりません。")
+    assert answers.started[-1]["question"]["margin"] == 0.2
+    assert answers.started[-1]["extended"] is False
+
+    answers.run(problem, more=True)
+    assert answers.started[-1]["extended"] is True
+    more = answers.seen(problem)
+    assert more["trials"]["episodes"] == 400 and more["trials"]["more"] is None
+    assert more["draft"]["answer"].startswith("新しい方策を選びます。")
+    assert answers.run(problem, 409, more=True)["detail"] == NO_MORE
+    # 増やした回数は問いに書くので, 1 つ目の答えは見直さなくてよい
+    assert answers.draft()["theme"]["questions"][0]["marks"] == []
+
+
+def test_late_copy(answers: Trying) -> None:
+    """
+    環境のコピーが無い前の実験では, 確かめた後に今の環境をコピーし, テーマに残し
+    てから動かすことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    shutil.rmtree(answers.root / FIRST)
+    (answers.root / FIRST).mkdir()
+    seen = answers.draft()
+    assert seen["environment"] == KEEPS_LATER
+    source = seen["draft"]["evaluation"]["data"]["source"]
+    assert source == str(answers.directory.parent / "project")
+    problem = answers.begin()
+    assert answers.problems[problem]["environment"] is None
+    assert answers.seen(problem)["trials"]["copied"] is False
+    answers.run(problem)
+    kept = Path(answers.environment()["data"]["source"])
+    assert kept.is_relative_to(answers.directory)
+    assert (kept / "files" / "parts" / "env.py").is_file()
+    assert answers.seen(problem)["trials"]["state"] == "done"
+
+
+@pytest.mark.parametrize(
+    ("lost", "reason"), [(FIRST, LOST_OTHER), (SECOND, LOST_NEW)]
+)
+def test_lost(answers: Trying, lost: str, reason: str) -> None:
+    """
+    比べる実験が消えていれば, どちらの方策を学習し直せばよいかを伝えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    lost: str
+        消した実験
+    reason: str
+        伝えるはずの理由
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.run(problem)
+    if lost == FIRST:
+        answers.learned.pop(0)
+    else:
+        # 学習し終えた並びを読んだ後に, 実験が消えた
+        answers.refusal = (404, "無い実験")
+    seen = answers.seen(problem, margin=0.01)
+    assert seen["reason"] == reason and seen["measurement"] is None
+
+
+def test_refused(answers: Trying) -> None:
+    """
+    学習・評価の段階が動かせないと断れば, その理由を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.refusal = (400, REFUSED)
+    assert answers.run(problem, 409)["detail"] == REFUSED
+    assert answers.seen(problem)["reason"] == REFUSED
+
+
+def test_reward(answers: Trying) -> None:
+    """
+    環境が成功を知らせなければ, 報酬の合計の平均で比べることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.tells = False
+    problem = answers.begin()
+    answers.run(problem)
+    seen = answers.seen(problem)
+    trials = seen["trials"]
+    assert "報酬の合計の平均が 0.2 大きくなり" in trials["headline"]
+    assert trials["value"] == "報酬の合計の平均"
+    value = trials["rows"][0]["value"]
+    assert f"前の方策が {value} でした。" in seen["draft"]["answer"]
+
+
+@pytest.mark.parametrize("kind", ["usable", "describe"])
+def test_other_kinds(answers: Trying, kind: str) -> None:
+    """
+    「どれにするか」でない問い方でも, 比べた結果が下書きに入ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    kind: str
+        問い方
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin(kind)
+    answers.run(problem)
+    seen = answers.seen(problem, kind)
+    assert seen["draft"]["answer"].startswith(
+        "新しい方策のほうが良いと言えます。"
+    )
+    done = answers.settle(problem, seen, kind=kind)
+    assert done["next"] is None

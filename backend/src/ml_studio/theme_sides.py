@@ -45,6 +45,7 @@ from ml_studio.theme_results import (
 )
 from ml_studio.theme_rows import NO_BUNDLE, Unmatched, answer_bundle
 from ml_studio.theme_store import Attached, ThemeError
+from ml_studio.theme_trials import NOT_TRIED, trial_limits
 
 # 見比べられる出力の形と, 推論パッケージの種類 (推論の段階の値)
 SIDED_FORM = "image"
@@ -429,8 +430,11 @@ def fixed_limits(measured: Optional[Measured]) -> list[str]:
     ----------
     limits: list[str]
         見比べて答える問いで, 見比べていなければそのこと, 見比べたら見た人の数と
-        組を足したこと. ほかの問いでは空
+        組を足したこと. 方策を動かして比べる問いでは trial_limits の値. ほかの
+        問いでは空
     """
+    if measured is not None and measured.trials is not None:
+        return trial_limits(measured)
     if measured is None or measured.sides is None:
         return []
     limits = (
@@ -455,13 +459,16 @@ def unfit_limits(measured: Optional[Measured]) -> list[str]:
     ----------
     limits: list[str]
         見比べて答える問いで, 今の様子に合わない見比べの文 (見比べ終えていれ
-        ば見比べていないこと, 組を足せたなら足せなかったことなど). ほかの問い
-        では空
+        ば見比べていないこと, 組を足せたなら足せなかったことなど). 方策を動か
+        して比べる問いでは, 比べ終えていれば比べていないこと. ほかの問いでは空
     """
-    if measured is None or measured.sides is None:
+    if measured is None:
+        return []
+    if measured.sides is None and measured.trials is None:
         return []
     fixed = fixed_limits(measured)
-    limits = [limit for limit in SIDED_LIMITS if limit not in fixed]
+    texts = (NOT_TRIED,) if measured.sides is None else SIDED_LIMITS
+    limits = [limit for limit in texts if limit not in fixed]
 
     return limits
 

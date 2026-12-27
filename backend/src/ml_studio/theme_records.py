@@ -40,8 +40,8 @@ from ml_studio.stages import is_identifier
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
-# 結論の carried を足した
-FORMAT_VERSION: Literal[5] = 5
+# 結論の carried を, 6 で評価の simulated_at と問いの episodes を足した
+FORMAT_VERSION: Literal[6] = 6
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -296,6 +296,28 @@ class EvaluationBase(Record):
     conditions: OptionalText = None
     data: Optional[EvaluationData] = None
 
+    def runs_policies(self) -> bool:
+        """
+        方策を環境で動かして比べる評価かを返す関数
+
+        方策の問題から作った評価には, 動かす環境の場所と, 動かす回数がある. 推論
+        の結果から作った評価は, 測り方を「環境で動かした結果」に替えても, 回数が
+        無いので方策を比べる評価にしない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        runs: bool
+            動かす環境の場所と, 動かす回数があれば True
+        """
+        options = (self.data and self.data.options) or {}
+        runs = self.method == "environment" and "episodes" in options
+
+        return runs
+
 
 # 評価を足すときに送る項目
 class EvaluationInput(EvaluationBase):
@@ -355,10 +377,13 @@ class SetAside(Record):
     excluded_rows: Excluded
 
 
-# 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く
+# 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く.
+# simulated_at は, 方策を動かす環境がシミュレータだけで動き, 実機につながらない
+# ことを人が確かめた時刻 (確かめるまで, 方策は動かさない)
 class Evaluation(EvaluationBase):
     id: str
     set_aside: Optional[SetAside] = None
+    simulated_at: Optional[AwareDatetime] = None
 
 
 # 前提にする結論 (問いと, その何番目の結論か)
@@ -400,7 +425,8 @@ class ConclusionInput(ConclusionDraft, Seen):
 
 
 # 次の問いに引き継ぐモデル. problem と result は, そのモデルを作った問題と推論の
-# 結果. 後で前の問いの答えが直されても替わらないように, 確定したときのものを残す
+# 結果 (方策を比べる問いでは, 方策を学習した実験). 後で前の問いの答えが直されて
+# も替わらないように, 確定したときのものを残す
 class Carried(Record):
     pick: Pick
     problem: Identifier
@@ -556,11 +582,13 @@ class Separated(Record):
     numbers: list[Text] = []
 
 
-# 問い
+# 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
+# だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く
 class Question(QuestionBase):
     id: str
     passed: Optional[Passed] = None
     separated: Optional[Separated] = None
+    episodes: Optional[RowCount] = None
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -676,6 +704,13 @@ class MeasureInput(Record):
     reuse: bool = False
 
 
+# 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が
+# 確かめたか (同じ環境では 1 度だけ聞く), more は, 決まらなかったので回数を増やすか
+class TrialInput(Record):
+    simulator: bool = False
+    more: bool = False
+
+
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).
 # theme と evaluation は, 答えを確定したときに作るテーマと評価の識別子, bundle は
 # 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表
@@ -694,7 +729,7 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[5], BeforeValidator(upgrade_version)] = (
+    format_version: Annotated[Literal[6], BeforeValidator(upgrade_version)] = (
         FORMAT_VERSION
     )
     id: str
@@ -784,6 +819,28 @@ class Theme(ThemeInput):
         )
 
         return found
+
+
+def compares_policies(theme: Optional[Theme], question: Question) -> bool:
+    """
+    方策を環境で動かして比べる評価を使う問いかを返す関数
+
+    Parameters
+    ----------
+    theme: Optional[Theme]
+        テーマ. 読めなければ None
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    compares: bool
+        テーマが読めないか, ほかの評価なら False
+    """
+    used = theme.evaluation(question.evaluation) if theme else None
+    compares = used is not None and used.runs_policies()
+
+    return compares
 
 
 def premise_links(theme: Theme) -> dict[str, list[str]]:
@@ -980,9 +1037,9 @@ def shared_evaluation(evaluation: Evaluation) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        取り分けた記録のほかの, 書いてある項目
+        取り分けた記録と確かめた時刻のほかの, 書いてある項目
     """
-    content = filled(evaluation, ("set_aside",))
+    content = filled(evaluation, ("set_aside", "simulated_at"))
 
     return content
 
@@ -1145,6 +1202,43 @@ def use_set_aside(
     for item in (evaluation, *kept):
         item.data = data.model_copy(deep=True)
         item.set_aside = made.model_copy(deep=True)
+
+
+def use_environment(
+    theme: Theme, evaluation: Evaluation, data: EvaluationData
+) -> None:
+    """
+    評価の環境を, テーマに残したコピーに替える関数
+
+    環境の置き場所を替えただけで中身は同じなので, 確定した答えに見直しの印を付け
+    ない. 答えに残した評価の中身のうち, 替える前と同じ環境を指すものも一緒に替える
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (中を直す)
+    evaluation: Evaluation
+        テーマの中の評価
+    data: EvaluationData
+        テーマに残した環境の場所と, 動かし方
+
+    Returns
+    ----------
+    None
+    """
+    before = evaluation.data
+    kept = [
+        basis.evaluation
+        for question in theme.questions
+        for basis in (
+            *(past.basis for past in question.conclusions),
+            *([question.kept.basis] if question.kept else []),
+        )
+        if basis.evaluation.id == evaluation.id
+        and same_data(basis.evaluation.data, before)
+    ]
+    for item in (evaluation, *kept):
+        item.data = data.model_copy(deep=True)
 
 
 def answer_content(conclusion: Conclusion) -> dict[str, Any]:
