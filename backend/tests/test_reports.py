@@ -1,6 +1,7 @@
 from typing import Any, Optional
 
 import pytest
+from ml_quest.conclusion import REACHED, SIMPLE_ABSENT, SIMPLE_UNCHECKED
 
 from ml_studio.theme_reports import (
     BEHIND_SIMPLE,
@@ -556,12 +557,21 @@ def test_careful_reply() -> None:
     ----------
     None
     """
-    good = {"level": "good", "label": "使ってよい", "reasons": ["理由。"]}
+    good = {"level": "good", "label": "使ってよい", "reasons": [REACHED]}
+    # 推論の段階が, 簡単なやり方を測れなかったとき
+    alone = {
+        "level": "unclear",
+        "label": "条件付き",
+        "reasons": [REACHED, SIMPLE_UNCHECKED],
+    }
     bad = {"level": "bad", "label": "使えない", "reasons": ["理由。"]}
 
     def careful(*reasons: str) -> dict[str, Any]:
-        reasons = ("理由。", *reasons)
-        return {"level": "unclear", "label": "条件付き", "reasons": [*reasons]}
+        return {
+            "level": "unclear",
+            "label": "条件付き",
+            "reasons": [REACHED, *reasons],
+        }
 
     for name, checked, side, answer, expected in (
         ("mae", False, "reached", good, careful(UNCHECKED_ANSWER)),
@@ -576,6 +586,10 @@ def test_careful_reply() -> None:
             good,
             careful(CHANCE_SIMPLE.format("loss", "accuracy")),
         ),
+        ("mae", True, "reached", alone, good),
+        ("mae", False, "reached", alone, careful(UNCHECKED_ANSWER)),
+        ("mae", True, None, alone, careful(UNKNOWN_SIMPLE.format("訳。"))),
+        ("mae", True, "unsure", careful("別の訳。"), careful("別の訳。")),
         ("mae", False, None, bad, bad),
         ("mae", False, None, None, None),
     ):
@@ -588,7 +602,28 @@ def test_careful_reply() -> None:
                     "metrics": [{**metric, "value": 8.5}],
                 }
             },
-            EDGE_KEY: {"side": side, "reason": "訳。", "behind": False},
+            EDGE_KEY: {"side": side, "reason": "訳。"},
             "answer": answer,
         }
         assert careful_reply(reply)["answer"] == expected
+
+    # 外した行があるか, 割合でない守る線があれば, 「使ってよい」には戻さない
+    metrics = [RECALL, {**LOSS, "guard": True, "line": 0.5}]
+    result = {"learned_checked": True, "metrics": metrics}
+    ends = {"value": 0.2, "low": 0.1, "high": 0.3}
+    reply = {
+        "measurement": result,
+        "simple": {"measurement": {"metrics": [{**RECALL, **ends}]}},
+        EDGE_KEY: {"side": "reached", "reason": None},
+        "answer": alone,
+    }
+    assert careful_reply(reply)["answer"] == alone
+    reply["measurement"] = {**result, "metrics": [RECALL]}
+    assert careful_reply(reply)["answer"] == good
+    assert careful_reply({**reply, "left_out_effect": {}})["answer"] == good
+    left = {**reply, "left_out_effect": {"count": 3}}
+    assert careful_reply(left)["answer"] == alone
+    # 比べられたときは, 比べていないという限界を消す
+    beats = {**good, "reasons": ["良い。"], "limits": [SIMPLE_ABSENT, "別。"]}
+    limits = careful_reply({**reply, "answer": beats})["answer"]["limits"]
+    assert limits == ["別。"]

@@ -259,7 +259,7 @@ async def with_edge(
     seconds: float,
 ) -> dict[str, Any]:
     """
-    測る API の返事に, 簡単なやり方と今のやり方より良いかを足す関数
+    測る API の返事に, 簡単なやり方よりはっきり良いかを足す関数
 
     Parameters
     ----------
@@ -277,15 +277,14 @@ async def with_edge(
     Returns
     ----------
     added: dict[str, Any]
-        edge に side と reason (Edge の値) と, behind (今のやり方のほうがはっ
-        きり良いか) を足した返事. いつも当たりを返すやり方のほうが手強ければ,
-        simple もその結果に替える
+        edge に side と reason (Edge の値) を足した返事. いつも当たりを返すやり
+        方のほうが手強ければ, simple もその結果に替える
     """
     number = reply["measurement"]["id"]
     main = reply["measurement"]["metrics"][0]
     simple = mapping(reply.get("simple"))
     rival = simple.get("measurement")
-    edge, behind = Edge(None, None, text(simple.get("reason"))), False
+    edge = Edge(None, None, text(simple.get("reason")))
     try:
         if rival is not None:
             side, reason = await gap_side(
@@ -297,23 +296,13 @@ async def with_edge(
                 stages, bundle, evaluation, number, seconds
             )
             edge = edge if found is None else harder(edge, found)
-        current = mapping(reply.get("current")).get("measurement")
-        if current is not None:
-            side, _ = await gap_side(
-                stages, number, current["id"], main["better"]
-            )
-            behind = side == "missed"
     except (KeyError, StageError, ValueError) as error:
         # (KeyError と ValueError は, 返事の形が違うとき)
         LOGGER.warning("簡単なやり方と比べられません: %r", error)
         edge = Edge(None)
     added = {
         **reply,
-        EDGE_KEY: {
-            "side": edge.side,
-            "reason": edge.reason,
-            "behind": behind,
-        },
+        EDGE_KEY: {"side": edge.side, "reason": edge.reason},
     }
     if edge.rival is not None and edge.rival is not rival:
         added["simple"] = {**simple, "measurement": edge.rival, "reason": None}

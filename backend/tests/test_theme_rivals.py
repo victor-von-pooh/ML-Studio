@@ -7,13 +7,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
-from ml_quest.conclusion import SIMPLE_REACHED
+from ml_quest.conclusion import BEHIND_CURRENT, SIMPLE_REACHED
 from test_measure_reviews import Reviewing
 from test_measures import HELD, NEW_BUNDLE, hits_of
 
 from ml_studio.theme_reports import (
     ADD_GUARD,
-    BEHIND_CURRENT,
     EVEN_SIMPLE,
     FULL_RECALL,
     RAISE_GUARD,

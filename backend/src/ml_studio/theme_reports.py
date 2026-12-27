@@ -22,7 +22,9 @@ from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BETTER,
     REACHED,
+    SIMPLE_ABSENT,
     SIMPLE_REACHED,
+    SIMPLE_UNCHECKED,
     difference_side,
     measured_limits,
     side_of,
@@ -135,14 +137,6 @@ CHANCE_SIMPLE = (
 )
 UNKNOWN_SIMPLE = "ただし、簡単なやり方と同じ行で比べられていません。{}"
 SIMPLE_LATER = "しばらくしてから、もう一度測ってください。"
-
-# 線には届いても, 今のやり方のほうがはっきり良いときの限界の文. 手間を減らすために
-# 使う人もいるので, 答えは変えない. ML-Quest の #518 と同じ文にして, 部品を替えた
-# 後も 2 つ並ばないようにする
-BEHIND_CURRENT = (
-    "使ってよい線には届いていますが、数は今のやり方のほうが良いです。手間や"
-    "時間を減らすためでなければ、線を見直してください。"
-)
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
 # も外す前の行でも測れるので, その変わり方で, 残った行の偏りが分かる
@@ -888,6 +882,45 @@ def simple_doubt(
     return str(SIMPLE_REACHED) if loose else None
 
 
+def compared_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    推論の段階が簡単なやり方を測れなかった答えを, with_edge で比べた結果に合わせ
+    る関数
+
+    推論の段階は, 簡単なやり方を測れなければ, 線に届いても「条件付き」にする. 常
+    に「当たり」を返すやり方とここで比べられたときは「使ってよい」に戻し, はっき
+    り良いかは simple_doubt で決める
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+
+    Returns
+    ----------
+    answer: dict[str, Any]
+        答え. 外した行があるか, 割合でない守る線があれば, 推論の段階が「使って
+        よい」のときだけ見る確かめを通っていないので, そのまま
+    """
+    answer = dict(mapping(reply.get("answer")))
+    if mapping(reply.get(EDGE_KEY)).get("side") is None:
+        return answer
+    limits = [
+        limit for limit in answer.get("limits", []) if limit != SIMPLE_ABSENT
+    ]
+    guards = reply["measurement"]["metrics"][1:]
+    fair = not reply.get("left_out_effect") and all(
+        guard["form"] == RATE_FORM for guard in guards
+    )
+    if answer.get("reasons") == [REACHED, SIMPLE_UNCHECKED] and fair:
+        answer["level"], answer["label"] = "good", USABLE_NAMES["good"]
+        answer["reasons"] = [REACHED]
+    if answer.get("limits"):
+        answer["limits"] = limits
+
+    return answer
+
+
 def careful_reply(
     reply: dict[str, Any], line: Optional[float] = None
 ) -> dict[str, Any]:
@@ -896,7 +929,7 @@ def careful_reply(
 
     言い切れないのは, 学習に使った行が混ざっていないかを確かめられないときと, 簡
     単なやり方よりはっきり良いと言えないとき. 推論の段階は, どちらも答えの限界に
-    書くだけのことがある. 今のやり方のほうが良いことは, 答えを変えずに限界に書く
+    書くだけのことがある
 
     Parameters
     ----------
@@ -908,26 +941,27 @@ def careful_reply(
     Returns
     ----------
     careful: dict[str, Any]
-        答えと理由と限界を替えた返事. 替える所が無ければそのまま
+        答えと理由を替えた返事. 替える所が無ければそのまま
     """
-    answer = mapping(reply.get("answer"))
-    changed: dict[str, Any] = {}
-    limits = list(answer.get("limits") or [])
-    reached = REACHED in (answer.get("reasons") or [])
-    if reached and mapping(reply.get(EDGE_KEY)).get("behind"):
-        changed["limits"] = list(dict.fromkeys([*limits, BEHIND_CURRENT]))
-    if answer.get("level") == "good":
-        unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
-        doubts = [
-            None if is_checked(reply) else unchecked,
-            simple_doubt(reply, line),
-        ]
-        added = [doubt for doubt in doubts if doubt is not None]
-        if added:
-            changed["level"] = "unclear"
-            changed["label"] = USABLE_NAMES["unclear"]
-            changed["reasons"] = [*answer["reasons"], *added]
-    careful = {**reply, "answer": {**answer, **changed}} if changed else reply
+    answer = compared_answer(reply)
+    reasons = [
+        reason
+        for reason in answer.get("reasons", [])
+        if reason != SIMPLE_UNCHECKED
+    ]
+    # 簡単なやり方を測れなかったことは, 次にすることも書いた文に替える
+    if answer.get("level") != "good" and reasons == answer.get("reasons", []):
+        return reply
+    unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
+    doubts = [
+        None if is_checked(reply) else unchecked,
+        simple_doubt(reply, line),
+    ]
+    added = [doubt for doubt in doubts if doubt is not None]
+    if added:
+        answer["level"], answer["label"] = "unclear", USABLE_NAMES["unclear"]
+        answer["reasons"] = [*reasons, *added]
+    careful = {**reply, "answer": answer}
 
     return careful
 

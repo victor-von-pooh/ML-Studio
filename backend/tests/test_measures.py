@@ -89,6 +89,27 @@ def hits_of(right: int, start: int = 0) -> Hits:
     return hits
 
 
+def measurable(
+    found: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """
+    値の無い簡単なやり方の結果を, 本物と同じく, 無いものとして返す関数
+
+    Parameters
+    ----------
+    found: Optional[dict[str, Any]]
+        測った結果
+
+    Returns
+    ----------
+    found: Optional[dict[str, Any]]
+        値があれば, そのまま
+    """
+    valued = found is not None and found["metrics"][0]["value"] is not None
+
+    return found if valued else None
+
+
 def sent_evidence(seen: Mapping[str, Any]) -> list[dict[str, Any]]:
     """
     下書きの根拠を, 答えを確定するときに送る形にする関数
@@ -282,7 +303,7 @@ class Meter:
                 found["new"],
                 question.get("line"),
                 found["current"],
-                found["simple"],
+                measurable(found["simple"]),
             )
             answer = {"kind": "usable", **asdict(usable)}
 
@@ -372,7 +393,7 @@ class Meter:
                 "reason": None if found["current"] else "今のやり方が無い。",
             },
             "simple": {
-                "measurement": view(found["simple"]),
+                "measurement": view(measurable(found["simple"])),
                 "reason": None,
                 "candidates": [found["simple"]["id"]],
             },
