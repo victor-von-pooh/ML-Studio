@@ -23,7 +23,6 @@ from ml_studio.theme_measures import (
     Measures,
     check_answer,
     check_kept,
-    is_answered,
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
@@ -41,6 +40,7 @@ from ml_studio.theme_records import (
     ThemeInput,
     review_marks,
 )
+from ml_studio.theme_results import is_answered
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,

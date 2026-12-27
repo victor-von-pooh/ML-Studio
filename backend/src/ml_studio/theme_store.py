@@ -6,10 +6,16 @@
 分けた行の表は, 同じテーマのフォルダの evaluations/ に置く (元の問題を消しても
 残り, テーマを消すと一緒に消えるように)
 
+まだテーマに付いていない問題を測るときは, 答えを確定したときに使うテーマの
+フォルダを先に作り, 行の表と, どの問題のものかを書いた first.json だけを置く.
+theme.yaml が無いフォルダは, テーマとして一覧に出ない. 答えを確定したら
+theme.yaml を書いて, first.json を消す
+
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -39,6 +45,7 @@ from ml_studio.theme_records import (
     EvaluationData,
     EvaluationEdit,
     EvaluationInput,
+    FirstRows,
     Kept,
     Passed,
     Premise,
@@ -67,6 +74,7 @@ from ml_studio.theme_records import (
 THEMES_DIR_NAME = "themes"
 THEME_FILE = "theme.yaml"
 ROWS_DIR_NAME = "evaluations"
+FIRST_FILE = "first.json"
 
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
@@ -107,6 +115,10 @@ NO_ANSWER = "この問いの答えを確定してから、次の問いへ進ん�
 NOTHING_SENT = "答えか、次の問いを書いてください。"
 NO_GOAL = "目指すことを入れてください。"
 NO_EVALUATION = "何で測るかを入れてください。"
+LOST_ROWS = (
+    "評価用に取り分けた行のファイルが無くなりました。画面を開き直して、もう一度"
+    "測ってから答えを確定してください。"
+)
 UNLISTED = (
     "テーマの一覧を読めませんでした。ML-Studio の保存場所を開けるかを"
     "確かめてください。"
@@ -855,7 +867,9 @@ def same_following(
     return found
 
 
-def first_theme(problem: str, data: AnswerInput) -> Theme:
+def first_theme(
+    problem: str, data: AnswerInput, rows: Optional[FirstRows] = None
+) -> Theme:
     """
     まだテーマに付いていない問題の, 評価と問いが 1 つずつのテーマを作る関数
 
@@ -865,6 +879,9 @@ def first_theme(problem: str, data: AnswerInput) -> Theme:
         問題の識別子
     data: AnswerInput
         目指すこと, 評価, 問い
+    rows: Optional[FirstRows] = None
+        この問題を測るために先に取り分けた行. あれば, 評価のデータをその行に
+        する. 取り分けていなければ None
 
     Returns
     ----------
@@ -882,10 +899,18 @@ def first_theme(problem: str, data: AnswerInput) -> Theme:
         raise ThemeError(400, NO_EVALUATION)
     stamp = now_stamp()
     theme = Theme(
-        goal=data.goal, id=new_id(), created_at=stamp, updated_at=stamp
+        goal=data.goal,
+        id=rows.theme if rows else new_id(),
+        created_at=stamp,
+        updated_at=stamp,
     )
-    evaluation = Evaluation(**data.evaluation.model_dump(), id=new_id())
+    evaluation = Evaluation(
+        **data.evaluation.model_dump(),
+        id=rows.evaluation if rows else new_id(),
+    )
     theme.evaluations.append(evaluation)
+    if rows is not None:
+        use_set_aside(theme, evaluation, rows.data, rows.made)
     asked = asked_question(data.question, evaluation.id, [], problem)
     theme.questions.append(build_question(theme, asked, None))
 
@@ -1379,6 +1404,76 @@ class ThemeStore:
             if unused and child.is_dir() and not child.is_symlink():
                 shutil.rmtree(child, ignore_errors=True)
 
+    def read_first(self, problem: str) -> Optional[FirstRows]:
+        """
+        まだテーマに付いていない問題のために, 先に取り分けた行を探す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            取り分けた行. 無いか, 記録を読めないか, 行の表が消えていれば None
+        """
+        for path in sorted(self.themes_dir.glob(f"*/{FIRST_FILE}")):
+            try:
+                rows = FirstRows.model_validate_json(path.read_bytes())
+            except (OSError, ValueError):
+                continue
+            tables = (rows.data.source, rows.made.rest.source)
+            if (
+                rows.made.problem == problem
+                and rows.theme == path.parent.name
+                and not (path.parent / THEME_FILE).exists()
+                and all(Path(table).is_file() for table in tables)
+            ):
+                return rows
+
+        return None
+
+    def write_first(self, rows: FirstRows) -> None:
+        """
+        先に取り分けた行の記録を書く関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行 (表はもう書いてあること)
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        OSError
+            書き込めない場合
+        """
+        path = self.themes_dir / rows.theme / FIRST_FILE
+        write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
+
+    def drop_first(self, theme_id: str) -> None:
+        """
+        使わなくなった, 先に取り分けた行をフォルダごと消す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            先に決めたテーマの識別子
+
+        Returns
+        ----------
+        None
+        """
+        with self.lock:
+            place = self.themes_dir / theme_id
+            # 答えを確定した後は, テーマが使っている
+            if not (place / THEME_FILE).exists():
+                shutil.rmtree(place, ignore_errors=True)
+
     def set_aside(
         self,
         theme_id: str,
@@ -1764,7 +1859,11 @@ class ThemeStore:
         return stored
 
     def answer(
-        self, problem: str, data: AnswerInput, needs_line: bool = True
+        self,
+        problem: str,
+        data: AnswerInput,
+        needs_line: bool = True,
+        rows: Optional[FirstRows] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -1781,6 +1880,9 @@ class ThemeStore:
             問い, 答え, 次の問いと, 人が見ていたテーマのバージョン
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
+        rows: Optional[FirstRows] = None
+            まだテーマに付いていない問題を測るために, 先に取り分けた行. 作る
+            テーマの評価に使う. 取り分けていなければ None
 
         Returns
         ----------
@@ -1791,10 +1893,10 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            人が見ていた後にテーマが作られたか直されていれば 409. 答えも次の
-            問いも無い場合, 確定した答えが無い場合, テーマを作るのに目指す
-            ことか評価が無い場合は 400. ほかは build_question, conclude,
-            write と同じ場合
+            人が見ていた後にテーマが作られたか直されているか, 先に取り分けた
+            行の表が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
+            が無い場合, テーマを作るのに目指すことか評価が無い場合は 400.
+            ほかは build_question, conclude, write と同じ場合
         """
         if data.conclusion is None and data.next_question is None:
             raise ThemeError(400, NOTHING_SENT)
@@ -1848,10 +1950,15 @@ class ThemeStore:
             elif data.revision is not None:
                 raise ThemeError(409, CHANGED_THEME)
             else:
-                theme = first_theme(problem, data)
+                if rows is not None and not Path(rows.data.source).is_file():
+                    raise ThemeError(409, LOST_ROWS)
+                theme = first_theme(problem, data, rows)
                 question_id = theme.questions[0].id
                 edit(theme)
                 stored = self.write(theme)
+                # 残っても, theme.yaml があるので使われない
+                with contextlib.suppress(OSError):
+                    (stored.path.parent / FIRST_FILE).unlink(missing_ok=True)
         answered = Answered(stored, question_id, added[0] if added else None)
 
         return answered

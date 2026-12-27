@@ -617,14 +617,27 @@ class AnswerInput(Record):
     next_question: Optional[QuestionDraft] = None
 
 
-# 前のモデルと同じ行で測るときに送る項目. kind, line, margin は書きかけの問いの
-# もの. reuse は, 測った結果を出している画面で線や問い方だけを直したときに真に
-# して, 測り直さずに答えだけを求め直す
+# 評価用の行で測るときに送る項目. kind, line, margin は書きかけの問いのもの.
+# evaluation は, 問題がまだテーマに付いていないときだけ送る, 書きかけの評価 (答え
+# を確定するときと同じもの). reuse は, 測った結果を出している画面で線や問い方だけ
+# を直したときに真にして, 測り直さずに答えだけを求め直す
 class MeasureInput(Record):
     kind: Kind
     line: Optional[Number] = None
     margin: Optional[Margin] = None
+    evaluation: Optional[EvaluationInput] = None
     reuse: bool = False
+
+
+# まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).
+# theme と evaluation は, 答えを確定したときに作るテーマと評価の識別子, bundle は
+# 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表
+class FirstRows(Record):
+    theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
+    evaluation: str
+    bundle: Identifier
+    data: EvaluationData
+    made: SetAside
 
 
 # テーマを直すときに送る項目

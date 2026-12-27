@@ -1,5 +1,5 @@
 """
-前のモデルと同じ行で測った結果を, 読んで分かる文と表にするモジュール
+評価用の行で測った結果を, 読んで分かる文と表にするモジュール
 
 数と幅の計算, 「使ってよいか」の答えは推論の段階が返したものをそのまま使い, ここ
 では言い方だけを決める. ただし, 学習に使った行が混ざっていないかを確かめられない
@@ -9,6 +9,9 @@
 並べて見せる数は, 同じ件にそろえた値だけにする. 前のモデルは, 差 (gap) に入って
 いる値を使う. 前のモデルを測れた全ての件の値 (other) は, 件が違うと差の向きと
 逆に読めることがある
+
+1 つ目の問い (返事の first が真) には前のモデルが無いので, 前のモデルに触れる文
+は出さず, 測った値そのものを初めの文にする
 """
 
 import math
@@ -26,7 +29,7 @@ from ml_quest.verdict import KIND_SHORT_NAMES
 
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_records import MAX_TEXT_CHARS
-from ml_studio.theme_results import gap_reasons
+from ml_studio.theme_results import ALONE_ROWS, gap_reasons
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -40,8 +43,9 @@ RATE_DECIMALS = 3
 SIGNIFICANT_DIGITS = 3
 EXTRA_DECIMALS = 6
 
-# 比べるものの呼び方
+# 比べるものの呼び方. FIRST_NAME は, 前のモデルが無いときの, 測ったモデル
 NEW_NAME = "新しいモデル"
+FIRST_NAME = "このモデル"
 PREVIOUS_NAME = "前のモデル"
 CURRENT_NAME = KIND_SHORT_NAMES["current"]
 SIMPLE_NAME = "簡単なやり方"
@@ -55,6 +59,12 @@ NEW_ROWS = "新しいモデルは、評価用に取り分けた {} 行で測り�
 LEARNED_ROWS = (
     "評価用に取り分けた {} 行のうち、新しいモデルが学習に使った {} 行を除いた "
     "{} 行で測りました。"
+)
+FIRST_ROWS = "モデルが学習に使っていない {} 行で測りました。"
+FIRST_UNCHECKED = "評価用に取り分けた {} 行で測りました。"
+FIRST_LEARNED = (
+    "評価用に取り分けた {} 行のうち、このモデルが学習に使った {} 行を除いた {} 行で"
+    "測りました。"
 )
 PARTLY_ROWS = "評価用に取り分けた {} 行のうち、{} 行で測りました。{}"
 COUNTLESS_ROWS = "評価用に取り分けた、同じ行で測りました。"
@@ -140,6 +150,10 @@ PAIRED_ROWS = (
     "両方のモデルで測れた行での値です。同じ行での新しいモデルの値は {} です。"
 )
 
+# 前のモデルが無いときの, 測った値の文と, 値を求められないときの文
+FIRST_VALUE = "{} は {}です。"
+FIRST_VALUELESS = "{} を求められませんでした。{}"
+
 # 差の文. 「100 件あたり」で言う指標と, 項目の名前で言う指標
 HIT_GOOD = "前のモデルより、100 件あたり {} 件多く当たります"
 HIT_BAD = "前のモデルより、当たる件が 100 件あたり {} 件少なくなりました"
@@ -163,13 +177,12 @@ CHOICE_HEADS = {
     "neither": "どちらも選べません。",
 }
 
-# 守る線の文 (side_of の値ごと)
+# 守る線の文 (side_of の値ごと). 中身は順に, 線, 測ったモデルの呼び方, 値
 GUARD_TEXTS = {
-    "reached": "守る線（{}）を守れています。新しいモデルの値は {}です。",
-    "missed": "守る線（{}）を守れていません。新しいモデルの値は {}です。",
+    "reached": "守る線（{}）を守れています。{}の値は {}です。",
+    "missed": "守る線（{}）を守れていません。{}の値は {}です。",
     "unsure": (
-        "守る線（{}）を守れているかは、まだはっきりしません。新しいモデルの"
-        "値は {}です。"
+        "守る線（{}）を守れているかは、まだはっきりしません。{}の値は {}です。"
     ),
 }
 UNKNOWN_GUARD = "守る線（{}）を確かめられません。{}"
@@ -190,6 +203,25 @@ class Words(NamedTuple):
 HIT_WORDS = Words("多く", "多い", "少なく", "少ない")
 RATE_WORDS = Words("高く", "高い", "低く", "低い")
 SIZE_WORDS = Words("大きく", "大きい", "小さく", "小さい")
+
+
+def new_name(reply: Mapping[str, Any]) -> str:
+    """
+    測ったモデルの呼び方を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    name: str
+        前のモデルが無い 1 つ目の問いでは FIRST_NAME, ほかは NEW_NAME
+    """
+    name: str = FIRST_NAME if reply.get("first") else NEW_NAME
+
+    return name
 
 
 def shown_metric(name: str) -> str:
@@ -621,10 +653,10 @@ def table_rows(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
     Returns
     ----------
     rows: list[dict[str, Any]]
-        新しいモデル, 前のモデル, 今のやり方, 簡単なやり方の順の row_view の値
+        測ったモデル, 前のモデル, 今のやり方, 簡単なやり方の順の row_view の値
     """
     found = [
-        row_view(NEW_NAME, reply["measurement"]["metrics"][0]),
+        row_view(new_name(reply), reply["measurement"]["metrics"][0]),
         previous_row(reply),
         rival_row(
             CURRENT_NAME, reply.get("current"), reply.get("whole_current")
@@ -660,7 +692,11 @@ def guard_texts(reply: Mapping[str, Any]) -> list[str]:
         side = side_of(
             entry["low"], entry["high"], entry["line"], entry["better"]
         )
-        texts.append(GUARD_TEXTS[side].format(line, value_with_width(entry)))
+        texts.append(
+            GUARD_TEXTS[side].format(
+                line, new_name(reply), value_with_width(entry)
+            )
+        )
 
     return texts
 
@@ -794,7 +830,10 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     changed = {
         "level": "unclear",
         "label": USABLE_NAMES["unclear"],
-        "reasons": [*answer["reasons"], UNCHECKED_ANSWER],
+        "reasons": [
+            *answer["reasons"],
+            UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply)),
+        ],
     }
     careful = {**reply, "answer": {**answer, **changed}}
 
@@ -825,6 +864,56 @@ def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
     return left
 
 
+def first_rows_text(measurement: Mapping[str, Any], total: int) -> str:
+    """
+    1 つ目の問いで, 何行で測ったかの文を作る関数
+
+    Parameters
+    ----------
+    measurement: Mapping[str, Any]
+        測ったモデルの結果
+    total: int
+        取り分けた評価に使う行の数
+
+    Returns
+    ----------
+    sentence: str
+        測った行の数の文. 学習に使っていない行だと言い切るのは, 確かめられた
+        ときだけ
+    """
+    left = measurement["left_out"]
+    learned, count = left.get("learned", 0), f"{total - sum(left.values()):,}"
+    if learned:
+        return FIRST_LEARNED.format(f"{total:,}", f"{learned:,}", count)
+    words = FIRST_ROWS if measurement["learned_checked"] else FIRST_UNCHECKED
+    sentence = words.format(count)
+
+    return sentence
+
+
+def first_headline(metric: Mapping[str, Any]) -> str:
+    """
+    前のモデルが無い 1 つ目の問いの, 測った値の文を作る関数
+
+    Parameters
+    ----------
+    metric: Mapping[str, Any]
+        測った結果の主な項目
+
+    Returns
+    ----------
+    sentence: str
+        「正しい割合 は 0.842（0.807〜0.873）です。」の形. 値を求められなければ
+        その理由
+    """
+    name = shown_metric(metric["name"])
+    if metric["value"] is None:
+        return FIRST_VALUELESS.format(name, metric["reason"] or "")
+    sentence = FIRST_VALUE.format(name, value_with_width(metric))
+
+    return sentence
+
+
 def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     """
     何行で測ったかの文を作る関数
@@ -846,6 +935,8 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     measurement = reply["measurement"]
     if total is None or measurement["unit"] != "行":
         return COUNTLESS_ROWS
+    if reply.get("first"):
+        return first_rows_text(measurement, total)
     left, other = left_counts(reply), mapping(reply.get("other"))
     count, learned = total - sum(left.values()), left["learned"]
     columns = mapping(reply.get("widened")).get("columns", [])
@@ -887,8 +978,11 @@ def headline(reply: Mapping[str, Any]) -> str:
     ----------
     sentence: str
         差の文. 比べられなければ理由の初めの文 (答えと根拠にも残すので, 読み返
-        すときに要らない, 次にすることの文は入れない)
+        すときに要らない, 次にすることの文は入れない). 前のモデルが無い 1 つ目
+        の問いでは, 測った値の文
     """
+    if reply.get("first"):
+        return first_headline(reply["measurement"]["metrics"][0])
     reasons = gap_reasons(reply)
     sentence = (
         gap_text(reply["gap"], reply["measurement"]["metrics"][0])
@@ -1113,7 +1207,8 @@ def report_view(
     ----------
     report: dict[str, Any]
         headline (差の文), detail (前のモデルと比べられない理由の続き),
-        compared (前のモデルと比べられたか), lead (測った行の数の文), metric
+        compared (前のモデルと比べられたか. 1 つ目の問いには比べられないモデル
+        が無いので True), lead (測った行の数の文), metric
         (測った項目の名前), better (その向き), rows (表の行), guards (守る線の
         文), notes (注意), width (幅の決め方の文)
     """
@@ -1121,7 +1216,7 @@ def report_view(
     report = {
         "headline": headline(reply),
         "detail": rest_of_reason(reply),
-        "compared": gap_reasons(reply) is None,
+        "compared": gap_reasons(reply) is None or bool(reply.get("first")),
         "lead": rows_text(reply, total),
         "metric": shown_metric(metric["name"]),
         "better": metric["better"],
@@ -1170,9 +1265,10 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
     Returns
     ----------
     cautions: list[str]
-        前のモデルと比べていないことと, 測った結果を読むときの注意
+        前のモデルと比べていないことと, 測った結果を読むときの注意. 前のモデル
+        が無い 1 つ目の問いでは, 測った結果を読むときの注意だけ
     """
-    reasons = gap_reasons(reply)
+    reasons = None if reply.get("first") else gap_reasons(reply)
     lost = [] if reasons is None else [UNCOMPARED.format("".join(reasons[:1]))]
     cautions = [
         item[:MAX_TEXT_CHARS] for item in (*lost, *measured_notes(reply))
@@ -1241,12 +1337,14 @@ def measured_evidence(
     space = "" if values.endswith("）") else " "
     metric = shown_metric(measurement["metrics"][0]["name"])
     found = f"{metric} は、{values}{space}です。" if values else ""
+    # 前のモデルが無ければ, 初めの文は上に並べた値と同じなので繰り返さない
+    first = bool(reply.get("first")) and bool(found)
     words = "".join(
         [
             rows_text(reply, total),
             *learned_notes(reply),
             found,
-            headline(reply),
+            *([] if first else [headline(reply)]),
             *guard_texts(reply),
             WIDTH_NOTE,
         ]
@@ -1256,7 +1354,7 @@ def measured_evidence(
         "id": measurement["id"],
         "problem": problem,
         "text": words[:MAX_TEXT_CHARS],
-        "name": "同じ行で測った結果",
+        "name": ALONE_ROWS if reply.get("first") else "同じ行で測った結果",
         "created_at": measurement["measured_at"],
         "path": None,
     }

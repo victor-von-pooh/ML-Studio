@@ -8,12 +8,14 @@ import {
   PROBLEM,
   SECOND,
   THEME,
+  aloneOf,
   conclusionOf,
   firstOf,
   measuredOf,
   measuringOf,
   secondOf,
   sourceOf,
+  startingOf,
   takenOf,
   themeOf,
 } from './test/themes'
@@ -672,10 +674,121 @@ describe('前のモデルと同じ行で測れないとき', () => {
     expect(onOpenAnswer).toHaveBeenCalledWith(PROBLEM)
   })
 
-  it('比べる前のモデルが無い初めての問いでは, 比較の所を出さない', async () => {
+  it('測れない初めての問いでは, 測った結果の所を出さない', async () => {
     const { asked } = await open([sourceOf()], [])
-    expect(screen.queryByRole('heading', { name: '前のモデルとの比較' })).toBeNull()
+    for (const name of ['前のモデルとの比較', '測った結果'])
+      expect(screen.queryByRole('heading', { name })).toBeNull()
     expect(asked()).toHaveLength(0)
+  })
+})
+
+describe('前のモデルが無い 1 つ目の問いを測るとき', () => {
+  const lateLine = '使ってよい線は、測った結果を見てから決めました。'
+  const evaluation = { metric: { name: '誤差', better: 'lower' } }
+
+  it('学習に使っていない行で測った数を出し, 前のモデルの話をしない', async () => {
+    const { reply, answer } = later()
+    const { asked, confirmed } = await open([startingOf()], [reply])
+    expect(screen.getByRole('heading', { name: '測った結果' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'モデルが学習に使っていない行を取り分けて、測っています。データが大きいと、1 分ほどかかります。終わるまで、ほかの欄を書いて待てます。',
+    )
+    expect(screen.getByText('測り終えると、確定できます。')).toBeInTheDocument()
+    expect(screen.getByText(/評価用の行で測り終えたら、下書きを入れます。/)).toBeInTheDocument()
+    write('線', '0.4')
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    expect(asked()[0]).toMatchObject({ kind: 'usable', reuse: false, evaluation })
+    answer([200, aloneOf()])
+    expect(await headline()).toHaveTextContent('誤差は 0.320（0.290〜0.350）です。')
+    expect(screen.getByText('モデルが学習に使っていない 598 行で測りました。')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/前のモデル|新しいモデル/)
+    // 結果を見る前に決めた線なので, 注意は要らない
+    expect(screen.queryByDisplayValue(lateLine)).toBeNull()
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    expect(confirmed()[0]).toMatchObject({
+      evaluation,
+      measurement: 'm1',
+      question: { line: 0.4 },
+      conclusion: { verdict: 'good', limits: ['休日は確かめていない。'] },
+    })
+  })
+
+  it('線を直すと測り直さずに答えが変わり, 結果を見て決めた線だと限界に残す', async () => {
+    const short = aloneOf({ verdicts: ['bad'], ground: '評価用の行で測った結果が「使えない」' })
+    const bad = { ...short, draft: { ...short.draft, answer: '届いていません。', verdict: 'bad' } }
+    const { asked, confirmed } = await open(
+      [startingOf()],
+      [
+        [200, aloneOf()],
+        [200, bad],
+      ],
+    )
+    await headline()
+    expect(radio('使ってよい')).toBeChecked()
+    write('線', '0.1')
+    await waitFor(() => expect(radio('使えない')).toBeChecked())
+    expect(asked()[1]).toMatchObject({ line: 0.1, reuse: true, evaluation })
+    expect(box('分かったこと')).toHaveValue('届いていません。')
+    expect(box('限界 2')).toHaveValue(lateLine)
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    const limits = ['休日は確かめていない。', lateLine]
+    expect(confirmed()[0]).toMatchObject({ conclusion: { verdict: 'bad', limits } })
+  })
+
+  it('測る項目を替えると, その項目での結果を求め直す', async () => {
+    const other = aloneOf({ measurement: 'm2' })
+    const report = { ...other.report!, headline: '当たった割合は 0.900 です。' }
+    const { asked } = await open(
+      [startingOf()],
+      [
+        [200, aloneOf()],
+        [200, { ...other, report }],
+      ],
+    )
+    await headline()
+    const field = screen.getByRole('combobox', { name: '測る項目' })
+    fireEvent.change(field, { target: { value: '当たった割合' } })
+    await waitFor(async () => expect(await headline()).toHaveTextContent(report.headline))
+    const metric = { name: '当たった割合', better: 'higher' }
+    expect(asked()[1]).toMatchObject({ evaluation: { metric } })
+  })
+
+  it('測れなければ理由を出し, 推論の結果の判定で「どれにするか」にも答えられる', async () => {
+    const { draft, verdicts, ground } = sourceOf()
+    const reason = '評価用の行を取り分けられませんでした。'
+    const failed = aloneOf({
+      measurement: null,
+      name: null,
+      reason,
+      report: null,
+      draft,
+      verdicts,
+      ground,
+      needs_line: true,
+    })
+    const { asked } = await open([startingOf()], [[200, failed]])
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('評価用の行では測れませんでした。')
+    expect(alert).toHaveTextContent(reason)
+    expect(alert).toHaveTextContent('答えは、推論の結果の判定から決めてください。')
+    fireEvent.click(radio('どれにするか'))
+    await waitFor(() => expect(asked()).toHaveLength(2))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '答えは、推論の結果の判定から決めてください。',
+    )
+    // 比べる前のモデルが無いので, 気にしない差の範囲は聞かない
+    expect(screen.queryByRole('textbox', { name: '気にしない差の範囲' })).toBeNull()
+  })
+
+  it('確かめていない線で「使ってよい」と答えるときは, そのことを限界に残す', async () => {
+    const { draft } = sourceOf()
+    await open([sourceOf({ draft: { ...draft, verdict: 'good' } })], [])
+    write('線', '0.4')
+    expect(box('限界 2')).toHaveValue(
+      '使ってよい線に届いているかは、評価用の行では確かめていません。',
+    )
   })
 })
 
@@ -708,13 +821,13 @@ describe('測る項目', () => {
     expect(confirmed()[0]).toMatchObject({ evaluation: { metric } })
   })
 
-  it('ほかの項目も書け, 次の問いで前のモデルと比べられなくなることを添える', async () => {
+  it('ほかの項目も書け, 線に届いたかも次の問いとの差も確かめられないことを添える', async () => {
     const { confirmed } = await open([choosing()], [])
     const field = screen.getByRole('combobox', { name: '測る項目' })
     fireEvent.change(field, { target: { value: '' } })
     write('測る項目の名前', '苦情の件数')
     const note =
-      '書いた項目は自動では測れないので、次の問いで前のモデルと同じ行では比べられません。'
+      '書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ行で比べることもできません。'
     expect(screen.getByText(note)).toBeInTheDocument()
     const side = screen.getByRole('combobox', { name: '線の向き' })
     fireEvent.change(side, { target: { value: 'lower' } })

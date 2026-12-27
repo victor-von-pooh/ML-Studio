@@ -4,7 +4,7 @@ import { nameOf, useScreenNames } from './lib/names'
 import { againOf, type QuestionKind } from './lib/themes'
 import { AddAgain, Alert, Card, SECONDARY } from './ThemeParts'
 
-// 答えを決める画面の, 前のモデルと新しいモデルを同じ行で測った結果を出す所
+// 答えを決める画面の, 評価用の行で測った結果を出す所. 2 つ目からの問いでは, 前のモデルと並べて出す
 
 /** 表の 1 行 (名前と, 値と幅と, 値の読み方の注意) */
 function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
@@ -77,7 +77,18 @@ function ReportView({ report }: { report: Report }) {
   )
 }
 
-/** 前のモデルとの比較 (測っている間, 測り終えたとき, 測れないとき, 比べられないとき) */
+/** 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある) */
+function runningText({ compares, rows }: AnswerSource): string {
+  const count = rows === null ? '行' : ` ${rows.toLocaleString('ja-JP')} 行`
+  const work = compares
+    ? `前のモデルと新しいモデルを、評価用に取り分けた${count}で測っています。`
+    : rows === null
+      ? 'モデルが学習に使っていない行を取り分けて、測っています。データが大きいと、1 分ほどかかります。'
+      : `モデルを、評価用に取り分けた${count}で測っています。`
+  return `${work}終わるまで、ほかの欄を書いて待てます。`
+}
+
+/** 測った結果 (測っている間, 測り終えたとき, 測れないとき, 前のモデルと比べられないとき) */
 export function MeasuredCard({
   source,
   kind,
@@ -93,7 +104,7 @@ export function MeasuredCard({
 }) {
   const { measured, starting, failure, retry } = measuring
   if (!source.measures && source.unmatched === null) return null
-  const rows = source.rows === null ? '行' : ` ${source.rows.toLocaleString('ja-JP')} 行`
+  const { compares } = source
   const report = measured?.report ?? null
   const reason = failure ?? measured?.reason ?? null
   const question = askedOf(source)
@@ -104,7 +115,7 @@ export function MeasuredCard({
     </button>
   )
   return (
-    <Card title="前のモデルとの比較">
+    <Card title={compares ? '前のモデルとの比較' : '測った結果'}>
       {!source.measures ? (
         <div className="text-[15px] text-ink-2">
           <p>{`前のモデルと同じ行では比べられません。${source.unmatched}`}</p>
@@ -118,13 +129,17 @@ export function MeasuredCard({
         </>
       ) : starting ? (
         <p role="status" className="text-[15px] text-ink-2">
-          {`前のモデルと新しいモデルを、評価用に取り分けた${rows}で測っています。終わるまで、ほかの欄を書いて待てます。`}
+          {runningText(source)}
         </p>
       ) : reason !== null ? (
-        <Alert title="前のモデルと同じ行で測れませんでした。">
+        <Alert
+          title={
+            compares ? '前のモデルと同じ行で測れませんでした。' : '評価用の行では測れませんでした。'
+          }
+        >
           <p>{reason}</p>
-          {/* 「どれにするか」は, 比べられなければ言い切れない */}
-          {failure === null && kind !== 'choose' && (
+          {/* 前のモデルとの「どれにするか」は, 比べられなければ言い切れない */}
+          {failure === null && !(compares && kind === 'choose') && (
             <p>答えは、推論の結果の判定から決めてください。</p>
           )}
           {retryButton}

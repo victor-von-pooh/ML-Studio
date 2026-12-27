@@ -1325,7 +1325,10 @@ def test_metric_draft(answers: Measuring) -> None:
     assert seen["metrics"][0]["note"] is None
     assert "今のやり方と簡単なやり方" in seen["metrics"][1]["note"]
 
+    # 測る 1 つ目の問いは test_theme_first.py で確かめる
+    answers.detail = {}
     problem = answers.start()
+    answers.detail = {"output_form": "class"}
     assert answers.draft(problem)["metrics"] == []
 
     # 取り分けられない問題では, 同じ行で測らないので選ばせない

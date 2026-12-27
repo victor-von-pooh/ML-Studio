@@ -1,9 +1,12 @@
 """
 答えの元にする推論の結果と, 選べる答えを決めるモジュール
 
-前のモデルと同じ行で測った答えがあれば, それで決める. 無ければ, 推論の結果の
-判定で決める. 使い分けは decide だけで行い, 画面に出す選択肢と, 確定するときの
-確認は, どちらもここの値を使う
+評価用の行で測った答えがあれば, それで決める. 無ければ, 推論の結果の判定で決め
+る. 使い分けは decide だけで行い, 画面に出す選択肢と, 確定するときの確認は, どち
+らもここの値を使う
+
+1 つ目の問い (前の問いが無い問い) には比べる前のモデルが無いので, 新しいモデル
+だけを測る. 2 つ目からの問いでは, 前のモデルも同じ行で測る
 
 まだ言い切れないものは結論にしない. 推論の結果の判定の色と「使ってよいか」の
 答えは, 値の名前が同じでも意味が違う (判定の unclear は「差がはっきりしない」,
@@ -28,6 +31,7 @@ from ml_studio.theme_records import (
     DATA_METHODS,
     VERDICT_NAMES,
     Evaluation,
+    Evidence,
     Question,
 )
 from ml_studio.theme_store import Attached, StoredTheme, ThemeError
@@ -85,12 +89,13 @@ class Source(NamedTuple):
     parted: bool
 
 
-# 前のモデルと同じ行で測った結果. reply は推論の段階の測る API の返事 (測れなけ
-# れば None で, reason に理由), late は時間内に測り終わらなかったか, passing は時間
-# を置けば測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が
-# 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す.
-# refused は, 新しいモデルか評価の行の何かが合わないと, 推論の段階が断ったか. 足し
-# た列の値を入れた行で測ったときは, reply の widened に外した行の数などを足しておく
+# 評価用の行で測った結果. reply は推論の段階の測る API の返事 (測れなければ None
+# で, reason に理由), late は時間内に測り終わらなかったか, passing は時間を置けば
+# 測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が違っても
+# 測った結果は同じなので, 答えを求められなかっただけなら reply を残す. refused は,
+# 新しいモデルか評価の行の何かが合わないと, 推論の段階が断ったか. 足した列の値を入
+# れた行で測ったときは, reply の widened に外した行の数などを足しておく. 1 つ目の問
+# いでは, 前のモデルの話を文に出さないように, reply の first を真にしておく
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -379,9 +384,47 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
     return choices
 
 
+def is_answered(evidence: Sequence[Evidence]) -> bool:
+    """
+    測った結果を根拠にした答えかを返す関数
+
+    Parameters
+    ----------
+    evidence: Sequence[Evidence]
+        答えの根拠
+
+    Returns
+    ----------
+    answered: bool
+        測った結果が 1 つでもあれば True
+    """
+    answered = any(item.kind == "measurement" for item in evidence)
+
+    return answered
+
+
+def is_first(question: Question) -> bool:
+    """
+    比べる前のモデルが無い, 1 つ目の問いかを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        問い
+
+    Returns
+    ----------
+    first: bool
+        前提の答えが無く, 前の問題からデータを渡されてもいなければ True
+    """
+    first = question.passed is None and not question.premises
+
+    return first
+
+
 def is_measured(attached: Optional[Attached], source: Source) -> bool:
     """
-    前のモデルと同じ行で測ってから答える問いかを返す関数
+    評価用の行で測ってから答える問いかを返す関数
 
     Parameters
     ----------
@@ -393,20 +436,24 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     Returns
     ----------
     measured: bool
-        評価に使う行を取り分けていて, 残りの行だけを渡した問題に, 推論の
-        結果があれば True
+        評価に使う行を取り分けていて, 推論の結果があれば True. ただし 1 つ目
+        の問いでは, この問題のデータから取り分けた行で, 前に確定した答えがあれ
+        ばそれも測ったものであること (測らずに確定した答えは, 今までどおり推論
+        の結果の判定で見直す). 2 つ目からの問いでは, 残りの行だけを渡した問題
+        であること
     """
-    if attached is None:
+    if attached is None or source.result is None or source.parted:
         return False
-    evaluation, passed = used_evaluation(*attached), attached[1].passed
-    measured = (
-        evaluation is not None
-        and evaluation.set_aside is not None
-        and passed is not None
-        and passed.reason is None
-        and source.result is not None
-        and not source.parted
-    )
+    evaluation, question = used_evaluation(*attached), attached[1]
+    made = evaluation.set_aside if evaluation else None
+    if made is None:
+        return False
+    if is_first(question):
+        latest = question.latest()
+        return made.problem == question.problem and (
+            latest is None or is_answered(latest.evidence)
+        )
+    measured = question.passed is not None and question.passed.reason is None
 
     return measured
 
@@ -447,7 +494,8 @@ def rows_name(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     name: str
-        前のモデルと比べられたかで決まる呼び方
+        前のモデルと比べられたかで決まる呼び方 (1 つ目の問いでは, 比べた
+        ようには書かない)
     """
     name = COMPARED_ROWS if gap_reasons(reply) is None else ALONE_ROWS
 
@@ -499,14 +547,16 @@ def decide(
     method: Optional[str],
     measured: Optional[Measured],
     kind: str,
+    first: bool = False,
 ) -> Choices:
     """
     選べる答えと言い切れない理由を, 測った答えか推論の結果の判定から決める関数
 
     前のモデルと同じ行で測る問いの「どれにするか」は, 比べられなければ言い
-    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため. 測れたのに
-    答えが返らなければ, 測った結果と食い違わないように, どの問い方でも推論の結果
-    の判定では決めない
+    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため. 1 つ目の
+    問いの「どれにするか」は, 比べるものを使う人が決めるので, 測った数は見せる
+    だけにして, 推論の結果の判定で決める. 測れたのに答えが返らなければ, 測った
+    結果と食い違わないように, どの問い方でも推論の結果の判定では決めない
 
     Parameters
     ----------
@@ -515,9 +565,11 @@ def decide(
     method: Optional[str]
         評価の測り方. 評価が無ければ None
     measured: Optional[Measured]
-        前のモデルと同じ行で測った結果. 測らない問いでは None
+        評価用の行で測った結果. 測らない問いでは None
     kind: str
         問い方
+    first: bool = False
+        1 つ目の問いか (is_first の値)
 
     Returns
     ----------
@@ -529,6 +581,8 @@ def decide(
         return measured_choices(reply)
     choices = choices_of(source, method)
     if measured is None or kind == "describe":
+        return choices
+    if first and kind == "choose":
         return choices
     if reply is None and kind == "usable":
         return choices
@@ -690,8 +744,8 @@ def review_state(
     ----------
     state: dict[str, bool]
         renewed (答えを確定した後に新しい結果が出たか) と, decidable (答えの
-        元にする結果で, 答えを確定し直せるか. 前のモデルと同じ行で測って
-        から答える問いは, 開いて測るまで分からないので True)
+        元にする結果で, 答えを確定し直せるか. 評価用の行で測ってから答える
+        問いは, 開いて測るまで分からないので True)
     """
     if attached is None:
         return dict(UNREAD_STATE)

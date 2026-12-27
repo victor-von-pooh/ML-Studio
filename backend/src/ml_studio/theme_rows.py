@@ -466,6 +466,75 @@ async def write_sides(
     return sides
 
 
+async def cut_rows(
+    problems: ThemeProblems,
+    bundle: str,
+    problem: str,
+    data: EvaluationData,
+    used: EvaluationData,
+    digest: str,
+    place: Path,
+) -> tuple[EvaluationData, SetAside]:
+    """
+    問題のデータから評価に使う行を取り分けて書き, その記録を作る関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    bundle: str
+        学習に使った行を見分ける推論パッケージの識別子
+    problem: str
+        データのある問題の識別子
+    data: EvaluationData
+        問題のデータ
+    used: EvaluationData
+        評価に書いてあるデータ (取り分ける前のデータとして記録に残す)
+    digest: str
+        データのファイルの file_digest の値
+    place: Path
+        書くフォルダ (まだ無いもの)
+
+    Returns
+    ----------
+    cut: tuple[EvaluationData, SetAside]
+        評価に使う行の表と, 取り分けた記録
+
+    Raises
+    ----------
+    Unmatched
+        取り分けられない場合
+    """
+    sides = await write_sides(problems, bundle, data, place)
+    try:
+        rows, rest = (
+            EvaluationData(
+                source=side.source, loader=ROWS_LOADER, options=side.options
+            )
+            for side in (sides.evaluation, sides.rest)
+        )
+        rows_digest, rest_digest = [
+            await run_in_threadpool(file_digest, item.source)
+            for item in (rows, rest)
+        ]
+        made = SetAside(
+            problem=problem,
+            original=used,
+            original_digest=digest,
+            # 読めなければ空になり, 記録の形に合わないので使わない
+            evaluation_digest=rows_digest or "",
+            rest=rest,
+            rest_digest=rest_digest or "",
+            evaluation_rows=sides.evaluation.rows,
+            rest_rows=sides.rest.rows,
+            excluded_rows=sides.excluded,
+        )
+    except ValidationError as error:
+        raise Unmatched(UNFINISHED) from error
+
+    return rows, made
+
+
 async def take_rows(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -535,28 +604,8 @@ async def take_rows(
     await run_in_threadpool(store.clear_rows, found)
     place = store.rows_place(theme.id)
     try:
-        sides = await write_sides(problems, bundle, data, place)
-        rows, rest = (
-            EvaluationData(
-                source=side.source, loader=ROWS_LOADER, options=side.options
-            )
-            for side in (sides.evaluation, sides.rest)
-        )
-        rows_digest, rest_digest = [
-            await run_in_threadpool(file_digest, item.source)
-            for item in (rows, rest)
-        ]
-        made = SetAside(
-            problem=source,
-            original=used,
-            original_digest=digest,
-            # 読めなければ空になり, 記録の形に合わないので使わない
-            evaluation_digest=rows_digest or "",
-            rest=rest,
-            rest_digest=rest_digest or "",
-            evaluation_rows=sides.evaluation.rows,
-            rest_rows=sides.rest.rows,
-            excluded_rows=sides.excluded,
+        rows, made = await cut_rows(
+            problems, bundle, source, data, used, digest, place
         )
         await run_in_threadpool(
             store.set_aside, theme.id, evaluation, rows, made
@@ -564,8 +613,6 @@ async def take_rows(
     except BaseException as error:
         # 記録に残らない表は, もう使われないので置いておかない
         await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        if isinstance(error, ValidationError):
-            raise Unmatched(UNFINISHED) from error
         if isinstance(error, ThemeError) and error.status in (404, 409):
             raise Unmatched(CHANGED) from error
         raise
