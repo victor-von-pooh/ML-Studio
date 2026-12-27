@@ -640,7 +640,9 @@ class Measures:
         other, lost = None, None if alone else NO_ANSWERED
         if previous is not None:
             try:
-                other = await answer_bundle(self.problems, previous)
+                other = await answer_bundle(
+                    self.problems, stored.theme, question
+                )
             except Unmatched as error:
                 gone = error.why == NO_BUNDLE
                 lost = LOST_OTHER if gone else UNREAD_OTHER

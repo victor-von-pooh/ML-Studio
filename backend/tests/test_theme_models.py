@@ -213,6 +213,83 @@ class Carrying(Measuring):
 
         return bundle
 
+    def keep(self, problem: str, status: int = 200) -> None:
+        """
+        見直しの印の付いた問いを「このままでよい」とする関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        status: int = 200
+            返るはずの状態の数
+
+        Returns
+        ----------
+        None
+        """
+        (theme,) = self.themes()
+        path = (
+            f"/themes/{theme['id']}/questions/{self.question(problem)['id']}"
+        )
+        body = {"revision": theme["revision"]}
+        self.call("POST", f"{path}/kept", body, status)
+
+    def learn_again(self, number: int, pick: str) -> None:
+        """
+        1 つ目か 2 つ目の問題でモデルを学習し直し, そのモデルで答えを確定し直す関数
+
+        Parameters
+        ----------
+        number: int
+            問いの順の番号
+        pick: str
+            2 つ目の問いの答えで, 次の問いに引き継ぐと選ぶモデル
+
+        Returns
+        ----------
+        None
+        """
+        self.show(number)
+        made = {"id": "result-again", "created_at": "2999-01-01T00:00:00Z"}
+        self.results = [brief("good", **made)]
+        self.bundles["result-again"] = "b-5"
+        answer = "長く学習し直した答え"
+        if number == 1:
+            evidence = {"kind": "result", "id": made["id"], "problem": PROBLEM}
+            self.answer(
+                conclusion={
+                    **CONCLUSION,
+                    "answer": answer,
+                    "evidence": [evidence],
+                },
+                next_question=None,
+            )
+            self.show(2)
+        second = self.asked_problems[1]
+        self.settle(second, pick, following=None, answer=answer)
+
+    def forget(self) -> None:
+        """
+        テーマの記録を, 引き継いだモデルを問いに残していなかった形に戻す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        (theme,) = self.themes()
+        path = self.directory / theme["id"] / THEME_FILE
+        record = yaml.safe_load(path.read_text(encoding="utf-8"))
+        record["format_version"] = 7
+        for question in record["questions"]:
+            del question["inherited"]
+        text = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)
+        path.write_text(text, encoding="utf-8")
+
     def delete(self, problem: str) -> None:
         """
         問題を消す関数
@@ -460,11 +537,222 @@ def test_lost_new_model(answers: Carrying) -> None:
     assert (seen["previous"], seen["reverted"]) == (None, False)
 
 
+@pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
+def test_reselected(answers: Carrying, pick: str, number: int) -> None:
+    """
+    同じ答えで引き継ぐモデルを選び直して別の問いを足しても, 先に作った問いは始まり
+    にしたモデルと比べ続け, 後から足した問いは選び直したモデルと比べることを確かめる
+    関数
+
+    どのモデルも同じ列を使うので, 相手が替わっても測れてしまい, 気付けない
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    pick: str
+        先に作った問いに引き継ぐと選んだモデル
+    number: int
+        そのモデルを作った問いの順の番号
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, pick))
+    started = answers.draft(third)["previous"]
+    assert started["id"] == answers.asked_problems[number - 1]
+    answers.settle(third, None, following=None)
+
+    answers.show(2)
+    other = "new" if pick == "previous" else "previous"
+    done = answers.settle(second, other, following="別の条件ではどうか")
+    fourth = answers.solve(done)
+    chosen = answers.asked_problems[2 - number]
+    assert answers.problems[fourth]["source"] == chosen
+    assert answers.rival(fourth) == f"b-{3 - number}"
+
+    answers.show(3)
+    assert answers.problems[third]["source"] == started["id"]
+    assert answers.rival(third) == f"b-{number}"
+    assert answers.draft(third)["previous"] == started
+
+    # 前の答えが変わった印は付くが, 測った数は変わらないので, 答えをそのまま残せる.
+    # 残すと前提の番号は今の答えのものになるが, 比べる相手は替わらない
+    assert answers.question(third)["marks"] != []
+    answers.keep(third)
+    question = answers.question(third)
+    assert question["marks"] == []
+    basis = question["kept"]["basis"]["premises"]
+    assert [item["conclusion"] for item in basis] == [2]
+    assert answers.rival(third) == f"b-{number}"
+    assert answers.draft(third)["previous"] == started
+
+
+@pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
+def test_learned_again(answers: Carrying, pick: str, number: int) -> None:
+    """
+    引き継いだモデルの問題で学習し直して答えを確定し直すと, 次の問いは学習し直した
+    モデルと比べ, 前の答えのままでは残せないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    pick: str
+        次の問いに引き継ぐと選んだモデル
+    number: int
+        そのモデルを作った問いの順の番号
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, pick))
+    answers.settle(third, None, following=None)
+    answers.learn_again(number, pick)
+    answers.show(3)
+    assert answers.rival(third) == "b-5"
+    assert answers.draft(third)["previous"]["result"] == "result-again"
+    assert answers.question(third)["marks"] != []
+    answers.keep(third, 409)
+
+
+def test_learned_unselected(answers: Carrying) -> None:
+    """
+    2 つ目の問題で学習し直しても, その答えで前のモデルに選び直していれば, 先に作っ
+    た問いの比べる相手は替わらないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, "new"))
+    answers.learn_again(2, "previous")
+    answers.show(3)
+    assert answers.rival(third) == "b-2"
+
+
+def test_unmade_question(answers: Carrying) -> None:
+    """
+    問題をまだ作っていない問いと, 問題が消えて作り直す問いは, 最後に選んだモデル
+    から始まり, そのモデルと比べることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    answers.fail = {"make"}
+    done = answers.settle(second, "previous")
+    assert done["next"]["problem"] is None
+    answers.fail = set()
+    question = done["theme"]["questions"][2]["id"]
+    for pick, number in (("new", 2), ("previous", 1)):
+        answers.show(2)
+        theme = answers.settle(second, pick, following=None)["theme"]
+        theme = answers.make(theme, question, 201)
+        third = theme["questions"][2]["problem"]["id"]
+        answers.asked_problems[2:] = [third]
+        answers.show(3)
+        source = answers.asked_problems[number - 1]
+        assert answers.problems[third]["source"] == source
+        assert answers.rival(third) == f"b-{number}"
+        answers.delete(third)
+
+
+@pytest.mark.parametrize("pick", ["previous", "new"])
+def test_lost_started(answers: Carrying, pick: str) -> None:
+    """
+    引き継ぐモデルを選び直した後に, 先に作った問いに引き継いだモデルの問題が消えた
+    とき, 前の問いの新しいモデルに替わったことが画面に伝わり, それも消えていれば,
+    選び直したモデルとは黙って比べないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    pick: str
+        先に作った問いに引き継ぐと選んだモデル
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, pick))
+    answers.show(2)
+    other = "new" if pick == "previous" else "previous"
+    answers.settle(second, other, following=None)
+    answers.show(3)
+    answers.delete(PROBLEM if pick == "previous" else second)
+    seen = answers.draft(third)
+    previous = seen["previous"] and seen["previous"]["result"]
+    if pick == "previous":
+        assert (previous, seen["reverted"]) == ("result-of-2", True)
+        assert answers.rival(third) == "b-2"
+    else:
+        assert (previous, seen["reverted"]) == (None, False)
+
+
+def test_edited_premises(answers: Carrying) -> None:
+    """
+    前提を足しても, 引き継いだモデルと比べ続け, 引き継いだ問いを前提から外すと, 残
+    した前提のモデルと比べることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, "new"))
+    keys = ("text", "kind", "evaluation", "line", "margin", "compare")
+    premises = [
+        {"question": answers.question(problem)["id"], "conclusion": 1}
+        for problem in (PROBLEM, second)
+    ]
+    for asked, bundle in ((premises, "b-2"), (premises[:1], "b-1")):
+        (theme,) = answers.themes()
+        question = answers.question(third)
+        answers.call(
+            "PUT",
+            f"/themes/{theme['id']}/questions/{question['id']}",
+            {
+                **{key: question[key] for key in keys},
+                "premises": asked,
+                "problem": third,
+                "revision": theme["revision"],
+            },
+        )
+        assert answers.rival(third) == bundle
+
+
 def test_replaced_previous(answers: Carrying) -> None:
     """
+    引き継いだモデルを問いに残していなかった形 (バージョン 7) の記録では, 前の問い
+    で最後に選んだモデルと比べることを確かめる関数
+
     2 つ目の問いの答えを替えて, 3 つ目の問いの前のモデルが替わったとき, 前に確定
     した答えのままなら前に選んだモデルから, 確定し直せば今の前のモデルから, 次の
-    問いが始まることを確かめる関数
+    問いが始まる
 
     Parameters
     ----------
@@ -478,6 +766,8 @@ def test_replaced_previous(answers: Carrying) -> None:
     second = answers.begin()
     third = answers.solve(answers.settle(second, "previous"))
     answers.settle(third, "previous", following=None)
+    answers.forget()
+    assert answers.rival(third) == "b-1"
     answers.show(2)
     answers.settle(second, "new", following=None)
     answers.show(3)
@@ -620,6 +910,7 @@ def test_old_record(answers: Carrying) -> None:
     record = yaml.safe_load(path.read_text(encoding="utf-8"))
     record["format_version"] = 4
     for question in record["questions"]:
+        del question["inherited"]
         for conclusion in question["conclusions"]:
             del conclusion["carried"]
     text = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)
@@ -628,6 +919,8 @@ def test_old_record(answers: Carrying) -> None:
     (found,) = answers.themes()
     assert found["broken"] is False
     assert [item["marks"] for item in found["questions"]] == [[], [], []]
+    for question in theme["questions"]:
+        question["inherited"] = None
     assert found["questions"] == theme["questions"]
     assert answers.rival(third) == "b-2"
     # 読むだけでは書き直さない

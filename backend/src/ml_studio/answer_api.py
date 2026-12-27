@@ -45,6 +45,7 @@ from ml_studio.theme_models import (
     carried_record,
     check_left,
     chosen_previous,
+    inherited_record,
     is_reverted,
     learns_policies,
     previous_model,
@@ -687,6 +688,8 @@ async def make_problem(
         if source is None:
             raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
+        # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
+        question = question.model_copy(update={"inherited": None})
         handed = await hand_rows(problems, store, found, question, source)
         environment = await passed_environment(
             problems, theme, question, names
@@ -708,6 +711,7 @@ async def make_problem(
                 handed.passed,
                 handed.separated,
                 uncarried,
+                inherited_record(theme, question, names),
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):

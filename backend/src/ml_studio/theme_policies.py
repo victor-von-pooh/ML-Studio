@@ -28,7 +28,7 @@ from ml_studio.theme_drafts import (
     mapping,
     read_settings,
 )
-from ml_studio.theme_models import carried_model, previous_question
+from ml_studio.theme_models import compared_model
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationBase,
@@ -570,8 +570,7 @@ async def passed_environment(
         実験の中の, 環境のコピーの場所. 方策の問いでないか, 残っていなければ None
     """
     evaluation = theme.evaluation(question.evaluation)
-    previous = previous_question(theme, question)
-    model = carried_model(previous, names, True) if previous else None
+    model = compared_model(theme, question, names)
     if model is None or evaluation is None or not evaluation.runs_policies():
         return None
     try:

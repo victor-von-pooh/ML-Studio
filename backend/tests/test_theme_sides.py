@@ -367,6 +367,52 @@ def latest(answers: Siding, problem: str) -> dict[str, Any]:
     return dict(question["conclusions"][-1])
 
 
+def test_reselected(answers: Siding) -> None:
+    """
+    同じ答えで引き継ぐモデルを選び直して別の問いを足しても, 先に作った問いは始まりに
+    したモデルと見比べ続けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Siding
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    answers.open(second)
+    answers.compare(12, 2)
+    made = []
+    for text, pick in (("1 つ目", "previous"), ("2 つ目", "new")):
+        seen = answers.seen(second)
+        done = answers.answer(
+            second,
+            question={
+                "text": "層を足すと良くなるか",
+                "kind": "choose",
+                "compare": ["新しいモデル", "前のモデル"],
+            },
+            conclusion={
+                **CONCLUSION,
+                "verdict": None,
+                "evidence": sent_evidence(seen),
+                "carries": pick,
+            },
+            next_question={"text": text, "kind": "describe"},
+            measurement=seen["measurement"],
+            previous=answers.draft(second)["previous"]["result"],
+        )
+        made.append(done["next"]["problem"])
+    answers.results = [brief("unknown", id="result-later")]
+    answers.bundles["result-later"] = "b-later"
+    for problem, bundle in zip(made, (OLD, NEW), strict=True):
+        answers.solved, answers.record = problem, None
+        answers.open(problem)
+        assert set(answers.started[-1]["bundles"]) == {"b-later", bundle}
+
+
 def test_compare_first(answers: Siding) -> None:
     """
     見比べる前は「どれにするか」に答えられず, 始めた見比べの続きを開けることを

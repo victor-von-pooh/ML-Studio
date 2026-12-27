@@ -31,7 +31,7 @@ from ml_studio.theme_environments import (
     read_places,
 )
 from ml_studio.theme_models import (
-    carried_model,
+    compared_model,
     evidence_model,
     previous_question,
 )
@@ -1250,7 +1250,8 @@ class Trials:
         simulation = await read_simulation(self.problems, source.result)
         seen, run = {source.result["id"]}, None
         if previous is not None:
-            model = carried_model(previous, await self.problems.names(), True)
+            names = await self.problems.names()
+            model = compared_model(theme, question, names)
             if model is not None:
                 run = await read_run(self.problems, model.result)
                 seen.add(model.result)

@@ -4,7 +4,8 @@
 答えを確定するときに, 次の問いに引き継ぐモデルを, 新しいモデルと前のモデルから
 選ぶ. 次の問いで比べる相手と, 次の問題の答えとデータを引き継ぐ元は, どちらもここ
 で決めたモデルから決める. 別々に決めると, 選ばなかった問題の設定から始めて, 選んだ
-モデルと比べることになる
+モデルと比べることになる. 次の問題を作った後は, 前の問いで別のモデルを選び直しても,
+作ったときに引き継いだモデルと比べ続ける
 """
 
 from collections.abc import Collection, Sequence
@@ -14,6 +15,7 @@ from ml_studio.theme_records import (
     Carried,
     ConclusionDraft,
     Evidence,
+    Inherited,
     Question,
     Theme,
 )
@@ -225,9 +227,15 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     ----------
     previous: Optional[Question]
         前提にした問いのうち, 答えの根拠に推論の結果 (方策を比べる問いでは, 学習
-        した実験) がある最初のもの. 無ければ None
+        した実験) がある最初のもの. 問題を作ったときにモデルを引き継いだ問いがあ
+        れば, それを先に見る. 無ければ None
     """
-    premises = [theme.question(item.question) for item in question.premises]
+    kept = question.inherited
+    asked = sorted(
+        (item.question for item in question.premises),
+        key=lambda item: kept is None or item != kept.question,
+    )
+    premises = [theme.question(item) for item in asked]
     previous = next(
         (
             item
@@ -243,6 +251,48 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     )
 
     return previous
+
+
+def compared_model(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Optional[Model]:
+    """
+    問いで比べる相手にする, 前のモデルを返す関数
+
+    問題を作ったときに引き継いだモデルがあれば, 前の問いで後から別のモデルを選んで
+    いても, 引き継いだほうを返す. 同じ問題で作り直したモデルで前の問いの答えを確定し
+    直していれば, 前の問いの答えが新しくなったので, 作り直したほうにする. 引き継いだ
+    モデルの問題が消えていれば, 比べる相手が無くならないように, 前の問いの新しいモデ
+    ルにする
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    model: Optional[Model]
+        前のモデル. 引き継いだ記録が無ければ, 前の問いの carried_model の値. 前の
+        問いが無ければ None
+    """
+    previous = previous_question(theme, question)
+    if previous is None:
+        return None
+    policy = learns_policies(theme, previous)
+    model, kept = carried_model(previous, names, policy), question.inherited
+    if kept is None or kept.question != previous.id:
+        return model
+    if kept.problem not in names:
+        return made_model(previous, policy)
+    if model is None or model.problem != kept.problem:
+        model = Model(kept.problem, kept.result)
+
+    return model
 
 
 def previous_model(
@@ -266,12 +316,7 @@ def previous_model(
         前のモデル. 前の問いが無いか, モデルを作った問題が消えていて, 答えと
         データを引き継げなければ None
     """
-    previous = previous_question(theme, question)
-    model = (
-        carried_model(previous, names, learns_policies(theme, previous))
-        if previous
-        else None
-    )
+    model = compared_model(theme, question, names)
     if model is not None and model.problem not in names:
         return None
 
@@ -300,10 +345,51 @@ def is_reverted(
         前の問いが無いか, 選んだモデルを引き継いでいれば False
     """
     previous = previous_question(theme, question)
-    chosen = chosen_previous(previous) if previous else None
-    reverted = chosen is not None and chosen.problem not in names
+    if previous is None:
+        return False
+    made = made_model(previous, learns_policies(theme, previous))
+    if made is None or compared_model(theme, question, names) != made:
+        return False
+    # 問題を作った後に消えたか, 作る前に消えていて, 引き継げなかったか
+    reverted = any(
+        chosen is not None and chosen.problem not in {*names, made.problem}
+        for chosen in (question.inherited, chosen_previous(previous))
+    )
 
     return reverted
+
+
+def inherited_record(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Optional[Inherited]:
+    """
+    次の問題に引き継ぐモデルを, 問いに残す記録にする関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        これから問題を作る問い
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    inherited: Optional[Inherited]
+        前の問いと, previous_model の値. 前のモデルが無ければ None
+    """
+    previous = previous_question(theme, question)
+    model = previous_model(theme, question, names)
+    inherited = (
+        Inherited(
+            question=previous.id, problem=model.problem, result=model.result
+        )
+        if previous and model
+        else None
+    )
+
+    return inherited
 
 
 def carried_record(

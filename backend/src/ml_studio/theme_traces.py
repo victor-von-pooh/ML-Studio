@@ -32,7 +32,7 @@ from ml_studio.theme_columns import (
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_models import carried_model, previous_question
+from ml_studio.theme_models import compared_model, previous_question
 from ml_studio.theme_numbers import (
     count_inside,
     held_numbers,
@@ -412,7 +412,8 @@ class Tracing:
             return measured
         sure = False
         with suppress(StageError):
-            model = carried_model(previous, await self.problems.names())
+            names = await self.problems.names()
+            model = compared_model(theme, question, names)
             # 行を取り分けたモデルが学習に使った行は, 取り分けるときに除いてある
             if model is None or model.problem == made.problem:
                 return measured

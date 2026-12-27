@@ -676,11 +676,8 @@ class Sides:
         bundle = text(detail.get("bundle_id"))
         if not is_identifier(bundle):
             return Pair(None, None, LOST_NEW)
-        previous = previous_question(stored.theme, question)
-        if previous is None:
-            return None
         try:
-            other = await answer_bundle(self.problems, previous)
+            other = await answer_bundle(self.problems, stored.theme, question)
         except Unmatched as error:
             gone = error.why == NO_BUNDLE
             return Pair(bundle, None, LOST_OTHER if gone else UNREAD_OTHER)
