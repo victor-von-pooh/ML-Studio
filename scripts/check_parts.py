@@ -33,6 +33,11 @@ parts/finder-buttons.tsx も, Finder を使う 3 つのアプリ (問題の設�
 frontend/src/components/finder-buttons.tsx) と比べる. 無いときも違うときも
 差に数える (Finder を使わなくなったアプリに気付くため).
 
+数値の配列の表示の正 parts/array-view.tsx と parts/array-view-utils.ts も, 使う 2 つの
+アプリ (データの分析と推論の段階) のコピー (frontend/src/components/ の同じ名前)
+と比べる. コピーが無いときは「まだコピーしていません」と出すだけにし (アプリに
+順に入れるため), 違うときは差に数える.
+
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
 (git submodule update --init) 動かす
@@ -85,6 +90,10 @@ FINDER_COPIES = {
         ("ML-Provide", "ml_provide"),
     )
 }
+
+# 数値の配列の表示の正の名前と, それを使うアプリ (コピーは各アプリの COPY_DIR に置く)
+ARRAY_NAMES = ("array-view.tsx", "array-view-utils.ts")
+ARRAY_APPS = ("ML-Fathom", "ML-Provide")
 
 # 語の表をコピーするライブラリ (ML-Studio の submodule に無い)
 LIBRARIES = ("ML-Quest", "ML-EDA", "ML-Inference", "ML-Found")
@@ -379,6 +388,39 @@ def report_finder(root: Path) -> list[str]:
     return differences
 
 
+def report_array(root: Path) -> list[str]:
+    """
+    数値の配列の表示のコピーの比べの結果を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        ML-Studio のリポジトリのルート
+
+    Returns
+    ----------
+    differences: list[str]
+        正と違うコピーの説明 (無いコピーは数えない)
+    """
+    # 正のハッシュと, 使うアプリのコピー (取っていない submodule は report が
+    # 数えるので飛ばす. 無いコピーは, アプリに順に入れるので数えない)
+    differences: list[str] = []
+    for name in ARRAY_NAMES:
+        canon = root / CANON_DIR / name
+        print(f"{CANON_DIR / name}: {digest(canon)[:12]}")
+    for app in ARRAY_APPS:
+        if not (root / app / "frontend").is_dir():
+            continue
+        for name in ARRAY_NAMES:
+            place = COPY_DIR / name
+            compare_word_copy(
+                root / CANON_DIR / name, root / app / place,
+                f"{app}: {place}", differences, False
+            )
+
+    return differences
+
+
 def main(argv: list[str] | None = None) -> int:
     """
     5 つのアプリのコピーを比べる関数
@@ -413,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     missing = [
         name for name in (
             *NAMES, WORDS_NAME, STAGE_NAMES_NAME, UNEXPECTED_NAME,
-            *FINDER_NAMES
+            *FINDER_NAMES, *ARRAY_NAMES
         )
         if not (root / CANON_DIR / name).is_file()
     ]
@@ -430,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         + report_stage_names(root)
         + report_unexpected(root)
         + report_finder(root)
+        + report_array(root)
     )
     code = 1 if args.strict and differences else 0
 
