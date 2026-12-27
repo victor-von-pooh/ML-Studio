@@ -9,10 +9,15 @@
 行を置くのは, 答えを確定したときに使うテーマのフォルダ. 評価のバージョンは行の表の
 場所からも決まるので, 確定した後に場所を動かすと, 測り直しになるため. 確定するまでは
 テーマとして一覧に出さず, 問題の設定にも何も書かない
+
+答えを確定した後に学習し直すと, 新しいモデルが評価に使う行を学習に使っていたり, 問題
+のデータが替わっていたりする. 次の問いがまだ無ければ, 新しいモデルに合わせて行を取り
+直す. 次の問いがあれば, そちらも同じ行で測っているので替えない
 """
 
 import asyncio
 import logging
+import shutil
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -32,12 +37,20 @@ from ml_studio.theme_measures import (
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     AnswerInput,
+    EvaluationData,
     EvaluationInput,
     FirstRows,
     QuestionDraft,
     same_reading,
 )
-from ml_studio.theme_results import Measured, Source, decide
+from ml_studio.theme_results import (
+    Measured,
+    Source,
+    decide,
+    is_first,
+    is_measured,
+    used_evaluation,
+)
 from ml_studio.theme_rows import (
     BROKEN_BUNDLE,
     NO_BUNDLE,
@@ -54,12 +67,16 @@ from ml_studio.theme_rows import (
     problem_file,
 )
 from ml_studio.theme_store import (
+    AGAIN_FILE,
+    FIRST_FILE,
     THEME_FILE,
     Attached,
     StoredTheme,
     ThemeStore,
     first_theme,
     new_id,
+    open_theme,
+    replace_rows,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -90,6 +107,16 @@ FIRST_REASONS = {
     ),
 }
 
+# 前の答えを確定した後に学習し直したときに, どの行で測ったかの文
+RENEWED_ROWS = (
+    "学習し直したモデルに合わせて、評価用の行を取り直しました。前の答えとは別の"
+    "行で測っています。"
+)
+KEPT_ROWS = (
+    "学習し直したモデルに合わせて評価用の行を取り直せなかったので、前の答えと"
+    "同じ行で測っています。{}"
+)
+
 # 測るだけのテーマに入れる, 目指すことと問いと比べるもの. 記録には残らない
 UNWRITTEN = "まだ書いていません。"
 
@@ -102,11 +129,13 @@ class Origin(NamedTuple):
 
 
 # 測って分かったこと. standing は今の結果から言えること, attached は測る間だけ使う
-# テーマと問い, rows は先に取り分けた行 (取り分けられなければどちらも None)
+# テーマと問い, rows は答えを確定するときに評価へ書く行 (取り分けられなければどちら
+# も None), note は行を取り直したことか, 取り直せなかったことの文
 class Looked(NamedTuple):
     standing: Standing
     attached: Optional[Attached]
     rows: Optional[FirstRows]
+    note: Optional[str] = None
 
 
 def first_reason(why: Why) -> str:
@@ -171,7 +200,98 @@ def first_attached(
     return attached
 
 
-# まだテーマに付いていない問題のために, 行を取り分けて覚えておくもの
+def renews(attached: Optional[Attached], source: Source) -> bool:
+    """
+    1 つ目の答えを確定した後に学習し直していて, 評価に使う行を取り直してよいか
+    を返す関数
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだ付いていなければ None
+    source: Source
+        答えの元にするもの
+
+    Returns
+    ----------
+    renews: bool
+        確定した後に新しい推論の結果が出ていて, 同じ評価を使う問いがほかに無け
+        れば True
+    """
+    if attached is None or attached[0].theme is None or not source.renewed:
+        return False
+    if not is_first(attached[1]) or not is_measured(attached, source):
+        return False
+    used = attached[1].evaluation
+    sharing = [
+        item for item in attached[0].theme.questions if item.evaluation == used
+    ]
+
+    return len(sharing) == 1
+
+
+def renewed_attached(attached: Attached, rows: FirstRows) -> Attached:
+    """
+    評価に使う行を取り直した行に替えた, 測る間だけ使うテーマを作る関数
+
+    Parameters
+    ----------
+    attached: Attached
+        問題の付いたテーマと問い
+    rows: FirstRows
+        取り直した行
+
+    Returns
+    ----------
+    renewed: Attached
+        行だけを替えたテーマと問い. ファイルには書かない
+    """
+    stored, question = attached
+    if stored.theme is None:
+        return attached
+    theme = stored.theme.model_copy(deep=True)
+    replace_rows(theme, rows)
+    renewed = (stored._replace(theme=theme), question)
+
+    return renewed
+
+
+async def read_origin(
+    view: Mapping[str, Any], detail: Mapping[str, Any]
+) -> Origin:
+    """
+    何から行を取り分けるかを読む関数
+
+    Parameters
+    ----------
+    view: Mapping[str, Any]
+        問題の設定の段階の GET /problems/{識別子} の応答
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    origin: Origin
+        推論パッケージとデータ
+
+    Raises
+    ----------
+    Unmatched
+        推論パッケージか, 1 つの表のファイルが分からない場合
+    """
+    bundle = text(detail.get("bundle_id"))
+    if bundle is None or not is_identifier(bundle):
+        raise Unmatched(NO_BUNDLE)
+    place = problem_file(view)
+    digest = await run_in_threadpool(file_digest, place) if place else None
+    if digest is None:
+        raise Unmatched(NOT_FILE)
+    origin = Origin(bundle, digest)
+
+    return origin
+
+
+# 1 つ目の問いのために, 行を取り分けて覚えておくもの
 class Firsts:
     def __init__(
         self, problems: ThemeProblems, store: ThemeStore, measures: Measures
@@ -184,6 +304,9 @@ class Firsts:
         # 問題の識別子から, 取り分けられなかったものと理由. 線を直すたびに
         # 試し直さないため
         self.failed: dict[str, tuple[Origin, Why]] = {}
+        # 問題の識別子から, 取り直しても今の評価と同じ行だったものと, その行の
+        # 表の sha256
+        self.settled: dict[str, tuple[Origin, str]] = {}
 
     async def look(
         self,
@@ -292,30 +415,161 @@ class Firsts:
         Unmatched
             取り分けられない場合
         """
-        bundle = text(detail.get("bundle_id"))
-        if bundle is None or not is_identifier(bundle):
-            raise Unmatched(NO_BUNDLE)
-        place = problem_file(view)
-        digest = await run_in_threadpool(file_digest, place) if place else None
-        if digest is None:
-            raise Unmatched(NOT_FILE)
-        origin = Origin(bundle, digest)
+        origin = await read_origin(view, detail)
         async with self.locks[problem]:
             found = await run_in_threadpool(self.store.read_first, problem)
             if found is not None and self.fits(found, origin, evaluation):
                 return found
-            before, why = self.failed.get(problem, (None, None))
-            if why is not None and before == origin and not retry:
-                raise Unmatched(why)
-            try:
-                rows = await self.cut(problem, view, evaluation, origin)
-            except Unmatched as error:
-                self.failed[problem] = (origin, error.why)
-                raise
-            self.failed.pop(problem, None)
+            rows = await self.cut(
+                problem,
+                view,
+                evaluation.data,
+                origin,
+                (new_id(), new_id()),
+                retry,
+            )
+            await self.record(rows, FIRST_FILE)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
             if found is not None:
                 await run_in_threadpool(self.store.drop_first, found.theme)
+
+        return rows
+
+    async def look_again(
+        self,
+        problem: str,
+        view: Mapping[str, Any],
+        detail: Mapping[str, Any],
+        source: Source,
+        attached: Attached,
+        asked: Asked,
+        reuse: bool = False,
+        wait: bool = True,
+    ) -> Looked:
+        """
+        1 つ目の答えを確定した後に学習し直したモデルを, 取り直した行で測る関数
+
+        答えを確定し直すまで, 取り直した行をテーマには書かない. 取り直しても同
+        じ行になるか, 取り直せなければ, 前の答えと同じ行で測る (学習に使った行は
+        除かれる)
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        view: Mapping[str, Any]
+            問題の設定の段階の GET /problems/{識別子} の応答
+        detail: Mapping[str, Any]
+            推論の段階の GET /results/{識別子} の応答
+        source: Source
+            答えの元にするもの
+        attached: Attached
+            問題の付いたテーマと問い (renews が True を返すもの)
+        asked: Asked
+            書きかけの問い方と線
+        reuse: bool = False
+            覚えている結果があれば, 答えだけを求め直すか
+        wait: bool = True
+            前に取り直せなかったか, 時間内に測り終わらなかったものを, もう一度
+            試すか
+
+        Returns
+        ----------
+        looked: Looked
+            測って分かったこと
+        """
+        rows = note = None
+        try:
+            rows = await self.retake(
+                problem, view, detail, attached, wait and not reuse
+            )
+        except Unmatched as error:
+            note = KEPT_ROWS.format(first_reason(error.why))
+        if rows is not None:
+            attached, note = renewed_attached(attached, rows), RENEWED_ROWS
+        used = used_evaluation(*attached)
+        standing = await self.measures.look(
+            problem,
+            attached,
+            used.method if used else None,
+            source,
+            asked,
+            reuse,
+            wait,
+        )
+        looked = Looked(standing, attached, rows, note)
+
+        return looked
+
+    async def retake(
+        self,
+        problem: str,
+        view: Mapping[str, Any],
+        detail: Mapping[str, Any],
+        attached: Attached,
+        retry: bool,
+    ) -> Optional[FirstRows]:
+        """
+        学習し直したモデルに合わせて, 評価に使う行を取り直す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        view: Mapping[str, Any]
+            問題の設定の段階の GET /problems/{識別子} の応答
+        detail: Mapping[str, Any]
+            推論の段階の GET /results/{識別子} の応答
+        attached: Attached
+            問題の付いたテーマと問い
+        retry: bool
+            前に取り直せなかったものを, もう一度試すか
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            取り直した行. 今の評価の行と同じになれば None
+
+        Raises
+        ----------
+        Unmatched
+            取り直せない場合
+        ThemeError
+            待っている間に, ほかの画面でテーマが直されていれば 409
+        """
+        stored, evaluation = attached[0], used_evaluation(*attached)
+        made = evaluation.set_aside if evaluation else None
+        if evaluation is None or made is None:
+            return None
+        origin = await read_origin(view, detail)
+        # 同じテーマで次の問題を作っている間は待つ. 記録する前の行を, 使われてい
+        # ないものとして消さないため
+        async with self.problems.making[stored.id]:
+            now = await run_in_threadpool(self.store.read, stored.id)
+            open_theme(now, stored.revision)
+            found = await run_in_threadpool(
+                self.store.read_again, stored.id, problem
+            )
+            if (
+                found is not None
+                and found.evaluation == evaluation.id
+                and origin == Origin(found.bundle, found.made.original_digest)
+            ):
+                return found
+            settled = (origin, made.evaluation_digest)
+            if self.settled.get(problem) == settled:
+                return None
+            # 前に取り直して確定しなかった行は, もう使わない
+            await run_in_threadpool(self.store.clear_rows, stored)
+            ids = (stored.id, evaluation.id)
+            rows = await self.cut(
+                problem, view, problem_data(view), origin, ids, retry
+            )
+            if rows.made.evaluation_digest == made.evaluation_digest:
+                await self.discard(rows)
+                self.settled[problem] = settled
+                return None
+            await self.record(rows, AGAIN_FILE)
 
         return rows
 
@@ -353,11 +607,13 @@ class Firsts:
         self,
         problem: str,
         view: Mapping[str, Any],
-        evaluation: EvaluationInput,
+        used: Optional[EvaluationData],
         origin: Origin,
+        ids: tuple[str, str],
+        retry: bool,
     ) -> FirstRows:
         """
-        評価に使う行を取り分け, どの問題のものかを書いておく関数
+        評価に使う行を取り分けて, 表に書く関数
 
         Parameters
         ----------
@@ -365,31 +621,38 @@ class Firsts:
             問題の識別子
         view: Mapping[str, Any]
             問題の設定の段階の GET /problems/{識別子} の応答
-        evaluation: EvaluationInput
-            書きかけの評価
+        used: Optional[EvaluationData]
+            評価に書くデータ
         origin: Origin
             推論パッケージとデータ
+        ids: tuple[str, str]
+            行を置くテーマと, その行を使う評価の識別子
+        retry: bool
+            前に取り分けられなかったものを, もう一度試すか
 
         Returns
         ----------
         rows: FirstRows
-            取り分けた行
+            取り分けた行. record で書くまで, 記録は残らない
 
         Raises
         ----------
         Unmatched
             取り分けられない場合
         """
-        data, used = problem_data(view), evaluation.data
-        if data is None:
-            raise Unmatched(UNREAD)
-        if used is None or used.source != data.source:
-            raise Unmatched(OTHER_DATA)
-        if not same_reading(data, used):
-            raise Unmatched(OTHER_DATA)
-        theme_id = new_id()
+        before, why = self.failed.get(problem, (None, None))
+        if why is not None and before == origin and not retry:
+            raise Unmatched(why)
+        theme_id, evaluation_id = ids
         place = self.store.rows_place(theme_id)
         try:
+            data = problem_data(view)
+            if data is None:
+                raise Unmatched(UNREAD)
+            if used is None or used.source != data.source:
+                raise Unmatched(OTHER_DATA)
+            if not same_reading(data, used):
+                raise Unmatched(OTHER_DATA)
             table, made = await cut_rows(
                 self.problems,
                 origin.bundle,
@@ -399,20 +662,81 @@ class Firsts:
                 origin.digest,
                 place,
             )
-            rows = FirstRows(
-                theme=theme_id,
-                evaluation=new_id(),
-                bundle=origin.bundle,
-                data=table,
-                made=made,
-            )
-            await run_in_threadpool(self.store.write_first, rows)
         except BaseException as error:
-            # 記録に残らない表は, もう使われないので置いておかない
-            await run_in_threadpool(self.store.drop_first, theme_id)
+            await self.remove(theme_id, place)
+            if isinstance(error, Unmatched):
+                self.failed[problem] = (origin, error.why)
+            raise
+        self.failed.pop(problem, None)
+        rows = FirstRows(
+            theme=theme_id,
+            evaluation=evaluation_id,
+            bundle=origin.bundle,
+            data=table,
+            made=made,
+        )
+
+        return rows
+
+    async def record(self, rows: FirstRows, name: str) -> None:
+        """
+        取り分けた行が, どの問題のものかを書いておく関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行
+        name: str
+            記録のファイルの名前
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        Unmatched
+            書けない場合. 行の表も消す
+        """
+        try:
+            await run_in_threadpool(self.store.write_first, rows, name)
+        except BaseException as error:
+            await self.discard(rows)
             if isinstance(error, OSError):
                 LOGGER.warning("取り分けた行の記録を書けません: %s", error)
                 raise Unmatched(UNFINISHED) from error
             raise
 
-        return rows
+    async def discard(self, rows: FirstRows) -> None:
+        """
+        取り分けた行を, 使わずに消す関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行
+
+        Returns
+        ----------
+        None
+        """
+        await self.remove(rows.theme, Path(rows.data.source).parent)
+
+    async def remove(self, theme_id: str, place: Path) -> None:
+        """
+        記録に残らない行の表を消す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            行を置いたテーマの識別子
+        place: Path
+            行の表のフォルダ
+
+        Returns
+        ----------
+        None
+        """
+        await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
+        # まだ確定していなければ, テーマのフォルダも要らない
+        await run_in_threadpool(self.store.drop_first, theme_id)
