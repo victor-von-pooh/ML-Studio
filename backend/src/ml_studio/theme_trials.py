@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 from ml_quest import METRIC_NAMES, USABLE_NAMES
-from ml_quest.conclusion import MISSED, REACHED, WIDE_LINE
+from ml_quest.conclusion import MISSED, REACHED, SAME_STARTS, WIDE_LINE
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
@@ -1256,8 +1256,15 @@ class Trials:
                 seen.add(model.result)
             if run is None:
                 return Match(source.result, None, lost=LOST_OTHER)
+        # 答えに使わなかった方策も, 同じ種で先に動かしていれば数える. 後の問いで動か
+        # したものは, この方策を選ぶ前には見ていない
+        used, latest = used_evaluation(stored, question), source.result["id"]
+        options = (used and used.data and used.data.options) or {}
+        tried = await run_in_threadpool(self.store.read_tried, stored.id)
+        runs = [*tried.get(str(options.get("seed")), []), latest]
+        seen.update(runs[: runs.index(latest)])
         # 評価を引き継いだ問いは, どれも同じ種で比べている
-        for item in theme.questions:
+        for item in theme.questions if previous is not None else []:
             for past in item.conclusions:
                 made = evidence_model(past.evidence, None, True)
                 if item.evaluation == question.evaluation and made:
@@ -1455,18 +1462,27 @@ class Trials:
             view = trials_view(UNMATCHED, asked, None, copied)
             return Measured(None, match.lost, trials=view)
         body = self.body(attached, match, asked)
-        episodes = body["evaluation"]["data"]["options"].get("episodes")
+        options = body["evaluation"]["data"]["options"]
+        episodes = options.get("episodes")
         places = places_of(attached, match)
         late = None if single else late_margin(attached[1], asked.margin)
         # 1 つだけを動かすときは, いつもその方策を学習した環境で動かすので, 選ばせない
         renewed = single and places.waits()
+        # 学習・評価の段階は, 2 つを比べる前提で 3 つ目から伝える. 1 つだけを動かすときは,
+        # 2 つ目から良いほうを選んだことになる
+        second = single and match.compared == 2
+        picked = SAME_STARTS.format(count=episodes, compared=match.compared)
         noted: dict[str, Any] = {
             "environment": OWN_NAME if renewed else places.name,
             "differs": places.differs and not single,
             "chosen": places.chosen,
             "confirmed": places.base.simulated_at is not None,
             "simple": "line" in body["question"],
-            "limits": [*places.limits(single), *([late] if late else [])],
+            "limits": [
+                *places.limits(single),
+                *([late] if late else []),
+                *([picked] if second else []),
+            ],
         }
 
         def view_of(
@@ -1497,6 +1513,13 @@ class Trials:
         state = str(record.get("status"))
         view = view_of(state, record)
         reply = dict(mapping(record.get("result"))) if state == DONE else None
+        if reply is not None and match.policy is not None:
+            await run_in_threadpool(
+                self.store.add_tried,
+                attached[0].id,
+                options.get("seed"),
+                [match.policy["id"]],
+            )
         measured = Measured(reply, trials=view)
 
         return measured

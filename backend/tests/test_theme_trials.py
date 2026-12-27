@@ -9,6 +9,7 @@ from typing import Any, Optional
 import pytest
 from fastapi import FastAPI, HTTPException
 from ml_dashboard.core import policy_trials as trials
+from ml_quest.conclusion import SAME_STARTS
 from test_answers import CONCLUSION, PROBLEM, Answers
 from test_measures import sent_evidence
 
@@ -1863,3 +1864,88 @@ def test_line_removed_while_stopped(answers: Trying) -> None:
     seen = answers.seen(PROBLEM, "describe")
     assert seen["trials"]["state"] == "stopped"
     assert len(answers.started) == 1
+
+
+def test_retrained_count(answers: Trying) -> None:
+    """
+    学習し直しながら同じ種で動かした方策の数が, 環境を変えても, 答えを確定して次の問
+    いに進んでも減らず, 答えの限界に残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+
+    def train(job: str, problem: str, day: int, code: str) -> None:
+        answers.losses[job], answers.rewards[job] = 2, 1.0
+        answers.codes[job] = code
+        answers.finishes[job] = f"2099-01-0{day}T00:00:00+09:00"
+        answers.copy_environment(job)
+        answers.learned.append((job, problem))
+
+    def told(count: int) -> str:
+        return str(SAME_STARTS.format(count=100, compared=count))
+
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.8}
+    answers.codes[FIRST] = "1" * 64
+    answers.copy_environment(FIRST)
+    answers.run(PROBLEM, simulator=True, **sent)
+    for _ in range(2):
+        first = answers.seen(PROBLEM, **sent)
+        assert first["trials"]["state"] == "done"
+        assert "個の方策を比べてきた" not in "".join(first["fixed"])
+
+    # 同じ環境で学習し直すと, 画面を開いただけで動かす
+    train("c" * 12, PROBLEM, 1, "1" * 64)
+    assert told(2) in answers.seen(PROBLEM, **sent)["fixed"]
+    # 報酬を変えるなど, 環境を直して学習し直した方策も数える
+    train("d" * 12, PROBLEM, 2, "2" * 64)
+    assert answers.seen(PROBLEM, **sent)["trials"]["state"] == "confirm"
+    answers.run(PROBLEM, simulator=True, **sent)
+    seen = answers.seen(PROBLEM, **sent)
+    assert [limit for limit in seen["fixed"] if "比べてきた" in limit] == [
+        told(3)
+    ]
+    done = answers.answer_first(
+        seen, line=0.8, verdict="good", following=answers.asked("choose")
+    )
+    (last,) = done["theme"]["questions"][0]["conclusions"]
+    assert told(3) in last["limits"]
+    assert answers.seen(PROBLEM, **sent)["keeps"] is True
+
+    # 次の問いで学習し直したときも, 前の問いで試した数に続けて数える
+    problem = done["next"]["problem"]
+    for day, job in ((3, "e" * 12), (4, "f" * 12)):
+        train(job, problem, day, "2" * 64)
+        assert told(day + 1) in answers.seen(problem)["fixed"]
+    # 後の問いで動かした方策は, 前の答えの限界には数えない
+    again = answers.seen(PROBLEM, **sent)
+    assert told(3) in again["fixed"] and again["keeps"] is True
+
+
+def test_untried_policy_is_not_counted(answers: Trying) -> None:
+    """
+    動かさずに確定した方策は, 学習し直した方策の限界の数に入れないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.8}
+    answers.answer_first(answers.seen(PROBLEM, **sent), line=0.8)
+    answers.finishes[SECOND] = "2099-01-01T00:00:00+09:00"
+    answers.learned.append((SECOND, PROBLEM))
+    answers.run(PROBLEM, simulator=True, **sent)
+    seen = answers.seen(PROBLEM, **sent)
+    assert seen["trials"]["state"] == "done"
+    assert "比べてきた" not in "".join(seen["fixed"])

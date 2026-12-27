@@ -90,6 +90,10 @@ AGAIN_FILE = "again.json"
 # まだテーマに付いていない問題の方策を動かすために, 先に残した環境の記録
 TRIAL_FILE = "trial.json"
 
+# テーマの方策を動かし終えた実験の記録. キーが乱数の種, 値が実験の識別子の並び. 答え
+# に使わなかった方策も数えるために, 問いとは別に残す
+TRIED_FILE = "tried.json"
+
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
 LEFTOVER_SECONDS = 24 * 60 * 60
@@ -1611,6 +1615,58 @@ class ThemeStore:
         """
         path = self.themes_dir / trial.theme / TRIAL_FILE
         write_atomic(path, trial.model_dump_json(indent=2).encode("utf-8"))
+
+    def read_tried(self, theme_id: str) -> dict[str, list[str]]:
+        """
+        テーマの方策を動かし終えた実験を読む関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子 (まだ無いテーマでは, 先に決めたもの)
+
+        Returns
+        ----------
+        tried: dict[str, list[str]]
+            キーが乱数の種, 値が実験の識別子の並び. 記録が無いか読めなければ空
+        """
+        path = self.themes_dir / theme_id / TRIED_FILE
+        try:
+            written = json.loads(path.read_text(encoding="utf-8"))
+            tried = {str(key): [*map(str, written[key])] for key in written}
+        except (OSError, ValueError, TypeError):
+            return {}
+
+        return tried
+
+    def add_tried(self, theme_id: str, seed: Any, runs: list[str]) -> None:
+        """
+        方策を動かし終えた実験を, 記録に足す関数
+
+        書けなくても, 動かした結果は出せるので止めない
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子 (まだ無いテーマでは, 先に決めたもの)
+        seed: Any
+            乱数の種
+        runs: list[str]
+            動かした方策を学習した実験
+
+        Returns
+        ----------
+        None
+        """
+        with self.lock, contextlib.suppress(OSError):
+            tried = self.read_tried(theme_id)
+            before = tried.get(str(seed), [])
+            tried[str(seed)] = [*dict.fromkeys([*before, *runs])]
+            if tried[str(seed)] != before:
+                write_atomic(
+                    self.themes_dir / theme_id / TRIED_FILE,
+                    json.dumps(tried, indent=2).encode("utf-8"),
+                )
 
     def drop_first(self, theme_id: str) -> None:
         """

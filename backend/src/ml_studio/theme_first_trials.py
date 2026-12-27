@@ -340,4 +340,10 @@ class FirstTrials:
             await run_in_threadpool(self.store.drop_first, trial.theme)
             raise ThemeError(500, NOT_KEPT) from error
         if before is not None and before.theme != trial.theme:
+            # 環境を変えて学習し直しても, 同じ種で試した方策の数は減らさない
+            tried = self.store.read_tried(before.theme)
+            for seed, runs in tried.items():
+                await run_in_threadpool(
+                    self.store.add_tried, trial.theme, seed, runs
+                )
             await run_in_threadpool(self.store.drop_first, before.theme)
