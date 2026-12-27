@@ -496,6 +496,10 @@ class Answers:
         async def answer(body: dict[str, Any]) -> Any:
             return await self.meter.answer(body)
 
+        @stage.get("/measurements/{number}")
+        def measurement(number: str) -> Any:
+            return self.meter.found(number)
+
         @stage.get("/results/{result}")
         def result(result: str) -> dict[str, Any]:
             self.guard("result")
@@ -724,7 +728,11 @@ def test_draft(answers: Answers) -> None:
     body = answers.draft()
     assert body["problem"] == {"id": PROBLEM, "name": "解約の引き止め"}
     assert body["theme"] is None and body["question"] is None
-    assert body["result"] == {"id": RESULT, "level": "good"}
+    assert body["result"] == {
+        "id": RESULT,
+        "level": "good",
+        "bundle": "b-1",
+    }
     assert body["undecided"] is None and body["renewed"] is False
     assert body["verdicts"] == ["good", "unclear", "bad"]
     draft = body["draft"]
@@ -1397,7 +1405,10 @@ def test_renewed(answers: Answers) -> None:
     assert answers.call("GET", page)["theme"]["renewed"] is True
     seen = answers.draft()
     assert seen["renewed"] is True
-    assert seen["result"] == {"id": "result-2", "level": "bad"}
+    assert (seen["result"]["id"], seen["result"]["level"]) == (
+        "result-2",
+        "bad",
+    )
     assert seen["draft"]["evidence"][0]["id"] == "result-2"
 
     # 前の結果を見て書いた答えは受けず, 次の問いだけなら足せる
@@ -1681,7 +1692,10 @@ def test_parts(answers: Answers) -> None:
         brief("good", created_at=later),
     ]
     seen = answers.draft()
-    assert seen["result"] == {"id": RESULT, "level": "unclear"}
+    assert (seen["result"]["id"], seen["result"]["level"]) == (
+        RESULT,
+        "unclear",
+    )
     assert seen["undecided"]["path"] == f"/results/{RESULT}"
     answers.answer(status=400)
 

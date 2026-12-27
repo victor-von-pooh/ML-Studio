@@ -5,6 +5,7 @@ import { ownLimits, readDraft, writeDraft, type AnswerSource, type Answered } fr
 import { resetScreenNames } from './lib/names'
 import { stubAnswers, stubStudio, type Answer } from './test/themeFetch'
 import {
+  BUNDLE,
   FIRST,
   NEXT_PROBLEM,
   PROBLEM,
@@ -135,7 +136,7 @@ describe('初めての答え', () => {
   it('推論の結果の判定が「失敗」なら, 線があっても「使えない」だけを選べる', async () => {
     const { sent } = await open([
       sourceOf({
-        result: { id: RESULT, level: 'bad' },
+        result: { id: RESULT, level: 'bad', bundle: BUNDLE },
         verdicts: ['bad'],
         ground: '推論の結果の判定が「失敗」',
         draft: { ...sourceOf().draft, verdict: 'bad' },
@@ -191,7 +192,7 @@ describe('初めての答え', () => {
 
 describe('答えを言い切れないとき', () => {
   const stuck: Partial<AnswerSource> = {
-    result: { id: RESULT, level: 'unclear' },
+    result: { id: RESULT, level: 'unclear', bundle: BUNDLE },
     verdicts: [],
     undecided: {
       reason: '差がはっきりしません。',
@@ -272,7 +273,7 @@ describe('人の目で答えた後に, 測り方を決まったデータに替�
         theme,
         question: FIRST,
         renewed: false,
-        result: { id: RESULT, level: 'unknown' },
+        result: { id: RESULT, level: 'unknown', bundle: BUNDLE },
         verdicts: [],
         undecided: { reason: '判定できません。', next: '', path: null },
       }),
@@ -289,7 +290,7 @@ describe('書いている間に推論の結果が替わったとき', () => {
   const NEW = 'dddddddddddd'
   const { draft } = sourceOf()
   const renewed = sourceOf({
-    result: { id: NEW, level: 'bad' },
+    result: { id: NEW, level: 'bad', bundle: BUNDLE },
     verdicts: ['bad'],
     draft: {
       ...draft,
@@ -642,7 +643,7 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
         theme,
         question: FIRST,
         renewed: true,
-        result: { id: 'dddddddddddd', level: 'unclear' },
+        result: { id: 'dddddddddddd', level: 'unclear', bundle: BUNDLE },
         verdicts: [],
         undecided: { reason: '差がはっきりしません。', next: '', path: null },
       }),

@@ -89,11 +89,11 @@ async function solve(page: Page, id: string, name: string, projectDir: string) {
   await showConclusion(page)
 }
 
-// 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
-// までと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べ, 前のモデルを引き継いで 3 つ目の
-// 問いへ進むまでの通し. 小さな表 (テスト用の問題の
-// 設定「解約の引き止め」) を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
-test('推論まで終えた問題の答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
+// 推論まで終えた問題のモデルを, 学習に使っていない行で測り, 書いた線に届いたかで答えを確定して, 次の
+// 問いの問題が開くまでと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べ, 前のモデルを引き
+// 継いで 3 つ目の問いへ進むまでの通し. 小さな表 (テスト用の問題の設定「解約の引き止め」) を推論まで進め
+// る所は, journey-states.spec.ts と同じ手順を使う
+test('書いた線に届いたかで答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
   page,
 }) => {
   // 学習を 2 回含むので長めに待つ
@@ -110,34 +110,51 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
   // 2〜5. データの分析から推論まで
   await solve(page, opened, name, projectDir)
 
-  // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 1 エポックだけの学習では比べる相手との差が
-  // はっきりしないので, 「使ってよいか」の答えは確定できず, 足りないものと進み方が出る
+  // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
+  // いない行を取り分けて測り, 値と幅を出す
   await page
     .getByRole('region', { name: '次にすること' })
     .getByRole('link', { name: '結論を確定して、次の問いへ進む' })
     .click()
   await expect(page).toHaveURL(new RegExp(`/themes/next\\?project=${opened}$`))
-  const answer = page.getByRole('textbox', { name: '分かったこと' })
-  await expect(answer).not.toHaveValue('', STAGE_SHOWN)
+  const first = page.getByRole('region', { name: '測った結果' })
+  const headline = page.getByTestId('measured-headline')
+  await expect(headline).toHaveText(/^accuracy は \d\.\d+（\d\.\d+〜\d\.\d+）です。$/, {
+    timeout: 60_000,
+  })
+  await expect(first).toContainText(/モデルが学習に使っていない \d+ 行で測りました。/)
+  const value = /\d\.\d+/.exec(await headline.innerText())![0]
   await expect(page.getByRole('textbox', { name: '目指すこと' })).not.toHaveValue('')
-  const text = page.getByRole('textbox', { name: '問い', exact: true })
-  await expect(text).toHaveValue(/使ってよいか$/)
-  const undecided = page.getByRole('alert')
-  await expect(undecided).toContainText('まだ答えを確定できません。')
-  await expect(undecided).toContainText('最も新しい推論の結果が「注意」になっています。')
-  await expect(page.getByRole('button', { name: /確定/ })).toHaveCount(0)
-  await expect(page.getByRole('group', { name: '使ってよいか', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: '問い', exact: true })).toHaveValue(
+    /使ってよいか$/,
+  )
 
-  // 問い方を替えると, 問いの文も替わり, 今分かったことだけを残して進める. 下書きが入っているので,
-  // 直す所だけを書く
-  await undecided.getByRole('button', { name: '「どうなっているか」に替える' }).click()
-  await expect(undecided).toHaveCount(0)
-  await expect(text).toHaveValue(/どこまで役に立つか$/)
+  // 線を直すと, 測り直さずに答えが変わる. 幅が線をまたぐと, まだ確定できない
+  const line = page.getByRole('textbox', { name: '線', exact: true })
+  const verdict = page.getByRole('group', { name: '使ってよいか', exact: true })
+  await line.fill('0.999')
+  await expect(verdict.getByRole('radio', { name: '使えない' })).toBeChecked()
+  await line.fill(value)
+  await expect(page.getByRole('alert')).toContainText('まだ答えを確定できません。')
+  await expect(page.getByRole('button', { name: /確定/ })).toHaveCount(0)
+  await expect(verdict).toHaveCount(0)
+  // 誰でも届く線に届いただけでは, 「使ってよい」とは答えられない
+  await line.fill('0.01')
+  await expect(verdict.getByRole('radio', { name: '条件付き' })).toBeChecked()
+  await expect(verdict.getByRole('radio', { name: '使ってよい', exact: true })).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: /^限界 \d+$/ }).last()).toHaveValue(
+    '使ってよい線は、測った結果を見てから決めました。',
+  )
+
+  const answer = page.getByRole('textbox', { name: '分かったこと' })
+  await expect(answer).not.toHaveValue('')
   await answer.fill('今のモデルでは、全員に連絡するのと変わらない。')
-  // 画面を離れて戻っても, 書いた文が残る
+  // 画面を離れて戻っても, 書いた文と線が残る
   await page.goto('/')
   await page.goto(`/themes/next?project=${opened}`)
   await expect(answer).toHaveValue('今のモデルでは、全員に連絡するのと変わらない。', STAGE_SHOWN)
+  await expect(line).toHaveValue('0.01')
+  await expect(headline).toContainText(value, STAGE_SHOWN)
   const question = `問い合わせの増え方を足すと得になるか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(question)
   await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
@@ -183,7 +200,10 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
   await page.getByTestId('overview-theme').getByRole('link').click()
   const questions = page.getByTestId('theme-question')
   await expect(questions).toHaveCount(2, STAGE_SHOWN)
-  await expect(questions.nth(0)).toContainText('どこまで役に立つか')
+  await expect(questions.nth(0)).toContainText('使ってよいか')
+  await expect(questions.nth(0)).toContainText(
+    `モデルが学習に使っていない ${held} 行で測りました。`,
+  )
   await expect(questions.nth(0)).toContainText('今のモデルでは、全員に連絡するのと変わらない。')
   await expect(questions.nth(1)).toContainText('調べている途中です。')
   await expect(page.getByTestId('theme-evaluation')).toContainText(
@@ -240,7 +260,6 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
 
   // 10. 答えを決める画面を開くと, 2 つのモデルを取り分けた行で測った結果が出て, 答えの下書きに入る
   await page.goto(`/themes/next?project=${next}`)
-  const headline = page.getByTestId('measured-headline')
   await expect(headline).toContainText('前のモデル', { timeout: 60_000 })
   const card = page.getByRole('region', { name: '前のモデルとの比較' })
   // 足した列の値を評価の行に入れて測るので, 評価の行を 1 つも外さない
@@ -248,6 +267,8 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
   await expect(card).toContainText('前のデータに無かった列（calls_growth）の値は')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
+  // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
+  await expect(card.getByRole('row', { name: new RegExp(`^前のモデル ${value}`) })).toHaveCount(1)
   await page.getByRole('radio', { name: 'どうなっているか' }).first().check()
   await expect(answer).toHaveValue(await headline.innerText())
 

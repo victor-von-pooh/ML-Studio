@@ -9,14 +9,14 @@ import {
 } from './answer'
 import { callStudio } from './themes'
 
-// 前のモデルと新しいモデルを同じ行で測った結果の受け取り. 画面を開いたときと「もう一度測る」を押したときは
-// 測ってもらい (替わっていなければ, 推論の段階は前に測った結果をすぐ返す), 線や問い方を直したときは, 答え
-// だけを求め直す
+// モデルを評価用の行で測った結果の受け取り (2 つ目からの問いでは, 前のモデルも同じ行で測る). 画面を開いた
+// ときと「もう一度測る」を押したときは測ってもらい (替わっていなければ, 推論の段階は前に測った結果をすぐ
+// 返す), 線や問い方を直したときは, 答えだけを求め直す
 
 /** 線を書いている途中の数で何度も送らないように待つ時間 (ミリ秒) */
 const WAIT = 400
 
-/** 前のモデルと同じ行で測った結果と, 今の問い方と線での答えを受け取る (`reuse` が真なら, 答えだけを求め直す) */
+/** 評価用の行で測った結果と, 今の問い方と線での答えを受け取る (`reuse` が真なら, 答えだけを求め直す) */
 const readMeasured = (
   project: string,
   body: MeasureBody & { reuse: boolean },
@@ -38,7 +38,7 @@ export async function remeasuredText(
   form: AnswerForm,
 ): Promise<string | null> {
   if (!source.measures) return null
-  const reply = await readMeasured(project, { ...measureBody(form), reuse: false })
+  const reply = await readMeasured(project, { ...measureBody(source, form), reuse: false })
   const before = source.measurement ?? null
   if (!reply.ok || reply.body.measurement === before) return null
   if (source.sided) {
@@ -77,16 +77,16 @@ interface Received {
 }
 
 /**
- * 前のモデルと同じ行で測った結果を受け取る
+ * 評価用の行で測った結果を受け取る
  *
  * 線を直した後の答えが届くまでは, 前に届いた結果を出したままにする
  *
  * @param project - 問題の識別子
  * @param source - 画面の元の値 (替わったら測り直す)
- * @param form - 欄の値 (問い方, 線, 気にしない差の範囲を使う)
+ * @param form - 欄の値 (問い方, 線, 気にしない差の範囲と, まだテーマが無ければ測る項目を使う)
  */
 export function useMeasured(project: string, source: AnswerSource, form: AnswerForm): Measuring {
-  const asked = source.measures ? JSON.stringify(measureBody(form)) : null
+  const asked = source.measures ? JSON.stringify(measureBody(source, form)) : null
   const [received, setReceived] = useState<Received | null>(null)
   // 「もう一度測る」を押した数と, もう測ってもらったときの元の値と数
   const [count, setCount] = useState(0)

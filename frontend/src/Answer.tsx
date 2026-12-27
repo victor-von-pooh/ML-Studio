@@ -18,6 +18,7 @@ import {
   isPending,
   isSaved,
   isStuck,
+  keptAnswer,
   missingFrom,
   outdatedOf,
   ownLimits,
@@ -30,6 +31,7 @@ import {
   startOf,
   unsentOf,
   verdictOf,
+  withLineNotes,
   withMeasured,
   withSeen,
   withoutAnswer,
@@ -200,6 +202,7 @@ function MissingLimits({
 function LimitsField({
   fixed,
   limits,
+  lead,
   notes,
   past,
   onChange,
@@ -207,7 +210,9 @@ function LimitsField({
   /** 答えに必ず残る限界 (直すことも消すこともできない) */
   fixed: string[]
   limits: string[]
-  /** 測った結果の注意 (測り終える前に限界を書くと, 自動では入らない) */
+  /** `notes` のうち, 入っていないものがあるときの文 */
+  lead: string
+  /** 測った結果と線の注意 (測り終える前に限界を書くと, 自動では入らない) */
   notes: string[]
   /** 下書きを作り直す前の, 前の答えの限界 (作り直していなければ空) */
   past: string[]
@@ -276,7 +281,7 @@ function LimitsField({
         限界を足す
       </button>
       <MissingLimits
-        lead="前のモデルとの比較の注意のうち、限界に入っていないものがあります。"
+        lead={lead}
         texts={missing}
         label="この注意を限界に足す"
         onAdd={() => add(missing)}
@@ -366,7 +371,7 @@ function VerdictFields({
   const chosen = source.metrics.find((item) => item.name === form.metric)
   const metricNote =
     chosen === undefined
-      ? '書いた項目は自動では測れないので、次の問いで前のモデルと同じ行では比べられません。'
+      ? '書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ行で比べることもできません。'
       : chosen.note
   // 選べない答えの, 理由の文 (選べる答えを決めたものに合わないか, 線が無い)
   const reasonOf = (value: AnswerVerdict): string | undefined => {
@@ -562,10 +567,14 @@ const SIDED_TEXTS: typeof OUTDATED_TEXTS = {
   draft: ['2 つのモデルを見比べた結果が変わりました。', '変わる前の下書きを見て'],
 }
 
+/** 前のモデルと比べない 1 つ目の問いで, 測り終えたことの見出し */
+const FIRST_MEASURED = '評価用の行で測り終えました。'
+
 /** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
 function OutdatedNotice({
   sided,
   outdated,
+  compares,
   limited,
   draft,
   onKeep,
@@ -574,6 +583,8 @@ function OutdatedNotice({
   /** 2 つのモデルが作ったものを見比べて答える問いか */
   sided: boolean
   outdated: Outdated
+  /** 前のモデルと比べる問いか */
+  compares: boolean
   /** 使う人が書いた限界があるか (替えても残すことを伝える) */
   limited: boolean
   /** 今の結果からの, 答えの下書き */
@@ -583,7 +594,7 @@ function OutdatedNotice({
 }) {
   const [title, when] = (sided ? SIDED_TEXTS : OUTDATED_TEXTS)[outdated.cause]
   return (
-    <Alert title={title}>
+    <Alert title={outdated.cause === 'measured' && !compares ? FIRST_MEASURED : title}>
       <p>
         {outdated.written
           ? `${when}書いた文が残っています。今の結果に合うかを確かめて、どちらを使うかを選んでください。`
@@ -663,10 +674,10 @@ type Sending =
 /** 答えの下書きを何から作ったかの文 */
 function draftOrigin(source: AnswerSource): string {
   if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
-  if (isPending(source))
-    return source.sided
-      ? '前のモデルとの見比べを読み終えたら、下書きを入れます。'
-      : '前のモデルと同じ行で測り終えたら、下書きを入れます。'
+  if (isPending(source)) {
+    if (source.sided) return '前のモデルとの見比べを読み終えたら、下書きを入れます。'
+    return `${source.compares ? '前のモデルと同じ行' : '評価用の行'}で測り終えたら、下書きを入れます。`
+  }
   return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
 }
 
@@ -724,7 +735,7 @@ function Ready({
   const [draft, setDraft] = useState(() => settleNext(first, readDraft(project)))
   // 測り終えた結果は, 欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は, 測った結果では替わらない
   const measuring = useMeasured(project, loaded, formOf(loaded, draft))
-  const source = withMeasured(loaded, measuring.measured)
+  const source = withLineNotes(withMeasured(loaded, measuring.measured), draft)
   const form = formOf(source, draft)
   const outdated = outdatedOf(source, draft)
   const stale = outdated?.written === true
@@ -867,10 +878,12 @@ function Ready({
     !waiting || measuring.measured !== null
       ? null
       : measuring.starting
-        ? `前のモデルとの${source.sided ? '見比べを読み' : '比較を測り'}終えると、確定できます。`
+        ? source.sided
+          ? '前のモデルとの見比べを読み終えると、確定できます。'
+          : `${source.compares ? '前のモデルとの比較を' : ''}測り終えると、確定できます。`
         : source.sided
           ? '前のモデルとの見比べを読めていないので、まだ確定できません。上の「もう一度読む」を押してください。'
-          : '前のモデルとの比較を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。'
+          : `${source.compares ? '前のモデルとの比較' : '測った結果'}を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。`
   const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
   return (
     <form
@@ -991,7 +1004,7 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' && source.measures && !source.sided && (
+        {form.kind === 'choose' && source.measures && source.compares && !source.sided && (
           <MarginField
             metric={evaluationOf(source).metric.name}
             value={form.margin}
@@ -1038,6 +1051,7 @@ function Ready({
           <OutdatedNotice
             sided={source.sided}
             outdated={outdated}
+            compares={source.compares}
             limited={ownLimits(draft).length > 0}
             draft={source.draft.answer}
             onKeep={() => edit(withSeen(source, draft))}
@@ -1106,7 +1120,13 @@ function Ready({
         <LimitsField
           fixed={stuck ? [] : source.fixed}
           limits={form.limits}
-          notes={source.measures ? source.cautions : []}
+          lead={
+            source.measures && source.compares
+              ? '前のモデルとの比較の注意のうち、限界に入っていないものがあります。'
+              : '測った結果と線の注意のうち、限界に入っていないものがあります。'
+          }
+          // 測らずに確定した答えをそのまま使うときは, 後から注意を足すようには勧めない
+          notes={!source.measures && keptAnswer(source) !== null ? [] : source.cautions}
           past={
             pending ? [] : missingFrom(replaced?.limits ?? [], [...source.fixed, ...source.unfit])
           }
@@ -1239,7 +1259,7 @@ function Submit({
   held: boolean
   project: string
   busy: boolean
-  /** 前のモデルと同じ行で測り終えるのを待っているか */
+  /** 評価用の行で測り終えるのを待っているか */
   waiting: boolean
   /** 推論の結果があるか (あれば, 戻る先が無いときに推論の段階を勧めない) */
   decided: boolean

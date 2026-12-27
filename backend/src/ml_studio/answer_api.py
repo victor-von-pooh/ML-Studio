@@ -14,7 +14,7 @@ from typing import Any, NamedTuple, Optional
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError, is_identifier
+from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
 from ml_studio.theme_drafts import (
     Settings,
@@ -30,6 +30,7 @@ from ml_studio.theme_drafts import (
     read_settings,
     split_sentences,
 )
+from ml_studio.theme_first import Firsts
 from ml_studio.theme_measures import (
     Asked,
     Measures,
@@ -66,6 +67,7 @@ from ml_studio.theme_reports import (
 from ml_studio.theme_results import (
     Source,
     evaluation_rows,
+    is_first,
     is_measured,
     level_of,
     read_source,
@@ -94,6 +96,7 @@ from ml_studio.theme_sides import (
 )
 from ml_studio.theme_store import (
     CHANGED_THEME,
+    NO_EVALUATION,
     TAKEN_QUESTION,
     Attached,
     StoredTheme,
@@ -218,6 +221,71 @@ class Ground(NamedTuple):
 
         return passed.reason if passed else None
 
+    def compares(self) -> bool:
+        """
+        前のモデルと比べる問いかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        compares: bool
+            1 つ目の問い (まだテーマに付いていない問題も) なら False
+        """
+        compares = self.attached is not None and not is_first(self.attached[1])
+
+        return compares
+
+    def takes(self) -> bool:
+        """
+        評価に使う行を, これから取り分ける問題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        takes: bool
+            1 つの表のファイルを固定のデータで測る評価で, 推論の結果があり,
+            まだ取り分けていなければ True. 取り分けられるかは, 推論の段階に
+            頼むまで分からない
+        """
+        used = self.evaluation()
+        takes = (
+            self.method() == "fixed"
+            and not (used and used.set_aside)
+            and self.source.result is not None
+            and not self.source.parted
+            and has_table(self.view)
+        )
+
+        return takes
+
+    def metrics(self) -> list[dict[str, Any]]:
+        """
+        まだテーマに付いていない問題で, 選べる測る項目を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        metrics: list[dict[str, Any]]
+            metric_choices の値. テーマに付いているか, 評価に使う行を取り分け
+            る問題でなければ空
+        """
+        metrics = (
+            metric_choices(self.settings, self.detail)
+            if self.attached is None and self.takes()
+            else []
+        )
+
+        return metrics
+
 
 def answer_parts(
     ground: Ground, standing: Standing, asked: Asked
@@ -268,9 +336,12 @@ def answer_parts(
         limits = untested_dropped(measured.reply, limits)
     else:
         reason = measured.reason if measured else ground.unmatched()
-        # 測れない理由の 2 文目からは, 次にすることなので入れない
+        # 測れない理由の 2 文目からは, 次にすることなので入れない. 1 つ目の問い
+        # には比べる前のモデルが無いので, 比べていないとは書かない
         cautions = (
-            [UNCOMPARED.format(split_sentences(reason)[0])] if reason else []
+            [UNCOMPARED.format(split_sentences(reason)[0])]
+            if reason and ground.compares()
+            else []
         )
         lined = asked.kind == "usable" and asked.line is not None
         if measured is not None and lined and "good" in choices.verdicts:
@@ -418,6 +489,7 @@ def add_answer_routes(
     problems: ThemeProblems,
     store: ThemeStore,
     measures: Measures,
+    firsts: Firsts,
 ) -> None:
     """
     答えを確定する API を, ホームと問題のページの API に足す関数
@@ -431,7 +503,9 @@ def add_answer_routes(
     store: ThemeStore
         テーマの記録
     measures: Measures
-        前のモデルと同じ行で測った結果を受け取るもの
+        評価用の行で測った結果を受け取るもの
+    firsts: Firsts
+        まだテーマに付いていない問題のために, 評価に使う行を取り分けるもの
 
     Returns
     ----------
@@ -553,18 +627,20 @@ def add_answer_routes(
         body: dict[str, Any]
             problem (id と name), theme (付いているテーマの theme_view の値.
             付いていなければ None), question (付いている問いの識別子),
-            result (答えの元にした推論の結果の id と level (判定の色).
-            無ければ None), renewed (答えを確定した後に新しい結果が出たか),
-            measures (前のモデルと同じ行で測るか見比べてから答える問いか. True
-            なら, 答えの下書きと選べる答えは空で, measure_rows が返す), sided
-            (そのうち, 見比べて答える問いか), rows (評価に取り分けた行の数),
-            unmatched (前のモデルと同じ行では比べられない理由), previous (次の
-            問いに引き継ぐモデルとして選べる, 前のモデルを作った問題の id と
-            name と, そのモデルの推論の結果の result. 無ければ None),
-            reverted (is_reverted の値), draft (goal, question, evaluation
-            と, answer_parts の draft), verdicts, undecided, ground,
-            needs_line, keeps, cautions, fixed, unfit, improved (answer_parts
-            の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
+            result (答えの元にした推論の結果の id と level (判定の色) と
+            bundle (推論したモデルの推論パッケージの識別子). 無ければ None),
+            renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
+            行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
+            べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
+            える問いか), compares (前のモデルと比べる問いか), rows (評価に取り
+            分けた行の数), unmatched (前のモデルと同じ行では比べられない理由),
+            previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
+            問題の id と name と, そのモデルの推論の結果の result. 無ければ
+            None), reverted (is_reverted の値), draft (goal, question,
+            evaluation と, answer_parts の draft), verdicts, undecided,
+            ground, needs_line, keeps, cautions, fixed, unfit, improved
+            (answer_parts の値),
+            sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
@@ -574,9 +650,10 @@ def add_answer_routes(
             ground.source,
             ground.settings,
         )
-        used, method = ground.evaluation(), ground.method()
+        method, metrics = ground.method(), ground.metrics()
         sided = await measures.sides.pair(attached, source) is not None
-        waits, parts = sided or is_measured(attached, source), UNFILLED
+        waits = sided or is_measured(attached, source) or bool(metrics)
+        parts = UNFILLED
         if not waits:
             kind = (
                 attached[1].kind
@@ -588,19 +665,7 @@ def add_answer_routes(
                 problem, attached, method, source, asked
             )
             parts = answer_parts(ground, standing, asked)
-        takes = (
-            method == "fixed"
-            and not (used and used.set_aside)
-            and source.result is not None
-            and not source.parted
-            and has_table(ground.view)
-        )
         evaluation = evaluation_draft(settings, is_eyed(settings, source))
-        metrics = (
-            metric_choices(settings, ground.detail)
-            if takes and attached is None
-            else []
-        )
         evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
         previous, reverted = None, False
         if attached is not None and source.result is not None:
@@ -623,13 +688,18 @@ def add_answer_routes(
             ),
             "question": attached[1].id if attached else None,
             "result": (
-                {"id": source.result["id"], "level": level_of(source)}
+                {
+                    "id": source.result["id"],
+                    "level": level_of(source),
+                    "bundle": text(ground.detail.get("bundle_id")),
+                }
                 if source.result
                 else None
             ),
             "renewed": source.renewed,
             "measures": waits,
             "sided": sided,
+            "compares": ground.compares(),
             "rows": evaluation_rows(attached),
             "unmatched": ground.unmatched(),
             "previous": previous,
@@ -641,7 +711,8 @@ def add_answer_routes(
                 "evaluation": evaluation,
                 **parts["draft"],
             },
-            "sets_aside": takes,
+            # 測る問いでは, 次の問いへ進むときにはもう取り分けてある
+            "sets_aside": ground.takes() and not waits,
             "metrics": metrics,
         }
 
@@ -650,17 +721,19 @@ def add_answer_routes(
     @api.post("/problems/{problem}/measurement")
     async def measure_rows(problem: str, body: MeasureInput) -> dict[str, Any]:
         """
-        前のモデルと同じ行で測り, 書きかけの問いへの答えの下書きを返す関数
+        評価用の行で測り, 書きかけの問いへの答えの下書きを返す関数
 
-        見比べて答える問いでは, 測る代わりに見比べた結果を読む. 測れないとき
-        も断らず, 理由と, 推論の結果の判定で決めた下書きを返す
+        見比べて答える問いでは, 測る代わりに見比べた結果を読む. まだテーマに
+        付いていない問題では, 評価に使う行を先に取り分ける. 測れないときも断ら
+        ず, 理由と, 推論の結果の判定で決めた下書きを返す
 
         Parameters
         ----------
         problem: str
             問題の識別子
         body: MeasureInput
-            kind, line, margin と, 覚えている結果を使うかの reuse
+            kind, line, margin と, まだテーマに付いていない問題では書きかけの
+            evaluation, 覚えている結果を使うかの reuse
 
         Returns
         ----------
@@ -673,18 +746,33 @@ def add_answer_routes(
         """
         ground = await read_ground(problem)
         asked = Asked(body.kind, body.line, body.margin)
-        standing = await measures.look(
-            problem,
-            ground.attached,
-            ground.method(),
-            ground.source,
-            asked,
-            reuse=body.reuse,
-        )
+        attached = ground.attached
+        if metrics := ground.metrics():
+            if body.evaluation is None:
+                raise ThemeError(400, NO_EVALUATION)
+            standing, attached, _ = await firsts.look(
+                problem,
+                ground.view,
+                ground.detail,
+                ground.source,
+                body.evaluation,
+                metrics,
+                asked,
+                reuse=body.reuse,
+            )
+        else:
+            standing = await measures.look(
+                problem,
+                attached,
+                ground.method(),
+                ground.source,
+                asked,
+                reuse=body.reuse,
+            )
         measured = standing.measured
         if measured is None:
             raise ThemeError(409, CHANGED_THEME)
-        reply, rows = measured.reply, evaluation_rows(ground.attached)
+        reply, rows = measured.reply, evaluation_rows(attached)
         sides, name, report = measured.sides, None, None
         if reply is not None and sides is not None:
             name = SIDED_NAME
@@ -764,7 +852,7 @@ def add_answer_routes(
             open_theme(attached[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
-        needs_line, carried = True, None
+        needs_line, rows, carried = True, None, None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -778,19 +866,41 @@ def add_answer_routes(
                 await problems.names() if body.conclusion.carries else (),
                 body.previous,
             )
-            used = used_evaluation(*attached) if attached else body.evaluation
-            asked = body.question
-            standing = await measures.look(
-                problem,
-                attached,
-                used.method if used else None,
-                source,
-                Asked(asked.kind, asked.line, asked.margin),
-                # 測れなかったのを見て書いた答えなら, もう一度は待たせない
-                wait=body.measurement is not None,
+            kind, line, margin = (
+                body.question.kind,
+                body.question.line,
+                body.question.margin,
             )
+            asked = Asked(kind, line, margin)
+            # 測れなかったのを見て書いた答えなら, もう一度は待たせない
+            wait = body.measurement is not None
+            ground = await read_ground(problem) if attached is None else None
+            metrics = ground.metrics() if ground else []
+            if ground is not None and metrics and body.evaluation is not None:
+                standing, _, rows = await firsts.look(
+                    problem,
+                    ground.view,
+                    ground.detail,
+                    source,
+                    body.evaluation,
+                    metrics,
+                    asked,
+                    wait=wait,
+                )
+            else:
+                used = (
+                    used_evaluation(*attached) if attached else body.evaluation
+                )
+                standing = await measures.look(
+                    problem,
+                    attached,
+                    used.method if used else None,
+                    source,
+                    asked,
+                    wait=wait,
+                )
             check_measured(standing.measured, body.measurement)
-            check_answer(standing, asked.kind, body.conclusion)
+            check_answer(standing, kind, body.conclusion)
             conclusion = with_fixed(body.conclusion, standing.measured)
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line
@@ -802,7 +912,12 @@ def add_answer_routes(
                 body.previous,
             )
         answered = await run_in_threadpool(
-            store.answer, problem, body, needs_line, carried=carried
+            store.answer,
+            problem,
+            body,
+            needs_line,
+            rows=rows,
+            carried=carried,
         )
         stored, failure = answered.stored, None
         if answered.next_id is not None:

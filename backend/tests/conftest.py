@@ -1,6 +1,31 @@
+import gc
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call() -> Generator[None, object, object]:
+    """
+    テストの最中に, 使い終えた物をメモリから片付ける処理が走らないようにする
+    関数
+
+    テストごとに作るアプリがたまると, 全体の片付けに 0.5 秒を超えることがあ
+    る. その間は何も動かないので, 時間の上限を確かめるテストに当たると落ち
+    る. どのテストに当たるかは, テストの本数で変わる. 片付けは, 次のテストの
+    用意をする間に自動で済む
+
+    Yields
+    ----------
+    Generator[None, object, object]
+        テストの本体を動かす所
+    """
+    gc.disable()
+    try:
+        return (yield)
+    finally:
+        gc.enable()
 
 
 @pytest.fixture(autouse=True)

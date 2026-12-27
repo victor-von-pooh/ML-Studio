@@ -126,6 +126,7 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "POST", re.compile(r"/measurements/answer")),
     ("infer", "GET", re.compile(r"/side-by-side")),
     ("infer", "POST", re.compile(r"/side-by-side")),
+    ("infer", "GET", re.compile(rf"/measurements/{_ID}")),
 ]
 
 # 進みの状態と, 結果の要約の `verdict` (この結果の判定) の値

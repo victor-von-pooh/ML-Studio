@@ -1,9 +1,18 @@
 from typing import Any, Optional
 
 import pytest
-from ml_quest.conclusion import NOT_CHECKED
+from ml_quest.conclusion import (
+    NOT_CHECKED,
+    REACHED,
+    SIMPLE_ABSENT,
+    SIMPLE_UNCHECKED,
+    SIMPLE_UNSURE,
+)
 
 from ml_studio.theme_reports import (
+    BEHIND_SIMPLE,
+    CHANCE_SIMPLE,
+    EVEN_SIMPLE,
     KEEP_VALUES,
     LEARNED_ROWS,
     NEW_ROWS,
@@ -12,6 +21,7 @@ from ml_studio.theme_reports import (
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
     UNCOMPARED,
+    UNKNOWN_SIMPLE,
     careful_reply,
     gap_text,
     measured_cautions,
@@ -21,6 +31,7 @@ from ml_studio.theme_reports import (
     table_rows,
     untested_dropped,
 )
+from ml_studio.theme_rivals import EDGE_KEY
 
 # 測る項目
 ACCURACY = {"name": "accuracy", "form": "rate", "better": "higher"}
@@ -543,51 +554,160 @@ def test_spaces() -> None:
 
 def test_careful_reply() -> None:
     """
-    学習に使った行を確かめられないときだけ, 「使ってよい」を「条件付き」に替え, 理
-    由と限界を書き足し, 前のモデルのほうが良いときのほかは, どちらかを選ばないこ
-    とを確かめる関数
+    学習に使った行を確かめられないときと, 簡単なやり方よりはっきり良いと言えない
+    ときだけ, 「使ってよい」を「条件付き」に替え, 理由と限界を書き足すことを確か
+    める関数
+
+    Parameters
+    ----------
+    None
 
     Returns
     ----------
     None
     """
+    usable: dict[str, Any] = {"kind": "usable", "limits": []}
     good = {
+        **usable,
         "level": "good",
         "label": "使ってよい",
-        "reasons": ["理由。"],
-        "limits": ["限界。"],
+        "reasons": [REACHED],
     }
-    careful = {
+    # 推論の段階が, 簡単なやり方を測れなかったとき
+    alone = {
+        **usable,
         "level": "unclear",
         "label": "条件付き",
-        "reasons": ["理由。", UNCHECKED_ANSWER],
-        "limits": ["限界。", NOT_CHECKED],
+        "reasons": [REACHED, SIMPLE_UNCHECKED],
     }
-    bad = {**good, "level": "bad", "label": "使えない"}
-    limited = {**bad, "limits": careful["limits"]}
+    bad = {**good, "level": "bad", "label": "使えない", "reasons": ["訳。"]}
+    # 守る線を守れているかがはっきりしないとき
+    unsure = {**alone, "level": "unknown", "label": "まだ分からない"}
+
+    def careful(*reasons: str) -> dict[str, Any]:
+        return {**alone, "reasons": [REACHED, *reasons]}
+
+    even = EVEN_SIMPLE.format("平均")
+    for name, checked, side, answer, expected in (
+        ("mae", False, "reached", good, careful(UNCHECKED_ANSWER)),
+        ("mae", True, "reached", good, good),
+        # 両方に当てはまれば, 理由も両方出す
+        (
+            "mae",
+            False,
+            "unsure",
+            good,
+            careful(
+                UNCHECKED_ANSWER, f"また、{even.removeprefix('ただし、')}"
+            ),
+        ),
+        ("mae", True, "unsure", good, careful(even)),
+        ("mae", True, "missed", good, careful(BEHIND_SIMPLE.format("平均"))),
+        ("mae", True, None, good, careful(UNKNOWN_SIMPLE.format("訳。"))),
+        (
+            "loss",
+            True,
+            None,
+            good,
+            careful(CHANCE_SIMPLE.format("loss", "accuracy")),
+        ),
+        ("mae", True, "reached", alone, good),
+        ("mae", False, "reached", alone, careful(UNCHECKED_ANSWER)),
+        ("mae", True, None, alone, careful(UNKNOWN_SIMPLE.format("訳。"))),
+        ("mae", True, "reached", unsure, {**unsure, "reasons": [REACHED]}),
+        (
+            "mae",
+            True,
+            None,
+            unsure,
+            {**unsure, "reasons": [REACHED, UNKNOWN_SIMPLE.format("訳。")]},
+        ),
+        ("mae", True, "unsure", careful("別の訳。"), careful("別の訳。")),
+        ("mae", False, None, bad, bad),
+        ("mae", False, None, None, None),
+    ):
+        metric = {"name": name, "better": "lower", "low": 8.0, "high": 9.0}
+        reply = {
+            "measurement": {"learned_checked": checked, "metrics": [metric]},
+            "simple": {
+                "measurement": {
+                    "subject": {"name": "平均"},
+                    "metrics": [{**metric, "value": 8.5}],
+                }
+            },
+            # 推論の段階が測れなかったのに比べられたのは, 相手を替えたとき
+            EDGE_KEY: {
+                "side": side,
+                "reason": "訳。",
+                "replaced": answer in (alone, unsure) and side is not None,
+            },
+            "answer": answer,
+        }
+        if expected is not None and not checked:
+            expected = {**expected, "limits": [NOT_CHECKED]}
+        assert careful_reply(reply)["answer"] == expected
+
+    # 外した行があるか, 割合でない守る線があれば, 「使ってよい」には戻さない
+    metrics = [RECALL, {**LOSS, "guard": True, "line": 0.5}]
+    result = {"learned_checked": True, "metrics": metrics}
+    ends = {"value": 0.2, "low": 0.1, "high": 0.3}
+    reply = {
+        "measurement": result,
+        "simple": {"measurement": {"metrics": [{**RECALL, **ends}]}},
+        EDGE_KEY: {"side": "reached", "reason": None, "replaced": True},
+        "answer": alone,
+    }
+    assert careful_reply(reply)["answer"] == alone
+    reply["measurement"] = {**result, "metrics": [RECALL]}
+    assert careful_reply(reply)["answer"] == good
+    assert careful_reply({**reply, "left_out_effect": {}})["answer"] == good
+    left = {**reply, "left_out_effect": {"count": 3}}
+    assert careful_reply(left)["answer"] == alone
+    # 比べられたときは, 比べていないという限界を消す
+    beats = {**good, "reasons": ["良い。"], "limits": [SIMPLE_ABSENT, "別。"]}
+    limits = careful_reply({**reply, "answer": beats})["answer"]["limits"]
+    assert limits == ["別。"]
+    # 替えた相手が線に届くかがはっきりしなければ, 限界に残す
+    for line, left_limits in ((0.25, [SIMPLE_UNSURE]), (0.5, [])):
+        found = careful_reply({**reply, "answer": alone}, line)["answer"]
+        assert (found["level"], found["limits"]) == ("good", left_limits)
+
+
+def test_careful_choice() -> None:
+    """
+    学習に使った行を確かめられないときは, 前のモデルのほうが良いときのほかは, ど
+    ちらかを選ばないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
     first = {
+        "kind": "choose",
         "answer": "first",
         "reasons": ["理由。"],
         "missing": [],
         "limits": ["限界。"],
     }
     second = {**first, "answer": "second"}
+    limits = ["限界。", NOT_CHECKED]
     unsettled = {
+        **first,
         "answer": "unknown",
         "reasons": [UNCHECKED_CHOICE],
         "missing": [KEEP_VALUES],
-        "limits": careful["limits"],
+        "limits": limits,
     }
     for checked, answer, expected in (
-        (False, good, careful),
-        (True, good, good),
-        (False, bad, limited),
-        (False, limited, limited),
-        (False, None, None),
         (False, first, unsettled),
         (False, {**first, "answer": "same"}, unsettled),
+        (False, unsettled, unsettled),
         (True, first, first),
-        (False, second, {**second, "limits": careful["limits"]}),
+        (False, second, {**second, "limits": limits}),
     ):
         reply = {
             "measurement": {"learned_checked": checked},

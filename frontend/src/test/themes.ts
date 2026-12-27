@@ -10,6 +10,7 @@ export const THEME = 'aaaaaaaaaaaa'
 export const FIRST = '000000000001'
 export const SECOND = '000000000002'
 export const RESULT = 'bbbbbbbbbbbb'
+export const BUNDLE = 'eeeeeeeeeeee'
 export const JOB = 'cccccccccccc'
 /** 前のモデルの推論の結果 */
 export const PREVIOUS = 'eeeeeeeeeeee'
@@ -198,6 +199,7 @@ export const measuringOf = (changed: Partial<AnswerSource> = {}): AnswerSource =
     ground: '',
     needs_line: false,
     measures: true,
+    compares: true,
     rows: 598,
     previous: { id: NEXT_PROBLEM, name: '前の需要', result: PREVIOUS },
     ...changed,
@@ -293,6 +295,60 @@ export const countedOf = (
   )
 }
 
+/** 前のモデルが無い 1 つ目の問いで, 評価用の行で測った結果 */
+export const aloneOf = (changed: Partial<Measured> = {}): Measured => {
+  const measured = measuredOf()
+  const name = '評価用の行で測った結果'
+  const evidence = measured.draft.evidence[0]!
+  return {
+    ...measured,
+    name,
+    report: {
+      ...measured.report!,
+      headline: '誤差は 0.320（0.290〜0.350）です。',
+      lead: 'モデルが学習に使っていない 598 行で測りました。',
+      rows: [
+        { name: 'このモデル', value: '0.320', width: '0.290〜0.350', note: null },
+        {
+          name: '今のやり方',
+          value: null,
+          width: null,
+          note: '今のやり方をデータで書いていません。',
+        },
+        { name: '簡単なやり方（平均を返すモデル）', value: '0.600', width: null, note: null },
+      ],
+      guards: [],
+      notes: [],
+    },
+    draft: {
+      ...measured.draft,
+      evidence: [{ ...evidence, name }, ...sourceOf().draft.evidence],
+      limits: ['休日は確かめていない。'],
+    },
+    ground: `${name}が「使ってよい」`,
+    cautions: [],
+    ...changed,
+  }
+}
+
+/** 評価用の行で測ってから答える, まだテーマの無い問題の元の値 (測り終えるまで, 下書きは空) */
+export const startingOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
+  const source = sourceOf()
+  return {
+    ...source,
+    draft: { ...source.draft, answer: '', verdict: null, evidence: [], limits: [] },
+    verdicts: [],
+    ground: '',
+    needs_line: false,
+    measures: true,
+    metrics: [
+      { name: '誤差', better: 'lower', label: '誤差（小さいほど良い）', note: null },
+      { name: '当たった割合', better: 'higher', label: '当たった割合', note: null },
+    ],
+    ...changed,
+  }
+}
+
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
   const { id: _, set_aside: __, ...evaluation } = evaluationOf()
@@ -300,7 +356,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,
     question: null,
-    result: { id: RESULT, level: 'good' },
+    result: { id: RESULT, level: 'good', bundle: BUNDLE },
     renewed: false,
     draft: {
       goal: '売り切れを減らす',
@@ -348,6 +404,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     improved: false,
     measures: false,
     sided: false,
+    compares: false,
     rows: null,
     unmatched: null,
     previous: null,

@@ -133,14 +133,16 @@ export interface AnswerSource extends AnswerParts {
   theme: Theme | null
   /** 問題が付いている問いの識別子 */
   question: string | null
-  /** 答えの元にする推論の結果と, その判定の色 (無ければ null) */
-  result: { id: string; level: string } | null
+  /** 答えの元にする推論の結果と, その判定の色と, 推論したモデルの推論パッケージ (無ければ null) */
+  result: { id: string; level: string; bundle: string | null } | null
   /** 答えを確定した後に, 新しい推論の結果が出たか */
   renewed: boolean
-  /** 前のモデルと同じ行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
+  /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
   measures: boolean
   /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
   sided: boolean
+  /** 前のモデルと比べる, 2 つ目からの問いか */
+  compares: boolean
   /** 評価に取り分けた行の数 (取り分けていなければ null) */
   rows: number | null
   /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
@@ -149,7 +151,7 @@ export interface AnswerSource extends AnswerParts {
   previous: (PreviousModel & { name: string }) | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
-  /** 見ている, 前のモデルと同じ行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
+  /** 見ている, 評価用の行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
   measured_name?: string | null
@@ -165,11 +167,12 @@ export interface AnswerSource extends AnswerParts {
   metrics: MetricChoice[]
 }
 
-/** 測った結果から答えを求めるときに送る, 書きかけの問い */
+/** 測った結果から答えを求めるときに送る, 書きかけの問い (`evaluation` は, まだテーマが無いときだけ送る) */
 export interface MeasureBody {
   kind: QuestionKind
   line: number | null
   margin: number | null
+  evaluation?: EvaluationInput
 }
 
 /** `POST /api/studio/problems/{識別子}/answer` の応答 */
@@ -228,6 +231,8 @@ export interface AnswerDraft {
   seen: Partial<Record<ResultField, Seen>>
   /** 限界の欄に下書きから入った文 (使う人が書いた限界と見分ける) */
   given?: string[]
+  /** 測った結果を見た後に初めて線か測る項目を直したときの, 測ったモデルの推論パッケージと, 直す前の線 */
+  shown?: { bundle: string | null; line: string }
 }
 
 /** まだ何も書いていない書きかけ */
@@ -259,11 +264,18 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
   }
 }
 
+/** 測る項目の欄を重ねた, まだテーマが無い問題の評価 */
+const writtenEvaluation = (source: AnswerSource, form: AnswerForm): EvaluationInput => ({
+  ...source.draft.evaluation,
+  metric: { name: form.metric.trim(), better: form.better },
+})
+
 /** 測った結果から答えを求めるときに送る内容を作る (数になっていない線と範囲は, 無いものとして送る) */
-export const measureBody = (form: AnswerForm): MeasureBody => ({
+export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody => ({
   kind: form.kind,
   line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : null,
   margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : null,
+  ...(source.theme === null ? { evaluation: writtenEvaluation(source, form) } : {}),
 })
 
 /** 気にしない差の範囲を数にする (0 より小さいか, 数でなければ undefined) */
@@ -276,11 +288,11 @@ function marginOf(text: string): number | null | undefined {
 export const REVERTED =
   '前の問いで引き継ぐと選んだモデルは、作った問題が消されたので使えません。代わりに、前の問いの新しいモデルを「前のモデル」にしています。'
 
-/** 前のモデルとの比較の欄を出すか */
+/** 測った結果の欄を出すか */
 export const isCompared = (source: AnswerSource): boolean =>
   source.measures || source.unmatched !== null
 
-/** 前のモデルと同じ行で測る問いで, まだ測り終えていないか */
+/** 評価用の行で測る問いで, まだ測り終えていないか */
 export const isPending = (source: AnswerSource): boolean =>
   source.measures && source.measurement === undefined
 
@@ -351,7 +363,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     line: question?.line == null ? '' : String(question.line),
     compare: question?.compare.length
       ? question.compare.join('\n')
-      : source.measures
+      : source.measures && source.compares
         ? MEASURED_MODELS
         : '',
     margin: question?.margin == null ? '' : String(question.margin),
@@ -457,6 +469,78 @@ export const ownLimits = (draft: AnswerDraft): string[] =>
     (item) => item.trim() !== '' && !(draft.given ?? []).includes(item.trim()),
   )
 
+/** 結果を見てから線を決めたことを, 限界に残す文 */
+export const LATE_LINE = '使ってよい線は、測った結果を見てから決めました。'
+
+/** 線に届いたかを確かめずに「使ってよい」と答えたことを, 限界に残す文 */
+export const UNVERIFIED_LINE = '使ってよい線に届いているかは、評価用の行では確かめていません。'
+
+/**
+ * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す
+ *
+ * 測る項目を替えると前の線とは比べられないので, 線は無かったものとする. 同じモデルで推論し直しても
+ * 測った値は変わらないので, 推論の結果ではなく推論パッケージで見分ける
+ */
+function shownBefore(
+  source: AnswerSource,
+  draft: AnswerDraft,
+  key: 'line' | 'metric',
+): AnswerDraft['shown'] {
+  const bundle = source.result?.bundle ?? null
+  if (source.measurement == null) return draft.shown
+  if (key === 'metric') return { bundle, line: '' }
+  return draft.shown?.bundle === bundle ? draft.shown : { bundle, line: formOf(source, draft).line }
+}
+
+/** 根拠に入っている, 評価用の行で測った結果の番号 (無ければ undefined) */
+const measuredIn = (evidence: Pick<Evidence<unknown>, 'kind' | 'id'>[]): string | undefined =>
+  evidence.find((item) => item.kind === 'measurement')?.id
+
+/** 前に確定した答えと同じモデルを, 同じ行で測っているか */
+function keepsMeasured(source: AnswerSource): boolean {
+  if (!source.renewed) return true
+  const before = measuredIn(previousOf(source)?.evidence ?? [])
+  return before !== undefined && before === measuredIn(source.draft.evidence)
+}
+
+/** 測った結果を見てから, 線を足したか緩めたか (厳しくしたのなら, 良く見せるための線ではないので偽) */
+function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm): boolean {
+  const line = numberOf(form.line)
+  if (typeof line !== 'number' || source.measurement == null) return false
+  if (keepsMeasured(source) && previousOf(source)?.limits.includes(LATE_LINE)) return true
+  if (draft.shown === undefined || draft.shown.bundle !== (source.result?.bundle ?? null)) {
+    return false
+  }
+  const before = numberOf(draft.shown.line)
+  if (typeof before !== 'number') return true
+  return form.better === 'higher' ? line < before : line > before
+}
+
+/**
+ * 線をいつどう決めたかの注意を, 限界の下書きに足す
+ *
+ * @param source - 測った結果を重ねた, 画面の元の値
+ * @param draft - 書きかけ
+ */
+export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerSource {
+  const form = formOf(source, draft)
+  // 見比べて答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
+  if (source.sided || form.kind !== 'usable' || typeof numberOf(form.line) !== 'number')
+    return source
+  const unverified =
+    !source.measures && source.result?.level === 'good' && verdictOf(source, form) === 'good'
+  const notes = [
+    ...(isLateLine(source, draft, form) ? [LATE_LINE] : []),
+    ...(unverified ? [UNVERIFIED_LINE] : []),
+  ]
+  if (notes.length === 0) return source
+  return {
+    ...source,
+    cautions: [...source.cautions, ...notes],
+    draft: { ...source.draft, limits: [...source.draft.limits, ...notes] },
+  }
+}
+
 /**
  * 欄を直した書きかけを作る. 結果を見て書く欄は, 今見ているものを一緒に残す
  *
@@ -473,11 +557,14 @@ export function editDraft<Key extends keyof AnswerForm>(
 ): AnswerDraft {
   const touched = { ...draft.touched, [key]: value }
   const field = RESULT_FIELDS.find((item) => item === key)
-  if (field === undefined) return { ...draft, touched }
+  if (field === undefined) {
+    const shown = key === 'line' || key === 'metric' ? shownBefore(source, draft, key) : draft.shown
+    return { ...draft, touched, ...(shown === undefined ? {} : { shown }) }
+  }
   // 測り終える前に続きを書いたときは, 前に見ていたもののままにする
   const seen = (isPending(source) && draft.seen[field]) || seenOf(source)
   const given = field === 'limits' ? givenWith(source, draft) : draft.given
-  return { touched, seen: { ...draft.seen, [field]: seen }, given }
+  return { ...draft, touched, seen: { ...draft.seen, [field]: seen }, given }
 }
 
 /** 書きかけから, 渡した欄を除く */
@@ -486,7 +573,7 @@ function without(draft: AnswerDraft, keys: readonly (keyof AnswerForm)[]): Answe
     Object.fromEntries(
       Object.entries(value).filter(([key]) => !keys.some((item) => item === key)),
     ) as Partial<Value>
-  return { touched: rest(draft.touched), seen: rest(draft.seen), given: draft.given }
+  return { ...draft, touched: rest(draft.touched), seen: rest(draft.seen) }
 }
 
 /**
@@ -709,13 +796,9 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
 export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
   const adding = isAdding(source, form)
-  const evaluation = {
-    ...source.draft.evaluation,
-    metric: { name: form.metric.trim(), better: form.better },
-  }
   return {
     ...(source.theme === null
-      ? { goal: form.goal.trim(), evaluation }
+      ? { goal: form.goal.trim(), evaluation: writtenEvaluation(source, form) }
       : { revision: source.theme.revision }),
     result: source.result?.id ?? null,
     measurement: source.measurement ?? null,
@@ -870,6 +953,7 @@ export function draftAfter(
   const { answer, limits } = form
   const seen = seenOf(before)
   return {
+    ...left,
     touched: { ...left.touched, answer, limits, verdict: sent.verdict, pick: sent.carries },
     seen: { answer: seen, limits: seen, verdict: seen, pick: seen },
     given: givenWith(before, draft),
@@ -932,6 +1016,14 @@ function readSeen(saved: Record<string, unknown>, key: ResultField): Seen {
   return { result: textOf(found.result), draft: textOf(found.draft) }
 }
 
+/** 残した値を, 測った結果を見た後に線を直したことの記録として読む (形が違えば空) */
+function readShown(saved: unknown): Pick<AnswerDraft, 'shown'> {
+  if (typeof saved !== 'object' || saved === null) return {}
+  const { bundle, line } = saved as Record<string, unknown>
+  if (typeof line !== 'string') return {}
+  return { shown: { bundle: typeof bundle === 'string' ? bundle : null, line } }
+}
+
 /**
  * 書きかけを読む. 形の違う値は除く
  *
@@ -950,13 +1042,14 @@ export function readDraft(project: string): AnswerDraft {
       ),
     )
     const written = RESULT_FIELDS.filter((key) => left[key] !== undefined)
-    const { given } = saved as Record<string, unknown>
+    const { given, shown } = saved as Record<string, unknown>
     return {
       touched: left,
       seen: Object.fromEntries(
         written.map((key) => [key, readSeen(saved as Record<string, unknown>, key)]),
       ),
       ...(SHAPES.limits(given) ? { given: given as string[] } : {}),
+      ...readShown(shown),
     }
   } catch {
     return EMPTY_DRAFT

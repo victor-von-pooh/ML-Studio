@@ -271,8 +271,8 @@ class Reviewing(Measuring):
                 },
             )
         elif name == "metric":
-            recall = {"name": "recall", "better": "higher"}
-            self.edit_evaluation(theme, metric=recall)
+            other = {"name": "f1", "better": "higher"}
+            self.edit_evaluation(theme, metric=other)
         elif name == "guard":
             guard = {"name": "recall", "better": "higher", "line": 0.99}
             self.edit_evaluation(theme, guards=[guard])
