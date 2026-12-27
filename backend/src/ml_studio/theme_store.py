@@ -9,7 +9,8 @@
 まだテーマに付いていない問題を測るときは, 答えを確定したときに使うテーマの
 フォルダを先に作り, 行の表と, どの問題のものかを書いた first.json だけを置く.
 theme.yaml が無いフォルダは, テーマとして一覧に出ない. 答えを確定したら
-theme.yaml を書いて, first.json を消す
+theme.yaml を書いて, first.json を消す. 強化学習の問題では, 人が環境を確かめたと
+きに, 行の表の代わりに環境のコピーと trial.json を置く
 
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
@@ -49,6 +50,7 @@ from ml_studio.theme_records import (
     EvaluationEdit,
     EvaluationInput,
     FirstRows,
+    FirstTrial,
     Kept,
     Passed,
     Premise,
@@ -84,6 +86,13 @@ FIRST_FILE = "first.json"
 # 1 つ目の答えを確定した後に取り直した行の記録. 答えを確定し直すまで, 評価には
 # 書かない
 AGAIN_FILE = "again.json"
+
+# まだテーマに付いていない問題の方策を動かすために, 先に残した環境の記録
+TRIAL_FILE = "trial.json"
+
+# テーマの方策を動かし終えた実験の記録. キーが乱数の種, 値が実験の識別子の並び. 答え
+# に使わなかった方策も数えるために, 問いとは別に残す
+TRIED_FILE = "tried.json"
 
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
@@ -887,7 +896,10 @@ def same_following(
 
 
 def first_theme(
-    problem: str, data: AnswerInput, rows: Optional[FirstRows] = None
+    problem: str,
+    data: AnswerInput,
+    rows: Optional[FirstRows] = None,
+    trial: Optional[FirstTrial] = None,
 ) -> Theme:
     """
     まだテーマに付いていない問題の, 評価と問いが 1 つずつのテーマを作る関数
@@ -901,6 +913,9 @@ def first_theme(
     rows: Optional[FirstRows] = None
         この問題を測るために先に取り分けた行. あれば, 評価のデータをその行に
         する. 取り分けていなければ None
+    trial: Optional[FirstTrial] = None
+        この問題の方策を動かすために先に残した環境. あれば, 評価の環境をそれに
+        する. 残していなければ None
 
     Returns
     ----------
@@ -916,22 +931,27 @@ def first_theme(
         raise ThemeError(400, NO_GOAL)
     if data.evaluation is None:
         raise ThemeError(400, NO_EVALUATION)
-    stamp = now_stamp()
+    stamp, made = now_stamp(), rows or trial
     theme = Theme(
         goal=data.goal,
-        id=rows.theme if rows else new_id(),
+        id=made.theme if made else new_id(),
         created_at=stamp,
         updated_at=stamp,
     )
     evaluation = Evaluation(
         **data.evaluation.model_dump(),
-        id=rows.evaluation if rows else new_id(),
+        id=made.evaluation if made else new_id(),
     )
     theme.evaluations.append(evaluation)
     if rows is not None:
         use_set_aside(theme, evaluation, rows.data, rows.made)
+    if trial is not None:
+        evaluation.data = trial.data.model_copy(deep=True)
+        evaluation.simulated_at = trial.simulated_at
     asked = asked_question(data.question, evaluation.id, [], problem)
-    theme.questions.append(build_question(theme, asked, None))
+    question = build_question(theme, asked, None)
+    question.episodes = trial.episodes if trial else None
+    theme.questions.append(question)
 
     return theme
 
@@ -1547,9 +1567,110 @@ class ThemeStore:
         path = self.themes_dir / rows.theme / name
         write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
 
+    def read_trial(self, problem: str) -> Optional[FirstTrial]:
+        """
+        まだテーマに付いていない問題のために, 先に残した環境を探す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        trial: Optional[FirstTrial]
+            残した環境. 無いか, 記録を読めないか, 環境が消えていれば None
+        """
+        for path in sorted(self.themes_dir.glob(f"*/{TRIAL_FILE}")):
+            if (path.parent / THEME_FILE).exists():
+                continue
+            try:
+                trial = FirstTrial.model_validate_json(path.read_bytes())
+            except (OSError, ValueError):
+                continue
+            kept = Path(trial.data.source).is_dir()
+            named = trial.theme == path.parent.name
+            if trial.problem == problem and named and kept:
+                return trial
+
+        return None
+
+    def write_trial(self, trial: FirstTrial) -> None:
+        """
+        先に残した環境の記録を書く関数
+
+        Parameters
+        ----------
+        trial: FirstTrial
+            残した環境 (コピーはもう置いてあること)
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        OSError
+            書き込めない場合
+        """
+        path = self.themes_dir / trial.theme / TRIAL_FILE
+        write_atomic(path, trial.model_dump_json(indent=2).encode("utf-8"))
+
+    def read_tried(self, theme_id: str) -> dict[str, list[str]]:
+        """
+        テーマの方策を動かし終えた実験を読む関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子 (まだ無いテーマでは, 先に決めたもの)
+
+        Returns
+        ----------
+        tried: dict[str, list[str]]
+            キーが乱数の種, 値が実験の識別子の並び. 記録が無いか読めなければ空
+        """
+        path = self.themes_dir / theme_id / TRIED_FILE
+        try:
+            written = json.loads(path.read_text(encoding="utf-8"))
+            tried = {str(key): [*map(str, written[key])] for key in written}
+        except (OSError, ValueError, TypeError):
+            return {}
+
+        return tried
+
+    def add_tried(self, theme_id: str, seed: Any, runs: list[str]) -> None:
+        """
+        方策を動かし終えた実験を, 記録に足す関数
+
+        書けなくても, 動かした結果は出せるので止めない
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子 (まだ無いテーマでは, 先に決めたもの)
+        seed: Any
+            乱数の種
+        runs: list[str]
+            動かした方策を学習した実験
+
+        Returns
+        ----------
+        None
+        """
+        with self.lock, contextlib.suppress(OSError):
+            tried = self.read_tried(theme_id)
+            before = tried.get(str(seed), [])
+            tried[str(seed)] = [*dict.fromkeys([*before, *runs])]
+            if tried[str(seed)] != before:
+                write_atomic(
+                    self.themes_dir / theme_id / TRIED_FILE,
+                    json.dumps(tried, indent=2).encode("utf-8"),
+                )
+
     def drop_first(self, theme_id: str) -> None:
         """
-        使わなくなった, 先に取り分けた行をフォルダごと消す関数
+        使わなくなった, 先に取り分けた行か環境をフォルダごと消す関数
 
         Parameters
         ----------
@@ -2097,6 +2218,7 @@ class ThemeStore:
         rows: Optional[FirstRows] = None,
         carried: Optional[Carried] = None,
         tried: bool = False,
+        trial: Optional[FirstTrial] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -2120,7 +2242,10 @@ class ThemeStore:
         carried: Optional[Carried] = None
             次の問いに引き継ぐモデル. 選んでいなければ None
         tried: bool = False
-            2 つの方策を動かした結果を見て確定するか
+            方策を動かした結果を見て確定するか
+        trial: Optional[FirstTrial] = None
+            まだテーマに付いていない問題の方策を動かすために, 先に残した環境.
+            残していなければ None
 
         Returns
         ----------
@@ -2194,13 +2319,14 @@ class ThemeStore:
             elif data.revision is not None:
                 raise ThemeError(409, CHANGED_THEME)
             else:
-                theme = first_theme(problem, data, rows)
+                theme = first_theme(problem, data, rows, trial)
                 question_id = theme.questions[0].id
                 edit(theme)
                 stored = self.write(theme)
-        # 残っても, first.json は theme.yaml があれば使われず, again.json は評価に
-        # 書いた行と同じになる
-        for name in (FIRST_FILE, AGAIN_FILE) if rows is not None else ():
+        # 残っても, first.json と trial.json は theme.yaml があれば使われず,
+        # again.json は評価に書いた行と同じになる
+        names = [FIRST_FILE, AGAIN_FILE] if rows is not None else []
+        for name in [*names, *([TRIAL_FILE] if trial is not None else [])]:
             with contextlib.suppress(OSError):
                 (stored.path.parent / name).unlink(missing_ok=True)
         answered = Answered(stored, question_id, added[0] if added else None)

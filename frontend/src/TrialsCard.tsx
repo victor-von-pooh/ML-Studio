@@ -4,6 +4,7 @@ import { revertedOf, type AnswerSource, type MeasureBody } from './lib/answer'
 import type { Measuring } from './lib/measuring'
 import type { Reply } from './lib/themes'
 import {
+  isMoving,
   startTrials,
   stopTrials,
   type TrialPlace,
@@ -12,11 +13,43 @@ import {
 } from './lib/trials'
 import { Alert, Card, Choice, PRIMARY, SECONDARY } from './ThemeParts'
 
-// 前の方策と新しい方策を同じ環境で動かして, 答えを決めるための部品
+// 方策を環境で動かして, 答えを決めるための部品. 2 つ目からの問いでは, 前の方策も同じ環境で動かして比べる
 
 const SIMULATOR =
   '動かす前に、この環境がシミュレータだけで動き、実機や本番のシステムにつながらないことを確かめてください。'
-const CONFIRMED = '確かめたので、動かして比べる'
+const RANDOM = '線が低すぎないかを見るために、でたらめに動くだけの方策も同じ回数だけ動かします。'
+
+/** 前の方策と比べる問いと, 学習した方策だけを動かす 1 つ目の問いで違う文 */
+interface CardTexts {
+  title: string
+  reading: string
+  unread: string
+  lost: string
+  confirmed: string
+  stop: string
+  /** 学習したときの環境が残っていないときに, 今の環境を使うことの文 */
+  late: string
+}
+
+const PAIRED: CardTexts = {
+  title: '前の方策との比較',
+  reading: '前の方策と比べた結果を読んでいます。',
+  unread: '前の方策と比べた結果を読めませんでした。',
+  lost: '前の方策とは比べられません。',
+  confirmed: '確かめたので、動かして比べる',
+  stop: '比べるのを止める',
+  late: '前の方策を学習したときの環境が残っていないので、今の環境をコピーして使います。学習した後に環境を書き換えていれば、学習したときとは違う環境で比べることになります。',
+}
+
+const SINGLE: CardTexts = {
+  title: '方策を環境で動かした結果',
+  reading: '方策を動かした結果を読んでいます。',
+  unread: '方策を動かした結果を読めませんでした。',
+  lost: '方策を動かせません。',
+  confirmed: '確かめたので、動かす',
+  stop: '動かすのを止める',
+  late: 'この方策を学習したときの環境が残っていないので、今の環境をコピーして使います。学習した後に環境を書き換えていれば、学習したときとは違う環境で動かすことになります。',
+}
 
 /** 比べる環境の選び方 (値, 名前, どんなときに選ぶか) */
 const PLACES: [place: TrialPlace, label: string, note: string][] = [
@@ -64,6 +97,9 @@ function PlaceField({
 
 /** 動かした結果 (言えること, 方策ごとの数, 差の読み方) */
 function ResultView({ trials }: { trials: Trials }) {
+  const { environment, episodes, rows } = trials
+  const times = `${episodes} 回${rows.length > 1 ? 'ずつ' : ''}`
+  const both = rows.length > 2 ? 'どの方策' : 'どちらの方策'
   return (
     <>
       <div>
@@ -71,7 +107,8 @@ function ResultView({ trials }: { trials: Trials }) {
           {trials.headline}
         </p>
         <p className="mt-1 text-[15px] text-ink-2">
-          {`${trials.environment}で ${trials.episodes} 回ずつ動かした結果です。始まりの状態は、どちらの方策でも同じです。`}
+          {`${environment}で ${times}動かした結果です。`}
+          {rows.length > 1 && `始まりの状態は、${both}でも同じです。`}
         </p>
       </div>
       <table className="w-full text-[15px]">
@@ -85,7 +122,7 @@ function ResultView({ trials }: { trials: Trials }) {
           </tr>
         </thead>
         <tbody>
-          {trials.rows.map((row) => (
+          {rows.map((row) => (
             <tr key={row.name} className="border-t border-line align-baseline">
               <th scope="row" className="py-2 pr-4 text-left font-normal text-ink">
                 {row.name}
@@ -113,7 +150,23 @@ const doneText = (trials: Trials): string =>
     ? ''
     : `${trials.progress.map((item) => `${item.name}は ${item.done} 回`).join('、')}終わりました。`
 
-/** 前の方策と新しい方策を動かして比べる欄 (環境を確かめる前, 動いている間, 止まったとき, 比べ終えたとき) */
+/** 動かさずに確定するとどうなるかの文 (動かさないと確定できなければ null) */
+function skippedText(asked: MeasureBody, compares: boolean, lost: boolean): string | null {
+  const { kind, line } = asked
+  if (compares) {
+    // 「どうなっているか」は, 比べなくても確定できる. 「使ってよいか」は, 比べられないときだけ確定できる
+    const free = kind === 'describe' || (lost && kind === 'usable')
+    return free ? '比べずに確定すると、そのことが限界に残ります。' : null
+  }
+  if (kind !== 'usable') return '動かさなくても、答えを確定できます。'
+  if (line !== null)
+    return '動かさずに確定すると、線に届いているかを確かめていないことが限界に残ります。'
+  return lost
+    ? null
+    : '使ってよい線は、動かす前に書いてください。結果を見た後に書くと、そのことが限界に残ります。'
+}
+
+/** 方策を環境で動かして答える欄 (環境を確かめる前, 動いている間, 止まったとき, 動かし終えたとき) */
 export function TrialsCard({
   source,
   asked,
@@ -135,13 +188,14 @@ export function TrialsCard({
   const trials = measured?.trials ?? null
   const asksSimulator = place === 'own' || (place === 'previous' && trials?.confirmed === false)
   const reason = failure ?? measured?.reason ?? null
-  // 「どうなっているか」は, 比べなくても確定できる. 「使ってよいか」は, 比べられないときだけ確定できる
-  const needed = asked.kind !== 'describe'
+  const { compares } = source
+  const texts = compares ? PAIRED : SINGLE
+  const needed = compares ? asked.kind !== 'describe' : asked.kind === 'usable'
   const lost = trials?.state === 'none' && failure === null
-  const skipped =
-    needed && !(lost && asked.kind === 'usable') ? null : (
-      <p className="text-[15px] text-ink-2">比べずに確定すると、そのことが限界に残ります。</p>
-    )
+  // 1 つ目の問いの「使ってよいか」は, 動いている間と, 様子を読めない間は確定できない
+  const held = failure !== null || trials?.state === 'unread' || isMoving(trials)
+  const skipping = !compares && needed && held ? null : skippedText(asked, compares, lost)
+  const skipped = skipping !== null && <p className="text-[15px] text-ink-2">{skipping}</p>
   const press = async (action: 'start' | 'stop', send: () => Promise<Reply<unknown>>) => {
     setBusy(action)
     setRefused(null)
@@ -177,13 +231,7 @@ export function TrialsCard({
   const body = () => {
     if (reason !== null)
       return (
-        <Alert
-          title={
-            failure !== null || trials?.state === 'unread'
-              ? '前の方策と比べた結果を読めませんでした。'
-              : '前の方策とは比べられません。'
-          }
-        >
+        <Alert title={failure !== null || trials?.state === 'unread' ? texts.unread : texts.lost}>
           <p>{reason}</p>
           {skipped}
           <button type="button" onClick={retry} disabled={starting} className={SECONDARY}>
@@ -194,19 +242,27 @@ export function TrialsCard({
     if (trials === null)
       return (
         <p role="status" className="text-[15px] text-ink-2">
-          前の方策と比べた結果を読んでいます。
+          {texts.reading}
         </p>
       )
     const { state, episodes, more, environment } = trials
-    const both = `前の方策と新しい方策を、${environment}で ${episodes} 回ずつ動かして`
+    const both = compares
+      ? `前の方策と新しい方策を、${environment}で ${episodes} 回ずつ動かして`
+      : `${environment}で ${episodes} 回動かして`
+    const aim = compares
+      ? '比べます。始まりの状態は、どちらの方策でも同じです。'
+      : asked.line === null || !needed
+        ? '、値と幅を調べます。'
+        : '、使ってよい線と比べます。'
     if (state === 'choose' || picking)
       return (
         <>
           <PlaceField value={place} onChange={setPlace} />
+          {trials.simple && <p className="text-[15px] text-ink">{RANDOM}</p>}
           {asksSimulator && <p className="text-[15px] text-ink">{SIMULATOR}</p>}
           {skipped}
           {start(
-            asksSimulator ? CONFIRMED : 'この環境で動かして比べる',
+            asksSimulator ? texts.confirmed : 'この環境で動かして比べる',
             { simulator: asksSimulator, environment: place },
             place !== null,
           )}
@@ -260,7 +316,7 @@ export function TrialsCard({
               disabled={busy !== null}
               className={SECONDARY}
             >
-              {busy === 'stop' ? '止めています。' : '比べるのを止める'}
+              {busy === 'stop' ? '止めています。' : texts.stop}
             </button>
           </div>
         </>
@@ -269,16 +325,13 @@ export function TrialsCard({
       return (
         <>
           <div className="flex flex-col gap-1 text-[15px] text-ink">
-            <p>{`${both}比べます。始まりの状態は、どちらの方策でも同じです。`}</p>
-            {!trials.copied && (
-              <p>
-                前の方策を学習したときの環境が残っていないので、今の環境をコピーして使います。学習した後に環境を書き換えていれば、学習したときとは違う環境で比べることになります。
-              </p>
-            )}
+            <p>{`${both}${aim}`}</p>
+            {trials.simple && <p>{RANDOM}</p>}
+            {!trials.copied && <p>{texts.late}</p>}
             <p>{SIMULATOR}</p>
           </div>
           {skipped}
-          {start(CONFIRMED, { simulator: true })}
+          {start(texts.confirmed, { simulator: true })}
         </>
       )
     const failed = state === 'failed'
@@ -292,7 +345,7 @@ export function TrialsCard({
     )
   }
   return (
-    <Card title="前の方策との比較">
+    <Card title={texts.title}>
       {source.reverted && <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>}
       {/* 断られた理由は, 読み直した様子にも出ていれば繰り返さない */}
       {refused !== null && refused !== reason && (

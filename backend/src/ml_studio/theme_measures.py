@@ -126,9 +126,11 @@ from ml_studio.theme_traces import (
 )
 from ml_studio.theme_trials import (
     CHANGED_TRIALS,
+    LATER_TRIALS,
     LOST_TRIALS,
     OTHER_TRIALS,
     Trials,
+    is_single,
     is_unchecked,
     trial_choices,
     trial_evidence,
@@ -1246,9 +1248,11 @@ class Measures:
             return True
         basis = latest.basis.question
         before = asked._replace(line=basis.line, margin=basis.margin)
-        # 方策を動かした結果の文には, 線と範囲と比べた結果が入っている
+        # 方策を動かした結果の文には, 線と範囲と比べた結果が入っている. 1 つ目の問い
+        # で動かしていなければ, 比べた結果の無い, 人が書いた文
         if measured is not None and measured.trials is not None:
-            return before == asked
+            unmoved = reply is None and is_single(measured)
+            return unmoved or before == asked
         if reply is None or before == asked:
             return True
         past = await self.judge(reply, question, before)
@@ -1500,8 +1504,11 @@ def other_rows_text(
         reason = UNCHECKED_ROWS.format(LOST_RESULT)
     elif measured is None:
         reason = UNSET_ROWS
+    elif measured.trials is not None and measured.reply is None:
+        reason = LOST_TRIALS
     elif measured.trials is not None:
-        reason = OTHER_TRIALS if measured.reply else LOST_TRIALS
+        seen = is_answered(conclusion.evidence)
+        reason = OTHER_TRIALS if seen else LATER_TRIALS
     elif measured.sides is not None:
         reason = OTHER_SIDES if measured.reply else LOST_SIDES
     elif measured.reply is None:

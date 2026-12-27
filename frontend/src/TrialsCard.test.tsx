@@ -21,7 +21,7 @@ import {
   themeOf,
 } from './test/themes'
 
-// 前の方策と新しい方策を同じ環境で動かして, 答えを決めるところ. 環境を確かめるまでは動かさないことと, 動き
+// 方策を環境で動かして, 答えを決めるところ. 環境を確かめるまでは動かさないことと, 動き
 // 終わると結果が答えに入ることと, シミュレータでの結果だという限界が必ず残ることを確かめる
 
 const URL = `/problems/${PROBLEM}/answer`
@@ -88,6 +88,7 @@ const trialsOf = (changed: Partial<Trials> = {}): Trials => ({
   differs: false,
   chosen: null,
   confirmed: true,
+  simple: false,
   progress: [],
   error: null,
   more: null,
@@ -106,7 +107,7 @@ const untried = (trials: Partial<Trials> = {}, changed: Partial<Measured> = {}):
     name: null,
     report: null,
     trials: trialsOf(trials),
-    draft: { ...sourceOf().draft, verdict: null, evidence: [experiment], limits: [] },
+    draft: { answer: sourceOf().draft.answer, verdict: null, evidence: [experiment], limits: [] },
     cautions: [],
     undecided: {
       reason: '2 つの方策を、まだ同じ環境で動かし終えていません。',
@@ -140,7 +141,7 @@ const tried = (trials: Partial<Trials> = {}, changed: Partial<Measured> = {}): M
     },
     {
       measurement: 'r-1',
-      name: '前の方策と同じ環境で動かした結果',
+      name: '問い「歩けるか」の方策を学習した環境で、2 つの方策を動かした結果',
       draft: {
         answer: ANSWER,
         verdict: null,
@@ -182,7 +183,8 @@ async function open(
     />,
   )
   await screen.findByRole('heading', { level: 1 })
-  if (source.trial) await waitFor(() => expect(card().queryByText(/読んでいます/)).toBeNull())
+  if (source.trial)
+    await waitFor(() => expect(screen.queryByText(/^(前の)?方策.*読んでいます。$/)).toBeNull())
   const bodies = (path: string) => sent.filter((item) => item.path === path).map((s) => s.body)
   return { bodies, onOpenStage, onOpenTheme }
 }
@@ -411,14 +413,135 @@ it('新しい方策を学習した環境が前と違えば, どちらで比べ�
   expect(card().getByTestId('trials-headline')).toBeInTheDocument()
 })
 
-it('1 つ目の問いで線を書くと, 線を確かめていないことを限界に残し, 百分率の線は断る', async () => {
-  const unchecked = '使ってよい線に届いているかは、確かめていません。'
-  const source = { ...asking('usable'), trial: false, measures: false, unchecked }
-  await open(source)
+/** まだテーマに付いていない, 方策の問題の答えの元 */
+const single = (changed: Partial<AnswerSource> = {}): AnswerSource => {
+  const { conditions: _, ...draft } = sourceOf().draft.evaluation
+  return sourceOf({
+    policy: true,
+    measures: true,
+    trial: true,
+    result: { id: 'job-1', level: 'unknown', bundle: null },
+    verdicts: [],
+    needs_line: false,
+    draft: {
+      ...sourceOf().draft,
+      evaluation: { ...draft, conditions: null, metric: simulated().metric },
+      question: { ...sourceOf().draft.question, kind: 'usable' },
+      evidence: [experiment],
+      verdict: null,
+      limits: [],
+    },
+    ...changed,
+  })
+}
+
+const OWN = 'この問題で方策を学習した環境'
+const UNCHECKED = '使ってよい線に届いているかは、確かめていません。'
+const resulted = () => within(screen.getByRole('region', { name: '方策を環境で動かした結果' }))
+
+it('1 つ目の問いでは, 学習した方策を線と比べ, でたらめに動く方策より良いかも見せる', async () => {
+  const free = {
+    undecided: null,
+    verdicts: ['good', 'unclear', 'bad'] as Measured['verdicts'],
+    fixed: [],
+  }
+  const own = { environment: OWN, confirmed: false }
+  const headline =
+    'この方策の成功率は 98%（幅は 93.8〜99.6%）で、使ってよい線の 90% に届いています。'
+  const { bodies } = await open(
+    single(),
+    [
+      untried(own, free),
+      untried({ ...own, simple: true }, { ...free, fixed: [UNCHECKED] }),
+      untried({
+        ...own,
+        state: 'running',
+        progress: [
+          { name: 'この方策', done: 58 },
+          { name: 'でたらめに動く方策', done: 40 },
+        ],
+      }),
+      tried(
+        {
+          ...own,
+          headline,
+          rows: [
+            { name: 'でたらめに動く方策', count: '10 回', value: '10%' },
+            { name: 'この方策', count: '98 回', value: '98%' },
+          ],
+        },
+        { name: '方策を環境で動かした結果', verdicts: free.verdicts, unfit: [UNCHECKED] },
+      ),
+    ],
+    {
+      [`GET ${URL}`]: [[200, single()]],
+      [`POST ${START}`]: [started],
+      [`POST ${STOP}`]: [[200, { stopped: true }]],
+    },
+  )
+  // 線を書く前は, 先に書くことを勧める
+  expect(resulted().getByText(/^使ってよい線は、動かす前に書いてください。/)).toBeInTheDocument()
+  expect(resulted().queryByText(/でたらめに動く/)).toBeNull()
+  expect(resulted().queryByText(/前の方策/)).toBeNull()
+  write('線', '0.9')
+  expect(await resulted().findByText(/でたらめに動くだけの方策も同じ回数だけ/)).toBeInTheDocument()
+  expect(
+    resulted().getByText(`${OWN}で 100 回動かして、使ってよい線と比べます。`),
+  ).toBeInTheDocument()
+  expect(resulted().getByText(/^動かさずに確定すると、/)).toBeInTheDocument()
   const limits = () => region('限界').queryByRole('list', { name: '必ず残る限界' })
-  expect(limits()).toBeNull()
+  expect(limits()).toHaveTextContent(UNCHECKED)
+
+  press('確かめたので、動かす')
+  await waitFor(() =>
+    expect(resulted().getByRole('status')).toHaveTextContent(
+      `${OWN}で 100 回動かしています。この方策は 58 回、でたらめに動く方策は 40 回終わりました。`,
+    ),
+  )
+  // 動いている間は確定できないので, 動かさずに確定する話はしない
+  expect(resulted().queryByText(/^動かさずに確定すると、/)).toBeNull()
+  expect(bodies(START)).toMatchObject([{ simulator: true, kind: 'usable', line: 0.9 }])
+  press('動かすのを止める')
+  expect(await resulted().findByTestId('trials-headline')).toHaveTextContent(headline)
+  expect(resulted().getByText(/^この問題で/)).toHaveTextContent(
+    `${OWN}で 100 回ずつ動かした結果です。始まりの状態は、どちらの方策でも同じです。`,
+  )
+  expect(resulted().getAllByRole('row')).toHaveLength(3)
+})
+
+it('1 つ目の問いの「どうなっているか」では, 動かさなくても確定できる', async () => {
+  const describe = single({
+    draft: {
+      ...single().draft,
+      question: { ...single().draft.question, kind: 'describe' },
+    },
+  })
+  await open(describe, [
+    untried({ environment: OWN, copied: false }, { undecided: null, fixed: [] }),
+  ])
+  expect(resulted().getByText('動かさなくても、答えを確定できます。')).toBeInTheDocument()
+  expect(resulted().getByText(`${OWN}で 100 回動かして、値と幅を調べます。`)).toBeInTheDocument()
+  expect(
+    resulted().getByText(/^この方策を学習したときの環境が残っていないので/),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled()
+  cleanup()
+
+  const reason = 'この方策を学習した実験が残っていないので、動かせません。'
+  await open(describe, [untried({ state: 'none' }, { reason, undecided: null, fixed: [] })])
+  expect(resulted().getByRole('alert')).toHaveTextContent(`方策を動かせません。${reason}`)
+})
+
+it('3 つの方策を動かした結果では, 始まりの状態がどの方策でも同じだと伝え, 百分率の線は断る', async () => {
+  const rows = ['でたらめに動く方策', '前の方策', '新しい方策'].map((name) => ({
+    name,
+    count: '90 回',
+    value: '90%',
+  }))
+  await open(asking('usable'), [tried({ rows }, { verdicts: ['good', 'unclear', 'bad'] })])
+  expect(card().getByText(/始まりの状態は、どの方策でも同じです。$/)).toBeInTheDocument()
   write('線', '90')
-  expect(limits()).toHaveTextContent(unchecked)
+  await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
   press('確定する')
   expect(
     screen.getByText('線は 0 から 1 の数で書いてください（90% なら 0.9）。'),
