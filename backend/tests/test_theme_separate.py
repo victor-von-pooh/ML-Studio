@@ -19,7 +19,11 @@ from test_measures import (
 from test_theme_columns import ADDED, FROM_DATA, Widening
 from test_theme_rows import read_rows
 
-from ml_studio.theme_columns import KEPT_PREFIX, is_separated
+from ml_studio.theme_columns import (
+    KEPT_PREFIX,
+    WRITING_PREFIX,
+    is_separated,
+)
 from ml_studio.theme_reports import (
     KEEP_VALUES,
     LEARN_AGAIN,
@@ -393,8 +397,8 @@ def test_same_rows_are_traced(answers: Separating) -> None:
 
 def test_original_table_is_gone(answers: Separating) -> None:
     """
-    取り分けた元の表が書き換わっていれば, 評価の行が全て見つかるときだけ言い切り,
-    表を読めなければ控えめに答えることを確かめる関数
+    取り分けた元の表が書き換わっていれば, 渡した残りの行のままか, 評価の行が全て
+    見つかるときだけ言い切り, 表を読めなければ控えめに答えることを確かめる関数
 
     Parameters
     ----------
@@ -409,6 +413,8 @@ def test_original_table_is_gone(answers: Separating) -> None:
     answers.meter.needs = {}
     source = Path(answers.source)
     source.write_text(source.read_text() + "9999,1\n")
+    seen = answers.measured(problem, line=0.7)
+    assert seen["draft"]["verdict"] == "good"
     for missing, verdict in ((0, "good"), (4, "unclear")):
         answers.swap(problem, missing, order=-1, added=None)
         seen = answers.measured(problem, line=0.7)
@@ -443,6 +449,65 @@ def test_corrected_answers_are_traced(answers: Separating) -> None:
         answers.problems[problem]["target"] = target
         seen = answers.measured(problem, line=0.7)
         assert seen["draft"]["verdict"] == verdict
+
+
+def test_added_column_that_is_not_learned(answers: Separating) -> None:
+    """
+    足した列を学習に使わなければ, 取り分けたままの行で測り, 学習した表のままかを
+    確かめるために書いた表を残さないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem)
+    answers.meter.needs, answers.meter.trained = {}, COLUMNS[:2]
+    seen = answers.measured(problem, line=0.7)
+    assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
+    assert seen["draft"]["verdict"] == "good"
+    assert answers.filled() == 1
+    assert not any(
+        place.name.startswith(WRITING_PREFIX) for place in answers.places()
+    )
+
+
+def test_found_rows_are_traced(answers: Separating) -> None:
+    """
+    足した列の値を入れて測った行は, 問題のデータに同じ値で見つかった行だけなので,
+    ほかの行の値が変わっていても今までどおりに答え, 学習した表のままかを確かめら
+    れないときだけ控えめに答えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem, changed=range(40))
+    seen = answers.measured(problem, line=0.6)
+    assert f"{HELD - 10} 行で測りました" in seen["report"]["lead"]
+    assert seen["draft"]["verdict"] == "good"
+
+    # 除いたときに書いた表で測るとき
+    answers.take(problem)
+    answers.refusal = HTTPException(500, "答えない段階")
+    for refused, verdict in ((True, "unclear"), (False, "good")):
+        if not refused:
+            answers.refusal = None
+        seen = answers.measured(problem, line=0.6)
+        assert f"{HELD - 10} 行で測りました" in seen["report"]["lead"]
+        assert seen["draft"]["verdict"] == verdict
+        assert (NOT_CHECKED in seen["draft"]["limits"]) is refused
 
 
 def test_unanswered_stage_is_asked_again(answers: Separating) -> None:
