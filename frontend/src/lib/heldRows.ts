@@ -58,9 +58,9 @@ function isWatched({ theme, progress }: Overview): boolean {
  *
  * @param view - 問題の値 (まだ読めていなければ null)
  * @param place - 今の画面を表す値 (替わったら, 除いたことの知らせを消す)
- * @param reload - 除いた後に問題の値を読み直す関数
+ * @param onTaken - 除いた後に, 問題の値を読み直す関数
  */
-export function useHeldRows(view: Overview | null, place: string, reload: () => void): Held {
+export function useHeldRows(view: Overview | null, place: string, onTaken: () => void): Held {
   const project = view?.id ?? null
   const key = view !== null && isWatched(view) ? JSON.stringify([view.id, view.updatedAt]) : null
   const [found, setFound] = useState<{ key: string; rows: HeldRows } | null>(null)
@@ -94,9 +94,9 @@ export function useHeldRows(view: Overview | null, place: string, reload: () => 
       setFound(null)
       setTaken({ place, rows: reply.body })
       setTimes((count) => count + 1)
-      reload()
+      onTaken()
     })
-  }, [project, key, place, reload])
+  }, [project, key, place, onTaken])
 
   const now = found !== null && found.key === key ? found.rows : null
   return {

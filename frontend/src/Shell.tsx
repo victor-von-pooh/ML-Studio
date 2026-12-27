@@ -17,6 +17,7 @@ import {
   hrefWithoutPart,
   isOwnPopState,
   isSamePlace,
+  rewindData,
   safeStagePath,
   stagePathUrl,
   useStageLocation,
@@ -771,7 +772,11 @@ export function Shell() {
     [project],
   )
   // 学習の前に, 問題のデータに入っている評価用の行を除けるようにする (問題のページは自分で確かめる)
-  const held = useHeldRows(view, `${location.key}\u0000${project}`, reloadView)
+  const onRowsTaken = useCallback(() => {
+    rewindData()
+    reloadView()
+  }, [reloadView])
+  const held = useHeldRows(view, `${location.key}\u0000${project}`, onRowsTaken)
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
   // 次にすることの値を読み終えたか (読めなかったときも読み終えたとする)
   const barSettled = location.overview ? pageView?.project === project : viewSettled

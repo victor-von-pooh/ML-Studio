@@ -4083,7 +4083,8 @@ describe('答えを確定して次の問いへ進む', () => {
 
     it('段階の画面で学習の前に知らせ, 除いたデータに替えて画面を作り直す', async () => {
       show('none')
-      window.history.replaceState(null, '', `/data?project=${NEXT}`)
+      // データの分析の段階は, 開いたデータの画面の URL に移っている
+      window.history.replaceState(null, '', `/data/sources/old?tab=recipe&project=${NEXT}`)
       render(<Shell />)
       const bar = await screen.findByTestId('held-rows')
       expect(bar).toHaveTextContent(TITLE)
@@ -4097,6 +4098,8 @@ describe('答えを確定して次の問いへ進む', () => {
         '評価用の 360 行を除いた 2,040 行に替えました。',
       )
       await waitFor(() => expect(stage.mounts).toBe(mounts + 1))
+      // 消えた前のデータの画面ではなく, 段階の頭から開き直す
+      expect(here()).toBe(`/data?project=${NEXT}`)
       // 別の段階へ移ったら, 替えたことの知らせは消える
       fireEvent.click(
         within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
@@ -4104,6 +4107,18 @@ describe('答えを確定して次の問いへ進む', () => {
         }),
       )
       await waitFor(() => expect(screen.queryByTestId('held-rows-note')).toBeNull())
+    })
+
+    it('ほかの段階では, 開いている画面のまま作り直す', async () => {
+      show('none')
+      const place = `/model/designs/1?project=${NEXT}`
+      window.history.replaceState(null, '', place)
+      render(<Shell />)
+      const mounts = stage.mounts
+      fireEvent.click(await screen.findByRole('button', { name: TAKE }))
+      await waitFor(() => expect(stage.mounts).toBeGreaterThan(mounts))
+      expect(await screen.findByTestId('held-rows-note')).toBeInTheDocument()
+      expect(here()).toBe(place)
     })
 
     it('問題のページでも知らせ, 除いて引き継いだとは書かない', async () => {
