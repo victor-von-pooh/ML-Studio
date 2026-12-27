@@ -33,8 +33,8 @@ async function answerSuccess(page: Page, id: string) {
 /**
  * 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める.
  * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文で, started は, モデルの作成・選定
- * を開いたときに, 何から始めたかを伝える文. tuned は, 前の問題の学習の設定を引き継ぐか (エポック数を直さ
- * ずに学習する)
+ * を開いたときに, 何から始めたかを伝える文. tuned は, 前の問題の学習の設定を引き継いでいるか (エポック数
+ * と学習率を直さずに学習する)
  */
 async function solve(
   page: Page,
@@ -83,10 +83,21 @@ async function solve(
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
-  if (tuned) await expect(epochs).toHaveValue('1')
-  else {
-    await epochs.fill('1')
-    await epochs.press('Enter')
+  const rate = page.getByLabel('lr', { exact: true })
+  if (tuned) {
+    await expect(epochs).toHaveValue('1')
+    await expect(rate).toHaveValue('0.002')
+    const entries = page.getByRole('list', { name: '前の問題から入れた設定' })
+    await expect(entries.getByRole('listitem')).toHaveCount(2)
+    await expect(entries).toContainText(/エポック数.*: 1（雛形は \d+）/)
+  } else {
+    for (const [field, value] of [
+      [epochs, '1'],
+      [rate, '0.002'],
+    ] as const) {
+      await field.fill(value)
+      await field.press('Enter')
+    }
   }
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
@@ -296,6 +307,8 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(card).toContainText('前のデータに無かった列（calls_growth）の値は')
   await expect(card).toContainText('新しいモデルだけが入力に使う列があります（calls_growth）。')
   await expect(card).not.toContainText('前のモデルだけが入力に使う列があります')
+  // 学習の設定は引き継いだまま学習したので, 違いの知らせは出ない
+  await expect(card).not.toContainText('学習の設定が、前のモデルと違います')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
   // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
