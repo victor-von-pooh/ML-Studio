@@ -4261,25 +4261,41 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(screen.queryByTestId('overview-note-data')).toBeNull()
   })
 
-  it('前の問題のモデルの定義を引き継げなかった問題では, モデルの行で伝える', async () => {
-    mockProblems([first, second])
-    const body = (theme: unknown) => ({ ...derivedOverview(NEXT), name: second.name, theme })
-    studio.byId[NEXT] = {
-      status: 200,
-      body: body({ ...link, order: 2, next: null, uncarried: true }),
-    }
-    studio.byId['111111111111'] = { status: 200, body: body({ ...link, uncarried: false }) }
-    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
-    render(<Shell />)
-    expect(await screen.findByTestId('overview-note-model')).toHaveTextContent(
+  it.each([
+    [
+      'モデルの定義',
+      'uncarried',
+      'model',
       /^前の問題で選んだモデルの定義は引き継げませんでした。雛形から作るので、/,
-    )
-    fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
-      target: { value: '111111111111' },
-    })
-    await screen.findByText(/1 つ目の問い/)
-    expect(screen.queryByTestId('overview-note-model')).toBeNull()
-  })
+    ],
+    [
+      '学習の設定',
+      'uncarried_settings',
+      'train',
+      /^前の問題で選んだモデルの学習の設定は引き継げませんでした。雛形の値から始まるので、/,
+    ],
+  ])(
+    '前の問題の%sを引き継げなかった問題では, その段階の行だけで伝える',
+    async (_, key, stage, note) => {
+      mockProblems([first, second])
+      const body = (theme: unknown) => ({ ...derivedOverview(NEXT), name: second.name, theme })
+      const none = { uncarried: false, uncarried_settings: false }
+      studio.byId[NEXT] = {
+        status: 200,
+        body: body({ ...link, order: 2, next: null, ...none, [key]: true }),
+      }
+      studio.byId['111111111111'] = { status: 200, body: body({ ...link, ...none }) }
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId(`overview-note-${stage}`)).toHaveTextContent(note)
+      expect(screen.getAllByTestId(/^overview-note-/)).toHaveLength(1)
+      fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
+        target: { value: '111111111111' },
+      })
+      await screen.findByText(/1 つ目の問い/)
+      expect(screen.queryByTestId(/^overview-note-/)).toBeNull()
+    },
+  )
 
   it('答えた後に新しい推論の結果が出たら, バーも問題のページも答えの見直しへ進める', async () => {
     mockProblems([first, second])

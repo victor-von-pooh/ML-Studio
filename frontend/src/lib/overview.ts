@@ -132,6 +132,8 @@ export interface ThemeLink {
   passed: PassedRows | null
   /** 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean
+  /** 問題を作ったときに, 学習・評価の段階が答えず, そのモデルの学習の設定を渡せなかったか */
+  uncarriedSettings: boolean
   /** 強化学習で学習した方策を, 環境で動かして比べる問いか */
   policy: boolean
 }
@@ -337,6 +339,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
     passed: toPassed(value.passed),
     uncarried: value.uncarried === true,
+    uncarriedSettings: value.uncarried_settings === true,
     policy: value.policy === true,
   }
 }

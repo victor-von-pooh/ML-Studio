@@ -373,8 +373,9 @@ def theme_links(
         今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
         無いか消えていれば problem は None. 問いが無ければ None), passed
         (問題を作ったときに渡したデータの記録. 無ければ None), uncarried (前の
-        問題で選んだモデルの定義を引き継げなかったか), policy (推論の結果でなく,
-        学習した方策から答える問いか) への表
+        問題で選んだモデルの定義を引き継げなかったか), uncarried_settings (段階が
+        答えずに, そのモデルの学習の設定を渡せなかったか), policy (推論の結果で
+        なく, 学習した方策から答える問いか) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -406,6 +407,7 @@ def theme_links(
                 "policy": compares_policies(theme, question),
                 "passed": passed.model_dump() if passed else None,
                 "uncarried": question.uncarried,
+                "uncarried_settings": question.uncarried_settings,
                 "next": {
                     "question": after[0].id,
                     "text": after[0].text,

@@ -33,7 +33,8 @@ async function answerSuccess(page: Page, id: string) {
 /**
  * 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める.
  * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文で, started は, モデルの作成・選定
- * を開いたときに, 何から始めたかを伝える文
+ * を開いたときに, 何から始めたかを伝える文. tuned は, 前の問題の学習の設定を引き継いでいるか (エポック数
+ * と学習率を直さずに学習する)
  */
 async function solve(
   page: Page,
@@ -42,6 +43,7 @@ async function solve(
   projectDir: string,
   ready: RegExp,
   started: RegExp,
+  tuned: boolean,
 ) {
   // データの分析: 開くと手順がそろっているので, データセットを書き出す
   await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
@@ -81,8 +83,22 @@ async function solve(
   await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
   await openLaunchDetails(page)
   const epochs = page.getByLabel('エポック数')
-  await epochs.fill('1')
-  await epochs.press('Enter')
+  const rate = page.getByLabel('lr', { exact: true })
+  if (tuned) {
+    await expect(epochs).toHaveValue('1')
+    await expect(rate).toHaveValue('0.002')
+    const entries = page.getByRole('list', { name: '前の問題から入れた設定' })
+    await expect(entries.getByRole('listitem')).toHaveCount(2)
+    await expect(entries).toContainText(/エポック数.*: 1（雛形は \d+）/)
+  } else {
+    for (const [field, value] of [
+      [epochs, '1'],
+      [rate, '0.002'],
+    ] as const) {
+      await field.fill(value)
+      await field.press('Enter')
+    }
+  }
   await page.getByRole('button', { name: '学習を開始' }).click()
   await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
   const main = page.getByRole('main')
@@ -124,7 +140,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   // 2〜5. データの分析から推論まで
   const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
-  await solve(page, opened, name, projectDir, made, /役割に合う雛形 mlp を開きました/)
+  await solve(page, opened, name, projectDir, made, /役割に合う雛形 mlp を開きました/, false)
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
   // いない行を取り分けて測り, 値と幅を出す. 損得で連絡する相手を決める問題なので, precision から始まる
@@ -269,7 +285,8 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   await declineRest(page, next)
   await page.goto(`/problem/problems/${next}?project=${next}`)
-  // 1 つ目の問題で決めた手順と, 選んだモデルの定義を引き継ぐので, 足した列のほかは同じ所から始まる
+  // 1 つ目の問題で決めた手順と, 選んだモデルの定義と学習の設定を引き継ぐので, 足した列のほかは同じ所
+  // から始まる
   const nextDir = await exportAndGo(page, question, 'データの分析')
   await solve(
     page,
@@ -278,6 +295,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
     nextDir,
     /^前の問題「.+」の手順を引き継ぎました。$/,
     /^前の問題「.+」で選んだモデルの定義を開きました。/,
+    true,
   )
 
   // 10. 答えを決める画面を開くと, 2 つのモデルを取り分けた行で測った結果が出て, 答えの下書きに入る
@@ -289,6 +307,8 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(card).toContainText('前のデータに無かった列（calls_growth）の値は')
   await expect(card).toContainText('新しいモデルだけが入力に使う列があります（calls_growth）。')
   await expect(card).not.toContainText('前のモデルだけが入力に使う列があります')
+  // 学習の設定は引き継いだまま学習したので, 違いの知らせは出ない
+  await expect(card).not.toContainText('学習の設定が、前のモデルと違います')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
   // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
@@ -329,6 +349,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await page.goto(`/overview?project=${third}`)
   await expect(page.getByTestId('overview-row-model')).toBeVisible(STAGE_SHOWN)
   await expect(page.getByTestId('overview-note-model')).toHaveCount(0)
+  await expect(page.getByTestId('overview-note-train')).toHaveCount(0)
   await page.getByTestId('overview-theme').getByRole('link').click()
   await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/)
   await expect(questions.nth(1)).toContainText(

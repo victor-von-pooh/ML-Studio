@@ -41,8 +41,9 @@ from ml_studio.stages import is_identifier
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
 # 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を,
-# 7 で問いの uncarried を, 8 で問いの inherited を足した
-FORMAT_VERSION: Literal[8] = 8
+# 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を
+# 足した
+FORMAT_VERSION: Literal[9] = 9
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -628,13 +629,16 @@ class Inherited(Record):
 # reused は, 新しい方策を学習した環境が違っても前と同じ環境で比べると選んだときの, その
 # 新しい環境の中身の印 (学習し直して環境が変われば, もう一度選んでもらう). uncarried
 # は, 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか (雛形から
-# 始まることを問題のページで伝える). inherited が無いのは, 問題をまだ作っていない
-# か, 記録するようになる前に作ったか, 引き継ぐモデルが無かった問い
+# 始まることを問題のページで伝える). uncarried_settings は, 段階が答えずに, そのモデル
+# の学習の設定を渡せなかったか (渡した後に段階が引き継がなかった理由は, 学習を始める
+# 画面が伝えるので入れない). inherited が無いのは, 問題をまだ作っていないか, 記録する
+# ようになる前に作ったか, 引き継ぐモデルが無かった問い
 class Question(QuestionBase):
     id: str
     passed: Optional[Passed] = None
     separated: Optional[Separated] = None
     uncarried: bool = False
+    uncarried_settings: bool = False
     inherited: Optional[Inherited] = None
     episodes: Optional[RowCount] = None
     started: Optional[Started] = None
@@ -797,7 +801,7 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[8], BeforeValidator(upgrade_version)] = (
+    format_version: Annotated[Literal[9], BeforeValidator(upgrade_version)] = (
         FORMAT_VERSION
     )
     id: str
