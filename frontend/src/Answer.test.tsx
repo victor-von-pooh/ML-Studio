@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { AnswerPage, type AnswerActions } from './Answer'
-import { readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
+import { ownLimits, readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubAnswers, stubStudio, type Answer } from './test/themeFetch'
 import {
@@ -36,6 +36,7 @@ const actionsOf = () => ({
   onOpenStage: vi.fn<AnswerActions['onOpenStage']>(),
   onOpenProblem: vi.fn<AnswerActions['onOpenProblem']>(),
   onOpenTheme: vi.fn<AnswerActions['onOpenTheme']>(),
+  onOpenAnswer: vi.fn<AnswerActions['onOpenAnswer']>(),
   onNext: vi.fn<AnswerActions['onNext']>(),
   onLeave: vi.fn<AnswerActions['onLeave']>(),
 })
@@ -77,7 +78,7 @@ describe('初めての答え', () => {
     write('次の問い', '天気を足すと誤差が下がるか')
     expect(readDraft(PROBLEM)).toEqual({
       touched: { answer: '平日の発注には使える。', nextText: '天気を足すと誤差が下がるか' },
-      result: RESULT,
+      seen: { answer: { result: RESULT, draft: null } },
     })
     press('確定して次の問いへ進む')
     await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
@@ -136,6 +137,7 @@ describe('初めての答え', () => {
       sourceOf({
         result: { id: RESULT, level: 'bad' },
         verdicts: ['bad'],
+        ground: '推論の結果の判定が「失敗」',
         draft: { ...sourceOf().draft, verdict: 'bad' },
       }),
     ])
@@ -299,7 +301,7 @@ describe('書いている間に推論の結果が替わったとき', () => {
     },
   })
 
-  it('知らせて答えを選び直してもらい, 書いた文は残す', async () => {
+  it('知らせて, 答えを選び直し, 書いた文を使うかを選んでもらう', async () => {
     const { unmount } = await open([sourceOf()])
     write('線', '0.5')
     fireEvent.click(screen.getByRole('radio', { name: '使ってよい' }))
@@ -308,17 +310,23 @@ describe('書いている間に推論の結果が替わったとき', () => {
 
     const { sent } = await open([renewed])
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '推論の結果が新しくなりました。前の結果を見て書いた答えが残っています。新しい結果に合うかを確かめて、答えを選び直してください。新しい結果からの下書きは「誤差は 0.9。」です。',
+      '推論の結果が新しくなりました。前の結果を見て書いた文が残っています。今の結果に合うかを確かめて、どちらを使うかを選んでください。今の結果からの下書きは「誤差は 0.9。」です。',
     )
     expect(box('分かったこと')).toHaveValue('誤差は 0.4 で線に届く。')
     expect(screen.getByRole('radio', { name: '使えない' })).not.toBeChecked()
     press('確定する')
-    expect(await screen.findByTestId('field-error')).toHaveTextContent('答えを選んでください。')
-    expect(sent).toHaveLength(0)
+    const errors = await screen.findAllByTestId('field-error')
+    expect(errors.map((item) => item.textContent)).toEqual([
+      '答えを選んでください。',
+      '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。',
+    ])
 
+    // 答えを選び直しただけでは, 前の結果を見て書いた文のまま確定しない
     fireEvent.click(screen.getByRole('radio', { name: '使えない' }))
-    expect(screen.queryByRole('alert')).toBeNull()
+    press('確定する')
+    expect(sent).toHaveLength(0)
     write('分かったこと', '誤差が 0.9 で線に届かない。')
+    expect(screen.queryByRole('alert')).toBeNull()
     press('確定する')
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]!.body).toMatchObject({
@@ -332,7 +340,10 @@ describe('書いている間に推論の結果が替わったとき', () => {
       ['書いた文を使う', '0.4 だった。'],
       ['新しい下書きに替える', '誤差は 0.9。'],
     ] as const) {
-      writeDraft(PROBLEM, { touched: { kind: 'describe', answer: '0.4 だった。' }, result: RESULT })
+      writeDraft(PROBLEM, {
+        touched: { kind: 'describe', answer: '0.4 だった。' },
+        seen: { answer: { result: RESULT, draft: null } },
+      })
       const { sent, unmount } = await open([renewed])
       press('確定する')
       expect(await screen.findByTestId('field-error')).toHaveTextContent(
@@ -534,8 +545,10 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
     expect(second.view.getByRole('radio', { name: '条件付き' })).toBeChecked()
     expect(readDraft(PROBLEM)).toMatchObject({
       touched: { goal: '欠品を月 3 件まで減らす', verdict: 'unclear' },
-      result: RESULT,
+      seen: { verdict: { result: RESULT, draft: null } },
     })
+    // 下書きのまま送った限界は, 使う人が書いたものとはみなさない
+    expect(ownLimits(readDraft(PROBLEM))).toEqual([])
     // 送れなくなった目指すことは, 書いた文を出して直せる所を伝える
     expect(
       second.view.getByText(
@@ -649,8 +662,9 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
 describe('答えた後にもう一度開いたとき', () => {
   it('前の答えを出し, 次の問いだけを足せる', async () => {
     const theme = themeOf({ questions: [firstOf()] })
-    const { sent, actions } = await open([sourceOf({ theme, question: FIRST })])
+    const { sent, actions } = await open([sourceOf({ theme, question: FIRST, keeps: true })])
     expect(box('分かったこと')).toHaveValue('平日の発注には使える。')
+    expect(screen.queryByText(/前の答え（/)).toBeNull()
     // 目指すことと問い方は, もう決まっている
     expect(screen.queryByRole('textbox', { name: '目指すこと' })).toBeNull()
     expect(screen.queryByRole('group', { name: '問い方' })).toBeNull()
@@ -671,7 +685,7 @@ describe('答えた後にもう一度開いたとき', () => {
     })
     writeDraft(PROBLEM, {
       touched: { nextText: '天気を足すと誤差が下がるか' },
-      result: RESULT,
+      seen: {},
     })
     const { actions } = await open([
       sourceOf({ theme: themeOf({ questions: [question, secondOf()] }), question: FIRST }),
@@ -699,6 +713,7 @@ describe('読めないとき', () => {
       onOpenStage: none,
       onOpenProblem: none,
       onOpenTheme: none,
+      onOpenAnswer: none,
       onNext: none,
       onLeave,
     }

@@ -1,5 +1,5 @@
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import { plainClick } from './lib/click'
@@ -13,7 +13,8 @@ import {
   dataSourceOf,
   dayOf,
   evaluationChanges,
-  evaluationRowsTexts,
+  evaluationRowsNotes,
+  isMeasuredAnswer,
   latestOf,
   lineText,
   linesOf,
@@ -32,11 +33,14 @@ import {
   type Theme,
 } from './lib/themes'
 import {
+  AddAgain,
   Alert,
   AnswerBadge,
   Card,
+  CompareField,
   Field,
   FieldError,
+  KindField,
   LINK,
   Loading,
   PRIMARY,
@@ -87,11 +91,20 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 直す欄の下のボタン */
-function EditButtons({ busy, onCancel }: { busy: boolean; onCancel: () => void }) {
+function EditButtons({
+  label = '直した内容を残す',
+  busy,
+  onCancel,
+}: {
+  /** 送るボタンの名前 */
+  label?: string
+  busy: boolean
+  onCancel: () => void
+}) {
   return (
     <div className="flex flex-wrap gap-2">
       <button type="submit" disabled={busy} className={SECONDARY}>
-        直した内容を残す
+        {label}
       </button>
       <button
         type="button"
@@ -206,6 +219,7 @@ function QuestionForm({
   save: Save
   onDone: () => void
 }) {
+  const names = useScreenNames()
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
   const [form, change] = useEdit({
     text: question.text,
@@ -252,7 +266,7 @@ function QuestionForm({
       {question.kind === 'usable' && evaluation !== undefined && (
         <Field
           label="使ってよいと言える線"
-          hint={`「${evaluation.metric.name}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
+          hint={`「${nameOf(names?.metrics, evaluation.metric.name)}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
           error={line === undefined ? '線は数で書いてください。' : undefined}
         >
           {(props) => (
@@ -267,23 +281,87 @@ function QuestionForm({
         </Field>
       )}
       {question.kind === 'choose' && (
-        <Field label="比べるもの" hint="1 行に 1 つ書いてください。">
-          {(props) => (
-            <TextArea
-              {...props}
-              rows={2}
-              required
-              value={form.compare}
-              onChange={(event) => change('compare', event.target.value)}
-            />
-          )}
-        </Field>
+        <CompareField
+          required
+          value={form.compare}
+          onChange={(value) => change('compare', value)}
+        />
       )}
       <ReviewNotice
         theme={theme}
         questions={changed && latestOf(question) !== null ? [question] : []}
       />
       <EditButtons busy={busy} onCancel={onDone} />
+    </form>
+  )
+}
+
+/** 問いの答えを前提に, 次の問いを足す欄 (測り方と線は, この問いのものを引き継ぐ) */
+function NextForm({
+  question,
+  answer,
+  add,
+  onDone,
+}: {
+  question: Question
+  answer: Conclusion
+  /** 問いを足し, 足せたら真を返す */
+  add: (body: object) => Promise<boolean>
+  onDone: () => void
+}) {
+  const [form, change] = useEdit({
+    text: '',
+    kind: question.kind,
+    compare: question.compare.join('\n'),
+  })
+  const usable = form.kind === 'usable'
+  const choose = form.kind === 'choose'
+  const [busy, submit] = useSubmit(
+    () =>
+      add({
+        text: form.text,
+        kind: form.kind,
+        evaluation: question.evaluation,
+        line: usable ? question.line : null,
+        margin: choose ? question.margin : null,
+        compare: choose ? linesOf(form.compare) : [],
+        premises: [{ question: question.id, conclusion: answer.version }],
+      }),
+    onDone,
+  )
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4 border-t border-line pt-4">
+      <Field
+        label="次の問い"
+        hint={
+          usable && question.line !== null
+            ? `線は、この問いと同じ ${question.line} にします。足した後に直せます。`
+            : undefined
+        }
+      >
+        {(props) => (
+          <TextArea
+            {...props}
+            rows={1}
+            required
+            value={form.text}
+            onChange={(event) => change('text', event.target.value)}
+          />
+        )}
+      </Field>
+      <KindField
+        legend="次の問い方"
+        value={form.kind}
+        onChange={(value) => change('kind', value)}
+      />
+      {choose && (
+        <CompareField
+          required
+          value={form.compare}
+          onChange={(value) => change('compare', value)}
+        />
+      )}
+      <EditButtons label="足す" busy={busy} onCancel={onDone} />
     </form>
   )
 }
@@ -306,13 +384,14 @@ function EvidenceList({
           const path = item.kind === 'result' ? `/results/${item.id}` : `/jobs/${item.id}`
           const kind = nameOf(names?.evidence_kinds, item.kind)
           const missing = item.problem.missing === true
+          const opens = !missing && item.kind !== 'measurement'
           return (
             <li key={`${item.kind}:${item.id}`}>
               {/* 中身を開けるものは初めの 3 行だけを出す. 開けないものは, 残した文が頼りなので全て出す */}
-              <span className={missing ? 'block' : 'line-clamp-3'}>{item.text ?? kind}</span>
+              <span className={opens ? 'line-clamp-3' : 'block'}>{item.text ?? kind}</span>
               {missing ? (
                 <span className="text-[13px] text-ink-3">元の問題は消されています。</span>
-              ) : (
+              ) : item.kind === 'measurement' ? null : (
                 <a
                   href={stagePathUrl(stage, path, item.problem.id)}
                   onClick={(event) =>
@@ -384,7 +463,9 @@ function QuestionCard({
   order,
   main,
   step,
+  failure,
   save,
+  add,
   onMake,
   ...actions
 }: {
@@ -395,16 +476,21 @@ function QuestionCard({
   main: boolean
   /** 問題の次にすること (分からなければ null) */
   step: string | null
+  /** この問いで押したことができなかった訳 (無ければ null) */
+  failure: string | null
   save: Save
+  /** 次の問いを足す (前の問題を引き継いで作れる問題が, テーマに残っていなければ null) */
+  add: ((body: object) => Promise<boolean>) | null
   onMake: (question: Question) => Promise<void>
 } & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
   const [editing, setEditing] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const latest = latestOf(question)
   const project = openable(question)
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
-  const reviews = reviewTexts(theme, question)
   const names = useScreenNames()
+  const reviews = reviewTexts(theme, question, names)
   const run = (work: () => Promise<unknown>) => async () => {
     setBusy(true)
     await work()
@@ -450,7 +536,7 @@ function QuestionCard({
             {question.text}
           </h3>
           {question.line !== null && evaluation !== undefined && (
-            <p className="mt-1 text-[15px] text-ink-2">{`線: ${lineText(evaluation.metric, question.line)}`}</p>
+            <p className="mt-1 text-[15px] text-ink-2">{`線: ${lineText(evaluation.metric, question.line, names)}`}</p>
           )}
           {question.compare.length > 0 && (
             <p className="mt-1 text-[15px] text-ink-2">{`比べるもの: ${question.compare.join('、')}`}</p>
@@ -458,21 +544,42 @@ function QuestionCard({
         </div>
       )}
       {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
+      {/* 測り直さずに「このままでよい」としたことは, 答えを読む人にも分かるようにする */}
+      {question.kept?.unmeasured != null && (
+        <p className="text-[13px] text-ink-2">
+          {`${dayOf(question.kept.kept_at)} に「このままでよい」としました。${question.kept.unmeasured}`}
+        </p>
+      )}
       {reviews.length > 0 && (
         <ReviewBox answered={latest !== null} texts={reviews}>
-          <div className="flex flex-wrap gap-2">
-            {latest !== null && answerLink('見直す', look)}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
-              className={SECONDARY}
-            >
-              このままでよい
-            </button>
-          </div>
+          {/* 線か評価が変わった後では, 前の答えが今も正しいかを確かめられないので, 選べないようにする */}
+          {question.unkeepable !== null ? (
+            <p className="text-ink">{question.unkeepable}</p>
+          ) : (
+            <>
+              {question.problem?.missing === true &&
+                latest !== null &&
+                isMeasuredAnswer(latest) && (
+                  <p className="text-ink-2">
+                    この問いの問題は消されているので、評価用の行では測り直せません。「このままでよい」を押すと、測り直していないことも残します。
+                  </p>
+                )}
+              <div className="flex flex-wrap gap-2">
+                {latest !== null && answerLink('見直す', look)}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={run(() => save('POST', `/questions/${question.id}/kept`, {}))}
+                  className={SECONDARY}
+                >
+                  {busy ? '確かめています。' : 'このままでよい'}
+                </button>
+              </div>
+            </>
+          )}
         </ReviewBox>
       )}
+      {failure !== null && <Alert tone="bad" title={failure} />}
       {latest === null && (
         <p className="text-[15px] text-ink">
           <span className="font-bold">調べている途中です。</span>
@@ -518,7 +625,17 @@ function QuestionCard({
           </button>
         )}
         {main && isSettled(question) && answerLink('次の問いへ進む', PRIMARY)}
+        {/* 問題が消えると答えの画面を開けないので, 次の問いはここで足す */}
+        {question.problem?.missing === true && latest !== null && add !== null && !adding && (
+          <button type="button" onClick={() => setAdding(true)} className={look}>
+            <Plus size={16} aria-hidden />
+            次の問いを足す
+          </button>
+        )}
       </div>
+      {adding && latest !== null && add !== null && (
+        <NextForm question={question} answer={latest} add={add} onDone={() => setAdding(false)} />
+      )}
       {busy && latest === null && takesRows(theme, question) && (
         <p role="status" className="text-[13px] text-ink-2">
           {TAKING_ROWS}
@@ -608,7 +725,7 @@ function EvaluationEdit({
     onDone,
   )
   const affected =
-    evaluationChanges(evaluation, sent).length > 0
+    evaluationChanges(evaluation, sent, names).length > 0
       ? theme.questions.filter(
           (item) => item.evaluation === evaluation.id && latestOf(item) !== null,
         )
@@ -760,15 +877,16 @@ function EvaluationView({
   theme,
   evaluation,
   save,
+  onOpenAnswer,
 }: {
   theme: Theme
   evaluation: Evaluation
   save: Save
-}) {
+} & Pick<ThemeActions, 'onOpenAnswer'>) {
   const names = useScreenNames()
   const [editing, setEditing] = useState(false)
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
-  const rows = evaluationRowsTexts(theme, evaluation)
+  const rows = evaluationRowsNotes(theme, evaluation)
   const source = dataSourceOf(evaluation)
   if (editing)
     return (
@@ -792,7 +910,7 @@ function EvaluationView({
       </div>
       <dl className="flex flex-col gap-1.5">
         <Row label="測る項目">
-          {`${evaluation.metric.name} (${nameOf(names?.betters, evaluation.metric.better)})`}
+          {`${nameOf(names?.metrics, evaluation.metric.name)} (${nameOf(names?.betters, evaluation.metric.better)})`}
         </Row>
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
         {source !== null && (
@@ -803,8 +921,11 @@ function EvaluationView({
         )}
         {rows.length > 0 && (
           <Row label="評価に使う行">
-            {rows.map((text) => (
-              <p key={text}>{text}</p>
+            {rows.map(({ text, again }) => (
+              <Fragment key={text}>
+                <p>{text}</p>
+                {again !== null && <AddAgain again={again} onOpenAnswer={onOpenAnswer} />}
+              </Fragment>
             ))}
           </Row>
         )}
@@ -814,7 +935,7 @@ function EvaluationView({
             {evaluation.guards
               .map(
                 (item) =>
-                  `${item.name} が ${item.line} ${item.better === 'higher' ? '以上' : '以下'}`,
+                  `${nameOf(names?.metrics, item.name)} が ${item.line} ${item.better === 'higher' ? '以上' : '以下'}`,
               )
               .join('、')}
           </Row>
@@ -908,7 +1029,8 @@ function Ready({
   onReload: () => Promise<Theme | null>
 } & Omit<ThemeActions, 'onLeave'>) {
   const [editing, setEditing] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  // できなかったこと. 問いのカードで押したなら, 目に入るようにそのカードの中に出す (at は問いの id)
+  const [failure, setFailure] = useState<{ text: string; at: string | null } | null>(null)
   // 問題ごとの次にすること (読めなければ出さない)
   const [problems] = useHomeList(theme.id)
   const stepOf = (project: string | null) => {
@@ -916,16 +1038,14 @@ function Ready({
       problems.status === 'ready' ? problems.items.find((item) => item.id === project) : undefined
     return view === undefined || view.broken ? null : homeStepOf(view).text
   }
-  const call = async (
+  const send = async (
     method: 'POST' | 'PUT',
     path: string,
-    body: object = {},
+    body: object,
+    at: string | null,
   ): Promise<Theme | null> => {
     setFailure(null)
-    const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, {
-      ...body,
-      revision: theme.revision,
-    })
+    const reply = await callStudio<Theme>(method, `/themes/${theme.id}${path}`, body)
     if (reply.ok) {
       onTheme(reply.body)
       return reply.body
@@ -934,17 +1054,38 @@ function Ready({
     // 評価に使う行を取り分けた記録は残っているので, 続けて作り直せるように今の中身に合わせる
     const now = [409, 502].includes(reply.status ?? 0) ? await onReload() : null
     const changed = reply.status === 409 && now !== null && now.revision !== theme.revision
-    setFailure(changed ? CHANGED : reply.message)
+    setFailure({ text: changed ? CHANGED : reply.message, at })
     return null
   }
-  const save: Save = async (method, path, body) => (await call(method, path, body)) !== null
+  // 今あるものを直すときは, 見ていたテーマのバージョンも送る
+  const call = (
+    method: 'POST' | 'PUT',
+    path: string,
+    body: object = {},
+    at: string | null = null,
+  ) => send(method, path, { ...body, revision: theme.revision }, at)
+  const saveAt =
+    (at: string | null): Save =>
+    async (method, path, body) =>
+      (await call(method, path, body, at)) !== null
+  const save = saveAt(null)
+  // 次の問いの問題は, テーマに残っている問題を引き継いで作る
+  const canAdd = theme.questions.some((item) => item.problem?.missing === false)
+  const addAt = (at: string) => async (body: object) =>
+    (await send('POST', '/questions', body, at)) !== null
   const make = async (question: Question) => {
-    const made = await call('POST', `/questions/${question.id}/problem`)
+    const made = await call('POST', `/questions/${question.id}/problem`, {}, question.id)
     const problem = made?.questions.find((item) => item.id === question.id)?.problem
     if (problem) onMade(problem.id)
   }
+  // もうこの問いでは確かめられず, 続きを次の問いに任せたか
+  const isHandedOver = (item: Question) =>
+    item.unkeepable !== null &&
+    theme.questions.some((next) => next.premises.some((premise) => premise.question === item.id))
   // 次にすることは, 前から見て最初に残っている問いに 1 つだけ出す. 全て済んでいれば, 最後の問いから次へ進む
-  const main = theme.questions.find((item) => !isSettled(item)) ?? theme.questions.at(-1)
+  const main =
+    theme.questions.find((item) => !isSettled(item) && !isHandedOver(item)) ??
+    theme.questions.at(-1)
   return (
     <>
       {editing ? (
@@ -963,7 +1104,7 @@ function Ready({
           )}
         </header>
       )}
-      {failure !== null && <Alert tone="bad" title={failure} />}
+      {failure !== null && failure.at === null && <Alert tone="bad" title={failure.text} />}
       <section aria-label="問いと答え" className="flex flex-col gap-3">
         <h2 className="text-[20px] font-bold text-ink">問いと答え</h2>
         {theme.questions.length === 0 ? (
@@ -978,7 +1119,9 @@ function Ready({
                 order={index + 1}
                 main={item.id === main?.id}
                 step={stepOf(openable(item))}
-                save={save}
+                failure={failure?.at === item.id ? failure.text : null}
+                save={saveAt(item.id)}
+                add={canAdd ? addAt(item.id) : null}
                 onMake={make}
                 {...actions}
               />
@@ -993,7 +1136,13 @@ function Ready({
         >
           <ul className="flex flex-col gap-4">
             {theme.evaluations.map((item) => (
-              <EvaluationView key={item.id} theme={theme} evaluation={item} save={save} />
+              <EvaluationView
+                key={item.id}
+                theme={theme}
+                evaluation={item}
+                save={save}
+                onOpenAnswer={actions.onOpenAnswer}
+              />
             ))}
           </ul>
         </Card>

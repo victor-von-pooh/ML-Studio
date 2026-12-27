@@ -2,8 +2,10 @@ import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from 'lu
 import { useId } from 'react'
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
+import { plainClick } from './lib/click'
 import { nameOf, useScreenNames } from './lib/names'
-import { QUESTION_KINDS, type AnswerVerdict, type QuestionKind } from './lib/themes'
+import { QUESTION_KINDS, type Again, type AnswerVerdict, type QuestionKind } from './lib/themes'
+import { answerUrl } from './stages'
 
 // 答えと次の問いを決める画面と, テーマの画面で使う部品
 
@@ -254,6 +256,39 @@ export function Card({
 }
 
 /**
+ * 比べるものの欄 (1 行に 1 つ)
+ *
+ * @param value - 書いた文
+ * @param error - 直してほしいこと
+ * @param required - 空のまま送ろうとしたら, ブラウザに止めてもらうか
+ */
+export function CompareField({
+  value,
+  error,
+  required = false,
+  onChange,
+}: {
+  value: string
+  error?: string | undefined
+  required?: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="比べるもの" hint="1 行に 1 つ書いてください。" error={error}>
+      {(props) => (
+        <TextArea
+          {...props}
+          rows={2}
+          required={required}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  )
+}
+
+/**
  * 答えの元にしたものが変わったことを知らせる囲み (色は「使ってよいか」の印だけに使うので, 記号と文で出す)
  *
  * @param answered - 答えをもう確定しているか (まだなら, 前提だけを確かめてもらう)
@@ -315,6 +350,37 @@ export function Loading({ children }: { children: ReactNode }) {
     <div role="status" className="flex items-center gap-2 py-12 text-sm text-ink-2">
       <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
       {children}
+    </div>
+  )
+}
+
+/**
+ * 前のモデルと同じ行で比べられるようにするために, 次にすることと, 次の問いを足し直す入口
+ *
+ * @param again - 次にすること
+ * @param onOpenAnswer - 問題の答えと次の問いを決める画面を開く
+ */
+export function AddAgain({
+  again: { text, name, project },
+  onOpenAnswer,
+}: {
+  again: Again
+  onOpenAnswer: (project: string) => void
+}) {
+  return (
+    <div className="mt-1.5">
+      <p>
+        <span className="text-[13px] font-bold text-next-label">次にすること</span> {text}
+      </p>
+      <p>
+        <a
+          href={answerUrl(project)}
+          onClick={(event) => plainClick(event, () => onOpenAnswer(project))}
+          className={LINK}
+        >
+          {`${name}から、次の問いを足す`}
+        </a>
+      </p>
     </div>
   )
 }

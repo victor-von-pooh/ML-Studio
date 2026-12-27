@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react
 import type { ReactNode } from 'react'
 
 import {
+  EMPTY_DRAFT,
   answerBody,
   askedOf,
   draftAfter,
@@ -13,16 +14,22 @@ import {
   formErrors,
   formOf,
   isHeld,
-  isOutdated,
+  isPending,
   isSaved,
   isStuck,
   isUnchanged,
+  missingFrom,
+  outdatedOf,
+  ownLimits,
   previousOf,
   readDraft,
+  replacedAnswer,
   settleNext,
   sourceChanges,
   unsentOf,
   verdictOf,
+  withMeasured,
+  withSeen,
   withoutAnswer,
   withoutNext,
   writeDraft,
@@ -32,9 +39,11 @@ import {
   type AnswerSource,
   type Answered,
   type FormErrors,
+  type Outdated,
 } from './lib/answer'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
+import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { formatTime } from './lib/overview'
 import {
@@ -42,17 +51,22 @@ import {
   TAKING_ROWS,
   callStudio,
   dayOf,
+  isMeasuredAnswer,
   numberOf,
   orderOf,
   reviewTexts,
   sideOf,
   type AnswerVerdict,
+  type Better,
+  type Conclusion,
   type Reply,
 } from './lib/themes'
+import { MeasuredCard } from './Measurement'
 import {
   Alert,
   Card,
   Choice,
+  CompareField,
   Field,
   FieldError,
   KindField,
@@ -75,6 +89,8 @@ export interface AnswerActions {
   onOpenProblem: (project?: string) => void
   /** テーマの画面を開く */
   onOpenTheme: (theme: string) => void
+  /** 渡した問題の答えと次の問いを決める画面を開く */
+  onOpenAnswer: (project: string) => void
   /** 答えを確定し, 次の問いの問題ができた */
   onNext: (project: string) => void
   /** 問題を外してホームへ移る (一覧に無い問題のとき) */
@@ -98,7 +114,7 @@ async function readSource(project: string, signal?: AbortSignal): Promise<Reply<
   return reply
 }
 
-/** 根拠の 1 つ (名前と日時と見た数を出し, 中身を開くリンクを付ける) */
+/** 根拠の 1 つ (名前と日時と見た数を出し, 中身を開くリンクを付ける. 測った結果は開く画面が無いので文だけ) */
 function EvidenceRow({
   item,
   project,
@@ -113,6 +129,7 @@ function EvidenceRow({
   const path = item.path ?? (item.kind === 'result' ? `/results/${item.id}` : `/jobs/${item.id}`)
   const kind = nameOf(names?.evidence_kinds, item.kind)
   // 名前と日時があれば別に出し, 無ければ (前の答えの根拠) 残した文をそのまま出す
+  const opens = item.kind !== 'measurement'
   const head = item.name ? `${item.name}、` : null
   const at = item.created_at ? formatTime(item.created_at) : ''
   const text = item.text ?? ''
@@ -121,7 +138,7 @@ function EvidenceRow({
     <li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-line py-2.5 text-[15px] first:border-t-0">
       <span className="w-24 shrink-0 text-[13px] text-ink-3">{kind}</span>
       <span className="min-w-0 flex-[1_1_260px] break-words">
-        {item.name ? (
+        {item.name && opens ? (
           <>
             <span className="font-medium text-ink">{item.name}</span>
             {at && <span className="ml-2 text-[13px] text-ink-3">{at}</span>}
@@ -131,28 +148,68 @@ function EvidenceRow({
           <span className="text-ink">{text || item.id}</span>
         )}
       </span>
-      <a
-        href={stagePathUrl(stage, path, item.problem)}
-        onClick={(event) => {
-          // 別の問題の根拠は, ブラウザの移動に任せる (この画面が開いているのは今の問題のため)
-          if (item.problem === project) plainClick(event, () => onOpenStage(stage, path))
-        }}
-        className={`shrink-0 ${LINK}`}
-      >
-        {`${kind}を開く`}
-      </a>
+      {opens && (
+        <a
+          href={stagePathUrl(stage, path, item.problem)}
+          onClick={(event) => {
+            // 別の問題の根拠は, ブラウザの移動に任せる (この画面が開いているのは今の問題のため)
+            if (item.problem === project) plainClick(event, () => onOpenStage(stage, path))
+          }}
+          className={`shrink-0 ${LINK}`}
+        >
+          {`${kind}を開く`}
+        </a>
+      )}
     </li>
+  )
+}
+
+/** 限界の欄に入っていない文と, それを足すボタン */
+function MissingLimits({
+  lead,
+  texts,
+  label,
+  onAdd,
+}: {
+  lead: string
+  texts: string[]
+  label: string
+  onAdd: () => void
+}) {
+  if (texts.length === 0) return null
+  return (
+    <div className="flex flex-col items-start gap-2 text-[15px] text-ink-2">
+      <p>{lead}</p>
+      <ul className="list-disc pl-5">
+        {texts.map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+      <button type="button" onClick={onAdd} className={SECONDARY}>
+        {label}
+      </button>
+    </div>
   )
 }
 
 /** 限界の欄 (1 つずつ足す, 直す, 消す) */
 function LimitsField({
   limits,
+  notes,
+  past,
   onChange,
 }: {
   limits: string[]
+  /** 測った結果の注意 (測り終える前に限界を書くと, 自動では入らない) */
+  notes: string[]
+  /** 下書きを作り直す前の, 前の答えの限界 (作り直していなければ空) */
+  past: string[]
   onChange: (limits: string[]) => void
 }) {
+  const missing = missingFrom(notes, limits)
+  const dropped = missingFrom(past, [...limits, ...notes])
+  const add = (texts: string[]) =>
+    onChange([...limits.filter((item) => item.trim() !== ''), ...texts])
   // 足した欄に focus を移すための, 欄の並び
   const list = useRef<HTMLUListElement>(null)
   const added = useRef(false)
@@ -201,6 +258,18 @@ function LimitsField({
         <Plus size={16} aria-hidden />
         限界を足す
       </button>
+      <MissingLimits
+        lead="前のモデルとの比較の注意のうち、限界に入っていないものがあります。"
+        texts={missing}
+        label="この注意を限界に足す"
+        onAdd={() => add(missing)}
+      />
+      <MissingLimits
+        lead="前の答えの限界のうち、入っていないものがあります。"
+        texts={dropped}
+        label="前の答えの限界も足す"
+        onAdd={() => add(dropped)}
+      />
       {empty && (
         <p data-testid="no-limits" className="text-[13px] text-ink-2">
           限界を書いていません。このままでも確定できます。
@@ -210,36 +279,90 @@ function LimitsField({
   )
 }
 
+/** 測る項目の選択肢のうち, 自分で項目を書くもの (空の名前の項目は無いので, 書いた項目とは重ならない) */
+const WRITTEN = ''
+
+/** 測る項目の欄 (測れる項目が決まっていれば選び, ほかの項目は書く) */
+function MetricField({
+  choices,
+  name,
+  invalid,
+  onChange,
+}: {
+  choices: AnswerSource['metrics']
+  name: string
+  invalid: boolean
+  /** 項目を替える (選んだ項目では, 良い向きも決まる) */
+  onChange: (name: string, better?: Better) => void
+}) {
+  const known = choices.some((item) => item.name === name)
+  return (
+    <>
+      {choices.length > 0 && (
+        <Select
+          aria-label="測る項目"
+          value={known ? name : WRITTEN}
+          options={[
+            ...choices.map((item) => [item.name, item.label] as const),
+            [WRITTEN, 'ほかの項目を書く'],
+          ]}
+          onChange={(value) => onChange(value, choices.find((item) => item.name === value)?.better)}
+        />
+      )}
+      {!known && (
+        <TextInput
+          aria-label={choices.length > 0 ? '測る項目の名前' : '測る項目'}
+          aria-invalid={invalid ? true : undefined}
+          value={name}
+          onChange={(event) => onChange(event.target.value)}
+          className="field-sizing-content max-w-full min-w-24"
+        />
+      )}
+    </>
+  )
+}
+
 /** 「使ってよいか」の答えと, 使ってよいと言うための線 */
 function VerdictFields({
   source,
   form,
   errors,
   change,
+  onMetric,
 }: {
   source: AnswerSource
   form: AnswerForm
   errors: FormErrors
   change: Change
+  /** 測る項目を替える */
+  onMetric: (name: string, better?: Better) => void
 }) {
   const names = useScreenNames()
   const id = useId()
-  const { result, verdicts } = source
+  const { result, verdicts, needs_line: needsLine } = source
   const verdict = verdictOf(source, form)
   const hasLine = typeof numberOf(form.line) === 'number'
   const metric = evaluationOf(source).metric
   const nameVerdict = (value: AnswerVerdict) => nameOf(names?.answer_verdicts, value)
   const limited = verdicts.length < ANSWER_VERDICTS.length
-  // 選べない答えの, 理由の文 (推論の結果の判定に合わないか, 線が無い)
+  // 選べる項目から選んだか. 選んだ項目は, 良い向きも決まっている
+  const chosen = source.metrics.find((item) => item.name === form.metric)
+  const metricNote =
+    chosen === undefined
+      ? '書いた項目は自動では測れないので、次の問いで前のモデルと同じ行では比べられません。'
+      : chosen.note
+  // 選べない答えの, 理由の文 (選べる答えを決めたものに合わないか, 線が無い)
   const reasonOf = (value: AnswerVerdict): string | undefined => {
     if (!verdicts.includes(value)) return `${id}-limited`
-    return value === 'good' && !hasLine ? `${id}-line` : undefined
+    return value === 'good' && needsLine && !hasLine ? `${id}-line` : undefined
   }
   const lineHint = hasLine
     ? '次の問いにも、この線を引き継ぎます。'
-    : verdicts.includes('good')
+    : needsLine && verdicts.includes('good')
       ? `「${nameVerdict('good')}」は、線を決めると選べます。`
-      : null
+      : !needsLine && limited && verdicts.includes('unclear')
+        ? `線を決めると、「${nameVerdict('good')}」と言えるかを確かめます。`
+        : null
   return (
     <>
       {/* 言い切れない間は, 選べる答えが無い */}
@@ -262,10 +385,10 @@ function VerdictFields({
           </div>
           {limited && result !== null && (
             <p id={`${id}-limited`} className="mt-1.5 text-[13px] text-ink-2">
-              {`推論の結果の判定が「${nameOf(names?.level_badges, result.level)}」なので、${verdicts.map((value) => `「${nameVerdict(value)}」`).join('')}だけを選べます。`}
+              {`${source.ground}なので、${verdicts.map((value) => `「${nameVerdict(value)}」`).join('')}だけを選べます。`}
             </p>
           )}
-          {verdict === 'good' && result?.level === 'good' && (
+          {verdict === 'good' && needsLine && result?.level === 'good' && (
             <p role="status" className="mt-1.5 text-[13px] text-ink-2">
               線に届いているかは、まだ自動では確かめていません。推論の結果の数と見比べて決めてください。
             </p>
@@ -282,15 +405,14 @@ function VerdictFields({
         {/* 1 つの文として読めるように, 欄を文の中に並べる */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[15px]">
           {source.theme === null ? (
-            <TextInput
-              aria-label="測る項目"
-              aria-invalid={errors.metric ? true : undefined}
-              value={form.metric}
-              onChange={(event) => change('metric', event.target.value)}
-              className="field-sizing-content max-w-full min-w-24"
+            <MetricField
+              choices={source.metrics}
+              name={form.metric}
+              invalid={errors.metric !== undefined}
+              onChange={onMetric}
             />
           ) : (
-            <span className="font-medium break-words">{metric.name}</span>
+            <span className="font-medium break-words">{nameOf(names?.metrics, metric.name)}</span>
           )}
           <span>が</span>
           <TextInput
@@ -302,7 +424,7 @@ function VerdictFields({
             onChange={(event) => change('line', event.target.value)}
             className="w-28"
           />
-          {source.theme === null ? (
+          {source.theme === null && chosen === undefined ? (
             <Select
               aria-label="線の向き"
               value={form.better}
@@ -313,7 +435,7 @@ function VerdictFields({
               onChange={(value) => change('better', value === 'higher' ? 'higher' : 'lower')}
             />
           ) : (
-            <span>{sideOf(metric.better)}</span>
+            <span>{sideOf(chosen?.better ?? metric.better)}</span>
           )}
           <span>なら使ってよい</span>
         </div>
@@ -321,6 +443,9 @@ function VerdictFields({
           <p id={`${id}-line`} className="mt-1.5 text-[13px] text-ink-2">
             {lineHint}
           </p>
+        )}
+        {source.metrics.length > 0 && metricNote !== null && (
+          <p className="mt-1.5 text-[13px] text-ink-2">{metricNote}</p>
         )}
         {(errors.metric ?? errors.line) && (
           <div className="mt-1.5">
@@ -332,24 +457,34 @@ function VerdictFields({
   )
 }
 
-/** 比べるものの欄 */
-function CompareField({
+/** 「どれにするか」で, 差が無いとみなす範囲の欄 */
+function MarginField({
+  metric,
   value,
   error,
   onChange,
 }: {
+  /** 測る項目の名前 */
+  metric: string
   value: string
   error: string | undefined
   onChange: (value: string) => void
 }) {
+  const names = useScreenNames()
+  const example = metric === 'accuracy' ? '例えば 0.01 は、100 件あたり 1 件の差です。' : ''
   return (
-    <Field label="比べるもの" hint="1 行に 1 つ書いてください。" error={error}>
+    <Field
+      label="気にしない差の範囲"
+      hint={`差の幅がこの範囲に収まれば、どちらを選んでも変わらないと答えます。${nameOf(names?.metrics, metric)} の差で書いてください。${example}空のままでも確定できます。`}
+      error={error}
+    >
       {(props) => (
-        <TextArea
+        <TextInput
           {...props}
-          rows={2}
+          inputMode="decimal"
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          className="w-28"
         />
       )}
     </Field>
@@ -392,28 +527,43 @@ function Undecided({
   )
 }
 
-/** 前の推論の結果を見て書いた答えが残っていることの知らせ */
-function Outdated({
+/** 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
+const OUTDATED_TEXTS: Record<Outdated['cause'], [title: string, when: string]> = {
+  result: ['推論の結果が新しくなりました。', '前の結果を見て'],
+  measured: ['前のモデルとの比較を測り終えました。', '測り終える前に'],
+  lost: ['評価用の行で測れなくなりました。', '測れていたときの下書きを見て'],
+  found: ['評価用の行で測れるようになりました。', '測れる前の下書きを見て'],
+  draft: ['測った結果から言えることが変わりました。', '変わる前の下書きを見て'],
+}
+
+/** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
+function OutdatedNotice({
+  outdated,
+  limited,
   draft,
-  choosing,
   onKeep,
   onReplace,
 }: {
-  /** 新しい推論の結果からの, 答えの下書き */
+  outdated: Outdated
+  /** 使う人が書いた限界があるか (替えても残すことを伝える) */
+  limited: boolean
+  /** 今の結果からの, 答えの下書き */
   draft: string
-  /** 「使ってよいか」の答えを選び直してもらうか (選ぶと知らせは消える) */
-  choosing: boolean
   onKeep: () => void
   onReplace: () => void
 }) {
+  const [title, when] = OUTDATED_TEXTS[outdated.cause]
   return (
-    <Alert title="推論の結果が新しくなりました。">
+    <Alert title={title}>
       <p>
-        {`前の結果を見て書いた答えが残っています。新しい結果に合うかを確かめて、${choosing ? '答えを選び直してください。' : 'どちらを使うかを選んでください。'}`}
+        {outdated.written
+          ? `${when}書いた文が残っています。今の結果に合うかを確かめて、どちらを使うかを選んでください。`
+          : `${when}選んだ答えは外しました。今の結果を見て選び直してください。`}
       </p>
-      {draft !== '' && <p>{`新しい結果からの下書きは「${draft}」です。`}</p>}
+      {draft !== '' && <p>{`今の結果からの下書きは「${draft}」です。`}</p>}
+      {limited && <p>自分で書いた限界は、新しい下書きに替えても残ります。</p>}
       <div className="flex flex-wrap gap-2">
-        {!choosing && (
+        {outdated.written && (
           <button type="button" onClick={onKeep} className={SECONDARY}>
             書いた文を使う
           </button>
@@ -481,6 +631,40 @@ type Sending =
   /** 答えは確定したが, 次の問いの問題を作れなかった */
   | { status: 'half'; theme: string; message: string }
 
+/** 答えの下書きを何から作ったかの文 */
+function draftOrigin(source: AnswerSource): string {
+  if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
+  if (source.measures && source.measurement === undefined)
+    return '前のモデルと同じ行で測り終えたら、下書きを入れます。'
+  return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
+}
+
+/**
+ * 前に確定した答えを, 欄に入れずに横へ出す理由の文
+ *
+ * @param source - 画面の元の値
+ * @param before - 前に確定した答え
+ * @param written - 使う人が書いた文が欄に入っているか (下書きを作り直したとは言わない)
+ */
+function replacedReason(source: AnswerSource, before: Conclusion, written: boolean): string {
+  if (isPending(source)) return ''
+  if (source.renewed)
+    return written
+      ? '前に確定した後に、新しい推論の結果が出ました。'
+      : '新しい推論の結果から、下書きを作り直しました。'
+  if (source.measured_name && !isMeasuredAnswer(before))
+    return written
+      ? '前に確定したときは測れていなかった評価用の行で、今は測れています。'
+      : '前に確定したときは測れていなかった評価用の行で測れたので、下書きを作り直しました。'
+  if (source.measured_name)
+    return written
+      ? '測った結果から言えることが、前に確定したときから変わりました。'
+      : '測った結果から言えることが、前に確定したときから変わったので、下書きを作り直しました。'
+  return written
+    ? '前に測った結果が今も正しいかを確かめられません。'
+    : '前に測った結果が今も正しいかを確かめられないので、下書きを作り直しました。'
+}
+
 /** 読めた画面の中身 */
 function Ready({
   first,
@@ -488,25 +672,34 @@ function Ready({
   onOpenStage,
   onOpenProblem,
   onOpenTheme,
+  onOpenAnswer,
   onNext,
 }: { first: AnswerSource; project: string } & AnswerActions) {
   const names = useScreenNames()
   // 元の値 (ほかの画面で変わっていたら読み直す) と, 触った欄の値. 触っていない欄は元の値に合わせて替わる
-  const [source, setSource] = useState(first)
+  const [loaded, setLoaded] = useState(first)
   const [draft, setDraft] = useState(() => settleNext(first, readDraft(project)))
+  // 測り終えた結果は, 欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は, 測った結果では替わらない
+  const measuring = useMeasured(project, loaded, formOf(loaded, draft))
+  const source = withMeasured(loaded, measuring.measured)
   const form = formOf(source, draft)
-  const outdated = isOutdated(source, draft)
+  const outdated = outdatedOf(source, draft)
+  const stale = outdated?.written === true
   const edit = (next: AnswerDraft) => {
     setDraft(next)
     writeDraft(project, next)
   }
   const change: Change = (key, value) => edit(editDraft(source, draft, key, value))
+  const changeMetric = (name: string, better?: Better) => {
+    const named = editDraft(source, draft, 'metric', name)
+    edit(better === undefined ? named : editDraft(source, named, 'better', better))
+  }
   const [sending, setSending] = useState<Sending>({ status: 'idle' })
   // ほかの画面で変わった所 (変わっていなければ空)
   const [changes, setChanges] = useState<string[]>([])
   // 一度押した後は, 足りない欄を書きながら確かめられるようにする
   const [checked, setChecked] = useState(false)
-  const errors = checked ? formErrors(source, form, outdated) : {}
+  const errors = checked ? formErrors(source, form, stale) : {}
   const root = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように)
@@ -518,7 +711,7 @@ function Ready({
     callStudio<Answered>('POST', `/problems/${encodeURIComponent(project)}/answer`, body)
   const send = async () => {
     setChecked(true)
-    if (Object.keys(formErrors(source, form, outdated)).length > 0) {
+    if (Object.keys(formErrors(source, form, stale)).length > 0) {
       requestAnimationFrame(() => {
         const field = root.current?.querySelector('[data-testid="field-error"]')
         field?.scrollIntoView?.({ block: 'center' })
@@ -528,7 +721,7 @@ function Ready({
     setSending({ status: 'busy' })
     setChanges([])
     // 前の答えのまま次の問いだけを足したときは, 書きかけの答えを残す
-    const left = isHeld(source, form) ? withoutNext(draft) : { ...draft, touched: {} }
+    const left = isHeld(source, form) ? withoutNext(draft) : EMPTY_DRAFT
     const sent = answerBody(source, form)
     let reply = await post(sent)
     if (!reply.ok && reply.status === 409) {
@@ -546,15 +739,18 @@ function Ready({
         reply = await post({
           revision: now.theme.revision,
           result: now.result?.id ?? null,
+          measurement: null,
           question,
           conclusion: null,
           next_question,
         })
       } else if (now !== null) {
         const changed = sourceChanges(source, sent, now, names)
+        const remeasured = changed.length === 0 ? await remeasuredText(project, source, form) : null
+        if (remeasured !== null) changed.push(remeasured)
         if (changed.length > 0) {
           setChanges(changed)
-          setSource(now)
+          setLoaded(now)
           edit(draftAfter(source, draft, now))
           setChecked(false)
           setSending({ status: 'idle' })
@@ -594,20 +790,31 @@ function Ready({
     )
 
   const { theme, undecided } = source
+  const pending = isPending(source)
   const question = askedOf(source)
   const order = theme === null ? 1 : theme.questions.findIndex((item) => item === question) + 1
   const previous = previousOf(source)
-  const reviews = theme === null || question === null ? [] : reviewTexts(theme, question)
+  const replaced = replacedAnswer(source)
+  const reviews = theme === null || question === null ? [] : reviewTexts(theme, question, names)
   const following = followingOf(source)
   const evidence = evidenceOf(source)
   const unsent = unsentOf(source, draft)
   const stuck = isStuck(source, form)
   const held = isHeld(source, form)
-  const choosing = form.kind === 'usable' && source.verdicts.length > 0
+  // 書いた文か選んだ答えが今の結果に合うかを, 確かめてもらう知らせを出すか
+  const notified = outdated !== null && !held
   // 前の答えのまま, 次の問いだけを足すか
   const unchanged = held || isUnchanged(source, form)
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
+  // 測り終えるまでは, 選べる答えが決まらないので確定できない
+  const waiting = measuring.waiting && !busy
+  const waitingText =
+    !waiting || measuring.measured !== null
+      ? null
+      : measuring.starting
+        ? '前のモデルとの比較を測り終えると、確定できます。'
+        : '前のモデルとの比較を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。'
   const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
   return (
     <form
@@ -615,7 +822,7 @@ function Ready({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (!busy) void send()
+        if (!busy && !waiting) void send()
       }}
       className="flex min-w-0 flex-col gap-5"
     >
@@ -638,7 +845,7 @@ function Ready({
         </h1>
         <p className="mt-1 text-[15px] text-ink-2">
           {previous === null
-            ? `${evidence.length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。直してから確定してください。確定した答えは、後から見返せます。`
+            ? `${draftOrigin(source)}直してから確定してください。確定した答えは、後から見返せます。`
             : source.renewed
               ? `答えを確定した後に、新しい推論の結果が出ました。${held ? '' : '答えを見直して確定しても、前の答えは残ります。'}`
               : `この問いの答えは、もう確定しています。${held ? '' : '直して確定すると、前の答えも残ります。'}`}
@@ -728,7 +935,22 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
+        {form.kind === 'choose' && source.measures && (
+          <MarginField
+            metric={evaluationOf(source).metric.name}
+            value={form.margin}
+            error={errors.margin}
+            onChange={(value) => change('margin', value)}
+          />
+        )}
       </Card>
+
+      <MeasuredCard
+        source={source}
+        kind={form.kind}
+        measuring={measuring}
+        onOpenAnswer={onOpenAnswer}
+      />
 
       <Card title="答え">
         {stuck && undecided !== null && (
@@ -746,23 +968,39 @@ function Ready({
             }}
           />
         )}
-        {outdated && !held && (
-          <Outdated
+        {notified && (
+          <OutdatedNotice
+            outdated={outdated}
+            limited={ownLimits(draft).length > 0}
             draft={source.draft.answer}
-            choosing={choosing}
-            onKeep={() => edit({ ...draft, result: source.result?.id ?? null })}
-            onReplace={() => edit(withoutAnswer(draft))}
+            onKeep={() => edit(withSeen(source, draft))}
+            onReplace={() => edit(withoutAnswer(source, draft))}
           />
         )}
-        {previous !== null && source.renewed && (
+        {replaced !== null && (
           <p className="text-[15px] text-ink-2">
-            {`新しい推論の結果から、下書きを作り直しました。前の答え (${dayOf(previous.confirmed_at)} に確定) は「${previous.answer}」です。`}
+            {/* 知らせが同じことを伝えている間は, 前の答えだけを出す */}
+            {`${notified ? '' : replacedReason(source, replaced, draft.touched.answer !== undefined)}前の答え（${dayOf(replaced.confirmed_at)} に確定）は「${replaced.answer}」です。`}
           </p>
         )}
         {form.kind === 'usable' && (
-          <VerdictFields source={source} form={form} errors={errors} change={change} />
+          <VerdictFields
+            source={source}
+            form={form}
+            errors={errors}
+            change={change}
+            onMetric={changeMetric}
+          />
         )}
-        <Field label="分かったこと" error={errors.answer}>
+        <Field
+          label="分かったこと"
+          hint={
+            pending && measuring.starting
+              ? '測り終えると下書きが入ります。先に書いた文は替えません。'
+              : undefined
+          }
+          error={errors.answer}
+        >
           {(props) => (
             <TextArea
               {...props}
@@ -776,7 +1014,9 @@ function Ready({
 
       <Card title="根拠">
         {evidence.length === 0 ? (
-          <p className="text-[15px] text-ink-2">この問題には、推論の結果がありません。</p>
+          <p className="text-[15px] text-ink-2">
+            {source.measures ? '測り終えると入ります。' : 'この問題には、推論の結果がありません。'}
+          </p>
         ) : (
           <ul className="-my-2 flex flex-col">
             {evidence.map((item) => (
@@ -792,7 +1032,12 @@ function Ready({
       </Card>
 
       <Card title="限界" lead="この答えが当てはまらない場合や、まだ確かめていないことです。">
-        <LimitsField limits={form.limits} onChange={(value) => change('limits', value)} />
+        <LimitsField
+          limits={form.limits}
+          notes={source.measures ? source.cautions : []}
+          past={pending ? [] : (replaced?.limits ?? [])}
+          onChange={(value) => change('limits', value)}
+        />
       </Card>
 
       <Card
@@ -868,9 +1113,12 @@ function Ready({
           held={held}
           project={project}
           busy={busy}
+          waiting={waiting}
+          decided={source.result !== null}
           label={action}
           onOpenStage={onOpenStage}
         >
+          {waitingText !== null && <p className="text-[13px] text-ink-2">{waitingText}</p>}
           {busy && hasNext && (
             <p role="status" className="text-[13px] text-ink-2">
               {source.sets_aside
@@ -896,6 +1144,8 @@ function Submit({
   held,
   project,
   busy,
+  waiting,
+  decided,
   label,
   onOpenStage,
   children,
@@ -906,19 +1156,24 @@ function Submit({
   held: boolean
   project: string
   busy: boolean
+  /** 前のモデルと同じ行で測り終えるのを待っているか */
+  waiting: boolean
+  /** 推論の結果があるか (あれば, 戻る先が無いときに推論の段階を勧めない) */
+  decided: boolean
   label: string
   onOpenStage: AnswerActions['onOpenStage']
   children: ReactNode
 }) {
+  const leaves = stuck !== null && (stuck.path !== null || !decided)
   return (
     <>
       <div className="flex flex-wrap gap-3">
         {(stuck === null || held) && (
-          <button type="submit" disabled={busy} className={PRIMARY}>
+          <button type="submit" disabled={busy || waiting} className={PRIMARY}>
             {busy ? '確定しています。' : label}
           </button>
         )}
-        {stuck !== null && (
+        {leaves && (
           <a
             href={stagePathUrl('infer', stuck.path, project)}
             onClick={(event) => plainClick(event, () => onOpenStage('infer', stuck.path))}
@@ -928,6 +1183,11 @@ function Submit({
           </a>
         )}
       </div>
+      {stuck !== null && !leaves && !held && (
+        <p className="text-[15px] text-ink-2">
+          まだ答えを確定できません。足りないものは、上の「答え」に書いています。
+        </p>
+      )}
       {children}
     </>
   )

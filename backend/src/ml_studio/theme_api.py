@@ -17,6 +17,14 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
+from ml_studio.theme_kept import unkeepable_text
+from ml_studio.theme_measures import (
+    KEPT_UNMEASURED,
+    Measures,
+    check_answer,
+    check_kept,
+    is_answered,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -33,7 +41,6 @@ from ml_studio.theme_records import (
     ThemeInput,
     review_marks,
 )
-from ml_studio.theme_results import check_decided, read_source
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
@@ -252,8 +259,9 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に marks (見直しの印) を足したもの. problem は, 問いも
-        根拠も残した中身も problem_view の値
+        記録の項目に marks (見直しの印) と unkeepable (問題が消えていて
+        「このままでよい」とできない理由. できるなら None) を足したもの.
+        problem は, 問いも根拠も残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
     view["problem"] = problem_view(question.problem, names)
@@ -266,6 +274,7 @@ def question_view(
         for evidence in past["evidence"]:
             evidence["problem"] = problem_view(evidence["problem"], names)
     view["marks"] = review_marks(theme, question)
+    view["unkeepable"] = unkeepable_text(theme, question, names)
 
     return view
 
@@ -495,7 +504,10 @@ async def check_evidence(
 
 
 def add_theme_routes(
-    api: FastAPI, problems: ThemeProblems, store: ThemeStore
+    api: FastAPI,
+    problems: ThemeProblems,
+    store: ThemeStore,
+    measures: Measures,
 ) -> None:
     """
     テーマの API をホームと問題のページの API に足す関数
@@ -511,6 +523,8 @@ def add_theme_routes(
         テーマに付く問題を読み書きするもの
     store: ThemeStore
         テーマの記録
+    measures: Measures
+        前のモデルと同じ行で測った結果を受け取るもの
 
     Returns
     ----------
@@ -919,18 +933,17 @@ def add_theme_routes(
         seen = open_theme(found, body.revision)
         question = get_question(seen, question_id)
         await check_evidence(problems, question, body.evidence)
-        # 問題の無い問いには元にする推論の結果が無く, 「どうなっているか」の
-        # 問いは分かったことだけを残すので, 結果を読まない
-        if question.problem is not None and question.kind != "describe":
-            used = seen.evaluation(question.evaluation)
-            check_decided(
-                await read_source(problems, question.problem, question),
-                used.method if used else None,
-                question.kind,
-                body.verdict,
+        # 問題の無い問いには, 元にする推論の結果が無い
+        needs_line = True
+        if question.problem is not None:
+            # 測れなかったのを見て書いた答えなら, もう一度は待たせない
+            _, standing = await measures.look_saved(
+                found, question, wait=is_answered(body.evidence)
             )
+            check_answer(standing, question.kind, body)
+            needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
-            store.confirm, theme_id, question_id, body
+            store.confirm, theme_id, question_id, body, needs_line
         )
         view = await read_view(problems, stored)
 
@@ -942,6 +955,11 @@ def add_theme_routes(
     ) -> dict[str, Any]:
         """
         見直しの印の付いた問いを「このままでよい」とする関数
+
+        今の線と評価で確定できない答えは, 確定するときと同じ確認で断る. 問題が
+        消えた問いは, 測り直すことも答え直すこともできない. 線か評価が変わって
+        いれば断り, 前提の答えが変わっただけなら, 測り直していないことを残して
+        認める
 
         Parameters
         ----------
@@ -956,9 +974,35 @@ def add_theme_routes(
         ----------
         view: dict[str, Any]
             印の消えたテーマ (theme_view の値)
+
+        Raises
+        ----------
+        ThemeError
+            前の答えのままにできなければ 409. ほかは ThemeStore.keep と同じ
+            場合
         """
+        found = await run_in_threadpool(store.read, theme_id)
+        seen = open_theme(found, body.revision)
+        question = get_question(seen, question_id)
+        latest, unmeasured = question.latest(), None
+        if (
+            question.problem is not None
+            and latest is not None
+            and review_marks(seen, question)
+        ):
+            names = await problems.names()
+            unkeepable = unkeepable_text(seen, question, names)
+            if unkeepable is not None:
+                raise ThemeError(409, unkeepable)
+            if question.problem in names:
+                source, standing = await measures.look_saved(
+                    found, question, wait=True
+                )
+                check_kept(source, standing, question)
+            elif is_answered(latest.evidence):
+                unmeasured = KEPT_UNMEASURED
         stored = await run_in_threadpool(
-            store.keep, theme_id, question_id, body
+            store.keep, theme_id, question_id, body, unmeasured
         )
         view = await read_view(problems, stored)
 

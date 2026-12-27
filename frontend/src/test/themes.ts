@@ -1,4 +1,4 @@
-import type { AnswerSource } from '../lib/answer'
+import type { AnswerSource, Measured } from '../lib/answer'
 import type { Conclusion, Evaluation, Question, Theme } from '../lib/themes'
 
 // テーマの画面のテストで使う値. 1 つ目の問いに答え, その答えを前提に 2 つ目の問いを調べている途中のテーマ
@@ -93,6 +93,7 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   kept: null,
   conclusions: [conclusionOf()],
   marks: [],
+  unkeepable: null,
   ...changed,
 })
 
@@ -122,6 +123,76 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
   questions: [firstOf(), secondOf()],
   ...changed,
 })
+
+/** 前のモデルと同じ行で測った結果 */
+export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
+  measurement: 'm1',
+  name: '前のモデルと同じ行で測った結果',
+  reason: null,
+  report: {
+    headline: '前のモデルより、誤差が 0.08 小さくなりました（差の幅は 0.05〜0.12）。',
+    detail: null,
+    compared: true,
+    lead: 'どのモデルも学習に使っていない、評価用の同じ 598 行で測りました。',
+    metric: '誤差',
+    better: 'lower',
+    rows: [
+      { name: '新しいモデル', value: '0.320', width: '0.290〜0.350', note: null },
+      { name: '前のモデル', value: '0.400', width: null, note: null },
+      {
+        name: '今のやり方',
+        value: null,
+        width: null,
+        note: '今のやり方をデータで書いていません。',
+      },
+    ],
+    guards: ['守る線「時間」は、測っていません。'],
+    notes: ['評価に使う行が少ないので、幅が広めです。'],
+    width: '幅は 90% 信頼区間です。',
+  },
+  draft: {
+    answer: '使ってよい線に届いています。',
+    verdict: 'good',
+    evidence: [
+      {
+        kind: 'measurement',
+        id: 'm1',
+        problem: PROBLEM,
+        text: '評価用の同じ 598 行で測りました。',
+        name: '同じ行で測った結果',
+        created_at: '2026-12-02T09:00:00',
+        path: null,
+      },
+      ...sourceOf().draft.evidence,
+    ],
+    limits: ['評価に使う行が少ないので、幅が広めです。', '休日は確かめていない。'],
+  },
+  verdicts: ['good', 'unclear', 'bad'],
+  undecided: null,
+  ground: '前のモデルと同じ行で測った結果が「使ってよい」',
+  needs_line: false,
+  keeps: false,
+  cautions: ['評価に使う行が少ないので、幅が広めです。'],
+  ...changed,
+})
+
+/** 前のモデルと同じ行で測ってから答える, 2 つ目の問いの元の値 (測り終えるまで, 下書きは空) */
+export const measuringOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
+  const source = sourceOf()
+  const asked = secondOf({ problem: { id: PROBLEM, name: '需要', missing: false } })
+  return {
+    ...source,
+    theme: themeOf({ evaluations: [takenOf()], questions: [firstOf({ problem: null }), asked] }),
+    question: SECOND,
+    draft: { ...source.draft, answer: '', verdict: null, evidence: [], limits: [] },
+    verdicts: [],
+    ground: '',
+    needs_line: false,
+    measures: true,
+    rows: 598,
+    ...changed,
+  }
+}
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
@@ -169,7 +240,15 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     },
     verdicts: ['good', 'unclear', 'bad'],
     undecided: null,
+    ground: '推論の結果の判定が「成功」',
+    needs_line: true,
+    keeps: false,
+    cautions: [],
+    measures: false,
+    rows: null,
+    unmatched: null,
     sets_aside: false,
+    metrics: [],
     ...changed,
   }
 }

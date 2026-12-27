@@ -9,7 +9,7 @@
 """
 
 import asyncio
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
@@ -17,33 +17,59 @@ from starlette.concurrency import run_in_threadpool
 from ml_studio.stages import StageError, is_identifier
 from ml_studio.theme_api import check_evidence, read_view
 from ml_studio.theme_drafts import (
+    Settings,
     answer_draft,
     evaluation_draft,
     evidence_drafts,
     goal_draft,
     limit_drafts,
     mapping,
+    metric_choices,
+    metric_draft,
     question_draft,
     read_settings,
+    split_sentences,
+)
+from ml_studio.theme_measures import (
+    Asked,
+    Measures,
+    Standing,
+    check_answer,
+    check_measured,
 )
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
     source_problem,
 )
-from ml_studio.theme_records import AnswerInput, Passed, Seen
+from ml_studio.theme_records import (
+    AnswerInput,
+    Evaluation,
+    MeasureInput,
+    Passed,
+    Seen,
+)
+from ml_studio.theme_reports import (
+    UNCOMPARED,
+    measured_cautions,
+    measured_draft,
+    report_view,
+    untested_dropped,
+)
 from ml_studio.theme_results import (
-    VERDICT_DRAFTS,
-    check_decided,
-    choices_of,
+    Source,
+    evaluation_rows,
+    is_measured,
     level_of,
     read_source,
+    rows_name,
     used_evaluation,
 )
 from ml_studio.theme_rows import UNPASSED, Handed, hand_rows, has_table, whole
 from ml_studio.theme_store import (
     CHANGED_THEME,
     TAKEN_QUESTION,
+    Attached,
     StoredTheme,
     ThemeError,
     ThemeStore,
@@ -75,6 +101,159 @@ LEFT_BEHIND = (
     "次の問いの問題「{}」を作りましたが、問いにつなげませんでした。ホームで"
     "この問題を消してから、もう一度作ってください。"
 )
+
+
+# 新しいモデルを測れないまま線を書いたときに, 限界の下書きに入れる文
+UNVERIFIED_LINE = (
+    "使ってよい線に届いているかは、評価用の行では確かめていません。"
+)
+
+# 測り終えるまでの答えの下書きと選べる答え. 推論の結果の判定で先に埋めると, 測り
+# 終えたときに別の答えに替わり, 読んでいた人を戸惑わせる
+UNFILLED: dict[str, Any] = {
+    "draft": {"answer": "", "verdict": None, "evidence": [], "limits": []},
+    "verdicts": (),
+    "undecided": None,
+    "ground": "",
+    "needs_line": False,
+    "keeps": False,
+    "cautions": (),
+}
+
+
+# 答えの下書きを作る元. view は問題の設定の段階が返した問題, attached は問題の
+# 付いたテーマと問い (付いていなければ None), detail は元にした推論の結果, job は
+# その元の実験 (どちらも, 読めなければ空)
+class Ground(NamedTuple):
+    problem: str
+    view: dict[str, Any]
+    settings: Settings
+    attached: Optional[Attached]
+    source: Source
+    detail: dict[str, Any]
+    job: dict[str, Any]
+
+    def evaluation(self) -> Optional[Evaluation]:
+        """
+        問いが使う評価を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        evaluation: Optional[Evaluation]
+            評価. まだテーマに付いていなければ None
+        """
+        found = used_evaluation(*self.attached) if self.attached else None
+
+        return found
+
+    def method(self) -> str:
+        """
+        評価の測り方を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        method: str
+            問いが使う評価の測り方. まだテーマに付いていなければ, 問題の設定
+            から作った下書きの測り方
+        """
+        used = self.evaluation()
+        found = (
+            used.method if used else evaluation_draft(self.settings)["method"]
+        )
+
+        return str(found)
+
+    def unmatched(self) -> Optional[str]:
+        """
+        前のモデルと同じ行では比べられない理由を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        reason: Optional[str]
+            問題を作ったときに, 評価に使う行を除けなかった理由. 除いて渡したか,
+            前の問いが無ければ None
+        """
+        passed = self.attached[1].passed if self.attached else None
+
+        return passed.reason if passed else None
+
+
+def answer_parts(
+    ground: Ground, standing: Standing, asked: Asked
+) -> dict[str, Any]:
+    """
+    答えの下書きと, 選べる答えを, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    ground: Ground
+        下書きの元
+    standing: Standing
+        今の結果から言えること
+    asked: Asked
+        書きかけの問い方と線
+
+    Returns
+    ----------
+    parts: dict[str, Any]
+        draft (answer, verdict, evidence, limits の下書き), verdicts (「使って
+        よいか」で選べる答え), undecided (「どうなっているか」のほかの問い方
+        で, 答えを言い切れない理由. 言い切れるときは None), ground (選べる
+        答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか),
+        keeps (最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使え
+        るか), cautions (限界の下書きのうち, 測った結果か測れなかったことに
+        ついての注意)
+    """
+    choices, measured = standing.choices, standing.measured
+    result = ground.source.result
+    answer = answer_draft(ground.settings, result)
+    evidence = (
+        evidence_drafts(ground.problem, result, ground.job) if result else []
+    )
+    limits = limit_drafts(ground.detail)
+    if measured is not None and measured.reply is not None:
+        answer = measured_draft(measured.reply)
+        cautions = measured_cautions(measured.reply)
+        limits = untested_dropped(measured.reply, limits)
+    else:
+        reason = measured.reason if measured else ground.unmatched()
+        # 測れない理由の 2 文目からは, 次にすることなので入れない
+        cautions = (
+            [UNCOMPARED.format(split_sentences(reason)[0])] if reason else []
+        )
+        lined = asked.kind == "usable" and asked.line is not None
+        if measured is not None and lined and "good" in choices.verdicts:
+            cautions.append(UNVERIFIED_LINE)
+    if standing.evidence is not None:
+        evidence = [standing.evidence, *evidence]
+    parts = {
+        "draft": {
+            "answer": answer,
+            "verdict": choices.draft,
+            "evidence": evidence,
+            "limits": list(dict.fromkeys([*cautions, *limits])),
+        },
+        "verdicts": choices.verdicts,
+        "undecided": choices.undecided,
+        "ground": choices.ground,
+        "needs_line": choices.needs_line,
+        "keeps": standing.keeps,
+        "cautions": cautions,
+    }
+
+    return parts
 
 
 async def create_next(
@@ -191,7 +370,10 @@ async def make_problem(
 
 
 def add_answer_routes(
-    api: FastAPI, problems: ThemeProblems, store: ThemeStore
+    api: FastAPI,
+    problems: ThemeProblems,
+    store: ThemeStore,
+    measures: Measures,
 ) -> None:
     """
     答えを確定する API を, ホームと問題のページの API に足す関数
@@ -204,6 +386,8 @@ def add_answer_routes(
         テーマに付く問題を読み書きするもの
     store: ThemeStore
         テーマの記録
+    measures: Measures
+        前のモデルと同じ行で測った結果を受け取るもの
 
     Returns
     ----------
@@ -261,6 +445,53 @@ def add_answer_routes(
 
         return body
 
+    async def read_ground(problem: str) -> Ground:
+        """
+        答えの下書きを作る元を読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        ground: Ground
+            下書きの元
+
+        Raises
+        ----------
+        ThemeError
+            一覧に無い問題は 404, 問題のファイルを読めなければ 409
+        StageError
+            問題の設定か推論の段階が答えない場合
+        """
+        await check_listed(problem)
+        try:
+            view = mapping(
+                await problems.owner.for_request(problems.seconds).get(
+                    "problem", f"/problems/{problem}"
+                )
+            )
+        except StageError as error:
+            if error.status is None:
+                raise
+            raise ThemeError(409, BROKEN_PROBLEM) from error
+        attached = await run_in_threadpool(store.attached, problem)
+        source = await read_source(
+            problems, problem, attached[1] if attached else None
+        )
+        result = source.result or {}
+        detail, job = await asyncio.gather(
+            read_optional("infer", "results", result.get("id")),
+            read_optional("train", "jobs", result.get("job")),
+        )
+        ground = Ground(
+            problem, view, read_settings(view), attached, source, detail, job
+        )
+
+        return ground
+
     @api.get("/problems/{problem}/answer")
     async def get_answer(problem: str) -> dict[str, Any]:
         """
@@ -278,38 +509,48 @@ def add_answer_routes(
             付いていなければ None), question (付いている問いの識別子),
             result (答えの元にした推論の結果の id と level (判定の色).
             無ければ None), renewed (答えを確定した後に新しい結果が出たか),
-            draft (goal, question, evaluation, answer, verdict, evidence,
-            limits の下書き), verdicts (「使ってよいか」で選べる答え),
-            undecided (「どうなっているか」のほかの問い方で, 答えを言い
-            切れない理由. 言い切れるときは None), sets_aside (次の問いへ
-            進むと, 評価に使う行を取り分けるか. 時間がかかることを画面が
-            先に伝えるため)
+            measures (前のモデルと同じ行で測ってから答える問いか. True なら,
+            答えの下書きと選べる答えは空で, measure_rows が返す), rows (評価に
+            取り分けた行の数), unmatched (前のモデルと同じ行では比べられない
+            理由), draft (goal, question, evaluation と, answer_parts の
+            draft), verdicts, undecided, ground, needs_line, keeps, cautions
+            (answer_parts の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
+            時間がかかることを画面が先に伝えるため), metrics (まだテーマに
+            付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
-        await check_listed(problem)
-        try:
-            view = mapping(
-                await problems.owner.for_request(problems.seconds).get(
-                    "problem", f"/problems/{problem}"
-                )
+        ground = await read_ground(problem)
+        attached, source, settings = (
+            ground.attached,
+            ground.source,
+            ground.settings,
+        )
+        used, method = ground.evaluation(), ground.method()
+        waits, parts = is_measured(attached, source), UNFILLED
+        if not waits:
+            kind = (
+                attached[1].kind
+                if attached
+                else question_draft(settings)["kind"]
             )
-        except StageError as error:
-            if error.status is None:
-                raise
-            raise ThemeError(409, BROKEN_PROBLEM) from error
-        attached = await run_in_threadpool(store.attached, problem)
-        source = await read_source(
-            problems, problem, attached[1] if attached else None
+            asked = Asked(kind, None, None)
+            standing = await measures.look(
+                problem, attached, method, source, asked
+            )
+            parts = answer_parts(ground, standing, asked)
+        takes = (
+            method == "fixed"
+            and not (used and used.set_aside)
+            and source.result is not None
+            and not source.parted
+            and has_table(ground.view)
         )
-        result = source.result
-        detail, job = await asyncio.gather(
-            read_optional("infer", "results", (result or {}).get("id")),
-            read_optional("train", "jobs", (result or {}).get("job")),
-        )
-        settings = read_settings(view)
         evaluation = evaluation_draft(settings)
-        used = attached and used_evaluation(*attached)
-        method = used.method if used else evaluation["method"]
-        verdicts, undecided = choices_of(source, method)
+        metrics = (
+            metric_choices(settings, ground.detail)
+            if takes and attached is None
+            else []
+        )
+        evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
@@ -317,34 +558,72 @@ def add_answer_routes(
             ),
             "question": attached[1].id if attached else None,
             "result": (
-                {"id": result["id"], "level": level_of(source)}
-                if result
+                {"id": source.result["id"], "level": level_of(source)}
+                if source.result
                 else None
             ),
             "renewed": source.renewed,
+            "measures": waits,
+            "rows": evaluation_rows(attached),
+            "unmatched": ground.unmatched(),
+            **parts,
             "draft": {
                 "goal": goal_draft(settings),
                 "question": question_draft(settings),
                 "evaluation": evaluation,
-                "answer": answer_draft(settings, result),
-                "verdict": VERDICT_DRAFTS.get(level_of(source)),
-                "evidence": (
-                    evidence_drafts(problem, result, job) if result else []
-                ),
-                "limits": limit_drafts(detail),
+                **parts["draft"],
             },
-            "verdicts": verdicts,
-            "undecided": undecided,
-            "sets_aside": (
-                method == "fixed"
-                and not (used and used.set_aside)
-                and result is not None
-                and not source.parted
-                and has_table(view)
-            ),
+            "sets_aside": takes,
+            "metrics": metrics,
         }
 
         return body
+
+    @api.post("/problems/{problem}/measurement")
+    async def measure_rows(problem: str, body: MeasureInput) -> dict[str, Any]:
+        """
+        前のモデルと同じ行で測り, 書きかけの問いへの答えの下書きを返す関数
+
+        測れないときも断らず, 理由と, 推論の結果の判定で決めた下書きを返す
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        body: MeasureInput
+            kind, line, margin と, 覚えている結果を使うかの reuse
+
+        Returns
+        ----------
+        measured: dict[str, Any]
+            measurement (測った結果の番号. 測れなければ None), name (測った
+            結果の呼び方. 測れなければ None), reason (測れない理由), report
+            (画面に出す report_view の値. 測れなければ None) と,
+            answer_parts の値
+        """
+        ground = await read_ground(problem)
+        asked = Asked(body.kind, body.line, body.margin)
+        standing = await measures.look(
+            problem,
+            ground.attached,
+            ground.method(),
+            ground.source,
+            asked,
+            reuse=body.reuse,
+        )
+        measured = standing.measured
+        if measured is None:
+            raise ThemeError(409, CHANGED_THEME)
+        reply, rows = measured.reply, evaluation_rows(ground.attached)
+        found = {
+            "measurement": measured.number(),
+            "name": rows_name(reply) if reply else None,
+            "reason": measured.reason,
+            "report": report_view(reply, rows) if reply else None,
+            **answer_parts(ground, standing, asked),
+        }
+
+        return found
 
     @api.post("/problems/{problem}/answer", status_code=201)
     async def confirm_answer(
@@ -358,9 +637,10 @@ def add_answer_routes(
         problem: str
             問題の識別子
         body: AnswerInput
-            question, conclusion, next_question と, 見ていたテーマの revision
-            と推論の結果の result. まだテーマに付いていない問題では, revision
-            の代わりに goal と evaluation
+            question, conclusion, next_question と, 見ていたテーマの
+            revision, 推論の結果の result, 同じ行で測った結果の measurement.
+            まだテーマに付いていない問題では, revision の代わりに goal と
+            evaluation
 
         Returns
         ----------
@@ -379,6 +659,7 @@ def add_answer_routes(
             open_theme(attached[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
+        needs_line = True
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -386,13 +667,22 @@ def add_answer_routes(
             if body.result != (source.result and source.result["id"]):
                 raise ThemeError(409, CHANGED_RESULT)
             used = used_evaluation(*attached) if attached else body.evaluation
-            check_decided(
-                source,
+            asked = body.question
+            standing = await measures.look(
+                problem,
+                attached,
                 used.method if used else None,
-                body.question.kind,
-                body.conclusion.verdict,
+                source,
+                Asked(asked.kind, asked.line, asked.margin),
+                # 測れなかったのを見て書いた答えなら, もう一度は待たせない
+                wait=body.measurement is not None,
             )
-        answered = await run_in_threadpool(store.answer, problem, body)
+            check_measured(standing.measured, body.measurement)
+            check_answer(standing, asked.kind, body.conclusion)
+            needs_line = standing.choices.needs_line
+        answered = await run_in_threadpool(
+            store.answer, problem, body, needs_line
+        )
         stored, failure = answered.stored, None
         if answered.next_id is not None:
             try:

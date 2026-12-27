@@ -24,12 +24,12 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 import yaml
+from ml_quest import QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
 from ml_studio.theme_records import (
     FORMAT_VERSION,
-    KIND_NAMES,
     VERDICT_NAMES,
     AnswerInput,
     Conclusion,
@@ -662,7 +662,9 @@ def build_question(
     return question
 
 
-def check_verdict(question: Question, data: ConclusionBase) -> None:
+def check_verdict(
+    question: Question, data: ConclusionBase, needs_line: bool
+) -> None:
     """
     「使ってよいか」の答えの値が, 問い方に合うかを確かめる関数
 
@@ -672,6 +674,8 @@ def check_verdict(question: Question, data: ConclusionBase) -> None:
         結論を確定する問い
     data: ConclusionBase
         送られた結論
+    needs_line: bool
+        「使ってよい」と確定するのに, 問いの線が要るか
 
     Returns
     ----------
@@ -680,8 +684,8 @@ def check_verdict(question: Question, data: ConclusionBase) -> None:
     Raises
     ----------
     ThemeError
-        「使ってよいか」の問いに値が無い場合, 線の無い問いで「使ってよい」を
-        選んだ場合, ほかの問い方に値がある場合は 400
+        「使ってよいか」の問いに値が無い場合, 線が要るのに線の無い問いで
+        「使ってよい」を選んだ場合, ほかの問い方に値がある場合は 400
     """
     names = "、".join(VERDICT_NAMES.values())
     if question.kind == "usable" and data.verdict is None:
@@ -691,7 +695,8 @@ def check_verdict(question: Question, data: ConclusionBase) -> None:
             "は、結論を確定せずに問いを開いたままにしてください。",
         )
     # 何を越えれば使ってよいかを決めていないと, 使ってよいとは言い切れない
-    if data.verdict == "good" and question.line is None:
+    # (今のやり方より良いことを測って確かめたときは, それが線の代わりになる)
+    if needs_line and data.verdict == "good" and question.line is None:
         raise ThemeError(
             400,
             f"問いに線が無いので、「{VERDICT_NAMES['good']}」とは確定できま"
@@ -701,12 +706,17 @@ def check_verdict(question: Question, data: ConclusionBase) -> None:
     if question.kind != "usable" and data.verdict is not None:
         raise ThemeError(
             400,
-            f"{names} の答えは、「{KIND_NAMES['usable']}」の問いだけで選べ"
+            f"{names} の答えは、「{QUESTION_KIND_NAMES['usable']}」の問いだけで選べ"
             "ます。",
         )
 
 
-def conclude(theme: Theme, question: Question, data: ConclusionBase) -> None:
+def conclude(
+    theme: Theme,
+    question: Question,
+    data: ConclusionBase,
+    needs_line: bool = True,
+) -> None:
     """
     問いの結論を確定し, 前の結論の後ろに足す関数
 
@@ -718,6 +728,8 @@ def conclude(theme: Theme, question: Question, data: ConclusionBase) -> None:
         テーマの中の問い
     data: ConclusionBase
         結論
+    needs_line: bool = True
+        「使ってよい」と確定するのに, 問いの線が要るか
 
     Returns
     ----------
@@ -728,7 +740,7 @@ def conclude(theme: Theme, question: Question, data: ConclusionBase) -> None:
     ThemeError
         check_verdict と同じ場合
     """
-    check_verdict(question, data)
+    check_verdict(question, data, needs_line)
     latest = question.latest()
     basis = current_basis(theme, question)
     question.conclusions.append(
@@ -896,11 +908,16 @@ def check_keep(question: Question) -> None:
     Raises
     ----------
     ThemeError
-        「使ってよい」で確定した後に線を消していれば 409 (線が無ければ, 使って
-        よいとは言い切れないため)
+        「使ってよい」で確定した後に線を消していれば 409 (線に届いたから使って
+        よいとした答えは, 線が無ければ言い切れないため)
     """
     latest = question.latest()
-    if latest and latest.verdict == "good" and question.line is None:
+    if (
+        latest
+        and latest.verdict == "good"
+        and latest.basis.question.line is not None
+        and question.line is None
+    ):
         raise ThemeError(
             409,
             f"問いの線を消したので、「{VERDICT_NAMES['good']}」の結論をこの"
@@ -1647,7 +1664,11 @@ class ThemeStore:
         return stored
 
     def confirm(
-        self, theme_id: str, question_id: str, data: ConclusionInput
+        self,
+        theme_id: str,
+        question_id: str,
+        data: ConclusionInput,
+        needs_line: bool = True,
     ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
@@ -1660,6 +1681,8 @@ class ThemeStore:
             問いの識別子
         data: ConclusionInput
             結論と, 見ていたテーマのバージョン
+        needs_line: bool = True
+            「使ってよい」と確定するのに, 問いの線が要るか
 
         Returns
         ----------
@@ -1674,13 +1697,20 @@ class ThemeStore:
         """
 
         def edit(theme: Theme) -> None:
-            conclude(theme, get_question(theme, question_id), data)
+            question = get_question(theme, question_id)
+            conclude(theme, question, data, needs_line)
 
         stored = self.change(theme_id, data.revision, edit)
 
         return stored
 
-    def keep(self, theme_id: str, question_id: str, data: Seen) -> StoredTheme:
+    def keep(
+        self,
+        theme_id: str,
+        question_id: str,
+        data: Seen,
+        unmeasured: Optional[str] = None,
+    ) -> StoredTheme:
         """
         見直しの印の付いた問いを「このままでよい」とし, そのときの中身を
         記録する関数
@@ -1693,6 +1723,8 @@ class ThemeStore:
             問いの識別子
         data: Seen
             見ていたテーマのバージョン
+        unmeasured: Optional[str] = None
+            測って答えた問いを, 測り直さずに認めるときの訳
 
         Returns
         ----------
@@ -1711,7 +1743,9 @@ class ThemeStore:
             check_keep(question)
             if review_marks(theme, question):
                 basis = current_basis(theme, question)
-                question.kept = Kept(basis=basis, kept_at=now_stamp())
+                question.kept = Kept(
+                    basis=basis, kept_at=now_stamp(), unmeasured=unmeasured
+                )
                 # 前提の番号も, 見て認めた今の結論に進める
                 question.premises = list(basis.premises)
 
@@ -1719,7 +1753,9 @@ class ThemeStore:
 
         return stored
 
-    def answer(self, problem: str, data: AnswerInput) -> Answered:
+    def answer(
+        self, problem: str, data: AnswerInput, needs_line: bool = True
+    ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
 
@@ -1733,6 +1769,8 @@ class ThemeStore:
             問題の識別子
         data: AnswerInput
             問い, 答え, 次の問いと, 人が見ていたテーマのバージョン
+        needs_line: bool = True
+            「使ってよい」と確定するのに, 問いの線が要るか
 
         Returns
         ----------
@@ -1765,7 +1803,7 @@ class ThemeStore:
             )
             theme.questions[theme.questions.index(before)] = question
             if data.conclusion is not None:
-                conclude(theme, question, data.conclusion)
+                conclude(theme, question, data.conclusion, needs_line)
             latest = question.latest()
             if latest is None:
                 raise ThemeError(400, NO_ANSWER)

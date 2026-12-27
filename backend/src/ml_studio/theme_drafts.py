@@ -5,10 +5,11 @@
 保存しない. 画面が開くたびに作り, 使う人が直して確定したものだけを残す
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, NamedTuple, Optional
 
+from ml_quest import METRIC_NAMES
 from ml_quest.check import GENERATE_KINDS
 from pydantic import ValidationError
 
@@ -35,6 +36,34 @@ GOAL_VERBS = {
     "lower": ("下げる", "まで下げる"),
 }
 UNKNOWN_VERBS = ("良くする", "にする")
+
+# 評価に使う行で測れる項目の, 選ぶときの説明と良い向き (名前は ML-Inference の
+# FORM_METRICS のもの)
+METRIC_CHOICES = {
+    "accuracy": ("当たった割合", "higher"),
+    "loss": ("予測した確率の外れの大きさ", "lower"),
+    "precision": ("当たりと予測した中の、本当の当たりの割合", "higher"),
+    "recall": ("本当の当たりの中の、見つけられた割合", "higher"),
+    "mae": ("外れの大きさの平均", "lower"),
+    "rmse": ("大きな外れを重く見た平均", "lower"),
+    "cer": ("文字の誤りの割合", "lower"),
+}
+
+# loss を選んだときに添える文 (いつも同じ答えを返すやり方には, 確率が無い)
+LOSS_NOTE = (
+    "loss では、今のやり方と簡単なやり方を同じ行で測れません。前のモデルとは"
+    "比べられます。"
+)
+
+# 1 件に 1 つの正解が無い推論の結果に付く節. あれば, 評価に使う行で測れない
+SPECIAL_SECTIONS = (
+    "ranking",
+    "grouping",
+    "uplift",
+    "price",
+    "demand",
+    "search",
+)
 
 
 # 問題の設定の答え (問いの識別子から値) と, 受け渡しの値. 段に分けた問題では,
@@ -286,6 +315,81 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     evaluation = checked.model_dump(mode="json")
 
     return evaluation
+
+
+def metric_choices(
+    settings: Settings, detail: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """
+    次の問いで前のモデルと同じ行で測れる, 測る項目の選択肢を作る関数
+
+    Parameters
+    ----------
+    settings: Settings
+        問題の設定
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    choices: list[dict[str, Any]]
+        name, label (画面の名前と説明), better, note (選んだときに添える文).
+        測れる項目が分からなければ空
+    """
+    # PyTorch を読むので, 使うときに読む
+    from ml_inference.measure import FORM_METRICS, POSITIVE_METRICS
+
+    if any(detail.get(section) for section in SPECIAL_SECTIONS):
+        return []
+    inference = mapping(settings.handoff.get("inference"))
+    positive = mapping(inference.get("decision")).get("positive")
+    names = [
+        name
+        for name in FORM_METRICS.get(str(detail.get("output_form")), ())
+        if name in METRIC_CHOICES
+        and (positive is not None or name not in POSITIVE_METRICS)
+    ]
+    choices = [
+        {
+            "name": name,
+            "label": f"{METRIC_NAMES.get(name, name)}（{words}）",
+            "better": better,
+            "note": LOSS_NOTE if name == "loss" else None,
+        }
+        for name in names
+        for words, better in [METRIC_CHOICES[name]]
+    ]
+
+    return choices
+
+
+def metric_draft(
+    metric: Mapping[str, Any], choices: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """
+    測れる項目の中から, 測る項目の下書きを選ぶ関数
+
+    Parameters
+    ----------
+    metric: Mapping[str, Any]
+        学習の指標から作った下書き
+    choices: Sequence[Mapping[str, Any]]
+        metric_choices の値
+
+    Returns
+    ----------
+    draft: dict[str, Any]
+        name と better. 学習の指標が, 測れて, 全てのやり方と比べられるものなら
+        そのまま使い, でなければ最初の選択肢 (分類では accuracy) にする
+    """
+    kept = not choices or any(
+        item["name"] == metric["name"] and item["note"] is None
+        for item in choices
+    )
+    chosen = metric if kept else choices[0]
+    draft = {"name": chosen["name"], "better": chosen["better"]}
+
+    return draft
 
 
 def split_sentences(value: str) -> list[str]:

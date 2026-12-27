@@ -11,11 +11,17 @@ ML-Studio だけが読み書きする
 ときに全ての問いに印が付くため)
 """
 
-import json
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
 
+from ml_quest import (
+    MEASURE_METHOD_NAMES,
+    METRIC_NAMES,
+    QUESTION_KIND_NAMES,
+    USABLE_NAMES,
+    evaluation_version,
+)
 from ml_quest.problem import content_version
 from pydantic import (
     AfterValidator,
@@ -32,25 +38,12 @@ from ml_studio.stages import is_identifier
 
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
-# ない). 2 で, 評価の set_aside と問いの passed を足した
-FORMAT_VERSION: Literal[2] = 2
+# ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
+# と, passed の again と, kept の unmeasured を足した
+FORMAT_VERSION: Literal[3] = 3
 
-# 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す
-
-# 問い方
-KIND_NAMES = {
-    "usable": "使ってよいか",
-    "choose": "どれにするか",
-    "describe": "どうなっているか",
-}
-
-# 評価の測り方
-METHOD_NAMES = {
-    "fixed": "固定のデータ",
-    "moving": "時間とともに進むデータ",
-    "environment": "環境で動かした結果",
-    "human": "人の目",
-}
+# 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
+# 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
 
 # データの場所を必ず書く測り方
 DATA_METHODS = ("fixed", "moving")
@@ -58,24 +51,27 @@ DATA_METHODS = ("fixed", "moving")
 # 測る項目の良い向き
 BETTER_NAMES = {"lower": "小さいほど良い", "higher": "大きいほど良い"}
 
-# 「使ってよいか」の問いの答え (値は判定の色と同じ. まだ分からないものは結論に
-# しないので, 灰の unknown は無い)
+# 「使ってよいか」の問いの答え (ML-Quest の答えのうち, 結論にしない「まだ分から
+# ない」を除いたもの)
 VERDICT_NAMES = {
-    "good": "使ってよい",
-    "unclear": "条件付き",
-    "bad": "使えない",
+    key: name for key, name in USABLE_NAMES.items() if key != "unknown"
 }
 
-# 根拠の種類
-EVIDENCE_NAMES = {"experiment": "実験", "result": "推論の結果"}
+# 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果)
+EVIDENCE_NAMES = {
+    "experiment": "実験",
+    "result": "推論の結果",
+    "measurement": "測った結果",
+}
 
 # 画面に出す名前の表 (GET /names で, 判定の名前と一緒に返す)
 THEME_NAMES = {
-    "question_kinds": KIND_NAMES,
-    "measure_methods": METHOD_NAMES,
+    "question_kinds": QUESTION_KIND_NAMES,
+    "measure_methods": MEASURE_METHOD_NAMES,
     "betters": BETTER_NAMES,
     "answer_verdicts": VERDICT_NAMES,
     "evidence_kinds": EVIDENCE_NAMES,
+    "metrics": METRIC_NAMES,
 }
 
 # 文の字数の上限
@@ -219,10 +215,11 @@ def upgrade_version(value: Any) -> Any:
     Returns
     ----------
     version: Any
-        1 なら FORMAT_VERSION, ほかはそのまま (今のバージョンでなければ,
-        読むときに断る)
+        前のバージョンの番号なら FORMAT_VERSION, ほかはそのまま (今の
+        バージョンでなければ, 読むときに断る)
     """
-    version = FORMAT_VERSION if type(value) is int and value == 1 else value
+    older = type(value) is int and 1 <= value < FORMAT_VERSION
+    version = FORMAT_VERSION if older else value
 
     return version
 
@@ -241,8 +238,8 @@ RowCount = Annotated[int, Field(strict=True, ge=1)]
 Excluded = Annotated[int, Field(strict=True, ge=0)]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, AfterValidator(check_identifier)]
-Kind = Annotated[str, AfterValidator(one_of(KIND_NAMES))]
-Method = Annotated[str, AfterValidator(one_of(METHOD_NAMES))]
+Kind = Annotated[str, AfterValidator(one_of(QUESTION_KIND_NAMES))]
+Method = Annotated[str, AfterValidator(one_of(MEASURE_METHOD_NAMES))]
 Better = Annotated[str, AfterValidator(one_of(BETTER_NAMES))]
 Verdict = Annotated[str, AfterValidator(one_of(VERDICT_NAMES))]
 EvidenceKind = Annotated[str, AfterValidator(one_of(EVIDENCE_NAMES))]
@@ -320,7 +317,7 @@ class EvaluationInput(EvaluationBase):
         """
         if self.method in DATA_METHODS and self.data is None:
             raise ValueError(
-                f"「{METHOD_NAMES[self.method]}」で測る評価には、データを"
+                f"「{MEASURE_METHOD_NAMES[self.method]}」で測る評価には、データを"
                 "入れてください。"
             )
 
@@ -414,10 +411,12 @@ class Conclusion(ConclusionBase):
     confirmed_at: AwareDatetime
 
 
-# 「このままでよい」を選んだことと, そのときの中身
+# 「このままでよい」を選んだことと, そのときの中身. unmeasured は, 測って答えた
+# のに, 測り直さずに認めたときの訳
 class Kept(Record):
     basis: Basis
     kept_at: AwareDatetime
+    unmeasured: OptionalText = None
 
 
 # 問いのうち, 人が書く項目. 前提は, 人が見ていた結論の番号まで持つ (その後に
@@ -458,7 +457,7 @@ def check_question_kind(
         「どれにするか」に比べるものが無い場合と, ほかの問い方に気にしない
         差の範囲がある場合
     """
-    name = KIND_NAMES["choose"]
+    name = QUESTION_KIND_NAMES["choose"]
     if kind == "choose" and not compare:
         raise ValueError(f"「{name}」の問いには、比べるものを入れてください。")
     if kind != "choose" and margin is not None:
@@ -500,8 +499,9 @@ class QuestionEdit(QuestionInput, Seen):
 
 # 問いの問題を作ったときに, 前の問題から渡したデータ. 評価に使う行を除いて
 # 渡したなら 3 つの行の数 (SetAside と同じもの) を, 除けなかったなら, 前の
-# モデルと同じ行では比べられない理由を持つ. 同じ評価を使う問いでも, 渡した
-# データは問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
+# モデルと同じ行では比べられない理由と, 除けるようにする手順 (again. 使う人に
+# できることが無ければ None) を持つ. 同じ評価を使う問いでも, 渡したデータは
+# 問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
 # た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
 # 行が入っていることがあるので, 今の評価と見比べるために持つ
 class Passed(Record):
@@ -510,6 +510,7 @@ class Passed(Record):
     rest_rows: Optional[RowCount] = None
     excluded_rows: Optional[Excluded] = None
     reason: OptionalText = None
+    again: OptionalText = None
 
 
 # 問い
@@ -602,16 +603,28 @@ class QuestionDraft(Record):
 # まだテーマに付いていないときだけ送る. revision は人が見ていたテーマの
 # バージョンで, 付いていなければ送らない. conclusion を送らなければ, 前に
 # 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
-# だけを確定する. result は人が見ていた推論の結果で, 結果が無ければ送らない
-# (書いている間に新しい結果が出たことに気付けるようにするため)
+# だけを確定する. result は人が見ていた推論の結果, measurement は前のモデルと
+# 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
+# 気付けるようにするため)
 class AnswerInput(Record):
     revision: Optional[str] = None
     result: Optional[Identifier] = None
+    measurement: Optional[Identifier] = None
     goal: OptionalText = None
     evaluation: Optional[EvaluationInput] = None
     question: QuestionDraft
     conclusion: Optional[ConclusionBase] = None
     next_question: Optional[QuestionDraft] = None
+
+
+# 前のモデルと同じ行で測るときに送る項目. kind, line, margin は書きかけの問いの
+# もの. reuse は, 測った結果を出している画面で線や問い方だけを直したときに真に
+# して, 測り直さずに答えだけを求め直す
+class MeasureInput(Record):
+    kind: Kind
+    line: Optional[Number] = None
+    margin: Optional[Margin] = None
+    reuse: bool = False
 
 
 # テーマを直すときに送る項目
@@ -621,7 +634,7 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[2], BeforeValidator(upgrade_version)] = (
+    format_version: Annotated[Literal[3], BeforeValidator(upgrade_version)] = (
         FORMAT_VERSION
     )
     id: str
@@ -895,6 +908,25 @@ def question_content(question: BasisQuestion) -> dict[str, Any]:
     return content
 
 
+def shared_evaluation(evaluation: Evaluation) -> dict[str, Any]:
+    """
+    評価を, 段階のアプリに渡す形 (ML-Quest の評価の形) にする関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    content: dict[str, Any]
+        取り分けた記録のほかの, 書いてある項目
+    """
+    content = filled(evaluation, ("set_aside",))
+
+    return content
+
+
 def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
     """
     評価のうち, 変わると答えを見直す項目を返す関数
@@ -907,17 +939,15 @@ def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        名前と取り分けた記録のほかの, 書いてある項目 (守る線は順をそろえた
-        もの). 名前を直しただけなら測った数は変わらないので除く. 取り分けた
-        ことは, データの場所に表れる. 識別子は, 名前にしか違いの出ていない
-        別の評価に替えたことが分かるように入れる
+        評価の識別子と, 測り方の中身のバージョン (ML-Quest の
+        evaluation_version. 名前を直しただけなら測った数は変わらないので,
+        名前は入らない). 取り分けたことは, データの場所に表れる. 識別子は,
+        名前にしか違いの出ていない別の評価に替えたことが分かるように入れる
     """
-    content = filled(evaluation, ("name", "set_aside"))
-    if "guards" in content:
-        content["guards"] = sorted(
-            content["guards"],
-            key=lambda guard: json.dumps(guard, sort_keys=True),
-        )
+    content = {
+        "id": evaluation.id,
+        "version": evaluation_version(shared_evaluation(evaluation)),
+    }
 
     return content
 

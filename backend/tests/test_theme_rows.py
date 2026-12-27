@@ -2,6 +2,7 @@ import asyncio
 import csv
 import hashlib
 import os
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 from fastapi import HTTPException
+from ml_quest import MEASURE_METHOD_NAMES
 from test_answers import (
     CHAIN,
     CONCLUSION,
@@ -30,9 +32,12 @@ from ml_studio.stages import (
     THEME_CALLS,
     StageClient,
 )
-from ml_studio.theme_records import FORMAT_VERSION, METHOD_NAMES
+from ml_studio.theme_records import FORMAT_VERSION
 from ml_studio.theme_rows import (
+    BROKEN_BUNDLE,
+    CHANGED,
     LOST_REST,
+    MAKE_BUNDLE,
     NO_BUNDLE,
     NO_RESULT,
     NOT_FILE,
@@ -46,10 +51,10 @@ from ml_studio.theme_rows import (
     UNFINISHED,
     UNPASSED,
     UNREAD,
+    Why,
     file_digest,
 )
 from ml_studio.theme_store import (
-    CHANGED_EVALUATION,
     ROWS_DIR_NAME,
     THEME_FILE,
     ThemeStore,
@@ -71,24 +76,25 @@ COUNTS = {
     "rest_rows": 9,
     "excluded_rows": 0,
     "reason": None,
+    "again": None,
 }
 
 
-def reason_of(reason: str) -> dict[str, Any]:
+def reason_of(why: Why) -> dict[str, Any]:
     """
     評価に使う行を除けなかったときに, 問いに残る記録を作る関数
 
     Parameters
     ----------
-    reason: str
-        理由
+    why: Why
+        理由と, 次にすること
 
     Returns
     ----------
     passed: dict[str, Any]
         問いの passed
     """
-    passed = {**dict.fromkeys(COUNTS), "reason": reason}
+    passed = {**dict.fromkeys(COUNTS), **why._asdict()}
 
     return passed
 
@@ -572,7 +578,7 @@ def test_copied_data(answers: Rows) -> None:
     first = answers.answer()
     made = first["next"]["problem"]
     assert answers.data_of(made) == ROWS[1:]
-    assert first["theme"]["questions"][1]["passed"]["reason"] == NO_BUNDLE
+    assert first["theme"]["questions"][1]["passed"] == reason_of(NO_BUNDLE)
 
     answers.split = split
     third = answers.go_on(made)
@@ -617,8 +623,9 @@ def test_replaced_data(answers: Rows) -> None:
         branch = answers.answer(
             conclusion=None, next_question={**NEXT, "text": text}
         )
-        reason = branch["theme"]["questions"][-1]["passed"]["reason"]
-        assert reason == REPLACED and POINT_AGAIN in reason
+        passed = branch["theme"]["questions"][-1]["passed"]
+        assert passed == reason_of(REPLACED)
+        assert passed["again"] == POINT_AGAIN
     assert len(answers.asked) == 1
 
 
@@ -646,7 +653,7 @@ def test_unfinished_source(answers: Rows) -> None:
     answers.problems[PROBLEM]["unfinished"] = True
     other = {**NEXT, "text": "別の問い"}
     branch = answers.answer(conclusion=None, next_question=other)
-    assert branch["theme"]["questions"][3]["passed"]["reason"] == UNREAD
+    assert branch["theme"]["questions"][3]["passed"] == reason_of(UNREAD)
     assert answers.data_of(branch["next"]["problem"]) == ROWS[1:]
 
 
@@ -672,7 +679,8 @@ def test_lost_rest(answers: Rows) -> None:
             rest.write_text("x", encoding="utf-8")
         other = {**NEXT, "text": text}
         done = answers.answer(conclusion=None, next_question=other)
-        assert done["theme"]["questions"][-1]["passed"]["reason"] == LOST_REST
+        passed = done["theme"]["questions"][-1]["passed"]
+        assert passed == reason_of(LOST_REST)
         assert answers.data_of(done["next"]["problem"]) == ROWS[1:]
 
 
@@ -695,12 +703,12 @@ def test_other_method(answers: Rows, method: str) -> None:
     """
     evaluation = answers.draft()["draft"]["evaluation"]
     done = answers.answer(evaluation={**evaluation, "method": method})
-    reason = OTHER_METHOD.format(METHOD_NAMES[method])
-    check_whole(answers, done, reason)
+    reason = OTHER_METHOD.format(MEASURE_METHOD_NAMES[method])
+    check_whole(answers, done, Why(reason))
     assert answers.asked == [] and answers.draft()["sets_aside"] is False
 
 
-def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
+def check_whole(answers: Rows, done: dict[str, Any], why: Why) -> None:
     """
     データを丸ごと渡して次へ進み, 理由だけを残したことを確かめる関数
 
@@ -710,8 +718,8 @@ def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
         利用者
     done: dict[str, Any]
         答えを確定した応答
-    reason: str
-        残るはずの理由
+    why: Why
+        残るはずの理由と, 次にすること
 
     Returns
     ----------
@@ -720,7 +728,7 @@ def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
     assert done["failure"] is None
     assert answers.data_of(done["next"]["problem"]) == ROWS[1:]
     theme = done["theme"]
-    assert theme["questions"][-1]["passed"] == reason_of(reason)
+    assert theme["questions"][-1]["passed"] == reason_of(why)
     assert theme["questions"][0]["marks"] == []
     (evaluation,) = theme["evaluations"]
     assert evaluation["set_aside"] is None
@@ -729,7 +737,7 @@ def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("case", "reason"),
+    ("case", "why"),
     [
         ("parted", PARTED),
         ("unfinished", UNREAD),
@@ -743,7 +751,7 @@ def check_whole(answers: Rows, done: dict[str, Any], reason: str) -> None:
         ("gone-bundle", NO_BUNDLE),
     ],
 )
-def test_not_taken(answers: Rows, case: str, reason: str) -> None:
+def test_not_taken(answers: Rows, case: str, why: Why) -> None:
     """
     取り分ける場合に当てはまらなければ, 理由を残して次へ進むことを確かめる
     関数
@@ -754,8 +762,8 @@ def test_not_taken(answers: Rows, case: str, reason: str) -> None:
         利用者
     case: str
         当てはまらない場合
-    reason: str
-        残るはずの理由
+    why: Why
+        残るはずの理由と, 次にすること
 
     Returns
     ----------
@@ -804,16 +812,16 @@ def test_not_taken(answers: Rows, case: str, reason: str) -> None:
     done = answers.answer(**body)
     assert done["failure"] is None and done["next"]["problem"] is not None
     passed = done["theme"]["questions"][1]["passed"]
-    assert passed["reason"] == reason and passed["rest_rows"] is None
+    assert passed == reason_of(why)
     assert done["theme"]["evaluations"][0]["set_aside"] is None
     assert answers.asked == [] and answers.places() == []
 
 
 @pytest.mark.parametrize(
-    ("found", "reason"),
+    ("found", "why"),
     [
-        ({"reason": "全ての行を使っています。"}, "全ての行を使っています。"),
-        (HTTPException(400, "列がない。"), f"列がない。{TAKE_AGAIN}"),
+        ({"reason": "全て使っています。"}, Why("全て使っています。")),
+        (HTTPException(400, "列がない。"), Why("列がない。", TAKE_AGAIN)),
         (HTTPException(404, "無い"), NO_BUNDLE),
         (HTTPException(500, "Internal"), UNFINISHED),
         (HTTPException(409, "使用中"), UNFINISHED),
@@ -823,7 +831,7 @@ def test_not_taken(answers: Rows, case: str, reason: str) -> None:
         ({"evaluation": None, "rest": None, "reason": None}, UNFINISHED),
     ],
 )
-def test_split_fails(answers: Rows, found: Any, reason: str) -> None:
+def test_split_fails(answers: Rows, found: Any, why: Why) -> None:
     """
     推論の段階が取り分けられなくても次の問いへ進み, 理由を残すことを確かめる
     関数
@@ -834,8 +842,8 @@ def test_split_fails(answers: Rows, found: Any, reason: str) -> None:
         利用者
     found: Any
         推論の段階の応答か失敗
-    reason: str
-        残るはずの理由
+    why: Why
+        残るはずの理由と, 次にすること
 
     Returns
     ----------
@@ -848,14 +856,44 @@ def test_split_fails(answers: Rows, found: Any, reason: str) -> None:
         return found
 
     answers.split = split
-    check_whole(answers, answers.answer(), reason)
+    check_whole(answers, answers.answer(), why)
 
     # 次に進むときには, もう一度取り分けを試す
     answers.split = answers.set_aside
     other = {**NEXT, "text": "別の問い"}
     again = answers.answer(conclusion=None, next_question=other)
     assert again["theme"]["questions"][2]["passed"] == COUNTS
-    assert again["theme"]["questions"][1]["passed"]["reason"] == reason
+    assert again["theme"]["questions"][1]["passed"] == reason_of(why)
+
+
+def test_broken_bundle(answers: Rows) -> None:
+    """
+    前のモデルの推論パッケージのファイルが消えていたら, 長い場所の入った段階の
+    文の代わりに, 作り直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+
+    async def split(bundle: str, body: dict[str, Any]) -> Any:
+        raise HTTPException(400, "/長い/場所 に inference.yaml がありません。")
+
+    answers.split = split
+    answers.unread = {"b-1"}
+    check_whole(answers, answers.answer(), BROKEN_BUNDLE)
+
+    # 文の中のボタンの名前は, 推論の段階の画面にある
+    page = "ML-Provide/frontend/src/features/bundles/BundlesPage.tsx"
+    code = (Path(__file__).parents[2] / page).read_text(encoding="utf-8")
+    names = re.findall("「(.+?)」", MAKE_BUNDLE)
+    assert names and all(name in code for name in names)
+    assert BROKEN_BUNDLE.again and MAKE_BUNDLE in BROKEN_BUNDLE.again
 
 
 @pytest.mark.parametrize(
@@ -941,7 +979,7 @@ def test_taken_place(answers: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
     answers.edit_evaluation(theme, data=data)
     other = {**NEXT, "text": "別の問い"}
     done = answers.answer(conclusion=None, next_question=other)
-    assert done["theme"]["questions"][2]["passed"]["reason"] == UNFINISHED
+    assert done["theme"]["questions"][2]["passed"] == reason_of(UNFINISHED)
     assert answers.places() == [used]
 
 
@@ -1218,8 +1256,7 @@ def test_changed_meanwhile(answers: Rows) -> None:
     done = answers.answer()
     assert done["failure"] is None
     theme = done["theme"]
-    reason = theme["questions"][1]["passed"]["reason"]
-    assert reason == f"{CHANGED_EVALUATION}{TAKE_AGAIN}"
+    assert theme["questions"][1]["passed"] == reason_of(CHANGED)
     (evaluation,) = theme["evaluations"]
     assert evaluation["metric"]["name"] == "f1"
     assert evaluation["data"]["source"] == answers.source
@@ -1293,7 +1330,7 @@ def test_unread_rest(answers: Rows, monkeypatch: pytest.MonkeyPatch) -> None:
     assert done["failure"] is None
     assert answers.data_of(done["next"]["problem"]) == ROWS[1:]
     second = done["theme"]["questions"][1]
-    assert second["passed"]["reason"] == UNPASSED
+    assert second["passed"] == reason_of(UNPASSED)
     assert len(answers.problems) == 2
 
 
@@ -1751,6 +1788,35 @@ def test_old_theme(answers: Rows) -> None:
     first = written["questions"][0]["conclusions"][0]
     before = record["questions"][0]["conclusions"][0]
     assert {**first, "basis": None} == {**before, "basis": None}
+
+
+def test_second_theme(answers: Rows) -> None:
+    """
+    評価に使う行を取り分けた, 1 つ前の形 (バージョン 2) の記録も読め, 見直しの
+    印が付かないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Rows
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = answers.answer()["theme"]
+    path = answers.directory / theme["id"] / THEME_FILE
+    text = path.read_text(encoding="utf-8")
+    now = f"format_version: {FORMAT_VERSION}"
+    assert text.startswith(now)
+    path.write_text(
+        text.replace(now, "format_version: 2", 1), encoding="utf-8"
+    )
+    (found,) = answers.themes()
+    assert found["broken"] is False
+    assert [item["marks"] for item in found["questions"]] == [[], []]
+    assert found["questions"][1]["passed"] == COUNTS
+    assert found["evaluations"] == theme["evaluations"]
 
 
 def test_missing_reading(answers: Rows, tmp_path: Path) -> None:

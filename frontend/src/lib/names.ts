@@ -27,6 +27,8 @@ export interface ScreenNames {
   answer_verdicts?: NameTable
   /** 根拠の種類 (実験, 推論の結果) */
   evidence_kinds?: NameTable
+  /** 測る項目 (mae は MAE など). 使う人が書いた項目は, 表に無い */
+  metrics?: NameTable
 }
 
 /** テーマの画面だけが使う表 (形が違っても, ほかの画面の名前は出せるように, 無いものとして進む) */
@@ -36,6 +38,7 @@ const THEME_TABLES = [
   'betters',
   'answer_verdicts',
   'evidence_kinds',
+  'metrics',
 ] as const
 
 /** 名前の表のエンドポイント */

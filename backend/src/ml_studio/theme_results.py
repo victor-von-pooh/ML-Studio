@@ -1,20 +1,28 @@
 """
-答えの元にする推論の結果と, その判定で選べる答えを決めるモジュール
+答えの元にする推論の結果と, 選べる答えを決めるモジュール
+
+前のモデルと同じ行で測った答えがあれば, それで決める. 無ければ, 推論の結果の
+判定で決める. 使い分けは decide だけで行い, 画面に出す選択肢と, 確定するときの
+確認は, どちらもここの値を使う
 
 まだ言い切れないものは結論にしない. 推論の結果の判定の色と「使ってよいか」の
 答えは, 値の名前が同じでも意味が違う (判定の unclear は「差がはっきりしない」,
-答えの unclear は「条件付き」) ので, そのまま写さずにここで対応を決める. 画面に
-出す選択肢と, 確定するときの確認は, どちらもここの値を使う
+答えの unclear は「条件付き」) ので, そのまま写さずにここで対応を決める. 測った
+答えは, 同じ問いへの答えなのでそのまま使う
 """
 
 import asyncio
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from hashlib import sha256
 from typing import Any, NamedTuple, Optional
+
+from ml_quest import USABLE_NAMES
 
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
-from ml_studio.theme_drafts import short_reason
+from ml_studio.theme_drafts import mapping, short_reason, split_sentences
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
@@ -43,6 +51,19 @@ NO_CHAIN_NEXT = (
     "推論の段階で段をつないで推論してから、もう一度開いてください。"
 )
 UNDECIDED_RESULT = "最も新しい推論の結果が「{}」になっています。"
+UNDECIDED_ROWS = "{}からは、まだ言い切れません。"
+UNDECIDED_CHOICE = "前のモデルと同じ行で比べられていません。"
+UNANSWERED = "{}から、答えを求められませんでした。{}"
+OPEN_AGAIN = "画面を開き直して、もう一度測ってください。"
+
+# 選べる答えを決めたもの (「...なので、「条件付き」だけを選べます。」と続ける)
+RESULT_GROUND = "推論の結果の判定が「{}」"
+ROWS_GROUND = "{}が「{}」"
+
+# 評価に取り分けた行で測った結果の呼び方. 前のモデルを測れなかったときは, 同じ
+# 行で比べたように書かない
+COMPARED_ROWS = "前のモデルと同じ行で測った結果"
+ALONE_ROWS = "評価用の行で測った結果"
 
 # 推論の段階の中の, 結果の画面のパスの頭
 RESULT_PATH = "/results/"
@@ -51,8 +72,8 @@ RESULT_PATH = "/results/"
 UNREAD_STATE = {"renewed": False, "decidable": True}
 
 # 確定を断るときの文
-UNDECIDED = "推論の結果からはまだ言い切れないので、答えを確定できません。{}{}"
-UNMATCHED = "推論の結果の判定が「{}」なので、選べる答えは「{}」だけです。"
+UNDECIDED = "まだ言い切れないので、答えを確定できません。{}{}"
+UNMATCHED = "{}なので、選べる答えは「{}」だけです。"
 
 
 # 問題の推論の結果のうち, 答えの元にするもの. result は read_results の項目 (結果が
@@ -64,12 +85,67 @@ class Source(NamedTuple):
     parted: bool
 
 
-# 元にした結果から選べる「使ってよいか」の答えと, 言い切れない理由 (reason は何が
-# 足りないか, next は次にすること, path は推論の段階の中の結果の画面. 結果が無ければ
-# None). 言い切れるときの undecided は None
+# 前のモデルと同じ行で測った結果. reply は推論の段階の測る API の返事 (測れなけ
+# れば None で, reason に理由), late は時間内に測り終わらなかったか, passing は時間
+# を置けば測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が
+# 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す
+class Measured(NamedTuple):
+    reply: Optional[dict[str, Any]]
+    reason: Optional[str] = None
+    late: bool = False
+    passing: bool = False
+
+    def number(self) -> Optional[str]:
+        """
+        測った結果の番号を返す関数
+
+        新しいモデルだけでなく, 並べて見せる相手のどれか 1 つでも替わったか,
+        測れるかが変わったら, 違う番号になる
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        number: Optional[str]
+            推論の段階が付けた番号と, 測れない理由から作った番号. 測れて
+            いなければ None
+        """
+        if self.reply is None:
+            return None
+        rivals = [
+            mapping(self.reply.get(key))
+            for key in ("other", "current", "simple")
+        ]
+        parts = [
+            self.reply["measurement"]["id"],
+            self.reply.get("gap_reason"),
+            *(
+                [
+                    mapping(rival.get("measurement")).get("id"),
+                    rival.get("candidates"),
+                    rival.get("reason"),
+                ]
+                for rival in rivals
+            ),
+        ]
+        content = json.dumps(parts, ensure_ascii=False).encode()
+        number = f"r-{sha256(content).hexdigest()[:32]}"
+
+        return number
+
+
+# 選べる「使ってよいか」の答えと, 言い切れない理由 (reason は何が足りないか, next
+# は次にすること, path は推論の段階の中の結果の画面. 開くものが無ければ None). 言い
+# 切れるときの undecided は None. ground は選べる答えを決めたもの, needs_line は
+# 「使ってよい」と答えるのに線が要るか, draft は先に選んでおく答え
 class Choices(NamedTuple):
     verdicts: tuple[str, ...]
     undecided: Optional[dict[str, Optional[str]]]
+    ground: str
+    needs_line: bool
+    draft: Optional[str]
 
 
 def final_results(
@@ -275,31 +351,201 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
         選べる答えと, 言い切れない理由
     """
     level, result = level_of(source), source.result
+    badge = screen_names()["level_badges"][level]
+    ground, draft = RESULT_GROUND.format(badge), VERDICT_DRAFTS.get(level)
     if level in LEVEL_VERDICTS:
-        return Choices(LEVEL_VERDICTS[level], None)
+        return Choices(LEVEL_VERDICTS[level], None, ground, True, draft)
     if level == "unknown" and method not in DATA_METHODS:
-        return Choices(tuple(VERDICT_NAMES), None)
+        return Choices(tuple(VERDICT_NAMES), None, ground, True, draft)
     if result is None:
         words = (
             (NO_CHAIN, NO_CHAIN_NEXT)
             if source.parted
             else (NO_RESULT, NO_RESULT_NEXT)
         )
-        return Choices(
-            (), {"reason": words[0], "next": words[1], "path": None}
-        )
+        undecided = {"reason": words[0], "next": words[1], "path": None}
+        return Choices((), undecided, ground, True, None)
     brief = result.get("brief") or {}
-    badge = screen_names()["level_badges"][level]
-    choices = Choices(
-        (),
-        {
-            "reason": UNDECIDED_RESULT.format(badge) + short_reason(brief),
-            "next": text(brief.get("next")) or "",
-            "path": f"{RESULT_PATH}{result['id']}",
-        },
-    )
+    undecided = {
+        "reason": UNDECIDED_RESULT.format(badge) + short_reason(brief),
+        "next": text(brief.get("next")) or "",
+        "path": f"{RESULT_PATH}{result['id']}",
+    }
+    choices = Choices((), undecided, ground, True, None)
 
     return choices
+
+
+def is_measured(attached: Optional[Attached], source: Source) -> bool:
+    """
+    前のモデルと同じ行で測ってから答える問いかを返す関数
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだ付いていなければ None
+    source: Source
+        答えの元にするもの
+
+    Returns
+    ----------
+    measured: bool
+        評価に使う行を取り分けていて, 残りの行だけを渡した問題に, 推論の
+        結果があれば True
+    """
+    if attached is None:
+        return False
+    evaluation, passed = used_evaluation(*attached), attached[1].passed
+    measured = (
+        evaluation is not None
+        and evaluation.set_aside is not None
+        and passed is not None
+        and passed.reason is None
+        and source.result is not None
+        and not source.parted
+    )
+
+    return measured
+
+
+def gap_reasons(reply: Mapping[str, Any]) -> Optional[list[str]]:
+    """
+    前のモデルと比べられない理由を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    reasons: Optional[list[str]]
+        理由の文の並び (初めの文が理由で, 2 文目からは詳しい訳か次にすること).
+        前のモデルと比べられたら None
+    """
+    gap = mapping(reply.get("gap"))
+    if gap.get("value") is not None:
+        return None
+    reason = reply.get("gap_reason") or gap.get("reason") or ""
+    reasons = split_sentences(reason)
+
+    return reasons
+
+
+def rows_name(reply: Mapping[str, Any]) -> str:
+    """
+    測った結果の呼び方を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    name: str
+        前のモデルと比べられたかで決まる呼び方
+    """
+    name = COMPARED_ROWS if gap_reasons(reply) is None else ALONE_ROWS
+
+    return name
+
+
+def measured_choices(reply: Mapping[str, Any]) -> Choices:
+    """
+    前のモデルと同じ行で測った答えから, 選べる答えと言い切れない理由を決める
+    関数
+
+    「使ってよいか」では, 測った答えと, それより控えめな答えを選べる. 数に表れ
+    ない都合で控えめに答えることはあるが, 測った答えより良くは言えない
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事. answer は, 「使ってよいか」では ML-Quest の
+        judge_usable, 「どれにするか」では judge_choice の値
+
+    Returns
+    ----------
+    choices: Choices
+        選べる答え (「どれにするか」では空) と, 言い切れない理由
+    """
+    answer, name = reply["answer"], rows_name(reply)
+    usable = answer["kind"] == "usable"
+    level = answer["level"] if usable else answer["answer"]
+    ground = ROWS_GROUND.format(name, USABLE_NAMES[level]) if usable else ""
+    if level == "unknown":
+        undecided = {
+            "reason": "".join(
+                [UNDECIDED_ROWS.format(name), *answer["reasons"]]
+            ),
+            "next": "".join(answer["missing"]),
+            "path": None,
+        }
+        return Choices((), undecided, ground, False, None)
+    order = tuple(VERDICT_NAMES)
+    verdicts = order[order.index(level) :] if usable else ()
+    draft = level if usable else None
+    choices = Choices(verdicts, None, ground, False, draft)
+
+    return choices
+
+
+def decide(
+    source: Source,
+    method: Optional[str],
+    measured: Optional[Measured],
+    kind: str,
+) -> Choices:
+    """
+    選べる答えと言い切れない理由を, 測った答えか推論の結果の判定から決める関数
+
+    前のモデルと同じ行で測る問いの「どれにするか」は, 比べられなければ言い
+    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため. 測れたのに
+    答えが返らなければ, 測った結果と食い違わないように, どの問い方でも推論の結果
+    の判定では決めない
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    method: Optional[str]
+        評価の測り方. 評価が無ければ None
+    measured: Optional[Measured]
+        前のモデルと同じ行で測った結果. 測らない問いでは None
+    kind: str
+        問い方
+
+    Returns
+    ----------
+    choices: Choices
+        測った答えがあれば measured_choices, 無ければ choices_of の値
+    """
+    reply = measured.reply if measured else None
+    if reply is not None and reply.get("answer"):
+        return measured_choices(reply)
+    choices = choices_of(source, method)
+    if measured is None or kind == "describe":
+        return choices
+    if reply is None and kind == "usable":
+        return choices
+    reasons = (
+        gap_reasons(reply)
+        if reply is not None
+        else split_sentences(measured.reason or "")
+    )
+    undecided: dict[str, Optional[str]] = {"path": None}
+    if kind == "choose" and reasons is not None:
+        undecided["reason"] = "".join([UNDECIDED_CHOICE, *reasons[:1]])
+        undecided["next"] = "".join(reasons[1:])
+    else:
+        found = reply or {}
+        why = text(found.get("answer_reason")) or ""
+        undecided["reason"] = UNANSWERED.format(rows_name(found), why)
+        undecided["next"] = OPEN_AGAIN
+    unanswered = Choices((), undecided, "", False, None)
+
+    return unanswered
 
 
 def used_evaluation(
@@ -326,20 +572,38 @@ def used_evaluation(
     return evaluation
 
 
+def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
+    """
+    評価に取り分けた行の数を返す関数
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだ付いていなければ None
+
+    Returns
+    ----------
+    rows: Optional[int]
+        行の数. 取り分けていなければ None
+    """
+    used = used_evaluation(*attached) if attached else None
+    rows = used.set_aside.evaluation_rows if used and used.set_aside else None
+
+    return rows
+
+
 def undecided_of(
-    source: Source, method: Optional[str], kind: str
+    choices: Choices, kind: str
 ) -> Optional[dict[str, Optional[str]]]:
     """
-    問い方も見て, 元にした推論の結果から答えを言い切れない理由を返す関数
+    問い方も見て, 答えを言い切れない理由を返す関数
 
     「どうなっているか」の問いは, 分かったことだけを残すので, いつも確定できる
 
     Parameters
     ----------
-    source: Source
-        答えの元にするもの
-    method: Optional[str]
-        評価の測り方. 評価が無ければ None
+    choices: Choices
+        decide の値
     kind: str
         問い方
 
@@ -348,9 +612,7 @@ def undecided_of(
     undecided: Optional[dict[str, Optional[str]]]
         Choices の undecided. 言い切れるときは None
     """
-    undecided = (
-        None if kind == "describe" else choices_of(source, method).undecided
-    )
+    undecided = None if kind == "describe" else choices.undecided
 
     return undecided
 
@@ -425,33 +687,34 @@ def review_state(
     ----------
     state: dict[str, bool]
         renewed (答えを確定した後に新しい結果が出たか) と, decidable (答えの
-        元にする結果で, 答えを確定し直せるか)
+        元にする結果で, 答えを確定し直せるか. 前のモデルと同じ行で測って
+        から答える問いは, 開いて測るまで分からないので True)
     """
     if attached is None:
         return dict(UNREAD_STATE)
     stored, question = attached
     source = pick_source(problem, items, question, parted)
     used = used_evaluation(stored, question)
-    undecided = undecided_of(
-        source, used.method if used else None, question.kind
+    choices = decide(
+        source, used.method if used else None, None, question.kind
     )
-    state = {"renewed": source.renewed, "decidable": undecided is None}
+    decidable = (
+        is_measured(attached, source)
+        or undecided_of(choices, question.kind) is None
+    )
+    state = {"renewed": source.renewed, "decidable": decidable}
 
     return state
 
 
-def check_decided(
-    source: Source, method: Optional[str], kind: str, verdict: Optional[str]
-) -> None:
+def check_decided(choices: Choices, kind: str, verdict: Optional[str]) -> None:
     """
-    元にした推論の結果から言い切れる答えかを確かめる関数
+    測った答えか推論の結果から言い切れる答えかを確かめる関数
 
     Parameters
     ----------
-    source: Source
-        答えの元にするもの
-    method: Optional[str]
-        評価の測り方. 評価が無ければ None
+    choices: Choices
+        decide の値
     kind: str
         問い方
     verdict: Optional[str]
@@ -464,15 +727,15 @@ def check_decided(
     Raises
     ----------
     ThemeError
-        結果が無いか言い切れない判定の場合と, 判定に合わない答えの場合は 400
+        まだ言い切れない場合と, 選べない答えの場合は 400
     """
-    undecided = undecided_of(source, method, kind)
+    undecided = undecided_of(choices, kind)
     if undecided is not None:
         raise ThemeError(
             400, UNDECIDED.format(undecided["reason"], undecided["next"])
         )
-    verdicts = choices_of(source, method).verdicts
-    if kind != "describe" and verdict is not None and verdict not in verdicts:
+    # ほかの問い方に答えの値が付いていることは, 保存する側が断る
+    verdicts = choices.verdicts
+    if kind == "usable" and verdict is not None and verdict not in verdicts:
         names = "」「".join(VERDICT_NAMES[item] for item in verdicts)
-        badge = screen_names()["level_badges"][level_of(source)]
-        raise ThemeError(400, UNMATCHED.format(badge, names))
+        raise ThemeError(400, UNMATCHED.format(choices.ground, names))
