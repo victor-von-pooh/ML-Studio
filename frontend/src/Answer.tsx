@@ -1028,8 +1028,7 @@ function Ready({
       {source.trial ? (
         <TrialsCard
           source={source}
-          kind={form.kind}
-          margin={measureBody(source, form).margin}
+          asked={measureBody(source, form)}
           measuring={measuring}
           onStarted={reload}
         />

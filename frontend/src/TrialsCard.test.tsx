@@ -84,6 +84,10 @@ const trialsOf = (changed: Partial<Trials> = {}): Trials => ({
   state: 'confirm',
   episodes: 100,
   copied: true,
+  environment: '問い「歩けるか」の方策を学習した環境',
+  differs: false,
+  chosen: null,
+  confirmed: true,
   progress: [],
   error: null,
   more: null,
@@ -224,10 +228,12 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
   press(CONFIRM)
   await waitFor(() =>
     expect(card().getByRole('status')).toHaveTextContent(
-      '前の方策と新しい方策を、同じ環境で 100 回ずつ動かしています。前の方策は 64 回、新しい方策は 58 回終わりました。',
+      '前の方策と新しい方策を、問い「歩けるか」の方策を学習した環境で 100 回ずつ動かしています。前の方策は 64 回、新しい方策は 58 回終わりました。',
     ),
   )
-  expect(bodies(START)).toEqual([{ simulator: true, more: false, margin: 0.02 }])
+  expect(bodies(START)).toEqual([
+    { simulator: true, more: false, environment: null, kind: 'choose', line: null, margin: 0.02 },
+  ])
 
   for (const wait of [3000, 400]) await act(() => vi.advanceTimersByTimeAsync(wait))
   expect(card().getByTestId('trials-headline')).toHaveTextContent(HEADLINE)
@@ -300,8 +306,10 @@ it('どちらが良いか分からなければ, 1 度だけ回数を増やして
   )
   expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
   press('400 回に増やして測り直す')
-  expect(await card().findByText(/^同じ環境で 400 回ずつ動かした結果です。/)).toBeInTheDocument()
-  expect(bodies(START)).toEqual([{ simulator: true, more: true, margin: null }])
+  expect(await card().findByText(/環境で 400 回ずつ動かした結果です。/)).toBeInTheDocument()
+  expect(bodies(START)).toEqual([
+    { simulator: false, more: true, environment: null, kind: 'choose', line: null, margin: null },
+  ])
   expect(card().queryByRole('button')).toBeNull()
 })
 
@@ -373,4 +381,43 @@ it('1 つ目の問いでは, 学習した環境をテーマに残すことを伝
   expect(screen.queryByText(environment)).toBeNull()
   fireEvent.click(screen.getByRole('link', { name: '学習・評価の段階を開く' }))
   expect(none.onOpenStage).toHaveBeenCalledWith('train', null)
+})
+
+it('新しい方策を学習した環境が前と違えば, どちらで比べるかを選ぶまで動かさない', async () => {
+  const { bodies } = await open(
+    asking(),
+    [untried({ state: 'choose', differs: true }), tried({ differs: true, chosen: 'own' })],
+    { [`POST ${START}`]: [started] },
+  )
+  expect(card().getByRole('group', { name: /どちらの環境で比べますか。$/ })).toBeInTheDocument()
+  expect(card().getByRole('button')).toBeDisabled()
+
+  // 前の環境は確かめてあるので, 新しい環境を選んだときだけ, 確かめてもらう
+  fireEvent.click(card().getByRole('radio', { name: '前と同じ環境' }))
+  expect(card().getByRole('button', { name: 'この環境で動かして比べる' })).toBeEnabled()
+  expect(card().queryByText(/つながらないことを確かめてください。$/)).toBeNull()
+  fireEvent.click(card().getByRole('radio', { name: 'この問題で方策を学習した環境' }))
+  expect(card().getByText(/つながらないことを確かめてください。$/)).toBeInTheDocument()
+  press(CONFIRM)
+  expect(await card().findByTestId('trials-headline')).toBeInTheDocument()
+  expect(bodies(START)).toMatchObject([{ simulator: true, more: false, environment: 'own' }])
+
+  press('比べる環境を選び直す')
+  expect(card().getByRole('group', { name: /どちらの環境で比べますか。$/ })).toBeInTheDocument()
+  press('選び直すのをやめる')
+  expect(card().getByTestId('trials-headline')).toBeInTheDocument()
+})
+
+it('1 つ目の問いで線を書くと, 線を確かめていないことを限界に残し, 百分率の線は断る', async () => {
+  const unchecked = '使ってよい線に届いているかは、確かめていません。'
+  const source = { ...asking('usable'), trial: false, measures: false, unchecked }
+  await open(source)
+  const limits = () => region('限界').queryByRole('list', { name: '必ず残る限界' })
+  expect(limits()).toBeNull()
+  write('線', '90')
+  expect(limits()).toHaveTextContent(unchecked)
+  press('確定する')
+  expect(
+    screen.getByText('線は 0 から 1 の数で書いてください（90% なら 0.9）。'),
+  ).toBeInTheDocument()
 })

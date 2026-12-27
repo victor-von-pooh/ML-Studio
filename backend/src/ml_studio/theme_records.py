@@ -40,7 +40,8 @@ from ml_studio.stages import is_identifier
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
-# 結論の carried を, 6 で評価の simulated_at と, 問いの episodes と started を足した
+# 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を
+# 足した
 FORMAT_VERSION: Literal[6] = 6
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
@@ -318,6 +319,30 @@ class EvaluationBase(Record):
 
         return runs
 
+    def fits_line(self, line: Optional[float]) -> bool:
+        """
+        使ってよい線が, この評価の値と比べられる数かを返す関数
+
+        Parameters
+        ----------
+        line: Optional[float]
+            使ってよい線. 書いていなければ None
+
+        Returns
+        ----------
+        fits: bool
+            方策の成功率の線が 0 から 1 に入っていなければ False
+        """
+        rated = self.runs_policies() and self.metric.name == "success"
+        fits = line is None or not rated or 0 <= line <= 1
+
+        return fits
+
+
+# 成功率の線を, 百分率で書いたときの文
+RATE_LINE = "{}の線が、0 から 1 の数になっていません。"
+WRITE_RATE = "例えば 90% は 0.9 と書いてください。"
+
 
 # 評価を足すときに送る項目
 class EvaluationInput(EvaluationBase):
@@ -589,13 +614,16 @@ class Started(Record):
 
 
 # 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
-# だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く
+# だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く.
+# reused は, 新しい方策を学習した環境が違っても前と同じ環境で比べると選んだときの, その
+# 新しい環境の中身の印 (学習し直して環境が変われば, もう一度選んでもらう)
 class Question(QuestionBase):
     id: str
     passed: Optional[Passed] = None
     separated: Optional[Separated] = None
     episodes: Optional[RowCount] = None
     started: Optional[Started] = None
+    reused: Optional[Digest] = None
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -716,7 +744,10 @@ class MeasureInput(Record):
 class TrialInput(Record):
     simulator: bool = False
     more: bool = False
+    kind: Kind = "choose"
+    line: Optional[Number] = None
     margin: Optional[Margin] = None
+    environment: Optional[Literal["previous", "own"]] = None
 
 
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).

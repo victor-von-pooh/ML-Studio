@@ -75,7 +75,9 @@ def add_trial_routes(
             問題の識別子
         body: TrialInput
             simulator (環境が実機につながらないことを確かめたか), more (決まら
-            なかったので, 回数を増やすか), margin (書きかけの気にしない差の範囲)
+            なかったので, 回数を増やすか), kind と line と margin (書きかけの問い方,
+            使ってよい線, 気にしない差の範囲), environment (前の問いの環境と新しい
+            方策を学習した環境が違うときに, どちらで比べるか)
 
         Returns
         ----------

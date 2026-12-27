@@ -30,13 +30,15 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 import yaml
-from ml_quest import QUESTION_KIND_NAMES
+from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
 from ml_studio.theme_records import (
     FORMAT_VERSION,
+    RATE_LINE,
     VERDICT_NAMES,
+    WRITE_RATE,
     AnswerInput,
     Carried,
     Conclusion,
@@ -639,11 +641,16 @@ def build_question(
     Raises
     ----------
     ThemeError
-        無い評価, 問い, 結論を指す場合は 400. 前提が輪になる場合, 結論の無い
+        無い評価, 問い, 結論を指す場合と, 成功率の線が 0 から 1 の数でない場合は
+        400. 前提が輪になる場合, 結論の無い
         問いを前提にした場合, 結論のある問いの問い方を変えた場合は 409
     """
-    if theme.evaluation(data.evaluation) is None:
+    evaluation = theme.evaluation(data.evaluation)
+    if evaluation is None:
         raise ThemeError(400, "選んだ評価がテーマにありません。")
+    if not evaluation.fits_line(data.line):
+        reason = RATE_LINE.format(METRIC_NAMES["success"])
+        raise ThemeError(400, reason + WRITE_RATE)
 
     # 問い方で答えの形が決まるので, 結論のある問いの問い方は変えない
     if before is not None and before.conclusions and before.kind != data.kind:
@@ -663,6 +670,7 @@ def build_question(
         separated=same.separated if same else None,
         episodes=same.episodes if same else None,
         started=same.started if same else None,
+        reused=same.reused if same else None,
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -1640,6 +1648,55 @@ class ThemeStore:
 
         return stored
 
+    def choose_environment(
+        self,
+        theme_id: str,
+        question: Question,
+        evaluation: Evaluation,
+        reused: Optional[str],
+    ) -> StoredTheme:
+        """
+        どの環境で方策を比べるかを, 問いに残す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question: Question
+            選ぶ前に読んだ問い
+        evaluation: Evaluation
+            使う評価. テーマに無ければ足す
+        reused: Optional[str]
+            前と同じ環境で比べると選んだときの, 新しい方策を学習した環境の印. 新しい
+            環境で比べるなら None
+
+        Returns
+        ----------
+        stored: StoredTheme
+            直したテーマ
+
+        Raises
+        ----------
+        ThemeError
+            無い問いは 404, 選んでいる間に問いの評価が替わっていれば 409, ほかは
+            change と同じ場合
+        """
+
+        def edit(theme: Theme) -> None:
+            found = get_question(theme, question.id)
+            if found.evaluation != question.evaluation:
+                raise ThemeError(409, CHANGED_THEME)
+            if theme.evaluation(evaluation.id) is None:
+                theme.evaluations.append(evaluation)
+            if found.evaluation != evaluation.id:
+                # 増やした回数は, 前の環境で動かしたときのもの
+                found.evaluation, found.episodes = evaluation.id, None
+            found.reused = reused
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
     def allow_trials(
         self,
         theme_id: str,
@@ -1651,9 +1708,6 @@ class ThemeStore:
         方策を動かしてよいと人が確かめたこと, 増やした回数と, 動かし始めたとき
         の気にしない差の範囲を残す関数
 
-        前に環境を確かめてあれば, 画面を開いたときに動き始めているので, 書きかけ
-        の範囲でなく, 問いに残っている範囲を残す
-
         Parameters
         ----------
         theme_id: str
@@ -1663,7 +1717,7 @@ class ThemeStore:
         episodes: Optional[int] = None
             増やした回数. 増やさなければ None
         margin: Optional[float] = None
-            画面で書きかけの, 気にしない差の範囲. 書いていなければ None
+            動かし始めたときの, 気にしない差の範囲. 決めていなければ None
 
         Returns
         ----------
@@ -1680,10 +1734,7 @@ class ThemeStore:
             question = get_question(theme, question_id)
             evaluation = get_evaluation(theme, question.evaluation)
             if question.started is None:
-                begun = evaluation.simulated_at is not None
-                question.started = Started(
-                    margin=question.margin if begun else margin
-                )
+                question.started = Started(margin=margin)
             evaluation.simulated_at = evaluation.simulated_at or now_stamp()
             question.episodes = episodes or question.episodes
 
@@ -2204,6 +2255,7 @@ class ThemeStore:
             question.separated = separated
             question.episodes = None
             question.started = None
+            question.reused = None
 
         stored = self.change(theme_id, None, edit)
 

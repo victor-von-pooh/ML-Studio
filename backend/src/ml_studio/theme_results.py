@@ -92,6 +92,13 @@ UNDECIDED = "まだ言い切れないので、答えを確定できません。{
 UNMATCHED = "{}なので、選べる答えは「{}」だけです。"
 
 
+# 答えを求める問い. 文は答えに関わらないので, 今の問いのものを使う
+class Asked(NamedTuple):
+    kind: str
+    line: Optional[float]
+    margin: Optional[float]
+
+
 # 問題の推論の結果のうち, 答えの元にするもの. result は read_results の項目 (結果が
 # 無ければ None), renewed は答えを確定した後に新しい結果が出たか, parted は
 # 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか

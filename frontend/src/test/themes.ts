@@ -408,6 +408,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     sided: false,
     trial: false,
     policy: false,
+    unchecked: null,
     environment: null,
     period: false,
     compares: false,

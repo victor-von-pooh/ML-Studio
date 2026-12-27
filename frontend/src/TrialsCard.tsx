@@ -1,12 +1,66 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
-import { revertedOf, type AnswerSource } from './lib/answer'
+import { revertedOf, type AnswerSource, type MeasureBody } from './lib/answer'
 import type { Measuring } from './lib/measuring'
-import type { QuestionKind, Reply } from './lib/themes'
-import { startTrials, stopTrials, type Trials } from './lib/trials'
-import { Alert, Card, PRIMARY, SECONDARY } from './ThemeParts'
+import type { Reply } from './lib/themes'
+import {
+  startTrials,
+  stopTrials,
+  type TrialPlace,
+  type TrialRequest,
+  type Trials,
+} from './lib/trials'
+import { Alert, Card, Choice, PRIMARY, SECONDARY } from './ThemeParts'
 
 // 前の方策と新しい方策を同じ環境で動かして, 答えを決めるための部品
+
+const SIMULATOR =
+  '動かす前に、この環境がシミュレータだけで動き、実機や本番のシステムにつながらないことを確かめてください。'
+const CONFIRMED = '確かめたので、動かして比べる'
+
+/** 比べる環境の選び方 (値, 名前, どんなときに選ぶか) */
+const PLACES: [place: TrialPlace, label: string, note: string][] = [
+  ['previous', '前と同じ環境', '報酬の付け方だけを変えたときは、前と同じ環境を選びます。'],
+  [
+    'own',
+    'この問題で方策を学習した環境',
+    '場面や難しさを変えたときは、この問題で方策を学習した環境を選びます。次の問いからも、この環境で比べます。',
+  ],
+]
+
+/** 新しい方策を学習した環境が前と違うときに, どちらの環境で比べるかを選ぶ欄 */
+function PlaceField({
+  value,
+  onChange,
+}: {
+  value: TrialPlace | null
+  onChange: (place: TrialPlace) => void
+}) {
+  const id = useId()
+  return (
+    <fieldset aria-describedby={`${id}-note`} className="text-[15px]">
+      <legend className="text-ink">
+        新しい方策を学習した環境は、前の環境と中身が違います。どちらの環境で比べますか。
+      </legend>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {PLACES.map(([place, label]) => (
+          <Choice
+            key={place}
+            name={`${id}-place`}
+            label={label}
+            checked={value === place}
+            onChoose={() => onChange(place)}
+          />
+        ))}
+      </div>
+      <div id={`${id}-note`} className="mt-1.5 text-[13px] text-ink-2">
+        {PLACES.map(([place, , note]) => (
+          <p key={place}>{note}</p>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
 /** 動かした結果 (言えること, 方策ごとの数, 差の読み方) */
 function ResultView({ trials }: { trials: Trials }) {
@@ -17,7 +71,7 @@ function ResultView({ trials }: { trials: Trials }) {
           {trials.headline}
         </p>
         <p className="mt-1 text-[15px] text-ink-2">
-          {`同じ環境で ${trials.episodes} 回ずつ動かした結果です。始まりの状態は、どちらの方策でも同じです。`}
+          {`${trials.environment}で ${trials.episodes} 回ずつ動かした結果です。始まりの状態は、どちらの方策でも同じです。`}
         </p>
       </div>
       <table className="w-full text-[15px]">
@@ -62,16 +116,13 @@ const doneText = (trials: Trials): string =>
 /** 前の方策と新しい方策を動かして比べる欄 (環境を確かめる前, 動いている間, 止まったとき, 比べ終えたとき) */
 export function TrialsCard({
   source,
-  kind,
-  margin,
+  asked,
   measuring,
   onStarted,
 }: {
   source: AnswerSource
-  /** 書きかけの問い方 */
-  kind: QuestionKind
-  /** 書きかけの気にしない差の範囲 (数になっていなければ null) */
-  margin: number | null
+  /** 書きかけの問い方, 線, 気にしない差の範囲 */
+  asked: MeasureBody
   measuring: Measuring
   /** 動かし始めた後に, 画面の元の値を読み直す (環境を確かめたことが, テーマに残るため) */
   onStarted: () => Promise<void>
@@ -79,30 +130,44 @@ export function TrialsCard({
   const { measured, starting, failure, retry } = measuring
   const [busy, setBusy] = useState<'start' | 'stop' | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
+  const [place, setPlace] = useState<TrialPlace | null>(null)
+  const [picking, setPicking] = useState(false)
   const trials = measured?.trials ?? null
+  const asksSimulator = place === 'own' || (place === 'previous' && trials?.confirmed === false)
   const reason = failure ?? measured?.reason ?? null
-  // 「どれにするか」のほかは, 比べなくても確定できる
-  const needed = kind === 'choose'
-  const skipped = needed ? null : (
-    <p className="text-[15px] text-ink-2">比べずに確定すると、そのことが限界に残ります。</p>
-  )
+  // 「どうなっているか」は, 比べなくても確定できる. 「使ってよいか」は, 比べられないときだけ確定できる
+  const needed = asked.kind !== 'describe'
+  const lost = trials?.state === 'none' && failure === null
+  const skipped =
+    needed && !(lost && asked.kind === 'usable') ? null : (
+      <p className="text-[15px] text-ink-2">比べずに確定すると、そのことが限界に残ります。</p>
+    )
   const press = async (action: 'start' | 'stop', send: () => Promise<Reply<unknown>>) => {
     setBusy(action)
     setRefused(null)
     const reply = await send()
-    if (!reply.ok) setRefused(reply.message)
+    if (reply.ok) setPicking(false)
+    else setRefused(reply.message)
     // 断られたときも, 環境を確かめたことはテーマに残っている
     if (action === 'start') await onStarted()
     else retry()
     setBusy(null)
   }
   // カードの幅いっぱいに広がらないように, div で包む
-  const start = (label: string, more = false) => (
+  const start = (
+    label: string,
+    sent: Partial<Pick<TrialRequest, 'simulator' | 'more' | 'environment'>> = {},
+    ready = true,
+  ) => (
     <div>
       <button
         type="button"
-        onClick={() => void press('start', () => startTrials(source.problem.id, more, margin))}
-        disabled={busy !== null}
+        onClick={() => {
+          const { kind, line, margin } = asked
+          const body = { simulator: false, more: false, environment: null, ...sent }
+          void press('start', () => startTrials(source.problem.id, { ...body, kind, line, margin }))
+        }}
+        disabled={busy !== null || !ready}
         className={needed ? PRIMARY : SECONDARY}
       >
         {busy === 'start' ? '動かす準備をしています。' : label}
@@ -132,8 +197,28 @@ export function TrialsCard({
           前の方策と比べた結果を読んでいます。
         </p>
       )
-    const { state, episodes, more } = trials
-    const both = `前の方策と新しい方策を、同じ環境で ${episodes} 回ずつ動かして`
+    const { state, episodes, more, environment } = trials
+    const both = `前の方策と新しい方策を、${environment}で ${episodes} 回ずつ動かして`
+    if (state === 'choose' || picking)
+      return (
+        <>
+          <PlaceField value={place} onChange={setPlace} />
+          {asksSimulator && <p className="text-[15px] text-ink">{SIMULATOR}</p>}
+          {skipped}
+          {start(
+            asksSimulator ? CONFIRMED : 'この環境で動かして比べる',
+            { simulator: asksSimulator, environment: place },
+            place !== null,
+          )}
+          {state !== 'choose' && (
+            <div>
+              <button type="button" onClick={() => setPicking(false)} className={SECONDARY}>
+                選び直すのをやめる
+              </button>
+            </div>
+          )}
+        </>
+      )
     if (state === 'done')
       return (
         <>
@@ -144,7 +229,14 @@ export function TrialsCard({
               {`どちらが良いかをはっきりさせたいときは、1 度だけ ${more} 回に増やせます。`}
             </p>
           )}
-          {more !== null && start(`${more} 回に増やして測り直す`, true)}
+          {more !== null && start(`${more} 回に増やして測り直す`, { more: true })}
+          {trials.differs && (
+            <div>
+              <button type="button" onClick={() => setPicking(true)} className={SECONDARY}>
+                比べる環境を選び直す
+              </button>
+            </div>
+          )}
         </>
       )
     if (state === 'waiting' || state === 'running')
@@ -183,12 +275,10 @@ export function TrialsCard({
                 前の方策を学習したときの環境が残っていないので、今の環境をコピーして使います。学習した後に環境を書き換えていれば、学習したときとは違う環境で比べることになります。
               </p>
             )}
-            <p>
-              動かす前に、この環境がシミュレータだけで動き、実機や本番のシステムにつながらないことを確かめてください。
-            </p>
+            <p>{SIMULATOR}</p>
           </div>
           {skipped}
-          {start('確かめたので、動かして比べる')}
+          {start(CONFIRMED, { simulator: true })}
         </>
       )
     const failed = state === 'failed'

@@ -65,6 +65,8 @@ OUTCOME = (
     "だった。"
 )
 
+UNCOUNTED = "成功した回数は、学習の記録には残っていません。次の問いで方策を比べるときに数えます。"
+
 
 # 方策を学習した実験から読んだもの. simulation は環境のコピーと, 方策を比べるときの
 # 評価, results は学習の後の評価 (どちらも, 学習・評価の段階の返事. 読めなければ空)
@@ -79,6 +81,24 @@ class PolicyGround(NamedTuple):
     source: Source
     trained: Trained
     evaluation: Optional[dict[str, Any]]
+
+    def counts_success(self) -> bool:
+        """
+        環境が成功を知らせるので, 成功率で比べる方策かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        counts: bool
+            学習・評価の段階が返した測る項目が, 成功率なら True
+        """
+        found = mapping(self.trained.simulation.get("evaluation"))
+        counts = mapping(found.get("metric")).get("name") == "success"
+
+        return counts
 
 
 def policy_items(body: Any, problem: str) -> list[dict[str, Any]]:
@@ -221,6 +241,35 @@ def policy_source(
     source = source._replace(policy=True)
 
     return source
+
+
+async def read_simulation(
+    problems: ThemeProblems, item: Mapping[str, Any]
+) -> dict[str, Any]:
+    """
+    方策を学習した実験の, 環境のコピーを読む関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    item: Mapping[str, Any]
+        policy_items の項目
+
+    Returns
+    ----------
+    simulation: dict[str, Any]
+        学習・評価の段階の返事. 読めなければ空
+    """
+    try:
+        body = await problems.owner.for_request(problems.seconds).get(
+            "train", f"{item['path']}/simulation"
+        )
+    except StageError:
+        body = None
+    simulation = mapping(body)
+
+    return simulation
 
 
 async def read_trained(

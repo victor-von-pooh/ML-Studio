@@ -149,6 +149,8 @@ export interface AnswerSource extends AnswerParts {
   trial: boolean
   /** 強化学習で学習した方策の問題か (答えの元は, 推論の結果でなく学習した実験になる) */
   policy: boolean
+  /** 方策の問題で, 線に届いているかを確かめずに答えたときに, 限界に必ず残す文 (ほかの問題では null) */
+  unchecked: string | null
   /** 学習した環境をテーマに残すことの文 (テーマに付いていない方策の問題だけ. ほかは null) */
   environment: string | null
   /** 前のモデルと比べる, 2 つ目からの問いか */
@@ -289,6 +291,13 @@ export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody
   margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : null,
   ...(source.theme === null ? { evaluation: writtenEvaluation(source, form) } : {}),
 })
+
+/** 方策の成功した割合の線を, 0 から 1 でなく百分率で書いたか */
+function isPercent(source: AnswerSource, form: AnswerForm): boolean {
+  const line = numberOf(form.line)
+  const rated = source.policy && evaluationOf(source).metric.name === 'success'
+  return rated && typeof line === 'number' && (line < 0 || line > 1)
+}
 
 /** 気にしない差の範囲を数にする (0 より小さいか, 数でなければ undefined) */
 function marginOf(text: string): number | null | undefined {
@@ -548,9 +557,14 @@ function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm):
  */
 export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerSource {
   const form = formOf(source, draft)
-  // 見比べるか, 方策を動かして答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
+  // 見比べて答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
   const lined = form.kind === 'usable' && typeof numberOf(form.line) === 'number'
-  if (source.sided || source.policy || !lined) return source
+  if (source.sided || !lined) return source
+  // 方策を動かして比べない問いでは, 線に届いているかを確かめる所がまだ無い
+  if (source.policy && !source.trial)
+    return source.unchecked === null
+      ? source
+      : { ...source, fixed: [...source.fixed, source.unchecked] }
   const unverified =
     !source.measures && source.result?.level === 'good' && verdictOf(source, form) === 'good'
   const notes = [
@@ -787,6 +801,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
     if (source.theme === null)
       need('metric', form.metric.trim() !== '', '測る項目の名前を書いてください。')
     need('line', numberOf(form.line) !== undefined, '線は数で書いてください。')
+    need('line', !isPercent(source, form), '線は 0 から 1 の数で書いてください（90% なら 0.9）。')
   }
   // 前の答えのまま次の問いだけを足すときは, 答えの欄は送らない
   const held = isHeld(source, form)

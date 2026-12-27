@@ -79,6 +79,7 @@ from ml_studio.theme_reports import (
     untraced_reply,
 )
 from ml_studio.theme_results import (
+    Asked,
     Choices,
     Measured,
     Source,
@@ -127,6 +128,7 @@ from ml_studio.theme_trials import (
     LOST_TRIALS,
     OTHER_TRIALS,
     Trials,
+    is_unchecked,
     trial_choices,
     trial_evidence,
 )
@@ -251,22 +253,17 @@ class Subject(NamedTuple):
         return key
 
 
-# 答えを求める問い. 文は答えに関わらないので, 今の問いのものを使う
-class Asked(NamedTuple):
-    kind: str
-    line: Optional[float]
-    margin: Optional[float]
-
-
 # 今の結果から言えること. measured は測った結果 (測らない問いでは None), choices は
 # 選べる答え, evidence は測った結果から作った根拠 (測れていなければ None), keeps は
 # 最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使えるか (確定した答えが
-# 無ければ偽)
+# 無ければ偽), unchecked は, 方策の問題で「使ってよいか」の線に届いているかを確かめて
+# いないか (方策の問題でなければ None)
 class Standing(NamedTuple):
     measured: Optional[Measured]
     choices: Choices
     evidence: Optional[dict[str, Any]]
     keeps: bool
+    unchecked: Optional[bool] = None
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -1207,9 +1204,9 @@ class Measures:
             return True
         basis = latest.basis.question
         before = asked._replace(line=basis.line, margin=basis.margin)
-        # 方策を動かした結果から言えることは, 気にしない差の範囲だけに依る
+        # 方策を動かした結果の文には, 線と範囲と比べた結果が入っている
         if measured is not None and measured.trials is not None:
-            return before.margin == asked.margin
+            return before == asked
         if reply is None or before == asked:
             return True
         past = await self.judge(reply, question, before)
@@ -1262,7 +1259,7 @@ class Measures:
         pair = await self.sides.pair(attached, source)
         match = await self.trials.match(attached, source)
         if attached is not None and match is not None:
-            measured = await self.trials.read(attached, match, asked.margin)
+            measured = await self.trials.read(attached, match, asked)
             if measured.reply is not None:
                 evidence = trial_evidence(measured, problem)
         elif pair is not None:
@@ -1288,7 +1285,7 @@ class Measures:
                     measured.reply, evaluation_rows(attached), problem
                 )
         if measured is not None and measured.trials is not None:
-            choices = trial_choices(source, method, measured, asked.kind)
+            choices = trial_choices(source, method, measured, asked)
         elif measured is not None and measured.sides is not None:
             choices = sided_choices(source, method, measured, asked.kind)
         else:
@@ -1304,6 +1301,7 @@ class Measures:
             choices,
             evidence,
             await self.holds(attached, source, asked, measured, evidence),
+            is_unchecked(source, measured, asked),
         )
 
         return standing

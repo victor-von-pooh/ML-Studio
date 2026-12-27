@@ -12,20 +12,37 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
-from ml_quest import METRIC_NAMES
+from ml_quest import METRIC_NAMES, USABLE_NAMES
+from ml_quest.conclusion import MISSED, REACHED, WIDE_LINE
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_drafts import mapping
+from ml_studio.theme_environments import (
+    OWN,
+    PLACE_LIMITS,
+    PREVIOUS,
+    Places,
+    own_evaluation,
+    read_places,
+)
 from ml_studio.theme_models import (
     carried_model,
     evidence_model,
     previous_question,
 )
-from ml_studio.theme_policies import copy_environment, has_copy, read_run
+from ml_studio.theme_policies import (
+    copy_environment,
+    has_copy,
+    read_run,
+    read_simulation,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
+    RATE_LINE,
+    VERDICT_NAMES,
+    WRITE_RATE,
     Evaluation,
     EvaluationData,
     Question,
@@ -34,6 +51,8 @@ from ml_studio.theme_records import (
 )
 from ml_studio.theme_reports import WIDTH_NOTE
 from ml_studio.theme_results import (
+    ROWS_GROUND,
+    Asked,
     Choices,
     Measured,
     Source,
@@ -58,9 +77,10 @@ SETTLE_SECONDS = 3.0
 SETTLE_STEP = 0.1
 
 # 動かした様子のうち, 学習・評価の段階に記録が無いもの (ほかは段階の値). 順に, 比べ
-# られない, 様子を読めない, 環境を確かめてもらう前
+# られない, 様子を読めない, どの環境で比べるかを選んでもらう前, 環境を確かめてもらう前
 UNMATCHED = "none"
 UNREAD = "unread"
+UNCHOSEN = "choose"
 UNCONFIRMED = "confirm"
 MOVING = ("waiting", "running")
 HALTED = ("failed", "stopped", "interrupted")
@@ -95,6 +115,10 @@ NO_MORE = (
     "回数を増やせるのは、どちらが良いか分からなかったときの 1 度だけです。"
 )
 NOT_MOVING = "方策は今は動いていません。画面を開き直してください。"
+NO_CHOICE = (
+    "選んだ環境では比べられません。画面を開き直して、どちらの環境で比べるかを選び直して"
+    "ください。"
+)
 NOT_KEPT = (
     "環境をテーマに残せませんでした。ディスクの空きと、テーマの保存場所に書き込めるか"
     "を確かめてください。"
@@ -103,6 +127,15 @@ NOT_KEPT = (
 # 「どれにするか」にまだ答えられない理由と, 次にすることの文
 UNTRIED = "2 つの方策を、まだ同じ環境で動かし終えていません。"
 TRY_FIRST = "動かし終えると、結果と答えの下書きが入ります。"
+NO_LINE = "「使ってよい」と言える線が、まだ決まっていません。"
+WRITE_LINE = "線を書くと、動かした結果と比べて答えを決められます。"
+UNREACHED = (
+    "{} 回ずつ動かしても、使ってよい線に届いているかは、まだ言い切れません。"
+)
+RETRAIN = (
+    "値が線に近すぎて、回数を増やしても決まりません。もっと良い方策を学習してから、もう"
+    "一度比べてください。"
+)
 UNCLEAR = "{} 回ずつ動かしても、どちらの方策が良いかはまだ分かりません。"
 MORE = "{} 回に増やすと、決まるかもしれません。増やせるのは 1 度だけです。"
 BOUND = (
@@ -113,6 +146,9 @@ BOUND = (
 
 # 比べずに確定した答えの限界に, 必ず残す文
 NOT_TRIED = "前の方策と同じ環境では比べていません。"
+
+# 方策の問題で, 線に届いているかを確かめずに「使ってよいか」に答えたときの限界の文
+UNCHECKED_LINE = "使ってよい線に届いているかは、確かめていません。"
 
 # 動かし始めた後に気にしない差の範囲を足したか広げたときに, 答えの限界に必ず残す文.
 # 結果に合わせて範囲を決めると, 差があっても「変わらない」と答えられるため
@@ -126,7 +162,7 @@ WIDER_MARGIN = (
 )
 
 # 前の答えに残っていても, 今の様子に合わなければ外す文
-TRIAL_LIMITS = (NOT_TRIED, LATE_MARGIN, WIDER_MARGIN)
+TRIAL_LIMITS = (NOT_TRIED, LATE_MARGIN, WIDER_MARGIN, *PLACE_LIMITS)
 
 # 確定するときに, 人が見ていた結果と違うときの文と, 前の答えをそのまま使えない理由
 CHANGED_TRIALS = (
@@ -164,6 +200,16 @@ GAP_ENDINGS = {
 }
 UNCLEAR_ENDING = "ましたが、どちらが良いかはまだ分かりません"
 WIDTH_TEXT = "（差の幅は {}〜{}）。"
+# 線と比べた文. 中身は順に, 測る項目の名前, 値, 幅, 線
+LINE_TEXT = "新しい方策の{}は {}（幅は {}〜{}）で、使ってよい線の {} に"
+LINE_ENDINGS = {
+    "reached": "届いています。",
+    "missed": "届いていません。",
+    "unsure": "届いているかは、まだ分かりません。",
+}
+
+# 比べた環境の文
+PLACE_TEXT = "{}で動かしました。"
 WINS_TEXT = "新しい方策だけが成功したのは {} 回、前の方策だけが成功したのは {} 回です。"
 
 
@@ -188,12 +234,14 @@ REWARD = Wording(
 
 
 # 比べる 2 つの方策 (学習・評価の段階の中の場所). 無くて比べられなければ None で, lost
-# に理由. compared は, 同じ始まりの状態で比べてきた方策の数
+# に理由. compared は, 同じ始まりの状態で比べてきた方策の数, simulation は新しい方策を
+# 学習した環境のコピー (学習・評価の段階の返事)
 class Match(NamedTuple):
     policy: Optional[dict[str, Any]]
     other: Optional[dict[str, Any]]
     compared: int = 2
     lost: Optional[str] = None
+    simulation: Optional[dict[str, Any]] = None
 
 
 def is_trial(attached: Optional[Attached], source: Source) -> bool:
@@ -283,9 +331,17 @@ def answer_of(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     answer: str
-        first (新しい方策), second (前の方策), same, neither, unknown のどれか
+        first (新しい方策), second (前の方策), same, neither, unknown のどれか. 線と
+        比べたときは, 差の幅が 0 をまたがないほう
     """
-    answer = text(mapping(reply.get("answer")).get("answer")) or "unknown"
+    found, gap = mapping(reply.get("answer")), mapping(reply.get("gap"))
+    answer = text(found.get("answer")) or "unknown"
+    low, high = gap.get("low"), gap.get("high")
+    if found.get("kind") == "usable" and not gap.get("reason"):
+        if low is not None and low > 0:
+            answer = "first"
+        elif high is not None and high < 0:
+            answer = "second"
 
     return answer
 
@@ -388,7 +444,99 @@ def count_sentence(reply: Mapping[str, Any]) -> str:
     return sentence
 
 
-def trial_draft(measured: Measured, kind: str) -> str:
+def line_sentence(reply: Mapping[str, Any], line: float) -> str:
+    """
+    新しい方策の値を, 使ってよい線と比べた文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        線と比べた結果
+    line: float
+        使ってよい線
+
+    Returns
+    ----------
+    sentence: str
+        値と幅と, 線に届いているか. 続けて, 段階が付けたほかの理由
+    """
+    wording = wording_of(reply)
+    metrics = dicts(mapping(reply.get("measurement")).get("metrics"))
+    metric = next(iter(metrics), {})
+    value, low, high = (metric.get(key) for key in ("value", "low", "high"))
+    reasons = [
+        str(item)
+        for item in mapping(reply.get("answer")).get("reasons") or []
+        if item not in (REACHED, MISSED)
+    ]
+    if value is None or low is None or high is None:
+        return "".join(reasons)
+    side = "reached" if low > line else "missed" if high < line else "unsure"
+    if REACHED in (mapping(reply.get("answer")).get("reasons") or []):
+        side = "reached"
+    unit = "%" if wording is SUCCESS else ""
+    numbers = [amount(item, wording) + unit for item in (value, high, line)]
+    head = LINE_TEXT.format(
+        wording.name, numbers[0], amount(low, wording), *numbers[1:]
+    )
+    sentence = head + LINE_ENDINGS[side] + "".join(reasons)
+
+    return sentence
+
+
+def is_lined(reply: Mapping[str, Any]) -> bool:
+    """
+    線と比べた結果かを返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        動かした結果
+
+    Returns
+    ----------
+    lined: bool
+        「使ってよいか」の答えが入っていれば True
+    """
+    lined = mapping(reply.get("answer")).get("kind") == "usable"
+
+    return lined
+
+
+def is_unchecked(
+    source: Source, measured: Optional[Measured], asked: Asked
+) -> Optional[bool]:
+    """
+    方策の問題で, 使ってよい線に届いているかを確かめていないかを返す関数
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    measured: Optional[Measured]
+        方策を動かした結果. 動かさない問いでは None
+    asked: Asked
+        書きかけの問い方と線
+
+    Returns
+    ----------
+    unchecked: Optional[bool]
+        「使ってよいか」に線を書いてあり, 線と比べた結果が無ければ True. 方策の問題
+        でなければ None
+    """
+    if not source.policy:
+        return None
+    reply = measured.reply if measured else None
+    unchecked = (
+        asked.kind == "usable"
+        and asked.line is not None
+        and not (reply is not None and is_lined(reply))
+    )
+
+    return unchecked
+
+
+def trial_draft(measured: Measured, asked: Asked) -> str:
     """
     動かした結果から, 答えの下書きを作る関数
 
@@ -396,18 +544,21 @@ def trial_draft(measured: Measured, kind: str) -> str:
     ----------
     measured: Measured
         動かし終えた結果
-    kind: str
-        問い方
+    asked: Asked
+        書きかけの問い方と線
 
     Returns
     ----------
     draft: str
-        「どれにするか」では選ぶ方策, ほかの問い方ではどちらが良いと言えるかと,
-        数えた結果
+        「どれにするか」では選ぶ方策, 「使ってよいか」では線と比べた結果, 「どうなっ
+        ているか」ではどちらが良いと言えるかと, 数えた結果
     """
     reply = mapping(measured.reply)
-    texts = POLICY_HEADS if kind == "choose" else POLICY_TEXTS
-    draft = texts.get(answer_of(reply), UNCLEAR_TEXT) + count_sentence(reply)
+    texts = POLICY_HEADS if asked.kind == "choose" else POLICY_TEXTS
+    head = texts.get(answer_of(reply), UNCLEAR_TEXT)
+    if asked.line is not None and is_lined(reply):
+        head = line_sentence(reply, asked.line)
+    draft = head + count_sentence(reply)
 
     return draft
 
@@ -448,14 +599,77 @@ def unclear_text(reply: Mapping[str, Any]) -> tuple[str, str]:
     return texts
 
 
+def unlined_text(line: Optional[float]) -> tuple[str, str]:
+    """
+    線と比べられないときの, 理由と次にすることの文を作る関数
+
+    Parameters
+    ----------
+    line: Optional[float]
+        使ってよい線. 書いていなければ None
+
+    Returns
+    ----------
+    texts: tuple[str, str]
+        線が無いか, 成功率の線が 0 から 1 の数でないことと, 書き方
+    """
+    texts = (
+        (NO_LINE, WRITE_LINE)
+        if line is None
+        else (RATE_LINE.format(METRIC_NAMES["success"]), WRITE_RATE)
+    )
+
+    return texts
+
+
+def lined_choices(reply: Mapping[str, Any]) -> Choices:
+    """
+    線と比べた結果から, 「使ってよいか」で選べる答えを決める関数
+
+    数に表れない都合で控えめに答えることはあるが, 測った答えより良くは言えない
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        線と比べた結果
+
+    Returns
+    ----------
+    choices: Choices
+        選べる答えと, 言い切れない理由
+    """
+    answer, trials = mapping(reply.get("answer")), mapping(reply.get("trials"))
+    level = text(answer.get("level")) or "unknown"
+    ground = ROWS_GROUND.format(TRIALS_NAME, USABLE_NAMES[level])
+    if level != "unknown":
+        order = tuple(VERDICT_NAMES)
+        verdicts = order[order.index(level) :]
+        return Choices(verdicts, None, ground, False, level)
+    missing = [str(item) for item in answer.get("missing") or []]
+    following = "".join(missing)
+    if trials.get("more_episodes"):
+        following = MORE.format(trials["more_episodes"])
+    elif missing == [WIDE_LINE]:
+        following = RETRAIN
+    undecided = {
+        "reason": UNREACHED.format(trials.get("episodes")),
+        "next": following,
+        "path": None,
+    }
+    choices = Choices((), undecided, ground, False, None)
+
+    return choices
+
+
 def trial_choices(
-    source: Source, method: Optional[str], measured: Measured, kind: str
+    source: Source, method: Optional[str], measured: Measured, asked: Asked
 ) -> Choices:
     """
     方策を動かして比べる問いの, 選べる答えと言い切れない理由を決める関数
 
-    動かした結果で決めるのは「どれにするか」だけ. ほかの問い方では, 結果を見た人が
-    選ぶ
+    「どれにするか」はどちらの方策が良いか, 「使ってよいか」は線に届いているかで決める.
+    「どうなっているか」では, 結果を見た人が書く. 比べられない問いの「使ってよいか」は,
+    線を確かめていないことを限界に残して, 人が選ぶ
 
     Parameters
     ----------
@@ -465,24 +679,30 @@ def trial_choices(
         評価の測り方
     measured: Measured
         動かした結果か, その様子
-    kind: str
-        問い方
+    asked: Asked
+        書きかけの問い方と線
 
     Returns
     ----------
     choices: Choices
         選べる答えと, 言い切れない理由
     """
-    if kind != "choose":
+    lost = measured.reason is not None and not measured.passing
+    lining = asked.kind == "usable"
+    if asked.kind == "describe" or (lining and lost):
         return choices_of(source, method)
     undecided: dict[str, Optional[str]] = {"path": None}
     if measured.reply is None:
         undecided["reason"] = measured.reason or UNTRIED
         undecided["next"] = "" if measured.reason else TRY_FIRST
         return Choices((), undecided, "", False, None)
-    if answer_of(measured.reply) in POLICY_HEADS:
+    if lining and is_lined(measured.reply):
+        return lined_choices(measured.reply)
+    if not lining and answer_of(measured.reply) in POLICY_HEADS:
         return Choices((), None, "", False, None)
-    undecided["reason"], undecided["next"] = unclear_text(measured.reply)
+    undecided["reason"], undecided["next"] = (
+        unlined_text(asked.line) if lining else unclear_text(measured.reply)
+    )
     choices = Choices((), undecided, "", False, None)
 
     return choices
@@ -506,7 +726,8 @@ def trial_evidence(measured: Measured, problem: str) -> dict[str, Any]:
     """
     reply = mapping(measured.reply)
     measurement = mapping(reply.get("measurement"))
-    words = count_sentence(reply) + gap_sentence(reply)
+    place = PLACE_TEXT.format(mapping(measured.trials).get("environment"))
+    words = place + count_sentence(reply) + gap_sentence(reply)
     evidence = {
         "kind": "measurement",
         "id": measurement["id"],
@@ -559,22 +780,23 @@ def trial_limits(measured: Measured) -> list[str]:
     Returns
     ----------
     limits: list[str]
-        範囲を後から決めたことと, 学習・評価の段階が付けた限界. 比べ終えていなけれ
+        比べた環境と範囲の注意と, 学習・評価の段階が付けた限界. 比べ終えていなけれ
         ば, 比べていないこと
     """
     if measured.reply is None:
         return [NOT_TRIED]
     found = mapping(measured.reply.get("answer")).get("limits") or []
-    late = mapping(measured.trials).get("late")
-    limits = [str(limit) for limit in ([late] if late else []) + found]
+    noted = mapping(measured.trials).get("limits") or []
+    limits = [str(limit) for limit in [*noted, *found]]
 
     return limits
 
 
 def trials_view(
     state: str,
-    episodes: Optional[int],
-    copied: bool,
+    asked: Asked,
+    episodes: Optional[int] = None,
+    copied: bool = True,
     record: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """
@@ -583,11 +805,14 @@ def trials_view(
     Parameters
     ----------
     state: str
-        none (比べられない), confirm (環境を確かめてもらう前) か, 学習・評価の段階の
-        値 (waiting, running, done, failed, stopped, interrupted)
-    episodes: Optional[int]
+        none (比べられない), choose (どの環境で比べるかを選んでもらう前), confirm (環境
+        を確かめてもらう前) か, 学習・評価の段階の値 (waiting, running, done, failed,
+        stopped, interrupted)
+    asked: Asked
+        書きかけの問い方と線
+    episodes: Optional[int] = None
         1 つの方策を動かす回数
-    copied: bool
+    copied: bool = True
         環境のコピーが残っているか (無ければ, 今の環境をコピーしてから動かす)
     record: Optional[Mapping[str, Any]] = None
         学習・評価の段階の記録. 動かしていなければ None
@@ -598,8 +823,10 @@ def trials_view(
         state, episodes, copied のほか, progress (方策ごとの, 動かし終えた回数),
         error (止まった理由), more (増やして測り直せる回数. 増やせなければ None).
         動かし終えたら, headline (差の文), count と value (表の見出し), rows
-        (trial_rows の値), notes (数え方の注意). 動かし終えるまでは空. late は,
-        範囲を後から決めたことの文 (決めていなければ None)
+        (trial_rows の値), notes (数え方の注意). 動かし終えるまでは空. environment
+        (比べる環境の呼び方), differs (新しい方策を学習した環境と中身が違うか),
+        chosen (選んだ環境), confirmed (前の環境を確かめてあるか), limits (答えの限
+        界に残す注意) は, Trials.read が埋める
     """
     record = record or {}
     reply = mapping(record.get("result"))
@@ -626,7 +853,11 @@ def trials_view(
         "value": "",
         "rows": [],
         "notes": [],
-        "late": None,
+        "environment": "",
+        "differs": False,
+        "chosen": None,
+        "confirmed": False,
+        "limits": [],
     }
     if state != DONE:
         return view
@@ -644,9 +875,12 @@ def trials_view(
         notes.insert(0, WINS_TEXT.format(*wins))
     if mapping(reply.get("gap")).get("low") is not None:
         notes.append(WIDTH_NOTE)
+    headline = gap_sentence(reply)
+    if asked.line is not None and is_lined(reply):
+        headline = line_sentence(reply, asked.line) + headline
     view.update(
         more=trials.get("more_episodes"),
-        headline=gap_sentence(reply),
+        headline=headline,
         count=wording.counted,
         value=wording.name,
         rows=trial_rows(reply),
@@ -654,6 +888,78 @@ def trials_view(
     )
 
     return view
+
+
+def places_of(attached: Attached, match: Match) -> Places:
+    """
+    比べる環境と, 新しい方策を学習した環境が違うかを調べる関数
+
+    Parameters
+    ----------
+    attached: Attached
+        問題の付いたテーマと問い
+    match: Match
+        比べる 2 つ
+
+    Returns
+    ----------
+    places: Places
+        比べる環境
+
+    Raises
+    ----------
+    ThemeError
+        問いの評価が消えていれば 409
+    """
+    stored, question = attached
+    used = used_evaluation(stored, question)
+    if stored.theme is None or used is None:
+        raise ThemeError(409, NOT_TRIAL)
+    places = read_places(stored.theme, question, used, match.simulation or {})
+
+    return places
+
+
+def pick_evaluation(
+    attached: Attached, match: Match, environment: Optional[str]
+) -> Optional[Evaluation]:
+    """
+    選んだ環境で比べるための評価を返す関数
+
+    Parameters
+    ----------
+    attached: Attached
+        問題の付いたテーマと問い
+    match: Match
+        比べる 2 つ
+    environment: Optional[str]
+        previous か own. 選んでいなければ None
+
+    Returns
+    ----------
+    evaluation: Optional[Evaluation]
+        使う評価. 選んでいなければ None
+
+    Raises
+    ----------
+    ThemeError
+        選んだ環境のコピーが残っていないか, 選んだ後に学習し直して環境が同じに
+        なっていれば 409
+    """
+    if environment is None:
+        return None
+    places = places_of(attached, match)
+    stored, question = attached
+    used = used_evaluation(stored, question)
+    evaluation = places.base if places.differs else None
+    if environment == OWN and places.differs and stored.theme and used:
+        evaluation = own_evaluation(
+            stored.theme, question, used, match.simulation or {}
+        )
+    if evaluation is None:
+        raise ThemeError(409, NO_CHOICE)
+
+    return evaluation
 
 
 def is_settling(record: Mapping[str, Any]) -> bool:
@@ -725,6 +1031,7 @@ class Trials:
         if theme is None or previous is None:
             return None
         model = carried_model(previous, await self.problems.names(), True)
+        simulation = await read_simulation(self.problems, source.result)
         run = await read_run(self.problems, model.result) if model else None
         if model is None or run is None:
             return Match(source.result, None, lost=LOST_OTHER)
@@ -735,12 +1042,12 @@ class Trials:
                 made = evidence_model(past.evidence, None, True)
                 if item.evaluation == question.evaluation and made:
                     seen.add(made.result)
-        match = Match(source.result, run, len(seen))
+        match = Match(source.result, run, len(seen), simulation=simulation)
 
         return match
 
     def body(
-        self, attached: Attached, match: Match, margin: Optional[float]
+        self, attached: Attached, match: Match, asked: Asked
     ) -> dict[str, Any]:
         """
         学習・評価の段階に, 方策を動かしてもらう内容を作る関数
@@ -751,8 +1058,8 @@ class Trials:
             問題の付いたテーマと問い
         match: Match
             比べる 2 つ (どちらもあるもの)
-        margin: Optional[float]
-            気にしない差の範囲. 書いていなければ None
+        asked: Asked
+            書きかけの問い方と線
 
         Returns
         ----------
@@ -767,6 +1074,23 @@ class Trials:
         options = dict(used.data.options or {})
         if question.episodes is not None:
             options["episodes"] = question.episodes
+        # 線と比べられるときのほかは, どちらが良いかを聞く
+        content: dict[str, Any] = {
+            "text": "新しい方策に替えるか",
+            "kind": "choose",
+        }
+        if (
+            asked.kind == "usable"
+            and asked.line is not None
+            and used.fits_line(asked.line)
+        ):
+            content = {
+                "text": "新しい方策を使ってよいか",
+                "kind": "usable",
+                "line": asked.line,
+            }
+        elif asked.kind == "choose":
+            content["margin"] = asked.margin
         runs = [
             {key: (run or {}).get(key) for key in ("project_id", "run_id")}
             for run in (match.policy, match.other)
@@ -776,12 +1100,7 @@ class Trials:
                 **shared,
                 "data": {"source": used.data.source, "options": options},
             },
-            # 答えは「どちらが良いか」だけなので, 問い方が何でもこの問いで聞く
-            "question": {
-                "text": "新しい方策に替えるか",
-                "kind": "choose",
-                "margin": margin,
-            },
+            "question": content,
             "policy": runs[0],
             "other": runs[1],
             "simulator": used.simulated_at is not None,
@@ -803,7 +1122,7 @@ class Trials:
         Returns
         ----------
         key: str
-            気にしない差の範囲が違っても同じになる印
+            問い方, 線, 気にしない差の範囲が違っても同じになる印
         """
         content = {name: body[name] for name in body if name != "question"}
         written = json.dumps(content, ensure_ascii=False, sort_keys=True)
@@ -815,14 +1134,14 @@ class Trials:
         self,
         attached: Attached,
         match: Match,
-        margin: Optional[float],
+        asked: Asked,
         again: bool = False,
     ) -> Measured:
         """
         方策を動かした様子を読み, 終わっていれば答えを受け取る関数
 
-        環境を確かめてもらうまでは動かさない. 確かめた後は, 画面を開くと動かし始め
-        る. 失敗したか人が止めたものは, again が真のときだけ続きから動かす
+        環境を確かめてもらうまでと, 違う環境のどちらで比べるかを選んでもらうまでは動か
+        さない. その後は, 画面を開くと動かし始める. 失敗したか人が止めたものは, again が真のときだけ続きから動かす
 
         Parameters
         ----------
@@ -830,8 +1149,8 @@ class Trials:
             問題の付いたテーマと問い
         match: Match
             比べる 2 つ
-        margin: Optional[float]
-            気にしない差の範囲. 書いていなければ None
+        asked: Asked
+            書きかけの問い方と線
         again: bool = False
             止まっているものを動かすか
 
@@ -848,25 +1167,34 @@ class Trials:
         used = used_evaluation(*attached)
         copied = has_copy(used.data if used else None)
         if match.policy is None or match.other is None:
-            view = trials_view(UNMATCHED, None, copied)
+            view = trials_view(UNMATCHED, asked, None, copied)
             return Measured(None, match.lost, trials=view)
-        body = self.body(attached, match, margin)
+        body = self.body(attached, match, asked)
         episodes = body["evaluation"]["data"]["options"].get("episodes")
-        if not body["simulator"]:
-            view = trials_view(UNCONFIRMED, episodes, copied)
+        places = places_of(attached, match)
+        late = late_margin(attached[1], asked.margin)
+        noted: dict[str, Any] = {
+            "environment": places.name,
+            "differs": places.differs,
+            "chosen": places.chosen,
+            "confirmed": places.base.simulated_at is not None,
+            "limits": [*places.limits(), *([late] if late else [])],
+        }
+        if places.waits() or not body["simulator"]:
+            state = UNCHOSEN if places.waits() else UNCONFIRMED
+            view = trials_view(state, asked, episodes, copied) | noted
             return Measured(None, trials=view)
         try:
             record = await self.ask(body, again)
         except StageError as error:
             if error.status is None:
-                view = trials_view(UNREAD, episodes, copied)
+                view = trials_view(UNREAD, asked, episodes, copied) | noted
                 return Measured(None, NO_REPLY, passing=True, trials=view)
-            view = trials_view(UNMATCHED, episodes, copied)
+            view = trials_view(UNMATCHED, asked, episodes, copied) | noted
             reason = await self.refused_text(match, error)
             return Measured(None, reason, refused=True, trials=view)
         state = str(record.get("status"))
-        view = trials_view(state, episodes, copied, record)
-        view["late"] = late_margin(attached[1], margin)
+        view = trials_view(state, asked, episodes, copied, record) | noted
         reply = dict(mapping(record.get("result"))) if state == DONE else None
         measured = Measured(reply, trials=view)
 
@@ -969,7 +1297,7 @@ class Trials:
         match: Optional[Match]
             比べる 2 つ
         sent: TrialInput
-            環境を確かめたかと, 回数を増やすかと, 書きかけの気にしない差の範囲
+            環境を確かめたか, 回数を増やすか, どの環境で比べるかと, 書きかけの問い方
 
         Returns
         ----------
@@ -979,7 +1307,7 @@ class Trials:
         ----------
         ThemeError
             環境を確かめていなければ 400, 比べられない問いか, 動かせないか, 増やせ
-            なければ 409
+            ないか, 選んだ環境で比べられなければ 409
         StageError
             段階が答えない場合
         """
@@ -988,15 +1316,33 @@ class Trials:
                 409, match.lost if match and match.lost else NOT_TRIAL
             )
         stored, question = attached
-        used = used_evaluation(stored, question)
+        asked = Asked(sent.kind, sent.line, sent.margin)
+        places = places_of(attached, match)
+        # 前に環境を確かめてあれば, 画面を開いたときに動き始めている
+        opened = used_evaluation(stored, question)
+        begun = (
+            opened is not None
+            and opened.simulated_at is not None
+            and not places.waits()
+        )
+        used = pick_evaluation(attached, match, sent.environment) or opened
         if used is None or (used.simulated_at is None and not sent.simulator):
             raise ThemeError(400, CONFIRM_FIRST)
         episodes = None
         if sent.more:
-            measured = await self.read(attached, match, sent.margin)
+            measured = await self.read(attached, match, asked)
             episodes = mapping(measured.trials).get("more")
             if episodes is None:
                 raise ThemeError(409, NO_MORE)
+        if sent.environment is not None:
+            reused = places.fresh if sent.environment == PREVIOUS else None
+            stored = await run_in_threadpool(
+                self.store.choose_environment,
+                stored.id,
+                question,
+                used,
+                reused,
+            )
         if not has_copy(used.data):
             used = await self.copy_late(stored, used, match.other)
         stored = await self.keep(stored, used)
@@ -1005,15 +1351,13 @@ class Trials:
             stored.id,
             question.id,
             episodes,
-            sent.margin,
+            question.margin if begun else sent.margin,
         )
         theme = stored.theme
         found = theme.question(question.id) if theme else None
         if found is None:
             raise ThemeError(409, NOT_TRIAL)
-        measured = await self.read(
-            (stored, found), match, sent.margin, again=True
-        )
+        measured = await self.read((stored, found), match, asked, again=True)
         if measured.passing:
             raise StageError("train")
         if measured.reason is not None:
@@ -1045,7 +1389,8 @@ class Trials:
         """
         number = None
         if attached is not None and match is not None and match.other:
-            number = self.asked.get(self.key(self.body(attached, match, None)))
+            body = self.body(attached, match, Asked("choose", None, None))
+            number = self.asked.get(self.key(body))
         if number is None:
             raise ThemeError(409, NOT_MOVING)
         await self.problems.owner.post(

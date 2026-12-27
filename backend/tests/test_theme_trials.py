@@ -12,7 +12,18 @@ from ml_dashboard.core import policy_trials as trials
 from test_answers import CONCLUSION, PROBLEM, Answers
 from test_measures import sent_evidence
 
-from ml_studio.theme_policies import KEEPS_ENVIRONMENT, KEEPS_LATER
+from ml_studio.theme_environments import (
+    LOST_ENVIRONMENT,
+    OTHER_ENVIRONMENT,
+    OWN_NAME,
+    PAST_NAME,
+)
+from ml_studio.theme_policies import (
+    KEEPS_ENVIRONMENT,
+    KEEPS_LATER,
+    UNCOUNTED,
+)
+from ml_studio.theme_records import WRITE_RATE
 from ml_studio.theme_results import NO_POLICY
 from ml_studio.theme_store import ThemeStore
 from ml_studio.theme_trials import (
@@ -22,11 +33,15 @@ from ml_studio.theme_trials import (
     LATE_MARGIN,
     LOST_NEW,
     LOST_OTHER,
+    NO_CHOICE,
+    NO_LINE,
     NO_MORE,
     NOT_MOVING,
     NOT_TRIAL,
     NOT_TRIED,
+    RETRAIN,
     TRIALS_NAME,
+    UNCHECKED_LINE,
     WIDER_MARGIN,
 )
 
@@ -65,12 +80,13 @@ class Trying(Answers):
 
     def __init__(self, directory: Path):
         # 学習し終えた実験 (古い順), 実験ごとの失敗する回数 (100 回あたり) と 1 回
-        # の報酬の和, 環境が成功を知らせるか, 環境のコピーがある実験, 動かした記録
-        # (送られた内容と状態), 次に動かしたときの状態, 受けた内容, 断る状態と理由
+        # の報酬の和, 環境が成功を知らせるか, 実験ごとの環境のコードの印 (無ければ
+        # どれも同じ), 動かした記録 (送られた内容と状態), 次に動かしたときの状態, 受けた内容, 断る状態と理由
         self.learned: list[tuple[str, str]] = [(FIRST, PROBLEM)]
         self.losses = {FIRST: 6, SECOND: 0}
         self.rewards = {FIRST: 1.0, SECOND: 1.5}
         self.tells = True
+        self.codes: dict[str, str] = {}
         self.records: dict[str, dict[str, Any]] = {}
         self.status = "done"
         self.started: list[dict[str, Any]] = []
@@ -100,7 +116,7 @@ class Trying(Answers):
         """
         folder = self.root / job / trials.ENVIRONMENT_DIR
         code = folder / "files" / "parts" / "env.py"
-        code.parent.mkdir(parents=True)
+        code.parent.mkdir(parents=True, exist_ok=True)
         code.write_text(CODE.format(job), encoding="utf-8")
         # 一覧に無いファイルは, 使う人が後から置いたもの
         (folder / "files" / ".env").write_text("KEY=1", encoding="utf-8")
@@ -111,7 +127,13 @@ class Trying(Answers):
             "max_episode_steps": None,
             "success_key": trials.SUCCESS_KEY,
             "copied_late": late,
-            "files": [{"path": "parts/env.py"}],
+            "files": [
+                {
+                    "path": "parts/env.py",
+                    "read": True,
+                    "sha256": self.codes.get(job),
+                }
+            ],
             "left_out": [],
         }
         (folder / "environment.json").write_text(
@@ -394,6 +416,7 @@ class Trying(Answers):
         problem: str,
         kind: str = "choose",
         margin: Optional[float] = None,
+        line: Optional[float] = None,
     ) -> dict[str, Any]:
         """
         方策を動かした様子と, 答えの下書きを読む関数
@@ -406,6 +429,8 @@ class Trying(Answers):
             問い方
         margin: Optional[float] = None
             気にしない差の範囲
+        line: Optional[float] = None
+            使ってよい線
 
         Returns
         ----------
@@ -413,7 +438,7 @@ class Trying(Answers):
             POST /problems/{problem}/measurement の応答
         """
         path = f"/problems/{problem}/measurement"
-        body = {"kind": kind, "margin": margin}
+        body = {"kind": kind, "margin": margin, "line": line}
 
         return dict(self.call("POST", path, body))
 
@@ -442,6 +467,39 @@ class Trying(Answers):
 
         return dict(found)
 
+    def change(self, code: str) -> None:
+        """
+        2 つ目の問題の環境を書き換えて, 学習し直した形にする関数
+
+        Parameters
+        ----------
+        code: str
+            環境のコードの印
+
+        Returns
+        ----------
+        None
+        """
+        self.codes[SECOND] = code
+        self.copy_environment(SECOND)
+
+    def confirm_first(self) -> None:
+        """
+        1 つ目の問いの環境を, 前に確かめてある形にする関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        (theme,) = self.themes()
+        ThemeStore(self.directory).allow_trials(
+            theme["id"], theme["questions"][0]["id"]
+        )
+
     def settle(
         self,
         problem: str,
@@ -450,6 +508,7 @@ class Trying(Answers):
         kind: str = "choose",
         following: Optional[dict[str, Any]] = None,
         margin: Optional[float] = None,
+        line: Optional[float] = None,
         **extra: Any,
     ) -> dict[str, Any]:
         """
@@ -469,6 +528,8 @@ class Trying(Answers):
             次の問い. 作らなければ None
         margin: Optional[float] = None
             気にしない差の範囲
+        line: Optional[float] = None
+            使ってよい線
         **extra: Any
             上書きする答えの項目
 
@@ -481,7 +542,7 @@ class Trying(Answers):
         found = self.answer(
             problem,
             status,
-            question=self.asked(kind, margin),
+            question={**self.asked(kind, margin), "line": line},
             conclusion={
                 "answer": seen["draft"]["answer"] or "まだ言えない",
                 "verdict": "unclear" if kind == "usable" else None,
@@ -564,6 +625,7 @@ def test_first_question(answers: Trying) -> None:
     (evidence,) = seen["draft"]["evidence"]
     assert (evidence["kind"], evidence["id"]) == ("experiment", FIRST)
     assert "10 回動かし" in evidence["text"]
+    assert seen["draft"]["answer"].endswith(UNCOUNTED)
 
     problem = answers.begin()
     kept = answers.environment()
@@ -831,10 +893,7 @@ def test_late_margin(
     answers.losses = {FIRST: 2, SECOND: 0}
     problem = answers.begin(margin=planned if opened else None)
     if opened:
-        (theme,) = answers.themes()
-        ThemeStore(answers.directory).allow_trials(
-            theme["id"], theme["questions"][0]["id"]
-        )
+        answers.confirm_first()
     else:
         answers.run(problem, simulator=True, margin=planned)
     first = answers.seen(problem, margin=planned)
@@ -958,27 +1017,276 @@ def test_reward(answers: Trying) -> None:
     assert f"前の方策が {value} でした。" in seen["draft"]["answer"]
 
 
-@pytest.mark.parametrize("kind", ["usable", "describe"])
-def test_other_kinds(answers: Trying, kind: str) -> None:
+def test_describe(answers: Trying) -> None:
     """
-    「どれにするか」でない問い方でも, 比べた結果が下書きに入ることを確かめる関数
+    「どうなっているか」でも, 比べた結果が下書きに入ることを確かめる関数
 
     Parameters
     ----------
     answers: Trying
         利用者
-    kind: str
-        問い方
 
     Returns
     ----------
     None
     """
-    problem = answers.begin(kind)
-    answers.run(problem)
-    seen = answers.seen(problem, kind)
+    problem = answers.begin("describe")
+    answers.run(problem, simulator=True, kind="describe")
+    seen = answers.seen(problem, "describe")
     assert seen["draft"]["answer"].startswith(
         "新しい方策のほうが良いと言えます。"
     )
-    done = answers.settle(problem, seen, kind=kind)
+    done = answers.settle(problem, seen, kind="describe")
     assert done["next"] is None
+
+
+@pytest.mark.parametrize(
+    ("losses", "line", "verdicts", "shown"),
+    [
+        (0, 0.9, ["unclear", "bad"], "使ってよい線の 90% に届いています。"),
+        (50, 0.9, ["bad"], "使ってよい線の 90% に届いていません。"),
+        (
+            4,
+            0.95,
+            [],
+            "使ってよい線の 95% に届いているかは、まだ分かりません。",
+        ),
+    ],
+)
+def test_usable(
+    answers: Trying,
+    losses: int,
+    line: float,
+    verdicts: list[str],
+    shown: str,
+) -> None:
+    """
+    「使ってよいか」では, 新しい方策の成功率を線と比べて答えを決め, 幅が線をまたげ
+    ば確定できないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    losses: int
+        新しい方策が 100 回のうち失敗する回数
+    line: float
+        使ってよい線
+    verdicts: list[str]
+        選べる答え
+    shown: str
+        結果に出る文
+    """
+    answers.losses[SECOND] = losses
+    problem = answers.begin("usable")
+    before = answers.seen(problem, "usable", line=line)
+    assert before["undecided"] is not None and before["verdicts"] == []
+    answers.run(problem, simulator=True, kind="usable", line=line)
+    assert answers.started[-1]["question"]["line"] == line
+    seen = answers.seen(problem, "usable", line=line)
+    assert shown in seen["trials"]["headline"]
+    assert seen["verdicts"] == verdicts
+    assert UNCHECKED_LINE in seen["unfit"]
+    assert answers.seen(problem, "usable")["undecided"]["reason"] == NO_LINE
+    sent: dict[str, Any] = {"kind": "usable", "line": line}
+    if verdicts:
+        assert shown in seen["draft"]["answer"]
+        refused = answers.settle(problem, seen, 400, verdict="good", **sent)
+        assert TRIALS_NAME in refused["detail"]
+        done = answers.settle(problem, seen, verdict=verdicts[0], **sent)
+        (last,) = done["theme"]["questions"][1]["conclusions"]
+        assert UNCHECKED_LINE not in last["limits"]
+        assert answers.seen(problem, **sent)["keeps"] is True
+        return
+
+    answers.settle(problem, seen, 400, verdict="good", **sent)
+    answers.run(problem, more=True, **sent)
+    last = answers.seen(problem, **sent)
+    assert last["trials"]["episodes"] == 400
+    assert last["undecided"]["next"] == RETRAIN
+
+
+def test_percent_line(answers: Trying) -> None:
+    """
+    成功率の線を百分率で書いたら, 0 から 1 の数で書くように伝えることを確かめる
+    関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin("usable")
+    answers.run(problem, simulator=True, kind="usable", line=90.0)
+    assert answers.started[-1]["question"]["kind"] == "choose"
+    seen = answers.seen(problem, "usable", line=90.0)
+    assert seen["undecided"]["next"] == WRITE_RATE
+    refused = answers.settle(problem, seen, 400, kind="usable", line=90.0)
+    assert WRITE_RATE in refused["detail"]
+
+
+@pytest.mark.parametrize("line", [None, 0.9])
+@pytest.mark.parametrize("first", [True, False])
+def test_unchecked_line(
+    answers: Trying, first: bool, line: Optional[float]
+) -> None:
+    """
+    線と比べずに「使ってよいか」に答えると, 線を確かめていないことが答えの限界に
+    必ず残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    first: bool
+        1 つ目の問いか. 2 つ目の問いでは, 前の方策の実験を消しておく
+    line: Optional[float]
+        使ってよい線
+
+    Returns
+    ----------
+    None
+    """
+    problem, place = PROBLEM, 0
+    if not first:
+        problem, place = answers.begin("usable"), 1
+        answers.learned.pop(0)
+    source = answers.draft(problem)
+    assert source["unchecked"] == UNCHECKED_LINE
+    seen = source if first else answers.seen(problem, "usable", line=line)
+    done = answers.answer(
+        problem,
+        question={"text": "任せてよいか", "kind": "usable", "line": line},
+        conclusion={
+            "answer": "任せてよい",
+            "verdict": "good" if line else "unclear",
+            "evidence": sent_evidence(seen),
+            "limits": [],
+        },
+    )
+    (last,) = done["theme"]["questions"][place]["conclusions"]
+    assert (UNCHECKED_LINE in last["limits"]) is (line is not None)
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+@pytest.mark.parametrize("pick", ["previous", "own"])
+def test_other_environment(
+    answers: Trying, pick: str, confirmed: bool
+) -> None:
+    """
+    新しい方策を学習した環境が前と違えば, どちらで比べるかを選ぶまで動かさず, 選んだ
+    環境で比べて, 次の問いにも引き継ぐことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    pick: str
+        選ぶ環境
+    confirmed: bool
+        前の環境が実機につながらないことを, 前に確かめてあるか
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    if confirmed:
+        answers.confirm_first()
+    seen = answers.seen(problem)
+    assert seen["trials"]["state"] == "choose"
+    assert seen["trials"]["confirmed"] is confirmed
+    # 環境を確かめただけでは, 動かさない
+    answers.run(problem, simulator=True)
+    assert answers.seen(problem)["trials"]["state"] == "choose"
+    assert answers.started == []
+    if pick == "own":
+        refused = answers.run(problem, 400, environment=pick)
+        assert refused["detail"] == CONFIRM_FIRST
+
+    answers.run(problem, simulator=True, environment=pick)
+    seen = answers.seen(problem)
+    trials, own = seen["trials"], pick == "own"
+    assert (trials["state"], trials["chosen"]) == ("done", pick)
+    assert (trials["environment"] == OWN_NAME) is own
+    assert trials["environment"] in seen["draft"]["evidence"][0]["text"]
+    assert (OTHER_ENVIRONMENT in seen["fixed"]) is not own
+    place = Path(answers.started[-1]["evaluation"]["data"]["source"])
+    assert place.is_relative_to(answers.directory)
+    code = (place / "files" / "parts" / "env.py").read_text(encoding="utf-8")
+    assert code == CODE.format(SECOND if own else FIRST)
+
+    done = answers.settle(problem, seen, following=answers.asked("choose"))
+    theme = done["theme"]
+    first, second, third = theme["questions"]
+    assert len(theme["evaluations"]) == (2 if own else 1)
+    assert (second["evaluation"] == first["evaluation"]) is not own
+    assert third["evaluation"] == second["evaluation"]
+    # 前の問いの評価は書き換えないので, 見直しの印は付かない
+    assert first["marks"] == [] and second["marks"] == []
+
+
+def test_environment_again(answers: Trying) -> None:
+    """
+    選んだ環境は後から替えられて, 環境を変えて学習し直したら, もう一度選んでもらうこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    for pick in ("own", "previous", "own"):
+        answers.run(problem, simulator=True, environment=pick)
+        trials = answers.seen(problem)["trials"]
+        assert (trials["state"], trials["chosen"]) == ("done", pick)
+        assert trials["differs"] is True
+    # 同じ環境の評価を, 何度も足さない
+    assert len(answers.draft(problem)["theme"]["evaluations"]) == 2
+
+    answers.change("3" * 64)
+    trials = answers.seen(problem)["trials"]
+    assert trials["state"] == "choose"
+    assert trials["environment"] == PAST_NAME
+    # 前と同じ環境に戻して学習し直していれば, 選ぶものが無い
+    answers.change("2" * 64)
+    answers.run(problem, simulator=True, environment="previous")
+    del answers.codes[SECOND]
+    answers.copy_environment(SECOND)
+    refused = answers.run(problem, 409, environment="own")
+    assert refused["detail"] == NO_CHOICE
+    assert answers.seen(problem)["trials"]["differs"] is False
+
+
+def test_lost_environment(answers: Trying) -> None:
+    """
+    新しい方策を学習した環境が残っていなければ, 前と同じ環境で比べて, 同じ環境かを確
+    かめていないことが限界に残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    shutil.rmtree(answers.root / SECOND)
+    (answers.root / SECOND).mkdir()
+    answers.run(problem)
+    seen = answers.seen(problem)
+    assert seen["trials"]["state"] == "done"
+    assert LOST_ENVIRONMENT in seen["fixed"]

@@ -33,7 +33,6 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_measures import (
-    Asked,
     Measures,
     Standing,
     check_answer,
@@ -52,6 +51,7 @@ from ml_studio.theme_period import (
     UNVERIFIED_PERIOD,
 )
 from ml_studio.theme_policies import (
+    UNCOUNTED,
     PolicyGround,
     environment_note,
     outcome_draft,
@@ -83,6 +83,7 @@ from ml_studio.theme_reports import (
     untested_dropped,
 )
 from ml_studio.theme_results import (
+    Asked,
     Source,
     evaluation_rows,
     is_first,
@@ -127,6 +128,7 @@ from ml_studio.theme_store import (
 )
 from ml_studio.theme_trials import (
     TRIALS_NAME,
+    UNCHECKED_LINE,
     answer_of,
     is_trial,
     trial_draft,
@@ -386,10 +388,12 @@ def answer_parts(
     if ground.policy is not None and result is not None:
         results = ground.policy.trained.results
         answer = outcome_draft(results)
+        if measured is None and ground.policy.counts_success():
+            answer += UNCOUNTED
         evidence = [policy_evidence(ground.problem, result, results)]
     if measured is not None and measured.trials is not None:
         if measured.reply is not None:
-            answer = trial_draft(measured, asked.kind)
+            answer = trial_draft(measured, asked)
             improved = answer_of(measured.reply) == "first"
     elif measured is not None and measured.sides is not None:
         if measured.reply is not None:
@@ -431,8 +435,8 @@ def answer_parts(
         "needs_line": choices.needs_line,
         "keeps": standing.keeps,
         "cautions": cautions,
-        "fixed": fixed_limits(measured),
-        "unfit": unfit_limits(measured),
+        "fixed": fixed_limits(measured, standing.unchecked),
+        "unfit": unfit_limits(measured, standing.unchecked),
         "improved": improved,
     }
 
@@ -887,6 +891,7 @@ def add_answer_routes(
             "sided": sided,
             "trial": trial,
             "policy": source.policy,
+            "unchecked": UNCHECKED_LINE if source.policy else None,
             "environment": kept,
             "compares": ground.compares(),
             "period": method == PERIOD_METHOD,
@@ -1076,7 +1081,9 @@ def add_answer_routes(
                 )
             check_measured(standing.measured, body.measurement)
             check_answer(standing, kind, body.conclusion)
-            conclusion = with_fixed(body.conclusion, standing.measured)
+            conclusion = with_fixed(
+                body.conclusion, standing.measured, standing.unchecked
+            )
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line
             seen = standing.measured
