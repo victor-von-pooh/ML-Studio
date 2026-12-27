@@ -10,8 +10,10 @@ import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
 
 import { Emil } from './Emil'
+import { HeldRowsNote, HeldRowsStep } from './HeldRows'
 import { SIGN_IN_NEEDED } from './lib/auth'
 import { plainClick } from './lib/click'
+import { useHeldRows, type Held } from './lib/heldRows'
 import { NO_STEP } from './lib/home'
 import { nameOf, useScreenNames } from './lib/names'
 import { stagePathUrl } from './lib/location'
@@ -53,7 +55,7 @@ import {
   labelOf,
   type StageProgress,
 } from './lib/progress'
-import { orderOf, passedText } from './lib/themes'
+import { orderOf, passedText, type PassedRows } from './lib/themes'
 import { StageDot } from './StageDot'
 import { HOME_PATH, stageUrl, themeUrl, type StageKey } from './stages'
 
@@ -520,11 +522,14 @@ function AfterStaleNote() {
 /** 段ごとの進み具合 (段が 1 つの問題は 5 つの段階を 1 列に並べる) */
 function ProgressSection({
   view,
+  passed,
   project,
   onReload,
   onOpen,
 }: {
   view: Overview
+  /** 前の問題から引き継いだ行の数 (知らせることが無ければ null) */
+  passed: PassedRows | null
   project: string
   onReload: () => void
   onOpen: OverviewOpen
@@ -545,7 +550,7 @@ function ProgressSection({
         item={progress[stage]}
         waiting={isWaiting(progress, stage)}
         afterStale={isDimmedDone(progress, stage, view)}
-        note={stage === 'data' && view.theme?.passed ? passedText(view.theme.passed) : null}
+        note={stage === 'data' && passed !== null ? passedText(passed) : null}
         part={null}
         partName={null}
         project={project}
@@ -1046,6 +1051,7 @@ export function OverviewPage({
 }) {
   const [load, reload] = useOverview(project)
   const loaded = load.status === 'ready' ? load.view : null
+  const held = useHeldRows(loaded, project, reload)
   // 読み直しの間 (loading) は知らせない. ML-Studio が直前の値を保ち, 段階の並びの目印が一瞬消えないように
   // するため
   const reading = load.status === 'loading'
@@ -1095,6 +1101,7 @@ export function OverviewPage({
             view={load.view}
             openPart={openPart}
             answer={answerTarget(load.view)}
+            held={held}
             onOpenTheme={onOpenTheme}
             onReload={reload}
             onOpen={onOpen}
@@ -1110,6 +1117,7 @@ function Ready({
   view,
   openPart,
   answer,
+  held,
   onOpenTheme,
   onReload,
   onOpen,
@@ -1117,6 +1125,8 @@ function Ready({
   view: Overview
   openPart: string | null
   answer: AnswerTarget | null
+  /** 問題のデータに入っている評価用の行 */
+  held: Held
   onOpenTheme: (id: string) => void
   onReload: () => void
   onOpen: OverviewOpen
@@ -1125,6 +1135,7 @@ function Ready({
   const step = overviewStepOf(view, openPart)
   // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
   const boxed = answer !== null && (answer.step.answered || step?.stage == null)
+  const heldRows = held.found !== null && held.found.rows > 0 ? held.found : null
   return (
     <>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -1151,20 +1162,32 @@ function Ready({
         </Notice>
       ) : (
         <>
-          <NextStepBox
-            step={step}
-            answer={boxed ? answer : null}
-            parts={view.parts}
-            project={project}
-            onOpen={onOpen}
-          />
+          {heldRows !== null ? (
+            <HeldRowsStep held={held} rows={heldRows} className="rounded-xl border px-5 py-4" />
+          ) : (
+            <NextStepBox
+              step={step}
+              answer={boxed ? answer : null}
+              parts={view.parts}
+              project={project}
+              onOpen={onOpen}
+            />
+          )}
+          <HeldRowsNote held={held} className="-mt-3" />
           <LatestSection
             view={view}
             project={project}
             answer={boxed ? null : answer}
             onOpen={onOpen}
           />
-          <ProgressSection view={view} project={project} onReload={onReload} onOpen={onOpen} />
+          <ProgressSection
+            view={view}
+            // 評価用の行が入ったデータに替えた後は, 除いて引き継いだと書かない
+            passed={heldRows !== null ? null : (view.theme?.passed ?? null)}
+            project={project}
+            onReload={onReload}
+            onOpen={onOpen}
+          />
           <ResultsSections view={view} project={project} onReload={onReload} onOpen={onOpen} />
         </>
       )}

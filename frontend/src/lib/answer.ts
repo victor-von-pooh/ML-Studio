@@ -95,6 +95,8 @@ export interface Measured extends AnswerParts {
   /** 測った結果の呼び方 (「前のモデルと同じ行で測った結果」のように, 「から」と続く形. 測れなければ null) */
   name: string | null
   reason: string | null
+  /** 評価用の行を除いたデータに替えて学習し直せば, 前のモデルと比べられるか */
+  separable: boolean
   report: Report | null
   draft: ConclusionDraft
 }

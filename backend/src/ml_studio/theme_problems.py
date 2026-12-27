@@ -54,6 +54,7 @@ THEME_ONLY = (
     "kept",
     "conclusions",
     "passed",
+    "separated",
 )
 
 

@@ -3,8 +3,9 @@
 
 数と幅の計算, 「使ってよいか」の答えは推論の段階が返したものをそのまま使い, ここ
 では言い方だけを決める. ただし, 学習に使った行が混ざっていないかを確かめられない
-ときの「使ってよい」だけは「条件付き」にする (careful_reply). 答えを確定する画
-面, 答えの下書き, 根拠に残す文は, どれもここの文を使う
+ときだけは, 「使ってよい」を「条件付き」にし, 新しいモデルを選ばない
+(careful_reply). 答えを確定する画面, 答えの下書き, 根拠に残す文は, どれもここの文
+を使う
 
 並べて見せる数は, 同じ件にそろえた値だけにする. 前のモデルは, 差 (gap) に入って
 いる値を使う. 前のモデルを測れた全ての件の値 (other) は, 件が違うと差の向きと
@@ -18,6 +19,7 @@ from typing import Any, NamedTuple, Optional
 from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BETTER,
+    NOT_CHECKED,
     difference_side,
     measured_limits,
     side_of,
@@ -89,16 +91,53 @@ TOO_FEW = (
 REWRITTEN_ROWS = (
     "前からある列の値か書き方が変わった行も、無い行に数えています。"
 )
+CHANGED_COLUMN = "列「{}」の値か書き方が、前の問題のデータと違います。"
+
+# 比べない理由の後に続ける, 次にすることの文. 評価に使う行を除いて学習し直せばよい
+# ときと, 除いて学習し直しても足りないときと, 前の問題と同じ行の表に替えても足りな
+# いとき
+SEPARATE_FIRST = "評価用の行を除いたデータに替えて学習し直すと、比べられます。"
 SAME_ORDER = (
     "この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを足した表に"
     "替えて学習し直すと、比べられます。"
 )
+IDENTIFY_ROWS = (
+    "行を見分けられる番号などの列を、前の問題のデータにもこの問題のデータにも"
+    "入れて学習し直すと、比べられます。"
+)
 
 # 新しいモデルが学習に使った行が混ざっていないかを確かめられないまま, 「使って
-# よい」とは答えないことの文. 答えの理由の後ろに続ける
+# よい」とは答えないことの文 (答えの理由の後ろに続ける) と, 新しいモデルを選ばな
+# いことの文と, 確かめられるようにする道
 UNCHECKED_ANSWER = (
     "ただし、新しいモデルが学習に使った行が混ざっていないかを確かめられないの"
     "で、使ってよいとは言い切れません。"
+)
+UNCHECKED_CHOICE = (
+    "新しいモデルが学習に使った行が混ざっていないかを確かめられないので、新しい"
+    "モデルが良く見えているだけかもしれません。"
+)
+KEEP_VALUES = (
+    "この問題のデータを、前の問題の行が値を変えずに全部入っている表に替えて学習"
+    "し直すと、確かめられます。"
+)
+LEARN_AGAIN = "この問題の今のデータで学習し直すと、確かめられます。"
+
+# 新しいモデルを学習した後に問題のデータが替わっていて, 学習に使った行を見分けられ
+# ないときの文と, 列の値を入れて比べられない理由
+DATA_REPLACED = (
+    "新しいモデルを学習した後に、この問題のデータが替わっています。"
+)
+REPLACED_ROWS = f"{DATA_REPLACED}評価用の行を学習に使っていても見分けられません。{LEARN_AGAIN}"
+LEARNED_BEFORE = (
+    f"{DATA_REPLACED}今のデータで学習し直すと、前のモデルと比べられます。"
+)
+
+# 評価に使う行が問題のデータに見つからず, 学習に使った行を見分けられないときの文
+# (2 つ目は, 値の違う列が分かれば CHANGED_COLUMN)
+UNTRACED_ROWS = (
+    "評価用の {} 行は、全ての列の値が同じ行がこの問題のデータに見つかりません。"
+    "{}値が変わった行を学習に使っていても見分けられません。" + KEEP_VALUES
 )
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
@@ -715,7 +754,9 @@ def left_text(left: Mapping[str, int]) -> str:
     return sentence
 
 
-def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
+def few_text(
+    total: int, left: Mapping[str, int], column: Optional[str] = None
+) -> Optional[str]:
     """
     外した行が多すぎて比べないことの文を作る関数
 
@@ -725,16 +766,16 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
         取り分けた評価に使う行の数
     left: Mapping[str, int]
         測れない行の理由ごとの数
+    column: Optional[str] = None
+        値か書き方が前のデータと違う列の名前. 分からなければ None
 
     Returns
     ----------
     sentence: Optional[str]
-        比べない理由と, 次にすること. 半分以上を測れるか, 同じ行を 1 つに
-        決められない行だけで半分を超え, 前の問題と同じ行の表に替えても半分に
-        届かなければ None
+        比べない理由 (次にすることは後に続ける). 半分以上を測れれば None
     """
     count = total - sum(left.values())
-    if count * 2 >= total or left.get("undecided", 0) * 2 > total:
+    if count * 2 >= total:
         return None
     head = TOO_FEW if count else NONE_LEFT
     sentence = "".join(
@@ -742,11 +783,35 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
             head.format(f"{total:,}", f"{count:,}"),
             left_text(left),
             REWRITTEN_ROWS if left.get("missing") else "",
-            SAME_ORDER,
+            CHANGED_COLUMN.format(column) if column else "",
         ]
     )
 
     return sentence
+
+
+def is_separable(total: int, left: Mapping[str, int]) -> bool:
+    """
+    問題のデータから評価に使う行を除いて学習し直せば, 半分以上の行で比べられる
+    かを返す関数
+
+    Parameters
+    ----------
+    total: int
+        取り分けた評価に使う行の数
+    left: Mapping[str, int]
+        外した理由ごとの行の数
+
+    Returns
+    ----------
+    separable: bool
+        新しいモデルが学習に使った行のほかに, 外した行が半分を超えていなければ
+        True
+    """
+    others = sum(left.values()) - left.get("learned", 0)
+    separable = others * 2 <= total
+
+    return separable
 
 
 def is_checked(reply: Mapping[str, Any]) -> bool:
@@ -772,10 +837,12 @@ def is_checked(reply: Mapping[str, Any]) -> bool:
 def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     """
     学習に使った行が混ざっていないかを確かめられないときは, 「使ってよい」を
-    「条件付き」にする関数
+    「条件付き」にし, 新しいモデルを選ばないようにする関数
 
     推論の段階は確かめられないことを答えの限界に書くだけで, 答えは変えない.
-    学習に使った行では実際より良く測れるので, 線に届いたとは言い切れない
+    学習に使った行では実際より良く測れるので, 線に届いたとも, 前のモデルより良い
+    とも, 差が無いとも言い切れない. 前のモデルのほうが良いときは変えない. 限界
+    の文は, ここで見分けられないと分かったとき (untraced_reply) だけ書き足す
 
     Parameters
     ----------
@@ -785,20 +852,76 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     Returns
     ----------
     careful: dict[str, Any]
-        確かめられていないのに「使ってよい」なら, 答えと理由を替えた返事. ほか
-        はそのまま
+        確かめられていないのに「使ってよい」か, 新しいモデルを選ぶか差が無い
+        なら, 答えと理由を替えた返事. ほかは, 限界の文だけをそろえた返事
     """
     answer = mapping(reply.get("answer"))
-    if answer.get("level") != "good" or is_checked(reply):
+    if not answer or is_checked(reply):
         return reply
-    changed = {
-        "level": "unclear",
-        "label": USABLE_NAMES["unclear"],
-        "reasons": [*answer["reasons"], UNCHECKED_ANSWER],
-    }
+    limits = list(dict.fromkeys([*answer["limits"], NOT_CHECKED]))
+    changed: dict[str, Any] = {"limits": limits}
+    if answer.get("level") == "good":
+        changed["level"] = "unclear"
+        changed["label"] = USABLE_NAMES["unclear"]
+        changed["reasons"] = [*answer["reasons"], UNCHECKED_ANSWER]
+    if answer.get("answer") in ("first", "same"):
+        changed["answer"] = "unknown"
+        changed["reasons"] = [UNCHECKED_CHOICE]
+        changed["missing"] = [reply.get("untraced_next") or KEEP_VALUES]
     careful = {**reply, "answer": {**answer, **changed}}
 
     return careful
+
+
+def untraced_text(lost: int, column: Optional[str]) -> str:
+    """
+    評価に使う行が問題のデータに見つからないことの, 注意の文を作る関数
+
+    Parameters
+    ----------
+    lost: int
+        全ての列の値が同じ行が, 問題のデータに見つからない行の数
+    column: Optional[str]
+        値か書き方が前のデータと違う列の名前. 分からなければ None
+
+    Returns
+    ----------
+    note: str
+        起きていることと, 次にすること
+    """
+    changed = CHANGED_COLUMN.format(column) if column else ""
+    note = UNTRACED_ROWS.format(f"{lost:,}", changed)
+
+    return note
+
+
+def untraced_reply(
+    reply: dict[str, Any], note: Optional[str], advice: str
+) -> dict[str, Any]:
+    """
+    学習に使った行が混ざっていないと言い切れないときに, 学習に使った行を見分けら
+    れなかった返事にする関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    note: Optional[str]
+        言い切れない訳の文. 分からなければ None
+    advice: str
+        確かめられるようにするために, 次にすること
+
+    Returns
+    ----------
+    untraced: dict[str, Any]
+        学習に使った行を見分けられなかったことにした返事. untraced に訳の文,
+        untraced_next に次にすること
+    """
+    marks = {"untraced": note, "untraced_next": advice}
+    measurement = {**reply["measurement"], "learned_checked": False}
+    untraced = careful_reply({**reply, "measurement": measurement, **marks})
+
+    return untraced
 
 
 def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
@@ -1084,10 +1207,12 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
+    untraced = reply.get("untraced")
     notes = [
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
+        *([untraced] if untraced else []),
         *learned_notes(reply),
         *effect_notes(reply),
     ]

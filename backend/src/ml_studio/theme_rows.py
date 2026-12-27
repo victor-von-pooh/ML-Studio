@@ -30,6 +30,7 @@ from ml_studio.theme_records import (
     EvaluationData,
     Passed,
     Question,
+    Separated,
     SetAside,
     Theme,
     same_reading,
@@ -146,10 +147,12 @@ class Unmatched(Exception):
 
 
 # 次の問いの問題に渡すデータ (None なら前の問題のデータのまま) と, 問いに残す
-# 記録
+# 記録. separated は, 前の問いで列を足したデータから評価に使う行を除いて渡すとき
+# だけ残す
 class Handed(NamedTuple):
     data: Optional[EvaluationData]
     passed: Passed
+    separated: Optional[Separated] = None
 
 
 def file_digest(source: str) -> Optional[str]:
@@ -666,48 +669,6 @@ def passed_rows(made: SetAside) -> Passed:
     )
 
     return passed
-
-
-async def hand_rows(
-    problems: ThemeProblems,
-    store: ThemeStore,
-    found: StoredTheme,
-    question: Question,
-    source: str,
-) -> Handed:
-    """
-    次の問いの問題に渡すデータと, 問いに残す記録を決める関数
-
-    Parameters
-    ----------
-    problems: ThemeProblems
-        段階の API を呼ぶもの
-    store: ThemeStore
-        テーマの記録
-    found: StoredTheme
-        今のテーマ
-    question: Question
-        まだ問題の無い, 次の問い
-    source: str
-        引き継ぐ元の問題の識別子
-
-    Returns
-    ----------
-    handed: Handed
-        pick_rows の値. 評価に使う行を除けなければ, 前の問題のデータのまま
-        渡すことと, その理由
-
-    Raises
-    ----------
-    ThemeError
-        テーマを保存できない場合
-    """
-    try:
-        handed = await pick_rows(problems, store, found, question, source)
-    except Unmatched as error:
-        handed = whole(error.why)
-
-    return handed
 
 
 def whole(why: Why) -> Handed:

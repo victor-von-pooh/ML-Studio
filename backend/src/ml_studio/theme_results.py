@@ -90,13 +90,16 @@ class Source(NamedTuple):
 # を置けば測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が
 # 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す.
 # refused は, 新しいモデルか評価の行の何かが合わないと, 推論の段階が断ったか. 足し
-# た列の値を入れた行で測ったときは, reply の widened に外した行の数などを足しておく
+# た列の値を入れた行で測ったときは, reply の widened に外した行の数などを足しておく.
+# few は, 測れる行が少なすぎて測らなかったが, 評価に使う行を除いたデータに替えて学習
+# し直せば比べられるか
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
     late: bool = False
     passing: bool = False
     refused: bool = False
+    few: bool = False
 
     def number(self) -> Optional[str]:
         """
