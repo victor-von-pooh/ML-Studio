@@ -37,6 +37,11 @@ from ml_studio.theme_measures import (
     check_answer,
     check_measured,
 )
+from ml_studio.theme_models import (
+    carried_record,
+    is_reverted,
+    previous_model,
+)
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
@@ -50,6 +55,7 @@ from ml_studio.theme_records import (
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
+    is_improved,
     measured_cautions,
     measured_draft,
     report_view,
@@ -127,6 +133,7 @@ UNFILLED: dict[str, Any] = {
     "needs_line": False,
     "keeps": False,
     "cautions": (),
+    "improved": False,
 }
 
 
@@ -223,7 +230,7 @@ def answer_parts(
         答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか),
         keeps (最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使え
         るか), cautions (限界の下書きのうち, 測った結果か測れなかったことに
-        ついての注意)
+        ついての注意), improved (is_improved の値. 測れていなければ False)
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -260,6 +267,11 @@ def answer_parts(
         "needs_line": choices.needs_line,
         "keeps": standing.keeps,
         "cautions": cautions,
+        "improved": (
+            measured is not None
+            and measured.reply is not None
+            and is_improved(measured.reply, asked.kind)
+        ),
     }
 
     return parts
@@ -315,9 +327,10 @@ async def make_problem(
     """
     まだ問題の無い問いの問題を作り, 問いに付ける関数
 
-    前のモデルと次のモデルを同じ行で比べられるように, 評価に使う行を除いた
-    データを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を作って付け
-    直せる
+    答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
+    (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
+    使う行を除いたデータを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を
+    作って付け直せる
 
     Parameters
     ----------
@@ -524,9 +537,11 @@ def add_answer_routes(
             measures (前のモデルと同じ行で測ってから答える問いか. True なら,
             答えの下書きと選べる答えは空で, measure_rows が返す), rows (評価に
             取り分けた行の数), unmatched (前のモデルと同じ行では比べられない
-            理由), draft (goal, question, evaluation と, answer_parts の
-            draft), verdicts, undecided, ground, needs_line, keeps, cautions
-            (answer_parts の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
+            理由), previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを
+            作った問題の id と name. 無ければ None), reverted (is_reverted の
+            値), draft (goal, question, evaluation と, answer_parts の
+            draft), verdicts, undecided, ground, needs_line, keeps, cautions,
+            improved (answer_parts の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
@@ -563,6 +578,16 @@ def add_answer_routes(
             else []
         )
         evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
+        previous, reverted = None, False
+        if attached is not None and source.result is not None:
+            theme, names = (
+                open_theme(attached[0], None),
+                await problems.names(),
+            )
+            model = previous_model(theme, attached[1], names)
+            if model is not None:
+                previous = {"id": model.problem, "name": names[model.problem]}
+            reverted = is_reverted(theme, attached[1], names)
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
@@ -578,6 +603,8 @@ def add_answer_routes(
             "measures": waits,
             "rows": evaluation_rows(attached),
             "unmatched": ground.unmatched(),
+            "previous": previous,
+            "reverted": reverted,
             **parts,
             "draft": {
                 "goal": goal_draft(settings),
@@ -650,8 +677,9 @@ def add_answer_routes(
         problem: str
             問題の識別子
         body: AnswerInput
-            question, conclusion, next_question と, 見ていたテーマの
-            revision, 推論の結果の result, 同じ行で測った結果の measurement.
+            question, conclusion (次の問いに引き継ぐモデルの carries を含む),
+            next_question と, 見ていたテーマの revision, 推論の結果の result,
+            同じ行で測った結果の measurement.
             まだテーマに付いていない問題では, revision の代わりに goal と
             evaluation
 
@@ -672,13 +700,19 @@ def add_answer_routes(
             open_theme(attached[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
-        needs_line = True
+        needs_line, carried = True, None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
             source = await read_source(problems, problem, question)
             if body.result != (source.result and source.result["id"]):
                 raise ThemeError(409, CHANGED_RESULT)
+            carried = carried_record(
+                attached[0].theme if attached else None,
+                question,
+                body.conclusion,
+                await problems.names() if body.conclusion.carries else (),
+            )
             used = used_evaluation(*attached) if attached else body.evaluation
             asked = body.question
             standing = await measures.look(
@@ -694,7 +728,7 @@ def add_answer_routes(
             check_answer(standing, asked.kind, body.conclusion)
             needs_line = standing.choices.needs_line
         answered = await run_in_threadpool(
-            store.answer, problem, body, needs_line
+            store.answer, problem, body, needs_line, carried=carried
         )
         stored, failure = answered.stored, None
         if answered.next_id is not None:

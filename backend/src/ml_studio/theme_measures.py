@@ -44,6 +44,7 @@ from ml_studio.theme_columns import (
     widen_rows,
 )
 from ml_studio.theme_drafts import mapping, split_sentences
+from ml_studio.theme_models import previous_question
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     ConclusionBase,
@@ -317,38 +318,6 @@ def measured_evaluation(
     content: dict[str, Any] = written[THEME_KEY]["evaluation"]
 
     return content
-
-
-def previous_question(theme: Theme, question: Question) -> Optional[Question]:
-    """
-    前のモデルを作った問いを返す関数
-
-    Parameters
-    ----------
-    theme: Theme
-        テーマ
-    question: Question
-        テーマの中の問い
-
-    Returns
-    ----------
-    previous: Optional[Question]
-        前提にした問いのうち, 答えの根拠に推論の結果がある最初のもの.
-        無ければ None
-    """
-    premises = [theme.question(item.question) for item in question.premises]
-    previous = next(
-        (
-            item
-            for item in premises
-            if item is not None
-            and (latest := item.latest()) is not None
-            and any(found.kind == "result" for found in latest.evidence)
-        ),
-        None,
-    )
-
-    return previous
 
 
 def failure_text(error: StageError) -> str:

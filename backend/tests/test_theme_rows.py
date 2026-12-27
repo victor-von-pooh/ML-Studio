@@ -1787,7 +1787,11 @@ def test_old_theme(answers: Rows) -> None:
     assert written["format_version"] == FORMAT_VERSION
     first = written["questions"][0]["conclusions"][0]
     before = record["questions"][0]["conclusions"][0]
-    assert {**first, "basis": None} == {**before, "basis": None}
+    assert {**first, "basis": None} == {
+        **before,
+        "carried": None,
+        "basis": None,
+    }
 
 
 def test_second_theme(answers: Rows) -> None:

@@ -6,6 +6,7 @@ import {
   EMPTY_DRAFT,
   answerBody,
   askedOf,
+  carriedPick,
   draftAfter,
   editDraft,
   evaluationOf,
@@ -21,6 +22,7 @@ import {
   missingFrom,
   outdatedOf,
   ownLimits,
+  pickOf,
   previousOf,
   readDraft,
   replacedAnswer,
@@ -41,6 +43,7 @@ import {
   type FormErrors,
   type Outdated,
 } from './lib/answer'
+import { CarryCard } from './CarryCard'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
@@ -805,6 +808,16 @@ function Ready({
   const notified = outdated !== null && !held
   // 前の答えのまま, 次の問いだけを足すか
   const unchanged = held || isUnchanged(source, form)
+  // 次の問いが始まる問題 (前の答えのまま足すときは, その答えで選んだモデルを作った問題)
+  const pick = held && previous !== null ? carriedPick(previous) : pickOf(source, form)
+  const origin =
+    source.previous === null
+      ? '今の問題'
+      : pending
+        ? '引き継ぐモデルを作った問題'
+        : pick === 'previous'
+          ? `前のモデルを作った問題「${source.previous.name}」`
+          : '今の問題'
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -1041,9 +1054,18 @@ function Ready({
         />
       </Card>
 
+      {source.previous !== null && !stuck && (
+        <CarryCard
+          source={source}
+          previous={source.previous}
+          value={pick}
+          onChange={(value) => change('pick', value)}
+        />
+      )}
+
       <Card
         title="次の問い"
-        lead="答えが出て、次に確かめたくなったことを書いてください。今の問題のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。"
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">

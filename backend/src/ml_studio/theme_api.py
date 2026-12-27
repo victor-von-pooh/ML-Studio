@@ -25,6 +25,7 @@ from ml_studio.theme_measures import (
     check_kept,
     is_answered,
 )
+from ml_studio.theme_models import carried_record
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -99,6 +100,7 @@ FIELD_LABELS = {
     "evidence.text": "根拠の説明",
     "limits": "限界",
     "next": "次にすること",
+    "carries": "次の問いに引き継ぐモデル",
     "revision": "見ていたテーマのバージョン",
 }
 
@@ -182,6 +184,7 @@ def used_problems(theme: Theme) -> set[str]:
         for past in question.conclusions:
             problems.add(past.basis.question.problem)
             problems.update(item.problem for item in past.evidence)
+            problems.add(past.carried.problem if past.carried else None)
     found = {item for item in problems if item is not None}
 
     return found
@@ -261,7 +264,7 @@ def question_view(
     view: dict[str, Any]
         記録の項目に marks (見直しの印) と unkeepable (問題が消えていて
         「このままでよい」とできない理由. できるなら None) を足したもの.
-        problem は, 問いも根拠も残した中身も problem_view の値
+        problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
     view["problem"] = problem_view(question.problem, names)
@@ -273,6 +276,10 @@ def question_view(
         past["basis"] = basis_view(record.basis, names)
         for evidence in past["evidence"]:
             evidence["problem"] = problem_view(evidence["problem"], names)
+        if record.carried:
+            past["carried"]["problem"] = problem_view(
+                record.carried.problem, names
+            )
     view["marks"] = review_marks(theme, question)
     view["unkeepable"] = unkeepable_text(theme, question, names)
 
@@ -921,8 +928,8 @@ def add_theme_routes(
         question_id: str
             問いの識別子
         body: ConclusionInput
-            answer, verdict, evidence, limits, next と, 見ていたテーマの
-            revision
+            answer, verdict, evidence, limits, next, carries (次の問いに引き
+            継ぐモデル) と, 見ていたテーマの revision
 
         Returns
         ----------
@@ -935,6 +942,12 @@ def add_theme_routes(
         await check_evidence(problems, question, body.evidence)
         # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
+        carried = carried_record(
+            seen,
+            question,
+            body,
+            await problems.names() if body.carries else (),
+        )
         if question.problem is not None:
             # 測れなかったのを見て書いた答えなら, もう一度は待たせない
             _, standing = await measures.look_saved(
@@ -943,7 +956,7 @@ def add_theme_routes(
             check_answer(standing, question.kind, body)
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
-            store.confirm, theme_id, question_id, body, needs_line
+            store.confirm, theme_id, question_id, body, needs_line, carried
         )
         view = await read_view(problems, stored)
 

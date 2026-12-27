@@ -1,0 +1,149 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { AnswerPage } from './Answer'
+import type { AnswerSource, Measured } from './lib/answer'
+import { resetScreenNames } from './lib/names'
+import { stubStudio, type Answer } from './test/themeFetch'
+import {
+  NEXT_PROBLEM,
+  PROBLEM,
+  RESULT,
+  SECOND,
+  conclusionOf,
+  firstOf,
+  measuredOf,
+  measuringOf,
+  secondOf,
+  sourceOf,
+  themeOf,
+} from './test/themes'
+
+// 答えを決める画面で, 次の問いに引き継ぐモデルを選ぶところ. 使う人が何もしなくても, 答えに合うほうが
+// 残ることを確かめる
+
+const URL = `/problems/${PROBLEM}/answer`
+const TITLE = '次の問いに引き継ぐモデル'
+
+/** 画面を出し, 測り終えるまで待つ. 確定で送った内容を返す関数を返す */
+async function open(source: AnswerSource, measured: Partial<Measured> = {}) {
+  const done: Answer = [201, { theme: themeOf(), question: SECOND, next: null, failure: null }]
+  const sent = stubStudio({
+    [`GET ${URL}`]: [[200, source]],
+    [`POST /problems/${PROBLEM}/measurement`]: [[200, measuredOf(measured)]],
+    [`POST ${URL}`]: [done],
+  })
+  const onOpenTheme = vi.fn<(theme: string) => void>()
+  const never = vi.fn<() => void>()
+  render(
+    <AnswerPage
+      project={PROBLEM}
+      onOpenStage={never}
+      onOpenProblem={never}
+      onOpenTheme={onOpenTheme}
+      onOpenAnswer={never}
+      onNext={never}
+      onLeave={never}
+    />,
+  )
+  await screen.findByRole('heading', { level: 1 })
+  if (source.measures) await screen.findByTestId('measured-headline')
+  return async (button: string) => {
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(onOpenTheme).toHaveBeenCalled())
+    return sent.findLast((item) => item.path === URL)?.body
+  }
+}
+
+const card = () => within(screen.getByRole('region', { name: TITLE }))
+const radio = (name: string) => card().getByRole('radio', { name })
+const nextLead = () => screen.getByRole('region', { name: '次の問い' })
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetScreenNames()
+})
+
+it('答えに合うほうを先に選び, 答えを替えると一緒に替わり, そのまま確定すると残る', async () => {
+  const confirm = await open(measuringOf())
+  expect(radio('新しいモデル')).toBeChecked()
+  expect(card().getByRole('group')).toHaveAccessibleDescription(
+    '前のモデルは、問題「前の需要」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。',
+  )
+  expect(nextLead()).toHaveTextContent('今の問題のデータと設定を引き継いだ問題を作る')
+
+  fireEvent.click(screen.getByRole('radio', { name: '使えない' }))
+  expect(radio('前のモデル')).toBeChecked()
+  expect(nextLead()).toHaveTextContent(
+    '前のモデルを作った問題「前の需要」のデータと設定を引き継いだ問題を作る',
+  )
+  expect(await confirm('確定する')).toMatchObject({
+    conclusion: { verdict: 'bad', carries: 'previous' },
+  })
+})
+
+it('違うと思えば替えられ, その後に答えを替えても, 選んだものが残る', async () => {
+  const confirm = await open(measuringOf())
+  fireEvent.click(radio('前のモデル'))
+  fireEvent.click(screen.getByRole('radio', { name: '条件付き' }))
+  expect(radio('前のモデル')).toBeChecked()
+  expect(await confirm('確定する')).toMatchObject({
+    conclusion: { verdict: 'unclear', carries: 'previous' },
+  })
+})
+
+it('前のモデルが無い問いでは出さず, 送らない', async () => {
+  const confirm = await open(sourceOf())
+  expect(screen.queryByRole('region', { name: TITLE })).toBeNull()
+  expect(await confirm('確定する')).toMatchObject({ conclusion: { carries: null } })
+})
+
+it('測り終えるまでは, 先に選んでおくほうを決めない', async () => {
+  stubStudio({
+    [`GET ${URL}`]: [[200, measuringOf()]],
+    [`POST /problems/${PROBLEM}/measurement`]: [new Promise<Answer>(() => {})],
+  })
+  const never = vi.fn<() => void>()
+  render(
+    <AnswerPage
+      project={PROBLEM}
+      onOpenStage={never}
+      onOpenProblem={never}
+      onOpenTheme={never}
+      onOpenAnswer={never}
+      onNext={never}
+      onLeave={never}
+    />,
+  )
+  await screen.findByRole('heading', { level: 1 })
+  expect(card().getByText('測り終えると選べます。')).toBeInTheDocument()
+  expect(card().queryByRole('radio')).toBeNull()
+  expect(nextLead()).toHaveTextContent('引き継ぐモデルを作った問題のデータと設定')
+})
+
+it('前の問いで選んだモデルの問題が消えていれば, 代わりに比べているものを 1 か所で伝える', async () => {
+  const lost = /^前の問いで引き継ぐと選んだモデルは、作った問題が消されたので使えません。/
+  await open(measuringOf({ reverted: true }))
+  const compared = within(screen.getByRole('region', { name: '前のモデルとの比較' }))
+  expect(compared.getByText(lost)).toBeInTheDocument()
+  expect(screen.getAllByText(lost)).toHaveLength(1)
+})
+
+it('比較の欄が無い問いでは, 引き継ぐモデルの欄で伝える', async () => {
+  await open(measuringOf({ measures: false, reverted: true }))
+  expect(card().getByText(/^前の問いで引き継ぐと選んだモデルは/)).toBeInTheDocument()
+})
+
+it('前の答えのまま次の問いだけを足すときは, その答えで選んだモデルから始まることを出す', async () => {
+  const problem = { id: NEXT_PROBLEM, name: '前の需要', missing: false }
+  const answered = conclusionOf({ carried: { pick: 'previous', problem, result: RESULT } })
+  await open(
+    measuringOf({
+      measures: false,
+      undecided: { reason: '正解が足りません。', next: '行を足してください。', path: null },
+      theme: themeOf({ questions: [firstOf(), secondOf({ conclusions: [answered] })] }),
+    }),
+  )
+  expect(screen.queryByRole('region', { name: TITLE })).toBeNull()
+  expect(nextLead()).toHaveTextContent('前のモデルを作った問題「前の需要」のデータと設定')
+})

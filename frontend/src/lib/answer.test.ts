@@ -1,6 +1,7 @@
 import {
   FIRST,
   JOB,
+  NEXT_PROBLEM,
   PROBLEM,
   RESULT,
   SECOND,
@@ -29,6 +30,7 @@ import {
   missingFrom,
   outdatedOf,
   ownLimits,
+  pickOf,
   readDraft,
   replacedAnswer,
   settleNext,
@@ -260,6 +262,92 @@ describe('前のモデルと同じ行で測った結果', () => {
     expect(body.question).toMatchObject({ kind: 'choose', margin: 0.01 })
     expect(body.next_question).toMatchObject({ kind: 'choose', margin: 0.01 })
     expect(answerBody(sourceOf(), formOf()).measurement).toBeNull()
+  })
+})
+
+describe('次の問いに引き継ぐモデル', () => {
+  /** 2 つ目の問いを測り終えた画面 */
+  const source = (changed: Partial<Measured> = {}, extra: Partial<AnswerSource> = {}) =>
+    withMeasured(measuringOf(extra), measuredOf(changed))
+  const picked = (from: AnswerSource, touched: Partial<AnswerForm> = {}) =>
+    pickOf(from, formOf(from, touched))
+
+  it('答えに合うほうを先に選んでおく', () => {
+    // 「使ってよいか」は, 選んでいる答えで決める
+    expect(picked(source({ improved: false }))).toBe('new')
+    expect(picked(source(), { verdict: 'unclear' })).toBe('new')
+    expect(picked(source(), { verdict: 'bad' })).toBe('previous')
+    // ほかの問い方は, 新しいモデルへ替える結果かで決める
+    for (const kind of ['choose', 'describe'] as const) {
+      expect(picked(source({ improved: true }), { kind })).toBe('new')
+      expect(picked(source({ improved: false }), { kind })).toBe('previous')
+    }
+    // 測っていなければ, はっきり良いとは言えない
+    const unmeasured = measuringOf({ measures: false })
+    expect(picked(unmeasured, { kind: 'describe' })).toBe('previous')
+    // 選べる前のモデルが無ければ, 何も選ばない
+    expect(picked(source({}, { previous: null }), { pick: 'previous' })).toBeNull()
+  })
+
+  it('使う人が選んだら, 答えを替えても残し, 新しいモデルが替わったら外す', () => {
+    const from = source()
+    const draft = draftOf({ pick: 'previous' }, from)
+    expect(pickOf(from, formFrom(from, draft))).toBe('previous')
+    expect(answerBody(from, formFrom(from, draft)).conclusion?.carries).toBe('previous')
+    // 線を直しただけなら, 選んだまま
+    const lined = source({ draft: { ...measuredOf().draft, answer: '線に届いていません。' } })
+    expect(pickOf(lined, formFrom(lined, draft))).toBe('previous')
+    expect(outdatedOf(lined, draft)).toBeNull()
+    const renewed = source({}, { result: { id: 'r2', level: 'good' } })
+    expect(pickOf(renewed, formFrom(renewed, draft))).toBe('new')
+    // 新しい下書きに替えると, 先に選んでおくほうへ戻る
+    expect(withoutAnswer(from, draft).touched.pick).toBeUndefined()
+    writeDraft(PROBLEM, draft)
+    expect(readDraft(PROBLEM)).toEqual(draft)
+    writeDraft(PROBLEM, { touched: {}, seen: {} })
+  })
+
+  it('答えた後は選んだものを出し, 選び替えると確定し直す', () => {
+    const problem = { id: NEXT_PROBLEM, name: '前の需要', missing: false }
+    const kept = (pick: 'new' | 'previous' | null) => {
+      const answered = conclusionOf({
+        verdict: 'good',
+        carried: pick && { pick, problem, result: RESULT },
+      })
+      const second = secondOf({ conclusions: [answered] })
+      return source({ keeps: true }, { theme: themeOf({ questions: [firstOf(), second] }) })
+    }
+    const before = kept('previous')
+    expect(picked(before)).toBe('previous')
+    expect(isUnchanged(before, formOf(before))).toBe(true)
+    expect(isUnchanged(before, formOf(before, { pick: 'new' }))).toBe(false)
+    // 選べるようになる前の答えは, 新しいモデルを引き継いでいる
+    expect(picked(kept(null))).toBe('new')
+    expect(isUnchanged(kept(null), formOf(kept(null)))).toBe(true)
+    // 答えを「使えない」に替えたら, 答えに合うほうにする
+    expect(picked(kept('new'), { verdict: 'bad' })).toBe('previous')
+    // 前のモデルの問題が消えて選べなくなっても, 答えは変わっていない
+    const lost = { ...before, previous: null }
+    expect(isUnchanged(lost, formOf(lost))).toBe(true)
+  })
+
+  it('返事が届かなかったときは, 選んだモデルまで残っているかを見る', () => {
+    const from = source()
+    const sent = answerBody(from, formOf(from, { pick: 'previous' }))
+    const { carries, ...conclusion } = sent.conclusion!
+    const problem = { id: PROBLEM, name: '需要', missing: false }
+    const saved = (pick: 'new' | 'previous') => {
+      const answered = conclusionOf({
+        ...conclusion,
+        evidence: conclusion.evidence.map((item) => ({ ...item, problem })),
+        carried: { pick, problem, result: RESULT },
+      })
+      const second = secondOf({ ...sent.question, conclusions: [answered], problem })
+      return measuringOf({ theme: themeOf({ questions: [firstOf(), second] }) })
+    }
+    expect(carries).toBe('previous')
+    expect(isSaved(from, sent, saved('previous'))).toBe(true)
+    expect(isSaved(from, sent, saved('new'))).toBe(false)
   })
 })
 

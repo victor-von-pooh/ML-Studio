@@ -23,6 +23,12 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_models import (
+    Model,
+    carried_model,
+    chosen_previous,
+    made_model,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
@@ -300,7 +306,10 @@ async def used_bundle(
     problems: ThemeProblems, theme: Theme, problem: str
 ) -> str:
     """
-    前の問いの答えの根拠にした推論の結果の, 推論パッケージを探す関数
+    渡した問題で作り, 答えの根拠にしたモデルの推論パッケージを探す関数
+
+    評価に使う行を取り分けるモデルなので, その問いで前のモデルを引き継ぐと選んで
+    いても, その問題で作ったモデルを返す
 
     Parameters
     ----------
@@ -324,16 +333,14 @@ async def used_bundle(
     asked = next(
         (item for item in theme.questions if item.problem == problem), None
     )
-    if asked is None:
-        raise Unmatched(NO_RESULT)
-    bundle = await answer_bundle(problems, asked)
+    bundle = await model_bundle(problems, made_model(asked) if asked else None)
 
     return bundle
 
 
 async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
     """
-    問いの答えの根拠にした推論の結果の, 推論パッケージを探す関数
+    問いから次の問いに引き継ぐモデルの, 推論パッケージを探す関数
 
     Parameters
     ----------
@@ -350,22 +357,46 @@ async def answer_bundle(problems: ThemeProblems, asked: Question) -> str:
     Raises
     ----------
     Unmatched
+        used_bundle と同じ場合と, 選んだ前のモデルの問題が残っているかを確かめ
+        られない場合
+    """
+    model = made_model(asked)
+    if chosen_previous(asked) is not None:
+        try:
+            model = carried_model(asked, await problems.names())
+        except StageError as error:
+            raise Unmatched(UNFINISHED) from error
+    bundle = await model_bundle(problems, model)
+
+    return bundle
+
+
+async def model_bundle(problems: ThemeProblems, model: Optional[Model]) -> str:
+    """
+    モデルの推論の結果から, 推論パッケージを探す関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    model: Optional[Model]
+        モデル. 答えの根拠に推論の結果が無ければ None
+
+    Returns
+    ----------
+    bundle: str
+        推論パッケージの識別子
+
+    Raises
+    ----------
+    Unmatched
         used_bundle と同じ場合
     """
-    latest = asked.latest()
-    result = next(
-        (
-            item.id
-            for item in (latest.evidence if latest else [])
-            if item.kind == "result" and asked.problem in (None, item.problem)
-        ),
-        None,
-    )
-    if result is None:
+    if model is None:
         raise Unmatched(NO_RESULT)
     stages = problems.client.for_request(problems.seconds)
     try:
-        body = mapping(await stages.get("infer", f"/results/{result}"))
+        body = mapping(await stages.get("infer", f"/results/{model.result}"))
     except StageError as error:
         gone = error.status == 404
         raise Unmatched(NO_BUNDLE if gone else UNFINISHED) from error

@@ -17,6 +17,12 @@ export type AnswerVerdict = 'good' | 'unclear' | 'bad'
 /** 「使ってよいか」の答えの並び (名前は名前の表の answer_verdicts から引く) */
 export const ANSWER_VERDICTS: readonly AnswerVerdict[] = ['good', 'unclear', 'bad']
 
+/** 次の問いに引き継ぐモデル (答えた問いの新しいモデルか, 前のモデル) */
+export type ModelPick = 'new' | 'previous'
+
+/** 次の問いに引き継ぐモデルの並び (名前は名前の表の model_picks から引く) */
+export const MODEL_PICKS: readonly ModelPick[] = ['new', 'previous']
+
 /** 良い向き */
 export type Better = 'lower' | 'higher'
 
@@ -117,6 +123,13 @@ export interface Basis {
   premises: Premise[]
 }
 
+/** 次の問いに引き継ぐモデルと, それを作った問題と推論の結果 */
+export interface Carried {
+  pick: ModelPick
+  problem: ProblemRef
+  result: string
+}
+
 /** 確定した答え */
 export interface Conclusion {
   version: number
@@ -126,6 +139,8 @@ export interface Conclusion {
   evidence: Evidence[]
   limits: string[]
   next: string | null
+  /** 次の問いに引き継ぐモデル (選んでいなければ null で, 新しいモデルを引き継ぐ) */
+  carried: Carried | null
   basis: Basis
 }
 
