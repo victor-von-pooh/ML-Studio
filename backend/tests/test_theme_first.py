@@ -10,7 +10,14 @@ from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
-from test_answers import CONCLUSION, HANDOFF, NEXT, PROBLEM, brief
+from test_answers import (
+    BRIEF,
+    CONCLUSION,
+    HANDOFF,
+    NEXT,
+    PROBLEM,
+    brief,
+)
 from test_measures import (
     ACCURACY,
     HELD,
@@ -22,7 +29,12 @@ from test_measures import (
 from test_theme_rows import read_rows, write_rows
 
 from ml_studio.answer_api import UNVERIFIED_LINE
-from ml_studio.theme_first import FIRST_REASONS, UNKNOWN_METRIC
+from ml_studio.theme_first import (
+    FIRST_REASONS,
+    KEPT_ROWS,
+    RENEWED_ROWS,
+    UNKNOWN_METRIC,
+)
 from ml_studio.theme_measures import (
     CHANGED_ROWS,
     LOST_BUNDLE,
@@ -30,9 +42,11 @@ from ml_studio.theme_measures import (
     UNSEEN_ROWS,
 )
 from ml_studio.theme_records import AnswerInput
+from ml_studio.theme_reports import RED_RESULT
 from ml_studio.theme_results import ALONE_ROWS
 from ml_studio.theme_rows import BROKEN_BUNDLE, OTHER_DATA, UNFINISHED
 from ml_studio.theme_store import (
+    AGAIN_FILE,
     FIRST_FILE,
     LOST_ROWS,
     NO_EVALUATION,
@@ -95,10 +109,11 @@ class Starting(Measuring):
         verdict: Optional[str],
         seen: dict[str, Any],
         status: int = 201,
+        goes: bool = True,
         **extra: Any,
     ) -> dict[str, Any]:
         """
-        測った結果を見てから, 1 つ目の答えを確定して次の問いへ進む関数
+        測った結果を見てから, 1 つ目の答えを確定する関数
 
         Parameters
         ----------
@@ -108,6 +123,8 @@ class Starting(Measuring):
             見ていた下書き (first の値)
         status: int = 201
             返るはずの状態の数
+        goes: bool = True
+            次の問いへ進むか
         **extra: Any
             上書きする問いの項目
 
@@ -125,11 +142,51 @@ class Starting(Measuring):
                 "verdict": verdict,
                 "evidence": sent_evidence(seen),
             },
-            next_question=NEXT,
+            next_question=NEXT if goes else None,
             measurement=seen["measurement"],
         )
 
         return found
+
+    def retrain(self, turn: int = 1) -> None:
+        """
+        最初の問題で学習し直して, 新しいモデルで推論する関数
+
+        Parameters
+        ----------
+        turn: int = 1
+            新しいモデルが学習に使っていない行 (4 行のうち何番目か. 前のモデル
+            は最初の行)
+
+        Returns
+        ----------
+        None
+        """
+        number = len(self.results) + 1
+        bundle = f"r-{number}"
+        self.bundles = {**self.bundles, f"result-{number}": bundle}
+        self.turns[bundle] = turn
+        self.results.append(
+            brief("good", created_at=f"209{number}-01-01T10:00:00+09:00")
+        )
+        self.meter.hits.setdefault(bundle, hits_of(70))
+
+    def held(self) -> list[list[str]]:
+        """
+        テーマに書いてある, 評価に使う行を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        held: list[list[str]]
+            行
+        """
+        (evaluation,) = self.themes()[0]["evaluations"]
+
+        return read_rows(evaluation["data"]["source"])
 
     def waiting(self) -> list[Path]:
         """
@@ -314,12 +371,18 @@ def test_first_confirmed(answers: Starting) -> None:
     """
     seen = answers.first(0.5)
     (place,) = answers.waiting()
+    store = ThemeStore(answers.directory)
+    rows = store.read_first(PROBLEM)
     done = answers.settle("good", seen, line=0.5)
     theme = done["theme"]
     assert theme["id"] == place.name and answers.waiting() == []
     # 確定した後に, 別の窓が取り分け直しても消さない
-    ThemeStore(answers.directory).drop_first(theme["id"])
+    assert rows is not None
+    store.drop_first(theme["id"])
     assert (place / THEME_FILE).exists() and len(answers.places()) == 1
+    # 記録を消せずに残っても, 確定した後は使わない
+    store.write_first(rows)
+    assert store.read_first(PROBLEM) is None
     evaluation = theme["evaluations"][0]
     assert evaluation["set_aside"]["problem"] == PROBLEM
     assert evaluation["set_aside"]["original"]["source"] == answers.source
@@ -610,8 +673,8 @@ def test_first_unchecked(answers: Starting) -> None:
 
 def test_first_learned(answers: Starting) -> None:
     """
-    答えを確定した後に学習し直して, 評価用の行の一部を学習に使っていたら, その
-    行を除いて測ることを確かめる関数
+    次の問いへ進んだ後に学習し直して, 評価用の行の一部を学習に使っていたら, 行
+    は替えずに, 使った行を除いて測ることを確かめる関数
 
     Parameters
     ----------
@@ -623,17 +686,203 @@ def test_first_learned(answers: Starting) -> None:
     None
     """
     answers.settle("good", answers.first(0.5), line=0.5)
-    answers.bundles = {"result-2": "b-2"}
-    answers.results.append(
-        brief("good", created_at="2099-01-01T10:00:00+09:00")
-    )
-    answers.meter.hits["b-2"] = [None] * 20 + [1] * 60 + [0] * 20
+    answers.retrain()
+    answers.meter.hits["r-2"] = [None] * 20 + [1] * 60 + [0] * 20
+    seen = answers.draft()
+    assert (seen["renewed"], seen["rows"]) == (True, HELD)
     found = answers.measured(PROBLEM, line=0.5)
-    assert answers.draft()["renewed"] is True
+    assert found["report"]["detail"] is None and len(answers.asked) == 1
     assert found["report"]["lead"] == (
         "評価用に取り分けた 100 行のうち、このモデルが学習に使った 20 行を除いた "
         "80 行で測りました。"
     )
+
+
+def test_again_rows(answers: Starting) -> None:
+    """
+    次の問いへ進む前に学習し直したら, 新しいモデルに合わせて取り直した行で測り,
+    答えを確定し直したときだけ, その行を評価に書くことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    first = answers.settle("good", answers.first(0.5), goes=False, line=0.5)
+    before, held = answers.themes(), answers.held()
+    answers.retrain()
+    # 前の行を使っていないので, 除かずに測れる
+    seen = answers.draft()
+    assert (seen["measures"], seen["rows"]) == (True, None)
+    found = answers.measured(PROBLEM, line=0.5)
+    assert found["report"]["detail"] == RENEWED_ROWS
+    assert found["report"]["lead"] == (
+        "モデルが学習に使っていない 100 行で測りました。"
+    )
+    assert found["report"]["rows"][0]["value"] == "0.700"
+    # 線を直しても取り直さない. 確定するまで, テーマには何も書かない
+    raised = answers.measured(PROBLEM, line=0.9, reuse=True)
+    assert raised["verdicts"] == ["bad"]
+    assert len(answers.asked) == 2 and answers.themes() == before
+    store = ThemeStore(answers.directory)
+    rows = store.read_again(first["theme"]["id"], PROBLEM)
+    assert rows is not None and rows.bundle == "r-2"
+    assert store.read_first(PROBLEM) is None
+    # 別の評価のために取り直した行は使わない
+    store.write_first(
+        rows.model_copy(update={"evaluation": "0" * 12}), AGAIN_FILE
+    )
+    found = answers.measured(PROBLEM, line=0.5)
+    assert len(answers.asked) == 3
+
+    done = answers.settle("good", found, line=0.5)
+    question = done["theme"]["questions"][0]
+    assert [
+        read_rows(item["basis"]["evaluation"]["data"]["source"]) == held
+        for item in question["conclusions"]
+    ] == [True, False]
+    assert question["marks"] == [] and answers.held() != held
+    assert store.read_again(first["theme"]["id"], PROBLEM) is None
+    # 次の問いには, 取り直した行を除いた残りを渡し, 前のモデルの値も同じになる
+    problem = str(done["next"]["problem"])
+    rest = {row[0] for row in answers.data_of(problem)}
+    assert rest.isdisjoint(row[0] for row in answers.held())
+    assert {row[0] for row in held} < rest and len(answers.asked) == 3
+    answers.infer(problem, "good")
+    answers.bundles["result-2"] = "r-2"
+    shown = answers.measured(problem, line=0.5)["report"]["rows"]
+    assert (shown[1]["name"], shown[1]["value"]) == ("前のモデル", "0.700")
+
+
+def test_again_data(answers: Starting) -> None:
+    """
+    答えを確定した後にデータの正解を直して学習し直したら, 直す前の正解では測ら
+    ないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.settle("good", answers.first(0.5), goes=False, line=0.5)
+    fixed = [[row[0], "2"] for row in read_rows(answers.source)]
+    write_rows(Path(answers.source), [["member_id", "churned"], *fixed])
+    answers.retrain(0)
+    found = answers.measured(PROBLEM, line=0.5)
+    assert found["report"]["detail"] == RENEWED_ROWS
+    asked = answers.meter.asked[-1][1]["evaluation"]["data"]["source"]
+    assert {row[1] for row in read_rows(asked)} == {"2"}
+    answers.settle("good", found, goes=False, line=0.5)
+    assert {row[1] for row in answers.held()} == {"2"}
+
+
+def test_again_same(answers: Starting) -> None:
+    """
+    学習し直しても評価に使う行が同じなら, 替えずに前の答えと同じ行で測り, 取り直
+    した表を残さないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.settle("good", answers.first(0.5), goes=False, line=0.5)
+    before, places = answers.themes(), answers.places()
+    # 学習し直していなければ, 取り直してもみない
+    assert answers.measured(PROBLEM, line=0.5)["keeps"] is True
+    assert len(answers.asked) == 1
+    answers.retrain(0)
+    for line in (0.5, 0.6):
+        found = answers.measured(PROBLEM, line=line)
+        assert found["report"]["detail"] is None
+    assert len(answers.asked) == 2 and answers.places() == places
+    answers.settle("good", answers.measured(PROBLEM, line=0.5), line=0.5)
+    after = answers.themes()[0]["evaluations"]
+    assert after == before[0]["evaluations"]
+
+
+def test_again_not_taken(answers: Starting) -> None:
+    """
+    行を取り直せなければ, その理由を出して, 前の答えと同じ行で測ることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.settle("good", answers.first(0.5), goes=False, line=0.5)
+    places, split = answers.places(), answers.split
+    answers.retrain()
+    asked: list[str] = []
+
+    async def refuse(bundle: str, body: dict[str, Any]) -> Any:
+        asked.append(bundle)
+        return {"reason": "取り分けられない訳。"}
+
+    answers.split = refuse
+    detail = KEPT_ROWS.format("取り分けられない訳。")
+    for reuse in (False, True):
+        found = answers.measured(PROBLEM, line=0.5, reuse=reuse)
+        assert found["report"]["detail"] == detail
+    assert asked == ["r-2"] and answers.places() == places
+    # もう一度測ると, 取り直しも試し直す
+    answers.split = split
+    found = answers.measured(PROBLEM, line=0.5)
+    assert found["report"]["detail"] == RENEWED_ROWS
+    # 別の窓が取り直した行に替えていたら, 前に見た結果では確定できない
+    answers.retrain(2)
+    assert answers.measured(PROBLEM, line=0.5)["report"] is not None
+    (theme,) = answers.themes()
+    rows = ThemeStore(answers.directory).read_again(theme["id"], PROBLEM)
+    assert rows is not None and rows.bundle == "r-3"
+    refused = answers.settle("good", found, 409, line=0.5)
+    assert refused["detail"] == CHANGED_ROWS
+    assert len(answers.places()) == 2
+
+
+def test_again_lost(answers: Starting) -> None:
+    """
+    取り直した行の表が, 確定する前に消えていたら断り, 前の評価のままにすること
+    を確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    done = answers.settle("good", answers.first(0.5), goes=False, line=0.5)
+    answers.retrain()
+    answers.measured(PROBLEM, line=0.5)
+    store, before = ThemeStore(answers.directory), answers.themes()
+    rows = store.read_again(done["theme"]["id"], PROBLEM)
+    assert rows is not None
+    Path(rows.data.source).unlink()
+    body = AnswerInput.model_validate(answers.body())
+    with pytest.raises(ThemeError) as error:
+        store.answer(PROBLEM, body, rows=rows)
+    assert (error.value.status, error.value.detail) == (409, LOST_ROWS)
+    assert answers.themes() == before
 
 
 def test_first_unmeasured_theme(answers: Starting) -> None:
@@ -659,6 +908,46 @@ def test_first_unmeasured_theme(answers: Starting) -> None:
     assert (seen["measures"], seen["compares"]) == (False, False)
     assert seen["keeps"] is True and seen["verdicts"]
     assert answers.draft(problem)["compares"] is True
+
+    # 次の問いを消してから学習し直しても, 測る問いには変えない
+    theme = seen["theme"]
+    following = theme["questions"][1]["id"]
+    path = f"/themes/{theme['id']}/questions/{following}"
+    answers.call("DELETE", f"{path}?revision={theme['revision']}")
+    answers.retrain()
+    seen = answers.draft()
+    assert (seen["renewed"], seen["measures"]) == (True, False)
+    assert seen["rows"] == HELD
+
+
+def test_red_result(answers: Starting) -> None:
+    """
+    推論の結果の判定が「失敗」なのに, 測った答えが「使ってよい」になるときだけ,
+    違う理由を限界の下書きに入れることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.results = [brief("bad")]
+    head = "推論の結果の判定は「失敗」です。"
+    draft = answers.first(0.5)["draft"]
+    caution = RED_RESULT.format("失敗", BRIEF["points"][0], "accuracy")
+    assert draft["verdict"] == "good" and draft["limits"][0] == caution
+    missed = answers.first(0.9)["draft"]
+    assert missed["verdict"] == "bad"
+    assert not [item for item in missed["limits"] if head in item]
+    answers.detail["brief"] = {**BRIEF, "points": []}
+    caution = RED_RESULT.format("失敗", "", "accuracy")
+    assert answers.first(0.5)["draft"]["limits"][0] == caution
+    answers.results = [brief("good")]
+    draft = answers.first(0.5)["draft"]
+    assert not [item for item in draft["limits"] if head in item]
 
 
 def test_first_store(answers: Starting) -> None:
