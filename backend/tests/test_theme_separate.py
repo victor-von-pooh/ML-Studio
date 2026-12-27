@@ -437,6 +437,9 @@ def test_rows_that_are_not_in_the_data(answers: Separating) -> None:
     answers.problems["f" * 12] = {"name": "別の問題", "theme": None}
     assert answers.held("f" * 12)["rows"] == 0
     assert answers.take("f" * 12, 409) == {"detail": NOTHING_HELD}
+    answers.refusal, answers.reason = None, None
+    assert answers.held(PROBLEM)["total"] == 0
+    assert answers.take(PROBLEM, 409) == {"detail": NOTHING_HELD}
 
 
 def test_data_that_was_not_replaced(answers: Separating) -> None:

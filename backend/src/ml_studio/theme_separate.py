@@ -334,14 +334,17 @@ class Separating:
         ----------
         asked: Optional[Asked]
             問題の付いた問い. 付いていないか, 問いの評価が行を取り分けたもの
-            でなければ None
+            でないか, この問題のデータから取り分けたものなら None
         """
         attached = await run_in_threadpool(self.store.attached, problem)
         evaluation = used_evaluation(*attached) if attached else None
         if attached is None or evaluation is None:
             return None
         used, made = evaluation.data, evaluation.set_aside
-        asked = Asked(*attached, used, made) if used and made else None
+        # 取り分けた元の問題のデータに評価に使う行が入っているのは当たり前
+        if used is None or made is None or made.problem == problem:
+            return None
+        asked = Asked(*attached, used, made)
 
         return asked
 
