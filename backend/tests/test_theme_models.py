@@ -646,22 +646,22 @@ def test_old_record(answers: Carrying) -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "hits", "improved"),
+    ("kind", "hits", "improved", "worsened"),
     [
-        ("describe", hits_of(80), True),
-        ("describe", hits_of(62), False),
-        ("describe", hits_of(40), False),
-        ("choose", hits_of(80), True),
-        ("choose", hits_of(40), False),
-        ("choose", hits_of(60), False),
+        ("describe", hits_of(80), True, False),
+        ("describe", hits_of(62), False, False),
+        ("describe", hits_of(40), False, True),
+        ("choose", hits_of(80), True, False),
+        ("choose", hits_of(40), False, True),
+        ("choose", hits_of(60), False, False),
     ],
 )
 def test_improved(
-    answers: Carrying, kind: str, hits: Hits, improved: bool
+    answers: Carrying, kind: str, hits: Hits, improved: bool, worsened: bool
 ) -> None:
     """
-    前のモデルから新しいモデルへ替える結果かを, 差の幅と選んだ答えから決める
-    ことを確かめる関数
+    前のモデルから新しいモデルへ替える結果かを, 差の幅と選んだ答えから, 悪くなっ
+    たかを, 差の幅から決めることを確かめる関数
 
     Parameters
     ----------
@@ -672,7 +672,9 @@ def test_improved(
     hits: Hits
         新しいモデルの当たり
     improved: bool
-        求める値
+        替える結果か
+    worsened: bool
+        悪くなったか
 
     Returns
     ----------
@@ -680,10 +682,11 @@ def test_improved(
     """
     problem = answers.begin()
     # 測り終えるまでは決めない
-    assert answers.draft(problem)["improved"] is False
+    before = answers.draft(problem)
+    assert (before["improved"], before["worsened"]) == (False, False)
     answers.meter.hits["b-2"] = hits
     found = answers.measured(problem, kind=kind)
-    assert found["improved"] is improved
+    assert (found["improved"], found["worsened"]) == (improved, worsened)
 
 
 @pytest.mark.parametrize("lost", ["unchecked", "previous", "all"])

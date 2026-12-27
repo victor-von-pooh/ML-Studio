@@ -324,9 +324,9 @@ def sided_draft(measured: Measured, kind: str) -> str:
     return draft
 
 
-def is_chosen(reply: Mapping[str, Any]) -> bool:
+def preferred(reply: Mapping[str, Any]) -> str:
     """
-    見比べた数から, 新しいモデルのほうが良いと言えるかを返す関数
+    見比べた数から, どちらのモデルのほうが良いと言えるかを返す関数
 
     Parameters
     ----------
@@ -335,12 +335,12 @@ def is_chosen(reply: Mapping[str, Any]) -> bool:
 
     Returns
     ----------
-    chosen: bool
-        言えれば True
+    chosen: str
+        first (新しいモデル), second (前のモデル), same, unknown のどれか
     """
-    chosen = mapping(reply.get("answer")).get("answer") == "first"
+    chosen = text(mapping(reply.get("answer")).get("answer")) or "unknown"
 
-    return bool(chosen)
+    return chosen
 
 
 def sided_choices(

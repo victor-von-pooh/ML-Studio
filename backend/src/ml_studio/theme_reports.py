@@ -48,6 +48,7 @@ from ml_quest.verdict import KIND_SHORT_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
+from ml_studio.theme_gains import GAIN_KEY, loses_gain
 from ml_studio.theme_period import (
     EVEN_PERIOD,
     RED_PERIOD,
@@ -313,6 +314,18 @@ UNSURE_WIDTH = (
 )
 SAME_WIDTH = "。差の幅は「{}」から「{}」までです。"
 
+# 損得で行動を決める問題の, 前のモデルからの得の差の文. {} は順に, 数えた単位, 大き
+# さ, 増えたか減ったか. 項目は良くなったのに得が減ったときは, 「良くなりました」とは
+# 書かず, GAIN_LOST を挟んで得の文を続ける
+GAIN_MOVED = "得は、測った 1 {}あたり {}{}ました"
+GAIN_SAME = "得は変わりませんでした"
+GAIN_LOST = "一方で、"
+
+# 項目は良くなったのに得が減ったときの, 「どれにするか」の答えとその理由.
+# どちらを選ぶかは人が決めるので, 確定はできるようにする
+SPLIT_ANSWER = "split"
+SPLIT_CHOICE = "どちらのモデルを選ぶかは、数だけでは決められません。"
+
 # 「どれにするか」の答えの, 初めの文 (first は新しいモデル, second は前のモデル)
 CHOICE_HEADS = {
     "first": "新しいモデルを選びます。",
@@ -347,6 +360,7 @@ class Words(NamedTuple):
 HIT_WORDS = Words("多く", "多い", "少なく", "少ない")
 RATE_WORDS = Words("高く", "高い", "低く", "低い")
 SIZE_WORDS = Words("大きく", "大きい", "小さく", "小さい")
+GAIN_WORDS = Words("増え", "増える", "減り", "減る")
 
 # 推論の結果の判定が「失敗」なのに, 測った答えが「使ってよい」になるときの文. 答え
 # は問いで選んだ測り方で決めるので変えない. 2 つ目には推論の結果の数が入る
@@ -586,7 +600,9 @@ def gap_side(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
     return side
 
 
-def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
+def gap_text(
+    gap: Mapping[str, Any], metric: Mapping[str, Any], loses: bool = False
+) -> str:
     """
     前のモデルとの差を, 1 つか 2 つの文にする関数
 
@@ -599,6 +615,9 @@ def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
         測る API の gap (値は 新しいモデル - 前のモデル)
     metric: Mapping[str, Any]
         測った結果の主な項目
+    loses: bool = False
+        得が減ったか (loses_gain の値). 減っていれば, 項目が良い側に動いて
+        も「良くなりました」とは書かない
 
     Returns
     ----------
@@ -623,24 +642,25 @@ def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
         (words.more if value > 0 else words.less),
     )
     side = gap_side(gap, metric)
+    moved = (
+        HIT_MOVED.format(amount, way)
+        if hits
+        else METRIC_MOVED.format(name, amount, way)
+    )
 
     # はっきり良いか悪いとき. 幅は大きさの小さい端から書く
     if side != "unsure":
         good, bad = (HIT_GOOD, HIT_BAD) if hits else (METRIC_GOOD, METRIC_BAD)
         head = good if side == "reached" else bad
         parts = (amount,) if hits else (name, amount, way)
+        claimed = moved if side == "reached" and loses else head.format(*parts)
         near, far = amounts if abs(ends[0]) <= abs(ends[1]) else amounts[::-1]
         width = f"{near}〜{far}"
-        return head.format(*parts) + CLEAR_WIDTH.format(
-            width + (" 件" if hits else "")
-        )
+        return claimed + CLEAR_WIDTH.format(width + (" 件" if hits else ""))
 
+    head = moved
     if value == 0:
         head = HIT_SAME if hits else METRIC_SAME.format(name)
-    elif hits:
-        head = HIT_MOVED.format(amount, way)
-    else:
-        head = METRIC_MOVED.format(name, amount, way)
     if not ends:
         return f"{head}。{gap['reason'] or ''}"
     if ends == [0, 0]:
@@ -654,6 +674,51 @@ def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
     improved = (value > 0) is raised
     claim = "良くなった" if improved else "悪くなった"
     sentence = head + UNSURE_WIDTH.format(first, last, claim)
+
+    return sentence
+
+
+def gain_text(reply: Mapping[str, Any]) -> str:
+    """
+    前のモデルから得がどれだけ変わったかの文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_gain で得の差を足したもの
+
+    Returns
+    ----------
+    sentence: str
+        得の差の文. 得を求めていなければ空
+    """
+    gain = mapping(reply.get(GAIN_KEY))
+    if not gain:
+        return ""
+    value, ends = gain["value"], [gain["low"], gain["high"]]
+    if None in ends:
+        ends = []
+    money = f" {gain['money']}" if gain["money"] else " "
+    decimals = decimals_of([value, *gain["values"]], "ratio")
+    amount, *amounts = amount_texts([value, *ends], decimals)
+    more = value > 0
+    way = GAIN_WORDS.more if more else GAIN_WORDS.less
+    unit = reply["measurement"]["unit"]
+    head = (
+        GAIN_SAME
+        if value == 0
+        else GAIN_MOVED.format(unit, f"{amount}{money}", way)
+    )
+    if not ends or ends == [0, 0]:
+        return f"{head}。"
+    if gain["side"] != "unsure":
+        near, far = amounts if more else amounts[::-1]
+        return head + CLEAR_WIDTH.format(f"{near}〜{far}{money.rstrip()}")
+    shown = edge_texts(ends, amounts, GAIN_WORDS, money)
+    if value == 0:
+        return head + SAME_WIDTH.format(*shown)
+    claim = "増えた" if more else "減った"
+    sentence = head + UNSURE_WIDTH.format(*shown, claim)
 
     return sentence
 
@@ -1379,7 +1444,8 @@ def careful_reply(
     かめられないときは, 新しいモデルも選ばない. 学習に使った行では実際より良く測
     れるので, 前のモデルより良いとも, 差が無いとも言い切れない. 前のモデルのほう
     が良いときは変えない. 前のモデルで確かめられないとき (previous_untraced) は逆
-    に, 新しいモデルのほうが良いときだけを残す
+    に, 新しいモデルのほうが良いときだけを残す. 項目は新しいモデルのほうが良くて
+    も得が減っていれば, どちらも選ばず, 人が決める
 
     推論の段階の答えに 1 度だけ通す. 見分けられないと後で分かったとき
     (untraced_reply) も, 印を付け終えてから通す
@@ -1413,6 +1479,13 @@ def careful_reply(
         careful["answer"] = "unknown"
         careful["reasons"] = [UNCHECKED_PREVIOUS]
         careful["missing"] = [PREVIOUS_AGAIN]
+    elif (
+        answer["answer"] == "first"
+        and BETTER in answer["reasons"]
+        and loses_gain(reply)
+    ):
+        careful["answer"] = SPLIT_ANSWER
+        careful["reasons"] = [SPLIT_CHOICE]
     if not checked:
         limits = dict.fromkeys([*careful["limits"], NOT_CHECKED])
         careful["limits"] = list(limits)
@@ -1629,18 +1702,20 @@ def headline(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     sentence: str
-        差の文. 比べられなければ理由の初めの文 (答えと根拠にも残すので, 読み返
-        すときに要らない, 次にすることの文は入れない). 前のモデルが無い 1 つ目
-        の問いでは, 測った値の文
+        差の文と, 損得で行動を決める問題では得の差の文. 比べられなければ理由の
+        初めの文 (答えと根拠にも残すので, 読み返すときに要らない, 次にすることの
+        文は入れない). 前のモデルが無い 1 つ目の問いでは, 測った値の文
     """
     if reply.get("first"):
         return first_headline(reply["measurement"]["metrics"][0])
     reasons = gap_reasons(reply)
-    sentence = (
-        gap_text(reply["gap"], reply["measurement"]["metrics"][0])
-        if reasons is None
-        else NO_GAP.format("".join(reasons[:1]))
-    )
+    if reasons is not None:
+        return NO_GAP.format("".join(reasons[:1]))
+    gap, metric = reply["gap"], reply["measurement"]["metrics"][0]
+    loses = loses_gain(reply)
+    better = gap_side(gap, metric) == "reached"
+    turn = GAIN_LOST if loses and better else ""
+    sentence = f"{gap_text(gap, metric, loses)}{turn}{gain_text(reply)}"
 
     return sentence
 
@@ -1663,8 +1738,8 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
     improved: bool
         「どれにするか」では, 新しいモデルを選ぶ答えなら True. ほかは, 前のモデル
         よりはっきり良いと測れていれば True. 比べられないとき, 学習に使った行が混
-        ざっていないかを確かめられないときと, 新しいモデルが守る線を割っているとき
-        は False
+        ざっていないかを確かめられないとき, 新しいモデルが守る線を割っているときと,
+        得が減ったときは False
     """
     if kind == "choose":
         return bool(mapping(reply.get("answer")).get("answer") == "first")
@@ -1672,9 +1747,37 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
         return False
     broken, _ = guard_state(reply["measurement"])
     side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])
-    improved = broken is None and side == "reached"
+    kept = broken is None and not loses_gain(reply)
+    improved = kept and side == "reached"
 
     return improved
+
+
+def is_worsened(reply: Mapping[str, Any]) -> bool:
+    """
+    測った結果が, 前のモデルより悪くなったかを返す関数
+
+    「使ってよいか」で線に届いていても, 悪くなったモデルから次の問いを始めないため
+    に使う
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    worsened: bool
+        得が減ったか, 前のモデルよりはっきり悪いと測れていれば True. 比べられないと
+        きと, 前のモデルが学習に使った行を見分けられないとき (前のモデルのほうが実際
+        より良く測れているかもしれない) は, 得が減っていなければ False
+    """
+    if gap_reasons(reply) is not None or reply.get("previous_untraced"):
+        return loses_gain(reply)
+    side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])
+    worsened = loses_gain(reply) or side == "missed"
+
+    return worsened
 
 
 def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:

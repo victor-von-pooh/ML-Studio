@@ -117,6 +117,7 @@ const untried = (trials: Partial<Trials> = {}, changed: Partial<Measured> = {}):
     fixed: [NOT_TRIED],
     ground: '',
     improved: false,
+    worsened: false,
     ...changed,
   })
 
@@ -152,6 +153,7 @@ const tried = (trials: Partial<Trials> = {}, changed: Partial<Measured> = {}): M
       fixed: [SIMULATED],
       unfit: [NOT_TRIED],
       improved: true,
+      worsened: false,
       ...changed,
     },
   )

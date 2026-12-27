@@ -59,6 +59,8 @@ interface AnswerParts {
   unfit: string[]
   /** 測った結果が, 前のモデルから新しいモデルへ替えるものか (測れていなければ偽) */
   improved: boolean
+  /** 前のモデルより悪くなったか (前のモデルのほうが良いと言えるか, 損得で行動を決める問題で得が減った. 測れていなければ偽) */
+  worsened: boolean
 }
 
 /** 答えの下書きの欄 */
@@ -260,7 +262,7 @@ export const EMPTY_DRAFT: AnswerDraft = { touched: {}, seen: {} }
  */
 export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
   if (measured === null) return source
-  const { draft, verdicts, undecided, ground, needs_line, keeps, improved } = measured
+  const { draft, verdicts, undecided, ground, needs_line, keeps, improved, worsened } = measured
   return {
     ...source,
     verdicts,
@@ -272,6 +274,7 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     fixed: measured.fixed,
     unfit: measured.unfit,
     improved,
+    worsened,
     measurement: measured.measurement,
     measured_name: measured.name,
     draft: { ...source.draft, ...draft },
@@ -687,8 +690,8 @@ export const isReplaced = (source: AnswerSource): boolean =>
  *
  * 前に確定した答えを変えていなければ, そのとき選んだもの (選べるようになる前の答えには無い). 「使ってよいか」では「使えない」なら前のモデルで,
  * ほかは新しいモデル. ただし, 線に届かず「使えない」になっても, 前のモデルよりはっきり良ければ新しいモデル (悪いほうから次の問いを始めないため).
- * 測った結果より控えめに「使えない」と答えたときは, 数に表れない都合があるので前のモデル. ほかの問い方では, 測った結果が新しいモデルへ替えるもので
- * なければ前のモデル
+ * 線に届いていても, 前のモデルより悪くなっていれば前のモデル. 測った結果より控えめに「使えない」と答えたときは, 数に表れない都合があるので前の
+ * モデル. ほかの問い方では, 測った結果が新しいモデルへ替えるものでなければ前のモデル
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -700,7 +703,7 @@ export function pickOf(source: AnswerSource, form: AnswerForm): ModelPick | null
   const verdict = verdictOf(source, form)
   const kept = keptAnswer(source)
   if (kept?.carried && kept.verdict === verdict) return kept.carried.pick
-  const usable = form.kind === 'usable' && source.draft.verdict !== 'bad'
+  const usable = form.kind === 'usable' && source.draft.verdict !== 'bad' && !source.worsened
   const renews = usable ? verdict !== 'bad' : source.improved
   return renews ? 'new' : 'previous'
 }

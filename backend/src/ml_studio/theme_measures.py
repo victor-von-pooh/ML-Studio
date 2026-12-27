@@ -48,6 +48,7 @@ from ml_studio.theme_columns import (
 )
 from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
+from ml_studio.theme_gains import with_gain
 from ml_studio.theme_models import previous_question
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_policies import read_used
@@ -731,7 +732,15 @@ class Measures:
             MEASURE_SECONDS,
         )
 
-        return Measured(compared)
+        gained = await with_gain(
+            self.problems.owner.for_request(self.problems.seconds),
+            compared,
+            (subject.bundle, subject.other),
+            subject.evaluation,
+            MEASURE_SECONDS,
+        )
+
+        return Measured(gained)
 
     async def measure_widened(
         self,

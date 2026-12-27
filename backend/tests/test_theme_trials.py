@@ -1169,6 +1169,13 @@ def test_describe(answers: Trying) -> None:
             "使ってよい線の 90% に届いています。",
         ),
         (50, 0.9, ["bad"], "使ってよい線の 90% に届いていません。"),
+        # 線に届いていても, 前の方策よりはっきり悪い
+        (
+            50,
+            0.3,
+            ["good", "unclear", "bad"],
+            "使ってよい線の 30% に届いています。",
+        ),
         (
             4,
             0.95,
@@ -1210,6 +1217,7 @@ def test_usable(
     seen = answers.seen(problem, "usable", line=line)
     assert shown in seen["trials"]["headline"]
     assert seen["verdicts"] == verdicts
+    assert seen["worsened"] is (losses == 50)
     assert UNCHECKED_LINE in seen["unfit"]
     assert answers.seen(problem, "usable")["undecided"]["reason"] == NO_LINE
     sent: dict[str, Any] = {"kind": "usable", "line": line}

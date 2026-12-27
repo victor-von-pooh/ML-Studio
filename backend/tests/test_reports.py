@@ -28,6 +28,7 @@ from ml_studio.theme_reports import (
     careful_reply,
     gap_text,
     is_improved,
+    is_worsened,
     measured_cautions,
     measured_evidence,
     measured_notes,
@@ -475,6 +476,43 @@ def test_broken_guard_is_not_improved(
     reply = reply_of(measurement=measurement)
     assert is_improved(reply, "usable") is improved
     assert is_improved(reply, "describe") is improved
+
+
+@pytest.mark.parametrize(
+    ("changed", "worsened"),
+    [
+        ({"gap": gap_of(0.08, 0.05, 0.12)}, False),
+        ({"gap": gap_of(-0.02, -0.05, 0.01)}, False),
+        ({"gap": gap_of(-0.08, -0.12, -0.05)}, True),
+        # 前のモデルが学習に使った行を見分けられなければ, 差は前のモデルに有利に出る
+        (
+            {"gap": gap_of(-0.08, -0.12, -0.05), "previous_untraced": True},
+            False,
+        ),
+        # 前のモデルを測れていない
+        ({"gap": None, "gap_reason": "列が合いません。"}, False),
+        # 項目は良くなったが, 得が減った
+        ({"gain": {"value": -48.0}}, True),
+        ({"gain": {"value": 48.0}}, False),
+    ],
+)
+def test_worsened(changed: dict[str, Any], worsened: bool) -> None:
+    """
+    前のモデルよりはっきり悪いか, 得が減ったときだけ, 悪くなったとすることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    changed: dict[str, Any]
+        返事の上書きする項目
+    worsened: bool
+        求める値
+
+    Returns
+    ----------
+    None
+    """
+    assert is_worsened(reply_of(**changed)) is worsened
 
 
 def test_cautions() -> None:
