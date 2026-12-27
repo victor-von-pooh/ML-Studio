@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, NamedTuple, Optional
 
-from ml_quest import METRIC_NAMES
+from ml_quest import METRIC_NAMES, decision_threshold
 from ml_quest.check import GENERATE_KINDS
 from pydantic import ValidationError
 
@@ -60,6 +60,19 @@ RECALL_NOTE = (
     "答えは良くても「条件付き」までになります。"
 )
 METRIC_NOTES = {"loss": LOSS_NOTE, "recall": RECALL_NOTE}
+
+# 当たりと答える行を損得で決める問題で, 測る項目の下書きにするものと, 選んだとき
+# に添える文. 常に多い方の答えを返すやり方は accuracy が高いので, 損得で決めた答え
+# は, 役に立つモデルでも accuracy では負けやすい
+GAIN_METRIC = "precision"
+GAIN_ACCURACY_NOTE = (
+    "この問題は「{positive}」と答える行を損得で決めるので、accuracy は低く出る"
+    "のが普通です。この項目だけでは、使ってよいかを決められません。"
+)
+GAIN_LINE_NOTE = (
+    "この問題の損得では、precision が {value:.3g}（{percent:.3g}%）を超えると、"
+    "行動 1 件あたりで得が出ます。"
+)
 
 # 1 件に 1 つの正解が無い推論の結果に付く節. あれば, 評価に使う行で測れない
 SPECIAL_SECTIONS = (
@@ -327,6 +340,71 @@ def evaluation_draft(settings: Settings, eyed: bool = False) -> dict[str, Any]:
     return evaluation
 
 
+def gain_decision(
+    settings: Settings, detail: Mapping[str, Any]
+) -> Optional[dict[str, Any]]:
+    """
+    評価に使う行でも, 当たりと答える行を損得で決めて測る問題の, 決め方を返す関数
+
+    ML-Provide の decision_rule と同じ条件で見る. 損得に直すところが無く, 当たり
+    のクラスが推論パッケージにあることは, 推論の段階が同じ型で決められたことで
+    分かる
+
+    Parameters
+    ----------
+    settings: Settings
+        問題の設定
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    decision: Optional[dict[str, Any]]
+        問題の設定の意思決定. 損得で決めて測らない問題なら None
+    """
+    # PyTorch を読むので, 使うときに読む
+    from ml_provide.decided import DECIDED_TYPES
+
+    asked = mapping(mapping(settings.handoff.get("inference")).get("decision"))
+    used = mapping(mapping(detail.get("decision")).get("decision"))
+    # 効果が確率の差なら, 当たりの確率だけでは行動するかが決まらない
+    same = all(
+        rule.get("type") in DECIDED_TYPES
+        and rule.get("effect_kind") != "uplift"
+        for rule in (asked, used)
+    )
+    decision = asked if same and asked.get("positive") is not None else None
+
+    return decision
+
+
+def gain_notes(decision: Mapping[str, Any]) -> dict[str, str]:
+    """
+    損得で決めて測る問題で, 測る項目を選んだときに添える文を作る関数
+
+    Parameters
+    ----------
+    decision: Mapping[str, Any]
+        gain_decision の値
+
+    Returns
+    ----------
+    notes: dict[str, str]
+        項目の名前から文. precision の文は, 損得が列の名前で境が 1 つに決まらない
+        か, どの行も得にならなければ入れない
+    """
+    notes = {
+        "accuracy": GAIN_ACCURACY_NOTE.format(positive=decision["positive"])
+    }
+    line = mapping(decision_threshold(dict(decision))).get("value")
+    if line is not None and 0 < line < 1:
+        notes[GAIN_METRIC] = GAIN_LINE_NOTE.format(
+            value=line, percent=line * 100
+        )
+
+    return notes
+
+
 def metric_choices(
     settings: Settings, detail: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
@@ -359,12 +437,14 @@ def metric_choices(
         if name in METRIC_CHOICES
         and (positive is not None or name not in POSITIVE_METRICS)
     ]
+    decision = gain_decision(settings, detail)
+    notes = METRIC_NOTES | (gain_notes(decision) if decision else {})
     choices = [
         {
             "name": name,
             "label": f"{METRIC_NAMES.get(name, name)}（{words}）",
             "better": better,
-            "note": METRIC_NOTES.get(name),
+            "note": notes.get(name),
         }
         for name in names
         for words, better in [METRIC_CHOICES[name]]
@@ -374,7 +454,9 @@ def metric_choices(
 
 
 def metric_draft(
-    metric: Mapping[str, Any], choices: Sequence[Mapping[str, Any]]
+    metric: Mapping[str, Any],
+    choices: Sequence[Mapping[str, Any]],
+    gains: bool = False,
 ) -> dict[str, Any]:
     """
     測れる項目の中から, 測る項目の下書きを選ぶ関数
@@ -385,18 +467,22 @@ def metric_draft(
         学習の指標から作った下書き
     choices: Sequence[Mapping[str, Any]]
         metric_choices の値
+    gains: bool = False
+        当たりと答える行を損得で決めて測る問題か (gain_decision の値があるか)
 
     Returns
     ----------
     draft: dict[str, Any]
         name と better. 学習の指標が, 測れて, 全てのやり方と比べられるものなら
-        そのまま使い, でなければ最初の選択肢 (分類では accuracy) にする
+        そのまま使い, でなければ最初の選択肢 (分類では accuracy) にする. 損得で
+        決めて測る問題では, 線を書ける指標 (loss の他) をそのまま使い, でなけれ
+        ば GAIN_METRIC にする
     """
-    kept = not choices or any(
-        item["name"] == metric["name"] and item["note"] is None
-        for item in choices
-    )
-    chosen = metric if kept else choices[0]
+    hard = {"loss"} if gains else set(METRIC_NOTES)
+    names = [item["name"] for item in choices]
+    kept = not choices or metric["name"] in set(names) - hard
+    first = names.index(GAIN_METRIC) if gains and GAIN_METRIC in names else 0
+    chosen = metric if kept else choices[first]
     draft = {"name": chosen["name"], "better": chosen["better"]}
 
     return draft

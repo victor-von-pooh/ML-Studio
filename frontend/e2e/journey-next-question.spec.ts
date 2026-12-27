@@ -113,7 +113,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await solve(page, opened, name, projectDir, made)
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
-  // いない行を取り分けて測り, 値と幅を出す
+  // いない行を取り分けて測り, 値と幅を出す. 損得で連絡する相手を決める問題なので, precision から始まる
   await page
     .getByRole('region', { name: '次にすること' })
     .getByRole('link', { name: '結論を確定して、次の問いへ進む' })
@@ -121,7 +121,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(page).toHaveURL(new RegExp(`/themes/next\\?project=${opened}$`))
   const first = page.getByRole('region', { name: '測った結果' })
   const headline = page.getByTestId('measured-headline')
-  await expect(headline).toHaveText(/^accuracy は \d\.\d+（\d\.\d+〜\d\.\d+）です。$/, {
+  await expect(headline).toHaveText(/^precision は \d\.\d+（\d\.\d+〜\d\.\d+）です。$/, {
     timeout: 60_000,
   })
   await expect(first).toContainText(/モデルが学習に使っていない \d+ 行で測りました。/)
@@ -309,7 +309,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await expect(questions.nth(1)).toContainText(
     `評価用の同じ ${held} 行で測りました。前のデータに無かった列（calls_growth）の値は`,
   )
-  await expect(questions.nth(1)).toContainText('accuracy は、新しいモデルが')
+  await expect(questions.nth(1)).toContainText('precision は、新しいモデルが')
   await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
   expect(errors).toEqual([])
 })
