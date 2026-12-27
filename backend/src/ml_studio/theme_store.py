@@ -38,6 +38,7 @@ from ml_studio.theme_records import (
     FORMAT_VERSION,
     VERDICT_NAMES,
     AnswerInput,
+    Carried,
     Conclusion,
     ConclusionBase,
     ConclusionInput,
@@ -54,6 +55,7 @@ from ml_studio.theme_records import (
     QuestionEdit,
     QuestionInput,
     Seen,
+    Separated,
     SetAside,
     Theme,
     ThemeEdit,
@@ -647,15 +649,13 @@ def build_question(
         )
 
     premises = pick_premises(theme, data.premises)
+    same = before if before and before.problem == data.problem else None
     question = Question(
         **data.model_dump(exclude={"premises", "revision"}),
         id=before.id if before else new_id(),
-        # 別の問題に替えたら, 渡したデータの記録は当てはまらない
-        passed=(
-            before.passed
-            if before and before.problem == data.problem
-            else None
-        ),
+        # 別の問題に替えたら, 渡したデータと除き直した行の記録は当てはまらない
+        passed=same.passed if same else None,
+        separated=same.separated if same else None,
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -728,6 +728,7 @@ def conclude(
     question: Question,
     data: ConclusionBase,
     needs_line: bool = True,
+    carried: Optional[Carried] = None,
 ) -> None:
     """
     問いの結論を確定し, 前の結論の後ろに足す関数
@@ -742,6 +743,8 @@ def conclude(
         結論
     needs_line: bool = True
         「使ってよい」と確定するのに, 問いの線が要るか
+    carried: Optional[Carried] = None
+        次の問いに引き継ぐモデル. 選んでいなければ None
 
     Returns
     ----------
@@ -757,7 +760,8 @@ def conclude(
     basis = current_basis(theme, question)
     question.conclusions.append(
         Conclusion(
-            **data.model_dump(exclude={"revision"}),
+            **data.model_dump(exclude={"revision", "carries", "previous"}),
+            carried=carried,
             basis=basis,
             version=latest.version + 1 if latest else 1,
             confirmed_at=now_stamp(),
@@ -1774,6 +1778,7 @@ class ThemeStore:
         question_id: str,
         data: ConclusionInput,
         needs_line: bool = True,
+        carried: Optional[Carried] = None,
     ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
@@ -1788,6 +1793,8 @@ class ThemeStore:
             結論と, 見ていたテーマのバージョン
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
+        carried: Optional[Carried] = None
+            次の問いに引き継ぐモデル. 選んでいなければ None
 
         Returns
         ----------
@@ -1803,7 +1810,7 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
-            conclude(theme, question, data, needs_line)
+            conclude(theme, question, data, needs_line, carried)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -1864,6 +1871,7 @@ class ThemeStore:
         data: AnswerInput,
         needs_line: bool = True,
         rows: Optional[FirstRows] = None,
+        carried: Optional[Carried] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -1883,6 +1891,8 @@ class ThemeStore:
         rows: Optional[FirstRows] = None
             まだテーマに付いていない問題を測るために, 先に取り分けた行. 作る
             テーマの評価に使う. 取り分けていなければ None
+        carried: Optional[Carried] = None
+            次の問いに引き継ぐモデル. 選んでいなければ None
 
         Returns
         ----------
@@ -1915,7 +1925,7 @@ class ThemeStore:
             )
             theme.questions[theme.questions.index(before)] = question
             if data.conclusion is not None:
-                conclude(theme, question, data.conclusion, needs_line)
+                conclude(theme, question, data.conclusion, needs_line, carried)
             latest = question.latest()
             if latest is None:
                 raise ThemeError(400, NO_ANSWER)
@@ -1970,6 +1980,7 @@ class ThemeStore:
         problem: str,
         before: Optional[str] = None,
         passed: Optional[Passed] = None,
+        separated: Optional[Separated] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -1986,6 +1997,8 @@ class ThemeStore:
             問いに付いていた, 消えた問題の識別子. 付いていなければ None
         passed: Optional[Passed] = None
             作った問題に渡したデータの記録
+        separated: Optional[Separated] = None
+            渡すデータから, 評価に使う行を除き直した記録
 
         Returns
         ----------
@@ -2005,6 +2018,56 @@ class ThemeStore:
                 raise ThemeError(409, TAKEN_QUESTION)
             question.problem = problem
             question.passed = passed
+            question.separated = separated
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
+    def separate(
+        self,
+        theme_id: str,
+        question_id: str,
+        problem: str,
+        separated: Separated,
+        passed: Passed,
+    ) -> StoredTheme:
+        """
+        問題のデータから評価に使う行を除き直したことを, 問いに記録する関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            問いの識別子
+        problem: str
+            除き直した問題の識別子
+        separated: Separated
+            除き直した記録
+        passed: Passed
+            除いた行の数. 問題を作ったときには除けなかった問いで, 比べられない
+            理由の代わりに残す
+
+        Returns
+        ----------
+        stored: StoredTheme
+            記録したテーマ. 確定した答えに, 新しい見直しの印は付かない
+
+        Raises
+        ----------
+        ThemeError
+            無い問いは 404, 別の問題に替わっていれば 409, ほかは change と同じ
+            場合
+        """
+
+        def edit(theme: Theme) -> None:
+            question = get_question(theme, question_id)
+            if question.problem != problem:
+                raise ThemeError(409, CHANGED_THEME)
+            question.separated = separated
+            if question.passed is None or question.passed.reason is not None:
+                question.passed = passed
 
         stored = self.change(theme_id, None, edit)
 

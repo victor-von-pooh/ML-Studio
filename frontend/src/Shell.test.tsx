@@ -4064,6 +4064,128 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(here()).toBe(`/overview?project=${NEXT}`)
   })
 
+  describe('列を足したデータに, 評価用の行が入っているとき', () => {
+    const held = {
+      rows: 360,
+      total: 360,
+      others: 0,
+      rest_rows: 2040,
+      columns: ['calls'],
+      reason: null,
+    }
+    const passed = { evaluation_rows: 360, rest_rows: 2040, excluded_rows: 0, reason: null }
+    const TITLE = '学習の前に、評価用の 360 行をデータから除く'
+    const TAKE = '評価用の行を除いたデータに替える'
+    const asked = () => studio.urls.filter((url) => url.endsWith('/evaluation-rows'))
+
+    /** 2 つ目の問いの問題. 学習の段階の状態と, 答えを確定したかを替えられる */
+    const show = (train: string, answered = false, rows: unknown = held, data = 'done') => {
+      mockProblems([second])
+      const progress = { problem: done, data: mark(data), model: done, train: mark(train) }
+      const theme = { ...link, order: 2, answered, next: null, passed }
+      const body = { ...derivedOverview(NEXT), name: second.name, theme, progress }
+      studio.byId[NEXT] = { status: 200, body }
+      studio.byId['evaluation-rows'] = { status: 200, body: rows }
+    }
+
+    it('段階の画面で学習の前に知らせ, 除いたデータに替えて画面を作り直す', async () => {
+      show('none')
+      // データの分析の段階は, 開いたデータの画面の URL に移っている
+      window.history.replaceState(null, '', `/data/sources/old?tab=recipe&project=${NEXT}`)
+      render(<Shell />)
+      const bar = await screen.findByTestId('held-rows')
+      expect(bar).toHaveTextContent(TITLE)
+      expect(bar).not.toHaveTextContent('一緒に除きます')
+      // 次にすることは 1 つだけ出す
+      expect(screen.getAllByRole('region', { name: '次にすること' })).toEqual([bar])
+
+      const mounts = stage.mounts
+      studio.byId[NEXT]!.body = { ...(studio.byId[NEXT]!.body as object), updated_at: '新しい' }
+      fireEvent.click(within(bar).getByRole('button', { name: TAKE }))
+      expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
+        '評価用の 360 行を除いた 2,040 行に替えました。',
+      )
+      await waitFor(() => expect(stage.mounts).toBe(mounts + 1))
+      // 消えた前のデータの画面ではなく, 段階の頭から開き直す
+      expect(here()).toBe(`/data?project=${NEXT}`)
+      // 別の段階へ移ったら, 替えたことの知らせは消える
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: '段階' })).getByRole('link', {
+          name: /問題の設定/,
+        }),
+      )
+      await waitFor(() => expect(screen.queryByTestId('held-rows-note')).toBeNull())
+    })
+
+    it('ほかの段階では, 開いている画面のまま作り直す', async () => {
+      show('none')
+      const place = `/model/designs/1?project=${NEXT}`
+      window.history.replaceState(null, '', place)
+      render(<Shell />)
+      const mounts = stage.mounts
+      fireEvent.click(await screen.findByRole('button', { name: TAKE }))
+      await waitFor(() => expect(stage.mounts).toBeGreaterThan(mounts))
+      expect(await screen.findByTestId('held-rows-note')).toBeInTheDocument()
+      expect(here()).toBe(place)
+    })
+
+    it('問題のページでも知らせ, 除いて引き継いだとは書かない', async () => {
+      show('none')
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId('held-rows')).toHaveTextContent(TITLE)
+      expect(screen.queryByTestId('overview-next')).toBeNull()
+      expect(screen.queryByTestId('overview-note-data')).toBeNull()
+    })
+
+    it('同じ会員の行なども一緒に除くときは, その行の数も書く', async () => {
+      show('none', false, { ...held, others: 240, rest_rows: 1800 })
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      const bar = await screen.findByTestId('held-rows')
+      expect(bar).toHaveTextContent(
+        '評価用の行と同じ会員の行など、分けて学習に使えない 240 行も一緒に除きます。',
+      )
+      fireEvent.click(within(bar).getByRole('button', { name: TAKE }))
+      expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
+        '評価用の 360 行と、同じ会員の行など、分けて学習に使えない 240 行を除いた 1,800 行に替えました。',
+      )
+    })
+
+    it('学習した後にデータを替えて, 前の段階が古くなったときも知らせる', async () => {
+      show('done', false, held, 'stale')
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId('held-rows')).toHaveTextContent(TITLE)
+    })
+
+    it('学習した後と, 答えを確定した後は確かめない', async () => {
+      for (const [train, answered] of [
+        ['done', false],
+        ['running', false],
+        ['none', true],
+      ] as const) {
+        show(train, answered)
+        window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+        const { unmount } = render(<Shell />)
+        await screen.findByTestId('overview-next')
+        expect(asked()).toEqual([])
+        unmount()
+      }
+    })
+
+    it('評価用の行に値を入れられないときは, 理由だけを出す', async () => {
+      const reason = '評価用の行が、新しいデータに見つかりません。'
+      show('none', false, { ...held, rows: 0, rest_rows: 0, reason })
+      window.history.replaceState(null, '', `/data?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
+        `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`,
+      )
+      expect(screen.queryByRole('button', { name: TAKE })).toBeNull()
+    })
+  })
+
   it('評価に使う行を除いて作った問題では, データの所にその行の数を出す', async () => {
     mockProblems([first, second])
     const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }

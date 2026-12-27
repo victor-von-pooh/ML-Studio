@@ -11,6 +11,8 @@ export const SECOND = '000000000002'
 export const RESULT = 'bbbbbbbbbbbb'
 export const BUNDLE = 'eeeeeeeeeeee'
 export const JOB = 'cccccccccccc'
+/** 前のモデルの推論の結果 */
+export const PREVIOUS = 'eeeeeeeeeeee'
 
 /** 評価 */
 export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => ({
@@ -65,6 +67,7 @@ export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => (
   ],
   limits: ['休日は確かめていない。'],
   next: null,
+  carried: null,
   basis: {
     question: {
       text: '発注に使ってよいか',
@@ -130,6 +133,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   measurement: 'm1',
   name: '前のモデルと同じ行で測った結果',
   reason: null,
+  separable: false,
   report: {
     headline: '前のモデルより、誤差が 0.08 小さくなりました（差の幅は 0.05〜0.12）。',
     detail: null,
@@ -174,6 +178,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   needs_line: false,
   keeps: false,
   cautions: ['評価に使う行が少ないので、幅が広めです。'],
+  improved: true,
   ...changed,
 })
 
@@ -192,6 +197,7 @@ export const measuringOf = (changed: Partial<AnswerSource> = {}): AnswerSource =
     measures: true,
     compares: true,
     rows: 598,
+    previous: { id: NEXT_PROBLEM, name: '前の需要', result: PREVIOUS },
     ...changed,
   }
 }
@@ -300,10 +306,13 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     needs_line: true,
     keeps: false,
     cautions: [],
+    improved: false,
     measures: false,
     compares: false,
     rows: null,
     unmatched: null,
+    previous: null,
+    reverted: false,
     sets_aside: false,
     metrics: [],
     ...changed,

@@ -2,6 +2,7 @@ from typing import Any, Optional
 
 import pytest
 from ml_quest.conclusion import (
+    NOT_CHECKED,
     REACHED,
     SIMPLE_ABSENT,
     SIMPLE_UNCHECKED,
@@ -12,11 +13,13 @@ from ml_studio.theme_reports import (
     BEHIND_SIMPLE,
     CHANCE_SIMPLE,
     EVEN_SIMPLE,
+    KEEP_VALUES,
     LEARNED_ROWS,
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
     UNCHECKED_ANSWER,
+    UNCHECKED_CHOICE,
     UNCOMPARED,
     UNKNOWN_SIMPLE,
     careful_reply,
@@ -552,7 +555,8 @@ def test_spaces() -> None:
 def test_careful_reply() -> None:
     """
     学習に使った行を確かめられないときと, 簡単なやり方よりはっきり良いと言えない
-    ときだけ, 「使ってよい」を「条件付き」に替え, 理由を書き足すことを確かめる関数
+    ときだけ, 「使ってよい」を「条件付き」に替え, 理由と限界を書き足すことを確か
+    める関数
 
     Parameters
     ----------
@@ -583,10 +587,21 @@ def test_careful_reply() -> None:
     def careful(*reasons: str) -> dict[str, Any]:
         return {**alone, "reasons": [REACHED, *reasons]}
 
+    even = EVEN_SIMPLE.format("平均")
     for name, checked, side, answer, expected in (
         ("mae", False, "reached", good, careful(UNCHECKED_ANSWER)),
         ("mae", True, "reached", good, good),
-        ("mae", True, "unsure", good, careful(EVEN_SIMPLE.format("平均"))),
+        # 両方に当てはまれば, 理由も両方出す
+        (
+            "mae",
+            False,
+            "unsure",
+            good,
+            careful(
+                UNCHECKED_ANSWER, f"また、{even.removeprefix('ただし、')}"
+            ),
+        ),
+        ("mae", True, "unsure", good, careful(even)),
         ("mae", True, "missed", good, careful(BEHIND_SIMPLE.format("平均"))),
         ("mae", True, None, good, careful(UNKNOWN_SIMPLE.format("訳。"))),
         (
@@ -628,6 +643,8 @@ def test_careful_reply() -> None:
             },
             "answer": answer,
         }
+        if expected is not None and not checked:
+            expected = {**expected, "limits": [NOT_CHECKED]}
         assert careful_reply(reply)["answer"] == expected
 
     # 外した行があるか, 割合でない守る線があれば, 「使ってよい」には戻さない
@@ -654,3 +671,46 @@ def test_careful_reply() -> None:
     for line, left_limits in ((0.25, [SIMPLE_UNSURE]), (0.5, [])):
         found = careful_reply({**reply, "answer": alone}, line)["answer"]
         assert (found["level"], found["limits"]) == ("good", left_limits)
+
+
+def test_careful_choice() -> None:
+    """
+    学習に使った行を確かめられないときは, 前のモデルのほうが良いときのほかは, ど
+    ちらかを選ばないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = {
+        "kind": "choose",
+        "answer": "first",
+        "reasons": ["理由。"],
+        "missing": [],
+        "limits": ["限界。"],
+    }
+    second = {**first, "answer": "second"}
+    limits = ["限界。", NOT_CHECKED]
+    unsettled = {
+        **first,
+        "answer": "unknown",
+        "reasons": [UNCHECKED_CHOICE],
+        "missing": [KEEP_VALUES],
+        "limits": limits,
+    }
+    for checked, answer, expected in (
+        (False, first, unsettled),
+        (False, {**first, "answer": "same"}, unsettled),
+        (False, unsettled, unsettled),
+        (True, first, first),
+        (False, second, {**second, "limits": limits}),
+    ):
+        reply = {
+            "measurement": {"learned_checked": checked},
+            "answer": answer,
+        }
+        assert careful_reply(reply)["answer"] == expected

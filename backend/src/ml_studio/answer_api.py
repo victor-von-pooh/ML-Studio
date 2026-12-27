@@ -38,6 +38,13 @@ from ml_studio.theme_measures import (
     check_answer,
     check_measured,
 )
+from ml_studio.theme_models import (
+    carried_record,
+    check_left,
+    chosen_previous,
+    is_reverted,
+    previous_model,
+)
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
@@ -47,11 +54,11 @@ from ml_studio.theme_records import (
     AnswerInput,
     Evaluation,
     MeasureInput,
-    Passed,
     Seen,
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
+    is_improved,
     measured_cautions,
     measured_draft,
     report_view,
@@ -67,7 +74,17 @@ from ml_studio.theme_results import (
     rows_name,
     used_evaluation,
 )
-from ml_studio.theme_rows import UNPASSED, Handed, hand_rows, has_table, whole
+from ml_studio.theme_rows import (
+    UNPASSED,
+    Handed,
+    Unmatched,
+    has_table,
+    whole,
+)
+from ml_studio.theme_separate import (
+    hand_rows,
+    held_view,
+)
 from ml_studio.theme_store import (
     CHANGED_THEME,
     NO_EVALUATION,
@@ -121,6 +138,7 @@ UNFILLED: dict[str, Any] = {
     "needs_line": False,
     "keeps": False,
     "cautions": (),
+    "improved": False,
 }
 
 
@@ -282,7 +300,7 @@ def answer_parts(
         答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか),
         keeps (最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使え
         るか), cautions (限界の下書きのうち, 測った結果か測れなかったことに
-        ついての注意)
+        ついての注意), improved (is_improved の値. 測れていなければ False)
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -322,6 +340,11 @@ def answer_parts(
         "needs_line": choices.needs_line,
         "keeps": standing.keeps,
         "cautions": cautions,
+        "improved": (
+            measured is not None
+            and measured.reply is not None
+            and is_improved(measured.reply, asked.kind)
+        ),
     }
 
     return parts
@@ -329,7 +352,7 @@ def answer_parts(
 
 async def create_next(
     problems: ThemeProblems, source: str, name: str, handed: Handed
-) -> tuple[str, Passed]:
+) -> tuple[str, Handed]:
     """
     次の問いの問題を作る関数
 
@@ -349,8 +372,8 @@ async def create_next(
 
     Returns
     ----------
-    created: tuple[str, Passed]
-        作った問題の識別子と, 渡したデータの記録
+    created: tuple[str, Handed]
+        作った問題の識別子と, 渡したデータと記録
 
     Raises
     ----------
@@ -364,7 +387,7 @@ async def create_next(
             raise ThemeError(502, NOT_MADE) from error
         return await create_next(problems, source, name, whole(UNPASSED))
 
-    return made, handed.passed
+    return made, handed
 
 
 async def make_problem(
@@ -377,9 +400,10 @@ async def make_problem(
     """
     まだ問題の無い問いの問題を作り, 問いに付ける関数
 
-    前のモデルと次のモデルを同じ行で比べられるように, 評価に使う行を除いた
-    データを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を作って付け
-    直せる
+    答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
+    (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
+    使う行を除いたデータを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を
+    作って付け直せる
 
     Parameters
     ----------
@@ -421,7 +445,7 @@ async def make_problem(
             raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
         handed = await hand_rows(problems, store, found, question, source)
-        made, passed = await create_next(problems, source, name, handed)
+        made, handed = await create_next(problems, source, name, handed)
         try:
             stored = await run_in_threadpool(
                 store.attach,
@@ -429,7 +453,8 @@ async def make_problem(
                 question_id,
                 made,
                 question.problem,
-                passed,
+                handed.passed,
+                handed.separated,
             )
         except ThemeError as error:
             if not await problems.discard(made):
@@ -467,6 +492,8 @@ def add_answer_routes(
     ----------
     None
     """
+
+    separating = measures.separating
 
     async def check_listed(problem: str) -> None:
         """
@@ -587,10 +614,13 @@ def add_answer_routes(
             measures (評価用の行で測ってから答える問いか. True なら, 答えの
             下書きと選べる答えは空で, measure_rows が返す), compares (前の
             モデルと比べる問いか), rows (評価に取り分けた行の数), unmatched
-            (前のモデルと同じ行では比べられない理由), draft (goal, question,
-            evaluation と, answer_parts の draft), verdicts, undecided,
-            ground, needs_line, keeps, cautions
-            (answer_parts の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
+            (前のモデルと同じ行では比べられない理由), previous (次の問いに引
+            き継ぐモデルとして選べる, 前のモデルを作った問題の id と name と,
+            そのモデルの推論の結果の result. 無ければ None), reverted
+            (is_reverted の値), draft (goal, question, evaluation と,
+            answer_parts の draft), verdicts, undecided, ground, needs_line,
+            keeps, cautions, improved (answer_parts の値),
+            sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
@@ -616,6 +646,20 @@ def add_answer_routes(
             parts = answer_parts(ground, standing, asked)
         evaluation = evaluation_draft(settings)
         evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
+        previous, reverted = None, False
+        if attached is not None and source.result is not None:
+            theme, names = (
+                open_theme(attached[0], None),
+                await problems.names(),
+            )
+            model = previous_model(theme, attached[1], names)
+            if model is not None:
+                previous = {
+                    "id": model.problem,
+                    "name": names[model.problem],
+                    "result": model.result,
+                }
+            reverted = is_reverted(theme, attached[1], names)
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
@@ -636,6 +680,8 @@ def add_answer_routes(
             "compares": ground.compares(),
             "rows": evaluation_rows(attached),
             "unmatched": ground.unmatched(),
+            "previous": previous,
+            "reverted": reverted,
             **parts,
             "draft": {
                 "goal": goal_draft(settings),
@@ -707,6 +753,7 @@ def add_answer_routes(
             "measurement": measured.number(),
             "name": rows_name(reply) if reply else None,
             "reason": measured.reason,
+            "separable": measured.few,
             "report": report_view(reply, rows) if reply else None,
             **answer_parts(ground, standing, asked),
         }
@@ -725,8 +772,9 @@ def add_answer_routes(
         problem: str
             問題の識別子
         body: AnswerInput
-            question, conclusion, next_question と, 見ていたテーマの
-            revision, 推論の結果の result, 同じ行で測った結果の measurement.
+            question, conclusion (次の問いに引き継ぐモデルの carries を含む),
+            next_question と, 見ていたテーマの revision, 推論の結果の result,
+            同じ行で測った結果の measurement, 前のモデルの推論の結果の previous.
             まだテーマに付いていない問題では, revision の代わりに goal と
             evaluation
 
@@ -747,13 +795,20 @@ def add_answer_routes(
             open_theme(attached[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
-        needs_line, rows = True, None
+        needs_line, rows, carried = True, None, None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
             source = await read_source(problems, problem, question)
             if body.result != (source.result and source.result["id"]):
                 raise ThemeError(409, CHANGED_RESULT)
+            carried = carried_record(
+                attached[0].theme if attached else None,
+                question,
+                body.conclusion,
+                await problems.names() if body.conclusion.carries else (),
+                body.previous,
+            )
             kind, line, margin = (
                 body.question.kind,
                 body.question.line,
@@ -790,8 +845,20 @@ def add_answer_routes(
             check_measured(standing.measured, body.measurement)
             check_answer(standing, kind, body.conclusion)
             needs_line = standing.choices.needs_line
+        elif attached is not None:
+            question = attached[1]
+            check_left(
+                question,
+                await problems.names() if chosen_previous(question) else (),
+                body.previous,
+            )
         answered = await run_in_threadpool(
-            store.answer, problem, body, needs_line, rows
+            store.answer,
+            problem,
+            body,
+            needs_line,
+            rows=rows,
+            carried=carried,
         )
         stored, failure = answered.stored, None
         if answered.next_id is not None:
@@ -820,6 +887,52 @@ def add_answer_routes(
             "next": following,
             "failure": failure,
         }
+
+        return view
+
+    @api.get("/problems/{problem}/evaluation-rows")
+    async def get_held_rows(problem: str) -> dict[str, Any]:
+        """
+        問題のデータに入っている, 評価に使う行の数を返す関数
+
+        大きなデータでは時間がかかるので, 問題のページとは別に読む
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            held_view の値. 確かめられなければ, 入っていないときと同じ
+        """
+        await check_listed(problem)
+        try:
+            found = await separating.look(problem)
+        except (Unmatched, StageError):
+            found = None
+        view = held_view(found)
+
+        return view
+
+    @api.post("/problems/{problem}/evaluation-rows")
+    async def take_held_rows(problem: str) -> dict[str, Any]:
+        """
+        問題のデータを, 評価に使う行を除いた残りの行に替える関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            除いた行の held_view の値
+        """
+        await check_listed(problem)
+        view = held_view(await separating.take(problem))
 
         return view
 

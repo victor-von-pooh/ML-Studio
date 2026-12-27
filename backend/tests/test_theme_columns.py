@@ -2,12 +2,13 @@ import asyncio
 import csv
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
+from ml_inference.widen import EDITED, NO_COLUMNS, OTHER_VALUES
 from ml_quest.conclusion import NOT_CHECKED
 from test_answers import PROBLEM, brief
 from test_measures import HELD, NEW_BUNDLE, Measuring, Meter, hits_of
@@ -20,6 +21,7 @@ from ml_studio.theme_columns import (
     UNFINISHED,
     WRITING_PREFIX,
     Unwidened,
+    changed_column,
     has_added,
     keep_rows,
 )
@@ -29,10 +31,13 @@ from ml_studio.theme_measures import (
     NO_ANSWERED,
     checked_rows,
     failure_text,
+    too_few,
 )
 from ml_studio.theme_records import EvaluationData
 from ml_studio.theme_reports import (
     ADDED_COLUMNS,
+    CHANGED_COLUMN,
+    IDENTIFY_ROWS,
     LEARNED_ROWS,
     LEFT_ROWS,
     LEFT_WORDS,
@@ -40,6 +45,7 @@ from ml_studio.theme_reports import (
     PARTLY_ROWS,
     REWRITTEN_ROWS,
     SAME_ORDER,
+    SEPARATE_FIRST,
     TOO_FEW,
     UNCHECKED_ANSWER,
     UNUSED_ROWS,
@@ -295,7 +301,8 @@ class Widening(Measuring):
         self.widen = self.add_columns
         # 列を足すように頼まれた内容, 新しいモデルが学習に使った番号, 同じ行を
         # 1 つに決められない番号, 起こすエラー, 失敗したのにフォルダを
-        # 残すか, 入れられない理由, 返事の上書きする項目, かかる秒数
+        # 残すか, 入れられない理由, 返事の上書きする項目, かかる秒数, 新しいモデ
+        # ルの学習した行 (None なら, 問題の今のデータで学習している)
         self.widened: list[tuple[str, dict[str, Any]]] = []
         self.learned: set[int] = set()
         self.undecided: set[int] = set()
@@ -304,10 +311,15 @@ class Widening(Measuring):
         self.reason: Optional[str] = None
         self.changed: dict[str, Any] = {}
         self.wait = 0.0
+        self.table: Optional[list[list[str]]] = None
+        # 評価の行と同じ会員の行のように, 残りの行に入れない番号
+        self.linked: set[int] = set()
 
     async def add_columns(self, bundle: str, body: dict[str, Any]) -> Any:
         """
         推論の段階の代わりに, 評価の行に足した列の値を入れて書く関数
+
+        新しいモデルの推論パッケージが無ければ, 残りの行も書く
 
         Parameters
         ----------
@@ -338,6 +350,13 @@ class Widening(Measuring):
             raise self.refusal
         known, *rows = table_of(body["evaluation"])
         header, *data = table_of(body["source"])
+        # 学習の前なら, 足した列が無くても残りの行を書く. 学習の後は, 学習に使っ
+        # た行が全てデータにあるかを先に確かめる
+        if "learned_bundle" in body:
+            edited = any(row not in data for row in self.table or [])
+            if edited or set(header) <= set(known):
+                reason = EDITED if edited else NO_COLUMNS
+                return {"total": len(rows), "columns": [], "reason": reason}
         # (同じ行かは, 前からある列の値が全て同じかで決まる)
         places = [header.index(name) for name in known]
         values = {tuple(row[place] for place in places): row for row in data}
@@ -354,8 +373,8 @@ class Widening(Measuring):
             "columns": [name for name in header if name not in known],
             "reason": self.reason,
         }
-        if not found["columns"] or left["missing"] == len(rows):
-            found["reason"] = "推論の段階の理由。"
+        if left["missing"] == len(rows):
+            found["reason"] = OTHER_VALUES.format("churned")
         if found["reason"] is None:
             gone = self.learned | self.undecided
             kept = [
@@ -371,15 +390,51 @@ class Widening(Measuring):
                 "rows": len(kept),
                 "options": READING,
             }
+            if "learned_bundle" not in body:
+                held = {row[0] for row in rows}
+                held |= {str(number) for number in self.linked}
+                others = [row for row in data if row[0] not in held]
+                write_rows(place / "rest.csv", [header, *others])
+                found["rest"] = {
+                    "path": str(place / "rest.csv"),
+                    "rows": len(others),
+                    "options": {"sep": ","},
+                }
 
         return {**found, **self.changed}
+
+    def filled(self) -> int:
+        """
+        学習した後に, 足した列の値を入れるように頼まれた回数を返す関数
+
+        Returns
+        ----------
+        filled: int
+            回数. 評価の行が問題のデータにあるかだけを調べた回は数えない
+        """
+        filled = sum("learned_bundle" in body for _, body in self.widened)
+
+        return filled
+
+    def wide(self) -> bool:
+        """
+        足した列の値を入れた評価の行で測ったことがあるかを返す関数
+
+        Returns
+        ----------
+        wide: bool
+            1 度でもあれば True
+        """
+        wide = any("whole_data" in body for _, body in self.meter.asked)
+
+        return wide
 
     def swap(
         self,
         problem: str,
         missing: int = 0,
         order: int = 1,
-        changed: bool = False,
+        changed: Sequence[int] = (),
         added: Optional[str] = ADDED,
     ) -> None:
         """
@@ -393,8 +448,8 @@ class Widening(Measuring):
             初めの何行を表に入れないか
         order: int = 1
             行の並べ方 (-1 なら逆の順)
-        changed: bool = False
-            前からある列の値を, 全ての行で変えるか
+        changed: Sequence[int] = ()
+            前からある列の値を変える行の番号
         added: Optional[str] = ADDED
             足す列の名前 (None なら足さない)
 
@@ -404,7 +459,11 @@ class Widening(Measuring):
         """
         path = self.directory.parent / "wide.csv"
         rows = [
-            [str(index), str(index % 2 + 2 * changed), str(index % 7)]
+            [
+                str(index),
+                str(index % 2 + 2 * (index in changed)),
+                str(index % 7),
+            ]
             for index in range(missing, 4 * HELD)
         ][::order]
         names = ["member_id", "churned", *([added] if added else [])]
@@ -700,7 +759,8 @@ def test_too_few_rows(answers: Widening, written: bool) -> None:
         answers.reason = "残った行が少なすぎます。"
     seen = answers.measured(problem)
     words = LEFT_ROWS.format(LEFT_WORDS["learned"].format(51))
-    assert seen["reason"] == TOO_FEW.format(100, 49) + words + SAME_ORDER
+    assert seen["reason"] == (TOO_FEW.format(100, 49) + words + SEPARATE_FIRST)
+    assert seen["separable"] is True
     assert seen["report"] is None
 
     # ちょうど半分なら測る
@@ -948,14 +1008,20 @@ def test_changed_values_are_refused(answers: Widening, needed: bool) -> None:
     None
     """
     problem = answers.start()
-    answers.swap(problem, changed=True)
+    answers.swap(problem, changed=range(4 * HELD))
     if not needed:
         answers.meter.needs = {}
     answers.meter.learned = {4 * place for place in range(50)}
     seen = answers.measured(problem, line=0.6)
     words = LEFT_ROWS.format(LEFT_WORDS["missing"].format(100))
     assert seen["reason"] == "".join(
-        [NONE_LEFT.format(100), words, REWRITTEN_ROWS, SAME_ORDER]
+        [
+            NONE_LEFT.format(100),
+            words,
+            REWRITTEN_ROWS,
+            CHANGED_COLUMN.format("churned"),
+            SAME_ORDER,
+        ]
     )
     assert seen["report"] is None
 
@@ -1078,7 +1144,7 @@ def test_measured_without_columns(answers: Widening) -> None:
     answers.meter.needs = {}
     seen = answers.measured(problem)
     assert seen["report"]["lead"] == UNUSED_ROWS.format(100)
-    assert answers.widened == []
+    assert not answers.wide()
 
 
 def test_broken_model_is_not_widened(answers: Widening) -> None:
@@ -1103,14 +1169,14 @@ def test_broken_model_is_not_widened(answers: Widening) -> None:
     answers.meter.broken["b-1"] = "inference.yaml がありません。"
     answers.unread.add("b-1")
     assert answers.measured(problem)["report"]["headline"]
-    assert answers.widened == []
+    assert not answers.wide()
     # 評価の行に列が無いためかもしれなければ, 入れてみる. それでも前のモデルを測
     # れないなら, 取り分けたままの行で測った結果を出す
     answers.unread.clear()
-    for times, reason in ((1, None), (2, "同じ行が見つかりません。")):
+    for times, reason in ((2, None), (3, "同じ行が見つかりません。")):
         answers.reason = reason
         seen = answers.measured(problem)
-        assert len(answers.widened) == times
+        assert answers.filled() == times
         assert seen["reason"] is None
         assert FROM_DATA not in seen["report"]["lead"]
 
@@ -1166,7 +1232,7 @@ def test_few_rows_without_columns(answers: Widening) -> None:
     seen = answers.measured(problem, line=0.5)
     assert seen["report"]["lead"] == LEARNED_ROWS.format(100, 75, 25)
     assert seen["report"]["rows"][0]["value"] == "0.800"
-    assert answers.widened == []
+    assert not answers.wide()
     answers.decide(problem, "good", seen, line=0.5)
     assert answers.measured(problem, line=0.5)["keeps"] is True
 
@@ -1199,8 +1265,8 @@ def test_few_groups_are_kept() -> None:
 
 def test_few_text() -> None:
     """
-    前の問題と同じ行の表に替えても半分に届かないときは, 学習し直す道を案内しな
-    いことを確かめる関数
+    半分以上を測れないときだけ, 外した行の数と, 無い行があるときの注意を書くこと
+    を確かめる関数
 
     Parameters
     ----------
@@ -1211,8 +1277,6 @@ def test_few_text() -> None:
     None
     """
     assert few_text(1000, {"learned": 500}) is None
-    assert few_text(1000, {"undecided": 501, "missing": 100}) is None
-    assert few_text(1000, {"undecided": 500, "missing": 100}) is not None
     text = few_text(2000, {"learned": 1100, "missing": 100, "undecided": 0})
     assert text is not None
     assert "2,000 行のうち 800 行しか測れない" in text
@@ -1221,9 +1285,50 @@ def test_few_text() -> None:
         + REWRITTEN_ROWS
         in text
     )
-    assert text.endswith(SAME_ORDER)
+    assert text.endswith(REWRITTEN_ROWS)
     learned = few_text(1000, {"learned": 501, "missing": 0})
     assert learned is not None and REWRITTEN_ROWS not in learned
+
+
+def test_too_few_advice() -> None:
+    """
+    評価に使う行を除いて学習し直せば半分以上を測れるときだけ除くように案内し, ほ
+    かは, そのとおりにすれば測れる表の直し方を書くことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert too_few(1000, {"learned": 500}) is None
+    for left, advice in (
+        ({"learned": 501}, None),
+        ({"learned": 1, "missing": 500}, None),
+        ({"learned": 1, "missing": 501}, SAME_ORDER),
+        ({"learned": 300, "missing": 201, "undecided": 300}, SAME_ORDER),
+        ({"missing": 100, "undecided": 500}, SAME_ORDER),
+        ({"missing": 100, "undecided": 501}, IDENTIFY_ROWS),
+    ):
+        refused = too_few(1000, left)
+        assert refused is not None and refused.reason is not None
+        assert refused.few is (advice is None)
+        for words in (SAME_ORDER, IDENTIFY_ROWS):
+            assert refused.reason.endswith(words) is (words == advice)
+
+
+def test_changed_column() -> None:
+    """
+    値の違う列の名前を推論の段階の理由から取り出し, 書いていなければ何も返さない
+    ことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    for name in ("churned", "月「予定」"):
+        reason = f"どれも測れません。{OTHER_VALUES.format(name)}"
+        assert changed_column(reason) == name
+    assert changed_column("どれも測れません。") is None
+    assert changed_column(None) is None
 
 
 def test_leftover_columns_are_cleared(answers: Widening) -> None:
@@ -1290,7 +1395,7 @@ def test_keep_rows(tmp_path: Path) -> None:
         place = tmp_path / name
         place.mkdir()
         (place / "rows.csv").write_text(words)
-        kept.append(keep_rows(place, place / "rows.csv"))
+        kept += [path for path, _ in keep_rows(place, [place / "rows.csv"])]
         assert not place.exists()
     assert kept[0] == kept[1] != kept[2]
     # 前に置いた表の中身が書き換わっていたら, 置き直す
@@ -1298,9 +1403,19 @@ def test_keep_rows(tmp_path: Path) -> None:
     place = tmp_path / "四"
     place.mkdir()
     (place / "rows.csv").write_text("a")
-    assert keep_rows(place, place / "rows.csv").read_text() == "a"
+    ((path, _),) = keep_rows(place, [place / "rows.csv"])
+    assert path.read_text() == "a"
     with pytest.raises(Unwidened, match=UNFINISHED):
-        keep_rows(place, place / "rows.csv")
+        keep_rows(place, [place / "rows.csv"])
+
+    # 2 つの表は, 1 つだけの表と別の場所に置く
+    place = tmp_path / "五"
+    place.mkdir()
+    (place / "rows.csv").write_text("a")
+    (place / "rest.csv").write_text("b")
+    pair = keep_rows(place, [place / "rows.csv", place / "rest.csv"])
+    assert [path.read_text() for path, _ in pair] == ["a", "b"]
+    assert path.exists() and pair[0][0].parent != path.parent
 
 
 def effect_of(

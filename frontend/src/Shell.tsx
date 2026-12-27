@@ -17,6 +17,7 @@ import {
   hrefWithoutPart,
   isOwnPopState,
   isSamePlace,
+  rewindData,
   safeStagePath,
   stagePathUrl,
   useStageLocation,
@@ -50,12 +51,14 @@ import {
 } from './lib/progress'
 import { plainClick } from './lib/click'
 import { GLOW_FRAMES, GLOW_MS, useReducedMotion } from './lib/emil'
+import { useHeldRows } from './lib/heldRows'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { useTheme } from './lib/theme'
 import studioLogo from '../../docs/brand/logo-studio-dark.svg'
 import { AnswerPage } from './Answer'
 import { Emil } from './Emil'
+import { HeldRowsNote, HeldRowsStep } from './HeldRows'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
@@ -768,6 +771,12 @@ export function Shell() {
     },
     [project],
   )
+  // 学習の前に, 問題のデータに入っている評価用の行を除けるようにする (問題のページは自分で確かめる)
+  const onRowsTaken = useCallback(() => {
+    rewindData()
+    reloadView()
+  }, [reloadView])
+  const held = useHeldRows(view, `${location.key}\u0000${project}`, onRowsTaken)
   const barView = location.overview ? (pageView?.project === project ? pageView.view : null) : view
   // 次にすることの値を読み終えたか (読めなかったときも読み終えたとする)
   const barSettled = location.overview ? pageView?.project === project : viewSettled
@@ -1168,16 +1177,30 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
           {/* 問題のページでは次にすることをページの中に出すので, バーを出さない. 答えを決める画面とテーマの
               画面も, 次に押すものを画面の中に出す */}
-          {step && onStage && (
-            <NextStepBar
-              step={step}
-              stage={location.stage}
-              part={part}
-              parts={view?.parts ?? parts}
-              href={location.href}
-              project={project}
-              answer={answerTarget(view)}
-              onGo={openWithPart}
+          {step &&
+            onStage &&
+            (held.found !== null && held.found.rows > 0 ? (
+              <HeldRowsStep
+                held={held}
+                rows={held.found}
+                className="shrink-0 border-b px-4 py-3 sm:px-6"
+              />
+            ) : (
+              <NextStepBar
+                step={step}
+                stage={location.stage}
+                part={part}
+                parts={view?.parts ?? parts}
+                href={location.href}
+                project={project}
+                answer={answerTarget(view)}
+                onGo={openWithPart}
+              />
+            ))}
+          {onStage && (
+            <HeldRowsNote
+              held={held}
+              className="shrink-0 border-b border-line bg-surface px-4 py-2 sm:px-6"
             />
           )}
           {/* relative + overflow-clip: 段階の中の位置を決めた (absolute) 見えない要素 (sr-only の欄の名前など) が,
@@ -1247,11 +1270,16 @@ export function Shell() {
                   <StageLoading />
                 ) : (
                   <StageBoundary
-                    key={
-                      part === null || location.stage === 'problem' || location.stage === 'infer'
-                        ? location.key
-                        : `${location.key}\u0000${part}`
-                    }
+                    key={[
+                      location.key,
+                      ...(part === null ||
+                      location.stage === 'problem' ||
+                      location.stage === 'infer'
+                        ? []
+                        : [part]),
+                      // データを替えた後は, 前のデータを出したままにしないよう作り直す
+                      held.times,
+                    ].join('\u0000')}
                   >
                     <Suspense fallback={<StageLoading />}>
                       <StageApp

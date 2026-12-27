@@ -24,6 +24,7 @@ from ml_studio.stages import (
     is_identifier,
     text,
 )
+from ml_studio.theme_models import chosen_previous
 from ml_studio.theme_records import (
     EvaluationData,
     Question,
@@ -54,6 +55,7 @@ THEME_ONLY = (
     "kept",
     "conclusions",
     "passed",
+    "separated",
 )
 
 
@@ -96,19 +98,17 @@ def source_problem(
     Returns
     ----------
     source: Optional[str]
-        前提の問いの問題. 消えていれば, ほかの問いの問題のうち最も後のもの.
+        前提の問いの問題. その答えで前のモデルを引き継ぐと選んでいれば, 前の
+        モデルを作った問題. 消えていれば, ほかの問いの問題のうち最も後のもの.
         どれも残っていなければ None
     """
-    premises = [theme.question(item.question) for item in question.premises]
-    asked = [*premises, *reversed(theme.questions)]
-    source = next(
-        (
-            item.problem
-            for item in asked
-            if item is not None and item.problem in names
-        ),
-        None,
-    )
+    asked: list[Optional[str]] = []
+    for premise in question.premises:
+        if (item := theme.question(premise.question)) is not None:
+            chosen = chosen_previous(item)
+            asked.extend([chosen.problem if chosen else None, item.problem])
+    asked.extend(item.problem for item in reversed(theme.questions))
+    source = next((item for item in asked if item in names), None)
 
     return source
 

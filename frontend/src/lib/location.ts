@@ -134,6 +134,20 @@ function currentWith(project: string | null, part: string | null): string {
 /** 今の URL の段 */
 const currentPart = () => partFromSearch(window.location.search)
 
+/**
+ * データの分析の段階を開いていれば, URL を段階の頭に戻す (問題と段は残し, 履歴は増やさない. 部品は
+ * 作り直さないので, 呼ぶ側で作り直す)
+ *
+ * データの分析の画面の URL は, 開いたデータを指す. 問題のデータを替えた後に同じ URL で作り直すと,
+ * 消えた前のデータを読もうとする. 段階の頭から開けば, 替えたデータが開く
+ */
+export function rewindData(): void {
+  const { pathname, search } = window.location
+  if (stageFromPath(pathname) !== 'data') return
+  const url = stageUrl('data', projectFromSearch(search), currentPart())
+  window.history.replaceState(replacedState(), '', url)
+}
+
 /** 開いている画面 (段階の画面なら, 後ろの 4 つはどれも立たない) */
 interface Page {
   stage: StageKey

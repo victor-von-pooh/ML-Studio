@@ -13,20 +13,22 @@ import {
   followingOf,
   formErrors,
   formOf,
+  isAdding,
   isHeld,
   isPending,
   isSaved,
   isStuck,
-  isUnchanged,
   keptAnswer,
   missingFrom,
   outdatedOf,
   ownLimits,
+  pickOf,
   previousOf,
   readDraft,
   replacedAnswer,
   settleNext,
   sourceChanges,
+  startOf,
   unsentOf,
   verdictOf,
   withLineNotes,
@@ -43,6 +45,7 @@ import {
   type FormErrors,
   type Outdated,
 } from './lib/answer'
+import { CarryCard } from './CarryCard'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
@@ -747,10 +750,13 @@ function Ready({
           onOpenTheme(now.theme.id)
           return
         }
+        const { conclusion, previous } = sent
         reply = await post({
           revision: now.theme.revision,
           result: now.result?.id ?? null,
           measurement: null,
+          // 送ったときに画面に出していた問題から始める (その後に替わっていれば断ってもらう)
+          previous: conclusion === null || conclusion.carries === 'previous' ? previous : null,
           question,
           conclusion: null,
           next_question,
@@ -815,7 +821,15 @@ function Ready({
   // 書いた文か選んだ答えが今の結果に合うかを, 確かめてもらう知らせを出すか
   const notified = outdated !== null && !held
   // 前の答えのまま, 次の問いだけを足すか
-  const unchanged = held || isUnchanged(source, form)
+  const unchanged = isAdding(source, form)
+  // 次の問いが始まる問題
+  const start = startOf(source, form)
+  const origin =
+    source.previous !== null && pending
+      ? '引き継ぐモデルを作った問題'
+      : start === null
+        ? '今の問題'
+        : `前のモデルを作った問題${start.name === null ? '' : `「${start.name}」`}`
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -961,6 +975,7 @@ function Ready({
         kind={form.kind}
         measuring={measuring}
         onOpenAnswer={onOpenAnswer}
+        onOpenProblem={onOpenProblem}
       />
 
       <Card title="答え">
@@ -1058,9 +1073,18 @@ function Ready({
         />
       </Card>
 
+      {source.previous !== null && !stuck && (
+        <CarryCard
+          source={source}
+          previous={source.previous}
+          value={pickOf(source, form)}
+          onChange={(value) => change('pick', value)}
+        />
+      )}
+
       <Card
         title="次の問い"
-        lead="答えが出て、次に確かめたくなったことを書いてください。今の問題のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。"
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">
