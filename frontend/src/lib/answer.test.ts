@@ -320,6 +320,11 @@ describe('次の問いに引き継ぐモデル', () => {
     expect(picked(source({ improved: false }))).toBe('new')
     expect(picked(source(), { verdict: 'unclear' })).toBe('new')
     expect(picked(source(), { verdict: 'bad' })).toBe('previous')
+    // 測った結果が「使えない」でも, 前よりはっきり良ければ, 悪いほうから次の問いを始めない
+    const missed = (improved: boolean) =>
+      source({ improved, draft: { ...measuredOf().draft, verdict: 'bad' }, verdicts: ['bad'] })
+    expect(picked(missed(true))).toBe('new')
+    expect(picked(missed(false))).toBe('previous')
     // ほかの問い方は, 新しいモデルへ替える結果かで決める
     for (const kind of ['choose', 'describe'] as const) {
       expect(picked(source({ improved: true }), { kind })).toBe('new')

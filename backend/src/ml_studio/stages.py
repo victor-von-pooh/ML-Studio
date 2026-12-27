@@ -107,19 +107,22 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 ]
 
 # テーマの問いと問題をつなぐときだけ呼んでよい段階の API のパス (形は
-# ALLOWED_CALLS と同じ). 次の問いの問題を作る API と, 問いと評価を問題に書く
-# API と, 途中で失敗したときに作った問題を消す API と, 推論パッケージを読めるかを
-# 確かめる API と, 前のモデルが学習に使っていない行を評価に取り分ける API と,
-# 取り分けた行で測る API と, 評価に使う行を除いたデータに替えて, 使う列の答えを元に
-# 戻す 2 つの API と, 2 つのモデルの見比べを始める API と読む API と, 方策を学習した
-# 環境のコピーを読む API と作る API と, 2 つの方策を動かす API と読む API と止める API
+# ALLOWED_CALLS と同じ). 次の問いの問題を作る API と, 前の問題で決めた分析の手順を
+# 引き継ぐ API (と, 問題のファイルの場所を読む API) と, 問いと評価を問題に書く
+# API と, 途中で失敗したときに作った問題を消す API と, 推論パッケージを読む API と,
+# 前のモデルが学習に使っていない行を評価に取り分ける API と, 取り分けた行で測る
+# API と, 評価に使う行を除いたデータに替えて, 使う列の答えを元に戻す 2 つの API
+# と, 2 つのモデルの見比べを始める API と読む API と, 方策を学習した環境のコピーを
+# 読む API と作る API と, 2 つの方策を動かす API と読む API と止める API
 THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}")),
+    ("problem", "GET", re.compile(rf"/problems/{_ID}/owned")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/data")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/answers")),
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
+    ("data", "POST", re.compile(r"/problems/carry")),
     ("infer", "GET", re.compile(rf"/bundles/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/set-aside")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/widen-evaluation")),

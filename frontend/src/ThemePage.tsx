@@ -7,6 +7,7 @@ import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
 import {
+  carriedParts,
   TAKING_ROWS,
   callStudio,
   dataNameOf,
@@ -658,6 +659,9 @@ function QuestionCard({
           </button>
         )}
       </div>
+      {project === null && latest === null && question.premises.length > 0 && (
+        <p className="text-[13px] text-ink-2">{`前の問題${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`}</p>
+      )}
       {adding && latest !== null && add !== null && (
         <NextForm question={question} answer={latest} add={add} onDone={() => setAdding(false)} />
       )}

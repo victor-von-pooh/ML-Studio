@@ -58,6 +58,7 @@ import { formatTime } from './lib/overview'
 import { labelOf } from './lib/progress'
 import {
   ANSWER_VERDICTS,
+  carriedParts,
   TAKING_ROWS,
   callStudio,
   dayOf,
@@ -1161,7 +1162,7 @@ function Ready({
 
       <Card
         title="次の問い"
-        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}の${words.passed}と設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}${carriedParts(source.policy)}`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">

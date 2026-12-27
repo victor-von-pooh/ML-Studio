@@ -2,6 +2,7 @@ import asyncio
 import shutil
 from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,6 +18,7 @@ from ml_studio.answer_api import (
     LEFT_BEHIND,
     MISSING_PROBLEM,
     NO_SOURCE,
+    NOT_CARRIED,
     NOT_MADE,
 )
 from ml_studio.studio import create_studio_api
@@ -125,14 +127,15 @@ class Answers:
 
     def __init__(self, directory: Path):
         # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
-        # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, make, data,
-        # answers, write, delete, results), 問題を作る間に割り込む操作, 段階が受けた書き込み
-        # の並び, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
+        # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, owned, make, data,
+        # answers, write, delete, carry, results), 問題を作る間に割り込む操作, 段階が
+        # 受けた書き込みの並び, 分析の手順の引き継ぎを頼まれた問題のファイル, 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
         # パッケージが無いものとする), 推論の結果の推論パッケージ (書いていない
-        # 結果は b-1), 推論の結果の中身に足す項目, 推論パッケージに足す項目
+        # 結果は b-1), 推論の結果の中身に足す項目, 推論パッケージに足す項目, 推論
+        # パッケージが入力に使う列 (書いていなければ, 説明を返さない)
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -151,6 +154,7 @@ class Answers:
         self.gone: set[str] = set()
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
+        self.carried: list[dict[str, str]] = []
         self.progress: list[str] = []
         self.reads: list[str] = []
         self.concluded = False
@@ -161,10 +165,11 @@ class Answers:
         self.bundles: dict[str, str] = {}
         self.detail: dict[str, Any] = {}
         self.described: dict[str, Any] = {}
+        self.columns: dict[str, list[str]] = {}
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
-            "data": FastAPI(),
+            "data": self.data_stage(),
             "model": FastAPI(),
             "train": self.train_stage(),
             "infer": self.infer_stage(),
@@ -376,6 +381,12 @@ class Answers:
             }
             return {"name": item["name"], **settings}
 
+        @stage.get("/problems/{problem}/owned")
+        def owned(problem: str) -> dict[str, Any]:
+            self.guard("owned")
+            self.owned(problem)
+            return {"problem_file": self.file_of(problem)}
+
         @stage.post("/problems/{problem}/next", status_code=201)
         async def make(problem: str, body: dict[str, Any]) -> dict[str, Any]:
             self.guard("make")
@@ -433,6 +444,47 @@ class Answers:
 
         return stage
 
+    def file_of(self, problem: str) -> str:
+        """
+        問題のファイルの場所を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        place: str
+            problem.yaml の場所
+        """
+        place = str(self.directory / "problems" / problem / "problem.yaml")
+
+        return place
+
+    def data_stage(self) -> FastAPI:
+        """
+        データの分析の段階の代わりを作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        stage: FastAPI
+            段階の API
+        """
+        stage = FastAPI()
+
+        @stage.post("/problems/carry")
+        def carry(body: dict[str, str]) -> dict[str, Any]:
+            self.guard("carry")
+            self.carried.append(body)
+            return {"parts": [None]}
+
+        return stage
+
     def infer_stage(self) -> FastAPI:
         """
         推論の段階の代わりを作る関数
@@ -464,7 +516,10 @@ class Answers:
         def one(bundle: str) -> dict[str, Any]:
             if bundle in self.gone:
                 raise HTTPException(404, "無い推論パッケージ")
-            return {"id": bundle, "ok": bundle not in self.unread}
+            view = {"id": bundle, "ok": bundle not in self.unread}
+            if bundle in self.columns:
+                view["description"] = {"features": self.columns[bundle]}
+            return view
 
         @stage.get("/results")
         def results(bundle: str) -> list[dict[str, Any]]:
@@ -1056,6 +1111,86 @@ def test_make_fails(answers: Answers) -> None:
     refused = answers.call("POST", path, sent, 409)
     assert refused == {"detail": TAKEN_QUESTION}
     assert list(answers.problems) == [PROBLEM, made]
+
+
+def test_carry(answers: Answers) -> None:
+    """
+    次の問いの問題を作ると, 前の問題で決めた分析の手順の引き継ぎを, 2 つの問題のファ
+    イルの場所だけを渡して 1 回頼むことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.answer(next_question=None)
+    assert answers.carried == []
+    done = answers.answer(conclusion=None)
+    made = done["next"]["problem"]
+    assert answers.carried == [
+        {"path": answers.file_of(made), "previous": answers.file_of(PROBLEM)}
+    ]
+
+
+@pytest.mark.parametrize("fail", ["carry", "owned"])
+def test_carry_fails(answers: Answers, fail: str) -> None:
+    """
+    分析の手順を引き継げなければ, 手順の違う問題を残さずに理由を伝え, 後から作り直せ
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+    fail: str
+        失敗させる段階の操作
+
+    Returns
+    ----------
+    None
+    """
+    answers.fail = {fail}
+    done = answers.answer()
+    assert done["failure"] == NOT_CARRIED
+    assert done["next"]["problem"] is None
+    assert list(answers.problems) == [PROBLEM]
+    (theme,) = answers.themes()
+    second = theme["questions"][1]
+
+    path = f"/themes/{theme['id']}/questions/{second['id']}/problem"
+    sent = {"revision": theme["revision"]}
+    assert answers.call("POST", path, sent, 502) == {"detail": NOT_CARRIED}
+    assert list(answers.problems) == [PROBLEM]
+    answers.fail = set()
+    fixed = answers.call("POST", path, sent, 201)
+    made = fixed["questions"][1]["problem"]["id"]
+    assert answers.carried == [
+        {"path": answers.file_of(made), "previous": answers.file_of(PROBLEM)}
+    ]
+
+
+def test_carry_leaves(answers: Answers) -> None:
+    """
+    分析の手順を引き継げず, 作った問題を消すこともできなければ, ホームで消すように伝
+    えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Answers
+        画面の利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.fail = {"carry", "delete"}
+    done = answers.answer()
+    assert done["failure"] == LEFT_BEHIND.format(NEXT["text"])
+    assert done["next"]["problem"] is None
 
 
 def test_attach_fails(answers: Answers) -> None:
@@ -2229,3 +2364,140 @@ def test_shell_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert content["name"] in ("解約", "なぜ問い合わせるか")
         file = next((tmp_path / "home").rglob(f"{item}/problem.yaml"))
         assert done["theme"]["id"] in file.read_text(encoding="utf-8")
+
+
+# 日ごとの売れた数を 1 日先まで予測する問題の答え (答える順)
+FORECAST: list[tuple[str, Any]] = [
+    ("issue.owner", "店長"),
+    ("issue.pain", "仕入れが余る"),
+    ("issue.current", "勘で決める"),
+    ("issue.kpi.name", "捨てた数"),
+    ("issue.kpi.unit", "個"),
+    ("issue.kpi.better", "lower"),
+    (
+        "decomposition",
+        [{"cause": "売れる数が分からない", "lever": "予測する", "ml": True}],
+    ),
+    ("action.what", "仕入れる数"),
+    ("action.who", "店長"),
+    ("action.when", "前の日の夜"),
+    ("ml.use", True),
+    ("ml.parts.0.role", "predict"),
+    ("ml.parts.0.unit", "window"),
+    ("ml.parts.0.output", "value"),
+    ("ml.parts.0.target.source", "column"),
+    ("ml.parts.0.method", "scratch"),
+    ("ml.parts.0.target.kind", "column"),
+    ("ml.parts.0.what", "次の日に売れる数"),
+    ("ml.parts.0.task", "forecasting"),
+    ("ml.parts.0.target.column", "sales"),
+    ("ml.parts.0.time_column", "date"),
+    ("ml.parts.0.available_lag", 1),
+    ("ml.parts.0.horizon", 1),
+    ("ml.parts.0.horizon_mode", "point"),
+    ("ml.parts.0.baseline", "前の日と同じと答える"),
+    ("information.known", ["date"]),
+    ("action.decision", {"type": "none"}),
+    ("ml.parts.0.evaluation.metric", "mae"),
+    ("verification.success", "前の日と同じと答えるより誤差が小さい"),
+]
+
+
+def test_shell_recipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    本物の段階で, 1 つ目の問題で直したラグ幅と分割の割合が, 気温の列を足した次の
+    問いの問題の分析の始まりにも入り, 引き継いだことを伝えることを確かめる関数
+
+    引き継がないと, 気温を足した効き目を見たいのに, ラグ幅の違いも一緒に比べて, 逆
+    の答えが出る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch, None))
+    headers = {"x-studio-token": TOKEN}
+
+    def call(method: str, path: str, body: Any = None) -> Any:
+        response = client.request(
+            method, f"/api{path}", json=body, headers=headers
+        )
+        assert response.status_code in (200, 201), response.text
+        return response.json()
+
+    def attach(problem: str, columns: list[str]) -> None:
+        # 200 日分の表. 気温は, 売れた数の後に続く列
+        dates = [
+            (date(2026, 1, 1) + timedelta(days=day)).isoformat()
+            for day in range(200)
+        ]
+        rows = [
+            [day, str(20 + place % 7), str(10 + place % 13)]
+            for place, day in enumerate(dates)
+        ]
+        table = [",".join(columns)] + [
+            ",".join(row[: len(columns)]) for row in rows
+        ]
+        file = tmp_path / f"{columns[-1]}.csv"
+        file.write_text("\n".join(table) + "\n", encoding="utf-8")
+        call("POST", f"/problem/problems/{problem}/data", {"path": str(file)})
+
+    def begin(problem: str) -> tuple[str, dict[str, Any]]:
+        owned = call("GET", f"/problem/problems/{problem}/owned")
+        sent = {"path": owned["problem_file"]}
+        started = call("POST", "/data/problems/start", sent)
+        path = f"/data/sources/{started['source']['id']}/recipe"
+        return path, {**call("GET", path), "notes": started["notes"]}
+
+    problem = call("POST", "/problem/problems", {"name": "売れる数"})["id"]
+    attach(problem, ["date", "sales"])
+    answers = f"/problem/problems/{problem}/answers"
+    for key, value in FORECAST:
+        call("PUT", answers, {"id": key, "value": value})
+    path, recipe = begin(problem)
+    notes = recipe.pop("notes")
+    assert not [note for note in notes if "引き継ぎました" in note]
+    drafted = next(step for step in recipe["steps"] if step["op"] == "lag")
+    assert drafted["lags"] == [1]
+    drafted["lags"] = [1, 7, 14]
+    recipe["split"]["test"] = 0.3
+    call("PUT", path, {"recipe": recipe})
+
+    seen = call("GET", f"/studio/problems/{problem}/answer")
+    done = call(
+        "POST",
+        f"/studio/problems/{problem}/answer",
+        {
+            "goal": "捨てる数を減らす",
+            "evaluation": seen["draft"]["evaluation"],
+            "question": {"text": "何個売れるか", "kind": "describe"},
+            "conclusion": {"answer": "曜日で決まる"},
+            "next_question": {
+                "text": "気温を足すと良くなるか",
+                "kind": "describe",
+            },
+        },
+    )
+    assert done["failure"] is None
+    made = done["next"]["problem"]
+    attach(made, ["date", "sales", "temperature"])
+    answers = f"/problem/problems/{made}/answers"
+    known = ["date", "temperature"]
+    call("PUT", answers, {"id": "information.known", "value": known})
+    # 成功の基準は問いごとに違うので, 次の問題でもう一度答える
+    success = "前のモデルより誤差が小さい"
+    call("PUT", answers, {"id": "verification.success", "value": success})
+
+    _, carried = begin(made)
+    notes = carried.pop("notes")
+    lag = next(step for step in carried["steps"] if step["op"] == "lag")
+    assert lag["lags"] == [1, 7, 14] and carried["split"]["test"] == 0.3
+    assert "前の問題「売れる数」の手順を引き継ぎました。" in notes
+    assert carried["steps"] == recipe["steps"]

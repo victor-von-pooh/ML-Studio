@@ -100,6 +100,7 @@ from ml_studio.theme_rows import (
     Unmatched,
     Why,
     answer_bundle,
+    input_columns,
     is_broken,
     used_bundle,
 )
@@ -1061,11 +1062,52 @@ class Measures:
         # 確かめが全て済んでから答えを決める. 途中で 1 つずつ「条件付き」に下げ
         # ると, 後から分かった理由が抜ける
         if measured.reply is not None:
-            careful = careful_reply(measured.reply, asked.line)
+            told = await self.with_inputs(subject, measured.reply)
+            careful = careful_reply(told, asked.line)
             measured = measured._replace(reply=careful)
         self.taken[problem] = (subject.key(), measured)
 
         return measured
+
+    async def with_inputs(
+        self, subject: Subject, reply: dict[str, Any]
+    ) -> dict[str, Any]:
+        """
+        2 つのモデルの片方だけが入力に使う列を, 測った結果に足す関数
+
+        前の問題の手順を引き継いでも, 使う人が後から変えると列は変わる. 差を読む人が,
+        変えたつもりの所のほかにも違いがあることに気付けるようにする
+
+        Parameters
+        ----------
+        subject: Subject
+            測ったもの
+        reply: dict[str, Any]
+            測る API の返事
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            only_new と only_previous に列の名前の並びを足した返事. 前のモデルと比
+            べていないか, どちらかの列が分からなければそのまま
+        """
+        if subject.other is None or not reply.get("gap"):
+            return reply
+        new, previous = [
+            await input_columns(self.problems, bundle)
+            for bundle in (subject.bundle, subject.other)
+        ]
+        if new is None or previous is None:
+            return reply
+        found = {
+            **reply,
+            "only_new": [name for name in new if name not in set(previous)],
+            "only_previous": [
+                name for name in previous if name not in set(new)
+            ],
+        }
+
+        return found
 
     async def traced(
         self,

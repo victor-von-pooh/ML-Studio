@@ -64,7 +64,7 @@ dev = [
 # lock に書かず, 利用者が make extras で足す
 [tool.uv]
 override-dependencies = [
-    "ml-eda[parquet,excel,image,text,audio]",
+    "ml-eda[parquet,excel,image,text,audio,video]",
     "ml-found",
     "ml-inference",
     "ml-modelcontrol",

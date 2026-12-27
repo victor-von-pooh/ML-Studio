@@ -130,6 +130,14 @@ describe('前のモデルと同じ行で測るとき', () => {
     })
   })
 
+  it('片方のモデルだけが入力に使う列があれば, 差の文と一緒に出す', async () => {
+    const inputs = '新しいモデルだけが入力に使う列があります（気温）。'
+    const report = { ...measuredOf().report!, inputs }
+    await open([measuringOf()], [[200, measuredOf({ report })]])
+    await headline()
+    expect(screen.getByText(inputs)).toBeInTheDocument()
+  })
+
   it('良くなったかの文と, 同じ行での値と幅と, 守る線と注意を出し, 下書きに入れる', async () => {
     await open([measuringOf()], [[200, measuredOf()]])
     expect(await headline()).toHaveTextContent(measuredOf().report!.headline)

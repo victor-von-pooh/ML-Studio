@@ -96,7 +96,7 @@ const MODEL_WORDS = {
   /** 答えの元にするものが無いこと */
   none: 'この問題には、推論の結果がありません。',
   /** 次の問題に, 設定と一緒に引き継ぐもの */
-  passed: 'データ',
+  passed: 'データと分析の手順',
   example: '例: 学習に使う項目を足すと、さらに良くなるか',
 }
 
@@ -356,6 +356,10 @@ const sameSet = (first: readonly unknown[], second: readonly unknown[]) =>
     first.map((item) => JSON.stringify(item)).sort(),
     second.map((item) => JSON.stringify(item)).sort(),
   )
+
+/** 次の問いの問題が前の問題から引き継ぐものと, 引き継がないもの (前の問題の呼び方に続ける) */
+export const carriedParts = (policy: boolean) =>
+  `の設定と${wordsOf(policy).passed}を引き継いだ問題を作ります。モデルの定義と学習の設定は引き継がないので、変えていたら次の問題でも同じに直してください。`
 
 /** 評価に使う行を取り分けている間に出す文 */
 export const TAKING_ROWS =

@@ -22,15 +22,16 @@ import {
 /** CSV の, 列の名前を除いた行 */
 const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/).slice(1)
 
-/** 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める */
-async function solve(page: Page, id: string, name: string, projectDir: string) {
-  // データの分析: 開くと手順が作られるので, データセットを書き出す
+/**
+ * 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める.
+ * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文
+ */
+async function solve(page: Page, id: string, name: string, projectDir: string, ready: RegExp) {
+  // データの分析: 開くと手順がそろっているので, データセットを書き出す
   await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
     timeout: 30_000,
   })
-  await expect(
-    page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(ready)).toBeVisible({ timeout: 30_000 })
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   await exportDataset
     .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
@@ -108,7 +109,8 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   const projectDir = await exportAndGo(page, name, 'データの分析')
 
   // 2〜5. データの分析から推論まで
-  await solve(page, opened, name, projectDir)
+  const made = /^学習に使う列を学習できる形にする手順を作って保存しました/
+  await solve(page, opened, name, projectDir, made)
 
   // 6. 結論の画面から, 答えと次の問いを決める画面へ進む. 前のモデルが無くても, モデルが学習に使って
   // いない行を取り分けて測り, 値と幅を出す
@@ -256,7 +258,9 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
 
   await declineRest(page, next)
   await page.goto(`/problem/problems/${next}?project=${next}`)
-  await solve(page, next, question, await exportAndGo(page, question, 'データの分析'))
+  // 1 つ目の問題で決めた手順を引き継ぐので, 足した列のほかは同じ手順で始まる
+  const nextDir = await exportAndGo(page, question, 'データの分析')
+  await solve(page, next, question, nextDir, /^前の問題「.+」の手順を引き継ぎました。$/)
 
   // 10. 答えを決める画面を開くと, 2 つのモデルを取り分けた行で測った結果が出て, 答えの下書きに入る
   await page.goto(`/themes/next?project=${next}`)
@@ -265,6 +269,8 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   // 足した列の値を評価の行に入れて測るので, 評価の行を 1 つも外さない
   await expect(card).toContainText(`評価用の同じ ${held} 行で測りました。`)
   await expect(card).toContainText('前のデータに無かった列（calls_growth）の値は')
+  await expect(card).toContainText('新しいモデルだけが入力に使う列があります（calls_growth）。')
+  await expect(card).not.toContainText('前のモデルだけが入力に使う列があります')
   for (const model of ['新しいモデル', '前のモデル'])
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
   // 前のモデルの値は, 1 つ目の問いに答えたときの値と同じ
