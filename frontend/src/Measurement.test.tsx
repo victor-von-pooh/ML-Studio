@@ -258,6 +258,94 @@ describe('前のモデルと同じ行で測るとき', () => {
     })
   })
 
+  it('確定するときに測れなくなったか, 測れるようになっていたら, 起きたとおりに知らせる', async () => {
+    const { draft } = sourceOf()
+    const lost = measuredOf({
+      measurement: null,
+      name: null,
+      report: null,
+      reason: '無い。',
+      draft,
+    })
+    const cases = [
+      [
+        measuredOf(),
+        lost,
+        '評価用の行で測れなくなりました。',
+        '測れていたときの下書きを見て書いた文が残っています。',
+      ],
+      [
+        lost,
+        measuredOf(),
+        '評価用の行で測れるようになりました。',
+        '測れる前の下書きを見て書いた文が残っています。',
+      ],
+    ] as const
+    for (const [before, after, text, when] of cases) {
+      await open(
+        [measuringOf()],
+        [
+          [200, before],
+          [200, after],
+        ],
+        [[409, { detail: '確かめられませんでした。' }], done],
+      )
+      await waitFor(() => expect(box('分かったこと')).toHaveValue(before.draft.answer))
+      write('分かったこと', '自分で書いた答え')
+      press('確定する')
+      await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2))
+      expect(screen.getByText(new RegExp(`^${when}`))).toBeInTheDocument()
+      expect(screen.queryByText('評価用の行で測った結果が変わりました。')).toBeNull()
+      cleanup()
+      localStorage.clear()
+    }
+  })
+
+  it('確定するときだけ確かめられなかったときは, 断られた訳をそのまま出し, もう一度確定できる', async () => {
+    const detail = '評価用の行で測った結果が今も同じかを、確かめられませんでした。'
+    const { confirmed } = await open(
+      [measuringOf()],
+      [[200, measuredOf()]],
+      [[409, { detail }], done],
+    )
+    await headline()
+    press('確定する')
+    expect(await screen.findByText(detail)).toBeInTheDocument()
+    expect(screen.queryByText('この画面を開いた後に、変わった所があります。')).toBeNull()
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(2))
+    expect(confirmed()[1]).toMatchObject({ measurement: 'm1' })
+  })
+
+  it('限界だけを書き足して線を直し, 新しい下書きに替えても, 書いた限界は残る', async () => {
+    const limits = ['評価に使う行が少ないので、幅が広めです。']
+    const answer = '線に届いていません。'
+    const draft = { ...measuredOf().draft, answer, verdict: 'bad' as const, limits }
+    const { confirmed } = await open(
+      [measuringOf()],
+      [
+        [200, measuredOf()],
+        [200, measuredOf({ draft, verdicts: ['bad'] })],
+      ],
+    )
+    await headline()
+    press('限界を足す')
+    write('限界 3', '夜は確かめていない。')
+    write('線', '0.3')
+    await waitFor(() => expect(radio('使えない')).toBeChecked())
+    expect(
+      screen.getByText('自分で書いた限界は、新しい下書きに替えても残ります。'),
+    ).toBeInTheDocument()
+    press('新しい下書きに替える')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box('分かったこと')).toHaveValue(answer)
+    press('確定する')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    expect(confirmed()[0]).toMatchObject({
+      conclusion: { answer, limits: [...limits, '夜は確かめていない。'] },
+    })
+  })
+
   it('下書きに書き足してから線を直すと, 書き足した文を使うかを選ぶまで確定させない', async () => {
     const draft = { ...measuredOf().draft, answer: '線に届いていません。', verdict: 'bad' as const }
     for (const [name, answer] of [
@@ -278,6 +366,7 @@ describe('前のモデルと同じ行で測るとき', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         '測った結果から言えることが変わりました。変わる前の下書きを見て書いた文が残っています。',
       )
+      expect(screen.queryByText(/^自分で書いた限界は、/)).toBeNull()
       press('確定する')
       expect(await screen.findByTestId('field-error')).toBeInTheDocument()
       expect(confirmed()).toHaveLength(0)
@@ -447,6 +536,23 @@ describe('答えを確定した後に見直すとき', () => {
         localStorage.clear()
       }
   })
+})
+
+it('前に測らずに確定した答えを見直すときは, 変わったとは言わず, 測れたことを伝える', async () => {
+  const past = conclusionOf({ answer: '使えそう。' })
+  const asked = secondOf({
+    problem: { id: PROBLEM, name: '需要', missing: false },
+    conclusions: [past],
+  })
+  const theme = themeOf({ questions: [firstOf({ problem: null }), asked] })
+  await open([measuringOf({ theme })], [[200, measuredOf()]])
+  await headline()
+  const last = '前の答え（2026-12-01 に確定）は「使えそう。」です。'
+  const made = '前に確定したときは測れていなかった評価用の行で測れたので、下書きを作り直しました。'
+  expect(screen.getByText(`${made}${last}`)).toBeInTheDocument()
+  write('分かったこと', '線に届く。')
+  const kept = '前に確定したときは測れていなかった評価用の行で、今は測れています。'
+  expect(screen.getByText(`${kept}${last}`)).toBeInTheDocument()
 })
 
 describe('前のモデルと同じ行で測れないとき', () => {

@@ -194,6 +194,8 @@ export interface AnswerDraft {
   touched: Partial<AnswerForm>
   /** 結果を見て書く欄ごとの, 書いたときに見ていたもの */
   seen: Partial<Record<ResultField, Seen>>
+  /** 限界の欄に下書きから入った文 (使う人が書いた限界と見分ける) */
+  given?: string[]
 }
 
 /** まだ何も書いていない書きかけ */
@@ -348,10 +350,24 @@ const isStale = (source: AnswerSource, draft: AnswerDraft, key: ResultField): bo
 
 /** 書きかけの答えが, 今の結果に合うかを確かめてもらう知らせ */
 export interface Outdated {
-  /** 何が変わったか (推論の結果, 測り終えた, 測った結果か線) */
-  cause: 'result' | 'measured' | 'draft'
+  /** 何が変わったか (推論の結果, 測り終えた, 測れなくなった, 測れるようになった, 測った結果か線) */
+  cause: 'result' | 'measured' | 'lost' | 'found' | 'draft'
   /** 書いた文 (答えか限界) が残っているか. 残っていれば, 使うかを選ぶまで確定できない */
   written: boolean
+}
+
+/** 測り終えた後の下書きに, 評価用の行で測った結果が入っていたか (`draft` は `Seen` の値) */
+const hadRows = (draft: string): boolean => {
+  const [, rows] = JSON.parse(draft) as [string, string | null]
+  return rows !== null
+}
+
+/** 見ていた下書きから, 測った結果がどう変わったか */
+function draftCause(source: AnswerSource, before: string | null): Outdated['cause'] {
+  const now = seenOf(source).draft
+  if (before === null) return 'measured'
+  if (now === null || hadRows(before) === hadRows(now)) return 'draft'
+  return hadRows(now) ? 'found' : 'lost'
 }
 
 /** 前の結果か下書きを見て書いた答えが, 書きかけに残っているか (残っていなければ null) */
@@ -361,11 +377,7 @@ export function outdatedOf(source: AnswerSource, draft: AnswerDraft): Outdated |
   if (first === undefined) return null
   const before = seenAt(draft, first)
   const cause =
-    before.result !== (source.result?.id ?? null)
-      ? 'result'
-      : before.draft === null
-        ? 'measured'
-        : 'draft'
+    before.result !== (source.result?.id ?? null) ? 'result' : draftCause(source, before.draft)
   return { cause, written: stale.some((key) => key !== 'verdict') }
 }
 
@@ -389,6 +401,17 @@ export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
 
+/** 限界の欄に下書きから入った文に, 今の下書きの限界と注意を足す */
+const givenWith = (source: AnswerSource, draft: AnswerDraft): string[] => [
+  ...new Set([...(draft.given ?? []), ...source.draft.limits, ...source.cautions]),
+]
+
+/** 限界の欄のうち, 使う人が書いたもの (下書きから入った文を直したものも含む) */
+export const ownLimits = (draft: AnswerDraft): string[] =>
+  (draft.touched.limits ?? []).filter(
+    (item) => item.trim() !== '' && !(draft.given ?? []).includes(item.trim()),
+  )
+
 /**
  * 欄を直した書きかけを作る. 結果を見て書く欄は, 今見ているものを一緒に残す
  *
@@ -408,7 +431,8 @@ export function editDraft<Key extends keyof AnswerForm>(
   if (field === undefined) return { ...draft, touched }
   // 測り終える前に続きを書いたときは, 前に見ていたもののままにする
   const seen = (isPending(source) && draft.seen[field]) || seenOf(source)
-  return { touched, seen: { ...draft.seen, [field]: seen } }
+  const given = field === 'limits' ? givenWith(source, draft) : draft.given
+  return { touched, seen: { ...draft.seen, [field]: seen }, given }
 }
 
 /** 書きかけから, 渡した欄を除く */
@@ -417,11 +441,21 @@ function without(draft: AnswerDraft, keys: readonly (keyof AnswerForm)[]): Answe
     Object.fromEntries(
       Object.entries(value).filter(([key]) => !keys.some((item) => item === key)),
     ) as Partial<Value>
-  return { touched: rest(draft.touched), seen: rest(draft.seen) }
+  return { touched: rest(draft.touched), seen: rest(draft.seen), given: draft.given }
 }
 
-/** 書きかけの答えを消し, 今の結果からの下書きに替える */
-export const withoutAnswer = (draft: AnswerDraft): AnswerDraft => without(draft, RESULT_FIELDS)
+/**
+ * 書きかけの答えを消し, 今の結果からの下書きに替える. 使う人が書いた限界だけは, 下書きの後ろに残す
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ */
+export function withoutAnswer(source: AnswerSource, draft: AnswerDraft): AnswerDraft {
+  const left = without(draft, RESULT_FIELDS)
+  const { limits } = initialForm(source)
+  const own = missingFrom(ownLimits(draft), limits)
+  return own.length === 0 ? left : editDraft(source, left, 'limits', [...limits, ...own])
+}
 
 /** 書きかけから, 次の問いを除く */
 export const withoutNext = (draft: AnswerDraft): AnswerDraft =>
@@ -711,6 +745,7 @@ export function draftAfter(
   return {
     touched: { ...left.touched, answer, limits, verdict: sent.verdict },
     seen: { answer: seen, limits: seen, verdict: seen },
+    given: givenWith(before, draft),
   }
 }
 
@@ -787,11 +822,13 @@ export function readDraft(project: string): AnswerDraft {
       ),
     )
     const written = RESULT_FIELDS.filter((key) => left[key] !== undefined)
+    const { given } = saved as Record<string, unknown>
     return {
       touched: left,
       seen: Object.fromEntries(
         written.map((key) => [key, readSeen(saved as Record<string, unknown>, key)]),
       ),
+      ...(SHAPES.limits(given) ? { given: given as string[] } : {}),
     }
   } catch {
     return EMPTY_DRAFT

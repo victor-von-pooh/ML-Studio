@@ -14,15 +14,19 @@ from test_measures import (
 
 from ml_studio.answer_api import CHANGED_RESULT
 from ml_studio.theme_measures import (
+    ALONE_ROWS_NOW,
     CHANGED_ROWS,
+    FIRST_ROWS,
     KEEP_NOTHING,
+    KEEP_UNDECIDED,
     LOST_RESULT,
     NEW_RESULT,
     NO_ANSWERED,
     OTHER_ANSWER,
-    OTHER_ROWS,
     UNCHECKED_ROWS,
     UNREACHED,
+    UNSEEN_ROWS,
+    UNSET_ROWS,
 )
 from ml_studio.theme_results import UNDECIDED_CHOICE
 
@@ -383,14 +387,19 @@ def test_changed(answers: Reviewing, asked: str, change: str) -> None:
     marked = answers.question(problem)["marks"]
     if marked:
         refused = answers.keep(problem, 409)
-        assert refused["detail"].endswith(KEEP_NOTHING)
+        stuck = (asked, change) == UNCOMPARABLE
+        step = KEEP_UNDECIDED if stuck else KEEP_NOTHING
+        assert refused["detail"].endswith(step)
+        if change == "unset":
+            assert refused["detail"] == UNSET_ROWS + step
         assert answers.question(problem)["marks"] == marked
 
     # 前の下書きのままでは, 番号を今のものにしても確定できない
     measures = now["measurement"] != old["measurement"]
     if measures:
         refused = answers.settle(problem, old, 409)
-        assert refused["detail"] in (CHANGED_ROWS, CHANGED_RESULT)
+        words = (CHANGED_ROWS, CHANGED_RESULT)
+        assert refused["detail"] in words
         mixed = {**old, "measurement": now["measurement"]}
         usable = before["kind"] == "usable"
         verdict = now["draft"]["verdict"] if usable else None
@@ -546,7 +555,18 @@ def test_kept_line(answers: Reviewing, line: Any, kept: bool) -> None:
         check_saved(answers, problem)
         return
     refused = answers.keep(problem, 409)["detail"]
-    assert refused.endswith(KEEP_NOTHING)
+    if line is not None:
+        # 0.8 では言い切れないので, 見直す画面でも確定できない. 次の問いへは,
+        # 前の答えを残したまま進める
+        stuck = answers.look(problem)["undecided"]
+        words = stuck["reason"] + stuck["next"]
+        assert refused == words + KEEP_UNDECIDED
+        answers.answer(
+            problem,
+            conclusion=None,
+            next_question={"text": "次の問い", "kind": "describe"},
+        )
+        return
     if line is None:
         # 今のやり方より良いので「使ってよい」は選べるが, 文が合わない
         assert refused == OTHER_ANSWER + KEEP_NOTHING
@@ -670,10 +690,12 @@ def test_kept_unmeasured(answers: Reviewing) -> None:
     answers.meter.gone = {NEW_BUNDLE}
     refused = answers.keep(problem, 409)["detail"]
     assert refused.startswith(UNCHECKED_ROWS.format("推論の結果の元の"))
+    assert refused.endswith(KEEP_NOTHING)
+    # 推論の結果が無ければ, 見直す画面でも確定できない
     answers.meter.gone = set()
     answers.results = []
     refused = answers.keep(problem, 409)["detail"]
-    assert refused == UNCHECKED_ROWS.format(LOST_RESULT) + KEEP_NOTHING
+    assert refused == UNCHECKED_ROWS.format(LOST_RESULT) + KEEP_UNDECIDED
 
 
 def test_theme_api(answers: Reviewing) -> None:
@@ -701,7 +723,8 @@ def test_theme_api(answers: Reviewing) -> None:
         refused = answers.call(
             "POST", f"{path}/conclusions", {**body, "evidence": sent}, 409
         )
-        assert refused["detail"] == CHANGED_ROWS
+        words = CHANGED_ROWS if sent == evidence else UNSEEN_ROWS
+        assert refused["detail"] == words
     now = sent_evidence(answers.look(problem))
     twice = [now[0], *now]
     answers.call(
@@ -734,8 +757,12 @@ def test_before_measuring(answers: Reviewing) -> None:
     assert "measurement" not in [item["kind"] for item in first["evidence"]]
     assert answers.look(problem)["keeps"] is True
     answers.meter.gone = set()
+    theme = answers.draft(problem)["theme"]
+    answers.edit_evaluation(theme, conditions="平日の昼に測る")
     now = answers.look(problem)
     assert now["keeps"] is False
+    refused = answers.keep(problem, 409)["detail"]
+    assert refused == FIRST_ROWS + KEEP_NOTHING
     answers.settle(problem, now)
     check_saved(answers, problem)
 
@@ -785,7 +812,7 @@ def test_lost_previous_answer(answers: Reviewing) -> None:
     problem = answers.settled("lined")
     answers.again(problem, answer="自分で確かめた答え", evidence=[])
     refused = answers.keep(problem, 409)["detail"]
-    assert refused == OTHER_ROWS + KEEP_NOTHING
+    assert refused == ALONE_ROWS_NOW.format(NO_ANSWERED) + KEEP_NOTHING
     found = answers.look(problem)
     assert NO_ANSWERED in found["report"]["headline"]
     assert found["draft"]["evidence"][1]["id"] == SECOND

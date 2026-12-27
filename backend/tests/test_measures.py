@@ -30,12 +30,16 @@ from ml_studio.theme_measures import (
     LOST_BUNDLE,
     LOST_OTHER,
     NO_ANSWERED,
+    UNCONFIRMED_ROWS,
     UNMEASURED,
+    UNSEEN_ROWS,
 )
 from ml_studio.theme_reports import CHOICE_HEADS, NO_GAP, UNCOMPARED
 from ml_studio.theme_results import (
     ALONE_ROWS,
     COMPARED_ROWS,
+    OPEN_AGAIN,
+    UNANSWERED,
     UNDECIDED_CHOICE,
     UNDECIDED_ROWS,
     Measured,
@@ -55,6 +59,9 @@ ACCURACY = {"name": "accuracy", "better": "higher"}
 
 # 推論パッケージのファイルが消えたときの, 推論の段階の文
 LOST_FILE = "/長い/場所/inference に inference.yaml がありません。"
+
+# 前のモデルを測れないので答えを出せないときの, 推論の段階の文
+NO_CHOICE = "比べる相手を測れなかったので、答えを出せません。"
 
 # モデルとやり方の, 評価に使う行ごとの当たり (1 は当たり, 0 は外れ, None は学習
 # に使ったので数えない)
@@ -115,7 +122,8 @@ class Meter:
 
     def __init__(self) -> None:
         # 行ごとの当たり (推論パッケージの識別子か, 簡単なやり方の simple と
-        # 今のやり方の current から), 受けた内容, 測るのにかかる秒数, 断る文,
+        # 今のやり方の current から), 受けた内容, 測るのにかかる秒数, 測るとき
+        # に起こすエラー (HTTPException なら断る文, ほかは返事をせずに落ちる),
         # 無い推論パッケージ, 測れない推論パッケージとその理由, 学習に使った行
         # を照らし合わせられたか
         self.hits: dict[str, Hits] = {
@@ -126,7 +134,7 @@ class Meter:
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.answered: list[dict[str, Any]] = []
         self.seconds = 0.0
-        self.refusal: Optional[HTTPException] = None
+        self.refusal: Optional[Exception] = None
         self.gone: set[str] = set()
         self.broken: dict[Optional[str], str] = {}
         self.checked = True
@@ -206,6 +214,8 @@ class Meter:
         """
         if question is None:
             return {"answer": None, "answer_reason": None}
+        if question["kind"] == "choose" and found["other"] is None:
+            return {"answer": None, "answer_reason": NO_CHOICE}
         if question["kind"] == "choose":
             choice = ml_quest.judge_choice(
                 found["new"], found["other"], question.get("margin")
@@ -240,8 +250,10 @@ class Meter:
 
         Raises
         ----------
+        Exception
+            エラーを起こすように決めてある場合
         HTTPException
-            断るように決めてあるか, 推論パッケージが無い場合
+            推論パッケージが無いか, 新しいモデルを測れない場合
         """
         self.asked.append((bundle, body))
         await asyncio.sleep(self.seconds)
@@ -726,7 +738,7 @@ def test_confirm_theme(answers: Measuring) -> None:
     body = {**CONCLUSION, "verdict": "good", "revision": theme["revision"]}
     # 測った結果を根拠に入れずには, 確定できない
     refused = answers.call("POST", f"{path}/conclusions", body, 409)
-    assert refused["detail"] == CHANGED_ROWS
+    assert refused["detail"] == UNSEEN_ROWS
     body["evidence"] = sent_evidence(answers.measured(problem))
     done = answers.call("POST", f"{path}/conclusions", body, 201)
     assert done["questions"][1]["conclusions"][0]["verdict"] == "good"
@@ -751,7 +763,7 @@ def test_confirm_changed(answers: Measuring, seen: Optional[str]) -> None:
     problem = answers.start()
     found = {**answers.measured(problem, line=0.7), "measurement": seen}
     refused = answers.decide(problem, "good", found, 409, line=0.7)
-    assert refused["detail"] == CHANGED_ROWS
+    assert refused["detail"] == (CHANGED_ROWS if seen else UNSEEN_ROWS)
 
 
 def test_restart(answers: Measuring) -> None:
@@ -848,8 +860,8 @@ def test_unanswered(
     answers: Measuring, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    問いを送ったのに答えが返らなければ, 測った数だけで答えを決めず, 測れて
-    いないものとして扱うことを確かめる関数
+    問いを送ったのに答えが返らなければ, 測った数は見せたまま, 推論の結果の判定
+    で答えを決めずに, 答えられない理由を出すことを確かめる関数
 
     Parameters
     ----------
@@ -865,10 +877,28 @@ def test_unanswered(
     problem = answers.start()
     empty = {"answer": None, "answer_reason": "答えを求められません。"}
     monkeypatch.setattr(answers.meter, "judge", lambda *_: empty)
-    found = answers.measured(problem, line=0.95)
-    assert (found["report"], found["reason"]) == (None, UNMEASURED)
-    # 「どうなっているか」では答えを求めないので, 測った数をそのまま使う
-    assert answers.measured(problem, kind="describe")["report"] is not None
+    for asked in ({"line": 0.95}, {"kind": "choose"}):
+        found = answers.measured(problem, **asked)
+        assert found["report"] is not None and found["reason"] is None
+        assert found["verdicts"] == []
+        reason = UNANSWERED.format(COMPARED_ROWS, empty["answer_reason"])
+        assert found["undecided"] == {
+            "reason": reason,
+            "next": OPEN_AGAIN,
+            "path": None,
+        }
+    # 前のモデルを測れなくても, 「使ってよいか」では比べられないことを理由にしない
+    answers.meter.broken["b-1"] = LOST_FILE
+    alone = answers.measured(problem, line=0.95)
+    reason = UNANSWERED.format(ALONE_ROWS, empty["answer_reason"])
+    assert alone["undecided"]["reason"] == reason
+    answers.meter.broken.clear()
+
+    # 「どうなっているか」では答えを求めないので, そのまま確定できる
+    told = answers.measured(problem, kind="describe")
+    assert told["measurement"] == found["measurement"]
+    assert told["undecided"] is None
+    answers.decide(problem, None, told, kind="describe")
 
 
 @pytest.mark.parametrize(
@@ -940,10 +970,15 @@ def test_unmeasured(
     assert UNVERIFIED_LINE not in again["draft"]["limits"]
     # 測れないものを見て書いた答えは, 測れるようになっていれば確定しない
     refused = answers.decide(problem, "good", lined, 409, line=0.7)
-    assert refused["detail"] == CHANGED_ROWS
+    assert refused["detail"] == UNSEEN_ROWS
     answers.meter.refusal = HTTPException(status, detail)
     done = answers.decide(problem, "good", lined, line=0.7)
     assert done["failure"] is None
+
+    # 測れた結果を見て書いた答えは, 確定するときに測れなければ確定しない
+    first = found["reason"].split("。")[0] + "。"
+    refused = answers.decide(problem, "good", again, 409, line=0.7)
+    assert refused["detail"] == UNCONFIRMED_ROWS.format(first)
 
 
 @pytest.mark.parametrize("lost", ["other", "evidence"])

@@ -674,7 +674,8 @@ def add_answer_routes(
                 used.method if used else None,
                 source,
                 Asked(asked.kind, asked.line, asked.margin),
-                wait=False,
+                # 測れなかったのを見て書いた答えなら, もう一度は待たせない
+                wait=body.measurement is not None,
             )
             check_measured(standing.measured, body.measurement)
             check_answer(standing, asked.kind, body.conclusion)

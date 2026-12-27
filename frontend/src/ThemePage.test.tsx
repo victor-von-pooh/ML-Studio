@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { resetScreenNames } from './lib/names'
 import type { Theme } from './lib/themes'
@@ -305,6 +305,36 @@ describe('見直しが必要な問い', () => {
     expect(screen.getAllByTestId('theme-review')).toHaveLength(2)
     expect(review().getByRole('button', { name: 'このままでよい' })).toBeEnabled()
     expect(review().getByRole('link', { name: '見直す' })).toBeInTheDocument()
+  })
+
+  it('問題が消えた問いは, 測り直せないことを先に伝え, 測り直さずに認めたことを残して見せる', async () => {
+    const problem = { id: PROBLEM, name: null, missing: true }
+    const unmeasured = 'この問いの問題が消されているので、評価用の行では測り直していません。'
+    const measured = conclusionOf({
+      evidence: [{ kind: 'measurement', id: 'm1', problem, text: '598 行で測りました。' }],
+    })
+    const [question] = marked().questions
+    const lost = { ...question!, problem, conclusions: [measured] }
+    const { basis } = measured
+    const kept = { basis, kept_at: '2026-12-03T10:00:00+09:00', unmeasured }
+    const done = themeOf({ questions: [{ ...lost, marks: [], kept }] })
+    await open([themeOf({ questions: [lost] })], {
+      [`POST /themes/${THEME}/questions/${FIRST}/kept`]: [[200, done]],
+    })
+    const review = within(screen.getByTestId('theme-review'))
+    expect(review.queryByRole('link')).toBeNull()
+    expect(review.getByText(/評価用の行では測り直せません。/)).toBeInTheDocument()
+    fireEvent.click(review.getByRole('button', { name: 'このままでよい' }))
+    expect(
+      await screen.findByText(`2026-12-03 に「このままでよい」としました。${unmeasured}`),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('theme-review')).toBeNull()
+    cleanup()
+
+    // 測らずに答えた問いでは, 測り直せないことは関わらない
+    await open([themeOf({ questions: [{ ...lost, conclusions: [conclusionOf()] }] })])
+    expect(screen.getByTestId('theme-review')).toBeInTheDocument()
+    expect(screen.queryByText(/評価用の行では測り直せません。/)).toBeNull()
   })
 })
 

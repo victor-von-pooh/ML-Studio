@@ -17,7 +17,13 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
-from ml_studio.theme_measures import Measures, check_answer, check_kept
+from ml_studio.theme_measures import (
+    KEPT_UNMEASURED,
+    Measures,
+    check_answer,
+    check_kept,
+    is_answered,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -927,7 +933,10 @@ def add_theme_routes(
         # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
         if question.problem is not None:
-            _, standing = await measures.look_saved(found, question)
+            # 測れなかったのを見て書いた答えなら, もう一度は待たせない
+            _, standing = await measures.look_saved(
+                found, question, wait=is_answered(body.evidence)
+            )
             check_answer(standing, question.kind, body)
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
@@ -944,7 +953,9 @@ def add_theme_routes(
         """
         見直しの印の付いた問いを「このままでよい」とする関数
 
-        今の線と評価で確定できない答えは, 確定するときと同じ確認で断る
+        今の線と評価で確定できない答えは, 確定するときと同じ確認で断る. 問題が
+        消えた問いは, 測り直すことも答え直すこともできないので, 測り直していない
+        ことを残して認める
 
         Parameters
         ----------
@@ -963,15 +974,21 @@ def add_theme_routes(
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
         question = get_question(seen, question_id)
+        latest, unmeasured = question.latest(), None
         if (
             question.problem is not None
-            and question.latest() is not None
+            and latest is not None
             and review_marks(seen, question)
         ):
-            source, standing = await measures.look_saved(found, question)
-            check_kept(source, standing, question)
+            if question.problem in await problems.names():
+                source, standing = await measures.look_saved(
+                    found, question, wait=True
+                )
+                check_kept(source, standing, question)
+            elif is_answered(latest.evidence):
+                unmeasured = KEPT_UNMEASURED
         stored = await run_in_threadpool(
-            store.keep, theme_id, question_id, body
+            store.keep, theme_id, question_id, body, unmeasured
         )
         view = await read_view(problems, stored)
 

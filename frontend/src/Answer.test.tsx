@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { AnswerPage, type AnswerActions } from './Answer'
-import { readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
+import { ownLimits, readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubAnswers, stubStudio, type Answer } from './test/themeFetch'
 import {
@@ -547,6 +547,8 @@ describe('2 つの画面で同じ問いを開いたとき', () => {
       touched: { goal: '欠品を月 3 件まで減らす', verdict: 'unclear' },
       seen: { verdict: { result: RESULT, draft: null } },
     })
+    // 下書きのまま送った限界は, 使う人が書いたものとはみなさない
+    expect(ownLimits(readDraft(PROBLEM))).toEqual([])
     // 送れなくなった目指すことは, 書いた文を出して直せる所を伝える
     expect(
       second.view.getByText(

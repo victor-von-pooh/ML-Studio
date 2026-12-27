@@ -1704,7 +1704,13 @@ class ThemeStore:
 
         return stored
 
-    def keep(self, theme_id: str, question_id: str, data: Seen) -> StoredTheme:
+    def keep(
+        self,
+        theme_id: str,
+        question_id: str,
+        data: Seen,
+        unmeasured: Optional[str] = None,
+    ) -> StoredTheme:
         """
         見直しの印の付いた問いを「このままでよい」とし, そのときの中身を
         記録する関数
@@ -1717,6 +1723,8 @@ class ThemeStore:
             問いの識別子
         data: Seen
             見ていたテーマのバージョン
+        unmeasured: Optional[str] = None
+            測って答えた問いを, 測り直さずに認めるときの訳
 
         Returns
         ----------
@@ -1735,7 +1743,9 @@ class ThemeStore:
             check_keep(question)
             if review_marks(theme, question):
                 basis = current_basis(theme, question)
-                question.kept = Kept(basis=basis, kept_at=now_stamp())
+                question.kept = Kept(
+                    basis=basis, kept_at=now_stamp(), unmeasured=unmeasured
+                )
                 # 前提の番号も, 見て認めた今の結論に進める
                 question.premises = list(basis.premises)
 

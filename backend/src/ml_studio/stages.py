@@ -163,12 +163,15 @@ class StageError(Exception):
         stage: str,
         status: Optional[int] = None,
         detail: Optional[str] = None,
+        late: bool = False,
     ):
         super().__init__(stage)
         self.stage = stage
         self.status = status
         # 段階が返した文 (上限の文を通すためだけに持ち, 他は載せない)
         self.detail = detail
+        # 時間内に返事が無かったか (すぐに失敗したなら偽)
+        self.late = late
 
 
 # ML-Studio が mount した段階の API を, 中から ASGI で呼んで集めるクラス
@@ -470,7 +473,8 @@ class StageClient:
             # 期限を過ぎて呼ばなかったものは含めない
             if started:
                 self.finished.add(route)
-            raise StageError(stage) from error
+            late = isinstance(error, TimeoutError)
+            raise StageError(stage, late=late) from error
         self.finished.add(route)
         if response.status_code >= 300:
             detail = None

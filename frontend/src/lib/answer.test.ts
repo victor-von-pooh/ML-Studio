@@ -28,6 +28,7 @@ import {
   measureBody,
   missingFrom,
   outdatedOf,
+  ownLimits,
   readDraft,
   replacedAnswer,
   settleNext,
@@ -41,6 +42,7 @@ import {
   type AnswerDraft,
   type AnswerForm,
   type AnswerSource,
+  type Measured,
 } from './answer'
 
 /** 言い切れない推論の結果 */
@@ -337,7 +339,8 @@ describe('書きかけ', () => {
       expect(readDraft(PROBLEM)).toEqual(empty)
     }
     const touched = { answer: 3, limits: [1], verdict: 'maybe', kind: 'usable', toString: 'x' }
-    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify({ touched, seen: 3 }))
+    const saved = { touched, seen: 3, given: [1] }
+    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify(saved))
     expect(readDraft(PROBLEM)).toEqual({ touched: { kind: 'usable' }, seen: {} })
   })
 
@@ -373,7 +376,57 @@ describe('書きかけ', () => {
       cause: 'result',
       written: false,
     })
-    expect(withoutAnswer(draft)).toEqual({ touched: { line: '0.5' }, seen: {} })
+    expect(withoutAnswer(renewed, draft)).toEqual({ touched: { line: '0.5' }, seen: {} })
+  })
+
+  it('新しい下書きに替えても, 使う人が書いた限界だけは残す', () => {
+    const source = withMeasured(measuringOf(), measuredOf())
+    const [note, holiday] = source.draft.limits as [string, string]
+    const other = '評価に使う行のうち 3 行は、測れていません。'
+    const now = withMeasured(
+      measuringOf(),
+      measuredOf({
+        draft: { ...measuredOf().draft, answer: '線に届いていません。', limits: [other, holiday] },
+        cautions: [other],
+      }),
+    )
+    // 下書きから入った限界は, 新しい下書きのものに替わる. 直した限界は, 使う人が書いたものとする
+    const written = draftOf(
+      { limits: [note, `${holiday}特に冬。`, '夜は確かめていない。'] },
+      source,
+    )
+    expect(ownLimits(written)).toEqual([`${holiday}特に冬。`, '夜は確かめていない。'])
+    const replaced = withoutAnswer(now, written)
+    const limits = [other, holiday, `${holiday}特に冬。`, '夜は確かめていない。']
+    expect(formFrom(now, replaced)).toMatchObject({ answer: '線に届いていません。', limits })
+    expect(outdatedOf(now, replaced)).toBeNull()
+    // 残した後に画面を開き直しても, もう一度替えても, 書いた限界は残る
+    writeDraft(PROBLEM, replaced)
+    expect(withoutAnswer(source, readDraft(PROBLEM)).touched.limits).toEqual([
+      ...source.draft.limits,
+      `${holiday}特に冬。`,
+      '夜は確かめていない。',
+    ])
+    // 空の欄と, 下書きの限界を消しただけなら, 残すものは無い
+    const removed = draftOf({ limits: [holiday, ' '] }, source)
+    expect(withoutAnswer(now, removed).touched).toEqual({})
+    // 前の下書きから入った限界も, 押して足した注意も, 使う人が書いた限界には数えない
+    const added = editDraft(now, written, 'limits', [note, other, '夜は確かめていない。'])
+    expect(ownLimits(added)).toEqual(['夜は確かめていない。'])
+    // 書いた限界と同じ文が新しい下書きにあれば, 重ねない
+    const same = draftOf({ limits: [other] }, source)
+    expect(withoutAnswer(now, same).touched).toEqual({})
+  })
+
+  it('前の答えに書き足した限界は, 前の答えを直しているときも残す', () => {
+    const past = conclusionOf({ limits: ['休日は確かめていない。', '夜は確かめていない。'] })
+    const source = again(firstOf({ conclusions: [past] }))
+    const written = draftOf({ limits: [...past.limits, '冬も確かめていない。'] }, source)
+    expect(withoutAnswer({ ...source, keeps: false }, written).touched.limits).toEqual([
+      '休日は確かめていない。',
+      '夜は確かめていない。',
+      '冬も確かめていない。',
+    ])
   })
 
   it('測った結果か線が変わって下書きが変わると, 前の下書きに書き足した文を確かめてもらう', () => {
@@ -385,14 +438,20 @@ describe('書きかけ', () => {
     expect(outdatedOf(source, draft)).toBeNull()
 
     const [rows, ...rest] = evidence
-    for (const changed of [
-      { answer: '使ってよい線に届いていません。' },
-      { evidence: [{ ...rows!, text: '評価用の同じ 598 行で、前のモデルが 0.1。' }, ...rest] },
-      { evidence: rest },
-    ]) {
+    const text = '評価用の同じ 598 行で、前のモデルが 0.1。'
+    const cases: [cause: 'draft' | 'lost', changed: Partial<Measured['draft']>][] = [
+      ['draft', { answer: '使ってよい線に届いていません。' }],
+      ['draft', { evidence: [{ ...rows!, text }, ...rest] }],
+      ['lost', { evidence: rest }],
+    ]
+    for (const [cause, changed] of cases) {
       const now = withMeasured(source, measuredOf({ draft: { ...measuredOf().draft, ...changed } }))
-      expect(outdatedOf(now, draft)).toEqual({ cause: 'draft', written: true })
-      expect(outdatedOf(now, withSeen(now, draft))).toBeNull()
+      expect(outdatedOf(now, draft)).toEqual({ cause, written: true })
+      const kept = withSeen(now, draft)
+      expect(outdatedOf(now, kept)).toBeNull()
+      // 測れないのを見て書いた文は, 測れるようになったことを伝える
+      const back = { cause: cause === 'lost' ? 'found' : 'draft', written: true }
+      expect(outdatedOf(seen, kept)).toEqual(back)
     }
     // 番号が替わっても, 下書きと数の文が同じなら確かめてもらわない
     const same = [{ ...rows!, id: 'm9' }, ...rest]

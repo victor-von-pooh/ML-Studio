@@ -53,6 +53,8 @@ NO_CHAIN_NEXT = (
 UNDECIDED_RESULT = "最も新しい推論の結果が「{}」になっています。"
 UNDECIDED_ROWS = "{}からは、まだ言い切れません。"
 UNDECIDED_CHOICE = "前のモデルと同じ行で比べられていません。"
+UNANSWERED = "{}から、答えを求められませんでした。{}"
+OPEN_AGAIN = "画面を開き直して、もう一度測ってください。"
 
 # 選べる答えを決めたもの (「...なので、「条件付き」だけを選べます。」と続ける)
 RESULT_GROUND = "推論の結果の判定が「{}」"
@@ -84,11 +86,14 @@ class Source(NamedTuple):
 
 
 # 前のモデルと同じ行で測った結果. reply は推論の段階の測る API の返事 (測れなけ
-# れば None で, reason に理由), late は時間内に測り終わらなかったか
+# れば None で, reason に理由), late は時間内に測り終わらなかったか, passing は時間
+# を置けば測れるかもしれない失敗か (推論の段階が落ちているときなど). 問い方と線が
+# 違っても測った結果は同じなので, 答えを求められなかっただけなら reply を残す
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
     late: bool = False
+    passing: bool = False
 
     def number(self) -> Optional[str]:
         """
@@ -496,7 +501,9 @@ def decide(
     選べる答えと言い切れない理由を, 測った答えか推論の結果の判定から決める関数
 
     前のモデルと同じ行で測る問いの「どれにするか」は, 比べられなければ言い
-    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため
+    切れない. 推論の結果の判定は, 前のモデルと比べたものではないため. 測れたのに
+    答えが返らなければ, 測った結果と食い違わないように, どの問い方でも推論の結果
+    の判定では決めない
 
     Parameters
     ----------
@@ -518,20 +525,27 @@ def decide(
     if reply is not None and reply.get("answer"):
         return measured_choices(reply)
     choices = choices_of(source, method)
-    if measured is not None and kind == "choose":
-        reasons = (
-            gap_reasons(reply)
-            if reply is not None
-            else split_sentences(measured.reason or "")
-        ) or []
-        undecided = {
-            "reason": "".join([UNDECIDED_CHOICE, *reasons[:1]]),
-            "next": "".join(reasons[1:]),
-            "path": None,
-        }
-        choices = choices._replace(undecided=undecided)
+    if measured is None or kind == "describe":
+        return choices
+    if reply is None and kind == "usable":
+        return choices
+    reasons = (
+        gap_reasons(reply)
+        if reply is not None
+        else split_sentences(measured.reason or "")
+    )
+    undecided: dict[str, Optional[str]] = {"path": None}
+    if kind == "choose" and reasons is not None:
+        undecided["reason"] = "".join([UNDECIDED_CHOICE, *reasons[:1]])
+        undecided["next"] = "".join(reasons[1:])
+    else:
+        found = reply or {}
+        why = text(found.get("answer_reason")) or ""
+        undecided["reason"] = UNANSWERED.format(rows_name(found), why)
+        undecided["next"] = OPEN_AGAIN
+    unanswered = Choices((), undecided, "", False, None)
 
-    return choices
+    return unanswered
 
 
 def used_evaluation(

@@ -14,6 +14,7 @@ import {
   dayOf,
   evaluationChanges,
   evaluationRowsNotes,
+  isMeasuredAnswer,
   latestOf,
   lineText,
   linesOf,
@@ -464,8 +465,19 @@ function QuestionCard({
         </div>
       )}
       {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
+      {/* 測り直さずに「このままでよい」としたことは, 答えを読む人にも分かるようにする */}
+      {question.kept?.unmeasured != null && (
+        <p className="text-[13px] text-ink-2">
+          {`${dayOf(question.kept.kept_at)} に「このままでよい」としました。${question.kept.unmeasured}`}
+        </p>
+      )}
       {reviews.length > 0 && (
         <ReviewBox answered={latest !== null} texts={reviews}>
+          {question.problem?.missing === true && latest !== null && isMeasuredAnswer(latest) && (
+            <p className="text-ink-2">
+              この問いの問題は消されているので、評価用の行では測り直せません。「このままでよい」を押すと、測り直していないことも残します。
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {latest !== null && answerLink('見直す', look)}
             <button

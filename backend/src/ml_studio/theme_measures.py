@@ -27,7 +27,7 @@ from ml_quest import with_theme
 from ml_quest.parts import THEME_KEY
 
 from ml_studio.stages import StageError, is_identifier, text
-from ml_studio.theme_drafts import mapping
+from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     ConclusionBase,
@@ -45,8 +45,10 @@ from ml_studio.theme_results import (
     check_decided,
     decide,
     evaluation_rows,
+    gap_reasons,
     is_measured,
     read_source,
+    undecided_of,
     used_evaluation,
 )
 from ml_studio.theme_rows import (
@@ -86,28 +88,64 @@ BROKEN_OTHER = (
 UNREAD_OTHER = "前のモデルの推論パッケージを読めませんでした。"
 NO_ANSWERED = "前の問いの答えの根拠に、推論の結果がありません。"
 UNREACHED = "時間内に測り終わりませんでした。しばらくしてから、もう一度測ってください。"
-UNMEASURED = "推論の段階が、測った結果を返しませんでした。"
+NO_REPLY = (
+    "推論の段階から返事がありませんでした。しばらくしてから、もう一度測って"
+    "ください。"
+)
+UNMEASURED = (
+    "推論の段階が、測った結果を返しませんでした。もう一度測っても同じときは、"
+    "ML-Studio を起動し直してください。"
+)
 
-# 画面を開いた後に, 測った結果が替わったときの文
+# 確定するときに測ったものが, 人が見ていたものと違うときの文 (結果が替わった, 見て
+# いた人は測れていなかった, 確定するときに測れなかった)
 CHANGED_ROWS = (
     "画面を開いた後に、評価用の行で測った結果が変わりました。画面を開き直して、"
     "新しい結果を見てから答えを確定してください。"
 )
-
-
-# 「このままでよい」を断る文. 初めの 4 つに KEEP_NOTHING が続く
-KEEP_NOTHING = (
-    "前の答えのままにはできません。「見直す」から答えを確定し直してください。"
+UNSEEN_ROWS = (
+    "評価用の行で測った結果があります。画面を開き直して、その結果を見てから答え"
+    "を確定してください。"
 )
+UNCONFIRMED_ROWS = (
+    "評価用の行で測った結果が今も同じかを、確かめられませんでした。{}しばらくして"
+    "から、もう一度確定してください。"
+)
+
+# 「このままでよい」を断る理由
 NEW_RESULT = "前に答えを確定した後に、新しい推論の結果が出ました。"
 OTHER_ROWS = (
     "前に答えを確定したときから、評価用の行で測った結果が変わりました。"
+)
+ALONE_ROWS_NOW = "今は、前のモデルと同じ行で比べられません。{}"
+FIRST_ROWS = (
+    "前に答えを確定したときは測れていなかった評価用の行で、今は測れています。"
 )
 OTHER_ANSWER = (
     "前に答えを確定したときから、測った結果で言えることが変わりました。"
 )
 UNCHECKED_ROWS = "前に測った結果が今も正しいかを、確かめられません。{}"
 LOST_RESULT = "推論の結果が残っていません。"
+UNSET_ROWS = "今の評価では、前に測った評価用の行を使わなくなっています。"
+
+# 断る理由に続ける, 次にすることの文 (見直す画面で確定し直せるとき, 見直す画面でも
+# まだ確定できないとき). 時間を置けば確かめられるかもしれないときの文
+KEEP_NOTHING = (
+    "前の答えのままにはできません。「見直す」から答えを確定し直してください。"
+)
+KEEP_UNDECIDED = (
+    "今はまだ答えを確定し直せませんが、「見直す」を開いて次の問いを書けば、前の"
+    "答えを残したまま先へ進めます。"
+)
+KEEP_LATER = (
+    "前に測った結果が今も正しいかを、確かめられませんでした。{}しばらくしてから、"
+    "もう一度「このままでよい」を押してください。"
+)
+
+# 問題が消えていて測り直せないまま「このままでよい」としたことを, 記録に残す文
+KEPT_UNMEASURED = (
+    "この問いの問題が消されているので、評価用の行では測り直していません。"
+)
 
 
 # 測るもの. bundle は新しいモデル, other は前のモデルの推論パッケージ (無ければ
@@ -291,13 +329,56 @@ def failure_text(error: StageError) -> str:
     """
     reason = UNMEASURED
     if error.status is None:
-        reason = UNREACHED
+        reason = UNREACHED if error.late else NO_REPLY
     elif error.status == 404:
         reason = LOST_BUNDLE
     elif error.status == 400 and text(error.detail):
         reason = str(error.detail)
 
     return reason
+
+
+def unmeasured(error: StageError, reason: Optional[str] = None) -> Measured:
+    """
+    測れなかったエラーを, 測った結果の代わりに覚えておく形にする関数
+
+    Parameters
+    ----------
+    error: StageError
+        段階の API のエラー
+    reason: Optional[str] = None
+        理由の文. 渡さなければ failure_text の値
+
+    Returns
+    ----------
+    measured: Measured
+        測れない理由と, 時間を置けば測れるかもしれないか
+    """
+    passing = error.status is None or error.status >= 500
+    measured = Measured(
+        None, reason or failure_text(error), error.late, passing
+    )
+
+    return measured
+
+
+def is_answered(evidence: Sequence[Evidence]) -> bool:
+    """
+    測った結果を根拠にした答えかを返す関数
+
+    Parameters
+    ----------
+    evidence: Sequence[Evidence]
+        答えの根拠
+
+    Returns
+    ----------
+    answered: bool
+        測った結果が 1 つでもあれば True
+    """
+    answered = any(item.kind == "measurement" for item in evidence)
+
+    return answered
 
 
 def has_measured(
@@ -377,15 +458,12 @@ class Measures:
         Raises
         ----------
         Unmatched
-            推論の結果か, その推論パッケージが分からない場合
+            推論の結果の元の推論パッケージが分からない場合
+        StageError
+            推論の結果が無いか, 推論の段階が答えない場合
         """
         stages = self.problems.client.for_request(self.problems.seconds)
-        try:
-            detail = mapping(await stages.get("infer", f"/results/{result}"))
-        except StageError as error:
-            gone = error.status == 404
-            why = Why(LOST_BUNDLE if gone else UNMEASURED)
-            raise Unmatched(why) from error
+        detail = mapping(await stages.get("infer", f"/results/{result}"))
         bundle = text(detail.get("bundle_id"))
         if stored.theme is None or not is_identifier(bundle):
             raise Unmatched(Why(LOST_BUNDLE))
@@ -451,12 +529,13 @@ class Measures:
             broken = error.status == 400 and await is_broken(
                 self.problems, subject.bundle
             )
-            reason = BROKEN_NEW if broken else failure_text(error)
-            return Measured(None, reason, error.status is None)
+            return unmeasured(error, BROKEN_NEW if broken else None)
+        # 答えが空でも (前のモデルを測れない「どれにするか」など), 測った数は
+        # そのまま使う. 問い方で測れたかどうかが変わると, 問い方を替えただけで
+        # 違う結果に見える
         reply = mapping(reply)
-        answered = "question" not in body or mapping(reply.get("answer"))
-        if not mapping(reply.get("measurement")).get("id") or not answered:
-            return Measured(None, UNMEASURED)
+        if not mapping(reply.get("measurement")).get("id"):
+            return Measured(None, UNMEASURED, passing=True)
         # 前のモデルを測れなかったときの, 差の側の理由は「測れなかった」とだけ
         # 書いてあるので, 測れなかった訳のほうに替える
         lost, other = subject.lost, mapping(reply.get("other"))
@@ -558,6 +637,8 @@ class Measures:
             subject = await self.subject(stored, question, evaluation, result)
         except Unmatched as error:
             return Measured(None, error.why.reason)
+        except StageError as error:
+            return unmeasured(error)
 
         key, before = self.taken.get(problem, (None, None))
         if before is not None and key == subject.key():
@@ -689,7 +770,7 @@ class Measures:
         return standing
 
     async def look_saved(
-        self, stored: StoredTheme, question: Question
+        self, stored: StoredTheme, question: Question, wait: bool
     ) -> tuple[Source, Standing]:
         """
         テーマに書いてある問いについて, 今の結果から言えることを決める関数
@@ -700,6 +781,8 @@ class Measures:
             問いのあるテーマ
         question: Question
             テーマの中の, 問題の付いた問い
+        wait: bool
+            前に時間内に測り終わらなかったものを, もう一度待つか
 
         Returns
         ----------
@@ -722,10 +805,34 @@ class Measures:
             used.method if used else None,
             source,
             Asked(question.kind, question.line, question.margin),
-            wait=False,
+            wait=wait,
         )
 
         return source, standing
+
+
+def changed_text(measured: Optional[Measured], seen: bool) -> str:
+    """
+    人が見ていた測った結果と, 今測ったものが違うときの文を返す関数
+
+    Parameters
+    ----------
+    measured: Optional[Measured]
+        今の測った結果. 測らない問いでは None
+    seen: bool
+        人が, 測った結果を見ていたか
+
+    Returns
+    ----------
+    sentence: str
+        起きたことと, 次にすること
+    """
+    if measured is not None and measured.reply is None:
+        reasons = split_sentences(measured.reason or "")
+        return UNCONFIRMED_ROWS.format("".join(reasons[:1]))
+    sentence = CHANGED_ROWS if seen or measured is None else UNSEEN_ROWS
+
+    return sentence
 
 
 def check_measured(measured: Optional[Measured], seen: Optional[str]) -> None:
@@ -749,7 +856,7 @@ def check_measured(measured: Optional[Measured], seen: Optional[str]) -> None:
         違う結果になっていれば 409
     """
     if seen != (measured.number() if measured else None):
-        raise ThemeError(409, CHANGED_ROWS)
+        raise ThemeError(409, changed_text(measured, seen is not None))
 
 
 def check_answer(
@@ -778,8 +885,46 @@ def check_answer(
         測った結果が, 今測ったものと違う場合は 409
     """
     check_decided(standing.choices, kind, conclusion.verdict)
-    if not has_measured(conclusion.evidence, standing.evidence):
-        raise ThemeError(409, CHANGED_ROWS)
+    evidence = conclusion.evidence
+    if not has_measured(evidence, standing.evidence):
+        seen = is_answered(evidence)
+        raise ThemeError(409, changed_text(standing.measured, seen))
+
+
+def other_rows_text(
+    source: Source, standing: Standing, conclusion: ConclusionBase
+) -> str:
+    """
+    前に確定した答えの測った結果が, 今測ったものと違う理由の文を返す関数
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    standing: Standing
+        今の結果から言えること (Measures.look の値)
+    conclusion: ConclusionBase
+        前に確定した答え
+
+    Returns
+    ----------
+    reason: str
+        起きたこと. 時間を置けば測れるかもしれないときは, 次にすることまで
+    """
+    measured = standing.measured
+    reason = OTHER_ROWS
+    if source.result is None:
+        reason = UNCHECKED_ROWS.format(LOST_RESULT)
+    elif measured is None:
+        reason = UNSET_ROWS
+    elif measured.reply is None:
+        reason = UNCHECKED_ROWS.format(measured.reason or "")
+    elif not is_answered(conclusion.evidence):
+        reason = FIRST_ROWS
+    elif (reasons := gap_reasons(measured.reply)) is not None:
+        reason = ALONE_ROWS_NOW.format("".join(reasons))
+
+    return reason
 
 
 def check_kept(source: Source, standing: Standing, question: Question) -> None:
@@ -810,19 +955,22 @@ def check_kept(source: Source, standing: Standing, question: Question) -> None:
     latest, measured = question.latest(), standing.measured
     if latest is None:
         return
+    # 見直す画面でも確定できない理由 (確定できるなら None)
+    undecided = undecided_of(standing.choices, question.kind)
     reason = None
     if source.renewed:
         reason = NEW_RESULT
     elif not has_measured(latest.evidence, standing.evidence, ("text",)):
-        reason = OTHER_ROWS
-        if source.result is None:
-            reason = UNCHECKED_ROWS.format(LOST_RESULT)
-        elif measured is not None and measured.reply is None:
-            reason = UNCHECKED_ROWS.format(measured.reason or "")
+        if measured is not None and measured.passing:
+            reasons = split_sentences(measured.reason or "")
+            raise ThemeError(409, KEEP_LATER.format("".join(reasons[:1])))
+        reason = other_rows_text(source, standing, latest)
     elif source.result is None:
         # 推論の結果が消えた後は, 確かめ直す元が無い. 測って答えたのでなければ,
         # 答えと食い違うものも無い
         return
+    elif undecided is not None:
+        reason = f"{undecided['reason']}{undecided['next']}"
     else:
         try:
             check_decided(standing.choices, question.kind, latest.verdict)
@@ -831,4 +979,5 @@ def check_kept(source: Source, standing: Standing, question: Question) -> None:
         if reason is None and measured is not None and not standing.keeps:
             reason = OTHER_ANSWER
     if reason is not None:
-        raise ThemeError(409, reason + KEEP_NOTHING)
+        step = KEEP_NOTHING if undecided is None else KEEP_UNDECIDED
+        raise ThemeError(409, reason + step)

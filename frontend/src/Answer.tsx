@@ -20,6 +20,7 @@ import {
   isUnchanged,
   missingFrom,
   outdatedOf,
+  ownLimits,
   previousOf,
   readDraft,
   replacedAnswer,
@@ -42,7 +43,7 @@ import {
 } from './lib/answer'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
-import { isRemeasured, useMeasured } from './lib/measuring'
+import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { formatTime } from './lib/overview'
 import {
@@ -50,12 +51,14 @@ import {
   TAKING_ROWS,
   callStudio,
   dayOf,
+  isMeasuredAnswer,
   numberOf,
   orderOf,
   reviewTexts,
   sideOf,
   type AnswerVerdict,
   type Better,
+  type Conclusion,
   type Reply,
 } from './lib/themes'
 import { MeasuredCard } from './Measurement'
@@ -551,17 +554,22 @@ function Undecided({
 const OUTDATED_TEXTS: Record<Outdated['cause'], [title: string, when: string]> = {
   result: ['推論の結果が新しくなりました。', '前の結果を見て'],
   measured: ['前のモデルとの比較を測り終えました。', '測り終える前に'],
+  lost: ['評価用の行で測れなくなりました。', '測れていたときの下書きを見て'],
+  found: ['評価用の行で測れるようになりました。', '測れる前の下書きを見て'],
   draft: ['測った結果から言えることが変わりました。', '変わる前の下書きを見て'],
 }
 
 /** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
 function OutdatedNotice({
   outdated,
+  limited,
   draft,
   onKeep,
   onReplace,
 }: {
   outdated: Outdated
+  /** 使う人が書いた限界があるか (替えても残すことを伝える) */
+  limited: boolean
   /** 今の結果からの, 答えの下書き */
   draft: string
   onKeep: () => void
@@ -576,6 +584,7 @@ function OutdatedNotice({
           : `${when}選んだ答えは外しました。今の結果を見て選び直してください。`}
       </p>
       {draft !== '' && <p>{`今の結果からの下書きは「${draft}」です。`}</p>}
+      {limited && <p>自分で書いた限界は、新しい下書きに替えても残ります。</p>}
       <div className="flex flex-wrap gap-2">
         {outdated.written && (
           <button type="button" onClick={onKeep} className={SECONDARY}>
@@ -657,14 +666,19 @@ function draftOrigin(source: AnswerSource): string {
  * 前に確定した答えを, 欄に入れずに横へ出す理由の文
  *
  * @param source - 画面の元の値
+ * @param before - 前に確定した答え
  * @param written - 使う人が書いた文が欄に入っているか (下書きを作り直したとは言わない)
  */
-function replacedReason(source: AnswerSource, written: boolean): string {
+function replacedReason(source: AnswerSource, before: Conclusion, written: boolean): string {
   if (isPending(source)) return ''
   if (source.renewed)
     return written
       ? '前に確定した後に、新しい推論の結果が出ました。'
       : '新しい推論の結果から、下書きを作り直しました。'
+  if (source.measured_name && !isMeasuredAnswer(before))
+    return written
+      ? '前に確定したときは測れていなかった評価用の行で、今は測れています。'
+      : '前に確定したときは測れていなかった評価用の行で測れたので、下書きを作り直しました。'
   if (source.measured_name)
     return written
       ? '測った結果から言えることが、前に確定したときから変わりました。'
@@ -755,8 +769,8 @@ function Ready({
         })
       } else if (now !== null) {
         const changed = sourceChanges(source, sent, now, names)
-        if (changed.length === 0 && (await isRemeasured(project, source, form)))
-          changed.push('評価用の行で測った結果が変わりました。')
+        const remeasured = changed.length === 0 ? await remeasuredText(project, source, form) : null
+        if (remeasured !== null) changed.push(remeasured)
         if (changed.length > 0) {
           setChanges(changed)
           setLoaded(now)
@@ -980,15 +994,16 @@ function Ready({
         {notified && (
           <OutdatedNotice
             outdated={outdated}
+            limited={ownLimits(draft).length > 0}
             draft={source.draft.answer}
             onKeep={() => edit(withSeen(source, draft))}
-            onReplace={() => edit(withoutAnswer(draft))}
+            onReplace={() => edit(withoutAnswer(source, draft))}
           />
         )}
         {replaced !== null && (
           <p className="text-[15px] text-ink-2">
             {/* 知らせが同じことを伝えている間は, 前の答えだけを出す */}
-            {`${notified ? '' : replacedReason(source, draft.touched.answer !== undefined)}前の答え（${dayOf(replaced.confirmed_at)} に確定）は「${replaced.answer}」です。`}
+            {`${notified ? '' : replacedReason(source, replaced, draft.touched.answer !== undefined)}前の答え（${dayOf(replaced.confirmed_at)} に確定）は「${replaced.answer}」です。`}
           </p>
         )}
         {form.kind === 'usable' && (

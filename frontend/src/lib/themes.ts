@@ -148,7 +148,8 @@ export interface Question {
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
   premises: Premise[]
-  kept: { basis: Basis; kept_at: string } | null
+  /** 「このままでよい」とした記録 (`unmeasured` は, 測り直さずに認めたときの訳. 測り直していれば null) */
+  kept: { basis: Basis; kept_at: string; unmeasured: string | null } | null
   conclusions: Conclusion[]
   marks: Mark[]
 }
@@ -565,6 +566,10 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
     ? ['答えの元にしたものが変わりました。']
     : texts
 }
+
+/** 答えが, 評価用の行で測った結果を根拠にしているか */
+export const isMeasuredAnswer = (item: Conclusion): boolean =>
+  item.evidence.some(({ kind }) => kind === 'measurement')
 
 /**
  * 答えを書いている間に, ほかの画面で変わった所を文にする

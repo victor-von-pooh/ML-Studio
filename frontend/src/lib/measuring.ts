@@ -25,20 +25,26 @@ const readMeasured = (
   callStudio<Measured>('POST', `/problems/${encodeURIComponent(project)}/measurement`, body, signal)
 
 /**
- * 測った結果が, 画面で見ているものから変わったか (確定を断られたときに確かめる)
+ * 測った結果が, 画面で見ているものからどう変わったかを文にする (確定を断られたときに確かめる)
  *
  * @param project - 問題の識別子
  * @param source - 測った結果を重ねた, 画面の元の値
  * @param form - 欄の値
+ * @returns 変わった所の文 (変わっていないか, 確かめられなければ null)
  */
-export async function isRemeasured(
+export async function remeasuredText(
   project: string,
   source: AnswerSource,
   form: AnswerForm,
-): Promise<boolean> {
-  if (!source.measures) return false
+): Promise<string | null> {
+  if (!source.measures) return null
   const reply = await readMeasured(project, { ...measureBody(form), reuse: false })
-  return reply.ok && reply.body.measurement !== (source.measurement ?? null)
+  const before = source.measurement ?? null
+  if (!reply.ok || reply.body.measurement === before) return null
+  if (reply.body.measurement === null) return '評価用の行で測れなくなりました。'
+  return before === null
+    ? '評価用の行で測れるようになりました。'
+    : '評価用の行で測った結果が変わりました。'
 }
 
 /** 測っている様子 */

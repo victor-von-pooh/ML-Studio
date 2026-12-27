@@ -568,7 +568,9 @@ def test_review_flow(themes: Themes) -> None:
     kept = themes.edit("POST", keep)
     assert marks(kept) == [[]]
     saved = yaml.safe_load(themes.file(theme).read_text(encoding="utf-8"))
-    assert set(saved["questions"][0]["kept"]) == {"basis", "kept_at"}
+    record = saved["questions"][0]["kept"]
+    assert set(record) == {"basis", "kept_at", "unmeasured"}
+    assert record["unmeasured"] is None
     basis = saved["questions"][0]["kept"]["basis"]
     assert basis["evaluation"] == theme["evaluations"][0]
     assert basis["question"]["problem"] == PROBLEM

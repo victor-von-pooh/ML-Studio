@@ -39,7 +39,7 @@ from ml_studio.stages import is_identifier
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
-# と passed の again を足した
+# と, passed の again と, kept の unmeasured を足した
 FORMAT_VERSION: Literal[3] = 3
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
@@ -411,10 +411,12 @@ class Conclusion(ConclusionBase):
     confirmed_at: AwareDatetime
 
 
-# 「このままでよい」を選んだことと, そのときの中身
+# 「このままでよい」を選んだことと, そのときの中身. unmeasured は, 測って答えた
+# のに, 測り直さずに認めたときの訳
 class Kept(Record):
     basis: Basis
     kept_at: AwareDatetime
+    unmeasured: OptionalText = None
 
 
 # 問いのうち, 人が書く項目. 前提は, 人が見ていた結論の番号まで持つ (その後に

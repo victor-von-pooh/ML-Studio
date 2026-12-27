@@ -199,6 +199,7 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
       marks: [questionMark],
       kept: {
         kept_at: '2026-12-02T10:00:00+09:00',
+        unmeasured: null,
         basis: { ...basis, question: { ...basis.question, line: 0.4 } },
       },
     })
