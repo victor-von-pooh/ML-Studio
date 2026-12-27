@@ -51,6 +51,7 @@ ML-Provide/ML-Inference/src/ml_inference/anomaly.py: 回せる件数の上限: M
 ML-Provide/ML-Inference/src/ml_inference/demand.py: 発注の損: ML-Inference は ML-Quest に依存できない. 持ち主は ML-Quest の METRIC_NAMES の order_cost. ML-Quest の test_names が METRIC_NAMES と同じことを確かめる (ML-Quest #425 で足したテスト. 1d3c0ea から入る)
 ML-Provide/ML-Inference/src/ml_inference/baseline.py: 今のやり方: ML-Inference は ML-Quest に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
 ML-Provide/ML-Inference/src/ml_inference/decision.py: 今のやり方: ML-Inference は ML-Quest に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
+ML-Provide/frontend/src/lib/headings.ts: 今のやり方: 予測の表の今のやり方の値の列の見出し. 画面は ML-Quest を import できず, ML-Provide の API もこの名前をまだ渡していない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-ModelControl の templates.ARG_NAMES の condition と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる

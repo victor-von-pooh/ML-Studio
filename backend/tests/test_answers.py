@@ -358,7 +358,8 @@ class Answers:
             self.guard("view")
             item = self.owned(problem)
             data = item.get("data") or HANDOFF["data"]["source"]
-            handoff = {**HANDOFF, "data": {**HANDOFF["data"], "source": data}}
+            source = {"source": data, "target": item.get("target")}
+            handoff = {**HANDOFF, "data": {**HANDOFF["data"], **source}}
             answers = {
                 "data.source": data["source"],
                 **item.get("answers", {}),

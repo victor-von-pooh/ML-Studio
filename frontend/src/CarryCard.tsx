@@ -1,6 +1,6 @@
 import { useId } from 'react'
 
-import { REVERTED, isCompared, isPending, type AnswerSource } from './lib/answer'
+import { REVERTED, isCompared, isPending, isReplaced, type AnswerSource } from './lib/answer'
 import { nameOf, useScreenNames } from './lib/names'
 import { MODEL_PICKS, type ModelPick } from './lib/themes'
 import { Card, Choice } from './ThemeParts'
@@ -28,6 +28,11 @@ export function CarryCard({
     >
       {source.reverted && !isCompared(source) && (
         <p className="text-[15px] text-ink-2">{REVERTED}</p>
+      )}
+      {isReplaced(source) && (
+        <p className="text-[15px] text-ink-2">
+          この答えを確定した後に、前のモデルが替わりました。どちらを引き継ぐかを確かめて、確定し直してください。
+        </p>
       )}
       {isPending(source) ? (
         <p className="text-[15px] text-ink-2">

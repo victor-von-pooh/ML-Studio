@@ -748,7 +748,7 @@ def conclude(
     basis = current_basis(theme, question)
     question.conclusions.append(
         Conclusion(
-            **data.model_dump(exclude={"revision", "carries"}),
+            **data.model_dump(exclude={"revision", "carries", "previous"}),
             carried=carried,
             basis=basis,
             version=latest.version + 1 if latest else 1,

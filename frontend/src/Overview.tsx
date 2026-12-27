@@ -1135,7 +1135,7 @@ function Ready({
   const step = overviewStepOf(view, openPart)
   // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
   const boxed = answer !== null && (answer.step.answered || step?.stage == null)
-  const heldRows = held.found?.rows ?? 0
+  const heldRows = held.found !== null && held.found.rows > 0 ? held.found : null
   return (
     <>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -1162,7 +1162,7 @@ function Ready({
         </Notice>
       ) : (
         <>
-          {heldRows > 0 ? (
+          {heldRows !== null ? (
             <HeldRowsStep held={held} rows={heldRows} className="rounded-xl border px-5 py-4" />
           ) : (
             <NextStepBox
@@ -1183,7 +1183,7 @@ function Ready({
           <ProgressSection
             view={view}
             // 評価用の行が入ったデータに替えた後は, 除いて引き継いだと書かない
-            passed={heldRows > 0 ? null : (view.theme?.passed ?? null)}
+            passed={heldRows !== null ? null : (view.theme?.passed ?? null)}
             project={project}
             onReload={onReload}
             onOpen={onOpen}

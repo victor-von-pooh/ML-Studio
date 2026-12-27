@@ -24,6 +24,10 @@ NO_PREVIOUS = (
     "前のモデルが残っていないので、次の問いに引き継ぐモデルは選べません。画面を"
     "開き直してください。"
 )
+CHANGED_PREVIOUS = (
+    "画面を開いた後に、次の問いに引き継ぐ前のモデルが替わりました。画面を開き直して"
+    "ください。"
+)
 NO_NEW = (
     "答えの根拠に、この問題の推論の結果がないので、次の問いに引き継ぐモデルは"
     "選べません。"
@@ -113,14 +117,40 @@ def chosen_previous(question: Question) -> Optional[Model]:
     return model
 
 
+def left_previous(
+    question: Question, names: Collection[str]
+) -> Optional[Model]:
+    """
+    次の問いに引き継ぐと選んだ前のモデルのうち, 今も使えるものを返す関数
+
+    問題を消すと, そのモデルも推論の結果も消える
+
+    Parameters
+    ----------
+    question: Question
+        答えを確定した問い
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    model: Optional[Model]
+        選んだ前のモデル. 選んでいないか, その問題が消えていれば None
+    """
+    chosen = chosen_previous(question)
+    model = chosen if chosen and chosen.problem in names else None
+
+    return model
+
+
 def carried_model(
     question: Question, names: Collection[str]
 ) -> Optional[Model]:
     """
     問いから次の問いに引き継ぐモデルを返す関数
 
-    問題を消すと, そのモデルも推論の結果も消える. 選んだ前のモデルの問題が消えて
-    いれば, 比べる相手が無くならないように, 新しいモデルを引き継ぐ
+    選んだ前のモデルの問題が消えていれば, 比べる相手が無くならないように, 新しい
+    モデルを引き継ぐ
 
     Parameters
     ----------
@@ -134,10 +164,7 @@ def carried_model(
     model: Optional[Model]
         選んだ前のモデル. 選んでいないか, その問題が消えていれば made_model の値
     """
-    chosen = chosen_previous(question)
-    model = (
-        chosen if chosen and chosen.problem in names else made_model(question)
-    )
+    model = left_previous(question, names) or made_model(question)
 
     return model
 
@@ -236,6 +263,7 @@ def carried_record(
     question: Optional[Question],
     conclusion: ConclusionDraft,
     names: Collection[str],
+    seen: Optional[str],
 ) -> Optional[Carried]:
     """
     選んだモデルを, 答えと一緒に残す記録にする関数
@@ -250,6 +278,8 @@ def carried_record(
         確定する答え
     names: Collection[str]
         今ある問題の識別子
+    seen: Optional[str]
+        選んだときに見ていた, 前のモデルの推論の結果
 
     Returns
     ----------
@@ -259,7 +289,8 @@ def carried_record(
     Raises
     ----------
     ThemeError
-        前のモデルが無ければ 409, 根拠に推論の結果が無ければ 400
+        前のモデルが無いか, 見ていたものと違えば 409, 根拠に推論の結果が無ければ
+        400
     """
     pick = conclusion.carries
     if pick is None:
@@ -269,6 +300,8 @@ def carried_record(
     )
     if question is None or previous is None:
         raise ThemeError(409, NO_PREVIOUS)
+    if previous.result != seen:
+        raise ThemeError(409, CHANGED_PREVIOUS)
     made = evidence_model(conclusion.evidence, question.problem)
     if made is None:
         raise ThemeError(400, NO_NEW)
@@ -276,3 +309,33 @@ def carried_record(
     carried = Carried(pick=pick, problem=model.problem, result=model.result)
 
     return carried
+
+
+def check_left(
+    question: Question, names: Collection[str], seen: Optional[str]
+) -> None:
+    """
+    答えを確定し直さずに次の問いへ進むときに, 引き継ぐ前のモデルが, 見ていたもの
+    と同じかを確かめる関数
+
+    Parameters
+    ----------
+    question: Question
+        前に答えを確定した問い
+    names: Collection[str]
+        今ある問題の識別子
+    seen: Optional[str]
+        見ていた前のモデルの推論の結果. 新しいモデルを引き継ぐと見ていれば None
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        違えば 409
+    """
+    left = left_previous(question, names)
+    if (left.result if left else None) != seen:
+        raise ThemeError(409, CHANGED_PREVIOUS)

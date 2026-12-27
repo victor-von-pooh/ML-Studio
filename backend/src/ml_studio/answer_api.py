@@ -39,6 +39,8 @@ from ml_studio.theme_measures import (
 )
 from ml_studio.theme_models import (
     carried_record,
+    check_left,
+    chosen_previous,
     is_reverted,
     previous_model,
 )
@@ -557,10 +559,11 @@ def add_answer_routes(
             (そのうち, 見比べて答える問いか), rows (評価に取り分けた行の数),
             unmatched (前のモデルと同じ行では比べられない理由), previous (次の
             問いに引き継ぐモデルとして選べる, 前のモデルを作った問題の id と
-            name. 無ければ None), reverted (is_reverted の値), draft (goal, question, evaluation と, answer_parts の
-            draft), verdicts, undecided, ground, needs_line, keeps, cautions,
-            fixed, unfit, improved (answer_parts の値), sets_aside (次の問いへ
-            進むと, 評価に使う行を取り分けるか.
+            name と, そのモデルの推論の結果の result. 無ければ None),
+            reverted (is_reverted の値), draft (goal, question, evaluation
+            と, answer_parts の draft), verdicts, undecided, ground,
+            needs_line, keeps, cautions, fixed, unfit, improved (answer_parts
+            の値), sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
@@ -606,7 +609,11 @@ def add_answer_routes(
             )
             model = previous_model(theme, attached[1], names)
             if model is not None:
-                previous = {"id": model.problem, "name": names[model.problem]}
+                previous = {
+                    "id": model.problem,
+                    "name": names[model.problem],
+                    "result": model.result,
+                }
             reverted = is_reverted(theme, attached[1], names)
         body = {
             "problem": {"id": problem, "name": settings.name},
@@ -735,7 +742,7 @@ def add_answer_routes(
         body: AnswerInput
             question, conclusion (次の問いに引き継ぐモデルの carries を含む),
             next_question と, 見ていたテーマの revision, 推論の結果の result,
-            同じ行で測った結果の measurement.
+            同じ行で測った結果の measurement, 前のモデルの推論の結果の previous.
             まだテーマに付いていない問題では, revision の代わりに goal と
             evaluation
 
@@ -768,6 +775,7 @@ def add_answer_routes(
                 question,
                 body.conclusion,
                 await problems.names() if body.conclusion.carries else (),
+                body.previous,
             )
             used = used_evaluation(*attached) if attached else body.evaluation
             asked = body.question
@@ -785,6 +793,13 @@ def add_answer_routes(
             conclusion = with_fixed(body.conclusion, standing.measured)
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line
+        elif attached is not None:
+            question = attached[1]
+            check_left(
+                question,
+                await problems.names() if chosen_previous(question) else (),
+                body.previous,
+            )
         answered = await run_in_threadpool(
             store.answer, problem, body, needs_line, carried=carried
         )
