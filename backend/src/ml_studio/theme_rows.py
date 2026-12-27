@@ -435,6 +435,36 @@ async def is_broken(problems: ThemeProblems, bundle: str) -> bool:
     return broken
 
 
+async def input_columns(
+    problems: ThemeProblems, bundle: str
+) -> Optional[list[str]]:
+    """
+    モデルが入力に使う列の名前を読む関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    bundle: str
+        推論パッケージの識別子
+
+    Returns
+    ----------
+    names: Optional[list[str]]
+        分析の手順を通した後の, 学習に使った順の名前. 文や画像を受け取るモデルと, 推論の
+        段階が答えないときは None
+    """
+    stages = problems.owner.for_request(problems.seconds)
+    try:
+        body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
+    except StageError:
+        return None
+    found = mapping(body.get("description")).get("features")
+    names = [str(name) for name in found] if isinstance(found, list) else []
+
+    return names or None
+
+
 async def write_sides(
     problems: ThemeProblems, bundle: str, data: EvaluationData, place: Path
 ) -> Sides:

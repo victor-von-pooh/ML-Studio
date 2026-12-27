@@ -253,6 +253,9 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
   const carry = region('次の問いに引き継ぐ方策')
   expect(carry.getByRole('radio', { name: '新しい方策' })).toBeChecked()
   expect(carry.getByText(/^前の方策は、問題「前の歩き方」で学習した方策です。/)).toBeInTheDocument()
+  expect(
+    region('次の問い').getByText(/今の問題の設定と環境を引き継いだ問題を作ります。/),
+  ).toBeInTheDocument()
   press('確定する')
   await waitFor(() => expect(onOpenTheme).toHaveBeenCalledWith(THEME))
   expect(bodies(URL)[0]).toMatchObject({

@@ -153,6 +153,10 @@ NOT_MADE = (
     "次の問いの問題を作れませんでした。ディスクの空きと、前の問題のデータが"
     "あるかを確かめてください。"
 )
+NOT_CARRIED = (
+    "前の問題の分析の手順を引き継げなかったので、次の問いの問題は作っていませ"
+    "ん。少し待ってから、もう一度作ってください。"
+)
 LEFT_BEHIND = (
     "次の問いの問題「{}」を作りましたが、問いにつなげませんでした。ホームで"
     "この問題を消してから、もう一度作ってください。"
@@ -503,8 +507,9 @@ async def make_problem(
 
     答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
     (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
-    使う行を除いたデータを渡す (hand_rows). 問題が消えた問いにも, 新しい問題を
-    作って付け直せる
+    使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順も引き継ぐ.
+    引き継がないと, 使う人が変えた所のほかにも前のモデルと違う所ができて, 比べた差が
+    何の差か分からなくなる. 問題が消えた問いにも, 新しい問題を作って付け直せる
 
     Parameters
     ----------
@@ -527,8 +532,8 @@ async def make_problem(
     Raises
     ----------
     ThemeError
-        もう問題があるか, 引き継ぐ元の問題が無ければ 409, 問題を作れなければ
-        502. 問いに付けられなければ, 作った問題を消して, 付けられない理由
+        もう問題があるか, 引き継ぐ元の問題が無ければ 409, 問題を作れないか, 分析
+        の手順を引き継げなければ 502. 作った後に失敗したら, 作った問題を消す
     StageError
         問題の一覧を読めない場合
     """
@@ -553,6 +558,7 @@ async def make_problem(
             problems, source, name, handed, environment
         )
         try:
+            await problems.carry(source, made)
             stored = await run_in_threadpool(
                 store.attach,
                 theme_id,
@@ -562,10 +568,12 @@ async def make_problem(
                 handed.passed,
                 handed.separated,
             )
-        except ThemeError as error:
+        except (StageError, ThemeError) as error:
             if not await problems.discard(made):
                 left = LEFT_BEHIND.format(shown(name))
                 raise ThemeError(500, left) from error
+            if isinstance(error, StageError):
+                raise ThemeError(502, NOT_CARRIED) from error
             raise
 
     return stored

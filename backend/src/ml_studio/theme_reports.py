@@ -123,6 +123,12 @@ ADDED_COLUMNS = (
 )
 SHOWN_COLUMNS = 3
 
+# 2 つのモデルの片方だけが入力に使う列の文. 列の違いのほかに何が同じで何が違うかは
+# 分からないので, 違う列の名前だけを書く
+ONLY_NEW = "新しいモデルだけが入力に使う列があります（{}）。"
+ONLY_PREVIOUS = "前のモデルだけが入力に使う列があります（{}）。"
+MORE_COLUMNS = "{} など {:,} 列"
+
 # 足した列の値を入れられる行が少なすぎて, 比べないときの文 (初めの文は, 測れる
 # 行が 1 つも無いときと, 少しはあるとき). 残った行が元の行と偏りなく似ていると
 # は言えないので, 外した行が半分を超えたら測らない
@@ -1872,6 +1878,38 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     return found
 
 
+def inputs_text(reply: Mapping[str, Any]) -> Optional[str]:
+    """
+    2 つのモデルの片方だけが入力に使う列の文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, only_new と only_previous を足したもの
+
+    Returns
+    ----------
+    sentence: Optional[str]
+        新しいモデルだけの列と, 前のモデルだけの列の文. 違いが無いか, 列が分からなけ
+        れば None
+    """
+    sentences = []
+    for key, words in (
+        ("only_new", ONLY_NEW),
+        ("only_previous", ONLY_PREVIOUS),
+    ):
+        names = list(reply.get(key) or [])
+        if not names:
+            continue
+        listed = "、".join(names[:SHOWN_COLUMNS])
+        if len(names) > SHOWN_COLUMNS:
+            listed = MORE_COLUMNS.format(listed, len(names))
+        sentences.append(words.format(listed))
+    sentence = "".join(sentences) or None
+
+    return sentence
+
+
 def report_view(
     reply: Mapping[str, Any], total: Optional[int]
 ) -> dict[str, Any]:
@@ -1890,9 +1928,10 @@ def report_view(
     report: dict[str, Any]
         headline (差の文), detail (前のモデルと比べられない理由の続き),
         compared (前のモデルと比べられたか. 1 つ目の問いには比べられないモデル
-        が無いので True), lead (測った行の数の文), metric
-        (測った項目の名前), better (その向き), rows (表の行), guards (守る線の
-        文), notes (注意), width (幅の決め方の文)
+        が無いので True), lead (測った行の数の文), inputs (片方のモデルだけが
+        入力に使う列の文. 無ければ None), metric (測った項目の名前), better (そ
+        の向き), rows (表の行), guards (守る線の文), notes (注意), width (幅の
+        決め方の文)
     """
     metric = reply["measurement"]["metrics"][0]
     report = {
@@ -1900,6 +1939,7 @@ def report_view(
         "detail": rest_of_reason(reply),
         "compared": gap_reasons(reply) is None or bool(reply.get("first")),
         "lead": rows_text(reply, total),
+        "inputs": inputs_text(reply),
         "metric": shown_metric(metric["name"]),
         "better": metric["better"],
         "rows": table_rows(reply),

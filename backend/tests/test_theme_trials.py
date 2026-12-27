@@ -8,9 +8,11 @@ from typing import Any, Optional
 
 import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from ml_dashboard.core import policy_trials as trials
 from test_answers import CONCLUSION, PROBLEM, Answers
 from test_measures import sent_evidence
+from test_mobile import TOKEN, build_app
 
 from ml_studio.theme_environments import (
     LOST_ENVIRONMENT,
@@ -68,6 +70,21 @@ ROW = {
     "reasons": [],
     "unsure": [],
 }
+
+# 強化学習で方策を学習する問題の答え (データの表が無い)
+POLICY: list[tuple[str, Any]] = [
+    ("ml.use", True),
+    ("ml.parts.0.role", "effect"),
+    ("ml.parts.0.collect", "simulator"),
+    ("ml.parts.0.simulator", "mujoco"),
+    ("ml.parts.0.unit", "row"),
+    ("ml.parts.0.output", "effect"),
+    ("ml.parts.0.target.source", "intervention"),
+    ("ml.parts.0.method", "scratch"),
+    ("ml.parts.0.what", "関節を動かす力"),
+    ("ml.parts.0.evaluation.metric", "reward"),
+    ("ml.parts.0.autonomous", True),
+]
 
 
 class Trying(Answers):
@@ -1290,3 +1307,64 @@ def test_lost_environment(answers: Trying) -> None:
     seen = answers.seen(problem)
     assert seen["trials"]["state"] == "done"
     assert LOST_ENVIRONMENT in seen["fixed"]
+
+
+def test_shell_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    本物の段階で, 引き継ぐ分析の手順が無い強化学習の問題からも, 次の問いの問題を作
+    れることを確かめる関数
+
+    手順の引き継ぎを段階が断ると, 作った問題が消えて次の問いへ進めない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        環境変数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    client = TestClient(build_app(tmp_path, monkeypatch, None))
+    headers = {"x-studio-token": TOKEN}
+
+    def call(method: str, path: str, body: Any = None) -> Any:
+        response = client.request(
+            method, f"/api{path}", json=body, headers=headers
+        )
+        assert response.status_code in (200, 201), response.text
+        return response.json()
+
+    problem = call("POST", "/problem/problems", {"name": "歩き方"})["id"]
+    for key, value in POLICY:
+        sent = {"id": key, "value": value}
+        call("PUT", f"/problem/problems/{problem}/answers", sent)
+    seen = call("GET", f"/studio/problems/{problem}/answer")
+    assert seen["policy"] is True
+    done = call(
+        "POST",
+        f"/studio/problems/{problem}/answer",
+        {
+            "goal": "転ばずに歩かせる",
+            "evaluation": seen["draft"]["evaluation"],
+            "question": {"text": "歩けるか", "kind": "describe"},
+            "conclusion": {"answer": "3 歩で転ぶ"},
+            "next_question": {
+                "text": "報酬を変えると良くなるか",
+                "kind": "describe",
+            },
+        },
+    )
+    assert done["failure"] is None
+    made = done["next"]["problem"]
+    assert call("GET", f"/problem/problems/{made}")["skeleton_type"] == (
+        "policy"
+    )
+    path, previous = (
+        call("GET", f"/problem/problems/{item}/owned")["problem_file"]
+        for item in (made, problem)
+    )
+    sent = {"path": path, "previous": previous}
+    assert call("POST", "/data/problems/carry", sent) == {"parts": []}

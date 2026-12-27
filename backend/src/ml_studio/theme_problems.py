@@ -24,6 +24,7 @@ from ml_studio.stages import (
     is_identifier,
     text,
 )
+from ml_studio.theme_drafts import mapping
 from ml_studio.theme_models import chosen_previous
 from ml_studio.theme_records import (
     EvaluationData,
@@ -41,7 +42,8 @@ Changed = TypeVar("Changed")
 
 # 次の問いの問題を作るのに許す秒数. 前の問題のデータをコピーするので, 大きな
 # データでも終わるように長くする. 途中で諦めても段階の側は作り続けるので,
-# 誰も知らない問題が一覧に残るため
+# 誰も知らない問題が一覧に残るため. 分析の手順の引き継ぎも, 前の問題のデータの列を
+# 読むので同じにする
 MAKE_SECONDS = 3600.0
 
 # 問題の名前に使える字数 (問題の設定の段階の上限と同じ)
@@ -376,6 +378,48 @@ class ThemeProblems:
             raise StageError("problem")
 
         return problem
+
+    async def carry(self, source: str, problem: str) -> None:
+        """
+        前の問題で決めた分析の手順を, 次の問いの問題で使うように, データの分析の
+        段階に頼む関数
+
+        段階のアプリはテーマを知らないので, 渡すのは 2 つの問題のファイルの場所だけ.
+        手順をどう重ね, 何を外したかは, 分析を始めるときに段階が決めて画面で伝える
+
+        Parameters
+        ----------
+        source: str
+            前の問題の識別子
+        problem: str
+            次の問いの問題の識別子
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            段階が答えないか, 手順を写せない場合
+        """
+        stages = self.owner.for_request(MAKE_SECONDS)
+        files = []
+        for item in (problem, source):
+            body = mapping(
+                await stages.get("problem", f"/problems/{item}/owned")
+            )
+            place = text(body.get("problem_file"))
+            if place is None:
+                raise StageError("problem")
+            files.append(place)
+        path, previous = files
+        await stages.post(
+            "data",
+            "/problems/carry",
+            {"path": path, "previous": previous},
+            timeout=MAKE_SECONDS,
+        )
 
     async def discard(self, problem: str) -> bool:
         """

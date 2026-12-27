@@ -86,6 +86,7 @@ ML-Provide/frontend/src/features/results/PriceCards.tsx: 決めない: 意思決
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Fathom/ML-Quest/src/ml_quest/check.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Fathom/backend/src/ml_fathom/problems.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
+ML-Fathom/backend/src/ml_fathom/carried.py: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Fathom/frontend/src/features/source/DemandFields.tsx: 日付の列: 需要の予測と発注の日付の列を選ぶ欄の名前で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Pathfinder/frontend/src/features/problems/HandoffCard.tsx: 日付の列: 需要の予測と発注の問題の日付の列の呼び方で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/features/bundles/BundlePage.tsx: 日付の列: 推論パッケージの説明の日付の列の行の名前で, 記録の無い日を 0 で埋める手順の引数ではない
