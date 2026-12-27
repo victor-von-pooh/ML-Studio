@@ -157,7 +157,7 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   await page.reload()
   await lookSections(page, words)
 
-  // 1 段目の「機械学習はどの役割を担いますか」に答えると出る「足す段の名前」に `傘` と書いて「段を足す」
+  // 1 段目の役割に答えると出る「足す段の名前」に `傘` と書いて「段を足す」
   await openSection(page, 5)
   // 段が 1 つのうちは, 段の欄は ② 調整する欄にある
   await openFold(page, /^調整する/)

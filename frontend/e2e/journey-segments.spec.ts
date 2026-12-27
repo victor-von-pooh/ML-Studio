@@ -86,7 +86,7 @@ async function openSegmentsProblem(page: Page): Promise<string> {
   const columns = questions.find((q) => q.id === 'information.columns')?.value as string[]
   expect(columns).toContain('segments')
 
-  // 機械学習の役割の節の型の答えを開き, 正解の種類と出力の形の選択肢から「時間の区間」を選ぶ. 音声の
+  // 5 の節の型の答えを開き, 正解の種類と出力の形の選択肢から「時間の区間」を選ぶ. 音声の
   // フォルダを入れたので, 選択肢に出る
   const url = `/problem/problems/${encodeURIComponent(id)}?project=${encodeURIComponent(id)}`
   await page.goto(url)
