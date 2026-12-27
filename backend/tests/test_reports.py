@@ -13,7 +13,7 @@ from ml_studio.theme_reports import (
     BEHIND_SIMPLE,
     CHANCE_SIMPLE,
     EVEN_SIMPLE,
-    KEEP_VALUES,
+    KEEP_NUMBERS,
     LEARN_WITHOUT,
     LEARNED_ROWS,
     LEFT_EASIER,
@@ -753,7 +753,7 @@ def test_careful_choice() -> None:
         **first,
         "answer": "unknown",
         "reasons": [UNCHECKED_CHOICE],
-        "missing": [KEEP_VALUES],
+        "missing": [KEEP_NUMBERS],
         "limits": limits,
     }
     for checked, answer, expected in (

@@ -8,29 +8,19 @@
 立つときだけにする. どの測り方で測った結果も, 同じ条件に通す (Measures.traced)
 
 - 問題の今のデータが, モデルの学習した表のままである
-- 今のデータの行が, 評価に使う行を取り分けた元の表の行とどれも合うか, 評価に使う
-  行が全て見つかる. 元の表に無い行と, 見つからない評価の行が両方あるときは, 同じ
-  人の値が変わっただけかもしれない
+- 今のデータの行が, 評価に使う行を取り分けた前の問題の行とどれも合うか, 合わない行が
+  どれも新しい行だと, 会員番号のような番号の列で見分けられる. 評価に使う行が全て見つ
+  かっても, 値の変わった同じ人の行がほかにあるかもしれないので, 言い切らない
 """
 
 import json
 import shutil
-from collections import Counter
 from collections.abc import Sequence
-from pathlib import Path
-from typing import NamedTuple, Optional
+from contextlib import suppress
+from typing import Any, NamedTuple, Optional
 
 import pandas as pd
-from ml_eda import row_digests
-from ml_inference.evaluation import EvaluationRows, table_rows
-from ml_inference.set_aside import plain_options
-from ml_inference.widen import (
-    EDITED,
-    NO_COLUMNS,
-    differing_column,
-    file_columns,
-    joint_column,
-)
+from ml_inference.widen import EDITED, NO_COLUMNS, differing_column
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, text
@@ -39,116 +29,43 @@ from ml_studio.theme_columns import (
     Unwidened,
     fill_columns,
     is_separated,
+    problem_rows,
+)
+from ml_studio.theme_drafts import mapping
+from ml_studio.theme_models import carried_model, previous_question
+from ml_studio.theme_numbers import (
+    count_inside,
+    held_numbers,
+    is_held,
+    joint_table,
+    match_rows,
+    read_before,
+    read_data,
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import EvaluationData, Question, SetAside
-from ml_studio.theme_rows import file_digest
-from ml_studio.theme_store import StoredTheme, ThemeStore
+from ml_studio.theme_reports import (
+    HELD_ROWS,
+    KEEP_NUMBERS,
+    TAKE_HELD,
+    untraced_reply,
+    untraced_text,
+)
+from ml_studio.theme_results import Measured, used_evaluation
+from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
 
 
-# 問題のデータと, 評価に使う行を取り分けた元の表の行を比べた結果. strange は元の表
-# のどの行とも合わない行の数 (元の表が残っていなければ None), lost は見つからない
-# 評価の行の数, column は値か書き方が元の表と違う列の名前 (1 つに決まらなければ
-# None)
+# 問題のデータと, 前の問題の行を比べた結果. strange は前の問題のどの行とも合わない行の
+# 数, column は値か書き方が前の問題と違う列の名前 (1 つに決まらなければ None),
+# numbers は held_numbers の値 (番号で見分けられなければ空), held は番号で見分けた, 値
+# の変わった評価に使う行の数, inside は評価に使う行のうち, 同じ人 (か物) の行が問題の
+# データにあるものの数
 class Compared(NamedTuple):
-    strange: Optional[int]
-    lost: int
-    column: Optional[str]
-
-
-# 読んだ表と, 比べてよい列の名前
-class Read(NamedTuple):
-    rows: EvaluationRows
-    names: list[str]
-
-
-def read_data(data: EvaluationData, targets: Sequence[str]) -> Read:
-    """
-    表を, 行の並びと書かれている文字のまま読む関数
-
-    Parameters
-    ----------
-    data: EvaluationData
-        表の場所と読み方
-    targets: Sequence[str]
-        正解の列の名前. 学習に使った行は正解を除いて見分けるので, 比べない
-
-    Returns
-    ----------
-    read: Read
-        読んだ表と, 正解と, 読み方の設定で作る列を除いた列の名前
-
-    Raises
-    ----------
-    ValueError
-        表として読めない場合
-    """
-    options = plain_options(data.options or {})
-    rows = table_rows(Path(data.source), options)
-    names = [
-        name for name in file_columns(rows, options) if name not in targets
-    ]
-
-    return Read(rows, names)
-
-
-def joint_table(first: Read, second: Read) -> pd.DataFrame:
-    """
-    2 つの表のどちらにもある列を, 値の書き方をそろえて縦につなぐ関数
-
-    Parameters
-    ----------
-    first: Read
-        先に並べる表
-    second: Read
-        後ろに並べる表
-
-    Returns
-    ----------
-    joint: pd.DataFrame
-        つないだ表 (推論の段階が同じ行かを決めるときと同じ, 値のそろえ方)
-    """
-    joint = pd.DataFrame(
-        {
-            name: joint_column(first.rows, second.rows, name)
-            for name in first.names
-            if name in second.names
-        }
-    )
-
-    return joint
-
-
-def count_unmatched(
-    joint: pd.DataFrame, count: int, without: Optional[str] = None
-) -> int:
-    """
-    先に並べた表の行のうち, 後ろの表に同じ行が無いものを数える関数
-
-    同じ中身の行が何行もあれば, 数まで比べる. 値の変わった行が, たまたまほかの人
-    の行と同じになっても, 後ろの表より多い分を数えられる
-
-    Parameters
-    ----------
-    joint: pd.DataFrame
-        joint_table の値
-    count: int
-        先に並べた表の行の数
-    without: Optional[str] = None
-        比べない列の名前
-
-    Returns
-    ----------
-    unmatched: int
-        行の数. 比べる列が無ければ count
-    """
-    names = [name for name in joint.columns if name != without]
-    if not names:
-        return count
-    keys = row_digests(joint, names)
-    left = Counter(keys[:count]) - Counter(keys[count:])
-
-    return left.total()
+    strange: int
+    column: Optional[str] = None
+    numbers: dict[str, frozenset[str]] = {}
+    held: int = 0
+    inside: int = 0
 
 
 def changed_name(
@@ -175,61 +92,59 @@ def changed_name(
     if joint.columns.empty:
         return None
     name = text(differing_column(joint, count))
-    if name is None or count_unmatched(joint, count, name) * 2 > unmatched:
+    if name is None:
         return None
+    pairs, _ = match_rows(joint.drop(columns=name), count)
+    changed = name if int((pairs < 0).sum()) * 2 <= unmatched else None
 
-    return name
+    return changed
 
 
 def compare_tables(
     data: EvaluationData,
-    original: Optional[EvaluationData],
+    made: SetAside,
     used: EvaluationData,
     targets: Sequence[str],
-    lost: Optional[int] = None,
 ) -> Compared:
     """
-    問題のデータの行を, 評価に使う行を取り分けた元の表の行と照らし合わせる関数
+    問題のデータの行を, 評価に使う行を取り分けた前の問題の行と照らし合わせる関数
 
     Parameters
     ----------
     data: EvaluationData
         問題のデータ
-    original: Optional[EvaluationData]
-        取り分けた元の表. 残っていなければ None
+    made: SetAside
+        評価に使う行を取り分けた記録
     used: EvaluationData
         取り分けた評価に使う行の表
     targets: Sequence[str]
         正解の列の名前
-    lost: Optional[int] = None
-        評価に使う行を除いたデータでは, 除くときに見つからなかった評価の行の数.
-        除いていなければ None で, 表を読んで数える
 
     Returns
     ----------
     compared: Compared
-        比べた結果. column は, 元の表が残っていて, 言い切れないときだけ探す
+        比べた結果. column は, 言い切れないときだけ探す
 
     Raises
     ----------
     ValueError
         表として読めない場合
     """
-    now = read_data(data, targets)
-    strange, column, count = None, None, len(now.rows.frame)
-    joint = pd.DataFrame()
-    if original is not None:
-        joint = joint_table(now, read_data(original, targets))
-        strange = count_unmatched(joint, count)
-        if not strange:
-            return Compared(0, lost or 0, None)
-    if lost is None:
-        held = read_data(used, targets)
-        lost = count_unmatched(joint_table(held, now), len(held.rows.frame))
-    if strange and lost:
-        column = changed_name(joint, count, strange)
+    now, before = read_data(data, targets), read_before(made, used, targets)
+    joint, count = joint_table(now, before.read), len(now.rows.frame)
+    pairs, twins = match_rows(joint, count, before.held)
+    strange = pairs < 0
+    total = int(strange.sum())
+    if not total:
+        return Compared(0)
+    numbers = held_numbers(now, before, pairs, twins)
+    if not numbers:
+        return Compared(total, changed_name(joint, count, total))
+    held = int((strange & is_held(now, numbers)).sum())
+    inside = count_inside(now, before, pairs, numbers)
+    compared = Compared(total, None, numbers, held, inside)
 
-    return Compared(strange, lost, column)
+    return compared
 
 
 def is_sure(compared: Compared) -> bool:
@@ -245,11 +160,72 @@ def is_sure(compared: Compared) -> bool:
     Returns
     ----------
     sure: bool
-        元の表に無い行が無いか, 評価に使う行が全て見つかれば True
+        前の問題に無い行が無いか, どれも新しい行だと番号で見分けられれば True
     """
-    sure = 0 in (compared.strange, compared.lost)
+    sure = compared.strange == 0 or (
+        bool(compared.numbers) and not compared.held
+    )
 
     return sure
+
+
+def numbered_reply(
+    reply: dict[str, Any], compared: Compared
+) -> dict[str, Any]:
+    """
+    番号の列で行を見分けたときに, その列の名前を測る API の返事に足す関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    compared: Compared
+        比べた結果
+
+    Returns
+    ----------
+    numbered: dict[str, Any]
+        numbered に列の名前を足した返事. 番号を使っていなければそのまま
+    """
+    name = next(iter(compared.numbers), None)
+    numbered = {**reply, "numbered": name} if name else reply
+
+    return numbered
+
+
+def untraced_rows(
+    reply: dict[str, Any], compared: Optional[Compared]
+) -> Measured:
+    """
+    評価に使う行と同じ人の行を学習に使っていないと言い切れないときの, 測った結果を
+    作る関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    compared: Optional[Compared]
+        比べた結果. 比べられなければ None
+
+    Returns
+    ----------
+    untraced: Measured
+        言い切れないことの印と, 次にすることを足した結果. 評価に使う行と同じ人の行が
+        あると分かれば, 除いて学習し直せるようにする
+    """
+    note, advice = None, KEEP_NUMBERS
+    if compared is not None and compared.held:
+        advice = TAKE_HELD
+        note = HELD_ROWS.format(
+            next(iter(compared.numbers)), f"{compared.held:,}"
+        )
+    elif compared is not None:
+        note = untraced_text(compared.strange, compared.column)
+    untraced = Measured(
+        untraced_reply(reply, note, advice), few=advice == TAKE_HELD
+    )
+
+    return untraced
 
 
 # 学習に使った行を見分けられるかを確かめ, 結果を問題ごとに覚えておくもの (大きな表で
@@ -351,7 +327,8 @@ class Tracing:
         rows: ProblemRows,
     ) -> Optional[Compared]:
         """
-        問題のデータの行を, 評価に使う行を取り分けた元の表の行と照らし合わせる関数
+        問題のデータの行を, 評価に使う行を取り分けた前の問題の行と照らし合わせる
+        関数
 
         Parameters
         ----------
@@ -369,29 +346,26 @@ class Tracing:
         compared: Optional[Compared]
             比べた結果. 表を読めなければ None
         """
-        # 渡した残りの行は, 元の表の行だけでできている
+        # 渡した残りの行は, 前の問題の行だけでできている
         if rows.digest == made.rest_digest:
-            return Compared(0, made.evaluation_rows, None)
-        record, lost = question.separated, None
-        if record is not None and is_separated(question, made, rows.digest):
-            lost = record.left_out.get("missing", 0)
-            if not lost:
-                return Compared(None, 0, None)
+            return Compared(0)
+        record = question.separated
+        if (
+            record is not None
+            and record.numbers
+            and is_separated(question, made, rows.digest)
+        ):
+            # 評価に使う行と同じ人の行は, 番号で見分けて全て除いてある
+            return Compared(
+                0, None, dict.fromkeys(record.numbers, frozenset())
+            )
         key = (made.evaluation_digest, *rows_key(rows), *rows.targets)
         before = self.compared.get(question.id)
         if before is not None and before[0] == key:
             return before[1]
-        source = made.original.source
-        digest = await run_in_threadpool(file_digest, source)
-        kept = digest is not None and digest == made.original_digest
         try:
             compared = await run_in_threadpool(
-                compare_tables,
-                rows.data,
-                made.original if kept else None,
-                used,
-                rows.targets,
-                lost,
+                compare_tables, rows.data, made, used, rows.targets
             )
         except Exception:
             # (壊れた Excel など, 読む道具ごとに違う例外が出る)
@@ -399,6 +373,68 @@ class Tracing:
         self.compared[question.id] = (key, compared)
 
         return compared
+
+    async def doubt_previous(
+        self, attached: Attached, bundles: tuple[str, str], measured: Measured
+    ) -> Measured:
+        """
+        前のモデルが, 評価に使う行を学習に使っていないと言い切れなければ, 測った結果
+        に印を付ける関数
+
+        前の問いを「条件付き」で終えたモデルは, 評価に使う行を覚えていることがある.
+        そのまま比べると, 前のモデルが実際より良く見える
+
+        Parameters
+        ----------
+        attached: Attached
+            テーマと, 問題の付いた問い
+        bundles: tuple[str, str]
+            評価の行を取り分けたモデルと, 前のモデルの, 推論パッケージの識別子
+        measured: Measured
+            測った結果
+
+        Returns
+        ----------
+        doubted: Measured
+            言い切れなければ previous_untraced を真にした結果
+        """
+        stored, question = attached
+        evaluation = used_evaluation(stored, question)
+        made = evaluation.set_aside if evaluation else None
+        used = evaluation.data if evaluation else None
+        reply, theme = measured.reply, stored.theme
+        if reply is None or made is None or used is None or theme is None:
+            return measured
+        previous = previous_question(theme, question)
+        if previous is None or not mapping(reply.get("other")).get(
+            "measurement"
+        ):
+            return measured
+        sure = False
+        with suppress(StageError):
+            model = carried_model(previous, await self.problems.names())
+            # 行を取り分けたモデルが学習に使った行は, 取り分けるときに除いてある
+            if model is None or model.problem == made.problem:
+                return measured
+            asked = next(
+                (
+                    item
+                    for item in theme.questions
+                    if item.problem == model.problem
+                ),
+                None,
+            )
+            rows = await problem_rows(self.problems, model.problem)
+            if asked is not None and rows is not None:
+                learned = await self.is_learned(
+                    model.problem, stored, used, rows, bundles
+                )
+                compared = await self.compare(asked, made, used, rows)
+                sure = bool(learned and compared and is_sure(compared))
+        if sure:
+            return measured
+
+        return measured._replace(reply={**reply, "previous_untraced": True})
 
 
 def rows_key(rows: ProblemRows) -> tuple[str, str]:

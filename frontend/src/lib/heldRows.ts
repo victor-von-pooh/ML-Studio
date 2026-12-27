@@ -20,6 +20,8 @@ export interface HeldRows {
   columns: string[]
   /** 列を足したのに, 評価用の行に値を入れられない理由 (入れられるか, 列を足していなければ null) */
   reason: string | null
+  /** 新しい行か評価用の行かを見分けられず, 学習しても言い切れない理由と, 次にすること (見分けられれば null) */
+  unsure: string | null
 }
 
 /** 評価用の行の様子と, 除く操作 */
@@ -102,7 +104,7 @@ export function useHeldRows(view: Overview | null, place: string, onTaken: () =>
 
   const now = found !== null && found.key === key ? found.rows : null
   return {
-    found: now !== null && (now.rows > 0 || now.reason) ? now : null,
+    found: now !== null && (now.rows > 0 || now.reason || now.unsure) ? now : null,
     busy,
     taken: taken?.place === place ? taken.rows : null,
     failure: failed !== null && failed.key === key ? failed.message : null,

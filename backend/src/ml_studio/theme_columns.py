@@ -242,29 +242,6 @@ def is_separated(question: Question, made: SetAside, digest: str) -> bool:
     return separated
 
 
-def is_rest(question: Question, made: SetAside, digest: str) -> bool:
-    """
-    問題のデータに, 評価に使う行がもう入っていないかを返す関数
-
-    Parameters
-    ----------
-    question: Question
-        テーマの中の問い
-    made: SetAside
-        評価に使う行を取り分けた記録
-    digest: str
-        問題のデータの file_digest の値
-
-    Returns
-    ----------
-    rest: bool
-        取り分けたときの残りの行か, 除き直した残りの行のままなら True
-    """
-    rest = digest == made.rest_digest or is_separated(question, made, digest)
-
-    return rest
-
-
 def saved_rows(record: Separated, total: int) -> Optional[Widened]:
     """
     除き直したときに書いた, 足した列の値を入れた評価の行を返す関数

@@ -1,24 +1,53 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional
+from random import Random
 
 import pytest
 from test_theme_rows import write_rows
 
-from ml_studio.theme_records import EvaluationData
+from ml_studio.theme_records import EvaluationData, SetAside
+from ml_studio.theme_rows import file_digest
 from ml_studio.theme_traces import Compared, compare_tables, is_sure
 
 Rows = list[list[str]]
 
 # 会員ごとの行 (3 人に 1 人を評価に使う). plan は使わない列, churned は正解
-NAMES = ["member_id", "months", "plan", "churned"]
-MEMBERS = [
-    [f"{index:03d}", str(index % 24), "ab"[index % 2], str(index % 5 // 4)]
-    for index in range(90)
-]
-HELD = MEMBERS[::3]
-REST = [row for row in MEMBERS if int(row[0]) % 3]
-NEW = [[str(index), "0", "a", "0"] for index in range(900, 940)]
+NAMES = ["member_id", "months", "spent", "plan", "churned"]
+
+
+def members(numbers: range) -> Rows:
+    """
+    会員の行を作る関数
+
+    Parameters
+    ----------
+    numbers: range
+        会員番号
+
+    Returns
+    ----------
+    rows: Rows
+        NAMES の列の行 (会員番号のほかは乱数)
+    """
+    drawn = Random(numbers.start)
+    rows = [
+        [
+            f"{index:03d}",
+            str(drawn.randrange(24)),
+            str(drawn.randrange(1000)),
+            drawn.choice("ab"),
+            drawn.choice("01"),
+        ]
+        for index in numbers
+    ]
+
+    return rows
+
+
+MEMBERS = members(range(90))
+HELD = [row for row in MEMBERS if int(row[0]) * 7 % 30 < 10]
+REST = [row for row in MEMBERS if row not in HELD]
+NEW = members(range(900, 940))
 
 
 def put(rows: Rows, name: str, value: str, count: int) -> Rows:
@@ -50,50 +79,89 @@ def put(rows: Rows, name: str, value: str, count: int) -> Rows:
     return changed
 
 
+def write_table(place: Path, rows: Rows, names: Sequence[str]) -> Path:
+    """
+    行の並びから, 選んだ列だけの CSV を書く関数
+
+    Parameters
+    ----------
+    place: Path
+        書くファイル
+    rows: Rows
+        NAMES の列の行
+    names: Sequence[str]
+        書く列 (この順に並べる)
+
+    Returns
+    ----------
+    place: Path
+        書いたファイル
+    """
+    picked = [[row[NAMES.index(name)] for name in names] for row in rows]
+    write_rows(place, [list(names), *picked])
+
+    return place
+
+
 def compared(
     place: Path,
     rows: Rows,
     names: Sequence[str] = NAMES,
-    original: bool = True,
-    lost: Optional[int] = None,
+    known: Sequence[str] = NAMES,
+    left: int = 0,
+    sides: tuple[Rows, Rows] = (HELD, REST),
+    gone: bool = False,
 ) -> Compared:
     """
-    問題のデータの行を, MEMBERS から HELD を取り分けたときの行と比べる関数
+    問題のデータの行を, 評価の行を取り分けた前の問題の行と比べる関数
 
     Parameters
     ----------
     place: Path
         表を書くフォルダ
     rows: Rows
-        NAMES の列の行
+        問題のデータの行
     names: Sequence[str] = NAMES
-        問題のデータに書く列 (この順に並べる)
-    original: bool = True
-        元の表が残っているか
-    lost: Optional[int] = None
-        compare_tables に渡す値
+        問題のデータに書く列
+    known: Sequence[str] = NAMES
+        前の問題のデータに書く列
+    left: int = 0
+        残りの行のうち, どちらの表にも入れない行の数
+    sides: tuple[Rows, Rows] = (HELD, REST)
+        取り分けた評価の行と, 残りの行
+    gone: bool = False
+        元の表が, 取り分けた後に書き換わっているか
 
     Returns
     ----------
     found: Compared
         比べた結果
     """
-    picked = [[row[NAMES.index(name)] for name in names] for row in rows]
-    tables = {}
-    for name, table in (
-        ("now", [list(names), *picked]),
-        ("original", [NAMES, *MEMBERS]),
-        ("held", [NAMES, *HELD]),
-    ):
-        write_rows(place / f"{name}.csv", table)
-        tables[name] = EvaluationData(source=str(place / f"{name}.csv"))
-    found = compare_tables(
-        tables["now"],
-        tables["original"] if original else None,
-        tables["held"],
-        ("churned",),
-        lost,
+    paths = [
+        write_table(place / f"{name}.csv", table, columns)
+        for name, table, columns in (
+            ("now", rows, names),
+            ("original", [*sides[0], *sides[1]], known),
+            ("held", sides[0], known),
+            ("rest", sides[1][left:], known),
+        )
+    ]
+    now, original, held, rest = [
+        EvaluationData(source=str(path)) for path in paths
+    ]
+    digests = [str(file_digest(str(path))) for path in paths]
+    made = SetAside(
+        problem="a" * 12,
+        original=original,
+        original_digest="0" * 64 if gone else digests[1],
+        evaluation_digest=digests[2],
+        rest=rest,
+        rest_digest=digests[3],
+        evaluation_rows=len(sides[0]),
+        rest_rows=len(sides[1]) - left,
+        excluded_rows=left,
     )
+    found = compare_tables(now, made, held, ("churned",))
 
     return found
 
@@ -110,13 +178,15 @@ def compared(
         (MEMBERS, NAMES[::-1]),
         (MEMBERS, ["member_id", "months", "churned"]),
         (put(MEMBERS, "churned", "2", 60), NAMES),
+        # 番号の列の無い表
+        (MEMBERS, NAMES[1:]),
     ],
 )
 def test_rows_of_the_original_table(
     tmp_path: Path, rows: Rows, names: list[str]
 ) -> None:
     """
-    元の表に無い行が 1 つも無ければ, 評価の行が減っていても, 学習に使った行を見分
+    前の問題に無い行が 1 つも無ければ, 評価の行が減っていても, 学習に使った行を見分
     けられると言い切ることを確かめる関数
 
     Parameters
@@ -133,46 +203,48 @@ def test_rows_of_the_original_table(
     None
     """
     found = compared(tmp_path, rows, names)
-    assert found.strange == 0 and is_sure(found)
+    assert found == Compared(0) and is_sure(found)
 
 
-@pytest.mark.parametrize("original", [True, False])
-def test_added_rows(tmp_path: Path, original: bool) -> None:
+@pytest.mark.parametrize("left", [0, 5])
+@pytest.mark.parametrize("kept", [REST, MEMBERS, MEMBERS[1:]])
+def test_added_rows(tmp_path: Path, kept: Rows, left: int) -> None:
     """
-    新しい行を足した表では, 評価の行が全て残っているときだけ言い切ることを確かめ
-    る関数
+    新しい行を足した表では, 番号の列で新しい行だと見分けられるときだけ言い切ること
+    を確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
-    original: bool
-        元の表が残っているか
+    kept: Rows
+        問題のデータに残っている前の問題の行
+    left: int
+        どちらの表にも入れない行の数
 
     Returns
     ----------
     None
     """
-    strange = len(NEW) if original else None
-    found = compared(tmp_path, [*MEMBERS, *NEW], original=original)
-    assert found == Compared(strange, 0, None) and is_sure(found)
-    # 評価の行を除いてから足した表
-    found = compared(tmp_path, [*REST, *NEW], original=original)
-    assert found == Compared(strange, len(HELD), None) and not is_sure(found)
-    # 評価の行が 1 つだけ無い表
-    found = compared(tmp_path, [*MEMBERS[1:], *NEW], original=original)
-    assert found == Compared(strange, 1, None) and not is_sure(found)
+    found = compared(tmp_path, [*kept, *NEW], left=left)
+    assert found.strange == len(NEW) and found.held == 0 and is_sure(found)
+    assert list(found.numbers) == ["member_id"]
+    ids = {str(int(row[0])) for row in HELD}
+    assert ids <= found.numbers["member_id"]
+    # 元の表が書き換わっていて, どちらの表にも入れなかった行が分からないとき
+    found = compared(tmp_path, [*kept, *NEW], left=left, gone=True)
+    assert found.strange == len(NEW) + left and is_sure(found) is (left == 0)
+    # 評価の行も新しい行も全て残っていても, 番号が無ければ言い切らない
+    names = NAMES[1:]
+    found = compared(tmp_path, [*kept, *NEW], names, names, left)
+    assert found.strange and not found.numbers and not is_sure(found)
 
 
-@pytest.mark.parametrize("original", [True, False])
-@pytest.mark.parametrize("dropped", ["plan", "months", None])
 @pytest.mark.parametrize("name", ["plan", "months"])
-def test_changed_rows(
-    tmp_path: Path, name: str, dropped: Optional[str], original: bool
-) -> None:
+def test_changed_rows(tmp_path: Path, name: str) -> None:
     """
-    何割かの人の値が変わった表では, 使わない列でも, ほかの列を消していても言い切
-    らず, 値の変わった列の名前を返すことを確かめる関数
+    何割かの人の値が変わった表では, 使わない列でも言い切らず, 番号があれば評価の行と
+    同じ人の行の数を, 無ければ値の変わった列の名前を返すことを確かめる関数
 
     Parameters
     ----------
@@ -180,50 +252,30 @@ def test_changed_rows(
         一時ディレクトリ
     name: str
         値の変わった列
-    dropped: Optional[str]
-        消した列
-    original: bool
-        元の表が残っているか
 
     Returns
     ----------
     None
     """
-    names = [item for item in NAMES if item != dropped]
-    rows = put(MEMBERS, name, "99", 36)
-    found = compared(tmp_path, rows, names, original)
-    if dropped == name:
-        # 値の変わった列が無ければ, 学習に使った行もほかの列で見分けられる
-        assert is_sure(found)
-        return
-    assert not is_sure(found)
-    expected = (36, 12, name) if original else (None, 12, None)
-    assert found == Compared(*expected)
+    rows = put(MEMBERS, name, "c" if name == "plan" else "24", 36)
+    # 残りの行の人だけが変わったのなら, 言い切れる
+    held_ids = {row[0] for row in HELD}
+    rest = [row for row in rows if row[0] not in held_ids]
+    count = sum(row[0] in held_ids for row in rows[:36])
+    for table, held, inside in ((rows, count, len(HELD)), (rest, 0, 0)):
+        found = compared(tmp_path, table)
+        assert found.strange == (36 if held else 36 - count)
+        assert (found.held, found.inside) == (held, inside)
+        assert is_sure(found) is (held == 0)
+    # 元の行も残っていて, 評価の行が全て見つかる表
+    found = compared(tmp_path, [*MEMBERS, *rows[:36]])
+    assert (found.strange, found.held) == (36, count) and not is_sure(found)
 
-
-def test_changed_rows_after_taking_out(tmp_path: Path) -> None:
-    """
-    評価の行を除いたデータでは, 除くときに見つからなかった行の数で決めることを確
-    かめる関数
-
-    Parameters
-    ----------
-    tmp_path: Path
-        一時ディレクトリ
-
-    Returns
-    ----------
-    None
-    """
-    # 値の変わった 12 人の評価の行は, 除かれずに残っている
-    held = {row[0] for row in HELD[12:]}
-    rows = [
-        row for row in put(MEMBERS, "months", "99", 36) if row[0] not in held
-    ]
-    found = compared(tmp_path, rows, lost=12)
-    assert found == Compared(36, 12, "months") and not is_sure(found)
-    found = compared(tmp_path, [*REST, *NEW], lost=0)
-    assert found == Compared(len(NEW), 0, None) and is_sure(found)
+    found = compared(tmp_path, rows, NAMES[1:], NAMES[1:])
+    assert found.column == name and not is_sure(found)
+    # 値の変わった列が無ければ, 学習に使った行もほかの列で見分けられる
+    names = [item for item in NAMES if item != name]
+    assert is_sure(compared(tmp_path, rows, names))
 
 
 def test_rows_without_numbers(tmp_path: Path) -> None:
@@ -243,7 +295,7 @@ def test_rows_without_numbers(tmp_path: Path) -> None:
     names = ["months", "plan", "churned"]
     rows = [[row[0], str(int(row[1]) + 1), *row[2:]] for row in MEMBERS]
     found = compared(tmp_path, rows, names)
-    assert found.strange and found.lost and not is_sure(found)
+    assert found.strange and not found.numbers and not is_sure(found)
     # 正解のほかに同じ列が無ければ, 比べられない
     found = compared(tmp_path, MEMBERS, ["churned"])
-    assert found == Compared(len(MEMBERS), len(HELD), None)
+    assert found == Compared(len(MEMBERS))

@@ -4072,6 +4072,7 @@ describe('答えを確定して次の問いへ進む', () => {
       rest_rows: 2040,
       columns: ['calls'],
       reason: null,
+      unsure: null,
     }
     const passed = { evaluation_rows: 360, rest_rows: 2040, excluded_rows: 0, reason: null }
     const TITLE = '学習の前に、評価用の 360 行をデータから除く'
@@ -4183,6 +4184,23 @@ describe('答えを確定して次の問いへ進む', () => {
         `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`,
       )
       expect(screen.queryByRole('button', { name: TAKE })).toBeNull()
+    })
+
+    it('新しい行を見分けられないときは, 除く行があってもなくても, 学習の前に知らせる', async () => {
+      const unsure = '新しい行か、評価用の行の値が変わったものかを見分けられません。'
+      for (const [rows, path] of [
+        [0, '/data'],
+        [0, '/overview'],
+        [360, '/overview'],
+      ] as const) {
+        show('none', false, { ...held, rows, unsure })
+        window.history.replaceState(null, '', `${path}?project=${NEXT}`)
+        const { unmount } = render(<Shell />)
+        const note = await screen.findByTestId('held-rows-note')
+        expect(note).toHaveTextContent(new RegExp(`^${unsure}$`))
+        expect(screen.queryAllByRole('button', { name: TAKE })).toHaveLength(rows > 0 ? 1 : 0)
+        unmount()
+      }
     })
   })
 
