@@ -662,7 +662,9 @@ export const isReplaced = (source: AnswerSource): boolean =>
  * 次の問いに引き継ぐモデル. 使う人が選んでいなければ, 答えに合うほうを先に選んでおく
  *
  * 前に確定した答えを変えていなければ, そのとき選んだもの (選べるようになる前の答えには無い). 「使ってよいか」では「使えない」なら前のモデルで,
- * ほかは新しいモデル. ほかの問い方では, 測った結果が新しいモデルへ替えるものでなければ前のモデル
+ * ほかは新しいモデル. ただし, 線に届かず「使えない」になっても, 前のモデルよりはっきり良ければ新しいモデル (悪いほうから次の問いを始めないため).
+ * 測った結果より控えめに「使えない」と答えたときは, 数に表れない都合があるので前のモデル. ほかの問い方では, 測った結果が新しいモデルへ替えるもので
+ * なければ前のモデル
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -674,7 +676,8 @@ export function pickOf(source: AnswerSource, form: AnswerForm): ModelPick | null
   const verdict = verdictOf(source, form)
   const kept = keptAnswer(source)
   if (kept?.carried && kept.verdict === verdict) return kept.carried.pick
-  const renews = form.kind === 'usable' ? verdict !== 'bad' : source.improved
+  const usable = form.kind === 'usable' && source.draft.verdict !== 'bad'
+  const renews = usable ? verdict !== 'bad' : source.improved
   return renews ? 'new' : 'previous'
 }
 

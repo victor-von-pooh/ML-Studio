@@ -1656,15 +1656,17 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
     ----------
     improved: bool
         「どれにするか」では, 新しいモデルを選ぶ答えなら True. ほかは, 前のモデル
-        よりはっきり良いと測れていれば True. 比べられないときと, 学習に使った行が
-        混ざっていないかを確かめられないときは False
+        よりはっきり良いと測れていれば True. 比べられないとき, 学習に使った行が混
+        ざっていないかを確かめられないときと, 新しいモデルが守る線を割っているとき
+        は False
     """
     if kind == "choose":
         return bool(mapping(reply.get("answer")).get("answer") == "first")
     if gap_reasons(reply) is not None or not is_checked(reply):
         return False
+    broken, _ = guard_state(reply["measurement"])
     side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])
-    improved = side == "reached"
+    improved = broken is None and side == "reached"
 
     return improved
 
