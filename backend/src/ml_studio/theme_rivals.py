@@ -7,6 +7,10 @@
 データで一番多い種類か平均を答えるやり方だけを測る. precision と recall は, いつも
 当たりを返すほうが良くなるので, ここで測って加える
 
+新しい期間で測ったときは, 推論の段階がやり方を 3 つ (店などの系列ごとの平均値と中央値
+と, 前の周期の同じ所の値) 測って返すので, その全てと比べる. いちばん手強いものとの差だ
+けを見ると, 値は少し悪いのに差がはっきりしないやり方を見落とすことがある
+
 差は, 推論の段階が残した 1 件ごとの数から求める. 線を直しても変わらないので, 測った
 ときに 1 回だけ求めて, 測った結果と一緒に覚えておく
 """
@@ -20,6 +24,7 @@ from ml_quest.conclusion import difference_side, guard_state
 
 from ml_studio.stages import StageClient, StageError, text
 from ml_studio.theme_drafts import mapping
+from ml_studio.theme_period import PERIOD_METHOD
 
 LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +43,9 @@ NO_RIVAL = f"{ALWAYS_NAME}は守る線を守れず、ほかに比べる相手が
 
 # 比べた結果の, 測った結果に足す項目の名前
 EDGE_KEY = "edge"
+
+# やり方が 3 つあるときに, どの差を採るかの順 (言い切れないものほど先)
+SIDE_ORDER = (None, "missed", "unsure", "reached")
 
 
 # 簡単なやり方と比べた結果. side は差が良い側か悪い側か (reached, missed,
@@ -181,6 +189,34 @@ async def positive_edge(
     return edge
 
 
+def found_side(
+    found: Mapping[str, Any], better: str
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    差を求める API の返事から, 差が良い側か悪い側かを読む関数
+
+    Parameters
+    ----------
+    found: Mapping[str, Any]
+        POST /measurements/answer の応答
+    better: str
+        測る項目の向き
+
+    Returns
+    ----------
+    side: tuple[Optional[str], Optional[str]]
+        gap_side の値
+    """
+    gap = mapping(found.get("gap"))
+    if gap.get("value") is None:
+        return None, text(found.get("gap_reason"))
+    names = ("value", "low", "high", "count", "groups", "reason")
+    interval = ml_quest.Interval(*(gap.get(name) for name in names))
+    side = str(difference_side(interval, better))
+
+    return side, None
+
+
 async def gap_side(
     stages: StageClient, number: str, other: str, better: str
 ) -> tuple[Optional[str], Optional[str]]:
@@ -216,14 +252,58 @@ async def gap_side(
             {"measurement": number, "other": other, "set_aside": True},
         )
     )
-    gap = mapping(found.get("gap"))
-    if gap.get("value") is None:
-        return None, text(found.get("gap_reason"))
-    names = ("value", "low", "high", "count", "groups", "reason")
-    interval = ml_quest.Interval(*(gap.get(name) for name in names))
-    side = str(difference_side(interval, better))
+    side = found_side(found, better)
 
-    return side, None
+    return side
+
+
+async def period_edge(
+    stages: StageClient, number: str, simple: Mapping[str, Any], better: str
+) -> Edge:
+    """
+    新しい期間で測ったモデルを, 簡単なやり方の全てと比べる関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    number: str
+        モデルを測った結果の番号
+    simple: Mapping[str, Any]
+        測る API の返事の simple (measurement があるもの). candidates は, 全ての
+        やり方の番号
+    better: str
+        測る項目の向き
+
+    Returns
+    ----------
+    edge: Edge
+        差がいちばん言い切れないやり方と比べた結果. 同じなら, いちばん手強いもの
+        (simple の measurement)
+
+    Raises
+    ----------
+    StageError
+        推論の段階が答えない場合
+    """
+    rival = simple["measurement"]
+    names = dict.fromkeys([rival["id"], *(simple.get("candidates") or [])])
+    edges = []
+    for name in names:
+        found = mapping(
+            await stages.post(
+                "infer",
+                "/measurements/answer",
+                {"measurement": number, "other": name},
+            )
+        )
+        side, reason = found_side(found, better)
+        other = mapping(found.get("other")).get("measurement")
+        hardest = name == rival["id"] or not other
+        edges.append(Edge(side, rival if hardest else other, reason))
+    edge = min(edges, key=lambda item: SIDE_ORDER.index(item.side))
+
+    return edge
 
 
 def harder(first: Edge, second: Edge) -> Edge:
@@ -280,17 +360,20 @@ async def with_edge(
     Returns
     ----------
     added: dict[str, Any]
-        edge に side と reason (Edge の値) と, 比べた相手を替えたかの replaced
-        を足した返事. いつも当たりを返すやり方のほうが手強ければ, simple もその
-        結果に替える
+        edge に side と reason (Edge の値) と, 比べた相手をいつも当たりを返すや
+        り方に替えたかの replaced を足した返事. simple も, 比べた相手の結果に替
+        える
     """
     number = reply["measurement"]["id"]
     main = reply["measurement"]["metrics"][0]
     simple = mapping(reply.get("simple"))
     rival = simple.get("measurement")
     edge = Edge(None, None, text(simple.get("reason")))
+    moving = evaluation["method"] == PERIOD_METHOD
     try:
-        if rival is not None:
+        if rival is not None and moving:
+            edge = await period_edge(stages, number, simple, main["better"])
+        elif rival is not None:
             side, reason = await gap_side(
                 stages, number, rival["id"], main["better"]
             )
@@ -307,16 +390,18 @@ async def with_edge(
         # (KeyError と ValueError は, 返事の形が違うとき)
         LOGGER.warning("簡単なやり方と比べられません: %r", error)
         edge = Edge(None)
-    replaced = edge.rival is not None and edge.rival is not rival
+    changed = edge.rival is not None and edge.rival is not rival
     added = {
         **reply,
         EDGE_KEY: {
             "side": edge.side,
             "reason": edge.reason,
-            "replaced": replaced,
+            # 期間で測ったときの相手は, どれも推論の段階が答えを決めるのに見たもの
+            # なので, 答えの文は直さない
+            "replaced": changed and not moving,
         },
     }
-    if replaced:
+    if changed:
         added["simple"] = {**simple, "measurement": edge.rival, "reason": None}
 
     return added

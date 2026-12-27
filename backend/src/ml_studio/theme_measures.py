@@ -1,5 +1,6 @@
 """
-評価用の行で測った結果を, 推論の段階から受け取るモジュール
+評価用の行か, 学習に使っていない新しい期間で測った結果を, 推論の段階から受け取るモ
+ジュール
 
 測るのは推論の段階で, ここは何を測るかを決めて渡し, 返事を覚えておくだけに
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
@@ -45,8 +46,10 @@ from ml_studio.theme_columns import (
     saved_rows,
     widen_rows,
 )
+from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_models import previous_question
+from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     ConclusionBase,
@@ -150,33 +153,33 @@ UNMEASURED = (
 # 確定するときに測ったものが, 人が見ていたものと違うときの文 (結果が替わった, 見て
 # いた人は測れていなかった, 確定するときに測れなかった)
 CHANGED_ROWS = (
-    "画面を開いた後に、評価用の行で測った結果が変わりました。画面を開き直して、"
-    "新しい結果を見てから答えを確定してください。"
+    "画面を開いた後に、測った結果が変わりました。画面を開き直して、新しい結果を見て"
+    "から答えを確定してください。"
 )
 UNSEEN_ROWS = (
-    "評価用の行で測った結果があります。画面を開き直して、その結果を見てから答え"
-    "を確定してください。"
+    "モデルを測った結果があります。画面を開き直して、その結果を見てから答えを確定"
+    "してください。"
 )
 UNCONFIRMED_ROWS = (
-    "評価用の行で測った結果が今も同じかを、確かめられませんでした。{}しばらくして"
-    "から、もう一度確定してください。"
+    "測った結果が今も同じかを、確かめられませんでした。{}しばらくしてから、もう一度"
+    "確定してください。"
 )
 
 # 「このままでよい」を断る理由
 NEW_RESULT = "前に答えを確定した後に、新しい推論の結果が出ました。"
-OTHER_ROWS = (
-    "前に答えを確定したときから、評価用の行で測った結果が変わりました。"
-)
-ALONE_ROWS_NOW = "今は、前のモデルと同じ行で比べられません。{}"
+OTHER_ROWS = "前に答えを確定したときから、測った結果が変わりました。"
+ALONE_ROWS_NOW = "今は、前のモデルと比べられません。{}"
 FIRST_ROWS = (
-    "前に答えを確定したときは測れていなかった評価用の行で、今は測れています。"
+    "前に答えを確定したときは測れていなかったモデルを、今は測れています。"
 )
 OTHER_ANSWER = (
     "前に答えを確定したときから、測った結果で言えることが変わりました。"
 )
 UNCHECKED_ROWS = "前に測った結果が今も正しいかを、確かめられません。{}"
 LOST_RESULT = "推論の結果が残っていません。"
-UNSET_ROWS = "今の評価では、前に測った評価用の行を使わなくなっています。"
+UNSET_ROWS = (
+    "今の評価では、前に答えを確定したときの測り方を使わなくなっています。"
+)
 
 # 断る理由に続ける, 次にすることの文 (見直す画面で確定し直せるとき, 見直す画面でも
 # まだ確定できないとき). 時間を置けば確かめられるかもしれないときの文
@@ -193,19 +196,20 @@ KEEP_LATER = (
 )
 
 # 問題が消えていて測り直せないまま「このままでよい」としたことを, 記録に残す文
-KEPT_UNMEASURED = (
-    "この問いの問題が消されているので、評価用の行では測り直していません。"
-)
+KEPT_UNMEASURED = "この問いの問題が消されているので、測り直していません。"
 
 
 # 測るもの. bundle は新しいモデル, other は前のモデルの推論パッケージ (無ければ
 # None で, lost に理由. 1 つ目の問いでは, 初めから無いので lost も None),
-# evaluation は ML-Quest がそろえた評価 (バージョン入り)
+# evaluation は ML-Quest がそろえた評価 (バージョン入り), digest は新しい期間で測ると
+# きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
+# None)
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
     lost: Optional[str]
     evaluation: dict[str, Any]
+    digest: Optional[str] = None
 
     def key(self) -> tuple[Optional[str], ...]:
         """
@@ -218,9 +222,10 @@ class Subject(NamedTuple):
         Returns
         ----------
         key: tuple[Optional[str], ...]
-            2 つの推論パッケージと, 評価のバージョン
+            2 つの推論パッケージと, 評価のバージョンと, データの中身
         """
-        key = (self.bundle, self.other, self.evaluation["version"])
+        version = self.evaluation["version"]
+        key = (self.bundle, self.other, version, self.digest)
 
         return key
 
@@ -296,6 +301,25 @@ def question_body(
     body = {"question": shared_question(question, asked)} if answered else {}
 
     return body
+
+
+def aside_body(evaluation: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    測る API に送る内容のうち, 取り分けた行で測ることを伝える項目を作る関数
+
+    Parameters
+    ----------
+    evaluation: Mapping[str, Any]
+        測るときに送る評価
+
+    Returns
+    ----------
+    body: dict[str, Any]
+        set_aside だけの項目. 新しい期間で測る評価では, 行を取り分けないので空
+    """
+    moving = evaluation["method"] == PERIOD_METHOD
+
+    return {} if moving else {"set_aside": True}
 
 
 def measured_evaluation(
@@ -633,7 +657,7 @@ class Measures:
         """
         body = {
             "evaluation": subject.evaluation,
-            "set_aside": True,
+            **aside_body(subject.evaluation),
             **question_body(question, asked, subject.other is not None),
             **(left or {}),
         }
@@ -915,7 +939,7 @@ class Measures:
                     **numbers,
                     "measurement": reply["measurement"]["id"],
                     "simple": mapping(reply.get("simple")).get("candidates"),
-                    "set_aside": True,
+                    **aside_body(reply["measurement"]["evaluation"]),
                     "left_out": sum(left.values()),
                 },
             )
@@ -971,12 +995,20 @@ class Measures:
         evaluation = used_evaluation(stored, question)
         if evaluation is None:
             return Measured(None, UNMEASURED)
+        current = None
+        if is_moving(evaluation):
+            found = await read_current(self.problems, problem, evaluation)
+            if isinstance(found, Measured):
+                return found
+            current, evaluation = found, found.evaluation
         try:
             subject = await self.subject(stored, question, evaluation, result)
         except Unmatched as error:
             return Measured(None, error.why.reason)
         except StageError as error:
             return unmeasured(error)
+        if current is not None:
+            subject = subject._replace(digest=current.digest)
 
         key, before = self.taken.get(problem, (None, None))
         if before is not None and key == subject.key():
@@ -988,8 +1020,13 @@ class Measures:
                     return Measured(judged)
         measured = await self.measure(subject, question, asked)
         # 1 つ目の問いの行は, この問題のデータから取り分けたので, 足りない列は無
-        # く, 問題のデータに同じ行があるのも当たり前. 下の確かめは通さない
-        if not is_first(question):
+        # く, 問題のデータに同じ行があるのも当たり前. 下の確かめは通さない. 新しい
+        # 期間も, 問題のデータから推論の段階が選ぶので同じ
+        if current is not None:
+            measured = await settle(
+                self.problems, stored.theme, question, current, measured
+            )
+        elif not is_first(question):
             if is_refused(measured) or is_doubtful(measured):
                 measured = await self.measure_widened(
                     problem, attached, subject, asked, measured

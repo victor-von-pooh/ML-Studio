@@ -29,6 +29,7 @@ from ml_studio.theme_models import (
     chosen_previous,
     made_model,
 )
+from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
@@ -157,7 +158,7 @@ class Unmatched(Exception):
 # だけ残す
 class Handed(NamedTuple):
     data: Optional[EvaluationData]
-    passed: Passed
+    passed: Optional[Passed]
     separated: Optional[Separated] = None
 
 
@@ -699,6 +700,9 @@ async def pick_rows(
         raise Unmatched(UNFINISHED) from error
     if dicts(view.get("parts")):
         raise Unmatched(PARTED)
+    if is_moving(evaluation):
+        # 新しい期間は測るときに選ぶので, 前の問題のデータを丸ごと渡す
+        return Handed(None, None)
     data, place = problem_data(view), problem_file(view)
     digest = await run_in_threadpool(file_digest, place) if place else None
 
@@ -747,6 +751,34 @@ def passed_rows(made: SetAside) -> Passed:
     )
 
     return passed
+
+
+def current_passed(theme: Theme, question: Question) -> Optional[Passed]:
+    """
+    問題を作ったときに渡したデータの記録のうち, 今も当てはまるものを返す関数
+
+    新しい期間で測れるようになる前に作った問題には, 行を取り分けないので比べられない
+    という理由が残っている. 今は比べられるので, 画面には出さない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    passed: Optional[Passed]
+        記録. 無いか, もう当てはまらなければ None
+    """
+    passed = question.passed
+    if passed is None or not is_moving(theme.evaluation(question.evaluation)):
+        return passed
+    stale = OTHER_METHOD.format(MEASURE_METHOD_NAMES[PERIOD_METHOD])
+    found = None if passed.reason == stale else passed
+
+    return found
 
 
 def whole(why: Why) -> Handed:

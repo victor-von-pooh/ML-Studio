@@ -1,8 +1,8 @@
 """
 答えの元にする推論の結果と, 選べる答えを決めるモジュール
 
-評価用の行で測った答えがあれば, それで決める. 無ければ, 推論の結果の判定で決め
-る. 使い分けは decide だけで行い, 画面に出す選択肢と, 確定するときの確認は, どち
+評価用の行か, 学習に使っていない新しい期間で測った答えがあれば, それで決める. 無け
+れば, 推論の結果の判定で決める. 使い分けは decide だけで行い, 画面に出す選択肢と, 確定するときの確認は, どち
 らもここの値を使う
 
 1 つ目の問い (前の問いが無い問い) には比べる前のモデルが無いので, 新しいモデル
@@ -26,6 +26,15 @@ from ml_quest import USABLE_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
+from ml_studio.theme_period import (
+    ALONE_PERIOD,
+    COMPARED_PERIOD,
+    PERIOD_METHOD,
+    UNDECIDED_PERIOD,
+    is_moving,
+    period_of,
+    wait_text,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
@@ -97,7 +106,7 @@ class Source(NamedTuple):
 # れた行で測ったときは, reply の widened に外した行の数などを足しておく. 1 つ目の問
 # いでは, 前のモデルの話を文に出さないように, reply の first を真にしておく. few は,
 # 測れる行が少なすぎて測らなかったが, 評価に使う行を除いたデータに替えて学習し直せば
-# 比べられるか
+# 比べられるか. free は, 今の作りでは誰が何をしても測れない問題か
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -105,6 +114,7 @@ class Measured(NamedTuple):
     passing: bool = False
     refused: bool = False
     few: bool = False
+    free: bool = False
 
     def number(self) -> Optional[str]:
         """
@@ -443,19 +453,21 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
         の問いでは, この問題のデータから取り分けた行で, 前に確定した答えがあれ
         ばそれも測ったものであること (測らずに確定した答えは, 今までどおり推論
         の結果の判定で見直す). 2 つ目からの問いでは, 残りの行だけを渡した問題
-        であること
+        であること. 新しい期間で測る評価では行を取り分けないので, 1 つ目の問いの
+        前に確定した答えだけを見る
     """
     if attached is None or source.result is None or source.parted:
         return False
     evaluation, question = used_evaluation(*attached), attached[1]
+    latest = question.latest()
+    reviewed = latest is None or is_answered(latest.evidence)
+    if is_moving(evaluation):
+        return reviewed or not is_first(question)
     made = evaluation.set_aside if evaluation else None
     if made is None:
         return False
     if is_first(question):
-        latest = question.latest()
-        return made.problem == question.problem and (
-            latest is None or is_answered(latest.evidence)
-        )
+        return made.problem == question.problem and reviewed
     measured = question.passed is not None and question.passed.reason is None
 
     return measured
@@ -500,7 +512,10 @@ def rows_name(reply: Mapping[str, Any]) -> str:
         前のモデルと比べられたかで決まる呼び方 (1 つ目の問いでは, 比べた
         ようには書かない)
     """
-    name = COMPARED_ROWS if gap_reasons(reply) is None else ALONE_ROWS
+    names = (COMPARED_ROWS, ALONE_ROWS)
+    if period_of(reply) is not None:
+        names = (COMPARED_PERIOD, ALONE_PERIOD)
+    name = names[0] if gap_reasons(reply) is None else names[1]
 
     return name
 
@@ -533,7 +548,7 @@ def measured_choices(reply: Mapping[str, Any]) -> Choices:
             "reason": "".join(
                 [UNDECIDED_ROWS.format(name), *answer["reasons"]]
             ),
-            "next": "".join(answer["missing"]),
+            "next": "".join([*answer["missing"], wait_text(reply)]),
             "path": None,
         }
         return Choices((), undecided, ground, False, None)
@@ -559,7 +574,9 @@ def decide(
     切れない. 推論の結果の判定は, 前のモデルと比べたものではないため. 1 つ目の
     問いの「どれにするか」は, 比べるものを使う人が決めるので, 測った数は見せる
     だけにして, 推論の結果の判定で決める. 測れたのに答えが返らなければ, 測った
-    結果と食い違わないように, どの問い方でも推論の結果の判定では決めない
+    結果と食い違わないように, どの問い方でも推論の結果の判定では決めない. 今の作
+    りでは誰が何をしても測れない問題 (measured の free) では, 直せることが無いの
+    で, 推論の結果の判定で決める
 
     Parameters
     ----------
@@ -587,7 +604,7 @@ def decide(
         return choices
     if first and kind == "choose":
         return choices
-    if reply is None and kind == "usable":
+    if measured.free or (reply is None and kind == "usable"):
         return choices
     reasons = (
         gap_reasons(reply)
@@ -596,7 +613,9 @@ def decide(
     )
     undecided: dict[str, Optional[str]] = {"path": None}
     if kind == "choose" and reasons is not None:
-        undecided["reason"] = "".join([UNDECIDED_CHOICE, *reasons[:1]])
+        moving = method == PERIOD_METHOD
+        words = UNDECIDED_PERIOD if moving else UNDECIDED_CHOICE
+        undecided["reason"] = "".join([words, *reasons[:1]])
         undecided["next"] = "".join(reasons[1:])
     else:
         found = reply or {}

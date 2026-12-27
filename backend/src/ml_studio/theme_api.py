@@ -42,6 +42,7 @@ from ml_studio.theme_records import (
     review_marks,
 )
 from ml_studio.theme_results import is_answered
+from ml_studio.theme_rows import current_passed
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
@@ -268,6 +269,8 @@ def question_view(
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
+    if current_passed(theme, question) is None:
+        view["passed"] = None
     view["problem"] = problem_view(question.problem, names)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
@@ -388,6 +391,7 @@ def theme_links(
                     item.latest() is not None,
                 )
             )
+            passed = current_passed(theme, question)
             links[question.problem] = {
                 "id": theme.id,
                 "goal": theme.goal,
@@ -395,9 +399,7 @@ def theme_links(
                 "order": order,
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
-                "passed": (
-                    question.passed.model_dump() if question.passed else None
-                ),
+                "passed": passed.model_dump() if passed else None,
                 "next": {
                     "question": after[0].id,
                     "text": after[0].text,
