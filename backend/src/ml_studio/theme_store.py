@@ -1312,7 +1312,7 @@ class ThemeStore:
                 raise ThemeError(500, UNDELETED) from error
         shutil.rmtree(removing, ignore_errors=True)
 
-    def rows_place(self, theme_id: str) -> Path:
+    def rows_place(self, theme_id: str, prefix: str = "") -> Path:
         """
         取り分けた行の表を書く, まだ無いフォルダの場所を決める関数
 
@@ -1323,6 +1323,9 @@ class ThemeStore:
         ----------
         theme_id: str
             テーマの識別子
+        prefix: str = ""
+            名前の頭に付ける語. 記録に残さない表では付けて, 書き終わった後も
+            LEFTOVER_SECONDS の間は clear_rows に消されないようにする
 
         Returns
         ----------
@@ -1332,13 +1335,15 @@ class ThemeStore:
         places = (
             self.themes_dir.expanduser().resolve() / theme_id / ROWS_DIR_NAME
         )
-        place = places / new_id()
+        place = places / f"{prefix}{new_id()}"
         while place.exists():
-            place = places / new_id()
+            place = places / f"{prefix}{new_id()}"
 
         return place
 
-    def clear_rows(self, stored: StoredTheme) -> None:
+    def clear_rows(
+        self, stored: StoredTheme, prefixes: tuple[str, ...] = ("",)
+    ) -> None:
         """
         取り分けた行のフォルダのうち, 記録のどこからも使われていないものを
         消す関数
@@ -1350,6 +1355,10 @@ class ThemeStore:
         ----------
         stored: StoredTheme
             テーマ
+        prefixes: tuple[str, ...] = ("",)
+            消すフォルダの名前の頭. 記録に残すフォルダは, 書いてから記録する
+            までの間は使われていないように見える. 同じテーマの問題を作っている
+            かもしれないときは, 記録に残さないフォルダの頭だけを渡す
 
         Returns
         ----------
@@ -1366,6 +1375,7 @@ class ThemeStore:
                 continue
             done = ID_PATTERN.fullmatch(child.name) is not None
             unused = child.name not in written if done else old
+            unused = unused and child.name.startswith(prefixes)
             if unused and child.is_dir() and not child.is_symlink():
                 shutil.rmtree(child, ignore_errors=True)
 

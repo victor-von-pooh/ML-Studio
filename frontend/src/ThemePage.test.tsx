@@ -355,6 +355,18 @@ describe('見直しが必要な問い', () => {
       expect(filled()).toEqual(['続きを進める'])
     })
 
+    it('測る条件の改行は, 書いたとおりに出す', async () => {
+      const conditions = '平日の昼だけで測る\n雨の日は除く'
+      const text = `測る条件を「${conditions}」に戻せば、この答えをそのまま使えます。`
+      const evaluations = [evaluationOf({ conditions })]
+      await open([themeOf({ evaluations, questions: [{ ...lost, unkeepable: text }, secondOf()] })])
+      const shown = screen.getAllByText(
+        (_, element) => element?.textContent === text || element?.textContent === conditions,
+      )
+      const kept = shown.filter((element) => element.classList.contains('whitespace-pre-wrap'))
+      expect(kept.map((element) => element.textContent)).toEqual([text, conditions])
+    })
+
     it('次の問いを, この答えを前提に, 評価と線を引き継いで足せる', async () => {
       const old = secondOf({
         id: 'old',

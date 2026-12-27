@@ -7,7 +7,9 @@ from ml_studio.theme_reports import (
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
+    UNCHECKED_ANSWER,
     UNCOMPARED,
+    careful_reply,
     gap_text,
     measured_cautions,
     measured_evidence,
@@ -534,3 +536,32 @@ def test_spaces() -> None:
             metric.update({"low": None, "high": None})
     text = measured_evidence(reply, 360, "p-1")["text"]
     assert "値は 0.710 です。" in text and "が 0.760 です。" in text
+
+
+def test_careful_reply() -> None:
+    """
+    学習に使った行を確かめられないときだけ, 「使ってよい」を「条件付き」に替え, 理
+    由を書き足すことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    good = {"level": "good", "label": "使ってよい", "reasons": ["理由。"]}
+    careful = {
+        "level": "unclear",
+        "label": "条件付き",
+        "reasons": ["理由。", UNCHECKED_ANSWER],
+    }
+    bad = {"level": "bad", "label": "使えない", "reasons": ["理由。"]}
+    for checked, answer, expected in (
+        (False, good, careful),
+        (True, good, good),
+        (False, bad, bad),
+        (False, None, None),
+    ):
+        reply = {
+            "measurement": {"learned_checked": checked},
+            "answer": answer,
+        }
+        assert careful_reply(reply)["answer"] == expected

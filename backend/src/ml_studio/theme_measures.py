@@ -3,7 +3,8 @@
 
 測るのは推論の段階で, ここは何を測るかを決めて渡し, 返事を覚えておくだけに
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
-では決め直さない
+では決め直さない. 学習に使った行が混ざっていないかを確かめられないときだけは,
+「使ってよい」を「条件付き」にする (theme_reports の careful_reply)
 
 画面を開いたとき, 答えを確定するとき, 「このままでよい」を選んだときは, いつも
 推論の段階に測ってもらう. 推論の段階は推論パッケージとデータの中身で同じものかを
@@ -25,8 +26,16 @@ from typing import Any, NamedTuple, Optional
 
 from ml_quest import with_theme
 from ml_quest.parts import THEME_KEY
+from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
+from ml_studio.theme_columns import (
+    UNFINISHED,
+    Unwidened,
+    added_data,
+    has_added,
+    widen_rows,
+)
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
@@ -37,7 +46,14 @@ from ml_studio.theme_records import (
     Theme,
     shared_evaluation,
 )
-from ml_studio.theme_reports import measured_draft, measured_evidence
+from ml_studio.theme_reports import (
+    careful_reply,
+    few_text,
+    is_checked,
+    left_counts,
+    measured_draft,
+    measured_evidence,
+)
 from ml_studio.theme_results import (
     Choices,
     Measured,
@@ -59,7 +75,12 @@ from ml_studio.theme_rows import (
     answer_bundle,
     is_broken,
 )
-from ml_studio.theme_store import Attached, StoredTheme, ThemeError
+from ml_studio.theme_store import (
+    Attached,
+    StoredTheme,
+    ThemeError,
+    ThemeStore,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -419,10 +440,92 @@ def has_measured(
     return same
 
 
+def is_refused(measured: Measured) -> bool:
+    """
+    評価に使う行ではどちらかのモデルを測れないと, 推論の段階が断ったかを返す
+    関数
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+
+    Returns
+    ----------
+    refused: bool
+        推論パッケージが無いか, 壊れているための失敗では False
+    """
+    reply = mapping(measured.reply)
+    other = mapping(reply.get("other"))
+    refused = measured.refused or (
+        bool(other)
+        and not other.get("measurement")
+        and reply.get("gap_reason") != BROKEN_OTHER
+    )
+
+    return refused
+
+
+def is_doubtful(measured: Measured) -> bool:
+    """
+    新しいモデルを測れたのに, 学習に使った行が混ざっていないかを確かめられない
+    かを返す関数
+
+    足した列をモデルが使わなければ, 評価に使う行のままでも測れる. ただし学習に
+    使った行とは列が違うので, 同じ行があっても見分けられない
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+
+    Returns
+    ----------
+    doubtful: bool
+        測れていないか, 見分けられていれば False
+    """
+    doubtful = measured.reply is not None and not is_checked(measured.reply)
+
+    return doubtful
+
+
+def checked_rows(measured: Measured, total: Optional[int]) -> Measured:
+    """
+    足した列の値を入れて測れた行が少なすぎるときは, 測らなかったことにする関数
+
+    列を足していなければ, 新しいモデルが学習に使った行を除いた残りの行で, いつ
+    もどおりに測る. 行が少ない分は幅に表れ, 残った行の偏りは答えを控えめにして
+    いる
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+    total: Optional[int]
+        取り分けた評価に使う行の数
+
+    Returns
+    ----------
+    checked: Measured
+        足した列の値を入れていないか, 半分以上の行で測れていれば measured.
+        そうでなければ理由だけ
+    """
+    reply = measured.reply
+    if reply is None or total is None or "widened" not in reply:
+        return measured
+    if reply["measurement"]["unit"] != "行":
+        return measured
+    few = few_text(total, left_counts(reply))
+    checked = measured if few is None else Measured(None, few)
+
+    return checked
+
+
 # 測った結果を受け取り, 問題ごとに覚えておくもの
 class Measures:
-    def __init__(self, problems: ThemeProblems):
+    def __init__(self, problems: ThemeProblems, store: ThemeStore):
         self.problems = problems
+        self.store = store
         # 問題の識別子から, 測ったもの (Subject.key) と結果
         self.taken: dict[str, tuple[tuple[Optional[str], ...], Measured]] = {}
         # 測るのは, 問題ごとに 1 つずつ (測っている間に線を直した画面や, もう
@@ -486,7 +589,11 @@ class Measures:
         return subject
 
     async def measure(
-        self, subject: Subject, question: Question, asked: Asked
+        self,
+        subject: Subject,
+        question: Question,
+        asked: Asked,
+        left: Optional[Mapping[str, Any]] = None,
     ) -> Measured:
         """
         推論の段階に測ってもらう関数
@@ -499,6 +606,9 @@ class Measures:
             テーマの中の問い
         asked: Asked
             書きかけの問い方と線
+        left: Optional[Mapping[str, Any]] = None
+            評価の表を書き直すときに外した行の数 (left_out) と, 外す前の評価
+            のデータ (whole_data). 書き直していなければ None
 
         Returns
         ----------
@@ -509,6 +619,7 @@ class Measures:
             "evaluation": subject.evaluation,
             "set_aside": True,
             **question_body(question, asked, subject.other is not None),
+            **(left or {}),
         }
         if subject.other is not None:
             body["other_bundle"] = subject.other
@@ -525,11 +636,12 @@ class Measures:
             # 外して新しいモデルだけを測ってみる
             if error.status == 404 and subject.other is not None:
                 alone = subject._replace(other=None, lost=LOST_OTHER)
-                return await self.measure(alone, question, asked)
+                return await self.measure(alone, question, asked, left)
             broken = error.status == 400 and await is_broken(
                 self.problems, subject.bundle
             )
-            return unmeasured(error, BROKEN_NEW if broken else None)
+            failed = unmeasured(error, BROKEN_NEW if broken else None)
+            return failed._replace(refused=error.status == 400 and not broken)
         # 答えが空でも (前のモデルを測れない「どれにするか」など), 測った数は
         # そのまま使う. 問い方で測れたかどうかが変わると, 問い方を替えただけで
         # 違う結果に見える
@@ -544,7 +656,102 @@ class Measures:
             lost = BROKEN_OTHER if broken else text(other.get("reason"))
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
-        measured = Measured(reply)
+        measured = Measured(careful_reply(dict(reply)))
+
+        return measured
+
+    async def measure_widened(
+        self,
+        problem: str,
+        attached: Attached,
+        subject: Subject,
+        asked: Asked,
+        before: Measured,
+    ) -> Measured:
+        """
+        取り分けたままの行では測れないか, 学習に使った行を見分けられないとき
+        に, 問題のデータから足した列の値を入れて測り直す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        attached: Attached
+            問題の付いたテーマと問い
+        subject: Subject
+            測るもの
+        asked: Asked
+            書きかけの問い方と線
+        before: Measured
+            取り分けたままの行で測った結果
+
+        Returns
+        ----------
+        measured: Measured
+            足した列の値を入れた行で測った結果. 問題のデータが, 渡した残り
+            の行のままか, 測り直しても測れるものが増えなければ before. 新しい
+            モデルを測れないままか, before が学習に使った行を見分けられていな
+            ければ, 列の値を入れられない理由
+        """
+        stored, question = attached
+        evaluation = used_evaluation(stored, question)
+        if (
+            stored.theme is None
+            or evaluation is None
+            or evaluation.data is None
+            or evaluation.set_aside is None
+        ):
+            return before
+        data = await added_data(self.problems, problem, evaluation.set_aside)
+        if data is None:
+            return before
+        found = Measured(None, subject.lost)
+        if subject.other is not None:
+            try:
+                widened = await widen_rows(
+                    self.problems,
+                    self.store,
+                    stored,
+                    evaluation.data,
+                    data,
+                    (subject.other, subject.bundle),
+                )
+            except Unwidened as error:
+                # 学習し直せば測れるときの文は, この画面でできることで書く
+                few = few_text(error.total, error.left_out)
+                found = Measured(None, few or error.reason)
+            except StageError as error:
+                # 新しいモデルは測ろうとした後なので, 無いのは前のモデル
+                words = LOST_OTHER if error.status == 404 else UNFINISHED
+                found = unmeasured(error, None if error.late else words)
+            else:
+                rows = evaluation.model_copy(update={"data": widened.data})
+                content = measured_evaluation(stored.theme, question, rows)
+                found = await self.measure(
+                    subject._replace(evaluation=content),
+                    question,
+                    asked,
+                    {
+                        "left_out": sum(widened.left_out.values()),
+                        "whole_data": subject.evaluation["data"],
+                    },
+                )
+                if found.reply is not None:
+                    counts = {
+                        "left_out": widened.left_out,
+                        "columns": widened.columns,
+                    }
+                    found = Measured({**found.reply, "widened": counts})
+        worse = found.reply is None or is_refused(found)
+        if before.reply is None or not worse:
+            return found
+        # 学習に使った行が混ざっているかもしれない数には戻さない. 列を足して
+        # いなければ, 値を入れられないのは当たり前なので, 今までどおりに測る
+        measured = before
+        if is_doubtful(before) and await run_in_threadpool(
+            has_added, evaluation.data, data
+        ):
+            measured = found
 
         return measured
 
@@ -567,15 +774,19 @@ class Measures:
         ----------
         renewed: Optional[dict[str, Any]]
             答えを替えた返事. 測った数は変わらないので, 前のまま. 測った結果が
-            消えているか, 推論の段階が答えなければ None
+            消えているか, 推論の段階が答えないか, 番号からでは残った行の偏りを
+            前と同じに見てもらえなければ None
         """
         numbers = {
             key: mapping(mapping(reply.get(key)).get("measurement")).get("id")
-            for key in ("current", "other")
+            for key in ("current", "other", "whole", "whole_current")
         }
+        left = mapping(mapping(reply.get("widened")).get("left_out"))
         body = question_body(question, asked, numbers["other"] is not None)
         if not body:
-            return {**reply, "answer": None}
+            effect = mapping(reply.get("left_out_effect"))
+            told = {"left_out_effect": {**effect, "used": None}}
+            return {**reply, "answer": None, **(told if effect else {})}
         stages = self.problems.owner.for_request(self.problems.seconds)
         try:
             found = await stages.post(
@@ -587,13 +798,20 @@ class Measures:
                     "measurement": reply["measurement"]["id"],
                     "simple": mapping(reply.get("simple")).get("candidates"),
                     "set_aside": True,
+                    "left_out": sum(left.values()),
                 },
             )
         except StageError as error:
             LOGGER.warning("答えを求め直せません (状態 %s)", error.status)
             return None
         answer = mapping(mapping(found).get("answer"))
-        renewed = {**reply, "answer": answer} if answer else None
+        effect = mapping(mapping(found).get("left_out_effect"))
+        # 前のモデルを測れなかったことは番号では伝わらない. 偏りが分からないこと
+        # が答えから抜けて「使ってよい」に変わらないように, 測り直してもらう
+        if reply.get("left_out_effect") and not effect:
+            return None
+        changed = {"answer": answer, "left_out_effect": effect or None}
+        renewed = careful_reply({**reply, **changed}) if answer else None
 
         return renewed
 
@@ -649,6 +867,11 @@ class Measures:
                 if judged is not None:
                     return Measured(judged)
         measured = await self.measure(subject, question, asked)
+        if is_refused(measured) or is_doubtful(measured):
+            measured = await self.measure_widened(
+                problem, attached, subject, asked, measured
+            )
+        measured = checked_rows(measured, evaluation_rows(attached))
         self.taken[problem] = (subject.key(), measured)
 
         return measured
