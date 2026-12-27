@@ -1515,7 +1515,7 @@ dev = [
 
 [[package]]
 name = "ml-quest"
-version = "0.1.5"
+version = "0.1.6"
 source = { editable = "../ML-Fathom/ML-Quest" }
 dependencies = [
     { name = "pandas" },
