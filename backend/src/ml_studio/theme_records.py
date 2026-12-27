@@ -393,9 +393,10 @@ class ConclusionDraft(ConclusionBase):
     carries: Optional[Pick] = None
 
 
-# 結論だけを確定するときに送る項目
+# 結論だけを確定するときに送る項目. previous は人が見ていた前のモデルの推論の
+# 結果で, carries と一緒に送る
 class ConclusionInput(ConclusionDraft, Seen):
-    pass
+    previous: Optional[Identifier] = None
 
 
 # 次の問いに引き継ぐモデル. problem と result は, そのモデルを作った問題と推論の
@@ -645,11 +646,14 @@ class QuestionDraft(Record):
 # 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
 # だけを確定する. result は人が見ていた推論の結果, measurement は前のモデルと
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
-# 気付けるようにするため)
+# 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
+# 引き継ぐモデルを選んだときと, 前に確定した答えで選んだ前のモデルから次の問いを
+# 始めるときに送る
 class AnswerInput(Record):
     revision: Optional[str] = None
     result: Optional[Identifier] = None
     measurement: Optional[Identifier] = None
+    previous: Optional[Identifier] = None
     goal: OptionalText = None
     evaluation: Optional[EvaluationInput] = None
     question: QuestionDraft

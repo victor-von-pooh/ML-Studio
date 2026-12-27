@@ -6,7 +6,6 @@ import {
   EMPTY_DRAFT,
   answerBody,
   askedOf,
-  carriedPick,
   draftAfter,
   editDraft,
   evaluationOf,
@@ -14,11 +13,11 @@ import {
   followingOf,
   formErrors,
   formOf,
+  isAdding,
   isHeld,
   isPending,
   isSaved,
   isStuck,
-  isUnchanged,
   missingFrom,
   outdatedOf,
   ownLimits,
@@ -28,6 +27,7 @@ import {
   replacedAnswer,
   settleNext,
   sourceChanges,
+  startOf,
   unsentOf,
   verdictOf,
   withMeasured,
@@ -739,10 +739,13 @@ function Ready({
           onOpenTheme(now.theme.id)
           return
         }
+        const { conclusion, previous } = sent
         reply = await post({
           revision: now.theme.revision,
           result: now.result?.id ?? null,
           measurement: null,
+          // 送ったときに画面に出していた問題から始める (その後に替わっていれば断ってもらう)
+          previous: conclusion === null || conclusion.carries === 'previous' ? previous : null,
           question,
           conclusion: null,
           next_question,
@@ -807,17 +810,15 @@ function Ready({
   // 書いた文か選んだ答えが今の結果に合うかを, 確かめてもらう知らせを出すか
   const notified = outdated !== null && !held
   // 前の答えのまま, 次の問いだけを足すか
-  const unchanged = held || isUnchanged(source, form)
-  // 次の問いが始まる問題 (前の答えのまま足すときは, その答えで選んだモデルを作った問題)
-  const pick = held && previous !== null ? carriedPick(previous) : pickOf(source, form)
+  const unchanged = isAdding(source, form)
+  // 次の問いが始まる問題
+  const start = startOf(source, form)
   const origin =
-    source.previous === null
-      ? '今の問題'
-      : pending
-        ? '引き継ぐモデルを作った問題'
-        : pick === 'previous'
-          ? `前のモデルを作った問題「${source.previous.name}」`
-          : '今の問題'
+    source.previous !== null && pending
+      ? '引き継ぐモデルを作った問題'
+      : start === null
+        ? '今の問題'
+        : `前のモデルを作った問題${start.name === null ? '' : `「${start.name}」`}`
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -1058,7 +1059,7 @@ function Ready({
         <CarryCard
           source={source}
           previous={source.previous}
-          value={pick}
+          value={pickOf(source, form)}
           onChange={(value) => change('pick', value)}
         />
       )}

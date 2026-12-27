@@ -105,6 +105,14 @@ export interface Measured extends AnswerParts {
   draft: ConclusionDraft
 }
 
+/** 前のモデルを作った問題と, そのモデルの推論の結果 */
+export interface PreviousModel {
+  id: string
+  /** 問題の名前 (読めなければ null) */
+  name: string | null
+  result: string
+}
+
 /** 選べる測る項目 (`note` は, 選んだときに添える文) */
 export interface MetricChoice extends Metric {
   label: string
@@ -128,8 +136,8 @@ export interface AnswerSource extends AnswerParts {
   rows: number | null
   /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
   unmatched: string | null
-  /** 次の問いに引き継ぐモデルとして選べる, 前のモデルを作った問題 (選べなければ null) */
-  previous: { id: string; name: string } | null
+  /** 次の問いに引き継ぐモデルとして選べる, 前のモデル (選べなければ null) */
+  previous: (PreviousModel & { name: string }) | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
   /** 見ている, 前のモデルと同じ行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
@@ -520,13 +528,33 @@ export function verdictOf(source: AnswerSource, form: AnswerForm): AnswerVerdict
   return form.verdict === 'good' && lineless ? null : form.verdict
 }
 
-/** 確定した答えで, 次の問いに引き継いでいるモデル */
-export const carriedPick = (answer: Conclusion): ModelPick => answer.carried?.pick ?? 'new'
+/**
+ * 前に確定した答えで, 次の問いに引き継ぐと選んだ前のモデル
+ *
+ * 答えを確定し直さずに次の問いへ進むと, 今の前のモデルが替わっていても, ここから始まる
+ *
+ * @param source - 画面の元の値
+ * @returns 選んだ前のモデル (選んでいないか, 作った問題が消えていれば null で, 新しいモデルを引き継ぐ)
+ */
+export function leftPrevious(source: AnswerSource): PreviousModel | null {
+  const carried = previousOf(source)?.carried
+  if (carried?.pick !== 'previous' || carried.problem.missing === true) return null
+  return { id: carried.problem.id, name: carried.problem.name, result: carried.result }
+}
+
+/** 2 つの前のモデルが, 同じモデルか */
+const isSameModel = (first: PreviousModel | null, second: PreviousModel | null): boolean =>
+  first?.id === second?.id && first?.result === second?.result
+
+/** 前に確定した答えで選んだ前のモデルが, 今の前のモデルと違うか */
+export const isReplaced = (source: AnswerSource): boolean =>
+  previousOf(source)?.carried?.pick === 'previous' &&
+  !isSameModel(leftPrevious(source), source.previous)
 
 /**
  * 次の問いに引き継ぐモデル. 使う人が選んでいなければ, 答えに合うほうを先に選んでおく
  *
- * 前に確定した答えを変えていなければ, そのとき選んだもの. 「使ってよいか」では「使えない」なら前のモデルで,
+ * 前に確定した答えを変えていなければ, そのとき選んだもの (選べるようになる前の答えには無い). 「使ってよいか」では「使えない」なら前のモデルで,
  * ほかは新しいモデル. ほかの問い方では, 測った結果が新しいモデルへ替えるものでなければ前のモデル
  *
  * @param source - 画面の元の値
@@ -538,10 +566,14 @@ export function pickOf(source: AnswerSource, form: AnswerForm): ModelPick | null
   if (form.pick !== null) return form.pick
   const verdict = verdictOf(source, form)
   const kept = keptAnswer(source)
-  if (kept !== null && kept.verdict === verdict) return carriedPick(kept)
+  if (kept?.carried && kept.verdict === verdict) return kept.carried.pick
   const renews = form.kind === 'usable' ? verdict !== 'bad' : source.improved
   return renews ? 'new' : 'previous'
 }
+
+/** 答えを確定すると, 次の問いに引き継ぐ前のモデル (新しいモデルを引き継ぐなら null) */
+const chosenPrevious = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
+  pickOf(source, form) === 'previous' ? source.previous : null
 
 /** まだ言い切れないので, 今の問い方では確定できないか */
 export const isStuck = (source: AnswerSource, form: AnswerForm): boolean =>
@@ -592,9 +624,17 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
   return (
     sameValue(askedBody(source, form), { text, kind, line, margin, compare }) &&
     sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits]) &&
-    (now.carries === null || now.carries === carriedPick(kept))
+    (source.previous === null || isSameModel(chosenPrevious(source, form), leftPrevious(source)))
   )
 }
+
+/** 前に確定した答えのまま, 次の問いだけを足すか */
+export const isAdding = (source: AnswerSource, form: AnswerForm): boolean =>
+  isHeld(source, form) || isUnchanged(source, form)
+
+/** 次の問いが始まる, 前のモデル (新しいモデルを作った, 今の問題から始まるなら null) */
+export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
+  isAdding(source, form) ? leftPrevious(source) : chosenPrevious(source, form)
 
 /**
  * 足りない欄を探す
@@ -651,6 +691,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
  */
 export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
+  const adding = isAdding(source, form)
   const evaluation = {
     ...source.draft.evaluation,
     metric: { name: form.metric.trim(), better: form.better },
@@ -661,9 +702,10 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
       : { revision: source.theme.revision }),
     result: source.result?.id ?? null,
     measurement: source.measurement ?? null,
+    // 見ていた前のモデル. 替わっていれば断ってもらい, 画面に出した問題と違う問題から始めない
+    previous: (adding ? leftPrevious(source) : source.previous)?.result ?? null,
     question,
-    conclusion:
-      isHeld(source, form) || isUnchanged(source, form) ? null : conclusionBody(source, form),
+    conclusion: adding ? null : conclusionBody(source, form),
     next_question:
       form.nextText.trim() === ''
         ? null
@@ -723,19 +765,32 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
     return false
   if (!sameValue(askedValues(sent.question), askedValues(question))) return false
   const { conclusion, next_question: next } = sent
-  const carries = latest.carried?.pick ?? null
   // 次の問いだけを送ったときは, 前提にした答えが, ほかの画面で替わっていないかを見る.
   // 確定し直したばかりの答えに, 見直しは要らない (要るなら, 残っているのは前の答え)
   const answered =
     conclusion === null
       ? isSameAnswer(previousOf(before), latest)
       : question.marks.length === 0 &&
-        conclusion.carries === carries &&
+        conclusion.carries === (latest.carried?.pick ?? null) &&
+        (conclusion.carries !== 'previous' || sent.previous === latest.carried?.result) &&
         sameValue(answerValues(conclusion), answerValues(latest))
   const asked =
     next === null ||
     followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
   return answered && asked
+}
+
+/** 送ったときに見ていた前のモデルが, 替わったか使えなくなったことの文 (変わっていなければ空) */
+function previousChanges(sent: AnswerBody, now: AnswerSource): string[] {
+  if (sent.conclusion === null)
+    return leftPrevious(now)?.result === sent.previous
+      ? []
+      : ['引き継ぐと選んでいたモデルは、作った問題が消されたので使えません。']
+  if (now.previous === null)
+    return ['前のモデルを作った問題が消されたので、次の問いには新しいモデルを引き継ぎます。']
+  return now.previous.result === sent.previous
+    ? []
+    : [`前のモデルが、問題「${now.previous.name}」で作ったモデルに替わりました。`]
 }
 
 /**
@@ -754,8 +809,7 @@ export function sourceChanges(
   names: ScreenNames | null,
 ): string[] {
   const changes = before.result?.id === now.result?.id ? [] : ['推論の結果が新しくなりました。']
-  if (before.previous !== null && now.previous === null)
-    changes.push('前のモデルを作った問題が消されたので、次の問いには新しいモデルを引き継ぎます。')
+  if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))
   // 初めての答えでは, 前のテーマの代わりに, 送った値から替わる所を出す

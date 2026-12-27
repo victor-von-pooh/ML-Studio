@@ -101,6 +101,7 @@ FIELD_LABELS = {
     "limits": "限界",
     "next": "次にすること",
     "carries": "次の問いに引き継ぐモデル",
+    "previous": "見ていた前のモデル",
     "revision": "見ていたテーマのバージョン",
 }
 
@@ -929,7 +930,8 @@ def add_theme_routes(
             問いの識別子
         body: ConclusionInput
             answer, verdict, evidence, limits, next, carries (次の問いに引き
-            継ぐモデル) と, 見ていたテーマの revision
+            継ぐモデル) と, 見ていたテーマの revision, 前のモデルの推論の結果の
+            previous
 
         Returns
         ----------
@@ -947,6 +949,7 @@ def add_theme_routes(
             question,
             body,
             await problems.names() if body.carries else (),
+            body.previous,
         )
         if question.problem is not None:
             # 測れなかったのを見て書いた答えなら, もう一度は待たせない

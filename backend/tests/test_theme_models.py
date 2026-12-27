@@ -9,7 +9,7 @@ import yaml
 from test_answers import CONCLUSION, PROBLEM, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
 
-from ml_studio.theme_models import NO_NEW, NO_PREVIOUS
+from ml_studio.theme_models import CHANGED_PREVIOUS, NO_NEW, NO_PREVIOUS
 from ml_studio.theme_records import FORMAT_VERSION
 from ml_studio.theme_store import THEME_FILE
 
@@ -92,6 +92,7 @@ class Carrying(Measuring):
         carries: Optional[str],
         status: int = 201,
         following: Optional[str] = "さらに良くなるか",
+        previous: Optional[str] = None,
         **extra: Any,
     ) -> dict[str, Any]:
         """
@@ -107,6 +108,8 @@ class Carrying(Measuring):
             返るはずの状態の数
         following: Optional[str] = "さらに良くなるか"
             次の問いの文. 足さなければ None
+        previous: Optional[str] = None
+            見ていた前のモデルの推論の結果. None なら, 今の画面に出ているもの
         **extra: Any
             上書きする答えの項目
 
@@ -115,7 +118,7 @@ class Carrying(Measuring):
         done: dict[str, Any]
             応答の JSON
         """
-        seen = self.measured(problem)
+        seen, model = self.measured(problem), self.draft(problem)["previous"]
         question = self.question(problem)
         asked = {"text": following, "kind": "usable"}
         done = self.answer(
@@ -130,6 +133,40 @@ class Carrying(Measuring):
             },
             next_question=asked if following else None,
             measurement=seen["measurement"],
+            previous=previous or (model and model["result"]),
+        )
+
+        return done
+
+    def follow(
+        self, problem: str, previous: Optional[str], status: int = 201
+    ) -> dict[str, Any]:
+        """
+        前に確定した答えのまま, 次の問いだけを足す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        previous: Optional[str]
+            次の問いに引き継ぐと見ていた前のモデルの推論の結果. 新しいモデルを
+            引き継ぐと見ていれば None
+        status: int = 201
+            返るはずの状態の数
+
+        Returns
+        ----------
+        done: dict[str, Any]
+            応答の JSON
+        """
+        question = self.question(problem)
+        done = self.answer(
+            problem,
+            status,
+            question={"text": question["text"], "kind": question["kind"]},
+            conclusion=None,
+            next_question={"text": "別の条件ではどうか", "kind": "usable"},
+            previous=previous,
         )
 
         return done
@@ -232,7 +269,11 @@ def test_carry_previous(answers: Carrying) -> None:
 
     problem = answers.begin()
     seen = answers.draft(problem)
-    assert seen["previous"] == {"id": PROBLEM, "name": "解約の引き止め"}
+    assert seen["previous"] == {
+        "id": PROBLEM,
+        "name": "解約の引き止め",
+        "result": "result-1",
+    }
     assert seen["reverted"] is False
     before = answers.themes()[0]["evaluations"]
 
@@ -259,7 +300,11 @@ def test_carry_previous(answers: Carrying) -> None:
     assert answers.problems[third]["source"] == PROBLEM
     assert answers.rival(third) == "b-1"
     seen = answers.draft(third)
-    assert seen["previous"] == {"id": PROBLEM, "name": "解約の引き止め"}
+    assert seen["previous"] == {
+        "id": PROBLEM,
+        "name": "解約の引き止め",
+        "result": "result-1",
+    }
 
     # 評価に使う行と, 除いて渡した行は, どちらを選んでも変わらない
     assert done["theme"]["evaluations"] == before
@@ -373,6 +418,79 @@ def test_lost_new_model(answers: Carrying) -> None:
     assert (seen["previous"], seen["reverted"]) == (None, False)
 
 
+def test_replaced_previous(answers: Carrying) -> None:
+    """
+    2 つ目の問いの答えを替えて, 3 つ目の問いの前のモデルが替わったとき, 前に確定
+    した答えのままなら前に選んだモデルから, 確定し直せば今の前のモデルから, 次の
+    問いが始まることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, "previous"))
+    answers.settle(third, "previous", following=None)
+    answers.show(2)
+    answers.settle(second, "new", following=None)
+    answers.show(3)
+    seen = answers.draft(third)["previous"]
+    assert (seen["id"], seen["result"]) == (second, "result-of-2")
+    kept = answers.question(third)["conclusions"][-1]["carried"]
+    assert (kept["problem"]["id"], kept["result"]) == (PROBLEM, "result-1")
+
+    # 見ていたものと違うモデルから始まる送り方は, どれも断る
+    for previous in ("result-of-2", None):
+        refused = answers.follow(third, previous, 409)
+        assert refused["detail"] == CHANGED_PREVIOUS
+    refused = answers.settle(third, "previous", 409, previous="result-1")
+    assert refused["detail"] == CHANGED_PREVIOUS
+    assert len(answers.themes()[0]["questions"]) == 3
+
+    fourth = answers.follow(third, "result-1")["next"]["problem"]
+    assert answers.problems[fourth]["source"] == PROBLEM
+    fifth = answers.settle(third, "previous")["next"]["problem"]
+    assert answers.problems[fifth]["source"] == second
+
+
+def test_deleted_previous(answers: Carrying) -> None:
+    """
+    3 つ目の問いの答えで選んだ前のモデルの問題が消えたとき, 前の答えのままなら
+    3 つ目の問題から始まるので, 消える前の画面からの送り方は断り, 今の前のモデル
+    で確定し直せば 2 つ目の問題から始まることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    third = answers.solve(answers.settle(second, "previous"))
+    answers.settle(third, "previous", following=None)
+    answers.delete(PROBLEM)
+    seen = answers.draft(third)
+    assert (seen["previous"]["id"], seen["reverted"]) == (second, True)
+
+    refused = answers.follow(third, "result-1", 409)
+    assert refused["detail"] == CHANGED_PREVIOUS
+    refused = answers.settle(third, "previous", 409, previous="result-1")
+    assert refused["detail"] == CHANGED_PREVIOUS
+
+    fourth = answers.follow(third, None)["next"]["problem"]
+    assert answers.problems[fourth]["source"] == third
+    fifth = answers.settle(third, "previous")["next"]["problem"]
+    assert answers.problems[fifth]["source"] == second
+
+
 def test_refused(answers: Carrying) -> None:
     """
     前のモデルが無いか消えたときと, 新しいモデルが分からないときは, 引き継ぐモデル
@@ -431,6 +549,9 @@ def test_confirm_theme(answers: Carrying) -> None:
         "revision": theme["revision"],
     }
     path = f"/themes/{theme['id']}/questions/{theme['questions'][1]['id']}"
+    refused = answers.call("POST", f"{path}/conclusions", body, 409)
+    assert refused["detail"] == CHANGED_PREVIOUS
+    body["previous"] = "result-1"
     theme = answers.call("POST", f"{path}/conclusions", body, 201)
     carried = theme["questions"][1]["conclusions"][0]["carried"]
     assert (carried["pick"], carried["result"]) == ("previous", "result-1")
