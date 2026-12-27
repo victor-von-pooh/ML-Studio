@@ -58,6 +58,9 @@ THEME_ONLY = (
     "conclusions",
     "passed",
     "separated",
+    "episodes",
+    "started",
+    "reused",
 )
 
 
@@ -326,7 +329,11 @@ class ThemeProblems:
         return changed
 
     async def create(
-        self, source: str, name: str, data: Optional[EvaluationData] = None
+        self,
+        source: str,
+        name: str,
+        data: Optional[EvaluationData] = None,
+        environment: Optional[str] = None,
     ) -> str:
         """
         前の問題の答えとデータを引き継いで, 次の問いの問題を作る関数
@@ -340,6 +347,9 @@ class ThemeProblems:
         data: Optional[EvaluationData] = None
             前の問題のデータの代わりに渡す表. None なら前の問題のデータを
             引き継ぐ
+        environment: Optional[str] = None
+            引き継ぐ環境のコピーの場所. None なら, 問題の設定の段階が前の問題の
+            一番新しい実験から探す
 
         Returns
         ----------
@@ -355,6 +365,8 @@ class ThemeProblems:
         sent: dict[str, Any] = {"name": name}
         if data is not None:
             sent["data"] = {"path": data.source, "options": data.options}
+        if environment is not None:
+            sent["environment"] = environment
         body: Any = await stages.post(
             "problem",
             f"/problems/{source}/next",

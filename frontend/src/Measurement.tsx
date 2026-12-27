@@ -1,9 +1,9 @@
 import { TakeRowsAgain } from './HeldRows'
 import {
-  REVERTED,
   askedOf,
   groundOf,
   isCompared,
+  revertedOf,
   sharedOf,
   type AnswerSource,
   type Report,
@@ -139,7 +139,7 @@ export function MeasuredCard({
   )
   return (
     <Card title={compares ? '前のモデルとの比較' : '測った結果'}>
-      {source.reverted && <p className="text-[15px] text-ink-2">{REVERTED}</p>}
+      {source.reverted && <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>}
       {!source.measures ? (
         <div className="text-[15px] text-ink-2">
           <p>{`前のモデルと同じ行では比べられません。${source.unmatched}`}</p>

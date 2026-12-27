@@ -75,7 +75,48 @@ export interface Evaluation extends EvaluationInput {
   id: string
   /** 取り分けた記録 (まだ取り分けていなければ null). 取り分けた後の `data` は, 評価に使う行になる */
   set_aside: SetAside | null
+  /** 方策を動かす環境が実機につながらないと, 人が確かめた時刻 (確かめていなければ null) */
+  simulated_at: string | null
 }
+
+/** 方策を環境で動かして比べる評価か (動かす回数があるのは, 方策の問題から作った評価だけ) */
+export const runsPolicies = ({ method, data }: EvaluationInput): boolean =>
+  method === 'environment' && data?.options?.episodes != null
+
+/** 学習して作ったものがモデルか, 強化学習で学習した方策かで替わる言葉 */
+const MODEL_WORDS = {
+  thing: 'モデル',
+  /** どうやって作ったか (「作った問題」のように続く) */
+  made: '作った',
+  /** 答えの元にするもの (「から下書きを入れました」と続く) */
+  result: '推論の結果',
+  /** 答えの元にするものが新しくなったこと */
+  renewed: '新しい推論の結果が出ました',
+  changed: '推論の結果が新しくなりました。',
+  /** 答えの元にするものが無いこと */
+  none: 'この問題には、推論の結果がありません。',
+  /** 次の問題に, 設定と一緒に引き継ぐもの */
+  passed: 'データと分析の手順',
+  example: '例: 学習に使う項目を足すと、さらに良くなるか',
+}
+
+const POLICY_WORDS: typeof MODEL_WORDS = {
+  thing: '方策',
+  made: '学習した',
+  result: '学習の結果',
+  renewed: '新しい方策を学習し終えました',
+  changed: '新しい方策を学習し終えました。',
+  none: 'この問題には、学習し終えた方策がまだありません。',
+  passed: '環境',
+  example: '例: 報酬を変えると、さらに良くなるか',
+}
+
+/** 学習して作ったものに合わせた言葉 (`policy` は, 方策か) */
+export const wordsOf = (policy: boolean) => (policy ? POLICY_WORDS : MODEL_WORDS)
+
+/** 次の問いに引き継ぐほうの名前 (方策の問題では「新しい方策」のように言い換える) */
+export const pickName = (pick: ModelPick, policy: boolean, names: ScreenNames | null): string =>
+  nameOf(names?.model_picks, pick).replace(MODEL_WORDS.thing, wordsOf(policy).thing)
 
 /** 問いの問題を作ったときに渡したデータ (評価に使う行を除けなければ, 行の数は null で理由が入る) */
 export interface Passed {
@@ -238,6 +279,9 @@ export function questionNameOf(theme: Theme, id: string): string {
   return index < 0 ? '前の問い' : `${orderOf(index + 1)}の問い`
 }
 
+/** テーマに写した, 方策を動かす環境の場所 (`…/themes/<テーマの識別子>/evaluations/<識別子>`) */
+const KEPT_FOLDER = /[/\\]evaluations[/\\][0-9a-f]{12}$/
+
 /** 問題に取り込んだデータの場所 (`…/problems/<問題の識別子>/data/<コピーごとの名前>/<元の名前>`) */
 const COPIED = /\/problems\/([^/]+)\/data\/[^/]+\/[^/]+\/*$/
 
@@ -260,6 +304,9 @@ export const dataSourceOf = ({ data, set_aside }: Evaluation): string | null =>
  */
 export function dataNameOf(theme: Theme, source: string): string {
   const name = lastName(source)
+  // テーマに写した環境のフォルダの名前は, 人が読んで分かるものではない
+  const kept = theme.evaluations.some((item) => runsPolicies(item) && item.data?.source === source)
+  if (kept && KEPT_FOLDER.test(source)) return 'テーマに残した環境'
   const doubled = theme.evaluations
     .map(dataSourceOf)
     .some((other) => other !== null && other !== source && lastName(other) === name)
@@ -311,8 +358,8 @@ const sameSet = (first: readonly unknown[], second: readonly unknown[]) =>
   )
 
 /** 次の問いの問題が前の問題から引き継ぐものと, 引き継がないもの (前の問題の呼び方に続ける) */
-export const CARRIED_PARTS =
-  'の設定とデータと分析の手順を引き継いだ問題を作ります。モデルの定義と学習の設定は引き継がないので、変えていたら次の問題でも同じに直してください。'
+export const carriedParts = (policy: boolean) =>
+  `の設定と${wordsOf(policy).passed}を引き継いだ問題を作ります。モデルの定義と学習の設定は引き継がないので、変えていたら次の問題でも同じに直してください。`
 
 /** 評価に使う行を取り分けている間に出す文 */
 export const TAKING_ROWS =
@@ -441,7 +488,8 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
   const taken = evaluation.set_aside
   const given = used.filter((item) => item.passed?.rest_rows != null)
   const isCurrent = (item: Question) => hasCurrentRows(evaluation, item)
-  const lost = used.filter((item) => item.passed?.reason != null)
+  // 方策を比べる評価には, 取り分ける行が無い
+  const lost = runsPolicies(evaluation) ? [] : used.filter((item) => item.passed?.reason != null)
   return [
     ...(taken === null
       ? []

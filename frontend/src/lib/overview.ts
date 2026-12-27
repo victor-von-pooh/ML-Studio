@@ -130,6 +130,8 @@ export interface ThemeLink {
   next: { text: string; problem: string | null } | null
   /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を除いていなければ null) */
   passed: PassedRows | null
+  /** 強化学習で学習した方策を, 環境で動かして比べる問いか */
+  policy: boolean
 }
 
 /** 問題のページの値 */
@@ -332,6 +334,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     decidable: value.decidable !== false,
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
     passed: toPassed(value.passed),
+    policy: value.policy === true,
   }
 }
 
@@ -414,6 +417,24 @@ function backSlot(view: Overview, slot: Slot, back: StageKey): Slot | null {
 }
 
 /**
+ * 残っているのが方策の登録だけなら, 段階の並びは済んだことにする
+ *
+ * 方策の登録は, 学習した方策を実際に使うときにだけ要る. 学習を終えたら, 登録しなくても結論を確定して次の
+ * 問いへ進めるので, 先にそちらを勧める
+ */
+function withoutPolicy(step: NextStep): NextStep {
+  if (step.stage !== 'infer' || !step.path?.startsWith('/policies')) return step
+  return {
+    stage: null,
+    label: '',
+    detail: '方策の学習が済みました。実際に使うときは、推論の段階で登録してください。',
+    path: null,
+    marked: false,
+    opens: true,
+  }
+}
+
+/**
  * 問題のページの次にすること
  *
  * 段が 1 つの問題は, 段階の並びの次にすること (`nextStepOf`) と同じ. 段に分けた問題は, 段の順に
@@ -433,7 +454,7 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
   if (view.progress === null) return null
   if (view.parts.length < 2) {
     const step = nextStepOf(view.progress)
-    return step && { ...step, part: null }
+    return step && { ...withoutPolicy(step), part: null }
   }
   const at = (part: string | null, step: NextStep): OverviewStep => ({
     ...step,
@@ -490,7 +511,7 @@ export function overviewStepOf(view: Overview, openPart: string | null): Overvie
   }
 }
 
-/** 推論まで済んだ問題で, 答えを確定してからその次の問いへ進むまでにすること */
+/** 推論まで済んだ問題 (方策の問題では, 学習を終えた問題) で, 答えを確定してからその次の問いへ進むまでにすること */
 export interface AnswerStep {
   /**
    * 行き先. `answer` は答えと次の問いを決める画面, `problem` は次の問いの問題のページ, `theme` は
@@ -546,9 +567,9 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
     return {
       to: 'answer',
       answered: true,
-      title: '新しい推論の結果があります。',
+      title: theme.policy ? '新しく学習した方策があります。' : '新しい推論の結果があります。',
       detail: held
-        ? 'この結果からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。'
+        ? `この${theme.policy ? '方策' : '結果'}からは、まだ答えを決められません。前の答えのまま、次の問いへ進めます。`
         : '答えを見直してください。',
       label: held ? '次の問いへ進む' : '答えを見直す',
     }

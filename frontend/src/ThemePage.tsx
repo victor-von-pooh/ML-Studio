@@ -7,7 +7,7 @@ import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
 import {
-  CARRIED_PARTS,
+  carriedParts,
   TAKING_ROWS,
   callStudio,
   dataNameOf,
@@ -21,10 +21,13 @@ import {
   linesOf,
   numberOf,
   orderOf,
+  pickName,
   questionNameOf,
   reviewTexts,
+  runsPolicies,
   sameValue,
   takesRows,
+  wordsOf,
   type Carried,
   type Conclusion,
   type Evaluation,
@@ -412,13 +415,18 @@ function EvidenceList({
   )
 }
 
-/** 次の問いに引き継ぐモデルの文 */
-function carriedText({ pick, problem }: Carried, names: ScreenNames | null): string {
-  const text = `次の問いに引き継ぐモデル: ${nameOf(names?.model_picks, pick)}`
+/** 次の問いに引き継ぐモデルか方策の文 */
+function carriedText(
+  { pick, problem }: Carried,
+  policy: boolean,
+  names: ScreenNames | null,
+): string {
+  const { thing, made } = wordsOf(policy)
+  const text = `次の問いに引き継ぐ${thing}: ${pickName(pick, policy, names)}`
   if (pick === 'new') return text
   if (problem.missing === true)
-    return `${text}（作った問題が消されたので、代わりに新しいモデルを引き継ぎます）`
-  return problem.name === null ? text : `${text}（問題「${problem.name}」で作ったモデル）`
+    return `${text}（${made}問題が消されたので、代わりに新しい${thing}を引き継ぎます）`
+  return problem.name === null ? text : `${text}（問題「${problem.name}」で${made}${thing}）`
 }
 
 /** 確定した答え (使ってよいかの印, 答え, 引き継ぐモデル, 限界, 根拠, 確定した日) */
@@ -456,7 +464,9 @@ function ConclusionView({
       </div>
       <p className="text-base break-words whitespace-pre-line text-ink">{item.answer}</p>
       {item.carried !== null && (
-        <p className="text-[15px] break-words text-ink-2">{carriedText(item.carried, names)}</p>
+        <p className="text-[15px] break-words text-ink-2">
+          {carriedText(item.carried, runsPolicies(item.basis.evaluation), names)}
+        </p>
       )}
       {!empty &&
         (folded ? (
@@ -650,7 +660,7 @@ function QuestionCard({
         )}
       </div>
       {project === null && latest === null && question.premises.length > 0 && (
-        <p className="text-[13px] text-ink-2">{`前の問題${CARRIED_PARTS}`}</p>
+        <p className="text-[13px] text-ink-2">{`前の問題${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`}</p>
       )}
       {adding && latest !== null && add !== null && (
         <NextForm question={question} answer={latest} add={add} onDone={() => setAdding(false)} />
@@ -720,7 +730,8 @@ function EvaluationEdit({
   const badGuard = form.guards.some((item) => numberOf(item.line) === undefined)
   // データの読み方の設定は, この画面では出さない. 場所を替えたら, 今の読み方は当てはまらないので送らない.
   // 取り分ける前の場所に戻したときも, 同じ場所のデータを別の読み方で入れ直していることがあるので送らず,
-  // 次に取り分けるときに前の問題の読み方で読む. 場所を空にしたらデータを外す
+  // 次に取り分けるときに前の問題の読み方で読む. 場所を空にしたらデータを外す. 方策を動かす環境は,
+  // 場所を替えても同じ回数だけ動かして比べるので, 動かし方を残す
   const source = form.source.trim()
   const sent: EvaluationInput = {
     name: form.name.trim(),
@@ -737,7 +748,11 @@ function EvaluationEdit({
         ? null
         : evaluation.data?.source.trim() === source
           ? evaluation.data
-          : { source, loader: null, options: null },
+          : {
+              source,
+              loader: null,
+              options: form.method === 'environment' ? (evaluation.data?.options ?? null) : null,
+            },
   }
   const [busy, submit] = useSubmit(
     async () => !badGuard && (await save('PUT', `/evaluations/${evaluation.id}`, sent)),
@@ -933,7 +948,7 @@ function EvaluationView({
         </Row>
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
         {source !== null && (
-          <Row label="データ">
+          <Row label={runsPolicies(evaluation) ? '環境' : 'データ'}>
             {/* 場所は長いので名前だけを出し, マウスを乗せると分かるようにする. 直す欄では場所を出す */}
             <span title={source}>{dataNameOf(theme, source)}</span>
           </Row>

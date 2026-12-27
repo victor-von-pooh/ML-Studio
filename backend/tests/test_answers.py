@@ -399,6 +399,7 @@ class Answers:
                 "theme": None,
                 "source": problem,
                 "data": self.copied(problem, made, body.get("data")),
+                "environment": body.get("environment"),
             }
             self.written.append(("make", made))
             if self.during is not None:
@@ -926,6 +927,7 @@ def test_second_answer(answers: Answers) -> None:
         "order": 1,
         "answered": True,
         "review": False,
+        "policy": False,
         "passed": None,
         "next": {
             "question": first["next"]["question"],
@@ -1346,7 +1348,7 @@ def test_changed(answers: Answers) -> None:
     theme = done["theme"]
     evaluation = {k: v for k, v in theme["evaluations"][0].items()}
     changed = {**evaluation, "name": "別の名前"}
-    del changed["id"], changed["set_aside"]
+    del changed["id"], changed["set_aside"], changed["simulated_at"]
     answers.call(
         "PUT",
         f"/themes/{theme['id']}/evaluations/{evaluation['id']}",
@@ -1712,7 +1714,7 @@ def test_list_review(answers: Answers) -> None:
     page = f"/problems/{PROBLEM}"
     (used,) = theme["evaluations"]
     path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
-    del used["set_aside"]
+    del used["set_aside"], used["simulated_at"]
     fixed = {**used, "method": "fixed", "revision": theme["revision"]}
     answers.call("PUT", path, fixed)
     link = answers.listed()["theme"]

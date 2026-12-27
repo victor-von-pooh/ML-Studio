@@ -2435,6 +2435,7 @@ def test_file_shape(themes: Themes) -> None:
         "conditions",
         "data",
         "set_aside",
+        "simulated_at",
     }
     question = record["questions"][0]
     assert set(question) == {
@@ -2448,6 +2449,9 @@ def test_file_shape(themes: Themes) -> None:
         "problem",
         "passed",
         "separated",
+        "episodes",
+        "started",
+        "reused",
         "premises",
         "kept",
         "conclusions",

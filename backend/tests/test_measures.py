@@ -14,7 +14,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from ml_inference.widen import NO_COLUMNS
-from test_answers import CONCLUSION, PROBLEM, brief
+from test_answers import CONCLUSION, JOB, PROBLEM, brief
 from test_theme_rows import ROWS, Rows, read_rows, write_rows
 
 from ml_studio.answer_api import UNVERIFIED_LINE
@@ -1181,7 +1181,7 @@ def test_unmeasured(
     assert refused["detail"] == UNCONFIRMED_ROWS.format(first)
 
 
-@pytest.mark.parametrize("lost", ["other", "evidence"])
+@pytest.mark.parametrize("lost", ["other", "evidence", "experiment"])
 def test_alone(answers: Measuring, lost: str) -> None:
     """
     前のモデルと比べられなくても, 新しいモデルは測れることを確かめる関数
@@ -1192,7 +1192,7 @@ def test_alone(answers: Measuring, lost: str) -> None:
         利用者
     lost: str
         前のモデルが分からない訳 (推論パッケージが消えた, 前の問いの答えを,
-        推論の結果を根拠にせずに確定し直した)
+        推論の結果を根拠にせずに確定し直した, 実験だけを根拠に確定し直した)
 
     Returns
     ----------
@@ -1207,6 +1207,9 @@ def test_alone(answers: Measuring, lost: str) -> None:
         theme = answers.draft(problem)["theme"]
         path = f"/themes/{theme['id']}/questions/{theme['questions'][0]['id']}"
         body = {"answer": "確かめた", "revision": theme["revision"]}
+        if lost == "experiment":
+            run = {"kind": "experiment", "id": JOB, "problem": PROBLEM}
+            body["evidence"] = [{**run, "text": "学習した実験"}]
         verdict = theme["questions"][0]["kind"] == "usable"
         answers.results.append(brief("good"))
         answers.solved = PROBLEM

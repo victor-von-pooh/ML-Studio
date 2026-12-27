@@ -336,7 +336,8 @@ class Rows(Answers):
             直したテーマ
         """
         used = theme["evaluations"][0]
-        sent = {k: v for k, v in used.items() if k not in ("id", "set_aside")}
+        marks = "id", "set_aside", "simulated_at"
+        sent = {k: v for k, v in used.items() if k not in marks}
         path = f"/themes/{theme['id']}/evaluations/{used['id']}"
         body = {**sent, **extra, "revision": theme["revision"]}
 
