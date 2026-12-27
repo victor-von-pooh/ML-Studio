@@ -91,9 +91,11 @@ TOO_FEW = (
 REWRITTEN_ROWS = (
     "前からある列の値か書き方が変わった行も、無い行に数えています。"
 )
+CHANGED_COLUMN = "列「{}」の値か書き方が、前の問題のデータと違います。"
 
 # 比べない理由の後に続ける, 次にすることの文. 評価に使う行がまだ問題のデータに入っ
-# ているときと, もう除いてあるときと, 除いて学習し直しても足りないとき
+# ているときと, もう除いてあるときと, 除いて学習し直しても足りないときと, 前の問題
+# と同じ行の表に替えても足りないとき
 SEPARATE_FIRST = "評価用の行を除いたデータに替えて学習し直すと、比べられます。"
 LEARN_AGAIN = (
     "この問題のデータからは評価用の行をもう除いてあるので、学習し直すと"
@@ -102,6 +104,10 @@ LEARN_AGAIN = (
 SAME_ORDER = (
     "この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを足した表に"
     "替えて学習し直すと、比べられます。"
+)
+IDENTIFY_ROWS = (
+    "行を見分けられる番号などの列を、前の問題のデータにもこの問題のデータにも"
+    "入れて学習し直すと、比べられます。"
 )
 
 # 新しいモデルが学習に使った行が混ざっていないかを確かめられないまま, 「使って
@@ -121,9 +127,10 @@ KEEP_VALUES = (
 )
 
 # 評価に使う行が問題のデータに見つからず, 学習に使った行を見分けられないときの文
+# (2 つ目は, 値の違う列が分かれば CHANGED_COLUMN)
 UNTRACED_ROWS = (
     "評価用の {} 行は、全ての列の値が同じ行がこの問題のデータに見つかりません。"
-    "値が変わった行を学習に使っていても見分けられません。" + KEEP_VALUES
+    "{}値が変わった行を学習に使っていても見分けられません。" + KEEP_VALUES
 )
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
@@ -740,7 +747,9 @@ def left_text(left: Mapping[str, int]) -> str:
     return sentence
 
 
-def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
+def few_text(
+    total: int, left: Mapping[str, int], column: Optional[str] = None
+) -> Optional[str]:
     """
     外した行が多すぎて比べないことの文を作る関数
 
@@ -750,16 +759,16 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
         取り分けた評価に使う行の数
     left: Mapping[str, int]
         測れない行の理由ごとの数
+    column: Optional[str] = None
+        値か書き方が前のデータと違う列の名前. 分からなければ None
 
     Returns
     ----------
     sentence: Optional[str]
-        比べない理由 (次にすることは後に続ける). 半分以上を測れるか, 同じ行
-        を 1 つに決められない行だけで半分を超え, 前の問題と同じ行の表に替え
-        ても半分に届かなければ None
+        比べない理由 (次にすることは後に続ける). 半分以上を測れれば None
     """
     count = total - sum(left.values())
-    if count * 2 >= total or left.get("undecided", 0) * 2 > total:
+    if count * 2 >= total:
         return None
     head = TOO_FEW if count else NONE_LEFT
     sentence = "".join(
@@ -767,6 +776,7 @@ def few_text(total: int, left: Mapping[str, int]) -> Optional[str]:
             head.format(f"{total:,}", f"{count:,}"),
             left_text(left),
             REWRITTEN_ROWS if left.get("missing") else "",
+            CHANGED_COLUMN.format(column) if column else "",
         ]
     )
 
@@ -856,7 +866,9 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     return careful
 
 
-def untraced_reply(reply: dict[str, Any], lost: int) -> dict[str, Any]:
+def untraced_reply(
+    reply: dict[str, Any], lost: int, column: Optional[str]
+) -> dict[str, Any]:
     """
     評価に使う行が問題のデータに見つからないときに, 学習に使った行を見分けられ
     なかった返事にする関数
@@ -868,15 +880,20 @@ def untraced_reply(reply: dict[str, Any], lost: int) -> dict[str, Any]:
     lost: int
         全ての列の値が同じ行が, 問題のデータに見つからない行の数. 数えられなけ
         れば 0
+    column: Optional[str]
+        値か書き方が前のデータと違う列の名前. 分からなければ None
 
     Returns
     ----------
     untraced: dict[str, Any]
-        学習に使った行を見分けられなかったことにした返事. untraced に lost
+        学習に使った行を見分けられなかったことにした返事. untraced に, 見つから
+        ない行の注意の文 (数えられなければ None)
     """
+    changed = CHANGED_COLUMN.format(column) if column else ""
+    note = UNTRACED_ROWS.format(f"{lost:,}", changed) if lost else None
     measurement = {**reply["measurement"], "learned_checked": False}
     untraced = careful_reply(
-        {**reply, "measurement": measurement, "untraced": lost}
+        {**reply, "measurement": measurement, "untraced": note}
     )
 
     return untraced
@@ -1165,12 +1182,12 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
-    lost = reply.get("untraced")
+    untraced = reply.get("untraced")
     notes = [
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
-        *([UNTRACED_ROWS.format(f"{lost:,}")] if lost else []),
+        *([untraced] if untraced else []),
         *learned_notes(reply),
         *effect_notes(reply),
     ]

@@ -15,6 +15,7 @@ from test_theme_rows import read_rows
 
 from ml_studio.theme_columns import KEPT_PREFIX, is_separated
 from ml_studio.theme_reports import (
+    CHANGED_COLUMN,
     KEEP_VALUES,
     LEARN_AGAIN,
     SAME_ROWS,
@@ -259,7 +260,8 @@ def test_changed_values_are_not_called_unused(
     answers.swap(problem, 4 * missing, changed=not missing, added=None)
     answers.reason = "推論の段階の理由。" if missing > HELD / 2 else None
     answers.meter.needs = {}
-    lost = UNTRACED_ROWS.format(missing or HELD)
+    column = "" if missing else CHANGED_COLUMN.format("churned")
+    lost = UNTRACED_ROWS.format(missing or HELD, column)
     # 線だけを直して, 番号から答えを求め直したときも同じ
     for line, reuse in ((0.6, False), (0.7, True)):
         seen = answers.measured(problem, line=line, reuse=reuse)

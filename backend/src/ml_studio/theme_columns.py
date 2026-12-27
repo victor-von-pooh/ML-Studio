@@ -7,6 +7,7 @@
 """
 
 import hashlib
+import re
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
@@ -44,6 +45,9 @@ UNFINISHED = (
     "評価用の行に、足した列の値を入れられませんでした。しばらくしてから、"
     "もう一度測ってください。"
 )
+
+# 推論の段階が書く理由の中の, 値か書き方が前のデータと違う列の名前
+CHANGED_COLUMN = re.compile(r"列「(.+)」の値か書き方が前のデータと違います。")
 
 
 # 足した列の値を入れた評価の行. rows は表の行の数, total は元の評価の行の数,
@@ -115,6 +119,26 @@ def counts_of(body: Mapping[str, Any]) -> dict[str, int]:
         counts["missing"] = counts.get("missing", 0) - corrected
 
     return counts
+
+
+def changed_column(reason: Optional[str]) -> Optional[str]:
+    """
+    推論の段階の理由から, 値か書き方が前のデータと違う列の名前を取り出す関数
+
+    Parameters
+    ----------
+    reason: Optional[str]
+        足した列の値を入れられない理由
+
+    Returns
+    ----------
+    column: Optional[str]
+        列の名前. 1 つの列のせいだと書いていなければ None
+    """
+    found = CHANGED_COLUMN.search(reason or "")
+    column = found[1] if found else None
+
+    return column
 
 
 async def problem_rows(

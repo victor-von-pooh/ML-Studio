@@ -35,6 +35,7 @@ from ml_studio.theme_columns import (
     UNFINISHED,
     Unwidened,
     Widened,
+    changed_column,
     has_added,
     is_rest,
     is_separated,
@@ -55,6 +56,7 @@ from ml_studio.theme_records import (
     shared_evaluation,
 )
 from ml_studio.theme_reports import (
+    IDENTIFY_ROWS,
     LEARN_AGAIN,
     SAME_ORDER,
     SEPARATE_FIRST,
@@ -536,7 +538,9 @@ def checked_rows(measured: Measured, total: Optional[int]) -> Measured:
     return checked
 
 
-def too_few(total: int, left: Mapping[str, int]) -> Optional[Measured]:
+def too_few(
+    total: int, left: Mapping[str, int], column: Optional[str] = None
+) -> Optional[Measured]:
     """
     測れる行が少なすぎるときに, 測らなかった理由を作る関数
 
@@ -546,19 +550,23 @@ def too_few(total: int, left: Mapping[str, int]) -> Optional[Measured]:
         取り分けた評価に使う行の数
     left: Mapping[str, int]
         外した理由ごとの行の数
+    column: Optional[str] = None
+        値か書き方が前のデータと違う列の名前. 分からなければ None
 
     Returns
     ----------
     refused: Optional[Measured]
         測らない理由. 評価に使う行を除いて学習し直せば比べられるときは few を
-        True にして, 次にすることは後から続ける (Measures.advised). 測ってよい
-        か, 行が少ないほかの理由があれば None
+        True にして, 次にすることは後から続ける (Measures.advised). 測ってよけ
+        れば None
     """
-    reason = few_text(total, left)
+    reason = few_text(total, left, column)
     if reason is None:
         return None
     separable = is_separable(total, left)
-    advice = "" if separable else SAME_ORDER
+    unsure = left.get("undecided", 0) * 2 > total
+    advice = IDENTIFY_ROWS if unsure else SAME_ORDER
+    advice = "" if separable else advice
     refused = Measured(None, f"{reason}{advice}", few=separable)
 
     return refused
@@ -759,7 +767,8 @@ class Measures:
                 )
             except Unwidened as error:
                 # 学習し直せば測れるときの文は, この画面でできることで書く
-                few = too_few(error.total, error.left_out)
+                column = changed_column(error.reason)
+                few = too_few(error.total, error.left_out, column)
                 found = few or Measured(None, error.reason)
             except StageError as error:
                 # 新しいモデルは測ろうとした後なので, 無いのは前のモデル
@@ -1031,7 +1040,8 @@ class Measures:
         if found is not None and 0 < found.total == found.held:
             return measured
         lost = found.total - found.held if found else 0
-        traced = Measured(untraced_reply(reply, lost))
+        column = changed_column(found.reason) if found else None
+        traced = Measured(untraced_reply(reply, lost, column))
 
         return traced
 

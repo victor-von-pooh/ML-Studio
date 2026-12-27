@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
+from ml_inference.widen import OTHER_VALUES
 from ml_quest.conclusion import NOT_CHECKED
 from test_answers import PROBLEM, brief
 from test_measures import HELD, NEW_BUNDLE, Measuring, Meter, hits_of
@@ -20,6 +21,7 @@ from ml_studio.theme_columns import (
     UNFINISHED,
     WRITING_PREFIX,
     Unwidened,
+    changed_column,
     has_added,
     keep_rows,
 )
@@ -34,6 +36,8 @@ from ml_studio.theme_measures import (
 from ml_studio.theme_records import EvaluationData
 from ml_studio.theme_reports import (
     ADDED_COLUMNS,
+    CHANGED_COLUMN,
+    IDENTIFY_ROWS,
     LEARNED_ROWS,
     LEFT_ROWS,
     LEFT_WORDS,
@@ -359,7 +363,7 @@ class Widening(Measuring):
         # 学習の前なら, 足した列が無くても残りの行を書く
         useless = not found["columns"] and "learned_bundle" in body
         if useless or left["missing"] == len(rows):
-            found["reason"] = "推論の段階の理由。"
+            found["reason"] = OTHER_VALUES.format("churned")
         if found["reason"] is None:
             gone = self.learned | self.undecided
             kept = [
@@ -982,7 +986,13 @@ def test_changed_values_are_refused(answers: Widening, needed: bool) -> None:
     seen = answers.measured(problem, line=0.6)
     words = LEFT_ROWS.format(LEFT_WORDS["missing"].format(100))
     assert seen["reason"] == "".join(
-        [NONE_LEFT.format(100), words, REWRITTEN_ROWS, SAME_ORDER]
+        [
+            NONE_LEFT.format(100),
+            words,
+            REWRITTEN_ROWS,
+            CHANGED_COLUMN.format("churned"),
+            SAME_ORDER,
+        ]
     )
     assert seen["report"] is None
 
@@ -1226,8 +1236,8 @@ def test_few_groups_are_kept() -> None:
 
 def test_few_text() -> None:
     """
-    前の問題と同じ行の表に替えても半分に届かないときは, 学習し直す道を案内しな
-    いことを確かめる関数
+    半分以上を測れないときだけ, 外した行の数と, 無い行があるときの注意を書くこと
+    を確かめる関数
 
     Parameters
     ----------
@@ -1238,8 +1248,6 @@ def test_few_text() -> None:
     None
     """
     assert few_text(1000, {"learned": 500}) is None
-    assert few_text(1000, {"undecided": 501, "missing": 100}) is None
-    assert few_text(1000, {"undecided": 500, "missing": 100}) is not None
     text = few_text(2000, {"learned": 1100, "missing": 100, "undecided": 0})
     assert text is not None
     assert "2,000 行のうち 800 行しか測れない" in text
@@ -1255,24 +1263,43 @@ def test_few_text() -> None:
 
 def test_too_few_advice() -> None:
     """
-    評価に使う行を除いて学習し直せば半分以上を測れるときだけ, 除くように案内する
-    ことを確かめる関数
+    評価に使う行を除いて学習し直せば半分以上を測れるときだけ除くように案内し, ほ
+    かは, そのとおりにすれば測れる表の直し方を書くことを確かめる関数
 
     Returns
     ----------
     None
     """
     assert too_few(1000, {"learned": 500}) is None
-    for left, separable in (
-        ({"learned": 501}, True),
-        ({"learned": 1, "missing": 500}, True),
-        ({"learned": 1, "missing": 501}, False),
-        ({"learned": 300, "missing": 201, "undecided": 300}, False),
+    for left, advice in (
+        ({"learned": 501}, None),
+        ({"learned": 1, "missing": 500}, None),
+        ({"learned": 1, "missing": 501}, SAME_ORDER),
+        ({"learned": 300, "missing": 201, "undecided": 300}, SAME_ORDER),
+        ({"missing": 100, "undecided": 500}, SAME_ORDER),
+        ({"missing": 100, "undecided": 501}, IDENTIFY_ROWS),
     ):
         refused = too_few(1000, left)
         assert refused is not None and refused.reason is not None
-        assert refused.few is separable
-        assert refused.reason.endswith(SAME_ORDER) is not separable
+        assert refused.few is (advice is None)
+        for words in (SAME_ORDER, IDENTIFY_ROWS):
+            assert refused.reason.endswith(words) is (words == advice)
+
+
+def test_changed_column() -> None:
+    """
+    値の違う列の名前を推論の段階の理由から取り出し, 書いていなければ何も返さない
+    ことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    for name in ("churned", "月「予定」"):
+        reason = f"どれも測れません。{OTHER_VALUES.format(name)}"
+        assert changed_column(reason) == name
+    assert changed_column("どれも測れません。") is None
+    assert changed_column(None) is None
 
 
 def test_leftover_columns_are_cleared(answers: Widening) -> None:
