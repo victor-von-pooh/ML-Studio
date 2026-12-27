@@ -730,7 +730,8 @@ class Measures:
         ----------
         renewed: Optional[dict[str, Any]]
             答えを替えた返事. 測った数は変わらないので, 前のまま. 測った結果が
-            消えているか, 推論の段階が答えなければ None
+            消えているか, 推論の段階が答えないか, 番号からでは残った行の偏りを
+            前と同じに見てもらえなければ None
         """
         numbers = {
             key: mapping(mapping(reply.get(key)).get("measurement")).get("id")
@@ -760,10 +761,12 @@ class Measures:
             LOGGER.warning("答えを求め直せません (状態 %s)", error.status)
             return None
         answer = mapping(mapping(found).get("answer"))
-        changed = {
-            "answer": answer,
-            "left_out_effect": mapping(found).get("left_out_effect"),
-        }
+        effect = mapping(mapping(found).get("left_out_effect"))
+        # 前のモデルを測れなかったことは番号では伝わらない. 偏りが分からないこと
+        # が答えから抜けて「使ってよい」に変わらないように, 測り直してもらう
+        if reply.get("left_out_effect") and not effect:
+            return None
+        changed = {"answer": answer, "left_out_effect": effect or None}
         renewed = {**reply, **changed} if answer else None
 
         return renewed

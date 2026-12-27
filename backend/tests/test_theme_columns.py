@@ -68,6 +68,27 @@ def table_of(path: str) -> list[list[str]]:
     return rows
 
 
+def unsure(answer: Any) -> Any:
+    """
+    残った行の偏りが分からないときに, 「使ってよい」を「条件付き」にする関数
+
+    Parameters
+    ----------
+    answer: Any
+        測った結果から求めた答え
+
+    Returns
+    ----------
+    careful: Any
+        控えめにした答え
+    """
+    if not answer or answer.get("level") != "good":
+        return answer
+    careful = {**answer, "level": "unclear"}
+
+    return careful
+
+
 class ColumnMeter(Meter):
     """
     列の名前を見て, 送られた表にある行だけでモデルを測るもの
@@ -127,8 +148,13 @@ class ColumnMeter(Meter):
         effect: Any
             left_out_effect の値
         """
-        if not count or not sent["whole"]:
+        asked = body.get("question") or {}
+        if not count:
             return None
+        if not sent["whole"]:
+            used = None if asked.get("line") is None else "line"
+            unknown = {"count": count, "metrics": None, "gap": None}
+            return {**unknown, "used": used}
         whole, rest = (
             self.kept[sent[key]]["metrics"] for key in ("whole", "other")
         )
@@ -153,7 +179,6 @@ class ColumnMeter(Meter):
             ]
             eased = max(sides[1] - sides[0], 0.0)
             gap = {"whole": sides[0], "rest": sides[1], "eased": eased}
-        asked = body.get("question") or {}
         if asked.get("kind") == "usable":
             used = "current" if gap else None
             used = used if asked.get("line") is None else "line"
@@ -204,9 +229,14 @@ class ColumnMeter(Meter):
                 found = self.result(str(name), {"evaluation": evaluation})
                 sent[place] = found["id"]
                 reply[place] = {"measurement": found, "reason": None}
-        reply["left_out_effect"] = self.effect(
-            body, body.get("left_out", 0), sent
-        )
+        # 前のモデルを渡されて測れなければ, 学習に使った行を外しただけでも,
+        # 残った行の偏りが分からない
+        count = body.get("left_out", 0)
+        if body.get("other_bundle") and not sent["other"]:
+            count += self.hits[bundle].count(None)
+        reply["left_out_effect"] = self.effect(body, count, sent)
+        if (reply["left_out_effect"] or {"metrics": ()})["metrics"] is None:
+            reply["answer"] = unsure(reply["answer"])
 
         return reply
 
@@ -226,6 +256,8 @@ class ColumnMeter(Meter):
         """
         reply = await super().answer(body)
         effect = self.effect(body, body["left_out"], body)
+        if effect and effect["metrics"] is None:
+            reply["answer"] = unsure(reply["answer"])
 
         return {**reply, "left_out_effect": effect}
 
@@ -850,6 +882,33 @@ def test_broken_model_is_not_widened(answers: Widening) -> None:
         assert len(answers.widened) == times
         assert seen["reason"] is None
         assert FROM_DATA not in seen["report"]["lead"]
+
+
+def test_unknown_effect_is_kept(answers: Widening) -> None:
+    """
+    前のモデルを測れず, 残った行の偏りが分からないときは, 線だけを直しても
+    「使ってよい」に変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Widening
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.meter.needs = {}
+    answers.meter.hits[NEW_BUNDLE][:3] = [None] * 3
+    answers.meter.broken = {"b-1": "予測に使う列がありません。"}
+    for line, reuse in ((0.5, False), (0.6, True)):
+        seen = answers.measured(problem, line=line, reuse=reuse)
+        assert seen["draft"]["verdict"] == "unclear"
+        assert "3 行を外して測りましたが" in str(seen["report"])
+    # 番号からでは分からないので, 測り直している
+    assert len(answers.meter.answered) == 1
+    assert len(answers.meter.asked) == 2
 
 
 def test_few_rows_without_columns(answers: Widening) -> None:
