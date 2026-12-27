@@ -11,6 +11,10 @@
 だけだと, でたらめに当たりを混ぜて守る線を守るモデルが「使ってよい」になりうる. 外
 したときは, モデルと同じ割合ででたらめに当たりを返すやり方も加える
 
+新しい期間で測ったときは, 推論の段階がやり方を 3 つ (店などの系列ごとの平均値と中央値
+と, 前の周期の同じ所の値) 測って返すので, その全てと比べる. いちばん手強いものとの差だ
+けを見ると, 値は少し悪いのに差がはっきりしないやり方を見落とすことがある
+
 差は, 推論の段階が残した 1 件ごとの数から求める. 線を直しても変わらないので, 測った
 ときに 1 回だけ求めて, 測った結果と一緒に覚えておく
 """
@@ -24,6 +28,7 @@ from ml_quest.conclusion import difference_side, guard_state
 
 from ml_studio.stages import StageClient, StageError, text
 from ml_studio.theme_drafts import mapping
+from ml_studio.theme_period import PERIOD_METHOD
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +53,9 @@ NO_RIVAL = "守る線を守れないので、比べる相手から外しまし�
 
 # 比べた結果の, 測った結果に足す項目の名前
 EDGE_KEY = "edge"
+
+# やり方が 3 つあるときに, どの差を採るかの順 (言い切れないものほど先)
+SIDE_ORDER = (None, "missed", "unsure", "reached")
 
 
 # 簡単なやり方と比べた結果. side は差が良い側か悪い側か (reached, missed,
@@ -277,6 +285,34 @@ async def positive_edges(
     return edges
 
 
+def found_side(
+    found: Mapping[str, Any], better: str
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    差を求める API の返事から, 差が良い側か悪い側かを読む関数
+
+    Parameters
+    ----------
+    found: Mapping[str, Any]
+        POST /measurements/answer の応答
+    better: str
+        測る項目の向き
+
+    Returns
+    ----------
+    side: tuple[Optional[str], Optional[str]]
+        gap_side の値
+    """
+    gap = mapping(found.get("gap"))
+    if gap.get("value") is None:
+        return None, text(found.get("gap_reason"))
+    names = ("value", "low", "high", "count", "groups", "reason")
+    interval = ml_quest.Interval(*(gap.get(name) for name in names))
+    side = str(difference_side(interval, better))
+
+    return side, None
+
+
 async def gap_side(
     stages: StageClient, number: str, other: str, better: str
 ) -> tuple[Optional[str], Optional[str]]:
@@ -312,14 +348,64 @@ async def gap_side(
             {"measurement": number, "other": other, "set_aside": True},
         )
     )
-    gap = mapping(found.get("gap"))
-    if gap.get("value") is None:
-        return None, text(found.get("gap_reason"))
-    names = ("value", "low", "high", "count", "groups", "reason")
-    interval = ml_quest.Interval(*(gap.get(name) for name in names))
-    side = str(difference_side(interval, better))
+    side = found_side(found, better)
 
-    return side, None
+    return side
+
+
+async def period_edge(
+    stages: StageClient, number: str, simple: Mapping[str, Any], better: str
+) -> Edge:
+    """
+    新しい期間で測ったモデルを, 守る線を守れる簡単なやり方の全てと比べる関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    number: str
+        モデルを測った結果の番号
+    simple: Mapping[str, Any]
+        測る API の返事の simple (measurement があるもの). candidates は, 全ての
+        やり方の番号
+    better: str
+        測る項目の向き
+
+    Returns
+    ----------
+    edge: Edge
+        差がいちばん言い切れないやり方と比べた結果. 同じなら, その中でいちばん
+        手強いもの. 守る線を守れるやり方が無ければ, どのやり方よりも良い
+
+    Raises
+    ----------
+    StageError
+        推論の段階が答えない場合
+    """
+    chosen = simple["measurement"]
+    names = dict.fromkeys([chosen["id"], *(simple.get("candidates") or [])])
+    edge = Edge("reached")
+    for name in names:
+        found = mapping(
+            await stages.post(
+                "infer",
+                "/measurements/answer",
+                {"measurement": number, "other": name},
+            )
+        )
+        side, reason = found_side(found, better)
+        other = mapping(found.get("other")).get("measurement")
+        rival = chosen if name == chosen["id"] or not other else other
+        if not keeps_guards(rival):
+            continue
+        new = Edge(side, rival, reason)
+        ahead = SIDE_ORDER.index(edge.side) - SIDE_ORDER.index(side)
+        if edge.rival is None or ahead > 0:
+            edge = new
+        elif ahead == 0:
+            edge = harder(edge, new)
+
+    return edge
 
 
 def harder(first: Edge, second: Edge) -> Edge:
@@ -426,6 +512,8 @@ async def hardest_edge(
     main, *guards = reply["measurement"]["metrics"]
     simple = mapping(reply.get("simple"))
     chosen = simple.get("measurement")
+    if chosen is not None and evaluation["method"] == PERIOD_METHOD:
+        return await period_edge(stages, number, simple, main["better"])
     edges, dropped = [], False
     if chosen is not None and keeps_guards(chosen):
         side, reason = await gap_side(

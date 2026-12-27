@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
+from ml_studio.theme_current import is_forecast
 from ml_studio.theme_drafts import (
     Settings,
     answer_draft,
@@ -44,6 +45,11 @@ from ml_studio.theme_models import (
     chosen_previous,
     is_reverted,
     previous_model,
+)
+from ml_studio.theme_period import (
+    PERIOD_METHOD,
+    UNCOMPARED_PERIOD,
+    UNVERIFIED_PERIOD,
 )
 from ml_studio.theme_problems import (
     ThemeProblems,
@@ -80,6 +86,7 @@ from ml_studio.theme_rows import (
     UNPASSED,
     Handed,
     Unmatched,
+    current_passed,
     has_table,
     whole,
 )
@@ -219,7 +226,11 @@ class Ground(NamedTuple):
             問題を作ったときに, 評価に使う行を除けなかった理由. 除いて渡したか,
             前の問いが無ければ None
         """
-        passed = self.attached[1].passed if self.attached else None
+        if self.attached is None:
+            return None
+        passed = current_passed(
+            open_theme(self.attached[0], None), self.attached[1]
+        )
 
         return passed.reason if passed else None
 
@@ -266,6 +277,30 @@ class Ground(NamedTuple):
 
         return takes
 
+    def moves(self) -> bool:
+        """
+        学習に使っていない新しい期間で, これから測る問題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        moves: bool
+            先の期の数を予測する問題を「時間とともに進むデータ」で測る評価で, 推論
+            の結果があれば True. 測れるかは, 推論の段階に頼むまで分からない
+        """
+        moves = (
+            self.method() == PERIOD_METHOD
+            and self.source.result is not None
+            and not self.source.parted
+            and is_forecast(self.settings.handoff)
+            and has_table(self.view)
+        )
+
+        return moves
+
     def metrics(self) -> list[dict[str, Any]]:
         """
         まだテーマに付いていない問題で, 選べる測る項目を返す関数
@@ -277,12 +312,12 @@ class Ground(NamedTuple):
         Returns
         ----------
         metrics: list[dict[str, Any]]
-            metric_choices の値. テーマに付いているか, 評価に使う行を取り分け
-            る問題でなければ空
+            metric_choices の値. テーマに付いているか, 評価に使う行を取り分ける
+            問題でも新しい期間で測る問題でもなければ空
         """
         metrics = (
             metric_choices(self.settings, self.detail)
-            if self.attached is None and self.takes()
+            if self.attached is None and (self.takes() or self.moves())
             else []
         )
 
@@ -325,6 +360,7 @@ def answer_parts(
         evidence_drafts(ground.problem, result, ground.job) if result else []
     )
     limits = limit_drafts(ground.detail)
+    moving = ground.method() == PERIOD_METHOD
     cautions: list[str] = []
     improved = False
     if measured is not None and measured.sides is not None:
@@ -343,14 +379,15 @@ def answer_parts(
         reason = measured.reason if measured else ground.unmatched()
         # 測れない理由の 2 文目からは, 次にすることなので入れない. 1 つ目の問い
         # には比べる前のモデルが無いので, 比べていないとは書かない
+        words = UNCOMPARED_PERIOD if moving else UNCOMPARED
         cautions = (
-            [UNCOMPARED.format(split_sentences(reason)[0])]
+            [words.format(split_sentences(reason)[0])]
             if reason and ground.compares()
             else []
         )
         lined = asked.kind == "usable" and asked.line is not None
         if measured is not None and lined and "good" in choices.verdicts:
-            cautions.append(UNVERIFIED_LINE)
+            cautions.append(UNVERIFIED_PERIOD if moving else UNVERIFIED_LINE)
     if standing.evidence is not None:
         evidence = [standing.evidence, *evidence]
     parts = {
@@ -707,8 +744,10 @@ def add_answer_routes(
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
-            える問いか), compares (前のモデルと比べる問いか), rows (評価に取り
-            分けた行の数. これから取り分けるか取り直すなら None), unmatched
+            える問いか), compares (前のモデルと比べる問いか), period (学習に
+            使っていない新しい期間で測る評価か. 今は測れない問題でも, 画面が線
+            を確かめていないことを書くのに使う), rows (評価に取り分けた行の数.
+            これから取り分けるか取り直すなら None), unmatched
             (前のモデルと同じ行では比べられない理由),
             previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
@@ -776,6 +815,7 @@ def add_answer_routes(
             "measures": waits,
             "sided": sided,
             "compares": ground.compares(),
+            "period": method == PERIOD_METHOD,
             "rows": (
                 None if renews(attached, source) else evaluation_rows(attached)
             ),

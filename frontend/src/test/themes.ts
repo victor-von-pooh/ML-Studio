@@ -404,6 +404,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     improved: false,
     measures: false,
     sided: false,
+    period: false,
     compares: false,
     rows: null,
     unmatched: null,

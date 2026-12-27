@@ -1,5 +1,5 @@
 """
-評価用の行で測った結果を, 読んで分かる文と表にするモジュール
+測った結果を, 読んで分かる文と表にするモジュール
 
 数と幅の計算, 「使ってよいか」の答えは推論の段階が返したものをそのまま使い, ここ
 では言い方だけを決める. ただし, 学習に使った行が混ざっていないかを確かめられない
@@ -13,6 +13,9 @@
 
 1 つ目の問い (返事の first が真) には前のモデルが無いので, 前のモデルに触れる文
 は出さず, 測った値そのものを初めの文にする
+
+評価用の行ではなく, 学習に使っていない新しい期間で測ったときの文は theme_period に
+ある
 """
 
 import math
@@ -45,12 +48,23 @@ from ml_quest.verdict import KIND_SHORT_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
+from ml_studio.theme_period import (
+    EVEN_PERIOD,
+    RED_PERIOD,
+    UNCOMPARED_PERIOD,
+    UNKNOWN_PERIOD,
+    lead_text,
+    period_notes,
+    period_of,
+    rival_note,
+    shared_period,
+)
 from ml_studio.theme_records import MAX_TEXT_CHARS
 from ml_studio.theme_results import (
-    ALONE_ROWS,
     Source,
     gap_reasons,
     level_of,
+    rows_name,
 )
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 
@@ -736,8 +750,9 @@ def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     ----------
     row: Optional[dict[str, Any]]
         row_view の値. 比べた件が新しいモデルを測れた件と違うときは, 幅を
-        出さずに注意を付ける. 外した行があれば, 外す前の値も注意に並べる.
-        比べられなければ None
+        出さずに注意を付ける (期間で測ったときは, 新しいモデルの行もその期間の値に
+        するので付けない). 外した行があれば, 外す前の値も注意に並べる. 比べられな
+        ければ None
     """
     gap = reply.get("gap")
     if gap is None or gap["other"] is None:
@@ -754,15 +769,42 @@ def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     note = PAIRED_ROWS.format(
         value_text({**alone, "value": gap["measurement"]})[0]
     )
+    if shared_period(reply) is not None:
+        note = ""
     row = row_view(
-        PREVIOUS_NAME, {**alone, "value": gap["other"]}, note + whole
+        PREVIOUS_NAME, {**alone, "value": gap["other"]}, note + whole or None
     )
 
     return row
 
 
+def new_row(reply: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    測ったモデルの値を, 表の 1 行にする関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    row: dict[str, Any]
+        row_view の値. 前のモデルと比べた期間が, このモデルだけで測れる期間より短
+        ければ, 比べた期間の値にして, 幅は出さない
+    """
+    name, gap = new_name(reply), mapping(reply.get("gap"))
+    entry = reply["measurement"]["metrics"][0]
+    value = gap.get("measurement")
+    if shared_period(reply) is None or value in (None, entry["value"]):
+        return row_view(name, entry)
+    row = row_view(name, {**entry, "value": value, "low": None, "high": None})
+
+    return row
+
+
 def rival_row(
-    name: str, rival: Any, whole: Any = None
+    name: str, rival: Any, whole: Any = None, extra: str = ""
 ) -> Optional[dict[str, Any]]:
     """
     今のやり方か簡単なやり方の値を, 表の 1 行にする関数
@@ -776,6 +818,8 @@ def rival_row(
     whole: Any = None
         同じやり方を, 行を外す前の評価の行で測った結果 (whole_current). 測れ
         ていれば, その値も注意に並べる
+    extra: str = ""
+        注意の後ろに続ける文
 
     Returns
     ----------
@@ -796,7 +840,7 @@ def rival_row(
     every = before[0]["value"] if before else None
     if every is not None and entry["value"] is not None:
         note += whole_note(every, entry["value"], entry["form"])
-    row = row_view(name, entry, note or None)
+    row = row_view(name, entry, note + extra or None)
 
     return row
 
@@ -815,13 +859,20 @@ def table_rows(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]]
         測ったモデル, 前のモデル, 今のやり方, 簡単なやり方の順の row_view の値
     """
+    extras = [
+        rival_note(reply, mapping(reply.get(key)).get("measurement"))
+        for key in ("current", "simple")
+    ]
     found = [
-        row_view(new_name(reply), reply["measurement"]["metrics"][0]),
+        new_row(reply),
         previous_row(reply),
         rival_row(
-            CURRENT_NAME, reply.get("current"), reply.get("whole_current")
+            CURRENT_NAME,
+            reply.get("current"),
+            reply.get("whole_current"),
+            extras[0],
         ),
-        rival_row(SIMPLE_NAME, reply.get("simple")),
+        rival_row(SIMPLE_NAME, reply.get("simple"), extra=extras[1]),
     ]
     rows = [row for row in found if row is not None]
 
@@ -1094,16 +1145,19 @@ def simple_doubt(
     main = reply["measurement"]["metrics"][0]
     edge = mapping(reply.get(EDGE_KEY))
     name, side = main["name"], edge.get("side")
+    moving = period_of(reply) is not None
     if name == CHANCE_METRIC:
         return CHANCE_SIMPLE.format(
             shown_metric(name), shown_metric("accuracy")
         )
     if side is None:
-        return UNKNOWN_SIMPLE.format(edge.get("reason") or SIMPLE_LATER)
+        words = UNKNOWN_PERIOD if moving else UNKNOWN_SIMPLE
+        return words.format(edge.get("reason") or SIMPLE_LATER)
     if side != "reached" and is_full_recall(reply):
         return f"{HOWEVER}{full_recall(reply)}"
     if side != "reached":
-        words = BEHIND_SIMPLE if side == "missed" else EVEN_SIMPLE
+        even = EVEN_PERIOD if moving else EVEN_SIMPLE
+        words = BEHIND_SIMPLE if side == "missed" else even
         return words.format(reply["simple"]["measurement"]["subject"]["name"])
     loose = line is not None and rival_side(reply, line) == "reached"
 
@@ -1177,6 +1231,9 @@ def unlined_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
         level, reasons, missing = "bad", [LOSES_SIMPLE], []
     elif side == "unsure":
         level, reasons, missing = "unknown", [], [WIDE_DIFFERENCE]
+    elif side is None and period_of(reply) is not None:
+        doubt = simple_doubt(reply, None) or ""
+        reasons = [f"{UNLINED}{doubt.replace(HOWEVER, ALSO, 1)}"]
     elif reply["simple"]["measurement"] is None:
         reasons = [UNLINED]
     if level != "bad" and unsure:
@@ -1216,8 +1273,15 @@ def compared_answer(
         答え
     """
     answer = dict(reply["answer"])
-    replaced = mapping(reply.get(EDGE_KEY)).get("replaced")
-    if not (replaced or is_full_recall(reply)):
+    edge = mapping(reply.get(EDGE_KEY))
+    # 新しい期間で測ると相手が 3 つあるので, 全てとは比べられていなければ, 「簡単な
+    # やり方より良い」とは書かない
+    unread = (
+        period_of(reply) is not None
+        and edge.get("side") is None
+        and BEATS_SIMPLE in answer["reasons"]
+    )
+    if not (unread or edge.get("replaced") or is_full_recall(reply)):
         return answer
     result = reply["measurement"]
     if guard_state(result)[0] is not None:
@@ -1496,23 +1560,25 @@ def first_headline(metric: Mapping[str, Any]) -> str:
 
 def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     """
-    何行で測ったかの文を作る関数
+    何行で測ったか, どの期間で測ったかの文を作る関数
 
     Parameters
     ----------
     reply: Mapping[str, Any]
         測る API の返事
     total: Optional[int]
-        取り分けた評価に使う行の数
+        取り分けた評価に使う行の数. 期間で測ったときは None
 
     Returns
     ----------
     sentence: str
-        測った行の数の文. どのモデルも学習に使っていない行だと言い切るのは,
+        測った期間か, 測った行の数の文. どのモデルも学習に使っていない行だと言い切るのは,
         全てのモデルで確かめられたときだけ. 足した列の値を入れて測ったとき
         は, 値をどこから入れたかの文を続ける
     """
     measurement = reply["measurement"]
+    if period_of(reply) is not None:
+        return lead_text(reply)
     if total is None or measurement["unit"] != "行":
         return COUNTLESS_ROWS
     if reply.get("first"):
@@ -1783,8 +1849,8 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     ----------
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
-        と, 新しいモデルと差に付いた知らせと, 外した行の偏り (同じ文は 1 つに
-        まとめる)
+        と, 新しいモデルと差に付いた知らせと, 期間で測ったために気を付けることと,
+        外した行の偏り (同じ文は 1 つにまとめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -1793,6 +1859,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
+        *period_notes(reply),
         *([untraced] if untraced else []),
         *([UNCHECKED_PREVIOUS] if reply.get("previous_untraced") else []),
         *learned_notes(reply),
@@ -1882,7 +1949,8 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
         が無い 1 つ目の問いでは, 測った結果を読むときの注意だけ
     """
     reasons = None if reply.get("first") else gap_reasons(reply)
-    lost = [] if reasons is None else [UNCOMPARED.format("".join(reasons[:1]))]
+    words = UNCOMPARED if period_of(reply) is None else UNCOMPARED_PERIOD
+    lost = [] if reasons is None else [words.format("".join(reasons[:1]))]
     cautions = [
         item[:MAX_TEXT_CHARS] for item in (*lost, *measured_notes(reply))
     ]
@@ -1918,7 +1986,8 @@ def red_result(
     first = text(points[0]) if isinstance(points, list) and points else None
     metric = shown_metric(reply["measurement"]["metrics"][0]["name"])
     badge = screen_names()["level_badges"]["bad"]
-    caution = RED_RESULT.format(badge, first or "", metric)
+    words = RED_RESULT if period_of(reply) is None else RED_PERIOD
+    caution = words.format(badge, first or "", metric)
 
     return [caution[:MAX_TEXT_CHARS]]
 
@@ -1986,6 +2055,9 @@ def measured_evidence(
     # 前のモデルが無ければ, 初めの文は上に並べた値と同じなので繰り返さない
     first = bool(reply.get("first")) and bool(found)
     numbered = reply.get("numbered")
+    name = "同じ行で測った結果"
+    if reply.get("first") or period_of(reply) is not None:
+        name = rows_name(reply)
     words = "".join(
         [
             rows_text(reply, total),
@@ -2002,7 +2074,7 @@ def measured_evidence(
         "id": measurement["id"],
         "problem": problem,
         "text": words[:MAX_TEXT_CHARS],
-        "name": ALONE_ROWS if reply.get("first") else "同じ行で測った結果",
+        "name": name,
         "created_at": measurement["measured_at"],
         "path": None,
     }

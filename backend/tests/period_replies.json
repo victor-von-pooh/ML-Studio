@@ -1,0 +1,978 @@
+{
+ "reply": {
+  "measurement": {
+   "id": "4b5c5542f10949cedf6a3ff7e6538fb3",
+   "notes": [],
+   "evaluation": {
+    "method": "moving",
+    "metric": {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio"
+    },
+    "data": {
+     "source": "/data/range/new.csv"
+    },
+    "guards": [],
+    "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+   },
+   "subject": {
+    "kind": "bundle",
+    "name": "new_bundle",
+    "period": {
+     "start": "2026-08-04T00:00:00",
+     "end": "2026-11-23T00:00:00",
+     "blocks": 16,
+     "days": 7,
+     "narrow": false,
+     "learned_until": "2026-08-02T00:00:00",
+     "horizon": 7,
+     "mode": "range",
+     "freq": "P1DT0H0M0S",
+     "targets": [
+      "sales"
+     ],
+     "series": {
+      "columns": [
+       "shop"
+      ],
+      "count": 30
+     }
+    }
+   },
+   "unit": "行",
+   "measured_at": "2026-12-28T00:13:01.593454+09:00",
+   "left_out": {
+    "failed": 0,
+    "unlabeled": 0,
+    "learned": 0
+   },
+   "learned_checked": true,
+   "unknown_labels": 0,
+   "metrics": [
+    {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio",
+     "guard": false,
+     "line": null,
+     "value": 15.767096769593866,
+     "low": 15.152224215299865,
+     "high": 16.38196932388787,
+     "count": 3360,
+     "groups": 16,
+     "reason": null
+    }
+   ]
+  },
+  "current": {
+   "measurement": {
+    "id": "4b282cd03332f6e425b4852cf4948f6a",
+    "notes": [],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "current",
+     "name": "今のやり方 (前の週の同じ曜日と同じ数)",
+     "period": {
+      "start": "2026-08-04T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 16,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-08-02T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:02.320377+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": null,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 23.514141460155493,
+      "low": 22.1935795703734,
+      "high": 24.834703349937584,
+      "count": 3360,
+      "groups": 16,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null
+  },
+  "simple": {
+   "measurement": {
+    "id": "49c568cde7159791ffbff478a62171e7",
+    "notes": [
+     "学習に使った時期の値に 7 期ごとの繰り返しがあるので、前の周期の同じ所の値と比べました。",
+     "「7 期前と同じ」には、予測を出す時点でまだ分からない値があります。分かっている値になるまで 7 期ずつさかのぼり、当てる期から数えて、1〜6 期先の分は 7 期前、7 期先の分は 14 期前の値と比べました。"
+    ],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "simple",
+     "name": "7 期前と同じ値を返すモデル",
+     "period": {
+      "start": "2026-08-04T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 16,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-08-02T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:03.353109+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": null,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 20.108801020408162,
+      "low": 19.016462713881904,
+      "high": 21.20113932693442,
+      "count": 3360,
+      "groups": 16,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null,
+   "candidates": [
+    "8b4f6cabe6c7a18f18598deb17523acf",
+    "6c70bc325e5d9715c0d0f9e32c1a7c02",
+    "49c568cde7159791ffbff478a62171e7"
+   ]
+  },
+  "other": {
+   "measurement": {
+    "id": "a79dc54ed2eaeec414e987dceb28aac5",
+    "notes": [],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "bundle",
+     "name": "old_bundle",
+     "period": {
+      "start": "2026-07-14T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 19,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-07-07T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:05.161758+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": true,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 15.690501215247203,
+      "low": 15.100872135560321,
+      "high": 16.280130294934086,
+      "count": 3990,
+      "groups": 19,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null
+  },
+  "answer_reason": null,
+  "gap": {
+   "value": 0.01153225383415446,
+   "low": -0.11332812219473211,
+   "high": 0.13639262986304101,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.767096769593866,
+   "other": 15.755564515759712,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-08-02T00:00:00",
+     "other": "2026-07-07T00:00:00"
+    }
+   },
+   "notes": []
+  },
+  "gap_reason": null,
+  "whole": null,
+  "whole_current": null,
+  "left_out_effect": null
+ },
+ "answers": {
+  "usable": {
+   "kind": "usable",
+   "label": "条件付き",
+   "level": "unclear",
+   "reasons": [
+    "使ってよい線に届いています。"
+   ],
+   "missing": [],
+   "limits": [
+    "測った期間が 16 週間分と短いので、90% 信頼区間は目安です。言い切るには 30 週間分以上必要です。"
+   ]
+  },
+  "strict": {
+   "kind": "usable",
+   "label": "まだ分からない",
+   "level": "unknown",
+   "reasons": [],
+   "missing": [
+    "90% 信頼区間が線をまたいでいます。新しい日付のデータが増えてから測り直すと、はっきりします。"
+   ],
+   "limits": []
+  },
+  "choose": {
+   "kind": "choose",
+   "answer": "unknown",
+   "gap": {
+    "value": 0.01153225383415446,
+    "low": -0.11332812219473211,
+    "high": 0.13639262986304101,
+    "count": 3360,
+    "groups": 16,
+    "reason": null
+   },
+   "reasons": [],
+   "missing": [
+    "比べる相手との差がはっきりしません。新しい日付のデータが増えてから測り直すと、はっきりします。",
+    "気にしない差の範囲を決めると、差が無いと言えることがあります。"
+   ],
+   "limits": []
+  }
+ },
+ "back": {
+  "measurement": {
+   "id": "a79dc54ed2eaeec414e987dceb28aac5",
+   "notes": [],
+   "evaluation": {
+    "method": "moving",
+    "metric": {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio"
+    },
+    "data": {
+     "source": "/data/range/new.csv"
+    },
+    "guards": [],
+    "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+   },
+   "subject": {
+    "kind": "bundle",
+    "name": "old_bundle",
+    "period": {
+     "start": "2026-07-14T00:00:00",
+     "end": "2026-11-23T00:00:00",
+     "blocks": 19,
+     "days": 7,
+     "narrow": false,
+     "learned_until": "2026-07-07T00:00:00",
+     "horizon": 7,
+     "mode": "range",
+     "freq": "P1DT0H0M0S",
+     "targets": [
+      "sales"
+     ],
+     "series": {
+      "columns": [
+       "shop"
+      ],
+      "count": 30
+     }
+    }
+   },
+   "unit": "行",
+   "measured_at": "2026-12-28T00:13:05.161758+09:00",
+   "left_out": {
+    "failed": 0,
+    "unlabeled": 0,
+    "learned": 0
+   },
+   "learned_checked": true,
+   "unknown_labels": 0,
+   "metrics": [
+    {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio",
+     "guard": false,
+     "line": null,
+     "value": 15.690501215247203,
+     "low": 15.100872135560321,
+     "high": 16.280130294934086,
+     "count": 3990,
+     "groups": 19,
+     "reason": null
+    }
+   ]
+  },
+  "current": {
+   "measurement": {
+    "id": "f31d0cd2eee8d256e00d4a81107ec1e4",
+    "notes": [],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "current",
+     "name": "今のやり方 (前の週の同じ曜日と同じ数)",
+     "period": {
+      "start": "2026-07-14T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 19,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-07-07T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:06.572046+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": null,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 23.458351235230936,
+      "low": 22.307181829145755,
+      "high": 24.609520641316116,
+      "count": 3990,
+      "groups": 19,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null
+  },
+  "simple": {
+   "measurement": {
+    "id": "9009c7f867202efb1ff7befad0656a0f",
+    "notes": [
+     "学習に使った時期の値に 7 期ごとの繰り返しがあるので、前の周期の同じ所の値と比べました。",
+     "「7 期前と同じ」には、予測を出す時点でまだ分からない値があります。分かっている値になるまで 7 期ずつさかのぼり、当てる期から数えて、1〜6 期先の分は 7 期前、7 期先の分は 14 期前の値と比べました。"
+    ],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "simple",
+     "name": "7 期前と同じ値を返すモデル",
+     "period": {
+      "start": "2026-07-14T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 19,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-07-07T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:07.495297+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": null,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 20.113104189044037,
+      "low": 19.20541916222058,
+      "high": 21.020789215867495,
+      "count": 3990,
+      "groups": 19,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null,
+   "candidates": [
+    "6e01d0247ee8cbf8c32352d7246afd18",
+    "06dbf345770c8613d52e9fd37eb3f720",
+    "9009c7f867202efb1ff7befad0656a0f"
+   ]
+  },
+  "other": {
+   "measurement": {
+    "id": "4b5c5542f10949cedf6a3ff7e6538fb3",
+    "notes": [],
+    "evaluation": {
+     "method": "moving",
+     "metric": {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio"
+     },
+     "data": {
+      "source": "/data/range/new.csv"
+     },
+     "guards": [],
+     "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+    },
+    "subject": {
+     "kind": "bundle",
+     "name": "new_bundle",
+     "period": {
+      "start": "2026-08-04T00:00:00",
+      "end": "2026-11-23T00:00:00",
+      "blocks": 16,
+      "days": 7,
+      "narrow": false,
+      "learned_until": "2026-08-02T00:00:00",
+      "horizon": 7,
+      "mode": "range",
+      "freq": "P1DT0H0M0S",
+      "targets": [
+       "sales"
+      ],
+      "series": {
+       "columns": [
+        "shop"
+       ],
+       "count": 30
+      }
+     }
+    },
+    "unit": "行",
+    "measured_at": "2026-12-28T00:13:01.593454+09:00",
+    "left_out": {
+     "failed": 0,
+     "unlabeled": 0,
+     "learned": 0
+    },
+    "learned_checked": true,
+    "unknown_labels": 0,
+    "metrics": [
+     {
+      "name": "mae",
+      "better": "lower",
+      "form": "ratio",
+      "guard": false,
+      "line": null,
+      "value": 15.767096769593866,
+      "low": 15.152224215299865,
+      "high": 16.38196932388787,
+      "count": 3360,
+      "groups": 16,
+      "reason": null
+     }
+    ]
+   },
+   "reason": null
+  },
+  "gap": {
+   "value": -0.01153225383415446,
+   "low": -0.13639262986304101,
+   "high": 0.11332812219473211,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.755564515759712,
+   "other": 15.767096769593866,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-07-07T00:00:00",
+     "other": "2026-08-02T00:00:00"
+    }
+   },
+   "notes": []
+  },
+  "gap_reason": null
+ },
+ "gaps": {
+  "8b4f6cabe6c7a18f18598deb17523acf": {
+   "value": -9.9049237130906,
+   "low": -11.27713119124975,
+   "high": -8.532716234931451,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.767096769593866,
+   "other": 25.672020482684466,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-08-02T00:00:00",
+     "other": null
+    }
+   },
+   "notes": []
+  },
+  "6c70bc325e5d9715c0d0f9e32c1a7c02": {
+   "value": -8.96657669979389,
+   "low": -10.339396025038619,
+   "high": -7.5937573745491616,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.767096769593866,
+   "other": 24.733673469387757,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-08-02T00:00:00",
+     "other": null
+    }
+   },
+   "notes": []
+  },
+  "49c568cde7159791ffbff478a62171e7": {
+   "value": -4.341704250814296,
+   "low": -5.092465856770055,
+   "high": -3.590942644858537,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.767096769593866,
+   "other": 20.108801020408162,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-08-02T00:00:00",
+     "other": null
+    }
+   },
+   "notes": []
+  },
+  "4b282cd03332f6e425b4852cf4948f6a": {
+   "value": -7.747044690561626,
+   "low": -9.161633226812306,
+   "high": -6.332456154310947,
+   "count": 3360,
+   "groups": 16,
+   "reason": null,
+   "measurement": 15.767096769593866,
+   "other": 23.514141460155493,
+   "period": {
+    "start": "2026-08-04T00:00:00",
+    "end": "2026-11-23T00:00:00",
+    "blocks": 16,
+    "days": 7,
+    "narrow": false,
+    "series": {
+     "columns": [
+      "shop"
+     ],
+     "count": 30
+    },
+    "learned_until": {
+     "measurement": "2026-08-02T00:00:00",
+     "other": null
+    }
+   },
+   "notes": []
+  }
+ },
+ "rivals": [
+  {
+   "id": "8b4f6cabe6c7a18f18598deb17523acf",
+   "notes": [],
+   "evaluation": {
+    "method": "moving",
+    "metric": {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio"
+    },
+    "data": {
+     "source": "/data/range/new.csv"
+    },
+    "guards": [],
+    "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+   },
+   "subject": {
+    "kind": "simple",
+    "name": "常に「shop」ごとの平均値を返すモデル",
+    "period": {
+     "start": "2026-08-04T00:00:00",
+     "end": "2026-11-23T00:00:00",
+     "blocks": 16,
+     "days": 7,
+     "narrow": false,
+     "learned_until": "2026-08-02T00:00:00",
+     "horizon": 7,
+     "mode": "range",
+     "freq": "P1DT0H0M0S",
+     "targets": [
+      "sales"
+     ],
+     "series": {
+      "columns": [
+       "shop"
+      ],
+      "count": 30
+     }
+    }
+   },
+   "unit": "行",
+   "measured_at": "2026-12-28T00:13:03.334639+09:00",
+   "left_out": {
+    "failed": 0,
+    "unlabeled": 0,
+    "learned": 0
+   },
+   "learned_checked": null,
+   "unknown_labels": 0,
+   "metrics": [
+    {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio",
+     "guard": false,
+     "line": null,
+     "value": 25.672020482684466,
+     "low": 24.07225249382772,
+     "high": 27.271788471541214,
+     "count": 3360,
+     "groups": 16,
+     "reason": null
+    }
+   ]
+  },
+  {
+   "id": "6c70bc325e5d9715c0d0f9e32c1a7c02",
+   "notes": [],
+   "evaluation": {
+    "method": "moving",
+    "metric": {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio"
+    },
+    "data": {
+     "source": "/data/range/new.csv"
+    },
+    "guards": [],
+    "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+   },
+   "subject": {
+    "kind": "simple",
+    "name": "常に「shop」ごとの中央値を返すモデル",
+    "period": {
+     "start": "2026-08-04T00:00:00",
+     "end": "2026-11-23T00:00:00",
+     "blocks": 16,
+     "days": 7,
+     "narrow": false,
+     "learned_until": "2026-08-02T00:00:00",
+     "horizon": 7,
+     "mode": "range",
+     "freq": "P1DT0H0M0S",
+     "targets": [
+      "sales"
+     ],
+     "series": {
+      "columns": [
+       "shop"
+      ],
+      "count": 30
+     }
+    }
+   },
+   "unit": "行",
+   "measured_at": "2026-12-28T00:13:03.344463+09:00",
+   "left_out": {
+    "failed": 0,
+    "unlabeled": 0,
+    "learned": 0
+   },
+   "learned_checked": null,
+   "unknown_labels": 0,
+   "metrics": [
+    {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio",
+     "guard": false,
+     "line": null,
+     "value": 24.733673469387757,
+     "low": 23.20154675809982,
+     "high": 26.265800180675694,
+     "count": 3360,
+     "groups": 16,
+     "reason": null
+    }
+   ]
+  },
+  {
+   "id": "49c568cde7159791ffbff478a62171e7",
+   "notes": [
+    "学習に使った時期の値に 7 期ごとの繰り返しがあるので、前の周期の同じ所の値と比べました。",
+    "「7 期前と同じ」には、予測を出す時点でまだ分からない値があります。分かっている値になるまで 7 期ずつさかのぼり、当てる期から数えて、1〜6 期先の分は 7 期前、7 期先の分は 14 期前の値と比べました。"
+   ],
+   "evaluation": {
+    "method": "moving",
+    "metric": {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio"
+    },
+    "data": {
+     "source": "/data/range/new.csv"
+    },
+    "guards": [],
+    "version": "eb9d5cb9f8585158f7db05e3fa1c964b2f9a405aa01e9131a228983a43ed9be3"
+   },
+   "subject": {
+    "kind": "simple",
+    "name": "7 期前と同じ値を返すモデル",
+    "period": {
+     "start": "2026-08-04T00:00:00",
+     "end": "2026-11-23T00:00:00",
+     "blocks": 16,
+     "days": 7,
+     "narrow": false,
+     "learned_until": "2026-08-02T00:00:00",
+     "horizon": 7,
+     "mode": "range",
+     "freq": "P1DT0H0M0S",
+     "targets": [
+      "sales"
+     ],
+     "series": {
+      "columns": [
+       "shop"
+      ],
+      "count": 30
+     }
+    }
+   },
+   "unit": "行",
+   "measured_at": "2026-12-28T00:13:03.353109+09:00",
+   "left_out": {
+    "failed": 0,
+    "unlabeled": 0,
+    "learned": 0
+   },
+   "learned_checked": null,
+   "unknown_labels": 0,
+   "metrics": [
+    {
+     "name": "mae",
+     "better": "lower",
+     "form": "ratio",
+     "guard": false,
+     "line": null,
+     "value": 20.108801020408162,
+     "low": 19.016462713881904,
+     "high": 21.20113932693442,
+     "count": 3360,
+     "groups": 16,
+     "reason": null
+    }
+   ]
+  }
+ ]
+}

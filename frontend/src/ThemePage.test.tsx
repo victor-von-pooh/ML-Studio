@@ -333,7 +333,7 @@ describe('見直しが必要な問い', () => {
 
   it('問題が消えた問いは, 測り直せないことを先に伝え, 測り直さずに認めたことを残して見せる', async () => {
     const problem = { id: PROBLEM, name: null, missing: true }
-    const unmeasured = 'この問いの問題が消されているので、評価用の行では測り直していません。'
+    const unmeasured = 'この問いの問題が消されているので、測り直していません。'
     const measured = conclusionOf({
       evidence: [{ kind: 'measurement', id: 'm1', problem, text: '598 行で測りました。' }],
     })
@@ -348,7 +348,7 @@ describe('見直しが必要な問い', () => {
     })
     const review = within(screen.getByTestId('theme-review'))
     expect(review.queryByRole('link')).toBeNull()
-    expect(review.getByText(/評価用の行では測り直せません。/)).toBeInTheDocument()
+    expect(review.getByText(/消されているので、測り直せません。/)).toBeInTheDocument()
     fireEvent.click(review.getByRole('button', { name: 'このままでよい' }))
     expect(
       await screen.findByText(`2026-12-03 に「このままでよい」としました。${unmeasured}`),
@@ -359,7 +359,7 @@ describe('見直しが必要な問い', () => {
     // 測らずに答えた問いでは, 測り直せないことは関わらない
     await open([themeOf({ questions: [{ ...lost, conclusions: [conclusionOf()] }] })])
     expect(screen.getByTestId('theme-review')).toBeInTheDocument()
-    expect(screen.queryByText(/評価用の行では測り直せません。/)).toBeNull()
+    expect(screen.queryByText(/消されているので、測り直せません。/)).toBeNull()
   })
 
   describe('問題が消えた後に線を変えた問い', () => {

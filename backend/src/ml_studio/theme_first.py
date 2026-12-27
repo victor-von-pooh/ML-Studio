@@ -6,6 +6,8 @@
 を確定すると, その行がそのままテーマの評価に使う行になるので, 1 つ目の答えの数と, 次
 の問いで前のモデルの欄に出る数が同じになる
 
+新しい期間で測る評価では, 測る期間を推論の段階が選ぶので, 行を取り分けずに測る
+
 行を置くのは, 答えを確定したときに使うテーマのフォルダ. 評価のバージョンは行の表の
 場所からも決まるので, 確定した後に場所を動かすと, 測り直しになるため. 確定するまでは
 テーマとして一覧に出さず, 問題の設定にも何も書かない
@@ -34,6 +36,7 @@ from ml_studio.theme_measures import (
     Measures,
     Standing,
 )
+from ml_studio.theme_period import PERIOD_METHOD
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     AnswerInput,
@@ -130,7 +133,8 @@ class Origin(NamedTuple):
 
 # 測って分かったこと. standing は今の結果から言えること, attached は測る間だけ使う
 # テーマと問い, rows は答えを確定するときに評価へ書く行 (取り分けられなければどちら
-# も None), note は行を取り直したことか, 取り直せなかったことの文
+# も None. 新しい期間で測るときは rows だけが None), note は行を取り直したことか,
+# 取り直せなかったことの文
 class Looked(NamedTuple):
     standing: Standing
     attached: Optional[Attached]
@@ -159,10 +163,10 @@ def first_reason(why: Why) -> str:
 
 def first_attached(
     problem: str,
-    rows: FirstRows,
+    rows: Optional[FirstRows],
     evaluation: EvaluationInput,
     kind: str,
-    path: Path,
+    directory: Path,
 ) -> Attached:
     """
     測る間だけ使う, 答えを確定したときと同じ評価のテーマを作る関数
@@ -173,14 +177,14 @@ def first_attached(
     ----------
     problem: str
         問題の識別子
-    rows: FirstRows
-        先に取り分けた行
+    rows: Optional[FirstRows]
+        先に取り分けた行. 新しい期間で測る評価では None
     evaluation: EvaluationInput
         書きかけの評価
     kind: str
         書きかけの問い方
-    path: Path
-        答えを確定したときに書くファイル
+    directory: Path
+        テーマの保存場所
 
     Returns
     ----------
@@ -192,6 +196,7 @@ def first_attached(
         goal=UNWRITTEN, evaluation=evaluation, question=question
     )
     theme = first_theme(problem, data, rows)
+    path = directory / theme.id / THEME_FILE
     attached = (
         StoredTheme(theme.id, path, "", theme=theme),
         theme.questions[0],
@@ -321,7 +326,8 @@ class Firsts:
         wait: bool = True,
     ) -> Looked:
         """
-        評価に使う行を取り分けて測り, 今の結果から言えることを決める関数
+        評価に使う行を取り分けるか, 新しい期間で測り, 今の結果から言えることを決
+        める関数
 
         取り分けた後は, テーマに付いた問いと同じ Measures.look で決める
 
@@ -355,13 +361,19 @@ class Firsts:
         """
         name, method = evaluation.metric.name, evaluation.method
         try:
-            if method != "fixed":
+            if method not in ("fixed", PERIOD_METHOD):
                 words = OTHER_METHOD.format(MEASURE_METHOD_NAMES[method])
                 raise Unmatched(Why(words))
             if name not in [item["name"] for item in metrics]:
                 raise Unmatched(Why(UNKNOWN_METRIC.format(name)))
-            rows = await self.take(
-                problem, view, detail, evaluation, wait and not reuse
+            if method == PERIOD_METHOD and evaluation.data is None:
+                raise Unmatched(OTHER_DATA)
+            rows = (
+                await self.take(
+                    problem, view, detail, evaluation, wait and not reuse
+                )
+                if method == "fixed"
+                else None
             )
         except Unmatched as error:
             measured = Measured(None, first_reason(error.why))
@@ -372,7 +384,7 @@ class Firsts:
             rows,
             evaluation,
             asked.kind,
-            self.store.themes_dir / rows.theme / THEME_FILE,
+            self.store.themes_dir,
         )
         standing = await self.measures.look(
             problem, attached, method, source, asked, reuse, wait
