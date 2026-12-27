@@ -670,7 +670,8 @@ def add_answer_routes(
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
             える問いか), compares (前のモデルと比べる問いか), period (学習に
-            使っていない新しい期間で測るか), rows (評価に取り分けた行の数),
+            使っていない新しい期間で測る評価か. 今は測れない問題でも, 画面が線
+            を確かめていないことを書くのに使う), rows (評価に取り分けた行の数),
             unmatched (前のモデルと同じ行では比べられない理由),
             previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
@@ -738,7 +739,7 @@ def add_answer_routes(
             "measures": waits,
             "sided": sided,
             "compares": ground.compares(),
-            "period": waits and method == PERIOD_METHOD,
+            "period": method == PERIOD_METHOD,
             "rows": evaluation_rows(attached),
             "unmatched": ground.unmatched(),
             "previous": previous,

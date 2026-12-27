@@ -22,7 +22,6 @@ import {
 import type { Carried, Question, Theme } from './themes'
 import {
   LATE_LINE,
-  UNVERIFIED_LINE,
   answerBody,
   editDraft,
   evidenceOf,
@@ -870,7 +869,11 @@ describe('線をいつどう決めたかの注意', () => {
   it('測れない問題で「使ってよい」と答えるときは, 線を確かめていないことを残す', () => {
     const source = sourceOf({ draft: { ...sourceOf().draft, verdict: 'good' } })
     expect(notesOf(source, [])).toEqual([])
-    expect(notesOf(source, [[source, 'line', '0.4']])).toEqual([UNVERIFIED_LINE])
+    const words = (ground: string) =>
+      `使ってよい線に届いているかは、${ground}では確かめていません。`
+    expect(notesOf(source, [[source, 'line', '0.4']])).toEqual([words('評価用の行')])
+    const moving = { ...source, period: true }
+    expect(notesOf(moving, [[moving, 'line', '0.4']])).toEqual([words('新しい期間')])
     const careful: [AnswerSource, keyof AnswerForm, string] = [source, 'verdict', 'unclear']
     expect(notesOf(source, [[source, 'line', '0.4'], careful])).toEqual([])
   })

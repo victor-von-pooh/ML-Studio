@@ -607,7 +607,8 @@ def test_not_forecast(answers: Forecasting) -> None:
     """
     test_answers.HANDOFF["data"]["task"] = "classification"
     seen = answers.draft()
-    assert (seen["measures"], seen["period"]) == (False, False)
+    # 測れなくても, 画面が「新しい期間では確かめていない」と書けるように印は付く
+    assert (seen["measures"], seen["period"]) == (False, True)
     assert seen["metrics"] == [] and seen["verdicts"]
     compare = ["前のモデル", "新しいモデル"]
     asked = {"text": "替えるか", "kind": "choose", "compare": compare}
@@ -626,7 +627,7 @@ def test_not_forecast(answers: Forecasting) -> None:
     answers.solved, answers.bundles = PROBLEM, {}
     answers.results = [test_answers.brief("good")]
     again = answers.draft()
-    assert (again["measures"], again["period"]) == (False, False)
+    assert (again["measures"], again["period"]) == (False, True)
     assert again["verdicts"]
 
 
