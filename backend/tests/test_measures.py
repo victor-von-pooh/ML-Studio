@@ -13,6 +13,7 @@ import ml_quest
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from ml_inference.widen import NO_COLUMNS
 from test_answers import CONCLUSION, PROBLEM, brief
 from test_theme_rows import ROWS, Rows, read_rows, write_rows
 
@@ -375,6 +376,29 @@ class Measuring(Rows):
         rows = [[str(index), str(index % 2)] for index in range(4 * HELD)]
         write_rows(Path(self.source), [ROWS[0], *rows])
         self.meter = Meter()
+        self.widen = self.same_table
+
+    async def same_table(self, bundle: str, body: dict[str, Any]) -> Any:
+        """
+        推論の段階の代わりに, 問題のデータが新しいモデルの学習した表のままで, 足し
+        た列が無いことを返す関数
+
+        Parameters
+        ----------
+        bundle: str
+            評価の行を取り分けたモデルの推論パッケージの識別子
+        body: dict[str, Any]
+            evaluation, source, learned_bundle, directory など
+
+        Returns
+        ----------
+        found: Any
+            列の値を入れられない理由
+        """
+        assert "learned_bundle" in body
+        found = {"total": HELD, "columns": [], "reason": NO_COLUMNS}
+
+        return found
 
     def start(self, metric: dict[str, str] = ACCURACY, **extra: Any) -> str:
         """

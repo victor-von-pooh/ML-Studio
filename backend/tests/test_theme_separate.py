@@ -9,24 +9,35 @@ import pytest
 from fastapi import HTTPException
 from ml_quest.conclusion import NOT_CHECKED
 from test_answers import CONCLUSION, NEXT, PROBLEM
-from test_measures import HELD, NEW_BUNDLE, hits_of, sent_evidence
+from test_measures import (
+    HELD,
+    NEW_BUNDLE,
+    SECOND,
+    hits_of,
+    sent_evidence,
+)
 from test_theme_columns import ADDED, FROM_DATA, Widening
 from test_theme_rows import read_rows
 
 from ml_studio.theme_columns import KEPT_PREFIX, is_separated
 from ml_studio.theme_reports import (
-    CHANGED_COLUMN,
     KEEP_VALUES,
     LEARN_AGAIN,
+    LEARNED_BEFORE,
+    REPLACED_ROWS,
     SAME_ROWS,
     SEPARATE_FIRST,
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
-    UNTRACED_ROWS,
     UNUSED_ROWS,
+    untraced_text,
 )
 from ml_studio.theme_rows import REPLACED
-from ml_studio.theme_separate import NOT_SEPARATED, NOTHING_HELD
+from ml_studio.theme_separate import (
+    COLUMNS_RESET,
+    NOT_SEPARATED,
+    NOTHING_HELD,
+)
 from ml_studio.theme_store import CHANGED_THEME, ThemeStore
 
 # 足した列のほかの, 次の問題のデータの列
@@ -161,7 +172,13 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
     None
     """
     problem = answers.start()
-    nothing = {"rows": 0, "total": 0, "rest_rows": 0, "columns": []}
+    nothing = {
+        "rows": 0,
+        "total": 0,
+        "others": 0,
+        "rest_rows": 0,
+        "columns": [],
+    }
     assert answers.held(problem) == {**nothing, "reason": None}
     assert answers.widened == []
 
@@ -171,6 +188,7 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
     found = {
         "rows": HELD,
         "total": HELD,
+        "others": 0,
         "rest_rows": 3 * HELD,
         "columns": [ADDED],
         "reason": None,
@@ -188,9 +206,9 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
     assert stored["answers"] == {"information.columns": COLUMNS[:2]}
     assert answers.held(problem) == {**nothing, "reason": None}
 
-    # 除いたときに書いた表で測るので, もう一度は書いてもらわない
+    # 除いたときに書いた表で測るので, 学習した表のままかを 1 度だけ確かめる
     seen = answers.measured(problem, line=0.7)
-    assert len(answers.widened) == 1
+    assert answers.filled() == 1
     assert seen["report"]["lead"].endswith(FROM_DATA)
     assert f"{HELD} 行" in seen["report"]["lead"]
     record = answers.question(problem)["separated"]
@@ -228,16 +246,17 @@ def test_few_rows_lead_to_taking_out(answers: Separating) -> None:
     assert seen["separable"] is True
 
     # 替えただけで, まだ学習し直していない
+    answers.table = answers.data_of(problem)
     answers.take(problem)
     seen = answers.measured(problem)
-    assert seen["reason"].endswith(LEARN_AGAIN)
-    assert SEPARATE_FIRST not in seen["reason"]
+    assert seen["reason"] == LEARNED_BEFORE
     assert seen["separable"] is False
 
 
-@pytest.mark.parametrize("missing", [0, 1, 60])
+@pytest.mark.parametrize("taken", [False, True])
+@pytest.mark.parametrize("changed", [1, 40, HELD])
 def test_changed_values_are_not_called_unused(
-    answers: Separating, missing: int
+    answers: Separating, changed: int, taken: bool
 ) -> None:
     """
     評価の行が値の変わった形で問題のデータに入りうるときは, 学習に使っていないと
@@ -247,9 +266,10 @@ def test_changed_values_are_not_called_unused(
     ----------
     answers: Separating
         利用者
-    missing: int
-        問題のデータに無い評価の行の数. 0 なら, 全ての行の値が変わったデータ. 半
-        分を超えたら, 推論の段階が残りの行を書かないデータ
+    changed: int
+        値の変わった評価の行の数. 半分を超えたら, 評価の行を除けないデータ
+    taken: bool
+        学習の前に, 値の変わっていない評価の行を除いたデータに替えるか
 
     Returns
     ----------
@@ -257,11 +277,13 @@ def test_changed_values_are_not_called_unused(
     """
     problem = answers.start()
     # (Rows は 4 行に 1 行を取り分ける)
-    answers.swap(problem, 4 * missing, changed=not missing, added=None)
-    answers.reason = "推論の段階の理由。" if missing > HELD / 2 else None
+    answers.swap(problem, changed=range(4 * changed), added=None)
+    if changed > HELD / 2:
+        answers.reason = "推論の段階の理由。"
+    if taken:
+        answers.take(problem, 409 if answers.reason else 200)
     answers.meter.needs = {}
-    column = "" if missing else CHANGED_COLUMN.format("churned")
-    lost = UNTRACED_ROWS.format(missing or HELD, column)
+    lost = untraced_text(changed, "churned")
     # 線だけを直して, 番号から答えを求め直したときも同じ
     for line, reuse in ((0.6, False), (0.7, True)):
         seen = answers.measured(problem, line=line, reuse=reuse)
@@ -270,7 +292,7 @@ def test_changed_values_are_not_called_unused(
         assert UNCHECKED_ANSWER in draft["answer"]
         assert draft["limits"].count(NOT_CHECKED) == 1
         assert lost in draft["limits"] and lost in seen["report"]["notes"]
-        assert seen["report"]["lead"] == SAME_ROWS.format(HELD)
+        assert seen["report"]["lead"].startswith(SAME_ROWS.format(HELD)[:-1])
     assert len(answers.meter.answered) == 1
     low = answers.measured(problem, line=0.95, reuse=True)["draft"]
     assert low["verdict"] == "bad"
@@ -285,10 +307,55 @@ def test_changed_values_are_not_called_unused(
     )
 
 
+@pytest.mark.parametrize("place", ["残り", "元の表", "除いた表"])
+def test_data_replaced_after_learning(answers: Separating, place: str) -> None:
+    """
+    値の変わった表で学習した後に, データだけを正しい表に替えても, 学習に使ってい
+    ないと言い切らず, 学習し直すことを案内することを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+    place: str
+        学習した後に替えた表
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    rest = answers.problems[problem]["data"]
+    answers.swap(problem, changed=range(160), added=None)
+    answers.table = answers.data_of(problem)
+    answers.swap(problem, added=None)
+    if place == "残り":
+        answers.problems[problem]["data"] = rest
+    elif place == "除いた表":
+        answers.take(problem)
+    answers.meter.needs = {}
+    seen = answers.measured(problem, line=0.7)
+    if place == "除いた表":
+        # 除いたときに書いた表では測らない
+        assert seen["report"]["lead"] == SAME_ROWS.format(HELD)
+    assert seen["draft"]["verdict"] == "unclear"
+    assert REPLACED_ROWS in seen["draft"]["limits"]
+    chosen = answers.measured(problem, kind="choose", reuse=True)
+    assert chosen["undecided"]["next"] == LEARN_AGAIN
+
+    # 今のデータで学習し直せば, 新しいモデルの推論パッケージに替わる
+    answers.table = None
+    answers.bundles[SECOND] = "b-3"
+    answers.meter.hits["b-3"] = answers.meter.hits[NEW_BUNDLE]
+    seen = answers.measured(problem, line=0.7)
+    assert seen["draft"]["verdict"] == "good"
+    assert NOT_CHECKED not in seen["draft"]["limits"]
+
+
 def test_same_rows_are_traced(answers: Separating) -> None:
     """
-    評価の行がそのまま問題のデータにあれば, 学習に使った行を見分けられるので, 今
-    までどおりに答え, 調べられないときだけ控えめに答えることを確かめる関数
+    評価の行がそのまま問題のデータにあるか, 元の表に無い行が無ければ, 学習に使っ
+    た行を見分けられるので, 今までどおりに答えることを確かめる関数
 
     Parameters
     ----------
@@ -301,34 +368,108 @@ def test_same_rows_are_traced(answers: Separating) -> None:
     """
     problem = answers.start()
     answers.meter.needs = {}
-    # 渡した残りの行のままなら, 調べるまでもない
-    seen = answers.measured(problem, line=0.7)
-    assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
-    assert seen["draft"]["verdict"] == "good"
-    assert answers.widened == []
+    # 渡した残りの行のまま. 学習した表のままかは, 同じデータでは 1 度だけ調べる
+    for _ in range(2):
+        seen = answers.measured(problem, line=0.7)
+        assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
+        assert seen["draft"]["verdict"] == "good"
+        assert answers.filled() == len(answers.widened) == 1
 
-    # 評価の行も入った元の表で学習し直したが, たまたま学習には使わなかった
-    answers.swap(problem, added=None)
-    seen = answers.measured(problem, line=0.7)
-    assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
-    assert seen["draft"]["verdict"] == "good"
-    assert NOT_CHECKED not in seen["draft"]["limits"]
-    assert len(answers.widened) == 1
+    # 評価の行も入った元の表で学習し直したが, たまたま学習には使わなかった表と,
+    # 行を除いただけの表
+    for missing in (0, 4, 240):
+        answers.swap(problem, missing, order=-1, added=None)
+        seen = answers.measured(problem, line=0.7)
+        assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
+        assert seen["draft"]["verdict"] == "good"
+        assert NOT_CHECKED not in seen["draft"]["limits"]
 
     # 除いたデータに替えた後も同じ
+    answers.swap(problem, added=None)
     answers.take(problem)
     seen = answers.measured(problem, line=0.7)
     assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
-    assert len(answers.widened) == 1
 
-    # 推論の段階が答えないか断れば, 何行見つからないかは書けない
-    answers.swap(problem, order=-1, added=None)
+
+def test_original_table_is_gone(answers: Separating) -> None:
+    """
+    取り分けた元の表が書き換わっていれば, 評価の行が全て見つかるときだけ言い切り,
+    表を読めなければ控えめに答えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.meter.needs = {}
+    source = Path(answers.source)
+    source.write_text(source.read_text() + "9999,1\n")
+    for missing, verdict in ((0, "good"), (4, "unclear")):
+        answers.swap(problem, missing, order=-1, added=None)
+        seen = answers.measured(problem, line=0.7)
+        assert seen["draft"]["verdict"] == verdict
+    assert untraced_text(1, None) in seen["draft"]["limits"]
+
+    data = answers.problems[problem]["data"]
+    Path(data["source"]).write_text("")
+    seen = answers.measured(problem, line=0.7)
+    assert seen["draft"]["verdict"] == "unclear"
+    assert not any(KEEP_VALUES in item for item in seen["draft"]["limits"])
+
+
+def test_corrected_answers_are_traced(answers: Separating) -> None:
+    """
+    正解だけを直した表では, 学習に使った行を今も見分けられるので, 今までどおりに
+    答えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.meter.needs = {}
+    answers.swap(problem, changed=range(160), added=None)
+    for target, verdict in (("churned", "good"), (None, "unclear")):
+        answers.problems[problem]["target"] = target
+        seen = answers.measured(problem, line=0.7)
+        assert seen["draft"]["verdict"] == verdict
+
+
+def test_unanswered_stage_is_asked_again(answers: Separating) -> None:
+    """
+    学習した表のままかを推論の段階が答えなければ控えめに答え, もう一度開けば確か
+    め直すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.meter.needs = {}
     for status in (500, 400):
         answers.refusal = HTTPException(status, "答えない段階")
         seen = answers.measured(problem, line=0.7)
         assert seen["draft"]["verdict"] == "unclear"
         assert NOT_CHECKED in seen["draft"]["limits"]
         assert not any(KEEP_VALUES in item for item in seen["draft"]["limits"])
+    answers.refusal = None
+    seen = answers.measured(problem, line=0.7)
+    assert seen["draft"]["verdict"] == "good"
 
 
 def test_unused_column_after_taking_out(answers: Separating) -> None:
@@ -353,7 +494,6 @@ def test_unused_column_after_taking_out(answers: Separating) -> None:
     assert seen["report"]["lead"].startswith(UNUSED_ROWS.format(HELD))
     assert seen["draft"]["verdict"] == "good"
     assert NOT_CHECKED not in seen["draft"]["limits"]
-    assert len(answers.widened) == 1
 
 
 def test_separated_rows_stay(answers: Separating) -> None:
@@ -474,6 +614,70 @@ def test_data_that_was_not_replaced(answers: Separating) -> None:
     answers.learned = set()
     assert answers.take(problem)["rows"] == HELD
     assert len(answers.data_of(problem)) == 3 * HELD
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_columns_that_were_not_kept(
+    answers: Separating, monkeypatch: pytest.MonkeyPatch, times: int
+) -> None:
+    """
+    データを替えた後に使う列の答えを戻せなければもう一度送り, それでも戻せなけれ
+    ば, データは替えたことと, 使う列を選び直すことを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを直す段階を断らせるもの
+    times: int
+        断る回数
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem)
+    answers.problems[problem]["answers"] = {"information.columns": COLUMNS[:2]}
+    guard, left = answers.guard, [None] * times
+
+    def refuse(name: str) -> None:
+        if name == "answers" and left:
+            left.pop()
+            raise HTTPException(500, "答えない段階")
+        guard(name)
+
+    monkeypatch.setattr(answers, "guard", refuse)
+    kept = times == 1
+    reply = answers.take(problem, 200 if kept else 502)
+    assert len(answers.data_of(problem)) == 3 * HELD
+    chosen = answers.problems[problem]["answers"]["information.columns"]
+    assert chosen == (COLUMNS[:2] if kept else COLUMNS)
+    assert kept or reply == {"detail": COLUMNS_RESET}
+
+
+def test_linked_rows_are_counted(answers: Separating) -> None:
+    """
+    評価の行と同じ会員の行なども一緒に除くときは, その行の数も返すことを確かめる
+    関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem, missing=4)
+    # (0 と 4 で割り切れる番号が, 評価の行)
+    answers.linked = {5, 6, 7, 9}
+    for found in (answers.held(problem), answers.take(problem)):
+        assert (found["rows"], found["others"]) == (HELD - 1, 4)
+        assert found["rest_rows"] == 3 * HELD - 3 - 4
 
 
 def test_known_until_the_rows_change(answers: Separating) -> None:

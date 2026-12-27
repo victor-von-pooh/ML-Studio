@@ -93,14 +93,10 @@ REWRITTEN_ROWS = (
 )
 CHANGED_COLUMN = "列「{}」の値か書き方が、前の問題のデータと違います。"
 
-# 比べない理由の後に続ける, 次にすることの文. 評価に使う行がまだ問題のデータに入っ
-# ているときと, もう除いてあるときと, 除いて学習し直しても足りないときと, 前の問題
-# と同じ行の表に替えても足りないとき
+# 比べない理由の後に続ける, 次にすることの文. 評価に使う行を除いて学習し直せばよい
+# ときと, 除いて学習し直しても足りないときと, 前の問題と同じ行の表に替えても足りな
+# いとき
 SEPARATE_FIRST = "評価用の行を除いたデータに替えて学習し直すと、比べられます。"
-LEARN_AGAIN = (
-    "この問題のデータからは評価用の行をもう除いてあるので、学習し直すと"
-    "比べられます。"
-)
 SAME_ORDER = (
     "この問題のデータを、前の問題と同じ行が同じ順に並び、列だけを足した表に"
     "替えて学習し直すと、比べられます。"
@@ -122,8 +118,19 @@ UNCHECKED_CHOICE = (
     "モデルが良く見えているだけかもしれません。"
 )
 KEEP_VALUES = (
-    "この問題のデータを、前の問題の行を値を変えずに残した表に替えて学習し直す"
-    "と、確かめられます。"
+    "この問題のデータを、前の問題の行が値を変えずに全部入っている表に替えて学習"
+    "し直すと、確かめられます。"
+)
+LEARN_AGAIN = "この問題の今のデータで学習し直すと、確かめられます。"
+
+# 新しいモデルを学習した後に問題のデータが替わっていて, 学習に使った行を見分けられ
+# ないときの文と, 列の値を入れて比べられない理由
+DATA_REPLACED = (
+    "新しいモデルを学習した後に、この問題のデータが替わっています。"
+)
+REPLACED_ROWS = f"{DATA_REPLACED}評価用の行を学習に使っていても見分けられません。{LEARN_AGAIN}"
+LEARNED_BEFORE = (
+    f"{DATA_REPLACED}今のデータで学習し直すと、前のモデルと比べられます。"
 )
 
 # 評価に使う行が問題のデータに見つからず, 学習に使った行を見分けられないときの文
@@ -860,41 +867,59 @@ def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
     if answer.get("answer") in ("first", "same"):
         changed["answer"] = "unknown"
         changed["reasons"] = [UNCHECKED_CHOICE]
-        changed["missing"] = [KEEP_VALUES]
+        changed["missing"] = [reply.get("untraced_next") or KEEP_VALUES]
     careful = {**reply, "answer": {**answer, **changed}}
 
     return careful
 
 
-def untraced_reply(
-    reply: dict[str, Any], lost: int, column: Optional[str]
-) -> dict[str, Any]:
+def untraced_text(lost: int, column: Optional[str]) -> str:
     """
-    評価に使う行が問題のデータに見つからないときに, 学習に使った行を見分けられ
-    なかった返事にする関数
+    評価に使う行が問題のデータに見つからないことの, 注意の文を作る関数
 
     Parameters
     ----------
-    reply: dict[str, Any]
-        測る API の返事
     lost: int
-        全ての列の値が同じ行が, 問題のデータに見つからない行の数. 数えられなけ
-        れば 0
+        全ての列の値が同じ行が, 問題のデータに見つからない行の数
     column: Optional[str]
         値か書き方が前のデータと違う列の名前. 分からなければ None
 
     Returns
     ----------
-    untraced: dict[str, Any]
-        学習に使った行を見分けられなかったことにした返事. untraced に, 見つから
-        ない行の注意の文 (数えられなければ None)
+    note: str
+        起きていることと, 次にすること
     """
     changed = CHANGED_COLUMN.format(column) if column else ""
-    note = UNTRACED_ROWS.format(f"{lost:,}", changed) if lost else None
+    note = UNTRACED_ROWS.format(f"{lost:,}", changed)
+
+    return note
+
+
+def untraced_reply(
+    reply: dict[str, Any], note: Optional[str], advice: str
+) -> dict[str, Any]:
+    """
+    学習に使った行が混ざっていないと言い切れないときに, 学習に使った行を見分けら
+    れなかった返事にする関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    note: Optional[str]
+        言い切れない訳の文. 分からなければ None
+    advice: str
+        確かめられるようにするために, 次にすること
+
+    Returns
+    ----------
+    untraced: dict[str, Any]
+        学習に使った行を見分けられなかったことにした返事. untraced に訳の文,
+        untraced_next に次にすること
+    """
+    marks = {"untraced": note, "untraced_next": advice}
     measurement = {**reply["measurement"], "learned_checked": False}
-    untraced = careful_reply(
-        {**reply, "measurement": measurement, "untraced": note}
-    )
+    untraced = careful_reply({**reply, "measurement": measurement, **marks})
 
     return untraced
 

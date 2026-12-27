@@ -12,6 +12,8 @@ export interface HeldRows {
   rows: number
   /** 初めに取り分けた評価用の行の数 */
   total: number
+  /** 評価用の行と同じ会員の行など, 一緒に除くほかの行の数 */
+  others: number
   /** 除いた後の行の数 */
   rest_rows: number
   /** 足した列の名前 */
@@ -110,5 +112,10 @@ export function useHeldRows(view: Overview | null, place: string, onTaken: () =>
 }
 
 /** 評価用の行を除いた後の知らせ */
-export const takenText = ({ rows, rest_rows }: HeldRows) =>
-  `評価用の ${rows.toLocaleString('ja-JP')} 行を除いた ${rest_rows.toLocaleString('ja-JP')} 行に替えました。`
+export const takenText = ({ rows, others, rest_rows }: HeldRows) => {
+  const [held, linked, rest] = [rows, others, rest_rows].map((count) =>
+    count.toLocaleString('ja-JP'),
+  )
+  const tied = others > 0 ? `と、同じ会員の行など、分けて学習に使えない ${linked} 行` : ''
+  return `評価用の ${held} 行${tied}を除いた ${rest} 行に替えました。`
+}

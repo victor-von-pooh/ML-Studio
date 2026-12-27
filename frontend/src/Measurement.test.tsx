@@ -589,7 +589,14 @@ describe('前のモデルと同じ行で測れないとき', () => {
 
   it('評価用の行を多く学習に使っていたら, 除いたデータに替えて学習し直しに行ける', async () => {
     const reason = '評価用の行を除いたデータに替えて学習し直すと、比べられます。'
-    const held = { rows: 360, total: 360, rest_rows: 2040, columns: [], reason: null }
+    const held = {
+      rows: 360,
+      total: 360,
+      others: 0,
+      rest_rows: 2040,
+      columns: [],
+      reason: null,
+    }
     const taking = `/problems/${PROBLEM}/evaluation-rows`
     const refused: Answer = [502, { detail: '替えられませんでした。' }]
     const { onOpenProblem } = await open(

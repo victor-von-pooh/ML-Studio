@@ -4065,7 +4065,14 @@ describe('答えを確定して次の問いへ進む', () => {
   })
 
   describe('列を足したデータに, 評価用の行が入っているとき', () => {
-    const held = { rows: 360, total: 360, rest_rows: 2040, columns: ['calls'], reason: null }
+    const held = {
+      rows: 360,
+      total: 360,
+      others: 0,
+      rest_rows: 2040,
+      columns: ['calls'],
+      reason: null,
+    }
     const passed = { evaluation_rows: 360, rest_rows: 2040, excluded_rows: 0, reason: null }
     const TITLE = '学習の前に、評価用の 360 行をデータから除く'
     const TAKE = '評価用の行を除いたデータに替える'
@@ -4088,6 +4095,7 @@ describe('答えを確定して次の問いへ進む', () => {
       render(<Shell />)
       const bar = await screen.findByTestId('held-rows')
       expect(bar).toHaveTextContent(TITLE)
+      expect(bar).not.toHaveTextContent('一緒に除きます')
       // 次にすることは 1 つだけ出す
       expect(screen.getAllByRole('region', { name: '次にすること' })).toEqual([bar])
 
@@ -4128,6 +4136,20 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(await screen.findByTestId('held-rows')).toHaveTextContent(TITLE)
       expect(screen.queryByTestId('overview-next')).toBeNull()
       expect(screen.queryByTestId('overview-note-data')).toBeNull()
+    })
+
+    it('同じ会員の行なども一緒に除くときは, その行の数も書く', async () => {
+      show('none', false, { ...held, others: 240, rest_rows: 1800 })
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      const bar = await screen.findByTestId('held-rows')
+      expect(bar).toHaveTextContent(
+        '評価用の行と同じ会員の行など、分けて学習に使えない 240 行も一緒に除きます。',
+      )
+      fireEvent.click(within(bar).getByRole('button', { name: TAKE }))
+      expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
+        '評価用の 360 行と、同じ会員の行など、分けて学習に使えない 240 行を除いた 1,800 行に替えました。',
+      )
     })
 
     it('学習した後にデータを替えて, 前の段階が古くなったときも知らせる', async () => {

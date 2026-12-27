@@ -17,7 +17,7 @@ from ml_quest import read_columns
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, text
-from ml_studio.theme_drafts import mapping
+from ml_studio.theme_drafts import mapping, read_settings
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationData,
@@ -48,6 +48,13 @@ UNFINISHED = (
 
 # 推論の段階が書く理由の中の, 値か書き方が前のデータと違う列の名前
 CHANGED_COLUMN = re.compile(r"列「(.+)」の値か書き方が前のデータと違います。")
+
+
+# 問題の今のデータ. digest は file_digest の値, targets は正解の列の名前
+class ProblemRows(NamedTuple):
+    data: EvaluationData
+    digest: str
+    targets: tuple[str, ...]
 
 
 # 足した列の値を入れた評価の行. rows は表の行の数, total は元の評価の行の数,
@@ -143,9 +150,9 @@ def changed_column(reason: Optional[str]) -> Optional[str]:
 
 async def problem_rows(
     problems: ThemeProblems, problem: str
-) -> Optional[tuple[EvaluationData, str]]:
+) -> Optional[ProblemRows]:
     """
-    問題の今のデータの, 場所と読み方と中身の値を返す関数
+    問題の今のデータの, 場所と読み方と, 中身の値と, 正解の列の名前を返す関数
 
     Parameters
     ----------
@@ -156,9 +163,9 @@ async def problem_rows(
 
     Returns
     ----------
-    rows: Optional[tuple[EvaluationData, str]]
-        データの場所と読み方と, file_digest の値. 段に分けた問題か, 1 つのファ
-        イルでないか, 読み方が分からなければ None
+    rows: Optional[ProblemRows]
+        問題のデータ. 段に分けた問題か, 1 つのファイルでないか, 読み方が分から
+        なければ None
     """
     stages = problems.owner.for_request(problems.seconds)
     try:
@@ -169,7 +176,12 @@ async def problem_rows(
     if data is None or dicts(view.get("parts")):
         return None
     digest = await run_in_threadpool(file_digest, data.source)
-    rows = None if digest is None else (data, digest)
+    if digest is None:
+        return None
+    handoff = mapping(read_settings(view).handoff.get("data"))
+    names = [*(handoff.get("targets") or []), handoff.get("target")]
+    targets = tuple(dict.fromkeys(str(name) for name in names if name))
+    rows = ProblemRows(data, digest, targets)
 
     return rows
 

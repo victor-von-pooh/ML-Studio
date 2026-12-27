@@ -12,9 +12,12 @@ import json
 import logging
 import shutil
 from collections import defaultdict
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
+from ml_inference.evaluation import table_data
+from ml_inference.set_aside import plain_options
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError
@@ -69,17 +72,25 @@ NOT_SEPARATED = (
     "評価用の行を除いたデータに替えられませんでした。ディスクの空きを確かめて"
     "から、もう一度押してください。"
 )
+# データは替えたのに, 使えるデータの列の答えを戻せなかったときの文
+COLUMNS_RESET = (
+    "評価用の行は除きましたが、使わないと決めていた列が、使う列に戻っています。"
+    "問題の設定の「使えるデータの列はどれですか」で、使う列を選び直してから"
+    "学習してください。"
+)
 
 
 # 問題のデータを, 評価に使う行と残りの行に分けた結果. total は初めに取り分けた評価
 # に使う行の数, held はそのうち問題のデータに入っている行の数, columns は足した列の
-# 名前. 分けられなければ separated は None で, reason に理由
+# 名前, others は一緒に除くほかの行の数. 分けられなければ separated は None で,
+# reason に理由
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
     held: int
     columns: list[str]
     reason: Optional[str] = None
+    others: int = 0
 
 
 # 評価に使う行を取り分けた問い. used は取り分けた行の表, made は取り分けた記録
@@ -103,8 +114,9 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
     ----------
     view: dict[str, Any]
         rows (除ける行の数. 無ければ 0), total (初めに取り分けた行の数),
-        rest_rows (除いた後の行の数), columns (足した列の名前), reason (足し
-        た列があるのに, 評価に使う行に値を入れられない理由)
+        others (一緒に除くほかの行の数), rest_rows (除いた後の行の数), columns
+        (足した列の名前), reason (足した列があるのに, 評価に使う行に値を入れら
+        れない理由)
     """
     if found is None or found.separated is None:
         # 列を足していないなら, 取り分けたままの行で測れるので知らせない
@@ -112,6 +124,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         return {
             "rows": 0,
             "total": found.total if found else 0,
+            "others": 0,
             "rest_rows": 0,
             "columns": found.columns if found else [],
             "reason": reason,
@@ -119,12 +132,42 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
     view = {
         "rows": found.held,
         "total": found.total,
+        "others": found.others,
         "rest_rows": found.separated.rest_rows,
         "columns": found.columns,
         "reason": None,
     }
 
     return view
+
+
+def count_others(data: EvaluationData, kept: int) -> int:
+    """
+    問題のデータから, 評価に使う行と一緒に除くほかの行を数える関数
+
+    会員ごとにまとめて分けたデータでは, 評価に使う行と同じ会員の行も, 学習に使う
+    と評価が正しくなくなるので, 推論の段階が残りの行に入れない
+
+    Parameters
+    ----------
+    data: EvaluationData
+        問題のデータ
+    kept: int
+        評価に使う行と, 残りの行の数の合計
+
+    Returns
+    ----------
+    others: int
+        行の数. 数えられなければ 0
+    """
+    options = plain_options(data.options or {})
+    try:
+        rows = len(table_data(Path(data.source), options).frame)
+    except ValueError:
+        return 0
+    others = max(rows - kept, 0)
+
+    return others
 
 
 async def split_rows(
@@ -197,7 +240,10 @@ async def split_rows(
         left_out=counts,
         columns=filled.columns,
     )
-    found = Found(record, filled.total, held, filled.columns)
+    others = await run_in_threadpool(
+        count_others, data, held + written[1].rows
+    )
+    found = Found(record, filled.total, held, filled.columns, others=others)
 
     return found
 
@@ -272,7 +318,7 @@ async def replace_data(
     問題のデータを, 評価に使う行を除いた残りの行に替える関数
 
     データを入れ直すと, 使えるデータの列の答えが表の全ての列に戻る. 列は変わらない
-    ので, 前の答えに戻す
+    ので, 前の答えに戻す. データを替えた後なので, 1 度断られてももう一度送る
 
     Parameters
     ----------
@@ -291,6 +337,8 @@ async def replace_data(
     ----------
     StageError
         問題の設定の段階が答えないか, 断った場合
+    ThemeError
+        データは替えたのに, 前の答えに戻せない場合は 502
     """
     stages = problems.owner.for_request(SET_ASIDE_SECONDS)
     path = f"/problems/{problem}"
@@ -306,7 +354,11 @@ async def replace_data(
     columns = before.answers.get(COLUMNS_QUESTION)
     if columns and columns != after.answers.get(COLUMNS_QUESTION):
         answer = {"id": COLUMNS_QUESTION, "value": columns}
-        await stages.put("problem", f"{path}/answers", answer)
+        for _ in range(2):
+            with suppress(StageError):
+                await stages.put("problem", f"{path}/answers", answer)
+                return
+        raise ThemeError(502, COLUMNS_RESET)
 
 
 # 問題のデータに入っている評価に使う行を調べて, 除くもの
@@ -379,7 +431,8 @@ class Separating:
             asked = await self.asked(problem)
             if read is None or asked is None:
                 return None
-            (stored, question, used, made), (data, digest) = asked, read
+            stored, question, used, made = asked
+            data, digest, _ = read
             if is_rest(question, made, digest):
                 return None
             options = json.dumps(data.options, sort_keys=True, default=str)
@@ -517,7 +570,7 @@ async def hand_separated(
     read = await problem_rows(problems, source)
     if read is None:
         return None
-    data, digest = read
+    data, digest, _ = read
     if asked is not None and is_separated(asked, made, digest):
         # もう残りの行だけなので, 前の問題のデータをそのまま引き継ぐ
         record, rest = asked.separated, None

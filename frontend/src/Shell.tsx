@@ -1182,7 +1182,7 @@ export function Shell() {
             (held.found !== null && held.found.rows > 0 ? (
               <HeldRowsStep
                 held={held}
-                rows={held.found.rows}
+                rows={held.found}
                 className="shrink-0 border-b px-4 py-3 sm:px-6"
               />
             ) : (
