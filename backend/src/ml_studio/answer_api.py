@@ -92,6 +92,15 @@ from ml_studio.theme_separate import (
     hand_rows,
     held_view,
 )
+from ml_studio.theme_sides import (
+    SIDED_NAME,
+    fixed_limits,
+    is_chosen,
+    is_eyed,
+    sided_draft,
+    unfit_limits,
+    with_fixed,
+)
 from ml_studio.theme_store import (
     CHANGED_THEME,
     NO_EVALUATION,
@@ -145,6 +154,8 @@ UNFILLED: dict[str, Any] = {
     "needs_line": False,
     "keeps": False,
     "cautions": (),
+    "fixed": (),
+    "unfit": (),
     "improved": False,
 }
 
@@ -335,7 +346,10 @@ def answer_parts(
         答えを決めたもの), needs_line (「使ってよい」と答えるのに線が要るか),
         keeps (最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使え
         るか), cautions (限界の下書きのうち, 測った結果か測れなかったことに
-        ついての注意), improved (is_improved の値. 測れていなければ False)
+        ついての注意), fixed (fixed_limits の値. 下書きの limits には入れな
+        い), unfit (unfit_limits の値), improved (is_improved の値. 測れてい
+        なければ False. 見比べた問いでは, 新しいモデルのほうが良いと言えれば
+        True)
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -345,7 +359,14 @@ def answer_parts(
     )
     limits = limit_drafts(ground.detail)
     moving = ground.method() == PERIOD_METHOD
-    if measured is not None and measured.reply is not None:
+    cautions: list[str] = []
+    improved = False
+    if measured is not None and measured.sides is not None:
+        if measured.reply is not None:
+            answer = sided_draft(measured, asked.kind)
+            improved = is_chosen(measured.reply)
+    elif measured is not None and measured.reply is not None:
+        improved = is_improved(measured.reply, asked.kind)
         answer = measured_draft(measured.reply)
         cautions = measured_cautions(measured.reply)
         limits = untested_dropped(measured.reply, limits)
@@ -377,11 +398,9 @@ def answer_parts(
         "needs_line": choices.needs_line,
         "keeps": standing.keeps,
         "cautions": cautions,
-        "improved": (
-            measured is not None
-            and measured.reply is not None
-            and is_improved(measured.reply, asked.kind)
-        ),
+        "fixed": fixed_limits(measured),
+        "unfit": unfit_limits(measured),
+        "improved": improved,
     }
 
     return parts
@@ -647,17 +666,18 @@ def add_answer_routes(
             付いていなければ None), question (付いている問いの識別子),
             result (答えの元にした推論の結果の id と level (判定の色) と
             bundle (推論したモデルの推論パッケージの識別子). 無ければ None),
-            renewed (答えを確定した後に新しい結果が出たか),
-            measures (評価用の行で測ってから答える問いか. True なら, 答えの
-            下書きと選べる答えは空で, measure_rows が返す), compares (前の
-            モデルと比べる問いか), period (学習に使っていない新しい期間で測る
-            か), rows (評価に取り分けた行の数), unmatched
-            (前のモデルと同じ行では比べられない理由), previous (次の問いに引
-            き継ぐモデルとして選べる, 前のモデルを作った問題の id と name と,
-            そのモデルの推論の結果の result. 無ければ None), reverted
-            (is_reverted の値), draft (goal, question, evaluation と,
-            answer_parts の draft), verdicts, undecided, ground, needs_line,
-            keeps, cautions, improved (answer_parts の値),
+            renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
+            行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
+            べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
+            える問いか), compares (前のモデルと比べる問いか), period (学習に
+            使っていない新しい期間で測るか), rows (評価に取り分けた行の数),
+            unmatched (前のモデルと同じ行では比べられない理由),
+            previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
+            問題の id と name と, そのモデルの推論の結果の result. 無ければ
+            None), reverted (is_reverted の値), draft (goal, question,
+            evaluation と, answer_parts の draft), verdicts, undecided,
+            ground, needs_line, keeps, cautions, fixed, unfit, improved
+            (answer_parts の値),
             sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
@@ -669,7 +689,8 @@ def add_answer_routes(
             ground.settings,
         )
         method, metrics = ground.method(), ground.metrics()
-        waits = is_measured(attached, source) or bool(metrics)
+        sided = await measures.sides.pair(attached, source) is not None
+        waits = sided or is_measured(attached, source) or bool(metrics)
         parts = UNFILLED
         if not waits:
             kind = (
@@ -682,7 +703,7 @@ def add_answer_routes(
                 problem, attached, method, source, asked
             )
             parts = answer_parts(ground, standing, asked)
-        evaluation = evaluation_draft(settings)
+        evaluation = evaluation_draft(settings, is_eyed(settings, source))
         evaluation["metric"] = metric_draft(evaluation["metric"], metrics)
         previous, reverted = None, False
         if attached is not None and source.result is not None:
@@ -715,6 +736,7 @@ def add_answer_routes(
             ),
             "renewed": source.renewed,
             "measures": waits,
+            "sided": sided,
             "compares": ground.compares(),
             "period": waits and method == PERIOD_METHOD,
             "rows": evaluation_rows(attached),
@@ -740,8 +762,9 @@ def add_answer_routes(
         """
         評価用の行で測り, 書きかけの問いへの答えの下書きを返す関数
 
-        まだテーマに付いていない問題では, 評価に使う行を先に取り分ける. 測れな
-        いときも断らず, 理由と, 推論の結果の判定で決めた下書きを返す
+        見比べて答える問いでは, 測る代わりに見比べた結果を読む. まだテーマに
+        付いていない問題では, 評価に使う行を先に取り分ける. 測れないときも断ら
+        ず, 理由と, 推論の結果の判定で決めた下書きを返す
 
         Parameters
         ----------
@@ -756,8 +779,9 @@ def add_answer_routes(
         measured: dict[str, Any]
             measurement (測った結果の番号. 測れなければ None), name (測った
             結果の呼び方. 測れなければ None), reason (測れない理由), report
-            (画面に出す report_view の値. 測れなければ None) と,
-            answer_parts の値
+            (画面に出す report_view の値. 測れないか, 見比べて答える問いなら
+            None), sides (見比べの様子. sides_view の値. ほかの問いでは None)
+            と, answer_parts の値
         """
         ground = await read_ground(problem)
         asked = Asked(body.kind, body.line, body.margin)
@@ -788,16 +812,49 @@ def add_answer_routes(
         if measured is None:
             raise ThemeError(409, CHANGED_THEME)
         reply, rows = measured.reply, evaluation_rows(attached)
+        sides, name, report = measured.sides, None, None
+        if reply is not None and sides is not None:
+            name = SIDED_NAME
+        elif reply is not None:
+            name, report = rows_name(reply), report_view(reply, rows)
         found = {
             "measurement": measured.number(),
-            "name": rows_name(reply) if reply else None,
+            "name": name,
             "reason": measured.reason,
             "separable": measured.few,
-            "report": report_view(reply, rows) if reply else None,
+            "report": report,
+            "sides": sides,
             **answer_parts(ground, standing, asked),
         }
 
         return found
+
+    @api.post("/problems/{problem}/side-by-side", status_code=201)
+    async def start_sides(problem: str) -> dict[str, Any]:
+        """
+        前のモデルと新しいモデルが作ったものの見比べを始める関数
+
+        前に始めていれば, その続きを開く
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            path (推論の段階の中の, 見比べる画面のパス)
+        """
+        await check_listed(problem)
+        attached = await run_in_threadpool(store.attached, problem)
+        source = await read_source(
+            problems, problem, attached[1] if attached else None
+        )
+        pair = await measures.sides.pair(attached, source)
+        view = {"path": await measures.sides.start(pair)}
+
+        return view
 
     @api.post("/problems/{problem}/answer", status_code=201)
     async def confirm_answer(
@@ -883,6 +940,8 @@ def add_answer_routes(
                 )
             check_measured(standing.measured, body.measurement)
             check_answer(standing, kind, body.conclusion)
+            conclusion = with_fixed(body.conclusion, standing.measured)
+            body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line
         elif attached is not None:
             question = attached[1]

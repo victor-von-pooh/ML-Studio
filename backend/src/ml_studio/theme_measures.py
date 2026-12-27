@@ -105,6 +105,12 @@ from ml_studio.theme_rows import (
     used_bundle,
 )
 from ml_studio.theme_separate import Separating
+from ml_studio.theme_sides import (
+    CHANGED_SIDES,
+    Sides,
+    sided_choices,
+    sided_evidence,
+)
 from ml_studio.theme_store import (
     Attached,
     StoredTheme,
@@ -175,6 +181,10 @@ FIRST_ROWS = (
 OTHER_ANSWER = (
     "前に答えを確定したときから、測った結果で言えることが変わりました。"
 )
+OTHER_SIDES = (
+    "前に答えを確定したときから、2 つのモデルを見比べた結果が変わりました。"
+)
+LOST_SIDES = "前に見比べた結果を、今は確かめられません。"
 UNCHECKED_ROWS = "前に測った結果が今も正しいかを、確かめられません。{}"
 LOST_RESULT = "推論の結果が残っていません。"
 UNSET_ROWS = (
@@ -563,6 +573,8 @@ class Measures:
         self.store = store
         # 評価に使う行が, 問題のデータに入っているかを調べるもの
         self.separating = Separating(problems, store)
+        # 2 つのモデルが作ったものを, 人が見比べた結果を受け取るもの
+        self.sides = Sides(problems)
         # 学習に使った行が, 評価に使う行に混ざっていないかを確かめるもの
         self.tracing = Tracing(problems, store)
         # 問題の識別子から, 測ったもの (Subject.key) と結果
@@ -1147,6 +1159,9 @@ class Measures:
         if not has_measured(latest.evidence, evidence, ("text",)):
             return False
         reply = measured.reply if measured else None
+        # 見比べた数から言えることは, 線にも気にしない差の範囲にも依らない
+        if measured is not None and measured.sides is not None:
+            return True
         basis = latest.basis.question
         before = asked._replace(line=basis.line, margin=basis.margin)
         if reply is None or before == asked:
@@ -1198,7 +1213,12 @@ class Measures:
             測った結果, 選べる答え, 根拠と, 前の答えのままでよいか
         """
         measured = evidence = None
-        if (
+        pair = await self.sides.pair(attached, source)
+        if pair is not None:
+            measured = await self.sides.read(pair)
+            if measured.reply is not None:
+                evidence = sided_evidence(measured, problem)
+        elif (
             attached is not None
             and source.result is not None
             and is_measured(attached, source)
@@ -1216,15 +1236,20 @@ class Measures:
                 evidence = measured_evidence(
                     measured.reply, evaluation_rows(attached), problem
                 )
-        standing = Standing(
-            measured,
+        choices = (
             decide(
                 source,
                 method,
                 measured,
                 asked.kind,
                 attached is not None and is_first(attached[1]),
-            ),
+            )
+            if measured is None or measured.sides is None
+            else sided_choices(source, method, measured, asked.kind)
+        )
+        standing = Standing(
+            measured,
+            choices,
             evidence,
             await self.holds(attached, source, asked, measured, evidence),
         )
@@ -1289,6 +1314,8 @@ def changed_text(measured: Optional[Measured], seen: bool) -> str:
     sentence: str
         起きたことと, 次にすること
     """
+    if measured is not None and measured.sides is not None:
+        return CHANGED_SIDES
     if measured is not None and measured.reply is None:
         reasons = split_sentences(measured.reason or "")
         return UNCONFIRMED_ROWS.format("".join(reasons[:1]))
@@ -1379,6 +1406,8 @@ def other_rows_text(
         reason = UNCHECKED_ROWS.format(LOST_RESULT)
     elif measured is None:
         reason = UNSET_ROWS
+    elif measured.sides is not None:
+        reason = OTHER_SIDES if measured.reply else LOST_SIDES
     elif measured.reply is None:
         reason = UNCHECKED_ROWS.format(measured.reason or "")
     elif not is_answered(conclusion.evidence):

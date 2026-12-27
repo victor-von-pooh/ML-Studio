@@ -106,7 +106,9 @@ class Source(NamedTuple):
 # れた行で測ったときは, reply の widened に外した行の数などを足しておく. 1 つ目の問
 # いでは, 前のモデルの話を文に出さないように, reply の first を真にしておく. few は,
 # 測れる行が少なすぎて測らなかったが, 評価に使う行を除いたデータに替えて学習し直せば
-# 比べられるか. free は, 今の作りでは誰が何をしても測れない問題か
+# 比べられるか. sides は, 人が見比べて答える問いの見比べの様子 (theme_sides の
+# sides_view の値. 行で測る問いでは None). free は, 今の作りでは誰が何をしても測れ
+# ない問題か
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -114,6 +116,7 @@ class Measured(NamedTuple):
     passing: bool = False
     refused: bool = False
     few: bool = False
+    sides: Optional[dict[str, Any]] = None
     free: bool = False
 
     def number(self) -> Optional[str]:
