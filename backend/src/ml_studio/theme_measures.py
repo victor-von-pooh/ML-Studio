@@ -78,6 +78,7 @@ from ml_studio.theme_reports import (
     measured_draft,
     measured_evidence,
     untraced_reply,
+    without_settings,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -100,12 +101,14 @@ from ml_studio.theme_rows import (
     NO_BUNDLE,
     Unmatched,
     Why,
-    answer_bundle,
+    answer_model,
     input_columns,
     is_broken,
+    model_bundle,
     used_bundle,
 )
 from ml_studio.theme_separate import Separating
+from ml_studio.theme_settings import with_settings
 from ml_studio.theme_sides import (
     CHANGED_SIDES,
     Sides,
@@ -230,13 +233,15 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # None で, lost に理由. 1 つ目の問いでは, 初めから無いので lost も None),
 # evaluation は ML-Quest がそろえた評価 (バージョン入り), digest は新しい期間で測ると
 # きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
-# None)
+# None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
+# 学習した実験をたどる元. 前のモデルが無ければ None)
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
     lost: Optional[str]
     evaluation: dict[str, Any]
     digest: Optional[str] = None
+    results: Optional[tuple[str, str]] = None
 
     def key(self) -> tuple[Optional[str], ...]:
         """
@@ -452,14 +457,35 @@ def has_measured(
     ----------
     same: bool
         今測ったものが 1 つだけ入っていれば True. 測っていないときは, 1 つも
-        入っていなければ True
+        入っていなければ True. 学習の設定の違いの文は比べない. 測った数ではなく, 実
+        験が消えただけでも無くなる
     """
+
+    def values(item: Mapping[str, Any]) -> list[Any]:
+        """
+        根拠のうち, 比べる値を並べる関数
+
+        Parameters
+        ----------
+        item: Mapping[str, Any]
+            根拠
+
+        Returns
+        ----------
+        found: list[Any]
+            names の順の値
+        """
+        plain = {**item, "text": without_settings(item["text"])}
+        found = [plain[name] for name in names]
+
+        return found
+
     items = [
-        [getattr(item, name) for name in names]
+        values(item.model_dump())
         for item in evidence
         if item.kind == "measurement"
     ]
-    wanted = [] if now is None else [[now[name] for name in names]]
+    wanted = [] if now is None else [values(now)]
     same = items == wanted
 
     return same
@@ -639,11 +665,13 @@ class Measures:
         previous = previous_question(stored.theme, question)
         alone = previous is not None or is_first(question)
         other, lost = None, None if alone else NO_ANSWERED
+        model = None
         if previous is not None:
             try:
-                other = await answer_bundle(
+                model = await answer_model(
                     self.problems, stored.theme, question
                 )
+                other = await model_bundle(self.problems, model)
             except Unmatched as error:
                 gone = error.why == NO_BUNDLE
                 lost = LOST_OTHER if gone else UNREAD_OTHER
@@ -652,6 +680,7 @@ class Measures:
             other,
             lost,
             measured_evaluation(stored.theme, question, evaluation),
+            results=(result, model.result) if model else None,
         )
 
         return subject
@@ -1074,6 +1103,7 @@ class Measures:
         # ると, 後から分かった理由が抜ける
         if measured.reply is not None:
             told = await self.with_inputs(subject, measured.reply)
+            told = await with_settings(self.problems, subject.results, told)
             careful = careful_reply(told, asked.line)
             measured = measured._replace(reply=careful)
         self.taken[problem] = (subject.key(), measured)

@@ -68,6 +68,7 @@ from ml_studio.theme_results import (
     rows_name,
 )
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
+from ml_studio.theme_settings import SETTINGS_KEY
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -129,6 +130,15 @@ SHOWN_COLUMNS = 3
 ONLY_NEW = "新しいモデルだけが入力に使う列があります（{}）。"
 ONLY_PREVIOUS = "前のモデルだけが入力に使う列があります（{}）。"
 MORE_COLUMNS = "{} など {:,} 列"
+
+# 2 つのモデルで学習の設定が違うときの文. 根拠に残すときは終わりに付け, 前の答えと比
+# べるときは SETTINGS_HEAD から後を除く
+SETTINGS_HEAD = "学習の設定が、前のモデルと違います（"
+OTHER_SETTINGS = (
+    SETTINGS_HEAD + "{}）。差には、この違いの影響も入っているかもしれません。"
+)
+SHOWN_SETTINGS = 5
+MORE_SETTINGS = "{}、ほか {:,} 項目"
 
 # 足した列の値を入れられる行が少なすぎて, 比べないときの文 (初めの文は, 測れる
 # 行が 1 つも無いときと, 少しはあるとき). 残った行が元の行と偏りなく似ていると
@@ -2013,6 +2023,50 @@ def inputs_text(reply: Mapping[str, Any]) -> Optional[str]:
     return sentence
 
 
+def settings_text(reply: Mapping[str, Any]) -> Optional[str]:
+    """
+    2 つのモデルの学習の設定の違いの文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_settings で違いを足したもの
+
+    Returns
+    ----------
+    sentence: Optional[str]
+        違う設定の, 前と後の値の文. 違いが無いか, 設定が分からなければ None
+    """
+    changes = list(reply.get(SETTINGS_KEY) or [])
+    if not changes:
+        return None
+    listed = "、".join(changes[:SHOWN_SETTINGS])
+    if len(changes) > SHOWN_SETTINGS:
+        listed = MORE_SETTINGS.format(listed, len(changes) - SHOWN_SETTINGS)
+    sentence = OTHER_SETTINGS.format(listed)
+
+    return sentence
+
+
+def without_settings(words: str) -> str:
+    """
+    根拠の文から, 学習の設定の違いの文を除く関数
+
+    Parameters
+    ----------
+    words: str
+        measured_evidence の文
+
+    Returns
+    ----------
+    plain: str
+        測った数の文だけ
+    """
+    plain = words.partition(SETTINGS_HEAD)[0]
+
+    return plain
+
+
 def report_view(
     reply: Mapping[str, Any], total: Optional[int]
 ) -> dict[str, Any]:
@@ -2032,9 +2086,9 @@ def report_view(
         headline (差の文), detail (前のモデルと比べられない理由の続き),
         compared (前のモデルと比べられたか. 1 つ目の問いには比べられないモデル
         が無いので True), lead (測った行の数の文), inputs (片方のモデルだけが
-        入力に使う列の文. 無ければ None), metric (測った項目の名前), better (そ
-        の向き), rows (表の行), guards (守る線の文), notes (注意), width (幅の
-        決め方の文)
+        入力に使う列の文. 無ければ None), settings (学習の設定の違いの文. 無けれ
+        ば None), metric (測った項目の名前), better (その向き), rows (表の
+        行), guards (守る線の文), notes (注意), width (幅の決め方の文)
     """
     metric = reply["measurement"]["metrics"][0]
     report = {
@@ -2043,6 +2097,7 @@ def report_view(
         "compared": gap_reasons(reply) is None or bool(reply.get("first")),
         "lead": rows_text(reply, total),
         "inputs": inputs_text(reply),
+        "settings": settings_text(reply),
         "metric": shown_metric(metric["name"]),
         "better": metric["better"],
         "rows": table_rows(reply),
@@ -2212,6 +2267,7 @@ def measured_evidence(
             *([] if first else [headline(reply)]),
             *guard_texts(reply),
             WIDTH_NOTE,
+            settings_text(reply) or "",
         ]
     )
     evidence = {
