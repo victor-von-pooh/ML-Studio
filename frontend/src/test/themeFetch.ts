@@ -110,7 +110,9 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
       revision: `r${store.sent.length}`,
       evaluations:
         theme?.evaluations ??
-        ('evaluation' in body ? [{ ...body.evaluation, id: 'eeeeeeeeeeee', set_aside: null }] : []),
+        ('evaluation' in body
+          ? [{ ...body.evaluation, id: 'eeeeeeeeeeee', set_aside: null, simulated_at: null }]
+          : []),
       questions: [firstOf({ ...body.question, conclusions }), ...following],
     })
     store.source = { ...store.source, theme: made, question: FIRST, renewed: false }

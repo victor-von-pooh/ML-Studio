@@ -8,7 +8,9 @@ import {
   type MeasureBody,
   type Measured,
 } from './answer'
+import { comparedOf } from './compared'
 import { callStudio } from './themes'
+import { isMoving } from './trials'
 
 // モデルを評価用の行か新しい期間で測った結果の受け取り (2 つ目からの問いでは, 前のモデルも同じ行か同じ期
 // 間で測る). 画面を開いた
@@ -17,6 +19,9 @@ import { callStudio } from './themes'
 
 /** 線を書いている途中の数で何度も送らないように待つ時間 (ミリ秒) */
 const WAIT = 400
+
+/** 方策を動かしている間に, 様子を読み直す間隔 (ミリ秒) */
+const POLL = 3000
 
 /** 評価用の行で測った結果と, 今の問い方と線での答えを受け取る (`reuse` が真なら, 答えだけを求め直す) */
 const readMeasured = (
@@ -43,11 +48,11 @@ export async function remeasuredText(
   const reply = await readMeasured(project, { ...measureBody(source, form), reuse: false })
   const before = source.measurement ?? null
   if (!reply.ok || reply.body.measurement === before) return null
-  if (source.sided) {
-    if (reply.body.measurement === null) return '前に見比べた結果は、今は使えません。'
-    return before === null
-      ? '2 つのモデルを見比べ終えました。'
-      : '2 つのモデルを見比べた結果が変わりました。'
+  const compared = comparedOf(source)
+  if (compared !== null) {
+    const { lost, found, draft } = compared.outdated
+    if (reply.body.measurement === null) return lost[0]
+    return before === null ? found[0] : draft[0]
   }
   const ground = groundOf(source)
   if (reply.body.measurement === null) return `${ground}で測れなくなりました。`
@@ -94,6 +99,8 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
   // 「もう一度測る」を押した数と, もう測ってもらったときの元の値と数
   const [count, setCount] = useState(0)
   const started = useRef<{ source: AnswerSource; count: number } | null>(null)
+  // 方策が動き終わるまで, 様子を読み直した数
+  const [polls, setPolls] = useState(0)
   useEffect(() => {
     if (asked === null) return
     const controller = new AbortController()
@@ -117,7 +124,12 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
       clearTimeout(timer)
       controller.abort()
     }
-  }, [project, source, asked, count])
+  }, [project, source, asked, count, polls])
+  useEffect(() => {
+    if (!isMoving(received?.measured?.trials)) return
+    const timer = setTimeout(() => setPolls((before) => before + 1), POLL)
+    return () => clearTimeout(timer)
+  }, [received])
 
   const now = received?.source === source ? received : null
   const measured = now?.measured ?? null

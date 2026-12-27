@@ -1,6 +1,7 @@
 import type { ScreenNames } from './names'
 import type { Sides } from './sides'
 import { readStorage, writeStorage } from './storage'
+import type { Trials } from './trials'
 import {
   ANSWER_VERDICTS,
   MODEL_PICKS,
@@ -13,6 +14,7 @@ import {
   sameValue,
   sideOf,
   themeChanges,
+  wordsOf,
   type AnswerVerdict,
   type Better,
   type Conclusion,
@@ -51,7 +53,7 @@ interface AnswerParts {
   keeps: boolean
   /** 限界の下書きのうち, 測った結果か, 測れなかったことについての注意 */
   cautions: string[]
-  /** 確定する答えの限界に必ず残す文 (見比べて答える問いだけ. 画面では消せない) */
+  /** 確定する答えの限界に必ず残す文 (見比べるか, 方策を動かして答える問いだけ. 画面では消せない) */
   fixed: string[]
   /** 前の答えの限界にあっても, 今は当てはまらない文 */
   unfit: string[]
@@ -109,6 +111,8 @@ export interface Measured extends AnswerParts {
   report: Report | null
   /** 2 つのモデルが作ったものの見比べの様子 (見比べて答える問いでなければ null) */
   sides: Sides | null
+  /** 前の方策と新しい方策を動かした様子 (方策を動かして答える問いでなければ null) */
+  trials: Trials | null
   draft: ConclusionDraft
 }
 
@@ -141,6 +145,14 @@ export interface AnswerSource extends AnswerParts {
   measures: boolean
   /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
   sided: boolean
+  /** そのうち, 前の方策と新しい方策を同じ環境で動かして答える問いか */
+  trial: boolean
+  /** 強化学習で学習した方策の問題か (答えの元は, 推論の結果でなく学習した実験になる) */
+  policy: boolean
+  /** 方策の問題で, 線に届いているかを確かめずに答えたときに, 限界に必ず残す文 (ほかの問題では null) */
+  unchecked: string | null
+  /** 学習した環境をテーマに残すことの文 (テーマに付いていない方策の問題だけ. ほかは null) */
+  environment: string | null
   /** 前のモデルと比べる, 2 つ目からの問いか */
   compares: boolean
   /** 評価用の行の代わりに, 学習に使っていない新しい期間で測る評価か (今は測れない問題でも真になる) */
@@ -280,6 +292,13 @@ export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody
   ...(source.theme === null ? { evaluation: writtenEvaluation(source, form) } : {}),
 })
 
+/** 方策の成功した割合の線を, 0 から 1 でなく百分率で書いたか */
+function isPercent(source: AnswerSource, form: AnswerForm): boolean {
+  const line = numberOf(form.line)
+  const rated = source.policy && evaluationOf(source).metric.name === 'success'
+  return rated && typeof line === 'number' && (line < 0 || line > 1)
+}
+
 /** 気にしない差の範囲を数にする (0 より小さいか, 数でなければ undefined) */
 function marginOf(text: string): number | null | undefined {
   const value = numberOf(text)
@@ -287,8 +306,10 @@ function marginOf(text: string): number | null | undefined {
 }
 
 /** 前の問いで選んだ前のモデルを使えないので, 前の問いの新しいモデルと比べていることの文 */
-export const REVERTED =
-  '前の問いで引き継ぐと選んだモデルは、作った問題が消されたので使えません。代わりに、前の問いの新しいモデルを「前のモデル」にしています。'
+export function revertedOf({ policy }: AnswerSource): string {
+  const { thing, made } = wordsOf(policy)
+  return `前の問いで引き継ぐと選んだ${thing}は、${made}問題が消されたので使えません。代わりに、前の問いの新しい${thing}を「前の${thing}」にしています。`
+}
 
 /** 測った結果の欄を出すか */
 export const isCompared = (source: AnswerSource): boolean =>
@@ -341,8 +362,11 @@ export const keptAnswer = (source: AnswerSource): Conclusion | null =>
 export const replacedAnswer = (source: AnswerSource): Conclusion | null =>
   source.keeps ? null : previousOf(source)
 
-/** 前のモデルと同じ行で測る問いで, 比べるものの下書き (1 行に 1 つ) */
-const MEASURED_MODELS = '新しいモデル\n前のモデル'
+/** 前のモデルか方策と比べる問いで, 比べるものの下書き (1 行に 1 つ) */
+function comparedModels({ policy }: AnswerSource): string {
+  const { thing } = wordsOf(policy)
+  return `新しい${thing}\n前の${thing}`
+}
 
 /**
  * 触っていない欄に入れる値を作る
@@ -366,7 +390,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     compare: question?.compare.length
       ? question.compare.join('\n')
       : source.measures && source.compares
-        ? MEASURED_MODELS
+        ? comparedModels(source)
         : '',
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
@@ -534,8 +558,13 @@ function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm):
 export function withLineNotes(source: AnswerSource, draft: AnswerDraft): AnswerSource {
   const form = formOf(source, draft)
   // 見比べて答える問いでは, 線は測った結果と比べないので, 線の注意は要らない
-  if (source.sided || form.kind !== 'usable' || typeof numberOf(form.line) !== 'number')
-    return source
+  const lined = form.kind === 'usable' && typeof numberOf(form.line) === 'number'
+  if (source.sided || !lined) return source
+  // 方策を動かして比べない問いでは, 線に届いているかを確かめる所がまだ無い
+  if (source.policy && !source.trial)
+    return source.unchecked === null
+      ? source
+      : { ...source, fixed: [...source.fixed, source.unchecked] }
   const unverified =
     !source.measures && source.result?.level === 'good' && verdictOf(source, form) === 'good'
   const notes = [
@@ -772,6 +801,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
     if (source.theme === null)
       need('metric', form.metric.trim() !== '', '測る項目の名前を書いてください。')
     need('line', numberOf(form.line) !== undefined, '線は数で書いてください。')
+    need('line', !isPercent(source, form), '線は 0 から 1 の数で書いてください（90% なら 0.9）。')
   }
   // 前の答えのまま次の問いだけを足すときは, 答えの欄は送らない
   const held = isHeld(source, form)
@@ -891,15 +921,16 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
 
 /** 送ったときに見ていた前のモデルが, 替わったか使えなくなったことの文 (変わっていなければ空) */
 function previousChanges(sent: AnswerBody, now: AnswerSource): string[] {
+  const { thing, made } = wordsOf(now.policy)
   if (sent.conclusion === null)
     return leftPrevious(now)?.result === sent.previous
       ? []
-      : ['引き継ぐと選んでいたモデルは、作った問題が消されたので使えません。']
+      : [`引き継ぐと選んでいた${thing}は、${made}問題が消されたので使えません。`]
   if (now.previous === null)
-    return ['前のモデルを作った問題が消されたので、次の問いには新しいモデルを引き継ぎます。']
+    return [`前の${thing}を${made}問題が消されたので、次の問いには新しい${thing}を引き継ぎます。`]
   return now.previous.result === sent.previous
     ? []
-    : [`前のモデルが、問題「${now.previous.name}」で作ったモデルに替わりました。`]
+    : [`前の${thing}が、問題「${now.previous.name}」で${made}${thing}に替わりました。`]
 }
 
 /**
@@ -917,7 +948,7 @@ export function sourceChanges(
   now: AnswerSource,
   names: ScreenNames | null,
 ): string[] {
-  const changes = before.result?.id === now.result?.id ? [] : ['推論の結果が新しくなりました。']
+  const changes = before.result?.id === now.result?.id ? [] : [wordsOf(now.policy).changed]
   if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))

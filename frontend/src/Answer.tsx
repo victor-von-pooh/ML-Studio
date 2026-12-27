@@ -20,6 +20,7 @@ import {
   isSaved,
   isStuck,
   keptAnswer,
+  measureBody,
   missingFrom,
   outdatedOf,
   ownLimits,
@@ -49,10 +50,12 @@ import {
 } from './lib/answer'
 import { CarryCard } from './CarryCard'
 import { plainClick } from './lib/click'
+import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { formatTime } from './lib/overview'
+import { labelOf } from './lib/progress'
 import {
   ANSWER_VERDICTS,
   TAKING_ROWS,
@@ -63,6 +66,7 @@ import {
   orderOf,
   reviewTexts,
   sideOf,
+  wordsOf,
   type AnswerVerdict,
   type Better,
   type Conclusion,
@@ -87,6 +91,7 @@ import {
   TextArea,
   TextInput,
 } from './ThemeParts'
+import { TrialsCard } from './TrialsCard'
 import { HOME_PATH, overviewUrl, themeUrl, type StageKey } from './stages'
 
 /** 答えと次の問いを決める画面から開く先 */
@@ -428,7 +433,7 @@ function VerdictFields({
         <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいと言える線</legend>
         {/* 1 つの文として読めるように, 欄を文の中に並べる */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[15px]">
-          {source.theme === null ? (
+          {source.theme === null && !source.policy ? (
             <MetricField
               choices={source.metrics}
               name={form.metric}
@@ -448,7 +453,7 @@ function VerdictFields({
             onChange={(event) => change('line', event.target.value)}
             className="w-28"
           />
-          {source.theme === null && chosen === undefined ? (
+          {source.theme === null && !source.policy && chosen === undefined ? (
             <Select
               aria-label="線の向き"
               value={form.better}
@@ -481,6 +486,12 @@ function VerdictFields({
   )
 }
 
+/** 差が無いとみなす範囲の, 測る項目ごとの例 */
+const MARGIN_EXAMPLES: Record<string, string> = {
+  accuracy: '例えば 0.01 は、100 件あたり 1 件の差です。',
+  success: '例えば 0.03 は、3 ポイントの差です。',
+}
+
 /** 「どれにするか」で, 差が無いとみなす範囲の欄 */
 function MarginField({
   metric,
@@ -495,11 +506,12 @@ function MarginField({
   onChange: (value: string) => void
 }) {
   const names = useScreenNames()
-  const example = metric === 'accuracy' ? '例えば 0.01 は、100 件あたり 1 件の差です。' : ''
+  const example = MARGIN_EXAMPLES[metric] ?? ''
+  const name = nameOf(names?.metrics, metric)
   return (
     <Field
       label="気にしない差の範囲"
-      hint={`差の幅がこの範囲に収まれば、どちらを選んでも変わらないと答えます。${nameOf(names?.metrics, metric)} の差で書いてください。${example}空のままでも確定できます。`}
+      hint={`差の幅がこの範囲に収まれば、どちらを選んでも変わらないと答えます。${name}${/\w$/.test(name) ? ' ' : ''}の差で書いてください。${example}空のままでも確定できます。`}
       error={error}
     >
       {(props) => (
@@ -551,29 +563,17 @@ function Undecided({
   )
 }
 
-/** 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
-type OutdatedTexts = Record<Outdated['cause'], [title: string, when: string]>
-
 /** 測って答える問いでの言い方 (`ground` は何で測るか. 1 つ目の問いでは, 比べたとは書かない) */
-const outdatedTexts = (ground: string, compares: boolean): OutdatedTexts => ({
-  result: ['推論の結果が新しくなりました。', '前の結果を見て'],
+const outdatedTexts = (source: AnswerSource, ground: string): OutdatedTexts => ({
+  result: [wordsOf(source.policy).changed, '前の結果を見て'],
   measured: [
-    compares ? '前のモデルとの比較を測り終えました。' : `${ground}で測り終えました。`,
+    source.compares ? '前のモデルとの比較を測り終えました。' : `${ground}で測り終えました。`,
     '測り終える前に',
   ],
   lost: [`${ground}で測れなくなりました。`, '測れていたときの下書きを見て'],
   found: [`${ground}で測れるようになりました。`, '測れる前の下書きを見て'],
   draft: ['測った結果から言えることが変わりました。', '変わる前の下書きを見て'],
 })
-
-/** 見比べて答える問いでの, 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
-const SIDED_TEXTS: OutdatedTexts = {
-  result: ['推論の結果が新しくなりました。', '前の結果を見て'],
-  measured: ['前のモデルとの見比べを読み終えました。', '読み終える前に'],
-  lost: ['前に見比べた結果は、今は使えません。', '見比べた結果の下書きを見て'],
-  found: ['2 つのモデルを見比べ終えました。', '見比べる前の下書きを見て'],
-  draft: ['2 つのモデルを見比べた結果が変わりました。', '変わる前の下書きを見て'],
-}
 
 /** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
 function OutdatedNotice({
@@ -593,8 +593,7 @@ function OutdatedNotice({
   onKeep: () => void
   onReplace: () => void
 }) {
-  const { sided, compares } = source
-  const texts = sided ? SIDED_TEXTS : outdatedTexts(groundOf(source), compares)
+  const texts = comparedOf(source)?.outdated ?? outdatedTexts(source, groundOf(source))
   const [title, when] = texts[outdated.cause]
   return (
     <Alert title={title}>
@@ -678,22 +677,22 @@ type Sending =
 function draftOrigin(source: AnswerSource): string {
   if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
   if (isPending(source)) {
-    if (source.sided) return '前のモデルとの見比べを読み終えたら、下書きを入れます。'
+    const compared = comparedOf(source)
+    if (compared !== null) return compared.drafted
     const ground = source.compares ? `前のモデルと同じ${sharedOf(source)}` : groundOf(source)
     return `${ground}で測り終えたら、下書きを入れます。`
   }
-  return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
+  const { result } = wordsOf(source.policy)
+  return `${evidenceOf(source).length > 0 ? result : '問題の設定'}から下書きを入れました。`
 }
 
 /** 下書きを作り直したことの文 */
 const REMADE = '下書きを作り直しました。'
 
-/** 見比べて答える問いで, 前に確定した答えをそのまま使えない理由の文 */
-function sidedReason(source: AnswerSource, before: Conclusion): string {
-  if (!source.measured_name) return '前に見比べた結果を、今は確かめられません。'
-  return isMeasuredAnswer(before)
-    ? '2 つのモデルを見比べた結果が、前に確定したときから変わりました。'
-    : '前に確定した後に、2 つのモデルを見比べ終えました。'
+/** 2 つを比べた結果から答える問いで, 前に確定した答えをそのまま使えない理由の文 */
+function comparedReason(texts: ComparedTexts, source: AnswerSource, before: Conclusion): string {
+  if (!source.measured_name) return texts.lost
+  return isMeasuredAnswer(before) ? texts.changed : texts.later
 }
 
 /**
@@ -707,9 +706,11 @@ function replacedReason(source: AnswerSource, before: Conclusion, written: boole
   if (isPending(source)) return ''
   if (source.renewed)
     return written
-      ? '前に確定した後に、新しい推論の結果が出ました。'
-      : '新しい推論の結果から、下書きを作り直しました。'
-  if (source.sided) return `${sidedReason(source, before)}${written ? '' : REMADE}`
+      ? `前に確定した後に、${wordsOf(source.policy).renewed}。`
+      : `新しい${source.policy ? '方策' : '推論の結果'}から、下書きを作り直しました。`
+  const compared = comparedOf(source)
+  if (compared !== null)
+    return `${comparedReason(compared, source, before)}${written ? '' : REMADE}`
   if (source.measured_name && !isMeasuredAnswer(before))
     return written
       ? `前に確定したときは測れていなかった${groundOf(source)}で、今は測れています。`
@@ -764,6 +765,12 @@ function Ready({
   const bringNotice = useCallback(() => {
     requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
   }, [])
+
+  /** 方策を動かし始めた後に, 環境を確かめたことが入ったテーマを読み直す (欄に書いた文は残る) */
+  const reload = async () => {
+    const reply = await readSource(project)
+    if (reply.ok) setLoaded(reply.body)
+  }
 
   const post = (body: AnswerBody) =>
     callStudio<Answered>('POST', `/problems/${encodeURIComponent(project)}/answer`, body)
@@ -851,6 +858,8 @@ function Ready({
     )
 
   const { theme, undecided } = source
+  const words = wordsOf(source.policy)
+  const compared = comparedOf(source)
   const pending = isPending(source)
   const question = askedOf(source)
   const order = theme === null ? 1 : theme.questions.findIndex((item) => item === question) + 1
@@ -870,10 +879,10 @@ function Ready({
   const start = startOf(source, form)
   const origin =
     source.previous !== null && pending
-      ? '引き継ぐモデルを作った問題'
+      ? `引き継ぐ${words.thing}を${words.made}問題`
       : start === null
         ? '今の問題'
-        : `前のモデルを作った問題${start.name === null ? '' : `「${start.name}」`}`
+        : `前の${words.thing}を${words.made}問題${start.name === null ? '' : `「${start.name}」`}`
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -882,12 +891,10 @@ function Ready({
     !waiting || measuring.measured !== null
       ? null
       : measuring.starting
-        ? source.sided
-          ? '前のモデルとの見比べを読み終えると、確定できます。'
-          : `${source.compares ? '前のモデルとの比較を' : ''}測り終えると、確定できます。`
-        : source.sided
-          ? '前のモデルとの見比べを読めていないので、まだ確定できません。上の「もう一度読む」を押してください。'
-          : `${source.compares ? '前のモデルとの比較' : '測った結果'}を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。`
+        ? (compared?.waiting ??
+          `${source.compares ? '前のモデルとの比較を' : ''}測り終えると、確定できます。`)
+        : (compared?.failed ??
+          `${source.compares ? '前のモデルとの比較' : '測った結果'}を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。`)
   const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
   return (
     <form
@@ -920,7 +927,7 @@ function Ready({
           {previous === null
             ? `${draftOrigin(source)}直してから確定してください。確定した答えは、後から見返せます。`
             : source.renewed
-              ? `答えを確定した後に、新しい推論の結果が出ました。${held ? '' : '答えを見直して確定しても、前の答えは残ります。'}`
+              ? `答えを確定した後に、${words.renewed}。${held ? '' : '答えを見直して確定しても、前の答えは残ります。'}`
               : `この問いの答えは、もう確定しています。${held ? '' : '直して確定すると、前の答えも残ります。'}`}
         </p>
       </header>
@@ -1018,7 +1025,14 @@ function Ready({
         )}
       </Card>
 
-      {source.sided ? (
+      {source.trial ? (
+        <TrialsCard
+          source={source}
+          asked={measureBody(source, form)}
+          measuring={measuring}
+          onStarted={reload}
+        />
+      ) : source.sided ? (
         <SidesCard
           source={source}
           kind={form.kind}
@@ -1080,7 +1094,7 @@ function Ready({
           label="分かったこと"
           hint={
             pending && measuring.starting
-              ? `${source.sided ? '読み' : '測り'}終えると下書きが入ります。先に書いた文は替えません。`
+              ? `${compared === null ? '測り' : '読み'}終えると下書きが入ります。先に書いた文は替えません。`
               : undefined
           }
           error={errors.answer}
@@ -1099,11 +1113,7 @@ function Ready({
       <Card title="根拠">
         {evidence.length === 0 ? (
           <p className="text-[15px] text-ink-2">
-            {source.sided
-              ? '前のモデルとの見比べを読み終えると入ります。'
-              : source.measures
-                ? '測り終えると入ります。'
-                : 'この問題には、推論の結果がありません。'}
+            {source.measures ? (compared?.evidence ?? '測り終えると入ります。') : words.none}
           </p>
         ) : (
           <ul className="-my-2 flex flex-col">
@@ -1117,6 +1127,9 @@ function Ready({
             ))}
           </ul>
         )}
+        {source.environment !== null && source.result !== null && (
+          <p className="text-[15px] text-ink-2">{source.environment}</p>
+        )}
       </Card>
 
       <Card title="限界" lead="この答えが当てはまらない場合や、まだ確かめていないことです。">
@@ -1125,7 +1138,7 @@ function Ready({
           limits={form.limits}
           lead={
             source.measures && source.compares
-              ? '前のモデルとの比較の注意のうち、限界に入っていないものがあります。'
+              ? `前の${words.thing}との比較の注意のうち、限界に入っていないものがあります。`
               : '測った結果と線の注意のうち、限界に入っていないものがあります。'
           }
           // 測らずに確定した答えをそのまま使うときは, 後から注意を足すようには勧めない
@@ -1148,7 +1161,7 @@ function Ready({
 
       <Card
         title="次の問い"
-        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}の${words.passed}と設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">
@@ -1185,7 +1198,7 @@ function Ready({
             <TextArea
               {...props}
               rows={1}
-              placeholder="例: 学習に使う項目を足すと、さらに良くなるか"
+              placeholder={words.example}
               value={form.nextText}
               onChange={(event) => change('nextText', event.target.value)}
             />
@@ -1221,6 +1234,7 @@ function Ready({
           busy={busy}
           waiting={waiting}
           decided={source.result !== null}
+          policy={source.policy}
           label={action}
           onOpenStage={onOpenStage}
         >
@@ -1252,6 +1266,7 @@ function Submit({
   busy,
   waiting,
   decided,
+  policy,
   label,
   onOpenStage,
   children,
@@ -1264,13 +1279,16 @@ function Submit({
   busy: boolean
   /** 評価用の行で測り終えるのを待っているか */
   waiting: boolean
-  /** 推論の結果があるか (あれば, 戻る先が無いときに推論の段階を勧めない) */
+  /** 推論の結果か学習した方策があるか (あれば, 戻る先が無いときに段階を勧めない) */
   decided: boolean
+  /** 強化学習で学習した方策の問題か (戻る先は, 推論の段階でなく学習・評価の段階になる) */
+  policy: boolean
   label: string
   onOpenStage: AnswerActions['onOpenStage']
   children: ReactNode
 }) {
   const leaves = stuck !== null && (stuck.path !== null || !decided)
+  const stage = policy ? 'train' : 'infer'
   return (
     <>
       <div className="flex flex-wrap gap-3">
@@ -1281,11 +1299,11 @@ function Submit({
         )}
         {leaves && (
           <a
-            href={stagePathUrl('infer', stuck.path, project)}
-            onClick={(event) => plainClick(event, () => onOpenStage('infer', stuck.path))}
+            href={stagePathUrl(stage, stuck.path, project)}
+            onClick={(event) => plainClick(event, () => onOpenStage(stage, stuck.path))}
             className={held ? SECONDARY : PRIMARY}
           >
-            {stuck.path === null ? '推論の段階を開く' : '推論の結果を開く'}
+            {stuck.path === null ? `${labelOf(stage)}の段階を開く` : '推論の結果を開く'}
           </a>
         )}
       </div>

@@ -45,6 +45,11 @@ from ml_studio.theme_results import (
 )
 from ml_studio.theme_rows import NO_BUNDLE, Unmatched, answer_bundle
 from ml_studio.theme_store import Attached, ThemeError
+from ml_studio.theme_trials import (
+    TRIAL_LIMITS,
+    UNCHECKED_LINE,
+    trial_limits,
+)
 
 # 見比べられる出力の形と, 推論パッケージの種類 (推論の段階の値)
 SIDED_FORM = "image"
@@ -416,7 +421,9 @@ def sided_evidence(measured: Measured, problem: str) -> dict[str, Any]:
     return evidence
 
 
-def fixed_limits(measured: Optional[Measured]) -> list[str]:
+def fixed_limits(
+    measured: Optional[Measured], unchecked: Optional[bool] = None
+) -> list[str]:
     """
     確定する答えの限界に, 必ず残す文を返す関数
 
@@ -424,15 +431,21 @@ def fixed_limits(measured: Optional[Measured]) -> list[str]:
     ----------
     measured: Optional[Measured]
         今の結果. 測らない問いでは None
+    unchecked: Optional[bool] = None
+        方策の問題で, 線に届いているかを確かめていないか. 方策の問題でなければ None
 
     Returns
     ----------
     limits: list[str]
         見比べて答える問いで, 見比べていなければそのこと, 見比べたら見た人の数と
-        組を足したこと. ほかの問いでは空
+        組を足したこと. 方策を動かして比べる問いでは trial_limits の値. 線を確かめて
+        いなければそのこと. ほかの問いでは空
     """
+    lined = [UNCHECKED_LINE] if unchecked else []
+    if measured is not None and measured.trials is not None:
+        return trial_limits(measured) + lined
     if measured is None or measured.sides is None:
-        return []
+        return lined
     limits = (
         [NOT_COMPARED]
         if measured.reply is None
@@ -442,7 +455,9 @@ def fixed_limits(measured: Optional[Measured]) -> list[str]:
     return limits
 
 
-def unfit_limits(measured: Optional[Measured]) -> list[str]:
+def unfit_limits(
+    measured: Optional[Measured], unchecked: Optional[bool] = None
+) -> list[str]:
     """
     前の答えの限界にあっても, 今は当てはまらない文を返す関数
 
@@ -450,23 +465,34 @@ def unfit_limits(measured: Optional[Measured]) -> list[str]:
     ----------
     measured: Optional[Measured]
         今の結果. 測らない問いでは None
+    unchecked: Optional[bool] = None
+        fixed_limits と同じ
 
     Returns
     ----------
     limits: list[str]
         見比べて答える問いで, 今の様子に合わない見比べの文 (見比べ終えていれ
-        ば見比べていないこと, 組を足せたなら足せなかったことなど). ほかの問い
-        では空
+        ば見比べていないこと, 組を足せたなら足せなかったことなど). 方策を動か
+        して比べる問いでは, 比べ終えていれば比べていないことと, 範囲を後から決
+        めていなければそのこと. ほかの問いでは空
     """
-    if measured is None or measured.sides is None:
-        return []
+    lined = [UNCHECKED_LINE] if unchecked is False else []
+    if measured is None:
+        return lined
+    if measured.sides is None and measured.trials is None:
+        return lined
     fixed = fixed_limits(measured)
-    limits = [limit for limit in SIDED_LIMITS if limit not in fixed]
+    texts = TRIAL_LIMITS if measured.sides is None else SIDED_LIMITS
+    limits = [limit for limit in texts if limit not in fixed] + lined
 
     return limits
 
 
-def with_fixed(conclusion: Draft, measured: Optional[Measured]) -> Draft:
+def with_fixed(
+    conclusion: Draft,
+    measured: Optional[Measured],
+    unchecked: Optional[bool] = None,
+) -> Draft:
     """
     確定する答えの限界に, 必ず残す文を入れる関数
 
@@ -479,16 +505,20 @@ def with_fixed(conclusion: Draft, measured: Optional[Measured]) -> Draft:
         確定する答え
     measured: Optional[Measured]
         今の結果. 測らない問いでは None
+    unchecked: Optional[bool] = None
+        fixed_limits と同じ
 
     Returns
     ----------
     fixed: Draft
         足りない文を頭に足し, 当てはまらない文を外した答え
     """
-    unfit = unfit_limits(measured)
+    unfit = unfit_limits(measured, unchecked)
     limits = [limit for limit in conclusion.limits if limit not in unfit]
     missing = [
-        limit for limit in fixed_limits(measured) if limit not in limits
+        limit
+        for limit in fixed_limits(measured, unchecked)
+        if limit not in limits
     ]
     fixed = conclusion.model_copy(update={"limits": [*missing, *limits]})
 

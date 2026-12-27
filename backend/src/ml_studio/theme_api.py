@@ -39,6 +39,7 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeInput,
+    compares_policies,
     review_marks,
 )
 from ml_studio.theme_results import is_answered
@@ -371,7 +372,8 @@ def theme_links(
         か), next (この答えを前提にした問いの question, text, problem. 問題が
         今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
         無いか消えていれば problem は None. 問いが無ければ None), passed
-        (問題を作ったときに渡したデータの記録. 無ければ None) への表
+        (問題を作ったときに渡したデータの記録. 無ければ None), policy (推論の
+        結果でなく, 学習した方策から答える問いか) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -400,6 +402,7 @@ def theme_links(
                 "order": order,
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
+                "policy": compares_policies(theme, question),
                 "passed": passed.model_dump() if passed else None,
                 "next": {
                     "question": after[0].id,
@@ -960,7 +963,7 @@ def add_theme_routes(
                 found, question, wait=is_answered(body.evidence)
             )
             check_answer(standing, question.kind, body)
-            body = with_fixed(body, standing.measured)
+            body = with_fixed(body, standing.measured, standing.unchecked)
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body, needs_line, carried
