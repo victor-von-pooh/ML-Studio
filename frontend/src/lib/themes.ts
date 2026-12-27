@@ -269,8 +269,8 @@ export function dayOf(value: string | null): string {
 export const sideOf = (better: Better) => (better === 'higher' ? '以上' : '以下')
 
 /** 線を文にする (「誤差が 0.5 以下なら使ってよい」) */
-export const lineText = (metric: Metric, line: number) =>
-  `${metric.name} が ${line} ${sideOf(metric.better)}なら使ってよい`
+export const lineText = (metric: Metric, line: number, names: ScreenNames | null) =>
+  `${nameOf(names?.metrics, metric.name)} が ${line} ${sideOf(metric.better)}なら使ってよい`
 
 /** 2 つの値が, 書いてある中身として同じか (キーの順の違いは見ない) */
 export function sameValue(first: unknown, second: unknown): boolean {
@@ -471,18 +471,23 @@ export function takesRows(theme: Theme, question: Question): boolean {
  *
  * @param before - 答えを確定したときの評価
  * @param now - 今の評価
+ * @param names - 測る項目の名前の表 (読めていなければ null)
  * @returns 変わった所の文 (変わっていなければ空)
  */
 export function evaluationChanges(
   before: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
   now: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
+  names: ScreenNames | null,
 ): string[] {
+  const shown = (metric: Metric) => nameOf(names?.metrics, metric.name)
   const changes: string[] = []
   const same = [now.data, now.set_aside?.original].some((data) => sameValue(before.data, data))
   if (before.metric.name !== now.metric.name)
-    changes.push(`測る項目が「${before.metric.name}」から「${now.metric.name}」に変わりました。`)
+    changes.push(
+      `測る項目が「${shown(before.metric)}」から「${shown(now.metric)}」に変わりました。`,
+    )
   else if (before.metric.better !== now.metric.better)
-    changes.push(`「${now.metric.name}」の良い向きが変わりました。`)
+    changes.push(`「${shown(now.metric)}」の良い向きが変わりました。`)
   if (!same)
     changes.push(
       before.set_aside && before.set_aside.original.source === now.set_aside?.original.source
@@ -539,9 +544,10 @@ function lineChanges(
  *
  * @param theme - テーマ
  * @param question - テーマの中の問い
+ * @param names - 測る項目の名前の表 (読めていなければ null)
  * @returns 変わった所の文 (見直しが必要でなければ空)
  */
-export function reviewTexts(theme: Theme, question: Question): string[] {
+export function reviewTexts(theme: Theme, question: Question, names: ScreenNames | null): string[] {
   const basis = question.kept?.basis ?? latestOf(question)?.basis ?? null
   const texts = question.marks.flatMap((mark) => {
     if (mark.target === 'premise')
@@ -551,7 +557,7 @@ export function reviewTexts(theme: Theme, question: Question): string[] {
     const now = theme.evaluations.find((item) => item.id === mark.id)
     if (now === undefined) return []
     return now.id === basis.evaluation.id
-      ? evaluationChanges(basis.evaluation, now)
+      ? evaluationChanges(basis.evaluation, now, names)
       : ['別の評価で測ることになりました。']
   })
   // 変わった所を言い表せなくても, 見直しが必要なことは伝える
@@ -599,7 +605,7 @@ export function themeChanges(
       theme.evaluations.find((item) => item.id === question.evaluation)
     const [first, second] = [used(before, old), used(after, now)]
     if (first !== undefined && second !== undefined)
-      changes.push(...evaluationChanges(first, second))
+      changes.push(...evaluationChanges(first, second, names))
     changes.push(...confirmed(old.conclusions.length))
   }
   const others = (theme: Theme) =>

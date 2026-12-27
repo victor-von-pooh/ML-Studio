@@ -14,6 +14,7 @@ import {
   measuringOf,
   secondOf,
   sourceOf,
+  takenOf,
   themeOf,
 } from './test/themes'
 
@@ -291,6 +292,17 @@ describe('前のモデルと同じ行で測るとき', () => {
   })
 })
 
+it('線の欄と差の範囲の欄は, 測る項目を比較の表と同じ名前で出す', async () => {
+  const theme = measuringOf().theme!
+  const evaluations = [takenOf({ metric: { name: 'mae', better: 'lower' } })]
+  await open([measuringOf({ theme: { ...theme, evaluations } })], [[200, measuredOf()]])
+  await headline()
+  const line = await screen.findByText('MAE')
+  expect(line.parentElement).toHaveTextContent('MAEが以下なら使ってよい')
+  fireEvent.click(radio('どれにするか'))
+  expect(screen.getByText(/MAE の差で書いてください。/)).toBeInTheDocument()
+})
+
 describe('答えを確定した後に見直すとき', () => {
   const past = conclusionOf({
     answer: '使ってよい線に届いています。前のモデルより良い。店長も納得。',
@@ -378,6 +390,62 @@ describe('答えを確定した後に見直すとき', () => {
         limits: past.limits,
       },
     })
+  })
+
+  it('書いた文が残っている間は, 下書きを作り直したとは言わない', async () => {
+    const draft = { ...measuredOf().draft, answer: '線に届いていません。', verdict: 'bad' as const }
+    const last = `${day}「${past.answer}」です。`
+    const cases: [source: Partial<AnswerSource>, name: string | null, both: [string, string]][] = [
+      [
+        {},
+        '評価用の行で測った結果',
+        [
+          '測った結果から言えることが、前に確定したときから変わりました。',
+          '測った結果から言えることが、前に確定したときから変わったので、下書きを作り直しました。',
+        ],
+      ],
+      [
+        {},
+        null,
+        [
+          '前に測った結果が今も正しいかを確かめられません。',
+          '前に測った結果が今も正しいかを確かめられないので、下書きを作り直しました。',
+        ],
+      ],
+      [
+        { renewed: true },
+        '評価用の行で測った結果',
+        [
+          '前に確定した後に、新しい推論の結果が出ました。',
+          '新しい推論の結果から、下書きを作り直しました。',
+        ],
+      ],
+    ]
+    for (const [changed, name, [kept, remade]] of cases)
+      for (const [choice, reason] of [
+        ['書いた文を使う', kept],
+        ['新しい下書きに替える', remade],
+      ] as const) {
+        await open(
+          [{ ...reviewing(), ...changed }],
+          [
+            [200, measuredOf()],
+            [200, measuredOf({ draft, name, verdicts: ['bad'] })],
+          ],
+        )
+        await headline()
+        write('分かったこと', '使ってよい線に届いています。店長も納得。')
+        write('線', '0.3')
+        await waitFor(() => expect(radio('使えない')).toBeChecked())
+        // 知らせが変わったことを伝えているので, 前の答えだけを出す
+        expect(screen.getByRole('alert')).toBeInTheDocument()
+        expect(screen.getByText(last)).toBeInTheDocument()
+        press(choice)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.getByText(`${reason}${last}`)).toBeInTheDocument()
+        cleanup()
+        localStorage.clear()
+      }
   })
 })
 

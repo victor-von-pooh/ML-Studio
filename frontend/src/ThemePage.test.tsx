@@ -309,6 +309,26 @@ describe('見直しが必要な問い', () => {
 })
 
 describe('問いと評価を直す', () => {
+  it('測る項目は, 線の文と評価と線の欄で同じ名前にする', async () => {
+    const evaluations = [
+      evaluationOf({
+        metric: { name: 'mae', better: 'lower' },
+        guards: [{ name: 'mae', better: 'lower', line: 900 }],
+      }),
+    ]
+    const marks = [{ target: 'evaluation' as const, id: evaluations[0]!.id }]
+    await open([themeOf({ evaluations, questions: [firstOf({ marks })] })])
+    await waitFor(() => expect(cards()[0]).toHaveTextContent('線: MAE が 0.5 以下なら使ってよい'))
+    expect(cards()[0]).toHaveTextContent('測る項目が「誤差」から「MAE」に変わりました。')
+    const evaluation = screen.getByTestId('theme-evaluation')
+    expect(evaluation).toHaveTextContent('MAE (小さいほど良い)')
+    expect(evaluation).toHaveTextContent('MAE が 900 以下')
+    fireEvent.click(screen.getByRole('button', { name: '1 つ目の問いを直す' }))
+    expect(
+      screen.getByText('「MAE」の値です。これ以下なら使ってよいとします。'),
+    ).toBeInTheDocument()
+  })
+
   it('線を直す前に見直しが必要になることを知らせ, 文だけなら知らせない. 前提は受け取ったまま送る', async () => {
     const question = secondOf({
       premises: [{ question: FIRST, conclusion: 1 }],

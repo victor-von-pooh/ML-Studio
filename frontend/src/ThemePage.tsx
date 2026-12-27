@@ -207,6 +207,7 @@ function QuestionForm({
   save: Save
   onDone: () => void
 }) {
+  const names = useScreenNames()
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
   const [form, change] = useEdit({
     text: question.text,
@@ -253,7 +254,7 @@ function QuestionForm({
       {question.kind === 'usable' && evaluation !== undefined && (
         <Field
           label="使ってよいと言える線"
-          hint={`「${evaluation.metric.name}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
+          hint={`「${nameOf(names?.metrics, evaluation.metric.name)}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
           error={line === undefined ? '線は数で書いてください。' : undefined}
         >
           {(props) => (
@@ -408,8 +409,8 @@ function QuestionCard({
   const latest = latestOf(question)
   const project = openable(question)
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
-  const reviews = reviewTexts(theme, question)
   const names = useScreenNames()
+  const reviews = reviewTexts(theme, question, names)
   const run = (work: () => Promise<unknown>) => async () => {
     setBusy(true)
     await work()
@@ -455,7 +456,7 @@ function QuestionCard({
             {question.text}
           </h3>
           {question.line !== null && evaluation !== undefined && (
-            <p className="mt-1 text-[15px] text-ink-2">{`線: ${lineText(evaluation.metric, question.line)}`}</p>
+            <p className="mt-1 text-[15px] text-ink-2">{`線: ${lineText(evaluation.metric, question.line, names)}`}</p>
           )}
           {question.compare.length > 0 && (
             <p className="mt-1 text-[15px] text-ink-2">{`比べるもの: ${question.compare.join('、')}`}</p>
@@ -614,7 +615,7 @@ function EvaluationEdit({
     onDone,
   )
   const affected =
-    evaluationChanges(evaluation, sent).length > 0
+    evaluationChanges(evaluation, sent, names).length > 0
       ? theme.questions.filter(
           (item) => item.evaluation === evaluation.id && latestOf(item) !== null,
         )
@@ -799,7 +800,7 @@ function EvaluationView({
       </div>
       <dl className="flex flex-col gap-1.5">
         <Row label="測る項目">
-          {`${evaluation.metric.name} (${nameOf(names?.betters, evaluation.metric.better)})`}
+          {`${nameOf(names?.metrics, evaluation.metric.name)} (${nameOf(names?.betters, evaluation.metric.better)})`}
         </Row>
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
         {source !== null && (
@@ -824,7 +825,7 @@ function EvaluationView({
             {evaluation.guards
               .map(
                 (item) =>
-                  `${item.name} が ${item.line} ${item.better === 'higher' ? '以上' : '以下'}`,
+                  `${nameOf(names?.metrics, item.name)} が ${item.line} ${item.better === 'higher' ? '以上' : '以下'}`,
               )
               .join('、')}
           </Row>

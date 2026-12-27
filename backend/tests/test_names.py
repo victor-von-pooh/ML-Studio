@@ -148,6 +148,9 @@ def test_theme_names_match_copy() -> None:
     テーマの名前の表が, 画面のテストのコピー
     (frontend/src/test/theme-names.json) と同じことを確かめる関数
 
+    測る項目の名前は多く, ML-Quest が足すたびにコピーを直すことになるので,
+    コピーには画面のテストで使うものだけを置く
+
     Parameters
     ----------
     None
@@ -158,4 +161,10 @@ def test_theme_names_match_copy() -> None:
     """
     root = Path(__file__).resolve().parents[2]
     copy = root / "frontend" / "src" / "test" / "theme-names.json"
-    assert THEME_NAMES == json.loads(copy.read_text(encoding="utf-8"))
+    copied = json.loads(copy.read_text(encoding="utf-8"))
+    metrics = copied.pop("metrics")
+    assert metrics["mae"] == "MAE"
+    assert metrics.items() <= THEME_NAMES["metrics"].items()
+    assert copied == {
+        key: table for key, table in THEME_NAMES.items() if key != "metrics"
+    }

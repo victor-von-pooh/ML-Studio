@@ -81,9 +81,15 @@ describe('テーマの値の読み方', () => {
   })
 
   it('線は, 良い向きを「以下」か「以上」にした文にする', () => {
-    expect(lineText({ name: '誤差', better: 'lower' }, 0.5)).toBe('誤差 が 0.5 以下なら使ってよい')
-    expect(lineText({ name: '正解率', better: 'higher' }, 0.9)).toBe(
+    expect(lineText({ name: '誤差', better: 'lower' }, 0.5, names)).toBe(
+      '誤差 が 0.5 以下なら使ってよい',
+    )
+    expect(lineText({ name: '正解率', better: 'higher' }, 0.9, null)).toBe(
       '正解率 が 0.9 以上なら使ってよい',
+    )
+    // 比較の表と同じ名前にする
+    expect(lineText({ name: 'mae', better: 'lower' }, 200, names)).toBe(
+      'MAE が 200 以下なら使ってよい',
     )
   })
 
@@ -117,7 +123,7 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
           conclusionOf({ basis: { ...basis, question: { ...basis.question, line: before } } }),
         ],
       })
-      return reviewTexts(themeOf({ questions: [question] }), question)
+      return reviewTexts(themeOf({ questions: [question] }), question, names)
     }
     expect(texts(null, 0.4)).toEqual(['線を 0.4 に決めました。'])
     expect(texts(0.5, 0.4)).toEqual(['線が 0.5 から 0.4 に変わりました。'])
@@ -126,7 +132,7 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
 
   it('評価は変わった所だけを出し, 名前だけの直しは変わったと数えない', () => {
     const before = evaluationOf()
-    expect(evaluationChanges(before, evaluationOf({ name: '別の名前' }))).toEqual([])
+    expect(evaluationChanges(before, evaluationOf({ name: '別の名前' }), names)).toEqual([])
     expect(
       evaluationChanges(
         before,
@@ -135,18 +141,27 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
           data: { source: '/data/new.csv', loader: null, options: null },
           guards: [{ name: '時間', better: 'lower', line: 1 }],
         }),
+        names,
       ),
     ).toEqual([
       '測る項目が「誤差」から「売り切れの数」に変わりました。',
       '評価のデータが変わりました。',
       '守る線が変わりました。',
     ])
+    const metric = (name: string, better: 'lower' | 'higher') =>
+      evaluationOf({ metric: { name, better } })
+    expect(evaluationChanges(metric('accuracy', 'higher'), metric('mae', 'lower'), names)).toEqual([
+      '測る項目が「accuracy」から「MAE」に変わりました。',
+    ])
+    expect(evaluationChanges(metric('mae', 'higher'), metric('mae', 'lower'), names)).toEqual([
+      '「MAE」の良い向きが変わりました。',
+    ])
   })
 
   it('同じデータから評価に使う行を取り分けたことは, 変わったと数えない', () => {
-    expect(evaluationChanges(evaluationOf(), takenOf())).toEqual([])
+    expect(evaluationChanges(evaluationOf(), takenOf(), names)).toEqual([])
     const metric = { name: '売り切れの数', better: 'lower' as const }
-    expect(evaluationChanges(evaluationOf(), takenOf({ metric }))).toEqual([
+    expect(evaluationChanges(evaluationOf(), takenOf({ metric }), names)).toEqual([
       '測る項目が「誤差」から「売り切れの数」に変わりました。',
     ])
     // 別のデータから取り分けたか, 取り分けた後にデータを替えたなら変わっている
@@ -156,23 +171,23 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
       [takenOf(), other],
       [takenOf(), evaluationOf()],
     ] as const)
-      expect(evaluationChanges(before, now)).toEqual(['評価のデータが変わりました。'])
+      expect(evaluationChanges(before, now, names)).toEqual(['評価のデータが変わりました。'])
   })
 
   it('同じデータから別の行を取り分け直したら, 評価に使う行が変わったと書く', () => {
     const data = { source: '/store/again/sales_evaluation.csv', loader: 'csv', options: {} }
-    expect(evaluationChanges(takenOf(), takenOf({ data }))).toEqual([
+    expect(evaluationChanges(takenOf(), takenOf({ data }), names)).toEqual([
       '評価に使う行が変わりました。',
     ])
     const { set_aside } = takenOf()
     const original = { source: '/data/new.csv', loader: null, options: null }
     const moved = takenOf({ data, set_aside: { ...set_aside!, original } })
-    expect(evaluationChanges(takenOf(), moved)).toEqual(['評価のデータが変わりました。'])
+    expect(evaluationChanges(takenOf(), moved, names)).toEqual(['評価のデータが変わりました。'])
   })
 
   it('前提の答えが変わった問いは, どの問いの答えかを出す', () => {
     const question = secondOf({ marks: [{ target: 'premise', id: FIRST }] })
-    expect(reviewTexts(themeOf(), question)).toEqual([
+    expect(reviewTexts(themeOf(), question, names)).toEqual([
       '前提にした 1 つ目の問いの答えが変わりました。',
     ])
   })
@@ -187,14 +202,22 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
         basis: { ...basis, question: { ...basis.question, line: 0.4 } },
       },
     })
-    expect(reviewTexts(themeOf(), question)).toEqual(['線が 0.4 から 0.3 に変わりました。'])
+    expect(reviewTexts(themeOf(), question, names)).toEqual(['線が 0.4 から 0.3 に変わりました。'])
+  })
+
+  it('評価を直した問いは, 変わった所を比較の表と同じ名前で出す', () => {
+    const evaluations = [evaluationOf({ metric: { name: 'mae', better: 'lower' } })]
+    const question = firstOf({ marks: [evaluationMark] })
+    expect(reviewTexts(themeOf({ evaluations }), question, names)).toEqual([
+      '測る項目が「誤差」から「MAE」に変わりました。',
+    ])
   })
 
   it('変わった所を言い表せなくても, 見直しが必要なことは伝え, 必要が無ければ空にする', () => {
-    expect(reviewTexts(themeOf(), firstOf({ marks: [evaluationMark] }))).toEqual([
+    expect(reviewTexts(themeOf(), firstOf({ marks: [evaluationMark] }), names)).toEqual([
       '答えの元にしたものが変わりました。',
     ])
-    expect(reviewTexts(themeOf(), firstOf())).toEqual([])
+    expect(reviewTexts(themeOf(), firstOf(), names)).toEqual([])
   })
 })
 
@@ -391,7 +414,7 @@ describe('答えを書いている間に変わった所の文', () => {
   it('目指すこと, 問い, 評価, 新しい答えの変わった所を並べる', () => {
     const after = themeOf({
       goal: '欠品を減らす',
-      evaluations: [evaluationOf({ method: 'human' })],
+      evaluations: [evaluationOf({ metric: { name: 'mae', better: 'lower' }, method: 'human' })],
       questions: [
         firstOf({
           text: '休日の発注にも使ってよいか',
@@ -410,6 +433,7 @@ describe('答えを書いている間に変わった所の文', () => {
       'この問いの文が「休日の発注にも使ってよいか」に変わりました。',
       '問い方が「どうなっているか」に変わりました。',
       '線が 0.5 から 0.4 に変わりました。',
+      '測る項目が「誤差」から「MAE」に変わりました。',
       '測り方が変わりました。',
       'この問いの答えは、「使えない。」で確定されました。',
     ])

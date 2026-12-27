@@ -675,7 +675,7 @@ export function sourceChanges(
     changes.push(...questionChanges(sent.question, question, names))
     if (question.kind === 'usable')
       changes.push(
-        ...evaluationChanges({ ...evaluation, metric: sent.evaluation.metric }, evaluation),
+        ...evaluationChanges({ ...evaluation, metric: sent.evaluation.metric }, evaluation, names),
       )
   }
   return changes

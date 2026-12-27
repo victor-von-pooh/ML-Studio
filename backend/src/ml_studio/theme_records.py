@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal, Optional
 
 from ml_quest import (
     MEASURE_METHOD_NAMES,
+    METRIC_NAMES,
     QUESTION_KIND_NAMES,
     USABLE_NAMES,
     evaluation_version,
@@ -70,6 +71,7 @@ THEME_NAMES = {
     "betters": BETTER_NAMES,
     "answer_verdicts": VERDICT_NAMES,
     "evidence_kinds": EVIDENCE_NAMES,
+    "metrics": METRIC_NAMES,
 }
 
 # 文の字数の上限

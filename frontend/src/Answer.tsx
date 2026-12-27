@@ -408,7 +408,7 @@ function VerdictFields({
               onChange={onMetric}
             />
           ) : (
-            <span className="font-medium break-words">{metric.name}</span>
+            <span className="font-medium break-words">{nameOf(names?.metrics, metric.name)}</span>
           )}
           <span>が</span>
           <TextInput
@@ -490,11 +490,12 @@ function MarginField({
   error: string | undefined
   onChange: (value: string) => void
 }) {
+  const names = useScreenNames()
   const example = metric === 'accuracy' ? '例えば 0.01 は、100 件あたり 1 件の差です。' : ''
   return (
     <Field
       label="気にしない差の範囲"
-      hint={`差の幅がこの範囲に収まれば、どちらを選んでも変わらないと答えます。${metric} の差で書いてください。${example}空のままでも確定できます。`}
+      hint={`差の幅がこの範囲に収まれば、どちらを選んでも変わらないと答えます。${nameOf(names?.metrics, metric)} の差で書いてください。${example}空のままでも確定できます。`}
       error={error}
     >
       {(props) => (
@@ -652,12 +653,24 @@ function draftOrigin(source: AnswerSource): string {
   return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
 }
 
-/** 前に確定した答えを, 欄に入れずに横へ出す理由の文 */
-function replacedReason(source: AnswerSource): string {
+/**
+ * 前に確定した答えを, 欄に入れずに横へ出す理由の文
+ *
+ * @param source - 画面の元の値
+ * @param written - 使う人が書いた文が欄に入っているか (下書きを作り直したとは言わない)
+ */
+function replacedReason(source: AnswerSource, written: boolean): string {
   if (isPending(source)) return ''
-  if (source.renewed) return '新しい推論の結果から、下書きを作り直しました。'
-  return source.measured_name
-    ? '測った結果から言えることが、前に確定したときから変わったので、下書きを作り直しました。'
+  if (source.renewed)
+    return written
+      ? '前に確定した後に、新しい推論の結果が出ました。'
+      : '新しい推論の結果から、下書きを作り直しました。'
+  if (source.measured_name)
+    return written
+      ? '測った結果から言えることが、前に確定したときから変わりました。'
+      : '測った結果から言えることが、前に確定したときから変わったので、下書きを作り直しました。'
+  return written
+    ? '前に測った結果が今も正しいかを確かめられません。'
     : '前に測った結果が今も正しいかを確かめられないので、下書きを作り直しました。'
 }
 
@@ -791,12 +804,14 @@ function Ready({
   const order = theme === null ? 1 : theme.questions.findIndex((item) => item === question) + 1
   const previous = previousOf(source)
   const replaced = replacedAnswer(source)
-  const reviews = theme === null || question === null ? [] : reviewTexts(theme, question)
+  const reviews = theme === null || question === null ? [] : reviewTexts(theme, question, names)
   const following = followingOf(source)
   const evidence = evidenceOf(source)
   const unsent = unsentOf(source, draft)
   const stuck = isStuck(source, form)
   const held = isHeld(source, form)
+  // 書いた文か選んだ答えが今の結果に合うかを, 確かめてもらう知らせを出すか
+  const notified = outdated !== null && !held
   // 前の答えのまま, 次の問いだけを足すか
   const unchanged = held || isUnchanged(source, form)
   const hasNext = form.nextText.trim() !== ''
@@ -962,7 +977,7 @@ function Ready({
             }}
           />
         )}
-        {outdated !== null && !held && (
+        {notified && (
           <OutdatedNotice
             outdated={outdated}
             draft={source.draft.answer}
@@ -972,7 +987,8 @@ function Ready({
         )}
         {replaced !== null && (
           <p className="text-[15px] text-ink-2">
-            {`${replacedReason(source)}前の答え（${dayOf(replaced.confirmed_at)} に確定）は「${replaced.answer}」です。`}
+            {/* 知らせが同じことを伝えている間は, 前の答えだけを出す */}
+            {`${notified ? '' : replacedReason(source, draft.touched.answer !== undefined)}前の答え（${dayOf(replaced.confirmed_at)} に確定）は「${replaced.answer}」です。`}
           </p>
         )}
         {form.kind === 'usable' && (
