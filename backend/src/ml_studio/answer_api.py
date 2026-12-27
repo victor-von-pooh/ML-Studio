@@ -36,7 +36,6 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
-from ml_studio.theme_gains import loses_gain
 from ml_studio.theme_measures import (
     Measures,
     Standing,
@@ -85,6 +84,7 @@ from ml_studio.theme_records import (
 from ml_studio.theme_reports import (
     UNCOMPARED,
     is_improved,
+    is_worsened,
     measured_cautions,
     measured_draft,
     red_result,
@@ -117,8 +117,8 @@ from ml_studio.theme_separate import (
 from ml_studio.theme_sides import (
     SIDED_NAME,
     fixed_limits,
-    is_chosen,
     is_eyed,
+    preferred,
     sided_draft,
     unfit_limits,
     with_fixed,
@@ -193,7 +193,7 @@ UNFILLED: dict[str, Any] = {
     "fixed": (),
     "unfit": (),
     "improved": False,
-    "loses_gain": False,
+    "worsened": False,
 }
 
 
@@ -414,7 +414,8 @@ def answer_parts(
         ついての注意), fixed (fixed_limits の値. 下書きの limits には入れな
         い), unfit (unfit_limits の値), improved (is_improved の値. 測れてい
         なければ False. 見比べた問いでは, 新しいモデルのほうが良いと言えれば
-        True), loses_gain (測った結果で, 前のモデルより得が減ったか)
+        True), worsened (前のモデルのほうが良いと言えるか, 前のモデルより得が減っ
+        たか)
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -425,7 +426,7 @@ def answer_parts(
     limits = limit_drafts(ground.detail)
     moving = ground.method() == PERIOD_METHOD
     cautions: list[str] = []
-    improved = loses = False
+    improved = worsened = False
     if ground.policy is not None and result is not None:
         results = ground.policy.trained.results
         answer = outcome_draft(results)
@@ -435,14 +436,16 @@ def answer_parts(
     if measured is not None and measured.trials is not None:
         if measured.reply is not None:
             answer = trial_draft(measured, asked)
-            improved = answer_of(measured.reply) == "first"
+            chosen = answer_of(measured.reply)
+            improved, worsened = chosen == "first", chosen == "second"
     elif measured is not None and measured.sides is not None:
         if measured.reply is not None:
             answer = sided_draft(measured, asked.kind)
-            improved = is_chosen(measured.reply)
+            chosen = preferred(measured.reply)
+            improved, worsened = chosen == "first", chosen == "second"
     elif measured is not None and measured.reply is not None:
         improved = is_improved(measured.reply, asked.kind)
-        loses = loses_gain(measured.reply)
+        worsened = is_worsened(measured.reply)
         answer = measured_draft(measured.reply)
         cautions = [
             *red_result(measured.reply, ground.source, ground.detail),
@@ -480,7 +483,7 @@ def answer_parts(
         "fixed": fixed_limits(measured, standing.unchecked),
         "unfit": unfit_limits(measured, standing.unchecked),
         "improved": improved,
-        "loses_gain": loses,
+        "worsened": worsened,
     }
 
     return parts
@@ -980,8 +983,7 @@ def add_answer_routes(
             None), reverted (is_reverted の値), draft (goal, question,
             evaluation と, answer_parts の draft), verdicts, undecided,
             ground, needs_line, keeps, cautions, fixed, unfit, improved,
-            loses_gain
-            (answer_parts の値),
+            worsened (answer_parts の値),
             sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)

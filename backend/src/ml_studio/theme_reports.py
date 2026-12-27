@@ -1753,6 +1753,33 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
     return improved
 
 
+def is_worsened(reply: Mapping[str, Any]) -> bool:
+    """
+    測った結果が, 前のモデルより悪くなったかを返す関数
+
+    「使ってよいか」で線に届いていても, 悪くなったモデルから次の問いを始めないため
+    に使う
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    worsened: bool
+        得が減ったか, 前のモデルよりはっきり悪いと測れていれば True. 比べられないと
+        きと, 前のモデルが学習に使った行を見分けられないとき (前のモデルのほうが実際
+        より良く測れているかもしれない) は, 得が減っていなければ False
+    """
+    if gap_reasons(reply) is not None or reply.get("previous_untraced"):
+        return loses_gain(reply)
+    side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])
+    worsened = loses_gain(reply) or side == "missed"
+
+    return worsened
+
+
 def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:
     """
     前のモデルと比べられない理由の, 2 文目からを返す関数

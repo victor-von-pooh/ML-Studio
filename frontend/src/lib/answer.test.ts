@@ -330,8 +330,8 @@ describe('次の問いに引き継ぐモデル', () => {
       expect(picked(source({ improved: true }), { kind })).toBe('new')
       expect(picked(source({ improved: false }), { kind })).toBe('previous')
     }
-    // 線に届いていても, 前より得が減ったなら, 新しいモデルを先に選ばない
-    const lost = source({ improved: false, loses_gain: true })
+    // 線に届いていても, 前より悪くなったなら, 新しいモデルを先に選ばない
+    const lost = source({ improved: false, worsened: true })
     expect(picked(lost)).toBe('previous')
     expect(picked(lost, { kind: 'choose' })).toBe('previous')
     // 測っていなければ, はっきり良いとは言えない

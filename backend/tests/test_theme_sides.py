@@ -472,6 +472,7 @@ def test_counted(
     )
     assert seen["draft"]["answer"] == head + counted
     assert (seen["undecided"], seen["improved"]) == (None, improved)
+    assert seen["worsened"] is not improved
     assert (seen["name"], seen["report"]) == (SIDED_NAME, None)
     assert seen["fixed"] == [ONE_PERSON]
     assert [row["count"] for row in seen["sides"]["rows"]] == [new, old, 3]

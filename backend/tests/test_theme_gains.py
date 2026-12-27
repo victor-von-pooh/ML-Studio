@@ -138,7 +138,7 @@ def test_more_gain(answers: Gaining, metric: dict[str, str]) -> None:
     assert words in draft["answer"]
     assert words in draft["evidence"][0]["text"]
     assert found["improved"] is (metric is PRECISION)
-    assert found["loses_gain"] is False
+    assert found["worsened"] is False
 
 
 def test_less_gain(answers: Gaining) -> None:
@@ -163,14 +163,14 @@ def test_less_gain(answers: Gaining) -> None:
     assert "一方で、得は、測った 1 行あたり 48 円減りました。" in text
     assert "減ったとはまだ言えません" in text
     assert "新しいモデルを選びます" not in text
-    assert (found["improved"], found["loses_gain"]) == (False, True)
+    assert (found["improved"], found["worsened"]) == (False, True)
     assert found["undecided"] is None
     names = ["新しいモデル", "前のモデル"]
     answers.decide(problem, None, found, kind="choose", compare=names)
 
     usable = answers.measured(problem, line=0.2)
     assert "良くなりました" not in usable["draft"]["answer"]
-    assert (usable["improved"], usable["loses_gain"]) == (False, True)
+    assert (usable["improved"], usable["worsened"]) == (False, True)
 
 
 def test_clear_loss(answers: Gaining) -> None:
@@ -269,7 +269,7 @@ def test_no_gain(
     answers.meter.decision = decision
     _, found = answers.compare(acted, before=before, kind="choose")
     assert "得は" not in found["draft"]["answer"]
-    assert found["loses_gain"] is False
+    assert found["worsened"] is False
     assert found["improved"] is (acted != before)
 
 
