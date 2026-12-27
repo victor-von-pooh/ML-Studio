@@ -49,6 +49,7 @@ KIND_TEXTS = {
     "number": "数",
     "numbers": "数の並び",
     "choice": "選べる値の 1 つ",
+    "choices": "選べる値の並び (当てはまるものが無ければ自分の言葉)",
     "boolean": "true か false",
     "column": "列の名前",
     "columns": "列の名前の並び",
@@ -57,6 +58,8 @@ KIND_TEXTS = {
     "decision": "type に選べる値の 1 つと, 型ごとの欄",
     "baseline": "type に選べる値の 1 つと, periods か column",
     "links": "part, output, column の組の並び (見本を参照)",
+    "uses": "part, gives, how の組の並び (gives は選べる値の 1 つ. how は"
+            "使い方の文で, 省ける)",
     "source": "データの場所 (リポジトリの中を指す相対パスか絶対パス)",
 }
 
