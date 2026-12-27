@@ -1098,16 +1098,21 @@ function overwriteRefused(doc: Document): HTMLInputElement | null {
   return text.includes('書き出せませんでした') ? box : null
 }
 
-/** 段の型のカード name を, 段 part の役割の問いの近くから押す */
+/** 段 part の型のカードが並ぶ問い (手元に残したいもの) の識別子. 型を選ぶと, この問いにも答えが入る */
+function typeId(part: number): string {
+  return `ml.parts.${part}.keeps`
+}
+
+/** 段の型のカード name を, 段 part の手元に残したいものの問いの近くから押す */
 async function pressPartType(ctx: GuideContext, part: number, name: RegExp): Promise<void> {
   const { doc, signal } = ctx
-  const role = `ml.parts.${part}.role`
-  if (nextQuestionId(doc) !== role) return
-  const card = buttonNear(doc, role, name)
+  const id = typeId(part)
+  if (nextQuestionId(doc) !== id) return
+  const card = buttonNear(doc, id, name)
   if (card === null) throw new GuideMismatch('型のカードが画面に出ませんでした。')
   await ctx.say(1, card)
   await ctx.press(card)
-  await waitFor(() => nextQuestionId(doc) !== role, signal, '型を入れた後の問い')
+  await waitFor(() => nextQuestionId(doc) !== id, signal, '型を入れた後の問い')
 }
 
 // 3 章 (問題の設定) の台本. 新しい問題を作る所から, 2 つの段の学習のプロジェクトを書き出す所まで.
@@ -1244,7 +1249,7 @@ const FIRST_SECTIONS: readonly GuidePart[] = [
 const USE_ML: readonly GuidePart[] = [
   {
     lines: [
-      '5 の節「機械学習の役割」を開きます。',
+      '5 の節「作るもの」を開きます。',
       '「機械学習を使いますか」に答えます。',
       '「はい」を選びます。',
       '機械学習を使うと答えました。',
@@ -1258,7 +1263,7 @@ const USE_ML: readonly GuidePart[] = [
         await ctx.say(1, questionField('ml.use', ctx.doc))
         ctx.cue(2)
       } else ctx.jump(3)
-      await answerSection(ctx, 5, 'ml.parts.0.role')
+      await answerSection(ctx, 5, typeId(0))
     }),
   },
 ]
@@ -1271,7 +1276,7 @@ const FIRST_TYPE: readonly GuidePart[] = [
       '「時系列予測」を押します。',
       '役割から問題の種類までが、まとめて入りました。',
     ],
-    target: (doc) => buttonNear(doc, 'ml.parts.0.role', /^時系列予測/),
+    target: (doc) => buttonNear(doc, typeId(0), /^時系列予測/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 0, /^時系列予測/)),
   },
 ]
@@ -1386,7 +1391,7 @@ const SECOND_PART: readonly GuidePart[] = [
     },
     run: onlyOwnProblem(async (ctx) => {
       ctx.cue(4)
-      await answerSection(ctx, 5, 'ml.parts.1.role')
+      await answerSection(ctx, 5, typeId(1))
     }),
   },
   {
@@ -1395,7 +1400,7 @@ const SECOND_PART: readonly GuidePart[] = [
       '「クラス分類」を押します。',
       '1 段目と同じく、問題の種類までがまとめて入りました。',
     ],
-    target: (doc) => buttonNear(doc, 'ml.parts.1.role', /^クラス分類/),
+    target: (doc) => buttonNear(doc, typeId(1), /^クラス分類/),
     run: onlyOwnProblem((ctx) => pressPartType(ctx, 1, /^クラス分類/)),
   },
   {

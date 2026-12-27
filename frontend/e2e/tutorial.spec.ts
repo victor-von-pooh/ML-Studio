@@ -130,7 +130,8 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
       .fill(short)
   await shape.getByRole('button', { name: '作る列を足す' }).click()
   const rule = shape.getByRole('group', { name: '1 番目の作る列' })
-  await expect(rule).toBeVisible()
+  // 欄の名前は, 名前の表を読み終えてから画面に出る
+  await expect(rule.getByLabel('作る列の名前')).toBeVisible(STAGE_SHOWN)
   await words.look(page)
   await rule.getByLabel('作る列の名前').fill('umbrella')
   await rule.getByLabel('元の列').selectOption({ label: 'rain' })
@@ -157,18 +158,15 @@ test('チュートリアルの欄の, 問題の設定の段階でする手順の
   await page.reload()
   await lookSections(page, words)
 
-  // 1 段目の「機械学習はどの役割を担いますか」に答えると出る「足す段の名前」に `傘` と書いて「段を足す」
+  // 1 段目の役割に答えると出る「足す段の名前」に `傘` と書いて「段を足す」
   await openSection(page, 5)
   // 段が 1 つのうちは, 段の欄は ② 調整する欄にある
   await openFold(page, /^調整する/)
   await page.getByRole('textbox', { name: '足す段の名前' }).fill('傘')
   await page.getByRole('button', { name: '段を足す', exact: true }).click()
-  await expect
-    .poll(async () => {
-      const response = await page.request.get(`/api/problem/problems/${encodeURIComponent(id)}`)
-      return ((await response.json()) as { parts: unknown[] }).parts.length
-    })
-    .toBe(2)
+  // 型のカードが画面に並ぶのは, まだ何も答えていない 2 段目だけ (1 段目は役割に答えたのでたたまれている).
+  // 段が足されたことだけを見て集めると, カードが出る前の画面を読むことがある
+  await expect(page.getByRole('list', { name: '型の並び', exact: true })).toBeVisible(STAGE_SHOWN)
   await words.look(page)
 
   // 2 段目の付録の答え (役割, 作り方, 何を出させるか)

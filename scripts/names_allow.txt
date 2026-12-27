@@ -90,6 +90,19 @@ ML-Pathfinder/frontend/src/features/problems/HandoffCard.tsx: 日付の列: 需�
 ML-Provide/frontend/src/features/bundles/BundlePage.tsx: 日付の列: 推論パッケージの説明の日付の列の行の名前で, 記録の無い日を 0 で埋める手順の引数ではない
 ML-Provide/frontend/src/lib/compare.ts: まとめる列: 結果の決まりの group_by の行の名前で, 同じ日の行をまとめる手順の引数ではない
 ML-Fathom/frontend/src/lib/targetSteps.ts: チャンネル数: 書き出したデータセットの正解の音声のチャンネル数の行の名前で, 雛形の引数 channels ではない (ML-Fathom は ML-ModelControl を持たない)
+ML-Provide/ML-Inference/src/ml_inference/arrayinput.py: 正解の配列: 渡したデータに入っている正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Provide/ML-Inference/src/ml_inference/truth.py: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
+ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
+frontend/src/Home.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/Overview.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/Shell.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/ThemePage.tsx: 次にすること: テーマの問いに答えるために次にすることの見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/ThemeParts.tsx: 次にすること: テーマの問いに答えるために次にすることの見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/tutorial/script.ts: 次にすること: 画面の案内が ML-Studio の上部のバーを探す名前で, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+backend/src/ml_studio/theme_api.py: 次にすること: テーマの結論に書く項目の名前で, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 入力の配列: 読み込んだデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 正解の配列: 読み込んだデータの正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 
 # 受け取る形に直す途中の写し (持ち主から受け取る形に直したら消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). ML-Quest が問題の言葉の短い名前を持ち, ML-Provide が受け取る形に直したら消す
