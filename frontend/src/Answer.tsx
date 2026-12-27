@@ -67,6 +67,7 @@ import {
   type Reply,
 } from './lib/themes'
 import { MeasuredCard } from './Measurement'
+import { SidesCard } from './SidesCard'
 import {
   Alert,
   Card,
@@ -199,12 +200,15 @@ function MissingLimits({
 
 /** 限界の欄 (1 つずつ足す, 直す, 消す) */
 function LimitsField({
+  fixed,
   limits,
   lead,
   notes,
   past,
   onChange,
 }: {
+  /** 答えに必ず残る限界 (直すことも消すこともできない) */
+  fixed: string[]
   limits: string[]
   /** `notes` のうち, 入っていないものがあるときの文 */
   lead: string
@@ -226,9 +230,19 @@ function LimitsField({
     added.current = false
     list.current?.querySelector<HTMLTextAreaElement>('li:last-child textarea')?.focus()
   }, [limits.length])
-  const empty = limits.every((item) => item.trim() === '')
+  const empty = fixed.length === 0 && limits.every((item) => item.trim() === '')
   return (
     <div className="flex flex-col items-start gap-3">
+      {fixed.length > 0 && (
+        <div className="text-[15px]">
+          <p className="text-ink-2">次の限界は、答えに必ず残ります。</p>
+          <ul aria-label="必ず残る限界" className="mt-1 list-disc pl-5 text-ink">
+            {fixed.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {limits.length > 0 && (
         <ul ref={list} aria-label="限界" className="flex w-full flex-col gap-2">
           {limits.map((item, index) => (
@@ -544,11 +558,21 @@ const OUTDATED_TEXTS: Record<Outdated['cause'], [title: string, when: string]> =
   draft: ['測った結果から言えることが変わりました。', '変わる前の下書きを見て'],
 }
 
+/** 見比べて答える問いでの, 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
+const SIDED_TEXTS: typeof OUTDATED_TEXTS = {
+  result: OUTDATED_TEXTS.result,
+  measured: ['前のモデルとの見比べを読み終えました。', '読み終える前に'],
+  lost: ['前に見比べた結果は、今は使えません。', '見比べた結果の下書きを見て'],
+  found: ['2 つのモデルを見比べ終えました。', '見比べる前の下書きを見て'],
+  draft: ['2 つのモデルを見比べた結果が変わりました。', '変わる前の下書きを見て'],
+}
+
 /** 前のモデルと比べない 1 つ目の問いで, 測り終えたことの見出し */
 const FIRST_MEASURED = '評価用の行で測り終えました。'
 
 /** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
 function OutdatedNotice({
+  sided,
   outdated,
   compares,
   limited,
@@ -556,6 +580,8 @@ function OutdatedNotice({
   onKeep,
   onReplace,
 }: {
+  /** 2 つのモデルが作ったものを見比べて答える問いか */
+  sided: boolean
   outdated: Outdated
   /** 前のモデルと比べる問いか */
   compares: boolean
@@ -566,7 +592,7 @@ function OutdatedNotice({
   onKeep: () => void
   onReplace: () => void
 }) {
-  const [title, when] = OUTDATED_TEXTS[outdated.cause]
+  const [title, when] = (sided ? SIDED_TEXTS : OUTDATED_TEXTS)[outdated.cause]
   return (
     <Alert title={outdated.cause === 'measured' && !compares ? FIRST_MEASURED : title}>
       <p>
@@ -648,9 +674,22 @@ type Sending =
 /** 答えの下書きを何から作ったかの文 */
 function draftOrigin(source: AnswerSource): string {
   if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
-  if (source.measures && source.measurement === undefined)
+  if (isPending(source)) {
+    if (source.sided) return '前のモデルとの見比べを読み終えたら、下書きを入れます。'
     return `${source.compares ? '前のモデルと同じ行' : '評価用の行'}で測り終えたら、下書きを入れます。`
+  }
   return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
+}
+
+/** 下書きを作り直したことの文 */
+const REMADE = '下書きを作り直しました。'
+
+/** 見比べて答える問いで, 前に確定した答えをそのまま使えない理由の文 */
+function sidedReason(source: AnswerSource, before: Conclusion): string {
+  if (!source.measured_name) return '前に見比べた結果を、今は確かめられません。'
+  return isMeasuredAnswer(before)
+    ? '2 つのモデルを見比べた結果が、前に確定したときから変わりました。'
+    : '前に確定した後に、2 つのモデルを見比べ終えました。'
 }
 
 /**
@@ -666,6 +705,7 @@ function replacedReason(source: AnswerSource, before: Conclusion, written: boole
     return written
       ? '前に確定した後に、新しい推論の結果が出ました。'
       : '新しい推論の結果から、下書きを作り直しました。'
+  if (source.sided) return `${sidedReason(source, before)}${written ? '' : REMADE}`
   if (source.measured_name && !isMeasuredAnswer(before))
     return written
       ? '前に確定したときは測れていなかった評価用の行で、今は測れています。'
@@ -838,8 +878,12 @@ function Ready({
     !waiting || measuring.measured !== null
       ? null
       : measuring.starting
-        ? `${source.compares ? '前のモデルとの比較を' : ''}測り終えると、確定できます。`
-        : `${source.compares ? '前のモデルとの比較' : '測った結果'}を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。`
+        ? source.sided
+          ? '前のモデルとの見比べを読み終えると、確定できます。'
+          : `${source.compares ? '前のモデルとの比較を' : ''}測り終えると、確定できます。`
+        : source.sided
+          ? '前のモデルとの見比べを読めていないので、まだ確定できません。上の「もう一度読む」を押してください。'
+          : `${source.compares ? '前のモデルとの比較' : '測った結果'}を受け取れていないので、まだ確定できません。上の「もう一度測る」を押してください。`
   const action = unchanged ? '次の問いへ進む' : hasNext ? '確定して次の問いへ進む' : '確定する'
   return (
     <form
@@ -960,7 +1004,7 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' && source.measures && source.compares && (
+        {form.kind === 'choose' && source.measures && source.compares && !source.sided && (
           <MarginField
             metric={evaluationOf(source).metric.name}
             value={form.margin}
@@ -970,13 +1014,22 @@ function Ready({
         )}
       </Card>
 
-      <MeasuredCard
-        source={source}
-        kind={form.kind}
-        measuring={measuring}
-        onOpenAnswer={onOpenAnswer}
-        onOpenProblem={onOpenProblem}
-      />
+      {source.sided ? (
+        <SidesCard
+          source={source}
+          kind={form.kind}
+          measuring={measuring}
+          onOpenStage={onOpenStage}
+        />
+      ) : (
+        <MeasuredCard
+          source={source}
+          kind={form.kind}
+          measuring={measuring}
+          onOpenAnswer={onOpenAnswer}
+          onOpenProblem={onOpenProblem}
+        />
+      )}
 
       <Card title="答え">
         {stuck && undecided !== null && (
@@ -996,6 +1049,7 @@ function Ready({
         )}
         {notified && (
           <OutdatedNotice
+            sided={source.sided}
             outdated={outdated}
             compares={source.compares}
             limited={ownLimits(draft).length > 0}
@@ -1023,7 +1077,7 @@ function Ready({
           label="分かったこと"
           hint={
             pending && measuring.starting
-              ? '測り終えると下書きが入ります。先に書いた文は替えません。'
+              ? `${source.sided ? '読み' : '測り'}終えると下書きが入ります。先に書いた文は替えません。`
               : undefined
           }
           error={errors.answer}
@@ -1042,7 +1096,11 @@ function Ready({
       <Card title="根拠">
         {evidence.length === 0 ? (
           <p className="text-[15px] text-ink-2">
-            {source.measures ? '測り終えると入ります。' : 'この問題には、推論の結果がありません。'}
+            {source.sided
+              ? '前のモデルとの見比べを読み終えると入ります。'
+              : source.measures
+                ? '測り終えると入ります。'
+                : 'この問題には、推論の結果がありません。'}
           </p>
         ) : (
           <ul className="-my-2 flex flex-col">
@@ -1060,6 +1118,7 @@ function Ready({
 
       <Card title="限界" lead="この答えが当てはまらない場合や、まだ確かめていないことです。">
         <LimitsField
+          fixed={stuck ? [] : source.fixed}
           limits={form.limits}
           lead={
             source.measures && source.compares
@@ -1068,7 +1127,9 @@ function Ready({
           }
           // 測らずに確定した答えをそのまま使うときは, 後から注意を足すようには勧めない
           notes={!source.measures && keptAnswer(source) !== null ? [] : source.cautions}
-          past={pending ? [] : (replaced?.limits ?? [])}
+          past={
+            pending ? [] : missingFrom(replaced?.limits ?? [], [...source.fixed, ...source.unfit])
+          }
           onChange={(value) => change('limits', value)}
         />
       </Card>
