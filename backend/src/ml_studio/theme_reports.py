@@ -42,9 +42,16 @@ from ml_quest.conclusion import (
 )
 from ml_quest.verdict import KIND_SHORT_NAMES
 
+from ml_studio.names import screen_names
+from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_records import MAX_TEXT_CHARS
-from ml_studio.theme_results import ALONE_ROWS, gap_reasons
+from ml_studio.theme_results import (
+    ALONE_ROWS,
+    Source,
+    gap_reasons,
+    level_of,
+)
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
@@ -296,6 +303,15 @@ class Words(NamedTuple):
 HIT_WORDS = Words("多く", "多い", "少なく", "少ない")
 RATE_WORDS = Words("高く", "高い", "低く", "低い")
 SIZE_WORDS = Words("大きく", "大きい", "小さく", "小さい")
+
+# 推論の結果の判定が「失敗」なのに, 測った答えが「使ってよい」になるときの文. 答え
+# は問いで選んだ測り方で決めるので変えない. 2 つ目には推論の結果の数が入る
+RED_RESULT = (
+    "推論の結果の判定は「{}」です。{}この答えは、評価用に取り分けた行で測った "
+    "{} で決めているので、判定と食い違っています。測った行や項目が違うと、こうなる"
+    "ことがあります。推論に使ったデータのほうが、これから使うデータに近ければ、推論"
+    "の結果も見て決めてください。"
+)
 
 
 def new_name(reply: Mapping[str, Any]) -> str:
@@ -1820,6 +1836,39 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
     ]
 
     return cautions
+
+
+def red_result(
+    reply: Mapping[str, Any], source: Source, detail: Mapping[str, Any]
+) -> list[str]:
+    """
+    測った答えが「使ってよい」なのに, 推論の結果の判定が「失敗」のときの注意を
+    返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    source: Source
+        答えの元にするもの
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    cautions: list[str]
+        注意の文. 食い違っていなければ空
+    """
+    level = mapping(reply.get("answer")).get("level")
+    if level != "good" or level_of(source) != "bad":
+        return []
+    points = mapping(detail.get("brief")).get("points")
+    first = text(points[0]) if isinstance(points, list) and points else None
+    metric = shown_metric(reply["measurement"]["metrics"][0]["name"])
+    badge = screen_names()["level_badges"]["bad"]
+    caution = RED_RESULT.format(badge, first or "", metric)
+
+    return [caution[:MAX_TEXT_CHARS]]
 
 
 def untested_dropped(

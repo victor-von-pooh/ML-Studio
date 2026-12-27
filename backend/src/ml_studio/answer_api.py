@@ -62,6 +62,7 @@ from ml_studio.theme_reports import (
     is_improved,
     measured_cautions,
     measured_draft,
+    red_result,
     report_view,
     untested_dropped,
 )
@@ -312,7 +313,10 @@ def answer_parts(
     limits = limit_drafts(ground.detail)
     if measured is not None and measured.reply is not None:
         answer = measured_draft(measured.reply)
-        cautions = measured_cautions(measured.reply)
+        cautions = [
+            *red_result(measured.reply, ground.source, ground.detail),
+            *measured_cautions(measured.reply),
+        ]
         limits = untested_dropped(measured.reply, limits)
     else:
         reason = measured.reason if measured else ground.unmatched()

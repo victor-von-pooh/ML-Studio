@@ -10,7 +10,14 @@ from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
-from test_answers import CONCLUSION, HANDOFF, NEXT, PROBLEM, brief
+from test_answers import (
+    BRIEF,
+    CONCLUSION,
+    HANDOFF,
+    NEXT,
+    PROBLEM,
+    brief,
+)
 from test_measures import (
     ACCURACY,
     HELD,
@@ -35,6 +42,7 @@ from ml_studio.theme_measures import (
     UNSEEN_ROWS,
 )
 from ml_studio.theme_records import AnswerInput
+from ml_studio.theme_reports import RED_RESULT
 from ml_studio.theme_results import ALONE_ROWS
 from ml_studio.theme_rows import BROKEN_BUNDLE, OTHER_DATA, UNFINISHED
 from ml_studio.theme_store import (
@@ -910,6 +918,36 @@ def test_first_unmeasured_theme(answers: Starting) -> None:
     seen = answers.draft()
     assert (seen["renewed"], seen["measures"]) == (True, False)
     assert seen["rows"] == HELD
+
+
+def test_red_result(answers: Starting) -> None:
+    """
+    推論の結果の判定が「失敗」なのに, 測った答えが「使ってよい」になるときだけ,
+    違う理由を限界の下書きに入れることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.results = [brief("bad")]
+    head = "推論の結果の判定は「失敗」です。"
+    draft = answers.first(0.5)["draft"]
+    caution = RED_RESULT.format("失敗", BRIEF["points"][0], "accuracy")
+    assert draft["verdict"] == "good" and draft["limits"][0] == caution
+    missed = answers.first(0.9)["draft"]
+    assert missed["verdict"] == "bad"
+    assert not [item for item in missed["limits"] if head in item]
+    answers.detail["brief"] = {**BRIEF, "points": []}
+    caution = RED_RESULT.format("失敗", "", "accuracy")
+    assert answers.first(0.5)["draft"]["limits"][0] == caution
+    answers.results = [brief("good")]
+    draft = answers.first(0.5)["draft"]
+    assert not [item for item in draft["limits"] if head in item]
 
 
 def test_first_store(answers: Starting) -> None:
