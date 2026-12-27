@@ -33,6 +33,7 @@ from ml_studio.theme_drafts import (
     split_sentences,
 )
 from ml_studio.theme_first import Firsts, Looked, renews
+from ml_studio.theme_gains import loses_gain
 from ml_studio.theme_measures import (
     Measures,
     Standing,
@@ -182,6 +183,7 @@ UNFILLED: dict[str, Any] = {
     "fixed": (),
     "unfit": (),
     "improved": False,
+    "loses_gain": False,
 }
 
 
@@ -378,7 +380,7 @@ def answer_parts(
         ついての注意), fixed (fixed_limits の値. 下書きの limits には入れな
         い), unfit (unfit_limits の値), improved (is_improved の値. 測れてい
         なければ False. 見比べた問いでは, 新しいモデルのほうが良いと言えれば
-        True)
+        True), loses_gain (測った結果で, 前のモデルより得が減ったか)
     """
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
@@ -389,7 +391,7 @@ def answer_parts(
     limits = limit_drafts(ground.detail)
     moving = ground.method() == PERIOD_METHOD
     cautions: list[str] = []
-    improved = False
+    improved = loses = False
     if ground.policy is not None and result is not None:
         results = ground.policy.trained.results
         answer = outcome_draft(results)
@@ -406,6 +408,7 @@ def answer_parts(
             improved = is_chosen(measured.reply)
     elif measured is not None and measured.reply is not None:
         improved = is_improved(measured.reply, asked.kind)
+        loses = loses_gain(measured.reply)
         answer = measured_draft(measured.reply)
         cautions = [
             *red_result(measured.reply, ground.source, ground.detail),
@@ -443,6 +446,7 @@ def answer_parts(
         "fixed": fixed_limits(measured, standing.unchecked),
         "unfit": unfit_limits(measured, standing.unchecked),
         "improved": improved,
+        "loses_gain": loses,
     }
 
     return parts
@@ -828,7 +832,8 @@ def add_answer_routes(
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
             None), reverted (is_reverted の値), draft (goal, question,
             evaluation と, answer_parts の draft), verdicts, undecided,
-            ground, needs_line, keeps, cautions, fixed, unfit, improved
+            ground, needs_line, keeps, cautions, fixed, unfit, improved,
+            loses_gain
             (answer_parts の値),
             sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに

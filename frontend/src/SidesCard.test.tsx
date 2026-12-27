@@ -212,6 +212,7 @@ it('はっきりしなければ確定できず, 組を足しに行ける. 足し
   const unclear = {
     undecided: { reason: 'どちらが良いかはまだ分かりません。', next: '', path: null },
     improved: false,
+    loses_gain: false,
   }
   const headline = 'どちらが良いかは、まだ分かりません。'
   await open(asking('choose'), [countedOf({ can_add: true, headline }, unclear)])

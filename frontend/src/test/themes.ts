@@ -186,6 +186,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   fixed: [],
   unfit: [],
   improved: true,
+  loses_gain: false,
   ...changed,
 })
 
@@ -244,6 +245,7 @@ export const uncountedOf = (
     fixed: ['前のモデルが作ったものとは見比べていません。'],
     ground: '',
     improved: false,
+    loses_gain: false,
     ...changed,
   })
 
@@ -293,6 +295,7 @@ export const countedOf = (
       fixed: ['見た人は 1 人です。'],
       unfit: ['前のモデルが作ったものとは見比べていません。'],
       improved: true,
+      loses_gain: false,
       ...changed,
     },
   )
@@ -405,6 +408,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     fixed: [],
     unfit: [],
     improved: false,
+    loses_gain: false,
     measures: false,
     sided: false,
     trial: false,
