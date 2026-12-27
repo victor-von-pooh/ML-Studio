@@ -55,6 +55,7 @@ import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { formatTime } from './lib/overview'
 import {
   ANSWER_VERDICTS,
+  CARRIED_PARTS,
   TAKING_ROWS,
   callStudio,
   dayOf,
@@ -1148,7 +1149,7 @@ function Ready({
 
       <Card
         title="次の問い"
-        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}のデータと設定を引き継いだ問題を作るので、変える所だけを直せば進められます。`}
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}${CARRIED_PARTS}`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">

@@ -298,6 +298,11 @@ def test_carry_previous(answers: Carrying) -> None:
 
     third = answers.solve(done)
     assert answers.problems[third]["source"] == PROBLEM
+    # 分析の手順も, 引き継ぐモデルを作った問題のもの
+    assert answers.carried[-1] == {
+        "path": answers.file_of(third),
+        "previous": answers.file_of(PROBLEM),
+    }
     assert answers.rival(third) == "b-1"
     seen = answers.draft(third)
     assert seen["previous"] == {

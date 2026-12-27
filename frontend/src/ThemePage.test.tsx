@@ -158,6 +158,10 @@ describe('問いと答えの並び', () => {
       { [`POST /themes/${THEME}/questions/${SECOND}/problem`]: [[201, made]] },
     )
     expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
+    // 何を引き継ぐかを, 作る前に出す
+    const carried = /^前の問題の設定とデータと分析の手順を引き継いだ問題を作ります。モデルの定義と/
+    expect(within(cards()[1]!).getByText(carried)).toBeInTheDocument()
+    expect(within(cards()[0]!).queryByText(carried)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
     expect(sent[0]!.body).toEqual({ revision: 'r1' })

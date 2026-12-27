@@ -86,6 +86,8 @@ export interface Report {
   compared: boolean
   /** 何行で測ったかの文 */
   lead: string
+  /** 片方のモデルだけが入力に使う列の文 (違いが無いか, 分からなければ null) */
+  inputs: string | null
   metric: string
   better: Better
   rows: ReportRow[]

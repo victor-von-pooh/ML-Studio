@@ -310,6 +310,10 @@ const sameSet = (first: readonly unknown[], second: readonly unknown[]) =>
     second.map((item) => JSON.stringify(item)).sort(),
   )
 
+/** 次の問いの問題が前の問題から引き継ぐものと, 引き継がないもの (前の問題の呼び方に続ける) */
+export const CARRIED_PARTS =
+  'の設定とデータと分析の手順を引き継いだ問題を作ります。モデルの定義と学習の設定は引き継がないので、変えていたら次の問題でも同じに直してください。'
+
 /** 評価に使う行を取り分けている間に出す文 */
 export const TAKING_ROWS =
   '前のモデルが使っていない行を、評価用に取り分けています。データが大きいと、1 分ほどかかります。'

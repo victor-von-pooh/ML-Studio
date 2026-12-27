@@ -35,7 +35,13 @@ from ml_studio.theme_measures import (
     UNMEASURED,
     UNSEEN_ROWS,
 )
-from ml_studio.theme_reports import CHOICE_HEADS, NO_GAP, UNCOMPARED
+from ml_studio.theme_reports import (
+    CHOICE_HEADS,
+    NO_GAP,
+    ONLY_NEW,
+    ONLY_PREVIOUS,
+    UNCOMPARED,
+)
 from ml_studio.theme_results import (
     ALONE_ROWS,
     COMPARED_ROWS,
@@ -923,6 +929,93 @@ def test_lost_numbers(answers: Measuring) -> None:
     found = answers.measured(problem, line=0.95, reuse=True)
     assert found["verdicts"] == ["bad"]
     assert len(answers.meter.asked) == 2
+
+
+@pytest.mark.parametrize(
+    ("new", "previous", "expected"),
+    [
+        (
+            ["売れた数_lag7", "気温"],
+            ["売れた数_lag7"],
+            ONLY_NEW.format("気温"),
+        ),
+        (
+            ["気温", "売れた数_lag7"],
+            [
+                "売れた数_lag1",
+                "売れた数_lag2",
+                "売れた数_lag3",
+                "売れた数_lag4",
+            ],
+            ONLY_NEW.format("気温、売れた数_lag7")
+            + ONLY_PREVIOUS.format(
+                "売れた数_lag1、売れた数_lag2、売れた数_lag3 など 4 列"
+            ),
+        ),
+        (["曜日", "気温"], ["気温", "曜日"], None),
+        # 文や画像を受け取るモデルか, 列が分からないモデル
+        (["気温"], [], None),
+        (["気温"], None, None),
+        (None, ["気温"], None),
+    ],
+)
+def test_inputs(
+    answers: Measuring,
+    new: Optional[list[str]],
+    previous: Optional[list[str]],
+    expected: Optional[str],
+) -> None:
+    """
+    2 つのモデルの片方だけが入力に使う列を, 名前だけで知らせることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Measuring
+        利用者
+    new: Optional[list[str]]
+        新しいモデルが入力に使う列. 推論の段階が返さなければ None
+    previous: Optional[list[str]]
+        前のモデルが入力に使う列
+    expected: Optional[str]
+        出る文
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    pairs = {NEW_BUNDLE: new, "b-1": previous}
+    answers.columns = {
+        key: names for key, names in pairs.items() if names is not None
+    }
+    found = answers.measured(problem, line=0.7)
+    assert found["report"]["inputs"] == expected
+    # 線だけを直して答えを求め直しても残る. 違いは事実なので, 答えの限界には入れない
+    again = answers.measured(problem, line=0.95, reuse=True)
+    assert again["report"]["inputs"] == expected
+    assert len(answers.meter.asked) == 1
+    assert expected not in again["cautions"]
+
+
+def test_alone_inputs(answers: Measuring) -> None:
+    """
+    前のモデルと比べられなければ, 入力に使う列の違いを出さないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Measuring
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.columns = {NEW_BUNDLE: ["気温"], "b-1": ["曜日"]}
+    answers.meter.gone = {"b-1"}
+    found = answers.measured(problem, line=0.7)
+    assert found["report"]["compared"] is False
+    assert found["report"]["inputs"] is None
 
 
 def test_number() -> None:

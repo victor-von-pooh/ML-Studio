@@ -43,7 +43,8 @@ function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
   )
 }
 
-/** 測った結果 (良くなったかの文, 何行かどの期間で測ったか, 同じ行での値, 守る線, 注意の順) */
+/** 測った結果 (良くなったかの文, 何行かどの期間で測ったか, モデルごとの入力の列の違い, 同じ行での値, 守る線,
+ * 注意の順) */
 function ReportView({ report }: { report: Report }) {
   const names = useScreenNames()
   const texts = [...report.guards, ...report.notes]
@@ -58,6 +59,7 @@ function ReportView({ report }: { report: Report }) {
         </p>
         {report.detail !== null && <p className="mt-1 text-[15px] text-ink">{report.detail}</p>}
         <p className="mt-1 text-[15px] text-ink-2">{report.lead}</p>
+        {report.inputs !== null && <p className="mt-1 text-[15px] text-ink-2">{report.inputs}</p>}
       </div>
       <table className="w-full text-[15px]">
         <thead>

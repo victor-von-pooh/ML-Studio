@@ -75,12 +75,16 @@ it('答えに合うほうを先に選び, 答えを替えると一緒に替わ�
   expect(card().getByRole('group')).toHaveAccessibleDescription(
     '前のモデルは、問題「前の需要」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。',
   )
-  expect(nextLead()).toHaveTextContent('今の問題のデータと設定を引き継いだ問題を作る')
+  expect(nextLead()).toHaveTextContent(
+    '今の問題の設定とデータと分析の手順を引き継いだ問題を作ります',
+  )
+  // 引き継がないものも, 書く前に分かる
+  expect(nextLead()).toHaveTextContent('モデルの定義と学習の設定は引き継がないので')
 
   fireEvent.click(screen.getByRole('radio', { name: '使えない' }))
   expect(radio('前のモデル')).toBeChecked()
   expect(nextLead()).toHaveTextContent(
-    '前のモデルを作った問題「前の需要」のデータと設定を引き継いだ問題を作る',
+    '前のモデルを作った問題「前の需要」の設定とデータと分析の手順を引き継いだ問題を作ります',
   )
   expect(await confirm('確定する')).toMatchObject({
     conclusion: { verdict: 'bad', carries: 'previous' },
@@ -113,7 +117,7 @@ it('測り終えるまでは, 先に選んでおくほうを決めない', async
   await screen.findByRole('heading', { level: 1 })
   expect(card().getByText('測り終えると選べます。')).toBeInTheDocument()
   expect(card().queryByRole('radio')).toBeNull()
-  expect(nextLead()).toHaveTextContent('引き継ぐモデルを作った問題のデータと設定')
+  expect(nextLead()).toHaveTextContent('引き継ぐモデルを作った問題の設定とデータ')
 })
 
 it('前の問いで選んだモデルの問題が消えていれば, 代わりに比べているものを 1 か所で伝える', async () => {
@@ -158,7 +162,7 @@ describe('答えを確定した後に, 前のモデルが替わっていたと�
       const confirm = await open(answered(missing), { keeps: true })
       expect(radio('前のモデル')).toBeChecked()
       expect(card().getByText(/^この答えを確定した後に、前のモデルが替わりました。/)).toBeVisible()
-      expect(nextLead()).toHaveTextContent('前のモデルを作った問題「2 つ目」のデータと設定')
+      expect(nextLead()).toHaveTextContent('前のモデルを作った問題「2 つ目」の設定とデータ')
       write()
       expect(await confirm('確定して次の問いへ進む')).toMatchObject({
         previous: 'r2',
@@ -212,14 +216,14 @@ describe('答えを確定した後に, 前のモデルが替わっていたと�
   it('確定し直せないときは, 前に選んだモデルから始まることを出す', async () => {
     const confirm = await open(answered(false, stuck))
     expect(screen.queryByRole('region', { name: TITLE })).toBeNull()
-    expect(nextLead()).toHaveTextContent('前のモデルを作った問題「1 つ目」のデータと設定')
+    expect(nextLead()).toHaveTextContent('前のモデルを作った問題「1 つ目」の設定とデータ')
     write()
     expect(await confirm('次の問いへ進む')).toMatchObject({ previous: PREVIOUS, conclusion: null })
   })
 
   it('確定し直せず, 前に選んだモデルの問題も消えていれば, 今の問題から始まることを出す', async () => {
     const confirm = await open(answered(true, stuck))
-    expect(nextLead()).toHaveTextContent('今の問題のデータと設定')
+    expect(nextLead()).toHaveTextContent('今の問題の設定とデータ')
     write()
     expect(await confirm('次の問いへ進む')).toMatchObject({ previous: null, conclusion: null })
   })
