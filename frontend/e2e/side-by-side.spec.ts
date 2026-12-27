@@ -18,12 +18,15 @@ async function post<T>(page: Page, url: string, data: unknown): Promise<T> {
   return (await response.json()) as T
 }
 
+/** 種を替えて作った, 小さなモデルの重み */
+const weightsOf = (seed: number) => path.join(SAMPLE_DATA, 'denoiser', `weights-${seed}.pt`)
+
 /** 問題に画像を作るモデルを付け, 画像を作らせる. 重みは, 問題の学習のプロジェクトの出力先に置く */
 async function makeModel(page: Page, project: string, name: string, seed: number): Promise<string> {
   const dir = path.join(HOME, 'ml-projects', `side-by-side-${project}`)
   const weights = path.join(dir, 'outputs', 'run', 'model.pt')
   mkdirSync(path.dirname(weights), { recursive: true })
-  copyFileSync(path.join(SAMPLE_DATA, 'denoiser', `weights-${seed}.pt`), weights)
+  copyFileSync(weightsOf(seed), weights)
   const file = path.join(PROBLEM_STORE, project, 'problem.yaml')
   expect(readFileSync(file, 'utf8')).not.toMatch(/^project:/m)
   appendFileSync(file, `project:\n  path: ${JSON.stringify(dir)}\n`)
@@ -130,6 +133,17 @@ test('2 つのモデルが作った画像を見比べ, 途中で離れても続�
     '新しいモデルを選びます。30 組を見比べて、新しいモデルが 25 組、前のモデルが 5 組、同じくらいが 0 組でした。',
   )
   await expect(page.getByRole('list', { name: '必ず残る限界' })).toHaveText('見た人は 1 人です。')
+
+  // 同じ登録のまま重みを入れ替えると, 前の数では確定できず, 見比べ直すことになる. 戻せば前の数が使える
+  const placed = path.join(HOME, '.ml-provide', 'bundles', made, 'final_model.pt')
+  copyFileSync(weightsOf(0), placed)
+  await page.reload()
+  await expect(card).toContainText('新しいモデルの推論パッケージが作り直されました。')
+  await expect(card.getByRole('button', { name: '見比べる' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '確定する' })).toHaveCount(0)
+  copyFileSync(weightsOf(1), placed)
+  await page.reload()
+  await expect(card.getByTestId('sides-headline')).toBeVisible()
   await page.getByRole('button', { name: '確定する' }).click()
   await expect(page).toHaveURL(/\/themes\/[0-9a-f]{12}$/)
   await page.getByText('限界と根拠を見る').last().click()

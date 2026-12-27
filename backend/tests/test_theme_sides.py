@@ -113,10 +113,10 @@ class Siding(Answers):
         def view(
             record: sides.Comparison, now: Mapping[str, str]
         ) -> dict[str, Any]:
-            found: dict[str, Any] = sides.comparison_view(record, None)
-            for model in found["models"]:
-                model["bundle_now"] = now.get(model["bundle"], "same")
-            return found
+            states = [
+                now.get(model.bundle, sides.SAME) for model in record.models
+            ]
+            return dict(sides.comparison_view(record, None, states))
 
         @stage.get("/side-by-side")
         def records(bundle: str) -> list[Any]:
@@ -162,7 +162,9 @@ class Siding(Answers):
         None
         """
         assert self.record is not None
-        self.older.insert(0, (self.record, dict.fromkeys(bundles, "changed")))
+        self.older.insert(
+            0, (self.record, dict.fromkeys(bundles, sides.CHANGED))
+        )
         self.record = None
 
     def compare(self, new: int, old: int) -> None:
@@ -821,7 +823,7 @@ def test_deleted_bundle(
     if sign == "missing":
         answers.open(problem)
         answers.compare(22, 5)
-        answers.now = {bundle: "missing"}
+        answers.now = {bundle: sides.MISSING}
     else:
         (answers.gone if sign == "gone" else answers.unread).add(bundle)
         answers.refusal = (404, f"推論パッケージ {bundle} が見つかりません。")

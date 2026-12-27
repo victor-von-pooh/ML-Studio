@@ -16,10 +16,13 @@ from typing import Any, NamedTuple, Optional, TypeVar
 from ml_provide.image_ranges import DOUBTFUL, GUESSED
 from ml_provide.side_by_side import (
     ADDED,
+    CHANGED,
+    MISSING,
     MOST_ROUNDS,
     NOT_MADE,
     ONE_PERSON,
     ROUND_PAIRS,
+    SAME,
 )
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
@@ -56,12 +59,6 @@ START_SECONDS = 60.0
 
 # 見比べの様子のうち, 推論の段階に記録が無いもの (ほかは推論の段階の値)
 NOT_STARTED = "none"
-
-# 見比べの記録にある, 推論パッケージの今の様子 (推論の段階の bundle_now の値.
-# 始めたときと同じ, 作り直されて違う, 登録かファイルが無い)
-SAME_BUNDLE = "same"
-CHANGED_BUNDLE = "changed"
-MISSING_BUNDLE = "missing"
 
 # 見比べた結果の呼び方 (「...から下書きを入れました」のように続ける)
 SIDED_NAME = "見比べた結果"
@@ -562,7 +559,8 @@ def bundles_now(record: Mapping[str, Any]) -> dict[str, Any]:
     Returns
     ----------
     states: dict[str, Any]
-        推論パッケージの識別子ごとの, bundle_now の値
+        推論パッケージの識別子ごとの, bundle_now の値 (中身が, 見比べを始め
+        たときと比べて今どうか. SAME, CHANGED, MISSING のどれか)
     """
     states = {
         str(model.get("bundle")): model.get("bundle_now")
@@ -596,7 +594,7 @@ def remade_notice(records: Sequence[Mapping[str, Any]], pair: Pair) -> str:
             (pair.bundle, NEW_NAME),
             (pair.other, PREVIOUS_NAME),
         )
-        if states.get(str(bundle)) == CHANGED_BUNDLE
+        if states.get(str(bundle)) == CHANGED
     ]
     notice = REMADE.format("と".join(names)) if names else ""
 
@@ -699,7 +697,7 @@ class Sides:
             (
                 record
                 for record in records
-                if set(bundles_now(record).values()) == {SAME_BUNDLE}
+                if set(bundles_now(record).values()) == {SAME}
             ),
             {},
         )
@@ -764,7 +762,7 @@ class Sides:
             (str(pair.bundle), LOST_NEW),
             (str(pair.other), LOST_OTHER),
         ):
-            if any(state.get(bundle) == MISSING_BUNDLE for state in states):
+            if any(state.get(bundle) == MISSING for state in states):
                 return reason
             try:
                 found = await stages.get("infer", f"/bundles/{bundle}")
