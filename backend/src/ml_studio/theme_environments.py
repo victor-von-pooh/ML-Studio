@@ -40,7 +40,8 @@ OTHER_ENVIRONMENT = (
     "ば、変えた後の環境で良いかは分かりません。"
 )
 LOST_ENVIRONMENT = "新しい方策を学習した環境が残っていないので、比べた環境と同じかは確かめていません。"
-PLACE_LIMITS = (OTHER_ENVIRONMENT, LOST_ENVIRONMENT)
+LOST_OWN = "この方策を学習した環境が残っていないので、動かした環境と同じかは確かめていません。"
+PLACE_LIMITS = (OTHER_ENVIRONMENT, LOST_ENVIRONMENT, LOST_OWN)
 
 
 # 比べる環境. name は今の評価の環境の呼び方, fresh は新しい方策を学習した環境の印 (残って
@@ -70,13 +71,14 @@ class Places(NamedTuple):
 
         return waits
 
-    def limits(self) -> list[str]:
+    def limits(self, single: bool = False) -> list[str]:
         """
         比べた環境について, 答えの限界に必ず残す文を返す関数
 
         Parameters
         ----------
-        None
+        single: bool = False
+            比べる前の方策が無く, 1 つだけを動かすか
 
         Returns
         ----------
@@ -84,7 +86,7 @@ class Places(NamedTuple):
             違う環境で比べたことか, 違うか分からないこと. どちらでもなければ空
         """
         if self.fresh is None:
-            return [LOST_ENVIRONMENT]
+            return [LOST_OWN if single else LOST_ENVIRONMENT]
         limits = (
             [OTHER_ENVIRONMENT]
             if self.differs and self.chosen == PREVIOUS

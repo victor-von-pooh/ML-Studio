@@ -65,9 +65,32 @@ const TRIED: ComparedTexts = {
     '前の方策と比べた結果を読めていないので、まだ確定できません。上の「もう一度読む」を押してください。',
 }
 
-/** 2 つを比べた結果から答える問いの文 (評価用の行か新しい期間で測る問いと, 測らない問いでは null) */
-export const comparedOf = ({
+// 1 つ目の問いでは, 比べる前の方策が無く, 学習した方策だけを動かす
+const TRIED_ONE: ComparedTexts = {
+  outdated: {
+    ...TRIED.outdated,
+    measured: ['方策を動かした結果を読み終えました。', '読み終える前に'],
+    found: ['方策を動かし終えました。', '動かす前の下書きを見て'],
+    draft: ['方策を動かした結果が変わりました。', '変わる前の下書きを見て'],
+  },
+  later: '前に確定した後に、方策を動かし終えました。',
+  changed: '方策を動かした結果が、前に確定したときから変わりました。',
+  lost: TRIED.lost,
+  drafted: '方策を動かした結果を読み終えたら、下書きを入れます。',
+  evidence: '方策を動かした結果を読み終えると入ります。',
+  carried: '方策を動かした結果を読み終えると選べます。',
+  waiting: '方策を動かした結果を読み終えると、確定できます。',
+  failed:
+    '方策を動かした結果を読めていないので、まだ確定できません。上の「もう一度読む」を押してください。',
+}
+
+/** 見比べるか, 方策を動かした結果から答える問いの文 (評価用の行か新しい期間で測る問いと, 測らない問いでは null) */
+export function comparedOf({
   sided,
   trial,
-}: Pick<AnswerSource, 'sided' | 'trial'>): ComparedTexts | null =>
-  sided ? SIDED : trial ? TRIED : null
+  compares,
+}: Pick<AnswerSource, 'sided' | 'trial' | 'compares'>): ComparedTexts | null {
+  if (sided) return SIDED
+  if (!trial) return null
+  return compares ? TRIED : TRIED_ONE
+}

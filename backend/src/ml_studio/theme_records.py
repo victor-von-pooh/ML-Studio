@@ -761,6 +761,20 @@ class FirstRows(Record):
     made: SetAside
 
 
+# まだテーマに付いていない問題の方策を動かすために, 先に残した環境 (trial.json の中身).
+# theme と evaluation は FirstRows と同じ. run は動かす方策を学習した実験, data は残した
+# 環境の場所と動かし方, simulated_at は環境が実機につながらないことを人が確かめた時刻,
+# episodes は増やした回数
+class FirstTrial(Record):
+    theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
+    evaluation: str
+    problem: Identifier
+    run: Identifier
+    data: EvaluationData
+    simulated_at: AwareDatetime
+    episodes: Optional[RowCount] = None
+
+
 # テーマを直すときに送る項目
 class ThemeEdit(ThemeInput, Seen):
     pass

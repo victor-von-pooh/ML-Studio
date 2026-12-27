@@ -32,6 +32,7 @@ from ml_studio.theme_drafts import (
     split_sentences,
 )
 from ml_studio.theme_first import Firsts, Looked, renews
+from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_measures import (
     Measures,
     Standing,
@@ -127,10 +128,11 @@ from ml_studio.theme_store import (
     shown,
 )
 from ml_studio.theme_trials import (
-    TRIALS_NAME,
-    UNCHECKED_LINE,
     answer_of,
+    compares,
+    is_single,
     is_trial,
+    name_of,
     trial_draft,
 )
 
@@ -266,12 +268,36 @@ class Ground(NamedTuple):
 
         Returns
         ----------
-        compares: bool
+        compared: bool
             1 つ目の問い (まだテーマに付いていない問題も) なら False
         """
-        compares = self.attached is not None and not is_first(self.attached[1])
+        if self.policy is not None:
+            return compares(self.attached)
+        compared = self.attached is not None and not is_first(self.attached[1])
 
-        return compares
+        return compared
+
+    def tries(self) -> bool:
+        """
+        方策を環境で動かして答える問いかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        tries: bool
+            方策を学習し終えた実験があれば True. まだテーマに付いていない問題では,
+            動かす評価の下書きも要る
+        """
+        if self.attached is None:
+            return (
+                self.policy is not None and self.policy.evaluation is not None
+            )
+        tries = is_trial(self.attached, self.source)
+
+        return tries
 
     def takes(self) -> bool:
         """
@@ -388,7 +414,7 @@ def answer_parts(
     if ground.policy is not None and result is not None:
         results = ground.policy.trained.results
         answer = outcome_draft(results)
-        if measured is None and ground.policy.counts_success():
+        if is_single(measured) and ground.policy.counts_success():
             answer += UNCOUNTED
         evidence = [policy_evidence(ground.problem, result, results)]
     if measured is not None and measured.trials is not None:
@@ -577,6 +603,7 @@ def add_answer_routes(
     store: ThemeStore,
     measures: Measures,
     firsts: Firsts,
+    trials: FirstTrials,
 ) -> None:
     """
     答えを確定する API を, ホームと問題のページの API に足す関数
@@ -593,6 +620,8 @@ def add_answer_routes(
         評価用の行で測った結果を受け取るもの
     firsts: Firsts
         まだテーマに付いていない問題のために, 評価に使う行を取り分けるもの
+    trials: FirstTrials
+        まだテーマに付いていない問題のために, 方策を環境で動かしてもらうもの
 
     Returns
     ----------
@@ -728,7 +757,8 @@ def add_answer_routes(
         評価用の行で測る問いなら測り, 今の結果から言えることを決める関数
 
         1 つ目の問いでは, まだテーマに付いていないときと, 答えを確定した後に学
-        習し直したときに, 評価に使う行を先に取り分ける
+        習し直したときに, 評価に使う行を先に取り分ける. 方策の問題では, 確かめて残し
+        た環境で動かした様子を読む
 
         Parameters
         ----------
@@ -751,6 +781,8 @@ def add_answer_routes(
             今の結果から言えることと, 答えを確定するときに評価へ書く行
         """
         attached, source = ground.attached, ground.source
+        if attached is None and ground.policy is not None and ground.tries():
+            return await trials.look(problem, ground.policy, asked)
         metrics = ground.metrics()
         if metrics and evaluation is not None:
             looked = await firsts.look(
@@ -807,8 +839,8 @@ def add_answer_routes(
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
-            える問いか), trial (そのうち, 2 つの方策を環境で動かして答える問い
-            か), policy (学習した方策から答える問題か), environment (まだテー
+            える問いか), trial (そのうち, 方策を環境で動かして答える問いか),
+            policy (学習した方策から答える問題か), environment (まだテー
             マに付いていない方策の問題で, 学習した環境をテーマに残すことの文.
             ほかでは None), compares (前のモデルと比べる問いか), period (学習に
             使っていない新しい期間で測る評価か. 今は測れない問題でも, 画面が線
@@ -833,7 +865,7 @@ def add_answer_routes(
         )
         method, metrics = ground.method(), ground.metrics()
         sided = await measures.sides.pair(attached, source) is not None
-        trial = is_trial(attached, source)
+        trial = ground.tries()
         waits = (
             sided or trial or is_measured(attached, source) or bool(metrics)
         )
@@ -891,7 +923,6 @@ def add_answer_routes(
             "sided": sided,
             "trial": trial,
             "policy": source.policy,
-            "unchecked": UNCHECKED_LINE if source.policy else None,
             "environment": kept,
             "compares": ground.compares(),
             "period": method == PERIOD_METHOD,
@@ -958,7 +989,7 @@ def add_answer_routes(
         if reply is not None and sides is not None:
             name = SIDED_NAME
         elif reply is not None and measured.trials is not None:
-            name = TRIALS_NAME
+            name = name_of(measured)
         elif reply is not None:
             name, report = rows_name(reply), report_view(reply, rows)
         if report is not None and looked.note is not None:
@@ -1039,6 +1070,7 @@ def add_answer_routes(
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
         needs_line, rows, carried, tried = True, None, None, False
+        kept = None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -1070,6 +1102,7 @@ def add_answer_routes(
                     problem, ground, body.evaluation, asked, wait=wait
                 )
                 standing, rows = looked.standing, looked.rows
+                kept = looked.trial
             else:
                 standing = await measures.look(
                     problem,
@@ -1103,6 +1136,7 @@ def add_answer_routes(
             rows=rows,
             carried=carried,
             tried=tried,
+            trial=kept,
         )
         stored = await measures.trials.keep_answered(
             answered.stored, answered.question_id
