@@ -112,8 +112,8 @@ export interface AnswerSource extends AnswerParts {
   theme: Theme | null
   /** 問題が付いている問いの識別子 */
   question: string | null
-  /** 答えの元にする推論の結果と, その判定の色 (無ければ null) */
-  result: { id: string; level: string } | null
+  /** 答えの元にする推論の結果と, その判定の色と, 推論したモデルの推論パッケージ (無ければ null) */
+  result: { id: string; level: string; bundle: string | null } | null
   /** 答えを確定した後に, 新しい推論の結果が出たか */
   renewed: boolean
   /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
@@ -199,8 +199,8 @@ export interface AnswerDraft {
   seen: Partial<Record<ResultField, Seen>>
   /** 限界の欄に下書きから入った文 (使う人が書いた限界と見分ける) */
   given?: string[]
-  /** 測った結果を見た後に初めて線か測る項目を直したときの, 見ていた推論の結果と, 直す前の線 */
-  shown?: { result: string | null; line: string }
+  /** 測った結果を見た後に初めて線か測る項目を直したときの, 測ったモデルの推論パッケージと, 直す前の線 */
+  shown?: { bundle: string | null; line: string }
 }
 
 /** まだ何も書いていない書きかけ */
@@ -433,25 +433,39 @@ export const UNVERIFIED_LINE = '使ってよい線に届いているかは、評
 /**
  * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す
  *
- * 測る項目を替えると前の線とは比べられないので, 線は無かったものとする
+ * 測る項目を替えると前の線とは比べられないので, 線は無かったものとする. 同じモデルで推論し直しても
+ * 測った値は変わらないので, 推論の結果ではなく推論パッケージで見分ける
  */
 function shownBefore(
   source: AnswerSource,
   draft: AnswerDraft,
   key: 'line' | 'metric',
 ): AnswerDraft['shown'] {
-  const result = source.result?.id ?? null
+  const bundle = source.result?.bundle ?? null
   if (source.measurement == null) return draft.shown
-  if (key === 'metric') return { result, line: '' }
-  return draft.shown?.result === result ? draft.shown : { result, line: formOf(source, draft).line }
+  if (key === 'metric') return { bundle, line: '' }
+  return draft.shown?.bundle === bundle ? draft.shown : { bundle, line: formOf(source, draft).line }
+}
+
+/** 根拠に入っている, 評価用の行で測った結果の番号 (無ければ undefined) */
+const measuredIn = (evidence: Pick<Evidence<unknown>, 'kind' | 'id'>[]): string | undefined =>
+  evidence.find((item) => item.kind === 'measurement')?.id
+
+/** 前に確定した答えと同じモデルを, 同じ行で測っているか */
+function isSameModel(source: AnswerSource): boolean {
+  if (!source.renewed) return true
+  const before = measuredIn(previousOf(source)?.evidence ?? [])
+  return before !== undefined && before === measuredIn(source.draft.evidence)
 }
 
 /** 測った結果を見てから, 線を足したか緩めたか (厳しくしたのなら, 良く見せるための線ではないので偽) */
 function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm): boolean {
   const line = numberOf(form.line)
   if (typeof line !== 'number' || source.measurement == null) return false
-  if (!source.renewed && previousOf(source)?.limits.includes(LATE_LINE)) return true
-  if (draft.shown === undefined || draft.shown.result !== (source.result?.id ?? null)) return false
+  if (isSameModel(source) && previousOf(source)?.limits.includes(LATE_LINE)) return true
+  if (draft.shown === undefined || draft.shown.bundle !== (source.result?.bundle ?? null)) {
+    return false
+  }
   const before = numberOf(draft.shown.line)
   if (typeof before !== 'number') return true
   return form.better === 'higher' ? line < before : line > before
@@ -875,9 +889,9 @@ function readSeen(saved: Record<string, unknown>, key: ResultField): Seen {
 /** 残した値を, 測った結果を見た後に線を直したことの記録として読む (形が違えば空) */
 function readShown(saved: unknown): Pick<AnswerDraft, 'shown'> {
   if (typeof saved !== 'object' || saved === null) return {}
-  const { result, line } = saved as Record<string, unknown>
+  const { bundle, line } = saved as Record<string, unknown>
   if (typeof line !== 'string') return {}
-  return { shown: { result: typeof result === 'string' ? result : null, line } }
+  return { shown: { bundle: typeof bundle === 'string' ? bundle : null, line } }
 }
 
 /**

@@ -3,12 +3,16 @@ from typing import Any, Optional
 import pytest
 
 from ml_studio.theme_reports import (
+    BEHIND_SIMPLE,
+    CHANCE_SIMPLE,
+    EVEN_SIMPLE,
     LEARNED_ROWS,
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
     UNCHECKED_ANSWER,
     UNCOMPARED,
+    UNKNOWN_SIMPLE,
     careful_reply,
     gap_text,
     measured_cautions,
@@ -18,6 +22,7 @@ from ml_studio.theme_reports import (
     table_rows,
     untested_dropped,
 )
+from ml_studio.theme_rivals import EDGE_KEY
 
 # 測る項目
 ACCURACY = {"name": "accuracy", "form": "rate", "better": "higher"}
@@ -540,28 +545,50 @@ def test_spaces() -> None:
 
 def test_careful_reply() -> None:
     """
-    学習に使った行を確かめられないときだけ, 「使ってよい」を「条件付き」に替え, 理
-    由を書き足すことを確かめる関数
+    学習に使った行を確かめられないときと, 簡単なやり方よりはっきり良いと言えない
+    ときだけ, 「使ってよい」を「条件付き」に替え, 理由を書き足すことを確かめる関数
+
+    Parameters
+    ----------
+    None
 
     Returns
     ----------
     None
     """
     good = {"level": "good", "label": "使ってよい", "reasons": ["理由。"]}
-    careful = {
-        "level": "unclear",
-        "label": "条件付き",
-        "reasons": ["理由。", UNCHECKED_ANSWER],
-    }
     bad = {"level": "bad", "label": "使えない", "reasons": ["理由。"]}
-    for checked, answer, expected in (
-        (False, good, careful),
-        (True, good, good),
-        (False, bad, bad),
-        (False, None, None),
+
+    def careful(*reasons: str) -> dict[str, Any]:
+        reasons = ("理由。", *reasons)
+        return {"level": "unclear", "label": "条件付き", "reasons": [*reasons]}
+
+    for name, checked, side, answer, expected in (
+        ("mae", False, "reached", good, careful(UNCHECKED_ANSWER)),
+        ("mae", True, "reached", good, good),
+        ("mae", True, "unsure", good, careful(EVEN_SIMPLE.format("平均"))),
+        ("mae", True, "missed", good, careful(BEHIND_SIMPLE.format("平均"))),
+        ("mae", True, None, good, careful(UNKNOWN_SIMPLE.format("訳。"))),
+        (
+            "loss",
+            True,
+            None,
+            good,
+            careful(CHANCE_SIMPLE.format("loss", "accuracy")),
+        ),
+        ("mae", False, None, bad, bad),
+        ("mae", False, None, None, None),
     ):
+        metric = {"name": name, "better": "lower", "low": 8.0, "high": 9.0}
         reply = {
-            "measurement": {"learned_checked": checked},
+            "measurement": {"learned_checked": checked, "metrics": [metric]},
+            "simple": {
+                "measurement": {
+                    "subject": {"name": "平均"},
+                    "metrics": [{**metric, "value": 8.5}],
+                }
+            },
+            EDGE_KEY: {"side": side, "reason": "訳。", "behind": False},
             "answer": answer,
         }
         assert careful_reply(reply)["answer"] == expected

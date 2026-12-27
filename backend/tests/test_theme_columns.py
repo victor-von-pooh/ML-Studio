@@ -277,6 +277,8 @@ class ColumnMeter(Meter):
             answer, answer_reason, left_out_effect
         """
         reply = await super().answer(body)
+        if "question" not in body:
+            return reply
         effect = self.effect(body, body["left_out"], body)
         if effect and effect["metrics"] is None:
             reply["answer"] = unsure(reply["answer"])

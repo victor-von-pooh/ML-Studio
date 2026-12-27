@@ -125,7 +125,8 @@ class Meter:
         # 今のやり方の current から), 受けた内容, 測るのにかかる秒数, 測るとき
         # に起こすエラー (HTTPException なら断る文, ほかは返事をせずに落ちる),
         # 無い推論パッケージ, 測れない推論パッケージとその理由, 学習に使った行
-        # を照らし合わせられない推論パッケージ
+        # を照らし合わせられない推論パッケージ, 番号から差を求められないか, 正解
+        # が当たりの行 (precision と recall を測るときに使う)
         self.hits: dict[str, Hits] = {
             "b-1": hits_of(60),
             NEW_BUNDLE: hits_of(80),
@@ -138,7 +139,59 @@ class Meter:
         self.gone: set[str] = set()
         self.broken: dict[Optional[str], str] = {}
         self.unchecked: set[str] = set()
+        self.unpaired = False
+        self.actual: Optional[list[int]] = None
         self.kept: dict[str, dict[str, Any]] = {}
+
+    def pairs(self, metric: str, index: int, hit: int) -> list[int]:
+        """
+        1 つの行の, 分子と分母を返す関数
+
+        Parameters
+        ----------
+        metric: str
+            測る項目
+        index: int
+            行の番号
+        hit: int
+            当たりなら 1, 外れなら 0
+
+        Returns
+        ----------
+        pairs: list[int]
+            分子と分母. precision の分母は当たりと予測した行, recall の分母は
+            正解が当たりの行
+        """
+        if self.actual is None or metric not in ("precision", "recall"):
+            return [hit, 1]
+        actual = self.actual[index]
+        base = actual if metric == "recall" else int(actual == hit)
+
+        return [hit * base, base]
+
+    def found(self, number: str) -> dict[str, Any]:
+        """
+        測った結果を, 1 件ごとの数も入れて返す関数
+
+        Parameters
+        ----------
+        number: str
+            測った結果の番号
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            ml_quest.measured の値
+
+        Raises
+        ----------
+        HTTPException
+            番号の結果が無ければ 404
+        """
+        if number not in self.kept or self.unpaired:
+            raise HTTPException(404, "無い測った結果")
+
+        return self.kept[number]
 
     def result(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
         """
@@ -161,7 +214,10 @@ class Meter:
         items = [
             {
                 "id": str(index),
-                "values": {item["name"]: [hit, 1] for item in metrics},
+                "values": {
+                    item["name"]: self.pairs(item["name"], index, hit)
+                    for item in metrics
+                },
             }
             for index, hit in enumerate(self.hits[name])
             if hit is not None
@@ -333,23 +389,29 @@ class Meter:
 
     async def answer(self, body: dict[str, Any]) -> Any:
         """
-        測った結果の番号から, 答えだけを求め直す関数
+        測った結果の番号から, 答えか, 比べる相手との差だけを求め直す関数
 
         Parameters
         ----------
         body: dict[str, Any]
-            question, measurement, current, simple, other, set_aside
+            question, measurement, current, simple, other, set_aside. 差だけな
+            ら measurement, other, set_aside
 
         Returns
         ----------
         reply: Any
-            answer と answer_reason
+            answer と answer_reason. 差だけなら gap と gap_reason
 
         Raises
         ----------
         HTTPException
             番号の結果が無ければ 404
         """
+        if "question" not in body:
+            pair = [self.found(body[key]) for key in ("measurement", "other")]
+            main = pair[0]["metrics"][0]
+            gap = ml_quest.difference(*pair, main["name"], main["form"])
+            return {"gap": asdict(gap), "gap_reason": gap.reason}
         self.answered.append(body)
         numbers = {
             "new": body["measurement"],

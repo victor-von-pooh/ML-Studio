@@ -3,8 +3,9 @@
 
 測るのは推論の段階で, ここは何を測るかを決めて渡し, 返事を覚えておくだけに
 する. 数の計算と「使ってよいか」の答えは ML-Quest のものをそのまま使い, ここ
-では決め直さない. 学習に使った行が混ざっていないかを確かめられないときだけは,
-「使ってよい」を「条件付き」にする (theme_reports の careful_reply)
+では決め直さない. 学習に使った行が混ざっていないかを確かめられないときと, 簡単な
+やり方よりはっきり良いと言えないときだけは, 「使ってよい」を「条件付き」にする
+(theme_reports の careful_reply)
 
 画面を開いたとき, 答えを確定するとき, 「このままでよい」を選んだときは, いつも
 推論の段階に測ってもらう. 推論の段階は推論パッケージとデータの中身で同じものかを
@@ -69,6 +70,7 @@ from ml_studio.theme_results import (
     undecided_of,
     used_evaluation,
 )
+from ml_studio.theme_rivals import with_edge
 from ml_studio.theme_rows import (
     MAKE_BUNDLE,
     NO_BUNDLE,
@@ -643,7 +645,14 @@ class Measures:
             reply = {**reply, "gap_reason": lost}
         if is_first(question):
             reply = {**reply, "first": True}
-        measured = Measured(careful_reply(dict(reply)))
+        compared = await with_edge(
+            self.problems.owner.for_request(self.problems.seconds),
+            reply,
+            subject.bundle,
+            subject.evaluation,
+            MEASURE_SECONDS,
+        )
+        measured = Measured(careful_reply(compared, asked.line))
 
         return measured
 
@@ -798,7 +807,9 @@ class Measures:
         if reply.get("left_out_effect") and not effect:
             return None
         changed = {"answer": answer, "left_out_effect": effect or None}
-        renewed = careful_reply({**reply, **changed}) if answer else None
+        renewed = (
+            careful_reply({**reply, **changed}, asked.line) if answer else None
+        )
 
         return renewed
 

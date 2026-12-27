@@ -1,4 +1,5 @@
 import {
+  BUNDLE,
   FIRST,
   JOB,
   PROBLEM,
@@ -123,7 +124,10 @@ describe('答えを確定できるか', () => {
     expect(chosen({ kind: 'describe' })).toBeNull()
     // 線を書いただけでは「使ってよい」に替わらない
     expect(chosen({ line: '0.5' })).toBe('unclear')
-    const red = sourceOf({ result: { id: RESULT, level: 'bad' }, verdicts: ['bad'] })
+    const red = sourceOf({
+      result: { id: RESULT, level: 'bad', bundle: BUNDLE },
+      verdicts: ['bad'],
+    })
     expect(chosen({ verdict: 'good', line: '0.5' }, red)).toBeNull()
     expect(chosen({ verdict: 'bad' }, red)).toBe('bad')
   })
@@ -340,7 +344,7 @@ describe('書きかけ', () => {
 
   const NEW = 'dddddddddddd'
   /** 推論をやり直した後の元の値 */
-  const renewed = sourceOf({ result: { id: NEW, level: 'good' } })
+  const renewed = sourceOf({ result: { id: NEW, level: 'good', bundle: BUNDLE } })
   const empty: AnswerDraft = { touched: {}, seen: {} }
 
   it('触った欄だけを, 見ていたものと一緒に問題ごとに残し, 空にすると消す', () => {
@@ -647,23 +651,30 @@ describe('線をいつどう決めたかの注意', () => {
     expect(notesOf(shown, steps)).toEqual([LATE_LINE])
   })
 
-  it('新しい推論の結果が出たら, 前の結果を見て決めた線は咎めない', () => {
-    const next = withMeasured(
-      startingOf({ result: { id: 'dddddddddddd', level: 'good' } }),
-      aloneOf(),
-    )
-    expect(notesOf(next, [[shown, 'line', '0.4']])).toEqual([])
+  it('モデルを作り直したら前の結果を見て決めた線は咎めないが, 同じモデルで推論し直しただけなら残す', () => {
+    const inferredBy = (bundle: string) =>
+      withMeasured(startingOf({ result: { id: 'dddddddddddd', level: 'good', bundle } }), aloneOf())
+    expect(notesOf(inferredBy('ffffffffffff'), [[shown, 'line', '0.4']])).toEqual([])
+    expect(notesOf(inferredBy(BUNDLE), [[shown, 'line', '0.4']])).toEqual([LATE_LINE])
   })
 
   it('2 つ目からの問いでも同じ. 確定した答えに残した文は, 線を直さなくても消さない', () => {
     const second = withMeasured(measuringOf(), measuredOf())
     expect(notesOf(second, [])).toEqual([])
     expect(notesOf(second, [[second, 'line', '0.6']])).toEqual([LATE_LINE])
-    const kept = secondOf({ conclusions: [conclusionOf({ limits: [LATE_LINE] })] })
+    const evidence = [
+      { ...evidenceOf(second)[0]!, problem: { id: PROBLEM, name: null, missing: false } },
+    ]
+    const kept = secondOf({ conclusions: [conclusionOf({ limits: [LATE_LINE], evidence })] })
     const theme = themeOf({ questions: [firstOf(), kept] })
     const again = withMeasured(measuringOf({ theme }), measuredOf())
     expect(notesOf(again, [])).toEqual([LATE_LINE])
-    expect(notesOf({ ...again, renewed: true }, [])).toEqual([])
+    // 推論し直しても, 測ったモデルと行が同じなら残す
+    expect(notesOf({ ...again, renewed: true }, [])).toEqual([LATE_LINE])
+    const other = measuredOf()
+    other.draft.evidence[0]!.id = 'm2'
+    const remade = withMeasured(measuringOf({ theme, renewed: true }), other)
+    expect(notesOf(remade, [])).toEqual([])
   })
 
   it('測れない問題で「使ってよい」と答えるときは, 線を確かめていないことを残す', () => {
@@ -677,8 +688,8 @@ describe('線をいつどう決めたかの注意', () => {
   it('いつ線を決めたかは, 書きかけと一緒に残して読める', () => {
     const draft = editDraft(shown, { touched: {}, seen: {} }, 'line', '0.4')
     writeDraft(PROBLEM, draft)
-    expect(readDraft(PROBLEM).shown).toEqual({ result: RESULT, line: '' })
-    writeDraft(PROBLEM, { ...draft, shown: { result: null, line: 3 as unknown as string } })
+    expect(readDraft(PROBLEM).shown).toEqual({ bundle: BUNDLE, line: '' })
+    writeDraft(PROBLEM, { ...draft, shown: { bundle: null, line: 3 as unknown as string } })
     expect(readDraft(PROBLEM).shown).toBeUndefined()
   })
 })

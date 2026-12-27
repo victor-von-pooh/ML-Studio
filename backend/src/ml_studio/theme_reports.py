@@ -21,6 +21,8 @@ from typing import Any, NamedTuple, Optional
 from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BETTER,
+    REACHED,
+    SIMPLE_REACHED,
     difference_side,
     measured_limits,
     side_of,
@@ -30,6 +32,7 @@ from ml_quest.verdict import KIND_SHORT_NAMES
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_records import MAX_TEXT_CHARS
 from ml_studio.theme_results import ALONE_ROWS, gap_reasons
+from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -109,6 +112,36 @@ SAME_ORDER = (
 UNCHECKED_ANSWER = (
     "ただし、新しいモデルが学習に使った行が混ざっていないかを確かめられないの"
     "で、使ってよいとは言い切れません。"
+)
+
+# 簡単なやり方よりはっきり良いと言えないので, 「使ってよい」とは答えないことの文と,
+# 次にすること. 答えの理由の後ろに続ける. 初めの 2 つは差がはっきりしないときと,
+# 簡単なやり方のほうが良いとき. recall は, いつも当たりを返すだけで満点になる
+EVEN_SIMPLE = (
+    "ただし、簡単なやり方（{}）よりはっきり良いとは言えません。モデルを良くするか"
+    "データの行を増やすと、はっきりすることがあります。"
+)
+BEHIND_SIMPLE = "ただし、簡単なやり方（{}）のほうが良い値です。モデルを作り直してください。"
+FULL_RECALL = (
+    "ただし、{} は常に「当たり」を返すだけで満点になるので、この項目だけでは"
+    "使ってよいとは言い切れません。テーマの「答えの測り方」で{}と、確かめられ"
+    "ます。"
+)
+ADD_GUARD = "守る線に {} を足す"
+RAISE_GUARD = "守る線に {} を足すか、今の守る線を厳しくする"
+CHANCE_SIMPLE = (
+    "ただし、{} では簡単なやり方と比べられないので、何も学べていないモデルとの"
+    "違いを確かめられません。測る項目を {} に替えると、確かめられます。"
+)
+UNKNOWN_SIMPLE = "ただし、簡単なやり方と同じ行で比べられていません。{}"
+SIMPLE_LATER = "しばらくしてから、もう一度測ってください。"
+
+# 線には届いても, 今のやり方のほうがはっきり良いときの限界の文. 手間を減らすために
+# 使う人もいるので, 答えは変えない. ML-Quest の #518 と同じ文にして, 部品を替えた
+# 後も 2 つ並ばないようにする
+BEHIND_CURRENT = (
+    "使ってよい線には届いていますが、数は今のやり方のほうが良いです。手間や"
+    "時間を減らすためでなければ、線を見直してください。"
 )
 
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
@@ -805,37 +838,96 @@ def is_checked(reply: Mapping[str, Any]) -> bool:
     return checked
 
 
-def careful_reply(reply: dict[str, Any]) -> dict[str, Any]:
+def simple_doubt(
+    reply: Mapping[str, Any], line: Optional[float]
+) -> Optional[str]:
     """
-    学習に使った行が混ざっていないかを確かめられないときは, 「使ってよい」を
-    「条件付き」にする関数
+    簡単なやり方よりはっきり良いと言えないときの, 理由と次にすることの文を返す
+    関数
 
-    推論の段階は確かめられないことを答えの限界に書くだけで, 答えは変えない.
-    学習に使った行では実際より良く測れるので, 線に届いたとは言い切れない
+    線は使う人が自由に書けるので, 緩い線なら, 何も学べていないモデルでも届く
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+    line: Optional[float]
+        使ってよい線. 決めていなければ None
+
+    Returns
+    ----------
+    doubt: Optional[str]
+        理由と次にすることの文. はっきり良ければ None
+    """
+    main = reply["measurement"]["metrics"][0]
+    edge = mapping(reply.get(EDGE_KEY))
+    name, side = main["name"], edge.get("side")
+    if name == CHANCE_METRIC:
+        return CHANCE_SIMPLE.format(
+            shown_metric(name), shown_metric("accuracy")
+        )
+    if side is None:
+        return UNKNOWN_SIMPLE.format(edge.get("reason") or SIMPLE_LATER)
+    simple = reply["simple"]["measurement"]
+    rival = simple["metrics"][0]
+    if side != "reached" and name == "recall" and rival["value"] == 1.0:
+        step = (
+            RAISE_GUARD if reply["measurement"]["metrics"][1:] else ADD_GUARD
+        )
+        return FULL_RECALL.format(
+            shown_metric(name), step.format(shown_metric("precision"))
+        )
+    if side != "reached":
+        words = BEHIND_SIMPLE if side == "missed" else EVEN_SIMPLE
+        return words.format(simple["subject"]["name"])
+    ends = (rival["low"], rival["high"])
+    loose = (
+        line is not None and side_of(*ends, line, main["better"]) == "reached"
+    )
+
+    return str(SIMPLE_REACHED) if loose else None
+
+
+def careful_reply(
+    reply: dict[str, Any], line: Optional[float] = None
+) -> dict[str, Any]:
+    """
+    言い切れないのに「使ってよい」となっている答えを, 「条件付き」にする関数
+
+    言い切れないのは, 学習に使った行が混ざっていないかを確かめられないときと, 簡
+    単なやり方よりはっきり良いと言えないとき. 推論の段階は, どちらも答えの限界に
+    書くだけのことがある. 今のやり方のほうが良いことは, 答えを変えずに限界に書く
 
     Parameters
     ----------
     reply: dict[str, Any]
-        測る API の返事
+        測る API の返事に, with_edge で比べた結果を足したもの
+    line: Optional[float] = None
+        使ってよい線. 決めていなければ None
 
     Returns
     ----------
     careful: dict[str, Any]
-        確かめられていないのに「使ってよい」なら, 答えと理由を替えた返事. ほか
-        はそのまま
+        答えと理由と限界を替えた返事. 替える所が無ければそのまま
     """
     answer = mapping(reply.get("answer"))
-    if answer.get("level") != "good" or is_checked(reply):
-        return reply
-    changed = {
-        "level": "unclear",
-        "label": USABLE_NAMES["unclear"],
-        "reasons": [
-            *answer["reasons"],
-            UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply)),
-        ],
-    }
-    careful = {**reply, "answer": {**answer, **changed}}
+    changed: dict[str, Any] = {}
+    limits = list(answer.get("limits") or [])
+    reached = REACHED in (answer.get("reasons") or [])
+    if reached and mapping(reply.get(EDGE_KEY)).get("behind"):
+        changed["limits"] = list(dict.fromkeys([*limits, BEHIND_CURRENT]))
+    if answer.get("level") == "good":
+        unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
+        doubts = [
+            None if is_checked(reply) else unchecked,
+            simple_doubt(reply, line),
+        ]
+        added = [doubt for doubt in doubts if doubt is not None]
+        if added:
+            changed["level"] = "unclear"
+            changed["label"] = USABLE_NAMES["unclear"]
+            changed["reasons"] = [*answer["reasons"], *added]
+    careful = {**reply, "answer": {**answer, **changed}} if changed else reply
 
     return careful
 

@@ -49,11 +49,17 @@ METRIC_CHOICES = {
     "cer": ("文字の誤りの割合", "lower"),
 }
 
-# loss を選んだときに添える文 (いつも同じ答えを返すやり方には, 確率が無い)
+# loss を選んだときに添える文 (いつも同じ答えを返すやり方には, 確率が無い) と,
+# recall を選んだときに添える文
 LOSS_NOTE = (
-    "loss では、今のやり方と簡単なやり方を同じ行で測れません。前のモデルとは"
-    "比べられます。"
+    "loss では、今のやり方と簡単なやり方を同じ行で測れないので、答えは良くても"
+    "「条件付き」までになります。前のモデルとは比べられます。"
 )
+RECALL_NOTE = (
+    "recall は常に「当たり」を返すだけで満点になるので、この項目だけで測ると、"
+    "答えは良くても「条件付き」までになります。"
+)
+METRIC_NOTES = {"loss": LOSS_NOTE, "recall": RECALL_NOTE}
 
 # 1 件に 1 つの正解が無い推論の結果に付く節. あれば, 評価に使う行で測れない
 SPECIAL_SECTIONS = (
@@ -354,7 +360,7 @@ def metric_choices(
             "name": name,
             "label": f"{METRIC_NAMES.get(name, name)}（{words}）",
             "better": better,
-            "note": LOSS_NOTE if name == "loss" else None,
+            "note": METRIC_NOTES.get(name),
         }
         for name in names
         for words, better in [METRIC_CHOICES[name]]

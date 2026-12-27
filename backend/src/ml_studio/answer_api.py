@@ -14,7 +14,7 @@ from typing import Any, NamedTuple, Optional
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError, is_identifier
+from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
 from ml_studio.theme_drafts import (
     Settings,
@@ -581,8 +581,9 @@ def add_answer_routes(
         body: dict[str, Any]
             problem (id と name), theme (付いているテーマの theme_view の値.
             付いていなければ None), question (付いている問いの識別子),
-            result (答えの元にした推論の結果の id と level (判定の色).
-            無ければ None), renewed (答えを確定した後に新しい結果が出たか),
+            result (答えの元にした推論の結果の id と level (判定の色) と
+            bundle (推論したモデルの推論パッケージの識別子). 無ければ None),
+            renewed (答えを確定した後に新しい結果が出たか),
             measures (評価用の行で測ってから答える問いか. True なら, 答えの
             下書きと選べる答えは空で, measure_rows が返す), compares (前の
             モデルと比べる問いか), rows (評価に取り分けた行の数), unmatched
@@ -622,7 +623,11 @@ def add_answer_routes(
             ),
             "question": attached[1].id if attached else None,
             "result": (
-                {"id": source.result["id"], "level": level_of(source)}
+                {
+                    "id": source.result["id"],
+                    "level": level_of(source),
+                    "bundle": text(ground.detail.get("bundle_id")),
+                }
                 if source.result
                 else None
             ),

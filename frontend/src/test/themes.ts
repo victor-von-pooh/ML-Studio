@@ -9,6 +9,7 @@ export const THEME = 'aaaaaaaaaaaa'
 export const FIRST = '000000000001'
 export const SECOND = '000000000002'
 export const RESULT = 'bbbbbbbbbbbb'
+export const BUNDLE = 'eeeeeeeeeeee'
 export const JOB = 'cccccccccccc'
 
 /** 評価 */
@@ -256,7 +257,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,
     question: null,
-    result: { id: RESULT, level: 'good' },
+    result: { id: RESULT, level: 'good', bundle: BUNDLE },
     renewed: false,
     draft: {
       goal: '売り切れを減らす',
