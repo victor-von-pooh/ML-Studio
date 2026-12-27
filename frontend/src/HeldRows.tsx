@@ -18,16 +18,20 @@ const TAKING = 'データを替えています。'
  */
 export function HeldRowsStep({
   held,
-  rows,
+  rows: { rows, others },
   className,
 }: {
   held: Held
-  /** 除ける行の数 */
-  rows: number
+  /** 除ける行 */
+  rows: HeldRows
   className: string
 }) {
   const id = useId()
   const count = rows.toLocaleString('ja-JP')
+  const linked =
+    others > 0
+      ? `評価用の行と同じ会員の行など、分けて学習に使えない ${others.toLocaleString('ja-JP')} 行も一緒に除きます。`
+      : ''
   return (
     <section
       aria-labelledby={id}
@@ -42,7 +46,7 @@ export function HeldRowsStep({
         <div className="min-w-0 flex-[1_1_320px]">
           <p className="text-base font-bold">{`学習の前に、評価用の ${count} 行をデータから除く`}</p>
           <p className="text-[15px] text-ink-2">
-            {`この問題のデータには、前のモデルと比べるために取り分けた ${count} 行が入っています。学習に使うと、その行では比べられなくなります。`}
+            {`この問題のデータには、前のモデルと比べるために取り分けた ${count} 行が入っています。学習に使うと、その行では比べられなくなります。${linked}`}
           </p>
           {held.failure !== null && (
             <p role="alert" className="mt-1 text-[15px] font-medium text-critical-text">

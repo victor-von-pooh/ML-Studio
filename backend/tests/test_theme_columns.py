@@ -2,13 +2,13 @@ import asyncio
 import csv
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
-from ml_inference.widen import OTHER_VALUES
+from ml_inference.widen import EDITED, NO_COLUMNS, OTHER_VALUES
 from ml_quest.conclusion import NOT_CHECKED
 from test_answers import PROBLEM, brief
 from test_measures import HELD, NEW_BUNDLE, Measuring, Meter, hits_of
@@ -299,7 +299,8 @@ class Widening(Measuring):
         self.widen = self.add_columns
         # 列を足すように頼まれた内容, 新しいモデルが学習に使った番号, 同じ行を
         # 1 つに決められない番号, 起こすエラー, 失敗したのにフォルダを
-        # 残すか, 入れられない理由, 返事の上書きする項目, かかる秒数
+        # 残すか, 入れられない理由, 返事の上書きする項目, かかる秒数, 新しいモデ
+        # ルの学習した行 (None なら, 問題の今のデータで学習している)
         self.widened: list[tuple[str, dict[str, Any]]] = []
         self.learned: set[int] = set()
         self.undecided: set[int] = set()
@@ -308,6 +309,9 @@ class Widening(Measuring):
         self.reason: Optional[str] = None
         self.changed: dict[str, Any] = {}
         self.wait = 0.0
+        self.table: Optional[list[list[str]]] = None
+        # 評価の行と同じ会員の行のように, 残りの行に入れない番号
+        self.linked: set[int] = set()
 
     async def add_columns(self, bundle: str, body: dict[str, Any]) -> Any:
         """
@@ -344,6 +348,13 @@ class Widening(Measuring):
             raise self.refusal
         known, *rows = table_of(body["evaluation"])
         header, *data = table_of(body["source"])
+        # 学習の前なら, 足した列が無くても残りの行を書く. 学習の後は, 学習に使っ
+        # た行が全てデータにあるかを先に確かめる
+        if "learned_bundle" in body:
+            edited = any(row not in data for row in self.table or [])
+            if edited or set(header) <= set(known):
+                reason = EDITED if edited else NO_COLUMNS
+                return {"total": len(rows), "columns": [], "reason": reason}
         # (同じ行かは, 前からある列の値が全て同じかで決まる)
         places = [header.index(name) for name in known]
         values = {tuple(row[place] for place in places): row for row in data}
@@ -360,9 +371,7 @@ class Widening(Measuring):
             "columns": [name for name in header if name not in known],
             "reason": self.reason,
         }
-        # 学習の前なら, 足した列が無くても残りの行を書く
-        useless = not found["columns"] and "learned_bundle" in body
-        if useless or left["missing"] == len(rows):
+        if left["missing"] == len(rows):
             found["reason"] = OTHER_VALUES.format("churned")
         if found["reason"] is None:
             gone = self.learned | self.undecided
@@ -381,6 +390,7 @@ class Widening(Measuring):
             }
             if "learned_bundle" not in body:
                 held = {row[0] for row in rows}
+                held |= {str(number) for number in self.linked}
                 others = [row for row in data if row[0] not in held]
                 write_rows(place / "rest.csv", [header, *others])
                 found["rest"] = {
@@ -404,12 +414,25 @@ class Widening(Measuring):
 
         return filled
 
+    def wide(self) -> bool:
+        """
+        足した列の値を入れた評価の行で測ったことがあるかを返す関数
+
+        Returns
+        ----------
+        wide: bool
+            1 度でもあれば True
+        """
+        wide = any("whole_data" in body for _, body in self.meter.asked)
+
+        return wide
+
     def swap(
         self,
         problem: str,
         missing: int = 0,
         order: int = 1,
-        changed: bool = False,
+        changed: Sequence[int] = (),
         added: Optional[str] = ADDED,
     ) -> None:
         """
@@ -423,8 +446,8 @@ class Widening(Measuring):
             初めの何行を表に入れないか
         order: int = 1
             行の並べ方 (-1 なら逆の順)
-        changed: bool = False
-            前からある列の値を, 全ての行で変えるか
+        changed: Sequence[int] = ()
+            前からある列の値を変える行の番号
         added: Optional[str] = ADDED
             足す列の名前 (None なら足さない)
 
@@ -434,7 +457,11 @@ class Widening(Measuring):
         """
         path = self.directory.parent / "wide.csv"
         rows = [
-            [str(index), str(index % 2 + 2 * changed), str(index % 7)]
+            [
+                str(index),
+                str(index % 2 + 2 * (index in changed)),
+                str(index % 7),
+            ]
             for index in range(missing, 4 * HELD)
         ][::order]
         names = ["member_id", "churned", *([added] if added else [])]
@@ -979,7 +1006,7 @@ def test_changed_values_are_refused(answers: Widening, needed: bool) -> None:
     None
     """
     problem = answers.start()
-    answers.swap(problem, changed=True)
+    answers.swap(problem, changed=range(4 * HELD))
     if not needed:
         answers.meter.needs = {}
     answers.meter.learned = {4 * place for place in range(50)}
@@ -1115,7 +1142,7 @@ def test_measured_without_columns(answers: Widening) -> None:
     answers.meter.needs = {}
     seen = answers.measured(problem)
     assert seen["report"]["lead"] == UNUSED_ROWS.format(100)
-    assert answers.filled() == 0
+    assert not answers.wide()
 
 
 def test_broken_model_is_not_widened(answers: Widening) -> None:
@@ -1140,11 +1167,11 @@ def test_broken_model_is_not_widened(answers: Widening) -> None:
     answers.meter.broken["b-1"] = "inference.yaml がありません。"
     answers.unread.add("b-1")
     assert answers.measured(problem)["report"]["headline"]
-    assert answers.filled() == 0
+    assert not answers.wide()
     # 評価の行に列が無いためかもしれなければ, 入れてみる. それでも前のモデルを測
     # れないなら, 取り分けたままの行で測った結果を出す
     answers.unread.clear()
-    for times, reason in ((1, None), (2, "同じ行が見つかりません。")):
+    for times, reason in ((2, None), (3, "同じ行が見つかりません。")):
         answers.reason = reason
         seen = answers.measured(problem)
         assert answers.filled() == times
@@ -1203,7 +1230,7 @@ def test_few_rows_without_columns(answers: Widening) -> None:
     seen = answers.measured(problem, line=0.5)
     assert seen["report"]["lead"] == LEARNED_ROWS.format(100, 75, 25)
     assert seen["report"]["rows"][0]["value"] == "0.800"
-    assert answers.filled() == 0
+    assert not answers.wide()
     answers.decide(problem, "good", seen, line=0.5)
     assert answers.measured(problem, line=0.5)["keeps"] is True
 
