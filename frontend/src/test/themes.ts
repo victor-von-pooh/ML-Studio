@@ -10,6 +10,8 @@ export const FIRST = '000000000001'
 export const SECOND = '000000000002'
 export const RESULT = 'bbbbbbbbbbbb'
 export const JOB = 'cccccccccccc'
+/** 前のモデルの推論の結果 */
+export const PREVIOUS = 'eeeeeeeeeeee'
 
 /** 評価 */
 export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => ({
@@ -64,6 +66,7 @@ export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => (
   ],
   limits: ['休日は確かめていない。'],
   next: null,
+  carried: null,
   basis: {
     question: {
       text: '発注に使ってよいか',
@@ -174,6 +177,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   needs_line: false,
   keeps: false,
   cautions: ['評価に使う行が少ないので、幅が広めです。'],
+  improved: true,
   ...changed,
 })
 
@@ -191,6 +195,7 @@ export const measuringOf = (changed: Partial<AnswerSource> = {}): AnswerSource =
     needs_line: false,
     measures: true,
     rows: 598,
+    previous: { id: NEXT_PROBLEM, name: '前の需要', result: PREVIOUS },
     ...changed,
   }
 }
@@ -245,9 +250,12 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     needs_line: true,
     keeps: false,
     cautions: [],
+    improved: false,
     measures: false,
     rows: null,
     unmatched: null,
+    previous: null,
+    reverted: false,
     sets_aside: false,
     metrics: [],
     ...changed,

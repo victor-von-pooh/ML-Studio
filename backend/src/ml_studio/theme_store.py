@@ -32,6 +32,7 @@ from ml_studio.theme_records import (
     FORMAT_VERSION,
     VERDICT_NAMES,
     AnswerInput,
+    Carried,
     Conclusion,
     ConclusionBase,
     ConclusionInput,
@@ -715,6 +716,7 @@ def conclude(
     question: Question,
     data: ConclusionBase,
     needs_line: bool = True,
+    carried: Optional[Carried] = None,
 ) -> None:
     """
     問いの結論を確定し, 前の結論の後ろに足す関数
@@ -729,6 +731,8 @@ def conclude(
         結論
     needs_line: bool = True
         「使ってよい」と確定するのに, 問いの線が要るか
+    carried: Optional[Carried] = None
+        次の問いに引き継ぐモデル. 選んでいなければ None
 
     Returns
     ----------
@@ -744,7 +748,8 @@ def conclude(
     basis = current_basis(theme, question)
     question.conclusions.append(
         Conclusion(
-            **data.model_dump(exclude={"revision"}),
+            **data.model_dump(exclude={"revision", "carries", "previous"}),
+            carried=carried,
             basis=basis,
             version=latest.version + 1 if latest else 1,
             confirmed_at=now_stamp(),
@@ -1678,6 +1683,7 @@ class ThemeStore:
         question_id: str,
         data: ConclusionInput,
         needs_line: bool = True,
+        carried: Optional[Carried] = None,
     ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
@@ -1692,6 +1698,8 @@ class ThemeStore:
             結論と, 見ていたテーマのバージョン
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
+        carried: Optional[Carried] = None
+            次の問いに引き継ぐモデル. 選んでいなければ None
 
         Returns
         ----------
@@ -1707,7 +1715,7 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
-            conclude(theme, question, data, needs_line)
+            conclude(theme, question, data, needs_line, carried)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -1763,7 +1771,11 @@ class ThemeStore:
         return stored
 
     def answer(
-        self, problem: str, data: AnswerInput, needs_line: bool = True
+        self,
+        problem: str,
+        data: AnswerInput,
+        needs_line: bool = True,
+        carried: Optional[Carried] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -1780,6 +1792,8 @@ class ThemeStore:
             問い, 答え, 次の問いと, 人が見ていたテーマのバージョン
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
+        carried: Optional[Carried] = None
+            次の問いに引き継ぐモデル. 選んでいなければ None
 
         Returns
         ----------
@@ -1812,7 +1826,7 @@ class ThemeStore:
             )
             theme.questions[theme.questions.index(before)] = question
             if data.conclusion is not None:
-                conclude(theme, question, data.conclusion, needs_line)
+                conclude(theme, question, data.conclusion, needs_line, carried)
             latest = question.latest()
             if latest is None:
                 raise ThemeError(400, NO_ANSWER)

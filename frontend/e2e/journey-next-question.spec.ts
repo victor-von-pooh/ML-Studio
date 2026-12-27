@@ -90,7 +90,8 @@ async function solve(page: Page, id: string, name: string, projectDir: string) {
 }
 
 // 推論の結果から言い切れない問いを, 今分かったことだけの答えに替えて確定し, 次の問いの問題が開く
-// までと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べるまでの通し. 小さな表 (テスト用の問題の
+// までと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べ, 前のモデルを引き継いで 3 つ目の
+// 問いへ進むまでの通し. 小さな表 (テスト用の問題の
 // 設定「解約の引き止め」) を推論まで進める所は, journey-states.spec.ts と同じ手順を使う
 test('推論まで終えた問題の答えを確定し, 次の問いのモデルを前のモデルと同じ行で比べる', async ({
   page,
@@ -249,13 +250,37 @@ test('推論まで終えた問題の答えを確定し, 次の問いのモデル
     await expect(card.getByRole('row', { name: new RegExp(`^${model} \\d`) })).toHaveCount(1)
   await page.getByRole('radio', { name: 'どうなっているか' }).first().check()
   await expect(answer).toHaveValue(await headline.innerText())
-  await page.getByRole('button', { name: '確定する', exact: true }).click()
 
-  // 11. 確定した答えの根拠に, 同じ行で測った結果が残る
+  // 次の問いには, 前のモデルを引き継ぐ. 前のモデルを作った 1 つ目の問題から, 次の問題を作る
+  const carried = page.getByRole('region', { name: '次の問いに引き継ぐモデル' })
+  await carried.getByRole('radio', { name: '前のモデル' }).check()
+  await expect(carried).toContainText(`前のモデルは、問題「${name}」で作ったモデルです。`)
+  const last = `契約の長さで分けると得になるか ${opened}`
+  await page.getByRole('textbox', { name: '次の問い' }).fill(last)
+  await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
+  await page.waitForURL(
+    (url) =>
+      url.pathname.startsWith('/problem') &&
+      ![null, opened, next].includes(url.searchParams.get('project')),
+  )
+  const third = new URL(page.url()).searchParams.get('project')!
+
+  // 2 つ目の問いで足した列は無く, 評価に使う行は 2 つ目の問いと同じように除いてある
+  const given = `${PROBLEM_STORE}/${third}/data`
+  const file = readdirSync(given, { recursive: true }).find((item) => `${item}`.endsWith('.csv'))
+  expect(readFileSync(`${given}/${file}`, 'utf8')).not.toContain('calls_growth')
+  expect(rowsOf(`${given}/${file}`).sort()).toEqual([...learned].sort())
+
+  // 11. 確定した答えに, 選んだモデルと, 根拠の同じ行で測った結果が残る
+  await page.goto(`/overview?project=${third}`)
+  await page.getByTestId('overview-theme').getByRole('link').click()
   await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/)
   await expect(questions.nth(1)).toContainText(
-    `評価用の同じ ${held} 行で測りました。前のデータに無かった列（calls_growth）の値は`,
+    `次の問いに引き継ぐモデル: 前のモデル（問題「${name}」で作ったモデル）`,
     STAGE_SHOWN,
+  )
+  await expect(questions.nth(1)).toContainText(
+    `評価用の同じ ${held} 行で測りました。前のデータに無かった列（calls_growth）の値は`,
   )
   await expect(questions.nth(1)).toContainText('accuracy は、新しいモデルが')
   await expect(questions.getByText('見直しが必要です')).toHaveCount(0)

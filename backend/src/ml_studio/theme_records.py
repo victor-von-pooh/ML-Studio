@@ -39,8 +39,9 @@ from ml_studio.stages import is_identifier
 # theme.yaml の形のバージョン. 項目や使える値を足すだけのときも必ず上げる
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
-# と, passed の again と, kept の unmeasured を, 4 で問いの separated を足した
-FORMAT_VERSION: Literal[4] = 4
+# と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
+# 結論の carried を足した
+FORMAT_VERSION: Literal[5] = 5
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -64,6 +65,9 @@ EVIDENCE_NAMES = {
     "measurement": "測った結果",
 }
 
+# 次の問いに引き継ぐモデル
+PICK_NAMES = {"new": "新しいモデル", "previous": "前のモデル"}
+
 # 画面に出す名前の表 (GET /names で, 判定の名前と一緒に返す)
 THEME_NAMES = {
     "question_kinds": QUESTION_KIND_NAMES,
@@ -71,6 +75,7 @@ THEME_NAMES = {
     "betters": BETTER_NAMES,
     "answer_verdicts": VERDICT_NAMES,
     "evidence_kinds": EVIDENCE_NAMES,
+    "model_picks": PICK_NAMES,
     "metrics": METRIC_NAMES,
 }
 
@@ -242,6 +247,7 @@ Kind = Annotated[str, AfterValidator(one_of(QUESTION_KIND_NAMES))]
 Method = Annotated[str, AfterValidator(one_of(MEASURE_METHOD_NAMES))]
 Better = Annotated[str, AfterValidator(one_of(BETTER_NAMES))]
 Verdict = Annotated[str, AfterValidator(one_of(VERDICT_NAMES))]
+Pick = Annotated[str, AfterValidator(one_of(PICK_NAMES))]
 EvidenceKind = Annotated[str, AfterValidator(one_of(EVIDENCE_NAMES))]
 Options = Annotated[dict[str, JsonValue], AfterValidator(check_depth)]
 
@@ -381,9 +387,24 @@ class ConclusionBase(Record):
     next: OptionalText = None
 
 
-# 結論を確定するときに送る項目
-class ConclusionInput(ConclusionBase, Seen):
-    pass
+# 答えを確定するときに送る結論. carries は次の問いに引き継ぐモデルで, 前の
+# モデルが無い問いでは送らない
+class ConclusionDraft(ConclusionBase):
+    carries: Optional[Pick] = None
+
+
+# 結論だけを確定するときに送る項目. previous は人が見ていた前のモデルの推論の
+# 結果で, carries と一緒に送る
+class ConclusionInput(ConclusionDraft, Seen):
+    previous: Optional[Identifier] = None
+
+
+# 次の問いに引き継ぐモデル. problem と result は, そのモデルを作った問題と推論の
+# 結果. 後で前の問いの答えが直されても替わらないように, 確定したときのものを残す
+class Carried(Record):
+    pick: Pick
+    problem: Identifier
+    result: Identifier
 
 
 # 結論を確定したときの問いの中身. problem は, 後で別の問題を付けても, どの
@@ -404,8 +425,10 @@ class Basis(Record):
     premises: list[Premise] = []
 
 
-# 確定した結論. version は問いの中の 1 からの番号
+# 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は, 新しい
+# モデルを引き継ぐ (前のモデルが無い問いと, 選べるようになる前に確定した結論)
 class Conclusion(ConclusionBase):
+    carried: Optional[Carried] = None
     basis: Basis
     version: Annotated[int, Field(strict=True, ge=1)]
     confirmed_at: AwareDatetime
@@ -623,15 +646,18 @@ class QuestionDraft(Record):
 # 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
 # だけを確定する. result は人が見ていた推論の結果, measurement は前のモデルと
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
-# 気付けるようにするため)
+# 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
+# 引き継ぐモデルを選んだときと, 前に確定した答えで選んだ前のモデルから次の問いを
+# 始めるときに送る
 class AnswerInput(Record):
     revision: Optional[str] = None
     result: Optional[Identifier] = None
     measurement: Optional[Identifier] = None
+    previous: Optional[Identifier] = None
     goal: OptionalText = None
     evaluation: Optional[EvaluationInput] = None
     question: QuestionDraft
-    conclusion: Optional[ConclusionBase] = None
+    conclusion: Optional[ConclusionDraft] = None
     next_question: Optional[QuestionDraft] = None
 
 
@@ -652,7 +678,7 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[4], BeforeValidator(upgrade_version)] = (
+    format_version: Annotated[Literal[5], BeforeValidator(upgrade_version)] = (
         FORMAT_VERSION
     )
     id: str
@@ -1117,13 +1143,17 @@ def answer_content(conclusion: Conclusion) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        答え, 答えの値, 限界 (順をそろえたもの). 答えの成り立つ条件が変われば
-        次の問いにも響くので, 限界も入れる. 根拠と次にすることは入れない
+        答え, 答えの値, 限界 (順をそろえたもの) と, 引き継いだ前のモデルの推論
+        の結果 (新しいモデルを引き継いだなら None). 答えの成り立つ条件が変わ
+        れば次の問いにも響くので, 限界も入れる. 根拠と次にすることは入れない
     """
+    carried = conclusion.carried
+    previous = carried and carried.pick == "previous"
     content = {
         "answer": conclusion.answer,
         "verdict": conclusion.verdict,
         "limits": sorted(conclusion.limits),
+        "previous": carried.result if carried and previous else None,
     }
 
     return content

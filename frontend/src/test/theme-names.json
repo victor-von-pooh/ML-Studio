@@ -24,6 +24,10 @@
     "result": "推論の結果",
     "measurement": "測った結果"
   },
+  "model_picks": {
+    "new": "新しいモデル",
+    "previous": "前のモデル"
+  },
   "metrics": {
     "accuracy": "accuracy",
     "mae": "MAE"

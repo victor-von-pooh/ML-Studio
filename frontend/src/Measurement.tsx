@@ -1,5 +1,12 @@
 import { TakeRowsAgain } from './HeldRows'
-import { askedOf, type AnswerSource, type Report, type ReportRow } from './lib/answer'
+import {
+  REVERTED,
+  askedOf,
+  isCompared,
+  type AnswerSource,
+  type Report,
+  type ReportRow,
+} from './lib/answer'
 import type { Measuring } from './lib/measuring'
 import { nameOf, useScreenNames } from './lib/names'
 import { againOf, type QuestionKind } from './lib/themes'
@@ -96,7 +103,7 @@ export function MeasuredCard({
   onOpenProblem: () => void
 }) {
   const { measured, starting, failure, retry } = measuring
-  if (!source.measures && source.unmatched === null) return null
+  if (!isCompared(source)) return null
   const rows = source.rows === null ? '行' : ` ${source.rows.toLocaleString('ja-JP')} 行`
   const report = measured?.report ?? null
   const reason = failure ?? measured?.reason ?? null
@@ -110,6 +117,7 @@ export function MeasuredCard({
   )
   return (
     <Card title="前のモデルとの比較">
+      {source.reverted && <p className="text-[15px] text-ink-2">{REVERTED}</p>}
       {!source.measures ? (
         <div className="text-[15px] text-ink-2">
           <p>{`前のモデルと同じ行では比べられません。${source.unmatched}`}</p>

@@ -127,6 +127,30 @@ describe('問いと答えの並び', () => {
     expect(within(first!).queryByRole('link', { name: '推論の結果を開く' })).toBeNull()
   })
 
+  it('次の問いに引き継ぐモデルを選んだ答えには, どちらを選んだかを出す', async () => {
+    const problem = { id: PROBLEM, name: '需要', missing: false }
+    const answered = (pick: 'new' | 'previous', missing = false) => {
+      const carried = { pick, problem: { ...problem, missing }, result: 'r1' }
+      return secondOf({ conclusions: [conclusionOf({ carried })] })
+    }
+    const lead = '次の問いに引き継ぐモデル: '
+    await open([themeOf({ questions: [firstOf(), answered('previous')] })])
+    const [first, second] = cards()
+    expect(second).toHaveTextContent(`${lead}前のモデル（問題「需要」で作ったモデル）`)
+    // 前のモデルが無い問いには出さない
+    expect(first).not.toHaveTextContent(lead)
+
+    cleanup()
+    await open([themeOf({ questions: [firstOf(), answered('new')] })])
+    expect(screen.getByText(`${lead}新しいモデル`)).toBeInTheDocument()
+
+    cleanup()
+    await open([themeOf({ questions: [firstOf(), answered('previous', true)] })])
+    expect(cards()[1]).toHaveTextContent(
+      `${lead}前のモデル（作った問題が消されたので、代わりに新しいモデルを引き継ぎます）`,
+    )
+  })
+
   it('問題がまだ無い問いと, 問題が消えた問いは, 問題を作って進める', async () => {
     const made = themeOf({ revision: 'r2' })
     const { sent, actions } = await open(

@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { plainClick } from './lib/click'
 import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
-import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
+import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
 import {
   TAKING_ROWS,
   callStudio,
@@ -24,6 +24,7 @@ import {
   reviewTexts,
   sameValue,
   takesRows,
+  type Carried,
   type Conclusion,
   type Evaluation,
   type EvaluationInput,
@@ -410,7 +411,16 @@ function EvidenceList({
   )
 }
 
-/** 確定した答え (使ってよいかの印, 答え, 限界, 根拠, 確定した日) */
+/** 次の問いに引き継ぐモデルの文 */
+function carriedText({ pick, problem }: Carried, names: ScreenNames | null): string {
+  const text = `次の問いに引き継ぐモデル: ${nameOf(names?.model_picks, pick)}`
+  if (pick === 'new') return text
+  if (problem.missing === true)
+    return `${text}（作った問題が消されたので、代わりに新しいモデルを引き継ぎます）`
+  return problem.name === null ? text : `${text}（問題「${problem.name}」で作ったモデル）`
+}
+
+/** 確定した答え (使ってよいかの印, 答え, 引き継ぐモデル, 限界, 根拠, 確定した日) */
 function ConclusionView({
   item,
   folded = false,
@@ -421,6 +431,7 @@ function ConclusionView({
   folded?: boolean
   onOpenStage: ThemeActions['onOpenStage']
 }) {
+  const names = useScreenNames()
   const details = (
     <dl className="flex flex-col gap-2">
       {item.limits.length > 0 && (
@@ -443,6 +454,9 @@ function ConclusionView({
         <span className="text-[13px] text-ink-3">{`${dayOf(item.confirmed_at)} に確定`}</span>
       </div>
       <p className="text-base break-words whitespace-pre-line text-ink">{item.answer}</p>
+      {item.carried !== null && (
+        <p className="text-[15px] break-words text-ink-2">{carriedText(item.carried, names)}</p>
+      )}
       {!empty &&
         (folded ? (
           <details>

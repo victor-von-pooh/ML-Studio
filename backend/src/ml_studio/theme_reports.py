@@ -410,6 +410,36 @@ def edge_texts(
     return shown
 
 
+def gap_side(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
+    """
+    前のモデルとの差が, はっきり良いか悪いかを返す関数
+
+    Parameters
+    ----------
+    gap: Mapping[str, Any]
+        測る API の gap (値は 新しいモデル - 前のモデル)
+    metric: Mapping[str, Any]
+        測った結果の主な項目
+
+    Returns
+    ----------
+    side: str
+        ML-Quest の difference_side の値 (reached は良い, missed は悪い, unsure
+        ははっきりしない)
+    """
+    interval = Interval(
+        gap["value"],
+        gap["low"],
+        gap["high"],
+        gap["count"],
+        gap["groups"],
+        gap["reason"],
+    )
+    side = str(difference_side(interval, metric["better"]))
+
+    return side
+
+
 def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
     """
     前のモデルとの差を, 1 つか 2 つの文にする関数
@@ -446,10 +476,7 @@ def gap_text(gap: Mapping[str, Any], metric: Mapping[str, Any]) -> str:
         shown_metric(metric["name"]),
         (words.more if value > 0 else words.less),
     )
-    interval = Interval(
-        gap["value"], *widths, gap["count"], gap["groups"], gap["reason"]
-    )
-    side = difference_side(interval, metric["better"])
+    side = gap_side(gap, metric)
 
     # はっきり良いか悪いとき. 幅は大きさの小さい端から書く
     if side != "unsure":
@@ -1020,6 +1047,36 @@ def headline(reply: Mapping[str, Any]) -> str:
     )
 
     return sentence
+
+
+def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
+    """
+    測った結果が, 前のモデルから新しいモデルへ替えるものかを返す関数
+
+    次の問いに引き継ぐモデルを, 先に選んでおくために使う
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    kind: str
+        問い方
+
+    Returns
+    ----------
+    improved: bool
+        「どれにするか」では, 新しいモデルを選ぶ答えなら True. ほかは, 前のモデル
+        よりはっきり良いと測れていれば True. 比べられないときと, 学習に使った行が
+        混ざっていないかを確かめられないときは False
+    """
+    if kind == "choose":
+        return bool(mapping(reply.get("answer")).get("answer") == "first")
+    if gap_reasons(reply) is not None or not is_checked(reply):
+        return False
+    side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])
+    improved = side == "reached"
+
+    return improved
 
 
 def rest_of_reason(reply: Mapping[str, Any]) -> Optional[str]:

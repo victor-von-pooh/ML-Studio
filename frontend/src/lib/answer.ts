@@ -2,6 +2,7 @@ import type { ScreenNames } from './names'
 import { readStorage, writeStorage } from './storage'
 import {
   ANSWER_VERDICTS,
+  MODEL_PICKS,
   QUESTION_KINDS,
   evaluationChanges,
   latestOf,
@@ -17,6 +18,7 @@ import {
   type EvaluationInput,
   type Evidence,
   type Metric,
+  type ModelPick,
   type Question,
   type QuestionKind,
   type Theme,
@@ -48,6 +50,8 @@ interface AnswerParts {
   keeps: boolean
   /** 限界の下書きのうち, 測った結果か, 測れなかったことについての注意 */
   cautions: string[]
+  /** 測った結果が, 前のモデルから新しいモデルへ替えるものか (測れていなければ偽) */
+  improved: boolean
 }
 
 /** 答えの下書きの欄 */
@@ -101,6 +105,14 @@ export interface Measured extends AnswerParts {
   draft: ConclusionDraft
 }
 
+/** 前のモデルを作った問題と, そのモデルの推論の結果 */
+export interface PreviousModel {
+  id: string
+  /** 問題の名前 (読めなければ null) */
+  name: string | null
+  result: string
+}
+
 /** 選べる測る項目 (`note` は, 選んだときに添える文) */
 export interface MetricChoice extends Metric {
   label: string
@@ -124,6 +136,10 @@ export interface AnswerSource extends AnswerParts {
   rows: number | null
   /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
   unmatched: string | null
+  /** 次の問いに引き継ぐモデルとして選べる, 前のモデル (選べなければ null) */
+  previous: (PreviousModel & { name: string }) | null
+  /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
+  reverted: boolean
   /** 見ている, 前のモデルと同じ行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
@@ -169,6 +185,8 @@ export interface AnswerForm {
   answer: string
   verdict: AnswerVerdict | null
   limits: string[]
+  /** 次の問いに引き継ぐモデル (使う人が選んでいなければ null) */
+  pick: ModelPick | null
   nextText: string
   nextKind: QuestionKind
   nextCompare: string
@@ -177,8 +195,11 @@ export interface AnswerForm {
 /** 送れない欄と, その理由の文 */
 export type FormErrors = Partial<Record<keyof AnswerForm, string>>
 
-/** 推論の結果か, 測った結果を見て書く欄 */
-const RESULT_FIELDS = ['answer', 'verdict', 'limits'] as const
+/** 推論の結果か, 測った結果を見て書く答えの欄 */
+const ANSWER_FIELDS = ['answer', 'verdict', 'limits'] as const
+
+/** 推論の結果か, 測った結果を見て決める欄 */
+const RESULT_FIELDS = [...ANSWER_FIELDS, 'pick'] as const
 
 type ResultField = (typeof RESULT_FIELDS)[number]
 
@@ -211,8 +232,7 @@ export const EMPTY_DRAFT: AnswerDraft = { touched: {}, seen: {} }
  */
 export function withMeasured(source: AnswerSource, measured: Measured | null): AnswerSource {
   if (measured === null) return source
-  const { draft, verdicts, undecided, ground, needs_line, keeps, cautions, measurement, name } =
-    measured
+  const { draft, verdicts, undecided, ground, needs_line, keeps, cautions, improved } = measured
   return {
     ...source,
     verdicts,
@@ -221,8 +241,9 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     needs_line,
     keeps,
     cautions,
-    measurement,
-    measured_name: name,
+    improved,
+    measurement: measured.measurement,
+    measured_name: measured.name,
     draft: { ...source.draft, ...draft },
   }
 }
@@ -239,6 +260,14 @@ function marginOf(text: string): number | null | undefined {
   const value = numberOf(text)
   return typeof value === 'number' && value < 0 ? undefined : value
 }
+
+/** 前の問いで選んだ前のモデルを使えないので, 前の問いの新しいモデルと比べていることの文 */
+export const REVERTED =
+  '前の問いで引き継ぐと選んだモデルは、作った問題が消されたので使えません。代わりに、前の問いの新しいモデルを「前のモデル」にしています。'
+
+/** 前のモデルとの比較の欄を出すか */
+export const isCompared = (source: AnswerSource): boolean =>
+  source.measures || source.unmatched !== null
 
 /** 前のモデルと同じ行で測る問いで, まだ測り終えていないか */
 export const isPending = (source: AnswerSource): boolean =>
@@ -318,6 +347,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
     limits: kept?.limits ?? draft.limits,
+    pick: null,
     nextText: '',
     nextKind: 'usable',
     nextCompare: '',
@@ -374,7 +404,7 @@ function draftCause(source: AnswerSource, before: string | null): Outdated['caus
 
 /** 前の結果か下書きを見て書いた答えが, 書きかけに残っているか (残っていなければ null) */
 export function outdatedOf(source: AnswerSource, draft: AnswerDraft): Outdated | null {
-  const stale = RESULT_FIELDS.filter((key) => isStale(source, draft, key))
+  const stale = ANSWER_FIELDS.filter((key) => isStale(source, draft, key))
   const first = stale[0]
   if (first === undefined) return null
   const before = seenAt(draft, first)
@@ -391,6 +421,7 @@ export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft 
 
 /**
  * 下書きに, 使う人が触った欄を重ねる. 前の結果か下書きを見て選んだ答えは, 選び直してもらうために外す.
+ * 引き継ぐモデルは, 新しいモデルが替わったときだけ外す (線を直しただけで, 選んだものが戻らないように).
  * 答えを確定した問いの問い方は変えられないので, 書きかけに別の問い方が残っていても使わない
  *
  * @param source - 画面の元の値
@@ -400,6 +431,7 @@ export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft 
 export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   const form = { ...initialForm(source, draft.touched.kind), ...draft.touched }
   if (previousOf(source) !== null) form.kind = askedOf(source)?.kind ?? form.kind
+  if (seenAt(draft, 'pick').result !== seenOf(source).result) form.pick = null
   return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
 
@@ -496,6 +528,53 @@ export function verdictOf(source: AnswerSource, form: AnswerForm): AnswerVerdict
   return form.verdict === 'good' && lineless ? null : form.verdict
 }
 
+/**
+ * 前に確定した答えで, 次の問いに引き継ぐと選んだ前のモデル
+ *
+ * 答えを確定し直さずに次の問いへ進むと, 今の前のモデルが替わっていても, ここから始まる
+ *
+ * @param source - 画面の元の値
+ * @returns 選んだ前のモデル (選んでいないか, 作った問題が消えていれば null で, 新しいモデルを引き継ぐ)
+ */
+export function leftPrevious(source: AnswerSource): PreviousModel | null {
+  const carried = previousOf(source)?.carried
+  if (carried?.pick !== 'previous' || carried.problem.missing === true) return null
+  return { id: carried.problem.id, name: carried.problem.name, result: carried.result }
+}
+
+/** 2 つの前のモデルが, 同じモデルか */
+const isSameModel = (first: PreviousModel | null, second: PreviousModel | null): boolean =>
+  first?.id === second?.id && first?.result === second?.result
+
+/** 前に確定した答えで選んだ前のモデルが, 今の前のモデルと違うか */
+export const isReplaced = (source: AnswerSource): boolean =>
+  previousOf(source)?.carried?.pick === 'previous' &&
+  !isSameModel(leftPrevious(source), source.previous)
+
+/**
+ * 次の問いに引き継ぐモデル. 使う人が選んでいなければ, 答えに合うほうを先に選んでおく
+ *
+ * 前に確定した答えを変えていなければ, そのとき選んだもの (選べるようになる前の答えには無い). 「使ってよいか」では「使えない」なら前のモデルで,
+ * ほかは新しいモデル. ほかの問い方では, 測った結果が新しいモデルへ替えるものでなければ前のモデル
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ * @returns 引き継ぐモデル (選べる前のモデルが無ければ null)
+ */
+export function pickOf(source: AnswerSource, form: AnswerForm): ModelPick | null {
+  if (source.previous === null) return null
+  if (form.pick !== null) return form.pick
+  const verdict = verdictOf(source, form)
+  const kept = keptAnswer(source)
+  if (kept?.carried && kept.verdict === verdict) return kept.carried.pick
+  const renews = form.kind === 'usable' ? verdict !== 'bad' : source.improved
+  return renews ? 'new' : 'previous'
+}
+
+/** 答えを確定すると, 次の問いに引き継ぐ前のモデル (新しいモデルを引き継ぐなら null) */
+const chosenPrevious = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
+  pickOf(source, form) === 'previous' ? source.previous : null
+
 /** まだ言い切れないので, 今の問い方では確定できないか */
 export const isStuck = (source: AnswerSource, form: AnswerForm): boolean =>
   source.undecided !== null && form.kind !== 'describe'
@@ -524,6 +603,7 @@ const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
   verdict: verdictOf(source, form),
   evidence: evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
   limits: form.limits.map((item) => item.trim()).filter((item) => item !== ''),
+  carries: pickOf(source, form),
 })
 
 /**
@@ -543,9 +623,18 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
   const now = conclusionBody(source, form)
   return (
     sameValue(askedBody(source, form), { text, kind, line, margin, compare }) &&
-    sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits])
+    sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits]) &&
+    (source.previous === null || isSameModel(chosenPrevious(source, form), leftPrevious(source)))
   )
 }
+
+/** 前に確定した答えのまま, 次の問いだけを足すか */
+export const isAdding = (source: AnswerSource, form: AnswerForm): boolean =>
+  isHeld(source, form) || isUnchanged(source, form)
+
+/** 次の問いが始まる, 前のモデル (新しいモデルを作った, 今の問題から始まるなら null) */
+export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
+  isAdding(source, form) ? leftPrevious(source) : chosenPrevious(source, form)
 
 /**
  * 足りない欄を探す
@@ -602,6 +691,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
  */
 export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
+  const adding = isAdding(source, form)
   const evaluation = {
     ...source.draft.evaluation,
     metric: { name: form.metric.trim(), better: form.better },
@@ -612,9 +702,10 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
       : { revision: source.theme.revision }),
     result: source.result?.id ?? null,
     measurement: source.measurement ?? null,
+    // 見ていた前のモデル. 替わっていれば断ってもらい, 画面に出した問題と違う問題から始めない
+    previous: (adding ? leftPrevious(source) : source.previous)?.result ?? null,
     question,
-    conclusion:
-      isHeld(source, form) || isUnchanged(source, form) ? null : conclusionBody(source, form),
+    conclusion: adding ? null : conclusionBody(source, form),
     next_question:
       form.nextText.trim() === ''
         ? null
@@ -679,11 +770,27 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
   const answered =
     conclusion === null
       ? isSameAnswer(previousOf(before), latest)
-      : question.marks.length === 0 && sameValue(answerValues(conclusion), answerValues(latest))
+      : question.marks.length === 0 &&
+        conclusion.carries === (latest.carried?.pick ?? null) &&
+        (conclusion.carries !== 'previous' || sent.previous === latest.carried?.result) &&
+        sameValue(answerValues(conclusion), answerValues(latest))
   const asked =
     next === null ||
     followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
   return answered && asked
+}
+
+/** 送ったときに見ていた前のモデルが, 替わったか使えなくなったことの文 (変わっていなければ空) */
+function previousChanges(sent: AnswerBody, now: AnswerSource): string[] {
+  if (sent.conclusion === null)
+    return leftPrevious(now)?.result === sent.previous
+      ? []
+      : ['引き継ぐと選んでいたモデルは、作った問題が消されたので使えません。']
+  if (now.previous === null)
+    return ['前のモデルを作った問題が消されたので、次の問いには新しいモデルを引き継ぎます。']
+  return now.previous.result === sent.previous
+    ? []
+    : [`前のモデルが、問題「${now.previous.name}」で作ったモデルに替わりました。`]
 }
 
 /**
@@ -702,6 +809,7 @@ export function sourceChanges(
   names: ScreenNames | null,
 ): string[] {
   const changes = before.result?.id === now.result?.id ? [] : ['推論の結果が新しくなりました。']
+  if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))
   // 初めての答えでは, 前のテーマの代わりに, 送った値から替わる所を出す
@@ -745,8 +853,8 @@ export function draftAfter(
   const { answer, limits } = form
   const seen = seenOf(before)
   return {
-    touched: { ...left.touched, answer, limits, verdict: sent.verdict },
-    seen: { answer: seen, limits: seen, verdict: seen },
+    touched: { ...left.touched, answer, limits, verdict: sent.verdict, pick: sent.carries },
+    seen: { answer: seen, limits: seen, verdict: seen, pick: seen },
     given: givenWith(before, draft),
   }
 }
@@ -791,6 +899,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     answer: text,
     verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
+    pick: (value: unknown) => MODEL_PICKS.some((item) => item === value),
     nextText: text,
     nextKind: kind,
     nextCompare: text,
