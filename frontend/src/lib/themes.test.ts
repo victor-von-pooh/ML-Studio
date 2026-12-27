@@ -27,9 +27,11 @@ import {
   questionNameOf,
   reviewTexts,
   sameValue,
+  takingText,
   takesRows,
   themeChanges,
   type Evaluation,
+  type PassedRows,
   type Question,
 } from './themes'
 
@@ -226,6 +228,7 @@ describe('評価に使う行の文', () => {
   const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
   const { evaluation_digest } = takenOf().set_aside!
   const passed = { evaluation_digest, ...rows, reason: null, again: null }
+  const given: PassedRows = { ...rows, unit: '行' }
   const failed = (reason: string, again: string | null = null) => ({
     evaluation_digest: null,
     evaluation_rows: null,
@@ -366,7 +369,7 @@ describe('評価に使う行の文', () => {
   })
 
   it('次の問題には, 評価に使う行を除いて引き継いだ行の数を出す', () => {
-    expect(passedText(rows)).toBe(
+    expect(passedText(given)).toBe(
       '前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。',
     )
   })
@@ -378,9 +381,31 @@ describe('評価に使う行の文', () => {
     expect(evaluationRowsNotes(theme, taken)).toEqual([
       alone(`598 行。次の問題には残りの 2,402 行を渡しました。${left}`),
     ])
-    expect(passedText({ ...rows, excluded_rows: 12 })).toBe(
+    expect(passedText({ ...given, excluded_rows: 12 })).toBe(
       `前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。${left}`,
     )
+  })
+
+  it('画像や音声のフォルダでは「件」で数え, 「行」とは書かない', () => {
+    const units = { [takenOf().id]: '件' as const }
+    const old = { ...passed, evaluation_digest: 'b'.repeat(64) }
+    const lost = secondOf({ id: 'q3', passed: failed('人の目で測っています。') })
+    const questions = [firstOf(), secondOf({ passed: old }), lost]
+    const theme = themeOf({ evaluations: [takenOf()], questions, units })
+    const notes = evaluationRowsNotes(theme, takenOf())
+    expect(notes[0]).toEqual(alone('598 件。次の問題には残りの 2,402 件を渡します。'))
+    expect(notes[2]).toEqual(
+      alone('3 つ目の問いは、前のモデルと同じデータでは比べられません。人の目で測っています。'),
+    )
+    const left = passedText({ ...rows, excluded_rows: 12, unit: '件' })
+    expect(left).toBe(
+      '前の問題のデータから、評価に使う 598 件を除いた 2,402 件を引き継ぎました。前のモデルが重複として使わない 12 件は、どちらにも入れていません。',
+    )
+    const moved = takenOf({ data: { ...takenOf().data!, source: '/別の場所' } })
+    const changes = evaluationChanges(takenOf(), moved, names, '件')
+    expect(changes).toEqual(['評価に使うデータが変わりました。'])
+    const texts = [...notes.flatMap(({ text, again }) => [text, again?.text]), takingText('件')]
+    expect(texts.join('')).not.toContain('行')
   })
 
   it('取り分けるのは, 固定のデータで測り, 前の答えの根拠に推論の結果があるときだけ', () => {

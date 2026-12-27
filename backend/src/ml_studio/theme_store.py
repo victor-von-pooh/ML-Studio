@@ -78,6 +78,7 @@ from ml_studio.theme_records import (
     use_environment,
     use_set_aside,
 )
+from ml_studio.theme_units import data_unit, worded
 
 # 保存場所の中の, テーマを置くディレクトリとファイルの名前
 THEMES_DIR_NAME = "themes"
@@ -1012,7 +1013,7 @@ def load_rows(path: Path, problem: str) -> Optional[FirstRows]:
     usable = (
         rows.made.problem == problem
         and rows.theme == path.parent.name
-        and all(Path(table).is_file() for table in tables)
+        and all(Path(table).exists() for table in tables)
     )
 
     return rows if usable else None
@@ -2313,8 +2314,8 @@ class ThemeStore:
             added.append(following.id)
 
         with self.lock:
-            if rows is not None and not Path(rows.data.source).is_file():
-                raise ThemeError(409, LOST_ROWS)
+            if rows is not None and not Path(rows.data.source).exists():
+                raise ThemeError(409, worded(LOST_ROWS, data_unit(rows.data)))
             found = self.attached(problem)
             if found is not None:
                 # 見ていたときにテーマが無ければ, 空の文字列で違うものにする

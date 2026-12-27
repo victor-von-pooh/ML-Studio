@@ -127,6 +127,7 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
   updated_at: '2026-12-01T10:00:00+09:00',
   evaluations: [evaluationOf()],
   questions: [firstOf(), secondOf()],
+  units: { eeeeeeeeeeee: '行' },
   ...changed,
 })
 
@@ -418,6 +419,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     period: false,
     compares: false,
     rows: null,
+    unit: '行',
     unmatched: null,
     previous: null,
     reverted: false,

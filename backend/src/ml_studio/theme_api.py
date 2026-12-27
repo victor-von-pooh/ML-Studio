@@ -54,6 +54,7 @@ from ml_studio.theme_store import (
     open_theme,
     used_evidence,
 )
+from ml_studio.theme_units import evaluation_unit, passed_unit
 
 # 付ける問題と根拠の問題が, 問題の一覧に無いときの文
 MISSING_ATTACHED = "選んだ問題は一覧にありません。"
@@ -266,13 +267,15 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に marks (見直しの印) と unkeepable (問題が消えていて
-        「このままでよい」とできない理由. できるなら None) を足したもの.
+        記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
+        までよい」とできない理由. できるなら None), unit (評価に使うデータの数
+        え方) を足したもの.
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
     if current_passed(theme, question) is None:
         view["passed"] = None
+    view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
@@ -312,8 +315,8 @@ def theme_view(
         そのまま送り返す), broken (ファイルを読めないか), reason (読めない
         理由の文), file (読めないファイルの場所), goal, scope, created_at,
         updated_at, evaluations (記録の項目), questions (question_view の
-        値). 読めるテーマは reason と file が None, 読めないテーマは
-        goal から後が空
+        値), units (評価の識別子から, 評価に使うデータの数え方への表). 読めるテー
+        マは reason と file が None, 読めないテーマは goal から後が空
     """
     theme = stored.theme
     if theme is None:
@@ -329,6 +332,7 @@ def theme_view(
             "updated_at": None,
             "evaluations": [],
             "questions": [],
+            "units": {},
         }
     view = {
         "id": theme.id,
@@ -346,6 +350,9 @@ def theme_view(
         "questions": [
             question_view(theme, item, names) for item in theme.questions
         ],
+        "units": {
+            item.id: evaluation_unit(item) for item in theme.evaluations
+        },
     }
 
     return view
@@ -372,7 +379,8 @@ def theme_links(
         か), next (この答えを前提にした問いの question, text, problem. 問題が
         今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
         無いか消えていれば problem は None. 問いが無ければ None), passed
-        (問題を作ったときに渡したデータの記録. 無ければ None), uncarried (前の
+        (問題を作ったときに渡したデータの記録. 無ければ None), unit (そのデータ
+        の数え方), uncarried (前の
         問題で選んだモデルの定義を引き継げなかったか), uncarried_settings (段階が
         答えずに, そのモデルの学習の設定を渡せなかったか), policy (推論の結果で
         なく, 学習した方策から答える問いか) への表
@@ -406,6 +414,7 @@ def theme_links(
                 "review": bool(review_marks(theme, question)),
                 "policy": compares_policies(theme, question),
                 "passed": passed.model_dump() if passed else None,
+                "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
                 "uncarried_settings": question.uncarried_settings,
                 "next": {

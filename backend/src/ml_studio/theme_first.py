@@ -66,9 +66,11 @@ from ml_studio.theme_rows import (
     Unmatched,
     Why,
     cut_rows,
-    file_digest,
+    data_digest,
+    is_changed,
     problem_data,
     problem_file,
+    why_text,
 )
 from ml_studio.theme_store import (
     AGAIN_FILE,
@@ -82,6 +84,7 @@ from ml_studio.theme_store import (
     open_theme,
     replace_rows,
 )
+from ml_studio.theme_units import ROWS, data_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -92,8 +95,8 @@ UNKNOWN_METRIC = "「{}」は、自動では測れない項目です。"
 # の言い方
 FIRST_REASONS = {
     NOT_FILE: (
-        "この問題のデータが 1 つの表のファイルではないので、評価に使う行を"
-        "取り分けられません。"
+        "この問題のデータのファイルかフォルダが見つからないか、読めないので、評価に"
+        "使う行を取り分けられません。"
     ),
     UNREAD: (
         "問題の設定に、答えていない問いか直す所があるので、データの読み方を"
@@ -125,8 +128,7 @@ KEPT_ROWS = (
 UNWRITTEN = "まだ書いていません。"
 
 
-# 何から取り分けるか. bundle は推論パッケージ, digest は問題のデータのファイルの
-# sha256
+# 何から取り分けるか. bundle は推論パッケージ, digest は問題のデータの中身の値
 class Origin(NamedTuple):
     bundle: str
     digest: str
@@ -145,7 +147,7 @@ class Looked(NamedTuple):
     trial: Optional[FirstTrial] = None
 
 
-def first_reason(why: Why) -> str:
+def first_reason(why: Why, unit: str = ROWS) -> str:
     """
     取り分けられない理由を, 1 つ目の問いでの言い方にする関数
 
@@ -153,13 +155,16 @@ def first_reason(why: Why) -> str:
     ----------
     why: Why
         取り分けられない理由
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
     reason: str
         画面に出す文. 推論の段階が返した理由は, そのまま
     """
-    reason = FIRST_REASONS.get(why, why.reason)
+    found = FIRST_REASONS.get(why)
+    reason = worded(found, unit) if found else why_text(why, unit)
 
     return reason
 
@@ -267,6 +272,29 @@ def renewed_attached(attached: Attached, rows: FirstRows) -> Attached:
     return renewed
 
 
+def is_whole(rows: FirstRows) -> bool:
+    """
+    先に取り分けたデータが, 取り分けたときのまま残っているかを返す関数
+
+    Parameters
+    ----------
+    rows: FirstRows
+        先に取り分けた行
+
+    Returns
+    ----------
+    left: bool
+        評価に使うデータか残りのデータのフォルダが, 消えたか変わっていれば False
+    """
+    made = rows.made
+    left = not (
+        is_changed(rows.data, made.evaluation_digest)
+        or is_changed(made.rest, made.rest_digest)
+    )
+
+    return left
+
+
 async def read_origin(
     view: Mapping[str, Any], detail: Mapping[str, Any]
 ) -> Origin:
@@ -288,13 +316,13 @@ async def read_origin(
     Raises
     ----------
     Unmatched
-        推論パッケージか, 1 つの表のファイルが分からない場合
+        推論パッケージが分からないか, データを読めない場合
     """
     bundle = text(detail.get("bundle_id"))
     if bundle is None or not is_identifier(bundle):
         raise Unmatched(NO_BUNDLE)
     place = problem_file(view)
-    digest = await run_in_threadpool(file_digest, place) if place else None
+    digest = await run_in_threadpool(data_digest, place) if place else None
     if digest is None:
         raise Unmatched(NOT_FILE)
     origin = Origin(bundle, digest)
@@ -366,9 +394,11 @@ class Firsts:
             た答え
         """
         name, method = evaluation.metric.name, evaluation.method
+        unit = data_unit(evaluation.data)
         try:
             if method not in ("fixed", PERIOD_METHOD):
-                words = OTHER_METHOD.format(MEASURE_METHOD_NAMES[method])
+                words = worded(OTHER_METHOD, unit)
+                words = words.format(MEASURE_METHOD_NAMES[method])
                 raise Unmatched(Why(words))
             if name not in [item["name"] for item in metrics]:
                 raise Unmatched(Why(UNKNOWN_METRIC.format(name)))
@@ -382,8 +412,10 @@ class Firsts:
                 else None
             )
         except Unmatched as error:
-            measured = Measured(None, first_reason(error.why))
-            choices = decide(source, method, measured, asked.kind, first=True)
+            measured = Measured(None, first_reason(error.why, unit))
+            choices = decide(
+                source, method, measured, asked.kind, first=True, unit=unit
+            )
             return Looked(Standing(measured, choices, None, False), None, None)
         attached = first_attached(
             problem,
@@ -436,7 +468,11 @@ class Firsts:
         origin = await read_origin(view, detail)
         async with self.locks[problem]:
             found = await run_in_threadpool(self.store.read_first, problem)
-            if found is not None and self.fits(found, origin, evaluation):
+            if (
+                found is not None
+                and self.fits(found, origin, evaluation)
+                and await run_in_threadpool(is_whole, found)
+            ):
                 return found
             rows = await self.cut(
                 problem,
@@ -497,15 +533,18 @@ class Firsts:
             測って分かったこと
         """
         rows = note = None
+        used = used_evaluation(*attached)
+        unit = data_unit(used.data if used else None)
         try:
             rows = await self.retake(
                 problem, view, detail, attached, wait and not reuse
             )
         except Unmatched as error:
-            note = KEPT_ROWS.format(first_reason(error.why))
+            why = first_reason(error.why, unit)
+            note = worded(KEPT_ROWS, unit).format(why)
         if rows is not None:
-            attached, note = renewed_attached(attached, rows), RENEWED_ROWS
-        used = used_evaluation(*attached)
+            attached = renewed_attached(attached, rows)
+            note = worded(RENEWED_ROWS, unit)
         standing = await self.measures.look(
             problem,
             attached,
@@ -546,7 +585,7 @@ class Firsts:
         Returns
         ----------
         rows: Optional[FirstRows]
-            取り直した行. 今の評価の行と同じになれば None
+            取り直した行. 今の評価の行と同じになり, その行が残っていれば None
 
         Raises
         ----------
@@ -572,10 +611,14 @@ class Firsts:
                 found is not None
                 and found.evaluation == evaluation.id
                 and origin == Origin(found.bundle, found.made.original_digest)
+                and await run_in_threadpool(is_whole, found)
             ):
                 return found
             settled = (origin, made.evaluation_digest)
-            if self.settled.get(problem) == settled:
+            lost = evaluation.data is None or await run_in_threadpool(
+                is_changed, evaluation.data, made.evaluation_digest
+            )
+            if self.settled.get(problem) == settled and not lost:
                 return None
             # 前に取り直して確定しなかった行は, もう使わない
             await run_in_threadpool(self.store.clear_rows, stored)
@@ -583,7 +626,8 @@ class Firsts:
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry
             )
-            if rows.made.evaluation_digest == made.evaluation_digest:
+            same = rows.made.evaluation_digest == made.evaluation_digest
+            if same and not lost:
                 await self.discard(rows)
                 self.settled[problem] = settled
                 return None

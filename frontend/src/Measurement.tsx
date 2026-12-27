@@ -12,6 +12,7 @@ import {
 import type { Measuring } from './lib/measuring'
 import { nameOf, useScreenNames } from './lib/names'
 import { againOf, type QuestionKind } from './lib/themes'
+import { countText, nounOf } from './lib/units'
 import { AddAgain, Alert, Card, SECONDARY } from './ThemeParts'
 
 // 答えを決める画面の, 評価用の行か新しい期間で測った結果を出す所. 2 つ目からの問いでは, 前のモデルと並べて
@@ -98,18 +99,18 @@ function ReportView({ report }: { report: Report }) {
 }
 
 /** 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある) */
-function runningText({ compares, period, rows }: AnswerSource): string {
+function runningText({ compares, period, rows, unit }: AnswerSource): string {
   const rest = '終わるまで、ほかの欄を書いて待てます。'
   if (period) {
     return compares
       ? `前のモデルと新しいモデルを、どちらも学習に使っていない新しい期間で測っています。${rest}`
       : `モデルを、学習に使っていない新しい期間で測っています。${rest}`
   }
-  const count = rows === null ? '行' : ` ${rows.toLocaleString('ja-JP')} 行`
+  const count = rows === null ? nounOf(unit) : ` ${countText(rows, unit)}`
   const work = compares
     ? `前のモデルと新しいモデルを、評価用に取り分けた${count}で測っています。`
     : rows === null
-      ? 'モデルが学習に使っていない行を取り分けて、測っています。データが大きいと、1 分ほどかかります。'
+      ? `モデルが学習に使っていない${nounOf(unit)}を取り分けて、測っています。データが大きいと、1 分ほどかかります。`
       : `モデルを、評価用に取り分けた${count}で測っています。`
   return `${work}${rest}`
 }
@@ -149,14 +150,20 @@ export function MeasuredCard({
       {source.reverted && <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>}
       {!source.measures ? (
         <div className="text-[15px] text-ink-2">
-          <p>{`前のモデルと同じ行では比べられません。${source.unmatched}`}</p>
+          <p>{`前のモデルと同じ${nounOf(source.unit)}では比べられません。${source.unmatched}`}</p>
           {again && <AddAgain again={again} onOpenAnswer={onOpenAnswer} />}
         </div>
       ) : report !== null ? (
         <>
           <ReportView report={report} />
           {/* 値の変わった評価用の行を学習に使っていて, 言い切れないとき */}
-          {separable && <TakeRowsAgain project={source.problem.id} onOpenProblem={onOpenProblem} />}
+          {separable && (
+            <TakeRowsAgain
+              project={source.problem.id}
+              unit={source.unit}
+              onOpenProblem={onOpenProblem}
+            />
+          )}
           {/* 前のモデルだけを測れなかったときは, 直した後にここで測り直せる */}
           {!report.compared && <div>{retryButton}</div>}
         </>
@@ -173,7 +180,13 @@ export function MeasuredCard({
           }
         >
           <p>{reason}</p>
-          {separable && <TakeRowsAgain project={source.problem.id} onOpenProblem={onOpenProblem} />}
+          {separable && (
+            <TakeRowsAgain
+              project={source.problem.id}
+              unit={source.unit}
+              onOpenProblem={onOpenProblem}
+            />
+          )}
           {/* 前のモデルとの「どれにするか」は, 比べられなければ言い切れない. ただし, 直せることが無い
               問題では, 推論の結果の判定で答えられる (言い切れない理由が付かない) */}
           {failure === null &&

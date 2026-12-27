@@ -11,12 +11,17 @@
 - 今のデータの行が, 評価に使う行を取り分けた前の問題の行とどれも合うか, 合わない行が
   どれも新しい行だと, 会員番号のような番号の列で見分けられる. 評価に使う行が全て見つ
   かっても, 値の変わった同じ人の行がほかにあるかもしれないので, 言い切らない
+
+画像や音声のフォルダも同じ 2 つを確かめる. 1 つ目は学習に使ったデータセットの記録で
+見分ける. 2 つ目はファイルの中身で見分けるので, 前の問題に無いファイルが 1 つでもあれ
+ば言い切らない
 """
 
 import json
 import shutil
 from collections.abc import Sequence
 from contextlib import suppress
+from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 import pandas as pd
@@ -32,6 +37,12 @@ from ml_studio.theme_columns import (
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping
+from ml_studio.theme_folders import (
+    folder_contents,
+    is_folder,
+    is_trained_on,
+    item_digests,
+)
 from ml_studio.theme_models import compared_model, previous_question
 from ml_studio.theme_numbers import (
     count_inside,
@@ -46,13 +57,15 @@ from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import EvaluationData, Question, SetAside
 from ml_studio.theme_reports import (
     HELD_ROWS,
-    KEEP_NUMBERS,
     TAKE_HELD,
+    keep_text,
     untraced_reply,
     untraced_text,
 )
 from ml_studio.theme_results import Measured, used_evaluation
+from ml_studio.theme_rows import data_digest
 from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
+from ml_studio.theme_units import reply_unit
 
 
 # 問題のデータと, 前の問題の行を比べた結果. strange は前の問題のどの行とも合わない行の
@@ -98,6 +111,93 @@ def changed_name(
     changed = name if int((pairs < 0).sum()) * 2 <= unmatched else None
 
     return changed
+
+
+def compare_folders(
+    data: EvaluationData, made: SetAside, used: EvaluationData
+) -> Compared:
+    """
+    問題のフォルダのファイルを, 評価に使うデータを取り分けた前の問題のファイルと照
+    らし合わせる関数
+
+    同じ中身のファイルかだけで見分ける. 評価に使う画像の大きさや明るさを変えたもの
+    は, 新しい画像と見分けられないので, 前の問題に無いものとして数える
+
+    Parameters
+    ----------
+    data: EvaluationData
+        問題のデータ
+    made: SetAside
+        評価に使うデータを取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使うデータ
+
+    Returns
+    ----------
+    compared: Compared
+        比べた結果. strange は前の問題に無いファイルの数, inside は問題のデータに入っ
+        ている評価に使うファイルの数
+
+    Raises
+    ----------
+    OSError
+        読めないファイルがある場合
+    ValueError
+        問題のデータか, 取り分けたデータがフォルダでない場合
+    """
+    places = [data.source, used.source, made.rest.source]
+    if not all(is_folder(place) for place in places):
+        raise ValueError("フォルダのデータではありません。")
+    now, held, rest = [
+        item_digests(folder_contents(Path(place))) for place in places
+    ]
+    known = held | rest
+    # どちらの側にも入れなかった件は, 取り分ける前のデータにだけある
+    if data_digest(made.original.source) == made.original_digest:
+        original = Path(made.original.source).expanduser()
+        known |= item_digests(folder_contents(original))
+    compared = Compared(len(now - known), inside=len(now & held))
+
+    return compared
+
+
+def compare_data(
+    data: EvaluationData,
+    made: SetAside,
+    used: EvaluationData,
+    targets: Sequence[str],
+) -> Compared:
+    """
+    問題のデータを, 評価に使う行を取り分けた前の問題のデータと照らし合わせる関数
+
+    Parameters
+    ----------
+    data: EvaluationData
+        問題のデータ
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表かフォルダ
+    targets: Sequence[str]
+        正解の列の名前
+
+    Returns
+    ----------
+    compared: Compared
+        フォルダなら compare_folders, 表なら compare_tables の値
+
+    Raises
+    ----------
+    OSError
+        読めないファイルがある場合
+    ValueError
+        表かフォルダとして読めない場合
+    """
+    if is_folder(data.source) or is_folder(used.source):
+        return compare_folders(data, made, used)
+    compared = compare_tables(data, made, used, targets)
+
+    return compared
 
 
 def compare_tables(
@@ -213,14 +313,15 @@ def untraced_rows(
         言い切れないことの印と, 次にすることを足した結果. 評価に使う行と同じ人の行が
         あると分かれば, 除いて学習し直せるようにする
     """
-    note, advice = None, KEEP_NUMBERS
+    unit = reply_unit(reply)
+    note, advice = None, keep_text(unit)
     if compared is not None and compared.held:
         advice = TAKE_HELD
         note = HELD_ROWS.format(
             next(iter(compared.numbers)), f"{compared.held:,}"
         )
     elif compared is not None:
-        note = untraced_text(compared.strange, compared.column)
+        note = untraced_text(compared.strange, compared.column, unit)
     untraced = Measured(
         untraced_reply(reply, note, advice), few=advice == TAKE_HELD
     )
@@ -299,6 +400,11 @@ class Tracing:
         key, before = self.learned.get(problem, (None, None))
         if key == (bundles[1], *rows_key(rows)):
             return before
+        if is_folder(rows.data.source):
+            trained = await self.is_trained(bundles[1], rows)
+            if trained is not None:
+                self.remember(problem, bundles[1], rows, trained)
+            return trained
         try:
             filled = await fill_columns(
                 self.problems, self.store, stored, used, rows.data, bundles
@@ -318,6 +424,40 @@ class Tracing:
         self.remember(problem, bundles[1], rows, passed)
 
         return passed
+
+    async def is_trained(
+        self, bundle: str, rows: ProblemRows
+    ) -> Optional[bool]:
+        """
+        問題の今のフォルダが, モデルの学習したフォルダのままかを確かめる関数
+
+        Parameters
+        ----------
+        bundle: str
+            新しいモデルの推論パッケージの識別子
+        rows: ProblemRows
+            問題の今のデータ
+
+        Returns
+        ----------
+        trained: Optional[bool]
+            is_trained_on の値. 推論の段階が答えなければ None
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
+        except StageError:
+            return None
+        place = text(body.get("path"))
+        if place is None:
+            return None
+        trained = await run_in_threadpool(
+            is_trained_on,
+            Path(place) / "dataset",
+            Path(rows.data.source).expanduser(),
+        )
+
+        return trained
 
     async def compare(
         self,
@@ -365,7 +505,7 @@ class Tracing:
             return before[1]
         try:
             compared = await run_in_threadpool(
-                compare_tables, rows.data, made, used, rows.targets
+                compare_data, rows.data, made, used, rows.targets
             )
         except Exception:
             # (壊れた Excel など, 読む道具ごとに違う例外が出る)

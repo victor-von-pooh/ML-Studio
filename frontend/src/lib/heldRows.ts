@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { PART_STAGES, type Overview } from './overview'
 import { callStudio } from './themes'
+import { countText, type Unit } from './units'
 
 // 問題のデータに, 前のモデルと比べるための評価用の行が入っていないかを確かめ, 入っていれば除く.
 // 列を足した表には評価用の行も入っていることが多く, そのまま学習すると, その行では比べられなくなる
@@ -22,6 +23,8 @@ export interface HeldRows {
   reason: string | null
   /** 新しい行か評価用の行かを見分けられず, 学習しても言い切れない理由と, 次にすること (見分けられれば null) */
   unsure: string | null
+  /** データの数え方 */
+  unit: Unit
 }
 
 /** 評価用の行の様子と, 除く操作 */
@@ -113,11 +116,13 @@ export function useHeldRows(view: Overview | null, place: string, onTaken: () =>
   }
 }
 
+/** 評価用の行と一緒に除くものの例 (フォルダでは, 前のモデルが重複として使わなかった画像などを除く) */
+export const linkedOf = (unit: Unit): string =>
+  unit === '行' ? '同じ会員の行など' : '前のモデルが重複として使わなかったものなど'
+
 /** 評価用の行を除いた後の知らせ */
-export const takenText = ({ rows, others, rest_rows }: HeldRows) => {
-  const [held, linked, rest] = [rows, others, rest_rows].map((count) =>
-    count.toLocaleString('ja-JP'),
-  )
-  const tied = others > 0 ? `と、同じ会員の行など、分けて学習に使えない ${linked} 行` : ''
-  return `評価用の ${held} 行${tied}を除いた ${rest} 行に替えました。`
+export const takenText = ({ rows, others, rest_rows, unit }: HeldRows) => {
+  const [held, linked, rest] = [rows, others, rest_rows].map((count) => countText(count, unit))
+  const tied = others > 0 ? `と、${linkedOf(unit)}、分けて学習に使えない ${linked}` : ''
+  return `評価用の ${held}${tied}を除いた ${rest}に替えました。`
 }

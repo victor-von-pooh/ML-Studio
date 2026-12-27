@@ -784,10 +784,12 @@ def test_not_taken(answers: Rows, case: str, why: Why) -> None:
         body["evaluation"] = evaluation
         item["unfinished"] = True
     elif case in ("folder", "no-data"):
-        folder = Path(answers.source).parent
+        folder = Path(answers.source).parent / "empty"
+        folder.mkdir()
         data = {**item["data"], "source": str(folder)}
         item["data"] = data if case == "folder" else {"source": ""}
-        assert answers.draft()["sets_aside"] is False
+        # 中にファイルがあるフォルダかは, 取り分けるときに確かめる
+        assert answers.draft()["sets_aside"] is (case == "folder")
         body["evaluation"] = evaluation
     elif case == "other-data":
         other = Path(answers.source).with_name("other.csv")

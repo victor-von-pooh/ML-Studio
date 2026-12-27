@@ -7,6 +7,9 @@
 テーマのフォルダに取り分け, 残りの行だけを次の問題に渡す. 行を選ぶのは推論の
 段階で, ここでは, いつ取り分けるかと, 何を渡すかだけを決める
 
+画像や音声のフォルダも, 同じ流れで 2 つのフォルダに取り分ける. このモジュールの
+コメントと記録の「行」は, フォルダのデータでは 1 件ずつのファイルを指す
+
 取り分けられなくても, 次の問いへ進むことは止めない. 前の問題のデータを丸ごと
 渡し, 同じ行で比べられない理由を問いに残す
 """
@@ -23,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_folders import folder_digest, is_folder
 from ml_studio.theme_models import (
     Model,
     compared_model,
@@ -48,13 +52,15 @@ from ml_studio.theme_store import (
     ThemeStore,
     open_theme,
 )
+from ml_studio.theme_units import ROWS, data_unit, worded
 
 # 取り分けを待つ秒数の上限. 30 万行の表で 20 秒ほどかかり, 時間切れの後にやり
 # 直すと前の取り分けが終わるのも待つので, その何倍も長くする.
 # 超えたら, 取り分けられなかったときと同じに, データを丸ごと渡して進む
 SET_ASIDE_SECONDS = 300.0
 
-# 取り分けた表の読み込みの名前 (推論の段階は, 元の表の種類によらず CSV で書く)
+# 取り分けた表の読み込みの名前 (推論の段階は, 元の表の種類によらず CSV で書く).
+# フォルダを取り分けたときは, 推論の段階が読み込みの名前も返す
 ROWS_LOADER = "csv"
 
 # 問題の設定の, データの場所の問いの識別子
@@ -100,8 +106,8 @@ class Why(NamedTuple):
 OTHER_METHOD = "「{}」で測る評価では、評価に使う行を取り分けません。"
 PARTED = Why("段に分けた問題では、評価に使う行を取り分けられません。")
 NOT_FILE = Why(
-    "前の問題のデータが 1 つの表のファイルではないので、評価に使う行を"
-    "取り分けられません。"
+    "前の問題のデータのファイルかフォルダが見つからないか、読めないので、評価に"
+    "使う行を取り分けられません。"
 )
 UNREAD = Why(
     "前の問題の設定に答えていない問いか直す所があり、データの読み方を確かめ"
@@ -142,6 +148,24 @@ LOST_REST = Why(
 UNPASSED = Why(
     "評価に使う行を除いた残りの行を、次の問題に渡せませんでした。",
     TAKE_AGAIN,
+)
+
+
+# 「行」を数え方に合わせて言い換えてよい理由. 推論の段階が返した理由には, 利用者が
+# 付けた名前が入っていることがあるので言い換えない
+OWN_WHYS = frozenset(
+    (
+        PARTED,
+        NOT_FILE,
+        NO_RESULT,
+        NO_BUNDLE,
+        BROKEN_BUNDLE,
+        UNFINISHED,
+        CHANGED,
+        REPLACED,
+        LOST_REST,
+        UNPASSED,
+    )
 )
 
 
@@ -209,9 +233,34 @@ def problem_file(view: Mapping[str, Any]) -> Optional[str]:
     return source
 
 
+def data_digest(source: str) -> Optional[str]:
+    """
+    データの中身を見分ける値を求める関数
+
+    Parameters
+    ----------
+    source: str
+        データのファイルかフォルダの場所
+
+    Returns
+    ----------
+    digest: Optional[str]
+        ファイルなら file_digest, フォルダなら folder_digest の値. どちらでもない
+        か, 読めなければ None
+    """
+    path = Path(source).expanduser()
+    try:
+        folder = path.is_dir()
+    except (OSError, ValueError):
+        return None
+    digest = folder_digest(path) if folder else file_digest(source)
+
+    return digest
+
+
 def has_table(view: Mapping[str, Any]) -> bool:
     """
-    問題のデータが, 行を取り分けられる 1 つのファイルかを返す関数
+    問題のデータが, 1 つの表のファイルかを返す関数
 
     Parameters
     ----------
@@ -228,6 +277,27 @@ def has_table(view: Mapping[str, Any]) -> bool:
         found = place is not None and Path(place).expanduser().is_file()
     except (OSError, ValueError):
         return False
+
+    return found
+
+
+def has_data(view: Mapping[str, Any]) -> bool:
+    """
+    問題のデータが, 評価に使う行を取り分けられるファイルかフォルダかを返す関数
+
+    Parameters
+    ----------
+    view: Mapping[str, Any]
+        問題の設定の段階の GET /problems/{識別子} の応答
+
+    Returns
+    ----------
+    found: bool
+        ファイルかフォルダがあれば True. 取り分けられる種類のフォルダかは, 推論の
+        段階に頼むまで分からない
+    """
+    place = problem_file(view)
+    found = has_table(view) or (place is not None and is_folder(place))
 
     return found
 
@@ -259,12 +329,13 @@ def problem_data(view: Mapping[str, Any]) -> Optional[EvaluationData]:
     return data
 
 
-# 推論の段階が書いた表の, 場所と読み方と, 行の数 (値の確かめは SetAside に
-# 任せる)
+# 推論の段階が書いた表かフォルダの, 場所と読み方と, 行の数と, 読み込みの名前 (値の
+# 確かめは SetAside に任せる)
 class Written(NamedTuple):
     source: str
     options: Any
     rows: Any
+    loader: Any = ROWS_LOADER
 
 
 # 取り分けた 2 つの表と, どちらにも入れなかった行の数
@@ -276,7 +347,7 @@ class Sides(NamedTuple):
 
 def written_rows(value: Any, place: Path) -> Optional[Written]:
     """
-    推論の段階が書いた表の, 場所と読み方と行の数を取り出す関数
+    推論の段階が書いた表かフォルダの, 場所と読み方と行の数を取り出す関数
 
     Parameters
     ----------
@@ -288,18 +359,48 @@ def written_rows(value: Any, place: Path) -> Optional[Written]:
     Returns
     ----------
     rows: Optional[Written]
-        場所と読み方と行の数. 頼んだフォルダの中にファイルが無ければ None
+        場所と読み方と行の数. 頼んだフォルダの中に無ければ None
     """
     side = mapping(value)
     source = text(side.get("path"))
     if source is None:
         return None
     path = Path(source)
-    if not path.is_file() or path.resolve().parent != place:
+    if not path.exists() or path.resolve().parent != place:
         return None
-    rows = Written(source, side.get("options"), side.get("rows"))
+    rows = Written(
+        source,
+        side.get("options"),
+        side.get("rows"),
+        side.get("loader") or ROWS_LOADER,
+    )
 
     return rows
+
+
+def is_changed(data: EvaluationData, digest: str) -> bool:
+    """
+    取り分けたフォルダが, 消えたか変わったかを返す関数
+
+    フォルダでは, 画像を 1 枚足しても消しても, 推論の段階は残ったものでそのまま測れ
+    てしまう. 取り分けたときと違うもので測った数を答えにしないように, 測る前に確か
+    める. 表のファイルでは, 推論の段階が測るときに確かめる
+
+    Parameters
+    ----------
+    data: EvaluationData
+        取り分けたデータ
+    digest: str
+        取り分けたときの data_digest の値
+
+    Returns
+    ----------
+    changed: bool
+        フォルダで取り分けたデータの中身が違えば True. 表では False
+    """
+    changed = data_unit(data) != ROWS and data_digest(data.source) != digest
+
+    return changed
 
 
 async def used_bundle(
@@ -587,7 +688,7 @@ async def cut_rows(
     used: EvaluationData
         評価に書いてあるデータ (取り分ける前のデータとして記録に残す)
     digest: str
-        データのファイルの file_digest の値
+        データの data_digest の値
     place: Path
         書くフォルダ (まだ無いもの)
 
@@ -605,12 +706,12 @@ async def cut_rows(
     try:
         rows, rest = (
             EvaluationData(
-                source=side.source, loader=ROWS_LOADER, options=side.options
+                source=side.source, loader=side.loader, options=side.options
             )
             for side in (sides.evaluation, sides.rest)
         )
         rows_digest, rest_digest = [
-            await run_in_threadpool(file_digest, item.source)
+            await run_in_threadpool(data_digest, item.source)
             for item in (rows, rest)
         ]
         made = SetAside(
@@ -658,7 +759,7 @@ async def take_rows(
     data: Optional[EvaluationData]
         引き継ぐ元の問題のデータ (problem_data の値)
     digest: Optional[str]
-        データのファイルの file_digest の値
+        データの data_digest の値
 
     Returns
     ----------
@@ -682,7 +783,7 @@ async def take_rows(
         raise Unmatched(UNREAD)
     # 問題ごとにデータをコピーするので, 場所が違っても中身が同じことがある
     same = data.source == used.source or digest == await run_in_threadpool(
-        file_digest, used.source
+        data_digest, used.source
     )
     if not same:
         raise Unmatched(OTHER_DATA)
@@ -765,7 +866,7 @@ async def pick_rows(
         # 新しい期間は測るときに選ぶので, 前の問題のデータを丸ごと渡す
         return Handed(None, None)
     data, place = problem_data(view), problem_file(view)
-    digest = await run_in_threadpool(file_digest, place) if place else None
+    digest = await run_in_threadpool(data_digest, place) if place else None
 
     made = evaluation.set_aside
     if made is None:
@@ -781,7 +882,7 @@ async def pick_rows(
         raise Unmatched(UNREAD)
     elif not same_reading(data, made.original):
         raise Unmatched(REPLACED)
-    rest = await run_in_threadpool(file_digest, made.rest.source)
+    rest = await run_in_threadpool(data_digest, made.rest.source)
     if rest != made.rest_digest:
         raise Unmatched(LOST_REST)
     handed = Handed(made.rest, passed_rows(made))
@@ -842,7 +943,28 @@ def current_passed(theme: Theme, question: Question) -> Optional[Passed]:
     return found
 
 
-def whole(why: Why) -> Handed:
+def why_text(why: Why, unit: str) -> str:
+    """
+    前のモデルと同じ行では比べられない理由を, データの数え方に合わせる関数
+
+    Parameters
+    ----------
+    why: Why
+        理由と, 次にすること
+    unit: str
+        評価に使うデータの数え方
+
+    Returns
+    ----------
+    reason: str
+        理由の文. 推論の段階が返した理由は, そのまま
+    """
+    reason = worded(why.reason, unit) if why in OWN_WHYS else why.reason
+
+    return reason
+
+
+def whole(why: Why, unit: str = ROWS) -> Handed:
     """
     前の問題のデータを丸ごと渡すことと, その理由を返す関数
 
@@ -850,13 +972,16 @@ def whole(why: Why) -> Handed:
     ----------
     why: Why
         前のモデルと同じ行では比べられない理由と, 次にすること
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
     handed: Handed
         渡すデータと記録
     """
-    passed = Passed(reason=why.reason[:MAX_TEXT_CHARS], again=why.again)
+    reason = why_text(why, unit)[:MAX_TEXT_CHARS]
+    passed = Passed(reason=reason, again=why.again)
     handed = Handed(None, passed)
 
     return handed

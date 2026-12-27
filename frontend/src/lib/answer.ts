@@ -26,6 +26,7 @@ import {
   type QuestionKind,
   type Theme,
 } from './themes'
+import { nounOf, type Unit } from './units'
 
 // 答えと次の問いを決める画面の値. 下書きから欄の値を作り, 書きかけを残し, 送る内容を組む
 
@@ -163,6 +164,8 @@ export interface AnswerSource extends AnswerParts {
   period: boolean
   /** 評価に取り分けた行の数 (取り分けていなければ null) */
   rows: number | null
+  /** 評価に使うデータの数え方 */
+  unit: Unit
   /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
   unmatched: string | null
   /** 次の問いに引き継ぐモデルとして選べる, 前のモデル (選べなければ null) */
@@ -504,14 +507,15 @@ export const ownLimits = (draft: AnswerDraft): string[] =>
 export const LATE_LINE = '使ってよい線は、測った結果を見てから決めました。'
 
 /** 何で測るかの呼び方 (「で測る」と続く形) */
-export const groundOf = ({ period }: AnswerSource): string => (period ? '新しい期間' : '評価用の行')
+export const groundOf = ({ period, unit }: AnswerSource): string =>
+  period ? '新しい期間' : `評価用の${nounOf(unit)}`
 
 /** 線に届いたかを確かめずに「使ってよい」と答えたことを, 限界に残す文 */
 export const unverifiedLine = (source: AnswerSource): string =>
   `使ってよい線に届いているかは、${groundOf(source)}では確かめていません。`
 
 /** 前のモデルと何をそろえて比べるかの呼び方 (「前のモデルと同じ」の後に続く形) */
-export const sharedOf = ({ period }: AnswerSource): string => (period ? '期間' : '行')
+export const sharedOf = ({ period, unit }: AnswerSource): string => (period ? '期間' : nounOf(unit))
 
 /**
  * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す

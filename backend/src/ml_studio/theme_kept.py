@@ -30,6 +30,7 @@ from ml_studio.theme_records import (
     same_data,
 )
 from ml_studio.theme_reports import shown_metric
+from ml_studio.theme_units import data_unit, worded
 
 # 書いていなかった項目の書き方 (守る線は, 欄ごと足したり消したりする)
 EMPTY = "空欄"
@@ -247,7 +248,8 @@ def data_change(before: Evaluation, now: Evaluation) -> Change:
     if first is not None and second is not None:
         names = [PurePath(item.source).name for item in (first, second)]
         if first.source == second.source:
-            return Change(MEASURED, f"評価に使う行が{OTHERWISE}")
+            head = worded("評価に使う行が", data_unit(second))
+            return Change(MEASURED, f"{head}{OTHERWISE}")
         if names[0] != names[1]:
             return Change(MEASURED, f"評価のデータが{quoted(names[:1])}")
     was = EMPTY if first is None else OTHERWISE

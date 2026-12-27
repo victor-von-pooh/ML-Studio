@@ -99,11 +99,13 @@ from ml_studio.theme_rivals import with_edge
 from ml_studio.theme_rows import (
     MAKE_BUNDLE,
     NO_BUNDLE,
+    POINT_AGAIN,
     Unmatched,
     Why,
     answer_model,
     input_columns,
     is_broken,
+    is_changed,
     model_bundle,
     used_bundle,
 )
@@ -139,6 +141,7 @@ from ml_studio.theme_trials import (
     trial_choices,
     trial_evidence,
 )
+from ml_studio.theme_units import ROWS, data_unit, reply_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -174,6 +177,17 @@ NO_REPLY = (
 UNMEASURED = (
     "推論の段階が、測った結果を返しませんでした。もう一度測っても同じときは、"
     "ML-Studio を起動し直してください。"
+)
+
+# 評価用に取り分けたフォルダが, 取り分けたときと違うときの文と, 次にすること. 1 つ目の
+# 問いでは, 推論し直すと取り分け直す (Firsts.look_again)
+LOST_FOLDER = "評価用に取り分けたフォルダが、消えたか、変わっています。"
+INFER_FIRST = "推論し直すと、評価用のデータを取り分け直して測れます。"
+
+# 評価用に取り分けた件を学習に使ったので, フォルダのデータでは 1 件も測れないときの文
+HELD_ITEMS = (
+    "この問題のデータに、評価用に取り分けた {} 件が入っています。学習に使ったデータ"
+    "では、前のモデルと比べられません。"
 )
 
 # 確定するときに測ったものが, 人が見ていたものと違うときの文 (結果が替わった, 見て
@@ -604,6 +618,40 @@ def too_few(
     return refused
 
 
+def lost_folder(stored: StoredTheme, question: Question) -> Optional[str]:
+    """
+    評価用に取り分けたフォルダが残っていないときの, 理由と次にすることを返す関数
+
+    Parameters
+    ----------
+    stored: StoredTheme
+        問いのあるテーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    reason: Optional[str]
+        画面の文. 取り分けたときのまま残っているか, 表のデータなら None
+    """
+    evaluation = used_evaluation(stored, question)
+    made = evaluation.set_aside if evaluation else None
+    used = evaluation.data if evaluation else None
+    if made is None or used is None or stored.theme is None:
+        return None
+    if not is_changed(used, made.evaluation_digest):
+        return None
+    sharing = [
+        item
+        for item in stored.theme.questions
+        if item.evaluation == question.evaluation
+    ]
+    alone = is_first(question) and len(sharing) == 1
+    reason = LOST_FOLDER + (INFER_FIRST if alone else POINT_AGAIN)
+
+    return reason
+
+
 # 測った結果を受け取り, 問題ごとに覚えておくもの
 class Measures:
     def __init__(self, problems: ThemeProblems, store: ThemeStore):
@@ -819,6 +867,9 @@ class Measures:
         rows = await problem_rows(self.problems, problem)
         if rows is None or rows.digest == made.rest_digest:
             return before
+        if data_unit(evaluation.data) != ROWS:
+            # フォルダには, 後から値を入れる列が無い
+            return await self.measure_held(problem, before)
         found = Measured(None, subject.lost)
         if subject.other is not None:
             try:
@@ -866,6 +917,38 @@ class Measures:
             measured = found
 
         return measured
+
+    async def measure_held(self, problem: str, before: Measured) -> Measured:
+        """
+        評価用の件を学習に使ったために測れないときに, 次にすることを返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        before: Measured
+            取り分けたフォルダで測った結果
+
+        Returns
+        ----------
+        measured: Measured
+            問題のフォルダに評価用の件が入っていれば, 除いて学習し直せば比べられるこ
+            と. 測れているか, 入っていなければ before
+        """
+        if before.reply is not None:
+            return before
+        found = None
+        with suppress(Unmatched, StageError):
+            found = await self.separating.look(problem)
+        if found is None or not (found.held or found.reason):
+            return before
+        if found.separated is None:
+            return Measured(None, found.reason)
+        words = HELD_ITEMS.format(f"{found.held:,}")
+        advice = worded(SEPARATE_FIRST, found.unit)
+        held = Measured(None, f"{words}{advice}", few=True)
+
+        return held
 
     async def bundles(
         self, stored: StoredTheme, made: SetAside, subject: Subject
@@ -1074,6 +1157,8 @@ class Measures:
             return unmeasured(error)
         if current is not None:
             subject = subject._replace(digest=current.digest)
+        elif lost := await run_in_threadpool(lost_folder, stored, question):
+            return Measured(None, lost)
 
         key, before = self.taken.get(problem, (None, None))
         if before is not None and key == subject.key():
@@ -1204,7 +1289,8 @@ class Measures:
                 await self.bundles(stored, made, subject),
             )
         if learned is False:
-            return Measured(untraced_reply(reply, REPLACED_ROWS, LEARN_AGAIN))
+            words = worded(REPLACED_ROWS, reply_unit(reply))
+            return Measured(untraced_reply(reply, words, LEARN_AGAIN))
         if learned and rows is not None:
             compared = await self.tracing.compare(question, made, used, rows)
         if compared is not None and is_sure(compared):
@@ -1343,6 +1429,7 @@ class Measures:
             測った結果, 選べる答え, 根拠と, 前の答えのままでよいか
         """
         measured = evidence = None
+        used = used_evaluation(*attached) if attached else None
         pair = await self.sides.pair(attached, source)
         match = await self.trials.match(attached, source)
         if attached is not None and match is not None:
@@ -1382,6 +1469,7 @@ class Measures:
                 measured,
                 asked.kind,
                 attached is not None and is_first(attached[1]),
+                data_unit(used.data if used else None),
             )
         standing = Standing(
             measured,

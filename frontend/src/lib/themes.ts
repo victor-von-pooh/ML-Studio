@@ -1,5 +1,6 @@
 import { failureText } from './auth'
 import { nameOf, type ScreenNames } from './names'
+import { countText, nounOf, type Unit } from './units'
 
 // テーマの値. テーマは, 1 つの目指すことのために順に答えていく問いと, 確定した答えと, 答えを測る評価を
 // まとめたもの. `/api/studio/themes` と `/api/studio/problems/{識別子}/answer` の応答の形と, 画面に出す文を
@@ -228,7 +229,12 @@ export interface Theme {
   updated_at: string | null
   evaluations: Evaluation[]
   questions: Question[]
+  /** 評価の識別子ごとの, 評価に使うデータの数え方 (読めないテーマでは空) */
+  units: Record<string, Unit>
 }
+
+/** 評価に使うデータの数え方 */
+export const unitOf = (theme: Theme, evaluation: string): Unit => theme.units[evaluation] ?? '行'
 
 /** API の応答 (断られたときは状態の数と文. つながらなければ `status` は null) */
 export type Reply<T> = { ok: true; body: T } | { ok: false; status: number | null; message: string }
@@ -374,20 +380,19 @@ export const UNCARRIED_SETTINGS =
   '前の問題で選んだモデルの学習の設定は引き継げませんでした。雛形の値から始まるので、前の学習で変えた所があれば、同じに直してください。'
 
 /** 評価に使う行を取り分けている間に出す文 */
-export const TAKING_ROWS =
-  '前のモデルが使っていない行を、評価用に取り分けています。データが大きいと、1 分ほどかかります。'
-
-/** 行の数を文にする (「2,402 行」) */
-const rowsText = (count: number) => `${count.toLocaleString('ja-JP')} 行`
+export const takingText = (unit: Unit): string =>
+  `前のモデルが使っていない${nounOf(unit)}を、評価用に取り分けています。データが大きいと、1 分ほどかかります。`
 
 /** どちらにも入れなかった行があれば, 足しても元の行の数にならない理由を文にする (無ければ空) */
-const excludedText = (count: number) =>
+const excludedText = (count: number, unit: Unit) =>
   count === 0
     ? ''
-    : `前のモデルが重複として使わない ${rowsText(count)}は、どちらにも入れていません。`
+    : `前のモデルが重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
 
-/** 評価に使う行を除いて渡した行の数 */
-export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'excluded_rows'>
+/** 評価に使う行を除いて渡した行の数と, その数え方 */
+export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'excluded_rows'> & {
+  unit: Unit
+}
 
 /**
  * 問題を作ったときに, 評価に使う行を除いて渡したことを文にする
@@ -396,8 +401,8 @@ export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'exclu
  *
  * @param passed - 渡した行の数
  */
-export const passedText = ({ evaluation_rows, rest_rows, excluded_rows }: PassedRows) =>
-  `前の問題のデータから、評価に使う ${rowsText(evaluation_rows)}を除いた ${rowsText(rest_rows)}を引き継ぎました。${excludedText(excluded_rows)}`
+export const passedText = ({ evaluation_rows, rest_rows, excluded_rows, unit }: PassedRows) =>
+  `前の問題のデータから、評価に使う ${countText(evaluation_rows, unit)}を除いた ${countText(rest_rows, unit)}を引き継ぎました。${excludedText(excluded_rows, unit)}`
 
 /** 次の問いを足し直して, 前のモデルと同じ行で比べられるようにする手順 */
 export interface Again {
@@ -461,8 +466,9 @@ export function againOf(theme: Theme, question: Question): Again | null {
   const taken = evaluation.set_aside
   if (taken === null || hasCurrentRows(evaluation, question)) return null
   if (from.evaluation !== evaluation.id || project !== taken.problem) return null
+  const used = nounOf(unitOf(theme, evaluation.id))
   return {
-    text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う行を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`,
+    text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う${used}を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`,
     name,
     project,
   }
@@ -498,6 +504,8 @@ function groupedNotes(
 export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsNote[] {
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
   const taken = evaluation.set_aside
+  const unit = unitOf(theme, evaluation.id)
+  const noun = nounOf(unit)
   const given = used.filter((item) => item.passed?.rest_rows != null)
   const isCurrent = (item: Question) => hasCurrentRows(evaluation, item)
   // 方策を比べる評価には, 取り分ける行が無い
@@ -507,7 +515,7 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
       ? []
       : [
           {
-            text: `${rowsText(taken.evaluation_rows)}。次の問題には残りの ${rowsText(taken.rest_rows)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows)}`,
+            text: `${countText(taken.evaluation_rows, unit)}。次の問題には残りの ${countText(taken.rest_rows, unit)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows, unit)}`,
             again: null,
           },
           // 問題を作った後に, 別の行を取り分け直したときに起きる
@@ -515,13 +523,14 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
             theme,
             given.filter((item) => !isCurrent(item)),
             (names) =>
-              `${names}の問題に渡したデータには、今の評価に使う行が入っていることがあります。入っている行は比べるときに除くので、前のモデルと同じ行で比べられる行が減ります。`,
+              `${names}の問題に渡したデータには、今の評価に使う${noun}が入っていることがあります。入っている${noun}は比べるときに除くので、前のモデルと同じ${noun}で比べられる${unit === '行' ? '行' : '数'}が減ります。`,
           ),
         ]),
     ...groupedNotes(
       theme,
       lost,
-      (names, { passed }) => `${names}は、前のモデルと同じ行では比べられません。${passed?.reason}`,
+      (names, { passed }) =>
+        `${names}は、前のモデルと同じ${noun}では比べられません。${passed?.reason}`,
     ),
   ]
 }
@@ -554,12 +563,14 @@ export function takesRows(theme: Theme, question: Question): boolean {
  * @param before - 答えを確定したときの評価
  * @param now - 今の評価
  * @param names - 測る項目の名前の表 (読めていなければ null)
+ * @param unit - 評価に使うデータの数え方
  * @returns 変わった所の文 (変わっていなければ空)
  */
 export function evaluationChanges(
   before: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
   now: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
   names: ScreenNames | null,
+  unit: Unit = '行',
 ): string[] {
   const shown = (metric: Metric) => nameOf(names?.metrics, metric.name)
   const changes: string[] = []
@@ -573,7 +584,7 @@ export function evaluationChanges(
   if (!same)
     changes.push(
       before.set_aside && before.set_aside.original.source === now.set_aside?.original.source
-        ? '評価に使う行が変わりました。'
+        ? `評価に使う${nounOf(unit)}が変わりました。`
         : '評価のデータが変わりました。',
     )
   if (before.method !== now.method) changes.push('測り方が変わりました。')
@@ -639,7 +650,7 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
     const now = theme.evaluations.find((item) => item.id === mark.id)
     if (now === undefined) return []
     return now.id === basis.evaluation.id
-      ? evaluationChanges(basis.evaluation, now, names)
+      ? evaluationChanges(basis.evaluation, now, names, unitOf(theme, now.id))
       : ['別の評価で測ることになりました。']
   })
   // 変わった所を言い表せなくても, 見直しが必要なことは伝える
@@ -691,7 +702,7 @@ export function themeChanges(
       theme.evaluations.find((item) => item.id === question.evaluation)
     const [first, second] = [used(before, old), used(after, now)]
     if (first !== undefined && second !== undefined)
-      changes.push(...evaluationChanges(first, second, names))
+      changes.push(...evaluationChanges(first, second, names, unitOf(after, second.id)))
     changes.push(...confirmed(old.conclusions.length))
   }
   const others = (theme: Theme) =>

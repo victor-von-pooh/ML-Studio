@@ -191,6 +191,7 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
         "rest_rows": 0,
         "columns": [],
         "unsure": None,
+        "unit": "行",
     }
     assert answers.held(problem) == {**nothing, "reason": None}
     assert answers.widened == []
@@ -206,6 +207,7 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
         "columns": [ADDED],
         "reason": None,
         "unsure": None,
+        "unit": "行",
     }
     assert answers.held(problem) == found
     assert answers.held(problem) == found

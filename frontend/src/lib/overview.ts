@@ -312,13 +312,13 @@ function toResult(row: Raw, names: ScreenNames | null): InferResult | null {
   }
 }
 
-function toPassed(value: unknown): ThemeLink['passed'] {
+function toPassed(value: unknown, unit: unknown): ThemeLink['passed'] {
   if (!isRaw(value)) return null
   const { evaluation_rows, rest_rows, excluded_rows } = value
   return typeof evaluation_rows === 'number' &&
     typeof rest_rows === 'number' &&
     typeof excluded_rows === 'number'
-    ? { evaluation_rows, rest_rows, excluded_rows }
+    ? { evaluation_rows, rest_rows, excluded_rows, unit: unit === '件' ? '件' : '行' }
     : null
 }
 
@@ -337,7 +337,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     renewed: value.renewed === true,
     decidable: value.decidable !== false,
     next: next === null || text === null ? null : { text, problem: textOf(next.problem) },
-    passed: toPassed(value.passed),
+    passed: toPassed(value.passed, value.unit),
     uncarried: value.uncarried === true,
     uncarriedSettings: value.uncarried_settings === true,
     policy: value.policy === true,
