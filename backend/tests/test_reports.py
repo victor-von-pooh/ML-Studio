@@ -27,6 +27,7 @@ from ml_studio.theme_reports import (
     UNKNOWN_SIMPLE,
     careful_reply,
     gap_text,
+    is_improved,
     measured_cautions,
     measured_evidence,
     measured_notes,
@@ -441,6 +442,39 @@ def test_guards(low: float, high: float, words: str) -> None:
     measurement["metrics"][1].update(lost)
     (text,) = report_view(reply_of(measurement=measurement), 360)["guards"]
     assert text == "守る線（recall 0.6 以上）を確かめられません。当たり無し。"
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "improved"),
+    [(0.65, 0.77, True), (0.55, 0.65, True), (0.4, 0.55, False)],
+)
+def test_broken_guard_is_not_improved(
+    low: float, high: float, improved: bool
+) -> None:
+    """
+    前のモデルよりはっきり良くても, 守る線を割った新しいモデルは, 次の問いに引き継ぐ
+    ほうに選ばないことを確かめる関数
+
+    Parameters
+    ----------
+    low: float
+        守る線の指標の, 幅の下の端
+    high: float
+        幅の上の端
+    improved: bool
+        求める値
+
+    Returns
+    ----------
+    None
+    """
+    measurement = measurement_of(0.84, 0.8, 0.88)
+    guard = {**RECALL, "guard": True, "line": 0.6, "reason": None}
+    width = {"value": 0.6, "low": low, "high": high}
+    measurement["metrics"].append({**guard, **width})
+    reply = reply_of(measurement=measurement)
+    assert is_improved(reply, "usable") is improved
+    assert is_improved(reply, "describe") is improved
 
 
 def test_cautions() -> None:
