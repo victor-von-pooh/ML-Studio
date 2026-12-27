@@ -23,21 +23,35 @@ from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
     BEATS_SIMPLE,
     BETTER,
+    LOSES_SIMPLE,
     NOT_CHECKED,
     REACHED,
+    SET_LINE,
     SIMPLE_ABSENT,
+    SIMPLE_BEATS_CURRENT,
     SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
     SIMPLE_UNSURE,
+    WIDE_DIFFERENCE,
+    counted_guards,
     difference_side,
+    few_limits,
+    guard_state,
     measured_limits,
     side_of,
 )
 from ml_quest.verdict import KIND_SHORT_NAMES
 
+from ml_studio.names import screen_names
+from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_records import MAX_TEXT_CHARS
-from ml_studio.theme_results import ALONE_ROWS, gap_reasons
+from ml_studio.theme_results import (
+    ALONE_ROWS,
+    Source,
+    gap_reasons,
+    level_of,
+)
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
@@ -170,7 +184,7 @@ FULL_RECALL = (
     "使ってよいとは言い切れません。テーマの「答えの測り方」で{}と、確かめられ"
     "ます。"
 )
-UNLINED = "使ってよい線が決まっていません。また、"
+UNLINED = "使ってよい線が決まっていません。"
 ADD_GUARD = "守る線に {} を足す"
 RAISE_GUARD = "守る線に {} を足すか、今の守る線を厳しくする"
 CHANCE_SIMPLE = (
@@ -179,6 +193,20 @@ CHANCE_SIMPLE = (
 )
 UNKNOWN_SIMPLE = "ただし、簡単なやり方と同じ行で比べられていません。{}"
 SIMPLE_LATER = "しばらくしてから、もう一度測ってください。"
+
+# 測れない行を外して測ったので, 「使ってよい」とは答えないことの文と, 次にすること.
+# 初めは偏りを確かめられないときで, 次は残った行がやさしい行に偏っているとき
+LEFT_UNKNOWN = (
+    "ただし、{} {}を外して測っていて、残った行がやさしい行に偏っていないかを確か"
+    "められないので、使ってよいとは言い切れません。{}"
+)
+LEFT_EASIER = (
+    "ただし、{} {}を外して測っていて、残った行はやさしい行に偏っています。その分"
+    "を控えめに見ると、使ってよいとは言い切れません。{}"
+)
+LEARN_WITHOUT = (
+    "評価用の行を除いたデータに替えて学習し直すと、外さずに測れます。"
+)
 
 # 「使ってよい」とは答えない理由の始まりと, 理由が 2 つ続くときの 2 つ目の始まり
 HOWEVER, ALSO = "ただし、", "また、"
@@ -275,6 +303,15 @@ class Words(NamedTuple):
 HIT_WORDS = Words("多く", "多い", "少なく", "少ない")
 RATE_WORDS = Words("高く", "高い", "低く", "低い")
 SIZE_WORDS = Words("大きく", "大きい", "小さく", "小さい")
+
+# 推論の結果の判定が「失敗」なのに, 測った答えが「使ってよい」になるときの文. 答え
+# は問いで選んだ測り方で決めるので変えない. 2 つ目には推論の結果の数が入る
+RED_RESULT = (
+    "推論の結果の判定は「{}」です。{}この答えは、評価用に取り分けた行で測った "
+    "{} で決めているので、判定と食い違っています。測った行や項目が違うと、こうなる"
+    "ことがあります。推論に使ったデータのほうが、これから使うデータに近ければ、推論"
+    "の結果も見て決めてください。"
+)
 
 
 def new_name(reply: Mapping[str, Any]) -> str:
@@ -953,6 +990,62 @@ def full_recall(reply: Mapping[str, Any]) -> str:
     return words
 
 
+def is_full_recall(reply: Mapping[str, Any]) -> bool:
+    """
+    いつも当たりを返すだけで満点になる recall で, そのやり方と比べているかを返す
+    関数
+
+    そのやり方には負けて当たり前なので, 差からは何も言えない
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+
+    Returns
+    ----------
+    full: bool
+        測る項目が recall で, 比べた簡単なやり方の値が 1 なら True
+    """
+    rival = mapping(mapping(reply.get("simple")).get("measurement"))
+    full = (
+        reply["measurement"]["metrics"][0]["name"] == "recall"
+        and bool(rival)
+        and rival["metrics"][0]["value"] == 1.0
+    )
+
+    return full
+
+
+def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
+    """
+    比べた簡単なやり方が, 使ってよい線に届くかを返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+    line: float
+        使ってよい線
+
+    Returns
+    ----------
+    side: Optional[str]
+        side_of の値. 比べたやり方が無ければ None. どの行でも同じ数で幅を出せ
+        なければ, 値で見る
+    """
+    rival = reply["simple"]["measurement"]
+    if rival is None:
+        return None
+    entry = rival["metrics"][0]
+    ends = (entry["low"], entry["high"])
+    if entry["low"] is None:
+        ends = (entry["value"], entry["value"])
+    side = str(side_of(*ends, line, entry["better"]))
+
+    return side
+
+
 def simple_doubt(
     reply: Mapping[str, Any], line: Optional[float]
 ) -> Optional[str]:
@@ -983,19 +1076,96 @@ def simple_doubt(
         )
     if side is None:
         return UNKNOWN_SIMPLE.format(edge.get("reason") or SIMPLE_LATER)
-    simple = reply["simple"]["measurement"]
-    rival = simple["metrics"][0]
-    if side != "reached" and name == "recall" and rival["value"] == 1.0:
+    if side != "reached" and is_full_recall(reply):
         return f"{HOWEVER}{full_recall(reply)}"
     if side != "reached":
         words = BEHIND_SIMPLE if side == "missed" else EVEN_SIMPLE
-        return words.format(simple["subject"]["name"])
-    ends = (rival["low"], rival["high"])
-    loose = (
-        line is not None and side_of(*ends, line, main["better"]) == "reached"
-    )
+        return words.format(reply["simple"]["measurement"]["subject"]["name"])
+    loose = line is not None and rival_side(reply, line) == "reached"
 
     return str(SIMPLE_REACHED) if loose else None
+
+
+def left_doubt(
+    reply: Mapping[str, Any], line: Optional[float]
+) -> Optional[str]:
+    """
+    外した行があるために「使ってよい」と言い切れないときの, 理由と次にすることの
+    文を返す関数
+
+    推論の段階が「使ってよい」のときに見る確かめと同じ. 残った行で良くなった分だ
+    け, 線と守る線を厳しくして見直す
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    line: Optional[float]
+        使ってよい線. 決めていなければ None
+
+    Returns
+    ----------
+    doubt: Optional[str]
+        理由と次にすることの文. 外した行が無いか, 厳しくしても届けば None
+    """
+    effect = mapping(reply.get("left_out_effect"))
+    if not effect:
+        return None
+    measurement, moved = reply["measurement"], effect["metrics"]
+    counts = (f"{effect['count']:,}", measurement["unit"], LEARN_WITHOUT)
+    if moved is None or line is None:
+        return LEFT_UNKNOWN.format(*counts)
+    main, *guards = measurement["metrics"]
+    for entry, metric in zip(
+        [{**main, "line": line}, *guards], moved, strict=True
+    ):
+        eased = metric["eased"] * (1 if entry["better"] == "higher" else -1)
+        ends = (entry["low"], entry["high"], entry["line"] + eased)
+        if side_of(*ends, entry["better"]) != "reached":
+            return LEFT_EASIER.format(*counts)
+
+    return None
+
+
+def unlined_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    線も今のやり方も無いときの答えを, with_edge で比べた結果から決める関数
+
+    推論の段階が線も今のやり方も無いときに使う決まりと同じ
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの. 守る線をはっきり
+        守れていないものは渡さない
+
+    Returns
+    ----------
+    answer: dict[str, Any]
+        答え. 良くても, 使ってよい線が無いので「条件付き」まで
+    """
+    _, unsure = guard_state(reply["measurement"])
+    side = reply[EDGE_KEY]["side"]
+    level, reasons, missing = "unclear", [BEATS_SIMPLE], [SET_LINE]
+    if is_full_recall(reply):
+        reasons = [f"{UNLINED}{ALSO}{full_recall(reply)}"]
+    elif side == "missed":
+        level, reasons, missing = "bad", [LOSES_SIMPLE], []
+    elif side == "unsure":
+        level, reasons, missing = "unknown", [], [WIDE_DIFFERENCE]
+    elif reply["simple"]["measurement"] is None:
+        reasons = [UNLINED]
+    if level != "bad" and unsure:
+        level, missing = "unknown", [*missing, *unsure]
+    answer = {
+        **reply["answer"],
+        "level": level,
+        "label": USABLE_NAMES[level],
+        "reasons": reasons,
+        "missing": missing,
+    }
+
+    return answer
 
 
 def compared_answer(
@@ -1004,10 +1174,10 @@ def compared_answer(
     """
     推論の段階が決めた答えを, with_edge で比べた相手に合わせる関数
 
-    推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. そのやり方を測
-    れなければ, 線に届いても「条件付き」にする. 常に「当たり」を返すやり方に相手
-    を替えたときは, 表の数と食い違う文を直し, 比べられなかったための「条件付き」
-    は「使ってよい」に戻す. はっきり良いかは simple_doubt で決める
+    推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. 守る線を守れる
+    かは見ない. そのやり方を測れなければ, 線に届いても「条件付き」にする. 相手を
+    替えたときは, 表の数と食い違う文を外し, 元の相手のための「条件付き」は「使っ
+    てよい」に戻す. 替えた相手よりはっきり良いかは simple_doubt で決める
 
     Parameters
     ----------
@@ -1019,37 +1189,33 @@ def compared_answer(
     Returns
     ----------
     answer: dict[str, Any]
-        答え. 外した行があるか, 割合でない守る線があれば, 推論の段階が「使って
-        よい」のときだけ見る確かめを通っていないので, 戻さない
+        答え
     """
     answer = dict(reply["answer"])
-    edge = mapping(reply.get(EDGE_KEY))
-    if not edge.get("replaced"):
+    replaced = mapping(reply.get(EDGE_KEY)).get("replaced")
+    if not (replaced or is_full_recall(reply)):
         return answer
-    reasons, main = list(answer["reasons"]), reply["measurement"]["metrics"][0]
-    fair = not reply.get("left_out_effect") and all(
-        guard["form"] == RATE_FORM
-        for guard in reply["measurement"]["metrics"][1:]
-    )
-    if SIMPLE_UNCHECKED in reasons and fair:
-        reasons.remove(SIMPLE_UNCHECKED)
-        # 守る線を守れているかがはっきりしなければ, 「まだ分からない」のまま
-        if answer["level"] == "unclear":
-            answer["level"], answer["label"] = "good", USABLE_NAMES["good"]
-    if BEATS_SIMPLE in reasons:
-        reasons = [f"{UNLINED}{full_recall(reply)}"]
+    result = reply["measurement"]
+    if guard_state(result)[0] is not None:
+        return answer
+    if line is None and not mapping(reply.get("current")).get("measurement"):
+        return unlined_answer(reply)
+
+    # 元の相手のための理由を外す
+    about = (SIMPLE_UNCHECKED, SIMPLE_REACHED, SIMPLE_BEATS_CURRENT)
+    reasons = [item for item in answer["reasons"] if item not in about]
     limits = [
         limit
         for limit in answer["limits"]
         if limit not in (SIMPLE_ABSENT, SIMPLE_UNSURE)
     ]
-    rival = reply["simple"]["measurement"]["metrics"][0]
+    if answer["level"] == "unclear" and reasons != answer["reasons"]:
+        answer.update(level="good", label=USABLE_NAMES["good"])
     if (
-        REACHED in reasons
-        and line is not None
-        and edge["side"] == "reached"
-        and side_of(rival["low"], rival["high"], line, main["better"])
-        == "unsure"
+        line is not None
+        and REACHED in reasons
+        and reply[EDGE_KEY]["side"] == "reached"
+        and rival_side(reply, line) == "unsure"
     ):
         limits.append(SIMPLE_UNSURE)
     answer.update(reasons=reasons, limits=limits)
@@ -1085,8 +1251,15 @@ def usable_answer(
     # 簡単なやり方を測れなかったことは, 次にすることも書いた文に替える
     if answer["level"] != "good" and SIMPLE_UNCHECKED not in reasons:
         return answer
+    # 推論の段階が「使ってよい」のときだけ見る確かめは, 戻した答えではここで見る
+    restored, few = answer["level"] != reply["answer"]["level"], []
+    if restored:
+        result = reply["measurement"]
+        few = few_limits(counted_guards(result), result["unit"])
+        answer["limits"] = [*answer["limits"], *few]
     unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
     doubts = [
+        left_doubt(reply, line) if restored else None,
         None if is_checked(reply) else unchecked,
         simple_doubt(reply, line),
     ]
@@ -1096,7 +1269,7 @@ def usable_answer(
         # 「ただし」が 2 つ続かないように, 2 つ目は「また」で始める
         more = [doubt.replace(HOWEVER, ALSO, 1) for doubt in added[1:]]
         answer["reasons"] = [*kept, added[0], *more]
-    if added and answer["level"] == "good":
+    if (added or few) and answer["level"] == "good":
         answer["level"], answer["label"] = "unclear", USABLE_NAMES["unclear"]
 
     return answer
@@ -1663,6 +1836,39 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
     ]
 
     return cautions
+
+
+def red_result(
+    reply: Mapping[str, Any], source: Source, detail: Mapping[str, Any]
+) -> list[str]:
+    """
+    測った答えが「使ってよい」なのに, 推論の結果の判定が「失敗」のときの注意を
+    返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    source: Source
+        答えの元にするもの
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    cautions: list[str]
+        注意の文. 食い違っていなければ空
+    """
+    level = mapping(reply.get("answer")).get("level")
+    if level != "good" or level_of(source) != "bad":
+        return []
+    points = mapping(detail.get("brief")).get("points")
+    first = text(points[0]) if isinstance(points, list) and points else None
+    metric = shown_metric(reply["measurement"]["metrics"][0]["name"])
+    badge = screen_names()["level_badges"]["bad"]
+    caution = RED_RESULT.format(badge, first or "", metric)
+
+    return [caution[:MAX_TEXT_CHARS]]
 
 
 def untested_dropped(
