@@ -55,7 +55,13 @@ import {
   labelOf,
   type StageProgress,
 } from './lib/progress'
-import { orderOf, passedText, UNCARRIED_MODEL, type PassedRows } from './lib/themes'
+import {
+  orderOf,
+  passedText,
+  UNCARRIED_MODEL,
+  UNCARRIED_SETTINGS,
+  type PassedRows,
+} from './lib/themes'
 import { StageDot } from './StageDot'
 import { HOME_PATH, stageUrl, themeUrl, type StageKey } from './stages'
 
@@ -524,6 +530,7 @@ function ProgressSection({
   view,
   passed,
   uncarried,
+  uncarriedSettings,
   project,
   onReload,
   onOpen,
@@ -533,6 +540,8 @@ function ProgressSection({
   passed: PassedRows | null
   /** 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean
+  /** 段階が答えず, そのモデルの学習の設定を渡せなかったか */
+  uncarriedSettings: boolean
   project: string
   onReload: () => void
   onOpen: OverviewOpen
@@ -548,7 +557,8 @@ function ProgressSection({
   if (!parted) {
     const noteOf = (stage: StageKey) => {
       if (stage === 'data' && passed !== null) return passedText(passed)
-      return stage === 'model' && uncarried ? UNCARRIED_MODEL : null
+      if (stage === 'model' && uncarried) return UNCARRIED_MODEL
+      return stage === 'train' && uncarriedSettings ? UNCARRIED_SETTINGS : null
     }
     const row = (stage: StageKey) => (
       <StageRow
@@ -613,6 +623,7 @@ function ProgressSection({
   return (
     <Section title="段ごとの進み具合">
       {uncarried && <p className="text-[15px] text-ink-2">{UNCARRIED_MODEL}</p>}
+      {uncarriedSettings && <p className="text-[15px] text-ink-2">{UNCARRIED_SETTINGS}</p>}
       {view.partProgress.map((item, index) => (
         <PartCard
           key={item.part}
@@ -1193,6 +1204,7 @@ function Ready({
             // 評価用の行が入ったデータに替えた後は, 除いて引き継いだと書かない
             passed={heldRows !== null ? null : (view.theme?.passed ?? null)}
             uncarried={view.theme?.uncarried === true}
+            uncarriedSettings={view.theme?.uncarriedSettings === true}
             project={project}
             onReload={onReload}
             onOpen={onOpen}

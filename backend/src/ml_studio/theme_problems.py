@@ -59,6 +59,7 @@ THEME_ONLY = (
     "passed",
     "separated",
     "uncarried",
+    "uncarried_settings",
     "inherited",
     "episodes",
     "started",
@@ -483,6 +484,37 @@ class ThemeProblems:
         carried = isinstance(body.get("spec"), dict)
 
         return carried
+
+    async def carry_settings(
+        self, source: str, problem: str, run: Optional[str]
+    ) -> None:
+        """
+        選んだモデルの学習の設定を, 次の問いの問題の始まりの設定にするように, 学習・
+        評価の段階に頼む関数
+
+        何を引き継いだかも, 引き継がなかった理由も, 学習を始める画面で段階が伝える
+
+        Parameters
+        ----------
+        source: str
+            モデルを作った, 前の問題の識別子
+        problem: str
+            次の問いの問題の識別子
+        run: Optional[str]
+            モデルを学習した実験 (<名前>/<日付>/<時刻>). 分からなければ None
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            段階が答えない場合
+        """
+        files = await self.carried_files(source, problem)
+        stages = self.owner.for_request(self.seconds)
+        await stages.post("train", "/problems/carry", {**files, "run": run})
 
     async def discard(self, problem: str) -> bool:
         """

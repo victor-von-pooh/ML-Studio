@@ -2450,6 +2450,7 @@ def test_file_shape(themes: Themes) -> None:
         "passed",
         "separated",
         "uncarried",
+        "uncarried_settings",
         "inherited",
         "episodes",
         "started",

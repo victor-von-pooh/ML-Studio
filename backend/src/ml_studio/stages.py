@@ -109,8 +109,8 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 
 # テーマの問いと問題をつなぐときだけ呼んでよい段階の API のパス (形は
 # ALLOWED_CALLS と同じ). 次の問いの問題を作る API と, 前の問題で決めた分析の手順と,
-# 選んだモデルの定義を引き継ぐ 2 つの段階の API (と, 問題のファイルの場所を読む API)
-# と, 問いと評価を問題に書く API と, 途中で失敗したときに作った問題を消す API と, 推論
+# 選んだモデルの定義と学習の設定を引き継ぐ 3 つの段階の API (と, 問題のファイルの場所
+# を読む API) と, 問いと評価を問題に書く API と, 途中で失敗したときに作った問題を消す API と, 推論
 # パッケージを読む API と, 前のモデルが学習に使っていない行を評価に取り分ける API と,
 # 取り分けた行で測る API と, 評価に使う行を除いたデータに替えて, 使う列の答えを元に戻
 # す 2 つの API と, 2 つのモデルの見比べを始める API と読む API と, 方策を学習した環境
@@ -125,6 +125,7 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
     ("data", "POST", re.compile(r"/problems/carry")),
     ("model", "POST", re.compile(r"/problems/carry")),
+    ("train", "POST", re.compile(r"/problems/carry")),
     ("infer", "GET", re.compile(rf"/bundles/{_ID}")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/set-aside")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/widen-evaluation")),

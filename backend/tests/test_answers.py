@@ -129,8 +129,8 @@ class Answers:
     def __init__(self, directory: Path):
         # 今ある問題 (識別子から名前と, 書かれた問いと評価), 最初の問題の段の
         # 名前, 推論の結果 (古い順), 失敗させる操作 (list, view, owned, make, data,
-        # answers, write, delete, carry, model, results), 問題を作る間に割り込む操作, 段階が
-        # 受けた書き込みの並び, 分析の手順とモデルの定義の引き継ぎを頼まれた内容,
+        # answers, write, delete, carry, model, settings, results), 問題を作る間に割り込む操作, 段階が
+        # 受けた書き込みの並び, 分析の手順とモデルの定義と学習の設定の引き継ぎを頼まれた内容,
         # モデルの作成・選定の段階が返す, 引き継いだ定義 (無ければ None), 推論の結果
         # の実験 (書いていない結果は JOB), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
@@ -159,6 +159,7 @@ class Answers:
         self.written: list[tuple[str, str]] = []
         self.carried: list[dict[str, str]] = []
         self.modeled: list[dict[str, Any]] = []
+        self.trained: list[dict[str, Any]] = []
         self.spec: Optional[dict[str, Any]] = {"name": "mlp"}
         self.jobs: dict[str, Optional[str]] = {}
         self.progress: list[str] = []
@@ -630,6 +631,14 @@ class Answers:
                 "created_at": "2026-11-01T09:00:00+09:00",
             }
 
+        @stage.post("/problems/carry")
+        def carry(body: dict[str, Any]) -> dict[str, Any]:
+            self.guard("settings")
+            self.trained.append(body)
+            reason = None if body["run"] else "引き継がない理由"
+            settings = {} if reason else {"trainer.epochs": 30}
+            return {"name": "前の問題", "settings": settings, "reason": reason}
+
         return stage
 
     def call(
@@ -981,6 +990,7 @@ def test_second_answer(answers: Answers) -> None:
         "policy": False,
         "passed": None,
         "uncarried": False,
+        "uncarried_settings": False,
         "next": {
             "question": first["next"]["question"],
             "text": NEXT["text"],
@@ -1190,8 +1200,8 @@ def test_carry(answers: Answers) -> None:
 
 def test_carry_model(answers: Answers) -> None:
     """
-    次の問いの問題を作ると, 選んだモデルを学習した実験を渡して, モデルの定義の引き継ぎ
-    を 1 回頼むことを確かめる関数
+    次の問いの問題を作ると, 選んだモデルを学習した実験を渡して, モデルの定義と学習の設
+    定の引き継ぎを 1 回ずつ頼むことを確かめる関数
 
     Parameters
     ----------
@@ -1211,15 +1221,21 @@ def test_carry_model(answers: Answers) -> None:
             "run": RUN,
         }
     ]
-    assert done["theme"]["questions"][1]["uncarried"] is False
-    assert answers.link(made)["uncarried"] is False
+    # 2 つの段階に同じ中身を渡す
+    assert answers.trained == answers.modeled
+    question = done["theme"]["questions"][1]
+    link = answers.link(made)
+    for item in (question, link):
+        assert item["uncarried"] is False
+        assert item["uncarried_settings"] is False
 
 
 @pytest.mark.parametrize("lost", ["gone-result", "gone-job", "no-job"])
 def test_carry_lost_run(answers: Answers, lost: str) -> None:
     """
-    選んだモデルを学習した実験をたどれなくても問題を作り, 実験が分からないと段階に伝え
-    て, 引き継げなかったことを問題のページで伝えることを確かめる関数
+    選んだモデルを学習した実験をたどれなくても問題を作り, 実験が分からないと 2 つの段
+    階に伝えることを確かめる関数. モデルの定義を引き継げなかったことは問題のページで伝
+    え, 学習の設定を引き継がなかった理由は, 学習を始める画面に任せる
 
     Parameters
     ----------
@@ -1240,14 +1256,28 @@ def test_carry_lost_run(answers: Answers, lost: str) -> None:
     made = done["next"]["problem"]
     assert done["failure"] is None and made is not None
     assert [item["run"] for item in answers.modeled] == [None]
-    assert answers.link(made)["uncarried"] is True
+    assert answers.trained == answers.modeled
+    link = answers.link(made)
+    assert link["uncarried"] is True
+    assert link["uncarried_settings"] is False
 
 
-@pytest.mark.parametrize("fail", ["result", "job", "model"])
-def test_carry_model_fails(answers: Answers, fail: str) -> None:
+@pytest.mark.parametrize(
+    ("fail", "model", "settings"),
+    [
+        ("result", False, False),
+        ("job", False, False),
+        ("model", False, True),
+        ("settings", True, False),
+    ],
+)
+def test_carry_model_fails(
+    answers: Answers, fail: str, model: bool, settings: bool
+) -> None:
     """
-    段階が答えずにモデルの定義を引き継げなくても, 分析の手順を引き継いだ問題を作り, 引
-    き継げなかったことを問題のページで伝えることを確かめる関数
+    段階が答えずにモデルの定義か学習の設定を引き継げなくても, 分析の手順を引き継いだ
+    問題を作り, 渡せるほうは渡して, 引き継げなかったほうだけを問題のページで伝えること
+    を確かめる関数
 
     Parameters
     ----------
@@ -1255,6 +1285,10 @@ def test_carry_model_fails(answers: Answers, fail: str) -> None:
         画面の利用者
     fail: str
         失敗させる段階の操作
+    model: bool
+        モデルの定義を引き継げるか
+    settings: bool
+        学習の設定を渡せるか
 
     Returns
     ----------
@@ -1265,8 +1299,12 @@ def test_carry_model_fails(answers: Answers, fail: str) -> None:
     done = answers.answer(conclusion=None)
     made = done["next"]["problem"]
     assert done["failure"] is None and made is not None
-    assert len(answers.carried) == 1 and answers.modeled == []
-    assert answers.link(made)["uncarried"] is True
+    assert len(answers.carried) == 1
+    assert len(answers.modeled) == model
+    assert len(answers.trained) == settings
+    link = answers.link(made)
+    assert link["uncarried"] is not model
+    assert link["uncarried_settings"] is not settings
 
 
 @pytest.mark.parametrize("fail", ["carry", "owned"])

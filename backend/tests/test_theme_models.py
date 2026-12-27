@@ -286,7 +286,7 @@ class Carrying(Measuring):
         record = yaml.safe_load(path.read_text(encoding="utf-8"))
         record["format_version"] = 7
         for question in record["questions"]:
-            del question["inherited"]
+            del question["inherited"], question["uncarried_settings"]
         text = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)
         path.write_text(text, encoding="utf-8")
 
@@ -360,6 +360,7 @@ def test_carry_chosen_model(
         "previous": answers.file_of(answers.asked_problems[number - 1]),
         "run": run,
     }
+    assert answers.trained[-1] == answers.modeled[-1]
     assert answers.link(third)["uncarried"] is False
 
 

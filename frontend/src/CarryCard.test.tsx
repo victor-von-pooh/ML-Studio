@@ -76,15 +76,15 @@ it('答えに合うほうを先に選び, 答えを替えると一緒に替わ�
     '前のモデルは、問題「前の需要」で作ったモデルです。答えに合うほうを先に選んでいるので、違うと思うときだけ替えてください。',
   )
   expect(nextLead()).toHaveTextContent(
-    '今の問題の設定、データ、分析の手順、モデルの定義を引き継いだ問題を作ります',
+    '今の問題の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります',
   )
-  // 引き継がないものも, 書く前に分かる
-  expect(nextLead()).toHaveTextContent('。学習の設定は引き継がないので')
+  // 引き継げなかったときにどこで分かるかも, 書く前に出す
+  expect(nextLead()).toHaveTextContent('モデルの定義や学習の設定を引き継げなかったときは、')
 
   fireEvent.click(screen.getByRole('radio', { name: '使えない' }))
   expect(radio('前のモデル')).toBeChecked()
   expect(nextLead()).toHaveTextContent(
-    '前のモデルを作った問題「前の需要」の設定、データ、分析の手順、モデルの定義を引き継いだ問題を作ります',
+    '前のモデルを作った問題「前の需要」の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります',
   )
   expect(await confirm('確定する')).toMatchObject({
     conclusion: { verdict: 'bad', carries: 'previous' },

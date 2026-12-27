@@ -160,7 +160,7 @@ describe('問いと答えの並び', () => {
     expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
     // 何を引き継ぐかを, 作る前に出す
     const carried =
-      /^前の問題の設定、データ、分析の手順、モデルの定義を引き継いだ問題を作ります。学習の設定は/
+      /^前の問題の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります。/
     expect(within(cards()[1]!).getByText(carried)).toBeInTheDocument()
     expect(within(cards()[0]!).queryByText(carried)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))

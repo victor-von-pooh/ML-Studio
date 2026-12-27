@@ -590,18 +590,19 @@ async def chosen_run(
     return run
 
 
-async def hand_model(
+async def hand_training(
     problems: ThemeProblems,
     theme: Theme,
     question: Question,
     names: Collection[str],
     source: str,
     made: str,
-) -> bool:
+) -> tuple[bool, bool]:
     """
-    選んだモデルの定義を次の問題に引き継ぎ, 引き継げなかったかを返す関数
+    選んだモデルの定義と学習の設定を次の問題に引き継ぎ, 引き継げなかったかを返す関数
 
-    分析の手順と違い, 定義が無くても雛形から作れるので, 失敗しても問題は残す
+    分析の手順と違い, どちらも無くても雛形から始められるので, 失敗しても問題は残す.
+    片方を渡せなくても, もう片方は渡す
 
     Parameters
     ----------
@@ -620,24 +621,53 @@ async def hand_model(
 
     Returns
     ----------
-    uncarried: bool
-        引き継げなかったら True. 方策を学習する問題では, モデルの段階を開かずに学習す
-        ると既定の定義で始まるので, 引き継がずに False を返す
+    uncarried: tuple[bool, bool]
+        モデルの定義を引き継げなかったかと, 段階が答えずに学習の設定を渡せなかったか.
+        方策を学習する問題では, モデルの段階を開かずに学習すると既定の定義で始まるの
+        で, どちらも引き継がずに False を返す
     """
     if learns_policies(theme, question):
-        return False
+        return False, False
+    carried, passed = False, False
     try:
         run = await chosen_run(problems, theme, question, names, source)
+    except StageError as error:
+        warn_uncarried("モデルの定義と学習の設定", error)
+        return True, True
+    try:
         carried = await problems.carry_model(source, made, run)
     except StageError as error:
-        LOGGER.warning(
-            "モデルの定義を次の問題に引き継げません (%s, 状態 %s)",
-            error.stage,
-            error.status,
-        )
-        carried = False
+        warn_uncarried("モデルの定義", error)
+    try:
+        await problems.carry_settings(source, made, run)
+        passed = True
+    except StageError as error:
+        warn_uncarried("学習の設定", error)
 
-    return not carried
+    return not carried, not passed
+
+
+def warn_uncarried(what: str, error: StageError) -> None:
+    """
+    段階が答えずに, 次の問題に引き継げなかったことを記録に残す関数
+
+    Parameters
+    ----------
+    what: str
+        引き継げなかったもの
+    error: StageError
+        段階の失敗
+
+    Returns
+    ----------
+    None
+    """
+    LOGGER.warning(
+        "%sを次の問題に引き継げません (%s, 状態 %s)",
+        what,
+        error.stage,
+        error.status,
+    )
 
 
 async def make_problem(
@@ -653,9 +683,9 @@ async def make_problem(
     答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
     (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
     使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順と, 選んだ
-    モデルの定義も引き継ぐ (hand_model). 引き継がないと, 使う人が変えた所のほかにも
-    前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が消えた問いに
-    も, 新しい問題を作って付け直せる
+    モデルの定義と学習の設定も引き継ぐ (hand_training). 引き継がないと, 使う人が変えた
+    所のほかにも前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が
+    消えた問いにも, 新しい問題を作って付け直せる
 
     Parameters
     ----------
@@ -707,7 +737,7 @@ async def make_problem(
         )
         try:
             await problems.carry(source, made)
-            uncarried = await hand_model(
+            uncarried, unset = await hand_training(
                 problems, theme, question, names, source, made
             )
             stored = await run_in_threadpool(
@@ -719,6 +749,7 @@ async def make_problem(
                 handed.passed,
                 handed.separated,
                 uncarried,
+                unset,
                 inherited_record(theme, question, names),
             )
         except (StageError, ThemeError) as error:
