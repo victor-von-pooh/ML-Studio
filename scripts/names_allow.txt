@@ -115,6 +115,7 @@ ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.te
 ML-Provide/ML-Inference/src/ml_inference/grouping.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
 ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
 ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
+ML-Provide/backend/src/ml_provide/decided.py: 防げる割合: 数え方の文で効果の欄を呼ぶ名前で, ML-Quest の DECISION_OPTION_NAMES の share と同じ物を指す. ML-Provide が持ち主から受け取る形に直したら消す
 ML-Provide/frontend/src/lib/headings.ts: 今のやり方: 推論の結果の表の, 今のやり方の値の列 (current_method) の見出し. ML-Quest の KIND_NAMES の current と同じ物を指す. ML-Provide が持ち主から受け取る形に直したら消す
 
 # 画面の案内が段階の画面の要素を探す名前 (check_names.py の SCREEN_OWNERS が持ち主の画面のファイルに同じ名前があることを確かめる)

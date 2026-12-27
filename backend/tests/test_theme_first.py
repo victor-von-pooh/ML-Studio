@@ -22,6 +22,7 @@ from test_measures import (
     ACCURACY,
     HELD,
     LOST_FILE,
+    SELECT,
     Measuring,
     hits_of,
     sent_evidence,
@@ -275,6 +276,49 @@ def test_first_report(answers: Starting) -> None:
     (place,) = answers.places()
     assert Path(body["evaluation"]["data"]["source"]).parent == place
     assert len(read_rows(body["evaluation"]["data"]["source"])) == HELD
+
+
+def test_first_gain(
+    answers: Starting, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    当たりと答える行を損得で決める問題では precision から始まり, 確定した答えの
+    項目は, 答え直すときも替わらないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Starting
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        受け渡しの値を足す道具
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(HANDOFF, "inference", {"decision": SELECT})
+    answers.detail = {**answers.detail, "decision": {"decision": SELECT}}
+    seen = answers.draft()
+    metric = seen["draft"]["evaluation"]["metric"]
+    assert metric == {"name": "precision", "better": "higher"}
+    assert metric["name"] in [item["name"] for item in seen["metrics"]]
+
+    found = answers.first(0.5)
+    answers.answer(
+        question={"text": "使ってよいか", "kind": "usable", "line": 0.5},
+        evaluation=answers.evaluation(),
+        conclusion={
+            **CONCLUSION,
+            "verdict": "good",
+            "evidence": sent_evidence(found),
+        },
+        measurement=found["measurement"],
+    )
+    # 学習し直して答え直すときも, 確定した項目で測る
+    answers.retrain()
+    assert answers.draft()["metrics"] == []
+    report = answers.measured(PROBLEM, line=0.5)["report"]
+    assert report["headline"].startswith("accuracy は ")
 
 
 @pytest.mark.parametrize(
