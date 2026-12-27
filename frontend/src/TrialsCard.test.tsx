@@ -227,7 +227,7 @@ it('環境を確かめてから動かし, 動き終わるまで様子を読み�
       '前の方策と新しい方策を、同じ環境で 100 回ずつ動かしています。前の方策は 64 回、新しい方策は 58 回終わりました。',
     ),
   )
-  expect(bodies(START)).toEqual([{ simulator: true, more: false }])
+  expect(bodies(START)).toEqual([{ simulator: true, more: false, margin: 0.02 }])
 
   for (const wait of [3000, 400]) await act(() => vi.advanceTimersByTimeAsync(wait))
   expect(card().getByTestId('trials-headline')).toHaveTextContent(HEADLINE)
@@ -301,7 +301,7 @@ it('どちらが良いか分からなければ, 1 度だけ回数を増やして
   expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
   press('400 回に増やして測り直す')
   expect(await card().findByText(/^同じ環境で 400 回ずつ動かした結果です。/)).toBeInTheDocument()
-  expect(bodies(START)).toEqual([{ simulator: true, more: true }])
+  expect(bodies(START)).toEqual([{ simulator: true, more: true, margin: null }])
   expect(card().queryByRole('button')).toBeNull()
 })
 

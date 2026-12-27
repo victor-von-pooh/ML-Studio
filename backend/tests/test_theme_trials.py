@@ -14,10 +14,12 @@ from test_measures import sent_evidence
 
 from ml_studio.theme_policies import KEEPS_ENVIRONMENT, KEEPS_LATER
 from ml_studio.theme_results import NO_POLICY
+from ml_studio.theme_store import ThemeStore
 from ml_studio.theme_trials import (
     CHANGED_TRIALS,
     CONFIRM_FIRST,
     HALTED,
+    LATE_MARGIN,
     LOST_NEW,
     LOST_OTHER,
     NO_MORE,
@@ -25,6 +27,7 @@ from ml_studio.theme_trials import (
     NOT_TRIAL,
     NOT_TRIED,
     TRIALS_NAME,
+    WIDER_MARGIN,
 )
 
 # 1 つ目と 2 つ目の問いの方策を学習した実験
@@ -324,7 +327,9 @@ class Trying(Answers):
 
         return stage
 
-    def begin(self, kind: str = "choose") -> str:
+    def begin(
+        self, kind: str = "choose", margin: Optional[float] = None
+    ) -> str:
         """
         1 つ目の問いに学習した方策で答え, 2 つ目の問題で学習を終える関数
 
@@ -332,6 +337,8 @@ class Trying(Answers):
         ----------
         kind: str = "choose"
             2 つ目の問いの問い方
+        margin: Optional[float] = None
+            2 つ目の問いの, 気にしない差の範囲
 
         Returns
         ----------
@@ -345,7 +352,7 @@ class Trying(Answers):
                 "verdict": None,
                 "evidence": sent_evidence(self.draft()),
             },
-            next_question=self.asked(kind),
+            next_question=self.asked(kind, margin),
         )
         assert done["failure"] is None
         problem = str(done["next"]["problem"])
@@ -353,7 +360,9 @@ class Trying(Answers):
 
         return problem
 
-    def asked(self, kind: str) -> dict[str, Any]:
+    def asked(
+        self, kind: str, margin: Optional[float] = None
+    ) -> dict[str, Any]:
         """
         2 つ目の問いを作る関数
 
@@ -361,6 +370,8 @@ class Trying(Answers):
         ----------
         kind: str
             問い方
+        margin: Optional[float] = None
+            気にしない差の範囲
 
         Returns
         ----------
@@ -373,6 +384,7 @@ class Trying(Answers):
             "compare": (
                 ["前の方策", "新しい方策"] if kind == "choose" else []
             ),
+            "margin": margin,
         }
 
         return question
@@ -437,6 +449,7 @@ class Trying(Answers):
         status: int = 201,
         kind: str = "choose",
         following: Optional[dict[str, Any]] = None,
+        margin: Optional[float] = None,
         **extra: Any,
     ) -> dict[str, Any]:
         """
@@ -454,6 +467,8 @@ class Trying(Answers):
             問い方
         following: Optional[dict[str, Any]] = None
             次の問い. 作らなければ None
+        margin: Optional[float] = None
+            気にしない差の範囲
         **extra: Any
             上書きする答えの項目
 
@@ -466,7 +481,7 @@ class Trying(Answers):
         found = self.answer(
             problem,
             status,
-            question=self.asked(kind),
+            question=self.asked(kind, margin),
             conclusion={
                 "answer": seen["draft"]["answer"] or "まだ言えない",
                 "verdict": "unclear" if kind == "usable" else None,
@@ -776,6 +791,66 @@ def test_more(answers: Trying) -> None:
     assert answers.run(problem, 409, more=True)["detail"] == NO_MORE
     # 増やした回数は問いに書くので, 1 つ目の答えは見直さなくてよい
     assert answers.draft()["theme"]["questions"][0]["marks"] == []
+
+
+@pytest.mark.parametrize(
+    ("planned", "margin", "limit"),
+    [
+        (None, 0.2, LATE_MARGIN),
+        (0.1, 0.2, WIDER_MARGIN),
+        (0.2, 0.2, None),
+        (0.2, 0.1, None),
+        (0.2, None, None),
+    ],
+)
+@pytest.mark.parametrize("opened", [False, True])
+def test_late_margin(
+    answers: Trying,
+    opened: bool,
+    planned: Optional[float],
+    margin: Optional[float],
+    limit: Optional[str],
+) -> None:
+    """
+    動かし始めた後に気にしない差の範囲を足したか広げたときだけ, そのことが答えの限
+    界に残り, 確定し直しても消えないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    opened: bool
+        環境を前に確かめてあり, 画面を開いただけで動き始めたか
+    planned: Optional[float]
+        動かし始めたときの範囲
+    margin: Optional[float]
+        結果を見た後の範囲
+    limit: Optional[str]
+        限界に残る文. 残らなければ None
+    """
+    answers.losses = {FIRST: 2, SECOND: 0}
+    problem = answers.begin(margin=planned if opened else None)
+    if opened:
+        (theme,) = answers.themes()
+        ThemeStore(answers.directory).allow_trials(
+            theme["id"], theme["questions"][0]["id"]
+        )
+    else:
+        answers.run(problem, simulator=True, margin=planned)
+    first = answers.seen(problem, margin=planned)
+    late = {LATE_MARGIN, WIDER_MARGIN}
+    assert first["trials"]["state"] == "done"
+    assert not late & set(first["fixed"])
+
+    if margin is None or margin < 0.1:
+        answers.run(problem, more=True, margin=margin)
+    for _ in range(2):
+        seen = answers.seen(problem, margin=margin)
+        assert late & set(seen["fixed"]) == ({limit} if limit else set())
+        assert late - {limit} <= set(seen["unfit"])
+        done = answers.settle(problem, seen, margin=margin)
+        limits = done["theme"]["questions"][1]["conclusions"][-1]["limits"]
+        assert late & set(limits) == ({limit} if limit else set())
 
 
 def test_late_copy(answers: Trying) -> None:

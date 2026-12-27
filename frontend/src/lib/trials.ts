@@ -50,9 +50,10 @@ const pathOf = (project: string) => `/problems/${encodeURIComponent(project)}/tr
  *
  * @param project - 問題の識別子
  * @param more - どちらが良いか分からなかったので, 回数を増やすか
+ * @param margin - 書きかけの気にしない差の範囲. 後から足したか広げたかを見分けるために残る
  */
-export const startTrials = (project: string, more: boolean) =>
-  callStudio<{ started: boolean }>('POST', pathOf(project), { simulator: true, more })
+export const startTrials = (project: string, more: boolean, margin: number | null) =>
+  callStudio<{ started: boolean }>('POST', pathOf(project), { simulator: true, more, margin })
 
 /** 動いている方策を止める (終わった回は残り, 続きから動かせる) */
 export const stopTrials = (project: string) =>

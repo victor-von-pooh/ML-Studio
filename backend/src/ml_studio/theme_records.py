@@ -40,7 +40,7 @@ from ml_studio.stages import is_identifier
 # (上げないと, 前の ML-Studio で開いたときに, 新しい形のファイルだと伝えられ
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
-# 結論の carried を, 6 で評価の simulated_at と問いの episodes を足した
+# 結論の carried を, 6 で評価の simulated_at と, 問いの episodes と started を足した
 FORMAT_VERSION: Literal[6] = 6
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
@@ -582,6 +582,12 @@ class Separated(Record):
     numbers: list[Text] = []
 
 
+# 2 つの方策を動かし始めたときの, 気にしない差の範囲. 後から範囲を足したか広げたか
+# を, 答えを確定し直すときにも見分けられるように残す
+class Started(Record):
+    margin: Optional[Margin] = None
+
+
 # 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
 # だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く
 class Question(QuestionBase):
@@ -589,6 +595,7 @@ class Question(QuestionBase):
     passed: Optional[Passed] = None
     separated: Optional[Separated] = None
     episodes: Optional[RowCount] = None
+    started: Optional[Started] = None
     kept: Optional[Kept] = None
     conclusions: list[Conclusion] = []
 
@@ -709,6 +716,7 @@ class MeasureInput(Record):
 class TrialInput(Record):
     simulator: bool = False
     more: bool = False
+    margin: Optional[Margin] = None
 
 
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).

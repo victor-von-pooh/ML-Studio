@@ -1033,7 +1033,7 @@ def add_answer_routes(
             open_theme(attached[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
-        needs_line, rows, carried = True, None, None
+        needs_line, rows, carried, tried = True, None, None, False
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -1079,6 +1079,8 @@ def add_answer_routes(
             conclusion = with_fixed(body.conclusion, standing.measured)
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line
+            seen = standing.measured
+            tried = bool(seen and seen.trials and seen.reply)
         elif attached is not None:
             question = attached[1]
             check_left(
@@ -1093,6 +1095,7 @@ def add_answer_routes(
             needs_line,
             rows=rows,
             carried=carried,
+            tried=tried,
         )
         stored = await measures.trials.keep_answered(
             answered.stored, answered.question_id

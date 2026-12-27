@@ -28,6 +28,7 @@ from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
     Evaluation,
     EvaluationData,
+    Question,
     TrialInput,
     shared_evaluation,
 )
@@ -106,11 +107,26 @@ UNCLEAR = "{} 回ずつ動かしても、どちらの方策が良いかはまだ
 MORE = "{} 回に増やすと、決まるかもしれません。増やせるのは 1 度だけです。"
 BOUND = (
     "違いがあっても、{}で {}{}までです。その差なら気にしないときは、「気にしない差の"
-    "範囲」に {} と書くと答えを決められます。"
+    "範囲」に {} と書くと答えを決められます。後から決めたことは、答えの限界に残り"
+    "ます。"
 )
 
 # 比べずに確定した答えの限界に, 必ず残す文
 NOT_TRIED = "前の方策と同じ環境では比べていません。"
+
+# 動かし始めた後に気にしない差の範囲を足したか広げたときに, 答えの限界に必ず残す文.
+# 結果に合わせて範囲を決めると, 差があっても「変わらない」と答えられるため
+LATE_MARGIN = (
+    "気にしない差の範囲は、方策を動かし始めた後に決めました。結果に合わせて決めた範囲"
+    "かもしれません。"
+)
+WIDER_MARGIN = (
+    "気にしない差の範囲を、方策を動かし始めた後に広げました。結果に合わせて決めた範囲"
+    "かもしれません。"
+)
+
+# 前の答えに残っていても, 今の様子に合わなければ外す文
+TRIAL_LIMITS = (NOT_TRIED, LATE_MARGIN, WIDER_MARGIN)
 
 # 確定するときに, 人が見ていた結果と違うときの文と, 前の答えをそのまま使えない理由
 CHANGED_TRIALS = (
@@ -504,6 +520,33 @@ def trial_evidence(measured: Measured, problem: str) -> dict[str, Any]:
     return evidence
 
 
+def late_margin(question: Question, margin: Optional[float]) -> Optional[str]:
+    """
+    方策を動かし始めた後に, 気にしない差の範囲を足したか広げたかを調べる関数
+
+    画面を開いただけで動かし始めた問いでは, 答えを確定するまで, 問いに残っている
+    範囲が動かし始めたときのもの
+
+    Parameters
+    ----------
+    question: Question
+        テーマにある問い
+    margin: Optional[float]
+        今の範囲. 書いていなければ None
+
+    Returns
+    ----------
+    limit: Optional[str]
+        答えの限界に残す文. 足しても広げてもいなければ None
+    """
+    planned = question.started.margin if question.started else question.margin
+    if margin is None or (planned is not None and margin <= planned):
+        return None
+    limit = LATE_MARGIN if planned is None else WIDER_MARGIN
+
+    return limit
+
+
 def trial_limits(measured: Measured) -> list[str]:
     """
     方策を動かして比べる問いで, 確定する答えの限界に必ず残す文を返す関数
@@ -516,12 +559,14 @@ def trial_limits(measured: Measured) -> list[str]:
     Returns
     ----------
     limits: list[str]
-        学習・評価の段階が付けた限界. 比べ終えていなければ, 比べていないこと
+        範囲を後から決めたことと, 学習・評価の段階が付けた限界. 比べ終えていなけれ
+        ば, 比べていないこと
     """
     if measured.reply is None:
         return [NOT_TRIED]
     found = mapping(measured.reply.get("answer")).get("limits") or []
-    limits = [str(limit) for limit in found]
+    late = mapping(measured.trials).get("late")
+    limits = [str(limit) for limit in ([late] if late else []) + found]
 
     return limits
 
@@ -553,7 +598,8 @@ def trials_view(
         state, episodes, copied のほか, progress (方策ごとの, 動かし終えた回数),
         error (止まった理由), more (増やして測り直せる回数. 増やせなければ None).
         動かし終えたら, headline (差の文), count と value (表の見出し), rows
-        (trial_rows の値), notes (数え方の注意). 動かし終えるまでは空
+        (trial_rows の値), notes (数え方の注意). 動かし終えるまでは空. late は,
+        範囲を後から決めたことの文 (決めていなければ None)
     """
     record = record or {}
     reply = mapping(record.get("result"))
@@ -580,6 +626,7 @@ def trials_view(
         "value": "",
         "rows": [],
         "notes": [],
+        "late": None,
     }
     if state != DONE:
         return view
@@ -677,7 +724,7 @@ class Trials:
         previous = previous_question(theme, question) if theme else None
         if theme is None or previous is None:
             return None
-        model = carried_model(previous, await self.problems.names())
+        model = carried_model(previous, await self.problems.names(), True)
         run = await read_run(self.problems, model.result) if model else None
         if model is None or run is None:
             return Match(source.result, None, lost=LOST_OTHER)
@@ -685,7 +732,7 @@ class Trials:
         seen = {source.result["id"], model.result}
         for item in theme.questions:
             for past in item.conclusions:
-                made = evidence_model(past.evidence, None)
+                made = evidence_model(past.evidence, None, True)
                 if item.evaluation == question.evaluation and made:
                     seen.add(made.result)
         match = Match(source.result, run, len(seen))
@@ -819,6 +866,7 @@ class Trials:
             return Measured(None, reason, refused=True, trials=view)
         state = str(record.get("status"))
         view = trials_view(state, episodes, copied, record)
+        view["late"] = late_margin(attached[1], margin)
         reply = dict(mapping(record.get("result"))) if state == DONE else None
         measured = Measured(reply, trials=view)
 
@@ -921,7 +969,7 @@ class Trials:
         match: Optional[Match]
             比べる 2 つ
         sent: TrialInput
-            環境を確かめたかと, 回数を増やすか
+            環境を確かめたかと, 回数を増やすかと, 書きかけの気にしない差の範囲
 
         Returns
         ----------
@@ -945,7 +993,7 @@ class Trials:
             raise ThemeError(400, CONFIRM_FIRST)
         episodes = None
         if sent.more:
-            measured = await self.read(attached, match, question.margin)
+            measured = await self.read(attached, match, sent.margin)
             episodes = mapping(measured.trials).get("more")
             if episodes is None:
                 raise ThemeError(409, NO_MORE)
@@ -953,14 +1001,18 @@ class Trials:
             used = await self.copy_late(stored, used, match.other)
         stored = await self.keep(stored, used)
         stored = await run_in_threadpool(
-            self.store.allow_trials, stored.id, question.id, episodes
+            self.store.allow_trials,
+            stored.id,
+            question.id,
+            episodes,
+            sent.margin,
         )
         theme = stored.theme
         found = theme.question(question.id) if theme else None
         if found is None:
             raise ThemeError(409, NOT_TRIAL)
         measured = await self.read(
-            (stored, found), match, question.margin, again=True
+            (stored, found), match, sent.margin, again=True
         )
         if measured.passing:
             raise StageError("train")

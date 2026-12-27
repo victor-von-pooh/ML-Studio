@@ -57,6 +57,7 @@ THEME_ONLY = (
     "passed",
     "separated",
     "episodes",
+    "started",
 )
 
 

@@ -63,12 +63,15 @@ const doneText = (trials: Trials): string =>
 export function TrialsCard({
   source,
   kind,
+  margin,
   measuring,
   onStarted,
 }: {
   source: AnswerSource
   /** 書きかけの問い方 */
   kind: QuestionKind
+  /** 書きかけの気にしない差の範囲 (数になっていなければ null) */
+  margin: number | null
   measuring: Measuring
   /** 動かし始めた後に, 画面の元の値を読み直す (環境を確かめたことが, テーマに残るため) */
   onStarted: () => Promise<void>
@@ -98,7 +101,7 @@ export function TrialsCard({
     <div>
       <button
         type="button"
-        onClick={() => void press('start', () => startTrials(source.problem.id, more))}
+        onClick={() => void press('start', () => startTrials(source.problem.id, more, margin))}
         disabled={busy !== null}
         className={needed ? PRIMARY : SECONDARY}
       >

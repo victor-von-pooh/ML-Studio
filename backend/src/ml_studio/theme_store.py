@@ -57,6 +57,7 @@ from ml_studio.theme_records import (
     Seen,
     Separated,
     SetAside,
+    Started,
     Theme,
     ThemeEdit,
     ThemeInput,
@@ -661,6 +662,7 @@ def build_question(
         passed=same.passed if same else None,
         separated=same.separated if same else None,
         episodes=same.episodes if same else None,
+        started=same.started if same else None,
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -1643,9 +1645,14 @@ class ThemeStore:
         theme_id: str,
         question_id: str,
         episodes: Optional[int] = None,
+        margin: Optional[float] = None,
     ) -> StoredTheme:
         """
-        方策を動かしてよいと人が確かめたことと, 増やした回数を残す関数
+        方策を動かしてよいと人が確かめたこと, 増やした回数と, 動かし始めたとき
+        の気にしない差の範囲を残す関数
+
+        前に環境を確かめてあれば, 画面を開いたときに動き始めているので, 書きかけ
+        の範囲でなく, 問いに残っている範囲を残す
 
         Parameters
         ----------
@@ -1655,6 +1662,8 @@ class ThemeStore:
             方策を動かして比べる問い
         episodes: Optional[int] = None
             増やした回数. 増やさなければ None
+        margin: Optional[float] = None
+            画面で書きかけの, 気にしない差の範囲. 書いていなければ None
 
         Returns
         ----------
@@ -1670,6 +1679,11 @@ class ThemeStore:
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
             evaluation = get_evaluation(theme, question.evaluation)
+            if question.started is None:
+                begun = evaluation.simulated_at is not None
+                question.started = Started(
+                    margin=question.margin if begun else margin
+                )
             evaluation.simulated_at = evaluation.simulated_at or now_stamp()
             question.episodes = episodes or question.episodes
 
@@ -2031,6 +2045,7 @@ class ThemeStore:
         needs_line: bool = True,
         rows: Optional[FirstRows] = None,
         carried: Optional[Carried] = None,
+        tried: bool = False,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -2053,6 +2068,8 @@ class ThemeStore:
             None
         carried: Optional[Carried] = None
             次の問いに引き継ぐモデル. 選んでいなければ None
+        tried: bool = False
+            2 つの方策を動かした結果を見て確定するか
 
         Returns
         ----------
@@ -2083,6 +2100,8 @@ class ThemeStore:
                 ),
                 before,
             )
+            if tried and question.started is None:
+                question.started = Started(margin=before.margin)
             theme.questions[theme.questions.index(before)] = question
             if rows is not None:
                 replace_rows(theme, rows)
@@ -2184,6 +2203,7 @@ class ThemeStore:
             question.passed = passed
             question.separated = separated
             question.episodes = None
+            question.started = None
 
         stored = self.change(theme_id, None, edit)
 

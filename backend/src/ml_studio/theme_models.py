@@ -34,8 +34,9 @@ NO_NEW = (
 )
 
 
-# 作ったモデルの目印にする根拠の種類 (先にあるほうを使う). 方策を動かして比べる問い
-# では, 推論の結果でなく, 方策を学習した実験だけを根拠にする
+# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
+# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
+# 比べる相手にしない
 MODEL_KINDS = ("result", "experiment")
 
 
@@ -46,8 +47,32 @@ class Model(NamedTuple):
     result: str
 
 
+def learns_policies(theme: Theme, question: Question) -> bool:
+    """
+    方策を環境で動かして比べる評価の問いかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    learns: bool
+        問いの評価が, 方策を動かして比べるものなら True
+    """
+    evaluation = theme.evaluation(question.evaluation)
+    learns = evaluation is not None and evaluation.runs_policies()
+
+    return learns
+
+
 def evidence_model(
-    evidence: Sequence[Evidence], problem: Optional[str]
+    evidence: Sequence[Evidence],
+    problem: Optional[str],
+    policy: bool = False,
 ) -> Optional[Model]:
     """
     答えの根拠から, その問いで作ったモデルを返す関数
@@ -58,17 +83,19 @@ def evidence_model(
         答えの根拠
     problem: Optional[str]
         問いに付いている問題. 付いていなければ None
+    policy: bool = False
+        方策を動かして比べる問いか (learns_policies の値)
 
     Returns
     ----------
     model: Optional[Model]
-        根拠にした推論の結果のうち, 付いている問題の最初のもの. 推論の結果が無
-        ければ, 方策を学習した実験. どちらも無ければ None
+        根拠にした推論の結果 (方策を比べる問いでは, 学習した実験) のうち, 付い
+        ている問題の最初のもの. 無ければ None
     """
+    kind = MODEL_KINDS[1 if policy else 0]
     model = next(
         (
             Model(item.problem, item.id)
-            for kind in MODEL_KINDS
             for item in evidence
             if item.kind == kind and problem in (None, item.problem)
         ),
@@ -78,7 +105,7 @@ def evidence_model(
     return model
 
 
-def made_model(question: Question) -> Optional[Model]:
+def made_model(question: Question, policy: bool = False) -> Optional[Model]:
     """
     最後に確定した答えの根拠から, その問いで作ったモデルを返す関数
 
@@ -86,6 +113,8 @@ def made_model(question: Question) -> Optional[Model]:
     ----------
     question: Question
         問い
+    policy: bool = False
+        方策を動かして比べる問いか
 
     Returns
     ----------
@@ -94,7 +123,9 @@ def made_model(question: Question) -> Optional[Model]:
     """
     latest = question.latest()
     model = (
-        evidence_model(latest.evidence, question.problem) if latest else None
+        evidence_model(latest.evidence, question.problem, policy)
+        if latest
+        else None
     )
 
     return model
@@ -152,7 +183,7 @@ def left_previous(
 
 
 def carried_model(
-    question: Question, names: Collection[str]
+    question: Question, names: Collection[str], policy: bool = False
 ) -> Optional[Model]:
     """
     問いから次の問いに引き継ぐモデルを返す関数
@@ -166,13 +197,15 @@ def carried_model(
         答えを確定した問い
     names: Collection[str]
         今ある問題の識別子
+    policy: bool = False
+        方策を動かして比べる問いか
 
     Returns
     ----------
     model: Optional[Model]
         選んだ前のモデル. 選んでいないか, その問題が消えていれば made_model の値
     """
-    model = left_previous(question, names) or made_model(question)
+    model = left_previous(question, names) or made_model(question, policy)
 
     return model
 
@@ -191,8 +224,8 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     Returns
     ----------
     previous: Optional[Question]
-        前提にした問いのうち, 答えの根拠に推論の結果か, 方策を学習した実験が
-        ある最初のもの. 無ければ None
+        前提にした問いのうち, 答えの根拠に推論の結果 (方策を比べる問いでは, 学習
+        した実験) がある最初のもの. 無ければ None
     """
     premises = [theme.question(item.question) for item in question.premises]
     previous = next(
@@ -201,7 +234,10 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
             for item in premises
             if item is not None
             and (latest := item.latest()) is not None
-            and evidence_model(latest.evidence, None) is not None
+            and evidence_model(
+                latest.evidence, None, learns_policies(theme, item)
+            )
+            is not None
         ),
         None,
     )
@@ -231,7 +267,11 @@ def previous_model(
         データを引き継げなければ None
     """
     previous = previous_question(theme, question)
-    model = carried_model(previous, names) if previous else None
+    model = (
+        carried_model(previous, names, learns_policies(theme, previous))
+        if previous
+        else None
+    )
     if model is not None and model.problem not in names:
         return None
 
@@ -306,11 +346,12 @@ def carried_record(
     previous = (
         previous_model(theme, question, names) if theme and question else None
     )
-    if question is None or previous is None:
+    if theme is None or question is None or previous is None:
         raise ThemeError(409, NO_PREVIOUS)
     if previous.result != seen:
         raise ThemeError(409, CHANGED_PREVIOUS)
-    made = evidence_model(conclusion.evidence, question.problem)
+    policy = learns_policies(theme, question)
+    made = evidence_model(conclusion.evidence, question.problem, policy)
     if made is None:
         raise ThemeError(400, NO_NEW)
     model = previous if pick == "previous" else made

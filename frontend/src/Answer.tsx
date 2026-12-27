@@ -20,6 +20,7 @@ import {
   isSaved,
   isStuck,
   keptAnswer,
+  measureBody,
   missingFrom,
   outdatedOf,
   ownLimits,
@@ -1025,7 +1026,13 @@ function Ready({
       </Card>
 
       {source.trial ? (
-        <TrialsCard source={source} kind={form.kind} measuring={measuring} onStarted={reload} />
+        <TrialsCard
+          source={source}
+          kind={form.kind}
+          margin={measureBody(source, form).margin}
+          measuring={measuring}
+          onStarted={reload}
+        />
       ) : source.sided ? (
         <SidesCard
           source={source}

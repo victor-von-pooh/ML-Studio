@@ -522,7 +522,7 @@ async def passed_environment(
     """
     evaluation = theme.evaluation(question.evaluation)
     previous = previous_question(theme, question)
-    model = carried_model(previous, names) if previous else None
+    model = carried_model(previous, names, True) if previous else None
     if model is None or evaluation is None or not evaluation.runs_policies():
         return None
     try:

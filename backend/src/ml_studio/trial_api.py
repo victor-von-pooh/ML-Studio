@@ -75,7 +75,7 @@ def add_trial_routes(
             問題の識別子
         body: TrialInput
             simulator (環境が実機につながらないことを確かめたか), more (決まら
-            なかったので, 回数を増やすか)
+            なかったので, 回数を増やすか), margin (書きかけの気にしない差の範囲)
 
         Returns
         ----------
