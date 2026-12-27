@@ -1258,7 +1258,7 @@ dev = [
 
 [[package]]
 name = "ml-eda"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "../ML-Fathom/ML-EDA" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1370,7 +1370,7 @@ provides-extras = ["dev", "examples", "rl", "mujoco", "fid", "huggingface"]
 
 [[package]]
 name = "ml-inference"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "../ML-Provide/ML-Inference" }
 dependencies = [
     { name = "ml-eda", extra = ["audio", "excel", "image", "parquet", "text"] },
@@ -1515,7 +1515,7 @@ dev = [
 
 [[package]]
 name = "ml-quest"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "../ML-Fathom/ML-Quest" }
 dependencies = [
     { name = "pandas" },
@@ -1529,7 +1529,7 @@ data = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=64f165b" },
+    { name = "ml-eda", extras = ["image", "audio"], marker = "extra == 'data'", git = "https://github.com/victor-von-pooh/ML-EDA.git?rev=2696361" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml" },
