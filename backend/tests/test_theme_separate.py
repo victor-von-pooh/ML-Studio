@@ -15,10 +15,12 @@ from test_theme_rows import read_rows
 
 from ml_studio.theme_columns import KEPT_PREFIX, is_separated
 from ml_studio.theme_reports import (
+    KEEP_VALUES,
     LEARN_AGAIN,
     SAME_ROWS,
     SEPARATE_FIRST,
     UNCHECKED_ANSWER,
+    UNCHECKED_CHOICE,
     UNTRACED_ROWS,
     UNUSED_ROWS,
 )
@@ -232,7 +234,7 @@ def test_few_rows_lead_to_taking_out(answers: Separating) -> None:
     assert seen["separable"] is False
 
 
-@pytest.mark.parametrize("missing", [0, 1])
+@pytest.mark.parametrize("missing", [0, 1, 60])
 def test_changed_values_are_not_called_unused(
     answers: Separating, missing: int
 ) -> None:
@@ -245,14 +247,17 @@ def test_changed_values_are_not_called_unused(
     answers: Separating
         利用者
     missing: int
-        問題のデータに無い評価の行の数. 0 なら, 全ての行の値が変わったデータ
+        問題のデータに無い評価の行の数. 0 なら, 全ての行の値が変わったデータ. 半
+        分を超えたら, 推論の段階が残りの行を書かないデータ
 
     Returns
     ----------
     None
     """
     problem = answers.start()
-    answers.swap(problem, missing, changed=not missing, added=None)
+    # (Rows は 4 行に 1 行を取り分ける)
+    answers.swap(problem, 4 * missing, changed=not missing, added=None)
+    answers.reason = "推論の段階の理由。" if missing > HELD / 2 else None
     answers.meter.needs = {}
     lost = UNTRACED_ROWS.format(missing or HELD)
     # 線だけを直して, 番号から答えを求め直したときも同じ
@@ -268,6 +273,14 @@ def test_changed_values_are_not_called_unused(
     low = answers.measured(problem, line=0.95, reuse=True)["draft"]
     assert low["verdict"] == "bad"
     assert NOT_CHECKED in low["limits"]
+    # 「どれにするか」では, 新しいモデルのほうが良く見えても選ばない
+    chosen = answers.measured(problem, kind="choose", reuse=True)
+    assert chosen["draft"]["answer"].startswith(UNCHECKED_CHOICE)
+    assert chosen["undecided"]["reason"].endswith(UNCHECKED_CHOICE)
+    assert chosen["undecided"]["next"] == KEEP_VALUES
+    answers.decide(
+        problem, None, chosen, 400, kind="choose", compare=["新", "前"]
+    )
 
 
 def test_same_rows_are_traced(answers: Separating) -> None:
@@ -306,15 +319,14 @@ def test_same_rows_are_traced(answers: Separating) -> None:
     assert seen["report"]["lead"] == UNUSED_ROWS.format(HELD)
     assert len(answers.widened) == 1
 
-    # 推論の段階が答えなければ, 何行見つからないかは書けない
+    # 推論の段階が答えないか断れば, 何行見つからないかは書けない
     answers.swap(problem, order=-1, added=None)
-    answers.refusal = HTTPException(500, "答えない段階")
-    seen = answers.measured(problem, line=0.7)
-    assert seen["draft"]["verdict"] == "unclear"
-    assert NOT_CHECKED in seen["draft"]["limits"]
-    assert not any(
-        UNTRACED_ROWS[-20:] in item for item in seen["draft"]["limits"]
-    )
+    for status in (500, 400):
+        answers.refusal = HTTPException(status, "答えない段階")
+        seen = answers.measured(problem, line=0.7)
+        assert seen["draft"]["verdict"] == "unclear"
+        assert NOT_CHECKED in seen["draft"]["limits"]
+        assert not any(KEEP_VALUES in item for item in seen["draft"]["limits"])
 
 
 def test_unused_column_after_taking_out(answers: Separating) -> None:
