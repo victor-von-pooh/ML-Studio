@@ -220,6 +220,7 @@ const sidesOf = (changed: Partial<Sides> = {}): Sides => ({
   headline: '',
   rows: [],
   gap: '',
+  notice: '',
   ...changed,
 })
 

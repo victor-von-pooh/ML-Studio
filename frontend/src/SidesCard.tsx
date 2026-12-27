@@ -188,6 +188,7 @@ export function SidesCard({
     return (
       <>
         <div className="text-[15px]">
+          {sides.notice !== '' && <p className="mb-1 font-medium text-ink">{sides.notice}</p>}
           <p className="text-ink">
             {state === 'none'
               ? `2 つのモデルが作ったものを見比べると、${needed ? '答えを決められます' : 'どちらが良いかが分かります'}。`

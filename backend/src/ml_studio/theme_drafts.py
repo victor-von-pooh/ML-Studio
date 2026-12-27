@@ -257,7 +257,7 @@ def is_unmeasured(handoff: Mapping[str, Any]) -> bool:
     return unmeasured
 
 
-def evaluation_draft(settings: Settings) -> dict[str, Any]:
+def evaluation_draft(settings: Settings, eyed: bool = False) -> dict[str, Any]:
     """
     問題の設定から, 評価の下書きを作る関数
 
@@ -265,14 +265,17 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     ----------
     settings: Settings
         問題の設定
+    eyed: bool = False
+        作ったものを人が見比べて答えられる問題か
 
     Returns
     ----------
     evaluation: dict[str, Any]
         EvaluationInput の項目. 学習の指標と問題のデータで測る. 指標を
         選ばない問題は, 課題の数字か人の目で見る評価にする. 正解の無い
-        生成は, 指標や課題の数字があっても人の目で見る評価にする (見比べて
-        分かるのは作ったものの良さで, 課題の数字ではない)
+        生成は, 指標があっても人の目で見る評価にする. 見比べて答えられる
+        問題では, 課題の数字も使わない (見比べて分かるのは作ったものの良さ
+        で, 課題の数字ではない)
     """
     answers, handoff = settings.answers, settings.handoff
     training = mapping(handoff.get("training"))
@@ -280,8 +283,7 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     data = mapping(handoff.get("data"))
     source = mapping(data.get("source"))
     name = text(other.get("name")) or text(training.get("metric"))
-    eyed = is_unmeasured(handoff)
-    if eyed:
+    if is_unmeasured(handoff):
         name = None
     better = text(other.get("better")) or (
         "higher" if training.get("mode") == "max" else "lower"

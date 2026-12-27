@@ -265,6 +265,22 @@ it('見比べられないときは理由を出し, 読めないときは読み�
   expect(await card().findByTestId('sides-headline')).toBeInTheDocument()
 })
 
+it('見比べた後に作り直されていたら, そのことを伝えて, 始めから見比べてもらう', async () => {
+  const notice =
+    '見比べを始めた後に、新しいモデルの推論パッケージが作り直されました。前の見比べは使えないので、もう一度見比べてください。'
+  const { onOpenStage } = await open(
+    asking('choose'),
+    [uncountedOf({ notice }, { undecided })],
+    [done],
+    [[201, { path: '/side-by-side/s2' }]],
+  )
+  expect(card().getByText(notice)).toBeInTheDocument()
+  expect(screen.queryByTestId('sides-headline')).toBeNull()
+  expect(screen.queryByRole('button', { name: '確定する' })).toBeNull()
+  press('見比べる')
+  await waitFor(() => expect(onOpenStage).toHaveBeenCalledWith('infer', '/side-by-side/s2'))
+})
+
 it('見比べる前に確定した答えを見直すとき, 見比べていないことは限界へ勧めない', async () => {
   const before = conclusionOf({ verdict: null, limits: [NOT_COMPARED, '休日は確かめていない。'] })
   await open(asking('describe', [before]), [countedOf()])

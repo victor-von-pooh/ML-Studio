@@ -10,11 +10,25 @@
 も同じに残す (fixed_limits)
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, Optional, TypeVar
 
+from ml_provide.image_ranges import DOUBTFUL, GUESSED
+from ml_provide.side_by_side import (
+    ADDED,
+    MOST_ROUNDS,
+    NOT_MADE,
+    ONE_PERSON,
+    ROUND_PAIRS,
+)
+
 from ml_studio.stages import StageError, dicts, is_identifier, text
-from ml_studio.theme_drafts import EYE_METRIC, mapping
+from ml_studio.theme_drafts import (
+    EYE_METRIC,
+    Settings,
+    is_unmeasured,
+    mapping,
+)
 from ml_studio.theme_models import previous_question
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import MAX_TEXT_CHARS, ConclusionDraft
@@ -43,6 +57,12 @@ START_SECONDS = 60.0
 # 見比べの様子のうち, 推論の段階に記録が無いもの (ほかは推論の段階の値)
 NOT_STARTED = "none"
 
+# 見比べの記録にある, 推論パッケージの今の様子 (推論の段階の bundle_now の値.
+# 始めたときと同じ, 作り直されて違う, 登録かファイルが無い)
+SAME_BUNDLE = "same"
+CHANGED_BUNDLE = "changed"
+MISSING_BUNDLE = "missing"
+
 # 見比べた結果の呼び方 (「...から下書きを入れました」のように続ける)
 SIDED_NAME = "見比べた結果"
 
@@ -57,6 +77,10 @@ LOST_OTHER = (
 )
 UNREAD_OTHER = "前のモデルの推論パッケージを読めませんでした。"
 NOT_SIDED = "この問いでは、2 つのモデルが作ったものを見比べられません。"
+REMADE = (
+    "見比べを始めた後に、{}の推論パッケージが作り直されました。前の見比べは使えない"
+    "ので、もう一度見比べてください。"
+)
 UNREAD_COUNT = "見比べた結果を読めませんでした。しばらくしてから、画面を開き直してください。"
 
 # 「どれにするか」にまだ答えられない理由と, 次にすることの文
@@ -67,6 +91,20 @@ ADD_PAIRS = "見比べた結果の画面で、組を 1 度だけ足せます。"
 
 # 見比べずに確定した答えの限界に, 必ず残す文
 NOT_COMPARED = "前のモデルが作ったものとは見比べていません。"
+
+# 見比べの様子から限界に入れる文の全て. 今の様子に合わないものは, 前の答えに
+# 残っていても当てはまらない
+SIDED_LIMITS = (
+    NOT_COMPARED,
+    ONE_PERSON,
+    GUESSED,
+    DOUBTFUL,
+    NOT_MADE.format(count=ROUND_PAIRS),
+    *(
+        ADDED.format(count=ROUND_PAIRS, added=ROUND_PAIRS * added)
+        for added in range(1, MOST_ROUNDS)
+    ),
+)
 
 # 数えた結果の文. 初めの文は, 組の数と, 選んだ組の数
 COUNT_TEXT = (
@@ -141,6 +179,37 @@ def is_sided(attached: Optional[Attached], source: Source) -> bool:
     )
 
     return sided
+
+
+def is_eyed(settings: Settings, source: Source) -> bool:
+    """
+    次の問いで, 2 つのモデルが作ったものを見比べて答えられる問題かを返す関数
+
+    条件から画像を作る問題は, 設定ではノイズから作る問題と見分けられないので,
+    推論の結果の種類も見る
+
+    Parameters
+    ----------
+    settings: Settings
+        問題の設定
+    source: Source
+        答えの元にするもの
+
+    Returns
+    ----------
+    eyed: bool
+        ノイズから画像を作った結果があれば True
+    """
+    part = mapping(settings.handoff.get("part"))
+    eyed = (
+        is_unmeasured(settings.handoff)
+        and part.get("target_kind") == SIDED_FORM
+        and source.result is not None
+        and not source.parted
+        and source.result.get("kind") == SIDED_KIND
+    )
+
+    return eyed
 
 
 def points(value: float) -> str:
@@ -388,14 +457,14 @@ def unfit_limits(measured: Optional[Measured]) -> list[str]:
     Returns
     ----------
     limits: list[str]
-        見比べ終えていれば, 見比べていないこと. ほかは空
+        見比べて答える問いで, 今の様子に合わない見比べの文 (見比べ終えていれ
+        ば見比べていないこと, 組を足せたなら足せなかったことなど). ほかの問い
+        では空
     """
-    compared = (
-        measured is not None
-        and measured.sides is not None
-        and measured.reply is not None
-    )
-    limits = [NOT_COMPARED] if compared else []
+    if measured is None or measured.sides is None:
+        return []
+    fixed = fixed_limits(measured)
+    limits = [limit for limit in SIDED_LIMITS if limit not in fixed]
 
     return limits
 
@@ -404,7 +473,8 @@ def with_fixed(conclusion: Draft, measured: Optional[Measured]) -> Draft:
     """
     確定する答えの限界に, 必ず残す文を入れる関数
 
-    見比べる前の答えを直して送ると, 見比べていないことが残っているので外す
+    前の答えを直して送ると, 見比べていないことや, 組を足せなかったことのよう
+    な, 今は当てはまらない文が残っているので外す
 
     Parameters
     ----------
@@ -448,7 +518,8 @@ def sides_view(record: Mapping[str, Any], pair: Pair) -> dict[str, Any]:
         error (作れずに止まった理由), can_add (組を足せるか), rows (数えた結果の
         name と count. 数え終えるまで空), headline (言えること) と gap (選ばれ
         た割合の差の文. 記録の差は 2 つの並びで向きが変わるので, どちらも
-        Sides.read が測る API の返事から入れる), limits (見比べ方の限界)
+        Sides.read が測る API の返事から入れる), limits (見比べ方の限界),
+        notice (前の見比べを使えない理由. 使えるか, 前の見比べが無ければ空)
     """
     pairs = dicts(record.get("pairs"))
     result = mapping(record.get("result"))
@@ -473,9 +544,63 @@ def sides_view(record: Mapping[str, Any], pair: Pair) -> dict[str, Any]:
         "headline": "",
         "gap": "",
         "limits": result.get("limits") or [],
+        "notice": "",
     }
 
     return view
+
+
+def bundles_now(record: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    見比べの記録にある 2 つの推論パッケージの, 今の様子を返す関数
+
+    Parameters
+    ----------
+    record: Mapping[str, Any]
+        推論の段階の GET /side-by-side の 1 件
+
+    Returns
+    ----------
+    states: dict[str, Any]
+        推論パッケージの識別子ごとの, bundle_now の値
+    """
+    states = {
+        str(model.get("bundle")): model.get("bundle_now")
+        for model in dicts(record.get("models"))
+    }
+
+    return states
+
+
+def remade_notice(records: Sequence[Mapping[str, Any]], pair: Pair) -> str:
+    """
+    前の見比べを使えない理由の文を作る関数
+
+    Parameters
+    ----------
+    records: Sequence[Mapping[str, Any]]
+        2 つの見比べの記録 (新しい順). どれも使えないもの
+    pair: Pair
+        見比べる 2 つ
+
+    Returns
+    ----------
+    notice: str
+        最後の見比べの後に, どちらのモデルが作り直されたか. 前の見比べが無け
+        れば空
+    """
+    states = bundles_now(records[0]) if records else {}
+    names = [
+        name
+        for bundle, name in (
+            (pair.bundle, NEW_NAME),
+            (pair.other, PREVIOUS_NAME),
+        )
+        if states.get(str(bundle)) == CHANGED_BUNDLE
+    ]
+    notice = REMADE.format("と".join(names)) if names else ""
+
+    return notice
 
 
 # 見比べる 2 つを決め, 推論の段階から見比べの記録を受け取るもの
@@ -539,6 +664,9 @@ class Sides:
         """
         見比べの記録を読み, 数え終えていれば答えを求める関数
 
+        使うのは, 2 つの推論パッケージが始めたときと同じ中身の記録だけ. 作り直
+        した後の画面で, 前のモデルを見比べた数から答えないため
+
         Parameters
         ----------
         pair: Pair
@@ -548,7 +676,8 @@ class Sides:
         ----------
         measured: Measured
             sides に sides_view の値. 数え終えていれば reply に測る API の返事.
-            見比べられなければ reason に理由
+            見比べられなければ reason に理由. 前の見比べの後に作り直されていれ
+            ば, まだ始めていないものとして, sides の notice に理由
 
         Raises
         ----------
@@ -561,16 +690,24 @@ class Sides:
         records = dicts(
             await stages.get("infer", SIDES_PATH, {"bundle": pair.bundle})
         )
+        records = [
+            record
+            for record in records
+            if set(bundles_now(record)) == {pair.bundle, pair.other}
+        ]
         record = next(
             (
-                item
-                for item in records
-                if {model.get("bundle") for model in dicts(item.get("models"))}
-                == {pair.bundle, pair.other}
+                record
+                for record in records
+                if set(bundles_now(record).values()) == {SAME_BUNDLE}
             ),
             {},
         )
         view = sides_view(record, pair)
+        if not record:
+            lost = await self.lost_text(pair, records)
+            view["notice"] = "" if lost else remade_notice(records, pair)
+            return Measured(None, lost, sides=view)
         numbers = {
             model.get("bundle"): model.get("measurement")
             for model in dicts(mapping(record.get("result")).get("models"))
@@ -598,6 +735,48 @@ class Sides:
 
         return measured
 
+    async def lost_text(
+        self, pair: Pair, records: Sequence[Mapping[str, Any]] = ()
+    ) -> Optional[str]:
+        """
+        登録かファイルが残っていない推論パッケージを探し, 理由の文を返す関数
+
+        Parameters
+        ----------
+        pair: Pair
+            見比べる 2 つ
+        records: Sequence[Mapping[str, Any]] = ()
+            2 つの見比べの記録
+
+        Returns
+        ----------
+        lost: Optional[str]
+            見比べられない理由. どちらも残っていれば None
+
+        Raises
+        ----------
+        StageError
+            推論の段階が答えない場合
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        states = [bundles_now(record) for record in records]
+        for bundle, reason in (
+            (str(pair.bundle), LOST_NEW),
+            (str(pair.other), LOST_OTHER),
+        ):
+            if any(state.get(bundle) == MISSING_BUNDLE for state in states):
+                return reason
+            try:
+                found = await stages.get("infer", f"/bundles/{bundle}")
+            except StageError as error:
+                if error.status == 404:
+                    return reason
+                raise
+            if mapping(found).get("ok") is False:
+                return reason
+
+        return None
+
     async def start(self, pair: Optional[Pair]) -> str:
         """
         見比べを始めるか, 前の続きを開き, 見比べる画面のパスを返す関数
@@ -615,7 +794,8 @@ class Sides:
         Raises
         ----------
         ThemeError
-            見比べられない場合は 409. 推論の段階が断ったら, その理由
+            見比べられない場合は 409. 推論パッケージが残っていなければ登録し
+            直すこと, ほかは推論の段階が断った理由
         StageError
             推論の段階が答えない場合
         """
@@ -634,7 +814,8 @@ class Sides:
         except StageError as error:
             if error.status not in (400, 404) or not text(error.detail):
                 raise
-            raise ThemeError(409, str(error.detail)) from error
+            lost = await self.lost_text(pair)
+            raise ThemeError(409, lost or str(error.detail)) from error
         path = f"{SIDES_PATH}/{mapping(record)['id']}"
 
         return path

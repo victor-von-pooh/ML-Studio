@@ -25,6 +25,8 @@ export interface Sides {
   rows: { name: string; count: number }[]
   /** 選ばれた割合の差の文 (数え終えるまで空) */
   gap: string
+  /** 前の見比べを使えない理由 (使えるか, 前の見比べが無ければ空) */
+  notice: string
 }
 
 /** 見比べを始めるか, 前の続きを開き, 推論の段階の中の見比べる画面のパスを受け取る */

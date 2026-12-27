@@ -8,9 +8,10 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from ml_provide import measurements
 from ml_provide import side_by_side as sides
-from test_answers import CONCLUSION, PROBLEM, Answers, brief
+from test_answers import ANSWERS, CONCLUSION, HANDOFF, PROBLEM, Answers, brief
 from test_measures import sent_evidence
 
+from ml_studio.theme_drafts import EYE_METRIC
 from ml_studio.theme_measures import LOST_SIDES, OTHER_SIDES
 from ml_studio.theme_sides import (
     ADD_PAIRS,
@@ -20,6 +21,7 @@ from ml_studio.theme_sides import (
     LOST_OTHER,
     NOT_COMPARED,
     NOT_SIDED,
+    REMADE,
     SIDED_NAME,
     UNCLEAR,
     UNCOMPARED,
@@ -35,6 +37,7 @@ REFUSED = "2 つの推論パッケージの中身が同じなので、見比べ�
 
 ONE_PERSON = "見た人は 1 人です。"
 ADDED = "30 組を数えて分からなかったので、30 組足しました。"
+NOT_MADE = "30 組を数えて分からなかったので、組を足そうとしましたが、作れませんでした。"
 
 
 class Counted:
@@ -77,9 +80,12 @@ class Siding(Answers):
     """
 
     def __init__(self, directory: Path):
-        # 見比べの記録 (まだ始めていなければ None), 始めるときに受けた内容, 断る
+        # 見比べの記録 (まだ始めていなければ None), 作り直す前の記録 (新しい順),
+        # 始めたときと違う推論パッケージの今の様子, 始めるときに受けた内容, 断る
         # 状態と理由, 記録の 2 つの並びを逆にするか
         self.record: Optional[sides.Comparison] = None
+        self.older: list[tuple[sides.Comparison, dict[str, str]]] = []
+        self.now: dict[str, str] = {}
         self.started: list[dict[str, Any]] = []
         self.refusal: Optional[tuple[int, str]] = None
         self.reverse = False
@@ -104,14 +110,24 @@ class Siding(Answers):
         """
         stage = super().infer_stage()
 
+        def view(
+            record: sides.Comparison, now: Mapping[str, str]
+        ) -> dict[str, Any]:
+            found: dict[str, Any] = sides.comparison_view(record, None)
+            for model in found["models"]:
+                model["bundle_now"] = now.get(model["bundle"], "same")
+            return found
+
         @stage.get("/side-by-side")
         def records(bundle: str) -> list[Any]:
-            found = self.record
-            if found is None or bundle not in [
-                model.bundle for model in found.models
-            ]:
-                return []
-            return [sides.comparison_view(found, None)]
+            found = list(self.older)
+            if self.record is not None:
+                found.insert(0, (self.record, self.now))
+            return [
+                view(record, now)
+                for record, now in found
+                if bundle in [model.bundle for model in record.models]
+            ]
 
         @stage.post("/side-by-side")
         def start(body: dict[str, Any]) -> Any:
@@ -126,9 +142,28 @@ class Siding(Answers):
                 ]
                 self.record = sides.new_comparison("image", models, {})
                 self.record.made = len(self.record.pairs)
-            return sides.comparison_view(self.record, None)
+            return view(self.record, self.now)
 
         return stage
+
+    def remake(self, *bundles: str) -> None:
+        """
+        推論パッケージを, 同じ登録のまま違う中身に作り直す関数
+
+        前の見比べの記録は残り, 次に始めると新しい記録になる
+
+        Parameters
+        ----------
+        *bundles: str
+            作り直す推論パッケージ
+
+        Returns
+        ----------
+        None
+        """
+        assert self.record is not None
+        self.older.insert(0, (self.record, dict.fromkeys(bundles, "changed")))
+        self.record = None
 
     def compare(self, new: int, old: int) -> None:
         """
@@ -485,6 +520,7 @@ def test_added_pairs(answers: Siding) -> None:
     answers.compare(15, 11)
     seen = answers.seen(problem)
     assert seen["fixed"] == [ONE_PERSON, ADDED]
+    assert {NOT_COMPARED, NOT_MADE} <= set(seen["unfit"])
     assert seen["sides"]["can_add"] is False
     assert seen["undecided"] == {
         "reason": UNCLEAR.format(60),
@@ -566,12 +602,116 @@ def test_changed_sides(answers: Siding) -> None:
     refused = answers.settle(problem, before, 409, kind="describe")
     assert refused["detail"] == CHANGED_SIDES
     after = answers.seen(problem, "describe")
-    assert (after["keeps"], after["unfit"]) == (False, [NOT_COMPARED])
+    assert after["keeps"] is False
+    assert NOT_COMPARED in after["unfit"]
+    assert ONE_PERSON not in after["unfit"]
     # 前の答えの限界をそのまま送っても, 見比べていないことは外れる
     limits = latest(answers, problem)["limits"]
     assert limits[0] == NOT_COMPARED
     answers.settle(problem, after, kind="describe", limits=limits)
     assert latest(answers, problem)["limits"] == [ONE_PERSON, *limits[1:]]
+
+
+def test_unfit_limits(answers: Siding) -> None:
+    """
+    前の答えの限界に残っている見比べの文が, 今の様子に合わなければ, 確定する
+    ときに外れることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Siding
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin("describe")
+    answers.open(problem)
+    answers.compare(15, 10)
+    # 組を足そうとして, 作れなかった
+    assert answers.record is not None
+    answers.record.error = "作れませんでした。"
+    seen = answers.seen(problem, "describe")
+    assert seen["fixed"] == [ONE_PERSON, NOT_MADE]
+    answers.settle(problem, seen, kind="describe", limits=["暗い"])
+
+    # もう一度足したら作れたので, 作れなかったことは外れる
+    answers.record.error = None
+    answers.record.pairs += sides.shuffled_pairs()
+    answers.record.made = len(answers.record.pairs)
+    answers.compare(15, 11)
+    seen = answers.seen(problem, "describe")
+    limits = latest(answers, problem)["limits"]
+    assert limits == [ONE_PERSON, NOT_MADE, "暗い"]
+    answers.settle(problem, seen, kind="describe", limits=limits)
+    limits = latest(answers, problem)["limits"]
+    assert set(limits) == {ONE_PERSON, ADDED, "暗い"}
+
+    # 見比べの記録を消したら, 見た人の数も組を足したことも外れる
+    answers.record = None
+    seen = answers.seen(problem, "describe")
+    assert {ONE_PERSON, ADDED} <= set(seen["unfit"])
+    answers.settle(problem, seen, kind="describe", limits=limits)
+    assert latest(answers, problem)["limits"] == [NOT_COMPARED, "暗い"]
+
+
+@pytest.mark.parametrize(
+    ("bundles", "names"),
+    [
+        ([NEW], "新しいモデル"),
+        ([OLD], "前のモデル"),
+        ([OLD, NEW], "新しいモデルと前のモデル"),
+    ],
+)
+def test_remade_bundle(
+    answers: Siding, bundles: list[str], names: str
+) -> None:
+    """
+    数え終えた後に推論パッケージが作り直されたら, 前の数では答えられず, もう一
+    度見比べるよう案内することを確かめる関数
+
+    Parameters
+    ----------
+    answers: Siding
+        利用者
+    bundles: list[str]
+        作り直した推論パッケージ
+    names: str
+        案内に出る, 作り直したモデルの呼び方
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    answers.open(problem)
+    answers.compare(22, 5)
+    counted = answers.seen(problem)
+    assert counted["sides"]["notice"] == ""
+    answers.settle(problem, counted)
+
+    answers.remake(*bundles)
+    seen = answers.seen(problem)
+    assert (seen["measurement"], seen["reason"]) == (None, None)
+    assert (seen["keeps"], seen["fixed"]) == (False, [NOT_COMPARED])
+    assert seen["undecided"]["reason"] == UNCOMPARED
+    view = seen["sides"]
+    assert (view["state"], view["path"], view["rows"]) == ("none", None, [])
+    assert view["notice"] == REMADE.format(names)
+    # 作り直す前に開いた画面からも, 前の数では確定できない
+    refused = answers.settle(problem, counted, 409)
+    assert refused["detail"] == CHANGED_SIDES
+    answers.settle(problem, seen, 400)
+
+    # 見比べ直せば, 前の記録が残っていても, 今の数で答えられる
+    answers.open(problem)
+    assert answers.seen(problem)["sides"]["notice"] == ""
+    answers.compare(5, 22)
+    again = answers.seen(problem)
+    counts = [row["count"] for row in again["sides"]["rows"]]
+    assert counts == [5, 22, 3]
+    answers.settle(problem, again)
 
 
 def test_keep_sides(answers: Siding) -> None:
@@ -648,6 +788,88 @@ def test_lost_bundle(answers: Siding, lost: str, reason: str) -> None:
     assert seen["reason"] == reason
     assert seen["undecided"]["reason"] == reason
     assert answers.open(problem, 409)["detail"] == reason
+
+
+@pytest.mark.parametrize(
+    ("bundle", "reason"), [(NEW, LOST_NEW), (OLD, LOST_OTHER)]
+)
+@pytest.mark.parametrize("sign", ["gone", "broken", "missing"])
+def test_deleted_bundle(
+    answers: Siding, sign: str, bundle: str, reason: str
+) -> None:
+    """
+    推論パッケージの登録を消したか, ファイルを読めなければ, 登録し直すことを案内
+    することを確かめる関数
+
+    Parameters
+    ----------
+    answers: Siding
+        利用者
+    sign: str
+        推論の段階の答え (登録が無い, 登録を読めない, 見比べの記録に無いと
+        ある)
+    bundle: str
+        残っていない推論パッケージ
+    reason: str
+        理由の文
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    if sign == "missing":
+        answers.open(problem)
+        answers.compare(22, 5)
+        answers.now = {bundle: "missing"}
+    else:
+        (answers.gone if sign == "gone" else answers.unread).add(bundle)
+        answers.refusal = (404, f"推論パッケージ {bundle} が見つかりません。")
+        assert answers.open(problem, 409)["detail"] == reason
+    seen = answers.seen(problem)
+    assert (seen["measurement"], seen["reason"]) == (None, reason)
+    assert seen["undecided"]["reason"] == reason
+    view = seen["sides"]
+    assert (view["state"], view["notice"]) == ("none", "")
+
+
+@pytest.mark.parametrize(
+    ("kind", "target", "eyed"),
+    [
+        ("noise", "image", True),
+        # 表を作る問題と, 条件から画像を作る問題は見比べられない
+        ("noise", "table", False),
+        ("table", "image", False),
+    ],
+)
+def test_eyed_draft(
+    answers: Siding, kind: str, target: str, eyed: bool
+) -> None:
+    """
+    評価の下書きを人の目で見た良さにするのは, 見比べて答えられる問題だけで, ほ
+    かは課題の数字のままにすることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Siding
+        利用者
+    kind: str
+        推論パッケージの種類
+    target: str
+        作るもの
+    eyed: bool
+        人の目で見た良さにするか
+
+    Returns
+    ----------
+    None
+    """
+    part = {"role": "generate", "target_kind": target}
+    answers.settings["parts"] = [{"handoff": {**HANDOFF, "part": part}}]
+    answers.described = {"description": {"kind": kind}}
+    drafted = answers.draft()["draft"]["evaluation"]
+    name = EYE_METRIC["name"] if eyed else ANSWERS["issue.kpi.name"]
+    assert (drafted["metric"]["name"], drafted["method"]) == (name, "human")
 
 
 def test_refused_start(answers: Siding) -> None:

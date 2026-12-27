@@ -87,6 +87,7 @@ from ml_studio.theme_sides import (
     SIDED_NAME,
     fixed_limits,
     is_chosen,
+    is_eyed,
     sided_draft,
     unfit_limits,
     with_fixed,
@@ -594,7 +595,7 @@ def add_answer_routes(
             and not source.parted
             and has_table(ground.view)
         )
-        evaluation = evaluation_draft(settings)
+        evaluation = evaluation_draft(settings, is_eyed(settings, source))
         metrics = (
             metric_choices(settings, ground.detail)
             if takes and attached is None

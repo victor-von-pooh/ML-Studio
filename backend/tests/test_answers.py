@@ -146,8 +146,9 @@ class Answers:
         self.parts: list[str] = []
         self.results: list[dict[str, Any]] = [brief("good")]
         self.fail: set[str] = set()
-        # ファイルが消えて読めない推論パッケージ
+        # ファイルが消えて読めない推論パッケージと, 登録を消した推論パッケージ
         self.unread: set[str] = set()
+        self.gone: set[str] = set()
         self.during: Optional[Callable[[], Any]] = None
         self.written: list[tuple[str, str]] = []
         self.progress: list[str] = []
@@ -460,6 +461,8 @@ class Answers:
 
         @stage.get("/bundles/{bundle}")
         def one(bundle: str) -> dict[str, Any]:
+            if bundle in self.gone:
+                raise HTTPException(404, "無い推論パッケージ")
             return {"id": bundle, "ok": bundle not in self.unread}
 
         @stage.get("/results")
@@ -2041,7 +2044,7 @@ def test_detach(answers: Answers) -> None:
                 ),
                 "kind": "usable",
             },
-            "人の目で見た良さ",
+            "月の解約の件数",
             "human",
         ),
         # 正解と比べられる文の生成は, 指標で測る
