@@ -33,6 +33,9 @@ CHANCE_METRIC = "loss"
 # いつも当たりを返すやり方の名前
 ALWAYS_NAME = "常に「当たり」を返すモデル"
 
+# いつも当たりを返すやり方が守る線を守れず, ほかのやり方には値が無いときの理由
+NO_RIVAL = f"{ALWAYS_NAME}は守る線を守れず、ほかに比べる相手がありません。"
+
 # 比べた結果の, 測った結果に足す項目の名前
 EDGE_KEY = "edge"
 
@@ -277,8 +280,9 @@ async def with_edge(
     Returns
     ----------
     added: dict[str, Any]
-        edge に side と reason (Edge の値) を足した返事. いつも当たりを返すやり
-        方のほうが手強ければ, simple もその結果に替える
+        edge に side と reason (Edge の値) と, 比べた相手を替えたかの replaced
+        を足した返事. いつも当たりを返すやり方のほうが手強ければ, simple もその
+        結果に替える
     """
     number = reply["measurement"]["id"]
     main = reply["measurement"]["metrics"][0]
@@ -295,16 +299,24 @@ async def with_edge(
             found = await positive_edge(
                 stages, bundle, evaluation, number, seconds
             )
-            edge = edge if found is None else harder(edge, found)
+            if found is not None:
+                edge = harder(edge, found)
+            elif rival is None:
+                edge = Edge(None, None, NO_RIVAL)
     except (KeyError, StageError, ValueError) as error:
         # (KeyError と ValueError は, 返事の形が違うとき)
         LOGGER.warning("簡単なやり方と比べられません: %r", error)
         edge = Edge(None)
+    replaced = edge.rival is not None and edge.rival is not rival
     added = {
         **reply,
-        EDGE_KEY: {"side": edge.side, "reason": edge.reason},
+        EDGE_KEY: {
+            "side": edge.side,
+            "reason": edge.reason,
+            "replaced": replaced,
+        },
     }
-    if edge.rival is not None and edge.rival is not rival:
+    if replaced:
         added["simple"] = {**simple, "measurement": edge.rival, "reason": None}
 
     return added

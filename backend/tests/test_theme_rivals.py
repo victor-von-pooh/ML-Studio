@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
-from ml_quest.conclusion import BEHIND_CURRENT, SIMPLE_REACHED
+from ml_quest.conclusion import (
+    BEATS_SIMPLE,
+    BEHIND_CURRENT,
+    GUARD_MISSED,
+    SIMPLE_REACHED,
+)
 from test_measure_reviews import Reviewing
 from test_measures import HELD, NEW_BUNDLE, hits_of
 
@@ -18,8 +23,9 @@ from ml_studio.theme_reports import (
     RAISE_GUARD,
     SIMPLE_LATER,
     UNKNOWN_SIMPLE,
+    UNLINED,
 )
-from ml_studio.theme_rivals import ALWAYS_NAME, Edge, harder
+from ml_studio.theme_rivals import ALWAYS_NAME, NO_RIVAL, Edge, harder
 
 # テストの代わりの推論の段階が測る, 簡単なやり方の名前
 SIMPLE = "常に「no」を返すモデル"
@@ -218,8 +224,15 @@ def test_recall(answers: Reviewing) -> None:
     problem = answers.start({"name": "recall", "better": "higher"})
     verdict, words = look(answers, problem, 0.5)
     assert verdict == "unclear"
-    assert FULL_RECALL.format("recall", ADD_GUARD.format("precision")) in words
+    advice = FULL_RECALL.format("recall", ADD_GUARD.format("precision"))
+    assert advice in words
     assert len(answers.meter.asked) == 1
+    # 線が無くても, 表に出る相手より良いとは言わない
+    seen = answers.measured(problem)
+    assert seen["draft"]["verdict"] == "unclear"
+    assert seen["draft"]["answer"].startswith(UNLINED + advice)
+    assert BEATS_SIMPLE not in seen["draft"]["answer"]
+    assert seen["report"]["rows"][-1]["value"] == "1.000"
 
     for line, found in ((0.35, "unclear"), (0.6, "good")):
         theme = answers.draft(problem)["theme"]
@@ -230,6 +243,55 @@ def test_recall(answers: Reviewing) -> None:
         step = RAISE_GUARD.format("precision")
         raised = FULL_RECALL.format("recall", step)
         assert (raised in words) is (found == "unclear")
+
+
+@pytest.mark.parametrize(
+    ("guard", "verdict", "words"),
+    [
+        ({"name": "recall", "line": 0.3}, "good", None),
+        # 当たりの 40 行のうち 28 行を当てたので, 0.6 を守れているかは言えない
+        ({"name": "recall", "line": 0.6}, None, "守る線 (recall)"),
+        ({"name": "recall", "line": 0.95}, "bad", GUARD_MISSED[:3]),
+        # いつも当たりを返すと, 4 割しか当たらない
+        ({"name": "accuracy", "line": 0.55}, "unclear", NO_RIVAL),
+    ],
+)
+def test_precision_guard(
+    answers: Reviewing,
+    guard: dict[str, Any],
+    verdict: Optional[str],
+    words: Optional[str],
+) -> None:
+    """
+    precision で線に届いていても, 守る線を守れているかがはっきりしなければ「使っ
+    てよい」と言わないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+    guard: dict[str, Any]
+        守る線
+    verdict: Optional[str]
+        先に選んでおくはずの答え. 言い切れなければ None
+    words: Optional[str]
+        答えか, 言い切れない理由に入るはずの文. 無ければ None
+
+    Returns
+    ----------
+    None
+    """
+    answers.meter.actual = ACTUAL
+    answers.meter.hits["simple"] = [1 - actual for actual in ACTUAL]
+    answers.meter.hits[NEW_BUNDLE] = hits_of(70)
+    problem = answers.start({"name": "precision", "better": "higher"})
+    theme = answers.draft(problem)["theme"]
+    answers.edit_evaluation(theme, guards=[{**guard, "better": "higher"}])
+    found = answers.measured(problem, line=0.45)
+    assert found["draft"]["verdict"] == verdict
+    undecided = found["undecided"] or {"next": ""}
+    text = found["draft"]["answer"] + undecided["next"]
+    assert "ただし" not in text if words is None else words in text
 
 
 def test_behind_current(answers: Reviewing) -> None:

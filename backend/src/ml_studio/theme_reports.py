@@ -20,11 +20,13 @@ from typing import Any, NamedTuple, Optional
 
 from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
+    BEATS_SIMPLE,
     BETTER,
     REACHED,
     SIMPLE_ABSENT,
     SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
+    SIMPLE_UNSURE,
     difference_side,
     measured_limits,
     side_of,
@@ -125,10 +127,11 @@ EVEN_SIMPLE = (
 )
 BEHIND_SIMPLE = "ただし、簡単なやり方（{}）のほうが良い値です。モデルを作り直してください。"
 FULL_RECALL = (
-    "ただし、{} は常に「当たり」を返すだけで満点になるので、この項目だけでは"
+    "{} は常に「当たり」を返すだけで満点になるので、この項目だけでは"
     "使ってよいとは言い切れません。テーマの「答えの測り方」で{}と、確かめられ"
     "ます。"
 )
+UNLINED = "使ってよい線が決まっていません。また、"
 ADD_GUARD = "守る線に {} を足す"
 RAISE_GUARD = "守る線に {} を足すか、今の守る線を厳しくする"
 CHANCE_SIMPLE = (
@@ -832,6 +835,29 @@ def is_checked(reply: Mapping[str, Any]) -> bool:
     return checked
 
 
+def full_recall(reply: Mapping[str, Any]) -> str:
+    """
+    recall だけでは「使ってよい」と言えない理由と, 次にすることの文を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        recall で測った API の返事
+
+    Returns
+    ----------
+    words: str
+        precision の守る線を足す (あれば厳しくもする) ことを勧める文
+    """
+    main, *guards = reply["measurement"]["metrics"]
+    step = RAISE_GUARD if guards else ADD_GUARD
+    words = FULL_RECALL.format(
+        shown_metric(main["name"]), step.format(shown_metric("precision"))
+    )
+
+    return words
+
+
 def simple_doubt(
     reply: Mapping[str, Any], line: Optional[float]
 ) -> Optional[str]:
@@ -865,12 +891,7 @@ def simple_doubt(
     simple = reply["simple"]["measurement"]
     rival = simple["metrics"][0]
     if side != "reached" and name == "recall" and rival["value"] == 1.0:
-        step = (
-            RAISE_GUARD if reply["measurement"]["metrics"][1:] else ADD_GUARD
-        )
-        return FULL_RECALL.format(
-            shown_metric(name), step.format(shown_metric("precision"))
-        )
+        return f"ただし、{full_recall(reply)}"
     if side != "reached":
         words = BEHIND_SIMPLE if side == "missed" else EVEN_SIMPLE
         return words.format(simple["subject"]["name"])
@@ -882,41 +903,61 @@ def simple_doubt(
     return str(SIMPLE_REACHED) if loose else None
 
 
-def compared_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
+def compared_answer(
+    reply: Mapping[str, Any], line: Optional[float]
+) -> dict[str, Any]:
     """
-    推論の段階が簡単なやり方を測れなかった答えを, with_edge で比べた結果に合わせ
-    る関数
+    推論の段階が決めた答えを, with_edge で比べた相手に合わせる関数
 
-    推論の段階は, 簡単なやり方を測れなければ, 線に届いても「条件付き」にする. 常
-    に「当たり」を返すやり方とここで比べられたときは「使ってよい」に戻し, はっき
-    り良いかは simple_doubt で決める
+    推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. そのやり方を測
+    れなければ, 線に届いても「条件付き」にする. 常に「当たり」を返すやり方に相手
+    を替えたときは, 表の数と食い違う文を直し, 比べられなかったための「条件付き」
+    は「使ってよい」に戻す. はっきり良いかは simple_doubt で決める
 
     Parameters
     ----------
     reply: Mapping[str, Any]
         測る API の返事に, with_edge で比べた結果を足したもの
+    line: Optional[float]
+        使ってよい線. 決めていなければ None
 
     Returns
     ----------
     answer: dict[str, Any]
         答え. 外した行があるか, 割合でない守る線があれば, 推論の段階が「使って
-        よい」のときだけ見る確かめを通っていないので, そのまま
+        よい」のときだけ見る確かめを通っていないので, 戻さない
     """
-    answer = dict(mapping(reply.get("answer")))
-    if mapping(reply.get(EDGE_KEY)).get("side") is None:
+    answer = dict(reply["answer"])
+    edge = mapping(reply.get(EDGE_KEY))
+    if not edge.get("replaced"):
         return answer
-    limits = [
-        limit for limit in answer.get("limits", []) if limit != SIMPLE_ABSENT
-    ]
-    guards = reply["measurement"]["metrics"][1:]
+    reasons, main = list(answer["reasons"]), reply["measurement"]["metrics"][0]
     fair = not reply.get("left_out_effect") and all(
-        guard["form"] == RATE_FORM for guard in guards
+        guard["form"] == RATE_FORM
+        for guard in reply["measurement"]["metrics"][1:]
     )
-    if answer.get("reasons") == [REACHED, SIMPLE_UNCHECKED] and fair:
-        answer["level"], answer["label"] = "good", USABLE_NAMES["good"]
-        answer["reasons"] = [REACHED]
-    if answer.get("limits"):
-        answer["limits"] = limits
+    if SIMPLE_UNCHECKED in reasons and fair:
+        reasons.remove(SIMPLE_UNCHECKED)
+        # 守る線を守れているかがはっきりしなければ, 「まだ分からない」のまま
+        if answer["level"] == "unclear":
+            answer["level"], answer["label"] = "good", USABLE_NAMES["good"]
+    if BEATS_SIMPLE in reasons:
+        reasons = [f"{UNLINED}{full_recall(reply)}"]
+    limits = [
+        limit
+        for limit in answer["limits"]
+        if limit not in (SIMPLE_ABSENT, SIMPLE_UNSURE)
+    ]
+    rival = reply["simple"]["measurement"]["metrics"][0]
+    if (
+        REACHED in reasons
+        and line is not None
+        and edge["side"] == "reached"
+        and side_of(rival["low"], rival["high"], line, main["better"])
+        == "unsure"
+    ):
+        limits.append(SIMPLE_UNSURE)
+    answer.update(reasons=reasons, limits=limits)
 
     return answer
 
@@ -943,15 +984,13 @@ def careful_reply(
     careful: dict[str, Any]
         答えと理由を替えた返事. 替える所が無ければそのまま
     """
-    answer = compared_answer(reply)
-    reasons = [
-        reason
-        for reason in answer.get("reasons", [])
-        if reason != SIMPLE_UNCHECKED
-    ]
-    # 簡単なやり方を測れなかったことは, 次にすることも書いた文に替える
-    if answer.get("level") != "good" and reasons == answer.get("reasons", []):
+    if mapping(reply.get("answer")).get("kind") != "usable":
         return reply
+    answer = compared_answer(reply, line)
+    careful, reasons = {**reply, "answer": answer}, answer["reasons"]
+    # 簡単なやり方を測れなかったことは, 次にすることも書いた文に替える
+    if answer["level"] != "good" and SIMPLE_UNCHECKED not in reasons:
+        return careful
     unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
     doubts = [
         None if is_checked(reply) else unchecked,
@@ -959,9 +998,10 @@ def careful_reply(
     ]
     added = [doubt for doubt in doubts if doubt is not None]
     if added:
+        kept = [reason for reason in reasons if reason != SIMPLE_UNCHECKED]
+        answer["reasons"] = [*kept, *added]
+    if added and answer["level"] == "good":
         answer["level"], answer["label"] = "unclear", USABLE_NAMES["unclear"]
-        answer["reasons"] = [*reasons, *added]
-    careful = {**reply, "answer": answer}
 
     return careful
 
