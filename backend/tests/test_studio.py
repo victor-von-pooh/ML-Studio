@@ -1142,3 +1142,34 @@ def test_pick_progress_partial() -> None:
     assert picked is not None and picked["state"] == "partial"
     assert picked["summary"] == "必須の問いが残っています。"
     assert pick_progress({"state": "half"}) is None
+
+
+def test_progress_keeps_next_part() -> None:
+    """
+    次にすることが別の段の問いを指すとき, 段の名前 (part) を捨てずに返し,
+    空か文字でない段の名前は返さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    step = {
+        "label": "問いに答える",
+        "detail": "「傘」の段の「5. 作るもの」に、答えていない問いがあります。",
+        "path": "/problems/x?section=5&handoff=1",
+    }
+    body = {"state": "none", "summary": "", "back": None}
+    picked = pick_progress(
+        {**body, "next": {**step, "part": UMBRELLA}}, with_next=True
+    )
+    assert picked is not None
+    assert picked["next"] == {**step, "part": UMBRELLA}
+    for part in ("", None, 1):
+        picked = pick_progress(
+            {**body, "next": {**step, "part": part}}, with_next=True
+        )
+        assert picked is not None and picked["next"] == step
