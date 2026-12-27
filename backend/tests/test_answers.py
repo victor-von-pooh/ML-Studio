@@ -132,7 +132,8 @@ class Answers:
         # answers, write, delete, carry, model, settings, results), 問題を作る間に割り込む操作, 段階が
         # 受けた書き込みの並び, 分析の手順とモデルの定義と学習の設定の引き継ぎを頼まれた内容,
         # モデルの作成・選定の段階が返す, 引き継いだ定義 (無ければ None), 推論の結果
-        # の実験 (書いていない結果は JOB), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
+        # の実験 (書いていない結果は JOB), 実験ごとの学習の設定 (書いていない実験は,
+        # 記録が無いものとする), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
@@ -162,6 +163,7 @@ class Answers:
         self.trained: list[dict[str, Any]] = []
         self.spec: Optional[dict[str, Any]] = {"name": "mlp"}
         self.jobs: dict[str, Optional[str]] = {}
+        self.configs: dict[str, dict[str, Any]] = {}
         self.progress: list[str] = []
         self.reads: list[str] = []
         self.concluded = False
@@ -638,6 +640,13 @@ class Answers:
             reason = None if body["run"] else "引き継がない理由"
             settings = {} if reason else {"trainer.epochs": 30}
             return {"name": "前の問題", "settings": settings, "reason": reason}
+
+        @stage.get("/projects/p-1/runs/{name}/{date}/{time}")
+        def run(name: str, date: str, time: str) -> dict[str, Any]:
+            self.guard("run")
+            if name not in self.configs:
+                raise HTTPException(404, "無い実験")
+            return {"config": self.configs[name]}
 
         return stage
 

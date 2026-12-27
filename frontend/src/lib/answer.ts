@@ -92,6 +92,8 @@ export interface Report {
   lead: string
   /** 片方のモデルだけが入力に使う列の文 (違いが無いか, 分からなければ null) */
   inputs: string | null
+  /** 2 つのモデルの学習の設定の違いの文 (違いが無いか, 分からなければ null) */
+  settings: string | null
   metric: string
   better: Better
   rows: ReportRow[]
