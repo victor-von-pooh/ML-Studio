@@ -554,7 +554,8 @@ function QuestionCard({
         <ReviewBox answered={latest !== null} texts={reviews}>
           {/* 線か評価が変わった後では, 前の答えが今も正しいかを確かめられないので, 選べないようにする */}
           {question.unkeepable !== null ? (
-            <p className="text-ink">{question.unkeepable}</p>
+            // 測る条件に改行があっても, 読めるとおりに書けば前の条件に戻せるように, 改行のまま出す
+            <p className="whitespace-pre-wrap text-ink">{question.unkeepable}</p>
           ) : (
             <>
               {question.problem?.missing === true &&
@@ -929,7 +930,11 @@ function EvaluationView({
             ))}
           </Row>
         )}
-        {evaluation.conditions !== null && <Row label="測る条件">{evaluation.conditions}</Row>}
+        {evaluation.conditions !== null && (
+          <Row label="測る条件">
+            <span className="whitespace-pre-wrap">{evaluation.conditions}</span>
+          </Row>
+        )}
         {evaluation.guards.length > 0 && (
           <Row label="守る線">
             {evaluation.guards

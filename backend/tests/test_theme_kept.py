@@ -21,6 +21,7 @@ from ml_studio.theme_records import (
 
 ACCURACY = {"name": "accuracy", "better": "higher"}
 RECALL = {"name": "recall", "better": "higher", "line": 0.6}
+MAE = {"name": "mae", "better": "lower", "line": 0.6}
 DATA = {"source": "/data/spring.csv"}
 DIGEST = "0" * 64
 
@@ -280,6 +281,21 @@ def told(
             "今の評価でも同じ答えになるか",
             "守る線を「無し」に",
         ),
+        # 画面の名前と直す欄の名前が違う項目では, 戻し方に直す欄の名前を書く
+        (
+            ({}, {"guards": [MAE, RECALL]}),
+            ({}, {"guards": [{**MAE, "line": 0.7}, RECALL]}),
+            "守る線が「MAE が 0.6 以下」「recall が 0.6 以上」",
+            "今の評価でも同じ答えになるか",
+            "守る線を「mae が 0.6 以下」「recall が 0.6 以上」に",
+        ),
+        (
+            ({}, {"conditions": "平日の昼\n雨の日は除く"}),
+            ({}, {"conditions": "平日の昼 雨の日は除く"}),
+            "測る条件が「平日の昼\n雨の日は除く」",
+            "今の評価でも同じ答えになるか",
+            "測る条件を「平日の昼\n雨の日は除く」に",
+        ),
         (
             ({}, {}),
             ({}, {"data": {"source": "/data/summer.csv"}}),
@@ -311,9 +327,9 @@ def told(
         (
             ({}, {"guards": [{**RECALL, "name": "acc"}]}),
             ({}, {"guards": [{**RECALL, "name": "accuracy"}]}),
-            "評価の中身が今とは別",
+            "守る線が「acc が 0.6 以上」",
             "今の評価でも同じ答えになるか",
-            None,
+            "守る線を「acc が 0.6 以上」に",
         ),
         (
             ({}, {}),

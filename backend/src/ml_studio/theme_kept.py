@@ -176,7 +176,9 @@ def question_changes(
     return changes
 
 
-def guard_text(guards: Sequence[Guard]) -> Optional[str]:
+def guard_text(
+    guards: Sequence[Guard], written: bool = False
+) -> Optional[str]:
     """
     守る線を 1 つの文にする関数
 
@@ -184,6 +186,8 @@ def guard_text(guards: Sequence[Guard]) -> Optional[str]:
     ----------
     guards: Sequence[Guard]
         守る線
+    written: bool = False
+        項目を, 直す欄に書く名前のまま出すか. 偽なら画面の名前
 
     Returns
     ----------
@@ -192,8 +196,8 @@ def guard_text(guards: Sequence[Guard]) -> Optional[str]:
     """
     ends = {"higher": "以上", "lower": "以下"}
     items = [
-        f"{shown_metric(guard.name)} が {number_text(guard.line)} "
-        f"{ends[guard.better]}"
+        f"{guard.name if written else shown_metric(guard.name)} が "
+        f"{number_text(guard.line)} {ends[guard.better]}"
         for guard in guards
     ]
     text = quoted(items) or None
@@ -288,12 +292,19 @@ def evaluation_changes(before: Evaluation, now: Evaluation) -> list[Change]:
     if not same_data(before.data, now.data):
         changes.append(data_change(before, now))
     if before.conditions != now.conditions:
-        written = [before.conditions] if before.conditions else []
-        conditions = quoted(written) or None
+        lines = [before.conditions] if before.conditions else []
+        conditions = quoted(lines) or None
         changes.append(valued(MEASURED, "測る条件", conditions))
-    guards = guard_text(before.guards)
-    if guards != guard_text(now.guards):
-        changes.append(valued(MEASURED, "守る線", guards, NOTHING))
+    # 戻し方には, 測る項目と同じく, 項目の名前をそのまま書く. 画面の名前では今と
+    # 同じに見えるなら, 前の値もそのまま書く
+    written = guard_text(before.guards, written=True)
+    if written != guard_text(now.guards, written=True):
+        shown = guard_text(before.guards)
+        if shown == guard_text(now.guards):
+            shown = written
+        was = f"守る線が{shown or NOTHING}"
+        back = f"守る線を{written or NOTHING}に"
+        changes.append(Change(MEASURED, was, back))
 
     return changes or [Change(MEASURED, f"評価の中身が{OTHERWISE}")]
 
