@@ -415,6 +415,30 @@ def test_new_rows_without_held_ones(
     assert len(noted) == (0 if numbered else 1)
 
 
+def test_rows_are_not_told_when_people_look(answers: Separating) -> None:
+    """
+    行を取り分けた後に, 人の目で見る評価に替えた問いでは, 評価の行のことも見分けられ
+    ない行のことも知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem)
+    theme = answers.draft(problem)["theme"]
+    changed = answers.edit_evaluation(theme, method="human")
+    assert changed["evaluations"][0]["set_aside"] is not None
+    held = answers.held(problem)
+    assert (held["rows"], held["reason"], held["unsure"]) == (0, None, None)
+    assert answers.widened == []
+
+
 def test_previous_model_that_is_not_traced(answers: Separating) -> None:
     """
     前の問いのモデルが評価の行を学習に使っていないと言い切れなければ, 次の問いで前の

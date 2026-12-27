@@ -569,16 +569,22 @@ class Separating:
         Returns
         ----------
         asked: Optional[Asked]
-            問題の付いた問い. 付いていないか, 問いの評価が行を取り分けたもの
-            でないか, この問題のデータから取り分けたものなら None
+            問題の付いた問い. 付いていないか, 問いの評価が取り分けた行で測るも
+            のでないか, この問題のデータから取り分けたものなら None
         """
         attached = await run_in_threadpool(self.store.attached, problem)
         evaluation = used_evaluation(*attached) if attached else None
         if attached is None or evaluation is None:
             return None
         used, made = evaluation.data, evaluation.set_aside
-        # 取り分けた元の問題のデータに評価に使う行が入っているのは当たり前
-        if used is None or made is None or made.problem == problem:
+        # 取り分けた元の問題のデータに評価に使う行が入っているのは当たり前. 取り分け
+        # た後に, 人の目で見る評価などに替えていれば, 行では比べない
+        if (
+            used is None
+            or made is None
+            or made.problem == problem
+            or evaluation.method != "fixed"
+        ):
             return None
         asked = Asked(*attached, used, made)
 
