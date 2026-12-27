@@ -110,15 +110,9 @@ def is_moving(evaluation: Optional[Evaluation]) -> bool:
     Returns
     ----------
     moving: bool
-        「時間とともに進むデータ」で測る評価で, データが書いてあれば True
+        「時間とともに進むデータ」で測る評価なら True
     """
-    moving = (
-        evaluation is not None
-        and evaluation.method == PERIOD_METHOD
-        and evaluation.data is not None
-    )
-
-    return moving
+    return evaluation is not None and evaluation.method == PERIOD_METHOD
 
 
 def shared_period(reply: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:

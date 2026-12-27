@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import {
+  groundOf,
   measureBody,
   type AnswerForm,
   type AnswerSource,
@@ -9,7 +10,8 @@ import {
 } from './answer'
 import { callStudio } from './themes'
 
-// モデルを評価用の行で測った結果の受け取り (2 つ目からの問いでは, 前のモデルも同じ行で測る). 画面を開いた
+// モデルを評価用の行か新しい期間で測った結果の受け取り (2 つ目からの問いでは, 前のモデルも同じ行か同じ期
+// 間で測る). 画面を開いた
 // ときと「もう一度測る」を押したときは測ってもらい (替わっていなければ, 推論の段階は前に測った結果をすぐ
 // 返す), 線や問い方を直したときは, 答えだけを求め直す
 
@@ -47,10 +49,11 @@ export async function remeasuredText(
       ? '2 つのモデルを見比べ終えました。'
       : '2 つのモデルを見比べた結果が変わりました。'
   }
-  if (reply.body.measurement === null) return '評価用の行で測れなくなりました。'
+  const ground = groundOf(source)
+  if (reply.body.measurement === null) return `${ground}で測れなくなりました。`
   return before === null
-    ? '評価用の行で測れるようになりました。'
-    : '評価用の行で測った結果が変わりました。'
+    ? `${ground}で測れるようになりました。`
+    : `${ground}で測った結果が変わりました。`
 }
 
 /** 測っている様子 */

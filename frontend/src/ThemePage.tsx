@@ -576,7 +576,7 @@ function QuestionCard({
                 latest !== null &&
                 isMeasuredAnswer(latest) && (
                   <p className="text-ink-2">
-                    この問いの問題は消されているので、評価用の行では測り直せません。「このままでよい」を押すと、測り直していないことも残します。
+                    この問いの問題は消されているので、測り直せません。「このままでよい」を押すと、測り直していないことも残します。
                   </p>
                 )}
               <div className="flex flex-wrap gap-2">

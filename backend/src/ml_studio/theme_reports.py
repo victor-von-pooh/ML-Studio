@@ -1060,7 +1060,9 @@ def compared_answer(
     推論の段階は, 一番多い種類を答えるやり方だけと比べて文を作る. そのやり方を測
     れなければ, 線に届いても「条件付き」にする. 常に「当たり」を返すやり方に相手
     を替えたときは, 表の数と食い違う文を直し, 比べられなかったための「条件付き」
-    は「使ってよい」に戻す. はっきり良いかは simple_doubt で決める
+    は「使ってよい」に戻す. はっきり良いかは simple_doubt で決める. 新しい期間で測
+    ったときは, いちばん手強いやり方だけを見た「簡単なやり方より良い」を, 候補の全
+    てよりはっきり良いときだけ残す
 
     Parameters
     ----------
@@ -1077,6 +1079,10 @@ def compared_answer(
     """
     answer = dict(reply["answer"])
     edge = mapping(reply.get(EDGE_KEY))
+    if period_of(reply) is not None and BEATS_SIMPLE in answer["reasons"]:
+        doubt = simple_doubt(reply, line)
+        if doubt is not None:
+            answer["reasons"] = [f"{UNLINED}{doubt.removeprefix(HOWEVER)}"]
     if not edge.get("replaced"):
         return answer
     reasons, main = list(answer["reasons"]), reply["measurement"]["metrics"][0]

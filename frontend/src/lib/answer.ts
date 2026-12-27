@@ -143,6 +143,8 @@ export interface AnswerSource extends AnswerParts {
   sided: boolean
   /** 前のモデルと比べる, 2 つ目からの問いか */
   compares: boolean
+  /** 評価用の行の代わりに, 学習に使っていない新しい期間で測るか */
+  period: boolean
   /** 評価に取り分けた行の数 (取り分けていなければ null) */
   rows: number | null
   /** 前のモデルと同じ行では比べられない理由 (比べられるか, 比べる相手が無ければ null) */
@@ -474,6 +476,12 @@ export const LATE_LINE = '使ってよい線は、測った結果を見てから
 
 /** 線に届いたかを確かめずに「使ってよい」と答えたことを, 限界に残す文 */
 export const UNVERIFIED_LINE = '使ってよい線に届いているかは、評価用の行では確かめていません。'
+
+/** 何で測るかの呼び方 (「で測る」と続く形) */
+export const groundOf = ({ period }: AnswerSource): string => (period ? '新しい期間' : '評価用の行')
+
+/** 前のモデルと何をそろえて比べるかの呼び方 (「前のモデルと同じ」の後に続く形) */
+export const sharedOf = ({ period }: AnswerSource): string => (period ? '期間' : '行')
 
 /**
  * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す

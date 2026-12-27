@@ -13,6 +13,7 @@ import {
   followingOf,
   formErrors,
   formOf,
+  groundOf,
   isAdding,
   isHeld,
   isPending,
@@ -27,6 +28,7 @@ import {
   readDraft,
   replacedAnswer,
   settleNext,
+  sharedOf,
   sourceChanges,
   startOf,
   unsentOf,
@@ -371,7 +373,7 @@ function VerdictFields({
   const chosen = source.metrics.find((item) => item.name === form.metric)
   const metricNote =
     chosen === undefined
-      ? '書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ行で比べることもできません。'
+      ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。`
       : chosen.note
   // 選べない答えの, 理由の文 (選べる答えを決めたものに合わないか, 線が無い)
   const reasonOf = (value: AnswerVerdict): string | undefined => {
@@ -550,41 +552,40 @@ function Undecided({
 }
 
 /** 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
-const OUTDATED_TEXTS: Record<Outdated['cause'], [title: string, when: string]> = {
+type OutdatedTexts = Record<Outdated['cause'], [title: string, when: string]>
+
+/** 測って答える問いでの言い方 (`ground` は何で測るか. 1 つ目の問いでは, 比べたとは書かない) */
+const outdatedTexts = (ground: string, compares: boolean): OutdatedTexts => ({
   result: ['推論の結果が新しくなりました。', '前の結果を見て'],
-  measured: ['前のモデルとの比較を測り終えました。', '測り終える前に'],
-  lost: ['評価用の行で測れなくなりました。', '測れていたときの下書きを見て'],
-  found: ['評価用の行で測れるようになりました。', '測れる前の下書きを見て'],
+  measured: [
+    compares ? '前のモデルとの比較を測り終えました。' : `${ground}で測り終えました。`,
+    '測り終える前に',
+  ],
+  lost: [`${ground}で測れなくなりました。`, '測れていたときの下書きを見て'],
+  found: [`${ground}で測れるようになりました。`, '測れる前の下書きを見て'],
   draft: ['測った結果から言えることが変わりました。', '変わる前の下書きを見て'],
-}
+})
 
 /** 見比べて答える問いでの, 答えの元が変わったことの見出しと, いつの答えが残っているかの言い方 */
-const SIDED_TEXTS: typeof OUTDATED_TEXTS = {
-  result: OUTDATED_TEXTS.result,
+const SIDED_TEXTS: OutdatedTexts = {
+  result: ['推論の結果が新しくなりました。', '前の結果を見て'],
   measured: ['前のモデルとの見比べを読み終えました。', '読み終える前に'],
   lost: ['前に見比べた結果は、今は使えません。', '見比べた結果の下書きを見て'],
   found: ['2 つのモデルを見比べ終えました。', '見比べる前の下書きを見て'],
   draft: ['2 つのモデルを見比べた結果が変わりました。', '変わる前の下書きを見て'],
 }
 
-/** 前のモデルと比べない 1 つ目の問いで, 測り終えたことの見出し */
-const FIRST_MEASURED = '評価用の行で測り終えました。'
-
 /** 前の結果か下書きを見て書いた答えが残っていることの知らせ */
 function OutdatedNotice({
-  sided,
+  source,
   outdated,
-  compares,
   limited,
   draft,
   onKeep,
   onReplace,
 }: {
-  /** 2 つのモデルが作ったものを見比べて答える問いか */
-  sided: boolean
+  source: AnswerSource
   outdated: Outdated
-  /** 前のモデルと比べる問いか */
-  compares: boolean
   /** 使う人が書いた限界があるか (替えても残すことを伝える) */
   limited: boolean
   /** 今の結果からの, 答えの下書き */
@@ -592,9 +593,11 @@ function OutdatedNotice({
   onKeep: () => void
   onReplace: () => void
 }) {
-  const [title, when] = (sided ? SIDED_TEXTS : OUTDATED_TEXTS)[outdated.cause]
+  const { sided, compares } = source
+  const texts = sided ? SIDED_TEXTS : outdatedTexts(groundOf(source), compares)
+  const [title, when] = texts[outdated.cause]
   return (
-    <Alert title={outdated.cause === 'measured' && !compares ? FIRST_MEASURED : title}>
+    <Alert title={title}>
       <p>
         {outdated.written
           ? `${when}書いた文が残っています。今の結果に合うかを確かめて、どちらを使うかを選んでください。`
@@ -676,7 +679,8 @@ function draftOrigin(source: AnswerSource): string {
   if (source.measured_name) return `${source.measured_name}から下書きを入れました。`
   if (isPending(source)) {
     if (source.sided) return '前のモデルとの見比べを読み終えたら、下書きを入れます。'
-    return `${source.compares ? '前のモデルと同じ行' : '評価用の行'}で測り終えたら、下書きを入れます。`
+    const ground = source.compares ? `前のモデルと同じ${sharedOf(source)}` : groundOf(source)
+    return `${ground}で測り終えたら、下書きを入れます。`
   }
   return `${evidenceOf(source).length > 0 ? '推論の結果' : '問題の設定'}から下書きを入れました。`
 }
@@ -708,8 +712,8 @@ function replacedReason(source: AnswerSource, before: Conclusion, written: boole
   if (source.sided) return `${sidedReason(source, before)}${written ? '' : REMADE}`
   if (source.measured_name && !isMeasuredAnswer(before))
     return written
-      ? '前に確定したときは測れていなかった評価用の行で、今は測れています。'
-      : '前に確定したときは測れていなかった評価用の行で測れたので、下書きを作り直しました。'
+      ? `前に確定したときは測れていなかった${groundOf(source)}で、今は測れています。`
+      : `前に確定したときは測れていなかった${groundOf(source)}で測れたので、下書きを作り直しました。`
   if (source.measured_name)
     return written
       ? '測った結果から言えることが、前に確定したときから変わりました。'
@@ -1049,9 +1053,8 @@ function Ready({
         )}
         {notified && (
           <OutdatedNotice
-            sided={source.sided}
+            source={source}
             outdated={outdated}
-            compares={source.compares}
             limited={ownLimits(draft).length > 0}
             draft={source.draft.answer}
             onKeep={() => edit(withSeen(source, draft))}

@@ -2,7 +2,9 @@ import { TakeRowsAgain } from './HeldRows'
 import {
   REVERTED,
   askedOf,
+  groundOf,
   isCompared,
+  sharedOf,
   type AnswerSource,
   type Report,
   type ReportRow,
@@ -12,7 +14,8 @@ import { nameOf, useScreenNames } from './lib/names'
 import { againOf, type QuestionKind } from './lib/themes'
 import { AddAgain, Alert, Card, SECONDARY } from './ThemeParts'
 
-// 答えを決める画面の, 評価用の行で測った結果を出す所. 2 つ目からの問いでは, 前のモデルと並べて出す
+// 答えを決める画面の, 評価用の行か新しい期間で測った結果を出す所. 2 つ目からの問いでは, 前のモデルと並べて
+// 出す
 
 /** 表の 1 行 (名前と, 値と幅と, 値の読み方の注意) */
 function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
@@ -40,7 +43,7 @@ function ValueRow({ row, first }: { row: ReportRow; first: boolean }) {
   )
 }
 
-/** 測った結果 (良くなったかの文, 何行で測ったか, 同じ行での値, 守る線, 注意の順) */
+/** 測った結果 (良くなったかの文, 何行かどの期間で測ったか, 同じ行での値, 守る線, 注意の順) */
 function ReportView({ report }: { report: Report }) {
   const names = useScreenNames()
   const texts = [...report.guards, ...report.notes]
@@ -86,14 +89,20 @@ function ReportView({ report }: { report: Report }) {
 }
 
 /** 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある) */
-function runningText({ compares, rows }: AnswerSource): string {
+function runningText({ compares, period, rows }: AnswerSource): string {
+  const rest = '終わるまで、ほかの欄を書いて待てます。'
+  if (period) {
+    return compares
+      ? `前のモデルと新しいモデルを、どちらも学習に使っていない新しい期間で測っています。${rest}`
+      : `モデルを、学習に使っていない新しい期間で測っています。${rest}`
+  }
   const count = rows === null ? '行' : ` ${rows.toLocaleString('ja-JP')} 行`
   const work = compares
     ? `前のモデルと新しいモデルを、評価用に取り分けた${count}で測っています。`
     : rows === null
       ? 'モデルが学習に使っていない行を取り分けて、測っています。データが大きいと、1 分ほどかかります。'
       : `モデルを、評価用に取り分けた${count}で測っています。`
-  return `${work}終わるまで、ほかの欄を書いて待てます。`
+  return `${work}${rest}`
 }
 
 /** 測った結果 (測っている間, 測り終えたとき, 測れないとき, 前のモデルと比べられないとき) */
@@ -147,19 +156,28 @@ export function MeasuredCard({
       ) : reason !== null ? (
         <Alert
           title={
-            compares ? '前のモデルと同じ行で測れませんでした。' : '評価用の行では測れませんでした。'
+            compares
+              ? `前のモデルと同じ${sharedOf(source)}で測れませんでした。`
+              : `${groundOf(source)}では測れませんでした。`
           }
         >
           <p>{reason}</p>
           {separable && <TakeRowsAgain project={source.problem.id} onOpenProblem={onOpenProblem} />}
-          {/* 前のモデルとの「どれにするか」は, 比べられなければ言い切れない */}
-          {failure === null && !(compares && kind === 'choose') && (
-            <p>
-              {separable
-                ? '学習し直さないなら、答えは推論の結果の判定から決めてください。'
-                : '答えは、推論の結果の判定から決めてください。'}
-            </p>
-          )}
+          {/* 前のモデルとの「どれにするか」は, 比べられなければ言い切れない. ただし, 直せることが無い
+              問題では, 推論の結果の判定で答えられる (言い切れない理由が付かない) */}
+          {failure === null &&
+            !(
+              compares &&
+              kind === 'choose' &&
+              measured !== null &&
+              measured.undecided !== null
+            ) && (
+              <p>
+                {separable
+                  ? '学習し直さないなら、答えは推論の結果の判定から決めてください。'
+                  : '答えは、推論の結果の判定から決めてください。'}
+              </p>
+            )}
           {/* 学習し直すまでは, 測り直しても同じ理由になる */}
           {!separable && retryButton}
         </Alert>

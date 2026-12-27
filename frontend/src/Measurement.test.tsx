@@ -874,3 +874,64 @@ describe('測る項目', () => {
     expect(confirmed()[0]).toMatchObject({ evaluation: { metric } })
   })
 })
+
+describe('学習に使っていない新しい期間で測るとき', () => {
+  const period = { period: true, rows: null }
+
+  it('測っている間と待っている間は, 行ではなく期間で測ると伝える', async () => {
+    const { reply, answer } = later()
+    await open([measuringOf(period)], [reply])
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '前のモデルと新しいモデルを、どちらも学習に使っていない新しい期間で測っています。終わるまで、ほかの欄を書いて待てます。',
+    )
+    expect(
+      screen.getByText(/前のモデルと同じ期間で測り終えたら、下書きを入れます。/),
+    ).toBeInTheDocument()
+    answer([200, measuredOf()])
+    await headline()
+  })
+
+  it('1 つ目の問いでも期間で測ると伝え, 前のモデルの話をしない', async () => {
+    const { reply, answer } = later()
+    await open([startingOf(period)], [reply])
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'モデルを、学習に使っていない新しい期間で測っています。終わるまで、ほかの欄を書いて待てます。',
+    )
+    expect(screen.getByText(/新しい期間で測り終えたら、下書きを入れます。/)).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/前のモデル|新しいモデル|評価用の行/)
+    write('分かったこと', '先に書いた答え')
+    answer([200, aloneOf()])
+    await headline()
+    expect(screen.getByRole('alert')).toHaveTextContent('新しい期間で測り終えました。')
+  })
+
+  it('比べられない理由を直せる「どれにするか」では, 推論の結果の判定から決めるようには勧めない', async () => {
+    const reason = '学習に使った行のうち、新しい側の 2 行が、この問題のデータに見つかりません。'
+    const undecided = {
+      reason: `前のモデルと同じ期間で比べられていません。${reason}`,
+      next: '',
+      path: null,
+    }
+    const parts = { measurement: null, name: null, report: null, reason, verdicts: [], undecided }
+    const asked = secondOf({ kind: 'choose', compare: ['前のモデル', '新しいモデル'] })
+    const theme = themeOf({ questions: [firstOf({ problem: null }), asked] })
+    await open([measuringOf({ ...period, theme })], [[200, measuredOf(parts)]])
+    const title = await screen.findByText('前のモデルと同じ期間で測れませんでした。')
+    const alert = title.closest<HTMLElement>('[role="alert"]')!
+    expect(alert).toHaveTextContent(reason)
+    expect(alert).not.toHaveTextContent('推論の結果の判定から決めてください。')
+  })
+
+  it('何をしても比べられない問題の「どれにするか」は, 推論の結果の判定から決められる', async () => {
+    const { draft, verdicts, ground } = sourceOf()
+    const reason =
+      '時刻の順に分けた問題で前のモデルと比べられるのは、先の期の数を予測する問題だけです。'
+    const parts = { measurement: null, name: null, report: null, reason, draft, verdicts, ground }
+    const asked = secondOf({ kind: 'choose', compare: ['前のモデル', '新しいモデル'] })
+    const theme = themeOf({ questions: [firstOf({ problem: null }), asked] })
+    await open([measuringOf({ ...period, theme })], [[200, measuredOf(parts)]])
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(`前のモデルと同じ期間で測れませんでした。${reason}`)
+    expect(alert).toHaveTextContent('答えは、推論の結果の判定から決めてください。')
+  })
+})

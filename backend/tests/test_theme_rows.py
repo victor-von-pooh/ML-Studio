@@ -684,11 +684,11 @@ def test_lost_rest(answers: Rows) -> None:
         assert answers.data_of(done["next"]["problem"]) == ROWS[1:]
 
 
-@pytest.mark.parametrize("method", ["moving", "environment", "human"])
+@pytest.mark.parametrize("method", ["environment", "human"])
 def test_other_method(answers: Rows, method: str) -> None:
     """
-    固定のデータで測らない評価では取り分けず, その理由を残すことを確かめる
-    関数
+    固定のデータでも新しい期間でも測らない評価では取り分けず, その理由を残すことを
+    確かめる関数
 
     Parameters
     ----------
