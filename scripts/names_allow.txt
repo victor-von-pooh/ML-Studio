@@ -101,6 +101,8 @@ frontend/src/ThemePage.tsx: 次にすること: テーマの問いに答える�
 frontend/src/ThemeParts.tsx: 次にすること: テーマの問いに答えるために次にすることの見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/tutorial/script.ts: 次にすること: 画面の案内が ML-Studio の上部のバーを探す名前で, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 backend/src/ml_studio/theme_api.py: 次にすること: テーマの結論に書く項目の名前で, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+backend/src/ml_studio/theme_api.py: 評価の名前: テーマに置く評価 (何をどう測るか) に付ける名前で, エラーで作れなかった学習の評価の表の列 (name) の名前ではない
+frontend/src/ThemePage.tsx: 評価の名前: テーマに置く評価 (何をどう測るか) に付ける名前で, エラーで作れなかった学習の評価の表の列 (name) の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 入力の配列: 読み込んだデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 正解の配列: 読み込んだデータの正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 
