@@ -784,8 +784,8 @@ def dicts(body: Any) -> list[dict[str, Any]]:
 def pick_next(value: Any) -> Optional[dict[str, Any]]:
     """
     段階の進みの next (次にすること) を label, detail, path と part に組み直す
-    関数. part は段に分けた問題で別の段の問いを指すときの段の名前 (画面は
-    次にすることの帯に, 開いている段でなくその段の名前を出す)
+    関数. part は段に分けた問題で, 次にすることが指す段の名前 (開いている段の
+    こともある. 画面は次にすることの帯の題に, この段の名前を出す)
 
     Parameters
     ----------
@@ -796,7 +796,8 @@ def pick_next(value: Any) -> Optional[dict[str, Any]]:
     ----------
     picked: Optional[dict[str, Any]]
         label, detail (無ければ空の文字), path (/ で始まる文字でなければ
-        None) と, 段の名前があれば part. label が空でない文字でなければ None
+        None) と, 段の名前があれば part (part_name と同じく, 字数の上限で切る).
+        label が空でない文字でなければ None
     """
     if not isinstance(value, dict):
         return None
@@ -809,8 +810,8 @@ def pick_next(value: Any) -> Optional[dict[str, Any]]:
         "detail": text(value.get("detail")) or "",
         "path": path if path is not None and path.startswith("/") else None,
     }
-    part = text(value.get("part"))
-    if part:
+    part = part_name(value.get("part"))
+    if part is not None:
         picked["part"] = part
 
     return picked

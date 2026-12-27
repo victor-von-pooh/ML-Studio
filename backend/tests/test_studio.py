@@ -23,6 +23,7 @@ from ml_studio.names import screen_names
 from ml_studio.stages import (
     ALLOWED_CALLS,
     MAX_CONCURRENT,
+    MAX_PART_CHARS,
     STAGE_NAMES,
     StageClient,
     StageError,
@@ -1173,3 +1174,10 @@ def test_progress_keeps_next_part() -> None:
             {**body, "next": {**step, "part": part}}, with_next=True
         )
         assert picked is not None and picked["next"] == step
+    # 段の一覧と同じく, 長すぎる名前は字数の上限で切る
+    picked = pick_progress(
+        {**body, "next": {**step, "part": "あ" * (MAX_PART_CHARS + 1)}},
+        with_next=True,
+    )
+    assert picked is not None
+    assert picked["next"]["part"] == "あ" * MAX_PART_CHARS
