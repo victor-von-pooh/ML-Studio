@@ -4164,6 +4164,39 @@ describe('答えを確定して次の問いへ進む', () => {
     })
   })
 
+  it('推論の段階で 2 つのモデルを見比べている間だけ, 答えを決める画面へ戻る所を出す', async () => {
+    mockProblems([second])
+    const theme = { ...link, order: 2, answered: false, next: null }
+    const progress = { problem: done, data: done, model: done, train: done, infer: mark('none') }
+    const show = (value: unknown) => {
+      const body = { ...derivedOverview(NEXT), name: second.name, theme: value, progress }
+      studio.byId[NEXT] = { status: 200, body }
+    }
+    show(theme)
+    window.history.replaceState(null, '', `/infer/side-by-side/s1?project=${NEXT}`)
+    const { unmount } = render(<Shell />)
+    const bar = await screen.findByTestId('sides-step')
+    // 次にすることは 1 つだけ出す
+    expect(screen.getAllByRole('region', { name: '次にすること' })).toEqual([bar])
+    fireEvent.click(within(bar).getByRole('link', { name: '答えを決める画面へ戻る' }))
+    expect(here()).toBe(`/themes/next?project=${NEXT}`)
+    expect(screen.queryByTestId('sides-step')).toBeNull()
+    unmount()
+
+    // 推論の段階のほかの画面と, テーマの無い問題では, いつもの次にすることを出す
+    for (const [path, value] of [
+      ['/infer/bundles', theme],
+      ['/infer/side-by-side/s1', null],
+    ] as const) {
+      show(value)
+      window.history.replaceState(null, '', `${path}?project=${NEXT}`)
+      const shown = render(<Shell />)
+      expect(await screen.findByTestId('next-step-title')).toBeInTheDocument()
+      expect(screen.queryByTestId('sides-step')).toBeNull()
+      shown.unmount()
+    }
+  })
+
   it('評価に使う行を除いて作った問題では, データの所にその行の数を出す', async () => {
     mockProblems([first, second])
     const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }

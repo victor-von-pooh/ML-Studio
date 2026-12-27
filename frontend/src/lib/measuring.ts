@@ -41,6 +41,12 @@ export async function remeasuredText(
   const reply = await readMeasured(project, { ...measureBody(form), reuse: false })
   const before = source.measurement ?? null
   if (!reply.ok || reply.body.measurement === before) return null
+  if (source.sided) {
+    if (reply.body.measurement === null) return '前に見比べた結果は、今は使えません。'
+    return before === null
+      ? '2 つのモデルを見比べ終えました。'
+      : '2 つのモデルを見比べた結果が変わりました。'
+  }
   if (reply.body.measurement === null) return '評価用の行で測れなくなりました。'
   return before === null
     ? '評価用の行で測れるようになりました。'

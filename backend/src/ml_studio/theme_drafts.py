@@ -271,7 +271,8 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     evaluation: dict[str, Any]
         EvaluationInput の項目. 学習の指標と問題のデータで測る. 指標を
         選ばない問題は, 課題の数字か人の目で見る評価にする. 正解の無い
-        生成は, 指標があっても人の目で見る評価にする
+        生成は, 指標や課題の数字があっても人の目で見る評価にする (見比べて
+        分かるのは作ったものの良さで, 課題の数字ではない)
     """
     answers, handoff = settings.answers, settings.handoff
     training = mapping(handoff.get("training"))
@@ -279,7 +280,8 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
     data = mapping(handoff.get("data"))
     source = mapping(data.get("source"))
     name = text(other.get("name")) or text(training.get("metric"))
-    if is_unmeasured(handoff):
+    eyed = is_unmeasured(handoff)
+    if eyed:
         name = None
     better = text(other.get("better")) or (
         "higher" if training.get("mode") == "max" else "lower"
@@ -290,7 +292,7 @@ def evaluation_draft(settings: Settings) -> dict[str, Any]:
         method = "moving" if data.get("split") in TIME_SPLITS else "fixed"
     if name:
         metric = {"name": name, "better": better}
-    elif kpi:
+    elif kpi and not eyed:
         better = text(answers.get("issue.kpi.better")) or "lower"
         metric = {"name": kpi, "better": better}
     else:

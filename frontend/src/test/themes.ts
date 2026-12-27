@@ -1,4 +1,5 @@
 import type { AnswerSource, Measured } from '../lib/answer'
+import type { Sides } from '../lib/sides'
 import type { Conclusion, Evaluation, Question, Theme } from '../lib/themes'
 
 // テーマの画面のテストで使う値. 1 つ目の問いに答え, その答えを前提に 2 つ目の問いを調べている途中のテーマ
@@ -152,6 +153,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
     notes: ['評価に使う行が少ないので、幅が広めです。'],
     width: '幅は 90% 信頼区間です。',
   },
+  sides: null,
   draft: {
     answer: '使ってよい線に届いています。',
     verdict: 'good',
@@ -175,6 +177,8 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   needs_line: false,
   keeps: false,
   cautions: ['評価に使う行が少ないので、幅が広めです。'],
+  fixed: [],
+  unfit: [],
   improved: true,
   ...changed,
 })
@@ -196,6 +200,94 @@ export const measuringOf = (changed: Partial<AnswerSource> = {}): AnswerSource =
     previous: { id: NEXT_PROBLEM, name: '前の需要' },
     ...changed,
   }
+}
+
+/** 2 つのモデルが作ったものを見比べてから答える, 2 つ目の問いの元の値 */
+export const sidingOf = (changed: Partial<AnswerSource> = {}): AnswerSource =>
+  measuringOf({ sided: true, rows: null, ...changed })
+
+/** 見比べの様子 (渡さなければ, まだ始めていない) */
+const sidesOf = (changed: Partial<Sides> = {}): Sides => ({
+  state: 'none',
+  path: null,
+  made: 0,
+  answered: 0,
+  total: 0,
+  error: null,
+  can_add: false,
+  headline: '',
+  rows: [],
+  gap: '',
+  ...changed,
+})
+
+/** 見比べ終える前の, 2 つ目の問いの答えの元 (「どれにするか」にはまだ答えられない) */
+export const uncountedOf = (
+  sides: Partial<Sides> = {},
+  changed: Partial<Measured> = {},
+): Measured =>
+  measuredOf({
+    measurement: null,
+    name: null,
+    report: null,
+    sides: sidesOf(sides),
+    draft: { ...sourceOf().draft, verdict: null },
+    cautions: [],
+    fixed: ['前のモデルが作ったものとは見比べていません。'],
+    ground: '',
+    improved: false,
+    ...changed,
+  })
+
+/** 30 組を見比べ終えて, 新しいモデルのほうが良いと言えるときの, 答えの元 */
+export const countedOf = (
+  sides: Partial<Sides> = {},
+  changed: Partial<Measured> = {},
+): Measured => {
+  const counted =
+    '30 組を見比べて、新しいモデルが 22 組、前のモデルが 5 組、同じくらいが 3 組でした。'
+  return uncountedOf(
+    {
+      state: 'counted',
+      path: '/side-by-side/s1',
+      made: 30,
+      answered: 30,
+      total: 30,
+      headline: '新しいモデルのほうが良いと言えます。',
+      rows: [
+        { name: '新しいモデル', count: 22 },
+        { name: '前のモデル', count: 5 },
+        { name: '同じくらい', count: 3 },
+      ],
+      gap: '選ばれた割合の差は +57 ポイントです。',
+      ...sides,
+    },
+    {
+      measurement: 's1',
+      name: '見比べた結果',
+      draft: {
+        answer: `新しいモデルを選びます。${counted}`,
+        verdict: null,
+        evidence: [
+          {
+            kind: 'measurement',
+            id: 's1',
+            problem: PROBLEM,
+            text: counted,
+            name: '見比べた結果',
+            created_at: '2026-12-02T09:00:00',
+            path: null,
+          },
+          ...sourceOf().draft.evidence,
+        ],
+        limits: ['休日は確かめていない。'],
+      },
+      fixed: ['見た人は 1 人です。'],
+      unfit: ['前のモデルが作ったものとは見比べていません。'],
+      improved: true,
+      ...changed,
+    },
+  )
 }
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
@@ -248,8 +340,11 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     needs_line: true,
     keeps: false,
     cautions: [],
+    fixed: [],
+    unfit: [],
     improved: false,
     measures: false,
+    sided: false,
     rows: null,
     unmatched: null,
     previous: null,

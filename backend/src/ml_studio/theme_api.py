@@ -42,6 +42,7 @@ from ml_studio.theme_records import (
     ThemeInput,
     review_marks,
 )
+from ml_studio.theme_sides import with_fixed
 from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
@@ -954,6 +955,7 @@ def add_theme_routes(
                 found, question, wait=is_answered(body.evidence)
             )
             check_answer(standing, question.kind, body)
+            body = with_fixed(body, standing.measured)
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body, needs_line, carried

@@ -52,6 +52,7 @@ import {
 import { plainClick } from './lib/click'
 import { GLOW_FRAMES, GLOW_MS, useReducedMotion } from './lib/emil'
 import { useHeldRows } from './lib/heldRows'
+import { isSidesPath } from './lib/sides'
 import { useProjects, useSelectedProject, type ProjectItem } from './lib/projects'
 import { useMobileDevices } from './lib/mobileDevices'
 import { useTheme } from './lib/theme'
@@ -59,6 +60,7 @@ import studioLogo from '../../docs/brand/logo-studio-dark.svg'
 import { AnswerPage } from './Answer'
 import { Emil } from './Emil'
 import { HeldRowsNote, HeldRowsStep } from './HeldRows'
+import { SidesStep } from './SidesCard'
 import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
@@ -1026,6 +1028,14 @@ export function Shell() {
       return { step: target, href: themeUrl(theme.id), open: () => openTheme(theme.id) }
     return { step: target, href: answerUrl(value.id), open: () => openAnswer(value.id) }
   }
+  // 答えを決めるために 2 つのモデルを見比べている間は, 次にすることの代わりに, 答えを決める画面への
+  // 戻り道を出す (見比べ終えた後に, 答えを決める画面を探さずに済むように)
+  const comparing =
+    onStage &&
+    location.stage === 'infer' &&
+    isSidesPath(location.href.slice(stageBase('infer').length)) &&
+    view !== null &&
+    view.theme !== null
   // 次の問いの問題を作ったら, 一覧を読み直してから (欄に名前が出るように) 問題の設定の段階を開く
   const openMade = (made: string) => projects.reloadThen(() => openStage('problem', made))
   // ブラウザの戻る, 進むで段の入った URL に来たら, URL の段を使い, 結果の段には合わせない.
@@ -1177,8 +1187,16 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 flex-col" inert={tutorialShown && !wide}>
           {/* 問題のページでは次にすることをページの中に出すので, バーを出さない. 答えを決める画面とテーマの
               画面も, 次に押すものを画面の中に出す */}
+          {comparing && project !== null && (
+            <SidesStep
+              project={project}
+              onOpenAnswer={openAnswer}
+              className="shrink-0 border-b px-4 py-3 sm:px-6"
+            />
+          )}
           {step &&
             onStage &&
+            !comparing &&
             (held.found !== null && held.found.rows > 0 ? (
               <HeldRowsStep
                 held={held}

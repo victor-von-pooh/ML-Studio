@@ -92,7 +92,8 @@ class Source(NamedTuple):
 # refused は, 新しいモデルか評価の行の何かが合わないと, 推論の段階が断ったか. 足し
 # た列の値を入れた行で測ったときは, reply の widened に外した行の数などを足しておく.
 # few は, 測れる行が少なすぎて測らなかったが, 評価に使う行を除いたデータに替えて学習
-# し直せば比べられるか
+# し直せば比べられるか. sides は, 人が見比べて答える問いの見比べの様子 (theme_sides
+# の sides_view の値. 行で測る問いでは None)
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -100,6 +101,7 @@ class Measured(NamedTuple):
     passing: bool = False
     refused: bool = False
     few: bool = False
+    sides: Optional[dict[str, Any]] = None
 
     def number(self) -> Optional[str]:
         """

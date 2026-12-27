@@ -30,7 +30,9 @@ export function CarryCard({
         <p className="text-[15px] text-ink-2">{REVERTED}</p>
       )}
       {isPending(source) ? (
-        <p className="text-[15px] text-ink-2">測り終えると選べます。</p>
+        <p className="text-[15px] text-ink-2">
+          {source.sided ? '見比べた結果を読み終えると選べます。' : '測り終えると選べます。'}
+        </p>
       ) : (
         <fieldset aria-describedby={`${id}-note`}>
           <legend className="sr-only">{title}</legend>

@@ -95,6 +95,7 @@ ML-Provide/ML-Inference/src/ml_inference/truth.py: 正解の配列: 予測と比
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
 frontend/src/HeldRows.tsx: 次にすること: 学習の前に評価用の行を除くことを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
+frontend/src/SidesCard.tsx: 次にすること: 見比べ終えたら答えを決める画面へ戻ることを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Home.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Overview.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Shell.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
@@ -112,6 +113,7 @@ ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.te
 ML-Provide/ML-Inference/src/ml_inference/grouping.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
 ML-Provide/ML-Inference/src/ml_inference/search.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
 ML-Provide/backend/src/ml_provide/briefs.py: 比べる相手: 相手の名前が無いときの語で, ML-Quest の EVALUATION_COLUMN_NAMES の trivial_name と同じ物を指す. 比べる相手の既定の名前を持ち主から受け取る形に直したら消す
+ML-Provide/frontend/src/lib/headings.ts: 今のやり方: 推論の結果の表の, 今のやり方の値の列 (current_method) の見出し. ML-Quest の KIND_NAMES の current と同じ物を指す. ML-Provide が持ち主から受け取る形に直したら消す
 
 # 画面の案内が段階の画面の要素を探す名前 (check_names.py の SCREEN_OWNERS が持ち主の画面のファイルに同じ名前があることを確かめる)
 frontend/src/tutorial/script.ts: 書き出し中…: 使う人が先に「学習のプロジェクトへ書き出す」を押したとき, 画面の案内は ML-Fathom が書き出している途中かをこのボタンの名前で見る. 名前は ML-Fathom が画面の部品に直に書いた文字列で, 定数として export していないので import できない
