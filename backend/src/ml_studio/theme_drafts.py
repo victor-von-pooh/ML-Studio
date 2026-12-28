@@ -48,6 +48,7 @@ METRIC_CHOICES = {
     "mae": ("外れの大きさの平均", "lower"),
     "rmse": ("大きな外れを重く見た平均", "lower"),
     "cer": ("文字の誤りの割合", "lower"),
+    "iou": ("塗り分けた所と正解の領域との重なりの割合", "higher"),
 }
 
 # loss を選んだときに添える文 (いつも同じ答えを返すやり方には, 確率が無い) と,
@@ -61,6 +62,10 @@ RECALL_NOTE = (
     "答えは良くても「条件付き」までになります。"
 )
 METRIC_NOTES = {"loss": LOSS_NOTE, "recall": RECALL_NOTE}
+
+# 画像を塗り分けるモデルで測れる項目. 1 つのクラスだけを見るので, どのクラスで測る
+# かも評価に書く
+CLASS_METRICS = ("iou",)
 
 # 当たりと答える行を損得で決める問題で, 測る項目の下書きにするものと, 選んだとき
 # に添える文. 常に多い方の答えを返すやり方は accuracy が高いので, 損得で決めた答え
@@ -413,7 +418,9 @@ def gain_notes(
 
 
 def metric_choices(
-    settings: Settings, detail: Mapping[str, Any]
+    settings: Settings,
+    detail: Mapping[str, Any],
+    classes: Sequence[Mapping[str, str]] = (),
 ) -> list[dict[str, Any]]:
     """
     次の問いで前のモデルと同じ行で測れる, 測る項目の選択肢を作る関数
@@ -424,12 +431,15 @@ def metric_choices(
         問題の設定
     detail: Mapping[str, Any]
         推論の段階の GET /results/{識別子} の応答
+    classes: Sequence[Mapping[str, str]] = ()
+        画像を塗り分けるモデルが答えるクラス (theme_pairs.mask_classes の値)
 
     Returns
     ----------
     choices: list[dict[str, Any]]
-        name, label (画面の名前と説明), better, note (選んだときに添える文).
-        測れる項目が分からなければ空
+        name, label (画面の名前と説明), better, note (選んだときに添える文),
+        classes (測るクラスを選ぶ項目だけにある, 選べるクラス). 測れる項目が分からな
+        ければ空
     """
     # PyTorch を読むので, 使うときに読む
     from ml_inference.measure import FORM_METRICS, POSITIVE_METRICS
@@ -444,6 +454,8 @@ def metric_choices(
         if name in METRIC_CHOICES
         and (positive is not None or name not in POSITIVE_METRICS)
     ]
+    if classes:
+        names = list(CLASS_METRICS)
     decision = gain_decision(settings, detail)
     source = mapping(mapping(settings.handoff.get("data")).get("source"))
     unit = loader_unit(text(source.get("loader")))
@@ -456,6 +468,7 @@ def metric_choices(
             "label": f"{METRIC_NAMES.get(name, name)}（{words}）",
             "better": better,
             "note": notes.get(name),
+            **({"classes": list(classes)} if classes else {}),
         }
         for name in names
         for words, better in [METRIC_CHOICES[name]]
@@ -484,17 +497,26 @@ def metric_draft(
     Returns
     ----------
     draft: dict[str, Any]
-        name と better. 学習の指標が, 測れて, 全てのやり方と比べられるものなら
-        そのまま使い, でなければ最初の選択肢 (分類では accuracy) にする. 損得で
-        決めて測る問題では, 線を書ける指標 (loss の他) をそのまま使い, でなけれ
-        ば GAIN_METRIC にする
+        name と better と positive. 学習の指標が, 測れて, 全てのやり方と比べられ
+        るものならそのまま使い, でなければ最初の選択肢 (分類では accuracy) にす
+        る. 損得で決めて測る問題では, 線を書ける指標 (loss の他) をそのまま使い,
+        でなければ GAIN_METRIC にする. 測るクラスを選ぶ項目なら, positive に 1 つ
+        目のクラスを入れる
     """
     hard = {"loss"} if gains else set(METRIC_NOTES)
     names = [item["name"] for item in choices]
     kept = not choices or metric["name"] in set(names) - hard
     first = names.index(GAIN_METRIC) if gains and GAIN_METRIC in names else 0
     chosen = metric if kept else choices[first]
+    classes = [
+        item
+        for choice in choices
+        if choice["name"] == chosen["name"]
+        for item in choice.get("classes", ())
+    ]
     draft = {"name": chosen["name"], "better": chosen["better"]}
+    if classes:
+        draft["positive"] = classes[0]
 
     return draft
 

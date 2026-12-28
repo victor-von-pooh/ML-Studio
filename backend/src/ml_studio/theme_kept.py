@@ -29,7 +29,7 @@ from ml_studio.theme_records import (
     same_content,
     same_data,
 )
-from ml_studio.theme_reports import shown_metric
+from ml_studio.theme_reports import class_name, shown_metric
 from ml_studio.theme_units import data_unit, worded
 
 # 書いていなかった項目の書き方 (守る線は, 欄ごと足したり消したりする)
@@ -288,6 +288,12 @@ def evaluation_changes(before: Evaluation, now: Evaluation) -> list[Change]:
     if first.better != second.better:
         better = quoted([BETTER_NAMES[first.better]])
         changes.append(valued(MEASURED, "良い向き", better))
+    # 測る項目を替えたときは, クラスも替わって当たり前なので書かない
+    if first.name == second.name and first.positive != second.positive:
+        positive = quoted(
+            [class_name(first.positive)] if first.positive else []
+        )
+        changes.append(valued(MEASURED, "測るクラス", positive or None))
     if before.method != now.method:
         method = quoted([MEASURE_METHOD_NAMES[before.method]])
         changes.append(valued(MEASURED, "測り方", method))

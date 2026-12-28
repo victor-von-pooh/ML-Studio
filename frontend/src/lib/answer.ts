@@ -22,6 +22,7 @@ import {
   type Evidence,
   type Metric,
   type ModelPick,
+  type Positive,
   type Question,
   type QuestionKind,
   type Theme,
@@ -132,9 +133,11 @@ export interface PreviousModel {
 }
 
 /** 選べる測る項目 (`note` は, 選んだときに添える文) */
-export interface MetricChoice extends Metric {
+export interface MetricChoice extends Omit<Metric, 'positive'> {
   label: string
   note: string | null
+  /** 選べる測るクラス (1 つのクラスだけを見る項目にだけある) */
+  classes?: Positive[]
 }
 
 /** `GET /api/studio/problems/{識別子}/answer` の応答 */
@@ -210,6 +213,8 @@ export interface AnswerForm {
   text: string
   kind: QuestionKind
   metric: string
+  /** 測るクラスの値 (クラスを選ばない項目なら空) */
+  positive: string
   better: Better
   line: string
   compare: string
@@ -286,11 +291,25 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
   }
 }
 
+/** 選んだ測る項目で, 選べるクラス (クラスを選ばない項目なら空) */
+export const classesOf = (source: AnswerSource, form: AnswerForm): Positive[] =>
+  source.metrics.find((item) => item.name === form.metric)?.classes ?? []
+
+/** 測るクラス (選んだクラスが選択肢に無ければ初めのもの. クラスを選ばない項目なら undefined) */
+export function positiveOf(source: AnswerSource, form: AnswerForm): Positive | undefined {
+  const classes = classesOf(source, form)
+  return classes.find((item) => item.value === form.positive) ?? classes[0]
+}
+
 /** 測る項目の欄を重ねた, まだテーマが無い問題の評価 */
-const writtenEvaluation = (source: AnswerSource, form: AnswerForm): EvaluationInput => ({
-  ...source.draft.evaluation,
-  metric: { name: form.metric.trim(), better: form.better },
-})
+function writtenEvaluation(source: AnswerSource, form: AnswerForm): EvaluationInput {
+  const positive = positiveOf(source, form)
+  const metric = { name: form.metric.trim(), better: form.better }
+  return {
+    ...source.draft.evaluation,
+    metric: positive === undefined ? metric : { ...metric, positive },
+  }
+}
 
 /** 測った結果から答えを求めるときに送る内容を作る (数になっていない線と範囲は, 無いものとして送る) */
 export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody => ({
@@ -393,6 +412,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     text: question?.text ?? draft.question.texts[chosen ?? kind],
     kind,
     metric: metric.name,
+    positive: metric.positive?.value ?? '',
     better: metric.better,
     line: question?.line == null ? '' : String(question.line),
     compare: question?.compare.length
@@ -517,20 +537,25 @@ export const unverifiedLine = (source: AnswerSource): string =>
 /** 前のモデルと何をそろえて比べるかの呼び方 (「前のモデルと同じ」の後に続く形) */
 export const sharedOf = ({ period, unit }: AnswerSource): string => (period ? '期間' : nounOf(unit))
 
+/** 直すと, 測った結果を見てから線を決めたことになりうる欄 */
+const LINE_FIELDS = ['line', 'metric', 'positive'] as const
+
+type LineField = (typeof LINE_FIELDS)[number]
+
 /**
  * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す
  *
- * 測る項目を替えると前の線とは比べられないので, 線は無かったものとする. 同じモデルで推論し直しても
+ * 測る項目かクラスを替えると前の線とは比べられないので, 線は無かったものとする. 同じモデルで推論し直しても
  * 測った値は変わらないので, 推論の結果ではなく推論パッケージで見分ける
  */
 function shownBefore(
   source: AnswerSource,
   draft: AnswerDraft,
-  key: 'line' | 'metric',
+  key: LineField,
 ): AnswerDraft['shown'] {
   const bundle = source.result?.bundle ?? null
   if (source.measurement == null) return draft.shown
-  if (key === 'metric') return { bundle, line: '' }
+  if (key !== 'line') return { bundle, line: '' }
   return draft.shown?.bundle === bundle ? draft.shown : { bundle, line: formOf(source, draft).line }
 }
 
@@ -600,7 +625,8 @@ export function editDraft<Key extends keyof AnswerForm>(
   const touched = { ...draft.touched, [key]: value }
   const field = RESULT_FIELDS.find((item) => item === key)
   if (field === undefined) {
-    const shown = key === 'line' || key === 'metric' ? shownBefore(source, draft, key) : draft.shown
+    const lined = LINE_FIELDS.find((item) => item === key)
+    const shown = lined === undefined ? draft.shown : shownBefore(source, draft, lined)
     return { ...draft, touched, ...(shown === undefined ? {} : { shown }) }
   }
   // 測り終える前に続きを書いたときは, 前に見ていたもののままにする
@@ -1040,6 +1066,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     text,
     kind,
     metric: text,
+    positive: text,
     better: (value: unknown) => value === 'lower' || value === 'higher',
     line: text,
     compare: text,

@@ -6,6 +6,7 @@ import {
   EMPTY_DRAFT,
   answerBody,
   askedOf,
+  classesOf,
   draftAfter,
   editDraft,
   evaluationOf,
@@ -25,6 +26,7 @@ import {
   outdatedOf,
   ownLimits,
   pickOf,
+  positiveOf,
   previousOf,
   readDraft,
   replacedAnswer,
@@ -61,8 +63,10 @@ import {
   carriedParts,
   takingText,
   callStudio,
+  classNameOf,
   dayOf,
   isMeasuredAnswer,
+  metricText,
   numberOf,
   orderOf,
   reviewTexts,
@@ -71,6 +75,8 @@ import {
   type AnswerVerdict,
   type Better,
   type Conclusion,
+  type Metric,
+  type Positive,
   type Reply,
 } from './lib/themes'
 import { MeasuredCard } from './Measurement'
@@ -377,6 +383,7 @@ function VerdictFields({
   const limited = verdicts.length < ANSWER_VERDICTS.length
   // 選べる項目から選んだか. 選んだ項目は, 良い向きも決まっている
   const chosen = source.metrics.find((item) => item.name === form.metric)
+  const positive = positiveOf(source, form)
   const metricNote =
     chosen === undefined
       ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。`
@@ -434,6 +441,9 @@ function VerdictFields({
         <legend className="mb-1.5 text-[15px] font-bold text-ink">使ってよいと言える線</legend>
         {/* 1 つの文として読めるように, 欄を文の中に並べる */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[15px]">
+          {positive !== undefined && (
+            <span className="font-medium break-words">{`「${classNameOf(positive)}」の`}</span>
+          )}
           {source.theme === null && !source.policy ? (
             <MetricField
               choices={source.metrics}
@@ -442,7 +452,7 @@ function VerdictFields({
               onChange={onMetric}
             />
           ) : (
-            <span className="font-medium break-words">{nameOf(names?.metrics, metric.name)}</span>
+            <span className="font-medium break-words">{metricText(metric, names)}</span>
           )}
           <span>が</span>
           <TextInput
@@ -487,6 +497,34 @@ function VerdictFields({
   )
 }
 
+/** 画像を塗り分ける課題で, 正解との重なりを測るクラスの欄 (選べるクラスが 2 つ以上のときだけ出す) */
+function ClassField({
+  classes,
+  chosen,
+  onChange,
+}: {
+  classes: Positive[]
+  chosen: Positive | undefined
+  onChange: (value: string) => void
+}) {
+  if (classes.length < 2 || chosen === undefined) return null
+  return (
+    <Field
+      label="測るクラス"
+      hint="モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。次の問いでも、同じクラスで比べます。"
+    >
+      {(props) => (
+        <Select
+          {...props}
+          value={chosen.value}
+          options={classes.map((item) => [item.value, classNameOf(item)] as const)}
+          onChange={onChange}
+        />
+      )}
+    </Field>
+  )
+}
+
 /** 差が無いとみなす範囲の, 測る項目ごとの例 */
 const MARGIN_EXAMPLES: Record<string, string> = {
   accuracy: '例えば 0.01 は、100 件あたり 1 件の差です。',
@@ -500,15 +538,15 @@ function MarginField({
   error,
   onChange,
 }: {
-  /** 測る項目の名前 */
-  metric: string
+  /** 測る項目 */
+  metric: Metric
   value: string
   error: string | undefined
   onChange: (value: string) => void
 }) {
   const names = useScreenNames()
-  const example = MARGIN_EXAMPLES[metric] ?? ''
-  const name = nameOf(names?.metrics, metric)
+  const example = MARGIN_EXAMPLES[metric.name] ?? ''
+  const name = metricText(metric, names)
   return (
     <Field
       label="気にしない差の範囲"
@@ -1009,6 +1047,11 @@ function Ready({
             onChange={(value) => change('kind', value)}
           />
         )}
+        <ClassField
+          classes={classesOf(source, form)}
+          chosen={positiveOf(source, form)}
+          onChange={(value) => change('positive', value)}
+        />
         {form.kind === 'choose' && (
           <CompareField
             value={form.compare}
@@ -1018,7 +1061,7 @@ function Ready({
         )}
         {form.kind === 'choose' && source.measures && source.compares && !source.sided && (
           <MarginField
-            metric={evaluationOf(source).metric.name}
+            metric={evaluationOf(source).metric}
             value={form.margin}
             error={errors.margin}
             onChange={(value) => change('margin', value)}

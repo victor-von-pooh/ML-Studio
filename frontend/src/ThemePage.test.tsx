@@ -551,6 +551,41 @@ describe('問いと評価を直す', () => {
     ).toBeInTheDocument()
   })
 
+  it('測るクラスは名前で出し, 直さなければ領域の値も残し, 別の項目に替えたら外す', async () => {
+    const positive = { value: '2', name: '汚れ' }
+    const evaluation = evaluationOf({ metric: { name: 'iou', better: 'higher', positive } })
+    const path = `PUT /themes/${THEME}/evaluations/${evaluation.id}`
+    const theme = themeOf({ evaluations: [evaluation] })
+    const { sent } = await open([theme], {
+      [path]: [
+        [200, theme],
+        [200, theme],
+        [200, theme],
+      ],
+    })
+    await waitFor(() =>
+      expect(cards()[0]).toHaveTextContent('線: 「汚れ」の IoU が 0.5 以上なら使ってよい'),
+    )
+    const save = async (field: string, value: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `${evaluation.name}を直す` }))
+      fireEvent.change(screen.getByRole('textbox', { name: field }), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: '直した内容を残す' }))
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: '直した内容を残す' })).toBeNull(),
+      )
+      return (sent.at(-1)!.body as { metric: object }).metric
+    }
+    const metric = { name: 'iou', better: 'higher' }
+    expect(await save('評価の名前', '別の名前')).toEqual({ ...metric, positive })
+    const written = { value: 'きず', name: 'きず' }
+    expect(await save('測るクラス', ' きず ')).toEqual({ ...metric, positive: written })
+    expect(await save('測る項目', 'mae')).toEqual({ ...metric, name: 'mae' })
+    fireEvent.click(screen.getByRole('button', { name: '1 つ目の問いを直す' }))
+    expect(
+      screen.getByText('「汚れ」の IoU の値です。これ以上なら使ってよいとします。'),
+    ).toBeInTheDocument()
+  })
+
   it('線を直す前に見直しが必要になることを知らせ, 文だけなら知らせない. 前提は受け取ったまま送る', async () => {
     const question = secondOf({
       premises: [{ question: FIRST, conclusion: 1 }],

@@ -1106,7 +1106,7 @@ def test_past_refusal(
     """
     with monkeypatch.context() as patch:
         patch.setattr(answer_api, "has_data", has_table)
-        patch.setattr(theme_rows, "data_digest", lambda _: None)
+        patch.setattr(theme_rows, "data_digest", lambda *_: None)
         patch.setattr(theme_rows, "NOT_FILE", Why(PAST_NOT_FILE))
         done = answers.answer(next_question=NEXT)
     problem = str(done["next"]["problem"])

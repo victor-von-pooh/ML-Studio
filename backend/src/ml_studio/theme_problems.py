@@ -26,6 +26,7 @@ from ml_studio.stages import (
 )
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_models import chosen_previous
+from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
     EvaluationData,
     Question,
@@ -367,7 +368,7 @@ class ThemeProblems:
         stages = self.owner.for_request(MAKE_SECONDS)
         sent: dict[str, Any] = {"name": name}
         if data is not None:
-            sent["data"] = {"path": data.source, "options": data.options}
+            sent["data"] = {"path": data.source, "options": sent_options(data)}
         if environment is not None:
             sent["environment"] = environment
         body: Any = await stages.post(

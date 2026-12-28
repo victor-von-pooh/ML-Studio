@@ -322,7 +322,11 @@ async def read_origin(
     if bundle is None or not is_identifier(bundle):
         raise Unmatched(NO_BUNDLE)
     place = problem_file(view)
-    digest = await run_in_threadpool(data_digest, place) if place else None
+    data = problem_data(view)
+    options = data.options if data else None
+    digest = (
+        await run_in_threadpool(data_digest, place, options) if place else None
+    )
     if digest is None:
         raise Unmatched(NOT_FILE)
     origin = Origin(bundle, digest)

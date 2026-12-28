@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, text
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_pairs import read_problem
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationData,
@@ -170,13 +171,13 @@ async def problem_rows(
     """
     stages = problems.owner.for_request(problems.seconds)
     try:
-        view = mapping(await stages.get("problem", f"/problems/{problem}"))
+        view = await read_problem(stages, problem)
     except StageError:
         return None
     data = problem_data(view)
     if data is None or dicts(view.get("parts")):
         return None
-    digest = await run_in_threadpool(data_digest, data.source)
+    digest = await run_in_threadpool(data_digest, data.source, data.options)
     if digest is None:
         return None
     handoff = mapping(read_settings(view).handoff.get("data"))

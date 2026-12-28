@@ -37,12 +37,7 @@ from ml_studio.theme_columns import (
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_folders import (
-    folder_contents,
-    is_folder,
-    is_trained_on,
-    item_digests,
-)
+from ml_studio.theme_folders import is_folder, is_trained_on
 from ml_studio.theme_models import compared_model, previous_question
 from ml_studio.theme_numbers import (
     count_inside,
@@ -53,6 +48,7 @@ from ml_studio.theme_numbers import (
     read_before,
     read_data,
 )
+from ml_studio.theme_pairs import data_items, is_pair_learned, pair_of
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import EvaluationData, Question, SetAside
 from ml_studio.theme_reports import (
@@ -121,7 +117,8 @@ def compare_folders(
     らし合わせる関数
 
     同じ中身のファイルかだけで見分ける. 評価に使う画像の大きさや明るさを変えたもの
-    は, 新しい画像と見分けられないので, 前の問題に無いものとして数える
+    は, 新しい画像と見分けられないので, 前の問題に無いものとして数える. 画像と正解の
+    領域の組では, 画像だけを見る
 
     Parameters
     ----------
@@ -148,14 +145,12 @@ def compare_folders(
     places = [data.source, used.source, made.rest.source]
     if not all(is_folder(place) for place in places):
         raise ValueError("フォルダのデータではありません。")
-    now, held, rest = [
-        item_digests(folder_contents(Path(place))) for place in places
-    ]
+    now, held, rest = map(data_items, (data, used, made.rest))
     known = held | rest
     # どちらの側にも入れなかった件は, 取り分ける前のデータにだけある
-    if data_digest(made.original.source) == made.original_digest:
-        original = Path(made.original.source).expanduser()
-        known |= item_digests(folder_contents(original))
+    before = made.original
+    if data_digest(before.source, before.options) == made.original_digest:
+        known |= data_items(before)
     compared = Compared(len(now - known), inside=len(now & held))
 
     return compared
@@ -441,7 +436,8 @@ class Tracing:
         Returns
         ----------
         trained: Optional[bool]
-            is_trained_on の値. 推論の段階が答えなければ None
+            is_trained_on か is_pair_learned の値. 推論の段階が答えなければ
+            None
         """
         stages = self.problems.owner.for_request(self.problems.seconds)
         try:
@@ -451,10 +447,13 @@ class Tracing:
         place = text(body.get("path"))
         if place is None:
             return None
+        dataset, pair = Path(place) / "dataset", pair_of(rows.data)
+        if pair is not None:
+            return await run_in_threadpool(
+                is_pair_learned, dataset, pair, rows.digest
+            )
         trained = await run_in_threadpool(
-            is_trained_on,
-            Path(place) / "dataset",
-            Path(rows.data.source).expanduser(),
+            is_trained_on, dataset, Path(rows.data.source).expanduser()
         )
 
         return trained

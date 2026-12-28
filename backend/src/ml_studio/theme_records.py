@@ -31,6 +31,8 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    SerializerFunctionWrapHandler,
+    model_serializer,
     model_validator,
 )
 
@@ -41,9 +43,9 @@ from ml_studio.stages import is_identifier
 # ない). 2 で評価の set_aside と問いの passed を, 3 で根拠の種類の measurement
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
 # 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を,
-# 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を
-# 足した
-FORMAT_VERSION: Literal[9] = 9
+# 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
+# 10 で評価の主な項目の positive を足した
+FORMAT_VERSION: Literal[10] = 10
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -267,14 +269,48 @@ class Seen(Record):
     revision: str
 
 
-# 評価の主な項目
-class Metric(Record):
+# 測る項目の名前と良い向き
+class Item(Record):
     name: Text
     better: Better
 
 
+# 画像を塗り分ける課題で, 重なりを測るクラス. value は領域の画像に書かれている値,
+# name は人が付けた名前 (付けていなければ value と同じ). 測るときに要るのは value
+# だけだが, 値が何を指すかはモデルごとに違いうるので, 決めたときの名前も残す
+class Positive(Record):
+    value: Text
+    name: Text
+
+
+# 評価の主な項目. positive はクラスごとに測る項目だけにある
+class Metric(Item):
+    positive: Optional[Positive] = None
+
+    @model_serializer(mode="wrap")
+    def drop_empty(self, write: SerializerFunctionWrapHandler) -> Any:
+        """
+        クラスを決めない項目では, positive を書かない関数
+
+        Parameters
+        ----------
+        write: SerializerFunctionWrapHandler
+            項目を全て書く処理
+
+        Returns
+        ----------
+        written: Any
+            書く項目
+        """
+        written = write(self)
+        if self.positive is None and isinstance(written, dict):
+            written.pop("positive", None)
+
+        return written
+
+
 # 守る線 (主な項目のほかに, 越えてはいけない線を決めた項目)
-class Guard(Metric):
+class Guard(Item):
     line: Number
 
 
@@ -801,9 +837,9 @@ class ThemeEdit(ThemeInput, Seen):
 
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
-    format_version: Annotated[Literal[9], BeforeValidator(upgrade_version)] = (
-        FORMAT_VERSION
-    )
+    format_version: Annotated[
+        Literal[10], BeforeValidator(upgrade_version)
+    ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
     updated_at: AwareDatetime
