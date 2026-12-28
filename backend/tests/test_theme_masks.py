@@ -29,7 +29,7 @@ from test_theme_folders import KEPT_WORDS, words_of
 from ml_studio import answer_api
 from ml_studio.theme_folders import folder_contents
 from ml_studio.theme_kept import evaluation_changes
-from ml_studio.theme_measures import UNGROUPED, UNPAINTED
+from ml_studio.theme_measures import CLASHED, UNGROUPED, UNPAINTED
 from ml_studio.theme_pairs import (
     IMAGES,
     MASKS,
@@ -49,7 +49,7 @@ from ml_studio.theme_records import (
     Metric,
     Positive,
 )
-from ml_studio.theme_reports import SHARED_GROUPS
+from ml_studio.theme_reports import SHARED_DOUBT, SHARED_GROUPS
 from ml_studio.theme_rows import data_digest
 from ml_studio.theme_separate import OWN_FOLDERS
 
@@ -982,7 +982,7 @@ def test_groups_added_later(studio: Studio) -> None:
     short = {name: people[name] for name in rest | set(sorted(held)[1:])}
     split = {**SPLIT, "method": "group"}
     studio.edit(second, groups=short, split=split)
-    studio.learn(second, bias=2.0)
+    studio.learn(second)
     assert studio.measure(second)["reason"] == UNGROUPED
 
     studio.edit(second, groups=people, split=split)
@@ -993,9 +993,12 @@ def test_groups_added_later(studio: Studio) -> None:
     assert {people[name] for name in held} & {people[name] for name in rest}
     assert SHARED_GROUPS in report["notes"]
     assert SHARED_GROUPS in measured["draft"]["limits"]
-    # 答えだけを求め直しても, 注意は消えない
-    again = studio.measure(second, line=0.2, reuse=True)
+    # 答えだけを求め直しても注意は消えず, 線に届いていても「使ってよい」とは言い切
+    # らない
+    again = studio.measure(second, line=0.01, reuse=True)
     assert SHARED_GROUPS in again["draft"]["limits"]
+    assert again["draft"]["verdict"] == "unclear"
+    assert SHARED_DOUBT.removeprefix("ただし、") in again["draft"]["answer"]
 
     # 同じ人の画像が学習に無ければ, 知らせない
     alone = {**people, **{name: f"別の人 {name}" for name in held}}
@@ -1003,6 +1006,60 @@ def test_groups_added_later(studio: Studio) -> None:
     measured = studio.measure(second)
     assert measured["report"]["compared"] is True
     assert SHARED_GROUPS not in measured["report"]["notes"]
+
+
+def test_renumbered_images(studio: Studio) -> None:
+    """
+    名前が同じで中身の違う画像があるときは, まとまりを付けないことを確かめる関数
+
+    番号を振り直したフォルダに替えると, 表の行は新しいフォルダの画像を指す. 名前だけ
+    で合わせると, 評価用の画像に別の画像のまとまりが付き, 幅が違う数になる
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    studio.open(write_scenes(studio.root / "photos", range(COUNT)))
+    studio.learn(FIRST)
+    second = studio.answer(FIRST)["next"]["problem"]
+    other = write_scenes(studio.root / "others", range(COUNT), mark=100)
+    people = groups_of(range(COUNT))
+    studio.choose(second, other)
+    settings = {
+        "inputs": str(other / IMAGES),
+        "targets": str(other / MASKS),
+        "groups": people,
+        "split": {**SPLIT, "method": "group"},
+    }
+    studio.edit(second, **settings)
+    studio.learn(second, bias=2.0)
+    assert studio.measure(second)["reason"] == CLASHED
+
+    # 重ならない名前にして, 評価用の画像の分も表に書けば測れる
+    apart = studio.root / "apart"
+    for side in (IMAGES, MASKS):
+        (apart / side).mkdir(parents=True)
+        for file in (other / side).iterdir():
+            shutil.copy(file, apart / side / f"新しい{file.name}")
+    names = {f"新しい{name}": f"新しい{people[name]}" for name in people}
+    studio.choose(second, apart)
+    studio.edit(
+        second,
+        **{
+            **settings,
+            "inputs": str(apart / IMAGES),
+            "targets": str(apart / MASKS),
+            "groups": {**people, **names},
+        },
+    )
+    measured = studio.measure(second)
+    assert measured["reason"] is None
+    assert measured["report"]["compared"] is True
 
 
 def test_learned_images_are_left_out(studio: Studio) -> None:

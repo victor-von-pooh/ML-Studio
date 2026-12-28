@@ -21,6 +21,7 @@ from ml_studio.theme_reports import (
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
+    SHARED_DOUBT,
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
     UNCOMPARED,
@@ -775,6 +776,12 @@ def test_restored_answer() -> None:
     found = careful_reply({**reply, "measurement": measurement}, 0.5)
     assert found["answer"]["level"] == "unclear"
     assert "20 行と少ない" in found["answer"]["limits"][-1]
+
+    # 同じまとまりの画像が学習にもあれば, 線にも簡単なやり方にもはっきり勝っていても,
+    # 条件付きまで
+    found = careful_reply({**reply, "shared_groups": True}, 0.5)["answer"]
+    assert found["level"] == "unclear" and found["label"] == "条件付き"
+    assert found["reasons"] == [REACHED, SHARED_DOUBT]
 
     # 残った行で良くなった分だけ, 線と守る線を厳しくして見直す
     def moved(first: float, second: float) -> list[dict[str, float]]:

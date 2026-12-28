@@ -174,6 +174,13 @@ UNGROUPED = (
     "画像がどのまとまりかが分からないので測れません。データの分析の「グループ」に、"
     "評価用の画像の分も書き足して書き出し直すと、学習し直さなくても測れます。"
 )
+CLASHED = (
+    "このモデルはまとまり（同じ人の画像など）ごとに分けて学習していますが、学習に使う"
+    "画像の中に、評価用の画像と名前が同じで中身の違うものがあり、評価用の画像がどの"
+    "まとまりかを決められないので測れません。名前が重ならないように付け直したフォルダ"
+    "に替えて、データの分析の「グループ」に評価用の画像の分も書き足して書き出すと測れ"
+    "ます。"
+)
 UNPAINTED = (
     "このモデルは、評価で測る「{0}」を塗り分けないので測れません。「{0}」の領域も"
     "入れてデータの分析で書き出し直し、学習し直すと測れます。"
@@ -268,7 +275,7 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # evaluation は ML-Quest がそろえた評価 (バージョン入り), digest は新しい期間で測ると
 # きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
 # None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
-# 学習した実験をたどる元. 前のモデルが無ければ None)
+# 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -276,6 +283,7 @@ class Subject(NamedTuple):
     evaluation: dict[str, Any]
     digest: Optional[str] = None
     results: Optional[tuple[str, str]] = None
+    clashed: bool = False
 
     def key(self) -> tuple[Optional[str], ...]:
         """
@@ -288,10 +296,12 @@ class Subject(NamedTuple):
         Returns
         ----------
         key: tuple[Optional[str], ...]
-            2 つの推論パッケージと, 評価のバージョンと, データの中身
+            2 つの推論パッケージと, 評価のバージョンと, データの中身と, 画像の名前
+            が重なっているか (名前を直した後に, 前の理由を出さないため)
         """
         version = self.evaluation["version"]
-        key = (self.bundle, self.other, version, self.digest)
+        clashed = CLASHED if self.clashed else None
+        key = (self.bundle, self.other, version, self.digest, clashed)
 
         return key
 
@@ -442,7 +452,7 @@ def failure_text(error: StageError) -> str:
     return reason
 
 
-def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
+def ungrouped_reason(reason: Optional[str], clashed: bool) -> Optional[str]:
     """
     まとまりごとに分けて学習したモデルを, まとまりの分からない評価用の画像では測れな
     かったときに, 理由と次にすることを返す関数
@@ -451,6 +461,8 @@ def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
     ----------
     reason: Optional[str]
         推論の段階が返した理由
+    clashed: bool
+        名前が同じで中身の違う画像があり, まとまりを付けられなかったか
 
     Returns
     ----------
@@ -460,7 +472,8 @@ def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
     # PyTorch を読むので, 使うときに読む
     from ml_provide.mask_results import NO_GROUPS
 
-    ungrouped = UNGROUPED if reason and NO_GROUPS in reason else None
+    words = CLASHED if clashed else UNGROUPED
+    ungrouped = words if reason and NO_GROUPS in reason else None
 
     return ungrouped
 
@@ -849,7 +862,8 @@ class Measures:
         if subject.other is not None and not other.get("measurement"):
             broken = await is_broken(self.problems, subject.other)
             why = text(other.get("reason"))
-            lost = BROKEN_OTHER if broken else ungrouped_reason(why) or why
+            ungrouped = ungrouped_reason(why, subject.clashed)
+            lost = BROKEN_OTHER if broken else ungrouped or why
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
         if is_first(question):
@@ -899,7 +913,7 @@ class Measures:
         """
         if error.status != 400:
             return None
-        ungrouped = ungrouped_reason(text(error.detail))
+        ungrouped = ungrouped_reason(text(error.detail), subject.clashed)
         if ungrouped is not None or not positive:
             return ungrouped
         stages = self.problems.owner.for_request(self.problems.seconds)
@@ -1254,6 +1268,8 @@ class Measures:
             return Measured(None, error.why.reason)
         except StageError as error:
             return unmeasured(error)
+        if grouped is not None:
+            subject = subject._replace(clashed=grouped.clashed)
         if current is not None:
             subject = subject._replace(digest=current.digest)
         elif lost := await run_in_threadpool(lost_folder, stored, question):

@@ -297,10 +297,13 @@ class Placed(NamedTuple):
 
 
 # まとまりなしで取り分けた評価用の画像に, 今の問題の表からまとまりを付けたもの.
-# shared は, 同じまとまりの画像が今の問題のデータにもあるか
+# shared は, 同じまとまりの画像が今の問題のデータにもあるか. clashed は, 名前が同じで
+# 中身の違う画像が今の問題のデータにあり, 表の行がどちらの画像かを決められないか (この
+# とき data はまとまりを付けていない)
 class Grouped(NamedTuple):
     data: EvaluationData
-    shared: bool
+    shared: bool = False
+    clashed: bool = False
 
 
 def place_data(
@@ -617,8 +620,8 @@ def with_groups(problem_file: str, data: EvaluationData) -> Optional[Grouped]:
     Returns
     ----------
     grouped: Optional[Grouped]
-        まとまりを付けたデータ. 画像と領域の組でないか, もうまとまりが付いているか,
-        表に無い評価用の画像があれば None
+        まとまりを付けたデータか, 名前が重なって付けられないこと. 画像と領域の組でな
+        いか, もうまとまりが付いているか, 表に無い評価用の画像があれば None
     """
     pair = pair_of(data)
     options = data.options or {}
@@ -631,22 +634,29 @@ def with_groups(problem_file: str, data: EvaluationData) -> Optional[Grouped]:
         if not table or images is None:
             return None
         held, learned = (
-            {stem_of(name) for name in image_contents(folder)}
+            {
+                stem_of(name): digest
+                for name, digest in image_contents(folder).items()
+            }
             for folder in (pair.images, Path(images).expanduser())
         )
     except Exception as error:
         # (手で直したファイルでは, 決まった例外にならない)
         LOGGER.warning("画像のまとまりを読めません: %s", error)
         return None
-    if not held <= table.keys():
+    # 番号を振り直したフォルダでは, 表の行は学習に使う画像を指す. 名前だけで合わせると,
+    # 評価用の画像に別の画像のまとまりが付く
+    if any(learned.get(name, held[name]) != held[name] for name in held):
+        return Grouped(data, clashed=True)
+    if not held.keys() <= table.keys():
         return None
     groups = {name: table[name] for name in sorted(held)}
-    others = {table.get(name) for name in learned - held}
+    others = {table.get(name) for name in learned.keys() - held.keys()}
     grouped = Grouped(
         data.model_copy(
             update={"options": {**options, GROUPS_OPTION: groups}}
         ),
-        not others.isdisjoint(groups.values()),
+        shared=not others.isdisjoint(groups.values()),
     )
 
     return grouped
