@@ -348,7 +348,7 @@ verification:
 | `ml.parts.N.keeps` | 何が手元に残れば、次に進めますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 必須 | `answers` (1 件ごとの答え), `work` (生成物), `scene` (観測の元になった状態), `solution` (良い解), `behavior` (動き方), `representation` (表現), `model` (モデル), `system` (複数の部品をつないだシステム), `foundation` (後の開発で使うもの), `finding` (分かったこと) |
 | `ml.parts.N.receives` | 何を受け取りますか | 文 | 任意 |  |
 | `ml.parts.N.what` | 何を出させますか | 文 | 必須 |  |
-| `ml.parts.N.materials` | 材料の種類はどれですか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `table` (表), `series` (時系列), `events` (イベントのログ), `image` (画像), `video` (動画), `wave` (音声や波形), `signal` (計測の生データ), `points` (点群), `geometry` (メッシュや図面), `graph` (グラフ), `field` (場), `text` (テキスト), `code` (コードや数式), `molecule` (分子や結晶), `trajectory` (軌跡), `model` (学習済みのモデル), `environment` (環境やシミュレータ), `rules` (数式や制約だけ) |
+| `ml.parts.N.materials` | 材料の種類はどれですか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `table` (表), `series` (時系列), `events` (イベントのログ), `image` (画像), `video` (動画), `capture` (カメラの位置と深度が分かる撮影), `wave` (音声や波形), `signal` (計測の生データ), `points` (点群), `geometry` (メッシュや図面), `graph` (グラフ), `field` (場), `text` (テキスト), `code` (コードや数式), `molecule` (分子や結晶), `trajectory` (軌跡), `model` (学習済みのモデル), `environment` (環境やシミュレータ), `rules` (数式や制約だけ) |
 | `ml.parts.N.arrival` | 材料と答えは、どのように届きますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `each` (1 件ごとに答えがある), `bag` (まとまりにだけ答えがあり、中の 1 つずつには無い), `whole` (データ全体で答えが 1 つだけある), `interactive` (答えは対話や操作の中で決まる), `single` (対象の 1 件だけに当てはめる), `stream` (途切れずに届く), `late` (正解が後から分かる), `varying` (1 件ごとに数や次元が違う), `unpaired` (入力と正解の対がそろわない), `sparse` (観測に抜けが多い) |
 | `ml.parts.N.shapes` | どんな形で出しますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `class` (クラス), `value` (連続値), `distribution` (分布), `score` (スコア), `dense` (位置ごとのクラス), `map` (位置ごとの値), `located` (箇所の指定), `latent` (潜在ベクトル), `tokens` (トークンの列), `text` (テキスト), `series` (時系列や波形), `image` (画像や動画), `set` (集合やグループ), `order` (順列やルート), `assignment` (割り当てや対応), `graph` (グラフや木), `field` (場を表す関数), `three_d` (3D の形), `drawing` (図面や CAD の操作列), `program` (プログラムや数式), `motion` (動作の系列), `plan` (計画や手順), `weights` (モデルの重み), `dataset` (データセット), `environment` (環境) |
 | `ml.parts.N.traits` | 出すものに付けたい条件はありますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `uncertainty` (不確かさを付ける), `conditioned` (指示や条件に合わせて変える), `several` (何通りも出す), `mixed` (形の違う出力どうしを整合させる), `streaming` (逐次に出す), `lawful` (必ず満たす制約がある) |
@@ -407,6 +407,7 @@ verification:
 | `ml.parts.N.demand.horizon` | 何日先までの需要の合計を予測しますか (予測期間の日数) | 数 | 任意 |  |
 | `ml.parts.N.demand.levels` | 学ぶ分位点の水準は何ですか | 数の並び | 任意 |  |
 | `ml.parts.N.task` | どの種類の問題ですか | 選べる値の 1 つ | 必須 | `classification` (分類), `regression` (回帰), `forecasting` (時系列の予測) |
+| `ml.parts.N.target.steps` | 1 度に何歩分の行動をまとめて出しますか | 数 | 任意 |  |
 | `ml.parts.N.target.column` | 目的変数はどれですか | 列の名前 | 必須 |  |
 | `ml.parts.N.target.extra` | 目的変数の他にも、まとめて予測する列はありますか | 列の名前の並び | 任意 |  |
 | `ml.parts.N.target.frame` | 座標はどの座標系で書かれていますか | 選べる値の 1 つ | 必須 | `pixel` (画像の画素の座標), `normalized` (画像の幅と高さで割った 0 から 1 の座標), `robot` (ロボットの座標), `pointcloud` (入力の点群の座標) |
