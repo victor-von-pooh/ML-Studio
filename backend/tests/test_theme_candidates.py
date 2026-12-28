@@ -30,6 +30,7 @@ from ml_studio.theme_candidates import (
     LATE,
     MAX_MODELS,
     MORE_ROWS,
+    NAME_CHARS,
     OTHER_ITEMS,
     OTHER_ROWS,
     PICK_AHEAD,
@@ -318,12 +319,14 @@ def test_three_models(lining: Lining) -> None:
     assert "90% 信頼区間より広げています" in found["report"]["width"]
     draft = found["draft"]
     assert draft["verdict"] == "good"
+    # はっきり良いことは, 限界には入れない
     assert PICKED.format(3) in draft["limits"]
+    assert "はっきり良い" not in "".join(draft["limits"])
     values = draft["evidence"][0]["text"]
     for words in (
-        "「深い木」が 0.920（",
-        "「木の束」が 0.700（",
-        "「浅い木」が 0.620（",
+        "「深い木」（エポック数 60）が 0.920（",
+        "「木の束」（エポック数 60）が 0.700（",
+        "「浅い木」（エポック数 20）が 0.620（",
         "前のモデルが 0.600（",
     ):
         assert words in values
@@ -487,6 +490,7 @@ def test_other_items(lining: Lining) -> None:
     assert set(rows_of(found)) == {"浅い木", "木の束", "森", "前のモデル"}
     (left,) = found["lineup"]["left"]
     assert left == {
+        "result": results[1],
         "name": "深い木",
         "reason": OTHER_ITEMS.format(HELD - 10, HELD),
     }
@@ -608,7 +612,9 @@ def test_late_models(lining: Lining, monkeypatch: pytest.MonkeyPatch) -> None:
     choose = {"kind": "choose"}
     found = lining.measured(problem, **choose)
     assert found["lineup"]["waiting"]
-    assert found["lineup"]["left"] == [{"name": "浅い木", "reason": LATE}]
+    assert found["lineup"]["left"] == [
+        {"result": results[0], "name": "浅い木", "reason": LATE}
+    ]
     words = WAITING.format("「浅い木」")
     assert words in found["undecided"]["reason"]
     assert words in found["draft"]["limits"]
@@ -928,6 +934,12 @@ def test_names() -> None:
         "別の案",
         "古い案 (1)",
         "古い案 (2)",
+    ]
+    # 長い名前は縮め, 縮めて同じになったら見分けられるようにする
+    long = [About("長" * 90, None, {})] * 2
+    assert distinct_names(long) == [
+        f"{'長' * (NAME_CHARS - 1)}… (1)",
+        f"{'長' * (NAME_CHARS - 1)}… (2)",
     ]
     configs: list[dict[str, Any]] = [
         {"trainer": {"epochs": 10}, "dataset": {"path": "/a"}},

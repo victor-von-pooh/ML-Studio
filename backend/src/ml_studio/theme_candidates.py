@@ -75,6 +75,11 @@ MAX_MODELS = 10
 # るので, もう一度測ると続きから受け取れる
 OTHERS_SECONDS = 300.0
 
+# 文に入れるモデルの名前の長さと, 根拠に残す値の文の長さの上限. 全て並べても, 根拠と限界に
+# 書ける長さを超えないようにするため
+NAME_CHARS = 40
+VALUES_CHARS = 1000
+
 # 差を覚えておく数の上限
 MAX_KEPT = 2048
 
@@ -258,8 +263,14 @@ def distinct_names(abouts: Sequence[About]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        abouts と同じ順の, 重ならない名前
+        abouts と同じ順の, 重ならない名前 (長い名前は, 初めの NAME_CHARS 文字まで)
     """
+    abouts = [
+        about._replace(name=f"{about.name[: NAME_CHARS - 1]}…")
+        if len(about.name) > NAME_CHARS
+        else about
+        for about in abouts
+    ]
     names = [about.name for about in abouts]
     for form in ("%m/%d %H:%M", "%m/%d %H:%M:%S"):
         counts = Counter(names)
@@ -721,41 +732,69 @@ def lineup_texts(
         く見えているおそれ), values (根拠に残す値の文), width (幅の決め方)
     """
     name, count = f"「{lineup['name']}」", lineup["models"]
-    found = []
+    # 選んだモデルが良いと言えることと, 言い切れない理由
+    good, doubts = [], []
     if lineup["apart"] is not None:
-        found.append(worded(APART, unit))
+        doubts.append(worded(APART, unit))
     else:
         sides = standings(lineup, "chosen", margin)
         if sides["missed"]:
-            found.append(AHEAD.format(listed(sides["missed"]), name))
+            doubts.append(AHEAD.format(listed(sides["missed"]), name))
         elif sides["unsure"]:
-            found.append(UNSURE.format(name, listed(sides["unsure"])))
+            doubts.append(UNSURE.format(name, listed(sides["unsure"])))
         elif sides["reached"]:
-            found.append(CLEAR.format(name))
+            good.append(CLEAR.format(name))
         if sides["even"] and not (sides["missed"] or sides["unsure"]):
-            found.append(EVEN.format(listed(sides["even"])))
+            good.append(EVEN.format(listed(sides["even"])))
     if lineup["waiting"]:
-        found.append(WAITING.format(listed(lineup["waiting"])))
-    limits = [PICKED.format(count), *found]
+        doubts.append(WAITING.format(listed(lineup["waiting"])))
+    limits = [PICKED.format(count), *doubts]
     left = [item["name"] for item in lineup["left"]]
     if left:
         limits.append(worded(UNLINED, unit).format(listed(left)))
     if lineup["more"]:
         shown = count - lineup["more"]
         limits.append(MORE_MODELS.format(shown, lineup["more"]))
-    values = "、".join(
-        f"「{row['name']}」が {shown_value(row['metric'])}"
-        for row in lineup["rows"]
-        if row["metric"]["value"] is not None
-    )
+    values = lined_values(lineup["rows"], True)
+    if len(values) > VALUES_CHARS:
+        values = lined_values(lineup["rows"], False)
     texts = {
-        "headline": "".join(found),
+        "headline": "".join([*good, *doubts]),
         "limits": limits,
         "values": LINED.format(values) if values else "",
         "width": WIDTH.format(count),
     }
 
     return texts
+
+
+def lined_values(rows: Sequence[Mapping[str, Any]], detailed: bool) -> str:
+    """
+    並べたモデルの値を, 根拠の文の中に並べる形にする関数
+
+    Parameters
+    ----------
+    rows: Sequence[Mapping[str, Any]]
+        並べたモデル
+    detailed: bool
+        違う設定も入れるか (名前の似たモデルを, 後で読んだ人が見分けられるように)
+
+    Returns
+    ----------
+    words: str
+        「「深い木」（木の深さ 8）が 0.842（0.807〜0.873）」を「、」でつないだもの
+    """
+    words = []
+    for row in rows:
+        if row["metric"]["value"] is None:
+            continue
+        settings = (
+            f"（{row['settings']}）" if detailed and row["settings"] else ""
+        )
+        value = shown_value(row["metric"])
+        words.append(f"「{row['name']}」{settings}が {value}")
+
+    return "、".join(words)
 
 
 def shown_value(entry: Mapping[str, Any]) -> str:

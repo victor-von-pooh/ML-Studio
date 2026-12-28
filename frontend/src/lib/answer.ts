@@ -220,6 +220,8 @@ export interface AnswerSource extends AnswerParts {
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
   measured_name?: string | null
+  /** 並べて比べたモデルの名前 (測った結果を重ねたときだけ入る. 並べなければ空) */
+  lined?: string[]
   draft: ConclusionDraft & {
     goal: string
     /** `texts` は問い方ごとの問いの文 */
@@ -332,6 +334,7 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     worsened,
     measurement: measured.measurement,
     measured_name: measured.name,
+    lined: measured.lineup?.rows.map((row) => row.name) ?? [],
     draft: { ...source.draft, ...draft },
   }
 }
@@ -450,8 +453,10 @@ export const keptAnswer = (source: AnswerSource): Conclusion | null =>
 export const replacedAnswer = (source: AnswerSource): Conclusion | null =>
   source.keeps ? null : previousOf(source)
 
-/** 前のモデルか方策と比べる問いで, 比べるものの下書き (1 行に 1 つ) */
-function comparedModels({ policy }: AnswerSource): string {
+/** 比べるものの下書き (1 行に 1 つ. モデルを並べて比べるか, 前のモデルか方策と比べる問いのほかは空) */
+function comparedModels({ measures, compares, policy, lined }: AnswerSource): string {
+  if (lined?.length) return lined.join('\n')
+  if (!measures || !compares) return ''
   const { thing } = wordsOf(policy)
   return `新しい${thing}\n前の${thing}`
 }
@@ -476,11 +481,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     positive: metric.positive?.value ?? '',
     better: metric.better,
     line: question?.line == null ? '' : String(question.line),
-    compare: question?.compare.length
-      ? question.compare.join('\n')
-      : source.measures && source.compares
-        ? comparedModels(source)
-        : '',
+    compare: question?.compare.length ? question.compare.join('\n') : comparedModels(source),
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
