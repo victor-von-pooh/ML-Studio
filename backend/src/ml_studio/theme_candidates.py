@@ -57,7 +57,7 @@ from ml_studio.theme_reports import (
 )
 from ml_studio.theme_results import Asked, Measured, Source, gap_reasons
 from ml_studio.theme_rivals import EDGE_KEY
-from ml_studio.theme_settings import apart_settings
+from ml_studio.theme_settings import apart_models, apart_settings, model_mark
 from ml_studio.theme_units import reply_unit, worded
 from ml_studio.theme_widths import (
     gap_view,
@@ -153,11 +153,13 @@ WIDTH = (
 
 
 # モデルの呼び方. name は実験の名前 (分からなければ推論パッケージの名前), made は学習を
-# 始めた時刻, config は学習の設定 (読めなければ空)
+# 始めた時刻, config は学習の設定 (読めなければ空), model は使ったモデルの定義を見分け
+# る値 (model_mark の値. 読めなければ空)
 class About(NamedTuple):
     name: str
     made: Optional[str]
     config: dict[str, Any]
+    model: Mapping[str, Any] = {}
 
 
 # 同じ件で測ったかを見分ける値. size は測った件の数, version は評価とデータのバージョ
@@ -1108,7 +1110,9 @@ class Candidates:
             # 名前だけでも分かれば, 設定が残っていなくても名前で並べる
             LOGGER.warning("実験を読めません (状態 %s)", error.status)
             return about
-        about = about._replace(config=mapping(run.get("config")))
+        about = about._replace(
+            config=mapping(run.get("config")), model=model_mark(run)
+        )
         self.abouts[item["id"]] = about
 
         return about
@@ -1342,7 +1346,13 @@ class Candidates:
         settings = await run_in_threadpool(
             apart_settings, [about.config for about in abouts]
         )
-        told = dict(zip(names, map(shown_settings, settings), strict=True))
+        models_apart = apart_models([about.model for about in abouts])
+        told = {
+            number: shown_settings([*model, *rest])
+            for number, model, rest in zip(
+                names, models_apart, settings, strict=True
+            )
+        }
         place = (stages, loaded)
         try:
             rows = [

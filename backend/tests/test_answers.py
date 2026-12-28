@@ -165,6 +165,8 @@ class Answers:
         self.spec: Optional[dict[str, Any]] = {"name": "mlp"}
         self.jobs: dict[str, Optional[str]] = {}
         self.configs: dict[str, dict[str, Any]] = {}
+        # 実験の詳細のうち, 設定のほかの項目 (使ったモデルの定義など)
+        self.runs: dict[str, dict[str, Any]] = {}
         self.names: dict[str, str] = {}
         self.progress: list[str] = []
         self.reads: list[str] = []
@@ -657,7 +659,7 @@ class Answers:
             self.guard("run")
             if name not in self.configs:
                 raise HTTPException(404, "無い実験")
-            return {"config": self.configs[name]}
+            return {"config": self.configs[name], **self.runs.get(name, {})}
 
         return stage
 

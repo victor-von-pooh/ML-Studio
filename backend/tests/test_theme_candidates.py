@@ -45,7 +45,7 @@ from ml_studio.theme_candidates import (
 )
 from ml_studio.theme_measures import CHANGED_ROWS
 from ml_studio.theme_reports import WIDTH_NOTE
-from ml_studio.theme_settings import apart_settings
+from ml_studio.theme_settings import apart_models, apart_settings, model_mark
 from ml_studio.theme_widths import (
     gap_view,
     quantile,
@@ -907,6 +907,82 @@ def test_false_claims() -> None:
     assert wrong / trials <= SIGNIFICANCE
     # 広げなければ, どれかより良いと言い過ぎる
     assert plain / trials > SIGNIFICANCE
+
+
+def test_model_definitions(lining: Lining) -> None:
+    """
+    設定が同じでも, 使ったモデルの定義が違えば, 表と根拠でどれかを見分けられることを
+    確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = lining.start()
+    lining.build(problem, hits_of(62), hits_of(92), hits_of(70))
+    lining.configs = {job: {"trainer": {"epochs": 20}} for job in RUNS}
+    lining.runs = {
+        job: {"model": {"name": "mlp", "sha256": job}, "parameter_count": size}
+        for job, size in zip(RUNS, (1200, 45000, 1200), strict=True)
+    }
+    found = lining.measured(problem, line=0.5)
+    rows = rows_of(found)
+    assert [rows[name]["settings"] for name in RUNS.values()] == [
+        "パラメータ数 1,200",
+        "パラメータ数 45,000",
+        "パラメータ数 1,200",
+    ]
+    assert (
+        "「深い木」（パラメータ数 45,000）が 0.920（"
+        in (found["draft"]["evidence"][0]["text"])
+    )
+
+
+def test_apart_models() -> None:
+    """
+    モデルの定義の違いを, 名前か, 大きさか, 作った順で言い表すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+
+    def told(*models: tuple[Optional[str], Optional[str], Any]) -> Any:
+        return apart_models(
+            [
+                model_mark(
+                    {
+                        "model": {"name": name, "sha256": digest},
+                        "parameter_count": size,
+                    }
+                )
+                for name, digest, size in models
+            ]
+        )
+
+    assert told(("mlp", "a", 9), ("mlp", "a", 9)) == [[], []]
+    assert told(("mlp", "a", 9), ("cnn", "b", 9), (None, None, None)) == [
+        ["モデルの定義 mlp"],
+        ["モデルの定義 cnn"],
+        [],
+    ]
+    # 名前も大きさも同じなら, 古いものから番号を振る
+    assert told(("mlp", "b", 9), ("mlp", "a", 9), ("mlp", "b", 9)) == [
+        ["モデルの定義 1 通り目"],
+        ["モデルの定義 2 通り目"],
+        ["モデルの定義 1 通り目"],
+    ]
+    # 実験の記録が残っていなければ, 何も書かない
+    assert apart_models([{}, model_mark({"model": None})]) == [[], []]
 
 
 def test_names() -> None:

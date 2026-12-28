@@ -25,6 +25,17 @@ function NumberCell({ value, width }: { value: string; width: string | null }) {
   )
 }
 
+/** 差と幅と, その向き */
+function GapCell({ row }: { row: LineupRow }) {
+  const side = row.side === null ? null : SIDES[row.side]
+  return (
+    <>
+      {row.gap !== null && <NumberCell value={row.gap} width={row.gap_width} />}
+      {side !== null && <span className={`block text-[13px] ${side.className}`}>{side.text}</span>}
+    </>
+  )
+}
+
 /** モデルを選ぶボタンと, その名前 */
 function ModelChoice({
   group,
@@ -55,7 +66,7 @@ function ModelChoice({
         onChange={onChoose}
         className="size-4 shrink-0 translate-y-0.5 accent-accent"
       />
-      <span className="min-w-0 break-words">{name}</span>
+      <span className="min-w-0 wrap-anywhere">{name}</span>
     </label>
   )
 }
@@ -76,7 +87,6 @@ function ModelRow({
 }) {
   const id = useId()
   const { result } = row
-  const side = row.side === null ? null : SIDES[row.side]
   return (
     <tr className={`border-t border-line align-baseline ${checked ? 'bg-accent-soft' : ''}`}>
       <th scope="row" className="py-2 pr-4 pl-2 text-left font-normal text-ink">
@@ -103,12 +113,16 @@ function ModelRow({
         ) : (
           <NumberCell value={row.value} width={row.width} />
         )}
-      </td>
-      <td className="py-2 pr-2 text-ink tabular-nums">
-        {row.gap !== null && <NumberCell value={row.gap} width={row.gap_width} />}
-        {side !== null && (
-          <span className={`block text-[13px] ${side.className}`}>{side.text}</span>
+        {/* 狭い画面では 3 列が入らないので, 差は値の下に出す */}
+        {row.gap !== null && (
+          <span className="mt-1 block sm:hidden">
+            <span className="block text-[13px] text-ink-2">差</span>
+            <GapCell row={row} />
+          </span>
         )}
+      </td>
+      <td className="py-2 pr-2 text-ink tabular-nums max-sm:hidden">
+        <GapCell row={row} />
       </td>
     </tr>
   )
@@ -129,6 +143,7 @@ function ModelTable({
   onChoose: (result: string) => void
 }) {
   const names = useScreenNames()
+  const gap = lineup.compares ? '前のモデルとの差' : '選んでいるモデルとの差'
   return (
     <table className="w-full text-[15px]">
       <thead>
@@ -138,9 +153,10 @@ function ModelTable({
           </th>
           <th scope="col" className="pr-4 pb-1.5 text-left font-normal">
             {`${lineup.metric}（${nameOf(names?.betters, lineup.better)}）`}
+            <span className="block sm:hidden">{gap}</span>
           </th>
-          <th scope="col" className="pr-2 pb-1.5 text-left font-normal">
-            {lineup.compares ? '前のモデルとの差' : '選んでいるモデルとの差'}
+          <th scope="col" className="pr-2 pb-1.5 text-left font-normal max-sm:hidden">
+            {gap}
           </th>
         </tr>
       </thead>

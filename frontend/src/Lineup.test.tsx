@@ -155,13 +155,26 @@ it('並べた値と差と違う設定を出し, 初めは今までと同じモ�
   expect(lined.getByTestId('lineup-headline')).toHaveTextContent(UNSURE)
   expect(radio('深い木')).toBeChecked()
   expect(radio('深い木')).toHaveAccessibleDescription('木の深さ 8')
-  const rows = lined.getAllByRole('row').map((row) => row.textContent)
-  expect(rows).toEqual([
-    'モデル誤差（小さいほど良い）前のモデルとの差',
-    '深い木木の深さ 80.3200.280〜0.360-0.080-0.130〜-0.030はっきり良い',
-    '浅い木木の深さ 20.3300.290〜0.370-0.070-0.150〜0.010はっきりしない',
-    '前のモデル0.4000.360〜0.440',
+  const cells = lined.getAllByRole('row').map((row) => {
+    const [name, , gap] = Array.from((row as HTMLTableRowElement).cells).map(
+      (cell) => cell.textContent,
+    )
+    return [name, gap]
+  })
+  expect(cells).toEqual([
+    ['モデル', '前のモデルとの差'],
+    ['深い木木の深さ 8', '-0.080-0.130〜-0.030はっきり良い'],
+    ['浅い木木の深さ 2', '-0.070-0.150〜0.010はっきりしない'],
+    ['前のモデル', ''],
   ])
+  const shown = lined.getAllByRole('row').map((row) => row.textContent)
+  for (const [place, value] of [
+    '誤差（小さいほど良い）',
+    '0.3200.280〜0.360',
+    '0.3300.290〜0.370',
+    '0.4000.360〜0.440',
+  ].entries())
+    expect(shown[place]).toContain(value)
   // 前のモデルは, 並んでいても答えの元には選べない
   expect(lined.getAllByRole('radio')).toHaveLength(3)
   expect(radio('別の行の木')).toHaveAccessibleDescription(REASON)
