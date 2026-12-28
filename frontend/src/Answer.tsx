@@ -4,10 +4,12 @@ import type { ReactNode } from 'react'
 
 import {
   EMPTY_DRAFT,
+  REPICKED,
   answerBody,
   askedOf,
   classesOf,
   draftAfter,
+  draftPicked,
   editDraft,
   evaluationOf,
   evidenceOf,
@@ -38,6 +40,7 @@ import {
   verdictOf,
   withLineNotes,
   withMeasured,
+  withPicked,
   withSeen,
   withoutAnswer,
   withoutNext,
@@ -53,6 +56,7 @@ import {
 import { CarryCard } from './CarryCard'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
+import { LineupCard } from './Lineup'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
@@ -121,17 +125,22 @@ export interface AnswerActions {
 type Change = <Key extends keyof AnswerForm>(key: Key, value: AnswerForm[Key]) => void
 
 /** 画面の元の値を読む (名前の表も一緒に読み, 欄に名前でない値が一瞬出ないようにする) */
-async function readSource(project: string, signal?: AbortSignal): Promise<Reply<AnswerSource>> {
+async function readSource(
+  project: string,
+  chosen: string | undefined,
+  signal?: AbortSignal,
+): Promise<Reply<AnswerSource>> {
+  const query = chosen === undefined ? '' : `?chosen=${encodeURIComponent(chosen)}`
   const [reply] = await Promise.all([
     callStudio<AnswerSource>(
       'GET',
-      `/problems/${encodeURIComponent(project)}/answer`,
+      `/problems/${encodeURIComponent(project)}/answer${query}`,
       undefined,
       signal,
     ),
     loadScreenNames(),
   ])
-  return reply
+  return reply.ok ? { ...reply, body: withPicked(reply.body, chosen) } : reply
 }
 
 /** 根拠の 1 つ (名前と日時と見た数を出し, 中身を開くリンクを付ける. 測った結果は開く画面が無いので文だけ) */
@@ -604,7 +613,10 @@ function Undecided({
 
 /** 測って答える問いでの言い方 (`ground` は何で測るか. 1 つ目の問いでは, 比べたとは書かない) */
 const outdatedTexts = (source: AnswerSource, ground: string): OutdatedTexts => ({
-  result: [wordsOf(source.policy).changed, '前の結果を見て'],
+  result:
+    source.models > 1
+      ? [REPICKED, '替わる前の結果を見て']
+      : [wordsOf(source.policy).changed, '前の結果を見て'],
   measured: [
     source.compares ? '前のモデルとの比較を測り終えました。' : `${ground}で測り終えました。`,
     '測り終える前に',
@@ -666,7 +678,7 @@ export function AnswerPage({ project, ...actions }: { project: string } & Answer
   const [version, setVersion] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    void readSource(project, controller.signal).then((reply) => {
+    void readSource(project, readDraft(project).chosen, controller.signal).then((reply) => {
       if (!controller.signal.aborted) setLoad({ version, reply })
     })
     return () => controller.abort()
@@ -743,6 +755,8 @@ function comparedReason(texts: ComparedTexts, source: AnswerSource, before: Conc
  */
 function replacedReason(source: AnswerSource, before: Conclusion, written: boolean): string {
   if (isPending(source)) return ''
+  if (source.chosen !== undefined)
+    return written ? '' : '選んだモデルの結果から、下書きを作り直しました。'
   if (source.renewed)
     return written
       ? `前に確定した後に、${wordsOf(source.policy).renewed}。`
@@ -776,7 +790,9 @@ function Ready({
   const names = useScreenNames()
   // 元の値 (ほかの画面で変わっていたら読み直す) と, 触った欄の値. 触っていない欄は元の値に合わせて替わる
   const [loaded, setLoaded] = useState(first)
-  const [draft, setDraft] = useState(() => settleNext(first, readDraft(project)))
+  const [draft, setDraft] = useState(() =>
+    draftPicked(first, settleNext(first, readDraft(project))),
+  )
   // 測り終えた結果は, 欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は, 測った結果では替わらない
   const measuring = useMeasured(project, loaded, formOf(loaded, draft))
   const source = withLineNotes(withMeasured(loaded, measuring.measured), draft)
@@ -807,8 +823,27 @@ function Ready({
 
   /** 方策を動かし始めた後に, 環境を確かめたことが入ったテーマを読み直す (欄に書いた文は残る) */
   const reload = async () => {
-    const reply = await readSource(project)
+    const reply = await readSource(project, loaded.chosen)
     if (reply.ok) setLoaded(reply.body)
+  }
+
+  const [pickFailure, setPickFailure] = useState<string | null>(null)
+  // 並べた表で選んだばかりで, 画面の値を読み直しているモデル (読み直し終えたら null)
+  const [picking, setPicking] = useState<string | null>(null)
+  /** 答えの元にするモデルを, 並べた表で選んだものに替える (欄に書いた文は残る) */
+  const pickModel = async (result: string) => {
+    setPicking(result)
+    setPickFailure(null)
+    const reply = await readSource(project, result)
+    if (reply.ok) {
+      setLoaded(reply.body)
+      setDraft((before) => {
+        const next = draftPicked(reply.body, before)
+        writeDraft(project, next)
+        return next
+      })
+    } else setPickFailure(reply.message)
+    setPicking(null)
   }
 
   const post = (body: AnswerBody) =>
@@ -830,7 +865,7 @@ function Ready({
     let reply = await post(sent)
     if (!reply.ok && reply.status === 409) {
       // ほかの画面で直されたか, 推論の結果が新しくなったか, 前に送った返事が届いていなかった
-      const again = await readSource(project)
+      const again = await readSource(project, source.chosen)
       const now = again.ok ? again.body : null
       if (now?.theme && isSaved(source, sent, now)) {
         // 送った内容はもう残っている. 続きの, 次の問いへ進むことだけを行う
@@ -844,6 +879,7 @@ function Ready({
         reply = await post({
           revision: now.theme.revision,
           result: now.result?.id ?? null,
+          ...(now.chosen === undefined ? {} : { chosen: now.chosen }),
           measurement: null,
           // 送ったときに画面に出していた問題から始める (その後に替わっていれば断ってもらう)
           previous: conclusion === null || conclusion.carries === 'previous' ? previous : null,
@@ -858,7 +894,7 @@ function Ready({
         if (changed.length > 0) {
           setChanges(changed)
           setLoaded(now)
-          edit(draftAfter(source, draft, now))
+          edit(draftPicked(now, draftAfter(source, draft, now)))
           setChecked(false)
           setSending({ status: 'idle' })
           bringNotice()
@@ -925,7 +961,7 @@ function Ready({
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
-  const waiting = measuring.waiting && !busy
+  const waiting = (measuring.waiting || picking !== null) && !busy
   const waitingText =
     !waiting || measuring.measured !== null
       ? null
@@ -1059,15 +1095,26 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' && source.measures && source.compares && !source.sided && (
-          <MarginField
-            metric={evaluationOf(source).metric}
-            value={form.margin}
-            error={errors.margin}
-            onChange={(value) => change('margin', value)}
-          />
-        )}
+        {form.kind === 'choose' &&
+          source.measures &&
+          (source.compares || source.models > 1) &&
+          !source.sided && (
+            <MarginField
+              metric={evaluationOf(source).metric}
+              value={form.margin}
+              error={errors.margin}
+              onChange={(value) => change('margin', value)}
+            />
+          )}
       </Card>
+
+      <LineupCard
+        source={source}
+        measuring={measuring}
+        picking={picking}
+        failure={pickFailure}
+        onChoose={(result) => void pickModel(result)}
+      />
 
       {source.trial ? (
         <TrialsCard

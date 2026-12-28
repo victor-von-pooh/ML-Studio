@@ -29,6 +29,7 @@ from ml_quest.conclusion import difference_side, guard_state
 from ml_studio.stages import StageClient, StageError, text
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_period import PERIOD_METHOD
+from ml_studio.theme_widths import widened_gap
 
 LOGGER = logging.getLogger(__name__)
 
@@ -233,6 +234,7 @@ async def positive_edges(
     number: str,
     seconds: float,
     dropped: bool,
+    models: int = 1,
 ) -> list[Edge]:
     """
     当たりのある問題のモデルを, いつも当たりを返すやり方などと比べる関数
@@ -251,6 +253,8 @@ async def positive_edges(
         測り終えるのを待つ秒数
     dropped: bool
         守る線を守れないので, もう外したやり方があるか
+    models: int = 1
+        並べて比べるモデルの数. 差の幅をこれに合わせて広げる
 
     Returns
     ----------
@@ -277,7 +281,7 @@ async def positive_edges(
     for index, rival in enumerate(rivals):
         if not keeps_guards(rival):
             continue
-        gap = ml_quest.difference(content, rival, main["name"], main["form"])
+        gap = widened_gap(content, rival, main["name"], main["form"], models)
         rival.pop("items")
         rival.update(id=f"{number}-simple-{index}", notes=[])
         edges.append(Edge(difference_side(gap, main["better"]), rival))
@@ -314,7 +318,7 @@ def found_side(
 
 
 async def gap_side(
-    stages: StageClient, number: str, other: str, better: str
+    stages: StageClient, number: str, other: str, better: str, models: int = 1
 ) -> tuple[Optional[str], Optional[str]]:
     """
     測ったモデルと, 同じ行で測ったやり方との差が, 良い側か悪い側かを求める関数
@@ -329,6 +333,8 @@ async def gap_side(
         やり方を測った結果の番号
     better: str
         測る項目の向き
+    models: int = 1
+        並べて比べるモデルの数. 差の幅をこれに合わせて広げる
 
     Returns
     ----------
@@ -349,6 +355,15 @@ async def gap_side(
         )
     )
     side = found_side(found, better)
+    # 広げた幅でもはっきりしないことに変わりは無いので, はっきりしているときだけ求め直す
+    if models > 1 and side[0] in ("reached", "missed"):
+        first, second = [
+            mapping(await stages.get("infer", f"/measurements/{name}"))
+            for name in (number, other)
+        ]
+        main = first["metrics"][0]
+        gap = widened_gap(first, second, main["name"], main["form"], models)
+        side = str(difference_side(gap, better)), None
 
     return side
 
@@ -437,7 +452,11 @@ def harder(first: Edge, second: Edge) -> Edge:
 
 
 async def other_edges(
-    stages: StageClient, number: str, others: Sequence[str], better: str
+    stages: StageClient,
+    number: str,
+    others: Sequence[str],
+    better: str,
+    models: int = 1,
 ) -> list[Edge]:
     """
     推論の段階が選ばなかった簡単なやり方のうち, 守る線を守れるものと比べる関数
@@ -454,6 +473,8 @@ async def other_edges(
         やり方を測った結果の番号
     better: str
         測る項目の向き
+    models: int = 1
+        並べて比べるモデルの数
 
     Returns
     ----------
@@ -469,7 +490,9 @@ async def other_edges(
     for other in others:
         found = mapping(await stages.get("infer", f"/measurements/{other}"))
         if keeps_guards(found):
-            side, reason = await gap_side(stages, number, other, better)
+            side, reason = await gap_side(
+                stages, number, other, better, models
+            )
             edges.append(Edge(side, {"notes": [], **found}, reason))
 
     return edges
@@ -481,6 +504,7 @@ async def hardest_edge(
     bundle: str,
     evaluation: Mapping[str, Any],
     seconds: float,
+    models: int = 1,
 ) -> Edge:
     """
     守る線を守れる簡単なやり方のうち, 一番手強いものと比べる関数
@@ -497,6 +521,8 @@ async def hardest_edge(
         測るときに送った評価
     seconds: float
         測り終えるのを待つ秒数
+    models: int = 1
+        並べて比べるモデルの数
 
     Returns
     ----------
@@ -517,7 +543,7 @@ async def hardest_edge(
     edges, dropped = [], False
     if chosen is not None and keeps_guards(chosen):
         side, reason = await gap_side(
-            stages, number, chosen["id"], main["better"]
+            stages, number, chosen["id"], main["better"], models
         )
         edges = [Edge(side, chosen, reason)]
     elif chosen is not None:
@@ -527,11 +553,13 @@ async def hardest_edge(
             for other in simple.get("candidates", [])
             if other != chosen["id"]
         ]
-        edges = await other_edges(stages, number, others, main["better"])
+        edges = await other_edges(
+            stages, number, others, main["better"], models
+        )
     counted = [main, *guards] if dropped else [main]
     if any(entry["name"] in POSITIVE_METRICS for entry in counted):
         edges += await positive_edges(
-            stages, bundle, evaluation, number, seconds, dropped
+            stages, bundle, evaluation, number, seconds, dropped, models
         )
     elif chosen is None:
         return Edge(None, None, text(simple.get("reason")))
@@ -548,6 +576,7 @@ async def with_edge(
     bundle: str,
     evaluation: Mapping[str, Any],
     seconds: float,
+    models: int = 1,
 ) -> dict[str, Any]:
     """
     測る API の返事に, 簡単なやり方よりはっきり良いかを足す関数
@@ -564,6 +593,8 @@ async def with_edge(
         測るときに送った評価
     seconds: float
         測り終えるのを待つ秒数
+    models: int = 1
+        並べて比べるモデルの数. 簡単なやり方との差の幅を, これに合わせて広げる
 
     Returns
     ----------
@@ -575,7 +606,9 @@ async def with_edge(
     simple = mapping(reply.get("simple"))
     chosen = simple.get("measurement")
     try:
-        edge = await hardest_edge(stages, reply, bundle, evaluation, seconds)
+        edge = await hardest_edge(
+            stages, reply, bundle, evaluation, seconds, models
+        )
     except (KeyError, StageError, ValueError) as error:
         # (KeyError と ValueError は, 返事の形が違うとき)
         LOGGER.warning("簡単なやり方と比べられません: %r", error)

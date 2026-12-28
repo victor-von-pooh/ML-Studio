@@ -765,7 +765,8 @@ class QuestionDraft(Record):
 # まだテーマに付いていないときだけ送る. revision は人が見ていたテーマの
 # バージョンで, 付いていなければ送らない. conclusion を送らなければ, 前に
 # 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
-# だけを確定する. result は人が見ていた推論の結果, measurement は前のモデルと
+# だけを確定する. result は人が見ていた推論の結果, chosen は並べたモデルから人が選ん
+# だもの (選んでいなければ送らない. 送れば result と同じ), measurement は前のモデルと
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
 # 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
 # 引き継ぐモデルを選んだときと, 前に確定した答えで選んだ前のモデルから次の問いを
@@ -773,6 +774,7 @@ class QuestionDraft(Record):
 class AnswerInput(Record):
     revision: Optional[str] = None
     result: Optional[Identifier] = None
+    chosen: Optional[Identifier] = None
     measurement: Optional[Identifier] = None
     previous: Optional[Identifier] = None
     goal: OptionalText = None
@@ -785,13 +787,15 @@ class AnswerInput(Record):
 # 評価用の行で測るときに送る項目. kind, line, margin は書きかけの問いのもの.
 # evaluation は, 問題がまだテーマに付いていないときだけ送る, 書きかけの評価 (答え
 # を確定するときと同じもの). reuse は, 測った結果を出している画面で線や問い方だけ
-# を直したときに真にして, 測り直さずに答えだけを求め直す
+# を直したときに真にして, 測り直さずに答えだけを求め直す. chosen は, 並べたモデルから
+# 人が選んだものの, 推論の結果の識別子 (選んでいなければ None)
 class MeasureInput(Record):
     kind: Kind
     line: Optional[Number] = None
     margin: Optional[Margin] = None
     evaluation: Optional[EvaluationInput] = None
     reuse: bool = False
+    chosen: Optional[Identifier] = None
 
 
 # 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が

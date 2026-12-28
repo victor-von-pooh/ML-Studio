@@ -5,6 +5,7 @@ import {
   measureBody,
   type AnswerForm,
   type AnswerSource,
+  type Lineup,
   type MeasureBody,
   type Measured,
 } from './answer'
@@ -69,6 +70,11 @@ export interface Measuring {
   starting: boolean
   /** 今の問い方と線での答えがまだ届いていないか */
   waiting: boolean
+  /**
+   * 同じ問題で作ったモデルを並べた様子 (並べないか, まだなら null). モデルを選び直しても表が消えないように,
+   * 次の結果が届くまで前のものを残す
+   */
+  lineup: Lineup | null
   /** ML-Studio から返事を受け取れなかった理由 (受け取れていれば null) */
   failure: string | null
   /** もう一度測る */
@@ -81,8 +87,13 @@ interface Received {
   asked: string
   count: number
   measured: Measured | null
+  lineup: Lineup | null
   failure: string | null
 }
+
+/** 元の値が, 同じ並びからモデルを選び直しただけで替わったか (前に測った結果をそのまま使える) */
+const isRepicked = (before: AnswerSource, now: AnswerSource): boolean =>
+  now.chosen !== undefined && now.chosen !== before.chosen
 
 /**
  * 評価用の行で測った結果を受け取る
@@ -106,18 +117,21 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
     const controller = new AbortController()
     const send = async () => {
       const { current } = started
-      const reuse = current?.source === source && current.count === count
+      const reuse =
+        current?.count === count &&
+        (current.source === source || isRepicked(current.source, source))
       started.current = { source, count }
       const body = { ...(JSON.parse(asked) as MeasureBody), reuse }
       const reply = await readMeasured(project, body, controller.signal)
       if (controller.signal.aborted) return
-      setReceived({
+      setReceived((before) => ({
         source,
         asked,
         count,
         measured: reply.ok ? reply.body : null,
+        lineup: reply.ok ? reply.body.lineup : (before?.lineup ?? null),
         failure: reply.ok ? null : reply.message,
-      })
+      }))
     }
     const timer = setTimeout(() => void send(), started.current === null ? 0 : WAIT)
     return () => {
@@ -138,6 +152,7 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
     measured,
     starting,
     waiting: starting || (source.measures && (measured === null || now?.asked !== asked)),
+    lineup: source.models > 1 ? (received?.lineup ?? null) : null,
     failure: now?.failure ?? null,
     retry: () => setCount((before) => before + 1),
   }

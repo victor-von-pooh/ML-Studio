@@ -133,12 +133,12 @@ class Answers:
         # 受けた書き込みの並び, 分析の手順とモデルの定義と学習の設定の引き継ぎを頼まれた内容,
         # モデルの作成・選定の段階が返す, 引き継いだ定義 (無ければ None), 推論の結果
         # の実験 (書いていない結果は JOB), 実験ごとの学習の設定 (書いていない実験は,
-        # 記録が無いものとする), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
+        # 記録が無いものとする), 実験の名前 (書いていない実験は決定木), 進みを読まれた問題, 推論の結果を読まれた問題, 推論まで済んで
         # いるか, 推論の結果がある問題, 評価に使う行を取り分ける操作 (推論
         # パッケージと送られた内容を受け取る. 無ければ, 推論パッケージが無い
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
         # パッケージが無いものとする), 推論の結果の推論パッケージ (書いていない
-        # 結果は b-1), 推論の結果の中身に足す項目, 推論パッケージに足す項目, 推論
+        # 結果は b-1), 登録してある推論パッケージ, 推論の結果の中身に足す項目, 推論パッケージに足す項目, 推論
         # パッケージが入力に使う列 (書いていなければ, 説明を返さない), 推論パッケ
         # ージのフォルダ (書いていなければ, 場所を返さない)
         self.problems: dict[str, dict[str, Any]] = {
@@ -165,6 +165,9 @@ class Answers:
         self.spec: Optional[dict[str, Any]] = {"name": "mlp"}
         self.jobs: dict[str, Optional[str]] = {}
         self.configs: dict[str, dict[str, Any]] = {}
+        # 実験の詳細のうち, 設定のほかの項目 (使ったモデルの定義など)
+        self.runs: dict[str, dict[str, Any]] = {}
+        self.names: dict[str, str] = {}
         self.progress: list[str] = []
         self.reads: list[str] = []
         self.concluded = False
@@ -173,6 +176,7 @@ class Answers:
         self.widen: Optional[Split] = None
         self.meter: Any = None
         self.bundles: dict[str, str] = {}
+        self.registered = ["b-1"]
         self.detail: dict[str, Any] = {}
         self.described: dict[str, Any] = {}
         self.columns: dict[str, list[str]] = {}
@@ -544,11 +548,12 @@ class Answers:
             self.guard("results")
             return [
                 {
-                    "id": "b-1",
+                    "id": bundle,
                     "name": "解約の予測",
                     "problem_id": self.solved,
                     **self.described,
                 }
+                for bundle in self.registered
             ]
 
         @stage.get("/bundles/{bundle}")
@@ -637,7 +642,7 @@ class Answers:
                 "id": job,
                 "project_id": "p-1",
                 "run_id": RUN if job == JOB else f"{job}/2026-11-02/09-00-00",
-                "run": {"name": "決定木"},
+                "run": {"name": self.names.get(job, "決定木")},
                 "created_at": "2026-11-01T09:00:00+09:00",
             }
 
@@ -654,7 +659,7 @@ class Answers:
             self.guard("run")
             if name not in self.configs:
                 raise HTTPException(404, "無い実験")
-            return {"config": self.configs[name]}
+            return {"config": self.configs[name], **self.runs.get(name, {})}
 
         return stage
 

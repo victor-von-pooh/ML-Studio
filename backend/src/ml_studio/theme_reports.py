@@ -70,6 +70,7 @@ from ml_studio.theme_results import (
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 from ml_studio.theme_settings import SETTINGS_KEY
 from ml_studio.theme_units import ROWS, reply_unit, worded
+from ml_studio.theme_widths import PLAIN_KEY
 
 # クラスを決めて測った項目の, 画面の名前
 CLASS_TITLE = "「{}」の {}"
@@ -389,6 +390,10 @@ UNKNOWN_GUARD = "守る線（{}）を確かめられません。{}"
 
 # 幅の決め方の文
 WIDTH_NOTE = "幅は 90% 信頼区間です。"
+
+# この問題で作ったモデルを並べて比べた様子を, 返事に残すときの名前 (中身は
+# theme_candidates が作る. モデルが 1 つなら無い)
+LINEUP_KEY = "lineup"
 
 
 # 差を言うときの語. more は値が大きいとき, less は小さいとき (「高く」と「高い」の
@@ -1309,7 +1314,8 @@ def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
     if rival is None:
         return None
     entry = rival["metrics"][0]
-    ends = (entry["low"], entry["high"])
+    # やり方は選んでいないので, モデルの数に合わせて広げる前の幅で見る
+    ends = tuple(entry.get(PLAIN_KEY) or (entry["low"], entry["high"]))
     if entry["low"] is None:
         ends = (entry["value"], entry["value"])
     side = str(side_of(*ends, line, entry["better"]))
@@ -2123,8 +2129,8 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
         と, 新しいモデルと差に付いた知らせと, 期間で測ったために気を付けることと,
-        外した行の偏りと, 同じまとまりの画像が学習にもあること (同じ文は 1 つにま
-        とめる)
+        外した行の偏りと, 同じまとまりの画像が学習にもあることと, モデルを並べて選
+        んだために値が良く見えているおそれ (同じ文は 1 つにまとめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -2140,6 +2146,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *learned_notes(reply),
         *effect_notes(reply),
         *([SHARED_GROUPS] if reply.get("shared_groups") else []),
+        *mapping(reply.get(LINEUP_KEY)).get("limits", [])[:1],
     ]
     found = list(dict.fromkeys(notes))
 
@@ -2258,10 +2265,29 @@ def report_view(
         "rows": table_rows(reply),
         "guards": guard_texts(reply),
         "notes": measured_notes(reply),
-        "width": WIDTH_NOTE,
+        "width": width_note(reply),
     }
 
     return report
+
+
+def width_note(reply: Mapping[str, Any]) -> str:
+    """
+    幅の決め方の文を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    note: str
+        モデルを並べて比べたときは, 数に合わせて幅を広げたこと
+    """
+    note = str(mapping(reply.get(LINEUP_KEY)).get("width", WIDTH_NOTE))
+
+    return note
 
 
 def measured_draft(reply: Mapping[str, Any]) -> str:
@@ -2280,6 +2306,8 @@ def measured_draft(reply: Mapping[str, Any]) -> str:
     """
     answer = mapping(reply.get("answer"))
     head = CHOICE_HEADS.get(str(answer.get("answer")), "")
+    # モデルを並べて選んだときは, 選んだモデルの名前を書く
+    head = answer.get("head") or head
     reasons = "".join(
         reason for reason in answer.get("reasons", []) if reason != BETTER
     )
@@ -2300,16 +2328,19 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
     Returns
     ----------
     cautions: list[str]
-        前のモデルと比べていないことと, 測った結果を読むときの注意. 前のモデル
-        が無い 1 つ目の問いでは, 測った結果を読むときの注意だけ
+        前のモデルと比べていないことと, 測った結果を読むときの注意と, 並べたほかの
+        モデルとの差で言えること. 前のモデルが無い 1 つ目の問いでは, 比べていないこ
+        とは入れない
     """
     reasons = None if reply.get("first") else gap_reasons(reply)
     words = worded(UNCOMPARED, reply_unit(reply))
     if period_of(reply) is not None:
         words = UNCOMPARED_PERIOD
     lost = [] if reasons is None else [words.format("".join(reasons[:1]))]
+    lined = mapping(reply.get(LINEUP_KEY)).get("limits", [])[1:]
     cautions = [
-        item[:MAX_TEXT_CHARS] for item in (*lost, *measured_notes(reply))
+        item[:MAX_TEXT_CHARS]
+        for item in (*lost, *measured_notes(reply), *lined)
     ]
 
     return cautions
@@ -2425,7 +2456,8 @@ def measured_evidence(
             found,
             *([] if first else [headline(reply)]),
             *guard_texts(reply),
-            WIDTH_NOTE,
+            str(mapping(reply.get(LINEUP_KEY)).get("values", "")),
+            width_note(reply),
             settings_text(reply) or "",
         ]
     )

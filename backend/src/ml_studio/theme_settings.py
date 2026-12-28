@@ -10,14 +10,14 @@ import asyncio
 import functools
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Optional
 
 from ml_dashboard.core.loader import optim_param_names
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError, number
+from ml_studio.stages import StageError, number, text
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_policies import result_run
 from ml_studio.theme_problems import ThemeProblems
@@ -60,6 +60,9 @@ SETTING_NAMES = {
     "model.hidden_dim": "隠れ層の幅",
     "model.dropout": "Dropout の割合",
 }
+
+# 並べたモデルで, モデルの定義が違うときの呼び方
+MODEL_NAME, MODEL_SIZE = "モデルの定義", "パラメータ数"
 
 # Optimizer と Scheduler の引数の頭. 名前は ML-Found の表から引く
 OPTIMIZER_PARAMS, SCHEDULER_PARAMS = "optimizer.params.", "scheduler.params."
@@ -304,6 +307,126 @@ def changed_settings(
         changes.append(spaced(names.get(key, key), "は", *values))
 
     return changes
+
+
+def apart_settings(configs: Sequence[Mapping[str, Any]]) -> list[list[str]]:
+    """
+    並べたモデルごとに, ほかのモデルと違う学習の設定を返す関数
+
+    Parameters
+    ----------
+    configs: Sequence[Mapping[str, Any]]
+        モデルを学習した設定. 分からなければ空
+
+    Returns
+    ----------
+    apart: list[list[str]]
+        configs と同じ順の, 「エポック数 200」の形の文字の並び. 設定の分からないモデルで
+        は空. 項目を並べる順は changed_settings と同じ
+    """
+    flats = [flat_settings(config) for config in configs]
+    known = [settings for settings in flats if settings]
+    if len(known) < 2:
+        return [[] for _ in configs]
+    names, base = {**SETTING_NAMES, **param_names()}, known[0]
+    unused = tuple(
+        head
+        for head, switch in SWITCHES.items()
+        if not all(settings.get(switch) for settings in known)
+    )
+    every = [key for settings in known for key in settings]
+    keys = [
+        key
+        for key in dict.fromkeys([*MAIN_SETTINGS, *names, *every])
+        if any(
+            not is_same(base.get(key), settings.get(key))
+            and is_compared(key, (base, settings))
+            for settings in known[1:]
+        )
+        and (not key.startswith(unused) or key in SWITCHES.values())
+    ]
+    apart = [
+        [
+            spaced(names.get(key, key), value_text(settings.get(key)))
+            for key in keys
+        ]
+        if settings
+        else []
+        for settings in flats
+    ]
+
+    return apart
+
+
+def model_mark(run: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    実験の詳細から, 使ったモデルの定義を見分ける値を取り出す関数
+
+    Parameters
+    ----------
+    run: Mapping[str, Any]
+        学習・評価の段階が返す, 実験の詳細
+
+    Returns
+    ----------
+    mark: dict[str, Any]
+        name (定義の名前), digest (定義の中身の値), size (パラメータの数). 記録が無いも
+        のは None
+    """
+    model = mapping(run.get("model"))
+    mark = {
+        "name": text(model.get("name")),
+        "digest": text(model.get("sha256")),
+        "size": run.get("parameter_count"),
+    }
+
+    return mark
+
+
+def apart_models(marks: Sequence[Mapping[str, Any]]) -> list[list[str]]:
+    """
+    並べたモデルごとに, ほかのモデルと違うモデルの定義を返す関数
+
+    名前が違えば名前で, 大きさが違えばパラメータの数で見分ける. どちらも同じで中身だけが
+    違うときは, 作った順に番号を振る
+
+    Parameters
+    ----------
+    marks: Sequence[Mapping[str, Any]]
+        モデルごとの model_mark の値 (新しい順). 分からなければ空
+
+    Returns
+    ----------
+    apart: list[list[str]]
+        marks と同じ順の, 「モデルの定義 resnet」の形の文字の並び. 違いが無いか, 分から
+        なければ空
+    """
+    known = {
+        key: list(
+            dict.fromkeys(
+                mark[key]
+                for mark in reversed(marks)
+                if mark.get(key) is not None
+            )
+        )
+        for key in ("name", "digest", "size")
+    }
+    named, sized = len(known["name"]) > 1, len(known["size"]) > 1
+    counted = len(known["digest"]) > 1 and not (named or sized)
+    apart = []
+    for mark in marks:
+        name, digest, size = [
+            mark.get(key) for key in ("name", "digest", "size")
+        ]
+        words = [spaced(MODEL_NAME, name)] if named and name else []
+        if sized and size is not None:
+            words.append(f"{MODEL_SIZE} {size:,}")
+        if counted and digest is not None:
+            turn = known["digest"].index(digest) + 1
+            words.append(f"{MODEL_NAME} {turn} 通り目")
+        apart.append(words)
+
+    return apart
 
 
 async def run_settings(problems: ThemeProblems, result: str) -> dict[str, Any]:

@@ -1,124 +1,21 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 import {
   declineRest,
   exportAndGo,
-  modelDecide,
-  openLaunchDetails,
   openProblemStage,
   openSample,
-  placeTrainingPython,
   PROBLEM_STORE,
   problemName,
-  proceedToStage,
-  reachBundle,
   SAMPLE_DATA,
-  showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
+import { answerSuccess, solve } from './solve.ts'
 
 /** CSV の, 列の名前を除いた行 */
 const rowsOf = (path: string) => readFileSync(path, 'utf8').trim().split(/\r?\n/).slice(1)
-
-/** 問いごとに聞く成功の基準に, API で答える */
-async function answerSuccess(page: Page, id: string) {
-  const success = await page.request.put(`/api/problem/problems/${id}/answers`, {
-    data: { id: 'verification.success', value: '前のモデルより多く当たる' },
-  })
-  expect(success.ok()).toBe(true)
-}
-
-/**
- * 書き出した問題を, データの分析の段階を開いた所から, 1 エポックだけ学習したモデルの結論の画面まで進める.
- * ready は, 分析を開いたときに, 書き出せる手順がそろったことを伝える文で, started は, モデルの作成・選定
- * を開いたときに, 何から始めたかを伝える文. tuned は, 前の問題の学習の設定を引き継いでいるか (エポック数
- * と学習率を直さずに学習する)
- */
-async function solve(
-  page: Page,
-  id: string,
-  name: string,
-  projectDir: string,
-  ready: RegExp,
-  started: RegExp,
-  tuned: boolean,
-) {
-  // データの分析: 開くと手順がそろっているので, データセットを書き出す
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  await expect(page.getByText(ready)).toBeVisible({ timeout: 30_000 })
-  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
-  await expect(exportDataset.getByRole('status')).toContainText(
-    '学習のプロジェクトへ書き出しました',
-    { timeout: 30_000 },
-  )
-  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`))
-
-  // モデルの作成・選定: 雛形か, 前の問題の定義が開いてから入力と出力を作り, 学習のプロジェクトに保存する
-  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
-  const project = page.getByRole('dialog', {
-    name: 'データセットと学習のプロジェクト',
-    exact: true,
-  })
-  await expect(project.getByText(started)).toBeVisible({ timeout: 20_000 })
-  await project.getByRole('button', { name: '入力と出力を作る' }).click()
-  await expect(
-    project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
-  ).toContainText('データセットから入れました', { timeout: 20_000 })
-  const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
-  await saving.getByRole('button', { name: 'この場所に保存' }).click()
-  await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  placeTrainingPython(projectDir)
-  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/train\\?project=${id}$`))
-
-  // 学習・評価: 段階を開くと学習を起動する画面へ直接移る. 1 エポックだけ学習し, 実験から推論の段階へ進む
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
-  await openLaunchDetails(page)
-  const epochs = page.getByLabel('エポック数')
-  const rate = page.getByLabel('lr', { exact: true })
-  if (tuned) {
-    await expect(epochs).toHaveValue('1')
-    await expect(rate).toHaveValue('0.002')
-    const entries = page.getByRole('list', { name: '前の問題から入れた設定' })
-    await expect(entries.getByRole('listitem')).toHaveCount(2)
-    await expect(entries).toContainText(/エポック数.*: 1（雛形は \d+）/)
-  } else {
-    for (const [field, value] of [
-      [epochs, '1'],
-      [rate, '0.002'],
-    ] as const) {
-      await field.fill(value)
-      await field.press('Enter')
-    }
-  }
-  await page.getByRole('button', { name: '学習を開始' }).click()
-  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  const main = page.getByRole('main')
-  const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
-  await expect(settled).toBeVisible({ timeout: 180_000 })
-  expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
-  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
-  await proceedToStage(page, '推論')
-  await expect(page).toHaveURL(new RegExp(`/infer\\?project=${id}$`))
-
-  // 推論: 推論パッケージを登録し, 学習に使ったデータセットのテスト用の分割で推論する
-  await reachBundle(page, name)
-  const split = page.getByRole('radio', { name: '元のデータセットのテスト用の分割' })
-  await expect(split).toBeVisible(STAGE_SHOWN)
-  if (!(await split.isChecked())) await split.check()
-  await page.getByRole('button', { name: '推論する', exact: true }).click()
-  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  await showConclusion(page)
-}
 
 // 推論まで終えた問題のモデルを, 学習に使っていない行で測り, 書いた線に届いたかで答えを確定して, 次の
 // 問いの問題が開くまでと, 次の問題で列を足して作ったモデルを前のモデルと同じ行で比べ, 前のモデルを引き

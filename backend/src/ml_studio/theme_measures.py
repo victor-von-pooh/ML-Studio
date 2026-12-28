@@ -34,6 +34,7 @@ from ml_quest.parts import THEME_KEY
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
+from ml_studio.theme_candidates import Candidates, lines_up, settled_reply
 from ml_studio.theme_columns import (
     UNFINISHED,
     ProblemRows,
@@ -78,7 +79,6 @@ from ml_studio.theme_reports import (
     REPLACED_ROWS,
     SAME_ORDER,
     SEPARATE_FIRST,
-    careful_reply,
     class_name,
     few_text,
     is_checked,
@@ -275,7 +275,8 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # evaluation は ML-Quest がそろえた評価 (バージョン入り), digest は新しい期間で測ると
 # きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
 # None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
-# 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ
+# 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ.
+# models は, 並べて比べるモデルの数 (簡単なやり方との差の幅を広げるため)
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -284,8 +285,9 @@ class Subject(NamedTuple):
     digest: Optional[str] = None
     results: Optional[tuple[str, str]] = None
     clashed: bool = False
+    models: int = 1
 
-    def key(self) -> tuple[Optional[str], ...]:
+    def key(self) -> tuple[Any, ...]:
         """
         同じものを測るかを見分ける値を返す関数
 
@@ -295,13 +297,21 @@ class Subject(NamedTuple):
 
         Returns
         ----------
-        key: tuple[Optional[str], ...]
+        key: tuple[Any, ...]
             2 つの推論パッケージと, 評価のバージョンと, データの中身と, 画像の名前
-            が重なっているか (名前を直した後に, 前の理由を出さないため)
+            が重なっているか (名前を直した後に, 前の理由を出さないため) と, 並べて比
+            べるモデルの数
         """
         version = self.evaluation["version"]
         clashed = CLASHED if self.clashed else None
-        key = (self.bundle, self.other, version, self.digest, clashed)
+        key = (
+            self.bundle,
+            self.other,
+            version,
+            self.digest,
+            clashed,
+            self.models,
+        )
 
         return key
 
@@ -721,8 +731,12 @@ class Measures:
         self.trials = Trials(problems, store)
         # 学習に使った行が, 評価に使う行に混ざっていないかを確かめるもの
         self.tracing = Tracing(problems, store)
-        # 問題の識別子から, 測ったもの (Subject.key) と結果
-        self.taken: dict[str, tuple[tuple[Optional[str], ...], Measured]] = {}
+        # 同じ問題で作ったモデルを, 並べて比べるもの
+        self.candidates = Candidates(problems)
+        # 問題と推論の結果の識別子から, 測ったもの (Subject.key) と結果
+        self.taken: defaultdict[
+            str, dict[str, tuple[tuple[Any, ...], Measured]]
+        ] = defaultdict(dict)
         # 測るのは, 問題ごとに 1 つずつ (測っている間に線を直した画面や, もう
         # 1 つの窓が, 同じものを重ねて測らないように)
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -875,6 +889,7 @@ class Measures:
             subject.bundle,
             subject.evaluation,
             MEASURE_SECONDS,
+            subject.models,
         )
 
         gained = await with_gain(
@@ -1184,7 +1199,8 @@ class Measures:
         if not body:
             effect = mapping(reply.get("left_out_effect"))
             told = {"left_out_effect": {**effect, "used": None}}
-            return {**reply, "answer": None, **(told if effect else {})}
+            blank = {**reply, "answer": None, **(told if effect else {})}
+            return settled_reply(blank, asked)
         stages = self.problems.owner.for_request(self.problems.seconds)
         try:
             found = await stages.post(
@@ -1210,7 +1226,7 @@ class Measures:
             return None
         changed = {"answer": answer, "left_out_effect": effect or None}
         renewed = (
-            careful_reply({**reply, **changed}, asked.line) if answer else None
+            settled_reply({**reply, **changed}, asked) if answer else None
         )
 
         return renewed
@@ -1223,6 +1239,7 @@ class Measures:
         asked: Asked,
         reuse: bool,
         wait: bool,
+        models: int = 1,
     ) -> Measured:
         """
         測った結果を返す関数
@@ -1241,6 +1258,8 @@ class Measures:
             覚えている結果があれば, 測る API を呼ばずに答えだけを求め直すか
         wait: bool
             前に時間内に測り終わらなかったものを, もう一度待つか
+        models: int = 1
+            並べて比べるモデルの数
 
         Returns
         ----------
@@ -1268,6 +1287,7 @@ class Measures:
             return Measured(None, error.why.reason)
         except StageError as error:
             return unmeasured(error)
+        subject = subject._replace(models=models)
         if grouped is not None:
             subject = subject._replace(clashed=grouped.clashed)
         if current is not None:
@@ -1275,7 +1295,7 @@ class Measures:
         elif lost := await run_in_threadpool(lost_folder, stored, question):
             return Measured(None, lost)
 
-        key, before = self.taken.get(problem, (None, None))
+        key, before = self.taken[problem].get(result, (None, None))
         if before is not None and key == subject.key():
             if before.reply is None and (reuse or (before.late and not wait)):
                 return before
@@ -1307,11 +1327,73 @@ class Measures:
         if measured.reply is not None:
             told = await self.with_inputs(subject, measured.reply)
             told = await with_settings(self.problems, subject.results, told)
-            careful = careful_reply(told, asked.line)
+            careful = settled_reply(told, asked)
             measured = measured._replace(reply=careful)
-        self.taken[problem] = (subject.key(), measured)
+        self.taken[problem][result] = (subject.key(), measured)
 
         return measured
+
+    async def read_all(
+        self,
+        problem: str,
+        attached: Attached,
+        source: Source,
+        asked: Asked,
+        reuse: bool,
+        wait: bool,
+    ) -> Measured:
+        """
+        選んだモデルを測り, 同じ問題で作ったモデルがほかにもあれば, 並べて比べる関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        attached: Attached
+            問題の付いたテーマと問い
+        source: Source
+            答えの元にするもの (推論の結果があるもの)
+        asked: Asked
+            書きかけの問い方と線
+        reuse: bool
+            read と同じ
+        wait: bool
+            read と同じ
+
+        Returns
+        ----------
+        measured: Measured
+            測った結果か, 測れない理由
+        """
+        chosen = str(mapping(source.result)["id"])
+        lines = lines_up(source, is_moving(used_evaluation(*attached)))
+        models = len(source.models) if lines else 1
+        # 消えた推論の結果と, 並べなくなったモデルの分は忘れる
+        known = {chosen, *(item["id"] for item in source.models)}
+        for number in set(self.taken[problem]) - known:
+            del self.taken[problem][number]
+        measured = await self.read(
+            problem, attached, chosen, asked, reuse, wait, models
+        )
+        if not lines:
+            return measured
+
+        async def read_other(result: str) -> Measured:
+            plain = Asked("describe", None, None)
+            return await self.read(
+                problem, attached, result, plain, reuse, wait, models
+            )
+
+        lined = await self.candidates.line_up(
+            problem,
+            source,
+            measured,
+            asked,
+            is_first(attached[1]),
+            read_other,
+        )
+
+        return lined
 
     async def grouped(
         self, problem: str, evaluation: Evaluation
@@ -1596,13 +1678,8 @@ class Measures:
             and is_measured(attached, source)
         ):
             async with self.locks[problem]:
-                measured = await self.read(
-                    problem,
-                    attached,
-                    source.result["id"],
-                    asked,
-                    reuse,
-                    wait,
+                measured = await self.read_all(
+                    problem, attached, source, asked, reuse, wait
                 )
             if measured.reply is not None:
                 evidence = measured_evidence(

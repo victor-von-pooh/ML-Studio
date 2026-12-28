@@ -107,6 +107,41 @@ export interface Report {
   width: string
 }
 
+/** 並べた表の 1 行 (同じ評価用の行で測った 1 つのモデル) */
+export interface LineupRow {
+  /** 推論の結果の識別子 (前のモデルは選べないので null) */
+  result: string | null
+  name: string
+  /** ほかのモデルと違う設定の文 (違いが無いか, 分からなければ null) */
+  settings: string | null
+  value: string | null
+  width: string | null
+  note: string | null
+  /** 前のモデルとの差 (前のモデルが無ければ, 選んでいるモデルとの差. 比べていなければ null) */
+  gap: string | null
+  gap_width: string | null
+  /** 差の向き (reached は良い, missed は悪い, unsure ははっきりしない) */
+  side: 'reached' | 'missed' | 'unsure' | null
+}
+
+/** 同じ問題で作ったモデルを並べて比べた様子 (数と文は ML-Studio の API が作り, 画面はそのまま並べる) */
+export interface Lineup {
+  headline: string
+  metric: string
+  better: Better
+  /** 差の相手が, 前のモデルか (偽なら, 選んでいるモデル) */
+  compares: boolean
+  rows: LineupRow[]
+  /** 並べられなかったモデルと, その理由 */
+  left: { result: string; name: string; reason: string }[]
+  /** まだ測り終えていないモデルがあるか */
+  waiting: boolean
+  /** 並べる上限を超えて, 並べなかったモデルの数 */
+  more: number
+  /** 幅の決め方の文 */
+  width: string
+}
+
 /** `POST /api/studio/problems/{識別子}/measurement` の応答 */
 export interface Measured extends AnswerParts {
   /** 測った結果の番号 (測れなければ null で, `reason` に理由) */
@@ -121,6 +156,8 @@ export interface Measured extends AnswerParts {
   sides: Sides | null
   /** 方策を環境で動かした様子 (方策を動かして答える問いでなければ null) */
   trials: Trials | null
+  /** 同じ問題で作ったモデルを並べて比べた様子 (モデルが 1 つなら null) */
+  lineup: Lineup | null
   draft: ConclusionDraft
 }
 
@@ -149,6 +186,10 @@ export interface AnswerSource extends AnswerParts {
   question: string | null
   /** 答えの元にする推論の結果と, その判定の色と, 推論したモデルの推論パッケージ (無ければ null) */
   result: { id: string; level: string; bundle: string | null } | null
+  /** 並べて比べるモデルの数 (並べない問いでは 1) */
+  models: number
+  /** 並べたモデルから人が選んだものの, 推論の結果の識別子 (画面が足す. 選んでいなければ無い) */
+  chosen?: string
   /** 答えを確定した後に, 新しい推論の結果が出たか */
   renewed: boolean
   /** 評価用の行で測ってから答えるか (真なら, 答えの下書きと選べる答えは, 測り終えるまで空) */
@@ -179,6 +220,8 @@ export interface AnswerSource extends AnswerParts {
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
   measured_name?: string | null
+  /** 並べて比べたモデルの名前 (測った結果を重ねたときだけ入る. 並べなければ空) */
+  lined?: string[]
   draft: ConclusionDraft & {
     goal: string
     /** `texts` は問い方ごとの問いの文 */
@@ -197,6 +240,8 @@ export interface MeasureBody {
   line: number | null
   margin: number | null
   evaluation?: EvaluationInput
+  /** 並べたモデルから選んだものの, 推論の結果の識別子 (選んでいるときだけ送る) */
+  chosen?: string
 }
 
 /** `POST /api/studio/problems/{識別子}/answer` の応答 */
@@ -259,6 +304,8 @@ export interface AnswerDraft {
   given?: string[]
   /** 測った結果を見た後に初めて線か測る項目を直したときの, 測ったモデルの推論パッケージと, 直す前の線 */
   shown?: { bundle: string | null; line: string }
+  /** 並べたモデルから選んだものの, 推論の結果の識別子 */
+  chosen?: string
 }
 
 /** まだ何も書いていない書きかけ */
@@ -287,9 +334,25 @@ export function withMeasured(source: AnswerSource, measured: Measured | null): A
     worsened,
     measurement: measured.measurement,
     measured_name: measured.name,
+    lined: measured.lineup?.rows.map((row) => row.name) ?? [],
     draft: { ...source.draft, ...draft },
   }
 }
+
+/** 画面の元の値に, 並べたモデルから選んだものを足す (もう並びに無ければ, 選んでいないものとする) */
+export function withPicked(source: AnswerSource, chosen: string | undefined): AnswerSource {
+  return chosen !== undefined && source.result?.id === chosen ? { ...source, chosen } : source
+}
+
+/** 書きかけで選んでいるモデルを, 画面の元の値に合わせる */
+export function draftPicked(source: AnswerSource, draft: AnswerDraft): AnswerDraft {
+  const { chosen: _, ...rest } = draft
+  return source.chosen === undefined ? rest : { ...rest, chosen: source.chosen }
+}
+
+/** 選んでいるモデルを送る形にする (選んでいなければ空) */
+const chosenBody = ({ chosen }: AnswerSource): { chosen?: string } =>
+  chosen === undefined ? {} : { chosen }
 
 /** 選んだ測る項目で, 選べるクラス (クラスを選ばない項目なら空) */
 export const classesOf = (source: AnswerSource, form: AnswerForm): Positive[] =>
@@ -317,6 +380,7 @@ export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody
   line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : null,
   margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : null,
   ...(source.theme === null ? { evaluation: writtenEvaluation(source, form) } : {}),
+  ...chosenBody(source),
 })
 
 /** 方策の成功した割合の線を, 0 から 1 でなく百分率で書いたか */
@@ -389,8 +453,10 @@ export const keptAnswer = (source: AnswerSource): Conclusion | null =>
 export const replacedAnswer = (source: AnswerSource): Conclusion | null =>
   source.keeps ? null : previousOf(source)
 
-/** 前のモデルか方策と比べる問いで, 比べるものの下書き (1 行に 1 つ) */
-function comparedModels({ policy }: AnswerSource): string {
+/** 比べるものの下書き (1 行に 1 つ. モデルを並べて比べるか, 前のモデルか方策と比べる問いのほかは空) */
+function comparedModels({ measures, compares, policy, lined }: AnswerSource): string {
+  if (lined?.length) return lined.join('\n')
+  if (!measures || !compares) return ''
   const { thing } = wordsOf(policy)
   return `新しい${thing}\n前の${thing}`
 }
@@ -415,11 +481,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     positive: metric.positive?.value ?? '',
     better: metric.better,
     line: question?.line == null ? '' : String(question.line),
-    compare: question?.compare.length
-      ? question.compare.join('\n')
-      : source.measures && source.compares
-        ? comparedModels(source)
-        : '',
+    compare: question?.compare.length ? question.compare.join('\n') : comparedModels(source),
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
@@ -543,6 +605,15 @@ const LINE_FIELDS = ['line', 'metric', 'positive'] as const
 type LineField = (typeof LINE_FIELDS)[number]
 
 /**
+ * 線を直したときに見ていた測った値を, 今も見ているか
+ *
+ * 並べて比べる問いでは, 全てのモデルの値を見て線を決めているので, 選び直しても見たことに変わりはない
+ */
+const isShown = (source: AnswerSource, draft: AnswerDraft): boolean =>
+  draft.shown !== undefined &&
+  (source.models > 1 || draft.shown.bundle === (source.result?.bundle ?? null))
+
+/**
  * 線か測る項目を直す前の線を, 測った結果を見た後の最初の 1 回だけ残す
  *
  * 測る項目かクラスを替えると前の線とは比べられないので, 線は無かったものとする. 同じモデルで推論し直しても
@@ -556,7 +627,7 @@ function shownBefore(
   const bundle = source.result?.bundle ?? null
   if (source.measurement == null) return draft.shown
   if (key !== 'line') return { bundle, line: '' }
-  return draft.shown?.bundle === bundle ? draft.shown : { bundle, line: formOf(source, draft).line }
+  return isShown(source, draft) ? draft.shown : { bundle, line: formOf(source, draft).line }
 }
 
 /** 根拠に入っている, 評価用の行で測った結果の番号 (無ければ undefined) */
@@ -575,9 +646,7 @@ function isLateLine(source: AnswerSource, draft: AnswerDraft, form: AnswerForm):
   const line = numberOf(form.line)
   if (typeof line !== 'number' || source.measurement == null) return false
   if (keepsMeasured(source) && previousOf(source)?.limits.includes(LATE_LINE)) return true
-  if (draft.shown === undefined || draft.shown.bundle !== (source.result?.bundle ?? null)) {
-    return false
-  }
+  if (draft.shown === undefined || !isShown(source, draft)) return false
   const before = numberOf(draft.shown.line)
   if (typeof before !== 'number') return true
   return form.better === 'higher' ? line < before : line > before
@@ -873,6 +942,7 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
       ? { goal: form.goal.trim(), evaluation: writtenEvaluation(source, form) }
       : { revision: source.theme.revision }),
     result: source.result?.id ?? null,
+    ...chosenBody(source),
     measurement: source.measurement ?? null,
     // 見ていた前のモデル. 替わっていれば断ってもらい, 画面に出した問題と違う問題から始めない
     previous: (adding ? leftPrevious(source) : source.previous)?.result ?? null,
@@ -966,6 +1036,15 @@ function previousChanges(sent: AnswerBody, now: AnswerSource): string[] {
     : [`前の${thing}が、問題「${now.previous.name}」で${made}${thing}に替わりました。`]
 }
 
+/** 答えの元にするモデルを替えたことの文 (並べて比べる問いで, 結果が新しくなったのと見分ける) */
+export const REPICKED = '答えの元にするモデルが替わりました。'
+
+/** 送った後に, 答えの元にする結果が替わったことの文 */
+const resultChange = (before: AnswerSource, now: AnswerSource): string =>
+  before.chosen !== undefined && now.chosen === undefined
+    ? '選んでいたモデルが、並びから無くなりました。'
+    : wordsOf(now.policy).changed
+
 /**
  * 送った後に, ほかの画面か新しい推論の結果で変わった所を文にする
  *
@@ -981,7 +1060,7 @@ export function sourceChanges(
   now: AnswerSource,
   names: ScreenNames | null,
 ): string[] {
-  const changes = before.result?.id === now.result?.id ? [] : [wordsOf(now.policy).changed]
+  const changes = before.result?.id === now.result?.id ? [] : [resultChange(before, now)]
   if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))
@@ -1116,7 +1195,7 @@ export function readDraft(project: string): AnswerDraft {
       ),
     )
     const written = RESULT_FIELDS.filter((key) => left[key] !== undefined)
-    const { given, shown } = saved as Record<string, unknown>
+    const { given, shown, chosen } = saved as Record<string, unknown>
     return {
       touched: left,
       seen: Object.fromEntries(
@@ -1124,6 +1203,7 @@ export function readDraft(project: string): AnswerDraft {
       ),
       ...(SHAPES.limits(given) ? { given: given as string[] } : {}),
       ...readShown(shown),
+      ...(typeof chosen === 'string' ? { chosen } : {}),
     }
   } catch {
     return EMPTY_DRAFT
@@ -1131,7 +1211,8 @@ export function readDraft(project: string): AnswerDraft {
 }
 
 /**
- * 書きかけを残す (画面を移っても, 閉じても, 書いた文を失わないため). 触った欄が無ければ消す
+ * 書きかけを残す (画面を移っても, 閉じても, 書いた文を失わないため). 触った欄も, 選んだモデルも無ければ
+ * 消す
  *
  * @param project - 問題の識別子
  * @param draft - 書きかけ
@@ -1139,6 +1220,8 @@ export function readDraft(project: string): AnswerDraft {
 export function writeDraft(project: string, draft: AnswerDraft): void {
   writeStorage(
     draftKey(project),
-    Object.keys(draft.touched).length === 0 ? null : JSON.stringify(draft),
+    Object.keys(draft.touched).length === 0 && draft.chosen === undefined
+      ? null
+      : JSON.stringify(draft),
   )
 }
