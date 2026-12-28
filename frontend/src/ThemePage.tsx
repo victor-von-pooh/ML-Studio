@@ -10,7 +10,9 @@ import {
   carriedParts,
   takingText,
   unitOf,
+  CLASS_METRIC,
   callStudio,
+  classNameOf,
   dataNameOf,
   dataSourceOf,
   dayOf,
@@ -20,6 +22,7 @@ import {
   latestOf,
   lineText,
   linesOf,
+  metricText,
   numberOf,
   orderOf,
   pickName,
@@ -273,7 +276,7 @@ function QuestionForm({
       {question.kind === 'usable' && evaluation !== undefined && (
         <Field
           label="使ってよいと言える線"
-          hint={`「${nameOf(names?.metrics, evaluation.metric.name)}」の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
+          hint={`${evaluation.metric.positive ? `${metricText(evaluation.metric, names)} ` : `「${metricText(evaluation.metric, names)}」`}の値です。${evaluation.metric.better === 'higher' ? 'これ以上' : 'これ以下'}なら使ってよいとします。`}
           error={line === undefined ? '線は数で書いてください。' : undefined}
         >
           {(props) => (
@@ -694,6 +697,8 @@ function QuestionCard({
 interface EvaluationForm {
   name: string
   metric: string
+  /** 測るクラスの名前 (決めていなければ空) */
+  positive: string
   better: string
   method: string
   conditions: string
@@ -714,9 +719,12 @@ function EvaluationEdit({
   onDone: () => void
 }) {
   const names = useScreenNames()
+  const { positive: chosen } = evaluation.metric
+  const before = chosen === undefined ? '' : classNameOf(chosen)
   const [form, change] = useEdit<EvaluationForm>({
     name: evaluation.name,
     metric: evaluation.metric.name,
+    positive: before,
     better: evaluation.metric.better,
     method: evaluation.method,
     conditions: evaluation.conditions ?? '',
@@ -735,9 +743,17 @@ function EvaluationEdit({
   // 次に取り分けるときに前の問題の読み方で読む. 場所を空にしたらデータを外す. 方策を動かす環境は,
   // 場所を替えても同じ回数だけ動かして比べるので, 動かし方を残す
   const source = form.source.trim()
+  // クラスは, 1 つのクラスだけを見る項目でだけ決める. 名前を直していなければ, 領域の値も残す
+  const written = form.positive.trim()
+  const classed = form.metric.trim() === CLASS_METRIC
+  const positive = written === before ? chosen : { value: written, name: written }
   const sent: EvaluationInput = {
     name: form.name.trim(),
-    metric: { name: form.metric.trim(), better: toBetter(form.better) },
+    metric: {
+      name: form.metric.trim(),
+      better: toBetter(form.better),
+      ...(classed && written !== '' && positive !== undefined ? { positive } : {}),
+    },
     guards: form.guards.map((item) => ({
       name: item.name.trim(),
       better: toBetter(item.better),
@@ -795,6 +811,17 @@ function EvaluationEdit({
             />
           )}
         </Field>
+        {classed && (
+          <Field label="測るクラス" hint="領域に付けた名前です。付けていなければ、領域の値です。">
+            {(props) => (
+              <TextInput
+                {...props}
+                value={form.positive}
+                onChange={(event) => change('positive', event.target.value)}
+              />
+            )}
+          </Field>
+        )}
         <Field label="良い向き">
           {(props) => (
             <Select
@@ -947,7 +974,7 @@ function EvaluationView({
       </div>
       <dl className="flex flex-col gap-1.5">
         <Row label="測る項目">
-          {`${nameOf(names?.metrics, evaluation.metric.name)} (${nameOf(names?.betters, evaluation.metric.better)})`}
+          {`${metricText(evaluation.metric, names)} (${nameOf(names?.betters, evaluation.metric.better)})`}
         </Row>
         <Row label="測り方">{nameOf(names?.measure_methods, evaluation.method)}</Row>
         {source !== null && (

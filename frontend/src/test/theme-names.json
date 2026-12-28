@@ -30,6 +30,7 @@
   },
   "metrics": {
     "accuracy": "accuracy",
-    "mae": "MAE"
+    "mae": "MAE",
+    "iou": "IoU"
   }
 }

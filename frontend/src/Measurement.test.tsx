@@ -829,6 +829,80 @@ describe('前のモデルが無い 1 つ目の問いを測るとき', () => {
     expect(asked()[1]).toMatchObject({ evaluation: { metric } })
   })
 
+  describe('画像を塗り分ける課題で, 測るクラスを名前で選ぶ', () => {
+    const classes = [
+      { value: '1', name: 'きず' },
+      { value: '2', name: '2' },
+    ]
+    const painted = (listed = classes) => {
+      const source = startingOf({
+        metrics: [
+          { name: 'iou', better: 'higher', label: 'IoU（重なり）', note: null, classes: listed },
+        ],
+      })
+      const metric = { name: 'iou', better: 'higher' as const, positive: listed[0]! }
+      const { draft } = source
+      return { ...source, draft: { ...draft, evaluation: { ...draft.evaluation, metric } } }
+    }
+
+    it('選んだクラスで測り直して確定し, 結果を見て決めた線だと限界に残す', async () => {
+      const { asked, confirmed } = await open(
+        [painted()],
+        [
+          [200, aloneOf()],
+          [200, aloneOf({ measurement: 'm2' })],
+          [200, aloneOf({ measurement: 'm2' })],
+        ],
+      )
+      await headline()
+      const field = screen.getByRole('combobox', { name: '測るクラス' })
+      const names = within(field).getAllByRole('option')
+      expect(names.map((item) => item.textContent)).toEqual(['きず', '領域の値 2'])
+      expect(screen.getByRole('group', { name: '使ってよいと言える線' })).toHaveTextContent(
+        /^使ってよいと言える線「きず」の/,
+      )
+      fireEvent.change(field, { target: { value: '2' } })
+      await waitFor(() => expect(asked()).toHaveLength(2))
+      const metric = { name: 'iou', better: 'higher', positive: classes[1] }
+      expect(asked()[1]).toMatchObject({ evaluation: { metric }, reuse: true })
+      write('線', '0.4')
+      await waitFor(() => expect(asked()).toHaveLength(3))
+      await waitFor(() => expect(screen.getByDisplayValue(lateLine)).toBeInTheDocument())
+      press('確定する')
+      await waitFor(() => expect(confirmed()).toHaveLength(1))
+      expect(confirmed()[0]).toMatchObject({ evaluation: { metric } })
+    })
+
+    it('クラスが 1 つなら選ばせず, ほかの項目に替えたらクラスを送らない', async () => {
+      const { asked } = await open(
+        [painted(classes.slice(0, 1))],
+        [
+          [200, aloneOf()],
+          [200, aloneOf()],
+        ],
+      )
+      await headline()
+      expect(screen.queryByRole('combobox', { name: '測るクラス' })).toBeNull()
+      expect(asked()[0]).toMatchObject({ evaluation: { metric: { positive: classes[0] } } })
+      const field = screen.getByRole('combobox', { name: '測る項目' })
+      fireEvent.change(field, { target: { value: '' } })
+      write('測る項目の名前', '見落とし')
+      await waitFor(() => expect(asked()).toHaveLength(2))
+      const { evaluation: sent } = asked()[1] as { evaluation: { metric: object } }
+      expect(sent.metric).toEqual({ name: '見落とし', better: 'higher' })
+    })
+
+    it('テーマに付いた後は, 決めたクラスの名前を出し, 選び直させない', async () => {
+      const metric = { name: 'iou', better: 'higher' as const, positive: classes[0]! }
+      const theme = themeOf({ evaluations: [takenOf({ metric })] })
+      await open([measuringOf({ theme })], [[200, measuredOf()]])
+      await headline()
+      expect(screen.queryByRole('combobox', { name: '測るクラス' })).toBeNull()
+      const line = screen.getByRole('group', { name: '使ってよいと言える線' })
+      expect(line).toHaveTextContent(/「きず」の IoU/)
+    })
+  })
+
   it('測れなければ理由を出し, 推論の結果の判定で「どれにするか」にも答えられる', async () => {
     const { draft, verdicts, ground } = sourceOf()
     const reason = '評価用の行を取り分けられませんでした。'

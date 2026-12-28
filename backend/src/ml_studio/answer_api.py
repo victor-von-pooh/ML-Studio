@@ -10,7 +10,7 @@
 
 import asyncio
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, NamedTuple, Optional
 
 from fastapi import FastAPI
@@ -51,6 +51,7 @@ from ml_studio.theme_models import (
     learns_policies,
     previous_model,
 )
+from ml_studio.theme_pairs import MASK_KIND, mask_classes, read_problem
 from ml_studio.theme_period import (
     PERIOD_METHOD,
     UNCOMPARED_PERIOD,
@@ -111,6 +112,7 @@ from ml_studio.theme_rows import (
     has_data,
     has_table,
     problem_data,
+    takes_data,
     whole,
 )
 from ml_studio.theme_separate import (
@@ -173,6 +175,11 @@ NOT_CARRIED = (
     "前の問題の分析の手順を引き継げなかったので、次の問いの問題は作っていませ"
     "ん。少し待ってから、もう一度作ってください。"
 )
+NOT_SEPARATED = (
+    "次の問題で学習に使う画像と領域のフォルダを、評価に使う画像を除いたものに替えられ"
+    "なかったので、次の問いの問題は作っていません。前の問題のデータの分析で、画像と"
+    "領域のフォルダが残っているかを確かめてから、もう一度作ってください。"
+)
 LEFT_BEHIND = (
     "次の問いの問題「{}」を作りましたが、問いにつなげませんでした。ホームで"
     "この問題を消してから、もう一度作ってください。"
@@ -214,6 +221,7 @@ class Ground(NamedTuple):
     detail: dict[str, Any]
     job: dict[str, Any]
     policy: Optional[PolicyGround] = None
+    classes: list[dict[str, str]] = []
 
     def evaluation(self) -> Optional[Evaluation]:
         """
@@ -405,7 +413,7 @@ class Ground(NamedTuple):
             問題でも新しい期間で測る問題でもなければ空
         """
         metrics = (
-            metric_choices(self.settings, self.detail)
+            metric_choices(self.settings, self.detail, self.classes)
             if self.attached is None and (self.takes() or self.moves())
             else []
         )
@@ -725,8 +733,9 @@ async def make_problem(
     Raises
     ----------
     ThemeError
-        もう問題があるか, 引き継ぐ元の問題が無ければ 409, 問題を作れないか, 分析
-        の手順を引き継げなければ 502. 作った後に失敗したら, 作った問題を消す
+        もう問題があるか, 引き継ぐ元の問題が無いか, 作った問題の学習に使うフォルダが,
+        評価に使う画像を除いたものになっていなければ 409, 問題を作れないか, 分析の手
+        順を引き継げなければ 502. 作った後に失敗したら, 作った問題を消す
     StageError
         問題の一覧を読めない場合
     """
@@ -753,6 +762,10 @@ async def make_problem(
             problems, source, name, handed, environment
         )
         try:
+            if handed.passed is not None and not await takes_data(
+                problems, made, source, handed.data
+            ):
+                raise ThemeError(409, NOT_SEPARATED)
             await problems.carry(source, made)
             uncarried, unset = await hand_training(
                 problems, theme, question, names, source, made
@@ -864,6 +877,32 @@ def add_answer_routes(
 
         return body
 
+    async def read_classes(detail: Mapping[str, Any]) -> list[dict[str, str]]:
+        """
+        画像を塗り分けるモデルの, 測るクラスの選択肢を読む関数
+
+        Parameters
+        ----------
+        detail: Mapping[str, Any]
+            推論の段階の GET /results/{識別子} の応答
+
+        Returns
+        ----------
+        classes: list[dict[str, str]]
+            mask_classes の値. 塗り分けた結果でないか, 推論パッケージを読めなければ
+            空
+        """
+        bundle = text(detail.get("bundle_id"))
+        if detail.get("output_form") != MASK_KIND or bundle is None:
+            return []
+        stages = problems.owner.for_request(problems.seconds)
+        try:
+            body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
+        except StageError:
+            return []
+
+        return mask_classes(body)
+
     async def read_ground(problem: str) -> Ground:
         """
         答えの下書きを作る元を読む関数
@@ -887,11 +926,8 @@ def add_answer_routes(
         """
         await check_listed(problem)
         try:
-            view = mapping(
-                await problems.owner.for_request(problems.seconds).get(
-                    "problem", f"/problems/{problem}"
-                )
-            )
+            stages = problems.owner.for_request(problems.seconds)
+            view = await read_problem(stages, problem)
         except StageError as error:
             if error.status is None:
                 raise
@@ -924,7 +960,17 @@ def add_answer_routes(
             read_optional("infer", "results", result.get("id")),
             read_optional("train", "jobs", result.get("job")),
         )
-        ground = Ground(problem, view, settings, attached, source, detail, job)
+        classes = await read_classes(detail) if attached is None else []
+        ground = Ground(
+            problem,
+            view,
+            settings,
+            attached,
+            source,
+            detail,
+            job,
+            classes=classes,
+        )
 
         return ground
 

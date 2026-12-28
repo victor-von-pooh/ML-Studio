@@ -50,6 +50,7 @@ from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_gains import with_gain
 from ml_studio.theme_models import previous_question
+from ml_studio.theme_pairs import mask_classes
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_policies import read_used
 from ml_studio.theme_problems import ThemeProblems
@@ -58,6 +59,7 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationData,
     Evidence,
+    Positive,
     Question,
     SetAside,
     Theme,
@@ -71,6 +73,7 @@ from ml_studio.theme_reports import (
     SAME_ORDER,
     SEPARATE_FIRST,
     careful_reply,
+    class_name,
     few_text,
     is_checked,
     is_separable,
@@ -78,6 +81,7 @@ from ml_studio.theme_reports import (
     measured_draft,
     measured_evidence,
     untraced_reply,
+    with_title,
     without_settings,
 )
 from ml_studio.theme_results import (
@@ -157,6 +161,16 @@ LOST_BUNDLE = (
 BROKEN_NEW = (
     f"推論パッケージのファイルが、消えたか壊れています。{MAKE_BUNDLE}その後で"
     "推論し直すと測れます。"
+)
+# 画像を塗り分けるモデルを測れない理由のうち, 学習し直せば測れるもの
+UNGROUPED = (
+    "このモデルはまとまり（同じ人の画像など）ごとに分けて学習していますが、評価用の"
+    "画像は、どれが同じまとまりかを付けずに取り分けてあるので測れません。データの"
+    "分析で、まとまりで分けない分け方に替えて書き出し直し、学習し直すと測れます。"
+)
+UNPAINTED = (
+    "このモデルは、評価で測る「{0}」を塗り分けないので測れません。「{0}」の領域も"
+    "入れてデータの分析で書き出し直し、学習し直すと測れます。"
 )
 REMAKE_OTHER = (
     f"前の問題の{MAKE_BUNDLE}その後で推論し、前の問いの答えを確定し直すと比べ"
@@ -420,6 +434,29 @@ def failure_text(error: StageError) -> str:
         reason = str(error.detail)
 
     return reason
+
+
+def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
+    """
+    まとまりごとに分けて学習したモデルを, まとまりの分からない評価用の画像では測れな
+    かったときに, 理由と次にすることを返す関数
+
+    Parameters
+    ----------
+    reason: Optional[str]
+        推論の段階が返した理由
+
+    Returns
+    ----------
+    ungrouped: Optional[str]
+        使う人が次にできることを書いた文. ほかの理由なら None
+    """
+    # PyTorch を読むので, 使うときに読む
+    from ml_provide.mask_results import NO_GROUPS
+
+    ungrouped = UNGROUPED if reason and NO_GROUPS in reason else None
+
+    return ungrouped
 
 
 def unmeasured(error: StageError, reason: Optional[str] = None) -> Measured:
@@ -760,8 +797,10 @@ class Measures:
         measured: Measured
             測った結果か, 測れない理由
         """
+        positive = mapping(subject.evaluation["metric"].get("positive"))
         body = {
             "evaluation": subject.evaluation,
+            **({"positive": positive["value"]} if positive else {}),
             **aside_body(subject.evaluation),
             **question_body(question, asked, subject.other is not None),
             **(left or {}),
@@ -785,7 +824,12 @@ class Measures:
             broken = error.status == 400 and await is_broken(
                 self.problems, subject.bundle
             )
-            failed = unmeasured(error, BROKEN_NEW if broken else None)
+            reason = (
+                BROKEN_NEW
+                if broken
+                else await self.pair_reason(subject, error, positive)
+            )
+            failed = unmeasured(error, reason)
             return failed._replace(refused=error.status == 400 and not broken)
         # 答えが空でも (前のモデルを測れない「どれにするか」など), 測った数は
         # そのまま使う. 問い方で測れたかどうかが変わると, 問い方を替えただけで
@@ -798,11 +842,13 @@ class Measures:
         lost, other = subject.lost, mapping(reply.get("other"))
         if subject.other is not None and not other.get("measurement"):
             broken = await is_broken(self.problems, subject.other)
-            lost = BROKEN_OTHER if broken else text(other.get("reason"))
+            why = text(other.get("reason"))
+            lost = BROKEN_OTHER if broken else ungrouped_reason(why) or why
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
         if is_first(question):
             reply = {**reply, "first": True}
+        reply = with_title(reply, subject.evaluation)
         compared = await with_edge(
             self.problems.owner.for_request(self.problems.seconds),
             reply,
@@ -820,6 +866,48 @@ class Measures:
         )
 
         return Measured(gained)
+
+    async def pair_reason(
+        self,
+        subject: Subject,
+        error: StageError,
+        positive: Mapping[str, Any],
+    ) -> Optional[str]:
+        """
+        画像を塗り分けるモデルを測れなかった訳のうち, 学習し直せば測れるものの, 理由
+        と次にすることを返す関数
+
+        Parameters
+        ----------
+        subject: Subject
+            測ろうとしたもの
+        error: StageError
+            測る API のエラー
+        positive: Mapping[str, Any]
+            評価に書いてあるクラス. 無ければ空
+
+        Returns
+        ----------
+        reason: Optional[str]
+            理由の文. ほかの訳で測れなければ None
+        """
+        if error.status != 400:
+            return None
+        ungrouped = ungrouped_reason(text(error.detail))
+        if ungrouped is not None or not positive:
+            return ungrouped
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            body = await stages.get("infer", f"/bundles/{subject.bundle}")
+        except StageError:
+            return None
+        classes = mask_classes(mapping(body))
+        known = {word for item in classes for word in item.values()}
+        if not classes or positive["value"] in known:
+            return None
+        name = class_name(Positive.model_validate(positive))
+
+        return UNPAINTED.format(name)
 
     async def measure_widened(
         self,

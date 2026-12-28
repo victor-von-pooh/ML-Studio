@@ -21,6 +21,7 @@ import {
   evaluationRowsNotes,
   linesOf,
   lineText,
+  metricText,
   numberOf,
   orderOf,
   passedText,
@@ -93,6 +94,27 @@ describe('テーマの値の読み方', () => {
     expect(lineText({ name: 'mae', better: 'lower' }, 200, names)).toBe(
       'MAE が 200 以下なら使ってよい',
     )
+  })
+
+  it('クラスを決めて測る項目は, クラスの名前を付けて呼ぶ', () => {
+    const metric = (value: string, name: string) => ({
+      name: 'iou',
+      better: 'higher' as const,
+      positive: { value, name },
+    })
+    expect(lineText(metric('1', 'きず'), 0.5, names)).toBe(
+      '「きず」の IoU が 0.5 以上なら使ってよい',
+    )
+    expect(metricText(metric('2', '2'), names)).toBe('「領域の値 2」の IoU')
+    expect(metricText(metric('きず', 'きず'), names)).toBe('「きず」の IoU')
+    const [before, now] = [metric('1', 'きず'), metric('2', '汚れ')].map((item) =>
+      evaluationOf({ metric: item }),
+    )
+    expect(evaluationChanges(before!, now!, names)).toEqual([
+      '測るクラスが「きず」から「汚れ」に変わりました。',
+    ])
+    const none = evaluationOf({ metric: { name: 'iou', better: 'higher' } })
+    expect(evaluationChanges(none, now!, names)).toEqual(['測るクラスが変わりました。'])
   })
 
   it('数は全角と 3 桁ごとの「,」も読み, 空と数でない文を分ける', () => {

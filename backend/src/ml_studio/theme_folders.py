@@ -333,14 +333,42 @@ def item_digests(contents: Mapping[str, str]) -> set[str]:
     return digests
 
 
+def link_file(source: Path, path: Path) -> None:
+    """
+    ファイルを新しい場所に置く関数
+
+    画像が多くてもディスクを使わないように, ハードリンクで置く. できない場所では
+    コピーする
+
+    Parameters
+    ----------
+    source: Path
+        元のファイル. リンクなら, 先の中身を置く
+    path: Path
+        置く先 (まだ無いもの)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    OSError
+        読めないか, 書けない場合
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    real = source.resolve()
+    try:
+        os.link(real, path)
+    except OSError:
+        shutil.copy2(real, path)
+
+
 def link_files(
     folder: Path, target: Path, dropped: frozenset[str] = frozenset()
 ) -> int:
     """
     フォルダのファイルを, 同じ並びのまま新しいフォルダに置く関数
-
-    画像が多くてもディスクを使わないように, ハードリンクで置く. できない場所では
-    コピーする
 
     Parameters
     ----------
@@ -366,14 +394,7 @@ def link_files(
     for name, digest in folder_contents(folder).items():
         if digest in dropped:
             continue
-        path = target / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # (リンクは, リンクそのものではなく先の中身を置く)
-        source = (folder / name).resolve()
-        try:
-            os.link(source, path)
-        except OSError:
-            shutil.copy2(source, path)
+        link_file(folder / name, target / name)
         count += 1
 
     return count

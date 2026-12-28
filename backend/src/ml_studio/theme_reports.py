@@ -60,7 +60,7 @@ from ml_studio.theme_period import (
     rival_note,
     shared_period,
 )
-from ml_studio.theme_records import MAX_TEXT_CHARS
+from ml_studio.theme_records import MAX_TEXT_CHARS, Positive
 from ml_studio.theme_results import (
     Source,
     gap_reasons,
@@ -70,6 +70,9 @@ from ml_studio.theme_results import (
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 from ml_studio.theme_settings import SETTINGS_KEY
 from ml_studio.theme_units import ROWS, reply_unit, worded
+
+# クラスを決めて測った項目の, 画面の名前
+CLASS_TITLE = "「{}」の {}"
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -439,6 +442,77 @@ def shown_metric(name: str) -> str:
     return shown
 
 
+def class_name(positive: Positive) -> str:
+    """
+    測るクラスの, 画面の名前を返す関数
+
+    Parameters
+    ----------
+    positive: Positive
+        評価に書いてあるクラス
+
+    Returns
+    ----------
+    name: str
+        付けた名前. 付けていなければ「領域の値 1」の形
+    """
+    named = positive.name != positive.value or not positive.value.isdecimal()
+    name = positive.name if named else f"領域の値 {positive.value}"
+
+    return name
+
+
+def with_title(
+    reply: dict[str, Any], evaluation: Mapping[str, Any]
+) -> dict[str, Any]:
+    """
+    クラスを決めて測ったときに, 測った項目の画面の名前にクラスの名前を入れる関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+    evaluation: Mapping[str, Any]
+        測るときに送った評価
+
+    Returns
+    ----------
+    titled: dict[str, Any]
+        主な項目に title (「きず」の IoU の形) を足した返事. クラスを決めていなけれ
+        ばそのまま
+    """
+    metric = evaluation["metric"]
+    if not metric.get("positive"):
+        return reply
+    name = class_name(Positive.model_validate(metric["positive"]))
+    title = CLASS_TITLE.format(name, shown_metric(metric["name"]))
+    measurement = reply["measurement"]
+    main, *others = measurement["metrics"]
+    metrics = [{**main, "title": title}, *others]
+    titled = {**reply, "measurement": {**measurement, "metrics": metrics}}
+
+    return titled
+
+
+def metric_title(metric: Mapping[str, Any]) -> str:
+    """
+    測った項目の画面の名前を返す関数
+
+    Parameters
+    ----------
+    metric: Mapping[str, Any]
+        測った結果の項目
+
+    Returns
+    ----------
+    title: str
+        with_title が入れた名前. 無ければ shown_metric の値
+    """
+    title = text(metric.get("title")) or shown_metric(metric["name"])
+
+    return title
+
+
 def decimals_of(values: Sequence[float], form: str) -> int:
     """
     並べて見せる値の, 小数の桁の数を決める関数
@@ -667,7 +741,7 @@ def gap_text(
     )
     amount, *amounts = amount_texts([value, *ends], decimals)
     name, way = (
-        shown_metric(metric["name"]),
+        metric_title(metric),
         (words.more if value > 0 else words.less),
     )
     side = gap_side(gap, metric)
@@ -812,7 +886,7 @@ def is_paired(reply: Mapping[str, Any]) -> bool:
     return paired
 
 
-def whole_note(before: float, after: float, form: str) -> str:
+def whole_note(before: float, after: float, form: str, unit: str) -> str:
     """
     行を外す前の値の注意を作る関数
 
@@ -824,6 +898,8 @@ def whole_note(before: float, after: float, form: str) -> str:
         残った行での値
     form: str
         指標の形
+    unit: str
+        数えるときの呼び方
 
     Returns
     ----------
@@ -832,7 +908,8 @@ def whole_note(before: float, after: float, form: str) -> str:
     """
     note = ""
     if before != after:
-        note = WHOLE_NOTE.format(moved_texts(before, after, form)[0])
+        words = worded(WHOLE_NOTE, unit)
+        note = words.format(moved_texts(before, after, form)[0])
 
     return note
 
@@ -861,7 +938,12 @@ def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     moved = mapping(reply.get("left_out_effect")).get("metrics")
     whole = ""
     if moved:
-        whole = whole_note(moved[0]["whole"], moved[0]["rest"], metric["form"])
+        whole = whole_note(
+            moved[0]["whole"],
+            moved[0]["rest"],
+            metric["form"],
+            reply_unit(reply),
+        )
     if is_paired(reply):
         entry = reply["other"]["measurement"]["metrics"][0]
         return row_view(PREVIOUS_NAME, entry, whole or None)
@@ -939,7 +1021,9 @@ def rival_row(
     before = mapping(mapping(whole).get("measurement")).get("metrics")
     every = before[0]["value"] if before else None
     if every is not None and entry["value"] is not None:
-        note += whole_note(every, entry["value"], entry["form"])
+        note += whole_note(
+            every, entry["value"], entry["form"], measurement["unit"]
+        )
     row = row_view(name, entry, note + extra or None)
 
     return row
@@ -1293,7 +1377,7 @@ def left_doubt(
     measurement, moved = reply["measurement"], effect["metrics"]
     counts = (f"{effect['count']:,}", measurement["unit"], LEARN_WITHOUT)
     if moved is None or line is None:
-        return LEFT_UNKNOWN.format(*counts)
+        return worded(LEFT_UNKNOWN.format(*counts), measurement["unit"])
     main, *guards = measurement["metrics"]
     for entry, metric in zip(
         [{**main, "line": line}, *guards], moved, strict=True
@@ -1301,7 +1385,7 @@ def left_doubt(
         eased = metric["eased"] * (1 if entry["better"] == "higher" else -1)
         ends = (entry["low"], entry["high"], entry["line"] + eased)
         if side_of(*ends, entry["better"]) != "reached":
-            return LEFT_EASIER.format(*counts)
+            return worded(LEFT_EASIER.format(*counts), measurement["unit"])
 
     return None
 
@@ -1696,7 +1780,7 @@ def first_headline(metric: Mapping[str, Any]) -> str:
         「正しい割合 は 0.842（0.807〜0.873）です。」の形. 値を求められなければ
         その理由
     """
-    name = shown_metric(metric["name"])
+    name = metric_title(metric)
     if metric["value"] is None:
         return FIRST_VALUELESS.format(name, metric["reason"] or "")
     sentence = FIRST_VALUE.format(name, value_with_width(metric))
@@ -1984,7 +2068,7 @@ def effect_notes(reply: Mapping[str, Any]) -> list[str]:
     used, metrics = effect.get("used"), effect.get("metrics")
     if metrics is None:
         words = CAREFUL.format(DECIDERS[used]) if used else ""
-        return [UNKNOWN_ROWS.format(count, unit) + words]
+        return [worded(UNKNOWN_ROWS.format(count, unit) + words, unit)]
 
     # 変わった値を, 主な項目, 守る項目, 今のやり方との差の順に並べる
     entries = measurement["metrics"]
@@ -2010,7 +2094,7 @@ def effect_notes(reply: Mapping[str, Any]) -> list[str]:
         + careful_text(effect, metrics[0]["whole"] != metrics[0]["rest"])
     )
 
-    return [note] if note else []
+    return [worded(note, unit)] if note else []
 
 
 def measured_notes(reply: Mapping[str, Any]) -> list[str]:
@@ -2155,7 +2239,7 @@ def report_view(
         "lead": rows_text(reply, total),
         "inputs": inputs_text(reply),
         "settings": settings_text(reply),
-        "metric": shown_metric(metric["name"]),
+        "metric": metric_title(metric),
         "better": metric["better"],
         "rows": table_rows(reply),
         "guards": guard_texts(reply),
@@ -2243,7 +2327,7 @@ def red_result(
         return []
     points = mapping(detail.get("brief")).get("points")
     first = text(points[0]) if isinstance(points, list) and points else None
-    metric = shown_metric(reply["measurement"]["metrics"][0]["name"])
+    metric = metric_title(reply["measurement"]["metrics"][0])
     badge = screen_names()["level_badges"]["bad"]
     words = worded(RED_RESULT, reply_unit(reply))
     if period_of(reply) is not None:
@@ -2311,7 +2395,7 @@ def measured_evidence(
         if row["value"] is not None
     )
     space = "" if values.endswith("）") else " "
-    metric = shown_metric(measurement["metrics"][0]["name"])
+    metric = metric_title(measurement["metrics"][0])
     found = f"{metric} は、{values}{space}です。" if values else ""
     # 前のモデルが無ければ, 初めの文は上に並べた値と同じなので繰り返さない
     first = bool(reply.get("first")) and bool(found)

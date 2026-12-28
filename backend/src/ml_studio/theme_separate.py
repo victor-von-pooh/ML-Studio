@@ -10,8 +10,8 @@
 番号のような番号の列で見分けられれば, 一緒に除く (theme_numbers). 見分けられない行が
 あれば, 学習しても良くなったとは言い切れないので, そのことも学習の前に知らせる
 
-画像や音声のフォルダでは, ファイルの中身が同じかだけで見分ける. 分けるのも, ファイル
-を置き直すだけなので, ここで行う
+画像や音声のフォルダと, 画像と正解の領域の組では, ファイルの中身が同じかだけで見分け
+る. 分けるのも, ファイルを置き直すだけなので, ここで行う
 """
 
 import asyncio
@@ -46,10 +46,17 @@ from ml_studio.theme_folders import (
     folder_contents,
     is_folder,
     is_root_table,
-    item_digests,
-    link_files,
 )
 from ml_studio.theme_numbers import write_rest
+from ml_studio.theme_pairs import (
+    IMAGES,
+    MASKS,
+    data_items,
+    pair_name,
+    pair_of,
+    place_data,
+    sent_options,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationData,
@@ -68,6 +75,7 @@ from ml_studio.theme_rows import (
     Handed,
     Unmatched,
     pick_rows,
+    takes_data,
     used_bundle,
     whole,
 )
@@ -101,6 +109,15 @@ TABLED_FOLDER = (
     "この問題のデータには、評価用に取り分けた {} 件が入っています。直下に表のある"
     "フォルダからは自動で除けません。前の問題と同じフォルダに戻すと、評価用のデータを"
     "除いて学習できます。"
+)
+
+# 画像を塗り分ける問題で, 使う人が決めた画像と領域のフォルダは, 問題のデータを替えて
+# も残る. 残ったままだと評価用の画像も学習に入るときの文
+OWN_FOLDERS = (
+    "評価用の画像を除いたフォルダは作りましたが、学習に使うフォルダを替えられません"
+    "でした。前に選んだフォルダのまま学習すると、評価用の画像も学習に入ります。データの"
+    "分析で、画像のフォルダを {}、領域のフォルダを {} に替えて、データセットを書き出し"
+    "直してください。"
 )
 
 # フォルダを分けたときの, 2 つのフォルダの名前の終わり (推論の段階が取り分けるときと
@@ -419,37 +436,44 @@ def split_folder(
     nothing = Found(None, total, 0, [], unit=unit)
     folder = Path(data.source).expanduser()
     original = rows.digest == made.original_digest
-    source = Path(made.rest.source) if original else folder
+    source = made.rest if original else data
+    paired = pair_of(data) is not None
+    name = pair_name(data).removesuffix(REST_ENDING)
     sides = [
-        place / f"{folder.name.removesuffix(REST_ENDING)}{ending}"
+        place / f"{name}{ending}"
         for ending in (EVALUATION_ENDING, REST_ENDING)
     ]
     try:
         compared = compare_folders(data, made, used)
-        if not original and any(map(is_root_table, folder_contents(folder))):
+        # (組のフォルダの直下の表は, 学習に使わないので読まない)
+        if (
+            not original
+            and not paired
+            and any(map(is_root_table, folder_contents(folder)))
+        ):
             words = TABLED_FOLDER.format(f"{compared.inside:,}")
             return nothing._replace(
                 reason=words if compared.inside else None,
                 unsure=compared.strange,
             )
-        held = frozenset(item_digests(folder_contents(Path(used.source))))
-        link_files(Path(used.source), sides[0])
-        count = link_files(source, sides[1], held)
+        place_data(used, sides[0])
+        placed = place_data(source, sides[1], data_items(used))
         kept = keep_rows(place, sides)
     except (OSError, ValueError, Unwidened) as error:
         LOGGER.warning("評価用のデータを除けません: %s", error)
         shutil.rmtree(place, ignore_errors=True)
         return nothing
-    options = made.rest.options if original else data.options
     record = Separated(
         set_aside_digest=made.evaluation_digest,
         evaluation=used.model_copy(update={"source": str(kept[0][0])}),
         evaluation_digest=kept[0][1],
         rest=EvaluationData(
-            source=str(kept[1][0]), loader=data.loader, options=options
+            source=str(kept[1][0]),
+            loader=data.loader,
+            options=placed.options,
         ),
         rest_digest=kept[1][1],
-        rest_rows=made.rest_rows if original else count,
+        rest_rows=made.rest_rows if original else placed.items,
     )
     found = Found(
         record,
@@ -659,7 +683,7 @@ async def replace_data(
     stages = problems.owner.for_request(SET_ASIDE_SECONDS)
     path = f"/problems/{problem}"
     before = read_settings(mapping(await stages.get("problem", path)))
-    sent = {"path": rest.source, "options": rest.options}
+    sent = {"path": rest.source, "options": sent_options(rest)}
     after = read_settings(
         mapping(
             await stages.post(
@@ -793,7 +817,8 @@ class Separating:
         Raises
         ----------
         ThemeError
-            除く行が無ければ 409, 替えられなければ 500 か 502
+            除く行が無いか, 利用者が選んだ画像と領域のフォルダが残っていれば 409,
+            替えられなければ 500 か 502
         """
         asked = await self.asked(problem)
         if asked is None:
@@ -830,9 +855,17 @@ class Separating:
                 raise
             try:
                 await replace_data(self.problems, problem, settled.rest)
+                taken = await takes_data(
+                    self.problems, problem, problem, settled.rest
+                )
             except StageError as error:
                 words = worded(NOT_SEPARATED, asked.unit())
                 raise ThemeError(502, words) from error
+            if not taken:
+                rest = Path(settled.rest.source)
+                raise ThemeError(
+                    409, OWN_FOLDERS.format(rest / IMAGES, rest / MASKS)
+                )
 
         return found
 

@@ -27,14 +27,24 @@ export const MODEL_PICKS: readonly ModelPick[] = ['new', 'previous']
 /** 良い向き */
 export type Better = 'lower' | 'higher'
 
+/** 画像を塗り分ける課題で, 正解との重なりを測るクラス */
+export interface Positive {
+  /** 領域の画像に書かれている値 */
+  value: string
+  /** 付けた名前 (付けていなければ value と同じ) */
+  name: string
+}
+
 /** 測る項目 */
 export interface Metric {
   name: string
   better: Better
+  /** 測るクラス (1 つのクラスだけを見る項目にだけある) */
+  positive?: Positive
 }
 
 /** 守る線 (測る項目のほかに, 越えてはいけない線を決めた項目) */
-export interface Guard extends Metric {
+export interface Guard extends Omit<Metric, 'positive'> {
   line: number
 }
 
@@ -341,9 +351,22 @@ export function dayOf(value: string | null): string {
 /** 良い向きを, 線の文の「以上」と「以下」にする */
 export const sideOf = (better: Better) => (better === 'higher' ? '以上' : '以下')
 
+/** 1 つのクラスだけを見て測る項目の名前 */
+export const CLASS_METRIC = 'iou'
+
+/** 測るクラスの画面の名前 (名前を付けていなければ「領域の値 1」) */
+export const classNameOf = ({ value, name }: Positive): string =>
+  name === value && /^\d+$/.test(value) ? `領域の値 ${value}` : name
+
+/** 測る項目の画面の名前 (クラスを決めて測るなら「「きず」の IoU」) */
+export const metricText = (metric: Metric, names: ScreenNames | null): string => {
+  const shown = nameOf(names?.metrics, metric.name)
+  return metric.positive ? `「${classNameOf(metric.positive)}」の ${shown}` : shown
+}
+
 /** 線を文にする (「誤差が 0.5 以下なら使ってよい」) */
 export const lineText = (metric: Metric, line: number, names: ScreenNames | null) =>
-  `${nameOf(names?.metrics, metric.name)} が ${line} ${sideOf(metric.better)}なら使ってよい`
+  `${metricText(metric, names)} が ${line} ${sideOf(metric.better)}なら使ってよい`
 
 /** 2 つの値が, 書いてある中身として同じか (キーの順の違いは見ない) */
 export function sameValue(first: unknown, second: unknown): boolean {
@@ -581,6 +604,15 @@ export function evaluationChanges(
     )
   else if (before.metric.better !== now.metric.better)
     changes.push(`「${shown(now.metric)}」の良い向きが変わりました。`)
+  if (
+    before.metric.name === now.metric.name &&
+    !sameValue(before.metric.positive ?? null, now.metric.positive ?? null)
+  )
+    changes.push(
+      before.metric.positive && now.metric.positive
+        ? `測るクラスが「${classNameOf(before.metric.positive)}」から「${classNameOf(now.metric.positive)}」に変わりました。`
+        : '測るクラスが変わりました。',
+    )
   if (!same)
     changes.push(
       before.set_aside && before.set_aside.original.source === now.set_aside?.original.source

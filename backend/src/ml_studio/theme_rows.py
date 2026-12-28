@@ -7,8 +7,9 @@
 テーマのフォルダに取り分け, 残りの行だけを次の問題に渡す. 行を選ぶのは推論の
 段階で, ここでは, いつ取り分けるかと, 何を渡すかだけを決める
 
-画像や音声のフォルダも, 同じ流れで 2 つのフォルダに取り分ける. このモジュールの
-コメントと記録の「行」は, フォルダのデータでは 1 件ずつのファイルを指す
+画像や音声のフォルダも, 画像と正解の領域の組も, 同じ流れで 2 つのフォルダに取り分け
+る. このモジュールのコメントと記録の「行」は, フォルダのデータでは 1 件ずつのファイル
+(画像と領域の組) を指す
 
 取り分けられなくても, 次の問いへ進むことは止めない. 前の問題のデータを丸ごと
 渡し, 同じ行で比べられない理由を問いに残す
@@ -31,6 +32,15 @@ from ml_studio.theme_models import (
     Model,
     compared_model,
     made_model,
+)
+from ml_studio.theme_pairs import (
+    MASKS_OPTION,
+    find_pair,
+    is_pair_problem,
+    learned_source,
+    pair_digest,
+    pair_of,
+    read_problem,
 )
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_problems import ThemeProblems
@@ -158,7 +168,7 @@ PAST_NOT_FILE = (
 )
 PAST_FOLDER = Why(
     "この問題を作ったときは、フォルダのデータから評価用のデータを取り分けられません"
-    "でした。画像や音声の分類なら、今は取り分けられます。",
+    "でした。画像や音声の分類と画像の塗り分けなら、今は取り分けられます。",
     TAKE_AGAIN,
 )
 
@@ -245,7 +255,9 @@ def problem_file(view: Mapping[str, Any]) -> Optional[str]:
     return source
 
 
-def data_digest(source: str) -> Optional[str]:
+def data_digest(
+    source: str, options: Optional[Mapping[str, Any]] = None
+) -> Optional[str]:
     """
     データの中身を見分ける値を求める関数
 
@@ -253,13 +265,19 @@ def data_digest(source: str) -> Optional[str]:
     ----------
     source: str
         データのファイルかフォルダの場所
+    options: Optional[Mapping[str, Any]] = None
+        読み方の設定. 正解の領域を画像と離れたフォルダに置いていれば, その場所が
+        入っている
 
     Returns
     ----------
     digest: Optional[str]
-        ファイルなら file_digest, フォルダなら folder_digest の値. どちらでもない
-        か, 読めなければ None
+        ファイルなら file_digest, フォルダなら folder_digest, 領域が離れていれば
+        pair_digest の値. どちらでもないか, 読めなければ None
     """
+    if options and MASKS_OPTION in options:
+        pair = find_pair(source, options)
+        return pair_digest(pair) if pair else None
     path = Path(source).expanduser()
     try:
         folder = path.is_dir()
@@ -410,7 +428,10 @@ def is_changed(data: EvaluationData, digest: str) -> bool:
     changed: bool
         フォルダで取り分けたデータの中身が違えば True. 表では False
     """
-    changed = data_unit(data) != ROWS and data_digest(data.source) != digest
+    changed = (
+        data_unit(data) != ROWS
+        and data_digest(data.source, data.options) != digest
+    )
 
     return changed
 
@@ -723,7 +744,7 @@ async def cut_rows(
             for side in (sides.evaluation, sides.rest)
         )
         rows_digest, rest_digest = [
-            await run_in_threadpool(data_digest, item.source)
+            await run_in_threadpool(data_digest, item.source, item.options)
             for item in (rows, rest)
         ]
         made = SetAside(
@@ -795,7 +816,7 @@ async def take_rows(
         raise Unmatched(UNREAD)
     # 問題ごとにデータをコピーするので, 場所が違っても中身が同じことがある
     same = data.source == used.source or digest == await run_in_threadpool(
-        data_digest, used.source
+        data_digest, used.source, used.options
     )
     if not same:
         raise Unmatched(OTHER_DATA)
@@ -869,7 +890,7 @@ async def pick_rows(
         raise Unmatched(UNFINISHED)
     stages = problems.owner.for_request(problems.seconds)
     try:
-        view = mapping(await stages.get("problem", f"/problems/{source}"))
+        view = await read_problem(stages, source)
     except StageError as error:
         raise Unmatched(UNFINISHED) from error
     if dicts(view.get("parts")):
@@ -878,7 +899,10 @@ async def pick_rows(
         # 新しい期間は測るときに選ぶので, 前の問題のデータを丸ごと渡す
         return Handed(None, None)
     data, place = problem_data(view), problem_file(view)
-    digest = await run_in_threadpool(data_digest, place) if place else None
+    options = data.options if data else None
+    digest = (
+        await run_in_threadpool(data_digest, place, options) if place else None
+    )
 
     made = evaluation.set_aside
     if made is None:
@@ -894,12 +918,71 @@ async def pick_rows(
         raise Unmatched(UNREAD)
     elif not same_reading(data, made.original):
         raise Unmatched(REPLACED)
-    rest = await run_in_threadpool(data_digest, made.rest.source)
+    rest = await run_in_threadpool(
+        data_digest, made.rest.source, made.rest.options
+    )
     if rest != made.rest_digest:
         raise Unmatched(LOST_REST)
     handed = Handed(made.rest, passed_rows(made))
 
     return handed
+
+
+async def takes_data(
+    problems: ThemeProblems,
+    problem: str,
+    source: str,
+    data: Optional[EvaluationData],
+) -> bool:
+    """
+    画像を塗り分ける問題が, 渡したデータの画像と領域で学習するかを確かめる関数
+
+    学習に使うフォルダは, 問題に入れたデータの場所と別に決まっている. 元のフォルダを
+    指したままだと, 評価に使う画像も学習に入ってしまう
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    problem: str
+        確かめる問題の識別子
+    source: str
+        引き継いだ元の問題の識別子
+    data: Optional[EvaluationData]
+        渡したデータ. None なら, 元の問題のデータをそのまま引き継いだ
+
+    Returns
+    ----------
+    taken: bool
+        学習に使う画像と領域が, 渡したデータと違えば False. 塗り分ける問題でなけれ
+        ば, 確かめずに True
+
+    Raises
+    ----------
+    StageError
+        問題の設定の段階が答えない場合
+    """
+    stages = problems.owner.for_request(problems.seconds)
+    if data is None:
+        given = await read_problem(stages, source)
+        if not is_pair_problem(given):
+            return True
+        data = problem_data(given)
+    elif pair_of(data) is None:
+        return True
+    found = await learned_source(stages, problem)
+    if data is None or found is None:
+        return False
+    passed, used = [
+        await run_in_threadpool(data_digest, place, options)
+        for place, options in (
+            (data.source, data.options),
+            (found["source"], found["options"]),
+        )
+    ]
+    taken = passed is not None and passed == used
+
+    return taken
 
 
 def passed_rows(made: SetAside) -> Passed:
