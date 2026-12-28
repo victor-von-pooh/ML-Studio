@@ -346,7 +346,7 @@ def test_three_models(lining: Lining) -> None:
     assert [item["id"] for item in evidence if item["kind"] == "result"] == [
         best
     ]
-    assert "「浅い木」が 0.620（" in evidence[0]["text"]
+    assert "「浅い木」（エポック数 20）が 0.620（" in evidence[0]["text"]
     assert lining.trained[-1]["run"].startswith("a00000000002/")
     # 確定した後に開くと, 選んだモデルのままになる
     again = lining.draft(problem)
