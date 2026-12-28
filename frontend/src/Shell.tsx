@@ -1036,8 +1036,8 @@ export function Shell() {
     isSidesPath(location.href.slice(stageBase('infer').length)) &&
     view !== null &&
     view.theme !== null
-  // 次の問いの問題を作ったら, 一覧を読み直してから (欄に名前が出るように) 問題の設定の段階を開く
-  const openMade = (made: string) => projects.reloadThen(() => openStage('problem', made))
+  // 次の問いの問題を作ったら, 欄に足してから (欄に名前が出るように) 問題の設定の段階を開く
+  const openMade = (made: string) => projects.include(made, () => openStage('problem', made))
   // ブラウザの戻る, 進むで段の入った URL に来たら, URL の段を使い, 結果の段には合わせない.
   // 段の無い URL では, 合わせない URL から外し, もう一度結果の段に合わせる (前の画面の段のまま,
   // 別の段の結果を見せないため). ML-Studio が段階の中の行き先へ移るときに送る popstate は除く
