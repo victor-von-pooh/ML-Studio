@@ -1,26 +1,33 @@
 """
 2 つのモデルが作ったものを人が見比べた結果から, 問いに答えるモジュール
 
-正解の無い生成では, 同じ行で測る代わりに, 前のモデルと新しいモデルが作ったものを人
-が見比べて選ぶ. 並べて見せるのも, 数えるのも推論の段階がする. ここは, どの 2 つを
-見比べるかを決め, 数え終えた結果を, 答えの下書きと選べる答えにする
+正解の無い生成と, 作った文の良し悪しを人が決める課題では, 同じ行で測る代わりに, 前
+のモデルと新しいモデルが作ったものを人が見比べて選ぶ. 並べて見せるのも, 数えるのも
+推論の段階がする. ここは, どの 2 つを何のデータで見比べるかを決め, 数え終えた結果を,
+答えの下書きと選べる答えにする
 
 見比べる前に「どれにするか」は答えられない. ほかの問い方では見比べずに確定できる
 が, 見比べていないことを答えの限界に必ず残す. 見た人の数のような, 見比べ方の限界
 も同じに残す (fixed_limits)
 """
 
+import re
 from collections.abc import Mapping, Sequence
+from functools import cache
 from typing import Any, NamedTuple, Optional, TypeVar
 
 from ml_provide.image_ranges import DOUBTFUL, GUESSED
 from ml_provide.side_by_side import (
     ADDED,
+    ALIKE,
+    ALIKE_PART,
     CHANGED,
+    FEW_PAIRS,
     MISSING,
     MOST_ROUNDS,
     NOT_MADE,
     ONE_PERSON,
+    ONLY_DIFFERENT,
     ROUND_PAIRS,
     SAME,
 )
@@ -31,6 +38,7 @@ from ml_studio.theme_drafts import (
     Settings,
     is_unmeasured,
     mapping,
+    read_settings,
 )
 from ml_studio.theme_models import previous_question
 from ml_studio.theme_problems import ThemeProblems
@@ -50,10 +58,19 @@ from ml_studio.theme_trials import (
     UNCHECKED_LINE,
     trial_limits,
 )
+from ml_studio.theme_ways import (
+    GOAL_UNCHECKED,
+    LINE_UNCHECKED,
+    TEXT,
+    unchecked_goals,
+)
 
 # 見比べられる出力の形と, 推論パッケージの種類 (推論の段階の値)
 SIDED_FORM = "image"
 SIDED_KIND = "noise"
+
+# 見比べられる推論パッケージの種類から, 出力の形
+SIDED_FORMS = {SIDED_KIND: SIDED_FORM, TEXT: TEXT}
 
 # 推論の段階の中の, 見比べる画面のパスの頭 (API のパスも同じ)
 SIDES_PATH = "/side-by-side"
@@ -82,6 +99,10 @@ NOT_SIDED = "この問いでは、2 つのモデルが作ったものを見比�
 REMADE = (
     "見比べを始めた後に、{}の推論パッケージが作り直されました。前の見比べは使えない"
     "ので、もう一度見比べてください。"
+)
+CHANGED_DATA = (
+    "見比べを始めた後に、評価に使うデータの中身が変わりました。前の見比べは使えな"
+    "いので、もう一度見比べてください。"
 )
 UNREAD_COUNT = "見比べた結果を読めませんでした。しばらくしてから、画面を開き直してください。"
 
@@ -120,6 +141,8 @@ RESULT_TEXTS = {
 }
 UNCLEAR_TEXT = "どちらが良いかは、まだ分かりません。"
 GAP_TEXT = "選ばれた割合の差（{} − {}）は {} ポイント（{}〜{}）で、幅は 90% 信頼区間です。"
+# (同じ出力だった件を外した分だけ, 差が大きく見えるため)
+PART_TEXT = "違った件だけで数えた、"
 SAME_NAME = "同じくらい"
 
 # 確定するときに, 人が見ていた見比べの結果と違うときの文
@@ -144,11 +167,15 @@ SIDED_QUESTION: dict[str, Any] = {
 Draft = TypeVar("Draft", bound=ConclusionDraft)
 
 
-# 見比べる 2 つの推論パッケージ. 無くて見比べられなければ None で, lost に理由
+# 見比べる 2 つの推論パッケージ. 無くて見比べられなければ None で, lost に理由.
+# data は 2 つのモデルに渡す評価のデータ (推論の段階に渡す source と options. 入力の
+# 要らないモデルでは None), goals は見比べでは確かめていない目標の文
 class Pair(NamedTuple):
     bundle: Optional[str]
     other: Optional[str]
     lost: Optional[str] = None
+    data: Optional[dict[str, Any]] = None
+    goals: tuple[str, ...] = ()
 
 
 def is_sided(attached: Optional[Attached], source: Source) -> bool:
@@ -165,18 +192,20 @@ def is_sided(attached: Optional[Attached], source: Source) -> bool:
     Returns
     ----------
     sided: bool
-        人の目で見る評価を使い, 前のモデルがあり, ノイズから作った結果があれば
-        True. 出力の形は, 結果の中身を読むまで分からない
+        人の目で見る評価を使い, 前のモデルがあり, ノイズから作った結果か, 評価の
+        データと文から作った結果があれば True. 出力の形は, 結果の中身を読むまで
+        分からない
     """
     if attached is None or source.result is None or source.parted:
         return False
     stored, question = attached
     used = used_evaluation(stored, question)
+    kind = source.result.get("kind")
     sided = (
         stored.theme is not None
         and used is not None
         and used.method == "human"
-        and source.result.get("kind") == SIDED_KIND
+        and (kind == SIDED_KIND or (kind == TEXT and used.data is not None))
         and previous_question(stored.theme, question) is not None
     )
 
@@ -234,7 +263,7 @@ def points(value: float) -> str:
     return shown
 
 
-def gap_sentence(gap: Mapping[str, Any]) -> str:
+def gap_sentence(gap: Mapping[str, Any], part: bool = False) -> str:
     """
     選ばれた割合の差の文を作る関数
 
@@ -242,6 +271,8 @@ def gap_sentence(gap: Mapping[str, Any]) -> str:
     ----------
     gap: Mapping[str, Any]
         測る API の gap (値は 新しいモデル - 前のモデル)
+    part: bool = False
+        2 つのモデルの出力が違った件だけで数えたか
 
     Returns
     ----------
@@ -254,6 +285,7 @@ def gap_sentence(gap: Mapping[str, Any]) -> str:
     sentence = GAP_TEXT.format(
         NEW_NAME, PREVIOUS_NAME, points(value), points(low), points(high)
     )
+    sentence = PART_TEXT + sentence if part else sentence
 
     return sentence
 
@@ -270,10 +302,12 @@ def count_sentence(sides: Mapping[str, Any]) -> str:
     Returns
     ----------
     sentence: str
-        組の数と, どちらを何組選んだか
+        組の数と, どちらを何組選んだか. 2 つのモデルの出力が同じだった件を外した
+        なら, そのことから始める
     """
     counts = [row["count"] for row in sides["rows"]]
-    sentence = COUNT_TEXT.format(sides["total"], *counts)
+    counted = COUNT_TEXT.format(sides["total"], *counts)
+    sentence = f"{sides['alike']}{counted}"
 
     return sentence
 
@@ -455,8 +489,46 @@ def fixed_limits(
     return limits
 
 
+@cache
+def sided_patterns() -> tuple[re.Pattern[str], ...]:
+    """
+    見比べの様子から限界に入れる文のうち, 数や目標が入るものの形を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    patterns: tuple[re.Pattern[str], ...]
+        文の形. 数や目標の所は, 何が入っていても当てはまる
+    """
+    # PyTorch を読むので, 使うときに読む
+    from ml_provide.side_by_side_texts import FAILED, UNCHECKED
+
+    texts = (
+        FEW_PAIRS,
+        ALIKE + ONLY_DIFFERENT,
+        ALIKE_PART + ONLY_DIFFERENT,
+        UNCHECKED,
+        FAILED,
+        ADDED,
+        NOT_MADE,
+        GOAL_UNCHECKED,
+        LINE_UNCHECKED,
+    )
+    patterns = tuple(
+        re.compile(".+".join(map(re.escape, re.split(r"\{\w*\}", text))))
+        for text in texts
+    )
+
+    return patterns
+
+
 def unfit_limits(
-    measured: Optional[Measured], unchecked: Optional[bool] = None
+    measured: Optional[Measured],
+    unchecked: Optional[bool] = None,
+    written: Sequence[str] = (),
 ) -> list[str]:
     """
     前の答えの限界にあっても, 今は当てはまらない文を返す関数
@@ -467,6 +539,9 @@ def unfit_limits(
         今の結果. 測らない問いでは None
     unchecked: Optional[bool] = None
         fixed_limits と同じ
+    written: Sequence[str] = ()
+        前の答えか, 送られた答えの限界. 件数や目標の入った文は, 数が違っても見比べ
+        の文だと分かるように, ここから探す
 
     Returns
     ----------
@@ -482,7 +557,14 @@ def unfit_limits(
     if measured.sides is None and measured.trials is None:
         return lined
     fixed = fixed_limits(measured)
-    texts = TRIAL_LIMITS if measured.sides is None else SIDED_LIMITS
+    texts = [*(TRIAL_LIMITS if measured.sides is None else SIDED_LIMITS)]
+    if measured.sides is not None:
+        texts += [
+            limit
+            for limit in written
+            if limit not in texts
+            and any(item.fullmatch(limit) for item in sided_patterns())
+        ]
     limits = [limit for limit in texts if limit not in fixed] + lined
 
     return limits
@@ -513,7 +595,7 @@ def with_fixed(
     fixed: Draft
         足りない文を頭に足し, 当てはまらない文を外した答え
     """
-    unfit = unfit_limits(measured, unchecked)
+    unfit = unfit_limits(measured, unchecked, conclusion.limits)
     limits = [limit for limit in conclusion.limits if limit not in unfit]
     missing = [
         limit
@@ -543,10 +625,12 @@ def sides_view(record: Mapping[str, Any], pair: Pair) -> dict[str, Any]:
         counted), path (推論の段階の中の見比べる画面. まだ無ければ None),
         made (作り終えた組の数), answered (答えた組の数), total (組の数),
         error (作れずに止まった理由), can_add (組を足せるか), rows (数えた結果の
-        name と count. 数え終えるまで空), headline (言えること) と gap (選ばれ
-        た割合の差の文. 記録の差は 2 つの並びで向きが変わるので, どちらも
-        Sides.read が測る API の返事から入れる), limits (見比べ方の限界),
-        notice (前の見比べを使えない理由. 使えるか, 前の見比べが無ければ空)
+        name と count. 数え終えるまで空), alike (2 つのモデルの出力が同じだった
+        件を外したことの文. 無ければ空), headline (言えること) と gap (選ばれた割
+        合の差の文. 記録の差は 2 つの並びで向きが変わるので, どちらも Sides.read
+        が測る API の返事から入れる), limits (見比べ方の限界と, 数え終えていれ
+        ば確かめていない目標), notice (前の見比べを使えない理由. 使えるか, 前の
+        見比べが無ければ空)
     """
     pairs = dicts(record.get("pairs"))
     result = mapping(record.get("result"))
@@ -568,9 +652,12 @@ def sides_view(record: Mapping[str, Any], pair: Pair) -> dict[str, Any]:
         "error": text(record.get("error")),
         "can_add": result.get("can_add") is True,
         "rows": rows if result else [],
+        "alike": text(result.get("alike")) or "",
         "headline": "",
         "gap": "",
-        "limits": result.get("limits") or [],
+        "limits": (
+            [*(result.get("limits") or []), *pair.goals] if result else []
+        ),
         "notice": "",
     }
 
@@ -600,6 +687,54 @@ def bundles_now(record: Mapping[str, Any]) -> dict[str, Any]:
     return states
 
 
+def same_input(record: Mapping[str, Any], pair: Pair) -> bool:
+    """
+    見比べの記録が, 今と同じデータを 2 つのモデルに渡したものかを返す関数
+
+    Parameters
+    ----------
+    record: Mapping[str, Any]
+        推論の段階の GET /side-by-side の 1 件
+    pair: Pair
+        見比べる 2 つ
+
+    Returns
+    ----------
+    same: bool
+        データの場所と読み込みの設定が同じか, 入力の要らないモデルなら True. 中身
+        が変わったかは見ない
+    """
+    data = mapping(record.get("data"))
+    given = {
+        "source": data.get("source"),
+        "options": data.get("options") or None,
+    }
+    same = given == pair.data if pair.data else not data
+
+    return same
+
+
+def is_kept(record: Mapping[str, Any]) -> bool:
+    """
+    見比べの記録の推論パッケージとデータが, 始めたときと同じ中身かを返す関数
+
+    Parameters
+    ----------
+    record: Mapping[str, Any]
+        推論の段階の GET /side-by-side の 1 件
+
+    Returns
+    ----------
+    kept: bool
+        どれも同じなら True
+    """
+    data = mapping(record.get("data"))
+    states = {*bundles_now(record).values(), data.get("now", SAME)}
+    kept = states == {SAME}
+
+    return kept
+
+
 def remade_notice(records: Sequence[Mapping[str, Any]], pair: Pair) -> str:
     """
     前の見比べを使えない理由の文を作る関数
@@ -614,8 +749,8 @@ def remade_notice(records: Sequence[Mapping[str, Any]], pair: Pair) -> str:
     Returns
     ----------
     notice: str
-        最後の見比べの後に, どちらのモデルが作り直されたか. 前の見比べが無け
-        れば空
+        最後の見比べの後に, どちらのモデルが作り直されたか, データが変わったか.
+        前の見比べが無ければ空
     """
     states = bundles_now(records[0]) if records else {}
     names = [
@@ -626,7 +761,10 @@ def remade_notice(records: Sequence[Mapping[str, Any]], pair: Pair) -> str:
         )
         if states.get(str(bundle)) == CHANGED
     ]
-    notice = REMADE.format("と".join(names)) if names else ""
+    if names:
+        return REMADE.format("と".join(names))
+    data = mapping(records[0].get("data")) if records else {}
+    notice = CHANGED_DATA if data.get("now") == CHANGED else ""
 
     return notice
 
@@ -671,7 +809,8 @@ class Sides:
         detail = mapping(
             await stages.get("infer", f"/results/{source.result['id']}")
         )
-        if detail.get("output_form") != SIDED_FORM or stored.theme is None:
+        form = SIDED_FORMS[source.result["kind"]]
+        if detail.get("output_form") != form or stored.theme is None:
             return None
         bundle = text(detail.get("bundle_id"))
         if not is_identifier(bundle):
@@ -682,15 +821,55 @@ class Sides:
             gone = error.why == NO_BUNDLE
             return Pair(bundle, None, LOST_OTHER if gone else UNREAD_OTHER)
         pair = Pair(bundle, other)
+        used = used_evaluation(stored, question)
+        if form == TEXT and used is not None and used.data is not None:
+            given = {
+                "source": used.data.source,
+                "options": used.data.options or None,
+            }
+            settings = await self.settings(str(question.problem))
+            goals = unchecked_goals(stored.theme, question, used, settings)
+            pair = pair._replace(data=given, goals=goals)
 
         return pair
+
+    async def settings(self, problem: str) -> Settings:
+        """
+        問題の設定を読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        settings: Settings
+            問題の設定. 問題のファイルを読めなければ, 何も答えていないもの (見比べ
+            た結果は, 目標が分からなくても読める)
+
+        Raises
+        ----------
+        StageError
+            問題の設定の段階が答えない場合
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            view = mapping(await stages.get("problem", f"/problems/{problem}"))
+        except StageError as error:
+            if error.status is None:
+                raise
+            view = {}
+        settings = read_settings(view)
+
+        return settings
 
     async def read(self, pair: Pair) -> Measured:
         """
         見比べの記録を読み, 数え終えていれば答えを求める関数
 
-        使うのは, 2 つの推論パッケージが始めたときと同じ中身の記録だけ. 作り直
-        した後の画面で, 前のモデルを見比べた数から答えないため
+        使うのは, 2 つの推論パッケージも評価のデータも始めたときと同じ中身の記録だ
+        け. 作り直した後の画面で, 前のモデルを見比べた数から答えないため
 
         Parameters
         ----------
@@ -719,15 +898,9 @@ class Sides:
             record
             for record in records
             if set(bundles_now(record)) == {pair.bundle, pair.other}
+            and same_input(record, pair)
         ]
-        record = next(
-            (
-                record
-                for record in records
-                if set(bundles_now(record).values()) == {SAME}
-            ),
-            {},
-        )
+        record = next((record for record in records if is_kept(record)), {})
         view = sides_view(record, pair)
         if not record:
             lost = await self.lost_text(pair, records)
@@ -754,7 +927,9 @@ class Sides:
                 raise
             return Measured(None, UNREAD_COUNT, sides=view)
         reply = dict(mapping(found))
-        view["gap"] = gap_sentence(mapping(reply.get("gap")))
+        view["gap"] = gap_sentence(
+            mapping(reply.get("gap")), bool(view["alike"])
+        )
         view["headline"] = result_sentence(reply)
         measured = Measured(reply, sides=view)
 
@@ -830,10 +1005,11 @@ class Sides:
         try:
             # (並びは前のモデルが先. どちらが左に出るかは, 推論の段階が組ごと
             # に決める)
+            given = {"data": pair.data} if pair.data else {}
             record = await self.problems.owner.post(
                 "infer",
                 SIDES_PATH,
-                {"bundles": [pair.other, pair.bundle]},
+                {"bundles": [pair.other, pair.bundle], **given},
                 timeout=START_SECONDS,
             )
         except StageError as error:

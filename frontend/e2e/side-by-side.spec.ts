@@ -1,39 +1,22 @@
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
 
-import { PROBLEM_STORE, SAMPLE_DATA, STAGE_SHOWN, openStudio } from './problems.ts'
+import { SAMPLE_DATA, STAGE_SHOWN, openStudio } from './problems.ts'
+import { chooser, HOME, makeBundle, post } from './sides.ts'
 
 // 画像を作る課題の 2 つ目の問いで, 前のモデルと新しいモデルが作った画像を見比べて答えを決めるところ. 学習は
 // せず, 小さなモデルの重みを学習のプロジェクトの出力先に置いて, 学習を終えた後と同じ形だけを作る
 
-/** e2e/serve.sh が作業用にしたホーム */
-const HOME = path.resolve(import.meta.dirname, '.work', 'home')
-
-/** 段階と ML-Studio の API を呼び, 断られたらその文でテストを落とす */
-async function post<T>(page: Page, url: string, data: unknown): Promise<T> {
-  const response = await page.request.post(url, { data })
-  expect(response.ok(), `${url}: ${await response.text()}`).toBe(true)
-  return (await response.json()) as T
-}
-
-/** 種を替えて作った, 小さなモデルの重み */
+/** 種を替えて作った, 画像を作る小さなモデルの重み */
 const weightsOf = (seed: number) => path.join(SAMPLE_DATA, 'denoiser', `weights-${seed}.pt`)
 
-/** 問題に画像を作るモデルを付け, 画像を作らせる. 重みは, 問題の学習のプロジェクトの出力先に置く */
+/** 問題に画像を作るモデルを付け, 画像を作らせる */
 async function makeModel(page: Page, project: string, name: string, seed: number): Promise<string> {
-  const dir = path.join(HOME, 'ml-projects', `side-by-side-${project}`)
-  const weights = path.join(dir, 'outputs', 'run', 'model.pt')
-  mkdirSync(path.dirname(weights), { recursive: true })
-  copyFileSync(weightsOf(seed), weights)
-  const file = path.join(PROBLEM_STORE, project, 'problem.yaml')
-  expect(readFileSync(file, 'utf8')).not.toMatch(/^project:/m)
-  appendFileSync(file, `project:\n  path: ${JSON.stringify(dir)}\n`)
-  const { id } = await post<{ id: string }>(page, '/api/infer/bundles/create', {
+  const id = await makeBundle(page, project, weightsOf(seed), {
     name,
     spec: path.join(SAMPLE_DATA, 'denoiser', 'denoiser.yaml'),
-    weights,
     inputs: { noisy: { source: 'state' }, step: { source: 'time' } },
     form: 'image',
     output_options: { shape: [1, 8, 8] },
@@ -93,25 +76,8 @@ test('2 つのモデルが作った画像を見比べ, 途中で離れても続�
   await card.getByRole('button', { name: '見比べる' }).click()
   await expect(page.getByRole('heading', { name: /^1 組目/ })).toBeVisible(STAGE_SHOWN)
 
-  // 見終わるまで画面と API はどちらのモデルかを明かさないので, 新しいモデルの側は記録のファイルで知る
-  const id = new URL(page.url()).pathname.split('/').at(-1)!
-  const record = path.join(HOME, '.ml-provide', 'side_by_side', id, 'comparison.json')
-  const { models, pairs } = JSON.parse(readFileSync(record, 'utf8')) as {
-    models: { bundle: string }[]
-    pairs: { left: number }[]
-  }
-  const sideOf = (number: number) => {
-    const isLeft = models[pairs[number - 1]!.left]!.bundle === made
-    // 初めの 5 組は前のモデルを選ぶ
-    return isLeft === number > 5 ? 'ArrowLeft' : 'ArrowRight'
-  }
-  const choose = async (from: number, to: number) => {
-    for (let number = from; number <= to; number += 1) {
-      await expect(page.getByRole('heading', { name: new RegExp(`^${number} 組目`) })).toBeVisible()
-      await expect(page.getByRole('button', { name: '同じくらい' })).toBeEnabled()
-      await page.keyboard.press(sideOf(number))
-    }
-  }
+  // 初めの 5 組は前のモデルを選ぶ
+  const choose = chooser(page, made, (number) => number > 5)
   const back = page.getByRole('link', { name: '答えを決める画面へ戻る' })
   await choose(1, 12)
   await expect(page.getByRole('heading', { name: /^13 組目/ })).toBeVisible()

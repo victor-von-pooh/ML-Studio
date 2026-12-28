@@ -380,7 +380,8 @@ class Answers:
             item = self.owned(problem)
             data = item.get("data") or HANDOFF["data"]["source"]
             source = {"source": data, "target": item.get("target")}
-            handoff = {**HANDOFF, "data": {**HANDOFF["data"], **source}}
+            given: Any = self.settings["handoff"]
+            handoff = {**given, "data": {**given["data"], **source}}
             answers = {
                 "data.source": data["source"],
                 **item.get("answers", {}),

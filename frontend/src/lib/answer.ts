@@ -1,5 +1,5 @@
 import type { ScreenNames } from './names'
-import type { Sides } from './sides'
+import type { Sides, Ways } from './sides'
 import { readStorage, writeStorage } from './storage'
 import type { Trials } from './trials'
 import {
@@ -198,6 +198,8 @@ export interface AnswerSource extends AnswerParts {
   measures: boolean
   /** そのうち, 測る代わりに, 2 つのモデルが作ったものを人が見比べて答える問いか */
   sided: boolean
+  /** 文を作るモデルを, 前のモデルと比べる方法の選択肢 (選べる問いでなければ null) */
+  way: Ways | null
   /** そのうち, 方策を環境で動かして答える問いか (2 つ目からの問いでは, 前の方策も同じ環境で動かす) */
   trial: boolean
   /** 強化学習で学習した方策の問題か (答えの元は, 推論の結果でなく学習した実験になる) */
@@ -754,6 +756,9 @@ export function withoutAnswer(source: AnswerSource, draft: AnswerDraft): AnswerD
 /** 書きかけから, 次の問いを除く */
 export const withoutNext = (draft: AnswerDraft): AnswerDraft =>
   without(draft, ['nextText', 'nextKind', 'nextCompare'])
+
+/** 書きかけから, 測る項目の値で書いた線と気にしない差の範囲を外す */
+export const withoutScale = (draft: AnswerDraft): AnswerDraft => without(draft, ['line', 'margin'])
 
 /** 次の問いの欄の文が, もう進んだ問いと同じか */
 export const isAsked = (source: AnswerSource, nextText: string): boolean =>

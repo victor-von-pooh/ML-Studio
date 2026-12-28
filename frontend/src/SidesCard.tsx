@@ -5,22 +5,25 @@ import { revertedOf, type AnswerSource } from './lib/answer'
 import { plainClick } from './lib/click'
 import { stagePathUrl } from './lib/location'
 import type { Measuring } from './lib/measuring'
-import { startSides, type Sides } from './lib/sides'
+import { chooseWay, startSides, type Sides, type Way, type Ways } from './lib/sides'
 import type { QuestionKind } from './lib/themes'
 import { answerUrl, type StageKey } from './stages'
-import { Alert, Card, PRIMARY, SECONDARY } from './ThemeParts'
+import { Alert, Card, Choice, PRIMARY, SECONDARY } from './ThemeParts'
 
 // 前のモデルと新しいモデルが作ったものを見比べて, 答えを決めるための部品
 
 /** 見比べる画面を開く (まだ記録が無ければ, 始めてから開く) */
 function OpenSides({
   project,
+  chosen,
   path,
   label,
   strong,
   onOpenStage,
 }: {
   project: string
+  /** 並べたモデルから選んだものの, 推論の結果の識別子 (選んでいなければ undefined) */
+  chosen: string | undefined
   /** 見比べる画面のパス (始めてから開くなら null) */
   path: string | null
   label: string
@@ -46,7 +49,7 @@ function OpenSides({
   const start = async () => {
     setBusy(true)
     setFailure(null)
-    const reply = await startSides(project)
+    const reply = await startSides(project, chosen)
     if (reply.ok) {
       onOpenStage('infer', reply.body.path)
       return
@@ -68,6 +71,68 @@ function OpenSides({
   )
 }
 
+/** 前のモデルと比べる方法の名前 (並べる順) */
+const WAYS: [Way, string][] = [
+  ['numbers', '正解との近さを数字で比べる'],
+  ['eye', '作った文を見比べる'],
+]
+
+/** 文を作るモデルを, 前のモデルとどう比べて答えるかを選ぶ欄 (選んだらすぐに残す) */
+export function WayField({
+  project,
+  ways,
+  revision,
+  onChosen,
+}: {
+  project: string
+  ways: Ways
+  /** 見ていたテーマのバージョン */
+  revision: string
+  /** 選んだ方法を残し終えたときに, 画面を読み直す */
+  onChosen: () => Promise<void>
+}) {
+  const id = useId()
+  // 残している間に選ばれて見える方法 (残していなければ null)
+  const [sending, setSending] = useState<Way | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const choose = async (way: Way) => {
+    if (way === ways.now) return
+    setSending(way)
+    setFailure(null)
+    const reply = await chooseWay(project, way, revision)
+    if (reply.ok) await onChosen()
+    else setFailure(reply.message)
+    setSending(null)
+  }
+  return (
+    <fieldset aria-describedby={`${id}-hint`} className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-[15px] font-bold text-ink">前のモデルとの比べ方</legend>
+      <div className="flex flex-wrap gap-2">
+        {WAYS.map(([way, label]) => (
+          <Choice
+            key={way}
+            name={`${id}-way`}
+            label={label}
+            checked={(sending ?? ways.now) === way}
+            disabled={sending !== null || (way === 'numbers' && !ways.numbers)}
+            onChoose={() => void choose(way)}
+          />
+        ))}
+      </div>
+      <p id={`${id}-hint`} className="text-[13px] text-ink-2">
+        {ways.numbers
+          ? '正解の書き方がほぼ 1 つに決まる課題には数字が、良い書き方がいくつもある課題には見比べが向いています。'
+          : 'このテーマには正解との近さを測る評価が無いので、数字では比べられません。'}
+      </p>
+      {failure !== null && (
+        <p role="alert" className="text-[15px] font-medium text-critical-text">
+          {failure}
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
 /** 数えた結果 (言えること, 選んだ組の数, 差の順) */
 function CountView({ sides }: { sides: Sides }) {
   return (
@@ -76,7 +141,9 @@ function CountView({ sides }: { sides: Sides }) {
         <p data-testid="sides-headline" className="text-[17px] leading-relaxed font-bold text-ink">
           {sides.headline}
         </p>
-        <p className="mt-1 text-[15px] text-ink-2">{`${sides.total} 組を見比べた結果です。`}</p>
+        <p className="mt-1 text-[15px] text-ink-2">
+          {`${sides.alike}${sides.total} 組を見比べた結果です。`}
+        </p>
       </div>
       <table className="w-full text-[15px]">
         <thead>
@@ -129,6 +196,7 @@ export function SidesCard({
   const open = (label: string, path: string | null, strong = needed) => (
     <OpenSides
       project={source.problem.id}
+      chosen={source.chosen}
       path={path}
       label={label}
       strong={strong}

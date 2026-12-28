@@ -1,0 +1,461 @@
+"""
+文を作る課題で, 前のモデルと比べる方法を選ぶモジュール
+
+正解の文との近さを数字で測るか, 2 つのモデルの文を人が見比べるかは, 問いごとに選
+べる. 選んだ方法は, 問いが使う評価に残す. 今の評価を直すと, それを使う前の問いの答え
+にも見直しの印が付くので, 同じ行を使う評価をもう 1 つ足し, 問いが使う評価を替える
+
+初めは, 前の問いと同じ評価 (数字) を使う. 問題の設定で, 正解か学習の手がかりを人の好
+みと答えた課題だけは, 見比べから始める
+"""
+
+from collections.abc import Mapping
+from typing import Any, Literal, Optional
+
+from fastapi.concurrency import run_in_threadpool
+
+from ml_studio.stages import StageError, number, read_results, text
+from ml_studio.theme_drafts import (
+    EYE_METRIC,
+    Settings,
+    goal_draft,
+    mapping,
+    number_text,
+    read_settings,
+)
+from ml_studio.theme_models import previous_question
+from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_records import (
+    DATA_METHODS,
+    MAX_TEXT_CHARS,
+    Evaluation,
+    Metric,
+    Question,
+    Seen,
+    Theme,
+    same_data,
+)
+from ml_studio.theme_reports import shown_metric
+from ml_studio.theme_results import Source, used_evaluation
+from ml_studio.theme_store import (
+    Attached,
+    StoredTheme,
+    ThemeError,
+    ThemeStore,
+    get_question,
+    new_id,
+)
+
+# 比べる方法 (numbers は正解との近さの数字, eye は人の見比べ)
+Way = Literal["numbers", "eye"]
+
+# 見比べられる, 推論パッケージの種類と出力の形 (推論の段階の値)
+TEXT = "text"
+
+# 見比べる評価の名前の終わりに付けるもの
+EYE_SUFFIX = "（見比べ）"
+
+# 問題の設定で, 正解の出どころと学習の手がかりを聞く問いと, 人の好みを表す答え
+JUDGED_KEYS = ("ml.parts.0.target.source", "ml.parts.0.clues")
+JUDGED = "human"
+
+# 方法を選べないときの文
+NOT_CHOOSABLE = "この問いでは、前のモデルと比べる方法を選べません。"
+NO_NUMBERS = (
+    "このテーマには、正解との近さを数字で測る評価がありません。テーマの画面で"
+    "評価を足すと選べます。"
+)
+
+# 見比べで確かめていない目標の, 答えの限界の文
+GOAL_UNCHECKED = "課題の設定に書いた目標「{}」に届いているかは、見比べでは確かめていません。"
+LINE_UNCHECKED = (
+    "使ってよい線に決めた「{}」に届いているかは、見比べでは確かめていません。"
+)
+
+
+# 比べる方法を選ぶときに送る項目
+class WayInput(Seen):
+    way: Way
+
+
+def way_of(evaluation: Evaluation) -> Way:
+    """
+    評価で比べる方法を返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        問いが使う評価
+
+    Returns
+    ----------
+    way: Way
+        人の目で見る評価なら eye, ほかは numbers
+    """
+    way: Way = "eye" if evaluation.method == "human" else "numbers"
+
+    return way
+
+
+def way_evaluation(
+    theme: Theme, evaluation: Evaluation, way: Way
+) -> Optional[Evaluation]:
+    """
+    同じ行を, 選んだ方法で比べる評価を探す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        問いが使う評価
+    way: Way
+        選んだ方法
+
+    Returns
+    ----------
+    found: Optional[Evaluation]
+        今の評価がその方法ならそのもの, でなければテーマの中の評価. 無ければ None
+    """
+    methods = ("human",) if way == "eye" else DATA_METHODS
+    found = next(
+        (
+            item
+            for item in (evaluation, *theme.evaluations)
+            if item.method in methods and same_data(item.data, evaluation.data)
+        ),
+        None,
+    )
+
+    return found
+
+
+def sharing_questions(theme: Theme, question: Question) -> list[Question]:
+    """
+    問いと同じ行で比べる問いを集める関数
+
+    見比べる評価は, 数字で測る評価と同じ行を使う. 評価が別でも, 行を取り直すと比
+    べられなくなる
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    sharing: list[Question]
+        同じ評価か, 同じ行の評価を使う問い (その問いも含む)
+    """
+    used = theme.evaluation(question.evaluation)
+    data = used.data if used else None
+    shared = {question.evaluation} | {
+        item.id
+        for item in theme.evaluations
+        if data is not None and same_data(item.data, data)
+    }
+    sharing = [item for item in theme.questions if item.evaluation in shared]
+
+    return sharing
+
+
+def way_view(
+    attached: Optional[Attached], source: Source, detail: Mapping[str, Any]
+) -> Optional[dict[str, Any]]:
+    """
+    前のモデルと比べる方法の選択肢を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだ付いていなければ None
+    source: Source
+        答えの元にするもの
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        now (今の方法) と numbers (数字で比べる方法を選べるか). 文から文を作る
+        モデルを前のモデルと比べる問いでないか, 評価のデータが無ければ None. 答
+        えを確定した後も, 答えと方法が食い違わないように None
+    """
+    if attached is None or source.result is None or source.parted:
+        return None
+    stored, question = attached
+    used = used_evaluation(stored, question)
+    if (
+        stored.theme is None
+        or used is None
+        or used.data is None
+        or question.latest() is not None
+        or source.result.get("kind") != TEXT
+        or detail.get("output_form") != TEXT
+        or previous_question(stored.theme, question) is None
+    ):
+        return None
+    numbers = way_evaluation(stored.theme, used, "numbers") is not None
+    view = {"now": way_of(used), "numbers": numbers}
+
+    return view
+
+
+def eye_evaluation(evaluation: Evaluation) -> Evaluation:
+    """
+    同じ行を使う, 見比べる評価を作る関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        数字で測る評価
+
+    Returns
+    ----------
+    made: Evaluation
+        行の取り分けの記録も同じ評価. 測る項目は人の目で見た良さで, 数字の守る線
+        と測る条件は持たない
+    """
+    name = evaluation.name[: MAX_TEXT_CHARS - len(EYE_SUFFIX)] + EYE_SUFFIX
+    made = evaluation.model_copy(
+        deep=True,
+        update={
+            "id": new_id(),
+            "name": name,
+            "metric": Metric.model_validate(EYE_METRIC),
+            "guards": [],
+            "method": "human",
+            "conditions": None,
+        },
+    )
+
+    return made
+
+
+def line_before(
+    theme: Theme, question: Question, evaluation: Evaluation
+) -> Optional[float]:
+    """
+    前の問いで, 同じ評価の値に決めた線を探す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    evaluation: Evaluation
+        数字で測る評価
+
+    Returns
+    ----------
+    line: Optional[float]
+        一番近い前の問いの線. 無ければ None
+    """
+    seen = {question.id}
+    before = previous_question(theme, question)
+    while before is not None and before.id not in seen:
+        if before.evaluation == evaluation.id and before.line is not None:
+            return before.line
+        seen.add(before.id)
+        before = previous_question(theme, before)
+
+    return None
+
+
+def choose_way(
+    store: ThemeStore,
+    theme_id: str,
+    revision: str,
+    question_id: str,
+    way: Way,
+) -> StoredTheme:
+    """
+    前のモデルと比べる方法を替え, 問いに残す関数
+
+    線と気にしない差の範囲は測る項目の値なので, 見比べる評価には引き継がない. 数字
+    に戻したときは, 前の問いの線を入れ直す
+
+    Parameters
+    ----------
+    store: ThemeStore
+        テーマの記録
+    theme_id: str
+        テーマの識別子
+    revision: str
+        見ていたテーマのバージョン
+    question_id: str
+        問いの識別子
+    way: Way
+        選んだ方法
+
+    Returns
+    ----------
+    stored: StoredTheme
+        直したテーマ
+
+    Raises
+    ----------
+    ThemeError
+        評価のデータが無いか, 答えを確定した問いか, 数字で測る評価が無ければ
+        409. ほかは ThemeStore.change と同じ場合
+    """
+
+    def edit(theme: Theme) -> None:
+        question = get_question(theme, question_id)
+        used = theme.evaluation(question.evaluation)
+        if used is None or used.data is None or question.latest() is not None:
+            raise ThemeError(409, NOT_CHOOSABLE)
+        found = way_evaluation(theme, used, way)
+        if found is None and way == "numbers":
+            raise ThemeError(409, NO_NUMBERS)
+        if found is None:
+            found = eye_evaluation(used)
+            theme.evaluations.append(found)
+        if found.id == question.evaluation:
+            return
+        question.evaluation = found.id
+        question.margin = None
+        question.line = (
+            line_before(theme, question, found) if way == "numbers" else None
+        )
+
+    stored = store.change(theme_id, revision, edit)
+
+    return stored
+
+
+def prefers_eye(settings: Settings) -> bool:
+    """
+    作った文の良し悪しを, 人が決める課題かを返す関数
+
+    Parameters
+    ----------
+    settings: Settings
+        問題の設定
+
+    Returns
+    ----------
+    prefers: bool
+        文を作る問題で, 正解の出どころか学習の手がかりに人の好みを答えていれば
+        True
+    """
+    given = [settings.answers.get(key) for key in JUDGED_KEYS]
+    judged = any(
+        JUDGED in value if isinstance(value, list) else value == JUDGED
+        for value in given
+    )
+    part = mapping(settings.handoff.get("part"))
+    prefers = judged and part.get("target_kind") == TEXT
+
+    return prefers
+
+
+async def start_way(
+    problems: ThemeProblems,
+    store: ThemeStore,
+    stored: StoredTheme,
+    question_id: str,
+) -> StoredTheme:
+    """
+    問題を作ったばかりの問いで, 初めに選んでおく方法を決める関数
+
+    前の問いで方法を選んでいれば, その評価を引き継いでいるので替えない. 決められなく
+    ても数字のまま始められるので, 失敗しても問題は残す
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    store: ThemeStore
+        テーマの記録
+    stored: StoredTheme
+        問題を付けたテーマ
+    question_id: str
+        問いの識別子
+
+    Returns
+    ----------
+    stored: StoredTheme
+        人が良し悪しを決める課題で, まだ方法を選んでいなければ, 見比べる評価に替
+        えたテーマ. ほかはそのまま
+    """
+    theme = stored.theme
+    question = theme.question(question_id) if theme else None
+    if theme is None or question is None or question.inherited is None:
+        return stored
+    used = theme.evaluation(question.evaluation)
+    if (
+        used is None
+        or used.data is None
+        or way_evaluation(theme, used, "eye") is not None
+    ):
+        return stored
+    before = question.inherited
+    try:
+        stages = problems.owner.for_request(problems.seconds)
+        view = mapping(
+            await stages.get("problem", f"/problems/{before.problem}")
+        )
+        if not prefers_eye(read_settings(view)):
+            return stored
+        results = await read_results(
+            problems.client.for_request(problems.seconds), before.problem
+        )
+        # (文字起こしのように, 文でないものから文を作るモデルは見比べられない)
+        if not any(
+            item["id"] == before.result and item.get("kind") == TEXT
+            for item in results
+        ):
+            return stored
+        stored = await run_in_threadpool(
+            choose_way, store, stored.id, stored.revision, question_id, "eye"
+        )
+    except (StageError, ThemeError):
+        return stored
+
+    return stored
+
+
+def unchecked_goals(
+    theme: Theme,
+    question: Question,
+    evaluation: Evaluation,
+    settings: Settings,
+) -> tuple[str, ...]:
+    """
+    見比べでは確かめていない目標の文を集める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        見比べて答える問い
+    evaluation: Evaluation
+        見比べる評価
+    settings: Settings
+        問いの問題の設定
+
+    Returns
+    ----------
+    goals: tuple[str, ...]
+        課題の設定に書いた目指す値と, 同じ行を数字で測る評価に決めた線の文. どちら
+        も無ければ空
+    """
+    goals = []
+    named = text(settings.answers.get("issue.kpi.name"))
+    if named and number(settings.answers.get("issue.kpi.target")) is not None:
+        goals.append(GOAL_UNCHECKED.format(goal_draft(settings)))
+    measured = way_evaluation(theme, evaluation, "numbers")
+    line = line_before(theme, question, measured) if measured else None
+    if measured is not None and line is not None:
+        end = "以上" if measured.metric.better == "higher" else "以下"
+        name = shown_metric(measured.metric.name)
+        goals.append(
+            LINE_UNCHECKED.format(f"{name} が {number_text(line)} {end}")
+        )
+
+    return tuple(goals)
