@@ -190,6 +190,10 @@ UNCHECKED_PREVIOUS = (
     "前のモデルが評価用の行を学習に使っていないかを確かめられないので、前のモデル"
     "が良く見えているだけかもしれません。"
 )
+SHARED_GROUPS = (
+    "評価用の画像と同じまとまり（同じ人の画像など）の画像が、学習にも入っています。"
+    "学習に無いまとまりの画像では、ここで測った値より悪くなることがあります。"
+)
 PREVIOUS_AGAIN = (
     "前の問いの問題で、測った結果の注意に書いてある方法で学習し直し、答えを確定し"
     "直すと、比べられます。"
@@ -2111,7 +2115,8 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
         と, 新しいモデルと差に付いた知らせと, 期間で測ったために気を付けることと,
-        外した行の偏り (同じ文は 1 つにまとめる)
+        外した行の偏りと, 同じまとまりの画像が学習にもあること (同じ文は 1 つにま
+        とめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -2126,6 +2131,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *([previous] if reply.get("previous_untraced") else []),
         *learned_notes(reply),
         *effect_notes(reply),
+        *([SHARED_GROUPS] if reply.get("shared_groups") else []),
     ]
     found = list(dict.fromkeys(notes))
 

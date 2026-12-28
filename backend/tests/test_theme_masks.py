@@ -49,6 +49,7 @@ from ml_studio.theme_records import (
     Metric,
     Positive,
 )
+from ml_studio.theme_reports import SHARED_GROUPS
 from ml_studio.theme_rows import data_digest
 from ml_studio.theme_separate import OWN_FOLDERS
 
@@ -946,6 +947,62 @@ def test_not_compared(studio: Studio, reason: str) -> None:
         words = UNGROUPED
     measured = studio.measure(second)
     assert (measured["reason"], measured["report"]) == (words, None)
+
+
+def test_groups_added_later(studio: Studio) -> None:
+    """
+    まとまりなしで取り分けた評価でも, 次の問題のまとまりの表に評価用の画像の分があれ
+    ば, 学習し直さずに測れることを確かめる関数
+
+    同じ人の画像が評価と学習の両方にあると, 新しい人の画像より良く見える. 測れるよう
+    になったことだけを伝えず, 答えの限界にも残す
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    studio.open(write_scenes(studio.root / "photos", range(COUNT)))
+    studio.learn(FIRST)
+    answered = studio.answer(FIRST)
+    second = answered["next"]["problem"]
+    [held, rest] = [
+        names_of(folder)
+        for folder in (
+            Path(evaluation_of(answered)["data"]["source"]) / IMAGES,
+            studio.export(second)["inputs"],
+        )
+    ]
+    people = groups_of(range(COUNT))
+    # 評価用の画像の分が 1 枚でも足りなければ, まとまりを付けたことにしない
+    short = {name: people[name] for name in rest | set(sorted(held)[1:])}
+    split = {**SPLIT, "method": "group"}
+    studio.edit(second, groups=short, split=split)
+    studio.learn(second, bias=2.0)
+    assert studio.measure(second)["reason"] == UNGROUPED
+
+    studio.edit(second, groups=people, split=split)
+    measured = studio.measure(second)
+    report = measured["report"]
+    assert report["compared"] is True and measured["reason"] is None
+    assert f"評価用の同じ {len(held)} 件で測りました" in report["lead"]
+    assert {people[name] for name in held} & {people[name] for name in rest}
+    assert SHARED_GROUPS in report["notes"]
+    assert SHARED_GROUPS in measured["draft"]["limits"]
+    # 答えだけを求め直しても, 注意は消えない
+    again = studio.measure(second, line=0.2, reuse=True)
+    assert SHARED_GROUPS in again["draft"]["limits"]
+
+    # 同じ人の画像が学習に無ければ, 知らせない
+    alone = {**people, **{name: f"別の人 {name}" for name in held}}
+    studio.edit(second, groups=alone, split=split)
+    measured = studio.measure(second)
+    assert measured["report"]["compared"] is True
+    assert SHARED_GROUPS not in measured["report"]["notes"]
 
 
 def test_learned_images_are_left_out(studio: Studio) -> None:
