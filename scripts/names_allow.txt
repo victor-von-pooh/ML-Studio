@@ -53,6 +53,7 @@ ML-Provide/ML-Inference/src/ml_inference/baseline.py: 今のやり方: ML-Infere
 ML-Provide/ML-Inference/src/ml_inference/decision.py: 今のやり方: ML-Inference は ML-Quest に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
 ML-Provide/frontend/src/lib/headings.ts: 今のやり方: 予測の表の今のやり方の値の列の見出し. 画面は ML-Quest を import できず, ML-Provide の API もこの名前をまだ渡していない. ML-Studio の backend/tests/test_names_allow.py が ML-Quest の verdict.KIND_NAMES の current と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: 条件の次元: ML-Quest は ML-ModelControl に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-ModelControl の templates.ARG_NAMES の condition と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_public.py: RGB への変換: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の STEP_NAMES の rgb と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-Fathom/frontend/src/features/source/ModelHintsView.tsx: 既製のモデル: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.OWN_BUNDLE_KIND_NAMES の ready と同じことを確かめる
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: ベクトル: 1 件あたりの出力の形 vector の名前で, ML-Inference の FORM_NAMES と同じ物を指す. ML-CreateArchitecture の本体は ML-Inference に依存できない. ML-Studio の test_names_allow が同じことを確かめる
@@ -130,7 +131,11 @@ ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 入力の配列: 読み
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 正解の配列: 読み込んだデータの正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/materials.py: 文の列: 学習のコードの説明に書く, 1 件に足した材料の呼び方で, 読み込みの設定の欄の名前ではない
 ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/defaults.py: 時系列: モデルが受け取る 1 件の形の種類の呼び方で, データの種類の名前ではない
-ML-Dashboard/ML-Found/src/ml_found/compose/scope.py: 点の数: 式に渡した値の形のエラーで, 点の軸の長さを指す呼び方で, 手順や雛形の引数ではない
+ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/formula/check.py: モデル: 式の定義の欄 (models) の呼び方で, 評価の表の列の名前ではない
+ML-Dashboard/ML-Found/src/ml_found/search/formulas.py: 列の名前: 式を探す部品の設定の呼び方で, 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/filepairs.py: クラス: フォルダの名前をクラスにする分け方の呼び方で, 出力の種類や表の列の名前ではない
+ML-Fathom/frontend/src/features/source/LoaderOptions.tsx: クラス: フォルダの名前をクラスにする分け方の呼び方で, 出力の種類や表の列の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/compose_rows.py: 時刻の列: 式の書き方の見本に入れる, 使う人の列の呼び方で, 手順の引数の名前ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順や雛形の引数ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_guide.py: 正解の配列: 式で使う値の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 時系列: モデルが受け取る 1 件の形の種類を式の行に書く言葉で, データの種類の名前ではない
