@@ -151,6 +151,13 @@ from ml_studio.theme_trials import (
     trial_draft,
 )
 from ml_studio.theme_units import data_unit, worded
+from ml_studio.theme_ways import (
+    NOT_CHOOSABLE,
+    WayInput,
+    choose_way,
+    start_way,
+    way_view,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -508,6 +515,8 @@ def answer_parts(
             cautions.append(UNVERIFIED_PERIOD if moving else unverified)
     if standing.evidence is not None:
         evidence = [standing.evidence, *evidence]
+    latest = ground.attached[1].latest() if ground.attached else None
+    written = latest.limits if latest else []
     parts = {
         "draft": {
             "answer": answer,
@@ -522,7 +531,7 @@ def answer_parts(
         "keeps": standing.keeps,
         "cautions": cautions,
         "fixed": fixed_limits(measured, standing.unchecked),
-        "unfit": unfit_limits(measured, standing.unchecked),
+        "unfit": unfit_limits(measured, standing.unchecked, written),
         "improved": improved,
         "worsened": worsened,
     }
@@ -794,6 +803,9 @@ async def make_problem(
             if isinstance(error, StageError):
                 raise ThemeError(502, NOT_CARRIED) from error
             raise
+        if question.problem is None:
+            # 問題を作り直した問いでは, もう選んである方法を替えない
+            stored = await start_way(problems, store, stored, question_id)
 
     return stored
 
@@ -1116,7 +1128,8 @@ def add_answer_routes(
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
-            える問いか), trial (そのうち, 方策を環境で動かして答える問いか),
+            える問いか), way (前のモデルと比べる方法の選択肢. way_view の値),
+            trial (そのうち, 方策を環境で動かして答える問いか),
             policy (学習した方策から答える問題か), environment (まだテー
             マに付いていない方策の問題で, 学習した環境をテーマに残すことの文.
             ほかでは None), compares (前のモデルと比べる問いか), period (学習に
@@ -1212,6 +1225,7 @@ def add_answer_routes(
             "renewed": source.renewed,
             "measures": waits,
             "sided": sided,
+            "way": way_view(attached, source, ground.detail),
             "trial": trial,
             "policy": source.policy,
             "environment": kept,
@@ -1307,7 +1321,9 @@ def add_answer_routes(
         return found
 
     @api.post("/problems/{problem}/side-by-side", status_code=201)
-    async def start_sides(problem: str) -> dict[str, Any]:
+    async def start_sides(
+        problem: str, chosen: Optional[str] = None
+    ) -> dict[str, Any]:
         """
         前のモデルと新しいモデルが作ったものの見比べを始める関数
 
@@ -1317,6 +1333,9 @@ def add_answer_routes(
         ----------
         problem: str
             問題の識別子
+        chosen: Optional[str] = None
+            並べたモデルから人が選んだものの, 推論の結果の識別子. 選んでいないか, もう
+            並びに無ければ, 一番新しいモデルを見比べる
 
         Returns
         ----------
@@ -1328,10 +1347,45 @@ def add_answer_routes(
         source = await read_source(
             problems, problem, attached[1] if attached else None
         )
+        source = pick_model(source, chosen) or source
         pair = await measures.sides.pair(attached, source)
         view = {"path": await measures.sides.start(pair)}
 
         return view
+
+    @api.post("/problems/{problem}/comparison-way")
+    async def change_way(problem: str, body: WayInput) -> dict[str, Any]:
+        """
+        文を作るモデルを, 前のモデルとどう比べて答えるかを選ぶ関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        body: WayInput
+            way (numbers は正解との近さの数字, eye は人の見比べ) と, 見ていた
+            テーマの revision
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            way (選んだ方法). 方法を選べない問いは 409
+        """
+        ground = await read_ground(problem)
+        attached = ground.attached
+        choices = way_view(attached, ground.source, ground.detail)
+        if attached is None or choices is None:
+            raise ThemeError(409, NOT_CHOOSABLE)
+        await run_in_threadpool(
+            choose_way,
+            store,
+            attached[0].id,
+            body.revision,
+            attached[1].id,
+            body.way,
+        )
+
+        return {"way": body.way}
 
     @api.post("/problems/{problem}/answer", status_code=201)
     async def confirm_answer(

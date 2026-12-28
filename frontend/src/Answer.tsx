@@ -46,6 +46,7 @@ import {
   withSeen,
   withoutAnswer,
   withoutNext,
+  withoutScale,
   writeDraft,
   type AnswerBody,
   type AnswerDraft,
@@ -86,7 +87,7 @@ import {
   type Reply,
 } from './lib/themes'
 import { MeasuredCard } from './Measurement'
-import { SidesCard } from './SidesCard'
+import { SidesCard, WayField } from './SidesCard'
 import {
   Alert,
   Card,
@@ -820,7 +821,7 @@ function Ready({
     requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
   }, [])
 
-  /** 方策を動かし始めた後に, 環境を確かめたことが入ったテーマを読み直す (欄に書いた文は残る) */
+  /** 方策を動かし始めた後と, 比べる方法を選んだ後に, 直したテーマを読み直す (欄に書いた文は残る) */
   const reload = async () => {
     const reply = await readSource(project, loaded.chosen)
     if (reply.ok) setLoaded(reply.body)
@@ -1106,6 +1107,18 @@ function Ready({
               onChange={(value) => change('margin', value)}
             />
           )}
+        {source.way !== null && theme !== null && (
+          <WayField
+            project={project}
+            ways={source.way}
+            revision={theme.revision}
+            onChosen={async () => {
+              // 線と気にしない差の範囲は測る項目の値なので, 比べる方法を替えたら当てはまらない
+              edit(withoutScale(draft))
+              await reload()
+            }}
+          />
+        )}
       </Card>
 
       <LineupCard

@@ -35,6 +35,8 @@ HF_HUB_OFFLINE=1
 export HF_HOME HF_HUB_OFFLINE
 uv run python tests/sample_audio_model.py "$HF_HOME/hub"
 uv run python tests/sample_seq2seq_models.py "$HF_HOME/hub"
+# 2 つのモデルが作った文の見比べで使う, 渡す文と, 上の小さな翻訳のモデルの重みだけを替えた 2 つ
+uv run python tests/sample_text_models.py "$HOME_DIR/data/texts"
 
 # 問題の設定の段階は学習のプロジェクトを既定でホームの下 (~/ml-projects) に書き出すので,
 # ホームを作業用の場所に替え, 実際のホームに書かない. uv のキャッシュと Python は元の場所を使う

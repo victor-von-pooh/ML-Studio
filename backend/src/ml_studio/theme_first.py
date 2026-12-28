@@ -85,6 +85,7 @@ from ml_studio.theme_store import (
     replace_rows,
 )
 from ml_studio.theme_units import ROWS, data_unit, worded
+from ml_studio.theme_ways import sharing_questions
 
 LOGGER = logging.getLogger(__name__)
 
@@ -231,17 +232,14 @@ def renews(attached: Optional[Attached], source: Source) -> bool:
     Returns
     ----------
     renews: bool
-        確定した後に新しい推論の結果が出ていて, 同じ評価を使う問いがほかに無け
+        確定した後に新しい推論の結果が出ていて, 同じ行で比べる問いがほかに無け
         れば True
     """
     if attached is None or attached[0].theme is None or not source.renewed:
         return False
     if not is_first(attached[1]) or not is_measured(attached, source):
         return False
-    used = attached[1].evaluation
-    sharing = [
-        item for item in attached[0].theme.questions if item.evaluation == used
-    ]
+    sharing = sharing_questions(attached[0].theme, attached[1])
 
     return len(sharing) == 1
 
