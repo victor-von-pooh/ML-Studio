@@ -698,6 +698,49 @@ describe('画面の案内の手順の流れ', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
+  it('画面が読み直していて押せないボタンは, 押せるようになるのを待ってから 1 回だけ押す', async () => {
+    ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
+    const button = boxed(document.createElement('button'))
+    button.textContent = '学習のプロジェクトへ書き出す'
+    button.disabled = true
+    document.body.append(button)
+    const press = vi.spyOn(button, 'click')
+    const clicked = vi.fn()
+    button.addEventListener('click', clicked)
+    const steps = [recorder(['押します。'], async (ctx) => ctx.press(button))]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    // カーソルを当てた後も, 押せない間は押さずに待つ
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    expect(result.current.currentTarget()).toBe(button)
+    expect(press).not.toHaveBeenCalled()
+    expect(result.current.phase).toBe('running')
+    button.disabled = false
+    await vi.waitFor(() => expect(result.current.phase).toBe('done'))
+    expect(clicked).toHaveBeenCalledTimes(1)
+  })
+
+  it('ボタンが押せないままなら, 画面の文を読むように知らせて止まる', async () => {
+    vi.useFakeTimers()
+    const button = boxed(document.createElement('button'))
+    button.textContent = '学習のプロジェクトへ書き出す'
+    button.disabled = true
+    document.body.append(button)
+    const steps = [recorder(['押します。'], async (ctx) => ctx.press(button))]
+    const { result } = renderHook(() => useGuide(steps))
+    act(() => result.current.start())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(80_000)
+    })
+    expect(result.current).toMatchObject({
+      phase: 'error',
+      message:
+        '「学習のプロジェクトへ書き出す」を押せるようになりませんでした。画面の文を読んでください。',
+    })
+  })
+
   it('ダイアログが開いたらカーソルを隠し, 次に指す所で出し直す', async () => {
     ;(window as unknown as Record<string, unknown>)[INSTANT_GUIDE] = true
     const dialog = document.createElement('dialog')
