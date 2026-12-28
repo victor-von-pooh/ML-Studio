@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
+from ml_studio.theme_candidates import lines_up
 from ml_studio.theme_current import is_forecast
 from ml_studio.theme_drafts import (
     Settings,
@@ -100,6 +101,7 @@ from ml_studio.theme_results import (
     is_first,
     is_measured,
     level_of,
+    pick_model,
     read_source,
     rows_name,
     used_evaluation,
@@ -211,7 +213,9 @@ UNFILLED: dict[str, Any] = {
 # 答えの下書きを作る元. view は問題の設定の段階が返した問題, attached は問題の
 # 付いたテーマと問い (付いていなければ None), detail は元にした推論の結果, job は
 # その元の実験 (どちらも, 読めなければ空), policy は強化学習で学習した方策の問題で
-# 読んだもの (ほかの問題では None で, 方策の問題では detail と job が空)
+# 読んだもの (ほかの問題では None で, 方策の問題では detail と job が空). origin は, 人
+# が並びから選ぶ前のモデルの推論の結果. 評価に使う行と測る項目は, どのモデルを選んでも
+# 替わらないように, いつもこちらから決める
 class Ground(NamedTuple):
     problem: str
     view: dict[str, Any]
@@ -222,6 +226,7 @@ class Ground(NamedTuple):
     job: dict[str, Any]
     policy: Optional[PolicyGround] = None
     classes: list[dict[str, str]] = []
+    origin: dict[str, Any] = {}
 
     def evaluation(self) -> Optional[Evaluation]:
         """
@@ -413,7 +418,7 @@ class Ground(NamedTuple):
             問題でも新しい期間で測る問題でもなければ空
         """
         metrics = (
-            metric_choices(self.settings, self.detail, self.classes)
+            metric_choices(self.settings, self.origin, self.classes)
             if self.attached is None and (self.takes() or self.moves())
             else []
         )
@@ -903,7 +908,9 @@ def add_answer_routes(
 
         return mask_classes(body)
 
-    async def read_ground(problem: str) -> Ground:
+    async def read_ground(
+        problem: str, chosen: Optional[str] = None
+    ) -> Ground:
         """
         答えの下書きを作る元を読む関数
 
@@ -911,6 +918,9 @@ def add_answer_routes(
         ----------
         problem: str
             問題の識別子
+        chosen: Optional[str] = None
+            並べたモデルから人が選んだものの, 推論の結果の識別子. 選んでいないか, もう
+            並びに無ければ, 初めに選んであるモデルを元にする
 
         Returns
         ----------
@@ -952,15 +962,21 @@ def add_answer_routes(
                 {},
                 policy,
             )
-        source = await read_source(
+        first = await read_source(
             problems, problem, attached[1] if attached else None
         )
+        source = pick_model(first, chosen) or first
         result = source.result or {}
         detail, job = await asyncio.gather(
             read_optional("infer", "results", result.get("id")),
             read_optional("train", "jobs", result.get("job")),
         )
-        classes = await read_classes(detail) if attached is None else []
+        origin = detail
+        if first.result is not None and first.result != source.result:
+            origin = await read_optional(
+                "infer", "results", first.result["id"]
+            )
+        classes = await read_classes(origin) if attached is None else []
         ground = Ground(
             problem,
             view,
@@ -970,6 +986,7 @@ def add_answer_routes(
             detail,
             job,
             classes=classes,
+            origin=origin,
         )
 
         return ground
@@ -1017,7 +1034,7 @@ def add_answer_routes(
             looked = await firsts.look(
                 problem,
                 ground.view,
-                ground.detail,
+                ground.origin,
                 source,
                 evaluation,
                 metrics,
@@ -1030,7 +1047,7 @@ def add_answer_routes(
             looked = await firsts.look_again(
                 problem,
                 ground.view,
-                ground.detail,
+                ground.origin,
                 source,
                 attached,
                 asked,
@@ -1048,7 +1065,9 @@ def add_answer_routes(
         return looked
 
     @api.get("/problems/{problem}/answer")
-    async def get_answer(problem: str) -> dict[str, Any]:
+    async def get_answer(
+        problem: str, chosen: Optional[str] = None
+    ) -> dict[str, Any]:
         """
         答えを確定する画面の, 今のテーマと下書きを返す関数
 
@@ -1056,6 +1075,9 @@ def add_answer_routes(
         ----------
         problem: str
             問題の識別子
+        chosen: Optional[str] = None
+            並べたモデルから人が選んだものの, 推論の結果の識別子. もう並びに無ければ, 選
+            んでいないものとして返す
 
         Returns
         ----------
@@ -1064,7 +1086,8 @@ def add_answer_routes(
             付いていなければ None), question (付いている問いの識別子),
             result (答えの元にした推論の結果の id と level (判定の色) と
             bundle (推論したモデルの推論パッケージの識別子). 方策の問題では,
-            学習し終えた実験の id だけ. 無ければ None),
+            学習し終えた実験の id だけ. 無ければ None), models (並べて比べるモデル
+            の数. 並べない問いでは 1 以下),
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
@@ -1086,7 +1109,7 @@ def add_answer_routes(
             時間がかかることを画面が先に伝えるため), metrics (まだテーマに
             付いていない問題で, 選べる測る項目. 決まっていなければ空)
         """
-        ground = await read_ground(problem)
+        ground = await read_ground(problem, chosen)
         attached, source, settings = (
             ground.attached,
             ground.source,
@@ -1150,6 +1173,13 @@ def add_answer_routes(
                 if source.result
                 else None
             ),
+            "models": (
+                len(source.models)
+                if lines_up(source, method == PERIOD_METHOD)
+                and waits
+                and not (sided or trial)
+                else 1
+            ),
             "renewed": source.renewed,
             "measures": waits,
             "sided": sided,
@@ -1195,7 +1225,8 @@ def add_answer_routes(
             問題の識別子
         body: MeasureInput
             kind, line, margin と, まだテーマに付いていない問題では書きかけの
-            evaluation, 覚えている結果を使うかの reuse
+            evaluation, 覚えている結果を使うかの reuse, 並べたモデルから選んだものの
+            chosen
 
         Returns
         ----------
@@ -1204,10 +1235,15 @@ def add_answer_routes(
             結果の呼び方. 測れなければ None), reason (測れない理由), report
             (画面に出す report_view の値. 測れないか, 見比べて答える問いなら
             None), sides (見比べの様子. sides_view の値. ほかの問いでは None),
-            trials (方策を動かした様子. trials_view の値. ほかの問いでは None)
-            と, answer_parts の値
+            trials (方策を動かした様子. trials_view の値. ほかの問いでは None),
+            lineup (同じ問題で作ったモデルを並べて比べた様子. lineup_view の値. モデ
+            ルが 1 つなら None) と, answer_parts の値
         """
-        ground = await read_ground(problem)
+        ground = await read_ground(problem, body.chosen)
+        # 開いたときと「もう一度測る」では, 間に合わなかったモデルをもう一度待つ
+        ground = ground._replace(
+            source=ground.source._replace(patient=not body.reuse)
+        )
         asked = Asked(body.kind, body.line, body.margin)
         if ground.metrics() and body.evaluation is None:
             raise ThemeError(400, NO_EVALUATION)
@@ -1235,6 +1271,7 @@ def add_answer_routes(
             "report": report,
             "sides": sides,
             "trials": measured.trials,
+            "lineup": measured.lineup and measured.lineup["view"],
             **answer_parts(ground, standing, asked),
         }
 
@@ -1280,7 +1317,8 @@ def add_answer_routes(
             問題の識別子
         body: AnswerInput
             question, conclusion (次の問いに引き継ぐモデルの carries を含む),
-            next_question と, 見ていたテーマの revision, 推論の結果の result,
+            next_question と, 見ていたテーマの revision, 推論の結果の result, 並べた
+            モデルから選んだものの chosen (選んでいなければ省く),
             同じ行で測った結果の measurement, 前のモデルの推論の結果の previous.
             まだテーマに付いていない問題では, revision の代わりに goal と
             evaluation
@@ -1309,8 +1347,12 @@ def add_answer_routes(
             await check_evidence(problems, question, body.conclusion.evidence)
             used = used_evaluation(*attached) if attached else body.evaluation
             source = await read_used(problems, problem, question, used)
-            if body.result != (source.result and source.result["id"]):
+            picked = pick_model(source, body.chosen)
+            if picked is None or body.result != (
+                picked.result and picked.result["id"]
+            ):
                 raise ThemeError(409, CHANGED_RESULT)
+            source = picked
             carried = carried_record(
                 attached[0].theme if attached else None,
                 question,
@@ -1328,7 +1370,7 @@ def add_answer_routes(
             wait = body.measurement is not None
             if attached is None or renews(attached, source):
                 # 取り分けるには, 問題の設定と推論の結果の中身も要る
-                ground = (await read_ground(problem))._replace(
+                ground = (await read_ground(problem, body.chosen))._replace(
                     attached=attached, source=source
                 )
                 looked = await look_ground(

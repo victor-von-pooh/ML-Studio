@@ -1304,7 +1304,7 @@ def chained_problem(result: dict[str, Any]) -> Optional[str]:
 
 
 async def read_results(
-    stages: StageClient, problem: str
+    stages: StageClient, problem: str, identified: bool = False
 ) -> list[dict[str, Any]]:
     """
     問題の推論の結果を全て読み, 新しい順に並べる関数
@@ -1318,6 +1318,8 @@ async def read_results(
         段階の API を呼ぶもの
     problem: str
         問題の識別子
+    identified: bool = False
+        推論パッケージの識別子の bundle_id も入れるか
 
     Returns
     ----------
@@ -1351,7 +1353,10 @@ async def read_results(
     if failures and len(failures) == len(bodies):
         raise failures[0]
     items = [
-        result_item(bundle, result, parts)
+        {
+            **result_item(bundle, result, parts),
+            **({"bundle_id": bundle["id"]} if identified else {}),
+        }
         for bundle, body in zip(bundles, bodies, strict=True)
         if not isinstance(body, StageError)
         for result in dicts(body)

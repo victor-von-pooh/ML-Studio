@@ -162,6 +162,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   },
   sides: null,
   trials: null,
+  lineup: null,
   draft: {
     answer: '使ってよい線に届いています。',
     verdict: 'good',
@@ -365,6 +366,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     theme: null,
     question: null,
     result: { id: RESULT, level: 'good', bundle: BUNDLE },
+    models: 1,
     renewed: false,
     draft: {
       goal: '売り切れを減らす',

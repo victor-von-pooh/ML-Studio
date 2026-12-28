@@ -10,7 +10,7 @@ import asyncio
 import functools
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -304,6 +304,55 @@ def changed_settings(
         changes.append(spaced(names.get(key, key), "は", *values))
 
     return changes
+
+
+def apart_settings(configs: Sequence[Mapping[str, Any]]) -> list[list[str]]:
+    """
+    並べたモデルごとに, ほかのモデルと違う学習の設定を返す関数
+
+    Parameters
+    ----------
+    configs: Sequence[Mapping[str, Any]]
+        モデルを学習した設定. 分からなければ空
+
+    Returns
+    ----------
+    apart: list[list[str]]
+        configs と同じ順の, 「エポック数 200」の形の文字の並び. 設定の分からないモデルで
+        は空. 項目を並べる順は changed_settings と同じ
+    """
+    flats = [flat_settings(config) for config in configs]
+    known = [settings for settings in flats if settings]
+    if len(known) < 2:
+        return [[] for _ in configs]
+    names, base = {**SETTING_NAMES, **param_names()}, known[0]
+    unused = tuple(
+        head
+        for head, switch in SWITCHES.items()
+        if not all(settings.get(switch) for settings in known)
+    )
+    every = [key for settings in known for key in settings]
+    keys = [
+        key
+        for key in dict.fromkeys([*MAIN_SETTINGS, *names, *every])
+        if any(
+            not is_same(base.get(key), settings.get(key))
+            and is_compared(key, (base, settings))
+            for settings in known[1:]
+        )
+        and (not key.startswith(unused) or key in SWITCHES.values())
+    ]
+    apart = [
+        [
+            spaced(names.get(key, key), value_text(settings.get(key)))
+            for key in keys
+        ]
+        if settings
+        else []
+        for settings in flats
+    ]
+
+    return apart
 
 
 async def run_settings(problems: ThemeProblems, result: str) -> dict[str, Any]:

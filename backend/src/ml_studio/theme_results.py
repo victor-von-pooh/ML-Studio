@@ -102,12 +102,17 @@ class Asked(NamedTuple):
 
 # 問題の推論の結果のうち, 答えの元にするもの. result は read_results の項目 (結果が
 # 無ければ None), renewed は答えを確定した後に新しい結果が出たか, parted は
-# 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか
+# 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか.
+# models は, この問題で作って推論まで済んだモデルごとの項目 (新しい順. result と同じモ
+# デルでは result そのもの), patient は, 前に時間内に測り終わらなかったほかのモデルを,
+# もう一度待つか
 class Source(NamedTuple):
     result: Optional[dict[str, Any]]
     renewed: bool
     parted: bool
     policy: bool = False
+    models: tuple[dict[str, Any], ...] = ()
+    patient: bool = False
 
 
 # 評価用の行で測った結果. reply は推論の段階の測る API の返事 (測れなければ None
@@ -121,7 +126,8 @@ class Source(NamedTuple):
 # 比べられるか. sides は, 人が見比べて答える問いの見比べの様子 (theme_sides の
 # sides_view の値. 行で測る問いでは None), trials は, 方策を環境で動かして比べる
 # 問いの様子 (theme_trials の trials_view の値. ほかの問いでは None). free は, 今の
-# 作りでは誰が何をしても測れない問題か
+# 作りでは誰が何をしても測れない問題か. lineup は, この問題で作ったモデルを並べて比べ
+# た様子 (theme_candidates の lineup_view の値. モデルが 1 つなら None)
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
@@ -132,6 +138,7 @@ class Measured(NamedTuple):
     sides: Optional[dict[str, Any]] = None
     trials: Optional[dict[str, Any]] = None
     free: bool = False
+    lineup: Optional[dict[str, Any]] = None
 
     def number(self) -> Optional[str]:
         """
@@ -167,6 +174,8 @@ class Measured(NamedTuple):
                 ]
                 for rival in rivals
             ),
+            # モデルが 1 つなら, 並べる仕組みを入れる前と同じ番号にする
+            *([self.lineup["marks"]] if self.lineup else []),
         ]
         content = json.dumps(parts, ensure_ascii=False).encode()
         number = f"r-{sha256(content).hexdigest()[:32]}"
@@ -310,7 +319,66 @@ def pick_source(
     newest = found[0] if found else None
     source = Source(kept or newest, renewed, parted)
 
-    return source
+    return with_models(source, found)
+
+
+def with_models(source: Source, items: Sequence[dict[str, Any]]) -> Source:
+    """
+    この問題で作ったモデルの並びを, 答えの元にするものに足す関数
+
+    推論し直しただけの結果を別のモデルに数えないように, 推論パッケージごとに 1 つにする
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    items: Sequence[dict[str, Any]]
+        final_results の項目 (新しい順)
+
+    Returns
+    ----------
+    added: Source
+        models を足したもの. 段に分けた問題か, 推論パッケージの識別子が無ければそのまま
+    """
+    result = source.result
+    if result is None or source.parted or not result.get("bundle_id"):
+        return source
+    found = {result["bundle_id"]: result}
+    for item in items:
+        if item.get("bundle_id") and not (item["chain"] or item["part"]):
+            found.setdefault(item["bundle_id"], item)
+    models = sorted(
+        found.values(), key=lambda item: item["created_at"] or "", reverse=True
+    )
+    added = source._replace(models=tuple(models))
+
+    return added
+
+
+def pick_model(source: Source, chosen: Optional[str]) -> Optional[Source]:
+    """
+    答えの元にするものを, 人が並びから選んだモデルに替える関数
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    chosen: Optional[str]
+        選んだモデルの推論の結果の識別子. 選んでいなければ None
+
+    Returns
+    ----------
+    picked: Optional[Source]
+        選んだモデルに替えたもの. 選んでいなければ source. 並びに無ければ None
+    """
+    if chosen is None or (source.result and source.result["id"] == chosen):
+        return source
+    found = next(
+        (item for item in source.models if item["id"] == chosen), None
+    )
+    picked = source._replace(result=found) if found else None
+
+    return picked
 
 
 async def read_source(
@@ -340,7 +408,11 @@ async def read_source(
     """
     rows, items = await asyncio.gather(
         problems.rows(),
-        read_results(problems.client.for_request(problems.seconds), problem),
+        read_results(
+            problems.client.for_request(problems.seconds),
+            problem,
+            identified=True,
+        ),
     )
     row = rows.get(problem, {})
     parted = bool(part_names(row.get("parts")))

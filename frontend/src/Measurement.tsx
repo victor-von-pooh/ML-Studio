@@ -98,9 +98,21 @@ function ReportView({ report }: { report: Report }) {
   )
 }
 
-/** 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある) */
-function runningText({ compares, period, rows, unit }: AnswerSource): string {
+/**
+ * 測っている間に出す文 (1 つ目の問いは, 開いたときに行を取り分けるので, まだ行の数が分からないことがある)
+ *
+ * @param source - 画面の元の値
+ * @param lined - モデルを並べた表をもう出しているか (選び直した後は, 前に測った値を使うので長くは待たない)
+ */
+function runningText(source: AnswerSource, lined: boolean): string {
+  const { compares, period, rows, unit, models } = source
+  if (lined) return '答えを求め直しています。'
   const rest = '終わるまで、ほかの欄を書いて待てます。'
+  if (models > 1) {
+    const all = `作った ${models} 個のモデル${compares ? 'と前のモデル' : ''}`
+    const held = rows === null ? nounOf(unit) : ` ${countText(rows, unit)}`
+    return `${all}を、評価用に取り分けた${held}で 1 つずつ測っています。数分かかることがあります。${rest}`
+  }
   if (period) {
     return compares
       ? `前のモデルと新しいモデルを、どちらも学習に使っていない新しい期間で測っています。${rest}`
@@ -169,7 +181,7 @@ export function MeasuredCard({
         </>
       ) : starting ? (
         <p role="status" className="text-[15px] text-ink-2">
-          {runningText(source)}
+          {runningText(source, measuring.lineup !== null)}
         </p>
       ) : reason !== null ? (
         <Alert
