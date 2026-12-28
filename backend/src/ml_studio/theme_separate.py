@@ -27,7 +27,7 @@ from ml_inference.evaluation import table_data
 from ml_inference.set_aside import plain_options
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError
+from ml_studio.stages import StageError, dicts
 from ml_studio.theme_columns import (
     KEPT_PREFIX,
     UNFINISHED,
@@ -75,6 +75,7 @@ from ml_studio.theme_rows import (
     Handed,
     Unmatched,
     pick_rows,
+    problem_file,
     takes_data,
     used_bundle,
     whole,
@@ -103,6 +104,14 @@ NOT_SEPARATED = (
     "評価用の行を除いたデータに替えられませんでした。ディスクの空きを確かめて"
     "から、もう一度押してください。"
 )
+# 問題のデータの場所が分からないか読めないので, 評価に使う行が入っているかを言えないと
+# きの文. 入っていないときと同じに黙っていると, 入ったまま学習しても気付けない
+UNREAD_HELD = (
+    "この問題のデータの場所が分からないか、読めないので、評価用の行が入っているかを"
+    "確かめられません。入ったまま学習すると、前のモデルと正しく比べられません。問題の"
+    "設定で、データを確かめてください。"
+)
+
 # 直下に正解の表があるフォルダでは, 表の行も分ける必要があるので, ここでは除かない. そ
 # のことと次にすることの文
 TABLED_FOLDER = (
@@ -137,7 +146,9 @@ COLUMNS_RESET = (
 # に使う行の数, held はそのうち問題のデータに入っている行の数, columns は足した列の
 # 名前, others は一緒に除くほかの行の数. 分けられなければ separated は None で,
 # reason に理由. unsure は, 新しい行か, 評価に使う行の値が変わったものかを見分けられ
-# ない行の数. unit はデータの数え方
+# ない行の数. unit はデータの数え方. replaced は, 引き継いだ残りの行とも, 評価に使う行を
+# 除いた後とも違うデータか. unread は, 問題のデータを読めず, 入っているかを確かめられな
+# いか
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
@@ -147,6 +158,8 @@ class Found(NamedTuple):
     others: int = 0
     unsure: int = 0
     unit: str = ROWS
+    replaced: bool = False
+    unread: bool = False
 
 
 # 評価に使う行を取り分けた問い. used は取り分けた行の表, made は取り分けた記録
@@ -188,13 +201,17 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         others (一緒に除くほかの行の数), rest_rows (除いた後の行の数), columns
         (足した列の名前), reason (足した列があるのに, 評価に使う行に値を入れら
         れない理由か, 評価に使う行をフォルダから除けない理由), unsure (このまま学
-        習しても, 良くなったとは言い切れない理由と, 次にすること), unit (データの数
-        え方)
+        習しても, 良くなったとは言い切れない理由か, 評価に使う行が入っているかを確か
+        められない理由と, 次にすること), unit (データの数え方), replaced (引き継い
+        だ残りの行とも, 評価に使う行を除いた後とも違うデータか)
     """
     unit = found.unit if found else ROWS
     unsure = (
         unsure_text(found.unsure, unit) if found and found.unsure else None
     )
+    if found is not None and found.unread:
+        unsure = worded(UNREAD_HELD, unit)
+    replaced = found is not None and found.replaced
     if found is None or found.separated is None:
         # 列を足していないなら, 取り分けたままの行で測れるので知らせない. フォルダ
         # では, 除けないまま学習すると測れる件が減るので知らせる
@@ -209,6 +226,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
             "reason": reason,
             "unsure": unsure,
             "unit": unit,
+            "replaced": replaced,
         }
     view = {
         "rows": found.held,
@@ -219,6 +237,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         "reason": None,
         "unsure": unsure,
         "unit": unit,
+        "replaced": replaced,
     }
 
     return view
@@ -759,8 +778,8 @@ class Separating:
         ----------
         found: Optional[Found]
             分けた結果. 評価に使う行を取り分けていないか, 渡した残りの行のまま
-            か, 問題のデータを読めなければ None. もう除いたデータでは, 見分けら
-            れない行の数だけを返す
+            か, 比べるデータが無ければ None. もう除いたデータでは, 見分けられない
+            行の数だけを返す. 問題のデータを読めなければ, unread を真にして返す
 
         Raises
         ----------
@@ -776,8 +795,10 @@ class Separating:
             # 除くときは記録を先に残すので, データの後に記録を読めば, 替えてい
             # る途中でも, 除いた後のデータを入っていると取り違えない
             asked = await self.asked(problem)
-            if read is None or asked is None:
+            if asked is None:
                 return None
+            if read is None:
+                return await self.unread(problem, asked.unit())
             stored, question, used, made = asked
             data, digest, _ = read
             if digest == made.rest_digest:
@@ -793,7 +814,36 @@ class Separating:
                 found = await split_rows(
                     self.problems, self.store, stored, made, used, read
                 )
+                found = found._replace(replaced=True)
             self.known[problem] = (key, found)
+
+        return found
+
+    async def unread(self, problem: str, unit: str) -> Optional[Found]:
+        """
+        問題のデータを読めなかったときに, 確かめられないことを知らせるかを決める関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        unit: str
+            評価に使うデータの数え方
+
+        Returns
+        ----------
+        found: Optional[Found]
+            unread を真にした結果. データを入れていないか, 段に分けた問題なら, 比べ
+            るデータが無いので None
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            view = mapping(await stages.get("problem", f"/problems/{problem}"))
+        except StageError:
+            view = {}
+        if view and (dicts(view.get("parts")) or problem_file(view) is None):
+            return None
+        found = Found(None, 0, 0, [], unit=unit, replaced=True, unread=True)
 
         return found
 
@@ -817,8 +867,8 @@ class Separating:
         Raises
         ----------
         ThemeError
-            除く行が無いか, 利用者が選んだ画像と領域のフォルダが残っていれば 409,
-            替えられなければ 500 か 502
+            除く行が無いか, 問題のデータを読めないか, 利用者が選んだ画像と領域のフォル
+            ダが残っていれば 409, 替えられなければ 500 か 502
         """
         asked = await self.asked(problem)
         if asked is None:
@@ -832,6 +882,8 @@ class Separating:
                 raise ThemeError(502, words) from error
             if found is None or found.separated is None:
                 reason = found.reason if found else None
+                if found is not None and found.unread:
+                    reason = worded(UNREAD_HELD, asked.unit())
                 raise ThemeError(
                     409, reason or worded(NOTHING_HELD, asked.unit())
                 )
@@ -867,7 +919,7 @@ class Separating:
                     409, OWN_FOLDERS.format(rest / IMAGES, rest / MASKS)
                 )
 
-        return found
+        return found._replace(replaced=False)
 
 
 async def left_rows(

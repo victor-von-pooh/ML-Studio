@@ -1490,7 +1490,8 @@ def add_answer_routes(
         Returns
         ----------
         view: dict[str, Any]
-            held_view の値. 確かめられなければ, 入っていないときと同じ
+            held_view の値. 行を取り分けたモデルが残っていないか, 推論の段階が
+            答えなければ, 入っていないときと同じ
         """
         await check_listed(problem)
         try:

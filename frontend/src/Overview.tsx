@@ -1201,8 +1201,8 @@ function Ready({
           />
           <ProgressSection
             view={view}
-            // 評価用の行が入ったデータに替えた後は, 除いて引き継いだと書かない
-            passed={heldRows !== null ? null : (view.theme?.passed ?? null)}
+            // 別のデータに替えた後は, 除いて引き継いだと書かない
+            passed={held.replaced ? null : (view.theme?.passed ?? null)}
             uncarried={view.theme?.uncarried === true}
             uncarriedSettings={view.theme?.uncarriedSettings === true}
             project={project}
