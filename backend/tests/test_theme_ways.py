@@ -527,6 +527,49 @@ def test_first_way(answers: Reading, key: str, value: Any, eyed: bool) -> None:
     assert answers.used(third)[1]["metric"]["name"] == "cer"
 
 
+def test_chosen_model(
+    answers: Reading, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    数字で並べたモデルから選んだものがあれば, 見比べに替えてもそのモデルを前のモデル
+    と見比べ, 選んでいなければ一番新しいモデルを見比べることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reading
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        推論の結果を替えるもの
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.next()
+    made = {
+        NEW: brief("good", id=SECOND, created_at="2026-11-01T10:00:00+09:00"),
+        "b-3": brief("good", id="r-3", created_at="2026-11-02T10:00:00+09:00"),
+    }
+    answers.registered = [*made]
+    answers.bundles = {str(made[name]["id"]): name for name in made}
+    monkeypatch.setattr(answers, "made_results", lambda name: [made[name]])
+    answers.choose(problem, "eye")
+
+    path = f"/problems/{problem}/side-by-side"
+    answers.call("POST", f"{path}?chosen={SECOND}", {}, 201)
+    asked = {"kind": "choose", "chosen": SECOND}
+    seen = answers.call("POST", f"/problems/{problem}/measurement", asked)
+    assert seen["sides"]["path"] is not None
+    # 見比べたのは選んだモデルなので, 一番新しいモデルの問いには使わない
+    assert answers.seen(problem)["sides"]["path"] is None
+    answers.record = None
+    answers.open(problem)
+    assert [item["bundles"] for item in answers.started] == [
+        [OLD, NEW],
+        [OLD, "b-3"],
+    ]
+
+
 def test_other_forms(answers: Reading) -> None:
     """
     文字起こしのように文でないものから文を作るモデルと, 文を仕分けるモデルでは, 方法を

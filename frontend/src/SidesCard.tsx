@@ -15,12 +15,15 @@ import { Alert, Card, Choice, PRIMARY, SECONDARY } from './ThemeParts'
 /** 見比べる画面を開く (まだ記録が無ければ, 始めてから開く) */
 function OpenSides({
   project,
+  chosen,
   path,
   label,
   strong,
   onOpenStage,
 }: {
   project: string
+  /** 並べたモデルから選んだものの, 推論の結果の識別子 (選んでいなければ undefined) */
+  chosen: string | undefined
   /** 見比べる画面のパス (始めてから開くなら null) */
   path: string | null
   label: string
@@ -46,7 +49,7 @@ function OpenSides({
   const start = async () => {
     setBusy(true)
     setFailure(null)
-    const reply = await startSides(project)
+    const reply = await startSides(project, chosen)
     if (reply.ok) {
       onOpenStage('infer', reply.body.path)
       return
@@ -193,6 +196,7 @@ export function SidesCard({
   const open = (label: string, path: string | null, strong = needed) => (
     <OpenSides
       project={source.problem.id}
+      chosen={source.chosen}
       path={path}
       label={label}
       strong={strong}

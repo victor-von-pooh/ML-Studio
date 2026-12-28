@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { AnswerPage } from './Answer'
-import type { AnswerSource } from './lib/answer'
+import { EMPTY_DRAFT, writeDraft, type AnswerSource } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import type { Way } from './lib/sides'
 import { stubStudio, type Answer } from './test/themeFetch'
@@ -21,18 +21,13 @@ const numbers = (changed: Partial<AnswerSource> = {}) =>
   measuringOf({ way: { now: 'numbers', numbers: true }, ...changed })
 const eye = (choosable = true) => sidingOf({ way: { now: 'eye', numbers: choosable } })
 
-/** 画面を出して, 送られた内容を読めるようにする */
-async function open(sources: AnswerSource[], measured: unknown[], ways: Answer[] = []) {
-  const sent = stubStudio({
-    [`GET ${URL}`]: sources.map((source): Answer => [200, source]),
-    [`POST ${MEASURE}`]: measured.map((item): Answer => [200, item]),
-    [`POST ${WAY}`]: ways,
-  })
+/** 画面を出す */
+function show(onOpenStage: (stage: string, path: string | null) => void = vi.fn()) {
   const never = vi.fn<() => void>()
   render(
     <AnswerPage
       project={PROBLEM}
-      onOpenStage={never}
+      onOpenStage={onOpenStage}
       onOpenProblem={never}
       onOpenTheme={never}
       onOpenAnswer={never}
@@ -40,6 +35,16 @@ async function open(sources: AnswerSource[], measured: unknown[], ways: Answer[]
       onLeave={never}
     />,
   )
+}
+
+/** 画面を出して, 送られた内容を読めるようにする */
+async function open(sources: AnswerSource[], measured: unknown[], ways: Answer[] = []) {
+  const sent = stubStudio({
+    [`GET ${URL}`]: sources.map((source): Answer => [200, source]),
+    [`POST ${MEASURE}`]: measured.map((item): Answer => [200, item]),
+    [`POST ${WAY}`]: ways,
+  })
+  show()
   await screen.findByRole('heading', { level: 1 })
   return { bodies: (path: string) => sent.filter((item) => item.path === path).map((s) => s.body) }
 }
@@ -102,4 +107,21 @@ it('同じ文だった件を外したら, 数えた結果と一緒にそのこ�
   const counted = countedOf()
   await open([eye()], [{ ...counted, sides: { ...counted.sides, alike } }])
   expect(await screen.findByText(`${alike}30 組を見比べた結果です。`)).toBeInTheDocument()
+})
+
+it('数字で並べて選んだモデルがあれば, 見比べるのもそのモデルにする', async () => {
+  const chosen = 'result-other'
+  writeDraft(PROBLEM, { ...EMPTY_DRAFT, chosen })
+  const picked = { ...eye(), result: { id: chosen, level: 'good', bundle: 'bundle-other' } }
+  const start = `/problems/${PROBLEM}/side-by-side?chosen=${chosen}`
+  const sent = stubStudio({
+    [`GET ${URL}?chosen=${chosen}`]: [[200, picked]],
+    [`POST ${MEASURE}`]: [[200, uncountedOf()]],
+    [`POST ${start}`]: [[201, { path: '/side-by-side/s1' }]],
+  })
+  const onOpenStage = vi.fn<(stage: string, path: string | null) => void>()
+  show(onOpenStage)
+  fireEvent.click(await screen.findByRole('button', { name: '見比べる' }))
+  await waitFor(() => expect(onOpenStage).toHaveBeenCalledWith('infer', '/side-by-side/s1'))
+  expect(sent.find((item) => item.path === MEASURE)?.body).toMatchObject({ chosen })
 })

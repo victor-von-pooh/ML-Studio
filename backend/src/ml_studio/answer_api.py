@@ -1321,7 +1321,9 @@ def add_answer_routes(
         return found
 
     @api.post("/problems/{problem}/side-by-side", status_code=201)
-    async def start_sides(problem: str) -> dict[str, Any]:
+    async def start_sides(
+        problem: str, chosen: Optional[str] = None
+    ) -> dict[str, Any]:
         """
         前のモデルと新しいモデルが作ったものの見比べを始める関数
 
@@ -1331,6 +1333,9 @@ def add_answer_routes(
         ----------
         problem: str
             問題の識別子
+        chosen: Optional[str] = None
+            並べたモデルから人が選んだものの, 推論の結果の識別子. 選んでいないか, もう
+            並びに無ければ, 一番新しいモデルを見比べる
 
         Returns
         ----------
@@ -1342,6 +1347,7 @@ def add_answer_routes(
         source = await read_source(
             problems, problem, attached[1] if attached else None
         )
+        source = pick_model(source, chosen) or source
         pair = await measures.sides.pair(attached, source)
         view = {"path": await measures.sides.start(pair)}
 

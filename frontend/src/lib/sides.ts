@@ -31,9 +31,19 @@ export interface Sides {
   notice: string
 }
 
-/** 見比べを始めるか, 前の続きを開き, 推論の段階の中の見比べる画面のパスを受け取る */
-export const startSides = (project: string) =>
-  callStudio<{ path: string }>('POST', `/problems/${encodeURIComponent(project)}/side-by-side`)
+/**
+ * 見比べを始める (前に始めていれば, その続きのパスが返る)
+ *
+ * @param project - 問題の識別子
+ * @param chosen - 並べたモデルから選んだものの, 推論の結果の識別子 (選んでいなければ一番新しいモデル)
+ */
+export const startSides = (project: string, chosen: string | undefined) => {
+  const query = chosen === undefined ? '' : `?chosen=${encodeURIComponent(chosen)}`
+  return callStudio<{ path: string }>(
+    'POST',
+    `/problems/${encodeURIComponent(project)}/side-by-side${query}`,
+  )
+}
 
 /** 文を作るモデルを前のモデルと比べる方法 (`numbers` は正解との近さの数字, `eye` は人の見比べ) */
 export type Way = 'numbers' | 'eye'
