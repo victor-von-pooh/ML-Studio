@@ -367,6 +367,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     question: null,
     result: { id: RESULT, level: 'good', bundle: BUNDLE },
     models: 1,
+    left_runs: 0,
     renewed: false,
     draft: {
       goal: '売り切れを減らす',

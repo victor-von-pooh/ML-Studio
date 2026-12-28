@@ -20,8 +20,10 @@ import {
   isAdding,
   isHeld,
   isPending,
+  isReasked,
   isSaved,
   isStuck,
+  kindsOf,
   keptAnswer,
   measureBody,
   missingFrom,
@@ -592,18 +594,15 @@ function Undecided({
   return (
     <Alert title="まだ答えを確定できません。">
       <p>{`${undecided.reason}${undecided.next}`}</p>
-      {held ? (
-        <p>
-          前に確定した答えは、そのまま残っています。次の問いを書けば、前の答えのまま先へ進めます。
-        </p>
-      ) : (
-        <>
-          <p>{`問い方を「${describe}」に替えると、今分かったことだけを残して次の問いへ進めます。`}</p>
-          <button type="button" onClick={onDescribe} className={SECONDARY}>
-            {`「${describe}」に替える`}
-          </button>
-        </>
-      )}
+      <p>
+        {held
+          ? `問い方を「${describe}」に替えると、今分かったことだけを新しい答えにして確定できます。前に確定した答えも残ります。`
+          : `問い方を「${describe}」に替えると、今分かったことだけを残して次の問いへ進めます。`}
+      </p>
+      <button type="button" onClick={onDescribe} className={SECONDARY}>
+        {`「${describe}」に替える`}
+      </button>
+      {held && <p>替えずに次の問いを書けば、前に確定した答えのまま先へ進めます。</p>}
       <p className="text-[13px] text-ink-2">
         ここに書いた文は、このブラウザに残ります。戻ってきたら続きから書けます。
       </p>
@@ -1075,11 +1074,12 @@ function Ready({
             />
           )}
         </Field>
-        {/* 答えを確定した問いの問い方は変えられない (答えの形が変わるため) */}
-        {previous === null && (
+        {/* 答えを確定した問いでは, 下のボタンで替えた後だけ, 前の問い方に戻せるように出す */}
+        {(previous === null || isReasked(source, draft)) && (
           <KindField
             legend="問い方"
             value={form.kind}
+            kinds={kindsOf(source)}
             onChange={(value) => change('kind', value)}
           />
         )}
@@ -1217,6 +1217,18 @@ function Ready({
               />
             ))}
           </ul>
+        )}
+        {source.left_runs > 0 && (
+          <p className="text-[15px] text-ink-2">
+            {`推論していない学習が、ほかに ${source.left_runs} 回あります。推論すると、この画面で並べて選べます。`}
+            <a
+              href={stagePathUrl('infer', null, project)}
+              onClick={(event) => plainClick(event, () => onOpenStage('infer', null))}
+              className={`whitespace-nowrap ${LINK}`}
+            >
+              推論の段階を開く
+            </a>
+          </p>
         )}
         {source.environment !== null && source.result !== null && (
           <p className="text-[15px] text-ink-2">{source.environment}</p>

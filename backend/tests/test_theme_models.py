@@ -656,6 +656,89 @@ def test_learned_again(answers: Carrying, pick: str, number: int) -> None:
     answers.keep(third, 409)
 
 
+def test_reasked(answers: Carrying) -> None:
+    """
+    「使えない」と確定した後に良くなったモデルが線をまたいでも, 問い方を「どうなって
+    いるか」に替えて確定し直せて, 次の問いがそのモデルと線から始まり, 前の答えは
+    そのまま残ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    answers.meter.hits["b-2"] = hits_of(40)
+    text = answers.question(second)["text"]
+    lined = {"text": "線に届くか", "kind": "usable", "line": 0.8}
+
+    def confirm(kind: str, status: int = 201, **extra: Any) -> dict[str, Any]:
+        line = 0.8 if kind == "usable" else None
+        seen = answers.measured(second, kind=kind, line=line)
+        body = {
+            "question": {"text": text, "kind": kind, "line": 0.8},
+            "conclusion": {
+                **CONCLUSION,
+                "verdict": "bad" if kind == "usable" else None,
+                "evidence": sent_evidence(seen),
+                "carries": "new" if kind == "describe" else "previous",
+            },
+            "measurement": seen["measurement"],
+            "previous": RESULT,
+            "next_question": lined,
+            **extra,
+        }
+
+        return answers.answer(second, status, **body)
+
+    first = confirm("usable", next_question=None)["theme"]["questions"][1]
+
+    # 同じ問題で学習し直すと, 前より良くなったが線をまたぐ
+    answers.results = [
+        brief("good", id="result-again", created_at="2999-01-01T00:00:00Z")
+    ]
+    answers.bundles["result-again"] = "b-5"
+    answers.meter.hits["b-5"] = hits_of(78)
+    assert answers.measured(second, line=0.8)["undecided"] is not None
+    confirm("usable", 400)
+    # 前の答えのまま進むと, 確定したときに選んだ前のモデルに戻る
+    third = answers.solve(confirm("usable", conclusion=None))
+    assert answers.rival(third) == "b-1"
+
+    answers.solved = second
+    answers.results = [
+        brief("good", id="result-again", created_at="2999-01-01T00:00:00Z")
+    ]
+    # 答えを確定し直さずに, 問い方だけを替えることはできない
+    refused = confirm("describe", 409, conclusion=None)
+    assert "問い方は変えられません" in refused["detail"]
+    done = confirm("describe")
+    question = answers.question(second)
+    assert (question["kind"], question["line"]) == ("describe", 0.8)
+    before, latest = question["conclusions"]
+    assert before == first["conclusions"][0] and before["verdict"] == "bad"
+    assert latest["verdict"] is None
+    assert latest["carried"]["result"] == "result-again"
+    # 前の答えを前提にした問いには, 見直しの印が付く
+    assert question["marks"] == []
+    assert answers.question(third)["marks"] == [
+        {"target": "premise", "id": question["id"]}
+    ]
+    added = answers.solve(done)
+    asked = answers.question(added)
+    assert (asked["kind"], asked["line"]) == ("usable", 0.8)
+    assert answers.rival(added) == "b-5"
+
+    # 替えられるのは, 分かったことだけを残す「どうなっているか」だけ
+    answers.show(2)
+    refused = confirm("usable", 409)
+    assert "問い方は変えられません" in refused["detail"]
+
+
 def test_learned_unselected(answers: Carrying) -> None:
     """
     2 つ目の問題で学習し直しても, その答えで前のモデルに選び直していれば, 先に作っ
@@ -1018,27 +1101,54 @@ def test_improved(
     assert (found["improved"], found["worsened"]) == (improved, worsened)
 
 
-@pytest.mark.parametrize("lost", ["unchecked", "previous", "all"])
-def test_not_improved(answers: Carrying, lost: str) -> None:
+@pytest.mark.parametrize(
+    ("kind", "improved"),
+    [("describe", True), ("choose", False), ("usable", False)],
+)
+def test_unchecked_model_is_carried(
+    answers: Carrying, kind: str, improved: bool
+) -> None:
     """
-    学習に使った行を見分けられないか, 前のモデルと比べられなければ, はっきり良い
-    とはみなさないことを確かめる関数
+    学習に使った行を見分けられないだけなら, 「どうなっているか」では前のモデルより
+    はっきり良いモデルを引き継ぐほうに選び, ほかの問い方では選ばないことを確かめる
+    関数
 
     Parameters
     ----------
     answers: Carrying
         利用者
-    lost: str
-        見分けられない, 前のモデルを測れない, どちらも測れないのどれか
+    kind: str
+        問い方
+    improved: bool
+        求める値
 
     Returns
     ----------
     None
     """
     problem = answers.begin()
-    if lost == "unchecked":
-        answers.meter.unchecked = {"b-2"}
-    elif lost == "previous":
+    answers.meter.unchecked = {"b-2"}
+    assert answers.measured(problem, kind=kind)["improved"] is improved
+
+
+@pytest.mark.parametrize("lost", ["previous", "all"])
+def test_not_improved(answers: Carrying, lost: str) -> None:
+    """
+    前のモデルと比べられなければ, はっきり良いとはみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    lost: str
+        前のモデルを測れない, どちらも測れないのどちらか
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.begin()
+    if lost == "previous":
         answers.meter.broken = {"b-1": "列が合いません。"}
     else:
         answers.meter.broken = {"b-2": "列が合いません。"}
