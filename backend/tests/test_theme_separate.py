@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import ml_quest
 import pytest
 from fastapi import HTTPException
 from ml_quest.conclusion import NOT_CHECKED, REACHED
@@ -49,6 +50,7 @@ from ml_studio.theme_separate import (
     COLUMNS_RESET,
     NOT_SEPARATED,
     NOTHING_HELD,
+    UNREAD_HELD,
 )
 from ml_studio.theme_store import CHANGED_THEME, ThemeStore
 
@@ -96,6 +98,27 @@ class Separating(Widening):
         path = f"/problems/{problem}/evaluation-rows"
 
         return dict(self.call("POST", path, None, status))
+
+    def record(self, problem: str) -> None:
+        """
+        問題の今のデータの場所を書いた, 成功の基準に答えていない problem.yaml を置く
+        関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        None
+        """
+        saved = ml_quest.example_problem("解約の引き止め")
+        saved["data"] = dict(self.problems[problem]["data"])
+        saved = ml_quest.answer(saved, "verification.success", None)
+        place = Path(self.file_of(problem))
+        place.parent.mkdir(parents=True, exist_ok=True)
+        ml_quest.save_problem(saved, place)
 
     def question(self, problem: str) -> dict[str, Any]:
         """
@@ -192,6 +215,7 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
         "columns": [],
         "unsure": None,
         "unit": "行",
+        "replaced": False,
     }
     assert answers.held(problem) == {**nothing, "reason": None}
     assert answers.widened == []
@@ -208,13 +232,14 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
         "reason": None,
         "unsure": None,
         "unit": "行",
+        "replaced": True,
     }
     assert answers.held(problem) == found
     assert answers.held(problem) == found
     ((bundle, body),) = answers.widened
     assert bundle == "b-1" and "learned_bundle" not in body
 
-    assert answers.take(problem) == found
+    assert answers.take(problem) == {**found, "replaced": False}
     rows = answers.data_of(problem)
     assert len(rows) == 3 * HELD
     assert all(int(row[0]) % 4 for row in rows)
@@ -236,6 +261,91 @@ def test_held_rows_are_taken_out(answers: Separating) -> None:
     assert sent["left_out"] == 0
     assert record["columns"] == [ADDED] and record["left_out"] == {}
     answers.decide(problem, "good", seen, line=0.7)
+
+
+def test_held_rows_are_told_before_answers(answers: Separating) -> None:
+    """
+    答えていない必須の問いがあっても, 評価の行が入ったデータに替えたことを, 答えた
+    後と同じに知らせ, 除いたデータに替えられることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.problems[problem]["unfinished"] = True
+    answers.record(problem)
+    kept = answers.held(problem)
+    assert (kept["rows"], kept["unsure"], kept["replaced"]) == (0, None, False)
+
+    answers.swap(problem)
+    answers.record(problem)
+    told = answers.held(problem)
+    assert (told["rows"], told["rest_rows"]) == (HELD, 3 * HELD)
+    assert told["columns"] == [ADDED] and told["replaced"] is True
+    answers.problems[problem]["unfinished"] = False
+    assert answers.held(problem) == told
+
+    answers.problems[problem]["unfinished"] = True
+    answers.take(problem)
+    assert len(answers.data_of(problem)) == 3 * HELD
+    answers.record(problem)
+    after = answers.held(problem)
+    assert (after["rows"], after["replaced"]) == (0, False)
+
+    # 評価の行が 1 つも入っていない表でも, 替えたことは分かる
+    answers.swap(problem, missing=4 * HELD - 1, added=None)
+    answers.record(problem)
+    other = answers.held(problem)
+    assert (other["rows"], other["replaced"]) == (0, True)
+
+
+@pytest.mark.parametrize("broken", ["問題", "データ", "段階"])
+def test_unread_data_is_told(answers: Separating, broken: str) -> None:
+    """
+    問題のデータを読めなければ, 評価の行が入っていないとは答えず, 確かめられないこと
+    を知らせることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+    broken: str
+        読めないもの
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.start()
+    answers.swap(problem)
+    item = answers.problems[problem]
+    if broken == "問題":
+        # 答えていない問いがあり, 問題のファイルも読めない
+        item["unfinished"] = True
+    elif broken == "データ":
+        Path(item["data"]["source"]).unlink()
+    else:
+        answers.fail.add("view")
+    if broken != "段階":
+        told = answers.held(problem)
+        assert (told["rows"], told["replaced"]) == (0, True)
+        assert told["unsure"] == UNREAD_HELD
+        assert answers.take(problem, 409)["detail"] == UNREAD_HELD
+    else:
+        # (一覧は答えるのに, 問題だけを答えないとき)
+        assert answers.held(problem)["unsure"] == UNREAD_HELD
+    assert answers.widened == []
+
+    # データを入れていなければ, 比べるものが無い
+    answers.fail.clear()
+    item.update(unfinished=True, answers={"data.source": None})
+    assert answers.held(problem)["unsure"] is None
 
 
 def test_few_rows_lead_to_taking_out(answers: Separating) -> None:

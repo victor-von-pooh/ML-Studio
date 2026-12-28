@@ -27,9 +27,10 @@ from ml_eda import load_data, transform_entry
 from ml_eda.media import IMAGE_EXTENSIONS
 from ml_inference.learned import item_digest, read_learned, stepped_image
 from ml_quest import load_problem, recipe_from
+from ml_quest.handoff import build_stages
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageClient, StageError, text
+from ml_studio.stages import StageClient, StageError, dicts, text
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_folders import (
     DATASET_FILE,
@@ -779,6 +780,40 @@ async def learned_source(
     return source
 
 
+def recorded_data(problem_file: str) -> dict[str, Any]:
+    """
+    問題の設定のファイルから, 受け渡しの値の data のうち, データの場所と読み方と正解
+    の列を読む関数
+
+    問題の設定の段階は, 答えていない必須の問いが 1 つでもあれば, 受け渡しの値を返さ
+    ない. 答える前でも, 入れたデータの場所はファイルに書いてある
+
+    Parameters
+    ----------
+    problem_file: str
+        problem.yaml の場所
+
+    Returns
+    ----------
+    data: dict[str, Any]
+        source, target, targets. 塗り分ける問題の source は exported_pair の値. 問題
+        を読めなければ空
+    """
+    try:
+        stages = build_stages(load_problem(problem_file))
+    except Exception as error:
+        # (手で直したファイルでは, 決まった例外にならない)
+        LOGGER.warning("問題のデータの場所を読めません: %s", error)
+        return {}
+    data = {
+        key: stages["data"].get(key) for key in ("source", "target", "targets")
+    }
+    if is_pair_problem({"handoff": stages}):
+        data["source"] = exported_pair(problem_file)
+
+    return data
+
+
 async def read_problem(stages: StageClient, problem: str) -> dict[str, Any]:
     """
     問題の設定を読む関数. 画像を塗り分ける問題では, データの場所を, 学習に使う画像と
@@ -807,3 +842,35 @@ async def read_problem(stages: StageClient, problem: str) -> dict[str, Any]:
     paired = paired_view(view, await learned_source(stages, problem))
 
     return paired
+
+
+async def read_recorded(stages: StageClient, problem: str) -> dict[str, Any]:
+    """
+    read_problem と同じに問題の設定を読み, 受け渡しの値が無ければ, データの場所と読み
+    方をファイルに書いてあるもので補う関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    view: dict[str, Any]
+        read_problem の値. 補ったときの handoff は, recorded_data の値の data だけ. 段
+        に分けた問題では補わない
+
+    Raises
+    ----------
+    StageError
+        問題の設定の段階が答えない場合
+    """
+    view = await read_problem(stages, problem)
+    if mapping(view.get("handoff")) or dicts(view.get("parts")):
+        return view
+    place = await problem_place(stages, problem)
+    data = await run_in_threadpool(recorded_data, place)
+
+    return {**view, "handoff": {"data": data}}

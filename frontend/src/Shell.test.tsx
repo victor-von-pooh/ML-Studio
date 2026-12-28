@@ -4104,6 +4104,7 @@ describe('答えを確定して次の問いへ進む', () => {
       reason: null,
       unsure: null,
       unit: '行',
+      replaced: true,
     }
     const passed = { evaluation_rows: 360, rest_rows: 2040, excluded_rows: 0, reason: null }
     const TITLE = '学習の前に、評価用の 360 行をデータから除く'
@@ -4168,6 +4169,21 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(await screen.findByTestId('held-rows')).toHaveTextContent(TITLE)
       expect(screen.queryByTestId('overview-next')).toBeNull()
       expect(screen.queryByTestId('overview-note-data')).toBeNull()
+    })
+
+    it('評価用の行が入っていなくても, 替えたデータのことを引き継いだとは書かない', async () => {
+      for (const replaced of [true, false]) {
+        show('none', false, { ...held, rows: 0, rest_rows: 0, columns: [], replaced })
+        window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+        const { unmount } = render(<Shell />)
+        const note = '前の問題のデータから、評価に使う 360 行を除いた 2,040 行を引き継ぎました。'
+        // 確かめ終わるまでは, 替えたかが分からない
+        expect(await screen.findByTestId('overview-next')).toBeInTheDocument()
+        await waitFor(() => expect(asked()).not.toEqual([]))
+        if (replaced) await waitFor(() => expect(screen.queryByText(note)).toBeNull())
+        else expect(screen.getByTestId('overview-note-data')).toHaveTextContent(note)
+        unmount()
+      }
     })
 
     it('同じ会員の行なども一緒に除くときは, その行の数も書く', async () => {

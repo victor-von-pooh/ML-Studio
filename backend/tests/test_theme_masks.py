@@ -771,8 +771,12 @@ def test_apart_folders(studio: Studio) -> None:
     )
 
 
-@pytest.mark.parametrize("added", [False, True])
-def test_original_folder_is_told(studio: Studio, added: bool) -> None:
+@pytest.mark.parametrize(
+    ("added", "answered_first"), [(False, True), (True, True), (True, False)]
+)
+def test_original_folder_is_told(
+    studio: Studio, added: bool, answered_first: bool
+) -> None:
     """
     評価用の画像も入っているフォルダに選び直すと, 学習の前に知らせ, 押すと残りの画像
     と領域だけに替わることを確かめる関数
@@ -783,6 +787,8 @@ def test_original_folder_is_told(studio: Studio, added: bool) -> None:
         ML-Studio
     added: bool
         元のフォルダに, 新しい画像を足してから選び直すか
+    answered_first: bool
+        選び直す前に, 前の問題から引き継がない成功の基準に答えるか
 
     Returns
     ----------
@@ -794,7 +800,8 @@ def test_original_folder_is_told(studio: Studio, added: bool) -> None:
     answered = studio.answer(FIRST)
     evaluation, second = evaluation_of(answered), answered["next"]["problem"]
     held = check_sides(studio, second, evaluation, COUNT)
-    studio.succeed(second)
+    if answered_first:
+        studio.succeed(second)
     assert studio.held(second)["rows"] == 0
 
     total = COUNT + 6 if added else COUNT
