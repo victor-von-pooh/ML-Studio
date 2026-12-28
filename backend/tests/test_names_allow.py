@@ -1,7 +1,9 @@
+import json
 import re
 from pathlib import Path
 
 import pytest
+from ml_eda.names import UNIT_NAMES
 from ml_eda.segments import unseen_labels
 from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES, SPLIT_NAMES
 from ml_modelcontrol.templates import ARG_NAMES
@@ -9,6 +11,11 @@ from ml_quest.verdict import KIND_NAMES
 
 # ML-Studio のルート
 ROOT = Path(__file__).resolve().parents[2]
+
+# 段階の名前の正
+STAGE_NAMES: dict[str, str] = json.loads(
+    (ROOT / "parts" / "stage-names.json").read_text(encoding="utf-8")
+)["stages"]
 
 # 許可の一覧 (scripts/names_allow.txt) の「依存の向きで import できない写し」の
 # うち, 持ち主のリポジトリのテストで確かめていない組と, その持ち主の値. 各
@@ -43,6 +50,50 @@ COPIES: dict[tuple[str, str], str] = {
         "ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py",
         "ベクトル",
     ): FORM_NAMES["vector"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/bridge.py",
+        "グラフ",
+    ): UNIT_NAMES["graph"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/compose_names.py",
+        "グラフ",
+    ): UNIT_NAMES["graph"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py",
+        "データの分析",
+    ): STAGE_NAMES["data"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py",
+        "モデルの作成・選定",
+    ): STAGE_NAMES["model"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py",
+        "学習・評価",
+    ): STAGE_NAMES["train"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/given_split.py",
+        "学習用",
+    ): SPLIT_NAMES["train"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/given_split.py",
+        "検証用",
+    ): SPLIT_NAMES["valid"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/given_split.py",
+        "テスト用",
+    ): SPLIT_NAMES["test"],
+    (
+        "ML-Fathom/ML-EDA/src/ml_eda/graphset.py",
+        "学習用",
+    ): SPLIT_NAMES["train"],
+    (
+        "ML-Fathom/ML-EDA/src/ml_eda/graphset.py",
+        "検証用",
+    ): SPLIT_NAMES["valid"],
+    (
+        "ML-Fathom/ML-EDA/src/ml_eda/graphset.py",
+        "テスト用",
+    ): SPLIT_NAMES["test"],
 }
 
 
