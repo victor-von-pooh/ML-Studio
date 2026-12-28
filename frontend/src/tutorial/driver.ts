@@ -72,6 +72,20 @@ export async function waitFor<T>(
   }
 }
 
+/**
+ * 要素を押せるようになるまで待つ. 画面が値を読み直している間はボタンが押せず, 押しても何も起きないため.
+ * 待つ間に要素が画面から外れたら, そこで待つのをやめる
+ */
+export async function waitPressable(element: Element, signal: AbortSignal): Promise<void> {
+  await waitFor(
+    () => !element.isConnected || !element.matches(':disabled'),
+    signal,
+    '押すボタン',
+    60_000,
+    `「${accessibleName(element)}」を押せるようになりませんでした。画面の文を読んでください。`,
+  )
+}
+
 /** 空白をまとめて前後を落とす (画面の名前を比べるため) */
 function squash(text: string | null | undefined): string {
   return (text ?? '').replace(/\s+/g, ' ').trim()
