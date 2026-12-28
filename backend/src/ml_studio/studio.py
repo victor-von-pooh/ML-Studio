@@ -26,6 +26,7 @@ from ml_studio.owned import (
     read_owned,
     shown_path,
 )
+from ml_studio.rereads import Rereads
 from ml_studio.stages import (
     OWNED_CALLS,
     STAGE_NAMES,
@@ -319,6 +320,7 @@ def create_studio_api(
     # 同時に 1 つだけにする (まとめて消すときも画面が 1 つずつ呼ぶ)
     owner = StageClient(apis or {}, timeout, calls=OWNED_CALLS)
     deleting = asyncio.Lock()
+    rereads: Rereads[dict[str, Any]] = Rereads()
     store = ThemeStore(themes_dir)
     problems = ThemeProblems(apis or {}, client, request_seconds, timeout)
     measures = Measures(problems, store)
@@ -682,15 +684,14 @@ def create_studio_api(
 
         return body
 
-    @api.get("/problems/{problem}")
-    async def get_problem(problem: str) -> dict[str, Any]:
+    async def read_page(problem: str) -> dict[str, Any]:
         """
-        問題のページの値を返す関数
+        問題のページの値を読む関数
 
         Parameters
         ----------
         problem: str
-            問題の識別子
+            問題の識別子 (形を確かめたもの)
 
         Returns
         ----------
@@ -703,10 +704,8 @@ def create_studio_api(
         Raises
         ----------
         HTTPException
-            識別子の形が違うか, 一覧に無い問題は 404
+            一覧に無い問題は 404
         """
-        if not is_identifier(problem):
-            raise HTTPException(404, MISSING_PROBLEM)
         stages = client.for_request(request_seconds)
         rows = dicts(await stages.get("problem", "/problems"))
         row = next((row for row in rows if row.get("id") == problem), None)
@@ -753,6 +752,34 @@ def create_studio_api(
         }
 
         return found
+
+    @api.get("/problems/{problem}")
+    async def get_problem(problem: str) -> dict[str, Any]:
+        """
+        問題のページの値を返す関数
+
+        答えを保存するたびに呼ばれるので, 同じ問題の要求はまとめて計算する
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        body: dict[str, Any]
+            read_page の値
+
+        Raises
+        ----------
+        HTTPException
+            識別子の形が違うか, 一覧に無い問題は 404
+        """
+        if not is_identifier(problem):
+            raise HTTPException(404, MISSING_PROBLEM)
+        body = await rereads.read(problem, lambda: read_page(problem))
+
+        return body
 
     @api.get("/problems/{problem}/owned")
     async def get_owned(problem: str) -> dict[str, Any]:
