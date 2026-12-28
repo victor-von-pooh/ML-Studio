@@ -70,7 +70,7 @@ export interface GuideContext {
   point: (element: Element) => Promise<void>
   /** 要素を光らせ, カーソルを当てて, 値を 1 字ずつ入れる */
   type: (element: HTMLInputElement | HTMLTextAreaElement, text: string) => Promise<void>
-  /** 要素を光らせ, カーソルを当ててから押す */
+  /** 要素を光らせ, カーソルを当て, 押せるようになるのを待ってから押す */
   press: (element: HTMLElement) => Promise<void>
   /** 選択の欄を光らせ, カーソルを当ててから value を選ぶ */
   choose: (element: HTMLSelectElement, value: string) => Promise<void>

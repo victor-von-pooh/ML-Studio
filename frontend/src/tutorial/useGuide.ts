@@ -11,6 +11,7 @@ import {
   selectValue,
   sleep,
   typeText,
+  waitPressable,
 } from './driver'
 import type { Box } from './place'
 import { trace } from './trace'
@@ -622,6 +623,7 @@ export function useGuide(steps: readonly GuideStep[] | null) {
       },
       press: async (element) => {
         await point(element)
+        await waitPressable(element, signal)
         if (signal.aborted) throw new GuideAborted()
         await operate(async () => {
           cursor.current?.tap(timing.motion)
