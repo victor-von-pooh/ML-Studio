@@ -8,7 +8,8 @@ import pytest
 from ml_provide import side_by_side as sides
 from ml_provide.side_by_side_texts import UNCHECKED
 from test_answers import ANSWERS, CONCLUSION, HANDOFF, PROBLEM, brief
-from test_measures import Measuring, Meter, sent_evidence
+from test_measures import Meter, sent_evidence
+from test_theme_candidates import Lining
 from test_theme_sides import (
     NEW,
     NOT_MADE,
@@ -84,7 +85,7 @@ class Both(Meter):
         return await super().answer(body)
 
 
-class Reading(Siding, Measuring):
+class Reading(Siding, Lining):
     """文を作るモデル 2 つを, 数字か見比べで比べて, 次の問いに答える人"""
 
     def __init__(self, directory: Path):
@@ -146,6 +147,24 @@ class Reading(Siding, Measuring):
         record.notes = [UNCHECKED]
 
         return record
+
+    def infer(self, problem: str, level: str) -> None:
+        """
+        次の問題で推論を済ませ, その推論パッケージだけを登録する関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        level: str
+            推論の結果の判定の色
+
+        Returns
+        ----------
+        None
+        """
+        super().infer(problem, level)
+        self.registered = [NEW]
 
     def read(self, new: int, old: int) -> None:
         """
@@ -527,39 +546,42 @@ def test_first_way(answers: Reading, key: str, value: Any, eyed: bool) -> None:
     assert answers.used(third)[1]["metric"]["name"] == "cer"
 
 
-def test_chosen_model(
-    answers: Reading, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_chosen_model(answers: Reading) -> None:
     """
     数字で並べたモデルから選んだものがあれば, 見比べに替えてもそのモデルを前のモデル
-    と見比べ, 選んでいなければ一番新しいモデルを見比べることを確かめる関数
+    と見比べ, 選んでいなければ一番新しいモデルを見比べることを確かめる関数. 見比べる
+    問いでは, モデルを並べる表も, 推論していない学習の案内も出さない
 
     Parameters
     ----------
     answers: Reading
         利用者
-    monkeypatch: pytest.MonkeyPatch
-        推論の結果を替えるもの
 
     Returns
     ----------
     None
     """
     problem = answers.next()
-    made = {
-        NEW: brief("good", id=SECOND, created_at="2026-11-01T10:00:00+09:00"),
-        "b-3": brief("good", id="r-3", created_at="2026-11-02T10:00:00+09:00"),
-    }
-    answers.registered = [*made]
-    answers.bundles = {str(made[name]["id"]): name for name in made}
-    monkeypatch.setattr(answers, "made_results", lambda name: [made[name]])
+    answers.results = [brief("good", id=name) for name in (SECOND, "r-3")]
+    answers.bundles = {SECOND: NEW, "r-3": "b-3"}
+    answers.registered = [NEW, "b-3"]
+    done = {"problem_id": problem, "state": "completed"}
+    answers.learned = tuple(
+        {"id": f"a0000000000{number}", **done} for number in range(5)
+    )
+    view = answers.draft(problem)
+    assert view["models"] == 2
+    assert view["left_runs"] > 0
     answers.choose(problem, "eye")
+    view = answers.draft(problem)
+    assert (view["models"], view["left_runs"]) == (1, 0)
 
     path = f"/problems/{problem}/side-by-side"
     answers.call("POST", f"{path}?chosen={SECOND}", {}, 201)
     asked = {"kind": "choose", "chosen": SECOND}
     seen = answers.call("POST", f"/problems/{problem}/measurement", asked)
     assert seen["sides"]["path"] is not None
+    assert seen["lineup"] is None
     # 見比べたのは選んだモデルなので, 一番新しいモデルの問いには使わない
     assert answers.seen(problem)["sides"]["path"] is None
     answers.record = None
@@ -568,6 +590,50 @@ def test_chosen_model(
         [OLD, NEW],
         [OLD, "b-3"],
     ]
+
+
+def test_unclear_goes_on(answers: Reading) -> None:
+    """
+    見比べてもどちらが良いか分からないときに, 初めての答えでも見直しでも, 問い方を「ど
+    うなっているか」に替えて, 分からなかったことを答えに残せることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reading
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.next()
+    answers.choose(problem, "eye")
+    answers.open(problem)
+    answers.read(20, 4)
+    answers.settle(problem, answers.seen(problem))
+
+    # 新しいモデルを作り直して見比べ直したら, 差がはっきりしなかった
+    answers.results = [brief("good", id="r-3")]
+    answers.bundles, answers.registered = {"r-3": "b-3"}, ["b-3"]
+    answers.record = None
+    answers.open(problem)
+    assert answers.record is not None
+    for number, pair in enumerate(answers.record.pairs):
+        pair.choice = "left" if number % 2 == pair.left else "right"
+    answers.read(0, 0)
+    seen = answers.seen(problem)
+    assert seen["undecided"] is not None
+    answers.settle(problem, seen, 400)
+    told = answers.seen(problem, "describe")
+    assert (told["undecided"], told["improved"]) == (None, False)
+    assert told["draft"]["answer"].startswith(
+        "どちらが良いかは、まだ分かりません"
+    )
+    done = answers.settle(problem, told, kind="describe")
+    question = done["theme"]["questions"][1]
+    assert question["kind"] == "describe"
+    assert len(question["conclusions"]) == 2
+    assert set(told["fixed"]) <= set(question["conclusions"][-1]["limits"])
 
 
 def test_other_forms(answers: Reading) -> None:
@@ -636,6 +702,7 @@ def test_remade_problem(answers: Reading) -> None:
     answers.judge(JUDGED_KEYS[0], "human")
     del answers.problems[problem]
     answers.solved, answers.results = PROBLEM, [brief("good")]
+    answers.registered = [OLD]
     path = f"/themes/{theme['id']}/questions/{question['id']}/problem"
     revision = answers.call("GET", f"/themes/{theme['id']}")["revision"]
     made = answers.call("POST", path, {"revision": revision}, 201)
@@ -784,6 +851,7 @@ def test_no_numbers(answers: Reading) -> None:
         brief("good", id="r-2", created_at=later),
     ]
     answers.bundles["r-2"] = "r-2"
+    answers.registered = [OLD, "r-2"]
     answers.both.hits["r-2"] = answers.both.hits[OLD]
     held = len(answers.asked)
     assert answers.draft()["renewed"] is True
