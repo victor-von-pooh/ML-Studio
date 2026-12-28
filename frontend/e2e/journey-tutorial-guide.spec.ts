@@ -17,6 +17,7 @@ import {
   guideText,
   OVERWRITE_DATASET_TEXTS,
   OVERWRITE_MODEL_TEXTS,
+  PICK_SOURCE_TEXTS,
   TRAINING_TEXTS,
 } from '../src/tutorial/script.ts'
 
@@ -129,6 +130,57 @@ async function prepareTraining(page: Page, made: string): Promise<void> {
   }
 }
 
+/** 案内が使う人に任せる所 1 つ. 任せて待つ間の吹き出しの最後の文と, 使う人としてすること */
+interface Ask {
+  text: string | RegExp
+  answer: () => Promise<void>
+}
+
+/**
+ * 案内が使う人に任せている所が asks の中にあれば, 使う人として済ませ, 吹き出しが次の文に替わるまで待つ (待つ
+ * 上限は wait). 任せる文は, 押した後も保存や書き出しの返事が届いて案内が次の文を出すまで残るので, 替わる前に
+ * 次を見ると, もう閉じたダイアログのボタンをもう一度押そうとする. ダイアログが閉じるときは吹き出しが一瞬消えて
+ * 同じ文で出直すので, 文が見えなくなったことでなく, 出ている吹き出しにその文が無いことを見る. 済ませたら真を返す
+ */
+async function answerAsk(bubble: Locator, asks: Ask[], wait: { timeout: number }) {
+  for (const { text, answer } of asks) {
+    if (!(await bubble.getByText(text).isVisible())) continue
+    await answer()
+    await expect(bubble.filter({ hasNotText: text })).toBeVisible(wait)
+    return true
+  }
+  return false
+}
+
+/** 前に書き出したデータセットと, 前に保存したモデルの定義を, 使う人として上書きする所 */
+function overwriteAsks(page: Page): Ask[] {
+  return [
+    {
+      text: OVERWRITE_DATASET,
+      answer: () =>
+        page
+          .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
+          .getByRole('button', { name: '上書きして書き出す' })
+          .click(),
+    },
+    {
+      text: OVERWRITE_MODEL,
+      answer: async () => {
+        await snap(page, 'model-overwrite')
+        await page
+          .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
+          .getByRole('button', { name: 'この場所に保存' })
+          .click()
+      },
+    },
+  ]
+}
+
+/** target か, 案内が使う人に任せる文のどれか */
+function orAsks(target: Locator, bubble: Locator, asks: Ask[]): Locator {
+  return asks.reduce((found, { text }) => found.or(bubble.getByText(text)), target)
+}
+
 /**
  * 4 章の手順の「次へ」を押した後, 前の通しが同じ場所に書き出した物があって案内が上書きするかを使う人に任せたら,
  * 使う人として上書きする. stop が出たら戻る (待つ上限は wait)
@@ -139,24 +191,10 @@ async function overwriteUntil(
   stop: Locator,
   wait = STEP_DONE,
 ): Promise<void> {
-  const dataset = bubble.getByText(OVERWRITE_DATASET)
-  const model = bubble.getByText(OVERWRITE_MODEL)
+  const asks = overwriteAsks(page)
   for (let round = 0; round < 5; round++) {
-    await expect(stop.or(dataset).or(model)).toBeVisible(wait)
-    if (await dataset.isVisible())
-      await page
-        .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
-        .getByRole('button', { name: '上書きして書き出す' })
-        .click()
-    else if (await model.isVisible()) {
-      await snap(page, `model-overwrite-${round}`)
-      await page
-        .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
-        .getByRole('button', { name: 'この場所に保存' })
-        .click()
-    } else return
-    // 使う人の操作を受けて, 案内が続きを流すまで少し置く
-    await page.waitForTimeout(1_000)
+    await expect(orAsks(stop, bubble, asks)).toBeVisible(wait)
+    if (!(await answerAsk(bubble, asks, wait))) return
   }
   await expect(stop).toBeVisible(wait)
 }
@@ -365,44 +403,41 @@ async function runChapter5(page: Page, file: string, made: string): Promise<void
  */
 async function settle(page: Page, bubble: Locator, next: Locator, file: string): Promise<void> {
   const retry = bubble.getByRole('button', { name: 'もう一度試す' })
-  const overwriteBox = bubble.getByText(/入れると、案内がもう一度書き出します。/)
-  const overwriteDataset = bubble.getByText(OVERWRITE_DATASET)
-  const overwriteModel = bubble.getByText(OVERWRITE_MODEL)
-  const held = heldAsked(bubble)
+  // 判定が赤のときに任せる文は 2 つあり, 続けて出ることがあるので, 1 つずつ替わるのを待つ
+  const proceed = () =>
+    page.getByRole('button', { name: /^(承知の上で進む|承知の上で結論を見る)$/ }).click()
   const picker = page.getByRole('dialog', { name: /^推論するデータ/ })
+  const asks: Ask[] = [
+    {
+      text: /入れると、案内がもう一度書き出します。/,
+      answer: async () => {
+        await snap(page, 'redo-overwrite')
+        await page
+          .getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
+          .getByRole('checkbox', { name: /を上書きする$/ })
+          .check()
+      },
+    },
+    ...overwriteAsks(page),
+    { text: PROCEED_TEXTS.at(-1)!, answer: proceed },
+    { text: HELD_TEXTS.at(-1)!, answer: proceed },
+    {
+      text: PICK_SOURCE_TEXTS.at(-1)!,
+      answer: async () => {
+        await picker.getByLabel('パス').fill(file)
+        await picker.getByRole('button', { name: '移動' }).click()
+        await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
+      },
+    },
+  ]
   for (let round = 0; round < 10; round++) {
-    await expect(
-      next.or(retry).or(overwriteBox).or(overwriteDataset).or(overwriteModel).or(held).or(picker),
-    ).toBeVisible(TRAINED)
+    await expect(orAsks(next.or(retry), bubble, asks)).toBeVisible(TRAINED)
     if (await next.isVisible()) return
-    if (await overwriteBox.isVisible()) {
-      await snap(page, 'redo-overwrite')
-      await page
-        .getByRole('dialog', { name: '学習のプロジェクトを書き出す' })
-        .getByRole('checkbox', { name: /を上書きする$/ })
-        .check()
-    } else if (await overwriteDataset.isVisible())
-      await page
-        .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
-        .getByRole('button', { name: '上書きして書き出す' })
-        .click()
-    else if (await overwriteModel.isVisible())
-      await page
-        .getByRole('dialog', { name: 'データセットと学習のプロジェクト', exact: true })
-        .getByRole('button', { name: 'この場所に保存' })
-        .click()
-    else if (await held.isVisible())
-      await page.getByRole('button', { name: /^(承知の上で進む|承知の上で結論を見る)$/ }).click()
-    else if (await picker.isVisible()) {
-      await picker.getByLabel('パス').fill(file)
-      await picker.getByRole('button', { name: '移動' }).click()
-      await picker.getByRole('button', { name: '選ぶ', exact: true }).click()
-    } else if (await retry.isVisible()) {
+    if (await answerAsk(bubble, asks, TRAINED)) continue
+    if (await retry.isVisible()) {
       await registerHeld(page, bubble, next)
       return
     }
-    // 使う人の操作を受けて, 案内が次の手順へ進むか, 次に任せる所を出すまで少し置く
-    await page.waitForTimeout(1_000)
   }
 }
 
