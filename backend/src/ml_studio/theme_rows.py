@@ -52,7 +52,7 @@ from ml_studio.theme_store import (
     ThemeStore,
     open_theme,
 )
-from ml_studio.theme_units import ROWS, data_unit, worded
+from ml_studio.theme_units import ROWS, data_unit, evaluation_unit, worded
 
 # 取り分けを待つ秒数の上限. 30 万行の表で 20 秒ほどかかり, 時間切れの後にやり
 # 直すと前の取り分けが終わるのも待つので, その何倍も長くする.
@@ -147,6 +147,18 @@ LOST_REST = Why(
 )
 UNPASSED = Why(
     "評価に使う行を除いた残りの行を、次の問題に渡せませんでした。",
+    TAKE_AGAIN,
+)
+
+# フォルダを取り分けられなかったときに作った問題に残っている理由と, 今の言い方. 今は
+# 取り分けられるので, もう一度試せることを伝える
+PAST_NOT_FILE = (
+    "前の問題のデータが 1 つの表のファイルではないので、評価に使う行を"
+    "取り分けられません。"
+)
+PAST_FOLDER = Why(
+    "この問題を作ったときは、フォルダのデータから評価用のデータを取り分けられません"
+    "でした。画像や音声の分類なら、今は取り分けられます。",
     TAKE_AGAIN,
 )
 
@@ -920,7 +932,8 @@ def current_passed(theme: Theme, question: Question) -> Optional[Passed]:
     問題を作ったときに渡したデータの記録のうち, 今も当てはまるものを返す関数
 
     新しい期間で測れるようになる前に作った問題には, 行を取り分けないので比べられない
-    という理由が残っている. 今は比べられるので, 画面には出さない
+    という理由が残っている. 今は比べられるので, 画面には出さない. フォルダを取り分けら
+    れるようになる前に作った問題には, 次にすることを足す
 
     Parameters
     ----------
@@ -934,8 +947,13 @@ def current_passed(theme: Theme, question: Question) -> Optional[Passed]:
     passed: Optional[Passed]
         記録. 無いか, もう当てはまらなければ None
     """
-    passed = question.passed
-    if passed is None or not is_moving(theme.evaluation(question.evaluation)):
+    passed, used = question.passed, theme.evaluation(question.evaluation)
+    if passed is None:
+        return None
+    if passed.reason == PAST_NOT_FILE and evaluation_unit(used) != ROWS:
+        again = {"reason": PAST_FOLDER.reason, "again": PAST_FOLDER.again}
+        return passed.model_copy(update=again)
+    if not is_moving(used):
         return passed
     stale = OTHER_METHOD.format(MEASURE_METHOD_NAMES[PERIOD_METHOD])
     found = None if passed.reason == stale else passed

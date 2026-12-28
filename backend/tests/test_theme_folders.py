@@ -21,6 +21,7 @@ from test_measures import (
     sent_evidence,
 )
 
+from ml_studio import answer_api, theme_rows
 from ml_studio.theme_folders import (
     REMEMBERED,
     FileKey,
@@ -46,7 +47,15 @@ from ml_studio.theme_reports import (
     UNTRACED_ITEMS,
     UNUSED_ROWS,
 )
-from ml_studio.theme_rows import LOST_REST, POINT_AGAIN, data_digest
+from ml_studio.theme_rows import (
+    LOST_REST,
+    PAST_FOLDER,
+    PAST_NOT_FILE,
+    POINT_AGAIN,
+    Why,
+    data_digest,
+    has_table,
+)
 from ml_studio.theme_separate import NOTHING_HELD, TABLED_FOLDER
 from ml_studio.theme_store import LOST_ROWS, ROWS_DIR_NAME, ThemeStore
 from ml_studio.theme_units import ITEMS, ROWS, loader_unit, worded
@@ -1075,6 +1084,47 @@ def test_lost_rest(answers: Folding) -> None:
     passed = done["theme"]["questions"][2]["passed"]
     assert passed["reason"] == worded(LOST_REST.reason, ITEMS)
     assert "残りのフォルダが" in passed["reason"]
+
+
+def test_past_refusal(
+    answers: Folding, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    フォルダを取り分けられなかった頃に進んだ問いで, もう一度取り分けられることを知らせ,
+    足し直すと取り分けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Folding
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        取り分けられなかった頃の動きにするための差し替え
+
+    Returns
+    ----------
+    None
+    """
+    with monkeypatch.context() as patch:
+        patch.setattr(answer_api, "has_data", has_table)
+        patch.setattr(theme_rows, "data_digest", lambda _: None)
+        patch.setattr(theme_rows, "NOT_FILE", Why(PAST_NOT_FILE))
+        done = answers.answer(next_question=NEXT)
+    problem = str(done["next"]["problem"])
+    (theme,) = answers.directory.glob("*/theme.yaml")
+    # (YAML は長い文を折り返す)
+    assert PAST_NOT_FILE in theme.read_text("utf-8").replace("\n        ", "")
+    seen = answers.draft(problem)
+    assert seen["unmatched"] == PAST_FOLDER.reason
+    passed = seen["theme"]["questions"][1]["passed"]
+    assert (passed["reason"], passed["again"]) == PAST_FOLDER
+    assert answers.listed(problem)["theme"]["passed"] == passed
+
+    text = "大きなモデルにすると良くなるか"
+    done = answers.answer(
+        conclusion=None, next_question={**NEXT, "text": text}
+    )
+    passed = done["theme"]["questions"][2]["passed"]
+    assert (passed["evaluation_rows"], passed["reason"]) == (HELD, None)
 
 
 def test_lost_previous_model(answers: Folding) -> None:

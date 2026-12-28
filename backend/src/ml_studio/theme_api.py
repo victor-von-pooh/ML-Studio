@@ -273,8 +273,8 @@ def question_view(
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
-    if current_passed(theme, question) is None:
-        view["passed"] = None
+    passed = current_passed(theme, question)
+    view["passed"] = passed.model_dump() if passed else None
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
     if question.kept:
@@ -380,10 +380,9 @@ def theme_links(
         今ある問いを先にし, その中ではまだ答えていない問いを先にする. 問題が
         無いか消えていれば problem は None. 問いが無ければ None), passed
         (問題を作ったときに渡したデータの記録. 無ければ None), unit (そのデータ
-        の数え方), uncarried (前の
-        問題で選んだモデルの定義を引き継げなかったか), uncarried_settings (段階が
-        答えずに, そのモデルの学習の設定を渡せなかったか), policy (推論の結果で
-        なく, 学習した方策から答える問いか) への表
+        の数え方), uncarried (前の問題で選んだモデルの定義を引き継げなかったか),
+        uncarried_settings (段階が答えずに, そのモデルの学習の設定を渡せなかった
+        か), policy (推論の結果でなく, 学習した方策から答える問いか) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
