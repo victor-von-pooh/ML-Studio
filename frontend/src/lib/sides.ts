@@ -19,6 +19,8 @@ export interface Sides {
   error: string | null
   /** 組を足して, もう一度数えられるか */
   can_add: boolean
+  /** 2 つのモデルの出力が同じだった件を外したことの文 (外していないか, 数え終えるまで空) */
+  alike: string
   /** 数えた結果から言えること (数え終えるまで空) */
   headline: string
   /** 選んだ組の数 (数え終えるまで空) */
@@ -32,6 +34,23 @@ export interface Sides {
 /** 見比べを始めるか, 前の続きを開き, 推論の段階の中の見比べる画面のパスを受け取る */
 export const startSides = (project: string) =>
   callStudio<{ path: string }>('POST', `/problems/${encodeURIComponent(project)}/side-by-side`)
+
+/** 文を作るモデルを前のモデルと比べる方法 (`numbers` は正解との近さの数字, `eye` は人の見比べ) */
+export type Way = 'numbers' | 'eye'
+
+/** 比べる方法の選択肢 */
+export interface Ways {
+  now: Way
+  /** 数字で比べる方法を選べるか (数字で測る評価がテーマにあるか) */
+  numbers: boolean
+}
+
+/** 前のモデルと比べる方法を選び, 問いに残す (`revision` は見ていたテーマのバージョン) */
+export const chooseWay = (project: string, way: Way, revision: string) =>
+  callStudio<{ way: Way }>('POST', `/problems/${encodeURIComponent(project)}/comparison-way`, {
+    way,
+    revision,
+  })
 
 /** 推論の段階の中の, 2 つのモデルが作ったものを見比べる画面のパスか */
 export const isSidesPath = (path: string): boolean => path.startsWith('/side-by-side/')

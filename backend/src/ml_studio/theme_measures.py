@@ -152,6 +152,7 @@ from ml_studio.theme_trials import (
     trial_evidence,
 )
 from ml_studio.theme_units import ROWS, data_unit, reply_unit, worded
+from ml_studio.theme_ways import sharing_questions
 
 LOGGER = logging.getLogger(__name__)
 
@@ -707,11 +708,7 @@ def lost_folder(stored: StoredTheme, question: Question) -> Optional[str]:
         return None
     if not is_changed(used, made.evaluation_digest):
         return None
-    sharing = [
-        item
-        for item in stored.theme.questions
-        if item.evaluation == question.evaluation
-    ]
+    sharing = sharing_questions(stored.theme, question)
     alone = is_first(question) and len(sharing) == 1
     reason = LOST_FOLDER + (INFER_FIRST if alone else POINT_AGAIN)
 

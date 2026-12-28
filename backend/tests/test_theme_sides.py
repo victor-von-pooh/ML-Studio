@@ -82,13 +82,15 @@ class Siding(Answers):
     def __init__(self, directory: Path):
         # 見比べの記録 (まだ始めていなければ None), 作り直す前の記録 (新しい順),
         # 始めたときと違う推論パッケージの今の様子, 始めるときに受けた内容, 断る
-        # 状態と理由, 記録の 2 つの並びを逆にするか
+        # 状態と理由, 記録の 2 つの並びを逆にするか, 2 つのモデルに渡すデータの今の
+        # 様子 (画像を作るモデルには渡さないので None)
         self.record: Optional[sides.Comparison] = None
         self.older: list[tuple[sides.Comparison, dict[str, str]]] = []
         self.now: dict[str, str] = {}
         self.started: list[dict[str, Any]] = []
         self.refusal: Optional[tuple[int, str]] = None
         self.reverse = False
+        self.data_now: Optional[str] = None
         super().__init__(directory)
         self.meter = Counted()
         self.described = {"description": {"kind": "noise"}}
@@ -116,7 +118,9 @@ class Siding(Answers):
             states = [
                 now.get(model.bundle, sides.SAME) for model in record.models
             ]
-            return dict(sides.comparison_view(record, None, states))
+            return dict(
+                sides.comparison_view(record, None, states, self.data_now)
+            )
 
         @stage.get("/side-by-side")
         def records(bundle: str) -> list[Any]:
@@ -140,11 +144,34 @@ class Siding(Answers):
                     sides.Model(name, f"モデル {name}", None, f"mark-{name}")
                     for name in (names[::-1] if self.reverse else names)
                 ]
-                self.record = sides.new_comparison("image", models, {})
+                self.record = self.compared(models, body)
                 self.record.made = len(self.record.pairs)
             return view(self.record, self.now)
 
         return stage
+
+    def compared(
+        self, models: list[sides.Model], body: Mapping[str, Any]
+    ) -> sides.Comparison:
+        """
+        見比べの記録を作る関数
+
+        Parameters
+        ----------
+        models: list[sides.Model]
+            見比べる 2 つ
+        body: Mapping[str, Any]
+            始めるときに受けた内容
+
+        Returns
+        ----------
+        record: sides.Comparison
+            まだ答えの無い記録. 画像を作るモデルには, データを渡さない
+        """
+        assert set(body) == {"bundles"}
+        record = sides.new_comparison("image", models, {})
+
+        return record
 
     def remake(self, *bundles: str) -> None:
         """
