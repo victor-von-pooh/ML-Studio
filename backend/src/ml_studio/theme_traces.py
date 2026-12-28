@@ -53,6 +53,7 @@ from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import EvaluationData, Question, SetAside
 from ml_studio.theme_reports import (
     HELD_ROWS,
+    KEEP_UNADDED,
     TAKE_HELD,
     keep_text,
     untraced_reply,
@@ -61,7 +62,7 @@ from ml_studio.theme_reports import (
 from ml_studio.theme_results import Measured, used_evaluation
 from ml_studio.theme_rows import data_digest
 from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
-from ml_studio.theme_units import reply_unit
+from ml_studio.theme_units import ROWS, reply_unit
 
 
 # 問題のデータと, 前の問題の行を比べた結果. strange は前の問題のどの行とも合わない行の
@@ -317,6 +318,7 @@ def untraced_rows(
         )
     elif compared is not None:
         note = untraced_text(compared.strange, compared.column, unit)
+        advice = advice if unit == ROWS else KEEP_UNADDED
     untraced = Measured(
         untraced_reply(reply, note, advice), few=advice == TAKE_HELD
     )

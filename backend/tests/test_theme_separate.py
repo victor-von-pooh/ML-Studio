@@ -332,6 +332,42 @@ def test_changed_values_are_not_called_unused(
     )
 
 
+@pytest.mark.parametrize("numbered", [False, True])
+def test_mixed_model_is_not_carried(
+    answers: Separating, monkeypatch: pytest.MonkeyPatch, numbered: bool
+) -> None:
+    """
+    前のモデルよりはっきり良く測れても, 評価の行と同じ人の行が学習に使ったデータに
+    あると分かっていれば, 「どうなっているか」で引き継ぐほうに選ばないことを確かめ
+    る関数
+
+    番号の列が無く, 混ざっているかを確かめられないだけなら選ぶ
+
+    Parameters
+    ----------
+    answers: Separating
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        差し替えの道具
+    numbered: bool
+        番号の列で, 評価の行と同じ人の行を見分けられるか
+
+    Returns
+    ----------
+    None
+    """
+    if not numbered:
+        monkeypatch.setattr(theme_traces, "held_numbers", lambda *_: {})
+    problem = answers.start()
+    answers.swap(problem, changed=range(160), added=None)
+    answers.meter.needs = {}
+    answers.meter.hits[NEW_BUNDLE] = hits_of(100)
+    seen = answers.measured(problem, kind="describe")
+    assert seen["improved"] is (not numbered)
+    assert seen["separable"] is numbered
+    assert NOT_CHECKED in seen["draft"]["limits"]
+
+
 @pytest.mark.parametrize("changed", [1, 40, 60])
 def test_changed_rows_are_taken_out(answers: Separating, changed: int) -> None:
     """

@@ -37,7 +37,13 @@ from ml_quest.conclusion import (
 )
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageClient, StageError, run_api_path, text
+from ml_studio.stages import (
+    StageClient,
+    StageError,
+    dicts,
+    run_api_path,
+    text,
+)
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_gains import GAIN_KEY
 from ml_studio.theme_problems import ThemeProblems
@@ -208,6 +214,36 @@ def shown_models(source: Source) -> list[dict[str, Any]]:
         models[-1] = source.result
 
     return models
+
+
+def left_runs(jobs: Any, problem: str, source: Source) -> int:
+    """
+    済んでいるのに推論していないので, 並べて選べない学習を数える関数
+
+    Parameters
+    ----------
+    jobs: Any
+        学習・評価の段階の GET /jobs の応答
+    problem: str
+        問題の識別子
+    source: Source
+        答えの元にするもの
+
+    Returns
+    ----------
+    count: int
+        学習の数. どの学習から作ったか分からないモデルがあれば, その学習を数えてい
+        るおそれがあるので, その数を引く
+    """
+    made = [item.get("job") for item in source.models]
+    done = {
+        text(job.get("id"))
+        for job in dicts(jobs)
+        if job.get("problem_id") == problem and job.get("state") == "completed"
+    }
+    count = max(0, len(done - set(made)) - made.count(None))
+
+    return count
 
 
 def lines_up(source: Source, moving: bool) -> bool:

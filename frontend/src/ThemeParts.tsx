@@ -99,10 +99,13 @@ export function Choice({
 export function KindField({
   legend,
   value,
+  kinds = QUESTION_KINDS,
   onChange,
 }: {
   legend: string
   value: QuestionKind
+  /** 選べる問い方 */
+  kinds?: readonly QuestionKind[]
   onChange: (kind: QuestionKind) => void
 }) {
   const names = useScreenNames()
@@ -111,7 +114,7 @@ export function KindField({
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-[15px] font-bold text-ink">{legend}</legend>
       <div className="flex flex-wrap gap-2">
-        {QUESTION_KINDS.map((kind) => (
+        {kinds.map((kind) => (
           <Choice
             key={kind}
             name={name}

@@ -630,7 +630,10 @@ def pick_premises(theme: Theme, wanted: list[Premise]) -> list[Premise]:
 
 
 def build_question(
-    theme: Theme, data: QuestionInput, before: Optional[Question]
+    theme: Theme,
+    data: QuestionInput,
+    before: Optional[Question],
+    renewed: bool = False,
 ) -> Question:
     """
     送られた項目から, テーマに置く問いを作る関数
@@ -643,6 +646,8 @@ def build_question(
         送られた項目
     before: Optional[Question]
         直す前の問い. 新しい問いは None
+    renewed: bool = False
+        続けて結論を確定し直すか
 
     Returns
     ----------
@@ -663,8 +668,16 @@ def build_question(
         reason = RATE_LINE.format(METRIC_NAMES["success"])
         raise ThemeError(400, reason + WRITE_RATE)
 
-    # 問い方で答えの形が決まるので, 結論のある問いの問い方は変えない
-    if before is not None and before.conclusions and before.kind != data.kind:
+    # 問い方で答えの形が決まるので, 結論のある問いの問い方は変えない. ただし,
+    # 新しい結果で言い切れなくなっても先へ進めるように, 結論を確定し直すときは,
+    # 分かったことだけを残す問い方に替えられる (前の結論は残る)
+    described = renewed and data.kind == "describe"
+    if (
+        before is not None
+        and before.conclusions
+        and before.kind != data.kind
+        and not described
+    ):
         raise ThemeError(
             409,
             "結論を確定した問いの問い方は変えられません。新しい問いを足して"
@@ -2280,6 +2293,7 @@ class ThemeStore:
                     data.question, before.evaluation, before.premises, problem
                 ),
                 before,
+                renewed=data.conclusion is not None,
             )
             if tried and question.started is None:
                 question.started = Started(margin=before.margin)

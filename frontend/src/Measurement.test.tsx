@@ -225,6 +225,55 @@ describe('前のモデルと同じ行で測るとき', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
   })
 
+  it('確定した後に良くなったモデルで言い切れなくても, 問い方を替えて確定し, そのモデルと線を引き継げる', async () => {
+    const kept = conclusionOf({ answer: '線に届いていません。', verdict: 'bad' })
+    const settled = secondOf({
+      problem: { id: PROBLEM, name: '需要', missing: false },
+      conclusions: [kept],
+    })
+    const theme = themeOf({ evaluations: [takenOf()], questions: [firstOf(), settled] })
+    const undecided = { reason: 'まだ言い切れません。', next: '', path: null }
+    const draft = { ...measuredOf().draft, verdict: null }
+    const unsure = measuredOf({ verdicts: [], undecided, draft })
+    const gap = '前のモデルより、誤差が 0.08 小さくなりました。'
+    const told = measuredOf({ undecided: null, draft: { ...draft, answer: gap } })
+    const { asked, confirmed } = await open(
+      [measuringOf({ theme, renewed: true })],
+      [
+        [200, unsure],
+        [200, told],
+        [200, unsure],
+        [200, told],
+      ],
+    )
+    await headline()
+    expect(screen.queryByRole('group', { name: '問い方' })).toBeNull()
+    expect(screen.queryByRole('region', { name: '次の問いに引き継ぐモデル' })).toBeNull()
+    press('「どうなっているか」に替える')
+    await waitFor(() => expect(box('分かったこと')).toHaveValue(gap))
+    expect(asked()[1]).toMatchObject({ kind: 'describe', line: null })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('答えを見直して')
+    // 替えた後も, 前の問い方には戻せる. 答えの形が変わる, ほかの問い方は選べない
+    const kinds = () => within(screen.getByRole('group', { name: '問い方' }))
+    await waitFor(() => expect(kinds().getByRole('radio', { checked: true })).toHaveFocus())
+    expect(kinds().queryByRole('radio', { name: 'どれにするか' })).toBeNull()
+    fireEvent.click(kinds().getByRole('radio', { name: '使ってよいか' }))
+    await screen.findByText('まだ答えを確定できません。')
+    press('「どうなっているか」に替える')
+    await waitFor(() => expect(box('分かったこと')).toHaveValue(gap))
+
+    const carry = within(screen.getByRole('region', { name: '次の問いに引き継ぐモデル' }))
+    expect(carry.getByRole('radio', { name: '新しいモデル' })).toBeChecked()
+    write('次の問い', '写真を増やすと線に届くか')
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(confirmed()).toHaveLength(1))
+    expect(confirmed()[0]).toMatchObject({
+      question: { kind: 'describe', line: 0.5 },
+      conclusion: { answer: gap, verdict: null, carries: 'new' },
+      next_question: { text: '写真を増やすと線に届くか', kind: 'usable', line: 0.5 },
+    })
+  })
+
   it('「どれにするか」では, 気にしない差の範囲を添えて答えを求め, 次の問いにも引き継ぐ', async () => {
     const { asked, confirmed } = await open([measuringOf()], [[200, measuredOf()]])
     await headline()

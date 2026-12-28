@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 import ml_quest
 import pytest
+from fastapi import FastAPI
 from ml_quest.measurement import T_POINTS, beta_share, rate_ends
 from ml_quest.verdict import SIGNIFICANCE
 from test_answers import CONCLUSION, PROBLEM, brief
@@ -65,6 +66,31 @@ RUNS = {
 
 class Lining(Measuring):
     """同じ問題でモデルをいくつも作り, 並べて比べてから答える人"""
+
+    # 学習・評価の段階の, 実験の一覧
+    learned: tuple[dict[str, Any], ...] = ()
+
+    def train_stage(self) -> FastAPI:
+        """
+        学習・評価の段階の代わりに, 実験の一覧を足す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        stage: FastAPI
+            段階の API
+        """
+        stage = super().train_stage()
+
+        @stage.get("/jobs")
+        def jobs() -> list[dict[str, Any]]:
+            self.guard("jobs")
+            return list(self.learned)
+
+        return stage
 
     def made_results(self, bundle: str) -> list[dict[str, Any]]:
         """
@@ -168,6 +194,8 @@ class Lining(Measuring):
             "evidence": sent_evidence(seen),
             "limits": seen["draft"]["limits"],
         }
+        if "carries" in extra:
+            conclusion["carries"] = extra.pop("carries")
         found = self.answer(
             problem,
             status,
@@ -352,6 +380,101 @@ def test_three_models(lining: Lining) -> None:
     # 確定した後に開くと, 選んだモデルのままになる
     again = lining.draft(problem)
     assert (again["result"]["id"], again["renewed"]) == (best, False)
+
+
+def test_left_runs(lining: Lining) -> None:
+    """
+    済んでいるのに推論していない学習だけを数え, 数えられないときは 0 にすることを
+    確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = lining.start()
+    lining.build(problem, hits_of(62), hits_of(92))
+    done = {"problem_id": problem, "state": "completed"}
+    lining.learned = (
+        {"id": "a00000000001", **done},
+        {"id": "a00000000002", **done},
+        {"id": "a00000000003", **done, "state": "failed"},
+        {"id": "a00000000004", **done, "problem_id": PROBLEM},
+    )
+    assert lining.draft(problem)["left_runs"] == 0
+    lining.learned += (
+        {"id": "a00000000005", **done},
+        {"id": "a00000000006", **done},
+    )
+    assert lining.draft(problem)["left_runs"] == 2
+    # どの学習から作ったか分からないモデルの分は, 多く言わない
+    lining.results[0]["job"] = None
+    assert lining.draft(problem)["left_runs"] == 2
+    lining.fail = {"jobs"}
+    assert lining.draft(problem)["left_runs"] == 0
+
+
+def test_reasked(lining: Lining) -> None:
+    """
+    並べた表で選び直したモデルで言い切れなくても, 問い方を「どうなっているか」に替え
+    て確定し直せて, 次の問いが選んだモデルから始まることを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = lining.start()
+    (only,) = lining.build(problem, hits_of(40))
+    line = {"line": 0.8}
+    lining.confirm(
+        problem, lining.measured(problem, **line), None, only, question=line
+    )
+    _, best, newest = lining.build(
+        problem, hits_of(40), hits_of(80), hits_of(50)
+    )
+    lining.results[-1]["created_at"] = "2999-01-01T00:00:00Z"
+    seen = lining.draft(problem)
+    assert (seen["renewed"], seen["result"]["id"]) == (True, newest)
+    unsure = lining.measured(problem, chosen=best, **line)
+    assert unsure["undecided"] is not None and unsure["verdicts"] == []
+
+    told = lining.measured(problem, kind="describe", chosen=best)
+    assert told["undecided"] is None and told["keeps"] is False
+    # 画面は, ほかの問い方では「使ってよいか」の答えを送らない
+    told["draft"]["verdict"] = None
+    asked = {"text": "さらに良くなるか", "kind": "usable", **line}
+    done = lining.confirm(
+        problem,
+        told,
+        best,
+        best,
+        question={"kind": "describe", **line},
+        next_question=asked,
+        previous=seen["previous"]["result"],
+        carries="new",
+    )
+    question = done["theme"]["questions"][1]
+    first, second = question["conclusions"]
+    assert (question["kind"], question["line"]) == ("describe", 0.8)
+    assert (first["verdict"], second["verdict"]) == ("bad", None)
+    assert second["carried"]["result"] == best
+    added = done["next"]["problem"]
+    lining.solved = added
+    lining.results = [brief("good", id="third")]
+    lining.bundles["third"] = "b-third"
+    lining.registered.append("b-third")
+    lining.meter.hits["b-third"] = hits_of(85)
+    lining.measured(added, **line)
+    assert lining.meter.asked[-1][1]["other_bundle"] == lining.bundles[best]
 
 
 def test_width_and_verdict(lining: Lining) -> None:

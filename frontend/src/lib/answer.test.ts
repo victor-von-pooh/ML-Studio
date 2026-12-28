@@ -765,8 +765,15 @@ describe('書きかけ', () => {
     expect(isSaved(before, sent, after([conclusionOf(), newer]))).toBe(false)
   })
 
-  it('答えを確定した問いでは, 書きかけに残った別の問い方を使わない', () => {
-    expect(formOf(again(), { kind: 'describe' }).kind).toBe('usable')
+  it('答えを確定した問いでは, その答えを見て選び直した問い方だけを使う', () => {
+    expect(formFrom(again(), draftOf({ kind: 'describe' })).kind).toBe('usable')
+    const reasked = draftOf({ kind: 'describe' }, again())
+    expect(formFrom(again(), reasked).kind).toBe('describe')
+    writeDraft(PROBLEM, reasked)
+    expect(readDraft(PROBLEM)).toEqual(reasked)
+    // ほかの画面で確定し直されたら, 新しい答えの問い方に戻す
+    const newer = firstOf({ conclusions: [conclusionOf(), conclusionOf({ version: 2 })] })
+    expect(formFrom(again(newer), reasked).kind).toBe('usable')
     const second = sourceOf({ theme: themeOf(), question: SECOND })
     expect(formOf(second, { kind: 'describe' }).kind).toBe('describe')
   })

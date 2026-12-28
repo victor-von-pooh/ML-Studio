@@ -238,17 +238,23 @@ UNSURE_ROWS = (
 
 # フォルダのデータで, 前の問題に無いファイルがあるときの文と, 次にすることの文. 番号
 # の列が無いので, 新しい画像か, 評価に使う画像の明るさや大きさを変えたものかは見分
-# けられない. 1 つ目は学習した後, 2 つ目は学習の前に知らせるとき
+# けられない. データを足して良くなるかを確かめる問いでは足すのが正しいので, 足してよい
+# ことと答えに残ることを先に書き, 戻す道は足したつもりの無い人に向けて書く.
+# UNTRACED_ITEMS は学習した後, UNSURE_ITEMS は学習の前に知らせるとき
 KEEP_ITEMS = "前の問題と同じフォルダに戻し、評価用のデータを除いて学習し直すと、確かめられます。"
+KEEP_UNADDED = f"データを足したつもりが無ければ、{KEEP_ITEMS}"
+ADDED_ITEMS = (
+    "ただし、評価用のデータに手を加えたものと見分けられないので、良い結果が出ても、"
+    f"「使ってよいか」の答えは「{USABLE_NAMES['unclear']}」までになります。"
+)
 UNTRACED_ITEMS = (
-    "この問題のデータの {} 件は、前の問題のデータにありません。新しいデータか、"
-    "評価用のデータに手を加えたものかを見分けられません。" + KEEP_ITEMS
+    "この問題のデータの {} 件は、前の問題のデータにありません。新しく足したデータなら、"
+    f"そのままでかまいません。{ADDED_ITEMS}{KEEP_UNADDED}"
 )
 UNSURE_ITEMS = (
-    "この問題のデータの {} 件は、前の問題のデータにありません。新しいデータか、"
-    "評価用のデータに手を加えたものかを見分けられないので、このまま学習すると、"
-    "良くなったとは言い切れません。前の問題と同じフォルダに戻し、評価用のデータを除い"
-    "て学習すると、言い切れるようになります。"
+    "この問題のデータの {} 件は、前の問題のデータにありません。新しく足したデータなら、"
+    f"学習に使ってかまいません。{ADDED_ITEMS}データを足したつもりが無ければ、前の"
+    "問題と同じフォルダに戻し、評価用のデータを除いて学習してください。"
 )
 
 # 新しい行と評価に使う行を, 番号の列で見分けたことの文
@@ -1905,13 +1911,16 @@ def is_improved(reply: Mapping[str, Any], kind: str) -> bool:
     ----------
     improved: bool
         「どれにするか」では, 新しいモデルを選ぶ答えなら True. ほかは, 前のモデル
-        よりはっきり良いと測れていれば True. 比べられないとき, 学習に使った行が混
-        ざっていないかを確かめられないとき, 新しいモデルが守る線を割っているときと,
-        得が減ったときは False
+        よりはっきり良いと測れていれば True. 比べられないとき, 新しいモデルが守る
+        線を割っているときと, 得が減ったときは False. 学習に使った行が混ざってい
+        ないかを確かめられないときも False. ただし「どうなっているか」では, 混ざっ
+        ていると分かっているときだけ False
     """
     if kind == "choose":
         return bool(mapping(reply.get("answer")).get("answer") == "first")
-    if gap_reasons(reply) is not None or not is_checked(reply):
+    mixed = reply.get("untraced_next") == TAKE_HELD
+    trusted = is_checked(reply) or (kind == "describe" and not mixed)
+    if gap_reasons(reply) is not None or not trusted:
         return False
     broken, _ = guard_state(reply["measurement"])
     side = gap_side(reply["gap"], reply["measurement"]["metrics"][0])

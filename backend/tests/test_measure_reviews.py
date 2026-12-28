@@ -448,6 +448,24 @@ def test_changed_in_turn(answers: Reviewing) -> None:
     assert len(answers.question(problem)["conclusions"]) == len(CHANGES) + 1
 
 
+def test_reasked(answers: Reviewing) -> None:
+    """
+    前に確定した答えは, 問い方を替えた下書きには入れないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    problem = answers.settled("lined")
+    assert answers.look(problem)["keeps"] is True
+    assert answers.measured(problem, kind="describe")["keeps"] is False
+
+
 @pytest.mark.parametrize("change", ["previous", "new", "metric"])
 def test_changed_while_open(answers: Reviewing, change: str) -> None:
     """
