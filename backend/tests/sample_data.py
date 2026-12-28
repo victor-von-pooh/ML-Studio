@@ -7,7 +7,8 @@ ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き
 (speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
 元の文と訳 (文のフォルダ sentences と, 1 行に並べた表 pairs.csv),
 画像の説明文の通しに使う画像と説明文 (captions), 雑音の除去の通しに使う
-雑音の入った音声と雑音の無い音声 (noisy) を指定の場所に作る. e2e/serve.sh が起動の前に流す
+雑音の入った音声と雑音の無い音声 (noisy), 塗り分けの通しに使う画像と領域
+(regions) を指定の場所に作る. e2e/serve.sh が起動の前に流す
 (利用者の画面からは使わない)
 """
 
@@ -17,7 +18,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from ml_eda.synthetic import write_png
+from ml_eda.synthetic import write_image_masks, write_png
 
 # 効果の見積もりの記録の列
 COUPON_COLUMNS = [
@@ -469,7 +470,7 @@ def write_captions(root: Path) -> None:
 
 def main() -> None:
     """
-    指定の場所に 8 つのデータを作る関数
+    指定の場所にテストのデータを全て作る関数
 
     Parameters
     ----------
@@ -493,6 +494,8 @@ def main() -> None:
     write_pairs(root / "pairs.csv")
     write_captions(root / "captions")
     write_noisy(root / "noisy")
+    # 円か四角を 1 つ置いた画像と, 円を 1, 四角を 2 で塗った領域の組
+    write_image_masks(root / "regions", count=40, size=(32, 32))
     print(f"E2E テストのデータを作りました: {root}")
 
 
