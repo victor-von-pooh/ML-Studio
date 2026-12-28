@@ -1095,14 +1095,17 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' && source.measures && source.compares && !source.sided && (
-          <MarginField
-            metric={evaluationOf(source).metric}
-            value={form.margin}
-            error={errors.margin}
-            onChange={(value) => change('margin', value)}
-          />
-        )}
+        {form.kind === 'choose' &&
+          source.measures &&
+          (source.compares || source.models > 1) &&
+          !source.sided && (
+            <MarginField
+              metric={evaluationOf(source).metric}
+              value={form.margin}
+              error={errors.margin}
+              onChange={(value) => change('margin', value)}
+            />
+          )}
       </Card>
 
       <LineupCard

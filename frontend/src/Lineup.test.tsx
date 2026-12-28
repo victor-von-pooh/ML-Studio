@@ -4,7 +4,15 @@ import { AnswerPage } from './Answer'
 import { LATE_LINE, readDraft, type Lineup, type Measured } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubStudio, type Answer } from './test/themeFetch'
-import { PROBLEM, RESULT, SECOND, measuredOf, measuringOf, themeOf } from './test/themes'
+import {
+  PROBLEM,
+  RESULT,
+  SECOND,
+  measuredOf,
+  measuringOf,
+  startingOf,
+  themeOf,
+} from './test/themes'
 
 // 同じ問題で作ったモデルを並べて, 答えの元にする 1 つを選ぶところ. 選んだものが今までの「新しいモデル」と
 // 同じ流れに乗ることと, 選び直しても書いた文と注意を失わないことを確かめる
@@ -279,6 +287,24 @@ it('測り終えていないモデルがあれば測り直せ, 上限を超え�
   await waitFor(() => expect(asked()).toHaveLength(2))
   expect(asked()[1]).toMatchObject({ reuse: false })
   await waitFor(() => expect(lined.queryByRole('button')).toBeNull())
+})
+
+it('1 つ目の問いの「どれにするか」でも, 比べるものに並べた名前が入り, 気にしない差の範囲を決められる', async () => {
+  const source = startingOf({ models: 3 })
+  const rows = lineupOf().rows.slice(0, 2)
+  const lined = linedOf('「深い木」を選びます。', 'm1', { rows, compares: false })
+  const { asked, confirmed } = await open([[200, lined]], { [`GET ${URL}`]: [[200, source]] })
+  await answered('「深い木」を選びます。')
+  fireEvent.click(radio('どれにするか'))
+  expect(box('比べるもの')).toHaveValue('深い木\n浅い木')
+  write('気にしない差の範囲', '0.02')
+  await waitFor(() => expect(asked().at(-1)).toMatchObject({ kind: 'choose', margin: 0.02 }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '確定する' })).toBeEnabled())
+  press('確定する')
+  await waitFor(() => expect(confirmed()).toHaveLength(1))
+  expect(confirmed()[0]).toMatchObject({
+    question: { kind: 'choose', margin: 0.02, compare: ['深い木', '浅い木'] },
+  })
 })
 
 it('選んだモデルを測れなくても表は残し, ほかのモデルを選べる', async () => {

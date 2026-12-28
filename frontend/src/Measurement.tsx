@@ -111,7 +111,7 @@ function runningText(source: AnswerSource, lined: boolean): string {
   if (models > 1) {
     const all = `作った ${models} 個のモデル${compares ? 'と前のモデル' : ''}`
     const held = rows === null ? nounOf(unit) : ` ${countText(rows, unit)}`
-    return `${all}を、評価用に取り分けた${held}で 1 つずつ測っています。数分かかることがあります。${rest}`
+    return `${all}を、評価用に取り分けた${held}で 1 つずつ測っています。モデルが多いと、数分かかることがあります。${rest}`
   }
   if (period) {
     return compares
