@@ -36,7 +36,6 @@ TABLE_SUFFIXES = frozenset(
     (".csv", ".tsv", ".json", ".jsonl", ".parquet", ".xlsx", ".xls")
 )
 
-
 # データセットの説明のファイル
 DATASET_FILE = "dataset.yaml"
 
