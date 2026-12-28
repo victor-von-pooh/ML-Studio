@@ -6,6 +6,7 @@
 だけは, 重みを決めた小さなモデルで済ませる
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
 
@@ -16,6 +17,7 @@ import numpy as np
 import pytest
 import torch
 from ml_modelcontrol import build_model
+from PIL import Image
 from test_measures import sent_evidence
 from test_mobile import build_app
 from test_theme_masks import FIRST, Studio, write_scenes
@@ -35,6 +37,9 @@ ANSWERS = (
 # 行の数
 ROWS = 1200
 
+# 仕分ける画像の 1 辺の長さと, 種類ごとの枚数
+SIDE, SHOTS = 12, 80
+
 # モデルの名前と, 入力の列ごとの重み. 解約は初めの 2 つの列の和で決まるので, 「2 つの
 # 列」が一番よく当たる
 MODELS = {
@@ -44,8 +49,8 @@ MODELS = {
 }
 
 
-class Tables(Studio):
-    """表の課題で, 重みを決めたモデルを何個でも作れる ML-Studio"""
+class Models(Studio):
+    """表と画像の課題で, 重みを決めたモデルを何個でも作れる ML-Studio"""
 
     def begin(self) -> None:
         """
@@ -89,7 +94,7 @@ class Tables(Studio):
         self, problem: str, name: str, source: Optional[Path] = None
     ) -> str:
         """
-        問題のデータを書き出して学習し, 推論まで済ませたことにする関数
+        表の問題のモデルを学習し, 推論まで済ませたことにする関数
 
         Parameters
         ----------
@@ -106,33 +111,103 @@ class Tables(Studio):
         result: str
             推論の結果の識別子
         """
-        self.succeed(problem)
-        start = ml_quest.recipe_from(ml_quest.load_problem(self.file(problem)))
-        recipe, table = start["recipe"], Path(source or start["load"]["path"])
-        if source is not None:
-            recipe["split"]["seed"] += 1
-        place = self.root / f"trained-{problem}-{name}"
-        ml_eda.export_dataset(
-            ml_eda.load_data(table), recipe, place / "dataset"
-        )
+        node = {
+            "unit": "nn.Linear",
+            "inputs": "features",
+            "params": {"in_features": len(COLUMNS), "out_features": 2},
+        }
         spec = {
             "format_version": 1,
             "name": "linear",
             "inputs": {"features": {"shape": [2, len(COLUMNS)]}},
-            "nodes": {
-                "head": {
-                    "unit": "nn.Linear",
-                    "inputs": "features",
-                    "params": {
-                        "in_features": len(COLUMNS),
-                        "out_features": 2,
-                    },
-                }
-            },
+            "nodes": {"head": node},
             "outputs": {"logits": "head"},
         }
         weight = torch.stack(
             [torch.zeros(len(COLUMNS)), torch.tensor(MODELS[name])]
+        )
+
+        return self.infer(problem, name, spec, weight, source)
+
+    def sort(self, problem: str, name: str, channels: Sequence[float]) -> str:
+        """
+        画像の分類の問題のモデルを学習し, 推論まで済ませたことにする関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        name: str
+            モデルの名前
+        channels: Sequence[float]
+            赤, 緑, 青の明るさごとの, 四角と答えやすくする数
+
+        Returns
+        ----------
+        result: str
+            推論の結果の識別子
+        """
+        nodes = {
+            "head": {
+                "unit": "nn.Conv2d",
+                "inputs": "image",
+                "params": {
+                    "in_channels": 3,
+                    "out_channels": 2,
+                    "kernel_size": SIDE,
+                },
+            },
+            "flat": {"unit": "nn.Flatten", "inputs": "head"},
+        }
+        spec = {
+            "format_version": 1,
+            "name": "color",
+            "inputs": {"image": {"shape": [2, 3, SIDE, SIDE]}},
+            "nodes": nodes,
+            "outputs": {"logits": "flat"},
+        }
+        square = torch.tensor(channels).reshape(3, 1, 1).expand(3, SIDE, SIDE)
+        weight = torch.stack([torch.zeros_like(square), square])
+
+        return self.infer(problem, name, spec, weight)
+
+    def infer(
+        self,
+        problem: str,
+        name: str,
+        spec: dict[str, Any],
+        weight: torch.Tensor,
+        source: Optional[Path] = None,
+    ) -> str:
+        """
+        問題のデータを書き出し, 重みを決めたモデルで推論まで済ませる関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        name: str
+            モデルの名前
+        spec: dict[str, Any]
+            モデルの定義
+        weight: torch.Tensor
+            重み (ずらす数は 0)
+        source: Optional[Path] = None
+            make と同じ
+
+        Returns
+        ----------
+        result: str
+            推論の結果の識別子
+        """
+        self.succeed(problem)
+        start = ml_quest.recipe_from(ml_quest.load_problem(self.file(problem)))
+        recipe, data = start["recipe"], Path(source or start["load"]["path"])
+        if source is not None:
+            recipe["split"]["seed"] += 1
+        place = self.root / f"trained-{problem}-{name}"
+        ml_eda.export_dataset(
+            ml_eda.load_data(data), recipe, place / "dataset"
         )
         keys = build_model(spec, seed=0).state_dict()
         parts = (weight, torch.zeros(2))
@@ -153,7 +228,7 @@ class Tables(Studio):
         made = self.call(
             "POST",
             f"/infer/bundles/{bundle}/predict",
-            {"source": str(table)},
+            {"source": str(data)},
             201,
         )
 
@@ -161,7 +236,7 @@ class Tables(Studio):
 
 
 @pytest.fixture
-def tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tables:
+def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Models:
     """
     本物の段階をつないだ ML-Studio を用意する関数
 
@@ -174,12 +249,12 @@ def tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tables:
 
     Returns
     ----------
-    tables: Tables
+    studio: Models
         ML-Studio
     """
     (tmp_path / "empty").mkdir()
 
-    return Tables(tmp_path, build_app(tmp_path, monkeypatch, None))
+    return Models(tmp_path, build_app(tmp_path, monkeypatch, None))
 
 
 def rows_of(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -199,28 +274,28 @@ def rows_of(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {row["name"]: row for row in found["lineup"]["rows"]}
 
 
-def test_three_tables(tables: Tables) -> None:
+def test_three_tables(studio: Models) -> None:
     """
     3 つのモデルを, どれも学習に使っていない同じ行で測って選び, 次の問いでも前のモデル
     と並べられることを確かめる関数
 
     Parameters
     ----------
-    tables: Tables
+    studio: Models
         ML-Studio
 
     Returns
     ----------
     None
     """
-    tables.begin()
-    results = {name: tables.make(FIRST, name) for name in MODELS}
-    draft = tables.draft(FIRST)
+    studio.begin()
+    results = {name: studio.make(FIRST, name) for name in MODELS}
+    draft = studio.draft(FIRST)
     # 初めは, 一番新しい結果のモデルを選んでおく
     assert draft["result"]["id"] == results["関係の無い列"]
     assert draft["models"] == len(MODELS)
     sent = {"evaluation": draft["draft"]["evaluation"]}
-    newest = tables.measure(FIRST, line=0.7, **sent)
+    newest = studio.measure(FIRST, line=0.7, **sent)
     rows = rows_of(newest)
     assert {row["result"] for row in rows.values()} == set(results.values())
     assert rows["関係の無い列"]["chosen"] and not newest["lineup"]["left"]
@@ -229,7 +304,7 @@ def test_three_tables(tables: Tables) -> None:
         assert rows[name]["side"] == "reached"
 
     chosen = results["2 つの列"]
-    picked = tables.measure(FIRST, line=0.7, chosen=chosen, **sent)
+    picked = studio.measure(FIRST, line=0.7, chosen=chosen, **sent)
     # どのモデルを選んでも, 測る行と値は替わらない
     assert picked["report"]["lead"] == newest["report"]["lead"]
     values = {name: row["value"] for name, row in rows.items()}
@@ -237,11 +312,11 @@ def test_three_tables(tables: Tables) -> None:
         name: row["value"] for name, row in rows_of(picked).items()
     } == values
     assert picked["report"]["rows"][0]["value"] == values["2 つの列"]
-    choose = tables.measure(FIRST, kind="choose", chosen=chosen, **sent)
+    choose = studio.measure(FIRST, kind="choose", chosen=chosen, **sent)
     assert choose["undecided"] is None
     assert choose["draft"]["answer"].startswith("「2 つの列」を選びます。")
 
-    answered = tables.call(
+    answered = studio.call(
         "POST",
         f"/studio/problems/{FIRST}/answer",
         {
@@ -276,11 +351,11 @@ def test_three_tables(tables: Tables) -> None:
     # 次の問いでは, 前の問いで選んだモデルが前のモデルになる
     problem = answered["next"]["problem"]
     again = {
-        name: tables.make(problem, name) for name in ("2 つの列", "1 つの列")
+        name: studio.make(problem, name) for name in ("2 つの列", "1 つの列")
     }
     # 評価用の行を学習に使ったモデルは, 並べずに理由を出す
-    whole = tables.make(problem, "関係の無い列", tables.root / "churn.csv")
-    found = tables.measure(
+    whole = studio.make(problem, "関係の無い列", studio.root / "churn.csv")
+    found = studio.measure(
         problem, kind="choose", margin=0.0, chosen=again["2 つの列"]
     )
     lineup, rows = found["lineup"], rows_of(found)
@@ -292,28 +367,28 @@ def test_three_tables(tables: Tables) -> None:
     assert lineup["left"][0]["reason"]
 
 
-def test_three_masks(tables: Tables) -> None:
+def test_three_masks(studio: Models) -> None:
     """
     塗り分けの課題でも, 作ったモデルを同じ画像で測って並べることを確かめる関数
 
     Parameters
     ----------
-    tables: Tables
+    studio: Models
         ML-Studio
 
     Returns
     ----------
     None
     """
-    tables.open(write_scenes(tables.root / "scenes", range(80)))
+    studio.open(write_scenes(studio.root / "scenes", range(80)))
     for bias in (0.5, 0.7, 5.0):
-        tables.learn(FIRST, bias)
-    draft = tables.draft(FIRST)
+        studio.learn(FIRST, bias)
+    draft = studio.draft(FIRST)
     assert draft["models"] == 3
     evaluation = draft["draft"]["evaluation"]
     evaluation["metric"]["positive"] = draft["metrics"][0]["classes"][0]
     sent = {"evaluation": evaluation}
-    found = tables.measure(FIRST, line=0.01, **sent)
+    found = studio.measure(FIRST, line=0.01, **sent)
     rows = rows_of(found)
     assert not found["lineup"]["left"] and len(rows) == 3
     # 何も塗らないモデルは, 塗れているモデルよりはっきり悪い
@@ -322,6 +397,60 @@ def test_three_masks(tables: Tables) -> None:
     assert found["draft"]["verdict"] != "good"
     # 塗れている 2 つは差が無いので, どちらにするかは言い切らない
     chosen = rows["色で塗る 0.5"]["result"]
-    picked = tables.measure(FIRST, kind="choose", chosen=chosen, **sent)
+    picked = studio.measure(FIRST, kind="choose", chosen=chosen, **sent)
     reason = picked["undecided"]["reason"]
     assert "「色で塗る 0.7」" in reason and "「色で塗る 5.0」" not in reason
+
+
+def test_three_images(studio: Models) -> None:
+    """
+    画像を仕分ける課題でも, 作ったモデルを同じ画像で測って並べることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Models
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    random = np.random.default_rng(0)
+    folder = studio.root / "shapes"
+    # 丸は赤く, 四角は青い
+    for place, kind in ((0, "circle"), (2, "square")):
+        (folder / kind).mkdir(parents=True)
+        for index in range(SHOTS):
+            image = random.integers(0, 120, (SIDE, SIDE, 3))
+            image[..., place] += 100
+            Image.fromarray(image.astype(np.uint8)).save(
+                folder / kind / f"{index:03}.png"
+            )
+    problem = ml_quest.example_problem("図形の写真の仕分け (自前の学習)")
+    problem = ml_quest.answer(
+        problem, "ml.parts.0.evaluation.metric", "accuracy"
+    )
+    studio.file(FIRST).parent.mkdir(parents=True)
+    ml_quest.save_problem(problem, studio.file(FIRST))
+    studio.choose(FIRST, folder)
+    results = {
+        "色を見る": studio.sort(FIRST, "色を見る", (-1.0, 0.0, 1.0)),
+        "いつも丸": studio.sort(FIRST, "いつも丸", (0.0, 0.0, 0.0)),
+        "逆に答える": studio.sort(FIRST, "逆に答える", (1.0, 0.0, -1.0)),
+    }
+    draft = studio.draft(FIRST)
+    assert (draft["models"], draft["result"]["id"]) == (
+        3,
+        results["逆に答える"],
+    )
+    found = studio.measure(
+        FIRST,
+        kind="choose",
+        chosen=results["色を見る"],
+        evaluation=draft["draft"]["evaluation"],
+    )
+    rows = rows_of(found)
+    assert {name: row["result"] for name, row in rows.items()} == results
+    assert rows["色を見る"]["value"] == "1.000"
+    assert {rows["いつも丸"]["side"], rows["逆に答える"]["side"]} == {"missed"}
+    assert found["draft"]["answer"].startswith("「色を見る」を選びます。")
