@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Optional
@@ -849,28 +850,43 @@ def test_root_width() -> None:
     assert widened_entry(entry, 1) == entry
 
 
-def test_false_claims() -> None:
+@pytest.mark.parametrize(
+    ("rates", "claim"),
+    [
+        # 一番良いものが 2 つあると, 「ほかの全てよりはっきり良い」を一番間違えやすい
+        ((0.7, 0.7, 0.2, 0.2, 0.2), "better"),
+        # 全てが線の上にあると, 「線に届いている」を一番間違えやすい
+        ((0.7, 0.7, 0.7, 0.7, 0.7), "reached"),
+    ],
+)
+def test_false_claims(rates: tuple[float, ...], claim: str) -> None:
     """
-    本当は同じ良さの 5 つのモデルから一番良く見えるものを選んでも, 「ほかの全てよりはっ
-    きり良い」と間違えることが 20 回に 1 回より少ないことを確かめる関数
+    並べた中から一番良く見えるモデルを選んでも, 本当は言えないことを言う割合が 5% を超え
+    ないことを確かめる関数
+
+    行ごとの「はっきり良い」が 1 つでも出る割合は, ここでは確かめない. 同じ良さの 5 つを
+    並べると 10% ほどになる
 
     Parameters
     ----------
-    None
+    rates : tuple[float, ...]
+        モデルごとの, 本当の正解率. 一番良いものは, 使ってよい線とちょうど同じ
+    claim : str
+        言えば間違いになること. better (ほかの全てよりはっきり良い) か reached (線に
+        届いている)
 
     Returns
     ----------
     None
     """
-    draw, models, count = random.Random(0), 5, 60
+    draw, count, trials = random.Random(0), 60, 1000
     evaluation = ml_quest.with_theme(
         {},
         "0123456789ab",
         {"id": "q", "text": "どれか", "kind": "choose"},
         {"id": "e", "method": "fixed", "metric": ACCURACY, "guards": []},
     )["theme"]["evaluation"]
-    wrong = plain = 0
-    trials = 200
+    wrong = Counter[int]()
     for _ in range(trials):
         results = [
             ml_quest.measured(
@@ -879,7 +895,7 @@ def test_false_claims() -> None:
                 [
                     {
                         "id": str(item),
-                        "values": {"accuracy": [int(draw.random() < 0.7), 1]},
+                        "values": {"accuracy": [int(draw.random() < rate), 1]},
                     }
                     for item in range(count)
                 ],
@@ -889,24 +905,24 @@ def test_false_claims() -> None:
                 {},
                 True,
             )
-            for index in range(models)
+            for index, rate in enumerate(rates)
         ]
         best = max(results, key=lambda one: one["metrics"][0]["value"])
-        for size in (models, 1):
+        for models in (len(rates), 1):
             gaps = [
-                widened_gap(best, one, "accuracy", "rate", size)
+                widened_gap(best, one, "accuracy", "rate", models)
                 for one in results
                 if one is not best
             ]
-            beats = sum((gap.low or 0) > 0 for gap in gaps)
-            if size == models:
-                wrong += beats == len(gaps)
-                assert beats <= len(gaps)
-            else:
-                plain += beats > 0
-    assert wrong / trials <= SIGNIFICANCE
-    # 広げなければ, どれかより良いと言い過ぎる
-    assert plain / trials > SIGNIFICANCE
+            entry = widened_entry(best["metrics"][0], models)
+            wrong[models] += (
+                all((gap.low or 0) > 0 for gap in gaps)
+                if claim == "better"
+                else entry["low"] > max(rates)
+            )
+    assert wrong[len(rates)] <= trials * SIGNIFICANCE
+    # 幅を広げなければ, 言い過ぎる
+    assert wrong[1] > trials * SIGNIFICANCE
 
 
 def test_model_definitions(lining: Lining) -> None:
