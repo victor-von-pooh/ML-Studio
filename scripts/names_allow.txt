@@ -109,6 +109,10 @@ backend/src/ml_studio/theme_api.py: 評価の名前: テーマに置く評価 (�
 frontend/src/ThemePage.tsx: 評価の名前: テーマに置く評価 (何をどう測るか) に付ける名前で, エラーで作れなかった学習の評価の表の列 (name) の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 入力の配列: 読み込んだデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Fathom/frontend/src/features/source/TargetChoice.tsx: 正解の配列: 読み込んだデータの正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/materials.py: 文の列: 学習のコードの説明に書く, 1 件に足した材料の呼び方で, 読み込みの設定の欄の名前ではない
+ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/defaults.py: 時系列: モデルが受け取る 1 件の形の種類の呼び方で, データの種類の名前ではない
+ML-Dashboard/ML-Found/src/ml_found/compose/scope.py: 点の数: 式に渡した値の形のエラーで, 点の軸の長さを指す呼び方で, 手順や雛形の引数ではない
+ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順や雛形の引数ではない
 
 # 受け取る形に直す途中の写し (持ち主から受け取る形に直したら消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). ML-Quest が問題の言葉の短い名前を持ち, ML-Provide が受け取る形に直したら消す

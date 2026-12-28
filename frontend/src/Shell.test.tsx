@@ -89,6 +89,8 @@ const studio = vi.hoisted(() => ({
   reply: null as { status: number; body: unknown } | null,
   /** 問題ごとの応答 (reply より先に使う) */
   byId: {} as Record<string, { status: number; body: unknown }>,
+  /** 問題の設定の段階の問題 1 件 (`/api/problem/problems/{識別子}`) の応答 */
+  single: {} as Record<string, unknown>,
   /** ホームの一覧 (`/api/studio/problems`) の応答 */
   list: { status: 200, body: { items: [] } } as { status: number; body: unknown },
   /** 答えの確定 (`POST /api/studio/problems/{識別子}/answer`) の応答 */
@@ -145,6 +147,12 @@ function stubFetch(list: () => Promise<Response>) {
         if (wait) await wait
         return new Response(JSON.stringify(reply.body), { status: reply.status })
       }
+      // 問題 1 件 (ML-Studio の欄に足すために読む). 用意していない問題は 404
+      const single = input.match(/^\/api\/problem\/problems\/([^/?]+)$/)
+      if (single) {
+        const body = studio.single[single[1] ?? '']
+        return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 })
+      }
       if (!input.includes('/progress?')) return listMock()
       progress.urls.push(input)
       const key = input.split('/')[2] ?? ''
@@ -178,6 +186,7 @@ beforeEach(() => {
   progress.hold = {}
   studio.reply = null
   studio.byId = {}
+  studio.single = {}
   studio.list = { status: 200, body: { items: [] } }
   studio.confirmed = null
   studio.urls = []
@@ -765,6 +774,27 @@ describe('ML-Studio の画面', () => {
       expect(localStorage.getItem('studio-project')).toBe('333333333333')
     })
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('部品が新しく作った問題は, 一覧の読み直しが終わる前に欄に出して選ぶ', async () => {
+    localStorage.setItem('studio-project', '111111111111')
+    let calls = 0
+    stubFetch(async () => {
+      calls += 1
+      // 2 度目からの読み直しは終わらない
+      if (calls > 1) await new Promise(() => {})
+      return new Response(JSON.stringify([{ id: '111111111111', name: '需要' }]), { status: 200 })
+    })
+    studio.single['333333333333'] = { id: '333333333333', name: '新しい問題', parts: [] }
+    await renderShell()
+    await screen.findByRole('option', { name: '需要' })
+
+    fireEvent.click(screen.getByRole('button', { name: '一覧が変わった' }))
+    fireEvent.click(screen.getByRole('button', { name: '部品の中で作る' }))
+    expect(await screen.findByRole('option', { name: '新しい問題' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('問題')).toHaveValue('333333333333'))
+    expect(stage.props?.project).toBe('333333333333')
+    expect(calls).toBe(2)
   })
 
   it('部品が知らせた null (消した問題) は採る', async () => {
