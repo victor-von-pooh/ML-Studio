@@ -59,6 +59,25 @@ ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: ベクトル
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: クラス数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる
 ML-Fathom/ML-EDA/src/ml_eda/segments.py: 検証用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
 ML-Fathom/ML-EDA/src/ml_eda/segments.py: テスト用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py の test_eda_unseen_labels_split_names が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/bridge.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_names.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. test_names が KIND_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/questions.py: 列に書いた分け方: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: 画像のリサイズ: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: 長さの統一: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: 点の数の統一: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: RGB への変換: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: グレースケール化: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: チャンネル数の統一: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py: データの分析: ML-Quest は ML-Studio の parts/ を読めない. ML-Studio の backend/tests/test_names_allow.py が stage-names.json の stages の data と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py: モデルの作成・選定: ML-Quest は ML-Studio の parts/ を読めない. ML-Studio の backend/tests/test_names_allow.py が stage-names.json の stages の model と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/compose_skeleton.py: 学習・評価: ML-Quest は ML-Studio の parts/ を読めない. ML-Studio の backend/tests/test_names_allow.py が stage-names.json の stages の train と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/given_split.py: 学習用: ML-Quest は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の train と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/given_split.py: 検証用: ML-Quest は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/given_split.py: テスト用: ML-Quest は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/graphset.py: 学習用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の train と同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/graphset.py: 検証用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
+ML-Fathom/ML-EDA/src/ml_eda/graphset.py: テスト用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
@@ -113,6 +132,22 @@ ML-Fathom/ML-Quest/src/ml_quest/materials.py: 文の列: 学習のコードの�
 ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/defaults.py: 時系列: モデルが受け取る 1 件の形の種類の呼び方で, データの種類の名前ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/scope.py: 点の数: 式に渡した値の形のエラーで, 点の軸の長さを指す呼び方で, 手順や雛形の引数ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順や雛形の引数ではない
+ML-Fathom/ML-Quest/src/ml_quest/compose_guide.py: 正解の配列: 式で使う値の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 時系列: モデルが受け取る 1 件の形の種類を式の行に書く言葉で, データの種類の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 既製のモデル: 式の行の頭に書く言葉で, 推論パッケージの種類の名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 学習用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 検証用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/recipe.py: テスト用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: グループ: グループの列が無いときの文の中の語で, 出力の形や評価の表の列の名前ではない
+ML-Fathom/backend/src/ml_fathom/problems.py: 削除する: 欠けた値のある行を消す手順を勧める文の中の語で, 正解の欠けた行の扱いの名前ではない
+ML-Dashboard/ML-Found/src/ml_found/compose/definition.py: モデル: 式の課題で学習するモデルを指すエラーの文の中の語で, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: モデル: 既製のモデルの名前を出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-Dashboard/frontend/src/features/run/PolicyTab.tsx: モデル: 方策のモデルのクラスを出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-Dashboard/frontend/src/features/run/RunDetailPage.tsx: モデル: タブの題で, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-Provide/frontend/src/features/results/ClusterCards.tsx: モデル: モデルの値の列の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
+frontend/src/Lineup.tsx: モデル: 並べて比べるモデルの列の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
+frontend/src/lib/themes.ts: モデル: 学習して作ったものを呼ぶ言葉で, モデルが実際に書いた文の表の列 (model) の名前ではない
+frontend/src/stages.ts: モデル: 段階の短い名前で, モデルが実際に書いた文の表の列 (model) の名前ではない
 
 # 受け取る形に直す途中の写し (持ち主から受け取る形に直したら消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). ML-Quest が問題の言葉の短い名前を持ち, ML-Provide が受け取る形に直したら消す

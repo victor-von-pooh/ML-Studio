@@ -353,7 +353,7 @@ verification:
 | `ml.parts.N.shapes` | どんな形で出しますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `class` (クラス), `value` (連続値), `distribution` (分布), `score` (スコア), `dense` (位置ごとのクラス), `map` (位置ごとの値), `located` (箇所の指定), `latent` (潜在ベクトル), `tokens` (トークンの列), `text` (テキスト), `series` (時系列や波形), `image` (画像や動画), `set` (集合やグループ), `order` (順列やルート), `assignment` (割り当てや対応), `graph` (グラフや木), `field` (場を表す関数), `three_d` (3D の形), `drawing` (図面や CAD の操作列), `program` (プログラムや数式), `motion` (動作の系列), `plan` (計画や手順), `weights` (モデルの重み), `dataset` (データセット), `environment` (環境) |
 | `ml.parts.N.traits` | 出すものに付けたい条件はありますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `uncertainty` (不確かさを付ける), `conditioned` (指示や条件に合わせて変える), `several` (何通りも出す), `mixed` (形の違う出力どうしを整合させる), `streaming` (逐次に出す), `lawful` (必ず満たす制約がある) |
 | `ml.parts.N.clues` | 何を手がかりに学びますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `labels` (正解がある), `weak` (弱い正解), `self` (データ自身), `formula` (数式や観測の仕組み), `simulation` (計算の結果), `reward` (報酬や目的関数), `human` (人の実演や好み), `teacher` (別のモデルや検証器), `experiment` (実験や介入の記録), `prior` (置く仮定や事前の知識), `unlearned` (学ばない) |
-| `ml.parts.N.role` | 学習のコードは、どの雛形から始めますか | 選べる値の 1 つ | 必須 | `predict` (予測する), `generate` (生成する), `rank` (ランキング), `group` (クラスタリング), `effect` (効果を見積もる), `act` (観測から動作を決める), `own` (合う雛形は無い) |
+| `ml.parts.N.role` | 学習のコードは、どの雛形から始めますか | 選べる値の 1 つ | 必須 | `predict` (予測する), `generate` (生成する), `rank` (ランキング), `group` (クラスタリング), `effect` (効果を見積もる), `act` (観測から動作を決める), `compose` (式で組み立てる), `own` (合う雛形は無い) |
 | `ml.parts.N.movable` | 変えてよいものと、その範囲は何ですか | 文 | 任意 |  |
 | `ml.parts.N.builds` | どう作りますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `ready` (事前の学習をしないで使う), `scratch` (一から学習する), `adapt` (既製のモデルを合わせる), `staged` (多段階で学ぶ), `search` (探索と学習を行き来する), `interact` (環境の中で学ぶ), `federated` (分散したまま学ぶ), `continual` (運用しながら継続学習する) |
 | `ml.parts.N.unit` | 1 件の単位は何ですか | 選べる値の 1 つ | 必須 | `row` (行), `bundle` (まとまり), `pair` (対), `query` (要求と候補の組), `collection` (集まり), `window` (まとめる期間) |
@@ -419,6 +419,8 @@ verification:
 | `ml.parts.N.available_lag` | 決める時点 (4 の「いつ決めますか」) で、目的の値は何期前の分まで分かっていますか / 予測の時点で、目的の値は何期前の分まで分かっていますか | 数 | 必須 |  |
 | `ml.parts.N.horizon` | 何期先を予測しますか | 数 | 必須 |  |
 | `ml.parts.N.horizon_mode` | N 期先だけを当てますか、1〜N 期先を全て当てますか | 選べる値の 1 つ | 任意 | `point` (N 期先だけを当てる), `range` (1〜N 期先を全て当てる) |
+| `ml.parts.N.compose.names` | 式で使うものは何ですか | 文 | 必須 |  |
+| `ml.parts.N.compose.terms` | 小さくするものと、守る条件は何ですか | 文 | 必須 |  |
 | `ml.parts.N.baseline` | 機械学習を使わない比べる相手は何ですか / 比べる相手は何ですか | 文 | 必須 |  |
 | `ml.parts.N.consumer` | 出力を誰が (何が) 使いますか | 選べる値の 1 つ | 任意 | `human` (人が見て決める), `rule` (決まりで自動に決める), `system` (後段の仕組みに渡す), `model` (後段の機械学習に渡す), `deliver` (そのまま届ける) |
 | `ml.parts.N.downstream` | 後段は何で、出力に何を求めますか | 文 | 任意 |  |
@@ -467,6 +469,8 @@ verification:
 | `ml.parts.N.checks` | 何が言えれば納得できますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `truth` (正解と比べる), `downstream` (後段のタスクで測る), `run` (動かして測る), `gap` (既知の最良や下界との差を見る), `rules` (制約や検証器に通るかを見る), `distribution` (生成したものの分布を見る), `calibration` (不確かさが正しいかを見る), `adherence` (指示や入力にどれだけ合うかを見る), `people` (人が評価する), `cost` (質と費用の引き換えを見る), `stress` (条件をずらして見る), `retention` (前に出来たことが落ちないかを見る), `trial` (使った場合と使わない場合を比べる), `trust` (測り方や正解そのものが信用できるかを見る) |
 | `ml.parts.N.truth` | 比べられる正解はありますか | 選べる値の 1 つ | 任意 | `solid` (信用できる正解がある), `weak` (あるが、足りないか怪しい), `none` (無い) |
 | `ml.parts.N.held` | 学習に使わずに、何を隠して確かめますか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 | `items` (一部のサンプル), `time` (時期), `place` (場所), `subject` (人や個体), `kind` (種類や対象), `environment` (環境) |
+| `ml.parts.N.compose.measures` | 結果の確認に使う値は何ですか | 文 | 任意 |  |
+| `ml.parts.N.compose.uses` | 学習の後に使う値は何ですか | 文 | 任意 |  |
 | `ml.parts.N.evaluation.metric` | 最も良いモデルを何で選びますか | 選べる値の 1 つ | 必須 | `accuracy`, `loss` (cross-entropy loss), `mae`, `rmse`, `reward` (報酬), `si_sdr` (SI-SDR), `iou`, `chamfer` (Chamfer 距離), `cer`, `segment_error` (区間の誤り率), `bleu`, `chrf`, `pass_rate` (要件を満たした割合), `miou`, `map`, `position_error` (平均位置誤差), `within_tolerance` (許容範囲に入った割合), `success_rate` (成功率), `fid`, `column_distance` (作った表と本物の表の列ごとの分布の近さ), `average_precision` (PR-AUC), `precision_at_k` (Precision@K), `recall_at_k` (Recall@K), `ndcg`, `silhouette` (シルエット係数), `qini` (Qini 係数), `other` (その他) |
 | `ml.parts.N.evaluation.name` | その指標の名前は何ですか | 文 | 必須 |  |
 | `ml.parts.N.evaluation.better` | その指標は小さいほど良いですか、大きいほど良いですか | 選べる値の 1 つ | 必須 | `lower` (小さいほど良い), `higher` (大きいほど良い) |
