@@ -296,6 +296,16 @@ class Placed(NamedTuple):
     options: Optional[dict[str, Any]]
 
 
+# まとまりなしで取り分けた評価用の画像に, 今の問題の表からまとまりを付けたもの.
+# shared は, 同じまとまりの画像が今の問題のデータにもあるか. clashed は, 名前が同じで
+# 中身の違う画像が今の問題のデータにあり, 表の行がどちらの画像かを決められないか (この
+# とき data はまとまりを付けていない)
+class Grouped(NamedTuple):
+    data: EvaluationData
+    shared: bool = False
+    clashed: bool = False
+
+
 def place_data(
     data: EvaluationData,
     target: Path,
@@ -592,6 +602,66 @@ def exported_pair(problem_file: str) -> Optional[dict[str, Any]]:
     return found
 
 
+def with_groups(problem_file: str, data: EvaluationData) -> Optional[Grouped]:
+    """
+    まとまりなしで取り分けた評価用の画像に, 今の問題のまとまりの表から, まとまりを
+    付ける関数
+
+    分析の段階は, データに無い画像の行が表にあっても受け取る. 評価用の画像の分も表に
+    書いてあれば, まとまりごとに分けて学習したモデルも測れる
+
+    Parameters
+    ----------
+    problem_file: str
+        今の問題の problem.yaml の場所
+    data: EvaluationData
+        評価用のデータ
+
+    Returns
+    ----------
+    grouped: Optional[Grouped]
+        まとまりを付けたデータか, 名前が重なって付けられないこと. 画像と領域の組でな
+        いか, もうまとまりが付いているか, 表に無い評価用の画像があれば None
+    """
+    pair = pair_of(data)
+    options = data.options or {}
+    if pair is None or options.get(GROUPS_OPTION):
+        return None
+    try:
+        export = mapping(recipe_from(load_problem(problem_file))["export"])
+        table = mapping(export.get(GROUPS_OPTION))
+        images = text(export.get("inputs"))
+        if not table or images is None:
+            return None
+        held, learned = (
+            {
+                stem_of(name): digest
+                for name, digest in image_contents(folder).items()
+            }
+            for folder in (pair.images, Path(images).expanduser())
+        )
+    except Exception as error:
+        # (手で直したファイルでは, 決まった例外にならない)
+        LOGGER.warning("画像のまとまりを読めません: %s", error)
+        return None
+    # 番号を振り直したフォルダでは, 表の行は学習に使う画像を指す. 名前だけで合わせると,
+    # 評価用の画像に別の画像のまとまりが付く
+    if any(learned.get(name, held[name]) != held[name] for name in held):
+        return Grouped(data, clashed=True)
+    if not held.keys() <= table.keys():
+        return None
+    groups = {name: table[name] for name in sorted(held)}
+    others = {table.get(name) for name in learned.keys() - held.keys()}
+    grouped = Grouped(
+        data.model_copy(
+            update={"options": {**options, GROUPS_OPTION: groups}}
+        ),
+        shared=not others.isdisjoint(groups.values()),
+    )
+
+    return grouped
+
+
 def paired_view(
     view: Mapping[str, Any], source: Optional[Mapping[str, Any]]
 ) -> dict[str, Any]:
@@ -651,6 +721,35 @@ def sent_options(data: EvaluationData) -> Optional[dict[str, Any]]:
     return options
 
 
+async def problem_place(stages: StageClient, problem: str) -> str:
+    """
+    問題の設定のファイルの場所を読む関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    place: str
+        problem.yaml の場所
+
+    Raises
+    ----------
+    StageError
+        問題の設定の段階が答えない場合
+    """
+    owned = mapping(await stages.get("problem", f"/problems/{problem}/owned"))
+    place = text(owned.get("problem_file"))
+    if place is None:
+        raise StageError("problem")
+
+    return place
+
+
 async def learned_source(
     stages: StageClient, problem: str
 ) -> Optional[dict[str, Any]]:
@@ -674,10 +773,7 @@ async def learned_source(
     StageError
         問題の設定の段階が答えない場合
     """
-    owned = mapping(await stages.get("problem", f"/problems/{problem}/owned"))
-    place = text(owned.get("problem_file"))
-    if place is None:
-        raise StageError("problem")
+    place = await problem_place(stages, problem)
     source = await run_in_threadpool(exported_pair, place)
 
     return source

@@ -190,6 +190,11 @@ UNCHECKED_PREVIOUS = (
     "前のモデルが評価用の行を学習に使っていないかを確かめられないので、前のモデル"
     "が良く見えているだけかもしれません。"
 )
+SHARED_GROUPS = (
+    "評価用の画像と同じまとまり（同じ人の画像など）の画像が、学習にも入っています。"
+    "学習に無いまとまりの画像では、値が悪くなったり、2 つのモデルの差が変わったりす"
+    "ることがあります。"
+)
 PREVIOUS_AGAIN = (
     "前の問いの問題で、測った結果の注意に書いてある方法で学習し直し、答えを確定し"
     "直すと、比べられます。"
@@ -283,6 +288,12 @@ LEFT_EASIER = (
 )
 LEARN_WITHOUT = (
     "評価用の行を除いたデータに替えて学習し直すと、外さずに測れます。"
+)
+SHARED_DOUBT = (
+    "ただし、評価用の画像と同じまとまり（同じ人の画像など）の画像が学習にも入ってい"
+    "て、学習に無いまとまりの画像でも同じように当たるかが分からないので、使ってよい"
+    "とは言い切れません。評価用の画像と同じまとまりの画像をデータから除いて学習し直"
+    "すと、確かめられます。"
 )
 
 # 「使ってよい」とは答えない理由の始まりと, 理由が 2 つ続くときの 2 つ目の始まり
@@ -1502,9 +1513,9 @@ def usable_answer(
     """
     言い切れないのに「使ってよい」となっている答えを, 「条件付き」にする関数
 
-    言い切れないのは, 学習に使った行が混ざっていないかを確かめられないときと, 簡
-    単なやり方よりはっきり良いと言えないとき. 両方に当てはまれば, 理由を両方並べ
-    る
+    言い切れないのは, 学習に使った行が混ざっていないかを確かめられないとき, 評価用
+    の画像と同じまとまりの画像が学習にもあるとき, 簡単なやり方よりはっきり良いと言
+    えないとき. 2 つ以上に当てはまれば, 理由を全て並べる
 
     Parameters
     ----------
@@ -1536,6 +1547,7 @@ def usable_answer(
     doubts = [
         left_doubt(reply, line) if restored else None,
         None if is_checked(reply) else unchecked,
+        SHARED_DOUBT if reply.get("shared_groups") else None,
         simple_doubt(reply, line),
     ]
     added = [doubt for doubt in doubts if doubt is not None]
@@ -2111,7 +2123,8 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
         と, 新しいモデルと差に付いた知らせと, 期間で測ったために気を付けることと,
-        外した行の偏り (同じ文は 1 つにまとめる)
+        外した行の偏りと, 同じまとまりの画像が学習にもあること (同じ文は 1 つにま
+        とめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -2126,6 +2139,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *([previous] if reply.get("previous_untraced") else []),
         *learned_notes(reply),
         *effect_notes(reply),
+        *([SHARED_GROUPS] if reply.get("shared_groups") else []),
     ]
     found = list(dict.fromkeys(notes))
 

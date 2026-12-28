@@ -50,7 +50,13 @@ from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_gains import with_gain
 from ml_studio.theme_models import previous_question
-from ml_studio.theme_pairs import mask_classes
+from ml_studio.theme_pairs import (
+    Grouped,
+    mask_classes,
+    pair_of,
+    problem_place,
+    with_groups,
+)
 from ml_studio.theme_period import PERIOD_METHOD, is_moving
 from ml_studio.theme_policies import read_used
 from ml_studio.theme_problems import ThemeProblems
@@ -162,11 +168,18 @@ BROKEN_NEW = (
     f"推論パッケージのファイルが、消えたか壊れています。{MAKE_BUNDLE}その後で"
     "推論し直すと測れます。"
 )
-# 画像を塗り分けるモデルを測れない理由のうち, 学習し直せば測れるもの
+# 画像を塗り分けるモデルを測れない理由のうち, 使う人が直せば測れるもの
 UNGROUPED = (
     "このモデルはまとまり（同じ人の画像など）ごとに分けて学習していますが、評価用の"
-    "画像は、どれが同じまとまりかを付けずに取り分けてあるので測れません。データの"
-    "分析で、まとまりで分けない分け方に替えて書き出し直し、学習し直すと測れます。"
+    "画像がどのまとまりかが分からないので測れません。データの分析の「グループ」に、"
+    "評価用の画像の分も書き足して書き出し直すと、学習し直さなくても測れます。"
+)
+CLASHED = (
+    "このモデルはまとまり（同じ人の画像など）ごとに分けて学習していますが、学習に使う"
+    "画像の中に、評価用の画像と名前が同じで中身の違うものがあり、評価用の画像がどの"
+    "まとまりかを決められないので測れません。名前が重ならないように付け直したフォルダ"
+    "に替えて、データの分析の「グループ」に評価用の画像の分も書き足して書き出すと測れ"
+    "ます。"
 )
 UNPAINTED = (
     "このモデルは、評価で測る「{0}」を塗り分けないので測れません。「{0}」の領域も"
@@ -262,7 +275,7 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # evaluation は ML-Quest がそろえた評価 (バージョン入り), digest は新しい期間で測ると
 # きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
 # None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
-# 学習した実験をたどる元. 前のモデルが無ければ None)
+# 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -270,6 +283,7 @@ class Subject(NamedTuple):
     evaluation: dict[str, Any]
     digest: Optional[str] = None
     results: Optional[tuple[str, str]] = None
+    clashed: bool = False
 
     def key(self) -> tuple[Optional[str], ...]:
         """
@@ -282,10 +296,12 @@ class Subject(NamedTuple):
         Returns
         ----------
         key: tuple[Optional[str], ...]
-            2 つの推論パッケージと, 評価のバージョンと, データの中身
+            2 つの推論パッケージと, 評価のバージョンと, データの中身と, 画像の名前
+            が重なっているか (名前を直した後に, 前の理由を出さないため)
         """
         version = self.evaluation["version"]
-        key = (self.bundle, self.other, version, self.digest)
+        clashed = CLASHED if self.clashed else None
+        key = (self.bundle, self.other, version, self.digest, clashed)
 
         return key
 
@@ -436,7 +452,7 @@ def failure_text(error: StageError) -> str:
     return reason
 
 
-def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
+def ungrouped_reason(reason: Optional[str], clashed: bool) -> Optional[str]:
     """
     まとまりごとに分けて学習したモデルを, まとまりの分からない評価用の画像では測れな
     かったときに, 理由と次にすることを返す関数
@@ -445,6 +461,8 @@ def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
     ----------
     reason: Optional[str]
         推論の段階が返した理由
+    clashed: bool
+        名前が同じで中身の違う画像があり, まとまりを付けられなかったか
 
     Returns
     ----------
@@ -454,7 +472,8 @@ def ungrouped_reason(reason: Optional[str]) -> Optional[str]:
     # PyTorch を読むので, 使うときに読む
     from ml_provide.mask_results import NO_GROUPS
 
-    ungrouped = UNGROUPED if reason and NO_GROUPS in reason else None
+    words = CLASHED if clashed else UNGROUPED
+    ungrouped = words if reason and NO_GROUPS in reason else None
 
     return ungrouped
 
@@ -843,7 +862,8 @@ class Measures:
         if subject.other is not None and not other.get("measurement"):
             broken = await is_broken(self.problems, subject.other)
             why = text(other.get("reason"))
-            lost = BROKEN_OTHER if broken else ungrouped_reason(why) or why
+            ungrouped = ungrouped_reason(why, subject.clashed)
+            lost = BROKEN_OTHER if broken else ungrouped or why
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
         if is_first(question):
@@ -874,8 +894,8 @@ class Measures:
         positive: Mapping[str, Any],
     ) -> Optional[str]:
         """
-        画像を塗り分けるモデルを測れなかった訳のうち, 学習し直せば測れるものの, 理由
-        と次にすることを返す関数
+        画像を塗り分けるモデルを測れなかった訳のうち, 使う人が直せば測れるものの, 理
+        由と次にすることを返す関数
 
         Parameters
         ----------
@@ -893,7 +913,7 @@ class Measures:
         """
         if error.status != 400:
             return None
-        ungrouped = ungrouped_reason(text(error.detail))
+        ungrouped = ungrouped_reason(text(error.detail), subject.clashed)
         if ungrouped is not None or not positive:
             return ungrouped
         stages = self.problems.owner.for_request(self.problems.seconds)
@@ -1237,12 +1257,19 @@ class Measures:
             if isinstance(found, Measured):
                 return found
             current, evaluation = found, found.evaluation
+        grouped = None
+        if not is_first(question):
+            grouped = await self.grouped(problem, evaluation)
+        if grouped is not None:
+            evaluation = evaluation.model_copy(update={"data": grouped.data})
         try:
             subject = await self.subject(stored, question, evaluation, result)
         except Unmatched as error:
             return Measured(None, error.why.reason)
         except StageError as error:
             return unmeasured(error)
+        if grouped is not None:
+            subject = subject._replace(clashed=grouped.clashed)
         if current is not None:
             subject = subject._replace(digest=current.digest)
         elif lost := await run_in_threadpool(lost_folder, stored, question):
@@ -1272,6 +1299,9 @@ class Measures:
             measured = await self.traced(problem, attached, subject, measured)
             measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
+        if grouped is not None and grouped.shared and measured.reply:
+            told = {**measured.reply, "shared_groups": True}
+            measured = measured._replace(reply=told)
         # 確かめが全て済んでから答えを決める. 途中で 1 つずつ「条件付き」に下げ
         # ると, 後から分かった理由が抜ける
         if measured.reply is not None:
@@ -1282,6 +1312,38 @@ class Measures:
         self.taken[problem] = (subject.key(), measured)
 
         return measured
+
+    async def grouped(
+        self, problem: str, evaluation: Evaluation
+    ) -> Optional[Grouped]:
+        """
+        まとまりなしで取り分けた評価用の画像に, 今の問題からまとまりを付ける関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        evaluation: Evaluation
+            問いが使う評価
+
+        Returns
+        ----------
+        grouped: Optional[Grouped]
+            with_groups の値. 問題の設定の段階が答えないときも None (まとまりが無く
+            ても測れるモデルは, そのまま測る)
+        """
+        data = evaluation.data
+        if data is None or pair_of(data) is None:
+            return None
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            place = await problem_place(stages, problem)
+        except StageError as error:
+            LOGGER.warning("まとまりを読めません (状態 %s)", error.status)
+            return None
+        grouped = await run_in_threadpool(with_groups, place, data)
+
+        return grouped
 
     async def with_inputs(
         self, subject: Subject, reply: dict[str, Any]
