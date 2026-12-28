@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
-from ml_eda.names import UNIT_NAMES
+from ml_eda.names import STEP_NAMES, UNIT_NAMES
 from ml_eda.segments import unseen_labels
 from ml_inference.names import FORM_NAMES, OWN_BUNDLE_KIND_NAMES, SPLIT_NAMES
 from ml_modelcontrol.templates import ARG_NAMES
@@ -38,6 +38,10 @@ COPIES: dict[tuple[str, str], str] = {
         "ML-Fathom/ML-Quest/src/ml_quest/contract.py",
         "条件の次元",
     ): ARG_NAMES["condition"],
+    (
+        "ML-Fathom/ML-Quest/src/ml_quest/compose_public.py",
+        "RGB への変換",
+    ): STEP_NAMES["rgb"],
     (
         "ML-Fathom/frontend/src/features/source/ItemPreviewCard.tsx",
         "既製のモデル",
