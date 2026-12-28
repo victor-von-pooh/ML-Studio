@@ -9,6 +9,9 @@
 推論の段階は, 行の中身が全て同じかで見分ける. 評価に使う行の値が変わっていても, 会員
 番号のような番号の列で見分けられれば, 一緒に除く (theme_numbers). 見分けられない行が
 あれば, 学習しても良くなったとは言い切れないので, そのことも学習の前に知らせる
+
+画像や音声のフォルダでは, ファイルの中身が同じかだけで見分ける. 分けるのも, ファイル
+を置き直すだけなので, ここで行う
 """
 
 import asyncio
@@ -26,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError
 from ml_studio.theme_columns import (
+    KEPT_PREFIX,
     UNFINISHED,
     WRITING_PREFIX,
     Filled,
@@ -38,6 +42,13 @@ from ml_studio.theme_columns import (
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_folders import (
+    folder_contents,
+    is_folder,
+    is_root_table,
+    item_digests,
+    link_files,
+)
 from ml_studio.theme_numbers import write_rest
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
@@ -66,7 +77,8 @@ from ml_studio.theme_store import (
     ThemeStore,
     open_theme,
 )
-from ml_studio.theme_traces import Compared, compare_tables
+from ml_studio.theme_traces import Compared, compare_data, compare_folders
+from ml_studio.theme_units import ROWS, data_unit, evaluation_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +95,19 @@ NOT_SEPARATED = (
     "評価用の行を除いたデータに替えられませんでした。ディスクの空きを確かめて"
     "から、もう一度押してください。"
 )
+# 直下に正解の表があるフォルダでは, 表の行も分ける必要があるので, ここでは除かない. そ
+# のことと次にすることの文
+TABLED_FOLDER = (
+    "この問題のデータには、評価用に取り分けた {} 件が入っています。直下に表のある"
+    "フォルダからは自動で除けません。前の問題と同じフォルダに戻すと、評価用のデータを"
+    "除いて学習できます。"
+)
+
+# フォルダを分けたときの, 2 つのフォルダの名前の終わり (推論の段階が取り分けるときと
+# 同じ)
+EVALUATION_ENDING = "_evaluation"
+REST_ENDING = "_rest"
+
 # データは替えたのに, 使えるデータの列の答えを戻せなかったときの文
 COLUMNS_RESET = (
     "評価用の行は除きましたが、使わないと決めていた列が、使う列に戻っています。"
@@ -95,7 +120,7 @@ COLUMNS_RESET = (
 # に使う行の数, held はそのうち問題のデータに入っている行の数, columns は足した列の
 # 名前, others は一緒に除くほかの行の数. 分けられなければ separated は None で,
 # reason に理由. unsure は, 新しい行か, 評価に使う行の値が変わったものかを見分けられ
-# ない行の数
+# ない行の数. unit はデータの数え方
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
@@ -104,6 +129,7 @@ class Found(NamedTuple):
     reason: Optional[str] = None
     others: int = 0
     unsure: int = 0
+    unit: str = ROWS
 
 
 # 評価に使う行を取り分けた問い. used は取り分けた行の表, made は取り分けた記録
@@ -112,6 +138,21 @@ class Asked(NamedTuple):
     question: Question
     used: EvaluationData
     made: SetAside
+
+    def unit(self) -> str:
+        """
+        取り分けたデータの数え方を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        unit: str
+            data_unit の値
+        """
+        return data_unit(self.used)
 
 
 def held_view(found: Optional[Found]) -> dict[str, Any]:
@@ -129,13 +170,19 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         rows (除ける行の数. 無ければ 0), total (初めに取り分けた行の数),
         others (一緒に除くほかの行の数), rest_rows (除いた後の行の数), columns
         (足した列の名前), reason (足した列があるのに, 評価に使う行に値を入れら
-        れない理由), unsure (このまま学習しても, 良くなったとは言い切れない理由
-        と, 次にすること)
+        れない理由か, 評価に使う行をフォルダから除けない理由), unsure (このまま学
+        習しても, 良くなったとは言い切れない理由と, 次にすること), unit (データの数
+        え方)
     """
-    unsure = unsure_text(found.unsure) if found and found.unsure else None
+    unit = found.unit if found else ROWS
+    unsure = (
+        unsure_text(found.unsure, unit) if found and found.unsure else None
+    )
     if found is None or found.separated is None:
-        # 列を足していないなら, 取り分けたままの行で測れるので知らせない
-        reason = found.reason if found and found.columns else None
+        # 列を足していないなら, 取り分けたままの行で測れるので知らせない. フォルダ
+        # では, 除けないまま学習すると測れる件が減るので知らせる
+        told = found is not None and (found.columns or found.unit != ROWS)
+        reason = found.reason if found and told else None
         return {
             "rows": 0,
             "total": found.total if found else 0,
@@ -144,6 +191,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
             "columns": found.columns if found else [],
             "reason": reason,
             "unsure": unsure,
+            "unit": unit,
         }
     view = {
         "rows": found.held,
@@ -153,6 +201,7 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         "columns": found.columns,
         "reason": None,
         "unsure": unsure,
+        "unit": unit,
     }
 
     return view
@@ -209,7 +258,7 @@ async def compare_rows(
     """
     try:
         compared = await run_in_threadpool(
-            compare_tables, rows.data, made, used, rows.targets
+            compare_data, rows.data, made, used, rows.targets
         )
     except Exception as error:
         # (壊れた Excel など, 読む道具ごとに違う例外が出る)
@@ -230,7 +279,8 @@ async def split_rows(
     """
     問題のデータを, 評価に使う行と残りの行に分ける関数
 
-    行の中身が同じかは推論の段階に見てもらい, 値の変わった行は番号の列で見分ける
+    行の中身が同じかは推論の段階に見てもらい, 値の変わった行は番号の列で見分ける. フォ
+    ルダは split_folder で分ける
 
     Parameters
     ----------
@@ -260,6 +310,12 @@ async def split_rows(
         推論の段階が答えないか, 時間内に終わらない場合
     """
     theme, data = open_theme(stored, None), rows.data
+    if is_folder(data.source) or is_folder(used.source):
+        await run_in_threadpool(
+            store.clear_rows, stored, (WRITING_PREFIX, KEPT_PREFIX)
+        )
+        place = store.rows_place(stored.path.parent.name, WRITING_PREFIX)
+        return await run_in_threadpool(split_folder, made, used, rows, place)
     bundle = await used_bundle(problems, theme, made.problem)
     compared = await compare_rows(made, used, rows) or Compared(0)
     numbers = compared.numbers
@@ -328,6 +384,81 @@ async def split_rows(
     )
     found = Found(
         record, total, held, record.columns, others=others, unsure=unsure
+    )
+
+    return found
+
+
+def split_folder(
+    made: SetAside, used: EvaluationData, rows: ProblemRows, place: Path
+) -> Found:
+    """
+    問題のフォルダを, 評価に使うファイルと残りのファイルに分ける関数
+
+    取り分ける前のデータに戻したときは, 取り分けた 2 つのフォルダをそのまま使う. 推論
+    の段階がどちらにも入れなかった件 (重複など) まで, 同じに除ける
+
+    Parameters
+    ----------
+    made: SetAside
+        評価に使うデータを取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使うデータ
+    rows: ProblemRows
+        問題のデータ
+    place: Path
+        書くフォルダ (まだ無いもの)
+
+    Returns
+    ----------
+    found: Found
+        分けた結果. 取り分けたデータが残っていないか, フォルダでないものに替わっていれ
+        ば, 理由も数も無い結果
+    """
+    data, unit, total = rows.data, data_unit(used), made.evaluation_rows
+    nothing = Found(None, total, 0, [], unit=unit)
+    folder = Path(data.source).expanduser()
+    original = rows.digest == made.original_digest
+    source = Path(made.rest.source) if original else folder
+    sides = [
+        place / f"{folder.name.removesuffix(REST_ENDING)}{ending}"
+        for ending in (EVALUATION_ENDING, REST_ENDING)
+    ]
+    try:
+        compared = compare_folders(data, made, used)
+        if not original and any(map(is_root_table, folder_contents(folder))):
+            words = TABLED_FOLDER.format(f"{compared.inside:,}")
+            return nothing._replace(
+                reason=words if compared.inside else None,
+                unsure=compared.strange,
+            )
+        held = frozenset(item_digests(folder_contents(Path(used.source))))
+        link_files(Path(used.source), sides[0])
+        count = link_files(source, sides[1], held)
+        kept = keep_rows(place, sides)
+    except (OSError, ValueError, Unwidened) as error:
+        LOGGER.warning("評価用のデータを除けません: %s", error)
+        shutil.rmtree(place, ignore_errors=True)
+        return nothing
+    options = made.rest.options if original else data.options
+    record = Separated(
+        set_aside_digest=made.evaluation_digest,
+        evaluation=used.model_copy(update={"source": str(kept[0][0])}),
+        evaluation_digest=kept[0][1],
+        rest=EvaluationData(
+            source=str(kept[1][0]), loader=data.loader, options=options
+        ),
+        rest_digest=kept[1][1],
+        rest_rows=made.rest_rows if original else count,
+    )
+    found = Found(
+        record,
+        total,
+        total if original else min(compared.inside, total),
+        [],
+        others=made.excluded_rows if original else 0,
+        unsure=compared.strange,
+        unit=unit,
     )
 
     return found
@@ -487,7 +618,8 @@ def settle_rows(record: Separated, place: Path) -> Separated:
         Path(record.rest.source).parent.rename(place)
     except OSError as error:
         LOGGER.warning("分けた表を移せません: %s", error)
-        raise ThemeError(500, NOT_SEPARATED) from error
+        words = worded(NOT_SEPARATED, data_unit(record.evaluation))
+        raise ThemeError(500, words) from error
     settled = record.model_copy(
         update={"evaluation": evaluation, "rest": rest}
     )
@@ -671,10 +803,13 @@ class Separating:
             try:
                 found = await self.look(problem)
             except (Unmatched, StageError) as error:
-                raise ThemeError(502, NOT_SEPARATED) from error
+                words = worded(NOT_SEPARATED, asked.unit())
+                raise ThemeError(502, words) from error
             if found is None or found.separated is None:
                 reason = found.reason if found else None
-                raise ThemeError(409, reason or NOTHING_HELD)
+                raise ThemeError(
+                    409, reason or worded(NOTHING_HELD, asked.unit())
+                )
             place = self.store.rows_place(stored.id)
             settled = await run_in_threadpool(
                 settle_rows, found.separated, place
@@ -696,7 +831,8 @@ class Separating:
             try:
                 await replace_data(self.problems, problem, settled.rest)
             except StageError as error:
-                raise ThemeError(502, NOT_SEPARATED) from error
+                words = worded(NOT_SEPARATED, asked.unit())
+                raise ThemeError(502, words) from error
 
         return found
 
@@ -731,7 +867,7 @@ async def left_rows(
         compared = await compare_rows(made, used, rows)
     unsure = compared.strange if compared and not compared.numbers else 0
 
-    return Found(None, 0, 0, [], unsure=unsure)
+    return Found(None, 0, 0, [], unsure=unsure, unit=data_unit(used))
 
 
 def is_left(found: Found) -> bool:
@@ -750,8 +886,7 @@ def is_left(found: Found) -> bool:
     """
     record = found.separated
     left = record is None or all(
-        Path(side.source).is_file()
-        for side in (record.evaluation, record.rest)
+        Path(side.source).exists() for side in (record.evaluation, record.rest)
     )
 
     return left
@@ -859,7 +994,10 @@ async def hand_rows(
     try:
         handed = await pick_rows(problems, store, found, question, source)
     except Unmatched as error:
-        handed = whole(error.why)
+        theme = open_theme(found, None)
+        evaluation = theme.evaluation(question.evaluation)
+        unit = evaluation_unit(evaluation)
+        handed = whole(error.why, unit)
         if error.why == REPLACED:
             separated = await hand_separated(
                 problems, store, found, question, source

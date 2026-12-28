@@ -59,7 +59,7 @@ import { labelOf } from './lib/progress'
 import {
   ANSWER_VERDICTS,
   carriedParts,
-  TAKING_ROWS,
+  takingText,
   callStudio,
   dayOf,
   isMeasuredAnswer,
@@ -1243,7 +1243,7 @@ function Ready({
           {busy && hasNext && (
             <p role="status" className="text-[13px] text-ink-2">
               {source.sets_aside
-                ? TAKING_ROWS
+                ? takingText(source.unit)
                 : '次の問いの問題を作っています。データが大きいと、しばらくかかります。'}
             </p>
           )}

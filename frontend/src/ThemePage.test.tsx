@@ -198,6 +198,23 @@ describe('評価に使う行', () => {
     )
   })
 
+  it('画像や音声のフォルダでは「件」で数え, 「行」や「表」とは書かない', async () => {
+    const { evaluation_digest } = takenOf().set_aside!
+    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
+    const passed = { evaluation_digest, ...rows, reason: null, again: null }
+    const questions = [firstOf(), secondOf({ passed })]
+    const units = { [takenOf().id]: '件' as const }
+    await open([themeOf({ evaluations: [takenOf()], questions, units })])
+    const evaluation = screen.getByTestId('theme-evaluation')
+    expect(evaluation).toHaveTextContent(
+      '評価に使うデータ598 件。次の問題には残りの 2,402 件を渡しました。',
+    )
+    fireEvent.click(within(evaluation).getByRole('button', { name: '売り場の誤差を直す' }))
+    expect(screen.getByRole('textbox', { name: 'データの場所' })).toHaveAccessibleDescription(
+      '評価に使うデータだけを取り分けたフォルダです。替えなければ、同じデータで測り続けます。取り分ける前のデータは /data/sales.csv です。',
+    )
+  })
+
   const original = { source: '/data/old.csv', loader: 'csv', options: { sep: ';' } }
   const taken = takenOf({ set_aside: { ...takenOf().set_aside!, original } })
   const unread = { loader: null, options: null }

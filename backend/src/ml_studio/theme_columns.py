@@ -29,6 +29,7 @@ from ml_studio.theme_rows import (
     ROWS_LOADER,
     SET_ASIDE_SECONDS,
     Written,
+    data_digest,
     file_digest,
     problem_data,
     written_rows,
@@ -50,7 +51,7 @@ UNFINISHED = (
 CHANGED_COLUMN = re.compile(r"列「(.+)」の値か書き方が前のデータと違います。")
 
 
-# 問題の今のデータ. digest は file_digest の値, targets は正解の列の名前
+# 問題の今のデータ. digest は data_digest の値, targets は正解の列の名前
 class ProblemRows(NamedTuple):
     data: EvaluationData
     digest: str
@@ -164,8 +165,8 @@ async def problem_rows(
     Returns
     ----------
     rows: Optional[ProblemRows]
-        問題のデータ. 段に分けた問題か, 1 つのファイルでないか, 読み方が分から
-        なければ None
+        問題のデータ. 段に分けた問題か, データを読めないか, 読み方が分からなけれ
+        ば None
     """
     stages = problems.owner.for_request(problems.seconds)
     try:
@@ -175,7 +176,7 @@ async def problem_rows(
     data = problem_data(view)
     if data is None or dicts(view.get("parts")):
         return None
-    digest = await run_in_threadpool(file_digest, data.source)
+    digest = await run_in_threadpool(data_digest, data.source)
     if digest is None:
         return None
     handoff = mapping(read_settings(view).handoff.get("data"))
@@ -225,7 +226,7 @@ def is_separated(question: Question, made: SetAside, digest: str) -> bool:
     made: SetAside
         評価に使う行を取り分けた記録
     digest: str
-        問題のデータの file_digest の値
+        問題のデータの data_digest の値
 
     Returns
     ----------
@@ -418,7 +419,7 @@ async def widen_rows(
 
 def keep_rows(place: Path, files: list[Path]) -> list[tuple[Path, str]]:
     """
-    書いてもらった表を, 中身で決まる名前のフォルダに移す関数
+    書いた表かフォルダを, 中身で決まる名前のフォルダに移す関数
 
     画面を開いたときと答えを確定するときに, それぞれ書いてもらう. 推論の段階は
     表の場所も見て同じ測定かを見分けるので, 中身が同じなら同じ場所にする
@@ -428,19 +429,19 @@ def keep_rows(place: Path, files: list[Path]) -> list[tuple[Path, str]]:
     place: Path
         書いてもらったフォルダ
     files: list[Path]
-        その中の表
+        その中の表かフォルダ
 
     Returns
     ----------
     kept: list[tuple[Path, str]]
-        移した後の表の場所と, file_digest の値 (files の順)
+        移した後の表の場所と, data_digest の値 (files の順)
 
     Raises
     ----------
     Unwidened
         表を読めないか, 移せない場合
     """
-    digests = [file_digest(str(file)) or "" for file in files]
+    digests = [data_digest(str(file)) or "" for file in files]
     if "" in digests:
         raise Unwidened(UNFINISHED)
     name = (
@@ -454,7 +455,7 @@ def keep_rows(place: Path, files: list[Path]) -> list[tuple[Path, str]]:
         for file, digest in zip(files, digests, strict=True)
     ]
     try:
-        if all(file_digest(str(path)) == digest for path, digest in kept):
+        if all(data_digest(str(path)) == digest for path, digest in kept):
             shutil.rmtree(place, ignore_errors=True)
             # 使っている間は, 使われていないものとして消されないようにする
             folder.touch()

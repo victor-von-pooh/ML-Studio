@@ -108,7 +108,9 @@ from ml_studio.theme_rows import (
     Handed,
     Unmatched,
     current_passed,
+    has_data,
     has_table,
+    problem_data,
     whole,
 )
 from ml_studio.theme_separate import (
@@ -144,6 +146,7 @@ from ml_studio.theme_trials import (
     name_of,
     trial_draft,
 )
+from ml_studio.theme_units import data_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -326,9 +329,9 @@ class Ground(NamedTuple):
         Returns
         ----------
         takes: bool
-            1 つの表のファイルを固定のデータで測る評価で, 推論の結果があり,
-            まだ取り分けていなければ True. 取り分けられるかは, 推論の段階に
-            頼むまで分からない
+            ファイルかフォルダを固定のデータで測る評価で, 推論の結果があり, まだ
+            取り分けていなければ True. 取り分けられるかは, 推論の段階に頼むまで分
+            からない
         """
         used = self.evaluation()
         takes = (
@@ -336,10 +339,32 @@ class Ground(NamedTuple):
             and not (used and used.set_aside)
             and self.source.result is not None
             and not self.source.parted
-            and has_table(self.view)
+            and has_data(self.view)
         )
 
         return takes
+
+    def unit(self) -> str:
+        """
+        評価に使うデータを数えるときの呼び方を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        unit: str
+            data_unit の値. 評価のデータの読み方が分からなければ, この問題のデータ
+            で決める
+        """
+        used = self.evaluation()
+        data = used.data if used else None
+        if data is None or data.loader is None:
+            data = problem_data(self.view)
+        unit = data_unit(data)
+
+        return unit
 
     def moves(self) -> bool:
         """
@@ -457,7 +482,8 @@ def answer_parts(
         reason = measured.reason if measured else ground.unmatched()
         # 測れない理由の 2 文目からは, 次にすることなので入れない. 1 つ目の問い
         # には比べる前のモデルが無いので, 比べていないとは書かない
-        words = UNCOMPARED_PERIOD if moving else UNCOMPARED
+        unit = ground.unit()
+        words = UNCOMPARED_PERIOD if moving else worded(UNCOMPARED, unit)
         cautions = (
             [words.format(split_sentences(reason)[0])]
             if reason and ground.compares()
@@ -465,7 +491,8 @@ def answer_parts(
         )
         lined = asked.kind == "usable" and asked.line is not None
         if measured is not None and lined and "good" in choices.verdicts:
-            cautions.append(UNVERIFIED_PERIOD if moving else UNVERIFIED_LINE)
+            unverified = worded(UNVERIFIED_LINE, unit)
+            cautions.append(UNVERIFIED_PERIOD if moving else unverified)
     if standing.evidence is not None:
         evidence = [standing.evidence, *evidence]
     parts = {
@@ -531,9 +558,8 @@ async def create_next(
     except StageError as error:
         if handed.data is None or error.status != 400:
             raise ThemeError(502, NOT_MADE) from error
-        return await create_next(
-            problems, source, name, whole(UNPASSED), environment
-        )
+        unpassed = whole(UNPASSED, data_unit(handed.data))
+        return await create_next(problems, source, name, unpassed, environment)
 
     return made, handed
 
@@ -1089,6 +1115,7 @@ def add_answer_routes(
             "rows": (
                 None if renews(attached, source) else evaluation_rows(attached)
             ),
+            "unit": ground.unit(),
             "unmatched": ground.unmatched(),
             "previous": previous,
             "reverted": reverted,

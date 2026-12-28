@@ -45,6 +45,7 @@ from ml_studio.theme_records import (
     Question,
 )
 from ml_studio.theme_store import Attached, StoredTheme, ThemeError
+from ml_studio.theme_units import ROWS, reply_unit, worded
 
 # データで測る問いで, 判定の色ごとに選べる「使ってよいか」の答え. ここに無い色
 # (差がはっきりしない, 判定できない) では, どの答えも言い切れない. 良い結果でも,
@@ -554,6 +555,7 @@ def rows_name(reply: Mapping[str, Any]) -> str:
     if period_of(reply) is not None:
         names = (COMPARED_PERIOD, ALONE_PERIOD)
     name = names[0] if gap_reasons(reply) is None else names[1]
+    name = worded(name, reply_unit(reply))
 
     return name
 
@@ -604,6 +606,7 @@ def decide(
     measured: Optional[Measured],
     kind: str,
     first: bool = False,
+    unit: str = ROWS,
 ) -> Choices:
     """
     選べる答えと言い切れない理由を, 測った答えか推論の結果の判定から決める関数
@@ -628,6 +631,8 @@ def decide(
         問い方
     first: bool = False
         1 つ目の問いか (is_first の値)
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
@@ -652,7 +657,8 @@ def decide(
     undecided: dict[str, Optional[str]] = {"path": None}
     if kind == "choose" and reasons is not None:
         moving = method == PERIOD_METHOD
-        words = UNDECIDED_PERIOD if moving else UNDECIDED_CHOICE
+        words = worded(UNDECIDED_CHOICE, unit)
+        words = UNDECIDED_PERIOD if moving else words
         undecided["reason"] = "".join([words, *reasons[:1]])
         undecided["next"] = "".join(reasons[1:])
     else:

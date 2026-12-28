@@ -69,6 +69,7 @@ from ml_studio.theme_results import (
 )
 from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
 from ml_studio.theme_settings import SETTINGS_KEY
+from ml_studio.theme_units import ROWS, reply_unit, worded
 
 # 当たった件の割合の指標. 差を「100 件あたり何件」と言い換える
 HIT_METRICS = ("accuracy", "acc")
@@ -107,6 +108,9 @@ FIRST_LEARNED = (
 )
 PARTLY_ROWS = "評価用に取り分けた {} 行のうち、{} 行で測りました。{}"
 COUNTLESS_ROWS = "評価用に取り分けた、同じ行で測りました。"
+
+# 2 つ目からの問いの根拠に付ける, 測った結果の呼び方
+EVIDENCE_NAME = "同じ行で測った結果"
 
 # 測る前に外した行の, 理由ごとの言い方と, 並べた後の文. 足した列の値を入れると
 # きに, 学習に使った行のほかに, 同じ行を決められない行も外す
@@ -221,6 +225,21 @@ UNSURE_ROWS = (
     "この問題のデータの {} 行は、前の問題のデータに同じ行がありません。新しい行"
     "か、評価用の行の値が変わったものかを見分けられないので、このまま学習すると、"
     f"良くなったとは言い切れません。{ADD_NUMBERS}ると、言い切れるようになります。"
+)
+
+# フォルダのデータで, 前の問題に無いファイルがあるときの文と, 次にすることの文. 番号
+# の列が無いので, 新しい画像か, 評価に使う画像の明るさや大きさを変えたものかは見分
+# けられない. 1 つ目は学習した後, 2 つ目は学習の前に知らせるとき
+KEEP_ITEMS = "前の問題と同じフォルダに戻し、評価用のデータを除いて学習し直すと、確かめられます。"
+UNTRACED_ITEMS = (
+    "この問題のデータの {} 件は、前の問題のデータにありません。新しいデータか、"
+    "評価用のデータに手を加えたものかを見分けられません。" + KEEP_ITEMS
+)
+UNSURE_ITEMS = (
+    "この問題のデータの {} 件は、前の問題のデータにありません。新しいデータか、"
+    "評価用のデータに手を加えたものかを見分けられないので、このまま学習すると、"
+    "良くなったとは言い切れません。前の問題と同じフォルダに戻し、評価用のデータを除い"
+    "て学習すると、言い切れるようになります。"
 )
 
 # 新しい行と評価に使う行を, 番号の列で見分けたことの文
@@ -847,7 +866,7 @@ def previous_row(reply: Mapping[str, Any]) -> Optional[dict[str, Any]]:
         entry = reply["other"]["measurement"]["metrics"][0]
         return row_view(PREVIOUS_NAME, entry, whole or None)
     alone = {"form": metric["form"], "low": None, "high": None}
-    note = PAIRED_ROWS.format(
+    note = worded(PAIRED_ROWS, reply_unit(reply)).format(
         value_text({**alone, "value": gap["measurement"]})[0]
     )
     if shared_period(reply) is not None:
@@ -1006,13 +1025,14 @@ def learned_notes(reply: Mapping[str, Any]) -> list[str]:
     ----------
     notes: list[str]
         その行を比較に入れていないことの文. そういう行が無いか, 前のモデルを
-        測れていないか, 行で数えていなければ空
+        測れていないか, 評価に使うデータの数え方で数えていなければ空
     """
     past = mapping(mapping(reply.get("other")).get("measurement"))
     count = mapping(past.get("left_out")).get("learned", 0)
+    unit = reply_unit(reply)
     notes = (
-        [PREVIOUS_LEARNED.format(f"{count:,}")]
-        if count and past.get("unit") == "行"
+        [worded(PREVIOUS_LEARNED, unit).format(f"{count:,}")]
+        if count and past.get("unit") == unit
         else []
     )
 
@@ -1226,18 +1246,18 @@ def simple_doubt(
     main = reply["measurement"]["metrics"][0]
     edge = mapping(reply.get(EDGE_KEY))
     name, side = main["name"], edge.get("side")
-    moving = period_of(reply) is not None
+    moving, unit = period_of(reply) is not None, reply_unit(reply)
     if name == CHANCE_METRIC:
         return CHANCE_SIMPLE.format(
             shown_metric(name), shown_metric("accuracy")
         )
     if side is None:
-        words = UNKNOWN_PERIOD if moving else UNKNOWN_SIMPLE
+        words = UNKNOWN_PERIOD if moving else worded(UNKNOWN_SIMPLE, unit)
         return words.format(edge.get("reason") or SIMPLE_LATER)
     if side != "reached" and is_full_recall(reply):
         return f"{HOWEVER}{full_recall(reply)}"
     if side != "reached":
-        even = EVEN_PERIOD if moving else EVEN_SIMPLE
+        even = EVEN_PERIOD if moving else worded(EVEN_SIMPLE, unit)
         words = BEHIND_SIMPLE if side == "missed" else even
         return words.format(reply["simple"]["measurement"]["subject"]["name"])
     loose = line is not None and rival_side(reply, line) == "reached"
@@ -1426,7 +1446,9 @@ def usable_answer(
         result = reply["measurement"]
         few = few_limits(counted_guards(result), result["unit"])
         answer["limits"] = [*answer["limits"], *few]
-    unchecked = UNCHECKED_ANSWER.replace(NEW_NAME, new_name(reply))
+    unchecked = worded(UNCHECKED_ANSWER, reply_unit(reply)).replace(
+        NEW_NAME, new_name(reply)
+    )
     doubts = [
         left_doubt(reply, line) if restored else None,
         None if is_checked(reply) else unchecked,
@@ -1476,18 +1498,19 @@ def careful_reply(
     if not answer:
         return reply
     checked, careful = is_checked(reply), dict(answer)
+    unit = reply_unit(reply)
     if answer["kind"] == "usable":
         careful = usable_answer(reply, line)
     elif not checked and answer["answer"] in ("first", "same"):
         careful["answer"] = "unknown"
-        careful["reasons"] = [UNCHECKED_CHOICE]
-        careful["missing"] = [reply.get("untraced_next") or KEEP_NUMBERS]
+        careful["reasons"] = [worded(UNCHECKED_CHOICE, unit)]
+        careful["missing"] = [reply.get("untraced_next") or keep_text(unit)]
     elif reply.get("previous_untraced") and answer["answer"] in (
         "second",
         "same",
     ):
         careful["answer"] = "unknown"
-        careful["reasons"] = [UNCHECKED_PREVIOUS]
+        careful["reasons"] = [worded(UNCHECKED_PREVIOUS, unit)]
         careful["missing"] = [PREVIOUS_AGAIN]
     elif (
         answer["answer"] == "first"
@@ -1503,7 +1526,28 @@ def careful_reply(
     return {**reply, "answer": careful}
 
 
-def untraced_text(strange: int, column: Optional[str]) -> str:
+def keep_text(unit: str) -> str:
+    """
+    学習に使ったものを見分けられるようにするために, 次にすることの文を返す関数
+
+    Parameters
+    ----------
+    unit: str
+        評価に使うデータの数え方
+
+    Returns
+    ----------
+    advice: str
+        表では番号の列を入れること. フォルダでは渡したデータのまま学習すること
+    """
+    advice = KEEP_NUMBERS if unit == ROWS else KEEP_ITEMS
+
+    return advice
+
+
+def untraced_text(
+    strange: int, column: Optional[str], unit: str = ROWS
+) -> str:
     """
     前の問題に無い行を, 新しい行だと言い切れないことの, 注意の文を作る関数
 
@@ -1513,19 +1557,23 @@ def untraced_text(strange: int, column: Optional[str]) -> str:
         全ての列の値が同じ行が, 前の問題のデータに無い行の数
     column: Optional[str]
         値か書き方が前のデータと違う列の名前. 分からなければ None
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
     note: str
         起きていることと, 次にすること
     """
+    if unit != ROWS:
+        return UNTRACED_ITEMS.format(f"{strange:,}")
     changed = CHANGED_COLUMN.format(column) if column else ""
     note = UNTRACED_ROWS.format(f"{strange:,}", changed)
 
     return note
 
 
-def unsure_text(strange: int) -> str:
+def unsure_text(strange: int, unit: str = ROWS) -> str:
     """
     untraced_text と同じことを, 学習の前に知らせる文を作る関数
 
@@ -1533,13 +1581,16 @@ def unsure_text(strange: int) -> str:
     ----------
     strange: int
         全ての列の値が同じ行が, 前の問題のデータに無い行の数
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
     note: str
         このまま学習すると起きることと, 次にすること
     """
-    note = UNSURE_ROWS.format(f"{strange:,}")
+    words = UNSURE_ROWS if unit == ROWS else UNSURE_ITEMS
+    note = words.format(f"{strange:,}")
 
     return note
 
@@ -1597,7 +1648,9 @@ def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
     return left
 
 
-def first_rows_text(measurement: Mapping[str, Any], total: int) -> str:
+def first_rows_text(
+    measurement: Mapping[str, Any], total: int, unit: str = ROWS
+) -> str:
     """
     1 つ目の問いで, 何行で測ったかの文を作る関数
 
@@ -1607,6 +1660,8 @@ def first_rows_text(measurement: Mapping[str, Any], total: int) -> str:
         測ったモデルの結果
     total: int
         取り分けた評価に使う行の数
+    unit: str = ROWS
+        評価に使うデータの数え方
 
     Returns
     ----------
@@ -1617,9 +1672,11 @@ def first_rows_text(measurement: Mapping[str, Any], total: int) -> str:
     left = measurement["left_out"]
     learned, count = left.get("learned", 0), f"{total - sum(left.values()):,}"
     if learned:
-        return FIRST_LEARNED.format(f"{total:,}", f"{learned:,}", count)
+        return worded(FIRST_LEARNED, unit).format(
+            f"{total:,}", f"{learned:,}", count
+        )
     words = FIRST_ROWS if measurement["learned_checked"] else FIRST_UNCHECKED
-    sentence = words.format(count)
+    sentence = worded(words, unit).format(count)
 
     return sentence
 
@@ -1668,10 +1725,11 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     measurement = reply["measurement"]
     if period_of(reply) is not None:
         return lead_text(reply)
-    if total is None or measurement["unit"] != "行":
-        return COUNTLESS_ROWS
+    unit = reply_unit(reply)
+    if total is None or measurement["unit"] != unit:
+        return worded(COUNTLESS_ROWS, unit)
     if reply.get("first"):
-        return first_rows_text(measurement, total)
+        return first_rows_text(measurement, total, unit)
     left, other = left_counts(reply), mapping(reply.get("other"))
     count, learned = total - sum(left.values()), left["learned"]
     columns = mapping(reply.get("widened")).get("columns", [])
@@ -1683,10 +1741,8 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
         words = left_text(left)
         return PARTLY_ROWS.format(f"{total:,}", f"{count:,}", words) + added
     if learned:
-        return (
-            LEARNED_ROWS.format(f"{total:,}", f"{learned:,}", f"{count:,}")
-            + added
-        )
+        words = worded(LEARNED_ROWS, unit)
+        return words.format(f"{total:,}", f"{learned:,}", f"{count:,}") + added
     checked = [measurement["learned_checked"]]
     if other.get("measurement"):
         checked.append(other["measurement"]["learned_checked"])
@@ -1695,7 +1751,7 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     # 前のモデルが学習に使った行があれば, 前のモデルは同じ行の一部で測っている
     if learned_notes(reply):
         words = NEW_ROWS
-    sentence = words.format(f"{count:,}") + added
+    sentence = worded(words, unit).format(f"{count:,}") + added
 
     return sentence
 
@@ -1976,13 +2032,14 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
     untraced = reply.get("untraced")
+    previous = worded(UNCHECKED_PREVIOUS, reply_unit(reply))
     notes = [
         *answer.get("limits", measured_limits(measurement)),
         *measurement["notes"],
         *mapping(reply.get("gap")).get("notes", []),
         *period_notes(reply),
         *([untraced] if untraced else []),
-        *([UNCHECKED_PREVIOUS] if reply.get("previous_untraced") else []),
+        *([previous] if reply.get("previous_untraced") else []),
         *learned_notes(reply),
         *effect_notes(reply),
     ]
@@ -2149,7 +2206,9 @@ def measured_cautions(reply: Mapping[str, Any]) -> list[str]:
         が無い 1 つ目の問いでは, 測った結果を読むときの注意だけ
     """
     reasons = None if reply.get("first") else gap_reasons(reply)
-    words = UNCOMPARED if period_of(reply) is None else UNCOMPARED_PERIOD
+    words = worded(UNCOMPARED, reply_unit(reply))
+    if period_of(reply) is not None:
+        words = UNCOMPARED_PERIOD
     lost = [] if reasons is None else [words.format("".join(reasons[:1]))]
     cautions = [
         item[:MAX_TEXT_CHARS] for item in (*lost, *measured_notes(reply))
@@ -2186,7 +2245,9 @@ def red_result(
     first = text(points[0]) if isinstance(points, list) and points else None
     metric = shown_metric(reply["measurement"]["metrics"][0]["name"])
     badge = screen_names()["level_badges"]["bad"]
-    words = RED_RESULT if period_of(reply) is None else RED_PERIOD
+    words = worded(RED_RESULT, reply_unit(reply))
+    if period_of(reply) is not None:
+        words = RED_PERIOD
     caution = words.format(badge, first or "", metric)
 
     return [caution[:MAX_TEXT_CHARS]]
@@ -2255,7 +2316,7 @@ def measured_evidence(
     # 前のモデルが無ければ, 初めの文は上に並べた値と同じなので繰り返さない
     first = bool(reply.get("first")) and bool(found)
     numbered = reply.get("numbered")
-    name = "同じ行で測った結果"
+    name = worded(EVIDENCE_NAME, reply_unit(reply))
     if reply.get("first") or period_of(reply) is not None:
         name = rows_name(reply)
     words = "".join(

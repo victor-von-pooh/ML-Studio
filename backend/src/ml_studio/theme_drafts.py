@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from ml_studio.stages import dicts, number, run_api_path, text
 from ml_studio.theme_records import MAX_TEXT_CHARS, EvaluationInput
+from ml_studio.theme_units import ROWS, loader_unit, worded
 
 # 後ろの時期で確かめる分け方 (同じ評価でも, 測るデータが時間とともに進む)
 TIME_SPLITS = ("time", "group_time")
@@ -378,7 +379,9 @@ def gain_decision(
     return decision
 
 
-def gain_notes(decision: Mapping[str, Any]) -> dict[str, str]:
+def gain_notes(
+    decision: Mapping[str, Any], unit: str = ROWS
+) -> dict[str, str]:
     """
     損得で決めて測る問題で, 測る項目を選んだときに添える文を作る関数
 
@@ -386,6 +389,8 @@ def gain_notes(decision: Mapping[str, Any]) -> dict[str, str]:
     ----------
     decision: Mapping[str, Any]
         gain_decision の値
+    unit: str = ROWS
+        データの数え方
 
     Returns
     ----------
@@ -394,7 +399,9 @@ def gain_notes(decision: Mapping[str, Any]) -> dict[str, str]:
         か, どの行も得にならなければ入れない
     """
     notes = {
-        "accuracy": GAIN_ACCURACY_NOTE.format(positive=decision["positive"])
+        "accuracy": worded(GAIN_ACCURACY_NOTE, unit).format(
+            positive=decision["positive"]
+        )
     }
     line = mapping(decision_threshold(dict(decision))).get("value")
     if line is not None and 0 < line < 1:
@@ -438,7 +445,11 @@ def metric_choices(
         and (positive is not None or name not in POSITIVE_METRICS)
     ]
     decision = gain_decision(settings, detail)
-    notes = METRIC_NOTES | (gain_notes(decision) if decision else {})
+    source = mapping(mapping(settings.handoff.get("data")).get("source"))
+    unit = loader_unit(text(source.get("loader")))
+    notes = {key: worded(note, unit) for key, note in METRIC_NOTES.items()}
+    if decision:
+        notes |= gain_notes(decision, unit)
     choices = [
         {
             "name": name,

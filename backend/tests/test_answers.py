@@ -139,7 +139,8 @@ class Answers:
         # ものとする), 評価に使う行でモデルを測るもの (無ければ, 推論
         # パッケージが無いものとする), 推論の結果の推論パッケージ (書いていない
         # 結果は b-1), 推論の結果の中身に足す項目, 推論パッケージに足す項目, 推論
-        # パッケージが入力に使う列 (書いていなければ, 説明を返さない)
+        # パッケージが入力に使う列 (書いていなければ, 説明を返さない), 推論パッケ
+        # ージのフォルダ (書いていなければ, 場所を返さない)
         self.problems: dict[str, dict[str, Any]] = {
             PROBLEM: {"name": "解約の引き止め", "theme": None}
         }
@@ -175,6 +176,7 @@ class Answers:
         self.detail: dict[str, Any] = {}
         self.described: dict[str, Any] = {}
         self.columns: dict[str, list[str]] = {}
+        self.packages: dict[str, Path] = {}
         self.directory = directory
         apis = {
             "problem": self.problem_stage(),
@@ -425,9 +427,13 @@ class Answers:
             )
             item["data"] = self.copied(problem, problem, body)
             # 使えるデータの列は, 表の全ての列で答え直される
-            header = Path(body["path"]).read_text(encoding="utf-8-sig")
-            columns = header.splitlines()[0].split(",")
-            item["answers"] = {"information.columns": columns}
+            place = Path(body["path"])
+            columns = (
+                place.read_text(encoding="utf-8-sig").splitlines()[0]
+                if place.is_file()
+                else "image"
+            )
+            item["answers"] = {"information.columns": columns.split(",")}
             self.written.append(("data", problem))
             return view(problem)
 
@@ -550,6 +556,8 @@ class Answers:
             if bundle in self.gone:
                 raise HTTPException(404, "無い推論パッケージ")
             view = {"id": bundle, "ok": bundle not in self.unread}
+            if bundle in self.packages:
+                view["path"] = str(self.packages[bundle])
             if bundle in self.columns:
                 view["description"] = {"features": self.columns[bundle]}
             return view
@@ -990,6 +998,7 @@ def test_second_answer(answers: Answers) -> None:
     items = answers.call("GET", "/problems")["items"]
     links = {item["id"]: item["theme"] for item in items}
     assert links[PROBLEM] == {
+        "unit": "行",
         "id": done["theme"]["id"],
         "goal": done["theme"]["goal"],
         "question": first["question"],

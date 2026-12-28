@@ -8,7 +8,8 @@ import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
 import {
   carriedParts,
-  TAKING_ROWS,
+  takingText,
+  unitOf,
   callStudio,
   dataNameOf,
   dataSourceOf,
@@ -37,6 +38,7 @@ import {
   type Reply,
   type Theme,
 } from './lib/themes'
+import { nounOf } from './lib/units'
 import {
   AddAgain,
   Alert,
@@ -667,7 +669,7 @@ function QuestionCard({
       )}
       {busy && latest === null && takesRows(theme, question) && (
         <p role="status" className="text-[13px] text-ink-2">
-          {TAKING_ROWS}
+          {takingText(unitOf(theme, question.evaluation))}
         </p>
       )}
       {question.conclusions.length > 1 && (
@@ -758,6 +760,7 @@ function EvaluationEdit({
     async () => !badGuard && (await save('PUT', `/evaluations/${evaluation.id}`, sent)),
     onDone,
   )
+  const unit = unitOf(theme, evaluation.id)
   const affected =
     evaluationChanges(evaluation, sent, names).length > 0
       ? theme.questions.filter(
@@ -818,7 +821,7 @@ function EvaluationEdit({
         hint={
           evaluation.set_aside === null
             ? undefined
-            : `評価に使う行だけを取り分けた表です。替えなければ、同じ行で測り続けます。取り分ける前のデータは ${evaluation.set_aside.original.source} です。`
+            : `評価に使う${nounOf(unit)}だけを取り分けた${unit === '行' ? '表' : 'フォルダ'}です。替えなければ、同じ${nounOf(unit)}で測り続けます。取り分ける前のデータは ${evaluation.set_aside.original.source} です。`
         }
       >
         {(props) => (
@@ -954,7 +957,7 @@ function EvaluationView({
           </Row>
         )}
         {rows.length > 0 && (
-          <Row label="評価に使う行">
+          <Row label={`評価に使う${nounOf(unitOf(theme, evaluation.id))}`}>
             {rows.map(({ text, again }) => (
               <Fragment key={text}>
                 <p>{text}</p>

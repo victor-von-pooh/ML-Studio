@@ -171,7 +171,7 @@ class Meter:
         # 無い推論パッケージ, 測れない推論パッケージとその理由, 学習に使った行
         # を照らし合わせられない推論パッケージ, 番号から差を求められないか, 正解
         # が当たりの行 (precision と recall を測るときに使う), 当たりと答える行を
-        # 決めた損得 (結果に残すだけ)
+        # 決めた損得 (結果に残すだけ), 評価に使うデータの数え方
         self.hits: dict[str, Hits] = {
             "b-1": hits_of(60),
             NEW_BUNDLE: hits_of(80),
@@ -188,6 +188,7 @@ class Meter:
         self.actual: Optional[list[int]] = None
         self.decision: Optional[dict[str, Any]] = None
         self.kept: dict[str, dict[str, Any]] = {}
+        self.unit = "行"
 
     def pairs(self, metric: str, index: int, hit: int) -> list[int]:
         """
@@ -279,7 +280,7 @@ class Meter:
                 "reading": reading,
             },
             items,
-            "行",
+            self.unit,
             "2026-11-03T10:00:00+09:00",
             "data-1",
             {"learned": self.hits[name].count(None)},

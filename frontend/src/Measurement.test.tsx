@@ -84,6 +84,24 @@ afterEach(() => {
 })
 
 describe('前のモデルと同じ行で測るとき', () => {
+  it('画像や音声のフォルダでは, 測っている間の文を「件」と「データ」で書く', async () => {
+    const waiting: [Partial<AnswerSource>, string][] = [
+      [
+        {},
+        '前のモデルと新しいモデルを、評価用に取り分けた 598 件で測っています。終わるまで、ほかの欄を書いて待てます。',
+      ],
+      [
+        { compares: false, rows: null },
+        'モデルが学習に使っていないデータを取り分けて、測っています。データが大きいと、1 分ほどかかります。終わるまで、ほかの欄を書いて待てます。',
+      ],
+    ]
+    for (const [changed, text] of waiting) {
+      await open([{ ...measuringOf(), ...changed, unit: '件' }], [later().reply])
+      expect(screen.getByRole('status')).toHaveTextContent(text)
+      cleanup()
+    }
+  })
+
   it('測っている間もほかの欄を書け, 測り終えても書いた文は替えず, 見た結果を添えて確定する', async () => {
     const { reply, answer } = later()
     const { asked, confirmed, onOpenTheme } = await open([measuringOf()], [reply])
@@ -608,6 +626,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
       rest_rows: 2040,
       columns: [],
       reason: null,
+      unit: '行',
     }
     const taking = `/problems/${PROBLEM}/evaluation-rows`
     const refused: Answer = [502, { detail: '替えられませんでした。' }]

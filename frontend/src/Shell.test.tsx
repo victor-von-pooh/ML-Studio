@@ -4103,6 +4103,7 @@ describe('答えを確定して次の問いへ進む', () => {
       columns: ['calls'],
       reason: null,
       unsure: null,
+      unit: '行',
     }
     const passed = { evaluation_rows: 360, rest_rows: 2040, excluded_rows: 0, reason: null }
     const TITLE = '学習の前に、評価用の 360 行をデータから除く'
@@ -4205,6 +4206,31 @@ describe('答えを確定して次の問いへ進む', () => {
       }
     })
 
+    it('画像や音声のフォルダでは, 除いたフォルダに替えると書き, 「行」とは書かない', async () => {
+      const folder = { ...held, columns: [], unit: '件' }
+      show('none', false, { ...folder, others: 240, rest_rows: 1800 })
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      const shown = render(<Shell />)
+      const bar = await screen.findByTestId('held-rows')
+      expect(bar).toHaveTextContent('学習の前に、評価用の 360 件をデータから除く')
+      expect(bar).toHaveTextContent('分けて学習に使えない 240 件も一緒に除きます。')
+      expect(bar.textContent).not.toContain('行')
+      const take = { name: '評価用のデータを除いたフォルダに替える' }
+      fireEvent.click(within(bar).getByRole('button', take))
+      const note = await screen.findByTestId('held-rows-note')
+      expect(note).toHaveTextContent('1,800 件')
+      expect(note.textContent).not.toContain('行')
+      shown.unmount()
+      // フォルダの理由は, それだけで読める文なので, 前に何も足さない
+      const reason = '評価用のデータを自動では除けません。'
+      show('none', false, { ...folder, rows: 0, rest_rows: 0, reason })
+      window.history.replaceState(null, '', `/data?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
+        new RegExp(`^${reason}$`),
+      )
+    })
+
     it('評価用の行に値を入れられないときは, 理由だけを出す', async () => {
       const reason = '評価用の行が、新しいデータに見つかりません。'
       show('none', false, { ...held, rows: 0, rest_rows: 0, reason })
@@ -4289,6 +4315,19 @@ describe('答えを確定して次の問いへ進む', () => {
     })
     await screen.findByText(/1 つ目の問い/)
     expect(screen.queryByTestId('overview-note-data')).toBeNull()
+  })
+
+  it('画像や音声のフォルダから作った問題では, 引き継いだ数を「件」で出す', async () => {
+    mockProblems([second])
+    const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }
+    const theme = { ...link, order: 2, next: null, passed, unit: '件' }
+    const body = { ...derivedOverview(NEXT), name: second.name, theme }
+    studio.byId[NEXT] = { status: 200, body }
+    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+    render(<Shell />)
+    expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
+      '前の問題のデータから、評価に使う 598 件を除いた 2,402 件を引き継ぎました。',
+    )
   })
 
   it.each([

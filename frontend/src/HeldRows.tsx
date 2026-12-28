@@ -2,14 +2,15 @@ import { useId, useState } from 'react'
 
 import { Emil } from './Emil'
 import { plainClick } from './lib/click'
-import { takeHeldRows, takenText, type Held, type HeldRows } from './lib/heldRows'
+import { linkedOf, takeHeldRows, takenText, type Held, type HeldRows } from './lib/heldRows'
+import { countText, nounOf, restOf, type Unit } from './lib/units'
 import { overviewUrl } from './stages'
 import { LINK, PRIMARY, SECONDARY } from './ThemeParts'
 
 // 評価用の行を, 学習の前に問題のデータから除く部品
 
 /** 除くボタンの文 */
-const TAKE = '評価用の行を除いたデータに替える'
+const takeOf = (unit: Unit) => `${restOf(unit)}に替える`
 const TAKING = 'データを替えています。'
 
 /**
@@ -18,7 +19,7 @@ const TAKING = 'データを替えています。'
  */
 export function HeldRowsStep({
   held,
-  rows: { rows, others },
+  rows: { rows, others, unit },
   className,
 }: {
   held: Held
@@ -27,10 +28,11 @@ export function HeldRowsStep({
   className: string
 }) {
   const id = useId()
-  const count = rows.toLocaleString('ja-JP')
+  const count = countText(rows, unit)
+  const same = unit === '行' ? '評価用の行と' : ''
   const linked =
     others > 0
-      ? `評価用の行と同じ会員の行など、分けて学習に使えない ${others.toLocaleString('ja-JP')} 行も一緒に除きます。`
+      ? `${same}${linkedOf(unit)}、分けて学習に使えない ${countText(others, unit)}も一緒に除きます。`
       : ''
   return (
     <section
@@ -44,9 +46,9 @@ export function HeldRowsStep({
         </h2>
         <Emil pose={held.busy ? 'sleep' : 'point-still'} className="h-12 max-sm:hidden" />
         <div className="min-w-0 flex-[1_1_320px]">
-          <p className="text-base font-bold">{`学習の前に、評価用の ${count} 行をデータから除く`}</p>
+          <p className="text-base font-bold">{`学習の前に、評価用の ${count}をデータから除く`}</p>
           <p className="text-[15px] text-ink-2">
-            {`この問題のデータには、前のモデルと比べるために取り分けた ${count} 行が入っています。学習に使うと、その行では比べられなくなります。${linked}`}
+            {`この問題のデータには、前のモデルと比べるために取り分けた ${count}が入っています。学習に使うと、その${nounOf(unit)}では比べられなくなります。${linked}`}
           </p>
           {held.failure !== null && (
             <p role="alert" className="mt-1 text-[15px] font-medium text-critical-text">
@@ -55,12 +57,16 @@ export function HeldRowsStep({
           )}
         </div>
         <button type="button" onClick={held.take} disabled={held.busy} className={PRIMARY}>
-          {held.busy ? TAKING : TAKE}
+          {held.busy ? TAKING : takeOf(unit)}
         </button>
       </div>
     </section>
   )
 }
+
+/** 評価用の行を除けない理由 (フォルダでは, 理由の文に何が起きるかまで書いてある) */
+const untakenText = (reason: string, unit: Unit | undefined): string =>
+  unit === '件' ? reason : `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`
 
 /**
  * 評価用の行を除いたことか, 足した列の値を評価用の行に入れられないことの知らせと, 新しい行を見分けられない
@@ -72,7 +78,7 @@ export function HeldRowsNote({ held, className }: { held: Held; className: strin
     held.taken !== null
       ? takenText(held.taken)
       : reason !== null
-        ? `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`
+        ? untakenText(reason, held.found?.unit)
         : null
   // 評価用の行を除いた後のデータでも変わらないので, 除く前から出す
   const unsure = held.found?.unsure ?? null
@@ -92,9 +98,12 @@ export function HeldRowsNote({ held, className }: { held: Held; className: strin
 /** 学習に使った行が多くて比べられないときに, 評価用の行を除いたデータに替えて, 学習し直しに行くこと */
 export function TakeRowsAgain({
   project,
+  unit,
   onOpenProblem,
 }: {
   project: string
+  /** データの数え方 */
+  unit: Unit
   /** 問題のページを開く */
   onOpenProblem: () => void
 }) {
@@ -126,7 +135,7 @@ export function TakeRowsAgain({
     <>
       {failure !== null && <p role="alert">{failure}</p>}
       <button type="button" onClick={() => void take()} disabled={busy} className={SECONDARY}>
-        {busy ? TAKING : TAKE}
+        {busy ? TAKING : takeOf(unit)}
       </button>
     </>
   )
