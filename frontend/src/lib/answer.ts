@@ -188,6 +188,8 @@ export interface AnswerSource extends AnswerParts {
   result: { id: string; level: string; bundle: string | null } | null
   /** 並べて比べるモデルの数 (並べない問いでは 1) */
   models: number
+  /** 推論していないので, 並べて選べない学習の数 */
+  left_runs: number
   /** 並べたモデルから人が選んだものの, 推論の結果の識別子 (画面が足す. 選んでいなければ無い) */
   chosen?: string
   /** 答えを確定した後に, 新しい推論の結果が出たか */
@@ -306,6 +308,8 @@ export interface AnswerDraft {
   shown?: { bundle: string | null; line: string }
   /** 並べたモデルから選んだものの, 推論の結果の識別子 */
   chosen?: string
+  /** 答えを確定した問いの問い方を選んだときに見ていた, 前の答えの番号 */
+  reasked?: number
 }
 
 /** まだ何も書いていない書きかけ */
@@ -429,6 +433,20 @@ export function previousOf(source: AnswerSource): Conclusion | null {
   const question = askedOf(source)
   return question === null ? null : latestOf(question)
 }
+
+/**
+ * 選べる問い方. 答えを確定した問いでは, 答えの形が変わるので替えられないが, 新しい結果で言い切れなくなっても
+ * 先へ進めるように, 分かったことだけを残す「どうなっているか」にだけは替えられる
+ */
+export function kindsOf(source: AnswerSource): readonly QuestionKind[] {
+  const question = askedOf(source)
+  if (question === null || latestOf(question) === null) return QUESTION_KINDS
+  return question.kind === 'describe' ? ['describe'] : [question.kind, 'describe']
+}
+
+/** 前に確定した答えを見て, 問い方を選び直したか */
+export const isReasked = (source: AnswerSource, draft: AnswerDraft): boolean =>
+  draft.reasked !== undefined && draft.reasked === previousOf(source)?.version
 
 /** この問いの答えを前提にした次の問い */
 export const followingOf = (source: AnswerSource): Question[] =>
@@ -561,7 +579,7 @@ export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft 
 /**
  * 下書きに, 使う人が触った欄を重ねる. 前の結果か下書きを見て選んだ答えは, 選び直してもらうために外す.
  * 引き継ぐモデルは, 新しいモデルが替わったときだけ外す (線を直しただけで, 選んだものが戻らないように).
- * 答えを確定した問いの問い方は変えられないので, 書きかけに別の問い方が残っていても使わない
+ * 答えを確定した問いの問い方は, その答えを見て選び直したものだけを使う (確定する前に選んだものが残っていても使わない)
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -569,7 +587,8 @@ export const withSeen = (source: AnswerSource, draft: AnswerDraft): AnswerDraft 
  */
 export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   const form = { ...initialForm(source, draft.touched.kind), ...draft.touched }
-  if (previousOf(source) !== null) form.kind = askedOf(source)?.kind ?? form.kind
+  if (previousOf(source) !== null && !isReasked(source, draft))
+    form.kind = askedOf(source)?.kind ?? form.kind
   if (seenAt(draft, 'pick').result !== seenOf(source).result) form.pick = null
   return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
@@ -696,7 +715,13 @@ export function editDraft<Key extends keyof AnswerForm>(
   if (field === undefined) {
     const lined = LINE_FIELDS.find((item) => item === key)
     const shown = lined === undefined ? draft.shown : shownBefore(source, draft, lined)
-    return { ...draft, touched, ...(shown === undefined ? {} : { shown }) }
+    const reasked = key === 'kind' ? previousOf(source)?.version : draft.reasked
+    return {
+      ...draft,
+      touched,
+      ...(shown === undefined ? {} : { shown }),
+      ...(reasked === undefined ? {} : { reasked }),
+    }
   }
   // 測り終える前に続きを書いたときは, 前に見ていたもののままにする
   const seen = (isPending(source) && draft.seen[field]) || seenOf(source)
@@ -825,11 +850,13 @@ export const isHeld = (source: AnswerSource, form: AnswerForm): boolean =>
 function askedBody(source: AnswerSource, form: AnswerForm) {
   const before = askedOf(source)
   const same = before?.kind === form.kind ? before : null
+  // 「どうなっているか」に替えても, 次の問いに引き継げるように線は残す
+  const lined = form.kind === 'describe' ? before : same
   return {
     text: form.text.trim(),
     kind: form.kind,
     // 欄を出していない項目は, 前に決めた値のまま送る
-    line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : (same?.line ?? null),
+    line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : (lined?.line ?? null),
     margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : (same?.margin ?? null),
     compare: form.kind === 'choose' ? linesOf(form.compare) : (same?.compare ?? []),
   }
@@ -1195,7 +1222,7 @@ export function readDraft(project: string): AnswerDraft {
       ),
     )
     const written = RESULT_FIELDS.filter((key) => left[key] !== undefined)
-    const { given, shown, chosen } = saved as Record<string, unknown>
+    const { given, shown, chosen, reasked } = saved as Record<string, unknown>
     return {
       touched: left,
       seen: Object.fromEntries(
@@ -1204,6 +1231,7 @@ export function readDraft(project: string): AnswerDraft {
       ...(SHAPES.limits(given) ? { given: given as string[] } : {}),
       ...readShown(shown),
       ...(typeof chosen === 'string' ? { chosen } : {}),
+      ...(typeof reasked === 'number' ? { reasked } : {}),
     }
   } catch {
     return EMPTY_DRAFT

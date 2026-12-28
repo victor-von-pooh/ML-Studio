@@ -1599,6 +1599,9 @@ class Measures:
         latest = question.latest() if question else None
         if question is None or latest is None or source.renewed:
             return False
+        # 問い方を替えると答えの形が変わるので, 前の答えは使えない
+        if question.kind != asked.kind:
+            return False
         if not has_measured(latest.evidence, evidence, ("text",)):
             return False
         reply = measured.reply if measured else None

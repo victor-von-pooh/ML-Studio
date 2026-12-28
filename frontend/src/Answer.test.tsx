@@ -190,6 +190,21 @@ describe('初めての答え', () => {
   })
 })
 
+describe('推論していない学習があるとき', () => {
+  it('数と, 並べて選べるようにする道を根拠に出し, 無ければ何も出さない', async () => {
+    const { actions, unmount } = await open([sourceOf({ left_runs: 2 })])
+    const words =
+      '推論していない学習が、ほかに 2 回あります。推論すると、この画面で並べて選べます。'
+    const grounds = screen.getByRole('region', { name: '根拠' })
+    expect(grounds).toHaveTextContent(words)
+    fireEvent.click(within(grounds).getByRole('link', { name: '推論の段階を開く' }))
+    expect(actions.onOpenStage).toHaveBeenCalledWith('infer', null)
+    unmount()
+    await open([sourceOf()])
+    expect(screen.queryByText(/推論していない学習/)).toBeNull()
+  })
+})
+
 describe('答えを言い切れないとき', () => {
   const stuck: Partial<AnswerSource> = {
     result: { id: RESULT, level: 'unclear', bundle: BUNDLE },
@@ -249,9 +264,11 @@ describe('答えを言い切れないとき', () => {
       sourceOf({ ...stuck, theme, question: FIRST, renewed: true }),
     ])
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '前に確定した答えは、そのまま残っています。次の問いを書けば、前の答えのまま先へ進めます。',
+      '問い方を「どうなっているか」に替えると、今分かったことだけを新しい答えにして確定できます。前に確定した答えも残ります。',
     )
-    expect(screen.queryByRole('button', { name: /どうなっているか/ })).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '替えずに次の問いを書けば、前に確定した答えのまま先へ進めます。',
+    )
     write('分かったこと', '新しい結果から書いた文')
     write('次の問い', '休日も同じか')
     press('次の問いへ進む')

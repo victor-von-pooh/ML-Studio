@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
-from ml_studio.theme_candidates import lines_up
+from ml_studio.theme_candidates import left_runs, lines_up
 from ml_studio.theme_current import is_forecast
 from ml_studio.theme_drafts import (
     Settings,
@@ -882,6 +882,30 @@ def add_answer_routes(
 
         return body
 
+    async def read_left(problem: str, source: Source) -> int:
+        """
+        推論していないので, 答えの元に選べない学習の数を読む関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        source: Source
+            答えの元にするもの
+
+        Returns
+        ----------
+        count: int
+            left_runs の値. 実験の一覧を読めなければ 0
+        """
+        stages = problems.client.for_request(problems.seconds)
+        try:
+            jobs = await stages.get("train", "/jobs")
+        except StageError:
+            return 0
+
+        return left_runs(jobs, problem, source)
+
     async def read_classes(detail: Mapping[str, Any]) -> list[dict[str, str]]:
         """
         画像を塗り分けるモデルの, 測るクラスの選択肢を読む関数
@@ -1087,7 +1111,8 @@ def add_answer_routes(
             result (答えの元にした推論の結果の id と level (判定の色) と
             bundle (推論したモデルの推論パッケージの識別子). 方策の問題では,
             学習し終えた実験の id だけ. 無ければ None), models (並べて比べるモデル
-            の数. 並べない問いでは 1 以下),
+            の数. 並べない問いでは 1 以下), left_runs (推論していないので並べて選
+            べない学習の数. 並べない問いでは 0),
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
@@ -1121,6 +1146,7 @@ def add_answer_routes(
         waits = (
             sided or trial or is_measured(attached, source) or bool(metrics)
         )
+        lined = waits and not (sided or trial)
         parts = UNFILLED
         if not waits:
             kind = (
@@ -1175,10 +1201,13 @@ def add_answer_routes(
             ),
             "models": (
                 len(source.models)
-                if lines_up(source, method == PERIOD_METHOD)
-                and waits
-                and not (sided or trial)
+                if lines_up(source, method == PERIOD_METHOD) and lined
                 else 1
+            ),
+            "left_runs": (
+                await read_left(problem, source)
+                if source.models and method != PERIOD_METHOD and lined
+                else 0
             ),
             "renewed": source.renewed,
             "measures": waits,

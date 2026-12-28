@@ -710,6 +710,12 @@ def test_added_images_are_not_sure(answers: Folding) -> None:
     assert KEEP_ITEMS in undecided and "番号の列" not in undecided
     usable = answers.measured(problem, line=0.5)
     assert usable["draft"]["verdict"] == "unclear"
+    # 知らせのとおり, 足したまま学習してよく, 答えは「条件付き」までになる
+    assert usable["verdicts"] == ["unclear", "bad"]
+    for note in (UNSURE_ITEMS, UNTRACED_ITEMS):
+        assert "足したデータなら、" in note and "かまいません。" in note
+        assert "「使ってよいか」の答えは「条件付き」までになります。" in note
+        assert "足したつもりが無ければ、前の問題と同じフォルダに戻し" in note
 
 
 def test_removed_images_are_sure(answers: Folding) -> None:
