@@ -181,7 +181,8 @@ def invalid_text(errors: Sequence[Any]) -> str:
     elif kind == "greater_than_equal":
         detail = f"{label}は {context['ge']:g} 以上の数にしてください。"
     else:
-        detail = f"{label}の値が正しくありません。{own}"
+        value = label if label.endswith("の値") else f"{label}の値"
+        detail = f"{value}が正しくありません。{own}"
 
     return detail
 

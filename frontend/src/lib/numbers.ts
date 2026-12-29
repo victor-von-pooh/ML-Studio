@@ -1,7 +1,6 @@
 import type { NameTable } from './names'
 import {
   latestOf,
-  numberOf,
   questionNameOf,
   sameValue,
   tablesOf,
@@ -66,8 +65,32 @@ const MOST_ROWS = 200
 
 const isBlank = (value: string) => value.trim() === ''
 
+/** 数の書き方. 「,」は, 3 桁ごとの区切りとして正しい位置にあるときだけ許す */
+const NUMBER = /^[+-]?((\d+|[1-9]\d{0,2}(,\d{3})+)(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i
+
+/**
+ * 欄の文を数にする (空は null, 数でなければ undefined)
+ *
+ * 誤った数を残すほうが断るより悪いので, 決まった書き方だけを読む. ほかの欄で使う `numberOf` は, 小数点に「,」を
+ * 使う「0,74」を 74 と, 注の番号が付いた「0.74¹」を 0.741 と読む
+ */
+export function readNumber(value: string): number | null | undefined {
+  const text = value
+    .trim()
+    .replaceAll(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replaceAll('\u2212', '-')
+  if (text === '') return null
+  const found = NUMBER.test(text) ? Number(text.replaceAll(',', '')) : Number.NaN
+  return Number.isFinite(found) ? found : undefined
+}
+
 /** 何も書いていない行か (確定するときは, 無いものとする) */
 export const isBlankLine = (line: NumberLine) => LINE_KEYS.every((key) => isBlank(line[key]))
+
+/** 書いた物が 1 つも無い数の表か (消えても困らないもの) */
+export const isBlankForm = (form: NumbersForm): boolean =>
+  [form.what, form.how, form.unit, form.counted, form.measured_on, form.pasted].every(isBlank) &&
+  form.rows.every(isBlankLine)
 
 /** 残した数の表を, 直せるように欄の値へ戻す */
 export const numbersFormOf = (numbers: Numbers): NumbersForm => {
@@ -96,10 +119,10 @@ export function numbersBody(form: NumbersForm): Numbers {
     .filter((line) => !isBlankLine(line))
     .map((line): NumberRow => ({
       name: line.name.trim(),
-      value: numberOf(line.value) ?? Number.NaN,
-      low: numberOf(line.low) ?? null,
-      high: numberOf(line.high) ?? null,
-      count: numberOf(line.count) ?? null,
+      value: readNumber(line.value) ?? Number.NaN,
+      low: readNumber(line.low) ?? null,
+      high: readNumber(line.high) ?? null,
+      count: readNumber(line.count) ?? null,
     }))
   return {
     what: form.what.trim(),
@@ -166,7 +189,7 @@ export interface NumbersErrors {
 
 /** 1 行の足りない所 (1 つずつ直せるように, 初めの 1 つだけを返す. 無ければ null) */
 function lineError(line: NumberLine, others: readonly string[]): LineError | null {
-  const [value, low, high, count] = [line.value, line.low, line.high, line.count].map(numberOf)
+  const [value, low, high, count] = [line.value, line.low, line.high, line.count].map(readNumber)
   const name = line.name.trim()
   if (name === '') return { key: 'name', text: '何の値かが分かる名前を書いてください。' }
   if (others.includes(name))
@@ -235,11 +258,10 @@ interface PastedLine {
 }
 
 /**
- * 貼り付けた文を行と欄に分ける. タブがあればタブで, 無ければ「,」で分ける. 表計算ソフトは, 改行か区切りの入った
+ * 貼り付けた文を, 渡した文字 (タブか「,」) で行と欄に分ける. 表計算ソフトは, 改行か区切りの入った
  * 欄を「"」で囲むので, その中の改行と区切りは欄の中身とする
  */
-function pastedLines(text: string): PastedLine[] {
-  const mark = text.includes('\t') ? '\t' : ','
+function pastedLines(text: string, mark: string): PastedLine[] {
   const lines: PastedLine[] = []
   let line: PastedLine = { raw: '', cells: [''] }
   let quoted = false
@@ -272,19 +294,72 @@ function pastedLines(text: string): PastedLine[] {
     .filter(({ cells }) => cells.some((cell) => cell !== ''))
 }
 
-/** 見出しの行か (名前のほかの欄に数字が 1 つも無い. 「12万」のような読めない数を, 見出しと取り違えないため) */
+/**
+ * 見出しの行か. 値の欄が数でなく, 名前のほかの欄に, 数字の無い語がある
+ *
+ * 値の欄だけに数字の入った語がある行 (「駅前」と「12万」) は, 読めない数かもしれないので見出しとは見ない.
+ * 「F1」「標準偏差」「件数」のように, 後ろの欄が語なら見出しと見る
+ */
 function isHeading({ cells }: PastedLine): boolean {
-  const rest = cells.slice(1).filter((cell) => cell !== '')
-  return rest.length > 0 && rest.every((cell) => !/\d/.test(cell.normalize('NFKC')))
+  const [, value = '', ...rest] = cells
+  return (
+    typeof readNumber(value) !== 'number' &&
+    [value, ...rest].some((cell) => cell !== '' && !/\d/.test(cell.normalize('NFKC')))
+  )
+}
+
+/** 3 列目から後の見出しに使われる語. ほかの語なら, 列の意味が違うおそれがある */
+const HEADINGS = {
+  low: /下|最小|low|min/i,
+  high: /上|最大|upp|high|max/i,
+  count: /数|^n$|count|size/i,
+} as const
+
+/**
+ * 見出しから, 3 列目から後が下, 上, 件数の順でないと分かるときに, その理由を返す (合っているか, 見出しが空なら null)
+ *
+ * 「標準偏差」と「件数」の列を幅の下と上として読むと, 正しそうに見える偽の幅が残るため
+ */
+function headingReason({ cells }: PastedLine): string | null {
+  const [, , ...rest] = LINE_KEYS
+  const at = rest.findIndex((key, index) => {
+    const cell = (cells[index + 2] ?? '').normalize('NFKC')
+    return cell !== '' && !HEADINGS[key].test(cell)
+  })
+  return at < 0
+    ? null
+    : `見出しの ${at + 3} 列目が「${cells[at + 2]}」です。${at + 3} 列目には「${LINE_LABELS[rest[at]!]}」を入れてください。要らない列は消してください。`
+}
+
+/** 「,」区切りの行で, 3 桁ごとの「,」が列の区切りと混ざっているおそれがあるか */
+function isGrouped({ cells }: PastedLine): boolean {
+  const joined = cells.some(
+    (cell, index) =>
+      index > 0 && /^[+-]?[1-9]\d{0,2}$/.test(cell) && /^\d{3}$/.test(cells[index + 1] ?? ''),
+  )
+  const [value, low, high] = cells.slice(1, 4).map(readNumber)
+  // 値が下と上の間にあれば, 列の区切りとして意味が通る (「500,400,600」)
+  const fits =
+    cells.length <= LINE_KEYS.length &&
+    !cells.slice(2).some((cell) => /^0\d{2}$/.test(cell)) &&
+    value != null &&
+    low != null &&
+    high != null &&
+    low <= value &&
+    value <= high
+  return joined && !fits
 }
 
 /** 貼り付けた行を読めない理由 (読めれば null) */
-function unreadReason({ cells }: PastedLine): string | null {
+function unreadReason(line: PastedLine, mark: string): string | null {
+  const { cells } = line
+  if (mark === ',' && isGrouped(line))
+    return '「1,204」のような 3 桁ごとの「,」が、列の区切りと見分けられません。数の中の「,」を消してください。'
   if (cells.slice(LINE_KEYS.length).some((cell) => cell !== ''))
     return `列が ${cells.length} 個あります。${LINE_KEYS.length} 個までにしてください。`
   if (isBlank(cells[0] ?? '')) return '名前がありません。'
   if (isBlank(cells[1] ?? '')) return '値がありません。'
-  const at = cells.findIndex((cell, index) => index > 0 && numberOf(cell) === undefined)
+  const at = cells.findIndex((cell, index) => index > 0 && readNumber(cell) === undefined)
   return at < 0 ? null : `${LINE_LABELS[LINE_KEYS[at]!]}の${unreadNumber(cells[at]!)}`
 }
 
@@ -293,6 +368,8 @@ export interface Pasted {
   rows: NumberLine[]
   /** 見出しとして飛ばした行 (無ければ null) */
   heading: string | null
+  /** 見出しと列の意味が合わず, 1 行も読まなかった理由 (無ければ null) */
+  refused: string | null
   /** 読めなかった行と, その理由 */
   unread: { raw: string; reason: string }[]
 }
@@ -300,18 +377,21 @@ export interface Pasted {
 /**
  * 表計算ソフトから貼り付けた文を, 数の表の行にする. 列は名前, 値, 下, 上, 件数の順で, 後ろの列は無くてもよい
  *
- * 読めない行は捨てずに, 理由を付けて返す
+ * 読めない行は捨てずに, 理由を付けて返す. 見出しから列の順が違うと分かれば, 誤った数にしないように 1 行も読まない
  *
  * @param text - 貼り付けた文 (タブか「,」区切り)
  */
 export function readPasted(text: string): Pasted {
-  const lines = pastedLines(text)
+  const mark = text.includes('\t') ? '\t' : ','
+  const lines = pastedLines(text, mark)
   const [first] = lines
   const heading = first !== undefined && isHeading(first) ? first : null
-  const read: Pasted = { rows: [], heading: heading?.raw ?? null, unread: [] }
+  const refused = heading === null ? null : headingReason(heading)
+  const read: Pasted = { rows: [], heading: heading?.raw ?? null, refused, unread: [] }
+  if (refused !== null) return read
   for (const line of lines) {
     if (line === heading) continue
-    const reason = unreadReason(line)
+    const reason = unreadReason(line, mark)
     if (reason !== null) read.unread.push({ raw: line.raw, reason })
     else {
       const [name = '', value = '', low = '', high = '', count = ''] = line.cells

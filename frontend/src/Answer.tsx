@@ -17,6 +17,7 @@ import {
   formErrors,
   formOf,
   groundOf,
+  hasUnsentTables,
   isAdding,
   isHeld,
   isPending,
@@ -1233,6 +1234,11 @@ function Ready({
             checked={checked}
             onChange={(value) => change('tables', value)}
           />
+        )}
+        {hasUnsentTables(form) && (
+          <Alert title="書いた数の表は、このままでは残りません。">
+            <p>{`数の表を残せるのは、問い方が「${nameOf(names?.question_kinds, 'describe')}」の答えだけです。残したいときは、確定する前に問い方を戻してください。`}</p>
+          </Alert>
         )}
       </Card>
 
