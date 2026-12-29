@@ -6,6 +6,7 @@ import {
   isNumbersForm,
   isSameTables,
   isTableText,
+  joinPasted,
   numbersBody,
   numbersErrors,
   numbersEvidence,
@@ -39,6 +40,7 @@ describe('表計算ソフトから貼り付けた文', () => {
       assumed: [],
       refused: null,
       unread: [],
+      left: '',
     })
   })
 
@@ -72,21 +74,32 @@ describe('表計算ソフトから貼り付けた文', () => {
     ['batch size', 'モデル\t正解率\t下限\t上限\tbatch size\nA\t0.74\t0.7\t0.78\t32', 5],
     ['時間 (min)', 'モデル,正解率,時間 (min)\nA,0.74,12', 3],
     ['下がり幅', 'モデル,正解率,下がり幅,上がり幅\nA,0.74,0.1,0.9', 3],
+    ['Size (MB)', 'model\tacc\tSize (MB)\nA\t0.74\t98', 3],
+    ['size', 'model\tacc\tsize\nA\t0.74\t98', 3],
+    ['数値', '層\t正解率\t数値\nA\t0.74\t98', 3],
+    ['count/s', '層\t正解率\tcount/s\nA\t0.74\t98', 3],
+    ['n=5', '層\t正解率\tn=5\nA\t0.74\t98', 3],
+    ['2024', 'モデル\t正解率\t2024\t2025\nA\t0.74\t0.7\t0.9', 3],
+    ['±', '層\t正解率\t±\tn\nA\t0.74\t0.02\t100', 3],
+    ['±', 'モデル\tF1\t±\t#\nA\t0.74\t0.02\t100', 3],
+    ['標準偏差', 'モデル\tF1\t標準偏差\t2025\nA\t0.74\t0.02\t100', 3],
+    ['2.5%', '\tmean\t2.5%\t97.5%\nA\t0.74\t0.7\t0.78', 3],
+    ['95%信頼区間', '層\t正解率\t95%信頼区間\t\t件数\nA\t0.74\t0.7\t0.78\t100', 3],
   ])('「%s」の列は推測せず, 1 行も読まない', (word, text, at) => {
-    expect(readPasted(text)).toEqual({
-      rows: [],
-      headings: [],
-      assumed: [],
-      unread: [],
-      refused: `見出しの ${at} 列目「${word}」が、下、上、件数のどれか分かりません。どれかの列なら見出しを「下」「上」「件数」に書き替え、違うなら列ごと消してください。`,
-    })
+    const { refused, ...others } = readPasted(text)
+    expect(refused).toContain(
+      `を見出しと見ましたが、${at} 列目の「${word}」が、下、上、件数のどれか分かりません。どれかの列なら見出しを「下」「上」「件数」に書き替え、違うなら列ごと消してください。`,
+    )
+    expect(others).toEqual({ rows: [], headings: [], assumed: [], unread: [], left: text })
   })
 
   it('同じ欄の列が 2 つあるか, 値の列に幅があれば, 1 行も読まない', () => {
     const refused = (heading: string) => readPasted(`${heading}\nA\t3\t1\t4`).refused
-    expect(refused('層\t平均\t最小\t下限')).toMatch(/^見出しに「下」の列が 2 つあります。/)
+    expect(refused('層\t平均\t最小\t下限')).toMatch(
+      /^見出しの「層\t平均\t最小\t下限」に、「下」の列が 2 つあります。/,
+    )
     expect(refused('層\t下限\t上限\t件数')).toBe(
-      '見出しの 2 列目が「下限」です。2 列目には値を入れてください。',
+      '見出しの「層\t下限\t上限\t件数」の 2 列目が「下限」です。2 列目には値を入れてください。',
     )
     // 後ろに列が無ければ, 最大や最小が値そのもの
     expect(readPasted('店\t最大\nA\t3').rows).toEqual([line('A', '3')])
@@ -133,13 +146,54 @@ describe('表計算ソフトから貼り付けた文', () => {
     ])
   })
 
-  it('値の欠けた行は, 初めの行でも途中の行でも見出しと見ない', () => {
-    const { rows, headings, unread } = readPasted(
-      '駅前\t-\t9\t15\t31\n北口\t3\tNA\tNaN\n郊外\t12\t9\t15\t31\n東口\t不明\t\t\n西口\t7\t不明\t不明',
-    )
-    expect(rows).toEqual([line('郊外', '12', '9', '15', '31')])
-    expect(headings).toEqual([])
-    expect(unread.map(({ raw }) => raw.split('\t')[0])).toEqual(['駅前', '北口', '東口', '西口'])
+  it('値の欠けた行は, 初めの行でも途中の行でも見出しと見ず, ほかの行は読む', () => {
+    const gone = ['-', 'N/A', '#DIV/0!', '#N/A', '未測定', '不明']
+    const text = [
+      '駅前\t-\t9\t15\t31',
+      ...gone.map((cell) => `${cell}の店\t${cell}\t${cell}\t${cell}`),
+      '郊外\t12\t9\t15\t31',
+      ...gone.map((cell) => `${cell}の町\t7\t${cell}\t${cell}`),
+    ]
+    for (const heading of [[], ['店\t回数\t下\t上\t日数']]) {
+      const { rows, headings, unread } = readPasted([...heading, ...text].join('\n'))
+      expect(rows).toEqual([line('郊外', '12', '9', '15', '31')])
+      expect(headings).toEqual(heading)
+      expect(unread.map(({ raw }) => raw)).toEqual(text.filter((raw) => !raw.startsWith('郊外')))
+    }
+    expect(readPasted('店\t回数\nA\t休み\nB\t7')).toMatchObject({
+      rows: [line('B', '7')],
+      unread: [{ raw: 'A\t休み' }],
+    })
+  })
+
+  it('読めない行は見出しごと残し, 直して読み直しても列の意味を変えない', () => {
+    // 直さずに読み直しても, 同じ理由で断る
+    const bare = '層\t正解率\nA\t0.74\t0.02\t100'
+    expect(readPasted(bare).left).toBe(bare)
+    const text = '店\t回数\t件数\t上限\t下限\nA\t500\t31\t600\t400\nB\t約500\t31\t600\t400'
+    const { rows, left } = readPasted(text)
+    expect(rows).toEqual([line('A', '500', '400', '600', '31')])
+    expect(left).toBe('店\t回数\t件数\t上限\t下限\nB\t約500\t31\t600\t400')
+    expect(readPasted(left.replace('約', ''))).toMatchObject({
+      rows: [line('B', '500', '400', '600', '31')],
+      left: '',
+    })
+    // 読めない行の無い見出しは残さない
+    expect(readPasted('約\t約1\n店\t回数\t件数\nA\t3\t31').left).toBe('約\t約1')
+  })
+
+  it('残った文どうしは, 見出しの無い行がもう一方の見出しで読まれないようにつなぐ', () => {
+    const headed = '店\t回数\t件数\nB\t約5\t31'
+    const plain = 'C\t約3\t1\t4'
+    const joined = `${plain}\n${headed}`
+    expect(joinPasted(headed, plain)).toBe(joined)
+    expect(joinPasted(plain, headed)).toBe(joined)
+    expect(joinPasted('', headed)).toBe(headed)
+    expect(joinPasted('', '')).toBe('')
+    expect(readPasted(joined.replaceAll('約', '')).rows).toEqual([
+      line('C', '3', '1', '4'),
+      line('B', '5', '', '', '31'),
+    ])
   })
 
   it('全角の数字が入った行も, 見出しとは見ない', () => {

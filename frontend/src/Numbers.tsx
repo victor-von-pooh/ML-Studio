@@ -10,6 +10,7 @@ import {
   LINE_LABELS,
   isBlankLine,
   isTableText,
+  joinPasted,
   numbersErrors,
   readPasted,
   type NumberLine,
@@ -313,16 +314,12 @@ function NumbersField({
   const read = (text: string, kept: string) => {
     const found = readPasted(text)
     setPasted(found)
-    const left = [
-      kept.trimEnd(),
-      ...(found.refused === null ? found.unread.map((item) => item.raw) : [text.trimEnd()]),
-    ]
     change({
       rows:
         found.rows.length === 0
           ? form.rows
           : [...form.rows.filter((line) => !isBlankLine(line)), ...found.rows],
-      pasted: left.filter((line) => line !== '').join('\n'),
+      pasted: joinPasted(kept, found.left),
     })
   }
   return (

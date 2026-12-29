@@ -251,8 +251,10 @@ describe('表計算ソフトからの貼り付け', () => {
     expect(field.getByRole('status')).toHaveTextContent(
       '読めなかった行が 1 行あります。上の欄に残したので、直してからもう一度足してください。「郊外 約30」: 値の「約30」を数として読めません。',
     )
-    expect(box(PASTE)).toHaveValue('郊外\t約30')
-    write(PASTE, '郊外\t30')
+    // 列の意味を決めた見出しも一緒に残す
+    const heading = '店\t回数\t下\t上\t日数'
+    expect(box(PASTE)).toHaveValue(`${heading}\n郊外\t約30`)
+    write(PASTE, `${heading}\n郊外\t30`)
     press(READ)
     expect(box('1 行目の名前')).toHaveValue('駅前')
     expect(box('2 行目の値')).toHaveValue('30')
@@ -266,7 +268,7 @@ describe('表計算ソフトからの貼り付け', () => {
     write(PASTE, text)
     press(READ)
     expect(within(screen.getByTestId('numbers-field')).getByRole('status')).toHaveTextContent(
-      /^1 行も足していません。見出しの 3 列目「標準偏差」が、下、上、件数のどれか分かりません。/,
+      /^1 行も足していません。「層 正解率 標準偏差 件数」を見出しと見ましたが、3 列目の「標準偏差」が、下、上、件数のどれか分かりません。/,
     )
     expect(box(PASTE)).toHaveValue(text)
     expect(box('1 行目の名前')).toHaveValue('')
