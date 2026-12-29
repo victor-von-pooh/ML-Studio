@@ -12,8 +12,10 @@ import {
   isMeasured,
   isTableText,
   joinPasted,
+  measuredNumber,
   numbersErrors,
   readPasted,
+  writtenNumber,
   type AnswerTable,
   type NumberLine,
   type NumbersForm,
@@ -25,12 +27,6 @@ import { Field, FieldError, LINK, SECONDARY, TextArea, TextInput } from './Theme
 
 // 答えの根拠にする数の表. 見せる表と書く欄を, 答えと次の問いを決める画面と, テーマの画面で使う. ML-Studio が
 // 測った表は, 答えを書く画面でも見せるだけにする
-
-/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は, 0 に見えないように 1e-25 の形で出す) */
-const shown = (value: number) =>
-  value !== 0 && Math.abs(value) < 1e-6
-    ? String(value)
-    : (value || 0).toLocaleString('ja-JP', { maximumFractionDigits: 20 })
 
 /** 書いていない欄 */
 const NONE = <span className="text-[13px] text-ink-3">なし</span>
@@ -65,6 +61,7 @@ function LayerDetails({ source }: { source: LayerSource }) {
 export function NumbersTable({ numbers }: { numbers: Numbers }) {
   const names = useScreenNames()
   const { what, how, origin, unit, counted, measured_on: measuredOn, rows, source } = numbers
+  const shown = source === null ? writtenNumber : measuredNumber(rows)
   const ranged = rows.some((row) => row.low !== null)
   const sized = rows.some((row) => row.count !== null)
   const head = 'pb-1.5 pr-4 font-normal'
@@ -108,7 +105,9 @@ export function NumbersTable({ numbers }: { numbers: Numbers }) {
                     : `${shown(row.low)}〜${shown(row.high)}`}
                 </td>
               )}
-              {sized && <td className={cell}>{row.count === null ? NONE : shown(row.count)}</td>}
+              {sized && (
+                <td className={cell}>{row.count === null ? NONE : writtenNumber(row.count)}</td>
+              )}
             </tr>
           ))}
         </tbody>

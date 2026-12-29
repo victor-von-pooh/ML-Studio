@@ -93,6 +93,43 @@ export function readNumber(value: string): number | null | undefined {
   return Number.isFinite(found) ? found : undefined
 }
 
+/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は, 0 に見えないように 1e-25 の形で出す) */
+export const writtenNumber = (value: number) =>
+  value !== 0 && Math.abs(value) < 1e-6
+    ? String(value)
+    : (value || 0).toLocaleString('ja-JP', { maximumFractionDigits: 20 })
+
+/** 桁をそろえても 0 や同じ数に見えるときに, 足す桁の上限 */
+const EXTRA_DIGITS = 6
+
+/**
+ * 測った表の数の出し方を決める. 測った数は 16 桁あり, そのままでは行どうしを見比べられないので, 表の全ての値と
+ * 幅を同じ桁に丸める. 有効数字は, 最も大きい数で 3 桁 (1 までの数だけの表では, 割合と同じく小数 3 桁から). 整数の
+ * 桁は丸めない. 0 でない数が 0 に見えるか, 幅の両端が同じ数に見える間は, 桁を足す. 送る数と残す数は丸めない
+ */
+export function measuredNumber(rows: readonly NumberRow[]): (value: number) => string {
+  const pairs = rows.map(({ value, low, high }) => [value, low ?? value, high ?? value] as const)
+  const largest = Math.max(...pairs.flat().map(Math.abs))
+  if (!(largest >= 1e-6)) return (value) => (value || 0).toPrecision(3).replace(/^0\.00$/, '0')
+  const wanted = Math.max(2 - Math.floor(Math.log10(largest)), largest <= 1 ? 3 : 0)
+  const shownWith = (digits: number) => (value: number) =>
+    (Number(value.toFixed(digits)) || 0).toLocaleString('ja-JP', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })
+  const hides = (digits: number) => {
+    const shown = shownWith(digits)
+    return pairs.some(
+      ([value, low, high]) =>
+        [value, low, high].some((item) => item !== 0 && shown(item) === shown(0)) ||
+        (low !== high && shown(low) === shown(high)),
+    )
+  }
+  const extra = Array.from({ length: EXTRA_DIGITS }, (_, more) => more)
+  const more = extra.find((item) => !hides(wanted + item)) ?? EXTRA_DIGITS
+  return shownWith(wanted + more)
+}
+
 /** 何も書いていない行か (確定するときは, 無いものとする) */
 export const isBlankLine = (line: NumberLine) => LINE_KEYS.every((key) => isBlank(line[key]))
 
