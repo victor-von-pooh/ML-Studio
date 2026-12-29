@@ -611,7 +611,7 @@ async def clear_held(
     held: list[Evaluation],
     rows: ProblemRows,
     cleared: Optional[Cleared] = None,
-    sure: bool = False,
+    doubts: Optional[list[str]] = None,
 ) -> tuple[Optional[Cleared], list[str]]:
     """
     データから, 渡した評価に使う行を全て除く関数
@@ -628,9 +628,9 @@ async def clear_held(
         データ
     cleared: Optional[Cleared] = None
         rows から, 別の評価に使う行を先に除いてあれば, その後のデータ
-    sure: bool = False
-        同じ行が見つかったときの理由だけを返すか. 入っているかを見分けられないことは返
-        さない
+    doubts: Optional[list[str]] = None
+        渡せば, 同じ行が見つかったのではなく, 入っているかを見分けられないだけの理由を,
+        返す代わりにここへ足す
 
     Returns
     ----------
@@ -640,6 +640,7 @@ async def clear_held(
     """
     rows = cleared.rows if cleared else rows
     reasons: list[str] = []
+    doubts = reasons if doubts is None else doubts
     while True:
         # そこから取り分けたと分かる評価を先に除く. 残りの行の表を続けてたどれるので,
         # 行を見比べずに済む
@@ -666,14 +667,13 @@ async def clear_held(
                 drop_rows, rows, item, item.set_aside, place
             )
         except Undropped as error:
-            if error.found or not sure:
-                reasons.append(error.words)
+            (reasons if error.found else doubts).append(error.words)
             continue
         if taken is None:
             continue
-        if taken.unsure and not sure:
+        if taken.unsure:
             words = worded(UNSURE_HELD, data_unit(item.data))
-            reasons.append(words.format(named(item), f"{taken.unsure:,}"))
+            doubts.append(words.format(named(item), f"{taken.unsure:,}"))
         if not taken.dropped:
             continue
         if cleared is not None:

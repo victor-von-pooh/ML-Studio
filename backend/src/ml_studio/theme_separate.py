@@ -182,7 +182,8 @@ COLUMNS_RESET = (
 # 数 (分けてもらえたか, 理由があって 1 行も除けなければ None). failed は, 推論の段階が答え
 # なくて, 問いの評価に使う行が入っているかを確かめられなかったか. seen は, 入っていないか
 # を見た評価の行の中身の値. said は, 問いの記録と同じデータのときの, 記録に書いてある理由
-# (passed の left)
+# (passed の left). doubts は, 中身で見分けた後も, 問いの評価に使う行が残っているかもしれ
+# ない理由
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
@@ -201,6 +202,7 @@ class Found(NamedTuple):
     failed: bool = False
     seen: frozenset[str] = frozenset()
     said: Optional[str] = None
+    doubts: tuple[str, ...] = ()
 
 
 # 評価に使う行を除いて学習する問い. used は問いの評価に取り分けた行の表, made は取り分け
@@ -742,7 +744,7 @@ def passed_record(record: Separated, held: int) -> Passed:
     record: Separated
         除き直した記録
     held: int
-        除いた評価に使う行の数
+        除いた評価に使う行の数. 1 行も入っていなければ 0
 
     Returns
     ----------
@@ -751,7 +753,7 @@ def passed_record(record: Separated, held: int) -> Passed:
     """
     passed = Passed(
         evaluation_digest=record.set_aside_digest,
-        evaluation_rows=held,
+        evaluation_rows=held or None,
         rest_rows=record.rest_rows,
         excluded_rows=0,
     )
@@ -1043,7 +1045,12 @@ class Separating:
             rows = ProblemRows(record.rest, record.rest_digest, rows.targets)
         # 使う人が入れたデータでは, 見つからない行を, 値が変わったせいとは言えない
         cleared, left = await clear_held(
-            self.store, theme, others, rows, found.cleared, not handed
+            self.store,
+            theme,
+            others,
+            rows,
+            found.cleared,
+            None if handed else [],
         )
         counts = [
             item.set_aside.evaluation_rows for item in others if item.set_aside
@@ -1109,23 +1116,28 @@ class Separating:
             if not is_gone(error):
                 raise
             found = found._replace(total=made.evaluation_rows)
-        if found.separated or found.columns or found.unit != ROWS:
+        if found.separated or found.columns:
             return found
-        # 見分けられない行のことは, 別の文 (unsure) から出る
-        told = found.unsure > 0
+        if found.unit != ROWS and found.reason:
+            return found
+        doubts: list[str] = []
         cleared, left = await clear_held(
             self.store,
             open_theme(stored, None),
             [evaluation],
             rows,
             None,
-            told,
+            doubts,
         )
+        if not found.unsure:
+            # 数があれば, 見分けられない行のことは, 別の文 (unsure) から出る
+            left.extend(doubts)
         found = found._replace(
             cleared=cleared,
             left=tuple(left),
             # 除けない理由があって 1 行も除いていなければ, 残っているとみなす
             own=cleared.dropped if cleared else None if left else 0,
+            doubts=tuple(doubts),
         )
 
         return found
@@ -1379,13 +1391,15 @@ def settle_found(
         # 問いの記録と同じデータからさらに除くのなら, 前に除いた行の数に足す
         passed = before.model_copy(update={} if told else empty)
         known = asked.made is None or fresh or found.own is not None
-        if not known:
-            # 問いの評価に使う行が残っているのに, 除いて渡したとは書けない
+        if not known or (found.doubts and not fresh):
+            # 問いの評価に使う行が残っているか, 残っているかもしれないのに, 除いて渡した
+            # とは書けない
             names = ("evaluation_digest", "evaluation_rows", "rest_rows")
             gone = dict.fromkeys((*names, "excluded_rows"))
             passed = passed.model_copy(update=gone)
-            if found.columns or unit != ROWS:
+            if found.columns or (unit != ROWS and found.reason):
                 left.insert(0, kept_reason(asked, found))
+            left = [*unsaid(found.doubts, "".join(left)), *left]
         elif not fresh and before.evaluation_digest is not None:
             passed = passed.model_copy(update=excluded)
         handed, rows = Handed(None, passed, separated), None
@@ -1399,7 +1413,8 @@ def settle_found(
         rows = cleared.rows
         dropped = handed.passed.dropped_rows if handed.passed else None
         # 問いの評価に使う行の数があれば, ほかの評価の数には足さない
-        counted = (found.own or 0) if before.evaluation_digest else 0
+        owned = handed.passed.evaluation_digest if handed.passed else None
+        counted = (found.own or 0) if owned else 0
         cleared = cleared._replace(
             dropped=cleared.dropped + (dropped or 0) - counted
         )
