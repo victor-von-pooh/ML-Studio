@@ -18,6 +18,7 @@ from ml_studio.theme_records import (
     Inherited,
     Question,
     Theme,
+    ancestors,
 )
 from ml_studio.theme_store import ThemeError
 
@@ -218,6 +219,9 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     """
     前のモデルを引き継ぐ問いを返す関数
 
+    直接の前提にモデルが無ければ, その前提へさかのぼる. モデルを作らずに答えた問いを
+    間に挟んでも, その前のモデルと比べられるようにするため
+
     Parameters
     ----------
     theme: Theme
@@ -228,22 +232,20 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     Returns
     ----------
     previous: Optional[Question]
-        前提にした問いのうち, 答えの根拠に推論の結果 (方策を比べる問いでは, 学習
-        した実験) がある最初のもの. 問題を作ったときにモデルを引き継いだ問いがあ
-        れば, それを先に見る. 無ければ None
+        前提をさかのぼって着く問いのうち, 答えの根拠に推論の結果 (方策を比べる問い
+        では, 学習した実験) がある一番近いもの. 問題を作ったときにモデルを引き継い
+        だ問いがあれば, それを先に見る. 無ければ None
     """
     kept = question.inherited
     asked = sorted(
-        (item.question for item in question.premises),
-        key=lambda item: kept is None or item != kept.question,
+        ancestors(theme, question),
+        key=lambda item: kept is None or item.id != kept.question,
     )
-    premises = [theme.question(item) for item in asked]
     previous = next(
         (
             item
-            for item in premises
-            if item is not None
-            and (latest := item.latest()) is not None
+            for item in asked
+            if (latest := item.latest()) is not None
             and evidence_model(
                 latest.evidence, None, learns_policies(theme, item)
             )

@@ -25,12 +25,13 @@ from ml_studio.stages import (
     text,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_models import chosen_previous
+from ml_studio.theme_models import chosen_previous, previous_model
 from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
     EvaluationData,
     Question,
     Theme,
+    ancestors,
     filled,
     shared_evaluation,
 )
@@ -95,6 +96,9 @@ def source_problem(
     """
     次の問いの問題が, 答えとデータを引き継ぐ元の問題を選ぶ関数
 
+    比べる相手にするモデルを作った問題を先に選ぶ. 別の問題から始めると, 使う人が変えた
+    所のほかにもデータや設定が違い, 比べた差が何の差か分からなくなる
+
     Parameters
     ----------
     theme: Theme
@@ -107,15 +111,15 @@ def source_problem(
     Returns
     ----------
     source: Optional[str]
-        前提の問いの問題. その答えで前のモデルを引き継ぐと選んでいれば, 前の
-        モデルを作った問題. 消えていれば, ほかの問いの問題のうち最も後のもの.
-        どれも残っていなければ None
+        比べる相手にするモデル (previous_model) を作った問題. そのモデルが無けれ
+        ば, 前提をさかのぼって着く一番近い問いの問題. どちらも消えていれば, ほかの
+        問いの問題のうち最も後のもの. どれも残っていなければ None
     """
-    asked: list[Optional[str]] = []
-    for premise in question.premises:
-        if (item := theme.question(premise.question)) is not None:
-            chosen = chosen_previous(item)
-            asked.extend([chosen.problem if chosen else None, item.problem])
+    model = previous_model(theme, question, names)
+    asked: list[Optional[str]] = [model.problem if model else None]
+    for item in ancestors(theme, question):
+        chosen = chosen_previous(item)
+        asked.extend([chosen.problem if chosen else None, item.problem])
     asked.extend(item.problem for item in reversed(theme.questions))
     source = next((item for item in asked if item in names), None)
 

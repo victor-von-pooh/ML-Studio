@@ -762,12 +762,12 @@ async def make_problem(
             if reuse:
                 return found
             raise ThemeError(409, TAKEN_QUESTION)
+        # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
+        question = question.model_copy(update={"inherited": None})
         source = source_problem(theme, question, names)
         if source is None:
             raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
-        # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
-        question = question.model_copy(update={"inherited": None})
         handed = await hand_rows(problems, store, found, question, source)
         environment = await passed_environment(
             problems, theme, question, names
