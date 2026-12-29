@@ -164,7 +164,7 @@ describe('断られた後', () => {
   describe('読み直した問いへ重ねる書きかけ', () => {
     const touched = { answer: '自分の答え' }
     const after = (now: Theme, before = openOf(), own: Partial<OpenForm> = touched) =>
-      openDraftAfter(before, sentOf(before, own), formOf(before, own), own, now)
+      openDraftAfter(before, sentOf(before, own), formOf(before, own), own, null, now)
     /** ほかの画面で, 数の表の付いた答えが確定されたテーマ */
     const other = openThemeOf({
       questions: [
@@ -178,20 +178,27 @@ describe('断られた後', () => {
     })
 
     it('ほかの画面で答えが確定されたときだけ, 触っていない欄も残し, 相手の限界と表を付けない', () => {
-      expect(after(openThemeOf({ goal: '別' }))).toEqual(touched)
-      expect(after(other)).toEqual({ answer: '自分の答え', tables: [], limits: [] })
+      // 残さなかった欄があるので, 書き始めたときの番号は進めない
+      expect(after(openThemeOf({ goal: '別' }))).toEqual({ touched, seen: null })
+      expect(after(other)).toEqual({
+        touched: { answer: '自分の答え', tables: [], limits: [] },
+        seen: 2,
+      })
     })
 
     it('次の問いだけを送ったときは, 前の答えを自分の書きかけにしない', () => {
       const asked = { nextText: 'なぜ多いか' }
-      expect(after(other, answered(), asked)).toEqual(asked)
+      expect(after(other, answered(), asked)).toEqual({ touched: asked, seen: 2 })
+      // 直してから元の文に戻した答えも, 相手の表を付けて残さない
+      const back = { ...asked, answer: openConclusionOf().answer }
+      expect(after(other, answered(), back)).toEqual({ touched: asked, seen: 2 })
     })
 
     it('ほかの画面でもう足された次の問いは外す', () => {
       const now = openThemeOf({ questions: [answered(), following({ text: 'なぜ多いか' })] })
-      expect(after(now, openOf(), { ...touched, nextText: 'なぜ多いか' })).not.toHaveProperty(
-        'nextText',
-      )
+      expect(
+        after(now, openOf(), { ...touched, nextText: 'なぜ多いか' }).touched,
+      ).not.toHaveProperty('nextText')
     })
   })
 })

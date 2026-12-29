@@ -88,6 +88,8 @@ describe('問いから始める画面', () => {
     )
     expect(box('目指すこと')).toHaveValue('売り切れを減らす')
     expect(onStarted).not.toHaveBeenCalled()
+    // 始められなかったと分かったので, 次に送るときは始めたものを探さない
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).not.toHaveProperty('unsure')
   })
 
   it('返事が届かなかった後は, もう始められていれば 2 つ目を作らずに続きを開く', async () => {
@@ -133,6 +135,8 @@ describe('問いから始める画面', () => {
     write('最初の問い', text)
     start()
     expect(box('目指すこと')).toBeDisabled()
+    // 返事を待つ間に開き直して送っても, 2 つ目を作らないように残す
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ unsure: true })
     cleanup()
     await act(async () => reply([201, openThemeOf()]))
     expect(onStarted).not.toHaveBeenCalled()

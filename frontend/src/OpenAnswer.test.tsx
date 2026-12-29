@@ -296,9 +296,12 @@ describe('書きかけと, 途中で断られたとき', () => {
       limits: [...LIMITS, '相手の限界'],
     })
     const now = openThemeOf({ revision: 'r2', questions: [openOf({ conclusions: [other] })] })
-    const saved = openThemeOf({ revision: 'r3', questions: [answered()] })
-    const { sent } = await open([now], {
-      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: null }]],
+    const saved = openThemeOf({ revision: 'r4', questions: [answered()] })
+    const { sent } = await open([now, { ...now, revision: 'r3', goal: '別の目的' }], {
+      [ANSWER]: [
+        [409, { detail: '直されています。' }],
+        [201, { theme: saved, question: FIRST, next_question: null }],
+      ],
     })
     expect(screen.getByRole('alert')).toHaveTextContent(
       '書きかけの後に、この問いの答えが確定されています。今の答えは、「ほかの画面の答え」です。',
@@ -310,10 +313,23 @@ describe('書きかけと, 途中で断られたとき', () => {
     write('分かったこと', '自分の答えの続き')
     expect(screen.getByRole('alert')).toBeInTheDocument()
     press('確定する')
-    await waitFor(() => expect(sent).toHaveLength(1))
-    expect(sent[0]!.body).toMatchObject({
+    // 答えと関係の無い所が直されていて断られても, 相手の数の表と限界は付かない
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    expect(screen.queryByRole('textbox', { name: '限界 1' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '何の数か' })).toBeNull()
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]!.body).toMatchObject({
       conclusion: { answer: '自分の答えの続き', evidence: [], limits: [] },
     })
+  })
+
+  it('返事が届かないまま開き直して, 自分の答えが残っていれば, ほかの答えのように知らせない', async () => {
+    const mine = openConclusionOf({ limits: [] })
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: mine.answer }))
+    await open([openThemeOf({ questions: [openOf({ conclusions: [mine] })] })])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('form', { name: '次の問いへ進む' })).toBeInTheDocument()
   })
 
   it('次の問いだけの書きかけなら, 別の答えが確定されていても, 今の答えから進める', async () => {
@@ -333,13 +349,50 @@ describe('書きかけと, 途中で断られたとき', () => {
     expect(screen.getByRole('textbox', { name: '次の問い' })).toHaveValue('なぜ駅前だけ多いか')
   })
 
-  it('ほかの画面が書きかけを消しても, 開いて書いている文を残し直す', async () => {
+  it('ほかの画面が別の書きかけで上書きしてから消したら, 開いて書いている文を残し直す', async () => {
     await open([openThemeOf()])
     press('答えを書く')
     write('分かったこと', '自分の答え')
-    localStorage.removeItem(DRAFT)
-    fireEvent(window, new StorageEvent('storage', { key: DRAFT, newValue: null }))
+    const mine = localStorage.getItem(DRAFT)
+    const gone = (oldValue: string | null) => {
+      localStorage.removeItem(DRAFT)
+      fireEvent(window, new StorageEvent('storage', { key: DRAFT, oldValue, newValue: null }))
+    }
+    gone(JSON.stringify({ answer: 'ほかの画面の書きかけ' }))
     expect(draft()).toEqual({ answer: '自分の答え' })
+    // 同じ書きかけが確定されたか消されたのなら, 片付いたものなので戻さない
+    gone(mine)
+    expect(draft()).toBeNull()
+  })
+
+  it('確定したら, もう足した次の問いの入った書きかけも消す', async () => {
+    const theme = openThemeOf({ questions: [openOf(), following()] })
+    localStorage.setItem(
+      DRAFT,
+      JSON.stringify({ answer: '駅前の店で 12 回あった。', nextText: following().text }),
+    )
+    const saved = openThemeOf({ revision: 'r2', questions: [answered(), following()] })
+    await open([theme], {
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: null }]],
+    })
+    press('確定する')
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
+    expect(draft()).toBeNull()
+  })
+
+  it('数の表に行が無ければ, 理由の文まで画面を戻す', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    await open([openThemeOf()])
+    press('答えを書く')
+    write('分かったこと', '自分の答え')
+    press('数の表を足す')
+    write('何の数か', '売り切れの回数')
+    write('どうやって測ったか', '数えた')
+    press('確定する')
+    await waitFor(() => expect(scrolled).toHaveBeenCalled())
+    expect(scrolled.mock.contexts[0]).toHaveTextContent('数を 1 行以上書いてください。')
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   })
 
   it('確定しても, ほかの画面で書いた別の書きかけは消さない', async () => {

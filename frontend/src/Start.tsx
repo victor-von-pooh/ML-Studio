@@ -54,6 +54,8 @@ export function StartPage({
     }
     setBusy(true)
     setFailure(null)
+    // 返事を待っている間に離れても, 開き直したときに 2 つ目を作らないようにする
+    writeStart(form, true)
     const reply = await sendStart(form, unsure.current)
     setBusy(false)
     if (!reply.ok) {

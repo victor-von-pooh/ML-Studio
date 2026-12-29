@@ -8,8 +8,8 @@ import {
   dropOpenDraft,
   isOutdated,
   isSameAnswer,
+  keepOpenDraft,
   makingText,
-  onDraftGone,
   openBody,
   openDraftAfter,
   openErrors,
@@ -86,9 +86,10 @@ export function OpenAnswerForm({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const form = writtenForm(question, texts, touched, seen)
-  const outdated = isOutdated(question, touched, seen)
   const errors = checked ? openErrors(question, form, texts) : {}
   const same = isSameAnswer(question, form, texts)
+  // 返事が届かなかっただけで自分の答えが残っていたときは, 書きかけと同じなので知らせない
+  const outdated = !same && isOutdated(question, touched, seen)
   // 次の問いの欄だけを出すか. 書いている間に前の答えと同じ文に戻っても, 書いている欄が消えないように, 1 度出したら
   // 出したままにする
   const [short, setShort] = useState(asking && same)
@@ -103,10 +104,7 @@ export function OpenAnswerForm({
   useLayoutEffect(() => {
     if (focuses) root.current?.querySelector<HTMLElement>('textarea')?.focus()
   }, [focuses])
-  useEffect(() => {
-    if (Object.keys(touched).length === 0) return undefined
-    return onDraftGone(theme, question, () => writeOpenDraft(theme, question, touched, seen))
-  }, [theme, question, touched, seen])
+  useEffect(() => keepOpenDraft(theme, question, touched, seen), [theme, question, touched, seen])
   // 出した知らせか, 足りない欄まで画面を戻す
   const bring = useCallback((find: () => HTMLElement | null | undefined) => {
     requestAnimationFrame(() => {
@@ -127,7 +125,9 @@ export function OpenAnswerForm({
     if (busy) return
     setChecked(true)
     if (Object.keys(openErrors(question, form, texts)).length > 0) {
-      bring(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]'))
+      // 数の表に行が無いときのように, 直す欄が 1 つに決まらなければ, 理由の文まで戻す
+      const find = (query: string) => root.current?.querySelector<HTMLElement>(query)
+      bring(() => find('[aria-invalid="true"]') ?? find('[data-testid="field-error"]'))
       return
     }
     setBusy(true)
@@ -142,11 +142,8 @@ export function OpenAnswerForm({
       return
     }
     if (sent.status === 'changed') {
-      const { now } = sent
-      keep(
-        openDraftAfter(question, body, form, touched, now),
-        seenOf(now.questions.find((item) => item.id === question.id)),
-      )
+      const next = openDraftAfter(question, body, form, touched, seen, sent.now)
+      keep(next.touched, next.seen)
       setChecked(false)
       setNotice({ kind: 'changed', texts: themeChanges(theme, sent.now, question.id, names) })
     } else setNotice({ kind: 'failed', message: sent.message })

@@ -326,24 +326,31 @@ function withoutAdded(
  * @param sent - 送った内容
  * @param form - 送ったときの欄の値
  * @param touched - 送ったときに触っていた欄
+ * @param seen - 送ったときの, 答えを書き始めたときの番号
  * @param now - 読み直したテーマ
+ * @returns 触った欄の値と, 答えを書き始めたときの番号. 番号を今のものに進めるのは, 触っていない答えの欄も残したか,
+ *   残す答えが無いときだけ
  */
 export function openDraftAfter(
   before: Question,
   sent: OpenBody,
   form: OpenForm,
   touched: Partial<OpenForm>,
+  seen: number | null,
   now: Theme,
-): Partial<OpenForm> {
+): { touched: Partial<OpenForm>; seen: number | null } {
   const question = now.questions.find((item) => item.id === before.id)
-  if (question === undefined) return touched
+  if (question === undefined) return { touched, seen }
   const left = withoutAdded(now, question, touched)
   const latest = latestOf(question)
-  // 次の問いだけを送ったのなら, 残す答えは無い
-  if (sent.conclusion === null || latest === null || isSameConclusion(latestOf(before), latest))
-    return left
+  // 次の問いだけを送ったのなら, 答えは前に確定したものなので, 書きかけにしない
+  if (sent.conclusion === null) {
+    const { answer: _answer, tables: _tables, limits: _limits, ...next } = left
+    return { touched: next, seen: seenOf(question) }
+  }
+  if (latest === null || isSameConclusion(latestOf(before), latest)) return { touched: left, seen }
   const { answer, tables, limits } = form
-  return { ...left, answer, tables, limits }
+  return { touched: { ...left, answer, tables, limits }, seen: seenOf(question) }
 }
 
 /** 書きかけの数の表を, 読んで写せる文の並びにする (空の欄は除く) */
@@ -419,35 +426,42 @@ export function writeOpenDraft(
   touched: Partial<OpenForm>,
   seen: number | null = null,
 ): void {
-  const saved = seen === null ? touched : { ...touched, seen }
-  writeStorage(
-    draftKey(theme.id, question.id),
-    Object.keys(touched).length === 0 ? null : JSON.stringify(saved),
-  )
+  writeStorage(draftKey(theme.id, question.id), savedText(touched, seen))
 }
 
+/** 書きかけを残す文 (触った欄が無ければ null) */
+const savedText = (touched: Partial<OpenForm>, seen: number | null): string | null =>
+  Object.keys(touched).length === 0
+    ? null
+    : JSON.stringify(seen === null ? touched : { ...touched, seen })
+
 /** 送り終えた書きかけを消す. ほかの画面で書いた別の書きかけに替わっていれば, 残す */
-export function dropOpenDraft(
-  theme: Theme,
-  question: Pick<Question, 'id'>,
-  touched: Partial<OpenForm>,
-): void {
-  if (sameValue(touchedOf(readSaved(theme, question)), touched)) writeOpenDraft(theme, question, {})
+export function dropOpenDraft(theme: Theme, question: Question, touched: Partial<OpenForm>): void {
+  // もう足した次の問いは, 読むときに除いている
+  const mine = [touchedOf(readSaved(theme, question)), readOpenDraft(theme, question)]
+  if (mine.some((item) => sameValue(item, touched))) writeOpenDraft(theme, question, {})
 }
 
 /**
- * ほかの画面が書きかけを消したときに知らせる. 書きかけは画面の間で 1 つなので, 開いたまま書いている側が残し直す
+ * 書きかけは画面の間で 1 つなので, ほかの画面が別の書きかけで上書きしてから消すと, 開いて書いている文も失われる.
+ * そのときに残し直す. 同じ中身が確定されたか消されたのなら, 使う人が片付けたものなので戻さない
  *
- * @returns 知らせを止める関数
+ * @param theme - テーマ
+ * @param question - 答える問い
+ * @param touched - 開いている画面で触った欄の値
+ * @param seen - 答えを書き始めたときの, 確定した答えの番号
+ * @returns 見張りを止める関数
  */
-export function onDraftGone(
+export function keepOpenDraft(
   theme: Theme,
   question: Pick<Question, 'id'>,
-  tell: () => void,
+  touched: Partial<OpenForm>,
+  seen: number | null,
 ): () => void {
   const key = draftKey(theme.id, question.id)
   const hear = (event: StorageEvent) => {
-    if (event.key === key && event.newValue === null) tell()
+    if (event.key !== key || event.newValue !== null) return
+    if (event.oldValue !== savedText(touched, seen)) writeOpenDraft(theme, question, touched, seen)
   }
   window.addEventListener('storage', hear)
   return () => window.removeEventListener('storage', hear)
