@@ -20,7 +20,6 @@
 
 import asyncio
 import logging
-import shutil
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -836,6 +835,4 @@ class Firsts:
         ----------
         None
         """
-        await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        # まだ確定していなければ, テーマのフォルダも要らない
-        await run_in_threadpool(self.store.drop_first, theme_id)
+        await run_in_threadpool(self.store.drop_rows, theme_id, place)

@@ -1861,13 +1861,20 @@ class Trials:
         source = Path(used.data.source)
         if source.is_relative_to(stored.path.parent):
             return stored
-        place = await self.place_copy(source, stored.id)
-        data: EvaluationData = used.data.model_copy(
-            update={"source": str(place)}
-        )
-        kept = await run_in_threadpool(
-            self.store.use_environment, stored.id, used, data
-        )
+        # 同じテーマの別の問いで方策を動かし始めると, 記録する前の写しが使われていない
+        # ものとして消されるので, 記録し終えるまで待ってもらう
+        async with self.problems.making[stored.id]:
+            place = await self.place_copy(source, stored.id)
+            data: EvaluationData = used.data.model_copy(
+                update={"source": str(place)}
+            )
+            try:
+                kept = await run_in_threadpool(
+                    self.store.use_environment, stored.id, used, data
+                )
+            except ThemeError:
+                await run_in_threadpool(self.store.drop_rows, stored.id, place)
+                raise
 
         return kept
 

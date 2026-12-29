@@ -12,6 +12,7 @@ import pytest
 import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from ml_quest.environment_copy import COPY_DIR, COPY_LIST
 from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import ACCURACY, HELD, SECOND, sent_evidence
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
@@ -44,6 +45,7 @@ from ml_studio.theme_store import (
     ANSWERED_OPEN,
     CHANGED_THEME,
     FIRST_FILE,
+    LOST_COPY,
     MISSING_QUESTION,
     MISSING_THEME,
     NO_ANSWER,
@@ -1884,7 +1886,9 @@ class Moving(Trying):
 
         return theme, made[0], made[1]
 
-    def decided(self, problem: str, **sent: Any) -> dict[str, Any]:
+    def decided(
+        self, problem: str, status: int = 201, **sent: Any
+    ) -> dict[str, Any]:
         """
         動かした方策を見て, 評価の決まっていない問いの答えを確定する関数
 
@@ -1892,17 +1896,20 @@ class Moving(Trying):
         ----------
         problem: str
             問題の識別子
+        status: int = 201
+            返るはずの状態の数
         **sent: Any
             問い方と線
 
         Returns
         ----------
-        theme: dict[str, Any]
-            確定したテーマ
+        found: dict[str, Any]
+            応答の JSON
         """
         seen = self.seen(problem, **sent)
-        done = self.answer(
+        found = self.answer(
             problem,
+            status,
             evaluation=self.draft(problem)["draft"]["evaluation"],
             question={**FOLLOWING, "line": sent["line"]},
             conclusion={
@@ -1915,7 +1922,42 @@ class Moving(Trying):
             measurement=seen["measurement"],
         )
 
-        return dict(done["theme"])
+        return found
+
+    def told(self, problem: str, status: int = 201) -> dict[str, Any]:
+        """
+        環境で動かさないまま, 「どうなっているか」で答えを確定する関数
+
+        確定した後に, 学習した環境がテーマのフォルダへ写される
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        status: int = 201
+            返るはずの状態の数
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            応答の JSON
+        """
+        seen = self.seen(problem, kind="usable")
+        found = self.answer(
+            problem,
+            status,
+            evaluation=self.draft(problem)["draft"]["evaluation"],
+            question={**FOLLOWING, "kind": "describe"},
+            conclusion={
+                "answer": "転ばずに歩けている",
+                "evidence": sent_evidence(seen),
+                "limits": [],
+            },
+            next_question=None,
+            measurement=seen["measurement"],
+        )
+
+        return found
 
 
 @pytest.fixture
@@ -1976,11 +2018,132 @@ def test_policy_confirmed_meanwhile(
             running.append(pool.submit(moving.run, other, **body))
 
         confirmed = confirm_between(monkeypatch, copied, start)
-        theme = moving.decided(problem, **sent)
+        theme = moving.decided(problem, **sent)["theme"]
         running[0].result(20)
     (evaluation,) = theme["evaluations"]
     assert Path(evaluation["data"]["source"]).is_dir()
     assert moving.seen(other, **sent)["trials"]["state"] == "done"
+
+
+def test_policy_copied_meanwhile(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    答えを確定した後に環境を写している間は, 同じテーマの別の問いで方策を動かし始めず, 記
+    録する前の写しを消さないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        環境を写す関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    _, problem, other = moving.branch()
+    moving.learned = [(FIRST, problem), (LATER, other)]
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.5}
+    running: list[Future[Any]] = []
+    with ThreadPoolExecutor(1) as pool:
+
+        def copy(source: Path, place: Path) -> None:
+            monkeypatch.setattr(
+                theme_trials, "copy_environment", copy_environment
+            )
+            copy_environment(source, place)
+            path = f"/problems/{other}/trials"
+            body = {"simulator": True, **sent}
+            running.append(pool.submit(moving.client.post, path, json=body))
+            # 待たなければ, この間に使われていない写しとして消される
+            with pytest.raises(TimeoutError):
+                running[0].result(0.5)
+
+        monkeypatch.setattr(theme_trials, "copy_environment", copy)
+        theme = moving.told(problem)["theme"]
+        # 待っている間にテーマが直されたので, 読み込み直しを頼まれることがある
+        assert running[0].result(20).status_code in (201, 409)
+    place = Path(theme["evaluations"][0]["data"]["source"])
+    assert place.is_relative_to(moving.directory.resolve())
+    listed = json.loads((place / COPY_LIST).read_text("utf-8"))["files"]
+    assert listed
+    assert all((place / COPY_DIR / item["path"]).exists() for item in listed)
+    moving.run(other, simulator=True, **sent)
+    assert moving.seen(other, **sent)["trials"]["state"] == "done"
+
+
+def test_policy_deleted_after_answer(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    答えを確定した後に環境を写している間にテーマを消したら, 写した環境を残さないことを確
+    かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        環境を写す関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    _, problem, _ = moving.branch()
+    moving.learned = [(FIRST, problem)]
+
+    def drop(source: Path, place: Path) -> None:
+        (theme,) = moving.themes()
+        path = f"/themes/{theme['id']}?revision={theme['revision']}"
+        moving.call("DELETE", path)
+        copy_environment(source, place)
+
+    monkeypatch.setattr(theme_trials, "copy_environment", drop)
+    moving.told(problem)
+    assert moving.themes() == [] and moving.folders() == []
+
+
+def test_policy_replaced(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    答えを書く直前に, 別の窓で環境を変えて学習し直した方策を動かし始めたら, 消えた環境を
+    評価にせずに断ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを書く関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    _, problem, _ = moving.branch()
+    moving.learned = [(FIRST, problem)]
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.5}
+    moving.run(problem, simulator=True, **sent)
+    started = threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+
+        def start() -> None:
+            moving.change("d" * 64)
+            moving.finishes[LATER] = "2099-01-01T00:00:00+09:00"
+            moving.learned.append((LATER, problem))
+            body = {"simulator": True, **sent}
+            again = pool.submit(moving.run, problem, **body)
+            again.add_done_callback(lambda _: started.set())
+
+        confirm_between(monkeypatch, started, start)
+        refused = moving.decided(problem, 409, **sent)
+    assert refused == {"detail": LOST_COPY}
+    (theme,) = moving.themes()
+    assert theme["evaluations"] == []
 
 
 def test_policy_kept(moving: Moving) -> None:
@@ -2016,11 +2179,13 @@ def test_policy_kept(moving: Moving) -> None:
     moving.run(problem, simulator=True, **sent)
     after = kept(problem)
     assert after.is_dir() and beside.is_dir() and not before.exists()
+    # 名前を変えてから消すので, 変えた名前でも残らない
+    assert list(place.rglob(".removing-*")) == []
 
     assert moving.seen(problem, **sent)["trials"]["more"] == 400
     moving.run(problem, more=True, **sent)
     seen = moving.seen(problem, **sent)
-    theme = moving.decided(problem, **sent)
+    theme = moving.decided(problem, **sent)["theme"]
     asked = [item["episodes"] for item in theme["questions"]]
     assert asked == [None, 400, None]
     again = moving.seen(problem, **sent)

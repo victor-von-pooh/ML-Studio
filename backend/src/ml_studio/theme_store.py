@@ -154,6 +154,10 @@ LOST_ROWS = (
     "評価用に取り分けた行のファイルが無くなりました。画面を開き直して、もう一度"
     "測ってから答えを確定してください。"
 )
+LOST_COPY = (
+    "方策を動かした環境のコピーが無くなりました。画面を開き直して、もう一度"
+    "動かしてから答えを確定してください。"
+)
 UNLISTED = (
     "テーマの一覧を読めませんでした。ML-Studio の保存場所を開けるかを"
     "確かめてください。"
@@ -1770,6 +1774,7 @@ class ThemeStore:
         ----------
         None
         """
+        dropped: list[Path] = []
         with self.lock:
             try:
                 stored = self.read(theme_id)
@@ -1787,8 +1792,16 @@ class ThemeStore:
                 done = ID_PATTERN.fullmatch(child.name) is not None
                 unused = child.name not in written if done else old
                 unused = unused and child.name.startswith(prefixes)
-                if unused and child.is_dir() and not child.is_symlink():
-                    shutil.rmtree(child, ignore_errors=True)
+                if not unused or not child.is_dir() or child.is_symlink():
+                    continue
+                removing = child.with_name(f".removing-{uuid.uuid4().hex}")
+                with contextlib.suppress(OSError):
+                    child.rename(removing)
+                    dropped.append(removing)
+        # 画像のフォルダは消すのに時間がかかるので, 名前だけを変えておき, ほかの
+        # テーマの書き込みを待たせずに消す
+        for child in dropped:
+            shutil.rmtree(child, ignore_errors=True)
 
     def held_text(self, theme: Theme) -> str:
         """
@@ -2060,6 +2073,25 @@ class ThemeStore:
             # 答えを確定した後は, テーマが使っている
             if not (place / THEME_FILE).exists():
                 shutil.rmtree(place, ignore_errors=True)
+
+    def drop_rows(self, theme_id: str, place: Path) -> None:
+        """
+        記録に残らなかった, 行の表か環境の写しを消す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            置いたテーマの識別子
+        place: Path
+            行の表か環境の写しのフォルダ
+
+        Returns
+        ----------
+        None
+        """
+        shutil.rmtree(place, ignore_errors=True)
+        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない
+        self.drop_first(theme_id)
 
     def set_aside(
         self,
@@ -2632,7 +2664,7 @@ class ThemeStore:
         ----------
         ThemeError
             人が見ていた後にテーマが作られたか直されているか, 先に取り分けた
-            行の表が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
+            行の表か先に残した環境が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
             が無い場合, テーマを作るのに目指すことが無い場合, 評価を作るのに評
             価が無い場合は 400.
             ほかは build_question, conclude, write と同じ場合
@@ -2677,6 +2709,8 @@ class ThemeStore:
         with self.lock:
             if rows is not None and not Path(rows.data.source).exists():
                 raise ThemeError(409, worded(LOST_ROWS, data_unit(rows.data)))
+            if trial is not None and not Path(trial.data.source).exists():
+                raise ThemeError(409, LOST_COPY)
             found = self.attached(problem)
             if found is not None:
                 # 見ていたときにテーマが無ければ, 空の文字列で違うものにする
