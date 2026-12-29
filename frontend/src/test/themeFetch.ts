@@ -91,7 +91,9 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
         conclusionOf({
           ...body.conclusion,
           version: conclusions.length + 1,
-          evidence: body.conclusion.evidence.map((item) => ({ ...item, problem })),
+          evidence: body.conclusion.evidence.map((item) =>
+            item.kind === 'numbers' ? item : { ...item, problem },
+          ),
         }),
       )
     const following = theme?.questions.slice(1) ?? []

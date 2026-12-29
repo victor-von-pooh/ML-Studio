@@ -19,7 +19,7 @@ import {
   startingOf,
   themeOf,
 } from '../test/themes'
-import type { Carried, Question, Theme } from './themes'
+import { madeOf, type Carried, type Question, type Theme } from './themes'
 import {
   LATE_LINE,
   answerBody,
@@ -100,7 +100,10 @@ describe('答えと次の問いの下書き', () => {
     // 根拠の名前と, 中身を開くパスは下書きから足す
     expect(evidenceOf(source)[0]).toMatchObject({ name: '需要の推論', problem: PROBLEM })
 
-    const evidence = conclusionOf().evidence.map((item) => ({ ...item, id: 'dddddddddddd' }))
+    const evidence = madeOf(conclusionOf().evidence).map((item) => ({
+      ...item,
+      id: 'dddddddddddd',
+    }))
     const old = { ...again(firstOf({ conclusions: [conclusionOf({ evidence })] })), keeps: false }
     expect(keptAnswer(old)).toBeNull()
     expect(replacedAnswer(old)?.version).toBe(1)
@@ -465,7 +468,7 @@ describe('次の問いに引き継ぐモデル', () => {
     const saved = (pick: 'new' | 'previous', result: string) => {
       const answered = conclusionOf({
         ...conclusion,
-        evidence: conclusion.evidence.map((item) => ({ ...item, problem })),
+        evidence: madeOf(conclusion.evidence).map((item) => ({ ...item, problem })),
         carried: { pick, problem, result },
       })
       const second = secondOf({ ...sent.question, conclusions: [answered], problem })

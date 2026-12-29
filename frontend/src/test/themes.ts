@@ -1,6 +1,13 @@
 import type { AnswerSource, Measured } from '../lib/answer'
 import type { Sides } from '../lib/sides'
-import type { Conclusion, Evaluation, Question, Theme } from '../lib/themes'
+import type {
+  Conclusion,
+  Evaluation,
+  Numbers,
+  NumbersEvidence,
+  Question,
+  Theme,
+} from '../lib/themes'
 
 // テーマの画面のテストで使う値. 1 つ目の問いに答え, その答えを前提に 2 つ目の問いを調べている途中のテーマ
 
@@ -52,6 +59,30 @@ export const takenOf = (changed: Partial<Evaluation> = {}): Evaluation =>
     },
     ...changed,
   })
+
+/** 使う人が書いた数の表 (幅と件数は, 1 行目だけに書いてある) */
+export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
+  what: '8 月の売り切れの回数',
+  how: '販売の記録から、在庫が 0 になった日を数えた',
+  origin: 'manual',
+  unit: '回',
+  counted: '営業日',
+  measured_on: '2026-09-01',
+  rows: [
+    { name: '駅前', value: 12, low: 9, high: 15, count: 31 },
+    { name: '郊外', value: 1204.5, low: null, high: null, count: null },
+  ],
+  ...changed,
+})
+
+/** 数の表の根拠 */
+export const numbersOf = (changed: Partial<Numbers> = {}): NumbersEvidence => ({
+  kind: 'numbers',
+  id: null,
+  problem: null,
+  text: null,
+  numbers: tableOf(changed),
+})
 
 /** 1 つ目の問いの答え */
 export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => ({

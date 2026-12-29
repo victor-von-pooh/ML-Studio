@@ -63,8 +63,14 @@ MISSING_EVIDENCE = "根拠に選んだ問題は一覧にありません。"
 # 送られた内容を JSON として読めないときの文
 UNREADABLE_BODY = "送られた内容を読めません。"
 
-# 書いていない項目のエラーの種類 (pattern は, 空白だけのデータの場所)
-EMPTY_ERRORS = ("missing", "string_too_short", "string_pattern_mismatch")
+# 書いていない項目のエラーの種類 (pattern は空白だけのデータの場所, too_short は 1 行も
+# 無い数の表)
+EMPTY_ERRORS = (
+    "missing",
+    "string_too_short",
+    "string_pattern_mismatch",
+    "too_short",
+)
 
 # 送られた項目 (並びの番号を除いて . でつないだ場所) の, エラーの文での呼び方.
 # 無い場所は 1 つ上の呼び方を使う
@@ -102,6 +108,19 @@ FIELD_LABELS = {
     "evidence.id": "根拠の識別子",
     "evidence.problem": "根拠の問題",
     "evidence.text": "根拠の説明",
+    "evidence.numbers": "数の表",
+    "evidence.numbers.what": "数の表の「何の数か」",
+    "evidence.numbers.how": "数の表の「どうやって測ったか」",
+    "evidence.numbers.origin": "数の表の数の出どころ",
+    "evidence.numbers.unit": "数の表の単位",
+    "evidence.numbers.counted": "数の表の件数の数え方",
+    "evidence.numbers.measured_on": "数の表の測った日",
+    "evidence.numbers.rows": "数の表の行",
+    "evidence.numbers.rows.name": "数の表の行の名前",
+    "evidence.numbers.rows.value": "数の表の値",
+    "evidence.numbers.rows.low": "数の表の幅の下",
+    "evidence.numbers.rows.high": "数の表の幅の上",
+    "evidence.numbers.rows.count": "数の表の件数",
     "limits": "限界",
     "next": "次にすること",
     "carries": "次の問いに引き継ぐモデル",
@@ -496,7 +515,8 @@ async def check_evidence(
     """
     根拠に選んだ問題が今もあるかを確かめる関数
 
-    前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない
+    前の結論で使った根拠は, 元の問題が消えていても使えるように確かめない. 数の表に
+    は元の問題が無いので飛ばす
 
     Parameters
     ----------
@@ -519,12 +539,9 @@ async def check_evidence(
         問題の設定の段階が答えない場合
     """
     used = used_evidence(question) if question else set()
+    chosen = {item.source() for item in evidence} - {None, *used}
     await problems.check(
-        {
-            item.problem
-            for item in evidence
-            if (item.kind, item.id, item.problem) not in used
-        },
+        {source[2] for source in chosen if source is not None},
         MISSING_EVIDENCE,
     )
 
