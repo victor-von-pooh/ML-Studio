@@ -85,6 +85,10 @@ describe('表計算ソフトから貼り付けた文', () => {
     ['標準偏差', 'モデル\tF1\t標準偏差\t2025\nA\t0.74\t0.02\t100', 3],
     ['2.5%', '\tmean\t2.5%\t97.5%\nA\t0.74\t0.7\t0.78', 3],
     ['95%信頼区間', '層\t正解率\t95%信頼区間\t\t件数\nA\t0.74\t0.7\t0.78\t100', 3],
+    ['人数 (%)', '群\t平均\t人数 (%)\nA\t0.74\t30', 3],
+    ['n (SD)', '群\t平均\tn (SD)\nA\t0.74\t3', 3],
+    ['上限（差）', '群\t平均\t下限\t上限（差）\nA\t0.74\t0.1\t0.1', 4],
+    ['件数 (%)', '群\t平均\t件数\n\t\t(%)\nA\t0.74\t30', 3],
   ])('「%s」の列は推測せず, 1 行も読まない', (word, text, at) => {
     const { refused, ...others } = readPasted(text)
     expect(refused).toContain(
@@ -131,6 +135,64 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(readPasted(text)).toMatchObject({
       rows: [line('A', '3', '1', '4')],
       headings: ['層\t正解率\t95%信頼区間\t', '\t\t下限\t上限'],
+    })
+  })
+
+  it('2 段の見出しの下の段が単位だけなら, 上の段で決める', () => {
+    const text = '層\t時間\t下\t上\n\t(ms)\t(ms)\t（ms）\nA\t3\t1\t4'
+    expect(readPasted(text).rows).toEqual([line('A', '3', '1', '4')])
+    expect(readPasted('層\t正解率\t下限 (%)\t上限 (%)\nA\t3\t1\t4').rows).toHaveLength(1)
+  })
+
+  it.each([
+    ['見出しの付いた表', '店\t回数\t下\t上\nA\t12\t9\t15'],
+    ['見出しの無い表', 'A\t12\t9\t15'],
+  ])('%sの後に別の表の見出しがあるかもしれなければ, 後ろの列を読まない', (_, first) => {
+    for (const heading of [
+      '層\t正解率',
+      '層\t正解率\t\t',
+      '層\tF1',
+      '層\t正解率@5',
+      '層\t%',
+      'モデル\t正解率\t2024\t2025',
+    ]) {
+      const rest = `${heading}\nB\t0.7\t0.02\t100\nC\t0.8`
+      const { rows, unread, left } = readPasted(`${first}\n${rest}`)
+      // 値までの行は, どちらの見出しでも同じに読める
+      expect(rows).toEqual([line('A', '12', '9', '15'), line('C', '0.8')])
+      expect(unread.map(({ raw }) => raw)).toEqual([heading, 'B\t0.7\t0.02\t100'])
+      expect(unread[1]!.reason).toBe(
+        `前の行「${heading}」が見出しなら、3 列目からの意味が変わります。見出しなら 3 列目からの「下」「上」「件数」も書き、違うなら値を数に直すか、その行を消してください。`,
+      )
+      // 直さずに読み直しても足さない
+      expect(readPasted(left).rows).toEqual([])
+    }
+  })
+
+  it('途中の行の値を直すか消せば, その後の行を初めの見出しで読む', () => {
+    const heading = '店\t回数\t下\t上'
+    const { rows, left } = readPasted(`${heading}\nA\t休み\nB\t7\t5\t9`)
+    expect(rows).toEqual([])
+    expect(readPasted(left.replace('A\t休み\n', '')).rows).toEqual([line('B', '7', '5', '9')])
+    expect(readPasted(left.replace('休み', '3')).rows).toHaveLength(2)
+    // 後ろの列の意味まで書いた見出しがあれば, その後の行はその見出しで読む
+    const next = `${heading}\nA\t休み\n店\t回数\t上\t下\nB\t7\t9\t5`
+    expect(readPasted(next).rows).toEqual([line('B', '7', '5', '9')])
+    // 数の書き損じと, 値が無いことを表す語は, 見出しと迷わない
+    for (const value of ['約12', 'およそ 12', '12万', '¥12', '-12円', '12人', '未測定', '#N/A'])
+      expect(readPasted(`${heading}\nA\t${value}\nB\t7\t5\t9`).rows).toHaveLength(1)
+  })
+
+  it('見出しと見た行の後に行が無ければ, 飛ばさずに残す', () => {
+    const reason =
+      '見出しと見ましたが、後に読む行がありません。見出しでなければ値を数で書き、見出しなら消してください。'
+    const { left } = readPasted('B\t12\nA\t休業')
+    expect(left).toBe('A\t休業')
+    expect(readPasted(left)).toMatchObject({
+      rows: [],
+      headings: [],
+      unread: [{ raw: left, reason }],
+      left,
     })
   })
 

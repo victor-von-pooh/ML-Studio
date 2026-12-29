@@ -330,13 +330,14 @@ const MISSING =
 
 /** 見出しの語がどの欄を指すか (分からなければ null) */
 function sideOf(cell: string): Side | null {
+  const text = cell.normalize('NFKC').toLowerCase()
+  const noted = (text.match(/\([^)]*\)/g) ?? []).join('')
+  // 「上限 (差)」「n (SD)」のように, 単位でなく別の数だと分かる添え書きがあれば決めない
+  if (/差|率|割合|比|sd|se\b|diff|ratio/.test(noted)) return null
   // 「N (人)」のような単位と, 「n_samples」のような区切りの違いは比べない
-  const word = cell
-    .normalize('NFKC')
-    .toLowerCase()
-    .replaceAll(/\([^)]*\)/g, '')
-    .replaceAll(/[\s_.#-]/g, '')
-  if (HEADINGS.count.includes(word)) return 'count'
+  const word = text.replaceAll(/\([^)]*\)/g, '').replaceAll(/[\s_.#-]/g, '')
+  // 「人数 (%)」は, 件数でなく割合の列かもしれない. 幅では「%」は値の単位なので, 件数だけを断る
+  if (HEADINGS.count.includes(word)) return noted.includes('%') ? null : 'count'
   // 「95% 信頼区間の下限」のような, 幅の添え書きを除く
   const bound = word
     .replaceAll(/幅の|信頼|区間|の|値|側|confidence|conf|interval|bound|limit|value|[\d%]/g, '')
@@ -350,6 +351,9 @@ const isSpanning = (cell: string) =>
     cell.normalize('NFKC').toLowerCase().replaceAll(/\s/g, ''),
   )
 
+/** 単位だけの見出しか (2 段の見出しの下の段に書く「(ms)」など) */
+const isUnit = (cell: string) => /^\([^)]*\)$/.test(cell.normalize('NFKC'))
+
 /**
  * 見出しの行か. 数の行を見出しと見ても 1 行も読まないだけで済むが, 見出しを数の行と見ると列の意味を誤るので,
  * 迷う行は見出しと見る
@@ -359,7 +363,10 @@ const isSpanning = (cell: string) =>
  */
 function isHeading({ cells }: PastedLine, started: boolean): boolean {
   const [, value = '', ...rest] = cells
-  const isWord = (cell: string) => /\p{L}/u.test(cell) && !MISSING.test(cell.normalize('NFKC'))
+  const isWord = (cell: string) =>
+    (/\p{L}/u.test(cell) && !MISSING.test(cell.normalize('NFKC'))) ||
+    // 「(%)」のような, 字の無い単位
+    (isUnit(cell) && !/\d/.test(cell.normalize('NFKC')))
   const isNumber = (cell: string) => typeof readNumber(cell) === 'number'
   const worded = rest.some((cell) => isWord(cell) && !isNumber(cell))
   const counted = rest.some(isNumber)
@@ -369,6 +376,16 @@ function isHeading({ cells }: PastedLine, started: boolean): boolean {
   // 後ろの欄に語が無い行は, 値の欄が語なら見出しと見る. 「12万」のような読めない数とは, 数字の有る無しで見分ける
   const named = isWord(value) && !/\d/.test(value.normalize('NFKC'))
   return named || (isWord(value) && !counted && rest.some((cell) => cell !== ''))
+}
+
+/**
+ * 読めなかった行が, 別の表の見出しかもしれないか. 「層, 正解率」と「A, 休み」は形では見分けられないので, 値の欄が
+ * 「約12」「12万」のような数の書き損じでなければ, 見出しかもしれないと見る
+ */
+function isDoubtful({ cells }: PastedLine): boolean {
+  const value = (cells[1] ?? '').normalize('NFKC')
+  const isMiswritten = /^(約|およそ|ほぼ|about|approx\.?)?\s*[^\p{L}\d]*\d/iu.test(value)
+  return /[\p{L}%]/u.test(value) && !MISSING.test(value) && !isMiswritten
 }
 
 /** 貼り付けた列の意味. 見出しがあれば見出しから, 無ければ列の順で決める */
@@ -397,8 +414,14 @@ function columnsOf(headings: readonly PastedLine[]): Columns | string {
   const sides: (Side | null)[] = []
   for (let at = 2; at < width; at += 1) {
     const words = cellsAt(at)
-    // 2 段の見出しでは, 幅の添え書きのほかの, どの段の語も同じ欄を指すときだけ決まる
-    const found = new Set(words.filter((cell) => !isSpanning(cell)).map(sideOf))
+    // 2 段の見出しでは, 幅の添え書きのほかの, どの段の語も同じ欄を指すときだけ決まる. 単位だけの段は, 語の添え
+    // 書きとして見る
+    const units = words.filter(isUnit).join('')
+    const found = new Set(
+      words
+        .filter((cell) => !isSpanning(cell) && !isUnit(cell))
+        .map((cell) => sideOf(`${cell}${units}`)),
+    )
     const [side = null] = found
     if (words.length > 0 && (found.size > 1 || side === null))
       return `${seen}を見出しと見ましたが、${at + 1} 列目の「${words.join(' ')}」が、下、上、件数のどれか分かりません。どれかの列なら見出しを「下」「上」「件数」に書き替え、違うなら列ごと消してください。`
@@ -491,6 +514,8 @@ export function readPasted(text: string): Pasted {
   let headings: PastedLine[] = []
   // 今の見出しのうち, 欄に残す文にまだ入れていないもの
   let above: string[] = []
+  // 見出しかもしれない, 読めなかった行. この後の行は, 後ろの列の意味を決められない
+  let doubtful: string | null = null
   for (const line of [...pastedLines(text, mark), null]) {
     const started = read.rows.length > 0 || columns.named || headings.length > 0
     if (line !== null && isHeading(line, started)) {
@@ -501,18 +526,31 @@ export function readPasted(text: string): Pasted {
       const found = columnsOf(headings)
       if (typeof found === 'string')
         return { rows: [], headings: [], assumed: [], unread: [], refused: found, left: text }
-      columns = found
       above = headings.map(({ raw }) => raw)
+      if (line === null) {
+        // 後に行が無ければ, 見出しでなく読めない行かもしれないので, 飛ばさずに残す
+        const reason =
+          '見出しと見ましたが、後に読む行がありません。見出しでなければ値を数で書き、見出しなら消してください。'
+        read.unread.push(...above.map((raw) => ({ raw, reason })))
+        left.push(...above)
+        break
+      }
+      columns = found
       read.headings.push(...above)
       headings = []
+      doubtful = null
     }
     if (line === null) break
-    const made = lineOf(line.cells, columns, mark)
+    const made =
+      doubtful !== null && line.cells.slice(2).some((cell) => cell !== '')
+        ? `前の行「${doubtful}」が見出しなら、3 列目からの意味が変わります。見出しなら 3 列目からの「下」「上」「件数」も書き、違うなら値を数に直すか、その行を消してください。`
+        : lineOf(line.cells, columns, mark)
     if (typeof made === 'string') {
       read.unread.push({ raw: line.raw, reason: made })
       // 見出しを残さないと, 読み直したときに列の意味が変わる
       left.push(...above, line.raw)
       above = []
+      if (isDoubtful(line)) doubtful = line.raw
     } else {
       read.rows.push(made)
       if (!columns.named)
