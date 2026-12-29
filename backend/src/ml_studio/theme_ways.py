@@ -23,7 +23,6 @@ from ml_studio.theme_drafts import (
     number_text,
     read_settings,
 )
-from ml_studio.theme_models import previous_question
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
@@ -33,6 +32,7 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
+    previous_question,
     same_data,
 )
 from ml_studio.theme_reports import shown_metric

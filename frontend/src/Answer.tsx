@@ -38,6 +38,7 @@ import {
   settleNext,
   sharedOf,
   sourceChanges,
+  farStartOf,
   startOf,
   unsentOf,
   verdictOf,
@@ -963,12 +964,14 @@ function Ready({
   const unchanged = isAdding(source, form)
   // 次の問いが始まる問題
   const start = startOf(source, form)
+  const far = start === null ? farStartOf(source, form) : null
+  const from = start ?? far
   const origin =
     source.previous !== null && pending
       ? `引き継ぐ${words.thing}を${words.made}問題`
-      : start === null
+      : from === null
         ? '今の問題'
-        : `前の${words.thing}を${words.made}問題${start.name === null ? '' : `「${start.name}」`}`
+        : `前の${words.thing}を${words.made}問題${from.name === null ? '' : `「${from.name}」`}`
   const hasNext = form.nextText.trim() !== ''
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -1306,7 +1309,7 @@ function Ready({
 
       <Card
         title="次の問い"
-        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}${carriedParts(source.policy)}`}
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${origin}${carriedParts(source.policy)}${far === null ? '' : '今の問題で変えたデータや設定は引き継ぎません。'}`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">

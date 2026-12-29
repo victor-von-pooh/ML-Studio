@@ -673,7 +673,7 @@ function QuestionCard({
         )}
       </div>
       {project === null && latest === null && question.premises.length > 0 && (
-        <p className="text-[13px] text-ink-2">{`前の問題${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`}</p>
+        <p className="text-[13px] text-ink-2">{`前の問題${question.source?.problem.name == null ? '' : `「${question.source.problem.name}」`}${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`}</p>
       )}
       {adding && latest !== null && add !== null && (
         <NextForm question={question} answer={latest} add={add} onDone={() => setAdding(false)} />

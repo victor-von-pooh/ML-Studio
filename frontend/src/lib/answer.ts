@@ -232,6 +232,8 @@ export interface AnswerSource extends AnswerParts {
   unmatched: string | null
   /** 次の問いに引き継ぐモデルとして選べる, 前のモデル (選べなければ null) */
   previous: (PreviousModel & { name: string }) | null
+  /** この答えの根拠にモデルが無いときに, 次の問いの問題が始まる, 前のモデルを作った問題 (無ければ null) */
+  origin: { id: string; name: string } | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
   /** 見ている, 評価用の行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
@@ -988,6 +990,23 @@ export const isAdding = (source: AnswerSource, form: AnswerForm): boolean =>
 /** 次の問いが始まる, 前のモデル (新しいモデルを作った, 今の問題から始まるなら null) */
 export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
   isAdding(source, form) ? leftPrevious(source) : chosenPrevious(source, form)
+
+/**
+ * 次の問いが今の問題から始まらず, 前のモデルを作った問題から始まるときの, その問題 (今の問題から始まるなら null)
+ *
+ * 比べる相手のモデルと違う問題から始めると, 比べた差が何の差か分からなくなるので, この答えの根拠にモデルが
+ * 無ければ, ML-Studio は前のモデルの問題から次の問題を作る
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ */
+export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource['origin'] {
+  const kind = source.policy ? 'experiment' : 'result'
+  const made =
+    evidenceOf(source).some((item) => item.kind === kind) ||
+    (source.result !== null && !isAdding(source, form))
+  return made || source.origin?.id === source.problem.id ? null : source.origin
+}
 
 /**
  * 足りない欄を探す

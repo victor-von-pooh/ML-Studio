@@ -216,6 +216,13 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
     ])
   })
 
+  it('間に問いを挟んで比べた相手の答えが変わった問いは, どの問いの答えかを出す', () => {
+    const question = secondOf({ marks: [{ target: 'compared', id: FIRST }] })
+    expect(reviewTexts(themeOf(), question, names)).toEqual([
+      '比べる相手にした 1 つ目の問いの答えが変わりました。',
+    ])
+  })
+
   it('「このままでよい」を選んだ後は, 選んだときの中身と比べる', () => {
     const { basis } = conclusionOf()
     const question = firstOf({
@@ -279,7 +286,12 @@ describe('評価に使う行の文', () => {
   describe('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることを書く', () => {
     const old = { ...passed, evaluation_digest: 'b'.repeat(64) }
     const third = (changed: Partial<Question>) =>
-      secondOf({ id: 'q3', premises: [{ question: SECOND, conclusion: 1 }], ...changed })
+      secondOf({
+        id: 'q3',
+        premises: [{ question: SECOND, conclusion: 1 }],
+        source: { question: SECOND, problem: { id: NEXT_PROBLEM, name: '天気', missing: false } },
+        ...changed,
+      })
     const fourth = secondOf({ id: 'q4', passed })
     const notesOf = (questions: Question[], evaluation = takenOf(), first = firstOf()) =>
       evaluationRowsNotes(
@@ -376,17 +388,29 @@ describe('評価に使う行の文', () => {
       // 先に足した問いは, 足し直したものではない
       expect(againIn([first, secondOf({ ...later, passed }), second])).toEqual(again)
       // 別の問いから足した問いも, 足し直したものではない
-      const premises = [{ question: SECOND, conclusion: 1 }]
-      expect(againIn([first, second, secondOf({ ...later, passed, premises })])).toEqual(again)
+      const problem = { id: NEXT_PROBLEM, name: '天気', missing: false }
+      const source = { question: SECOND, problem }
+      expect(againIn([first, second, secondOf({ ...later, passed, source })])).toEqual(again)
     })
 
     it('足し直した問いで取り分けられていれば, もう勧めない', () => {
       expect(againIn([firstOf(), second, secondOf({ id: 'q3', passed })])).toBeNull()
     })
 
-    it('前の問いの問題が残っていなければ, 足し直せないので勧めない', () => {
-      const problem = { id: PROBLEM, name: '需要', missing: true }
-      expect(againIn([firstOf({ problem }), second])).toBeNull()
+    it('間に問いを挟んでいても, 元の問題が付いている問いから足し直すように勧める', () => {
+      const between = secondOf({ kind: 'describe', conclusions: [conclusionOf({ evidence: [] })] })
+      const third = secondOf({
+        id: 'q3',
+        premises: [{ question: SECOND, conclusion: 1 }],
+        passed: second.passed,
+      })
+      const theme = themeOf({ questions: [firstOf(), between, third] })
+      expect(againOf(theme, third)).toEqual(again)
+    })
+
+    it('元の問題が残っていないか分からなければ, 足し直せないので勧めない', () => {
+      const lost = { ...second, source: null }
+      expect(againOf(themeOf({ questions: [firstOf(), lost] }), lost)).toBeNull()
     })
   })
 
@@ -445,6 +469,25 @@ describe('評価に使う行の文', () => {
     expect(takes(evaluationOf({ method: 'human' }))).toBe(false)
     expect(takes(evaluationOf({ data: null }))).toBe(false)
     expect(takes(evaluationOf(), [])).toBe(false)
+  })
+
+  it('モデルを作らずに答えた問いを間に挟んでも, 元の問題の問いの推論の結果から取り分ける', () => {
+    const between = secondOf({
+      kind: 'describe',
+      problem: null,
+      conclusions: [conclusionOf({ verdict: null, evidence: [] })],
+    })
+    const third = secondOf({
+      id: 'q3',
+      problem: null,
+      premises: [{ question: SECOND, conclusion: 1 }],
+    })
+    const takes = (first: Question, question = third) =>
+      takesRows(themeOf({ questions: [first, between, question] }), question)
+    expect(takes(firstOf())).toBe(true)
+    expect(takes(firstOf({ conclusions: [conclusionOf({ evidence: [] })] }))).toBe(false)
+    // 元の問題が無いか, 段階を読めず分からない
+    expect(takes(firstOf(), { ...third, source: null })).toBe(false)
   })
 })
 

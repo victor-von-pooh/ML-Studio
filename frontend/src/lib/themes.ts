@@ -247,8 +247,15 @@ export interface Conclusion {
 
 /** 見直しが必要な所 (問いの線など, 評価, 前提の問い) */
 export interface Mark {
-  target: 'question' | 'evaluation' | 'premise'
+  /** compared は, 比べる相手にした, 直接の前提でない問い */
+  target: 'question' | 'evaluation' | 'premise' | 'compared'
   id: string
+}
+
+/** 引き継ぐ元の問題と, それが付いている問いの識別子 (テーマから外れていれば null) */
+export interface ProblemSource {
+  question: string | null
+  problem: ProblemRef
 }
 
 /** 問い */
@@ -261,6 +268,8 @@ export interface Question {
   margin: number | null
   compare: string[]
   problem: ProblemRef | null
+  /** 問題が, 答えとデータを引き継ぐ元 (問題がまだ無ければ, これから作るときの元. 無いか分からなければ null) */
+  source: ProblemSource | null
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
   premises: Premise[]
@@ -489,25 +498,25 @@ export interface RowsNote {
   again: Again | null
 }
 
-/** 問いの前提にした問いのうち, 問題が残っているもの (無ければ null) */
+/** 問いの問題が答えとデータを引き継ぐ元の問題の, 付いている問い (元の問題が残っていなければ null) */
 const beforeOf = (theme: Theme, question: Question): Question | null =>
-  question.premises
-    .map((premise) => theme.questions.find((item) => item.id === premise.question))
-    .find((item) => item?.problem?.missing === false) ?? null
+  theme.questions.find(
+    (item) => item.id === question.source?.question && item.problem?.missing === false,
+  ) ?? null
 
 /** 今の評価に使う行を除いたデータを渡した問いか */
 const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
   evaluation.set_aside !== null &&
   passed?.evaluation_digest === evaluation.set_aside.evaluation_digest
 
-/** 後から同じ問いを前提に足した問いで, もう今の評価に使う行を除いて渡しているか */
+/** 後から同じ問題を元に足した問いで, もう今の評価に使う行を除いて渡しているか */
 const isAddedAgain = (theme: Theme, evaluation: Evaluation, question: Question, before: Question) =>
   theme.questions
     .slice(theme.questions.indexOf(question) + 1)
     .some(
       (item) =>
         item.evaluation === evaluation.id &&
-        item.premises.some((premise) => premise.question === before.id) &&
+        beforeOf(theme, item) === before &&
         hasCurrentRows(evaluation, item),
     )
 
@@ -613,14 +622,13 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
  */
 export function takesRows(theme: Theme, question: Question): boolean {
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
-  const answered = theme.questions.filter((item) =>
-    question.premises.some((premise) => premise.question === item.id),
-  )
+  const from = beforeOf(theme, question)
+  const answered = from === null ? null : latestOf(from)
   return (
     evaluation?.method === 'fixed' &&
     evaluation.data !== null &&
     evaluation.set_aside === null &&
-    answered.some((item) => latestOf(item)?.evidence.some((one) => one.kind === 'result'))
+    answered?.evidence.some((item) => item.kind === 'result') === true
   )
 }
 
@@ -724,6 +732,8 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
   const texts = question.marks.flatMap((mark) => {
     if (mark.target === 'premise')
       return [`前提にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
+    if (mark.target === 'compared')
+      return [`比べる相手にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
     if (basis === null) return []
     if (mark.target === 'question') return lineChanges(basis.question, question)
     const now = theme.evaluations.find((item) => item.id === mark.id)

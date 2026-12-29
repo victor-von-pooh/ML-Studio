@@ -973,6 +973,9 @@ def test_second_answer(answers: Answers) -> None:
     次の問いの問題でも同じように確定でき, 同じテーマに 3 つ目の問いが付き,
     ホームの一覧に何番目の問いかと次の問いが出ることを確かめる関数
 
+    2 つ目の問いではモデルを作っていないので, 3 つ目の問いの問題は, 比べる相手のモデル
+    を作った 1 つ目の問いの問題から始まる
+
     Parameters
     ----------
     answers: Answers
@@ -999,7 +1002,7 @@ def test_second_answer(answers: Answers) -> None:
     texts = [item["text"] for item in done["theme"]["questions"]]
     assert texts == [QUESTION["text"], NEXT["text"], third["text"]]
     last = done["next"]["problem"]
-    assert answers.problems[last]["source"] == second
+    assert answers.problems[last]["source"] == PROBLEM
 
     items = answers.call("GET", "/problems")["items"]
     links = {item["id"]: item["theme"] for item in items}

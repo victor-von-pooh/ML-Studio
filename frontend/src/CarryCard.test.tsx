@@ -229,3 +229,36 @@ describe('答えを確定した後に, 前のモデルが替わっていたと�
     expect(await confirm('次の問いへ進む')).toMatchObject({ previous: null, conclusion: null })
   })
 })
+
+describe('この答えの根拠にモデルが無いとき', () => {
+  const origin = { id: NEXT_PROBLEM, name: '前の需要' }
+  /** モデルを作らずに「どうなっているか」に答える画面の値 */
+  const describing = (changed: Partial<AnswerSource> = {}) => {
+    const { draft } = sourceOf()
+    return measuringOf({
+      measures: false,
+      result: null,
+      previous: null,
+      origin,
+      draft: { ...draft, evidence: [] },
+      ...changed,
+    })
+  }
+  const UNPASSED = '今の問題で変えたデータや設定は引き継ぎません。'
+
+  it('次の問いは前のモデルを作った問題から始まり, 今の問題で変えた所は引き継がないことを出す', async () => {
+    await open(describing())
+    expect(nextLead()).toHaveTextContent('前のモデルを作った問題「前の需要」の設定、データ')
+    expect(nextLead()).toHaveTextContent(UNPASSED)
+  })
+
+  it.each([
+    ['この問いでモデルを作っている', { result: sourceOf().result }],
+    ['前のモデルが無い', { origin: null }],
+    ['前のモデルが今の問題で作ったものである', { origin: { id: PROBLEM, name: '需要' } }],
+  ])('%sなら, 今の問題から始まることを出す', async (_, changed) => {
+    await open(describing(changed))
+    expect(nextLead()).toHaveTextContent('今の問題の設定、データ')
+    expect(nextLead()).not.toHaveTextContent(UNPASSED)
+  })
+})

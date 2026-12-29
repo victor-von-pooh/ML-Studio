@@ -25,7 +25,7 @@ from ml_studio.theme_measures import (
     check_kept,
 )
 from ml_studio.theme_models import carried_record
-from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_problems import ThemeProblems, source_problem
 from ml_studio.theme_records import (
     Basis,
     ConclusionInput,
@@ -245,6 +245,46 @@ def problem_view(
     return view
 
 
+def source_view(
+    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+) -> Optional[dict[str, Any]]:
+    """
+    問いの問題が, 答えとデータを引き継ぐ元の問題を返す関数
+
+    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ source_problem で決める
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        question (元の問題が付いている問いの識別子. 外れていれば None) と problem
+        (problem_view の値). 問題がまだ無いか消えた問いでは, これから作るときの元.
+        前提の無い問いか, 元の問題が無いか, 問題の名前を読めなければ None
+    """
+    if names is None or not question.premises:
+        return None
+    if question.problem not in names:
+        # 作り直すときは, 消えた問題に引き継いだモデルを見ない (make_problem と同じ)
+        question = question.model_copy(update={"inherited": None})
+    source = source_problem(theme, question, names)
+    if source is None:
+        return None
+    owner = next(
+        (item.id for item in theme.questions if item.problem == source), None
+    )
+    view = {"question": owner, "problem": problem_view(source, names)}
+
+    return view
+
+
 def basis_view(
     basis: Basis, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
@@ -289,7 +329,7 @@ def question_view(
     view: dict[str, Any]
         記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
         までよい」とできない理由. できるなら None), unit (評価に使うデータの数
-        え方) を足したもの.
+        え方), source (source_view の値) を足したもの.
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
@@ -297,6 +337,7 @@ def question_view(
     view["passed"] = passed.model_dump() if passed else None
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
+    view["source"] = source_view(theme, question, names)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(

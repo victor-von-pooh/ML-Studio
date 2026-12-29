@@ -30,11 +30,7 @@ from ml_studio.theme_environments import (
     own_evaluation,
     read_places,
 )
-from ml_studio.theme_models import (
-    compared_model,
-    evidence_model,
-    previous_question,
-)
+from ml_studio.theme_models import compared_model
 from ml_studio.theme_policies import (
     copy_environment,
     has_copy,
@@ -56,6 +52,8 @@ from ml_studio.theme_records import (
     EvaluationData,
     Question,
     TrialInput,
+    evidence_model,
+    previous_question,
     shared_evaluation,
 )
 from ml_studio.theme_reports import WIDTH_NOTE
