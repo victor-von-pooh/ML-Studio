@@ -19,7 +19,9 @@ from ml_studio.theme_layers import (
     BROKEN_RESULT,
     CHANGED,
     FAILED,
+    GONE,
     HALTED,
+    LOST,
     LOST_BUNDLE,
     LOST_RESULT,
     MISSING_LAYERS,
@@ -539,6 +541,38 @@ def test_ask(themes: Measuring) -> None:
     assert sent == {key: more[key] for key in more if key not in keys}
 
 
+def test_spaces_are_kept(themes: Measuring) -> None:
+    """
+    「, 」で区切った表のように, 空白で始まる列とクラスの名前を, 頼むときも残した記録
+    を読むときも, そのまま使うことを確かめる関数
+
+    Parameters
+    ----------
+    themes: Measuring
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.begin()
+    spaced = {
+        "target": " 年収",
+        "positive": " >50K",
+        "id_column": " 番号",
+        "group_column": " 人 ",
+    }
+    themes.layers(theme, "POST", body={**ASKED, **spaced})
+    (sent,) = themes.stage.asked
+    assert {key: sent[key] for key in spaced} == spaced
+    (item,) = themes.layers(theme)
+    assert {key: item["asked"][key] for key in spaced} == spaced
+    # 空白だけの欄は, 書いていないものとする
+    blank = {"positive": " ", "id_column": "", "group_column": "  "}
+    themes.layers(theme, "POST", body={**ASKED, **blank})
+    assert not blank.keys() & themes.stage.asked[-1].keys()
+
+
 def test_ask_twice(themes: Measuring) -> None:
     """
     同じ測定をもう一度頼んでも記録は 1 つのままで, 一番新しく頼んだものとして最後に並ぶ
@@ -588,6 +622,9 @@ def test_tables(themes: Measuring) -> None:
     )
     assert "「高さ」を当てる" in main["how"]
     assert "入れていません" not in main["how"]
+    # 後で表だけを読んでも, 何の幅かが分かる
+    assert main["how"].endswith("幅は 90% 信頼区間です。")
+    assert baseline["how"].endswith("幅は 90% 信頼区間です。")
     shared = {
         "origin": "layers",
         "unit": None,
@@ -706,9 +743,63 @@ def test_table_words(themes: Measuring) -> None:
     # 測った後に作り直した推論パッケージでは, 前のモデルの数だと知らせる
     rebuilt = REBUILT.format(title="声の高さ")
     assert main["source"]["notes"] == [*result()["notes"], rebuilt]
+    # 幅の無い表に, 幅の説明は書かない
+    assert "信頼区間" not in main["how"]
+    assert "信頼区間" in baseline["how"]
     # 重みが乱数のモデルを測らなくても, 中身を見ない答えとは比べられる
     assert [row["name"] for row in baseline["rows"]] == ["中身を見ない答え"]
     assert "重みが乱数" not in baseline["how"]
+
+
+@pytest.mark.parametrize(
+    ("rebuilt", "note"), [(True, REBUILT), (False, None), (None, GONE)]
+)
+def test_changed_bundle_is_told(
+    themes: Measuring, rebuilt: Optional[bool], note: Optional[str]
+) -> None:
+    """
+    測った推論パッケージが作り直されたか, もう無ければ, 答えの限界に残る知らせを付け,
+    そのままなら付けないことを確かめる関数
+
+    Parameters
+    ----------
+    themes: Measuring
+        利用者
+    rebuilt: Optional[bool]
+        作り直されたか (無ければ None)
+    note: Optional[str]
+        付くはずの知らせ
+
+    Returns
+    ----------
+    None
+    """
+    item = finish(
+        themes, themes.begin(), subject=BUNDLE, commit=None, rebuilt=rebuilt
+    )
+    added = [] if note is None else [note.format(title="声の高さ")]
+    notes = item["tables"][0]["source"]["notes"]
+    assert notes == [*result()["notes"], *added]
+
+
+def test_same_titles_are_refused(themes: Measuring) -> None:
+    """
+    同じ呼び名の層が 2 つある結果は, 選んだ層と違う層を記録しないように, 使わないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    themes: Measuring
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    twins = [layer(8, 12.5), layer(12, 13, title="層 8")]
+    item = finish(themes, themes.begin(), layers=twins)
+    assert (item["state"], item["reason"]) == (LOST, BROKEN_RESULT)
+    assert item["tables"] == item["choices"] == []
 
 
 def test_long_words(themes: Measuring) -> None:
@@ -882,12 +973,9 @@ def test_unread(
             400,
             "評価のデータがありません。",
         ),
-        (
-            (404, "推論パッケージ b-9 が無い。"),
-            404,
-            "推論パッケージ b-9 が無い。",
-        ),
-        ((404, None), 404, "Not Found"),
+        ((404, "推論パッケージ b-9 が無い。"), 404, LOST_BUNDLE),
+        # 測る API が無いときの, 英語の文を出さない
+        ((404, None), 404, LOST_BUNDLE),
         ((404, {"id": "b-9"}), 404, LOST_BUNDLE),
         ((422, [{"loc": ["limit"]}]), 400, TOO_FEW),
         ((500, "落ちた"), 502, NOT_STARTED),

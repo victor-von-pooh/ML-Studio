@@ -1138,12 +1138,15 @@ class AskedModel(Record):
 # target は層から読み取る答えの列, positive は当てたいクラス (クラスを 1 つ選ぶ項目だ
 # け), id_column は件を見分ける列, group_column は組に分けるときに離さないまとまりの
 # 列, untrained は比べる相手として重みが乱数の同じモデルも測るか, limit は測る件数の
-# 上限. 書かない項目は, 推論の段階が決める
+# 上限. 書かない項目は, 推論の段階が決める. データの列とクラスの名前は空白で始まること
+# があり, 除くと見つからなくなるので, 前後の空白を除かない
 class LayersInput(Record):
+    model_config = ConfigDict(str_strip_whitespace=False, allow_inf_nan=False)
+
     model: AskedModel
     data: EvaluationData
     metric: Item
-    target: Text
+    target: Annotated[str, Field(pattern=r"\S", max_length=MAX_TEXT_CHARS)]
     positive: OptionalText = None
     id_column: OptionalText = None
     group_column: OptionalText = None

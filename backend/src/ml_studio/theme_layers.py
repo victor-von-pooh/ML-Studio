@@ -41,6 +41,7 @@ from ml_studio.theme_records import (
     now_stamp,
     same_content,
 )
+from ml_studio.theme_reports import WIDTH_NOTE
 from ml_studio.theme_store import (
     ThemeError,
     ThemeStore,
@@ -102,8 +103,8 @@ UNMEASURED = "設定を確かめて、もう一度測ってください。"
 # 測った表のある答えを断る文. 順に, この問いで頼んでいない, 測り終えていない, 途中で止め
 # た, 測れなかった (理由の文が続く), 今の結果と違う
 UNASKED = (
-    "層ごとに測った数の表が、この問いで測ったものではありません。その表を答えから"
-    "外し、この問いで測ってから付け直してください。"
+    "層ごとに測った数の表の元の測定が、この問いにありません。その表を答えから外し"
+    "、この問いで測ってから付け直してください。"
 )
 UNFINISHED = (
     "層ごとの測定がまだ終わっていません。測り終えてから、もう一度確定してくださ"
@@ -119,10 +120,14 @@ CHANGED = (
     "もう一度確定してください。"
 )
 
-# 測った後に推論パッケージが作り直されていることの知らせ (答えの限界に残る)
+# 測った後に推論パッケージが作り直されているか, もう無いことの知らせ (答えの限界に残る)
 REBUILT = (
     "測った後に、推論パッケージ「{title}」が作り直されました。表の数は、作り直す"
     "前のモデルのものです。"
+)
+GONE = (
+    "測った推論パッケージ「{title}」は、答えを確定する前に消されたか、読めなくなっ"
+    "ていました。同じモデルでは確かめ直せません。"
 )
 
 # 表の題と, 比べる相手の表の行の名前
@@ -282,6 +287,26 @@ def number_row(name: str, found: ReplyValue) -> Optional[NumberRow]:
     return row
 
 
+def width_note(rows: Sequence[Optional[NumberRow]]) -> str:
+    """
+    表の幅が何の幅かの文を返す関数
+
+    Parameters
+    ----------
+    rows: Sequence[Optional[NumberRow]]
+        表の行 (値を求められなければ None)
+
+    Returns
+    ----------
+    note: str
+        幅の決め方の文. 幅のある行が無ければ空
+    """
+    ranged = any(row is not None and row.low is not None for row in rows)
+    note = WIDTH_NOTE if ranged else ""
+
+    return note
+
+
 def layer_choices(result: ReplyResult) -> list[LayerPick]:
     """
     答えに選べる層を返す関数
@@ -358,9 +383,12 @@ def layer_tables(
     Raises
     ----------
     ValueError
-        一番良い層が, 値のある層の並びに無い場合
+        同じ呼び名の層があるか, 一番良い層が, 値のある層の並びに無い場合
     """
     titles = {layer.name: layer.title for layer in result.layers}
+    if len(set(titles.values())) < len(result.layers):
+        # 選んだ層を呼び名で見分けるので, 同じ呼び名があると別の層を残してしまう
+        raise ValueError(BROKEN_RESULT)
     choices = {choice.name: choice for choice in layer_choices(result)}
     if not choices:
         return []
@@ -375,8 +403,9 @@ def layer_tables(
     }
     model = measured_model(result)
     notes = [*result.notes]
-    if result.rebuilt:
-        notes.append(REBUILT.format(title=model.title or model.bundle))
+    if model.bundle is not None and result.rebuilt is not False:
+        changed = REBUILT if result.rebuilt else GONE
+        notes.append(changed.format(title=model.title or model.bundle))
     source = LayerSource(
         id=key,
         model=model,
@@ -415,6 +444,7 @@ def layer_tables(
     ]
     if left:
         how.append(HOW_LEFT.format(names="、".join(left)))
+    how.append(width_note(rows))
     main = Numbers(
         what=cut(TITLE.format(**words)),
         how=cut("".join(how)),
@@ -437,6 +467,7 @@ def layer_tables(
     kept = [row for row in others if row is not None]
     if not kept:
         return [main]
+    how.append(width_note(kept))
     unset: dict[str, Any] = {
         "best": None,
         "even": [],
@@ -823,7 +854,7 @@ class Layers:
             )
         except StageError as error:
             if error.status == 404:
-                raise ThemeError(404, error.detail or LOST_BUNDLE) from error
+                raise ThemeError(404, LOST_BUNDLE) from error
             if error.status in (400, 422):
                 raise ThemeError(400, error.detail or TOO_FEW) from error
             raise ThemeError(502, NOT_STARTED) from error
