@@ -54,6 +54,7 @@ from ml_studio.theme_held import (
     held_evaluations,
 )
 from ml_studio.theme_kept import evaluation_changes
+from ml_studio.theme_looks import LOOKED, LOOKED_STRICTER
 from ml_studio.theme_measures import Standing
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -424,6 +425,27 @@ def left_note(count: int, words: str = LEFT_ADDED) -> str:
     note = words.format(count, "later.csv")
 
     return note
+
+
+def looked(count: int, words: str = LOOKED + LOOKED_STRICTER) -> str:
+    """
+    結果を見てから行を足して測り直した回数の, 限界の文を作る関数
+
+    Parameters
+    ----------
+    count: int
+        足した回数
+    words: str = LOOKED + LOOKED_STRICTER
+        評価の行で測らずに答えたときは LOOKED
+
+    Returns
+    ----------
+    limit: str
+        限界の文
+    """
+    limit = words.format(count)
+
+    return limit
 
 
 def grow(

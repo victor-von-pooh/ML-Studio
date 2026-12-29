@@ -53,6 +53,7 @@ from ml_studio.theme_added import (
     grow_first,
     switch_questions,
 )
+from ml_studio.theme_looks import with_looked
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -111,6 +112,7 @@ from ml_studio.theme_records import (
     same_content,
     same_data,
     same_premise,
+    seen_records,
     unused_records,
     use_environment,
     use_set_aside,
@@ -1049,6 +1051,9 @@ def conclude(
     # るように, ここで足す
     before = [item for past in question.conclusions for item in past.evidence]
     limits = settled_limits(data.evidence, data.limits, before)
+    # 行を足して測り直した回数は評価にしか残っていないので, これも評価から決める
+    measured = any(item.kind == "measurement" for item in data.evidence)
+    limits = with_looked(limits, basis.evaluation, measured)
     question.conclusions.append(
         Conclusion(
             **data.model_dump(
@@ -2423,6 +2428,35 @@ class ThemeStore:
 
         return left
 
+    def seen_records(
+        self, theme: Theme, question: Question, used: Evaluation
+    ) -> list[Dropped]:
+        """
+        問いの結果を見てから足したのに, 今の評価の行には入っていない記録を集める関数
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+        question: Question
+            テーマの中の問い
+        used: Evaluation
+            問いが使う評価
+
+        Returns
+        ----------
+        seen: list[Dropped]
+            theme_records.seen_records の値. left_records と違い, 同じ評価を使うほかの
+            問いのために足した記録も, 行の話をしない記録も入る. 問題が付いていなければ,
+            評価の記録のまま
+        """
+        if question.problem is None:
+            return used.dropped
+        again = self.again_held(theme.id, question.problem)
+        seen = seen_records(theme, used, question.problem, again)
+
+        return seen
+
     def held_path(self, rows: FirstRows, attached: Optional[Attached]) -> Path:
         """
         取り分けた行の記録を, 今の問いの状態で置く場所を返す関数
@@ -3479,6 +3513,9 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
+            used = theme.evaluation(question.evaluation)
+            if used is not None:
+                used.dropped = self.seen_records(theme, question, used)
             conclude(theme, question, data, needs_line, carried)
 
         stored = self.change(theme_id, data.revision, edit)
@@ -3602,10 +3639,10 @@ class ThemeStore:
                 used = made.id
             elif rows is not None:
                 replace_rows(theme, rows)
-            if rows is None and held is not None and data.conclusion:
+            if data.conclusion:
                 # 先に取り分けた行を使わずに答えても, その行に足したことは残す
                 kept = get_evaluation(theme, used)
-                kept.dropped = unused_records(kept, held)
+                kept.dropped = seen_records(theme, kept, problem, held)
             question = build_question(
                 theme,
                 asked_question(data.question, used, before.premises, problem),

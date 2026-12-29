@@ -61,6 +61,12 @@ from ml_studio.theme_columns import (
 from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_gains import with_gain
+from ml_studio.theme_looks import (
+    ALONE,
+    Spread,
+    counted_looks,
+    looked_limits,
+)
 from ml_studio.theme_pairs import (
     Grouped,
     mask_classes,
@@ -289,7 +295,8 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # きの, 問題の今のデータの中身の値 (同じ場所のまま行が足されるため. ほかの測り方では
 # None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
 # 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ.
-# models は, 並べて比べるモデルの数 (簡単なやり方との差の幅を広げるため)
+# spread は, 並べて比べるモデルの数と, 評価に行を足した回数 (簡単なやり方との差の幅を広
+# げるため)
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -298,7 +305,7 @@ class Subject(NamedTuple):
     digest: Optional[str] = None
     results: Optional[tuple[str, str]] = None
     clashed: bool = False
-    models: int = 1
+    spread: Spread = ALONE
 
     def key(self) -> tuple[Any, ...]:
         """
@@ -312,8 +319,8 @@ class Subject(NamedTuple):
         ----------
         key: tuple[Any, ...]
             2 つの推論パッケージと, 評価のバージョンと, データの中身と, 画像の名前
-            が重なっているか (名前を直した後に, 前の理由を出さないため) と, 並べて比
-            べるモデルの数
+            が重なっているか (名前を直した後に, 前の理由を出さないため) と, 幅を広
+            げる元になる数
         """
         version = self.evaluation["version"]
         clashed = CLASHED if self.clashed else None
@@ -323,7 +330,7 @@ class Subject(NamedTuple):
             version,
             self.digest,
             clashed,
-            self.models,
+            self.spread,
         )
 
         return key
@@ -963,7 +970,7 @@ class Measures:
             subject.bundle,
             subject.evaluation,
             MEASURE_SECONDS,
-            subject.models,
+            subject.spread,
         )
 
         gained = await with_gain(
@@ -1350,7 +1357,7 @@ class Measures:
         asked: Asked,
         reuse: bool,
         wait: bool,
-        models: int = 1,
+        spread: Spread = ALONE,
     ) -> Measured:
         """
         測った結果を返す関数
@@ -1369,13 +1376,14 @@ class Measures:
             覚えている結果があれば, 測る API を呼ばずに答えだけを求め直すか
         wait: bool
             前に時間内に測り終わらなかったものを, もう一度待つか
-        models: int = 1
-            並べて比べるモデルの数
+        spread: Spread = ALONE
+            並べて比べるモデルの数と, 評価に行を足した回数
 
         Returns
         ----------
         measured: Measured
-            測った結果か, 測れない理由
+            測った結果か, 測れない理由. 簡単なやり方との差のほかの幅は, まだ広げていな
+            い
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
@@ -1398,7 +1406,7 @@ class Measures:
             return Measured(None, error.why.reason)
         except StageError as error:
             return unmeasured(error)
-        subject = subject._replace(models=models)
+        subject = subject._replace(spread=spread)
         if grouped is not None:
             subject = subject._replace(clashed=grouped.clashed)
         if current is not None:
@@ -1467,6 +1475,9 @@ class Measures:
         """
         選んだモデルを測り, 同じ問題で作ったモデルがほかにもあれば, 並べて比べる関数
 
+        評価に行を足して測り直しているときも, 並べるときと同じく, 足した回数に合わせて幅を
+        広げ, その幅で答えを決め直す
+
         Parameters
         ----------
         problem: str
@@ -1488,22 +1499,24 @@ class Measures:
             測った結果か, 測れない理由
         """
         chosen = str(mapping(source.result)["id"])
-        lines = lines_up(source, is_moving(used_evaluation(*attached)))
+        used = used_evaluation(*attached)
+        lines = lines_up(source, is_moving(used))
         models = len(source.models) if lines else 1
+        spread = Spread(models, counted_looks(used))
         # 消えた推論の結果と, 並べなくなったモデルの分は忘れる
         known = {chosen, *(item["id"] for item in source.models)}
         for number in set(self.taken[problem]) - known:
             del self.taken[problem][number]
         measured = await self.read(
-            problem, attached, chosen, asked, reuse, wait, models
+            problem, attached, chosen, asked, reuse, wait, spread
         )
         if not lines:
-            return measured
+            return await self.candidates.look_over(measured, asked, spread)
 
         async def read_other(result: str) -> Measured:
             plain = Asked("describe", None, None)
             return await self.read(
-                problem, attached, result, plain, reuse, wait, models
+                problem, attached, result, plain, reuse, wait, spread
             )
 
         lined = await self.candidates.line_up(
@@ -1513,6 +1526,7 @@ class Measures:
             asked,
             is_first(attached[0].theme, attached[1]),
             read_other,
+            spread.looks,
         )
 
         return lined
@@ -1786,6 +1800,7 @@ class Measures:
             測った結果, 選べる答え, 根拠と, 前の答えのままでよいか
         """
         measured = evidence = None
+        attached = await self.counted(attached)
         used = used_evaluation(*attached) if attached else None
         pair = await self.sides.pair(attached, source)
         match = await self.trials.match(attached, source)
@@ -1794,7 +1809,7 @@ class Measures:
             if measured.reply is not None:
                 evidence = trial_evidence(measured, problem)
         elif pair is not None:
-            measured = await self.sides.read(pair)
+            measured = await self.sides.read(pair, used)
             if measured.reply is not None:
                 evidence = sided_evidence(measured, problem)
         elif (
@@ -1837,11 +1852,55 @@ class Measures:
             evidence,
             await self.holds(attached, source, asked, measured, evidence),
             is_unchecked(source, measured, asked),
-            looked=[limit] if limit else [],
+            looked=[
+                *looked_limits(used, evidence is not None),
+                *([limit] if limit else []),
+            ],
             left=left_words(LEFT_ADDED, left, unit),
         )
 
         return standing
+
+    async def counted(
+        self, attached: Optional[Attached]
+    ) -> Optional[Attached]:
+        """
+        行を足して測り直した回数を, 今の評価で測るときにも引き継ぐ関数
+
+        Parameters
+        ----------
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. まだ付いていなければ None
+
+        Returns
+        ----------
+        counted: Optional[Attached]
+            今の評価の記録より回数が多ければ, 評価の dropped だけを
+            ThemeStore.seen_records の値に替えたテーマと問い (ファイルには書かない). ほ
+            かはそのまま
+        """
+        if attached is None or attached[0].theme is None:
+            return attached
+        stored, question = attached
+        used = used_evaluation(stored, question)
+        if used is None:
+            return attached
+        seen = await run_in_threadpool(
+            self.store.seen_records, attached[0].theme, question, used
+        )
+        if len(seen) <= len(used.dropped):
+            return attached
+        renewed = used.model_copy(update={"dropped": seen})
+        evaluations = [
+            renewed if item.id == used.id else item
+            for item in attached[0].theme.evaluations
+        ]
+        theme = attached[0].theme.model_copy(
+            update={"evaluations": evaluations}
+        )
+        counted = (stored._replace(theme=theme), question)
+
+        return counted
 
     async def look_saved(
         self, stored: StoredTheme, question: Question, wait: bool

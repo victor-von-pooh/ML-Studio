@@ -35,6 +35,7 @@ from ml_studio.theme_added import (
     left_words,
 )
 from ml_studio.theme_dropped import count_missing
+from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
@@ -56,6 +57,7 @@ from ml_studio.theme_records import (
     SetAside,
     dropped_records,
     same_reading,
+    seen_records,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -479,6 +481,9 @@ class Firsts:
             limit = left_words(LEFT_LIMIT, dropped_records(None, held), unit)
             looked = [limit] if limit else []
             standing = Standing(measured, choices, None, False, looked=looked)
+            standing = await self.counted(
+                problem, standing, evaluation, stored
+            )
             return Looked(standing, None, None)
         attached = first_attached(
             problem,
@@ -492,6 +497,47 @@ class Firsts:
         )
 
         return Looked(standing, attached, rows)
+
+    async def counted(
+        self,
+        problem: str,
+        standing: Standing,
+        evaluation: Optional[EvaluationInput],
+        stored: Optional[StoredTheme] = None,
+    ) -> Standing:
+        """
+        評価用の行で測らずに答えるときも, 前に行を足して測り直したことを限界に残す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        standing: Standing
+            今の結果から言えること (評価の行で測っていないもの)
+        evaluation: Optional[EvaluationInput]
+            書きかけの評価. 送られていなければ None
+        stored: Optional[StoredTheme] = None
+            look と同じ
+
+        Returns
+        ----------
+        counted: Standing
+            looked の頭に looked_limits の値を足したもの
+        """
+        if evaluation is None:
+            return standing
+        held = await run_in_threadpool(
+            self.store.first_held, problem, stored.id if stored else None
+        )
+        used = Evaluation(
+            **evaluation.model_dump(),
+            id=new_id(),
+            dropped=dropped_records(None, held),
+        )
+        looked = [*looked_limits(used, False), *standing.looked]
+        counted = standing._replace(looked=looked)
+
+        return counted
 
     def lock_of(
         self, problem: str, stored: Optional[StoredTheme]
@@ -572,10 +618,39 @@ class Firsts:
         again = await run_in_threadpool(
             self.store.again_held, stored.id, str(question.problem)
         )
-        dropped = await self.count(used, added, again)
+        counted = self.reselected(looked.attached, used)
+        dropped = await self.count(counted, added, again)
         await run_in_threadpool(
             self.store.add_rows, stored.id, question, used, added, dropped
         )
+
+    def reselected(
+        self, attached: Attached, evaluation: Evaluation
+    ) -> Evaluation:
+        """
+        足す前の評価に選び直した問いで, 前に足した回数を評価の外れた記録に加える関数
+
+        Parameters
+        ----------
+        attached: Attached
+            問題の付いたテーマと問い
+        evaluation: Evaluation
+            問いが使う評価
+
+        Returns
+        ----------
+        counted: Evaluation
+            dropped を seen_records の値に替えた評価. テーマを読めなければそのまま
+        """
+        stored, question = attached
+        if stored.theme is None:
+            return evaluation
+        dropped = seen_records(
+            stored.theme, evaluation, question.problem, None
+        )
+        counted = evaluation.model_copy(update={"dropped": dropped})
+
+        return counted
 
     async def count(
         self,
@@ -938,7 +1013,8 @@ class Firsts:
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
                     return await self.carry(found, rows, stored.id)
-            rows = await self.follow(rows, found, evaluation)
+            counted = self.reselected(attached, evaluation)
+            rows = await self.follow(rows, found, counted)
             await self.record(rows, found, stored.id)
             # 前に取り直して確定しなかった行は, もう使わない
             await run_in_threadpool(self.store.clear_rows, stored.id)

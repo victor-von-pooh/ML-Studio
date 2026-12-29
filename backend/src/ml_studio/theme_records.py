@@ -2019,6 +2019,83 @@ def unused_records(
     return dropped
 
 
+def grown_evaluations(
+    theme: Theme, evaluation: Evaluation, problem: Optional[str]
+) -> list[Evaluation]:
+    """
+    問いのために行を足した評価を, その問いのために足した所までにして集める関数
+
+    行を足した後も, 元の評価はテーマに残る. 問いの評価を元のものに選び直しても, その問
+    いの結果を見た回数は減らないようにするためのもの
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        問いが今使う評価
+    problem: Optional[str]
+        問いの問題の識別子. まだ無ければ None
+
+    Returns
+    ----------
+    grown: list[Evaluation]
+        初めに取り分けた評価が同じ評価. ほかの問いのために, その後で足した記録は除く
+    """
+    grown = []
+    for item in theme.evaluations:
+        places = [
+            place
+            for place, record in enumerate(item.added, 1)
+            if record.problem == problem
+        ]
+        if places and is_added_pair(item, evaluation):
+            kept = {"added": item.added[: places[-1]]}
+            grown.append(item.model_copy(update=kept))
+
+    return grown
+
+
+def seen_records(
+    theme: Theme,
+    evaluation: Evaluation,
+    problem: Optional[str],
+    held: Optional[FirstRows],
+) -> list[Dropped]:
+    """
+    問いの結果を見てから足したのに, 今の評価の行には入っていない, 全ての記録を返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        問いが今使う評価
+    problem: Optional[str]
+        問いの問題の識別子. まだ無ければ None
+    held: Optional[FirstRows]
+        先に取り分けた行か, 取り直した行の記録. 無ければ None
+
+    Returns
+    ----------
+    seen: list[Dropped]
+        unused_records の値に, 問いの評価を足す前のものに選び直して外れた記録を足したも
+        の. 人が自分で選び直したので, 足した記録では行の話をせず, 回数だけを数える
+    """
+    left = unused_records(evaluation, held)
+    grown = grown_evaluations(theme, evaluation, problem)
+    now = evaluation.model_copy(update={"dropped": left})
+    known = [drop.added for drop in left]
+    seen = [
+        drop
+        if drop.added in known
+        else drop.model_copy(update={"missing": None})
+        for drop in dropped_records(now, *grown)
+    ]
+
+    return seen
+
+
 def first_split(evaluation: Evaluation) -> Optional[tuple[str, str]]:
     """
     後から行を足す前の, 初めに取り分けた評価を見分ける値を返す関数

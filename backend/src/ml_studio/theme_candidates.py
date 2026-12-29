@@ -46,7 +46,9 @@ from ml_studio.stages import (
 )
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_gains import GAIN_KEY
+from ml_studio.theme_looks import LOOKS_KEY, Spread, width_text
 from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_rejudge import CURRENT_GAP, rejudged
 from ml_studio.theme_reports import (
     ALSO,
     HOWEVER,
@@ -412,16 +414,16 @@ def guards_of(metrics: Sequence[Mapping[str, Any]]) -> str:
     return state
 
 
-def widened_measurement(rival: Any, models: int) -> Any:
+def widened_measurement(rival: Any, parts: int) -> Any:
     """
-    測った結果の全ての項目の幅を, モデルの数に合わせて広げる関数
+    測った結果の全ての項目の幅を, 外れる確率を割った分だけ広げる関数
 
     Parameters
     ----------
     rival: Any
         測った結果 (metrics のあるもの). 無ければ None
-    models: int
-        比べるモデルの数
+    parts: int
+        外れる確率をいくつに割るか (Spread.parts の値)
 
     Returns
     ----------
@@ -430,16 +432,16 @@ def widened_measurement(rival: Any, models: int) -> Any:
     """
     if not rival:
         return rival
-    metrics = [widened_entry(entry, models) for entry in rival["metrics"]]
+    metrics = [widened_entry(entry, parts) for entry in rival["metrics"]]
 
     return {**rival, "metrics": metrics}
 
 
 def widened_reply(
     reply: Mapping[str, Any],
-    models: int,
+    parts: int,
     gap: Optional[Mapping[str, Any]],
-    current: Optional[str],
+    current: Optional[Mapping[str, Any]],
 ) -> dict[str, Any]:
     """
     選んだモデルを測った返事の, 値と差の幅を全て広げる関数
@@ -448,28 +450,31 @@ def widened_reply(
     ----------
     reply: Mapping[str, Any]
         測る API の返事
-    models: int
-        比べるモデルの数
+    parts: int
+        外れる確率をいくつに割るか (Spread.parts の値)
     gap: Optional[Mapping[str, Any]]
         幅を広げた, 前のモデルとの差 (gap_view の値). 比べていなければ None
-    current: Optional[str]
-        幅を広げた, 今のやり方との差の向き. 比べていなければ None
+    current: Optional[Mapping[str, Any]]
+        幅を広げた, 今のやり方との差 (gap_view の値). 比べていなければ None
 
     Returns
     ----------
     widened: dict[str, Any]
         幅を広げた返事. answer は, 推論の段階が決めたものに戻す
     """
+    measurement = widened_measurement(reply["measurement"], parts)
+    better = measurement["metrics"][0]["better"]
     widened = {
         **reply,
         "answer": reply.get(PLAIN_ANSWER),
-        "measurement": widened_measurement(reply["measurement"], models),
-        CURRENT_SIDE: current,
+        "measurement": measurement,
+        CURRENT_GAP: current,
+        CURRENT_SIDE: side_with(current, better, None) if current else None,
     }
     for key in ("other", "current", "simple"):
         rival = mapping(reply.get(key))
         if rival.get("measurement"):
-            found = widened_measurement(rival["measurement"], models)
+            found = widened_measurement(rival["measurement"], parts)
             widened[key] = {**rival, "measurement": found}
     if gap is not None:
         widened["gap"] = {**reply["gap"], **gap}
@@ -478,7 +483,7 @@ def widened_reply(
         groups = mapping(reply.get("gap")).get("groups") or 2
         ends = [
             gain["value"]
-            + (gain[key] - gain["value"]) * stretch_of(models, groups)
+            + (gain[key] - gain["value"]) * stretch_of(parts, groups)
             for key in ("low", "high")
         ]
         side = "unsure"
@@ -800,7 +805,11 @@ def lineup_texts(
         "headline": "".join([*good, *doubts]),
         "limits": limits,
         "values": LINED.format(values) if values else "",
-        "width": WIDTH.format(count),
+        "width": (
+            width_text(Spread(count, lineup["looks"]), unit)
+            if lineup["looks"]
+            else WIDTH.format(count)
+        ),
     }
 
     return texts
@@ -858,14 +867,16 @@ def settled_reply(reply: Mapping[str, Any], asked: Asked) -> dict[str, Any]:
     """
     推論の段階が決めた答えを, 言い切れることだけの答えにする関数
 
-    モデルを並べていなければ careful_reply と同じ. 並べたときは, 広げた幅と, ほかのモデ
-    ルとの差でも見直す. 線を直して答えを求め直したときも, 確定した答えが今も合うかを見
-    るときも, 必ずここを通す
+    モデルを並べず, 評価に行を足してもいなければ careful_reply と同じ. 行を足して測り直
+    したときは, 推論の段階と同じ決まりを, 広げた幅に当てはめて答えを決め直す. 並べたと
+    きは, 広げた幅と, ほかのモデルとの差でも見直す. 線を直して答えを求め直したときも,
+    確定した答えが今も合うかを見るときも, 必ずここを通す
 
     Parameters
     ----------
     reply: Mapping[str, Any]
-        測る API の返事. answer は推論の段階が決めたもの
+        測る API の返事. answer は推論の段階が決めたもの. LOOKS_KEY があれば, 幅はも
+        う広げてあること
     asked: Asked
         書きかけの問い方と線
 
@@ -875,6 +886,8 @@ def settled_reply(reply: Mapping[str, Any], asked: Asked) -> dict[str, Any]:
         答えを替えた返事. plain_answer に, 推論の段階が決めたままの答えを残す
     """
     plain = {**reply, PLAIN_ANSWER: reply.get("answer")}
+    if reply.get(LOOKS_KEY) and reply.get("answer"):
+        plain["answer"] = rejudged(plain, asked)
     settled = careful_reply(plain, asked.line)
     lineup = mapping(settled.get(LINEUP_KEY))
     if not lineup:
@@ -1271,10 +1284,10 @@ class Candidates:
         loaded: dict[str, Any],
         pair: tuple[str, str],
         metric: Mapping[str, Any],
-        models: int,
+        parts: int,
     ) -> dict[str, Any]:
         """
-        2 つの測った結果の差と, モデルの数に合わせて広げた幅を求める関数
+        2 つの測った結果の差と, 外れる確率を割った分だけ広げた幅を求める関数
 
         Parameters
         ----------
@@ -1286,8 +1299,8 @@ class Candidates:
             測った結果の番号 (1 つ目 - 2 つ目)
         metric: Mapping[str, Any]
             測った結果の主な項目
-        models: int
-            比べるモデルの数
+        parts: int
+            外れる確率をいくつに割るか (Spread.parts の値)
 
         Returns
         ----------
@@ -1301,14 +1314,14 @@ class Candidates:
         KeyError, TypeError, ValueError
             結果の形が違うか, 違う評価で測った結果の場合
         """
-        key = (*pair, models)
+        key = (*pair, parts)
         if key in self.kept:
             return dict(self.kept[key])
         first, second = [
             await self.content(stages, loaded, number) for number in pair
         ]
         interval = await run_in_threadpool(
-            widened_gap, first, second, metric["name"], metric["form"], models
+            widened_gap, first, second, metric["name"], metric["form"], parts
         )
 
         return dict(self.keep(key, gap_view(interval)))
@@ -1321,6 +1334,7 @@ class Candidates:
         asked: Asked,
         first: bool,
         read: Callable[[str], Awaitable[Measured]],
+        looks: int = 0,
     ) -> Measured:
         """
         選んだモデルとほかのモデルを並べて比べ, 答えを見直す関数
@@ -1339,6 +1353,8 @@ class Candidates:
             比べる前のモデルが無い, 1 つ目の問いか
         read: Callable[[str], Awaitable[Measured]]
             measure_others の read
+        looks: int = 0
+            評価に行を足して測り直した回数
 
         Returns
         ----------
@@ -1347,6 +1363,8 @@ class Candidates:
             なければ, 理由はそのままで, 並べた様子だけを足す
         """
         chosen, models = mapping(source.result)["id"], len(source.models)
+        spread = Spread(models, looks)
+        parts = spread.parts()
         shown = shown_models(source)
         others = [item for item in shown if item["id"] != chosen]
         found = await self.measure_others(
@@ -1402,14 +1420,14 @@ class Candidates:
                         replies[chosen]
                         if chosen in lined and number != chosen
                         else None,
-                        models,
+                        parts,
                     ),
                 }
                 for number in lined
             ]
             seen = measured.reply
             if seen is not None:
-                seen = await self.widen(place, seen, models)
+                seen = await self.widen(place, seen, spread)
         except (KeyError, StageError, TypeError, ValueError) as error:
             LOGGER.warning("モデルを並べて比べられません: %r", error)
             return Measured(None, UNREAD, passing=True)
@@ -1433,6 +1451,7 @@ class Candidates:
         ]
         lineup = {
             "models": models,
+            "looks": looks,
             "first": first,
             "chosen": chosen,
             "name": names[chosen],
@@ -1456,7 +1475,7 @@ class Candidates:
             ),
             None,
         )
-        previous = widened_measurement(rival, models)
+        previous = widened_measurement(rival, parts)
         view = lineup_view(
             {**lineup, "left": left},
             previous["metrics"][0] if previous else None,
@@ -1483,7 +1502,7 @@ class Candidates:
         place: tuple[StageClient, dict[str, Any]],
         reply: Mapping[str, Any],
         chosen: Optional[Mapping[str, Any]],
-        models: int,
+        parts: int,
     ) -> dict[str, Any]:
         """
         並べるモデルの, 値と差を求める関数
@@ -1497,8 +1516,8 @@ class Candidates:
         chosen: Optional[Mapping[str, Any]]
             選んだモデルを測った返事. このモデルを選んでいるか, 選んだモデルを並べられ
             なければ None
-        models: int
-            比べるモデルの数
+        parts: int
+            外れる確率をいくつに割るか (Spread.parts の値)
 
         Returns
         ----------
@@ -1513,16 +1532,16 @@ class Candidates:
         KeyError, TypeError, ValueError
             結果の形が違う場合
         """
-        measurement = widened_measurement(reply["measurement"], models)
+        measurement = widened_measurement(reply["measurement"], parts)
         metric, number = measurement["metrics"][0], measurement["id"]
         other = mapping(mapping(reply.get("other")).get("measurement"))
         previous = against = None
         if other and gap_reasons(reply) is None:
             pair = (number, other["id"])
-            previous = await self.gap(*place, pair, metric, models)
+            previous = await self.gap(*place, pair, metric, parts)
         if chosen is not None:
             pair = (chosen["measurement"]["id"], number)
-            against = await self.gap(*place, pair, metric, models)
+            against = await self.gap(*place, pair, metric, parts)
         unit = reply_unit(reply)
         notes = [
             metric["reason"] if metric["value"] is None else None,
@@ -1543,10 +1562,10 @@ class Candidates:
         self,
         place: tuple[StageClient, dict[str, Any]],
         reply: Mapping[str, Any],
-        models: int,
+        spread: Spread,
     ) -> dict[str, Any]:
         """
-        選んだモデルを測った返事の幅を, モデルの数に合わせて広げる関数
+        選んだモデルを測った返事の幅を, モデルの数と行を足した回数に合わせて広げる関数
 
         Parameters
         ----------
@@ -1554,13 +1573,13 @@ class Candidates:
             段階の API を呼ぶものと, もう読んだもの
         reply: Mapping[str, Any]
             選んだモデルを測った返事
-        models: int
-            比べるモデルの数
+        spread: Spread
+            比べるモデルの数と, 行を足した回数
 
         Returns
         ----------
         widened: dict[str, Any]
-            widened_reply の値
+            widened_reply の値. 行を足していれば, LOOKS_KEY に回数を入れる
 
         Raises
         ----------
@@ -1569,20 +1588,55 @@ class Candidates:
         KeyError, TypeError, ValueError
             結果の形が違う場合
         """
-        measurement = reply["measurement"]
+        measurement, parts = reply["measurement"], spread.parts()
         metric, number = measurement["metrics"][0], measurement["id"]
         found: dict[str, Any] = {}
         for key in ("other", "current"):
             rival = mapping(mapping(reply.get(key)).get("measurement"))
             if rival and (key == "current" or gap_reasons(reply) is None):
                 pair = (number, rival["id"])
-                found[key] = await self.gap(*place, pair, metric, models)
-        current = None
-        if "current" in found:
-            current = side_with(found["current"], metric["better"], None)
-        widened = widened_reply(reply, models, found.get("other"), current)
+                found[key] = await self.gap(*place, pair, metric, parts)
+        widened = widened_reply(
+            reply, parts, found.get("other"), found.get("current")
+        )
+        if spread.looks:
+            widened[LOOKS_KEY] = spread.looks
 
         return widened
+
+    async def look_over(
+        self, measured: Measured, asked: Asked, spread: Spread
+    ) -> Measured:
+        """
+        モデルを並べない問いで, 評価に行を足して測り直した結果の答えを決め直す関数
+
+        Parameters
+        ----------
+        measured: Measured
+            測った結果
+        asked: Asked
+            書きかけの問い方と線
+        spread: Spread
+            比べるモデルの数 (1) と, 行を足した回数
+
+        Returns
+        ----------
+        seen: Measured
+            幅を広げて答えを決め直した返事の結果. 測れていないか, 行を足していなければ
+            そのまま
+        """
+        if measured.reply is None or not spread.looks:
+            return measured
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            widened = await self.widen((stages, {}), measured.reply, spread)
+        except (KeyError, StageError, TypeError, ValueError) as error:
+            # 幅を広げられないまま, 初めて測ったような答えを出さない
+            LOGGER.warning("幅を広げられません: %r", error)
+            return Measured(None, UNREAD, passing=True)
+        seen = measured._replace(reply=settled_reply(widened, asked))
+
+        return seen
 
 
 def shown_settings(settings: Sequence[str]) -> Optional[str]:

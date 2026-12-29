@@ -28,6 +28,7 @@ from test_theme_added import (
     grow_waiting,
     later_record,
     left_note,
+    looked,
     measured_rows,
     record_for,
     refilling,
@@ -50,6 +51,7 @@ from ml_studio.theme_added import (
     unfit_left,
 )
 from ml_studio.theme_first import KEPT_ROWS, RENEWED_ROWS, Firsts
+from ml_studio.theme_looks import LOOKED
 from ml_studio.theme_records import (
     Added,
     AnswerInput,
@@ -86,7 +88,7 @@ SECOND = range(2000, 2000 + 10)
 THIRD = range(3000, 3000 + 5)
 
 
-def settle_first(user: Starting) -> str:
+def settle_first(user: Starting, line: float = 0.5) -> str:
     """
     1 つ目の答えを確定して, 学習し直す前のテーマを作る関数
 
@@ -94,13 +96,15 @@ def settle_first(user: Starting) -> str:
     ----------
     user: Starting
         利用者
+    line: float = 0.5
+        使ってよい線
 
     Returns
     ----------
     theme: str
         テーマの識別子
     """
-    user.settle("good", user.first(0.5), goes=False, line=0.5)
+    user.settle("good", user.first(line), goes=False, line=line)
 
     return str(user.themes()[0]["id"])
 
@@ -389,11 +393,13 @@ def test_left_on_return(starting: Starting, grown: bool, gone: bool) -> None:
     assert len(evaluation["added"]) == grown
     # 結果を見てから足した回数は, 使わなかった行の分も数える
     assert missing_of(evaluation) == [COUNT]
-    # 外れた行をもう一度足せば, 知らせも限界の文も消える
+    # 外れた行をもう一度足せば, 知らせも限界の文も消え, 回数だけが残る
     grow(starting, PROBLEM)
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
-    assert seen["unfit"] == [left_note(COUNT, LEFT_LIMIT)]
+    detail, limits = seen["report"]["detail"], seen["fixed"]
+    assert (detail, limits) == (None, [looked(2 + grown)])
+    old = [left_note(COUNT, LEFT_LIMIT), looked(1 + grown)]
+    assert sorted(seen["unfit"]) == sorted(old)
     starting.settle("good", seen, goes=False, line=0.5)
     latest = starting.themes()[0]["questions"][0]["conclusions"][-1]
     assert left_note(COUNT, LEFT_LIMIT) not in latest["limits"]
@@ -572,7 +578,7 @@ def test_looks_unused_again(starting: Starting) -> None:
     grow_again(starting, theme)
     starting.retrain(0)
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
+    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(2)])
     assert measured_rows(starting)[0] == 100 + COUNT
     starting.settle("good", seen, goes=False, line=0.5)
     evaluation = starting.themes()[0]["evaluations"][-1]
@@ -602,7 +608,7 @@ def test_left_unused_again(starting: Starting) -> None:
     assert rows is not None and Path(rows.data.source).exists()
     starting.retrain(0)
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
+    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(1)])
     assert store.again_held(theme, PROBLEM) is None
     assert not Path(rows.data.source).exists()
 
@@ -672,7 +678,8 @@ def test_left_unmatched(starting: Starting, settled: bool) -> None:
     starting.retrain(2)
     seen = anew(starting) if settled else starting.first(0.5)
     limit = left_note(COUNT, LEFT_LIMIT)
-    assert seen["fixed"] == [limit]
+    again = looked(1) if settled else looked(1, LOOKED)
+    assert seen["fixed"] == [again, limit]
     if settled:
         note = KEPT_ROWS.format("取り分けられない訳。")
         found = seen["report"]["detail"]
@@ -683,7 +690,7 @@ def test_left_unmatched(starting: Starting, settled: bool) -> None:
         starting.settle("unclear", {**seen, "measurement": None}, goes=False)
         # 開き直しても, 確定した答えに残した限界が今も当てはまる
         found = starting.draft(PROBLEM)
-        assert (found["fixed"], found["unfit"]) == ([limit], [])
+        assert (found["fixed"], found["unfit"]) == ([again, limit], [])
     (after,) = starting.themes()
     latest = after["questions"][0]["conclusions"][-1]
     assert latest["limits"].count(limit) == 1
@@ -792,7 +799,7 @@ def test_left_undecided(refilling: Refilling) -> None:
     rows = store.read_first(problem, refilling.themes()[0]["id"])
     assert rows is not None and rows.made.problem == problem
     grown = grow_waiting(refilling, rows)
-    assert refilling.measured(problem, **body)["fixed"] == []
+    assert refilling.measured(problem, **body)["fixed"] == [looked(1)]
     assert refilling.measured_on() == grown.data.source
 
     async def refuse(bundle: str, sent: dict[str, Any]) -> dict[str, Any]:
@@ -803,7 +810,8 @@ def test_left_undecided(refilling: Refilling) -> None:
     refilling.bundles["res-8"], refilling.turns["b-8"] = "b-8", 2
     seen = refilling.measured(problem, **body)
     assert seen["reason"] == "取り分けられない訳。"
-    assert seen["fixed"] == [left_note(COUNT, LEFT_LIMIT)]
+    limits = [looked(1, LOOKED), left_note(COUNT, LEFT_LIMIT)]
+    assert seen["fixed"] == limits
 
 
 def test_again_by_question(refilling: Refilling) -> None:
@@ -915,8 +923,9 @@ def test_confirm_first_growing(
     assert refused["detail"] == CHANGED_SPLIT
     store = ThemeStore(starting.directory)
     assert starting.themes() == [] and store.read_first(PROBLEM) == grown[0]
-    # 開き直せば, 足した行で確定できる
-    starting.settle("good", starting.first(0.5), line=0.5)
+    # 開き直せば, 足した行で確定できる. 1 回足したので, 前と同じ線には届かない
+    assert starting.first(0.5)["undecided"] is not None
+    starting.settle("good", starting.first(0.48), line=0.48)
     (evaluation,) = starting.themes()[0]["evaluations"]
     assert evaluation["set_aside"]["added_rows"] == COUNT
 
@@ -1527,7 +1536,7 @@ def test_place_to_add(starting: Starting) -> None:
     assert (raised.value.status, raised.value.detail) == (409, WRONG_BASE)
 
     # テーマの評価
-    theme = settle_first(starting)
+    theme = settle_first(starting, 0.48)
     *_, added = record_for(starting, PROBLEM, SECOND)
     add(None, added)
     anew(starting)
@@ -1824,7 +1833,8 @@ def test_kept_question(choosing: Choosing) -> None:
         counts.append(store.left_records(attached))
     assert counts == [[left], []]
     seen = choosing.measured(second)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
+    # 同じ行を見て決めるので, 測り直した回数だけは引き継ぐ
+    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(1)])
     kept = attached_of(choosing, second)[0].evaluations[0]
     assert kept.dropped == [left] and looks_of(kept) == 1
 

@@ -11,6 +11,7 @@
 も同じに残す (fixed_limits)
 """
 
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from functools import cache
@@ -31,6 +32,7 @@ from ml_provide.side_by_side import (
     ROUND_PAIRS,
     SAME,
 )
+from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_added import unfit_left
@@ -40,13 +42,22 @@ from ml_studio.theme_drafts import (
     mapping,
     read_settings,
 )
+from ml_studio.theme_looks import (
+    LOOKS_KEY,
+    Spread,
+    counted_looks,
+    is_looked,
+    width_text,
+)
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EYE_METRIC,
     MAX_TEXT_CHARS,
     ConclusionDraft,
+    Evaluation,
     previous_question,
 )
+from ml_studio.theme_rejudge import rejudged_choice
 from ml_studio.theme_reports import CHOICE_HEADS, NEW_NAME, PREVIOUS_NAME
 from ml_studio.theme_results import (
     Choices,
@@ -62,12 +73,16 @@ from ml_studio.theme_trials import (
     UNCHECKED_LINE,
     trial_limits,
 )
+from ml_studio.theme_units import evaluation_unit
 from ml_studio.theme_ways import (
     GOAL_UNCHECKED,
     LINE_UNCHECKED,
     TEXT,
     unchecked_goals,
 )
+from ml_studio.theme_widths import gap_view, widened_gap
+
+LOGGER = logging.getLogger(__name__)
 
 # 見比べられる出力の形と, 推論パッケージの種類 (推論の段階の値)
 SIDED_FORM = "image"
@@ -145,6 +160,8 @@ RESULT_TEXTS = {
 }
 UNCLEAR_TEXT = "どちらが良いかは、まだ分かりません。"
 GAP_TEXT = "選ばれた割合の差（{} − {}）は {} ポイント（{}〜{}）で、幅は 90% 信頼区間です。"
+# (行を足して測り直したときは, 後ろに幅の決め方の文が続く)
+GAP_LOOKED = "選ばれた割合の差（{} − {}）は {} ポイント（{}〜{}）です。"
 # (同じ出力だった件を外した分だけ, 差が大きく見えるため)
 PART_TEXT = "違った件だけで数えた、"
 SAME_NAME = "同じくらい"
@@ -267,7 +284,9 @@ def points(value: float) -> str:
     return shown
 
 
-def gap_sentence(gap: Mapping[str, Any], part: bool = False) -> str:
+def gap_sentence(
+    gap: Mapping[str, Any], part: bool = False, width: str = ""
+) -> str:
     """
     選ばれた割合の差の文を作る関数
 
@@ -277,6 +296,8 @@ def gap_sentence(gap: Mapping[str, Any], part: bool = False) -> str:
         測る API の gap (値は 新しいモデル - 前のモデル)
     part: bool = False
         2 つのモデルの出力が違った件だけで数えたか
+    width: str = ""
+        幅を広げたときの, 幅の決め方の文. 広げていなければ空
 
     Returns
     ----------
@@ -286,7 +307,7 @@ def gap_sentence(gap: Mapping[str, Any], part: bool = False) -> str:
     value, low, high = (gap.get(key) for key in ("value", "low", "high"))
     if value is None or low is None or high is None or low == high:
         return ""
-    sentence = GAP_TEXT.format(
+    sentence = (GAP_LOOKED + width if width else GAP_TEXT).format(
         NEW_NAME, PREVIOUS_NAME, points(value), points(low), points(high)
     )
     sentence = PART_TEXT + sentence if part else sentence
@@ -560,11 +581,14 @@ def unfit_limits(
         見比べて答える問いで, 今の様子に合わない見比べの文 (見比べ終えていれ
         ば見比べていないこと, 組を足せたなら足せなかったことなど). 方策を動か
         して比べる問いでは, 比べ終えていれば比べていないことと, 範囲を後から決
-        めていなければそのこと. どの問いでも, 後から足した行が外れたことの文のうち,
-        looked に無いもの (unfit_left の値)
+        めていなければそのこと. どの問いでも, 後から足した行が外れたことの文と, 行を
+        足した回数の文のうち, looked に無いもの
     """
     lined = [UNCHECKED_LINE] if unchecked is False else []
     lined += unfit_left(written, looked)
+    lined += [
+        limit for limit in written if is_looked(limit) and limit not in looked
+    ]
     if measured is None:
         return lined
     if measured.sides is None and measured.trials is None:
@@ -880,7 +904,9 @@ class Sides:
 
         return settings
 
-    async def read(self, pair: Pair) -> Measured:
+    async def read(
+        self, pair: Pair, evaluation: Optional[Evaluation] = None
+    ) -> Measured:
         """
         見比べの記録を読み, 数え終えていれば答えを求める関数
 
@@ -891,6 +917,8 @@ class Sides:
         ----------
         pair: Pair
             見比べる 2 つ
+        evaluation: Optional[Evaluation] = None
+            問いが使う評価. 行を足して測り直していれば, 幅を広げて答えを決め直す
 
         Returns
         ----------
@@ -942,14 +970,71 @@ class Sides:
             if error.status is None:
                 raise
             return Measured(None, UNREAD_COUNT, sides=view)
-        reply = dict(mapping(found))
+        reply, width = dict(mapping(found)), ""
+        spread = Spread(looks=counted_looks(evaluation))
+        if spread.looks:
+            try:
+                reply = await self.widen(reply, spread)
+            except (KeyError, StageError, TypeError, ValueError) as error:
+                LOGGER.warning("見比べた差の幅を広げられません: %r", error)
+                return Measured(None, UNREAD_COUNT, sides=view)
+            width = width_text(spread, evaluation_unit(evaluation))
         view["gap"] = gap_sentence(
-            mapping(reply.get("gap")), bool(view["alike"])
+            mapping(reply.get("gap")), bool(view["alike"]), width
         )
         view["headline"] = result_sentence(reply)
         measured = Measured(reply, sides=view)
 
         return measured
+
+    async def widen(
+        self, reply: Mapping[str, Any], spread: Spread
+    ) -> dict[str, Any]:
+        """
+        見比べた差の幅を, 評価に行を足した回数に合わせて広げ, 答えを決め直す関数
+
+        Parameters
+        ----------
+        reply: Mapping[str, Any]
+            測る API の返事
+        spread: Spread
+            行を足した回数
+
+        Returns
+        ----------
+        widened: dict[str, Any]
+            幅と答えを替えた返事
+
+        Raises
+        ----------
+        StageError
+            推論の段階が答えない場合
+        KeyError, TypeError, ValueError
+            結果の形が違う場合
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        pair = (reply["measurement"], reply["other"]["measurement"])
+        metric = pair[0]["metrics"][0]
+        first, second = [
+            dict(mapping(await stages.get("infer", f"/measurements/{number}")))
+            for number in (item["id"] for item in pair)
+        ]
+        gap = await run_in_threadpool(
+            widened_gap,
+            first,
+            second,
+            metric["name"],
+            metric["form"],
+            spread.parts(),
+        )
+        widened = {
+            **reply,
+            "gap": {**mapping(reply.get("gap")), **gap_view(gap)},
+            LOOKS_KEY: spread.looks,
+        }
+        widened["answer"] = rejudged_choice(widened, None)
+
+        return widened
 
     async def lost_text(
         self, pair: Pair, records: Sequence[Mapping[str, Any]] = ()

@@ -19,6 +19,7 @@ from test_theme_added import (
     grow_waiting,
     later_value,
     left_note,
+    looked,
     measured_rows,
     split_evaluation,
     starting,
@@ -39,6 +40,7 @@ import ml_studio.theme_first
 from ml_studio.theme_added import LEFT_LIMIT
 from ml_studio.theme_dropped import count_missing
 from ml_studio.theme_first import RENEWED_ROWS
+from ml_studio.theme_looks import LOOKED
 from ml_studio.theme_records import (
     Dropped,
     EvaluationData,
@@ -413,7 +415,8 @@ def test_missing_counted_once(starting: Starting) -> None:
     # 取り直した行の取り分け方にもう一度戻ると, その行のものに戻る
     starting.retrain(1)
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (RENEWED_ROWS, [])
+    detail, limits = seen["report"]["detail"], seen["fixed"]
+    assert (detail, limits) == (RENEWED_ROWS, [looked(2)])
     assert measured_rows(starting)[0] == 100 + COUNT
     held = ThemeStore(starting.directory).again_held(theme, PROBLEM)
     assert held is not None and held.back is None
@@ -428,7 +431,7 @@ def test_missing_counted_once(starting: Starting) -> None:
 @pytest.mark.parametrize("settled", [False, True])
 def test_regrown_with_more(starting: Starting, settled: bool) -> None:
     """
-    外れた行に新しい行を継ぎ足したデータを足し直すと, 知らせも限界も消え, 一部だけを足
+    外れた行に新しい行を継ぎ足したデータを足し直すと, 知らせも限界も消えて測り直した回数だけが残り, 一部だけを足
     し直せば残りの数を伝えることを確かめる関数
 
     Parameters
@@ -452,11 +455,12 @@ def test_regrown_with_more(starting: Starting, settled: bool) -> None:
     add(FIRST[:15])
     seen = look()
     assert seen["report"]["detail"] == lead + left_note(COUNT - 15)
-    assert seen["fixed"] == [left_note(COUNT - 15, LEFT_LIMIT)]
+    assert seen["fixed"] == [looked(2), left_note(COUNT - 15, LEFT_LIMIT)]
     # 40 行に 20 行を継ぎ足した, 1 つのファイル
     add(range(LATER, LATER + COUNT + 20))
     seen = look()
-    assert (seen["report"]["detail"], seen["fixed"]) == (lead or None, [])
+    detail, limits = seen["report"]["detail"], seen["fixed"]
+    assert (detail, limits) == (lead or None, [looked(3)])
     starting.settle("good", seen, goes=False, line=0.5)
     (theme,) = starting.themes()
     (evaluation,) = theme["evaluations"][-1:]
@@ -465,7 +469,7 @@ def test_regrown_with_more(starting: Starting, settled: bool) -> None:
     assert not [text for text in limits if "後から評価に足した" in text]
     # 確定した後に開き直しても出ない
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
+    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(3)])
     # 足し直した回数も, 外れた回数も数える
     used = attached_of(starting, PROBLEM)[0].evaluations[-1]
     assert looks_of(used) == 3
@@ -511,7 +515,8 @@ def test_left_in_problem(starting: Starting, settled: bool) -> None:
     write_rows(source, [*plain, *later])
     starting.retrain(1)
     seen = look()
-    assert (seen["report"]["detail"], seen["fixed"]) == (lead or None, [])
+    detail, limits = seen["report"]["detail"], seen["fixed"]
+    assert (detail, limits) == (lead or None, [looked(1)])
     # 40 行のうちの 10 行は, 取り分けた評価の行に入っている
     assert measured_rows(starting)[0] == 110
     starting.settle("good", seen, goes=False, line=0.5)
@@ -576,7 +581,7 @@ def test_same_source_after_lost(starting: Starting) -> None:
     shutil.rmtree(Path(grown.data.source).parent)
     starting.retrain(0)
     seen = anew(starting)
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
+    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(2)])
     # 別のデータをさらに足しても同じ
     grown_twice = grow(starting, PROBLEM, SECOND)
     assert missing_of(grown_twice) == [0]
@@ -658,7 +663,8 @@ def test_same_first_folder(starting: Starting) -> None:
     starting.split = refuse
     starting.retrain(2)
     seen = starting.first(0.5)
-    assert seen["fixed"] == [left_note(COUNT, LEFT_LIMIT)]
+    limits = [looked(1, LOOKED), left_note(COUNT, LEFT_LIMIT)]
+    assert seen["fixed"] == limits
     assert store.read_first(PROBLEM) == grown
     assert folders_of(starting, grown) == kept
     starting.split = plain
