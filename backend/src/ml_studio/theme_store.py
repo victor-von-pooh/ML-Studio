@@ -876,6 +876,7 @@ def build_question(
         evaluation_choice=chosen_evaluation(theme, data, before, premises),
         # 別の問題に替えたら, 渡したデータと除き直した行の記録は当てはまらない
         passed=same.passed if same else None,
+        held_digests=same.held_digests if same else None,
         separated=same.separated if same else None,
         uncarried=same.uncarried if same else False,
         uncarried_settings=same.uncarried_settings if same else False,
@@ -2985,7 +2986,7 @@ class ThemeStore:
             問題を作り始めたときの, 問いの evaluation_choice
         known: Optional[frozenset[str]] = None
             渡すデータを決めたときの, 評価に取り分けた行の中身の値 (held_digests の
-            値). データを渡していなければ None
+            値). 問いに残す. データを渡していなければ None
 
         Returns
         ----------
@@ -3025,6 +3026,7 @@ class ThemeStore:
             if question.evaluation is not None:
                 question.evaluation_choice = None
             question.passed = passed
+            question.held_digests = None if known is None else sorted(known)
             question.separated = separated
             question.uncarried = uncarried
             question.uncarried_settings = uncarried_settings
@@ -3044,6 +3046,7 @@ class ThemeStore:
         problem: str,
         separated: Optional[Separated],
         passed: Passed,
+        seen: frozenset[str],
     ) -> StoredTheme:
         """
         問題のデータから評価に使う行を除き直したことを, 問いに記録する関数
@@ -3060,6 +3063,8 @@ class ThemeStore:
             除き直した記録. この問いの評価に使う行を分けていなければ None
         passed: Passed
             除いた後のデータの記録. 問題を作ったときの記録の代わりに残す
+        seen: frozenset[str]
+            入っていないかを見た, 評価に使う行の中身の値. 問いの held_digests に足す
 
         Returns
         ----------
@@ -3079,6 +3084,8 @@ class ThemeStore:
                 raise ThemeError(409, CHANGED_THEME)
             question.separated = separated or question.separated
             question.passed = passed
+            known = question.held_digests or ()
+            question.held_digests = sorted(seen.union(known))
 
         stored = self.change(theme_id, None, edit)
 

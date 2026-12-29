@@ -169,36 +169,41 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     return sharing
 
 
-def is_remade(question: Question) -> bool:
+def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
     """
-    答えを確定した後に, 問いの問題を作り直したかを返す関数
+    問いの問題のデータから, 評価に使う行を除いてあるかもしれないかを返す関数
 
     Parameters
     ----------
-    question: Question
+    item: Question
         問い
+    digest: str
+        評価に使う行の中身の値 (SetAside の evaluation_digest)
+    earlier: bool
+        行を取り分けた問いから, 前提をさかのぼって着く問いか
 
     Returns
     ----------
-    remade: bool
-        今の問題が, 確定した答えのどれかに残っている問題と違えば True. 作り直した後に
-        答え直すと, 最後の答えだけは今の問題のものになるので, 全ての答えを見る. 問題が
-        無ければ False
+    drops: bool
+        問題にデータを渡したときに, その行がもう取り分けてあれば True. 記録の無い問題
+        (held_digests が None) では分からないので, テーマのデータを使っていそうな問い
+        (passed か前提がある) のうち, 前提の側でないものを True とする
     """
-    remade = question.problem is not None and any(
-        past.basis.question.problem != question.problem
-        for past in question.conclusions
-    )
+    if item.problem is None:
+        return False
+    if item.held_digests is not None:
+        return digest in item.held_digests
+    drops = not earlier and bool(item.passed or item.premises)
 
-    return remade
+    return drops
 
 
 def retakes_rows(theme: Theme, question: Question) -> bool:
     """
     学習し直したときに, 問いの評価に使う行を取り直してよいかを返す関数
 
-    同じ評価の問いが続くと, その答えまで変わる. 評価が別でも, 後の問題には今の行を除い
-    て渡しているので, 取り直した行がそのまま学習に入っていることになる
+    同じ評価の問いが続くと, その答えまで変わる. 評価が別でも, 今の行を除いて渡した問題
+    があれば, 取り直した行がそのまま学習に入っていることになる
 
     Parameters
     ----------
@@ -211,19 +216,20 @@ def retakes_rows(theme: Theme, question: Question) -> bool:
     ----------
     retakes: bool
         この問題のデータから取り分ける問い (takes_own_rows) で, 同じ行で比べる問いも,
-        今の行を除いて渡したかもしれない問題のある問いも, ほかに無ければ True. 前提を
-        さかのぼって着く問いの問題は, 行を取り分ける前に作ったものなので, 後で作り直し
-        た (is_remade) ものだけを数える
+        今の行を除いてあるかもしれない問題のある問い (drops_rows) も, ほかに無ければ
+        True
     """
     if not takes_own_rows(theme, question):
         return False
+    used = theme.evaluation(question.evaluation)
+    made = used.set_aside if used else None
     before = {item.id for item in ancestors(theme, question)}
-    given = any(
-        item.problem is not None and (item.id not in before or is_remade(item))
+    dropped = made is not None and any(
+        drops_rows(item, made.evaluation_digest, item.id in before)
         for item in theme.questions
         if item.id != question.id
     )
-    retakes = not given and len(sharing_questions(theme, question)) == 1
+    retakes = not dropped and len(sharing_questions(theme, question)) == 1
 
     return retakes
 

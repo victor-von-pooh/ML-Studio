@@ -610,7 +610,7 @@ async def create_next(
         if passed is None or given.dropped_rows is not None:
             left = left_text([worded(UNPASSED.reason, unit)], unit)
             passed = (passed or Passed()).model_copy(update={"left": left})
-        unpassed = Handed(None, passed)
+        unpassed = Handed(None, passed, known=handed.known)
         return await create_next(problems, source, name, unpassed, environment)
 
     return made, handed

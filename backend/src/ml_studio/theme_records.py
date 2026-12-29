@@ -47,8 +47,8 @@ from ml_studio.stages import is_identifier
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
 # 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
-# よくした. 14 で問いの evaluation_choice と, passed の dropped_rows と left と
-# rest_digest を足した
+# よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
+# と left と rest_digest を足した
 FORMAT_VERSION: Literal[14] = 14
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
@@ -861,11 +861,16 @@ class Inherited(Record):
 # 画面が伝えるので入れない). inherited が無いのは, 問題をまだ作っていないか, 記録する
 # ようになる前に作ったか, 引き継ぐモデルが無かった問い. evaluation_choice は, 評価がま
 # だ決まっていない間だけ持つ (None なら前の問いと同じ). 評価が決まれば evaluation だけ
-# を見ればよいように, None に戻す
+# を見ればよいように, None に戻す. held_digests は, 問題にテーマのデータを渡したときに,
+# テーマの評価に取り分けてあった行の中身の値 (関数の held_digests の値). その行を除いて
+# 渡しているので, 後で行を取り直すと, 新しい行がこの問題の学習に入っていることになる.
+# 問題のデータから行を除き直したときは, そのとき見た評価の分を足す. テーマのデータを渡し
+# ていないか, 記録するようになる前に作った問題では None
 class Question(QuestionBase):
     id: str
     evaluation_choice: Optional[str] = None
     passed: Optional[Passed] = None
+    held_digests: Optional[list[Digest]] = None
     separated: Optional[Separated] = None
     uncarried: bool = False
     uncarried_settings: bool = False

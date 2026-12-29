@@ -84,11 +84,13 @@ UNTAKEN = "{}に使う行を取り分けられなかったので、この問題�
 LEFT_IN = "評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。"
 
 
-# 除けないことを表すエラー. words は理由の文
+# 除けないことを表すエラー. words は理由の文, found は, 評価に使う行と同じ行が見つか
+# ったか (見つからないか, 見分けられなければ False)
 class Undropped(Exception):
-    def __init__(self, words: str):
+    def __init__(self, words: str, found: bool = False):
         super().__init__(words)
         self.words = words
+        self.found = found
 
 
 # 行を除いた後のデータ. rest は残りの行の数, dropped は除いた行の数 (others は, そのう
@@ -403,7 +405,7 @@ def drop_rows(
     if cleared is not None and cleared.dropped and cleared.rest < MIN_REST:
         shutil.rmtree(place, ignore_errors=True)
         words = worded(FEW_LEFT, unit).format(name, f"{cleared.rest:,}")
-        raise Undropped(words)
+        raise Undropped(words, True)
 
     return cleared
 
@@ -581,7 +583,7 @@ async def clear_held(
     held: list[Evaluation],
     rows: ProblemRows,
     cleared: Optional[Cleared] = None,
-    told: bool = False,
+    sure: bool = False,
 ) -> tuple[Optional[Cleared], list[str]]:
     """
     データから, 渡した評価に使う行を全て除く関数
@@ -598,8 +600,9 @@ async def clear_held(
         データ
     cleared: Optional[Cleared] = None
         rows から, 別の評価に使う行を先に除いてあれば, その後のデータ
-    told: bool = False
-        見分けられない行のことを, 別の文で知らせるか. 知らせるなら, 理由に入れない
+    sure: bool = False
+        同じ行が見つかったときの理由だけを返すか. 入っているかを見分けられないことは返
+        さない
 
     Returns
     ----------
@@ -635,11 +638,12 @@ async def clear_held(
                 drop_rows, rows, item, item.set_aside, place
             )
         except Undropped as error:
-            reasons.append(error.words)
+            if error.found or not sure:
+                reasons.append(error.words)
             continue
         if taken is None:
             continue
-        if taken.unsure and not told:
+        if taken.unsure and not sure:
             words = worded(UNSURE_HELD, data_unit(item.data))
             reasons.append(words.format(named(item), f"{taken.unsure:,}"))
         if not taken.dropped:

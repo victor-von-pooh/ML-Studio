@@ -643,13 +643,13 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
-        までよい」とできない理由. できるなら None), unit (評価に使うデータの数
-        え方), source, start, compares_with, switched_from (source_view の値),
-        next_choices (next_view の値) を足したもの. problem は, 問いも根拠も引き継ぐモ
-        デルも残した中身も problem_view の値
+        記録の項目 (画面で使わない held_digests は除く) に marks (見直しの印),
+        unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
+        None), unit (評価に使うデータの数え方), source, start, compares_with,
+        switched_from (source_view の値), next_choices (next_view の値) を足したも
+        の. problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
-    view = question.model_dump(mode="json")
+    view = question.model_dump(mode="json", exclude={"held_digests"})
     view["passed"] = passed_view(theme, question)
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)

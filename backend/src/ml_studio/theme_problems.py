@@ -69,6 +69,7 @@ THEME_ONLY = (
     "kept",
     "conclusions",
     "passed",
+    "held_digests",
     "separated",
     "uncarried",
     "uncarried_settings",

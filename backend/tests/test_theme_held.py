@@ -1,5 +1,6 @@
 """ほかの評価に使う行も, 後の問題の学習に入らないことのテスト"""
 
+import copy
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from test_themes import premise
 
 from ml_studio.theme_columns import WRITING_PREFIX
 from ml_studio.theme_held import (
+    FEW_LEFT,
     LEFT_IN,
     UNKNOWN_HELD,
     UNREAD_HELD,
@@ -30,7 +32,8 @@ from ml_studio.theme_held import (
 from ml_studio.theme_records import EvaluationData
 from ml_studio.theme_reports import unsure_text
 from ml_studio.theme_rows import LOST_REST, data_digest
-from ml_studio.theme_separate import NOT_SEPARATED
+from ml_studio.theme_separate import NOT_SEPARATED, NOTHING_HELD
+from ml_studio.theme_separate import UNREAD_HELD as UNREAD_DATA
 from ml_studio.theme_store import CHANGED_THEME, THEME_FILE
 from ml_studio.theme_units import data_unit, worded
 
@@ -173,10 +176,7 @@ class Refilling(Choosing):
             比べる相手の無い, 4 つ目の問題の識別子
         """
         second = self.walk("new")
-        self.show(1)
-        self.turns["b-3"] = 1
-        asked = {"text": "枝分かれ", "kind": "usable", **self.chosen("new")}
-        branch = self.ready(self.answer(conclusion=None, next_question=asked))
+        branch = self.branch()
         self.show(2)
         self.go(second, None, next_question=None)
         self.show(3)
@@ -230,28 +230,107 @@ class Refilling(Choosing):
 
         return table
 
-    def link_first(self, problem: Optional[str]) -> None:
+    def edit_question(self, number: int, **extra: Any) -> None:
         """
-        1 つ目の問いに問題を付けるか, 外す関数
+        テーマの画面で, 問いを直す関数
 
         Parameters
         ----------
-        problem: Optional[str]
-            付ける問題の識別子. None なら外す
+        number: int
+            問いの番号 (0 から)
+        extra: Any
+            替える項目
 
         Returns
         ----------
         None
         """
         (theme,) = self.themes()
-        first = theme["questions"][0]
+        question = theme["questions"][number]
         keys = ("text", "kind", "evaluation", "line", "margin", "premises")
-        body = {key: first[key] for key in keys}
+        body = {key: question[key] for key in keys}
+        linked = question["problem"] and question["problem"]["id"]
         self.call(
             "PUT",
-            f"/themes/{theme['id']}/questions/{first['id']}",
-            {**body, "problem": problem, "revision": theme["revision"]},
+            f"/themes/{theme['id']}/questions/{question['id']}",
+            {
+                **body,
+                "problem": linked,
+                "revision": theme["revision"],
+                **extra,
+            },
         )
+
+    def branch(self) -> str:
+        """
+        1 つ目の問いの答えから, 別のものを測る問いをもう 1 つ足す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        problem: str
+            足した問いの問題の識別子
+        """
+        self.show(1)
+        self.turns["b-3"] = 1
+        asked = {"text": "枝分かれ", "kind": "usable", **self.chosen("new")}
+        problem = self.ready(self.answer(conclusion=None, next_question=asked))
+        self.show(3)
+
+        return problem
+
+    def remake(self, number: int) -> str:
+        """
+        問いの問題を消して, 作り直す関数
+
+        Parameters
+        ----------
+        number: int
+            問いの番号 (0 から)
+
+        Returns
+        ----------
+        problem: str
+            作り直した問題の識別子
+        """
+        self.delete(self.asked_problems[number])
+        (theme,) = self.themes()
+        made = self.make(theme, theme["questions"][number]["id"], 201)
+        problem = str(made["questions"][number]["problem"]["id"])
+        self.asked_problems[number] = problem
+
+        return problem
+
+    def separate_question(self, table: Optional[list[list[str]]]) -> str:
+        """
+        前提の無い問いを足して, 使う人が用意したデータの問題を付ける関数
+
+        Parameters
+        ----------
+        table: Optional[list[list[str]]]
+            列の名前と行. None なら, 読めないデータにする
+
+        Returns
+        ----------
+        problem: str
+            付けた問題の識別子
+        """
+        (theme,) = self.themes()
+        asked = {"text": "別の話", "kind": "describe", "premises": []}
+        self.call("POST", f"/themes/{theme['id']}/questions", asked, 201)
+        source = self.directory.parent / "other.csv"
+        if table is not None:
+            write_rows(source, table)
+        problem, made = "f" * 12, copy.deepcopy(self.problems[PROBLEM])
+        made.update(name="別の問題", theme=None)
+        made["data"]["source"] = str(source)
+        self.problems[problem] = made
+        self.edit_question(-1, problem=problem)
+
+        return problem
 
 
 @pytest.fixture
@@ -442,7 +521,7 @@ def test_refilled_without_model(
     """
     third = refilling.walk("new", 0)
     if how == "detached":
-        refilling.link_first(None)
+        refilling.edit_question(0, problem=None)
     else:
         refilling.widening.meter.gone.add("b-1")
     names = read_table(refilling.problems[PROBLEM]["data"]["source"])[0]
@@ -485,16 +564,16 @@ def test_refilled_own_rows(refilling: Refilling) -> None:
     second = refilling.walk(None)
     names = read_table(refilling.problems[PROBLEM]["data"]["source"])[0]
     refilling.refill(second, lambda _, row: [*row, "3"], [*names, "calls"])
-    refilling.link_first(None)
+    refilling.edit_question(0, problem=None)
     found = refilling.held(second)
     assert (found["rows"], found["total"]) == (100, 100)
     assert (found["rest_rows"], found["columns"]) == (300, [])
 
-    refilling.link_first(PROBLEM)
+    refilling.edit_question(0, problem=PROBLEM)
     found = refilling.held(second)
     assert (found["rows"], found["columns"]) == (100, ["calls"])
 
-    refilling.link_first(None)
+    refilling.edit_question(0, problem=None)
     refilling.take(second)
     assert refilling.left_in(second) == [0]
     after = refilling.question(second)
@@ -557,7 +636,7 @@ def test_undivided_rows(tmp_path: Path, how: str) -> None:
         second = refilling.walk(None)
         held = {row[0] for row in refilling.taken(0)}
         if how == "gone":
-            refilling.link_first(None)
+            refilling.edit_question(0, problem=None)
         else:
             refilling.widening.refusal = HTTPException(400, "壊れたモデル")
         edited = sorted(held)[:3]
@@ -604,13 +683,7 @@ def test_branched_rows(refilling: Refilling) -> None:
     None
     """
     second = refilling.walk("new")
-    refilling.show(1)
-    refilling.turns["b-3"] = 1
-    asked = {"text": "枝分かれ", "kind": "usable", "evaluation_choice": "new"}
-    branch = refilling.ready(
-        refilling.answer(conclusion=None, next_question=asked)
-    )
-    refilling.show(3)
+    branch = refilling.branch()
     refilling.go(branch, None, next_question=None)
     whole = refilling.learned(PROBLEM)
     first, later = refilling.taken(0), refilling.taken(1)
@@ -679,12 +752,7 @@ def test_retaken_rows(refilling: Refilling, remade: str) -> None:
     refilling.go(third, None, next_question=None)
     old = refilling.taken(2)
     if remade != "no":
-        second = refilling.asked_problems[1]
-        refilling.delete(second)
-        (theme,) = refilling.themes()
-        made = refilling.make(theme, theme["questions"][1]["id"], 201)
-        again = made["questions"][1]["problem"]["id"]
-        refilling.asked_problems[1] = again
+        again = refilling.remake(1)
         # 作り直した問題のデータからは, 3 つの評価に使う行が全て除いてある
         assert refilling.left_in(again) == [0, 0, 0]
         if remade == "answered":
@@ -718,6 +786,372 @@ def test_rows_of_earlier_question(refilling: Refilling) -> None:
     refilling.learn_anew(PROBLEM)
     assert refilling.taken(0) == old
     assert refilling.left_in(second) == [0]
+
+
+def test_moved_premise(refilling: Refilling) -> None:
+    """
+    枝分かれした問いを, 後から前提の側に付け替えても, 今の行を除いて渡した問題があれば,
+    評価に使う行を取り直さないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = refilling.walk("new")
+    refilling.go(second, None, next_question=None)
+    third = refilling.branch()
+    refilling.go(third, None, next_question=None)
+    old = refilling.taken(1)
+    moved = premise(refilling.question(third))
+    refilling.edit_question(1, premises=[moved])
+    refilling.learn_anew(second)
+    assert refilling.taken(1) == old
+    assert refilling.left_in(third)[:2] == [0, 0]
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_refilled_remade(
+    refilling: Refilling, monkeypatch: pytest.MonkeyPatch, refused: bool
+) -> None:
+    """
+    後の問いで行を取り分けた後に問題を作り直した問いでは, データを入れ直すと, 後の問い
+    の評価に使う行も知らせて除けることを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        行を除いたデータを断らせるため
+    refused: bool
+        問題の設定の段階が行を除いたデータを断って, 丸ごと渡したか
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", "new")
+    refilling.go(third, None, next_question=None)
+    copied = refilling.copied
+
+    def refuse(problem: str, made: str, passed: Any) -> Any:
+        if passed is not None:
+            raise HTTPException(400, "読めないデータ")
+        return copied(problem, made, passed)
+
+    if refused:
+        monkeypatch.setattr(refilling, "copied", refuse)
+    again = refilling.remake(1)
+    monkeypatch.setattr(refilling, "copied", copied)
+    # 問いの文を直しても, 渡したデータの記録は残る
+    refilling.edit_question(1, text="直した問い")
+    if not refused:
+        assert refilling.held(again)["rows"] == 0
+        refilling.refill(again)
+    inside = refilling.left_in(again)
+    assert len(inside) == 3 and min(inside) > 0
+    assert refilling.held(again)["rows"] == sum(inside)
+    refilling.take(again)
+    assert refilling.left_in(again) == [0, 0, 0]
+
+
+# 前提の無い問いに, 使う人が入れるデータ (1 つ目の問いの表は age と churned の 2 列)
+OTHER_ROWS = [[str(age), str(age % 2)] for age in range(1000, 1500)]
+OTHERS = {
+    "other_values": [["age", "churned"], *OTHER_ROWS],
+    "other_columns": [["price", "sold"], *OTHER_ROWS],
+    "more_columns": [
+        ["age", "churned", "city"],
+        *([*row, "東"] for row in OTHER_ROWS),
+    ],
+    "unread": None,
+}
+
+
+@pytest.mark.parametrize("name", OTHERS)
+def test_unrelated_data(refilling: Refilling, name: str) -> None:
+    """
+    テーマのデータを渡していない問題では, 評価に使う行が入っているかを見分けられなくて
+    も, 消せない知らせを出さないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    name: str
+        使う人が入れたデータ (OTHERS の名前)
+
+    Returns
+    ----------
+    None
+    """
+    refilling.go(PROBLEM, None, next_question=None)
+    problem = refilling.separate_question(OTHERS[name])
+    found = refilling.held(problem)
+    shown = [found[key] for key in ("rows", "reason", "unsure", "replaced")]
+    assert shown == [0, None, None, False]
+    assert refilling.take(problem, 409) == {"detail": NOTHING_HELD}
+
+
+@pytest.mark.parametrize(
+    ("dropped", "told"),
+    [
+        ((), True),
+        (("passed",), True),
+        (("held_digests",), True),
+        (("passed", "held_digests"), False),
+    ],
+)
+def test_unsure_by_record(
+    tmp_path: Path, dropped: tuple[str, ...], told: bool
+) -> None:
+    """
+    値が変わって見分けられない行のことと, データを読めないことは, テーマのデータを渡し
+    た記録が 1 つでもあれば知らせ, どちらも無ければ知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    dropped: tuple[str, ...]
+        問いから消す記録
+    told: bool
+        知らせるか
+
+    Returns
+    ----------
+    None
+    """
+    refilling = Refilling(tmp_path / "studio" / "themes")
+    refilling.renumber(False)
+    with refilling.client:
+        second = refilling.walk("new")
+        refilling.refill(second, lambda _, row: [row[0], f"{row[1]}5", row[2]])
+        words = UNSURE_HELD.format("「解約の引き止め」の評価", 100) + LEFT_IN
+        assert refilling.held(second)["unsure"] == words
+
+        def forget(record: dict[str, Any]) -> None:
+            for key in dropped:
+                del record["questions"][1][key]
+
+        refilling.edit_record(forget)
+        assert refilling.held(second)["unsure"] == (words if told else None)
+        Path(refilling.problems[second]["data"]["source"]).unlink()
+        unread = refilling.held(second)["unsure"]
+        assert unread == (UNREAD_DATA if told else None)
+
+
+def test_clear_by_record(refilling: Refilling) -> None:
+    """
+    残りの行からさらに取り分けたと記録で分かるデータでは, 前の評価に使う行のファイルが
+    消えていても, 除けない理由を残さないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = refilling.walk("new")
+    (theme,) = refilling.themes()
+    Path(theme["evaluations"][0]["data"]["source"]).unlink()
+    third = refilling.ready(refilling.go(second, "new"))
+    passed = refilling.question(third)["passed"]
+    assert (passed["dropped_rows"], passed["left"]) == (75, None)
+    assert refilling.held(third)["unsure"] is None
+
+
+def test_other_rest(refilling: Refilling) -> None:
+    """
+    問いの評価に使う行だけを除いた表に替えると, 渡したデータではほかの評価に使う行も除
+    いてあったので, その行を知らせることを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", 0)
+    assert refilling.held(third)["rows"] == 0
+    (theme,) = refilling.themes()
+    rest = theme["evaluations"][0]["set_aside"]["rest"]
+    refilling.problems[third]["data"] = rest
+    assert refilling.held(third)["rows"] == 75
+    refilling.take(third)
+    assert refilling.left_in(third) == [0, 0]
+
+
+def test_shared_rows(refilling: Refilling) -> None:
+    """
+    テーマのデータを渡していない問題でも, 評価に使う行と同じ行が実際に入っていれば知ら
+    せて, 除いた後は, その行を取り直さないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    refilling.go(PROBLEM, None, next_question=None)
+    names, *rows = read_table(refilling.problems[PROBLEM]["data"]["source"])
+    old = refilling.taken(0)
+    held = [row for row in rows if tuple(row) in old]
+    # 除くと学習に使える行が残らないことは, 行が見つかっているので知らせる
+    problem = refilling.separate_question([names, *held, *OTHER_ROWS[:5]])
+    few = FEW_LEFT.format("「解約の引き止め」の評価", 5) + LEFT_IN
+    assert refilling.held(problem)["unsure"] == few
+    assert refilling.take(problem, 409) == {"detail": few}
+
+    # 値の変わった行があるかは言わず, 見つかった行だけを知らせる
+    source = Path(refilling.problems[problem]["data"]["source"])
+    write_rows(source, [names, *held[:60], *OTHER_ROWS])
+    found = refilling.held(problem)
+    assert (found["rows"], found["unsure"]) == (60, None)
+    refilling.take(problem)
+    assert refilling.left_in(problem) == [0]
+    passed = refilling.question(problem)["passed"]
+    assert (passed["dropped_rows"], passed["left"]) == (60, None)
+    found = refilling.held(problem)
+    assert (found["rows"], found["unsure"]) == (0, None)
+    refilling.learn_anew(PROBLEM)
+    assert refilling.taken(0) == old
+
+
+@pytest.mark.parametrize("name", ["other_values", "same"])
+def test_separate_question(refilling: Refilling, name: str) -> None:
+    """
+    前提の無い別の問いに, 使う人がデータを入れた問題があっても, 学習し直すと評価に使う
+    行を取り直すことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    name: str
+        使う人が入れたデータ (same なら 1 つ目の問いの問題と同じもの)
+
+    Returns
+    ----------
+    None
+    """
+    refilling.go(PROBLEM, None, next_question=None)
+    same = read_table(refilling.problems[PROBLEM]["data"]["source"])
+    refilling.separate_question(same if name == "same" else OTHERS[name])
+    old = refilling.taken(0)
+    refilling.learn_anew(PROBLEM)
+    assert refilling.taken(0) != old
+
+
+@pytest.mark.parametrize(
+    ("place", "retaken"),
+    [
+        ("later", False),
+        ("earlier", True),
+        ("separate", True),
+        ("unmade", True),
+    ],
+)
+def test_unrecorded_questions(
+    refilling: Refilling, place: str, retaken: bool
+) -> None:
+    """
+    渡したデータの記録の無い問いでは, 後の問いに問題があるときだけ, 評価に使う行を取り
+    直さないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    place: str
+        学習し直す問いから見た, 記録の無い問い (後の問いか, 前提の側の問いか, 前提の無
+        い問いか, まだ問題の無い後の問い)
+    retaken: bool
+        行を取り直すか
+
+    Returns
+    ----------
+    None
+    """
+    number, problem = 0, PROBLEM
+    if place == "separate":
+        refilling.go(PROBLEM, None, next_question=None)
+        refilling.separate_question(OTHERS["other_values"])
+    elif place == "unmade":
+        refilling.go(PROBLEM, "new", with_problem=False)
+    else:
+        last = refilling.walk("new", "new")
+        refilling.go(last, None, next_question=None)
+        if place == "earlier":
+            number, problem = 2, last
+
+    def forget(record: dict[str, Any]) -> None:
+        for question in record["questions"]:
+            del question["held_digests"]
+
+    refilling.edit_record(forget)
+    old = refilling.taken(number)
+    refilling.learn_anew(problem)
+    assert (refilling.taken(number) != old) is retaken
+
+
+def test_kept_digests(refilling: Refilling) -> None:
+    """
+    データを渡したときに取り分けてあった行の値は, 記録にだけ残して応答には出さず, 別の
+    問題に替えたら消すことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", "new")
+    kept: list[Any] = []
+
+    def look(record: dict[str, Any]) -> None:
+        kept.append([item["held_digests"] for item in record["questions"]])
+
+    (theme,) = refilling.themes()
+    digests = [
+        item["set_aside"]["evaluation_digest"] for item in theme["evaluations"]
+    ]
+    assert len(digests) == 2
+    assert "held_digests" not in refilling.question(third)
+    refilling.edit_record(look)
+    refilling.edit_question(2, problem=None)
+    refilling.edit_question(2, problem=third)
+    refilling.edit_record(look)
+    first = [None, digests[:1], sorted(digests)]
+    assert kept == [first, [*first[:2], None]]
+
+    # 「除く」のときに見ない評価 (その後に取り直した行など) の値も, 残したままにする
+    def add(record: dict[str, Any]) -> None:
+        record["questions"][1]["held_digests"].append("0" * 64)
+
+    second = refilling.asked_problems[1]
+    refilling.edit_record(add)
+    refilling.refill(second)
+    refilling.take(second)
+    refilling.edit_record(look)
+    assert kept[-1][1] == sorted(["0" * 64, digests[0]])
 
 
 @pytest.mark.parametrize("choice", ["new", None])

@@ -1204,7 +1204,8 @@ def test_next_question_counts_the_rows_in_the_data(
     after = answers.question(made)
     assert after["separated"]["left_out"] == {"missing": 1}
     assert after["passed"]["evaluation_rows"] == HELD - 1
-    assert "separated" not in answers.problems[made]["theme"]["question"]
+    written = answers.problems[made]["theme"]["question"]
+    assert {"separated", "held_digests"}.isdisjoint(written)
 
 
 def test_taken_out_only_once(answers: Separating) -> None:
@@ -1295,6 +1296,9 @@ def test_next_question_without_taking_out(
     """
     評価の行を除かないまま次の問いへ進んでも, 次の問題には除いた行を渡し, 足した列の
     値を評価の行に入れられなければ, 除いて渡しても理由を残すことを確かめる関数
+
+    値を入れられなかったときは, 次の問題のデータに評価の行がもう無い. 比べられるように
+    するには「除く」だけでは足りず, 全ての行を入れ直してから除く
 
     Parameters
     ----------
