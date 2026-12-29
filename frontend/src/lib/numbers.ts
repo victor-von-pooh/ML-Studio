@@ -294,111 +294,245 @@ function pastedLines(text: string, mark: string): PastedLine[] {
     .filter(({ cells }) => cells.some((cell) => cell !== ''))
 }
 
-/**
- * 見出しの行か. 値の欄が数でなく, 名前のほかの欄に, 数字の無い語がある
- *
- * 値の欄だけに数字の入った語がある行 (「駅前」と「12万」) は, 読めない数かもしれないので見出しとは見ない.
- * 「F1」「標準偏差」「件数」のように, 後ろの欄が語なら見出しと見る
- */
-function isHeading({ cells }: PastedLine): boolean {
-  const [, value = '', ...rest] = cells
-  return (
-    typeof readNumber(value) !== 'number' &&
-    [value, ...rest].some((cell) => cell !== '' && !/\d/.test(cell.normalize('NFKC')))
-  )
+/** 値の後ろの列に入れる欄 (見出しが無いときの列の並び) */
+const SIDES = ['low', 'high', 'count'] as const
+
+type Side = (typeof SIDES)[number]
+
+/** 見出しに書ける列の呼び方. 語と完全に同じときだけ, その列と見る */
+const HEADINGS: Readonly<Record<Side, readonly string[]>> = {
+  low: ['下', '下限', '下端', '最小', 'low', 'lower', 'lwr', 'lcl', 'lo', 'min', 'minimum'],
+  high: ['上', '上限', '上端', '最大', 'high', 'upper', 'upr', 'ucl', 'hi', 'max', 'maximum'],
+  count: [
+    ...[
+      '件',
+      '件数',
+      '人数',
+      '個数',
+      '回数',
+      '日数',
+      '例数',
+      '枚数',
+      '台数',
+      '本数',
+      '行数',
+      '文数',
+    ],
+    ...['事例数', '標本数', '標本サイズ', '標本の大きさ', 'データ数', '観測数', '試行数'],
+    ...['サンプル', 'サンプル数', 'サンプルサイズ', 'n', 'nobs', 'count', 'counts', 'samples'],
+    ...['nsamples', 'samplesize', 'numsamples', 'numberofsamples'],
+  ],
 }
 
-/** 3 列目から後の見出しに使われる語. ほかの語なら, 列の意味が違うおそれがある */
-const HEADINGS = {
-  low: /下|最小|low|min/i,
-  high: /上|最大|upp|high|max/i,
-  count: /数|^n$|count|size/i,
-} as const
+/** 数が無いことを表す書き方と, 表計算ソフトのエラー (見出しの語と取り違えないため) */
+const MISSING =
+  /^(nan|na|n\/a|null|none|不明|なし|無し|未測定|欠測|欠損|#(n\/a|div\/0!|value!|ref!|name\?|num!|null!|spill!|calc!))$/i
+
+/** 見出しの語がどの欄を指すか (分からなければ null) */
+function sideOf(cell: string): Side | null {
+  // 「N (人)」のような単位と, 「n_samples」のような区切りの違いは比べない
+  const word = cell
+    .normalize('NFKC')
+    .toLowerCase()
+    .replaceAll(/\([^)]*\)/g, '')
+    .replaceAll(/[\s_.#-]/g, '')
+  if (HEADINGS.count.includes(word)) return 'count'
+  // 「95% 信頼区間の下限」のような, 幅の添え書きを除く
+  const bound = word
+    .replaceAll(/幅の|信頼|区間|の|値|側|confidence|conf|interval|bound|limit|value|[\d%]/g, '')
+    .replace(/^ci|ci$/, '')
+  return (['low', 'high'] as const).find((key) => HEADINGS[key].includes(bound)) ?? null
+}
+
+/** 幅の添え書きだけの見出しか (2 段の見出しの上の段に書く「95% 信頼区間」など) */
+const isSpanning = (cell: string) =>
+  /^(\d+(\.\d+)?%)?(信頼区間|区間|ci|confidenceinterval)$/.test(
+    cell.normalize('NFKC').toLowerCase().replaceAll(/\s/g, ''),
+  )
 
 /**
- * 見出しから, 3 列目から後が下, 上, 件数の順でないと分かるときに, その理由を返す (合っているか, 見出しが空なら null)
+ * 見出しの行か. 数の行を見出しと見ても 1 行も読まないだけで済むが, 見出しを数の行と見ると列の意味を誤るので,
+ * 迷う行は見出しと見る
  *
- * 「標準偏差」と「件数」の列を幅の下と上として読むと, 正しそうに見える偽の幅が残るため
+ * @param line - 貼り付けた行
+ * @param started - 見出しか数の行をもう読んだか. 読んだ後の行は, 後ろの欄にも語があるときだけ見出しと見る
  */
-function headingReason({ cells }: PastedLine): string | null {
-  const [, , ...rest] = LINE_KEYS
-  const at = rest.findIndex((key, index) => {
-    const cell = (cells[index + 2] ?? '').normalize('NFKC')
-    return cell !== '' && !HEADINGS[key].test(cell)
-  })
-  return at < 0
-    ? null
-    : `見出しの ${at + 3} 列目が「${cells[at + 2]}」です。${at + 3} 列目には「${LINE_LABELS[rest[at]!]}」を入れてください。要らない列は消してください。`
+function isHeading({ cells }: PastedLine, started: boolean): boolean {
+  const [, value = '', ...rest] = cells
+  const isWord = (cell: string) => /\p{L}/u.test(cell) && !MISSING.test(cell.normalize('NFKC'))
+  const isNumber = (cell: string) => typeof readNumber(cell) === 'number'
+  const worded = rest.some((cell) => isWord(cell) && !isNumber(cell))
+  const counted = rest.some(isNumber)
+  // 「2025」のような数の見出しもあるが, 数の行を読んだ後なら, 後ろの欄の読めない数の行と見る
+  if (isNumber(value)) return !started && worded && !counted
+  if (started || worded) return worded
+  // 後ろの欄に語が無い行は, 値の欄が語なら見出しと見る. 「12万」のような読めない数とは, 数字の有る無しで見分ける
+  const named = isWord(value) && !/\d/.test(value.normalize('NFKC'))
+  return named || (isWord(value) && !counted && rest.some((cell) => cell !== ''))
+}
+
+/** 貼り付けた列の意味. 見出しがあれば見出しから, 無ければ列の順で決める */
+interface Columns {
+  /** 値の後ろの列に入れる欄 (見出しの無い列は null) */
+  sides: (Side | null)[]
+  /** 見出しから決めたか */
+  named: boolean
+}
+
+/** 見出しが無いときの列の並び */
+const IN_ORDER: Columns = { sides: [...SIDES], named: false }
+
+/**
+ * 見出しの行から, 列の意味を決める. 1 つでも分からなければ, 決められない理由を返す
+ *
+ * 「標準偏差」の列を幅の下と読むような, 正しそうに見える誤りを残さないため, 当てはめて推測はしない
+ *
+ * @param headings - 続いている見出しの行 (2 段の見出しなら 2 行)
+ */
+function columnsOf(headings: readonly PastedLine[]): Columns | string {
+  const width = Math.max(...headings.map(({ cells }) => cells.length))
+  const seen = headings.map(({ raw }) => `「${raw}」`).join('と')
+  const cellsAt = (at: number) =>
+    headings.map(({ cells }) => cells[at] ?? '').filter((cell) => cell !== '')
+  const sides: (Side | null)[] = []
+  for (let at = 2; at < width; at += 1) {
+    const words = cellsAt(at)
+    // 2 段の見出しでは, 幅の添え書きのほかの, どの段の語も同じ欄を指すときだけ決まる
+    const found = new Set(words.filter((cell) => !isSpanning(cell)).map(sideOf))
+    const [side = null] = found
+    if (words.length > 0 && (found.size > 1 || side === null))
+      return `${seen}を見出しと見ましたが、${at + 1} 列目の「${words.join(' ')}」が、下、上、件数のどれか分かりません。どれかの列なら見出しを「下」「上」「件数」に書き替え、違うなら列ごと消してください。`
+    if (side !== null && sides.includes(side))
+      return `見出しの${seen}に、「${LINE_LABELS[side]}」の列が 2 つあります。どちらかの列を消してください。`
+    sides.push(side)
+  }
+  // 値の列が無く, 名前のすぐ後に幅の列が来ている
+  const second = cellsAt(1).find((cell) => ['low', 'high'].includes(sideOf(cell) ?? ''))
+  if (second !== undefined && sides.some((side) => side !== null))
+    return `見出しの${seen}の 2 列目が「${second}」です。2 列目には値を入れてください。`
+  return { sides, named: true }
 }
 
 /** 「,」区切りの行で, 3 桁ごとの「,」が列の区切りと混ざっているおそれがあるか */
-function isGrouped({ cells }: PastedLine): boolean {
-  const joined = cells.some(
+function isGrouped(cells: readonly string[], { sides, named }: Columns): boolean {
+  const half = cells.map((cell) => cell.normalize('NFKC'))
+  const joined = half.some(
     (cell, index) =>
-      index > 0 && /^[+-]?[1-9]\d{0,2}$/.test(cell) && /^\d{3}$/.test(cells[index + 1] ?? ''),
+      index > 0 &&
+      /^[+-]?[1-9]\d{0,2}$/.test(cell) &&
+      /^\d{3}(\.\d*)?$/.test(half[index + 1] ?? ''),
   )
-  const [value, low, high] = cells.slice(1, 4).map(readNumber)
+  if (!joined) return false
+  // 見出しがあれば, 列の数が合うかで見分ける
+  if (named) return half.length > sides.length + 2
+  if (half.length > LINE_KEYS.length || half.slice(2).some((cell) => /^0\d{2}$/.test(cell)))
+    return true
+  const [value, low, high] = half.slice(1, 4).map(readNumber)
   // 値が下と上の間にあれば, 列の区切りとして意味が通る (「500,400,600」)
-  const fits =
-    cells.length <= LINE_KEYS.length &&
-    !cells.slice(2).some((cell) => /^0\d{2}$/.test(cell)) &&
-    value != null &&
-    low != null &&
-    high != null &&
-    low <= value &&
-    value <= high
-  return joined && !fits
+  return !(value != null && low != null && high != null && low <= value && value <= high)
 }
 
-/** 貼り付けた行を読めない理由 (読めれば null) */
-function unreadReason(line: PastedLine, mark: string): string | null {
-  const { cells } = line
-  if (mark === ',' && isGrouped(line))
+/** 貼り付けた行を読む (読めなければ, その理由を返す) */
+function lineOf(cells: readonly string[], columns: Columns, mark: string): NumberLine | string {
+  if (mark === ',' && isGrouped(cells, columns))
     return '「1,204」のような 3 桁ごとの「,」が、列の区切りと見分けられません。数の中の「,」を消してください。'
-  if (cells.slice(LINE_KEYS.length).some((cell) => cell !== ''))
-    return `列が ${cells.length} 個あります。${LINE_KEYS.length} 個までにしてください。`
-  if (isBlank(cells[0] ?? '')) return '名前がありません。'
-  if (isBlank(cells[1] ?? '')) return '値がありません。'
-  const at = cells.findIndex((cell, index) => index > 0 && readNumber(cell) === undefined)
-  return at < 0 ? null : `${LINE_LABELS[LINE_KEYS[at]!]}の${unreadNumber(cells[at]!)}`
+  const [name = '', value = '', ...rest] = cells
+  const extra = rest.findIndex((cell, at) => cell !== '' && (columns.sides[at] ?? null) === null)
+  if (extra >= 0)
+    return columns.named
+      ? `${extra + 3} 列目に見出しがありません。見出しに「下」「上」「件数」のどれかを書くか、列ごと消してください。`
+      : `列が ${cells.length} 個あります。${LINE_KEYS.length} 個までにしてください。`
+  if (name === '') return '名前がありません。'
+  if (value === '') return '値がありません。'
+  const line = { ...EMPTY_LINE, name, value }
+  for (const [at, cell] of rest.entries()) {
+    const side = columns.sides[at]
+    if (side) line[side] = cell
+  }
+  const wrong = LINE_KEYS.find((key) => key !== 'name' && readNumber(line[key]) === undefined)
+  return wrong === undefined ? line : `${LINE_LABELS[wrong]}の${unreadNumber(line[wrong])}`
 }
 
 /** 貼り付けた文を読んだ結果 */
 export interface Pasted {
   rows: NumberLine[]
-  /** 見出しとして飛ばした行 (無ければ null) */
-  heading: string | null
-  /** 見出しと列の意味が合わず, 1 行も読まなかった理由 (無ければ null) */
+  /** 見出しとして飛ばした行 */
+  headings: string[]
+  /** 見出しが無く, 列の順で決めた欄 (3 列目から. 見出しがあるか, 値の列までなら空) */
+  assumed: Side[]
+  /** 列の意味が見出しから分からず, 1 行も読まなかった理由 (無ければ null) */
   refused: string | null
   /** 読めなかった行と, その理由 */
   unread: { raw: string; reason: string }[]
+  /** 直して読み直すために, 欄に残す文. 読めなかった行と, その行の列の意味を決めた見出し */
+  left: string
 }
 
 /**
- * 表計算ソフトから貼り付けた文を, 数の表の行にする. 列は名前, 値, 下, 上, 件数の順で, 後ろの列は無くてもよい
+ * 表計算ソフトから貼り付けた文を, 数の表の行にする. 名前, 値の順に並び, 後ろに下, 上, 件数の列があってもよい
  *
- * 読めない行は捨てずに, 理由を付けて返す. 見出しから列の順が違うと分かれば, 誤った数にしないように 1 行も読まない
+ * 後ろの列の意味は見出しから決める. 分からない列があれば, 誤った数にしないように 1 行も読まない. 見出しが無ければ,
+ * 下, 上, 件数の順とみなす. 読めない行は捨てずに, 理由を付けて返す
  *
  * @param text - 貼り付けた文 (タブか「,」区切り)
  */
 export function readPasted(text: string): Pasted {
   const mark = text.includes('\t') ? '\t' : ','
-  const lines = pastedLines(text, mark)
-  const [first] = lines
-  const heading = first !== undefined && isHeading(first) ? first : null
-  const refused = heading === null ? null : headingReason(heading)
-  const read: Pasted = { rows: [], heading: heading?.raw ?? null, refused, unread: [] }
-  if (refused !== null) return read
-  for (const line of lines) {
-    if (line === heading) continue
-    const reason = unreadReason(line, mark)
-    if (reason !== null) read.unread.push({ raw: line.raw, reason })
-    else {
-      const [name = '', value = '', low = '', high = '', count = ''] = line.cells
-      read.rows.push({ name, value, low, high, count })
+  const read: Omit<Pasted, 'left'> = {
+    rows: [],
+    headings: [],
+    assumed: [],
+    refused: null,
+    unread: [],
+  }
+  const left: string[] = []
+  let columns = IN_ORDER
+  // 続いている見出しの行. 題や読めない行の後にも見出しはあるので, 初めの行だけでなく, どの行でも見る
+  let headings: PastedLine[] = []
+  // 今の見出しのうち, 欄に残す文にまだ入れていないもの
+  let above: string[] = []
+  for (const line of [...pastedLines(text, mark), null]) {
+    const started = read.rows.length > 0 || columns.named || headings.length > 0
+    if (line !== null && isHeading(line, started)) {
+      headings.push(line)
+      continue
+    }
+    if (headings.length > 0) {
+      const found = columnsOf(headings)
+      if (typeof found === 'string')
+        return { rows: [], headings: [], assumed: [], unread: [], refused: found, left: text }
+      columns = found
+      above = headings.map(({ raw }) => raw)
+      read.headings.push(...above)
+      headings = []
+    }
+    if (line === null) break
+    const made = lineOf(line.cells, columns, mark)
+    if (typeof made === 'string') {
+      read.unread.push({ raw: line.raw, reason: made })
+      // 見出しを残さないと, 読み直したときに列の意味が変わる
+      left.push(...above, line.raw)
+      above = []
+    } else {
+      read.rows.push(made)
+      if (!columns.named)
+        read.assumed = SIDES.filter((key) => read.assumed.includes(key) || !isBlank(made[key]))
     }
   }
-  return read
+  return { ...read, left: left.join('\n') }
+}
+
+/**
+ * 欄に残っている文に, 別の貼り付けで残った文をつなぐ. 見出しの無い行を先に置き, もう一方の見出しで読まれないようにする
+ */
+export function joinPasted(...texts: string[]): string {
+  const parts = texts.map((text) => {
+    const lines = pastedLines(text, text.includes('\t') ? '\t' : ',')
+    const at = lines.findIndex((line) => isHeading(line, false))
+    const raws = lines.map(({ raw }) => raw)
+    return at < 0 ? [raws, []] : [raws.slice(0, at), raws.slice(at)]
+  })
+  return [0, 1].flatMap((side) => parts.flatMap((part) => part[side]!)).join('\n')
 }
 
 /** いくつかの欄か行をまとめて貼り付けた文か (1 つの欄の中身なら, その欄にそのまま入れる) */
