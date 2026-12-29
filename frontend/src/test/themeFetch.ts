@@ -124,7 +124,15 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
       evaluations:
         theme?.evaluations ??
         (body.evaluation !== undefined
-          ? [{ ...body.evaluation, id: 'eeeeeeeeeeee', set_aside: null, simulated_at: null }]
+          ? [
+              {
+                ...body.evaluation,
+                id: 'eeeeeeeeeeee',
+                set_aside: null,
+                simulated_at: null,
+                added: [],
+              },
+            ]
           : []),
       questions: [firstOf({ ...body.question, conclusions }), ...following],
     })

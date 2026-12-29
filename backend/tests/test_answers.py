@@ -1546,7 +1546,8 @@ def test_changed(answers: Answers) -> None:
     theme = done["theme"]
     evaluation = {k: v for k, v in theme["evaluations"][0].items()}
     changed = {**evaluation, "name": "別の名前"}
-    del changed["id"], changed["set_aside"], changed["simulated_at"]
+    for name in ("id", "set_aside", "simulated_at", "added"):
+        del changed[name]
     answers.call(
         "PUT",
         f"/themes/{theme['id']}/evaluations/{evaluation['id']}",
@@ -1912,7 +1913,7 @@ def test_list_review(answers: Answers) -> None:
     page = f"/problems/{PROBLEM}"
     (used,) = theme["evaluations"]
     path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
-    del used["set_aside"], used["simulated_at"]
+    del used["set_aside"], used["simulated_at"], used["added"]
     fixed = {**used, "method": "fixed", "revision": theme["revision"]}
     answers.call("PUT", path, fixed)
     link = answers.listed()["theme"]

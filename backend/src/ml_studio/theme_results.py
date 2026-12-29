@@ -47,6 +47,7 @@ from ml_studio.theme_records import (
     ancestors,
     had_problem,
     is_same_evaluation,
+    lineage_digests,
 )
 from ml_studio.theme_store import (
     Attached,
@@ -595,11 +596,10 @@ def takes_own_rows(theme: Optional[Theme], question: Question) -> bool:
     passed = question.passed
     told = passed is not None and passed.tells_rows()
     used = theme.evaluation(question.evaluation) if theme else None
-    made = used.set_aside if used else None
     # 入れ直したデータから評価に使う行を除けなければ, 除いて渡した記録は消える. 行を取り
-    # 分けたのがこの問題のデータでないことは変わらない
+    # 分けたのがこの問題のデータでないことは変わらない. 後から行を足しても同じ
     known = question.held_digests or ()
-    given = made is not None and made.evaluation_digest in known
+    given = used is not None and not lineage_digests(used).isdisjoint(known)
     own = not told and not given and is_first(theme, question)
 
     return own

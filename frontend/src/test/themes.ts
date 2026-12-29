@@ -1,8 +1,10 @@
 import type { AnswerSource, Measured } from '../lib/answer'
 import type { Sides } from '../lib/sides'
 import type {
+  Added,
   Conclusion,
   Evaluation,
+  EvaluationData,
   LayerSource,
   MeasuredTable,
   NextChoice,
@@ -39,6 +41,7 @@ export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => (
   data: { source: '/data/sales.csv', loader: null, options: null },
   set_aside: null,
   simulated_at: null,
+  added: [],
   ...changed,
 })
 
@@ -62,9 +65,65 @@ export const takenOf = (changed: Partial<Evaluation> = {}): Evaluation =>
       evaluation_rows: 598,
       rest_rows: 2402,
       excluded_rows: 0,
+      added_rows: 0,
     },
     ...changed,
   })
+
+/** 評価に使う行に, 後から集めた 40 行を足した, 新しい評価 (`mark` は, 足した後の行を見分ける文字) */
+export const grownOf = (
+  before: Evaluation = takenOf(),
+  mark = 'd',
+  changed: Partial<Evaluation> = {},
+): Evaluation => {
+  const { set_aside: made } = before
+  const digest = mark.repeat(64)
+  const [source, data] = ['later', 'evaluation'].map((name) => ({
+    source: `/store/themes/${THEME}/evaluations/${mark.repeat(12)}/${name}.csv`,
+    loader: 'csv',
+    options: {},
+  })) as [EvaluationData, EvaluationData]
+  const added: Added = {
+    evaluation: before.id,
+    evaluation_digest: made!.evaluation_digest,
+    base_digest: made!.evaluation_digest,
+    problem: NEXT_PROBLEM,
+    source,
+    source_digest: 'f'.repeat(64),
+    data,
+    digest,
+    before_rows: made!.evaluation_rows,
+    lost_rows: 0,
+    given_rows: 42,
+    added_rows: 40,
+    left_out: { rest: 2 },
+    key_columns: ['store_id'],
+    models: [
+      { problem: PROBLEM, result: PREVIOUS, bundle: BUNDLE, data_digest: 'e'.repeat(64) },
+      { problem: NEXT_PROBLEM, result: RESULT, bundle: BUNDLE, data_digest: 'e'.repeat(64) },
+    ],
+    undecided: {
+      measurement: 'm-1',
+      metric: before.metric,
+      value: { value: 0.4, low: 0.35, high: 0.45 },
+      gap: { value: -0.01, low: -0.04, high: 0.02 },
+    },
+    added_at: '2026-12-20T10:00:00+09:00',
+  }
+  return {
+    ...before,
+    id: mark.repeat(12),
+    data,
+    set_aside: {
+      ...made!,
+      evaluation_digest: digest,
+      evaluation_rows: made!.evaluation_rows + 40,
+      added_rows: made!.added_rows + 40,
+    },
+    added: [...before.added, added],
+    ...changed,
+  }
+}
 
 /** 使う人が書いた数の表 (幅と件数は, 1 行目だけに書いてある) */
 export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
@@ -572,7 +631,7 @@ export const startingOf = (changed: Partial<AnswerSource> = {}): AnswerSource =>
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
-  const { id: _, set_aside: __, simulated_at: ___, ...evaluation } = evaluationOf()
+  const { id: _, set_aside: __, simulated_at: ___, added: ____, ...evaluation } = evaluationOf()
   return {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,

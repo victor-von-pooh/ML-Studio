@@ -91,6 +91,45 @@ export interface SetAside {
   rest_rows: number
   /** 前のモデルが重複として落とすので, 評価にも残りにも入れなかった行の数 */
   excluded_rows: number
+  /** 評価に使う行のうち, 後から集めて足した行の数 (取り分ける前のデータには無い) */
+  added_rows: number
+}
+
+/** 測った値か, 2 つのモデルの差と, その幅 (幅を求められなければ null) */
+export interface Span {
+  value: number
+  low: number | null
+  high: number | null
+}
+
+/** 後から集めた行を, 評価に足した記録 */
+export interface Added {
+  /** 元の評価の識別子と, その評価に使う行の中身を見分ける値 */
+  evaluation: string
+  evaluation_digest: string
+  /** 実際に行を足した表の中身を見分ける値 (列を足した問いでは, 足した列の値を入れた表のもの) */
+  base_digest: string
+  /** 答えを言い切るために行を足した問題 */
+  problem: string
+  /** 足したデータと, 足した後の評価に使う行の, 場所と中身を見分ける値 */
+  source: EvaluationData
+  source_digest: string
+  data: EvaluationData
+  digest: string
+  /** 元の評価から引き継いだ行の数と, 列の値を入れられずに引き継がなかった行の数 */
+  before_rows: number
+  lost_rows: number
+  /** 足したデータの行の数, そのうち足した行の数, 足さなかった理由ごとの行の数 */
+  given_rows: number
+  added_rows: number
+  left_out: Record<string, number>
+  /** 同じ人や物を表す列 */
+  key_columns: string[]
+  /** 足した行を学習に使っていないと確かめたモデル */
+  models: { problem: string; result: string; bundle: string; data_digest: string }[]
+  /** 足す前に測って, 言い切れなかった結果 (`gap` は前のモデルとの差) */
+  undecided: { measurement: string; metric: Metric; value: Span | null; gap: Span | null }
+  added_at: string
 }
 
 /** 評価 */
@@ -100,7 +139,38 @@ export interface Evaluation extends EvaluationInput {
   set_aside: SetAside | null
   /** 方策を動かす環境が実機につながらないと, 人が確かめた時刻 (確かめていなければ null) */
   simulated_at: string | null
+  /** 後から行を足した記録. 初めに取り分けた評価からの全ての回を, 足した順に並べる */
+  added: Added[]
 }
+
+/** 評価に使う行と, 後から行を足した記録 */
+type EvaluationRows = Pick<Evaluation, 'set_aside' | 'added'>
+
+/** 後から行を足す前の, 初めに取り分けた評価 (まだ取り分けていなければ null) */
+function firstSplitOf({ id, set_aside, added }: Evaluation): { id: string; digest: string } | null {
+  const [first] = added
+  if (set_aside === null) return null
+  return first
+    ? { id: first.evaluation, digest: first.evaluation_digest }
+    : { id, digest: set_aside.evaluation_digest }
+}
+
+/**
+ * 後から行を足した評価と, 元の評価の組か
+ *
+ * 足した後の評価には元の評価の行が入っているので, 元の評価で測ったモデルとも比べられる. 比べる方法を人の目に
+ * 替えた評価は, 同じ行を使うので, 識別子が違っても同じとみなす
+ */
+export function isAddedPair(first: Evaluation, second: Evaluation): boolean {
+  const [one, other] = [firstSplitOf(first), firstSplitOf(second)]
+  if (one === null || other === null || first.added.length + second.added.length === 0) return false
+  const eyed = first.method === 'human' || second.method === 'human'
+  return one.digest === other.digest && (one.id === other.id || eyed)
+}
+
+/** 評価に後から足した行が, もう 1 つの評価にも同じ順で全て入っているか */
+const hasAddedRows = (added: Added[], earlier: Added[]): boolean =>
+  earlier.every((item, index) => added[index]?.digest === item.digest)
 
 /** 方策を環境で動かして比べる評価か (動かす回数があるのは, 方策の問題から作った評価だけ) */
 export const runsPolicies = ({ method, data }: EvaluationInput): boolean =>
@@ -788,10 +858,20 @@ export function keepsChoice(
   const { evaluation } = added
   const held = evaluation ?? added.evaluation_choice
   if (held === choice) return true
-  const differs = nextChoiceOf(question.next_choices, held) !== null
+  const evaluationIn = (id: string | null) => theme.evaluations.find((item) => item.id === id)
+  const later = evaluationIn(held)
+  // 送った後に行を足した評価に替わっても, 同じものを測っている. 足す前の評価のままなら, 別の問いになる
+  const sent = choice === null ? heldEvaluation(theme, question) : evaluationIn(choice)
+  if (later && sent && isAddedPair(later, sent)) return hasAddedRows(later.added, sent.added)
+  // 行を足した評価がほかにあれば, 足す前の評価は選べるものに出ない
+  const isSame = (id: string | null) => {
+    const item = evaluationIn(id)
+    return id === held || (item !== undefined && later !== undefined && isAddedPair(item, later))
+  }
+  const differs = question.next_choices.some((item) => isSame(item.choice))
   if (choice === null) return !differs || isUndecided(question)
   // 別のものを測ると決めた問いは, 答えを確定すると, 初めて使う評価を持つ
-  const first = theme.questions.find((item) => item.evaluation === evaluation)
+  const first = theme.questions.find((item) => isSame(item.evaluation))
   return choice === NEW_MEASURE && evaluation !== null && differs && first === added
 }
 
@@ -822,10 +902,14 @@ export const followingWith = (
       keepsChoice(theme, question, choice, item),
   )
 
-/** 今の評価に使う行を除いたデータを渡した問いか */
-const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
-  evaluation.set_aside !== null &&
-  passed?.evaluation_digest === evaluation.set_aside.evaluation_digest
+/**
+ * 今の評価に使う行を除いたデータを渡した問いか
+ *
+ * 後から足した行は, その問いのモデルが学習に使っていないと確かめてあるので, 足す前の行を除いて渡していればよい
+ */
+const hasCurrentRows = ({ set_aside, added }: Evaluation, { passed }: Question) =>
+  set_aside !== null &&
+  [set_aside, ...added].some((item) => item.evaluation_digest === passed?.evaluation_digest)
 
 /** 後から同じ問題を元に足した問いで, もう今の評価に使う行を除いて渡しているか */
 const isAddedAgain = (theme: Theme, evaluation: Evaluation, question: Question, before: Question) =>
@@ -862,7 +946,9 @@ export function againOf(theme: Theme, question: Question): Again | null {
   // 問いは今ある問いを開くので, 文を変えてもらう
   const taken = evaluation.set_aside
   if (taken === null || hasCurrentRows(evaluation, question)) return null
-  if (from.evaluation !== evaluation.id || project !== taken.problem) return null
+  const before = theme.evaluations.find((item) => item.id === from.evaluation)
+  const same = before && (before.id === evaluation.id || isAddedPair(before, evaluation))
+  if (!same || project !== taken.problem) return null
   const used = nounOf(unitOf(theme, evaluation.id))
   return {
     text: `${name}から、今と違う文で次の問いを足し直すと、評価に使う${used}を除いたデータを渡します。今の問いとモデルは、そのまま残ります。`,
@@ -897,18 +983,27 @@ function groupedNotes(
  * ほかの評価に使う行も除いて渡すと, 取り分けたときの残りの行の数とは違うので, 同じと分かるときだけ数を書く
  *
  * @param theme - テーマ
- * @param taken - 取り分けた記録
+ * @param evaluation - テーマの中の評価
+ * @param taken - その評価の, 取り分けた記録
  * @param given - その行を除いたデータを渡した問い (まだ渡していなければ空)
  * @param unit - 数え方
  */
-function takenRowsText(theme: Theme, taken: SetAside, given: Question[], unit: Unit): string {
+function takenRowsText(
+  theme: Theme,
+  evaluation: Evaluation,
+  taken: SetAside,
+  given: Question[],
+  unit: Unit,
+): string {
   const same =
     given.length > 0
       ? given.every((item) => item.passed?.rest_rows === taken.rest_rows)
-      : // 比べる方法を替えた組の評価は, 同じ記録を持つ
+      : // 比べる方法を替えた組の評価は, 同じ記録を持ち, 後から行を足した評価は, 残りの行が同じ
         theme.evaluations.every(
-          ({ set_aside }) =>
-            set_aside === null || set_aside.evaluation_digest === taken.evaluation_digest,
+          (item) =>
+            item.set_aside === null ||
+            item.set_aside.evaluation_digest === taken.evaluation_digest ||
+            isAddedPair(item, evaluation),
         )
   const rest = same
     ? `残りの ${countText(taken.rest_rows, unit)}を`
@@ -938,7 +1033,10 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
     ...(taken === null
       ? []
       : [
-          { text: takenRowsText(theme, taken, asked.filter(isCurrent), unit), again: null },
+          {
+            text: takenRowsText(theme, evaluation, taken, asked.filter(isCurrent), unit),
+            again: null,
+          },
           // 問題を作った後に, 別の行を取り分け直したときに起きる
           ...groupedNotes(
             theme,
@@ -974,11 +1072,19 @@ export function takesRows(theme: Theme, asked: Pick<Question, 'source' | 'start'
   )
 }
 
+/** 前の評価の行に, その後で足した行の数 (前の評価に足していったものでなければ 0) */
+function laterRows(before: Partial<EvaluationRows>, now: Partial<EvaluationRows>): number {
+  const later = (now.added ?? []).slice(before.added?.length ?? 0)
+  const grown = later[0]?.evaluation_digest === before.set_aside?.evaluation_digest
+  return grown ? later.reduce((total, item) => total + item.added_rows, 0) : 0
+}
+
 /**
  * 評価の変わった所を文にする
  *
  * 名前だけの直しは, 測った数が変わらないので入れない. 同じデータから評価に使う行を取り分けたことも,
- * 使う人がデータを替えたのではないので入れない. ただし, 取り分け直して別の行になったことは伝える
+ * 使う人がデータを替えたのではないので入れない. ただし, 取り分け直して別の行になったことと, 後から行を足し
+ * たことは伝える
  *
  * @param before - 答えを確定したときの評価
  * @param now - 今の評価
@@ -987,8 +1093,8 @@ export function takesRows(theme: Theme, asked: Pick<Question, 'source' | 'start'
  * @returns 変わった所の文 (変わっていなければ空)
  */
 export function evaluationChanges(
-  before: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
-  now: EvaluationInput & Partial<Pick<Evaluation, 'set_aside'>>,
+  before: EvaluationInput & Partial<EvaluationRows>,
+  now: EvaluationInput & Partial<EvaluationRows>,
   names: ScreenNames | null,
   unit: Unit = '行',
 ): string[] {
@@ -1010,7 +1116,9 @@ export function evaluationChanges(
         ? `測るクラスが「${classNameOf(before.metric.positive)}」から「${classNameOf(now.metric.positive)}」に変わりました。`
         : '測るクラスが変わりました。',
     )
-  if (!same)
+  const count = same ? 0 : laterRows(before, now)
+  if (count > 0) changes.push(`評価に、後から集めた ${countText(count, unit)}が足されました。`)
+  else if (!same)
     changes.push(
       before.set_aside && before.set_aside.original.source === now.set_aside?.original.source
         ? `評価に使う${nounOf(unit)}が変わりました。`
@@ -1084,7 +1192,8 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
     const now = theme.evaluations.find((item) => item.id === mark.id)
     if (now === undefined) return []
     if (basis.evaluation === null) return [SETTLED_EVALUATION]
-    return now.id === basis.evaluation.id
+    // 行を足した評価は別の識別子になるが, 測るものは同じ
+    return now.id === basis.evaluation.id || isAddedPair(now, basis.evaluation)
       ? evaluationChanges(basis.evaluation, now, names, unitOf(theme, now.id))
       : ['別の評価で測ることになりました。']
   })

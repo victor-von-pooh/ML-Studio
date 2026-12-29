@@ -45,6 +45,7 @@ from ml_studio.theme_records import (
     Separated,
     SetAside,
     Theme,
+    included_digests,
     same_reading,
 )
 from ml_studio.theme_rows import (
@@ -84,6 +85,8 @@ UNTAKEN = "{}に使う行を取り分けられなかったので、この問題�
 # 問いの評価に使う行を推論の段階が分けられず, ほかの評価に使う行だけを除いたときの文. 除
 # けない理由を続ける
 KEPT_HELD = "{}に使う {} 行は、除けずに、この問題のデータに残っています。"
+# 後から行を足した評価の呼び名に添える言葉
+ADDED_NAME = "（後から足した分を含む）"
 # どの理由にも続ける, 除けないと困ること
 LEFT_IN = "評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。"
 
@@ -124,9 +127,12 @@ def named(item: Evaluation) -> str:
     ----------
     name: str
         「評価「名前」」. 決まった名前の付け方 (「解約の引き止め」の評価) のように, 名前
-        にもうかぎがあれば, 重ならないように名前のまま
+        にもうかぎがあれば, 重ならないように名前のまま. 後から行を足した評価は, 元の評価
+        と名前が同じなので, 足したことを添える
     """
     name = item.name if "「" in item.name else f"評価「{item.name}」"
+    if item.added:
+        name = f"{name}{ADDED_NAME}"
 
     return name
 
@@ -234,10 +240,15 @@ def held_evaluations(
     Returns
     ----------
     held: list[Evaluation]
-        新しい順の評価. 同じ行を使う評価は 1 つだけにする
+        新しい順の評価. 同じ行を使う評価は 1 つだけにし, 後から行を足した評価があれば,
+        その行に全て入っている元の評価は入れない. 問いの評価に行を足した評価は, 足した
+        行が問いの評価に無いので入れる
     """
-    own = evaluation.set_aside if evaluation else None
-    seen = {own.evaluation_digest} if own else set()
+    seen = set(included_digests(evaluation)) if evaluation else set()
+    for item in theme.evaluations:
+        if item.set_aside is not None:
+            own = {item.set_aside.evaluation_digest}
+            seen |= included_digests(item) - own
     held = []
     for item in reversed(theme.evaluations):
         made = item.set_aside
@@ -406,7 +417,7 @@ def drop_rows(
         cleared = Cleared(
             ProblemRows(made.rest, made.rest_digest, rows.targets),
             made.rest_rows,
-            made.evaluation_rows + made.excluded_rows,
+            made.split_rows() + made.excluded_rows,
             others=made.excluded_rows,
         )
     else:

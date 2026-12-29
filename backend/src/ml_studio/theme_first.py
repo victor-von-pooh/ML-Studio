@@ -38,12 +38,14 @@ from ml_studio.theme_measures import (
 from ml_studio.theme_period import PERIOD_METHOD
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    Added,
     AnswerInput,
     EvaluationData,
     EvaluationInput,
     FirstRows,
     FirstTrial,
     QuestionDraft,
+    SetAside,
     same_reading,
 )
 from ml_studio.theme_results import (
@@ -124,6 +126,9 @@ KEPT_ROWS = (
     "学習し直したモデルに合わせて評価用の行を取り直せなかったので、前の答えと"
     "同じ行で測っています。{}"
 )
+
+# 取り分け直して別の行になり, 後から評価に足した行が外れたことの文
+LEFT_ADDED = "後から評価に足した行は入っていません。その行も使うには、もう一度足してください。"
 
 # 測るだけのテーマに入れる, 目指すことと問いと比べるもの. 記録には残らない
 UNWRITTEN = "まだ書いていません。"
@@ -270,6 +275,40 @@ def renewed_attached(attached: Attached, rows: FirstRows) -> Attached:
     return renewed
 
 
+def is_same_split(
+    made: SetAside, added: Sequence[Added], rows: FirstRows
+) -> bool:
+    """
+    取り分け直した行が, 前に取り分けた行と同じかを返す関数
+
+    Parameters
+    ----------
+    made: SetAside
+        前に取り分けた記録
+    added: Sequence[Added]
+        その後に, 評価に行を足した記録
+    rows: FirstRows
+        取り分け直した行
+
+    Returns
+    ----------
+    same: bool
+        評価に使う行が同じなら True. 後から行を足してあれば, 足す前の行と比べる. 足した
+        行は残りの行と照らしてあるので, 残りの行も同じなら, 学習し直したモデルでもその
+        まま使える
+    """
+    now = rows.made
+    if not added:
+        return made.evaluation_digest == now.evaluation_digest
+    same = (
+        added[0].evaluation_digest == now.evaluation_digest
+        and made.rest_digest == now.rest_digest
+        and made.original_digest == now.original_digest
+    )
+
+    return same
+
+
 def is_whole(rows: FirstRows) -> bool:
     """
     先に取り分けたデータが, 取り分けたときのまま残っているかを返す関数
@@ -400,7 +439,10 @@ class Firsts:
             た答え
         """
         name, method = evaluation.metric.name, evaluation.method
-        unit = data_unit(evaluation.data)
+        unit, note = data_unit(evaluation.data), None
+        before = await run_in_threadpool(
+            self.store.read_first, problem, stored.id if stored else None
+        )
         try:
             if method not in ("fixed", PERIOD_METHOD):
                 words = worded(OTHER_METHOD, unit)
@@ -438,7 +480,10 @@ class Firsts:
         standing = await self.measures.look(
             problem, attached, method, source, asked, reuse, wait
         )
-        looked = Looked(standing, attached, rows)
+        if before is not None and rows is not None:
+            if before.added and not rows.added:
+                note = worded(LEFT_ADDED, unit)
+        looked = Looked(standing, attached, rows, note)
 
         return looked
 
@@ -453,6 +498,8 @@ class Firsts:
     ) -> FirstRows:
         """
         評価に使う行を取り分ける関数. 前に取り分けた行が使えれば, それを返す
+
+        学習し直した後に取り分け直しても同じ行になるなら, 後から足した行も残す
 
         Parameters
         ----------
@@ -496,11 +543,10 @@ class Firsts:
             found = await run_in_threadpool(
                 self.store.read_first, problem, theme_id
             )
-            if (
-                found is not None
-                and self.fits(found, origin, evaluation)
-                and await run_in_threadpool(is_whole, found)
-            ):
+            left = found is not None and await run_in_threadpool(
+                is_whole, found
+            )
+            if found and left and self.fits(found, origin, evaluation):
                 return found
             rows = await self.cut(
                 problem,
@@ -511,6 +557,9 @@ class Firsts:
                 retry,
             )
             name = held_name(FIRST_FILE, problem) if stored else FIRST_FILE
+            if found and left and found.added:
+                if is_same_split(found.made, found.added, rows):
+                    return await self.carry(found, rows, name)
             await self.record(rows, name)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
             if stored is not None:
@@ -576,6 +625,8 @@ class Firsts:
         if rows is not None:
             attached = renewed_attached(attached, rows)
             note = worded(RENEWED_ROWS, unit)
+            if used is not None and used.added and not rows.added:
+                note += worded(LEFT_ADDED, unit)
         standing = await self.measures.look(
             problem,
             attached,
@@ -616,7 +667,8 @@ class Firsts:
         Returns
         ----------
         rows: Optional[FirstRows]
-            取り直した行. 今の評価の行と同じになり, その行が残っていれば None
+            取り直した行. 今の評価の行 (後から行を足してあれば, 足す前の行) と同じにな
+            り, その行が残っていれば None
 
         Raises
         ----------
@@ -639,13 +691,15 @@ class Firsts:
             found = await run_in_threadpool(
                 self.store.read_again, stored.id, problem
             )
-            if (
+            left = (
                 found is not None
                 and found.evaluation == evaluation.id
-                and origin == Origin(found.bundle, found.made.original_digest)
                 and await run_in_threadpool(is_whole, found)
-            ):
-                return found
+            )
+            if found and left:
+                before = Origin(found.bundle, found.made.original_digest)
+                if origin == before:
+                    return found
             settled = (origin, made.evaluation_digest)
             lost = evaluation.data is None or await run_in_threadpool(
                 is_changed, evaluation.data, made.evaluation_digest
@@ -658,11 +712,13 @@ class Firsts:
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry
             )
-            same = rows.made.evaluation_digest == made.evaluation_digest
-            if same and not lost:
+            if not lost and is_same_split(made, evaluation.added, rows):
                 await self.discard(rows)
                 self.settled[problem] = settled
                 return None
+            if found and left and found.added:
+                if is_same_split(found.made, found.added, rows):
+                    return await self.carry(found, rows, AGAIN_FILE)
             await self.record(rows, AGAIN_FILE)
 
         return rows
@@ -771,6 +827,43 @@ class Firsts:
         )
 
         return rows
+
+    async def carry(
+        self, before: FirstRows, rows: FirstRows, name: str
+    ) -> FirstRows:
+        """
+        取り分け直しても同じ行だったときに, 後から行を足した記録を使い続ける関数
+
+        Parameters
+        ----------
+        before: FirstRows
+            後から行を足した, 前の記録
+        rows: FirstRows
+            取り分け直した行. 使わずに消す
+        name: str
+            記録のファイルの名前
+
+        Returns
+        ----------
+        carried: FirstRows
+            推論パッケージだけを, 学習し直したモデルのものにした前の記録
+
+        Raises
+        ----------
+        Unmatched
+            書けない場合. 前の記録は元のまま
+        ThemeError
+            取り分けている間にテーマが消されていれば 404
+        """
+        carried = before.model_copy(update={"bundle": rows.bundle})
+        await self.discard(rows)
+        try:
+            await run_in_threadpool(self.store.write_first, carried, name)
+        except OSError as error:
+            LOGGER.warning("取り分けた行の記録を書けません: %s", error)
+            raise Unmatched(UNFINISHED) from error
+
+        return carried
 
     async def record(self, rows: FirstRows, name: str) -> None:
         """

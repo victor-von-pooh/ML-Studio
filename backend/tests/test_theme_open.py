@@ -399,7 +399,7 @@ class Crossing(Carrying):
         fields: dict[str, Any]
             取り分けた残りの行を, まだ取り分けていないデータにしたもの
         """
-        marks = ("id", "set_aside", "simulated_at")
+        marks = ("id", "set_aside", "simulated_at", "added")
         fields = {key: used[key] for key in used if key not in marks}
         rest = used["set_aside"]["rest"]
 
@@ -540,7 +540,7 @@ def test_start_without_problem(answers: Opening) -> None:
     record = yaml.safe_load(
         next(answers.directory.glob("*/theme.yaml")).read_text("utf-8")
     )
-    assert record["format_version"] == FORMAT_VERSION == 15
+    assert record["format_version"] == FORMAT_VERSION == 16
     assert answers.written == []
 
 

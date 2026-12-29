@@ -37,6 +37,11 @@ from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
+from ml_studio.theme_added import (
+    grow_evaluation,
+    grow_first,
+    switch_question,
+)
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -44,6 +49,7 @@ from ml_studio.theme_records import (
     RATE_LINE,
     VERDICT_NAMES,
     WRITE_RATE,
+    Added,
     AnswerInput,
     Carried,
     Conclusion,
@@ -71,6 +77,7 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeStart,
+    added_digests,
     ancestors,
     asked_evaluation,
     copied_choice,
@@ -78,6 +85,7 @@ from ml_studio.theme_records import (
     evaluation_content,
     has_loop,
     held_digests,
+    is_added_pair,
     is_same_evaluation,
     kept_choice,
     nearest_evaluation,
@@ -165,6 +173,10 @@ FIRST_CHOICE = (
     "決めてください。"
 )
 CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答えの測り方がほかの画面で直されました。"
+CHANGED_ROWS = (
+    "評価に行を足している間に、この問いの評価がほかの画面で直されました。行は足して"
+    "いません。画面を開き直してから、もう一度足してください。"
+)
 NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
 NOTHING_SENT = "答えか、次の問いを書いてください。"
 NO_GOAL = "目指すことを入れてください。"
@@ -1100,6 +1112,64 @@ def settled(attached: Optional[Attached]) -> Optional[Attached]:
     return found
 
 
+def has_added_rows(
+    theme: Theme, question: Question, evaluation_id: Optional[str]
+) -> bool:
+    """
+    渡した評価に後から足した行が, 問いを測る評価にも全て入っているかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    evaluation_id: Optional[str]
+        問いを測る評価と同じもの (is_same_evaluation) とみなせる評価の識別子
+
+    Returns
+    ----------
+    has: bool
+        渡した評価に行を足していないか, 足した行が全て入っていれば True
+    """
+    used = theme.evaluation(asked_evaluation(theme, question))
+    other = theme.evaluation(evaluation_id)
+    if used is None or other is None:
+        return False
+    digests = added_digests(other)
+    has = added_digests(used)[: len(digests)] == digests
+
+    return has
+
+
+def is_added_use(theme: Theme, first: Question, second: Question) -> bool:
+    """
+    2 つの問いの評価が, 後から行を足した評価と元の評価の組かを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    first: Question
+        テーマの中の問い
+    second: Question
+        テーマの中の, もう 1 つの問い
+
+    Returns
+    ----------
+    paired: bool
+        is_added_pair の値. どちらかの評価がまだ決まっていなければ False
+    """
+    used, other = [
+        theme.evaluation(item.evaluation) for item in (first, second)
+    ]
+    paired = (
+        used is not None and other is not None and is_added_pair(used, other)
+    )
+
+    return paired
+
+
 def is_asked_same(
     theme: Theme,
     question: Question,
@@ -1125,21 +1195,27 @@ def is_asked_same(
     same: bool
         同じなら True. 別のものを測ると送られたときは, 前の問いと違う評価を初めて使っ
         た問いも同じとみなす (答えを確定して, 新しい評価ができた後にもう一度送られたと
-        き)
+        き). 今ある問いの評価が, 送られたものに後から行を足したものなら同じ, 行を足す前
+        のものなら違うとする
     """
     picked = question.evaluation_choice
     if choice not in (None, NEW_EVALUATION):
-        return is_same_evaluation(theme, question, choice)
+        return is_same_evaluation(theme, question, choice) and has_added_rows(
+            theme, question, choice
+        )
     if question.evaluation is None and picked in (None, NEW_EVALUATION):
         return picked == choice
     plain = before.evaluation or nearest_evaluation(theme, question)
     as_before = is_same_evaluation(theme, question, plain)
     if choice is None:
-        return as_before or plain is None
+        return plain is None or (
+            as_before and has_added_rows(theme, question, plain)
+        )
     used = [
         item
         for item in theme.questions
         if item.evaluation == question.evaluation
+        or is_added_use(theme, item, question)
     ]
     same = picked is None and not as_before and used[0].id == question.id
 
@@ -1351,13 +1427,15 @@ def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
     """
     evaluation.data = rows.data.model_copy(deep=True)
     evaluation.set_aside = rows.made.model_copy(deep=True)
+    evaluation.added = [item.model_copy(deep=True) for item in rows.added]
 
 
 def replace_rows(theme: Theme, rows: FirstRows) -> None:
     """
     テーマの評価のデータを, 取り直した行に替える関数
 
-    前の答えに残した評価は, 前の行で測ったものなので替えない
+    前の答えに残した評価は, 前の行で測ったものなので替えない. 前の行に後から足した行は,
+    取り直した行に入っていないので, その記録も rows のものにする
 
     Parameters
     ----------
@@ -1951,7 +2029,8 @@ class ThemeStore:
         1 つの文にする関数
 
         答えを確定するまで theme.yaml には書かれないので, 使っているフォルダを
-        clear_rows が見分けるのに使う
+        clear_rows が見分けるのに使う. 答えを確定した後に取り直した行は, もう一度取り
+        直せるので入れない. ただし, 後から集めた行を足してあれば入れる
 
         Parameters
         ----------
@@ -1972,6 +2051,11 @@ class ThemeStore:
                 with contextlib.suppress(OSError, ValueError):
                     held = path / held_name(name, question.problem)
                     texts.append(held.read_text(encoding="utf-8"))
+        with contextlib.suppress(OSError, ValueError):
+            again = self.themes_dir / theme.id / AGAIN_FILE
+            written = again.read_text(encoding="utf-8")
+            if FirstRows.model_validate_json(written).added:
+                texts.append(written)
         text = "\n".join(texts)
 
         return text
@@ -2280,6 +2364,113 @@ class ThemeStore:
 
         return stored
 
+    def add_rows(
+        self,
+        theme_id: str,
+        question_id: str,
+        before: Evaluation,
+        added: Added,
+    ) -> StoredTheme:
+        """
+        後から集めた行を足した評価をテーマに足し, 1 つの問いだけを切り替える関数
+
+        元の評価と, 確定した答えに残した評価は替えない. 元の評価で測ったほかの問いも,
+        元の評価のまま残る. この問いの答えから足した, まだ評価の決まっていない問いが元の
+        評価を選んでいれば, 足した後の評価を選び直す
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            答えを言い切れなかった問いの識別子
+        before: Evaluation
+            行を足す前に読んだ, 問いの評価
+        added: Added
+            行を足した記録. 表はもう書いてあること
+
+        Returns
+        ----------
+        stored: StoredTheme
+            足したテーマ. 途中で断ったときは, テーマは元のまま
+
+        Raises
+        ----------
+        ThemeError
+            無い問いか評価は 404, 足している間に, 問いの評価か問題か, 評価の中身が替わ
+            っていれば 409, ほかは change と同じ場合
+        ValueError
+            記録の中身が食い違う場合 (grow_evaluation と switch_question)
+        """
+
+        def edit(theme: Theme) -> None:
+            question = get_question(theme, question_id)
+            evaluation = get_evaluation(theme, before.id)
+            if (question.evaluation, question.problem) != (
+                before.id,
+                added.problem,
+            ):
+                raise ThemeError(409, CHANGED_ROWS)
+            if (
+                evaluation.set_aside != before.set_aside
+                or added_digests(evaluation) != added_digests(before)
+                or not same_content(
+                    evaluation_content(evaluation), evaluation_content(before)
+                )
+            ):
+                raise ThemeError(409, CHANGED_ROWS)
+            grown = grow_evaluation(evaluation, new_id(), added)
+            switch_question(question, evaluation, grown, added)
+            theme.evaluations.append(grown)
+            for item in theme.questions:
+                if item.evaluation_choice == before.id and any(
+                    premise.question == question_id
+                    for premise in item.premises
+                ):
+                    item.evaluation_choice = grown.id
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
+    def add_first_rows(
+        self, before: FirstRows, added: Added, name: str = FIRST_FILE
+    ) -> FirstRows:
+        """
+        先に取り分けた行の記録に, 後から集めた行を足す関数
+
+        Parameters
+        ----------
+        before: FirstRows
+            行を足す前に読んだ記録
+        added: Added
+            行を足した記録. 表はもう書いてあること
+        name: str = FIRST_FILE
+            記録のファイルの名前 (write_first に渡したもの)
+
+        Returns
+        ----------
+        rows: FirstRows
+            書いた記録. 途中で断ったときは, 記録は元のまま
+
+        Raises
+        ----------
+        ThemeError
+            足している間に, 記録が消えたか, 別の行に替わっていれば 409
+        ValueError
+            記録の中身が食い違う場合 (grow_first)
+        OSError
+            書き込めない場合
+        """
+        rows = grow_first(before, added)
+        path = self.themes_dir / before.theme / name
+        with self.lock:
+            if load_rows(path, before.made.problem) != before:
+                raise ThemeError(409, CHANGED_ROWS)
+            write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
+
+        return rows
+
     def use_environment(
         self, theme_id: str, before: Evaluation, data: EvaluationData
     ) -> StoredTheme:
@@ -2455,8 +2646,8 @@ class ThemeStore:
         """
         評価を直す関数
 
-        データを替えると, 評価に使う行を取り分けた記録は当てはまらなくなる
-        ので外す. 次の問いへ進むときに, 替えたデータから取り分け直す
+        データを替えると, 評価に使う行を取り分けた記録も, 後から行を足した記録も当て
+        はまらなくなるので外す. 次の問いへ進むときに, 替えたデータから取り分け直す
 
         Parameters
         ----------
@@ -2480,19 +2671,13 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             before = get_evaluation(theme, evaluation_id)
+            same = same_data(before.data, data.data)
             theme.evaluations[theme.evaluations.index(before)] = Evaluation(
                 **data.model_dump(exclude={"revision"}),
                 id=evaluation_id,
-                set_aside=(
-                    before.set_aside
-                    if same_data(before.data, data.data)
-                    else None
-                ),
-                simulated_at=(
-                    before.simulated_at
-                    if same_data(before.data, data.data)
-                    else None
-                ),
+                set_aside=before.set_aside if same else None,
+                simulated_at=before.simulated_at if same else None,
+                added=before.added if same else [],
             )
 
         stored = self.change(theme_id, data.revision, edit)

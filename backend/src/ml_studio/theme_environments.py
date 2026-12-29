@@ -262,6 +262,7 @@ def own_evaluation(
             "data": {"source": source, "options": data.get("options")},
             "set_aside": None,
             "simulated_at": None,
+            "added": [],
         }
     )
 

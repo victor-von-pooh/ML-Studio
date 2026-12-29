@@ -33,6 +33,8 @@ from ml_studio.theme_records import (
     Seen,
     Theme,
     ancestors,
+    is_added_pair,
+    lineage_digests,
     previous_question,
     same_data,
 )
@@ -139,8 +141,8 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     """
     問いと同じ行で比べる問いを集める関数
 
-    見比べる評価は, 数字で測る評価と同じ行を使う. 評価が別でも, 行を取り直すと比
-    べられなくなる
+    見比べる評価は, 数字で測る評価と同じ行を使う. 後から行を足した評価にも, 元の評価の
+    行が入っている. 評価が別でも, 行を取り直すと比べられなくなる
 
     Parameters
     ----------
@@ -162,14 +164,15 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     shared = {used.id} | {
         item.id
         for item in theme.evaluations
-        if data is not None and same_data(item.data, data)
+        if (data is not None and same_data(item.data, data))
+        or is_added_pair(item, used)
     }
     sharing = [item for item in theme.questions if item.evaluation in shared]
 
     return sharing
 
 
-def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
+def drops_rows(item: Question, digests: frozenset[str], earlier: bool) -> bool:
     """
     問いの問題のデータから, 評価に使う行を除いてあるかもしれないかを返す関数
 
@@ -177,8 +180,8 @@ def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
     ----------
     item: Question
         問い
-    digest: str
-        評価に使う行の中身の値 (SetAside の evaluation_digest)
+    digests: frozenset[str]
+        評価に使う行の中身の値 (lineage_digests の値)
     earlier: bool
         行を取り分けた問いから, 前提をさかのぼって着く問いか
 
@@ -192,7 +195,7 @@ def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
     if item.problem is None:
         return False
     if item.held_digests is not None:
-        return digest in item.held_digests
+        return not digests.isdisjoint(item.held_digests)
     drops = not earlier and bool(item.passed or item.premises)
 
     return drops
@@ -222,10 +225,10 @@ def retakes_rows(theme: Theme, question: Question) -> bool:
     if not takes_own_rows(theme, question):
         return False
     used = theme.evaluation(question.evaluation)
-    made = used.set_aside if used else None
+    digests = lineage_digests(used) if used else frozenset()
     before = {item.id for item in ancestors(theme, question)}
-    dropped = made is not None and any(
-        drops_rows(item, made.evaluation_digest, item.id in before)
+    dropped = bool(digests) and any(
+        drops_rows(item, digests, item.id in before)
         for item in theme.questions
         if item.id != question.id
     )
@@ -313,6 +316,8 @@ def line_before(
     """
     前の問いで, 同じ評価の値に決めた線を探す関数
 
+    線は測る項目の値なので, 後から行を足した評価でも, 測る項目が同じならそのまま使える
+
     Parameters
     ----------
     theme: Theme
@@ -330,7 +335,15 @@ def line_before(
     seen = {question.id}
     before = previous_question(theme, question)
     while before is not None and before.id not in seen:
-        if before.evaluation == evaluation.id and before.line is not None:
+        used = theme.evaluation(before.evaluation)
+        same = used is not None and (
+            used.id == evaluation.id
+            or (
+                is_added_pair(used, evaluation)
+                and used.metric == evaluation.metric
+            )
+        )
+        if same and before.line is not None:
             return before.line
         seen.add(before.id)
         before = previous_question(theme, before)

@@ -34,6 +34,7 @@ from ml_quest.parts import THEME_KEY
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
+from ml_studio.theme_added import is_checked_model
 from ml_studio.theme_candidates import Candidates, lines_up, settled_reply
 from ml_studio.theme_columns import (
     UNFINISHED,
@@ -1321,6 +1322,10 @@ class Measures:
             measured = await self.traced(problem, attached, subject, measured)
             measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
+        elif not is_checked_model(evaluation.added, problem, result):
+            # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
+            # 照らしていないモデルでは, 学習に使っていないかを確かめる
+            measured = await self.traced(problem, attached, subject, measured)
         if grouped is not None and grouped.shared and measured.reply:
             told = {**measured.reply, "shared_groups": True}
             measured = measured._replace(reply=told)
