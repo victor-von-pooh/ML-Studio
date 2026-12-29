@@ -24,14 +24,18 @@ import {
   NEXT_WAYS,
   QUESTION_KINDS,
   carriedParts,
-  heldEvaluation,
+  choiceBody,
+  followingWith,
   latestOf,
   linesOf,
   madeOf,
+  nextChoiceOf,
   runsPolicies,
   sameValue,
+  sourceEvaluation,
   tablesOf,
   type Conclusion,
+  type MeasureChoice,
   type NextWay,
   type Question,
   type QuestionKind,
@@ -49,6 +53,8 @@ export interface OpenForm {
   nextText: string
   nextKind: QuestionKind
   nextCompare: string
+  /** 次の問いで何を測るか */
+  nextMeasure: MeasureChoice
   /** 次の問いへの進み方 (使う人が選んでいなければ null) */
   way: NextWay | null
 }
@@ -103,6 +109,7 @@ export function openForm(question: Question, texts: NameTable): OpenForm {
     nextText: '',
     nextKind: 'describe',
     nextCompare: '',
+    nextMeasure: null,
     way: null,
   }
 }
@@ -141,16 +148,20 @@ export const wayOf = ({ way, nextKind }: Pick<OpenForm, 'way' | 'nextKind'>): Ne
  * 問題を作ると, どんな問題ができるかの文
  *
  * @param theme - テーマ
- * @param question - 問題を付ける問いか, その前提にする, 問題を付けずに答える問い
+ * @param asked - 問題を付ける問いか, その前提にする, 問題を付けずに答える問いか, 次の問いの始まり方
  * @param text - 新しい問題の名前にする, 問いの呼び方
  * @returns 文 (問題を作れなければ null)
  */
-export function makingText(theme: Theme, question: Question, text: string): string | null {
-  const { start, source } = question
+export function makingText(
+  theme: Theme,
+  asked: Pick<Question, 'source' | 'start'>,
+  text: string,
+): string | null {
+  const { start, source } = asked
   if (start === null) return null
   if (start.kind === 'blank')
     return `${text}の文を名前にした、新しい問題を作ります。データは、作った後の画面で選びます。`
-  const evaluation = heldEvaluation(theme, question)
+  const evaluation = sourceEvaluation(theme, asked)
   const name = source?.problem.name ?? null
   return `前の問題${name === null ? '' : `「${name}」`}${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`
 }
@@ -195,7 +206,8 @@ export function openErrors(question: Question, form: OpenForm, texts: NameTable)
  * 送る内容を組む
  *
  * 「使ってよいか」と「どれにするか」は, モデルを作って測ってから答える. 問題を付けずに答えるときは, 分かったことだけを
- * 残せるように, 問い方を「どうなっているか」にする. 線は, 次の問いに引き継げるように残す
+ * 残せるように, 問い方を「どうなっているか」にする. 線は, 次の問いに引き継げるように残す (次の問いで測るものを
+ * 替えたら引き継がない)
  *
  * @param question - 答える問い
  * @param form - 欄の値
@@ -205,6 +217,8 @@ export function openErrors(question: Question, form: OpenForm, texts: NameTable)
 export function openBody(question: Question, form: OpenForm, texts: NameTable) {
   const text = form.nextText.trim()
   const kind = form.nextKind
+  // 書きかけに残ったものが, もう選べないことがある
+  const measure = nextChoiceOf(question.next_choices, form.nextMeasure)?.choice ?? null
   return {
     question: {
       text: question.text,
@@ -236,9 +250,10 @@ export function openBody(question: Question, form: OpenForm, texts: NameTable) {
         : {
             text,
             kind,
-            line: kind === 'usable' ? question.line : null,
+            line: kind === 'usable' && measure === null ? question.line : null,
             margin: null,
             compare: kind === 'choose' ? linesOf(form.nextCompare) : [],
+            ...choiceBody(measure),
           },
   }
 }
@@ -263,14 +278,6 @@ export type OpenSent =
   | { status: 'changed'; now: Theme }
   /** 断られたか, 届かなかった */
   | { status: 'failed'; message: string }
-
-/** 問いの答えを前提にした, 同じ文の次の問い (無ければ undefined) */
-const followingWith = (theme: Theme, question: Question, text: string): Question | undefined =>
-  theme.questions.find(
-    (item) =>
-      item.text === text.trim() &&
-      item.premises.some((premise) => premise.question === question.id),
-  )
 
 /**
  * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
@@ -299,7 +306,7 @@ export function savedNext(
         isKeptLimits(conclusion.limits, latest, read)
   if (!isKept) return undefined
   if (next === null) return null
-  const added = followingWith(now, question, next.text)
+  const added = followingWith(now, question, next.text, next.evaluation_choice ?? null)
   return added !== undefined && sameValue(askedValues(added), askedValues(next))
     ? added.id
     : undefined
@@ -311,8 +318,16 @@ function withoutAdded(
   question: Question,
   touched: Partial<OpenForm>,
 ): Partial<OpenForm> {
-  if (followingWith(theme, question, touched.nextText ?? '') === undefined) return touched
-  const { nextText: _text, nextKind: _kind, nextCompare: _compare, way: _way, ...left } = touched
+  const { nextText = '', nextMeasure = null } = touched
+  if (followingWith(theme, question, nextText, nextMeasure) === undefined) return touched
+  const {
+    nextText: _text,
+    nextKind: _kind,
+    nextCompare: _compare,
+    nextMeasure: _measure,
+    way: _way,
+    ...left
+  } = touched
   return left
 }
 
@@ -380,6 +395,7 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
     nextText: text,
     nextKind: (value: unknown) => QUESTION_KINDS.some((item) => item === value),
     nextCompare: text,
+    nextMeasure: (value: unknown) => value === null || text(value),
     way: (value: unknown) => NEXT_WAYS.some((item) => item === value),
   }
 })()

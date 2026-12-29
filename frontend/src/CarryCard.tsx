@@ -9,11 +9,14 @@ import { Card, Choice } from './ThemeParts'
 /** 次の問いに引き継ぐモデルか方策の欄 (前のものがあるときだけ出す) */
 export function CarryCard({
   source,
+  lead,
   previous,
   value,
   onChange,
 }: {
   source: AnswerSource
+  /** 選んだものが, 次の問いでどう使われるかの文 */
+  lead: string
   /** 前のモデルを作った問題 */
   previous: NonNullable<AnswerSource['previous']>
   value: ModelPick | null
@@ -21,13 +24,10 @@ export function CarryCard({
 }) {
   const names = useScreenNames()
   const id = useId()
-  const { thing, made, passed } = wordsOf(source.policy)
+  const { thing, made } = wordsOf(source.policy)
   const title = `次の問いに引き継ぐ${thing}`
   return (
-    <Card
-      title={title}
-      lead={`次の問いは、選んだ${thing}を${made}問題の${passed}から始めて、選んだ${thing}と比べます。`}
-    >
+    <Card title={title} lead={lead}>
       {source.reverted && !isCompared(source) && (
         <p className="text-[15px] text-ink-2">{revertedOf(source)}</p>
       )}

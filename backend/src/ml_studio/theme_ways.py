@@ -16,7 +16,6 @@ from fastapi.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, number, read_results, text
 from ml_studio.theme_drafts import (
-    EYE_METRIC,
     Settings,
     goal_draft,
     mapping,
@@ -26,17 +25,23 @@ from ml_studio.theme_drafts import (
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
+    EYE_METRIC,
     MAX_TEXT_CHARS,
     Evaluation,
     Metric,
     Question,
     Seen,
     Theme,
+    ancestors,
     previous_question,
     same_data,
 )
 from ml_studio.theme_reports import shown_metric
-from ml_studio.theme_results import Source, used_evaluation
+from ml_studio.theme_results import (
+    Source,
+    takes_own_rows,
+    used_evaluation,
+)
 from ml_studio.theme_store import (
     Attached,
     StoredTheme,
@@ -162,6 +167,71 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     sharing = [item for item in theme.questions if item.evaluation in shared]
 
     return sharing
+
+
+def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
+    """
+    問いの問題のデータから, 評価に使う行を除いてあるかもしれないかを返す関数
+
+    Parameters
+    ----------
+    item: Question
+        問い
+    digest: str
+        評価に使う行の中身の値 (SetAside の evaluation_digest)
+    earlier: bool
+        行を取り分けた問いから, 前提をさかのぼって着く問いか
+
+    Returns
+    ----------
+    drops: bool
+        問題にデータを渡したときに, その行がもう取り分けてあれば True. 記録の無い問題
+        (held_digests が None) では分からないので, テーマのデータを使っていそうな問い
+        (passed か前提がある) のうち, 前提の側でないものを True とする
+    """
+    if item.problem is None:
+        return False
+    if item.held_digests is not None:
+        return digest in item.held_digests
+    drops = not earlier and bool(item.passed or item.premises)
+
+    return drops
+
+
+def retakes_rows(theme: Theme, question: Question) -> bool:
+    """
+    学習し直したときに, 問いの評価に使う行を取り直してよいかを返す関数
+
+    同じ評価の問いが続くと, その答えまで変わる. 評価が別でも, 今の行を除いて渡した問題
+    があれば, 取り直した行がそのまま学習に入っていることになる
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    retakes: bool
+        この問題のデータから取り分ける問い (takes_own_rows) で, 同じ行で比べる問いも,
+        今の行を除いてあるかもしれない問題のある問い (drops_rows) も, ほかに無ければ
+        True
+    """
+    if not takes_own_rows(theme, question):
+        return False
+    used = theme.evaluation(question.evaluation)
+    made = used.set_aside if used else None
+    before = {item.id for item in ancestors(theme, question)}
+    dropped = made is not None and any(
+        drops_rows(item, made.evaluation_digest, item.id in before)
+        for item in theme.questions
+        if item.id != question.id
+    )
+    retakes = not dropped and len(sharing_questions(theme, question)) == 1
+
+    return retakes
 
 
 def way_view(

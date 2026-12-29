@@ -46,6 +46,7 @@ from ml_studio.theme_records import (
     Theme,
     ancestors,
     had_problem,
+    is_same_evaluation,
 )
 from ml_studio.theme_store import (
     Attached,
@@ -539,10 +540,11 @@ def is_answered(evidence: Sequence[Evidence]) -> bool:
 
 def is_first(theme: Optional[Theme], question: Question) -> bool:
     """
-    比べる前のモデルが無い, 1 つ目の問いかを返す関数
+    比べる前のモデルが無く, 1 つ目の問いと同じに答える問いかを返す関数
 
     問題の無い問いから始めたテーマでは, 前提があっても, 初めて問題を作った問いを 1 つ
-    目とみなす
+    目とみなす. 前の問いと別のものを測る問いも, 値を比べられる前の問いが無いので同じ.
+    評価に使う行がどこから来たかは, takes_own_rows で見る
 
     Parameters
     ----------
@@ -554,16 +556,53 @@ def is_first(theme: Optional[Theme], question: Question) -> bool:
     Returns
     ----------
     first: bool
-        前提をさかのぼっても問題のある問いが無く, 前の問題からデータを渡されてもいな
-        ければ True. 前の問いの問題が消えただけなら False
+        前提をさかのぼっても, 同じ評価を使い, 問題のある問いが無ければ True. 前の問い
+        の問題が消えただけなら False
     """
-    if question.passed is not None:
-        return False
     if theme is None:
         return not question.premises
-    first = not any(had_problem(item) for item in ancestors(theme, question))
+    first = not any(
+        had_problem(item)
+        and is_same_evaluation(theme, question, item.evaluation)
+        for item in ancestors(theme, question)
+    )
 
     return first
+
+
+def takes_own_rows(theme: Optional[Theme], question: Question) -> bool:
+    """
+    評価に使う行を, この問題のデータから取り分ける問いかを返す関数
+
+    前の問いから評価を引き継ぐか, 前に使った評価を選んだ問いでは, 評価に使う行は前に取
+    り分けてあり, この問題には残りの行を渡している. その行を取り直すと, 同じ評価を使う
+    ほかの問いの答えまで変わる
+
+    Parameters
+    ----------
+    theme: Optional[Theme]
+        問いのあるテーマ. 読めなければ None
+    question: Question
+        問い
+
+    Returns
+    ----------
+    own: bool
+        比べる前のモデルが無く (is_first), 問題を作ったときに, 評価に使う行を除いて渡
+        した記録も, 除けなかった記録も, データを渡す前に取り分けてあった記録
+        (held_digests) も無ければ True
+    """
+    passed = question.passed
+    told = passed is not None and passed.tells_rows()
+    used = theme.evaluation(question.evaluation) if theme else None
+    made = used.set_aside if used else None
+    # 入れ直したデータから評価に使う行を除けなければ, 除いて渡した記録は消える. 行を取り
+    # 分けたのがこの問題のデータでないことは変わらない
+    known = question.held_digests or ()
+    given = made is not None and made.evaluation_digest in known
+    own = not told and not given and is_first(theme, question)
+
+    return own
 
 
 def is_measured(attached: Optional[Attached], source: Source) -> bool:
@@ -580,11 +619,11 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     Returns
     ----------
     measured: bool
-        評価に使う行を取り分けていて, 推論の結果があれば True. ただし 1 つ目
-        の問いでは, この問題のデータから取り分けた行で, 前に確定した答えがあれ
-        ばそれも測ったものであること (測らずに確定した答えは, 今までどおり推論
-        の結果の判定で見直す). 2 つ目からの問いでは, 残りの行だけを渡した問題
-        であること. 新しい期間で測る評価では行を取り分けないので, 1 つ目の問いの
+        評価に使う行を取り分けていて, 推論の結果があれば True. ただし, 評価に使
+        う行をこの問題のデータから取り分ける問い (takes_own_rows) では, 前に確定
+        した答えがあればそれも測ったものであること (測らずに確定した答えは, 今
+        までどおり推論の結果の判定で見直す). ほかの問いでは, 残りの行だけを渡し
+        た問題であること. 新しい期間で測る評価では行を取り分けないので, 1 つ目の問いの
         前に確定した答えだけを見る
     """
     if attached is None or source.result is None or source.parted:
@@ -597,7 +636,7 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     made = evaluation.set_aside if evaluation else None
     if made is None:
         return False
-    if is_first(attached[0].theme, question):
+    if takes_own_rows(attached[0].theme, question):
         return made.problem == question.problem and reviewed
     measured = question.passed is not None and question.passed.reason is None
 

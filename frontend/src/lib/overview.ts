@@ -128,7 +128,10 @@ export interface ThemeLink {
   decidable: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
-  /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を除いていなければ null) */
+  /**
+   * 評価に使う行を除いて, この問題に渡した行 (問題を作ったときか, 後で入れ直したデータから除いたときのもの.
+   * 除いておらず, 除けなかったものも無ければ null)
+   */
   passed: PassedRows | null
   /** 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean
@@ -314,12 +317,18 @@ function toResult(row: Raw, names: ScreenNames | null): InferResult | null {
 
 function toPassed(value: unknown, unit: unknown): ThemeLink['passed'] {
   if (!isRaw(value)) return null
-  const { evaluation_rows, rest_rows, excluded_rows } = value
-  return typeof evaluation_rows === 'number' &&
-    typeof rest_rows === 'number' &&
-    typeof excluded_rows === 'number'
-    ? { evaluation_rows, rest_rows, excluded_rows, unit: unit === '件' ? '件' : '行' }
-    : null
+  const countOf = (count: unknown) => (typeof count === 'number' ? count : null)
+  const rows = {
+    evaluation_rows: countOf(value.evaluation_rows),
+    rest_rows: countOf(value.rest_rows),
+    excluded_rows: countOf(value.excluded_rows),
+    dropped_rows: countOf(value.dropped_rows),
+    left: textOf(value.left),
+  }
+  // 前のモデルと同じ行で比べられない理由だけのときは, テーマの画面で伝える
+  return rows.evaluation_rows === null && rows.dropped_rows === null && rows.left === null
+    ? null
+    : { ...rows, unit: unit === '件' ? '件' : '行' }
 }
 
 function toThemeLink(value: unknown): ThemeLink | null {

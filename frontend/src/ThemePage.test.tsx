@@ -7,6 +7,7 @@ import { stubStudio, type Answer } from './test/themeFetch'
 import {
   FIRST,
   NEXT_PROBLEM,
+  NO_OTHERS,
   PROBLEM,
   SECOND,
   THEME,
@@ -179,7 +180,7 @@ describe('評価に使う行', () => {
 
   it('取り分けた行の数を測り方に出し, データは元の表の名前のままにする', async () => {
     const { evaluation_digest } = takenOf().set_aside!
-    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
+    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, ...NO_OTHERS }
     const passed = { evaluation_digest, ...rows, reason: null, again: null }
     await open([
       themeOf({ evaluations: [takenOf()], questions: [firstOf(), secondOf({ passed })] }),
@@ -202,7 +203,7 @@ describe('評価に使う行', () => {
 
   it('画像や音声のフォルダでは「件」で数え, 「行」や「表」とは書かない', async () => {
     const { evaluation_digest } = takenOf().set_aside!
-    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
+    const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, ...NO_OTHERS }
     const passed = { evaluation_digest, ...rows, reason: null, again: null }
     const questions = [firstOf(), secondOf({ passed })]
     const units = { [takenOf().id]: '件' as const }
@@ -257,7 +258,7 @@ describe('評価に使う行', () => {
       },
       basis: { ...basis, evaluation },
     })
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, ...NO_OTHERS }
     const reason = '評価に使う行を取り分けません。'
     const passed = { evaluation_digest: null, ...rows, reason, again: null }
     const theme = themeOf({
@@ -293,7 +294,7 @@ describe('評価に使う行', () => {
 
   it('取り分けられなければ, 前のモデルと同じ行では比べられないことと理由を出す', async () => {
     const reason = '段に分けた問題では、評価に使う行を取り分けられません。'
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, ...NO_OTHERS }
     const passed = { evaluation_digest: null, ...rows, reason, again: null }
     await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
     const evaluation = screen.getByTestId('theme-evaluation')
@@ -306,7 +307,7 @@ describe('評価に使う行', () => {
   it('足し直せば取り分けられるときは, 次にすることと, 前の問いから足す入口を出す', async () => {
     const reason = '評価に使う行を取り分けられませんでした。'
     const again = '前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。'
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, ...NO_OTHERS }
     const passed = { evaluation_digest: null, ...rows, reason, again }
     const { actions } = await open([themeOf({ questions: [firstOf(), secondOf({ passed })] })])
     const evaluation = screen.getByTestId('theme-evaluation')

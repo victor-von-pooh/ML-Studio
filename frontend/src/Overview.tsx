@@ -13,7 +13,7 @@ import { Emil } from './Emil'
 import { HeldRowsNote, HeldRowsStep } from './HeldRows'
 import { SIGN_IN_NEEDED } from './lib/auth'
 import { plainClick } from './lib/click'
-import { useHeldRows, type Held } from './lib/heldRows'
+import { unsaid, useHeldRows, type Held } from './lib/heldRows'
 import { NO_STEP } from './lib/home'
 import { nameOf, useScreenNames } from './lib/names'
 import { stagePathUrl } from './lib/location'
@@ -536,7 +536,7 @@ function ProgressSection({
   onOpen,
 }: {
   view: Overview
-  /** 前の問題から引き継いだ行の数 (知らせることが無ければ null) */
+  /** 評価に使う行を除いて渡した行の数 (知らせることが無ければ null) */
   passed: PassedRows | null
   /** 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean
@@ -556,7 +556,7 @@ function ProgressSection({
     )
   if (!parted) {
     const noteOf = (stage: StageKey) => {
-      if (stage === 'data' && passed !== null) return passedText(passed)
+      if (stage === 'data' && passed !== null) return passedText(passed) || null
       if (stage === 'model' && uncarried) return UNCARRIED_MODEL
       return stage === 'train' && uncarriedSettings ? UNCARRIED_SETTINGS : null
     }
@@ -1155,6 +1155,12 @@ function Ready({
   // 答えを確定するボタンは 1 つだけにする. 次にすることが別の画面 (推論の結果) を指す間は, 最新の結果に置く
   const boxed = answer !== null && (answer.step.answered || step?.stage == null)
   const heldRows = held.found !== null && held.found.rows > 0 ? held.found : null
+  // 除けなかった理由は, 上の知らせに出していれば, 進み具合の行では繰り返さない
+  const given = view.theme?.passed ?? null
+  const passed = given && {
+    ...given,
+    left: unsaid(given.left === null ? [] : [given.left], held.reasons)[0] ?? null,
+  }
   return (
     <>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -1201,8 +1207,8 @@ function Ready({
           />
           <ProgressSection
             view={view}
-            // 別のデータに替えた後は, 除いて引き継いだと書かない
-            passed={held.replaced ? null : (view.theme?.passed ?? null)}
+            // 別のデータに替えている間は, 評価に使う行を除いて渡したことを出さない
+            passed={held.replaced ? null : passed}
             uncarried={view.theme?.uncarried === true}
             uncarriedSettings={view.theme?.uncarriedSettings === true}
             project={project}

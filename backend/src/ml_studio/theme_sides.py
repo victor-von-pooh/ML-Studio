@@ -34,7 +34,6 @@ from ml_provide.side_by_side import (
 
 from ml_studio.stages import StageError, dicts, is_identifier, text
 from ml_studio.theme_drafts import (
-    EYE_METRIC,
     Settings,
     is_unmeasured,
     mapping,
@@ -42,6 +41,7 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    EYE_METRIC,
     MAX_TEXT_CHARS,
     ConclusionDraft,
     previous_question,

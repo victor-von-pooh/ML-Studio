@@ -98,11 +98,22 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
       )
     const following = theme?.questions.slice(1) ?? []
     const next = body.next_question
-    const same = following.find((item) => item.text === next?.text)
+    // 問題も作るので, 前に使った評価を選んだ問いには, その評価がすぐに付く
+    const choice = next?.evaluation_choice ?? null
+    const measured =
+      choice === null
+        ? {}
+        : choice === 'new'
+          ? { evaluation: null, evaluation_choice: choice }
+          : { evaluation: choice, evaluation_choice: null }
+    const same = following.find(
+      (item) => item.text === next?.text && (item.evaluation_choice ?? null) === choice,
+    )
     if (next !== null && same === undefined)
       following.push(
         secondOf({
           ...next,
+          ...measured,
           problem: { id: NEXT_PROBLEM, name: next.text, missing: false },
           premises: [{ question: FIRST, conclusion: conclusions.length }],
         }),

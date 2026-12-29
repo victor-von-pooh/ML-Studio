@@ -11,8 +11,8 @@ from ml_provide import side_by_side as sides
 from test_answers import ANSWERS, CONCLUSION, HANDOFF, PROBLEM, Answers, brief
 from test_measures import sent_evidence
 
-from ml_studio.theme_drafts import EYE_METRIC
 from ml_studio.theme_measures import LOST_SIDES, OTHER_SIDES
+from ml_studio.theme_records import EYE_METRIC
 from ml_studio.theme_sides import (
     ADD_PAIRS,
     CHANGED_SIDES,

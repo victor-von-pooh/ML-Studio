@@ -246,6 +246,38 @@ def is_separated(question: Question, made: SetAside, digest: str) -> bool:
     return separated
 
 
+def is_rest(question: Question, made: SetAside, digest: str) -> bool:
+    """
+    問題のデータが, 評価に使う行を除いて渡した残りの行のままかを返す関数
+
+    ほかの評価に使う行も一緒に除いて渡すと, 取り分けたときの残りの行とは中身が違う
+
+    Parameters
+    ----------
+    question: Question
+        テーマの中の問い
+    made: SetAside
+        評価に使う行を取り分けた記録
+    digest: str
+        問題のデータの data_digest の値
+
+    Returns
+    ----------
+    rest: bool
+        残りの行のままか, そこから行だけを除いたものなら True. 列を足したデータや, 値
+        の変わった行を除いたデータから書き直したものなら False
+    """
+    record = question.separated
+    rest = digest == made.rest_digest or (
+        record is not None
+        and is_separated(question, made, digest)
+        and record.evaluation_digest == made.evaluation_digest
+        and not (record.columns or record.numbers)
+    )
+
+    return rest
+
+
 def saved_rows(record: Separated, total: int) -> Optional[Widened]:
     """
     除き直したときに書いた, 足した列の値を入れた評価の行を返す関数
