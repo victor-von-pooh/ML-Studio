@@ -297,6 +297,36 @@ describe('評価に使う行の文', () => {
     expect(evaluationRowsNotes(themeOf(), evaluationOf())).toEqual([])
   })
 
+  it('ほかの評価に使う行も除くと, 渡した行は残りの行より少ないので, 数を書かない', () => {
+    const set_aside = { ...takenOf().set_aside!, evaluation_digest: 'c'.repeat(64) }
+    const other = takenOf({ id: OTHER, set_aside })
+    const textOf = (questions: Question[], second = other) =>
+      evaluationRowsNotes(
+        themeOf({ evaluations: [takenOf(), second], questions: [firstOf(), ...questions] }),
+        takenOf(),
+      )[0]!.text
+    const all = secondOf({ passed })
+    const less = secondOf({ id: 'q3', passed: { ...passed, rest_rows: 1802, dropped_rows: 600 } })
+    expect(textOf([all])).toBe('598 行。次の問題には残りの 2,402 行を渡しました。')
+    expect(textOf([all, less])).toBe('598 行。次の問題には、この行を除いて渡しました。')
+    // 比べる前のモデルが無い問いにも, 行は渡している
+    expect(textOf([{ ...less, compares_with: null }])).toBe(
+      '598 行。次の問題には、この行を除いて渡しました。',
+    )
+    // まだ渡していなければ, ほかに行を取り分けた評価があると, いくつになるかが分からない
+    const waiting = secondOf({ problem: null })
+    expect(textOf([waiting])).toBe('598 行。次の問題には、この行を除いて渡します。')
+    // 比べる方法を替えた組の評価は, 同じ行を使う
+    expect(textOf([waiting], takenOf({ id: OTHER, method: 'human' }))).toBe(
+      '598 行。次の問題には残りの 2,402 行を渡します。',
+    )
+    const units = { [takenOf().id]: '件' as const }
+    const folder = themeOf({ evaluations: [takenOf()], questions: [firstOf(), less], units })
+    expect(evaluationRowsNotes(folder, takenOf())[0]!.text).toBe(
+      '598 件。次の問題には、このデータを除いて渡しました。',
+    )
+  })
+
   describe('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることを書く', () => {
     const old = { ...passed, evaluation_digest: 'b'.repeat(64) }
     const third = (changed: Partial<Question>) =>
@@ -430,20 +460,18 @@ describe('評価に使う行の文', () => {
 
   it('次の問題には, 評価に使う行を除いて, 問題のデータにした行の数を出す', () => {
     // 後で入れ直したデータから除いたときも同じ値で届くので, 前の問題から引き継いだとは書かない
-    expect(passedText(given)).toBe(
-      '評価に使う 598 行を除いた 2,402 行を、この問題のデータにしました。',
-    )
+    expect(passedText(given)).toBe('評価に使う 598 行を除いた 2,402 行を、この問題に渡しました。')
   })
 
   it('ほかの評価に使う行も一緒に除いたときは, その行の数も出す', () => {
     expect(passedText({ ...given, rest_rows: 1802, dropped_rows: 600 })).toBe(
-      '評価に使う 598 行と、テーマのほかの評価に使う 600 行を除いた 1,802 行を、この問題のデータにしました。',
+      '評価に使う 598 行と、テーマのほかの評価に使う 600 行を除いた 1,802 行を、この問題に渡しました。',
     )
     // 別のものを測る問いには, 自分の評価に使う行がまだ無い. 残りの行の表が消えていた問いでは, 自分の評価に
     // 使う行も数に入るので, 「ほかの」とは書かない
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, left: null }
     expect(passedText({ ...rows, dropped_rows: 600, unit: '件' })).toBe(
-      'テーマの評価に使う 600 件を除いた残りを、この問題のデータにしました。',
+      'テーマの評価に使う 600 件を除いた残りを、この問題に渡しました。',
     )
     // 除けなかったものがあれば, その理由も続ける. 何も除いていなければ, 理由だけを出す
     const left =
@@ -453,14 +481,14 @@ describe('評価に使う行の文', () => {
   })
 
   it('どちらにも入れなかった行があるときだけ, 足しても元の行の数にならない理由を添える', () => {
-    const left = '前のモデルが重複として使わない 12 行は、どちらにも入れていません。'
+    const left = '重複として使わない 12 行は、どちらにも入れていません。'
     const taken = takenOf({ set_aside: { ...takenOf().set_aside!, excluded_rows: 12 } })
     const theme = themeOf({ evaluations: [taken], questions: [firstOf(), secondOf({ passed })] })
     expect(evaluationRowsNotes(theme, taken)).toEqual([
       alone(`598 行。次の問題には残りの 2,402 行を渡しました。${left}`),
     ])
     expect(passedText({ ...given, excluded_rows: 12 })).toBe(
-      `評価に使う 598 行を除いた 2,402 行を、この問題のデータにしました。${left}`,
+      `評価に使う 598 行を除いた 2,402 行を、この問題に渡しました。${left}`,
     )
   })
 
@@ -477,7 +505,7 @@ describe('評価に使う行の文', () => {
     )
     const left = passedText({ ...rows, excluded_rows: 12, unit: '件' })
     expect(left).toBe(
-      '評価に使う 598 件を除いた 2,402 件を、この問題のデータにしました。前のモデルが重複として使わない 12 件は、どちらにも入れていません。',
+      '評価に使う 598 件を除いた 2,402 件を、この問題に渡しました。重複として使わない 12 件は、どちらにも入れていません。',
     )
     const moved = takenOf({ data: { ...takenOf().data!, source: '/別の場所' } })
     const changes = evaluationChanges(takenOf(), moved, names, '件')

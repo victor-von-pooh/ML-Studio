@@ -1,6 +1,6 @@
 """次の問いで前と違う評価を使い, 前に使った評価に戻ることのテスト"""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -225,6 +225,24 @@ class Choosing(Crossing):
         assert evaluation["set_aside"] is not None
 
         return self.rows_in(evaluation["data"]["source"])
+
+    def edit_record(self, edit: Callable[[dict[str, Any]], None]) -> None:
+        """
+        テーマの記録のファイルを, 直に書き換える関数
+
+        Parameters
+        ----------
+        edit: Callable[[dict[str, Any]], None]
+            記録を直す処理
+
+        Returns
+        ----------
+        None
+        """
+        (path,) = self.directory.glob(f"*/{THEME_FILE}")
+        record = yaml.safe_load(path.read_text("utf-8"))
+        edit(record)
+        path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
 
     def measured_on(self) -> str:
         """

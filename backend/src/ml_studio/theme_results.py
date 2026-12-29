@@ -589,11 +589,18 @@ def takes_own_rows(theme: Optional[Theme], question: Question) -> bool:
     ----------
     own: bool
         比べる前のモデルが無く (is_first), 問題を作ったときに, 評価に使う行を除いて渡
-        した記録も, 除けなかった記録も無ければ True
+        した記録も, 除けなかった記録も, データを渡す前に取り分けてあった記録
+        (held_digests) も無ければ True
     """
     passed = question.passed
     told = passed is not None and passed.tells_rows()
-    own = not told and is_first(theme, question)
+    used = theme.evaluation(question.evaluation) if theme else None
+    made = used.set_aside if used else None
+    # 入れ直したデータから評価に使う行を除けなければ, 除いて渡した記録は消える. 行を取り
+    # 分けたのがこの問題のデータでないことは変わらない
+    known = question.held_digests or ()
+    given = made is not None and made.evaluation_digest in known
+    own = not told and not given and is_first(theme, question)
 
     return own
 

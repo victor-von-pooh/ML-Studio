@@ -4176,7 +4176,7 @@ describe('答えを確定して次の問いへ進む', () => {
         show('none', false, { ...held, rows: 0, rest_rows: 0, columns: [], replaced })
         window.history.replaceState(null, '', `/overview?project=${NEXT}`)
         const { unmount } = render(<Shell />)
-        const note = '評価に使う 360 行を除いた 2,040 行を、この問題のデータにしました。'
+        const note = '評価に使う 360 行を除いた 2,040 行を、この問題に渡しました。'
         // 確かめ終わるまでは, 替えたかが分からない
         expect(await screen.findByTestId('overview-next')).toBeInTheDocument()
         await waitFor(() => expect(asked()).not.toEqual([]))
@@ -4201,7 +4201,7 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(screen.getByTestId('held-rows-note')).toHaveTextContent(new RegExp(`^${unsure}$`))
       // 初めに除いた行の数は, 今のデータでも正しい
       expect(screen.getByTestId('overview-note-data')).toHaveTextContent(
-        '評価に使う 360 行を除いた 2,040 行を、この問題のデータにしました。',
+        '評価に使う 360 行を除いた 2,040 行を、この問題に渡しました。',
       )
     })
 
@@ -4248,7 +4248,9 @@ describe('答えを確定して次の問いへ進む', () => {
       const shown = render(<Shell />)
       const bar = await screen.findByTestId('held-rows')
       expect(bar).toHaveTextContent('学習の前に、評価用の 360 件をデータから除く')
-      expect(bar).toHaveTextContent('分けて学習に使えない 240 件も一緒に除きます。')
+      expect(bar).toHaveTextContent(
+        '比べられなくなります。重複として使わないものなど、分けて学習に使えない 240 件も一緒に除きます。',
+      )
       expect(bar.textContent).not.toContain('行')
       const take = { name: '評価用のデータを除いたフォルダに替える' }
       fireEvent.click(within(bar).getByRole('button', take))
@@ -4272,9 +4274,139 @@ describe('答えを確定して次の問いへ進む', () => {
       window.history.replaceState(null, '', `/data?project=${NEXT}`)
       render(<Shell />)
       expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(
-        `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`,
+        `このまま学習しても、評価用の行では正しく測れません。${reason}`,
       )
       expect(screen.queryByRole('button', { name: TAKE })).toBeNull()
+    })
+
+    describe('この問いの評価の行は除けず, ほかの評価に使う行だけを除けるとき', () => {
+      const reason = '列「calls」の値を、評価用の行に入れられません。'
+      const unsure = '評価「客数」に使う行のうち 3 行を見分けられません。'
+      const ENDING = '評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+      const why = `このまま学習しても、評価用の行では正しく測れません。${reason}`
+      const partly = { ...held, rows: 75, total: 175, rest_rows: 325, reason, unsure }
+      /** 除いた後の, 問いの記録. 除けなかった理由が残り, 評価の行の数は消える */
+      const kept = '「需要」の評価に使う 100 行は、除けずに、この問題のデータに残っています。'
+      const left = `${kept}${reason}${unsure}${ENDING}`
+      const none = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
+      const recorded = { ...none, dropped_rows: 75, left }
+      const GIVEN = 'テーマの評価に使う 75 行を除いた残りを、この問題に渡しました。'
+      const count = (text: string) => document.body.textContent!.split(text).length - 1
+
+      /** 除くボタンを押し, 問いの記録と, 除いた後に確かめた値 (届かなければ null) を替える */
+      const take = async (rows: unknown) => {
+        const button = await screen.findByRole('button', { name: TAKE })
+        const body = studio.byId[NEXT]!.body as { theme: object }
+        const theme = { ...body.theme, passed: recorded }
+        studio.byId[NEXT]!.body = { ...body, theme, updated_at: '新しい' }
+        const times = asked().length
+        fireEvent.click(button)
+        if (rows === null) progress.hold['evaluation-rows'] = new Promise(() => {})
+        else studio.byId['evaluation-rows'] = { status: 200, body: rows }
+        await screen.findByText('評価用の 75 行を除いた 325 行に替えました。')
+        await waitFor(() => expect(asked()).toHaveLength(times + 2))
+        expect(screen.queryByTestId('held-rows')).toBeNull()
+      }
+
+      it('除く前から理由も出す', async () => {
+        for (const path of ['/data', '/overview']) {
+          show('none', false, partly)
+          window.history.replaceState(null, '', `${path}?project=${NEXT}`)
+          const { unmount } = render(<Shell />)
+          expect(await screen.findByTestId('held-rows')).toHaveTextContent('評価用の 75 行')
+          const note = screen.getByTestId('held-rows-note')
+          expect(note).toHaveTextContent(new RegExp(`^${why}${unsure}$`))
+          for (const text of [reason, unsure]) expect(count(text)).toBe(1)
+          unmount()
+        }
+      })
+
+      it.each([
+        ['記録と同じデータとみなされ, 理由を繰り返さないとき', { reason: null, unsure: null }],
+        ['記録と同じデータとみなされても, 理由が届くとき', { reason, unsure: null }],
+        ['替わったデータとみなされ, 理由がまた届くとき', { reason, unsure, replaced: true }],
+      ])('除いた後も, 残った理由を 1 度ずつ出す: %s', async (_, changed) => {
+        for (const path of ['/data', '/overview']) {
+          show('none', false, partly)
+          window.history.replaceState(null, '', `${path}?project=${NEXT}`)
+          const { unmount } = render(<Shell />)
+          await take({ ...partly, rows: 0, rest_rows: 0, replaced: false, ...changed })
+          await waitFor(() => {
+            for (const text of [reason, unsure]) expect(count(text)).toBe(1)
+          })
+          expect(screen.getByTestId('held-rows-note')).toHaveTextContent(
+            /^評価用の 75 行を除いた 325 行に替えました。/,
+          )
+          expect(screen.getByTestId('held-rows-note')).toHaveTextContent(reason)
+          const row = screen.queryByTestId('overview-note-data')
+          if (path === '/data' || 'replaced' in changed) expect(row).toBeNull()
+          else expect(row).toHaveTextContent(new RegExp(`^${GIVEN}$`))
+          unmount()
+        }
+      })
+
+      it('除いた後に確かめた値で, 見分けられない行の数が替わったら, 今の数だけを出す', async () => {
+        show('none', false, partly)
+        window.history.replaceState(null, '', `/data?project=${NEXT}`)
+        render(<Shell />)
+        const now = '評価「客数」に使う行のうち 2 行を見分けられません。'
+        await take({ ...partly, rows: 0, rest_rows: 0, unsure: now })
+        await waitFor(() => expect(count(now)).toBe(1))
+        expect(count(unsure)).toBe(0)
+      })
+
+      it('問題を作ったときに除けなかった理由は, データの所にだけ出す', async () => {
+        show('none', false, { ...held, rows: 0, rest_rows: 0, columns: [], replaced: false })
+        const body = studio.byId[NEXT]!.body as { theme: object }
+        studio.byId[NEXT]!.body = { ...body, theme: { ...body.theme, passed: recorded } }
+        window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+        render(<Shell />)
+        await waitFor(() => expect(asked()).toHaveLength(1))
+        // 確かめた値が届いた後も同じ
+        await act(async () => {})
+        expect(screen.getByTestId('overview-note-data')).toHaveTextContent(`${GIVEN}${left}`)
+        expect(screen.queryByTestId('held-rows-note')).toBeNull()
+      })
+
+      it('記録に残した理由だけがまた届いたら, 知らせにだけ出し, 進み具合に空の行を残さない', async () => {
+        const text = `${unsure}${ENDING}`
+        const same = { rows: 0, rest_rows: 0, columns: [], replaced: false, unsure: text }
+        show('none', false, { ...held, ...same })
+        const body = studio.byId[NEXT]!.body as { theme: object }
+        const theme = { ...body.theme, passed: { ...none, dropped_rows: null, left: text } }
+        studio.byId[NEXT]!.body = { ...body, theme }
+        window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+        render(<Shell />)
+        expect(await screen.findByTestId('held-rows-note')).toHaveTextContent(text)
+        expect(screen.queryByTestId('overview-note-data')).toBeNull()
+      })
+
+      it('除いた後の値を確かめ終わるまでも, 除いたときの理由を 1 度ずつ出す', async () => {
+        for (const path of ['/data', '/overview']) {
+          show('none', false, partly)
+          window.history.replaceState(null, '', `${path}?project=${NEXT}`)
+          const { unmount } = render(<Shell />)
+          await take(null)
+          const note = screen.getByTestId('held-rows-note')
+          expect(note).toHaveTextContent(`替えました。${why}${unsure}`)
+          for (const text of [reason, unsure]) expect(count(text)).toBe(1)
+          unmount()
+          progress.hold = {}
+        }
+      })
+
+      it('学習が済んで確かめるのをやめた後は, 渡したことと残った理由を, データの所に出す', async () => {
+        show('done')
+        const body = studio.byId[NEXT]!.body as { theme: object }
+        studio.byId[NEXT]!.body = { ...body, theme: { ...body.theme, passed: recorded } }
+        window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+        render(<Shell />)
+        expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
+          new RegExp(`^${GIVEN}${left}$`),
+        )
+        expect(screen.queryByTestId('held-rows-note')).toBeNull()
+        expect(asked()).toEqual([])
+      })
     })
 
     it('新しい行を見分けられないときは, 除く行があってもなくても, 学習の前に知らせる', async () => {
@@ -4343,7 +4475,7 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      '評価に使う 598 行を除いた 2,402 行を、この問題のデータにしました。',
+      '評価に使う 598 行を除いた 2,402 行を、この問題に渡しました。',
     )
     fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
       target: { value: '111111111111' },
@@ -4361,7 +4493,7 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      'テーマの評価に使う 600 行を除いた残りを、この問題のデータにしました。',
+      'テーマの評価に使う 600 行を除いた残りを、この問題に渡しました。',
     )
   })
 
@@ -4387,7 +4519,7 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      '評価に使う 598 件を除いた 2,402 件を、この問題のデータにしました。',
+      '評価に使う 598 件を除いた 2,402 件を、この問題に渡しました。',
     )
   })
 

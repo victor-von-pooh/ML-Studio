@@ -182,7 +182,7 @@ test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画
   await page.goto(`/overview?project=${next}`)
   const passed = page.getByTestId('overview-note-data')
   await expect(passed).toContainText(
-    /評価に使う \d+ 件を除いた \d+ 件を、この問題のデータにしました。/,
+    /評価に使う \d+ 件を除いた \d+ 件を、この問題に渡しました。/,
     STAGE_SHOWN,
   )
   const [held, rest] = [...(await passed.innerText()).matchAll(/(\d+) 件/g)].map((found) =>

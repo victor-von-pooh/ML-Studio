@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
-import yaml
 from fastapi import HTTPException
 from test_answers import NEXT, PROBLEM, brief
 from test_measures import ACCURACY
@@ -18,9 +17,11 @@ from test_theme_open import Opening
 from test_theme_rows import read_table, write_rows
 from test_themes import premise
 
+from ml_studio import theme_separate
 from ml_studio.theme_columns import WRITING_PREFIX
 from ml_studio.theme_held import (
     FEW_LEFT,
+    KEPT_HELD,
     LEFT_IN,
     UNKNOWN_HELD,
     UNREAD_HELD,
@@ -28,14 +29,21 @@ from ml_studio.theme_held import (
     Undropped,
     clear_held,
     drop_rows,
+    left_text,
+    unsaid,
 )
+from ml_studio.theme_measures import HELD_ITEMS
 from ml_studio.theme_records import EvaluationData
 from ml_studio.theme_reports import unsure_text
 from ml_studio.theme_rows import LOST_REST, data_digest
-from ml_studio.theme_separate import NOT_SEPARATED, NOTHING_HELD
+from ml_studio.theme_separate import (
+    NOT_SEPARATED,
+    NOTHING_HELD,
+    TABLED_FOLDER,
+)
 from ml_studio.theme_separate import UNREAD_HELD as UNREAD_DATA
-from ml_studio.theme_store import CHANGED_THEME, THEME_FILE
-from ml_studio.theme_units import data_unit, worded
+from ml_studio.theme_store import CHANGED_THEME
+from ml_studio.theme_units import ITEMS, ROWS, data_unit, worded
 
 # 学習し直したモデルの推論パッケージ
 AGAIN = "b-9"
@@ -182,24 +190,6 @@ class Refilling(Choosing):
         self.show(3)
 
         return self.ready(self.go(branch, 1, "もう片方の評価"))
-
-    def edit_record(self, edit: Callable[[dict[str, Any]], None]) -> None:
-        """
-        テーマの記録のファイルを, 直に書き換える関数
-
-        Parameters
-        ----------
-        edit: Callable[[dict[str, Any]], None]
-            記録を直す処理
-
-        Returns
-        ----------
-        None
-        """
-        (path,) = self.directory.glob(f"*/{THEME_FILE}")
-        record = yaml.safe_load(path.read_text("utf-8"))
-        edit(record)
-        path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
 
     def renumber(self, numbered: bool) -> list[list[str]]:
         """
@@ -582,6 +572,17 @@ def test_refilled_own_rows(refilling: Refilling) -> None:
     assert (passed["dropped_rows"], passed["left"]) == (None, None)
     # 足した列の値を評価に使う行に入れられないので, 比べるための記録は残さない
     assert after["separated"] is None
+
+    # 除いて渡した記録の無い問いでは, 除いた数だけを書く
+    def forget(theme: dict[str, Any]) -> None:
+        theme["questions"][1]["passed"] = None
+
+    refilling.edit_record(forget)
+    refilling.refill(second)
+    refilling.take(second)
+    passed = refilling.question(second)["passed"]
+    keys = ("evaluation_rows", "rest_rows", "excluded_rows", "dropped_rows")
+    assert [passed[key] for key in keys] == [None, None, None, 100]
 
 
 def test_silent_stage(refilling: Refilling) -> None:
@@ -1659,3 +1660,481 @@ def test_wide_without_rival(refilling: Refilling) -> None:
     measured = refilling.measured(last)
     assert measured["measurement"] is None
     assert NO_COLUMN in measured["reason"]
+
+
+@pytest.mark.parametrize("change", ["same", "added", "removed"])
+def test_excluded_images(tmp_path: Path, change: str) -> None:
+    """
+    重複として評価にも残りにも入れなかった画像の数を, 取り分ける前と同じフォルダから除い
+    たときだけ書き, 画像を足したフォルダでは, その画像も残りに入るので 0 にすることを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    change: str
+        入れ直すフォルダを, 元のままにするか, 画像を 1 枚足すか, 学習に使う画像を 1 枚減
+        らすか (残りの数は, 重複の画像が入って元と同じになる)
+
+    Returns
+    ----------
+    None
+    """
+    sorting = Sorting(tmp_path / "studio" / "themes")
+    sorting.excluded = {"circle/0002.png"}
+    other = tmp_path / "other" / "shapes"
+    shutil.copytree(sorting.source, other)
+    if change == "added":
+        write_images(other, range(1000, 1001))
+    if change == "removed":
+        next(other.glob("*/0004.png")).unlink()
+    keys = ("evaluation_rows", "rest_rows", "excluded_rows")
+    with sorting.client:
+        second = sorting.walk(None)
+        path = f"/problems/{second}/evaluation-rows"
+        given = [100, 299, 1]
+        passed = sorting.question(second)["passed"]
+        assert [passed[key] for key in keys] == given
+
+        # 足したフォルダから除いた後に元のフォルダへ戻しても, 元の数に戻る
+        taken = {"added": [100, 301, 0], "removed": [100, 299, 0]}
+        for folder, counts in (
+            (other, taken.get(change, given)),
+            (sorting.source, given),
+        ):
+            sorting.choose(second, Path(folder))
+            sorting.call("POST", path, None)
+            passed = sorting.question(second)["passed"]
+            assert [passed[key] for key in keys] == counts
+            assert len(sorting.learned(second)) == counts[1]
+
+        # 渡したデータの記録の無い問いでも同じ
+        def forget(theme: dict[str, Any]) -> None:
+            theme["questions"][1]["passed"] = None
+
+        sorting.edit_record(forget)
+        sorting.choose(second, Path(sorting.source))
+        sorting.call("POST", path, None)
+        passed = sorting.question(second)["passed"]
+        assert [passed[key] for key in keys] == given
+
+
+@pytest.mark.parametrize(
+    ("gone", "added", "counts"),
+    [(False, 0, [300, 0]), (True, 0, [298, 2]), (True, 1, [299, 0])],
+)
+def test_excluded_rows(
+    refilling: Refilling, gone: bool, added: int, counts: list[int]
+) -> None:
+    """
+    表では, 取り分ける前と同じ表に戻して, 取り分けたときの残りの行をそのまま使えたときだ
+    け, どちらにも入れなかった行の数を書くことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    gone: bool
+        行を取り分けたモデルが消えていて, 取り分けたときの残りの行をそのまま使うか
+    added: int
+        入れ直す表に足す行の数
+    counts: list[int]
+        除いた後の rest_rows と excluded_rows
+
+    Returns
+    ----------
+    None
+    """
+
+    async def split(bundle: str, body: dict[str, Any]) -> Any:
+        found = await refilling.set_aside(bundle, body)
+        place = Path(found["rest"]["path"])
+        *kept, _, _ = read_table(str(place))
+        write_rows(place, kept)
+        rest = {**found["rest"], "rows": len(kept) - 1}
+
+        return {**found, "rest": rest, "excluded": 2}
+
+    refilling.split = split
+    second = refilling.walk(None)
+    keys = ("rest_rows", "excluded_rows")
+    passed = refilling.question(second)["passed"]
+    assert [passed[key] for key in keys] == [298, 2]
+
+    data = refilling.problems[second]["data"]
+    first = refilling.problems[PROBLEM]["data"]
+    shutil.copyfile(first["source"], data["source"])
+    data.update(options=first["options"])
+    if added:
+        table = read_table(data["source"])
+        write_rows(Path(data["source"]), [*table, ["9999", "1"]])
+    if gone:
+        refilling.widening.meter.gone.add("b-1")
+    refilling.take(second)
+    passed = refilling.question(second)["passed"]
+    assert [passed[key] for key in keys] == counts
+    assert passed["evaluation_rows"] == 100
+    assert len(refilling.learned(second)) == counts[0]
+
+
+@pytest.mark.parametrize("crossed", [False, True])
+def test_own_rows_left(refilling: Refilling, crossed: bool) -> None:
+    """
+    足した列の値を入れられず, 問いの評価に使う行が残ったら, その行を除いたとは書かずに,
+    残っていることと理由を書くことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    crossed: bool
+        比べる相手の無い問い (もう片方の枝の評価を選んだもの) か
+
+    Returns
+    ----------
+    None
+    """
+    last = refilling.cross_branches() if crossed else refilling.walk("new", 0)
+    name = f"「{'問い 2' if crossed else '解約の引き止め'}」の評価"
+    own, fellow = (75, 175) if crossed else (100, 75)
+    names = read_table(refilling.problems[PROBLEM]["data"]["source"])[0]
+    refilling.refill(
+        last, lambda index, row: [*row, str(index % 7)], [*names, "calls"]
+    )
+    refilling.widening.reason = NO_COLUMN
+    found = refilling.held(last)
+    assert (found["rows"], found["reason"]) == (fellow, NO_COLUMN)
+
+    refilling.take(last)
+    assert sum(refilling.left_in(last)) == own
+    passed = refilling.question(last)["passed"]
+    keys = ("evaluation_rows", "rest_rows", "excluded_rows")
+    assert [passed[key] for key in keys] == [None, None, None]
+    assert (passed["evaluation_digest"], passed["reason"]) == (None, None)
+    assert passed["dropped_rows"] == fellow
+    # 知らせの理由と同じ文のまま入れる
+    words = f"{KEPT_HELD.format(name, own)}{NO_COLUMN}{LEFT_IN}"
+    assert passed["left"] == words
+    assert refilling.held(last)["reason"] == NO_COLUMN
+    # 評価に使う行をこの問題から取り直す問いには替わらない
+    view = refilling.call("GET", f"/problems/{last}/answer")
+    assert view["measures"] is True
+
+    # 値を入れられるデータに直せば, 残った行も除いて, 数を書く
+    refilling.widening.reason = None
+    refilling.refill(
+        last, lambda index, row: [*row, str(index % 5)], [*names, "calls"]
+    )
+    refilling.take(last)
+    assert sum(refilling.left_in(last)) == 0
+    passed = refilling.question(last)["passed"]
+    rest = 400 - own - fellow
+    assert [passed[key] for key in keys] == [own, rest, 0]
+    assert passed["left"] is None
+
+
+def test_own_rows_unknown(refilling: Refilling) -> None:
+    """
+    列を足したデータに, 問いの評価に使う行と同じ行が見つからなければ, 残っている数でな
+    く, 見分けられないことを書くことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", 0)
+    held = refilling.taken(0)
+    names = read_table(refilling.problems[PROBLEM]["data"]["source"])[0]
+
+    def change(index: int, row: list[str]) -> list[str]:
+        place = str(int(row[0]) + 5000) if tuple(row) in held else row[0]
+
+        return [place, *row[1:], str(index % 7)]
+
+    refilling.refill(third, change, [*names, "calls"])
+    reason = refilling.held(third)["reason"]
+    assert reason is not None
+    refilling.take(third)
+    passed = refilling.question(third)["passed"]
+    assert (passed["evaluation_rows"], passed["dropped_rows"]) == (None, 75)
+    words = UNKNOWN_HELD.format("「解約の引き止め」の評価")
+    assert passed["left"] == f"{words}{reason}{LEFT_IN}"
+
+
+def test_own_rows_few(refilling: Refilling) -> None:
+    """
+    除くと学習できないので問いの評価に使う行を残し, ほかの評価に使う行だけを除いたとき
+    も, 問いの評価に使う行を除いたとは書かないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", 0)
+    held, fellow = refilling.taken(0), refilling.taken(1)
+    path = refilling.problems[third]["data"]["source"]
+    names, *rows = read_table(path)
+    kept = [*sorted(held), *sorted(fellow)[:5], *rows[:4]]
+    write_rows(Path(path), [names, *map(list, kept)])
+    refilling.widening.meter.gone.add("b-1")
+    assert refilling.held(third)["rows"] == 5
+
+    refilling.take(third)
+    assert refilling.left_in(third) == [100, 0]
+    passed = refilling.question(third)["passed"]
+    assert (passed["evaluation_rows"], passed["dropped_rows"]) == (None, 5)
+    words = FEW_LEFT.format("「解約の引き止め」の評価", 9)
+    unsure = UNSURE_HELD.format("「問い 2」の評価", 70)
+    assert passed["left"] == f"{words}{unsure}{LEFT_IN}"
+
+
+@pytest.mark.parametrize("tabled", [True, False])
+def test_own_images_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tabled: bool
+) -> None:
+    """
+    問いの評価に使う画像がフォルダに残ったら, 除いたとは書かずに, 知らせと同じ理由を書
+    くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        フォルダを書く関数を差し替えるもの
+    tabled: bool
+        直下に表があるので分けられないか, フォルダを書けないので分けられないか
+
+    Returns
+    ----------
+    None
+    """
+    sorting = Sorting(tmp_path / "studio" / "themes")
+    whole = tmp_path / "tabled" / "shapes"
+    shutil.copytree(sorting.source, whole)
+    if tabled:
+        write_rows(whole / "labels.csv", [["name", "churned"], ["0", "1"]])
+
+    def refuse(*_: Any) -> None:
+        raise OSError("ディスクの空きがありません。")
+
+    with sorting.client:
+        third = sorting.walk("new", 0)
+        sorting.choose(third, whole)
+        data = sorting.problems[third]["data"]
+        digest = data_digest(data["source"], data["options"])
+
+        def tie(theme: dict[str, Any]) -> None:
+            theme["evaluations"][1]["set_aside"]["original_digest"] = digest
+
+        # 2 つ目の評価は, そのフォルダから取り分けたことにする. 残りのフォルダが分かるの
+        # で, 直下に表があっても除ける
+        sorting.edit_record(tie)
+        path = f"/problems/{third}/evaluation-rows"
+        if not tabled:
+            monkeypatch.setattr(theme_separate, "place_data", refuse)
+        found = sorting.call("GET", path)
+        reason = TABLED_FOLDER.format(100) if tabled else None
+        assert (found["rows"], found["reason"]) == (100, reason)
+        unknown = worded(UNKNOWN_HELD, ITEMS)
+        words = reason or unknown.format("「解約の引き止め」の評価")
+
+        sorting.call("POST", path, None)
+        passed = sorting.question(third)["passed"]
+    assert (passed["evaluation_rows"], passed["dropped_rows"]) == (None, 100)
+    assert passed["left"] == f"{words}{worded(LEFT_IN, ITEMS)}"
+
+
+def test_same_rest_again(refilling: Refilling) -> None:
+    """
+    問題のデータを, 取り分けたときの残りの行と同じ中身に替えてから除いたら, 除いた行の数
+    を前の数に足さず, 前に残した理由と, 重複の数は変えないことを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    third = refilling.walk("new", 0)
+    keys = ("evaluation_rows", "rest_rows", "dropped_rows")
+    before = refilling.question(third)["passed"]
+    assert [before[key] for key in keys] == [100, 225, 75]
+    words = f"前に残した理由。{LEFT_IN}"
+
+    def leave(theme: dict[str, Any]) -> None:
+        theme["questions"][-1]["passed"].update(left=words, excluded_rows=2)
+
+    refilling.edit_record(leave)
+    (theme,) = refilling.themes()
+    rest = theme["evaluations"][0]["set_aside"]["rest"]["source"]
+    shutil.copyfile(rest, refilling.problems[third]["data"]["source"])
+    assert refilling.left_in(third) == [0, 75]
+    assert refilling.held(third)["rows"] == 75
+
+    refilling.take(third)
+    assert refilling.left_in(third) == [0, 0]
+    after = refilling.question(third)["passed"]
+    assert [after[key] for key in keys] == [100, 225, 75]
+    assert (after["left"], after["excluded_rows"]) == (words, 2)
+
+
+def test_words_without_rival() -> None:
+    """
+    前のモデルの無い問いにも出る文に, 前のモデルのことを書かないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert HELD_ITEMS.format(3) == (
+        "この問題のデータに、評価用に取り分けた 3 件が入っています。学習に使った"
+        "データでは、正しく測れません。"
+    )
+    assert UNREAD_DATA == (
+        "この問題のデータの場所が分からないか、読めないので、評価用の行が入っている"
+        "かを確かめられません。入ったまま学習したモデルは、その評価では正しく比べら"
+        "れません。問題の設定で、データを確かめてください。"
+    )
+
+
+@pytest.mark.parametrize("how", ["gone", "detached"])
+def test_reason_told_once(refilling: Refilling, how: str) -> None:
+    """
+    問いの記録に書いた, 評価に使う行を除けない理由を, 同じデータの知らせと, 次の記録に繰
+    り返さず, 数の違う理由は知らせることを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    how: str
+        行を取り分けたモデルが無い訳 (消したか, 問題を問いから外したか)
+
+    Returns
+    ----------
+    None
+    """
+    second = refilling.walk(None)
+    path = refilling.problems[second]["data"]["source"]
+    names, *rows = read_table(path)
+    # 5 行は, 後で枝分かれした問いが評価に使う行 (4 行ごとの 2 行目)
+    fellow, others = rows[1:20:4], rows[0:16:4]
+    kept = [*map(list, sorted(refilling.taken(0))), *fellow, *others]
+    write_rows(Path(path), [names, *kept])
+    if how == "gone":
+        refilling.widening.meter.gone.add("b-1")
+    else:
+        refilling.edit_question(0, problem=None)
+    third = refilling.ready(refilling.go(second, None))
+    name = "「解約の引き止め」の評価"
+    words = FEW_LEFT.format(name, 9)
+    passed = refilling.question(third)["passed"]
+    assert passed["left"] == f"{words}{LEFT_IN}"
+    assert refilling.left_in(third) == [100]
+    assert refilling.held(third)["unsure"] is None
+    # 知らせには出さなくても, 除けないことは断るときに伝える
+    refused = refilling.take(third, 409)["detail"]
+    assert refused == f"{words}{LEFT_IN}"
+    # 渡したものと違うデータでは, 同じ文でも知らせる
+    data = Path(refilling.problems[third]["data"]["source"])
+    names, *rows = read_table(str(data))
+    write_rows(data, [names, *reversed(rows)])
+    told = refilling.held(third)
+    assert (told["replaced"], told["unsure"]) == (True, f"{words}{LEFT_IN}")
+    write_rows(data, [names, *rows])
+    assert refilling.held(third)["unsure"] is None
+    if how == "detached":
+        refilling.edit_question(0, problem=PROBLEM)
+        refilling.widening.meter.gone.add("b-1")
+
+    refilling.turns["b-4"] = 1
+    refilling.show(1)
+    asked = {"text": "枝分かれ", "kind": "usable", **refilling.chosen("new")}
+    done = refilling.answer(conclusion=None, next_question=asked)
+    branch = refilling.ready(done)
+    refilling.go(branch, "new", "その次")
+    # 後から取り分けた評価の理由は, まだ書いていないので知らせる
+    unsure = UNSURE_HELD.format("「枝分かれ」の評価", 70)
+    found = refilling.held(third)
+    assert (found["rows"], found["unsure"]) == (5, f"{unsure}{LEFT_IN}")
+    refilling.take(third)
+    assert refilling.left_in(third) == [100, 0]
+    passed = refilling.question(third)["passed"]
+    assert passed["left"] == f"{words}{unsure}{LEFT_IN}"
+    assert passed["dropped_rows"] == 5
+    fewer = FEW_LEFT.format(name, 4)
+    assert refilling.held(third)["unsure"] == f"{fewer}{LEFT_IN}"
+
+
+def test_unsaid() -> None:
+    """
+    問いの記録に同じ文があると言い切れる理由だけを省くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    few = FEW_LEFT.format("評価「A」", 4)
+    lost = LOST_REST.reason
+    said = left_text([lost, few], ROWS)
+    assert unsaid([few, lost], said) == []
+    assert unsaid([few], None) == [few]
+    # 残りの数か, 評価の名前が違う
+    for other in (
+        FEW_LEFT.format("評価「A」", 3),
+        FEW_LEFT.format("評価「AB」", 4),
+        FEW_LEFT.format("「A」", 4),
+    ):
+        assert unsaid([few, other], said) == [other]
+    # 長くて, 理由の途中で切ってある
+    cut = left_text(["長" * 1940, few], ROWS)
+    assert few not in cut
+    assert unsaid([few], cut) == [few]
+
+
+def test_moved_to_dropped(refilling: Refilling) -> None:
+    """
+    別のものを測ると選んだ問いの評価を, 除いて渡した行の評価に直したら, その行で測って
+    から答えることを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = refilling.walk("new")
+    refilling.go(second, None, next_question=None)
+    branch = refilling.branch()
+    assert refilling.left_in(branch) == [0, 0]
+    (theme,) = refilling.themes()
+    refilling.edit_question(-1, evaluation=theme["evaluations"][1]["id"])
+    view = refilling.call("GET", f"/problems/{branch}/answer")
+    assert (view["measures"], view["rows"]) == (True, 75)
+    assert refilling.measured(branch)["measurement"] is not None

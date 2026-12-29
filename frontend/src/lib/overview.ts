@@ -128,7 +128,10 @@ export interface ThemeLink {
   decidable: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
-  /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を除いておらず, 除けなかったものも無ければ null) */
+  /**
+   * 評価に使う行を除いて, この問題に渡した行 (問題を作ったときか, 後で入れ直したデータから除いたときのもの.
+   * 除いておらず, 除けなかったものも無ければ null)
+   */
   passed: PassedRows | null
   /** 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean

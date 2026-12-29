@@ -782,9 +782,11 @@ class QuestionEdit(QuestionInput, Seen):
 # 行が入っていることがあるので, 今の評価と見比べるために持つ. dropped_rows は, テー
 # マのほかの評価に使う行として一緒に除いた行の数 (同じ中身の行は全て除く. この問いの
 # 評価の残りの行を渡せないときは, この問いの評価に使う行も数える), left は, それを除け
-# なかった理由. この 2 つは, この問いの評価で比べられるかには関わらない. rest_digest
-# は, 渡したデータの data_digest の値. 後でデータを入れ直したかを見分けるのに使う (確か
-# めずに渡したときと, 前の版の記録では None)
+# なかった理由. この 2 つは, この問いの評価で比べられるかには関わらない. ただし, 入れ直し
+# たデータにこの問いの評価に使う行が残ったら, 行の数と evaluation_digest は None に戻し,
+# left に, 残っていることと理由も書く. rest_digest は, 渡したデータの data_digest の値.
+# 後でデータを入れ直したかを見分けるのに使う (確かめずに渡したときと, この問いの評価に使
+# う行が残ったときと, 前の版の記録では None)
 class Passed(Record):
     evaluation_digest: Optional[Digest] = None
     evaluation_rows: Optional[RowCount] = None

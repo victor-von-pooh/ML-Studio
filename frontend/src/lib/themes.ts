@@ -538,12 +538,10 @@ export const takingText = (unit: Unit): string =>
 
 /** どちらにも入れなかった行があれば, 足しても元の行の数にならない理由を文にする (無ければ空) */
 const excludedText = (count: number, unit: Unit) =>
-  count === 0
-    ? ''
-    : `前のモデルが重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
+  count === 0 ? '' : `重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
 
 /**
- * 評価に使う行を除いて問題のデータにした行の数と, その数え方
+ * 評価に使う行を除いて問題に渡した行の数と, その数え方
  *
  * 前とは別のものを測る問いでは, その問いの評価に使う行がまだ無いので, `dropped_rows` だけが入る. 残りの行の
  * 表が消えていて, 評価に使う行を中身で見分けて除いた問いも同じで, この問いの評価に使う行も数に入る
@@ -554,10 +552,10 @@ export type PassedRows = Pick<
 > & { unit: Unit }
 
 /**
- * 評価に使う行を除いて問題のデータにしたことと, 除けなかった理由を文にする
+ * 評価に使う行を除いて問題に渡したことと, 除けなかった理由を文にする
  *
  * 問題を作ったときのことも, 後で入れ直したデータから除いたときのこともあるので, 前の問題から引き継いだとは
- * 書かない. その後でデータを替えても正しい文になるように, したこととして書く
+ * 書かない. その後でデータを替えて学習しても正しい文になるように, 今のデータの説明でなく, したこととして書く
  *
  * @param passed - 除いた行と残りの行の数
  */
@@ -575,7 +573,7 @@ export function passedText(passed: PassedRows): string {
   const given =
     removed === ''
       ? ''
-      : `${removed}を除いた${rest}を、この問題のデータにしました。${excludedText(excluded_rows ?? 0, unit)}`
+      : `${removed}を除いた${rest}を、この問題に渡しました。${excludedText(excluded_rows ?? 0, unit)}`
   return `${given}${left ?? ''}`
 }
 
@@ -850,6 +848,31 @@ function groupedNotes(
 }
 
 /**
+ * 取り分けた行の数と, 次の問題に渡した (か, これから渡す) 行を文にする
+ *
+ * ほかの評価に使う行も除いて渡すと, 取り分けたときの残りの行の数とは違うので, 同じと分かるときだけ数を書く
+ *
+ * @param theme - テーマ
+ * @param taken - 取り分けた記録
+ * @param given - その行を除いたデータを渡した問い (まだ渡していなければ空)
+ * @param unit - 数え方
+ */
+function takenRowsText(theme: Theme, taken: SetAside, given: Question[], unit: Unit): string {
+  const same =
+    given.length > 0
+      ? given.every((item) => item.passed?.rest_rows === taken.rest_rows)
+      : // 比べる方法を替えた組の評価は, 同じ記録を持つ
+        theme.evaluations.every(
+          ({ set_aside }) =>
+            set_aside === null || set_aside.evaluation_digest === taken.evaluation_digest,
+        )
+  const rest = same
+    ? `残りの ${countText(taken.rest_rows, unit)}を`
+    : `、この${nounOf(unit)}を除いて`
+  return `${countText(taken.evaluation_rows, unit)}。次の問題には${rest}${given.length > 0 ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows, unit)}`
+}
+
+/**
  * 評価に使う行を取り分けたことと, 前のモデルと同じ行では比べられないか, 比べられる行が減る問いを文にする
  *
  * @param theme - テーマ
@@ -857,29 +880,25 @@ function groupedNotes(
  * @returns 文と次にすることの並び (知らせることが無ければ空)
  */
 export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsNote[] {
+  const asked = theme.questions.filter((item) => item.evaluation === evaluation.id)
   // 比べる相手の無い問いは, 前のモデルと同じ行で測ることが無い
-  const used = theme.questions.filter(
-    (item) => item.evaluation === evaluation.id && item.compares_with !== null,
-  )
+  const used = asked.filter((item) => item.compares_with !== null)
   const taken = evaluation.set_aside
   const unit = unitOf(theme, evaluation.id)
   const noun = nounOf(unit)
-  const given = used.filter((item) => item.passed?.rest_rows != null)
   const isCurrent = (item: Question) => hasCurrentRows(evaluation, item)
+  const isOld = (item: Question) => item.passed?.rest_rows != null && !isCurrent(item)
   // 方策を比べる評価には, 取り分ける行が無い
   const lost = runsPolicies(evaluation) ? [] : used.filter((item) => item.passed?.reason != null)
   return [
     ...(taken === null
       ? []
       : [
-          {
-            text: `${countText(taken.evaluation_rows, unit)}。次の問題には残りの ${countText(taken.rest_rows, unit)}を${given.some(isCurrent) ? '渡しました' : '渡します'}。${excludedText(taken.excluded_rows, unit)}`,
-            again: null,
-          },
+          { text: takenRowsText(theme, taken, asked.filter(isCurrent), unit), again: null },
           // 問題を作った後に, 別の行を取り分け直したときに起きる
           ...groupedNotes(
             theme,
-            given.filter((item) => !isCurrent(item)),
+            used.filter(isOld),
             (names) =>
               `${names}の問題に渡したデータには、今の評価に使う${noun}が入っていることがあります。入っている${noun}は比べるときに除くので、前のモデルと同じ${noun}で比べられる${unit === '行' ? '行' : '数'}が減ります。`,
           ),

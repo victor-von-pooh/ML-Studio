@@ -125,7 +125,7 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   // 1 つ目の評価に使う行は, 測るものが違っても, 学習に使わないように除いてある
   await page.goto(`/overview?project=${next}`)
   await expect(page.getByTestId('overview-note-data')).toContainText(
-    /テーマの評価に使う \d+ 行を除いた残りを、この問題のデータにしました。/,
+    /テーマの評価に使う \d+ 行を除いた残りを、この問題に渡しました。/,
     STAGE_SHOWN,
   )
   const [first] = await heldRows(page, next)

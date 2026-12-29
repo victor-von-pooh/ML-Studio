@@ -105,7 +105,7 @@ test('書いた線に届いたかで答えを確定し, 次の問いのモデル
   await page.goto(`/overview?project=${next}`)
   const passed = page.getByTestId('overview-note-data')
   await expect(passed).toContainText(
-    /評価に使う \d+ 行を除いた \d+ 行を、この問題のデータにしました。/,
+    /評価に使う \d+ 行を除いた \d+ 行を、この問題に渡しました。/,
     STAGE_SHOWN,
   )
   const [held, rest] = [...(await passed.innerText()).matchAll(/(\d+) 行/g)].map((found) =>

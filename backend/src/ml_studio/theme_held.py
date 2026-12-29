@@ -15,6 +15,7 @@
 
 import logging
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -80,6 +81,9 @@ UNREAD_HELD = (
     "でした。"
 )
 UNTAKEN = "{}に使う行を取り分けられなかったので、この問題のデータから除けませんでした。"
+# 問いの評価に使う行を推論の段階が分けられず, ほかの評価に使う行だけを除いたときの文. 除
+# けない理由を続ける
+KEPT_HELD = "{}に使う {} 行は、除けずに、この問題のデータに残っています。"
 # どの理由にも続ける, 除けないと困ること
 LEFT_IN = "評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。"
 
@@ -147,6 +151,30 @@ def left_text(reasons: list[str], unit: str) -> str:
     words = "".join(reasons)[: MAX_TEXT_CHARS - len(ending)] + ending
 
     return words
+
+
+def unsaid(reasons: Sequence[str], said: Optional[str]) -> list[str]:
+    """
+    除けない理由から, もう書いてあるものを除く関数
+
+    Parameters
+    ----------
+    reasons: Sequence[str]
+        除けない理由
+    said: Optional[str]
+        問いの記録に残した文 (passed の left). 無ければ None
+
+    Returns
+    ----------
+    left: list[str]
+        同じ文が said に無い理由. 数だけが違うか, 長くて終わりを切ってあれば, 同じ文では
+        ないので残す
+    """
+    # 評価の名前の途中から一致した別の文と取り違えないように, 文の始まりからだけ見る
+    text = f"。{said or ''}"
+    left = [reason for reason in reasons if f"。{reason}" not in text]
+
+    return left
 
 
 def is_clear(theme: Theme, made: SetAside, digest: str) -> bool:
