@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp
 
 from ml_studio.answer_api import add_answer_routes
+from ml_studio.layer_api import add_layer_routes
 from ml_studio.names import job_state_name, screen_names
 from ml_studio.owned import (
     DELETE_REQUEST_SECONDS,
@@ -46,6 +47,7 @@ from ml_studio.stages import (
 from ml_studio.theme_api import add_theme_routes, theme_links
 from ml_studio.theme_first import Firsts
 from ml_studio.theme_first_trials import FirstTrials
+from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import Measures
 from ml_studio.theme_policies import policy_items
 from ml_studio.theme_problems import ThemeProblems
@@ -326,6 +328,7 @@ def create_studio_api(
     measures = Measures(problems, store)
     firsts = Firsts(problems, store, measures)
     first_trials = FirstTrials(problems, store, measures)
+    layers = Layers(problems, store)
 
     @api.exception_handler(404)
     def not_found(request: Request, error: Exception) -> JSONResponse:
@@ -877,8 +880,11 @@ def create_studio_api(
 
         return deleted
 
-    add_theme_routes(api, problems, store, measures)
-    add_answer_routes(api, problems, store, measures, firsts, first_trials)
+    add_theme_routes(api, problems, store, measures, layers)
+    add_answer_routes(
+        api, problems, store, measures, firsts, first_trials, layers
+    )
     add_trial_routes(api, problems, store, measures.trials, first_trials)
+    add_layer_routes(api, layers)
 
     return api

@@ -43,6 +43,7 @@ from ml_studio.theme_drafts import (
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_held import left_text
+from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
     Measures,
     Standing,
@@ -925,6 +926,7 @@ def add_answer_routes(
     measures: Measures,
     firsts: Firsts,
     trials: FirstTrials,
+    layers: Layers,
 ) -> None:
     """
     答えを確定する API を, ホームと問題のページの API に足す関数
@@ -943,6 +945,8 @@ def add_answer_routes(
         まだテーマに付いていない問題のために, 評価に使う行を取り分けるもの
     trials: FirstTrials
         まだテーマに付いていない問題のために, 方策を環境で動かしてもらうもの
+    layers: Layers
+        問いのために, モデルの層ごとに測ってもらうもの
 
     Returns
     ----------
@@ -1572,6 +1576,12 @@ def add_answer_routes(
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
+            # 何で測るかをまだ決めていない問題でも, 問いがあれば層ごとに測れる
+            await layers.check(
+                placed[0].id if placed else None,
+                placed[1] if placed else None,
+                body.conclusion.evidence,
+            )
             used = used_evaluation(*attached) if attached else body.evaluation
             source = await read_used(problems, problem, question, used)
             picked = pick_model(source, body.chosen)
