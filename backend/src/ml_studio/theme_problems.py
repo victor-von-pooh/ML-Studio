@@ -151,7 +151,9 @@ def problem_start(
 
     問いが評価を持たなければ, 選んだものか, 前提をさかのぼって引き継ぐものにする
     (asked_evaluation). 引き継ぐ評価が無いか, 問題が 1 つも作られていなければ, 新しい
-    問題を作る. 別のものを測ると選んでいれば, 評価は決めずに, 前提の問題から始める
+    問題を作る. 答えた後に問題を外した問いも, 作られたことがあるとみなす. 新しい問題に
+    は, 評価に使う行を除かずに入れられるため. 別のものを測ると選んでいれば, 評価は決め
+    ずに, 前提の問題から始める
 
     Parameters
     ----------
@@ -168,7 +170,8 @@ def problem_start(
         始まり方. 引き継ぐ元の問題が消えていて, 作れなければ None
     """
     evaluation = asked_evaluation(theme, question)
-    begun = any(had_problem(item) for item in ancestors(theme, question))
+    asked = (question, *ancestors(theme, question))
+    begun = any(had_problem(item) for item in asked)
     if evaluation is not None:
         begun = begun or any(item.problem for item in theme.questions)
     elif question.evaluation_choice != NEW_EVALUATION:

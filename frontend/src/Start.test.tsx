@@ -88,6 +88,8 @@ describe('問いから始める画面', () => {
     )
     expect(box('目指すこと')).toHaveValue('売り切れを減らす')
     expect(onStarted).not.toHaveBeenCalled()
+    // 始められなかったと分かったので, 次に送るときは始めたものを探さない
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).not.toHaveProperty('unsure')
   })
 
   it('返事が届かなかった後は, もう始められていれば 2 つ目を作らずに続きを開く', async () => {
@@ -105,4 +107,62 @@ describe('問いから始める画面', () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(THEME))
     expect(sent).toHaveLength(1)
   })
+
+  it('返事が届かないまま離れて, 開き直してから送っても, 2 つ目を作らない', async () => {
+    open({ 'POST /themes': [Promise.reject<Answer>(new TypeError('Failed to fetch'))] })
+    write('目指すこと', '売り切れを減らす')
+    write('最初の問い', text)
+    start()
+    await screen.findByRole('alert')
+    cleanup()
+    // 書き直して元に戻してからもう一度離れても, 忘れない
+    open()
+    write('目指すこと', '売り切れ')
+    write('目指すこと', '売り切れを減らす')
+    cleanup()
+    const { sent, onStarted } = open({ 'GET /themes': [[200, { items: [openThemeOf()] }]] })
+    start()
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(THEME))
+    expect(sent).toHaveLength(0)
+  })
+
+  it('始めている間にほかの画面へ移ったら, 始められても引き戻さない', async () => {
+    let reply: (answer: Answer) => void = () => {}
+    const { onStarted } = open({
+      'POST /themes': [new Promise<Answer>((resolve) => (reply = resolve))],
+    })
+    write('目指すこと', '売り切れを減らす')
+    write('最初の問い', text)
+    start()
+    expect(box('目指すこと')).toBeDisabled()
+    // 返事を待つ間に開き直して送っても, 2 つ目を作らないように残す
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ unsure: true })
+    cleanup()
+    await act(async () => reply([201, openThemeOf()]))
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it.each<[string, string, Answer]>([
+    ['始められても', '目指すこと', [201, openThemeOf()]],
+    ['始められても', '使う範囲', [201, openThemeOf()]],
+    ['始められても', '最初の問い', [201, openThemeOf()]],
+    ['断られても', '目指すこと', [500, { detail: 'ディスクの空きがありません。' }]],
+  ])(
+    '始めている間に離れて, 開き直して書き替えたら, 前の返事で%s残す (%s)',
+    async (_, name, answer) => {
+      let reply: (answer: Answer) => void = () => {}
+      open({ 'POST /themes': [new Promise<Answer>((resolve) => (reply = resolve))] })
+      write('目指すこと', '売り切れを減らす')
+      write('最初の問い', text)
+      start()
+      cleanup()
+      open()
+      write(name, '書き替えた文')
+      const saved = localStorage.getItem(KEY)
+      await act(async () => reply(answer))
+      expect(saved).toContain('書き替えた文')
+      expect(localStorage.getItem(KEY)).toBe(saved)
+    },
+  )
 })

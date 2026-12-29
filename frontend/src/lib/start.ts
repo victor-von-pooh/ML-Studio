@@ -30,9 +30,40 @@ export function readStart(): StartForm {
   }
 }
 
-/** 書きかけを残す (null なら消す) */
-export const writeStart = (form: StartForm | null): void =>
-  writeStorage(DRAFT_KEY, form === null ? null : JSON.stringify(form))
+/** 書きかけを前に送ったが返事が届かず, 始められたかが分からないか */
+export function isUnsure(): boolean {
+  try {
+    const saved = JSON.parse(readStorage(DRAFT_KEY) ?? 'null') as { unsure?: unknown } | null
+    return saved?.unsure === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 書きかけを残す (null なら消す)
+ *
+ * @param form - 欄の値
+ * @param unsure - 送ったが返事が届かず, 始められたかが分からないか. 画面を離れても 2 つ目を作らないように残す
+ */
+export const writeStart = (form: StartForm | null, unsure = false): void =>
+  writeStorage(
+    DRAFT_KEY,
+    form === null ? null : JSON.stringify(unsure ? { ...form, unsure } : form),
+  )
+
+/**
+ * 返事に合わせて, 送った書きかけを消すか残し直す. 送っている間に画面を開き直して別の内容を書いていれば, 触らずに残す
+ *
+ * @param sent - 送った欄の値
+ * @param next - 残す欄の値 (null なら消す)
+ * @param unsure - 送ったが返事が届かず, 始められたかが分からないか
+ */
+export function settleStart(sent: StartForm, next: StartForm | null, unsure = false): void {
+  const kept = readStart()
+  const same = kept.goal === sent.goal && kept.scope === sent.scope && kept.text === sent.text
+  if (same) writeStart(next, unsure)
+}
 
 /** 足りない欄と, 何を書けばよいかの文 (足りていれば空) */
 export const startErrors = (form: StartForm): Partial<StartForm> => ({

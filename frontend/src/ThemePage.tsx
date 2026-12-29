@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import { plainClick } from './lib/click'
+import { useHere } from './lib/here'
 import { homeStepOf, useHomeList } from './lib/home'
 import { stagePathUrl } from './lib/location'
 import { loadScreenNames, nameOf, useScreenNames, type ScreenNames } from './lib/names'
@@ -581,7 +582,13 @@ function QuestionCard({
   add: (body: object) => Promise<boolean>
   onMake: (question: string) => Promise<unknown>
   /** 問題を付けずに答える (`makes` が真なら, 次の問いの問題も作る. `read` は名前の表を読めていたか) */
-  onAnswer: (question: Question, body: OpenBody, makes: boolean, read: boolean) => Promise<OpenSent>
+  onAnswer: (
+    question: Question,
+    body: OpenBody,
+    makes: boolean,
+    read: boolean,
+    onSaved: () => void,
+  ) => Promise<OpenSent>
 } & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -816,6 +823,11 @@ function QuestionCard({
           前の問題が残っていないので、この問いの問題は作れません。
         </p>
       )}
+      {question.problem?.missing === true && latest === null && making === null && (
+        <p className="text-[13px] text-ink-2">
+          前の問題が残っていないので、この問いの問題は作り直せません。答えを確定した前の問いがあれば、そこから次の問いを足して進めてください。
+        </p>
+      )}
       {!free && <LeftDraft theme={theme} question={question} />}
       {adding && latest !== null && (
         <NextForm
@@ -833,7 +845,7 @@ function QuestionCard({
           asking={answering.asking}
           focuses={answering.focuses}
           main={main}
-          onSend={(body, asks, read) => onAnswer(question, body, asks, read)}
+          onSend={(body, asks, read, onSaved) => onAnswer(question, body, asks, read, onSaved)}
           onClose={(next) => {
             closed.current = { next }
             setAnswering(null)
@@ -1279,6 +1291,7 @@ function Ready({
   const [editing, setEditing] = useState(false)
   // できなかったこと. 問いのカードで押したなら, 目に入るようにそのカードの中に出す (at は問いの id)
   const [failure, setFailure] = useState<Failure | null>(null)
+  const here = useHere()
   // 問題ごとの次にすること (読めなければ出さない)
   const [problems] = useHomeList(theme.id)
   const stepOf = (project: string | null) => {
@@ -1345,7 +1358,8 @@ function Ready({
     const path = `/questions/${id}/problem`
     const made = await send('POST', path, { revision: seen.revision }, id, seen, headline)
     const problem = problemOf(made)?.problem
-    if (problem) onMade(problem.id)
+    // 作っている間にほかの画面へ移っていれば, 引き戻さない
+    if (problem && here.current) onMade(problem.id)
   }
   /** 問題を付けずに答える. 答えを残せたら, 次の問いの問題を作れなくても残せたとする (次の問いのカードに理由を出す) */
   const answer = async (
@@ -1353,6 +1367,7 @@ function Ready({
     body: OpenBody,
     makes: boolean,
     read: boolean,
+    onSaved: () => void,
   ): Promise<OpenSent> => {
     setFailure(null)
     const path = `/themes/${theme.id}/questions/${question.id}/answer`
@@ -1377,7 +1392,7 @@ function Ready({
       }
       saved = { now, next }
     }
-    writeOpenDraft(theme, question, {})
+    onSaved()
     const { now, next } = saved
     if (makes && next !== null) await make(next, now)
     else onTheme(now)

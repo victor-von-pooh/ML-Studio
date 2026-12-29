@@ -348,7 +348,7 @@ async def fill_columns(
     """
     # 測っている間に, 同じテーマの次の問いで行を取り分けていることがある
     await run_in_threadpool(
-        store.clear_rows, stored, (WRITING_PREFIX, KEPT_PREFIX)
+        store.clear_rows, stored.id, (WRITING_PREFIX, KEPT_PREFIX)
     )
     place = store.rows_place(stored.path.parent.name, WRITING_PREFIX)
     sent = {

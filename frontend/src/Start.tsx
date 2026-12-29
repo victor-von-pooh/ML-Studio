@@ -2,7 +2,16 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { plainClick } from './lib/click'
-import { readStart, sendStart, startErrors, writeStart, type StartForm } from './lib/start'
+import { useHere } from './lib/here'
+import {
+  isUnsure,
+  readStart,
+  sendStart,
+  settleStart,
+  startErrors,
+  writeStart,
+  type StartForm,
+} from './lib/start'
 import { HOME_PATH } from './stages'
 import { Alert, Card, Field, LINK, PRIMARY, TextArea } from './ThemeParts'
 
@@ -25,13 +34,14 @@ export function StartPage({
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   // 送ったが返事が届かず, 始められたかが分からないか
-  const unsure = useRef(false)
+  const unsure = useRef(isUnsure())
+  const here = useHere()
   const root = useRef<HTMLFormElement>(null)
   const errors = checked ? startErrors(form) : {}
   const change = (value: Partial<StartForm>) => {
     const next = { ...form, ...value }
     setForm(next)
-    writeStart(next)
+    writeStart(next, unsure.current)
   }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -45,15 +55,18 @@ export function StartPage({
     }
     setBusy(true)
     setFailure(null)
+    // 返事を待っている間に離れても, 開き直したときに 2 つ目を作らないようにする
+    writeStart(form, true)
     const reply = await sendStart(form, unsure.current)
     setBusy(false)
     if (!reply.ok) {
       unsure.current ||= reply.status === null
+      settleStart(form, form, unsure.current)
       setFailure(reply.message)
       return
     }
-    writeStart(null)
-    onStarted(reply.body.id)
+    settleStart(form, null)
+    if (here.current) onStarted(reply.body.id)
   }
   return (
     <div className="h-full overflow-auto bg-bg">
@@ -73,56 +86,59 @@ export function StartPage({
               1 つ書いてください。答えが分かったら、次の問いへ進みます。
             </p>
           </header>
-          <Card title="目指すこと" lead="この問いの答えを、何のために使うかです。">
-            <Field
-              label="目指すこと"
-              titled
-              hint="例えば「店の売り切れを減らす」のように書きます。"
-              error={errors.goal}
+          {/* 送っている間に書いた文は送られずに消えるので, 書けないようにする */}
+          <fieldset disabled={busy} className="contents">
+            <Card title="目指すこと" lead="この問いの答えを、何のために使うかです。">
+              <Field
+                label="目指すこと"
+                titled
+                hint="例えば「店の売り切れを減らす」のように書きます。"
+                error={errors.goal}
+              >
+                {(props) => (
+                  <TextArea
+                    {...props}
+                    rows={1}
+                    value={form.goal}
+                    onChange={(event) => change({ goal: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field
+                label="使う範囲"
+                hint="答えを、どこで、誰が使うかです。書かなくても進められます。"
+              >
+                {(props) => (
+                  <TextArea
+                    {...props}
+                    rows={1}
+                    value={form.scope}
+                    onChange={(event) => change({ scope: event.target.value })}
+                  />
+                )}
+              </Field>
+            </Card>
+            <Card
+              title="最初の問い"
+              lead="目指すことのために、今どうなっているかを確かめる問いです。"
             >
-              {(props) => (
-                <TextArea
-                  {...props}
-                  rows={1}
-                  value={form.goal}
-                  onChange={(event) => change({ goal: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              label="使う範囲"
-              hint="答えを、どこで、誰が使うかです。書かなくても進められます。"
-            >
-              {(props) => (
-                <TextArea
-                  {...props}
-                  rows={1}
-                  value={form.scope}
-                  onChange={(event) => change({ scope: event.target.value })}
-                />
-              )}
-            </Field>
-          </Card>
-          <Card
-            title="最初の問い"
-            lead="目指すことのために、今どうなっているかを確かめる問いです。"
-          >
-            <Field
-              label="最初の問い"
-              titled
-              hint="例えば「先月、売り切れはどの店で何回あったか」のように書きます。"
-              error={errors.text}
-            >
-              {(props) => (
-                <TextArea
-                  {...props}
-                  rows={1}
-                  value={form.text}
-                  onChange={(event) => change({ text: event.target.value })}
-                />
-              )}
-            </Field>
-          </Card>
+              <Field
+                label="最初の問い"
+                titled
+                hint="例えば「先月、売り切れはどの店で何回あったか」のように書きます。"
+                error={errors.text}
+              >
+                {(props) => (
+                  <TextArea
+                    {...props}
+                    rows={1}
+                    value={form.text}
+                    onChange={(event) => change({ text: event.target.value })}
+                  />
+                )}
+              </Field>
+            </Card>
+          </fieldset>
           <div className="flex flex-col items-start gap-3">
             {failure !== null && (
               <Alert tone="bad" title="始められませんでした。">

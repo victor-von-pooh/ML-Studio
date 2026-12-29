@@ -1,19 +1,24 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { LimitsField } from './LimitsField'
 import { nameOf, useScreenNames } from './lib/names'
 import { premiseTables, tableLimits } from './lib/numbers'
 import {
+  dropOpenDraft,
+  isOutdated,
   isSameAnswer,
+  keepOpenDraft,
   makingText,
   openBody,
   openDraftAfter,
   openErrors,
-  openForm,
   readOpenDraft,
+  readSeen,
+  seenOf,
   wayOf,
   writeOpenDraft,
+  writtenForm,
   writtenTexts,
   type OpenBody,
   type OpenForm,
@@ -49,7 +54,8 @@ type Notice = { kind: 'changed'; texts: string[] } | { kind: 'failed'; message: 
  * @param asking - 次の問いへ進むために開いたか (答えを直していなければ, 次の問いの欄だけを出す)
  * @param focuses - 開いたときに, 初めの欄へ focus を移すか
  * @param main - 画面の中で次に押すものか (塗りのボタンにする)
- * @param onSend - 送る (`makes` が真なら, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか)
+ * @param onSend - 送る (`makes` が真なら, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか. `onSaved`
+ *   は, 答えを残せて画面を移る前に呼ぶ)
  * @param onClose - 欄を閉じる (`next` は足した次の問いの識別子. 足していなければ null)
  */
 export function OpenAnswerForm({
@@ -66,7 +72,7 @@ export function OpenAnswerForm({
   asking: boolean
   focuses: boolean
   main: boolean
-  onSend: (body: OpenBody, makes: boolean, read: boolean) => Promise<OpenSent>
+  onSend: (body: OpenBody, makes: boolean, read: boolean, onSaved: () => void) => Promise<OpenSent>
   onClose: (next: string | null) => void
 }) {
   const names = useScreenNames()
@@ -76,13 +82,20 @@ export function OpenAnswerForm({
   const alert = useRef<HTMLDivElement>(null)
   // 触った欄だけを持ち, 触っていない欄は今の答えに合わせる
   const [touched, setTouched] = useState(() => readOpenDraft(theme, question))
+  // 答えの欄を触り始めたときの, 確定した答えの番号
+  const [seen, setSeen] = useState(() => readSeen(theme, question))
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const form: OpenForm = { ...openForm(question, texts), ...touched }
+  const form = writtenForm(question, texts, touched, seen)
   const errors = checked ? openErrors(question, form, texts) : {}
   const same = isSameAnswer(question, form, texts)
-  const short = asking && same
+  // 返事が届かなかっただけで自分の答えが残っていたときは, 書きかけと同じなので知らせない
+  const outdated = !same && isOutdated(question, touched, seen)
+  // 次の問いの欄だけを出すか. 書いている間に前の答えと同じ文に戻っても, 書いている欄が消えないように, 1 度出したら
+  // 出したままにする
+  const [short, setShort] = useState(asking && same)
+  if (short && !same) setShort(false)
   const asks = form.nextText.trim() !== ''
   const measure = nextChoiceOf(question, form.nextMeasure)
   const making = makingText(theme, measure ?? question, '次の問い')
@@ -94,35 +107,46 @@ export function OpenAnswerForm({
   useLayoutEffect(() => {
     if (focuses) root.current?.querySelector<HTMLElement>('textarea')?.focus()
   }, [focuses])
+  useEffect(() => keepOpenDraft(theme, question, touched, seen), [theme, question, touched, seen])
   // 出した知らせか, 足りない欄まで画面を戻す
-  const bring = useCallback((find: () => Element | null | undefined) => {
-    requestAnimationFrame(() => find()?.scrollIntoView?.({ block: 'center' }))
+  const bring = useCallback((find: () => HTMLElement | null | undefined) => {
+    requestAnimationFrame(() => {
+      const found = find()
+      found?.focus({ preventScroll: true })
+      found?.scrollIntoView?.({ block: 'center' })
+    })
   }, [])
-  const keep = (next: Partial<OpenForm>) => {
+  const keep = (next: Partial<OpenForm>, from: number | null) => {
     setTouched(next)
-    writeOpenDraft(theme, question, next)
+    setSeen(from)
+    writeOpenDraft(theme, question, next, from)
   }
-  const change = (value: Partial<OpenForm>) => keep({ ...touched, ...value })
+  const change = (value: Partial<OpenForm>) =>
+    keep({ ...touched, ...value }, outdated ? seen : seenOf(question))
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
     setChecked(true)
     if (Object.keys(openErrors(question, form, texts)).length > 0) {
-      bring(() => root.current?.querySelector('[data-testid="field-error"]'))
+      // 数の表に行が無いときのように, 直す欄が 1 つに決まらなければ, 理由の文まで戻す
+      const find = (query: string) => root.current?.querySelector<HTMLElement>(query)
+      bring(() => find('[aria-invalid="true"]') ?? find('[data-testid="field-error"]'))
       return
     }
     setBusy(true)
     setNotice(null)
     const body = openBody(question, form, texts)
-    const sent = await onSend(body, makes, names?.number_limits !== undefined)
+    const sent = await onSend(body, makes, names?.number_limits !== undefined, () =>
+      dropOpenDraft(theme, question, touched),
+    )
     setBusy(false)
     if (sent.status === 'saved') {
-      writeOpenDraft(theme, question, {})
       onClose(sent.next)
       return
     }
     if (sent.status === 'changed') {
-      keep(openDraftAfter(question, body, form, touched, sent.now))
+      const next = openDraftAfter(question, body, form, touched, seen, sent.now)
+      keep(next.touched, next.seen)
       setChecked(false)
       setNotice({ kind: 'changed', texts: themeChanges(theme, sent.now, question.id, names) })
     } else setNotice({ kind: 'failed', message: sent.message })
@@ -139,7 +163,7 @@ export function OpenAnswerForm({
       className="flex min-w-0 flex-col gap-5 border-t border-line pt-4"
     >
       {notice?.kind === 'changed' && (
-        <div ref={alert}>
+        <div ref={alert} tabIndex={-1}>
           <Alert title="この画面を開いた後に、変わった所があります。">
             <ul className="list-disc pl-5">
               {notice.texts.map((text) => (
@@ -152,103 +176,118 @@ export function OpenAnswerForm({
           </Alert>
         </div>
       )}
-      {!short && (
-        <>
-          {question.kind !== 'describe' && (
-            <p className="text-[15px] text-ink-2">
-              {`問題を作らずに答えると、問い方は「${describe}」に替わります。「${nameOf(names?.question_kinds, question.kind)}」を決めるには、問題を作ってモデルを測ってください。`}
-            </p>
-          )}
-          {premises.length > 0 && (
-            <section aria-labelledby={`${id}-premises`} className="flex min-w-0 flex-col gap-2">
-              <h4 id={`${id}-premises`} className="text-[15px] font-bold text-ink">
-                前提の問いの数
-              </h4>
-              <PremiseTablesView items={premises} />
+      {outdated && (
+        <Alert title="書きかけの後に、この問いの答えが確定されています。">
+          <p className="break-words">{`今の答えは、「${latestOf(question)?.answer ?? ''}」です。`}</p>
+          <p>
+            下の欄は、書きかけたときのままです。確定すると、書きかけが新しい答えになり、今の答えも残ります。
+          </p>
+        </Alert>
+      )}
+      {/* 送っている間に書いた文は送られずに消えるので, 書けないようにする */}
+      <fieldset disabled={busy} className="contents">
+        {!short && (
+          <>
+            {question.kind !== 'describe' && (
+              <p className="text-[15px] text-ink-2">
+                {`問題を作らずに答えると、問い方は「${describe}」に替わります。「${nameOf(names?.question_kinds, question.kind)}」を決めるには、問題を作ってモデルを測ってください。`}
+              </p>
+            )}
+            {premises.length > 0 && (
+              <section aria-labelledby={`${id}-premises`} className="flex min-w-0 flex-col gap-2">
+                <h4 id={`${id}-premises`} className="text-[15px] font-bold text-ink">
+                  前提の問いの数
+                </h4>
+                <PremiseTablesView items={premises} />
+              </section>
+            )}
+            <Field
+              label="分かったこと"
+              hint="この問いへの答えを、1 つか 2 つの文で書いてください。"
+              error={errors.answer}
+            >
+              {(props) => (
+                <TextArea
+                  {...props}
+                  rows={2}
+                  value={form.answer}
+                  onChange={(event) => change({ answer: event.target.value })}
+                />
+              )}
+            </Field>
+            <NumbersFields
+              forms={form.tables}
+              checked={checked}
+              onChange={(tables) => change({ tables })}
+            />
+            <section aria-labelledby={`${id}-limits`} className="flex min-w-0 flex-col gap-2">
+              <div>
+                <h4 id={`${id}-limits`} className="text-[15px] font-bold text-ink">
+                  限界
+                </h4>
+                <p className="text-[13px] text-ink-2">
+                  この答えが当てはまらない場合や、まだ確かめていないことです。
+                </p>
+              </div>
+              <LimitsField
+                fixed={tableLimits(form.tables, texts)}
+                limits={form.limits}
+                onChange={(limits) => change({ limits })}
+              />
             </section>
+          </>
+        )}
+        <Field
+          label="次の問い"
+          hint={`答えが出て、次に確かめたくなったことです。${same ? '' : '空のままなら、答えだけを確定します。'}`}
+          error={errors.nextText}
+        >
+          {(props) => (
+            <TextArea
+              {...props}
+              rows={1}
+              value={form.nextText}
+              onChange={(event) => change({ nextText: event.target.value })}
+            />
           )}
-          <Field
-            label="分かったこと"
-            hint="この問いへの答えを、1 つか 2 つの文で書いてください。"
-            error={errors.answer}
-          >
-            {(props) => (
-              <TextArea
-                {...props}
-                rows={2}
-                value={form.answer}
-                onChange={(event) => change({ answer: event.target.value })}
+        </Field>
+        {asks && (
+          <>
+            <KindField
+              legend="次の問い方"
+              value={form.nextKind}
+              onChange={(nextKind) => change({ nextKind })}
+            />
+            {form.nextKind === 'choose' && (
+              <CompareField
+                value={form.nextCompare}
+                error={errors.nextCompare}
+                onChange={(nextCompare) => change({ nextCompare })}
               />
             )}
-          </Field>
-          <NumbersFields
-            forms={form.tables}
-            checked={checked}
-            onChange={(tables) => change({ tables })}
-          />
-          <section aria-labelledby={`${id}-limits`} className="flex min-w-0 flex-col gap-2">
-            <div>
-              <h4 id={`${id}-limits`} className="text-[15px] font-bold text-ink">
-                限界
-              </h4>
-              <p className="text-[13px] text-ink-2">
-                この答えが当てはまらない場合や、まだ確かめていないことです。
-              </p>
-            </div>
-            <LimitsField
-              fixed={tableLimits(form.tables, texts)}
-              limits={form.limits}
-              onChange={(limits) => change({ limits })}
+            <NextMeasureField
+              theme={theme}
+              question={question}
+              value={measure?.choice ?? null}
+              left={form.nextKind === 'usable' && question.line !== null ? '線' : null}
+              disabled={busy}
+              onChange={(nextMeasure) => change({ nextMeasure })}
             />
-          </section>
-        </>
-      )}
-      <Field
-        label="次の問い"
-        hint={`答えが出て、次に確かめたくなったことです。${same ? '' : '空のままなら、答えだけを確定します。'}`}
-        error={errors.nextText}
-      >
-        {(props) => (
-          <TextArea
-            {...props}
-            rows={1}
-            value={form.nextText}
-            onChange={(event) => change({ nextText: event.target.value })}
-          />
+            {making === null ? (
+              <UnmakableNote />
+            ) : (
+              <NextWayField
+                value={way}
+                making={making}
+                onChange={(next) => change({ way: next })}
+              />
+            )}
+          </>
         )}
-      </Field>
-      {asks && (
-        <>
-          <KindField
-            legend="次の問い方"
-            value={form.nextKind}
-            onChange={(nextKind) => change({ nextKind })}
-          />
-          {form.nextKind === 'choose' && (
-            <CompareField
-              value={form.nextCompare}
-              error={errors.nextCompare}
-              onChange={(nextCompare) => change({ nextCompare })}
-            />
-          )}
-          <NextMeasureField
-            theme={theme}
-            question={question}
-            value={measure?.choice ?? null}
-            left={form.nextKind === 'usable' && question.line !== null ? '線' : null}
-            disabled={busy}
-            onChange={(nextMeasure) => change({ nextMeasure })}
-          />
-          {making === null ? (
-            <UnmakableNote />
-          ) : (
-            <NextWayField value={way} making={making} onChange={(next) => change({ way: next })} />
-          )}
-        </>
-      )}
+      </fieldset>
       <div className="flex flex-col items-start gap-2">
         {notice?.kind === 'failed' && (
-          <div ref={alert} className="w-full">
+          <div ref={alert} tabIndex={-1} className="w-full">
             <Alert tone="bad" title="確定できませんでした。">
               <p>{notice.message}</p>
               <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
@@ -278,7 +317,8 @@ export function OpenAnswerForm({
               type="button"
               disabled={busy}
               onClick={() => {
-                writeOpenDraft(theme, question, {})
+                // ほかの画面で書いた続きは, ここに出ていないので消さない
+                dropOpenDraft(theme, question, touched)
                 onClose(null)
               }}
               className={`text-[15px] ${LINK}`}
@@ -332,7 +372,7 @@ export function LeftDraft({ theme, question }: { theme: Theme; question: Questio
       <button
         type="button"
         onClick={() => {
-          writeOpenDraft(theme, question, {})
+          dropOpenDraft(theme, question, draft)
           setDraft({})
         }}
         className={LINK}

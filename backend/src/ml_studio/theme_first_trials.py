@@ -40,6 +40,7 @@ from ml_studio.theme_store import (
     ThemeStore,
     held_name,
     new_id,
+    open_theme,
 )
 from ml_studio.theme_trials import (
     CONFIRM_FIRST,
@@ -245,7 +246,8 @@ class FirstTrials:
         ----------
         ThemeError
             環境を確かめていなければ 400, 動かせる方策が無いか, 動かせないか,
-            増やせなければ 409, 環境を残せなければ 500
+            増やせないか, 待っている間にほかの画面でテーマが直されていれば 409, 写し
+            ている間にテーマが消されていれば 404, 環境を残せなければ 500
         StageError
             段階が答えない場合
         """
@@ -255,6 +257,9 @@ class FirstTrials:
             self.problems.making[stored.id] if stored else self.locks[problem]
         )
         async with lock:
+            if stored is not None:
+                now = await run_in_threadpool(self.store.read, stored.id)
+                open_theme(now, stored.revision)
             ground = await self.ground(problem)
             if ground is None or ground.evaluation is None:
                 raise ThemeError(409, NOT_TRIAL)
@@ -388,7 +393,7 @@ class FirstTrials:
         Raises
         ----------
         ThemeError
-            書き込めなければ 500
+            書き込めなければ 500. 写している間にテーマが消されていれば 404
         """
         name = held_name(TRIAL_FILE, problem) if stored else TRIAL_FILE
         before = (
@@ -398,12 +403,14 @@ class FirstTrials:
         )
         try:
             await run_in_threadpool(self.store.write_trial, trial, name)
-        except OSError as error:
+        except (OSError, ThemeError) as error:
             await run_in_threadpool(self.store.drop_first, trial.theme)
+            if isinstance(error, ThemeError):
+                raise
             raise ThemeError(500, NOT_KEPT) from error
         if stored is not None:
             # 試した方策の数は, テーマごとに数えているので移さなくてよい
-            await run_in_threadpool(self.store.clear_rows, stored)
+            await run_in_threadpool(self.store.clear_rows, stored.id)
         if before is not None and before.theme != trial.theme:
             # 環境を変えて学習し直しても, 同じ種で試した方策の数は減らさない
             tried = self.store.read_tried(before.theme)

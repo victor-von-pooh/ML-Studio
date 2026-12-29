@@ -30,7 +30,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 import yaml
 from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
@@ -171,6 +171,10 @@ NO_EVALUATION = "何で測るかを入れてください。"
 LOST_ROWS = (
     "評価用に取り分けた行のファイルが無くなりました。画面を開き直して、もう一度"
     "測ってから答えを確定してください。"
+)
+LOST_COPY = (
+    "方策を動かした環境のコピーが無くなりました。画面を開き直して、もう一度"
+    "動かしてから答えを確定してください。"
 )
 UNLISTED = (
     "テーマの一覧を読めませんでした。ML-Studio の保存場所を開けるかを"
@@ -1884,19 +1888,21 @@ class ThemeStore:
         return place
 
     def clear_rows(
-        self, stored: StoredTheme, prefixes: tuple[str, ...] = ("",)
+        self, theme_id: str, prefixes: tuple[str, ...] = ("",)
     ) -> None:
         """
         取り分けた行のフォルダのうち, 記録のどこからも使われていないものを
         消す関数
 
         記録を残す前に止まったものと, 待つのをやめた後に書き終わったものが
-        残るため. 前の答えに残した評価が使うものは消さない
+        残るため. 前の答えに残した評価が使うものは消さない. 呼び出し側がテーマを読
+        んだ後に, 別の問いの答えで確定した行を消さないよう, 今の記録を読み直して決め
+        る
 
         Parameters
         ----------
-        stored: StoredTheme
-            テーマ
+        theme_id: str
+            テーマの識別子. もう無いか読めないテーマでは, 何も消さない
         prefixes: tuple[str, ...] = ("",)
             消すフォルダの名前の頭. 記録に残すフォルダは, 書いてから記録する
             までの間は使われていないように見える. 同じテーマの問題を作っている
@@ -1906,20 +1912,34 @@ class ThemeStore:
         ----------
         None
         """
-        if stored.theme is None:
-            return
-        written = render(stored.theme) + self.held_text(stored.theme)
-        limit = time.time() - LEFTOVER_SECONDS
-        for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
+        dropped: list[Path] = []
+        with self.lock:
             try:
-                old = child.lstat().st_mtime < limit
-            except OSError:
-                continue
-            done = ID_PATTERN.fullmatch(child.name) is not None
-            unused = child.name not in written if done else old
-            unused = unused and child.name.startswith(prefixes)
-            if unused and child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
+                stored = self.read(theme_id)
+            except ThemeError:
+                return
+            if stored.theme is None:
+                return
+            written = render(stored.theme) + self.held_text(stored.theme)
+            limit = time.time() - LEFTOVER_SECONDS
+            for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
+                try:
+                    old = child.lstat().st_mtime < limit
+                except OSError:
+                    continue
+                done = ID_PATTERN.fullmatch(child.name) is not None
+                unused = child.name not in written if done else old
+                unused = unused and child.name.startswith(prefixes)
+                if not unused or not child.is_dir() or child.is_symlink():
+                    continue
+                removing = child.with_name(f".removing-{uuid.uuid4().hex}")
+                with contextlib.suppress(OSError):
+                    child.rename(removing)
+                    dropped.append(removing)
+        # 画像のフォルダは消すのに時間がかかるので, 名前だけを変えておき, ほかの
+        # テーマの書き込みを待たせずに消す
+        for child in dropped:
+            shutil.rmtree(child, ignore_errors=True)
 
     def held_text(self, theme: Theme) -> str:
         """
@@ -2020,11 +2040,45 @@ class ThemeStore:
 
         Raises
         ----------
+        ThemeError
+            write_held と同じ
         OSError
             書き込めない場合
         """
-        path = self.themes_dir / rows.theme / name
-        write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
+        self.write_held(rows, name)
+
+    def write_held(
+        self, made: Union[FirstRows, FirstTrial], name: str
+    ) -> None:
+        """
+        先に取り分けた行か, 先に残した環境の記録を書く関数
+
+        Parameters
+        ----------
+        made: Union[FirstRows, FirstTrial]
+            取り分けた行か, 残した環境
+        name: str
+            記録のファイルの名前. FIRST_FILE と TRIAL_FILE のほかは, もうあるテーマの
+            フォルダに書く
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ThemeError
+            取り分けている間にテーマが消されていれば 404
+        OSError
+            書き込めない場合
+        """
+        path = self.themes_dir / made.theme / name
+        content = made.model_dump_json(indent=2).encode("utf-8")
+        with self.lock:
+            settled = name not in (FIRST_FILE, TRIAL_FILE)
+            if settled and not (path.parent / THEME_FILE).exists():
+                raise ThemeError(404, MISSING_THEME)
+            write_atomic(path, content)
 
     def read_trial(
         self, problem: str, theme_id: Optional[str] = None
@@ -2080,11 +2134,12 @@ class ThemeStore:
 
         Raises
         ----------
+        ThemeError
+            write_held と同じ
         OSError
             書き込めない場合
         """
-        path = self.themes_dir / trial.theme / name
-        write_atomic(path, trial.model_dump_json(indent=2).encode("utf-8"))
+        self.write_held(trial, name)
 
     def read_tried(self, theme_id: str) -> dict[str, list[str]]:
         """
@@ -2156,6 +2211,25 @@ class ThemeStore:
             # 答えを確定した後は, テーマが使っている
             if not (place / THEME_FILE).exists():
                 shutil.rmtree(place, ignore_errors=True)
+
+    def drop_rows(self, theme_id: str, place: Path) -> None:
+        """
+        記録に残らなかった, 行の表か環境の写しを消す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            置いたテーマの識別子
+        place: Path
+            行の表か環境の写しのフォルダ
+
+        Returns
+        ----------
+        None
+        """
+        shutil.rmtree(place, ignore_errors=True)
+        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない
+        self.drop_first(theme_id)
 
     def set_aside(
         self,
@@ -2733,7 +2807,7 @@ class ThemeStore:
         ----------
         ThemeError
             人が見ていた後にテーマが作られたか直されているか, 先に取り分けた
-            行の表が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
+            行の表か先に残した環境が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
             が無い場合, テーマを作るのに目指すことが無い場合, 評価を作るのに評
             価が無い場合は 400.
             ほかは build_question, conclude, write と同じ場合
@@ -2779,6 +2853,8 @@ class ThemeStore:
         with self.lock:
             if rows is not None and not Path(rows.data.source).exists():
                 raise ThemeError(409, worded(LOST_ROWS, data_unit(rows.data)))
+            if trial is not None and not Path(trial.data.source).exists():
+                raise ThemeError(409, LOST_COPY)
             found = self.attached(problem)
             if found is not None:
                 # 見ていたときにテーマが無ければ, 空の文字列で違うものにする
@@ -2915,8 +2991,8 @@ class ThemeStore:
         ----------
         ThemeError
             無い問いは 404. 別の問題が付いているか, 評価を持たないまま答えを確定し
-            ているか, 作っている間に測るものを選び直したか, 引き継いだ評価が消されて
-            いれば 409. ほかは change と同じ場合
+            ているか, 作っている間に測るものを選び直したか, 評価に使う行が取り直された
+            か, 引き継いだ評価が消されていれば 409. ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
@@ -2928,6 +3004,12 @@ class ThemeStore:
                 raise ThemeError(409, CHANGED_THEME)
             # 渡すデータと比べる相手は, 選んだものに合わせて決めてある
             if question.evaluation_choice != choice:
+                raise ThemeError(409, CHANGED_THEME)
+            used = theme.evaluation(question.evaluation or evaluation)
+            made = used.set_aside if used else None
+            taken = passed.evaluation_digest if passed else None
+            # 前の行を除いたデータには, 取り直した行が入っている
+            if taken and (made is None or made.evaluation_digest != taken):
                 raise ThemeError(409, CHANGED_THEME)
             question.problem = problem
             question.evaluation = question.evaluation or evaluation

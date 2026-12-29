@@ -20,7 +20,6 @@
 
 import asyncio
 import logging
-import shutil
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -482,7 +481,8 @@ class Firsts:
         Unmatched
             取り分けられない場合
         ThemeError
-            待っている間に, ほかの画面でテーマが直されていれば 409
+            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
+            間に消されていれば 404
         """
         origin = await read_origin(view, detail)
         theme_id = stored.id if stored else None
@@ -516,7 +516,7 @@ class Firsts:
             await self.record(rows, name)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
             if stored is not None:
-                await run_in_threadpool(self.store.clear_rows, stored)
+                await run_in_threadpool(self.store.clear_rows, stored.id)
             elif found is not None:
                 await run_in_threadpool(self.store.drop_first, found.theme)
 
@@ -625,7 +625,8 @@ class Firsts:
         Unmatched
             取り直せない場合
         ThemeError
-            待っている間に, ほかの画面でテーマが直されていれば 409
+            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
+            間に消されていれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
@@ -654,7 +655,7 @@ class Firsts:
             if self.settled.get(problem) == settled and not lost:
                 return None
             # 前に取り直して確定しなかった行は, もう使わない
-            await run_in_threadpool(self.store.clear_rows, stored)
+            await run_in_threadpool(self.store.clear_rows, stored.id)
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry
@@ -792,6 +793,8 @@ class Firsts:
         ----------
         Unmatched
             書けない場合. 行の表も消す
+        ThemeError
+            取り分けている間にテーマが消されていれば 404. 行の表も消す
         """
         try:
             await run_in_threadpool(self.store.write_first, rows, name)
@@ -832,6 +835,4 @@ class Firsts:
         ----------
         None
         """
-        await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        # まだ確定していなければ, テーマのフォルダも要らない
-        await run_in_threadpool(self.store.drop_first, theme_id)
+        await run_in_threadpool(self.store.drop_rows, theme_id, place)
