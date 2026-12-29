@@ -143,22 +143,26 @@ describe('問いから始める画面', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
-  it.each<[string, Answer]>([
-    ['始められても', [201, openThemeOf()]],
-    ['断られても', [500, { detail: 'ディスクの空きがありません。' }]],
-  ])('始めている間に離れて, 開き直して書き替えたら, 前の返事で%s残す', async (_, answer) => {
-    let reply: (answer: Answer) => void = () => {}
-    open({ 'POST /themes': [new Promise<Answer>((resolve) => (reply = resolve))] })
-    write('目指すこと', '売り切れを減らす')
-    write('最初の問い', text)
-    start()
-    cleanup()
-    open()
-    write('目指すこと', '待ち時間を減らす')
-    await act(async () => reply(answer))
-    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({
-      goal: '待ち時間を減らす',
-      text,
-    })
-  })
+  it.each<[string, string, Answer]>([
+    ['始められても', '目指すこと', [201, openThemeOf()]],
+    ['始められても', '使う範囲', [201, openThemeOf()]],
+    ['始められても', '最初の問い', [201, openThemeOf()]],
+    ['断られても', '目指すこと', [500, { detail: 'ディスクの空きがありません。' }]],
+  ])(
+    '始めている間に離れて, 開き直して書き替えたら, 前の返事で%s残す (%s)',
+    async (_, name, answer) => {
+      let reply: (answer: Answer) => void = () => {}
+      open({ 'POST /themes': [new Promise<Answer>((resolve) => (reply = resolve))] })
+      write('目指すこと', '売り切れを減らす')
+      write('最初の問い', text)
+      start()
+      cleanup()
+      open()
+      write(name, '書き替えた文')
+      const saved = localStorage.getItem(KEY)
+      await act(async () => reply(answer))
+      expect(saved).toContain('書き替えた文')
+      expect(localStorage.getItem(KEY)).toBe(saved)
+    },
+  )
 })

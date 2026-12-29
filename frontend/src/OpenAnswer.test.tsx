@@ -627,4 +627,14 @@ describe('書きかけと, 途中で断られたとき', () => {
     expect(screen.queryByTestId('left-draft')).toBeNull()
     expect(draft()).toBeNull()
   })
+
+  it('問題が付いた後に残った書きかけを消しても, ほかの画面で書いた続きは消さない', async () => {
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: '初め' }))
+    const problem = { id: NEXT_PROBLEM, name: '需要', missing: false }
+    await open([openThemeOf({ questions: [openOf({ problem })] })])
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: '初めと長い続き' }))
+    press('書きかけを消す')
+    expect(screen.queryByTestId('left-draft')).toBeNull()
+    expect(draft()).toEqual({ answer: '初めと長い続き' })
+  })
 })
