@@ -349,7 +349,7 @@ async def split_rows(
     theme, data = open_theme(stored, None), rows.data
     if is_folder(data.source) or is_folder(used.source):
         await run_in_threadpool(
-            store.clear_rows, stored, (WRITING_PREFIX, KEPT_PREFIX)
+            store.clear_rows, stored.id, (WRITING_PREFIX, KEPT_PREFIX)
         )
         place = store.rows_place(stored.path.parent.name, WRITING_PREFIX)
         return await run_in_threadpool(split_folder, made, used, rows, place)

@@ -7,6 +7,7 @@ import {
   isUnsure,
   readStart,
   sendStart,
+  settleStart,
   startErrors,
   writeStart,
   type StartForm,
@@ -60,11 +61,11 @@ export function StartPage({
     setBusy(false)
     if (!reply.ok) {
       unsure.current ||= reply.status === null
-      writeStart(form, unsure.current)
+      settleStart(form, form, unsure.current)
       setFailure(reply.message)
       return
     }
-    writeStart(null)
+    settleStart(form, null)
     if (here.current) onStarted(reply.body.id)
   }
   return (

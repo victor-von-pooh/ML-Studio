@@ -308,7 +308,8 @@ export function OpenAnswerForm({
               type="button"
               disabled={busy}
               onClick={() => {
-                writeOpenDraft(theme, question, {})
+                // ほかの画面で書いた続きは, ここに出ていないので消さない
+                dropOpenDraft(theme, question, touched)
                 onClose(null)
               }}
               className={`text-[15px] ${LINK}`}
@@ -362,7 +363,7 @@ export function LeftDraft({ theme, question }: { theme: Theme; question: Questio
       <button
         type="button"
         onClick={() => {
-          writeOpenDraft(theme, question, {})
+          dropOpenDraft(theme, question, draft)
           setDraft({})
         }}
         className={LINK}

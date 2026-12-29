@@ -408,6 +408,16 @@ describe('書きかけと, 途中で断られたとき', () => {
     expect(draft()).toEqual({ answer: 'ほかの画面の書きかけ' })
   })
 
+  it('書きかけを消して閉じても, ほかの画面で書いた続きは消さない', async () => {
+    await open([openThemeOf()])
+    press('答えを書く')
+    write('分かったこと', '初め')
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: '初めと長い続き' }))
+    press('書きかけを消して閉じる')
+    expect(screen.queryByRole('form')).toBeNull()
+    expect(draft()).toEqual({ answer: '初めと長い続き' })
+  })
+
   it('見直している途中で前の答えと同じ文に戻っても, 書いている欄を消さない', async () => {
     await open([openThemeOf({ questions: [answered()] })])
     press('答えを見直す')

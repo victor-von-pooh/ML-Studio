@@ -147,7 +147,8 @@ def problem_start(
     まだ問題の無いか, 問題の消えた問いに付ける問題が, 何から始まるかを決める関数
 
     問いが評価を持たなければ, 前提をさかのぼって引き継ぐ. 引き継ぐ評価が無いか, 問題
-    が 1 つも作られていなければ, 新しい問題を作る
+    が 1 つも作られていなければ, 新しい問題を作る. 答えた後に問題を外した問いも, 作
+    られたことがあるとみなす. 新しい問題には, 評価に使う行を除かずに入れられるため
 
     Parameters
     ----------
@@ -165,7 +166,7 @@ def problem_start(
     """
     evaluation = question.evaluation or nearest_evaluation(theme, question)
     begun = any(item.problem for item in theme.questions) or any(
-        had_problem(item) for item in ancestors(theme, question)
+        had_problem(item) for item in (question, *ancestors(theme, question))
     )
     if evaluation is None or not begun:
         return Start(None, evaluation)

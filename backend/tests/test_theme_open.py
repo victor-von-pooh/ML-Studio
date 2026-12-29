@@ -1,7 +1,10 @@
 """問題の無い問いからテーマを始めて, 問いだけで次へ進むことのテスト"""
 
+import asyncio
 import json
+import threading
 from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
 
@@ -9,7 +12,7 @@ import pytest
 import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT
+from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import ACCURACY, HELD, SECOND, sent_evidence
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_theme_columns import Widening
@@ -18,11 +21,15 @@ from test_theme_models import Carrying
 from test_theme_outside import table
 from test_theme_rows import read_rows
 from test_theme_trials import FIRST, Trying
+from test_theme_trials import SECOND as LATER
 from test_themes import marks, premise
 
+from ml_studio import theme_first, theme_trials
 from ml_studio.answer_api import NO_SOURCE, NOT_MADE_BLANK
 from ml_studio.theme_api import UNSETTLED
+from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_models import NO_NEW
+from ml_studio.theme_policies import copy_environment
 from ml_studio.theme_records import (
     FORMAT_VERSION,
     NUMBER_LIMITS,
@@ -38,6 +45,7 @@ from ml_studio.theme_store import (
     CHANGED_THEME,
     FIRST_FILE,
     MISSING_QUESTION,
+    MISSING_THEME,
     NO_ANSWER,
     NO_EVALUATION,
     NOTHING_SENT,
@@ -45,6 +53,7 @@ from ml_studio.theme_store import (
     TAKEN_QUESTION,
     TRIAL_FILE,
     USED_EVALUATION,
+    ThemeStore,
     held_name,
 )
 from ml_studio.theme_trials import CONFIRM_FIRST
@@ -1484,6 +1493,342 @@ def test_first_question() -> None:
     assert sources == [(None, None), ("e1", "q2"), ("e1", "q1"), ("e1", "q1")]
 
 
+def relearned(answers: Opening, problem: str) -> None:
+    """
+    答えを確定した後に学習し直して, 別の行を評価に使うモデルができたことにする関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    None
+    """
+    answers.solved = problem
+    answers.turns = {"r-2": 1}
+    answers.bundles = {"result-2": "r-2"}
+    answers.meter.hits["r-2"] = answers.meter.hits["b-1"]
+    later = "2099-01-01T10:00:00+09:00"
+    answers.results = [brief("good"), brief("good", created_at=later)]
+
+
+def confirm_between(
+    monkeypatch: pytest.MonkeyPatch, reached: threading.Event, work: Any
+) -> threading.Event:
+    """
+    答えを書く直前に別の窓の操作を始め, 操作が決めた所まで進んでから書くようにする関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        答えを書く関数の差し替え
+    reached: threading.Event
+        別の窓の操作が, 決めた所まで進んだ合図
+    work: Any
+        別の窓の操作を始める関数
+
+    Returns
+    ----------
+    confirmed: threading.Event
+        答えを書き終えた合図
+    """
+    confirmed, real = threading.Event(), ThemeStore.answer
+
+    def answer(self: ThemeStore, *sent: Any, **extra: Any) -> Any:
+        monkeypatch.setattr(ThemeStore, "answer", real)
+        work()
+        assert reached.wait(20)
+        written = real(self, *sent, **extra)
+        confirmed.set()
+        return written
+
+    monkeypatch.setattr(ThemeStore, "answer", answer)
+
+    return confirmed
+
+
+def test_rows_confirmed_meanwhile(
+    answers: Opening, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    行を取り分けている間に, 別の窓で同じテーマの別の問いの答えを確定しても, その評価に
+    使う行を消さないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを書く関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    theme, problem = answers.grow()
+    more = answers.reply(
+        theme, 0, conclusion=None, next_question={**NEXT, "text": "別の問い"}
+    )
+    made = answers.make(more["theme"], more["next_question"], 201)
+    other = made["questions"][-1]["problem"]["id"]
+    answers.fill(other)
+    sent = {"kind": "usable", "evaluation": answers.chosen(other)}
+    answers.solved = problem
+    split, cut = answers.split, threading.Event()
+    assert split is not None
+    running: list[Future[Any]] = []
+
+    async def wait(bundle: str, body: dict[str, Any]) -> Any:
+        found = await split(bundle, body)
+        cut.set()
+        assert await asyncio.to_thread(confirmed.wait, 20)
+        return found
+
+    with ThreadPoolExecutor(1) as pool:
+
+        def measure() -> None:
+            answers.solved, answers.split = other, wait
+            path = f"/problems/{other}/measurement"
+            running.append(pool.submit(answers.call, "POST", path, sent))
+
+        confirmed = confirm_between(monkeypatch, cut, measure)
+        done = answers.decided(problem, next_question=None)
+        seen = running[0].result(20)
+    assert seen["reason"] is None and seen["measurement"] is not None
+    (evaluation,) = done["theme"]["evaluations"]
+    assert Path(evaluation["data"]["source"]).exists()
+    assert Path(evaluation["set_aside"]["rest"]["source"]).exists()
+
+
+def test_renewed_meanwhile(
+    answers: Opening, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    次の問題を作っている間に, 前の問いの答えを確定し直して評価に使う行が替わったら, 新
+    しい行の入った問題を付けずに断り, 作り直せば除けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを書く関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    _, problem = answers.grow()
+    done = answers.decided(problem, with_problem=False, next_question=NEXT)
+    theme, following = done["theme"], done["next"]["question"]
+    relearned(answers, problem)
+    seen = answers.measured(problem, kind="describe")
+    created, running = threading.Event(), []
+
+    def pause() -> None:
+        created.set()
+        assert confirmed.wait(20)
+
+    with ThreadPoolExecutor(1) as pool:
+
+        def make() -> None:
+            answers.during = pause
+            sent = (theme, following, 409)
+            running.append(pool.submit(answers.make, *sent))
+
+        confirmed = confirm_between(monkeypatch, created, make)
+        after = answers.answer(
+            problem,
+            question=FOLLOWING,
+            conclusion={**CONCLUSION, "evidence": sent_evidence(seen)},
+            measurement=seen["measurement"],
+            next_question=None,
+        )["theme"]
+        assert running[0].result(20) == {"detail": CHANGED_THEME}
+    answers.during = None
+    assert list(answers.problems) == [PROBLEM, problem]
+    assert answers.rows_of(after) != answers.rows_of(theme)
+
+    made = answers.make(after, following, 201)
+    held = answers.rows_of(made)
+    learned = answers.data_of(made["questions"][-1]["problem"]["id"])
+    assert held and not [row for row in learned if row in held]
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_deleted_while_cutting(answers: Opening, again: bool) -> None:
+    """
+    行を取り分けている間にテーマを消しても, データの写しが残らないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+    again: bool
+        答えを確定した後に学習し直して, 行を取り直しているか
+
+    Returns
+    ----------
+    None
+    """
+    theme, problem = answers.grow()
+    sent: dict[str, Any] = {"kind": "usable"}
+    if again:
+        theme = answers.decided(problem, next_question=None)["theme"]
+        relearned(answers, problem)
+        sent = {"kind": "describe"}
+    else:
+        sent["evaluation"] = answers.chosen(problem)
+    split = answers.split
+    assert split is not None
+    path = f"/themes/{theme['id']}?revision={theme['revision']}"
+
+    async def drop(bundle: str, body: dict[str, Any]) -> Any:
+        await asyncio.to_thread(answers.call, "DELETE", path)
+        return await split(bundle, body)
+
+    answers.split = drop
+    refused = answers.call(
+        "POST", f"/problems/{problem}/measurement", sent, 404
+    )
+    assert refused == {"detail": MISSING_THEME}
+    assert list(answers.directory.iterdir()) == []
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_edited_before_cutting(
+    answers: Opening, monkeypatch: pytest.MonkeyPatch, again: bool
+) -> None:
+    """
+    行を取り分ける番を待っている間に, 別の窓でテーマが直されていたら, 取り分けずに断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        取り分ける前に読むものの差し替え
+    again: bool
+        答えを確定した後に学習し直して, 行を取り直すか
+
+    Returns
+    ----------
+    None
+    """
+    theme, problem = answers.grow()
+    sent: dict[str, Any] = {"kind": "usable"}
+    if again:
+        theme = answers.decided(problem, next_question=None)["theme"]
+        relearned(answers, problem)
+        sent = {"kind": "describe"}
+    else:
+        sent["evaluation"] = answers.chosen(problem)
+    real, asked = theme_first.read_origin, len(answers.asked)
+    body = {"goal": "別の目的", "revision": theme["revision"]}
+
+    async def edit(*given: Any) -> Any:
+        path = f"/themes/{theme['id']}"
+        await asyncio.to_thread(answers.call, "PUT", path, body)
+        return await real(*given)
+
+    monkeypatch.setattr(theme_first, "read_origin", edit)
+    refused = answers.call(
+        "POST", f"/problems/{problem}/measurement", sent, 409
+    )
+    assert refused == {"detail": CHANGED_THEME}
+    assert len(answers.asked) == asked
+
+
+def test_cutting_waits(answers: Opening) -> None:
+    """
+    行を取り分けて記録するまでの間は, 同じテーマのほかの問いの問題を作り始めず, 記録す
+    る前の行を消さないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    # 1 つ目の評価は, まだ行を取り分けていない. 次の問題を作るときに取り分ける
+    theme, problem = answers.grow()
+    split, answers.split = answers.split, None
+    assert split is not None
+    evidence = [{"kind": "result", "id": RESULT, "problem": problem}]
+    done = answers.decided(
+        problem,
+        conclusion={**CONCLUSION, "evidence": evidence},
+        next_question=NEXT,
+        with_problem=False,
+    )
+    following = done["next"]["question"]
+    more = answers.reply(
+        done["theme"],
+        0,
+        conclusion=None,
+        next_question={**NEXT, "text": "別の問い"},
+    )
+    theme = answers.make(more["theme"], more["next_question"], 201)
+    other = theme["questions"][-1]["problem"]["id"]
+    answers.fill(other)
+    running: list[Future[Any]] = []
+    with ThreadPoolExecutor(1) as pool:
+
+        async def cut(bundle: str, body: dict[str, Any]) -> Any:
+            answers.split = split
+            found = await split(bundle, body)
+            running.append(pool.submit(answers.make, theme, following, 201))
+            # 待たなければ, この間に使われていない行として消される
+            await asyncio.sleep(0.5)
+            assert not running[0].done()
+            assert Path(found["evaluation"]["path"]).exists()
+            return found
+
+        answers.split = cut
+        seen = answers.tried(other)
+        assert (seen["reason"], len(running)) == (None, 1)
+        made = running[0].result(20)
+    record = answers.directory / theme["id"] / held_name(FIRST_FILE, other)
+    held = json.loads(record.read_text("utf-8"))["data"]["source"]
+    assert Path(held).exists()
+    assert made["evaluations"][0]["set_aside"] is not None
+
+
+def test_detached_remake(answers: Opening) -> None:
+    """
+    モデルで答えた後に問題を外した問いでは, 評価に使う行を除いていない空の問題を作らな
+    いことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    _, problem = answers.grow()
+    theme = answers.decided(problem, next_question=None)["theme"]
+    question = theme["questions"][-1]
+    keys = ("text", "kind", "evaluation", "premises")
+    path = f"/themes/{theme['id']}/questions/{question['id']}"
+    sent = {key: question[key] for key in keys}
+    theme = answers.call("PUT", path, {**sent, "revision": theme["revision"]})
+    assert theme["questions"][-1]["problem"] is None
+    refused = answers.make(theme, question["id"], 409)
+    assert refused == {"detail": NO_SOURCE}
+    assert list(answers.problems) == [PROBLEM, problem]
+
+
 class Moving(Trying):
     """問題の無い問いから始めて, 方策を学習する人"""
 
@@ -1501,6 +1846,232 @@ class Moving(Trying):
             段階の API
         """
         return add_blank(self, super().problem_stage())
+
+    def branch(self) -> tuple[dict[str, Any], str, str]:
+        """
+        問題の無い 1 つ目の問いから枝分かれした, 評価の決まっていない方策の問題を 2 つ作
+        る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        branched: tuple[dict[str, Any], str, str]
+            テーマと, 2 つの問題の識別子
+        """
+        start = {"goal": "転ばずに歩く", "question": ASKED}
+        theme = self.call("POST", "/themes", start, 201)
+        base = f"/themes/{theme['id']}/questions"
+        first = theme["questions"][0]["id"]
+        made: list[str] = []
+        for text in ("今の報酬でよいか", "別の報酬ならよいか"):
+            sent = {
+                "revision": theme["revision"],
+                "question": ASKED,
+                "conclusion": None if made else FOUND,
+                "next_question": {**FOLLOWING, "text": text},
+            }
+            done = self.call("POST", f"{base}/{first}/answer", sent, 201)
+            theme = self.call(
+                "POST",
+                f"{base}/{done['next_question']}/problem",
+                {"revision": done["theme"]["revision"]},
+                201,
+            )
+            made.append(str(theme["questions"][-1]["problem"]["id"]))
+
+        return theme, made[0], made[1]
+
+    def decided(self, problem: str, **sent: Any) -> dict[str, Any]:
+        """
+        動かした方策を見て, 評価の決まっていない問いの答えを確定する関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        **sent: Any
+            問い方と線
+
+        Returns
+        ----------
+        theme: dict[str, Any]
+            確定したテーマ
+        """
+        seen = self.seen(problem, **sent)
+        done = self.answer(
+            problem,
+            evaluation=self.draft(problem)["draft"]["evaluation"],
+            question={**FOLLOWING, "line": sent["line"]},
+            conclusion={
+                "answer": seen["draft"]["answer"],
+                "verdict": seen["verdicts"][0],
+                "evidence": sent_evidence(seen),
+                "limits": [],
+            },
+            next_question=None,
+            measurement=seen["measurement"],
+        )
+
+        return dict(done["theme"])
+
+
+@pytest.fixture
+def moving(tmp_path: Path) -> Iterator[Moving]:
+    """
+    一時ディレクトリを保存場所にした, 方策を学習する人を作る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Yields
+    ----------
+    moving: Moving
+        利用者
+    """
+    made = Moving(tmp_path / "studio" / "themes")
+    with made.client:
+        yield made
+
+
+def test_policy_confirmed_meanwhile(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    方策の環境を写している間に, 別の窓で同じテーマの別の問いの答えを確定しても, その評
+    価に使う環境を消さないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えを書く関数と, 環境を写す関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    _, problem, other = moving.branch()
+    moving.learned = [(FIRST, problem), (LATER, other)]
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.5}
+    moving.run(problem, simulator=True, **sent)
+    copied = threading.Event()
+
+    def copy(source: Path, place: Path) -> None:
+        copy_environment(source, place)
+        copied.set()
+        assert confirmed.wait(20)
+
+    running: list[Future[Any]] = []
+    with ThreadPoolExecutor(1) as pool:
+
+        def start() -> None:
+            monkeypatch.setattr(theme_trials, "copy_environment", copy)
+            body = {"simulator": True, **sent}
+            running.append(pool.submit(moving.run, other, **body))
+
+        confirmed = confirm_between(monkeypatch, copied, start)
+        theme = moving.decided(problem, **sent)
+        running[0].result(20)
+    (evaluation,) = theme["evaluations"]
+    assert Path(evaluation["data"]["source"]).is_dir()
+    assert moving.seen(other, **sent)["trials"]["state"] == "done"
+
+
+def test_policy_kept(moving: Moving) -> None:
+    """
+    環境を変えて学習し直したら, 使わなくなった環境だけを消し, 増やした回数は答えを確定
+    した後も残ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme, problem, other = moving.branch()
+    place = moving.directory / theme["id"]
+    sent: dict[str, Any] = {"kind": "usable", "line": 0.9}
+
+    def kept(name: str) -> Path:
+        record = place / held_name(TRIAL_FILE, name)
+        return Path(json.loads(record.read_text("utf-8"))["data"]["source"])
+
+    moving.learned = [(FIRST, problem), (FIRST, other)]
+    for name in (problem, other):
+        moving.run(name, simulator=True, **sent)
+    before, beside = kept(problem), kept(other)
+    moving.change("d" * 64)
+    moving.finishes[LATER] = "2099-01-01T00:00:00+09:00"
+    moving.learned.append((LATER, problem))
+    moving.losses[LATER] = 6
+    moving.run(problem, simulator=True, **sent)
+    after = kept(problem)
+    assert after.is_dir() and beside.is_dir() and not before.exists()
+
+    assert moving.seen(problem, **sent)["trials"]["more"] == 400
+    moving.run(problem, more=True, **sent)
+    seen = moving.seen(problem, **sent)
+    theme = moving.decided(problem, **sent)
+    asked = [item["episodes"] for item in theme["questions"]]
+    assert asked == [None, 400, None]
+    again = moving.seen(problem, **sent)
+    assert again["trials"]["episodes"] == 400
+    assert again["measurement"] == seen["measurement"]
+
+
+def test_policy_theme_changed(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    方策を動かし始める番を待つ間にテーマが直されていれば断り, 環境を写している間にテー
+    マが消されていれば, 写した環境を残さないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        動かし始める関数と, 環境を写す関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    theme, problem, _ = moving.branch()
+    moving.learned = [(FIRST, problem)]
+    sent = {"kind": "usable", "line": 0.5, "simulator": True}
+    path = f"/themes/{theme['id']}"
+    body = {"goal": "別の目的", "revision": theme["revision"]}
+    real = FirstTrials.start
+
+    async def edit(self: FirstTrials, *given: Any) -> None:
+        await asyncio.to_thread(moving.call, "PUT", path, body)
+        await real(self, *given)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FirstTrials, "start", edit)
+        refused = moving.run(problem, 409, **sent)
+    assert refused == {"detail": CHANGED_THEME} and moving.started == []
+
+    (theme,) = moving.themes()
+
+    def drop(source: Path, place: Path) -> None:
+        moving.call("DELETE", f"{path}?revision={theme['revision']}")
+        copy_environment(source, place)
+
+    monkeypatch.setattr(theme_trials, "copy_environment", drop)
+    refused = moving.run(problem, 404, **sent)
+    assert refused == {"detail": MISSING_THEME}
+    assert moving.folders() == [] and moving.started == []
 
 
 def test_open_policy(tmp_path: Path) -> None:

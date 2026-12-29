@@ -52,6 +52,19 @@ export const writeStart = (form: StartForm | null, unsure = false): void =>
     form === null ? null : JSON.stringify(unsure ? { ...form, unsure } : form),
   )
 
+/**
+ * 返事に合わせて, 送った書きかけを消すか残し直す. 送っている間に画面を開き直して別の内容を書いていれば, 触らずに残す
+ *
+ * @param sent - 送った欄の値
+ * @param next - 残す欄の値 (null なら消す)
+ * @param unsure - 送ったが返事が届かず, 始められたかが分からないか
+ */
+export function settleStart(sent: StartForm, next: StartForm | null, unsure = false): void {
+  const kept = readStart()
+  const same = kept.goal === sent.goal && kept.scope === sent.scope && kept.text === sent.text
+  if (same) writeStart(next, unsure)
+}
+
 /** 足りない欄と, 何を書けばよいかの文 (足りていれば空) */
 export const startErrors = (form: StartForm): Partial<StartForm> => ({
   ...(form.goal.trim() === '' ? { goal: '目指すことを書いてください。' } : {}),
