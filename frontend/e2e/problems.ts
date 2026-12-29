@@ -12,6 +12,12 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export const STAGE_SHOWN = { timeout: 20_000 }
 
 /**
+ * ホームが出るのを待つ時間. 一覧は全ての問題の 5 つの段階の進みを読んでから出るので, 問題の数だけ時間が
+ * かかる. journey は 1 つの保存場所に 30 件ほど作り, 後ろのテストほど長く待つ
+ */
+export const HOME_SHOWN = { timeout: 60_000 }
+
+/**
  * 識別子の問題の名前を問題の設定の段階の API から読む. ML-Studio の保存場所は起動のときに 1 度だけ消すので,
  * やり直しや先に流れたテストが同じ問題を作っていると, 名前に「 (2)」などが付く. 名前を
  * 決め打ちにせず, 開いた問題の名前で確かめるために使う
@@ -36,7 +42,7 @@ export async function openStudio(page: Page): Promise<void> {
   await expect(page).toHaveURL(HOME_URL)
   await expect(
     page.getByRole('heading', { level: 1, name: /^(問題の一覧|ML-Studio へようこそ)$/ }),
-  ).toBeVisible(STAGE_SHOWN)
+  ).toBeVisible(HOME_SHOWN)
 }
 
 /**
@@ -282,21 +288,64 @@ export async function openResultDetails(page: Page) {
 }
 
 /**
+ * 読み直しの間だけ押せなくなるボタンを, 押せるときに押す. Playwright の click は, 押せると見てから押すまでに
+ * 間があり, その間に読み直しが始まると, 押したことが無くなる. 見えていて覆われていないことを確かめた後に, 押せる
+ * かを見て押すまでを画面の中の 1 つの処理で行う. 押せない間は待つ. 押せるのに何も起きない不具合は, 押した後の
+ * 画面を確かめる所で落ちる
+ */
+export async function pressEnabled(button: Locator): Promise<void> {
+  await expect(async () => {
+    // 全体の上限より短く切る (押せないまま落ちたときに, 押せない理由がログに残るように)
+    await button.click({ trial: true, timeout: 5_000 })
+    // 人が押すときと同じく, 書いている欄から先に離れる (離れたときに保存する欄があるため)
+    await button.focus()
+    const pressed = await button.evaluate((element: HTMLButtonElement) => {
+      if (!element.isConnected || element.matches(':disabled')) return false
+      element.click()
+      return true
+    })
+    expect(pressed, 'ボタンを押せないままです').toBe(true)
+  }).toPass({ timeout: 60_000 })
+}
+
+/**
+ * データの画面の「学習のプロジェクトへ書き出す」を押す. 手順を作るか保存した直後は, 画面が問題の設定を読み直し,
+ * その間だけ押せない
+ */
+export async function pressExport(page: Page): Promise<void> {
+  await pressEnabled(
+    page
+      .getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+      .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }),
+  )
+}
+
+/**
  * 学習のプロジェクトに, ML-Studio の Python を呼ぶだけの環境 (`.venv/bin/python`) を置く.
  * 学習・評価の段階の「学習を開始」は, プロジェクトの `.venv` が無ければ作ってから始める.
  * 作ると依存をネットワークから取得して重くなるので, E2E テストでは作らずに ML-Studio の
  * Python で学習する. 環境を作る流れは ML-Dashboard の単体テストで確かめる (ML-Dashboard の
  * e2e は知らせの文だけ). ML-Studio の環境は uv と同じく UV_PROJECT_ENVIRONMENT があればそこを,
- * 無ければ backend/.venv を使う (e2e/serve.sh の uv run が使う環境と同じ Python で学習するため)
+ * 無ければ backend/.venv を使う (e2e/serve.sh の uv run が使う環境と同じ Python で学習するため).
+ * hold を渡すと, その場所にファイルがある間は学習を始めない. 学習を待つ間の画面を確かめるテストで, 確かめる前に
+ * 学習が終わらないようにするために使う (環境の確認など, ほかの呼び出しは止めない)
  */
-export function placeTrainingPython(projectDir: string): void {
+export function placeTrainingPython(projectDir: string, hold?: string): void {
   const backend = path.resolve(import.meta.dirname, '..', '..', 'backend')
   const environment = path.resolve(backend, process.env.UV_PROJECT_ENVIRONMENT || '.venv')
   const python = path.join(environment, 'bin', 'python')
   const bin = path.join(projectDir, '.venv', 'bin')
   mkdirSync(bin, { recursive: true })
   const wrapper = path.join(bin, 'python')
-  writeFileSync(wrapper, `#!/bin/sh\nexec "${python}" "$@"\n`)
+  // 学習は `python train.py --experiment ...` で始まる. テストが途中で落ちても残り続けないよう, 5 分で始める
+  const waiting = hold
+    ? `if [ "$1" = train.py ]; then
+  left=3000
+  while [ -e "${hold}" ] && [ $left -gt 0 ]; do sleep 0.1; left=$((left - 1)); done
+fi
+`
+    : ''
+  writeFileSync(wrapper, `#!/bin/sh\n${waiting}exec "${python}" "$@"\n`)
   chmodSync(wrapper, 0o755)
 }
 
@@ -403,9 +452,7 @@ export async function sampleWithModel(page: Page): Promise<string> {
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

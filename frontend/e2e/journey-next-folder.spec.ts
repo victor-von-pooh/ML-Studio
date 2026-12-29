@@ -10,6 +10,7 @@ import {
   openProblemStage,
   openSample,
   placeTrainingPython,
+  pressExport,
   PROBLEM_STORE,
   problemName,
   proceedToStage,
@@ -53,9 +54,7 @@ async function solve(page: Page, id: string, name: string, projectDir: string, a
   else await page.getByRole('button', { name: '分析から作る', exact: true }).click()
   await expect(page.getByText('1 件ごとの前処理 (2)', { exact: true })).toBeVisible(STAGE_SHOWN)
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

@@ -11,6 +11,7 @@ import {
   openResultDetails,
   openStudio,
   placeTrainingPython,
+  pressExport,
   proceedToStage,
   reachBundle,
   RED_VERDICT_NAME,
@@ -344,9 +345,7 @@ export async function runTextJourney(page: Page, journey: TextJourney): Promise<
   await expect(align).toHaveCount(0)
   await expect(targetCard.getByText('1 件ごとの前処理と同じモデルです。')).toBeVisible()
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 60_000 },

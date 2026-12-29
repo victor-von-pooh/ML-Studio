@@ -20,6 +20,7 @@ import {
   openFold,
   modelDecide,
   openModelEditor,
+  pressExport,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -123,9 +124,7 @@ test('効果を見積もる (uplift) を 5 つの段階で通す', async ({ page
   await expect(
     page.getByRole('button', { name: /^処置の後に決まる列 \(used\) を削除する手順を足す$/ }),
   ).toHaveCount(0)
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

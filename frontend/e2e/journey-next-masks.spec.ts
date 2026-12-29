@@ -10,6 +10,7 @@ import {
   openProblemStage,
   openSample,
   placeTrainingPython,
+  pressEnabled,
   PROBLEM_STORE,
   problemName,
   proceedToStage,
@@ -59,11 +60,12 @@ async function solve(page: Page, id: string, name: string, projectDir: string, a
   if (again) await expect(classes).toHaveValue(/1: 丸\n2: 四角/, { timeout: 30_000 })
   else await classes.fill('0: 背景\n1: 丸\n2: 四角')
   // 「次にすること」にも同じ名前のボタンがあるので, 書き出しの画面の中で押す
-  await page
-    .getByRole('main')
-    .last()
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressEnabled(
+    page
+      .getByRole('main')
+      .last()
+      .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }),
+  )
   await expect(page.getByText('問題の設定に反映しました。')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`), { timeout: 30_000 })

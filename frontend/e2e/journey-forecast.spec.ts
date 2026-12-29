@@ -17,6 +17,7 @@ import {
   expectRecipeOpened,
   openFold,
   modelDecide,
+  pressExport,
 } from './problems.ts'
 import { expectMarks } from './stage-marks.ts'
 
@@ -170,9 +171,7 @@ test('時系列の予測を 5 つの段階で通す', async ({ page }) => {
   await expect(steps.getByText('ラグと移動平均', { exact: true })).toBeVisible()
   await expect(steps.getByText('目的変数を先へずらす', { exact: true })).toBeVisible()
   await expect(steps.getByText(/^何期先 3,/)).toBeVisible()
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },
