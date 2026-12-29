@@ -3,6 +3,8 @@ import type { Sides } from '../lib/sides'
 import type {
   Conclusion,
   Evaluation,
+  LayerSource,
+  MeasuredTable,
   NextChoice,
   Numbers,
   NumbersEvidence,
@@ -76,20 +78,75 @@ export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
     { name: '駅前', value: 12, low: 9, high: 15, count: 31 },
     { name: '郊外', value: 1204.5, low: null, high: null, count: null },
   ],
+  source: null,
   ...changed,
 })
+
+/** 層ごとに測った表の元 */
+export const layerSourceOf = (changed: Partial<LayerSource> = {}): LayerSource => ({
+  id: 'a'.repeat(32),
+  model: {
+    name: 'someone/speech',
+    revision: 'main',
+    commit: 'c0ffee1234567',
+    bundle: null,
+    title: null,
+  },
+  data: { source: '/data/voices', loader: 'audio_folder', options: { sample_rate: 16000 } },
+  target: '高さ',
+  best: '層 8',
+  even: ['層 12'],
+  layer: { name: '層 8', node: null, layer: 8 },
+  notes: ['公開のモデルが何で学習したかは分かりません。', '2 個の層から選びました。'],
+  ...changed,
+})
+
+/** 層ごとに測った数の表 */
+export const layersOf = (
+  source: Partial<LayerSource> = {},
+  changed: Partial<Numbers> = {},
+): MeasuredTable => ({
+  ...tableOf({
+    what: '層ごとの高さの誤差',
+    how: 'どの層も同じ分け方で測った',
+    origin: 'layers',
+    unit: null,
+    counted: '人',
+    rows: [
+      { name: '層 0', value: 40, low: 36, high: 44, count: 200 },
+      { name: '層 8', value: 12, low: 10, high: 14, count: 200 },
+      { name: '層 12', value: 13, low: 11, high: 15, count: 200 },
+    ],
+    ...changed,
+  }),
+  source: layerSourceOf(source),
+})
+
+/** 層ごとに測った表と同じ測定の, 比べる相手の表 (選ぶ層が無いので, 元の後ろの項目は空) */
+export const baselineOf = (source: Partial<LayerSource> = {}): MeasuredTable =>
+  layersOf(
+    { best: null, even: [], layer: null, notes: [], ...source },
+    {
+      what: '比べる相手の値',
+      rows: [{ name: '中身を見ない答え', value: 52, low: 48, high: 56, count: 200 }],
+    },
+  )
 
 /** 問題を作ったときに渡した行のうち, ほかの評価に使う行のこと (評価が 1 つのテーマの値) */
 export const NO_OTHERS = { dropped_rows: null, left: null }
 
-/** 数の表の根拠 */
-export const numbersOf = (changed: Partial<Numbers> = {}): NumbersEvidence => ({
+/** 渡した数の表の根拠 */
+export const evidenceWith = (numbers: Numbers): NumbersEvidence => ({
   kind: 'numbers',
   id: null,
   problem: null,
   text: null,
-  numbers: tableOf(changed),
+  numbers,
 })
+
+/** 使う人が書いた数の表の根拠 */
+export const numbersOf = (changed: Partial<Numbers> = {}): NumbersEvidence =>
+  evidenceWith(tableOf(changed))
 
 /** 1 つ目の問いの答え */
 export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => ({

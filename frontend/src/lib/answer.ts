@@ -1,14 +1,15 @@
 import type { ScreenNames } from './names'
 import {
+  answerTableOf,
+  hasTableErrors,
+  isAnswerTable,
   isBlankForm,
-  isNumbersForm,
   isSameTables,
-  numbersBody,
-  numbersErrors,
+  measuredNotes,
   numbersEvidence,
-  numbersFormOf,
+  settledTable,
   tableLimits,
-  type NumbersForm,
+  type AnswerTable,
 } from './numbers'
 import type { Sides, Ways } from './sides'
 import { readStorage, writeStorage } from './storage'
@@ -304,7 +305,7 @@ export interface AnswerForm {
   answer: string
   verdict: AnswerVerdict | null
   /** 答えの元にした数の表 (「どうなっているか」だけで送る) */
-  tables: NumbersForm[]
+  tables: AnswerTable[]
   limits: string[]
   /** 次の問いに引き継ぐモデル (使う人が選んでいなければ null) */
   pick: ModelPick | null
@@ -569,8 +570,8 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
-    // 人が書いた数は, 推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
-    tables: tablesOf(previousOf(source)?.evidence ?? []).map(numbersFormOf),
+    // 人が書いた数と, 層ごとに測った数は, 推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
+    tables: tablesOf(previousOf(source)?.evidence ?? []).map(answerTableOf),
     limits:
       kept === null
         ? draft.limits
@@ -946,11 +947,11 @@ function askedBody(source: AnswerSource, form: AnswerForm) {
 }
 
 /** 送る数の表 (数で答えるのは「どうなっているか」だけなので, ほかの問い方では空) */
-const sentTables = ({ kind, tables }: AnswerForm): NumbersForm[] =>
+const sentTables = ({ kind, tables }: AnswerForm): AnswerTable[] =>
   kind === 'describe' ? tables : []
 
 /**
- * 数の表のある答えの限界に必ず残す文を, 画面の元の値に重ねる. 書いた数に合わせて, 残す文が替わる
+ * 数の表のある答えの限界に必ず残す文を, 画面の元の値に重ねる. 答えに添える数の表に合わせて, 残す文が替わる
  *
  * @param source - 画面の元の値
  * @param draft - 書きかけ
@@ -963,8 +964,11 @@ export function withTableLimits(
 ): AnswerSource {
   const texts = names?.number_limits
   if (texts === undefined) return source
-  const all = Object.values(texts)
-  const needed = tableLimits(sentTables(formOf(source, draft)), texts)
+  const tables = sentTables(formOf(source, draft))
+  // 測った側の知らせは表ごとに違うので, 前の答えの表のものも, 使う人が書いた限界と見分けられるようにする
+  const before = tablesOf(previousOf(source)?.evidence ?? [])
+  const all = [...Object.values(texts), ...measuredNotes([...before, ...tables])]
+  const needed = tableLimits(tables, texts)
   return {
     ...source,
     fixed: [...source.fixed, ...needed],
@@ -977,7 +981,7 @@ export function withTableLimits(
  * 答えを変えたかを見るために, 限界を, 使う人が書いた文と, 必ず残す文に分ける
  *
  * 名前の表を読めないまま確定すると, 必ず残す文の並びが画面と違うので, 必ず残す文は並びを比べない. 数の表の文は,
- * 書いた数だけで決まるので, 数を比べれば足りる
+ * 数の表だけで決まるので, 数の表を比べれば足りる
  */
 export function limitParts(
   { fixed, table_limits }: Pick<AnswerSource, 'fixed' | 'table_limits'>,
@@ -997,7 +1001,7 @@ export const limitsBody = (fixed: string[], written: string[]): string[] => [
   ),
 ]
 
-/** 書いたのに, 問い方が違うので送らない数の表があるか */
+/** 答えに添えたのに, 問い方が違うので送らない数の表があるか */
 export const hasUnsentTables = (form: AnswerForm): boolean =>
   sentTables(form).length === 0 && !form.tables.every(isBlankForm)
 
@@ -1133,11 +1137,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
       need('verdict', verdictOf(source, form) !== null, '答えを選んでください。')
     need('answer', !stale, '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。')
     need('answer', form.answer.trim() !== '', '答えを書いてください。')
-    need(
-      'tables',
-      sentTables(form).every((table) => numbersErrors(table) === null),
-      '数の表に、直してほしい所があります。',
-    )
+    need('tables', !hasTableErrors(sentTables(form)), '数の表に、直してほしい所があります。')
   }
   if (held || isUnchanged(source, form))
     need('nextText', form.nextText.trim() !== '', '次の問いを書いてください。')
@@ -1209,10 +1209,7 @@ export const answerValues = (
   item.answer,
   item.verdict,
   item.evidence.map((one) =>
-    one.kind === 'numbers'
-      ? // 書いていない項目の有る無しをそろえる
-        numbersBody(numbersFormOf(one.numbers))
-      : [one.kind, one.id, one.text],
+    one.kind === 'numbers' ? settledTable(one.numbers) : [one.kind, one.id, one.text],
   ),
 ]
 
@@ -1413,7 +1410,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     margin: text,
     answer: text,
     verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
-    tables: (value: unknown) => Array.isArray(value) && value.every(isNumbersForm),
+    tables: (value: unknown) => Array.isArray(value) && value.every(isAnswerTable),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
     pick: (value: unknown) => MODEL_PICKS.some((item) => item === value),
     nextText: text,

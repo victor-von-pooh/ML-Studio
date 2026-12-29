@@ -27,9 +27,12 @@ export interface ScreenNames {
   answer_verdicts?: NameTable
   /** 根拠の種類 (実験, 推論の結果) */
   evidence_kinds?: NameTable
-  /** 数の表の数がどこから来たか (手で入れた数) */
+  /** 数の表の数がどこから来たか (手で入れた数, 層ごとに測った数) */
   number_origins?: NameTable
-  /** 数の表のある答えの限界に, 必ず残す文 (キーは当てはまるとき. origin はいつも, range は幅の無い行, count は件数の無い行) */
+  /**
+   * 数の表のある答えの限界に, 必ず残す文. キーは当てはまるとき (origin は手で入れた表だけ, mixed は測った表も一緒に
+   * あるとき, range は幅の無い行, count は件数の無い行)
+   */
   number_limits?: NameTable
   /** 次の問いに引き継ぐモデル (新しいモデル, 前のモデル) */
   model_picks?: NameTable

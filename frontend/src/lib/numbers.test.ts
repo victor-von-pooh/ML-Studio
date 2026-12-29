@@ -1,12 +1,27 @@
-import { FIRST, conclusionOf, firstOf, secondOf, tableOf, themeOf } from '../test/themes'
+import {
+  FIRST,
+  baselineOf,
+  conclusionOf,
+  evidenceWith,
+  firstOf,
+  layerSourceOf,
+  layersOf,
+  secondOf,
+  tableOf,
+  themeOf,
+} from '../test/themes'
 import {
   EMPTY_LINE,
   EMPTY_NUMBERS,
+  answerTableOf,
+  hasTableErrors,
+  isAnswerTable,
   isBlankForm,
   isNumbersForm,
   isSameTables,
   isTableText,
   joinPasted,
+  measuredNotes,
   numbersBody,
   numbersErrors,
   numbersEvidence,
@@ -491,6 +506,83 @@ describe('数の表の欄', () => {
     expect(isNumbersForm(null)).toBe(false)
     expect(isNumbersForm({ ...formOf(), rows: null })).toBe(false)
     expect(isNumbersForm({ ...formOf(), rows: [{ name: '駅前', value: 3 }] })).toBe(false)
+  })
+})
+
+describe('ML-Studio が測った数の表', () => {
+  it('欄の値にせずに持ち, どこから来た数かと, 選んだ層まで, 残っているままの形で送る', () => {
+    const tables = [layersOf(), tableOf(), baselineOf()].map(answerTableOf)
+    expect(tables).toEqual([layersOf(), formOf(), baselineOf()])
+    expect(numbersEvidence(tables)).toEqual([layersOf(), tableOf(), baselineOf()].map(evidenceWith))
+  })
+
+  it('選んだ層だけを替えても, 前の答えと同じ表とはしない', () => {
+    const kept = [layersOf(), baselineOf()]
+    expect(isSameTables(kept, kept)).toBe(true)
+    const other = layersOf({ layer: { name: '層 12', node: null, layer: 12 } })
+    expect(isSameTables([other, baselineOf()], kept)).toBe(false)
+    expect(isSameTables([layersOf()], kept)).toBe(false)
+  })
+
+  it('直せないので足りない所は見ず, 書いた表の足りない所だけを見つける', () => {
+    const long = Array.from({ length: 201 }, () => ({ ...layersOf().rows[0]! }))
+    const measured = layersOf({}, { rows: long })
+    expect(hasTableErrors([measured, formOf()])).toBe(false)
+    expect(hasTableErrors([measured, EMPTY_NUMBERS])).toBe(true)
+    expect(isBlankForm(measured)).toBe(false)
+  })
+
+  it('必ず残す限界は, 測った側の知らせを必ず入れ, 確かめていないことは書いた表だけに付ける', () => {
+    const texts = {
+      origin: '手で入れた',
+      mixed: '一部は手で入れた',
+      range: '幅が無い',
+      count: '件数が無い',
+    }
+    const notes = layerSourceOf().notes
+    const written = formOf({ rows: [line('駅前', '3', '1', '4', '31')] })
+    expect(tableLimits([layersOf(), baselineOf()], texts)).toEqual(notes)
+    expect(tableLimits([layersOf(), written], texts)).toEqual(['一部は手で入れた', ...notes])
+    expect(tableLimits([written], texts)).toEqual(['手で入れた'])
+    // 何も書いていない表を足しただけでは, 手で入れた数があるとは言わない
+    expect(tableLimits([layersOf(), EMPTY_NUMBERS], texts)).toEqual(notes)
+    const [row] = layersOf().rows
+    const bare = (changed: object) => layersOf({}, { rows: [{ ...row!, ...changed }] })
+    expect(tableLimits([bare({ low: null, high: null })], texts)).toEqual(['幅が無い', ...notes])
+    expect(tableLimits([bare({ count: null })], texts)).toEqual(['件数が無い', ...notes])
+    // 名前の表を読めなくても, 知らせは表に付いているので出せる
+    expect(tableLimits([layersOf()], {})).toEqual(notes)
+  })
+
+  it('同じ知らせは 1 つにまとめる', () => {
+    const [first, ...rest] = layerSourceOf().notes
+    const other = layersOf({ id: 'b'.repeat(32), notes: [first!, '別の知らせ'] })
+    expect(measuredNotes([layersOf(), other, formOf()])).toEqual([first, ...rest, '別の知らせ'])
+  })
+
+  it('残した書きかけのうち, 測った表の形でないものを見分ける', () => {
+    expect([layersOf(), baselineOf(), formOf()].every(isAnswerTable)).toBe(true)
+    const bundle = { name: null, revision: null, commit: null, bundle: 'b-1', title: '高さ' }
+    expect(isAnswerTable(layersOf({ model: bundle }))).toBe(true)
+    const broken = [
+      null,
+      tableOf(),
+      { ...layersOf(), source: undefined },
+      { ...layersOf(), what: 1 },
+      { ...layersOf(), unit: undefined },
+      { ...layersOf(), rows: [] },
+      { ...layersOf(), rows: [{ name: '層 0', value: '1', low: null, high: null, count: null }] },
+      { ...layersOf(), rows: [{ name: '層 0', value: 1 }] },
+      ...[
+        { id: 1 },
+        { model: null },
+        { data: {} },
+        { even: null },
+        { notes: [1] },
+        { layer: 8 },
+      ].map((changed) => ({ ...layersOf(), source: { ...layerSourceOf(), ...changed } })),
+    ]
+    for (const item of broken) expect([item, isAnswerTable(item)]).toEqual([item, false])
   })
 })
 

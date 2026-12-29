@@ -219,7 +219,7 @@ export function OpenAnswerForm({
               )}
             </Field>
             <NumbersFields
-              forms={form.tables}
+              tables={form.tables}
               checked={checked}
               onChange={(tables) => change({ tables })}
             />

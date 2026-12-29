@@ -997,8 +997,10 @@ def conclude(
         raise ThemeError(400, refused)
     latest = question.latest()
     basis = current_basis(theme, question)
-    # どの道から確定しても, 確かめていない数だということが限界に残るように, ここで足す
-    limits = settled_limits(data.evidence, data.limits)
+    # どの道から確定しても, 確かめていない数だということと, 測った側の知らせが限界に残
+    # るように, ここで足す
+    before = [item for past in question.conclusions for item in past.evidence]
+    limits = settled_limits(data.evidence, data.limits, before)
     question.conclusions.append(
         Conclusion(
             **data.model_dump(

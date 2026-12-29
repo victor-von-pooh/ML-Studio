@@ -4,6 +4,7 @@ import {
   questionNameOf,
   sameValue,
   tablesOf,
+  type MeasuredTable,
   type NumberRow,
   type Numbers,
   type NumbersEvidence,
@@ -11,7 +12,8 @@ import {
   type Theme,
 } from './themes'
 
-// 答えの根拠にする数の表の値. 書いたままの欄の値を持ち, 貼り付けた文を行にし, 足りない所を探し, 送る形にする
+// 答えの根拠にする数の表の値. 書いたままの欄の値を持ち, 貼り付けた文を行にし, 足りない所を探し, 送る形にする.
+// ML-Studio が測った表は直せないので, 欄の値にせず, 残っている形のまま持って送る
 
 /** 数の表の 1 行の欄 (書いたままの文) */
 export interface NumberLine {
@@ -45,6 +47,13 @@ export interface NumbersForm {
   /** 貼り付けたまま, まだ行に足していない文 (気付かずに確定して失わないように, 欄の値として持つ) */
   pasted: string
 }
+
+/** 答えに添える数の表. 使う人が書く表は欄の値で, 測った表は残っている形のまま持つ */
+export type AnswerTable = NumbersForm | MeasuredTable
+
+/** 測った表か (欄の値にすると, どこから来た数かが失われる) */
+export const isMeasured = (table: AnswerTable | Numbers): table is MeasuredTable =>
+  'source' in table && table.source !== null
 
 /** まだ何も書いていない行 */
 export const EMPTY_LINE: NumberLine = { name: '', value: '', low: '', high: '', count: '' }
@@ -88,11 +97,16 @@ export function readNumber(value: string): number | null | undefined {
 export const isBlankLine = (line: NumberLine) => LINE_KEYS.every((key) => isBlank(line[key]))
 
 /** 書いた物が 1 つも無い数の表か (消えても困らないもの) */
-export const isBlankForm = (form: NumbersForm): boolean =>
+export const isBlankForm = (form: AnswerTable): boolean =>
+  !isMeasured(form) &&
   [form.what, form.how, form.unit, form.counted, form.measured_on, form.pasted].every(isBlank) &&
   form.rows.every(isBlankLine)
 
-/** 残した数の表を, 直せるように欄の値へ戻す */
+/** 残した数の表を, 画面で持つ形にする (書いた表は直せるように欄の値へ戻し, 測った表はそのまま持つ) */
+export const answerTableOf = (numbers: Numbers): AnswerTable =>
+  isMeasured(numbers) ? numbers : numbersFormOf(numbers)
+
+/** 残した数の表の値を, 欄に書く文にする */
 export const numbersFormOf = (numbers: Numbers): NumbersForm => {
   const textOf = (value: string | number | null | undefined) => (value == null ? '' : String(value))
   return {
@@ -127,8 +141,9 @@ export function numbersBody(form: NumbersForm): Numbers {
   return {
     what: form.what.trim(),
     how: form.how.trim(),
-    // この画面で書くのは, 使う人が手で入れた数だけ
+    // 欄に書くのは, 使う人が手で入れた数だけ
     origin: 'manual',
+    source: null,
     unit: textOf(form.unit),
     counted: textOf(form.counted),
     measured_on: textOf(form.measured_on),
@@ -136,38 +151,57 @@ export function numbersBody(form: NumbersForm): Numbers {
   }
 }
 
+/** 答えに添える数の表を送る形にする */
+const tableBody = (table: AnswerTable): Numbers => (isMeasured(table) ? table : numbersBody(table))
+
+/** 残した数の表を, 比べられるように, 書いていない項目の有る無しをそろえた形にする */
+export const settledTable = (numbers: Numbers): Numbers => tableBody(answerTableOf(numbers))
+
 /** 数の表を, 送る根拠の形にする */
-export const numbersEvidence = (forms: NumbersForm[]): NumbersEvidence[] =>
-  forms.map((form) => ({
+export const numbersEvidence = (tables: AnswerTable[]): NumbersEvidence[] =>
+  tables.map((table) => ({
     kind: 'numbers',
     id: null,
     problem: null,
     text: null,
-    numbers: numbersBody(form),
+    numbers: tableBody(table),
   }))
 
-/** 欄の数の表が, 前に確定した答えの数の表と同じか */
-export const isSameTables = (forms: NumbersForm[], tables: Numbers[]): boolean =>
-  forms.every((form) => isBlank(form.pasted)) &&
-  sameValue(
-    forms.map(numbersBody),
-    tables.map((table) => numbersBody(numbersFormOf(table))),
-  )
+/** 答えに添える数の表が, 前に確定した答えの数の表と同じか */
+export const isSameTables = (tables: AnswerTable[], kept: Numbers[]): boolean =>
+  tables.every((table) => isMeasured(table) || isBlank(table.pasted)) &&
+  sameValue(tables.map(tableBody), kept.map(settledTable))
+
+/** 測った表に付いている, 測った側の知らせ (同じ文は 1 つにまとめる) */
+export const measuredNotes = (tables: (AnswerTable | Numbers)[]): string[] => [
+  ...new Set(tables.flatMap((table) => (isMeasured(table) ? table.source.notes : []))),
+]
 
 /**
- * 数の表のある答えの限界に, 必ず残す文 (足すのは ML-Studio. 確定する前に見せるために, 同じ決まりで選ぶ)
+ * 数の表のある答えの限界に, 必ず残す文 (足すのは ML-Studio. 確定する前に見せるために, 同じ決まりで選ぶ. 決まりを
+ * 変えるときは, backend/src/ml_studio/theme_outside.py の number_limits も直す)
  *
- * @param forms - 数の表の欄
+ * @param tables - 答えに添える数の表
  * @param texts - 名前の表の number_limits
  */
-export function tableLimits(forms: NumbersForm[], texts: NameTable): string[] {
-  const rows = forms.flatMap((form) => form.rows).filter((line) => !isBlankLine(line))
+export function tableLimits(tables: AnswerTable[], texts: NameTable): string[] {
+  const measured = tables.filter(isMeasured).flatMap((table) => table.rows)
+  const written = tables
+    .flatMap((table) => (isMeasured(table) ? [] : table.rows))
+    .filter((line) => !isBlankLine(line))
   const needed: Record<string, boolean> = {
-    origin: rows.length > 0,
-    range: rows.some((line) => isBlank(line.low) || isBlank(line.high)),
-    count: rows.some((line) => isBlank(line.count)),
+    origin: written.length > 0 && measured.length === 0,
+    mixed: written.length > 0 && measured.length > 0,
+    range:
+      written.some((line) => isBlank(line.low) || isBlank(line.high)) ||
+      measured.some((row) => row.low === null || row.high === null),
+    count:
+      written.some((line) => isBlank(line.count)) || measured.some((row) => row.count === null),
   }
-  return Object.entries(texts).flatMap(([key, text]) => (needed[key] ? [text] : []))
+  return [
+    ...Object.entries(texts).flatMap(([key, text]) => (needed[key] ? [text] : [])),
+    ...measuredNotes(tables),
+  ]
 }
 
 /** 1 行の, 直してほしい欄とその文 */
@@ -249,6 +283,10 @@ export function numbersErrors(form: NumbersForm): NumbersErrors | null {
   }
   return Object.keys(errors).length === 1 && Object.keys(lines).length === 0 ? null : errors
 }
+
+/** 答えに添える数の表に, 直してほしい所があるか (測った表は直せないので見ない) */
+export const hasTableErrors = (tables: AnswerTable[]): boolean =>
+  tables.some((table) => !isMeasured(table) && numbersErrors(table) !== null)
 
 /** 貼り付けた文の 1 行 */
 interface PastedLine {
@@ -596,6 +634,41 @@ export function isNumbersForm(value: unknown): value is NumbersForm {
   const { rows } = value as { rows?: unknown }
   return Array.isArray(rows) && rows.every((row) => hasTexts(row, LINE_KEYS))
 }
+
+/** 残しておいた値が, 測った表の形か (元の中身は, 確定するときに ML-Studio が確かめる) */
+function isMeasuredTable(value: unknown): value is MeasuredTable {
+  const itemsOf = (item: unknown) =>
+    (typeof item === 'object' ? (item ?? {}) : {}) as Record<string, unknown>
+  const text = (item: unknown) => typeof item === 'string'
+  const texts = (item: unknown) => Array.isArray(item) && item.every(text)
+  const number = (item: unknown) => typeof item === 'number'
+  const orNull = (check: (item: unknown) => boolean) => (item: unknown) =>
+    item === null || check(item)
+  const table = itemsOf(value)
+  const source = itemsOf(table.source)
+  const model = itemsOf(source.model)
+  const isRow = (item: unknown) => {
+    const row = itemsOf(item)
+    return (
+      text(row.name) && number(row.value) && [row.low, row.high, row.count].every(orNull(number))
+    )
+  }
+  return (
+    [table.what, table.how, table.origin, source.id, source.target].every(text) &&
+    [table.unit, table.counted, table.measured_on, source.best].every(orNull(text)) &&
+    [model.name, model.revision, model.commit, model.bundle, model.title].every(orNull(text)) &&
+    text(itemsOf(source.data).source) &&
+    [source.even, source.notes].every(texts) &&
+    (source.layer === null || text(itemsOf(source.layer).name)) &&
+    Array.isArray(table.rows) &&
+    table.rows.length > 0 &&
+    table.rows.every(isRow)
+  )
+}
+
+/** 残しておいた値が, 答えに添える数の表の形か */
+export const isAnswerTable = (value: unknown): value is AnswerTable =>
+  isNumbersForm(value) || isMeasuredTable(value)
 
 /** 前提の問いの, 今の答えと数の表 */
 export interface PremiseTables {

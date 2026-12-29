@@ -540,7 +540,7 @@ def test_start_without_problem(answers: Opening) -> None:
     record = yaml.safe_load(
         next(answers.directory.glob("*/theme.yaml")).read_text("utf-8")
     )
-    assert record["format_version"] == FORMAT_VERSION == 14
+    assert record["format_version"] == FORMAT_VERSION == 15
     assert answers.written == []
 
 
@@ -874,7 +874,7 @@ def test_marks_through_open(answers: Opening) -> None:
     theme = again["theme"]
     assert marks(theme) == [[], ["premise"]]
     assert theme["questions"][0]["conclusions"][-1]["limits"] == [
-        *NUMBER_LIMITS.values(),
+        *(NUMBER_LIMITS[key] for key in ("origin", "range", "count")),
         *FOUND["limits"],
     ]
     question = theme["questions"][1]["id"]

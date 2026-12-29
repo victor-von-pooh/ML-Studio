@@ -9,19 +9,22 @@ import {
   LINE_KEYS,
   LINE_LABELS,
   isBlankLine,
+  isMeasured,
   isTableText,
   joinPasted,
   numbersErrors,
   readPasted,
+  type AnswerTable,
   type NumberLine,
   type NumbersForm,
   type Pasted,
   type PremiseTables,
 } from './lib/numbers'
-import type { Numbers } from './lib/themes'
+import type { LayerModel, LayerSource, MeasuredTable, Numbers } from './lib/themes'
 import { Field, FieldError, LINK, SECONDARY, TextArea, TextInput } from './ThemeParts'
 
-// 答えの根拠にする数の表. 見せる表と書く欄を, 答えと次の問いを決める画面と, テーマの画面で使う
+// 答えの根拠にする数の表. 見せる表と書く欄を, 答えと次の問いを決める画面と, テーマの画面で使う. ML-Studio が
+// 測った表は, 答えを書く画面でも見せるだけにする
 
 /** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は, 0 に見えないように 1e-25 の形で出す) */
 const shown = (value: number) =>
@@ -32,10 +35,36 @@ const shown = (value: number) =>
 /** 書いていない欄 */
 const NONE = <span className="text-[13px] text-ink-3">なし</span>
 
+/** 測ったモデルの呼び方 (公開のモデルは, 後で同じ重みを読めるように, 版と変更の番号も出す) */
+function modelText({ name, revision, commit, bundle, title }: LayerModel): string {
+  if (name === null) return `推論パッケージ「${title ?? bundle}」`
+  const parts = [
+    ...(revision === null ? [] : [revision]),
+    ...(commit === null ? [] : [`配布元の変更の番号 ${commit.slice(0, 7)}`]),
+  ]
+  return parts.length === 0 ? name : `${name}（${parts.join('、')}）`
+}
+
+/** 層ごとに測った表の, 何を測って, どの層を選んだか (選ぶ層の無い, 比べる相手の表では何も出さない) */
+function LayerDetails({ source }: { source: LayerSource }) {
+  const { model, data, target, best, even, layer } = source
+  if (layer === null) return null
+  return (
+    <>
+      <li>{`測ったモデル: ${modelText(model)}`}</li>
+      <li>{`測ったデータ: ${data.source}`}</li>
+      <li>{`読み取った答えの列: ${target}`}</li>
+      {best !== null && <li>{`一番良い層: ${best}`}</li>}
+      {even.length > 0 && <li>{`一番良い層と、差があると言い切れない層: ${even.join('、')}`}</li>}
+      <li className="font-medium text-ink">{`選んだ層: ${layer.name}`}</li>
+    </>
+  )
+}
+
 /** 数の表 (幅と件数の列は, 書いた行があるときだけ出す) */
 export function NumbersTable({ numbers }: { numbers: Numbers }) {
   const names = useScreenNames()
-  const { what, how, origin, unit, counted, measured_on: measuredOn, rows } = numbers
+  const { what, how, origin, unit, counted, measured_on: measuredOn, rows, source } = numbers
   const ranged = rows.some((row) => row.low !== null)
   const sized = rows.some((row) => row.count !== null)
   const head = 'pb-1.5 pr-4 font-normal'
@@ -88,6 +117,7 @@ export function NumbersTable({ numbers }: { numbers: Numbers }) {
         <li className="whitespace-pre-line">{`測り方: ${how}`}</li>
         {counted !== null && <li>{`件数の数え方: ${counted}`}</li>}
         {measuredOn !== null && <li>{`測った日: ${measuredOn}`}</li>}
+        {source !== null && <LayerDetails source={source} />}
         <li>{nameOf(names?.number_origins, origin)}</li>
       </ul>
     </div>
@@ -438,16 +468,33 @@ function NumbersField({
   )
 }
 
-/** 答えに添える数の表の欄 (いくつでも足せる) */
+/** 答えに添えた, 1 回の測定の表 (直せないので見せるだけ. 比べる相手の表だけを残さないように, まとめて外す) */
+function MeasuredTables({ tables, onRemove }: { tables: MeasuredTable[]; onRemove: () => void }) {
+  return (
+    <div
+      data-testid="measured-tables"
+      className="flex w-full min-w-0 flex-col gap-4 rounded-lg border border-line bg-bg px-4 py-3"
+    >
+      {tables.map((table, index) => (
+        <NumbersTable key={index} numbers={table} />
+      ))}
+      <button type="button" onClick={onRemove} className={`self-start text-[15px] ${LINK}`}>
+        {`「${tables[0]!.what}」を答えから外す`}
+      </button>
+    </div>
+  )
+}
+
+/** 答えに添える数の表の欄 (書く表はいくつでも足せる. 測った表は, 見て外すことだけができる) */
 export function NumbersFields({
-  forms,
+  tables,
   checked,
   onChange,
 }: {
-  forms: NumbersForm[]
+  tables: AnswerTable[]
   /** 足りない所を出すか (一度確定しようとした後) */
   checked: boolean
-  onChange: (forms: NumbersForm[]) => void
+  onChange: (tables: AnswerTable[]) => void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const add = useRef<HTMLButtonElement>(null)
@@ -461,38 +508,57 @@ export function NumbersFields({
     if (now !== 'added') return
     const fields = root.current?.querySelectorAll('[data-testid="numbers-field"]')
     fields?.[fields.length - 1]?.querySelector<HTMLElement>('input')?.focus()
-  }, [forms.length])
+  }, [tables.length])
+  const leave = (left: AnswerTable[]) => {
+    moved.current = 'removed'
+    onChange(left)
+  }
+  // 測った表には番号を付けないので, 書く表だけで数える
+  const written = tables.filter((table) => !isMeasured(table)).length
   return (
     <div ref={root} className="flex min-w-0 flex-col items-start gap-3">
-      {forms.map((form, index) => (
-        <NumbersField
-          // 表を消したら作り直し, 消した表の知らせをほかの表に残さない
-          key={`${forms.length}:${index}`}
-          legend={forms.length === 1 ? '数の表' : `数の表 ${index + 1}`}
-          form={form}
-          checked={checked}
-          onChange={(next) => onChange(forms.map((old, at) => (at === index ? next : old)))}
-          onRemove={() => {
-            moved.current = 'removed'
-            onChange(forms.filter((_, at) => at !== index))
-          }}
-        />
-      ))}
+      {tables.map((table, index) => {
+        // 表を消したら作り直し, 消した表の知らせをほかの表に残さない
+        const key = `${tables.length}:${index}`
+        if (isMeasured(table)) {
+          const { id } = table.source
+          const isTogether = (other: AnswerTable) => isMeasured(other) && other.source.id === id
+          // 同じ測定の表は, 初めの表の所にまとめて出す
+          return tables.findIndex(isTogether) === index ? (
+            <MeasuredTables
+              key={key}
+              tables={tables.filter(isMeasured).filter(isTogether)}
+              onRemove={() => leave(tables.filter((other) => !isTogether(other)))}
+            />
+          ) : null
+        }
+        const number = tables.slice(0, index + 1).filter((other) => !isMeasured(other)).length
+        return (
+          <NumbersField
+            key={key}
+            legend={written === 1 ? '数の表' : `数の表 ${number}`}
+            form={table}
+            checked={checked}
+            onChange={(next) => onChange(tables.map((old, at) => (at === index ? next : old)))}
+            onRemove={() => leave(tables.filter((_, at) => at !== index))}
+          />
+        )
+      })}
       <p className="text-[13px] text-ink-2">
-        店ごとの回数のように、答えの元にした数があれば、表にして残せます。次の問いに答えるときにも見られます。ML-Studio
-        で確かめた数ではないことは、限界に必ず残ります。
+        店ごとの回数のように、答えの元にした数があれば、表にして残せます。次の問いに答えるときにも見られます。手で入れた数を
+        ML-Studio で確かめていないことは、限界に必ず残ります。
       </p>
       <button
         ref={add}
         type="button"
         onClick={() => {
           moved.current = 'added'
-          onChange([...forms, EMPTY_NUMBERS])
+          onChange([...tables, EMPTY_NUMBERS])
         }}
         className={SECONDARY}
       >
         <Plus size={16} aria-hidden />
-        {forms.length === 0 ? '数の表を足す' : '数の表をもう 1 つ足す'}
+        {written === 0 ? '数の表を足す' : '数の表をもう 1 つ足す'}
       </button>
     </div>
   )

@@ -9,9 +9,12 @@ import {
   SECOND,
   THIRD,
   backChoiceOf,
+  baselineOf,
   carriedOf,
   evaluationOf,
+  evidenceWith,
   firstOf,
+  layersOf,
   newChoiceOf,
   numbersOf,
   openConclusionOf,
@@ -45,7 +48,8 @@ import {
 } from './themes'
 
 const texts = themeNames.number_limits
-const LIMITS = Object.values(texts)
+/** 手で入れた数の表だけの答えに必ず残る限界 */
+const LIMITS = [texts.origin, texts.range, texts.count]
 const formOf = (question: Question, changed: Partial<OpenForm> = {}): OpenForm => ({
   ...openForm(question, texts),
   ...changed,
@@ -85,6 +89,38 @@ describe('問題の無い問いに送る内容', () => {
     expect(openBody(question, { ...form, tables: [] }, texts).conclusion).toMatchObject({
       evidence: [],
       limits: ['先月だけの数。'],
+    })
+  })
+
+  it('測った表は, 文を直して送り直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
+    const measured = [layersOf(), baselineOf()]
+    const { notes } = layersOf().source
+    const evidence = [evidenceWith(measured[0]!), numbersOf(), evidenceWith(measured[1]!)]
+    const conclusions = [
+      openConclusionOf({
+        evidence,
+        limits: [texts.mixed, texts.range, texts.count, ...notes, '先月だけの数。'],
+      }),
+    ]
+    const question = openOf({ conclusions })
+    // 名前の表を読めなくても, 知らせは見分けられる
+    expect(openForm(question, {}).limits).not.toEqual(expect.arrayContaining(notes))
+    const form = formOf(question)
+    expect(form.limits).toEqual(['先月だけの数。'])
+    expect(isSameAnswer(question, form, texts)).toBe(true)
+    // 知らせの並ぶ場所だけが違っても, 答えを変えたとはみなさない
+    const limits = conclusions[0]!.limits.toReversed()
+    const turned = openOf({ conclusions: [openConclusionOf({ evidence, limits })] })
+    expect(isSameAnswer(turned, formOf(turned), texts)).toBe(true)
+    expect(openBody(question, { ...form, answer: '直した答え' }, texts).conclusion).toMatchObject({
+      evidence,
+      limits: conclusions[0]!.limits,
+    })
+    // 測った表を外すと, その知らせも送らない
+    const [, written] = form.tables
+    expect(openBody(question, { ...form, tables: [written!] }, texts).conclusion).toMatchObject({
+      evidence: [numbersOf()],
+      limits: [texts.origin, texts.range, texts.count, '先月だけの数。'],
     })
   })
 
@@ -359,6 +395,13 @@ describe('問題が付いた問いに残る書きかけの数の表', () => {
       '郊外\t5',
     ])
     expect(writtenTexts(EMPTY_NUMBERS)).toEqual([])
+    expect(writtenTexts(baselineOf())).toEqual([
+      '比べる相手の値',
+      'どの層も同じ分け方で測った',
+      '中身を見ない答え: 52（下 48、上 56、件数 200）',
+      '人',
+      '2026-09-01',
+    ])
   })
 })
 

@@ -5,9 +5,9 @@ import { createRoot } from 'react-dom/client'
 import { AnswerPage } from './Answer'
 import { readDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
-import type { NumbersForm } from './lib/numbers'
-import type { Question } from './lib/themes'
-import { NumbersFields } from './Numbers'
+import type { AnswerTable } from './lib/numbers'
+import type { Numbers, Question } from './lib/themes'
+import { NumbersFields, NumbersTable } from './Numbers'
 import { ThemePage } from './ThemePage'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
@@ -15,8 +15,11 @@ import {
   PROBLEM,
   SECOND,
   THEME,
+  baselineOf,
   conclusionOf,
+  evidenceWith,
   firstOf,
+  layersOf,
   numbersOf,
   secondOf,
   sourceOf,
@@ -29,6 +32,8 @@ import {
 const URL = `/problems/${PROBLEM}/answer`
 
 const ORIGIN = '数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
+const MIXED =
+  '「手で入れた数」と書いてある表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
 const NO_RANGE =
   '数の表に、幅を書いていない行があります。その行の値の違いが、たまたまかどうかは分かりません。'
 const NO_COUNT =
@@ -137,6 +142,7 @@ describe('数の表を書く', () => {
         unit: null,
         counted: null,
         measured_on: null,
+        source: null,
         rows: [{ name: '駅前', value: 1204, low: 1100, high: 1300, count: null }],
       },
     })
@@ -163,8 +169,8 @@ describe('数の表を書く', () => {
 
   it('画面が出た直後に押しても, 足した表の初めの欄へ focus を移す', async () => {
     function Host() {
-      const [forms, setForms] = useState<NumbersForm[]>([])
-      return <NumbersFields forms={forms} checked={false} onChange={setForms} />
+      const [tables, setTables] = useState<AnswerTable[]>([])
+      return <NumbersFields tables={tables} checked={false} onChange={setTables} />
     }
     // act は effect を先に流してしまうので, 使わずに描き, DOM に入ったらすぐに押す
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
@@ -211,7 +217,7 @@ describe('数の表を書く', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
     press('数の表を足す')
     write('1 行目の名前', '駅前')
-    const warning = '書いた数の表は、このままでは残りません。'
+    const warning = '数の表は、このままでは残りません。'
     expect(screen.queryByText(warning)).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
     expect(screen.queryByTestId('numbers-field')).toBeNull()
@@ -230,7 +236,7 @@ describe('数の表を書く', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
     press('数の表を足す')
     fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
-    expect(screen.queryByText(/書いた数の表は/)).toBeNull()
+    expect(screen.queryByText(/このままでは残りません/)).toBeNull()
   })
 })
 
@@ -453,6 +459,65 @@ describe('数の表のある答えを開き直したとき', () => {
   })
 })
 
+describe('ML-Studio が測った数の表のある答えを開き直したとき', () => {
+  const MEASURED = '「層ごとの高さの誤差」を答えから外す'
+  const { notes } = layersOf().source
+  const measured = () => {
+    const evidence = [layersOf(), baselineOf(), tableOf()].map(evidenceWith)
+    const limits = [MIXED, NO_RANGE, NO_COUNT, ...notes, '8 月だけの数。']
+    const before = answeredWith()
+    const conclusions = [{ ...before, evidence: [before.evidence[0]!, ...evidence], limits }]
+    const theme = themeOf({ questions: [asked({ conclusions })] })
+    return sourceOf({ theme, question: FIRST, keeps: true })
+  }
+
+  it('測った表は見せるだけにし, 手で入れた数を直して確定し直しても, 測った表のまま残す', async () => {
+    const { sent } = await open(measured())
+    expect(screen.getByRole('button', { name: '次の問いへ進む' })).toBeInTheDocument()
+    expect(fixed()).toEqual([MIXED, NO_RANGE, NO_COUNT, ...notes])
+    // 直せる欄は手で入れた表だけに出し, 番号も手で入れた表だけで数える
+    const tables = screen.getByTestId('measured-tables')
+    expect(within(tables).queryByRole('textbox')).toBeNull()
+    expect(within(tables).getAllByRole('table')).toHaveLength(2)
+    expect(screen.getAllByTestId('numbers-field')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '数の表を消す' })).toBeInTheDocument()
+    write('1 行目の値', '13')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    const { conclusion } = sent[0]!.body as { conclusion: { evidence: object[]; limits: string[] } }
+    expect(conclusion.evidence.slice(1, 3)).toEqual([layersOf(), baselineOf()].map(evidenceWith))
+    expect(conclusion.evidence.at(-1)).toMatchObject({ numbers: { rows: [{ value: 13 }, {}] } })
+    expect(conclusion.limits).toEqual([MIXED, NO_RANGE, NO_COUNT, ...notes, '8 月だけの数。'])
+  })
+
+  it('測った表を外すと, 比べる相手の表と知らせも外れ, 足すボタンへ focus を移す', async () => {
+    const { sent } = await open(measured())
+    press(MEASURED)
+    expect(screen.queryByTestId('measured-tables')).toBeNull()
+    expect(screen.getByRole('button', { name: '数の表をもう 1 つ足す' })).toHaveFocus()
+    expect(fixed()).toEqual([ORIGIN, NO_RANGE, NO_COUNT])
+    expect(box('限界 1')).toHaveValue('8 月だけの数。')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      conclusion: {
+        evidence: [{ kind: 'result' }, numbersOf()],
+        limits: [ORIGIN, NO_RANGE, NO_COUNT, '8 月だけの数。'],
+      },
+    })
+  })
+
+  it('測った表を付けた書きかけは開き直しても残り, 問い方を替えると残らないことを知らせる', async () => {
+    const touched = { kind: 'describe', tables: [layersOf(), baselineOf()] }
+    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify({ touched, seen: {} }))
+    await open(sourceOf())
+    expect(within(screen.getByTestId('measured-tables')).getAllByRole('table')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
+    expect(screen.queryByTestId('measured-tables')).toBeNull()
+    expect(screen.getByText('数の表は、このままでは残りません。')).toBeInTheDocument()
+  })
+})
+
 describe('数の表を見る', () => {
   /** 表の中身を行ごとに読む */
   const cells = (table: HTMLElement) =>
@@ -516,6 +581,36 @@ describe('数の表を見る', () => {
     // 根拠の並びには, 開ける根拠だけを出す
     expect(screen.queryByRole('link', { name: /数の表/ })).toBeNull()
     expect(screen.getByRole('link', { name: '推論の結果を開く' })).toBeInTheDocument()
+  })
+
+  it('層ごとに測った表では, 何を測って, どの層を選んだかも出す', async () => {
+    const show = (numbers: Numbers) => {
+      cleanup()
+      render(<NumbersTable numbers={numbers} />)
+      return Array.from(screen.getByTestId('numbers-table').querySelectorAll('li'), (item) =>
+        item.textContent.replace(/^(測り方|件数の数え方|測った日): .*/, ''),
+      ).filter((text) => text !== '')
+    }
+    const details = [
+      '測ったモデル: someone/speech（main、配布元の変更の番号 c0ffee1）',
+      '測ったデータ: /data/voices',
+      '読み取った答えの列: 高さ',
+      '一番良い層: 層 8',
+      '一番良い層と、差があると言い切れない層: 層 12',
+      '選んだ層: 層 12',
+      'layers',
+    ]
+    const layer = { name: '層 12', node: null, layer: 12 }
+    expect(show(layersOf({ layer }))).toEqual(details)
+    // 選ぶ層の無い, 比べる相手の表と, 使う人が書いた表には出さない
+    expect(show(baselineOf())).toEqual(['layers'])
+    expect(show(tableOf())).toEqual(['manual'])
+    const model = { name: '/models/a', revision: null, commit: null, bundle: null, title: null }
+    const local = show(layersOf({ model, best: null, even: [] }))
+    expect(local[0]).toBe('測ったモデル: /models/a')
+    expect(local.join('')).not.toContain('一番良い層')
+    const bundle = { ...model, name: null, bundle: 'b-1', title: '声の高さ' }
+    expect(show(layersOf({ model: bundle }))[0]).toBe('測ったモデル: 推論パッケージ「声の高さ」')
   })
 
   it('とても小さい数を, 0 に見せない', async () => {

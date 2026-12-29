@@ -11,9 +11,12 @@ import {
   NEXT_PROBLEM,
   SECOND,
   THEME,
+  baselineOf,
   carriedOf,
   evaluationOf,
+  evidenceWith,
   firstOf,
+  layersOf,
   numbersOf,
   openConclusionOf,
   openOf,
@@ -27,7 +30,9 @@ import {
 const ANSWER = `POST /themes/${THEME}/questions/${FIRST}/answer`
 const MAKE = `POST /themes/${THEME}/questions/${SECOND}/problem`
 const DRAFT = `studio-open-answer:${THEME}:${FIRST}`
-const LIMITS = Object.values(themeNames.number_limits)
+const { origin, mixed, range, count } = themeNames.number_limits
+/** 手で入れた数の表だけの答えに必ず残る限界 */
+const LIMITS = [origin, range, count]
 
 /** 塗りのボタンの印になる class (1 つの画面に 1 つ) */
 const FILLED = 'bg-primary-bg'
@@ -239,6 +244,44 @@ describe('問題の無い問いに答える', () => {
     expect(screen.getByRole('button', { name: '次の問いへ進む' })).toBeInTheDocument()
     write('1 行目の値', '13')
     expect(screen.getByRole('button', { name: '確定する' })).toBeInTheDocument()
+  })
+
+  it('ML-Studio が測った表は見せるだけにし, 文を直して確定し直しても, 測った表のまま残す', async () => {
+    const measured = [layersOf(), baselineOf()]
+    const { notes } = measured[0]!.source
+    const evidence = measured.map(evidenceWith)
+    const before = openConclusionOf({ evidence, limits: [...notes, '先月だけの数。'] })
+    const saved = openThemeOf({ revision: 'r2', questions: [answered()] })
+    const { sent } = await open([openThemeOf({ questions: [openOf({ conclusions: [before] })] })], {
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: null }]],
+    })
+    press('答えを見直す')
+    const form = within(screen.getByRole('form', { name: 'この問いの答え' }))
+    expect(form.queryByRole('textbox', { name: '何の数か' })).toBeNull()
+    expect(form.getByRole('table', { name: '層ごとの高さの誤差' })).toBeInTheDocument()
+    expect(form.getByRole('list', { name: '必ず残る限界' })).toHaveTextContent(notes.join(''))
+    expect(screen.getByRole('textbox', { name: '限界 1' })).toHaveValue('先月だけの数。')
+    // 手で入れた表を足しても, どの表を確かめていないかが分かる
+    press('数の表を足す')
+    write('何の数か', '売り切れの回数')
+    write('どうやって測ったか', '販売の記録を数えた')
+    write('1 行目の名前', '駅前')
+    write('1 行目の値', '12')
+    write('分かったこと', '高さは層 8 に残っている。')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    const { conclusion } = sent[0]!.body as { conclusion: { evidence: object[]; limits: string[] } }
+    expect(conclusion.evidence).toHaveLength(3)
+    expect(conclusion.evidence.slice(0, 2)).toEqual(evidence)
+    expect(conclusion.limits).toEqual([mixed, range, count, ...notes, '先月だけの数。'])
+  })
+
+  it('測った表を付けた書きかけは, 開き直しても残る', async () => {
+    const tables = [layersOf(), baselineOf()]
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: '層 8 に残っている。', tables }))
+    await open([openThemeOf()])
+    expect(screen.getAllByTestId('measured-tables')).toHaveLength(1)
+    expect(screen.getByRole('table', { name: '比べる相手の値' })).toBeInTheDocument()
   })
 
   it('モデルを測って決める問いは, 問題を作ることを先に勧め, 作らずに答えると問い方が替わると伝える', async () => {

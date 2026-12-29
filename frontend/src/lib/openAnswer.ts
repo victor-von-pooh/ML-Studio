@@ -10,14 +10,17 @@ import {
 import type { NameTable } from './names'
 import {
   LINE_LABELS,
+  answerTableOf,
+  hasTableErrors,
+  isAnswerTable,
   isBlankLine,
-  isNumbersForm,
+  isMeasured,
   isSameTables,
-  numbersErrors,
+  measuredNotes,
   numbersEvidence,
   numbersFormOf,
   tableLimits,
-  type NumbersForm,
+  type AnswerTable,
 } from './numbers'
 import { readStorage, writeStorage } from './storage'
 import {
@@ -47,7 +50,7 @@ import {
 /** 欄の値 */
 export interface OpenForm {
   answer: string
-  tables: NumbersForm[]
+  tables: AnswerTable[]
   /** 使う人が書いた限界 (数の表があると必ず残る文は入れない) */
   limits: string[]
   nextText: string
@@ -75,9 +78,12 @@ const answerParts = (
   texts: NameTable,
 ): Pick<OpenForm, (typeof ANSWER_KEYS)[number]> => ({
   answer: item?.answer ?? '',
-  tables: tablesOf(item?.evidence ?? []).map(numbersFormOf),
+  tables: tablesOf(item?.evidence ?? []).map(answerTableOf),
   // 必ず残す文は, 数の表に合わせて ML-Studio が足し引きするので, 直せる欄には入れない
-  limits: missingFrom(item?.limits ?? [], Object.values(texts)),
+  limits: missingFrom(item?.limits ?? [], [
+    ...Object.values(texts),
+    ...measuredNotes(tablesOf(item?.evidence ?? [])),
+  ]),
 })
 
 /** 今の答えの番号 (まだ答えていなければ null) */
@@ -173,15 +179,16 @@ const sentLimits = (form: OpenForm, texts: NameTable): string[] =>
 /** 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか. 見直しが必要な答えは, 確定し直すので偽) */
 export function isSameAnswer(question: Question, form: OpenForm, texts: NameTable): boolean {
   const latest = latestOf(question)
-  // 数の表について必ず残す文は, 書いた数だけで決まるので, 数を比べれば足りる
-  const partsOf = (limits: string[]) =>
-    limitParts({ fixed: [], table_limits: Object.values(texts) }, limits)
+  const kept = tablesOf(latest?.evidence ?? [])
+  // 数の表について必ず残す文は, 数の表だけで決まるので, 数の表を比べれば足りる
+  const settled = [...Object.values(texts), ...measuredNotes([...form.tables, ...kept])]
+  const partsOf = (limits: string[]) => limitParts({ fixed: [], table_limits: settled }, limits)
   return (
     latest !== null &&
     question.marks.length === 0 &&
     form.answer.trim() === latest.answer &&
     sameValue(partsOf(sentLimits(form, texts)), partsOf(latest.limits)) &&
-    isSameTables(form.tables, tablesOf(latest.evidence))
+    isSameTables(form.tables, kept)
   )
 }
 
@@ -190,9 +197,7 @@ export function openErrors(question: Question, form: OpenForm, texts: NameTable)
   const asks = form.nextText.trim() !== ''
   return {
     ...(form.answer.trim() === '' ? { answer: '分かったことを書いてください。' } : {}),
-    ...(form.tables.some((table) => numbersErrors(table) !== null)
-      ? { tables: '数の表に、直してほしい所があります。' }
-      : {}),
+    ...(hasTableErrors(form.tables) ? { tables: '数の表に、直してほしい所があります。' } : {}),
     ...(isSameAnswer(question, form, texts) && !asks
       ? { nextText: '次の問いを書くか、答えを直してください。' }
       : {}),
@@ -369,7 +374,8 @@ export function openDraftAfter(
 }
 
 /** 書きかけの数の表を, 読んで写せる文の並びにする (空の欄は除く) */
-export function writtenTexts(form: NumbersForm): string[] {
+export function writtenTexts(table: AnswerTable): string[] {
+  const form = isMeasured(table) ? numbersFormOf(table) : table
   const { what, how, unit, counted, measured_on, rows, pasted } = form
   const lines = rows
     .filter((line) => !isBlankLine(line))
@@ -390,7 +396,7 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
   const text = (value: unknown) => typeof value === 'string'
   return {
     answer: text,
-    tables: (value: unknown) => Array.isArray(value) && value.every(isNumbersForm),
+    tables: (value: unknown) => Array.isArray(value) && value.every(isAnswerTable),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
     nextText: text,
     nextKind: (value: unknown) => QUESTION_KINDS.some((item) => item === value),

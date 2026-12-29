@@ -48,8 +48,8 @@ from ml_studio.stages import is_identifier
 # 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
 # よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
-# と left と rest_digest を足した
-FORMAT_VERSION: Literal[14] = 14
+# と left と rest_digest を足した. 15 で数の表の出どころの layers と source を足した
+FORMAT_VERSION: Literal[15] = 15
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
 # 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
@@ -71,7 +71,7 @@ VERDICT_NAMES = {
 }
 
 # 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果, numbers は, 段階の
-# アプリの外で測って人が書いた数)
+# アプリの外で測って人が書いた数か, モデルの層ごとに測った数)
 EVIDENCE_NAMES = {
     "experiment": "実験",
     "result": "推論の結果",
@@ -80,15 +80,19 @@ EVIDENCE_NAMES = {
 }
 
 # 数の表の数がどこから来たか. 確かめていない数を, ML-Studio が測った数と取り違え
-# ないように書く
-NUMBER_ORIGINS = {"manual": "手で入れた数"}
+# ないように書く. layers は, 推論の段階がモデルの層ごとに測った数
+NUMBER_ORIGINS = {"manual": "手で入れた数", "layers": "層ごとに測った数"}
 
-# 数の表のある答えの限界に, 必ず残す文 (theme_outside). 確かめていないこと, 幅を書
-# いていない行があること, 件数を書いていない行があることの順. 確定する前に画面にも出
-# せるように, 名前の表と一緒に返す
+# 数の表のある答えの限界に, 必ず残す文 (theme_outside). 確かめていないこと (測った表
+# も一緒にあれば, 確かめていない表がどれか), 幅を書いていない行があること, 件数を書い
+# ていない行があることの順. 確定する前に画面にも出せるように, 名前の表と一緒に返す
 NUMBER_LIMITS = {
     "origin": (
         "数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。"
+    ),
+    "mixed": (
+        f"「{NUMBER_ORIGINS['manual']}」と書いてある表の数は、使う人が手で入れた"
+        "ものです。ML-Studio では確かめていません。"
     ),
     "range": (
         "数の表に、幅を書いていない行があります。その行の値の違いが、たまたまか"
@@ -304,8 +308,8 @@ def upgrade_version(value: Any) -> Any:
 
 
 # 欄の値の型. 必ず書く文, 書かなくてよい文, 有限の数 (真偽値と文字列は数と
-# みなさない), 1 行以上の表の行の数, 除いた行の数, ファイルの中身の sha256,
-# 段階が付けた識別子, 日付と, 上の表の値.
+# みなさない), 1 行以上の表の行の数, 除いた行の数, モデルの層の番号, ファイルの中身
+# の sha256, 段階が付けた識別子, 日付と, 上の表の値.
 # 送られた内容と記録の両方をこの型で読むので, 後から厳しくしない (前に保存した
 # 記録が読めなくなる). 断る決まりを増やすときは, 送る項目だけのクラス (...Input)
 # か保存する側に書く
@@ -315,6 +319,7 @@ Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 Margin = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=0)]
 RowCount = Annotated[int, Field(strict=True, ge=1)]
 Excluded = Annotated[int, Field(strict=True, ge=0)]
+LayerNumber = Annotated[int, Field(strict=True, ge=0)]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, AfterValidator(check_identifier)]
 Kind = Annotated[str, AfterValidator(one_of(QUESTION_KIND_NAMES))]
@@ -536,9 +541,73 @@ class NumberRow(Record):
     count: Optional[RowCount] = None
 
 
+# 層ごとに測ったモデル. 公開のモデルなら name (Hugging Face の名前か, 保存した場所),
+# revision (版), commit (読んだ重みの, 配布元での変更の番号. 分からなければ None). 推
+# 論パッケージなら bundle (識別子) と, title (測ったときの名前. 消した後も, どのモデル
+# だったかを読めるように残す)
+class LayerModel(Record):
+    name: OptionalText = None
+    revision: OptionalText = None
+    commit: OptionalText = None
+    bundle: Optional[Identifier] = None
+    title: OptionalText = None
+
+    @model_validator(mode="after")
+    def check_one(self) -> "LayerModel":
+        """
+        どのモデルか決まらない記録を断る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        self: LayerModel
+            そのままのモデル
+
+        Raises
+        ----------
+        ValueError
+            公開のモデルの名前と推論パッケージの, 両方があるか, 両方とも無い場合
+        """
+        if (self.name is None) == (self.bundle is None):
+            raise ValueError(
+                "測ったモデルには、公開のモデルの名前か推論パッケージの、どちらか"
+                " 1 つを入れてください。"
+            )
+
+        return self
+
+
+# 答えに選んだ層. name は数の表の行の名前. node (部品の名前. 公開のモデルでは None) と
+# layer (部品の中の層の番号. 部品の出口では None) は, 次の問いで, その層から始まるモデ
+# ルを組むのに使う
+class LayerPick(Record):
+    name: Text
+    node: OptionalText = None
+    layer: Optional[LayerNumber] = None
+
+
+# 層ごとに測った数の表の元. id は推論の段階の結果の番号, data は評価のデータの場所と
+# 読み込みの設定, target はモデルの層から読み取った答えの列, best は一番良い層, even
+# は best と差があると言い切れない層 (どちらも行の名前), layer は使う人が選んだ層,
+# notes は測った側の知らせ (答えの限界に必ず残す). 比べる相手 (中身を見ない答えと, 重
+# みが乱数の同じモデルの層) の表も同じ元を持つが, 選ぶ層が無いので best から後は空
+class LayerSource(Record):
+    id: Identifier
+    model: LayerModel
+    data: EvaluationData
+    target: Text
+    best: OptionalText = None
+    even: list[Text] = []
+    layer: Optional[LayerPick] = None
+    notes: list[Text] = []
+
+
 # 数の表. what は何の数か, how はどうやって測ったか, counted は件数を何で数えたか
-# (人, 事例など), measured_on は測った日. 行の数や幅の向きの決まりは, 保存する側で
-# 確かめる (theme_outside)
+# (人, 事例など), measured_on は測った日, source は ML-Studio が測った表の元 (人が書い
+# た表には無い). 行の数や幅の向きの決まりは, 保存する側で確かめる (theme_outside)
 class Numbers(Record):
     what: Text
     how: Text
@@ -547,12 +616,40 @@ class Numbers(Record):
     counted: OptionalText = None
     measured_on: Optional[Day] = None
     rows: Annotated[list[NumberRow], Field(min_length=1)]
+    source: Optional[LayerSource] = None
+
+    @model_validator(mode="after")
+    def check_origin(self) -> "Numbers":
+        """
+        出どころと元が食い違う表を断る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        self: Numbers
+            そのままの表
+
+        Raises
+        ----------
+        ValueError
+            人が書いた表に元があるか, 測った表に元が無い場合
+        """
+        name = NUMBER_ORIGINS[self.origin]
+        if self.origin == "manual" and self.source is not None:
+            raise ValueError(f"「{name}」の表には、測った元を入れられません。")
+        if self.origin != "manual" and self.source is None:
+            raise ValueError(f"「{name}」の表には、測った元を入れてください。")
+
+        return self
 
 
 # 根拠. problem は実験か推論の結果の元の問題で, 問題が消えたことを結論の横に
 # 出すために持つ. id は, 実験なら学習のジョブ, 推論の結果ならその結果の
 # 識別子. text は見た数などの説明で, 問題が消えた後も読めるように書く. 数の表は
-# 段階のアプリに元が無いので, id と problem の代わりに numbers を持つ
+# どの問題のものでもないので, id と problem の代わりに numbers を持つ
 class Evidence(Record):
     kind: EvidenceKind
     id: Optional[Identifier] = None
@@ -611,7 +708,7 @@ class Evidence(Record):
         Returns
         ----------
         source: Optional[tuple[str, str, str]]
-            種類, 識別子, 問題の組. 元が段階のアプリに無い数の表なら None
+            種類, 識別子, 問題の組. どの問題のものでもない数の表なら None
         """
         if self.id is None or self.problem is None:
             return None
@@ -1061,7 +1158,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[14], BeforeValidator(upgrade_version)
+        Literal[15], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime

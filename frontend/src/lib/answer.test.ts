@@ -11,7 +11,9 @@ import {
   backChoiceOf,
   conclusionOf,
   countedOf,
+  evidenceWith,
   firstOf,
+  layersOf,
   measuredOf,
   measuringOf,
   newChoiceOf,
@@ -38,6 +40,7 @@ import {
   farStartOf,
   formErrors,
   formOf as formFrom,
+  hasUnsentTables,
   initialForm,
   isHeld,
   isSaved,
@@ -817,6 +820,33 @@ describe('書きかけ', () => {
         expect(isUnchanged(noted, formFrom(noted, draft))).toBe(false)
       },
     )
+
+    it('測った表は, 文を直して確定し直しても残っているままの形で送り, 知らせは直せる限界に入れない', () => {
+      const measured = layersOf()
+      const { notes } = measured.source
+      const before = sourceWith([
+        answeredBy([...notes, '1 度だけ測った。', '8 月だけの数。'], evidenceWith(measured)),
+      ])
+      const sourceOn = (draft: AnswerDraft) => withTableLimits(before, draft, NAMES)
+      const draft = draftOf({})
+      expect(formFrom(sourceOn(draft), draft).limits).toEqual(['8 月だけの数。'])
+      expect(isUnchanged(sourceOn(draft), formFrom(sourceOn(draft), draft))).toBe(true)
+      const sent = (touched: Partial<AnswerForm>) => {
+        const edited = draftOf(touched, before)
+        const source = sourceOn(edited)
+        return answerBody(source, formFrom(source, edited)).conclusion
+      }
+      const answer = '郊外に多い。'
+      expect(sent({ answer })).toMatchObject({
+        evidence: [{ kind: 'result' }, { kind: 'experiment' }, evidenceWith(measured)],
+        limits: ['1 度だけ測った。', ...notes, '8 月だけの数。'],
+      })
+      // 測った表を外すと, その知らせも送らず, 前の答えの限界としても勧めない
+      expect(sent({ answer, tables: [] })?.limits).toEqual(['1 度だけ測った。', '8 月だけの数。'])
+      expect(sourceOn(draftOf({ tables: [] })).unfit).toEqual(expect.arrayContaining(notes))
+      // 測った表だけでも, 問い方を替えると残らないことを知らせる
+      expect(hasUnsentTables(formFrom(before, draftOf({ kind: 'usable' }, before)))).toBe(true)
+    })
 
     it('名前の表を読めないまま送っても, 残っている答えが送った答えかを見分ける', () => {
       const draft = draftOf({
