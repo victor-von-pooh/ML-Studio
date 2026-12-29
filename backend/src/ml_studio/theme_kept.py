@@ -25,9 +25,9 @@ from ml_studio.theme_records import (
     Theme,
     current_basis,
     evaluation_content,
-    premise_marks,
     same_content,
     same_data,
+    source_marks,
 )
 from ml_studio.theme_reports import class_name, shown_metric
 from ml_studio.theme_units import data_unit, worded
@@ -369,7 +369,7 @@ def unkeepable_text(
     text = DECIDED.format(was, KEPT if renewed else CONFIRMED, unknown)
     backs = [change.back for change in changes if change.back is not None]
     if len(backs) == len(changes):
-        waiting = premise_marks(theme, now.premises, basis.premises)
+        waiting = source_marks(theme, now, basis)
         restored = RESTORED_LATER if waiting else RESTORED
         text += restored.format("、".join(backs))
     alive = any(item.problem in names for item in theme.questions)

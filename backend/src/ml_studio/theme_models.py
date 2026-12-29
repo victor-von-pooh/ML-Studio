@@ -8,17 +8,19 @@
 作ったときに引き継いだモデルと比べ続ける
 """
 
-from collections.abc import Collection, Sequence
-from typing import NamedTuple, Optional
+from collections.abc import Collection
+from typing import Optional
 
 from ml_studio.theme_records import (
     Carried,
     ConclusionDraft,
-    Evidence,
     Inherited,
+    Model,
     Question,
     Theme,
-    ancestors,
+    evidence_model,
+    learns_policies,
+    previous_question,
 )
 from ml_studio.theme_store import ThemeError
 
@@ -35,77 +37,6 @@ NO_NEW = (
     "答えの根拠に、この問題の推論の結果がないので、次の問いに引き継ぐモデルは"
     "選べません。"
 )
-
-
-# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
-# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
-# 比べる相手にしない
-MODEL_KINDS = ("result", "experiment")
-
-
-# モデルを作った問題と, そのモデルの推論の結果 (推論パッケージはここからたどる).
-# 方策では, 推論の結果の代わりに, 方策を学習した実験
-class Model(NamedTuple):
-    problem: str
-    result: str
-
-
-def learns_policies(theme: Theme, question: Question) -> bool:
-    """
-    方策を環境で動かして比べる評価の問いかを返す関数
-
-    Parameters
-    ----------
-    theme: Theme
-        テーマ
-    question: Question
-        テーマの中の問い
-
-    Returns
-    ----------
-    learns: bool
-        問いの評価が, 方策を動かして比べるものなら True
-    """
-    evaluation = theme.evaluation(question.evaluation)
-    learns = evaluation is not None and evaluation.runs_policies()
-
-    return learns
-
-
-def evidence_model(
-    evidence: Sequence[Evidence],
-    problem: Optional[str],
-    policy: bool = False,
-) -> Optional[Model]:
-    """
-    答えの根拠から, その問いで作ったモデルを返す関数
-
-    Parameters
-    ----------
-    evidence: Sequence[Evidence]
-        答えの根拠
-    problem: Optional[str]
-        問いに付いている問題. 付いていなければ None
-    policy: bool = False
-        方策を動かして比べる問いか (learns_policies の値)
-
-    Returns
-    ----------
-    model: Optional[Model]
-        根拠にした推論の結果 (方策を比べる問いでは, 学習した実験) のうち, 付い
-        ている問題の最初のもの. 無ければ None
-    """
-    kind = MODEL_KINDS[1 if policy else 0]
-    model = next(
-        (
-            Model(item.problem, item.id)
-            for item in evidence
-            if item.kind == kind and problem in (None, item.problem)
-        ),
-        None,
-    )
-
-    return model
 
 
 def made_model(question: Question, policy: bool = False) -> Optional[Model]:
@@ -211,48 +142,6 @@ def carried_model(
     model = left_previous(question, names) or made_model(question, policy)
 
     return model
-
-
-def previous_question(theme: Theme, question: Question) -> Optional[Question]:
-    """
-    前のモデルを引き継ぐ問いを返す関数
-
-    直接の前提にモデルが無ければ, その前提へさかのぼる. モデルを作らずに答えた問いを
-    間に挟んでも, その前のモデルと比べられるようにするため
-
-    Parameters
-    ----------
-    theme: Theme
-        テーマ
-    question: Question
-        テーマの中の問い
-
-    Returns
-    ----------
-    previous: Optional[Question]
-        前提をさかのぼって着く問いのうち, 答えの根拠に推論の結果 (方策を比べる問い
-        では, 学習した実験) がある一番近いもの. 問題を作ったときにモデルを引き継い
-        だ問いがあれば, それを先に見る. 無ければ None
-    """
-    kept = question.inherited
-    asked = sorted(
-        ancestors(theme, question),
-        key=lambda item: kept is None or item.id != kept.question,
-    )
-    previous = next(
-        (
-            item
-            for item in asked
-            if (latest := item.latest()) is not None
-            and evidence_model(
-                latest.evidence, None, learns_policies(theme, item)
-            )
-            is not None
-        ),
-        None,
-    )
-
-    return previous
 
 
 def compared_model(

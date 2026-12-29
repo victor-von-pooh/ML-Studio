@@ -26,7 +26,6 @@ from ml_quest import USABLE_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
-from ml_studio.theme_models import MODEL_KINDS
 from ml_studio.theme_period import (
     ALONE_PERIOD,
     COMPARED_PERIOD,
@@ -39,6 +38,7 @@ from ml_studio.theme_period import (
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
+    MODEL_KINDS,
     VERDICT_NAMES,
     Evaluation,
     Evidence,

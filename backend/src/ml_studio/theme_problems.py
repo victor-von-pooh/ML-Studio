@@ -104,7 +104,7 @@ def source_problem(
     theme: Theme
         テーマ
     question: Question
-        まだ問題の無い問い
+        テーマの中の問い
     names: Mapping[str, str]
         今ある問題の名前
 
@@ -120,7 +120,11 @@ def source_problem(
     for item in ancestors(theme, question):
         chosen = chosen_previous(item)
         asked.extend([chosen.problem if chosen else None, item.problem])
-    asked.extend(item.problem for item in reversed(theme.questions))
+    asked.extend(
+        item.problem
+        for item in reversed(theme.questions)
+        if item.id != question.id
+    )
     source = next((item for item in asked if item in names), None)
 
     return source

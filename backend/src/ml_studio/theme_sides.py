@@ -40,9 +40,12 @@ from ml_studio.theme_drafts import (
     mapping,
     read_settings,
 )
-from ml_studio.theme_models import previous_question
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_records import MAX_TEXT_CHARS, ConclusionDraft
+from ml_studio.theme_records import (
+    MAX_TEXT_CHARS,
+    ConclusionDraft,
+    previous_question,
+)
 from ml_studio.theme_reports import CHOICE_HEADS, NEW_NAME, PREVIOUS_NAME
 from ml_studio.theme_results import (
     Choices,

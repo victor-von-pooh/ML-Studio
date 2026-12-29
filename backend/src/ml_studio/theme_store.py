@@ -66,6 +66,7 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeInput,
+    ancestors,
     current_basis,
     evaluation_content,
     has_loop,
@@ -629,6 +630,41 @@ def pick_premises(theme: Theme, wanted: list[Premise]) -> list[Premise]:
     return chosen
 
 
+def left_inherited(
+    theme: Theme, before: Question, premises: list[Premise]
+) -> Optional[Inherited]:
+    """
+    前提を直した後も, 問題を作ったときに引き継いだモデルと比べ続けるかを決める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (変えない)
+    before: Question
+        直す前の問い
+    premises: list[Premise]
+        直した後の前提
+
+    Returns
+    ----------
+    inherited: Optional[Inherited]
+        直す前の記録. モデルを引き継いだ問いを前提から外したか, その問いへさかのぼれ
+        る前提を全て外したなら, 残した前提のモデルと比べるように None
+    """
+    kept = before.inherited
+    if kept is None:
+        return None
+    was = {item.question for item in before.premises}
+    now = {item.question for item in premises}
+    if kept.question in was:
+        return kept if kept.question in now else None
+    same = [item for item in theme.questions if item.id in was & now]
+    reached = {item.id for one in same for item in ancestors(theme, one)}
+    inherited = kept if was == now or kept.question in reached else None
+
+    return inherited
+
+
 def build_question(
     theme: Theme,
     data: QuestionInput,
@@ -694,7 +730,7 @@ def build_question(
         separated=same.separated if same else None,
         uncarried=same.uncarried if same else False,
         uncarried_settings=same.uncarried_settings if same else False,
-        inherited=same.inherited if same else None,
+        inherited=left_inherited(theme, same, premises) if same else None,
         episodes=same.episodes if same else None,
         started=same.started if same else None,
         reused=same.reused if same else None,
