@@ -10,7 +10,9 @@
 フォルダを先に作り, 行の表と, どの問題のものかを書いた first.json だけを置く.
 theme.yaml が無いフォルダは, テーマとして一覧に出ない. 答えを確定したら
 theme.yaml を書いて, first.json を消す. 強化学習の問題では, 人が環境を確かめたと
-きに, 行の表の代わりに環境のコピーと trial.json を置く
+きに, 行の表の代わりに環境のコピーと trial.json を置く. テーマの中の, 評価をまだ
+決めていない問いの問題では, 新しいフォルダを作らず, そのテーマのフォルダに置く
+(記録の名前には, ほかの問いのものと混ざらないように問題の識別子を付ける)
 
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
@@ -57,6 +59,7 @@ from ml_studio.theme_records import (
     Passed,
     Premise,
     Question,
+    QuestionAnswer,
     QuestionDraft,
     QuestionEdit,
     QuestionInput,
@@ -66,10 +69,11 @@ from ml_studio.theme_records import (
     Started,
     Theme,
     ThemeEdit,
-    ThemeInput,
+    ThemeStart,
     current_basis,
     evaluation_content,
     has_loop,
+    nearest_evaluation,
     now_stamp,
     premise_links,
     review_marks,
@@ -131,6 +135,15 @@ UNDELETED = (
     "ください。"
 )
 TAKEN_QUESTION = "この問いには、もう問題が付いています。"
+OPEN_PROBLEM = "その問題のページで答えを確定してください。"
+ANSWERED_OPEN = (
+    "答えを確定した問いには、後から評価も問題も付けられません。次の問いを足して、"
+    "そこで問題を作ってください。"
+)
+USED_EVALUATION = (
+    "この問いは評価を使っているので、評価を空にはできません。別の評価を選んで"
+    "ください。"
+)
 CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答えの測り方がほかの画面で直されました。"
 NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
 NOTHING_SENT = "答えか、次の問いを書いてください。"
@@ -630,6 +643,58 @@ def pick_premises(theme: Theme, wanted: list[Premise]) -> list[Premise]:
     return chosen
 
 
+def check_line(
+    evaluation: Optional[Evaluation], line: Optional[float]
+) -> None:
+    """
+    問いの線が, 使う評価の値と比べられる数かを確かめる関数
+
+    Parameters
+    ----------
+    evaluation: Optional[Evaluation]
+        使う評価. 評価の無い問いでは None
+    line: Optional[float]
+        問いの線
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        成功率の線が 0 から 1 の数でなければ 400
+    """
+    if evaluation is not None and not evaluation.fits_line(line):
+        reason = RATE_LINE.format(METRIC_NAMES["success"])
+        raise ThemeError(400, reason + WRITE_RATE)
+
+
+def check_open(question: Question) -> None:
+    """
+    評価を持たない問いに, 評価か問題を付けてよいかを確かめる関数
+
+    確定した答えは, 段階のアプリの外で分かったことから出したもの. 後から評価や問題を付
+    けると, 測っていない答えが, その評価で測ったように見える
+
+    Parameters
+    ----------
+    question: Question
+        評価か問題を付ける前の問い
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        評価を持たないまま答えを確定していれば 409
+    """
+    if question.evaluation is None and question.conclusions:
+        raise ThemeError(409, ANSWERED_OPEN)
+
+
 def build_question(
     theme: Theme,
     data: QuestionInput,
@@ -638,6 +703,9 @@ def build_question(
 ) -> Question:
     """
     送られた項目から, テーマに置く問いを作る関数
+
+    問題を付けるのに評価を送らなければ, 前提をさかのぼって評価を引き継ぐ. 引き継ぐ評
+    価も無ければ空のままにし, 1 つ目の答えを確定するときに決める
 
     Parameters
     ----------
@@ -659,15 +727,17 @@ def build_question(
     ----------
     ThemeError
         無い評価, 問い, 結論を指す場合と, 成功率の線が 0 から 1 の数でない場合は
-        400. 前提が輪になる場合, 結論の無い
-        問いを前提にした場合, 結論のある問いの問い方を変えた場合は 409
+        400. 問いの使っている評価を外す場合も 400. 前提が輪になる場合, 結論の無い
+        問いを前提にした場合, 結論のある問いの問い方を変えた場合, 評価を持たない
+        まま答えを確定した問いに評価か問題を付ける場合は 409
     """
-    evaluation = theme.evaluation(data.evaluation)
-    if evaluation is None:
+    if data.evaluation is None:
+        if before is not None and before.evaluation is not None:
+            raise ThemeError(400, USED_EVALUATION)
+    elif theme.evaluation(data.evaluation) is None:
         raise ThemeError(400, "選んだ評価がテーマにありません。")
-    if not evaluation.fits_line(data.line):
-        reason = RATE_LINE.format(METRIC_NAMES["success"])
-        raise ThemeError(400, reason + WRITE_RATE)
+    if before is not None and (data.evaluation or data.problem):
+        check_open(before)
 
     # 問い方で答えの形が決まるので, 結論のある問いの問い方は変えない. ただし,
     # 新しい結果で言い切れなくなっても先へ進めるように, 結論を確定し直すときは,
@@ -713,6 +783,9 @@ def build_question(
             "この前提を選ぶと、問いどうしが互いの結論を前提にして輪になり"
             "ます。前提を選び直してください。",
         )
+    if question.problem is not None and question.evaluation is None:
+        question.evaluation = nearest_evaluation(theme, question)
+    check_line(theme.evaluation(question.evaluation), question.line)
 
     return question
 
@@ -826,7 +899,7 @@ def conclude(
 
 def asked_question(
     draft: QuestionDraft,
-    evaluation: str,
+    evaluation: Optional[str],
     premises: list[Premise],
     problem: Optional[str],
 ) -> QuestionInput:
@@ -837,8 +910,8 @@ def asked_question(
     ----------
     draft: QuestionDraft
         送られた問い
-    evaluation: str
-        使う評価の識別子
+    evaluation: Optional[str]
+        使う評価の識別子. 評価の無い問いにするなら None
     premises: list[Premise]
         前提にする結論
     problem: Optional[str]
@@ -883,6 +956,28 @@ def attached_questions(items: list[StoredTheme]) -> dict[str, Attached]:
     return attached
 
 
+def settled(attached: Optional[Attached]) -> Optional[Attached]:
+    """
+    問題の付いた問いのうち, 評価の決まっているものだけを返す関数
+
+    問題の無い問いから始めたテーマで初めて問題を作ると, 何で測るかは, 答えを確定する
+    ときに決まる. それまでは, まだテーマに付いていない問題と同じように扱う
+
+    Parameters
+    ----------
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. 付いていなければ None
+
+    Returns
+    ----------
+    found: Optional[Attached]
+        そのままの値. 問いの評価がまだ決まっていなければ None
+    """
+    found = attached if attached and attached[1].evaluation else None
+
+    return found
+
+
 def same_following(
     theme: Theme, question: Question, text: str
 ) -> Optional[Question]:
@@ -923,6 +1018,94 @@ def same_following(
     return found
 
 
+def add_following(
+    theme: Theme,
+    question: Question,
+    draft: QuestionDraft,
+    evaluation: Optional[str],
+) -> Question:
+    """
+    確定した答えを前提にした, 次の問いを足す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (中を直す)
+    question: Question
+        テーマの中の, 答えを確定した問い
+    draft: QuestionDraft
+        次の問い
+    evaluation: Optional[str]
+        次の問いが使う評価の識別子. 評価の無い問いにするなら None
+
+    Returns
+    ----------
+    following: Question
+        足した問い. 同じ答えから同じ文の問いに進んでいれば, 足さずに今ある問い
+
+    Raises
+    ----------
+    ThemeError
+        確定した答えが無ければ 400. ほかは build_question と同じ場合
+    """
+    latest = question.latest()
+    if latest is None:
+        raise ThemeError(400, NO_ANSWER)
+    following = same_following(theme, question, draft.text)
+    if following is None:
+        premise = Premise(question=question.id, conclusion=latest.version)
+        asked = asked_question(draft, evaluation, [premise], None)
+        following = build_question(theme, asked, None)
+        theme.questions.append(following)
+
+    return following
+
+
+def first_evaluation(
+    data: AnswerInput,
+    rows: Optional[FirstRows] = None,
+    trial: Optional[FirstTrial] = None,
+) -> Evaluation:
+    """
+    1 つ目の答えを確定するときに, 送られた評価からテーマに置く評価を作る関数
+
+    Parameters
+    ----------
+    data: AnswerInput
+        評価
+    rows: Optional[FirstRows] = None
+        この問題を測るために先に取り分けた行. あれば, 評価のデータをその行に
+        する. 取り分けていなければ None
+    trial: Optional[FirstTrial] = None
+        この問題の方策を動かすために先に残した環境. あれば, 評価の環境をそれに
+        する. 残していなければ None
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価 (まだテーマに置いていない)
+
+    Raises
+    ----------
+    ThemeError
+        評価が無い場合は 400
+    """
+    if data.evaluation is None:
+        raise ThemeError(400, NO_EVALUATION)
+    made = rows or trial
+    evaluation = Evaluation(
+        **data.evaluation.model_dump(),
+        id=made.evaluation if made else new_id(),
+    )
+    if rows is not None:
+        write_rows(evaluation, rows)
+    if trial is not None:
+        evaluation.data = trial.data.model_copy(deep=True)
+        evaluation.simulated_at = trial.simulated_at
+
+    return evaluation
+
+
 def first_theme(
     problem: str,
     data: AnswerInput,
@@ -939,11 +1122,9 @@ def first_theme(
     data: AnswerInput
         目指すこと, 評価, 問い
     rows: Optional[FirstRows] = None
-        この問題を測るために先に取り分けた行. あれば, 評価のデータをその行に
-        する. 取り分けていなければ None
+        first_evaluation と同じ
     trial: Optional[FirstTrial] = None
-        この問題の方策を動かすために先に残した環境. あれば, 評価の環境をそれに
-        する. 残していなければ None
+        first_evaluation と同じ
 
     Returns
     ----------
@@ -957,31 +1138,40 @@ def first_theme(
     """
     if data.goal is None:
         raise ThemeError(400, NO_GOAL)
-    if data.evaluation is None:
-        raise ThemeError(400, NO_EVALUATION)
+    evaluation = first_evaluation(data, rows, trial)
     stamp, made = now_stamp(), rows or trial
     theme = Theme(
         goal=data.goal,
         id=made.theme if made else new_id(),
         created_at=stamp,
         updated_at=stamp,
+        evaluations=[evaluation],
     )
-    evaluation = Evaluation(
-        **data.evaluation.model_dump(),
-        id=made.evaluation if made else new_id(),
-    )
-    theme.evaluations.append(evaluation)
-    if rows is not None:
-        use_set_aside(theme, evaluation, rows.data, rows.made)
-    if trial is not None:
-        evaluation.data = trial.data.model_copy(deep=True)
-        evaluation.simulated_at = trial.simulated_at
     asked = asked_question(data.question, evaluation.id, [], problem)
     question = build_question(theme, asked, None)
     question.episodes = trial.episodes if trial else None
     theme.questions.append(question)
 
     return theme
+
+
+def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
+    """
+    評価のデータを, 先に取り分けた行にする関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価 (中を直す)
+    rows: FirstRows
+        先に取り分けた行
+
+    Returns
+    ----------
+    None
+    """
+    evaluation.data = rows.data.model_copy(deep=True)
+    evaluation.set_aside = rows.made.model_copy(deep=True)
 
 
 def replace_rows(theme: Theme, rows: FirstRows) -> None:
@@ -1006,9 +1196,33 @@ def replace_rows(theme: Theme, rows: FirstRows) -> None:
     ThemeError
         評価が無ければ 404
     """
-    evaluation = get_evaluation(theme, rows.evaluation)
-    evaluation.data = rows.data.model_copy(deep=True)
-    evaluation.set_aside = rows.made.model_copy(deep=True)
+    write_rows(get_evaluation(theme, rows.evaluation), rows)
+
+
+def held_name(name: str, problem: str) -> str:
+    """
+    先に取り分けた行か残した環境の記録を, テーマのフォルダに置くときの名前を返す
+    関数
+
+    評価の決まっていない問いは 1 つのテーマに 2 つ以上あることがあるので, 問題ごとに
+    分ける
+
+    Parameters
+    ----------
+    name: str
+        まだテーマに付いていない問題での名前 (FIRST_FILE か TRIAL_FILE)
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    held: str
+        first-<問題の識別子>.json のような名前
+    """
+    path = Path(name)
+    held = f"{path.stem}-{problem}{path.suffix}"
+
+    return held
 
 
 def load_rows(path: Path, problem: str) -> Optional[FirstRows]:
@@ -1368,19 +1582,19 @@ class ThemeStore:
 
         return found
 
-    def create(self, data: ThemeInput) -> StoredTheme:
+    def create(self, data: ThemeStart) -> StoredTheme:
         """
         新しいテーマを置く関数
 
         Parameters
         ----------
-        data: ThemeInput
-            目指すことと使う範囲
+        data: ThemeStart
+            目指すことと使う範囲と, あれば 1 つ目の問い
 
         Returns
         ----------
         stored: StoredTheme
-            置いたテーマ (評価と問いは空)
+            置いたテーマ. 問いを送っていれば, 評価も問題も無い問いが 1 つある
 
         Raises
         ----------
@@ -1389,11 +1603,14 @@ class ThemeStore:
         """
         stamp = now_stamp()
         theme = Theme(
-            **data.model_dump(),
+            **data.model_dump(exclude={"question"}),
             id=new_id(),
             created_at=stamp,
             updated_at=stamp,
         )
+        if data.question is not None:
+            asked = asked_question(data.question, None, [], None)
+            theme.questions.append(build_question(theme, asked, None))
         with self.lock:
             stored = self.write(theme)
 
@@ -1517,7 +1734,7 @@ class ThemeStore:
         """
         if stored.theme is None:
             return
-        written = render(stored.theme)
+        written = render(stored.theme) + self.held_text(stored.theme)
         limit = time.time() - LEFTOVER_SECONDS
         for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
             try:
@@ -1530,20 +1747,59 @@ class ThemeStore:
             if unused and child.is_dir() and not child.is_symlink():
                 shutil.rmtree(child, ignore_errors=True)
 
-    def read_first(self, problem: str) -> Optional[FirstRows]:
+    def held_text(self, theme: Theme) -> str:
         """
-        まだテーマに付いていない問題のために, 先に取り分けた行を探す関数
+        評価をまだ決めていない問いのために, 先に取り分けた行と残した環境の記録を,
+        1 つの文にする関数
+
+        答えを確定するまで theme.yaml には書かれないので, 使っているフォルダを
+        clear_rows が見分けるのに使う
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+
+        Returns
+        ----------
+        text: str
+            記録の中身をつないだ文. 無ければ空
+        """
+        texts = []
+        for question in theme.questions:
+            if question.problem is None or question.evaluation is not None:
+                continue
+            for name in (FIRST_FILE, TRIAL_FILE):
+                path = self.themes_dir / theme.id
+                with contextlib.suppress(OSError, ValueError):
+                    held = path / held_name(name, question.problem)
+                    texts.append(held.read_text(encoding="utf-8"))
+        text = "\n".join(texts)
+
+        return text
+
+    def read_first(
+        self, problem: str, theme_id: Optional[str] = None
+    ) -> Optional[FirstRows]:
+        """
+        評価がまだ決まっていない問題のために, 先に取り分けた行を探す関数
 
         Parameters
         ----------
         problem: str
             問題の識別子
+        theme_id: Optional[str] = None
+            問題の付いた問いのあるテーマの識別子. まだテーマに付いていなければ
+            None
 
         Returns
         ----------
         rows: Optional[FirstRows]
             取り分けた行. 無いか, 記録を読めないか, 行の表が消えていれば None
         """
+        if theme_id is not None:
+            place = self.themes_dir / theme_id
+            return load_rows(place / held_name(FIRST_FILE, problem), problem)
         for path in sorted(self.themes_dir.glob(f"*/{FIRST_FILE}")):
             if (path.parent / THEME_FILE).exists():
                 continue
@@ -1596,23 +1852,32 @@ class ThemeStore:
         path = self.themes_dir / rows.theme / name
         write_atomic(path, rows.model_dump_json(indent=2).encode("utf-8"))
 
-    def read_trial(self, problem: str) -> Optional[FirstTrial]:
+    def read_trial(
+        self, problem: str, theme_id: Optional[str] = None
+    ) -> Optional[FirstTrial]:
         """
-        まだテーマに付いていない問題のために, 先に残した環境を探す関数
+        評価がまだ決まっていない問題のために, 先に残した環境を探す関数
 
         Parameters
         ----------
         problem: str
             問題の識別子
+        theme_id: Optional[str] = None
+            read_first と同じ
 
         Returns
         ----------
         trial: Optional[FirstTrial]
             残した環境. 無いか, 記録を読めないか, 環境が消えていれば None
         """
-        for path in sorted(self.themes_dir.glob(f"*/{TRIAL_FILE}")):
-            if (path.parent / THEME_FILE).exists():
-                continue
+        found = sorted(self.themes_dir.glob(f"*/{TRIAL_FILE}"))
+        paths = [
+            path for path in found if not (path.parent / THEME_FILE).exists()
+        ]
+        if theme_id is not None:
+            place = self.themes_dir / theme_id
+            paths = [place / held_name(TRIAL_FILE, problem)]
+        for path in paths:
             try:
                 trial = FirstTrial.model_validate_json(path.read_bytes())
             except (OSError, ValueError):
@@ -1624,7 +1889,7 @@ class ThemeStore:
 
         return None
 
-    def write_trial(self, trial: FirstTrial) -> None:
+    def write_trial(self, trial: FirstTrial, name: str = TRIAL_FILE) -> None:
         """
         先に残した環境の記録を書く関数
 
@@ -1632,6 +1897,8 @@ class ThemeStore:
         ----------
         trial: FirstTrial
             残した環境 (コピーはもう置いてあること)
+        name: str = TRIAL_FILE
+            記録のファイルの名前
 
         Returns
         ----------
@@ -1642,7 +1909,7 @@ class ThemeStore:
         OSError
             書き込めない場合
         """
-        path = self.themes_dir / trial.theme / TRIAL_FILE
+        path = self.themes_dir / trial.theme / name
         write_atomic(path, trial.model_dump_json(indent=2).encode("utf-8"))
 
     def read_tried(self, theme_id: str) -> dict[str, list[str]]:
@@ -1882,7 +2149,7 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
-            evaluation = get_evaluation(theme, question.evaluation)
+            evaluation = get_evaluation(theme, question.evaluation or "")
             if question.started is None:
                 question.started = Started(margin=margin)
             evaluation.simulated_at = evaluation.simulated_at or now_stamp()
@@ -2252,7 +2519,8 @@ class ThemeStore:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
 
-        問題がまだテーマに付いていなければ, テーマと評価と問いもここで作る.
+        問題がまだテーマに付いていなければ, テーマと評価と問いもここで作る. 付い
+        た問いに評価がまだ無ければ, 評価だけをここで作る.
         全てを 1 回で書くので, 途中で止まっても半分だけは残らない. 次の問いに
         問題は付けない (問題を作れたら attach で付ける)
 
@@ -2265,7 +2533,7 @@ class ThemeStore:
         needs_line: bool = True
             「使ってよい」と確定するのに, 問いの線が要るか
         rows: Optional[FirstRows] = None
-            まだテーマに付いていない問題を測るために先に取り分けた行か, 答えを
+            評価がまだ決まっていない問題を測るために先に取り分けた行か, 答えを
             確定した後に取り直した行. テーマの評価に使う. どちらも無ければ
             None
         carried: Optional[Carried] = None
@@ -2273,7 +2541,7 @@ class ThemeStore:
         tried: bool = False
             方策を動かした結果を見て確定するか
         trial: Optional[FirstTrial] = None
-            まだテーマに付いていない問題の方策を動かすために, 先に残した環境.
+            評価がまだ決まっていない問題の方策を動かすために, 先に残した環境.
             残していなければ None
 
         Returns
@@ -2287,7 +2555,8 @@ class ThemeStore:
         ThemeError
             人が見ていた後にテーマが作られたか直されているか, 先に取り分けた
             行の表が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
-            が無い場合, テーマを作るのに目指すことか評価が無い場合は 400.
+            が無い場合, テーマを作るのに目指すことが無い場合, 評価を作るのに評
+            価が無い場合は 400.
             ほかは build_question, conclude, write と同じ場合
         """
         if data.conclusion is None and data.next_question is None:
@@ -2298,44 +2567,33 @@ class ThemeStore:
             before = next(
                 item for item in theme.questions if item.problem == problem
             )
+            used = before.evaluation
+            if used is None:
+                made = first_evaluation(data, rows, trial)
+                theme.evaluations.append(made)
+                used = made.id
+            elif rows is not None:
+                replace_rows(theme, rows)
             question = build_question(
                 theme,
-                asked_question(
-                    data.question, before.evaluation, before.premises, problem
-                ),
+                asked_question(data.question, used, before.premises, problem),
                 before,
                 renewed=data.conclusion is not None,
             )
+            if before.evaluation is None and trial is not None:
+                question.episodes = trial.episodes
             if tried and question.started is None:
                 question.started = Started(margin=before.margin)
             theme.questions[theme.questions.index(before)] = question
-            if rows is not None:
-                replace_rows(theme, rows)
             if data.conclusion is not None:
                 conclude(theme, question, data.conclusion, needs_line, carried)
-            latest = question.latest()
-            if latest is None:
-                raise ThemeError(400, NO_ANSWER)
             if data.next_question is None:
                 return
-            following = same_following(
-                theme, question, data.next_question.text
+            # 問題を作らない問いは評価を使わない. 後で問題を作るときに引き継ぐ
+            passed = question.evaluation if data.with_problem else None
+            following = add_following(
+                theme, question, data.next_question, passed
             )
-            if following is None:
-                premise = Premise(
-                    question=question.id, conclusion=latest.version
-                )
-                following = build_question(
-                    theme,
-                    asked_question(
-                        data.next_question,
-                        question.evaluation,
-                        [premise],
-                        None,
-                    ),
-                    None,
-                )
-                theme.questions.append(following)
             added.append(following.id)
 
         with self.lock:
@@ -2354,11 +2612,74 @@ class ThemeStore:
                 edit(theme)
                 stored = self.write(theme)
         # 残っても, first.json と trial.json は theme.yaml があれば使われず,
-        # again.json は評価に書いた行と同じになる
+        # again.json は評価に書いた行と同じになる. 問題の識別子の付いたものは, 評価
+        # の決まった問いでは使われない
         names = [FIRST_FILE, AGAIN_FILE] if rows is not None else []
-        for name in [*names, *([TRIAL_FILE] if trial is not None else [])]:
+        names += [TRIAL_FILE] if trial is not None else []
+        names += [
+            held_name(name, problem) for name in (FIRST_FILE, TRIAL_FILE)
+        ]
+        for name in names:
             with contextlib.suppress(OSError):
                 (stored.path.parent / name).unlink(missing_ok=True)
+        answered = Answered(stored, question_id, added[0] if added else None)
+
+        return answered
+
+    def answer_open(
+        self, theme_id: str, question_id: str, data: QuestionAnswer
+    ) -> Answered:
+        """
+        問題の無い問いの答えを確定し, 次の問いを足す関数
+
+        answer と同じく, 全てを 1 回で書く. 次の問いは評価を持たない. 問題を作るとき
+        に, 前提をさかのぼって引き継ぐ
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            問いの識別子
+        data: QuestionAnswer
+            問い, 答え, 次の問いと, 人が見ていたテーマのバージョン. 答えを送らなけ
+            れば, 問いは直さない
+
+        Returns
+        ----------
+        answered: Answered
+            answer と同じ
+
+        Raises
+        ----------
+        ThemeError
+            答えも次の問いも無い場合と, 確定した答えが無い場合は 400, 無い問いは
+            404, 問題のある問いは 409. ほかは build_question, conclude,
+            change と同じ場合
+        """
+        if data.conclusion is None and data.next_question is None:
+            raise ThemeError(400, NOTHING_SENT)
+        added: list[str] = []
+
+        def edit(theme: Theme) -> None:
+            question = get_question(theme, question_id)
+            if question.problem is not None:
+                raise ThemeError(409, TAKEN_QUESTION + OPEN_PROBLEM)
+            if data.conclusion is not None:
+                asked = asked_question(
+                    data.question, question.evaluation, question.premises, None
+                )
+                before = question
+                question = build_question(theme, asked, before, renewed=True)
+                theme.questions[theme.questions.index(before)] = question
+                conclude(theme, question, data.conclusion)
+            if data.next_question is not None:
+                following = add_following(
+                    theme, question, data.next_question, None
+                )
+                added.append(following.id)
+
+        stored = self.change(theme_id, data.revision, edit)
         answered = Answered(stored, question_id, added[0] if added else None)
 
         return answered
@@ -2374,6 +2695,7 @@ class ThemeStore:
         uncarried: bool = False,
         uncarried_settings: bool = False,
         inherited: Optional[Inherited] = None,
+        evaluation: Optional[str] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -2398,6 +2720,8 @@ class ThemeStore:
             段階が答えずに, そのモデルの学習の設定を渡せなかったか
         inherited: Optional[Inherited] = None
             作った問題に引き継いだ, 前のモデル. 無ければ None
+        evaluation: Optional[str] = None
+            問題を作るときに引き継いだ評価の識別子. もう評価を持つ問いでは使わない
 
         Returns
         ----------
@@ -2407,15 +2731,19 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い問いは 404, 別の問題が付いていれば 409, ほかは change と同じ
-            場合
+            無い問いは 404. 別の問題が付いているか, 評価を持たないまま答えを確定し
+            ているか, 引き継いだ評価が消されていれば 409. ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
             if question.problem != before:
                 raise ThemeError(409, TAKEN_QUESTION)
+            check_open(question)
+            if evaluation is not None and theme.evaluation(evaluation) is None:
+                raise ThemeError(409, CHANGED_THEME)
             question.problem = problem
+            question.evaluation = question.evaluation or evaluation
             question.passed = passed
             question.separated = separated
             question.uncarried = uncarried

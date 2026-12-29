@@ -387,6 +387,35 @@ class ThemeProblems:
 
         return problem
 
+    async def create_blank(self, name: str) -> str:
+        """
+        引き継ぐ元の無い問いのために, 答えもデータも無い問題を作る関数
+
+        Parameters
+        ----------
+        name: str
+            問題の名前
+
+        Returns
+        ----------
+        problem: str
+            作った問題の識別子
+
+        Raises
+        ----------
+        StageError
+            作れない場合
+        """
+        stages = self.owner.for_request(self.seconds)
+        body = mapping(
+            await stages.post("problem", "/problems", {"name": name})
+        )
+        problem = text(body.get("id"))
+        if problem is None or not is_identifier(problem):
+            raise StageError("problem")
+
+        return problem
+
     async def carried_files(self, source: str, problem: str) -> dict[str, str]:
         """
         引き継ぎを頼むときに段階へ渡す, 2 つの問題のファイルの場所を読む関数

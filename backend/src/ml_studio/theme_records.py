@@ -44,8 +44,9 @@ from ml_studio.stages import is_identifier
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
 # 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を,
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
-# 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を足した
-FORMAT_VERSION: Literal[11] = 11
+# 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を足した. 12 で
+# 問いの評価と, 答えに残す評価を書かなくてもよくした
+FORMAT_VERSION: Literal[12] = 12
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -70,6 +71,11 @@ EVIDENCE_NAMES = {
     "measurement": "測った結果",
     "numbers": "数の表",
 }
+
+# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
+# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
+# 比べる相手にしない
+MODEL_KINDS = ("result", "experiment")
 
 # 数の表の数がどこから来たか. 確かめていない数を, ML-Studio が測った数と取り違え
 # ないように書く
@@ -646,10 +652,11 @@ class BasisQuestion(Record):
 
 
 # 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いと評価の中身と,
-# 前提にした結論. 後で直されたときに, ここと比べて見直しの印を決める
+# 前提にした結論. 後で直されたときに, ここと比べて見直しの印を決める. 評価の無い
+# 問いでは evaluation を持たない
 class Basis(Record):
     question: BasisQuestion
-    evaluation: Evaluation
+    evaluation: Optional[Evaluation] = None
     premises: list[Premise] = []
 
 
@@ -671,11 +678,12 @@ class Kept(Record):
 
 
 # 問いのうち, 人が書く項目. 前提は, 人が見ていた結論の番号まで持つ (その後に
-# 答えが変わったことに気付けるようにするため)
+# 答えが変わったことに気付けるようにするため). 評価は, モデルや方策を測る問いだけが
+# 持つ. 段階のアプリの外で測った数で答える問いには無い
 class QuestionBase(Record):
     text: Text
     kind: Kind
-    evaluation: str
+    evaluation: Optional[str] = None
     line: Optional[Number] = None
     margin: Optional[Margin] = None
     compare: list[Text] = []
@@ -901,11 +909,27 @@ class QuestionDraft(Record):
         return self
 
 
-# 答えを確定して次の問いへ進むときに送る項目. goal と evaluation は, 問題が
-# まだテーマに付いていないときだけ送る. revision は人が見ていたテーマの
-# バージョンで, 付いていなければ送らない. conclusion を送らなければ, 前に
-# 確定した答えのまま次の問いだけを足し, next_question を送らなければ, 答え
-# だけを確定する. result は人が見ていた推論の結果, chosen は並べたモデルから人が選ん
+# テーマを新しく置くときに送る項目. question を送れば, 評価も問題も無い 1 つ目の
+# 問いを一緒に作る
+class ThemeStart(ThemeInput):
+    question: Optional[QuestionDraft] = None
+
+
+# 問題の無い問いに答えて, 次の問いへ進むときに送る項目. conclusion と next_question
+# の送り方は AnswerInput と同じ
+class QuestionAnswer(Seen):
+    question: QuestionDraft
+    conclusion: Optional[ConclusionDraft] = None
+    next_question: Optional[QuestionDraft] = None
+
+
+# 答えを確定して次の問いへ進むときに送る項目. goal は問題がまだテーマに付いてい
+# ないときだけ, evaluation は問いがまだ評価を持たないときだけ送る. with_problem は,
+# 次の問いの問題も一緒に作るか (作らなければ, 次の問いは評価も問題も無い問いにな
+# る). revision は人が見ていたテーマのバージョンで, 付いていなければ送らない.
+# conclusion を送らなければ, 前に確定した答えのまま次の問いだけを足し,
+# next_question を送らなければ, 答えだけを確定する.
+# result は人が見ていた推論の結果, chosen は並べたモデルから人が選ん
 # だもの (選んでいなければ送らない. 送れば result と同じ), measurement は前のモデルと
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
 # 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
@@ -922,10 +946,11 @@ class AnswerInput(Record):
     question: QuestionDraft
     conclusion: Optional[ConclusionDraft] = None
     next_question: Optional[QuestionDraft] = None
+    with_problem: bool = True
 
 
 # 評価用の行で測るときに送る項目. kind, line, margin は書きかけの問いのもの.
-# evaluation は, 問題がまだテーマに付いていないときだけ送る, 書きかけの評価 (答え
+# evaluation は, 問いがまだ評価を持たないときだけ送る, 書きかけの評価 (答え
 # を確定するときと同じもの). reuse は, 測った結果を出している画面で線や問い方だけ
 # を直したときに真にして, 測り直さずに答えだけを求め直す. chosen は, 並べたモデルから
 # 人が選んだものの, 推論の結果の識別子 (選んでいなければ None)
@@ -982,7 +1007,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[11], BeforeValidator(upgrade_version)
+        Literal[12], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -1020,7 +1045,7 @@ class Theme(ThemeInput):
         if len(questions) != len(self.questions):
             raise ValueError("問いの識別子が重なっています。")
         for item in self.questions:
-            if item.evaluation not in evaluations:
+            if item.evaluation not in {None, *evaluations}:
                 raise ValueError("無い評価を使う問いがあります。")
             for premise in item.premises:
                 found = questions.get(premise.question)
@@ -1031,14 +1056,14 @@ class Theme(ThemeInput):
 
         return self
 
-    def evaluation(self, evaluation_id: str) -> Optional[Evaluation]:
+    def evaluation(self, evaluation_id: Optional[str]) -> Optional[Evaluation]:
         """
         評価を識別子で探す関数
 
         Parameters
         ----------
-        evaluation_id: str
-            評価の識別子
+        evaluation_id: Optional[str]
+            評価の識別子. 評価の無い問いでは None
 
         Returns
         ----------
@@ -1126,7 +1151,7 @@ def ancestors(theme: Theme, question: Question) -> list[Question]:
     theme: Theme
         テーマ
     question: Question
-        テーマの中の問い
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
 
     Returns
     ----------
@@ -1144,11 +1169,103 @@ def ancestors(theme: Theme, question: Question) -> list[Question]:
         ]
         near = []
         for source in asked:
-            if source is not None and source.id not in found:
+            # 確かめる前の問いでは輪になっていることがあるので, 自分は入れない
+            if source and source.id not in {question.id, *found}:
                 found[source.id] = source
                 near.append(source)
 
     return list(found.values())
+
+
+def had_problem(question: Question) -> bool:
+    """
+    問題を付けたことのある問いかを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        問い
+
+    Returns
+    ----------
+    had: bool
+        今付いているか, 前に確定した答えに問題が残っていれば True. 問題を外した後も,
+        その答えはモデルから出たものなので, 問題の無い問いとは分ける. 評価を持たない問い
+        の答えは, 根拠にほかの問題の結果を挙げていても, 測ったものではないので False
+    """
+    if question.problem is not None:
+        return True
+    had = question.evaluation is not None and any(
+        past.basis.question.problem is not None
+        or any(item.problem is not None for item in past.evidence)
+        for past in question.conclusions
+    )
+
+    return had
+
+
+def made_from_model(theme: Theme, question: Question) -> bool:
+    """
+    最後に確定した答えが, 評価で測るモデルから出たものかを返す関数
+
+    次の問いで比べる相手, 評価, 次の問題の元を, 同じ問いから引き継ぐために使う
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    made: bool
+        評価を持ち, 答えの根拠に推論の結果 (方策を比べる問いでは, 学習した実験) があれ
+        ば True. 評価を持たない問いの根拠にある推論の結果は, 参考にしたものなので数え
+        ない
+    """
+    latest = question.latest()
+    if latest is None or question.evaluation is None:
+        return False
+    kind = MODEL_KINDS[1 if compares_policies(theme, question) else 0]
+    made = any(
+        item.kind == kind and item.source() is not None
+        for item in latest.evidence
+    )
+
+    return made
+
+
+def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:
+    """
+    まだ評価を持たない問いが, 前提をさかのぼって引き継ぐ評価を返す関数
+
+    比べる相手のモデルを作った問いから引き継ぐ. 別の問いの評価にすると, 元の問題で取り
+    分けた評価用の行が, 次の問題の学習に入ってしまう
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        評価を持たない問い
+
+    Returns
+    ----------
+    evaluation: Optional[str]
+        評価の識別子. 答えがモデルから出た問い, 問題を付けたことのある問い, ほかの評価
+        を持つ問いの順に探し, 同じならば一番近いもの. どの問いも持たなければ None
+    """
+    asked = [item for item in ancestors(theme, question) if item.evaluation]
+    asked.sort(
+        key=lambda item: (
+            not made_from_model(theme, item),
+            not had_problem(item),
+        )
+    )
+    evaluation = asked[0].evaluation if asked else None
+
+    return evaluation
 
 
 def has_loop(links: Mapping[str, list[str]]) -> bool:
@@ -1194,7 +1311,8 @@ def current_basis(theme: Theme, question: Question) -> Basis:
     Returns
     ----------
     basis: Basis
-        問いと評価の中身と, 前提の問いごとの最後の結論の番号
+        問いと評価の中身と, 前提の問いごとの最後の結論の番号. 評価の無い問い
+        では, 評価の中身は None
 
     Raises
     ----------
@@ -1203,7 +1321,7 @@ def current_basis(theme: Theme, question: Question) -> Basis:
         テーマでは起きない)
     """
     evaluation = theme.evaluation(question.evaluation)
-    if evaluation is None:
+    if evaluation is None and question.evaluation is not None:
         raise ValueError("無い評価を使う問いです。")
     premises = []
     for premise in question.premises:
@@ -1222,7 +1340,7 @@ def current_basis(theme: Theme, question: Question) -> Basis:
             compare=list(question.compare),
             problem=question.problem,
         ),
-        evaluation=evaluation.model_copy(deep=True),
+        evaluation=evaluation and evaluation.model_copy(deep=True),
         premises=premises,
     )
 
@@ -1330,23 +1448,28 @@ def shared_evaluation(evaluation: Evaluation) -> dict[str, Any]:
     return content
 
 
-def evaluation_content(evaluation: Evaluation) -> dict[str, Any]:
+def evaluation_content(
+    evaluation: Optional[Evaluation],
+) -> Optional[dict[str, Any]]:
     """
     評価のうち, 変わると答えを見直す項目を返す関数
 
     Parameters
     ----------
-    evaluation: Evaluation
+    evaluation: Optional[Evaluation]
         評価
 
     Returns
     ----------
-    content: dict[str, Any]
+    content: Optional[dict[str, Any]]
         評価の識別子と, 測り方の中身のバージョン (ML-Quest の
         evaluation_version. 名前を直しただけなら測った数は変わらないので,
         名前は入らない). 取り分けたことは, データの場所に表れる. 識別子は,
-        名前にしか違いの出ていない別の評価に替えたことが分かるように入れる
+        名前にしか違いの出ていない別の評価に替えたことが分かるように入れる.
+        評価が無ければ None
     """
+    if evaluation is None:
+        return None
     content = {
         "id": evaluation.id,
         "version": evaluation_version(shared_evaluation(evaluation)),
@@ -1443,6 +1566,36 @@ def same_rows(
     return same
 
 
+def kept_evaluations(theme: Theme, evaluation_id: str) -> list[Evaluation]:
+    """
+    答えに残した評価の中身のうち, 渡した評価のものを集める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation_id: str
+        評価の識別子
+
+    Returns
+    ----------
+    kept: list[Evaluation]
+        結論と「このままでよい」に残した評価 (テーマの中のものなので, 直すと
+        テーマも変わる)
+    """
+    kept = [
+        basis.evaluation
+        for question in theme.questions
+        for basis in (
+            *(past.basis for past in question.conclusions),
+            *([question.kept.basis] if question.kept else []),
+        )
+        if basis.evaluation and basis.evaluation.id == evaluation_id
+    ]
+
+    return kept
+
+
 def use_set_aside(
     theme: Theme, evaluation: Evaluation, data: EvaluationData, made: SetAside
 ) -> None:
@@ -1473,17 +1626,9 @@ def use_set_aside(
     """
     before = evaluation.data
     kept = [
-        basis.evaluation
-        for question in theme.questions
-        for basis in (
-            *(past.basis for past in question.conclusions),
-            *([question.kept.basis] if question.kept else []),
-        )
-        if basis.evaluation.id == evaluation.id
-        and (
-            same_data(basis.evaluation.data, before)
-            or same_rows(basis.evaluation, data, made)
-        )
+        item
+        for item in kept_evaluations(theme, evaluation.id)
+        if same_data(item.data, before) or same_rows(item, data, made)
     ]
     for item in (evaluation, *kept):
         item.data = data.model_copy(deep=True)
@@ -1514,14 +1659,9 @@ def use_environment(
     """
     before = evaluation.data
     kept = [
-        basis.evaluation
-        for question in theme.questions
-        for basis in (
-            *(past.basis for past in question.conclusions),
-            *([question.kept.basis] if question.kept else []),
-        )
-        if basis.evaluation.id == evaluation.id
-        and same_data(basis.evaluation.data, before)
+        item
+        for item in kept_evaluations(theme, evaluation.id)
+        if same_data(item.data, before)
     ]
     for item in (evaluation, *kept):
         item.data = data.model_copy(deep=True)
@@ -1693,7 +1833,9 @@ def basis_marks(
         evaluation_content(before.evaluation),
         evaluation_content(now.evaluation),
     ):
-        marks.append({"target": "evaluation", "id": now.evaluation.id})
+        # 評価を外したときは, 前に使っていた評価を指す
+        used = now.evaluation or before.evaluation
+        marks.append({"target": "evaluation", "id": used.id if used else ""})
     marks.extend(premise_marks(theme, now.premises, before.premises))
 
     return marks

@@ -12,6 +12,7 @@ from collections.abc import Collection, Sequence
 from typing import NamedTuple, Optional
 
 from ml_studio.theme_records import (
+    MODEL_KINDS,
     Carried,
     ConclusionDraft,
     Evidence,
@@ -19,6 +20,7 @@ from ml_studio.theme_records import (
     Question,
     Theme,
     ancestors,
+    made_from_model,
 )
 from ml_studio.theme_store import ThemeError
 
@@ -35,12 +37,6 @@ NO_NEW = (
     "答えの根拠に、この問題の推論の結果がないので、次の問いに引き継ぐモデルは"
     "選べません。"
 )
-
-
-# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
-# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
-# 比べる相手にしない
-MODEL_KINDS = ("result", "experiment")
 
 
 # モデルを作った問題と, そのモデルの推論の結果 (推論パッケージはここからたどる).
@@ -232,9 +228,9 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     Returns
     ----------
     previous: Optional[Question]
-        前提をさかのぼって着く問いのうち, 答えの根拠に推論の結果 (方策を比べる問い
-        では, 学習した実験) がある一番近いもの. 問題を作ったときにモデルを引き継い
-        だ問いがあれば, それを先に見る. 無ければ None
+        前提をさかのぼって着く問いのうち, 答えがモデルから出た (made_from_model)
+        一番近いもの. 問題を作ったときにモデルを引き継いだ問いがあれば, それを先に見
+        る. 無ければ None
     """
     kept = question.inherited
     asked = sorted(
@@ -242,16 +238,7 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
         key=lambda item: kept is None or item.id != kept.question,
     )
     previous = next(
-        (
-            item
-            for item in asked
-            if (latest := item.latest()) is not None
-            and evidence_model(
-                latest.evidence, None, learns_policies(theme, item)
-            )
-            is not None
-        ),
-        None,
+        (item for item in asked if made_from_model(theme, item)), None
     )
 
     return previous

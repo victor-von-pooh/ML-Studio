@@ -65,6 +65,7 @@ import { HomePage } from './Home'
 import { MobileDevicesButton, MobileDevicesPanel } from './MobileDevices'
 import { OverviewPage, type OverviewOpen } from './Overview'
 import { StageCircle } from './StageDot'
+import { StartPage } from './Start'
 import { ThemePage } from './ThemePage'
 import {
   HOME_PATH,
@@ -719,6 +720,7 @@ export function Shell() {
     openOverview,
     goHome,
     openAnswer,
+    openStart,
     openTheme,
     openStage,
     changePart,
@@ -729,11 +731,11 @@ export function Shell() {
     location.project,
     changeProject,
   )
-  // 問題を選んでいない画面 (ホームと, いくつもの問題をまとめるテーマの画面)
-  const outside = location.home || location.theme !== null
+  // 問題を選んでいない画面 (ホームと, 問いから始める画面と, いくつもの問題をまとめるテーマの画面)
+  const outside = location.home || location.start || location.theme !== null
   // 段階のアプリの画面を開いているか
   const onStage = !outside && !location.overview && !location.answer
-  // ホームとテーマの画面の問題の欄で選んだときは, その問題の問題のページを開く
+  // 問題を選んでいない画面の問題の欄で選んだときは, その問題の問題のページを開く
   const selectProject = (next: string | null) => {
     if (outside) {
       if (next !== null) openOverview(next)
@@ -1234,6 +1236,7 @@ export function Shell() {
                 onOpenProblem={openOverview}
                 onOpenProblemStage={(id) => openStage('problem', id)}
                 onOpenTutorial={showTutorial}
+                onOpenStart={openStart}
                 onOpenTheme={openTheme}
                 tutorialOpen={tutorialShown}
                 // 消した問題を上部のバーの問題の欄からも外す
@@ -1265,6 +1268,13 @@ export function Shell() {
                   onLeave={() => selectProject(null)}
                 />
               )
+            ) : location.start ? (
+              <StartPage
+                key={location.key}
+                // 始めた後に戻るを押したとき, 空の欄でなくホームへ戻るようにする
+                onStarted={(theme) => openTheme(theme, 'replace')}
+                onLeave={() => goHome()}
+              />
             ) : location.theme !== null ? (
               <ThemePage
                 key={location.key}

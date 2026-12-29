@@ -24,7 +24,7 @@ from ml_studio.theme_measures import (
     check_answer,
     check_kept,
 )
-from ml_studio.theme_models import carried_record
+from ml_studio.theme_models import NO_NEW, carried_record
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Basis,
@@ -33,12 +33,13 @@ from ml_studio.theme_records import (
     EvaluationInput,
     Evidence,
     Question,
+    QuestionAnswer,
     QuestionEdit,
     QuestionInput,
     Seen,
     Theme,
     ThemeEdit,
-    ThemeInput,
+    ThemeStart,
     compares_policies,
     review_marks,
 )
@@ -59,6 +60,12 @@ from ml_studio.theme_units import evaluation_unit, passed_unit
 # 付ける問題と根拠の問題が, 問題の一覧に無いときの文
 MISSING_ATTACHED = "選んだ問題は一覧にありません。"
 MISSING_EVIDENCE = "根拠に選んだ問題は一覧にありません。"
+
+# 何で測るかの決まっていない問題の答えを, テーマの画面から確定しようとしたときの文
+UNSETTLED = (
+    "この問いは、何で測るかがまだ決まっていません。問題のページで、何で測るかを"
+    "決めてから答えを確定してください。"
+)
 
 # 送られた内容を JSON として読めないときの文
 UNREADABLE_BODY = "送られた内容を読めません。"
@@ -665,14 +672,15 @@ def add_theme_routes(
         return body
 
     @api.post("/themes", status_code=201)
-    async def create_theme(body: ThemeInput) -> dict[str, Any]:
+    async def create_theme(body: ThemeStart) -> dict[str, Any]:
         """
         テーマを作る関数
 
         Parameters
         ----------
-        body: ThemeInput
-            goal (目指すこと) と scope (使う範囲. 任意)
+        body: ThemeStart
+            goal (目指すこと), scope (使う範囲. 任意), question (評価も問題も無い
+            1 つ目の問い. 任意)
 
         Returns
         ----------
@@ -852,8 +860,9 @@ def add_theme_routes(
         theme_id: str
             テーマの識別子
         body: QuestionInput
-            text, kind, evaluation, line, margin, compare, premises (前提に
-            する問いの question と, 見ていた結論の番号の conclusion), problem
+            text, kind, evaluation (問題の無い問いでは任意), line, margin,
+            compare, premises (前提にする問いの question と, 見ていた結論の番号の
+            conclusion), problem
 
         Returns
         ----------
@@ -957,6 +966,9 @@ def add_theme_routes(
         """
         問いの結論を確定する関数 (前に確定した結論の後ろに足す)
 
+        評価の決まっていない問題の答えは, 何で測るかも一緒に送る POST
+        /problems/{識別子}/answer で確定する
+
         Parameters
         ----------
         theme_id: str
@@ -976,6 +988,8 @@ def add_theme_routes(
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
         question = get_question(seen, question_id)
+        if question.problem is not None and question.evaluation is None:
+            raise ThemeError(409, UNSETTLED)
         await check_evidence(problems, question, body.evidence)
         # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
@@ -998,6 +1012,57 @@ def add_theme_routes(
             store.confirm, theme_id, question_id, body, needs_line, carried
         )
         view = await read_view(problems, stored)
+
+        return view
+
+    @api.post(
+        "/themes/{theme_id}/questions/{question_id}/answer", status_code=201
+    )
+    async def answer_question(
+        theme_id: str, question_id: str, body: QuestionAnswer
+    ) -> dict[str, Any]:
+        """
+        問題の無い問いの答えを確定し, 次の問いを足す関数
+
+        次の問いの問題も作るなら, 続けて POST
+        /themes/{識別子}/questions/{次の問い}/problem を呼ぶ
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            問いの識別子
+        body: QuestionAnswer
+            question (今の問い), conclusion (答え. 送らなければ, 前に確定した答えの
+            まま次の問いだけを足し, 問いも直さない), next_question (次の問い. 任意)
+            と, 見ていたテーマの revision
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            theme (theme_view の値), question (答えを確定した問いの識別子),
+            next_question (次の問いの識別子. 送らなければ None)
+
+        Raises
+        ----------
+        ThemeError
+            問題のある問いは 409. ほかは ThemeStore.answer_open と同じ場合
+        """
+        found = await run_in_threadpool(store.read, theme_id)
+        question = get_question(open_theme(found, body.revision), question_id)
+        if body.conclusion is not None:
+            await check_evidence(problems, question, body.conclusion.evidence)
+            if body.conclusion.carries is not None:
+                raise ThemeError(400, NO_NEW)
+        answered = await run_in_threadpool(
+            store.answer_open, theme_id, question_id, body
+        )
+        view = {
+            "theme": await read_view(problems, answered.stored),
+            "question": answered.question_id,
+            "next_question": answered.next_id,
+        }
 
         return view
 

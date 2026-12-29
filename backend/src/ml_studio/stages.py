@@ -119,6 +119,7 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}")),
     ("problem", "GET", re.compile(rf"/problems/{_ID}/owned")),
+    ("problem", "POST", re.compile(r"/problems")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/data")),

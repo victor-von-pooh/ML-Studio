@@ -146,7 +146,7 @@ describe('同じテーマの問題', () => {
     // 次の問いの問題がもうあれば, することはその問題の行に出る
     expect(homeStepOf(themed('111111111111', 1, { next })).text).toBe('答えを確定しました。')
     expect(homeStepOf(themed('111111111111', 1, { next: { ...next, problem: null } })).text).toBe(
-      '次の問いの問題を作る',
+      'テーマの画面で次の問いへ進む',
     )
     expect(homeStepOf(themed('111111111111', 1)).text).toBe('次の問いへ進む')
     expect(homeStepOf(themed('111111111111', 1, { review: true })).text).toBe('答えを見直す')

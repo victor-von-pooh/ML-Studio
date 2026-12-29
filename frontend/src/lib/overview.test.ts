@@ -600,7 +600,7 @@ describe('答えを確定してから次の問いへ進むまで', () => {
     })
     expect(stepOf(infer, { ...answered, next: { ...following, problem: null } })).toMatchObject({
       to: 'theme',
-      label: 'テーマの画面で問題を作る',
+      label: 'テーマの画面で続ける',
     })
   })
 

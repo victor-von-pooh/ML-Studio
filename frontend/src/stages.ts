@@ -144,6 +144,12 @@ export const isAnswerPath = (pathname: string) => pathname.replace(/\/+$/, '') =
 export const answerUrl = (project: string | null) =>
   `${ANSWER_PATH}${searchWithProject('', project)}`
 
+/** 問いから始める画面の経路 */
+export const START_PATH = `${THEMES_BASE}/new`
+
+/** パスが問いから始める画面か (末尾の `/` は見ない) */
+export const isStartPath = (pathname: string) => pathname.replace(/\/+$/, '') === START_PATH
+
 /** テーマの画面のパスからテーマの識別子を読む (テーマの画面でないか, 識別子の形でないなら null) */
 export function themeFromPath(pathname: string): string | null {
   const [, head, id = '', rest] = pathname.replace(/\/+$/, '').split('/')

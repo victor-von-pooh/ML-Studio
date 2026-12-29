@@ -15,6 +15,7 @@ import type { Trials } from './trials'
 import {
   ANSWER_VERDICTS,
   MODEL_PICKS,
+  NEXT_WAYS,
   QUESTION_KINDS,
   evaluationChanges,
   latestOf,
@@ -35,6 +36,7 @@ import {
   type MadeEvidence,
   type Metric,
   type ModelPick,
+  type NextWay,
   type Positive,
   type Question,
   type QuestionKind,
@@ -253,7 +255,7 @@ export interface AnswerSource extends AnswerParts {
   metrics: MetricChoice[]
 }
 
-/** 測った結果から答えを求めるときに送る, 書きかけの問い (`evaluation` は, まだテーマが無いときだけ送る) */
+/** 測った結果から答えを求めるときに送る, 書きかけの問い (`evaluation` は, 何で測るかがまだ決まっていないときだけ送る) */
 export interface MeasureBody {
   kind: QuestionKind
   line: number | null
@@ -294,6 +296,7 @@ export interface AnswerForm {
   nextText: string
   nextKind: QuestionKind
   nextCompare: string
+  nextWay: NextWay
 }
 
 /** 送れない欄と, その理由の文 */
@@ -387,7 +390,7 @@ export function positiveOf(source: AnswerSource, form: AnswerForm): Positive | u
   return classes.find((item) => item.value === form.positive) ?? classes[0]
 }
 
-/** 測る項目の欄を重ねた, まだテーマが無い問題の評価 */
+/** 測る項目の欄を重ねた, 何で測るかがまだ決まっていない問題の評価 */
 function writtenEvaluation(source: AnswerSource, form: AnswerForm): EvaluationInput {
   const positive = positiveOf(source, form)
   const metric = { name: form.metric.trim(), better: form.better }
@@ -402,7 +405,7 @@ export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody
   kind: form.kind,
   line: form.kind === 'usable' ? (numberOf(form.line) ?? null) : null,
   margin: form.kind === 'choose' ? (marginOf(form.margin) ?? null) : null,
-  ...(source.theme === null ? { evaluation: writtenEvaluation(source, form) } : {}),
+  ...(isUnsettled(source) ? { evaluation: writtenEvaluation(source, form) } : {}),
   ...chosenBody(source),
 })
 
@@ -441,7 +444,16 @@ export const missingFrom = (texts: string[], limits: string[]): string[] =>
 export const askedOf = (source: AnswerSource): Question | null =>
   source.theme?.questions.find((item) => item.id === source.question) ?? null
 
-/** 答えている問いを測る評価 (まだテーマが無ければ下書き) */
+/**
+ * 何で測るかが, まだ決まっていないか
+ *
+ * まだテーマに付いていない問題のほか, 問題の無い問いから始めたテーマで初めて作った問題でも真になる. どちらも,
+ * 答えを確定するときに決まる
+ */
+export const isUnsettled = (source: AnswerSource): boolean =>
+  (askedOf(source)?.evaluation ?? null) === null
+
+/** 答えている問いを測る評価 (何で測るかがまだ決まっていなければ下書き) */
 export function evaluationOf(source: AnswerSource): EvaluationInput {
   const id = askedOf(source)?.evaluation
   return source.theme?.evaluations.find((item) => item.id === id) ?? source.draft.evaluation
@@ -532,6 +544,8 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     nextText: '',
     nextKind: 'usable',
     nextCompare: '',
+    // この問題のモデルから続けることが多いので, 選ばなければ問題を作る
+    nextWay: 'problem',
   }
 }
 
@@ -777,7 +791,7 @@ export function withoutAnswer(source: AnswerSource, draft: AnswerDraft): AnswerD
 
 /** 書きかけから, 次の問いを除く */
 export const withoutNext = (draft: AnswerDraft): AnswerDraft =>
-  without(draft, ['nextText', 'nextKind', 'nextCompare'])
+  without(draft, ['nextText', 'nextKind', 'nextCompare', 'nextWay'])
 
 /** 書きかけから, 測る項目の値で書いた線と気にしない差の範囲を外す */
 export const withoutScale = (draft: AnswerDraft): AnswerDraft => without(draft, ['line', 'margin'])
@@ -989,7 +1003,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
     need('margin', marginOf(form.margin) !== undefined, '範囲は 0 以上の数で書いてください。')
   }
   if (form.kind === 'usable') {
-    if (source.theme === null)
+    if (isUnsettled(source))
       need('metric', form.metric.trim() !== '', '測る項目の名前を書いてください。')
     need('line', numberOf(form.line) !== undefined, '線は数で書いてください。')
     need('line', !isPercent(source, form), '線は 0 から 1 の数で書いてください（90% なら 0.9）。')
@@ -1021,8 +1035,8 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
 /**
  * 送る内容を組む
  *
- * まだテーマが無ければ目指すことと評価を, あれば見ていたテーマのバージョンを入れる. 次の問いの線と, 気に
- * しない差の範囲は, 同じ項目で測るので, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
+ * まだテーマが無ければ目指すことを, あれば見ていたテーマのバージョンを入れる. 評価は, 何で測るかがまだ決まって
+ * いなければ入れる. 次の問いの線と, 気にしない差の範囲は, 同じ項目で測るので, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -1032,9 +1046,8 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
   const adding = isAdding(source, form)
   return {
-    ...(source.theme === null
-      ? { goal: form.goal.trim(), evaluation: writtenEvaluation(source, form) }
-      : { revision: source.theme.revision }),
+    ...(source.theme === null ? { goal: form.goal.trim() } : { revision: source.theme.revision }),
+    ...(isUnsettled(source) ? { evaluation: writtenEvaluation(source, form) } : {}),
     result: source.result?.id ?? null,
     ...chosenBody(source),
     measurement: source.measurement ?? null,
@@ -1052,6 +1065,8 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
             margin: form.nextKind === 'choose' ? question.margin : null,
             compare: form.nextKind === 'choose' ? linesOf(form.nextCompare) : [],
           },
+    // 送らなければ, 次の問いの問題も作る
+    ...(form.nextWay === 'question' ? { with_problem: false } : {}),
   }
 }
 
@@ -1100,9 +1115,9 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
   const question = askedOf(now)
   const latest = previousOf(now)
   if (now.theme === null || question === null || latest === null) return false
-  // 初めての答えでは, 目指すことと測る項目も送っている
+  // 初めての答えでは, 目指すことか測る項目も送っている
   if ('goal' in sent && sent.goal !== now.theme.goal) return false
-  if ('evaluation' in sent && !sameValue(sent.evaluation.metric, evaluationOf(now).metric))
+  if (sent.evaluation !== undefined && !sameValue(sent.evaluation.metric, evaluationOf(now).metric))
     return false
   if (!sameValue(askedValues(sent.question), askedValues(question))) return false
   const { conclusion, next_question: next } = sent
@@ -1163,11 +1178,12 @@ export function sourceChanges(
   if (sent.previous !== null) changes.push(...previousChanges(sent, now))
   if (before.theme?.revision === now.theme?.revision) return changes
   changes.push(...themeChanges(before.theme, now.theme, now.question, names))
-  // 初めての答えでは, 前のテーマの代わりに, 送った値から替わる所を出す
+  // 前のテーマに無い値は, 送った値から替わる所を出す
   const question = askedOf(now)
-  if (question !== null && 'evaluation' in sent) {
-    const evaluation = evaluationOf(now)
+  if (question !== null && before.theme === null)
     changes.push(...questionChanges(sent.question, question, names))
+  if (question !== null && sent.evaluation !== undefined && !isUnsettled(now)) {
+    const evaluation = evaluationOf(now)
     if (question.kind === 'usable')
       changes.push(
         ...evaluationChanges({ ...evaluation, metric: sent.evaluation.metric }, evaluation, names),
@@ -1227,13 +1243,15 @@ export function draftAfter(
  */
 export function unsentOf(source: AnswerSource, draft: AnswerDraft): string[] {
   if (source.theme === null) return []
+  const settled = !isUnsettled(source)
   const { metric } = evaluationOf(source)
   const { goal = '', metric: name = '', better } = draft.touched
   const isNew = (written: string, saved: string) => !['', saved].includes(written.trim())
   return [
     ...(isNew(goal, source.theme.goal) ? [`目指すことに書いた「${goal.trim()}」`] : []),
-    ...(isNew(name, metric.name) ? [`測る項目に書いた「${name.trim()}」`] : []),
-    ...(better !== undefined && better !== metric.better
+    // 何で測るかがまだ決まっていなければ, 測る項目は答えと一緒に送れる
+    ...(settled && isNew(name, metric.name) ? [`測る項目に書いた「${name.trim()}」`] : []),
+    ...(settled && better !== undefined && better !== metric.better
       ? [`線の向きに選んだ「${sideOf(better)}」`]
       : []),
   ]
@@ -1264,6 +1282,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     nextText: text,
     nextKind: kind,
     nextCompare: text,
+    nextWay: (value: unknown) => NEXT_WAYS.some((item) => item === value),
   }
 })()
 

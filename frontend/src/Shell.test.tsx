@@ -12,7 +12,7 @@ import { CHAPTERS } from './tutorial/chapters'
 import { CHAPTER0_GUIDE, CHAPTER1_GUIDE } from './tutorial/reading'
 import type { StageKey } from './stages'
 import screenNames from './test/screen-names.json'
-import { FIRST, SECOND, THEME, sourceOf, themeOf } from './test/themes'
+import { FIRST, SECOND, THEME, openOf, openThemeOf, sourceOf, themeOf } from './test/themes'
 
 /** 最後に描いたルートの部品の props と段階のアプリ, 作った回数, 描くと例外を出すアプリ */
 const stage = vi.hoisted(() => ({
@@ -4471,6 +4471,34 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(document.body).not.toHaveTextContent('テーマ')
     fireEvent.click(within(latest).getByRole('link', { name: '結論を確定して、次の問いへ進む' }))
     expect(here()).toBe('/themes/next?project=111111111111')
+  })
+
+  it('問題が無くても, ホームから問いを書いて始められ, 戻るとホームに戻る', async () => {
+    mockProblems([])
+    studio.byId['themes'] = { status: 201, body: openThemeOf() }
+    studio.byId[THEME] = { status: 200, body: openThemeOf() }
+    window.history.replaceState(null, '', '/')
+    render(<Shell />)
+    fireEvent.click(await screen.findByRole('link', { name: '問いから始める' }))
+    expect(here()).toBe('/themes/new')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('問いから始める')
+    // 始めるまでは, 画面のどこにも専門の語を出さない
+    expect(document.body).not.toHaveTextContent('テーマ')
+    expect(screen.queryByRole('navigation', { name: '段階' })).toBeNull()
+    for (const [name, value] of [
+      ['目指すこと', '売り切れを減らす'],
+      ['最初の問い', openOf().text],
+    ] as const)
+      fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'この問いで始める' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '売り切れを減らす' }),
+    ).toBeInTheDocument()
+    expect(here()).toBe(`/themes/${THEME}`)
+    // 始めた後は, 空の欄に戻らない
+    window.history.back()
+    expect(await screen.findByRole('heading', { name: 'ML-Studio へようこそ' })).toBeInTheDocument()
+    expect(here()).toBe('/')
   })
 
   it('問題の決まらない答えの画面と, 形の違うテーマの URL はホームへ移す', async () => {

@@ -6,10 +6,12 @@ import {
   PROJECT_ID_PATTERN,
   PART_PARAM,
   PROJECT_PARAM,
+  START_PATH,
   answerUrl,
   isAnswerPath,
   isHomePath,
   isOverviewPath,
+  isStartPath,
   overviewUrl,
   partFromSearch,
   projectFromSearch,
@@ -35,6 +37,8 @@ export interface StageLocation {
   overview: boolean
   /** 答えと次の問いを決める画面 (`/themes/next`) を開いているか */
   answer: boolean
+  /** 問いから始める画面 (`/themes/new`) を開いているか */
+  start: boolean
   /** 開いているテーマの画面 (`/themes/<識別子>`) のテーマの識別子 (開いていなければ null) */
   theme: string | null
   /** 検索の引数 `project` で選んだ問題の識別子 (入っていなければ null) */
@@ -70,8 +74,11 @@ export type HomeGo = (mode?: 'push' | 'replace') => void
 /** 問題の答えと次の問いを決める画面を開く関数 (履歴を増やす) */
 export type AnswerGo = (project: string) => void
 
-/** テーマの画面を開く関数 (履歴を増やす) */
-export type ThemeGo = (id: string) => void
+/** 問いから始める画面を開く関数 (履歴を増やす) */
+export type StartGo = () => void
+
+/** テーマの画面を開く関数 (`replace` は今の履歴を置き換える. 既定は履歴を増やす) */
+export type ThemeGo = (id: string, mode?: 'push' | 'replace') => void
 
 /**
  * 問題を決めて段階を開く関数 (問題を持たないホームとテーマの画面から開くときに使う. `path` は段階の
@@ -148,13 +155,14 @@ export function rewindData(): void {
   window.history.replaceState(replacedState(), '', url)
 }
 
-/** 開いている画面 (段階の画面なら, 後ろの 4 つはどれも立たない) */
+/** 開いている画面 (段階の画面なら, 後ろの 5 つはどれも立たない) */
 interface Page {
   stage: StageKey
   project: string | null
   overview: boolean
   home: boolean
   answer: boolean
+  start: boolean
   theme: string | null
 }
 
@@ -170,6 +178,7 @@ const FIRST_PAGE: Page = {
   overview: false,
   home: false,
   answer: false,
+  start: false,
   theme: null,
 }
 
@@ -212,6 +221,12 @@ export function resolveLocation(initial: boolean): Resolved {
     const replaced = `${pathname}${search}` !== answerUrl(project)
     if (replaced) original.replaceState(replacedState(), '', `${answerUrl(project)}${hash}`)
     return { ...FIRST_PAGE, project, answer: true, replaced }
+  }
+  if (isStartPath(pathname)) {
+    // これから始めるので, 問題を持たない
+    const replaced = `${pathname}${search}` !== START_PATH
+    if (replaced) original.replaceState(replacedState(), '', `${START_PATH}${hash}`)
+    return { ...FIRST_PAGE, start: true, replaced }
   }
   const theme = themeFromPath(pathname)
   if (theme !== null) {
@@ -416,6 +431,7 @@ export function useStageLocation(): {
   openOverview: OverviewGo
   goHome: HomeGo
   openAnswer: AnswerGo
+  openStart: StartGo
   openTheme: ThemeGo
   openStage: StageOpen
   changePart: PartChange
@@ -439,6 +455,7 @@ export function useStageLocation(): {
           prev.overview !== page.overview ||
           prev.home !== page.home ||
           prev.answer !== page.answer ||
+          prev.start !== page.start ||
           prev.theme !== page.theme
         )
           return next
@@ -524,8 +541,15 @@ export function useStageLocation(): {
     setState((prev) => ({ ...FIRST_PAGE, project, answer: true, visit: prev.visit + 1 }))
   }, [])
 
-  const openTheme = useCallback<ThemeGo>((theme) => {
-    original.pushState(null, '', themeUrl(theme))
+  const openStart = useCallback<StartGo>(() => {
+    original.pushState(null, '', START_PATH)
+    setPlace(moved)
+    setState((prev) => ({ ...FIRST_PAGE, start: true, visit: prev.visit + 1 }))
+  }, [])
+
+  const openTheme = useCallback<ThemeGo>((theme, mode = 'push') => {
+    if (mode === 'replace') original.replaceState(null, '', themeUrl(theme))
+    else original.pushState(null, '', themeUrl(theme))
     setPlace(moved)
     setState((prev) => ({ ...FIRST_PAGE, theme, visit: prev.visit + 1 }))
   }, [])
@@ -563,15 +587,18 @@ export function useStageLocation(): {
       ? 'overview'
       : state.answer
         ? 'answer'
-        : state.theme !== null
-          ? 'theme'
-          : state.stage
+        : state.start
+          ? 'start'
+          : state.theme !== null
+            ? 'theme'
+            : state.stage
   return {
     location: {
       stage: state.stage,
       home: state.home,
       overview: state.overview,
       answer: state.answer,
+      start: state.start,
       theme: state.theme,
       project: state.project,
       key: `${page}:${state.visit}`,
@@ -584,6 +611,7 @@ export function useStageLocation(): {
     openOverview,
     goHome,
     openAnswer,
+    openStart,
     openTheme,
     openStage,
     changePart,

@@ -162,6 +162,39 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
   ...changed,
 })
 
+/** 問題も評価も無い, まだ答えていない 1 つ目の問い */
+export const openOf = (changed: Partial<Question> = {}): Question => ({
+  ...firstOf(),
+  text: '先月、売り切れは何回あったか',
+  kind: 'describe',
+  evaluation: null,
+  line: null,
+  problem: null,
+  conclusions: [],
+  ...changed,
+})
+
+/** 問題の無い問いの答え */
+export const openConclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => {
+  const { text, line, margin, compare } = openOf()
+  return conclusionOf({
+    answer: '駅前の店で 12 回あった。',
+    verdict: null,
+    evidence: [],
+    limits: ['先月だけの数。'],
+    basis: {
+      question: { text, line, margin, compare, problem: null },
+      evaluation: null,
+      premises: [],
+    },
+    ...changed,
+  })
+}
+
+/** 問題の無い問いから始めたテーマ */
+export const openThemeOf = (changed: Partial<Theme> = {}): Theme =>
+  themeOf({ evaluations: [], units: {}, questions: [openOf()], ...changed })
+
 /** 前のモデルと同じ行で測った結果 */
 export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   measurement: 'm1',

@@ -6,6 +6,10 @@
 問題に書くことの 4 つを行う. 書いた文を失わないよう, 先にテーマへ書く. その後で
 問題を作れなくても, 答えと次の問いは残り, テーマの画面から問題だけを作り直せる.
 作った問題を問いにつなげなければ, 作った問題を消す
+
+問題の無い問いから始めたテーマで初めて作った問題は, 引き継ぐ評価が無いので, テーマに付
+いていても, まだ付いていない問題と同じように測る. 何で測るかは, 答えを確定するときに決
+まる
 """
 
 import asyncio
@@ -83,6 +87,7 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
+    nearest_evaluation,
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
@@ -138,8 +143,11 @@ from ml_studio.theme_store import (
     StoredTheme,
     ThemeError,
     ThemeStore,
+    check_line,
+    check_open,
     get_question,
     open_theme,
+    settled,
     shown,
 )
 from ml_studio.theme_trials import (
@@ -180,6 +188,10 @@ NOT_MADE = (
     "次の問いの問題を作れませんでした。ディスクの空きと、前の問題のデータが"
     "あるかを確かめてください。"
 )
+NOT_MADE_BLANK = (
+    "この問いの問題を作れませんでした。ディスクの空きを確かめてから、もう一度作って"
+    "ください。"
+)
 NOT_CARRIED = (
     "前の問題の分析の手順を引き継げなかったので、次の問いの問題は作っていませ"
     "ん。少し待ってから、もう一度作ってください。"
@@ -218,11 +230,13 @@ UNFILLED: dict[str, Any] = {
 
 
 # 答えの下書きを作る元. view は問題の設定の段階が返した問題, attached は問題の
-# 付いたテーマと問い (付いていなければ None), detail は元にした推論の結果, job は
-# その元の実験 (どちらも, 読めなければ空), policy は強化学習で学習した方策の問題で
-# 読んだもの (ほかの問題では None で, 方策の問題では detail と job が空). origin は, 人
-# が並びから選ぶ前のモデルの推論の結果. 評価に使う行と測る項目は, どのモデルを選んでも
-# 替わらないように, いつもこちらから決める
+# 付いたテーマと問い (付いていないか, 問いの評価がまだ決まっていなければ None),
+# detail は元にした推論の結果, job はその元の実験 (どちらも, 読めなければ空), policy は
+# 強化学習で学習した方策の問題で読んだもの (ほかの問題では None で, 方策の問題では
+# detail と job が空). origin は, 人が並びから選ぶ前のモデルの推論の結果. 評価に使う行
+# と測る項目は, どのモデルを選んでも替わらないように, いつもこちらから決める. placed は,
+# 評価がまだ決まっていない問いも含めた, 問題の付いたテーマと問い (付いていなければ
+# None)
 class Ground(NamedTuple):
     problem: str
     view: dict[str, Any]
@@ -234,6 +248,7 @@ class Ground(NamedTuple):
     policy: Optional[PolicyGround] = None
     classes: list[dict[str, str]] = []
     origin: dict[str, Any] = {}
+    placed: Optional[Attached] = None
 
     def evaluation(self) -> Optional[Evaluation]:
         """
@@ -246,7 +261,7 @@ class Ground(NamedTuple):
         Returns
         ----------
         evaluation: Optional[Evaluation]
-            評価. まだテーマに付いていなければ None
+            評価. まだテーマに付いていないか, 決まっていなければ None
         """
         found = used_evaluation(*self.attached) if self.attached else None
 
@@ -312,7 +327,9 @@ class Ground(NamedTuple):
         """
         if self.policy is not None:
             return compares(self.attached)
-        compared = self.attached is not None and not is_first(self.attached[1])
+        compared = self.attached is not None and not is_first(
+            self.attached[0].theme, self.attached[1]
+        )
 
         return compared
 
@@ -709,6 +726,56 @@ def warn_uncarried(what: str, error: StageError) -> None:
     )
 
 
+async def make_blank(
+    problems: ThemeProblems,
+    store: ThemeStore,
+    theme: Theme,
+    question: Question,
+) -> StoredTheme:
+    """
+    引き継ぐ元の無い問いのために, 新しい問題を作って付ける関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    store: ThemeStore
+        テーマの記録
+    theme: Theme
+        テーマ
+    question: Question
+        まだ問題の無いか, 問題の消えた問い
+
+    Returns
+    ----------
+    stored: StoredTheme
+        問題を付けたテーマ. 問いに評価が無ければ空のままで, 答えを確定するときに
+        決まる
+
+    Raises
+    ----------
+    ThemeError
+        問題を作れなければ 502. 作った後に付けられなければ, 作った問題を消して,
+        ThemeStore.attach と同じ状態
+    """
+    name = problem_name(question)
+    try:
+        made = await problems.create_blank(name)
+    except StageError as error:
+        raise ThemeError(502, NOT_MADE_BLANK) from error
+    try:
+        stored = await run_in_threadpool(
+            store.attach, theme.id, question.id, made, question.problem, None
+        )
+    except ThemeError as error:
+        if not await problems.discard(made):
+            left = LEFT_BEHIND.format(shown(name))
+            raise ThemeError(500, left) from error
+        raise
+
+    return stored
+
+
 async def make_problem(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -725,6 +792,9 @@ async def make_problem(
     モデルの定義と学習の設定も引き継ぐ (hand_training). 引き継がないと, 使う人が変えた
     所のほかにも前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が
     消えた問いにも, 新しい問題を作って付け直せる
+
+    問いが評価を持たなければ, 前提をさかのぼって引き継ぐ. 前提に問題のある問いが 1 つ
+    も無ければ, 引き継がずに新しい問題を作る (make_blank)
 
     Parameters
     ----------
@@ -747,9 +817,11 @@ async def make_problem(
     Raises
     ----------
     ThemeError
-        もう問題があるか, 引き継ぐ元の問題が無いか, 作った問題の学習に使うフォルダが,
-        評価に使う画像を除いたものになっていなければ 409, 問題を作れないか, 分析の手
-        順を引き継げなければ 502. 作った後に失敗したら, 作った問題を消す
+        もう問題があるか, 評価を持たないまま答えを確定しているか, 引き継ぐ元の問題が
+        消えているか, 作った問題の学習に使うフォルダが, 評価に使う画像を除いたものにな
+        っていなければ 409, 問いの線が引き継ぐ評価の値と比べられなければ 400, 問題を
+        作れないか, 分析の手順を引き継げなければ 502. 作った後に失敗したら, 作った問題
+        を消す
     StageError
         問題の一覧を読めない場合
     """
@@ -762,8 +834,22 @@ async def make_problem(
             if reuse:
                 return found
             raise ThemeError(409, TAKEN_QUESTION)
+        check_open(question)
+        used = question.evaluation or nearest_evaluation(theme, question)
+        # 問題も評価も引き継ぐ元が無い. 前提でない問いの問題からは作らない
+        blank = used is None or (
+            question.problem is None
+            and is_first(theme, question)
+            and not any(item.problem for item in theme.questions)
+        )
+        if blank:
+            return await make_blank(problems, store, theme, question)
+        passing = used if question.evaluation is None else None
+        check_line(theme.evaluation(used), question.line)
         # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
-        question = question.model_copy(update={"inherited": None})
+        question = question.model_copy(
+            update={"inherited": None, "evaluation": used}
+        )
         source = source_problem(theme, question, names)
         if source is None:
             raise ThemeError(409, NO_SOURCE)
@@ -795,6 +881,7 @@ async def make_problem(
                 uncarried,
                 unset,
                 inherited_record(theme, question, names),
+                passing,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):
@@ -978,7 +1065,8 @@ def add_answer_routes(
             if error.status is None:
                 raise
             raise ThemeError(409, BROKEN_PROBLEM) from error
-        attached = await run_in_threadpool(store.attached, problem)
+        placed = await run_in_threadpool(store.attached, problem)
+        attached = settled(placed)
         policy = await read_policy(
             problems,
             problem,
@@ -997,6 +1085,7 @@ def add_answer_routes(
                 {},
                 {},
                 policy,
+                placed=placed,
             )
         first = await read_source(
             problems, problem, attached[1] if attached else None
@@ -1023,6 +1112,7 @@ def add_answer_routes(
             job,
             classes=classes,
             origin=origin,
+            placed=placed,
         )
 
         return ground
@@ -1038,9 +1128,9 @@ def add_answer_routes(
         """
         評価用の行で測る問いなら測り, 今の結果から言えることを決める関数
 
-        1 つ目の問いでは, まだテーマに付いていないときと, 答えを確定した後に学
-        習し直したときに, 評価に使う行を先に取り分ける. 方策の問題では, 確かめて残し
-        た環境で動かした様子を読む
+        1 つ目の問いでは, まだテーマに付いていないか評価が決まっていないときと, 答え
+        を確定した後に学習し直したときに, 評価に使う行を先に取り分ける. 方策の問題
+        では, 確かめて残した環境で動かした様子を読む
 
         Parameters
         ----------
@@ -1049,7 +1139,7 @@ def add_answer_routes(
         ground: Ground
             下書きの元
         evaluation: Optional[EvaluationInput]
-            まだテーマに付いていない問題の, 書きかけの評価
+            問いの評価がまだ決まっていない問題の, 書きかけの評価
         asked: Asked
             書きかけの問い方と線
         reuse: bool = False
@@ -1063,8 +1153,9 @@ def add_answer_routes(
             今の結果から言えることと, 答えを確定するときに評価へ書く行
         """
         attached, source = ground.attached, ground.source
+        stored = ground.placed[0] if ground.placed else None
         if attached is None and ground.policy is not None and ground.tries():
-            return await trials.look(problem, ground.policy, asked)
+            return await trials.look(problem, ground.policy, asked, stored)
         metrics = ground.metrics()
         if metrics and evaluation is not None:
             looked = await firsts.look(
@@ -1077,6 +1168,7 @@ def add_answer_routes(
                 asked,
                 reuse,
                 wait,
+                stored,
             )
             return looked
         if attached is not None and renews(attached, source):
@@ -1119,7 +1211,9 @@ def add_answer_routes(
         ----------
         body: dict[str, Any]
             problem (id と name), theme (付いているテーマの theme_view の値.
-            付いていなければ None), question (付いている問いの識別子),
+            付いていなければ None), question (付いている問いの識別子. この問いの
+            evaluation が None なら, 何で測るかはまだ決まっておらず, ほかの値はまだテー
+            マに付いていない問題と同じ),
             result (答えの元にした推論の結果の id と level (判定の色) と
             bundle (推論したモデルの推論パッケージの識別子). 方策の問題では,
             学習し終えた実験の id だけ. 無ければ None), models (並べて比べるモデル
@@ -1144,8 +1238,8 @@ def add_answer_routes(
             ground, needs_line, keeps, cautions, fixed, unfit, improved,
             worsened (answer_parts の値),
             sets_aside (次の問いへ進むと, 評価に使う行を取り分けるか.
-            時間がかかることを画面が先に伝えるため), metrics (まだテーマに
-            付いていない問題で, 選べる測る項目. 決まっていなければ空)
+            時間がかかることを画面が先に伝えるため), metrics (問いの評価がまだ
+            決まっていない問題で, 選べる測る項目. 決まっていれば空)
         """
         ground = await read_ground(problem, chosen)
         attached, source, settings = (
@@ -1153,6 +1247,7 @@ def add_answer_routes(
             ground.source,
             ground.settings,
         )
+        placed = ground.placed
         method, metrics = ground.method(), ground.metrics()
         sided = await measures.sides.pair(attached, source) is not None
         trial = ground.tries()
@@ -1163,9 +1258,7 @@ def add_answer_routes(
         parts = UNFILLED
         if not waits:
             kind = (
-                attached[1].kind
-                if attached
-                else question_draft(settings)["kind"]
+                placed[1].kind if placed else question_draft(settings)["kind"]
             )
             asked = Asked(kind, None, None)
             standing = await measures.look(
@@ -1200,9 +1293,9 @@ def add_answer_routes(
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
-                await read_view(problems, attached[0]) if attached else None
+                await read_view(problems, placed[0]) if placed else None
             ),
-            "question": attached[1].id if attached else None,
+            "question": placed[1].id if placed else None,
             "result": (
                 {
                     "id": source.result["id"],
@@ -1267,7 +1360,7 @@ def add_answer_routes(
         problem: str
             問題の識別子
         body: MeasureInput
-            kind, line, margin と, まだテーマに付いていない問題では書きかけの
+            kind, line, margin と, 問いの評価がまだ決まっていない問題では書きかけの
             evaluation, 覚えている結果を使うかの reuse, 並べたモデルから選んだものの
             chosen
 
@@ -1402,9 +1495,10 @@ def add_answer_routes(
             question, conclusion (次の問いに引き継ぐモデルの carries を含む),
             next_question と, 見ていたテーマの revision, 推論の結果の result, 並べた
             モデルから選んだものの chosen (選んでいなければ省く),
-            同じ行で測った結果の measurement, 前のモデルの推論の結果の previous.
-            まだテーマに付いていない問題では, revision の代わりに goal と
-            evaluation
+            同じ行で測った結果の measurement, 前のモデルの推論の結果の previous,
+            次の問いの問題も作るかの with_problem (省けば作る). まだテーマに付いて
+            いない問題では, revision の代わりに goal と evaluation, テーマに付いてい
+            ても問いの evaluation が None なら, revision と evaluation
 
         Returns
         ----------
@@ -1412,17 +1506,18 @@ def add_answer_routes(
             theme (theme_view の値), question (確定した問いの識別子), next
             (次の問いの question と problem の識別子. 次の問いを送らなければ
             None), failure (答えは確定したが, 次の問いの問題を作れなかった
-            理由. 作れたら None. このとき next の problem は None で, 問い
-            ごと消されていれば next も None)
+            理由. 作れたか, 作らないと選んでいれば None. 作れなかったか作らないと
+            きは next の problem は None で, 問いごと消されていれば next も None)
         """
         await check_listed(problem)
         # 見ていた後に変わっていれば, 中身を確かめる前に知らせる (中身の断り方
         # は, 変わる前のテーマを見て書いた人には意味が通らないため)
-        attached = await run_in_threadpool(store.attached, problem)
-        if attached is not None:
-            open_theme(attached[0], body.revision or "")
+        placed = await run_in_threadpool(store.attached, problem)
+        if placed is not None:
+            open_theme(placed[0], body.revision or "")
         elif body.revision is not None:
             raise ThemeError(409, CHANGED_THEME)
+        attached = settled(placed)
         needs_line, rows, carried, tried = True, None, None, False
         kept = None
         if body.conclusion is not None:
@@ -1454,7 +1549,7 @@ def add_answer_routes(
             if attached is None or renews(attached, source):
                 # 取り分けるには, 問題の設定と推論の結果の中身も要る
                 ground = (await read_ground(problem, body.chosen))._replace(
-                    attached=attached, source=source
+                    attached=attached, source=source, placed=placed
                 )
                 looked = await look_ground(
                     problem, ground, body.evaluation, asked, wait=wait
@@ -1500,7 +1595,7 @@ def add_answer_routes(
             answered.stored, answered.question_id
         )
         failure = None
-        if answered.next_id is not None:
+        if answered.next_id is not None and body.with_problem:
             try:
                 stored = await make_problem(
                     problems, store, stored.id, answered.next_id, reuse=True
@@ -1584,7 +1679,8 @@ def add_answer_routes(
     ) -> dict[str, Any]:
         """
         まだ問題の無い問いの問題を, 前の問題の答えとデータを引き継いで作る
-        関数
+        関数. 前提をさかのぼっても問題のある問いが無ければ, 問いの文を名前にした新し
+        い問題を作る
 
         Parameters
         ----------

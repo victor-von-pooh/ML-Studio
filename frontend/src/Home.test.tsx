@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { HomePage, type HomeActions } from './Home'
 import { resetStudioVersion } from './lib/version'
+import { firstOf, openConclusionOf, openOf, openThemeOf, themeOf } from './test/themes'
 
 // ホームの始め方と, ボタンの強さを確かめる.
 // 押した後の移り先は Shell.test.tsx が確かめる
@@ -36,6 +37,7 @@ function renderHome(items: ReturnType<typeof item>[], tutorialOpen?: boolean) {
     onOpenProblem: vi.fn(),
     onOpenProblemStage: vi.fn(),
     onOpenTutorial: vi.fn(),
+    onOpenStart: vi.fn(),
     onOpenTheme: vi.fn(),
   }
   render(<HomePage {...actions} tutorialOpen={tutorialOpen} />)
@@ -66,6 +68,7 @@ describe('ホームのバージョン', () => {
         onOpenProblem={vi.fn()}
         onOpenProblemStage={vi.fn()}
         onOpenTutorial={vi.fn()}
+        onOpenStart={vi.fn()}
         onOpenTheme={vi.fn()}
       />,
     )
@@ -82,11 +85,11 @@ describe('ホームのバージョン', () => {
 })
 
 describe('ホームの始め方', () => {
-  it('問題が無ければ, 2 つの始め方を 2 枚のカードに分け, チュートリアルだけを塗りのボタンにする', async () => {
-    renderHome([])
+  it('問題が無ければ, 3 つの始め方を 3 枚のカードに分け, チュートリアルだけを塗りのボタンにする', async () => {
+    const actions = renderHome([])
     await screen.findByRole('heading', { level: 1, name: 'ML-Studio へようこそ' })
     const cards = screen.getAllByTestId('home-start')
-    expect(cards).toHaveLength(2)
+    expect(cards).toHaveLength(3)
 
     // 1 枚目はチュートリアル. 何から始めるかの 1 行と, 塗りのボタン
     const tutorial = cards[0]!
@@ -116,7 +119,20 @@ describe('ホームの始め方', () => {
     const repository = within(create).getByRole('link', { name: 'リポジトリから作る' })
     expect(repository).toHaveAttribute('href', '/problem')
     expect(repository).not.toHaveClass(FILLED)
+
+    // 3 枚目は, 何を予測するかが決まっていない人の入口
+    const start = cards[2]!
+    expect(
+      within(start).getByRole('heading', { level: 2, name: '今どうなっているかを確かめる' }),
+    ).toBeInTheDocument()
+    const ask = within(start).getByRole('link', { name: '問いから始める' })
+    expect(ask).toHaveAttribute('href', '/themes/new')
+    expect(ask).not.toHaveClass(FILLED)
+    fireEvent.click(ask)
+    expect(actions.onOpenStart).toHaveBeenCalledOnce()
     expect(document.querySelectorAll(`.${FILLED}`)).toHaveLength(1)
+    // 初めて使う人は, 専門の語を知らなくても選べる
+    expect(document.body).not.toHaveTextContent('テーマ')
   })
 
   it('チュートリアルの欄が見えている間は, 「チュートリアルで始める」も枠のボタンにする', async () => {
@@ -166,6 +182,7 @@ describe('ホームのエミル', () => {
         onOpenProblem={vi.fn()}
         onOpenProblemStage={vi.fn()}
         onOpenTutorial={vi.fn()}
+        onOpenStart={vi.fn()}
         onOpenTheme={vi.fn()}
       />,
     )
@@ -223,6 +240,71 @@ describe('ホームの同じテーマの問題', () => {
     renderHome([item('111111111111', '需要')])
     await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
     expect(screen.queryByTestId('home-theme')).toBeNull()
+    expect(document.body).not.toHaveTextContent('テーマ')
+  })
+})
+
+describe('問題の付いていないテーマ', () => {
+  /** 問題の一覧とテーマの一覧に, 別の応答を返す */
+  function renderBoth(items: unknown[], themes: () => Response) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) =>
+        input === '/api/studio/themes'
+          ? themes()
+          : new Response(JSON.stringify({ items }), { status: 200 }),
+      ),
+    )
+    const actions: HomeActions = {
+      onOpenProblem: vi.fn(),
+      onOpenProblemStage: vi.fn(),
+      onOpenTutorial: vi.fn(),
+      onOpenStart: vi.fn(),
+      onOpenTheme: vi.fn(),
+    }
+    render(<HomePage {...actions} />)
+    return actions
+  }
+  const listOf = (items: unknown[]) => () => new Response(JSON.stringify({ items }))
+
+  it('問題が 1 つも無くても, 次にすることと一緒に出し, 押すと続きを開く', async () => {
+    const answered = openOf({ conclusions: [openConclusionOf()] })
+    const actions = renderBoth(
+      [],
+      listOf([
+        openThemeOf(),
+        openThemeOf({ id: 'cccccccccccc', goal: '廃棄を減らす', questions: [answered] }),
+        // 問題の付いたテーマは問題の一覧に出るので, 重ねて出さない. 読めないファイルのテーマも出さない
+        themeOf({ id: 'dddddddddddd', goal: '問題のあるテーマ', questions: [firstOf()] }),
+        openThemeOf({ id: 'eeeeeeeeeeee', goal: '読めないテーマ', broken: true }),
+      ]),
+    )
+    await screen.findByRole('heading', { level: 1, name: '問題の一覧' })
+    expect(screen.queryAllByTestId('home-start')).toHaveLength(0)
+    expect(screen.getByText('問題はまだありません。')).toBeInTheDocument()
+    // 消すものが無いので, 選んで消すボタンは出さない
+    expect(screen.queryByRole('button', { name: '選んで消す' })).toBeNull()
+    const rows = screen.getAllByTestId('home-open-theme')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '売り切れを減らす次にすること 「先月、売り切れは何回あったか」に答える',
+      '廃棄を減らす次にすること 次の問いへ進む',
+    ])
+    fireEvent.click(within(rows[0]!).getByRole('link', { name: '売り切れを減らす' }))
+    expect(actions.onOpenTheme).toHaveBeenCalledWith('aaaaaaaaaaaa')
+  })
+
+  it('問題の一覧と並べて出し, 消す問題を選ぶ間は隠す', async () => {
+    renderBoth([item('111111111111', '需要')], listOf([openThemeOf()]))
+    expect(await screen.findByTestId('home-open-theme')).toBeInTheDocument()
+    expect(screen.getByTestId('home-problem')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '選んで消す' }))
+    expect(screen.queryByTestId('home-open-theme')).toBeNull()
+  })
+
+  it('読めなくても入口と一覧は出し, 「テーマ」の語を使わずに知らせる', async () => {
+    renderBoth([], () => new Response('{}', { status: 500 }))
+    await screen.findByRole('heading', { level: 1, name: 'ML-Studio へようこそ' })
+    expect(screen.getByRole('alert')).toHaveTextContent('問いから始めたものを読めませんでした。')
     expect(document.body).not.toHaveTextContent('テーマ')
   })
 })

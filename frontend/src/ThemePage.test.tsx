@@ -13,6 +13,7 @@ import {
   conclusionOf,
   evaluationOf,
   firstOf,
+  openOf,
   secondOf,
   takenOf,
   themeOf,
@@ -522,10 +523,31 @@ describe('見直しが必要な問い', () => {
       })
     })
 
-    it('引き継げる問題がテーマに残っていなければ, 次の問いを足す欄を出さない', async () => {
-      await open([themeOf({ questions: [lost] })])
+    it('引き継げる問題がテーマに残っていなくても, 分かったことを書いて答える問いを足せる', async () => {
+      const added = openOf({
+        id: SECOND,
+        evaluation: lost.evaluation,
+        premises: [{ question: FIRST, conclusion: 1 }],
+      })
+      const { sent } = await open([themeOf({ questions: [lost] })], {
+        [`POST /themes/${THEME}/questions`]: [[201, themeOf({ questions: [lost, added] })]],
+      })
       expect(screen.getByText(unkeepable)).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: '次の問いを足す' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
+      const text = screen.getByRole('textbox', { name: '次の問い' })
+      expect(text).toHaveAccessibleDescription(/次の問いの問題は作れません。/)
+      expect(screen.getByRole('radio', { name: 'どうなっているか' })).toBeChecked()
+      fireEvent.change(text, { target: { value: added.text } })
+      fireEvent.click(screen.getByRole('button', { name: '足す' }))
+      await waitFor(() => expect(cards()).toHaveLength(2))
+      expect(sent[0]!.body).toMatchObject({ kind: 'describe', line: null })
+      // 押しても作れないボタンは出さず, 作れない理由を出す
+      const second = within(cards()[1]!)
+      expect(second.queryByRole('button', { name: 'この問いの問題を作る' })).toBeNull()
+      expect(
+        second.getByText('前の問題が残っていないので、この問いの問題は作れません。'),
+      ).toBeInTheDocument()
+      expect(filled()).toEqual(['答えを書く'])
     })
   })
 })

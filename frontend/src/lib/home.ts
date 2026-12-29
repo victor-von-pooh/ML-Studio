@@ -13,6 +13,7 @@ import {
   type ThemeLink,
 } from './overview'
 import { labelOf } from './progress'
+import { callStudio, latestOf, mainQuestionOf, type Theme } from './themes'
 
 // ホームの値. `GET /api/studio/problems` の応答を読み,
 // 1 行に出す次にすることと古い段階の数を決める
@@ -32,7 +33,7 @@ export const NO_STEP =
 /** 答えを確定した問題の行に出す短い文 (無い行き先は, 問題のページのボタンと同じ文) */
 const HOME_ANSWER: Partial<Record<AnswerStep['to'], string>> = {
   problem: '答えを確定しました。',
-  theme: '次の問いの問題を作る',
+  theme: 'テーマの画面で次の問いへ進む',
 }
 
 /**
@@ -177,4 +178,54 @@ export function useHomeList(theme?: string): [HomeLoad, () => void] {
   // 読み直しの前の値は出さない
   const value = load.version === version ? load.value : { status: 'loading' as const }
   return [value, reload]
+}
+
+/** 今ある問題が 1 つも付いていないテーマを読んだ結果 */
+export type OpenThemesLoad =
+  { status: 'loading' } | { status: 'ready'; items: Theme[] } | { status: 'error'; message: string }
+
+/**
+ * `GET /api/studio/themes` の応答から, 今ある問題が 1 つも付いていないテーマを選ぶ. 問題の付いたテーマは
+ * 問題の一覧に出るので, 一覧に出ないものだけを返す
+ *
+ * @param body - 応答の本文
+ * @returns テーマの並び (読めないファイルのテーマと, 形の合わない項目は除く)
+ */
+export function toOpenThemes(body: unknown): Theme[] {
+  const { items } = (body ?? {}) as { items?: unknown }
+  if (!Array.isArray(items)) return []
+  return (items as Partial<Theme>[]).filter(
+    (item): item is Theme =>
+      Array.isArray(item?.questions) &&
+      item.broken !== true &&
+      // 消えたかが分からない問題は, あるものとする
+      item.questions.every(({ problem }) => problem === null || problem.missing === true),
+  )
+}
+
+/** 問題の無いテーマで, 次にすることの文 */
+export function openThemeStep(theme: Theme): string {
+  const main = mainQuestionOf(theme)
+  if (main === undefined) return '問いを確かめる'
+  if (latestOf(main) === null) return `「${main.text}」に答える`
+  return main.marks.length > 0 ? `「${main.text}」の答えを見直す` : '次の問いへ進む'
+}
+
+/** 今ある問題が 1 つも付いていないテーマを, ホームの一覧と同じく開くたびに読む */
+export function useOpenThemes(): [OpenThemesLoad, () => void] {
+  const [load, setLoad] = useState<{ version: number; value: OpenThemesLoad } | null>(null)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    void callStudio<unknown>('GET', '/themes', undefined, controller.signal).then((reply) => {
+      if (controller.signal.aborted) return
+      const value: OpenThemesLoad = reply.ok
+        ? { status: 'ready', items: toOpenThemes(reply.body) }
+        : { status: 'error', message: reply.message }
+      setLoad({ version, value })
+    })
+    return () => controller.abort()
+  }, [version])
+  const reload = useCallback(() => setVersion((count) => count + 1), [])
+  return [load?.version === version ? load.value : { status: 'loading' }, reload]
 }
