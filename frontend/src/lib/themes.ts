@@ -442,25 +442,45 @@ export interface RowsNote {
   again: Again | null
 }
 
-/** 問いの前提にした問いのうち, 問題が残っているもの (無ければ null) */
+/**
+ * 前提をさかのぼって着く問いを, 近い順に返す
+ *
+ * 次の問題が引き継ぐ元を, サーバーと同じ順で探すため
+ *
+ * @param theme - テーマ
+ * @param question - テーマの中の問い
+ * @returns 直接の前提, その前提の前提の順の問い (2 つの道から着く問いは 1 度だけ)
+ */
+export function ancestorsOf(theme: Theme, question: Question): Question[] {
+  const found: Question[] = []
+  let near = [question]
+  while (near.length > 0) {
+    const asked = near.flatMap((item) => item.premises.map((premise) => premise.question))
+    near = theme.questions
+      .filter((item) => asked.includes(item.id) && !found.includes(item))
+      .sort((first, second) => asked.indexOf(first.id) - asked.indexOf(second.id))
+    found.push(...near)
+  }
+  return found
+}
+
+/** 前提をさかのぼって着く問いのうち, 問題が残っている一番近いもの (無ければ null) */
 const beforeOf = (theme: Theme, question: Question): Question | null =>
-  question.premises
-    .map((premise) => theme.questions.find((item) => item.id === premise.question))
-    .find((item) => item?.problem?.missing === false) ?? null
+  ancestorsOf(theme, question).find((item) => item.problem?.missing === false) ?? null
 
 /** 今の評価に使う行を除いたデータを渡した問いか */
 const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
   evaluation.set_aside !== null &&
   passed?.evaluation_digest === evaluation.set_aside.evaluation_digest
 
-/** 後から同じ問いを前提に足した問いで, もう今の評価に使う行を除いて渡しているか */
+/** 後から同じ前の問いから足した問いで, もう今の評価に使う行を除いて渡しているか */
 const isAddedAgain = (theme: Theme, evaluation: Evaluation, question: Question, before: Question) =>
   theme.questions
     .slice(theme.questions.indexOf(question) + 1)
     .some(
       (item) =>
         item.evaluation === evaluation.id &&
-        item.premises.some((premise) => premise.question === before.id) &&
+        beforeOf(theme, item) === before &&
         hasCurrentRows(evaluation, item),
     )
 
@@ -566,14 +586,13 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
  */
 export function takesRows(theme: Theme, question: Question): boolean {
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
-  const answered = theme.questions.filter((item) =>
-    question.premises.some((premise) => premise.question === item.id),
-  )
   return (
     evaluation?.method === 'fixed' &&
     evaluation.data !== null &&
     evaluation.set_aside === null &&
-    answered.some((item) => latestOf(item)?.evidence.some((one) => one.kind === 'result'))
+    ancestorsOf(theme, question).some((item) =>
+      latestOf(item)?.evidence.some((one) => one.kind === 'result'),
+    )
   )
 }
 

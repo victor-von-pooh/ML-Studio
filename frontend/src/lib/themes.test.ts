@@ -13,6 +13,7 @@ import {
   themeOf,
 } from '../test/themes'
 import {
+  ancestorsOf,
   callStudio,
   dataNameOf,
   dayOf,
@@ -445,6 +446,38 @@ describe('評価に使う行の文', () => {
     expect(takes(evaluationOf({ method: 'human' }))).toBe(false)
     expect(takes(evaluationOf({ data: null }))).toBe(false)
     expect(takes(evaluationOf(), [])).toBe(false)
+  })
+
+  it('モデルを作らずに答えた問いを間に挟んでも, その前の答えの推論の結果から取り分ける', () => {
+    const between = secondOf({
+      kind: 'describe',
+      problem: null,
+      conclusions: [conclusionOf({ verdict: null, evidence: [] })],
+    })
+    const third = secondOf({
+      id: 'q3',
+      problem: null,
+      premises: [{ question: SECOND, conclusion: 1 }],
+    })
+    const takes = (first: Question) =>
+      takesRows(themeOf({ questions: [first, between, third] }), third)
+    expect(takes(firstOf())).toBe(true)
+    expect(takes(firstOf({ conclusions: [conclusionOf({ evidence: [] })] }))).toBe(false)
+  })
+
+  it('前提は近い順にさかのぼり, 2 つの道から着く問いは 1 度だけ返す', () => {
+    const [first, second] = [firstOf(), secondOf()]
+    const third = secondOf({
+      id: 'q3',
+      premises: [
+        { question: SECOND, conclusion: 1 },
+        { question: FIRST, conclusion: 1 },
+      ],
+    })
+    const last = secondOf({ id: 'q4', premises: [{ question: 'q3', conclusion: 1 }] })
+    const theme = themeOf({ questions: [first, second, third, last] })
+    expect(ancestorsOf(theme, last).map((item) => item.id)).toEqual(['q3', SECOND, FIRST])
+    expect(ancestorsOf(theme, first)).toEqual([])
   })
 })
 
