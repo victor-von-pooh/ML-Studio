@@ -22,6 +22,7 @@ import {
   openFold,
   modelDecide,
   openModelEditor,
+  pressExport,
 } from './problems.ts'
 import { decisionLabel, noDecisionWarning, questionTitle } from './quest.ts'
 import { checkEnglish } from './english.ts'
@@ -293,9 +294,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
     new RegExp(`${new URL(sourceUrl).pathname}\\?(.*&)?tab=recipe(&.*)?$`),
   )
   await expectRecipeOpened(page)
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     {
@@ -821,7 +820,7 @@ test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段
   const again = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
   // 書き出し直すときの上書きの確認は, ブラウザの確認でなく画面のダイアログで聞く
   const overwriteDataset = async () => {
-    await again.getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true }).click()
+    await pressExport(page)
     await page
       .getByRole('dialog', { name: '学習のプロジェクトへ書き出す' })
       .getByRole('button', { name: '上書きして書き出す', exact: true })

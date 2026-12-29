@@ -12,6 +12,7 @@ import {
   verdictCard,
   modelDecide,
   openFold,
+  pressExport,
 } from './problems.ts'
 import { chapterOf, PARTED_NAMES, ScreenWords, stepNames } from './tutorial-names.ts'
 
@@ -195,9 +196,7 @@ async function trainPart(page: Page, opened: string, words: ScreenWords) {
   await expect(page.getByText('問題との食い違いはありません。', { exact: true })).toBeVisible(
     STAGE_SHOWN,
   )
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

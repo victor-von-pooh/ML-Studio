@@ -13,6 +13,7 @@ import {
   openResultDetails,
   openStudio,
   placeTrainingPython,
+  pressExport,
   proceedToStage,
   reachBundle,
   SAMPLE_DATA,
@@ -200,9 +201,7 @@ test('既製の音声モデルを微調整して時間の区間を 5 つの段�
     '書き出すと、音声を 1 秒にそろえ、区間の列 segments を 0.02 秒の刻みごとのクラスにします。1 件の正解は 50 個の刻みです。',
   )
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 60_000 },

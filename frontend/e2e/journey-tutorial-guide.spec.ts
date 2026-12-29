@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -111,6 +111,9 @@ async function runChapter3(page: Page, file: string): Promise<string> {
 const OVERWRITE_DATASET = OVERWRITE_DATASET_TEXTS.at(-1)!
 const OVERWRITE_MODEL = OVERWRITE_MODEL_TEXTS.at(-1)!
 
+/** ある間は 4 章と 6 章の学習を始めないファイル */
+const HOLD = path.resolve(import.meta.dirname, '.work', 'hold-training')
+
 /**
  * 3 章で書き出した段ごとの学習のプロジェクトに, 学習の環境として ML-Studio の Python を置き, 既定で使う差分
  * (configs/experiment/train.yaml) でエポック数を 1 にする. 4 章の案内は学習・評価の段階へ移ってから学習を開始
@@ -122,7 +125,7 @@ async function prepareTraining(page: Page, made: string): Promise<void> {
   const { projects } = (await response.json()) as { projects: { path: string }[] }
   expect(projects).toHaveLength(2)
   for (const project of projects) {
-    placeTrainingPython(project.path)
+    placeTrainingPython(project.path, HOLD)
     writeFileSync(
       path.join(project.path, 'configs', 'experiment', 'train.yaml'),
       'trainer:\n  epochs: 1\n',
@@ -219,17 +222,22 @@ test('チュートリアルの画面の案内で 3 章の後に「次へ」だ�
   for (let index = 0; index < total; index++) {
     const step = CHAPTER4_GUIDE[index]!
     const next = stepDone(bubble)
+    // 1 エポックの学習は数秒で終わり, 遅い機械では案内が待ち始める前に終わる. 待つ間の吹き出しを確かめるまで
+    // 学習を始めない
+    const trains = step.lines.includes('「学習を開始」を押します。')
+    if (trains) writeFileSync(HOLD, '')
     if (index > 0) await bubble.getByRole('button', { name: '次へ' }).click()
     await expect(bubble).toContainText(`${index + 1} / ${total}`)
     // 欄では, 流している手順の見出しの行に今の印が付く (1 つの手順が見出し 1 つに当たる)
     await expect(rows.nth(step.panelStep!)).toHaveAttribute('aria-current', 'step')
-    if (step.lines.includes('「学習を開始」を押します。')) {
+    if (trains) {
       // 学習を待つ間は, 吹き出しに待っていることと「案内をやめる」を出し, 「次へ」は出さない. 学習を起動する
       // 画面は, 環境の確認と設定の読み込みが済むまで「学習を開始」を押せないので, 長めに待つ
       await overwriteUntil(page, bubble, bubble.getByText(TRAINING_TEXTS.at(-1)!), TRAINED)
       await expect(bubble.getByRole('button', { name: '案内をやめる' })).toBeVisible()
       await expect(bubble.getByRole('button', { name: '次へ' })).toHaveCount(0)
       await snap(page, `training-${index}`)
+      rmSync(HOLD)
       await expect(next).toBeVisible(TRAINED)
     } else await overwriteUntil(page, bubble, next)
     await expect(bubble.getByRole('button', { name: 'もう一度試す' })).toHaveCount(0)

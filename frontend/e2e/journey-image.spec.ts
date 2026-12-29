@@ -16,6 +16,7 @@ import {
   openStudio,
   expectRecipeOpened,
   modelDecide,
+  pressExport,
 } from './problems.ts'
 import { checkEnglish } from './english.ts'
 import { expectMarks } from './stage-marks.ts'
@@ -67,9 +68,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
   await expect(
     exportDataset.getByText('書き出し先: outputs/dataset', { exact: true }),
   ).toBeVisible()
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

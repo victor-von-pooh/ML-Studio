@@ -5,6 +5,7 @@ import {
   modelDecide,
   openProblemStage,
   openSample,
+  pressExport,
   problemName,
   STAGE_SHOWN,
 } from './problems.ts'
@@ -33,9 +34,7 @@ test('前の段階を作り直すと, 後ろの済みの段階を古いかもし
     page.getByText(/^学習に使う列を学習できる形にする手順を作って保存しました/),
   ).toBeVisible({ timeout: 30_000 })
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

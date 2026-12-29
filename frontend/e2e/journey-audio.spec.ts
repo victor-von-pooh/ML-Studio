@@ -13,6 +13,7 @@ import {
   openResultDetails,
   openStudio,
   placeTrainingPython,
+  pressExport,
   proceedToStage,
   reachBundle,
   SAMPLE_DATA,
@@ -141,9 +142,7 @@ test('既製の音声モデルを微調整する音声の分類を 5 つの段�
   await modelName.fill(MODEL)
   await modelName.press('Tab')
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 60_000 },

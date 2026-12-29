@@ -10,6 +10,7 @@ import {
   defaultProjectDir,
   STAGE_SHOWN,
   modelDecide,
+  pressExport,
 } from './problems.ts'
 
 // 段に分けた問題 (傘のチュートリアルの問題) を, 段の欄を触らずに次にすることのボタンだけで 2 段目まで
@@ -234,9 +235,7 @@ test('傘の問題で, 段の欄を触らずに次にすることと書き出し
   await expect(page.getByText('問題との食い違いはありません。', { exact: true })).toBeVisible(
     STAGE_SHOWN,
   )
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },

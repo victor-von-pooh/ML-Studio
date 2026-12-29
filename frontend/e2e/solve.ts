@@ -4,6 +4,7 @@ import {
   modelDecide,
   openLaunchDetails,
   placeTrainingPython,
+  pressExport,
   proceedToStage,
   reachBundle,
   showConclusion,
@@ -67,9 +68,7 @@ export async function solve(
   })
   await expect(page.getByText(ready)).toBeVisible({ timeout: 30_000 })
   const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await exportDataset
-    .getByRole('button', { name: '学習のプロジェクトへ書き出す', exact: true })
-    .click()
+  await pressExport(page)
   await expect(exportDataset.getByRole('status')).toContainText(
     '学習のプロジェクトへ書き出しました',
     { timeout: 30_000 },
