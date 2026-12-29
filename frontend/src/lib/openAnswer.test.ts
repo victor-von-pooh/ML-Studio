@@ -321,7 +321,8 @@ describe('問題の無い問いの書きかけ', () => {
     expect(readOpenDraft(theme, first!)).toEqual({ answer: '途中' })
     expect(readOpenDraft(theme, theme.questions[1]!)).toEqual({})
     const key = `studio-open-answer:${theme.id}:${FIRST}`
-    localStorage.setItem(key, JSON.stringify({ answer: 1, limits: ['限界', 2], way: 'other' }))
+    const broken = { answer: 1, limits: ['限界', 2], way: 'other', layers: { opened: true } }
+    localStorage.setItem(key, JSON.stringify(broken))
     expect(readOpenDraft(theme, first!)).toEqual({})
     localStorage.setItem(key, '{')
     expect(readOpenDraft(theme, first!)).toEqual({})

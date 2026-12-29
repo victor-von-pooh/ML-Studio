@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { BackToLayers, LayersCard } from './LayersCard'
 import { LimitsField } from './LimitsField'
 import { nameOf, useScreenNames } from './lib/names'
-import { premiseTables, tableLimits } from './lib/numbers'
+import { isMeasured, premiseTables, tableLimits } from './lib/numbers'
 import {
   dropOpenDraft,
   isOutdated,
@@ -44,7 +45,8 @@ import {
 // 次の問いへ進めるようにする
 
 /** 送った後に出す知らせ */
-type Notice = { kind: 'changed'; texts: string[] } | { kind: 'failed'; message: string }
+type Notice =
+  { kind: 'changed'; texts: string[] } | { kind: 'failed'; message: string; conflict: boolean }
 
 /**
  * 問題を付けずに答える欄. 書きかけはこのブラウザに残し, 確定できたら消す
@@ -78,6 +80,7 @@ export function OpenAnswerForm({
   const names = useScreenNames()
   const texts = names?.number_limits ?? {}
   const id = useId()
+  const layersId = `${id}-layers`
   const root = useRef<HTMLFormElement>(null)
   const alert = useRef<HTMLDivElement>(null)
   // 触った欄だけを持ち, 触っていない欄は今の答えに合わせる
@@ -153,7 +156,7 @@ export function OpenAnswerForm({
       keep(next.touched, next.seen)
       setChecked(false)
       setNotice({ kind: 'changed', texts: themeChanges(theme, sent.now, question.id, names) })
-    } else setNotice({ kind: 'failed', message: sent.message })
+    } else setNotice({ kind: 'failed', message: sent.message, conflict: sent.conflict })
   }
   const nextAction = asks && !makes ? '次の問いを足す' : '次の問いへ進む'
   const describe = nameOf(names?.question_kinds, 'describe')
@@ -203,6 +206,18 @@ export function OpenAnswerForm({
                 </h4>
                 <PremiseTablesView items={premises} />
               </section>
+            )}
+            {question.kind === 'describe' && (
+              <LayersCard
+                id={layersId}
+                theme={theme}
+                question={question}
+                draft={form.layers}
+                tables={form.tables}
+                sending={busy}
+                nested
+                onChange={change}
+              />
             )}
             <Field
               label="分かったこと"
@@ -294,6 +309,7 @@ export function OpenAnswerForm({
           <div ref={alert} tabIndex={-1} className="w-full">
             <Alert tone="bad" title="確定できませんでした。">
               <p>{notice.message}</p>
+              {notice.conflict && form.tables.some(isMeasured) && <BackToLayers id={layersId} />}
               <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
             </Alert>
           </div>

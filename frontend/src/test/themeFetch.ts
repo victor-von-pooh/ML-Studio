@@ -27,9 +27,12 @@ export interface Sent {
   body: Record<string, unknown> | null
 }
 
+/** 問いで頼んだ層ごとの測定を読むパスか (画面を開くと読むので, 決めていなければ, 1 つも頼んでいないことにする) */
+const readsLayers = (method: string, path: string) => method === 'GET' && path.endsWith('/layers')
+
 /**
  * 「<メソッド> <パス>」ごとの応答を返す fetch に替える. 並びを渡した所は呼ぶたびに次の応答を返し,
- * 最後の応答を返し続ける. 名前の表はいつも応答し, ほかの決めていない要求は 404 にする
+ * 最後の応答を返し続ける. 名前の表と, 層ごとの測定の様子はいつも応答し, ほかの決めていない要求は 404 にする
  *
  * @param replies - 応答の表
  * @returns 送った要求 (書き込みだけ. 送った順)
@@ -49,7 +52,10 @@ export function stubStudio(replies: Record<string, Later[]>): Sent[] {
           path,
           body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
         })
-      const list = replies[`${method} ${path}`] ?? [[404, { detail: '見つかりません。' }]]
+      const other: Answer = readsLayers(method, path)
+        ? [200, { items: [] }]
+        : [404, { detail: '見つかりません。' }]
+      const list = replies[`${method} ${path}`] ?? [other]
       const [status, body] = await (list.length > 1 ? list.shift() : list[0])!
       return new Response(JSON.stringify(body), { status })
     }),
@@ -151,6 +157,7 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
     vi.fn(async (url: string, init?: RequestInit) => {
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
       if (url.endsWith('/names')) return json(200, { ...screenNames, ...themeNames })
+      if (readsLayers(init?.method ?? 'GET', url)) return json(200, { items: [] })
       if (init?.method !== 'POST') return json(200, store.source)
       const body = JSON.parse(String(init.body)) as AnswerBody
       store.sent.push(body)

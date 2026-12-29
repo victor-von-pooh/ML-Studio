@@ -67,12 +67,13 @@ import {
 import { CarryCard } from './CarryCard'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
+import { BackToLayers, LayersCard } from './LayersCard'
 import { LimitsField } from './LimitsField'
 import { LineupCard } from './Lineup'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
-import { premiseTables } from './lib/numbers'
+import { isMeasured, premiseTables } from './lib/numbers'
 import { makingText } from './lib/openAnswer'
 import { formatTime } from './lib/overview'
 import { labelOf } from './lib/progress'
@@ -613,8 +614,8 @@ export function AnswerPage({ project, ...actions }: { project: string } & Answer
 type Sending =
   | { status: 'idle' }
   | { status: 'busy' }
-  /** 断られたか, 届かなかった */
-  | { status: 'failed'; message: string }
+  /** 断られたか, 届かなかった (`conflict` は, 今の記録と合わずに断られたか) */
+  | { status: 'failed'; message: string; conflict: boolean }
   /** 答えは確定したが, 次の問いの問題を作れなかった */
   | { status: 'half'; theme: string; message: string }
 
@@ -712,6 +713,7 @@ function Ready({
   // 一度押した後は, 足りない欄を書きながら確かめられるようにする
   const [checked, setChecked] = useState(false)
   const errors = checked ? formErrors(source, form, stale) : {}
+  const layersId = useId()
   const root = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように). 返事を
@@ -803,7 +805,7 @@ function Ready({
       }
     }
     if (!reply.ok) {
-      setSending({ status: 'failed', message: reply.message })
+      setSending({ status: 'failed', message: reply.message, conflict: reply.status === 409 })
       return
     }
     writeDraft(project, left)
@@ -1086,6 +1088,22 @@ function Ready({
         />
       )}
 
+      {form.kind === 'describe' && theme !== null && question !== null && (
+        <LayersCard
+          id={layersId}
+          theme={theme}
+          question={question}
+          draft={form.layers}
+          tables={form.tables}
+          sending={busy}
+          nested={false}
+          onChange={({ layers, tables }) => {
+            const kept = layers === undefined ? draft : editDraft(source, draft, 'layers', layers)
+            edit(tables === undefined ? kept : editDraft(source, kept, 'tables', tables))
+          }}
+        />
+      )}
+
       <Card title="答え">
         {stuck && undecided !== null && (
           <Undecided
@@ -1313,6 +1331,7 @@ function Ready({
         {sending.status === 'failed' && (
           <Alert tone="bad" title="確定できませんでした。">
             <p>{sending.message}</p>
+            {sending.conflict && form.tables.some(isMeasured) && <BackToLayers id={layersId} />}
             <p className="text-[13px] text-ink-2">書いた文は、このブラウザに残っています。</p>
           </Alert>
         )}

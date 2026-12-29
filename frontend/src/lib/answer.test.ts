@@ -577,7 +577,14 @@ describe('書きかけ', () => {
       localStorage.setItem(`studio-answer:${PROBLEM}`, saved)
       expect(readDraft(PROBLEM)).toEqual(empty)
     }
-    const touched = { answer: 3, limits: [1], verdict: 'maybe', kind: 'usable', toString: 'x' }
+    const touched = {
+      answer: 3,
+      limits: [1],
+      verdict: 'maybe',
+      kind: 'usable',
+      layers: { opened: true },
+      toString: 'x',
+    }
     const saved = { touched, seen: 3, given: [1] }
     localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify(saved))
     expect(readDraft(PROBLEM)).toEqual({ touched: { kind: 'usable' }, seen: {} })

@@ -7,6 +7,7 @@ import {
   limitsBody,
   missingFrom,
 } from './answer'
+import { EMPTY_LAYERS_DRAFT, isLayersDraft, type LayersDraft } from './layers'
 import type { NameTable } from './names'
 import {
   LINE_LABELS,
@@ -53,6 +54,8 @@ export interface OpenForm {
   tables: AnswerTable[]
   /** 使う人が書いた限界 (数の表があると必ず残る文は入れない) */
   limits: string[]
+  /** 層ごとの測定についての書きかけ (送らない) */
+  layers: LayersDraft
   nextText: string
   nextKind: QuestionKind
   nextCompare: string
@@ -112,6 +115,7 @@ export const isOutdated = (
 export function openForm(question: Question, texts: NameTable): OpenForm {
   return {
     ...answerParts(latestOf(question), texts),
+    layers: EMPTY_LAYERS_DRAFT,
     nextText: '',
     nextKind: 'describe',
     nextCompare: '',
@@ -281,8 +285,8 @@ export type OpenSent =
   | { status: 'saved'; next: string | null }
   /** 見ている間に, ほかの画面で変わっていた (`now` は読み直したテーマ) */
   | { status: 'changed'; now: Theme }
-  /** 断られたか, 届かなかった */
-  | { status: 'failed'; message: string }
+  /** 断られたか, 届かなかった (`conflict` は, テーマは変わっていないのに, 今の記録と合わずに断られたか) */
+  | { status: 'failed'; message: string; conflict: boolean }
 
 /**
  * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
@@ -398,6 +402,7 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
     answer: text,
     tables: (value: unknown) => Array.isArray(value) && value.every(isAnswerTable),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
+    layers: isLayersDraft,
     nextText: text,
     nextKind: (value: unknown) => QUESTION_KINDS.some((item) => item === value),
     nextCompare: text,

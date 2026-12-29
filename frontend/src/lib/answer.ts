@@ -1,3 +1,4 @@
+import { EMPTY_LAYERS_DRAFT, isLayersDraft, type LayersDraft } from './layers'
 import type { ScreenNames } from './names'
 import {
   answerTableOf,
@@ -306,6 +307,8 @@ export interface AnswerForm {
   verdict: AnswerVerdict | null
   /** 答えの元にした数の表 (「どうなっているか」だけで送る) */
   tables: AnswerTable[]
+  /** 層ごとの測定についての書きかけ (送らない) */
+  layers: LayersDraft
   limits: string[]
   /** 次の問いに引き継ぐモデル (使う人が選んでいなければ null) */
   pick: ModelPick | null
@@ -572,6 +575,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     verdict: kept?.verdict ?? draft.verdict,
     // 人が書いた数と, 層ごとに測った数は, 推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
     tables: tablesOf(previousOf(source)?.evidence ?? []).map(answerTableOf),
+    layers: EMPTY_LAYERS_DRAFT,
     limits:
       kept === null
         ? draft.limits
@@ -1411,6 +1415,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     answer: text,
     verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
     tables: (value: unknown) => Array.isArray(value) && value.every(isAnswerTable),
+    layers: isLayersDraft,
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
     pick: (value: unknown) => MODEL_PICKS.some((item) => item === value),
     nextText: text,
