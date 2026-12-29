@@ -817,6 +817,75 @@ def test_compared_marks(answers: Carrying, again: bool) -> None:
     assert (marks(second), marks(third)) == ([], [])
 
 
+def test_nothing_compared(answers: Carrying) -> None:
+    """
+    モデルを作らずに答えた問いには, さかのぼった先のモデルの答えが変わっても, 比べる相
+    手の見直しの印を付けないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    answers.asked_problems.append(second)
+    third = answers.solve(describe(answers, second, "どの行で外すか"))
+    answers.results = []
+    describe(answers, third, None)
+
+    answers.show(1)
+    answers.answer(
+        conclusion={**CONCLUSION, "answer": "長く学習し直した"},
+        next_question=None,
+    )
+    marks = [
+        [mark["target"] for mark in answers.question(problem)["marks"]]
+        for problem in (second, third)
+    ]
+    assert marks == [["premise"], []]
+
+
+def test_older_compared(answers: Carrying) -> None:
+    """
+    比べる相手を残していない前の版の答えには, その相手の答えが変わっても見直しの印を付
+    けず, 開いただけでも付かないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    answers.asked_problems.append(second)
+    third = answers.solve(describe(answers, second, "良くなるか"))
+    answers.settle(third, None, following=None)
+    (theme,) = answers.themes()
+    path = answers.directory / theme["id"] / THEME_FILE
+    record = yaml.safe_load(path.read_text(encoding="utf-8"))
+    record["format_version"] = 11
+    for question in record["questions"]:
+        for conclusion in question["conclusions"]:
+            conclusion["basis"].pop("compared", None)
+    text = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)
+    path.write_text(text, encoding="utf-8")
+    assert answers.question(third)["marks"] == []
+
+    answers.show(1)
+    answers.answer(
+        conclusion={**CONCLUSION, "answer": "長く学習し直した"},
+        next_question=None,
+    )
+    assert answers.question(third)["marks"] == []
+
+
 @pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
 def test_nearest_before_describe(
     answers: Carrying, pick: str, number: int
