@@ -27,6 +27,7 @@ from ml_studio.theme_policies import (
     KEEPS_LATER,
     UNCOUNTED,
 )
+from ml_studio.theme_problems import problem_start
 from ml_studio.theme_random_policy import (
     BEHIND_RANDOM,
     EVEN_RANDOM,
@@ -34,7 +35,7 @@ from ml_studio.theme_random_policy import (
     RANDOM_POLICY,
     UNSURE_RANDOM,
 )
-from ml_studio.theme_records import WRITE_RATE
+from ml_studio.theme_records import FORMAT_VERSION, WRITE_RATE, Theme
 from ml_studio.theme_results import NO_POLICY
 from ml_studio.theme_store import ThemeStore
 from ml_studio.theme_trials import (
@@ -1443,6 +1444,120 @@ def test_environment_links(answers: Trying, recorded: bool) -> None:
         None,
     )
     assert answers.draft(problem)["previous"]["id"] == PROBLEM
+
+
+def test_remade_environment(answers: Trying) -> None:
+    """
+    環境を替えて比べる問いの問題が消えたとき, 作り直す前の画面でも, 作り直した後でも,
+    前の方策と比べ続けることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    answers.run(problem, simulator=True, environment="own")
+    del answers.problems[problem]
+    (theme,) = answers.themes()
+    first, second = theme["questions"]
+    assert first["evaluation"] != second["evaluation"]
+    assert second["source"]["problem"]["id"] == PROBLEM
+    assert (second["compares_with"], second["switched_from"]) == (
+        first["id"],
+        None,
+    )
+    path = f"/themes/{theme['id']}/questions/{second['id']}/problem"
+    made = answers.call("POST", path, {"revision": theme["revision"]}, 201)
+    first, second = made["questions"]
+    assert second["inherited"]["question"] == first["id"]
+    assert (second["compares_with"], second["switched_from"]) == (
+        first["id"],
+        None,
+    )
+    again = second["problem"]["id"]
+    answers.learned.append((SECOND, again))
+    assert answers.draft(again)["previous"]["id"] == PROBLEM
+
+
+def test_remade_source(answers: Trying) -> None:
+    """
+    環境を替えた問いの前に別のものを測る問いがあっても, 消えた問題は, 比べる方策の問題
+    から作り直すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    answers.run(problem, simulator=True, environment="own")
+    (path,) = answers.directory.glob("*/theme.yaml")
+    record = yaml.safe_load(path.read_text("utf-8"))
+    first, second = record["questions"]
+    # 1 つ目の問いの写しを, 別の評価で測る問いとして間に挟む
+    text = yaml.safe_dump(first, allow_unicode=True)
+    between = yaml.safe_load(text.replace(PROBLEM, "b" * 12))
+    between |= {"id": "a" * 12, "evaluation": "c" * 12}
+    between["premises"] = second["premises"]
+    second["premises"] = [{**second["premises"][0], "question": "a" * 12}]
+    record["questions"].insert(1, between)
+    other = {**record["evaluations"][0], "id": "c" * 12, "name": "別のもの"}
+    record["evaluations"].append(other)
+    theme = Theme.model_validate(record)
+    names = {PROBLEM: "1 つ目", "b" * 12: "間"}
+    start = problem_start(theme, theme.questions[2], names)
+    assert start == (PROBLEM, second["evaluation"])
+
+
+@pytest.mark.parametrize("version", [13, FORMAT_VERSION])
+def test_older_environment(answers: Trying, version: int) -> None:
+    """
+    環境を替えた問いに引き継いだ方策の記録が無い前の版でも, 今までどおり前の方策と比べ,
+    今の版の記録には補わないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    version: int
+        記録の版
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    answers.run(problem, simulator=True, environment="own")
+    (path,) = answers.directory.glob("*/theme.yaml")
+    record = yaml.safe_load(path.read_text("utf-8"))
+    record["format_version"] = version
+    kept = record["questions"][1]["inherited"]
+    record["questions"][1]["inherited"] = None
+    for question in record["questions"] if version < 14 else []:
+        del question["evaluation_choice"]
+        passed = question["passed"] or {}
+        for key in ("dropped_rows", "left", "rest_digest"):
+            passed.pop(key, None)
+    path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    (theme,) = answers.themes()
+    first, second = theme["questions"]
+    older = version < 14
+    assert second["inherited"] == (kept if older else None)
+    assert second["compares_with"] == (first["id"] if older else None)
+    previous = answers.draft(problem)["previous"]
+    assert (previous and previous["id"]) == (PROBLEM if older else None)
 
 
 def test_other_after_policy(answers: Trying) -> None:

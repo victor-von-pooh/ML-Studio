@@ -25,7 +25,11 @@ from ml_studio.stages import (
     text,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_models import chosen_previous, source_model
+from ml_studio.theme_models import (
+    chosen_previous,
+    renewed_inherited,
+    source_model,
+)
 from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
     NEW_EVALUATION,
@@ -36,6 +40,8 @@ from ml_studio.theme_records import (
     asked_evaluation,
     filled,
     had_problem,
+    is_same_evaluation,
+    made_from_model,
     shared_evaluation,
 )
 from ml_studio.theme_store import ThemeError
@@ -101,7 +107,9 @@ def source_problem(
     次の問いの問題が, 答えとデータを引き継ぐ元の問題を選ぶ関数
 
     比べる相手にするモデルを作った問題を先に選ぶ. 別の問題から始めると, 使う人が変えた
-    所のほかにもデータや設定が違い, 比べた差が何の差か分からなくなる
+    所のほかにもデータや設定が違い, 比べた差が何の差か分からなくなる. 前提の側に元が無
+    ければ, 枝分かれした問いから選ぶ. まだ答えていない問題から始まると, 何を引き継いだ
+    のかが使う人に分からないので, モデルのある問いを先にする
 
     Parameters
     ----------
@@ -117,19 +125,25 @@ def source_problem(
     source: Optional[str]
         比べる相手にするモデルを作った問題. 比べる相手が無ければ, 評価を問わず一番近い
         モデルを作った問題 (source_model). そのモデルも無ければ, 前提をさかのぼって着
-        く一番近い問いの問題. どちらも消えていれば, ほかの問いの問題のうち最も後のもの.
-        どれも残っていなければ None
+        く一番近い問いの問題. どちらも消えていれば, ほかの問いのうち, 同じ評価で測った
+        モデルのあるもの, モデルのあるもの, 残りの順に, 最も後のものの問題. どれも残っ
+        ていなければ None
     """
     model = source_model(theme, question, names)
     asked: list[Optional[str]] = [model.problem if model else None]
     for item in ancestors(theme, question):
         chosen = chosen_previous(item)
         asked.extend([chosen.problem if chosen else None, item.problem])
-    asked.extend(
-        item.problem
-        for item in reversed(theme.questions)
-        if item.id != question.id
-    )
+    others = [
+        item for item in reversed(theme.questions) if item.id != question.id
+    ]
+    made = [item for item in others if made_from_model(theme, item)]
+    same = [
+        item
+        for item in made
+        if is_same_evaluation(theme, question, item.evaluation)
+    ]
+    asked.extend(item.problem for item in (*same, *made, *others))
     source = next((item for item in asked if item in names), None)
 
     return source
@@ -179,7 +193,8 @@ def problem_start(
     if not begun:
         return Start(None, evaluation)
     # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
-    fresh = question.model_copy(update={"inherited": None})
+    inherited = renewed_inherited(theme, question, names)
+    fresh = question.model_copy(update={"inherited": inherited})
     source = source_problem(theme, fresh, names)
     start = Start(source, evaluation) if source is not None else None
 

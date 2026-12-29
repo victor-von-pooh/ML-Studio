@@ -197,11 +197,13 @@ class Unmatched(Exception):
 
 # 次の問いの問題に渡すデータ (None なら前の問題のデータのまま) と, 問いに残す
 # 記録. separated は, 前の問いで列を足したデータから評価に使う行を除いて渡すとき
-# だけ残す
+# だけ残す. known は, 渡すデータを決めたときの, 評価に取り分けた行 (held_digests の
+# 値). 問題を作っている間に別の行が取り分けられると, その行は除いていない
 class Handed(NamedTuple):
     data: Optional[EvaluationData]
     passed: Optional[Passed]
     separated: Optional[Separated] = None
+    known: Optional[frozenset[str]] = None
 
 
 def file_digest(source: str) -> Optional[str]:
@@ -433,6 +435,30 @@ def is_changed(data: EvaluationData, digest: str) -> bool:
     return changed
 
 
+def own_model(theme: Theme, problem: str) -> Optional[Model]:
+    """
+    渡した問題で作り, 答えの根拠にしたモデルを探す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    model: Optional[Model]
+        made_model の値. 問題がどの問いにも付いていなければ None
+    """
+    asked = next(
+        (item for item in theme.questions if item.problem == problem), None
+    )
+    model = made_model(asked) if asked else None
+
+    return model
+
+
 async def used_bundle(
     problems: ThemeProblems, theme: Theme, problem: str
 ) -> str:
@@ -461,10 +487,7 @@ async def used_bundle(
     Unmatched
         答えの根拠に推論の結果が無いか, 結果が残っていない場合
     """
-    asked = next(
-        (item for item in theme.questions if item.problem == problem), None
-    )
-    bundle = await model_bundle(problems, made_model(asked) if asked else None)
+    bundle = await model_bundle(problems, own_model(theme, problem))
 
     return bundle
 
@@ -568,6 +591,27 @@ async def model_bundle(problems: ThemeProblems, model: Optional[Model]) -> str:
         raise Unmatched(NO_BUNDLE)
 
     return bundle
+
+
+def is_gone(error: Exception) -> bool:
+    """
+    行を取り分けたモデルが, もう残っていないことを表すエラーかを返す関数
+
+    Parameters
+    ----------
+    error: Exception
+        used_bundle の Unmatched か, そのモデルに頼んだときの StageError
+
+    Returns
+    ----------
+    gone: bool
+        もう一度頼んでも直らなければ True. 段階が答えないだけなら False
+    """
+    if isinstance(error, StageError):
+        return error.status == 404
+    gone = isinstance(error, Unmatched) and error.why != UNFINISHED
+
+    return gone
 
 
 async def is_broken(problems: ThemeProblems, bundle: str) -> bool:

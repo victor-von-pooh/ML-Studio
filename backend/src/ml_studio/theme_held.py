@@ -59,7 +59,7 @@ from ml_studio.theme_rows import (
     why_text,
 )
 from ml_studio.theme_store import StoredTheme, ThemeStore, open_theme
-from ml_studio.theme_units import data_unit, worded
+from ml_studio.theme_units import data_unit, evaluation_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -67,27 +67,21 @@ LOGGER = logging.getLogger(__name__)
 # ない数
 MIN_REST = 10
 
-# 除けなかった理由の文. 前の評価の名前は, 使う人が付けたもの
-LOST_HELD = (
-    "評価「{}」に使う行のファイルが、消えたか変わっているので、この問題のデータから"
-    "除けませんでした。"
-)
-UNKNOWN_HELD = (
-    "評価「{}」に使う行が、この問題のデータに入っているかを見分けられないので、除けま"
-    "せんでした。"
-)
-FEW_LEFT = (
-    "評価「{}」に使う行を除くと、残りが {} 行になって学習できないので、除かずに渡しまし"
-    "た。"
+# 除けないか, 除けたと言い切れない理由の文. 初めの {} は評価の呼び名 (named の値)
+LOST_HELD = "{}に使う行のファイルが、消えたか変わっているので、この問題のデータから除けません。"
+UNKNOWN_HELD = "{}に使う行が、この問題のデータに入っているかを見分けられないので、除けません。"
+FEW_LEFT = "{}に使う行を除くと、残りが {} 行になって学習できないので、除いていません。"
+UNSURE_HELD = (
+    "{}に使う行のうち最大 {} 行は、値が変わってこの問題のデータに残っているかもしれませ"
+    "んが、見分けられません。"
 )
 UNREAD_HELD = (
     "前の問題のデータを読めないので、前の評価に使う行が入っているかを確かめられません"
     "でした。"
 )
-UNTAKEN = (
-    "評価「{}」に使う行を取り分けられなかったので、この問題のデータから除けませんでし"
-    "た。"
-)
+UNTAKEN = "{}に使う行を取り分けられなかったので、この問題のデータから除けませんでした。"
+# どの理由にも続ける, 除けないと困ること
+LEFT_IN = "評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。"
 
 
 # 除けないことを表すエラー. words は理由の文
@@ -97,13 +91,60 @@ class Undropped(Exception):
         self.words = words
 
 
-# 行を除いた後のデータ. rest は残りの行の数, dropped は除いた行の数. made は, ここで
-# 書いたファイルか (取り分けたときの残りの行をそのまま使うなら False)
+# 行を除いた後のデータ. rest は残りの行の数, dropped は除いた行の数 (others は, そのう
+# ち取り分けたときに評価にも残りの行にも入れなかった行の数). made は, ここで書いたファ
+# イルか (取り分けたときの残りの行をそのまま使うなら False). unsure は, 値が変わって残
+# っているかもしれない, 評価に使う行の数. 除く行が無ければ, dropped が 0 で, rows は
+# 渡したもの
 class Cleared(NamedTuple):
     rows: ProblemRows
     rest: int
     dropped: int
     made: bool = False
+    others: int = 0
+    unsure: int = 0
+
+
+def named(item: Evaluation) -> str:
+    """
+    評価を, 文の中での呼び名にする関数
+
+    Parameters
+    ----------
+    item: Evaluation
+        評価
+
+    Returns
+    ----------
+    name: str
+        「評価「名前」」. 決まった名前の付け方 (「解約の引き止め」の評価) のように, 名前
+        にもうかぎがあれば, 重ならないように名前のまま
+    """
+    name = item.name if "「" in item.name else f"評価「{item.name}」"
+
+    return name
+
+
+def left_text(reasons: list[str], unit: str) -> str:
+    """
+    ほかの評価に使う行を除けない理由と, 困ることを, 1 つの文にする関数
+
+    Parameters
+    ----------
+    reasons: list[str]
+        除けない理由 (1 つはあるもの)
+    unit: str
+        データの数え方
+
+    Returns
+    ----------
+    words: str
+        MAX_TEXT_CHARS 字までの文. 長ければ理由の終わりを切る
+    """
+    ending = worded(LEFT_IN, unit)
+    words = "".join(reasons)[: MAX_TEXT_CHARS - len(ending)] + ending
+
+    return words
 
 
 def is_clear(theme: Theme, made: SetAside, digest: str) -> bool:
@@ -258,8 +299,8 @@ def drop_table(
     Returns
     ----------
     cleared: Optional[Cleared]
-        除いた後のデータ. 入っていなければ None. 残る行が MIN_REST より少なければ, 書
-        かずに数だけを返す
+        除いた後のデータ. 入っていないと言い切れれば None. 除く行が無いか, 残る行が
+        MIN_REST より少なければ, 書かずに数だけを返す
 
     Raises
     ----------
@@ -268,13 +309,13 @@ def drop_table(
     ValueError
         表として読めないか, 同じ行かを決められないか, 書いてある文字のまま書けない場合
     """
-    held = held_places(rows.data, used, made, rows.targets)
+    held, unsure = held_places(rows.data, used, made, rows.targets)
     dropped = int(held.sum())
-    if not dropped:
+    if not dropped and not unsure:
         return None
     left = len(held) - dropped
-    if left < MIN_REST:
-        return Cleared(rows, left, dropped)
+    if not dropped or left < MIN_REST:
+        return Cleared(rows, left, dropped, unsure=unsure)
     place.mkdir(parents=True)
     written = write_kept(rows.data, ~held, place / "rest.csv")
     if written is None:
@@ -284,7 +325,11 @@ def drop_table(
     )
     digest = data_digest(rest.source, rest.options) or ""
     cleared = Cleared(
-        ProblemRows(rest, digest, rows.targets), left, dropped, True
+        ProblemRows(rest, digest, rows.targets),
+        left,
+        dropped,
+        True,
+        unsure=unsure,
     )
 
     return cleared
@@ -310,14 +355,14 @@ def drop_rows(
     Returns
     ----------
     cleared: Optional[Cleared]
-        除いた後のデータ. 入っていなければ None
+        除いた後のデータ. 入っていないと言い切れれば None
 
     Raises
     ----------
     Undropped
         除けないか, 除くと学習に使える行が残らない場合
     """
-    used, name = item.data, item.name
+    used, name = item.data, named(item)
     unit = data_unit(used)
     if used is None:
         return None
@@ -332,6 +377,7 @@ def drop_rows(
             ProblemRows(made.rest, made.rest_digest, rows.targets),
             made.rest_rows,
             made.evaluation_rows + made.excluded_rows,
+            others=made.excluded_rows,
         )
     else:
         folders = [
@@ -354,7 +400,7 @@ def drop_rows(
             shutil.rmtree(place, ignore_errors=True)
             words = worded(UNKNOWN_HELD, unit).format(name)
             raise Undropped(words) from error
-    if cleared is not None and cleared.rest < MIN_REST:
+    if cleared is not None and cleared.dropped and cleared.rest < MIN_REST:
         shutil.rmtree(place, ignore_errors=True)
         words = worded(FEW_LEFT, unit).format(name, f"{cleared.rest:,}")
         raise Undropped(words)
@@ -433,7 +479,7 @@ async def hold_source(
         await take_rows(problems, store, found, used, source, data, digest)
     except Unmatched as error:
         unit = data_unit(used.data)
-        words = worded(UNTAKEN, unit).format(used.name)
+        words = worded(UNTAKEN, unit).format(named(used))
         return found, f"{words}{why_text(error.why, unit)}"
     taken = await run_in_threadpool(store.read, found.id)
 
@@ -491,7 +537,10 @@ def kept_record(
 
 
 def told_passed(
-    passed: Optional[Passed], cleared: Optional[Cleared], left: list[str]
+    passed: Optional[Passed],
+    rows: Optional[ProblemRows],
+    cleared: Optional[Cleared],
+    left: Optional[str],
 ) -> Optional[Passed]:
     """
     渡したデータの記録に, ほかの評価に使う行のことを足す関数
@@ -500,28 +549,129 @@ def told_passed(
     ----------
     passed: Optional[Passed]
         問いの評価に使う行の記録. 無ければ None
+    rows: Optional[ProblemRows]
+        渡すデータ. 読んでいなければ None
     cleared: Optional[Cleared]
-        除いた後のデータ. 除いていなければ None
-    left: list[str]
-        除けなかった理由
+        ほかの評価に使う行を除いた後のデータ (rows と同じもの). 除いていなければ None
+    left: Optional[str]
+        除けなかった理由の文 (left_text の値). 無ければ None
 
     Returns
     ----------
     told: Optional[Passed]
-        足した記録. 足すことが無ければ渡した記録
+        足した記録. 渡した記録が無く, 足すことも無ければ None
     """
-    if cleared is None and not left:
-        return passed
-    changed: dict[str, object] = {}
-    if left:
-        changed["left"] = "".join(left)[:MAX_TEXT_CHARS]
+    if passed is None and cleared is None and left is None:
+        return None
+    changed: dict[str, object] = {"rest_digest": rows.digest if rows else None}
+    if left is not None:
+        changed["left"] = left
     if cleared is not None:
-        changed["dropped_rows"] = cleared.dropped
+        changed["dropped_rows"] = cleared.dropped or None
         if passed is not None and passed.evaluation_digest is not None:
             changed["rest_rows"] = cleared.rest
     told = (passed or Passed()).model_copy(update=changed)
 
     return told
+
+
+async def clear_held(
+    store: ThemeStore,
+    theme: Theme,
+    held: list[Evaluation],
+    rows: ProblemRows,
+    cleared: Optional[Cleared] = None,
+    told: bool = False,
+) -> tuple[Optional[Cleared], list[str]]:
+    """
+    データから, 渡した評価に使う行を全て除く関数
+
+    Parameters
+    ----------
+    store: ThemeStore
+        テーマの記録
+    theme: Theme
+        テーマ
+    held: list[Evaluation]
+        行を取り分けた評価 (held_evaluations の値)
+    rows: ProblemRows
+        データ
+    cleared: Optional[Cleared] = None
+        rows から, 別の評価に使う行を先に除いてあれば, その後のデータ
+    told: bool = False
+        見分けられない行のことを, 別の文で知らせるか. 知らせるなら, 理由に入れない
+
+    Returns
+    ----------
+    found: tuple[Optional[Cleared], list[str]]
+        除いた後のデータ (除く行が無ければ, 渡した cleared. dropped と others は全ての評
+        価の合計) と, 除けなかったか, 除けたと言い切れない理由
+    """
+    rows = cleared.rows if cleared else rows
+    reasons: list[str] = []
+    while True:
+        # そこから取り分けたと分かる評価を先に除く. 残りの行の表を続けてたどれるので,
+        # 行を見比べずに済む
+        held = sorted(
+            (
+                item
+                for item in held
+                if item.set_aside
+                and not is_clear(theme, item.set_aside, rows.digest)
+            ),
+            key=lambda item: (
+                item.set_aside is None
+                or item.set_aside.original_digest != rows.digest
+            ),
+        )
+        if not held:
+            break
+        item, *held = held
+        if item.set_aside is None:
+            continue
+        place = store.rows_place(theme.id, WRITING_PREFIX)
+        try:
+            taken = await run_in_threadpool(
+                drop_rows, rows, item, item.set_aside, place
+            )
+        except Undropped as error:
+            reasons.append(error.words)
+            continue
+        if taken is None:
+            continue
+        if taken.unsure and not told:
+            words = worded(UNSURE_HELD, data_unit(item.data))
+            reasons.append(words.format(named(item), f"{taken.unsure:,}"))
+        if not taken.dropped:
+            continue
+        if cleared is not None:
+            taken = taken._replace(
+                dropped=cleared.dropped + taken.dropped,
+                others=cleared.others + taken.others,
+            )
+            await run_in_threadpool(drop_written, cleared)
+        cleared, rows = taken, taken.rows
+
+    return cleared, reasons
+
+
+def drop_written(cleared: Cleared) -> None:
+    """
+    書いた残りの行のうち, もう使わないものを消す関数
+
+    Parameters
+    ----------
+    cleared: Cleared
+        行を除いた後のデータ. 取り分けたときの残りの行をそのまま使うものなら, 記録に残
+        る表なので消さない
+
+    Returns
+    ----------
+    None
+    """
+    if cleared.made:
+        place = Path(cleared.rows.data.source).parent
+        shutil.rmtree(place, ignore_errors=True)
 
 
 async def without_held(
@@ -535,6 +685,10 @@ async def without_held(
 ) -> Handed:
     """
     渡すデータに, テーマのほかの評価に使う行が入っていれば, 全て除く関数
+
+    問いの評価に使う行を除いて渡せないときは, その行も中身で見分けて除く. この問いでは
+    比べられなくても, 丸ごと渡すと, 後の問いで同じ評価に戻ったときに, この問題のモデル
+    がその行で学習している
 
     Parameters
     ----------
@@ -560,11 +714,18 @@ async def without_held(
     """
     theme = open_theme(found, None)
     evaluation = theme.evaluation(question.evaluation)
-    held = held_evaluations(theme, evaluation)
+    lost = handed.passed is not None and handed.passed.reason is not None
+    held = held_evaluations(theme, None if lost else evaluation)
+    asked = next(
+        (item for item in theme.questions if item.problem == source), None
+    )
+    used = theme.evaluation(asked.evaluation) if asked else None
+    unit = data_unit(held[0].data) if held else evaluation_unit(used)
     reasons = [left] if left else []
     if not held:
+        told = left_text(reasons, unit) if reasons else None
         return handed._replace(
-            passed=told_passed(handed.passed, None, reasons)
+            passed=told_passed(handed.passed, None, None, told)
         )
     rows = await problem_rows(problems, source)
     if rows is not None and handed.data is not None:
@@ -574,49 +735,18 @@ async def without_held(
         )
         rows = ProblemRows(data, digest, rows.targets) if digest else None
     if rows is None:
-        if handed.passed is None or handed.passed.reason is None:
-            unit = data_unit(held[0].data)
+        if not lost:
             reasons.append(worded(UNREAD_HELD, unit))
+        told = left_text(reasons, unit) if reasons else None
         return handed._replace(
-            passed=told_passed(handed.passed, None, reasons)
+            passed=told_passed(handed.passed, None, None, told)
         )
 
-    cleared, dropped = None, 0
-    while held:
-        # そこから取り分けたと分かる評価を先に除く. 残りの行の表を続けてたどれるので,
-        # 行を見比べずに済む
-        held = [
-            item
-            for item in held
-            if item.set_aside
-            and not is_clear(theme, item.set_aside, rows.digest)
-        ]
-        if not held:
-            break
-        item = next(
-            (
-                item
-                for item in held
-                if item.set_aside
-                and item.set_aside.original_digest == rows.digest
-            ),
-            held[0],
-        )
-        held.remove(item)
-        made = item.set_aside
-        if made is None:
-            continue
-        place = store.rows_place(theme.id, WRITING_PREFIX)
-        try:
-            taken = await run_in_threadpool(drop_rows, rows, item, made, place)
-        except Undropped as error:
-            reasons.append(error.words)
-            continue
-        if taken is not None:
-            dropped += taken.dropped
-            cleared, rows = taken._replace(dropped=dropped), taken.rows
-
-    passed = told_passed(handed.passed, cleared, reasons)
+    cleared, undropped = await clear_held(store, theme, held, rows)
+    reasons.extend(undropped)
+    told = left_text(reasons, unit) if reasons else None
+    rows = cleared.rows if cleared else rows
+    passed = told_passed(handed.passed, rows, cleared, told)
     if cleared is None:
         return handed._replace(passed=passed)
     record = kept_record(evaluation, handed, cleared)

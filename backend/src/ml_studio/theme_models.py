@@ -22,6 +22,7 @@ from ml_studio.theme_records import (
     Question,
     Theme,
     evidence_model,
+    is_same_evaluation,
     learns_policies,
     nearest_question,
     previous_question,
@@ -188,6 +189,53 @@ def compared_model(
         model = Model(kept.problem, kept.result)
 
     return model
+
+
+def renewed_inherited(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Optional[Inherited]:
+    """
+    問題の消えた問いを作り直すときに残す, 引き継いだモデルの記録を返す関数
+
+    消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直すので, 記録は外す.
+    ただし, 方策を比べる環境を替えた問いは, この記録でだけ前の問いと同じ評価とみなすの
+    で, 外すと比べる相手が無くなる. 前の問いとのつながりを残し, モデルだけを今のものに
+    する
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        問題の消えた問い
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    inherited: Optional[Inherited]
+        前の問いと, その問いの carried_model の値. 記録が無くても同じ評価とみなせる
+        か, 記録があっても違う評価か, モデルを作った問題が消えていれば None
+    """
+    kept = question.inherited
+    before = theme.question(kept.question) if kept else None
+    if before is None:
+        return None
+    unset = question.model_copy(update={"inherited": None})
+    alone, linked = [
+        is_same_evaluation(theme, item, before.evaluation)
+        for item in (unset, question)
+    ]
+    if alone or not linked:
+        return None
+    model = carried_model(before, names, learns_policies(theme, before))
+    if model is None or model.problem not in names:
+        return None
+    inherited = Inherited(
+        question=before.id, problem=model.problem, result=model.result
+    )
+
+    return inherited
 
 
 def previous_model(

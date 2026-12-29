@@ -42,6 +42,7 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
+from ml_studio.theme_held import left_text
 from ml_studio.theme_measures import (
     Measures,
     Standing,
@@ -56,6 +57,7 @@ from ml_studio.theme_models import (
     is_reverted,
     nearest_model,
     previous_model,
+    renewed_inherited,
     source_model,
     starts_from_policy,
 )
@@ -83,6 +85,7 @@ from ml_studio.theme_problems import (
     problem_start,
 )
 from ml_studio.theme_records import (
+    NEW_EVALUATION,
     AnswerInput,
     Evaluation,
     EvaluationInput,
@@ -601,11 +604,13 @@ async def create_next(
     except StageError as error:
         if handed.data is None or error.status != 400:
             raise ThemeError(502, NOT_MADE) from error
-        unpassed = whole(UNPASSED, data_unit(handed.data))
-        if handed.passed is None or not handed.passed.tells_rows():
-            # 比べる前のモデルが無い問いでは, 比べられない理由にはならない
-            why = unpassed.passed.reason if unpassed.passed else None
-            unpassed = Handed(None, Passed(left=why))
+        given, unit = handed.passed or Passed(), data_unit(handed.data)
+        # 比べる前のモデルが無い問いでは, 比べられない理由にはならない
+        passed = whole(UNPASSED, unit).passed if given.tells_rows() else None
+        if passed is None or given.dropped_rows is not None:
+            left = left_text([worded(UNPASSED.reason, unit)], unit)
+            passed = (passed or Passed()).model_copy(update={"left": left})
+        unpassed = Handed(None, passed)
         return await create_next(problems, source, name, unpassed, environment)
 
     return made, handed
@@ -757,8 +762,8 @@ async def make_blank(
     Returns
     ----------
     stored: StoredTheme
-        問題を付けたテーマ. 問いに評価が無ければ空のままで, 答えを確定するときに
-        決まる
+        問題を付けたテーマ. 問いに評価が無ければ, テーマの評価を選んであればその評価に
+        する. 選んでいなければ空のままで, 答えを確定するときに決まる
 
     Raises
     ----------
@@ -766,7 +771,7 @@ async def make_blank(
         問題を作れなければ 502. 作った後に付けられなければ, 作った問題を消して,
         ThemeStore.attach と同じ状態
     """
-    name = problem_name(question)
+    name, choice = problem_name(question), question.evaluation_choice
     try:
         made = await problems.create_blank(name)
     except StageError as error:
@@ -779,7 +784,8 @@ async def make_blank(
                 question.id,
                 made,
                 question.problem,
-                choice=question.evaluation_choice,
+                evaluation=None if choice == NEW_EVALUATION else choice,
+                choice=choice,
             )
         )
     except ThemeError as error:
@@ -861,8 +867,9 @@ async def make_problem(
         passing = used if question.evaluation is None else None
         check_line(theme.evaluation(used), question.line)
         # 消えた問題に引き継いだモデルは, もう比べる相手にしない
+        inherited = renewed_inherited(theme, question, names)
         question = question.model_copy(
-            update={"inherited": None, "evaluation": used}
+            update={"inherited": inherited, "evaluation": used}
         )
         name = problem_name(question)
         handed = await hand_rows(problems, store, found, question, source)
@@ -873,8 +880,8 @@ async def make_problem(
             problems, source, name, handed, environment
         )
         try:
-            checked = handed.data is not None or handed.passed is not None
-            if checked and not await takes_data(
+            # (データを渡したときは, 除いた行の記録が必ずある)
+            if handed.passed is not None and not await takes_data(
                 problems, made, source, handed.data
             ):
                 raise ThemeError(409, NOT_SEPARATED)
@@ -895,6 +902,7 @@ async def make_problem(
                 inherited_record(theme, question, names),
                 passing,
                 question.evaluation_choice,
+                handed.known,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):

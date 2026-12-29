@@ -4176,7 +4176,7 @@ describe('答えを確定して次の問いへ進む', () => {
         show('none', false, { ...held, rows: 0, rest_rows: 0, columns: [], replaced })
         window.history.replaceState(null, '', `/overview?project=${NEXT}`)
         const { unmount } = render(<Shell />)
-        const note = '前の問題のデータから、評価に使う 360 行を除いた 2,040 行を引き継ぎました。'
+        const note = '評価に使う 360 行を除いた 2,040 行を、この問題のデータにしました。'
         // 確かめ終わるまでは, 替えたかが分からない
         expect(await screen.findByTestId('overview-next')).toBeInTheDocument()
         await waitFor(() => expect(asked()).not.toEqual([]))
@@ -4184,6 +4184,25 @@ describe('答えを確定して次の問いへ進む', () => {
         else expect(screen.getByTestId('overview-note-data')).toHaveTextContent(note)
         unmount()
       }
+    })
+
+    it('データを替えていなくても, ほかの評価に使う行が後から取り分けられていれば知らせる', async () => {
+      const unsure =
+        '評価「客数」に使う行を見分けられません。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+      show('none', false, { ...held, columns: [], replaced: false, unsure })
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      const bar = await screen.findByTestId('held-rows')
+      // 比べる前のモデルが無い問いにも出るので, 前のモデルと比べるためとも, 替えたデータのこととも書かない
+      expect(bar).toHaveTextContent(
+        'この問題のデータには、モデルを比べるために取り分けた 360 行が入っています。',
+      )
+      expect(bar).not.toHaveTextContent(/前のモデル|替えたデータ/)
+      expect(screen.getByTestId('held-rows-note')).toHaveTextContent(new RegExp(`^${unsure}$`))
+      // 初めに除いた行の数は, 今のデータでも正しい
+      expect(screen.getByTestId('overview-note-data')).toHaveTextContent(
+        '評価に使う 360 行を除いた 2,040 行を、この問題のデータにしました。',
+      )
     })
 
     it('同じ会員の行なども一緒に除くときは, その行の数も書く', async () => {
@@ -4324,7 +4343,7 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      '前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。',
+      '評価に使う 598 行を除いた 2,402 行を、この問題のデータにしました。',
     )
     fireEvent.change(screen.getByRole('combobox', { name: '問題' }), {
       target: { value: '111111111111' },
@@ -4342,14 +4361,14 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      '前の問題のデータから、テーマのほかの評価に使う 600 行を除いて引き継ぎました。',
+      'テーマの評価に使う 600 行を除いた残りを、この問題のデータにしました。',
     )
   })
 
   it('ほかの評価に使う行を除けなかった問題では, データの所にその理由を出す', async () => {
     mockProblems([second])
     const left =
-      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。'
+      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
     const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
     const theme = { ...link, order: 2, next: null, passed: { ...rows, dropped_rows: null, left } }
     const body = { ...derivedOverview(NEXT), name: second.name, theme }
@@ -4368,7 +4387,7 @@ describe('答えを確定して次の問いへ進む', () => {
     window.history.replaceState(null, '', `/overview?project=${NEXT}`)
     render(<Shell />)
     expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
-      '前の問題のデータから、評価に使う 598 件を除いた 2,402 件を引き継ぎました。',
+      '評価に使う 598 件を除いた 2,402 件を、この問題のデータにしました。',
     )
   })
 

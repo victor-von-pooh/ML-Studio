@@ -16,7 +16,7 @@ from test_themes import marks, premise
 
 from ml_studio.theme_columns import ProblemRows
 from ml_studio.theme_folders import folder_contents
-from ml_studio.theme_held import Undropped, drop_rows
+from ml_studio.theme_held import LEFT_IN, Undropped, drop_rows
 from ml_studio.theme_records import (
     Evaluation,
     EvaluationData,
@@ -1017,7 +1017,12 @@ def test_lost_held(choosing: Choosing) -> None:
     assert (
         first and choosing.learned(done["next"]["problem"]) == whole - second
     )
-    assert f"評価「{name}」に使う行のファイルが" in made["passed"]["left"]
+    # 決まった名前の付け方では, 名前にもうかぎがある
+    assert name.startswith("「")
+    assert made["passed"]["left"] == (
+        f"{name}に使う行のファイルが、消えたか変わっているので、この問題のデータから除"
+        f"けません。{LEFT_IN}"
+    )
     assert made["passed"]["dropped_rows"] == len(second)
     assert choosing.question(third)["evaluation"]
 
@@ -1051,8 +1056,9 @@ def test_older_choices(choosing: Choosing, version: int) -> None:
         for past in question["conclusions"] if version < 11 else []:
             for item in past["evidence"]:
                 del item["numbers"]
-        if question["passed"]:
-            del question["passed"]["dropped_rows"], question["passed"]["left"]
+        passed = question["passed"] or {}
+        for key in ("dropped_rows", "left", "rest_digest"):
+            passed.pop(key, None)
     path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
 
     (found,) = choosing.themes()
@@ -1173,8 +1179,8 @@ def test_untaken_first(choosing: Choosing) -> None:
     made = done["theme"]["questions"][-1]
     name = evaluation["name"]
     assert made["passed"]["left"] == (
-        f"評価「{name}」に使う行を取り分けられなかったので、この問題のデータから除け"
-        "ませんでした。行が足りません。"
+        f"{name}に使う行を取り分けられなかったので、この問題のデータから除けませんでし"
+        f"た。行が足りません。{LEFT_IN}"
     )
     assert made["passed"]["reason"] is None
     second = done["next"]["problem"]
@@ -1184,12 +1190,16 @@ def test_untaken_first(choosing: Choosing) -> None:
     assert choosing.draft(second)["cautions"] == []
 
 
+@pytest.mark.parametrize("back", [False, True])
 def test_unread_rows(
-    choosing: Choosing, monkeypatch: pytest.MonkeyPatch
+    choosing: Choosing, monkeypatch: pytest.MonkeyPatch, back: bool
 ) -> None:
     """
     前の評価に使う行を除いたデータを問題の設定の段階が読めなければ, 丸ごと渡して問題を
     作り, 評価に使う行はこの問題のデータから取り分けられることを確かめる関数
+
+    前の評価に戻る問いでは, 比べられない理由と, ほかの評価に使う行も除けなかった理由を
+    両方残す
 
     Parameters
     ----------
@@ -1197,11 +1207,14 @@ def test_unread_rows(
         利用者
     monkeypatch: pytest.MonkeyPatch
         除いたデータだけを断らせるため
+    back: bool
+        前の評価に戻る問いか
 
     Returns
     ----------
     None
     """
+    before = choosing.walk("new") if back else PROBLEM
     copied = choosing.copied
 
     def refuse(
@@ -1212,12 +1225,15 @@ def test_unread_rows(
         return copied(problem, made, passed)
 
     monkeypatch.setattr(choosing, "copied", refuse)
-    second = choosing.walk("new")
-    assert choosing.learned(second) == choosing.learned(PROBLEM)
-    passed = choosing.question(second)["passed"]
-    assert (passed["left"], passed["reason"]) == (UNPASSED.reason, None)
+    made = choosing.ready(choosing.go(before, 0 if back else "new"))
+    assert choosing.learned(made) == choosing.learned(PROBLEM)
+    passed = choosing.question(made)["passed"]
+    assert passed["left"] == f"{UNPASSED.reason}{LEFT_IN}"
+    assert passed["reason"] == (UNPASSED.reason if back else None)
     assert passed["dropped_rows"] is None
-    choosing.go(second, None, next_question=None)
+    if back:
+        return
+    choosing.go(made, None, next_question=None)
     assert len(choosing.taken(1)) == 100
 
 
@@ -1363,11 +1379,13 @@ def test_repeated_rows(tmp_path: Path) -> None:
     left = read_rows(cleared.rows.data.source)
     assert left == [row for row in rows if row not in held]
 
-    # 入っていなければ, 何もしない
+    # 見つからない評価の行は, 値が変わって残っているかもしれない. 除く行が無ければ,
+    # 何も書かずに, その数だけを返す
     now, evaluation = held_table(tmp_path, rows, [["99", "1"]])
     made = evaluation.set_aside
     assert made is not None
-    assert drop_rows(now, evaluation, made, tmp_path / "none") is None
+    cleared = drop_rows(now, evaluation, made, tmp_path / "none")
+    assert cleared == (now, len(rows), 0, False, 0, 1)
     assert not (tmp_path / "none").exists()
 
 
@@ -1402,7 +1420,7 @@ def test_few_rows_left(tmp_path: Path, left: int, kept: bool) -> None:
         drop_rows(now, evaluation, made, place)
     assert raised.value.words == (
         f"評価「来月の会員」に使う行を除くと、残りが {left} 行になって学習できないの"
-        "で、除かずに渡しました。"
+        "で、除いていません。"
     )
     assert not place.exists()
 

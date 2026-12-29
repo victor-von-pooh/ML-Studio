@@ -24,7 +24,11 @@ from ml_studio.theme_measures import (
     check_answer,
     check_kept,
 )
-from ml_studio.theme_models import NO_NEW, carried_record
+from ml_studio.theme_models import (
+    NO_NEW,
+    carried_record,
+    renewed_inherited,
+)
 from ml_studio.theme_problems import (
     Start,
     ThemeProblems,
@@ -325,14 +329,15 @@ def placed_question(
     ----------
     placed: Question
         問題のある問いは, そのまま. 問題を付けずに答えた問いなら, その答えから足す次の
-        問い (next_asked). 問題の消えた問いは, 作り直すときと同じく, 消えた問題に引き
-        継いだモデルの記録を外したもの
+        問い (next_asked). 問題の消えた問いは, 作り直すときと同じく, 引き継いだモデル
+        の記録を renewed_inherited の値にしたもの
     """
     if question.problem in names:
         return question
     if question.problem is None and question.latest() is not None:
         return next_asked(theme, question)
-    placed = question.model_copy(update={"inherited": None})
+    inherited = renewed_inherited(theme, question, names)
+    placed = question.model_copy(update={"inherited": inherited})
 
     return placed
 
@@ -573,6 +578,29 @@ def next_view(
     return view
 
 
+def passed_view(theme: Theme, question: Question) -> Optional[dict[str, Any]]:
+    """
+    問題を作ったときに渡したデータの記録を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        current_passed の値から, データが替わったかを見分けるためだけの rest_digest を
+        除いたもの. 記録が無ければ None
+    """
+    passed = current_passed(theme, question)
+    view = passed.model_dump(exclude={"rest_digest"}) if passed else None
+
+    return view
+
+
 def basis_view(
     basis: Basis, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
@@ -622,8 +650,7 @@ def question_view(
         デルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
-    passed = current_passed(theme, question)
-    view["passed"] = passed.model_dump() if passed else None
+    view["passed"] = passed_view(theme, question)
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
     view.update(source_view(theme, question, names))
@@ -754,7 +781,6 @@ def theme_links(
                     item.latest() is not None,
                 )
             )
-            passed = current_passed(theme, question)
             links[question.problem] = {
                 "id": theme.id,
                 "goal": theme.goal,
@@ -763,7 +789,7 @@ def theme_links(
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
                 "policy": learns_policies(theme, question),
-                "passed": passed.model_dump() if passed else None,
+                "passed": passed_view(theme, question),
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
                 "uncarried_settings": question.uncarried_settings,

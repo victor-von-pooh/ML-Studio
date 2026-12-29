@@ -705,7 +705,7 @@ def held_places(
     used: EvaluationData,
     made: SetAside,
     targets: Sequence[str],
-) -> np.ndarray:
+) -> tuple[np.ndarray, int]:
     """
     表の行のうち, 取り分けた評価に使う行と同じものを全て選ぶ関数
 
@@ -726,8 +726,10 @@ def held_places(
 
     Returns
     ----------
-    held: np.ndarray
-        行ごとの, 評価に使う行と同じかどうか
+    places: tuple[np.ndarray, int]
+        行ごとの, 評価に使う行と同じかどうかと, 値が変わって残っているかもしれない, 評
+        価に使う行の数. 評価に使う行が同じ中身のまま全て見つかるか, 前の問題に無い行が
+        無いか, 番号で見分けられれば 0
 
     Raises
     ----------
@@ -740,19 +742,25 @@ def held_places(
     if not names or not (names <= known or known <= names):
         raise ValueError("2 つの表の列が合いません。")
     count = len(now.rows.frame)
-    _, held = match_rows(joint_table(now, taken), count)
+    same, held = match_rows(joint_table(now, taken), count)
+    missing = len(taken.rows.frame) - int((same >= 0).sum())
     try:
         before = read_before(made, used, targets)
     except ValueError:
-        # 残りの行の表が消えていても, 同じ中身の行は見分けられる
-        return held
+        # 残りの行の表が消えていても, 同じ中身の行は見分けられる. 前の問題に無い行がど
+        # れかは分からないので, 残る行のどれもが, 値の変わったものかもしれない
+        return held, min(missing, count - int(held.sum()))
     pairs, twins = match_rows(
         joint_table(now, before.read), count, before.held
     )
-    if (pairs < 0).any():
-        held = held | is_held(now, held_numbers(now, before, pairs, twins))
+    strange = pairs < 0
+    if not strange.any():
+        return held, 0
+    numbers = held_numbers(now, before, pairs, twins)
+    held = held | is_held(now, numbers)
+    unsure = 0 if numbers else min(missing, int((strange & ~held).sum()))
 
-    return held
+    return held, unsure
 
 
 def write_rest(

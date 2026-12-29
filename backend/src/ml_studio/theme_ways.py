@@ -32,11 +32,16 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
+    ancestors,
     previous_question,
     same_data,
 )
 from ml_studio.theme_reports import shown_metric
-from ml_studio.theme_results import Source, used_evaluation
+from ml_studio.theme_results import (
+    Source,
+    takes_own_rows,
+    used_evaluation,
+)
 from ml_studio.theme_store import (
     Attached,
     StoredTheme,
@@ -162,6 +167,65 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     sharing = [item for item in theme.questions if item.evaluation in shared]
 
     return sharing
+
+
+def is_remade(question: Question) -> bool:
+    """
+    答えを確定した後に, 問いの問題を作り直したかを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        問い
+
+    Returns
+    ----------
+    remade: bool
+        今の問題が, 確定した答えのどれかに残っている問題と違えば True. 作り直した後に
+        答え直すと, 最後の答えだけは今の問題のものになるので, 全ての答えを見る. 問題が
+        無ければ False
+    """
+    remade = question.problem is not None and any(
+        past.basis.question.problem != question.problem
+        for past in question.conclusions
+    )
+
+    return remade
+
+
+def retakes_rows(theme: Theme, question: Question) -> bool:
+    """
+    学習し直したときに, 問いの評価に使う行を取り直してよいかを返す関数
+
+    同じ評価の問いが続くと, その答えまで変わる. 評価が別でも, 後の問題には今の行を除い
+    て渡しているので, 取り直した行がそのまま学習に入っていることになる
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    retakes: bool
+        この問題のデータから取り分ける問い (takes_own_rows) で, 同じ行で比べる問いも,
+        今の行を除いて渡したかもしれない問題のある問いも, ほかに無ければ True. 前提を
+        さかのぼって着く問いの問題は, 行を取り分ける前に作ったものなので, 後で作り直し
+        た (is_remade) ものだけを数える
+    """
+    if not takes_own_rows(theme, question):
+        return False
+    before = {item.id for item in ancestors(theme, question)}
+    given = any(
+        item.problem is not None and (item.id not in before or is_remade(item))
+        for item in theme.questions
+        if item.id != question.id
+    )
+    retakes = not given and len(sharing_questions(theme, question)) == 1
+
+    return retakes
 
 
 def way_view(

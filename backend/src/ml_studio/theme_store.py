@@ -77,6 +77,7 @@ from ml_studio.theme_records import (
     current_basis,
     evaluation_content,
     has_loop,
+    held_digests,
     is_same_evaluation,
     kept_choice,
     nearest_evaluation,
@@ -2953,6 +2954,7 @@ class ThemeStore:
         inherited: Optional[Inherited] = None,
         evaluation: Optional[str] = None,
         choice: Optional[str] = None,
+        known: Optional[frozenset[str]] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -2981,6 +2983,9 @@ class ThemeStore:
             問題を作るときに引き継いだ評価の識別子. もう評価を持つ問いでは使わない
         choice: Optional[str] = None
             問題を作り始めたときの, 問いの evaluation_choice
+        known: Optional[frozenset[str]] = None
+            渡すデータを決めたときの, 評価に取り分けた行の中身の値 (held_digests の
+            値). データを渡していなければ None
 
         Returns
         ----------
@@ -2991,8 +2996,9 @@ class ThemeStore:
         ----------
         ThemeError
             無い問いは 404. 別の問題が付いているか, 評価を持たないまま答えを確定し
-            ているか, 作っている間に測るものを選び直したか, 評価に使う行が取り直された
-            か, 引き継いだ評価が消されていれば 409. ほかは change と同じ場合
+            ているか, 作っている間に測るものを選び直したか, どれかの評価に使う行が取り
+            分けられたか取り直されたか, 引き継いだ評価が消されていれば 409. ほかは
+            change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
@@ -3010,6 +3016,9 @@ class ThemeStore:
             taken = passed.evaluation_digest if passed else None
             # 前の行を除いたデータには, 取り直した行が入っている
             if taken and (made is None or made.evaluation_digest != taken):
+                raise ThemeError(409, CHANGED_THEME)
+            # ほかの評価に使う行も, 渡すデータを決めた後のものは除いていない
+            if known is not None and not held_digests(theme) <= known:
                 raise ThemeError(409, CHANGED_THEME)
             question.problem = problem
             question.evaluation = question.evaluation or evaluation
@@ -3033,7 +3042,7 @@ class ThemeStore:
         theme_id: str,
         question_id: str,
         problem: str,
-        separated: Separated,
+        separated: Optional[Separated],
         passed: Passed,
     ) -> StoredTheme:
         """
@@ -3047,11 +3056,10 @@ class ThemeStore:
             問いの識別子
         problem: str
             除き直した問題の識別子
-        separated: Separated
-            除き直した記録
+        separated: Optional[Separated]
+            除き直した記録. この問いの評価に使う行を分けていなければ None
         passed: Passed
-            除いた行の数. 問題を作ったときには除けなかった問いで, 比べられない
-            理由の代わりに残す
+            除いた後のデータの記録. 問題を作ったときの記録の代わりに残す
 
         Returns
         ----------
@@ -3069,9 +3077,8 @@ class ThemeStore:
             question = get_question(theme, question_id)
             if question.problem != problem:
                 raise ThemeError(409, CHANGED_THEME)
-            question.separated = separated
-            if question.passed is None or question.passed.reason is not None:
-                question.passed = passed
+            question.separated = separated or question.separated
+            question.passed = passed
 
         stored = self.change(theme_id, None, edit)
 

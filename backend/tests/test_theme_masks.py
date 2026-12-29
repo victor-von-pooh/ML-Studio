@@ -874,6 +874,49 @@ def test_switched_evaluation(studio: Studio, path: str) -> None:
     compared(fourth, second, 1)
 
 
+def test_refilled_pairs(studio: Studio) -> None:
+    """
+    前の評価に戻った問いで, 画像と領域を全て入れ直すと, 2 つの評価に使う画像の数を知
+    らせて, どちらも除けることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    source = write_scenes(studio.root / "photos", range(60))
+    whole = names_of(source / IMAGES)
+    studio.open(source)
+    studio.learn(FIRST)
+    asked = {"text": "次の問い", "kind": "usable", "evaluation_choice": "new"}
+    done = studio.answer(FIRST, chosen="2", next_question=asked)
+    before = done["next"]["problem"]
+    studio.learn(before, bias=0.6)
+    asked["evaluation_choice"] = done["theme"]["evaluations"][0]["id"]
+    done = studio.answer(before, chosen="1", next_question=asked)
+    problem = done["next"]["problem"]
+    first, second = [
+        names_of(Path(item["data"]["source"]) / IMAGES)
+        for item in done["theme"]["evaluations"]
+    ]
+    assert first and second and not first & second
+    assert scenes_of(studio, problem) == whole - first - second
+    assert studio.held(problem)["replaced"] is False
+
+    studio.choose(problem, source)
+    assert scenes_of(studio, problem) == whole
+    found = studio.held(problem)
+    assert found["rows"] == found["total"] == len(first | second)
+    assert found["replaced"] is True
+    studio.take(problem)
+    assert scenes_of(studio, problem) == whole - first - second
+    assert studio.held(problem)["replaced"] is False
+
+
 def test_apart_folders(studio: Studio) -> None:
     """
     画像と領域を離れたフォルダに置いた課題でも, 次の問題には残りの画像と領域だけを

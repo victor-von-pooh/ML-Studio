@@ -48,7 +48,7 @@ export function HeldRowsStep({
         <div className="min-w-0 flex-[1_1_320px]">
           <p className="text-base font-bold">{`学習の前に、評価用の ${count}をデータから除く`}</p>
           <p className="text-[15px] text-ink-2">
-            {`この問題のデータには、前のモデルと比べるために取り分けた ${count}が入っています。学習に使うと、その${nounOf(unit)}では比べられなくなります。${linked}`}
+            {`この問題のデータには、モデルを比べるために取り分けた ${count}が入っています。学習に使うと、その${nounOf(unit)}では比べられなくなります。${linked}`}
           </p>
           {held.failure !== null && (
             <p role="alert" className="mt-1 text-[15px] font-medium text-critical-text">

@@ -31,6 +31,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ModelWrapValidatorHandler,
     SerializerFunctionWrapHandler,
     model_serializer,
     model_validator,
@@ -46,8 +47,13 @@ from ml_studio.stages import is_identifier
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
 # 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
-# よくした. 14 で問いの evaluation_choice と, passed の dropped_rows と left を足した
+# よくした. 14 で問いの evaluation_choice と, passed の dropped_rows と left と
+# rest_digest を足した
 FORMAT_VERSION: Literal[14] = 14
+
+# 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
+# 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
+LINKED_VERSION = 14
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -774,8 +780,11 @@ class QuestionEdit(QuestionInput, Seen):
 # 問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
 # た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
 # 行が入っていることがあるので, 今の評価と見比べるために持つ. dropped_rows は, テー
-# マのほかの評価に使う行として一緒に除いた行の数 (同じ中身の行は全て除く), left は,
-# それを除けなかった理由. この 2 つは, この問いの評価で比べられるかには関わらない
+# マのほかの評価に使う行として一緒に除いた行の数 (同じ中身の行は全て除く. この問いの
+# 評価の残りの行を渡せないときは, この問いの評価に使う行も数える), left は, それを除け
+# なかった理由. この 2 つは, この問いの評価で比べられるかには関わらない. rest_digest
+# は, 渡したデータの data_digest の値. 後でデータを入れ直したかを見分けるのに使う (確か
+# めずに渡したときと, 前の版の記録では None)
 class Passed(Record):
     evaluation_digest: Optional[Digest] = None
     evaluation_rows: Optional[RowCount] = None
@@ -785,6 +794,7 @@ class Passed(Record):
     again: OptionalText = None
     dropped_rows: Optional[RowCount] = None
     left: OptionalText = None
+    rest_digest: Optional[Digest] = None
 
     def tells_rows(self) -> bool:
         """
@@ -1099,6 +1109,36 @@ class Theme(ThemeInput):
 
         return self
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def read_older(
+        cls, value: Any, read: ModelWrapValidatorHandler["Theme"]
+    ) -> "Theme":
+        """
+        前の版の記録を読んだときに, 今の版で要る記録を補う関数
+
+        Parameters
+        ----------
+        value: Any
+            読む中身
+        read: ModelWrapValidatorHandler[Theme]
+            中身を確かめて読む処理
+
+        Returns
+        ----------
+        theme: Theme
+            読んだテーマ. 比べる環境を替えた問いに引き継いだモデルの記録が無い版
+            (LINKED_VERSION より前) では, link_environments で補ったもの
+        """
+        theme = read(value)
+        version = (
+            value.get("format_version") if isinstance(value, Mapping) else None
+        )
+        if type(version) is int and version < LINKED_VERSION:
+            link_environments(theme)
+
+        return theme
+
     def evaluation(self, evaluation_id: Optional[str]) -> Optional[Evaluation]:
         """
         評価を識別子で探す関数
@@ -1356,6 +1396,66 @@ def nearest_question(theme: Theme, question: Question) -> Optional[Question]:
     )
 
     return nearest
+
+
+def link_environments(theme: Theme) -> None:
+    """
+    方策を比べる環境を前の問いから替えた問いに, 引き継いだモデルの記録を補う関数
+
+    前の版では, 評価が違っても一番近いモデルと比べた. 記録の無いまま今の決まり
+    (is_same_evaluation) で読むと, 環境を替えた問いだけが比べる相手を失う
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (直接直す)
+
+    Returns
+    ----------
+    None
+    """
+    for question in theme.questions:
+        before = nearest_question(theme, question)
+        latest = before.latest() if before else None
+        if (
+            before is None
+            or latest is None
+            or question.inherited is not None
+            or question.evaluation in (None, before.evaluation)
+            or not learns_policies(theme, question)
+            or not learns_policies(theme, before)
+        ):
+            continue
+        model = latest.carried or evidence_model(
+            latest.evidence, before.problem, True
+        )
+        if model is not None:
+            question.inherited = Inherited(
+                question=before.id, problem=model.problem, result=model.result
+            )
+
+
+def held_digests(theme: Theme) -> frozenset[str]:
+    """
+    テーマの評価に取り分けた行の, 中身の値を集める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+
+    Returns
+    ----------
+    digests: frozenset[str]
+        SetAside の evaluation_digest の値
+    """
+    digests = frozenset(
+        item.set_aside.evaluation_digest
+        for item in theme.evaluations
+        if item.set_aside is not None
+    )
+
+    return digests
 
 
 def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:

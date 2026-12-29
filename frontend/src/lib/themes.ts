@@ -153,7 +153,10 @@ export interface Passed {
   reason: string | null
   /** 理由があるとき, 次の問いを足し直せるようにするためにすること (できることが無ければ null) */
   again: string | null
-  /** テーマのほかの評価に使う行として, 一緒に除いた行の数 (無ければ null) */
+  /**
+   * テーマのほかの評価に使う行として, 一緒に除いた行の数 (無ければ null). 比べられない理由 (`reason`) も
+   * あるときは, この問いの評価に使う行も数える
+   */
   dropped_rows: number | null
   /** テーマのほかの評価に使う行を除けなかった理由 (無ければ null) */
   left: string | null
@@ -540,10 +543,10 @@ const excludedText = (count: number, unit: Unit) =>
     : `前のモデルが重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
 
 /**
- * 評価に使う行を除いて渡した行の数と, その数え方
+ * 評価に使う行を除いて問題のデータにした行の数と, その数え方
  *
- * 前とは別のものを測る問いでは, その問いの評価に使う行がまだ無いので, ほかの評価に使う行の数
- * (`dropped_rows`) だけが入る
+ * 前とは別のものを測る問いでは, その問いの評価に使う行がまだ無いので, `dropped_rows` だけが入る. 残りの行の
+ * 表が消えていて, 評価に使う行を中身で見分けて除いた問いも同じで, この問いの評価に使う行も数に入る
  */
 export type PassedRows = Pick<
   Passed,
@@ -551,23 +554,28 @@ export type PassedRows = Pick<
 > & { unit: Unit }
 
 /**
- * 問題を作ったときに, 評価に使う行を除いて渡したことと, 除けなかった理由を文にする
+ * 評価に使う行を除いて問題のデータにしたことと, 除けなかった理由を文にする
  *
- * 後でデータを替えても正しい文になるように, 作ったときのこととして書く
+ * 問題を作ったときのことも, 後で入れ直したデータから除いたときのこともあるので, 前の問題から引き継いだとは
+ * 書かない. その後でデータを替えても正しい文になるように, したこととして書く
  *
- * @param passed - 渡した行の数
+ * @param passed - 除いた行と残りの行の数
  */
 export function passedText(passed: PassedRows): string {
   const { evaluation_rows, rest_rows, excluded_rows, dropped_rows, left, unit } = passed
   const removed = [
     ...(evaluation_rows === null ? [] : [`評価に使う ${countText(evaluation_rows, unit)}`]),
-    ...(dropped_rows === null ? [] : [`テーマのほかの評価に使う ${countText(dropped_rows, unit)}`]),
+    ...(dropped_rows === null
+      ? []
+      : [
+          `テーマの${evaluation_rows === null ? '' : 'ほかの'}評価に使う ${countText(dropped_rows, unit)}`,
+        ]),
   ].join('と、')
-  const rest = rest_rows === null ? '除いて' : `除いた ${countText(rest_rows, unit)}を`
+  const rest = rest_rows === null ? '残り' : ` ${countText(rest_rows, unit)}`
   const given =
     removed === ''
       ? ''
-      : `前の問題のデータから、${removed}を${rest}引き継ぎました。${excludedText(excluded_rows ?? 0, unit)}`
+      : `${removed}を除いた${rest}を、この問題のデータにしました。${excludedText(excluded_rows ?? 0, unit)}`
   return `${given}${left ?? ''}`
 }
 
