@@ -53,7 +53,6 @@ from ml_studio.theme_models import (
     chosen_previous,
     inherited_record,
     is_reverted,
-    learns_policies,
     previous_model,
 )
 from ml_studio.theme_pairs import MASK_KIND, mask_classes, read_problem
@@ -77,7 +76,7 @@ from ml_studio.theme_policies import (
 from ml_studio.theme_problems import (
     ThemeProblems,
     problem_name,
-    source_problem,
+    problem_start,
 )
 from ml_studio.theme_records import (
     AnswerInput,
@@ -87,7 +86,7 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
-    nearest_evaluation,
+    learns_policies,
 )
 from ml_studio.theme_reports import (
     UNCOMPARED,
@@ -787,7 +786,7 @@ async def make_problem(
     まだ問題の無い問いの問題を作り, 問いに付ける関数
 
     答えとデータは, 前の問いで引き継ぐと選んだモデルを作った問題のものにする
-    (source_problem). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
+    (problem_start). 前のモデルと次のモデルを同じ行で比べられるように, 評価に
     使う行を除いたデータを渡す (hand_rows). 前の問題で決めた分析の手順と, 選んだ
     モデルの定義と学習の設定も引き継ぐ (hand_training). 引き継がないと, 使う人が変えた
     所のほかにも前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が
@@ -835,24 +834,18 @@ async def make_problem(
                 return found
             raise ThemeError(409, TAKEN_QUESTION)
         check_open(question)
-        used = question.evaluation or nearest_evaluation(theme, question)
-        # 問題も評価も引き継ぐ元が無い. 前提でない問いの問題からは作らない
-        blank = used is None or (
-            question.problem is None
-            and is_first(theme, question)
-            and not any(item.problem for item in theme.questions)
-        )
-        if blank:
+        start = problem_start(theme, question, names)
+        if start is None:
+            raise ThemeError(409, NO_SOURCE)
+        source, used = start
+        if source is None:
             return await make_blank(problems, store, theme, question)
         passing = used if question.evaluation is None else None
         check_line(theme.evaluation(used), question.line)
-        # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
+        # 消えた問題に引き継いだモデルは, もう比べる相手にしない
         question = question.model_copy(
             update={"inherited": None, "evaluation": used}
         )
-        source = source_problem(theme, question, names)
-        if source is None:
-            raise ThemeError(409, NO_SOURCE)
         name = problem_name(question)
         handed = await hand_rows(problems, store, found, question, source)
         environment = await passed_environment(
@@ -1233,7 +1226,9 @@ def add_answer_routes(
             (前のモデルと同じ行では比べられない理由),
             previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
-            None), reverted (is_reverted の値), draft (goal, question,
+            None), reverted (is_reverted の値), origin (この答えの根拠にモデルが無
+            いときに, 次の問いの問題が始まる, 前のモデルを作った問題の id と name.
+            無ければ None), draft (goal, question,
             evaluation と, answer_parts の draft), verdicts, undecided,
             ground, needs_line, keeps, cautions, fixed, unfit, improved,
             worsened (answer_parts の値),
@@ -1276,20 +1271,33 @@ def add_answer_routes(
             question = policy_question(question)
             if ground.policy.evaluation is not None:
                 kept = environment_note(ground.policy.trained.simulation)
-        previous, reverted = None, False
-        if attached is not None and source.result is not None:
+        previous, reverted, origin = None, False, None
+        if attached is not None:
             theme, names = (
                 open_theme(attached[0], None),
                 await problems.names(),
             )
-            model = previous_model(theme, attached[1], names)
+            # 次の問いは, この問いで引き継いだ記録を見ずに, 一番近い前のモデルから始まる
+            unset = attached[1].model_copy(update={"inherited": None})
+            nearest = previous_model(theme, unset, names)
+            if nearest is not None:
+                origin = {
+                    "id": nearest.problem,
+                    "name": names[nearest.problem],
+                }
+            model = (
+                previous_model(theme, attached[1], names)
+                if source.result is not None
+                else None
+            )
             if model is not None:
                 previous = {
                     "id": model.problem,
                     "name": names[model.problem],
                     "result": model.result,
                 }
-            reverted = is_reverted(theme, attached[1], names)
+            if source.result is not None:
+                reverted = is_reverted(theme, attached[1], names)
         body = {
             "problem": {"id": problem, "name": settings.name},
             "theme": (
@@ -1331,6 +1339,7 @@ def add_answer_routes(
             "unmatched": ground.unmatched(),
             "previous": previous,
             "reverted": reverted,
+            "origin": origin,
             **parts,
             "draft": {
                 "goal": goal_draft(settings),

@@ -1,9 +1,18 @@
-import { missingFrom } from './answer'
+import {
+  answerValues,
+  askedValues,
+  isKeptLimits,
+  isSameConclusion,
+  limitParts,
+  limitsBody,
+  missingFrom,
+} from './answer'
 import type { NameTable } from './names'
 import {
+  LINE_LABELS,
+  isBlankLine,
   isNumbersForm,
   isSameTables,
-  numbersBody,
   numbersErrors,
   numbersEvidence,
   numbersFormOf,
@@ -15,15 +24,14 @@ import {
   NEXT_WAYS,
   QUESTION_KINDS,
   carriedParts,
+  heldEvaluation,
   latestOf,
   linesOf,
   madeOf,
   runsPolicies,
   sameValue,
   tablesOf,
-  type Evidence,
   type NextWay,
-  type ProblemStart,
   type Question,
   type QuestionKind,
   type Theme,
@@ -77,36 +85,36 @@ export const wayOf = ({ way, nextKind }: Pick<OpenForm, 'way' | 'nextKind'>): Ne
 /**
  * 問題を作ると, どんな問題ができるかの文
  *
- * @param start - 何から始まるか
+ * @param theme - テーマ
+ * @param question - 問題を付ける問いか, その前提にする, 問題を付けずに答える問い
  * @param text - 新しい問題の名前にする, 問いの呼び方
  * @returns 文 (問題を作れなければ null)
  */
-export function makingText(start: ProblemStart, text: string): string | null {
-  if (start.kind === 'none') return null
-  return start.kind === 'blank'
-    ? `${text}の文を名前にした、新しい問題を作ります。データは、作った後の画面で選びます。`
-    : `前の問題${carriedParts(runsPolicies(start.evaluation))}`
+export function makingText(theme: Theme, question: Question, text: string): string | null {
+  const { start, source } = question
+  if (start === null) return null
+  if (start.kind === 'blank')
+    return `${text}の文を名前にした、新しい問題を作ります。データは、作った後の画面で選びます。`
+  const evaluation = heldEvaluation(theme, question)
+  const name = source?.problem.name ?? null
+  return `前の問題${name === null ? '' : `「${name}」`}${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`
 }
 
 /** 確定する答えの限界 (数の表があると必ず残る文を, 先に並べる) */
-function sentLimits(form: OpenForm, texts: NameTable): string[] {
-  const fixed = tableLimits(form.tables, texts)
-  const written = form.limits.map((item) => item.trim()).filter((item) => item !== '')
-  return [...fixed, ...missingFrom(written, fixed)]
-}
-
-/** 限界が同じか (必ず残る文の並ぶ場所は ML-Studio が決めるので, 並び順は見ない) */
-const isSameLimits = (first: string[], second: string[]): boolean =>
-  sameValue([...first].sort(), [...second].sort())
+const sentLimits = (form: OpenForm, texts: NameTable): string[] =>
+  limitsBody(tableLimits(form.tables, texts), form.limits)
 
 /** 前に確定した答えから何も変えていないか (次の問いだけを足せばよいか. 見直しが必要な答えは, 確定し直すので偽) */
 export function isSameAnswer(question: Question, form: OpenForm, texts: NameTable): boolean {
   const latest = latestOf(question)
+  // 数の表について必ず残す文は, 書いた数だけで決まるので, 数を比べれば足りる
+  const partsOf = (limits: string[]) =>
+    limitParts({ fixed: [], table_limits: Object.values(texts) }, limits)
   return (
     latest !== null &&
     question.marks.length === 0 &&
     form.answer.trim() === latest.answer &&
-    isSameLimits(sentLimits(form, texts), latest.limits) &&
+    sameValue(partsOf(sentLimits(form, texts)), partsOf(latest.limits)) &&
     isSameTables(form.tables, tablesOf(latest.evidence))
   )
 }
@@ -209,63 +217,92 @@ const followingWith = (theme: Theme, question: Question, text: string): Question
       item.premises.some((premise) => premise.question === question.id),
   )
 
-/** 根拠の中身 (画面に出す名前は含めない) */
-const evidenceValues = (evidence: Evidence<unknown>[]) =>
-  evidence.map((item) =>
-    item.kind === 'numbers'
-      ? // 書いていない項目の有る無しをそろえる
-        numbersBody(numbersFormOf(item.numbers))
-      : [item.kind, item.id, item.text],
-  )
-
 /**
  * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
  *
  * @param before - 送ったときに見ていた問い
  * @param sent - 送った内容
+ * @param read - 送ったときに, 名前の表を読めていたか
  * @param now - 読み直したテーマ
  * @returns 残っていれば次の問いの識別子 (足していなければ null). 残っていなければ undefined
  */
-export function savedNext(before: Question, sent: OpenBody, now: Theme): string | null | undefined {
+export function savedNext(
+  before: Question,
+  sent: OpenBody,
+  read: boolean,
+  now: Theme,
+): string | null | undefined {
   const question = now.questions.find((item) => item.id === before.id)
   const latest = question === undefined ? null : latestOf(question)
   if (question === undefined || latest === null) return undefined
   const { conclusion, next_question: next } = sent
-  const seen = latestOf(before)
   const isKept =
     conclusion === null
-      ? latest.version === seen?.version && latest.confirmed_at === seen.confirmed_at
+      ? isSameConclusion(latestOf(before), latest)
       : question.marks.length === 0 &&
-        latest.answer === conclusion.answer &&
-        latest.verdict === conclusion.verdict &&
-        isSameLimits(latest.limits, conclusion.limits) &&
-        sameValue(evidenceValues(latest.evidence), evidenceValues(conclusion.evidence))
+        sameValue(answerValues(conclusion), answerValues(latest)) &&
+        isKeptLimits(conclusion.limits, latest, read)
   if (!isKept) return undefined
-  return next === null ? null : followingWith(now, question, next.text)?.id
+  if (next === null) return null
+  const added = followingWith(now, question, next.text)
+  return added !== undefined && sameValue(askedValues(added), askedValues(next))
+    ? added.id
+    : undefined
+}
+
+/** もう足した問いと同じ文を, 書きかけの次の問いから外す (同じ問いへ 2 度進まないように) */
+function withoutAdded(
+  theme: Theme,
+  question: Question,
+  touched: Partial<OpenForm>,
+): Partial<OpenForm> {
+  if (followingWith(theme, question, touched.nextText ?? '') === undefined) return touched
+  const { nextText: _text, nextKind: _kind, nextCompare: _compare, way: _way, ...left } = touched
+  return left
 }
 
 /**
  * ほかの画面で変わっていたときに, 読み直した問いへ重ねる書きかけを作る
  *
- * ほかの画面で答えが確定されていたら, 送った答えを, 触っていない欄も含めて書きかけに残す. 触った欄だけを
- * 残すと, 自分の文と相手の答えが混ざったまま確定できてしまうため
+ * ほかの画面で答えが確定されていたら, 送った答えと限界と数の表を, 触っていない欄も含めて書きかけに残す. 触った欄
+ * だけを残すと, 自分の文に相手の限界と表が付いたまま確定できてしまうため
  *
  * @param before - 送ったときに見ていた問い
+ * @param sent - 送った内容
  * @param form - 送ったときの欄の値
  * @param touched - 送ったときに触っていた欄
  * @param now - 読み直したテーマ
  */
 export function openDraftAfter(
   before: Question,
+  sent: OpenBody,
   form: OpenForm,
   touched: Partial<OpenForm>,
   now: Theme,
 ): Partial<OpenForm> {
   const question = now.questions.find((item) => item.id === before.id)
-  const latest = question === undefined ? null : latestOf(question)
+  if (question === undefined) return touched
+  const left = withoutAdded(now, question, touched)
+  const latest = latestOf(question)
+  // 次の問いだけを送ったのなら, 残す答えは無い
+  if (sent.conclusion === null || latest === null || isSameConclusion(latestOf(before), latest))
+    return left
   const { answer, tables, limits } = form
-  const isAnswered = latest !== null && latest.version !== latestOf(before)?.version
-  return isAnswered ? { ...touched, answer, tables, limits } : touched
+  return { ...left, answer, tables, limits }
+}
+
+/** 書きかけの数の表を, 読んで写せる文の並びにする (空の欄は除く) */
+export function writtenTexts(form: NumbersForm): string[] {
+  const { what, how, unit, counted, measured_on, rows, pasted } = form
+  const lines = rows
+    .filter((line) => !isBlankLine(line))
+    .map((line) => {
+      const rest = (['low', 'high', 'count'] as const)
+        .filter((key) => line[key].trim() !== '')
+        .map((key) => `${LINE_LABELS[key]} ${line[key]}`)
+      return `${line.name}: ${line.value}${unit}${rest.length > 0 ? `（${rest.join('、')}）` : ''}`
+    })
+  return [what, how, ...lines, counted, measured_on, pasted].filter((text) => text.trim() !== '')
 }
 
 /** 書きかけを残す localStorage の鍵 (問いごと) */
@@ -285,10 +322,7 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
   }
 })()
 
-/**
- * 書きかけの, 触った欄の値を読む (形の違う値は除く. 無ければ空). もう足した問いと同じ文は, 次の問いの欄から
- * 外す (同じ問いへ 2 度進まないように)
- */
+/** 書きかけの, 触った欄の値を読む (形の違う値は除く. 無ければ空) */
 export function readOpenDraft(theme: Theme, question: Question): Partial<OpenForm> {
   try {
     const saved: unknown = JSON.parse(readStorage(draftKey(theme.id, question.id)) ?? 'null')
@@ -298,9 +332,7 @@ export function readOpenDraft(theme: Theme, question: Question): Partial<OpenFor
         ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof OpenForm](value),
       ),
     )
-    if (followingWith(theme, question, touched.nextText ?? '') === undefined) return touched
-    const { nextText: _text, nextKind: _kind, nextCompare: _compare, way: _way, ...left } = touched
-    return left
+    return withoutAdded(theme, question, touched)
   } catch {
     return {}
   }

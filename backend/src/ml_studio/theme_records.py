@@ -11,9 +11,9 @@ ML-Studio だけが読み書きする
 ときに全ての問いに印が付くため)
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Literal, NamedTuple, Optional
 
 from ml_quest import (
     MEASURE_METHOD_NAMES,
@@ -44,9 +44,10 @@ from ml_studio.stages import is_identifier
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
 # 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を,
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
-# 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を足した. 12 で
-# 問いの評価と, 答えに残す評価を書かなくてもよくした
-FORMAT_VERSION: Literal[12] = 12
+# 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
+# 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
+# よくした
+FORMAT_VERSION: Literal[13] = 13
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -71,11 +72,6 @@ EVIDENCE_NAMES = {
     "measurement": "測った結果",
     "numbers": "数の表",
 }
-
-# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
-# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
-# 比べる相手にしない
-MODEL_KINDS = ("result", "experiment")
 
 # 数の表の数がどこから来たか. 確かめていない数を, ML-Studio が測った数と取り違え
 # ないように書く
@@ -653,11 +649,14 @@ class BasisQuestion(Record):
 
 # 結論を確定したとき (か「このままでよい」を選んだとき) の, 問いと評価の中身と,
 # 前提にした結論. 後で直されたときに, ここと比べて見直しの印を決める. 評価の無い
-# 問いでは evaluation を持たない
+# 問いでは evaluation を持たない. compared は, 比べる相手にした前のモデルの問いと, その
+# 結論. 直接の前提なら premises にあるので書かない (無いのは, 直接の前提か, 比べる相手
+# が無いか, 記録するようになる前の結論)
 class Basis(Record):
     question: BasisQuestion
     evaluation: Optional[Evaluation] = None
     premises: list[Premise] = []
+    compared: Optional[Premise] = None
 
 
 # 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は, 新しい
@@ -1007,7 +1006,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[12], BeforeValidator(upgrade_version)
+        Literal[13], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -1098,28 +1097,6 @@ class Theme(ThemeInput):
         return found
 
 
-def compares_policies(theme: Optional[Theme], question: Question) -> bool:
-    """
-    方策を環境で動かして比べる評価を使う問いかを返す関数
-
-    Parameters
-    ----------
-    theme: Optional[Theme]
-        テーマ. 読めなければ None
-    question: Question
-        テーマの中の問い
-
-    Returns
-    ----------
-    compares: bool
-        テーマが読めないか, ほかの評価なら False
-    """
-    used = theme.evaluation(question.evaluation) if theme else None
-    compares = used is not None and used.runs_policies()
-
-    return compares
-
-
 def premise_links(theme: Theme) -> dict[str, list[str]]:
     """
     問いごとの直接の前提の問いを返す関数
@@ -1204,6 +1181,80 @@ def had_problem(question: Question) -> bool:
     return had
 
 
+# 作ったモデルの目印にする根拠の種類. 実験を目印にするのは, 方策を動かして比べる
+# 評価の問いだけ. ほかの問いの実験は, 推論の結果が無いまま確定した答えの根拠なので,
+# 比べる相手にしない
+MODEL_KINDS = ("result", "experiment")
+
+
+# モデルを作った問題と, そのモデルの推論の結果 (推論パッケージはここからたどる).
+# 方策では, 推論の結果の代わりに, 方策を学習した実験
+class Model(NamedTuple):
+    problem: str
+    result: str
+
+
+def learns_policies(theme: Optional[Theme], question: Question) -> bool:
+    """
+    方策を環境で動かして比べる評価の問いかを返す関数
+
+    Parameters
+    ----------
+    theme: Optional[Theme]
+        テーマ. 読めなければ None
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    learns: bool
+        問いの評価が, 方策を動かして比べるものなら True. テーマが読めないか, 評価の無
+        い問いなら False
+    """
+    evaluation = theme.evaluation(question.evaluation) if theme else None
+    learns = evaluation is not None and evaluation.runs_policies()
+
+    return learns
+
+
+def evidence_model(
+    evidence: Sequence[Evidence],
+    problem: Optional[str],
+    policy: bool = False,
+) -> Optional[Model]:
+    """
+    答えの根拠から, その問いで作ったモデルを返す関数
+
+    Parameters
+    ----------
+    evidence: Sequence[Evidence]
+        答えの根拠
+    problem: Optional[str]
+        問いに付いている問題. 付いていなければ None
+    policy: bool = False
+        方策を動かして比べる問いか (learns_policies の値)
+
+    Returns
+    ----------
+    model: Optional[Model]
+        根拠にした推論の結果 (方策を比べる問いでは, 学習した実験) のうち, 付い
+        ている問題の最初のもの. 無ければ None
+    """
+    kind = MODEL_KINDS[1 if policy else 0]
+    model = next(
+        (
+            Model(source[2], source[1])
+            for item in evidence
+            if (source := item.source()) is not None
+            and item.kind == kind
+            and problem in (None, item.problem)
+        ),
+        None,
+    )
+
+    return model
+
+
 def made_from_model(theme: Theme, question: Question) -> bool:
     """
     最後に確定した答えが, 評価で測るモデルから出たものかを返す関数
@@ -1227,13 +1278,43 @@ def made_from_model(theme: Theme, question: Question) -> bool:
     latest = question.latest()
     if latest is None or question.evaluation is None:
         return False
-    kind = MODEL_KINDS[1 if compares_policies(theme, question) else 0]
-    made = any(
-        item.kind == kind and item.source() is not None
-        for item in latest.evidence
-    )
+    policy = learns_policies(theme, question)
+    made = evidence_model(latest.evidence, None, policy) is not None
 
     return made
+
+
+def previous_question(theme: Theme, question: Question) -> Optional[Question]:
+    """
+    前のモデルを引き継ぐ問いを返す関数
+
+    直接の前提にモデルが無ければ, その前提へさかのぼる. モデルを作らずに答えた問いを
+    間に挟んでも, その前のモデルと比べられるようにするため
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    previous: Optional[Question]
+        前提をさかのぼって着く問いのうち, 答えがモデルから出た (made_from_model)
+        一番近いもの. 問題を作ったときにモデルを引き継いだ問いがあれば, それを先に見
+        る. 無ければ None
+    """
+    kept = question.inherited
+    asked = sorted(
+        ancestors(theme, question),
+        key=lambda item: kept is None or item.id != kept.question,
+    )
+    previous = next(
+        (item for item in asked if made_from_model(theme, item)), None
+    )
+
+    return previous
 
 
 def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:
@@ -1253,17 +1334,17 @@ def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:
     Returns
     ----------
     evaluation: Optional[str]
-        評価の識別子. 答えがモデルから出た問い, 問題を付けたことのある問い, ほかの評価
-        を持つ問いの順に探し, 同じならば一番近いもの. どの問いも持たなければ None
+        評価の識別子. 前のモデルを引き継ぐ問い (previous_question) のもの. 無ければ,
+        評価を持つ問いのうち, 問題を付けたことのある一番近いもの, ほかの一番近いものの
+        順に探す. どの問いも持たなければ None
     """
     asked = [item for item in ancestors(theme, question) if item.evaluation]
-    asked.sort(
-        key=lambda item: (
-            not made_from_model(theme, item),
-            not had_problem(item),
-        )
+    source = (
+        previous_question(theme, question)
+        or next((item for item in asked if had_problem(item)), None)
+        or next(iter(asked), None)
     )
-    evaluation = asked[0].evaluation if asked else None
+    evaluation = source.evaluation if source else None
 
     return evaluation
 
@@ -1297,9 +1378,42 @@ def has_loop(links: Mapping[str, list[str]]) -> bool:
     return found
 
 
+def compared_premise(theme: Theme, question: Question) -> Optional[Premise]:
+    """
+    比べる相手にする前のモデルの問いが直接の前提でないときに, その結論を返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    compared: Optional[Premise]
+        previous_question の値と, その最後の結論の番号. 直接の前提か, 前のモデルが
+        無いか, 測って比べない, 評価の無い問いなら None
+    """
+    if question.evaluation is None:
+        return None
+    previous = previous_question(theme, question)
+    latest = previous.latest() if previous else None
+    if previous is None or latest is None:
+        return None
+    direct = {item.question for item in question.premises}
+    compared = (
+        None
+        if previous.id in direct
+        else Premise(question=previous.id, conclusion=latest.version)
+    )
+
+    return compared
+
+
 def current_basis(theme: Theme, question: Question) -> Basis:
     """
-    問い, 問いが使う評価, 直接の前提の結論の, 今の中身を返す関数
+    問い, 問いが使う評価, 前提と比べる相手の結論の, 今の中身を返す関数
 
     Parameters
     ----------
@@ -1311,8 +1425,8 @@ def current_basis(theme: Theme, question: Question) -> Basis:
     Returns
     ----------
     basis: Basis
-        問いと評価の中身と, 前提の問いごとの最後の結論の番号. 評価の無い問い
-        では, 評価の中身は None
+        問いと評価の中身と, 直接の前提の問いと, 比べる相手にする問いの, 最後の
+        結論の番号. 評価の無い問いでは, 評価の中身は None
 
     Raises
     ----------
@@ -1342,6 +1456,7 @@ def current_basis(theme: Theme, question: Question) -> Basis:
         ),
         evaluation=evaluation and evaluation.model_copy(deep=True),
         premises=premises,
+        compared=compared_premise(theme, question),
     )
 
     return basis
@@ -1775,7 +1890,8 @@ def premise_marks(
     前に見た結論から答えの変わった前提に, 印を付ける関数
 
     見るのは直接の前提だけにする. その先の問いにも同時に印を付けると,
-    どこから見直せばよいかが分からなくなるため
+    どこから見直せばよいかが分からなくなるため. ただし, その先の問いのモデルと比べ
+    て答えた問いは, その問いの答えも直接の元にしているので, source_marks で見る
 
     Parameters
     ----------
@@ -1799,6 +1915,37 @@ def premise_marks(
             source, numbers.get(source.id)
         ):
             marks.append({"target": "premise", "id": source.id})
+
+    return marks
+
+
+def source_marks(
+    theme: Theme, now: Basis, before: Basis
+) -> list[dict[str, str]]:
+    """
+    前に見た後に答えの変わった前提と, 比べる相手の問いに, 印を付ける関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    now: Basis
+        今の中身
+    before: Basis
+        残した中身
+
+    Returns
+    ----------
+    marks: list[dict[str, str]]
+        変わったものごとの印 (review_marks の値と同じ形). 比べる相手の結論を残して
+        いない中身では, 比べる相手は見ない
+    """
+    marks = premise_marks(theme, now.premises, before.premises)
+    if now.compared is not None and before.compared is not None:
+        marks.extend(
+            {**mark, "target": "compared"}
+            for mark in premise_marks(theme, [now.compared], [before.compared])
+        )
 
     return marks
 
@@ -1836,7 +1983,7 @@ def basis_marks(
         # 評価を外したときは, 前に使っていた評価を指す
         used = now.evaluation or before.evaluation
         marks.append({"target": "evaluation", "id": used.id if used else ""})
-    marks.extend(premise_marks(theme, now.premises, before.premises))
+    marks.extend(source_marks(theme, now, before))
 
     return marks
 
@@ -1863,8 +2010,9 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     Returns
     ----------
     marks: list[dict[str, str]]
-        変わったものごとの target (question, evaluation, premise のどれか) と
-        id (この問い, 評価, 前提の問いの識別子). 見直す所が無ければ空
+        変わったものごとの target (question, evaluation, premise, compared のどれ
+        か. compared は, 比べる相手にした, 直接の前提でない問い) と id (この問い,
+        評価, 前提か比べる相手の問いの識別子). 見直す所が無ければ空
     """
     latest = question.latest()
     if latest is None:

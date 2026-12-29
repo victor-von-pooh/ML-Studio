@@ -10,6 +10,7 @@ import {
   NEXT_PROBLEM,
   SECOND,
   THEME,
+  carriedOf,
   evaluationOf,
   firstOf,
   numbersOf,
@@ -258,10 +259,10 @@ describe('問題の無い問いに答える', () => {
   it('前に問題のあった問いからは, その問題を引き継いで作ると伝える', async () => {
     const first = firstOf()
     const { sent, actions } = await open(
-      [themeOf({ questions: [first, following({ kind: 'usable' })] })],
+      [themeOf({ questions: [first, following({ kind: 'usable', ...carriedOf() })] })],
       { [MAKE]: [[201, { ...madeOf(), evaluations: [evaluationOf()] }]] },
     )
-    expect(cards()[1]).toHaveTextContent(/前の問題の.+を引き継いだ問題を作ります。/)
+    expect(cards()[1]).toHaveTextContent(/前の問題「需要」の.+を引き継いだ問題を作ります。/)
     press('この問いの問題を作る')
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
     expect(sent[0]!.body).toEqual({ revision: 'r1' })
@@ -328,7 +329,11 @@ describe('書きかけと, 途中で断られたとき', () => {
   })
 
   it('ほかの画面で答えが確定されていたら知らせ, 触っていない欄も自分の値のまま残す', async () => {
-    const other = openConclusionOf({ answer: 'ほかの画面の答え', limits: ['相手の限界'] })
+    const other = openConclusionOf({
+      answer: 'ほかの画面の答え',
+      evidence: [numbersOf()],
+      limits: [...LIMITS, '相手の限界'],
+    })
     const now = openThemeOf({ revision: 'r2', questions: [openOf({ conclusions: [other] })] })
     const { sent } = await open([openThemeOf(), now], {
       [ANSWER]: [[409, { detail: '直されています。' }]],
@@ -340,13 +345,14 @@ describe('書きかけと, 途中で断られたとき', () => {
     expect(alert).toHaveTextContent('この画面を開いた後に、変わった所があります。')
     expect(alert).toHaveTextContent('この問いの答えは、「ほかの画面の答え」で確定されました。')
     expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue('自分の答え')
-    // 相手の限界を, 自分の答えに混ぜない
+    // 相手の限界と数の表を, 自分の答えに混ぜない
     expect(screen.queryByRole('textbox', { name: '限界 1' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '何の数か' })).toBeNull()
     press('確定する')
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]!.body).toMatchObject({
       revision: 'r2',
-      conclusion: { answer: '自分の答え', limits: [] },
+      conclusion: { answer: '自分の答え', evidence: [], limits: [] },
     })
   })
 

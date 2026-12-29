@@ -125,6 +125,8 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   margin: null,
   compare: [],
   problem: { id: PROBLEM, name: '需要', missing: false },
+  source: null,
+  start: null,
   passed: null,
   premises: [],
   kept: null,
@@ -140,6 +142,7 @@ export const secondOf = (changed: Partial<Question> = {}): Question => ({
   id: SECOND,
   text: '天気を足すと誤差が下がるか',
   problem: { id: NEXT_PROBLEM, name: '天気を足すと誤差が下がるか', missing: false },
+  source: { question: FIRST, problem: { id: PROBLEM, name: '需要', missing: false } },
   premises: [{ question: FIRST, conclusion: 1 }],
   conclusions: [],
   ...changed,
@@ -162,6 +165,12 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
   ...changed,
 })
 
+/** 1 つ目の問いの問題を引き継いで, これから問題を作れることの値 */
+export const carriedOf = (): Pick<Question, 'source' | 'start'> => ({
+  source: { question: FIRST, problem: { id: PROBLEM, name: '需要', missing: false } },
+  start: { kind: 'carried', evaluation: 'eeeeeeeeeeee' },
+})
+
 /** 問題も評価も無い, まだ答えていない 1 つ目の問い */
 export const openOf = (changed: Partial<Question> = {}): Question => ({
   ...firstOf(),
@@ -170,6 +179,7 @@ export const openOf = (changed: Partial<Question> = {}): Question => ({
   evaluation: null,
   line: null,
   problem: null,
+  start: { kind: 'blank', evaluation: null },
   conclusions: [],
   ...changed,
 })
@@ -492,6 +502,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     unmatched: null,
     previous: null,
     reverted: false,
+    origin: null,
     sets_aside: false,
     metrics: [],
     ...changed,

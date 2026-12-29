@@ -50,7 +50,6 @@ from ml_studio.theme_columns import (
 from ml_studio.theme_current import read_current, settle
 from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_gains import with_gain
-from ml_studio.theme_models import previous_question
 from ml_studio.theme_pairs import (
     Grouped,
     mask_classes,
@@ -70,6 +69,7 @@ from ml_studio.theme_records import (
     Question,
     SetAside,
     Theme,
+    previous_question,
     shared_evaluation,
 )
 from ml_studio.theme_reports import (

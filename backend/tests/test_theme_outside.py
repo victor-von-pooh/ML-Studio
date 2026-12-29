@@ -203,10 +203,18 @@ def test_numbers_renewed(themes: Themes) -> None:
     theme = themes.confirm(theme, 0, evidence=[table(rows=ROWS[::-1])])
     assert marks(theme) == [[], []]
 
+    # 表を足すと数が変わり, 2 つの表の順を入れ替えただけでは変わらない
+    question = theme["questions"][1]["id"]
+    both = [table(), table(what="層ごとの、係り受けを当てられた割合")]
+    theme = themes.confirm(theme, 0, evidence=both)
+    assert marks(theme) == [[], ["premise"]]
+    theme = themes.edit("POST", f"/{theme['id']}/questions/{question}/kept")
+    theme = themes.confirm(theme, 0, evidence=both[::-1])
+    assert marks(theme) == [[], []]
+
     wrong = [ROWS[0], {**ROWS[1], "value": 0.72}, ROWS[2]]
     theme = themes.confirm(theme, 0, evidence=[table(rows=wrong)])
     assert marks(theme) == [[], ["premise"]]
-    question = theme["questions"][1]["id"]
     theme = themes.edit("POST", f"/{theme['id']}/questions/{question}/kept")
     assert marks(theme) == [[], []]
 
@@ -435,8 +443,8 @@ def test_other_kinds_refused(
         (table(how=None), "数の表の「どうやって測ったか」を入れてください。"),
         (table(rows=[row(name="")]), "数の表の行の名前を入れてください。"),
         (table(rows=[row(value=None)]), "数の表の値を入れてください。"),
-        (table(rows=[row(value="0.6")]), "数の表の値の値が正しくありません。"),
-        (table(rows=[row(value=True)]), "数の表の値の値が正しくありません。"),
+        (table(rows=[row(value="0.6")]), "数の表の値が正しくありません。"),
+        (table(rows=[row(value=True)]), "数の表の値が正しくありません。"),
         (
             table(rows=[row(count=0)]),
             "数の表の件数は 1 以上の数にしてください。",

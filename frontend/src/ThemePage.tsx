@@ -16,11 +16,10 @@ import {
   type OpenSent,
 } from './lib/openAnswer'
 import {
-  ancestorsOf,
+  hasNoProblem,
   heldEvaluation,
   isSettled,
   mainQuestionOf,
-  problemStart,
   takingText,
   unitOf,
   CLASS_METRIC,
@@ -57,6 +56,7 @@ import {
   type Theme,
 } from './lib/themes'
 import { nounOf } from './lib/units'
+import { DeleteTheme } from './DeleteTheme'
 import { NumbersTable } from './Numbers'
 import { LeftDraft, OpenAnswerForm } from './OpenAnswer'
 import {
@@ -89,7 +89,7 @@ export interface ThemeActions {
   onOpenStage: (stage: StageKey, project: string, path?: string) => void
   /** 次の問いの問題を作った */
   onMade: (project: string) => void
-  /** ホームへ移る (無いテーマのとき) */
+  /** ホームへ移る (無いテーマのときと, テーマを消したとき) */
   onLeave: () => void
 }
 
@@ -103,6 +103,12 @@ const CHANGED =
 /** 答えを書いている間に, ほかの画面でこの問いの問題が作られていたときの文 */
 const ATTACHED =
   'ほかの画面で、この問いの問題が作られました。答えは、その問題のページで確定してください。'
+
+/** 消そうとしている間に, ほかの画面で問題が作られていたときの文 */
+const KEPT = 'ほかの画面で、このテーマの問題が作られました。テーマは消していません。'
+
+/** できなかったことを, テーマを消すボタンの所に出す印 */
+const DELETING = 'deleting'
 
 /** 開いている問題か (消えていないか. 分からないときは開けるものとする) */
 const openable = (question: Question): string | null =>
@@ -549,8 +555,8 @@ function QuestionCard({
   /** 次の問いを足す */
   add: (body: object) => Promise<boolean>
   onMake: (question: string) => Promise<unknown>
-  /** 問題を付けずに答える (`makes` が真なら, 次の問いの問題も作る) */
-  onAnswer: (question: Question, body: OpenBody, makes: boolean) => Promise<OpenSent>
+  /** 問題を付けずに答える (`makes` が真なら, 次の問いの問題も作る. `read` は名前の表を読めていたか) */
+  onAnswer: (question: Question, body: OpenBody, makes: boolean, read: boolean) => Promise<OpenSent>
 } & Omit<ThemeActions, 'onMade' | 'onLeave'>) {
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -580,7 +586,6 @@ function QuestionCard({
     ;(target ?? card.current)?.focus()
   }, [opened])
   const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
-  const start = problemStart(theme, question, ancestorsOf(theme, question))
   const names = useScreenNames()
   const reviews = reviewTexts(theme, question, names)
   const run = (work: () => Promise<unknown>) => async () => {
@@ -613,9 +618,9 @@ function QuestionCard({
       </button>
     )
   // 「どうなっているか」は分かったことを書けば答えられるので, 問題を作るより先に勧める
-  const writes = free && (question.kind === 'describe' || start.kind === 'none')
+  const writes = free && (question.kind === 'describe' || question.start === null)
   // 引き継ぐ元が全て消えていると作れない. 問題の消えた問いでは, ほかに進む方法が無いので, 押した後に理由を出す
-  const making = makingText(start, 'この問い')
+  const making = makingText(theme, question, 'この問い')
   const makes = project === null && latest === null && !opened && !(free && making === null)
   return (
     <li
@@ -780,7 +785,7 @@ function QuestionCard({
         <NextForm
           question={question}
           answer={latest}
-          makes={start.kind !== 'none'}
+          makes={question.start !== null}
           add={add}
           onDone={() => setAdding(false)}
         />
@@ -792,7 +797,7 @@ function QuestionCard({
           asking={answering.asking}
           focuses={answering.focuses}
           main={main}
-          onSend={(body, asks) => onAnswer(question, body, asks)}
+          onSend={(body, asks, read) => onAnswer(question, body, asks, read)}
           onClose={(next) => {
             closed.current = { next }
             setAnswering(null)
@@ -1204,6 +1209,7 @@ export function ThemePage({ id, onLeave, ...actions }: { id: string } & ThemeAct
             theme={reply.body}
             onTheme={(theme) => setReply({ ok: true, body: theme })}
             onReload={reload}
+            onLeave={onLeave}
             {...actions}
           />
         )}
@@ -1212,7 +1218,7 @@ export function ThemePage({ id, onLeave, ...actions }: { id: string } & ThemeAct
   )
 }
 
-/** できなかったこと (`at` は押した問いの識別子. 問いのカードの外で押したなら null) */
+/** できなかったこと (`at` は押した問いの識別子か, テーマを消すボタンの印. ほかの所で押したなら null) */
 interface Failure {
   text: string
   /** 続けて出す文 (無ければ null) */
@@ -1226,13 +1232,14 @@ function Ready({
   onTheme,
   onReload,
   onMade,
+  onLeave,
   ...actions
 }: {
   theme: Theme
   onTheme: (theme: Theme) => void
   /** 読み直して, 今のテーマを返す (読めなければ null) */
   onReload: () => Promise<Theme | null>
-} & Omit<ThemeActions, 'onLeave'>) {
+} & ThemeActions) {
   const [editing, setEditing] = useState(false)
   // できなかったこと. 問いのカードで押したなら, 目に入るようにそのカードの中に出す (at は問いの id)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -1305,7 +1312,12 @@ function Ready({
     if (problem) onMade(problem.id)
   }
   /** 問題を付けずに答える. 答えを残せたら, 次の問いの問題を作れなくても残せたとする (次の問いのカードに理由を出す) */
-  const answer = async (question: Question, body: OpenBody, makes: boolean): Promise<OpenSent> => {
+  const answer = async (
+    question: Question,
+    body: OpenBody,
+    makes: boolean,
+    read: boolean,
+  ): Promise<OpenSent> => {
     setFailure(null)
     const path = `/themes/${theme.id}/questions/${question.id}/answer`
     const reply = await callStudio<OpenAnswered>('POST', path, {
@@ -1319,7 +1331,7 @@ function Ready({
       const now = reply.status === 409 ? await onReload() : null
       if (now === null || now.broken) return failed
       // 前に送った返事が届いていなかっただけなら, 続きの, 次の問いへ進むことだけを行う
-      const next = savedNext(question, body, now)
+      const next = savedNext(question, body, read, now)
       if (next === undefined) {
         if (now.revision === theme.revision) return failed
         // 問題が付くと答える欄は消えるので, 欄の代わりにカードで伝える
@@ -1334,6 +1346,24 @@ function Ready({
     if (makes && next !== null) await make(next, now)
     else onTheme(now)
     return { status: 'saved', next }
+  }
+  /** テーマを消してホームへ移る (消せなければ理由を返す) */
+  const remove = async (): Promise<string | null> => {
+    setFailure(null)
+    const { id, revision, questions } = theme
+    const path = `/themes/${id}?revision=${encodeURIComponent(revision)}`
+    const reply = await callStudio<unknown>('DELETE', path)
+    // 前に送った返事が届いていなかっただけなら, もう消えている
+    if (reply.ok || reply.status === 404) {
+      for (const item of questions) writeOpenDraft(theme, item, {})
+      onLeave()
+      return null
+    }
+    const now = reply.status === 409 ? await onReload() : null
+    if (now === null || now.revision === revision) return reply.message
+    // 問題が付くと消すボタンは無くなるので, 代わりにその場所で伝える
+    if (!hasNoProblem(now)) setFailure({ text: KEPT, detail: null, at: DELETING })
+    return CHANGED
   }
   // 次にすることは, 1 つの問いにだけ出す
   const main = mainQuestionOf(theme)
@@ -1399,6 +1429,8 @@ function Ready({
           </ul>
         </Card>
       )}
+      {failure?.at === DELETING && <Alert tone="bad" title={failure.text} />}
+      {hasNoProblem(theme) && <DeleteTheme theme={theme} onRemove={remove} />}
     </>
   )
 }

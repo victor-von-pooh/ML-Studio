@@ -16,6 +16,7 @@ import {
   formErrors,
   formOf,
   groundOf,
+  hasUnsentTables,
   isAdding,
   isHeld,
   isPending,
@@ -37,6 +38,7 @@ import {
   settleNext,
   sharedOf,
   sourceChanges,
+  farStartOf,
   startOf,
   unsentOf,
   verdictOf,
@@ -833,13 +835,15 @@ function Ready({
   const unchanged = isAdding(source, form)
   // 次の問いが始まる問題
   const start = startOf(source, form)
+  const far = start === null ? farStartOf(source, form) : null
+  const from = start ?? far
   const origin =
     source.previous !== null && pending
       ? `引き継ぐ${words.thing}を${words.made}問題`
-      : start === null
+      : from === null
         ? '今の問題'
-        : `前の${words.thing}を${words.made}問題${start.name === null ? '' : `「${start.name}」`}`
-  const making = `${origin}${carriedParts(source.policy)}`
+        : `前の${words.thing}を${words.made}問題${from.name === null ? '' : `「${from.name}」`}`
+  const making = `${origin}${carriedParts(source.policy)}${far === null ? '' : '今の問題で変えたデータや設定は引き継ぎません。'}`
   const hasNext = form.nextText.trim() !== ''
   // 次の問いの問題も作るか (作らなければ, 次の問いはテーマの画面で答える)
   const makes = hasNext && form.nextWay === 'problem'
@@ -1109,6 +1113,11 @@ function Ready({
             checked={checked}
             onChange={(value) => change('tables', value)}
           />
+        )}
+        {hasUnsentTables(form) && (
+          <Alert title="書いた数の表は、このままでは残りません。">
+            <p>{`数の表を残せるのは、問い方が「${nameOf(names?.question_kinds, 'describe')}」の答えだけです。残したいときは、確定する前に問い方を戻してください。`}</p>
+          </Alert>
         )}
       </Card>
 

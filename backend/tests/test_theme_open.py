@@ -14,14 +14,15 @@ from test_measures import ACCURACY, HELD, SECOND, sent_evidence
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_theme_columns import Widening
 from test_theme_first import Starting
+from test_theme_models import Carrying
 from test_theme_outside import table
 from test_theme_rows import read_rows
 from test_theme_trials import FIRST, Trying
 from test_themes import marks, premise
 
-from ml_studio.answer_api import NOT_MADE_BLANK
+from ml_studio.answer_api import NO_SOURCE, NOT_MADE_BLANK
 from ml_studio.theme_api import UNSETTLED
-from ml_studio.theme_models import NO_NEW, previous_question
+from ml_studio.theme_models import NO_NEW
 from ml_studio.theme_records import (
     FORMAT_VERSION,
     NUMBER_LIMITS,
@@ -29,6 +30,7 @@ from ml_studio.theme_records import (
     Question,
     Theme,
     nearest_evaluation,
+    previous_question,
 )
 from ml_studio.theme_results import is_first
 from ml_studio.theme_store import (
@@ -289,6 +291,152 @@ class Attaching(Opening, Widening):
     """問題の無い問いに, 今ある問題を後から付ける人"""
 
 
+class Crossing(Carrying):
+    """モデルを作った問いの後に, 問題の無い問いを挟んで, 次のモデルを作る人"""
+
+    def __init__(self, directory: Path):
+        super().__init__(directory)
+        self.detail = {"output_form": "class"}
+
+    def cross(self) -> dict[str, Any]:
+        """
+        1 つ目の問いに, 評価に使う行を取り分けて測ったモデルで答え, 次の問題の無い問
+        いにも答える関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        theme: dict[str, Any]
+            問いが 3 つのテーマ. 3 つ目は, まだ評価も問題も無い
+        """
+        drafted = self.draft()["draft"]["evaluation"]
+        evaluation = {**drafted, "metric": ACCURACY}
+        seen = self.measured(PROBLEM, evaluation=evaluation)
+        done = self.answer(
+            evaluation=evaluation,
+            conclusion={**CONCLUSION, "evidence": sent_evidence(seen)},
+            measurement=seen["measurement"],
+            next_question=ASKED,
+            with_problem=False,
+        )
+
+        return self.reply(done["theme"], FOLLOWING)
+
+    def reply(
+        self, theme: dict[str, Any], following: Optional[dict[str, str]]
+    ) -> dict[str, Any]:
+        """
+        テーマの最後の, 問題の無い問いに答える関数
+
+        Parameters
+        ----------
+        theme: dict[str, Any]
+            見ていたテーマ
+        following: Optional[dict[str, str]]
+            次の問い. 足さなければ None
+
+        Returns
+        ----------
+        theme: dict[str, Any]
+            答えた後のテーマ
+        """
+        question = theme["questions"][-1]["id"]
+        body = {
+            "revision": theme["revision"],
+            "question": ASKED,
+            "conclusion": FOUND,
+            "next_question": following,
+        }
+        path = f"/themes/{theme['id']}/questions/{question}/answer"
+
+        return dict(self.call("POST", path, body, 201)["theme"])
+
+    def grow(self, theme: dict[str, Any]) -> str:
+        """
+        テーマの最後の問いの問題を作り, 推論まで済ませる関数
+
+        Parameters
+        ----------
+        theme: dict[str, Any]
+            見ていたテーマ
+
+        Returns
+        ----------
+        problem: str
+            作った問題の識別子
+        """
+        made = self.make(theme, theme["questions"][-1]["id"], 201)
+        following = {"problem": made["questions"][-1]["problem"]["id"]}
+
+        return self.solve({"next": following})
+
+    def add(self, theme: dict[str, Any], **extra: Any) -> dict[str, Any]:
+        """
+        テーマに問いを足す関数
+
+        Parameters
+        ----------
+        theme: dict[str, Any]
+            見ていたテーマ
+        **extra: Any
+            上書きする項目
+
+        Returns
+        ----------
+        theme: dict[str, Any]
+            足した後のテーマ
+        """
+        path = f"/themes/{theme['id']}/questions"
+        body = {**ASKED, **extra}
+
+        return dict(self.call("POST", path, body, 201))
+
+
+@pytest.fixture
+def crossing(tmp_path: Path) -> Iterator[Crossing]:
+    """
+    一時ディレクトリを保存場所にした, 問題の無い問いを挟む人を作る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Yields
+    ----------
+    crossing: Crossing
+        利用者
+    """
+    crossing = Crossing(tmp_path / "studio" / "themes")
+    with crossing.client:
+        yield crossing
+
+
+def starts(theme: dict[str, Any]) -> list[tuple[Any, Any]]:
+    """
+    問いごとの, 引き継ぐ元の問題と, これから付ける問題の始まり方を返す関数
+
+    Parameters
+    ----------
+    theme: dict[str, Any]
+        テーマ
+
+    Returns
+    ----------
+    found: list[tuple[Any, Any]]
+        問いの順の, 元の問題の識別子 (無ければ None) と, start の値
+    """
+    found = [
+        (item["source"] and item["source"]["problem"]["id"], item["start"])
+        for item in theme["questions"]
+    ]
+
+    return found
+
+
 @pytest.fixture
 def answers(tmp_path: Path) -> Iterator[Opening]:
     """
@@ -360,7 +508,7 @@ def test_start_without_problem(answers: Opening) -> None:
     record = yaml.safe_load(
         next(answers.directory.glob("*/theme.yaml")).read_text("utf-8")
     )
-    assert record["format_version"] == FORMAT_VERSION == 12
+    assert record["format_version"] == FORMAT_VERSION == 13
     assert answers.written == []
 
 
@@ -942,7 +1090,234 @@ def test_remake_blank(answers: Opening) -> None:
     assert refused == {"detail": TAKEN_QUESTION}
 
 
-@pytest.mark.parametrize("version", [10, 11])
+def test_shown_start(answers: Opening) -> None:
+    """
+    次に付ける問題が何から始まるかを, 問題を作る前に返し, 作った問題と合うことを確かめる
+    関数
+
+    Parameters
+    ----------
+    answers: Opening
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.problems.pop(SECOND, None)
+    blank = {"kind": "blank", "evaluation": None}
+    theme = answers.begin()
+    assert starts(theme) == [(None, blank)]
+    theme, problem = answers.grow()
+    # 問題を付けずに答えた 1 つ目の問いの値は, その次の問いに付ける問題のもの
+    assert starts(theme) == [(None, blank), (None, None)]
+    assert answers.draft(problem)["origin"] is None
+
+    theme = answers.decided(problem, with_problem=False)["theme"]
+    carried = {"kind": "carried", "evaluation": theme["evaluations"][0]["id"]}
+    second, third = theme["questions"][1:]
+    assert starts(theme) == [(None, blank), (None, None), (problem, carried)]
+    assert third["source"] == {
+        "question": second["id"],
+        "problem": {
+            "id": problem,
+            "name": FOLLOWING["text"],
+            "missing": False,
+        },
+    }
+    done = answers.reply(theme, next_question=NEXT)
+    assert starts(done["theme"])[2:] == [(problem, carried)] * 2
+    theme = answers.make(done["theme"], done["next_question"], 201)
+    made = theme["questions"][-1]["problem"]["id"]
+    assert answers.problems[made]["source"] == problem
+    # 後の問いに問題ができても, 引き継がずに作った問題の元にはしない
+    assert starts(theme)[1:] == [
+        (None, None),
+        (problem, carried),
+        (problem, None),
+    ]
+    assert answers.draft(made)["origin"]["id"] == problem
+
+    # 問題の一覧を読めなければ, 残っているとみなし, 名前の分からない元は返さない
+    answers.fail.add("list")
+    (theme,) = [item for item in answers.themes() if item["id"] == theme["id"]]
+    assert starts(theme) == [
+        (None, blank),
+        (None, None),
+        (None, carried),
+        (None, None),
+    ]
+    answers.fail.clear()
+
+    # 元が全て消えていれば作れない
+    for gone in (problem, made):
+        del answers.problems[gone]
+    (theme,) = [item for item in answers.themes() if item["id"] == theme["id"]]
+    assert starts(theme) == [(None, blank), *[(None, None)] * 3]
+    refused = answers.make(theme, theme["questions"][-1]["id"], 409)
+    assert refused == {"detail": NO_SOURCE}
+
+
+def test_detached_start(crossing: Crossing) -> None:
+    """
+    モデルで答えた後に問題を外した問いでは, 次の問いの問題が, 外した問題から始まることを
+    返し, 作った問題と合うことを確かめる関数
+
+    Parameters
+    ----------
+    crossing: Crossing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = crossing.cross()
+    first = theme["questions"][0]
+    keys = ("text", "kind", "evaluation", "premises")
+    theme = crossing.call(
+        "PUT",
+        f"/themes/{theme['id']}/questions/{first['id']}",
+        {**{key: first[key] for key in keys}, "revision": theme["revision"]},
+    )
+    first = theme["questions"][0]
+    carried = {"kind": "carried", "evaluation": first["evaluation"]}
+    assert first["problem"] is None
+    assert starts(theme) == [(PROBLEM, carried)] * 3
+    assert first["source"]["question"] is None
+    problem = crossing.grow(theme)
+    assert crossing.problems[problem]["source"] == PROBLEM
+    assert crossing.rival(problem) == "b-1"
+
+
+def test_compared_through_open(crossing: Crossing) -> None:
+    """
+    評価の無い問いを挟んで比べた相手の答えが変わると, 比べた問いに見直しの印が付き, 何と
+    も比べていない評価の無い問いには, 直接の前提の印だけが付くことを確かめる関数
+
+    Parameters
+    ----------
+    crossing: Crossing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = crossing.cross()
+    problem = crossing.grow(theme)
+    assert crossing.rival(problem) == "b-1"
+    crossing.settle(problem, None, following=None)
+    (theme,) = crossing.themes()
+    first, between = theme["questions"][:2]
+    theme = crossing.add(theme, premises=[premise(between)])
+    theme = crossing.reply(theme, None)
+    assert [
+        item["conclusions"][-1]["basis"]["compared"]
+        for item in theme["questions"]
+    ] == [None, None, premise(first), None]
+    assert marks(theme) == [[], [], [], []]
+
+    crossing.show(1)
+    crossing.settle(PROBLEM, None, following=None, answer="長く学習し直した")
+    (theme,) = crossing.themes()
+    assert marks(theme) == [[], ["premise"], ["compared"], []]
+    path = f"/themes/{theme['id']}/questions/{between['id']}/kept"
+    theme = crossing.call("POST", path, {"revision": theme["revision"]})
+    assert marks(theme) == [[], [], ["compared"], []]
+    assert theme["questions"][1]["kept"]["basis"]["compared"] is None
+    crossing.show(2)
+    crossing.keep(problem)
+    assert marks(crossing.themes()[0]) == [[], [], [], []]
+
+
+def test_moved_through_open(crossing: Crossing) -> None:
+    """
+    評価の無い問いを挟んで引き継いだモデルとは, 間の問いを前提に残していれば比べ続け, 別
+    の問いに替えると比べないことを確かめる関数
+
+    Parameters
+    ----------
+    crossing: Crossing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = crossing.cross()
+    problem = crossing.grow(theme)
+    theme = crossing.reply(crossing.add(crossing.themes()[0]), None)
+    first, between, last, other = theme["questions"]
+    assert last["inherited"]["question"] == first["id"]
+    crossing.edit(problem, premises=[premise(between), premise(other)])
+    assert crossing.question(problem)["inherited"] == last["inherited"]
+    assert crossing.rival(problem) == "b-1"
+
+    crossing.edit(problem, premises=[premise(other)])
+    moved = crossing.question(problem)
+    assert moved["inherited"] is None
+    assert moved["evaluation"] == first["evaluation"]
+    seen = crossing.draft(problem)
+    assert (seen["previous"], seen["origin"]) == (None, None)
+
+
+def test_other_evaluation_through_open(crossing: Crossing) -> None:
+    """
+    評価の無い問いの後で別の評価に替えても, 前の評価に使う行を次の問題に渡さず, その後の
+    評価の無い問いからは, モデルを作った問いの評価と問題を揃えて引き継ぐことを確かめる
+    関数
+
+    Parameters
+    ----------
+    crossing: Crossing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = crossing.reply(crossing.cross(), None)
+    (held,) = theme["evaluations"]
+    kept = read_rows(held["data"]["source"])
+    human = {"name": "見た目", "metric": ACCURACY, "method": "human"}
+    path = f"/themes/{theme['id']}/evaluations"
+    theme = crossing.call("POST", path, human, 201)
+    other = theme["evaluations"][-1]["id"]
+    before = premise(theme["questions"][-1])
+    theme = crossing.add(theme, evaluation=other, premises=[before])
+    carried = {"kind": "carried", "evaluation": other}
+    assert starts(theme)[-1] == (PROBLEM, carried)
+    problem = crossing.grow(theme)
+    rows = crossing.data_of(problem)
+    assert rows
+    assert not [row for row in rows if row in kept]
+    told = f"前の評価に使う {len(kept)} 行は、渡すデータから除きました。"
+    assert crossing.question(problem)["passed"]["reason"].endswith(told)
+
+    # 一番近い問題はモデルの無い答えのものだが, 比べる相手のモデルの問いから引き継ぐ
+    crossing.results = []
+    done = crossing.answer(
+        problem,
+        question=ASKED,
+        conclusion={"answer": "回数の少ない会員で外す"},
+        next_question=ASKED,
+        with_problem=False,
+    )
+    theme = crossing.reply(done["theme"], NEXT)
+    carried = {"kind": "carried", "evaluation": held["id"]}
+    assert starts(theme)[-2:] == [(PROBLEM, carried)] * 2
+    last = crossing.grow(theme)
+    made = crossing.question(last)
+    assert crossing.problems[last]["source"] == PROBLEM
+    assert made["evaluation"] == held["id"]
+    assert made["inherited"]["problem"] == PROBLEM
+    assert made["passed"]["reason"] is None
+    assert not [row for row in crossing.data_of(last) if row in kept]
+    assert crossing.rival(last) == "b-1"
+
+
+@pytest.mark.parametrize("version", [10, 11, 12])
 def test_older_record(answers: Opening, version: int) -> None:
     """
     評価を必ず持っていた版の記録がそのまま読め, 印が付かず, 直すと今の版で保存される
@@ -963,9 +1338,12 @@ def test_older_record(answers: Opening, version: int) -> None:
     path = answers.directory / theme["id"] / "theme.yaml"
     record = yaml.safe_load(path.read_text("utf-8"))
     record["format_version"] = version
-    if version == 10:
-        for question in record["questions"]:
-            for past in question["conclusions"]:
+    # 版ごとに, その後で足した項目を除く
+    for question in record["questions"]:
+        for past in question["conclusions"]:
+            if version < 12:
+                del past["basis"]["compared"]
+            if version < 11:
                 for item in past["evidence"]:
                     del item["numbers"]
     older = yaml.safe_dump(record, allow_unicode=True, sort_keys=False)

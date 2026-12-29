@@ -13,7 +13,7 @@ import {
   type ThemeLink,
 } from './overview'
 import { labelOf } from './progress'
-import { callStudio, latestOf, mainQuestionOf, type Theme } from './themes'
+import { callStudio, hasNoProblem, latestOf, mainQuestionOf, type Theme } from './themes'
 
 // ホームの値. `GET /api/studio/problems` の応答を読み,
 // 1 行に出す次にすることと古い段階の数を決める
@@ -198,8 +198,7 @@ export function toOpenThemes(body: unknown): Theme[] {
     (item): item is Theme =>
       Array.isArray(item?.questions) &&
       item.broken !== true &&
-      // 消えたかが分からない問題は, あるものとする
-      item.questions.every(({ problem }) => problem === null || problem.missing === true),
+      hasNoProblem({ questions: item.questions }),
   )
 }
 

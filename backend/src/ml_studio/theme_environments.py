@@ -15,8 +15,12 @@ from ml_quest.environment_copy import COPY_LIST
 
 from ml_studio.stages import dicts, text
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_models import previous_question
-from ml_studio.theme_records import Evaluation, Question, Theme
+from ml_studio.theme_records import (
+    Evaluation,
+    Question,
+    Theme,
+    previous_question,
+)
 from ml_studio.theme_store import new_id, shown
 
 # 環境のコピーの一覧のうち, 替わると別の環境になる項目

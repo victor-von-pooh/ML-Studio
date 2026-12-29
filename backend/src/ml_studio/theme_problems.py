@@ -10,7 +10,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Optional, TypeVar
+from typing import Any, NamedTuple, Optional, TypeVar
 
 from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp
@@ -33,6 +33,8 @@ from ml_studio.theme_records import (
     Theme,
     ancestors,
     filled,
+    had_problem,
+    nearest_evaluation,
     shared_evaluation,
 )
 from ml_studio.theme_store import ThemeError
@@ -104,7 +106,7 @@ def source_problem(
     theme: Theme
         テーマ
     question: Question
-        まだ問題の無い問い
+        テーマの中の問い
     names: Mapping[str, str]
         今ある問題の名前
 
@@ -120,10 +122,59 @@ def source_problem(
     for item in ancestors(theme, question):
         chosen = chosen_previous(item)
         asked.extend([chosen.problem if chosen else None, item.problem])
-    asked.extend(item.problem for item in reversed(theme.questions))
+    asked.extend(
+        item.problem
+        for item in reversed(theme.questions)
+        if item.id != question.id
+    )
     source = next((item for item in asked if item in names), None)
 
     return source
+
+
+# これから付ける問題の始まり方. source は答えとデータを引き継ぐ元の問題で, 引き継がずに
+# 新しい問題を作るなら None. evaluation は問いを測る評価で, 答えを確定するときに決める
+# なら None
+class Start(NamedTuple):
+    source: Optional[str]
+    evaluation: Optional[str]
+
+
+def problem_start(
+    theme: Theme, question: Question, names: Mapping[str, str]
+) -> Optional[Start]:
+    """
+    まだ問題の無いか, 問題の消えた問いに付ける問題が, 何から始まるかを決める関数
+
+    問いが評価を持たなければ, 前提をさかのぼって引き継ぐ. 引き継ぐ評価が無いか, 問題
+    が 1 つも作られていなければ, 新しい問題を作る
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+    names: Mapping[str, str]
+        今ある問題の名前
+
+    Returns
+    ----------
+    start: Optional[Start]
+        始まり方. 引き継ぐ元の問題が消えていて, 作れなければ None
+    """
+    evaluation = question.evaluation or nearest_evaluation(theme, question)
+    begun = any(item.problem for item in theme.questions) or any(
+        had_problem(item) for item in ancestors(theme, question)
+    )
+    if evaluation is None or not begun:
+        return Start(None, evaluation)
+    # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
+    fresh = question.model_copy(update={"inherited": None})
+    source = source_problem(theme, fresh, names)
+    start = Start(source, evaluation) if source is not None else None
+
+    return start
 
 
 # テーマの問いに付く問題を, 問題の設定の段階の API で読み書きするクラス

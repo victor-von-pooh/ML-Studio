@@ -60,11 +60,20 @@ const answered = (changed: Partial<AnswerSource> = {}) =>
     ...changed,
   })
 
-async function open(source: AnswerSource) {
+/** 答えを決める画面を開く. later は, 1 回目の確定が断られた後に読み直す元の値 */
+async function open(source: AnswerSource, later?: AnswerSource) {
   const reply: Answered = { theme: themeOf(), question: FIRST, next: null, failure: null }
+  const done: Answer = [201, reply]
+  const refused: Answer = [409, { detail: 'ほかの画面で直されていました。' }]
   const sent = stubStudio({
-    [`GET ${URL}`]: [[200, source]],
-    [`POST ${URL}`]: [[201, reply]],
+    [`GET ${URL}`]:
+      later === undefined
+        ? [[200, source]]
+        : [
+            [200, source],
+            [200, later],
+          ],
+    [`POST ${URL}`]: later === undefined ? [done] : [refused, done],
   })
   const onOpenTheme = vi.fn<(theme: string) => void>()
   const rest = {
@@ -202,12 +211,26 @@ describe('数の表を書く', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
     press('数の表を足す')
     write('1 行目の名前', '駅前')
+    const warning = '書いた数の表は、このままでは残りません。'
+    expect(screen.queryByText(warning)).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
     expect(screen.queryByTestId('numbers-field')).toBeNull()
     expect(fixed()).toEqual([])
+    // 書いた数が, 知らないうちに消えないようにする
+    expect(screen.getByText(warning).closest('[role="alert"]')).toHaveTextContent(
+      '問い方が「どうなっているか」の答えだけです。',
+    )
     press('確定する')
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(JSON.stringify(sent[0]!.body)).not.toContain('numbers')
+  })
+
+  it('何も書いていない表だけなら, 問い方を替えても残らないことを知らせない', async () => {
+    await open(sourceOf())
+    fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
+    press('数の表を足す')
+    fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
+    expect(screen.queryByText(/書いた数の表は/)).toBeNull()
   })
 })
 
@@ -232,6 +255,23 @@ describe('表計算ソフトからの貼り付け', () => {
     expect(box('1 行目の名前')).toHaveValue('駅前')
     expect(box('2 行目の値')).toHaveValue('30')
     expect(box(PASTE)).toHaveValue('')
+  })
+
+  it('見出しから列の意味が違うと分かれば 1 行も足さず, 貼り付けた文を残して直し方を伝える', async () => {
+    await open(waiting())
+    press('数の表を足す')
+    const text = '層\t正解率\t標準偏差\t件数\n8 層\t0.74\t0.02\t200'
+    write(PASTE, text)
+    press(READ)
+    expect(within(screen.getByTestId('numbers-field')).getByRole('status')).toHaveTextContent(
+      /^1 行も足していません。見出しの 3 列目が「標準偏差」です。3 列目には「下」を入れてください。/,
+    )
+    expect(box(PASTE)).toHaveValue(text)
+    expect(box('1 行目の名前')).toHaveValue('')
+    // 要らない列を消せば足せる
+    write(PASTE, '層\t正解率\n8 層\t0.74')
+    press(READ)
+    expect(box('1 行目の値')).toHaveValue('0.74')
   })
 
   it('貼り付けたまま足していない行があれば, 気付かずに確定させない', async () => {
@@ -298,6 +338,60 @@ describe('数の表のある答えを開き直したとき', () => {
         limits: [ORIGIN, NO_RANGE, NO_COUNT, '8 月だけの数。'],
       },
     })
+  })
+
+  it('件数を後から足すと, 当てはまらなくなった限界は消え, 直せる欄にも出ない', async () => {
+    const { sent } = await open(answered())
+    for (const at of tableOf().rows.keys()) {
+      write(`${at + 1} 行目の下`, '')
+      write(`${at + 1} 行目の上`, '')
+      write(`${at + 1} 行目の件数`, '31')
+    }
+    expect(fixed()).toEqual([ORIGIN, NO_RANGE])
+    expect(box('限界 1')).toHaveValue('8 月だけの数。')
+    expect(screen.queryByRole('textbox', { name: '限界 2' })).toBeNull()
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      conclusion: { limits: [ORIGIN, NO_RANGE, '8 月だけの数。'] },
+    })
+  })
+
+  it('書きかけの表の形が壊れていれば, 確定した表から始める', async () => {
+    const broken = { touched: { answer: '書きかけ', tables: [{ what: 1 }] }, seen: {} }
+    localStorage.setItem(`studio-answer:${PROBLEM}`, JSON.stringify(broken))
+    await open(answered())
+    expect(box('1 行目の値')).toHaveValue('12')
+  })
+
+  it.each([
+    ['書いていない', false],
+    ['書いた', true],
+  ])('ほかの画面が数の表を付けて確定しても, 自分が表を%s答えに混ぜない', async (_, own) => {
+    const other = conclusionOf({
+      ...answeredWith(numbersOf({ what: '相手の表' })),
+      answer: '相手の答え',
+    })
+    const theme = themeOf({ revision: 'r9', questions: [asked({ conclusions: [other] })] })
+    const { sent } = await open(waiting(), sourceOf({ theme, question: FIRST, keeps: true }))
+    write('分かったこと', '自分の答え')
+    if (own) {
+      press('数の表を足す')
+      write('何の数か', '自分の表')
+      write('どうやって測ったか', '数えた')
+      write('1 行目の名前', '駅前')
+      write('1 行目の値', '3')
+    }
+    press('確定する')
+    await screen.findByText('この画面を開いた後に、変わった所があります。')
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    const { conclusion } = sent[1]!.body as {
+      conclusion: { answer: string; evidence: { numbers?: { what: string } }[] }
+    }
+    expect(conclusion.answer).toBe('自分の答え')
+    const tables = conclusion.evidence.flatMap(({ numbers }) => numbers?.what ?? [])
+    expect(tables).toEqual(own ? ['自分の表'] : [])
   })
 
   it('推論の結果が新しくなって下書きを作り直しても, 人が書いた数は残す', async () => {
@@ -373,6 +467,31 @@ describe('数の表を見る', () => {
     // 根拠の並びには, 開ける根拠だけを出す
     expect(screen.queryByRole('link', { name: /数の表/ })).toBeNull()
     expect(screen.getByRole('link', { name: '推論の結果を開く' })).toBeInTheDocument()
+  })
+
+  it('とても小さい数を, 0 に見せない', async () => {
+    const [row] = tableOf().rows
+    const rows = [1e-25, -0.000_000_5, 0.000_012, -0, 1_234_567.25].map((value, at) => ({
+      ...row!,
+      name: `条件 ${at}`,
+      value,
+      low: null,
+      high: null,
+      count: null,
+    }))
+    const questions = [
+      asked({ conclusions: [answeredWith(numbersOf({ rows }))] }),
+      secondOf({ problem: { id: PROBLEM, name: '需要', missing: false } }),
+    ]
+    await open(sourceOf({ theme: themeOf({ questions }), question: SECOND }))
+    const shown = cells(screen.getByRole('table')).slice(1)
+    expect(shown.map(([, value]) => value)).toEqual([
+      '1e-25',
+      '-5e-7',
+      '0.000012',
+      '0',
+      '1,234,567.25',
+    ])
   })
 
   it('幅も件数も書いていない表では, その列を出さない', async () => {

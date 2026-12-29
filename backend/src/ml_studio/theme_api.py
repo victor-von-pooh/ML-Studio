@@ -25,13 +25,18 @@ from ml_studio.theme_measures import (
     check_kept,
 )
 from ml_studio.theme_models import NO_NEW, carried_record
-from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_problems import (
+    ThemeProblems,
+    problem_start,
+    source_problem,
+)
 from ml_studio.theme_records import (
     Basis,
     ConclusionInput,
     EvaluationEdit,
     EvaluationInput,
     Evidence,
+    Premise,
     Question,
     QuestionAnswer,
     QuestionEdit,
@@ -40,10 +45,10 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeStart,
-    compares_policies,
+    learns_policies,
     review_marks,
 )
-from ml_studio.theme_results import is_answered
+from ml_studio.theme_results import is_answered, is_first
 from ml_studio.theme_rows import current_passed
 from ml_studio.theme_sides import with_fixed
 from ml_studio.theme_store import (
@@ -188,7 +193,8 @@ def invalid_text(errors: Sequence[Any]) -> str:
     elif kind == "greater_than_equal":
         detail = f"{label}は {context['ge']:g} 以上の数にしてください。"
     else:
-        detail = f"{label}の値が正しくありません。{own}"
+        value = label if label.endswith("の値") else f"{label}の値"
+        detail = f"{value}が正しくありません。{own}"
 
     return detail
 
@@ -251,6 +257,95 @@ def problem_view(
     return view
 
 
+def next_asked(question: Question) -> Question:
+    """
+    次に問題を付けることになる問いを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    asked: Question
+        問題を付けずに答えた問いなら, その答えを前提にした, まだ足していない次の問い.
+        ほかは渡した問い
+    """
+    latest = question.latest()
+    if question.problem is not None or latest is None:
+        return question
+    asked = Question(
+        id="",
+        text=question.text,
+        kind=question.kind,
+        premises=[Premise(question=question.id, conclusion=latest.version)],
+    )
+
+    return asked
+
+
+def source_view(
+    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+) -> dict[str, Any]:
+    """
+    問いの問題が答えとデータを引き継ぐ元と, これから付ける問題の始まり方を返す関数
+
+    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ problem_start で決める
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    view: dict[str, Any]
+        source (元の問題. question はその問題が付いている問いの識別子で, 外れていれば
+        None, problem は problem_view の値. 引き継がずに作った問題か, 元の問題が無い
+        か, 問題の名前を読めなければ None) と, start (これから付ける問題の始まり方.
+        kind は, source から引き継ぐ carried か, 新しい問題を作る blank, evaluation
+        は問いを測る評価の識別子で, まだ決まらなければ None. もう問題があるか, 作れ
+        なければ None). 問題がまだ無い問いでは, どちらも next_asked の問いのもの
+    """
+    # 名前を読めないときは, 付いている問題は残っているとみなす
+    known = (
+        {item.problem: "" for item in theme.questions if item.problem}
+        if names is None
+        else names
+    )
+    start = source = None
+    if question.problem not in known:
+        start = problem_start(theme, next_asked(question), known)
+        source = start.source if start else None
+    elif question.premises and not is_first(theme, question):
+        source = source_problem(theme, question, known)
+    owner = next(
+        (item.id for item in theme.questions if item.problem == source), None
+    )
+    view = {
+        "source": (
+            {"question": owner, "problem": problem_view(source, names)}
+            if source is not None and names is not None
+            else None
+        ),
+        "start": (
+            {
+                "kind": "blank" if source is None else "carried",
+                "evaluation": start.evaluation,
+            }
+            if start is not None
+            else None
+        ),
+    }
+
+    return view
+
+
 def basis_view(
     basis: Basis, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
@@ -295,7 +390,7 @@ def question_view(
     view: dict[str, Any]
         記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
         までよい」とできない理由. できるなら None), unit (評価に使うデータの数
-        え方) を足したもの.
+        え方), source と start (source_view の値) を足したもの.
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
@@ -303,6 +398,7 @@ def question_view(
     view["passed"] = passed.model_dump() if passed else None
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
+    view.update(source_view(theme, question, names))
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -437,7 +533,7 @@ def theme_links(
                 "order": order,
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
-                "policy": compares_policies(theme, question),
+                "policy": learns_policies(theme, question),
                 "passed": passed.model_dump() if passed else None,
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,

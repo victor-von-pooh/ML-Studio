@@ -254,8 +254,22 @@ export interface Conclusion {
 
 /** 見直しが必要な所 (問いの線など, 評価, 前提の問い) */
 export interface Mark {
-  target: 'question' | 'evaluation' | 'premise'
+  /** compared は, 比べる相手にした, 直接の前提でない問い */
+  target: 'question' | 'evaluation' | 'premise' | 'compared'
   id: string
+}
+
+/** 引き継ぐ元の問題と, それが付いている問いの識別子 (テーマから外れていれば null) */
+export interface ProblemSource {
+  question: string | null
+  problem: ProblemRef
+}
+
+/** これから付ける問題の始まり方 (carried は `source` の問題を引き継ぐ, blank は引き継がない新しい問題) */
+export interface ProblemStart {
+  kind: 'carried' | 'blank'
+  /** 問題を測る評価の識別子 (答えを確定するまで決まらなければ null) */
+  evaluation: string | null
 }
 
 /** 問い */
@@ -272,6 +286,13 @@ export interface Question {
   margin: number | null
   compare: string[]
   problem: ProblemRef | null
+  /** 問題が, 答えとデータを引き継ぐ元 (問題がまだ無ければ, これから作るときの元. 無いか分からなければ null) */
+  source: ProblemSource | null
+  /**
+   * これから付ける問題の始まり方 (もう問題があるか, 引き継ぐ元が全て消えていて作れなければ null). 問題を付けずに
+   * 答えた問いでは, `source` もこれも, その答えから足す次の問いのもの
+   */
+  start: ProblemStart | null
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
   premises: Premise[]
@@ -322,7 +343,7 @@ const NO_REPLY =
  * @returns 応答の JSON か, 断られた理由
  */
 export async function callStudio<T>(
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   signal?: AbortSignal,
@@ -349,6 +370,10 @@ export async function callStudio<T>(
 
 /** 何番目かの呼び方 (「2 つ目」. 10 からは「10 個目」) */
 export const orderOf = (order: number) => (order < 10 ? `${order} つ目` : `${order} 個目`)
+
+/** 今ある問題が 1 つも付いていないテーマか (消えたかが分からない問題は, あるものとする) */
+export const hasNoProblem = ({ questions }: Pick<Theme, 'questions'>): boolean =>
+  questions.every(({ problem }) => problem === null || problem.missing === true)
 
 /** テーマの中の問いの呼び方 (「2 つ目の問い」. テーマに無い問いは「前の問い」) */
 export function questionNameOf(theme: Theme, id: string): string {
@@ -521,93 +546,22 @@ export interface RowsNote {
   again: Again | null
 }
 
-/**
- * 前提をさかのぼって着く問いを, 近い順に返す
- *
- * 次の問題が引き継ぐ元を, サーバーと同じ順で探すため
- *
- * @param theme - テーマ
- * @param question - テーマの中の問い
- * @returns 直接の前提, その前提の前提の順の問い (2 つの道から着く問いは 1 度だけ)
- */
-export function ancestorsOf(theme: Theme, question: Question): Question[] {
-  const found: Question[] = []
-  let near = [question]
-  while (near.length > 0) {
-    const asked = near.flatMap((item) => item.premises.map((premise) => premise.question))
-    near = theme.questions
-      .filter((item) => asked.includes(item.id) && !found.includes(item))
-      .sort((first, second) => asked.indexOf(first.id) - asked.indexOf(second.id))
-    found.push(...near)
-  }
-  return found
-}
-
-/** 前提をさかのぼって着く問いのうち, 問題が残っている一番近いもの (無ければ null) */
+/** 問いの問題が答えとデータを引き継ぐ元の問題の, 付いている問い (元の問題が残っていなければ null) */
 const beforeOf = (theme: Theme, question: Question): Question | null =>
-  ancestorsOf(theme, question).find((item) => item.problem?.missing === false) ?? null
-
-/** 今か, 前に答えを確定したときに, 問題の付いていた問いか (評価の無い問いの根拠は, 参考にしたものなので見ない) */
-const hadProblem = ({ problem, evaluation, conclusions }: Question): boolean =>
-  problem !== null ||
-  (evaluation !== null &&
-    conclusions.some(
-      ({ basis, evidence }) => basis.question.problem !== null || madeOf(evidence).length > 0,
-    ))
-
-/** 渡した問いの並びから, 次の問いが引き継ぐ評価を探す (`before` は近い順) */
-function carriedEvaluation(theme: Theme, before: Question[]): Evaluation | undefined {
-  const asked = before.flatMap((item) => {
-    const evaluation = theme.evaluations.find(({ id }) => id === item.evaluation)
-    return evaluation === undefined ? [] : [{ item, evaluation }]
-  })
-  // サーバーと同じ順で選ぶ. 今の答えがモデルから出た問い, 問題の付いていた問い, ほかの順
-  const modeled = asked.find(({ item, evaluation }) =>
-    madeOf(latestOf(item)?.evidence ?? []).some(
-      ({ kind }) => kind === (runsPolicies(evaluation) ? 'experiment' : 'result'),
-    ),
-  )
-  return (modeled ?? asked.find(({ item }) => hadProblem(item)) ?? asked[0])?.evaluation
-}
+  theme.questions.find(
+    (item) => item.id === question.source?.question && item.problem?.missing === false,
+  ) ?? null
 
 /**
- * 問いを測る評価. 問いに無ければ, 問題を作るときに前提の問いから引き継ぐもの
+ * 問いを測る評価. 問いに無ければ, これから付ける問題を測るもの
  *
  * @param theme - テーマ
  * @param question - テーマの中の問い
- * @returns 評価 (どこにも無ければ undefined)
+ * @returns 評価 (まだ決まっていなければ undefined)
  */
-export const heldEvaluation = (theme: Theme, question: Question): Evaluation | undefined =>
-  question.evaluation === null
-    ? carriedEvaluation(theme, ancestorsOf(theme, question))
-    : theme.evaluations.find((item) => item.id === question.evaluation)
-
-/** 問題を作ると, 何から始まるか (前の問題を引き継ぐ, 引き継がない新しい問題, 作れない) */
-export type ProblemStart =
-  { kind: 'carried'; evaluation: Evaluation } | { kind: 'blank' } | { kind: 'none' }
-
-/**
- * 問題を作ると, 何から始まるかを, サーバーと同じ決まりで求める
- *
- * @param theme - テーマ
- * @param question - 問題を作る問い (まだ足していない次の問いなら null)
- * @param before - 前提をさかのぼって着く問い (近い順)
- */
-export function problemStart(
-  theme: Theme,
-  question: Question | null,
-  before: Question[],
-): ProblemStart {
-  const evaluation =
-    question === null || question.evaluation === null
-      ? carriedEvaluation(theme, before)
-      : heldEvaluation(theme, question)
-  const isFirst = (question?.problem ?? null) === null && !before.some(hadProblem)
-  if (evaluation === undefined || (isFirst && theme.questions.every((item) => !item.problem)))
-    return { kind: 'blank' }
-  // 消えたかが分からない問題は, あるものとする
-  const left = theme.questions.some((item) => item.problem !== null && !item.problem.missing)
-  return left ? { kind: 'carried', evaluation } : { kind: 'none' }
+export function heldEvaluation(theme: Theme, question: Question): Evaluation | undefined {
+  const id = question.evaluation ?? question.start?.evaluation
+  return theme.evaluations.find((item) => item.id === id)
 }
 
 /** 今の評価に使う行を除いたデータを渡した問いか */
@@ -615,7 +569,7 @@ const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
   evaluation.set_aside !== null &&
   passed?.evaluation_digest === evaluation.set_aside.evaluation_digest
 
-/** 後から同じ前の問いから足した問いで, もう今の評価に使う行を除いて渡しているか */
+/** 後から同じ問題を元に足した問いで, もう今の評価に使う行を除いて渡しているか */
 const isAddedAgain = (theme: Theme, evaluation: Evaluation, question: Question, before: Question) =>
   theme.questions
     .slice(theme.questions.indexOf(question) + 1)
@@ -728,15 +682,13 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
  */
 export function takesRows(theme: Theme, question: Question): boolean {
   const evaluation = heldEvaluation(theme, question)
+  const from = beforeOf(theme, question)
+  const answered = from === null ? null : latestOf(from)
   return (
     evaluation?.method === 'fixed' &&
     evaluation.data !== null &&
     evaluation.set_aside === null &&
-    ancestorsOf(theme, question).some(
-      (item) =>
-        // 評価の無い問いの根拠にある推論の結果は, 参考にしたもので, 前のモデルではない
-        item.evaluation !== null && latestOf(item)?.evidence.some((one) => one.kind === 'result'),
-    )
+    answered?.evidence.some((item) => item.kind === 'result') === true
   )
 }
 
@@ -843,6 +795,8 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
   const texts = question.marks.flatMap((mark) => {
     if (mark.target === 'premise')
       return [`前提にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
+    if (mark.target === 'compared')
+      return [`比べる相手にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
     if (basis === null) return []
     if (mark.target === 'question') return lineChanges(basis.question, question)
     const now = theme.evaluations.find((item) => item.id === mark.id)

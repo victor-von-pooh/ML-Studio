@@ -1,5 +1,6 @@
 import type { ScreenNames } from './names'
 import {
+  isBlankForm,
   isNumbersForm,
   isSameTables,
   numbersBody,
@@ -233,6 +234,8 @@ export interface AnswerSource extends AnswerParts {
   unmatched: string | null
   /** 次の問いに引き継ぐモデルとして選べる, 前のモデル (選べなければ null) */
   previous: (PreviousModel & { name: string }) | null
+  /** この答えの根拠にモデルが無いときに, 次の問いの問題が始まる, 前のモデルを作った問題 (無ければ null) */
+  origin: { id: string; name: string } | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
   /** 見ている, 評価用の行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
@@ -934,6 +937,34 @@ export function withTableLimits(
   }
 }
 
+/**
+ * 答えを変えたかを見るために, 限界を, 使う人が書いた文と, 必ず残す文に分ける
+ *
+ * 名前の表を読めないまま確定すると, 必ず残す文の並びが画面と違うので, 必ず残す文は並びを比べない. 数の表の文は,
+ * 書いた数だけで決まるので, 数を比べれば足りる
+ */
+export function limitParts(
+  { fixed, table_limits }: Pick<AnswerSource, 'fixed' | 'table_limits'>,
+  limits: string[],
+): string[][] {
+  const others = missingFrom(limits, table_limits ?? [])
+  const written = missingFrom(others, fixed)
+  return [written, missingFrom(others, written).toSorted()]
+}
+
+/** 送る限界 (必ず残す文を先に並べ, 使う人が書いた文から, 空の欄と, 必ず残す文と同じものを除く) */
+export const limitsBody = (fixed: string[], written: string[]): string[] => [
+  ...fixed,
+  ...missingFrom(
+    written.map((item) => item.trim()).filter((item) => item !== ''),
+    fixed,
+  ),
+]
+
+/** 書いたのに, 問い方が違うので送らない数の表があるか */
+export const hasUnsentTables = (form: AnswerForm): boolean =>
+  sentTables(form).length === 0 && !form.tables.every(isBlankForm)
+
 /** 答えの項目を送る形にする */
 const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
   answer: form.answer.trim(),
@@ -942,13 +973,7 @@ const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
     ...evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
     ...numbersEvidence(sentTables(form)),
   ],
-  limits: [
-    ...source.fixed,
-    ...missingFrom(
-      form.limits.map((item) => item.trim()).filter((item) => item !== ''),
-      source.fixed,
-    ),
-  ],
+  limits: limitsBody(source.fixed, form.limits),
   carries: pickOf(source, form),
 })
 
@@ -969,7 +994,10 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
   const now = conclusionBody(source, form)
   return (
     sameValue(askedBody(source, form), { text, kind, line, margin, compare }) &&
-    sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits]) &&
+    sameValue(
+      [now.answer, now.verdict, limitParts(source, now.limits)],
+      [answer, verdict, limitParts(source, limits)],
+    ) &&
     isSameTables(sentTables(form), tablesOf(kept.evidence)) &&
     (source.previous === null || isSameModel(chosenPrevious(source, form), leftPrevious(source)))
   )
@@ -982,6 +1010,23 @@ export const isAdding = (source: AnswerSource, form: AnswerForm): boolean =>
 /** 次の問いが始まる, 前のモデル (新しいモデルを作った, 今の問題から始まるなら null) */
 export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel | null =>
   isAdding(source, form) ? leftPrevious(source) : chosenPrevious(source, form)
+
+/**
+ * 次の問いが今の問題から始まらず, 前のモデルを作った問題から始まるときの, その問題 (今の問題から始まるなら null)
+ *
+ * 比べる相手のモデルと違う問題から始めると, 比べた差が何の差か分からなくなるので, この答えの根拠にモデルが
+ * 無ければ, ML-Studio は前のモデルの問題から次の問題を作る
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ */
+export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource['origin'] {
+  const kind = source.policy ? 'experiment' : 'result'
+  const made =
+    evidenceOf(source).some((item) => item.kind === kind) ||
+    (source.result !== null && !isAdding(source, form))
+  return made || source.origin?.id === source.problem.id ? null : source.origin
+}
 
 /**
  * 足りない欄を探す
@@ -1074,25 +1119,20 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
 export type AnswerBody = ReturnType<typeof answerBody>
 
 /** 2 つの値が, 同じときに確定した同じ答えか */
-const isSameAnswer = (first: Conclusion | null, second: Conclusion | null): boolean =>
+export const isSameConclusion = (first: Conclusion | null, second: Conclusion | null): boolean =>
   first?.version === second?.version && first?.confirmed_at === second?.confirmed_at
 
 /** 問いのうち, 使う人が決めて送る値 */
-const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 'compare'>) => [
-  item.text,
-  item.kind,
-  item.line,
-  item.margin,
-  item.compare,
-]
+export const askedValues = (
+  item: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 'compare'>,
+) => [item.text, item.kind, item.line, item.margin, item.compare]
 
-/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの */
-const answerValues = (
-  item: Pick<Conclusion, 'answer' | 'verdict' | 'limits'> & { evidence: Evidence<unknown>[] },
+/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの (限界のほか) */
+export const answerValues = (
+  item: Pick<Conclusion, 'answer' | 'verdict'> & { evidence: Evidence<unknown>[] },
 ) => [
   item.answer,
   item.verdict,
-  item.limits,
   item.evidence.map((one) =>
     one.kind === 'numbers'
       ? // 書いていない項目の有る無しをそろえる
@@ -1100,6 +1140,22 @@ const answerValues = (
       : [one.kind, one.id, one.text],
   ),
 ]
+
+/**
+ * 送った限界が, そのまま残っているか
+ *
+ * @param sent - 送った限界
+ * @param latest - 今の答え
+ * @param read - 送ったときに, 名前の表を読めていたか. 読めていないと, 数の表について必ず残す文は, 保存する側が
+ *   頭に足している
+ */
+export const isKeptLimits = (sent: string[], latest: Conclusion, read: boolean): boolean =>
+  sameValue(
+    sent,
+    !read && tablesOf(latest.evidence).length > 0
+      ? latest.limits.slice(latest.limits.length - sent.length)
+      : latest.limits,
+  )
 
 /**
  * 送った内容が, もう全て残っているか (返事が届かなかっただけか)
@@ -1125,11 +1181,12 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
   // 確定し直したばかりの答えに, 見直しは要らない (要るなら, 残っているのは前の答え)
   const answered =
     conclusion === null
-      ? isSameAnswer(previousOf(before), latest)
+      ? isSameConclusion(previousOf(before), latest)
       : question.marks.length === 0 &&
         conclusion.carries === (latest.carried?.pick ?? null) &&
         (conclusion.carries !== 'previous' || sent.previous === latest.carried?.result) &&
-        sameValue(answerValues(conclusion), answerValues(latest))
+        sameValue(answerValues(conclusion), answerValues(latest)) &&
+        isKeptLimits(conclusion.limits, latest, before.table_limits !== undefined)
   const asked =
     next === null ||
     followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
@@ -1214,7 +1271,7 @@ export function draftAfter(
   if (
     sent === null ||
     previousOf(now) === null ||
-    isSameAnswer(previousOf(before), previousOf(now))
+    isSameConclusion(previousOf(before), previousOf(now))
   )
     return left
   const { answer, limits } = form
@@ -1227,7 +1284,7 @@ export function draftAfter(
       limits,
       verdict: sent.verdict,
       pick: sent.carries,
-      ...(form.tables.length > 0 ? { tables: form.tables } : {}),
+      tables: form.tables,
     },
     seen: { answer: seen, limits: seen, verdict: seen, pick: seen },
     given: givenWith(before, draft),

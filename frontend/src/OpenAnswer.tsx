@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 
 import { LimitsField } from './LimitsField'
 import { nameOf, useScreenNames } from './lib/names'
-import { isBlankLine, premiseTables, tableLimits } from './lib/numbers'
+import { premiseTables, tableLimits } from './lib/numbers'
 import {
   isSameAnswer,
   makingText,
@@ -14,18 +14,12 @@ import {
   readOpenDraft,
   wayOf,
   writeOpenDraft,
+  writtenTexts,
   type OpenBody,
   type OpenForm,
   type OpenSent,
 } from './lib/openAnswer'
-import {
-  ancestorsOf,
-  latestOf,
-  problemStart,
-  themeChanges,
-  type Question,
-  type Theme,
-} from './lib/themes'
+import { latestOf, themeChanges, type Question, type Theme } from './lib/themes'
 import { NumbersFields, PremiseTablesView } from './Numbers'
 import {
   Alert,
@@ -53,7 +47,7 @@ type Notice = { kind: 'changed'; texts: string[] } | { kind: 'failed'; message: 
  * @param asking - 次の問いへ進むために開いたか (答えを直していなければ, 次の問いの欄だけを出す)
  * @param focuses - 開いたときに, 初めの欄へ focus を移すか
  * @param main - 画面の中で次に押すものか (塗りのボタンにする)
- * @param onSend - 送る (`makes` が真なら, 次の問いの問題も作る)
+ * @param onSend - 送る (`makes` が真なら, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか)
  * @param onClose - 欄を閉じる (`next` は足した次の問いの識別子. 足していなければ null)
  */
 export function OpenAnswerForm({
@@ -70,7 +64,7 @@ export function OpenAnswerForm({
   asking: boolean
   focuses: boolean
   main: boolean
-  onSend: (body: OpenBody, makes: boolean) => Promise<OpenSent>
+  onSend: (body: OpenBody, makes: boolean, read: boolean) => Promise<OpenSent>
   onClose: (next: string | null) => void
 }) {
   const names = useScreenNames()
@@ -88,10 +82,7 @@ export function OpenAnswerForm({
   const same = isSameAnswer(question, form, texts)
   const short = asking && same
   const asks = form.nextText.trim() !== ''
-  const making = makingText(
-    problemStart(theme, null, [question, ...ancestorsOf(theme, question)]),
-    '次の問い',
-  )
+  const making = makingText(theme, question, '次の問い')
   // 引き継ぐ元の問題が全て消えていると, 問題は作れない
   const way = making === null ? 'question' : wayOf(form)
   const makes = asks && way === 'problem'
@@ -119,7 +110,8 @@ export function OpenAnswerForm({
     }
     setBusy(true)
     setNotice(null)
-    const sent = await onSend(openBody(question, form, texts), makes)
+    const body = openBody(question, form, texts)
+    const sent = await onSend(body, makes, names?.number_limits !== undefined)
     setBusy(false)
     if (sent.status === 'saved') {
       writeOpenDraft(theme, question, {})
@@ -127,7 +119,7 @@ export function OpenAnswerForm({
       return
     }
     if (sent.status === 'changed') {
-      keep(openDraftAfter(question, form, touched, sent.now))
+      keep(openDraftAfter(question, body, form, touched, sent.now))
       setChecked(false)
       setNotice({ kind: 'changed', texts: themeChanges(theme, sent.now, question.id, names) })
     } else setNotice({ kind: 'failed', message: sent.message })
@@ -308,11 +300,7 @@ export function LeftDraft({ theme, question }: { theme: Theme; question: Questio
   const [draft, setDraft] = useState(() => readOpenDraft(theme, question))
   const written = [
     draft.answer,
-    ...(draft.tables ?? []).flatMap(({ what, unit, rows }) =>
-      rows
-        .filter((line) => !isBlankLine(line))
-        .map(({ name, value }) => `${what === '' ? '' : `${what}、`}${name}: ${value}${unit}`),
-    ),
+    ...(draft.tables ?? []).flatMap(writtenTexts),
     ...(draft.limits ?? []),
     draft.nextText,
   ].filter((text): text is string => text !== undefined && text.trim() !== '')

@@ -2,6 +2,7 @@ import { FIRST, conclusionOf, firstOf, secondOf, tableOf, themeOf } from '../tes
 import {
   EMPTY_LINE,
   EMPTY_NUMBERS,
+  isBlankForm,
   isNumbersForm,
   isSameTables,
   isTableText,
@@ -10,6 +11,7 @@ import {
   numbersEvidence,
   numbersFormOf,
   premiseTables,
+  readNumber,
   readPasted,
   tableLimits,
   type NumbersForm,
@@ -34,8 +36,52 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(readPasted(text)).toEqual({
       rows: [line('駅前', '12', '9', '15', '31'), line('郊外', '1,204', '', '', '30')],
       heading: '店\t回数\t下\t上\t日数',
+      refused: null,
       unread: [],
     })
+  })
+
+  it.each([
+    ['幅ではない', '層\t正解率\t標準偏差\t件数\nA\t0.74\t0.02\t100', 3, '標準偏差', '下'],
+    ['値の見出しに数字がある', '層\tF1\t標準偏差\t件数\nA\t0.74\t0.02\t100', 3, '標準偏差', '下'],
+    ['件数がすぐ後にある', '層,正解率,件数\nA,0.74,100', 3, '件数', '下'],
+    ['上と下が逆', '層\t正解率\t上限\t下限\nA\t0.74\t0.8\t0.7', 3, '上限', '下'],
+    ['件数の列が違う', '層\t値\tlower\tupper\tp 値\nA\t1\t0\t2\t3', 5, 'p 値', '件数'],
+  ])('見出しから列の意味が違うと分かれば, 1 行も読まない (%s)', (_, text, at, word, label) => {
+    expect(readPasted(text)).toMatchObject({
+      rows: [],
+      unread: [],
+      refused: `見出しの ${at} 列目が「${word}」です。${at} 列目には「${label}」を入れてください。要らない列は消してください。`,
+    })
+  })
+
+  it('よくある呼び方の見出しと, 空の見出しは通す', () => {
+    const headings = ['CI 下限\tCI 上限\tn', '最小値\t最大値\t人数', 'Low\tHigh\tcount', '\t\t件数']
+    for (const heading of headings) {
+      const { rows, refused } = readPasted(`層\t正解率\t${heading}\nA\t3\t1\t4\t10`)
+      expect([heading, refused, rows]).toEqual([heading, null, [line('A', '3', '1', '4', '10')]])
+    }
+  })
+
+  it('全角の数字が入った行も, 見出しとは見ない', () => {
+    expect(readPasted('駅前\t１２万\n郊外\t３')).toMatchObject({
+      rows: [line('郊外', '３')],
+      heading: null,
+      unread: [{ raw: '駅前\t１２万' }],
+    })
+  })
+
+  it('「,」区切りの文で, 3 桁ごとの「,」と列の区切りを見分けられない行は読まない', () => {
+    const lines = ['合計,1,000,1,500', '合計,1,204', '合計,12,9,15,1,200', '合計,1,234,567']
+    const { rows, unread } = readPasted(lines.join('\n'))
+    expect(rows).toEqual([])
+    expect(unread.map(({ raw }) => raw)).toEqual(lines)
+    for (const { reason } of unread) expect(reason).toMatch(/列の区切りと見分けられません。/)
+    // 値が下と上の間にあれば, 列の区切りとして意味が通る
+    expect(readPasted('A,500,400,600\nB,12,9,15,310').rows).toEqual([
+      line('A', '500', '400', '600'),
+      line('B', '12', '9', '15', '310'),
+    ])
   })
 
   it('タブが無ければ「,」で分け, 後ろの列は無くても読む', () => {
@@ -89,6 +135,47 @@ describe('表計算ソフトから貼り付けた文', () => {
     expect(isTableText('駅前\n')).toBe(false)
     expect(isTableText('駅前\t12')).toBe(true)
     expect(isTableText('駅前\n郊外')).toBe(true)
+  })
+})
+
+describe('数の読み方', () => {
+  it.each([
+    ['', null],
+    ['  ', null],
+    ['0.74', 0.74],
+    ['-3', -3],
+    ['−3', -3],
+    ['+1.5', 1.5],
+    ['.5', 0.5],
+    ['1,204', 1204],
+    ['1,204,000.5', 1_204_000.5],
+    ['１，２０４．５', 1204.5],
+    ['1e-5', 0.000_01],
+    ['1E−5', 0.000_01],
+    ['007', 7],
+  ])('「%s」を読む', (text, value) => {
+    expect(readNumber(text)).toBe(value)
+  })
+
+  it.each([
+    '0,74',
+    '0.74¹',
+    '1,,2',
+    '1,20',
+    '12,3456',
+    '1204,000',
+    '0x10',
+    '1 204',
+    '1/2',
+    '8%',
+    '約30',
+    'Infinity',
+    'NaN',
+    '1e999',
+    '-',
+    '.',
+  ])('「%s」は, 別の数として読まずに断る', (text) => {
+    expect(readNumber(text)).toBeUndefined()
   })
 })
 
@@ -162,6 +249,13 @@ describe('数の表の欄', () => {
     ])
     expect(limits(line('駅前', '3'))).toEqual(['手で入れた', '幅が無い', '件数が無い'])
     expect(tableLimits([], texts)).toEqual([])
+  })
+
+  it('何か 1 つでも書いた表を, 空の表と見分ける', () => {
+    expect(isBlankForm(EMPTY_NUMBERS)).toBe(true)
+    expect(isBlankForm({ ...EMPTY_NUMBERS, how: '数えた' })).toBe(false)
+    expect(isBlankForm({ ...EMPTY_NUMBERS, pasted: '駅前\t3' })).toBe(false)
+    expect(isBlankForm({ ...EMPTY_NUMBERS, rows: [EMPTY_LINE, line('', '3')] })).toBe(false)
   })
 
   it('残した書きかけのうち, 欄の形でないものを見分ける', () => {

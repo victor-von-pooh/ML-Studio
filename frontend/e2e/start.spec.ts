@@ -103,3 +103,35 @@ test('問いから始め, 数の表を付けて答え, 問いだけを足した�
   await expect(group.getByRole('link', { name: questions[2] })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('間違えて始めたテーマを, 何が消えるかを確かめてから消すと, ホームに残らない', async ({
+  page,
+}, testInfo) => {
+  const goal = `間違えて始めたこと ${testInfo.repeatEachIndex}-${testInfo.retry}`
+  await openStudio(page)
+  await page.getByRole('link', { name: '問いから始める' }).click()
+  await page.getByRole('textbox', { name: '目指すこと' }).fill(goal)
+  await page.getByRole('textbox', { name: '最初の問い' }).fill('書き間違えた問い')
+  await page.getByRole('button', { name: 'この問いで始める' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(goal)
+  const theme = page.url()
+
+  // やめると何も消えず, 押したボタンへ戻る
+  const remove = page.getByRole('button', { name: 'このテーマを消す' })
+  const dialog = page.getByRole('dialog', { name: 'このテーマを消しますか' })
+  await remove.click()
+  await expect(dialog.getByRole('list', { name: '消える物' })).toContainText(goal)
+  await expect(dialog.getByRole('list', { name: '消える物' })).toContainText('問い 1 個')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(remove).toBeFocused()
+
+  await remove.click()
+  await dialog.getByRole('button', { name: '消す', exact: true }).click()
+  await expect(page).not.toHaveURL(theme)
+  await openStudio(page)
+  await expect(page.getByRole('link', { name: '問いから始める' })).toBeVisible()
+  await expect(page.getByText(goal)).toHaveCount(0)
+  await page.goto(theme)
+  await expect(page.getByRole('link', { name: '問題の一覧を開く' })).toBeVisible()
+})

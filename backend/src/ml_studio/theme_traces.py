@@ -38,7 +38,7 @@ from ml_studio.theme_columns import (
 )
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_folders import is_folder, is_trained_on
-from ml_studio.theme_models import compared_model, previous_question
+from ml_studio.theme_models import compared_model
 from ml_studio.theme_numbers import (
     count_inside,
     held_numbers,
@@ -50,7 +50,12 @@ from ml_studio.theme_numbers import (
 )
 from ml_studio.theme_pairs import data_items, is_pair_learned, pair_of
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_records import EvaluationData, Question, SetAside
+from ml_studio.theme_records import (
+    EvaluationData,
+    Question,
+    SetAside,
+    previous_question,
+)
 from ml_studio.theme_reports import (
     HELD_ROWS,
     KEEP_UNADDED,

@@ -22,8 +22,11 @@ import { Field, FieldError, LINK, SECONDARY, TextArea, TextInput } from './Theme
 
 // 答えの根拠にする数の表. 見せる表と書く欄を, 答えと次の問いを決める画面と, テーマの画面で使う
 
-/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す */
-const shown = (value: number) => value.toLocaleString('ja-JP', { maximumFractionDigits: 20 })
+/** 数を, 書いたとおりの桁まで 3 桁ごとに区切って出す (とても小さい数は, 0 に見えないように 1e-25 の形で出す) */
+const shown = (value: number) =>
+  value !== 0 && Math.abs(value) < 1e-6
+    ? String(value)
+    : (value || 0).toLocaleString('ja-JP', { maximumFractionDigits: 20 })
 
 /** 書いていない欄 */
 const NONE = <span className="text-[13px] text-ink-3">なし</span>
@@ -114,7 +117,13 @@ const WIDTHS: Readonly<Record<keyof NumberLine, string>> = {
 }
 
 /** 貼り付けた行を読んだ後の知らせ (読めなかった行は, 欄に残した上で理由を出す) */
-function PastedNotice({ pasted: { rows, heading, unread } }: { pasted: Pasted }) {
+function PastedNotice({ pasted: { rows, heading, refused, unread } }: { pasted: Pasted }) {
+  if (refused !== null)
+    return (
+      <p className="font-medium break-words text-critical-text">
+        {`1 行も足していません。${refused}直してからもう一度足してください。`}
+      </p>
+    )
   return (
     <>
       <p>
@@ -296,7 +305,10 @@ function NumbersField({
   const read = (text: string, kept: string) => {
     const found = readPasted(text)
     setPasted(found)
-    const left = [kept.trimEnd(), ...found.unread.map((item) => item.raw)]
+    const left = [
+      kept.trimEnd(),
+      ...(found.refused === null ? found.unread.map((item) => item.raw) : [text.trimEnd()]),
+    ]
     change({
       rows:
         found.rows.length === 0

@@ -79,6 +79,7 @@ from ml_studio.theme_rows import (
     takes_data,
     used_bundle,
     whole,
+    without_held,
 )
 from ml_studio.theme_store import (
     StoredTheme,
@@ -1068,8 +1069,8 @@ async def hand_rows(
     ----------
     handed: Handed
         pick_rows の値. 前の問題のデータが列を足したものなら hand_separated の
-        値. 評価に使う行を除けなければ, 前の問題のデータのまま渡すことと, その
-        理由
+        値. 評価に使う行を除けなければ, 前の問題のデータのまま (ほかの評価に使う
+        行が入っていれば, それを除いて) 渡すことと, その理由
 
     Raises
     ----------
@@ -1088,5 +1089,7 @@ async def hand_rows(
                 problems, store, found, question, source
             )
             handed = separated or handed
+        if handed.data is None:
+            handed = await without_held(problems, theme, source, handed)
 
     return handed

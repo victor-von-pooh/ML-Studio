@@ -8,10 +8,15 @@ import pytest
 import yaml
 from test_answers import CONCLUSION, PROBLEM, RESULT, RUN, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
-from test_theme_rows import read_rows
+from test_theme_rows import read_rows, write_rows
 
 from ml_studio.theme_models import CHANGED_PREVIOUS, NO_NEW, NO_PREVIOUS
-from ml_studio.theme_records import FORMAT_VERSION
+from ml_studio.theme_records import (
+    FORMAT_VERSION,
+    Theme,
+    ancestors,
+    previous_question,
+)
 from ml_studio.theme_store import THEME_FILE
 
 # 問いの順の番号から, その問いの問題で作ったモデルの, 当たった行の数
@@ -235,6 +240,36 @@ class Carrying(Measuring):
         )
         body = {"revision": theme["revision"]}
         self.call("POST", f"{path}/kept", body, status)
+
+    def edit(self, problem: str, **extra: Any) -> None:
+        """
+        問題の付いた問いの項目を直す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        **extra: Any
+            上書きする項目
+
+        Returns
+        ----------
+        None
+        """
+        (theme,) = self.themes()
+        question = self.question(problem)
+        keys = ("text", "kind", "evaluation", "line", "margin", "compare")
+        body = {key: question[key] for key in (*keys, "premises")}
+        self.call(
+            "PUT",
+            f"/themes/{theme['id']}/questions/{question['id']}",
+            {
+                **body,
+                "problem": problem,
+                "revision": theme["revision"],
+                **extra,
+            },
+        )
 
     def learn_again(self, number: int, pick: str) -> None:
         """
@@ -563,9 +598,223 @@ def test_through_describe(answers: Carrying, count: int) -> None:
     digest = held["set_aside"]["evaluation_digest"]
     assert question["passed"]["evaluation_digest"] == digest
     rows = answers.data_of(problem)
-    kept = read_rows(held["data"]["source"])[1:]
+    kept = read_rows(held["data"]["source"])
     assert len(kept) > 0
     assert not [row for row in rows if row in kept]
+
+
+def test_nearest_question() -> None:
+    """
+    前提が 2 つに分かれていても近い順にさかのぼり, 2 つの道から着く問いは近いほうに 1 度
+    だけ入れ, 一番近いモデルの問いを選ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    stamp = "2026-12-01T09:00:00+09:00"
+    evaluation = {
+        "id": "eye",
+        "name": "見た目",
+        "metric": {"name": "accuracy", "better": "higher"},
+        "method": "human",
+    }
+
+    def ask(name: str, premises: str, model: bool) -> dict[str, Any]:
+        evidence = [{"kind": "result", "id": name, "problem": PROBLEM}]
+        return {
+            "id": name,
+            "text": name,
+            "kind": "describe",
+            "evaluation": "eye",
+            "premises": [
+                {"question": item, "conclusion": 1} for item in premises
+            ],
+            "conclusions": [
+                {
+                    "answer": "分かった",
+                    "evidence": evidence if model else [],
+                    "basis": {
+                        "question": {"text": name},
+                        "evaluation": evaluation,
+                    },
+                    "version": 1,
+                    "confirmed_at": stamp,
+                }
+            ],
+        }
+
+    # f の前提は d と c. d の先の b にもモデルがあるが, c のほうが近い
+    theme = Theme.model_validate(
+        {
+            "id": "9e87269bcb77",
+            "goal": "外れを減らす",
+            "created_at": stamp,
+            "updated_at": stamp,
+            "evaluations": [evaluation],
+            "questions": [
+                ask("a", "", True),
+                ask("b", "a", True),
+                ask("c", "a", True),
+                ask("d", "b", False),
+                ask("f", "dc", False),
+            ],
+        }
+    )
+    last = theme.questions[-1]
+    assert [item.id for item in ancestors(theme, last)] == ["d", "c", "b", "a"]
+    previous = previous_question(theme, last)
+    assert previous is not None
+    assert previous.id == "c"
+
+
+def test_shown_source(answers: Carrying) -> None:
+    """
+    次の問題が始まる元の問題を, 答えを確定する前の画面にもテーマの画面にも返し, 間の
+    問題で変えたデータは引き継がないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    first = {"id": PROBLEM, "name": "解約の引き止め"}
+    assert answers.draft()["origin"] is None
+    assert answers.draft(second)["origin"] == first
+    path = Path(answers.source).parent / "grown.csv"
+    rows = [[*row, "1"] for row in answers.data_of(second)]
+    write_rows(path, [["visits", "churn", "age"], *rows])
+    answers.problems[second]["data"]["source"] = str(path)
+
+    third = describe(answers, second, "外す行を減らせるか")["next"]["problem"]
+    assert answers.problems[third]["source"] == PROBLEM
+    assert {len(row) for row in answers.data_of(third)} == {2}
+    owner = answers.question(PROBLEM)
+    source = {
+        "question": owner["id"],
+        "problem": {**first, "missing": False},
+    }
+    assert owner["source"] is None
+    assert answers.question(second)["source"] == source
+    assert answers.question(third)["source"] == source
+
+    # 元の問題が消えれば, 残っている間の問題から始まる
+    answers.delete(PROBLEM)
+    left = answers.question(third)["source"]
+    assert left["question"] == answers.question(second)["id"]
+    assert left["problem"]["id"] == second
+    assert answers.question(second)["source"]["problem"]["id"] == third
+
+
+@pytest.mark.parametrize("method", ["human", "environment", "fixed"])
+def test_other_evaluation(answers: Carrying, method: str) -> None:
+    """
+    間に挟んだ問いで評価を替えても, 前の評価に使う行を次の問題に渡さず, そのことを理由
+    に書き, 前の評価に戻した次の問いでは同じ行で比べられることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    method: str
+        替えた後の評価の測り方
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    (theme,) = answers.themes()
+    (held,) = theme["evaluations"]
+    options = answers.problems[PROBLEM]["data"]["options"]
+    data = {
+        "source": answers.file_of(second),
+        "loader": "csv",
+        "options": options,
+    }
+    body = {
+        "name": "別の評価",
+        "metric": {"name": "accuracy", "better": "higher"},
+        "method": method,
+        "data": data,
+    }
+    theme = answers.call(
+        "POST", f"/themes/{theme['id']}/evaluations", body, 201
+    )
+    answers.edit(second, evaluation=theme["evaluations"][-1]["id"])
+    answers.results = []
+    done = describe(answers, second, "別の評価でも良いか")
+    third = answers.solve(done)
+    kept = read_rows(held["data"]["source"])
+    rows = answers.data_of(third)
+    assert rows
+    assert not [row for row in rows if row in kept]
+    told = f"前の評価に使う {len(kept)} 行は、渡すデータから除きました。"
+    assert answers.question(third)["passed"]["reason"].endswith(told)
+
+    answers.edit(third, evaluation=held["id"])
+    answers.results = []
+    fourth = answers.solve(describe(answers, third, "元の評価ではどうか"))
+    assert answers.question(fourth)["passed"]["reason"] is None
+    assert answers.data_of(fourth) == rows
+    assert answers.rival(fourth) == "b-1"
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_compared_marks(answers: Carrying, again: bool) -> None:
+    """
+    間に問いを挟んで比べた相手の答えが変わると, 間の問いを「このままでよい」とした後も,
+    比べた問いに見直しの印が残り, その問いを見直すと消えることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    again: bool
+        「このままでよい」とする代わりに, 答えを確定し直すか
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    answers.asked_problems.append(second)
+    third = answers.solve(describe(answers, second, "良くなるか"))
+    answers.settle(third, None, following=None)
+
+    def marks(problem: str) -> list[str]:
+        return [mark["target"] for mark in answers.question(problem)["marks"]]
+
+    first = answers.question(PROBLEM)
+    (basis,) = [
+        item["basis"] for item in answers.question(third)["conclusions"]
+    ]
+    assert basis["compared"] == {"question": first["id"], "conclusion": 1}
+    assert (marks(second), marks(third)) == ([], [])
+
+    answers.show(1)
+    answers.answer(
+        conclusion={**CONCLUSION, "answer": "長く学習し直した"},
+        next_question=None,
+    )
+    assert (marks(second), marks(third)) == (["premise"], ["compared"])
+    answers.keep(second)
+    assert (marks(second), marks(third)) == ([], ["compared"])
+    answers.show(3)
+    if again:
+        answers.settle(third, None, following=None)
+    else:
+        answers.keep(third)
+    assert (marks(second), marks(third)) == ([], [])
 
 
 @pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
@@ -1043,25 +1292,68 @@ def test_edited_premises(answers: Carrying) -> None:
     """
     second = answers.begin()
     third = answers.solve(answers.settle(second, "new"))
-    keys = ("text", "kind", "evaluation", "line", "margin", "compare")
     premises = [
         {"question": answers.question(problem)["id"], "conclusion": 1}
         for problem in (PROBLEM, second)
     ]
     for asked, bundle in ((premises, "b-2"), (premises[:1], "b-1")):
-        (theme,) = answers.themes()
-        question = answers.question(third)
-        answers.call(
-            "PUT",
-            f"/themes/{theme['id']}/questions/{question['id']}",
-            {
-                **{key: question[key] for key in keys},
-                "premises": asked,
-                "problem": third,
-                "revision": theme["revision"],
-            },
-        )
+        answers.edit(third, premises=asked)
         assert answers.rival(third) == bundle
+
+
+def test_moved_premise(answers: Carrying) -> None:
+    """
+    前提を, 引き継いだ問いから後の問いに替えると, さかのぼれば引き継いだ問いに着いても,
+    新しい前提のモデルと比べることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    answers.settle(second, "new", following=None)
+    asked = {"text": "別の道ではどうか", "kind": "usable"}
+    answers.show(1)
+    done = answers.answer(conclusion=None, next_question=asked)
+    branch = answers.solve(done)
+    assert answers.rival(branch) == "b-1"
+    premise = {"question": answers.question(second)["id"], "conclusion": 1}
+    answers.edit(branch, premises=[premise])
+    assert answers.question(branch)["inherited"] is None
+    assert answers.rival(branch) == "b-2"
+
+
+def test_added_premise(answers: Carrying) -> None:
+    """
+    間に問いを挟んで引き継いだモデルとは, 間の問いを前提に残していれば, 前提を足しても
+    比べ続け, 間の問いを外すと比べないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    done = answers.settle(second, "new")
+    middle = done["next"]["problem"]
+    last = answers.solve(describe(answers, middle, "外す行を減らせるか"))
+    assert answers.rival(last) == "b-2"
+    first, between = [
+        {"question": answers.question(problem)["id"], "conclusion": 1}
+        for problem in (PROBLEM, middle)
+    ]
+    for asked, bundle in (([first, between], "b-2"), ([first], "b-1")):
+        answers.edit(last, premises=asked)
+        assert answers.rival(last) == bundle
 
 
 def test_replaced_previous(answers: Carrying) -> None:

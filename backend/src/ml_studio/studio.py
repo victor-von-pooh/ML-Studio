@@ -49,7 +49,7 @@ from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_measures import Measures
 from ml_studio.theme_policies import policy_items
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_records import THEME_NAMES, compares_policies
+from ml_studio.theme_records import THEME_NAMES, learns_policies
 from ml_studio.theme_results import UNREAD_STATE, needs_results, review_state
 from ml_studio.theme_store import (
     Attached,
@@ -573,7 +573,7 @@ def create_studio_api(
         found = await read_results(stages, problem)
         state = (
             await read_policy_state(stages, problem, attached)
-            if attached and compares_policies(attached[0].theme, attached[1])
+            if attached and learns_policies(attached[0].theme, attached[1])
             else review_state(problem, found, attached, parted)
         )
         latest = (overview_results(found), state)

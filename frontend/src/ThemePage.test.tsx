@@ -10,6 +10,7 @@ import {
   PROBLEM,
   SECOND,
   THEME,
+  carriedOf,
   conclusionOf,
   evaluationOf,
   firstOf,
@@ -155,13 +156,13 @@ describe('問いと答えの並び', () => {
   it('問題がまだ無い問いと, 問題が消えた問いは, 問題を作って進める', async () => {
     const made = themeOf({ revision: 'r2' })
     const { sent, actions } = await open(
-      [themeOf({ questions: [firstOf(), secondOf({ problem: null })] })],
+      [themeOf({ questions: [firstOf(), secondOf({ problem: null, ...carriedOf() })] })],
       { [`POST /themes/${THEME}/questions/${SECOND}/problem`]: [[201, made]] },
     )
     expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
     // 何を引き継ぐかを, 作る前に出す
     const carried =
-      /^前の問題の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります。/
+      /^前の問題「需要」の設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）を引き継いだ問題を作ります。/
     expect(within(cards()[1]!).getByText(carried)).toBeInTheDocument()
     expect(within(cards()[0]!).queryByText(carried)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
@@ -171,7 +172,7 @@ describe('問いと答えの並び', () => {
 })
 
 describe('評価に使う行', () => {
-  const waiting = secondOf({ problem: null })
+  const waiting = secondOf({ problem: null, ...carriedOf() })
   const makeUrl = `POST /themes/${THEME}/questions/${SECOND}/problem`
   const make = () => fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
   const taking = /前のモデルが使っていない行を、評価用に取り分けています。/
@@ -264,7 +265,7 @@ describe('評価に使う行', () => {
       questions: [
         firstOf({ conclusions: [conclusion] }),
         secondOf({ passed }),
-        secondOf({ id: 'q3', problem: null }),
+        secondOf({ id: 'q3', problem: null, ...carriedOf() }),
       ],
     })
     const { sent } = await open([theme], {
@@ -278,7 +279,7 @@ describe('評価に使う行', () => {
     // 分析の手順は無く, モデルの定義は引き継がないので, 引き継ぐとは書かない
     expect(
       screen.getByText(
-        /^前の問題の設定と環境を引き継いだ問題を作ります。モデルの定義と学習の設定は/,
+        /^前の問題「需要」の設定と環境を引き継いだ問題を作ります。モデルの定義と学習の設定は/,
       ),
     ).toBeVisible()
     // 環境の場所を替えても, 動かす回数は残す
@@ -436,7 +437,9 @@ describe('見直しが必要な問い', () => {
     const problem = { id: PROBLEM, name: null, missing: true }
     const unkeepable =
       'この答えは、線が 0.5 のときに確定したものです。問題が消されているので、0.4 に届くかは確かめられません。線を 0.5 に戻せば、この答えをそのまま使えます。今の線で確かめるには、次の問いを足してください。'
-    const lost = { ...marked().questions[0]!, problem, unkeepable }
+    // ほかの問いの問題が残っているので, そこから引き継いで作れる
+    const { start } = carriedOf()
+    const lost = { ...marked().questions[0]!, problem, start, unkeepable }
 
     it('このままでよいを選べず, いつの線で決めた答えかと, 次にすることを出す', async () => {
       await open([themeOf({ questions: [lost, secondOf()] })])
@@ -469,7 +472,7 @@ describe('見直しが必要な問い', () => {
         kind: 'describe',
         line: null,
       })
-      const added = { ...secondOf(), problem: null, line: 0.4 }
+      const added = { ...secondOf(), ...carriedOf(), problem: null, line: 0.4 }
       const { sent } = await open([themeOf({ questions: [old, lost] })], {
         [`POST /themes/${THEME}/questions`]: [
           [400, { detail: '問いを足せませんでした。' }],
@@ -524,13 +527,15 @@ describe('見直しが必要な問い', () => {
     })
 
     it('引き継げる問題がテーマに残っていなくても, 分かったことを書いて答える問いを足せる', async () => {
+      const alone = { ...lost, start: null }
       const added = openOf({
         id: SECOND,
         evaluation: lost.evaluation,
+        start: null,
         premises: [{ question: FIRST, conclusion: 1 }],
       })
-      const { sent } = await open([themeOf({ questions: [lost] })], {
-        [`POST /themes/${THEME}/questions`]: [[201, themeOf({ questions: [lost, added] })]],
+      const { sent } = await open([themeOf({ questions: [alone] })], {
+        [`POST /themes/${THEME}/questions`]: [[201, themeOf({ questions: [alone, added] })]],
       })
       expect(screen.getByText(unkeepable)).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
