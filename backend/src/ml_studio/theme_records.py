@@ -977,6 +977,40 @@ def premise_links(theme: Theme) -> dict[str, list[str]]:
     return links
 
 
+def ancestors(theme: Theme, question: Question) -> list[Question]:
+    """
+    前提をさかのぼって着く問いを, 近い順に返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    found: list[Question]
+        直接の前提, その前提の前提の順の問い. 同じ近さでは前提に並べた順で, 2 つの
+        道から着く問いは近いほうに 1 度だけ入れる
+    """
+    found: dict[str, Question] = {}
+    near = [question]
+    while near:
+        asked = [
+            theme.question(premise.question)
+            for item in near
+            for premise in item.premises
+        ]
+        near = []
+        for source in asked:
+            if source is not None and source.id not in found:
+                found[source.id] = source
+                near.append(source)
+
+    return list(found.values())
+
+
 def has_loop(links: Mapping[str, list[str]]) -> bool:
     """
     前提をたどると元の問いに戻る組み合わせがあるかを返す関数

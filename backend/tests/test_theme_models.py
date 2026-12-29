@@ -8,6 +8,7 @@ import pytest
 import yaml
 from test_answers import CONCLUSION, PROBLEM, RESULT, RUN, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
+from test_theme_rows import read_rows
 
 from ml_studio.theme_models import CHANGED_PREVIOUS, NO_NEW, NO_PREVIOUS
 from ml_studio.theme_records import FORMAT_VERSION
@@ -474,6 +475,205 @@ def test_carry_chain(
     assert answers.problems[problem]["source"] == chosen
     assert answers.rival(problem) == f"b-{number}"
     assert answers.draft(problem)["previous"]["id"] == chosen
+
+
+def describe(
+    answers: Carrying, problem: str, following: Optional[str]
+) -> dict[str, Any]:
+    """
+    モデルを作らずに, 「どうなっているか」の問いの答えを確定する関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    problem: str
+        推論の結果が無い問題の識別子
+    following: Optional[str]
+        次の問いの文. 足さなければ None
+
+    Returns
+    ----------
+    done: dict[str, Any]
+        応答の JSON
+    """
+    asked = {"text": following, "kind": "usable"}
+    done = answers.answer(
+        problem,
+        question={"text": "どの行で外すか", "kind": "describe"},
+        conclusion={"answer": "回数の少ない会員で外す"},
+        next_question=asked if following else None,
+    )
+
+    return done
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_through_describe(answers: Carrying, count: int) -> None:
+    """
+    モデルを作らずに答えた問いをいくつ挟んでも, 一番近い前のモデルと, 同じ評価用の行で
+    比べ, そのモデルを作った問題のデータ, 分析の手順, 学習の設定から次の問題が始まる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    count: int
+        挟む問いの数
+
+    Returns
+    ----------
+    None
+    """
+    metric = {"name": "accuracy", "better": "higher"}
+    evaluation = {**answers.draft()["draft"]["evaluation"], "metric": metric}
+    done = answers.answer(evaluation=evaluation)
+    before = done["theme"]["evaluations"]
+    for number in range(count):
+        middle = done["next"]["problem"]
+        done = describe(answers, middle, f"{number} 回目")
+    problem = answers.solve(done)
+
+    seen = answers.draft(problem)
+    assert seen["previous"] == {
+        "id": PROBLEM,
+        "name": "解約の引き止め",
+        "result": RESULT,
+    }
+    assert seen["compares"] is True
+    assert answers.rival(problem) == "b-1"
+    asked = answers.meter.asked[-1][1]
+    (held,) = before
+    assert asked["evaluation"]["data"]["source"] == held["data"]["source"]
+
+    assert answers.problems[problem]["source"] == PROBLEM
+    files = {
+        "path": answers.file_of(problem),
+        "previous": answers.file_of(PROBLEM),
+    }
+    assert answers.carried[-1] == files
+    assert answers.modeled[-1] == {**files, "run": RUN}
+    assert answers.trained[-1] == {**files, "run": RUN}
+
+    # 評価用の行は, 替わらず, 次の問題の学習にも入らない
+    assert done["theme"]["evaluations"] == before
+    question = answers.question(problem)
+    assert question["passed"]["reason"] is None
+    digest = held["set_aside"]["evaluation_digest"]
+    assert question["passed"]["evaluation_digest"] == digest
+    rows = answers.data_of(problem)
+    kept = read_rows(held["data"]["source"])[1:]
+    assert len(kept) > 0
+    assert not [row for row in rows if row in kept]
+
+
+@pytest.mark.parametrize(("pick", "number"), [("previous", 1), ("new", 2)])
+def test_nearest_before_describe(
+    answers: Carrying, pick: str, number: int
+) -> None:
+    """
+    モデルを作らない問いを挟むと, その前の問いで次に引き継ぐと選んだモデルと比べ, 次の
+    問いでも選び直せることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+    pick: str
+        2 つ目の問いで引き継ぐと選んだモデル
+    number: int
+        そのモデルを作った問いの順の番号
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.begin()
+    done = answers.settle(second, pick)
+    done = describe(answers, done["next"]["problem"], "別の条件ではどうか")
+    fourth = answers.solve(done)
+    chosen = answers.asked_problems[number - 1]
+    assert answers.problems[fourth]["source"] == chosen
+    assert answers.rival(fourth) == f"b-{number}"
+
+    fifth = answers.solve(answers.settle(fourth, "previous"))
+    assert answers.problems[fifth]["source"] == chosen
+    assert answers.rival(fifth) == f"b-{number}"
+
+
+def test_through_unattached(answers: Carrying) -> None:
+    """
+    問題の付いていない問いを挟んでも, その前のモデルを作った問題から始まり, テーマの
+    中の関係のない問題からは始まらないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.begin()
+    first = answers.question(PROBLEM)
+    path = f"/themes/{answers.themes()[0]['id']}/questions"
+
+    def ask(text: str, before: str) -> str:
+        theme = answers.call(
+            "POST",
+            path,
+            {
+                "text": text,
+                "kind": "describe",
+                "evaluation": first["evaluation"],
+                "premises": [{"question": before, "conclusion": 1}],
+            },
+            201,
+        )
+        return str(theme["questions"][-1]["id"])
+
+    def send(place: str, **body: Any) -> dict[str, Any]:
+        revision = answers.themes()[0]["revision"]
+        sent = {**body, "revision": revision}
+        return dict(answers.call("POST", f"{path}/{place}", sent, 201))
+
+    middle = ask("どの行で外すか", first["id"])
+    send(f"{middle}/conclusions", answer="若い会員で外す")
+    last = ask("外す行を減らせるか", middle)
+    theme = send(f"{last}/problem")
+    made = theme["questions"][-1]
+    assert answers.problems[made["problem"]["id"]]["source"] == PROBLEM
+    assert made["inherited"] == {
+        "question": first["id"],
+        "problem": PROBLEM,
+        "result": RESULT,
+    }
+    assert made["passed"]["reason"] is None
+
+
+def test_lost_before_describe(answers: Carrying) -> None:
+    """
+    さかのぼった先のモデルの問題が消えていれば, 挟んだ問いの問題から次の問題が始まり,
+    消えたモデルは引き継がないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Carrying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = answers.answer()["next"]["problem"]
+    answers.delete(PROBLEM)
+    done = describe(answers, second, "外す行を減らせるか")
+    third = answers.solve(done)
+    assert answers.problems[third]["source"] == second
+    assert answers.question(third)["inherited"] is None
+    assert answers.draft(third)["previous"] is None
 
 
 @pytest.mark.parametrize("made", [False, True])
