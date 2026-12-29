@@ -3,12 +3,16 @@ import themeNames from '../test/theme-names.json'
 import {
   FIRST,
   NEXT_PROBLEM,
+  OTHER,
   PROBLEM,
   RESULT,
   SECOND,
+  THIRD,
+  backChoiceOf,
   carriedOf,
   evaluationOf,
   firstOf,
+  newChoiceOf,
   numbersOf,
   openConclusionOf,
   openOf,
@@ -31,7 +35,14 @@ import {
   type OpenForm,
 } from './openAnswer'
 import { EMPTY_LINE, EMPTY_NUMBERS, numbersFormOf } from './numbers'
-import { heldEvaluation, takesRows, themeChanges, type Question, type Theme } from './themes'
+import {
+  heldEvaluation,
+  sourceEvaluation,
+  takesRows,
+  themeChanges,
+  type Question,
+  type Theme,
+} from './themes'
 
 const texts = themeNames.number_limits
 const LIMITS = Object.values(texts)
@@ -109,6 +120,64 @@ describe('問題の無い問いに送る内容', () => {
     expect(errors(answered(), {})).toEqual(['nextText'])
     expect(errors(answered(), { nextText: '次', nextKind: 'choose' })).toEqual(['nextCompare'])
     expect(errors(answered(), { answer: '直した答え' })).toEqual([])
+  })
+})
+
+describe('次の問いで測るものを替えるとき', () => {
+  /** モデルを作らずに答えた, 2 つ目の問い (1 つ目の問いの評価を引き継いでいる) */
+  const question = answered({ id: SECOND, line: 3, next_choices: [newChoiceOf(), backChoiceOf()] })
+  const next = (changed: Partial<OpenForm>) =>
+    openBody(question, formOf(question, { nextText: '次', ...changed }), texts).next_question
+
+  it('選んだものを送り, 線は引き継がない. 選ばなければ何も足さない', () => {
+    expect(next({ nextKind: 'usable' })).toEqual({
+      text: '次',
+      kind: 'usable',
+      line: 3,
+      margin: null,
+      compare: [],
+    })
+    expect(next({ nextKind: 'usable', nextMeasure: 'new' })).toMatchObject({
+      line: null,
+      evaluation_choice: 'new',
+    })
+  })
+
+  it('書きかけに残し, もう選べないものは同じ測り方に戻し, 形の違う値は読まない', () => {
+    const theme = openThemeOf({ questions: [question] })
+    const back = backChoiceOf().choice
+    writeOpenDraft(theme, question, { nextText: '次', nextMeasure: back })
+    const read = readOpenDraft(theme, question)
+    expect(read).toEqual({ nextText: '次', nextMeasure: back })
+    expect(openBody(question, formOf(question, read), texts).next_question).toMatchObject({
+      evaluation_choice: back,
+    })
+    const left = answered({ ...question, next_choices: [newChoiceOf()] })
+    const sent = openBody(left, formOf(left, read), texts).next_question
+    expect(sent).not.toHaveProperty('evaluation_choice')
+    writeOpenDraft(theme, question, { nextMeasure: 3 } as unknown as Partial<OpenForm>)
+    expect(readOpenDraft(theme, question)).toEqual({})
+  })
+
+  it('同じ文でも違うものを測る問いなら, 残ったとはみなさず, 書きかけも外さない', () => {
+    const sent = openBody(question, formOf(question, { nextText: '次', nextMeasure: 'new' }), texts)
+    const now = (choice: string | null) =>
+      openThemeOf({
+        questions: [
+          question,
+          openOf({
+            id: THIRD,
+            text: '次',
+            evaluation_choice: choice,
+            premises: [{ question: SECOND, conclusion: 1 }],
+          }),
+        ],
+      })
+    expect(savedNext(question, sent, true, now('new'))).toBe(THIRD)
+    expect(savedNext(question, sent, true, now(null))).toBeUndefined()
+    writeOpenDraft(now(null), question, { nextText: '次', nextMeasure: 'new' })
+    expect(readOpenDraft(now(null), question)).toEqual({ nextText: '次', nextMeasure: 'new' })
+    expect(readOpenDraft(now('new'), question)).toEqual({})
   })
 })
 
@@ -255,6 +324,23 @@ describe('これから付ける問題', () => {
     expect(held({ evaluation: id, start: null })).toBe(id)
     expect(held({})).toBeUndefined()
     expect(held({ start: null })).toBeUndefined()
+  })
+
+  it('引き継ぐ元の問題の評価は, 元の問いのものを先に見て, 外れていればこれから付ける問題のものにする', () => {
+    const { id } = evaluationOf()
+    const held = (changed: Partial<Question>) => sourceEvaluation(theme(), following(changed))?.id
+    expect(held(carriedOf())).toBe(id)
+    // 別のものを測る問いでも, 引き継ぐデータと取り分ける行は, 元の問題のもの
+    expect(held({ ...carriedOf(), start: { kind: 'carried', evaluation: null } })).toBe(id)
+    expect(held({ ...carriedOf(), source: null })).toBe(id)
+    expect(held({})).toBeUndefined()
+    expect(held({ start: null })).toBeUndefined()
+    // 元の問いの評価と, 戻る先の評価が違うとき
+    const both = theme()
+    both.evaluations.push(evaluationOf({ id: OTHER }))
+    const back = { ...carriedOf(), start: { kind: 'carried', evaluation: OTHER } } as const
+    expect(sourceEvaluation(both, back)?.id).toBe(id)
+    expect(sourceEvaluation(both, { ...back, source: null })?.id).toBe(OTHER)
   })
 
   it('問いに評価が無くても, 引き継ぐ評価で行を取り分けることが分かる', () => {

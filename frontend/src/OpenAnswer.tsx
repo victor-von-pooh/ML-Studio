@@ -24,7 +24,7 @@ import {
   type OpenForm,
   type OpenSent,
 } from './lib/openAnswer'
-import { latestOf, themeChanges, type Question, type Theme } from './lib/themes'
+import { latestOf, nextChoiceOf, themeChanges, type Question, type Theme } from './lib/themes'
 import { NumbersFields, PremiseTablesView } from './Numbers'
 import {
   Alert,
@@ -32,10 +32,12 @@ import {
   Field,
   KindField,
   LINK,
+  NextMeasureField,
   NextWayField,
   PRIMARY,
   SECONDARY,
   TextArea,
+  UnmakableNote,
 } from './ThemeParts'
 
 // 問題を付けずに, 分かったことを書いて問いに答える欄. モデルを作る前の問い (今どうなっているかなど) に答えて,
@@ -95,7 +97,8 @@ export function OpenAnswerForm({
   const [short, setShort] = useState(asking && same)
   if (short && !same) setShort(false)
   const asks = form.nextText.trim() !== ''
-  const making = makingText(theme, question, '次の問い')
+  const measure = nextChoiceOf(question.next_choices, form.nextMeasure)
+  const making = makingText(theme, measure ?? question, '次の問い')
   // 引き継ぐ元の問題が全て消えていると, 問題は作れない
   const way = making === null ? 'question' : wayOf(form)
   const makes = asks && way === 'problem'
@@ -265,10 +268,17 @@ export function OpenAnswerForm({
                 onChange={(nextCompare) => change({ nextCompare })}
               />
             )}
+            <NextMeasureField
+              theme={theme}
+              question={question}
+              choices={question.next_choices}
+              chosen={form.nextMeasure}
+              left={form.nextKind === 'usable' && question.line !== null ? '線' : null}
+              disabled={busy}
+              onChange={(nextMeasure) => change({ nextMeasure })}
+            />
             {making === null ? (
-              <p className="text-[13px] text-ink-2">
-                前の問題が残っていないので、次の問いの問題は作れません。問いだけを足します。
-              </p>
+              <UnmakableNote />
             ) : (
               <NextWayField
                 value={way}

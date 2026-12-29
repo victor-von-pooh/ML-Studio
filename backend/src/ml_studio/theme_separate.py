@@ -12,6 +12,10 @@
 
 画像や音声のフォルダと, 画像と正解の領域の組では, ファイルの中身が同じかだけで見分け
 る. 分けるのも, ファイルを置き直すだけなので, ここで行う
+
+問いの評価に使う行だけでなく, テーマのほかの評価に使う行も見る (theme_held). 入ったま
+ま学習すると, 後の問いでその評価に戻ったときに比べられない. 何で測るかがまだ決まってい
+ない問いでも同じ
 """
 
 import asyncio
@@ -47,10 +51,30 @@ from ml_studio.theme_folders import (
     is_folder,
     is_root_table,
 )
+from ml_studio.theme_held import (
+    KEPT_HELD,
+    LEFT_IN,
+    UNKNOWN_HELD,
+    Cleared,
+    clear_held,
+    drop_written,
+    held_evaluations,
+    hold_source,
+    is_clear,
+    kept_record,
+    left_text,
+    named,
+    settle_rest,
+    told_passed,
+    unsaid,
+    without_held,
+)
 from ml_studio.theme_numbers import write_rest
 from ml_studio.theme_pairs import (
+    EVALUATION_ENDING,
     IMAGES,
     MASKS,
+    REST_ENDING,
     data_items,
     pair_name,
     pair_of,
@@ -59,27 +83,34 @@ from ml_studio.theme_pairs import (
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    Evaluation,
     EvaluationData,
     Passed,
     Question,
     Separated,
     SetAside,
     Theme,
+    ancestors,
+    held_digests,
+    previous_question,
 )
 from ml_studio.theme_reports import unsure_text
-from ml_studio.theme_results import used_evaluation
+from ml_studio.theme_results import is_first, used_evaluation
 from ml_studio.theme_rows import (
+    NO_RESULT,
+    OTHER_DATA,
     REPLACED,
     ROWS_LOADER,
     SET_ASIDE_SECONDS,
     Handed,
     Unmatched,
+    is_gone,
+    own_model,
     pick_rows,
     problem_file,
     takes_data,
     used_bundle,
     whole,
-    without_held,
 )
 from ml_studio.theme_store import (
     StoredTheme,
@@ -109,8 +140,8 @@ NOT_SEPARATED = (
 # きの文. 入っていないときと同じに黙っていると, 入ったまま学習しても気付けない
 UNREAD_HELD = (
     "この問題のデータの場所が分からないか、読めないので、評価用の行が入っているかを"
-    "確かめられません。入ったまま学習すると、前のモデルと正しく比べられません。問題の"
-    "設定で、データを確かめてください。"
+    "確かめられません。入ったまま学習したモデルは、その評価では正しく比べられません。"
+    "問題の設定で、データを確かめてください。"
 )
 
 # 直下に正解の表があるフォルダでは, 表の行も分ける必要があるので, ここでは除かない. そ
@@ -130,11 +161,6 @@ OWN_FOLDERS = (
     "直してください。"
 )
 
-# フォルダを分けたときの, 2 つのフォルダの名前の終わり (推論の段階が取り分けるときと
-# 同じ)
-EVALUATION_ENDING = "_evaluation"
-REST_ENDING = "_rest"
-
 # データは替えたのに, 使えるデータの列の答えを戻せなかったときの文
 COLUMNS_RESET = (
     "評価用の行は除きましたが、使わないと決めていた列が、使う列に戻っています。"
@@ -149,7 +175,15 @@ COLUMNS_RESET = (
 # reason に理由. unsure は, 新しい行か, 評価に使う行の値が変わったものかを見分けられ
 # ない行の数. unit はデータの数え方. replaced は, 引き継いだ残りの行とも, 評価に使う行を
 # 除いた後とも違うデータか. unread は, 問題のデータを読めず, 入っているかを確かめられな
-# いか
+# いか. ここまでは問いの評価に使う行のことで (total だけは, 見た評価の全ての合計),
+# cleared は, そこからテーマのほかの評価に使う行も除いたデータ (入っていなければ None),
+# left は, ほかの評価に使う行を除けない理由, digest は分けたデータの中身の値. own は, 推論
+# の段階に分けてもらえないので, 問いの評価に使う行も中身で見分けて, cleared で除いた行の
+# 数 (分けてもらえたか, 理由があって 1 行も除けなければ None). failed は, 推論の段階が答え
+# なくて, 問いの評価に使う行が入っているかを確かめられなかったか. seen は, 入っていないか
+# を見た評価の行の中身の値. said は, 問いの記録と同じデータのときの, 記録に書いてある理由
+# (passed の left). doubts は, 中身で見分けた後も, 問いの評価に使う行が残っているかもしれ
+# ない理由
 class Found(NamedTuple):
     separated: Optional[Separated]
     total: int
@@ -161,14 +195,25 @@ class Found(NamedTuple):
     unit: str = ROWS
     replaced: bool = False
     unread: bool = False
+    cleared: Optional[Cleared] = None
+    left: tuple[str, ...] = ()
+    digest: str = ""
+    own: Optional[int] = None
+    failed: bool = False
+    seen: frozenset[str] = frozenset()
+    said: Optional[str] = None
+    doubts: tuple[str, ...] = ()
 
 
-# 評価に使う行を取り分けた問い. used は取り分けた行の表, made は取り分けた記録
+# 評価に使う行を除いて学習する問い. used は問いの評価に取り分けた行の表, made は取り分け
+# た記録 (その行がこの問題のデータに入っていてよければ, どちらも None), others は, 行を
+# 取り分けたほかの評価
 class Asked(NamedTuple):
     stored: StoredTheme
     question: Question
-    used: EvaluationData
-    made: SetAside
+    used: Optional[EvaluationData]
+    made: Optional[SetAside]
+    others: list[Evaluation]
 
     def unit(self) -> str:
         """
@@ -183,7 +228,88 @@ class Asked(NamedTuple):
         unit: str
             data_unit の値
         """
-        return data_unit(self.used)
+        return data_unit(self.used or self.others[0].data)
+
+    def is_clean(self, digest: str) -> bool:
+        """
+        問題のデータが, 問いの評価に使う行を除いた残りの行のままかを返す関数
+
+        Parameters
+        ----------
+        digest: str
+            問題のデータの data_digest の値
+
+        Returns
+        ----------
+        clean: bool
+            取り分けたときの残りの行か, 除き直した残りの行 (is_separated) なら True.
+            問いの評価に使う行を見ない問いでは False
+        """
+        made = self.made
+        clean = made is not None and (
+            digest == made.rest_digest
+            or is_separated(self.question, made, digest)
+        )
+
+        return clean
+
+    def is_handed(self) -> bool:
+        """
+        テーマのデータを渡したか, 評価に使う行を除いたことのある問題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        handed: bool
+            問いに, その記録があれば True. 使う人がデータを入れた問題なら False
+        """
+        question = self.question
+        handed = (
+            question.passed is not None or question.held_digests is not None
+        )
+
+        return handed
+
+    def is_told(self, digest: str) -> bool:
+        """
+        問題のデータに残った行のことを, 問いの記録 (passed の left) に書いてあるかを返
+        す関数
+
+        Parameters
+        ----------
+        digest: str
+            問題のデータの data_digest の値
+
+        Returns
+        ----------
+        told: bool
+            問いに残した記録 (passed の rest_digest) と同じ中身のデータなら True
+        """
+        passed = self.question.passed
+        told = passed is not None and passed.rest_digest == digest
+
+        return told
+
+    def is_fresh(self, digest: str) -> bool:
+        """
+        問題のデータが, 渡したか, 行を除いて替えたときのままかを返す関数
+
+        Parameters
+        ----------
+        digest: str
+            問題のデータの data_digest の値
+
+        Returns
+        ----------
+        fresh: bool
+            残りの行のまま (is_clean) か, 問いに残した記録と同じ (is_told) なら True
+        """
+        fresh = self.is_clean(digest) or self.is_told(digest)
+
+        return fresh
 
 
 def held_view(found: Optional[Found]) -> dict[str, Any]:
@@ -203,8 +329,10 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
         (足した列の名前), reason (足した列があるのに, 評価に使う行に値を入れら
         れない理由か, 評価に使う行をフォルダから除けない理由), unsure (このまま学
         習しても, 良くなったとは言い切れない理由か, 評価に使う行が入っているかを確か
-        められない理由と, 次にすること), unit (データの数え方), replaced (引き継い
-        だ残りの行とも, 評価に使う行を除いた後とも違うデータか)
+        められない理由と, 次にすることか, 評価に使う行を除けない理由のうち, 問いの記録
+        にまだ書いていないもの), unit (データの数え方), replaced (引き継いだ残りの行と
+        も, 評価に使う行を除いた後とも違うデータか). rows, total, others は, 問いの評価
+        とほかの評価の合計
     """
     unit = found.unit if found else ROWS
     unsure = (
@@ -212,33 +340,33 @@ def held_view(found: Optional[Found]) -> dict[str, Any]:
     )
     if found is not None and found.unread:
         unsure = worded(UNREAD_HELD, unit)
-    replaced = found is not None and found.replaced
-    if found is None or found.separated is None:
+    left = unsaid(found.left, found.said) if found else []
+    if left:
+        unsure = f"{unsure or ''}{left_text(left, unit)}"
+    record = found.separated if found else None
+    cleared = found.cleared if found else None
+    reason = None
+    if found is not None and record is None:
         # 列を足していないなら, 取り分けたままの行で測れるので知らせない. フォルダ
         # では, 除けないまま学習すると測れる件が減るので知らせる
-        told = found is not None and (found.columns or found.unit != ROWS)
-        reason = found.reason if found and told else None
-        return {
-            "rows": 0,
-            "total": found.total if found else 0,
-            "others": 0,
-            "rest_rows": 0,
-            "columns": found.columns if found else [],
-            "reason": reason,
-            "unsure": unsure,
-            "unit": unit,
-            "replaced": replaced,
-        }
+        reason = found.reason if found.columns or unit != ROWS else None
+    own = (found.held, found.others) if found and record else (0, 0)
+    fellow = (
+        (cleared.dropped - cleared.others, cleared.others)
+        if cleared
+        else (0, 0)
+    )
+    rest = record.rest_rows if record else 0
     view = {
-        "rows": found.held,
-        "total": found.total,
-        "others": found.others,
-        "rest_rows": found.separated.rest_rows,
-        "columns": found.columns,
-        "reason": None,
+        "rows": own[0] + fellow[0],
+        "total": found.total if found else 0,
+        "others": own[1] + fellow[1],
+        "rest_rows": cleared.rest if cleared else rest,
+        "columns": found.columns if found else [],
+        "reason": reason,
         "unsure": unsure,
         "unit": unit,
-        "replaced": replaced,
+        "replaced": found is not None and found.replaced,
     }
 
     return view
@@ -616,7 +744,7 @@ def passed_record(record: Separated, held: int) -> Passed:
     record: Separated
         除き直した記録
     held: int
-        除いた評価に使う行の数
+        除いた評価に使う行の数. 1 行も入っていなければ 0
 
     Returns
     ----------
@@ -625,7 +753,7 @@ def passed_record(record: Separated, held: int) -> Passed:
     """
     passed = Passed(
         evaluation_digest=record.set_aside_digest,
-        evaluation_rows=held,
+        evaluation_rows=held or None,
         rest_rows=record.rest_rows,
         excluded_rows=0,
     )
@@ -735,7 +863,7 @@ class Separating:
 
     async def asked(self, problem: str) -> Optional[Asked]:
         """
-        問題の付いた, 評価に使う行を取り分けた問いを読む関数
+        問題の付いた問いと, その学習に入れない行を取り分けた評価を読む関数
 
         Parameters
         ----------
@@ -745,24 +873,44 @@ class Separating:
         Returns
         ----------
         asked: Optional[Asked]
-            問題の付いた問い. 付いていないか, 問いの評価が取り分けた行で測るも
-            のでないか, この問題のデータから取り分けたものなら None
+            問題の付いた問い. 付いていないか, 学習に入れない行を取り分けた評価が無
+            ければ None
         """
         attached = await run_in_threadpool(self.store.attached, problem)
-        evaluation = used_evaluation(*attached) if attached else None
-        if attached is None or evaluation is None:
+        if attached is None or attached[0].theme is None:
             return None
-        used, made = evaluation.data, evaluation.set_aside
-        # 取り分けた元の問題のデータに評価に使う行が入っているのは当たり前. 取り分け
-        # た後に, 人の目で見る評価などに替えていれば, 行では比べない
-        if (
-            used is None
-            or made is None
-            or made.problem == problem
-            or evaluation.method != "fixed"
-        ):
+        stored, question = attached
+        theme = open_theme(stored, None)
+        # 取り分けた元の問題のデータに, 評価に使う行が入っているのは当たり前. 後の問い
+        # のデータから取り分けた行も, 元をたどればこの問題のデータにある. ただし, 取り分
+        # けた後にデータを渡した問題では, 除いてある
+        dropped = question.held_digests or ()
+        sources = {problem} | {
+            item.problem
+            for item in theme.questions
+            if question.id in {before.id for before in ancestors(theme, item)}
+        }
+        evaluation = used_evaluation(stored, question)
+        used = evaluation.data if evaluation else None
+        made = evaluation.set_aside if evaluation else None
+        # 取り分けた後に, 人の目で見る評価などに替えていれば, 行では比べないので, 知ら
+        # せない
+        fixed = evaluation is not None and evaluation.method == "fixed"
+        own = used is not None and made is not None and made.problem != problem
+        if not (fixed and own):
+            used, made = None, None
+        others = [
+            item
+            for item in held_evaluations(theme, evaluation)
+            if item.set_aside
+            and (
+                item.set_aside.problem not in sources
+                or item.set_aside.evaluation_digest in dropped
+            )
+        ]
+        if made is None and not others:
             return None
-        asked = Asked(*attached, used, made)
+        asked = Asked(stored, question, used, made, others)
 
         return asked
 
@@ -792,31 +940,205 @@ class Separating:
         if await self.asked(problem) is None:
             return None
         async with self.looking[problem]:
-            read = await problem_rows(self.problems, problem)
+            rows = await problem_rows(self.problems, problem)
             # 除くときは記録を先に残すので, データの後に記録を読めば, 替えてい
             # る途中でも, 除いた後のデータを入っていると取り違えない
             asked = await self.asked(problem)
             if asked is None:
                 return None
-            if read is None:
+            if rows is None:
+                if asked.made is None and not asked.is_handed():
+                    return None
                 return await self.unread(problem, asked.unit())
-            stored, question, used, made = asked
-            data, digest, _ = read
-            if digest == made.rest_digest:
+            digest, passed = rows.digest, asked.question.passed
+            theme = open_theme(asked.stored, None)
+            # 渡すか除くときに見た評価に, 除けない行があれば, 問いの記録から出る
+            seen = asked.question.held_digests if asked.is_told(digest) else ()
+            others = [
+                item
+                for item in asked.others
+                if item.set_aside
+                and item.set_aside.evaluation_digest not in (seen or ())
+                and not is_clear(theme, item.set_aside, digest)
+            ]
+            # 渡したデータの分からない問いでは, 替わったとは言えない
+            replaced = not asked.is_fresh(digest) and (
+                asked.made is not None
+                or (passed is not None and passed.rest_digest is not None)
+            )
+            untouched = asked.made is None or digest == asked.made.rest_digest
+            if untouched and not (others or replaced):
                 return None
-            options = json.dumps(data.options, sort_keys=True, default=str)
-            key = (made.evaluation_digest, digest, options)
-            before = self.known.get(problem)
-            if before is not None and before[0] == key and is_left(before[1]):
-                return before[1]
-            if is_separated(question, made, digest):
-                found = await left_rows(question, made, used, read)
-            else:
-                found = await split_rows(
-                    self.problems, self.store, stored, made, used, read
-                )
-                found = found._replace(replaced=True)
+            found = await self.split(problem, asked, others, rows)
+        taken = (asked.made, *(item.set_aside for item in asked.others))
+        found = found._replace(
+            replaced=replaced,
+            seen=frozenset(item.evaluation_digest for item in taken if item),
+            said=passed.left if passed and asked.is_told(digest) else None,
+        )
+
+        return found
+
+    async def split(
+        self,
+        problem: str,
+        asked: Asked,
+        others: list[Evaluation],
+        rows: ProblemRows,
+    ) -> Found:
+        """
+        問題のデータを, 評価に使う行と残りの行に分ける関数
+
+        前に分けたものと, データも評価に使う行も同じなら, 前の結果を返す. 画面を開くた
+        びに中身を見比べると, 大きな表では遅い
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        asked: Asked
+            問題の付いた問い
+        others: list[Evaluation]
+            asked の others のうち, 行が入っているかもしれないもの
+        rows: ProblemRows
+            問題のデータ
+
+        Returns
+        ----------
+        found: Found
+            問いの評価に使う行を分け (split_own), 残りの行からほかの評価に使う行を除
+            いた (clear_held) 結果
+
+        Raises
+        ----------
+        Unmatched
+            推論の段階が答えなくて, ほかの評価に使う行も入っていない場合
+        StageError
+            推論の段階が答えないか, 時間内に終わらなくて, ほかの評価に使う行も入ってい
+            ない場合
+        """
+        made, digest = asked.made, rows.digest
+        theme = open_theme(asked.stored, None)
+        taken = [
+            item.set_aside.evaluation_digest
+            for item in others
+            if item.set_aside
+        ]
+        options = json.dumps(rows.data.options, sort_keys=True, default=str)
+        own = made.evaluation_digest if made else ""
+        # 行を取り分けたモデルの問題を問いから外したり戻したりすると, 分け方が替わる
+        origin = own_model(theme, made.problem) if made else None
+        model = origin.result if origin else ""
+        handed = asked.is_handed()
+        key = (own, model, str(handed), *taken, digest, options)
+        before = self.known.get(problem)
+        if before is not None and before[0] == key and is_left(before[1]):
+            return before[1]
+        failure: Optional[Exception] = None
+        try:
+            found = await self.split_own(asked, rows)
+        except (Unmatched, StageError) as error:
+            failure = error
+            found = Found(None, 0, 0, [], unit=asked.unit(), failed=True)
+        record = found.separated
+        if record is not None:
+            rows = ProblemRows(record.rest, record.rest_digest, rows.targets)
+        # 使う人が入れたデータでは, 見つからない行を, 値が変わったせいとは言えない
+        cleared, left = await clear_held(
+            self.store,
+            theme,
+            others,
+            rows,
+            found.cleared,
+            None if handed else [],
+        )
+        counts = [
+            item.set_aside.evaluation_rows for item in others if item.set_aside
+        ]
+        found = found._replace(
+            total=found.total + sum(counts),
+            cleared=cleared,
+            left=(*found.left, *left),
+            digest=digest,
+        )
+        if failure is None:
             self.known[problem] = (key, found)
+        elif cleared is None:
+            raise failure
+
+        return found
+
+    async def split_own(self, asked: Asked, rows: ProblemRows) -> Found:
+        """
+        問題のデータから, 問いの評価に使う行を分ける関数
+
+        推論の段階に分けてもらえず, その理由も画面に出ないときは, 中身で見分けて除く
+        (clear_held). 比べられるようにはならなくても, 黙って残すと, その行で学習する
+
+        Parameters
+        ----------
+        asked: Asked
+            問題の付いた問い
+        rows: ProblemRows
+            問題のデータ
+
+        Returns
+        ----------
+        found: Found
+            left_rows か split_rows の値. 中身で見分けたときは, own と cleared と left
+            も入れたもの. 問いの評価に使う行を見ないか, 取り分けたときの残りの行のまま
+            なら, 数の無い結果
+
+        Raises
+        ----------
+        Unmatched
+            推論の段階が, 行を取り分けたモデルを答えない場合
+        StageError
+            推論の段階が答えないか, 時間内に終わらない場合
+        """
+        stored, question, used, made, _ = asked
+        evaluation = used_evaluation(stored, question)
+        found = Found(None, 0, 0, [], unit=asked.unit())
+        if (
+            used is None
+            or made is None
+            or evaluation is None
+            or rows.digest == made.rest_digest
+        ):
+            return found
+        if is_separated(question, made, rows.digest):
+            return await left_rows(question, made, used, rows)
+        try:
+            found = await split_rows(
+                self.problems, self.store, stored, made, used, rows
+            )
+        except (Unmatched, StageError) as error:
+            if not is_gone(error):
+                raise
+            found = found._replace(total=made.evaluation_rows)
+        if found.separated or found.columns:
+            return found
+        if found.unit != ROWS and found.reason:
+            return found
+        doubts: list[str] = []
+        cleared, left = await clear_held(
+            self.store,
+            open_theme(stored, None),
+            [evaluation],
+            rows,
+            None,
+            doubts,
+        )
+        if not found.unsure:
+            # 数があれば, 見分けられない行のことは, 別の文 (unsure) から出る
+            left.extend(doubts)
+        found = found._replace(
+            cleared=cleared,
+            left=tuple(left),
+            # 除けない理由があって 1 行も除いていなければ, 残っているとみなす
+            own=cleared.dropped if cleared else None if left else 0,
+            doubts=tuple(doubts),
+        )
 
         return found
 
@@ -874,53 +1196,239 @@ class Separating:
         asked = await self.asked(problem)
         if asked is None:
             raise ThemeError(409, NOTHING_HELD)
-        stored, question = asked.stored, asked.question
+        stored, unit = asked.stored, asked.unit()
         async with self.problems.making[stored.id]:
             try:
                 found = await self.look(problem)
             except (Unmatched, StageError) as error:
-                words = worded(NOT_SEPARATED, asked.unit())
-                raise ThemeError(502, words) from error
-            if found is None or found.separated is None:
+                raise ThemeError(502, worded(NOT_SEPARATED, unit)) from error
+            if found is not None and found.failed:
+                # 一部だけを除くと, 問いの評価に使う行が残ったことに気付けない
+                raise ThemeError(502, worded(NOT_SEPARATED, unit))
+            if found is None or not (found.separated or found.cleared):
                 reason = found.reason if found else None
                 if found is not None and found.unread:
-                    reason = worded(UNREAD_HELD, asked.unit())
-                raise ThemeError(
-                    409, reason or worded(NOTHING_HELD, asked.unit())
-                )
-            place = self.store.rows_place(stored.id)
-            settled = await run_in_threadpool(
-                settle_rows, found.separated, place
-            )
+                    reason = worded(UNREAD_HELD, unit)
+                elif found is not None and found.left:
+                    reason = reason or left_text(list(found.left), unit)
+                raise ThemeError(409, reason or worded(NOTHING_HELD, unit))
+            handed = await self.settle(problem, found)
+            rest = handed.data
+            if rest is None:
+                raise ThemeError(409, worded(NOTHING_HELD, unit))
             try:
-                await run_in_threadpool(
-                    self.store.separate,
-                    stored.id,
-                    question.id,
-                    problem,
-                    settled,
-                    passed_record(settled, found.held),
+                await replace_data(self.problems, problem, rest)
+                taken = await takes_data(self.problems, problem, problem, rest)
+            except StageError as error:
+                raise ThemeError(502, worded(NOT_SEPARATED, unit)) from error
+            if not taken:
+                place = Path(rest.source)
+                if handed.separated is None:
+                    # 記録に残さない表は後で消えるので, 段階が写したものの場所を出す
+                    rows = await problem_rows(self.problems, problem)
+                    place = Path(rows.data.source) if rows else place
+                raise ThemeError(
+                    409, OWN_FOLDERS.format(place / IMAGES, place / MASKS)
                 )
-            except BaseException:
+            if found.cleared is not None and handed.separated is None:
+                # 段階が写したので, 記録に残さない表はもう要らない
+                await run_in_threadpool(drop_written, found.cleared)
+
+        return found._replace(replaced=False)
+
+    async def settle(self, problem: str, found: Found) -> Handed:
+        """
+        評価に使う行を除いたことを問いに記録し, 問題に渡す残りの行を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        found: Found
+            除く行のある, 分けた結果 (look の値)
+
+        Returns
+        ----------
+        handed: Handed
+            settle_found の値
+
+        Raises
+        ----------
+        ThemeError
+            分けている間に問いの問題か評価が替わっていれば 409, 表を移せなければ 500.
+            ほかは ThemeStore.separate と同じ場合
+        """
+        asked = await self.asked(problem)
+        if asked is None:
+            raise ThemeError(409, NOTHING_HELD)
+        theme_id = asked.stored.id
+        places = [self.store.rows_place(theme_id) for _ in range(2)]
+        try:
+            handed = await run_in_threadpool(
+                settle_found, asked, found, (places[0], places[1])
+            )
+            await run_in_threadpool(
+                self.store.separate,
+                theme_id,
+                asked.question.id,
+                problem,
+                handed.separated,
+                handed.passed or Passed(),
+                found.seen,
+            )
+        except BaseException:
+            for place in places:
                 await run_in_threadpool(
                     shutil.rmtree, place, ignore_errors=True
                 )
-                raise
-            try:
-                await replace_data(self.problems, problem, settled.rest)
-                taken = await takes_data(
-                    self.problems, problem, problem, settled.rest
-                )
-            except StageError as error:
-                words = worded(NOT_SEPARATED, asked.unit())
-                raise ThemeError(502, words) from error
-            if not taken:
-                rest = Path(settled.rest.source)
-                raise ThemeError(
-                    409, OWN_FOLDERS.format(rest / IMAGES, rest / MASKS)
-                )
+            raise
 
-        return found._replace(replaced=False)
+        return handed
+
+
+def excluded_count(made: Optional[SetAside], found: Found) -> int:
+    """
+    問題のデータから除いた結果で, 評価にも残りの行にも入っていない行を数える関数
+
+    Parameters
+    ----------
+    made: Optional[SetAside]
+        問いの評価に使う行を取り分けた記録. 無ければ None
+    found: Found
+        除く行のある, 分けた結果
+
+    Returns
+    ----------
+    count: int
+        取り分ける前と同じデータを, 取り分けたときと同じに分けたなら, そのときどちらに
+        も入れなかった行 (重複など) の数. 新しい行を足してあるなど, その行が残りの行に
+        入っているかもしれなければ 0
+    """
+    if made is None or found.digest != made.original_digest:
+        return 0
+    record, taken = found.separated, made.evaluation_rows + made.excluded_rows
+    same = record.rest_rows == made.rest_rows if record else found.own == taken
+    count = made.excluded_rows if same else 0
+
+    return count
+
+
+def kept_reason(asked: Asked, found: Found) -> str:
+    """
+    問いの評価に使う行を分けられず, 問題のデータに残したことと, その理由を文にする関数
+
+    Parameters
+    ----------
+    asked: Asked
+        問題の付いた問い
+    found: Found
+        ほかの評価に使う行だけを除ける, 分けた結果
+
+    Returns
+    ----------
+    words: str
+        残っている行の数か, 入っているかを見分けられないことと, 分けられない理由. 理由
+        は, 知らせ (held_view の reason) と同じ文のまま入れる
+    """
+    unit, reason = asked.unit(), found.reason or ""
+    evaluation = used_evaluation(asked.stored, asked.question)
+    if evaluation is None or (reason and unit != ROWS):
+        # フォルダの理由には, 入っている数も書いてある
+        return reason
+    kept = worded(KEPT_HELD if found.held else UNKNOWN_HELD, unit)
+    words = kept.format(named(evaluation), f"{found.held:,}")
+
+    return f"{words}{reason}"
+
+
+def settle_found(
+    asked: Asked, found: Found, places: tuple[Path, Path]
+) -> Handed:
+    """
+    問題のデータから除いた結果を, 問いに残す記録にする関数
+
+    Parameters
+    ----------
+    asked: Asked
+        問題の付いた問い
+    found: Found
+        除く行のある, 分けた結果
+    places: tuple[Path, Path]
+        問いの評価に使う行を分けた表と, ほかの評価に使う行も除いた残りの行の表を移すフ
+        ォルダ (まだ無いもの)
+
+    Returns
+    ----------
+    handed: Handed
+        問題のデータにする残りの行と, 問いに残す記録
+
+    Raises
+    ----------
+    ThemeError
+        表を移せない場合は 500
+    """
+    question, unit, cleared = asked.question, asked.unit(), found.cleared
+    before, left = question.passed or Passed(), list(found.left)
+    told = asked.is_told(found.digest)
+    fresh = asked.is_fresh(found.digest)
+    excluded = {"excluded_rows": excluded_count(asked.made, found)}
+    empty = {"dropped_rows": None, "left": None}
+    if found.separated is not None:
+        own = settle_rows(found.separated, places[0])
+        passed = passed_record(own, found.held).model_copy(update=excluded)
+        if before.evaluation_digest == passed.evaluation_digest:
+            # 問題を作ったときに除いて渡した, 評価に使う行の数は書き換えない
+            changed = {**empty, **excluded, "rest_rows": own.rest_rows}
+            passed = before.model_copy(update=changed)
+        handed = Handed(own.rest, passed, own)
+        rows = ProblemRows(own.rest, own.rest_digest, ())
+        known = clean = True
+    else:
+        clean = asked.is_clean(found.digest)
+        separated = question.separated if clean else None
+        if separated and separated.rest_digest != found.digest:
+            separated = None
+        # 問いの記録と同じデータからさらに除くのなら, 前に除いた行の数に足す
+        passed = before.model_copy(update={} if told else empty)
+        known = asked.made is None or fresh or found.own is not None
+        if not known or (found.doubts and not fresh):
+            # 問いの評価に使う行が残っているか, 残っているかもしれないのに, 除いて渡した
+            # とは書けない
+            names = ("evaluation_digest", "evaluation_rows", "rest_rows")
+            gone = dict.fromkeys((*names, "excluded_rows"))
+            passed = passed.model_copy(update=gone)
+            if found.columns or (unit != ROWS and found.reason):
+                left.insert(0, kept_reason(asked, found))
+            left = [*unsaid(found.doubts, "".join(left)), *left]
+        elif not fresh and before.evaluation_digest is not None:
+            passed = passed.model_copy(update=excluded)
+        handed, rows = Handed(None, passed, separated), None
+    record = handed.separated
+    if cleared is not None:
+        evaluation = used_evaluation(asked.stored, question)
+        record = kept_record(evaluation, handed, cleared) if clean else None
+        if record is not None and cleared.made:
+            cleared = settle_rest(cleared, places[1])
+            record = record.model_copy(update={"rest": cleared.rows.data})
+        rows = cleared.rows
+        dropped = handed.passed.dropped_rows if handed.passed else None
+        # 問いの評価に使う行の数があれば, ほかの評価の数には足さない
+        owned = handed.passed.evaluation_digest if handed.passed else None
+        counted = (found.own or 0) if owned else 0
+        cleared = cleared._replace(
+            dropped=cleared.dropped + (dropped or 0) - counted
+        )
+    if fresh and before.left:
+        said = before.left.removesuffix(worded(LEFT_IN, unit))
+        left = [said, *unsaid(left, before.left)]
+    given = told_passed(
+        handed.passed,
+        rows if known else None,
+        cleared,
+        left_text(left, unit) if left else None,
+    )
+
+    return Handed(rows.data if rows else None, given, record)
 
 
 async def left_rows(
@@ -968,12 +1476,13 @@ def is_left(found: Found) -> bool:
     Returns
     ----------
     left: bool
-        分けられなかった結果か, 2 つの表が残っていれば True
+        分けられなかった結果か, 書いた表が全て残っていれば True
     """
-    record = found.separated
-    left = record is None or all(
-        Path(side.source).exists() for side in (record.evaluation, record.rest)
-    )
+    record, cleared = found.separated, found.cleared
+    sides = [record.evaluation, record.rest] if record else []
+    if cleared is not None:
+        sides.append(cleared.rows.data)
+    left = all(Path(side.source).exists() for side in sides)
 
     return left
 
@@ -1042,6 +1551,29 @@ async def hand_separated(
     return handed
 
 
+def is_unmodeled(theme: Theme, question: Question) -> bool:
+    """
+    同じ評価を使う前の問いが, どれもモデルを使わずに答えたものかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        まだ問題の無い, 次の問い
+
+    Returns
+    ----------
+    unmodeled: bool
+        同じ評価を使い, 問題のある前の問いがあっても (is_first), 比べる相手にするモデ
+        ル (previous_question) が無ければ True
+    """
+    compared = previous_question(theme, question)
+    unmodeled = compared is None and not is_first(theme, question)
+
+    return unmodeled
+
+
 async def hand_rows(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -1069,27 +1601,40 @@ async def hand_rows(
     ----------
     handed: Handed
         pick_rows の値. 前の問題のデータが列を足したものなら hand_separated の
-        値. 評価に使う行を除けなければ, 前の問題のデータのまま (ほかの評価に使う
-        行が入っていれば, それを除いて) 渡すことと, その理由
+        値. 評価に使う行を除けなければ, 前の問題のデータのまま渡すことと, その理由.
+        どれでも, ほかの評価に使う行が入っていれば, それも除く (without_held)
 
     Raises
     ----------
     ThemeError
         テーマを保存できない場合
     """
+    found, left = await hold_source(problems, store, found, question, source)
+    handed = Handed(None, None)
     try:
-        handed = await pick_rows(problems, store, found, question, source)
+        # 別のものを測る問いには, 除く行を決める評価がまだ無い
+        if question.evaluation is not None:
+            handed = await pick_rows(problems, store, found, question, source)
     except Unmatched as error:
         theme = open_theme(found, None)
         evaluation = theme.evaluation(question.evaluation)
         unit = evaluation_unit(evaluation)
-        handed = whole(error.why, unit)
+        why = error.why
+        if why == OTHER_DATA and is_unmodeled(theme, question):
+            # 評価は, モデルの無い前の問いの問題のデータを指している. 元の問題のデータに
+            # 合わせても比べられるようにはならないので, 足りないほうを書く
+            why = NO_RESULT
+        handed = whole(why, unit)
         if error.why == REPLACED:
             separated = await hand_separated(
                 problems, store, found, question, source
             )
             handed = separated or handed
-        if handed.data is None:
-            handed = await without_held(problems, theme, source, handed)
+    # 問いの評価に使う行を取り分けると, テーマの記録が替わる
+    found = await run_in_threadpool(store.read, found.id)
+    handed = await without_held(
+        problems, store, found, question, source, handed, left
+    )
+    known = held_digests(open_theme(found, None))
 
-    return handed
+    return handed._replace(known=known)

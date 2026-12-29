@@ -20,7 +20,7 @@ from test_theme_sides import (
     Siding,
 )
 
-from ml_studio.theme_drafts import EYE_METRIC
+from ml_studio.theme_records import EYE_METRIC
 from ml_studio.theme_sides import (
     CHANGED_DATA,
     COMPARE_FIRST,
@@ -358,7 +358,13 @@ def test_read_and_answer(answers: Reading) -> None:
         EYE_METRIC["name"],
     )
     assert used["name"] == measured["name"] + EYE_SUFFIX
-    # 比べる行は同じもの
+    # 比べる行は同じもので, 前のモデルと比べ続ける
+    first, second = answers.draft(problem)["theme"]["questions"]
+    assert (second["compares_with"], second["switched_from"]) == (
+        first["id"],
+        None,
+    )
+    assert [item["choice"] for item in second["next_choices"]] == ["new"]
     assert used["data"] == measured["data"]
     assert used["set_aside"] == measured["set_aside"]
     assert {**question, "evaluation": None} == {**before, "evaluation": None}

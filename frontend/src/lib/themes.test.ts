@@ -3,12 +3,22 @@ import themeNames from '../test/theme-names.json'
 import {
   FIRST,
   NEXT_PROBLEM,
+  NO_OTHERS,
+  OTHER,
   PROBLEM,
   SECOND,
+  THIRD,
+  backChoiceOf,
   conclusionOf,
   evaluationOf,
   firstOf,
+  newChoiceOf,
+  openConclusionOf,
+  openOf,
+  returnedOf,
   secondOf,
+  switchedOf,
+  switchedThemeOf,
   takenOf,
   themeOf,
 } from '../test/themes'
@@ -19,8 +29,10 @@ import {
   evaluationChanges,
   againOf,
   evaluationRowsNotes,
+  followingWith,
   linesOf,
   lineText,
+  measureText,
   metricText,
   numberOf,
   orderOf,
@@ -28,6 +40,7 @@ import {
   questionNameOf,
   reviewTexts,
   sameValue,
+  switchedText,
   takingText,
   takesRows,
   themeChanges,
@@ -254,7 +267,7 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
 })
 
 describe('評価に使う行の文', () => {
-  const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0 }
+  const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, ...NO_OTHERS }
   const { evaluation_digest } = takenOf().set_aside!
   const passed = { evaluation_digest, ...rows, reason: null, again: null }
   const given: PassedRows = { ...rows, unit: '行' }
@@ -265,6 +278,7 @@ describe('評価に使う行の文', () => {
     excluded_rows: null,
     reason,
     again,
+    ...NO_OTHERS,
   })
   const alone = (text: string) => ({ text, again: null })
 
@@ -281,6 +295,36 @@ describe('評価に使う行の文', () => {
       alone('598 行。次の問題には残りの 2,402 行を渡します。'),
     ])
     expect(evaluationRowsNotes(themeOf(), evaluationOf())).toEqual([])
+  })
+
+  it('ほかの評価に使う行も除くと, 渡した行は残りの行より少ないので, 数を書かない', () => {
+    const set_aside = { ...takenOf().set_aside!, evaluation_digest: 'c'.repeat(64) }
+    const other = takenOf({ id: OTHER, set_aside })
+    const textOf = (questions: Question[], second = other) =>
+      evaluationRowsNotes(
+        themeOf({ evaluations: [takenOf(), second], questions: [firstOf(), ...questions] }),
+        takenOf(),
+      )[0]!.text
+    const all = secondOf({ passed })
+    const less = secondOf({ id: 'q3', passed: { ...passed, rest_rows: 1802, dropped_rows: 600 } })
+    expect(textOf([all])).toBe('598 行。次の問題には残りの 2,402 行を渡しました。')
+    expect(textOf([all, less])).toBe('598 行。次の問題には、この行を除いて渡しました。')
+    // 比べる前のモデルが無い問いにも, 行は渡している
+    expect(textOf([{ ...less, compares_with: null }])).toBe(
+      '598 行。次の問題には、この行を除いて渡しました。',
+    )
+    // まだ渡していなければ, ほかに行を取り分けた評価があると, いくつになるかが分からない
+    const waiting = secondOf({ problem: null })
+    expect(textOf([waiting])).toBe('598 行。次の問題には、この行を除いて渡します。')
+    // 比べる方法を替えた組の評価は, 同じ行を使う
+    expect(textOf([waiting], takenOf({ id: OTHER, method: 'human' }))).toBe(
+      '598 行。次の問題には残りの 2,402 行を渡します。',
+    )
+    const units = { [takenOf().id]: '件' as const }
+    const folder = themeOf({ evaluations: [takenOf()], questions: [firstOf(), less], units })
+    expect(evaluationRowsNotes(folder, takenOf())[0]!.text).toBe(
+      '598 件。次の問題には、このデータを除いて渡しました。',
+    )
   })
 
   describe('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることを書く', () => {
@@ -414,21 +458,37 @@ describe('評価に使う行の文', () => {
     })
   })
 
-  it('次の問題には, 評価に使う行を除いて引き継いだ行の数を出す', () => {
-    expect(passedText(given)).toBe(
-      '前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。',
+  it('次の問題には, 評価に使う行を除いて, 問題のデータにした行の数を出す', () => {
+    // 後で入れ直したデータから除いたときも同じ値で届くので, 前の問題から引き継いだとは書かない
+    expect(passedText(given)).toBe('評価に使う 598 行を除いた 2,402 行を、この問題に渡しました。')
+  })
+
+  it('ほかの評価に使う行も一緒に除いたときは, その行の数も出す', () => {
+    expect(passedText({ ...given, rest_rows: 1802, dropped_rows: 600 })).toBe(
+      '評価に使う 598 行と、テーマのほかの評価に使う 600 行を除いた 1,802 行を、この問題に渡しました。',
     )
+    // 別のものを測る問いには, 自分の評価に使う行がまだ無い. 残りの行の表が消えていた問いでは, 自分の評価に
+    // 使う行も数に入るので, 「ほかの」とは書かない
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, left: null }
+    expect(passedText({ ...rows, dropped_rows: 600, unit: '件' })).toBe(
+      'テーマの評価に使う 600 件を除いた残りを、この問題に渡しました。',
+    )
+    // 除けなかったものがあれば, その理由も続ける. 何も除いていなければ, 理由だけを出す
+    const left =
+      '評価「客数」に使う行を取り分けられなかったので、この問題のデータから除けませんでした。評価に使う行が入ったまま学習したモデルは、その評価では正しく比べられません。'
+    expect(passedText({ ...given, left })).toBe(`${passedText(given)}${left}`)
+    expect(passedText({ ...rows, dropped_rows: null, left, unit: '行' })).toBe(left)
   })
 
   it('どちらにも入れなかった行があるときだけ, 足しても元の行の数にならない理由を添える', () => {
-    const left = '前のモデルが重複として使わない 12 行は、どちらにも入れていません。'
+    const left = '重複として使わない 12 行は、どちらにも入れていません。'
     const taken = takenOf({ set_aside: { ...takenOf().set_aside!, excluded_rows: 12 } })
     const theme = themeOf({ evaluations: [taken], questions: [firstOf(), secondOf({ passed })] })
     expect(evaluationRowsNotes(theme, taken)).toEqual([
       alone(`598 行。次の問題には残りの 2,402 行を渡しました。${left}`),
     ])
     expect(passedText({ ...given, excluded_rows: 12 })).toBe(
-      `前の問題のデータから、評価に使う 598 行を除いた 2,402 行を引き継ぎました。${left}`,
+      `評価に使う 598 行を除いた 2,402 行を、この問題に渡しました。${left}`,
     )
   })
 
@@ -445,7 +505,7 @@ describe('評価に使う行の文', () => {
     )
     const left = passedText({ ...rows, excluded_rows: 12, unit: '件' })
     expect(left).toBe(
-      '前の問題のデータから、評価に使う 598 件を除いた 2,402 件を引き継ぎました。前のモデルが重複として使わない 12 件は、どちらにも入れていません。',
+      '評価に使う 598 件を除いた 2,402 件を、この問題に渡しました。重複として使わない 12 件は、どちらにも入れていません。',
     )
     const moved = takenOf({ data: { ...takenOf().data!, source: '/別の場所' } })
     const changes = evaluationChanges(takenOf(), moved, names, '件')
@@ -488,6 +548,185 @@ describe('評価に使う行の文', () => {
     expect(takes(firstOf({ conclusions: [conclusionOf({ evidence: [] })] }))).toBe(false)
     // 元の問題が無いか, 段階を読めず分からない
     expect(takes(firstOf(), { ...third, source: null })).toBe(false)
+  })
+})
+
+describe('問いごとに違うものを測るとき', () => {
+  /** 1 つ目と 2 つ目の問いが, 方策を動かして測る評価を使うテーマ */
+  const policies = () => {
+    const theme = switchedThemeOf()
+    const environment = {
+      method: 'environment',
+      data: { source: '/work/walk', loader: null, options: { episodes: 100 } },
+    }
+    return { ...theme, evaluations: theme.evaluations.map((item) => ({ ...item, ...environment })) }
+  }
+
+  it('測るものが替わった問いにだけ, 前の問いの値とは比べられないことを出す', () => {
+    const theme = switchedThemeOf()
+    const text = (changed: Partial<Question>) => switchedText(theme, secondOf(changed))
+    expect(switchedText(theme, firstOf())).toBeNull()
+    expect(text({})).toBeNull()
+    expect(switchedText(theme, switchedOf())).toBe(
+      '1 つ目の問いとは測るものが違うので、1 つ目の問いの値とは比べられません。',
+    )
+    // 同じ評価で, 比べる相手だけが一番近い問いと違っても, 測るものは替わっていない
+    expect(switchedText(theme, returnedOf({ switched_from: null }))).toBeNull()
+  })
+
+  it('前に使った評価に戻った問いには, どの問いのモデルか方策と比べるかを出す', () => {
+    const changed = '2 つ目の問いとは測るものが違うので、2 つ目の問いの値とは比べられません。'
+    const back = '1 つ目の問いと同じ測り方に戻したので、1 つ目の問いの'
+    expect(switchedText(switchedThemeOf(), returnedOf())).toBe(
+      `${changed}${back}モデルと比べます。`,
+    )
+    expect(switchedText(policies(), returnedOf())).toBe(`${changed}${back}方策と比べます。`)
+  })
+
+  it('モデルを作らずに答えた問いは測るものが無いので, 答える前だけ出す', () => {
+    const asked = { evaluation_choice: 'new', switched_from: FIRST }
+    const open = openOf({ id: SECOND, ...asked })
+    expect(switchedText(switchedThemeOf(), open)).toMatch(/^1 つ目の問いとは測るものが違う/)
+    const answered = openOf({ id: SECOND, ...asked, conclusions: [openConclusionOf()] })
+    expect(switchedText(switchedThemeOf(), answered)).toBeNull()
+  })
+
+  it('次の問いの測り方ごとに, 何と比べるかを出す', () => {
+    const theme = switchedThemeOf()
+    const text = (choice: string | null, question = switchedOf()) =>
+      measureText(theme, question, choice)
+    expect(text(null)).toBe('測る項目と、評価に使うデータを替えません。')
+    expect(text('new')).toBe(
+      '前のモデルとは比べません。何で測るかは、次の問いの答えを決めるときに決めます。',
+    )
+    expect(text(backChoiceOf().choice)).toBe(
+      '「需要」の評価で測り、1 つ目の問いのモデルと比べます。',
+    )
+    expect(measureText(policies(), switchedOf(), backChoiceOf().choice)).toBe(
+      '「需要」の評価で測り、1 つ目の問いの方策と比べます。',
+    )
+    // 枝分かれした別の問いの評価には, 比べる前のモデルが無い
+    const apart = switchedOf({ next_choices: [backChoiceOf({ compares_with: null })] })
+    expect(text(backChoiceOf().choice, apart)).toBe(
+      '「需要」の評価で測ります。この問いまでに同じ評価で測ったモデルが無いので、前のモデルとは比べません。',
+    )
+    // 同じ文の問いから作った評価は, 名前も同じになる
+    const twins = theme.evaluations.map((item) => ({ ...item, name: '「需要」の評価' }))
+    expect(measureText({ ...theme, evaluations: twins }, switchedOf(), backChoiceOf().choice)).toBe(
+      '「需要」の評価（1 つ目の問い）で測り、1 つ目の問いのモデルと比べます。',
+    )
+    // 別のものを測ると決めて, モデルを作らずに答えた問いからは, まだ決まっていないものを引き継ぐ
+    const undecided = openOf({ evaluation_choice: 'new', next_choices: [backChoiceOf()] })
+    expect(text(null, undecided)).toMatch(/^何で測るかは、まだ決まっていません。/)
+  })
+
+  it('比べる相手の問題が消えていれば比べられないと出し, 引き継いだ前のモデルが残っていれば比べる', () => {
+    const gone = { id: PROBLEM, name: null, missing: true }
+    const text = (first: Partial<Question>) =>
+      measureText(
+        switchedThemeOf({ questions: [firstOf({ problem: gone, ...first }), switchedOf()] }),
+        switchedOf(),
+        backChoiceOf().choice,
+      )
+    const lost =
+      '「需要」の評価で測ります。1 つ目の問いのモデルを作った問題が消されているので、もう比べられません。'
+    const compared = '「需要」の評価で測り、1 つ目の問いのモデルと比べます。'
+    expect(text({})).toBe(lost)
+    // 問題の一覧を読めなければ, 消えたとは言わない
+    expect(text({ problem: { ...gone, missing: null } })).toBe(compared)
+    const carrying = (pick: 'new' | 'previous', missing: boolean) => ({
+      conclusions: [
+        conclusionOf({
+          carried: { pick, result: 'r0', problem: { id: 'p0', name: '前の需要', missing } },
+        }),
+      ],
+    })
+    expect(text(carrying('previous', false))).toBe(compared)
+    expect(text(carrying('previous', true))).toBe(lost)
+    expect(text(carrying('new', false))).toBe(lost)
+  })
+
+  it('同じ文の次の問いは, 同じものを測るときだけ同じ問いとみなす', () => {
+    const found = (choice: string | null, added: Partial<Question>) => {
+      const theme = switchedThemeOf({ questions: [firstOf(), secondOf({ text: '次', ...added })] })
+      return followingWith(theme, firstOf(), ' 次 ', choice)?.id
+    }
+    expect(found(null, {})).toBe(SECOND)
+    // 問題をまだ作っていない問いは, 同じものを測るなら評価も選んだものも持たない
+    expect(found(null, { evaluation: null })).toBe(SECOND)
+    expect(found(null, { evaluation: null, evaluation_choice: 'new' })).toBeUndefined()
+    expect(found('new', { evaluation: null, evaluation_choice: 'new' })).toBe(SECOND)
+    expect(found('new', {})).toBeUndefined()
+    expect(found(OTHER, { evaluation: OTHER })).toBe(SECOND)
+    expect(found(OTHER, { evaluation: null, evaluation_choice: OTHER })).toBe(SECOND)
+    expect(found(OTHER, {})).toBeUndefined()
+  })
+
+  it('問題か答えで評価が付いた後も, 送ったものと同じ問いを見分ける', () => {
+    const found = (
+      question: Question,
+      choice: string | null,
+      added: Partial<Question>,
+      before: Question[] = [],
+    ) => {
+      const second = secondOf({ text: '次', ...added })
+      const theme = switchedThemeOf({ questions: [question, ...before, second] })
+      return followingWith(theme, question, '次', choice)?.id
+    }
+    const own = evaluationOf().id
+    // モデルを作らずに答えた問いは, 引き継いだものを自分の評価として持たない
+    const open = openOf({ next_choices: [newChoiceOf(), backChoiceOf({ choice: OTHER })] })
+    expect(found(open, null, { evaluation: own })).toBe(SECOND)
+    expect(found(open, null, { evaluation: OTHER })).toBeUndefined()
+    // 何で測るかが決まっていない問いからは, 答えて初めて評価ができる
+    const undecided = openOf({ next_choices: [backChoiceOf({ choice: OTHER })] })
+    expect(found(undecided, null, { evaluation: OTHER })).toBe(SECOND)
+    // 別のものを測る問いも, 答えを確定すると, 初めて使う評価を持つ
+    const first = firstOf({ next_choices: [newChoiceOf(), backChoiceOf({ choice: OTHER })] })
+    expect(found(first, 'new', { evaluation: OTHER })).toBe(SECOND)
+    expect(found(first, null, { evaluation: OTHER })).toBeUndefined()
+    // ほかの問いが先に使った評価は, 戻ったもの
+    expect(found(first, 'new', { evaluation: OTHER }, [switchedOf({ id: THIRD })])).toBeUndefined()
+    // 戻る先を選んだときは, その評価が付いた問いだけ
+    expect(found(first, OTHER, { evaluation: OTHER })).toBe(SECOND)
+    expect(found(first, '999999999999', { evaluation: OTHER })).toBeUndefined()
+    expect(found(first, OTHER, { evaluation: null, evaluation_choice: null })).toBeUndefined()
+  })
+
+  it('比べる相手の無い問いには, 前のモデルと同じ行で比べられるかを出さない', () => {
+    const reason = '前の問題が消されています。'
+    const passed = {
+      evaluation_digest: null,
+      evaluation_rows: null,
+      rest_rows: null,
+      excluded_rows: null,
+      reason,
+      again: null,
+      ...NO_OTHERS,
+    }
+    const notes = (changed: Partial<Question>) =>
+      evaluationRowsNotes(
+        switchedThemeOf({ questions: [firstOf(), switchedOf({ passed, ...changed })] }),
+        evaluationOf({ id: OTHER }),
+      )
+    expect(notes({})).toEqual([])
+    expect(notes({ compares_with: FIRST })).toEqual([
+      {
+        text: expect.stringContaining(
+          `2 つ目の問いは、前のモデルと同じ行では比べられません。${reason}`,
+        ),
+        again: null,
+      },
+    ])
+  })
+
+  it('別のものを測る問題を作るときも, 元の問題の評価に使う行を先に取り分ける', () => {
+    expect(takesRows(themeOf(), newChoiceOf())).toBe(true)
+    expect(takesRows(themeOf({ evaluations: [takenOf()] }), newChoiceOf())).toBe(false)
+    // 元の問いの評価を見るので, 戻る先の評価がもう取り分けてあれば待たない
+    const theme = switchedThemeOf({ evaluations: [takenOf(), evaluationOf({ id: OTHER })] })
+    expect(takesRows(theme, backChoiceOf())).toBe(false)
+    expect(questionNameOf(theme, THIRD)).toBe('3 つ目の問い')
   })
 })
 

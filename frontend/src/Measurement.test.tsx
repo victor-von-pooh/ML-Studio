@@ -5,6 +5,7 @@ import { readDraft, type AnswerSource } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
+  NO_OTHERS,
   PROBLEM,
   SECOND,
   THEME,
@@ -694,11 +695,38 @@ describe('前のモデルと同じ行で測れないとき', () => {
     press('評価用の行を除いたデータに替える')
     expect(
       await screen.findByText(
-        /^評価用の 360 行を除いた 2,040 行に替えました。学習し直すと、前のモデルと比べられます。/,
+        /^評価用の 360 行を除いた 2,040 行に替えました。学習し直すと、評価用の行で測れます。/,
       ),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: '問題のページを開く' }))
     expect(onOpenProblem).toHaveBeenCalledTimes(1)
+  })
+
+  it('除いた後も評価用の行が残っていれば, 学習し直せば測れるとは出さず, 理由を出す', async () => {
+    const reason = '列「calls」の値を、評価用の行に入れられません。'
+    const unsure = '評価「客数」に使う行を見分けられません。'
+    const held = { rows: 75, total: 175, others: 0, rest_rows: 325, columns: ['calls'] }
+    for (const [unit, changed, text] of [
+      [
+        '行',
+        { reason, unsure },
+        `このまま学習しても、評価用の行では正しく測れません。${reason}${unsure}`,
+      ],
+      ['件', { reason: null, unsure }, `学習し直すと、評価用のデータで測れます。${unsure}`],
+    ] as const) {
+      await open(
+        [measuringOf({ unit })],
+        [[200, { ...failed('測れません。'), separable: true }]],
+        [done],
+        { [`POST /problems/${PROBLEM}/evaluation-rows`]: [[200, { ...held, ...changed, unit }]] },
+      )
+      const take = unit === '行' ? '評価用の行を除いたデータ' : '評価用のデータを除いたフォルダ'
+      fireEvent.click(await screen.findByRole('button', { name: `${take}に替える` }))
+      expect(await screen.findByText(/^評価用の 75 /)).toHaveTextContent(
+        `評価用の 75 ${unit}を除いた 325 ${unit}に替えました。${text}問題のページを開く`,
+      )
+      cleanup()
+    }
   })
 
   it('値の変わった評価用の行を学習に使っていて言い切れないときも, 測った結果の下から除ける', async () => {
@@ -788,7 +816,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
   it('足し直せば取り分けられるときは, 次にすることと, 前の問いから足す入口を出す', async () => {
     const unmatched = '評価に使う行を取り分けられませんでした。'
     const again = '前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。'
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, ...NO_OTHERS }
     const passed = { evaluation_digest: null, ...rows, reason: unmatched, again }
     const theme = themeOf({ questions: [firstOf(), secondOf({ passed })] })
     const { onOpenAnswer } = await open([sourceOf({ theme, question: SECOND, unmatched })], [])

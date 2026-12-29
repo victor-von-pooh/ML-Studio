@@ -32,6 +32,7 @@ from ml_studio.stages import (
     THEME_CALLS,
     StageClient,
 )
+from ml_studio.theme_held import FEW_LEFT, LEFT_IN
 from ml_studio.theme_records import FORMAT_VERSION
 from ml_studio.theme_rows import (
     BROKEN_BUNDLE,
@@ -77,10 +78,12 @@ COUNTS = {
     "excluded_rows": 0,
     "reason": None,
     "again": None,
+    "dropped_rows": None,
+    "left": None,
 }
 
 
-def reason_of(why: Why) -> dict[str, Any]:
+def reason_of(why: Why, rest: Optional[int] = None) -> dict[str, Any]:
     """
     評価に使う行を除けなかったときに, 問いに残る記録を作る関数
 
@@ -88,6 +91,9 @@ def reason_of(why: Why) -> dict[str, Any]:
     ----------
     why: Why
         理由と, 次にすること
+    rest: Optional[int] = None
+        中身で見分けて除くと少なすぎるので除かなかったときの, 除いた後に残る行の数.
+        評価に使う行が入っていなければ None
 
     Returns
     ----------
@@ -95,6 +101,9 @@ def reason_of(why: Why) -> dict[str, Any]:
         問いの passed
     """
     passed = {**dict.fromkeys(COUNTS), **why._asdict()}
+    if rest is not None:
+        name = "「解約の引き止め」の評価"
+        passed["left"] = f"{FEW_LEFT.format(name, rest)}{LEFT_IN}"
 
     return passed
 
@@ -200,6 +209,26 @@ def write_rows(path: Path, rows: list[list[str]]) -> None:
         csv.writer(file).writerows(rows)
 
 
+def read_table(path: str) -> list[list[str]]:
+    """
+    CSV を, 列の名前も入れて読む関数
+
+    Parameters
+    ----------
+    path: str
+        読むファイル
+
+    Returns
+    ----------
+    table: list[list[str]]
+        列の名前と行
+    """
+    with Path(path).open(newline="", encoding="utf-8") as file:
+        table = list(csv.reader(file))
+
+    return table
+
+
 def read_rows(path: str) -> list[list[str]]:
     """
     CSV の行を, 列の名前を除いて読む関数
@@ -214,10 +243,7 @@ def read_rows(path: str) -> list[list[str]]:
     rows: list[list[str]]
         行
     """
-    with Path(path).open(newline="", encoding="utf-8") as file:
-        rows = list(csv.reader(file))[1:]
-
-    return rows
+    return read_table(path)[1:]
 
 
 class Rows(Answers):
@@ -262,7 +288,7 @@ class Rows(Answers):
         self.asked.append((bundle, body))
         place = Path(body["directory"])
         assert not place.exists()
-        rows = [ROWS[0], *read_rows(body["source"])]
+        rows = read_table(body["source"])
         await asyncio.sleep(self.seconds)
         place.mkdir(parents=True)
         found: dict[str, Any] = {"reason": None, "excluded": 0}
@@ -591,8 +617,8 @@ def test_copied_data(answers: Rows) -> None:
 
 def test_replaced_data(answers: Rows) -> None:
     """
-    取り分けた後に使う人が前の問題のデータを替えていれば, そのまま渡し, 同じ
-    行で比べられない理由を残すことを確かめる関数
+    取り分けた後に使う人が前の問題のデータを替えていれば, 同じ行で比べられない理由を
+    残し, 評価に使う行を除くと少なすぎるデータは, そのまま渡すことを確かめる関数
 
     Parameters
     ----------
@@ -609,14 +635,14 @@ def test_replaced_data(answers: Rows) -> None:
     third = answers.go_on(made)
     assert answers.data_of(third["next"]["problem"]) == ROWS[1:6]
     passed = [item["passed"] for item in third["theme"]["questions"]]
-    assert passed[1:] == [COUNTS, reason_of(REPLACED)]
+    assert passed[1:] == [COUNTS, reason_of(REPLACED, 3)]
 
     # 中身が同じで読み方だけが違うデータも, 読み方が同じで中身だけが違う
     # データも, 取り分ける前のデータとはみなさない
     data = answers.problems[PROBLEM]["data"]
-    for text, changed in (
-        ("読み方を替えた後の問い", {**data, "options": {"kind": "x"}}),
-        ("中身を替えた後の問い", data),
+    for text, changed, rest in (
+        ("読み方を替えた後の問い", {**data, "options": {"kind": "x"}}, 9),
+        ("中身を替えた後の問い", data, 5),
     ):
         answers.problems[PROBLEM]["data"] = changed
         if changed is data:
@@ -625,7 +651,7 @@ def test_replaced_data(answers: Rows) -> None:
             conclusion=None, next_question={**NEXT, "text": text}
         )
         passed = branch["theme"]["questions"][-1]["passed"]
-        assert passed == reason_of(REPLACED)
+        assert passed == reason_of(REPLACED, rest)
         assert passed["again"] == POINT_AGAIN
     assert len(answers.asked) == 1
 
@@ -681,7 +707,7 @@ def test_lost_rest(answers: Rows) -> None:
         other = {**NEXT, "text": text}
         done = answers.answer(conclusion=None, next_question=other)
         passed = done["theme"]["questions"][-1]["passed"]
-        assert passed == reason_of(LOST_REST)
+        assert passed == reason_of(LOST_REST, 9)
         assert answers.data_of(done["next"]["problem"]) == ROWS[1:]
 
 
@@ -1675,12 +1701,13 @@ def test_added_column(answers: Rows, tmp_path: Path) -> None:
     assert questions[3]["passed"]["evaluation_digest"] == current
     assert questions[1]["passed"]["evaluation_digest"] != current
 
-    # 1 つ目の問いから足し直すと, 1 つ目の問題のデータを丸ごと渡す
+    # 1 つ目の問いから足し直すと, 残りの行の表は渡せない. 評価に使う行を中身で見分けて
+    # 除くと少なすぎるので, 1 つ目の問題のデータを丸ごと渡す
     answers.solved = PROBLEM
     asked = {**NEXT, "text": "問い合わせを足し直すと良くなるか"}
     done = answers.answer(conclusion=None, next_question=asked)
     passed = done["theme"]["questions"][4]["passed"]
-    assert passed == reason_of(REPLACED)
+    assert passed == reason_of(REPLACED, 9)
 
 
 @pytest.mark.parametrize("changed", ["evaluation", "rest", "reading"])

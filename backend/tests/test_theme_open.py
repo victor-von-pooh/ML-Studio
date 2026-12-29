@@ -41,6 +41,7 @@ from ml_studio.theme_records import (
     previous_question,
 )
 from ml_studio.theme_results import is_first
+from ml_studio.theme_rows import NO_RESULT
 from ml_studio.theme_store import (
     ANSWERED_OPEN,
     CHANGED_THEME,
@@ -384,6 +385,26 @@ class Crossing(Carrying):
 
         return self.solve({"next": following})
 
+    def chosen_fields(self, used: dict[str, Any]) -> dict[str, Any]:
+        """
+        ある評価と同じ測り方の, 別の評価を足すときに送る項目を作る関数
+
+        Parameters
+        ----------
+        used: dict[str, Any]
+            テーマにある, 行を取り分けた評価
+
+        Returns
+        ----------
+        fields: dict[str, Any]
+            取り分けた残りの行を, まだ取り分けていないデータにしたもの
+        """
+        marks = ("id", "set_aside", "simulated_at")
+        fields = {key: used[key] for key in used if key not in marks}
+        rest = used["set_aside"]["rest"]
+
+        return {**fields, "data": rest}
+
     def add(self, theme: dict[str, Any], **extra: Any) -> dict[str, Any]:
         """
         テーマに問いを足す関数
@@ -519,7 +540,7 @@ def test_start_without_problem(answers: Opening) -> None:
     record = yaml.safe_load(
         next(answers.directory.glob("*/theme.yaml")).read_text("utf-8")
     )
-    assert record["format_version"] == FORMAT_VERSION == 13
+    assert record["format_version"] == FORMAT_VERSION == 14
     assert answers.written == []
 
 
@@ -1273,59 +1294,94 @@ def test_moved_through_open(crossing: Crossing) -> None:
     assert (seen["previous"], seen["origin"]) == (None, None)
 
 
-def test_other_evaluation_through_open(crossing: Crossing) -> None:
+@pytest.mark.parametrize("together", [False, True])
+def test_other_evaluation_through_open(
+    crossing: Crossing, together: bool
+) -> None:
     """
-    評価の無い問いの後で別の評価に替えても, 前の評価に使う行を次の問題に渡さず, その後の
-    評価の無い問いからは, モデルを作った問いの評価と問題を揃えて引き継ぐことを確かめる
-    関数
+    別の評価に替えた問いにモデルを使わずに答えても, 「前の問いと同じ」を選んだ次の問い
+    は, 問題を一緒に作っても後で作っても替えた後の評価になり, 前の評価に使う行も, 替え
+    た後の評価に使う行も, その後の問題に渡さないことを確かめる関数
 
     Parameters
     ----------
     crossing: Crossing
         利用者
+    together: bool
+        答えを確定するときに, 次の問いの問題も一緒に作るか
 
     Returns
     ----------
     None
     """
     theme = crossing.reply(crossing.cross(), None)
-    (held,) = theme["evaluations"]
+    (first, *_), (held,) = theme["questions"], theme["evaluations"]
     kept = read_rows(held["data"]["source"])
-    human = {"name": "見た目", "metric": ACCURACY, "method": "human"}
     path = f"/themes/{theme['id']}/evaluations"
-    theme = crossing.call("POST", path, human, 201)
-    other = theme["evaluations"][-1]["id"]
+    other = {**crossing.chosen_fields(held), "name": "別の評価"}
+    theme = crossing.call("POST", path, other, 201)
+    used = theme["evaluations"][-1]["id"]
     before = premise(theme["questions"][-1])
-    theme = crossing.add(theme, evaluation=other, premises=[before])
-    carried = {"kind": "carried", "evaluation": other}
+    theme = crossing.add(theme, evaluation=used, premises=[before])
+    carried = {"kind": "carried", "evaluation": used}
     assert starts(theme)[-1] == (PROBLEM, carried)
     problem = crossing.grow(theme)
     rows = crossing.data_of(problem)
     assert rows
     assert not [row for row in rows if row in kept]
-    told = f"前の評価に使う {len(kept)} 行は、渡すデータから除きました。"
-    assert crossing.question(problem)["passed"]["reason"].endswith(told)
+    passed = crossing.question(problem)["passed"]
+    assert (passed["dropped_rows"], passed["left"]) == (len(kept), None)
 
-    # 一番近い問題はモデルの無い答えのものだが, 比べる相手のモデルの問いから引き継ぐ
+    # 一番近いモデルは前の評価で測ったものだが, 測るものは画面に出ていた問いと同じ
     crossing.results = []
     done = crossing.answer(
         problem,
         question=ASKED,
         conclusion={"answer": "回数の少ない会員で外す"},
-        next_question=ASKED,
-        with_problem=False,
+        next_question=NEXT,
+        with_problem=together,
     )
-    theme = crossing.reply(done["theme"], NEXT)
-    carried = {"kind": "carried", "evaluation": held["id"]}
-    assert starts(theme)[-2:] == [(PROBLEM, carried)] * 2
-    last = crossing.grow(theme)
+    if together:
+        last = crossing.solve(done)
+    else:
+        theme = done["theme"]
+        assert starts(theme)[-1] == (PROBLEM, carried)
+        assert theme["questions"][-1]["evaluation_choice"] == used
+        last = crossing.grow(theme)
     made = crossing.question(last)
     assert crossing.problems[last]["source"] == PROBLEM
-    assert made["evaluation"] == held["id"]
-    assert made["inherited"]["problem"] == PROBLEM
-    assert made["passed"]["reason"] is None
-    assert not [row for row in crossing.data_of(last) if row in kept]
-    assert crossing.rival(last) == "b-1"
+    assert (made["evaluation"], made["evaluation_choice"]) == (used, None)
+    assert (made["compares_with"], made["switched_from"]) == (
+        None,
+        first["id"],
+    )
+    assert made["inherited"] is None
+    assert made["passed"]["reason"] == NO_RESULT.reason
+    assert made["passed"]["dropped_rows"] == len(kept)
+    assert crossing.data_of(last) == rows
+    seen = crossing.draft(last)
+    assert seen["previous"] is None
+    assert any(NO_RESULT.reason[:20] in item for item in seen["cautions"])
+
+    # 替えた後の評価に使う行は, モデルで答えた後で取り分ける
+    evidence = [
+        {"kind": "result", "id": seen["result"]["id"], "problem": last}
+    ]
+    done = crossing.answer(
+        last,
+        conclusion={**CONCLUSION, "evidence": evidence},
+        next_question=ASKED,
+    )
+    final = crossing.solve(done)
+    found = crossing.themes()[0]["evaluations"][-1]
+    taken = read_rows(found["data"]["source"])
+    assert taken and not [row for row in taken if row in kept]
+    rows = crossing.data_of(final)
+    assert rows and not [row for row in rows if row in kept + taken]
+    made = crossing.question(final)
+    assert made["compares_with"] == crossing.question(last)["id"]
+    assert made["switched_from"] is None
+    assert crossing.rival(final) == crossing.bundles[seen["result"]["id"]]
 
 
 @pytest.mark.parametrize("version", [10, 11, 12])
@@ -1432,8 +1488,8 @@ def asked(
 
 def test_first_question() -> None:
     """
-    前提をさかのぼっても問題のある問いが無ければ 1 つ目の問いとし, 問題が外れただけの
-    問いの後では 2 つ目以降のままにすることを確かめる関数
+    前提をさかのぼっても同じ評価で測った問題のある問いが無ければ 1 つ目の問いとし, 問題
+    が外れただけの問いの後では 2 つ目以降のままにすることを確かめる関数
 
     Parameters
     ----------
@@ -1491,7 +1547,7 @@ def test_first_question() -> None:
         asked(1, None, "e1", PROBLEM, PROBLEM),
         asked(2, 1, "e2", SECOND),
         asked(3, 2),
-    ) == [True, False, False]
+    ) == [True, True, False]
     assert sources == [(None, None), ("e1", "q2"), ("e1", "q1"), ("e1", "q1")]
 
 

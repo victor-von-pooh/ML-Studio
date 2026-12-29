@@ -51,7 +51,6 @@ from ml_studio.theme_results import (
     Measured,
     Source,
     decide,
-    is_first,
     is_measured,
     used_evaluation,
 )
@@ -86,7 +85,7 @@ from ml_studio.theme_store import (
     replace_rows,
 )
 from ml_studio.theme_units import ROWS, data_unit, worded
-from ml_studio.theme_ways import sharing_questions
+from ml_studio.theme_ways import retakes_rows
 
 LOGGER = logging.getLogger(__name__)
 
@@ -233,17 +232,16 @@ def renews(attached: Optional[Attached], source: Source) -> bool:
     Returns
     ----------
     renews: bool
-        確定した後に新しい推論の結果が出ていて, 同じ行で比べる問いがほかに無け
-        れば True
+        確定した後に新しい推論の結果が出ていて, 行を取り直してよい問い
+        (retakes_rows) なら True
     """
     if attached is None or attached[0].theme is None or not source.renewed:
         return False
-    first = is_first(attached[0].theme, attached[1])
-    if not first or not is_measured(attached, source):
-        return False
-    sharing = sharing_questions(attached[0].theme, attached[1])
+    renews = is_measured(attached, source) and retakes_rows(
+        attached[0].theme, attached[1]
+    )
 
-    return len(sharing) == 1
+    return renews
 
 
 def renewed_attached(attached: Attached, rows: FirstRows) -> Attached:

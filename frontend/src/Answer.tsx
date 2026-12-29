@@ -38,7 +38,12 @@ import {
   settleNext,
   sharedOf,
   sourceChanges,
+  backStartOf,
+  carryText,
   farStartOf,
+  nextChoicesOf,
+  nextMeasureOf,
+  nextWayOf,
   startOf,
   unsentOf,
   verdictOf,
@@ -68,6 +73,7 @@ import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
 import { premiseTables } from './lib/numbers'
+import { makingText } from './lib/openAnswer'
 import { formatTime } from './lib/overview'
 import { labelOf } from './lib/progress'
 import {
@@ -83,6 +89,9 @@ import {
   orderOf,
   reviewTexts,
   sideOf,
+  switchedText,
+  takesRows,
+  unitOf,
   wordsOf,
   type AnswerVerdict,
   type Better,
@@ -104,6 +113,7 @@ import {
   KindField,
   LINK,
   Loading,
+  NextMeasureField,
   NextWayField,
   PRIMARY,
   ReviewBox,
@@ -111,6 +121,7 @@ import {
   Select,
   TextArea,
   TextInput,
+  UnmakableNote,
 } from './ThemeParts'
 import { TrialsCard } from './TrialsCard'
 import { HOME_PATH, overviewUrl, themeUrl, type StageKey } from './stages'
@@ -272,9 +283,11 @@ function VerdictFields({
   // 選べる項目から選んだか. 選んだ項目は, 良い向きも決まっている
   const chosen = source.metrics.find((item) => item.name === form.metric)
   const positive = positiveOf(source, form)
+  // 次の問いも, この問いと同じ測り方か
+  const same = nextMeasureOf(form) === null
   const metricNote =
     chosen === undefined
-      ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。`
+      ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。${same ? `次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。` : ''}`
       : chosen.note
   // 選べない答えの, 理由の文 (選べる答えを決めたものに合わないか, 線が無い)
   const reasonOf = (value: AnswerVerdict): string | undefined => {
@@ -282,7 +295,9 @@ function VerdictFields({
     return value === 'good' && needsLine && !hasLine ? `${id}-line` : undefined
   }
   const lineHint = hasLine
-    ? '次の問いにも、この線を引き継ぎます。'
+    ? same
+      ? '次の問いにも、この線を引き継ぎます。'
+      : null
     : needsLine && verdicts.includes('good')
       ? `「${nameVerdict('good')}」は、線を決めると選べます。`
       : !needsLine && limited && verdicts.includes('unclear')
@@ -389,17 +404,20 @@ function VerdictFields({
 function ClassField({
   classes,
   chosen,
+  carries,
   onChange,
 }: {
   classes: Positive[]
   chosen: Positive | undefined
+  /** 次の問いも, 同じクラスで測るか */
+  carries: boolean
   onChange: (value: string) => void
 }) {
   if (classes.length < 2 || chosen === undefined) return null
   return (
     <Field
       label="測るクラス"
-      hint="モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。次の問いでも、同じクラスで比べます。"
+      hint={`モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。${carries ? '次の問いでも、同じクラスで比べます。' : ''}`}
     >
       {(props) => (
         <Select
@@ -821,6 +839,7 @@ function Ready({
   const previous = previousOf(source)
   const replaced = replacedAnswer(source)
   const reviews = theme === null || question === null ? [] : reviewTexts(theme, question, names)
+  const switched = theme === null || question === null ? null : switchedText(theme, question)
   const following = followingOf(source)
   const evidence = evidenceOf(source)
   // 前提の問いの数の表 (この問いに答える前に見られるようにする)
@@ -842,10 +861,28 @@ function Ready({
       : from === null
         ? '今の問題'
         : `前の${words.thing}を${words.made}問題${from.name === null ? '' : `「${from.name}」`}`
-  const making = `${origin}${carriedParts(source.policy)}${far === null ? '' : '今の問題で変えたデータや設定は引き継ぎません。'}`
+  const away = '今の問題で変えたデータや設定は引き継ぎません。'
+  const back = backStartOf(source, form)
+  const backText = theme === null || back === null ? null : makingText(theme, back, '次の問い')
+  // 作れなければ null
+  const making =
+    back === null
+      ? `${origin}${carriedParts(source.policy)}${far === null ? '' : away}`
+      : back.source?.problem.id === source.problem.id
+        ? `今の問題${carriedParts(source.policy)}`
+        : backText && `${backText}${away}`
   const hasNext = form.nextText.trim() !== ''
   // 次の問いの問題も作るか (作らなければ, 次の問いはテーマの画面で答える)
-  const makes = hasNext && form.nextWay === 'problem'
+  const makes = hasNext && nextWayOf(source, form) === 'problem'
+  // 次の問いの問題を作るときに, 行を取り分ける評価のデータの数え方 (取り分けなければ null)
+  const taking =
+    theme === null || back === null
+      ? source.sets_aside
+        ? source.unit
+        : null
+      : takesRows(theme, back)
+        ? unitOf(theme, back.choice)
+        : null
   const nextAction = hasNext && !makes ? '次の問いを足す' : '次の問いへ進む'
   const busy = sending.status === 'busy'
   // 測り終えるまでは, 選べる答えが決まらないので確定できない
@@ -942,6 +979,7 @@ function Ready({
           {`の ${orderOf(order)}の問い`}
         </p>
       )}
+      {switched !== null && <p className="text-[15px] text-ink-2">{switched}</p>}
       {unsent.length > 0 && (
         <p className="text-[15px] text-ink-2">
           {`${unsent.join('と、')}は、保存されていません。使うときは、上のテーマの画面で直してください。`}
@@ -981,6 +1019,7 @@ function Ready({
         <ClassField
           classes={classesOf(source, form)}
           chosen={positiveOf(source, form)}
+          carries={nextMeasureOf(form) === null}
           onChange={(value) => change('positive', value)}
         />
         {form.kind === 'choose' && (
@@ -1175,6 +1214,7 @@ function Ready({
       {source.previous !== null && !stuck && (
         <CarryCard
           source={source}
+          lead={carryText(source, form)}
           previous={source.previous}
           value={pickOf(source, form)}
           onChange={(value) => change('pick', value)}
@@ -1183,7 +1223,7 @@ function Ready({
 
       <Card
         title="次の問い"
-        lead={`答えが出て、次に確かめたくなったことを書いてください。${hasNext ? '' : making}`}
+        lead={`答えが出て、次に確かめたくなったことを書いてください。${hasNext ? '' : (making ?? '')}`}
       >
         {following.length > 0 && (
           <p className="text-[15px] text-ink-2">
@@ -1241,12 +1281,32 @@ function Ready({
           />
         )}
         {hasNext && (
-          <NextWayField
-            value={form.nextWay}
-            making={making}
-            onChange={(value) => change('nextWay', value)}
+          <NextMeasureField
+            theme={theme}
+            question={question}
+            choices={nextChoicesOf(source)}
+            chosen={draft.touched.nextMeasure ?? null}
+            left={
+              form.nextKind === 'usable' && form.line.trim() !== ''
+                ? '線'
+                : form.nextKind === 'choose' && form.margin.trim() !== ''
+                  ? '気にしない差の範囲'
+                  : null
+            }
+            disabled={busy}
+            onChange={(value) => change('nextMeasure', value)}
           />
         )}
+        {hasNext &&
+          (making === null ? (
+            <UnmakableNote />
+          ) : (
+            <NextWayField
+              value={form.nextWay}
+              making={making}
+              onChange={(value) => change('nextWay', value)}
+            />
+          ))}
       </Card>
 
       <div className="flex flex-col items-start gap-3">
@@ -1270,8 +1330,8 @@ function Ready({
           {waitingText !== null && <p className="text-[13px] text-ink-2">{waitingText}</p>}
           {busy && makes && (
             <p role="status" className="text-[13px] text-ink-2">
-              {source.sets_aside
-                ? takingText(source.unit)
+              {taking !== null
+                ? takingText(taking)
                 : '次の問いの問題を作っています。データが大きいと、しばらくかかります。'}
             </p>
           )}

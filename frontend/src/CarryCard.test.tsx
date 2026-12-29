@@ -7,15 +7,22 @@ import { madeOf } from './lib/themes'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
   NEXT_PROBLEM,
+  OTHER,
   PREVIOUS,
   PROBLEM,
   SECOND,
+  THIRD,
+  backChoiceOf,
   conclusionOf,
   firstOf,
   measuredOf,
   measuringOf,
+  newChoiceOf,
+  returnedOf,
   secondOf,
   sourceOf,
+  switchedOf,
+  switchedThemeOf,
   themeOf,
 } from './test/themes'
 
@@ -100,6 +107,48 @@ it('違うと思えば替えられ, その後に答えを替えても, 選んだ
   expect(radio('前のモデル')).toBeChecked()
   expect(await confirm('確定する')).toMatchObject({
     conclusion: { verdict: 'unclear', carries: 'previous' },
+  })
+})
+
+describe('次の問いの測り方を替えたとき', () => {
+  const PARTS = '設定、データ、分析の手順、モデルの定義、学習の設定（エポック数など）'
+  const START = `次の問いは、選んだモデルを作った問題の${PARTS}から始め`
+  const pickMeasure = (name: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: '次の問い' }), { target: { value: '次' } })
+    const change = screen.queryByRole('button', { name: '測り方を替える' })
+    if (change !== null) fireEvent.click(change)
+    fireEvent.click(screen.getByRole('radio', { name }))
+  }
+
+  it('別のものを測るなら, 選んだモデルから始めるだけで, 比べるとは出さない', async () => {
+    await open(measuringOf())
+    expect(card().getByText(`${START}て、選んだモデルと比べます。`)).toBeInTheDocument()
+    pickMeasure('別のものを測る')
+    expect(card().getByText(`${START}ます。`)).toBeInTheDocument()
+    pickMeasure('この問いと同じ')
+    expect(card().getByText(`${START}て、選んだモデルと比べます。`)).toBeInTheDocument()
+  })
+
+  it('前に使った評価に戻すなら, 選んだモデルを使わないことと, 比べるモデルを出す', async () => {
+    const back = backChoiceOf({ choice: OTHER, compares_with: SECOND })
+    const asked = returnedOf({
+      problem: { id: PROBLEM, name: '需要', missing: false },
+      next_choices: [newChoiceOf(), back],
+    })
+    const theme = switchedThemeOf({ questions: [firstOf(), switchedOf(), asked] })
+    const confirm = await open(measuringOf({ theme, question: THIRD }))
+    pickMeasure('「来る人の数」の評価に戻す')
+    expect(
+      card().getByText(
+        '次の問いは「来る人の数」の評価に戻すので、ここで選んだモデルは使わずに、2 つ目の問いのモデルと比べます。',
+      ),
+    ).toBeInTheDocument()
+    // 選んだモデルは, 答えの記録には残る
+    fireEvent.click(radio('前のモデル'))
+    expect(await confirm('確定して次の問いへ進む')).toMatchObject({
+      conclusion: { carries: 'previous' },
+      next_question: { evaluation_choice: OTHER },
+    })
   })
 })
 

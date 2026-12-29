@@ -7,7 +7,7 @@
 """
 
 import functools
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Optional
 
 from fastapi import FastAPI, Request
@@ -24,13 +24,19 @@ from ml_studio.theme_measures import (
     check_answer,
     check_kept,
 )
-from ml_studio.theme_models import NO_NEW, carried_record
+from ml_studio.theme_models import (
+    NO_NEW,
+    carried_record,
+    renewed_inherited,
+)
 from ml_studio.theme_problems import (
+    Start,
     ThemeProblems,
     problem_start,
     source_problem,
 )
 from ml_studio.theme_records import (
+    NEW_EVALUATION,
     Basis,
     ConclusionInput,
     EvaluationEdit,
@@ -45,10 +51,19 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeStart,
+    ancestors,
+    asked_evaluation,
+    copied_choice,
+    had_problem,
+    is_eye_pair,
+    is_same_evaluation,
+    kept_choice,
     learns_policies,
+    nearest_question,
+    previous_question,
     review_marks,
 )
-from ml_studio.theme_results import is_answered, is_first
+from ml_studio.theme_results import is_answered
 from ml_studio.theme_rows import current_passed
 from ml_studio.theme_sides import with_fixed
 from ml_studio.theme_store import (
@@ -106,6 +121,7 @@ FIELD_LABELS = {
     "text": "問いの文",
     "kind": "問い方",
     "evaluation": "使う評価",
+    "evaluation_choice": "何で測るか",
     "line": "線",
     "margin": "気にしない差の範囲",
     "compare": "比べるもの",
@@ -257,41 +273,217 @@ def problem_view(
     return view
 
 
-def next_asked(question: Question) -> Question:
+def next_asked(
+    theme: Theme, question: Question, choice: Optional[str] = None
+) -> Question:
     """
-    次に問題を付けることになる問いを返す関数
+    問いの答えを前提にした, まだ足していない次の問いを返す関数
 
     Parameters
     ----------
+    theme: Theme
+        テーマ
     question: Question
-        テーマの中の問い
+        テーマの中の問い. 答えが無ければ, 最初に確定する答えを前提にする
+    choice: Optional[str] = None
+        次の問いの evaluation_choice. 前の問いと同じなら None
 
     Returns
     ----------
     asked: Question
-        問題を付けずに答えた問いなら, その答えを前提にした, まだ足していない次の問い.
-        ほかは渡した問い
+        次の問い. 前の問いと同じなら, 問いを足すときと同じ値を写す (copied_choice,
+        kept_choice)
     """
     latest = question.latest()
-    if question.problem is not None or latest is None:
-        return question
+    version = latest.version if latest else 1
+    premises = [Premise(question=question.id, conclusion=version)]
     asked = Question(
         id="",
         text=question.text,
         kind=question.kind,
-        premises=[Premise(question=question.id, conclusion=latest.version)],
+        premises=premises,
+        evaluation_choice=choice or copied_choice(theme, premises),
     )
+    if choice is None:
+        asked.evaluation_choice = kept_choice(theme, question, asked)
 
     return asked
+
+
+def placed_question(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Question:
+    """
+    問いのうち, これから問題を付けるか, もう付けてあるものを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    placed: Question
+        問題のある問いは, そのまま. 問題を付けずに答えた問いなら, その答えから足す次の
+        問い (next_asked). 問題の消えた問いは, 作り直すときと同じく, 引き継いだモデル
+        の記録を renewed_inherited の値にしたもの
+    """
+    if question.problem in names:
+        return question
+    if question.problem is None and question.latest() is not None:
+        return next_asked(theme, question)
+    inherited = renewed_inherited(theme, question, names)
+    placed = question.model_copy(update={"inherited": inherited})
+
+    return placed
+
+
+def known_problems(
+    theme: Theme, names: Optional[Mapping[str, str]]
+) -> Mapping[str, str]:
+    """
+    問題の始まり方を決めるのに使う, 今ある問題の名前を返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    known: Mapping[str, str]
+        今ある問題の名前. 読めなければ, 問いに付いている問題は残っているとみなしたもの
+    """
+    known = (
+        {item.problem: "" for item in theme.questions if item.problem}
+        if names is None
+        else names
+    )
+
+    return known
+
+
+def owned_source(
+    theme: Theme, source: Optional[str], names: Optional[Mapping[str, str]]
+) -> Optional[dict[str, Any]]:
+    """
+    引き継ぐ元の問題を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    source: Optional[str]
+        元の問題の識別子. 無ければ None
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        question (その問題が付いている問いの識別子. 外れていれば None) と, problem
+        (problem_view の値). 元の問題が無いか, 問題の名前を読めなければ None
+    """
+    if source is None or names is None:
+        return None
+    owner = next(
+        (item.id for item in theme.questions if item.problem == source), None
+    )
+    view = {"question": owner, "problem": problem_view(source, names)}
+
+    return view
+
+
+def start_view(start: Optional[Start]) -> Optional[dict[str, Any]]:
+    """
+    これから付ける問題の始まり方を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    start: Optional[Start]
+        problem_start の値
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        kind (元の問題から引き継ぐ carried か, 新しい問題を作る blank) と,
+        evaluation (問いを測る評価の識別子. まだ決まらなければ None). 作れなければ
+        None
+    """
+    if start is None:
+        return None
+    view = {
+        "kind": "blank" if start.source is None else "carried",
+        "evaluation": start.evaluation,
+    }
+
+    return view
+
+
+def compared_view(theme: Theme, question: Question) -> Optional[str]:
+    """
+    比べる相手にする前のモデルを作った問いの, 識別子を返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    compared: Optional[str]
+        previous_question の識別子. 直接の前提でも返す. 比べる相手が無ければ None
+    """
+    previous = previous_question(theme, question)
+    compared = previous.id if previous else None
+
+    return compared
+
+
+def switched_view(theme: Theme, question: Question) -> Optional[str]:
+    """
+    測るものが替わる前の問いの, 識別子を返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    switched: Optional[str]
+        一番近い, モデルを作って答えた問い (nearest_question) の評価が, この問いと違う
+        ときに, その識別子. 比べる相手がその問いかでは決めない (同じ評価でも, 前提を直
+        した後は, 比べる相手が一番近い問いと違うことがある). 替わっていなければ None
+    """
+    nearest = nearest_question(theme, question)
+    if nearest is None or is_same_evaluation(
+        theme, question, nearest.evaluation
+    ):
+        return None
+
+    return nearest.id
 
 
 def source_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
 ) -> dict[str, Any]:
     """
-    問いの問題が答えとデータを引き継ぐ元と, これから付ける問題の始まり方を返す関数
+    問いの問題が答えとデータを引き継ぐ元と, これから付ける問題の始まり方と, 比べる相手
+    を返す関数
 
-    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ problem_start で決める
+    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ problem_start と,
+    previous_question で決める
 
     Parameters
     ----------
@@ -305,43 +497,106 @@ def source_view(
     Returns
     ----------
     view: dict[str, Any]
-        source (元の問題. question はその問題が付いている問いの識別子で, 外れていれば
-        None, problem は problem_view の値. 引き継がずに作った問題か, 元の問題が無い
-        か, 問題の名前を読めなければ None) と, start (これから付ける問題の始まり方.
-        kind は, source から引き継ぐ carried か, 新しい問題を作る blank, evaluation
-        は問いを測る評価の識別子で, まだ決まらなければ None. もう問題があるか, 作れ
-        なければ None). 問題がまだ無い問いでは, どちらも next_asked の問いのもの
+        source (元の問題. owned_source の値. 引き継がずに作った問題なら None) と,
+        start (これから付ける問題の始まり方. start_view の値. もう問題があれば None)
+        と, compares_with (compared_view の値) と, switched_from (switched_view
+        の値). 問題がまだ無い問いでは, どれも placed_question の問いのもの
     """
-    # 名前を読めないときは, 付いている問題は残っているとみなす
-    known = (
-        {item.problem: "" for item in theme.questions if item.problem}
-        if names is None
-        else names
-    )
+    known = known_problems(theme, names)
+    placed = placed_question(theme, question, known)
     start = source = None
     if question.problem not in known:
-        start = problem_start(theme, next_asked(question), known)
+        start = problem_start(theme, placed, known)
         source = start.source if start else None
-    elif question.premises and not is_first(theme, question):
+    elif question.premises and (
+        question.passed is not None
+        or any(had_problem(item) for item in ancestors(theme, question))
+    ):
+        # 引き継がずに作った問題には, 元にした問題が無い
         source = source_problem(theme, question, known)
-    owner = next(
-        (item.id for item in theme.questions if item.problem == source), None
-    )
     view = {
-        "source": (
-            {"question": owner, "problem": problem_view(source, names)}
-            if source is not None and names is not None
-            else None
-        ),
-        "start": (
-            {
-                "kind": "blank" if source is None else "carried",
-                "evaluation": start.evaluation,
-            }
-            if start is not None
-            else None
-        ),
+        "source": owned_source(theme, source, names),
+        "start": start_view(start),
+        "compares_with": compared_view(theme, placed),
+        "switched_from": switched_view(theme, placed),
     }
+
+    return view
+
+
+def next_view(
+    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+) -> list[dict[str, Any]]:
+    """
+    この問いの答えから足す次の問いで, 前の問いと同じもののほかに測れるものを返す関数
+
+    確定した答えだけで決める. 書きかけの答えは見ない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    view: list[dict[str, Any]]
+        choice (次の問いの evaluation_choice に送る値. 新しい評価, テーマにあるほかの
+        評価の順) と, それを選んだ次の問いの compares_with, source, start (source_view
+        と同じ形). テーマに評価が無ければ空
+    """
+    if not theme.evaluations:
+        return []
+    known = known_problems(theme, names)
+    used = theme.evaluation(asked_evaluation(theme, question))
+    choices = [
+        item.id
+        for item in theme.evaluations
+        if used is None or not (item.id == used.id or is_eye_pair(item, used))
+    ]
+    if question.problem is not None or used is not None:
+        # 問題の無い問いで何で測るかが決まっていなければ, 答えを確定しても評価はできず,
+        # 前の問いと同じものを選ぶのと変わらない
+        choices.insert(0, NEW_EVALUATION)
+    view = []
+    for choice in choices:
+        asked = next_asked(theme, question, choice)
+        start = problem_start(theme, asked, known)
+        source = start.source if start else None
+        view.append(
+            {
+                "choice": choice,
+                "compares_with": compared_view(theme, asked),
+                "source": owned_source(theme, source, names),
+                "start": start_view(start),
+            }
+        )
+
+    return view
+
+
+def passed_view(theme: Theme, question: Question) -> Optional[dict[str, Any]]:
+    """
+    問題を作ったときに渡したデータの記録を, 画面に返す形にする関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        current_passed の値から, データが替わったかを見分けるためだけの rest_digest を
+        除いたもの. 記録が無ければ None
+    """
+    passed = current_passed(theme, question)
+    view = passed.model_dump(exclude={"rest_digest"}) if passed else None
 
     return view
 
@@ -388,17 +643,18 @@ def question_view(
     Returns
     ----------
     view: dict[str, Any]
-        記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
-        までよい」とできない理由. できるなら None), unit (評価に使うデータの数
-        え方), source と start (source_view の値) を足したもの.
-        problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
+        記録の項目 (画面で使わない held_digests は除く) に marks (見直しの印),
+        unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
+        None), unit (評価に使うデータの数え方), source, start, compares_with,
+        switched_from (source_view の値), next_choices (next_view の値) を足したも
+        の. problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
-    view = question.model_dump(mode="json")
-    passed = current_passed(theme, question)
-    view["passed"] = passed.model_dump() if passed else None
+    view = question.model_dump(mode="json", exclude={"held_digests"})
+    view["passed"] = passed_view(theme, question)
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
     view.update(source_view(theme, question, names))
+    view["next_choices"] = next_view(theme, question, names)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -525,7 +781,6 @@ def theme_links(
                     item.latest() is not None,
                 )
             )
-            passed = current_passed(theme, question)
             links[question.problem] = {
                 "id": theme.id,
                 "goal": theme.goal,
@@ -534,7 +789,7 @@ def theme_links(
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
                 "policy": learns_policies(theme, question),
-                "passed": passed.model_dump() if passed else None,
+                "passed": passed_view(theme, question),
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
                 "uncarried_settings": question.uncarried_settings,

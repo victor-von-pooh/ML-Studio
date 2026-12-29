@@ -2,7 +2,14 @@ import { useId, useState } from 'react'
 
 import { Emil } from './Emil'
 import { plainClick } from './lib/click'
-import { linkedOf, takeHeldRows, takenText, type Held, type HeldRows } from './lib/heldRows'
+import {
+  linkedOf,
+  relearnTexts,
+  takeHeldRows,
+  takenText,
+  type Held,
+  type HeldRows,
+} from './lib/heldRows'
 import { countText, nounOf, restOf, type Unit } from './lib/units'
 import { overviewUrl } from './stages'
 import { LINK, PRIMARY, SECONDARY } from './ThemeParts'
@@ -48,7 +55,7 @@ export function HeldRowsStep({
         <div className="min-w-0 flex-[1_1_320px]">
           <p className="text-base font-bold">{`学習の前に、評価用の ${count}をデータから除く`}</p>
           <p className="text-[15px] text-ink-2">
-            {`この問題のデータには、前のモデルと比べるために取り分けた ${count}が入っています。学習に使うと、その${nounOf(unit)}では比べられなくなります。${linked}`}
+            {`この問題のデータには、モデルを比べるために取り分けた ${count}が入っています。学習に使うと、その${nounOf(unit)}では比べられなくなります。${linked}`}
           </p>
           {held.failure !== null && (
             <p role="alert" className="mt-1 text-[15px] font-medium text-critical-text">
@@ -64,38 +71,25 @@ export function HeldRowsStep({
   )
 }
 
-/** 評価用の行を除けない理由 (フォルダでは, 理由の文に何が起きるかまで書いてある) */
-const untakenText = (reason: string, unit: Unit | undefined): string =>
-  unit === '件' ? reason : `このまま学習しても、前のモデルと同じ行では比べられません。${reason}`
-
-/**
- * 評価用の行を除いたことか, 足した列の値を評価用の行に入れられないことの知らせと, 新しい行を見分けられない
- * ことの知らせ (どれも無ければ出さない)
- */
+/** 評価用の行を除いたことと, 除けないか, 学習しても言い切れない理由の知らせ (どれも無ければ出さない) */
 export function HeldRowsNote({ held, className }: { held: Held; className: string }) {
-  const reason = held.found?.rows === 0 ? held.found.reason : null
-  const text =
-    held.taken !== null
-      ? takenText(held.taken)
-      : reason !== null
-        ? untakenText(reason, held.found?.unit)
-        : null
-  // 評価用の行を除いた後のデータでも変わらないので, 除く前から出す
-  const unsure = held.found?.unsure ?? null
-  if (text === null && unsure === null) return null
+  // 除く行があるときも, その行を除いた後まで残る理由なので, 除く前から出す
+  const texts = [...(held.taken === null ? [] : [takenText(held.taken)]), ...held.reasons]
+  if (texts.length === 0) return null
   return (
     <div
       role="status"
       data-testid="held-rows-note"
       className={`text-[15px] text-ink-2 ${className}`}
     >
-      {text !== null && <p>{text}</p>}
-      {unsure !== null && <p>{unsure}</p>}
+      {texts.map((text) => (
+        <p key={text}>{text}</p>
+      ))}
     </div>
   )
 }
 
-/** 学習に使った行が多くて比べられないときに, 評価用の行を除いたデータに替えて, 学習し直しに行くこと */
+/** 学習に使った行が多くて測れないときに, 評価用の行を除いたデータに替えて, 学習し直しに行くこと */
 export function TakeRowsAgain({
   project,
   unit,
@@ -121,7 +115,7 @@ export function TakeRowsAgain({
   if (taken !== null)
     return (
       <p role="status">
-        {`${takenText(taken)}学習し直すと、前のモデルと比べられます。`}
+        {`${takenText(taken)}${relearnTexts(taken).join('')}`}
         <a
           href={overviewUrl(project)}
           onClick={(event) => plainClick(event, onOpenProblem)}

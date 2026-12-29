@@ -28,7 +28,7 @@ from ml_studio.theme_drafts import (
     mapping,
     read_settings,
 )
-from ml_studio.theme_models import compared_model
+from ml_studio.theme_models import source_model, starts_from_policy
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     EvaluationBase,
@@ -606,11 +606,11 @@ async def passed_environment(
     Returns
     ----------
     place: Optional[str]
-        実験の中の, 環境のコピーの場所. 方策の問いでないか, 残っていなければ None
+        実験の中の, 環境のコピーの場所. 元にするモデルが方策でないか, 残っていなければ
+        None
     """
-    evaluation = theme.evaluation(question.evaluation)
-    model = compared_model(theme, question, names)
-    if model is None or evaluation is None or not evaluation.runs_policies():
+    model = source_model(theme, question, names)
+    if model is None or not starts_from_policy(theme, question):
         return None
     try:
         run = await read_run(problems, model.result)

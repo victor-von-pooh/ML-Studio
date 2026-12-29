@@ -8,6 +8,7 @@ from typing import Any
 import ml_quest
 import pytest
 from fastapi import HTTPException
+from ml_inference.widen import OTHER_VALUES
 from ml_quest.conclusion import NOT_CHECKED, REACHED
 from test_answers import CONCLUSION, NEXT, PROBLEM, brief
 from test_measures import (
@@ -983,10 +984,18 @@ def test_rows_that_are_not_in_the_data(answers: Separating) -> None:
 
     # 足した列が無ければ, 取り分けたままの行で測れる
     answers.changed = {"columns": []}
+    answers.swap(problem, missing=4 * HELD - 1)
+    found = answers.held(problem)
+    assert (found["rows"], found["reason"]) == (0, None)
+    reason = OTHER_VALUES.format("churned")
+    assert answers.take(problem, 409) == {"detail": reason}
+
+    # 評価の行が入っていれば, 分けられない理由を返されても, 中身で見分けて知らせる
+    answers.swap(problem)
     source = Path(answers.problems[problem]["data"]["source"])
     source.write_text(source.read_text() + "9999,1,2\n")
-    assert answers.held(problem)["reason"] is None
-    assert answers.take(problem, 409) == {"detail": answers.reason}
+    found = answers.held(problem)
+    assert (found["rows"], found["reason"]) == (HELD, None)
 
     # 推論の段階が答えない間は, 知らせない
     answers.refusal = HTTPException(500, "答えない段階")
@@ -1195,7 +1204,8 @@ def test_next_question_counts_the_rows_in_the_data(
     after = answers.question(made)
     assert after["separated"]["left_out"] == {"missing": 1}
     assert after["passed"]["evaluation_rows"] == HELD - 1
-    assert "separated" not in answers.problems[made]["theme"]["question"]
+    written = answers.problems[made]["theme"]["question"]
+    assert {"separated", "held_digests"}.isdisjoint(written)
 
 
 def test_taken_out_only_once(answers: Separating) -> None:
@@ -1284,8 +1294,11 @@ def test_next_question_without_taking_out(
     answers: Separating, fits: bool
 ) -> None:
     """
-    評価の行を除かないまま次の問いへ進んでも, 次の問題には除いた行を渡し, 除けな
-    ければ丸ごと渡して理由を残すことを確かめる関数
+    評価の行を除かないまま次の問いへ進んでも, 次の問題には除いた行を渡し, 足した列の
+    値を評価の行に入れられなければ, 除いて渡しても理由を残すことを確かめる関数
+
+    値を入れられなかったときは, 次の問題のデータに評価の行がもう無い. 比べられるように
+    するには「除く」だけでは足りず, 全ての行を入れ直してから除く
 
     Parameters
     ----------
@@ -1307,11 +1320,15 @@ def test_next_question_without_taking_out(
     if not fits:
         assert after["separated"] is None
         assert after["passed"]["reason"] == REPLACED.reason
-        assert len(answers.data_of(made)) == 4 * HELD
+        assert after["passed"]["dropped_rows"] == HELD
+        assert after["passed"]["left"] is None
+        assert len(answers.data_of(made)) == 3 * HELD
 
-        # 後で評価の行を除けば, 比べられる問いになる
+        # 値を入れられるようになった後に, 全ての行を入れ直して評価の行を除けば, 比べら
+        # れる問いになる
         answers.reason = None
         assert answers.draft(made)["unmatched"] == REPLACED.reason
+        answers.swap(made)
         answers.take(made)
         assert answers.draft(made)["unmatched"] is None
         after = answers.question(made)

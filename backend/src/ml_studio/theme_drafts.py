@@ -14,14 +14,15 @@ from ml_quest.check import GENERATE_KINDS
 from pydantic import ValidationError
 
 from ml_studio.stages import dicts, number, run_api_path, text
-from ml_studio.theme_records import MAX_TEXT_CHARS, EvaluationInput
+from ml_studio.theme_records import (
+    EYE_METRIC,
+    MAX_TEXT_CHARS,
+    EvaluationInput,
+)
 from ml_studio.theme_units import ROWS, loader_unit, worded
 
 # 後ろの時期で確かめる分け方 (同じ評価でも, 測るデータが時間とともに進む)
 TIME_SPLITS = ("time", "group_time")
-
-# 測る項目が問題の設定から決まらないときの, 仮の項目
-EYE_METRIC = {"name": "人の目で見た良さ", "better": "higher"}
 
 # 答えの下書きと, 言い切れない理由に使う, 推論の結果の理由の文の数 (残りは根拠の
 # 説明と, 推論の結果の画面で読める)

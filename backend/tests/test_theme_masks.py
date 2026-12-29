@@ -475,7 +475,11 @@ class Studio:
         return found
 
     def answer(
-        self, problem: str, status: int = 201, chosen: str = "2"
+        self,
+        problem: str,
+        status: int = 201,
+        chosen: str = "2",
+        **extra: Any,
     ) -> dict[str, Any]:
         """
         測った結果で答えを確定し, 次の問いへ進む関数
@@ -487,7 +491,9 @@ class Studio:
         status: int = 201
             答えの状態
         chosen: str = "2"
-            測るクラスの値
+            測るクラスの値 (評価がまだ決まっていないときに使う)
+        **extra: Any
+            上書きする項目
 
         Returns
         ----------
@@ -497,14 +503,20 @@ class Studio:
         draft = self.draft(problem)
         evaluation = draft["draft"]["evaluation"]
         first = draft["theme"] is None
-        if first:
+        decided = not first and any(
+            item["problem"]
+            and item["problem"]["id"] == problem
+            and item["evaluation"]
+            for item in draft["theme"]["questions"]
+        )
+        if not decided:
             evaluation["metric"]["positive"] = next(
                 item
                 for item in draft["metrics"][0]["classes"]
                 if item["value"] == chosen
             )
         question = {"text": "使ってよいか", "kind": "usable", "line": 0.01}
-        sent = {"evaluation": evaluation} if first else {}
+        sent = {} if decided else {"evaluation": evaluation}
         measured = self.measure(problem, line=0.01, **sent)
         assert measured["measurement"], measured["reason"]
         body = {
@@ -521,8 +533,13 @@ class Studio:
                 "text": "塗り方を変えると良くなるか",
                 "kind": "usable",
             },
-            **({"goal": "見落としを減らす", **sent} if first else {}),
-            **({} if first else {"revision": draft["theme"]["revision"]}),
+            **sent,
+            **(
+                {"goal": "見落としを減らす"}
+                if first
+                else {"revision": draft["theme"]["revision"]}
+            ),
+            **extra,
         }
         answered: dict[str, Any] = self.call(
             "POST", f"/studio/problems/{problem}/answer", body, status
@@ -731,6 +748,173 @@ def test_two_questions(studio: Studio, grouped: bool) -> None:
     assert measured["worsened"] is True
     words = json.dumps(measured, ensure_ascii=False)
     assert "領域の値" not in words and "行で" not in words
+
+
+def scenes_of(studio: Studio, problem: str) -> set[str]:
+    """
+    問題の学習に使う画像を, 画像と領域の両方のフォルダから集める関数
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    names: set[str]
+        画像の, 拡張子を除いた名前
+    """
+    export = studio.export(problem)
+    names = names_of(export["inputs"])
+    assert names_of(export["targets"]) == names
+
+    return names
+
+
+@pytest.mark.parametrize("path", ["back", "open", "same"])
+def test_switched_evaluation(studio: Studio, path: str) -> None:
+    """
+    次の問いで別のものを測り, 前の評価に戻っても, 同じ評価のモデルと同じ画像で比べ, ど
+    の評価に使う画像も領域も, その後の学習に入らないことを確かめる関数
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+    path: str
+        測るものの替え方. 前の評価に戻ってもう一度替える back, 問題の無い問いを挟む
+        open, 同じものを測った後で替える same
+
+    Returns
+    ----------
+    None
+    """
+    count = 60
+    source = write_scenes(studio.root / "photos", range(count))
+    whole = names_of(source / IMAGES)
+    studio.open(source)
+    studio.learn(FIRST)
+    biases = {FIRST: 0.5}
+    taken: list[set[str]] = []
+
+    def go(problem: str, choice: Optional[str], **extra: Any) -> Any:
+        asked = {"text": f"{len(biases)} の次", "kind": "usable"}
+        if choice is not None:
+            asked["evaluation_choice"] = choice
+        # 別のものとして, 別のクラスで測る
+        chosen = "2" if problem == FIRST else "1"
+        found = studio.answer(
+            problem, chosen=chosen, next_question=asked, **extra
+        )
+        assert found["failure"] is None
+        for item in found["theme"]["evaluations"][len(taken) :]:
+            assert item["set_aside"] is not None
+            taken.append(names_of(Path(item["data"]["source"]) / IMAGES))
+        return found
+
+    def learn(problem: str) -> str:
+        # 測り終えた評価に使う画像は, 学習に使うデータのどこにも無い
+        assert scenes_of(studio, problem) == whole.difference(*taken)
+        biases[problem] = 0.5 + len(biases) / 10
+        studio.learn(problem, bias=biases[problem])
+        return problem
+
+    def compared(problem: str, other: Optional[str], index: int) -> None:
+        seen, measured = studio.draft(problem), studio.measure(problem)
+        assert (seen["previous"] and seen["previous"]["id"]) == other
+        assert measured["report"]["compared"] is (other is not None)
+        words = f"評価用の同じ {len(taken[index])} 件で測りました"
+        assert words in measured["report"]["lead"]
+
+    if path == "open":
+        theme = go(FIRST, "new", with_problem=False)["theme"]
+        last = theme["questions"][-1]
+        body = {
+            "revision": theme["revision"],
+            "question": {"text": last["text"], "kind": "describe"},
+            "conclusion": {"answer": "分かった", "limits": []},
+            "next_question": {"text": "その次", "kind": "usable"},
+        }
+        place = f"/studio/themes/{theme['id']}/questions"
+        theme = studio.call("POST", f"{place}/{last['id']}/answer", body, 201)
+        theme = theme["theme"]
+        last = theme["questions"][-1]
+        assert last["evaluation_choice"] == "new"
+        theme = studio.call(
+            "POST",
+            f"{place}/{last['id']}/problem",
+            {"revision": theme["revision"]},
+            201,
+        )
+        third = learn(theme["questions"][-1]["problem"]["id"])
+        assert studio.draft(third)["previous"] is None
+        fourth = learn(go(third, None)["next"]["problem"])
+        assert len(taken) == 2 and not taken[0] & taken[1]
+        compared(fourth, third, 1)
+        return
+
+    first = go(FIRST, "new" if path == "back" else None)
+    used = first["theme"]["evaluations"][0]["id"]
+    second = learn(first["next"]["problem"])
+    if path == "same":
+        compared(second, FIRST, 0)
+        third = learn(go(second, "new")["next"]["problem"])
+        assert studio.draft(third)["previous"] is None
+        learn(go(third, None)["next"]["problem"])
+        assert len(taken) == 2 and not taken[0] & taken[1]
+        return
+    done = go(second, used)
+    assert len(taken) == 2 and not taken[0] & taken[1]
+    third = learn(done["next"]["problem"])
+    compared(third, FIRST, 0)
+    other = done["theme"]["evaluations"][1]["id"]
+    fourth = learn(go(third, other)["next"]["problem"])
+    compared(fourth, second, 1)
+
+
+def test_refilled_pairs(studio: Studio) -> None:
+    """
+    前の評価に戻った問いで, 画像と領域を全て入れ直すと, 2 つの評価に使う画像の数を知
+    らせて, どちらも除けることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Studio
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    source = write_scenes(studio.root / "photos", range(60))
+    whole = names_of(source / IMAGES)
+    studio.open(source)
+    studio.learn(FIRST)
+    asked = {"text": "次の問い", "kind": "usable", "evaluation_choice": "new"}
+    done = studio.answer(FIRST, chosen="2", next_question=asked)
+    before = done["next"]["problem"]
+    studio.learn(before, bias=0.6)
+    asked["evaluation_choice"] = done["theme"]["evaluations"][0]["id"]
+    done = studio.answer(before, chosen="1", next_question=asked)
+    problem = done["next"]["problem"]
+    first, second = [
+        names_of(Path(item["data"]["source"]) / IMAGES)
+        for item in done["theme"]["evaluations"]
+    ]
+    assert first and second and not first & second
+    assert scenes_of(studio, problem) == whole - first - second
+    assert studio.held(problem)["replaced"] is False
+
+    studio.choose(problem, source)
+    assert scenes_of(studio, problem) == whole
+    found = studio.held(problem)
+    assert found["rows"] == found["total"] == len(first | second)
+    assert found["replaced"] is True
+    studio.take(problem)
+    assert scenes_of(studio, problem) == whole - first - second
+    assert studio.held(problem)["replaced"] is False
 
 
 def test_apart_folders(studio: Studio) -> None:
