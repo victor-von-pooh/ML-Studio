@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -256,7 +256,8 @@ function LimitsField({
   // 足した欄に focus を移すための, 欄の並び
   const list = useRef<HTMLUListElement>(null)
   const added = useRef(false)
-  useEffect(() => {
+  // useEffect にすると, 画面が出た直後に押したとき, まだ走っていない初回の effect が印を先に消し, focus が移らない
+  useLayoutEffect(() => {
     if (!added.current) return
     added.current = false
     list.current?.querySelector<HTMLTextAreaElement>('li:last-child textarea')?.focus()

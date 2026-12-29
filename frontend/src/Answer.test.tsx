@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createRoot } from 'react-dom/client'
 
 import { AnswerPage, type AnswerActions } from './Answer'
 import { ownLimits, readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
@@ -176,6 +177,28 @@ describe('初めての答え', () => {
     expect(screen.queryByTestId('no-limits')).toBeNull()
     press('限界 1 を消す')
     expect(screen.getByTestId('no-limits')).toHaveTextContent('限界を書いていません。')
+  })
+
+  it('画面が出た直後に押しても, 足した限界の欄へ focus を移す', async () => {
+    stubStudio({ [`GET ${URL}`]: [[200, sourceOf()]] })
+    // act は effect を先に流してしまうので, 使わずに描き, ボタンが DOM に入ったらすぐに押す
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    const observer = new MutationObserver(() => {
+      const button = within(host).queryByRole('button', { name: '限界を足す' })
+      if (button === null) return
+      observer.disconnect()
+      button.click()
+    })
+    observer.observe(host, { childList: true, subtree: true })
+    try {
+      root.render(<AnswerPage project={PROBLEM} {...actionsOf()} />)
+      expect(await screen.findByRole('textbox', { name: '限界 2' })).toHaveFocus()
+    } finally {
+      root.unmount()
+      host.remove()
+    }
   })
 
   it('根拠は名前と日時と中身を出し, 押すと段階の中を開く', async () => {
