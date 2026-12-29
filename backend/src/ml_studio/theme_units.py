@@ -178,6 +178,7 @@ def passed_unit(theme: Theme, question: Question) -> str:
             past.basis.evaluation
             for item in theme.questions
             for past in item.conclusions
+            if past.basis.evaluation is not None
         ),
     ]
     found = [

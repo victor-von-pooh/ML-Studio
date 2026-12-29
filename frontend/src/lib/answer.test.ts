@@ -14,6 +14,8 @@ import {
   measuredOf,
   measuringOf,
   numbersOf,
+  openOf,
+  openThemeOf,
   secondOf,
   sidingOf,
   sourceOf,
@@ -985,5 +987,74 @@ describe('線をいつどう決めたかの注意', () => {
     expect(readDraft(PROBLEM).shown).toEqual({ bundle: BUNDLE, line: '' })
     writeDraft(PROBLEM, { ...draft, shown: { bundle: null, line: 3 as unknown as string } })
     expect(readDraft(PROBLEM).shown).toBeUndefined()
+  })
+})
+
+describe('何で測るかがまだ決まっていない, テーマの中の問い', () => {
+  /** 問題の無い問いから始めたテーマで, 初めて作った問題の元の値 */
+  const problem = { id: PROBLEM, name: '需要', missing: false }
+  const unsettled = (changed: Partial<Question> = {}) =>
+    sourceOf({
+      theme: openThemeOf({ questions: [openOf({ kind: 'usable', problem, ...changed })] }),
+      question: FIRST,
+      metrics: [{ name: '誤差', better: 'lower', label: '誤差', note: null }],
+    })
+
+  it('目指すことは送らず, 見ていたバージョンと評価を送る', () => {
+    const source = unsettled()
+    const body = answerBody(source, formOf(source, { metric: '売り切れの数' }))
+    expect(body).toMatchObject({
+      revision: 'r1',
+      evaluation: { metric: { name: '売り切れの数', better: 'lower' }, method: 'fixed' },
+    })
+    expect(body).not.toHaveProperty('goal')
+    expect(measureBody(source, formOf(source))).toMatchObject({
+      evaluation: { metric: { name: '誤差' } },
+    })
+    expect(formErrors(source, formOf(source, { metric: ' ', goal: '' }))).toMatchObject({
+      metric: '測る項目の名前を書いてください。',
+    })
+    expect(formErrors(source, formOf(source, { goal: '' }))).not.toHaveProperty('goal')
+    // 測る項目は答えと一緒に送れるので, 保存されていないとは言わない
+    expect(unsentOf(source, draftOf({ metric: '売り切れの数', better: 'higher' }))).toEqual([])
+  })
+
+  it('見ている間に評価が決まったら, 送った値から変わった所を重ねずに伝える', () => {
+    const before = unsettled({ kind: 'usable' })
+    const sent = answerBody(before, formOf(before, { metric: '売り切れの数' }))
+    const settled = openOf({ kind: 'usable', problem, evaluation: 'eeeeeeeeeeee', line: 0.4 })
+    const now = sourceOf({
+      theme: themeOf({ revision: 'r2', questions: [settled] }),
+      question: FIRST,
+    })
+    expect(isSaved(before, sent, now)).toBe(false)
+    expect(sourceChanges(before, sent, now, null)).toEqual([
+      '線を 0.4 に決めました。',
+      '何で測るかが決まりました。',
+      '測る項目が「売り切れの数」から「誤差」に変わりました。',
+    ])
+    // 評価がまだ決まっていなければ, 下書きの評価と比べた違いは出さない
+    const goal = sourceOf({
+      theme: openThemeOf({ ...before.theme, revision: 'r2', goal: '廃棄を減らす' }),
+      question: FIRST,
+    })
+    expect(sourceChanges(before, sent, goal, null)).toEqual([
+      '目指すことが「廃棄を減らす」に変わりました。',
+    ])
+  })
+})
+
+describe('次の問いへの進み方', () => {
+  it('問いだけを足すときだけ問題を作らないと送り, 書きかけに残して, 進んだら外す', () => {
+    const body = (touched: Partial<AnswerForm>) =>
+      answerBody(sourceOf(), formOf(sourceOf(), { nextText: '次', ...touched }))
+    expect(body({})).not.toHaveProperty('with_problem')
+    expect(body({ nextWay: 'question' })).toMatchObject({ with_problem: false })
+    const draft = draftOf({ answer: '途中', nextText: '次', nextWay: 'question' })
+    writeDraft(PROBLEM, draft)
+    expect(readDraft(PROBLEM)).toEqual(draft)
+    expect(withoutNext(draft).touched).toEqual({ answer: '途中' })
+    writeDraft(PROBLEM, { ...draft, touched: { nextWay: 'other' as 'question' } })
+    expect(readDraft(PROBLEM).touched).toEqual({})
   })
 })

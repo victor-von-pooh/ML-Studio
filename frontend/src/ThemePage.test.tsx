@@ -10,9 +10,11 @@ import {
   PROBLEM,
   SECOND,
   THEME,
+  carriedOf,
   conclusionOf,
   evaluationOf,
   firstOf,
+  openOf,
   secondOf,
   takenOf,
   themeOf,
@@ -154,7 +156,7 @@ describe('問いと答えの並び', () => {
   it('問題がまだ無い問いと, 問題が消えた問いは, 問題を作って進める', async () => {
     const made = themeOf({ revision: 'r2' })
     const { sent, actions } = await open(
-      [themeOf({ questions: [firstOf(), secondOf({ problem: null })] })],
+      [themeOf({ questions: [firstOf(), secondOf({ problem: null, ...carriedOf() })] })],
       { [`POST /themes/${THEME}/questions/${SECOND}/problem`]: [[201, made]] },
     )
     expect(cards()[1]).toHaveTextContent('この問いの問題は、まだありません。')
@@ -170,7 +172,7 @@ describe('問いと答えの並び', () => {
 })
 
 describe('評価に使う行', () => {
-  const waiting = secondOf({ problem: null })
+  const waiting = secondOf({ problem: null, ...carriedOf() })
   const makeUrl = `POST /themes/${THEME}/questions/${SECOND}/problem`
   const make = () => fireEvent.click(screen.getByRole('button', { name: 'この問いの問題を作る' }))
   const taking = /前のモデルが使っていない行を、評価用に取り分けています。/
@@ -263,7 +265,7 @@ describe('評価に使う行', () => {
       questions: [
         firstOf({ conclusions: [conclusion] }),
         secondOf({ passed }),
-        secondOf({ id: 'q3', problem: null }),
+        secondOf({ id: 'q3', problem: null, ...carriedOf() }),
       ],
     })
     const { sent } = await open([theme], {
@@ -435,7 +437,9 @@ describe('見直しが必要な問い', () => {
     const problem = { id: PROBLEM, name: null, missing: true }
     const unkeepable =
       'この答えは、線が 0.5 のときに確定したものです。問題が消されているので、0.4 に届くかは確かめられません。線を 0.5 に戻せば、この答えをそのまま使えます。今の線で確かめるには、次の問いを足してください。'
-    const lost = { ...marked().questions[0]!, problem, unkeepable }
+    // ほかの問いの問題が残っているので, そこから引き継いで作れる
+    const { start } = carriedOf()
+    const lost = { ...marked().questions[0]!, problem, start, unkeepable }
 
     it('このままでよいを選べず, いつの線で決めた答えかと, 次にすることを出す', async () => {
       await open([themeOf({ questions: [lost, secondOf()] })])
@@ -468,7 +472,7 @@ describe('見直しが必要な問い', () => {
         kind: 'describe',
         line: null,
       })
-      const added = { ...secondOf(), problem: null, line: 0.4 }
+      const added = { ...secondOf(), ...carriedOf(), problem: null, line: 0.4 }
       const { sent } = await open([themeOf({ questions: [old, lost] })], {
         [`POST /themes/${THEME}/questions`]: [
           [400, { detail: '問いを足せませんでした。' }],
@@ -522,15 +526,46 @@ describe('見直しが必要な問い', () => {
       })
     })
 
-    it('引き継げる問題がテーマに残っていなければ, 次の問いを足す欄を出さない', async () => {
-      await open([themeOf({ questions: [lost] })])
+    it('引き継げる問題がテーマに残っていなくても, 分かったことを書いて答える問いを足せる', async () => {
+      const alone = { ...lost, start: null }
+      const added = openOf({
+        id: SECOND,
+        evaluation: lost.evaluation,
+        start: null,
+        premises: [{ question: FIRST, conclusion: 1 }],
+      })
+      const { sent } = await open([themeOf({ questions: [alone] })], {
+        [`POST /themes/${THEME}/questions`]: [[201, themeOf({ questions: [alone, added] })]],
+      })
       expect(screen.getByText(unkeepable)).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: '次の問いを足す' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '次の問いを足す' }))
+      const text = screen.getByRole('textbox', { name: '次の問い' })
+      expect(text).toHaveAccessibleDescription(/次の問いの問題は作れません。/)
+      expect(screen.getByRole('radio', { name: 'どうなっているか' })).toBeChecked()
+      fireEvent.change(text, { target: { value: added.text } })
+      fireEvent.click(screen.getByRole('button', { name: '足す' }))
+      await waitFor(() => expect(cards()).toHaveLength(2))
+      expect(sent[0]!.body).toMatchObject({ kind: 'describe', line: null })
+      // 押しても作れないボタンは出さず, 作れない理由を出す
+      const second = within(cards()[1]!)
+      expect(second.queryByRole('button', { name: 'この問いの問題を作る' })).toBeNull()
+      expect(
+        second.getByText('前の問題が残っていないので、この問いの問題は作れません。'),
+      ).toBeInTheDocument()
+      expect(filled()).toEqual(['答えを書く'])
     })
   })
 })
 
 describe('問いと評価を直す', () => {
+  it('問題をまだ付けていない問いでも, 引き継ぐ評価で線の意味を出し, 線を直せる', async () => {
+    const question = secondOf({ evaluation: null, line: 0.8, problem: null, ...carriedOf() })
+    await open([themeOf({ questions: [firstOf(), question] })])
+    expect(cards()[1]).toHaveTextContent('線: 誤差 が 0.8 以下なら使ってよい')
+    fireEvent.click(screen.getByRole('button', { name: '2 つ目の問いを直す' }))
+    expect(screen.getByRole('textbox', { name: '使ってよいと言える線' })).toHaveValue('0.8')
+  })
+
   it('測る項目は, 線の文と評価と線の欄で同じ名前にする', async () => {
     const evaluations = [
       evaluationOf({

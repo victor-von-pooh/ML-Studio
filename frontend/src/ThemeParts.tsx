@@ -4,7 +4,14 @@ import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'rea
 
 import { plainClick } from './lib/click'
 import { nameOf, useScreenNames } from './lib/names'
-import { QUESTION_KINDS, type Again, type AnswerVerdict, type QuestionKind } from './lib/themes'
+import {
+  NEXT_WAYS,
+  QUESTION_KINDS,
+  type Again,
+  type AnswerVerdict,
+  type NextWay,
+  type QuestionKind,
+} from './lib/themes'
 import { answerUrl } from './stages'
 
 // 答えと次の問いを決める画面と, テーマの画面で使う部品
@@ -124,6 +131,47 @@ export function KindField({
           />
         ))}
       </div>
+    </fieldset>
+  )
+}
+
+/** 次の問いへの進み方の名前 */
+const WAY_LABELS: Readonly<Record<NextWay, string>> = {
+  problem: '問題を作って進む',
+  question: '問いだけを足す',
+}
+
+/** 次の問いへの進み方を選ぶ欄 */
+export function NextWayField({
+  value,
+  making,
+  onChange,
+}: {
+  value: NextWay
+  /** 問題を作って進むと, どんな問題ができるか */
+  making: string
+  onChange: (way: NextWay) => void
+}) {
+  const id = useId()
+  return (
+    <fieldset className="flex flex-col gap-1.5" aria-describedby={`${id}-hint`}>
+      <legend className="mb-1.5 text-[15px] font-bold text-ink">次の問いの進め方</legend>
+      <div className="flex flex-wrap gap-2">
+        {NEXT_WAYS.map((way) => (
+          <Choice
+            key={way}
+            name={id}
+            label={WAY_LABELS[way]}
+            checked={value === way}
+            onChoose={() => onChange(way)}
+          />
+        ))}
+      </div>
+      <p id={`${id}-hint`} className="text-[13px] text-ink-2">
+        {value === 'problem'
+          ? making
+          : '問いだけを足します。モデルを作らずに、分かったことを書いて答えられます。答える前なら、後から問題を作ることもできます。'}
+      </p>
     </fieldset>
   )
 }

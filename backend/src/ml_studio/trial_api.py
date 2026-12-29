@@ -10,7 +10,7 @@ from ml_studio.theme_policies import read_used
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import TrialInput
 from ml_studio.theme_results import used_evaluation
-from ml_studio.theme_store import Attached, ThemeStore
+from ml_studio.theme_store import Attached, ThemeStore, settled
 from ml_studio.theme_trials import Match, Trials
 
 
@@ -37,7 +37,8 @@ def add_trial_routes(
     trials: Trials
         テーマに付いた問いの方策を動かしてもらうもの
     firsts: FirstTrials
-        まだテーマに付いていない問題の方策を動かしてもらうもの
+        まだテーマに付いていないか, 評価をまだ決めていない問題の方策を動かしてもらう
+        もの
 
     Returns
     ----------
@@ -58,12 +59,12 @@ def add_trial_routes(
         Returns
         ----------
         found: tuple[Optional[Attached], Optional[Match]]
-            付いたテーマと問いと, 動かす方策. 方策を動かして答える問いでなけれ
-            ば, 動かす方策は None
+            付いたテーマと問いと, 動かす方策. 方策を動かして答える問いでないか, 評価
+            をまだ決めていない問いなら, 動かす方策は None
         """
         attached = await run_in_threadpool(store.attached, problem)
-        if attached is None:
-            return None, None
+        if attached is None or settled(attached) is None:
+            return attached, None
         source = await read_used(
             problems, problem, attached[1], used_evaluation(*attached)
         )
@@ -92,8 +93,8 @@ def add_trial_routes(
             started (真). 様子は measure_rows で読む
         """
         attached, match = await read_match(problem)
-        if attached is None:
-            await firsts.start(problem, body)
+        if settled(attached) is None:
+            await firsts.start(problem, body, attached and attached[0])
         else:
             await trials.start(attached, match, body)
 
@@ -115,8 +116,8 @@ def add_trial_routes(
             stopped (真)
         """
         attached, match = await read_match(problem)
-        if attached is None:
-            await firsts.stop(problem)
+        if settled(attached) is None:
+            await firsts.stop(problem, attached and attached[0])
         else:
             await trials.stop(attached, match)
 

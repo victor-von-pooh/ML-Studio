@@ -325,6 +325,11 @@ function NumbersField({
   return (
     <fieldset
       data-testid="numbers-field"
+      // 表計算ソフトのつもりで Enter を押したときに, 途中の表で答えを確定しないようにする
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement)
+          event.preventDefault()
+      }}
       className="flex w-full min-w-0 flex-col gap-4 rounded-lg border border-line bg-bg px-4 py-3"
     >
       <legend className="px-1 text-[15px] font-bold text-ink">{legend}</legend>

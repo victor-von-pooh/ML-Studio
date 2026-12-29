@@ -258,15 +258,17 @@ def data_change(before: Evaluation, now: Evaluation) -> Change:
     return change
 
 
-def evaluation_changes(before: Evaluation, now: Evaluation) -> list[Change]:
+def evaluation_changes(
+    before: Optional[Evaluation], now: Optional[Evaluation]
+) -> list[Change]:
     """
     評価の, 答えの元になる項目の変わった所を集める関数
 
     Parameters
     ----------
-    before: Evaluation
-        残した中身の評価
-    now: Evaluation
+    before: Optional[Evaluation]
+        残した中身の評価. 評価の無い問いでは None
+    now: Optional[Evaluation]
         今の評価
 
     Returns
@@ -276,6 +278,10 @@ def evaluation_changes(before: Evaluation, now: Evaluation) -> list[Change]:
     """
     if same_content(evaluation_content(before), evaluation_content(now)):
         return []
+    if before is None or now is None:
+        return [
+            Change(MEASURED, f"評価が{EMPTY if before is None else OTHERWISE}")
+        ]
     if before.id != now.id:
         return [Change(MEASURED, f"評価が{quoted([before.name])}")]
     changes = []

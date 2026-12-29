@@ -150,8 +150,11 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
         同じ評価か, 同じ行の評価を使う問い (その問いも含む)
     """
     used = theme.evaluation(question.evaluation)
-    data = used.data if used else None
-    shared = {question.evaluation} | {
+    # 評価の無い問いどうしは, 同じ行を使っているわけではない
+    if used is None:
+        return [question]
+    data = used.data
+    shared = {used.id} | {
         item.id
         for item in theme.evaluations
         if data is not None and same_data(item.data, data)

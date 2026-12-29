@@ -93,4 +93,17 @@ describe('答えと次の問いの画面と, テーマの画面の URL', () => {
     })
     expect(open('/themes/AAAA')).toMatchObject({ home: true, theme: null, url: '/' })
   })
+
+  it('問いから始める画面は, 開いたときの問題と段を外して開く', () => {
+    window.history.replaceState(null, '', '/themes/new/?project=111111111111&part=a')
+    expect(resolveLocation(true)).toMatchObject({
+      start: true,
+      home: false,
+      theme: null,
+      project: null,
+      replaced: true,
+    })
+    expect(window.location.pathname + window.location.search).toBe('/themes/new')
+    expect(resolveLocation(false)).toMatchObject({ start: true, replaced: false })
+  })
 })

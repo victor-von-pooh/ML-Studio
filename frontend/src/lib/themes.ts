@@ -24,6 +24,12 @@ export type ModelPick = 'new' | 'previous'
 /** 次の問いに引き継ぐモデルの並び (名前は名前の表の model_picks から引く) */
 export const MODEL_PICKS: readonly ModelPick[] = ['new', 'previous']
 
+/** 次の問いへの進み方 (問題を作って進むか, 問いだけを足すか) */
+export type NextWay = 'problem' | 'question'
+
+/** 次の問いへの進み方の並び */
+export const NEXT_WAYS: readonly NextWay[] = ['problem', 'question']
+
 /** 良い向き */
 export type Better = 'lower' | 'higher'
 
@@ -220,7 +226,8 @@ export interface Basis {
     compare: string[]
     problem: ProblemRef | null
   }
-  evaluation: Evaluation
+  /** 評価 (評価の無い問いでは null) */
+  evaluation: Evaluation | null
   premises: Premise[]
 }
 
@@ -258,18 +265,34 @@ export interface ProblemSource {
   problem: ProblemRef
 }
 
+/** これから付ける問題の始まり方 (carried は `source` の問題を引き継ぐ, blank は引き継がない新しい問題) */
+export interface ProblemStart {
+  kind: 'carried' | 'blank'
+  /** 問題を測る評価の識別子 (答えを確定するまで決まらなければ null) */
+  evaluation: string | null
+}
+
 /** 問い */
 export interface Question {
   id: string
   text: string
   kind: QuestionKind
-  evaluation: string
+  /**
+   * 評価の識別子. 問題の無い問いは, 測るものが無いので null. そこに引き継ぐ評価の無い問題を作ると, 答えを確定
+   * するまで null のままになる
+   */
+  evaluation: string | null
   line: number | null
   margin: number | null
   compare: string[]
   problem: ProblemRef | null
   /** 問題が, 答えとデータを引き継ぐ元 (問題がまだ無ければ, これから作るときの元. 無いか分からなければ null) */
   source: ProblemSource | null
+  /**
+   * これから付ける問題の始まり方 (もう問題があるか, 引き継ぐ元が全て消えていて作れなければ null). 問題を付けずに
+   * 答えた問いでは, `source` もこれも, その答えから足す次の問いのもの
+   */
+  start: ProblemStart | null
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
   premises: Premise[]
@@ -299,8 +322,9 @@ export interface Theme {
   units: Record<string, Unit>
 }
 
-/** 評価に使うデータの数え方 */
-export const unitOf = (theme: Theme, evaluation: string): Unit => theme.units[evaluation] ?? '行'
+/** 評価に使うデータの数え方 (評価が無ければ, 行) */
+export const unitOf = (theme: Theme, evaluation: string | null): Unit =>
+  (evaluation === null ? undefined : theme.units[evaluation]) ?? '行'
 
 /** API の応答 (断られたときは状態の数と文. つながらなければ `status` は null) */
 export type Reply<T> = { ok: true; body: T } | { ok: false; status: number | null; message: string }
@@ -319,7 +343,7 @@ const NO_REPLY =
  * @returns 応答の JSON か, 断られた理由
  */
 export async function callStudio<T>(
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   signal?: AbortSignal,
@@ -346,6 +370,10 @@ export async function callStudio<T>(
 
 /** 何番目かの呼び方 (「2 つ目」. 10 からは「10 個目」) */
 export const orderOf = (order: number) => (order < 10 ? `${order} つ目` : `${order} 個目`)
+
+/** 今ある問題が 1 つも付いていないテーマか (消えたかが分からない問題は, あるものとする) */
+export const hasNoProblem = ({ questions }: Pick<Theme, 'questions'>): boolean =>
+  questions.every(({ problem }) => problem === null || problem.missing === true)
 
 /** テーマの中の問いの呼び方 (「2 つ目の問い」. テーマに無い問いは「前の問い」) */
 export function questionNameOf(theme: Theme, id: string): string {
@@ -395,6 +423,26 @@ export function dataNameOf(theme: Theme, source: string): string {
 /** 問いの最後に確定した答え (まだ無ければ null) */
 export const latestOf = (question: Question): Conclusion | null =>
   question.conclusions.at(-1) ?? null
+
+/** 答えが付いて見直しも要らない問いか */
+export const isSettled = (question: Question): boolean =>
+  latestOf(question) !== null && question.marks.length === 0
+
+/**
+ * テーマの中で, 次にすることのある問い
+ *
+ * 前から見て最初に残っている問いにする. もうこの問いでは確かめられず, 続きを次の問いに任せた問いは飛ばす. 全て
+ * 済んでいれば最後の問い (そこから次へ進む). 問いが無ければ undefined
+ */
+export const mainQuestionOf = ({ questions }: Theme): Question | undefined =>
+  questions.find(
+    (item) =>
+      !isSettled(item) &&
+      !(
+        item.unkeepable !== null &&
+        questions.some((next) => next.premises.some((premise) => premise.question === item.id))
+      ),
+  ) ?? questions.at(-1)
 
 /** 確定した日 (「2026-12-26」. 読めなければ空) */
 export function dayOf(value: string | null): string {
@@ -503,6 +551,18 @@ const beforeOf = (theme: Theme, question: Question): Question | null =>
   theme.questions.find(
     (item) => item.id === question.source?.question && item.problem?.missing === false,
   ) ?? null
+
+/**
+ * 問いを測る評価. 問いに無ければ, これから付ける問題を測るもの
+ *
+ * @param theme - テーマ
+ * @param question - テーマの中の問い
+ * @returns 評価 (まだ決まっていなければ undefined)
+ */
+export function heldEvaluation(theme: Theme, question: Question): Evaluation | undefined {
+  const id = question.evaluation ?? question.start?.evaluation
+  return theme.evaluations.find((item) => item.id === id)
+}
 
 /** 今の評価に使う行を除いたデータを渡した問いか */
 const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
@@ -621,7 +681,7 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
  * @param question - まだ問題の無い問い
  */
 export function takesRows(theme: Theme, question: Question): boolean {
-  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const evaluation = heldEvaluation(theme, question)
   const from = beforeOf(theme, question)
   const answered = from === null ? null : latestOf(from)
   return (
@@ -719,6 +779,9 @@ function lineChanges(
   return changes
 }
 
+/** 評価の無かった問いに, 評価が付いたことの文 */
+const SETTLED_EVALUATION = '何で測るかが決まりました。'
+
 /**
  * 見直しが必要な問いの, 答えを確定した後に変わった所を文にする
  *
@@ -738,6 +801,7 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
     if (mark.target === 'question') return lineChanges(basis.question, question)
     const now = theme.evaluations.find((item) => item.id === mark.id)
     if (now === undefined) return []
+    if (basis.evaluation === null) return [SETTLED_EVALUATION]
     return now.id === basis.evaluation.id
       ? evaluationChanges(basis.evaluation, now, names, unitOf(theme, now.id))
       : ['別の評価で測ることになりました。']
@@ -787,6 +851,8 @@ export function themeChanges(
   const old = before.questions.find((item) => item.id === id)
   if (now !== undefined && old !== undefined) {
     changes.push(...questionChanges(old, now, names))
+    if (old.problem === null && now.problem !== null) changes.push('この問いに、問題が付きました。')
+    if (old.evaluation === null && now.evaluation !== null) changes.push(SETTLED_EVALUATION)
     const used = (theme: Theme, question: Question) =>
       theme.evaluations.find((item) => item.id === question.evaluation)
     const [first, second] = [used(before, old), used(after, now)]

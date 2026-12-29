@@ -709,7 +709,7 @@ def lost_folder(stored: StoredTheme, question: Question) -> Optional[str]:
     if not is_changed(used, made.evaluation_digest):
         return None
     sharing = sharing_questions(stored.theme, question)
-    alone = is_first(question) and len(sharing) == 1
+    alone = is_first(stored.theme, question) and len(sharing) == 1
     reason = LOST_FOLDER + (INFER_FIRST if alone else POINT_AGAIN)
 
     return reason
@@ -778,7 +778,7 @@ class Measures:
             raise Unmatched(Why(LOST_BUNDLE))
 
         previous = previous_question(stored.theme, question)
-        alone = previous is not None or is_first(question)
+        alone = previous is not None or is_first(stored.theme, question)
         other, lost = None, None if alone else NO_ANSWERED
         model = None
         if previous is not None:
@@ -877,7 +877,8 @@ class Measures:
             lost = BROKEN_OTHER if broken else ungrouped or why
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
-        if is_first(question):
+        # 前のモデルも, それが無い訳も無いのは 1 つ目の問いだけ
+        if subject.other is None and subject.lost is None:
             reply = {**reply, "first": True}
         reply = with_title(reply, subject.evaluation)
         compared = await with_edge(
@@ -1274,7 +1275,7 @@ class Measures:
                 return found
             current, evaluation = found, found.evaluation
         grouped = None
-        if not is_first(question):
+        if not is_first(stored.theme, question):
             grouped = await self.grouped(problem, evaluation)
         if grouped is not None:
             evaluation = evaluation.model_copy(update={"data": grouped.data})
@@ -1308,7 +1309,7 @@ class Measures:
             measured = await settle(
                 self.problems, stored.theme, question, current, measured
             )
-        elif not is_first(question):
+        elif not is_first(stored.theme, question):
             if is_refused(measured) or is_doubtful(measured):
                 measured = await self.measure_widened(
                     problem, attached, subject, asked, measured
@@ -1386,7 +1387,7 @@ class Measures:
             source,
             measured,
             asked,
-            is_first(attached[1]),
+            is_first(attached[0].theme, attached[1]),
             read_other,
         )
 
@@ -1695,7 +1696,8 @@ class Measures:
                 method,
                 measured,
                 asked.kind,
-                attached is not None and is_first(attached[1]),
+                attached is not None
+                and is_first(attached[0].theme, attached[1]),
                 data_unit(used.data if used else None),
             )
         standing = Standing(

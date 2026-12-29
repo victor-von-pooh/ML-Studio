@@ -15,6 +15,8 @@ import {
   THEME,
   conclusionOf,
   firstOf,
+  openOf,
+  openThemeOf,
   secondOf,
   sourceOf,
   themeOf,
@@ -100,6 +102,38 @@ describe('初めての答え', () => {
     await waitFor(() => expect(actions.onOpenTheme).toHaveBeenCalledWith(THEME))
     expect(sent[0]!.body).toMatchObject({ next_question: null })
     expect(actions.onNext).not.toHaveBeenCalled()
+  })
+
+  it('問いだけを足すと, 問題を作らずにテーマの画面を開く', async () => {
+    const next = { question: SECOND, problem: null }
+    const { actions, sent } = await open([sourceOf()], [[201, answered({ next })]])
+    // 次の問いを書くまでは, 進み方を聞かない
+    expect(screen.queryByRole('radio', { name: '問いだけを足す' })).toBeNull()
+    write('次の問い', 'なぜ駅前だけ多いか')
+    expect(screen.getByRole('radio', { name: '問題を作って進む' })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: '問いだけを足す' }))
+    press('確定して次の問いを足す')
+    await waitFor(() => expect(actions.onOpenTheme).toHaveBeenCalledWith(THEME))
+    expect(sent[0]!.body).toMatchObject({ with_problem: false })
+    expect(actions.onNext).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('問題の無い問いから始めたテーマで初めて作った問題では, 何で測るかも決める', async () => {
+    const problem = { id: PROBLEM, name: '需要', missing: false }
+    const theme = openThemeOf({ questions: [openOf({ kind: 'usable', problem })] })
+    const { sent } = await open([sourceOf({ theme, question: FIRST })])
+    // 目指すことはもう決まっているので聞かない
+    expect(screen.queryByRole('textbox', { name: '目指すこと' })).toBeNull()
+    write('測る項目', '売り切れの数')
+    fireEvent.click(screen.getByRole('radio', { name: '条件付き' }))
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      revision: 'r1',
+      evaluation: { metric: { name: '売り切れの数' } },
+    })
+    expect(sent[0]!.body).not.toHaveProperty('goal')
   })
 
   it('画面を開き直しても, 書きかけから続けられる', async () => {
@@ -470,6 +504,26 @@ describe('途中で断られたとき', () => {
     await waitFor(() => expect(actions.onNext).toHaveBeenCalled())
     expect(sent.map((item) => item.body!.revision)).toEqual(['r1', 'r2'])
     expect(sent[1]!.body).toMatchObject({ conclusion: { answer: '自分が書いた答え' } })
+  })
+
+  it('問いだけを足す続きを送り直すときも, 問題を作らない', async () => {
+    const theme = themeOf({ questions: [saved, secondOf()] })
+    const next = { question: SECOND, problem: null }
+    const { sent, actions } = await open(
+      [sourceOf(), sourceOf({ theme, question: FIRST })],
+      [
+        [409, { detail: 'ほかの画面で直されていました。' }],
+        [201, answered({ next })],
+      ],
+    )
+    write('線', '0.5')
+    write('分かったこと', '平日の発注には使える。')
+    write('次の問い', '天気を足すと誤差が下がるか')
+    fireEvent.click(screen.getByRole('radio', { name: '問いだけを足す' }))
+    press('確定して次の問いを足す')
+    await waitFor(() => expect(actions.onOpenTheme).toHaveBeenCalledWith(THEME))
+    expect(sent.map((item) => item.body!.with_problem)).toEqual([false, false])
+    expect(sent[1]!.body).toMatchObject({ conclusion: null })
   })
 
   it('前に送った答えがもう残っていたら, 同じ次の問いへそのまま進む', async () => {

@@ -831,7 +831,7 @@ async def take_rows(
 
     theme = open_theme(found, None)
     bundle = await used_bundle(problems, theme, source)
-    await run_in_threadpool(store.clear_rows, found)
+    await run_in_threadpool(store.clear_rows, theme.id)
     place = store.rows_place(theme.id)
     try:
         rows, made = await cut_rows(

@@ -602,8 +602,9 @@ export function answerStepOf(view: Overview, step: OverviewStep | null): AnswerS
         to: 'theme',
         answered: true,
         title,
-        detail: `${done}次の問いの問題は、まだできていません。`,
-        label: 'テーマの画面で問題を作る',
+        // 次の問いにもう答えたかは分からないので, どちらでも合う文にする
+        detail: `${done}次の問いには問題が付いていないので、続きはテーマの画面で進めます。`,
+        label: 'テーマの画面で続ける',
       }
     : { to: 'problem', answered: true, title, detail: done, label: '次の問いを開く' }
 }

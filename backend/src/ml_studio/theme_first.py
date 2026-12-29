@@ -10,7 +10,8 @@
 
 行を置くのは, 答えを確定したときに使うテーマのフォルダ. 評価のバージョンは行の表の
 場所からも決まるので, 確定した後に場所を動かすと, 測り直しになるため. 確定するまでは
-テーマとして一覧に出さず, 問題の設定にも何も書かない
+テーマとして一覧に出さず, 問題の設定にも何も書かない. 問題の無い問いから始めたテーマで
+初めて作った問題では, テーマがもうあるので, そのフォルダに置く
 
 答えを確定した後に学習し直すと, 新しいモデルが評価に使う行を学習に使っていたり, 問題
 のデータが替わっていたりする. 次の問いがまだ無ければ, 新しいモデルに合わせて行を取り
@@ -19,7 +20,6 @@
 
 import asyncio
 import logging
-import shutil
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -80,6 +80,7 @@ from ml_studio.theme_store import (
     StoredTheme,
     ThemeStore,
     first_theme,
+    held_name,
     new_id,
     open_theme,
     replace_rows,
@@ -237,7 +238,8 @@ def renews(attached: Optional[Attached], source: Source) -> bool:
     """
     if attached is None or attached[0].theme is None or not source.renewed:
         return False
-    if not is_first(attached[1]) or not is_measured(attached, source):
+    first = is_first(attached[0].theme, attached[1])
+    if not first or not is_measured(attached, source):
         return False
     sharing = sharing_questions(attached[0].theme, attached[1])
 
@@ -360,6 +362,7 @@ class Firsts:
         asked: Asked,
         reuse: bool = False,
         wait: bool = True,
+        stored: Optional[StoredTheme] = None,
     ) -> Looked:
         """
         評価に使う行を取り分けるか, 新しい期間で測り, 今の結果から言えることを決
@@ -388,6 +391,9 @@ class Firsts:
         wait: bool = True
             前に取り分けられなかったか, 時間内に測り終わらなかったものを, もう
             一度試すか
+        stored: Optional[StoredTheme] = None
+            評価をまだ決めていない問いのあるテーマ. 問題がまだテーマに付いていな
+            ければ None
 
         Returns
         ----------
@@ -408,7 +414,12 @@ class Firsts:
                 raise Unmatched(OTHER_DATA)
             rows = (
                 await self.take(
-                    problem, view, detail, evaluation, wait and not reuse
+                    problem,
+                    view,
+                    detail,
+                    evaluation,
+                    wait and not reuse,
+                    stored,
                 )
                 if method == "fixed"
                 else None
@@ -440,6 +451,7 @@ class Firsts:
         detail: Mapping[str, Any],
         evaluation: EvaluationInput,
         retry: bool,
+        stored: Optional[StoredTheme] = None,
     ) -> FirstRows:
         """
         評価に使う行を取り分ける関数. 前に取り分けた行が使えれば, それを返す
@@ -456,6 +468,8 @@ class Firsts:
             書きかけの評価
         retry: bool
             前に取り分けられなかったものを, もう一度試すか
+        stored: Optional[StoredTheme] = None
+            look と同じ
 
         Returns
         ----------
@@ -466,10 +480,24 @@ class Firsts:
         ----------
         Unmatched
             取り分けられない場合
+        ThemeError
+            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
+            間に消されていれば 404
         """
         origin = await read_origin(view, detail)
-        async with self.locks[problem]:
-            found = await run_in_threadpool(self.store.read_first, problem)
+        theme_id = stored.id if stored else None
+        # テーマのフォルダに置くときは, 同じテーマで次の問題を作っている間は待つ. 記
+        # 録する前の行を, 使われていないものとして消されないようにするため
+        lock = (
+            self.problems.making[stored.id] if stored else self.locks[problem]
+        )
+        async with lock:
+            if stored is not None:
+                now = await run_in_threadpool(self.store.read, stored.id)
+                open_theme(now, stored.revision)
+            found = await run_in_threadpool(
+                self.store.read_first, problem, theme_id
+            )
             if (
                 found is not None
                 and self.fits(found, origin, evaluation)
@@ -481,12 +509,15 @@ class Firsts:
                 view,
                 evaluation.data,
                 origin,
-                (new_id(), new_id()),
+                (theme_id or new_id(), new_id()),
                 retry,
             )
-            await self.record(rows, FIRST_FILE)
+            name = held_name(FIRST_FILE, problem) if stored else FIRST_FILE
+            await self.record(rows, name)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
-            if found is not None:
+            if stored is not None:
+                await run_in_threadpool(self.store.clear_rows, stored.id)
+            elif found is not None:
                 await run_in_threadpool(self.store.drop_first, found.theme)
 
         return rows
@@ -594,7 +625,8 @@ class Firsts:
         Unmatched
             取り直せない場合
         ThemeError
-            待っている間に, ほかの画面でテーマが直されていれば 409
+            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
+            間に消されていれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
@@ -623,7 +655,7 @@ class Firsts:
             if self.settled.get(problem) == settled and not lost:
                 return None
             # 前に取り直して確定しなかった行は, もう使わない
-            await run_in_threadpool(self.store.clear_rows, stored)
+            await run_in_threadpool(self.store.clear_rows, stored.id)
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry
@@ -761,6 +793,8 @@ class Firsts:
         ----------
         Unmatched
             書けない場合. 行の表も消す
+        ThemeError
+            取り分けている間にテーマが消されていれば 404. 行の表も消す
         """
         try:
             await run_in_threadpool(self.store.write_first, rows, name)
@@ -801,6 +835,4 @@ class Firsts:
         ----------
         None
         """
-        await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        # まだ確定していなければ, テーマのフォルダも要らない
-        await run_in_threadpool(self.store.drop_first, theme_id)
+        await run_in_threadpool(self.store.drop_rows, theme_id, place)

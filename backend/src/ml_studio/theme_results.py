@@ -43,8 +43,16 @@ from ml_studio.theme_records import (
     Evaluation,
     Evidence,
     Question,
+    Theme,
+    ancestors,
+    had_problem,
 )
-from ml_studio.theme_store import Attached, StoredTheme, ThemeError
+from ml_studio.theme_store import (
+    Attached,
+    StoredTheme,
+    ThemeError,
+    settled,
+)
 from ml_studio.theme_units import ROWS, reply_unit, worded
 
 # データで測る問いで, 判定の色ごとに選べる「使ってよいか」の答え. ここに無い色
@@ -529,21 +537,31 @@ def is_answered(evidence: Sequence[Evidence]) -> bool:
     return answered
 
 
-def is_first(question: Question) -> bool:
+def is_first(theme: Optional[Theme], question: Question) -> bool:
     """
     比べる前のモデルが無い, 1 つ目の問いかを返す関数
 
+    問題の無い問いから始めたテーマでは, 前提があっても, 初めて問題を作った問いを 1 つ
+    目とみなす
+
     Parameters
     ----------
+    theme: Optional[Theme]
+        問いのあるテーマ. 読めなければ None
     question: Question
         問い
 
     Returns
     ----------
     first: bool
-        前提の答えが無く, 前の問題からデータを渡されてもいなければ True
+        前提をさかのぼっても問題のある問いが無く, 前の問題からデータを渡されてもいな
+        ければ True. 前の問いの問題が消えただけなら False
     """
-    first = question.passed is None and not question.premises
+    if question.passed is not None:
+        return False
+    if theme is None:
+        return not question.premises
+    first = not any(had_problem(item) for item in ancestors(theme, question))
 
     return first
 
@@ -575,11 +593,11 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
     latest = question.latest()
     reviewed = latest is None or is_answered(latest.evidence)
     if is_moving(evaluation):
-        return reviewed or not is_first(question)
+        return reviewed or not is_first(attached[0].theme, question)
     made = evaluation.set_aside if evaluation else None
     if made is None:
         return False
-    if is_first(question):
+    if is_first(attached[0].theme, question):
         return made.problem == question.problem and reviewed
     measured = question.passed is not None and question.passed.reason is None
 
@@ -877,7 +895,8 @@ def review_state(
     items: Sequence[dict[str, Any]]
         read_results の項目 (新しい順)
     attached: Optional[Attached]
-        問題の付いたテーマと問い. 付いていなければ None
+        問題の付いたテーマと問い. 付いていなければ None. 問いの評価がまだ決まって
+        いなければ, 付いていないときと同じ
     parted: bool
         段に分けた問題か
     policy: bool = False
@@ -890,6 +909,7 @@ def review_state(
         元にする結果で, 答えを確定し直せるか. 評価用の行で測ってから答える
         問いは, 開いて測るまで分からないので True)
     """
+    attached = settled(attached)
     if attached is None:
         return dict(UNREAD_STATE)
     stored, question = attached

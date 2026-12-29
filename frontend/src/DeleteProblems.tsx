@@ -1,7 +1,8 @@
 import { LoaderCircle, TriangleAlert } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { DANGER, Dialog, FOCUS, SECONDARY } from './Dialog'
 import {
   deleteProblem,
   readOwned,
@@ -11,12 +12,6 @@ import {
 } from './lib/deleteProblems'
 
 // ホームから問題を消す前の確認のダイアログ
-
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-
-/** 消すボタン (取り消せない操作なので赤の文字) と, やめるボタン */
-const DANGER = `inline-flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-[15px] font-bold text-critical-text hover:bg-critical/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`
-const SECONDARY = `inline-flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-[15px] font-medium text-ink hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`
 
 /** 消す問題 */
 export interface DeleteTarget {
@@ -66,34 +61,13 @@ export function DeleteProblemsDialog({
   onClose: () => void
   onDeleted: (ids: string[]) => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
   const folderId = useId()
   const [counted, setCounted] = useState<Counted[]>([])
   const [phase, setPhase] = useState<Phase>({ kind: 'counting', done: 0 })
   const [folders, setFolders] = useState(false)
-  // 開く前に操作していた所 (閉じたら戻す)
-  const [before] = useState(() => document.activeElement)
   const single = targets.length === 1
   // 消している間は閉じず, 欄も替えさせない (数えている間はやめられる)
   const deleting = phase.kind === 'deleting'
-
-  // 開いたらモーダルにし, 閉じたら (部品を外したら) 開く前の所へ focus を戻す
-  useEffect(() => {
-    const dialog = ref.current
-    if (dialog && !dialog.open) {
-      if (typeof dialog.showModal === 'function') dialog.showModal()
-      else dialog.setAttribute('open', '')
-    }
-    return () => {
-      window.requestAnimationFrame(() => {
-        // 開いた所が作り直されて無いときは, 同じ目印 (data-return) の要素に戻す
-        const mark = before instanceof HTMLElement ? before.dataset.return : undefined
-        if (before instanceof HTMLElement && before.isConnected) before.focus()
-        else if (mark) document.querySelector<HTMLElement>(`[data-return="${mark}"]`)?.focus()
-      })
-    }
-  }, [before])
 
   // 1 つずつ数える (問題が多いときに, 段階を一度に呼びすぎないため)
   useEffect(() => {
@@ -191,230 +165,13 @@ export function DeleteProblemsDialog({
     ? `「${targets[0]?.name ?? ''}」を消しますか`
     : `選んだ ${targets.length} 個の問題を消しますか`
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      data-testid="delete-problems"
-      onCancel={(event) => {
-        // 消している間は Esc で閉じない (結果を見せるため)
-        event.preventDefault()
-        close()
-      }}
-      className="m-auto w-[min(48rem,92vw)] rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/40"
-    >
-      <div className="border-b border-line px-5 py-3">
-        <h2 id={titleId} className="text-[17px] font-bold break-words">
-          {title}
-        </h2>
-      </div>
-      <div className="flex max-h-[70vh] flex-col gap-5 overflow-auto px-5 py-4 text-[15px]">
-        {phase.kind === 'finished' ? (
-          <Part title="消せなかった問題">
-            <ul className="flex flex-col gap-2">
-              {phase.failures.map((failure) => (
-                <li
-                  key={failure.id}
-                  className="rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
-                >
-                  <span className="font-bold">{`「${failure.name}」`}</span>
-                  <p className="text-ink">{failure.detail}</p>
-                </li>
-              ))}
-            </ul>
-            {phase.failures.length < targets.length && (
-              <p className="text-ink-2">ほかの問題は消しました。</p>
-            )}
-          </Part>
-        ) : (
-          <>
-            {/* 表があるときだけ表を指す. 表が無ければ取り消せないことだけを伝える */}
-            <p>
-              {removing.length > 0 ? '下の表の物が消えます。元に戻せません。' : '元に戻せません。'}
-            </p>
-            {phase.kind === 'counting' && (
-              <p role="status" className="flex items-center gap-2 text-ink-2">
-                <LoaderCircle
-                  size={16}
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden
-                />
-                {single
-                  ? '一緒に消える物を数えています。'
-                  : `一緒に消える物を数えています (${phase.done} / ${targets.length})。`}
-              </p>
-            )}
-            {errors.length > 0 && (
-              <div
-                role="alert"
-                className="flex flex-col gap-1 rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
-              >
-                {errors.map((error) => (
-                  <p key={error.id}>{single ? error.text : `「${error.name}」: ${error.text}`}</p>
-                ))}
-              </div>
-            )}
-            {busy.length > 0 && (
-              <div
-                role="alert"
-                className="flex flex-col gap-1 rounded-md border border-label-warn-border bg-label-warn-bg px-3 py-2 text-label-warn-text"
-              >
-                <p className="flex items-center gap-1.5 font-bold">
-                  <TriangleAlert size={16} className="shrink-0" aria-hidden />
-                  {single
-                    ? '途中の処理があるので、今は消せません。'
-                    : '途中の処理がある問題は、消さずに残します。'}
-                </p>
-                {busy.map((item) => (
-                  <p key={`${item.id}-${item.stage}`}>
-                    {single
-                      ? `${item.stage}の段階: ${item.text}`
-                      : `「${item.name}」の${item.stage}の段階: ${item.text}`}
-                  </p>
-                ))}
-              </div>
-            )}
-            {removing.length > 0 && (
-              <Part title="一緒に消える物">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th scope="col" className={TH}>
-                        段階
-                      </th>
-                      <th scope="col" className={TH}>
-                        種類
-                      </th>
-                      <th scope="col" className={`${TH} text-right`}>
-                        数
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {removing.flatMap((stage) =>
-                      stage.remove.map((row, index) => (
-                        <tr key={`${stage.stage}-${row.label}`} className="border-t border-line">
-                          <td className={`${TD} text-ink-2`}>{index === 0 ? stage.name : ''}</td>
-                          <td className={TD}>{row.label}</td>
-                          <td className={`${TD} text-right tabular-nums`}>
-                            {row.count.toLocaleString()}
-                          </td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
-                {/* 「…の登録」は一覧から外すだけで, 物のファイルは消えない. 「消える」と読み違えないよう補う */}
-                {registrations.length > 0 && (
-                  <p data-testid="delete-registrations" className="text-[13px] text-ink-2">
-                    {`${registrations.map((label) => `「${label}」`).join('と')}は、段階の一覧から外すだけです。ファイルは消えません。`}
-                    {removable &&
-                      'ファイルが学習のプロジェクトのフォルダの中にあれば、下の欄に印を付けたときにフォルダと一緒に消えます。'}
-                  </p>
-                )}
-              </Part>
-            )}
-            {keeping.length > 0 && (
-              <Part title="残る物">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th scope="col" className={TH}>
-                        段階
-                      </th>
-                      <th scope="col" className={TH}>
-                        種類
-                      </th>
-                      <th scope="col" className={`${TH} text-right`}>
-                        数
-                      </th>
-                      <th scope="col" className={TH}>
-                        理由
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {keeping.flatMap((stage) =>
-                      stage.keep.map((row, index) => (
-                        <tr
-                          key={`${stage.stage}-${row.label}-${row.reason}`}
-                          className="border-t border-line"
-                        >
-                          <td className={`${TD} text-ink-2`}>{index === 0 ? stage.name : ''}</td>
-                          <td className={TD}>{row.label}</td>
-                          <td className={`${TD} text-right tabular-nums`}>
-                            {row.count.toLocaleString()}
-                          </td>
-                          <td className={`${TD} text-ink-2`}>{row.reason ?? '-'}</td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
-              </Part>
-            )}
-            {projects.length > 0 && (
-              <Part title="学習のプロジェクトのフォルダ">
-                {removable ? (
-                  <label className="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      checked={folders}
-                      onChange={(event) => setFolders(event.target.checked)}
-                      disabled={deleting}
-                      aria-describedby={folderId}
-                      className={`mt-1 size-4 shrink-0 ${FOCUS}`}
-                    />
-                    <span className="font-medium">学習のプロジェクトのフォルダも消す</span>
-                  </label>
-                ) : null}
-                <p id={folderId} className="text-[13px] text-ink-2">
-                  {removable
-                    ? `実験と重みが入っているフォルダです。印を付けたときだけ、フォルダごと消えます。${
-                        projects.some((folder) => folder.reason !== null)
-                          ? '理由が出ているフォルダは、印を付けても残ります。'
-                          : ''
-                      }`
-                    : '次のフォルダは消しません。'}
-                </p>
-                <ul className="flex flex-col gap-1.5">
-                  {projects.map((folder) => (
-                    <li key={`${folder.id}-${folder.path}`} className="flex flex-col">
-                      <span title={folder.path} className="font-mono text-[13px] break-all">
-                        {folder.shown}
-                      </span>
-                      {(!single || folder.part !== null) && (
-                        <span className="text-[13px] text-ink-2">
-                          {[
-                            !single ? `問題「${folder.problem}」` : null,
-                            folder.part !== null ? `段「${folder.part}」` : null,
-                          ]
-                            .filter((item) => item !== null)
-                            .join(' ')}
-                        </span>
-                      )}
-                      {folder.reason !== null && (
-                        <span className="text-[13px] text-label-warn-text">{folder.reason}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </Part>
-            )}
-          </>
-        )}
-        {phase.kind === 'deleting' && (
-          <p role="status" className="flex items-center gap-2 text-ink-2">
-            <LoaderCircle
-              size={16}
-              className="animate-spin motion-reduce:animate-none"
-              aria-hidden
-            />
-            {single ? '消しています。' : `消しています (${phase.done} / ${ready.length})。`}
-          </p>
-        )}
-      </div>
-      <div className="flex flex-wrap justify-end gap-3 border-t border-line px-5 py-3">
-        {phase.kind === 'finished' ? (
+    <Dialog
+      title={title}
+      testId="delete-problems"
+      // 消している間は Esc で閉じない (結果を見せるため)
+      onCancel={close}
+      buttons={
+        phase.kind === 'finished' ? (
           <button type="button" onClick={onClose} className={SECONDARY} autoFocus>
             閉じる
           </button>
@@ -440,8 +197,209 @@ export function DeleteProblemsDialog({
                 : `消せる ${ready.length} 個を消す`}
             </button>
           </>
-        )}
-      </div>
-    </dialog>
+        )
+      }
+    >
+      {phase.kind === 'finished' ? (
+        <Part title="消せなかった問題">
+          <ul className="flex flex-col gap-2">
+            {phase.failures.map((failure) => (
+              <li
+                key={failure.id}
+                className="rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
+              >
+                <span className="font-bold">{`「${failure.name}」`}</span>
+                <p className="text-ink">{failure.detail}</p>
+              </li>
+            ))}
+          </ul>
+          {phase.failures.length < targets.length && (
+            <p className="text-ink-2">ほかの問題は消しました。</p>
+          )}
+        </Part>
+      ) : (
+        <>
+          {/* 表があるときだけ表を指す. 表が無ければ取り消せないことだけを伝える */}
+          <p>
+            {removing.length > 0 ? '下の表の物が消えます。元に戻せません。' : '元に戻せません。'}
+          </p>
+          {phase.kind === 'counting' && (
+            <p role="status" className="flex items-center gap-2 text-ink-2">
+              <LoaderCircle
+                size={16}
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden
+              />
+              {single
+                ? '一緒に消える物を数えています。'
+                : `一緒に消える物を数えています (${phase.done} / ${targets.length})。`}
+            </p>
+          )}
+          {errors.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col gap-1 rounded-md border border-critical/30 bg-critical/5 px-3 py-2"
+            >
+              {errors.map((error) => (
+                <p key={error.id}>{single ? error.text : `「${error.name}」: ${error.text}`}</p>
+              ))}
+            </div>
+          )}
+          {busy.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col gap-1 rounded-md border border-label-warn-border bg-label-warn-bg px-3 py-2 text-label-warn-text"
+            >
+              <p className="flex items-center gap-1.5 font-bold">
+                <TriangleAlert size={16} className="shrink-0" aria-hidden />
+                {single
+                  ? '途中の処理があるので、今は消せません。'
+                  : '途中の処理がある問題は、消さずに残します。'}
+              </p>
+              {busy.map((item) => (
+                <p key={`${item.id}-${item.stage}`}>
+                  {single
+                    ? `${item.stage}の段階: ${item.text}`
+                    : `「${item.name}」の${item.stage}の段階: ${item.text}`}
+                </p>
+              ))}
+            </div>
+          )}
+          {removing.length > 0 && (
+            <Part title="一緒に消える物">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th scope="col" className={TH}>
+                      段階
+                    </th>
+                    <th scope="col" className={TH}>
+                      種類
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      数
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {removing.flatMap((stage) =>
+                    stage.remove.map((row, index) => (
+                      <tr key={`${stage.stage}-${row.label}`} className="border-t border-line">
+                        <td className={`${TD} text-ink-2`}>{index === 0 ? stage.name : ''}</td>
+                        <td className={TD}>{row.label}</td>
+                        <td className={`${TD} text-right tabular-nums`}>
+                          {row.count.toLocaleString()}
+                        </td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+              {/* 「…の登録」は一覧から外すだけで, 物のファイルは消えない. 「消える」と読み違えないよう補う */}
+              {registrations.length > 0 && (
+                <p data-testid="delete-registrations" className="text-[13px] text-ink-2">
+                  {`${registrations.map((label) => `「${label}」`).join('と')}は、段階の一覧から外すだけです。ファイルは消えません。`}
+                  {removable &&
+                    'ファイルが学習のプロジェクトのフォルダの中にあれば、下の欄に印を付けたときにフォルダと一緒に消えます。'}
+                </p>
+              )}
+            </Part>
+          )}
+          {keeping.length > 0 && (
+            <Part title="残る物">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th scope="col" className={TH}>
+                      段階
+                    </th>
+                    <th scope="col" className={TH}>
+                      種類
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      数
+                    </th>
+                    <th scope="col" className={TH}>
+                      理由
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {keeping.flatMap((stage) =>
+                    stage.keep.map((row, index) => (
+                      <tr
+                        key={`${stage.stage}-${row.label}-${row.reason}`}
+                        className="border-t border-line"
+                      >
+                        <td className={`${TD} text-ink-2`}>{index === 0 ? stage.name : ''}</td>
+                        <td className={TD}>{row.label}</td>
+                        <td className={`${TD} text-right tabular-nums`}>
+                          {row.count.toLocaleString()}
+                        </td>
+                        <td className={`${TD} text-ink-2`}>{row.reason ?? '-'}</td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            </Part>
+          )}
+          {projects.length > 0 && (
+            <Part title="学習のプロジェクトのフォルダ">
+              {removable ? (
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={folders}
+                    onChange={(event) => setFolders(event.target.checked)}
+                    disabled={deleting}
+                    aria-describedby={folderId}
+                    className={`mt-1 size-4 shrink-0 ${FOCUS}`}
+                  />
+                  <span className="font-medium">学習のプロジェクトのフォルダも消す</span>
+                </label>
+              ) : null}
+              <p id={folderId} className="text-[13px] text-ink-2">
+                {removable
+                  ? `実験と重みが入っているフォルダです。印を付けたときだけ、フォルダごと消えます。${
+                      projects.some((folder) => folder.reason !== null)
+                        ? '理由が出ているフォルダは、印を付けても残ります。'
+                        : ''
+                    }`
+                  : '次のフォルダは消しません。'}
+              </p>
+              <ul className="flex flex-col gap-1.5">
+                {projects.map((folder) => (
+                  <li key={`${folder.id}-${folder.path}`} className="flex flex-col">
+                    <span title={folder.path} className="font-mono text-[13px] break-all">
+                      {folder.shown}
+                    </span>
+                    {(!single || folder.part !== null) && (
+                      <span className="text-[13px] text-ink-2">
+                        {[
+                          !single ? `問題「${folder.problem}」` : null,
+                          folder.part !== null ? `段「${folder.part}」` : null,
+                        ]
+                          .filter((item) => item !== null)
+                          .join(' ')}
+                      </span>
+                    )}
+                    {folder.reason !== null && (
+                      <span className="text-[13px] text-label-warn-text">{folder.reason}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+        </>
+      )}
+      {phase.kind === 'deleting' && (
+        <p role="status" className="flex items-center gap-2 text-ink-2">
+          <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
+          {single ? '消しています。' : `消しています (${phase.done} / ${ready.length})。`}
+        </p>
+      )}
+    </Dialog>
   )
 }

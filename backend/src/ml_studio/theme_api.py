@@ -24,25 +24,31 @@ from ml_studio.theme_measures import (
     check_answer,
     check_kept,
 )
-from ml_studio.theme_models import carried_record
-from ml_studio.theme_problems import ThemeProblems, source_problem
+from ml_studio.theme_models import NO_NEW, carried_record
+from ml_studio.theme_problems import (
+    ThemeProblems,
+    problem_start,
+    source_problem,
+)
 from ml_studio.theme_records import (
     Basis,
     ConclusionInput,
     EvaluationEdit,
     EvaluationInput,
     Evidence,
+    Premise,
     Question,
+    QuestionAnswer,
     QuestionEdit,
     QuestionInput,
     Seen,
     Theme,
     ThemeEdit,
-    ThemeInput,
-    compares_policies,
+    ThemeStart,
+    learns_policies,
     review_marks,
 )
-from ml_studio.theme_results import is_answered
+from ml_studio.theme_results import is_answered, is_first
 from ml_studio.theme_rows import current_passed
 from ml_studio.theme_sides import with_fixed
 from ml_studio.theme_store import (
@@ -59,6 +65,12 @@ from ml_studio.theme_units import evaluation_unit, passed_unit
 # 付ける問題と根拠の問題が, 問題の一覧に無いときの文
 MISSING_ATTACHED = "選んだ問題は一覧にありません。"
 MISSING_EVIDENCE = "根拠に選んだ問題は一覧にありません。"
+
+# 何で測るかの決まっていない問題の答えを, テーマの画面から確定しようとしたときの文
+UNSETTLED = (
+    "この問いは、何で測るかがまだ決まっていません。問題のページで、何で測るかを"
+    "決めてから答えを確定してください。"
+)
 
 # 送られた内容を JSON として読めないときの文
 UNREADABLE_BODY = "送られた内容を読めません。"
@@ -245,13 +257,41 @@ def problem_view(
     return view
 
 
+def next_asked(question: Question) -> Question:
+    """
+    次に問題を付けることになる問いを返す関数
+
+    Parameters
+    ----------
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    asked: Question
+        問題を付けずに答えた問いなら, その答えを前提にした, まだ足していない次の問い.
+        ほかは渡した問い
+    """
+    latest = question.latest()
+    if question.problem is not None or latest is None:
+        return question
+    asked = Question(
+        id="",
+        text=question.text,
+        kind=question.kind,
+        premises=[Premise(question=question.id, conclusion=latest.version)],
+    )
+
+    return asked
+
+
 def source_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any]:
     """
-    問いの問題が, 答えとデータを引き継ぐ元の問題を返す関数
+    問いの問題が答えとデータを引き継ぐ元と, これから付ける問題の始まり方を返す関数
 
-    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ source_problem で決める
+    画面で同じ決まりを書くと食い違うので, 問題を作るときと同じ problem_start で決める
 
     Parameters
     ----------
@@ -264,23 +304,44 @@ def source_view(
 
     Returns
     ----------
-    view: Optional[dict[str, Any]]
-        question (元の問題が付いている問いの識別子. 外れていれば None) と problem
-        (problem_view の値). 問題がまだ無いか消えた問いでは, これから作るときの元.
-        前提の無い問いか, 元の問題が無いか, 問題の名前を読めなければ None
+    view: dict[str, Any]
+        source (元の問題. question はその問題が付いている問いの識別子で, 外れていれば
+        None, problem は problem_view の値. 引き継がずに作った問題か, 元の問題が無い
+        か, 問題の名前を読めなければ None) と, start (これから付ける問題の始まり方.
+        kind は, source から引き継ぐ carried か, 新しい問題を作る blank, evaluation
+        は問いを測る評価の識別子で, まだ決まらなければ None. もう問題があるか, 作れ
+        なければ None). 問題がまだ無い問いでは, どちらも next_asked の問いのもの
     """
-    if names is None or not question.premises:
-        return None
-    if question.problem not in names:
-        # 作り直すときは, 消えた問題に引き継いだモデルを見ない (make_problem と同じ)
-        question = question.model_copy(update={"inherited": None})
-    source = source_problem(theme, question, names)
-    if source is None:
-        return None
+    # 名前を読めないときは, 付いている問題は残っているとみなす
+    known = (
+        {item.problem: "" for item in theme.questions if item.problem}
+        if names is None
+        else names
+    )
+    start = source = None
+    if question.problem not in known:
+        start = problem_start(theme, next_asked(question), known)
+        source = start.source if start else None
+    elif question.premises and not is_first(theme, question):
+        source = source_problem(theme, question, known)
     owner = next(
         (item.id for item in theme.questions if item.problem == source), None
     )
-    view = {"question": owner, "problem": problem_view(source, names)}
+    view = {
+        "source": (
+            {"question": owner, "problem": problem_view(source, names)}
+            if source is not None and names is not None
+            else None
+        ),
+        "start": (
+            {
+                "kind": "blank" if source is None else "carried",
+                "evaluation": start.evaluation,
+            }
+            if start is not None
+            else None
+        ),
+    }
 
     return view
 
@@ -329,7 +390,7 @@ def question_view(
     view: dict[str, Any]
         記録の項目に marks (見直しの印), unkeepable (問題が消えていて「このま
         までよい」とできない理由. できるなら None), unit (評価に使うデータの数
-        え方), source (source_view の値) を足したもの.
+        え方), source と start (source_view の値) を足したもの.
         problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
     """
     view = question.model_dump(mode="json")
@@ -337,7 +398,7 @@ def question_view(
     view["passed"] = passed.model_dump() if passed else None
     view["unit"] = passed_unit(theme, question)
     view["problem"] = problem_view(question.problem, names)
-    view["source"] = source_view(theme, question, names)
+    view.update(source_view(theme, question, names))
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -472,7 +533,7 @@ def theme_links(
                 "order": order,
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
-                "policy": compares_policies(theme, question),
+                "policy": learns_policies(theme, question),
                 "passed": passed.model_dump() if passed else None,
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
@@ -707,14 +768,15 @@ def add_theme_routes(
         return body
 
     @api.post("/themes", status_code=201)
-    async def create_theme(body: ThemeInput) -> dict[str, Any]:
+    async def create_theme(body: ThemeStart) -> dict[str, Any]:
         """
         テーマを作る関数
 
         Parameters
         ----------
-        body: ThemeInput
-            goal (目指すこと) と scope (使う範囲. 任意)
+        body: ThemeStart
+            goal (目指すこと), scope (使う範囲. 任意), question (評価も問題も無い
+            1 つ目の問い. 任意)
 
         Returns
         ----------
@@ -894,8 +956,9 @@ def add_theme_routes(
         theme_id: str
             テーマの識別子
         body: QuestionInput
-            text, kind, evaluation, line, margin, compare, premises (前提に
-            する問いの question と, 見ていた結論の番号の conclusion), problem
+            text, kind, evaluation (問題の無い問いでは任意), line, margin,
+            compare, premises (前提にする問いの question と, 見ていた結論の番号の
+            conclusion), problem
 
         Returns
         ----------
@@ -999,6 +1062,9 @@ def add_theme_routes(
         """
         問いの結論を確定する関数 (前に確定した結論の後ろに足す)
 
+        評価の決まっていない問題の答えは, 何で測るかも一緒に送る POST
+        /problems/{識別子}/answer で確定する
+
         Parameters
         ----------
         theme_id: str
@@ -1018,6 +1084,8 @@ def add_theme_routes(
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, body.revision)
         question = get_question(seen, question_id)
+        if question.problem is not None and question.evaluation is None:
+            raise ThemeError(409, UNSETTLED)
         await check_evidence(problems, question, body.evidence)
         # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
@@ -1040,6 +1108,57 @@ def add_theme_routes(
             store.confirm, theme_id, question_id, body, needs_line, carried
         )
         view = await read_view(problems, stored)
+
+        return view
+
+    @api.post(
+        "/themes/{theme_id}/questions/{question_id}/answer", status_code=201
+    )
+    async def answer_question(
+        theme_id: str, question_id: str, body: QuestionAnswer
+    ) -> dict[str, Any]:
+        """
+        問題の無い問いの答えを確定し, 次の問いを足す関数
+
+        次の問いの問題も作るなら, 続けて POST
+        /themes/{識別子}/questions/{次の問い}/problem を呼ぶ
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question_id: str
+            問いの識別子
+        body: QuestionAnswer
+            question (今の問い), conclusion (答え. 送らなければ, 前に確定した答えの
+            まま次の問いだけを足し, 問いも直さない), next_question (次の問い. 任意)
+            と, 見ていたテーマの revision
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            theme (theme_view の値), question (答えを確定した問いの識別子),
+            next_question (次の問いの識別子. 送らなければ None)
+
+        Raises
+        ----------
+        ThemeError
+            問題のある問いは 409. ほかは ThemeStore.answer_open と同じ場合
+        """
+        found = await run_in_threadpool(store.read, theme_id)
+        question = get_question(open_theme(found, body.revision), question_id)
+        if body.conclusion is not None:
+            await check_evidence(problems, question, body.conclusion.evidence)
+            if body.conclusion.carries is not None:
+                raise ThemeError(400, NO_NEW)
+        answered = await run_in_threadpool(
+            store.answer_open, theme_id, question_id, body
+        )
+        view = {
+            "theme": await read_view(problems, answered.stored),
+            "question": answered.question_id,
+            "next_question": answered.next_id,
+        }
 
         return view
 

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ChevronRight,
+  CircleQuestionMark,
   Ellipsis,
   FolderGit2,
   LoaderCircle,
@@ -13,12 +14,20 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { DeleteProblemsDialog, type DeleteTarget } from './DeleteProblems'
 import { Emil } from './Emil'
 import { plainClick } from './lib/click'
-import { NO_STEP, homeGroupsOf, homeStepOf, staleCount, useHomeList } from './lib/home'
+import {
+  NO_STEP,
+  homeGroupsOf,
+  homeStepOf,
+  openThemeStep,
+  staleCount,
+  useHomeList,
+  useOpenThemes,
+} from './lib/home'
 import { formatTime, partNameOf, type Overview, type ThemeLink } from './lib/overview'
 import { PROJECT_KEY, readStorage, writeStorage } from './lib/storage'
-import { orderOf } from './lib/themes'
+import { orderOf, type Theme } from './lib/themes'
 import { useStudioVersion } from './lib/version'
-import { overviewUrl, stageUrl, themeUrl } from './stages'
+import { START_PATH, overviewUrl, stageUrl, themeUrl } from './stages'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
@@ -34,6 +43,8 @@ export interface HomeActions {
   onOpenProblemStage: (project: string | null) => void
   /** チュートリアルの欄を開く (章を省けば, 前に読んでいた章から) */
   onOpenTutorial: (chapter?: number) => void
+  /** 問いから始める画面を開く */
+  onOpenStart: () => void
   /** テーマの画面を開く */
   onOpenTheme: (theme: string) => void
   /** 問題を消した (消せた問題の識別子. 上部のバーの問題の欄を読み直すため) */
@@ -83,6 +94,16 @@ function RepositoryButton({
   )
 }
 
+/** 「問いから始める」のボタン (問題を作らずに, 確かめたいことから始める) */
+function StartButton({ onOpenStart }: Pick<HomeActions, 'onOpenStart'>) {
+  return (
+    <a href={START_PATH} onClick={(event) => plainClick(event, onOpenStart)} className={SECONDARY}>
+      <CircleQuestionMark size={16} aria-hidden />
+      問いから始める
+    </a>
+  )
+}
+
 /** 入口の文 (このアプリでできることと, 初めての人がすること) */
 const WELCOME = [
   'ML-Studio では、解きたい問題を決めて、データの分析から推論までを進めます。コードは書かず、画面の操作だけで進められます。',
@@ -93,10 +114,13 @@ const WELCOME = [
 function StartCard({
   title,
   text,
+  wide = false,
   children,
 }: {
   title: string
   text: string
+  /** 横に並べずに, 1 枚で幅いっぱいに出すか */
+  wide?: boolean
   children: ReactNode
 }) {
   const id = useId()
@@ -104,7 +128,7 @@ function StartCard({
     <section
       aria-labelledby={id}
       data-testid="home-start"
-      className="flex flex-col items-start gap-2 rounded-lg border border-line bg-bg p-4"
+      className={`flex flex-col items-start gap-2 rounded-lg border border-line bg-bg p-4 ${wide ? 'sm:col-span-2' : ''}`}
     >
       <h2 id={id} className="text-[17px] font-bold">
         {title}
@@ -122,6 +146,7 @@ function StartCard({
  */
 function Welcome({
   onOpenProblemStage,
+  onOpenStart,
   onOpenTutorial,
   tutorialOpen,
 }: HomeActions & { tutorialOpen: boolean }) {
@@ -142,7 +167,7 @@ function Welcome({
         <p>{WELCOME[0]}</p>
         <p>{WELCOME[1]}</p>
       </div>
-      {/* 2 つの始め方の違いを, ボタンの色でなく文で分かるようにする. 幅が狭いときは縦に並べる */}
+      {/* 3 つの始め方の違いを, ボタンの色でなく文で分かるようにする. 幅が狭いときは縦に並べる */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <StartCard
           title="傘の課題で流れを覚える"
@@ -167,6 +192,13 @@ function Welcome({
             <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
             <RepositoryButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
           </div>
+        </StartCard>
+        <StartCard
+          wide
+          title="今どうなっているかを確かめる"
+          text="何を予測するかが決まっていないときは、目指すことと、確かめたい問いから始めます。モデルを作らなくても答えを残せて、必要になったら問題を作れます。"
+        >
+          <StartButton onOpenStart={onOpenStart} />
         </StartCard>
       </div>
     </section>
@@ -456,6 +488,49 @@ function ThemeGroup({
   )
 }
 
+/** 問題の付いていないテーマの並び (問題の一覧には出ないので, 続きから進められるように別に出す) */
+function OpenThemes({
+  items,
+  onOpenTheme,
+}: {
+  items: Theme[]
+  onOpenTheme: HomeActions['onOpenTheme']
+}) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h2 id={id} className="text-[20px] font-bold">
+        問題の無いテーマ
+      </h2>
+      <ul className="flex flex-col gap-3">
+        {items.map((theme) => (
+          <li
+            key={theme.id}
+            data-testid="home-open-theme"
+            className="relative flex items-center gap-4 rounded-xl border border-line bg-surface px-5 py-4 hover:bg-surface-2 max-sm:px-4"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <a
+                href={themeUrl(theme.id)}
+                onClick={(event) => plainClick(event, () => onOpenTheme(theme.id))}
+                aria-describedby={`${id}-${theme.id}`}
+                className={`text-[17px] font-bold break-words text-ink after:absolute after:inset-0 after:rounded-xl after:content-[''] ${FOCUS}`}
+              >
+                {theme.goal}
+              </a>
+              <p id={`${id}-${theme.id}`} className="text-[15px] break-words text-ink">
+                <span className="mr-2 text-[13px] font-bold text-next-label">次にすること</span>{' '}
+                {openThemeStep(theme)}
+              </p>
+            </div>
+            <ChevronRight size={18} className="shrink-0 text-ink-3" aria-hidden />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** 消す問題を選ぶ間の状態と操作 (一覧の上の見出しに渡す) */
 interface Selection {
   /** 選んでいる間か */
@@ -479,9 +554,15 @@ const DANGER = `inline-flex items-center gap-2 rounded-md border border-line bg-
 /** 一覧の上に出す見出しと操作 */
 function ListHeader({
   onOpenProblemStage,
+  onOpenStart,
   onOpenTutorial,
+  empty,
   selection,
-}: HomeActions & { selection: Selection }) {
+}: HomeActions & {
+  /** 問題が 1 つも無いか (消すものが無いので, 選んで消すボタンを出さない) */
+  empty: boolean
+  selection: Selection
+}) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
@@ -489,7 +570,9 @@ function ListHeader({
         <p className="mt-1 text-[15px] text-ink-2">
           {selection.selecting
             ? '消す問題を選んでください。行を押すと選べます。'
-            : '問題を開くと、段ごとの進み具合と実験の結果が見られます。'}
+            : empty
+              ? '問題はまだありません。'
+              : '問題を開くと、段ごとの進み具合と実験の結果が見られます。'}
         </p>
       </div>
       {selection.selecting ? (
@@ -515,14 +598,17 @@ function ListHeader({
             チュートリアルを開く
           </button>
           {/* 片付けはたまにしかしないので, 小さな文字のボタンにする */}
-          <button
-            type="button"
-            onClick={selection.onStart}
-            data-return="home-select"
-            className={TEXT_BUTTON}
-          >
-            選んで消す
-          </button>
+          {!empty && (
+            <button
+              type="button"
+              onClick={selection.onStart}
+              data-return="home-select"
+              className={TEXT_BUTTON}
+            >
+              選んで消す
+            </button>
+          )}
+          <StartButton onOpenStart={onOpenStart} />
           {/* 一覧では自分の問題を探すのが主なので, 塗りでなく枠のボタンにする */}
           <CreateButton onOpenProblemStage={onOpenProblemStage} className={SECONDARY} />
         </div>
@@ -553,7 +639,15 @@ export function HomePage({
   tutorialOpen = false,
   ...actions
 }: HomeActions & { tutorialOpen?: boolean }) {
-  const [load, reload] = useHomeList()
+  const [list, reloadList] = useHomeList()
+  const [themes, reloadThemes] = useOpenThemes()
+  // 両方がそろってから出す (後から出したテーマの分だけ一覧がずれたり, 入口が一瞬出たりしないように)
+  const load = list.status === 'ready' && themes.status === 'loading' ? themes : list
+  const openThemes = themes.status === 'ready' ? themes.items : []
+  const reload = () => {
+    reloadList()
+    reloadThemes()
+  }
   const version = useStudioVersion()
   // 消す問題を選んでいる間か, 選んだ問題, 確認のダイアログで消す問題
   const [selecting, setSelecting] = useState(false)
@@ -631,12 +725,30 @@ export function HomePage({
             </button>
           </Notice>
         )}
-        {load.status === 'ready' && load.items.length === 0 && (
+        {load.status === 'ready' && themes.status === 'error' && (
+          <Notice>
+            <p className="font-medium">
+              問いから始めたものを読めませんでした。もう一度読み込んでください。
+            </p>
+            <button type="button" onClick={reload} className={SECONDARY}>
+              再読み込み
+            </button>
+          </Notice>
+        )}
+        {load.status === 'ready' && load.items.length === 0 && openThemes.length === 0 && (
           <Welcome {...actions} tutorialOpen={tutorialOpen} />
+        )}
+        {load.status === 'ready' && load.items.length + openThemes.length > 0 && (
+          <ListHeader {...actions} empty={load.items.length === 0} selection={selection} />
+        )}
+        {load.status === 'ready' && openThemes.length > 0 && !selecting && (
+          <OpenThemes items={openThemes} onOpenTheme={actions.onOpenTheme} />
         )}
         {load.status === 'ready' && load.items.length > 0 && (
           <>
-            <ListHeader {...actions} selection={selection} />
+            {openThemes.length > 0 && !selecting && (
+              <h2 className="-mb-3 text-[20px] font-bold">問題</h2>
+            )}
             <ul aria-label="問題の一覧" className="flex flex-col gap-3">
               {homeGroupsOf(load.items).map(({ theme, items: rows }) =>
                 theme === null ? (

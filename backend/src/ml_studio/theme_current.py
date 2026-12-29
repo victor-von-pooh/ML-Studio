@@ -214,7 +214,8 @@ async def settle(
     reply = measured.reply
     if reply is None:
         if measured.refused and not current.forecasts:
-            words = FIRST_NOT_FORECAST if is_first(question) else NOT_FORECAST
+            first = is_first(theme, question)
+            words = FIRST_NOT_FORECAST if first else NOT_FORECAST
             return measured._replace(reason=words, free=True)
         return measured._replace(reason=screen_reason(measured.reason))
     changed = {"gap_reason": screen_reason(reply.get("gap_reason"))}
