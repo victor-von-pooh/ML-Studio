@@ -375,7 +375,7 @@ def unkeepable_text(
     text = DECIDED.format(was, KEPT if renewed else CONFIRMED, unknown)
     backs = [change.back for change in changes if change.back is not None]
     if len(backs) == len(changes):
-        waiting = source_marks(theme, now, basis)
+        waiting = source_marks(theme, question, now, basis)
         restored = RESTORED_LATER if waiting else RESTORED
         text += restored.format("、".join(backs))
     alive = any(item.problem in names for item in theme.questions)

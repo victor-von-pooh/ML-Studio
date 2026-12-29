@@ -238,19 +238,23 @@ describe('表計算ソフトからの貼り付け', () => {
   it('読めた行を足し, 読めなかった行は理由を出して欄に残す. 直せば続けて足せる', async () => {
     await open(waiting())
     press('数の表を足す')
-    write(PASTE, '店\t回数\n駅前\t12\t9\t15\t31\n郊外\t約30')
+    write(PASTE, '店\t回数\t下\t上\t日数\n駅前\t12\t9\t15\t31\n郊外\t約30')
     press(READ)
     expect(box('1 行目の名前')).toHaveValue('駅前')
     expect(box('1 行目の件数')).toHaveValue('31')
     expect(screen.queryByRole('textbox', { name: '2 行目の名前' })).toBeNull()
     const field = within(screen.getByTestId('numbers-field'))
     expect(field.getByRole('status')).toHaveTextContent('1 行を表に足しました。')
-    expect(field.getByRole('status')).toHaveTextContent('「店 回数」は、見出しと見て飛ばしました。')
+    expect(field.getByRole('status')).toHaveTextContent(
+      '「店 回数 下 上 日数」は、見出しと見て飛ばしました。',
+    )
     expect(field.getByRole('status')).toHaveTextContent(
       '読めなかった行が 1 行あります。上の欄に残したので、直してからもう一度足してください。「郊外 約30」: 値の「約30」を数として読めません。',
     )
-    expect(box(PASTE)).toHaveValue('郊外\t約30')
-    write(PASTE, '郊外\t30')
+    // 列の意味を決めた見出しも一緒に残す
+    const heading = '店\t回数\t下\t上\t日数'
+    expect(box(PASTE)).toHaveValue(`${heading}\n郊外\t約30`)
+    write(PASTE, `${heading}\n郊外\t30`)
     press(READ)
     expect(box('1 行目の名前')).toHaveValue('駅前')
     expect(box('2 行目の値')).toHaveValue('30')
@@ -264,7 +268,7 @@ describe('表計算ソフトからの貼り付け', () => {
     write(PASTE, text)
     press(READ)
     expect(within(screen.getByTestId('numbers-field')).getByRole('status')).toHaveTextContent(
-      /^1 行も足していません。見出しの 3 列目が「標準偏差」です。3 列目には「下」を入れてください。/,
+      /^1 行も足していません。「層 正解率 標準偏差 件数」を見出しと見ましたが、3 列目の「標準偏差」が、下、上、件数のどれか分かりません。/,
     )
     expect(box(PASTE)).toHaveValue(text)
     expect(box('1 行目の名前')).toHaveValue('')
@@ -272,6 +276,17 @@ describe('表計算ソフトからの貼り付け', () => {
     write(PASTE, '層\t正解率\n8 層\t0.74')
     press(READ)
     expect(box('1 行目の値')).toHaveValue('0.74')
+  })
+
+  it('見出しの無い表では, どの列を何として読んだかを伝える', async () => {
+    await open(waiting())
+    press('数の表を足す')
+    write(PASTE, '4 層\t0.61\t0.58\t0.64')
+    press(READ)
+    expect(within(screen.getByTestId('numbers-field')).getByRole('status')).toHaveTextContent(
+      '見出しが無いので、3 列目を下、4 列目を上として読みました。違っていたら、表の行を直してください。',
+    )
+    expect(box('1 行目の上')).toHaveValue('0.64')
   })
 
   it('貼り付けたまま足していない行があれば, 気付かずに確定させない', async () => {

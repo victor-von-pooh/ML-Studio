@@ -1920,15 +1920,20 @@ def premise_marks(
 
 
 def source_marks(
-    theme: Theme, now: Basis, before: Basis
+    theme: Theme, question: Question, now: Basis, before: Basis
 ) -> list[dict[str, str]]:
     """
     前に見た後に答えの変わった前提と, 比べる相手の問いに, 印を付ける関数
+
+    比べる相手の印は, 最後の答えがモデルから出た問いだけに付ける. モデルを作らずに
+    答えた問いは何も比べていないので, 直接の前提の印だけで足りる
 
     Parameters
     ----------
     theme: Theme
         テーマ
+    question: Question
+        テーマの中の問い
     now: Basis
         今の中身
     before: Basis
@@ -1941,7 +1946,11 @@ def source_marks(
         いない中身では, 比べる相手は見ない
     """
     marks = premise_marks(theme, now.premises, before.premises)
-    if now.compared is not None and before.compared is not None:
+    latest = question.latest()
+    made = latest and evidence_model(
+        latest.evidence, None, learns_policies(theme, question)
+    )
+    if made and now.compared is not None and before.compared is not None:
         marks.extend(
             {**mark, "target": "compared"}
             for mark in premise_marks(theme, [now.compared], [before.compared])
@@ -1983,7 +1992,7 @@ def basis_marks(
         # 評価を外したときは, 前に使っていた評価を指す
         used = now.evaluation or before.evaluation
         marks.append({"target": "evaluation", "id": used.id if used else ""})
-    marks.extend(source_marks(theme, now, before))
+    marks.extend(source_marks(theme, question, now, before))
 
     return marks
 
