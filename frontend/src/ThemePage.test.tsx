@@ -558,6 +558,14 @@ describe('見直しが必要な問い', () => {
 })
 
 describe('問いと評価を直す', () => {
+  it('問題をまだ付けていない問いでも, 引き継ぐ評価で線の意味を出し, 線を直せる', async () => {
+    const question = secondOf({ evaluation: null, line: 0.8, problem: null, ...carriedOf() })
+    await open([themeOf({ questions: [firstOf(), question] })])
+    expect(cards()[1]).toHaveTextContent('線: 誤差 が 0.8 以下なら使ってよい')
+    fireEvent.click(screen.getByRole('button', { name: '2 つ目の問いを直す' }))
+    expect(screen.getByRole('textbox', { name: '使ってよいと言える線' })).toHaveValue('0.8')
+  })
+
   it('測る項目は, 線の文と評価と線の欄で同じ名前にする', async () => {
     const evaluations = [
       evaluationOf({

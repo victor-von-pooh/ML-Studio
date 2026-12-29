@@ -285,6 +285,133 @@ describe('書きかけと, 途中で断られたとき', () => {
     expect(screen.getByRole('button', { name: '答えを書く' })).toHaveFocus()
   })
 
+  it('書きかけを残して離れた間に別の答えが確定されていれば, 知らせて, 相手の数の表と限界を混ぜない', async () => {
+    await open([openThemeOf()])
+    press('答えを書く')
+    write('分かったこと', '自分の答え')
+    cleanup()
+    const other = openConclusionOf({
+      answer: 'ほかの画面の答え',
+      evidence: [numbersOf()],
+      limits: [...LIMITS, '相手の限界'],
+    })
+    const now = openThemeOf({ revision: 'r2', questions: [openOf({ conclusions: [other] })] })
+    const saved = openThemeOf({ revision: 'r3', questions: [answered()] })
+    const { sent } = await open([now], {
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: null }]],
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '書きかけの後に、この問いの答えが確定されています。今の答えは、「ほかの画面の答え」です。',
+    )
+    expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue('自分の答え')
+    expect(screen.queryByRole('textbox', { name: '限界 1' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '何の数か' })).toBeNull()
+    // 続きを書いても, 知らせも値も変わらない
+    write('分かったこと', '自分の答えの続き')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    press('確定する')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      conclusion: { answer: '自分の答えの続き', evidence: [], limits: [] },
+    })
+  })
+
+  it('次の問いだけの書きかけなら, 別の答えが確定されていても, 今の答えから進める', async () => {
+    await open([openThemeOf({ questions: [answered()] })])
+    press('次の問いへ進む')
+    write('次の問い', 'なぜ駅前だけ多いか')
+    cleanup()
+    const second = openConclusionOf({ version: 2, answer: '直した答え' })
+    await open([
+      openThemeOf({
+        revision: 'r2',
+        questions: [openOf({ conclusions: [openConclusionOf(), second] })],
+      }),
+    ])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('form', { name: '次の問いへ進む' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: '次の問い' })).toHaveValue('なぜ駅前だけ多いか')
+  })
+
+  it('ほかの画面が書きかけを消しても, 開いて書いている文を残し直す', async () => {
+    await open([openThemeOf()])
+    press('答えを書く')
+    write('分かったこと', '自分の答え')
+    localStorage.removeItem(DRAFT)
+    fireEvent(window, new StorageEvent('storage', { key: DRAFT, newValue: null }))
+    expect(draft()).toEqual({ answer: '自分の答え' })
+  })
+
+  it('確定しても, ほかの画面で書いた別の書きかけは消さない', async () => {
+    const saved = openThemeOf({ revision: 'r2', questions: [answered()] })
+    await open([openThemeOf()], {
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: null }]],
+    })
+    press('答えを書く')
+    write('分かったこと', '駅前の店で 12 回あった。')
+    localStorage.setItem(DRAFT, JSON.stringify({ answer: 'ほかの画面の書きかけ' }))
+    press('確定する')
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull())
+    expect(draft()).toEqual({ answer: 'ほかの画面の書きかけ' })
+  })
+
+  it('見直している途中で前の答えと同じ文に戻っても, 書いている欄を消さない', async () => {
+    await open([openThemeOf({ questions: [answered()] })])
+    press('答えを見直す')
+    const before = openConclusionOf().answer
+    write('分かったこと', `${before}と`)
+    cleanup()
+    // 書きかけがあると, 開き直したときに欄も開いている
+    await open([openThemeOf({ questions: [answered()] })])
+    write('分かったこと', before)
+    expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue(before)
+  })
+
+  it('数の表の欄で Enter を押しても, 途中の表で確定しない', async () => {
+    await open([openThemeOf()])
+    press('答えを書く')
+    press('数の表を足す')
+    // 既定の動き (欄のある form を送る) を止めなければ真
+    const enter = (name: string) =>
+      fireEvent.keyDown(screen.getByRole('textbox', { name }), { key: 'Enter' })
+    expect(enter('1 行目の値')).toBe(false)
+    expect(enter('単位')).toBe(false)
+    // 何行も書ける欄では, 改行できる
+    expect(enter('どうやって測ったか')).toBe(true)
+  })
+
+  it('引き継ぐ元が残っていなければ, 次の問いは問いだけを足す', async () => {
+    const none = { source: null, start: null }
+    const saved = openThemeOf({
+      revision: 'r2',
+      questions: [answered(none), following(none)],
+    })
+    const { sent, actions } = await open([openThemeOf({ questions: [answered(none)] })], {
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: SECOND }]],
+    })
+    press('次の問いへ進む')
+    write('次の問い', 'なぜ駅前だけ多いか')
+    // 選んでいなければ問題を作る問い方でも, 作れないので作らない
+    fireEvent.click(screen.getByRole('radio', { name: '使ってよいか' }))
+    expect(screen.queryByRole('radio', { name: '問題を作って進む' })).toBeNull()
+    press('次の問いを足す')
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    expect(sent).toHaveLength(1)
+    expect(actions.onMade).not.toHaveBeenCalled()
+  })
+
+  it('問題を作っている間にほかの画面へ移ったら, できても引き戻さない', async () => {
+    let reply: (answer: Answer) => void = () => {}
+    const { sent, actions } = await open([openThemeOf({ questions: [answered(), following()] })], {
+      [MAKE]: [new Promise<Answer>((resolve) => (reply = resolve))],
+    })
+    press('この問いの問題を作る')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    cleanup()
+    await act(async () => reply([201, madeOf()]))
+    expect(actions.onMade).not.toHaveBeenCalled()
+  })
+
   it('足りない欄があれば送らず, 欄のすぐ下に何を書けばよいかを出す', async () => {
     const { sent } = await open([openThemeOf()])
     press('答えを書く')
@@ -295,6 +422,7 @@ describe('書きかけと, 途中で断られたとき', () => {
       '分かったことを書いてください。',
       '比べるものを 1 行に 1 つ書いてください。',
     ])
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveFocus())
     expect(sent).toHaveLength(0)
   })
 
@@ -309,6 +437,8 @@ describe('書きかけと, 途中で断られたとき', () => {
     fireEvent.submit(form)
     fireEvent.submit(form)
     expect(screen.getByRole('button', { name: '確定しています。' })).toBeDisabled()
+    // 送っている間に書いた文は送られないので, 書けないようにする
+    expect(screen.getByRole('textbox', { name: '分かったこと' })).toBeDisabled()
     const saved = openThemeOf({ revision: 'r2', questions: [answered()] })
     await act(async () => reply([201, { theme: saved, question: FIRST, next_question: null }]))
     expect(sent).toHaveLength(1)
@@ -374,6 +504,48 @@ describe('書きかけと, 途中で断られたとき', () => {
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
     expect(sent.at(-1)!.body).toEqual({ revision: 'r2' })
     expect(draft()).toBeNull()
+  })
+
+  it('続きの次の問いにもう問題があれば, 作らずにその問題を開く', async () => {
+    const mine = openConclusionOf({ limits: [] })
+    const problem = { id: NEXT_PROBLEM, name: 'なぜ駅前だけ多いか', missing: false }
+    const now = openThemeOf({
+      revision: 'r2',
+      questions: [openOf({ conclusions: [mine] }), following({ problem })],
+    })
+    const { sent, actions } = await open([openThemeOf(), now], {
+      [ANSWER]: [[409, { detail: '直されています。' }]],
+    })
+    press('答えを書く')
+    write('分かったこと', openConclusionOf().answer)
+    write('次の問い', 'なぜ駅前だけ多いか')
+    fireEvent.click(screen.getByRole('radio', { name: '問題を作って進む' }))
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent).toHaveLength(1)
+  })
+
+  it('問題を作れず, 読み直しもできなければ, 残せた答えを出して理由を伝える', async () => {
+    const saved = openThemeOf({ revision: 'r2', questions: [answered(), following()] })
+    const { actions } = await open([openThemeOf()], {
+      [`GET /themes/${THEME}`]: [
+        [200, openThemeOf()],
+        [500, { detail: '読めません。' }],
+      ],
+      [ANSWER]: [[201, { theme: saved, question: FIRST, next_question: SECOND }]],
+      [MAKE]: [[502, { detail: '問題の設定の段階が答えません。' }]],
+    })
+    press('答えを書く')
+    write('分かったこと', openConclusionOf().answer)
+    write('次の問い', 'なぜ駅前だけ多いか')
+    fireEvent.click(screen.getByRole('radio', { name: '問題を作って進む' }))
+    press('確定して次の問いへ進む')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '答えと次の問いは残しました。問題は、まだ作れていません。',
+    )
+    expect(cards()).toHaveLength(2)
+    expect(cards()[0]).toHaveTextContent(openConclusionOf().answer)
+    expect(actions.onMade).not.toHaveBeenCalled()
   })
 
   it('ほかの画面で問題が作られていたら, 書いた文をカードに残し, 問題のページで確定してもらう', async () => {

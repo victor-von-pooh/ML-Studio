@@ -150,6 +150,8 @@ describe('消せなかったとき', () => {
     )
     expect(gone()).toContain('問い 2 個')
     expect(onLeave).not.toHaveBeenCalled()
+    // 送っている間に押せなくなったボタンから外れた focus を戻す
+    await waitFor(() => expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus())
     confirm()
     await waitFor(() => expect(onLeave).toHaveBeenCalledOnce())
   })

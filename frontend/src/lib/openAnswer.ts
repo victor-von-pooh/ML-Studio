@@ -31,6 +31,7 @@ import {
   runsPolicies,
   sameValue,
   tablesOf,
+  type Conclusion,
   type NextWay,
   type Question,
   type QuestionKind,
@@ -55,6 +56,41 @@ export interface OpenForm {
 /** 送れない欄と, その理由の文 (数の表の細かい所は, 数の表の欄が自分で出す) */
 export type OpenErrors = Partial<Record<keyof OpenForm, string>>
 
+/** 答えの欄. 1 つの答えとして確定するので, どれかを触ったら, 残りも書いたときに見ていた値から動かさない */
+const ANSWER_KEYS = ['answer', 'tables', 'limits'] as const
+
+/** 答えの欄を触ったか */
+const isAnswering = (touched: Partial<OpenForm>): boolean =>
+  ANSWER_KEYS.some((key) => touched[key] !== undefined)
+
+/** 確定した答えを, 答えの欄の値にする (無ければ空の欄) */
+const answerParts = (
+  item: Conclusion | null,
+  texts: NameTable,
+): Pick<OpenForm, (typeof ANSWER_KEYS)[number]> => ({
+  answer: item?.answer ?? '',
+  tables: tablesOf(item?.evidence ?? []).map(numbersFormOf),
+  // 必ず残す文は, 数の表に合わせて ML-Studio が足し引きするので, 直せる欄には入れない
+  limits: missingFrom(item?.limits ?? [], Object.values(texts)),
+})
+
+/** 今の答えの番号 (まだ答えていなければ null) */
+export const seenOf = (question: Question | undefined): number | null =>
+  (question && latestOf(question)?.version) ?? null
+
+/**
+ * 答えの書きかけより後に, ほかの画面で別の答えが確定されたか
+ *
+ * @param question - 答える問い
+ * @param touched - 触った欄の値
+ * @param seen - 答えを書き始めたときの, 確定した答えの番号 (答えていなければ null)
+ */
+export const isOutdated = (
+  question: Question,
+  touched: Partial<OpenForm>,
+  seen: number | null,
+): boolean => isAnswering(touched) && seenOf(question) !== seen
+
 /**
  * 触っていない欄の値 (答えを確定していれば, その答え)
  *
@@ -62,16 +98,35 @@ export type OpenErrors = Partial<Record<keyof OpenForm, string>>
  * @param texts - 数の表のある答えに必ず残す限界の文 (名前の表の number_limits. 読めていなければ空)
  */
 export function openForm(question: Question, texts: NameTable): OpenForm {
-  const latest = latestOf(question)
   return {
-    answer: latest?.answer ?? '',
-    tables: tablesOf(latest?.evidence ?? []).map(numbersFormOf),
-    // 必ず残す文は, 数の表に合わせて ML-Studio が足し引きするので, 直せる欄には入れない
-    limits: missingFrom(latest?.limits ?? [], Object.values(texts)),
+    ...answerParts(latestOf(question), texts),
     nextText: '',
     nextKind: 'describe',
     nextCompare: '',
     way: null,
+  }
+}
+
+/**
+ * 欄に出す値. 書きかけより後にほかの画面で答えが確定されていれば, 触っていない答えの欄も, 書いたときに見ていた値に
+ * する. 今の答えに合わせると, 自分の文に相手の限界と表が付いたまま確定できてしまうため
+ *
+ * @param question - 答える問い
+ * @param texts - 数の表のある答えに必ず残す限界の文
+ * @param touched - 触った欄の値
+ * @param seen - 答えを書き始めたときの, 確定した答えの番号 (答えていなければ null)
+ */
+export function writtenForm(
+  question: Question,
+  texts: NameTable,
+  touched: Partial<OpenForm>,
+  seen: number | null,
+): OpenForm {
+  const before = question.conclusions.find((item) => item.version === seen) ?? null
+  return {
+    ...openForm(question, texts),
+    ...(isOutdated(question, touched, seen) ? answerParts(before, texts) : {}),
+    ...touched,
   }
 }
 
@@ -322,30 +377,78 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
   }
 })()
 
-/** 書きかけの, 触った欄の値を読む (形の違う値は除く. 無ければ空) */
-export function readOpenDraft(theme: Theme, question: Question): Partial<OpenForm> {
+/** 残した値を, そのまま読む (読めないか, 無ければ空) */
+function readSaved(theme: Theme, question: Pick<Question, 'id'>): Record<string, unknown> {
   try {
     const saved: unknown = JSON.parse(readStorage(draftKey(theme.id, question.id)) ?? 'null')
-    if (typeof saved !== 'object' || saved === null) return {}
-    const touched: Partial<OpenForm> = Object.fromEntries(
-      Object.entries(saved).filter(
-        ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof OpenForm](value),
-      ),
-    )
-    return withoutAdded(theme, question, touched)
+    return typeof saved === 'object' && saved !== null ? { ...saved } : {}
   } catch {
     return {}
   }
 }
 
-/** 書きかけを残す (画面を移っても, 書いた文と数を失わないため. 触った欄が無ければ消す) */
+/** 残した値のうち, 欄の値 (形の違う値は除く) */
+const touchedOf = (saved: Record<string, unknown>): Partial<OpenForm> =>
+  Object.fromEntries(
+    Object.entries(saved).filter(
+      ([key, value]) => Object.hasOwn(SHAPES, key) && SHAPES[key as keyof OpenForm](value),
+    ),
+  )
+
+/** 書きかけの, 触った欄の値を読む (形の違う値は除く. 無ければ空) */
+export const readOpenDraft = (theme: Theme, question: Question): Partial<OpenForm> =>
+  withoutAdded(theme, question, touchedOf(readSaved(theme, question)))
+
+/** 書きかけの答えを書き始めたときの, 確定した答えの番号を読む (答えていなければ null) */
+export function readSeen(theme: Theme, question: Pick<Question, 'id'>): number | null {
+  const { seen } = readSaved(theme, question)
+  return typeof seen === 'number' ? seen : null
+}
+
+/**
+ * 書きかけを残す (画面を移っても, 書いた文と数を失わないため. 触った欄が無ければ消す)
+ *
+ * @param theme - テーマ
+ * @param question - 答える問い
+ * @param touched - 触った欄の値
+ * @param seen - 答えを書き始めたときの, 確定した答えの番号 (答えていなければ null)
+ */
 export function writeOpenDraft(
   theme: Theme,
   question: Pick<Question, 'id'>,
   touched: Partial<OpenForm>,
+  seen: number | null = null,
 ): void {
+  const saved = seen === null ? touched : { ...touched, seen }
   writeStorage(
     draftKey(theme.id, question.id),
-    Object.keys(touched).length === 0 ? null : JSON.stringify(touched),
+    Object.keys(touched).length === 0 ? null : JSON.stringify(saved),
   )
+}
+
+/** 送り終えた書きかけを消す. ほかの画面で書いた別の書きかけに替わっていれば, 残す */
+export function dropOpenDraft(
+  theme: Theme,
+  question: Pick<Question, 'id'>,
+  touched: Partial<OpenForm>,
+): void {
+  if (sameValue(touchedOf(readSaved(theme, question)), touched)) writeOpenDraft(theme, question, {})
+}
+
+/**
+ * ほかの画面が書きかけを消したときに知らせる. 書きかけは画面の間で 1 つなので, 開いたまま書いている側が残し直す
+ *
+ * @returns 知らせを止める関数
+ */
+export function onDraftGone(
+  theme: Theme,
+  question: Pick<Question, 'id'>,
+  tell: () => void,
+): () => void {
+  const key = draftKey(theme.id, question.id)
+  const hear = (event: StorageEvent) => {
+    if (event.key === key && event.newValue === null) tell()
+  }
+  window.addEventListener('storage', hear)
+  return () => window.removeEventListener('storage', hear)
 }

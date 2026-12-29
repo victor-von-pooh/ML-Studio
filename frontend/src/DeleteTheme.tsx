@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { DANGER, Dialog, SECONDARY } from './Dialog'
 import { readOpenDraft } from './lib/openAnswer'
@@ -50,6 +50,7 @@ export function DeleteTheme({
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
   const close = () => {
     // 消している間は閉じない (消せたかを見せるため)
     if (busy) return
@@ -62,6 +63,8 @@ export function DeleteTheme({
     const reason = await onRemove()
     setBusy(false)
     setError(reason)
+    // 消している間はボタンを押せないので, focus が外れている
+    if (reason !== null) requestAnimationFrame(() => cancel.current?.focus())
   }
   return (
     <>
@@ -80,7 +83,14 @@ export function DeleteTheme({
           onCancel={close}
           buttons={
             <>
-              <button type="button" onClick={close} disabled={busy} className={SECONDARY} autoFocus>
+              <button
+                ref={cancel}
+                type="button"
+                onClick={close}
+                disabled={busy}
+                className={SECONDARY}
+                autoFocus
+              >
                 やめる
               </button>
               <button

@@ -105,4 +105,37 @@ describe('問いから始める画面', () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(THEME))
     expect(sent).toHaveLength(1)
   })
+
+  it('返事が届かないまま離れて, 開き直してから送っても, 2 つ目を作らない', async () => {
+    open({ 'POST /themes': [Promise.reject<Answer>(new TypeError('Failed to fetch'))] })
+    write('目指すこと', '売り切れを減らす')
+    write('最初の問い', text)
+    start()
+    await screen.findByRole('alert')
+    cleanup()
+    // 書き直して元に戻してからもう一度離れても, 忘れない
+    open()
+    write('目指すこと', '売り切れ')
+    write('目指すこと', '売り切れを減らす')
+    cleanup()
+    const { sent, onStarted } = open({ 'GET /themes': [[200, { items: [openThemeOf()] }]] })
+    start()
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(THEME))
+    expect(sent).toHaveLength(0)
+  })
+
+  it('始めている間にほかの画面へ移ったら, 始められても引き戻さない', async () => {
+    let reply: (answer: Answer) => void = () => {}
+    const { onStarted } = open({
+      'POST /themes': [new Promise<Answer>((resolve) => (reply = resolve))],
+    })
+    write('目指すこと', '売り切れを減らす')
+    write('最初の問い', text)
+    start()
+    expect(box('目指すこと')).toBeDisabled()
+    cleanup()
+    await act(async () => reply([201, openThemeOf()]))
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
 })

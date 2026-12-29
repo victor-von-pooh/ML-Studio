@@ -483,6 +483,26 @@ describe('途中で断られたとき', () => {
     expect(sent[1]!.body).toMatchObject({ conclusion: { answer: '自分が書いた答え' } })
   })
 
+  it('問いだけを足す続きを送り直すときも, 問題を作らない', async () => {
+    const theme = themeOf({ questions: [saved, secondOf()] })
+    const next = { question: SECOND, problem: null }
+    const { sent, actions } = await open(
+      [sourceOf(), sourceOf({ theme, question: FIRST })],
+      [
+        [409, { detail: 'ほかの画面で直されていました。' }],
+        [201, answered({ next })],
+      ],
+    )
+    write('線', '0.5')
+    write('分かったこと', '平日の発注には使える。')
+    write('次の問い', '天気を足すと誤差が下がるか')
+    fireEvent.click(screen.getByRole('radio', { name: '問いだけを足す' }))
+    press('確定して次の問いを足す')
+    await waitFor(() => expect(actions.onOpenTheme).toHaveBeenCalledWith(THEME))
+    expect(sent.map((item) => item.body!.with_problem)).toEqual([false, false])
+    expect(sent[1]!.body).toMatchObject({ conclusion: null })
+  })
+
   it('前に送った答えがもう残っていたら, 同じ次の問いへそのまま進む', async () => {
     const theme = themeOf({ questions: [saved, secondOf()] })
     const { sent, actions } = await open(

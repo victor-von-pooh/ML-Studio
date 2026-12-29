@@ -30,9 +30,27 @@ export function readStart(): StartForm {
   }
 }
 
-/** 書きかけを残す (null なら消す) */
-export const writeStart = (form: StartForm | null): void =>
-  writeStorage(DRAFT_KEY, form === null ? null : JSON.stringify(form))
+/** 書きかけを前に送ったが返事が届かず, 始められたかが分からないか */
+export function isUnsure(): boolean {
+  try {
+    const saved = JSON.parse(readStorage(DRAFT_KEY) ?? 'null') as { unsure?: unknown } | null
+    return saved?.unsure === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 書きかけを残す (null なら消す)
+ *
+ * @param form - 欄の値
+ * @param unsure - 送ったが返事が届かず, 始められたかが分からないか. 画面を離れても 2 つ目を作らないように残す
+ */
+export const writeStart = (form: StartForm | null, unsure = false): void =>
+  writeStorage(
+    DRAFT_KEY,
+    form === null ? null : JSON.stringify(unsure ? { ...form, unsure } : form),
+  )
 
 /** 足りない欄と, 何を書けばよいかの文 (足りていれば空) */
 export const startErrors = (form: StartForm): Partial<StartForm> => ({
