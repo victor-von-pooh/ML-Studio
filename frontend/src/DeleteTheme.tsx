@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import { DANGER, Dialog, SECONDARY } from './Dialog'
 import { readOpenDraft } from './lib/openAnswer'
@@ -63,9 +63,11 @@ export function DeleteTheme({
     const reason = await onRemove()
     setBusy(false)
     setError(reason)
-    // 消している間はボタンを押せないので, focus が外れている
-    if (reason !== null) requestAnimationFrame(() => cancel.current?.focus())
   }
+  // 消している間はボタンを押せないので, focus が外れている. また押せるように描き直した後に戻す
+  useLayoutEffect(() => {
+    if (error !== null) cancel.current?.focus()
+  }, [error])
   return (
     <>
       <button

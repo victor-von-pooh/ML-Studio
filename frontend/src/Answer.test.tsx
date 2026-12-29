@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { AnswerPage, type AnswerActions } from './Answer'
 import { ownLimits, readDraft, writeDraft, type AnswerSource, type Answered } from './lib/answer'
 import { resetScreenNames } from './lib/names'
+import { drawFirst, watchScroll } from './test/frames'
 import { stubAnswers, stubStudio, type Answer } from './test/themeFetch'
 import {
   BUNDLE,
@@ -452,6 +453,27 @@ describe('書いている間に推論の結果が替わったとき', () => {
     press('確定する')
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent.map((item) => item.body!.result)).toEqual([RESULT, NEW])
+  })
+})
+
+describe('長い画面の下のボタンを押した後', () => {
+  const half = answered({
+    next: { question: SECOND, problem: null },
+    failure: '空きが足りません。',
+  })
+  it.each<[string, Answer, string]>([
+    ['確定を断られて読み直した', [409, { detail: '新しくなりました。' }], '変わった所があります。'],
+    ['答えは残り問題だけを作れなかった', [201, half], '答えと次の問いは残しました。'],
+  ])('%sら, 描き直しが遅れても, 知らせまで画面を戻す', async (_, reply, title) => {
+    const shown = watchScroll()
+    drawFirst()
+    // 断られたときは, テーマがほかの画面で消されている
+    await open([sourceOf({ theme: themeOf() }), sourceOf({ theme: null })], [reply])
+    write('次の問い', '天気を足すと誤差が下がるか')
+    press('確定して次の問いへ進む')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(title)
+    expect(shown).toEqual([alert.parentElement])
   })
 })
 
