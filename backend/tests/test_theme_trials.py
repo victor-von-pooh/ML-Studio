@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
+import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from ml_dashboard.core import policy_trials as trials
@@ -1403,6 +1404,95 @@ def test_other_environment(
     assert third["evaluation"] == second["evaluation"]
     # 前の問いの評価は書き換えないので, 見直しの印は付かない
     assert first["marks"] == [] and second["marks"] == []
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_environment_links(answers: Trying, recorded: bool) -> None:
+    """
+    新しい環境で比べると選んで別の評価になっても, 前の方策と比べ続け, 測るものが替わっ
+    たことにしないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+    recorded: bool
+        問題を作ったときに引き継いだ方策の記録が, 問いにあるか (今ある問題を付けた問い
+        と, 前の版の記録には無い)
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    if not recorded:
+        (path,) = answers.directory.glob("*/theme.yaml")
+        record = yaml.safe_load(path.read_text("utf-8"))
+        record["questions"][1]["inherited"] = None
+        path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    answers.run(problem, simulator=True, environment="own")
+    seen = answers.seen(problem)
+    assert seen["trials"]["chosen"] == "own"
+    assert answers.started[-1]["other"]["project_id"] == FIRST
+    first, second = answers.draft(problem)["theme"]["questions"]
+    assert second["evaluation"] != first["evaluation"]
+    assert second["inherited"]["question"] == first["id"]
+    assert (second["compares_with"], second["switched_from"]) == (
+        first["id"],
+        None,
+    )
+    assert answers.draft(problem)["previous"]["id"] == PROBLEM
+
+
+def test_other_after_policy(answers: Trying) -> None:
+    """
+    方策の問いの後で別のものを測ると, 選んだ方策を学習した環境から始めて, どの方策とも
+    比べず, 方策に無い定義と設定を引き継ごうとしないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    done = answers.answer(
+        question={"text": "どんな動き方になるか", "kind": "describe"},
+        conclusion={
+            **CONCLUSION,
+            "verdict": None,
+            "evidence": sent_evidence(answers.seen(PROBLEM, "describe")),
+        },
+        next_question={
+            **answers.asked("usable"),
+            "evaluation_choice": "new",
+        },
+    )
+    assert done["failure"] is None
+    problem = str(done["next"]["problem"])
+    made = answers.problems[problem]
+    copy = answers.root / FIRST / trials.ENVIRONMENT_DIR
+    assert (made["source"], made["environment"]) == (PROBLEM, str(copy))
+    assert answers.modeled == []
+    first, second = done["theme"]["questions"]
+    assert (second["evaluation"], second["evaluation_choice"]) == (None, "new")
+    assert (second["uncarried"], second["uncarried_settings"]) == (
+        False,
+        False,
+    )
+    assert (second["compares_with"], second["switched_from"]) == (
+        None,
+        first["id"],
+    )
+    answers.learned.append((SECOND, problem))
+    seen = answers.draft(problem)
+    assert (seen["trial"], seen["compares"]) == (True, False)
+    answers.run(problem, simulator=True, kind="usable", line=0.5)
+    assert answers.started[-1]["other"] is None
+    assert answers.seen(problem, "usable", line=0.5)["measurement"]
 
 
 def test_environment_again(answers: Trying) -> None:

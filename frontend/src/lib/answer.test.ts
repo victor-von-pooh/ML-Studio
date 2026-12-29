@@ -8,11 +8,13 @@ import {
   RESULT,
   SECOND,
   aloneOf,
+  backChoiceOf,
   conclusionOf,
   countedOf,
   firstOf,
   measuredOf,
   measuringOf,
+  newChoiceOf,
   numbersOf,
   openOf,
   openThemeOf,
@@ -30,8 +32,10 @@ import { madeOf, type Carried, type Conclusion, type Question, type Theme } from
 import {
   LATE_LINE,
   answerBody,
+  backStartOf,
   editDraft,
   evidenceOf,
+  farStartOf,
   formErrors,
   formOf as formFrom,
   initialForm,
@@ -43,6 +47,7 @@ import {
   keptAnswer,
   measureBody,
   missingFrom,
+  nextWayOf,
   outdatedOf,
   ownLimits,
   pickOf,
@@ -1056,5 +1061,117 @@ describe('次の問いへの進み方', () => {
     expect(withoutNext(draft).touched).toEqual({ answer: '途中' })
     writeDraft(PROBLEM, { ...draft, touched: { nextWay: 'other' as 'question' } })
     expect(readDraft(PROBLEM).touched).toEqual({})
+  })
+})
+
+describe('次の問いで測るものを替えるとき', () => {
+  /** 答えを確定した 1 つ目の問い (選べるのは, 別のものか, 前に使った評価) */
+  const asking = (changed: Partial<Question> = {}, source: Partial<AnswerSource> = {}) =>
+    sourceOf({
+      theme: themeOf({
+        questions: [firstOf({ next_choices: [newChoiceOf(), backChoiceOf()], ...changed })],
+      }),
+      question: FIRST,
+      keeps: true,
+      ...source,
+    })
+  const draftOf = (touched: Partial<AnswerForm>): AnswerDraft => ({ touched, seen: {} })
+  const next = (touched: Partial<AnswerForm>, source = asking()) =>
+    answerBody(source, formFrom(source, draftOf({ nextText: '次', ...touched }))).next_question
+
+  it('選んだものを送り, 線と範囲は引き継がない. 選ばなければ何も足さない', () => {
+    expect(next({ nextKind: 'usable' })).toEqual({
+      text: '次',
+      kind: 'usable',
+      line: 0.5,
+      margin: null,
+      compare: [],
+    })
+    expect(next({ nextKind: 'usable', nextMeasure: 'new' })).toMatchObject({
+      line: null,
+      evaluation_choice: 'new',
+    })
+    const choosing = asking({ kind: 'choose', line: null, margin: 0.1, compare: ['A'] })
+    const chosen = { nextKind: 'choose', nextCompare: 'A' } as const
+    expect(next(chosen, choosing)).toMatchObject({ margin: 0.1 })
+    expect(next({ ...chosen, nextMeasure: backChoiceOf().choice }, choosing)).toMatchObject({
+      margin: null,
+      evaluation_choice: backChoiceOf().choice,
+    })
+  })
+
+  it('書きかけに残し, もう選べないものは同じ測り方に戻し, 進んだら外す', () => {
+    const source = asking()
+    writeDraft(PROBLEM, draftOf({ nextText: '次', nextMeasure: 'new' }))
+    const read = readDraft(PROBLEM)
+    expect(formFrom(source, read).nextMeasure).toBe('new')
+    expect(formFrom(asking({ next_choices: [] }), read).nextMeasure).toBeNull()
+    expect(withoutNext(read).touched).toEqual({})
+    // 同じものに選び直したことも残す
+    writeDraft(PROBLEM, draftOf({ nextText: '次', nextMeasure: null }))
+    expect(readDraft(PROBLEM).touched).toEqual({ nextText: '次', nextMeasure: null })
+    localStorage.clear()
+  })
+
+  it('同じ文でも違うものを測る問いなら, 残ったとはみなさず, 書きかけも外さない', () => {
+    const source = asking()
+    const draft = draftOf({ nextText: '次', nextKind: 'describe', nextMeasure: 'new' })
+    const sent = answerBody(source, formFrom(source, draft))
+    const now = (changed: Partial<Question>) =>
+      asking(
+        {},
+        {
+          theme: themeOf({
+            questions: [
+              firstOf({ next_choices: [newChoiceOf(), backChoiceOf()] }),
+              secondOf({ text: '次', kind: 'describe', line: null, ...changed }),
+            ],
+          }),
+        },
+      )
+    const added = now({ evaluation: null, evaluation_choice: 'new' })
+    expect(isSaved(source, sent, added)).toBe(true)
+    expect(isSaved(source, sent, now({}))).toBe(false)
+    expect(settleNext(added, draft).touched).toEqual({})
+    expect(settleNext(now({}), draft)).toBe(draft)
+  })
+
+  it('答えにモデルが無ければ, 測るものに合わせて, 次の問題が始まる前の問題を選ぶ', () => {
+    const source = asking(
+      { conclusions: [] },
+      {
+        result: null,
+        keeps: false,
+        origin: { id: NEXT_PROBLEM, name: '前の需要' },
+        new_origin: { id: '333333333333', name: '来る人の数' },
+        draft: { ...sourceOf().draft, evidence: [] },
+      },
+    )
+    const far = (nextMeasure: string | null, from = source) =>
+      farStartOf(from, formFrom(from, draftOf({ nextText: '次', nextMeasure })))?.name
+    expect(far(null)).toBe('前の需要')
+    expect(far('new')).toBe('来る人の数')
+    // 答えがモデルから出れば, どちらも今の問題から始まる
+    const made = { ...source, result: sourceOf().result, draft: sourceOf().draft }
+    expect(far(null, made)).toBeUndefined()
+    expect(far('new', made)).toBeUndefined()
+  })
+
+  it('前に使った評価に戻るときは, この答えによらず, 比べる相手の問題から始まる', () => {
+    const back = backChoiceOf()
+    const formWith = (source: AnswerSource, nextMeasure: string | null) =>
+      formFrom(source, draftOf({ nextText: '次', nextMeasure }))
+    const source = asking()
+    expect(backStartOf(source, formWith(source, back.choice))).toEqual(back)
+    expect(backStartOf(source, formWith(source, 'new'))).toBeNull()
+    expect(backStartOf(source, formWith(source, null))).toBeNull()
+    // 比べる相手が無ければ, 今の答えから始まる
+    const apart = asking({ next_choices: [backChoiceOf({ compares_with: null })] })
+    expect(backStartOf(apart, formWith(apart, back.choice))).toBeNull()
+    // 引き継ぐ元の問題が全て消えていれば, 問いだけを足す
+    const lost = asking({ next_choices: [backChoiceOf({ source: null, start: null })] })
+    expect(nextWayOf(lost, formWith(lost, back.choice))).toBe('question')
+    expect(answerBody(lost, formWith(lost, back.choice))).toMatchObject({ with_problem: false })
+    expect(nextWayOf(source, formWith(source, back.choice))).toBe('problem')
   })
 })

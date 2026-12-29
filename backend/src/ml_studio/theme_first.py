@@ -52,8 +52,8 @@ from ml_studio.theme_results import (
     Measured,
     Source,
     decide,
-    is_first,
     is_measured,
+    takes_own_rows,
     used_evaluation,
 )
 from ml_studio.theme_rows import (
@@ -239,8 +239,8 @@ def renews(attached: Optional[Attached], source: Source) -> bool:
     """
     if attached is None or attached[0].theme is None or not source.renewed:
         return False
-    first = is_first(attached[0].theme, attached[1])
-    if not first or not is_measured(attached, source):
+    own = takes_own_rows(attached[0].theme, attached[1])
+    if not own or not is_measured(attached, source):
         return False
     sharing = sharing_questions(attached[0].theme, attached[1])
 

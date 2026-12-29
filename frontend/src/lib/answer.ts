@@ -18,10 +18,14 @@ import {
   MODEL_PICKS,
   NEXT_WAYS,
   QUESTION_KINDS,
+  choiceBody,
   evaluationChanges,
+  followingWith,
+  keepsChoice,
   latestOf,
   linesOf,
   madeOf,
+  nextChoiceOf,
   numberOf,
   questionChanges,
   sameValue,
@@ -35,8 +39,10 @@ import {
   type EvaluationInput,
   type Evidence,
   type MadeEvidence,
+  type MeasureChoice,
   type Metric,
   type ModelPick,
+  type NextChoice,
   type NextWay,
   type Positive,
   type Question,
@@ -236,6 +242,8 @@ export interface AnswerSource extends AnswerParts {
   previous: (PreviousModel & { name: string }) | null
   /** この答えの根拠にモデルが無いときに, 次の問いの問題が始まる, 前のモデルを作った問題 (無ければ null) */
   origin: { id: string; name: string } | null
+  /** `origin` の, 次の問いで測るものを替えて, 比べる相手が無くなるときの値 */
+  new_origin: { id: string; name: string } | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
   /** 見ている, 評価用の行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
@@ -299,6 +307,8 @@ export interface AnswerForm {
   nextText: string
   nextKind: QuestionKind
   nextCompare: string
+  /** 次の問いで何を測るか */
+  nextMeasure: MeasureChoice
   nextWay: NextWay
 }
 
@@ -547,6 +557,7 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     nextText: '',
     nextKind: 'usable',
     nextCompare: '',
+    nextMeasure: null,
     // この問題のモデルから続けることが多いので, 選ばなければ問題を作る
     nextWay: 'problem',
   }
@@ -631,6 +642,8 @@ export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
   if (previousOf(source) !== null && !isReasked(source, draft))
     form.kind = askedOf(source)?.kind ?? form.kind
   if (seenAt(draft, 'pick').result !== seenOf(source).result) form.pick = null
+  // 書きかけに残ったものが, もう選べないことがある
+  form.nextMeasure = nextChoiceOf(askedOf(source), form.nextMeasure)?.choice ?? null
   return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
 
@@ -794,18 +807,19 @@ export function withoutAnswer(source: AnswerSource, draft: AnswerDraft): AnswerD
 
 /** 書きかけから, 次の問いを除く */
 export const withoutNext = (draft: AnswerDraft): AnswerDraft =>
-  without(draft, ['nextText', 'nextKind', 'nextCompare', 'nextWay'])
+  without(draft, ['nextText', 'nextKind', 'nextCompare', 'nextMeasure', 'nextWay'])
 
 /** 書きかけから, 測る項目の値で書いた線と気にしない差の範囲を外す */
 export const withoutScale = (draft: AnswerDraft): AnswerDraft => without(draft, ['line', 'margin'])
 
-/** 次の問いの欄の文が, もう進んだ問いと同じか */
-export const isAsked = (source: AnswerSource, nextText: string): boolean =>
-  followingOf(source).some((item) => item.text === nextText.trim())
-
-/** もう進んだ問いと同じ文を, 次の問いの欄から外す (同じ問いへ 2 度進まないように) */
-export const settleNext = (source: AnswerSource, draft: AnswerDraft): AnswerDraft =>
-  isAsked(source, draft.touched.nextText ?? '') ? withoutNext(draft) : draft
+/** もう進んだ問いを, 次の問いの欄から外す (同じ問いへ 2 度進まないように) */
+export function settleNext(source: AnswerSource, draft: AnswerDraft): AnswerDraft {
+  const question = askedOf(source)
+  if (source.theme === null || question === null) return draft
+  const { nextText = '', nextMeasure = null } = draft.touched
+  const added = followingWith(source.theme, question, nextText, nextMeasure)
+  return added === undefined ? draft : withoutNext(draft)
+}
 
 /**
  * 今の答えの根拠 (前の答えを直すときは前の根拠, でなければ下書き. 画面に出す名前とパスを足す). 測った結果は,
@@ -1015,7 +1029,8 @@ export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel |
  * 次の問いが今の問題から始まらず, 前のモデルを作った問題から始まるときの, その問題 (今の問題から始まるなら null)
  *
  * 比べる相手のモデルと違う問題から始めると, 比べた差が何の差か分からなくなるので, この答えの根拠にモデルが
- * 無ければ, ML-Studio は前のモデルの問題から次の問題を作る
+ * 無ければ, ML-Studio は前のモデルの問題から次の問題を作る. 前に使った評価に戻るときは
+ * `backStartOf` で決まる
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -1025,8 +1040,25 @@ export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource
   const made =
     evidenceOf(source).some((item) => item.kind === kind) ||
     (source.result !== null && !isAdding(source, form))
-  return made || source.origin?.id === source.problem.id ? null : source.origin
+  const origin = form.nextMeasure === null ? source.origin : source.new_origin
+  return made || origin?.id === source.problem.id ? null : origin
 }
+
+/**
+ * 前に使った評価に戻る次の問いの, 始まり方 (比べる相手が前提の側にあるので, この答えによらない)
+ *
+ * @param source - 画面の元の値
+ * @param form - 欄の値
+ * @returns 始まり方 (この答えから始まるか, 比べる相手が無ければ null)
+ */
+export function backStartOf(source: AnswerSource, form: AnswerForm): NextChoice | null {
+  const next = nextChoiceOf(askedOf(source), form.nextMeasure)
+  return next === null || next.compares_with === null ? null : next
+}
+
+/** 次の問いへの進み方 (引き継ぐ元の問題が全て消えていると, 問題は作れない) */
+export const nextWayOf = (source: AnswerSource, form: AnswerForm): NextWay =>
+  backStartOf(source, form)?.start === null ? 'question' : form.nextWay
 
 /**
  * 足りない欄を探す
@@ -1081,7 +1113,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
  * 送る内容を組む
  *
  * まだテーマが無ければ目指すことを, あれば見ていたテーマのバージョンを入れる. 評価は, 何で測るかがまだ決まって
- * いなければ入れる. 次の問いの線と, 気にしない差の範囲は, 同じ項目で測るので, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
+ * いなければ入れる. 次の問いの線と, 気にしない差の範囲は, 同じ項目で測るなら, この問いで決めたものを引き継ぐ (次の答えを書くときに直せる)
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
@@ -1090,6 +1122,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
 export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
   const adding = isAdding(source, form)
+  const same = form.nextMeasure === null
   return {
     ...(source.theme === null ? { goal: form.goal.trim() } : { revision: source.theme.revision }),
     ...(isUnsettled(source) ? { evaluation: writtenEvaluation(source, form) } : {}),
@@ -1106,12 +1139,13 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
         : {
             text: form.nextText.trim(),
             kind: form.nextKind,
-            line: form.nextKind === 'usable' ? question.line : null,
-            margin: form.nextKind === 'choose' ? question.margin : null,
+            line: form.nextKind === 'usable' && same ? question.line : null,
+            margin: form.nextKind === 'choose' && same ? question.margin : null,
             compare: form.nextKind === 'choose' ? linesOf(form.nextCompare) : [],
+            ...choiceBody(form.nextMeasure),
           },
     // 送らなければ, 次の問いの問題も作る
-    ...(form.nextWay === 'question' ? { with_problem: false } : {}),
+    ...(nextWayOf(source, form) === 'question' ? { with_problem: false } : {}),
   }
 }
 
@@ -1189,7 +1223,11 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
         isKeptLimits(conclusion.limits, latest, before.table_limits !== undefined)
   const asked =
     next === null ||
-    followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
+    followingOf(now).some(
+      (item) =>
+        sameValue(askedValues(item), askedValues(next)) &&
+        keepsChoice(question, next.evaluation_choice ?? null, item),
+    )
   return answered && asked
 }
 
@@ -1339,6 +1377,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     nextText: text,
     nextKind: kind,
     nextCompare: text,
+    nextMeasure: (value: unknown) => value === null || text(value),
     nextWay: (value: unknown) => NEXT_WAYS.some((item) => item === value),
   }
 })()

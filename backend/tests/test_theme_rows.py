@@ -77,6 +77,8 @@ COUNTS = {
     "excluded_rows": 0,
     "reason": None,
     "again": None,
+    "dropped_rows": None,
+    "left": None,
 }
 
 
@@ -200,6 +202,26 @@ def write_rows(path: Path, rows: list[list[str]]) -> None:
         csv.writer(file).writerows(rows)
 
 
+def read_table(path: str) -> list[list[str]]:
+    """
+    CSV を, 列の名前も入れて読む関数
+
+    Parameters
+    ----------
+    path: str
+        読むファイル
+
+    Returns
+    ----------
+    table: list[list[str]]
+        列の名前と行
+    """
+    with Path(path).open(newline="", encoding="utf-8") as file:
+        table = list(csv.reader(file))
+
+    return table
+
+
 def read_rows(path: str) -> list[list[str]]:
     """
     CSV の行を, 列の名前を除いて読む関数
@@ -214,10 +236,7 @@ def read_rows(path: str) -> list[list[str]]:
     rows: list[list[str]]
         行
     """
-    with Path(path).open(newline="", encoding="utf-8") as file:
-        rows = list(csv.reader(file))[1:]
-
-    return rows
+    return read_table(path)[1:]
 
 
 class Rows(Answers):
@@ -262,7 +281,7 @@ class Rows(Answers):
         self.asked.append((bundle, body))
         place = Path(body["directory"])
         assert not place.exists()
-        rows = [ROWS[0], *read_rows(body["source"])]
+        rows = read_table(body["source"])
         await asyncio.sleep(self.seconds)
         place.mkdir(parents=True)
         found: dict[str, Any] = {"reason": None, "excluded": 0}

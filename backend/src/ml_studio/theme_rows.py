@@ -157,9 +157,6 @@ UNPASSED = Why(
     TAKE_AGAIN,
 )
 
-# 今の評価では行を取り分けないが, 前の評価に使う行は除いて渡したことの文
-HELD_LEFT = "前の評価に使う {} 行は、渡すデータから除きました。"
-
 # フォルダを取り分けられなかったときに作った問題に残っている理由と, 今の言い方. 今は
 # 取り分けられるので, もう一度試せることを伝える
 PAST_NOT_FILE = (
@@ -924,62 +921,6 @@ async def pick_rows(
     if rest != made.rest_digest:
         raise Unmatched(LOST_REST)
     handed = Handed(made.rest, passed_rows(made))
-
-    return handed
-
-
-async def without_held(
-    problems: ThemeProblems, theme: Theme, source: str, handed: Handed
-) -> Handed:
-    """
-    丸ごと渡すデータに, テーマのほかの評価に使う行が入っていれば除く関数
-
-    問いごとに評価を替えられるので, 今の評価では行を取り分けなくても, 前の評価に使う
-    行を渡すと, その行で学習してしまい, 前の評価に戻ったときに比べられなくなる
-
-    Parameters
-    ----------
-    problems: ThemeProblems
-        段階の API を呼ぶもの
-    theme: Theme
-        テーマ
-    source: str
-        引き継ぐ元の問題の識別子
-    handed: Handed
-        データを丸ごと渡す記録 (whole の値)
-
-    Returns
-    ----------
-    handed: Handed
-        元の問題のデータが, どれかの評価の行を取り分ける前のものなら, 残りの行を渡す
-        記録. 違うか, 残りの行が消えているか, 確かめられなければ, 渡されたまま
-    """
-    stages = problems.owner.for_request(problems.seconds)
-    try:
-        view = await read_problem(stages, source)
-    except StageError:
-        return handed
-    data, place = problem_data(view), problem_file(view)
-    if data is None or place is None or handed.passed is None:
-        return handed
-    digest = await run_in_threadpool(data_digest, place, data.options)
-    for item in reversed(theme.evaluations):
-        made = item.set_aside
-        if (
-            made is None
-            or digest != made.original_digest
-            or not same_reading(data, made.original)
-        ):
-            continue
-        rest = await run_in_threadpool(
-            data_digest, made.rest.source, made.rest.options
-        )
-        if rest == made.rest_digest:
-            left = HELD_LEFT.format(made.evaluation_rows)
-            told = worded(left, data_unit(made.original))
-            reason = f"{handed.passed.reason}{told}"[:MAX_TEXT_CHARS]
-            passed = handed.passed.model_copy(update={"reason": reason})
-            return Handed(made.rest, passed)
 
     return handed
 

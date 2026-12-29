@@ -46,8 +46,8 @@ from ml_studio.stages import is_identifier
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
 # 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
-# よくした
-FORMAT_VERSION: Literal[13] = 13
+# よくした. 14 で問いの evaluation_choice と, passed の dropped_rows と left を足した
+FORMAT_VERSION: Literal[14] = 14
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -93,6 +93,14 @@ NUMBER_LIMITS = {
         "分かりません。"
     ),
 }
+
+# 前の問いと別のものを測ると決めた問いの, evaluation_choice の値. 何で測るかは, 答え
+# を確定するときに決める
+NEW_EVALUATION = "new"
+
+# 人の目で見る評価の主な項目. 測る項目が問題の設定から決まらないときの, 仮の項目にも
+# 使う
+EYE_METRIC = {"name": "人の目で見た良さ", "better": "higher"}
 
 # 次の問いに引き継ぐモデル
 PICK_NAMES = {"new": "新しいモデル", "previous": "前のモデル"}
@@ -724,8 +732,12 @@ def check_question_kind(
         )
 
 
-# 問いを足すときに送る項目
+# 問いを足すときに送る項目. evaluation_choice は, 問題を作るときに使う評価の選び方
+# で, 評価の識別子か NEW_EVALUATION. 送らなければ, 新しい問いでは前の問いと同じ, 今
+# ある問いでは今のまま
 class QuestionInput(QuestionBase):
+    evaluation_choice: Optional[str] = None
+
     @model_validator(mode="after")
     def check_kind(self) -> "QuestionInput":
         """
@@ -761,7 +773,9 @@ class QuestionEdit(QuestionInput, Seen):
 # できることが無ければ None) を持つ. 同じ評価を使う問いでも, 渡したデータは
 # 問題ごとに違うので, 評価でなく問いに書く. evaluation_digest は, 除い
 # た行の表の sha256. 後から別の行を取り分け直すと, 渡したデータに今の評価に使う
-# 行が入っていることがあるので, 今の評価と見比べるために持つ
+# 行が入っていることがあるので, 今の評価と見比べるために持つ. dropped_rows は, テー
+# マのほかの評価に使う行として一緒に除いた行の数 (同じ中身の行は全て除く), left は,
+# それを除けなかった理由. この 2 つは, この問いの評価で比べられるかには関わらない
 class Passed(Record):
     evaluation_digest: Optional[Digest] = None
     evaluation_rows: Optional[RowCount] = None
@@ -769,6 +783,26 @@ class Passed(Record):
     excluded_rows: Optional[Excluded] = None
     reason: OptionalText = None
     again: OptionalText = None
+    dropped_rows: Optional[RowCount] = None
+    left: OptionalText = None
+
+    def tells_rows(self) -> bool:
+        """
+        問いの評価に使う行をどう扱って渡したかが, 書いてあるかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        tells: bool
+            除いて渡したか, 除けなかった理由があれば True. ほかの評価に使う行のことだ
+            けなら False
+        """
+        tells = self.evaluation_digest is not None or self.reason is not None
+
+        return tells
 
 
 # 問題のデータに列を足すなどして, 評価に使う行がまた入っていたときに, 除き直し
@@ -815,9 +849,12 @@ class Inherited(Record):
 # 始まることを問題のページで伝える). uncarried_settings は, 段階が答えずに, そのモデル
 # の学習の設定を渡せなかったか (渡した後に段階が引き継がなかった理由は, 学習を始める
 # 画面が伝えるので入れない). inherited が無いのは, 問題をまだ作っていないか, 記録する
-# ようになる前に作ったか, 引き継ぐモデルが無かった問い
+# ようになる前に作ったか, 引き継ぐモデルが無かった問い. evaluation_choice は, 評価がま
+# だ決まっていない間だけ持つ (None なら前の問いと同じ). 評価が決まれば evaluation だけ
+# を見ればよいように, None に戻す
 class Question(QuestionBase):
     id: str
+    evaluation_choice: Optional[str] = None
     passed: Optional[Passed] = None
     separated: Optional[Separated] = None
     uncarried: bool = False
@@ -875,14 +912,15 @@ class ThemeInput(Record):
 
 
 # 答えを確定する問いか, 次の問いとして送る項目. 評価と前提は, 送る人でなく
-# 保存する側が決める (評価はこの問いのものを引き継ぎ, 前提は確定した答えに
-# する)
+# 保存する側が決める (評価は evaluation_choice で選んだものか, 選ばなければこの問い
+# のものにし, 前提は確定した答えにする)
 class QuestionDraft(Record):
     text: Text
     kind: Kind
     line: Optional[Number] = None
     margin: Optional[Margin] = None
     compare: list[Text] = []
+    evaluation_choice: Optional[str] = None
 
     @model_validator(mode="after")
     def check_kind(self) -> "QuestionDraft":
@@ -1006,7 +1044,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[13], BeforeValidator(upgrade_version)
+        Literal[14], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -1046,6 +1084,12 @@ class Theme(ThemeInput):
         for item in self.questions:
             if item.evaluation not in {None, *evaluations}:
                 raise ValueError("無い評価を使う問いがあります。")
+            if item.evaluation_choice not in {
+                None,
+                NEW_EVALUATION,
+                *evaluations,
+            }:
+                raise ValueError("無い評価を選んだ問いがあります。")
             for premise in item.premises:
                 found = questions.get(premise.question)
                 if found is None or not found.conclusions:
@@ -1259,7 +1303,7 @@ def made_from_model(theme: Theme, question: Question) -> bool:
     """
     最後に確定した答えが, 評価で測るモデルから出たものかを返す関数
 
-    次の問いで比べる相手, 評価, 次の問題の元を, 同じ問いから引き継ぐために使う
+    次の問いで比べる相手, 評価, 次の問題の元を, モデルのある問いから引き継ぐために使う
 
     Parameters
     ----------
@@ -1284,12 +1328,11 @@ def made_from_model(theme: Theme, question: Question) -> bool:
     return made
 
 
-def previous_question(theme: Theme, question: Question) -> Optional[Question]:
+def nearest_question(theme: Theme, question: Question) -> Optional[Question]:
     """
-    前のモデルを引き継ぐ問いを返す関数
+    前提をさかのぼって一番近い, モデルを作って答えた問いを返す関数
 
-    直接の前提にモデルが無ければ, その前提へさかのぼる. モデルを作らずに答えた問いを
-    間に挟んでも, その前のモデルと比べられるようにするため
+    どの評価で測ったかは見ない. 比べる相手は previous_question で決める
 
     Parameters
     ----------
@@ -1300,29 +1343,27 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
 
     Returns
     ----------
-    previous: Optional[Question]
-        前提をさかのぼって着く問いのうち, 答えがモデルから出た (made_from_model)
-        一番近いもの. 問題を作ったときにモデルを引き継いだ問いがあれば, それを先に見
-        る. 無ければ None
+    nearest: Optional[Question]
+        答えがモデルから出た (made_from_model) 一番近い問い. 無ければ None
     """
-    kept = question.inherited
-    asked = sorted(
-        ancestors(theme, question),
-        key=lambda item: kept is None or item.id != kept.question,
-    )
-    previous = next(
-        (item for item in asked if made_from_model(theme, item)), None
+    nearest = next(
+        (
+            item
+            for item in ancestors(theme, question)
+            if made_from_model(theme, item)
+        ),
+        None,
     )
 
-    return previous
+    return nearest
 
 
 def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:
     """
-    まだ評価を持たない問いが, 前提をさかのぼって引き継ぐ評価を返す関数
+    「前の問いと同じ」を選んだ問いが, 前提をさかのぼって引き継ぐ評価を返す関数
 
-    比べる相手のモデルを作った問いから引き継ぐ. 別の問いの評価にすると, 元の問題で取り
-    分けた評価用の行が, 次の問題の学習に入ってしまう
+    モデルを作った問いから引き継ぐ. 別の問いの評価にすると, 元の問題で取り分けた評価用
+    の行が, 次の問題の学習に入ってしまう
 
     Parameters
     ----------
@@ -1334,19 +1375,242 @@ def nearest_evaluation(theme: Theme, question: Question) -> Optional[str]:
     Returns
     ----------
     evaluation: Optional[str]
-        評価の識別子. 前のモデルを引き継ぐ問い (previous_question) のもの. 無ければ,
-        評価を持つ問いのうち, 問題を付けたことのある一番近いもの, ほかの一番近いものの
-        順に探す. どの問いも持たなければ None
+        評価の識別子. モデルを作って答えた一番近い問い (nearest_question) のもの. 無け
+        れば, 評価を持つ問いのうち, 問題を付けたことのある一番近いもの, ほかの一番近い
+        ものの順に探す. どの問いも持たなければ None
     """
     asked = [item for item in ancestors(theme, question) if item.evaluation]
     source = (
-        previous_question(theme, question)
+        nearest_question(theme, question)
         or next((item for item in asked if had_problem(item)), None)
         or next(iter(asked), None)
     )
     evaluation = source.evaluation if source else None
 
     return evaluation
+
+
+def asked_evaluation(theme: Theme, question: Question) -> Optional[str]:
+    """
+    問いを測る評価を返す関数
+
+    問いの評価, 比べる相手, 問題の元, 渡すデータは, 全てこの値から決める
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    evaluation: Optional[str]
+        評価の識別子. まだ決まっていなければ, evaluation_choice で選んだもの. 選んでい
+        なければ nearest_evaluation の値. 新しい評価で測ると選んだか, 引き継ぐ評価が
+        無ければ None
+    """
+    if question.evaluation is not None:
+        return question.evaluation
+    if question.evaluation_choice == NEW_EVALUATION:
+        return None
+    evaluation = question.evaluation_choice or nearest_evaluation(
+        theme, question
+    )
+
+    return evaluation
+
+
+def copied_choice(theme: Theme, premises: list[Premise]) -> Optional[str]:
+    """
+    「前の問いと同じ」を選んだ問いに, 前提の問いから写す選び方を返す関数
+
+    「別のものを測る」と決めた後に, 問題を作らずに答えた問いを挟んでも, 決めたことを忘
+    れないようにするため. 評価が決まっていない問いは, さかのぼっても見つからない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    premises: list[Premise]
+        問いの直接の前提
+
+    Returns
+    ----------
+    choice: Optional[str]
+        評価か選び方を持つ初めの前提の, evaluation_choice の値. その前提が評価を持つ
+        か, どの前提も持たなければ None
+    """
+    asked = [theme.question(item.question) for item in premises]
+    source = next(
+        (
+            item
+            for item in asked
+            if item and (item.evaluation or item.evaluation_choice)
+        ),
+        None,
+    )
+    choice = (
+        source.evaluation_choice
+        if source is not None and source.evaluation is None
+        else None
+    )
+
+    return choice
+
+
+def kept_choice(
+    theme: Theme, question: Question, following: Question
+) -> Optional[str]:
+    """
+    「前の問いと同じ」を選んだ次の問いに残す, evaluation_choice の値を返す関数
+
+    前の問いの答えがモデルから出ていないと, 評価を決めるときに, もっと前の問いまでさ
+    かのぼる. 問題を一緒に作っても後で作っても, 画面に出ていた前の問いの評価になるよう
+    に, 選んだことにして残す
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        前の問い
+    following: Question
+        前の問いの答えを前提にした次の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    choice: Optional[str]
+        今の値. そのままでは前の問いと違うもので測ることになるなら, 前の問いの評価
+    """
+    if question.evaluation is None or is_same_evaluation(
+        theme, following, question.evaluation
+    ):
+        return following.evaluation_choice
+
+    return question.evaluation
+
+
+def is_eye_pair(first: Evaluation, second: Evaluation) -> bool:
+    """
+    同じ行を, 数字と人の目で測る評価の組かを返す関数
+
+    比べる方法を人の目に替えると, 同じ行を使う別の評価ができる (theme_ways). 別に作っ
+    た評価が, たまたま同じファイルを指しているだけのものは組にしない
+
+    Parameters
+    ----------
+    first: Evaluation
+        片方の評価
+    second: Evaluation
+        もう片方の評価
+
+    Returns
+    ----------
+    paired: bool
+        人の目で見る評価を含み, 取り分けた同じ行を使っていれば True (方法を替えた後
+        に, 元の評価の測り方も人の目に直していることがある). 取り分けた行の場所は毎回
+        違うので, 同じなら写したもの. まだ取り分けていなければ, 片方だけが人の目で見る
+        評価で, 同じデータを, 比べる方法を替えたときの項目で見るものだけ
+    """
+    eyes = [item for item in (first, second) if item.method == "human"]
+    if not eyes or first.data is None:
+        return False
+    if not same_data(first.data, second.data):
+        return False
+    taken = [item.set_aside for item in (first, second)]
+    if taken[0] is not None and taken[1] is not None:
+        return taken[0].evaluation_digest == taken[1].evaluation_digest
+    paired = (
+        taken == [None, None]
+        and len(eyes) == 1
+        and same_content(filled(eyes[0].metric), EYE_METRIC)
+    )
+
+    return paired
+
+
+def is_same_evaluation(
+    theme: Theme, question: Question, evaluation_id: Optional[str]
+) -> bool:
+    """
+    問いを測る評価が, 渡した評価と同じものかを返す関数
+
+    評価の違うモデルどうしは, 値を比べられない. 同じかどうかは, どこでもこの関数で決
+    める (所ごとに決めると, 比べる相手と, 画面に出すことが食い違う)
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+    evaluation_id: Optional[str]
+        見比べる評価の識別子
+
+    Returns
+    ----------
+    same: bool
+        同じ識別子か, 比べる方法を替えた組 (is_eye_pair) なら True. 方策では, 比べる環
+        境を替えると別の評価になるので, 問題を作ったときにモデルを引き継いだ問いの評価
+        も同じとみなす. どちらかの評価が決まっていなければ False
+    """
+    used = theme.evaluation(asked_evaluation(theme, question))
+    other = theme.evaluation(evaluation_id)
+    if used is None or other is None:
+        return False
+    if used.id == other.id or is_eye_pair(used, other):
+        return True
+    kept = question.inherited
+    before = theme.question(kept.question) if kept else None
+    same = (
+        before is not None
+        and before.evaluation == evaluation_id
+        and used.runs_policies()
+        and other.runs_policies()
+    )
+
+    return same
+
+
+def previous_question(theme: Theme, question: Question) -> Optional[Question]:
+    """
+    前のモデルを引き継いで比べる問いを返す関数
+
+    直接の前提にモデルが無いか, 別の評価で測っていれば, その前提へさかのぼる. モデルを
+    作らずに答えた問いや, 別のものを測った問いを間に挟んでも, その前のモデルと比べられ
+    るようにするため
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    previous: Optional[Question]
+        前提をさかのぼって着く問いのうち, 同じ評価で測り (is_same_evaluation), 答えがモ
+        デルから出た (made_from_model) 一番近いもの. 問題を作ったときにモデルを引き継
+        いだ問いがあれば, それを先に見る. 無ければ None
+    """
+    kept = question.inherited
+    asked = sorted(
+        ancestors(theme, question),
+        key=lambda item: kept is None or item.id != kept.question,
+    )
+    previous = next(
+        (
+            item
+            for item in asked
+            if made_from_model(theme, item)
+            and is_same_evaluation(theme, question, item.evaluation)
+        ),
+        None,
+    )
+
+    return previous
 
 
 def has_loop(links: Mapping[str, list[str]]) -> bool:
@@ -1392,8 +1656,8 @@ def compared_premise(theme: Theme, question: Question) -> Optional[Premise]:
     Returns
     ----------
     compared: Optional[Premise]
-        previous_question の値と, その最後の結論の番号. 直接の前提か, 前のモデルが
-        無いか, 測って比べない, 評価の無い問いなら None
+        previous_question の値と, その最後の結論の番号. 直接の前提か, 同じ評価で比べ
+        る前のモデルが無いか, 測って比べない, 評価の無い問いなら None
     """
     if question.evaluation is None:
         return None

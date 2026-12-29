@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 import pytest
 import yaml
+from ml_quest import MEASURE_METHOD_NAMES
 from test_answers import CONCLUSION, PROBLEM, RESULT, RUN, brief
 from test_measures import Hits, Measuring, hits_of, sent_evidence
 from test_theme_rows import read_rows, write_rows
@@ -17,6 +18,7 @@ from ml_studio.theme_records import (
     ancestors,
     previous_question,
 )
+from ml_studio.theme_rows import NO_RESULT, OTHER_METHOD
 from ml_studio.theme_store import THEME_FILE
 
 # 問いの順の番号から, その問いの問題で作ったモデルの, 当たった行の数
@@ -715,11 +717,21 @@ def test_shown_source(answers: Carrying) -> None:
     assert answers.question(second)["source"]["problem"]["id"] == third
 
 
-@pytest.mark.parametrize("method", ["human", "environment", "fixed"])
-def test_other_evaluation(answers: Carrying, method: str) -> None:
+@pytest.mark.parametrize(
+    ("method", "reason"),
+    [
+        ("human", OTHER_METHOD.format(MEASURE_METHOD_NAMES["human"])),
+        (
+            "environment",
+            OTHER_METHOD.format(MEASURE_METHOD_NAMES["environment"]),
+        ),
+        ("fixed", NO_RESULT.reason),
+    ],
+)
+def test_other_evaluation(answers: Carrying, method: str, reason: str) -> None:
     """
-    間に挟んだ問いで評価を替えても, 前の評価に使う行を次の問題に渡さず, そのことを理由
-    に書き, 前の評価に戻した次の問いでは同じ行で比べられることを確かめる関数
+    間に挟んだ問いで評価を替えても, 前の評価に使う行を次の問題に渡さず, 除いた数を問い
+    に残し, 前の評価に戻した次の問いでは同じ行で比べられることを確かめる関数
 
     Parameters
     ----------
@@ -727,6 +739,8 @@ def test_other_evaluation(answers: Carrying, method: str) -> None:
         利用者
     method: str
         替えた後の評価の測り方
+    reason: str
+        評価に使う行を取り分けられない理由
 
     Returns
     ----------
@@ -758,13 +772,15 @@ def test_other_evaluation(answers: Carrying, method: str) -> None:
     rows = answers.data_of(third)
     assert rows
     assert not [row for row in rows if row in kept]
-    told = f"前の評価に使う {len(kept)} 行は、渡すデータから除きました。"
-    assert answers.question(third)["passed"]["reason"].endswith(told)
+    passed = answers.question(third)["passed"]
+    assert (passed["dropped_rows"], passed["left"]) == (len(kept), None)
+    assert passed["reason"] == reason
 
     answers.edit(third, evaluation=held["id"])
     answers.results = []
     fourth = answers.solve(describe(answers, third, "元の評価ではどうか"))
-    assert answers.question(fourth)["passed"]["reason"] is None
+    passed = answers.question(fourth)["passed"]
+    assert (passed["reason"], passed["dropped_rows"]) == (None, None)
     assert answers.data_of(fourth) == rows
     assert answers.rival(fourth) == "b-1"
 

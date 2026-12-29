@@ -5,6 +5,7 @@ import { readDraft, type AnswerSource } from './lib/answer'
 import { resetScreenNames } from './lib/names'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
+  NO_OTHERS,
   PROBLEM,
   SECOND,
   THEME,
@@ -788,7 +789,7 @@ describe('前のモデルと同じ行で測れないとき', () => {
   it('足し直せば取り分けられるときは, 次にすることと, 前の問いから足す入口を出す', async () => {
     const unmatched = '評価に使う行を取り分けられませんでした。'
     const again = '前の問いから、今と違う文で次の問いを足し直すと、もう一度取り分けます。'
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, ...NO_OTHERS }
     const passed = { evaluation_digest: null, ...rows, reason: unmatched, again }
     const theme = themeOf({ questions: [firstOf(), secondOf({ passed })] })
     const { onOpenAnswer } = await open([sourceOf({ theme, question: SECOND, unmatched })], [])

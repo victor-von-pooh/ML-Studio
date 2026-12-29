@@ -1,16 +1,22 @@
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
 import { plainClick } from './lib/click'
 import { nameOf, useScreenNames } from './lib/names'
 import {
+  NEW_MEASURE,
   NEXT_WAYS,
   QUESTION_KINDS,
+  evaluationNameOf,
+  measureText,
   type Again,
   type AnswerVerdict,
+  type MeasureChoice,
   type NextWay,
+  type Question,
   type QuestionKind,
+  type Theme,
 } from './lib/themes'
 import { answerUrl } from './stages'
 
@@ -173,6 +179,104 @@ export function NextWayField({
           : '問いだけを足します。モデルを作らずに、分かったことを書いて答えられます。答える前なら、後から問題を作ることもできます。'}
       </p>
     </fieldset>
+  )
+}
+
+/**
+ * 次の問いで何を測るかを選ぶ欄. 替えることは少ないので, 替えるまでは 1 行だけを出す
+ *
+ * @param theme - テーマ (まだ無ければ null)
+ * @param question - 次の問いの前提にする問い (まだテーマに無ければ null)
+ * @param value - 選んだもの
+ * @param left - 測るものを替えると次の問いに引き継がないもの (「線」など. 無ければ null)
+ * @param disabled - 送っている間か (選び直しても送られないので, 選べないようにする)
+ */
+export function NextMeasureField({
+  theme,
+  question,
+  value,
+  left,
+  disabled,
+  onChange,
+}: {
+  theme: Theme | null
+  question: Question | null
+  value: MeasureChoice
+  left: string | null
+  disabled: boolean
+  onChange: (value: MeasureChoice) => void
+}) {
+  const id = useId()
+  const root = useRef<HTMLFieldSetElement>(null)
+  const [opened, setOpened] = useState(false)
+  const pressed = useRef(false)
+  // 押したボタンは欄に替わるので, 選んでいるものへ focus を移す
+  useLayoutEffect(() => {
+    if (opened && pressed.current)
+      root.current?.querySelector<HTMLElement>('input:checked')?.focus()
+  }, [opened])
+  // 何で測るかを決めた問いがまだ無ければ, 替えるものも無い
+  if (theme === null || question === null || question.next_choices.length === 0) return null
+  if (!opened && value === null)
+    return (
+      <p className="flex flex-wrap gap-x-2 text-[15px] text-ink-2">
+        次の問いも、この問いと同じ測り方にします。
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            pressed.current = true
+            setOpened(true)
+          }}
+          className={LINK}
+        >
+          測り方を替える
+        </button>
+      </p>
+    )
+  const nameOfChoice = (choice: string) =>
+    choice === NEW_MEASURE ? '別のものを測る' : `${evaluationNameOf(theme, choice)}に戻す`
+  const choices: [MeasureChoice, string][] = [
+    [null, 'この問いと同じ'],
+    ...question.next_choices.map(({ choice }): [string, string] => [choice, nameOfChoice(choice)]),
+  ]
+  return (
+    <fieldset
+      ref={root}
+      disabled={disabled}
+      className="flex flex-col gap-1.5"
+      aria-describedby={`${id}-hint`}
+    >
+      <legend className="mb-1.5 text-[15px] font-bold text-ink">次の問いの測り方</legend>
+      <div className="flex flex-wrap gap-2">
+        {choices.map(([choice, label]) => (
+          <Choice
+            key={choice}
+            name={id}
+            label={label}
+            checked={value === choice}
+            onChoose={() => {
+              // 書きかけから開いた欄で選び直しても, 欄を閉じない
+              setOpened(true)
+              onChange(choice)
+            }}
+          />
+        ))}
+      </div>
+      <p id={`${id}-hint`} className="text-[13px] text-ink-2">
+        {measureText(theme, question, value)}
+        {left !== null && value !== null && `この問いの${left}は引き継ぎません。`}
+      </p>
+    </fieldset>
+  )
+}
+
+/** 引き継ぐ元の問題が全て消えていて, 次の問いの問題を作れないことの文 */
+export function UnmakableNote() {
+  return (
+    <p className="text-[13px] text-ink-2">
+      前の問題が残っていないので、次の問いの問題は作れません。問いだけを足します。
+    </p>
   )
 }
 

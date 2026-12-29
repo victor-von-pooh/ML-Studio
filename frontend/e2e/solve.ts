@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs'
+
 import { expect, type Page } from '@playwright/test'
 
 import {
@@ -10,7 +12,22 @@ import {
   STAGE_SHOWN,
 } from './problems.ts'
 
-// 次の問いへ進む通し (journey-next-question, journey-next-candidates の spec) で使う, 表の問題のモデルを作る手順
+// 次の問いへ進む通し (journey-next-question, journey-next-candidates, journey-next-measure の spec) で使う,
+// 表の問題のモデルを作る手順
+
+/** 問い合わせの数と入ってからの月で解約が決まる, 会員の表を書く (幅が狭くなるように行を増やす) */
+export function writeMembers(path: string, rows: number) {
+  const lines = Array.from({ length: rows }, (_, i) => {
+    const [months, inquiries] = [1 + ((i * 7) % 36), (i * 5) % 11]
+    const churned = inquiries >= 5 && months < 26 ? 'yes' : 'no'
+    const plan = ['basic', 'standard', 'premium'][i % 3]
+    return `m${i},${plan},${months},${inquiries},${1000 + (i % 3) * 500},${churned}`
+  })
+  writeFileSync(
+    path,
+    ['member_id,plan,months,inquiries,monthly_fee,churned', ...lines, ''].join('\n'),
+  )
+}
 
 /**
  * 学習を起動する画面から 1 つのモデルを学習し, 推論の結果の結論の画面まで進める. 起動する画面で設定を直した

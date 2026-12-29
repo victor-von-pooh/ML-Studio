@@ -16,10 +16,14 @@ import {
   type OpenSent,
 } from './lib/openAnswer'
 import {
+  choiceBody,
   hasNoProblem,
   heldEvaluation,
   isSettled,
   mainQuestionOf,
+  nextChoiceOf,
+  sourceEvaluation,
+  switchedText,
   takingText,
   unitOf,
   CLASS_METRIC,
@@ -51,6 +55,7 @@ import {
   type Evaluation,
   type EvaluationInput,
   type MadeEvidence,
+  type MeasureChoice,
   type Question,
   type Reply,
   type Theme,
@@ -70,6 +75,7 @@ import {
   KindField,
   LINK,
   Loading,
+  NextMeasureField,
   PRIMARY,
   ReviewBox,
   SECONDARY,
@@ -257,7 +263,8 @@ function QuestionForm({
   onDone: () => void
 }) {
   const names = useScreenNames()
-  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  // 問題をまだ付けていない問いでは, 引き継ぐ評価で線の意味を出す
+  const evaluation = heldEvaluation(theme, question)
   const [form, change] = useEdit({
     text: question.text,
     line: question.line === null ? '' : String(question.line),
@@ -333,18 +340,17 @@ function QuestionForm({
   )
 }
 
-/** 問いの答えを前提に, 次の問いを足す欄 (測り方と線は, この問いのものを引き継ぐ) */
+/** 問いの答えを前提に, 次の問いを足す欄 (選び直さなければ, 測り方と線は, この問いのものを引き継ぐ) */
 function NextForm({
+  theme,
   question,
   answer,
-  makes,
   add,
   onDone,
 }: {
+  theme: Theme
   question: Question
   answer: Conclusion
-  /** 足した問いの問題を, 後で作れるか */
-  makes: boolean
   /** 問いを足し, 足せたら真を返す */
   add: (body: object) => Promise<boolean>
   onDone: () => void
@@ -352,9 +358,13 @@ function NextForm({
   const [form, change] = useEdit({
     text: '',
     // 問題を作れなければ, 分かったことを書いて答えるしかない
-    kind: makes ? question.kind : 'describe',
+    kind: question.start !== null ? question.kind : 'describe',
     compare: question.compare.join('\n'),
+    measure: null as MeasureChoice,
   })
+  // 足した問いの問題を, 後で作れるか
+  const makes = (nextChoiceOf(question, form.measure) ?? question).start !== null
+  const same = form.measure === null
   const usable = form.kind === 'usable'
   const choose = form.kind === 'choose'
   const [busy, submit] = useSubmit(
@@ -362,9 +372,10 @@ function NextForm({
       add({
         text: form.text,
         kind: form.kind,
-        evaluation: question.evaluation,
-        line: usable ? question.line : null,
-        margin: choose ? question.margin : null,
+        evaluation: same ? question.evaluation : null,
+        ...choiceBody(form.measure),
+        line: usable && same ? question.line : null,
+        margin: choose && same ? question.margin : null,
         compare: choose ? linesOf(form.compare) : [],
         premises: [{ question: question.id, conclusion: answer.version }],
       }),
@@ -377,7 +388,7 @@ function NextForm({
         hint={
           !makes
             ? '前の問題が残っていないので、次の問いの問題は作れません。分かったことを書いて答えられます。'
-            : usable && question.line !== null
+            : usable && same && question.line !== null
               ? `線は、この問いと同じ ${question.line} にします。足した後に直せます。`
               : undefined
         }
@@ -404,6 +415,20 @@ function NextForm({
           onChange={(value) => change('compare', value)}
         />
       )}
+      <NextMeasureField
+        theme={theme}
+        question={question}
+        value={form.measure}
+        left={
+          usable && question.line !== null
+            ? '線'
+            : choose && question.margin !== null
+              ? '気にしない差の範囲'
+              : null
+        }
+        disabled={busy}
+        onChange={(value) => change('measure', value)}
+      />
       <EditButtons label="足す" busy={busy} onCancel={onDone} />
     </form>
   )
@@ -585,9 +610,10 @@ function QuestionCard({
         : document.getElementById(cardId(next))
     ;(target ?? card.current)?.focus()
   }, [opened])
-  const evaluation = theme.evaluations.find((item) => item.id === question.evaluation)
+  const evaluation = heldEvaluation(theme, question)
   const names = useScreenNames()
   const reviews = reviewTexts(theme, question, names)
+  const switched = switchedText(theme, question)
   const run = (work: () => Promise<unknown>) => async () => {
     setBusy(true)
     await work()
@@ -662,6 +688,16 @@ function QuestionCard({
             <p className="mt-1 text-[15px] text-ink-2">{`比べるもの: ${question.compare.join('、')}`}</p>
           )}
         </div>
+      )}
+      {switched !== null && (
+        <p data-testid="question-switched" className="text-[15px] text-ink-2">
+          {switched}
+        </p>
+      )}
+      {question.passed?.left != null && (
+        <p data-testid="question-left" className="text-[15px] text-ink-2">
+          {question.passed.left}
+        </p>
       )}
       {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
       {/* 測り直さずに「このままでよい」としたことは, 答えを読む人にも分かるようにする */}
@@ -783,9 +819,9 @@ function QuestionCard({
       {!free && <LeftDraft theme={theme} question={question} />}
       {adding && latest !== null && (
         <NextForm
+          theme={theme}
           question={question}
           answer={latest}
-          makes={question.start !== null}
           add={add}
           onDone={() => setAdding(false)}
         />
@@ -806,7 +842,7 @@ function QuestionCard({
       )}
       {busy && latest === null && takesRows(theme, question) && (
         <p role="status" className="text-[13px] text-ink-2">
-          {takingText(unitOf(theme, heldEvaluation(theme, question)?.id ?? null))}
+          {takingText(unitOf(theme, sourceEvaluation(theme, question)?.id ?? null))}
         </p>
       )}
       {question.conclusions.length > 1 && (
@@ -1414,7 +1450,11 @@ function Ready({
       {theme.evaluations.length > 0 && (
         <Card
           title="答えの測り方"
-          lead="どの問いも同じ測り方で比べると、答えを順に積み重ねられます。"
+          lead={
+            theme.evaluations.length > 1
+              ? '同じ測り方の問いどうしで、値を比べられます。違う測り方の値は比べられません。'
+              : 'どの問いも同じ測り方で比べると、答えを順に積み重ねられます。'
+          }
         >
           <ul className="flex flex-col gap-4">
             {theme.evaluations.map((item) => (

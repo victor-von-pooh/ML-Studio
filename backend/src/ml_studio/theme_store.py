@@ -40,6 +40,7 @@ from ml_studio.settings import get_data_dir
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
+    NEW_EVALUATION,
     RATE_LINE,
     VERDICT_NAMES,
     WRITE_RATE,
@@ -71,9 +72,13 @@ from ml_studio.theme_records import (
     ThemeEdit,
     ThemeStart,
     ancestors,
+    asked_evaluation,
+    copied_choice,
     current_basis,
     evaluation_content,
     has_loop,
+    is_same_evaluation,
+    kept_choice,
     nearest_evaluation,
     now_stamp,
     premise_links,
@@ -144,6 +149,19 @@ ANSWERED_OPEN = (
 USED_EVALUATION = (
     "この問いは評価を使っているので、評価を空にはできません。別の評価を選んで"
     "ください。"
+)
+UNKNOWN_EVALUATION = "選んだ評価がテーマにありません。"
+DECIDED_EVALUATION = (
+    "何で測るかがもう決まっている問いです。別のものを測るには、次の問いを足して"
+    "ください。"
+)
+ATTACHED_CHOICE = (
+    "この問いにはもう問題が付いています。何で測るかは、この問いの答えを確定するとき"
+    "に決めてください。"
+)
+FIRST_CHOICE = (
+    "1 つ目の問いには、前の問いがありません。何で測るかは、答えを確定するときに"
+    "決めてください。"
 )
 CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答えの測り方がほかの画面で直されました。"
 NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
@@ -671,6 +689,56 @@ def check_line(
         raise ThemeError(400, reason + WRITE_RATE)
 
 
+def chosen_evaluation(
+    theme: Theme,
+    data: QuestionInput,
+    before: Optional[Question],
+    premises: list[Premise],
+) -> Optional[str]:
+    """
+    問いの問題を作るときに使う評価の, 選び方を決める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (変えない)
+    data: QuestionInput
+        送られた項目
+    before: Optional[Question]
+        直す前の問い. 新しい問いは None
+    premises: list[Premise]
+        直した後の前提
+
+    Returns
+    ----------
+    choice: Optional[str]
+        送られた値. 送られていなければ, 新しい問いでは None, 今ある問いでは直す前の
+        値. 問題がまだ無い問いで, 前の問いと同じ (None) なら, 前提の問いの選び方を写す
+
+    Raises
+    ----------
+    ThemeError
+        テーマに無い評価を選んだか, 評価の決まっている問いで選んだ場合は 400. 問題のあ
+        る問いで, 今と違うものを選んだ場合は 409
+    """
+    now = before.evaluation_choice if before else None
+    sent = before is None or "evaluation_choice" in data.model_fields_set
+    choice = data.evaluation_choice if sent else now
+    if choice not in (None, NEW_EVALUATION) and (
+        theme.evaluation(choice) is None
+    ):
+        raise ThemeError(400, UNKNOWN_EVALUATION)
+    decided = before.evaluation if before else data.evaluation
+    if choice is not None and choice != now and decided is not None:
+        raise ThemeError(400, DECIDED_EVALUATION)
+    if before is not None and before.problem and choice != now:
+        raise ThemeError(409, ATTACHED_CHOICE)
+    if choice is None and data.evaluation is None and data.problem is None:
+        choice = copied_choice(theme, premises)
+
+    return choice
+
+
 def check_open(question: Question) -> None:
     """
     評価を持たない問いに, 評価か問題を付けてよいかを確かめる関数
@@ -740,8 +808,9 @@ def build_question(
     """
     送られた項目から, テーマに置く問いを作る関数
 
-    問題を付けるのに評価を送らなければ, 前提をさかのぼって評価を引き継ぐ. 引き継ぐ評
-    価も無ければ空のままにし, 1 つ目の答えを確定するときに決める
+    問題を付けるのに評価を送らなければ, 選んだ評価か, 前提をさかのぼって引き継ぐ評価に
+    する. 別のものを測ると選んだか, 引き継ぐ評価も無ければ空のままにし, 答えを確定する
+    ときに決める
 
     Parameters
     ----------
@@ -765,13 +834,14 @@ def build_question(
         無い評価, 問い, 結論を指す場合と, 成功率の線が 0 から 1 の数でない場合は
         400. 問いの使っている評価を外す場合も 400. 前提が輪になる場合, 結論の無い
         問いを前提にした場合, 結論のある問いの問い方を変えた場合, 評価を持たない
-        まま答えを確定した問いに評価か問題を付ける場合は 409
+        まま答えを確定した問いに評価か問題を付ける場合は 409. ほかは
+        chosen_evaluation と同じ場合
     """
     if data.evaluation is None:
         if before is not None and before.evaluation is not None:
             raise ThemeError(400, USED_EVALUATION)
     elif theme.evaluation(data.evaluation) is None:
-        raise ThemeError(400, "選んだ評価がテーマにありません。")
+        raise ThemeError(400, UNKNOWN_EVALUATION)
     if before is not None and (data.evaluation or data.problem):
         check_open(before)
 
@@ -794,8 +864,11 @@ def build_question(
     premises = pick_premises(theme, data.premises)
     same = before if before and before.problem == data.problem else None
     question = Question(
-        **data.model_dump(exclude={"premises", "revision"}),
+        **data.model_dump(
+            exclude={"premises", "revision", "evaluation_choice"}
+        ),
         id=before.id if before else new_id(),
+        evaluation_choice=chosen_evaluation(theme, data, before, premises),
         # 別の問題に替えたら, 渡したデータと除き直した行の記録は当てはまらない
         passed=same.passed if same else None,
         separated=same.separated if same else None,
@@ -820,8 +893,12 @@ def build_question(
             "ます。前提を選び直してください。",
         )
     if question.problem is not None and question.evaluation is None:
-        question.evaluation = nearest_evaluation(theme, question)
-    check_line(theme.evaluation(question.evaluation), question.line)
+        question.evaluation = asked_evaluation(theme, question)
+    if question.evaluation is not None:
+        question.evaluation_choice = None
+    # 選んだ評価の値と比べられない線は, 問題を作るときでなく, 書いた所で直してもらう
+    used = question.evaluation or question.evaluation_choice
+    check_line(theme.evaluation(used), question.line)
 
     return question
 
@@ -958,8 +1035,9 @@ def asked_question(
     asked: QuestionInput
         問いの項目
     """
+    # 選び方を送っていないことが, 問いを作る所でも分かるように, 送られた項目だけを渡す
     asked = QuestionInput(
-        **draft.model_dump(),
+        **draft.model_dump(exclude_unset=True),
         evaluation=evaluation,
         premises=premises,
         problem=problem,
@@ -1014,11 +1092,57 @@ def settled(attached: Optional[Attached]) -> Optional[Attached]:
     return found
 
 
+def is_asked_same(
+    theme: Theme,
+    question: Question,
+    choice: Optional[str],
+    before: Question,
+) -> bool:
+    """
+    今ある問いの測るものが, 送られた選び方のものと同じかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い. 問題を作った後は, 選び方でなく評価を持つ
+    choice: Optional[str]
+        送られた evaluation_choice. 前の問いと同じなら, 前の問いから写した値
+    before: Question
+        答えを確定した, 前の問い
+
+    Returns
+    ----------
+    same: bool
+        同じなら True. 別のものを測ると送られたときは, 前の問いと違う評価を初めて使っ
+        た問いも同じとみなす (答えを確定して, 新しい評価ができた後にもう一度送られたと
+        き)
+    """
+    picked = question.evaluation_choice
+    if choice not in (None, NEW_EVALUATION):
+        return is_same_evaluation(theme, question, choice)
+    if question.evaluation is None and picked in (None, NEW_EVALUATION):
+        return picked == choice
+    plain = before.evaluation or nearest_evaluation(theme, question)
+    as_before = is_same_evaluation(theme, question, plain)
+    if choice is None:
+        return as_before or plain is None
+    used = [
+        item
+        for item in theme.questions
+        if item.evaluation == question.evaluation
+    ]
+    same = picked is None and not as_before and used[0].id == question.id
+
+    return same
+
+
 def same_following(
-    theme: Theme, question: Question, text: str
+    theme: Theme, question: Question, draft: QuestionDraft
 ) -> Optional[Question]:
     """
-    問いの今の答えを前提にした, 同じ文の問いを探す関数
+    問いの今の答えを前提にした, 同じ文で同じものを測る問いを探す関数
 
     返事が届かずに送り直したときや, 書きかけが残った画面からもう一度送った
     ときに, 同じ問いを 2 つ作らないため
@@ -1029,19 +1153,23 @@ def same_following(
         テーマ
     question: Question
         答えを確定した問い
-    text: str
-        次の問いの文
+    draft: QuestionDraft
+        次の問い
 
     Returns
     ----------
     found: Optional[Question]
         同じ問い. 無いか, 前と答えが変わっていれば None
     """
+    choice = draft.evaluation_choice
+    if choice is None and question.evaluation is None:
+        choice = question.evaluation_choice
     found = next(
         (
             item
             for item in theme.questions
-            if item.text == text
+            if item.text == draft.text
+            and is_asked_same(theme, item, choice, question)
             and any(
                 premise.question == question.id
                 and same_premise(question, premise.conclusion)
@@ -1072,12 +1200,14 @@ def add_following(
     draft: QuestionDraft
         次の問い
     evaluation: Optional[str]
-        次の問いが使う評価の識別子. 評価の無い問いにするなら None
+        「前の問いと同じ」を選んだ次の問いが使う評価の識別子. 評価の無い問いにするなら
+        None. ほかのものを選んでいれば使わない (評価は, 問題を作るときに付く)
 
     Returns
     ----------
     following: Question
-        足した問い. 同じ答えから同じ文の問いに進んでいれば, 足さずに今ある問い
+        足した問い. 同じ答えから同じ文で, 同じものを測る問いに進んでいれば, 足さずに
+        今ある問い
 
     Raises
     ----------
@@ -1087,11 +1217,16 @@ def add_following(
     latest = question.latest()
     if latest is None:
         raise ThemeError(400, NO_ANSWER)
-    following = same_following(theme, question, draft.text)
+    following = same_following(theme, question, draft)
     if following is None:
+        evaluation = evaluation if draft.evaluation_choice is None else None
         premise = Premise(question=question.id, conclusion=latest.version)
         asked = asked_question(draft, evaluation, [premise], None)
         following = build_question(theme, asked, None)
+        if draft.evaluation_choice is None:
+            following.evaluation_choice = kept_choice(
+                theme, question, following
+            )
         theme.questions.append(following)
 
     return following
@@ -1635,8 +1770,11 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            保存できない値があれば 400, 書き込めない場合は 500
+            1 つ目の問いで evaluation_choice を送ったか, 保存できない値があれば
+            400, 書き込めない場合は 500
         """
+        if data.question and data.question.evaluation_choice is not None:
+            raise ThemeError(400, FIRST_CHOICE)
         stamp = now_stamp()
         theme = Theme(
             **data.model_dump(exclude={"question"}),
@@ -2107,6 +2245,7 @@ class ThemeStore:
         question: Question,
         evaluation: Evaluation,
         reused: Optional[str],
+        inherited: Optional[Inherited] = None,
     ) -> StoredTheme:
         """
         どの環境で方策を比べるかを, 問いに残す関数
@@ -2122,6 +2261,9 @@ class ThemeStore:
         reused: Optional[str]
             前と同じ環境で比べると選んだときの, 新しい方策を学習した環境の印. 新しい
             環境で比べるなら None
+        inherited: Optional[Inherited] = None
+            選ぶ前に比べていた前のモデル. 引き継いだ記録の無い問いにだけ残す. 新しい環
+            境では別の評価になるので, 残さないと, 比べる相手が分からなくなる
 
         Returns
         ----------
@@ -2144,6 +2286,7 @@ class ThemeStore:
             if found.evaluation != evaluation.id:
                 # 増やした回数は, 前の環境で動かしたときのもの
                 found.evaluation, found.episodes = evaluation.id, None
+            found.inherited = found.inherited or inherited
             found.reused = reused
 
         stored = self.change(theme_id, None, edit)
@@ -2301,15 +2444,15 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い評価は 404, 問いが使っていれば 409, ほかは change と同じ
-            場合. 今の問いが使っていなければ, 前の結論が使っていても消せる
-            (確定したときの評価の中身は, 結論に残っているため)
+            無い評価は 404, 問いが使っているか, 測るものに選んでいれば 409,
+            ほかは change と同じ場合. 今の問いが使っていなければ, 前の結論が使っ
+            ていても消せる (確定したときの評価の中身は, 結論に残っているため)
         """
 
         def edit(theme: Theme) -> None:
             found = get_evaluation(theme, evaluation_id)
             for item in theme.questions:
-                if item.evaluation == evaluation_id:
+                if evaluation_id in (item.evaluation, item.evaluation_choice):
                     raise ThemeError(
                         409,
                         f"問い「{shown(item.text)}」がこの評価を使っているので、"
@@ -2625,7 +2768,8 @@ class ThemeStore:
                 conclude(theme, question, data.conclusion, needs_line, carried)
             if data.next_question is None:
                 return
-            # 問題を作らない問いは評価を使わない. 後で問題を作るときに引き継ぐ
+            # 問題を作らない問いは評価を使わない. 後で問題を作るときに引き継ぐ (ほか
+            # の評価か, 別のものを測ると選んでいれば, 選んだことを残す)
             passed = question.evaluation if data.with_problem else None
             following = add_following(
                 theme, question, data.next_question, passed
@@ -2669,7 +2813,7 @@ class ThemeStore:
         問題の無い問いの答えを確定し, 次の問いを足す関数
 
         answer と同じく, 全てを 1 回で書く. 次の問いは評価を持たない. 問題を作るとき
-        に, 前提をさかのぼって引き継ぐ
+        に, 選んだものか, 前提をさかのぼって引き継ぐものにする
 
         Parameters
         ----------
@@ -2732,6 +2876,7 @@ class ThemeStore:
         uncarried_settings: bool = False,
         inherited: Optional[Inherited] = None,
         evaluation: Optional[str] = None,
+        choice: Optional[str] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -2758,6 +2903,8 @@ class ThemeStore:
             作った問題に引き継いだ, 前のモデル. 無ければ None
         evaluation: Optional[str] = None
             問題を作るときに引き継いだ評価の識別子. もう評価を持つ問いでは使わない
+        choice: Optional[str] = None
+            問題を作り始めたときの, 問いの evaluation_choice
 
         Returns
         ----------
@@ -2768,7 +2915,8 @@ class ThemeStore:
         ----------
         ThemeError
             無い問いは 404. 別の問題が付いているか, 評価を持たないまま答えを確定し
-            ているか, 引き継いだ評価が消されていれば 409. ほかは change と同じ場合
+            ているか, 作っている間に測るものを選び直したか, 引き継いだ評価が消されて
+            いれば 409. ほかは change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
@@ -2778,8 +2926,13 @@ class ThemeStore:
             check_open(question)
             if evaluation is not None and theme.evaluation(evaluation) is None:
                 raise ThemeError(409, CHANGED_THEME)
+            # 渡すデータと比べる相手は, 選んだものに合わせて決めてある
+            if question.evaluation_choice != choice:
+                raise ThemeError(409, CHANGED_THEME)
             question.problem = problem
             question.evaluation = question.evaluation or evaluation
+            if question.evaluation is not None:
+                question.evaluation_choice = None
             question.passed = passed
             question.separated = separated
             question.uncarried = uncarried

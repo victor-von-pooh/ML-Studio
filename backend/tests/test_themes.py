@@ -2443,6 +2443,7 @@ def test_file_shape(themes: Themes) -> None:
         "text",
         "kind",
         "evaluation",
+        "evaluation_choice",
         "line",
         "margin",
         "compare",

@@ -700,6 +700,61 @@ def count_inside(
     return count
 
 
+def held_places(
+    data: EvaluationData,
+    used: EvaluationData,
+    made: SetAside,
+    targets: Sequence[str],
+) -> np.ndarray:
+    """
+    表の行のうち, 取り分けた評価に使う行と同じものを全て選ぶ関数
+
+    同じ中身の行が何行もあれば, 評価に使う行がどれかは分からないので, 全て選ぶ. 評価に
+    使う行が学習に入るより, 学習に使う行が少し減るほうがよいため. 値の変わった行は, 番
+    号の列で見分けられるときだけ選ぶ
+
+    Parameters
+    ----------
+    data: EvaluationData
+        調べる表
+    used: EvaluationData
+        取り分けた評価に使う行の表
+    made: SetAside
+        取り分けた記録
+    targets: Sequence[str]
+        正解の列の名前
+
+    Returns
+    ----------
+    held: np.ndarray
+        行ごとの, 評価に使う行と同じかどうか
+
+    Raises
+    ----------
+    ValueError
+        表として読めないか, 2 つの表の列が合わず, 同じ行かを決められない場合
+    """
+    now, taken = read_data(data, targets), read_data(used, targets)
+    names, known = set(now.names), set(taken.names)
+    # 片方だけにある列が両方の表にあると, 残りの列が同じでも同じ行とは言えない
+    if not names or not (names <= known or known <= names):
+        raise ValueError("2 つの表の列が合いません。")
+    count = len(now.rows.frame)
+    _, held = match_rows(joint_table(now, taken), count)
+    try:
+        before = read_before(made, used, targets)
+    except ValueError:
+        # 残りの行の表が消えていても, 同じ中身の行は見分けられる
+        return held
+    pairs, twins = match_rows(
+        joint_table(now, before.read), count, before.held
+    )
+    if (pairs < 0).any():
+        held = held | is_held(now, held_numbers(now, before, pairs, twins))
+
+    return held
+
+
 def write_rest(
     data: EvaluationData, held: dict[str, frozenset[str]], target: Path
 ) -> Optional[Written]:
@@ -725,14 +780,48 @@ def write_rest(
     OSError
         書けない場合
     """
-    options, path = plain_options(data.options or {}), Path(data.source)
     try:
-        read = read_data(data, ())
-        kept = np.flatnonzero(~is_held(read, held))
-        loaded = table_data(path, options)
+        kept = ~is_held(read_data(data, ()), held)
     except ValueError:
         return None
+    written = write_kept(data, kept, target)
+
+    return written
+
+
+def write_kept(
+    data: EvaluationData, chosen: np.ndarray, target: Path
+) -> Optional[Written]:
+    """
+    表から, 選んだ行だけの CSV を, 書いてある文字のまま書く関数
+
+    Parameters
+    ----------
+    data: EvaluationData
+        元の表
+    chosen: np.ndarray
+        行ごとの, 書くかどうか
+    target: Path
+        書く場所. 元の表と同じなら置き換える
+
+    Returns
+    ----------
+    written: Optional[Written]
+        書いた表. 選んだ行が無いか, 書いてある文字のまま書けなければ None
+
+    Raises
+    ----------
+    OSError
+        書けない場合
+    """
+    options, path = plain_options(data.options or {}), Path(data.source)
+    kept = np.flatnonzero(chosen)
     if not len(kept):
+        return None
+    try:
+        read = read_data(data, ())
+        loaded = table_data(path, options)
+    except ValueError:
         return None
     every = np.ones(len(read.rows.frame), dtype=bool)
     table = ReadTable(

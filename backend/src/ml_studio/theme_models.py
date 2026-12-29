@@ -6,6 +6,9 @@
 で決めたモデルから決める. 別々に決めると, 選ばなかった問題の設定から始めて, 選んだ
 モデルと比べることになる. 次の問題を作った後は, 前の問いで別のモデルを選び直しても,
 作ったときに引き継いだモデルと比べ続ける
+
+評価の違うモデルとは比べない. 評価を替えて比べる相手が無い問いでも, 答えとデータは, 評
+価を問わず一番近いモデルから引き継ぐ (source_model)
 """
 
 from collections.abc import Collection
@@ -20,6 +23,7 @@ from ml_studio.theme_records import (
     Theme,
     evidence_model,
     learns_policies,
+    nearest_question,
     previous_question,
 )
 from ml_studio.theme_store import ThemeError
@@ -212,6 +216,97 @@ def previous_model(
         return None
 
     return model
+
+
+def nearest_model(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Optional[Model]:
+    """
+    評価を問わず, 前提をさかのぼって一番近いモデルを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    model: Optional[Model]
+        一番近い, モデルを作って答えた問い (nearest_question) の carried_model の値.
+        無いか, モデルを作った問題が消えていれば None
+    """
+    nearest = nearest_question(theme, question)
+    if nearest is None:
+        return None
+    policy = learns_policies(theme, nearest)
+    model = carried_model(nearest, names, policy)
+    if model is not None and model.problem not in names:
+        return None
+
+    return model
+
+
+def source_model(
+    theme: Theme, question: Question, names: Collection[str]
+) -> Optional[Model]:
+    """
+    次の問題の答えとデータと, モデルの定義を引き継ぐ元のモデルを返す関数
+
+    比べる相手があれば, 比べた差が何の差か分かるように, 必ずそのモデルにする. 評価を替
+    えて比べる相手が無いときも, それまでに決めたことから始められるように, 評価を問わず
+    一番近いモデルにする
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+    names: Collection[str]
+        今ある問題の識別子
+
+    Returns
+    ----------
+    model: Optional[Model]
+        previous_model の値. 無ければ nearest_model の値
+    """
+    model = previous_model(theme, question, names) or nearest_model(
+        theme, question, names
+    )
+
+    return model
+
+
+def starts_from_policy(theme: Theme, question: Question) -> bool:
+    """
+    次の問題の元にするモデルが, 環境で動かして比べる方策かを返す関数
+
+    別のものを測る問いには, 評価がまだ無い. 方策には推論の結果が無いので, 元のモデルを
+    作った問いの評価で決める
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い (まだテーマに置いていない問いでもよい)
+
+    Returns
+    ----------
+    policy: bool
+        source_model のモデルを作った問いが, 方策を動かして比べる問い
+        (learns_policies) なら True
+    """
+    source = previous_question(theme, question) or nearest_question(
+        theme, question
+    )
+    policy = source is not None and learns_policies(theme, source)
+
+    return policy
 
 
 def is_reverted(

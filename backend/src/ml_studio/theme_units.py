@@ -17,6 +17,7 @@ from ml_studio.theme_records import (
     EvaluationData,
     Question,
     Theme,
+    nearest_question,
 )
 
 # 数えるときの呼び方
@@ -168,10 +169,16 @@ def passed_unit(theme: Theme, question: Question) -> str:
     Returns
     ----------
     unit: str
-        除いたデータの data_unit の値. 記録が無ければ evaluation_unit の値
+        除いたデータの data_unit の値. 記録が無ければ evaluation_unit の値. 評価がまだ
+        決まっていない問いでは, モデルを作って答えた一番近い前の問いの評価のもの
     """
     digest = question.passed.evaluation_digest if question.passed else None
     used = theme.evaluation(question.evaluation)
+    nearest = nearest_question(theme, question) if used is None else None
+    if nearest is not None:
+        # 別のものを測ると選んだ問いには, 答えを確定するまで評価が無い. ほかの評価の行
+        # を除いて渡した数は, その評価のデータの呼び方で出す
+        used = theme.evaluation(nearest.evaluation)
     evaluations = [
         *theme.evaluations,
         *(

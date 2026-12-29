@@ -30,7 +30,7 @@ from ml_studio.theme_environments import (
     own_evaluation,
     read_places,
 )
-from ml_studio.theme_models import compared_model
+from ml_studio.theme_models import compared_model, inherited_record
 from ml_studio.theme_policies import (
     copy_environment,
     has_copy,
@@ -1655,12 +1655,19 @@ class Trials:
                 raise ThemeError(409, NO_MORE)
         if environment is not None:
             reused = places.fresh if environment == PREVIOUS else None
+            names = await self.problems.names()
+            inherited = (
+                inherited_record(stored.theme, question, names)
+                if stored.theme
+                else None
+            )
             stored = await run_in_threadpool(
                 self.store.choose_environment,
                 stored.id,
                 question,
                 used,
                 reused,
+                inherited,
             )
         if not has_copy(used.data):
             run = match.policy if match.single else match.other

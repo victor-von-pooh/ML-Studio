@@ -13,6 +13,7 @@
 """
 
 import asyncio
+import functools
 import logging
 from collections.abc import Collection, Mapping
 from typing import Any, NamedTuple, Optional
@@ -53,7 +54,10 @@ from ml_studio.theme_models import (
     chosen_previous,
     inherited_record,
     is_reverted,
+    nearest_model,
     previous_model,
+    source_model,
+    starts_from_policy,
 )
 from ml_studio.theme_pairs import MASK_KIND, mask_classes, read_problem
 from ml_studio.theme_period import (
@@ -83,6 +87,7 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationInput,
     MeasureInput,
+    Passed,
     Question,
     Seen,
     Theme,
@@ -597,6 +602,10 @@ async def create_next(
         if handed.data is None or error.status != 400:
             raise ThemeError(502, NOT_MADE) from error
         unpassed = whole(UNPASSED, data_unit(handed.data))
+        if handed.passed is None or not handed.passed.tells_rows():
+            # 比べる前のモデルが無い問いでは, 比べられない理由にはならない
+            why = unpassed.passed.reason if unpassed.passed else None
+            unpassed = Handed(None, Passed(left=why))
         return await create_next(problems, source, name, unpassed, environment)
 
     return made, handed
@@ -636,7 +645,7 @@ async def chosen_run(
     StageError
         推論か学習・評価の段階が答えない場合
     """
-    model = previous_model(theme, question, names)
+    model = source_model(theme, question, names)
     if model is None or model.problem != source:
         return None
     trained = await result_run(problems, model.result)
@@ -681,7 +690,7 @@ async def hand_training(
         方策を学習する問題では, モデルの段階を開かずに学習すると既定の定義で始まるの
         で, どちらも引き継がずに False を返す
     """
-    if learns_policies(theme, question):
+    if learns_policies(theme, question) or starts_from_policy(theme, question):
         return False, False
     carried, passed = False, False
     try:
@@ -764,7 +773,14 @@ async def make_blank(
         raise ThemeError(502, NOT_MADE_BLANK) from error
     try:
         stored = await run_in_threadpool(
-            store.attach, theme.id, question.id, made, question.problem, None
+            functools.partial(
+                store.attach,
+                theme.id,
+                question.id,
+                made,
+                question.problem,
+                choice=question.evaluation_choice,
+            )
         )
     except ThemeError as error:
         if not await problems.discard(made):
@@ -792,8 +808,10 @@ async def make_problem(
     所のほかにも前のモデルと違う所ができて, 比べた差が何の差か分からなくなる. 問題が
     消えた問いにも, 新しい問題を作って付け直せる
 
-    問いが評価を持たなければ, 前提をさかのぼって引き継ぐ. 前提に問題のある問いが 1 つ
-    も無ければ, 引き継がずに新しい問題を作る (make_blank)
+    問いが評価を持たなければ, 選んだものか, 前提をさかのぼって引き継ぐものにする. 前提
+    に問題のある問いが 1 つも無ければ, 引き継がずに新しい問題を作る (make_blank). 別の
+    ものを測ると選んだ問いは, 評価を決めないまま, 評価を問わず一番近いモデルの問題から
+    始める
 
     Parameters
     ----------
@@ -855,7 +873,8 @@ async def make_problem(
             problems, source, name, handed, environment
         )
         try:
-            if handed.passed is not None and not await takes_data(
+            checked = handed.data is not None or handed.passed is not None
+            if checked and not await takes_data(
                 problems, made, source, handed.data
             ):
                 raise ThemeError(409, NOT_SEPARATED)
@@ -875,6 +894,7 @@ async def make_problem(
                 unset,
                 inherited_record(theme, question, names),
                 passing,
+                question.evaluation_choice,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):
@@ -1227,8 +1247,10 @@ def add_answer_routes(
             previous (次の問いに引き継ぐモデルとして選べる, 前のモデルを作った
             問題の id と name と, そのモデルの推論の結果の result. 無ければ
             None), reverted (is_reverted の値), origin (この答えの根拠にモデルが無
-            いときに, 次の問いの問題が始まる, 前のモデルを作った問題の id と name.
-            無ければ None), draft (goal, question,
+            いときに, この問いと同じものを測る次の問いの問題が始まる, 前のモデルを
+            作った問題の id と name. 無ければ None), new_origin (同じときに, 別のも
+            のを測る次の問いの問題が始まる, 評価を問わず一番近い前のモデルを作った問
+            題の, origin と同じ形のもの), draft (goal, question,
             evaluation と, answer_parts の draft), verdicts, undecided,
             ground, needs_line, keeps, cautions, fixed, unfit, improved,
             worsened (answer_parts の値),
@@ -1271,20 +1293,29 @@ def add_answer_routes(
             question = policy_question(question)
             if ground.policy.evaluation is not None:
                 kept = environment_note(ground.policy.trained.simulation)
-        previous, reverted, origin = None, False, None
+        previous, reverted = None, False
+        origin = new_origin = None
+        if placed is not None:
+            theme, names = (
+                open_theme(placed[0], None),
+                await problems.names(),
+            )
+            # 次の問いは, この問いで引き継いだ記録を見ずに, 一番近い前のモデルから始まる
+            unset = placed[1].model_copy(update={"inherited": None})
+            origin, new_origin = [
+                {"id": item.problem, "name": names[item.problem]}
+                if item
+                else None
+                for item in (
+                    source_model(theme, unset, names),
+                    nearest_model(theme, unset, names),
+                )
+            ]
         if attached is not None:
             theme, names = (
                 open_theme(attached[0], None),
                 await problems.names(),
             )
-            # 次の問いは, この問いで引き継いだ記録を見ずに, 一番近い前のモデルから始まる
-            unset = attached[1].model_copy(update={"inherited": None})
-            nearest = previous_model(theme, unset, names)
-            if nearest is not None:
-                origin = {
-                    "id": nearest.problem,
-                    "name": names[nearest.problem],
-                }
             model = (
                 previous_model(theme, attached[1], names)
                 if source.result is not None
@@ -1340,6 +1371,7 @@ def add_answer_routes(
             "previous": previous,
             "reverted": reverted,
             "origin": origin,
+            "new_origin": new_origin,
             **parts,
             "draft": {
                 "goal": goal_draft(settings),

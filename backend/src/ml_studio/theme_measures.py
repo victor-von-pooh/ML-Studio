@@ -42,6 +42,7 @@ from ml_studio.theme_columns import (
     Widened,
     changed_column,
     has_added,
+    is_rest,
     is_separated,
     problem_rows,
     saved_rows,
@@ -102,6 +103,7 @@ from ml_studio.theme_results import (
     is_answered,
     is_first,
     is_measured,
+    takes_own_rows,
     undecided_of,
     used_evaluation,
 )
@@ -709,7 +711,7 @@ def lost_folder(stored: StoredTheme, question: Question) -> Optional[str]:
     if not is_changed(used, made.evaluation_digest):
         return None
     sharing = sharing_questions(stored.theme, question)
-    alone = is_first(stored.theme, question) and len(sharing) == 1
+    alone = takes_own_rows(stored.theme, question) and len(sharing) == 1
     reason = LOST_FOLDER + (INFER_FIRST if alone else POINT_AGAIN)
 
     return reason
@@ -986,11 +988,14 @@ class Measures:
         ):
             return before
         rows = await problem_rows(self.problems, problem)
-        if rows is None or rows.digest == made.rest_digest:
+        if rows is None or is_rest(question, made, rows.digest):
             return before
         if data_unit(evaluation.data) != ROWS:
             # フォルダには, 後から値を入れる列が無い
             return await self.measure_held(problem, before)
+        if subject.other is None and subject.lost is None:
+            # 前のモデルと比べない問いでは, 列の値を入れる元のモデルが無い
+            return before
         found = Measured(None, subject.lost)
         if subject.other is not None:
             try:
@@ -1275,7 +1280,7 @@ class Measures:
                 return found
             current, evaluation = found, found.evaluation
         grouped = None
-        if not is_first(stored.theme, question):
+        if not takes_own_rows(stored.theme, question):
             grouped = await self.grouped(problem, evaluation)
         if grouped is not None:
             evaluation = evaluation.model_copy(update={"data": grouped.data})
@@ -1302,14 +1307,14 @@ class Measures:
                 if judged is not None:
                     return before._replace(reply=judged)
         measured = await self.measure(subject, question, asked)
-        # 1 つ目の問いの行は, この問題のデータから取り分けたので, 足りない列は無
-        # く, 問題のデータに同じ行があるのも当たり前. 下の確かめは通さない. 新しい
-        # 期間も, 問題のデータから推論の段階が選ぶので同じ
+        # この問題のデータから取り分けた行には, 足りない列は無く, 問題のデータに同じ行
+        # があるのも当たり前. 下の確かめは通さない. 新しい期間も, 問題のデータから推論
+        # の段階が選ぶので同じ
         if current is not None:
             measured = await settle(
                 self.problems, stored.theme, question, current, measured
             )
-        elif not is_first(stored.theme, question):
+        elif not takes_own_rows(stored.theme, question):
             if is_refused(measured) or is_doubtful(measured):
                 measured = await self.measure_widened(
                     problem, attached, subject, asked, measured

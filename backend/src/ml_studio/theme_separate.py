@@ -47,10 +47,13 @@ from ml_studio.theme_folders import (
     is_folder,
     is_root_table,
 )
+from ml_studio.theme_held import hold_source, without_held
 from ml_studio.theme_numbers import write_rest
 from ml_studio.theme_pairs import (
+    EVALUATION_ENDING,
     IMAGES,
     MASKS,
+    REST_ENDING,
     data_items,
     pair_name,
     pair_of,
@@ -65,10 +68,13 @@ from ml_studio.theme_records import (
     Separated,
     SetAside,
     Theme,
+    previous_question,
 )
 from ml_studio.theme_reports import unsure_text
-from ml_studio.theme_results import used_evaluation
+from ml_studio.theme_results import is_first, used_evaluation
 from ml_studio.theme_rows import (
+    NO_RESULT,
+    OTHER_DATA,
     REPLACED,
     ROWS_LOADER,
     SET_ASIDE_SECONDS,
@@ -79,7 +85,6 @@ from ml_studio.theme_rows import (
     takes_data,
     used_bundle,
     whole,
-    without_held,
 )
 from ml_studio.theme_store import (
     StoredTheme,
@@ -129,11 +134,6 @@ OWN_FOLDERS = (
     "分析で、画像のフォルダを {}、領域のフォルダを {} に替えて、データセットを書き出し"
     "直してください。"
 )
-
-# フォルダを分けたときの, 2 つのフォルダの名前の終わり (推論の段階が取り分けるときと
-# 同じ)
-EVALUATION_ENDING = "_evaluation"
-REST_ENDING = "_rest"
 
 # データは替えたのに, 使えるデータの列の答えを戻せなかったときの文
 COLUMNS_RESET = (
@@ -1042,6 +1042,29 @@ async def hand_separated(
     return handed
 
 
+def is_unmodeled(theme: Theme, question: Question) -> bool:
+    """
+    同じ評価を使う前の問いが, どれもモデルを使わずに答えたものかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        まだ問題の無い, 次の問い
+
+    Returns
+    ----------
+    unmodeled: bool
+        同じ評価を使い, 問題のある前の問いがあっても (is_first), 比べる相手にするモデ
+        ル (previous_question) が無ければ True
+    """
+    compared = previous_question(theme, question)
+    unmodeled = compared is None and not is_first(theme, question)
+
+    return unmodeled
+
+
 async def hand_rows(
     problems: ThemeProblems,
     store: ThemeStore,
@@ -1069,27 +1092,39 @@ async def hand_rows(
     ----------
     handed: Handed
         pick_rows の値. 前の問題のデータが列を足したものなら hand_separated の
-        値. 評価に使う行を除けなければ, 前の問題のデータのまま (ほかの評価に使う
-        行が入っていれば, それを除いて) 渡すことと, その理由
+        値. 評価に使う行を除けなければ, 前の問題のデータのまま渡すことと, その理由.
+        どれでも, ほかの評価に使う行が入っていれば, それも除く (without_held)
 
     Raises
     ----------
     ThemeError
         テーマを保存できない場合
     """
+    found, left = await hold_source(problems, store, found, question, source)
+    handed = Handed(None, None)
     try:
-        handed = await pick_rows(problems, store, found, question, source)
+        # 別のものを測る問いには, 除く行を決める評価がまだ無い
+        if question.evaluation is not None:
+            handed = await pick_rows(problems, store, found, question, source)
     except Unmatched as error:
         theme = open_theme(found, None)
         evaluation = theme.evaluation(question.evaluation)
         unit = evaluation_unit(evaluation)
-        handed = whole(error.why, unit)
+        why = error.why
+        if why == OTHER_DATA and is_unmodeled(theme, question):
+            # 評価は, モデルの無い前の問いの問題のデータを指している. 元の問題のデータに
+            # 合わせても比べられるようにはならないので, 足りないほうを書く
+            why = NO_RESULT
+        handed = whole(why, unit)
         if error.why == REPLACED:
             separated = await hand_separated(
                 problems, store, found, question, source
             )
             handed = separated or handed
-        if handed.data is None:
-            handed = await without_held(problems, theme, source, handed)
+    # 問いの評価に使う行を取り分けると, テーマの記録が替わる
+    found = await run_in_threadpool(store.read, found.id)
+    handed = await without_held(
+        problems, store, found, question, source, handed, left
+    )
 
     return handed

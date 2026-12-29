@@ -4333,6 +4333,19 @@ describe('答えを確定して次の問いへ進む', () => {
     expect(screen.queryByTestId('overview-note-data')).toBeNull()
   })
 
+  it('ほかの評価に使う行だけを除いて作った問題でも, データの所にその行の数を出す', async () => {
+    mockProblems([second])
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
+    const theme = { ...link, order: 2, next: null, passed: { ...rows, dropped_rows: 600 } }
+    const body = { ...derivedOverview(NEXT), name: second.name, theme }
+    studio.byId[NEXT] = { status: 200, body }
+    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+    render(<Shell />)
+    expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
+      '前の問題のデータから、テーマのほかの評価に使う 600 行を除いて引き継ぎました。',
+    )
+  })
+
   it('画像や音声のフォルダから作った問題では, 引き継いだ数を「件」で出す', async () => {
     mockProblems([second])
     const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }

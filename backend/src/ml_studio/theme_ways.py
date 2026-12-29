@@ -16,7 +16,6 @@ from fastapi.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, number, read_results, text
 from ml_studio.theme_drafts import (
-    EYE_METRIC,
     Settings,
     goal_draft,
     mapping,
@@ -26,6 +25,7 @@ from ml_studio.theme_drafts import (
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     DATA_METHODS,
+    EYE_METRIC,
     MAX_TEXT_CHARS,
     Evaluation,
     Metric,

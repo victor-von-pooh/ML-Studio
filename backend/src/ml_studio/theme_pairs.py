@@ -291,6 +291,12 @@ def link_pairs(pair: Pair, target: Path, dropped: Collection[str]) -> set[str]:
     return placed
 
 
+# フォルダを分けたときの, 2 つのフォルダの名前の終わり (推論の段階が取り分けるときと
+# 同じ)
+EVALUATION_ENDING = "_evaluation"
+REST_ENDING = "_rest"
+
+
 # 新しいフォルダに置いたデータの, 件の数と読み方の設定
 class Placed(NamedTuple):
     items: int

@@ -25,16 +25,17 @@ from ml_studio.stages import (
     text,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_models import chosen_previous, previous_model
+from ml_studio.theme_models import chosen_previous, source_model
 from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
+    NEW_EVALUATION,
     EvaluationData,
     Question,
     Theme,
     ancestors,
+    asked_evaluation,
     filled,
     had_problem,
-    nearest_evaluation,
     shared_evaluation,
 )
 from ml_studio.theme_store import ThemeError
@@ -56,6 +57,7 @@ MAX_PROBLEM_NAME = 80
 # 問題に書かない, 問いの項目 (テーマの中だけで使う)
 THEME_ONLY = (
     "evaluation",
+    "evaluation_choice",
     "problem",
     "premises",
     "kept",
@@ -113,11 +115,12 @@ def source_problem(
     Returns
     ----------
     source: Optional[str]
-        比べる相手にするモデル (previous_model) を作った問題. そのモデルが無けれ
-        ば, 前提をさかのぼって着く一番近い問いの問題. どちらも消えていれば, ほかの
-        問いの問題のうち最も後のもの. どれも残っていなければ None
+        比べる相手にするモデルを作った問題. 比べる相手が無ければ, 評価を問わず一番近い
+        モデルを作った問題 (source_model). そのモデルも無ければ, 前提をさかのぼって着
+        く一番近い問いの問題. どちらも消えていれば, ほかの問いの問題のうち最も後のもの.
+        どれも残っていなければ None
     """
-    model = previous_model(theme, question, names)
+    model = source_model(theme, question, names)
     asked: list[Optional[str]] = [model.problem if model else None]
     for item in ancestors(theme, question):
         chosen = chosen_previous(item)
@@ -134,7 +137,7 @@ def source_problem(
 
 # これから付ける問題の始まり方. source は答えとデータを引き継ぐ元の問題で, 引き継がずに
 # 新しい問題を作るなら None. evaluation は問いを測る評価で, 答えを確定するときに決める
-# なら None
+# なら None (前の問題から始めて, 別のものを測ることもある)
 class Start(NamedTuple):
     source: Optional[str]
     evaluation: Optional[str]
@@ -146,8 +149,9 @@ def problem_start(
     """
     まだ問題の無いか, 問題の消えた問いに付ける問題が, 何から始まるかを決める関数
 
-    問いが評価を持たなければ, 前提をさかのぼって引き継ぐ. 引き継ぐ評価が無いか, 問題
-    が 1 つも作られていなければ, 新しい問題を作る
+    問いが評価を持たなければ, 選んだものか, 前提をさかのぼって引き継ぐものにする
+    (asked_evaluation). 引き継ぐ評価が無いか, 問題が 1 つも作られていなければ, 新しい
+    問題を作る. 別のものを測ると選んでいれば, 評価は決めずに, 前提の問題から始める
 
     Parameters
     ----------
@@ -163,11 +167,13 @@ def problem_start(
     start: Optional[Start]
         始まり方. 引き継ぐ元の問題が消えていて, 作れなければ None
     """
-    evaluation = question.evaluation or nearest_evaluation(theme, question)
-    begun = any(item.problem for item in theme.questions) or any(
-        had_problem(item) for item in ancestors(theme, question)
-    )
-    if evaluation is None or not begun:
+    evaluation = asked_evaluation(theme, question)
+    begun = any(had_problem(item) for item in ancestors(theme, question))
+    if evaluation is not None:
+        begun = begun or any(item.problem for item in theme.questions)
+    elif question.evaluation_choice != NEW_EVALUATION:
+        begun = False
+    if not begun:
         return Start(None, evaluation)
     # 消えた問題に引き継いだモデルでなく, 前の問いの今の答えから作り直す
     fresh = question.model_copy(update={"inherited": None})

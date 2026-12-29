@@ -3,6 +3,7 @@ import type { Sides } from '../lib/sides'
 import type {
   Conclusion,
   Evaluation,
+  NextChoice,
   Numbers,
   NumbersEvidence,
   Question,
@@ -16,11 +17,14 @@ export const NEXT_PROBLEM = '222222222222'
 export const THEME = 'aaaaaaaaaaaa'
 export const FIRST = '000000000001'
 export const SECOND = '000000000002'
+export const THIRD = '000000000003'
 export const RESULT = 'bbbbbbbbbbbb'
 export const BUNDLE = 'eeeeeeeeeeee'
 export const JOB = 'cccccccccccc'
 /** 前のモデルの推論の結果 */
 export const PREVIOUS = 'eeeeeeeeeeee'
+/** 2 つ目の問いで決めた, 別の評価 */
+export const OTHER = 'ffffffffffff'
 
 /** 評価 */
 export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => ({
@@ -75,6 +79,9 @@ export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
   ...changed,
 })
 
+/** 問題を作ったときに渡した行のうち, ほかの評価に使う行のこと (評価が 1 つのテーマの値) */
+export const NO_OTHERS = { dropped_rows: null, left: null }
+
 /** 数の表の根拠 */
 export const numbersOf = (changed: Partial<Numbers> = {}): NumbersEvidence => ({
   kind: 'numbers',
@@ -115,16 +122,28 @@ export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => (
   ...changed,
 })
 
+/** 1 つ目の問いの問題を引き継ぎ, 別のものを測る次の問い */
+export const newChoiceOf = (): NextChoice => ({
+  choice: 'new',
+  compares_with: null,
+  source: { question: FIRST, problem: { id: PROBLEM, name: '需要', missing: false } },
+  start: { kind: 'carried', evaluation: null },
+})
+
 /** 答えを確定した 1 つ目の問い */
 export const firstOf = (changed: Partial<Question> = {}): Question => ({
   id: FIRST,
   text: '発注に使ってよいか',
   kind: 'usable',
   evaluation: 'eeeeeeeeeeee',
+  evaluation_choice: null,
   line: 0.5,
   margin: null,
   compare: [],
   problem: { id: PROBLEM, name: '需要', missing: false },
+  compares_with: null,
+  switched_from: null,
+  next_choices: [newChoiceOf()],
   source: null,
   start: null,
   passed: null,
@@ -143,6 +162,7 @@ export const secondOf = (changed: Partial<Question> = {}): Question => ({
   text: '天気を足すと誤差が下がるか',
   problem: { id: NEXT_PROBLEM, name: '天気を足すと誤差が下がるか', missing: false },
   source: { question: FIRST, problem: { id: PROBLEM, name: '需要', missing: false } },
+  compares_with: FIRST,
   premises: [{ question: FIRST, conclusion: 1 }],
   conclusions: [],
   ...changed,
@@ -165,6 +185,65 @@ export const themeOf = (changed: Partial<Theme> = {}): Theme => ({
   ...changed,
 })
 
+/** 1 つ目の問いの評価に戻る次の問い */
+export const backChoiceOf = (changed: Partial<NextChoice> = {}): NextChoice => ({
+  ...newChoiceOf(),
+  choice: 'eeeeeeeeeeee',
+  compares_with: FIRST,
+  start: { kind: 'carried', evaluation: 'eeeeeeeeeeee' },
+  ...changed,
+})
+
+/** 1 つ目の問いと別のものを測って答えた, 2 つ目の問い */
+export const switchedOf = (changed: Partial<Question> = {}): Question =>
+  secondOf({
+    text: '来る人の数も当たるか',
+    evaluation: OTHER,
+    line: 0.8,
+    compares_with: null,
+    switched_from: FIRST,
+    next_choices: [
+      {
+        ...newChoiceOf(),
+        source: {
+          question: SECOND,
+          problem: { id: NEXT_PROBLEM, name: '来る人の数', missing: false },
+        },
+      },
+      backChoiceOf(),
+    ],
+    conclusions: [conclusionOf({ answer: '来る人の数も当たる。' })],
+    ...changed,
+  })
+
+/** 1 つ目の問いの評価に戻った, まだ答えていない 3 つ目の問い */
+export const returnedOf = (changed: Partial<Question> = {}): Question =>
+  secondOf({
+    id: THIRD,
+    text: '天気を足すと誤差が下がるか',
+    problem: { id: '333333333333', name: '天気を足す', missing: false },
+    compares_with: FIRST,
+    switched_from: SECOND,
+    premises: [{ question: SECOND, conclusion: 1 }],
+    ...changed,
+  })
+
+/** 1 つ目の問い, 別のものを測る 2 つ目の問い, 1 つ目の評価に戻る 3 つ目の問いのテーマ */
+export const switchedThemeOf = (changed: Partial<Theme> = {}): Theme =>
+  themeOf({
+    evaluations: [
+      evaluationOf({ name: '「需要」の評価' }),
+      evaluationOf({
+        id: OTHER,
+        name: '「来る人の数」の評価',
+        metric: { name: '当たった割合', better: 'higher' },
+      }),
+    ],
+    units: { eeeeeeeeeeee: '行', [OTHER]: '行' },
+    questions: [firstOf(), switchedOf(), returnedOf()],
+    ...changed,
+  })
+
 /** 1 つ目の問いの問題を引き継いで, これから問題を作れることの値 */
 export const carriedOf = (): Pick<Question, 'source' | 'start'> => ({
   source: { question: FIRST, problem: { id: PROBLEM, name: '需要', missing: false } },
@@ -179,6 +258,7 @@ export const openOf = (changed: Partial<Question> = {}): Question => ({
   evaluation: null,
   line: null,
   problem: null,
+  next_choices: [],
   start: { kind: 'blank', evaluation: null },
   conclusions: [],
   ...changed,
@@ -503,6 +583,7 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     previous: null,
     reverted: false,
     origin: null,
+    new_origin: null,
     sets_aside: false,
     metrics: [],
     ...changed,

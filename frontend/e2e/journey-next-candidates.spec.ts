@@ -1,5 +1,3 @@
-import { writeFileSync } from 'node:fs'
-
 import { expect, test } from '@playwright/test'
 
 import {
@@ -11,7 +9,7 @@ import {
   SAMPLE_DATA,
   STAGE_SHOWN,
 } from './problems.ts'
-import { learnAndInfer, solve } from './solve.ts'
+import { learnAndInfer, solve, writeMembers } from './solve.ts'
 
 /** 並べる 3 つのモデルの, エポック数と学習率 (2 つ目だけがよく学習し, 3 つ目は今までどおり初めに選ばれる) */
 const SETTINGS = [
@@ -19,20 +17,6 @@ const SETTINGS = [
   ['30', '0.02'],
   ['1', '0.0001'],
 ] as const
-
-/** 問い合わせの数と入ってからの月で解約が決まる, 会員の表を書く (幅が狭くなるように行を増やす) */
-function writeMembers(path: string, rows: number) {
-  const lines = Array.from({ length: rows }, (_, i) => {
-    const [months, inquiries] = [1 + ((i * 7) % 36), (i * 5) % 11]
-    const churned = inquiries >= 5 && months < 26 ? 'yes' : 'no'
-    const plan = ['basic', 'standard', 'premium'][i % 3]
-    return `m${i},${plan},${months},${inquiries},${1000 + (i % 3) * 500},${churned}`
-  })
-  writeFileSync(
-    path,
-    ['member_id,plan,months,inquiries,monthly_fee,churned', ...lines, ''].join('\n'),
-  )
-}
 
 // 1 つの問題で設定を変えて 3 つのモデルを作り, 答えを決める画面で同じ行の値を並べて 1 つを選び, 選んだモデルを
 // 引き継いで次の問いへ進むまでの通し

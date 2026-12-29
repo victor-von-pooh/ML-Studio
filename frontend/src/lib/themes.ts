@@ -30,6 +30,12 @@ export type NextWay = 'problem' | 'question'
 /** 次の問いへの進み方の並び */
 export const NEXT_WAYS: readonly NextWay[] = ['problem', 'question']
 
+/** 次の問いで, まだ使っていない評価で測ることを表す値 */
+export const NEW_MEASURE = 'new'
+
+/** 次の問いで何を測るか (前の問いと同じなら null, 別のものなら `NEW_MEASURE`, 前に使った評価に戻るならその識別子) */
+export type MeasureChoice = string | null
+
 /** 良い向き */
 export type Better = 'lower' | 'higher'
 
@@ -147,6 +153,10 @@ export interface Passed {
   reason: string | null
   /** 理由があるとき, 次の問いを足し直せるようにするためにすること (できることが無ければ null) */
   again: string | null
+  /** テーマのほかの評価に使う行として, 一緒に除いた行の数 (無ければ null) */
+  dropped_rows: number | null
+  /** テーマのほかの評価に使う行を除けなかった理由 (無ければ null) */
+  left: string | null
 }
 
 /** 付いている問題 (`missing` は消えたか. 分からなければ null) */
@@ -272,6 +282,11 @@ export interface ProblemStart {
   evaluation: string | null
 }
 
+/** 次の問いの測り方として選べるもの 1 つと, 選んだときに次の問いがどう始まるか */
+export interface NextChoice extends Pick<Question, 'source' | 'start' | 'compares_with'> {
+  choice: string
+}
+
 /** 問い */
 export interface Question {
   id: string
@@ -282,10 +297,18 @@ export interface Question {
    * するまで null のままになる
    */
   evaluation: string | null
+  /** 何を測ると選んで足した問いか (評価が付くまで残る. 前の問いと同じなら null) */
+  evaluation_choice: MeasureChoice
   line: number | null
   margin: number | null
   compare: string[]
   problem: ProblemRef | null
+  /** 比べる相手にする前のモデルの問いの識別子 (無ければ null) */
+  compares_with: string | null
+  /** 測るものが前の問いから替わったときの, 前の問いの識別子 (替わっていなければ null) */
+  switched_from: string | null
+  /** この問いの答えから足す次の問いで, 同じ測り方のほかに選べるもの (何で測るかを決めた問いがまだ無ければ空) */
+  next_choices: NextChoice[]
   /** 問題が, 答えとデータを引き継ぐ元 (問題がまだ無ければ, これから作るときの元. 無いか分からなければ null) */
   source: ProblemSource | null
   /**
@@ -516,10 +539,16 @@ const excludedText = (count: number, unit: Unit) =>
     ? ''
     : `前のモデルが重複として使わない ${countText(count, unit)}は、どちらにも入れていません。`
 
-/** 評価に使う行を除いて渡した行の数と, その数え方 */
-export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'excluded_rows'> & {
-  unit: Unit
-}
+/**
+ * 評価に使う行を除いて渡した行の数と, その数え方
+ *
+ * 前とは別のものを測る問いでは, その問いの評価に使う行がまだ無いので, ほかの評価に使う行の数
+ * (`dropped_rows`) だけが入る
+ */
+export type PassedRows = Pick<
+  Passed,
+  'evaluation_rows' | 'rest_rows' | 'excluded_rows' | 'dropped_rows'
+> & { unit: Unit }
 
 /**
  * 問題を作ったときに, 評価に使う行を除いて渡したことを文にする
@@ -528,8 +557,15 @@ export type PassedRows = Pick<SetAside, 'evaluation_rows' | 'rest_rows' | 'exclu
  *
  * @param passed - 渡した行の数
  */
-export const passedText = ({ evaluation_rows, rest_rows, excluded_rows, unit }: PassedRows) =>
-  `前の問題のデータから、評価に使う ${countText(evaluation_rows, unit)}を除いた ${countText(rest_rows, unit)}を引き継ぎました。${excludedText(excluded_rows, unit)}`
+export function passedText(passed: PassedRows): string {
+  const { evaluation_rows, rest_rows, excluded_rows, dropped_rows, unit } = passed
+  const removed = [
+    ...(evaluation_rows === null ? [] : [`評価に使う ${countText(evaluation_rows, unit)}`]),
+    ...(dropped_rows === null ? [] : [`テーマのほかの評価に使う ${countText(dropped_rows, unit)}`]),
+  ].join('と、')
+  const rest = rest_rows === null ? '除いて' : `除いた ${countText(rest_rows, unit)}を`
+  return `前の問題のデータから、${removed}を${rest}引き継ぎました。${excludedText(excluded_rows ?? 0, unit)}`
+}
 
 /** 次の問いを足し直して, 前のモデルと同じ行で比べられるようにする手順 */
 export interface Again {
@@ -547,10 +583,9 @@ export interface RowsNote {
 }
 
 /** 問いの問題が答えとデータを引き継ぐ元の問題の, 付いている問い (元の問題が残っていなければ null) */
-const beforeOf = (theme: Theme, question: Question): Question | null =>
-  theme.questions.find(
-    (item) => item.id === question.source?.question && item.problem?.missing === false,
-  ) ?? null
+const beforeOf = (theme: Theme, { source }: Pick<Question, 'source'>): Question | null =>
+  theme.questions.find((item) => item.id === source?.question && item.problem?.missing === false) ??
+  null
 
 /**
  * 問いを測る評価. 問いに無ければ, これから付ける問題を測るもの
@@ -563,6 +598,128 @@ export function heldEvaluation(theme: Theme, question: Question): Evaluation | u
   const id = question.evaluation ?? question.start?.evaluation
   return theme.evaluations.find((item) => item.id === id)
 }
+
+/**
+ * 問いの問題が引き継ぐ元の問題を測った評価 (元の問題の問いがテーマから外れていれば, 問いを測るもの)
+ *
+ * 別のものを測る問いでも, 引き継ぐデータと, 先に取り分ける行は, 元の問題のものになる
+ *
+ * @param theme - テーマ
+ * @param asked - テーマの中の問いか, 次の問いの始まり方
+ * @returns 評価 (まだ決まっていなければ undefined)
+ */
+export function sourceEvaluation(
+  theme: Theme,
+  { source, start }: Pick<Question, 'source' | 'start'>,
+): Evaluation | undefined {
+  const from = theme.questions.find((item) => item.id === source?.question)
+  const id = from?.evaluation ?? start?.evaluation
+  return theme.evaluations.find((item) => item.id === id)
+}
+
+/**
+ * 次の問いの測り方として選んだものの, 次の問いの始まり方
+ *
+ * @param question - 次の問いの前提にする問い (まだテーマに無ければ null)
+ * @param choice - 選んだもの
+ * @returns 始まり方 (この問いと同じか, もう選べないものなら null)
+ */
+export const nextChoiceOf = (question: Question | null, choice: MeasureChoice): NextChoice | null =>
+  question?.next_choices.find((item) => item.choice === choice) ?? null
+
+/** 評価の呼び方 (テーマの中に同じ名前の評価があれば, 初めに使った問いを添える) */
+export function evaluationNameOf(theme: Theme, id: string): string {
+  const name = theme.evaluations.find((item) => item.id === id)?.name ?? '前の測り方'
+  const used = theme.questions.find((item) => item.evaluation === id)
+  const doubled = theme.evaluations.filter((item) => item.name === name).length > 1
+  return doubled && used !== undefined ? `${name}（${questionNameOf(theme, used.id)}）` : name
+}
+
+/** 問いのモデルの呼び方 (方策を比べる問いなら「方策」) */
+function thingOf(theme: Theme, id: string): string {
+  const question = theme.questions.find((item) => item.id === id)
+  const evaluation = theme.evaluations.find((item) => item.id === question?.evaluation)
+  return wordsOf(evaluation !== undefined && runsPolicies(evaluation)).thing
+}
+
+/**
+ * 次の問いの測り方の欄に出す, 選んだもので次の問いがどうなるかの文
+ *
+ * @param theme - テーマ
+ * @param question - 次の問いの前提にする問い
+ * @param choice - 選んだもの
+ */
+export function measureText(theme: Theme, question: Question, choice: MeasureChoice): string {
+  const next = nextChoiceOf(question, choice)
+  if (next === null)
+    return question.evaluation_choice === NEW_MEASURE && question.problem === null
+      ? '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
+      : '測る項目と、評価に使うデータを替えません。'
+  if (next.choice === NEW_MEASURE)
+    return '前のモデルとは比べません。何で測るかは、次の問いの答えを決めるときに決めます。'
+  const name = evaluationNameOf(theme, next.choice)
+  return next.compares_with === null
+    ? `${name}で測ります。この問いまでに同じ評価で測ったモデルが無いので、前のモデルとは比べません。`
+    : `${name}で測り、${questionNameOf(theme, next.compares_with)}の${thingOf(theme, next.compares_with)}と比べます。`
+}
+
+/**
+ * 問いの測るものが前の問いから替わったことと, どの問いのモデルと比べるかの文
+ *
+ * @param theme - テーマ
+ * @param question - テーマの中の問い
+ * @returns 文 (替わっていないか, モデルを作らずに答えて測るものが無ければ null)
+ */
+export function switchedText(theme: Theme, question: Question): string | null {
+  const { switched_from: from, compares_with: compared, problem } = question
+  if (from === null || (problem === null && latestOf(question) !== null)) return null
+  const before = questionNameOf(theme, from)
+  const changed = `${before}とは測るものが違うので、${before}の値とは比べられません。`
+  return compared === null
+    ? changed
+    : `${changed}${questionNameOf(theme, compared)}と同じ測り方に戻したので、${questionNameOf(theme, compared)}の${thingOf(theme, compared)}と比べます。`
+}
+
+/**
+ * 送った次の問いの測り方が, 足された問いに残っているか
+ *
+ * @param question - 次の問いの前提にした問い (足した後のもの)
+ * @param choice - 送ったもの
+ * @param added - 足された問い
+ */
+export function keepsChoice(question: Question, choice: MeasureChoice, added: Question): boolean {
+  const heldBy = (item: Question) => item.evaluation ?? item.evaluation_choice
+  const held = heldBy(added)
+  // 前の問いと同じなら, 問題を付けるまで何も残らないことがある
+  return held === choice || (choice === null && held === heldBy(question))
+}
+
+/** 選んだ測り方を, 次の問いの送る形にする (前の問いと同じなら送らない) */
+export const choiceBody = (choice: MeasureChoice): { evaluation_choice?: string } =>
+  choice === null ? {} : { evaluation_choice: choice }
+
+/**
+ * 問いの答えを前提にした, 同じ文で同じものを測る次の問い (無ければ undefined)
+ *
+ * 測るものが違えば, 同じ文でも別の問いとして足せる
+ *
+ * @param theme - テーマ
+ * @param question - 次の問いの前提にした問い
+ * @param text - 次の問いの文
+ * @param choice - 次の問いの測り方として選んだもの
+ */
+export const followingWith = (
+  theme: Theme,
+  question: Question,
+  text: string,
+  choice: MeasureChoice,
+): Question | undefined =>
+  theme.questions.find(
+    (item) =>
+      item.text === text.trim() &&
+      item.premises.some((premise) => premise.question === question.id) &&
+      keepsChoice(question, choice, item),
+  )
 
 /** 今の評価に使う行を除いたデータを渡した問いか */
 const hasCurrentRows = (evaluation: Evaluation, { passed }: Question) =>
@@ -641,7 +798,10 @@ function groupedNotes(
  * @returns 文と次にすることの並び (知らせることが無ければ空)
  */
 export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsNote[] {
-  const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
+  // 比べる相手の無い問いは, 前のモデルと同じ行で測ることが無い
+  const used = theme.questions.filter(
+    (item) => item.evaluation === evaluation.id && item.compares_with !== null,
+  )
   const taken = evaluation.set_aside
   const unit = unitOf(theme, evaluation.id)
   const noun = nounOf(unit)
@@ -678,11 +838,11 @@ export function evaluationRowsNotes(theme: Theme, evaluation: Evaluation): RowsN
  * 問いの問題を作るときに, 評価に使う行を取り分けるか (待つ時間が長くなることを伝えるため)
  *
  * @param theme - テーマ
- * @param question - まだ問題の無い問い
+ * @param asked - まだ問題の無い問いか, 次の問いの始まり方
  */
-export function takesRows(theme: Theme, question: Question): boolean {
-  const evaluation = heldEvaluation(theme, question)
-  const from = beforeOf(theme, question)
+export function takesRows(theme: Theme, asked: Pick<Question, 'source' | 'start'>): boolean {
+  const evaluation = sourceEvaluation(theme, asked)
+  const from = beforeOf(theme, asked)
   const answered = from === null ? null : latestOf(from)
   return (
     evaluation?.method === 'fixed' &&
