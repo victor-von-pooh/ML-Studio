@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { resetScreenNames } from './lib/names'
 import type { Theme } from './lib/themes'
 import { ThemePage, type ThemeActions } from './ThemePage'
+import { drawAtOnce } from './test/frames'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
   FIRST,
@@ -154,6 +155,15 @@ describe('消せなかったとき', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus())
     confirm()
     await waitFor(() => expect(onLeave).toHaveBeenCalledOnce())
+  })
+
+  it('描き直しが次の描画に間に合わなくても, 「やめる」へ focus を戻す', async () => {
+    drawAtOnce()
+    await open([openThemeOf()], { [remove('r1')]: [[500, { detail: '返事がありません。' }]] })
+    ask()
+    confirm()
+    expect(await screen.findByRole('alert')).toHaveTextContent('返事がありません。')
+    expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus()
   })
 
   it('ほかの画面で問題が作られていたら, 消さずにそのことを伝える', async () => {
