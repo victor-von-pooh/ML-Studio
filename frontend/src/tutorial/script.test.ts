@@ -2129,6 +2129,29 @@ describe('4 章の台本', () => {
     expect(verdictCard(document)).toBeNull()
   })
 
+  it('学習の結果が届くのが遅いときは, 先に出る「要点」を判定とみなさず, 判定が出るまで待つ', async () => {
+    const summary = '<section aria-labelledby="s"><div><h2 id="s">要点</h2></div></section>'
+    window.history.replaceState(null, '', '/train/jobs/j1?project=p1')
+    document.body.innerHTML =
+      '<div id="stage"><main><a href="/train/projects/x/runs/r1">実験を開く</a></main></div>'
+    onClick(document.querySelector('a')!, '/train/projects/x/runs/r1?project=p1')
+    const main = document.querySelector('main')!
+    document.querySelector('a')!.addEventListener('click', () => (main.innerHTML = summary))
+    const opening = step('「実験を開く」を押します。').run(started())
+    let opened = false
+    void opening.then(() => (opened = true))
+    await vi.waitFor(() => expect(main.textContent).toBe('要点'))
+    expect(verdictCard(document)).toBeNull()
+    await new Promise((done) => setTimeout(done, 300))
+    expect(opened).toBe(false)
+    main.insertAdjacentHTML(
+      'afterbegin',
+      '<section aria-labelledby="v"><h2 id="v">比べる相手を上回りました</h2></section>',
+    )
+    await opening
+    expect(verdictCard(document)?.getAttribute('aria-labelledby')).toBe('v')
+  })
+
   it('前に登録した学習のプロジェクトでは, プロジェクトの画面の「学習を起動」を押す', () => {
     document.body.innerHTML = '<a href="/train/projects/x/launch">学習を起動</a>'
     window.history.replaceState(null, '', '/train/projects/x?project=p1')

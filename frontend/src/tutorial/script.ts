@@ -1727,9 +1727,13 @@ function jobCard(doc: Document): HTMLElement | null {
 /** 学習が終わった (完了, 失敗, 中断) ときの状態の表示の名前 */
 const SETTLED = /^状態: (完了|失敗|中断)$/
 
+/** 実験の画面で, 学習の結果を待たずに出る欄の見出し. 判定のカードより下にある */
+const RUN_SUMMARY = '要点'
+
 /**
- * 実験の画面の判定のカード (無ければ null). 判定の見出しの文は ML-Quest が持ち, 結果で変わるので, 文では
- * 探さない. 実験の画面で, 見出し (h2) を名前にした一番上の枠を判定のカードとする
+ * 実験の画面の判定のカード (まだ出ていなければ null). 判定の見出しの文は ML-Quest が持ち, 結果で変わるので,
+ * 文では探さない. 実験の画面で, 見出し (h2) を名前にした一番上の枠を判定のカードとする. 判定は学習の結果が届いて
+ * から「要点」の上に出るので, 一番上が「要点」の間は, まだ出ていない
  */
 export function verdictCard(doc: Document): HTMLElement | null {
   if (!onPath(doc, RUN)) return null
@@ -1738,7 +1742,8 @@ export function verdictCard(doc: Document): HTMLElement | null {
     stage.querySelectorAll<HTMLElement>('section[aria-labelledby]'),
   )) {
     const heading = doc.getElementById(section.getAttribute('aria-labelledby') ?? '')
-    if (heading?.tagName === 'H2' && isVisible(section)) return section
+    if (heading?.tagName !== 'H2' || !isVisible(section)) continue
+    return heading.textContent?.trim() === RUN_SUMMARY ? null : section
   }
   return null
 }
