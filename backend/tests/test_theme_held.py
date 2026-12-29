@@ -24,6 +24,7 @@ from ml_studio.theme_held import (
     FEW_LEFT,
     KEPT_HELD,
     LEFT_IN,
+    LOST_HELD,
     UNKNOWN_HELD,
     UNREAD_HELD,
     UNSURE_HELD,
@@ -2058,6 +2059,84 @@ def test_lost_rest_images(tmp_path: Path) -> None:
             None,
             None,
         )
+
+
+@pytest.mark.parametrize("lost", [0, 1])
+def test_lost_held_images(tmp_path: Path, lost: int) -> None:
+    """
+    評価に使う画像のフォルダが消えて見分けられなければ, 除いたとも, 入っていないとも書か
+    ず, 理由を学習の前から知らせ, 記録にも後の問いにも残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    lost: int
+        フォルダの消えた評価. 0 なら 3 つ目の問いの評価, 1 ならほかの評価
+
+    Returns
+    ----------
+    None
+    """
+    sorting = Sorting(tmp_path / "studio" / "themes")
+    whole = tmp_path / "whole" / "shapes"
+    shutil.copytree(sorting.source, whole)
+    write_images(whole, range(1000, 1001))
+    with sorting.client:
+        third = sorting.walk("new", 0)
+        held = [sorting.taken(0), sorting.taken(1)]
+        (theme,) = sorting.themes()
+        shutil.rmtree(theme["evaluations"][lost]["data"]["source"])
+        sorting.choose(third, whole)
+        path = f"/problems/{third}/evaluation-rows"
+        found = sorting.call("GET", path)
+        name = ("「解約の引き止め」の評価", "「問い 2」の評価")[lost]
+        words = worded(LOST_HELD, ITEMS).format(name)
+        left = f"{words}{worded(LEFT_IN, ITEMS)}"
+        # 足した 1 枚のことは, 見比べられるときだけ, 先に知らせる
+        news = unsure_text(1, ITEMS) if lost else ""
+        assert (found["rows"], found["unsure"]) == (100, f"{news}{left}")
+
+        sorting.call("POST", path, None)
+        rest = sorting.learned(third)
+        assert [len(rest & images) for images in held] == [
+            100 if index == lost else 0 for index in range(2)
+        ]
+        passed = sorting.question(third)["passed"]
+        own = None if lost == 0 else 100
+        assert (passed["evaluation_rows"], passed["left"]) == (own, left)
+
+
+def test_table_for_images(tmp_path: Path) -> None:
+    """
+    画像の問いのデータを表に替えたら, 評価に使うフォルダが消えていても, 見分けられないと
+    は知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    sorting = Sorting(tmp_path / "studio" / "themes")
+    table = tmp_path / "other.csv"
+    write_rows(
+        table, [["age", "churned"], *[[str(i), "0"] for i in range(50)]]
+    )
+    with sorting.client:
+        second = sorting.walk(None)
+        (theme,) = sorting.themes()
+        shutil.rmtree(theme["evaluations"][0]["data"]["source"])
+        sorting.problems[second]["data"] = {
+            "source": str(table),
+            "loader": "csv",
+            "options": {},
+        }
+        found = sorting.call("GET", f"/problems/{second}/evaluation-rows")
+    assert (found["rows"], found["reason"], found["unsure"]) == (0, None, None)
 
 
 @pytest.mark.parametrize("edited", [100, 40, 0])

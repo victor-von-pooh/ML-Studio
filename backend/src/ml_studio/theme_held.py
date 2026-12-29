@@ -60,7 +60,7 @@ from ml_studio.theme_rows import (
     why_text,
 )
 from ml_studio.theme_store import StoredTheme, ThemeStore, open_theme
-from ml_studio.theme_units import data_unit, evaluation_unit, worded
+from ml_studio.theme_units import ROWS, data_unit, evaluation_unit, worded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -410,8 +410,10 @@ def drop_rows(
             others=made.excluded_rows,
         )
     else:
+        # 評価のフォルダは消えていることがあるので, 数え方でも見分ける
         folders = [
-            is_folder(place) for place in (rows.data.source, used.source)
+            is_folder(rows.data.source),
+            is_folder(used.source) or unit != ROWS,
         ]
         if folders[0] != folders[1]:
             # 表とフォルダに, 同じ件は無い
