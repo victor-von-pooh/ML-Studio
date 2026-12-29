@@ -117,7 +117,8 @@ const WIDTHS: Readonly<Record<keyof NumberLine, string>> = {
 }
 
 /** 貼り付けた行を読んだ後の知らせ (読めなかった行は, 欄に残した上で理由を出す) */
-function PastedNotice({ pasted: { rows, heading, refused, unread } }: { pasted: Pasted }) {
+function PastedNotice({ pasted }: { pasted: Pasted }) {
+  const { rows, headings, assumed, refused, unread } = pasted
   if (refused !== null)
     return (
       <p className="font-medium break-words text-critical-text">
@@ -131,8 +132,15 @@ function PastedNotice({ pasted: { rows, heading, refused, unread } }: { pasted: 
           ? '表に足せる行がありませんでした。'
           : `${rows.length} 行を表に足しました。`}
       </p>
-      {heading !== null && (
-        <p className="break-words">{`「${heading}」は、見出しと見て飛ばしました。`}</p>
+      {headings.length > 0 && (
+        <p className="break-words">
+          {`${headings.map((heading) => `「${heading}」`).join('と')}は、見出しと見て飛ばしました。`}
+        </p>
+      )}
+      {assumed.length > 0 && (
+        <p className="font-medium text-ink">
+          {`見出しが無いので、${assumed.map((key) => `${LINE_KEYS.indexOf(key) + 1} 列目を${LINE_LABELS[key]}`).join('、')}として読みました。違っていたら、表の行を直してください。`}
+        </p>
       )}
       {unread.length > 0 && (
         <>
@@ -361,7 +369,7 @@ function NumbersField({
         <div className="w-full">
           <Field
             label="表計算ソフトから貼り付ける"
-            hint="名前、値、下、上、件数の順に並べた列をコピーして、ここに貼り付けてください。後ろの列は無くても読めます。「,」で区切った文も読めます。見出しの行は飛ばします。"
+            hint="名前、値の順に並べた列をコピーして、ここに貼り付けてください。後ろに下、上、件数の列があれば、見出しからどの列かを決めます。見出しが無ければ、下、上、件数の順に読みます。「,」で区切った文も読めます。"
             error={errors?.pasted}
           >
             {(props) => (

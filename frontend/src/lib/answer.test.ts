@@ -804,6 +804,9 @@ describe('書きかけ', () => {
         // 使う人が書いた限界を直せば, 変えたとみなす
         const edited = draftOf({ limits: ['7 月だけの数。'] }, source)
         expect(isUnchanged(source, formFrom(source, edited))).toBe(false)
+        // 測り直して, 必ず残す注意が増えていれば, 変えたとみなす
+        const noted = { ...source, fixed: [...source.fixed, '見た人は 1 人です。'] }
+        expect(isUnchanged(noted, formFrom(noted, draft))).toBe(false)
       },
     )
 
