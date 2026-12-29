@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { AnswerPage } from './Answer'
 import { EMPTY_DRAFT, answerBody, formOf, type AnswerSource, type Measured } from './lib/answer'
 import { resetScreenNames } from './lib/names'
+import { madeOf } from './lib/themes'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
   NEXT_PROBLEM,
@@ -182,7 +183,7 @@ describe('答えを確定した後に, 前のモデルが替わっていたと�
     const carried = { ...problem, id: NEXT_PROBLEM, name: '前の需要' }
     const saved = conclusionOf({
       ...{ answer, verdict, limits },
-      evidence: evidence.map((item) => ({ ...item, problem })),
+      evidence: madeOf(evidence).map((item) => ({ ...item, problem })),
       carried: { pick: 'previous', problem: carried, result: PREVIOUS },
     })
     const third = secondOf({

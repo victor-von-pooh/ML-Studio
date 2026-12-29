@@ -22,6 +22,7 @@ import {
   latestOf,
   lineText,
   linesOf,
+  madeOf,
   metricText,
   numberOf,
   orderOf,
@@ -30,18 +31,20 @@ import {
   reviewTexts,
   runsPolicies,
   sameValue,
+  tablesOf,
   takesRows,
   wordsOf,
   type Carried,
   type Conclusion,
   type Evaluation,
   type EvaluationInput,
-  type Evidence,
+  type MadeEvidence,
   type Question,
   type Reply,
   type Theme,
 } from './lib/themes'
 import { nounOf } from './lib/units'
+import { NumbersTable } from './Numbers'
 import {
   AddAgain,
   Alert,
@@ -381,7 +384,7 @@ function EvidenceList({
   items,
   onOpenStage,
 }: {
-  items: Evidence[]
+  items: MadeEvidence[]
   onOpenStage: ThemeActions['onOpenStage']
 }) {
   const names = useScreenNames()
@@ -434,7 +437,7 @@ function carriedText(
   return problem.name === null ? text : `${text}（問題「${problem.name}」で${made}${thing}）`
 }
 
-/** 確定した答え (使ってよいかの印, 答え, 引き継ぐモデル, 限界, 根拠, 確定した日) */
+/** 確定した答え (使ってよいかの印, 答え, 数の表, 引き継ぐモデル, 限界, 根拠, 確定した日) */
 function ConclusionView({
   item,
   folded = false,
@@ -446,6 +449,7 @@ function ConclusionView({
   onOpenStage: ThemeActions['onOpenStage']
 }) {
   const names = useScreenNames()
+  const evidence = madeOf(item.evidence)
   const details = (
     <dl className="flex flex-col gap-2">
       {item.limits.length > 0 && (
@@ -457,10 +461,10 @@ function ConclusionView({
           </ul>
         </Row>
       )}
-      <EvidenceList items={item.evidence} onOpenStage={onOpenStage} />
+      <EvidenceList items={evidence} onOpenStage={onOpenStage} />
     </dl>
   )
-  const empty = item.limits.length === 0 && item.evidence.length === 0
+  const empty = item.limits.length === 0 && evidence.length === 0
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -468,6 +472,10 @@ function ConclusionView({
         <span className="text-[13px] text-ink-3">{`${dayOf(item.confirmed_at)} に確定`}</span>
       </div>
       <p className="text-base break-words whitespace-pre-line text-ink">{item.answer}</p>
+      {/* 数は答えの一部なので, 限界と根拠と違って畳まない */}
+      {tablesOf(item.evidence).map((numbers, index) => (
+        <NumbersTable key={index} numbers={numbers} />
+      ))}
       {item.carried !== null && (
         <p className="text-[15px] break-words text-ink-2">
           {carriedText(item.carried, runsPolicies(item.basis.evaluation), names)}

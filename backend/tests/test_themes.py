@@ -1605,7 +1605,7 @@ def test_problem_deleted(themes: Themes) -> None:
     again = {**evidence, "text": "見た数"}
     theme = themes.confirm(theme, 0, answer="直した答え", evidence=[again])
     found = theme["questions"][0]["conclusions"][1]["evidence"][0]
-    assert found == {**again, "problem": gone}
+    assert found == {**again, "problem": gone, "numbers": None}
 
     # 前の結論に無い根拠と, ほかの問いの結論の根拠は, 確かめられないので断る
     refused = themes.confirm(

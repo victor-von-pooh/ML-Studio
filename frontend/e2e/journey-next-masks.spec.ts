@@ -115,7 +115,8 @@ async function solve(page: Page, id: string, name: string, projectDir: string, a
 
 // 画像を塗り分ける課題で, 1 つ目の問いの答えから次の問いへ進み, 新しいモデルを前のモデルと同じ画像, 同じ
 // クラスで比べるまでの通し. フォルダの分類の通し (journey-next-folder.spec.ts) と同じ流れなので, 塗り分けで
-// 変わる所 (測るクラスを選ぶことと, 画像と領域を組のまま取り分けること) を確かめる
+// 変わる所 (測るクラスを選ぶことと, 画像と領域を組のまま取り分けること) を確かめる. 「どうなっているか」で
+// 答えてから次の問いにも答えるので, 外で測った数を根拠に残し, 次の問いで見て, 後で直す所もここで確かめる
 test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画像と同じクラスで比べる', async ({
   page,
 }) => {
@@ -155,6 +156,20 @@ test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画
   // 3. 使ってよい線は決めずに, 今分かったことを残して次の問いへ進む
   await page.getByRole('radio', { name: 'どうなっているか', exact: true }).check()
   await page.getByRole('textbox', { name: '分かったこと' }).fill('四角をもっと塗り分けたい。')
+  // ML-Studio の外で測った数も, 表計算ソフトから貼り付けて答えの根拠に残す. 確かめた数ではないことが限界に残る
+  await page.getByRole('button', { name: '数の表を足す' }).click()
+  const table = page.getByRole('group', { name: '数の表', exact: true })
+  await table.getByRole('textbox', { name: '何の数か' }).fill('層ごとの、四角の見分けやすさ')
+  await table
+    .getByRole('textbox', { name: 'どうやって測ったか' })
+    .fill('層の出力から四角かどうかを当てる小さなモデルを作り、正解率を数えた')
+  await table
+    .getByRole('textbox', { name: '表計算ソフトから貼り付ける' })
+    .fill('層\t正解率\n1 層目\t0.61\n2 層目\t0.74\n3 層目\t0.7')
+  await table.getByRole('button', { name: '貼り付けた行を足す' }).click()
+  await expect(table.getByRole('status')).toContainText('3 行を表に足しました。')
+  const outside = '数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。'
+  await expect(page.getByRole('list', { name: '必ず残る限界' })).toContainText(outside)
   const question = `学習を長くすると良くなるか ${opened}`
   await page.getByRole('textbox', { name: '次の問い' }).fill(question)
   await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
@@ -198,5 +213,27 @@ test('画像の塗り分けで次の問いへ進み, 前のモデルと同じ画
   )
   await expect(card.getByRole('row', { name: /^新しいモデル \d/ })).toHaveCount(1)
   await expect(card.getByRole('row', { name: new RegExp(`^前のモデル ${value}`) })).toHaveCount(1)
+
+  // 6. 前提の問いに残した数を見ながら答える
+  const premise = page.getByRole('region', { name: '前提の問いの数' })
+  await expect(premise.getByRole('row', { name: '2 層目 0.74' })).toBeVisible()
+  await page.getByRole('radio', { name: 'どうなっているか', exact: true }).first().check()
+  await page.getByRole('textbox', { name: '分かったこと' }).fill('2 層目を使うと広く重なる。')
+  await page.getByRole('button', { name: '確定する', exact: true }).click()
+  await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/, { timeout: 30_000 })
+  const questions = page.getByTestId('theme-question')
+  await expect(questions.nth(0).getByRole('row', { name: '2 層目 0.74' })).toBeVisible(STAGE_SHOWN)
+  await expect(questions.nth(0)).toContainText(outside)
+  await expect(questions.getByText('見直しが必要です')).toHaveCount(0)
+
+  // 7. 答えの文はそのままでも, 数を直すと, その答えを前提にした問いに見直しの印が付く
+  await page.goto(`/themes/next?project=${opened}`)
+  const wrong = page.getByRole('textbox', { name: '2 行目の値' })
+  await expect(wrong).toHaveValue('0.74', { timeout: 60_000 })
+  await wrong.fill('0.47')
+  await page.getByRole('button', { name: '確定する', exact: true }).click()
+  await expect(page).toHaveURL(/\/themes\/[0-9a-f]+(\?.*)?$/, { timeout: 30_000 })
+  await expect(questions.nth(1).getByText('見直しが必要です')).toBeVisible(STAGE_SHOWN)
+  await expect(questions.nth(0).getByRole('row', { name: '2 層目 0.47' })).toBeVisible()
   expect(errors).toEqual([])
 })

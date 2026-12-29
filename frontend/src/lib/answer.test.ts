@@ -13,13 +13,18 @@ import {
   firstOf,
   measuredOf,
   measuringOf,
+  numbersOf,
   secondOf,
   sidingOf,
   sourceOf,
   startingOf,
   themeOf,
 } from '../test/themes'
-import type { Carried, Question, Theme } from './themes'
+import screenNames from '../test/screen-names.json'
+import themeNames from '../test/theme-names.json'
+import type { ScreenNames } from './names'
+import { numbersFormOf } from './numbers'
+import { madeOf, type Carried, type Conclusion, type Question, type Theme } from './themes'
 import {
   LATE_LINE,
   answerBody,
@@ -49,6 +54,7 @@ import {
   withLineNotes,
   withMeasured,
   withSeen,
+  withTableLimits,
   withoutAnswer,
   withoutNext,
   writeDraft,
@@ -57,6 +63,9 @@ import {
   type AnswerSource,
   type Measured,
 } from './answer'
+
+/** 名前の表 */
+const NAMES = { ...screenNames, ...themeNames }
 
 /** 言い切れない推論の結果 */
 const stuck = {
@@ -100,7 +109,10 @@ describe('答えと次の問いの下書き', () => {
     // 根拠の名前と, 中身を開くパスは下書きから足す
     expect(evidenceOf(source)[0]).toMatchObject({ name: '需要の推論', problem: PROBLEM })
 
-    const evidence = conclusionOf().evidence.map((item) => ({ ...item, id: 'dddddddddddd' }))
+    const evidence = madeOf(conclusionOf().evidence).map((item) => ({
+      ...item,
+      id: 'dddddddddddd',
+    }))
     const old = { ...again(firstOf({ conclusions: [conclusionOf({ evidence })] })), keeps: false }
     expect(keptAnswer(old)).toBeNull()
     expect(replacedAnswer(old)?.version).toBe(1)
@@ -465,7 +477,7 @@ describe('次の問いに引き継ぐモデル', () => {
     const saved = (pick: 'new' | 'previous', result: string) => {
       const answered = conclusionOf({
         ...conclusion,
-        evidence: conclusion.evidence.map((item) => ({ ...item, problem })),
+        evidence: madeOf(conclusion.evidence).map((item) => ({ ...item, problem })),
         carried: { pick, problem, result },
       })
       const second = secondOf({ ...sent.question, conclusions: [answered], problem })
@@ -748,6 +760,76 @@ describe('書きかけ', () => {
     expect(saved({}, now({ conclusions: [other] }))).toBe(false)
     expect(saved({}, now({ marks: [{ target: 'question', id: FIRST }] }))).toBe(false)
     expect(saved({}, sourceOf())).toBe(false)
+  })
+
+  describe('数の表のある答え', () => {
+    const table = numbersOf()
+    const { origin, range, count } = NAMES.number_limits
+    const needed = [origin, range, count]
+    const asked = (changed: Partial<Question> = {}) =>
+      firstOf({ text: 'どの店で多いか', kind: 'describe', line: null, ...changed })
+    const answeredBy = (limits: string[], numbers = table) =>
+      conclusionOf({
+        answer: '駅前に多い。',
+        verdict: null,
+        evidence: [
+          ...sourceOf().draft.evidence.map((item) => ({
+            ...item,
+            problem: { id: PROBLEM, name: '需要', missing: false },
+          })),
+          numbers,
+        ],
+        limits,
+      })
+    const sourceWith = (conclusions: Conclusion[], changed: Partial<AnswerSource> = {}) =>
+      sourceOf({
+        theme: themeOf({ questions: [asked({ conclusions })] }),
+        question: FIRST,
+        keeps: true,
+        fixed: ['1 度だけ測った。'],
+        ...changed,
+      })
+
+    it.each([
+      ['読めた', [...needed, '1 度だけ測った。', '8 月だけの数。'], false],
+      ['読めない', [...needed, '1 度だけ測った。', '8 月だけの数。'], true],
+      ['読めた (並びが画面と同じ)', ['1 度だけ測った。', ...needed, '8 月だけの数。'], false],
+    ])(
+      '名前の表を%s画面で開き直しても, 変えていなければ変えていないとみなす',
+      (_, limits, lost) => {
+        const names = lost ? null : NAMES
+        const draft = draftOf({})
+        const source = withTableLimits(sourceWith([answeredBy(limits)]), draft, names)
+        expect(isUnchanged(source, formFrom(source, draft))).toBe(true)
+        // 使う人が書いた限界を直せば, 変えたとみなす
+        const edited = draftOf({ limits: ['7 月だけの数。'] }, source)
+        expect(isUnchanged(source, formFrom(source, edited))).toBe(false)
+      },
+    )
+
+    it('名前の表を読めないまま送っても, 残っている答えが送った答えかを見分ける', () => {
+      const draft = draftOf({
+        answer: '駅前に多い。',
+        limits: ['8 月だけの数。'],
+        tables: [numbersFormOf(table.numbers!)],
+      })
+      const saved = (names: ScreenNames | null, limits: string[], numbers = table) => {
+        const before = withTableLimits(sourceWith([]), draft, names)
+        const sent = answerBody(before, formFrom(before, draft))
+        return isSaved(before, sent, sourceWith([answeredBy(limits, numbers)]))
+      }
+      const lost = [...needed, '1 度だけ測った。', '8 月だけの数。']
+      const shown = ['1 度だけ測った。', ...needed, '8 月だけの数。']
+      expect(saved(null, lost)).toBe(true)
+      expect(saved(NAMES, shown)).toBe(true)
+      expect(saved(null, [...needed, '1 度だけ測った。', '7 月だけの数。'])).toBe(false)
+      expect(saved(null, ['8 月だけの数。'])).toBe(false)
+      // 数が 1 つでも違えば, ほかの画面の答え
+      const [row, ...rest] = table.numbers!.rows
+      const other = numbersOf({ rows: [{ ...row!, value: row!.value + 1 }, ...rest] })
+      expect(saved(null, lost, other)).toBe(false)
+      expect(saved(NAMES, shown, other)).toBe(false)
+    })
   })
 
   it('次の問いだけを送ったときは, 前提にした答えが替わっていなければ残っているとみなす', () => {

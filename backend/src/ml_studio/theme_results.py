@@ -240,7 +240,9 @@ def used_results(problem: str, question: Optional[Question]) -> set[str]:
     used = {
         item.id
         for item in (latest.evidence if latest else [])
-        if item.kind in MODEL_KINDS and item.problem == problem
+        if item.id is not None
+        and item.kind in MODEL_KINDS
+        and item.problem == problem
     }
 
     return used

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { resetScreenNames } from './lib/names'
-import type { Theme } from './lib/themes'
+import { madeOf, type Theme } from './lib/themes'
 import { ThemePage, type ThemeActions } from './ThemePage'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
@@ -117,7 +117,7 @@ describe('問いと答えの並び', () => {
   })
 
   it('元の問題が消えた根拠は, 残した文を出してリンクを付けない', async () => {
-    const evidence = conclusionOf().evidence.map((item) => ({
+    const evidence = madeOf(conclusionOf().evidence).map((item) => ({
       ...item,
       problem: { ...item.problem, missing: true },
     }))

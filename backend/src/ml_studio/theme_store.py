@@ -35,6 +35,7 @@ from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
+from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
     RATE_LINE,
@@ -831,14 +832,23 @@ def conclude(
     Raises
     ----------
     ThemeError
-        check_verdict と同じ場合
+        数の表が決まりに合わなければ 400 (refused_numbers). ほかは check_verdict
+        と同じ場合
     """
     check_verdict(question, data, needs_line)
+    refused = refused_numbers(question.kind, data.evidence)
+    if refused is not None:
+        raise ThemeError(400, refused)
     latest = question.latest()
     basis = current_basis(theme, question)
+    # どの道から確定しても, 確かめていない数だということが限界に残るように, ここで足す
+    limits = settled_limits(data.evidence, data.limits)
     question.conclusions.append(
         Conclusion(
-            **data.model_dump(exclude={"revision", "carries", "previous"}),
+            **data.model_dump(
+                exclude={"revision", "carries", "previous", "limits"}
+            ),
+            limits=limits,
             carried=carried,
             basis=basis,
             version=latest.version + 1 if latest else 1,
@@ -1113,12 +1123,13 @@ def used_evidence(question: Question) -> set[tuple[str, str, str]]:
     Returns
     ----------
     used: set[tuple[str, str, str]]
-        根拠の kind, id, problem の組
+        根拠の kind, id, problem の組 (元が段階のアプリに無い数の表は除く)
     """
     used = {
-        (item.kind, item.id, item.problem)
+        source
         for past in question.conclusions
         for item in past.evidence
+        if (source := item.source()) is not None
     }
 
     return used
