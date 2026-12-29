@@ -47,6 +47,7 @@ import {
   keptAnswer,
   measureBody,
   missingFrom,
+  nextMeasureOf,
   nextWayOf,
   outdatedOf,
   ownLimits,
@@ -1110,6 +1111,9 @@ describe('次の問いで測るものを替えるとき', () => {
     // 同じものに選び直したことも残す
     writeDraft(PROBLEM, draftOf({ nextText: '次', nextMeasure: null }))
     expect(readDraft(PROBLEM).touched).toEqual({ nextText: '次', nextMeasure: null })
+    // 形の違う値は読まない
+    writeDraft(PROBLEM, draftOf({ nextText: '次', nextMeasure: 3 as unknown as string }))
+    expect(readDraft(PROBLEM).touched).toEqual({ nextText: '次' })
     localStorage.clear()
   })
 
@@ -1173,5 +1177,17 @@ describe('次の問いで測るものを替えるとき', () => {
     expect(nextWayOf(lost, formWith(lost, back.choice))).toBe('question')
     expect(answerBody(lost, formWith(lost, back.choice))).toMatchObject({ with_problem: false })
     expect(nextWayOf(source, formWith(source, back.choice))).toBe('problem')
+    // 比べる相手のモデルが残っていなければ, 「別のもの」と同じに, 今の答えから始まる
+    const gone = asking({ problem: { id: PROBLEM, name: null, missing: true } })
+    expect(backStartOf(gone, formWith(gone, back.choice))).toBeNull()
+  })
+
+  it('次の問いを書いていなければ, 残っている選んだものは使わない', () => {
+    const source = asking()
+    const formWith = (nextText: string) =>
+      formFrom(source, draftOf({ nextText, nextMeasure: backChoiceOf().choice }))
+    expect(nextMeasureOf(formWith('次'))).toBe(backChoiceOf().choice)
+    expect(nextMeasureOf(formWith(' '))).toBeNull()
+    expect(backStartOf(source, formWith(' '))).toBeNull()
   })
 })

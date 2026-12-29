@@ -439,10 +439,15 @@ describe('評価に使う行の文', () => {
       '前の問題のデータから、評価に使う 598 行と、テーマのほかの評価に使う 600 行を除いた 1,802 行を引き継ぎました。',
     )
     // 別のものを測る問いには, 自分の評価に使う行がまだ無い
-    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null }
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, left: null }
     expect(passedText({ ...rows, dropped_rows: 600, unit: '件' })).toBe(
       '前の問題のデータから、テーマのほかの評価に使う 600 件を除いて引き継ぎました。',
     )
+    // 除けなかったものがあれば, その理由も続ける. 何も除いていなければ, 理由だけを出す
+    const left =
+      '評価「客数」に使う行を取り分けられなかったので、この問題のデータから除けませんでした。'
+    expect(passedText({ ...given, left })).toBe(`${passedText(given)}${left}`)
+    expect(passedText({ ...rows, dropped_rows: null, left, unit: '行' })).toBe(left)
   })
 
   it('どちらにも入れなかった行があるときだけ, 足しても元の行の数にならない理由を添える', () => {
@@ -585,6 +590,32 @@ describe('問いごとに違うものを測るとき', () => {
     expect(text(null, undecided)).toMatch(/^何で測るかは、まだ決まっていません。/)
   })
 
+  it('比べる相手の問題が消えていれば比べられないと出し, 引き継いだ前のモデルが残っていれば比べる', () => {
+    const gone = { id: PROBLEM, name: null, missing: true }
+    const text = (first: Partial<Question>) =>
+      measureText(
+        switchedThemeOf({ questions: [firstOf({ problem: gone, ...first }), switchedOf()] }),
+        switchedOf(),
+        backChoiceOf().choice,
+      )
+    const lost =
+      '「需要」の評価で測ります。1 つ目の問いのモデルを作った問題が消されているので、もう比べられません。'
+    const compared = '「需要」の評価で測り、1 つ目の問いのモデルと比べます。'
+    expect(text({})).toBe(lost)
+    // 問題の一覧を読めなければ, 消えたとは言わない
+    expect(text({ problem: { ...gone, missing: null } })).toBe(compared)
+    const carrying = (pick: 'new' | 'previous', missing: boolean) => ({
+      conclusions: [
+        conclusionOf({
+          carried: { pick, result: 'r0', problem: { id: 'p0', name: '前の需要', missing } },
+        }),
+      ],
+    })
+    expect(text(carrying('previous', false))).toBe(compared)
+    expect(text(carrying('previous', true))).toBe(lost)
+    expect(text(carrying('new', false))).toBe(lost)
+  })
+
   it('同じ文の次の問いは, 同じものを測るときだけ同じ問いとみなす', () => {
     const found = (choice: string | null, added: Partial<Question>) => {
       const theme = switchedThemeOf({ questions: [firstOf(), secondOf({ text: '次', ...added })] })
@@ -599,6 +630,37 @@ describe('問いごとに違うものを測るとき', () => {
     expect(found(OTHER, { evaluation: OTHER })).toBe(SECOND)
     expect(found(OTHER, { evaluation: null, evaluation_choice: OTHER })).toBe(SECOND)
     expect(found(OTHER, {})).toBeUndefined()
+  })
+
+  it('問題か答えで評価が付いた後も, 送ったものと同じ問いを見分ける', () => {
+    const found = (
+      question: Question,
+      choice: string | null,
+      added: Partial<Question>,
+      before: Question[] = [],
+    ) => {
+      const second = secondOf({ text: '次', ...added })
+      const theme = switchedThemeOf({ questions: [question, ...before, second] })
+      return followingWith(theme, question, '次', choice)?.id
+    }
+    const own = evaluationOf().id
+    // モデルを作らずに答えた問いは, 引き継いだものを自分の評価として持たない
+    const open = openOf({ next_choices: [newChoiceOf(), backChoiceOf({ choice: OTHER })] })
+    expect(found(open, null, { evaluation: own })).toBe(SECOND)
+    expect(found(open, null, { evaluation: OTHER })).toBeUndefined()
+    // 何で測るかが決まっていない問いからは, 答えて初めて評価ができる
+    const undecided = openOf({ next_choices: [backChoiceOf({ choice: OTHER })] })
+    expect(found(undecided, null, { evaluation: OTHER })).toBe(SECOND)
+    // 別のものを測る問いも, 答えを確定すると, 初めて使う評価を持つ
+    const first = firstOf({ next_choices: [newChoiceOf(), backChoiceOf({ choice: OTHER })] })
+    expect(found(first, 'new', { evaluation: OTHER })).toBe(SECOND)
+    expect(found(first, null, { evaluation: OTHER })).toBeUndefined()
+    // ほかの問いが先に使った評価は, 戻ったもの
+    expect(found(first, 'new', { evaluation: OTHER }, [switchedOf({ id: THIRD })])).toBeUndefined()
+    // 戻る先を選んだときは, その評価が付いた問いだけ
+    expect(found(first, OTHER, { evaluation: OTHER })).toBe(SECOND)
+    expect(found(first, '999999999999', { evaluation: OTHER })).toBeUndefined()
+    expect(found(first, OTHER, { evaluation: null, evaluation_choice: null })).toBeUndefined()
   })
 
   it('比べる相手の無い問いには, 前のモデルと同じ行で比べられるかを出さない', () => {

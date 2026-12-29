@@ -128,7 +128,7 @@ export interface ThemeLink {
   decidable: boolean
   /** この答えを前提にした次の問い (問題がまだ無いか消えていれば `problem` は null) */
   next: { text: string; problem: string | null } | null
-  /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を何も除いていなければ null) */
+  /** 問題を作ったときに, 前の問題から渡した行 (評価に使う行を除いておらず, 除けなかったものも無ければ null) */
   passed: PassedRows | null
   /** 問題を作ったときに, 前の問題で選んだモデルの定義を引き継げなかったか */
   uncarried: boolean
@@ -320,9 +320,10 @@ function toPassed(value: unknown, unit: unknown): ThemeLink['passed'] {
     rest_rows: countOf(value.rest_rows),
     excluded_rows: countOf(value.excluded_rows),
     dropped_rows: countOf(value.dropped_rows),
+    left: textOf(value.left),
   }
-  // 行を除けなかった問いでは, 理由だけが入る
-  return rows.evaluation_rows === null && rows.dropped_rows === null
+  // 前のモデルと同じ行で比べられない理由だけのときは, テーマの画面で伝える
+  return rows.evaluation_rows === null && rows.dropped_rows === null && rows.left === null
     ? null
     : { ...rows, unit: unit === '件' ? '件' : '行' }
 }

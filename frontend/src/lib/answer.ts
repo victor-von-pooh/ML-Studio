@@ -16,11 +16,15 @@ import type { Trials } from './trials'
 import {
   ANSWER_VERDICTS,
   MODEL_PICKS,
+  NEW_MEASURE,
   NEXT_WAYS,
   QUESTION_KINDS,
   choiceBody,
+  comparedText,
   evaluationChanges,
+  evaluationNameOf,
   followingWith,
+  isModelGone,
   keepsChoice,
   latestOf,
   linesOf,
@@ -466,6 +470,24 @@ export const askedOf = (source: AnswerSource): Question | null =>
 export const isUnsettled = (source: AnswerSource): boolean =>
   (askedOf(source)?.evaluation ?? null) === null
 
+/** 何で測るかが初めて決まる答えの, 次の問いで選べるもの (この答えを確定すると, 今の問題から始められる) */
+const FIRST_CHOICE: NextChoice = {
+  choice: NEW_MEASURE,
+  compares_with: null,
+  source: null,
+  start: { kind: 'carried', evaluation: null },
+}
+
+/** 次の問いの測り方として, この問いと同じもののほかに選べるもの */
+export function nextChoicesOf(source: AnswerSource): NextChoice[] {
+  if (source.theme === null || source.theme.evaluations.length === 0) return [FIRST_CHOICE]
+  return askedOf(source)?.next_choices ?? []
+}
+
+/** 次の問いの測り方として選んだもの (次の問いを書いていなければ null) */
+export const nextMeasureOf = ({ nextText, nextMeasure }: AnswerForm): MeasureChoice =>
+  nextText.trim() === '' ? null : nextMeasure
+
 /** 答えている問いを測る評価 (何で測るかがまだ決まっていなければ下書き) */
 export function evaluationOf(source: AnswerSource): EvaluationInput {
   const id = askedOf(source)?.evaluation
@@ -643,7 +665,7 @@ export function formOf(source: AnswerSource, draft: AnswerDraft): AnswerForm {
     form.kind = askedOf(source)?.kind ?? form.kind
   if (seenAt(draft, 'pick').result !== seenOf(source).result) form.pick = null
   // 書きかけに残ったものが, もう選べないことがある
-  form.nextMeasure = nextChoiceOf(askedOf(source), form.nextMeasure)?.choice ?? null
+  form.nextMeasure = nextChoiceOf(nextChoicesOf(source), form.nextMeasure)?.choice ?? null
   return isStale(source, draft, 'verdict') ? { ...form, verdict: null } : form
 }
 
@@ -1040,20 +1062,39 @@ export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource
   const made =
     evidenceOf(source).some((item) => item.kind === kind) ||
     (source.result !== null && !isAdding(source, form))
-  const origin = form.nextMeasure === null ? source.origin : source.new_origin
+  const origin = nextMeasureOf(form) === null ? source.origin : source.new_origin
   return made || origin?.id === source.problem.id ? null : origin
 }
 
+/** 前に使った評価に戻る次の問いの始まり方 (比べる相手の問いがいつもある) */
+type BackStart = NextChoice & { compares_with: string }
+
 /**
  * 前に使った評価に戻る次の問いの, 始まり方 (比べる相手が前提の側にあるので, この答えによらない)
+ *
+ * 比べる相手のモデルが残っていなければ, 「別のもの」と同じに, この答えから始まる
  *
  * @param source - 画面の元の値
  * @param form - 欄の値
  * @returns 始まり方 (この答えから始まるか, 比べる相手が無ければ null)
  */
-export function backStartOf(source: AnswerSource, form: AnswerForm): NextChoice | null {
-  const next = nextChoiceOf(askedOf(source), form.nextMeasure)
-  return next === null || next.compares_with === null ? null : next
+export function backStartOf(source: AnswerSource, form: AnswerForm): BackStart | null {
+  const { theme } = source
+  const next = nextChoiceOf(nextChoicesOf(source), nextMeasureOf(form))
+  if (theme === null || next === null || next.compares_with === null) return null
+  return isModelGone(theme, next.compares_with)
+    ? null
+    : { ...next, compares_with: next.compares_with }
+}
+
+/** 引き継ぐモデルの欄で選んだものが, 次の問いでどう使われるかの文 */
+export function carryText(source: AnswerSource, form: AnswerForm): string {
+  const { thing, made, passed } = wordsOf(source.policy)
+  const back = backStartOf(source, form)
+  if (source.theme !== null && back !== null)
+    return `次の問いは${evaluationNameOf(source.theme, back.choice)}に戻すので、ここで選んだ${thing}は使わずに、${comparedText(source.theme, back.compares_with)}`
+  const start = `次の問いは、選んだ${thing}を${made}問題の${passed}から始め`
+  return nextMeasureOf(form) === null ? `${start}て、選んだ${thing}と比べます。` : `${start}ます。`
 }
 
 /** 次の問いへの進み方 (引き継ぐ元の問題が全て消えていると, 問題は作れない) */
@@ -1202,11 +1243,12 @@ export const isKeptLimits = (sent: string[], latest: Conclusion, read: boolean):
  * @param now - 読み直した画面の元の値
  */
 export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSource): boolean {
+  const { theme } = now
   const question = askedOf(now)
   const latest = previousOf(now)
-  if (now.theme === null || question === null || latest === null) return false
+  if (theme === null || question === null || latest === null) return false
   // 初めての答えでは, 目指すことか測る項目も送っている
-  if ('goal' in sent && sent.goal !== now.theme.goal) return false
+  if ('goal' in sent && sent.goal !== theme.goal) return false
   if (sent.evaluation !== undefined && !sameValue(sent.evaluation.metric, evaluationOf(now).metric))
     return false
   if (!sameValue(askedValues(sent.question), askedValues(question))) return false
@@ -1226,7 +1268,7 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
     followingOf(now).some(
       (item) =>
         sameValue(askedValues(item), askedValues(next)) &&
-        keepsChoice(question, next.evaluation_choice ?? null, item),
+        keepsChoice(theme, question, next.evaluation_choice ?? null, item),
     )
   return answered && asked
 }

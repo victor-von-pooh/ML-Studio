@@ -364,8 +364,9 @@ function NextForm({
     measure: null as MeasureChoice,
   })
   // 足した問いの問題を, 後で作れるか
-  const makes = (nextChoiceOf(question, form.measure) ?? question).start !== null
-  const same = form.measure === null
+  const measure = nextChoiceOf(question.next_choices, form.measure)
+  const makes = (measure ?? question).start !== null
+  const same = measure === null
   const usable = form.kind === 'usable'
   const choose = form.kind === 'choose'
   const [busy, submit] = useSubmit(
@@ -374,7 +375,7 @@ function NextForm({
         text: form.text,
         kind: form.kind,
         evaluation: same ? question.evaluation : null,
-        ...choiceBody(form.measure),
+        ...choiceBody(measure?.choice ?? null),
         line: usable && same ? question.line : null,
         margin: choose && same ? question.margin : null,
         compare: choose ? linesOf(form.compare) : [],
@@ -419,7 +420,8 @@ function NextForm({
       <NextMeasureField
         theme={theme}
         question={question}
-        value={form.measure}
+        choices={question.next_choices}
+        chosen={form.measure}
         left={
           usable && question.line !== null
             ? '線'

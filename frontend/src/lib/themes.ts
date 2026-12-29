@@ -547,24 +547,28 @@ const excludedText = (count: number, unit: Unit) =>
  */
 export type PassedRows = Pick<
   Passed,
-  'evaluation_rows' | 'rest_rows' | 'excluded_rows' | 'dropped_rows'
+  'evaluation_rows' | 'rest_rows' | 'excluded_rows' | 'dropped_rows' | 'left'
 > & { unit: Unit }
 
 /**
- * 問題を作ったときに, 評価に使う行を除いて渡したことを文にする
+ * 問題を作ったときに, 評価に使う行を除いて渡したことと, 除けなかった理由を文にする
  *
  * 後でデータを替えても正しい文になるように, 作ったときのこととして書く
  *
  * @param passed - 渡した行の数
  */
 export function passedText(passed: PassedRows): string {
-  const { evaluation_rows, rest_rows, excluded_rows, dropped_rows, unit } = passed
+  const { evaluation_rows, rest_rows, excluded_rows, dropped_rows, left, unit } = passed
   const removed = [
     ...(evaluation_rows === null ? [] : [`評価に使う ${countText(evaluation_rows, unit)}`]),
     ...(dropped_rows === null ? [] : [`テーマのほかの評価に使う ${countText(dropped_rows, unit)}`]),
   ].join('と、')
   const rest = rest_rows === null ? '除いて' : `除いた ${countText(rest_rows, unit)}を`
-  return `前の問題のデータから、${removed}を${rest}引き継ぎました。${excludedText(excluded_rows ?? 0, unit)}`
+  const given =
+    removed === ''
+      ? ''
+      : `前の問題のデータから、${removed}を${rest}引き継ぎました。${excludedText(excluded_rows ?? 0, unit)}`
+  return `${given}${left ?? ''}`
 }
 
 /** 次の問いを足し直して, 前のモデルと同じ行で比べられるようにする手順 */
@@ -620,12 +624,27 @@ export function sourceEvaluation(
 /**
  * 次の問いの測り方として選んだものの, 次の問いの始まり方
  *
- * @param question - 次の問いの前提にする問い (まだテーマに無ければ null)
+ * @param choices - 選べるもの
  * @param choice - 選んだもの
  * @returns 始まり方 (この問いと同じか, もう選べないものなら null)
  */
-export const nextChoiceOf = (question: Question | null, choice: MeasureChoice): NextChoice | null =>
-  question?.next_choices.find((item) => item.choice === choice) ?? null
+export const nextChoiceOf = (choices: NextChoice[], choice: MeasureChoice): NextChoice | null =>
+  choices.find((item) => item.choice === choice) ?? null
+
+/**
+ * この問いと同じ測り方で次へ進んでも, 何で測るかがまだ決まらないか
+ *
+ * 問題の無い問いは, 答えを確定しても何で測るかが決まらない. 前の問いから引き継ぐものがあれば, 「別のもの」も選べる
+ */
+const isUndecided = (question: Question | null): boolean =>
+  question?.problem === null && nextChoiceOf(question.next_choices, NEW_MEASURE) === null
+
+/** 何で測るかが, 次の問いへ進んでもまだ決まらないことの文 */
+const UNDECIDED = '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
+
+/** 測り方を替えなければ, 次の問いを何で測るかの文 (`question` は, まだテーマに無ければ null) */
+export const sameMeasureText = (question: Question | null): string =>
+  isUndecided(question) ? UNDECIDED : '次の問いも、この問いと同じ測り方にします。'
 
 /** 評価の呼び方 (テーマの中に同じ名前の評価があれば, 初めに使った問いを添える) */
 export function evaluationNameOf(theme: Theme, id: string): string {
@@ -635,32 +654,51 @@ export function evaluationNameOf(theme: Theme, id: string): string {
   return doubled && used !== undefined ? `${name}（${questionNameOf(theme, used.id)}）` : name
 }
 
-/** 問いのモデルの呼び方 (方策を比べる問いなら「方策」) */
-function thingOf(theme: Theme, id: string): string {
+/**
+ * 問いのモデルを作った問題が消えていて, もう比べられないか
+ *
+ * 前のモデルを引き継ぐと答えた問いでは, そのモデルを作った問題が残っていれば比べられる
+ */
+export function isModelGone(theme: Theme, id: string): boolean {
+  const question = theme.questions.find((item) => item.id === id)
+  const carried = question === undefined ? null : latestOf(question)?.carried
+  if (carried?.pick === 'previous' && carried.problem.missing !== true) return false
+  return question?.problem?.missing === true
+}
+
+/** 問いのモデル (方策を比べる問いなら方策) と比べるか, もう比べられないかの文 */
+export function comparedText(theme: Theme, id: string): string {
   const question = theme.questions.find((item) => item.id === id)
   const evaluation = theme.evaluations.find((item) => item.id === question?.evaluation)
-  return wordsOf(evaluation !== undefined && runsPolicies(evaluation)).thing
+  const { thing, made } = wordsOf(evaluation !== undefined && runsPolicies(evaluation))
+  const model = `${questionNameOf(theme, id)}の${thing}`
+  return isModelGone(theme, id)
+    ? `${model}を${made}問題が消されているので、もう比べられません。`
+    : `${model}と比べます。`
 }
 
 /**
  * 次の問いの測り方の欄に出す, 選んだもので次の問いがどうなるかの文
  *
- * @param theme - テーマ
- * @param question - 次の問いの前提にする問い
+ * @param theme - テーマ (まだ無ければ null)
+ * @param question - 次の問いの前提にする問い (まだテーマに無ければ null)
  * @param choice - 選んだもの
  */
-export function measureText(theme: Theme, question: Question, choice: MeasureChoice): string {
-  const next = nextChoiceOf(question, choice)
-  if (next === null)
-    return question.evaluation_choice === NEW_MEASURE && question.problem === null
-      ? '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
-      : '測る項目と、評価に使うデータを替えません。'
-  if (next.choice === NEW_MEASURE)
+export function measureText(
+  theme: Theme | null,
+  question: Question | null,
+  choice: MeasureChoice,
+): string {
+  if (choice === NEW_MEASURE)
     return '前のモデルとは比べません。何で測るかは、次の問いの答えを決めるときに決めます。'
+  const next = nextChoiceOf(question?.next_choices ?? [], choice)
+  if (theme === null || next === null)
+    return isUndecided(question) ? UNDECIDED : '測る項目と、評価に使うデータを替えません。'
   const name = evaluationNameOf(theme, next.choice)
-  return next.compares_with === null
-    ? `${name}で測ります。この問いまでに同じ評価で測ったモデルが無いので、前のモデルとは比べません。`
-    : `${name}で測り、${questionNameOf(theme, next.compares_with)}の${thingOf(theme, next.compares_with)}と比べます。`
+  if (next.compares_with === null)
+    return `${name}で測ります。この問いまでに同じ評価で測ったモデルが無いので、前のモデルとは比べません。`
+  const gone = isModelGone(theme, next.compares_with)
+  return `${name}で${gone ? '測ります。' : '測り、'}${comparedText(theme, next.compares_with)}`
 }
 
 /**
@@ -675,23 +713,36 @@ export function switchedText(theme: Theme, question: Question): string | null {
   if (from === null || (problem === null && latestOf(question) !== null)) return null
   const before = questionNameOf(theme, from)
   const changed = `${before}とは測るものが違うので、${before}の値とは比べられません。`
-  return compared === null
-    ? changed
-    : `${changed}${questionNameOf(theme, compared)}と同じ測り方に戻したので、${questionNameOf(theme, compared)}の${thingOf(theme, compared)}と比べます。`
+  if (compared === null) return changed
+  const back = isModelGone(theme, compared) ? '戻しましたが' : '戻したので'
+  return `${changed}${questionNameOf(theme, compared)}と同じ測り方に${back}、${comparedText(theme, compared)}`
 }
 
 /**
  * 送った次の問いの測り方が, 足された問いに残っているか
  *
+ * 足された問いに問題を付けるか, 答えを確定すると, 選んだものの代わりに評価が付く. 前の問いと違うものかは,
+ * 前の問いから選べるものにあるかで見分ける
+ *
+ * @param theme - 足した後のテーマ
  * @param question - 次の問いの前提にした問い (足した後のもの)
  * @param choice - 送ったもの
  * @param added - 足された問い
  */
-export function keepsChoice(question: Question, choice: MeasureChoice, added: Question): boolean {
-  const heldBy = (item: Question) => item.evaluation ?? item.evaluation_choice
-  const held = heldBy(added)
-  // 前の問いと同じなら, 問題を付けるまで何も残らないことがある
-  return held === choice || (choice === null && held === heldBy(question))
+export function keepsChoice(
+  theme: Theme,
+  question: Question,
+  choice: MeasureChoice,
+  added: Question,
+): boolean {
+  const { evaluation } = added
+  const held = evaluation ?? added.evaluation_choice
+  if (held === choice) return true
+  const differs = nextChoiceOf(question.next_choices, held) !== null
+  if (choice === null) return !differs || isUndecided(question)
+  // 別のものを測ると決めた問いは, 答えを確定すると, 初めて使う評価を持つ
+  const first = theme.questions.find((item) => item.evaluation === evaluation)
+  return choice === NEW_MEASURE && evaluation !== null && differs && first === added
 }
 
 /** 選んだ測り方を, 次の問いの送る形にする (前の問いと同じなら送らない) */
@@ -718,7 +769,7 @@ export const followingWith = (
     (item) =>
       item.text === text.trim() &&
       item.premises.some((premise) => premise.question === question.id) &&
-      keepsChoice(question, choice, item),
+      keepsChoice(theme, question, choice, item),
   )
 
 /** 今の評価に使う行を除いたデータを渡した問いか */

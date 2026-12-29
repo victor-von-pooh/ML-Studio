@@ -14,9 +14,14 @@ import {
 } from './problems.ts'
 import { answerSuccess, solve, writeMembers } from './solve.ts'
 
-/** テーマの評価のうち, 使う行のファイル */
-interface Held {
+/** テーマのうち, このテストで見る所 */
+interface Shown {
   evaluations: { data: { source: string } }[]
+  questions: {
+    evaluation: string | null
+    evaluation_choice: string | null
+    source: { problem: { id: string } } | null
+  }[]
 }
 
 /** CSV の, 列の名前を除いた行 */
@@ -29,11 +34,23 @@ function dataOf(id: string) {
   return rowsOf(`${folder}/${file}`)
 }
 
-/** テーマの評価に使う行を, 評価の順に読む */
-async function heldRows(page: Page, id: string) {
+/** 問題が付いているテーマを読む */
+async function themeOf(page: Page, id: string) {
   const response = await page.request.get(`/api/studio/problems/${id}/answer`)
-  const { theme } = (await response.json()) as { theme: Held }
-  return theme.evaluations.map(({ data }) => rowsOf(data.source))
+  return ((await response.json()) as { theme: Shown }).theme
+}
+
+/** テーマの評価に使う行を, 評価の順に読む */
+const heldRows = async (page: Page, id: string) =>
+  (await themeOf(page, id)).evaluations.map(({ data }) => rowsOf(data.source))
+
+/** テーマの問い */
+const questionsOf = async (page: Page, id: string) => (await themeOf(page, id)).questions
+
+/** 問題のデータに, 評価に使う行がいくつ入っているかを, 評価の順に数える */
+function leakedRows(id: string, held: string[][]) {
+  const learned = new Set(dataOf(id))
+  return held.map((rows) => rows.filter((row) => learned.has(row)).length)
 }
 
 /** 新しくできた問題の設定が開くまで待ち, その問題の識別子を返す */
@@ -70,7 +87,7 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   const change = page.getByRole('button', { name: '測り方を替える' })
   const measures = page.getByRole('group', { name: '次の問いの測り方' })
 
-  // 1. 1 つ目のモデルを作り, accuracy で答えを確定する. 評価がまだ無いので, 測り方を替える欄は出ない
+  // 1. 1 つ目のモデルを作り, accuracy で測る
   await openProblemStage(page)
   writeMembers(`${SAMPLE_DATA}/measures.csv`, 900)
   const opened = await openSample(page, '解約の引き止め', 'measures.csv', [
@@ -85,21 +102,25 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   await expect(headline).toContainText('accuracy は', { timeout: 60_000 })
   const value = /\d\.\d+/.exec(await headline.innerText())![0]
   await page.getByRole('textbox', { name: '線', exact: true }).fill('0.01')
+  await expect(change).toHaveCount(0)
+
+  // 2. 初めての答えと一緒に, 別のものを測る次の問いへ進む. 戻る先はまだ無く, 「テーマ」の語も出ない
   const second = `解約する人を見つけられるか ${opened}`
   await text.fill(second)
-  await expect(page.getByRole('button', { name: '確定して次の問いへ進む' })).toBeVisible()
-  await expect(change).toHaveCount(0)
-  await text.fill('')
-  await page.getByRole('button', { name: '確定する' }).click()
-  await page.waitForURL(/\/themes\/[0-9a-f]{12}(\?.*)?$/)
-
-  // 2. 答えを確定した問いから, 別のものを測る次の問いへ進む
-  await page.goto(`/themes/next?project=${opened}`)
-  await text.fill(second, STAGE_SHOWN)
+  await expect(page.getByText('次の問いも、この問いと同じ測り方にします。')).toBeVisible()
   await change.click()
+  await expect(measures.getByRole('radio')).toHaveCount(2)
   await measures.getByRole('radio', { name: '別のものを測る' }).check()
-  await page.getByRole('button', { name: '次の問いへ進む' }).click()
+  await expect(page.getByText('次の問いにも、この線を引き継ぎます。')).toHaveCount(0)
+  await expect(page.getByRole('main').last()).not.toContainText('テーマ')
+  await page.getByRole('button', { name: '確定して次の問いへ進む' }).click()
   const next = await nextProblem(page, [opened])
+  const asked = await questionsOf(page, next)
+  expect(asked.map((item) => [item.evaluation === null, item.evaluation_choice])).toEqual([
+    [false, null],
+    [true, 'new'],
+  ])
+  expect(asked[1]!.source?.problem.id).toBe(opened)
 
   // 1 つ目の評価に使う行は, 測るものが違っても, 学習に使わないように除いてある
   await page.goto(`/overview?project=${next}`)
@@ -130,8 +151,7 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   const last = await nextProblem(page, [opened, next])
   const held = await heldRows(page, last)
   expect(held).toHaveLength(2)
-  const learned = new Set(dataOf(last))
-  expect(held.map((rows) => rows.filter((row) => learned.has(row)).length)).toEqual([0, 0])
+  expect(leakedRows(last, held)).toEqual([0, 0])
 
   // 5. 3 つ目のモデルを, 1 つ目の問いのモデルと, 1 つ目の評価の行で比べる
   await solveNext(page, last, third)
@@ -156,5 +176,15 @@ test('別のものを測る次の問いへ進み, その次の問いで前の評
   await expect(page.getByTestId('theme-evaluation')).toHaveCount(2)
   await expect(page.getByTestId('question-left')).toHaveCount(0)
   await expect(page.getByTestId('theme-question').getByText('見直しが必要です')).toHaveCount(0)
+
+  // 7. 答えを確定した 1 つ目の問いからも, 別のものを測る問いをもう 1 つ足せる. 後からできた評価の行も入らない
+  await page.goto(`/themes/next?project=${opened}`)
+  await text.fill(`いつ解約するか ${opened}`, STAGE_SHOWN)
+  await change.click()
+  await expect(measures.getByRole('radio')).toHaveCount(3)
+  await measures.getByRole('radio', { name: '別のものを測る' }).check()
+  await page.getByRole('button', { name: '次の問いへ進む' }).click()
+  const branch = await nextProblem(page, [opened, next, last])
+  expect(leakedRows(branch, held)).toEqual([0, 0])
   expect(errors).toEqual([])
 })

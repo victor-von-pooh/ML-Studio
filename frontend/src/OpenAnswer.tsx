@@ -97,7 +97,7 @@ export function OpenAnswerForm({
   const [short, setShort] = useState(asking && same)
   if (short && !same) setShort(false)
   const asks = form.nextText.trim() !== ''
-  const measure = nextChoiceOf(question, form.nextMeasure)
+  const measure = nextChoiceOf(question.next_choices, form.nextMeasure)
   const making = makingText(theme, measure ?? question, '次の問い')
   // 引き継ぐ元の問題が全て消えていると, 問題は作れない
   const way = making === null ? 'question' : wayOf(form)
@@ -268,7 +268,8 @@ export function OpenAnswerForm({
             <NextMeasureField
               theme={theme}
               question={question}
-              value={measure?.choice ?? null}
+              choices={question.next_choices}
+              chosen={form.nextMeasure}
               left={form.nextKind === 'usable' && question.line !== null ? '線' : null}
               disabled={busy}
               onChange={(nextMeasure) => change({ nextMeasure })}

@@ -10,9 +10,12 @@ import {
   QUESTION_KINDS,
   evaluationNameOf,
   measureText,
+  nextChoiceOf,
+  sameMeasureText,
   type Again,
   type AnswerVerdict,
   type MeasureChoice,
+  type NextChoice,
   type NextWay,
   type Question,
   type QuestionKind,
@@ -187,21 +190,24 @@ export function NextWayField({
  *
  * @param theme - テーマ (まだ無ければ null)
  * @param question - 次の問いの前提にする問い (まだテーマに無ければ null)
- * @param value - 選んだもの
+ * @param choices - この問いと同じもののほかに選べるもの (無ければ欄を出さない)
+ * @param chosen - 使う人が選んだもの (もう選べないものが, 書きかけに残っていることがある)
  * @param left - 測るものを替えると次の問いに引き継がないもの (「線」など. 無ければ null)
  * @param disabled - 送っている間か (選び直しても送られないので, 選べないようにする)
  */
 export function NextMeasureField({
   theme,
   question,
-  value,
+  choices,
+  chosen,
   left,
   disabled,
   onChange,
 }: {
   theme: Theme | null
   question: Question | null
-  value: MeasureChoice
+  choices: NextChoice[]
+  chosen: MeasureChoice
   left: string | null
   disabled: boolean
   onChange: (value: MeasureChoice) => void
@@ -215,30 +221,40 @@ export function NextMeasureField({
     if (opened && pressed.current)
       root.current?.querySelector<HTMLElement>('input:checked')?.focus()
   }, [opened])
-  // 何で測るかを決めた問いがまだ無ければ, 替えるものも無い
-  if (theme === null || question === null || question.next_choices.length === 0) return null
+  if (choices.length === 0) return null
+  const value = nextChoiceOf(choices, chosen)?.choice ?? null
+  const reset = chosen !== null && value === null && (
+    <p role="status" className="text-[15px] text-ink">
+      選んでいた測り方はもう使えないので、この問いと同じに戻しました。
+    </p>
+  )
   if (!opened && value === null)
     return (
-      <p className="flex flex-wrap gap-x-2 text-[15px] text-ink-2">
-        次の問いも、この問いと同じ測り方にします。
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => {
-            pressed.current = true
-            setOpened(true)
-          }}
-          className={LINK}
-        >
-          測り方を替える
-        </button>
-      </p>
+      <>
+        {reset}
+        <p className="flex flex-wrap gap-x-2 text-[15px] text-ink-2">
+          {sameMeasureText(question)}
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              pressed.current = true
+              setOpened(true)
+            }}
+            className={LINK}
+          >
+            測り方を替える
+          </button>
+        </p>
+      </>
     )
   const nameOfChoice = (choice: string) =>
-    choice === NEW_MEASURE ? '別のものを測る' : `${evaluationNameOf(theme, choice)}に戻す`
-  const choices: [MeasureChoice, string][] = [
+    choice === NEW_MEASURE || theme === null
+      ? '別のものを測る'
+      : `${evaluationNameOf(theme, choice)}に戻す`
+  const options: [MeasureChoice, string][] = [
     [null, 'この問いと同じ'],
-    ...question.next_choices.map(({ choice }): [string, string] => [choice, nameOfChoice(choice)]),
+    ...choices.map(({ choice }): [string, string] => [choice, nameOfChoice(choice)]),
   ]
   return (
     <fieldset
@@ -248,8 +264,9 @@ export function NextMeasureField({
       aria-describedby={`${id}-hint`}
     >
       <legend className="mb-1.5 text-[15px] font-bold text-ink">次の問いの測り方</legend>
+      {reset}
       <div className="flex flex-wrap gap-2">
-        {choices.map(([choice, label]) => (
+        {options.map(([choice, label]) => (
           <Choice
             key={choice}
             name={id}

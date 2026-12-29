@@ -3,6 +3,7 @@ import themeNames from '../test/theme-names.json'
 import {
   FIRST,
   NEXT_PROBLEM,
+  OTHER,
   PROBLEM,
   RESULT,
   SECOND,
@@ -334,6 +335,12 @@ describe('これから付ける問題', () => {
     expect(held({ ...carriedOf(), source: null })).toBe(id)
     expect(held({})).toBeUndefined()
     expect(held({ start: null })).toBeUndefined()
+    // 元の問いの評価と, 戻る先の評価が違うとき
+    const both = theme()
+    both.evaluations.push(evaluationOf({ id: OTHER }))
+    const back = { ...carriedOf(), start: { kind: 'carried', evaluation: OTHER } } as const
+    expect(sourceEvaluation(both, back)?.id).toBe(id)
+    expect(sourceEvaluation(both, { ...back, source: null })?.id).toBe(OTHER)
   })
 
   it('問いに評価が無くても, 引き継ぐ評価で行を取り分けることが分かる', () => {

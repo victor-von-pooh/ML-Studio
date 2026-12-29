@@ -4346,6 +4346,19 @@ describe('答えを確定して次の問いへ進む', () => {
     )
   })
 
+  it('ほかの評価に使う行を除けなかった問題では, データの所にその理由を出す', async () => {
+    mockProblems([second])
+    const left =
+      '評価「客数」に使う行のファイルが、消えたか変わっているので、この問題のデータから除けませんでした。'
+    const rows = { evaluation_rows: null, rest_rows: null, excluded_rows: null, reason: null }
+    const theme = { ...link, order: 2, next: null, passed: { ...rows, dropped_rows: null, left } }
+    const body = { ...derivedOverview(NEXT), name: second.name, theme }
+    studio.byId[NEXT] = { status: 200, body }
+    window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+    render(<Shell />)
+    expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(left)
+  })
+
   it('画像や音声のフォルダから作った問題では, 引き継いだ数を「件」で出す', async () => {
     mockProblems([second])
     const passed = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, reason: null }

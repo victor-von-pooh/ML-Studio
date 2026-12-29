@@ -218,7 +218,7 @@ export function openBody(question: Question, form: OpenForm, texts: NameTable) {
   const text = form.nextText.trim()
   const kind = form.nextKind
   // 書きかけに残ったものが, もう選べないことがある
-  const measure = nextChoiceOf(question, form.nextMeasure)?.choice ?? null
+  const measure = nextChoiceOf(question.next_choices, form.nextMeasure)?.choice ?? null
   return {
     question: {
       text: question.text,

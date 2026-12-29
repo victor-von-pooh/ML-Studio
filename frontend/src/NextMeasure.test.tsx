@@ -24,6 +24,7 @@ import {
   openOf,
   openThemeOf,
   returnedOf,
+  secondOf,
   sourceOf,
   switchedOf,
   switchedThemeOf,
@@ -39,6 +40,8 @@ const OPENED = '次の問いの測り方'
 const SAME = 'この問いと同じ'
 const NEW = '別のものを測る'
 const BACK = '「需要」の評価に戻す'
+const UNDECIDED = '何で測るかは、まだ決まっていません。次の問いの答えを決めるときに決めます。'
+const RESET = '選んでいた測り方はもう使えないので、この問いと同じに戻しました。'
 
 const answered = (changed: Partial<Answered> = {}): Answered => ({
   theme: themeOf(),
@@ -150,17 +153,94 @@ afterEach(() => {
 })
 
 describe('答えを決める画面で, 次の問いの測り方を選ぶ', () => {
-  it('何で測るかを決めた問いがまだ無ければ, 選ぶ欄を出さない', async () => {
-    const { unmount } = await openAnswer([sourceOf()])
-    write('次の問い', '天気を足すと誤差が下がるか')
+  it('初めての答えでも, 次の問いを書いたときだけ, 別のものを測ると選べる', async () => {
+    const theme = themeOf({ questions: [firstOf()] })
+    const { sent, actions } = await openAnswer([sourceOf()], [[201, answered({ theme })]])
     expect(isUntouched()).toBe(true)
     expect(document.body).not.toHaveTextContent('測り方')
-    unmount()
-    // 問題の無い問いから始めたテーマで, 初めて測るものを決める問題も同じ
+    write('次の問い', '来る人の数も当たるか')
+    expect(screen.getByText('次の問いも、この問いと同じ測り方にします。')).toBeInTheDocument()
+    change()
+    // 前に使ったものはまだ無いので, 戻る先は並ばない
+    expect(labels()).toEqual([SAME, NEW])
+    expect(field()).toHaveAccessibleDescription('測る項目と、評価に使うデータを替えません。')
+    choose(NEW)
+    expect(screen.getByText(/^今の問題の設定、データ、/)).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('テーマ')
+    write('線', '0.5')
+    expect(field()).toHaveAccessibleDescription(/この問いの線は引き継ぎません。$/)
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    expect(sent[0]!.body).toMatchObject({
+      goal: '売り切れを減らす',
+      question: { line: 0.5 },
+      next_question: { line: null, evaluation_choice: 'new' },
+    })
+  })
+
+  it('問題の無い問いから始めたテーマでも, 初めて測るものを決める答えから選べる', async () => {
     const made = openOf({ problem: { id: PROBLEM, name: '需要', missing: false }, start: null })
     await openAnswer([sourceOf({ theme: openThemeOf({ questions: [made] }), question: FIRST })])
-    write('次の問い', '次')
     expect(isUntouched()).toBe(true)
+    write('次の問い', '次')
+    // この答えで何で測るかが決まるので, まだ決まっていないとは出さない
+    expect(screen.getByText('次の問いも、この問いと同じ測り方にします。')).toBeInTheDocument()
+    change()
+    expect(labels()).toEqual([SAME, NEW])
+    expect(screen.queryByText(RESET)).toBeNull()
+  })
+
+  it('初めての答えの返事が届かなくても, 選んだもののまま, 送った次の問いへ進む', async () => {
+    const store = stubAnswers()
+    const { actions } = await showAnswer()
+    write('次の問い', '次')
+    change()
+    choose(NEW)
+    store.silent = true
+    press('確定して次の問いへ進む')
+    await screen.findByText(/返事がありません/)
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(actions.onNext).toHaveBeenCalledWith(NEXT_PROBLEM))
+    const added = store.source.theme!.questions.slice(1)
+    expect(added).toEqual([expect.objectContaining({ text: '次', evaluation_choice: 'new' })])
+  })
+
+  it('測り方を替えると, 線を引き継ぐとも, 書いた項目を次の問いで比べられないとも出さない', async () => {
+    const accuracy = { name: 'accuracy', better: 'higher', label: 'accuracy', note: null } as const
+    await openAnswer([sourceOf({ metrics: [accuracy] })])
+    write('線', '0.5')
+    const line = '次の問いにも、この線を引き継ぎます。'
+    const unmeasured = '書いた項目は自動では測れないので、線に届いたかを確かめられません。'
+    const both = `${unmeasured}次の問いで、前のモデルと同じ行で比べることもできません。`
+    for (const text of [line, both]) expect(screen.getByText(text)).toBeInTheDocument()
+    write('次の問い', '次')
+    change()
+    choose(NEW)
+    expect(screen.queryByText(line)).toBeNull()
+    expect(screen.getByRole('textbox', { name: '線' })).not.toHaveAccessibleDescription()
+    expect(screen.getByText(unmeasured)).toBeInTheDocument()
+    // 次の問いを消せば, 測り方も替えない
+    write('次の問い', '')
+    for (const text of [line, both]) expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it('測り方を替えると, 次の問いでも同じクラスで比べるとは出さない', async () => {
+    const classes = [
+      { value: '1', name: 'きず' },
+      { value: '2', name: '2' },
+    ]
+    const iou = { name: 'iou', better: 'higher', label: 'IoU', note: null, classes } as const
+    const { draft } = sourceOf()
+    const metric = { name: 'iou', better: 'higher', positive: classes[0]! } as const
+    const evaluation = { ...draft.evaluation, metric }
+    await openAnswer([sourceOf({ metrics: [{ ...iou }], draft: { ...draft, evaluation } })])
+    const chosen = screen.getByRole('combobox', { name: '測るクラス' })
+    const hint = 'モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。'
+    expect(chosen).toHaveAccessibleDescription(`${hint}次の問いでも、同じクラスで比べます。`)
+    write('次の問い', '次')
+    change()
+    choose(NEW)
+    expect(chosen).toHaveAccessibleDescription(hint)
   })
 
   it('次の問いを書くと 1 行だけを出し, 替えなければ送る中身も変わらない', async () => {
@@ -238,6 +318,56 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
     })
   })
 
+  it('気にしない差の範囲も, 測り方を替えたら引き継がない', async () => {
+    const question = firstOf({ kind: 'choose', line: null, margin: 0.1, compare: ['A', 'B'] })
+    const { sent } = await openAnswer([firstSource({ questions: [question] })])
+    write('次の問い', '次')
+    choose('どれにするか')
+    const [, compared] = screen.getAllByRole('textbox', { name: '比べるもの' })
+    fireEvent.change(compared!, { target: { value: 'A' } })
+    change()
+    choose(NEW)
+    expect(field()).toHaveAccessibleDescription(/この問いの気にしない差の範囲は引き継ぎません。$/)
+    press('確定して次の問いへ進む')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({
+      question: { margin: 0.1 },
+      next_question: { kind: 'choose', margin: null, evaluation_choice: 'new' },
+    })
+  })
+
+  it('比べる相手のモデルの問題が消えていれば, 比べられないと出し, 今の問題から始める', async () => {
+    const gone = { id: NEXT_PROBLEM, name: null, missing: true }
+    const now = { id: PROBLEM, name: '需要', missing: false }
+    const { sent } = await openAnswer([
+      secondSource([newChoiceOf(), { ...backOf(), source: { question: SECOND, problem: now } }], {
+        questions: [firstOf({ problem: gone }), switchedOf({ problem: now })],
+      }),
+    ])
+    write('次の問い', '次')
+    change()
+    choose(BACK)
+    expect(field()).toHaveAccessibleDescription(
+      '「需要」の評価で測ります。1 つ目の問いのモデルを作った問題が消されているので、もう比べられません。この問いの線は引き継ぎません。',
+    )
+    expect(screen.getByText(/^今の問題の設定、データ、/)).toBeInTheDocument()
+    expect(screen.queryByText(/今の問題で変えたデータや設定は引き継ぎません/)).toBeNull()
+    press('次の問いへ進む')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).not.toHaveProperty('with_problem')
+  })
+
+  it('元の問題が今の問題なら, 前の問題と書かない', async () => {
+    const now = { id: PROBLEM, name: '需要', missing: false }
+    const back = { ...backOf(), source: { question: SECOND, problem: now } }
+    await openAnswer([secondSource([newChoiceOf(), back])])
+    write('次の問い', '次')
+    change()
+    choose(BACK)
+    expect(screen.getByText(/^今の問題の設定、データ、/)).toBeInTheDocument()
+    expect(screen.queryByText(/今の問題で変えたデータや設定は引き継ぎません/)).toBeNull()
+  })
+
   it('戻る先のモデルの問題が残っていなければ, 問いだけを足す', async () => {
     const { sent, actions } = await openAnswer(
       [secondSource([newChoiceOf(), { ...backOf(), source: null, start: null }])],
@@ -258,6 +388,7 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
     write('次の問い', '次')
     change()
     choose(BACK)
+    expect(screen.queryByText(RESET)).toBeNull()
     first.unmount()
     const again = await openAnswer([secondSource()])
     // 選んだものがすぐ分かるように, 欄は開いておく
@@ -269,6 +400,12 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
     await openAnswer([secondSource([newChoiceOf()])])
     expect(screen.getByRole('button', { name: '測り方を替える' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '次の問い' })).toHaveValue('次')
+    // 黙って戻さず, 選び直すまで伝える
+    expect(screen.getByText(RESET)).toBeInTheDocument()
+    change()
+    expect(screen.getByText(RESET)).toBeInTheDocument()
+    choose(NEW)
+    expect(screen.queryByText(RESET)).toBeNull()
   })
 
   it('送っている間は選べず, 断られても選んだものを残してやり直せる', async () => {
@@ -292,6 +429,14 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
       expect.objectContaining({ evaluation_choice: 'new' }),
       expect.objectContaining({ evaluation_choice: 'new' }),
     ])
+  })
+
+  it('送っている間は, 測り方を替える欄を開けない', async () => {
+    await openAnswer([firstSource()], [new Promise<Answer>(() => {})])
+    write('次の問い', '次')
+    expect(screen.getByRole('button', { name: '測り方を替える' })).toBeEnabled()
+    press('次の問いへ進む')
+    expect(screen.getByRole('button', { name: '測り方を替える' })).toBeDisabled()
   })
 
   it('返事が届かなかっただけなら, 選んだもののまま, 送った次の問いへ進む', async () => {
@@ -358,6 +503,16 @@ describe('答えを決める画面で, 次の問いの測り方を選ぶ', () =>
       screen.getByText(/^2 つ目の問いとは測るものが違うので、.+1 つ目の問いのモデルと比べます。$/),
     ).toBeInTheDocument()
   })
+
+  it('戻った先のモデルの問題が消えていれば, 答えの画面でも, もう比べられないことを出す', async () => {
+    const asked = returnedOf({ problem: { id: PROBLEM, name: '天気を足す', missing: false } })
+    const gone = firstOf({ problem: { id: 'x', name: null, missing: true } })
+    const theme = switchedThemeOf({ questions: [gone, switchedOf(), asked] })
+    await openAnswer([sourceOf({ theme, question: THIRD })])
+    expect(
+      screen.getByText(/1 つ目の問いのモデルを作った問題が消されているので、もう比べられません。$/),
+    ).toBeInTheDocument()
+  })
 })
 
 describe('テーマの画面', () => {
@@ -372,6 +527,37 @@ describe('テーマの画面', () => {
       '2 つ目の問いとは測るものが違うので、2 つ目の問いの値とは比べられません。1 つ目の問いと同じ測り方に戻したので、1 つ目の問いのモデルと比べます。',
     )
     expect(screen.getByText(/違う測り方の値は比べられません。/)).toBeInTheDocument()
+  })
+
+  it('戻った先のモデルの問題が消えていれば, もう比べられないことを出す', async () => {
+    const gone = firstOf({ problem: { id: PROBLEM, name: null, missing: true } })
+    await openTheme([switchedThemeOf({ questions: [gone, switchedOf(), returnedOf()] })])
+    expect(within(cards()[2]!).getByTestId('question-switched')).toHaveTextContent(
+      '2 つ目の問いとは測るものが違うので、2 つ目の問いの値とは比べられません。1 つ目の問いと同じ測り方に戻しましたが、1 つ目の問いのモデルを作った問題が消されているので、もう比べられません。',
+    )
+  })
+
+  it('問題を作る間, 取り分ける行は, 元の問題の評価のデータの数え方で伝える', async () => {
+    const asked = returnedOf({ problem: null, ...newChoiceOf(), start: backChoiceOf().start })
+    const source = newChoiceOf().source
+    const [first, second] = switchedThemeOf().evaluations
+    const theme = switchedThemeOf({
+      // 測るものは 1 つ目の評価に戻るが, 行を取り分ける元は 2 つ目の問いの問題
+      evaluations: [first!, { ...first!, id: second!.id, name: second!.name }],
+      units: { [first!.id]: '行', [OTHER]: '件' },
+      questions: [
+        firstOf(),
+        switchedOf(),
+        { ...asked, source: { question: SECOND, problem: source!.problem } },
+      ],
+    })
+    await openTheme([theme], {
+      [`POST /themes/${THEME}/questions/${THIRD}/problem`]: [new Promise<Answer>(() => {})],
+    })
+    press('この問いの問題を作る')
+    expect(
+      screen.getByText(/^前のモデルが使っていないデータを、評価用に取り分けています。/),
+    ).toBeInTheDocument()
   })
 
   it('ほかの評価に使う行を除けなかった問いに, その理由を出す', async () => {
@@ -441,6 +627,83 @@ describe('テーマの画面', () => {
   })
 })
 
+describe('テーマの画面で, 問題の消えた問いから次の問いを足す', () => {
+  const ADD = `POST /themes/${THEME}/questions`
+  const lostOf = (changed: Partial<Question> = {}) =>
+    switchedOf({
+      problem: { id: NEXT_PROBLEM, name: null, missing: true },
+      start: { kind: 'carried', evaluation: OTHER },
+      ...changed,
+    })
+  const openForm = async (question: Question, replies: Record<string, never[] | Answer[]> = {}) => {
+    const opened = await openTheme([switchedThemeOf({ questions: [firstOf(), question] })], replies)
+    press('次の問いを足す')
+    write('次の問い', '次')
+    return opened
+  }
+
+  it('気にしない差の範囲は, 同じ測り方のときだけ引き継ぐ', async () => {
+    const asked = lostOf({ kind: 'choose', line: null, margin: 0.1, compare: ['A', 'B'] })
+    const refused: Answer = [400, { detail: '問いを足せませんでした。' }]
+    const { sent } = await openForm(asked, { [ADD]: [refused] })
+    press('足す')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toMatchObject({ margin: 0.1, evaluation: OTHER })
+    await screen.findByText('問いを足せませんでした。')
+    change()
+    choose(NEW)
+    expect(field()).toHaveAccessibleDescription(/この問いの気にしない差の範囲は引き継ぎません。$/)
+    press('足す')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]!.body).toMatchObject({ margin: null, evaluation: null })
+  })
+
+  it('問題を後で作れるかは, 選んだものの元の問題で決める', async () => {
+    const unmakable = /^前の問題が残っていないので、次の問いの問題は作れません。/
+    const gone = { ...newChoiceOf(), source: null, start: null }
+    await openForm(lostOf({ next_choices: [gone, backChoiceOf()] }))
+    const text = screen.getByRole('textbox', { name: '次の問い' })
+    expect(text).not.toHaveAccessibleDescription(unmakable)
+    change()
+    choose(NEW)
+    expect(text).toHaveAccessibleDescription(unmakable)
+    choose(BACK)
+    expect(text).not.toHaveAccessibleDescription()
+  })
+
+  it('送っている間は, 開くことも選ぶこともできない', async () => {
+    const never = new Promise<Answer>(() => {})
+    await openTheme([switchedThemeOf({ questions: [firstOf(), lostOf()] })], { [ADD]: [never] })
+    press('次の問いを足す')
+    write('次の問い', '次')
+    change()
+    choose(NEW)
+    press('足す')
+    for (const name of [SAME, NEW, BACK]) expect(screen.getByRole('radio', { name })).toBeDisabled()
+  })
+
+  it('読み直して選んだものが無くなっていれば, 戻したことを出し, 同じ測り方で送る', async () => {
+    const themes = [undefined, [newChoiceOf()]].map((choices, index) =>
+      switchedThemeOf({
+        revision: `r${index}`,
+        questions: [firstOf(), lostOf(choices === undefined ? {} : { next_choices: choices })],
+      }),
+    )
+    const { sent } = await openTheme(themes, { [ADD]: [[409, { detail: '変わりました。' }]] })
+    press('次の問いを足す')
+    write('次の問い', '次')
+    change()
+    choose(BACK)
+    press('足す')
+    expect(await screen.findByText(RESET)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: SAME })).toBeChecked()
+    press('足す')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]!.body).toMatchObject({ evaluation: OTHER, line: 0.8 })
+    expect(sent[1]!.body).not.toHaveProperty('evaluation_choice')
+  })
+})
+
 describe('問題を付けずに答える欄', () => {
   const ANSWER = `POST /themes/${THEME}/questions/${SECOND}/answer`
   /** 1 つ目の問いの答えの後に, モデルを作らずに答える 2 つ目の問い */
@@ -499,9 +762,88 @@ describe('問題を付けずに答える欄', () => {
     await openTheme([themeWith(question)])
     press('次の問いへ進む')
     write('次の問い', '次')
+    // 開く前も, 決まっていないものを「同じ」とは言わない
+    expect(screen.getByText(UNDECIDED)).toBeInTheDocument()
+    expect(screen.queryByText('次の問いも、この問いと同じ測り方にします。')).toBeNull()
     change()
     expect(labels()).toEqual([SAME, '売り場の誤差に戻す'])
     expect(field()).toHaveAccessibleDescription(/^何で測るかは、まだ決まっていません。/)
     expect(screen.queryByTestId('question-switched')).toBeNull()
+  })
+
+  it('何も測っていない問いに答えた後は, ほかの問いに評価があっても, まだ決まっていないと出す', async () => {
+    const first = asked({
+      id: FIRST,
+      premises: [],
+      compares_with: null,
+      source: null,
+      start: { kind: 'blank', evaluation: null },
+      next_choices: [backChoiceOf({ compares_with: null })],
+    })
+    await openTheme([themeOf({ questions: [first, secondOf({ compares_with: null })] })])
+    press('答えを見直す')
+    write('次の問い', '次')
+    expect(screen.getByText(UNDECIDED)).toBeInTheDocument()
+    change()
+    expect(field()).toHaveAccessibleDescription(UNDECIDED)
+  })
+
+  it('問いを引き継いで測るものが決まっていれば, 今までどおり同じ測り方と出す', async () => {
+    await openTheme([themeWith(asked())])
+    press('次の問いへ進む')
+    write('次の問い', '次')
+    expect(screen.getByText('次の問いも、この問いと同じ測り方にします。')).toBeInTheDocument()
+  })
+
+  it('選んだものに合わせて, 引き継ぐ問題を出し, 作れなければ問いだけを足す', async () => {
+    const other = { id: '444444444444', name: '来る人の数', missing: false }
+    const question = asked({
+      next_choices: [
+        { ...newChoiceOf(), source: null, start: null },
+        backChoiceOf({ choice: OTHER, source: { question: null, problem: other } }),
+      ],
+    })
+    await openTheme([
+      themeWith(question, {
+        evaluations: [evaluationOf(), evaluationOf({ id: OTHER, name: '客数' })],
+      }),
+    ])
+    press('次の問いへ進む')
+    write('次の問い', '次')
+    choose('問題を作って進む')
+    expect(screen.getByText(/^前の問題「需要」の設定、/)).toBeInTheDocument()
+    change()
+    choose('客数に戻す')
+    expect(screen.getByText(/^前の問題「来る人の数」の設定、/)).toBeInTheDocument()
+    choose(NEW)
+    expect(screen.getByText(/次の問いの問題は作れません。問いだけを足します。/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '次の問いを足す' })).toBeInTheDocument()
+  })
+
+  it('選んでいたものがもう無ければ, 戻したことを出す', async () => {
+    await openTheme([themeWith(asked())])
+    press('次の問いへ進む')
+    write('次の問い', '次')
+    change()
+    choose(NEW)
+    cleanup()
+    await openTheme([themeWith(asked({ next_choices: [backChoiceOf()] }))])
+    expect(screen.getByText(RESET)).toBeInTheDocument()
+  })
+
+  it('返事が届かずに足されていた問いに問題を作った後, 同じ文を次の問いの欄に出さない', async () => {
+    await openTheme([themeWith(asked())])
+    press('次の問いへ進む')
+    write('次の問い', '次')
+    cleanup()
+    // 問題を作った問いには, 選んだもの (この問いと同じ) の代わりに, 引き継いだ評価が付く
+    const added = secondOf({
+      id: THIRD,
+      text: '次',
+      evaluation: evaluationOf().id,
+      premises: [{ question: SECOND, conclusion: 1 }],
+    })
+    await openTheme([themeOf({ questions: [firstOf(), asked(), added] })])
+    expect(screen.queryByRole('textbox', { name: '次の問い' })).toBeNull()
   })
 })

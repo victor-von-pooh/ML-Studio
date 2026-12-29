@@ -39,7 +39,10 @@ import {
   sharedOf,
   sourceChanges,
   backStartOf,
+  carryText,
   farStartOf,
+  nextChoicesOf,
+  nextMeasureOf,
   nextWayOf,
   startOf,
   unsentOf,
@@ -280,9 +283,11 @@ function VerdictFields({
   // 選べる項目から選んだか. 選んだ項目は, 良い向きも決まっている
   const chosen = source.metrics.find((item) => item.name === form.metric)
   const positive = positiveOf(source, form)
+  // 次の問いも, この問いと同じ測り方か
+  const same = nextMeasureOf(form) === null
   const metricNote =
     chosen === undefined
-      ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。`
+      ? `書いた項目は自動では測れないので、線に届いたかを確かめられません。${same ? `次の問いで、前のモデルと同じ${sharedOf(source)}で比べることもできません。` : ''}`
       : chosen.note
   // 選べない答えの, 理由の文 (選べる答えを決めたものに合わないか, 線が無い)
   const reasonOf = (value: AnswerVerdict): string | undefined => {
@@ -290,7 +295,9 @@ function VerdictFields({
     return value === 'good' && needsLine && !hasLine ? `${id}-line` : undefined
   }
   const lineHint = hasLine
-    ? '次の問いにも、この線を引き継ぎます。'
+    ? same
+      ? '次の問いにも、この線を引き継ぎます。'
+      : null
     : needsLine && verdicts.includes('good')
       ? `「${nameVerdict('good')}」は、線を決めると選べます。`
       : !needsLine && limited && verdicts.includes('unclear')
@@ -397,17 +404,20 @@ function VerdictFields({
 function ClassField({
   classes,
   chosen,
+  carries,
   onChange,
 }: {
   classes: Positive[]
   chosen: Positive | undefined
+  /** 次の問いも, 同じクラスで測るか */
+  carries: boolean
   onChange: (value: string) => void
 }) {
   if (classes.length < 2 || chosen === undefined) return null
   return (
     <Field
       label="測るクラス"
-      hint="モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。次の問いでも、同じクラスで比べます。"
+      hint={`モデルが塗り分けた所と正解の領域との重なりを、選んだクラスだけで測ります。${carries ? '次の問いでも、同じクラスで比べます。' : ''}`}
     >
       {(props) => (
         <Select
@@ -859,7 +869,9 @@ function Ready({
   const making =
     back === null
       ? `${origin}${carriedParts(source.policy)}${far === null ? '' : away}`
-      : backText && `${backText}${away}`
+      : back.source?.problem.id === source.problem.id
+        ? `今の問題${carriedParts(source.policy)}`
+        : backText && `${backText}${away}`
   const hasNext = form.nextText.trim() !== ''
   // 次の問いの問題も作るか (作らなければ, 次の問いはテーマの画面で答える)
   const makes = hasNext && nextWayOf(source, form) === 'problem'
@@ -1008,6 +1020,7 @@ function Ready({
         <ClassField
           classes={classesOf(source, form)}
           chosen={positiveOf(source, form)}
+          carries={nextMeasureOf(form) === null}
           onChange={(value) => change('positive', value)}
         />
         {form.kind === 'choose' && (
@@ -1202,6 +1215,7 @@ function Ready({
       {source.previous !== null && !stuck && (
         <CarryCard
           source={source}
+          lead={carryText(source, form)}
           previous={source.previous}
           value={pickOf(source, form)}
           onChange={(value) => change('pick', value)}
@@ -1271,7 +1285,8 @@ function Ready({
           <NextMeasureField
             theme={theme}
             question={question}
-            value={form.nextMeasure}
+            choices={nextChoicesOf(source)}
+            chosen={draft.touched.nextMeasure ?? null}
             left={
               form.nextKind === 'usable' && form.line.trim() !== ''
                 ? '線'
