@@ -113,8 +113,8 @@ export function OpenAnswerForm({
       found?.scrollIntoView?.({ block: 'center' })
     })
   }, [])
-  // 知らせは, 送った後の描き直しで出るので, 出た後に戻す
-  useEffect(() => {
+  // 知らせは, 返事を待った後の描き直しで出るので, 出た後に戻す
+  useLayoutEffect(() => {
     if (notice !== null) bring(() => alert.current)
   }, [notice, bring])
   const keep = (next: Partial<OpenForm>, from: number | null) => {

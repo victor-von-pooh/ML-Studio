@@ -4,7 +4,7 @@ import { resetScreenNames } from './lib/names'
 import type { Question, Theme } from './lib/themes'
 import { ThemePage, type ThemeActions } from './ThemePage'
 import themeNames from './test/theme-names.json'
-import { drawAtOnce } from './test/frames'
+import { drawFirst } from './test/frames'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
   FIRST,
@@ -529,7 +529,7 @@ describe('書きかけと, 途中で断られたとき', () => {
     '%sとき, 描き直しが次の描画に間に合わなくても, 知らせへ focus を移す',
     async (...item) => {
       const [, status, themes] = item
-      drawAtOnce()
+      drawFirst()
       await open([...themes], { [ANSWER]: [[status, { detail: '確定できません。' }]] })
       press('答えを書く')
       write('分かったこと', '駅前の店で 12 回あった。')
