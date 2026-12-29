@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -714,10 +714,12 @@ function Ready({
   const errors = checked ? formErrors(source, form, stale) : {}
   const root = useRef<HTMLFormElement>(null)
   const notice = useRef<HTMLDivElement>(null)
-  // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように)
-  const bringNotice = useCallback(() => {
-    requestAnimationFrame(() => notice.current?.scrollIntoView?.({ block: 'center' }))
-  }, [])
+  // 知らせが出たら, そこまで画面を戻す (長い画面の下のボタンを押した後に, 上の知らせに気付けるように). 返事を
+  // 待った後の描き直しで出るので, 出た後に戻す
+  const noticed = changes.length > 0 || sending.status === 'half'
+  useLayoutEffect(() => {
+    if (noticed) notice.current?.scrollIntoView?.({ block: 'center' })
+  }, [noticed, changes])
 
   /** 方策を動かし始めた後と, 比べる方法を選んだ後に, 直したテーマを読み直す (欄に書いた文は残る) */
   const reload = async () => {
@@ -796,7 +798,6 @@ function Ready({
           edit(draftPicked(now, draftAfter(source, draft, now)))
           setChecked(false)
           setSending({ status: 'idle' })
-          bringNotice()
           return
         }
       }
@@ -808,10 +809,8 @@ function Ready({
     writeDraft(project, left)
     const { theme, next, failure } = reply.body
     if (next?.problem) onNext(next.problem)
-    else if (failure !== null) {
-      setSending({ status: 'half', theme: theme.id, message: failure })
-      bringNotice()
-    } else onOpenTheme(theme.id)
+    else if (failure !== null) setSending({ status: 'half', theme: theme.id, message: failure })
+    else onOpenTheme(theme.id)
   }
 
   if (sending.status === 'half')

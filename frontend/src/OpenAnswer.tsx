@@ -116,6 +116,10 @@ export function OpenAnswerForm({
       found?.scrollIntoView?.({ block: 'center' })
     })
   }, [])
+  // 知らせは, 返事を待った後の描き直しで出るので, 出た後に戻す
+  useLayoutEffect(() => {
+    if (notice !== null) bring(() => alert.current)
+  }, [notice, bring])
   const keep = (next: Partial<OpenForm>, from: number | null) => {
     setTouched(next)
     setSeen(from)
@@ -150,7 +154,6 @@ export function OpenAnswerForm({
       setChecked(false)
       setNotice({ kind: 'changed', texts: themeChanges(theme, sent.now, question.id, names) })
     } else setNotice({ kind: 'failed', message: sent.message })
-    bring(() => alert.current)
   }
   const nextAction = asks && !makes ? '次の問いを足す' : '次の問いへ進む'
   const describe = nameOf(names?.question_kinds, 'describe')

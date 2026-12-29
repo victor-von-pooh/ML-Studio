@@ -4,6 +4,7 @@ import { resetScreenNames } from './lib/names'
 import type { Question, Theme } from './lib/themes'
 import { ThemePage, type ThemeActions } from './ThemePage'
 import themeNames from './test/theme-names.json'
+import { drawFirst } from './test/frames'
 import { stubStudio, type Answer } from './test/themeFetch'
 import {
   FIRST,
@@ -520,6 +521,23 @@ describe('書きかけと, 途中で断られたとき', () => {
     )
     expect(draft()).toEqual({ answer: '駅前の店で 12 回あった。' })
   })
+
+  it.each([
+    ['断られた', 400, [openThemeOf()]],
+    ['ほかの画面で直されていた', 409, [openThemeOf(), openThemeOf({ revision: 'r2' })]],
+  ] as const)(
+    '%sとき, 描き直しが次の描画に間に合わなくても, 知らせへ focus を移す',
+    async (...item) => {
+      const [, status, themes] = item
+      drawFirst()
+      await open([...themes], { [ANSWER]: [[status, { detail: '確定できません。' }]] })
+      press('答えを書く')
+      write('分かったこと', '駅前の店で 12 回あった。')
+      press('確定する')
+      const alert = await screen.findByRole('alert')
+      expect(alert.parentElement).toHaveFocus()
+    },
+  )
 
   it('ほかの画面で答えが確定されていたら知らせ, 触っていない欄も自分の値のまま残す', async () => {
     const other = openConclusionOf({
