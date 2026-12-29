@@ -182,6 +182,8 @@ export interface NumberRow {
 
 /** 層ごとに測ったモデル (公開のモデルなら `name`, 推論パッケージなら `bundle` がある) */
 export interface LayerModel {
+  /** 公開のモデルに渡したデータの種類 (分からなければ null) */
+  kind: 'audio' | 'image' | 'text' | null
   /** Hugging Face の名前か, 保存した場所 */
   name: string | null
   revision: string | null

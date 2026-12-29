@@ -562,7 +562,14 @@ describe('ML-Studio が測った数の表', () => {
 
   it('残した書きかけのうち, 測った表の形でないものを見分ける', () => {
     expect([layersOf(), baselineOf(), formOf()].every(isAnswerTable)).toBe(true)
-    const bundle = { name: null, revision: null, commit: null, bundle: 'b-1', title: '高さ' }
+    const bundle = {
+      kind: null,
+      name: null,
+      revision: null,
+      commit: null,
+      bundle: 'b-1',
+      title: '高さ',
+    }
     expect(isAnswerTable(layersOf({ model: bundle }))).toBe(true)
     const broken = [
       null,

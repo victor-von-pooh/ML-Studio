@@ -207,6 +207,7 @@ class ReplyResult(BaseModel):
     even: list[str] = []
     notes: list[str] = []
     commit: Optional[str] = None
+    data_kind: Optional[Literal["audio", "image", "text"]] = None
     rebuilt: Optional[bool] = None
 
 
@@ -342,13 +343,17 @@ def measured_model(result: ReplyResult) -> LayerModel:
     Returns
     ----------
     model: LayerModel
-        公開のモデルの名前と版と変更の番号か, 推論パッケージの識別子と名前
+        公開のモデルの名前と版と変更の番号と, 渡したデータの種類か, 推論パッケージの
+        識別子と名前
     """
     subject = result.subject
     if subject.kind == "bundle":
         return LayerModel(bundle=subject.bundle_id, title=subject.title)
     model = LayerModel(
-        name=subject.name, revision=subject.revision, commit=result.commit
+        kind=result.data_kind,
+        name=subject.name,
+        revision=subject.revision,
+        commit=result.commit,
     )
 
     return model

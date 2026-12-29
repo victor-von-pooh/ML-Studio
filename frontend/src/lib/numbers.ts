@@ -693,7 +693,9 @@ function isMeasuredTable(value: unknown): value is MeasuredTable {
   return (
     [table.what, table.how, table.origin, source.id, source.target].every(text) &&
     [table.unit, table.counted, table.measured_on, source.best].every(orNull(text)) &&
-    [model.name, model.revision, model.commit, model.bundle, model.title].every(orNull(text)) &&
+    [model.kind, model.name, model.revision, model.commit, model.bundle, model.title].every(
+      orNull(text),
+    ) &&
     text(itemsOf(source.data).source) &&
     [source.even, source.notes].every(texts) &&
     (source.layer === null || text(itemsOf(source.layer).name)) &&

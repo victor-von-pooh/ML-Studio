@@ -544,8 +544,10 @@ class NumberRow(Record):
 # 層ごとに測ったモデル. 公開のモデルなら name (Hugging Face の名前か, 保存した場所),
 # revision (版), commit (読んだ重みの, 配布元での変更の番号. 分からなければ None). 推
 # 論パッケージなら bundle (識別子) と, title (測ったときの名前. 消した後も, どのモデル
-# だったかを読めるように残す)
+# だったかを読めるように残す). kind は公開のモデルに渡したデータの種類 (推論の段階が
+# 返さなければ None)
 class LayerModel(Record):
+    kind: Optional[Literal["audio", "image", "text"]] = None
     name: OptionalText = None
     revision: OptionalText = None
     commit: OptionalText = None

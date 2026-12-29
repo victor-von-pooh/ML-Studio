@@ -170,6 +170,7 @@ def result(**extra: Any) -> dict[str, Any]:
         "skipped": [],
         "classes": None,
         "commit": "c0ffee1234567",
+        "data_kind": "audio",
         "metric": {"name": "mae", "better": "lower", "form": "ratio"},
         "layers": [layer(0, 40), layer(8, 12.5), layer(12, 13)],
         "untrained": [
@@ -641,6 +642,7 @@ def test_tables(themes: Measuring) -> None:
     source = {
         "id": KEY,
         "model": {
+            "kind": "audio",
             "name": "someone/speech",
             "revision": "main",
             "commit": "c0ffee1234567",
@@ -734,6 +736,7 @@ def test_table_words(themes: Measuring) -> None:
         "count": None,
     }
     assert main["source"]["model"] == {
+        "kind": None,
         "name": None,
         "revision": None,
         "commit": None,
