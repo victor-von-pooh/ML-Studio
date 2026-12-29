@@ -88,6 +88,8 @@ describe('表計算ソフトから貼り付けた文', () => {
     ['人数 (%)', '群\t平均\t人数 (%)\nA\t0.74\t30', 3],
     ['n (SD)', '群\t平均\tn (SD)\nA\t0.74\t3', 3],
     ['上限（差）', '群\t平均\t下限\t上限（差）\nA\t0.74\t0.1\t0.1', 4],
+    ['人数 (千人)', '県\t平均\t人数 (千人)\nA\t3\t31', 3],
+    ['件数 (万件)', '県\t平均\t件数\n\t\t(万件)\nA\t3\t31', 3],
     ['件数 (%)', '群\t平均\t件数\n\t\t(%)\nA\t0.74\t30', 3],
   ])('「%s」の列は推測せず, 1 行も読まない', (word, text, at) => {
     const { refused, ...others } = readPasted(text)
@@ -141,7 +143,13 @@ describe('表計算ソフトから貼り付けた文', () => {
   it('2 段の見出しの下の段が単位だけなら, 上の段で決める', () => {
     const text = '層\t時間\t下\t上\n\t(ms)\t(ms)\t（ms）\nA\t3\t1\t4'
     expect(readPasted(text).rows).toEqual([line('A', '3', '1', '4')])
-    expect(readPasted('層\t正解率\t下限 (%)\t上限 (%)\nA\t3\t1\t4').rows).toHaveLength(1)
+    // 値の列にだけ単位があっても, その後の行を読む
+    const only = '層\t時間\t下\t上\n\t(ms)\t\t\nA\t3\t1\t4'
+    expect(readPasted(only).rows).toEqual([line('A', '3', '1', '4')])
+    for (const unit of ['%', '円', 'USD'])
+      expect(readPasted(`層\t費用\t下限 (${unit})\t上限 (${unit})\nA\t3\t1\t4`).rows).toHaveLength(
+        1,
+      )
   })
 
   it.each([
@@ -153,6 +161,9 @@ describe('表計算ソフトから貼り付けた文', () => {
       '層\t正解率\t\t',
       '層\tF1',
       '層\t正解率@5',
+      '層\t5年生存率',
+      '層\t1位正解率',
+      '層\t±',
       '層\t%',
       'モデル\t正解率\t2024\t2025',
     ]) {
@@ -179,7 +190,19 @@ describe('表計算ソフトから貼り付けた文', () => {
     const next = `${heading}\nA\t休み\n店\t回数\t上\t下\nB\t7\t9\t5`
     expect(readPasted(next).rows).toEqual([line('B', '7', '5', '9')])
     // 数の書き損じと, 値が無いことを表す語は, 見出しと迷わない
-    for (const value of ['約12', 'およそ 12', '12万', '¥12', '-12円', '12人', '未測定', '#N/A'])
+    for (const value of [
+      '約12',
+      'およそ 12',
+      '12万',
+      '¥12',
+      '-12円',
+      '12人',
+      '3 回',
+      '未測定',
+      'N.D.',
+      '対象外',
+      '#N/A',
+    ])
       expect(readPasted(`${heading}\nA\t${value}\nB\t7\t5\t9`).rows).toHaveLength(1)
   })
 

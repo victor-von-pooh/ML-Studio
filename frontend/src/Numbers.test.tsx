@@ -335,6 +335,21 @@ describe('表計算ソフトからの貼り付け', () => {
     expect(box(PASTE)).toHaveValue(kept)
   })
 
+  it('値の列の見出しが数の表をつないで押し直しても, 断った列を残った表の見出しで読まない', async () => {
+    await open(waiting())
+    press('数の表を足す')
+    write(PASTE, '店\t回数\t下\t上\nB\t約12\t9\t15')
+    press(READ)
+    fireEvent.paste(box('1 行目の名前'), {
+      clipboardData: { getData: () => 'モデル\t2025\t標準偏差\t件数\nA\t0.74\t0.02\t100' },
+    })
+    const status = within(screen.getByTestId('numbers-field')).getByRole('status')
+    expect(status).toHaveTextContent(/^1 行も足していません。/)
+    press(READ)
+    expect(status).toHaveTextContent('表に足せる行がありませんでした。')
+    expect(box('1 行目の名前')).toHaveValue('')
+  })
+
   it('画面を開き直しても, 書きかけの表から続けられる', async () => {
     await open(waiting())
     press('数の表を足す')

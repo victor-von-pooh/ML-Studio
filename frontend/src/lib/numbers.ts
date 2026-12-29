@@ -326,18 +326,18 @@ const HEADINGS: Readonly<Record<Side, readonly string[]>> = {
 
 /** 数が無いことを表す書き方と, 表計算ソフトのエラー (見出しの語と取り違えないため) */
 const MISSING =
-  /^(nan|na|n\/a|null|none|不明|なし|無し|未測定|欠測|欠損|#(n\/a|div\/0!|value!|ref!|name\?|num!|null!|spill!|calc!))$/i
+  /^(nan|na|n\/a|n\.a\.?|nd|n\.d\.?|null|none|不明|なし|無し|該当なし|該当無し|対象外|未測定|未計測|欠測|欠損|#(n\/a|div\/0!|value!|ref!|name\?|num!|null!|spill!|calc!))$/i
 
 /** 見出しの語がどの欄を指すか (分からなければ null) */
 function sideOf(cell: string): Side | null {
   const text = cell.normalize('NFKC').toLowerCase()
   const noted = (text.match(/\([^)]*\)/g) ?? []).join('')
   // 「上限 (差)」「n (SD)」のように, 単位でなく別の数だと分かる添え書きがあれば決めない
-  if (/差|率|割合|比|sd|se\b|diff|ratio/.test(noted)) return null
+  if (/差|率|割合|比|\b(sd|se)\b|diff|ratio/.test(noted)) return null
   // 「N (人)」のような単位と, 「n_samples」のような区切りの違いは比べない
   const word = text.replaceAll(/\([^)]*\)/g, '').replaceAll(/[\s_.#-]/g, '')
-  // 「人数 (%)」は, 件数でなく割合の列かもしれない. 幅では「%」は値の単位なので, 件数だけを断る
-  if (HEADINGS.count.includes(word)) return noted.includes('%') ? null : 'count'
+  // 「人数 (%)」は件数でなく割合かもしれず, 「件数 (万件)」は桁が違う. 幅ではどちらも値の単位なので, 件数だけを断る
+  if (HEADINGS.count.includes(word)) return /[%百千万億]/.test(noted) ? null : 'count'
   // 「95% 信頼区間の下限」のような, 幅の添え書きを除く
   const bound = word
     .replaceAll(/幅の|信頼|区間|の|値|側|confidence|conf|interval|bound|limit|value|[\d%]/g, '')
@@ -378,15 +378,24 @@ function isHeading({ cells }: PastedLine, started: boolean): boolean {
   return named || (isWord(value) && !counted && rest.some((cell) => cell !== ''))
 }
 
+/** 数の書き損じか (「約12」「12万」「3 回」など). 「5年生存率」のように, 数の後に長い語が続くものは除く */
+const isMiswritten = (cell: string) =>
+  /^(約|およそ|ほぼ|about|approx\.?)?\s*[^\p{L}\d]*\d[^\p{L}]*(\p{L}{1,2}[^\p{L}]+)*\p{L}{0,2}$/iu.test(
+    cell,
+  )
+
 /**
- * 読めなかった行が, 別の表の見出しかもしれないか. 「層, 正解率」と「A, 休み」は形では見分けられないので, 値の欄が
- * 「約12」「12万」のような数の書き損じでなければ, 見出しかもしれないと見る
+ * 読めなかった行が, 別の表の見出しかもしれないか. 「層, 正解率」と「A, 休み」は形では見分けられないので, 数の書き
+ * 損じでも, 値が無いことを表す語でもない語があれば, 見出しかもしれないと見る
  */
-function isDoubtful({ cells }: PastedLine): boolean {
-  const value = (cells[1] ?? '').normalize('NFKC')
-  const isMiswritten = /^(約|およそ|ほぼ|about|approx\.?)?\s*[^\p{L}\d]*\d/iu.test(value)
-  return /[\p{L}%]/u.test(value) && !MISSING.test(value) && !isMiswritten
-}
+const isDoubtful = ({ cells }: PastedLine): boolean =>
+  cells
+    .slice(1)
+    .map((cell) => cell.normalize('NFKC'))
+    .some(
+      (cell) =>
+        /[\p{L}%±#]/u.test(cell) && !MISSING.test(cell) && !isUnit(cell) && !isMiswritten(cell),
+    )
 
 /** 貼り付けた列の意味. 見出しがあれば見出しから, 無ければ列の順で決める */
 interface Columns {
