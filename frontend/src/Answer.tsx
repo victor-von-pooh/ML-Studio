@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -17,6 +17,7 @@ import {
   formErrors,
   formOf,
   groundOf,
+  hasUnsentTables,
   isAdding,
   isHeld,
   isPending,
@@ -44,6 +45,7 @@ import {
   withMeasured,
   withPicked,
   withSeen,
+  withTableLimits,
   withoutAnswer,
   withoutNext,
   withoutScale,
@@ -63,6 +65,7 @@ import { LineupCard } from './Lineup'
 import { stagePathUrl } from './lib/location'
 import { remeasuredText, useMeasured } from './lib/measuring'
 import { loadScreenNames, nameOf, useScreenNames } from './lib/names'
+import { premiseTables } from './lib/numbers'
 import { formatTime } from './lib/overview'
 import { labelOf } from './lib/progress'
 import {
@@ -87,6 +90,7 @@ import {
   type Reply,
 } from './lib/themes'
 import { MeasuredCard } from './Measurement'
+import { NumbersFields, PremiseTablesView } from './Numbers'
 import { SidesCard, WayField } from './SidesCard'
 import {
   Alert,
@@ -251,7 +255,8 @@ function LimitsField({
   // 足した欄に focus を移すための, 欄の並び
   const list = useRef<HTMLUListElement>(null)
   const added = useRef(false)
-  useEffect(() => {
+  // useEffect にすると, 画面が出た直後に押したとき, まだ走っていない初回の effect が印を先に消し, focus が移らない
+  useLayoutEffect(() => {
     if (!added.current) return
     added.current = false
     list.current?.querySelector<HTMLTextAreaElement>('li:last-child textarea')?.focus()
@@ -795,7 +800,11 @@ function Ready({
   )
   // 測り終えた結果は, 欄の値を作る前に元の値へ重ねる. 測る内容に使う問い方と線は, 測った結果では替わらない
   const measuring = useMeasured(project, loaded, formOf(loaded, draft))
-  const source = withLineNotes(withMeasured(loaded, measuring.measured), draft)
+  const source = withTableLimits(
+    withLineNotes(withMeasured(loaded, measuring.measured), draft),
+    draft,
+    names,
+  )
   const form = formOf(source, draft)
   const outdated = outdatedOf(source, draft)
   const stale = outdated?.written === true
@@ -943,6 +952,8 @@ function Ready({
   const reviews = theme === null || question === null ? [] : reviewTexts(theme, question, names)
   const following = followingOf(source)
   const evidence = evidenceOf(source)
+  // 前提の問いの数の表 (この問いに答える前に見られるようにする)
+  const premises = theme === null || question === null ? [] : premiseTables(theme, question)
   const unsent = unsentOf(source, draft)
   const stuck = isStuck(source, form)
   const held = isHeld(source, form)
@@ -1062,6 +1073,12 @@ function Ready({
 
       {reviews.length > 0 && changes.length === 0 && (
         <ReviewBox answered={previous !== null} texts={reviews} />
+      )}
+
+      {premises.length > 0 && (
+        <Card title="前提の問いの数">
+          <PremiseTablesView items={premises} />
+        </Card>
       )}
 
       <Card title="この問い">
@@ -1212,6 +1229,18 @@ function Ready({
             />
           )}
         </Field>
+        {form.kind === 'describe' && (
+          <NumbersFields
+            forms={form.tables}
+            checked={checked}
+            onChange={(value) => change('tables', value)}
+          />
+        )}
+        {hasUnsentTables(form) && (
+          <Alert title="書いた数の表は、このままでは残りません。">
+            <p>{`数の表を残せるのは、問い方が「${nameOf(names?.question_kinds, 'describe')}」の答えだけです。残したいときは、確定する前に問い方を戻してください。`}</p>
+          </Alert>
+        )}
       </Card>
 
       <Card title="根拠">

@@ -150,13 +150,60 @@ export interface ProblemRef {
   missing: boolean | null
 }
 
-/** 根拠 */
-export interface Evidence<Problem = ProblemRef> {
+/** 数の表の 1 行 (書いていないものは null) */
+export interface NumberRow {
+  name: string
+  value: number
+  /** 値が動きうる範囲の下と上 (片方だけを書くことはない) */
+  low: number | null
+  high: number | null
+  /** 値を出すのに使った数 */
+  count: number | null
+}
+
+/** 答えの根拠にした数の表 */
+export interface Numbers {
+  /** 何の数か */
+  what: string
+  /** どうやって測ったか */
+  how: string
+  /** どこから来た数か (名前は名前の表の number_origins から引く) */
+  origin: string
+  unit: string | null
+  /** 件数の数え方 */
+  counted: string | null
+  /** 測った日 (「2026-12-26」) */
+  measured_on: string | null
+  rows: NumberRow[]
+}
+
+/** 根拠のうち, ML-Studio の中にあるもの (実験, 推論の結果, 測った結果) */
+export interface MadeEvidence<Problem = ProblemRef> {
   kind: 'result' | 'experiment' | 'measurement'
   id: string
   problem: Problem
   text: string | null
 }
+
+/** 根拠のうち, 使う人が書いた数の表 (どの問題のものでもないので, 指す先は無い) */
+export interface NumbersEvidence {
+  kind: 'numbers'
+  id: null
+  problem: null
+  text: string | null
+  numbers: Numbers
+}
+
+/** 根拠 */
+export type Evidence<Problem = ProblemRef> = MadeEvidence<Problem> | NumbersEvidence
+
+/** 根拠のうち, 数の表でないもの */
+export const madeOf = <Problem>(evidence: Evidence<Problem>[]): MadeEvidence<Problem>[] =>
+  evidence.filter((item) => item.kind !== 'numbers')
+
+/** 根拠の中の数の表 */
+export const tablesOf = (evidence: Evidence<unknown>[]): Numbers[] =>
+  evidence.flatMap((item) => (item.kind === 'numbers' ? [item.numbers] : []))
 
 /** 前提にする結論 (問いと, その何番目の結論か) */
 export interface Premise {

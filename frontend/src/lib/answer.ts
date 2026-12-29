@@ -1,4 +1,15 @@
 import type { ScreenNames } from './names'
+import {
+  isBlankForm,
+  isNumbersForm,
+  isSameTables,
+  numbersBody,
+  numbersErrors,
+  numbersEvidence,
+  numbersFormOf,
+  tableLimits,
+  type NumbersForm,
+} from './numbers'
 import type { Sides, Ways } from './sides'
 import { readStorage, writeStorage } from './storage'
 import type { Trials } from './trials'
@@ -9,10 +20,12 @@ import {
   evaluationChanges,
   latestOf,
   linesOf,
+  madeOf,
   numberOf,
   questionChanges,
   sameValue,
   sideOf,
+  tablesOf,
   themeChanges,
   wordsOf,
   type AnswerVerdict,
@@ -20,6 +33,7 @@ import {
   type Conclusion,
   type EvaluationInput,
   type Evidence,
+  type MadeEvidence,
   type Metric,
   type ModelPick,
   type Positive,
@@ -32,7 +46,7 @@ import { nounOf, type Unit } from './units'
 // 答えと次の問いを決める画面の値. 下書きから欄の値を作り, 書きかけを残し, 送る内容を組む
 
 /** 根拠の下書き (`path` は中身を開く, 段階の中のパス) */
-export interface EvidenceDraft extends Evidence<string> {
+export interface EvidenceDraft extends MadeEvidence<string> {
   name: string
   created_at: string | null
   path: string | null
@@ -224,6 +238,8 @@ export interface AnswerSource extends AnswerParts {
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
   measured_name?: string | null
+  /** 数の表のある答えの限界に必ず残す文の全て (画面が足す. 使う人が書いた限界と見分ける) */
+  table_limits?: string[]
   /** 並べて比べたモデルの名前 (測った結果を重ねたときだけ入る. 並べなければ空) */
   lined?: string[]
   draft: ConclusionDraft & {
@@ -271,6 +287,8 @@ export interface AnswerForm {
   margin: string
   answer: string
   verdict: AnswerVerdict | null
+  /** 答えの元にした数の表 (「どうなっているか」だけで送る) */
+  tables: NumbersForm[]
   limits: string[]
   /** 次の問いに引き継ぐモデル (使う人が選んでいなければ null) */
   pick: ModelPick | null
@@ -505,7 +523,12 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     margin: question?.margin == null ? '' : String(question.margin),
     answer: kept?.answer ?? draft.answer,
     verdict: kept?.verdict ?? draft.verdict,
-    limits: kept === null ? draft.limits : missingFrom(kept.limits, source.fixed),
+    // 人が書いた数は, 推論の結果が新しくなっても正しいので, 前の答えの文を使わないときも残す
+    tables: tablesOf(previousOf(source)?.evidence ?? []).map(numbersFormOf),
+    limits:
+      kept === null
+        ? draft.limits
+        : missingFrom(kept.limits, [...source.fixed, ...(source.table_limits ?? [])]),
     pick: null,
     nextText: '',
     nextKind: 'usable',
@@ -652,8 +675,8 @@ function shownBefore(
 }
 
 /** 根拠に入っている, 評価用の行で測った結果の番号 (無ければ undefined) */
-const measuredIn = (evidence: Pick<Evidence<unknown>, 'kind' | 'id'>[]): string | undefined =>
-  evidence.find((item) => item.kind === 'measurement')?.id
+const measuredIn = (evidence: Evidence<unknown>[]): string | undefined =>
+  madeOf(evidence).find((item) => item.kind === 'measurement')?.id
 
 /** 前に確定した答えと同じモデルを, 同じ行で測っているか */
 function keepsMeasured(source: AnswerSource): boolean {
@@ -770,13 +793,16 @@ export const settleNext = (source: AnswerSource, draft: AnswerDraft): AnswerDraf
 
 /**
  * 今の答えの根拠 (前の答えを直すときは前の根拠, でなければ下書き. 画面に出す名前とパスを足す). 測った結果は,
- * 数が同じでも番号が替わることがあるので, いつも今測ったものにする
+ * 数が同じでも番号が替わることがあるので, いつも今測ったものにする. 使う人が書いた数の表は入れない (欄で直せる
+ * ので, 欄の値から送る)
  */
-export function evidenceOf(source: AnswerSource): (Evidence<string> & Partial<EvidenceDraft>)[] {
+export function evidenceOf(
+  source: AnswerSource,
+): (MadeEvidence<string> & Partial<EvidenceDraft>)[] {
   const kept = keptAnswer(source)
   if (kept === null) return source.draft.evidence
   const rows = source.draft.evidence.find((item) => item.kind === 'measurement')
-  return kept.evidence.map((item) => {
+  return madeOf(kept.evidence).map((item) => {
     if (item.kind === 'measurement' && rows !== undefined) return rows
     const same = source.draft.evidence.find(
       (draft) => draft.kind === item.kind && draft.id === item.id,
@@ -867,11 +893,58 @@ function askedBody(source: AnswerSource, form: AnswerForm) {
   }
 }
 
+/** 送る数の表 (数で答えるのは「どうなっているか」だけなので, ほかの問い方では空) */
+const sentTables = ({ kind, tables }: AnswerForm): NumbersForm[] =>
+  kind === 'describe' ? tables : []
+
+/**
+ * 数の表のある答えの限界に必ず残す文を, 画面の元の値に重ねる. 書いた数に合わせて, 残す文が替わる
+ *
+ * @param source - 画面の元の値
+ * @param draft - 書きかけ
+ * @param names - 名前の表 (読めていなければ null で, 足さない. 送った後に ML-Studio が足す)
+ */
+export function withTableLimits(
+  source: AnswerSource,
+  draft: AnswerDraft,
+  names: ScreenNames | null,
+): AnswerSource {
+  const texts = names?.number_limits
+  if (texts === undefined) return source
+  const all = Object.values(texts)
+  const needed = tableLimits(sentTables(formOf(source, draft)), texts)
+  return {
+    ...source,
+    fixed: [...source.fixed, ...needed],
+    unfit: [...source.unfit, ...missingFrom(all, needed)],
+    table_limits: all,
+  }
+}
+
+/**
+ * 答えを変えたかを見るために, 限界を, 使う人が書いた文と, 必ず残す文に分ける
+ *
+ * 名前の表を読めないまま確定すると, 必ず残す文の並びが画面と違うので, 必ず残す文は並びを比べない. 数の表の文は,
+ * 書いた数だけで決まるので, 数を比べれば足りる
+ */
+function limitParts(source: AnswerSource, limits: string[]): string[][] {
+  const others = missingFrom(limits, source.table_limits ?? [])
+  const written = missingFrom(others, source.fixed)
+  return [written, missingFrom(others, written).toSorted()]
+}
+
+/** 書いたのに, 問い方が違うので送らない数の表があるか */
+export const hasUnsentTables = (form: AnswerForm): boolean =>
+  sentTables(form).length === 0 && !form.tables.every(isBlankForm)
+
 /** 答えの項目を送る形にする */
 const conclusionBody = (source: AnswerSource, form: AnswerForm) => ({
   answer: form.answer.trim(),
   verdict: verdictOf(source, form),
-  evidence: evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
+  evidence: [
+    ...evidenceOf(source).map(({ kind, id, problem, text }) => ({ kind, id, problem, text })),
+    ...numbersEvidence(sentTables(form)),
+  ],
   limits: [
     ...source.fixed,
     ...missingFrom(
@@ -899,7 +972,11 @@ export function isUnchanged(source: AnswerSource, form: AnswerForm): boolean {
   const now = conclusionBody(source, form)
   return (
     sameValue(askedBody(source, form), { text, kind, line, margin, compare }) &&
-    sameValue([now.answer, now.verdict, now.limits], [answer, verdict, limits]) &&
+    sameValue(
+      [now.answer, now.verdict, limitParts(source, now.limits)],
+      [answer, verdict, limitParts(source, limits)],
+    ) &&
+    isSameTables(sentTables(form), tablesOf(kept.evidence)) &&
     (source.previous === null || isSameModel(chosenPrevious(source, form), leftPrevious(source)))
   )
 }
@@ -944,6 +1021,11 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
       need('verdict', verdictOf(source, form) !== null, '答えを選んでください。')
     need('answer', !stale, '書いた文を使うか、新しい下書きに替えるかを、上で選んでください。')
     need('answer', form.answer.trim() !== '', '答えを書いてください。')
+    need(
+      'tables',
+      sentTables(form).every((table) => numbersErrors(table) === null),
+      '数の表に、直してほしい所があります。',
+    )
   }
   if (held || isUnchanged(source, form))
     need('nextText', form.nextText.trim() !== '', '次の問いを書いてください。')
@@ -1009,14 +1091,18 @@ const askedValues = (item: Pick<Question, 'text' | 'kind' | 'line' | 'margin' | 
   item.compare,
 ]
 
-/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの */
+/** 答えのうち, 使う人が決めて送る値と, 根拠にしたもの (限界のほか) */
 const answerValues = (
-  item: Pick<Conclusion, 'answer' | 'verdict' | 'limits'> & { evidence: Evidence<unknown>[] },
+  item: Pick<Conclusion, 'answer' | 'verdict'> & { evidence: Evidence<unknown>[] },
 ) => [
   item.answer,
   item.verdict,
-  item.limits,
-  item.evidence.map(({ kind, id, text }) => [kind, id, text]),
+  item.evidence.map((one) =>
+    one.kind === 'numbers'
+      ? // 書いていない項目の有る無しをそろえる
+        numbersBody(numbersFormOf(one.numbers))
+      : [one.kind, one.id, one.text],
+  ),
 ]
 
 /**
@@ -1047,7 +1133,14 @@ export function isSaved(before: AnswerSource, sent: AnswerBody, now: AnswerSourc
       : question.marks.length === 0 &&
         conclusion.carries === (latest.carried?.pick ?? null) &&
         (conclusion.carries !== 'previous' || sent.previous === latest.carried?.result) &&
-        sameValue(answerValues(conclusion), answerValues(latest))
+        sameValue(answerValues(conclusion), answerValues(latest)) &&
+        // 名前の表を読めていないと, 数の表について必ず残す文は, 保存する側が頭に足している
+        sameValue(
+          conclusion.limits,
+          before.table_limits === undefined && tablesOf(latest.evidence).length > 0
+            ? latest.limits.slice(latest.limits.length - conclusion.limits.length)
+            : latest.limits,
+        )
   const asked =
     next === null ||
     followingOf(now).some((item) => sameValue(askedValues(item), askedValues(next)))
@@ -1138,7 +1231,14 @@ export function draftAfter(
   const seen = seenOf(before)
   return {
     ...left,
-    touched: { ...left.touched, answer, limits, verdict: sent.verdict, pick: sent.carries },
+    touched: {
+      ...left.touched,
+      answer,
+      limits,
+      verdict: sent.verdict,
+      pick: sent.carries,
+      tables: form.tables,
+    },
     seen: { answer: seen, limits: seen, verdict: seen, pick: seen },
     given: givenWith(before, draft),
   }
@@ -1184,6 +1284,7 @@ const SHAPES: { [Key in keyof AnswerForm]: (value: unknown) => boolean } = (() =
     margin: text,
     answer: text,
     verdict: (value: unknown) => ANSWER_VERDICTS.some((item) => item === value),
+    tables: (value: unknown) => Array.isArray(value) && value.every(isNumbersForm),
     limits: (value: unknown) => Array.isArray(value) && value.every(text),
     pick: (value: unknown) => MODEL_PICKS.some((item) => item === value),
     nextText: text,

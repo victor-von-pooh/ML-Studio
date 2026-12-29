@@ -22,7 +22,16 @@
   "evidence_kinds": {
     "experiment": "実験",
     "result": "推論の結果",
-    "measurement": "測った結果"
+    "measurement": "測った結果",
+    "numbers": "数の表"
+  },
+  "number_origins": {
+    "manual": "手で入れた数"
+  },
+  "number_limits": {
+    "origin": "数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。",
+    "range": "数の表に、幅を書いていない行があります。その行の値の違いが、たまたまかどうかは分かりません。",
+    "count": "数の表に、件数を書いていない行があります。その行の値を、何件で測ったかは分かりません。"
   },
   "model_picks": {
     "new": "新しいモデル",

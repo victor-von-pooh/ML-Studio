@@ -1790,8 +1790,10 @@ def test_old_theme(answers: Rows) -> None:
     assert written["format_version"] == FORMAT_VERSION
     first = written["questions"][0]["conclusions"][0]
     before = record["questions"][0]["conclusions"][0]
+    evidence = [{**item, "numbers": None} for item in before["evidence"]]
     assert {**first, "basis": None} == {
         **before,
+        "evidence": evidence,
         "carried": None,
         "basis": None,
     }

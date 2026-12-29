@@ -97,9 +97,11 @@ def evidence_model(
     kind = MODEL_KINDS[1 if policy else 0]
     model = next(
         (
-            Model(item.problem, item.id)
+            Model(source[2], source[1])
             for item in evidence
-            if item.kind == kind and problem in (None, item.problem)
+            if (source := item.source()) is not None
+            and item.kind == kind
+            and problem in (None, item.problem)
         ),
         None,
     )

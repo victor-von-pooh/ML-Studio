@@ -12,7 +12,7 @@ ML-Studio だけが読み書きする
 """
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Optional
 
 from ml_quest import (
@@ -44,8 +44,8 @@ from ml_studio.stages import is_identifier
 # と, passed の again と, kept の unmeasured を, 4 で問いの separated を, 5 で
 # 結論の carried を, 6 で評価の simulated_at と, 問いの episodes, started, reused を,
 # 7 で問いの uncarried を, 8 で問いの inherited を, 9 で問いの uncarried_settings を,
-# 10 で評価の主な項目の positive を足した
-FORMAT_VERSION: Literal[10] = 10
+# 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を足した
+FORMAT_VERSION: Literal[11] = 11
 
 # 記録に書く値と名前の表. 値を足すときも名前を変えるときも, ここだけを直す. 問い
 # 方と測り方は, 段階のアプリも同じものを読み書きするので ML-Quest の表を使う
@@ -62,11 +62,34 @@ VERDICT_NAMES = {
     key: name for key, name in USABLE_NAMES.items() if key != "unknown"
 }
 
-# 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果)
+# 根拠の種類 (measurement は, 前のモデルと同じ行で測った結果, numbers は, 段階の
+# アプリの外で測って人が書いた数)
 EVIDENCE_NAMES = {
     "experiment": "実験",
     "result": "推論の結果",
     "measurement": "測った結果",
+    "numbers": "数の表",
+}
+
+# 数の表の数がどこから来たか. 確かめていない数を, ML-Studio が測った数と取り違え
+# ないように書く
+NUMBER_ORIGINS = {"manual": "手で入れた数"}
+
+# 数の表のある答えの限界に, 必ず残す文 (theme_outside). 確かめていないこと, 幅を書
+# いていない行があること, 件数を書いていない行があることの順. 確定する前に画面にも出
+# せるように, 名前の表と一緒に返す
+NUMBER_LIMITS = {
+    "origin": (
+        "数の表の数は、使う人が手で入れたものです。ML-Studio では確かめていません。"
+    ),
+    "range": (
+        "数の表に、幅を書いていない行があります。その行の値の違いが、たまたまか"
+        "どうかは分かりません。"
+    ),
+    "count": (
+        "数の表に、件数を書いていない行があります。その行の値を、何件で測ったかは"
+        "分かりません。"
+    ),
 }
 
 # 次の問いに引き継ぐモデル
@@ -79,6 +102,8 @@ THEME_NAMES = {
     "betters": BETTER_NAMES,
     "answer_verdicts": VERDICT_NAMES,
     "evidence_kinds": EVIDENCE_NAMES,
+    "number_origins": NUMBER_ORIGINS,
+    "number_limits": NUMBER_LIMITS,
     "model_picks": PICK_NAMES,
     "metrics": METRIC_NAMES,
 }
@@ -210,6 +235,35 @@ def check_depth(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
     return value
 
 
+def check_day(value: str) -> str:
+    """
+    「2026-12-29」の形の日付だけを通す関数
+
+    Parameters
+    ----------
+    value: str
+        日付
+
+    Returns
+    ----------
+    value: str
+        そのままの日付
+
+    Raises
+    ----------
+    ValueError
+        形が違うか, 無い日付の場合
+    """
+    try:
+        same = date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        same = False
+    if not same:
+        raise ValueError("2026-12-29 の形で書いてください。")
+
+    return value
+
+
 def upgrade_version(value: Any) -> Any:
     """
     前の形のバージョンを, 今のバージョンにする関数
@@ -235,7 +289,7 @@ def upgrade_version(value: Any) -> Any:
 
 # 欄の値の型. 必ず書く文, 書かなくてよい文, 有限の数 (真偽値と文字列は数と
 # みなさない), 1 行以上の表の行の数, 除いた行の数, ファイルの中身の sha256,
-# 段階が付けた識別子と, 上の表の値.
+# 段階が付けた識別子, 日付と, 上の表の値.
 # 送られた内容と記録の両方をこの型で読むので, 後から厳しくしない (前に保存した
 # 記録が読めなくなる). 断る決まりを増やすときは, 送る項目だけのクラス (...Input)
 # か保存する側に書く
@@ -253,6 +307,8 @@ Better = Annotated[str, AfterValidator(one_of(BETTER_NAMES))]
 Verdict = Annotated[str, AfterValidator(one_of(VERDICT_NAMES))]
 Pick = Annotated[str, AfterValidator(one_of(PICK_NAMES))]
 EvidenceKind = Annotated[str, AfterValidator(one_of(EVIDENCE_NAMES))]
+NumberOrigin = Annotated[str, AfterValidator(one_of(NUMBER_ORIGINS))]
+Day = Annotated[str, AfterValidator(check_day)]
 Options = Annotated[dict[str, JsonValue], AfterValidator(check_depth)]
 
 
@@ -454,14 +510,98 @@ class Premise(Record):
     conclusion: Annotated[int, Field(strict=True, ge=1)]
 
 
+# 数の表の 1 行. name は比べるもの (層, 条件など), low と high は値の幅, count は
+# その値を何件で測ったか
+class NumberRow(Record):
+    name: Text
+    value: Number
+    low: Optional[Number] = None
+    high: Optional[Number] = None
+    count: Optional[RowCount] = None
+
+
+# 数の表. what は何の数か, how はどうやって測ったか, counted は件数を何で数えたか
+# (人, 事例など), measured_on は測った日. 行の数や幅の向きの決まりは, 保存する側で
+# 確かめる (theme_outside)
+class Numbers(Record):
+    what: Text
+    how: Text
+    origin: NumberOrigin = "manual"
+    unit: OptionalText = None
+    counted: OptionalText = None
+    measured_on: Optional[Day] = None
+    rows: Annotated[list[NumberRow], Field(min_length=1)]
+
+
 # 根拠. problem は実験か推論の結果の元の問題で, 問題が消えたことを結論の横に
 # 出すために持つ. id は, 実験なら学習のジョブ, 推論の結果ならその結果の
-# 識別子. text は見た数などの説明で, 問題が消えた後も読めるように書く
+# 識別子. text は見た数などの説明で, 問題が消えた後も読めるように書く. 数の表は
+# 段階のアプリに元が無いので, id と problem の代わりに numbers を持つ
 class Evidence(Record):
     kind: EvidenceKind
-    id: Identifier
-    problem: Identifier
+    id: Optional[Identifier] = None
+    problem: Optional[Identifier] = None
     text: OptionalText = None
+    numbers: Optional[Numbers] = None
+
+    @model_validator(mode="after")
+    def check_source(self) -> "Evidence":
+        """
+        根拠の種類に合わない項目を断る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        self: Evidence
+            そのままの根拠
+
+        Raises
+        ----------
+        ValueError
+            数の表に表が無いか, 識別子か問題がある場合と, ほかの種類に識別子か
+            問題が無いか, 表がある場合
+        """
+        name, table = EVIDENCE_NAMES[self.kind], EVIDENCE_NAMES["numbers"]
+        if self.kind == "numbers":
+            if self.numbers is None:
+                raise ValueError(f"「{name}」の根拠には、数を入れてください。")
+            if self.id is not None or self.problem is not None:
+                raise ValueError(
+                    f"「{name}」の根拠には、識別子と問題を入れられません。"
+                )
+        else:
+            if self.id is None or self.problem is None:
+                raise ValueError(
+                    f"「{name}」の根拠には、識別子と問題を入れてください。"
+                )
+            if self.numbers is not None:
+                raise ValueError(
+                    f"数は、「{table}」の根拠にだけ入れられます。"
+                )
+
+        return self
+
+    def source(self) -> Optional[tuple[str, str, str]]:
+        """
+        段階のアプリにある, 根拠の元を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        source: Optional[tuple[str, str, str]]
+            種類, 識別子, 問題の組. 元が段階のアプリに無い数の表なら None
+        """
+        if self.id is None or self.problem is None:
+            return None
+        source = (self.kind, self.id, self.problem)
+
+        return source
 
 
 # 結論のうち, 人が書く項目. 言い切れないものは結論にせず問いを開いたままに
@@ -842,7 +982,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[10], BeforeValidator(upgrade_version)
+        Literal[11], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -1353,6 +1493,31 @@ def use_environment(
         item.data = data.model_copy(deep=True)
 
 
+def numbers_content(evidence: list[Evidence]) -> list[dict[str, Any]]:
+    """
+    根拠の数の表を, 並べ方によらずに比べられる形にする関数
+
+    Parameters
+    ----------
+    evidence: list[Evidence]
+        結論の根拠
+
+    Returns
+    ----------
+    tables: list[dict[str, Any]]
+        数の表の, 書いてある項目 (表も行も順をそろえたもの)
+    """
+    tables = []
+    for item in evidence:
+        if item.numbers is not None:
+            table = filled(item.numbers)
+            table["rows"] = sorted(table["rows"], key=content_version)
+            tables.append(table)
+    tables = sorted(tables, key=content_version)
+
+    return tables
+
+
 def answer_content(conclusion: Conclusion) -> dict[str, Any]:
     """
     結論のうち, 変わると次の問いに響く項目を返す関数
@@ -1365,9 +1530,10 @@ def answer_content(conclusion: Conclusion) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        答え, 答えの値, 限界 (順をそろえたもの) と, 引き継いだ前のモデルの推論
-        の結果 (新しいモデルを引き継いだなら None). 答えの成り立つ条件が変わ
-        れば次の問いにも響くので, 限界も入れる. 根拠と次にすることは入れない
+        答え, 答えの値, 限界 (順をそろえたもの), 数の表と, 引き継いだ前のモデル
+        の推論の結果 (新しいモデルを引き継いだなら None). 答えの成り立つ条件が
+        変われば次の問いにも響くので, 限界も入れる. 数の表は答えそのものなので,
+        文が同じでも数を直せば次の問いに響く. ほかの根拠と次にすることは入れない
     """
     carried = conclusion.carried
     previous = carried and carried.pick == "previous"
@@ -1375,6 +1541,7 @@ def answer_content(conclusion: Conclusion) -> dict[str, Any]:
         "answer": conclusion.answer,
         "verdict": conclusion.verdict,
         "limits": sorted(conclusion.limits),
+        "numbers": numbers_content(conclusion.evidence),
         "previous": carried.result if carried and previous else None,
     }
 
