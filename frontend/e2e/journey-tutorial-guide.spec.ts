@@ -111,8 +111,11 @@ async function runChapter3(page: Page, file: string): Promise<string> {
 const OVERWRITE_DATASET = OVERWRITE_DATASET_TEXTS.at(-1)!
 const OVERWRITE_MODEL = OVERWRITE_MODEL_TEXTS.at(-1)!
 
-/** ある間は 4 章と 6 章の学習を始めないファイル */
+/** ある間は学習を始めないファイル */
 const HOLD = path.resolve(import.meta.dirname, '.work', 'hold-training')
+
+// 途中で落ちても, 待っている学習を残さない (残ると, 同時に動かせる数に入り, 後のテストの学習を始められない)
+test.afterEach(() => rmSync(HOLD, { force: true }))
 
 /**
  * 3 章で書き出した段ごとの学習のプロジェクトに, 学習の環境として ML-Studio の Python を置き, 既定で使う差分

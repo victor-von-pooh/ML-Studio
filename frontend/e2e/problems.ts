@@ -295,9 +295,12 @@ export async function openResultDetails(page: Page) {
  */
 export async function pressEnabled(button: Locator): Promise<void> {
   await expect(async () => {
-    await button.click({ trial: true })
+    // 全体の上限より短く切る (押せないまま落ちたときに, 押せない理由がログに残るように)
+    await button.click({ trial: true, timeout: 5_000 })
+    // 人が押すときと同じく, 書いている欄から先に離れる (離れたときに保存する欄があるため)
+    await button.focus()
     const pressed = await button.evaluate((element: HTMLButtonElement) => {
-      if (element.disabled) return false
+      if (!element.isConnected || element.matches(':disabled')) return false
       element.click()
       return true
     })
