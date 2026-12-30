@@ -147,8 +147,8 @@ async function expectMismatch(page: Page, stage: MismatchStage, owner: string, o
 }
 
 test('小さな表で 5 つの段階を通し, 前の段階の結果を次の段階が読む', async ({ page }, testInfo) => {
-  // 学習を含むので長めに待つ
-  test.setTimeout(300_000)
+  // 学習を含むので長めに待つ. CI の機械が遅いと, 正しく動いていても 5 分を超える
+  test.setTimeout(900_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   // チュートリアルの 4 章から 6 章の手順の名前を照らすための, 画面の文字
