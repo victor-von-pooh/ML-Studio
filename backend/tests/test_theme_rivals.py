@@ -42,6 +42,7 @@ from ml_studio.theme_rivals import (
     Edge,
     current_gap,
     harder,
+    with_edge,
 )
 
 # テストの代わりの推論の段階が測る, 簡単なやり方の名前
@@ -607,14 +608,15 @@ def rows_of(
     return {**found, "id": name}
 
 
-def test_current_gap() -> None:
+def test_current_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     替えた相手と今のやり方を, モデルを測った行だけで比べ, 比べられなければ理由を残
     すことを確かめる関数
 
     Parameters
     ----------
-    None
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
 
     Returns
     ----------
@@ -663,6 +665,18 @@ def test_current_gap() -> None:
     assert gap_of(*low) == {**good, "side": "missed", "better": False}
     same = rows_of("rival", [0] * 45 + [1] * 5)
     assert gap_of(model, same, current)["better"] is False
+
+    # 比べた後の返事には, 1 件ごとの数を残さない
+    async def hardest(*asked: Any) -> Edge:
+        """替える相手を返す関数"""
+        return Edge("reached", rival)
+
+    monkeypatch.setattr("ml_studio.theme_rivals.hardest_edge", hardest)
+    stage: Any = Stage(model, rival, current)
+    added = asyncio.run(with_edge(stage, reply, "", {}, 1.0))
+    assert added["edge"]["current"] == good and added["edge"]["replaced"]
+    assert added["simple"]["measurement"]["id"] == "rival"
+    assert "items" not in added["simple"]["measurement"]
 
     # 測っていなければ何も言わず, 読めないか, 同じ行が無ければ, 分からないと残す
     assert gap_of(model, rival, asked={**reply, "current": None}) is None
