@@ -345,11 +345,14 @@ export interface Column {
   values: string[]
 }
 
+/** 表の読み方 (推論の段階が受け取る形) */
+type Reading = Record<string, unknown>
+
 /** データを読んで分かったこと */
 export interface ReadTable {
   columns: Column[]
   /** 測るときに渡す読み方 (説明の行が上にある表など, そのままでは読み違える表だけ. 要らなければ null) */
-  options: Record<string, unknown> | null
+  options: Reading | null
 }
 
 /** まだ読めていないか, 列の無いデータ */
@@ -378,19 +381,38 @@ interface ShapeReply {
   shape: Shape | null
 }
 
+/** 表の中身と, 音声や画像のフォルダの中の表か */
+interface Found {
+  shape: Shape
+  inFolder: boolean
+}
+
+/** 読み方が決めた, 使う列の位置と名前 (決めていなければ null) */
+function namesIn(reading: Reading | null): { columns: unknown[]; names: unknown[] } | null {
+  const { columns, names } = reading ?? {}
+  return Array.isArray(columns) && Array.isArray(names) ? { columns, names } : null
+}
+
 /**
  * 表の列を, 測るときに探す名前で読む
  *
  * そのまま読める表のファイルは, 書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の空白も残す. 読み方を渡す
  * 表は, その読み方の名前になる. フォルダの表は, 読み方を渡せず, 読み込むときに名前の前後の空白が除かれる (値の空白は,
  * どれも残る)
+ *
+ * @param found - 表の中身
+ * @param kept - 前に使ったときに決めた読み方 (無ければ null)
  */
-function tableOf({ rows, options, needed, columns }: Shape, inFolder: boolean): ReadTable {
-  const told = needed && !inFolder
-  const written = inFolder || options.header_row === null ? undefined : rows[options.header_row]
+function tableOf({ shape, inFolder }: Found, kept: Reading | null): ReadTable {
+  const { rows, options, needed, columns } = shape
+  const written = options.header_row === null ? undefined : rows[options.header_row]
+  // 名前とデータの列の数が違う表は, 勧める読み方では名前が隣の列にずれるか, 途中の行で読めなくなる
+  const fits = options.header_row === null || written?.length === columns.length
+  const told = needed && !inFolder && fits
+  const reading = inFolder ? null : (namesIn(kept) ?? (told ? options : null))
   const nameOf = (position: number, header: string) => {
-    if (told) return options.names[options.columns.indexOf(position)] ?? ''
-    const name = written?.[position]
+    if (reading) return String(reading.names[reading.columns.indexOf(position)] ?? '')
+    const name = inFolder ? undefined : written?.[position]
     return name?.trim() === header ? name : header
   }
   return {
@@ -406,17 +428,17 @@ function tableOf({ rows, options, needed, columns }: Shape, inFolder: boolean): 
  *
  * @param source - データの場所
  * @param signal - やめる合図
- * @returns 列と読み方 (読めないか, 列の無いデータなら空)
+ * @returns 表の中身 (読めないか, 列の無いデータなら null)
  */
-async function readTable(source: string, signal: AbortSignal): Promise<ReadTable> {
+async function readTable(source: string, signal: AbortSignal): Promise<Found | null> {
   const inside = `${source.replace(/\/+$/, '')}/${FOLDER_TABLE}`
   for (const path of [source, inside]) {
     const reply = await callApi<ShapeReply>('POST', '/api/data/shape', { path }, signal)
     // 場所が無ければ, その下も無い
-    if (!reply.ok) return NO_TABLE
-    if (reply.body.shape) return tableOf(reply.body.shape, path === inside)
+    if (!reply.ok) return null
+    if (reply.body.shape) return { shape: reply.body.shape, inFolder: path === inside }
   }
-  return NO_TABLE
+  return null
 }
 
 /** 場所を書いている途中で何度も読まないように待つ時間 (ミリ秒) */
@@ -426,17 +448,18 @@ const WAIT = 400
  * データの列と読み方を読む (場所が替わったら読み直す)
  *
  * @param source - データの場所 (空なら読まない)
+ * @param kept - 前に使ったときに決めた読み方 (無ければ null)
  * @returns 列と読み方 (まだか, 読めなければ空)
  */
-export function useTable(source: string): ReadTable {
-  const [read, setRead] = useState<{ source: string; table: ReadTable } | null>(null)
+export function useTable(source: string, kept: Reading | null): ReadTable {
+  const [read, setRead] = useState<{ source: string; found: Found | null } | null>(null)
   const place = source.trim()
   useEffect(() => {
     if (place === '') return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      void readTable(place, controller.signal).then((table) => {
-        if (!controller.signal.aborted) setRead({ source: place, table })
+      void readTable(place, controller.signal).then((found) => {
+        if (!controller.signal.aborted) setRead({ source: place, found })
       })
     }, WAIT)
     return () => {
@@ -444,7 +467,7 @@ export function useTable(source: string): ReadTable {
       controller.abort()
     }
   }, [place])
-  return read?.source === place ? read.table : NO_TABLE
+  return read?.source === place && read.found ? tableOf(read.found, kept) : NO_TABLE
 }
 
 /** 列の, 空でない初めの値 */

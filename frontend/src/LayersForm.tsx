@@ -341,7 +341,7 @@ export function LayersRequest({
   // データを何も書いていなければ, 前に使ったものを選んでおく
   const fresh = value.data.source === '' && !value.written ? used[0] : undefined
   const form = fresh === undefined ? value : { ...value, data: fresh }
-  const table = useTable(form.data.source)
+  const table = useTable(form.data.source, form.data.options)
   const { columns } = table
   const kind = formOfTarget(form, columns)
   const metric = metricOf(form, columns)

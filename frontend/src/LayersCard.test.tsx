@@ -101,7 +101,7 @@ async function open(
     [`GET /themes/${THEME}`]: themes.map((theme): Answer => [200, theme]),
     [`GET /problems?theme=${THEME}`]: [[200, { items: [] }]],
     [`GET ${LAYERS}`]: layers,
-    [`POST ${SHAPE}`]: COLUMNS,
+    [`POST ${SHAPE}`]: [...COLUMNS],
     ...replies,
   })
   const view = render(
@@ -448,6 +448,114 @@ describe('頼む', () => {
         options: { header_row: 1, data_start: 2, columns: [0, 2], names: ['番号', '有無'] },
       },
     })
+  })
+
+  it('列の名前の数がデータの列の数と違う表では, 名前がずれる読み方を送らない', async () => {
+    // 行の番号に名前が無い表. 勧める読み方では, 番号の列を「番号」, 品質の列を「有無」と読む
+    const rows = [
+      ['番号', '有無'],
+      ['r1', '1', '有'],
+      ['r2', '2', '無'],
+    ]
+    const columns = [0, 1, 2].map((position) => ({
+      position,
+      header: rows[0]![position] ?? '',
+      values: rows.slice(1).map((row) => row[position]),
+    }))
+    const options = { header_row: 0, data_start: 1, columns: [0, 1], names: ['番号', '有無'] }
+    const { sent } = await columnsIn(
+      [200, { shape: { rows, options, needed: true, columns } }],
+      FOUND,
+    )
+    type('当てたい答えの列', '有無')
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({
+      target: '有無',
+      data: { source: '/data/table.csv', options: null },
+    })
+  })
+
+  it('列の名前の行が無い表では, 名前を付ける読み方も送る', async () => {
+    const rows = [
+      ['1', '有'],
+      ['2', '無'],
+    ]
+    const columns = [0, 1].map((position) => ({
+      position,
+      header: '',
+      values: rows.map((row) => row[position]),
+    }))
+    const options = { header_row: null, data_start: 0, columns: [0, 1], names: ['番号', '有無'] }
+    const { sent, names } = await columnsIn(
+      [200, { shape: { rows, options, needed: true, columns } }],
+      FOUND,
+    )
+    expect(names).toEqual(['番号', '有無'])
+    type('当てたい答えの列', '有無')
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', data: { options } })
+  })
+
+  it('場所を替えた直後は, 前の場所の列も読み方も使わない', async () => {
+    const rows = [['声の記録'], ['番号', ' 有無'], ['1', ' 有']]
+    const { sent } = await columnsIn(shapeAt(rows, 1, { 0: '番号', 1: '有無' }), FOUND)
+    type('当てたい答えの列', '有無')
+    fireEvent.click(card().getByRole('radio', { name: /^数/ }))
+    type('データの場所', '/data/other.csv')
+    expect(card().queryByText(FOUND)).toBeNull()
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({
+      data: { source: '/data/other.csv', loader: null, options: null },
+    })
+  })
+
+  it('前に使ったデータの列は, そのとき決めた読み方の名前で出す', async () => {
+    const options = { header_row: 0, data_start: 1, columns: [2, 0], names: ['有無', '番号'] }
+    const data = { source: '/data/table.csv', loader: null, options }
+    const before = layersItemOf({ asked: askedLayersOf({ data }) })
+    const shape = shapeOf(['番号', '品質', ' 有無'], ['1', '3.5', ' 有'], ['2', '4.5', ' 無'])
+    const { sent } = await open([reply(before)], {
+      [`POST ${SHAPE}`]: [shape],
+      [`POST ${LAYERS}`]: [reply(before)],
+    })
+    await card().findByTestId('layers-item')
+    press('ほかの内容でも測る')
+    await card().findByText(FOUND)
+    const field = card().getByLabelText('当てたい答えの列') as HTMLInputElement
+    expect(Array.from(field.list!.options).map((one) => one.value)).toEqual(['番号', '有無'])
+    type('モデルの名前', 'someone/speech')
+    type('当てたい答えの列', '有無')
+    expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', data })
+  })
+
+  it.each([
+    [
+      '名前を決めていない読み方',
+      { separator: ',' },
+      [shapeOf(['番号', ' 有無'], ['1', ' 有'])],
+      ['番号', ' 有無'],
+    ],
+    [
+      'フォルダの読み方',
+      { columns: [1, 2], names: ['甲', '乙'] },
+      [...COLUMNS],
+      ['高さ', '高低', '当たり'],
+    ],
+  ])('前に使ったデータでも, %sでは, 書いてある名前で出す', async (_, options, shapes, expected) => {
+    const data = { source: '/data/voices', loader: null, options }
+    const before = layersItemOf({ asked: askedLayersOf({ data }) })
+    await open([reply(before)], { [`POST ${SHAPE}`]: shapes })
+    await card().findByTestId('layers-item')
+    press('ほかの内容でも測る')
+    await card().findByText(/見つかった列/)
+    const field = card().getByLabelText('当てたい答えの列') as HTMLInputElement
+    expect(Array.from(field.list!.options).map((one) => one.value)).toEqual(expected)
   })
 
   it('数の列を種類として測るときは, 数として測れることを添える', async () => {
