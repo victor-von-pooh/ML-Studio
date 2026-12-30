@@ -559,6 +559,7 @@ def unfit_limits(
     unchecked: Optional[bool] = None,
     written: Sequence[str] = (),
     looked: Sequence[str] = (),
+    gone: Sequence[str] = (),
 ) -> list[str]:
     """
     前の答えの限界にあっても, 今は当てはまらない文を返す関数
@@ -574,6 +575,8 @@ def unfit_limits(
         の文だと分かるように, ここから探す
     looked: Sequence[str] = ()
         fixed_limits と同じ
+    gone: Sequence[str] = ()
+        外れた行を足したときの, 知らせの文 (Standing の gone)
 
     Returns
     ----------
@@ -582,13 +585,14 @@ def unfit_limits(
         ば見比べていないこと, 組を足せたなら足せなかったことなど). 方策を動か
         して比べる問いでは, 比べ終えていれば比べていないことと, 範囲を後から決
         めていなければそのこと. どの問いでも, 後から足した行が外れたことの文と, 行を
-        足した回数の文のうち, looked に無いもの
+        足した回数の文のうち looked に無いものと, gone の文
     """
     lined = [UNCHECKED_LINE] if unchecked is False else []
     lined += unfit_left(written, looked)
     lined += [
         limit for limit in written if is_looked(limit) and limit not in looked
     ]
+    lined += [limit for limit in written if limit in gone]
     if measured is None:
         return lined
     if measured.sides is None and measured.trials is None:
@@ -612,6 +616,7 @@ def with_fixed(
     measured: Optional[Measured],
     unchecked: Optional[bool] = None,
     looked: Sequence[str] = (),
+    gone: Sequence[str] = (),
 ) -> Draft:
     """
     確定する答えの限界に, 必ず残す文を入れる関数
@@ -629,13 +634,15 @@ def with_fixed(
         fixed_limits と同じ
     looked: Sequence[str] = ()
         fixed_limits と同じ
+    gone: Sequence[str] = ()
+        unfit_limits と同じ
 
     Returns
     ----------
     fixed: Draft
         足りない文を頭に足し, 当てはまらない文を外した答え
     """
-    unfit = unfit_limits(measured, unchecked, conclusion.limits, looked)
+    unfit = unfit_limits(measured, unchecked, conclusion.limits, looked, gone)
     limits = [limit for limit in conclusion.limits if limit not in unfit]
     missing = [
         limit

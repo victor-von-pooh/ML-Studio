@@ -155,6 +155,28 @@ def unfit_left(written: Sequence[str], needed: Sequence[str]) -> list[str]:
     return unfit
 
 
+def added_notes(added: Sequence[Added]) -> list[str]:
+    """
+    行を足したときに推論の段階が添えた, 知らせの文を集める関数
+
+    足した行の書き方の違いなどは, その行も入れて測った答えを読む人が知っておくことなの
+    で, 答えの限界に残す
+
+    Parameters
+    ----------
+    added: Sequence[Added]
+        行を足した記録
+
+    Returns
+    ----------
+    notes: list[str]
+        文. 足した順で, 同じ文は 1 つにする
+    """
+    notes = [*dict.fromkeys(note for item in added for note in item.notes)]
+
+    return notes
+
+
 def checked_digests(added: Added) -> frozenset[str]:
     """
     足した行を照らした, 学習データの中身の値を集める関数

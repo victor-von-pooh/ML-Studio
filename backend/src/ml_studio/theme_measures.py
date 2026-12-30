@@ -37,6 +37,7 @@ from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_added import (
     LEFT_ADDED,
     LEFT_LIMIT,
+    added_notes,
     is_checked_model,
     left_words,
     since_lost,
@@ -343,7 +344,7 @@ class Subject(NamedTuple):
 # 無ければ偽), unchecked は, 方策の問題で「使ってよいか」の線に届いているかを確かめて
 # いないか (方策の問題でなければ None), looked は評価に行を足したことについて, 確定する
 # 答えの限界に必ず残す文, left は前に足した行が今測る行に入っていないことの文 (入ってい
-# れば空)
+# れば空), gone は, 前の答えの限界にあっても, 今測る行には当てはまらない知らせの文
 class Standing(NamedTuple):
     measured: Optional[Measured]
     choices: Choices
@@ -352,6 +353,7 @@ class Standing(NamedTuple):
     unchecked: Optional[bool] = None
     looked: Sequence[str] = ()
     left: str = ""
+    gone: Sequence[str] = ()
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -1847,6 +1849,12 @@ class Measures:
         )
         unit = data_unit(used.data if used else None)
         limit = left_words(LEFT_LIMIT, left, unit)
+        notes = added_notes(used.added if used and evidence else [])
+        told = added_notes(
+            [*used.added, *(item.added for item in used.dropped)]
+            if used
+            else []
+        )
         standing = Standing(
             measured,
             choices,
@@ -1859,9 +1867,11 @@ class Measures:
                     evidence is not None,
                     plain_words(measured.reply if measured else None, asked),
                 ),
+                *notes,
                 *([limit] if limit else []),
             ],
             left=left_words(LEFT_ADDED, left, unit),
+            gone=[note for note in told if note not in notes],
         )
 
         return standing

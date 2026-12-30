@@ -184,6 +184,10 @@ class Answers:
         self.split: Optional[Split] = None
         self.widen: Optional[Split] = None
         self.meter: Any = None
+        # 評価に行を足す操作 (無ければ, その API の無い版の推論の段階とする) と, 推論パッ
+        # ケージの名前 (書いていなければ, 返さない)
+        self.adder: Any = None
+        self.titles: dict[str, str] = {}
         self.bundles: dict[str, str] = {}
         self.registered = ["b-1"]
         self.detail: dict[str, Any] = {}
@@ -571,6 +575,8 @@ class Answers:
             if bundle in self.gone:
                 raise HTTPException(404, "無い推論パッケージ")
             view = {"id": bundle, "ok": bundle not in self.unread}
+            if bundle in self.titles:
+                view["name"] = self.titles[bundle]
             if bundle in self.packages:
                 view["path"] = str(self.packages[bundle])
             if bundle in self.columns:
@@ -597,6 +603,12 @@ class Answers:
             if self.widen is None:
                 raise HTTPException(404, "無い推論パッケージ")
             return await self.widen(bundle, body)
+
+        @stage.post("/evaluations/add-items")
+        async def add_items(body: dict[str, Any]) -> Any:
+            if self.adder is None:
+                raise HTTPException(404, "Not Found")
+            return await self.adder(body)
 
         @stage.post("/bundles/{bundle}/measure", status_code=201)
         async def measure(bundle: str, body: dict[str, Any]) -> Any:

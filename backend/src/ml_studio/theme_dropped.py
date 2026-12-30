@@ -131,6 +131,36 @@ def left_table(added: Added, known: Sequence[Read]) -> tuple[Read, int]:
     return rows, int(left.sum())
 
 
+def cleared_records(dropped: Sequence[Dropped], digest: str) -> list[Dropped]:
+    """
+    足し直そうとしたデータの外れた記録を, 入っていない行が無いものにする関数
+
+    同じ行かどうかの決め方は, 行を足す推論の段階と count_missing で少し違う. 推論の段階が
+    「もう全てある」と返した行を, 入っていないと伝え続けないようにするためのもの
+
+    Parameters
+    ----------
+    dropped: Sequence[Dropped]
+        外れた記録
+    digest: str
+        足し直そうとしたデータの中身の値
+
+    Returns
+    ----------
+    cleared: list[Dropped]
+        そのデータを足した記録だけ, missing を 0 にしたもの. 行の話をしない記録 (missing
+        が None) はそのまま
+    """
+    cleared = [
+        item.model_copy(update={"missing": 0})
+        if item.missing and item.added.source_digest == digest
+        else item
+        for item in dropped
+    ]
+
+    return cleared
+
+
 def count_missing(
     dropped: Sequence[Dropped],
     data: EvaluationData,

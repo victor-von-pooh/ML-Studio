@@ -11,7 +11,7 @@ ML-Studio だけが読み書きする
 ときに全ての問いに印が付くため)
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 
@@ -546,9 +546,10 @@ class Span(Record):
     high: Optional[Number] = None
 
 
-# 行を足す前に測って, 言い切れなかった結果. measurement は測った結果の番号
-# (Measured.number の値), metric は測った項目 (評価の項目は後で直せるので, 値と一緒に
-# 残す), value は新しいモデルの値, gap は前のモデルとの差 (比べる相手が無ければ None)
+# 行を足す前に測って, 言い切れなかった結果 (外れた行を足し直したときは, 言い切れていた
+# こともある). measurement は測った結果の番号 (Measured.number の値), metric は測った項
+# 目 (評価の項目は後で直せるので, 値と一緒に残す), value は新しいモデルの値, gap は前の
+# モデルとの差 (比べる相手が無ければ None)
 class Undecided(Record):
     measurement: Identifier
     metric: Metric
@@ -577,7 +578,9 @@ class CheckedModel(Record):
 # left_out), lost_added_rows はそのうち前に足した行の数, given_rows は足したデータの行の
 # 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
 # 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
-# 名前. models には, 比べる全てのモデルを入れる. 足した行は, data の表の終わりに並ぶ
+# 名前. models には, 比べる全てのモデルを入れる. 足した行は, data の表の終わりに並ぶ.
+# unused_columns は今の評価に無いので使わなかった列, notes は推論の段階が足した結果に添
+# えた知らせの文 (この評価で測った答えの限界に残す)
 class Added(Record):
     evaluation: str
     evaluation_data: EvaluationData
@@ -595,6 +598,8 @@ class Added(Record):
     added_rows: RowCount
     left_out: dict[Text, RowCount] = {}
     key_columns: list[Text] = []
+    unused_columns: list[Text] = []
+    notes: list[Text] = []
     models: Annotated[list[CheckedModel], Field(min_length=1)]
     undecided: Undecided
     added_at: AwareDatetime
@@ -1276,6 +1281,25 @@ class MeasureInput(Record):
     evaluation: Optional[EvaluationInput] = None
     reuse: bool = False
     chosen: Optional[Identifier] = None
+
+
+# 評価に行を足すときに送る項目. data は足すデータの場所と読み込みの設定, key_columns は
+# 同じ人や物を表す列の名前. kind から chosen までは, 測るときに送った項目 (MeasureInput)
+# と同じ. measurement は見ていた測った結果の番号, revision は見ていたテーマのバージョン
+# (まだテーマに付いていない問題では None)
+class ItemsInput(Record):
+    # 列の名前の端の空白を落とすと, データの列と合わなくなる
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    data: EvaluationData
+    key_columns: list[Text] = []
+    kind: Kind
+    line: Optional[Number] = None
+    margin: Optional[Margin] = None
+    evaluation: Optional[EvaluationInput] = None
+    measurement: Optional[Identifier] = None
+    chosen: Optional[Identifier] = None
+    revision: Optional[str] = None
 
 
 # 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が
@@ -2236,6 +2260,52 @@ def carried_records(
             carried.append(drop.model_copy(update={"missing": None}))
 
     return carried
+
+
+def loses_looks(
+    theme: Theme, evaluation: Evaluation, names: Optional[Collection[str]]
+) -> bool:
+    """
+    評価を消すと, 結果を見てから行を足した回数が分からなくなるかを返す関数
+
+    問いから問題を外して足す前の評価を選び直すと, 問題が無いので, 回数は選んだ評価に移ら
+    ない (carried_records). その後で足した評価まで消すと, 問題を付け直したときに, 一度も
+    足していないものとして言い切れてしまう
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        テーマの中の, 消す評価
+    names: Optional[Collection[str]]
+        今ある問題の識別子. 分からなければ None
+
+    Returns
+    ----------
+    loses: bool
+        元が同じ評価がほかに残り, そのどれにも無い記録がこの評価にあれば True. 足した問
+        題がもう無い記録は, 数えることが無いので見ない
+    """
+    marks = origin_marks(evaluation)
+    pairs = [
+        item
+        for item in theme.evaluations
+        if item.id != evaluation.id
+        and not marks.isdisjoint(origin_marks(item))
+    ]
+    known = {
+        added_key(drop.added)
+        for item in pairs
+        for drop in dropped_records(None, item)
+    }
+    loses = bool(pairs) and any(
+        added_key(drop.added) not in known
+        and (names is None or drop.added.problem in names)
+        for drop in dropped_records(None, evaluation)
+    )
+
+    return loses
 
 
 def lineage_digests(evaluation: Evaluation) -> frozenset[str]:

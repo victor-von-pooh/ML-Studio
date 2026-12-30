@@ -37,7 +37,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
@@ -107,6 +107,7 @@ from ml_studio.theme_records import (
     is_same_evaluation,
     kept_choice,
     looks_of,
+    loses_looks,
     nearest_evaluation,
     now_stamp,
     premise_links,
@@ -212,6 +213,11 @@ CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答え�
 CHANGED_ROWS = (
     "評価に行を足している間に、この問いの評価がほかの画面で直されました。行は足して"
     "いません。画面を開き直してから、もう一度足してください。"
+)
+NEEDED_LOOKS = (
+    "この評価には、結果を見てから行を足した記録があります。消すと、測り直した回数が分か"
+    "らなくなるので、消せません。行を足した問題を問いに付け直すと、消せるようになります。"
+    "残しておいても、ほかの答えは変わりません。"
 )
 CHANGED_SPLIT = (
     "この問いの評価に使う行が、ほかの画面で替わりました。画面を開き直して、もう一度"
@@ -3000,6 +3006,58 @@ class ThemeStore:
 
         return stored
 
+    def clear_missing(
+        self,
+        theme_id: str,
+        question: Question,
+        before: Evaluation,
+        dropped: Sequence[Dropped],
+    ) -> StoredTheme:
+        """
+        評価の外れた記録を, 入っていない行の数を直したものに替える関数
+
+        行も回数も変わらないので, 評価は替えずに中だけを直す. 書き先は
+        Firsts.clear_missing が決めるので, ほかからは呼ばない
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question: Question
+            直す前に読んだ問い
+        before: Evaluation
+            直す前に読んだ, 問いの評価
+        dropped: Sequence[Dropped]
+            直した記録
+
+        Returns
+        ----------
+        stored: StoredTheme
+            直したテーマ
+
+        Raises
+        ----------
+        ThemeError
+            無い問いか評価は 404. 問いの評価か, 評価の記録が替わっていれば 409. ほかは
+            change と同じ場合
+        """
+
+        def edit(theme: Theme) -> None:
+            now = get_question(theme, question.id)
+            evaluation = get_evaluation(theme, before.id)
+            if now.evaluation != before.id or (
+                evaluation.set_aside,
+                evaluation.dropped,
+            ) != (before.set_aside, before.dropped):
+                raise ThemeError(
+                    409, worded(CHANGED_ROWS, data_unit(before.data))
+                )
+            evaluation.dropped = list(dropped)
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
     def add_first_rows(
         self, before: FirstRows, added: Added, dropped: Sequence[Dropped]
     ) -> FirstRows:
@@ -3342,7 +3400,11 @@ class ThemeStore:
         return retaken
 
     def delete_evaluation(
-        self, theme_id: str, evaluation_id: str, revision: str
+        self,
+        theme_id: str,
+        evaluation_id: str,
+        revision: str,
+        names: Optional[Collection[str]] = None,
     ) -> StoredTheme:
         """
         評価を消す関数
@@ -3355,6 +3417,8 @@ class ThemeStore:
             評価の識別子
         revision: str
             人が見ていたテーマのバージョン
+        names: Optional[Collection[str]] = None
+            今ある問題の識別子. 分からなければ None
 
         Returns
         ----------
@@ -3364,9 +3428,10 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い評価は 404, 問いが使っているか, 測るものに選んでいれば 409,
-            ほかは change と同じ場合. 今の問いが使っていなければ, 前の結論が使っ
-            ていても消せる (確定したときの評価の中身は, 結論に残っているため)
+            無い評価は 404, 問いが使っているか, 測るものに選んでいるか, 消すと行を足し
+            た回数が分からなくなれば (loses_looks) 409, ほかは change と同じ場合. 今の
+            問いが使っていなければ, 前の結論が使っていても消せる (確定したときの評価の
+            中身は, 結論に残っているため)
         """
 
         def edit(theme: Theme) -> None:
@@ -3378,6 +3443,10 @@ class ThemeStore:
                         f"問い「{shown(item.text)}」がこの評価を使っているので、"
                         "消せません。",
                     )
+            if loses_looks(theme, found, names):
+                raise ThemeError(
+                    409, worded(NEEDED_LOOKS, data_unit(found.data))
+                )
             theme.evaluations.remove(found)
 
         stored = self.change(theme_id, revision, edit)

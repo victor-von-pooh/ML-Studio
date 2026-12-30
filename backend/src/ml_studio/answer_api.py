@@ -50,6 +50,8 @@ from ml_studio.theme_drafts import (
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_held import left_text
+from ml_studio.theme_item_words import Before, items_view
+from ml_studio.theme_items import Items
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
     Measures,
@@ -97,6 +99,7 @@ from ml_studio.theme_records import (
     AnswerInput,
     Evaluation,
     EvaluationInput,
+    ItemsInput,
     LayerStart,
     MeasureInput,
     Passed,
@@ -178,6 +181,7 @@ from ml_studio.theme_ways import (
     NOT_CHOOSABLE,
     WayInput,
     choose_way,
+    retakes_rows,
     start_way,
     way_view,
 )
@@ -564,7 +568,11 @@ def answer_parts(
         "cautions": cautions,
         "fixed": fixed_limits(measured, standing.unchecked, standing.looked),
         "unfit": unfit_limits(
-            measured, standing.unchecked, written, standing.looked
+            measured,
+            standing.unchecked,
+            written,
+            standing.looked,
+            standing.gone,
         ),
         "improved": improved,
         "worsened": worsened,
@@ -989,6 +997,7 @@ def add_answer_routes(
     """
 
     separating = measures.separating
+    items = Items(problems, store, measures, firsts)
 
     async def check_listed(problem: str) -> None:
         """
@@ -1437,6 +1446,45 @@ def add_answer_routes(
 
         return body
 
+    async def read_before(ground: Ground, looked: Looked) -> Before:
+        """
+        評価に行を足せるかを決めるのに要るものを集める関数
+
+        Parameters
+        ----------
+        ground: Ground
+            下書きの元
+        looked: Looked
+            look_ground の値
+
+        Returns
+        ----------
+        before: Before
+            足す前に測って分かったこと
+        """
+        left = (
+            await run_in_threadpool(store.left_records, looked.attached)
+            if looked.attached is not None
+            else []
+        )
+        # 評価がまだ決まっていない問いでは, いつでも取り分け直せる
+        retakes = ground.attached is None or retakes_rows(
+            open_theme(ground.attached[0], None), ground.attached[1]
+        )
+        before = Before(
+            ground.placed,
+            ground.source,
+            ground.method(),
+            ground.unmatched(),
+            ground.policy is not None,
+            ground.unit(),
+            looked,
+            left,
+            retakes,
+        )
+
+        return before
+
     @api.post("/problems/{problem}/measurement")
     async def measure_rows(problem: str, body: MeasureInput) -> dict[str, Any]:
         """
@@ -1465,7 +1513,8 @@ def add_answer_routes(
             None), sides (見比べの様子. sides_view の値. ほかの問いでは None),
             trials (方策を動かした様子. trials_view の値. ほかの問いでは None),
             lineup (同じ問題で作ったモデルを並べて比べた様子. lineup_view の値. モデ
-            ルが 1 つなら None) と, answer_parts の値
+            ルが 1 つなら None), items (後から集めた行を足せるか. items_view の値) と,
+            answer_parts の値
         """
         ground = await read_ground(problem, body.chosen)
         # 開いたときと「もう一度測る」では, 間に合わなかったモデルをもう一度待つ
@@ -1501,10 +1550,51 @@ def add_answer_routes(
             "sides": sides,
             "trials": measured.trials,
             "lineup": measured.lineup and measured.lineup["view"],
+            "items": items_view(await read_before(ground, looked), body.kind),
             **answer_parts(ground, standing, asked),
         }
 
         return found
+
+    @api.post("/problems/{problem}/evaluation-items")
+    async def add_items(problem: str, body: ItemsInput) -> dict[str, Any]:
+        """
+        言い切れない問いの評価に, 後から集めた行を足す関数
+
+        大きなデータでは, 取り分けと同じくらい時間がかかる. 途中で画面を閉じても足し終
+        え, 同じものをもう一度送れば, 足さずに同じ結果を返す. 足せないときも断らず, 評
+        価を元のままにして理由を返す. 足した後は, もう一度測ること
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        body: ItemsInput
+            data (足すデータの source と options), key_columns (同じ人や物を表す列) と,
+            見ていたテーマの revision, 見ていた結果の measurement と, それを測ったとき
+            に送った kind, line, margin, evaluation, chosen
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            outcome_view の値
+        """
+        await check_listed(problem)
+
+        async def look() -> Before:
+            ground = await read_ground(problem, body.chosen)
+            if ground.metrics() and body.evaluation is None:
+                raise ThemeError(400, NO_EVALUATION)
+            asked = Asked(body.kind, body.line, body.margin)
+            looked = await look_ground(
+                problem, ground, body.evaluation, asked, reuse=True
+            )
+            before = await read_before(ground, looked)
+            return before
+
+        view = await items.add(problem, body, look)
+
+        return view
 
     @api.post("/problems/{problem}/side-by-side", status_code=201)
     async def start_sides(
@@ -1671,6 +1761,7 @@ def add_answer_routes(
                 standing.measured,
                 standing.unchecked,
                 standing.looked,
+                standing.gone,
             )
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line

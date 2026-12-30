@@ -1320,7 +1320,8 @@ def add_theme_routes(
         theme_id: str, evaluation_id: str, revision: str
     ) -> dict[str, Any]:
         """
-        評価を消す関数 (問いが使っている評価は 409)
+        評価を消す関数 (問いが使っている評価と, 消すと行を足した回数が分からなくなる
+        評価は 409)
 
         Parameters
         ----------
@@ -1336,8 +1337,12 @@ def add_theme_routes(
         view: dict[str, Any]
             消したテーマ (theme_view の値)
         """
+        try:
+            names = await problems.names()
+        except StageError:
+            names = None
         stored = await run_in_threadpool(
-            store.delete_evaluation, theme_id, evaluation_id, revision
+            store.delete_evaluation, theme_id, evaluation_id, revision, names
         )
         view = await read_view(problems, stored)
 
@@ -1504,7 +1509,11 @@ def add_theme_routes(
             )
             check_answer(standing, question.kind, body)
             body = with_fixed(
-                body, standing.measured, standing.unchecked, standing.looked
+                body,
+                standing.measured,
+                standing.unchecked,
+                standing.looked,
+                standing.gone,
             )
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
