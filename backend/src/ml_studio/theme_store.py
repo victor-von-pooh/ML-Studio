@@ -58,11 +58,7 @@ from ml_studio.theme_added import (
     switch_questions,
 )
 from ml_studio.theme_looks import with_looked
-from ml_studio.theme_moves import (
-    evaluation_rows,
-    moved_rows,
-    problem_records,
-)
+from ml_studio.theme_moves import evaluation_rows, looks_record, moved_rows
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -2639,6 +2635,9 @@ class ThemeStore:
         問いから外す問題に行を足した記録を, まだテーマに付いていない問題の記録に写す関数
         (ロックは呼び出し側が取る)
 
+        ほかの問題から取り分けた評価で測っていて, 写せる行が無くても, 測り直した回数は残
+        す. テーマの評価にだけ残すと, 評価かテーマを消したときに 0 に戻る
+
         Parameters
         ----------
         theme: Theme
@@ -2667,16 +2666,16 @@ class ThemeStore:
             return [*found]
         records = [*found.values()]
         used = theme.evaluation(question.evaluation)
-        mine = problem_records(used, problem) if used else None
-        own = evaluation_rows(theme.id, used, problem) if used else None
-        if own is not None:
-            records.append(own)
+        if used is not None:
+            place = self.rows_place(theme.id)
+            left = evaluation_rows(theme.id, used, problem) or looks_record(
+                theme.id, used, problem, place
+            )
+            records += [left] if left is not None else []
         # どれを選んでも, 今のモデルの分け方と違えば, 次に測るときに取り分け直す
         best = pick_rows(records)
-        if best is None:
-            return []
-        rows = joined_rows(best, *found.values(), own, mine)
-        if looks_of(rows) == 0:
+        rows = joined_rows(best, *records) if best else None
+        if rows is None or looks_of(rows) == 0:
             return []
         alone = [path for path in found if path.name == FIRST_FILE]
         folder = alone[0].parent if alone else self.themes_dir / new_id()

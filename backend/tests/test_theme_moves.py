@@ -14,25 +14,28 @@ import yaml
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from test_answers import CONCLUSION, PROBLEM
-from test_measures import HELD, sent_evidence
+from test_measures import ACCURACY, HELD, sent_evidence
 from test_mobile import TOKEN, build_app
 from test_theme_added import LATER
+from test_theme_choices import Choosing
 from test_theme_first import Starting
 from test_theme_items import (
     UNSURE,
     ask,
     gather,
     items_body,
+    walk,
     with_adder,
 )
 from test_theme_rows import read_table
 
 from ml_studio import theme_moves
+from ml_studio.theme_looks import LOOKED
 from ml_studio.theme_moves import (
     evaluation_rows,
     link_folder,
+    looks_record,
     moved_rows,
-    problem_records,
 )
 from ml_studio.theme_records import (
     Dropped,
@@ -48,6 +51,7 @@ from ml_studio.theme_store import (
     UNSAVED,
     ThemeError,
     ThemeStore,
+    has_tables,
     held_name,
 )
 
@@ -62,7 +66,10 @@ CLEAR = 0.4
 
 # 操作の順を決める乱数の種と, 1 つの種で行う操作の数. 種は, 続けて行う 2 つの操作の組が
 # なるべく多く出るように選んである
-SEEDS, STEPS = (1, 2, 11, 15, 22, 33), 14
+SEEDS, STEPS = (1, 7, 11, 15, 89, 91), 14
+
+# 2 つ目の問いの問題で試す種
+FOLLOWED = (9, 22, 48, 53)
 
 # 問いを直すときに送り直す項目
 KEPT = ("text", "kind", "line", "margin", "compare", "premises")
@@ -73,8 +80,8 @@ class Moving(Starting):
 
     def __init__(self, directory: Path):
         super().__init__(directory)
-        # 本当に足した回数と, 作った問いの数
-        self.count, self.asked_count = 0, 0
+        # 行を足す問題と, 本当に足した回数と, 作った問いの数
+        self.problem, self.count, self.asked_count = PROBLEM, 0, 0
         self.store = ThemeStore(directory)
         plain = self.meter.result
 
@@ -105,7 +112,7 @@ class Moving(Starting):
         seen: dict[str, Any]
             応答の JSON
         """
-        seen = self.measured(PROBLEM, line=line, **self.choice())
+        seen = self.measured(self.problem, line=line, **self.choice())
 
         return seen
 
@@ -122,7 +129,7 @@ class Moving(Starting):
         choice: dict[str, Any]
             evaluation. 評価の決まった問いでは空
         """
-        placed = self.store.attached(PROBLEM)
+        placed = self.store.attached(self.problem)
         settled = placed is not None and placed[1].evaluation is not None
 
         return {} if settled else {"evaluation": self.evaluation()}
@@ -144,12 +151,31 @@ class Moving(Starting):
         numbers = range(start, start + SOME)
         data = gather(self, numbers, f"later-{self.count}")
         choice = self.choice()
-        body = items_body(self, PROBLEM, self.look(), data, **choice)
-        found = ask(self, PROBLEM, body)
+        body = items_body(self, self.problem, self.look(), data, **choice)
+        found = ask(self, self.problem, body)
         assert (found["added"], found["reason"]) == (SOME, None)
         self.count += 1
 
         return found
+
+    def measures(self) -> bool:
+        """
+        評価用の行で測って答える状態かを返す関数
+
+        ほかの問題から取り分けた評価を, 人が選んで付けた問いでは, 推論の結果の判定で答える
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        measures: bool
+            評価が決まっていないか, 決まった評価の行で測れれば True
+        """
+        measures = bool(self.choice()) or self.draft(self.problem)["measures"]
+
+        return bool(measures)
 
     def shown(self) -> int:
         """
@@ -164,8 +190,11 @@ class Moving(Starting):
         count: int
             回数. 文が無ければ 0
         """
-        seen = self.look()
-        assert seen["report"] is not None, seen["reason"]
+        if self.measures():
+            seen = self.look()
+            assert seen["report"] is not None, seen["reason"]
+        else:
+            seen = self.draft(self.problem)
         found = COUNTED.findall("".join(seen["fixed"]))
 
         return int(found[0]) if found else 0
@@ -208,7 +237,7 @@ class Moving(Starting):
             "text": f"問い {self.asked_count}",
             "kind": "usable",
             "premises": [],
-            "problem": PROBLEM,
+            "problem": self.problem,
             "evaluation": evaluation,
         }
         path = f"/themes/{theme}/questions"
@@ -259,7 +288,7 @@ class Moving(Starting):
         ----------
         None
         """
-        placed = self.store.attached(PROBLEM)
+        placed = self.store.attached(self.problem)
         assert placed is not None
         theme, question = placed[0], placed[1].id
         if not deletes:
@@ -281,7 +310,9 @@ class Moving(Starting):
         rows: FirstRows
             記録
         """
-        rows = self.store.held_rows(PROBLEM, self.store.attached(PROBLEM))
+        rows = self.store.held_rows(
+            self.problem, self.store.attached(self.problem)
+        )
         assert rows is not None
 
         return rows
@@ -299,7 +330,7 @@ class Moving(Starting):
         paths: list[Path]
             記録のファイル
         """
-        paths = self.store.first_paths(PROBLEM)
+        paths = self.store.first_paths(self.problem)
 
         return paths
 
@@ -339,6 +370,65 @@ def moving(tmp_path: Path) -> Iterator[Moving]:
         yield moving
 
 
+# grow と settle は, 先に並べた Moving のものを使う
+class Following(Moving, Choosing):  # type: ignore[misc]
+    """1 つ目の問いの評価で測る 2 つ目の問いで, 行を足した問題を付け外しする人"""
+
+    def evaluation(self, metric: dict[str, str] = ACCURACY) -> dict[str, Any]:
+        """
+        書きかけの評価を作る関数
+
+        Parameters
+        ----------
+        metric: dict[str, str] = ACCURACY
+            測る項目
+
+        Returns
+        ----------
+        evaluation: dict[str, Any]
+            下書きの評価に, 測る項目を重ねたもの
+        """
+        drafted = self.draft(self.problem)["draft"]["evaluation"]
+
+        return {**drafted, "metric": metric}
+
+    def begin_second(self) -> None:
+        """
+        1 つ目の答えを確定し, 2 つ目の問いの問題で推論まで済ませる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        self.problem = walk(self, None)
+        self.asked_count = 2
+
+
+@pytest.fixture
+def following(tmp_path: Path) -> Iterator[Following]:
+    """
+    一時ディレクトリを保存場所にした, 2 つ目の問いの問題を付け外しする人を作る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Yields
+    ----------
+    following: Following
+        利用者
+    """
+    following = Following(tmp_path / "studio" / "themes")
+    with following.client:
+        following.begin_second()
+        yield following
+
+
 class Wandering:
     """問題の付け外しと片付けを, 乱数の順で行うもの"""
 
@@ -362,7 +452,7 @@ class Wandering:
             操作の名前から関数への表
         """
         user, chance = self.user, self.chance
-        placed, found = user.store.attached(PROBLEM), user.themes()
+        placed, found = user.store.attached(user.problem), user.themes()
         self.known += [
             theme["id"] for theme in found if theme["id"] not in self.known
         ]
@@ -384,7 +474,7 @@ class Wandering:
         others = [theme for theme in themes if theme != here]
         choices: dict[str, Any] = {
             "片付ける": user.sweep,
-            "足す": user.grow,
+            **({"足す": user.grow} if user.measures() else {}),
             "学習し直す": lambda: user.retrain(chance.randrange(4)),
         }
         if len(themes) < 3:
@@ -397,7 +487,7 @@ class Wandering:
             choices["評価を消す"] = lambda: self.erase(*chance.choice(kept))
         if placed is None and empty:
             choices["付け直す"] = lambda: user.change(
-                *chance.choice(empty), problem=PROBLEM
+                *chance.choice(empty), problem=user.problem
             )
         if placed is not None:
             choices["外す"] = user.detach
@@ -412,6 +502,13 @@ class Wandering:
                 )
         if placed is None or placed[1].evaluation is None:
             choices["確定する"] = self.settle
+            return choices
+        theme, used = placed[0].id, placed[1]
+        spare = [item for item in themes[theme] if item != used.evaluation]
+        if spare:
+            choices["評価を選び直す"] = lambda: user.change(
+                theme, used.id, evaluation=chance.choice(spare)
+            )
 
         return choices
 
@@ -466,7 +563,7 @@ class Wandering:
         user = self.user
         seen = user.look(CLEAR)
         user.answer(
-            PROBLEM,
+            user.problem,
             question={"text": "使えるか", "kind": "usable", "line": CLEAR},
             conclusion={
                 **CONCLUSION,
@@ -540,6 +637,30 @@ def test_random_moves(moving: Moving, seed: int) -> None:
     """
     wandering = Wandering(moving, seed)
     moving.grow()
+    for _ in range(STEPS):
+        wandering.step()
+    wandering.check()
+
+
+@pytest.mark.parametrize("seed", FOLLOWED)
+def test_random_follows(following: Following, seed: int) -> None:
+    """
+    1 つ目の問いの評価で測る 2 つ目の問いの問題でも, 乱数の順で付け外しして, 画面の回数が
+    本当に足した回数と食い違わないことを確かめる関数
+
+    Parameters
+    ----------
+    following: Following
+        利用者
+    seed: int
+        乱数の種
+
+    Returns
+    ----------
+    None
+    """
+    wandering = Wandering(following, seed)
+    following.grow()
     for _ in range(STEPS):
         wandering.step()
     wandering.check()
@@ -836,6 +957,114 @@ def test_other_evaluation_counted(moving: Moving) -> None:
     # 別の問題から取り分けた行は使わない
     assert rows.theme == folder.name
     assert (len(rows.added), looks_of(rows)) == (1, 2)
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+def test_detached_following(following: Following, deletes: bool) -> None:
+    """
+    1 つ目の問いの評価で測る 2 つ目の問いから問題を外すか, 問いを消すと, 評価の行は使わ
+    ずに自分のデータから取り分け直し, 回数は, 元のテーマを消しても, 別のテーマに付けて答
+    えを確定しても残ることを確かめる関数
+
+    Parameters
+    ----------
+    following: Following
+        利用者
+    deletes: bool
+        問いごと消すか
+
+    Returns
+    ----------
+    None
+    """
+    following.grow()
+    grown = following.question(following.problem)["evaluation"]
+    following.detach(deletes)
+    rows = following.rows()
+    # 行は無く, 回数だけがある. 「外れた行をもう一度足してください」とは伝えない
+    assert (rows.added, [item.missing for item in rows.dropped]) == (
+        [],
+        [None],
+    )
+    assert not has_tables(rows) and rows.evaluation != grown
+    (theme,) = following.themes()
+    Wandering(following, 0).drop(theme["id"])
+    assert following.shown() == 1
+    rows = following.rows()
+    assert has_tables(rows) and looks_of(rows) == 1
+    # 外した問題のデータから取り分けた行で測る
+    given = following.problems[following.problem]["data"]["source"]
+    assert following.measured_on() == rows.data.source
+    held = read_table(rows.data.source)[1:]
+    assert held and all(row in read_table(given) for row in held)
+
+    following.grow()
+    other = following.make_theme()
+    following.attach(other)
+    assert following.shown() == 2
+    Wandering(following, 0).settle()
+    assert following.shown() == 2
+    following.detach(deletes)
+    assert following.shown() == 2
+
+
+def test_uncut_following(following: Following) -> None:
+    """
+    外した問題のデータから行を取り分けられなくても, 測り直した回数を伝え, ほかのテーマで
+    決まった評価を選んでも残ることを確かめる関数
+
+    Parameters
+    ----------
+    following: Following
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    following.grow()
+    following.detach()
+    following.split = None
+    seen = following.look()
+    assert seen["report"] is None and seen["reason"]
+    assert LOOKED.format(1) in seen["fixed"]
+    (theme,) = following.themes()
+    first = theme["evaluations"][0]
+    assert (first["added"], first["dropped"]) == ([], [])
+    following.attach(theme["id"], first["id"])
+    assert following.shown() == 1
+
+
+def test_replaced_evaluation(moving: Moving) -> None:
+    """
+    評価のデータを丸ごと替えて, 取り分けた記録が消えた後に問題を外しても, 測り直した回数
+    が残ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.look()
+    Wandering(moving, 0).settle()
+    moving.grow()
+    (theme,) = moving.themes()
+    used = theme["evaluations"][-1]
+    data = gather(moving, range(LATER + 5000, LATER + 5100), "other")
+    sent = {
+        **{name: used[name] for name in ("name", "metric", "method")},
+        "data": data,
+        "revision": theme["revision"],
+    }
+    path = f"/themes/{theme['id']}/evaluations/{used['id']}"
+    changed = moving.call("PUT", path, sent)["evaluations"][-1]
+    assert (changed["set_aside"], len(changed["dropped"])) == (None, 1)
+    moving.detach()
+    assert moving.shown() == 1
 
 
 def test_stopped_moves(
@@ -1145,12 +1374,16 @@ def test_evaluation_rows(moving: Moving) -> None:
     assert rows.bundle not in moving.bundles.values()
     other = "f" * 12
     assert evaluation_rows(theme, grown, other) is None
-    grown.added[0].problem = other
-    grown.dropped = [Dropped(added=item, missing=None) for item in grown.added]
-    for problem in (PROBLEM, other):
-        mine = problem_records(grown, problem)
-        assert [item.problem for item in mine.added] == [problem]
-        assert [item.added.problem for item in mine.dropped] == [problem]
+    place = moving.directory / "none"
+    assert looks_record(theme, grown, other, place) is None
+    first, last = grown.added
+    first.problem = other
+    grown.dropped = [Dropped(added=first, missing=3)]
+    for problem, added in ((PROBLEM, last), (other, first)):
+        rows = looks_record(theme, grown, problem, place)
+        assert rows is not None and rows.made.problem == problem
+        assert rows.dropped == [Dropped(added=added, missing=None)]
+        assert rows.added == [] and not has_tables(rows)
 
 
 def test_moved_rows(moving: Moving) -> None:

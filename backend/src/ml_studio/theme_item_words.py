@@ -172,6 +172,21 @@ OTHER_TRAINED = (
     "められません。"
 )
 
+# 確かめられないので外す候補を, 足す前と足した後に伝える文. {} は候補の名前
+APART_MODELS = (
+    "{}は、足す行を学習に使っていないかを確かめられないので、比べるモデルから外して、"
+    "行を足し"
+)
+APART_NEXT = (
+    "足した後の評価では、ほかのモデルと同じ行で比べられないことがあります。この問題の今"
+    "のデータで学習し直すと、比べられます。"
+)
+LEAVES_MODELS = f"{APART_MODELS}ます。{APART_NEXT}"
+LEFT_MODELS = f"{APART_MODELS}ました。{APART_NEXT}"
+
+# 文に並べる名前の数の上限
+MAX_NAMES = 3
+
 # 見分けられるようにする直し方. 前のモデルの推論の結果が残っていても, 選んでいないモデル
 # では止まらないので, 消すようには勧めない (確定した答えの根拠になっていることがある)
 REMAKE_THIS = f"{MAKE_BUNDLE}作り直したもので推論すると、足せます。"
@@ -323,7 +338,7 @@ class Compared(NamedTuple):
 # 足した結果. 足せなかったときは reason に理由があり, added は 0 になる. given (足すデー
 # タの数) と before (足す前の評価の数) は, 推論の段階が数える前に断ったら None. left_out
 # は足さなかった理由の名前から数への表, unused_columns は今の評価に無いので使わなかった
-# 列の名前, notes は推論の段階が添えた知らせの文
+# 列の名前, notes は推論の段階が添えた知らせの文と, 確かめられないので外した候補の文
 class Outcome(NamedTuple):
     added: int
     given: Optional[int]
@@ -448,6 +463,79 @@ def read_outcome(
     return outcome
 
 
+def lineup_names(measured: Optional[Measured]) -> dict[str, str]:
+    """
+    並べて比べたモデルの, 画面での名前を読む関数
+
+    Parameters
+    ----------
+    measured: Optional[Measured]
+        測った結果. 測っていなければ None
+
+    Returns
+    ----------
+    names: dict[str, str]
+        推論の結果の識別子から名前への表. 並べていなければ空
+    """
+    view = mapping(mapping((measured or Measured(None)).lineup).get("view"))
+    names = {
+        row["result"]: row["name"]
+        for row in (*(view.get("rows") or ()), *(view.get("left") or ()))
+        if row["result"] is not None
+    }
+
+    return names
+
+
+def apart_results(measured: Optional[Measured]) -> list[str]:
+    """
+    今の評価の行を学習に使っているので, 足す行を確かめられない候補を返す関数
+
+    Parameters
+    ----------
+    measured: Optional[Measured]
+        測った結果. 測っていなければ None
+
+    Returns
+    ----------
+    results: list[str]
+        推論の結果の識別子
+    """
+    lineup = mapping((measured or Measured(None)).lineup)
+    results = list(lineup.get("apart") or ())
+
+    return results
+
+
+def models_note(words: str, names: Sequence[str], unit: str) -> list[str]:
+    """
+    確かめられないので外す候補を伝える文を作る関数
+
+    Parameters
+    ----------
+    words: str
+        LEAVES_MODELS か LEFT_MODELS
+    names: Sequence[str]
+        候補の画面での名前
+    unit: str
+        評価に使うデータの数え方
+
+    Returns
+    ----------
+    notes: list[str]
+        1 つの文. MAX_NAMES より多ければ, 残りは数だけを書く. 候補が無ければ空
+    """
+    if not names:
+        return []
+    shown = "と".join(f"「{name}」" for name in names[:MAX_NAMES])
+    more = len(names) - MAX_NAMES
+    if more > 0:
+        shown += f"と、ほか {more} 個のモデル"
+    notes = [worded(words, unit).format(shown)]
+
+    return notes
+
+
 def kept_outcome(added: Added) -> Outcome:
     """
     前に足した記録から, 足した結果を作る関数
@@ -462,14 +550,15 @@ def kept_outcome(added: Added) -> Outcome:
     outcome: Outcome
         足した結果
     """
+    unit = data_unit(added.data)
     outcome = Outcome(
         added.added_rows,
         added.given_rows,
         added.before_rows,
         added.left_out,
         added.unused_columns,
-        added.notes,
-        data_unit(added.data),
+        [*added.notes, *models_note(LEFT_MODELS, added.unchecked, unit)],
+        unit,
     )
 
     return outcome
@@ -527,7 +616,8 @@ def items_view(before: Before, kind: str) -> dict[str, Any]:
     view: dict[str, Any]
         reason (足せない理由と, 代わりにできること. 足せるなら None), left (前に足した
         のに, 今測る行に入っていないデータの data, key_columns, count (行の数). reason
-        があっても, 測れていれば, 同じデータから足し直せる)
+        があっても, 測れていれば, 同じデータから足し直せる), notes (足す前に分かる知らせ
+        の文. 確かめられないので外す候補. 足せなければ空)
     """
     reason = (
         kind_reason(before)
@@ -543,7 +633,12 @@ def items_view(before: Before, kind: str) -> dict[str, Any]:
         for item in before.left
         if item.missing
     ]
-    view = {"reason": reason, "left": left}
+    measured, notes = before.looked.standing.measured, []
+    if reason is None or left:
+        names = lineup_names(measured)
+        apart = [names[item] for item in apart_results(measured)]
+        notes = models_note(LEAVES_MODELS, apart, before.unit)
+    view = {"reason": reason, "left": left, "notes": notes}
 
     return view
 
@@ -645,6 +740,9 @@ def answer_reason(before: Before, kind: str) -> Optional[str]:
         return worded(DESCRIBED, unit) + again
     undecided = undecided_of(standing.choices, kind)
     if undecided is None:
+        # 学習に使った行を見分けられないモデルの値は, 幅が狭くても言い切れていない
+        if before.apart and not is_checked(reply):
+            return split_reason(before)
         return worded(DECIDED, unit) + again
     answer = mapping(reply.get("answer"))
     missing = set(answer.get("missing") or [])

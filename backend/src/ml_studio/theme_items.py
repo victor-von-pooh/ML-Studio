@@ -7,9 +7,10 @@
 を返す
 
 選んでいない候補は, 確かめられなければ, 比べる相手から外して足す. 今の評価とは違う分け方
-で学習した候補が 1 つ残っているだけで足せなくなるのを防ぐため. 外した候補が足した行を学
-習に使っていても, 後でその候補を選んで測るときに, 学習に使った行は除かれるか, 確かめら
-れていないと伝わる (Measures.traced) ので, 学習に使った行で良く見えることは無い
+で学習した候補が 1 つ残っているだけで足せなくなるのを防ぐため. 外した候補の名前は, 足した
+結果に添えて伝える. 後でその候補を選ぶと, 学習に使った行と同じ人の行が足した行に入ってい
+るかもしれない. 同じ人を表す列があるか, 学習に使った行を見分けられなければ, 測った値は出
+すが, 使ってよいとは言い切らない (Measures.traced)
 
 足せる問いかと, 足せない理由の文は theme_item_words で決める
 
@@ -32,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, text
 from ml_studio.theme_added import Base, growth_base
+from ml_studio.theme_candidates import distinct_names
 from ml_studio.theme_columns import is_separated, problem_rows
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_first import Firsts, Looked
@@ -44,6 +46,7 @@ from ml_studio.theme_item_words import (
     LOST_EVALUATION,
     LOST_MODEL,
     LOST_REST,
+    MAX_NAMES,
     NO_SOURCE,
     NOT_HELD,
     OLD_PROVIDER,
@@ -55,11 +58,13 @@ from ml_studio.theme_item_words import (
     Outcome,
     Unaddable,
     answer_reason,
+    apart_results,
     choice_reason,
     is_same_choice,
     kept_outcome,
     kind_reason,
     left_counts,
+    lineup_names,
     lost_reason,
     outcome_view,
     read_outcome,
@@ -128,9 +133,6 @@ HELD_KINDS = ("repeated", "rest", "learned")
 
 # 足した API の無い版の ML-Provide が返す状態
 NO_ROUTE = (404, 405)
-
-# 文に並べる列の名前の数の上限
-MAX_NAMES = 3
 
 
 # モデルの学習に渡したデータと, その中身の値
@@ -642,6 +644,8 @@ class Items:
             place = await run_in_threadpool(self.store.added_place, theme_id)
             try:
                 added = await self.write_checked(order, place)
+                names = await self.unchecked_names(before, added)
+                added = added.model_copy(update={"unchecked": names})
                 if problem not in await self.problems.names():
                     raise ThemeError(404, worded(LOST_PROBLEM, order.unit()))
             except BaseException as error:
@@ -767,8 +771,8 @@ class Items:
 
         選んだモデルのほかに, 今の評価の行を学習に使っているので並べて比べられない候補
         があれば, 入れない. 違う分け方で学習していて, 今の評価の残りの行とは照らせない.
-        入れなくても, 後でその候補を選んだときは, 学習に使った行を除いて測るので, 学習
-        に使った行で良く見えることは無い
+        後でその候補を選んだときは, 学習に使った行を除いて測り, 同じ人の行が残っている
+        かもしれなければ, 使ってよいとは言い切らない
 
         Parameters
         ----------
@@ -797,7 +801,7 @@ class Items:
         names = await self.problems.names()
         chosen, source = mapping(before.source.result), before.source
         measured = before.looked.standing.measured or Measured(None)
-        apart = mapping(measured.lineup).get("apart") or ()
+        apart = apart_results(measured)
         learned = await self.learned(problem, "this", before, made)
         # 選んだモデルを初めにする. 足すデータの読み方は, 初めのモデルのものになる
         items = sorted(
@@ -1032,6 +1036,44 @@ class Items:
                 continue
 
             return added
+
+    async def unchecked_names(self, before: Before, added: Added) -> list[str]:
+        """
+        確かめられないので外した候補の, 画面での名前を返す関数
+
+        Parameters
+        ----------
+        before: Before
+            足す前に測って分かったこと
+        added: Added
+            行を足した記録
+
+        Returns
+        ----------
+        names: list[str]
+            名前. 並べる数の上限を超えて画面に出ていない候補は, 並べるときと同じ呼び方
+        """
+        checked = {(item.problem, item.result) for item in added.models}
+        gone = [
+            item
+            for item in before.source.models
+            if (added.problem, item["id"]) not in checked
+        ]
+        shown = lineup_names(before.looked.standing.measured)
+        others = [item for item in gone if item["id"] not in shown]
+        abouts = [
+            await self.measures.candidates.about(item) for item in others
+        ]
+        named = dict(
+            zip(
+                [item["id"] for item in others],
+                distinct_names(abouts),
+                strict=True,
+            )
+        )
+        names = [{**shown, **named}[item["id"]] for item in gone]
+
+        return written_names(names)
 
     async def write(self, order: Order, place: Path) -> Added:
         """

@@ -83,6 +83,7 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationData,
     Evidence,
+    Model,
     Positive,
     Question,
     SetAside,
@@ -98,6 +99,7 @@ from ml_studio.theme_reports import (
     REPLACED_ROWS,
     SAME_ORDER,
     SEPARATE_FIRST,
+    UNSEEN_PEOPLE,
     class_name,
     few_text,
     is_checked,
@@ -1445,13 +1447,17 @@ class Measures:
                     problem, attached, subject, asked, measured, dropped
                 )
             measured = with_lost(measured, dropped)
-            measured = await self.traced(problem, attached, subject, measured)
+            measured = await self.traced(
+                problem, attached, subject, result, measured
+            )
             measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
         elif not is_checked_model(evaluation.added, problem, result):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
             # 照らしていないモデルでは, 学習に使っていないかを確かめる
-            measured = await self.traced(problem, attached, subject, measured)
+            measured = await self.traced(
+                problem, attached, subject, result, measured
+            )
         if grouped is not None and grouped.shared and measured.reply:
             told = {**measured.reply, "shared_groups": True}
             measured = measured._replace(reply=told)
@@ -1611,6 +1617,7 @@ class Measures:
         problem: str,
         attached: Attached,
         subject: Subject,
+        result: str,
         measured: Measured,
     ) -> Measured:
         """
@@ -1628,6 +1635,8 @@ class Measures:
             問題の付いたテーマと問い
         subject: Subject
             測ったもの
+        result: str
+            測ったモデルの, 推論の結果の識別子
         measured: Measured
             測った結果
 
@@ -1664,9 +1673,17 @@ class Measures:
             return Measured(untraced_reply(reply, words, LEARN_AGAIN))
         if learned and rows is not None:
             compared = await self.tracing.compare(question, made, used, rows)
-        if compared is not None and is_sure(compared):
-            return Measured(numbered_reply(reply, compared))
-        traced = untraced_rows(reply, compared)
+        if compared is None or not is_sure(compared):
+            return untraced_rows(reply, compared)
+        if evaluation is not None and await self.tracing.shares_people(
+            evaluation.added,
+            Model(problem, result),
+            subject.bundle,
+            reply["measurement"],
+        ):
+            words = worded(UNSEEN_PEOPLE, reply_unit(reply))
+            return Measured(untraced_reply(reply, words, LEARN_AGAIN))
+        traced = Measured(numbered_reply(reply, compared))
 
         return traced
 

@@ -15,6 +15,11 @@
 画像や音声のフォルダも同じ 2 つを確かめる. 1 つ目は学習に使ったデータセットの記録で
 見分ける. 2 つ目はファイルの中身で見分けるので, 前の問題に無いファイルが 1 つでもあれ
 ば言い切らない
+
+後から評価に足した行は, 足すときに照らしたモデルの学習データと同じ人の行を除いてあるが,
+評価に前からいる人の行は入っている. 照らしていないモデルが, 評価に使う行を学習に使って
+いれば, 足した行の中に, 学習に使った行と同じ人の行があるかもしれない. 2 つとも成り立っ
+ていても言い切らない (Tracing.shares_people)
 """
 
 import json
@@ -38,7 +43,7 @@ from ml_studio.theme_columns import (
     problem_rows,
 )
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_folders import is_folder, is_trained_on
+from ml_studio.theme_folders import is_folder, is_trained_on, keeps_groups
 from ml_studio.theme_models import compared_model
 from ml_studio.theme_numbers import (
     count_inside,
@@ -52,7 +57,9 @@ from ml_studio.theme_numbers import (
 from ml_studio.theme_pairs import data_items, is_pair_learned, pair_of
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    Added,
     EvaluationData,
+    Model,
     Question,
     SetAside,
     previous_question,
@@ -62,6 +69,7 @@ from ml_studio.theme_reports import (
     KEEP_UNADDED,
     TAKE_HELD,
     keep_text,
+    learned_count,
     untraced_reply,
     untraced_text,
 )
@@ -428,6 +436,80 @@ class Tracing:
 
         return passed
 
+    async def dataset_place(self, bundle: str) -> Optional[Path]:
+        """
+        推論パッケージの中の, 学習に使ったデータセットの場所を返す関数
+
+        Parameters
+        ----------
+        bundle: str
+            推論パッケージの識別子
+
+        Returns
+        ----------
+        place: Optional[Path]
+            フォルダ. 推論の段階が答えないか, 場所を返さなければ None
+        """
+        stages = self.problems.owner.for_request(self.problems.seconds)
+        try:
+            body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
+        except StageError:
+            return None
+        package = text(body.get("path"))
+        place = Path(package) / "dataset" if package is not None else None
+
+        return place
+
+    async def shares_people(
+        self,
+        added: Sequence[Added],
+        model: Model,
+        bundle: str,
+        measurement: Any,
+    ) -> bool:
+        """
+        後から足した行に, モデルが学習に使った行と同じ人や物の行があるかもしれないかを返
+        す関数
+
+        評価に使う行を 1 つも学習に使っていないモデルは, 足すときに照らした残りの行だけ
+        で学習しているので, 照らしたモデルと同じに扱う
+
+        Parameters
+        ----------
+        added: Sequence[Added]
+            行を足した記録 (Evaluation の added)
+        model: Model
+            モデル
+        bundle: str
+            モデルの推論パッケージの識別子
+        measurement: Any
+            モデルを測った結果
+
+        Returns
+        ----------
+        shares: bool
+            足すときに照らしていないモデルが, 評価に使う行を学習に使っていて, 同じ人や物
+            を表す列があれば True. 列があるかが分からないときも True
+        """
+        unseen = [
+            item for item in added if not is_checked_model([item], *model)
+        ]
+        if not unseen or not learned_count(measurement):
+            return False
+        if any(item.key_columns for item in unseen):
+            return True
+        # まとまりで分けて学習したモデルのまとまりの列は, 選ばなくても足すときに見ている
+        names = {one.bundle for item in unseen for one in item.models}
+        for name in sorted({bundle, *names}):
+            place = await self.dataset_place(name)
+            keeps = (
+                await run_in_threadpool(keeps_groups, place) if place else None
+            )
+            if keeps is not False:
+                return True
+
+        return False
+
     async def is_trained(
         self, bundle: str, rows: ProblemRows
     ) -> Optional[bool]:
@@ -447,15 +529,9 @@ class Tracing:
             is_trained_on か is_pair_learned の値. 推論の段階が答えなければ
             None
         """
-        stages = self.problems.owner.for_request(self.problems.seconds)
-        try:
-            body = mapping(await stages.get("infer", f"/bundles/{bundle}"))
-        except StageError:
+        dataset, pair = await self.dataset_place(bundle), pair_of(rows.data)
+        if dataset is None:
             return None
-        place = text(body.get("path"))
-        if place is None:
-            return None
-        dataset, pair = Path(place) / "dataset", pair_of(rows.data)
         if pair is not None:
             return await run_in_threadpool(
                 is_pair_learned, dataset, pair, rows.digest
@@ -586,6 +662,13 @@ class Tracing:
                 )
                 compared = await self.compare(asked, made, used, rows)
                 sure = bool(learned and compared and is_sure(compared))
+            if sure:
+                sure = not await self.shares_people(
+                    evaluation.added,
+                    model,
+                    bundles[1],
+                    mapping(reply["other"])["measurement"],
+                )
         if sure:
             return measured
 

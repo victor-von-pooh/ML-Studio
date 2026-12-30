@@ -24,8 +24,10 @@ from ml_studio.theme_item_words import (
     KEYS_BEFORE,
     LEARN_THAT,
     LEARN_THIS,
+    LEAVES_MODELS,
     LEFT_AGAIN,
     LEFT_LEARN,
+    LEFT_MODELS,
     LOST_BUNDLE,
     MODELS,
     NO_KEYS_BEFORE,
@@ -56,6 +58,7 @@ from ml_studio.theme_item_words import (
     left_counts,
     left_views,
     lost_reason,
+    models_note,
     outcome_view,
     read_outcome,
     split_reason,
@@ -73,7 +76,7 @@ from ml_studio.theme_results import (
     Source,
 )
 from ml_studio.theme_rows import TAKE_AGAIN
-from ml_studio.theme_units import worded
+from ml_studio.theme_units import ITEMS, ROWS, worded
 
 # 言い切れない理由と, 次にすることの文
 UNSURE = {"reason": "幅が線をまたいでいます。", "next": "行を足します。"}
@@ -259,6 +262,11 @@ def test_answer_reason() -> None:
         before = before_of(reply, UNSURE)
         assert answer_reason(before, "choose") == other
         assert answer_reason(before, "usable") is None
+    # 違う分け方で学習したモデルの行を見分けられなければ, 言い切れているとは言わない
+    apart = before_of(unchecked, apart=("this",))
+    assert answer_reason(apart, "usable") == split_reason(apart)
+    for before in (before_of(apart=("this",)), before_of(unchecked)):
+        assert answer_reason(before, "usable") == DECIDED
 
 
 def test_left_reason() -> None:
@@ -302,6 +310,7 @@ def test_left_reason() -> None:
                 "count": 30,
             }
         ],
+        "notes": [],
     }
 
 
@@ -346,6 +355,59 @@ def test_same_choice() -> None:
         assert reason == OTHER_CHOICE + KEYS_BEFORE.format("人、日")
     assert not is_same_choice(bare, source, ["人"])
     assert choice_reason(bare, ["人"]) == OTHER_CHOICE + NO_KEYS_BEFORE
+
+
+def test_apart_notes() -> None:
+    """
+    確かめられないので外す候補を, 足せるときと, 外れた行を足し直せるときにだけ, 足す前に
+    伝え, 多ければ 1 つの文に数だけを書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    view = {
+        "rows": [
+            {"result": "r-1", "name": "深い木"},
+            {"result": None, "name": "前のモデル"},
+        ],
+        "left": [
+            {"result": "r-2", "name": "浅い木"},
+            {"result": "r-3", "name": "広い木"},
+        ],
+    }
+    lineup = {"view": view, "apart": ["r-3"]}
+    measured = Measured(REPLY, lineup=lineup)
+    note = LEAVES_MODELS.format("「広い木」")
+    for undecided, left, notes in (
+        (UNSURE, (), [note]),
+        (None, (dropped(30),), [note]),
+        (None, (), []),
+        # 行の外れていない記録は, 足し直せない
+        (None, (dropped(None),), []),
+    ):
+        before = before_of(None, undecided, left, measured=measured)
+        assert items_view(before, "usable")["notes"] == notes
+    alone = before_of(undecided=UNSURE)
+    assert items_view(alone, "usable")["notes"] == []
+
+    names = ["甲", "行", "丙", "丁", "戊"]
+    assert models_note(LEFT_MODELS, [], ROWS) == []
+    for count, told in (
+        (1, "「甲」"),
+        (3, "「甲」と「行」と「丙」"),
+        (4, "「甲」と「行」と「丙」と、ほか 1 個のモデル"),
+        (5, "「甲」と「行」と「丙」と、ほか 2 個のモデル"),
+    ):
+        words = LEFT_MODELS.format(told)
+        assert models_note(LEFT_MODELS, names[:count], ROWS) == [words]
+    # 画像の課題では「行」と書かない. モデルの名前は替えない
+    (words,) = models_note(LEFT_MODELS, names[:2], ITEMS)
+    assert words.count("行") == 1 and "「行」" in words
 
 
 def test_split_reason() -> None:
@@ -628,7 +690,8 @@ def test_other_kinds(
             asked["evaluation"] = user.evaluation(ACCURACY)
             user.parts = ["気温", "傘"]
         if kind != "parted":
-            assert seen["items"] == {"reason": reason, "left": []}
+            told = {"reason": reason, "left": [], "notes": []}
+            assert seen["items"] == told
         theme = user.draft(problem)["theme"]
         body = {
             "data": {"source": str(tmp_path / "later.csv")},

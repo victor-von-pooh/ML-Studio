@@ -7,6 +7,9 @@
 
 表も一緒に写す. 元のテーマを消しても, 元のフォルダを片付けても, 足した行が残るように
 するため. 写し終えるまで元のものは消さないので, 途中で止まっても減らない
+
+ほかの問題から取り分けた評価で測っていた問題では, 行は写さずに, 回数だけを残す. 外した
+問題のデータには, その行が無い
 """
 
 import contextlib
@@ -16,7 +19,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_studio.theme_folders import link_file
-from ml_studio.theme_records import Evaluation, FirstRows, looks_of
+from ml_studio.theme_records import (
+    Dropped,
+    Evaluation,
+    FirstRows,
+    SetAside,
+    dropped_records,
+    looks_of,
+)
 
 
 def evaluation_rows(
@@ -27,7 +37,7 @@ def evaluation_rows(
 
     問いから外した問題を, テーマに付いていない問題として測るときに, 足した行と回数を引き
     継ぐためのもの. ほかの問題から取り分けた評価の行は, 外した問題のデータを取り分け直し
-    た行とは別のものなので, 引き継がない
+    た行とは別のものなので, 引き継がない (回数だけを looks_record で残す)
 
     Parameters
     ----------
@@ -64,39 +74,62 @@ def evaluation_rows(
     return rows
 
 
-def problem_records(evaluation: Evaluation, problem: str) -> Evaluation:
+def looks_record(
+    theme_id: str, evaluation: Evaluation, problem: str, place: Path
+) -> Optional[FirstRows]:
     """
-    評価のうち, 1 つの問題のために行を足した記録だけを残したものを返す関数
+    評価の行を引き継げない問題の, 測り直した回数だけを残す記録を作る関数
 
-    ほかの問題から取り分けた評価でも, この問題の答えのために測り直した回数は減らさない
+    行の表が無いので, 次に測るときは, 必ずその問題のデータから取り分け直す. 取り分け直し
+    た行の記録に, 回数が移る
 
     Parameters
     ----------
+    theme_id: str
+        テーマの識別子
     evaluation: Evaluation
-        評価 (変えない)
+        テーマの中の評価
     problem: str
-        問題の識別子
+        外した問題の識別子
+    place: Path
+        テーマのフォルダの中の, まだ無い場所. 表が無いことを表す
 
     Returns
     ----------
-    mine: Evaluation
-        added と dropped が, その問題のものだけの評価. 記録を数えるためのもので, 行を測る
-        のには使えない
+    rows: Optional[FirstRows]
+        その問題のために足した記録が, 全て dropped に入った記録. 回数だけを数えるので,
+        missing は None. 一度も足していなければ None
     """
-    mine = evaluation.model_copy(
-        update={
-            "added": [
-                item for item in evaluation.added if item.problem == problem
-            ],
-            "dropped": [
-                item
-                for item in evaluation.dropped
-                if item.added.problem == problem
-            ],
-        }
+    dropped = [
+        Dropped(added=item.added, missing=None)
+        for item in dropped_records(None, evaluation)
+        if item.added.problem == problem
+    ]
+    if not dropped:
+        return None
+    last = dropped[-1].added
+    data = last.data.model_copy(update={"source": str(place)})
+    rows = FirstRows(
+        theme=theme_id,
+        evaluation=evaluation.id,
+        bundle=evaluation.id,
+        data=data,
+        # 取り分けた記録ではないので, 数も中身の値も使われない
+        made=SetAside(
+            problem=problem,
+            original=data,
+            original_digest=last.digest,
+            evaluation_digest=last.digest,
+            rest=data,
+            rest_digest=last.digest,
+            evaluation_rows=last.added_rows,
+            rest_rows=last.added_rows,
+            excluded_rows=0,
+        ),
+        dropped=dropped,
     )
 
-    return mine
+    return rows
 
 
 def link_folder(source: Path, target: Path) -> None:

@@ -8,10 +8,12 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
 import pytest
+import yaml
 from fastapi import HTTPException
+from ml_quest.conclusion import NOT_CHECKED
 from test_answers import CONCLUSION, PROBLEM, brief
 from test_measures import ACCURACY, HELD, Hits, hits_of, sent_evidence
 from test_theme_added import (
@@ -30,7 +32,7 @@ from test_theme_added_again import (
     settle_first,
     undecided_question,
 )
-from test_theme_candidates import Lining
+from test_theme_candidates import RUNS, Lining
 from test_theme_choices import Choosing, Sorting
 from test_theme_columns import ADDED
 from test_theme_first import Starting
@@ -42,8 +44,9 @@ from test_theme_separate import Separating
 
 from ml_studio import theme_items
 from ml_studio.theme_added import LEFT_LIMIT
+from ml_studio.theme_candidates import MAX_MODELS
 from ml_studio.theme_first import RENEWED_ROWS, Firsts
-from ml_studio.theme_folders import folder_contents
+from ml_studio.theme_folders import RECIPE_FILE, folder_contents
 from ml_studio.theme_item_words import (
     CHANGED_DATA,
     CLEARED,
@@ -52,8 +55,10 @@ from ml_studio.theme_item_words import (
     KEYS_BEFORE,
     LATE,
     LEARN_THIS,
+    LEAVES_MODELS,
     LEFT_AGAIN,
     LEFT_LEARN,
+    LEFT_MODELS,
     LEFT_WORDS,
     LOST_BUNDLE,
     LOST_DATA,
@@ -75,6 +80,7 @@ from ml_studio.theme_item_words import (
     UNFINISHED,
     UNWRITTEN,
     Compared,
+    models_note,
 )
 from ml_studio.theme_items import (
     ADD_SECONDS,
@@ -88,10 +94,13 @@ from ml_studio.theme_looks import LOOKED
 from ml_studio.theme_measures import INFER_FIRST
 from ml_studio.theme_pairs import Grouped
 from ml_studio.theme_records import (
+    Added,
     Evaluation,
     EvaluationData,
+    Model,
     looks_of,
 )
+from ml_studio.theme_reports import UNCHECKED_PREVIOUS, UNSEEN_PEOPLE
 from ml_studio.theme_rows import (
     POINT_AGAIN,
     SET_ASIDE_SECONDS,
@@ -108,7 +117,8 @@ from ml_studio.theme_store import (
     THEME_FILE,
     ThemeStore,
 )
-from ml_studio.theme_units import worded
+from ml_studio.theme_traces import Tracing
+from ml_studio.theme_units import ROWS, worded
 
 __all__ = ["adding", "choosing", "refilling", "starting"]
 
@@ -499,7 +509,7 @@ def test_add_items(adding: Choosing, kind: str) -> None:
     asked = {"kind": kind, "line": 0.62 if kind == "usable" else None}
     seen = adding.measured(second, **asked)
     assert seen["undecided"] is not None
-    assert seen["items"] == {"reason": None, "left": []}
+    assert seen["items"] == {"reason": None, "left": [], "notes": []}
     before = attached_of(adding, second)[0].evaluations[0]
     assert before.data is not None and before.set_aside is not None
     held = adding.problems[second]["data"]["source"]
@@ -911,7 +921,7 @@ def test_decided_items(starting: Starting) -> None:
     data = gather(starting)
     body = items_body(starting, PROBLEM, seen, data, **draft)
     assert refused(starting, PROBLEM, body) == DECIDED
-    assert seen["items"] == {"reason": DECIDED, "left": []}
+    assert seen["items"] == {"reason": DECIDED, "left": [], "notes": []}
     assert adder.asked == []
 
     unsure = {**draft, "line": UNSURE}
@@ -926,6 +936,7 @@ def test_decided_items(starting: Starting) -> None:
     assert seen["items"] == {
         "reason": DECIDED + left,
         "left": [{**kept, "count": 40}],
+        "notes": [],
     }
     # 行を継ぎ足したデータは, 結果を見てから選んだ行が入るので足せない
     more = gather(starting, range(LATER, LATER + 50), "more")
@@ -1352,8 +1363,24 @@ def test_apart_candidates(lining: Lining) -> None:
     left = {item["result"] for item in seen["lineup"]["left"]}
     assert left == {results[1], results[2]}
     assert seen["undecided"] and seen["items"]["reason"] is None
+    # 外す候補を, 足す前と後に, 画面に並べた名前で伝える
+    name = next(
+        item["name"]
+        for item in seen["lineup"]["left"]
+        if item["result"] == results[2]
+    )
+    before, after = [
+        models_note(words, [name], ROWS)
+        for words in (LEAVES_MODELS, LEFT_MODELS)
+    ]
+    assert seen["items"]["notes"] == before
     body = items_body(lining, problem, seen, gather(lining), **asked)
-    assert ask(lining, problem, body)["added"] == 40
+    adder.extra = {"notes": [NOTE]}
+    found = ask(lining, problem, body)
+    assert (found["added"], found["notes"]) == (40, [NOTE, *after])
+    # 同じ頼みをもう一度受けても, 同じことを伝える
+    again = ask(lining, problem, body)
+    assert {**again, "revision": None} == {**found, "revision": None}
     (sent,) = adder.asked
     bundles = [item["bundle"] for item in sent["models"]]
     names = [f"n-{results[number]}" for number in (3, 1, 0)]
@@ -1361,6 +1388,164 @@ def test_apart_candidates(lining: Lining) -> None:
     # 確かめたモデルとして残すのは, 確かめたものだけ
     (record,) = lining.themes()[0]["evaluations"][1]["added"]
     assert [item["bundle"] for item in record["models"]] == bundles
+    assert (record["unchecked"], record["notes"]) == ([name], [NOTE])
+    # 行の知らせではないので, 答えの限界には残さない
+    lengthen(lining, 140)
+    seen = lining.measured(problem, **asked)
+    assert NOTE in seen["fixed"]
+    assert not any(f"「{name}」" in note for note in seen["fixed"])
+
+
+def split_by(user: Any, bundle: str, method: Optional[str]) -> None:
+    """
+    推論パッケージの中に, 学習に使ったデータセットの分け方の記録を書く関数
+
+    Parameters
+    ----------
+    user: Any
+        利用者
+    bundle: str
+        推論パッケージの識別子
+    method: Optional[str]
+        分け方の名前. None なら, 分け方の無い記録
+
+    Returns
+    ----------
+    None
+    """
+    package = user.directory.parent / "packages" / bundle
+    (package / "dataset").mkdir(parents=True, exist_ok=True)
+    split: dict[str, Any] = {"method": method, "column": "member_id"}
+    recipe: dict[str, Any] = {"split": split} if method else {"steps": []}
+    content = yaml.safe_dump(recipe)
+    (package / "dataset" / RECIPE_FILE).write_text(content, "utf-8")
+    user.packages[bundle] = package
+
+
+@pytest.mark.parametrize("keys", [["churned"], []])
+def test_unseen_candidate(lining: Lining, keys: list[str]) -> None:
+    """
+    足すときに外した候補を後で選ぶと, 評価の行を学習に使っていれば, 足した行に同じ人の行
+    があるかもしれないと伝えて使ってよいとは言わず, 評価の行を学習に使っていない新しいモ
+    デルは, 今までどおり測ることを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+    keys: list[str]
+        足すときに選んだ, 同じ人や物を表す列
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(lining)
+    problem = lining.start()
+    models = [[*[None] * 10, *hits_of(62)[10:]], hits_of(62), hits_of(62)]
+    results = lining.build(problem, *models)
+    lining.solved = problem
+    lining.registered = ["b-1", *lining.bundles.values()]
+    asked = {"line": 0.6, "chosen": results[1]}
+    seen = lining.measured(problem, **asked)
+    body = items_body(lining, problem, seen, gather(lining), **asked)
+    assert ask(lining, problem, {**body, "key_columns": keys})["added"] == 40
+    # 足した後に, 同じ分け方で学習したモデル
+    made = lining.build(problem, *models, hits_of(62))
+    assert made[:3] == results
+    lining.registered = ["b-1", *lining.bundles.values()]
+    # 言い切れる線に, 簡単なやり方は届かない
+    lining.meter.hits["simple"] = hits_of(10)
+    lengthen(lining, 140)
+    note = worded(UNSEEN_PEOPLE, ROWS)
+
+    def told(number: int) -> bool:
+        found = lining.measured(problem, line=0.4, chosen=made[number])
+        notes = found["report"]["notes"]
+        assert (note in notes) == (NOT_CHECKED in notes)
+        verdict = "unclear" if note in notes else "good"
+        assert found["draft"]["verdict"] == verdict
+        return note in notes
+
+    # 学習に使った行の無いモデルは, 足すときに確かめていなくても測れる
+    assert [told(number) for number in (1, 2, 3)] == [False] * 3
+    # 同じ人や物を表す列があるかが分からない
+    assert told(0)
+    names = [f"n-{name}" for name in made[:3]]
+    for name in (*names, "b-1"):
+        split_by(lining, name, "random")
+    assert told(0) == bool(keys)
+    # 確かめなかったモデルか, 足すときに確かめたモデルが, まとまりで分けている
+    for name in names[:2]:
+        for method in ("group", "stratified_group", None):
+            split_by(lining, name, method)
+            assert told(0) and not told(3)
+        split_by(lining, name, "stratified")
+        assert told(0) == bool(keys)
+    # 足すときに確かめたモデルは, 学習に使った行があっても疑わない
+    (record,) = lining.themes()[0]["evaluations"][1]["added"]
+    tracing = Tracing(cast(Any, None), cast(Any, None))
+    checked = tracing.shares_people(
+        [Added.model_validate(record)],
+        Model(problem, results[1]),
+        lining.bundles[results[1]],
+        {"left_out": {"learned": 10}},
+    )
+    assert not asyncio.run(checked)
+
+
+@pytest.mark.parametrize("who", ["previous", "own"])
+def test_unseen_remade(refilling: Refilling, who: str) -> None:
+    """
+    足した後に, 評価の行を取り分けた問題で別の分け方で学習し直したモデルは, 前のモデルと
+    して比べても, その問いで測っても, 評価の行を学習に使っていれば, 確かめられないと伝え
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    refilling: Refilling
+        利用者
+    who: str
+        学習し直したモデルを, 後の問いの前のモデルとして測るか, 1 つ目の問いで測るか
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(refilling)
+    if who == "previous":
+        problem = walk(refilling, None)
+    else:
+        problem = PROBLEM
+        refilling.go(problem, None, next_question=None)
+    line = 0.8 if who == "previous" else UNSURE
+    seen = refilling.measured(problem, line=line)
+    data = gather(refilling)
+    body = items_body(refilling, problem, seen, data, line=line)
+    found = ask(refilling, problem, {**body, "key_columns": ["churned"]})
+    assert found["added"] == 40
+    if who == "own":
+        # 後の問いがあれば, 1 つ目の問いで学習し直しても行を取り直さない
+        refilling.ready(refilling.go(problem, None))
+    refilling.solved = PROBLEM
+    refilling.results = [
+        brief("good", id="again", created_at="2999-01-01T00:00:00Z")
+    ]
+    refilling.bundles["again"], refilling.turns["b-5"] = "b-5", 0
+    refilling.meter.hits["b-5"] = refilling.meter.hits["b-1"]
+    if who == "previous":
+        refilling.go(PROBLEM, None, answer="学習し直した", next_question=None)
+        refilling.show(2)
+    lengthen(refilling, 140)
+    plain = refilling.meter.hits["b-5"]
+    note = worded(
+        UNCHECKED_PREVIOUS if who == "previous" else UNSEEN_PEOPLE, ROWS
+    )
+    for learned in (0, 10):
+        hits = [*[None] * learned, *plain[learned:]]
+        refilling.meter.hits["b-5"] = hits
+        found = refilling.measured(problem, line=SURE)
+        assert (note in found["report"]["notes"]) == bool(learned)
 
 
 def test_unsure_candidates(lining: Lining) -> None:
@@ -1396,7 +1581,11 @@ def test_unsure_candidates(lining: Lining) -> None:
 
     adder.asked = []
     adder.unsure = {first: UNSEEN, last: "学習に使った行の記録がありません。"}
-    assert ask(lining, problem, body)["added"] == 40
+    # 頼むまで分からない
+    assert seen["items"]["notes"] == []
+    found = ask(lining, problem, body)
+    names = [RUNS[f"a{number:011}"] for number in (3, 1)]
+    assert found["notes"] == models_note(LEFT_MODELS, names, ROWS)
     sent = [[item["bundle"] for item in one["models"]] for one in adder.asked]
     assert sent == [
         [chosen, last, first, "b-1"],
@@ -1405,6 +1594,42 @@ def test_unsure_candidates(lining: Lining) -> None:
     ]
     (record,) = lining.themes()[0]["evaluations"][1]["added"]
     assert [item["bundle"] for item in record["models"]] == [chosen, "b-1"]
+
+
+def test_hidden_candidates(lining: Lining) -> None:
+    """
+    並べる数の上限を超えて画面に出ていない候補を外しても, 名前と時刻で伝え, 多ければ残り
+    の数だけを書くことを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(lining)
+    problem = lining.start()
+    results = lining.build(problem, *[hits_of(62)] * (MAX_MODELS + 2))
+    # 選んだモデルと同じ名前の候補は, 画面と同じように時刻で見分ける
+    lining.names[f"a{len(results):011}"] = RUNS["a00000000003"]
+    lining.solved = problem
+    lining.registered = ["b-1", *lining.bundles.values()]
+    asked = {"line": 0.62, "chosen": results[-1]}
+    seen = lining.measured(problem, **asked)
+    assert seen["lineup"]["more"] == 2
+    shown = {item["result"]: item["name"] for item in seen["lineup"]["rows"]}
+    adder.unsure = {f"n-{name}": UNSEEN for name in results[:3]}
+    body = items_body(lining, problem, seen, gather(lining), **asked)
+    found = ask(lining, problem, body)
+    (record,) = lining.themes()[0]["evaluations"][1]["added"]
+    # 新しい順. 1 つ目だけが並んでいて, 残りは並べるときと同じ呼び方にする
+    names = [shown[results[2]], RUNS["a00000000002"], RUNS["a00000000001"]]
+    assert names[0].startswith(f"{RUNS['a00000000003']} ")
+    assert record["unchecked"] == names
+    assert found["notes"] == models_note(LEFT_MODELS, names, ROWS)
 
 
 @pytest.mark.parametrize("status", [400, 404])

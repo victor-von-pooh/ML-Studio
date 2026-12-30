@@ -23,6 +23,7 @@ from typing import NamedTuple, Optional
 
 import yaml
 from ml_inference.learned import DIGEST_BYTES, original_inputs, read_learned
+from ml_inference.side_rules import GROUP_SPLITS
 
 # 同時に読むファイルの数
 READERS = 8
@@ -36,8 +37,9 @@ TABLE_SUFFIXES = frozenset(
     (".csv", ".tsv", ".json", ".jsonl", ".parquet", ".xlsx", ".xls")
 )
 
-# データセットの説明のファイル
+# データセットの説明のファイルと, その作り方のファイル
 DATASET_FILE = "dataset.yaml"
+RECIPE_FILE = "recipe.yaml"
 
 # 同じ更新時刻とみなす差 (秒). 時刻を細かく残せないディスクに写すとずれるため
 TIME_GAP = 2.0
@@ -545,6 +547,29 @@ def is_stale(folder: Path, limit: float) -> bool:
     stale = any(place.stat().st_mtime > limit for place in folders)
 
     return stale
+
+
+def keeps_groups(dataset: Path) -> Optional[bool]:
+    """
+    同じ人や物の行を同じ側に入れる分け方で, モデルを学習したかを返す関数
+
+    Parameters
+    ----------
+    dataset: Path
+        推論パッケージの中の, 学習に使ったデータセットのフォルダ
+
+    Returns
+    ----------
+    keeps: Optional[bool]
+        まとまりの列で分けていれば True. 分け方の記録を読めなければ None
+    """
+    try:
+        recipe = yaml.safe_load((dataset / RECIPE_FILE).read_text("utf-8"))
+        keeps = recipe["split"]["method"] in GROUP_SPLITS
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+        return None
+
+    return keeps
 
 
 def is_trained_on(dataset: Path, folder: Path) -> Optional[bool]:

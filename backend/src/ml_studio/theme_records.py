@@ -579,7 +579,8 @@ class CheckedModel(Record):
 # 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
 # 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
 # 名前. models は, 足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
-# い). 足した行は, data の表の終わりに並ぶ.
+# い). unchecked は, 確かめられないので外した候補の, 画面での名前 (行の知らせではないの
+# で, 答えの限界には残さない). 足した行は, data の表の終わりに並ぶ.
 # unused_columns は今の評価に無いので使わなかった列, notes は推論の段階が足した結果に添
 # えた知らせの文 (この評価で測った答えの限界に残す)
 class Added(Record):
@@ -602,6 +603,7 @@ class Added(Record):
     unused_columns: list[Text] = []
     notes: list[Text] = []
     models: Annotated[list[CheckedModel], Field(min_length=1)]
+    unchecked: list[Text] = []
     undecided: Undecided
     added_at: AwareDatetime
 
@@ -1361,7 +1363,8 @@ class LayersFile(Record):
 # 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と dropped は
 # Evaluation と同じもの (評価がまだテーマに無いので, 行を足しても識別子は替えない). back
 # は, 答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
-# 測っている間の dropped (戻っていなければ None)
+# 測っている間の dropped (戻っていなければ None). 行の表の無い記録は, 測り直した回数だけ
+# を残すもの (theme_moves の looks_record)
 class FirstRows(Record):
     theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
     evaluation: str
