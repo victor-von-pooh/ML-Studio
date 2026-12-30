@@ -1797,7 +1797,7 @@ class Measures:
             取り分ける前の表か, 取り分けた後の残りの行だけで学習していれば True. 測れてい
             ないか, もう控えめにしてあれば, 確かめることが無いので True. 学習に使ったデー
             タの記録と比べられないときと, 更新時刻で見分けることのあるフォルダでは, 問題
-            のデータが取り分けた時のままなら True
+            のデータが取り分けた時の中身で, 学習に使ったものが全てそこにあれば True
         """
         made, used = evaluation.set_aside, evaluation.data
         if measured.reply is None or not is_checked(measured.reply):
@@ -1826,9 +1826,13 @@ class Measures:
         if learned is False and data_unit(used) == ROWS:
             return False
         current = await problem_rows(self.problems, problem)
-        kept = current is not None and current.digest == made.original_digest
+        if current is None or current.digest != made.original_digest:
+            return False
+        keeps = await self.tracing.keeps_learned(
+            problem, stored, current, bundles[1]
+        )
 
-        return kept
+        return bool(keeps)
 
     async def traced(
         self,

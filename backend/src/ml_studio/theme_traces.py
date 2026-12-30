@@ -36,6 +36,8 @@ from starlette.concurrency import run_in_threadpool
 from ml_studio.stages import StageError, text
 from ml_studio.theme_added import is_checked_model
 from ml_studio.theme_columns import (
+    KEPT_PREFIX,
+    WRITING_PREFIX,
     ProblemRows,
     Unwidened,
     fill_columns,
@@ -74,7 +76,12 @@ from ml_studio.theme_reports import (
     untraced_text,
 )
 from ml_studio.theme_results import Measured, used_evaluation
-from ml_studio.theme_rows import data_digest
+from ml_studio.theme_rows import (
+    UNFINISHED,
+    Unmatched,
+    data_digest,
+    write_sides,
+)
 from ml_studio.theme_store import Attached, StoredTheme, ThemeStore
 from ml_studio.theme_units import ROWS, reply_unit
 
@@ -351,6 +358,9 @@ class Tracing:
         self.learned: dict[str, tuple[tuple[str, ...], bool]] = {}
         # 問題の識別子から, 比べたもの (取り分けた行と問題のデータ) と結果
         self.compared: dict[str, tuple[tuple[str, ...], Compared]] = {}
+        # 問題と推論パッケージの識別子から, 確かめた問題のデータと, 学習に使ったものが中身
+        # で全て見つかったか
+        self.found: dict[tuple[str, str], tuple[tuple[str, ...], bool]] = {}
 
     def remember(
         self, problem: str, bundle: str, rows: ProblemRows, learned: bool
@@ -435,6 +445,58 @@ class Tracing:
         self.remember(problem, bundles[1], rows, passed)
 
         return passed
+
+    async def keeps_learned(
+        self,
+        problem: str,
+        stored: StoredTheme,
+        rows: ProblemRows,
+        bundle: str,
+    ) -> Optional[bool]:
+        """
+        モデルが学習に使った行やファイルが, 問題のデータに全てあるかを, 中身で確かめる関
+        数
+
+        推論の段階は, 評価に使う行を取り分けるときに, 学習に使ったものが全てあるかを確か
+        める. フォルダでも, 名前や更新時刻ではなく, 学習のときの前処理をかけた後の中身で
+        見る. 取り分けたものは使わずに消す
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        stored: StoredTheme
+            テーマ
+        rows: ProblemRows
+            問題のデータ
+        bundle: str
+            モデルの推論パッケージの識別子
+
+        Returns
+        ----------
+        keeps: Optional[bool]
+            取り分けられれば True. 推論の段階が断れば False. 答えなければ None
+        """
+        key, before = self.found.get((problem, bundle), (None, None))
+        if key == rows_key(rows):
+            return before
+        await run_in_threadpool(
+            self.store.clear_rows, stored.id, (WRITING_PREFIX, KEPT_PREFIX)
+        )
+        place = self.store.rows_place(stored.path.parent.name, WRITING_PREFIX)
+        try:
+            await write_sides(self.problems, bundle, rows.data, place)
+        except Unmatched as error:
+            if error.__cause__ is not None or error.why == UNFINISHED:
+                return None
+            keeps = False
+        else:
+            keeps = True
+        finally:
+            await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
+        self.found[problem, bundle] = (rows_key(rows), keeps)
+
+        return keeps
 
     async def dataset_place(self, bundle: str) -> Optional[Path]:
         """

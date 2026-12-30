@@ -17,13 +17,14 @@ import numpy as np
 import pytest
 import yaml
 from ml_quest import MEASURE_METHOD_NAMES
+from PIL import Image
 from test_measures import sent_evidence
 from test_mobile import build_app
 from test_theme_lineup import Models
 from test_theme_masks import FIRST
 
-from ml_studio import theme_borrows
-from ml_studio.stages import read_results
+from ml_studio import theme_borrows, theme_traces
+from ml_studio.stages import StageError, read_results
 from ml_studio.theme_borrows import NO_LENT, NO_LENT_NEXT, borrows_from
 from ml_studio.theme_looks import CHOSEN, PICKED_BOTH_WIDTH, PICKED_WIDTH
 from ml_studio.theme_measures import OTHER_PICK, Measures
@@ -35,6 +36,7 @@ from ml_studio.theme_reports import (
     REMAKE_LENT,
 )
 from ml_studio.theme_results import NO_RESULT, Measured, is_renewed
+from ml_studio.theme_rows import UNFINISHED, Unmatched, write_sides
 
 # 次の問い
 CHOOSE = {
@@ -299,6 +301,28 @@ class Chain(Models):
         grown: dict[str, Any] = self.call("POST", path, body)
 
         return grown
+
+    def repaint(self) -> Path:
+        """
+        図形の画像の明るさを 1 だけ変え, 名前も変えたフォルダを置く関数
+
+        名前が変わると, 学習に使う画像の選ばれ方も変わる
+
+        Returns
+        ----------
+        folder: Path
+            置いたフォルダ
+        """
+        shapes, folder = self.root / "shapes", self.root / "repainted"
+        for path in sorted(shapes.rglob("*.png")):
+            place = folder / path.parent.name / f"new-{path.name}"
+            place.parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(path) as image:
+                values = np.asarray(image).copy()
+            values[..., 1] += 1
+            Image.fromarray(values).save(place)
+
+        return folder
 
     def question(self, problem: str) -> dict[str, Any]:
         """
@@ -1239,7 +1263,112 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
         )
 
 
-def test_images(studio: Chain) -> None:
+@pytest.mark.parametrize("kind", ["kept", "changed", "silent"])
+def test_unanswered_check(
+    studio: Chain, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """
+    列の値を入れる呼び出しだけが失敗して, 何で学習したかを確かめられないときも, 行を取り
+    分けた時の表で学習したかで, 答えられるかが決まることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        失敗する呼び出しへの差し替え
+    kind: str
+        値を変えた表に入れ直して学習した後に, 元の表に戻したなら changed, 行を取り分ける呼
+        び出しも失敗するなら silent
+
+    Returns
+    ----------
+    None
+    """
+
+    async def fail(*_: Any) -> None:
+        raise StageError("infer", 503)
+
+    async def refuse(*_: Any) -> None:
+        raise Unmatched(UNFINISHED)
+
+    studio.begin()
+    whole = studio.root / "churn.csv"
+    studio.make(FIRST, "1 つの列")
+    problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
+    if kind == "changed":
+        head, *lines = whole.read_text("utf-8").splitlines()
+        edited = studio.root / "edited.csv"
+        moved = [
+            line.replace(",yes", "1,yes").replace(",no", "1,no")
+            for line in lines
+        ]
+        edited.write_text("\n".join([head, *moved[::-1]]) + "\n", "utf-8")
+        studio.choose(FIRST, edited)
+        studio.make(FIRST, "2 つの列")
+        studio.confirm(FIRST, USABLE)
+        studio.choose(FIRST, whole)
+    studio.make(problem, "関係の無い列")
+    following = studio.confirm(
+        problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
+    )["next"]["problem"]
+    monkeypatch.setattr(theme_traces, "fill_columns", fail)
+    if kind == "silent":
+        monkeypatch.setattr(theme_traces, "write_sides", refuse)
+    found = studio.measure(following, line=0.6)
+    assert found["measurement"]
+    assert ("good" in found["verdicts"]) is (kind == "kept")
+
+
+@pytest.mark.parametrize("kind", ["early", "late", "left"])
+def test_repainted_images(studio: Chain, kind: str) -> None:
+    """
+    明るさを少し変えた画像で学習したモデルでは, その後に元のフォルダに戻しても, 「使って
+    よい」と答えられないことを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    kind: str
+        評価用の画像を取り分ける前に学習したなら early, 後に学習したなら late. 後に学習し
+        て, フォルダを元に戻していなければ left
+
+    Returns
+    ----------
+    None
+    """
+    studio.draw()
+    studio.usual = "circle"
+    shapes, changed = studio.root / "shapes", studio.repaint()
+    seen = (-1.0, 0.0, 1.0)
+    if kind == "early":
+        studio.choose(FIRST, changed)
+        made = studio.sort(FIRST, "変えた画像で学習", seen)
+        studio.choose(FIRST, shapes)
+    first = studio.sort(FIRST, "色を見る", seen)
+    problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
+    if kind == "early":
+        # 残った結果で確定し直すと, 先に作ったモデルが答えになる
+        studio.drop(f"/infer/results/{first}")
+    else:
+        studio.choose(FIRST, changed)
+        made = studio.sort(FIRST, "変えた画像で学習", seen)
+    studio.confirm(FIRST, USABLE)
+    if kind != "left":
+        studio.choose(FIRST, shapes)
+
+    studio.sort(problem, "いつも丸", (0.0, 0.0, 0.0))
+    following = studio.confirm(
+        problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
+    )["next"]["problem"]
+    lent = studio.draft(following)["lent"]
+    assert (lent["problem"]["id"], lent["result"]) == (FIRST, made)
+    found = studio.measure(following, line=0.7)
+    assert found["measurement"] and "good" not in found["verdicts"]
+
+
+def test_images(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     画像のフォルダでも, 初めの問いで 3 つから選んだモデルをそのまま使えることを確かめる関数
 
@@ -1247,6 +1376,8 @@ def test_images(studio: Chain) -> None:
     ----------
     studio: Chain
         ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        取り分けられるかを確かめる呼び出しを数えるための差し替え
 
     Returns
     ----------
@@ -1272,7 +1403,18 @@ def test_images(studio: Chain) -> None:
     # モデルを作った問題を, 同じ中身の別のフォルダに選び直しても, 答えは変わらない
     shutil.copytree(studio.root / "shapes", studio.root / "copied")
     studio.choose(FIRST, studio.root / "copied")
+    asked_again = []
+
+    async def counted(*parts: Any) -> Any:
+        asked_again.append(parts[-1])
+        return await write_sides(*parts)
+
+    monkeypatch.setattr(theme_traces, "write_sides", counted)
+    studio.measure(following, kind="usable", line=0.6)
     found = studio.measure(following, kind="usable", line=0.7)
+    # 線を直すたびには確かめ直さず, 確かめるために書いたものは残さない
+    (place,) = asked_again
+    assert place.parent.is_dir() and not place.exists()
     assert rows_of(found)[LENT_NAME]["value"] == "1.000"
     assert found["report"]["lead"].startswith(LENT_ROWS)
     assert found["draft"]["verdict"] == "good"
