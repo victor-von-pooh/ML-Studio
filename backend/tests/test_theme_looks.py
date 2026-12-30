@@ -8,10 +8,15 @@ from typing import Any, Optional
 import pytest
 import yaml
 from fastapi import HTTPException
-from ml_quest.conclusion import WIDE_DIFFERENCE
+from ml_quest.conclusion import (
+    SIMPLE_BEATS_CURRENT,
+    SIMPLE_NEAR_CURRENT,
+    SIMPLE_UNSURE,
+    WIDE_DIFFERENCE,
+)
 from test_answers import CONCLUSION, PROBLEM
 from test_measure_reviews import Reviewing
-from test_measures import NEW_BUNDLE, hits_of, sent_evidence
+from test_measures import HELD, NEW_BUNDLE, hits_of, sent_evidence
 from test_theme_added import (
     COUNT,
     LATER,
@@ -1143,6 +1148,52 @@ def test_looked_rivals(answers: Reviewing, name: str) -> None:
         verdicts.append(seen["draft"]["verdict"])
     assert verdicts == ["unclear", None]
     assert seen["undecided"]["next"].startswith(WIDE_DIFFERENCE)
+
+
+@pytest.mark.parametrize(
+    ("current", "verdict", "words"),
+    [
+        # 3 回足したときの幅で見ると, はっきりしなくなる数
+        (37, "unclear", SIMPLE_BEATS_CURRENT),
+        (48, "unclear", SIMPLE_NEAR_CURRENT),
+        (55, "good", SIMPLE_UNSURE),
+    ],
+)
+def test_looked_current(
+    answers: Reviewing, current: int, verdict: str, words: str
+) -> None:
+    """
+    替えた簡単なやり方が今のやり方より良いかは, 行を足した後も広げない幅で見て, そのこ
+    とを限界に残すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+    current: int
+        今のやり方が当てた行の数
+    verdict: str
+        先に選んでおくはずの答え
+    words: str
+        答えの理由か限界に入るはずの文
+
+    Returns
+    ----------
+    None
+    """
+    answers.meter.actual = ACTUAL
+    answers.meter.hits["simple"] = [1 - one for one in ACTUAL]
+    answers.meter.hits["current"] = hits_of(current)
+    answers.meter.hits[NEW_BUNDLE] = hits_of(HELD)
+    problem = answers.start({"name": "precision", "better": "higher"})
+    for looks in (0, 3):
+        edit_evaluations(answers, looks)
+        seen = answers.measured(problem)
+        draft = seen["draft"]
+        assert draft["verdict"] == verdict
+        assert words in " ".join([draft["answer"], *draft["limits"]])
+        noted = [looked(looks, WIDER + PLAIN_CURRENT)] if looks else []
+        assert seen["fixed"] == noted
 
 
 def test_looked_guards(answers: Reviewing) -> None:
