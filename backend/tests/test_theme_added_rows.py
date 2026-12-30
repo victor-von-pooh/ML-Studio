@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 import pandas as pd
 import pytest
+import yaml
 from test_answers import CONCLUSION, PROBLEM, brief
 from test_measures import HELD, NEW_BUNDLE
 from test_theme_added import (
@@ -15,6 +16,7 @@ from test_theme_added import (
     attached_of,
     choosing,
     digest_of,
+    dropped_record,
     eyed,
     grow,
     grown_by,
@@ -63,6 +65,7 @@ from ml_studio.theme_separate import count_later
 from ml_studio.theme_store import (
     CHANGED_ROWS,
     CHANGED_THEME,
+    THEME_FILE,
     ThemeError,
     ThemeStore,
 )
@@ -339,7 +342,7 @@ def test_grown_while_taking_out(
     separate = ThemeStore.separate
 
     def late(self: ThemeStore, *sent: Any) -> Any:
-        self.add_rows(theme.id, question, before, added)
+        self.add_rows(theme.id, question, before, added, [])
         return separate(self, *sent)
 
     with monkeypatch.context() as patch:
@@ -747,6 +750,44 @@ def test_following_unmeasured(choosing: Choosing) -> None:
     assert start["evaluation"] == grown["id"]
 
 
+def test_following_unmodeled(choosing: Choosing) -> None:
+    """
+    間の問いに問題があっても, そのモデルを根拠にせずに答えていれば, 比べる相手は行を足
+    した問いのモデルなので, その先の問いも足した後の評価で測ることを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = choosing.walk(None)
+    third = choosing.ready(choosing.go(second, None, "問い 3"))
+    choosing.fail.add("make")
+    choosing.go(third, None, "問い 4")
+    choosing.fail.clear()
+
+    def unmodel(record: dict[str, Any]) -> None:
+        record["questions"][2]["conclusions"][0]["evidence"] = []
+
+    choosing.edit_record(unmodel)
+    between = links_of(choosing)[2]
+    choosing.show(2)
+    grown = grow(choosing, second)
+    # 問題を作った間の問いは, 元の評価のまま
+    assert links_of(choosing)[2] == between
+    (theme,) = choosing.themes()
+    theme = choosing.make(theme, theme["questions"][-1]["id"], 201)
+    made = theme["questions"][-1]["problem"]["id"]
+    fourth = choosing.ready({"next": {"problem": made}})
+    assert choosing.question(fourth)["evaluation"] == grown["id"]
+    assert choosing.rival(fourth) == "b-2"
+    assert choosing.measured_on() == grown["data"]["source"]
+
+
 def test_not_following_made(choosing: Choosing) -> None:
     """
     次の問いの問題を作ってあれば, まだ答えていなくても, 学習データを決めた元の評価のまま
@@ -861,14 +902,20 @@ def test_numbers_after_eye(reading: Reading) -> None:
     problem = reading.next()
     numbers = reading.used(problem)[1]
     reading.choose(problem, "eye")
-    grown = grow(reading, problem)
-    assert grown["method"] == "human"
+    grow(reading, problem)
+    left = dropped_record(added_to(split_evaluation(), "5"), 3)
+    (path,) = reading.directory.glob(f"*/{THEME_FILE}")
+    record = yaml.safe_load(path.read_text("utf-8"))
+    record["evaluations"][-1]["dropped"] = [left.model_dump(mode="json")]
+    path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    grown = reading.used(problem)[1]
+    assert (grown["method"], len(grown["dropped"])) == ("human", 1)
     assert reading.draft(problem)["way"] == {"now": "eye", "numbers": True}
     reading.choose(problem, "numbers")
     used = reading.used(problem)[1]
     names = ("method", "metric", "guards", "name")
     assert [used[name] for name in names] == [numbers[name] for name in names]
-    rows = ("data", "set_aside", "dropped_looks", "dropped_rows")
+    rows = ("data", "set_aside", "dropped")
     assert [used[name] for name in rows] == [grown[name] for name in rows]
     # 数字で測る元の評価に足したものなので, 1 つ目の問いのモデルと比べられる
     (added,) = grown["added"]
@@ -911,7 +958,7 @@ def test_taken_while_adding(
     separating.take(problem)
     with pytest.raises(ThemeError) as raised:
         ThemeStore(separating.directory).add_rows(
-            theme.id, question, before, added
+            theme.id, question, before, added, []
         )
     assert (raised.value.status, raised.value.detail) == (409, CHANGED_ROWS)
     grown = grow(separating, problem, FIRST)
@@ -1093,14 +1140,14 @@ def test_refused_words(tmp_path: Path) -> None:
         numbers = range(LATER, LATER + COUNT)
         theme, question, before, added = record_for(sorting, second, numbers)
         store = ThemeStore(sorting.directory)
-        store.add_rows(theme.id, question, before, added)
+        store.add_rows(theme.id, question, before, added, [])
         with pytest.raises(ThemeError) as raised:
-            store.add_rows(theme.id, question, before, added)
+            store.add_rows(theme.id, question, before, added, [])
         assert raised.value.detail == worded(CHANGED_ROWS, "件")
         after, asked = attached_of(sorting, second)
         grown = after.evaluation(asked.evaluation)
         assert grown is not None
         with pytest.raises(ThemeError) as raised:
-            store.add_rows(theme.id, asked, grown, added)
+            store.add_rows(theme.id, asked, grown, added, [])
         assert raised.value.detail == worded(WRONG_BASE, "件")
         assert "行を" not in raised.value.detail

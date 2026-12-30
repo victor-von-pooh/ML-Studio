@@ -505,7 +505,8 @@ def test_first_again(answers: Starting, change: str) -> None:
     None
     """
     answers.first(0.5)
-    (before,) = answers.waiting()
+    (place,) = answers.waiting()
+    (before,) = answers.places()
     if change == "bundle":
         answers.bundles = {"result-1": "b-2"}
     else:
@@ -513,7 +514,9 @@ def test_first_again(answers: Starting, change: str) -> None:
         write_rows(Path(answers.source), [["member_id", "churned"], *rows[1:]])
     found = answers.first(0.5)
     assert found["report"] is not None and len(answers.asked) == 2
-    (after,) = answers.waiting()
+    # 足した行の表を後で数えられるように, 置くフォルダは替えない
+    assert answers.waiting() == [place]
+    (after,) = answers.places()
     assert after != before and not before.exists()
 
 

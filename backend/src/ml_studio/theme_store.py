@@ -62,6 +62,7 @@ from ml_studio.theme_records import (
     Conclusion,
     ConclusionBase,
     ConclusionInput,
+    Dropped,
     Evaluation,
     EvaluationData,
     EvaluationEdit,
@@ -89,6 +90,7 @@ from ml_studio.theme_records import (
     asked_evaluation,
     copied_choice,
     current_basis,
+    dropped_records,
     evaluation_content,
     has_loop,
     held_digests,
@@ -96,7 +98,6 @@ from ml_studio.theme_records import (
     is_same_evaluation,
     kept_choice,
     looks_of,
-    missing_rows,
     nearest_evaluation,
     now_stamp,
     premise_links,
@@ -104,6 +105,7 @@ from ml_studio.theme_records import (
     same_content,
     same_data,
     same_premise,
+    unused_records,
     use_environment,
     use_set_aside,
 )
@@ -1445,29 +1447,7 @@ def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
     evaluation.data = rows.data.model_copy(deep=True)
     evaluation.set_aside = rows.made.model_copy(deep=True)
     evaluation.added = [item.model_copy(deep=True) for item in rows.added]
-    evaluation.dropped_looks = rows.dropped_looks
-    evaluation.dropped_rows = dict(rows.dropped_rows)
-
-
-def keep_dropped(evaluation: Evaluation, held: FirstRows) -> None:
-    """
-    先に取り分けた行を使わずに答えるときに, その行に足した行が評価に入っていないことを
-    残す関数
-
-    Parameters
-    ----------
-    evaluation: Evaluation
-        答えに使う評価 (中を直す)
-    held: FirstRows
-        先に取り分けた行か, 取り直した行の記録
-
-    Returns
-    ----------
-    None
-    """
-    looks = max(looks_of(evaluation), looks_of(held))
-    evaluation.dropped_looks = looks - len(evaluation.added)
-    evaluation.dropped_rows = missing_rows(evaluation, held)
+    evaluation.dropped = [item.model_copy(deep=True) for item in rows.dropped]
 
 
 def replace_rows(theme: Theme, rows: FirstRows) -> None:
@@ -2108,7 +2088,8 @@ class ThemeStore:
         Parameters
         ----------
         theme_id: str
-            テーマの識別子. もう無いか読めないテーマでは, 何も消さない
+            テーマの識別子 (まだテーマに付いていない問題では, 取り分けた行の theme). 読
+            めないテーマと, 記録がまだ無いフォルダでは, 何も消さない
         prefixes: tuple[str, ...] = ("",)
             消すフォルダの名前の頭. 記録に残すフォルダは, 書いてから記録する
             までの間は使われていないように見える. 同じテーマの問題を作っている
@@ -2120,16 +2101,12 @@ class ThemeStore:
         """
         dropped: list[Path] = []
         with self.lock:
-            try:
-                stored = self.read(theme_id)
-            except ThemeError:
+            written = self.used_text(theme_id)
+            if not written:
                 return
-            if stored.theme is None:
-                return
-            self.drop_held(stored.theme)
-            written = render(stored.theme) + self.held_text(stored.theme)
             limit = time.time() - LEFTOVER_SECONDS
-            for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
+            folder = self.themes_dir / theme_id / ROWS_DIR_NAME
+            for child in folder.glob("*"):
                 try:
                     old = child.lstat().st_mtime < limit
                 except OSError:
@@ -2147,6 +2124,37 @@ class ThemeStore:
         # テーマの書き込みを待たせずに消す
         for child in dropped:
             shutil.rmtree(child, ignore_errors=True)
+
+    def used_text(self, theme_id: str) -> str:
+        """
+        テーマのフォルダの中で使っている表を見分けるために, 全ての記録を 1 つの文にする
+        関数 (ロックは呼び出し側が取る)
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+
+        Returns
+        ----------
+        text: str
+            記録の中身をつないだ文. まだテーマに付いていない問題のフォルダでは, 先に取り
+            分けた行と残した環境の記録. 読めなければ空
+        """
+        place = self.themes_dir / theme_id
+        if (place / THEME_FILE).exists():
+            theme = self.read(theme_id).theme
+            if theme is None:
+                return ""
+            self.drop_held(theme)
+            return render(theme) + self.held_text(theme)
+        texts = []
+        for name in (FIRST_FILE, TRIAL_FILE):
+            with contextlib.suppress(OSError, ValueError):
+                texts.append((place / name).read_text(encoding="utf-8"))
+        text = "\n".join(texts)
+
+        return text
 
     def drop_held(self, theme: Theme) -> None:
         """
@@ -2369,9 +2377,9 @@ class ThemeStore:
 
         return rows if rows is not None and has_tables(rows) else None
 
-    def left_rows(self, attached: Attached) -> int:
+    def left_records(self, attached: Attached) -> list[Dropped]:
         """
-        問いの評価に後から足したのに, 今測る行に入っていない行を数える関数
+        問いの評価に後から足したのに, 今測る行に入っていない記録を集める関数
 
         Parameters
         ----------
@@ -2380,20 +2388,23 @@ class ThemeStore:
 
         Returns
         ----------
-        count: int
-            行を取り直したときに外れ, まだ足し直していない行の数. 評価の行をこの問題の
-            データから取り分けたのでなければ, 取り直すことも無いので 0
+        left: list[Dropped]
+            行を取り直したときに外れた記録. 同じ評価を使う, ほかの問いのために足した記録
+            は入れない. 取り分けられないまま答えた問いでは, 先に取り分けた行に足した記録
         """
         (stored, question), used = attached, None
         if stored.theme is not None:
             used = stored.theme.evaluation(question.evaluation)
-        made = used.set_aside if used else None
-        if used is None or made is None or made.problem != question.problem:
-            return 0
-        again = self.again_held(stored.id, made.problem)
-        count = sum(missing_rows(used, again).values())
+        if used is None or question.problem is None:
+            return []
+        again = self.again_held(stored.id, question.problem)
+        left = [
+            item
+            for item in unused_records(used, again)
+            if item.added.problem == question.problem
+        ]
 
-        return count
+        return left
 
     def held_path(self, rows: FirstRows, attached: Optional[Attached]) -> Path:
         """
@@ -2667,8 +2678,13 @@ class ThemeStore:
         None
         """
         shutil.rmtree(place, ignore_errors=True)
-        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない
-        self.drop_first(theme_id)
+        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない. 前に
+        # 取り分けた記録があれば, その表と, 足した行の表が入っている
+        folder = self.themes_dir / theme_id
+        if not any(
+            (folder / name).exists() for name in (FIRST_FILE, TRIAL_FILE)
+        ):
+            self.drop_first(theme_id)
 
     def set_aside(
         self,
@@ -2721,6 +2737,7 @@ class ThemeStore:
         question: Question,
         before: Evaluation,
         added: Added,
+        dropped: Sequence[Dropped],
     ) -> StoredTheme:
         """
         後から集めた行を足した評価をテーマに足し, 1 つの問いだけを切り替える関数
@@ -2742,6 +2759,8 @@ class ThemeStore:
             行を足す前に読んだ, 問いの評価
         added: Added
             行を足した記録. 表はもう書いてあること
+        dropped: Sequence[Dropped]
+            足した後の行に入っていない, 前に足した記録 (count_missing の値)
 
         Returns
         ----------
@@ -2764,13 +2783,14 @@ class ThemeStore:
             if (now.evaluation, now.problem, now.separated) != asked:
                 raise ThemeError(409, worded(CHANGED_ROWS, unit))
             # 行を足すと, 取り分けた記録の中身の値も変わる
-            if evaluation.set_aside != before.set_aside or not same_content(
+            kept = evaluation.set_aside, evaluation.dropped
+            if kept != (before.set_aside, before.dropped) or not same_content(
                 evaluation_content(evaluation), evaluation_content(before)
             ):
                 raise ThemeError(409, worded(CHANGED_ROWS, unit))
             check_table(added)
             try:
-                grown = grow_evaluation(evaluation, new_id(), added)
+                grown = grow_evaluation(evaluation, new_id(), added, dropped)
                 theme.evaluations.append(grown)
                 switch_questions(theme, now, evaluation, grown, added)
             except Ungrown as error:
@@ -2780,7 +2800,9 @@ class ThemeStore:
 
         return stored
 
-    def add_first_rows(self, before: FirstRows, added: Added) -> FirstRows:
+    def add_first_rows(
+        self, before: FirstRows, added: Added, dropped: Sequence[Dropped]
+    ) -> FirstRows:
         """
         先に取り分けた行か取り直した行の記録に, 後から集めた行を足す関数
 
@@ -2794,6 +2816,8 @@ class ThemeStore:
             行を足す前に読んだ記録
         added: Added
             行を足した記録. 表はもう書いてあること
+        dropped: Sequence[Dropped]
+            add_rows と同じ
 
         Returns
         ----------
@@ -2811,7 +2835,7 @@ class ThemeStore:
         """
         problem, unit = before.made.problem, data_unit(added.data)
         try:
-            rows = grow_first(before, added)
+            rows = grow_first(before, added, dropped)
         except Ungrown as error:
             raise ThemeError(409, worded(error.words, unit)) from error
         content = rows.model_dump_json(indent=2).encode("utf-8")
@@ -3065,10 +3089,14 @@ class ThemeStore:
                 set_aside=before.set_aside if same else None,
                 simulated_at=before.simulated_at if same else None,
                 added=before.added if same else [],
-                dropped_looks=(
-                    before.dropped_looks if same else looks_of(before)
+                dropped=(
+                    before.dropped
+                    if same
+                    else [
+                        item.model_copy(update={"missing": None})
+                        for item in dropped_records(None, before)
+                    ]
                 ),
-                dropped_rows=before.dropped_rows if same else {},
             )
 
         stored = self.change(theme_id, data.revision, edit)
@@ -3409,7 +3437,8 @@ class ThemeStore:
                 replace_rows(theme, rows)
             if rows is None and held is not None and data.conclusion:
                 # 先に取り分けた行を使わずに答えても, その行に足したことは残す
-                keep_dropped(get_evaluation(theme, used), held)
+                kept = get_evaluation(theme, used)
+                kept.dropped = unused_records(kept, held)
             question = build_question(
                 theme,
                 asked_question(data.question, used, before.premises, problem),
@@ -3461,9 +3490,9 @@ class ThemeStore:
             # 記録まで消える
             names = [FIRST_FILE] if rows is not None else []
             names += [TRIAL_FILE] if trial is not None else []
-            kept = [FIRST_FILE, TRIAL_FILE]
-            kept += [AGAIN_FILE] if data.conclusion is not None else []
-            names += [held_name(name, problem) for name in kept]
+            done = [FIRST_FILE, TRIAL_FILE]
+            done += [AGAIN_FILE] if data.conclusion is not None else []
+            names += [held_name(name, problem) for name in done]
             for name in names:
                 with contextlib.suppress(OSError):
                     (stored.path.parent / name).unlink(missing_ok=True)

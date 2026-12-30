@@ -23,7 +23,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 from ml_quest import MEASURE_METHOD_NAMES
 from starlette.concurrency import run_in_threadpool
@@ -34,6 +34,7 @@ from ml_studio.theme_added import (
     WRONG_BASE,
     left_words,
 )
+from ml_studio.theme_dropped import count_missing
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
@@ -45,6 +46,7 @@ from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Added,
     AnswerInput,
+    Dropped,
     Evaluation,
     EvaluationData,
     EvaluationInput,
@@ -52,11 +54,8 @@ from ml_studio.theme_records import (
     FirstTrial,
     QuestionDraft,
     SetAside,
-    collected_rows,
-    looks_of,
-    missing_rows,
+    dropped_records,
     same_reading,
-    without_added,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -315,29 +314,6 @@ def is_same_split(
     return same
 
 
-def tells_more(rows: FirstRows, evaluation: Evaluation) -> bool:
-    """
-    取り直した行の記録に, 今の評価からは分からない, 行を足したことがあるかを返す関数
-
-    Parameters
-    ----------
-    rows: FirstRows
-        取り直した行の記録
-    evaluation: Evaluation
-        問いの評価
-
-    Returns
-    ----------
-    tells: bool
-        評価に入っていない行を足しているか, 評価より多く測り直していれば True
-    """
-    tells = bool(missing_rows(evaluation, rows)) or (
-        looks_of(rows) > looks_of(evaluation)
-    )
-
-    return tells
-
-
 def is_whole(rows: FirstRows) -> bool:
     """
     先に取り分けたデータが, 取り分けたときのまま残っているかを返す関数
@@ -500,8 +476,7 @@ class Firsts:
                 self.store.first_held, problem, stored.id if stored else None
             )
             # 取り分けられなければ, 前に足した行もどれも使えない
-            count = sum(collected_rows(held).values()) if held else 0
-            limit = left_words(LEFT_LIMIT, count, unit)
+            limit = left_words(LEFT_LIMIT, dropped_records(None, held), unit)
             looked = [limit] if limit else []
             standing = Standing(measured, choices, None, False, looked=looked)
             return Looked(standing, None, None)
@@ -580,9 +555,11 @@ class Firsts:
         OSError
             書き込めない場合
         """
-        if looked.rows is not None:
+        rows = looked.rows
+        if rows is not None:
+            dropped = await self.count(rows, added)
             await run_in_threadpool(
-                self.store.add_first_rows, looked.rows, added
+                self.store.add_first_rows, rows, added, dropped
             )
             return
         used = used_evaluation(*looked.attached) if looked.attached else None
@@ -590,9 +567,118 @@ class Firsts:
             unit = data_unit(added.data)
             raise ThemeError(409, worded(WRONG_BASE, unit))
         stored, question = looked.attached
-        await run_in_threadpool(
-            self.store.add_rows, stored.id, question, used, added
+        # 取り直した行にも足してあれば, その記録も引き継ぐ. テーマの評価に足すと, 取り直
+        # した行はもう使わない
+        again = await run_in_threadpool(
+            self.store.again_held, stored.id, str(question.problem)
         )
+        dropped = await self.count(used, added, again)
+        await run_in_threadpool(
+            self.store.add_rows, stored.id, question, used, added, dropped
+        )
+
+    async def count(
+        self,
+        rows: Union[Evaluation, FirstRows],
+        added: Added,
+        again: Optional[FirstRows] = None,
+    ) -> list[Dropped]:
+        """
+        行を足した後に, まだ入っていない行を数え直した, 外れた記録を返す関数
+
+        Parameters
+        ----------
+        rows: Union[Evaluation, FirstRows]
+            行を足す前の評価か行
+        added: Added
+            行を足した記録
+        again: Optional[FirstRows] = None
+            同じ問いの, 取り直した行の記録. 無ければ None
+
+        Returns
+        ----------
+        dropped: list[Dropped]
+            count_missing の値
+        """
+        made = rows.made if isinstance(rows, FirstRows) else rows.set_aside
+        dropped = dropped_records(rows, again)
+        if made is None:
+            return dropped
+        sources = {item.source_digest for item in (*rows.added, added)}
+        counted = await run_in_threadpool(
+            count_missing, dropped, added.data, made, sources
+        )
+
+        return counted
+
+    async def follow(
+        self, rows: FirstRows, *before: Union[Evaluation, FirstRows, None]
+    ) -> FirstRows:
+        """
+        取り直した行に, 前の行に足した行が外れたことを残す関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り直した行
+        *before: Union[Evaluation, FirstRows, None]
+            前に測っていた行. 無ければ None
+
+        Returns
+        ----------
+        renewed: FirstRows
+            外れた記録と, まだ入っていない行の数を入れた行
+        """
+        dropped = await run_in_threadpool(
+            count_missing,
+            dropped_records(rows, *before),
+            rows.data,
+            rows.made,
+        )
+        renewed = rows.model_copy(update={"dropped": dropped})
+
+        return renewed
+
+    async def turn_back(
+        self, found: FirstRows, evaluation: Evaluation
+    ) -> None:
+        """
+        元の取り分け方に戻ったときに, 使わなくなった取り直した行の記録を整える関数
+
+        取り直した行に足したことは, 答えを確定するまで伝える. テーマの評価は確定するまで
+        替えないので, 数え直したものは取り直した行の記録に残す
+
+        Parameters
+        ----------
+        found: FirstRows
+            取り直した行の記録
+        evaluation: Evaluation
+            問いの評価 (取り分けてあるもの)
+
+        Returns
+        ----------
+        None
+        """
+        dropped = dropped_records(evaluation, found)
+        if len(dropped) == len(evaluation.dropped):
+            await run_in_threadpool(self.store.drop_again, found)
+            await run_in_threadpool(self.store.clear_rows, found.theme)
+            return
+        made, data = evaluation.set_aside, evaluation.data
+        if made is None or data is None or found.evaluation != evaluation.id:
+            return
+        sources = {item.source_digest for item in evaluation.added}
+        counted = await run_in_threadpool(
+            count_missing, dropped, data, made, sources
+        )
+        kept = found.model_copy(update={"back": counted})
+        try:
+            await run_in_threadpool(
+                self.store.write_first, kept, found, found.theme
+            )
+        except OSError as error:
+            # 書けなくても, 外れたことは unused_records が記録から伝える
+            LOGGER.warning("外れた行の数を書けません: %s", error)
 
     async def take(
         self,
@@ -656,12 +742,14 @@ class Firsts:
             found, left = await read_held()
             if found and left and self.fits(found, origin, evaluation):
                 return found
+            # 前に足した行の表は, 後で数え直すのに使う. 同じフォルダを使い続けて残す
+            place = theme_id or (found.theme if found else new_id())
             rows = await self.cut(
                 problem,
                 view,
                 evaluation.data,
                 origin,
-                (theme_id or new_id(), new_id()),
+                (place, new_id()),
                 retry,
             )
             # 取り分けている間に行が足されていれば, その記録から決め直す
@@ -675,13 +763,10 @@ class Firsts:
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
                     return await self.carry(found, rows, theme_id)
-            rows = without_added(rows, found)
+            rows = await self.follow(rows, found)
             await self.record(rows, found, theme_id)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
-            if stored is not None:
-                await run_in_threadpool(self.store.clear_rows, stored.id)
-            elif found is not None:
-                await run_in_threadpool(self.store.drop_first, found.theme)
+            await run_in_threadpool(self.store.clear_rows, rows.theme)
 
         return rows
 
@@ -847,15 +932,13 @@ class Firsts:
             if not lost and is_same_split(made, evaluation.added, rows):
                 await self.discard(rows)
                 self.settled[problem] = settled
-                # 取り直した行に足したことは, 答えを確定するまで伝える
-                if found and not tells_more(found, evaluation):
-                    await run_in_threadpool(self.store.drop_again, found)
-                    await run_in_threadpool(self.store.clear_rows, stored.id)
+                if found is not None:
+                    await self.turn_back(found, evaluation)
                 return None
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
                     return await self.carry(found, rows, stored.id)
-            rows = without_added(rows, found, evaluation)
+            rows = await self.follow(rows, found, evaluation)
             await self.record(rows, found, stored.id)
             # 前に取り直して確定しなかった行は, もう使わない
             await run_in_threadpool(self.store.clear_rows, stored.id)
@@ -994,7 +1077,9 @@ class Firsts:
         ThemeError
             取り分けている間に, テーマが消されていれば 404, 記録が替わっていれば 409
         """
-        carried = before.model_copy(update={"bundle": rows.bundle})
+        carried = before.model_copy(
+            update={"bundle": rows.bundle, "back": None}
+        )
         await self.discard(rows)
         try:
             await run_in_threadpool(

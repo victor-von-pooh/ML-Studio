@@ -176,7 +176,7 @@ def numbers_evaluation(
     ]
     if not found:
         return None
-    rows = ("data", "set_aside", "added", "dropped_looks", "dropped_rows")
+    rows = ("data", "set_aside", "added", "dropped")
     base, grown = max(found, key=shared), evaluation.model_copy(deep=True)
     made = base.model_copy(
         deep=True,

@@ -131,8 +131,7 @@ export function stubAnswers(source: AnswerSource = sourceOf()): AnswerStore {
                 set_aside: null,
                 simulated_at: null,
                 added: [],
-                dropped_looks: 0,
-                dropped_rows: {},
+                dropped: [],
               },
             ]
           : []),

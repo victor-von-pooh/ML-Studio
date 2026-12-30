@@ -49,8 +49,8 @@ from ml_studio.stages import is_identifier
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
 # よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
 # と left と rest_digest を足した. 15 で数の表の出どころの layers と source を,
-# 16 で評価の added と dropped_looks と dropped_rows, set_aside の added_rows, 問いの
-# separated の added_rows を足した
+# 16 で評価の added と dropped, set_aside の added_rows, 問いの separated の added_rows を
+# 足した
 FORMAT_VERSION: Literal[16] = 16
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
@@ -616,21 +616,27 @@ class Added(Record):
         return rows
 
 
+# 評価の行を取り直したかデータを替えたので外れた, 行を足した記録. missing は, 外れた行の
+# うち, 今の評価の行にも, その行を取り分けた問題のデータにも無いものの数 (評価の行が替わ
+# るたびに count_missing で数え直す). 人がデータを丸ごと替えたときは, 前の行の話は当て
+# はまらないので None にして, 回数だけを数える
+class Dropped(Record):
+    added: Added
+    missing: Optional[Excluded]
+
+
 # 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く.
 # simulated_at は, 方策を動かす環境がシミュレータだけで動き, 実機につながらない
 # ことを人が確かめた時刻 (確かめるまで, 方策は動かさない). added は, 後から集めた行を足
 # した記録で, 初めに取り分けた評価から今の評価までの全ての回を, 足した順に並べる.
-# dropped_looks は, 行を取り直したかデータを替えたので added から外れた記録の数. 行が替
-# わっても, 結果を見てから足して測り直した回数は減らないので残す (回数は looks_of の値).
-# dropped_rows は, 行を取り直したときに外れた行の数で, キーは足したデータの中身の値
-# (source_digest). 同じデータをもう一度足せば, 外れたままではなくなる (missing_rows)
+# dropped は, 行を取り直したかデータを替えたので added から外れた記録. 行が替わっても, 結
+# 果を見てから足して測り直した回数は減らないので残す (回数は looks_of の値)
 class Evaluation(EvaluationBase):
     id: str
     set_aside: Optional[SetAside] = None
     simulated_at: Optional[AwareDatetime] = None
     added: list[Added] = []
-    dropped_looks: Excluded = 0
-    dropped_rows: dict[Digest, RowCount] = {}
+    dropped: list[Dropped] = []
 
 
 # 前提にする結論 (問いと, その何番目の結論か)
@@ -1237,9 +1243,10 @@ class TrialInput(Record):
 
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).
 # theme と evaluation は, 答えを確定したときに作るテーマと評価の識別子, bundle は
-# 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と
-# dropped_looks と dropped_rows は Evaluation と同じもの (評価がまだテーマに無いので, 行
-# を足しても識別子は替えない)
+# 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と dropped は
+# Evaluation と同じもの (評価がまだテーマに無いので, 行を足しても識別子は替えない). back
+# は, 答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
+# 測っている間の dropped (戻っていなければ None)
 class FirstRows(Record):
     theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
     evaluation: str
@@ -1247,8 +1254,8 @@ class FirstRows(Record):
     data: EvaluationData
     made: SetAside
     added: list[Added] = []
-    dropped_looks: Excluded = 0
-    dropped_rows: dict[Digest, RowCount] = {}
+    dropped: list[Dropped] = []
+    back: Optional[list[Dropped]] = None
 
 
 # まだテーマに付いていない問題の方策を動かすために, 先に残した環境 (trial.json の中身).
@@ -1890,112 +1897,82 @@ def looks_of(rows: Union[Evaluation, FirstRows]) -> int:
     looks: int
         今の行に入っている記録の数と, 行を取り直したときなどに外れた記録の数の和
     """
-    looks = rows.dropped_looks + len(rows.added)
+    looks = len(rows.dropped) + len(rows.added)
 
     return looks
 
 
-def with_looks(rows: FirstRows, looks: int) -> FirstRows:
-    """
-    取り分けた行に, 前の行で測り直した回数を引き継ぐ関数
-
-    Parameters
-    ----------
-    rows: FirstRows
-        取り分けた行 (書き換えない)
-    looks: int
-        前の行の looks_of の値
-
-    Returns
-    ----------
-    kept: FirstRows
-        looks_of の値が looks より小さくない行. 行の中身は変わらない
-    """
-    dropped = max(rows.dropped_looks, looks - len(rows.added))
-    kept = rows.model_copy(update={"dropped_looks": dropped})
-
-    return kept
-
-
-def collected_rows(rows: Union[Evaluation, FirstRows]) -> dict[str, int]:
-    """
-    これまでに足した行の数を, 足したデータごとにまとめる関数
-
-    Parameters
-    ----------
-    rows: Union[Evaluation, FirstRows]
-        評価か, まだテーマに無い評価の行
-
-    Returns
-    ----------
-    collected: dict[str, int]
-        足したデータの中身の値から, 行の数への表. 行を取り直したときに外れたものも入れる
-    """
-    collected = {
-        **rows.dropped_rows,
-        **{item.source_digest: item.added_rows for item in rows.added},
-    }
-
-    return collected
-
-
-def missing_rows(
-    rows: Union[Evaluation, FirstRows],
+def dropped_records(
+    rows: Union[Evaluation, FirstRows, None],
     *others: Union[Evaluation, FirstRows, None],
-) -> dict[str, int]:
+) -> list[Dropped]:
     """
-    前に足したのに, 今の評価の行に入っていない行を集める関数
+    前に足したのに, 今の行には入っていない, 行を足した全ての記録を集める関数
+
+    測り直した回数を多くも少なくも数えないように, 同じ記録は 1 つにする. 行の数はまだ数え
+    直していないので, 評価の行が替わったときは count_missing を通す
 
     Parameters
     ----------
-    rows: Union[Evaluation, FirstRows]
-        今測る評価か行
+    rows: Union[Evaluation, FirstRows, None]
+        今測る評価か行. どの行も使わなければ None
     *others: Union[Evaluation, FirstRows, None]
         同じ問いのための, ほかの行. 無ければ None
 
     Returns
     ----------
-    missing: dict[str, int]
-        collected_rows と同じ形の表. 同じデータを今の行にも足してあれば入れない
+    dropped: list[Dropped]
+        外れた記録. 足した順
     """
-    known = {
-        digest: count
-        for item in (*others, rows)
-        if item is not None
-        for digest, count in collected_rows(item).items()
+    given = [item for item in (rows, *others) if item is not None]
+    found = [drop for item in given for drop in item.dropped]
+    found += [
+        Dropped(added=added, missing=added.added_rows)
+        for item in given
+        for added in item.added
+    ]
+    # 評価の識別子は, 比べる方法を替えると書き替わる (numbers_evaluation)
+    used = {
+        (added.digest, added.added_at)
+        for added in (rows.added if rows else ())
     }
-    used = {item.source_digest for item in rows.added}
-    missing = {
-        digest: count for digest, count in known.items() if digest not in used
-    }
+    kept: dict[tuple[str, datetime], Dropped] = {}
+    for drop in found:
+        kept.setdefault((drop.added.digest, drop.added.added_at), drop)
+    dropped = [
+        drop
+        for _, drop in sorted(kept.items(), key=lambda item: item[0][1])
+        if (drop.added.digest, drop.added.added_at) not in used
+    ]
 
-    return missing
+    return dropped
 
 
-def without_added(
-    rows: FirstRows, *before: Union[Evaluation, FirstRows, None]
-) -> FirstRows:
+def unused_records(
+    evaluation: Evaluation, held: Optional[FirstRows]
+) -> list[Dropped]:
     """
-    取り直した行に, 前の行に足した行が外れたことを残す関数
+    先に取り分けた行を使わずに測るか答えるときの, 外れた記録を返す関数
 
     Parameters
     ----------
-    rows: FirstRows
-        取り直した行 (書き換えない)
-    *before: Union[Evaluation, FirstRows, None]
-        前に測っていた行. 無ければ None
+    evaluation: Evaluation
+        測るか答えるのに使う評価. held の行に替えたもの (renewed_attached) でもよい
+    held: Optional[FirstRows]
+        先に取り分けた行か, 取り直した行の記録. 無ければ None
 
     Returns
     ----------
-    renewed: FirstRows
-        測り直した回数 (looks_of の値の, 一番大きいもの) と, 外れた行を入れた行
+    dropped: list[Dropped]
+        外れた記録. held の行に替えた評価なら, その dropped
     """
-    looks = max((looks_of(item) for item in before if item), default=0)
-    renewed = with_looks(rows, looks).model_copy(
-        update={"dropped_rows": missing_rows(rows, *before)}
-    )
+    if held is None or held.made == evaluation.set_aside:
+        return evaluation.dropped
+    if held.back is not None and held.evaluation == evaluation.id:
+        return held.back
+    dropped = dropped_records(evaluation, held)
 
-    return renewed
+    return dropped
 
 
 def first_split(evaluation: Evaluation) -> Optional[tuple[str, str]]:
@@ -2463,9 +2440,8 @@ def shared_evaluation(evaluation: Evaluation) -> dict[str, Any]:
         取り分けた記録, 確かめた時刻, 行を足した記録と外れた記録のほかの, 書いてある項
         目
     """
-    hidden = ("set_aside", "simulated_at", "added")
-    dropped = ("dropped_looks", "dropped_rows")
-    content = filled(evaluation, (*hidden, *dropped))
+    hidden = ("set_aside", "simulated_at", "added", "dropped")
+    content = filled(evaluation, hidden)
 
     return content
 

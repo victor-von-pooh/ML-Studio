@@ -1,8 +1,10 @@
 """後から集めた行を評価に足して, 測り直すことのテスト"""
 
+import asyncio
 import json
 import shutil
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Optional
 
@@ -44,7 +46,7 @@ from ml_studio.theme_added import (
     is_checked_model,
 )
 from ml_studio.theme_api import next_view
-from ml_studio.theme_first import RENEWED_ROWS
+from ml_studio.theme_first import RENEWED_ROWS, Firsts, Looked
 from ml_studio.theme_held import (
     ADDED_NAME,
     LEFT_IN,
@@ -52,10 +54,12 @@ from ml_studio.theme_held import (
     held_evaluations,
 )
 from ml_studio.theme_kept import evaluation_changes
+from ml_studio.theme_measures import Standing
 from ml_studio.theme_records import (
     FORMAT_VERSION,
     Added,
     CheckedModel,
+    Dropped,
     Evaluation,
     EvaluationData,
     FirstRows,
@@ -77,7 +81,7 @@ from ml_studio.theme_records import (
     shared_evaluation,
 )
 from ml_studio.theme_reports import UNCHECKED_PREVIOUS, UNUSED_ROWS
-from ml_studio.theme_results import takes_own_rows
+from ml_studio.theme_results import Choices, takes_own_rows
 from ml_studio.theme_rows import data_digest, own_model
 from ml_studio.theme_store import (
     CHANGED_ROWS,
@@ -341,6 +345,87 @@ def record_for(
     return theme, question, evaluation, added
 
 
+def add_later(
+    user: Measuring, problem: str, rows: Optional[FirstRows], added: Added
+) -> None:
+    """
+    行を足した記録を, 測った行のある所に残す関数
+
+    Parameters
+    ----------
+    user: Measuring
+        利用者
+    problem: str
+        答えを言い切れなかった問題の識別子
+    rows: Optional[FirstRows]
+        測った行が, 先に取り分けた行か取り直した行なら, その記録. テーマの評価なら None
+    added: Added
+        行を足した記録
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        Firsts.add と同じ場合
+    """
+    firsts: Any = Firsts.__new__(Firsts)
+    firsts.store = ThemeStore(user.directory)
+    choices = Choices((), None, "", False, None)
+    looked = Looked(
+        Standing(None, choices, None, False),
+        firsts.store.attached(problem),
+        rows,
+    )
+    # 測っている途中から呼ぶテストでは, もう動いているループがある
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(asyncio.run, firsts.add(looked, added)).result()
+
+
+def dropped_record(added: Added, missing: Optional[int] = 0) -> Dropped:
+    """
+    行を足した記録を, 評価から外れたものにする関数
+
+    Parameters
+    ----------
+    added: Added
+        行を足した記録
+    missing: Optional[int] = 0
+        まだ入っていない行の数
+
+    Returns
+    ----------
+    dropped: Dropped
+        外れた記録
+    """
+    dropped = Dropped(added=added, missing=missing)
+
+    return dropped
+
+
+def left_note(count: int, words: str = LEFT_ADDED) -> str:
+    """
+    write_later の表に足した行が, 評価に入っていないことの文を作る関数
+
+    Parameters
+    ----------
+    count: int
+        入っていない行の数
+    words: str = LEFT_ADDED
+        LEFT_ADDED か LEFT_LIMIT
+
+    Returns
+    ----------
+    note: str
+        画面の文
+    """
+    note = words.format(count, "later.csv")
+
+    return note
+
+
 def grow(
     user: Measuring,
     problem: str,
@@ -366,11 +451,8 @@ def grow(
     evaluation: dict[str, Any]
         足した後の評価
     """
-    theme, question, before, added = record_for(
-        user, problem, numbers, **extra
-    )
-    store = ThemeStore(user.directory)
-    store.add_rows(theme.id, question, before, added)
+    *_, added = record_for(user, problem, numbers, **extra)
+    add_later(user, problem, None, added)
     evaluation = user.themes()[0]["evaluations"][-1]
     assert evaluation["added"][-1]["digest"] == added.digest
 
@@ -1021,7 +1103,10 @@ def test_edited_after_grown(choosing: Choosing) -> None:
     moved = put(data={**grown["data"], "source": choosing.source})
     changed = moved["evaluations"][1]
     assert (changed["added"], changed["set_aside"]) == ([], None)
-    assert changed["dropped_looks"] == 1
+    # 前に足した行の話は, 替えたデータには当てはまらない. 回数だけを残す
+    assert changed["dropped"] == [
+        {"added": grown["added"][0], "missing": None}
+    ]
     assert len(moved["evaluations"][0]["set_aside"]) == len(grown["set_aside"])
 
 
@@ -1053,7 +1138,7 @@ def test_refused_growth(choosing: Choosing) -> None:
         asked: Question = question,
     ) -> None:
         with pytest.raises(ThemeError) as raised:
-            store.add_rows(theme.id, asked, wrong, record)
+            store.add_rows(theme.id, asked, wrong, record, [])
         assert (raised.value.status, raised.value.detail) == (409, why)
 
     first = theme.questions[0]
@@ -1085,13 +1170,17 @@ def test_refused_growth(choosing: Choosing) -> None:
     refuse(before, lost, CHANGED_ROWS)
     assert path.read_bytes() == kept
 
-    store.add_rows(theme.id, question, before, added)
+    # 足している間に, ほかの画面で外れた記録が増えた
+    more = before.model_copy(update={"dropped": [dropped_record(added)]})
+    refuse(more, added, CHANGED_ROWS)
+
+    store.add_rows(theme.id, question, before, added, [])
     # 同じ足し方をもう一度送っても, 2 つ目の評価はできない
     refuse(before, added, CHANGED_ROWS)
     assert len(choosing.themes()[0]["evaluations"]) == 2
     with pytest.raises(ThemeError) as raised:
         missing = question.model_copy(update={"id": "0" * 12})
-        store.add_rows(theme.id, missing, before, added)
+        store.add_rows(theme.id, missing, before, added, [])
     assert raised.value.status == 404
 
 
@@ -1124,7 +1213,7 @@ def test_older_records(choosing: Choosing, version: int) -> None:
             for item in question["conclusions"]
         ]
         for item in [*record["evaluations"], *past]:
-            for name in ("added", "dropped_looks", "dropped_rows"):
+            for name in ("added", "dropped"):
                 del item[name]
             if item["set_aside"]:
                 del item["set_aside"]["added_rows"]
@@ -1207,7 +1296,7 @@ def waiting_record(
 
 
 def grow_waiting(
-    user: Starting,
+    user: Measuring,
     rows: Optional[FirstRows],
     numbers: range = range(LATER, LATER + COUNT),
 ) -> FirstRows:
@@ -1216,7 +1305,7 @@ def grow_waiting(
 
     Parameters
     ----------
-    user: Starting
+    user: Measuring
         利用者
     rows: Optional[FirstRows]
         先に取り分けた行
@@ -1229,13 +1318,17 @@ def grow_waiting(
         足した後の記録
     """
     assert rows is not None
-    store = ThemeStore(user.directory)
+    problem = rows.made.problem
     added = waiting_record(user, rows, numbers)
-    grown = store.add_first_rows(rows, added)
+    add_later(user, problem, rows, added)
     # 読んだ後に替わった記録には足さない
     with pytest.raises(ThemeError) as raised:
-        store.add_first_rows(rows, added)
+        add_later(user, problem, rows, added)
     assert (raised.value.status, raised.value.detail) == (409, CHANGED_ROWS)
+    store = ThemeStore(user.directory)
+    held = [store.first_held(problem), store.again_held(rows.theme, problem)]
+    held.append(store.first_held(problem, rows.theme))
+    (grown,) = [item for item in held if item and item.added[-1:] == [added]]
 
     return grown
 
@@ -1296,7 +1389,7 @@ def test_first_rows_grown(starting: Starting, turn: int) -> None:
     assert len(starting.asked) == 2
     if turn:
         assert rows.added == [] and rows.made.added_rows == 0
-        assert seen["report"]["detail"] == LEFT_ADDED.format(COUNT)
+        assert seen["report"]["detail"] == left_note(COUNT)
         assert measured_rows(starting)[0] == 100
     else:
         assert rows == grown.model_copy(update={"bundle": "r-2"})
@@ -1351,7 +1444,7 @@ def test_settled_rows_grown(starting: Starting, turn: int) -> None:
         starting.settle("good", seen, goes=False, line=0.5)
         assert starting.themes()[0]["evaluations"][1] == grown
         return
-    left = LEFT_ADDED.format(COUNT)
+    left = left_note(COUNT)
     assert seen["report"]["detail"] == RENEWED_ROWS + left
     assert measured_rows(starting)[0] == 100
 
@@ -1399,7 +1492,7 @@ def test_older_first_rows(starting: Starting) -> None:
     before = store.read_first(PROBLEM)
     record = json.loads(path.read_text("utf-8"))
     del record["added"], record["made"]["added_rows"]
-    del record["dropped_looks"], record["dropped_rows"]
+    del record["dropped"], record["back"]
     path.write_text(json.dumps(record), "utf-8")
     assert before is not None and store.read_first(PROBLEM) == before
 
@@ -1511,7 +1604,7 @@ def grown_by(evaluation: Evaluation, mark: str, **extra: Any) -> Evaluation:
     """
     added = added_to(evaluation, mark, **extra)
 
-    return grow_evaluation(evaluation, f"e{mark}", added)
+    return grow_evaluation(evaluation, f"e{mark}", added, [])
 
 
 def eyed(evaluation: Evaluation) -> Evaluation:
@@ -1714,28 +1807,31 @@ def test_refused_records() -> None:
         bundle="b-1",
         data=first.data or EvaluationData(source="/data/1.csv"),
         made=made,
+        back=[],
     )
     for extra, why in cases:
         added = added_to(first, "2", **extra)
         if why is None:
             check_added(first.id, made, added)
-            grown = grow_evaluation(first, "e2", added)
-            waiting = grow_first(rows, added)
+            grown = grow_evaluation(first, "e2", added, [])
+            waiting = grow_first(rows, added, [])
             assert waiting.made == grown.set_aside
             assert (waiting.data, waiting.added) == (grown.data, [added])
             assert (waiting.evaluation, waiting.bundle) == ("e1", "b-1")
+            # 元の取り分け方に戻って数え直したものは, 足した後には当てはまらない
+            assert waiting.back is None
             continue
         for refuse in (
             lambda record: check_added(first.id, made, record),
-            lambda record: grow_evaluation(first, "e2", record),
-            lambda record: grow_first(rows, record),
+            lambda record: grow_evaluation(first, "e2", record, []),
+            lambda record: grow_first(rows, record, []),
         ):
             with pytest.raises(Ungrown) as raised:
                 refuse(added)
             assert raised.value.words == why
     blank = first.model_copy(update={"set_aside": None})
     with pytest.raises(Ungrown) as raised:
-        grow_evaluation(blank, "e2", added_to(first, "2"))
+        grow_evaluation(blank, "e2", added_to(first, "2"), [])
     assert raised.value.words == WRONG_BASE
     # 元の評価と記録は書き換えない
     assert first == split_evaluation() and rows.added == []
@@ -2029,8 +2125,8 @@ def test_sent_evaluation() -> None:
     assert not {"added", "set_aside"} & set(sent)
     plain = once.model_copy(update={"added": []})
     assert shared_evaluation(plain) == sent
-    left = {"dropped_looks": 2, "dropped_rows": {"a" * 64: 5}}
-    dropped = once.model_copy(update=left)
+    left = [dropped_record(added_to(once, "3"))]
+    dropped = once.model_copy(update={"dropped": left})
     assert shared_evaluation(dropped) == sent
     first, *others = [
         evaluation_content(item) for item in (once, plain, dropped)

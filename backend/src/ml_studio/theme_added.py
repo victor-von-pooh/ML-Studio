@@ -18,11 +18,13 @@
 
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import NamedTuple, Optional
 
 from ml_studio.theme_records import (
     Added,
     CheckedModel,
+    Dropped,
     Evaluation,
     EvaluationData,
     FirstRows,
@@ -57,8 +59,17 @@ LOST_COLUMNS = (
 )
 
 # 前に足した行が, 今測る行に入っていないことの文と, 答えの限界に必ず残す文. {} は行の数
-LEFT_ADDED = "後から評価に足した {} 行は入っていません。その行も使うには、もう一度足してください。"
-LEFT_LIMIT = "後から評価に足した {} 行は、この答えを決めるのに使っていません。"
+# と, 足したデータのファイルかフォルダの名前
+LEFT_ADDED = (
+    "後から評価に足した {} 行（{}）は入っていません。その行も使うには、もう一度足してくだ"
+    "さい。"
+)
+LEFT_LIMIT = (
+    "後から評価に足した {} 行（{}）は、この答えを決めるのに使っていません。"
+)
+
+# 文に並べる, 足したデータの名前の数の上限
+SHOWN_SOURCES = 3
 
 
 # 記録の中身が食い違うので, 足せないことを表すエラー. words は画面の文
@@ -78,7 +89,7 @@ class Base(NamedTuple):
     lost_added_rows: int
 
 
-def left_words(words: str, count: int, unit: str) -> str:
+def left_words(words: str, dropped: Sequence[Dropped], unit: str) -> str:
     """
     前に足した行が入っていないことの文を作る関数
 
@@ -86,17 +97,27 @@ def left_words(words: str, count: int, unit: str) -> str:
     ----------
     words: str
         LEFT_ADDED か LEFT_LIMIT
-    count: int
-        入っていない行の数 (ThemeStore.left_rows の値)
+    dropped: Sequence[Dropped]
+        外れた記録 (ThemeStore.left_records の値など)
     unit: str
         評価に使うデータの数え方
 
     Returns
     ----------
     text: str
-        画面の文. 足した行が全て入っていれば空
+        画面の文. 入っていない行が無ければ空
     """
-    text = worded(words, unit).format(f"{count:,}") if count else ""
+    left = [item for item in dropped if item.missing]
+    if not left:
+        return ""
+    count = sum(item.missing or 0 for item in left)
+    names = [
+        *dict.fromkeys(Path(item.added.source.source).name for item in left)
+    ]
+    shown = "、".join(names[:SHOWN_SOURCES])
+    if len(names) > SHOWN_SOURCES:
+        shown += " など"
+    text = worded(words, unit).format(f"{count:,}", shown)
 
     return text
 
@@ -117,15 +138,18 @@ def unfit_left(written: Sequence[str], needed: Sequence[str]) -> list[str]:
     unfit: list[str]
         LEFT_LIMIT の文のうち, needed に無いもの (もう一度足したか, 行の数が違うもの)
     """
-    patterns = [
-        r"[\d,]+".join(map(re.escape, worded(LEFT_LIMIT, unit).split("{}")))
+    pieces = [
+        map(re.escape, worded(LEFT_LIMIT, unit).split("{}"))
         for unit in (ROWS, ITEMS)
+    ]
+    patterns = [
+        rf"{head}[\d,]+{middle}.+{tail}" for head, middle, tail in pieces
     ]
     unfit = [
         limit
         for limit in written
         if limit not in needed
-        and any(re.fullmatch(pattern, limit) for pattern in patterns)
+        and any(re.fullmatch(item, limit, re.DOTALL) for item in patterns)
     ]
 
     return unfit
@@ -337,7 +361,10 @@ def grown_set_aside(made: SetAside, added: Added) -> SetAside:
 
 
 def grow_evaluation(
-    evaluation: Evaluation, identifier: str, added: Added
+    evaluation: Evaluation,
+    identifier: str,
+    added: Added,
+    dropped: Sequence[Dropped],
 ) -> Evaluation:
     """
     後から集めた行を足した, 新しい評価を作る関数
@@ -350,6 +377,8 @@ def grow_evaluation(
         新しい評価の識別子
     added: Added
         行を足した記録
+    dropped: Sequence[Dropped]
+        足した後の行に入っていない, 前に足した記録
 
     Returns
     ----------
@@ -372,13 +401,16 @@ def grow_evaluation(
             "data": added.data.model_copy(deep=True),
             "set_aside": grown_set_aside(made, added),
             "added": [*evaluation.added, added],
+            "dropped": list(dropped),
         },
     )
 
     return grown
 
 
-def grow_first(rows: FirstRows, added: Added) -> FirstRows:
+def grow_first(
+    rows: FirstRows, added: Added, dropped: Sequence[Dropped]
+) -> FirstRows:
     """
     まだテーマに無い評価の行に, 後から集めた行を足す関数
 
@@ -388,6 +420,8 @@ def grow_first(rows: FirstRows, added: Added) -> FirstRows:
         先に取り分けた行 (書き換えない)
     added: Added
         行を足した記録. 元の評価の識別子は, rows の evaluation
+    dropped: Sequence[Dropped]
+        grow_evaluation と同じ
 
     Returns
     ----------
@@ -406,6 +440,8 @@ def grow_first(rows: FirstRows, added: Added) -> FirstRows:
             "data": added.data.model_copy(deep=True),
             "made": grown_set_aside(rows.made, added),
             "added": [*rows.added, added],
+            "dropped": list(dropped),
+            "back": None,
         },
     )
 
@@ -485,15 +521,15 @@ def following_questions(theme: Theme, question: Question) -> list[Question]:
         まだ答えも問題も無い問いのうち, 前提をさかのぼって初めに着く, モデルのある問い
         が行を足す問いのもの. 別の評価で測ると決めてあるものも入る. 問題を作った問いは
         元の評価の行で学習データを決めていて, 答えた問いは元の評価で答えているので入れ
-        ない. 間にモデルのある問い (答えた後に問題を外したものも) があれば, 比べる相手
-        はそのモデルで, 足した行と照らしていないので入れない
+        ない. 間に, モデルを根拠に答えた問い (答えた後に問題を外したものも) があれば,
+        比べる相手はそのモデルで, 足した行と照らしていないので入れない
     """
 
     def modeled(item: Question) -> Optional[str]:
         near = (
             before.id
             for before in ancestors(theme, item)
-            if before.problem or made_from_model(theme, before)
+            if before.id == question.id or made_from_model(theme, before)
         )
         return next(near, None)
 

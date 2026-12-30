@@ -135,6 +135,13 @@ export interface Added {
   added_at: string
 }
 
+/** 評価の行を取り直したかデータを替えたので外れた, 行を足した記録 */
+export interface Dropped {
+  added: Added
+  /** 外れた行のうち, 今の評価にも問題のデータにも無い行の数 (人がデータを丸ごと替えていれば null) */
+  missing: number | null
+}
+
 /** 評価 */
 export interface Evaluation extends EvaluationInput {
   id: string
@@ -144,10 +151,8 @@ export interface Evaluation extends EvaluationInput {
   simulated_at: string | null
   /** 後から行を足した記録. 初めに取り分けた評価からの全ての回を, 足した順に並べる */
   added: Added[]
-  /** 行を取り直したかデータを替えたので `added` から外れた記録の数 */
-  dropped_looks: number
-  /** 行を取り直したときに外れた行の数 (キーは, 足したデータの中身を見分ける値) */
-  dropped_rows: Record<string, number>
+  /** 行を取り直したかデータを替えたので `added` から外れた記録 (足した順) */
+  dropped: Dropped[]
 }
 
 /** 評価に使う行と, 後から行を足した記録 */

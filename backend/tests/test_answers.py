@@ -97,8 +97,7 @@ OWN_FIELDS = (
     "set_aside",
     "simulated_at",
     "added",
-    "dropped_looks",
-    "dropped_rows",
+    "dropped",
 )
 
 # 評価に使う行を取り分ける操作の代わり (推論パッケージの識別子と, 送られた内容)

@@ -42,8 +42,7 @@ export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => (
   set_aside: null,
   simulated_at: null,
   added: [],
-  dropped_looks: 0,
-  dropped_rows: {},
+  dropped: [],
   ...changed,
 })
 

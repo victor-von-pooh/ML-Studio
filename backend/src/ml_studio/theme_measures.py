@@ -1824,13 +1824,13 @@ class Measures:
                 and is_first(attached[0].theme, attached[1]),
                 data_unit(used.data if used else None),
             )
-        count = (
-            await run_in_threadpool(self.store.left_rows, attached)
+        left = (
+            await run_in_threadpool(self.store.left_records, attached)
             if attached is not None
-            else 0
+            else []
         )
         unit = data_unit(used.data if used else None)
-        limit = left_words(LEFT_LIMIT, count, unit)
+        limit = left_words(LEFT_LIMIT, left, unit)
         standing = Standing(
             measured,
             choices,
@@ -1838,7 +1838,7 @@ class Measures:
             await self.holds(attached, source, asked, measured, evidence),
             is_unchecked(source, measured, asked),
             looked=[limit] if limit else [],
-            left=left_words(LEFT_ADDED, count, unit),
+            left=left_words(LEFT_ADDED, left, unit),
         )
 
         return standing

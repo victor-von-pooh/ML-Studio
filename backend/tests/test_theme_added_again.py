@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import pytest
 import yaml
@@ -19,14 +19,19 @@ from test_measures import ACCURACY
 from test_theme_added import (
     COUNT,
     LATER,
+    add_later,
+    added_to,
     attached_of,
     choosing,
+    dropped_record,
     grow,
     grow_waiting,
     later_record,
+    left_note,
     measured_rows,
     record_for,
     refilling,
+    split_evaluation,
     starting,
     waiting_record,
 )
@@ -34,6 +39,7 @@ from test_theme_choices import Choosing
 from test_theme_first import Starting
 from test_theme_held import Refilling
 from test_theme_rows import READING, read_rows, read_table, write_rows
+from test_theme_trials import Trying
 
 from ml_studio.theme_added import (
     LEFT_ADDED,
@@ -43,17 +49,18 @@ from ml_studio.theme_added import (
     left_words,
     unfit_left,
 )
-from ml_studio.theme_first import KEPT_ROWS, RENEWED_ROWS, Firsts, Looked
-from ml_studio.theme_measures import Standing
+from ml_studio.theme_first import KEPT_ROWS, RENEWED_ROWS, Firsts
 from ml_studio.theme_records import (
     Added,
     AnswerInput,
     CheckedModel,
+    Dropped,
+    EvaluationData,
     FirstRows,
+    dropped_records,
     looks_of,
-    with_looks,
+    unused_records,
 )
-from ml_studio.theme_results import Choices
 from ml_studio.theme_store import (
     ADDED_PREFIX,
     AGAIN_FILE,
@@ -143,6 +150,26 @@ def grow_again(
     return grown
 
 
+def missing_of(rows: Union[FirstRows, dict[str, Any]]) -> list[Any]:
+    """
+    外れた記録ごとの, まだ入っていない行の数を集める関数
+
+    Parameters
+    ----------
+    rows: Union[FirstRows, dict[str, Any]]
+        先に取り分けた行か, 評価
+
+    Returns
+    ----------
+    missing: list[Any]
+        行の数. 足した順
+    """
+    kept = rows if isinstance(rows, dict) else rows.model_dump()
+    missing = [item["missing"] for item in kept["dropped"]]
+
+    return missing
+
+
 def interrupt(
     patch: pytest.MonkeyPatch, act: Callable[[ThemeStore], object]
 ) -> None:
@@ -215,9 +242,9 @@ def told(user: Starting, seen: dict[str, Any], count: int, lead: str) -> None:
     ----------
     None
     """
-    limit = LEFT_LIMIT.format(count)
+    limit = left_note(count, LEFT_LIMIT)
     for found in (seen, anew(user) if user.themes() else user.first(0.5)):
-        assert found["report"]["detail"] == lead + LEFT_ADDED.format(count)
+        assert found["report"]["detail"] == lead + left_note(count)
         assert limit in found["fixed"]
     user.settle("good", seen, goes=False, line=0.5)
     (theme,) = user.themes()
@@ -225,7 +252,7 @@ def told(user: Starting, seen: dict[str, Any], count: int, lead: str) -> None:
     assert latest["limits"].count(limit) == 1
     # 確定した後に開き直しても, 答えの限界と画面の文が食い違わない
     found = anew(user)
-    assert found["report"]["detail"] == LEFT_ADDED.format(count)
+    assert found["report"]["detail"] == left_note(count)
     assert (limit in found["fixed"], found["unfit"]) == (True, [])
 
 
@@ -249,12 +276,12 @@ def test_left_before_theme(starting: Starting) -> None:
     starting.retrain(1)
     seen = starting.first(0.5)
     rows = store.read_first(PROBLEM)
-    assert rows is not None and (rows.added, rows.dropped_looks) == ([], 1)
-    assert list(rows.dropped_rows.values()) == [COUNT]
+    assert rows is not None and rows.added == []
+    assert missing_of(rows) == [COUNT]
     told(starting, seen, COUNT, "")
     (evaluation,) = starting.themes()[0]["evaluations"]
-    assert evaluation["dropped_looks"] == 1
-    assert evaluation["dropped_rows"] == rows.dropped_rows
+    kept = [item.model_dump(mode="json") for item in rows.dropped]
+    assert evaluation["dropped"] == kept
     # 人がデータを替えると, 外れた行の話は当てはまらなくなる. 回数だけを残す
     (theme,) = starting.themes()
     body = {k: evaluation[k] for k in evaluation if k not in OWN_FIELDS}
@@ -262,7 +289,7 @@ def test_left_before_theme(starting: Starting) -> None:
     sent = {**body, "revision": theme["revision"], "data": data}
     path = f"/themes/{theme['id']}/evaluations/{evaluation['id']}"
     (moved,) = starting.call("PUT", path, sent, 200)["evaluations"]
-    assert (moved["dropped_looks"], moved["dropped_rows"]) == (1, {})
+    assert moved["dropped"] == [{**kept[0], "missing": None}]
 
 
 def test_left_from_theme(starting: Starting) -> None:
@@ -284,7 +311,7 @@ def test_left_from_theme(starting: Starting) -> None:
     starting.retrain(1)
     told(starting, anew(starting), COUNT, RENEWED_ROWS)
     evaluation = starting.themes()[0]["evaluations"][-1]
-    assert (evaluation["added"], evaluation["dropped_looks"]) == ([], 1)
+    assert (evaluation["added"], missing_of(evaluation)) == ([], [COUNT])
 
 
 @pytest.mark.parametrize("grown", [False, True])
@@ -310,7 +337,7 @@ def test_left_from_again(starting: Starting, grown: bool) -> None:
     starting.retrain(1)
     anew(starting)
     grow_again(starting, theme)
-    kept = LEFT_ADDED.format(len(SECOND)) if grown else ""
+    kept = left_note(len(SECOND)) if grown else ""
     assert anew(starting)["report"]["detail"] == RENEWED_ROWS + kept
     starting.retrain(2)
     seen = anew(starting)
@@ -320,7 +347,7 @@ def test_left_from_again(starting: Starting, grown: bool) -> None:
     assert rows is not None and looks_of(rows) == 1 + grown
     told(starting, seen, count, RENEWED_ROWS)
     evaluation = starting.themes()[0]["evaluations"][-1]
-    assert evaluation["dropped_looks"] == 1 + grown
+    assert missing_of(evaluation) == [len(SECOND)] * grown + [COUNT]
 
 
 @pytest.mark.parametrize(
@@ -361,23 +388,22 @@ def test_left_on_return(starting: Starting, grown: bool, gone: bool) -> None:
     evaluation = starting.themes()[0]["evaluations"][-1]
     assert len(evaluation["added"]) == grown
     # 結果を見てから足した回数は, 使わなかった行の分も数える
-    assert evaluation["dropped_looks"] == 1
+    assert missing_of(evaluation) == [COUNT]
     # 外れた行をもう一度足せば, 知らせも限界の文も消える
     grow(starting, PROBLEM)
     seen = anew(starting)
     assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
-    assert seen["unfit"] == [LEFT_LIMIT.format(COUNT)]
+    assert seen["unfit"] == [left_note(COUNT, LEFT_LIMIT)]
     starting.settle("good", seen, goes=False, line=0.5)
     latest = starting.themes()[0]["questions"][0]["conclusions"][-1]
-    assert LEFT_LIMIT.format(COUNT) not in latest["limits"]
+    assert left_note(COUNT, LEFT_LIMIT) not in latest["limits"]
 
 
 @pytest.mark.parametrize("back", [False, True])
 def test_left_on_both(starting: Starting, back: bool) -> None:
     """
     取り直した行とテーマの評価の両方に足してあるとき, どちらの行で測っても, もう片方に
-    足した行が入っていないことを知らせ, 測り直した回数は多いほうを残すことを確かめる関
-    数
+    足した行が入っていないことを知らせ, 両方で測り直した回数を残すことを確かめる関数
 
     Parameters
     ----------
@@ -406,9 +432,9 @@ def test_left_on_both(starting: Starting, back: bool) -> None:
     assert measured_rows(starting)[0] == 100 + (0 if back else later)
     told(starting, seen, left, lead)
     evaluation = starting.themes()[0]["evaluations"][-1]
-    kept = (len(evaluation["added"]), evaluation["dropped_looks"])
-    assert kept == ((0, 2) if back else (2, 0))
-    assert sum(evaluation["dropped_rows"].values()) == left
+    counts = [COUNT, len(SECOND), len(THIRD)]
+    assert missing_of(evaluation) == counts[: 3 if back else 1]
+    assert len(evaluation["added"]) == (0 if back else 2)
 
 
 def test_looks_unused_again(starting: Starting) -> None:
@@ -436,8 +462,7 @@ def test_looks_unused_again(starting: Starting) -> None:
     assert measured_rows(starting)[0] == 100 + COUNT
     starting.settle("good", seen, goes=False, line=0.5)
     evaluation = starting.themes()[0]["evaluations"][-1]
-    assert len(evaluation["added"]) == evaluation["dropped_looks"] == 1
-    assert evaluation["dropped_rows"] == {}
+    assert (len(evaluation["added"]), missing_of(evaluation)) == (1, [0])
 
 
 def test_left_unused_again(starting: Starting) -> None:
@@ -457,7 +482,7 @@ def test_left_unused_again(starting: Starting) -> None:
     theme = settle_first(starting)
     grow(starting, PROBLEM)
     starting.retrain(1)
-    assert LEFT_ADDED.format(COUNT) in anew(starting)["report"]["detail"]
+    assert left_note(COUNT) in anew(starting)["report"]["detail"]
     store = ThemeStore(starting.directory)
     rows = store.read_again(theme, PROBLEM)
     assert rows is not None and Path(rows.data.source).exists()
@@ -490,7 +515,10 @@ def test_kept_without_answer(starting: Starting) -> None:
     starting.answer(
         conclusion=None, next_question={**NEXT}, with_problem=False
     )
-    assert len(starting.themes()[0]["questions"]) == 2
+    (after,) = starting.themes()
+    assert len(after["questions"]) == 2
+    # 答えに使った評価は変わらないので, 外れた記録も書かない
+    assert after["evaluations"][0]["dropped"] == []
     assert ThemeStore(starting.directory).read_again(theme, PROBLEM) == grown
     anew(starting)
     assert measured_rows(starting)[0] == 100 + COUNT
@@ -529,22 +557,24 @@ def test_left_unmatched(starting: Starting, settled: bool) -> None:
     starting.split = refuse
     starting.retrain(2)
     seen = anew(starting) if settled else starting.first(0.5)
-    limit = LEFT_LIMIT.format(COUNT)
+    limit = left_note(COUNT, LEFT_LIMIT)
     assert seen["fixed"] == [limit]
     if settled:
         note = KEPT_ROWS.format("取り分けられない訳。")
         found = seen["report"]["detail"]
-        assert found == note + LEFT_ADDED.format(COUNT)
+        assert found == note + left_note(COUNT)
         starting.settle("good", seen, goes=False, line=0.5)
     else:
         assert seen["reason"] == "取り分けられない訳。"
         starting.settle("unclear", {**seen, "measurement": None}, goes=False)
+        # 開き直しても, 確定した答えに残した限界が今も当てはまる
+        found = starting.draft(PROBLEM)
+        assert (found["fixed"], found["unfit"]) == ([limit], [])
     (after,) = starting.themes()
     latest = after["questions"][0]["conclusions"][-1]
     assert latest["limits"].count(limit) == 1
     evaluation = after["evaluations"][-1]
-    assert list(evaluation["dropped_rows"].values()) == [COUNT]
-    assert evaluation["dropped_looks"] == 1
+    assert missing_of(evaluation) == [COUNT]
 
 
 @pytest.mark.parametrize("settled", [False, True])
@@ -576,7 +606,7 @@ def test_left_with_lost_table(starting: Starting, settled: bool) -> None:
     shutil.rmtree(Path(grown.data.source).parent)
     seen = anew(starting) if settled else starting.first(0.5)
     lead = RENEWED_ROWS if settled else ""
-    assert seen["report"]["detail"] == lead + LEFT_ADDED.format(COUNT)
+    assert seen["report"]["detail"] == lead + left_note(COUNT)
     assert measured_rows(starting)[0] == 100
 
 
@@ -647,7 +677,7 @@ def test_left_undecided(refilling: Refilling) -> None:
     store = ThemeStore(refilling.directory)
     rows = store.read_first(problem, refilling.themes()[0]["id"])
     assert rows is not None and rows.made.problem == problem
-    grown = store.add_first_rows(rows, waiting_record(refilling, rows))
+    grown = grow_waiting(refilling, rows)
     assert refilling.measured(problem, **body)["fixed"] == []
     assert refilling.measured_on() == grown.data.source
 
@@ -659,7 +689,7 @@ def test_left_undecided(refilling: Refilling) -> None:
     refilling.bundles["res-8"], refilling.turns["b-8"] = "b-8", 2
     seen = refilling.measured(problem, **body)
     assert seen["reason"] == "取り分けられない訳。"
-    assert seen["fixed"] == [LEFT_LIMIT.format(COUNT)]
+    assert seen["fixed"] == [left_note(COUNT, LEFT_LIMIT)]
 
 
 def test_again_by_question(refilling: Refilling) -> None:
@@ -692,7 +722,7 @@ def test_again_by_question(refilling: Refilling) -> None:
     theme = refilling.themes()[0]["id"]
     rows = store.read_again(theme, PROBLEM)
     assert rows is not None
-    grown = store.add_first_rows(rows, waiting_record(refilling, rows))
+    grown = grow_waiting(refilling, rows)
     assert learn(other, "b-9", 2)["report"]["detail"] == RENEWED_ROWS
     names = {held_name(AGAIN_FILE, item) for item in (PROBLEM, other)}
     found = {path.name for path in (store.themes_dir / theme).glob("again*")}
@@ -808,7 +838,7 @@ def test_confirm_held_growing(
         [model],
         range(LATER, LATER + COUNT),
     )
-    interrupt(monkeypatch, lambda store: store.add_first_rows(rows, added))
+    interrupt(monkeypatch, lambda store: store.add_first_rows(rows, added, []))
     with pytest.raises(AssertionError, match="409"):
         choosing.go(second, None, next_question=None)
     grown = store.read_first(second, theme["id"])
@@ -911,7 +941,7 @@ def test_refused_after_settled(starting: Starting) -> None:
 
     def refuse() -> None:
         with pytest.raises(ThemeError) as raised:
-            store.add_first_rows(before, added)
+            store.add_first_rows(before, added, [])
         found = raised.value.status, raised.value.detail
         assert found == (409, CHANGED_ROWS)
         assert path.read_bytes() == kept
@@ -958,7 +988,7 @@ def test_grown_while_cutting(
     )
     seen = starting.first(0.5)
     count = COUNT * before + len(SECOND)
-    left = LEFT_ADDED.format(count) if turn else None
+    left = left_note(count) if turn else None
     assert seen["report"]["detail"] == left
     assert measured_rows(starting)[0] == 100 + (0 if turn else count)
     rows = store.read_first(PROBLEM)
@@ -990,11 +1020,10 @@ def test_grown_while_retaking(starting: Starting, turn: int) -> None:
     starting.retrain(turn)
     between(starting, lambda: grow_again(starting, theme))
     seen = anew(starting)
-    left = "" if turn == 1 else LEFT_ADDED.format(COUNT)
+    left = "" if turn == 1 else left_note(COUNT)
     assert seen["report"]["detail"] == RENEWED_ROWS + left
     assert measured_rows(starting)[0] == 100 + (COUNT if turn == 1 else 0)
-    # 使わなかった取り分けの表は残らない. 外れた行を足した表は, 書いている途中のものと見分
-    # けられないので, しばらく残る
+    # 使わなかった取り分けの表は残らない. 外れた記録が指す表は, 数え直すのに使うので残る
     rows = ThemeStore(starting.directory).read_again(theme, PROBLEM)
     (evaluation,) = starting.themes()[0]["evaluations"]
     assert rows is not None
@@ -1003,6 +1032,7 @@ def test_grown_while_retaking(starting: Starting, turn: int) -> None:
         evaluation["set_aside"]["rest"]["source"],
         rows.data.source,
         rows.made.rest.source,
+        *(item.added.evaluation_data.source for item in rows.dropped),
     ]
     place = starting.directory / theme / ROWS_DIR_NAME
     kept = {Path(source).relative_to(place).parts[0] for source in used}
@@ -1104,7 +1134,7 @@ def test_refused_writes(starting: Starting) -> None:
     (seen,) = starting.themes()
     used, asked = seen["evaluations"][0]["id"], seen["questions"][0]["id"]
     again = rows.model_copy(update={"theme": theme, "evaluation": used})
-    for wrong in ({"theme": rows.theme}, {"evaluation": "0" * 12}):
+    for wrong in ({"theme": "0" * 12}, {"evaluation": "0" * 12}):
         refuse(again.model_copy(update=wrong), None, theme)
     store.write_first(again, None, theme)
     assert store.again_held(theme, PROBLEM) == again
@@ -1167,11 +1197,11 @@ def test_missing_first_table(starting: Starting) -> None:
     added = waiting_record(starting, rows)
     wrong = added.model_copy(update={"evaluation_digest": "0" * 64})
     with pytest.raises(ThemeError) as raised:
-        store.add_first_rows(rows, wrong)
+        store.add_first_rows(rows, wrong, [])
     assert (raised.value.status, raised.value.detail) == (409, WRONG_BASE)
     shutil.rmtree(Path(added.data.source).parent)
     with pytest.raises(ThemeError) as raised:
-        store.add_first_rows(rows, added)
+        store.add_first_rows(rows, added, [])
     assert (raised.value.status, raised.value.detail) == (409, CHANGED_ROWS)
     assert store.read_first(PROBLEM) == rows
 
@@ -1242,7 +1272,7 @@ def test_best_record(starting: Starting, name: str) -> None:
         rows.model_dump_json().replace(f"/{rows.theme}/", f"/{name}/")
     )
     for item in (old, old["made"]):
-        for key in ("added", "added_rows", "dropped_looks", "dropped_rows"):
+        for key in ("added", "added_rows", "dropped", "back"):
             item.pop(key, None)
     # 1 つだけのときの記録に足した後で, 前の版が書いた形
     path = place / FIRST_FILE
@@ -1255,13 +1285,15 @@ def test_best_record(starting: Starting, name: str) -> None:
     paths = store.first_paths(PROBLEM)
     assert len(paths) == 2 and best_rows(paths, PROBLEM) == grown
     # 足した行が外れたことの記録も, 何も無いものより先に使う
-    moved = grown.model_copy(update={"added": [], "dropped_looks": 1})
+    left = [dropped_record(item, 3) for item in grown.added]
+    moved = grown.model_copy(update={"added": [], "dropped": left})
     other = starting.directory / grown.theme / FIRST_FILE
     other.write_text(moved.model_dump_json(), "utf-8")
     assert best_rows(paths, PROBLEM) == moved
     # 測り直した回数が少なくても, 足した行が入っているほうを使う
     other.write_text(grown.model_dump_json(), "utf-8")
-    path.write_text(json.dumps({**old, "theme": name, "dropped_looks": 3}))
+    thrice = [left[0].model_dump(mode="json")] * 3
+    path.write_text(json.dumps({**old, "theme": name, "dropped": thrice}))
     assert best_rows(paths, PROBLEM) == grown
     shutil.rmtree(Path(grown.data.source).parent)
     found = store.read_first(PROBLEM)
@@ -1290,7 +1322,7 @@ def test_added_folder_kept(choosing: Choosing) -> None:
     assert place.name.startswith(ADDED_PREFIX)
     store.clear_rows(theme.id)
     assert place.exists()
-    store.add_rows(theme.id, question, before, added)
+    store.add_rows(theme.id, question, before, added, [])
     old = time.time() - LEFTOVER_SECONDS - 60
     left = store.added_place(theme.id)
     left.mkdir()
@@ -1323,7 +1355,7 @@ def test_growing_threads(choosing: Choosing) -> None:
     def act(number: int) -> None:
         theme, question, before, added = records[number]
         try:
-            store.add_rows(theme.id, question, before, added)
+            store.add_rows(theme.id, question, before, added, [])
         except ThemeError as error:
             said.append((error.status, error.detail))
 
@@ -1336,29 +1368,6 @@ def test_growing_threads(choosing: Choosing) -> None:
         thread.join()
     assert said == [(409, CHANGED_ROWS)] * 3
     assert len(choosing.themes()[0]["evaluations"]) == 2
-
-
-def looked_at(user: Starting, rows: Optional[FirstRows]) -> Looked:
-    """
-    1 つ目の問いを測って分かったことを作る関数
-
-    Parameters
-    ----------
-    user: Starting
-        利用者
-    rows: Optional[FirstRows]
-        答えを確定するときに評価へ書く行
-
-    Returns
-    ----------
-    looked: Looked
-        問題の付いた問いと行
-    """
-    attached = ThemeStore(user.directory).attached(PROBLEM)
-    choices = Choices((), None, "", False, None)
-    looked = Looked(Standing(None, choices, None, False), attached, rows)
-
-    return looked
 
 
 def test_place_to_add(starting: Starting) -> None:
@@ -1375,11 +1384,9 @@ def test_place_to_add(starting: Starting) -> None:
     None
     """
     store = ThemeStore(starting.directory)
-    firsts: Any = Firsts.__new__(Firsts)
-    firsts.store = store
 
     def add(rows: Optional[FirstRows], added: Added) -> None:
-        asyncio.run(firsts.add(looked_at(starting, rows), added))
+        add_later(starting, PROBLEM, rows, added)
 
     # まだテーマに無い評価
     starting.first(0.5)
@@ -1412,30 +1419,62 @@ def test_place_to_add(starting: Starting) -> None:
     assert starting.themes()[0]["evaluations"] == kept
 
 
-def test_with_looks(starting: Starting) -> None:
+def test_dropped_records() -> None:
     """
-    前の行で測り直した回数を引き継いでも, 今の行の回数より少なくしないことを確かめる関
-    数
+    外れた記録を, 足した順に 1 度ずつ集め, 今の行に入っている記録と, 前の行のために書い
+    た数え直しは使わないことを確かめる関数
 
     Parameters
     ----------
-    starting: Starting
-        利用者
+    None
 
     Returns
     ----------
     None
     """
-    starting.first(0.5)
-    rows = ThemeStore(starting.directory).read_first(PROBLEM)
-    grown = grow_waiting(starting, rows)
-    twice = grown.model_copy(update={"dropped_looks": 1})
-    assert [looks_of(with_looks(twice, count)) for count in (0, 2, 5)] == [
-        2,
-        2,
-        5,
+    first = split_evaluation()
+    one, two, three = [
+        added_to(first, mark, added_at=f"2026-12-2{mark}T10:00:00+09:00")
+        for mark in "234"
     ]
-    assert with_looks(twice, 5).added == grown.added
+    used = first.model_copy(
+        update={"added": [two], "dropped": [dropped_record(one, 5)]}
+    )
+    made = first.set_aside
+    assert made is not None and first.data is not None
+    held = FirstRows(
+        theme="0" * 12,
+        evaluation=first.id,
+        bundle="b-1",
+        data=first.data,
+        made=made.model_copy(update={"evaluation_digest": "9" * 64}),
+        added=[three],
+        dropped=[dropped_record(one, 7), dropped_record(two, 20)],
+    )
+    # 取り直した行に足した 20 行は, まだ数え直していない
+    left = [dropped_record(one, 5), dropped_record(three, 20)]
+    assert dropped_records(used, held) == left
+    assert dropped_records(held, used) == held.dropped
+    assert dropped_records(None, held, used) == [*held.dropped, left[1]]
+    assert dropped_records(used, None) == used.dropped
+    assert dropped_records(None, None) == []
+    # 集める順ではなく, 足した順に並べる
+    late = first.model_copy(update={"dropped": [left[1]]})
+    early = first.model_copy(update={"added": [one]})
+    kept = [item.added for item in dropped_records(late, early)]
+    assert kept == [one, three]
+    assert [looks_of(item) for item in (used, held)] == [2, 3]
+
+    assert unused_records(used, None) == used.dropped
+    assert unused_records(used, held) == left
+    # 元の取り分け方に戻ったときに数え直したものは, その評価のときだけ使う
+    back = held.model_copy(update={"back": [dropped_record(three, 1)]})
+    assert unused_records(used, back) == back.back
+    other = used.model_copy(update={"id": "e9"})
+    assert unused_records(other, back) == left
+    # 取り直した行に替えた評価では, その行の記録だけを使う
+    same = used.model_copy(update={"set_aside": held.made})
+    assert unused_records(same, back) == used.dropped
 
 
 def test_lock_of(starting: Starting) -> None:
@@ -1552,16 +1591,42 @@ def test_same_rows_other_rest(
     assert (now.original_digest != made.original_digest) is refilled
     assert (now.rest_digest != made.rest_digest) is kept
     assert rows.added == []
-    assert seen["report"]["detail"] == LEFT_ADDED.format(COUNT)
+    # 問題のデータに入れた行は, 評価に足し直せないので知らせない
+    assert missing_of(rows) == [0 if refilled else COUNT]
+    left = None if refilled else left_note(COUNT)
+    assert seen["report"]["detail"] == left
     held = {tuple(row) for row in read_rows(rows.data.source)}
     learned = {tuple(row) for row in read_rows(rows.made.rest.source)}
     assert not held & learned
 
 
+def named_record(name: str, missing: Optional[int]) -> Dropped:
+    """
+    あるファイルの行を足した記録が, 外れたものを作る関数
+
+    Parameters
+    ----------
+    name: str
+        ファイルの名前
+    missing: Optional[int]
+        まだ入っていない行の数
+
+    Returns
+    ----------
+    dropped: Dropped
+        外れた記録
+    """
+    source = EvaluationData(source=f"/data/{name}")
+    added = added_to(split_evaluation(), "2", source=source)
+    dropped = dropped_record(added, missing)
+
+    return dropped
+
+
 def test_left_words() -> None:
     """
-    外れた行の文を, 数え方に合わせ, 数が違っても今は当てはまらない文だと見分けることを
-    確かめる関数
+    外れた行の文に, まだ入っていない行の数とファイルの名前を出し, 数や名前が違っても今
+    は当てはまらない文だと見分けることを確かめる関数
 
     Parameters
     ----------
@@ -1571,19 +1636,35 @@ def test_left_words() -> None:
     ----------
     None
     """
-    assert left_words(LEFT_ADDED, 0, "行") == ""
-    assert left_words(LEFT_ADDED, 1200, "行") == (
-        "後から評価に足した 1,200 行は入っていません。その行も使うには、もう一度足し"
-        "てください。"
+    many = named_record("12 月.csv", 1200)
+    few = named_record("1 月.csv", 40)
+    gone = [named_record("古い.csv", missing) for missing in (0, None)]
+    assert left_words(LEFT_ADDED, [], "行") == ""
+    assert left_words(LEFT_ADDED, gone, "行") == ""
+    assert left_words(LEFT_ADDED, [*gone, many], "行") == (
+        "後から評価に足した 1,200 行（12 月.csv）は入っていません。その行も使うに"
+        "は、もう一度足してください。"
     )
-    limits = [left_words(LEFT_LIMIT, count, "行") for count in (40, 1200)]
-    pictures = left_words(LEFT_LIMIT, 40, "件")
+    # 同じ名前は 1 度だけ, 名前が多ければ初めの 3 つだけを書く
+    assert "1,280 行（12 月.csv、1 月.csv）は" in left_words(
+        LEFT_LIMIT, [many, few, few], "行"
+    )
+    more = [named_record(f"{number}.csv", 1) for number in range(4)]
+    assert "3 行（0.csv、1.csv、2.csv）は" in left_words(
+        LEFT_LIMIT, more[:3], "行"
+    )
+    assert "4 行（0.csv、1.csv、2.csv など）は" in left_words(
+        LEFT_LIMIT, more, "行"
+    )
+    limits = [left_words(LEFT_LIMIT, left, "行") for left in ([few], [many])]
+    pictures = left_words(LEFT_LIMIT, [few], "件")
     assert "行" not in pictures.replace("行い", "")
     for detail in (CHANGED_ROWS, CHANGED_SPLIT):
         assert "行" not in worded(detail, "件")
-    written = ["人の書いた限界", *limits, pictures]
-    assert unfit_left(written, []) == [*limits, pictures]
-    assert unfit_left(written, limits[:1]) == [limits[1], pictures]
+    odd = left_words(LEFT_LIMIT, [named_record("改\n行.csv", 3)], "行")
+    written = ["人の書いた限界", *limits, pictures, odd]
+    assert unfit_left(written, []) == [*limits, pictures, odd]
+    assert unfit_left(written, [limits[0], odd]) == [limits[1], pictures]
 
 
 def test_kept_question(choosing: Choosing) -> None:
@@ -1601,10 +1682,12 @@ def test_kept_question(choosing: Choosing) -> None:
     None
     """
     second = choosing.walk(None)
+    (first,) = attached_of(choosing, second)[0].evaluations
+    left = dropped_record(added_to(first, "2", problem=PROBLEM), 7)
 
     def drop(record: dict[str, Any]) -> None:
-        record["evaluations"][0]["dropped_rows"] = {"a" * 64: 7}
-        record["evaluations"][0]["dropped_looks"] = 1
+        kept = left.model_dump(mode="json")
+        record["evaluations"][0]["dropped"] = [kept]
 
     choosing.edit_record(drop)
     store = ThemeStore(choosing.directory)
@@ -1612,9 +1695,43 @@ def test_kept_question(choosing: Choosing) -> None:
     for problem in (PROBLEM, second):
         attached = store.attached(problem)
         assert attached is not None
-        counts.append(store.left_rows(attached))
-    assert counts == [7, 0]
+        counts.append(store.left_records(attached))
+    assert counts == [[left], []]
     seen = choosing.measured(second)
     assert (seen["report"]["detail"], seen["fixed"]) == (None, [])
-    theme, _ = attached_of(choosing, second)
-    assert theme.evaluations[0].dropped_looks == 1
+    kept = attached_of(choosing, second)[0].evaluations[0]
+    assert kept.dropped == [left] and looks_of(kept) == 1
+
+
+def test_looks_of_own_environment(tmp_path: Path) -> None:
+    """
+    環境に替える前の評価で, 行を足して測り直した回数を, 別の環境で比べる新しい評価に引き
+    継がないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    answers = Trying(tmp_path / "studio" / "themes")
+    with answers.client:
+        answers.change("2" * 64)
+        problem = answers.begin()
+        (path,) = answers.directory.glob("*/theme.yaml")
+        record = yaml.safe_load(path.read_text("utf-8"))
+        left = [
+            dropped_record(added_to(split_evaluation(), mark)).model_dump(
+                mode="json"
+            )
+            for mark in "23"
+        ]
+        record["evaluations"][0]["dropped"] = left
+        path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+        answers.run(problem, simulator=True, environment="own")
+        (theme,) = answers.themes()
+        looks = [len(item["dropped"]) for item in theme["evaluations"]]
+        assert looks == [2, 0]
