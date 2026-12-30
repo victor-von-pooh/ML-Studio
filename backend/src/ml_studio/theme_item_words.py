@@ -12,6 +12,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 from ml_quest import MEASURE_METHOD_NAMES
@@ -22,7 +23,12 @@ from ml_studio.theme_candidates import MEASURE_REST, PICK_AHEAD, PICK_LINED
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_first import Looked
 from ml_studio.theme_period import PERIOD_METHOD
-from ml_studio.theme_records import Added, Dropped, EvaluationData
+from ml_studio.theme_records import (
+    Added,
+    Dropped,
+    EvaluationData,
+    same_reading,
+)
 from ml_studio.theme_reports import is_checked
 from ml_studio.theme_results import (
     NO_RESULT,
@@ -66,11 +72,24 @@ OTHER_CAUSE = "評価に行を足しても、言い切れるようにはなり�
 
 # 足せない理由に続ける, 前に足した行が外れているときにできること. {} は行の数と, 足した
 # データの名前. 2 つ目は, 学習し直すと評価の行を取り直す問いでだけ続ける
-LEFT_AGAIN = "外れている {} 行（{}）は、前と同じデータを選ぶと足し直せます。"
+LEFT_AGAIN = (
+    "外れている {} 行（{}）は、前と同じデータを、同じ列と同じ読み方で選ぶと、足し直せま"
+    "す。"
+)
 LEFT_LEARN = (
     "そのデータが残っていなければ、その行を学習のデータに入れて学習し直すと、外れている"
     "という知らせが消えます。"
 )
+
+# 言い切れた後に, 外れた行のあるデータを, 足したときと違う選び方で選んだときの文. 続け
+# て, 足したときの選び方を伝える. {} は列の名前
+OTHER_CHOICE = (
+    "外れている行を足し直せるのは、足したときと同じ列と同じ読み方で選んだときだけです。"
+    "選び方を変えると、前に足さなかった行まで入ってしまうためです。"
+)
+KEYS_BEFORE = "足したときは、同じ人や物を表す列に「{}」を選んでいました。"
+NO_KEYS_BEFORE = "足したときは、同じ人や物を表す列を選んでいませんでした。"
+OTHER_READING = "列は同じですが、データの読み方が、足したときと違います。"
 
 # 外れた行を足し直そうとして, もう全てあったときに, 理由に続ける文
 CLEARED = (
@@ -133,31 +152,41 @@ LOST_DATA = (
     "れません。{0}のデータの場所を確かめてください。"
 )
 
-# 見分けられるようにする直し方. この問題のモデルは, 作り直しても前のモデルの推論の結果
-# が残っていれば確かめるので, 消すことまで伝える
-REMAKE_THIS = (
-    f"{MAKE_BUNDLE}作り直したもので推論し、前の推論の結果を消すと、足せます。"
+# 一緒に確かめるモデルの, 文での呼び方
+MODELS = {
+    "this": "選んでいるモデル",
+    "previous": "前のモデル",
+    "divider": "評価用の行を取り分けた問題のモデル",
+}
+
+# 学習に渡したデータが, 今の評価の残りの行か, 問題の今のデータではないモデルの理由. 初め
+# の {} はモデルの呼び方, 次の {} はモデルを作った問題の呼び方. 推論の段階は「学習に渡し
+# たデータが変わっている」と返すが, データは替わっていないこともあり, 取り分けた残りの行
+# のファイルの名前は使う人が見たことの無いものなので, その文は出さない
+OTHER_SPLIT = (
+    "{}は、今の評価用の行を取り分けたときとは違う分け方で学習したものなので、足す行と一"
+    "緒に確かめられません。"
 )
+OTHER_TRAINED = (
+    "{}は、{}の今のデータで学習したものではないので、足す行を学習に使っていないかを確か"
+    "められません。"
+)
+
+# 見分けられるようにする直し方. 前のモデルの推論の結果が残っていても, 選んでいないモデル
+# では止まらないので, 消すようには勧めない (確定した答えの根拠になっていることがある)
+REMAKE_THIS = f"{MAKE_BUNDLE}作り直したもので推論すると、足せます。"
 REMAKE_THAT = (
     f"{{}}の{MAKE_BUNDLE}作り直したもので推論し、その問いの答えを確定し直すと、足せ"
     "ます。"
 )
-LEARN_THIS = (
-    "この問題の今のデータで学習し直して推論し、このモデルの推論の結果を消すと、足せ"
-    "ます。"
-)
+LEARN_THIS = "この問題の今のデータで学習し直して推論すると、足せます。"
 LEARN_THAT = "{}の今のデータで学習し直して推論し、その問いの答えを確定し直すと、足せます。"
 SEPARATE_THIS = (
-    "評価用の行を除いたデータに替えて学習し直して推論し、このモデルの推論の結果を消す"
-    "と、足せます。"
+    "評価用の行を除いたデータに替えて学習し直して推論すると、足せます。"
 )
 SEPARATE_THAT = (
     "{}のデータを、評価用の行を除いたものに替えて学習し直して推論し、その問いの答えを"
     "確定し直すと、足せます。"
-)
-DROP_OTHER = (
-    "このモデルを使わないなら、推論の段階でその推論の結果を消すと、ほかのモデルで足せ"
-    "ます。"
 )
 
 # 推論の段階が返す理由のうち, ML-Studio の画面ではできない直し方と, 直し方の無い理由.
@@ -185,7 +214,8 @@ UNHELPED = frozenset((NO_LINE, PICK_AHEAD, MEASURE_REST, PICK_LINED))
 # 足す前に測って分かったこと. placed は問題の付いたテーマと問い (付いていなければ
 # None), method は評価の測り方, unmatched は前のモデルと同じ行では比べられない理由,
 # policy は方策の問題か, unit は評価に使うデータの数え方, left は前に足したのに, 今測る
-# 行に入っていない記録, retakes は学習し直すと評価の行を取り直す問いか
+# 行に入っていない記録, retakes は学習し直すと評価の行を取り直す問いか, apart は今の評
+# 価とは違う分け方で学習したモデルの MODELS の鍵
 class Before(NamedTuple):
     placed: Optional[Attached]
     source: Source
@@ -196,10 +226,11 @@ class Before(NamedTuple):
     looked: Looked
     left: Sequence[Dropped] = ()
     retakes: bool = True
+    apart: Sequence[str] = ()
 
-    def readds(self, digest: Optional[str]) -> bool:
+    def left_from(self, digest: Optional[str]) -> list[Added]:
         """
-        外れた行を, 足したときと同じデータから足し直すかを返す関数
+        外れた行のある記録のうち, 同じ中身のデータから足したものを返す関数
 
         Parameters
         ----------
@@ -208,14 +239,73 @@ class Before(NamedTuple):
 
         Returns
         ----------
-        readds: bool
-            入っていない行のある記録に, 同じ中身のデータがあれば True
+        found: list[Added]
+            行を足した記録. 足した順
         """
-        readds = digest in {
-            item.added.source_digest for item in self.left if item.missing
-        }
+        found = [
+            item.added
+            for item in self.left
+            if item.missing and item.added.source_digest == digest
+        ]
 
-        return readds
+        return found
+
+
+def is_same_choice(
+    added: Added, data: EvaluationData, keys: Sequence[str]
+) -> bool:
+    """
+    足すデータの選び方が, 前に足したときと同じかを返す関数
+
+    同じ中身のデータでも, 同じ人や物を表す列を選ばずに足すと, 学習に使った人の行だから
+    と前に足さなかった行まで入る
+
+    Parameters
+    ----------
+    added: Added
+        前に行を足した記録
+    data: EvaluationData
+        足すデータ (中身は前と同じもの)
+    keys: Sequence[str]
+        選んだ, 同じ人や物を表す列の名前
+
+    Returns
+    ----------
+    same: bool
+        列 (並びは問わない) も読み方も同じなら True
+    """
+    same = set(keys) == set(added.key_columns) and same_reading(
+        added.source, data
+    )
+
+    return same
+
+
+def choice_reason(added: Added, keys: Sequence[str]) -> str:
+    """
+    外れた行のあるデータを違う選び方で選んだときに, 前の選び方を伝える文を返す関数
+
+    Parameters
+    ----------
+    added: Added
+        前に行を足した記録
+    keys: Sequence[str]
+        選んだ, 同じ人や物を表す列の名前
+
+    Returns
+    ----------
+    reason: str
+        画面の文
+    """
+    if set(keys) == set(added.key_columns):
+        words = OTHER_READING
+    elif added.key_columns:
+        words = KEYS_BEFORE.format("、".join(added.key_columns))
+    else:
+        words = NO_KEYS_BEFORE
+    reason = worded(OTHER_CHOICE, data_unit(added.data)) + words
+
+    return reason
 
 
 # 比べるモデル. data は学習に渡したデータ, digest はその中身の値, place は PLACES の鍵,
@@ -246,12 +336,18 @@ class Outcome(NamedTuple):
 
 
 # 評価に行を足せないことを表すエラー. body は推論の段階の返事 (頼む前か, 返事が無ければ
-# 空)
+# 空), model は理由の元になったモデル (1 つのモデルのことでなければ None)
 class Unaddable(Exception):
-    def __init__(self, reason: str, body: Optional[Mapping[str, Any]] = None):
+    def __init__(
+        self,
+        reason: str,
+        body: Optional[Mapping[str, Any]] = None,
+        model: Optional[Compared] = None,
+    ):
         super().__init__(reason)
         self.reason = reason
         self.body = body or {}
+        self.model = model
 
 
 def left_counts(body: Mapping[str, Any]) -> dict[str, int]:
@@ -433,7 +529,11 @@ def items_view(before: Before, kind: str) -> dict[str, Any]:
         のに, 今測る行に入っていないデータの data, key_columns, count (行の数). reason
         があっても, 測れていれば, 同じデータから足し直せる)
     """
-    reason = kind_reason(before) or answer_reason(before, kind)
+    reason = (
+        kind_reason(before)
+        or answer_reason(before, kind)
+        or split_reason(before)
+    )
     left = [
         {
             "data": item.added.source.model_dump(),
@@ -485,12 +585,41 @@ def kind_reason(before: Before) -> Optional[str]:
     return None
 
 
+def split_reason(before: Before) -> Optional[str]:
+    """
+    今の評価とは違う分け方で学習したモデルがあるときに, 理由と次にすることを返す関数
+
+    足す行を学習に使っていないかは, 今の評価の残りの行と照らして確かめるので, 違う分け方
+    で学習したモデルでは確かめられない
+
+    Parameters
+    ----------
+    before: Before
+        足す前に測って分かったこと
+
+    Returns
+    ----------
+    reason: Optional[str]
+        画面の文. 選んだモデルと前のモデルの, 当てはまるものを全て挙げる. 無ければ None
+    """
+    if not before.apart:
+        return None
+    names = "と、".join(MODELS[place] for place in before.apart)
+    fixes = [
+        LEARN_THIS if place == "this" else TAKE_AGAIN for place in before.apart
+    ]
+    reason = worded(OTHER_SPLIT, before.unit).format(names) + "".join(fixes)
+
+    return reason
+
+
 def answer_reason(before: Before, kind: str) -> Optional[str]:
     """
     行を足さなくてよいか, 足しても答えが決まらないときに, 理由を返す関数
 
     足すたびに, 言い切るための線は厳しくなる. 足しても変わらない答えには足させない. 外
-    れた行を同じデータから足し直すとき (Before.readds) は, 呼び出し側がこの理由を見ない
+    れた行を前と同じ選び方で足し直すとき (is_same_choice) は, 呼び出し側がこの理由を見な
+    い
 
     Parameters
     ----------
@@ -508,7 +637,9 @@ def answer_reason(before: Before, kind: str) -> Optional[str]:
     reply = mapping((standing.measured or Measured(None)).reply)
     # 外れた行がある知らせには「もう一度足してください」とあるので, できることを続ける
     again = left_words(LEFT_AGAIN, before.left, unit)
-    if again and before.retakes:
+    if again and before.apart:
+        again = split_reason(before) or ""
+    elif again and before.retakes:
         again += worded(LEFT_LEARN, unit)
     if kind == "describe":
         return worded(DESCRIBED, unit) + again
@@ -529,7 +660,7 @@ def answer_reason(before: Before, kind: str) -> Optional[str]:
     return reason
 
 
-def lost_reason(place: str, other: bool, unit: str) -> str:
+def lost_reason(place: str, unit: str) -> str:
     """
     推論パッケージの残っていないモデルの, 理由と直し方を返す関数
 
@@ -537,8 +668,6 @@ def lost_reason(place: str, other: bool, unit: str) -> str:
     ----------
     place: str
         PLACES の鍵
-    other: bool
-        答えに選んでいない候補か
     unit: str
         評価に使うデータの数え方
 
@@ -548,8 +677,8 @@ def lost_reason(place: str, other: bool, unit: str) -> str:
         画面の文
     """
     fix = REMAKE_THIS if place == "this" else REMAKE_THAT
-    words = LOST_BUNDLE + (DROP_OTHER if other else fix)
-    reason = worded(words, unit).format(*[worded(PLACES[place], unit)] * 2)
+    words, name = LOST_BUNDLE + fix, worded(PLACES[place], unit)
+    reason = worded(words, unit).format(name, name)
 
     return reason
 
@@ -563,7 +692,7 @@ def told_reason(reason: str, model: Compared, divider: str, unit: str) -> str:
     reason: str
         推論の段階が返した文 (モデルの名前が入っている)
     model: Compared
-        理由の元になったモデル
+        理由の元になったモデル (選んでいない候補は, 理由を出さずに外す)
     divider: str
         評価に使う行を取り分けた問題の識別子
     unit: str
@@ -575,10 +704,7 @@ def told_reason(reason: str, model: Compared, divider: str, unit: str) -> str:
         画面の文. 知らない直し方は, そのまま残す
     """
     name = worded(PLACES[model.place], unit)
-    if model.other:
-        # 学習し直しても, 前の推論の結果が並びに残る
-        learn = separate = ""
-    elif model.place == "this":
+    if model.place == "this":
         # 取り分けた問題で推論し直すと, 新しいモデルに合わせて行も取り直す
         learn = LEARN_THIS
         separate = learn if model.problem == divider else SEPARATE_THIS
@@ -590,10 +716,15 @@ def told_reason(reason: str, model: Compared, divider: str, unit: str) -> str:
     learn, separate = [
         worded(words, unit).format(name) for words in (learn, separate)
     ]
-    told = SPLIT_AGAIN.sub(separate, reason.replace(CHOOSE_TRAINED, learn))
+    if CHOOSE_TRAINED in reason:
+        # 取り分けた残りの行は, 渡す前に中身を確かめてある. 合わないのは分け方が違うとき
+        words = OTHER_SPLIT if model.problem == divider else OTHER_TRAINED
+        called = worded(MODELS[model.place], unit)
+        return worded(words, unit).format(called, name) + learn
+    # 残りの行のファイルの名前は, 使う人が見たことの無いもの
+    told = reason.replace(f" ({Path(model.data.source).name})", "")
+    told = SPLIT_AGAIN.sub(separate, told)
     if UNRECORDED.search(reason):
         told += learn
-    if model.other:
-        told += DROP_OTHER
 
     return told

@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import contextlib
 import functools
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Optional
@@ -967,14 +968,32 @@ async def read_views(
     """
     names: Optional[dict[str, str]] = {}
     if any(used_problems(item.theme) for item in items if item.theme):
-        try:
-            names = await problems.names()
-        except StageError:
-            names = None
+        names = await known_names(problems)
     filled = await read_all_filled(problems, items, names)
     views = [theme_view(item, names, filled) for item in items]
 
     return views
+
+
+async def known_names(problems: ThemeProblems) -> Optional[dict[str, str]]:
+    """
+    今ある問題の名前を, 分からないこともあるものとして読む関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+
+    Returns
+    ----------
+    names: Optional[dict[str, str]]
+        ThemeProblems.names の値. 問題の設定の段階が答えなければ None
+    """
+    names: Optional[dict[str, str]] = None
+    with contextlib.suppress(StageError):
+        names = await problems.names()
+
+    return names
 
 
 async def read_view(
@@ -1337,10 +1356,7 @@ def add_theme_routes(
         view: dict[str, Any]
             消したテーマ (theme_view の値)
         """
-        try:
-            names = await problems.names()
-        except StageError:
-            names = None
+        names = await known_names(problems)
         stored = await run_in_threadpool(
             store.delete_evaluation, theme_id, evaluation_id, revision, names
         )
@@ -1409,11 +1425,13 @@ def add_theme_routes(
         before = get_question(seen, question_id).problem
         if body.problem is not None and body.problem != before:
             await problems.check({body.problem}, MISSING_ATTACHED)
+        moves = body.problem != before
+        names = await known_names(problems) if moves and before else None
         stored = await problems.detach(
             seen,
-            [before] if body.problem != before else [],
+            [before] if moves else [],
             functools.partial(
-                store.update_question, theme_id, question_id, body
+                store.update_question, theme_id, question_id, body, names
             ),
         )
         view = await read_view(problems, stored)
@@ -1445,11 +1463,13 @@ def add_theme_routes(
         """
         found = await run_in_threadpool(store.read, theme_id)
         seen = open_theme(found, revision)
+        problem = get_question(seen, question_id).problem
+        names = await known_names(problems) if problem else None
         stored = await problems.detach(
             seen,
-            [get_question(seen, question_id).problem],
+            [problem],
             functools.partial(
-                store.delete_question, theme_id, question_id, revision
+                store.delete_question, theme_id, question_id, revision, names
             ),
         )
         await layers.forget(theme_id, question_id)

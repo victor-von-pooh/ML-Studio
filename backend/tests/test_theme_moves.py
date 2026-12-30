@@ -1,0 +1,1226 @@
+"""問題を問いに付け外ししても, 行を足した記録と回数が残ることのテスト"""
+
+import os
+import random
+import re
+import shutil
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+import yaml
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from test_answers import CONCLUSION, PROBLEM
+from test_measures import HELD, sent_evidence
+from test_mobile import TOKEN, build_app
+from test_theme_added import LATER
+from test_theme_first import Starting
+from test_theme_items import (
+    UNSURE,
+    ask,
+    gather,
+    items_body,
+    with_adder,
+)
+from test_theme_rows import read_table
+
+from ml_studio import theme_moves
+from ml_studio.theme_moves import (
+    evaluation_rows,
+    link_folder,
+    moved_rows,
+    problem_records,
+)
+from ml_studio.theme_records import (
+    Dropped,
+    Evaluation,
+    FirstRows,
+    looks_of,
+)
+from ml_studio.theme_store import (
+    FIRST_FILE,
+    LEFTOVER_SECONDS,
+    ROWS_DIR_NAME,
+    THEME_FILE,
+    UNSAVED,
+    ThemeError,
+    ThemeStore,
+    held_name,
+)
+
+# 画面の文に出る, 測り直した回数
+COUNTED = re.compile(r"(\d+) 回ありました")
+
+# 1 度に足す行の数
+SOME = 40
+
+# 行を何回足した後でも, 言い切って確定できる線
+CLEAR = 0.4
+
+# 操作の順を決める乱数の種と, 1 つの種で行う操作の数. 種は, 続けて行う 2 つの操作の組が
+# なるべく多く出るように選んである
+SEEDS, STEPS = (1, 2, 11, 15, 22, 33), 14
+
+# 問いを直すときに送り直す項目
+KEPT = ("text", "kind", "line", "margin", "compare", "premises")
+
+
+class Moving(Starting):
+    """行を足した問題を, 問いに付けたり外したりする人"""
+
+    def __init__(self, directory: Path):
+        super().__init__(directory)
+        # 本当に足した回数と, 作った問いの数
+        self.count, self.asked_count = 0, 0
+        self.store = ThemeStore(directory)
+        plain = self.meter.result
+
+        def result(name: str, body: dict[str, Any]) -> dict[str, Any]:
+            # どのモデルも, 行がいくつあっても, 言い切れない線と同じ割合で当てる
+            rows = len(read_table(body["evaluation"]["data"]["source"])) - 1
+            share = 6 if name == "simple" else round(UNSURE * 20)
+            self.meter.hits[name] = [
+                int(index * 7 % 20 < share) for index in range(rows)
+            ]
+            found: dict[str, Any] = plain(name, body)
+            return found
+
+        self.meter.result = result
+        with_adder(self)
+
+    def look(self, line: float = UNSURE) -> dict[str, Any]:
+        """
+        今の状態で測った下書きを読む関数
+
+        Parameters
+        ----------
+        line: float = UNSURE
+            使ってよい線
+
+        Returns
+        ----------
+        seen: dict[str, Any]
+            応答の JSON
+        """
+        seen = self.measured(PROBLEM, line=line, **self.choice())
+
+        return seen
+
+    def choice(self) -> dict[str, Any]:
+        """
+        評価がまだ決まっていないときに送る, 測るものを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        choice: dict[str, Any]
+            evaluation. 評価の決まった問いでは空
+        """
+        placed = self.store.attached(PROBLEM)
+        settled = placed is not None and placed[1].evaluation is not None
+
+        return {} if settled else {"evaluation": self.evaluation()}
+
+    def grow(self) -> dict[str, Any]:
+        """
+        まだ足していない行を足す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            足した結果
+        """
+        start = LATER + self.count * SOME
+        numbers = range(start, start + SOME)
+        data = gather(self, numbers, f"later-{self.count}")
+        choice = self.choice()
+        body = items_body(self, PROBLEM, self.look(), data, **choice)
+        found = ask(self, PROBLEM, body)
+        assert (found["added"], found["reason"]) == (SOME, None)
+        self.count += 1
+
+        return found
+
+    def shown(self) -> int:
+        """
+        画面の文に出る, 行を足して測り直した回数を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        count: int
+            回数. 文が無ければ 0
+        """
+        seen = self.look()
+        assert seen["report"] is not None, seen["reason"]
+        found = COUNTED.findall("".join(seen["fixed"]))
+
+        return int(found[0]) if found else 0
+
+    def make_theme(self) -> str:
+        """
+        問いの無いテーマを作る関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        theme: str
+            テーマの識別子
+        """
+        made = self.call("POST", "/themes", {"goal": "目的"}, 201)
+
+        return str(made["id"])
+
+    def attach(self, theme: str, evaluation: Optional[str] = None) -> str:
+        """
+        テーマに新しい問いを足して, 問題を付ける関数
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+        evaluation: Optional[str] = None
+            問いに使う評価. None なら, まだ決めない
+
+        Returns
+        ----------
+        question: str
+            問いの識別子
+        """
+        self.asked_count += 1
+        asked: dict[str, Any] = {
+            "text": f"問い {self.asked_count}",
+            "kind": "usable",
+            "premises": [],
+            "problem": PROBLEM,
+            "evaluation": evaluation,
+        }
+        path = f"/themes/{theme}/questions"
+        made = self.call("POST", path, asked, 201)
+
+        return str(made["questions"][-1]["id"])
+
+    def change(self, theme: str, question: str, **extra: Any) -> None:
+        """
+        テーマの画面で, 問いを直す関数
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+        question: str
+            問いの識別子
+        **extra: Any
+            替える項目 (evaluation か problem)
+
+        Returns
+        ----------
+        None
+        """
+        found: dict[str, Any] = self.call("GET", f"/themes/{theme}")
+        (asked,) = [
+            item for item in found["questions"] if item["id"] == question
+        ]
+        sent = {
+            **{name: asked[name] for name in KEPT},
+            "evaluation": asked["evaluation"],
+            "problem": asked["problem"] and asked["problem"]["id"],
+            "revision": found["revision"],
+            **extra,
+        }
+        self.call("PUT", f"/themes/{theme}/questions/{question}", sent)
+
+    def detach(self, deletes: bool = False) -> None:
+        """
+        問題の付いている問いから問題を外すか, 問いごと消す関数
+
+        Parameters
+        ----------
+        deletes: bool = False
+            問いごと消すか
+
+        Returns
+        ----------
+        None
+        """
+        placed = self.store.attached(PROBLEM)
+        assert placed is not None
+        theme, question = placed[0], placed[1].id
+        if not deletes:
+            self.change(theme.id, question, problem=None)
+            return
+        path = f"/themes/{theme.id}/questions/{question}"
+        self.call("DELETE", f"{path}?revision={theme.revision}")
+
+    def rows(self) -> FirstRows:
+        """
+        今の状態で測る, 評価が決まっていない問題の行の記録を読む関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        rows: FirstRows
+            記録
+        """
+        rows = self.store.held_rows(PROBLEM, self.store.attached(PROBLEM))
+        assert rows is not None
+
+        return rows
+
+    def loose(self) -> list[Path]:
+        """
+        まだテーマに付いていない問題の, 先に取り分けた行の記録を探す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        paths: list[Path]
+            記録のファイル
+        """
+        paths = self.store.first_paths(PROBLEM)
+
+        return paths
+
+    def sweep(self) -> None:
+        """
+        使われていない行の片付けを, 全てのフォルダで行う関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        for place in self.directory.glob(f"*/{ROWS_DIR_NAME}"):
+            self.store.clear_rows(place.parent.name)
+
+
+@pytest.fixture
+def moving(tmp_path: Path) -> Iterator[Moving]:
+    """
+    一時ディレクトリを保存場所にした, 問題を付け外しする人を作る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Yields
+    ----------
+    moving: Moving
+        利用者
+    """
+    moving = Moving(tmp_path / "studio" / "themes")
+    with moving.client:
+        yield moving
+
+
+class Wandering:
+    """問題の付け外しと片付けを, 乱数の順で行うもの"""
+
+    def __init__(self, user: Moving, seed: int):
+        self.user, self.chance = user, random.Random(seed)
+        self.done: list[str] = []
+        # 見つけた順のテーマ. 識別子は毎回変わるので, その順に選ぶと同じ種でも変わる
+        self.known: list[str] = []
+
+    def choices(self) -> dict[str, Any]:
+        """
+        今の状態でできる操作を集める関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        choices: dict[str, Any]
+            操作の名前から関数への表
+        """
+        user, chance = self.user, self.chance
+        placed, found = user.store.attached(PROBLEM), user.themes()
+        self.known += [
+            theme["id"] for theme in found if theme["id"] not in self.known
+        ]
+        seen = sorted(found, key=lambda one: self.known.index(one["id"]))
+        themes = {
+            theme["id"]: [item["id"] for item in theme["evaluations"]]
+            for theme in seen
+        }
+        empty = [
+            (theme["id"], item["id"])
+            for theme in seen
+            for item in theme["questions"]
+            if item["problem"] is None
+        ]
+        kept = [
+            (theme, item) for theme, items in themes.items() for item in items
+        ]
+        here = placed[0].id if placed else None
+        others = [theme for theme in themes if theme != here]
+        choices: dict[str, Any] = {
+            "片付ける": user.sweep,
+            "足す": user.grow,
+            "学習し直す": lambda: user.retrain(chance.randrange(4)),
+        }
+        if len(themes) < 3:
+            choices["テーマを作る"] = user.make_theme
+        if others:
+            choices["ほかのテーマを消す"] = lambda: self.drop(
+                chance.choice(others)
+            )
+        if kept:
+            choices["評価を消す"] = lambda: self.erase(*chance.choice(kept))
+        if placed is None and empty:
+            choices["付け直す"] = lambda: user.change(
+                *chance.choice(empty), problem=PROBLEM
+            )
+        if placed is not None:
+            choices["外す"] = user.detach
+            choices["問いを消す"] = lambda: user.detach(True)
+        elif themes:
+            theme = chance.choice([*themes])
+            choices["付ける"] = lambda: user.attach(theme)
+            if themes[theme]:
+                evaluation = chance.choice(themes[theme])
+                choices["評価を選んで付ける"] = lambda: user.attach(
+                    theme, evaluation
+                )
+        if placed is None or placed[1].evaluation is None:
+            choices["確定する"] = self.settle
+
+        return choices
+
+    def drop(self, theme: str) -> None:
+        """
+        問題の付いていないテーマを消す関数
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+
+        Returns
+        ----------
+        None
+        """
+        revision = self.user.store.read(theme).revision
+        self.user.call("DELETE", f"/themes/{theme}?revision={revision}")
+
+    def erase(self, theme: str, evaluation: str) -> None:
+        """
+        評価を消す関数. 使っているか, 回数が減るなら断られる
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+        evaluation: str
+            評価の識別子
+
+        Returns
+        ----------
+        None
+        """
+        revision = self.user.store.read(theme).revision
+        path = f"/themes/{theme}/evaluations/{evaluation}"
+        reply = self.user.client.delete(f"{path}?revision={revision}")
+        assert reply.status_code in (200, 409), reply.text
+
+    def settle(self) -> None:
+        """
+        答えを確定して, 測った行をテーマの評価にする関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        user = self.user
+        seen = user.look(CLEAR)
+        user.answer(
+            PROBLEM,
+            question={"text": "使えるか", "kind": "usable", "line": CLEAR},
+            conclusion={
+                **CONCLUSION,
+                "verdict": seen["draft"]["verdict"],
+                "evidence": sent_evidence(seen),
+            },
+            next_question=None,
+            measurement=seen["measurement"],
+            **user.choice(),
+        )
+
+    def step(self) -> None:
+        """
+        操作を 1 つ行い, 記録の回数と画面の回数を, 本当に足した回数と比べる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        choices = self.choices()
+        # 付け外しが多く出るようにする
+        weights = [
+            1
+            if name in ("テーマを作る", "ほかのテーマを消す", "確定する")
+            else 3
+            for name in choices
+        ]
+        (name,) = self.chance.choices([*choices], weights)
+        self.done.append(name)
+        choices[name]()
+        # 測ると記録が書き直されるので, 測らずに次の操作へ進むこともある
+        if self.chance.random() < 0.5:
+            self.check()
+
+    def check(self) -> None:
+        """
+        回数が合っていることを確かめる関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        assert self.user.shown() == self.user.count, self.done
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_random_moves(moving: Moving, seed: int) -> None:
+    """
+    付ける, 外す, 付け直す, 別のテーマへ付ける, 問いを消す, 確定する, 学習し直す, 片付け
+    るを, 乱数の順で並べても, 画面の回数が本当に足した回数と食い違わないことを確かめる関
+    数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    seed: int
+        乱数の種
+
+    Returns
+    ----------
+    None
+    """
+    wandering = Wandering(moving, seed)
+    moving.grow()
+    for _ in range(STEPS):
+        wandering.step()
+    wandering.check()
+
+
+def test_attached_rows(moving: Moving) -> None:
+    """
+    テーマに付いていない問題で足した行が, 問いに付けても外しても, 表ごと移って同じ行で測
+    れ, 付けていたテーマを消しても残ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    before = moving.rows()
+    table = read_table(before.data.source)
+    assert len(table) == HELD + SOME + 1
+    theme = moving.make_theme()
+    moving.attach(theme)
+
+    def moved(folder: str) -> None:
+        rows = moving.rows()
+        assert (rows.theme, rows.back) == (folder, None)
+        kept = {"theme", "data", "made", "added"}
+        same = [item.model_dump(exclude=kept) for item in (rows, before)]
+        assert same[0] == same[1]
+        # 記録の中の全ての場所が, 移った先のもの
+        written = rows.model_dump_json()
+        assert before.theme not in written or folder == before.theme
+        (added,) = rows.added
+        for data in (rows.data, rows.made.rest, added.data):
+            assert moving.directory / folder in Path(data.source).parents
+            assert Path(data.source).exists()
+        assert read_table(rows.data.source) == table
+        moving.sweep()
+        asked = len(moving.asked)
+        assert moving.shown() == 1
+        # 取り分け直していない
+        assert len(moving.asked) == asked
+
+    # 元の記録は残さず, 途中で止まったものもない
+    moved(theme)
+    assert moving.loose() == []
+    folders = {path.name for path in moving.directory.iterdir()}
+    assert folders == {theme}
+    moving.detach()
+    (path,) = moving.loose()
+    moved(path.parent.name)
+    assert not list((moving.directory / theme).glob("first*"))
+    # 前からある問いに付け直す
+    (question,) = moving.themes()[0]["questions"]
+    moving.change(theme, question["id"], problem=PROBLEM)
+    moved(theme)
+    moving.detach()
+    (path,) = moving.loose()
+    revision = moving.store.read(theme).revision
+    moving.call("DELETE", f"/themes/{theme}?revision={revision}")
+    moved(path.parent.name)
+
+
+def test_attached_untouched(moving: Moving) -> None:
+    """
+    一度も行を足していない問題では, 付け外しても記録を移さず, 問いから外れたものは片付
+    けで消えることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.look()
+    (loose,) = moving.loose()
+    kept = loose.read_bytes()
+    theme = moving.make_theme()
+    moving.attach(theme)
+    held = moving.directory / theme / held_name(FIRST_FILE, PROBLEM)
+    assert (held.exists(), loose.read_bytes()) == (False, kept)
+    assert moving.shown() == 0 and held.exists()
+    moving.detach()
+    assert (held.exists(), loose.read_bytes()) == (True, kept)
+    moving.sweep()
+    assert not held.exists()
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+def test_detached_evaluation(moving: Moving, deletes: bool) -> None:
+    """
+    答えを確定した問いから問題を外すか, 問いを消すと, 評価に足した行と回数を引き継いで測
+    り, 同じテーマに付け直して確定しても, 評価の識別子が重ならないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    deletes: bool
+        問いごと消すか
+
+    Returns
+    ----------
+    None
+    """
+    wandering = Wandering(moving, 0)
+    moving.grow()
+    wandering.settle()
+    moving.grow()
+    placed = moving.store.attached(PROBLEM)
+    assert placed is not None and placed[1].evaluation is not None
+    theme, first = placed[0].id, placed[1].evaluation
+    grown = moving.themes()[0]["evaluations"][-1]
+    assert (grown["id"], len(grown["added"])) == (first, 2)
+    table = read_table(grown["data"]["source"])
+    moving.detach(deletes)
+    # 外した問いの評価とは別のものとして, 同じ行で測る
+    rows = moving.rows()
+    assert rows.evaluation != first and len(rows.added) == 2
+    assert read_table(rows.data.source) == table
+    assert moving.shown() == 2
+    assert read_table(moving.rows().data.source) == table
+    moving.attach(theme)
+    assert moving.shown() == 2
+    wandering.settle()
+    names = [item["id"] for item in moving.themes()[0]["evaluations"]]
+    assert len({*names}) == len(names) == len({first, *names})
+    assert moving.shown() == 2
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+@pytest.mark.parametrize("early", [False, True])
+def test_detached_again(moving: Moving, early: bool, deletes: bool) -> None:
+    """
+    答えを確定した後に行を取り直してから問題を外すと, 足した回数を評価にも残し, 取り直
+    した行の記録と表を片付けても残し, 同じ問いに付け直すと同じ行で測ることを確かめる関
+    数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    early: bool
+        取り直す前の評価に足したか. False なら, 取り直した行に足す
+    deletes: bool
+        問いごと消すか
+
+    Returns
+    ----------
+    None
+    """
+    moving.look()
+    Wandering(moving, 0).settle()
+    if early:
+        moving.grow()
+    moving.retrain(1)
+    if early:
+        moving.look()
+    else:
+        moving.grow()
+    again = moving.rows()
+    assert len(again.added) == int(not early)
+    table = read_table(again.data.source)
+    placed = moving.store.attached(PROBLEM)
+    assert placed is not None and placed[1].evaluation is not None
+    theme, question = placed[0].id, placed[1].id
+    evaluation = placed[1].evaluation
+
+    def looks() -> int:
+        used = moving.store.read(theme).theme
+        found = used.evaluation(evaluation) if used else None
+        assert found is not None
+        return looks_of(found)
+
+    assert looks() == int(early)
+    moving.detach(deletes)
+    assert looks() == 1
+    moving.sweep()
+    assert moving.store.again_held(theme, PROBLEM) == again
+    assert read_table(again.data.source) == table
+    assert moving.shown() == 1
+    if deletes:
+        return
+    asked = len(moving.asked)
+    moving.change(theme, question, problem=PROBLEM)
+    assert moving.shown() == 1
+    assert len(moving.asked) == asked
+    used = moving.meter.asked[-1][1]["evaluation"]["data"]["source"]
+    assert used == again.data.source
+
+
+def test_detached_back(moving: Moving) -> None:
+    """
+    元の取り分け方に戻ってから問題を外すと, 戻ったという印を移さず, 回数は残ることを確か
+    める関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.look()
+    Wandering(moving, 0).settle()
+    moving.retrain(1)
+    moving.grow()
+    moving.retrain(0)
+    moving.look()
+    assert moving.rows().back is not None
+    moving.detach()
+    assert moving.rows().back is None
+    assert moving.shown() == 1
+
+
+@pytest.mark.parametrize("attaches", [False, True])
+def test_joined_moves(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch, attaches: bool
+) -> None:
+    """
+    途中で止まって 2 か所に残った記録のうち, 表の残っているほうの回数が少なくても, 移す
+    と多いほうの回数になることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+    attaches: bool
+        付けるときに 1 つにまとめるか. False なら外すとき
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    theme = moving.make_theme()
+    if attaches:
+        moving.attach(theme)
+    move = moving.detach if attaches else lambda: moving.attach(theme)
+    # 元の記録を消せずに, 移した先と両方に残る
+    with monkeypatch.context() as patch:
+        patch.setattr(ThemeStore, "drop_records", lambda *_: [])
+        move()
+    moving.grow()
+    rows = moving.rows()
+    assert len(rows.added) == 2
+    shutil.rmtree(Path(rows.data.source).parent)
+    # 今の記録は表が無いので, もう 1 つのほうの行を使う
+    if attaches:
+        moving.attach(theme)
+    else:
+        moving.detach()
+    after = moving.rows()
+    assert (len(after.added), looks_of(after)) == (1, 2)
+    assert moving.shown() == 2
+
+
+def test_other_evaluation_counted(moving: Moving) -> None:
+    """
+    ほかの問題から取り分けた評価に足してから問題を外すと, まだテーマに付いていない問題の
+    記録があれば, そこに回数を加えることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    folder = moving.directory / ("a" * 12)
+    loose = moved_rows(moving.rows(), folder / ROWS_DIR_NAME)
+    Wandering(moving, 0).settle()
+    (folder / FIRST_FILE).write_text(loose.model_dump_json(), "utf-8")
+    moving.grow()
+    (path,) = moving.directory.glob(f"*/{THEME_FILE}")
+    record = yaml.safe_load(path.read_text("utf-8"))
+    record["evaluations"][-1]["set_aside"]["problem"] = "f" * 12
+    path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    moving.detach()
+    rows = moving.rows()
+    # 別の問題から取り分けた行は使わない
+    assert rows.theme == folder.name
+    assert (len(rows.added), looks_of(rows)) == (1, 2)
+
+
+def test_stopped_moves(
+    moving: Moving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    移している途中で止まっても, 回数が減らず, 次に移すと 1 つにまとまって, 2 重に数えな
+    いことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    theme = moving.make_theme()
+    held = moving.directory / theme / held_name(FIRST_FILE, PROBLEM)
+    asked = {
+        "text": "問い",
+        "kind": "usable",
+        "premises": [],
+        "problem": PROBLEM,
+    }
+    api = f"/themes/{theme}/questions"
+
+    def fail(*_: Any, **__: Any) -> None:
+        raise OSError("ディスクがいっぱい")
+
+    # 表を写せない
+    kept = moving.directory / theme / THEME_FILE
+    content = kept.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(theme_moves, "link_file", fail)
+        detail = moving.call("POST", api, asked, 500)["detail"]
+    assert detail == UNSAVED
+    assert (kept.read_bytes(), held.exists()) == (content, False)
+    assert not [*(moving.directory / theme / ROWS_DIR_NAME).glob("*")]
+    assert moving.shown() == 1
+
+    # 記録を写した後で, テーマを書けない
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ThemeStore, "rewrite", with_late_error(OSError("いっぱい"))
+        )
+        with pytest.raises(OSError):
+            moving.client.post(api, json=asked)
+    assert held.exists() and len(moving.loose()) == 1
+    assert moving.shown() == 1
+    moving.grow()
+
+    # テーマを書いた後で, 元の記録を消せない
+    with monkeypatch.context() as patch:
+        patch.setattr(ThemeStore, "drop_records", lambda *_: [])
+        moving.call("POST", api, asked, 201)
+    assert held.exists() and len(moving.loose()) == 1
+    assert moving.shown() == 2
+    moving.detach()
+    assert moving.shown() == 2 and not held.exists()
+
+
+def with_late_error(error: Exception) -> Any:
+    """
+    テーマを直した後, 書く前に止まる rewrite を作る関数
+
+    Parameters
+    ----------
+    error: Exception
+        起こすエラー
+
+    Returns
+    ----------
+    rewrite: Any
+        ThemeStore.rewrite の代わり
+    """
+
+    def rewrite(_: ThemeStore, stored: Any, __: Any, edit: Any) -> None:
+        edit(stored.theme.model_copy(deep=True))
+        raise error
+
+    return rewrite
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+@pytest.mark.parametrize("state", ["loose", "undecided", "settled"])
+def test_deleted_problem(moving: Moving, state: str, deletes: bool) -> None:
+    """
+    問題を消すと, 行を足した記録と表も消え, 問いに付いていたものは, 問いから外すときに消
+    えて, 使う表だけが残ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    state: str
+        テーマに付いていないか (loose), 評価の決まっていない問いか (undecided), 確定した
+        問い (settled) に付いているか
+    deletes: bool
+        問いごと消すか
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    if state == "undecided":
+        moving.attach(moving.make_theme())
+    elif state == "settled":
+        Wandering(moving, 0).settle()
+        # 取り直した行にも足した記録がある
+        moving.retrain(1)
+        moving.grow()
+        assert [*moving.directory.glob("*/again*")]
+    del moving.problems[PROBLEM]
+    moving.store.drop_problem(PROBLEM)
+    assert moving.loose() == []
+    if state == "loose":
+        assert [*moving.directory.iterdir()] == []
+        return
+    # 作り直すまでは, 問いに残っているものを消さない
+    assert moving.store.held_rows(PROBLEM, moving.store.attached(PROBLEM))
+    moving.detach(deletes)
+    assert moving.store.problem_rows(PROBLEM) == {}
+    moving.sweep()
+    (theme,) = moving.themes()
+    used = {
+        Path(item["data"]["source"]).parent.name
+        for item in theme["evaluations"]
+    }
+    rows = moving.directory / theme["id"] / ROWS_DIR_NAME
+    assert used <= {path.name for path in rows.glob("*")}
+    if state == "undecided":
+        # 後から足した行の表は, 書いている途中のものかもしれないので, 時間が経ってから消す
+        old = time.time() - LEFTOVER_SECONDS - 10
+        for path in rows.glob("*"):
+            os.utime(path, (old, old))
+        moving.sweep()
+        assert [*rows.glob("*")] == []
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+def test_unknown_problems(moving: Moving, deletes: bool) -> None:
+    """
+    問題の設定の段階が答えなくても, 問いから外した問題の記録を消さずに移すことを確かめる
+    関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    deletes: bool
+        問いごと消すか
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    moving.attach(moving.make_theme())
+    moving.fail.add("list")
+    moving.detach(deletes)
+    moving.fail.clear()
+    assert len(moving.loose()) == 1
+    assert moving.shown() == 1
+
+
+def test_replaced_problem(moving: Moving) -> None:
+    """
+    消えた問題の代わりに新しい問題を付けると, 消えた問題の記録が消えることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    theme = moving.make_theme()
+    question = moving.attach(theme)
+    assert moving.store.problem_rows(PROBLEM)
+    moving.store.attach(theme, question, "e" * 12, before=PROBLEM)
+    assert moving.store.problem_rows(PROBLEM) == {}
+
+
+def test_problem_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    問題を消す API が, その問題の行の記録も消し, 消せなくても, 問題を消した返事を返すこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    dropped = []
+
+    def drop(_: ThemeStore, problem: str) -> None:
+        dropped.append(problem)
+        raise ThemeError(500, UNSAVED)
+
+    monkeypatch.setattr(ThemeStore, "drop_problem", drop)
+    client = TestClient(build_app(tmp_path, monkeypatch, None))
+    shell = {"x-studio-token": TOKEN}
+    made = client.post(
+        "/api/problem/problems", json={"name": "解約"}, headers=shell
+    ).json()["id"]
+    path = f"/api/studio/problems/{made}"
+    assert client.delete(path, headers=shell).status_code == 200
+    # 無い問題では, 記録に触らない
+    assert client.delete(path, headers=shell).status_code == 404
+    assert dropped == [made]
+
+
+def test_unused_answer(moving: Moving) -> None:
+    """
+    行を足した後に取り分けられなくなり, その行で測らずに確定しても, 記録が残り, 問題を外
+    すと回数が戻ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    theme = moving.make_theme()
+    moving.attach(theme)
+    held = moving.directory / theme / held_name(FIRST_FILE, PROBLEM)
+    plain = moving.split
+
+    async def split(bundle: str, body: dict[str, Any]) -> Any:
+        raise HTTPException(400, "この形のデータは取り分けられません。")
+
+    moving.split = split
+    moving.retrain(1)
+    seen = moving.look()
+    assert (seen["measurement"], held.exists()) == (None, True)
+    moving.answer(
+        PROBLEM,
+        question={"text": "使えるか", "kind": "usable"},
+        conclusion={
+            **CONCLUSION,
+            "verdict": "unclear",
+            "evidence": sent_evidence(seen),
+        },
+        next_question=None,
+        **moving.choice(),
+    )
+    placed = moving.store.attached(PROBLEM)
+    assert placed is not None and placed[1].evaluation is not None
+    moving.sweep()
+    assert held.exists()
+    moving.split = plain
+    moving.detach()
+    assert not held.exists() and moving.shown() == 1
+
+
+def test_evaluation_rows(moving: Moving) -> None:
+    """
+    評価を記録の形にするのが, その問題から取り分けて行を足した評価だけで, ほかの問題から
+    取り分けた評価では, その問題のための回数だけを数えることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.look()
+    Wandering(moving, 0).settle()
+    theme = moving.themes()[0]["id"]
+
+    def used() -> Evaluation:
+        found = moving.store.read(theme).theme
+        assert found is not None
+        return found.evaluations[-1]
+
+    # 一度も足していない
+    assert evaluation_rows(theme, used(), PROBLEM) is None
+    moving.grow()
+    moving.grow()
+    grown = used()
+    rows = evaluation_rows(theme, grown, PROBLEM)
+    assert rows is not None and rows.added == grown.added
+    assert (rows.data, rows.made) == (grown.data, grown.set_aside)
+    # どの推論パッケージの行とも決めつけない
+    assert rows.bundle not in moving.bundles.values()
+    other = "f" * 12
+    assert evaluation_rows(theme, grown, other) is None
+    grown.added[0].problem = other
+    grown.dropped = [Dropped(added=item, missing=None) for item in grown.added]
+    for problem in (PROBLEM, other):
+        mine = problem_records(grown, problem)
+        assert [item.problem for item in mine.added] == [problem]
+        assert [item.added.problem for item in mine.dropped] == [problem]
+
+
+def test_moved_rows(moving: Moving) -> None:
+    """
+    消えた表があっても残りを写して記録を書き直し, 写しかけのフォルダを残さず, 写し終えた
+    ものには触らないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    moving.grow()
+    rows = moving.rows()
+    first = Path(rows.added[0].evaluation_data.source).parent
+    shutil.rmtree(first)
+    folder = moving.directory / ("a" * 12) / ROWS_DIR_NAME
+    moved = moved_rows(rows, folder)
+    assert (moved.theme, len(moved.added)) == ("a" * 12, 1)
+    table = Path(moved.data.source)
+    assert table.parent.parent == folder and table.samefile(rows.data.source)
+    # 消えた表の場所も, 元のフォルダを指したままにしない
+    assert rows.theme not in moved.model_dump_json()
+    assert not (folder / first.name).exists()
+    assert not [*folder.glob(".linking-*")]
+    assert moved_rows(moved, folder) == moved
+
+    before = table.stat().st_mtime_ns
+    assert moved_rows(rows, folder) == moved
+    assert table.stat().st_mtime_ns == before
+
+
+def test_link_folder(moving: Moving, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    表を写している途中で落ちて, 写しかけのものを片付けられなくても, 写し終えたものと取り
+    違えないことを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    source = moving.directory.parent / "source"
+    source.mkdir(parents=True)
+    for name in ("1.csv", "2.csv"):
+        (source / name).write_text(name, "utf-8")
+    linked: list[Path] = []
+    target = source.with_name("target")
+
+    def link(one: Path, two: Path) -> None:
+        if linked:
+            raise OSError("ディスクがいっぱい")
+        shutil.copy(one, two)
+        linked.append(two)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(theme_moves, "link_file", link)
+        patch.setattr(shutil, "rmtree", lambda *_, **__: None)
+        with pytest.raises(OSError):
+            link_folder(source, target)
+    assert linked and not target.exists()
+    link_folder(source, target)
+    assert {path.name for path in target.iterdir()} == {"1.csv", "2.csv"}

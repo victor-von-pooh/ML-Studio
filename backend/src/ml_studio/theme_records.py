@@ -578,7 +578,8 @@ class CheckedModel(Record):
 # left_out), lost_added_rows はそのうち前に足した行の数, given_rows は足したデータの行の
 # 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
 # 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
-# 名前. models には, 比べる全てのモデルを入れる. 足した行は, data の表の終わりに並ぶ.
+# 名前. models は, 足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
+# い). 足した行は, data の表の終わりに並ぶ.
 # unused_columns は今の評価に無いので使わなかった列, notes は推論の段階が足した結果に添
 # えた知らせの文 (この評価で測った答えの限界に残す)
 class Added(Record):
@@ -2082,6 +2083,62 @@ def dropped_records(
     return dropped
 
 
+def joined_records(
+    rows: Union[Evaluation, FirstRows],
+    *others: Union[Evaluation, FirstRows, None],
+) -> list[Dropped]:
+    """
+    ほかの行に足した記録を, 今の行の外れた記録に, 回数だけを数えるものとして加える関数
+
+    人が評価を選び直したか, 問題を付け外したときに使う. 前の行の話は当てはまらない
+
+    Parameters
+    ----------
+    rows: Union[Evaluation, FirstRows]
+        今測る評価か行 (変えない)
+    *others: Union[Evaluation, FirstRows, None]
+        ほかの行. 無ければ None
+
+    Returns
+    ----------
+    joined: list[Dropped]
+        外れた記録. 足した順. rows の dropped にあったものはそのまま, 加えたものの
+        missing は None
+    """
+    known = {added_key(drop.added): drop for drop in rows.dropped}
+    joined = [
+        known.get(added_key(drop.added))
+        or drop.model_copy(update={"missing": None})
+        for drop in dropped_records(rows, *others)
+    ]
+
+    return joined
+
+
+def joined_rows(
+    rows: FirstRows, *others: Union[Evaluation, FirstRows, None]
+) -> FirstRows:
+    """
+    同じ問題の, 先に取り分けた行の記録を 1 つにまとめる関数
+
+    Parameters
+    ----------
+    rows: FirstRows
+        使う行の記録 (変えない)
+    *others: Union[Evaluation, FirstRows, None]
+        使わない行の記録. 無ければ None
+
+    Returns
+    ----------
+    joined: FirstRows
+        dropped を joined_records の値にした rows. 測り直した回数は, どれよりも少なくな
+        らない
+    """
+    joined = rows.model_copy(update={"dropped": joined_records(rows, *others)})
+
+    return joined
+
+
 def unused_records(
     evaluation: Evaluation, held: Optional[FirstRows]
 ) -> list[Dropped]:
@@ -2224,7 +2281,7 @@ def carried_records(
     problem: Optional[str]
         問いの問題の識別子. 無ければ None
     held: Optional[FirstRows]
-        その問題の, 取り直した行の記録. 無ければ None
+        その問題の, 評価の外にある記録をまとめたもの. 無ければ None
 
     Returns
     ----------
@@ -2249,15 +2306,12 @@ def carried_records(
             if drop.added.problem == problem
         ]
         seen += records[: max(places, default=0)]
-    keys = {added_key(drop.added) for drop in seen}
-    known = {added_key(drop.added): drop for drop in used.dropped}
-    carried = []
-    for drop in dropped_records(used, held, *pairs):
-        key = added_key(drop.added)
-        if key in known:
-            carried.append(known[key])
-        elif key in keys:
-            carried.append(drop.model_copy(update={"missing": None}))
+    keys = {added_key(drop.added) for drop in (*used.dropped, *seen)}
+    carried = [
+        drop
+        for drop in joined_records(used, held, *pairs)
+        if added_key(drop.added) in keys
+    ]
 
     return carried
 

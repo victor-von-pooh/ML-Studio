@@ -1138,6 +1138,26 @@ def guard_texts(reply: Mapping[str, Any]) -> list[str]:
     return texts
 
 
+def learned_count(measurement: Any) -> int:
+    """
+    評価に使う行のうち, 測ったモデルが学習に使ったので外した行を数える関数
+
+    Parameters
+    ----------
+    measurement: Any
+        測った結果
+
+    Returns
+    ----------
+    count: int
+        行の数. 測っていないか, 書いていなければ 0
+    """
+    left = mapping(mapping(measurement).get("left_out"))
+    count = int(left.get("learned") or 0)
+
+    return count
+
+
 def learned_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     評価に使う行のうち, 前のモデルが学習に使った行があることの文を作る関数
@@ -1154,7 +1174,7 @@ def learned_notes(reply: Mapping[str, Any]) -> list[str]:
         測れていないか, 評価に使うデータの数え方で数えていなければ空
     """
     past = mapping(mapping(reply.get("other")).get("measurement"))
-    count = mapping(past.get("left_out")).get("learned", 0)
+    count = learned_count(past)
     unit = reply_unit(reply)
     notes = (
         [worded(PREVIOUS_LEARNED, unit).format(f"{count:,}")]

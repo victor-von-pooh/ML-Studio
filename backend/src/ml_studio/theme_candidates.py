@@ -59,6 +59,7 @@ from ml_studio.theme_reports import (
     careful_reply,
     decimals_of,
     is_checked,
+    learned_count,
     metric_title,
     unlined_answer,
     value_text,
@@ -1490,9 +1491,16 @@ class Candidates:
             ]
             for number in names
         ]
+        # 今の評価の行を学習に使っているので, 選んだモデルと同じ行で比べられないモデル
+        apart = [
+            number
+            for number, reply in replies.items()
+            if learned_count(reply["measurement"])
+            and marks.get(number) != marks.get(chosen)
+        ]
         result = measured._replace(
             reply=seen,
-            lineup={"marks": [*keys, models], "view": view},
+            lineup={"marks": [*keys, models], "view": view, "apart": apart},
         )
 
         return result

@@ -8,12 +8,12 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import pytest
 from fastapi import HTTPException
 from test_answers import CONCLUSION, PROBLEM, brief
-from test_measures import ACCURACY, HELD, hits_of, sent_evidence
+from test_measures import ACCURACY, HELD, Hits, hits_of, sent_evidence
 from test_theme_added import (
     LATER,
     adding,
@@ -49,7 +49,7 @@ from ml_studio.theme_item_words import (
     CLEARED,
     COLUMNS_FIRST,
     DECIDED,
-    DROP_OTHER,
+    KEYS_BEFORE,
     LATE,
     LEARN_THIS,
     LEFT_AGAIN,
@@ -60,27 +60,44 @@ from ml_studio.theme_item_words import (
     LOST_EVALUATION,
     LOST_MODEL,
     LOST_REST,
+    MODELS,
     NO_SOURCE,
     NOT_MEASURED,
     OLD_PROVIDER,
+    OTHER_CHOICE,
+    OTHER_READING,
+    OTHER_SPLIT,
+    OTHER_TRAINED,
     PLACES,
     REMAKE_THAT,
     REMAKE_THIS,
     SEPARATE_THIS,
     UNFINISHED,
     UNWRITTEN,
+    Compared,
 )
 from ml_studio.theme_items import (
     ADD_SECONDS,
     CHANGED_RESULT,
     LOST_PROBLEM,
     Items,
+    distinct_models,
+    without_model,
 )
 from ml_studio.theme_looks import LOOKED
 from ml_studio.theme_measures import INFER_FIRST
 from ml_studio.theme_pairs import Grouped
-from ml_studio.theme_records import Evaluation, looks_of
-from ml_studio.theme_rows import POINT_AGAIN, SET_ASIDE_SECONDS, data_digest
+from ml_studio.theme_records import (
+    Evaluation,
+    EvaluationData,
+    looks_of,
+)
+from ml_studio.theme_rows import (
+    POINT_AGAIN,
+    SET_ASIDE_SECONDS,
+    TAKE_AGAIN,
+    data_digest,
+)
 from ml_studio.theme_store import (
     ADDED_PREFIX,
     CHANGED_ROWS,
@@ -136,12 +153,13 @@ class Adder:
 
     def __init__(self) -> None:
         # 受けた内容, かかる秒数, 書いた後に割り込む操作, 起こすエラー, 返事に重ねる項
-        # 目
+        # 目, 学習に使った行を見分けられない推論パッケージと, その理由か断るエラー
         self.asked: list[dict[str, Any]] = []
         self.seconds = 0.0
         self.between: Optional[Callable[[], object]] = None
         self.refusal: Optional[Exception] = None
         self.extra: dict[str, Any] = {}
+        self.unsure: dict[str, Union[str, HTTPException]] = {}
 
     async def add(self, body: dict[str, Any]) -> dict[str, Any]:
         """
@@ -197,6 +215,13 @@ class Adder:
             "reason": None if added else NOTHING,
             "reason_model": None,
         }
+        for number, model in enumerate(body["models"]):
+            if model["bundle"] in self.unsure:
+                reason = self.unsure[model["bundle"]]
+                if isinstance(reason, HTTPException):
+                    raise reason
+                lost = {"added": 0, "reason": reason, "reason_model": number}
+                return {**reply, **lost}
         reason = self.extra.get("reason", reply["reason"])
         if reason is not None:
             return {**reply, "reason": reason, "added": 0, **self.extra}
@@ -907,8 +932,8 @@ def test_decided_items(starting: Starting) -> None:
     body = items_body(starting, PROBLEM, seen, more, **draft)
     assert refused(starting, PROBLEM, body) == DECIDED + left
     # 別の場所に置いた, 同じ中身のデータは足し直せる
-    same = gather(starting, name="same")
-    found = ask(starting, PROBLEM, {**body, "data": same})
+    same = {**kept, "data": gather(starting, name="same")}
+    found = ask(starting, PROBLEM, {**body, **same})
     assert (found["added"], found["reason"]) == (40, None)
     rows = ThemeStore(starting.directory).read_first(PROBLEM)
     assert rows is not None and missing_of(rows) == [0]
@@ -1239,10 +1264,17 @@ def lining(tmp_path: Path) -> Iterator[Lining]:
         yield lining
 
 
+# 推論の段階が, 渡したデータと学習の記録が合わないモデルに返す文
+UNSEEN = (
+    "モデル「予測」が学習に使った行を確かめられません。渡したデータ (base_rest.csv) は、"
+    "学習のときのものから変わっています。学習のときのままのデータを選んでください。"
+)
+
+
 def test_every_candidate(lining: Lining) -> None:
     """
-    同じ問題で作ったモデルを, 選んでいないものも全て渡し, 選んでいないモデルが足せない理
-    由なら, その推論の結果を消せばよいことを伝えることを確かめる関数
+    同じ問題で作ったモデルを, 選んでいないものも全て渡し, 選んだモデルか前のモデルが確か
+    められなければ, 事実と次にすることだけを伝えて断ることを確かめる関数
 
     Parameters
     ----------
@@ -1265,32 +1297,350 @@ def test_every_candidate(lining: Lining) -> None:
         None,
     )
     body = items_body(lining, problem, seen, gather(lining), **asked)
-    # 理由の元が, 選んでいないモデル
-    adder.extra = {
-        "reason": "学習のときのままのデータを選んでください。",
-        "reason_model": 1,
-    }
-    assert refused(lining, problem, body) == DROP_OTHER
+    # 選んだモデル
+    chosen = f"n-{results[1]}"
+    adder.unsure = {chosen: UNSEEN}
+    lost = OTHER_TRAINED.format(MODELS["this"], PLACES["this"]) + LEARN_THIS
+    assert refused(lining, problem, body) == lost
     models = [item["bundle"] for item in adder.asked[-1]["models"]]
     others = [f"n-{name}" for name in (results[2], results[0])]
-    assert models == [f"n-{results[1]}", *others, "b-1"]
-    # 選んだモデル
-    adder.extra["reason_model"] = 0
-    lost = LEARN_THIS.format(PLACES["this"])
+    assert models == [chosen, *others, "b-1"]
+    # 前のモデルは, 取り分けた後に学習し直している. 選んだモデルと同じ推論パッケージで
+    # はないので, 選んでいない候補のように外さない
+    adder.unsure = {"b-1": UNSEEN}
+    lost = OTHER_SPLIT.format(MODELS["previous"]) + TAKE_AGAIN
     assert refused(lining, problem, body) == lost
-    # 前のモデルは, 取り分けた後に学習し直している
-    adder.extra["reason_model"] = 3
-    assert refused(lining, problem, body).startswith("前の問いから")
+    assert len(adder.asked) == 2
     # 知らない番号と, 1 つのモデルのことでない理由は, 文のまま出す
+    adder.unsure = {}
     for number in (4, None, -1):
-        adder.extra["reason_model"] = number
-        assert refused(lining, problem, body) == adder.extra["reason"]
+        adder.extra = {"reason": UNSEEN, "reason_model": number}
+        assert refused(lining, problem, body) == UNSEEN
     adder.extra = {}
     assert ask(lining, problem, body)["added"] == 40
     (theme,) = lining.themes()
     (record,) = theme["evaluations"][1]["added"]
     kept = [item["result"] for item in record["models"]]
     assert kept[:3] == [results[1], results[2], results[0]]
+
+
+def test_apart_candidates(lining: Lining) -> None:
+    """
+    初めから比べる相手に入れないのは, 今の評価の行を学習に使っているので並べて比べられな
+    い候補だけで, 選んだモデルと同じ行で比べられる候補と, 別の理由で並ばない候補は, 確か
+    めてもらうことを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(lining)
+    problem = lining.start()
+    # 1 つ目と選んだモデルは同じ 10 行, 3 つ目は別の 10 行を学習に使っている
+    same: Hits = [*[None] * 10, *hits_of(62)[10:]]
+    other: Hits = [*hits_of(62)[:-10], *[None] * 10]
+    results = lining.build(problem, same, hits_of(62), other, same)
+    lining.solved = problem
+    lining.registered = ["b-1", *lining.bundles.values()]
+    asked = {"line": 0.6, "chosen": results[3]}
+    seen = lining.measured(problem, **asked)
+    left = {item["result"] for item in seen["lineup"]["left"]}
+    assert left == {results[1], results[2]}
+    assert seen["undecided"] and seen["items"]["reason"] is None
+    body = items_body(lining, problem, seen, gather(lining), **asked)
+    assert ask(lining, problem, body)["added"] == 40
+    (sent,) = adder.asked
+    bundles = [item["bundle"] for item in sent["models"]]
+    names = [f"n-{results[number]}" for number in (3, 1, 0)]
+    assert bundles == [*names, "b-1"]
+    # 確かめたモデルとして残すのは, 確かめたものだけ
+    (record,) = lining.themes()[0]["evaluations"][1]["added"]
+    assert [item["bundle"] for item in record["models"]] == bundles
+
+
+def test_unsure_candidates(lining: Lining) -> None:
+    """
+    推論の段階が確かめられないと返した候補は, 1 つずつ外してもう一度頼み, 残りの行と照ら
+    せるモデルが無くなるなら外さずに断ることを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(lining)
+    problem = lining.start()
+    results = lining.build(problem, *map(hits_of, (60, 62, 61)))
+    lining.solved = problem
+    lining.registered = ["b-1", *lining.bundles.values()]
+    asked = {"line": 0.62, "chosen": results[1]}
+    seen = lining.measured(problem, **asked)
+    body = items_body(lining, problem, seen, gather(lining), **asked)
+    first, chosen, last = [f"n-{name}" for name in results]
+
+    # 推論パッケージの登録だけが消えている候補は, 断る文の代わりに 404 で分かる
+    adder.refusal = HTTPException(404, "推論パッケージがありません。")
+    lining.gone = {chosen}
+    lost = (LOST_BUNDLE + REMAKE_THIS).format(PLACES["this"])
+    assert refused(lining, problem, body) == lost
+    lining.gone, adder.refusal = set(), None
+
+    adder.asked = []
+    adder.unsure = {first: UNSEEN, last: "学習に使った行の記録がありません。"}
+    assert ask(lining, problem, body)["added"] == 40
+    sent = [[item["bundle"] for item in one["models"]] for one in adder.asked]
+    assert sent == [
+        [chosen, last, first, "b-1"],
+        [chosen, first, "b-1"],
+        [chosen, "b-1"],
+    ]
+    (record,) = lining.themes()[0]["evaluations"][1]["added"]
+    assert [item["bundle"] for item in record["models"]] == [chosen, "b-1"]
+
+
+@pytest.mark.parametrize("status", [400, 404])
+def test_refused_candidates(lining: Lining, status: int) -> None:
+    """
+    推論の段階が, 候補のことでエラーを返しても, その候補を外してもう一度頼むことを確か
+    める関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+    status: int
+        読めない推論パッケージと伝えるか (400), 登録が消えているか (404)
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(lining)
+    problem = lining.start()
+    results = lining.build(problem, *map(hits_of, (60, 62)))
+    lining.solved = problem
+    lining.registered = ["b-1", *lining.bundles.values()]
+    asked = {"line": 0.62, "chosen": results[1]}
+    seen = lining.measured(problem, **asked)
+    body = items_body(lining, problem, seen, gather(lining), **asked)
+    spare, chosen = [f"n-{name}" for name in results]
+    lining.titles = {spare: "浅い木", chosen: "深い木", "b-1": "予測"}
+    adder.unsure = {
+        spare: HTTPException(status, "モデル「浅い木」を読めません。")
+    }
+    if status == 404:
+        lining.gone = {spare}
+    assert ask(lining, problem, body)["added"] == 40
+    sent = [[item["bundle"] for item in one["models"]] for one in adder.asked]
+    assert sent == [[chosen, spare, "b-1"], [chosen, "b-1"]]
+
+
+def test_without_model() -> None:
+    """
+    外せるのは, 選んでいない候補と評価の行を取り分けた問題のモデルだけで, 残りの行と照ら
+    せるモデルが 1 つも無くなるなら外さず, 必ず確かめるモデルと同じ候補は, まとめても必ず
+    確かめることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+
+    def model(
+        bundle: str, place: str, digest: str = "rest", other: bool = False
+    ) -> Compared:
+        data = EvaluationData(source=f"/data/{digest}.csv")
+        return Compared("p", bundle, bundle, data, digest, place, other)
+
+    chosen, spare = model("b-1", "this"), model("b-2", "this", other=True)
+    previous = model("b-3", "previous", "old")
+    divider = model("b-4", "divider")
+    models = [chosen, spare, previous, divider]
+    assert without_model(models, spare, "rest") == [chosen, previous, divider]
+    assert without_model(models, divider, "rest") == [chosen, spare, previous]
+    for item in (chosen, previous):
+        assert without_model(models, item, "rest") is None
+    # 残りの行を渡しているのが, 外すモデルだけ
+    apart = chosen._replace(digest="new")
+    assert without_model([apart, previous, divider], divider, "rest") is None
+
+    same = chosen._replace(result="again", other=True)
+    for order in ([chosen, same], [same, chosen]):
+        assert distinct_models(order) == [chosen]
+
+
+def test_other_split(starting: Starting) -> None:
+    """
+    選んだモデルが, 今の評価とは違う分け方で学習したものなら, 推論の段階に頼む前に, どの
+    モデルのことかと次にすることを伝え, 画面にも同じ文を先に出すことを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(starting)
+    settle_first(starting, SURE)
+    starting.meter.hits["b-1"] = [*[None] * 10, *hits_of(70)[10:]]
+    seen = starting.measured(PROBLEM, line=UNSURE)
+    assert seen["undecided"] is not None
+    reason = OTHER_SPLIT.format(MODELS["this"]) + LEARN_THIS
+    assert seen["items"]["reason"] == reason
+    body = items_body(starting, PROBLEM, seen, gather(starting))
+    assert refused(starting, PROBLEM, body) == reason
+    assert adder.asked == []
+
+
+def test_other_data_of_previous(choosing: Choosing) -> None:
+    """
+    前のモデルが評価の行を学習に使っていても, 評価の行を取り分けた問題のものでなければ,
+    頼む前には断らないことを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(choosing)
+    third = walk(choosing, None, None)
+    choosing.meter.hits["b-3"] = hits_of(60)
+    choosing.meter.hits["b-2"] = [*[None] * 10, *hits_of(60)[10:]]
+    seen = choosing.measured(third, line=UNSURE)
+    assert seen["undecided"] and seen["items"]["reason"] is None
+    body = items_body(choosing, third, seen, gather(choosing))
+    assert ask(choosing, third, body)["added"] == 40
+
+
+def test_other_split_of_previous(choosing: Choosing) -> None:
+    """
+    前のモデルが, 今の評価とは違う分け方で学習したものなら, 推論の段階に頼む前に断り, 評
+    価の行を取り分けた問題のものでなければ, 頼んで確かめてもらうことを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(choosing)
+    second = walk(choosing, None)
+    hits = {name: choosing.meter.hits[name] for name in ("b-1", "b-2")}
+
+    def learn(name: str) -> dict[str, Any]:
+        trained = [*[None] * 10, *hits[name][10:]]
+        choosing.meter.hits.update({**hits, name: trained})
+        seen = choosing.measured(second, line=0.8)
+        assert seen["undecided"] is not None
+        return dict(seen)
+
+    seen = learn("b-1")
+    reason = OTHER_SPLIT.format(MODELS["previous"]) + TAKE_AGAIN
+    assert seen["items"]["reason"] == reason
+    body = items_body(choosing, second, seen, gather(choosing), line=0.8)
+    assert refused(choosing, second, body) == reason
+    assert adder.asked == []
+
+    # 選んだモデルは, 評価の行を取り分けた問題とは別の問題のもの. その学習に渡したデー
+    # タと照らせばよい
+    seen = learn("b-2")
+    assert seen["items"]["reason"] is None
+    body = items_body(choosing, second, seen, gather(choosing), line=0.8)
+    assert ask(choosing, second, body)["added"] == 40
+
+
+def test_new_choice(starting: Starting) -> None:
+    """
+    まだ言い切れない間は, 前に足して外れた行のあるデータでも, 違う列で選んで足せることを
+    確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(starting)
+    draft = {"evaluation": starting.evaluation()}
+    data = gather(starting)
+    body = items_body(starting, PROBLEM, starting.first(UNSURE), data, **draft)
+    ask(starting, PROBLEM, {**body, "key_columns": ["member_id"]})
+    starting.retrain(1)
+    seen = starting.first(UNSURE)
+    assert seen["items"]["left"] and seen["items"]["reason"] is None
+    body = items_body(starting, PROBLEM, seen, data, **draft)
+    assert ask(starting, PROBLEM, body)["added"] == 40
+
+
+@pytest.mark.parametrize("keys", [["member_id"], []])
+def test_other_choice(starting: Starting, keys: list[str]) -> None:
+    """
+    言い切れた後に外れた行を足し直せるのは, 足したときと同じ列と同じ読み方で選んだときだ
+    けで, 違えば, 推論の段階に頼まずに, 足したときの選び方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    keys: list[str]
+        足したときに選んだ, 同じ人や物を表す列
+
+    Returns
+    ----------
+    None
+    """
+    adder = with_adder(starting)
+    draft = {"evaluation": starting.evaluation()}
+    data = gather(starting)
+    body = items_body(starting, PROBLEM, starting.first(UNSURE), data, **draft)
+    chosen = [*keys, "age"]
+    ask(starting, PROBLEM, {**body, "key_columns": chosen})
+    starting.retrain(1)
+    seen = starting.first(SURE)
+    (left,) = seen["items"]["left"]
+    assert (left["key_columns"], left["count"]) == (chosen, 40)
+    sure = {**draft, "line": SURE}
+    body = items_body(starting, PROBLEM, seen, data, **sure)
+    adder.asked = []
+    told = OTHER_CHOICE + KEYS_BEFORE.format("、".join(chosen))
+    for other in ([], ["age", "city"], ["member_id", "age", "city"]):
+        found = refused(starting, PROBLEM, {**body, "key_columns": other})
+        assert found == told
+    # 違う読み方で読むと, 列が同じでも別の行になる
+    changed = {**data, "options": {**data["options"], "encoding": "cp932"}}
+    other_reading = {**body, "data": changed, "key_columns": chosen}
+    reason = refused(starting, PROBLEM, other_reading)
+    assert reason == OTHER_CHOICE + OTHER_READING
+    assert adder.asked == []
+    # 並びだけが違うものと, 画面に返したものは, 同じ選び方
+    again = {"data": left["data"], "key_columns": [*reversed(chosen)]}
+    assert ask(starting, PROBLEM, {**body, **again})["added"] == 40
 
 
 def test_refusals(choosing: Choosing) -> None:
@@ -1335,14 +1685,13 @@ def test_refusals(choosing: Choosing) -> None:
     told = "モデル「新しい予測」を確かめる所で止まりました。学習し直しました。"
     fix = "学習のときのままのデータを選んでください。"
     adder.refusal = HTTPException(400, told + fix)
-    learn = LEARN_THIS.format(PLACES["this"])
-    assert refused(choosing, second, body) == told + learn
+    trained = OTHER_TRAINED.format(MODELS["this"], PLACES["this"])
+    assert refused(choosing, second, body) == trained + LEARN_THIS
     choosing.titles = dict.fromkeys(("b-1", "b-2"), "解約の予測")
     told = "モデル「解約の予測 (1 つ目)」を確かめる所で止まりました。"
     split = "評価に使う行を取り分け直してください。"
     adder.refusal = HTTPException(400, told + split)
-    separate = SEPARATE_THIS.format(PLACES["this"])
-    assert refused(choosing, second, body) == told + separate
+    assert refused(choosing, second, body) == told + SEPARATE_THIS
     # どのモデルのことかが分からない
     adder.refusal = HTTPException(400, "モデル「解約の予測」" + fix)
     assert refused(choosing, second, body) == "モデル「解約の予測」" + fix
@@ -1939,3 +2288,4 @@ def test_look_count_of_gone_problem(choosing: Choosing, stage: str) -> None:
         assert count == 1
     else:
         assert (found["detail"], count) == (NEEDED_LOOKS, 2)
+        assert "その問題を消すと" in found["detail"]

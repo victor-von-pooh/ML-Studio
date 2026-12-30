@@ -21,16 +21,22 @@ from ml_studio.theme_item_words import (
     COLUMNS_FIRST,
     DECIDED,
     DESCRIBED,
-    DROP_OTHER,
+    KEYS_BEFORE,
     LEARN_THAT,
     LEARN_THIS,
     LEFT_AGAIN,
     LEFT_LEARN,
     LOST_BUNDLE,
+    MODELS,
+    NO_KEYS_BEFORE,
     NOT_HELD,
     NOT_MEASURED,
     OTHER_CAUSE,
+    OTHER_CHOICE,
     OTHER_METHOD,
+    OTHER_READING,
+    OTHER_SPLIT,
+    OTHER_TRAINED,
     PARTED_ONLY,
     PERIOD_ONLY,
     PLACES,
@@ -43,6 +49,8 @@ from ml_studio.theme_item_words import (
     Before,
     Compared,
     answer_reason,
+    choice_reason,
+    is_same_choice,
     items_view,
     kind_reason,
     left_counts,
@@ -50,6 +58,7 @@ from ml_studio.theme_item_words import (
     lost_reason,
     outcome_view,
     read_outcome,
+    split_reason,
     told_reason,
 )
 from ml_studio.theme_items import named_model
@@ -275,12 +284,13 @@ def test_left_reason() -> None:
     # 行の話をしない記録だけなら, 続けない
     quiet = before_of(left=left[1:])
     assert answer_reason(quiet, "usable") == DECIDED
-    # 同じ中身のデータだけを足し直せる
-    assert [before.readds(name) for name in ("d-1", "d-2", "d-3", None)] == [
-        True,
-        False,
-        False,
-        False,
+    # 行の外れている, 同じ中身のデータの記録だけを足し直せる
+    names = ("d-1", "d-2", "d-3", None)
+    assert [before.left_from(name) for name in names] == [
+        [left[0].added],
+        [],
+        [],
+        [],
     ]
     view = items_view(before, "usable")
     assert view == {
@@ -293,6 +303,89 @@ def test_left_reason() -> None:
             }
         ],
     }
+
+
+def test_same_choice() -> None:
+    """
+    外れた行を足し直せるのが, 足したときと同じ列 (並びは問わない) と同じ読み方のときだけ
+    で, 違えば, 足したときの選び方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    source = EvaluationData(
+        source="/data/later.csv", loader="csv", options={"sep": ","}
+    )
+    moved = source.model_copy(update={"source": "/data/moved.csv"})
+    added = Added.model_construct(
+        source=source, key_columns=["人", "日"], data=source
+    )
+    bare = added.model_copy(update={"key_columns": []})
+    others = [
+        source.model_copy(update={"options": {"sep": ";"}}),
+        source.model_copy(update={"loader": "tsv"}),
+        source.model_copy(update={"options": {}}),
+    ]
+    # 置き場所だけが違う同じ中身のデータと, 並びの違う列は同じ
+    for data in (source, moved):
+        assert is_same_choice(added, data, ["日", "人"])
+        assert is_same_choice(bare, data, [])
+    for data in others:
+        assert not is_same_choice(added, data, ["人", "日"])
+        assert choice_reason(added, ["日", "人"]) == (
+            OTHER_CHOICE + OTHER_READING
+        )
+    for keys in ([], ["人"], ["人", "日", "店"]):
+        assert not is_same_choice(added, source, keys)
+        reason = choice_reason(added, keys)
+        assert reason == OTHER_CHOICE + KEYS_BEFORE.format("人、日")
+    assert not is_same_choice(bare, source, ["人"])
+    assert choice_reason(bare, ["人"]) == OTHER_CHOICE + NO_KEYS_BEFORE
+
+
+def test_split_reason() -> None:
+    """
+    選んだモデルと前のモデルが, 今の評価とは違う分け方で学習したものなら, 当てはまるもの
+    を全て挙げ, 言い切れない理由の次に出して, 足し直しの案内の代わりにすることを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    this, previous = MODELS["this"], MODELS["previous"]
+    cases = [
+        (("this",), OTHER_SPLIT.format(this) + LEARN_THIS),
+        (("previous",), OTHER_SPLIT.format(previous) + TAKE_AGAIN),
+        (
+            ("this", "previous"),
+            OTHER_SPLIT.format(f"{this}と、{previous}")
+            + LEARN_THIS
+            + TAKE_AGAIN,
+        ),
+    ]
+    left = (dropped(30),)
+    for apart, reason in cases:
+        unsure = before_of(undecided=UNSURE, apart=apart)
+        assert split_reason(unsure) == reason
+        assert items_view(unsure, "usable")["reason"] == reason
+        sure = before_of(apart=apart)
+        assert items_view(sure, "usable")["reason"] == DECIDED
+        # 足し直せると案内してから断らない
+        lost = before_of(left=left, apart=apart)
+        assert items_view(lost, "usable")["reason"] == DECIDED + reason
+    assert split_reason(before_of()) is None
+    counted = split_reason(before_of(unit="件", apart=("this",)))
+    assert counted and "評価用のデータを取り分けた" in counted
 
 
 def compared(problem: str, place: str, other: bool = False) -> Compared:
@@ -322,7 +415,7 @@ def compared(problem: str, place: str, other: bool = False) -> Compared:
 def test_told_reason(unit: str) -> None:
     """
     推論の段階の直し方が, どのモデルのことでも, ML-Studio でできることに替わり, 知らない
-    文はそのまま残ることを確かめる関数
+    文はそのまま残り, 使う人が見たことの無いファイルの名前は出ないことを確かめる関数
 
     Parameters
     ----------
@@ -334,7 +427,6 @@ def test_told_reason(unit: str) -> None:
     None
     """
     split, unrecorded = SPLIT.format(unit), UNRECORDED.format(unit)
-    this, that = [worded(PLACES[name], unit) for name in ("this", "previous")]
     cases = [
         (compared("p", "this"), "q", LEARN_THIS, SEPARATE_THIS),
         # 評価の行を取り分けた問題は, 推論し直すと行も取り直す
@@ -344,22 +436,25 @@ def test_told_reason(unit: str) -> None:
         (compared("p", "divider"), "p", TAKE_AGAIN, TAKE_AGAIN),
     ]
     for model, divider, learn, separate in cases:
-        name = this if model.place == "this" else that
+        name = worded(PLACES[model.place], unit)
         fixes = [
             worded(words, unit).format(name) for words in (learn, separate)
         ]
-        told = told_reason(f"前。{TRAINED}", model, divider, unit)
-        assert told == f"前。{fixes[0]}"
-        told = told_reason(f"前。{split}", model, divider, unit)
+        # 取り分けた残りの行と合わなければ, 学習に渡したデータは変わっておらず, 分け方が
+        # 違う
+        words = OTHER_SPLIT if model.problem == divider else OTHER_TRAINED
+        fact = worded(words, unit).format(
+            worded(MODELS[model.place], unit), name
+        )
+        told = told_reason(
+            f"データ (x.csv) が。{TRAINED}", model, divider, unit
+        )
+        assert told == fact + fixes[0]
+        told = told_reason(f"前 (x.csv)。{split}", model, divider, unit)
         assert told == f"前。{fixes[1]}"
         told = told_reason(unrecorded, model, divider, unit)
         assert told == f"{unrecorded}{fixes[0]}"
         assert told_reason("別の文。", model, divider, unit) == "別の文。"
-    # 選んでいない候補は, 学習し直しても並びに残るので, 推論の結果を消す
-    other = compared("p", "this", True)
-    for reason in (TRAINED, split):
-        told = told_reason(f"前。{reason}", other, "q", unit)
-        assert told == f"前。{DROP_OTHER}"
 
 
 def test_lost_reason() -> None:
@@ -374,18 +469,12 @@ def test_lost_reason() -> None:
     ----------
     None
     """
-    assert lost_reason("this", False, "行") == (
-        LOST_BUNDLE + REMAKE_THIS
-    ).format("この問題")
-    assert lost_reason("this", True, "行") == (
-        LOST_BUNDLE + DROP_OTHER
-    ).format("この問題")
-    assert lost_reason("previous", False, "行") == (
-        LOST_BUNDLE + REMAKE_THAT
-    ).format("前の問題", "前の問題")
-    assert "評価用のデータを取り分けた問題のモデル" in lost_reason(
-        "divider", False, "件"
-    )
+    this = (LOST_BUNDLE + REMAKE_THIS).format("この問題")
+    assert lost_reason("this", "行") == this
+    previous = (LOST_BUNDLE + REMAKE_THAT).format("前の問題", "前の問題")
+    assert lost_reason("previous", "行") == previous
+    divider = lost_reason("divider", "件")
+    assert "評価用のデータを取り分けた問題のモデル" in divider
 
 
 def test_left_views() -> None:

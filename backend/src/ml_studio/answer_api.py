@@ -51,7 +51,7 @@ from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_held import left_text
 from ml_studio.theme_item_words import Before, items_view
-from ml_studio.theme_items import Items
+from ml_studio.theme_items import Items, apart_places
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
     Measures,
@@ -1471,6 +1471,7 @@ def add_answer_routes(
         retakes = ground.attached is None or retakes_rows(
             open_theme(ground.attached[0], None), ground.attached[1]
         )
+        apart = await apart_places(problems, ground.problem, looked)
         before = Before(
             ground.placed,
             ground.source,
@@ -1481,6 +1482,7 @@ def add_answer_routes(
             looked,
             left,
             retakes,
+            apart,
         )
 
         return before

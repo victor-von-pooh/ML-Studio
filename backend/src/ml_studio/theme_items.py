@@ -1,10 +1,15 @@
 """
 言い切れない問いの評価に, 後から集めた行を足すモジュール
 
-どの行を足せるかを決めて新しい評価を書くのは推論の段階 (add-items). ここでは, 比べる全
-てのモデルと, その学習に渡したデータを集めて頼み, できた評価を問いの評価にする. 1 つで
-もモデルを渡し忘れると, そのモデルが学習に使った行が評価に混ざっても気付けない. 学習に
-渡したデータが分からないモデルがあれば, 足さずに, どのモデルのことかと直し方を返す
+どの行を足せるかを決めて新しい評価を書くのは推論の段階 (add-items). ここでは, 比べるモ
+デルと, その学習に渡したデータを集めて頼み, できた評価を問いの評価にする. 選んだモデル
+か前のモデルの学習に使った行を見分けられなければ, 足さずに, どのモデルのことかと直し方
+を返す
+
+選んでいない候補は, 確かめられなければ, 比べる相手から外して足す. 今の評価とは違う分け方
+で学習した候補が 1 つ残っているだけで足せなくなるのを防ぐため. 外した候補が足した行を学
+習に使っていても, 後でその候補を選んで測るときに, 学習に使った行は除かれるか, 確かめら
+れていないと伝わる (Measures.traced) ので, 学習に使った行で良く見えることは無い
 
 足せる問いかと, 足せない理由の文は theme_item_words で決める
 
@@ -29,7 +34,7 @@ from ml_studio.stages import StageError, text
 from ml_studio.theme_added import Base, growth_base
 from ml_studio.theme_columns import is_separated, problem_rows
 from ml_studio.theme_drafts import mapping
-from ml_studio.theme_first import Firsts
+from ml_studio.theme_first import Firsts, Looked
 from ml_studio.theme_item_words import (
     CHANGED_DATA,
     CLEARED,
@@ -50,12 +55,15 @@ from ml_studio.theme_item_words import (
     Outcome,
     Unaddable,
     answer_reason,
+    choice_reason,
+    is_same_choice,
     kept_outcome,
     kind_reason,
     left_counts,
     lost_reason,
     outcome_view,
     read_outcome,
+    split_reason,
     told_reason,
 )
 from ml_studio.theme_measures import INFER_FIRST, Measures
@@ -72,6 +80,7 @@ from ml_studio.theme_records import (
     Span,
     Undecided,
 )
+from ml_studio.theme_reports import learned_count
 from ml_studio.theme_results import (
     Measured,
     takes_own_rows,
@@ -131,7 +140,7 @@ class Learned(NamedTuple):
 
 
 # 足すように頼むもの. digest は足すデータの中身の値, evaluation は行を足す前の評価,
-# made はその行を取り分けた記録, base は実際に行を足す表かフォルダ, models は比べる全て
+# made はその行を取り分けた記録, base は実際に行を足す表かフォルダ, models は照らす全て
 # のモデル, measured は言い切れなかった結果, theme_id は足した行を置くフォルダのテーマ
 # (まだテーマに付いていない問題では, 取り分けた行の theme)
 class Order(NamedTuple):
@@ -220,10 +229,12 @@ def distinct_models(models: Sequence[Compared]) -> list[Compared]:
     """
     同じ推論パッケージと同じデータの組を, 1 つにまとめる関数
 
+    選んでいない候補が, 必ず確かめるモデルと同じなら, 必ず確かめるほうにする
+
     Parameters
     ----------
     models: Sequence[Compared]
-        比べる全てのモデル
+        照らす全てのモデル
 
     Returns
     ----------
@@ -232,10 +243,41 @@ def distinct_models(models: Sequence[Compared]) -> list[Compared]:
     """
     found: dict[tuple[str, str], Compared] = {}
     for item in models:
-        found.setdefault((item.bundle, item.digest), item)
+        key = (item.bundle, item.digest)
+        if key not in found or (found[key].other and not item.other):
+            found[key] = item
     distinct = list(found.values())
 
     return distinct
+
+
+def without_model(
+    models: Sequence[Compared], gone: Compared, rest: str
+) -> Optional[list[Compared]]:
+    """
+    学習に使った行を見分けられないモデルを, 比べる相手から外す関数
+
+    Parameters
+    ----------
+    models: Sequence[Compared]
+        比べるモデル
+    gone: Compared
+        外すモデル (distinct_models の値の 1 つ)
+    rest: str
+        評価の行を取り分けた残りの行の, 中身の値
+
+    Returns
+    ----------
+    left: Optional[list[Compared]]
+        残りのモデル. 選んだモデルか前のモデルか, 残りの行と照らせる最後のモデルなら, 外
+        せないので None
+    """
+    if gone.place != "divider" and not gone.other:
+        return None
+    key = (gone.bundle, gone.digest)
+    left = [item for item in models if (item.bundle, item.digest) != key]
+
+    return left if rest in {item.digest for item in left} else None
 
 
 def named_model(
@@ -318,6 +360,53 @@ def check_revision(
         open_theme(placed[0], revision or "")
     elif revision is not None:
         raise ThemeError(409, CHANGED_THEME)
+
+
+async def apart_places(
+    problems: ThemeProblems, problem: str, looked: Looked
+) -> list[str]:
+    """
+    今の評価とは違う分け方で学習した, 必ず確かめるモデルを探す関数
+
+    評価の行を取り分けた問題のモデルが, その行を学習に使っていれば, 別の分け方で学習した
+    もの. ほかの問題のモデルは, 学習に渡したデータが残っていれば確かめられるので入れない
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        問題の一覧を読むもの
+    problem: str
+        問題の識別子
+    looked: Looked
+        足す前に測って分かったこと
+
+    Returns
+    ----------
+    places: list[str]
+        MODELS の鍵
+
+    Raises
+    ----------
+    StageError
+        問題の設定の段階が答えない場合
+    """
+    attached = looked.attached
+    evaluation = used_evaluation(*attached) if attached else None
+    made = evaluation.set_aside if evaluation else None
+    reply = mapping((looked.standing.measured or Measured(None)).reply)
+    if attached is None or made is None or not reply:
+        return []
+    places = []
+    if made.problem == problem and learned_count(reply.get("measurement")):
+        places.append("this")
+    if learned_count(mapping(reply.get("other")).get("measurement")):
+        theme, question = open_theme(attached[0], None), attached[1]
+        names = await problems.names()
+        previous = compared_model(theme, question, names)
+        if previous is not None and previous.problem == made.problem:
+            places.append("previous")
+
+    return places
 
 
 def lost_advice(before: Before) -> str:
@@ -446,8 +535,13 @@ class Items:
         measured = before.looked.standing.measured or Measured(None)
         if measured.number() != body.measurement:
             raise ThemeError(409, worded(CHANGED_RESULT, before.unit))
-        if not before.readds(digest):
+        keys = written_names(body.key_columns)
+        lost = before.left_from(digest)
+        if not any(is_same_choice(item, body.data, keys) for item in lost):
             reason = answer_reason(before, body.kind)
+            if reason is not None and lost:
+                reason = choice_reason(lost[-1], keys)
+        reason = reason or split_reason(before)
         if reason is None and digest is None:
             reason = NO_SOURCE
 
@@ -547,7 +641,7 @@ class Items:
             await run_in_threadpool(self.store.clear_rows, theme_id)
             place = await run_in_threadpool(self.store.added_place, theme_id)
             try:
-                added = await self.write(order, place)
+                added = await self.write_checked(order, place)
                 if problem not in await self.problems.names():
                     raise ThemeError(404, worded(LOST_PROBLEM, order.unit()))
             except BaseException as error:
@@ -600,7 +694,7 @@ class Items:
         self, problem: str, body: ItemsInput, digest: str, before: Before
     ) -> Order:
         """
-        比べる全てのモデルと, 行を足す評価を集める関数
+        足す行を照らすモデルと, 行を足す評価を集める関数
 
         Parameters
         ----------
@@ -664,11 +758,17 @@ class Items:
         made: SetAside,
     ) -> list[Compared]:
         """
-        足す行を学習に使っていないかを確かめる, 全てのモデルを集める関数
+        足す行を学習に使っていないかを確かめるモデルを集める関数
 
-        この問題で推論まで済んだ全てのモデルと, 比べる相手の前のモデルと, 評価に使う行を
-        取り分けた問題のモデル. まだ推論していない学習は推論パッケージが無いので渡せな
-        いが, 後で推論して測るときに, 足した行も入れて確かめる (Measures.traced)
+        選んだモデルと, 並べて比べているこの問題のモデルと, 比べる相手の前のモデルと, 評
+        価に使う行を取り分けた問題のモデル. まだ推論していない学習は推論パッケージが無い
+        ので渡せないが, 後で推論して測るときに, 足した行も入れて確かめる
+        (Measures.traced)
+
+        選んだモデルのほかに, 今の評価の行を学習に使っているので並べて比べられない候補
+        があれば, 入れない. 違う分け方で学習していて, 今の評価の残りの行とは照らせない.
+        入れなくても, 後でその候補を選んだときは, 学習に使った行を除いて測るので, 学習
+        に使った行で良く見えることは無い
 
         Parameters
         ----------
@@ -689,13 +789,15 @@ class Items:
         Raises
         ----------
         Unaddable
-            学習に渡したデータか, 推論パッケージが残っていないモデルがある場合
+            必ず確かめるモデルの, 学習に渡したデータか推論パッケージが残っていない場合
         StageError
             問題の設定の段階が答えない場合
         """
         theme, question = open_theme(attached[0], None), attached[1]
         names = await self.problems.names()
         chosen, source = mapping(before.source.result), before.source
+        measured = before.looked.standing.measured or Measured(None)
+        apart = mapping(measured.lineup).get("apart") or ()
         learned = await self.learned(problem, "this", before, made)
         # 選んだモデルを初めにする. 足すデータの読み方は, 初めのモデルのものになる
         items = sorted(
@@ -705,9 +807,11 @@ class Items:
         models = []
         for item in items:
             other = item["id"] != chosen["id"]
+            if other and item["id"] in apart:
+                continue
             bundle = text(item.get("bundle_id"))
             if bundle is None:
-                raise Unaddable(lost_reason("this", other, before.unit))
+                raise Unaddable(lost_reason("this", before.unit))
             models.append(
                 Compared(problem, item["id"], bundle, *learned, "this", other)
             )
@@ -768,7 +872,7 @@ class Items:
             bundle = await model_bundle(self.problems, model)
         except Unmatched as error:
             reason = (
-                lost_reason(place, False, before.unit)
+                lost_reason(place, before.unit)
                 if error.why == NO_BUNDLE
                 else worded(UNFINISHED, before.unit)
             )
@@ -890,6 +994,45 @@ class Items:
 
         return base
 
+    async def write_checked(self, order: Order, place: Path) -> Added:
+        """
+        学習に使った行を見分けられない候補を外しながら, 行を足した評価を書いてもらう関数
+
+        Parameters
+        ----------
+        order: Order
+            足すように頼むもの
+        place: Path
+            書くフォルダ (まだ無いもの)
+
+        Returns
+        ----------
+        added: Added
+            行を足した記録. models は, 外さなかったモデル
+
+        Raises
+        ----------
+        Unaddable
+            外せないモデルのことで足せないか, write のほかの場合
+        """
+        while True:
+            try:
+                added = await self.write(order, place)
+            except Unaddable as error:
+                rest = order.made.rest_digest
+                left = (
+                    without_model(order.models, error.model, rest)
+                    if error.model
+                    else None
+                )
+                if left is None:
+                    raise
+                LOGGER.info("確かめられない候補を外します: %s", error.reason)
+                order = order._replace(models=left)
+                continue
+
+            return added
+
     async def write(self, order: Order, place: Path) -> Added:
         """
         推論の段階に, 行を足した評価を書いてもらう関数
@@ -940,8 +1083,8 @@ class Items:
             )
         except StageError as error:
             LOGGER.warning("評価に行を足せません (状態 %s)", error.status)
-            reason = await self.failed_reason(error, order, place)
-            raise Unaddable(reason) from error
+            failed = await self.failed(error, order, place)
+            raise failed from error
         refused = text(reply.get("reason"))
         if refused:
             model = next(
@@ -952,7 +1095,7 @@ class Items:
                 ),
                 None,
             )
-            raise Unaddable(self.told(refused, model, order), reply)
+            raise Unaddable(self.told(refused, model, order), reply, model)
         written = written_rows(reply.get("evaluation"), place)
         if written is None:
             raise Unaddable(worded(UNFINISHED, unit))
@@ -1048,11 +1191,11 @@ class Items:
 
         return told
 
-    async def failed_reason(
+    async def failed(
         self, error: StageError, order: Order, place: Path
-    ) -> str:
+    ) -> Unaddable:
         """
-        推論の段階が答えなかったか断ったときの, 理由の文を返す関数
+        推論の段階が答えなかったか断ったことを, 足せない理由にする関数
 
         Parameters
         ----------
@@ -1065,15 +1208,16 @@ class Items:
 
         Returns
         ----------
-        reason: str
-            画面の文. 行を足す API の無い版の ML-Provide なら, 新しくすること
+        failed: Unaddable
+            出すエラー. 行を足す API の無い版の ML-Provide なら, 新しくすることを伝える
         """
         unit, detail = order.unit(), text(error.detail)
         if error.late:
-            return worded(LATE, unit)
+            return Unaddable(worded(LATE, unit))
+        unfinished = Unaddable(worded(UNFINISHED, unit))
         told = error.status == 400 and detail is not None
         if not told and error.status not in NO_ROUTE:
-            return worded(UNFINISHED, unit)
+            return unfinished
         models = distinct_models(order.models)
         stages = self.problems.owner.for_request(self.problems.seconds)
         names = []
@@ -1082,19 +1226,21 @@ class Items:
                 found = await stages.get("infer", f"/bundles/{item.bundle}")
             except StageError as lost:
                 if lost.status == 404:
-                    return lost_reason(item.place, item.other, unit)
-                return worded(UNFINISHED, unit)
+                    reason = lost_reason(item.place, unit)
+                    return Unaddable(reason, model=item)
+                return unfinished
             names.append(text(mapping(found).get("name")) or "")
         if not told:
-            return worded(OLD_PROVIDER, unit)
+            return Unaddable(worded(OLD_PROVIDER, unit))
         # 400 の文は, 何が合わないかを人に伝える文. ただし, 失敗したのにフォルダがあると
         # きは, 使う人に直せることが無い
         if place.exists():
-            return worded(UNFINISHED, unit)
-        reason = str(detail)
-        model = named_model(reason, names, models)
+            return unfinished
+        model = named_model(str(detail), names, models)
+        reason = self.told(str(detail), model, order)
+        failed = Unaddable(reason, model=model)
 
-        return self.told(reason, model, order)
+        return failed
 
     async def clear(
         self, before: Before, digest: str, error: Unaddable
@@ -1125,7 +1271,7 @@ class Items:
         """
         given, counts = error.body.get("given"), left_counts(error.body)
         held = sum(counts.get(name, 0) for name in HELD_KINDS)
-        if not before.readds(digest) or not given or held != given:
+        if not before.left_from(digest) or not given or held != given:
             return ""
         stored = before.placed[0] if before.placed else None
         try:
