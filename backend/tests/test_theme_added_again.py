@@ -51,6 +51,7 @@ from ml_studio.theme_added import (
 )
 from ml_studio.theme_first import KEPT_ROWS, RENEWED_ROWS, Firsts
 from ml_studio.theme_records import (
+    FORMAT_VERSION,
     Added,
     AnswerInput,
     CheckedModel,
@@ -1332,7 +1333,7 @@ def test_missing_first_table(starting: Starting) -> None:
     assert store.read_first(PROBLEM) == rows
 
 
-@pytest.mark.parametrize("version", [15, 16])
+@pytest.mark.parametrize("version", [15, 16, FORMAT_VERSION])
 def test_renewed_file(starting: Starting, version: int) -> None:
     """
     取り直した行に足す前に, 前の版で書いたテーマを今の版で書き直し, 前の版が記録を上書
@@ -1360,9 +1361,9 @@ def test_renewed_file(starting: Starting, version: int) -> None:
     seen = starting.themes()[0]
     grown = grow_again(starting, theme)
     record = yaml.safe_load(path.read_text("utf-8"))
-    assert record["format_version"] == 16
+    assert record["format_version"] == FORMAT_VERSION
     # 今の版のテーマは, 見ている画面を開き直さなくてよいように, 書き直さない
-    assert (path.read_bytes() == kept) is (version == 16)
+    assert (path.read_bytes() == kept) is (version == FORMAT_VERSION)
     after = starting.themes()[0]
     assert (after["evaluations"], after["updated_at"]) == (
         seen["evaluations"],
