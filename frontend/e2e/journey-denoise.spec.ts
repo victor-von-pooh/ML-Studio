@@ -324,10 +324,9 @@ test('一から学習して音声の雑音を除く課題を 5 つの段階で�
   await expectTruthPoint(page, ' SI-SDR ')
   // 1 件の入力と出力の音声を並べて聞き比べられる. 入力は推論したデータの元のファイル, 出力は推論が
   // 書き出した wav で, どちらも ML-Studio の画面から読み込める
-  const players = page.getByRole('figure')
   await expectPlayable(page.getByLabel('入力の音声', { exact: true }))
   await expectPlayable(page.getByLabel('出力の音声', { exact: true }))
-  await expect(players.filter({ hasText: '入力の音声' })).toContainText('.wav')
+  await expect(page.getByRole('figure', { name: /^入力の音声 \(.+\.wav\)$/ })).toBeVisible()
   await expectMarks(page, ['done', 'done', 'done', 'done', 'done'], null)
 
   expect(errors).toEqual([])
