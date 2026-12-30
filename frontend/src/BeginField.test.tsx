@@ -161,7 +161,8 @@ describe('問いのカードで選ぶ', () => {
     const { target: _, ...layer } = startLayerOf()
     const left = '層を測ったデータを、問題に入れられませんでした。'
     const unset = '選んだモデルと層を、問題の設定に書けませんでした。'
-    const begun = { ...layer, conclusion: 1, placed: false, left, unset }
+    const use = { used: null, drafted: false, unused: null }
+    const begun = { ...layer, conclusion: 1, placed: false, left, unset, ...use }
     const problem = { id: NEXT_PROBLEM, name: 'その層', missing: false }
     await open([openThemeOf({ questions: [measured(), following({ problem, begun }, [])] })])
     expect(
@@ -176,6 +177,22 @@ describe('問いのカードで選ぶ', () => {
     expect(
       within(screen.getAllByTestId('theme-question')[0]!).queryByTestId('question-begun'),
     ).toBeNull()
+  })
+
+  it('作った問題を消すと, 何から始めるかをもう一度選べ, 選んだ層を送る', async () => {
+    const { target: _, ...layer } = startLayerOf()
+    const use = { used: null, drafted: false, unused: null }
+    const unset = '選んだモデルと層を、問題の設定に書けませんでした。'
+    const begun = { ...layer, conclusion: 1, placed: true, left: null, unset, ...use }
+    const problem = { id: NEXT_PROBLEM, name: null, missing: true }
+    const { sent } = await open([
+      openThemeOf({ questions: [measured(), following({ problem, begun })] }),
+    ])
+    expect(card().queryByTestId('question-begun')).toBeNull()
+    expect(option(LAYER)).toBeChecked()
+    press('この問いの問題を作る')
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.body).toEqual({ revision: 'r1', layer: SENT })
   })
 
   it('前提の答えで層を選んでいなければ, 欄を出さない', async () => {

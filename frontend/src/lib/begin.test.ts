@@ -96,7 +96,8 @@ describe('何から始めるかの選択肢', () => {
 describe('選んだ層から始めた問いのカードに出す文', () => {
   const { target: _, ...layer } = startLayerOf()
   const problem = { id: 'p', name: 'その層', missing: false }
-  const begun = { ...layer, conclusion: 1, placed: true, left: null, unset: null }
+  const use = { used: true, drafted: true, unused: null }
+  const begun = { ...layer, conclusion: 1, placed: true, left: null, unset: null, ...use }
 
   it('どの層から始め, その層を何のデータで選んだかと, 入れられなかった理由を出す', () => {
     const from =
@@ -109,6 +110,16 @@ describe('選んだ層から始めた問いのカードに出す文', () => {
       left,
       unset,
     ])
+  })
+
+  it('今の問題の設定で層を使わなければ, 理由も出す. 層を書けていなければ, そちらだけを出す', () => {
+    const unused = '今の作り方「一から学習」では使いません。'
+    const scratch = { ...begun, used: false, unused }
+    expect(begunNotes(theme, { begun: scratch, problem }).slice(1)).toEqual([
+      `モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`,
+    ])
+    const unset = '層を書けませんでした。'
+    expect(begunNotes(theme, { begun: { ...scratch, unset }, problem }).slice(1)).toEqual([unset])
   })
 
   it('同じ名前の別のデータで始めた問いがほかにあれば, 場所を全て出す', () => {

@@ -19,7 +19,7 @@ import {
   type ProgressMap,
   type StageProgress,
 } from './progress'
-import type { PassedRows } from './themes'
+import { unusedText, type PassedRows } from './themes'
 
 // 問題のページの値. `GET /api/studio/problems/{識別子}` の応答を読み,
 // 次にすることとカードの頭の文を選ぶ
@@ -118,8 +118,14 @@ export interface BegunLayer {
   layer: string
   /** 層を測ったデータを入れられなかった理由 (無いか, その後で問題にデータが入れば null) */
   left: string | null
-  /** モデルと層を, 問題の設定に書けなかった理由 (書けたか, その後で書いてあれば null) */
+  /** モデルと層を, 問題の設定に書けなかったことと直し方 (書けていれば null) */
   unset: string | null
+  /** モデルの雛形が, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
+  used: boolean | null
+  /** データの分析の手順の下書きも, その層に合わせて作るか */
+  drafted: boolean
+  /** 層を使わない理由と, 使うために選ぶもの (`used` が false のときだけある) */
+  unused: string | null
 }
 
 /** 問題が付いているテーマと問い */
@@ -345,10 +351,20 @@ function toPassed(value: unknown, unit: unknown): ThemeLink['passed'] {
     : { ...rows, unit: unit === '件' ? '件' : '行' }
 }
 
-/** 選んだ層から始めた問題の, モデルの段階のそばに出す文 */
-export const begunText = ({ model, layer, unset }: BegunLayer): string =>
-  unset ??
-  `${model} の${layer} からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。`
+/** 選んだ層から始めた問題の, モデルの段階のそばに出す文. 層から組むとは, 使うと分かったときだけ書く */
+export function begunText({ model, layer, unset, used, drafted, unused }: BegunLayer): string {
+  if (unset !== null) return unset
+  const name = `${model} の${layer} `
+  if (used === true) {
+    const draft = drafted ? 'データの分析の手順の下書きも、この層に合わせて作ります。' : ''
+    return `${name}からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。${draft}`
+  }
+  const rest =
+    unused === null
+      ? 'モデルの名前と層の番号は、問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。'
+      : unusedText(unused)
+  return `${name}を選んで始めた問題です。${rest}`
+}
 
 /** 選んだ層から始めた記録を読む (始めていないか, 形が合わなければ null) */
 function toBegun(value: unknown): BegunLayer | null {
@@ -357,7 +373,15 @@ function toBegun(value: unknown): BegunLayer | null {
   const layer = textOf(value.layer.name)
   return model === null || layer === null
     ? null
-    : { model, layer, left: textOf(value.left), unset: textOf(value.unset) }
+    : {
+        model,
+        layer,
+        left: textOf(value.left),
+        unset: textOf(value.unset),
+        used: typeof value.used === 'boolean' ? value.used : null,
+        drafted: value.drafted === true,
+        unused: textOf(value.unused),
+      }
 }
 
 function toThemeLink(value: unknown): ThemeLink | null {

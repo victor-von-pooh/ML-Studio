@@ -1,6 +1,7 @@
 import hashlib
 import os
 import shutil
+import time
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 import yaml
 from fastapi import HTTPException
+from ml_eda.media import list_files
 from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import (
     HELD,
@@ -26,8 +28,10 @@ from ml_studio.theme_folders import (
     REMEMBERED,
     FileKey,
     Remembered,
+    find_repeated,
     folder_contents,
     folder_digest,
+    is_stale,
     is_trained_on,
     link_files,
 )
@@ -1213,6 +1217,61 @@ def test_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert folder_digest(tmp_path / "empty") is None
     assert data_digest(str(tmp_path / "none")) is None
     assert data_digest("\0") is None
+
+
+def test_linked_folders(tmp_path: Path) -> None:
+    """
+    中のフォルダがリンクでも, 読み込みと, 問題に入れる写しと同じファイルを見て, 同じフォ
+    ルダには 1 度だけ入ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    real, mixed = tmp_path / "元", tmp_path / "混ざり"
+    write_images(real, range(8))
+    shutil.copytree(real / CLASSES[0], mixed / CLASSES[0])
+    (mixed / CLASSES[1]).symlink_to(real / CLASSES[1])
+    names = item_names(real)
+    assert folder_contents(mixed) == folder_contents(real)
+    assert find_repeated(mixed) is None
+
+    def read() -> set[str]:
+        # データの分析の段階の読み込みが並べるファイル
+        files = list_files(mixed, (".png",))
+        return {file.relative_to(mixed).as_posix() for file in files}
+
+    assert read() == names
+    shutil.copytree(mixed, tmp_path / "写し")
+    assert folder_digest(tmp_path / "写し") == folder_digest(mixed)
+    link_files(mixed, tmp_path / "置いた")
+    assert item_names(tmp_path / "置いた") == names
+    # リンクの先で足したファイルも, 替わったとみなす
+    limit = time.time() + 100
+    assert not is_stale(mixed, limit)
+    os.utime(real / CLASSES[1] / "0001.png", (limit + 1, limit + 1))
+    assert is_stale(mixed, limit)
+
+    # 隠れたリンクと, 先の無いリンクは見ない
+    (mixed / ".隠れた").symlink_to(real / CLASSES[0])
+    (mixed / "先の無い").symlink_to(tmp_path / "無い")
+    assert item_names(mixed) == names and find_repeated(mixed) is None
+
+    # 輪になったリンクでも終わる
+    (mixed / CLASSES[0] / "輪").symlink_to(mixed)
+    assert item_names(mixed) == read() == names
+    assert find_repeated(mixed) == f"{CLASSES[0]}/輪"
+    (mixed / CLASSES[0] / "輪").unlink()
+    # 2 つの名前が同じフォルダを指していると, 読み込みは片方だけを読む
+    (mixed / "別の名前").symlink_to(real / CLASSES[1])
+    assert len(item_names(mixed)) == len(read()) == len(names)
+    assert find_repeated(mixed) == "別の名前"
+    assert find_repeated(tmp_path / "無い") is None
 
 
 def test_unreadable_folder(tmp_path: Path) -> None:

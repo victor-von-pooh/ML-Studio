@@ -573,6 +573,35 @@ def is_other_choice(evaluation: Evaluation, used: Evaluation) -> bool:
     return other
 
 
+def can_remake(
+    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+) -> bool:
+    """
+    問いの今の問題を消したら, 同じ問いから問題を作り直せるかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    again: bool
+        まだ答えておらず, 引き継ぐ元が残っているか, 引き継がずに作り直せれば True
+    """
+    known = known_problems(theme, names)
+    again = (
+        question.latest() is None
+        and problem_start(theme, question, known) is not None
+    )
+
+    return again
+
+
 def next_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
 ) -> list[dict[str, Any]]:
@@ -713,7 +742,8 @@ def question_view(
     view.update(source_view(theme, question, names))
     view["next_choices"] = next_view(theme, question, names)
     view["layers"] = layer_starts(theme, question, names)
-    view["begun"] = begun_view(question, filled)
+    again = can_remake(theme, question, names)
+    view["begun"] = begun_view(question, filled, again)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -862,7 +892,9 @@ def theme_links(
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
                 "uncarried_settings": question.uncarried_settings,
-                "begun": begun_view(question, filled),
+                "begun": begun_view(
+                    question, filled, can_remake(theme, question, names)
+                ),
                 "next": {
                     "question": after[0].id,
                     "text": after[0].text,

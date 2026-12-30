@@ -5,14 +5,16 @@
 層の番号を覚えて入れ直さなくてよいようにする
 """
 
+import asyncio
 import logging
 from collections.abc import Collection, Mapping
 from typing import Any, NamedTuple, Optional
 
-from ml_quest import load_problem
+from ml_quest import METHOD_NAMES, load_problem
+from ml_quest.questions import BASED_METHODS, BASED_TEXT, PART
 from starlette.concurrency import run_in_threadpool
 
-from ml_studio.stages import StageError
+from ml_studio.stages import StageClient, StageError, dicts, text
 from ml_studio.theme_columns import ProblemRows
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_held import (
@@ -24,8 +26,8 @@ from ml_studio.theme_held import (
     left_text,
     told_passed,
 )
-from ml_studio.theme_pairs import problem_place
-from ml_studio.theme_problems import ThemeProblems
+from ml_studio.theme_pairs import problem_place, repeated_place
+from ml_studio.theme_problems import ThemeProblems, layer_base
 from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
     Begun,
@@ -47,6 +49,9 @@ LOGGER = logging.getLogger(__name__)
 
 # 問題の設定のファイルの, 元にする公開のモデルの項目 (ML-Quest が書く)
 BASE_KEY = "base"
+
+# 問題の設定の, 作り方の問い
+METHOD_KEY = f"{PART}.method"
 
 # 選んだ層が, 前提の答えからなくなっているときの文
 LOST_LAYER = (
@@ -71,14 +76,39 @@ UNCHECKED_DATA = (
     "層を測ったデータから、評価に使う分を除けたと言えないので、問題には入れていませ"
     "ん。学習に使うデータを、問題の設定で入れてください。"
 )
+REPEATED_DATA = (
+    "層を測ったデータの中に、同じフォルダを 2 度指すリンク ({}) があります。測ったとき"
+    "と、問題に写したときで数が変わって比べられないので、問題には入れていません。学習に"
+    "使うデータを、問題の設定で入れてください。"
+)
 # 入れられなかったことに添える, 段階が返したか, 除くときに分かった理由
 REASON = "理由: {}"
 
-# 選んだモデルと層を, 問題の設定に書けなかった理由
-UNWRITTEN = (
-    "選んだモデルと層を、問題の設定に書けませんでした。モデルの作成・選定の段階で、"
-    "モデルの名前と層の番号を入れてください。"
+# 選んだモデルと層を, 問題の設定に書けなかったことの文
+UNWRITTEN = "選んだモデルと層を、問題の設定に書けませんでした。"
+# それに続ける, 直し方. 問題の設定の画面にはモデルと層を書く所が無いので, 問題を作り直し
+# てもらう. もう答えたか, 引き継いだ前の問題が消えていて作り直せなければ, 次の問いで選び
+# 直してもらう
+MAKE_AGAIN = (
+    "この問題を消してから、テーマの画面の「この問いの問題を作る」で、もう一度この層を選ん"
+    "で作り直してください。"
 )
+PICK_AGAIN = (
+    "この層からモデルを組むには、答えを確定した後に次の問いを足して、その問いの問題を作"
+    "るときに、もう一度この層を選んでください。"
+)
+
+# 書いたモデルと層を, 今の問題の設定では使わないことの文. 「モデルの名前と層の番号は、問
+# 題の設定に入れてありますが、」に続ける
+OTHER_METHOD = "今の作り方「{}」では使いません。"
+NO_METHOD = "作り方を選んでいないので、使うかはまだ決まっていません。"
+CHOOSE_METHOD = (
+    "使うには、問題の設定の「{}」で、"
+    + BASED_TEXT
+    + "のどれかを選んでください。"
+)
+OTHER_REASON = "今の問題の設定では使いません。{}。"
+UNDECIDED = "使うかどうかは、入れるデータと、残りの問いの答えで決まります。"
 
 
 # 問いの問題を作るときに送る項目. layer を送ると, その層からモデルを組む問題にする
@@ -105,20 +135,42 @@ class Placed(NamedTuple):
     known: Optional[frozenset[str]] = None
 
 
+class Use(NamedTuple):
+    """
+    問題の設定に書いたモデルと層を, 今の問題の設定で使うか
+
+    Attributes
+    ----------
+    used: Optional[bool]
+        モデルの雛形が, その層から組むものになるか. 分からなければ None
+    drafted: bool
+        データの分析の手順の下書きも, その層に合わせて作るか
+    unused: Optional[str]
+        使わない理由と, 使うために選ぶもの. used が False のときだけある
+    """
+
+    used: Optional[bool] = None
+    drafted: bool = False
+    unused: Optional[str] = None
+
+
 class Filled(NamedTuple):
     """
-    始めたときに入れられなかったものが, その後で問題に入ったか
+    選んだ層から始めた問題の, 今の様子
 
     Attributes
     ----------
     data: bool
-        問題にデータがあるか
+        始めたときに入れられなかったデータが, その後で問題に入ったか
     base: bool
-        問題の設定に, 元にする公開のモデルがあるか
+        始めたときに書けなかったとしたモデルと層が, 問題の設定にあるか
+    use: Use
+        問題の設定に書いたモデルと層を使うか
     """
 
     data: bool = False
     base: bool = False
+    use: Use = Use()
 
 
 class ChosenLayer(NamedTuple):
@@ -200,7 +252,7 @@ def layer_starts(
 
 
 def begun_view(
-    question: Question, filled: Mapping[str, Filled]
+    question: Question, filled: Mapping[str, Filled], again: bool
 ) -> Optional[dict[str, Any]]:
     """
     選んだ層から始めた記録を, 画面に返す形にする関数
@@ -211,38 +263,124 @@ def begun_view(
         テーマの中の問い
     filled: Mapping[str, Filled]
         read_filled の値
+    again: bool
+        今の問題を消したら, この問いから問題を作り直せるか
 
     Returns
     ----------
     view: Optional[dict[str, Any]]
-        記録の項目. 入れられなかった理由 (left と unset) は, その後で問題に入っていれば
-        None. 選んだ層から始めていなければ None
+        記録の項目に, Use の項目 (used, drafted, unused) を足したもの. 入れられなかった
+        理由 (left と unset) は, その後で問題に入っていれば None. unset には直し方を続け
+        る. 選んだ層から始めていなければ None
     """
     if question.begun is None:
         return None
-    data, base = filled.get(question.problem or "", Filled())
+    data, base, use = filled.get(question.problem or "", Filled())
     view = question.begun.model_dump(mode="json")
     if data:
         view["left"] = None
     if base:
         view["unset"] = None
+    elif view["unset"] is not None:
+        view["unset"] += MAKE_AGAIN if again else PICK_AGAIN
+        # (書いてあっても, 前の問題から引き継いだ別の層)
+        use = Use()
+    view.update(use._asdict())
 
     return view
 
 
-def has_base(place: str) -> bool:
+def read_use(view: Mapping[str, Any]) -> Use:
     """
-    問題の設定のファイルに, 元にする公開のモデルが書いてあるかを返す関数
+    問題の設定に書いたモデルと層を, 今の問題の設定で使うかを読む関数
+
+    Parameters
+    ----------
+    view: Mapping[str, Any]
+        問題の設定の段階の GET /problems/{識別子} の値. base の example は, その層から組
+        む雛形の名前で, 使わなければ None. 段に分けた問題では, 段ごとの base を見る
+
+    Returns
+    ----------
+    use: Use
+        使うか. 段階が base を返さなければ, 分からないとする
+    """
+    parts = dicts(view.get("parts")) or (view,)
+    bases = dicts([part.get(BASE_KEY) for part in parts])
+    if not bases:
+        return Use()
+    chosen = [base for base in bases if text(base.get("example"))]
+    if chosen:
+        drafted = any(base.get("drafted") is True for base in chosen)
+        return Use(True, drafted)
+    use = Use(False, unused=unused_text(view, text(bases[0].get("text"))))
+
+    return use
+
+
+def unused_text(view: Mapping[str, Any], name: Optional[str]) -> str:
+    """
+    問題の設定に書いたモデルと層を使わない理由と, 使うために選ぶものを文にする関数
+
+    Parameters
+    ----------
+    view: Mapping[str, Any]
+        問題の設定の段階の GET /problems/{識別子} の値
+    name: Optional[str]
+        段階が返した, モデルと層の言い方 (base の text)
+
+    Returns
+    ----------
+    words: str
+        文. 作り方を選べば使えるなら, 選ぶ問いと答えの名前. ほかの訳なら, 段階の確認の文
+    """
+    messages = [
+        text(item.get("message")) or "" for item in dicts(view.get("findings"))
+    ]
+    reason = next((item for item in messages if name and name in item), None)
+    if reason is not None and BASED_TEXT not in reason:
+        # (データの種類が違うなど, 作り方を選び直しても使えない)
+        return OTHER_REASON.format(reason.rstrip("。"))
+    asked = next(
+        (
+            item
+            for item in dicts(view.get("questions"))
+            if item.get("id") == METHOD_KEY
+        ),
+        None,
+    )
+    method = text(asked.get("value")) if asked else None
+    title = text(asked.get("title")) if asked else None
+    if title is None or method in BASED_METHODS:
+        return UNDECIDED
+    now = (
+        NO_METHOD
+        if method is None
+        else OTHER_METHOD.format(METHOD_NAMES.get(method, method))
+    )
+    words = f"{now}{CHOOSE_METHOD.format(title)}"
+
+    return words
+
+
+def has_base(place: str, begun: Begun) -> bool:
+    """
+    問題の設定のファイルに, 選んだモデルと層が書いてあるかを返す関数
+
+    前の問題から引き継いだ問題には, 前に選んだ別の層が残っていることがあるので, 書いてあ
+    るものが, 書こうとしたものと同じかまで見る
 
     Parameters
     ----------
     place: str
         problem.yaml の場所
+    begun: Begun
+        選んだ層から始めた記録
 
     Returns
     ----------
     has: bool
-        書いてあれば True. 無いか, ファイルを読めなければ False
+        書いてあれば True. 無いか, 別のモデルか層か, ファイルを読めなければ False
     """
     try:
         problem = load_problem(place)
@@ -250,7 +388,12 @@ def has_base(place: str) -> bool:
         # (手で直したファイルでは, 決まった例外にならない)
         LOGGER.warning("元にする公開のモデルを読めません: %s", error)
         return False
-    has = bool(mapping(problem.get(BASE_KEY)))
+    base = mapping(problem.get(BASE_KEY))
+    # (決まっていない項目は, 段階が書かない)
+    has = all(
+        base.get(key) == value
+        for key, value in layer_base(begun.model, begun.layer).items()
+    )
 
     return has
 
@@ -373,6 +516,10 @@ async def place_measured(
         問いに残す記録
     """
     given, held = source.data, every_evaluation(theme)
+    repeated = await run_in_threadpool(repeated_place, given)
+    if repeated is not None:
+        words = REPEATED_DATA.format(repeated)
+        return Placed(words[:MAX_TEXT_CHARS])
     cleared: Optional[Cleared] = None
     passed: Optional[Passed] = None
     if held:
@@ -468,11 +615,52 @@ async def begin_from_layer(
     return begun, placed
 
 
+async def read_problem_now(
+    stages: StageClient, problem: str, begun: Begun
+) -> Filled:
+    """
+    選んだ層から始めた問題の, 今の様子を読む関数
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階を呼ぶもの
+    problem: str
+        問題の識別子
+    begun: Begun
+        選んだ層から始めた記録
+
+    Returns
+    ----------
+    filled: Filled
+        今の様子. 段階が答えないか問題を読めなければ, 入れられなかったものは入っていない
+        とし, 使うかは分からないとする
+    """
+    data = base = False
+    use = Use()
+    try:
+        view = mapping(await stages.get("problem", f"/problems/{problem}"))
+        data = problem_file(view) is not None
+        use = read_use(view)
+        if begun.unset:
+            place = await problem_place(stages, problem)
+            base = await run_in_threadpool(has_base, place, begun)
+    except StageError as error:
+        LOGGER.warning(
+            "選んだ層から始めた問題 %s を読めません (状態 %s)",
+            problem,
+            error.status,
+        )
+    filled = Filled(data, base, use)
+
+    return filled
+
+
 async def read_filled(
     problems: ThemeProblems, theme: Theme, names: Optional[Collection[str]]
 ) -> dict[str, Filled]:
     """
-    選んだ層から始めたときに入れられなかったものが, その後で問題に入ったかを読む関数
+    テーマの, 選んだ層から始めた問題の今の様子を読む関数
 
     Parameters
     ----------
@@ -486,34 +674,22 @@ async def read_filled(
     Returns
     ----------
     filled: dict[str, Filled]
-        入れられなかったものがある問題の識別子から, 入ったかへの表. 段階が答えないか問
-        題を読めなければ, 入っていないものとする
+        選んだ層から始めた問題の識別子から, read_problem_now の値への表
     """
-    asked = [
-        (item.problem, item.begun)
+    asked = {
+        item.problem: item.begun
         for item in theme.questions
         if item.begun is not None
         and item.problem is not None
         and item.problem in (names or ())
-        and (item.begun.left or item.begun.unset)
-    ]
+    }
     stages = problems.owner.for_request(problems.seconds)
-    filled = {}
-    for problem, begun in asked:
-        data = base = False
-        try:
-            if begun.left:
-                view = await stages.get("problem", f"/problems/{problem}")
-                data = problem_file(mapping(view)) is not None
-            if begun.unset:
-                place = await problem_place(stages, problem)
-                base = await run_in_threadpool(has_base, place)
-        except StageError as error:
-            LOGGER.warning(
-                "問題 %s に後から入ったものを読めません (状態 %s)",
-                problem,
-                error.status,
-            )
-        filled[problem] = Filled(data, base)
+    found = await asyncio.gather(
+        *(
+            read_problem_now(stages, problem, begun)
+            for problem, begun in asked.items()
+        )
+    )
+    filled = dict(zip(asked, found, strict=True))
 
     return filled

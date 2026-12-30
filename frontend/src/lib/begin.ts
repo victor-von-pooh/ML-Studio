@@ -6,6 +6,7 @@ import {
   orderOf,
   runsPolicies,
   sourceEvaluation,
+  unusedText,
   wordsOf,
   type LayerStart,
   type Question,
@@ -121,7 +122,8 @@ export const chosenBegin = (options: BeginOption[], choice: BeginChoice): BeginO
   options.find((item) => item.key === choice) ?? options[0] ?? null
 
 /**
- * 選んだ層から始めた問いのカードに出す文 (何から始めたかと, まだ入っていないものと理由)
+ * 選んだ層から始めた問いのカードに出す文 (何から始めたかと, まだ入っていないものと理由と, 層を使わない理由).
+ * 層を使わずに学習したモデルの結果を, その層から組んだものとして読まないようにする
  *
  * @param theme - テーマ
  * @param question - テーマの中の問い
@@ -135,7 +137,8 @@ export function begunNotes(
   const all = theme.questions.flatMap((item) => item.begun ?? [])
   const data = measuredName(theme, all, begun)
   const from = `${layerText(begun)} から始めた問題です。この層は、データ (${data}) で測って選びました。`
-  return [from, begun.left, begun.unset].filter((text) => text !== null)
+  const unused = begun.unused === null ? null : unusedText(begun.unused)
+  return [from, begun.left, begun.unset ?? unused].filter((text) => text !== null)
 }
 
 /** 選んだ層を, 問題を作る API に送る形にする (層を使わなければ null) */

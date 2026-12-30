@@ -1093,6 +1093,23 @@ class Begun(LayerStart):
     left: OptionalText = None
     unset: OptionalText = None
 
+    def is_blank(self) -> bool:
+        """
+        前の問題から引き継がずに作った問題かを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        blank: bool
+            引き継いでいなければ True. 層を測ったデータは, 引き継がない問題にだけ入れる
+        """
+        blank = self.placed or self.left is not None
+
+        return blank
+
 
 # 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
 # だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く.

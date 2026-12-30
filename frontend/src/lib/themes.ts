@@ -333,9 +333,19 @@ export interface Begun extends LayerStart {
   placed: boolean
   /** データを入れられなかった理由 (入れたか, その後で問題にデータが入れば null) */
   left: string | null
-  /** モデルと層を, 問題の設定に書けなかった理由 (書けたか, その後で書いてあれば null) */
+  /** モデルと層を, 問題の設定に書けなかったことと直し方 (書けていれば null) */
   unset: string | null
+  /** モデルの雛形が, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
+  used: boolean | null
+  /** データの分析の手順の下書きも, その層に合わせて作るか */
+  drafted: boolean
+  /** 層を使わない理由と, 使うために選ぶもの (`used` が false のときだけある) */
+  unused: string | null
 }
+
+/** 問題の設定に書いた層を, 今の問題の設定では使わないことの文 */
+export const unusedText = (unused: string): string =>
+  `モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`
 
 /** 層の呼び方 (「someone/speech の層 8」) */
 export const layerText = ({ model, layer }: Pick<StartLayer, 'model' | 'layer'>): string =>

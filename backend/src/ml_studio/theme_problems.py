@@ -83,6 +83,34 @@ THEME_ONLY = (
 )
 
 
+def layer_base(model: LayerModel, layer: LayerPick) -> dict[str, Any]:
+    """
+    公開のモデルと層を, 問題の設定に書く, 元にする公開のモデルの形にする関数
+
+    Parameters
+    ----------
+    model: LayerModel
+        公開のモデル
+    layer: LayerPick
+        選んだ層
+
+    Returns
+    ----------
+    base: dict[str, Any]
+        kind, name, revision, layer, rate. 決まっていない項目は None. 測ったときと同じ重み
+        を読むように, revision は, 分かっていれば変更の番号にする
+    """
+    base = {
+        "kind": model.kind,
+        "name": model.name,
+        "revision": model.commit or model.revision,
+        "layer": layer.layer,
+        "rate": model.rate if model.kind == "audio" else None,
+    }
+
+    return base
+
+
 def problem_name(question: Question) -> str:
     """
     問いの文から, 問題の名前を作る関数
@@ -171,7 +199,8 @@ def problem_start(
     (asked_evaluation). 引き継ぐ評価が無いか, 問題が 1 つも作られていなければ, 新しい
     問題を作る. 答えた後に問題を外した問いも, 作られたことがあるとみなす. 新しい問題に
     は, 評価に使う行を除かずに入れられるため. 別のものを測ると選んでいれば, 評価は決め
-    ずに, 前提の問題から始める
+    ずに, 前提の問題から始める. 選んだ層から, 引き継がずに始めた問題が, 答える前に消え
+    た問いでは, 引き継ぐ元が無くても, 同じように新しい問題を作り直せる
 
     Parameters
     ----------
@@ -200,7 +229,13 @@ def problem_start(
     inherited = renewed_inherited(theme, question, names)
     fresh = question.model_copy(update={"inherited": inherited})
     source = source_problem(theme, fresh, names)
-    start = Start(source, evaluation) if source is not None else None
+    again = (
+        question.begun is not None
+        and question.begun.is_blank()
+        and question.latest() is None
+    )
+    fits = source is not None or again
+    start = Start(source, evaluation) if fits else None
 
     return start
 
@@ -547,15 +582,11 @@ class ThemeProblems:
         StageError
             段階が受け取らないか, 答えない場合
         """
-        # 測ったときと同じ重みを読むように, 分かっていれば変更の番号を書く
         base = {
-            "kind": model.kind,
-            "name": model.name,
-            "revision": model.commit or model.revision,
-            "layer": layer.layer,
+            key: value
+            for key, value in layer_base(model, layer).items()
+            if value is not None
         }
-        if model.rate is not None:
-            base["rate"] = model.rate
         stages = self.owner.for_request(self.seconds)
         await stages.put(
             "problem", f"/problems/{problem}/base", {"base": base}

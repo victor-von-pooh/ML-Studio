@@ -308,7 +308,8 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
 
   it('問題を始めた層が選び直された問いは, どの層から始め, どの問いの答えと違うかを出す', () => {
     const { target: _, ...layer } = startLayerOf()
-    const begun = { ...layer, conclusion: 1, placed: true, left: null, unset: null }
+    const use = { used: true, drafted: true, unused: null }
+    const begun = { ...layer, conclusion: 1, placed: true, left: null, unset: null, ...use }
     const question = secondOf({ marks: [{ target: 'begun', id: FIRST }], begun })
     expect(reviewTexts(themeOf(), question, names)).toEqual([
       'この問いの問題は someone/speech の層 8 から始めましたが、1 つ目の問いの今の答えでは選んでいません。',

@@ -36,6 +36,7 @@ from ml_studio.theme_folders import (
     DATASET_FILE,
     READERS,
     contents_digest,
+    find_repeated,
     folder_contents,
     is_folder,
     is_trained_on,
@@ -214,6 +215,34 @@ def data_items(data: EvaluationData) -> set[str]:
     )
 
     return digests
+
+
+def repeated_place(data: EvaluationData) -> Optional[str]:
+    """
+    データのフォルダの中から, 同じフォルダを 2 度目に指しているリンクを探す関数
+
+    Parameters
+    ----------
+    data: EvaluationData
+        データ
+
+    Returns
+    ----------
+    name: Optional[str]
+        find_repeated の値. フォルダのデータでなければ None
+    """
+    if not is_folder(data.source):
+        return None
+    pair = pair_of(data)
+    folders = (
+        (pair.images, pair.masks)
+        if pair
+        else (Path(data.source).expanduser(),)
+    )
+    found = (find_repeated(folder) for folder in folders)
+    name = next((item for item in found if item is not None), None)
+
+    return name
 
 
 def stem_of(name: str, suffix: str = "") -> str:

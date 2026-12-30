@@ -10,9 +10,11 @@ import pytest
 import yaml
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from ml_quest import METHOD_NAMES
+from ml_quest.questions import BASED_METHODS, BASED_TEXT
 from test_answers import CONCLUSION, PROBLEM
 from test_measures import sent_evidence
-from test_theme_folders import item_names, write_images
+from test_theme_folders import CLASSES, item_names, write_images
 from test_theme_layers import ASKED as MEASURED
 from test_theme_layers import (
     BUNDLE,
@@ -28,23 +30,34 @@ from test_themes import marks, premise
 
 from ml_studio.stages import StageClient, StageError
 from ml_studio.theme_begin import (
+    CHOOSE_METHOD,
     HELD_DATA,
     LOST_LAYER,
+    MAKE_AGAIN,
+    METHOD_KEY,
+    NO_METHOD,
+    OTHER_METHOD,
+    OTHER_REASON,
+    PICK_AGAIN,
     REASON,
+    REPEATED_DATA,
     UNCHECKED_DATA,
+    UNDECIDED,
     UNPLACED,
     UNREAD_DATA,
     UNWRITTEN,
+    read_use,
     unplaced_text,
 )
-from ml_studio.theme_columns import WRITING_PREFIX
+from ml_studio.theme_columns import WRITING_PREFIX, ProblemRows
 from ml_studio.theme_held import (
     LEFT_IN,
     LOST_HELD,
     UNKNOWN_HELD,
     UNSURE_HELD,
+    drop_folder,
 )
-from ml_studio.theme_pairs import MASKS_OPTION
+from ml_studio.theme_pairs import MASKS_OPTION, repeated_place
 from ml_studio.theme_problems import MAKE_SECONDS, ThemeProblems
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -59,6 +72,9 @@ PICK = {"name": "層 12", "node": None, "layer": 12}
 
 # 一番良い層
 BEST = {"name": "層 8", "node": None, "layer": 8}
+
+# 問題の設定の画面に出る, 作り方の問いの名前
+METHOD_TITLE = "どう作りますか (作り方)"
 
 # 評価を直に書いたテーマの, 評価の名前と識別子
 HAND_NAME = "前からある評価"
@@ -88,8 +104,13 @@ class Beginning(Opening):
     def __init__(self, directory: Path):
         # 層ごとに測る推論の段階の代わりと, 問題に書かれた元のモデルと層と, 問題の設定
         # の段階が操作を受けたときに 1 度だけ割り込む操作
+        # methods は, 問題ごとの作り方の答え, reasons は, 作り方のほかに, モデルと層を使
+        # わない訳, recipes は, 手順を反映した問題
         self.stage = LayerStage()
         self.bases: dict[str, Any] = {}
+        self.methods: dict[str, str] = {}
+        self.reasons: dict[str, str] = {}
+        self.recipes: set[str] = set()
         self.hooks: dict[str, Callable[[], object]] = {}
         super().__init__(directory)
 
@@ -160,8 +181,8 @@ class Beginning(Opening):
 
     def problem_stage(self) -> FastAPI:
         """
-        元のモデルと層を書けて, 空の問題にデータがあるとは答えない, 問題の設定の段階の
-        代わりを作る関数
+        元のモデルと層を書けて, 次の問題に引き継ぎ, 使うかを答え, 空の問題にデータがあ
+        るとは答えない, 問題の設定の段階の代わりを作る関数
 
         Parameters
         ----------
@@ -173,32 +194,123 @@ class Beginning(Opening):
             段階の API
         """
         stage = super().problem_stage()
+
+        def replaced(path: str, method: str) -> Callable[..., Any]:
+            before = next(
+                route
+                for route in stage.routes
+                if isinstance(route, APIRoute)
+                and route.path == path
+                and method in (route.methods or ())
+            )
+            stage.router.routes.remove(before)
+            return before.endpoint
+
         path = "/problems/{problem}"
-        before = next(
-            route
-            for route in stage.routes
-            if isinstance(route, APIRoute)
-            and route.path == path
-            and "GET" in (route.methods or ())
-        )
-        stage.router.routes.remove(before)
+        read, copy = replaced(path, "GET"), replaced(f"{path}/next", "POST")
 
         @stage.get(path)
         def view(problem: str) -> dict[str, Any]:
-            found: dict[str, Any] = before.endpoint(problem)
+            found: dict[str, Any] = read(problem)
             if problem != PROBLEM and "data" not in self.problems[problem]:
                 blank = {"id": "data.source", "value": None}
                 found["questions"] = [*found["questions"], blank]
-            return found
+            return {**found, **self.based(problem, found["questions"])}
+
+        @stage.post(f"{path}/next", status_code=201)
+        async def make(problem: str, body: dict[str, Any]) -> dict[str, Any]:
+            made: dict[str, Any] = await copy(problem, body)
+            file = Path(self.file_of(problem))
+            if file.exists():
+                self.keep_file(made["id"], file.read_text("utf-8"))
+            return made
 
         @stage.put("/problems/{problem}/base")
         def write_base(problem: str, body: dict[str, Any]) -> dict[str, Any]:
             self.guard("base")
             self.owned(problem)
             self.bases[problem] = body["base"]
+            content = {"format_version": 1, "base": body["base"]}
+            self.keep_file(problem, yaml.safe_dump(content))
             return body
 
         return stage
+
+    def keep_file(self, problem: str, content: str) -> None:
+        """
+        問題の設定のファイルを書く関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        content: str
+            書く中身
+
+        Returns
+        ----------
+        None
+        """
+        file = Path(self.file_of(problem))
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, "utf-8")
+
+    def based(
+        self, problem: str, asked: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """
+        問題に書いてあるモデルと層を, 使うかと一緒に, 本物の段階と同じ形で返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        asked: list[dict[str, Any]]
+            問題の設定の問い
+
+        Returns
+        ----------
+        found: dict[str, Any]
+            base, findings, questions. モデルと層が書いてなければ空
+        """
+        file = Path(self.file_of(problem))
+        base = yaml.safe_load(file.read_text()) if file.exists() else {}
+        base = base.get("base")
+        if base is None:
+            return {}
+        method = self.methods.get(problem)
+        name = f"{base['name']} の {base['layer']} 番目の層の後"
+        reason = self.reasons.get(problem)
+        used = reason is None and method in BASED_METHODS
+        if reason is None and method is None:
+            reason = f"作り方で{BASED_TEXT}のどれかを選ぶと使います"
+        elif reason is None and not used:
+            label = METHOD_NAMES[str(method)]
+            reason = (
+                f"作り方が「{label}」なので、使いません。使うなら、{BASED_TEXT}"
+                "のどれかを選んでください"
+            )
+        told = f"元にする公開のモデル ({name}) は、{reason}"
+        view = {
+            "text": name,
+            "revision": base.get("revision"),
+            "kind_name": "音声",
+            "example": "pretrained_layer_audio_classifier" if used else None,
+            "drafted": used and problem not in self.recipes,
+        }
+        found = {
+            "base": view,
+            "findings": [
+                {"id": "data.source", "message": "データを入れてください"},
+                *([] if used else [{"id": METHOD_KEY, "message": told}]),
+            ],
+            "questions": [
+                *asked,
+                {"id": METHOD_KEY, "title": METHOD_TITLE, "value": method},
+            ],
+        }
+
+        return found
 
     def measure(
         self,
@@ -419,6 +531,29 @@ class Beginning(Opening):
 
         return dict(self.themes()[0])
 
+    def measured_on(self, source: Path) -> dict[str, Any]:
+        """
+        層ごとに測ったデータを, 画面で場所だけを書いたフォルダに替える関数
+
+        Parameters
+        ----------
+        source: Path
+            フォルダ
+
+        Returns
+        ----------
+        theme: dict[str, Any]
+            替えたテーマ
+        """
+        file, record = self.record()
+        # 層ごとに測る欄は, 場所だけを書くと, 読み方を空のまま送る
+        written = {"source": str(source), "loader": None, "options": None}
+        for item in record["questions"][0]["conclusions"][-1]["evidence"]:
+            item["numbers"]["source"]["data"] = written
+        file.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+
+        return dict(self.themes()[0])
+
     def placed(self, problem: str) -> set[tuple[str, ...]]:
         """
         問題に入ったデータの行を読む関数
@@ -594,6 +729,10 @@ def test_begin_from_layer(answers: Beginning) -> None:
         "placed": True,
         "left": None,
         "unset": None,
+        # 作り方をまだ選んでいない
+        "used": False,
+        "drafted": False,
+        "unused": NO_METHOD + CHOOSE_METHOD.format(METHOD_TITLE),
     }
     # 評価がまだ無ければ, 除く行も, 知らせることも無い
     assert made["passed"] is None and made["marks"] == []
@@ -691,7 +830,7 @@ def test_layer_after_model(answers: Beginning) -> None:
     ("fail", "left", "unset"),
     [
         ("data", UNPLACED + REASON.format("答えない段階"), None),
-        ("base", None, UNWRITTEN),
+        ("base", None, UNWRITTEN + MAKE_AGAIN),
     ],
 )
 def test_partly_filled(
@@ -882,13 +1021,7 @@ def test_folder_without_loader(answers: Beginning, tmp_path: Path) -> None:
     write_images(held, range(6))
     _, question = answers.find()
     answers.judged(str(held))
-    file, record = answers.record()
-    # 層ごとに測る欄は, 場所だけを書くと, 読み方を空のまま送る
-    written = {"source": str(voices), "loader": None, "options": None}
-    for item in record["questions"][0]["conclusions"][-1]["evidence"]:
-        item["numbers"]["source"]["data"] = written
-    file.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
-    (theme,) = answers.themes()
+    theme = answers.measured_on(voices)
     made = answers.begin_with(theme, question)["questions"][-1]
     problem = made["problem"]["id"]
     left = item_names(answers.problems[problem]["data"]["source"])
@@ -905,6 +1038,338 @@ def test_folder_without_loader(answers: Beginning, tmp_path: Path) -> None:
     told = made["begun"]["left"]
     assert told == UNCHECKED_DATA + REASON.format(worded(reason, "件"))
     assert told != UNCHECKED_DATA + REASON.format(reason)
+
+
+@pytest.mark.parametrize("where", ["linked", "real", "evaluation"])
+def test_linked_class(answers: Beginning, tmp_path: Path, where: str) -> None:
+    """
+    測ったデータか評価のデータの, 中のフォルダがリンクでも, 評価に使うファイルだけを除
+    き, ほかのファイルは全て入れることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+    where: str
+        評価に使うファイルのある所 (linked は, 測ったデータの中のリンクのフォルダ, real
+        は, 測ったデータの中のただのフォルダ, evaluation は, 評価のデータの中のリンクの
+        フォルダ)
+
+    Returns
+    ----------
+    None
+    """
+    whole, voices, held = (tmp_path / name for name in ("元", "声", "評価"))
+    write_images(whole, range(40))
+    for name in CLASSES:
+        linked = name == CLASSES[1] and where != "evaluation"
+        if linked:
+            (voices / name).symlink_to(whole / name)
+        else:
+            shutil.copytree(whole / name, voices / name)
+    used = CLASSES[0] if where == "real" else CLASSES[1]
+    apart = (tmp_path / "別の所" if where == "evaluation" else held) / used
+    apart.mkdir(parents=True)
+    for file in sorted((whole / used).iterdir())[:3]:
+        shutil.copy(file, apart)
+    if where == "evaluation":
+        held.mkdir()
+        (held / used).symlink_to(apart)
+    _, question = answers.find()
+    answers.judged(str(held))
+    theme = answers.measured_on(voices)
+    made = answers.begin_with(theme, question)["questions"][-1]
+    problem = made["problem"]["id"]
+    left = item_names(answers.problems[problem]["data"]["source"])
+    taken = {f"{used}/{file.name}" for file in apart.iterdir()}
+    assert len(taken) == 3
+    assert left == item_names(whole) - taken
+    assert made["passed"]["dropped_rows"] == 3
+    assert (made["passed"]["left"], made["begun"]["left"]) == (None, None)
+
+
+@pytest.mark.parametrize("judged", [True, False])
+def test_same_folder_twice(
+    answers: Beginning, tmp_path: Path, judged: bool
+) -> None:
+    """
+    測ったデータの中の 2 つの名前が同じフォルダを指していると, 測ったときと数がそろわな
+    いので, 入れずに理由を残すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+    judged: bool
+        評価に使うデータがあるか
+
+    Returns
+    ----------
+    None
+    """
+    voices, held = tmp_path / "声", tmp_path / "評価の声"
+    write_images(voices, range(40))
+    write_images(held, range(6))
+    (voices / "別の名前").symlink_to(voices / CLASSES[0])
+    _, question = answers.find()
+    if judged:
+        answers.judged(str(held))
+    theme = answers.measured_on(voices)
+    made = answers.begin_with(theme, question)["questions"][-1]
+    assert made["begun"]["left"] == REPEATED_DATA.format("別の名前")
+    assert (made["begun"]["placed"], made["passed"]) == (False, None)
+    assert "data" not in answers.problems[made["problem"]["id"]]
+
+    # 引き継ぐデータでも, 片方の名前だけを残すことはしない
+    data = EvaluationData(source=str(voices))
+    rows = ProblemRows(data, "", ())
+    used = EvaluationData(source=str(held))
+    with pytest.raises(ValueError, match="別の名前"):
+        drop_folder(rows, used, tmp_path / "残り")
+    # 組のフォルダでは, 画像と領域のどちらも見る
+    pairs = tmp_path / "組"
+    for name in ("images", "masks"):
+        write_images(pairs / name, range(4))
+    paired = EvaluationData(source=str(pairs))
+    assert repeated_place(paired) is None
+    (pairs / "masks" / "別の名前").symlink_to(pairs / "masks" / CLASSES[0])
+    assert repeated_place(paired) == "別の名前"
+
+
+def test_layer_is_used(answers: Beginning) -> None:
+    """
+    書いたモデルと層を, 今の問題の設定で使うかを読み, 使わなければ理由と, 使うために選ぶ
+    ものを返すことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme, question = answers.find()
+    made = answers.begin_with(theme, question)["questions"][-1]
+    problem = made["problem"]["id"]
+
+    def told() -> tuple[Any, ...]:
+        (seen,) = answers.themes()
+        begun = seen["questions"][-1]["begun"]
+        assert answers.link(problem)["begun"] == begun
+        assert (begun["left"], begun["unset"]) == (None, None)
+        return begun["used"], begun["drafted"], begun["unused"]
+
+    choose = CHOOSE_METHOD.format(METHOD_TITLE)
+    assert told() == (False, False, NO_METHOD + choose)
+    answers.methods[problem] = "scratch"
+    unused = OTHER_METHOD.format("一から学習") + choose
+    assert told() == (False, False, unused)
+    assert unused == (
+        "今の作り方「一から学習」では使いません。使うには、問題の設定の「どう作ります"
+        "か (作り方)」で、「既製の特徴の上に頭だけ学習」「一部を微調整」「全体を微調整」"
+        "のどれかを選んでください。"
+    )
+    answers.methods[problem] = "head"
+    assert told() == (True, True, None)
+    answers.recipes = {problem}
+    assert told() == (True, False, None)
+    # 作り方を選び直しても使えない訳では, 選び直すようには書かない
+    answers.reasons[problem] = "音声のモデルなので、入れたデータでは使いません"
+    used, drafted, words = told()
+    assert (used, drafted) == (False, False)
+    assert words.startswith(OTHER_REASON.split("{")[0])
+    assert words.endswith(f"{answers.reasons[problem]}。")
+    assert BASED_TEXT not in words
+    # 段階が答えないか, 記録を返さなければ, 分からないとする
+    answers.fail = {"view"}
+    assert told() == (None, False, None)
+    answers.fail = set()
+    Path(answers.file_of(problem)).unlink()
+    assert told() == (None, False, None)
+
+
+def test_read_use() -> None:
+    """
+    段に分けた問題では, どれかの段で使えば使うとし, 訳も作り方も読めなければ, 使うかはま
+    だ決まらないとすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    idle = {"text": "モデルの層", "example": None, "drafted": False}
+    used = {**idle, "example": "雛形", "drafted": True}
+    whole: dict[str, Any] = {"base": None, "findings": [], "questions": []}
+    assert read_use(whole) == (None, False, None)
+    parts = [{"base": idle}, {"base": used}]
+    assert read_use({**whole, "parts": parts}) == (True, True, None)
+    alone = {**whole, "parts": [{"base": idle}, {"base": idle}]}
+    assert read_use(alone) == (False, False, UNDECIDED)
+    reason = "元にする公開のモデル (モデルの層) は、どの段でも使いません"
+    findings = [{"message": "ほかの確認"}, {"message": reason}]
+    told = read_use({**alone, "findings": findings}).unused
+    assert told == OTHER_REASON.format(reason)
+    # 作り方は合っていて, データがまだ無い
+    asked = {"id": METHOD_KEY, "title": METHOD_TITLE, "value": "finetune"}
+    waiting = {**whole, "base": idle, "questions": [asked]}
+    assert read_use(waiting) == (False, False, UNDECIDED)
+
+
+def test_old_layer_is_carried(answers: Beginning) -> None:
+    """
+    前の問題から引き継いだ別の層が残っていても, 選んだ層を書けなかったことを伝え続ける
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme, question = answers.find()
+    theme = answers.begin_with(theme, question)
+    before = theme["questions"][-1]["problem"]["id"]
+    answers.solved = before
+    following = {"text": "層 8 から組むと良いか", "kind": "usable"}
+    done = answers.decided(before, next_question=following, with_problem=False)
+    question = done["next"]["question"]
+    theme = answers.revised(done["theme"], BEST)
+    answers.fail = {"base"}
+    made = answers.begin_with(theme, question)["questions"][-1]
+    answers.fail = set()
+    problem = made["problem"]["id"]
+    # 残っているのは, 前の問題で選んだ層
+    kept = yaml.safe_load(Path(answers.file_of(problem)).read_text("utf-8"))
+    assert kept["base"]["layer"] == PICK["layer"] != made["begun"]["layer"]
+    assert made["begun"]["layer"] == BEST
+    for begun in (
+        made["begun"],
+        answers.link(problem)["begun"],
+        answers.themes()[0]["questions"][-1]["begun"],
+    ):
+        assert begun["unset"] == UNWRITTEN + MAKE_AGAIN
+        # 前の層を使うかは, 選んだ層のこととして返さない
+        assert (begun["used"], begun["unused"]) == (None, None)
+    # 引き継いだ前の問題も消えていれば, 消しても作り直せないので, 消すようには書かない
+    gone = {key: answers.problems.pop(key) for key in (before, PROBLEM)}
+    assert answers.link(problem)["begun"]["unset"] == UNWRITTEN + PICK_AGAIN
+    answers.problems.update(gone)
+    assert answers.link(problem)["begun"]["unset"] == UNWRITTEN + MAKE_AGAIN
+    # 答えた問いの問題は, 引き継ぐ元が残っていても作り直せない
+    answers.solved = problem
+    answers.decided(problem, next_question=None)
+    assert answers.link(problem)["begun"]["unset"] == UNWRITTEN + PICK_AGAIN
+
+
+@pytest.mark.parametrize("judged", [True, False])
+@pytest.mark.parametrize("fail", [{"base"}, {"base", "data"}])
+def test_make_again(
+    answers: Beginning, tmp_path: Path, judged: bool, fail: set[str]
+) -> None:
+    """
+    モデルと層を書けなかった問題を消すと, 同じ問いから, もう一度層を選んで問題を作れ, モ
+    デルと層が入ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+    tmp_path: Path
+        一時ディレクトリ
+    judged: bool
+        問いを何で測るかが, もう決まっているか
+    fail: set[str]
+        1 つ目の問題を作るときに失敗させる操作
+
+    Returns
+    ----------
+    None
+    """
+    _, question = answers.find()
+    if judged:
+        names, *rows = read_table(answers.source)
+        held = tmp_path / "人が用意した.csv"
+        write_rows(held, [names, *rows[-7:]])
+        answers.judged(str(held))
+        file, record = answers.record()
+        record["questions"][-1]["evaluation"] = HAND_ID
+        file.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    (theme,) = answers.themes()
+    before = theme["questions"][-1]
+    answers.fail = fail
+    made = answers.begin_with(theme, question)["questions"][-1]
+    answers.fail = set()
+    assert made["begun"]["unset"] == UNWRITTEN + MAKE_AGAIN
+    assert (made["layers"], made["start"]) == ([], None)
+
+    del answers.problems[made["problem"]["id"]]
+    (theme,) = answers.themes()
+    asked = theme["questions"][-1]
+    assert len(asked["layers"]) == 1
+    assert asked["layers"] == before["layers"]
+    assert asked["start"]["kind"] == before["start"]["kind"] == "blank"
+    again = answers.begin_with(theme, question)["questions"][-1]
+    problem = again["problem"]["id"]
+    assert problem != made["problem"]["id"]
+    assert answers.bases[problem]["layer"] == PICK["layer"]
+    assert (again["begun"]["unset"], again["begun"]["placed"]) == (None, True)
+
+    # 層から始めていない問いは, 今までどおり, 引き継ぐ元が無ければ作り直せない
+    if judged:
+        file, record = answers.record()
+        record["questions"][-1]["begun"] = None
+        file.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+        del answers.problems[problem]
+        assert answers.themes()[0]["questions"][-1]["start"] is None
+
+
+def test_answered_without_layer(answers: Beginning) -> None:
+    """
+    モデルと層を書けないまま答えた問いでは, 問題を消すようには書かず, 次の問いで層を選び
+    直せることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme, question = answers.find()
+    answers.fail = {"base"}
+    theme = answers.begin_with(theme, question)
+    answers.fail = set()
+    problem = theme["questions"][-1]["problem"]["id"]
+    answers.solved = problem
+    following = {"text": "その層からだと良いか", "kind": "usable"}
+    done = answers.decided(
+        problem, next_question=following, with_problem=False
+    )
+    *_, answered, after = done["theme"]["questions"]
+    assert answered["begun"]["unset"] == UNWRITTEN + PICK_AGAIN
+    assert after["layers"][0]["layer"] == PICK
+    made = answers.begin_with(done["theme"], after["id"])["questions"][-1]
+    new = made["problem"]["id"]
+    assert answers.bases[new]["layer"] == PICK["layer"]
+    # 答えた問いの問題は, 引き継ぐ元が無ければ, 消えても空からは作り直せない
+    del answers.problems[problem], answers.problems[new]
+    (theme,) = answers.themes()
+    assert theme["questions"][1]["start"] is None
 
 
 def test_unrelated_evaluation(answers: Beginning, tmp_path: Path) -> None:
@@ -1173,8 +1638,8 @@ def test_unplaced_reason() -> None:
 
 def test_filled_later(answers: Beginning) -> None:
     """
-    入れられなかった理由は, その後で問題に入ったら出さず, 入ったかを読めない間は出したま
-    まにすることを確かめる関数
+    入れられなかった理由は, その後で問題に入ったら出さず, 入ったかを読めない間と, 書いて
+    あるのが選んだモデルと層でない間は, 出したままにすることを確かめる関数
 
     Parameters
     ----------
@@ -1189,7 +1654,7 @@ def test_filled_later(answers: Beginning) -> None:
     answers.fail = {"data", "base"}
     made = answers.begin_with(theme, question)["questions"][-1]
     problem = made["problem"]["id"]
-    left = made["begun"]["left"]
+    left, unset = made["begun"]["left"], UNWRITTEN + MAKE_AGAIN
 
     def told() -> tuple[Any, Any]:
         (seen,) = answers.themes()
@@ -1199,23 +1664,40 @@ def test_filled_later(answers: Beginning) -> None:
         return begun["left"], begun["unset"]
 
     answers.fail = set()
-    assert told() == (left, UNWRITTEN)
+    assert told() == (left, unset)
     answers.fill(problem)
-    assert told() == (None, UNWRITTEN)
-    answers.fail = {"view"}
-    assert told() == (left, UNWRITTEN)
-    file = Path(answers.file_of(problem))
-    file.parent.mkdir(parents=True, exist_ok=True)
-    base = {"kind": "audio", "name": "someone/speech"}
-    content: dict[str, Any] = {"format_version": 1, "base": base}
-    file.write_text(yaml.safe_dump(content), "utf-8")
-    answers.fail = {"owned"}
-    assert told() == (None, UNWRITTEN)
-    answers.fail = set()
+    assert told() == (None, unset)
+    # 段階が書いてから, 答えを返せなかった
+    base = {
+        "kind": "audio",
+        "name": "someone/speech",
+        "revision": "c0ffee1234567",
+        "layer": 12,
+        "rate": 16000,
+    }
+
+    def write(**changed: Any) -> None:
+        content = {"format_version": 1, "base": {**base, **changed}}
+        answers.keep_file(problem, yaml.safe_dump(content))
+
+    write()
     assert told() == (None, None)
-    del content["base"]
-    file.write_text(yaml.safe_dump(content), "utf-8")
-    assert told() == (None, UNWRITTEN)
+    for fail, now in (("view", (left, unset)), ("owned", (None, unset))):
+        answers.fail = {fail}
+        assert told() == now
+    answers.fail = set()
+    others = {
+        "kind": "image",
+        "name": "someone/other",
+        "revision": "beef1234567",
+        "layer": 8,
+        "rate": 8000,
+    }
+    for key, value in others.items():
+        write(**{key: value})
+        assert told() == (None, unset), key
+    answers.keep_file(problem, "format_version: 1")
+    assert told() == (None, unset)
     # 記録は, 作ったときのまま残す
     _, record = answers.record()
     begun = record["questions"][-1]["begun"]

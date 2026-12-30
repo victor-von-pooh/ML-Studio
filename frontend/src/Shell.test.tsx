@@ -4569,6 +4569,9 @@ describe('答えを確定して次の問いへ進む', () => {
       placed: true,
       left: null,
       unset: null,
+      used: true,
+      drafted: false,
+      unused: null,
     }
     const show = async (changed: object, parts = {}) => {
       mockProblems([second])
@@ -4585,16 +4588,45 @@ describe('答えを確定して次の問いへ進む', () => {
       expect(screen.getByTestId('overview-note-model')).toHaveTextContent(
         'someone/speech の層 8 からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。',
       )
+      expect(screen.getByTestId('overview-note-model')).not.toHaveTextContent('手順の下書き')
       expect(screen.getAllByTestId(/^overview-note-/)).toHaveLength(1)
+    })
+
+    it('手順の下書きも層に合わせて作るときだけ, そのことも出す', async () => {
+      await show({ drafted: true })
+      expect(screen.getByTestId('overview-note-model')).toHaveTextContent(
+        /からモデルを組みます。.*データの分析の手順の下書きも、この層に合わせて作ります。$/,
+      )
+    })
+
+    it('今の問題の設定で層を使わなければ, 組むとは書かずに, 使わない理由を出す', async () => {
+      const unused = '今の作り方「一から学習」では使いません。'
+      await show({ used: false, unused })
+      const note = screen.getByTestId('overview-note-model')
+      expect(note).toHaveTextContent(
+        `someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`,
+      )
+      expect(note).not.toHaveTextContent('組みます')
+    })
+
+    it('層を使うかを読めなければ, 組むとは言い切らない', async () => {
+      await show({ used: null })
+      const note = screen.getByTestId('overview-note-model')
+      expect(note).toHaveTextContent(
+        'someone/speech の層 8 を選んで始めた問題です。モデルの名前と層の番号は、問題の設定に入れました。使うかどうかは、問題の設定で確かめてください。',
+      )
+      expect(note).not.toHaveTextContent('組みます')
     })
 
     it('データや, モデルと層を入れられなかったら, その段階の所に理由を出す', async () => {
       const left = '層を測ったデータを、問題に入れられませんでした。'
       const unset = '選んだモデルと層を、問題の設定に書けませんでした。'
+      // (前の問題から引き継いだ別の層が残っていると, 段階は使うと答える)
       await show({ left, unset })
       // データは問題の設定で入れる
       expect(screen.getByTestId('overview-note-problem')).toHaveTextContent(left)
       expect(screen.getByTestId('overview-note-model')).toHaveTextContent(unset)
+      expect(screen.getByTestId('overview-note-model')).not.toHaveTextContent('組みます')
       expect(screen.queryByTestId('overview-note-data')).toBeNull()
     })
 

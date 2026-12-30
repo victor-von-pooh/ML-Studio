@@ -34,6 +34,7 @@ from ml_studio.theme_pairs import (
     pair_of,
     place_data,
     read_problem,
+    repeated_place,
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
@@ -317,8 +318,8 @@ def drop_folder(
     OSError
         読めないか, 書けない場合
     ValueError
-        直下に表のあるフォルダで, 表の行を分けられない場合と, 画像と領域の組を作れない
-        場合
+        直下に表のあるフォルダで, 表の行を分けられない場合と, 同じフォルダを 2 度指す
+        リンクがある場合と, 画像と領域の組を作れない場合
     """
     data, held, pair = rows.data, data_items(used), pair_of(rows.data)
     contents = (
@@ -332,6 +333,10 @@ def drop_folder(
     # (組のフォルダの直下の表は, 学習に使わないので読まない)
     if pair is None and any(map(is_root_table, contents)):
         raise ValueError("直下の表の行を分けられません。")
+    repeated = repeated_place(data)
+    if repeated is not None:
+        # (片方の名前だけを置くと, もう片方のクラスが消える)
+        raise ValueError(f"同じフォルダを 2 度指しています: {repeated}")
     inside = [digest in held for digest in digests]
     dropped, left = sum(inside), len(inside) - sum(inside)
     if left < MIN_REST:
