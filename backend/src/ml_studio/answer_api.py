@@ -66,6 +66,7 @@ from ml_studio.theme_measures import (
     Standing,
     check_answer,
     check_measured,
+    compared_bundles,
 )
 from ml_studio.theme_models import (
     carried_record,
@@ -1936,9 +1937,7 @@ def add_answer_routes(
             seen = standing.measured
             tried = bool(seen and seen.trials and seen.reply)
             borrowed = borrowed_record(source.lent, source.result)
-            candidates = await measures.count_compared(
-                attached, source, standing, conclusion.carries
-            )
+            candidates = compared_bundles(source, standing)
         elif attached is not None:
             question = attached[1]
             check_left(

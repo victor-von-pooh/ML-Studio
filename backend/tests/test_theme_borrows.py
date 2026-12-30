@@ -450,7 +450,7 @@ def test_chosen_model(
         "problem": maker,
         "result": lent["result"],
     }
-    assert saved["candidates"] == 2 and CHOSEN.format(2) in saved["limits"][0]
+    assert saved["candidates"] == [] and CHOSEN.format(2) in saved["limits"][0]
     (past,) = confirmed["theme"]["questions"][2]["conclusions"]
     assert past["borrowed"]["problem"]["id"] == maker
 
@@ -495,7 +495,8 @@ def test_theme_conclusion(studio: Chain) -> None:
     }
     studio.call("POST", path, body, 201)
     (saved,) = studio.question(following)["conclusions"]
-    assert saved["borrowed"]["problem"] == problem and saved["candidates"] == 2
+    assert saved["borrowed"]["problem"] == problem
+    assert saved["candidates"] == []
     assert CHOSEN.format(2) in saved["limits"][0]
 
 
@@ -1092,6 +1093,107 @@ def test_uncounted_models(studio: Chain) -> None:
         assert studio.draft(following)["lent"]["count"] == count
 
 
+def test_kept_count(studio: Chain) -> None:
+    """
+    選ばなかったモデルの結果を消してから答えを確定し直しても, 比べた数は減らず, 前の問い
+    でモデルを足して選び直すと, その先の問いの数も増えることを確かめる関数
+
+    減ると幅が狭くなり, 言い切れなかったものが「使ってよい」に変わる
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    line = {**USABLE, "line": 0.82}
+    studio.begin()
+    best = studio.make(FIRST, "1 つの列")
+    others = [studio.make(FIRST, "関係の無い列")]
+    asked = {**CHOOSING, "compare": ["新しいモデル", "ほかのモデル"]}
+    problem = studio.confirm(FIRST, asked, CHOOSE, chosen=best)["next"][
+        "problem"
+    ]
+    remade = studio.make(problem, "2 つの列")
+    others.append(studio.make(problem, "関係の無い列"))
+    following = studio.confirm(
+        problem, CHOOSING, line, chosen=remade, carries="new"
+    )["next"]["problem"]
+    before = studio.measure(following, line=0.82)
+    assert studio.draft(following)["lent"]["count"] == 4
+    assert before["verdicts"] == [] and before["undecided"]
+
+    for result in others:
+        studio.drop(f"/infer/results/{result}")
+    studio.confirm(problem, CHOOSING, chosen=remade, carries="new")
+    assert studio.draft(following)["lent"]["count"] == 4
+    after = studio.measure(following, line=0.82)
+    assert after["verdicts"] == [] and after["report"] == before["report"]
+
+    # 前の前の問いで, もう 1 つ作って選び直す
+    better = studio.make(FIRST, "2 つの列")
+    studio.confirm(FIRST, asked, chosen=better)
+    assert studio.draft(following)["lent"]["count"] == 5
+
+
+@pytest.mark.parametrize("kind", ["edited", "lost", "gone"])
+def test_changed_before_learning(studio: Chain, kind: str) -> None:
+    """
+    評価用の行を取り分けた問題で, 値を少し変えた評価用の行を後から学習したモデルでは「使っ
+    てよい」と答えられず, 取り分けた時の表で学習したモデルなら, その表が後で消えても,
+    残りの行の表があれば答えられることを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    kind: str
+        値を変えた表に入れ直して学習したなら edited. 学習した後に, 取り分ける前の表が消え
+        たなら lost, 残りの行の表も消えたなら gone
+
+    Returns
+    ----------
+    None
+    """
+    studio.begin()
+    whole = studio.root / "churn.csv"
+    head, *lines = whole.read_text("utf-8").splitlines()
+    changed = [
+        line.replace(",yes", "1,yes").replace(",no", "1,no") for line in lines
+    ]
+    text = "\n".join([head, *changed[::-1]]) + "\n"
+    studio.make(FIRST, "1 つの列")
+    problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
+    if kind == "edited":
+        edited = studio.root / "edited.csv"
+        edited.write_text(text, "utf-8")
+        studio.choose(FIRST, edited)
+        studio.make(FIRST, "2 つの列")
+        studio.confirm(FIRST, USABLE)
+    studio.make(problem, "関係の無い列")
+    following = studio.confirm(
+        problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
+    )["next"]["problem"]
+    if kind != "edited":
+        record = yaml.safe_load(studio.record().read_text("utf-8"))
+        made = record["evaluations"][0]["set_aside"]
+        for name in ("original", "rest")[: 1 if kind == "lost" else 2]:
+            Path(made[name]["source"]).unlink()
+
+    assert studio.draft(following)["lent"]["problem"]["id"] == FIRST
+    found = studio.measure(following, line=0.6)
+    assert ("good" in found["verdicts"]) is (kind == "lost"), found
+    if kind == "edited":
+        limits = found["draft"]["limits"]
+        assert any(
+            LENT_NAME in item or "モデルを作った問題" in item
+            for item in limits
+        )
+
+
 def test_images(studio: Chain) -> None:
     """
     画像のフォルダでも, 初めの問いで 3 つから選んだモデルをそのまま使えることを確かめる関数
@@ -1131,4 +1233,4 @@ def test_images(studio: Chain) -> None:
     assert "比べるには、そのモデルを作った問題の「" in note
     studio.confirm(following, USABLE)
     saved = studio.question(following)["conclusions"][-1]
-    assert saved["candidates"] == 3 and "3 個のモデル" in saved["limits"][0]
+    assert saved["candidates"] == [] and "3 個のモデル" in saved["limits"][0]

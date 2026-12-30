@@ -924,13 +924,15 @@ class Borrowed(Record):
 
 # 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は, 新しい
 # モデルを引き継ぐ (前のモデルが無い問いと, 選べるようになる前に確定した結論).
-# borrowed は, 前の問いで選んだモデルで答えたときだけ持つ. candidates は, 評価用の行で測
-# った値を見て, この結論までに比べたモデルの数 (測っていないか, 記録するようになる前の結
-# 論では None). 次の問いが選んだモデルをそのまま使うときに, 幅を広げる元にする
+# borrowed は, 前の問いで選んだモデルで答えたときだけ持つ. candidates は, この問いの問題
+# で作ったモデルのうち, 評価用の行で測った値を見て比べたものの, 推論パッケージの識別子
+# (測っていないか, 前の問いのモデルを借りていれば空. 記録するようになる前の結論では
+# None). 次の問いが選んだモデルをそのまま使うときに, 比べた数を数える元にする. 数で残す
+# と, 結果を消して確定し直したときや, 前の問いで足したときに, 合わなくなる
 class Conclusion(ConclusionBase):
     carried: Optional[Carried] = None
     borrowed: Optional[Borrowed] = None
-    candidates: Optional[RowCount] = None
+    candidates: Optional[list[Identifier]] = None
     basis: Basis
     version: Annotated[int, Field(strict=True, ge=1)]
     confirmed_at: AwareDatetime

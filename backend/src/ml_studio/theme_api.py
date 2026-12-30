@@ -33,6 +33,7 @@ from ml_studio.theme_measures import (
     Measures,
     check_answer,
     check_kept,
+    compared_bundles,
 )
 from ml_studio.theme_models import (
     NO_NEW,
@@ -1547,9 +1548,7 @@ def add_theme_routes(
             )
             needs_line = standing.choices.needs_line
             borrowed = borrowed_record(source.lent, source.result)
-            candidates = await measures.count_compared(
-                (found, question), source, standing, body.carries
-            )
+            candidates = compared_bundles(source, standing)
         stored = await run_in_threadpool(
             store.confirm,
             theme_id,

@@ -42,7 +42,7 @@ from ml_studio.theme_added import (
     left_words,
     since_lost,
 )
-from ml_studio.theme_borrows import NO_LENT, Lent, picked_count
+from ml_studio.theme_borrows import NO_LENT, Lent
 from ml_studio.theme_candidates import Candidates, lines_up, settled_reply
 from ml_studio.theme_columns import (
     UNFINISHED,
@@ -100,7 +100,6 @@ from ml_studio.theme_reports import (
     LEARN_AGAIN,
     LEARNED_BEFORE,
     LENT_UNMEASURED,
-    LINEUP_KEY,
     REMAKE_LENT,
     REPLACED_ROWS,
     SAME_ORDER,
@@ -143,6 +142,7 @@ from ml_studio.theme_rows import (
     Unmatched,
     Why,
     answer_model,
+    data_digest,
     input_columns,
     is_broken,
     is_changed,
@@ -372,6 +372,38 @@ class Standing(NamedTuple):
     looked: Sequence[str] = ()
     left: str = ""
     gone: Sequence[str] = ()
+
+
+def compared_bundles(source: Source, standing: Standing) -> list[str]:
+    """
+    評価用の行で測った値を見て, この問いで比べたモデルを返す関数
+
+    次の問いで, 選んだモデルを作り直さずに同じ行で測るときに, 幅を広げる元にする
+    (picked_models)
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    standing: Standing
+        今の結果から言えること
+
+    Returns
+    ----------
+    bundles: list[str]
+        この問いの問題で作ったモデルの, 推論パッケージの識別子. 評価用の行で測っていない
+        か, 前の問いで選んだモデルを借りていれば空
+    """
+    measured = standing.measured
+    if measured is None or measured.reply is None or source.result is None:
+        return []
+    aside = measured.sides is not None or measured.trials is not None
+    if aside or source.lent is not None:
+        return []
+    items = source.models or (source.result,)
+    names = [str(item.get("bundle_id") or item["id"]) for item in items]
+
+    return [*dict.fromkeys(names)]
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -1560,9 +1592,18 @@ class Measures:
             measured = await self.doubted(attached, subject, measured)
             total = evaluation_rows(attached, origin)
             measured = checked_rows(measured, total)
-        elif not is_checked_model(evaluation.added, origin, result):
+        elif not (
+            is_checked_model(evaluation.added, origin, result)
+            and (
+                lent is None
+                or await self.learned_split(
+                    stored, evaluation, subject, measured
+                )
+            )
+        ):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
-            # 照らしていないモデルでは, 学習に使っていないかを確かめる
+            # 照らしていないモデルでは, 学習に使っていないかを確かめる. 取り分けた後に入
+            # れ直した表で学習した, 前の問いで選んだモデルも同じ
             measured = await self.traced(
                 origin, attached, subject, result, measured, lent
             )
@@ -1726,6 +1767,62 @@ class Measures:
         }
 
         return found
+
+    async def learned_split(
+        self,
+        stored: StoredTheme,
+        evaluation: Evaluation,
+        subject: Subject,
+        measured: Measured,
+    ) -> bool:
+        """
+        評価に使う行を取り分けた問題のモデルが, 取り分けた時の表だけで学習したかを返す関数
+
+        取り分けた後に表を入れ直して学習すると, 評価に使う行と同じ人の, 値の違う行を学習
+        していることがある. 推論の段階は, 値が違うと学習に使った行だと見分けられない
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            問いのあるテーマ
+        evaluation: Evaluation
+            問いが使う評価
+        subject: Subject
+            測ったもの
+        measured: Measured
+            測った結果
+
+        Returns
+        ----------
+        learned: bool
+            取り分ける前の表か, 取り分けた後の残りの行だけで学習していれば True. 確かめら
+            れなければ False. 測れていないか, もう控えめにしてあれば, 確かめることが無いの
+            で True
+        """
+        made, used = evaluation.set_aside, evaluation.data
+        if measured.reply is None or not is_checked(measured.reply):
+            return True
+        if made is None or used is None:
+            return False
+        bundles = await self.bundles(stored, made, subject)
+        # 取り分ける前の表は, 問題のデータを入れ直すと消える. 残りの行の表はそのとき書いた
+        # もので, 消えない
+        for data, digest in (
+            (made.original, made.original_digest),
+            (made.rest, made.rest_digest),
+        ):
+            now = await run_in_threadpool(
+                data_digest, data.source, data.options
+            )
+            if now != digest:
+                continue
+            rows = ProblemRows(data, digest, ())
+            if await self.tracing.is_learned(
+                made.problem, stored, used, rows, bundles
+            ):
+                return True
+
+        return False
 
     async def traced(
         self,
@@ -2050,64 +2147,6 @@ class Measures:
         counted = (stored._replace(theme=moved), question)
 
         return counted
-
-    async def count_compared(
-        self,
-        attached: Optional[Attached],
-        source: Source,
-        standing: Standing,
-        carries: Optional[str],
-    ) -> Optional[int]:
-        """
-        評価用の行で測った値を見て, この答えまでに比べたモデルの数を返す関数
-
-        次の問いで, 選んだモデルを作り直さずに同じ行で測るときに, 幅を広げる元にする
-
-        Parameters
-        ----------
-        attached: Optional[Attached]
-            問題の付いたテーマと問い. まだ付いていなければ None
-        source: Source
-            答えの元にするもの
-        standing: Standing
-            今の結果から言えること
-        carries: Optional[str]
-            次の問いに引き継ぐと選んだモデル (new か previous). 選んでいなければ None
-
-        Returns
-        ----------
-        count: Optional[int]
-            並べたモデルの数に, 前のモデルと比べたなら, 前の問いまでに比べた数を足したも
-            の. 評価用の行で測っていなければ None
-
-        Raises
-        ----------
-        StageError
-            推論の段階が答えない場合
-        """
-        measured = standing.measured
-        reply = measured.reply if measured else None
-        if measured is None or reply is None:
-            return None
-        if measured.sides is not None or measured.trials is not None:
-            return None
-        if source.lent is not None:
-            return source.lent.picked
-        count = int(mapping(reply.get(LINEUP_KEY)).get("models", 1))
-        theme = attached[0].theme if attached else None
-        previous = (
-            previous_question(theme, attached[1])
-            if theme is not None and attached is not None
-            else None
-        )
-        other = mapping(reply.get("other")).get("measurement")
-        if theme is None or previous is None:
-            return count
-        if other or carries == "previous":
-            stages = self.problems.client.for_request(self.problems.seconds)
-            count += await picked_count(stages, theme, previous)
-
-        return count
 
     async def look_saved(
         self, stored: StoredTheme, question: Question, wait: bool

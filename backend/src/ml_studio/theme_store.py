@@ -1037,7 +1037,7 @@ def conclude(
     carried: Optional[Carried] = None,
     looked: Optional[Evaluation] = None,
     borrowed: Optional[Borrowed] = None,
-    candidates: Optional[int] = None,
+    candidates: Optional[list[str]] = None,
 ) -> None:
     """
     問いの結論を確定し, 前の結論の後ろに足す関数
@@ -1060,8 +1060,8 @@ def conclude(
     borrowed: Optional[Borrowed] = None
         答えの元にした, 前の問いで選んだモデル. この問いの問題で作ったモデルで答えたなら
         None
-    candidates: Optional[int] = None
-        評価用の行で測った値を見て比べたモデルの数 (Measures.count_compared の値)
+    candidates: Optional[list[str]] = None
+        評価用の行で測った値を見て比べたモデル (compared_bundles の値)
 
     Returns
     ----------
@@ -4035,7 +4035,7 @@ class ThemeStore:
         needs_line: bool = True,
         carried: Optional[Carried] = None,
         borrowed: Optional[Borrowed] = None,
-        candidates: Optional[int] = None,
+        candidates: Optional[list[str]] = None,
     ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
@@ -4054,7 +4054,7 @@ class ThemeStore:
             次の問いに引き継ぐモデル. 選んでいなければ None
         borrowed: Optional[Borrowed] = None
             conclude と同じ
-        candidates: Optional[int] = None
+        candidates: Optional[list[str]] = None
             conclude と同じ
 
         Returns
@@ -4150,7 +4150,7 @@ class ThemeStore:
         tried: bool = False,
         trial: Optional[FirstTrial] = None,
         borrowed: Optional[Borrowed] = None,
-        candidates: Optional[int] = None,
+        candidates: Optional[list[str]] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -4181,7 +4181,7 @@ class ThemeStore:
             残していなければ None
         borrowed: Optional[Borrowed] = None
             conclude と同じ
-        candidates: Optional[int] = None
+        candidates: Optional[list[str]] = None
             conclude と同じ
 
         Returns

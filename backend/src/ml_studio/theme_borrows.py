@@ -252,14 +252,15 @@ def is_replaced(latest: Optional[Conclusion], model: Model) -> bool:
     return replaced
 
 
-async def picked_count(
+async def picked_models(
     stages: StageClient, theme: Theme, question: Question
-) -> int:
+) -> set[str]:
     """
-    問いのモデルを選ぶまでに, 評価用の行で測った値を見て比べたモデルの数を返す関数
+    問いのモデルを選ぶまでに, 評価用の行で測った値を見て比べたモデルを集める関数
 
-    前の問いで残ったモデルと比べて選んだなら, 前の問いで比べたモデルも数える. 何度に分け
-    て選んでも, 同じ行で測った一番良いものを残したことは変わらないため
+    前の問いで残ったモデルと比べて選んだなら, 前の問いで比べたモデルも入れる. 何度に分け
+    て選んでも, 同じ行で測った一番良いものを残したことは変わらないため. 最後の答えだけで
+    なく全ての答えを見るので, 結果を消してから確定し直しても, 前に比べたモデルは減らない
 
     Parameters
     ----------
@@ -272,36 +273,46 @@ async def picked_count(
 
     Returns
     ----------
-    picked: int
-        最後の答えに残した数. 数を残すようになる前の答えでは, 確定するまでに推論まで済ん
-        だ, その問いの問題のモデルと, 前の問いで比べたモデルを数える
+    bundles: set[str]
+        推論パッケージの識別子. 比べたモデルを残すようになる前の答えでは, 確定するまでに
+        推論まで済んだ, その問いの問題のモデル
 
     Raises
     ----------
     StageError
         推論の段階が答えない場合
     """
-    latest = question.latest()
-    if latest is not None and latest.candidates is not None:
-        return latest.candidates
-    items = (
-        await read_results(stages, question.problem, identified=True)
-        if question.problem is not None
-        else []
-    )
-    until = latest.confirmed_at if latest else None
-    bundles = {
-        item["bundle_id"]
-        for item in items
-        if not (item["chain"] or item["part"])
-        and (until is None or made_before(item, until))
-    }
-    count = max(1, len(bundles))
+    bundles: set[str] = set()
+    items: Optional[list[dict[str, Any]]] = None
+    for past in question.conclusions:
+        if past.candidates is not None:
+            bundles.update(past.candidates)
+            continue
+        if items is None:
+            items = (
+                await read_results(stages, question.problem, identified=True)
+                if question.problem is not None
+                else []
+            )
+        named = {
+            item["id"]: str(item["bundle_id"] or item["id"])
+            for item in items
+            if not (item["chain"] or item["part"])
+        }
+        bundles.update(
+            named[item["id"]]
+            for item in items
+            if item["id"] in named and made_before(item, past.confirmed_at)
+        )
+        # 答えの元にしたモデルは, 結果が消えていても 1 つに数える
+        answered = evidence_model(past.evidence, question.problem)
+        if answered is not None:
+            bundles.add(named.get(answered.result, answered.result))
     previous = previous_question(theme, question)
     if previous is not None:
-        count += await picked_count(stages, theme, previous)
+        bundles |= await picked_models(stages, theme, previous)
 
-    return count
+    return bundles
 
 
 def made_before(item: Mapping[str, Any], until: datetime) -> bool:
@@ -372,7 +383,8 @@ async def read_lent(
         (item for item in theme.questions if item.problem == model.problem),
         None,
     )
-    count = await picked_count(stages, theme, chosen)
+    picked = await picked_models(stages, theme, chosen)
+    count = max(1, len(picked))
     lent = Lent(model.problem, names[model.problem], maker, chosen, count)
 
     return result, lent
