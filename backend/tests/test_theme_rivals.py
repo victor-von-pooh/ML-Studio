@@ -12,6 +12,7 @@ from ml_quest.conclusion import (
     BEHIND_CURRENT,
     GUARD_MISSED,
     REACHED,
+    SIMPLE_NEAR,
     SIMPLE_REACHED,
     WIDE_DIFFERENCE,
 )
@@ -90,10 +91,12 @@ def look(
 @pytest.mark.parametrize(
     ("right", "simple", "verdict", "words"),
     [
-        (80, 50, "good", None),
+        (80, 48, "good", None),
         # 線には届いていても, 差は 3 行だけ
         (60, 57, "unclear", EVEN_SIMPLE.format(SIMPLE)),
         (62, 62, "unclear", SIMPLE_REACHED),
+        # 簡単なやり方の値は線に届いているが, 幅は線をまたいでいる
+        (80, 52, "unclear", SIMPLE_NEAR),
     ],
 )
 def test_simple(
@@ -166,6 +169,7 @@ def test_not_compared(answers: Reviewing) -> None:
         (90, 0.6, "good", None),
         # 正解の当たりは 4 割なので, いつも当たりを返しても 0.400 になる
         (90, 0.3, "unclear", SIMPLE_REACHED),
+        (90, 0.38, "unclear", SIMPLE_NEAR),
         (46, 0.2, "unclear", EVEN_SIMPLE.format(ALWAYS_NAME)),
     ],
 )

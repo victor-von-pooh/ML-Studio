@@ -175,7 +175,7 @@ class Meter:
         self.hits: dict[str, Hits] = {
             "b-1": hits_of(60),
             NEW_BUNDLE: hits_of(80),
-            "simple": hits_of(50),
+            "simple": hits_of(45),
         }
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.answered: list[dict[str, Any]] = []
@@ -685,7 +685,7 @@ def test_measured_draft(answers: Measuring) -> None:
         ("新しいモデル", "0.800"),
         ("前のモデル", "0.600"),
         ("今のやり方", None),
-        ("簡単なやり方（常に「no」を返すモデル）", "0.500"),
+        ("簡単なやり方（常に「no」を返すモデル）", "0.450"),
     ]
     assert report["rows"][2]["note"] == "今のやり方が無い。"
     draft = found["draft"]

@@ -262,7 +262,7 @@ def test_first_report(answers: Starting) -> None:
     assert [(row["name"], row["value"]) for row in report["rows"]] == [
         ("このモデル", "0.600"),
         ("今のやり方", None),
-        ("簡単なやり方（常に「no」を返すモデル）", "0.500"),
+        ("簡単なやり方（常に「no」を返すモデル）", "0.450"),
     ]
     assert found["name"] == ALONE_ROWS
     evidence = found["draft"]["evidence"][0]

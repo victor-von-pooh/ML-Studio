@@ -2,9 +2,14 @@ from typing import Any, Optional
 
 import pytest
 from ml_quest.conclusion import (
+    BEATS_CURRENT,
     NOT_CHECKED,
     REACHED,
     SIMPLE_ABSENT,
+    SIMPLE_BEATS_CURRENT,
+    SIMPLE_NEAR,
+    SIMPLE_NEAR_CURRENT,
+    SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
     SIMPLE_UNSURE,
 )
@@ -769,6 +774,51 @@ def test_restored_answer() -> None:
         found = careful_reply(reply, line)["answer"]
         assert found["level"] == "good" and found["reasons"] == [REACHED]
         assert found["limits"] == limits
+
+    # 替えた相手の値が線に届いていれば, 幅が線をまたいでいても条件付きまで. 幅で変わ
+    # るのは文だけ
+    for line, words in (
+        (0.2, SIMPLE_NEAR),
+        (0.15, SIMPLE_NEAR),
+        (0.05, SIMPLE_REACHED),
+    ):
+        found = careful_reply(reply, line)["answer"]
+        assert found["level"] == "unclear" and found["label"] == "条件付き"
+        assert found["reasons"] == [REACHED, words]
+        assert found["limits"] == ["別。"]
+
+    # 元の相手のための文は, どれも残さない
+    for words in (
+        SIMPLE_REACHED,
+        SIMPLE_NEAR,
+        SIMPLE_BEATS_CURRENT,
+        SIMPLE_NEAR_CURRENT,
+    ):
+        before = {**alone, "reasons": [REACHED, words]}
+        found = careful_reply({**reply, "answer": before}, 0.5)["answer"]
+        assert found["level"] == "good" and found["reasons"] == [REACHED]
+
+    # 相手を替えず, 簡単なやり方でも届くかもしれないとだけ言われたときは, 次にすること
+    # も書いた文があれば替える. 無ければそのまま残す
+    subject = {"kind": "simple", "name": "常に「no」を返すモデル"}
+    simple = {"measurement": {"metrics": [rival], "subject": subject}}
+    even = EVEN_SIMPLE.format(subject["name"])
+    for own, before, words in (
+        (0.15, REACHED, SIMPLE_NEAR),
+        (None, BEATS_CURRENT, SIMPLE_NEAR_CURRENT),
+    ):
+        for side, told in (("reached", words), ("unsure", even)):
+            edge = {"side": side, "reason": None, "replaced": False}
+            answer = {**alone, "reasons": [before, words]}
+            seen = {"simple": simple, EDGE_KEY: edge, "answer": answer}
+            found = careful_reply({**reply, **seen}, own)["answer"]
+            assert found["level"] == "unclear"
+            assert found["reasons"] == [before, told]
+            # ほかの理由と重なっても, 消えない
+            both = {**reply, **seen, "shared_groups": True}
+            found = careful_reply(both, own)["answer"]
+            more = told.replace("ただし", "また", 1)
+            assert found["reasons"] == [before, SHARED_DOUBT, more]
 
     # 割合でない守る線を数えた件が少なければ, 条件付きまで
     short = {**guard, "form": "mean"}

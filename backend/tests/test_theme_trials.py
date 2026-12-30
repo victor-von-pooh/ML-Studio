@@ -32,6 +32,7 @@ from ml_studio.theme_random_policy import (
     BEHIND_RANDOM,
     EVEN_RANDOM,
     LOOSE_LINE,
+    NEAR_LINE,
     RANDOM_POLICY,
     UNSURE_RANDOM,
 )
@@ -2003,11 +2004,13 @@ def test_first_reward(answers: Trying) -> None:
     ("losses", "chance", "told", "limited"),
     [
         (2, 90, [], False),
-        (2, 50, [], True),
+        (2, 52, [], True),
+        # 線に届くかは値で決まる. 幅は線をまたいでいる
+        (2, 48, [NEAR_LINE], False),
         (2, 10, [LOOSE_LINE], False),
         (2, 2, [LOOSE_LINE, EVEN_RANDOM.replace("ただし", "また")], False),
         (30, 20, [LOOSE_LINE, BEHIND_RANDOM.replace("ただし", "また")], False),
-        (38, 42, [EVEN_RANDOM], True),
+        (38, 42, [NEAR_LINE, EVEN_RANDOM.replace("ただし", "また")], False),
     ],
 )
 def test_random_policy(

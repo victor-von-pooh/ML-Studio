@@ -32,6 +32,8 @@ from ml_quest.conclusion import (
     SET_LINE,
     SIMPLE_ABSENT,
     SIMPLE_BEATS_CURRENT,
+    SIMPLE_NEAR,
+    SIMPLE_NEAR_CURRENT,
     SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
     SIMPLE_UNSURE,
@@ -1301,7 +1303,7 @@ def is_full_recall(reply: Mapping[str, Any]) -> bool:
 
 def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
     """
-    比べた簡単なやり方が, 使ってよい線に届くかを返す関数
+    比べた簡単なやり方が, 使ってよい線に届くと言い切れるかを返す関数
 
     Parameters
     ----------
@@ -1327,6 +1329,37 @@ def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
     side = str(side_of(*ends, line, entry["better"]))
 
     return side
+
+
+def rival_words(reply: Mapping[str, Any], line: float) -> Optional[str]:
+    """
+    比べた簡単なやり方の値が, 使ってよい線に届いているときの文を返す関数
+
+    推論の段階 (ML-Quest の judge_line) と同じく, 届くかは値で決め, 幅では文だけを変
+    える. 幅で決めると, 件が少なくて幅が広いほど, 良い答えになってしまう
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+    line: float
+        使ってよい線
+
+    Returns
+    ----------
+    words: Optional[str]
+        文. 比べたやり方が無いか, 値が線に届いていなければ None
+    """
+    rival = reply["simple"]["measurement"]
+    value = None if rival is None else rival["metrics"][0]["value"]
+    if value is None:
+        return None
+    better = rival["metrics"][0]["better"]
+    if side_of(value, value, line, better) != "reached":
+        return None
+    sure = rival_side(reply, line) == "reached"
+
+    return str(SIMPLE_REACHED if sure else SIMPLE_NEAR)
 
 
 def simple_doubt(
@@ -1367,9 +1400,8 @@ def simple_doubt(
         even = EVEN_PERIOD if moving else worded(EVEN_SIMPLE, unit)
         words = BEHIND_SIMPLE if side == "missed" else even
         return words.format(reply["simple"]["measurement"]["subject"]["name"])
-    loose = line is not None and rival_side(reply, line) == "reached"
 
-    return str(SIMPLE_REACHED) if loose else None
+    return None if line is None else rival_words(reply, line)
 
 
 def left_doubt(
@@ -1498,7 +1530,13 @@ def compared_answer(
         return unlined_answer(reply)
 
     # 元の相手のための理由を外す
-    about = (SIMPLE_UNCHECKED, SIMPLE_REACHED, SIMPLE_BEATS_CURRENT)
+    about = (
+        SIMPLE_UNCHECKED,
+        SIMPLE_REACHED,
+        SIMPLE_NEAR,
+        SIMPLE_BEATS_CURRENT,
+        SIMPLE_NEAR_CURRENT,
+    )
     reasons = [item for item in answer["reasons"] if item not in about]
     limits = [
         limit
@@ -1512,6 +1550,7 @@ def compared_answer(
         and REACHED in reasons
         and reply[EDGE_KEY]["side"] == "reached"
         and rival_side(reply, line) == "unsure"
+        and rival_words(reply, line) is None
     ):
         limits.append(SIMPLE_UNSURE)
     answer.update(reasons=reasons, limits=limits)
@@ -1544,8 +1583,10 @@ def usable_answer(
     """
     answer = compared_answer(reply, line)
     reasons = answer["reasons"]
-    # 簡単なやり方を測れなかったことは, 次にすることも書いた文に替える
-    if answer["level"] != "good" and SIMPLE_UNCHECKED not in reasons:
+    # 簡単なやり方を測れなかったことと, 届くかもしれないことは, 次にすることも書いた文が
+    # あれば替える
+    vague = (SIMPLE_UNCHECKED, SIMPLE_NEAR, SIMPLE_NEAR_CURRENT)
+    if answer["level"] != "good" and not set(vague) & set(reasons):
         return answer
     # 推論の段階が「使ってよい」のときだけ見る確かめは, 戻した答えではここで見る
     restored, few = answer["level"] != reply["answer"]["level"], []
@@ -1556,15 +1597,16 @@ def usable_answer(
     unchecked = worded(UNCHECKED_ANSWER, reply_unit(reply)).replace(
         NEW_NAME, new_name(reply)
     )
+    near = SIMPLE_NEAR_CURRENT if SIMPLE_NEAR_CURRENT in reasons else None
     doubts = [
         left_doubt(reply, line) if restored else None,
         None if is_checked(reply) else unchecked,
         SHARED_DOUBT if reply.get("shared_groups") else None,
-        simple_doubt(reply, line),
+        simple_doubt(reply, line) or near,
     ]
     added = [doubt for doubt in doubts if doubt is not None]
     if added:
-        kept = [reason for reason in reasons if reason != SIMPLE_UNCHECKED]
+        kept = [reason for reason in reasons if reason not in vague]
         # 「ただし」が 2 つ続かないように, 2 つ目は「また」で始める
         more = [doubt.replace(HOWEVER, ALSO, 1) for doubt in added[1:]]
         answer["reasons"] = [*kept, added[0], *more]

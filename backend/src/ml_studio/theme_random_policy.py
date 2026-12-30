@@ -11,6 +11,7 @@ from typing import Any, Optional
 from ml_quest import USABLE_NAMES
 from ml_quest.conclusion import (
     REACHED,
+    SIMPLE_NEAR,
     SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
     SIMPLE_UNSURE,
@@ -24,10 +25,15 @@ from ml_studio.theme_reports import ALSO, HOWEVER
 RANDOM_POLICY = "でたらめに動く方策"
 
 # 線に届いても「使ってよい」と言い切れない理由と, 次にすることの文. 順に, 線が低すぎる
-# とき, でたらめに動く方策のほうが良いとき, 差がはっきりしないとき, 動かせなかったとき
+# とき, 線が低すぎるかもしれないとき, でたらめに動く方策のほうが良いとき, 差がはっきり
+# しないとき, 動かせなかったとき
 LOOSE_LINE = (
     f"{HOWEVER}でたらめに動くだけでも線に届きます。線が低すぎるので、もっと高い線に"
     "書き直してください。"
+)
+NEAR_LINE = (
+    f"{HOWEVER}でたらめに動くだけでも線に届くかもしれません。もっと高い線に書き直し"
+    "てください。"
 )
 BEHIND_RANDOM = (
     f"{HOWEVER}{RANDOM_POLICY}のほうが良い値です。方策を学習し直してください。"
@@ -82,8 +88,11 @@ def random_doubts(reply: Mapping[str, Any]) -> list[str]:
     if random_measured(reply) is None:
         return [UNTRIED_RANDOM.format(text(simple.get("reason")) or "")]
     doubts, gap = [], mapping(simple.get("gap"))
-    if SIMPLE_REACHED in mapping(reply.get("answer")).get("reasons", []):
+    reasons = mapping(reply.get("answer")).get("reasons", [])
+    if SIMPLE_REACHED in reasons:
         doubts.append(LOOSE_LINE)
+    elif SIMPLE_NEAR in reasons:
+        doubts.append(NEAR_LINE)
     # 測る項目は, どれも大きいほうが良い
     low, high = gap.get("low"), gap.get("high")
     if high is not None and high < 0:
@@ -124,7 +133,7 @@ def careful_record(record: Mapping[str, Any]) -> dict[str, Any]:
     kept = [
         reason
         for reason in reasons
-        if reason not in (SIMPLE_REACHED, SIMPLE_UNCHECKED)
+        if reason not in (SIMPLE_REACHED, SIMPLE_NEAR, SIMPLE_UNCHECKED)
     ]
     level = "unclear" if doubts else answer["level"]
     limits = [
