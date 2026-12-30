@@ -36,6 +36,7 @@ from ml_studio.theme_period import (
 )
 from ml_studio.theme_reports import (
     BEHIND_SIMPLE,
+    RARE_ERRORS,
     careful_reply,
     measured_cautions,
     measured_evidence,
@@ -233,6 +234,7 @@ def test_first_report() -> None:
         READY,
         ONE_SEASON.format(*RANGE),
         SEEN_PERIOD.format("このモデル"),
+        RARE_ERRORS,
     ]
     shown = json.dumps([report, evidence, cautions], ensure_ascii=False)
     assert "前のモデル" not in shown and "新しいモデル" not in shown
