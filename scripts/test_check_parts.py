@@ -253,8 +253,8 @@ class CheckPartsTest(unittest.TestCase):
         self.assertNotIn("ML-Dashboard", out.getvalue())
 
     def test_array_copies(self) -> None:
-        # 使う 2 つのアプリだけを比べる. 無いコピーは数えず, 正と違うコピーは
-        # 差に数える
+        # 使う 2 つのアプリだけを比べる. 正と違うコピーと無いコピーを差に
+        # 数える
         self.assertEqual(
             set(check_parts.ARRAY_APPS), {"ML-Fathom", "ML-Provide"}
         )
@@ -271,14 +271,13 @@ class CheckPartsTest(unittest.TestCase):
         self.assertEqual(differences, [
             "ML-Fathom: frontend/src/components/array-view-utils.ts が"
             "正と違います (1 行)",
+            "ML-Provide: frontend/src/components/array-view.tsx がありません "
+            "(正をコピーしてください)",
+            "ML-Provide: frontend/src/components/array-view-utils.ts が"
+            "ありません (正をコピーしてください)",
         ])
         self.assertIn(
             "ML-Fathom: frontend/src/components/array-view.tsx は合っています",
-            out.getvalue(),
-        )
-        self.assertIn(
-            "ML-Provide: frontend/src/components/array-view.tsx は"
-            "まだコピーしていません",
             out.getvalue(),
         )
         self.assertNotIn("ML-Dashboard", out.getvalue())
