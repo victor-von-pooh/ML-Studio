@@ -1589,16 +1589,13 @@ class Measures:
             measured = checked_rows(measured, total)
         elif not (
             is_checked_model(evaluation.added, origin, result)
-            and (
-                lent is None
-                or await self.learned_split(
-                    origin, stored, evaluation, subject, measured
-                )
+            and await self.learned_split(
+                origin, stored, evaluation, subject, measured
             )
         ):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
             # 照らしていないモデルでは, 学習に使っていないかを確かめる. 取り分けた後に入
-            # れ直した表で学習した, 前の問いで選んだモデルも同じ
+            # れ直したデータで学習したモデルも同じ
             measured = await self.traced(
                 origin, attached, subject, result, measured, lent
             )

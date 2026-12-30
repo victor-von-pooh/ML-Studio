@@ -62,6 +62,7 @@ from ml_studio.theme_rows import (
 )
 from ml_studio.theme_separate import NOTHING_HELD, TABLED_FOLDER
 from ml_studio.theme_store import LOST_ROWS, ROWS_DIR_NAME, ThemeStore
+from ml_studio.theme_traces import Tracing
 from ml_studio.theme_units import ITEMS, ROWS, loader_unit, worded
 
 # 画像の分類の課題のフォルダと, その読み込みの名前と設定
@@ -605,6 +606,34 @@ def test_first_question_is_measured(answers: Folding) -> None:
     )
     used = done["theme"]["evaluations"][0]["data"]["source"]
     assert Path(used).parent == place
+
+
+def test_touched_folder(
+    answers: Folding, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習に使ったフォルダを更新時刻だけで見分けて, 替わったと出ても, フォルダの中身が取り
+    分けた時のままなら, 1 つ目の問いの答えを控えめにしないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Folding
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        学習に使ったフォルダの見分け方の差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    async def is_trained(*_: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(Tracing, "is_trained", is_trained)
+    assert answers.first()["report"]["lead"] == (
+        f"モデルが学習に使っていない {HELD} 件で測りました。"
+    )
 
 
 @pytest.mark.parametrize("broken", ["gone", "less", "more"])

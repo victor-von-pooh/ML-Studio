@@ -27,6 +27,7 @@ from test_theme_masks import FIRST
 from ml_studio import theme_borrows, theme_traces
 from ml_studio.stages import StageError, read_results
 from ml_studio.theme_borrows import NO_LENT, NO_LENT_NEXT, borrows_from
+from ml_studio.theme_columns import fill_columns
 from ml_studio.theme_looks import CHOSEN, PICKED_BOTH_WIDTH, PICKED_WIDTH
 from ml_studio.theme_measures import OTHER_PICK, Measures
 from ml_studio.theme_records import FORMAT_VERSION, Theme, can_borrow
@@ -1241,6 +1242,15 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
         edited.write_text(text, "utf-8")
         studio.choose(FIRST, edited)
         studio.make(FIRST, "2 つの列")
+        # 評価用の行を取り分けた問いでも同じ
+        first = studio.measure(FIRST, line=0.6)
+        assert "good" not in first["verdicts"]
+        (reason,) = [
+            item
+            for item in first["draft"]["limits"]
+            if "180 行あります" in item
+        ]
+        assert reason.startswith("この問題のデータに、")
         studio.confirm(FIRST, USABLE)
     if kind == "reverted":
         studio.choose(FIRST, whole)
@@ -1267,6 +1277,44 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
             LENT_NAME in item or "モデルを作った問題" in item
             for item in limits
         )
+
+
+def test_remembered_tables(
+    studio: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    並べたモデルが何で学習したかを, 線を直すたびに確かめ直さないことを確かめる関数
+
+    大きな表では 1 つに何秒も掛かる
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        確かめる呼び出しを数えるための差し替え
+
+    Returns
+    ----------
+    None
+    """
+    asked = []
+
+    async def counted(*parts: Any) -> Any:
+        asked.append((parts[-2].source, parts[-1][1]))
+        return await fill_columns(*parts)
+
+    monkeypatch.setattr(theme_traces, "fill_columns", counted)
+    studio.begin()
+    # 別の分け方で学習したモデルは, 評価用の行も学習に使っているので, 残りの行の表と問題の
+    # 今の表の両方で確かめる
+    studio.make(FIRST, "関係の無い列", studio.root / "churn.csv")
+    studio.make(FIRST, "1 つの列")
+    studio.make(FIRST, "2 つの列")
+    sent = {"evaluation": studio.draft(FIRST)["draft"]["evaluation"]}
+    for line in (0.6, 0.65):
+        assert studio.measure(FIRST, line=line, **sent)["measurement"]
+    assert len(asked) == len(set(asked)) == 4
 
 
 @pytest.mark.parametrize("kind", ["kept", "changed", "silent"])
@@ -1321,6 +1369,8 @@ def test_unanswered_check(
     monkeypatch.setattr(theme_traces, "fill_columns", fail)
     if kind == "silent":
         monkeypatch.setattr(theme_traces, "write_sides", refuse)
+        # 前の問いで確かめたことを覚えていない, 立ち上げ直した後と同じにする
+        monkeypatch.setattr(theme_traces, "rows_key", lambda _: (object(),))
     found = studio.measure(following, line=0.6)
     assert found["measurement"]
     assert ("good" in found["verdicts"]) is (kind == "kept")
@@ -1357,17 +1407,22 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
         studio.choose(FIRST, changed)
         made = studio.sort(FIRST, "変えた画像で学習", seen)
         studio.choose(FIRST, shapes)
-    first = studio.sort(FIRST, "色を見る", seen)
+    honest = studio.sort(FIRST, "色を見る", seen)
     problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
     if kind == "early":
         # 残った結果で確定し直すと, 先に作ったモデルが答えになる
-        studio.drop(f"/infer/results/{first}")
+        studio.drop(f"/infer/results/{honest}")
     else:
         studio.choose(FIRST, changed)
         made = studio.sort(FIRST, "変えた画像で学習", seen)
+    # 評価用の画像を取り分けた問いでも同じ. 元に戻す前も後も変わらない
+    first = studio.measure(FIRST, line=0.7)
+    assert first["measurement"] and "good" not in first["verdicts"]
     studio.confirm(FIRST, USABLE)
     if kind != "left":
         studio.choose(FIRST, shapes)
+        first = studio.measure(FIRST, line=0.7)
+        assert first["measurement"] and "good" not in first["verdicts"]
 
     studio.sort(problem, "いつも丸", (0.0, 0.0, 0.0))
     following = studio.confirm(
@@ -1394,6 +1449,13 @@ def test_images(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
     ----------
     None
     """
+    asked = []
+
+    async def counted(*parts: Any) -> Any:
+        asked.append((parts[1], parts[-1]))
+        return await write_sides(*parts)
+
+    monkeypatch.setattr(theme_traces, "write_sides", counted)
     studio.draw()
     studio.usual = "circle"
     chosen = studio.sort(FIRST, "色を見る", (-1.0, 0.0, 1.0))
@@ -1401,8 +1463,9 @@ def test_images(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
         studio.sort(FIRST, "いつも丸", (0.0, 0.0, 0.0)),
         studio.sort(FIRST, "逆に答える", (1.0, 0.0, -1.0)),
     ]
-    asked = {**CHOOSING, "compare": ["色を見る", "いつも丸", "逆に答える"]}
-    following = studio.confirm(FIRST, asked, USABLE, chosen=chosen)["next"][
+    names = ["色を見る", "いつも丸", "逆に答える"]
+    question = {**CHOOSING, "compare": names}
+    following = studio.confirm(FIRST, question, USABLE, chosen=chosen)["next"][
         "problem"
     ]
     # 一番後に推論したモデルではなく, 選んだモデルを測る. 選ばなかったモデルの結果を片付
@@ -1414,18 +1477,12 @@ def test_images(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
     # モデルを作った問題を, 同じ中身の別のフォルダに選び直しても, 答えは変わらない
     shutil.copytree(studio.root / "shapes", studio.root / "copied")
     studio.choose(FIRST, studio.root / "copied")
-    asked_again = []
-
-    async def counted(*parts: Any) -> Any:
-        asked_again.append(parts[-1])
-        return await write_sides(*parts)
-
-    monkeypatch.setattr(theme_traces, "write_sides", counted)
     studio.measure(following, kind="usable", line=0.6)
     found = studio.measure(following, kind="usable", line=0.7)
-    # 線を直すたびには確かめ直さず, 確かめるために書いたものは残さない
-    (place,) = asked_again
-    assert place.parent.is_dir() and not place.exists()
+    # 評価用の画像を取り分けたモデルのほかを 1 回ずつだけ確かめ, 書いたものは残さない
+    assert len(asked) == len({bundle for bundle, _ in asked}) == 2
+    for _, place in asked:
+        assert place.parent.is_dir() and not place.exists()
     assert rows_of(found)[LENT_NAME]["value"] == "1.000"
     assert found["report"]["lead"].startswith(LENT_ROWS)
     assert found["draft"]["verdict"] == "good"

@@ -355,9 +355,10 @@ class Tracing:
     def __init__(self, problems: ThemeProblems, store: ThemeStore):
         self.problems = problems
         self.store = store
-        # 問題の識別子から, 確かめたもの (推論パッケージと問題のデータ) と, 学習し
-        # た表のままか
-        self.learned: dict[str, tuple[tuple[str, ...], bool]] = {}
+        # 問題と推論パッケージの識別子と, 確かめたデータから, 学習した表のままか. いくつも
+        # 並べて比べるモデルも, 取り分ける前と後の両方の表で見るモデルも, 線を直すたびに確
+        # かめ直さないように, 全て覚える
+        self.learned: dict[tuple[str, ...], bool] = {}
         # 問題の識別子から, 比べたもの (取り分けた行と問題のデータ) と結果
         self.compared: dict[str, tuple[tuple[str, ...], Compared]] = {}
         # 問題と推論パッケージの識別子から, 確かめた問題のデータと, keeps_learned の値
@@ -386,7 +387,7 @@ class Tracing:
         ----------
         None
         """
-        self.learned[problem] = ((bundle, *rows_key(rows)), learned)
+        self.learned[problem, bundle, *rows_key(rows)] = learned
 
     async def is_learned(
         self,
@@ -421,8 +422,8 @@ class Tracing:
             学習した後に替わっていれば False. 学習に使った行の記録と比べられない
             か, 推論の段階が答えなければ None
         """
-        key, before = self.learned.get(problem, (None, None))
-        if key == (bundles[1], *rows_key(rows)):
+        before = self.learned.get((problem, bundles[1], *rows_key(rows)))
+        if before is not None:
             return before
         if is_folder(rows.data.source):
             trained = await self.is_trained(bundles[1], rows)
@@ -492,6 +493,33 @@ class Tracing:
 
         return keeps
 
+    def remember_found(
+        self,
+        problem: str,
+        bundle: str,
+        rows: ProblemRows,
+        keeps: Optional[bool],
+    ) -> None:
+        """
+        モデルが学習に使った行やファイルが, 問題のデータに全てあったかを覚える関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        bundle: str
+            モデルの推論パッケージの識別子
+        rows: ProblemRows
+            問題のデータ
+        keeps: Optional[bool]
+            keeps_learned の値
+
+        Returns
+        ----------
+        None
+        """
+        self.found[problem, bundle] = (rows_key(rows), keeps)
+
     async def keeps_learned(
         self,
         problem: str,
@@ -541,7 +569,7 @@ class Tracing:
             keeps = False if edited else None
         finally:
             await run_in_threadpool(shutil.rmtree, place, ignore_errors=True)
-        self.found[problem, bundle] = (rows_key(rows), keeps)
+        self.remember_found(problem, bundle, rows, keeps)
 
         return keeps
 
