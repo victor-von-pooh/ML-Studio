@@ -834,8 +834,8 @@ class Firsts:
             取り分けられない場合
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り分けた行を記録する
-            ときに前の記録が替わっているか, 前に取り分けた行だけを使うのに, その行を使え
-            なければ 409. 取り分けている間に消されていれば 404
+            ときに前の記録が替わっているか, 前に取り分けた行だけを使うのに, 取り分け
+            をまだ試していなければ 409. 取り分けている間に消されていれば 404
         """
         origin = await read_origin(view, detail)
         theme_id = stored.id if stored else None
@@ -856,8 +856,6 @@ class Firsts:
             found, left = await read_held()
             if found and left and self.fits(found, origin, evaluation):
                 return found
-            if kept:
-                raise ThemeError(409, UNKEPT)
             # 前に足した行の表は, 後で数え直すのに使う. 同じフォルダを使い続けて残す
             place = theme_id or (found.theme if found else new_id())
             rows = await self.cut(
@@ -867,6 +865,7 @@ class Firsts:
                 origin,
                 (place, new_id()),
                 retry,
+                kept,
             )
             # 取り分けている間に行が足されていれば, その記録から決め直す
             if found != await run_in_threadpool(
@@ -1002,7 +1001,7 @@ class Firsts:
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り直した行を記録する
             ときに前の記録か問いの評価が替わっているか, 前に取り直した行だけを使うのに,
-            取り直すかをまだ決めていなければ 409. 取り分けている間に消されていれば 404
+            取り直しをまだ試していなければ 409. 取り分けている間に消されていれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
@@ -1041,11 +1040,9 @@ class Firsts:
             )
             if self.settled.get(problem) == settled and not lost:
                 return None
-            if kept:
-                raise ThemeError(409, UNKEPT)
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
-                problem, view, problem_data(view), origin, ids, retry
+                problem, view, problem_data(view), origin, ids, retry, kept
             )
             # 取り分けている間に行が足されていれば, その記録から決め直す
             if found != await run_in_threadpool(
@@ -1109,6 +1106,7 @@ class Firsts:
         origin: Origin,
         ids: tuple[str, str],
         retry: bool,
+        kept: bool = False,
     ) -> FirstRows:
         """
         評価に使う行を取り分けて, 表に書く関数
@@ -1127,6 +1125,8 @@ class Firsts:
             行を置くテーマと, その行を使う評価の識別子
         retry: bool
             前に取り分けられなかったものを, もう一度試すか
+        kept: bool = False
+            前に試したことだけを使い, 取り分けずに断るか
 
         Returns
         ----------
@@ -1136,11 +1136,15 @@ class Firsts:
         Raises
         ----------
         Unmatched
-            取り分けられない場合
+            取り分けられない場合. 前に取り分けられなかったものを試さないときも同じ
+        ThemeError
+            前に試したことだけを使うのに, まだ試していなければ 409
         """
         before, why = self.failed.get(problem, (None, None))
         if why is not None and before == origin and not retry:
             raise Unmatched(why)
+        if kept:
+            raise ThemeError(409, UNKEPT)
         theme_id, evaluation_id = ids
         place = self.store.rows_place(theme_id)
         try:
@@ -1212,8 +1216,7 @@ class Firsts:
                 self.store.write_first, carried, before, theme_id
             )
         except OSError as error:
-            LOGGER.warning("取り分けた行の記録を書けません: %s", error)
-            raise Unmatched(UNFINISHED) from error
+            raise self.unwritten(rows, error) from error
 
         return carried
 
@@ -1254,9 +1257,30 @@ class Firsts:
         except BaseException as error:
             await self.discard(rows)
             if isinstance(error, OSError):
-                LOGGER.warning("取り分けた行の記録を書けません: %s", error)
-                raise Unmatched(UNFINISHED) from error
+                raise self.unwritten(rows, error) from error
             raise
+
+    def unwritten(self, rows: FirstRows, error: OSError) -> Unmatched:
+        """
+        取り分けた行の記録を書けなかったことを, 取り分けられなかったものとして覚える関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行
+        error: OSError
+            書けなかったときの例外
+
+        Returns
+        ----------
+        failure: Unmatched
+            取り分けられないことの例外
+        """
+        LOGGER.warning("取り分けた行の記録を書けません: %s", error)
+        origin = Origin(rows.bundle, rows.made.original_digest)
+        self.failed[rows.made.problem] = (origin, UNFINISHED)
+
+        return Unmatched(UNFINISHED)
 
     async def discard(self, rows: FirstRows) -> None:
         """

@@ -824,9 +824,10 @@ class Measures:
         self.tracing = Tracing(problems, store)
         # 同じ問題で作ったモデルを, 並べて比べるもの
         self.candidates = Candidates(problems)
-        # 問題と推論の結果の識別子から, 測ったもの (Subject.key) と結果
+        # 問題と推論の結果の識別子から, 測ったもの (Subject.key) と結果と, 測ったと
+        # きの問い方と線
         self.taken: defaultdict[
-            str, dict[str, tuple[tuple[Any, ...], Measured]]
+            str, dict[str, tuple[tuple[Any, ...], Measured, Asked]]
         ] = defaultdict(dict)
         # 測るのは, 問題ごとに 1 つずつ (測っている間に線を直した画面や, もう
         # 1 つの窓が, 同じものを重ねて測らないように)
@@ -1397,7 +1398,7 @@ class Measures:
         ----------
         measured: Measured
             測った結果か, 測れない理由. 簡単なやり方との差のほかの幅は, まだ広げていな
-            い
+            い. 覚えている結果だけを使うときに答えを求め直せなければ, 答えの無い結果
 
         Raises
         ----------
@@ -1433,12 +1434,17 @@ class Measures:
         elif lost := await run_in_threadpool(lost_folder, stored, question):
             return Measured(None, lost)
 
-        key, before = self.taken[problem].get(result, (None, None))
+        key, before, last = self.taken[problem].get(result, (None,) * 3)
         if before is not None and key == subject.key():
             if before.reply is None and (reuse or (before.late and not wait)):
                 return before
+            # 測ったときと同じ問い方と線なら, 答えも覚えているものと同じ
+            if kept and last == asked:
+                return before
             if before.reply is not None and reuse:
                 judged = await self.judge(before.reply, question, asked)
+                if judged is None and kept:
+                    judged = {**before.reply, "answer": None}
                 if judged is not None:
                     return before._replace(reply=judged)
         if kept:
@@ -1484,7 +1490,7 @@ class Measures:
             told = await with_settings(self.problems, subject.results, told)
             careful = settled_reply(told, asked)
             measured = measured._replace(reply=careful)
-        self.taken[problem][result] = (subject.key(), measured)
+        self.taken[problem][result] = (subject.key(), measured, asked)
 
         return measured
 

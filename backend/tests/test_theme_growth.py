@@ -12,6 +12,7 @@ from typing import Any, Optional
 import ml_quest.conclusion
 import ml_quest.measurement
 import pytest
+from fastapi import HTTPException
 from ml_quest.conclusion import NO_LINE, SET_MARGIN, WIDE_GUARD
 from test_answers import PROBLEM
 from test_measures import HELD, hits_of
@@ -33,9 +34,13 @@ from test_theme_items import (
 )
 from test_theme_rows import write_rows
 
-from ml_studio import theme_candidates, theme_growth, theme_rejudge
+from ml_studio import (
+    theme_candidates,
+    theme_first,
+    theme_growth,
+    theme_rejudge,
+)
 from ml_studio.theme_candidates import MORE_ROWS
-from ml_studio.theme_first import Firsts
 from ml_studio.theme_growth import (
     added_rows,
     column_names,
@@ -51,11 +56,15 @@ from ml_studio.theme_item_words import NO_SOURCE, OTHER_SOURCE
 from ml_studio.theme_measures import UNKEPT
 from ml_studio.theme_needed import MAX_TIMES, Needed, needed_items
 from ml_studio.theme_records import Evaluation, EvaluationData
-from ml_studio.theme_results import Asked
-from ml_studio.theme_rows import data_digest
+from ml_studio.theme_results import Asked, Measured
+from ml_studio.theme_rows import cut_rows, data_digest
+from ml_studio.theme_store import ThemeStore
 from ml_studio.theme_units import ITEMS, ROWS, worded
 
 __all__ = ["adding", "choosing", "lining", "starting"]
+
+# 件数を見積もれないときの返事
+UNKNOWN = {"rows": None, "small": False, "times": MAX_TIMES}
 
 
 def grouped_by(user: Any, column: str) -> None:
@@ -111,6 +120,66 @@ def estimate(
     needed = user.call("POST", path, body, status)
 
     return dict(needed)
+
+
+def reread(
+    user: Any, problem: str, cuts: list[str], **asked: Any
+) -> list[Optional[int]]:
+    """
+    結果を読み直してから目安を頼むことを, 3 回繰り返す関数. 目安の頼みがどの回も断られ
+    ず, 測り直しも行の取り分け直しもしないことも確かめる
+
+    Parameters
+    ----------
+    user: Any
+        利用者
+    problem: str
+        問題の識別子
+    cuts: list[str]
+        行を取り分けた問題 (counted_cuts の値)
+    **asked: Any
+        kind のほかに送る項目
+
+    Returns
+    ----------
+    rows: list[Optional[int]]
+        回ごとの, 足す件数の目安
+    """
+    rows = []
+    for _ in range(3):
+        seen = user.measured(problem, **asked)
+        known = len(user.meter.asked), len(cuts)
+        rows.append(estimate(user, problem, seen, **asked)["rows"])
+        assert (len(user.meter.asked), len(cuts)) == known
+
+    return rows
+
+
+def counted_cuts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """
+    評価に使う行を取り分けるたびに, 問題を残すようにする関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    cuts: list[str]
+        行を取り分けた問題. 取り分けるたびに増える
+    """
+    cuts: list[str] = []
+
+    async def counted(
+        problems: Any, bundle: str, problem: str, *args: Any
+    ) -> Any:
+        cuts.append(problem)
+        return await cut_rows(problems, bundle, problem, *args)
+
+    monkeypatch.setattr(theme_first, "cut_rows", counted)
+
+    return cuts
 
 
 def evaluation_of(source: Path, **options: Any) -> Evaluation:
@@ -363,7 +432,7 @@ def test_growth_without_estimate(
     assert "member_id" in seen["growth"]["columns"]
     with caplog.at_level(logging.ERROR):
         found = estimate(choosing, second, seen, line=UNSURE)
-    assert found == {"rows": None, "small": False, "times": MAX_TIMES}
+    assert found == UNKNOWN
     assert error.__name__ in caplog.text
 
 
@@ -425,13 +494,6 @@ def test_estimate_after_retrain(
     ----------
     None
     """
-    cuts: list[str] = []
-    cut = Firsts.cut
-
-    async def counted(self: Firsts, problem: str, *args: Any) -> Any:
-        cuts.append(problem)
-        return await cut(self, problem, *args)
-
     asked: dict[str, Any] = {"line": UNSURE}
     if place == "first":
         asked["evaluation"] = starting.evaluation()
@@ -439,7 +501,7 @@ def test_estimate_after_retrain(
         settle_first(starting, SURE)
     seen = starting.measured(PROBLEM, **asked)
     assert estimate(starting, PROBLEM, seen, **asked)["rows"] is not None
-    monkeypatch.setattr(Firsts, "cut", counted)
+    cuts = counted_cuts(monkeypatch)
     starting.retrain(1)
     starting.registered = ["r-2"]
     known = len(starting.meter.asked)
@@ -450,6 +512,177 @@ def test_estimate_after_retrain(
     assert cuts == [PROBLEM]
     assert estimate(starting, PROBLEM, seen, **asked)["rows"] is not None
     assert cuts == [PROBLEM]
+
+
+@pytest.mark.parametrize(("line", "rows"), [(UNSURE, 290), (0.66, 500)])
+@pytest.mark.parametrize("cause", ["refused", "unwritten"])
+def test_estimate_without_retake(
+    starting: Starting,
+    line: float,
+    rows: int,
+    cause: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    答えを確定した後に学習し直し, 評価の行を取り直せないときも, 前の答えと同じ行で測った
+    結果から, 何度読み直しても目安を返すことを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    line: float
+        使ってよい線
+    rows: int
+        足す件数の目安
+    cause: str
+        取り分けを断られる (refused) か, 取り分けた行の記録を書けない (unwritten) か
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    settle_first(starting, SURE)
+    starting.retrain()
+
+    async def refuse(bundle: str, body: dict[str, Any]) -> dict[str, Any]:
+        return {"reason": "取り分けられない訳。"}
+
+    def fail(*args: Any) -> None:
+        raise OSError("ディスクがいっぱい")
+
+    if cause == "refused":
+        starting.split = refuse
+    else:
+        monkeypatch.setattr(ThemeStore, "write_first", fail)
+    cuts = counted_cuts(monkeypatch)
+    assert reread(starting, PROBLEM, cuts, line=line) == [rows] * 3
+    # 読み直すたびに, 取り直しは試している
+    assert cuts == [PROBLEM] * 3
+
+
+@pytest.mark.parametrize("cause", ["unanswered", "unknown"])
+def test_estimate_without_answer(
+    choosing: Choosing, cause: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    測った結果の番号から答えを求め直せないときも, 何度読み直しても目安を返し, 測ったとき
+    と線が違って見積もれなければ, 断らずに見積もれないことを返すことを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+    cause: str
+        推論の段階が答えない (unanswered) か, 前のモデルを測れず, 予測できなかった行の
+        偏りが番号からは分からない (unknown) か
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(choosing)
+    second = walk(choosing, None)
+    meter = choosing.meter
+    meter.hits["b-2"] = hits_of(62)
+    seen = choosing.measured(second, line=UNSURE)
+    rows = estimate(choosing, second, seen, line=UNSURE)["rows"]
+    assert rows is not None
+    measure, answer = meter.measure, meter.answer
+    lost = {"measurement": None, "reason": "前のモデルは、予測できません。"}
+    effect = {"count": 1, "metrics": None, "gap": None, "used": "line"}
+
+    async def half(bundle: str, body: dict[str, Any]) -> dict[str, Any]:
+        found = await measure(bundle, body)
+        alone = {"other": lost, "gap": None, "gap_reason": lost["reason"]}
+        return {**found, **alone, "left_out_effect": effect}
+
+    async def blank(body: dict[str, Any]) -> dict[str, Any]:
+        return {**await answer(body), "left_out_effect": None}
+
+    async def silent(body: dict[str, Any]) -> dict[str, Any]:
+        raise HTTPException(503, "答えられません。")
+
+    if cause == "unknown":
+        monkeypatch.setattr(meter, "measure", half)
+        monkeypatch.setattr(meter, "answer", blank)
+    else:
+        monkeypatch.setattr(meter, "answer", silent)
+    assert reread(choosing, second, [], line=UNSURE) == [rows] * 3
+    seen = choosing.measured(second, line=UNSURE)
+    known = len(meter.asked)
+    assert estimate(choosing, second, seen, line=0.66) == UNKNOWN
+    assert len(meter.asked) == known
+    # 番号が違えば, 答えを求め直せなくても断る
+    old = {"measurement": "m" + str(seen["measurement"])}
+    refused = estimate(choosing, second, old, 409, line=UNSURE)
+    assert refused == {"detail": UNKEPT}
+
+
+def test_estimate_after_restart(
+    starting: Starting, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    起動し直して, 測った結果を何も覚えていないときは, 測らずに 1 度だけ断り, 読み直せば何
+    度でも目安を返すことを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    settle_first(starting, SURE)
+    starting.retrain()
+    cuts = counted_cuts(monkeypatch)
+    seen = starting.measured(PROBLEM, line=UNSURE)
+    rows = estimate(starting, PROBLEM, seen, line=UNSURE)["rows"]
+    assert rows is not None
+    starting.restart()
+    known = len(starting.meter.asked), len(cuts)
+    refused = estimate(starting, PROBLEM, seen, 409, line=UNSURE)
+    assert refused == {"detail": UNKEPT}
+    assert (len(starting.meter.asked), len(cuts)) == known
+    assert reread(starting, PROBLEM, cuts, line=UNSURE) == [rows] * 3
+
+
+def test_estimate_while_down(
+    choosing: Choosing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    推論の段階が落ちていて, 見ていた結果が替わったかも分からない間は, 替わったとは言わず
+    に, 見積もれないことを返すことを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(choosing)
+    second = walk(choosing, None)
+    choosing.meter.hits["b-2"] = hits_of(62)
+    seen = choosing.measured(second, line=UNSURE)
+
+    async def down(self: Any, *args: Any) -> Measured:
+        return Measured(None, "落ちています。", passing=True)
+
+    monkeypatch.setattr(theme_candidates.Candidates, "look_over", down)
+    assert estimate(choosing, second, seen, line=UNSURE) == UNKNOWN
 
 
 def test_estimate_in_lineup(

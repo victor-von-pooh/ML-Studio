@@ -206,7 +206,23 @@ class Answers:
         # (答えの確定では読まない)
         for key, stage in apis.items():
             stage.add_api_route("/progress", self.read_progress(key))
-        self.client = TestClient(create_studio_api(apis, themes_dir=directory))
+        self.apis = apis
+        self.restart()
+
+    def restart(self) -> None:
+        """
+        サーバーを起動し直す関数. 保存したテーマのほかは, 何も覚えていない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        api = create_studio_api(self.apis, themes_dir=self.directory)
+        self.client = TestClient(api)
 
     def read_progress(self, stage: str) -> Callable[..., Any]:
         """

@@ -1626,9 +1626,10 @@ def add_answer_routes(
         """
         まだ言い切れない答えが, あと何件足せば言い切れそうかの目安を返す関数
 
-        測った結果を待たせないように, 測り終えた後に別に頼んでもらう. 測り直しはしない.
-        ほかの画面で行を足したときなど, 見ていた結果が今のものでなければ, 見ているものと
-        合わない目安を出さないように断る
+        測った結果を待たせないように, 測り終えた後に別に頼んでもらう. 測り直しも, 行の取
+        り分け直しもしない. ほかの画面で行を足したときなど, 見ていた結果が今のものでなけれ
+        ば, 見ているものと合わない目安を出さないように断る. 今のもののままなら, 答えを求め
+        直せなくても断らない. 読み直しても同じことが続くため
 
         Parameters
         ----------
@@ -1641,17 +1642,22 @@ def add_answer_routes(
         Returns
         ----------
         view: dict[str, Any]
-            needed_view の値. 足せない問いでは, 見積もれないときと同じ値
+            needed_view の値. 足せない問いと, 時間を置けば読めるかもしれない失敗で今
+            の結果を読めないときは, 見積もれないときと同じ値
 
         Raises
         ----------
         ThemeError
-            見ていた結果が, 今の評価で測ったものでなければ 409
+            見ていた結果が今の評価で測ったものでないか, 起動し直した後などで, 今の評価で
+            測った結果を覚えていなければ 409
         """
         asked = Asked(body.kind, body.line, body.margin)
         before = await look_before(problem, body, asked, kept=True)
         measured = before.looked.standing.measured
-        if (measured.number() if measured else None) != body.measurement:
+        # 推論の段階が落ちているときなどは, 見ていた結果が替わったかも分からない
+        passing = measured is not None and measured.passing
+        number = measured.number() if measured else None
+        if number != body.measurement and not passing:
             raise ThemeError(409, UNKEPT)
         addable = items_view(before, body.kind)["reason"] is None
         view = await needed_view(
