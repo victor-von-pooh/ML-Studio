@@ -11,7 +11,7 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from ml_dashboard.core import policy_trials as trials
-from ml_quest.conclusion import SAME_STARTS
+from ml_quest.conclusion import REACHED, SAME_STARTS
 from test_answers import CONCLUSION, PROBLEM, Answers
 from test_measures import sent_evidence
 from test_mobile import TOKEN, build_app
@@ -35,6 +35,7 @@ from ml_studio.theme_random_policy import (
     NEAR_LINE,
     RANDOM_POLICY,
     UNSURE_RANDOM,
+    random_doubts,
 )
 from ml_studio.theme_records import FORMAT_VERSION, WRITE_RATE, Theme
 from ml_studio.theme_results import NO_POLICY
@@ -1998,6 +1999,32 @@ def test_first_reward(answers: Trying) -> None:
         in seen["draft"]["answer"]
     )
     assert seen["verdicts"][0] == "good"
+
+
+def test_even_random_policy() -> None:
+    """
+    でたらめに動く方策の値が線に届かなくても, 差がはっきりしなければ, 「使ってよい」と
+    言い切れない理由を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for low, high, told in (
+        (0.1, 0.5, []),
+        (0.0, 0.5, [EVEN_RANDOM]),
+        (-0.1, 0.5, [EVEN_RANDOM]),
+        (None, None, [EVEN_RANDOM]),
+        (-0.5, -0.1, [BEHIND_RANDOM]),
+    ):
+        gap = {"low": low, "high": high}
+        simple = {"measurement": {"metrics": []}, "gap": gap}
+        reply = {"simple": simple, "answer": {"reasons": [REACHED]}}
+        assert random_doubts(reply) == told
 
 
 @pytest.mark.parametrize(

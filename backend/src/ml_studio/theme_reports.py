@@ -308,6 +308,19 @@ SHARED_DOUBT = (
 # 「使ってよい」とは答えない理由の始まりと, 理由が 2 つ続くときの 2 つ目の始まり
 HOWEVER, ALSO = "ただし、", "また、"
 
+# 推論の段階 (ML-Quest の judge_usable) が, 簡単なやり方のために「条件付き」にすると
+# きの理由と, 値が足りているときの理由に続ける, 次にすることの文
+STRICTER_LINE = (
+    "使ってよい線を、簡単なやり方では届かない所に書き直してください。"
+)
+SIMPLE_NEXT = {
+    SIMPLE_REACHED: STRICTER_LINE,
+    SIMPLE_NEAR: STRICTER_LINE,
+    SIMPLE_BEATS_CURRENT: SET_LINE,
+    SIMPLE_NEAR_CURRENT: SET_LINE,
+}
+SIMPLE_WORDS = (SIMPLE_UNCHECKED, *SIMPLE_NEXT)
+
 # 行を外したことで, 前のモデルの値と, 今のやり方との差がどう変わったかの文. どちら
 # も外す前の行でも測れるので, その変わり方で, 残った行の偏りが分かる
 LEFT_HEAD = "外した {} {}を除くと、"
@@ -1412,7 +1425,8 @@ def left_doubt(
     文を返す関数
 
     推論の段階が「使ってよい」のときに見る確かめと同じ. 残った行で良くなった分だ
-    け, 線と守る線を厳しくして見直す
+    け, 線と守る線を厳しくして見直す. 線が無ければ今のやり方との差で決めるので, 残
+    った行で差が良くなっていれば言い切らない
 
     Parameters
     ----------
@@ -1431,18 +1445,57 @@ def left_doubt(
         return None
     measurement, moved = reply["measurement"], effect["metrics"]
     counts = (f"{effect['count']:,}", measurement["unit"], LEARN_WITHOUT)
-    if moved is None or line is None:
-        return worded(LEFT_UNKNOWN.format(*counts), measurement["unit"])
+    unknown, easier = [
+        worded(words.format(*counts), measurement["unit"])
+        for words in (LEFT_UNKNOWN, LEFT_EASIER)
+    ]
+    gap = mapping(effect.get("gap"))
+    if moved is None or (line is None and not gap):
+        return unknown
+    if line is None and gap["eased"] > 0:
+        return easier
     main, *guards = measurement["metrics"]
     for entry, metric in zip(
         [{**main, "line": line}, *guards], moved, strict=True
     ):
+        if entry["line"] is None:
+            continue
         eased = metric["eased"] * (1 if entry["better"] == "higher" else -1)
         ends = (entry["low"], entry["high"], entry["line"] + eased)
         if side_of(*ends, entry["better"]) != "reached":
-            return worded(LEFT_EASIER.format(*counts), measurement["unit"])
+            return easier
 
     return None
+
+
+def few_counted(reply: Mapping[str, Any], line: Optional[float]) -> list[str]:
+    """
+    件が少なく, 「使ってよい」と言い切れないことの, 答えの限界の文を返す関数
+
+    推論の段階が「使ってよい」のときに見る確かめと同じ. 線が無ければ今のやり方と比
+    べて決めるので, 今のやり方を測れた件を数える
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    line: Optional[float]
+        使ってよい線. 決めていなければ None
+
+    Returns
+    ----------
+    limits: list[str]
+        文. 足りていれば空
+    """
+    result = reply["measurement"]
+    current = mapping(mapping(reply.get("current")).get("measurement"))
+    main = (current if line is None and current else result)["metrics"][0]
+    counted = [(None, main["form"], main["count"], main["groups"])]
+    limits: list[str] = few_limits(
+        [*counted, *counted_guards(result)], result["unit"]
+    )
+
+    return limits
 
 
 def unlined_answer(reply: Mapping[str, Any]) -> dict[str, Any]:
@@ -1530,14 +1583,7 @@ def compared_answer(
         return unlined_answer(reply)
 
     # 元の相手のための理由を外す
-    about = (
-        SIMPLE_UNCHECKED,
-        SIMPLE_REACHED,
-        SIMPLE_NEAR,
-        SIMPLE_BEATS_CURRENT,
-        SIMPLE_NEAR_CURRENT,
-    )
-    reasons = [item for item in answer["reasons"] if item not in about]
+    reasons = [item for item in answer["reasons"] if item not in SIMPLE_WORDS]
     limits = [
         limit
         for limit in answer["limits"]
@@ -1583,30 +1629,29 @@ def usable_answer(
     """
     answer = compared_answer(reply, line)
     reasons = answer["reasons"]
-    # 簡単なやり方を測れなかったことと, 届くかもしれないことは, 次にすることも書いた文が
-    # あれば替える
-    vague = (SIMPLE_UNCHECKED, SIMPLE_NEAR, SIMPLE_NEAR_CURRENT)
-    if answer["level"] != "good" and not set(vague) & set(reasons):
+    if answer["level"] != "good" and not set(SIMPLE_WORDS) & set(reasons):
         return answer
-    # 推論の段階が「使ってよい」のときだけ見る確かめは, 戻した答えではここで見る
-    restored, few = answer["level"] != reply["answer"]["level"], []
-    if restored:
-        result = reply["measurement"]
-        few = few_limits(counted_guards(result), result["unit"])
-        answer["limits"] = [*answer["limits"], *few]
+    # 推論の段階が「使ってよい」のときだけ見る確かめは, 簡単なやり方のために「条件付
+    # き」になった答えと, 「使ってよい」に戻した答えでは, ここで見る
+    unseen = reply["answer"]["level"] == "unclear"
+    few = few_counted(reply, line) if unseen else []
+    answer["limits"] = [*answer["limits"], *few]
     unchecked = worded(UNCHECKED_ANSWER, reply_unit(reply)).replace(
         NEW_NAME, new_name(reply)
     )
-    near = SIMPLE_NEAR_CURRENT if SIMPLE_NEAR_CURRENT in reasons else None
+    # はっきり足りているという理由は, 差がはっきりしないという理由より先に採る
+    told = next((item for item in SIMPLE_NEXT if item in reasons), None)
+    if told not in (SIMPLE_REACHED, SIMPLE_BEATS_CURRENT):
+        told = simple_doubt(reply, line) or told
     doubts = [
-        left_doubt(reply, line) if restored else None,
+        left_doubt(reply, line) if unseen else None,
         None if is_checked(reply) else unchecked,
         SHARED_DOUBT if reply.get("shared_groups") else None,
-        simple_doubt(reply, line) or near,
+        None if told is None else told + SIMPLE_NEXT.get(told, ""),
     ]
     added = [doubt for doubt in doubts if doubt is not None]
     if added:
-        kept = [reason for reason in reasons if reason not in vague]
+        kept = [reason for reason in reasons if reason not in SIMPLE_WORDS]
         # 「ただし」が 2 つ続かないように, 2 つ目は「また」で始める
         more = [doubt.replace(HOWEVER, ALSO, 1) for doubt in added[1:]]
         answer["reasons"] = [*kept, added[0], *more]
