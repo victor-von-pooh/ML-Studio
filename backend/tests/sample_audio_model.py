@@ -1,6 +1,6 @@
 """
-E2E テストの音声の分類, 文字起こし, 時間の区間で使う, 小さな Whisper と
-小さな wav2vec2 を手元のキャッシュに置くスクリプト
+E2E テストの音声の分類, 文字起こし, 時間の区間, 層ごとの測定で使う, 小さな
+Whisper と小さな wav2vec2 を手元のキャッシュに置くスクリプト
 
 既製の音声モデルを微調整する通しを, ネットワークに出ずに流すため. 隠れ層の
 大きさと入力の形は openai/whisper-tiny と同じにし (勧める同梱の例
@@ -13,7 +13,8 @@ CTC で文字起こしをする通しには, 1 文字 1 語の語彙の Wav2Vec2
 facebook/wav2vec2-base-960h と同じ作り. 層を減らして小さくする).
 時間の区間の通しには, 頭の無い Wav2Vec2Model を置く (勧める同梱の例
 pretrained_audio_segments の facebook/wav2vec2-base と同じ作りで, 隠れ層の
-大きさを例の頭の幅 768 にそろえ, 層を減らす).
+大きさを例の頭の幅 768 にそろえ, 層を減らす). 層ごとに測る通しも, このモデル
+の層を測る.
 Hugging Face のキャッシュの形 (models--<名前>/snapshots/<ハッシュ>, refs/main)
 で置くので, ネットワークに出ない設定 (HF_HUB_OFFLINE) でも名前で読め,
 ML-EDA がリビジョンをハッシュに固定できる. e2e/serve.sh が起動の前に流す.
@@ -37,7 +38,7 @@ MODEL_NAME = "ml-studio-e2e/tiny-whisper"
 CTC_MODEL_NAME = "ml-studio-e2e/tiny-wav2vec2-ctc"
 
 # 頭の無い小さな wav2vec2 の名前 (e2e の journey-segments.spec.ts がデータの
-# 分析の段階で書く)
+# 分析の段階で書き, journey-layers.spec.ts がキャッシュから写して層を測る)
 BASE_MODEL_NAME = "ml-studio-e2e/tiny-wav2vec2"
 
 # CTC の tokenizer の語彙の並び. wav2vec2-base-960h と同じく, 詰め物 (CTC の

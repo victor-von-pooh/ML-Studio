@@ -10,6 +10,7 @@ import {
   type Measured,
 } from './answer'
 import { comparedOf } from './compared'
+import { usePolls } from './polls'
 import { callStudio } from './themes'
 import { isMoving } from './trials'
 
@@ -20,9 +21,6 @@ import { isMoving } from './trials'
 
 /** 線を書いている途中の数で何度も送らないように待つ時間 (ミリ秒) */
 const WAIT = 400
-
-/** 方策を動かしている間に, 様子を読み直す間隔 (ミリ秒) */
-const POLL = 3000
 
 /** 評価用の行で測った結果と, 今の問い方と線での答えを受け取る (`reuse` が真なら, 答えだけを求め直す) */
 const readMeasured = (
@@ -111,7 +109,7 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
   const [count, setCount] = useState(0)
   const started = useRef<{ source: AnswerSource; count: number } | null>(null)
   // 方策が動き終わるまで, 様子を読み直した数
-  const [polls, setPolls] = useState(0)
+  const polls = usePolls(isMoving(received?.measured?.trials), received)
   useEffect(() => {
     if (asked === null) return
     const controller = new AbortController()
@@ -139,11 +137,6 @@ export function useMeasured(project: string, source: AnswerSource, form: AnswerF
       controller.abort()
     }
   }, [project, source, asked, count, polls])
-  useEffect(() => {
-    if (!isMoving(received?.measured?.trials)) return
-    const timer = setTimeout(() => setPolls((before) => before + 1), POLL)
-    return () => clearTimeout(timer)
-  }, [received])
 
   const now = received?.source === source ? received : null
   const measured = now?.measured ?? null

@@ -1380,8 +1380,9 @@ function Ready({
     let saved: { now: Theme; next: string | null }
     if (reply.ok) saved = { now: reply.body.theme, next: reply.body.next_question }
     else {
-      const failed: OpenSent = { status: 'failed', message: reply.message }
-      const now = reply.status === 409 ? await onReload() : null
+      const conflict = reply.status === 409
+      const failed: OpenSent = { status: 'failed', message: reply.message, conflict }
+      const now = conflict ? await onReload() : null
       if (now === null || now.broken) return failed
       // 前に送った返事が届いていなかっただけなら, 続きの, 次の問いへ進むことだけを行う
       const next = savedNext(question, body, read, now)

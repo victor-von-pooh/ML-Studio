@@ -488,22 +488,22 @@ const NO_REPLY =
   'ML-Studio から返事がありません。動いているかを確かめてから、もう一度試してください。'
 
 /**
- * ML-Studio の API を呼ぶ. 断られたときは, ML-Studio が決めた文 (`detail`) をそのまま出せる形で返す
+ * ML-Studio と 5 つの段階の API を呼ぶ. 断られたときは, 相手が決めた文 (`detail`) をそのまま出せる形で返す
  *
  * @param method - メソッド
- * @param path - `/api/studio` の後のパス
+ * @param url - 場所 (`/api/infer/bundles` など)
  * @param body - 送る JSON (省けば送らない)
  * @param signal - やめる合図
  * @returns 応答の JSON か, 断られた理由
  */
-export async function callStudio<T>(
+export async function callApi<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-  path: string,
+  url: string,
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<Reply<T>> {
   try {
-    const response = await fetch(`/api/studio${path}`, {
+    const response = await fetch(url, {
       method,
       signal,
       ...(body === undefined
@@ -521,6 +521,14 @@ export async function callStudio<T>(
     return { ok: false, status: null, message: NO_REPLY }
   }
 }
+
+/** ホームと問題のページの API を呼ぶ (`path` は `/api/studio` の後のパス. ほかは `callApi` と同じ) */
+export const callStudio = <T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Reply<T>> => callApi<T>(method, `/api/studio${path}`, body, signal)
 
 /** 何番目かの呼び方 (「2 つ目」. 10 からは「10 個目」) */
 export const orderOf = (order: number) => (order < 10 ? `${order} つ目` : `${order} 個目`)
