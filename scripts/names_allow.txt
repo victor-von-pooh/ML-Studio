@@ -150,6 +150,8 @@ ML-Fathom/frontend/src/features/source/LoaderOptions.tsx: クラス: フォル�
 ML-Fathom/ML-Quest/src/ml_quest/compose_rows.py: 時刻の列: 式の書き方の見本に入れる, 使う人の列の呼び方で, 手順の引数の名前ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/searcher.py: 点の数: 式の課題で式を計算する点の数の設定の呼び方で, 手順や雛形の引数ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_guide.py: 正解の配列: 式で使う値の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/content_shapes.py: 入力の配列: 長さをそろえた列の説明で, データに入っている入力の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/content_shapes.py: 正解の配列: 長さをそろえた列の説明で, データに入っている正解の配列そのものの呼び方. 読み込みの設定の欄の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 時系列: モデルが受け取る 1 件の形の種類を式の行に書く言葉で, データの種類の名前ではない
 ML-Fathom/ML-Quest/src/ml_quest/compose_lines.py: 既製のモデル: 式の行の頭に書く言葉で, 推論パッケージの種類の名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 学習用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
