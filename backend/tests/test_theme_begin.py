@@ -31,6 +31,7 @@ from test_themes import marks, premise
 
 from ml_studio import theme_begin
 from ml_studio.stages import StageClient, StageError
+from ml_studio.theme_api import read_all_filled
 from ml_studio.theme_begin import (
     CHOOSE_METHOD,
     HELD_DATA,
@@ -66,7 +67,7 @@ from ml_studio.theme_records import (
     MAX_TEXT_CHARS,
     EvaluationData,
 )
-from ml_studio.theme_store import CHANGED_THEME
+from ml_studio.theme_store import CHANGED_THEME, ThemeStore
 from ml_studio.theme_units import worded
 
 # 使う人が選ぶ層 (一番良い層の次に良い層)
@@ -1226,6 +1227,50 @@ def test_silent_problem(
     answers.hooks["view"] = lambda: time.sleep(1)
     assert used() is None
     assert used() is False
+
+
+def test_many_problems(
+    answers: Beginning,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    待つ秒数は 1 回の呼び出しごとに数え, 順番を待っているだけの問題を分からないとしない
+    ことと, 同時に呼ぶ数の上限が, 全てのテーマを合わせて効くことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        待つ秒数と, 同時に呼ぶ数の上限の差し替え
+    caplog: pytest.LogCaptureFixture
+        ログ
+
+    Returns
+    ----------
+    None
+    """
+    theme, question = answers.find()
+    made = answers.begin_with(theme, question)["questions"][-1]
+    stored = ThemeStore(answers.directory).read(theme["id"])
+    monkeypatch.setattr(theme_begin, "FILLED_SECONDS", 0.5)
+    monkeypatch.setattr("ml_studio.stages.MAX_CONCURRENT", 1)
+    stage, called = FastAPI(), []
+
+    @stage.get("/problems/{problem}")
+    async def view(problem: str) -> dict[str, Any]:
+        called.append("始め")
+        await asyncio.sleep(0.2)
+        called.append("終わり")
+        return {}
+
+    problems = ThemeProblems({"problem": stage}, StageClient({}), 10.0)
+    asyncio.run(
+        read_all_filled(problems, [stored] * 4, {made["problem"]["id"]})
+    )
+    assert called == ["始め", "終わり"] * 4
+    assert "を読めません" not in caplog.text
 
 
 def test_read_use() -> None:

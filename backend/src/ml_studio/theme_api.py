@@ -932,9 +932,10 @@ async def read_all_filled(
     filled: dict[str, Filled]
         read_filled の値を合わせたもの (1 つの問題は, 1 つの問いだけに付く)
     """
+    stages = problems.owner.for_request(problems.seconds)
     found = await asyncio.gather(
         *(
-            read_filled(problems, item.theme, names)
+            read_filled(stages, item.theme, names)
             for item in items
             if item.theme
         )

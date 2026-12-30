@@ -47,8 +47,8 @@ from ml_studio.theme_units import written_unit
 
 LOGGER = logging.getLogger(__name__)
 
-# 選んだ層から始めた問題の, 今の様子を読む秒数の上限. ホームと, ほかの問題のページで
-# も読むので, 返事の止まった問題を長く待たない
+# 選んだ層から始めた問題の, 今の様子を読む 1 回の呼び出しの秒数の上限. ホームと, ほか
+# の問題のページでも読むので, 返事の止まった問題を長く待たない. 順番を待つ間は数えない
 FILLED_SECONDS = 3.0
 
 # 問題の設定のファイルの, 元にする公開のモデルの項目 (ML-Quest が書く)
@@ -637,13 +637,16 @@ async def read_problem_now(
     Returns
     ----------
     filled: Filled
-        今の様子. 段階が stages の期限までに答えないか問題を読めなければ, 入れられな
-        かったものは入っていないとし, 使うかは分からないとする
+        今の様子. 段階が答えないか問題を読めなければ, 入れられなかったものは入っていない
+        とし, 使うかは分からないとする
     """
     data = base = False
     use = Use()
     try:
-        view = mapping(await stages.get("problem", f"/problems/{problem}"))
+        path = f"/problems/{problem}"
+        view = mapping(
+            await stages.get("problem", path, timeout=FILLED_SECONDS)
+        )
         data = problem_file(view) is not None
         use = read_use(view)
         if begun.unset:
@@ -661,15 +664,15 @@ async def read_problem_now(
 
 
 async def read_filled(
-    problems: ThemeProblems, theme: Theme, names: Optional[Collection[str]]
+    stages: StageClient, theme: Theme, names: Optional[Collection[str]]
 ) -> dict[str, Filled]:
     """
     テーマの, 選んだ層から始めた問題の今の様子を読む関数
 
     Parameters
     ----------
-    problems: ThemeProblems
-        段階の API を呼ぶもの
+    stages: StageClient
+        段階を呼ぶもの. 全てのテーマで同じものを使うと, 同時に呼ぶ数の上限が全体に効く
     theme: Theme
         テーマ
     names: Optional[Collection[str]]
@@ -687,8 +690,6 @@ async def read_filled(
         and item.problem is not None
         and item.problem in (names or ())
     }
-    seconds = min(problems.seconds, FILLED_SECONDS)
-    stages = problems.owner.for_request(seconds)
     found = await asyncio.gather(
         *(
             read_problem_now(stages, problem, begun)
