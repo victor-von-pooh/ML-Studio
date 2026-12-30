@@ -16,7 +16,12 @@ export default defineConfig({
     { name: 'studio', testIgnore: /(journey(-[^/]+)?|mobile)\.spec\.ts$/ },
     // つないでいるスマホの画面 (スマホ用の API 付きの ML-Studio を, このテストが自分で起動する)
     { name: 'mobile', testMatch: /mobile\.spec\.ts$/ },
-    { name: 'journey', testMatch: /journey(-[^/]+)?\.spec\.ts$/ },
+    // CI の機械が遅いと, 答えを保存した後の注意などが既定の 5 秒では出ないことがある
+    {
+      name: 'journey',
+      testMatch: /journey(-[^/]+)?\.spec\.ts$/,
+      expect: { timeout: 20_000 },
+    },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,

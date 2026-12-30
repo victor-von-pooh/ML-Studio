@@ -35,8 +35,8 @@ frontend/src/components/finder-buttons.tsx) と比べる. 無いときも違う�
 
 数値の配列の表示の正 parts/array-view.tsx と parts/array-view-utils.ts も, 使う 2 つの
 アプリ (データの分析と推論の段階) のコピー (frontend/src/components/ の同じ名前)
-と比べる. コピーが無いときは「まだコピーしていません」と出すだけにし (アプリに
-順に入れるため), 違うときは差に数える.
+と比べる. 無いときも違うときも差に数える (配列を描かなくなったアプリに
+気付くため).
 
 既定は差を出すだけで 0 で終わり, --strict を付けると差があるときに 1 で
 終わる. 正のファイルが無いときは 2 で終わる. submodule を取ってから
@@ -400,10 +400,10 @@ def report_array(root: Path) -> list[str]:
     Returns
     ----------
     differences: list[str]
-        正と違うコピーの説明 (無いコピーは数えない)
+        正と違うコピーと無いコピーの説明
     """
     # 正のハッシュと, 使うアプリのコピー (取っていない submodule は report が
-    # 数えるので飛ばす. 無いコピーは, アプリに順に入れるので数えない)
+    # 数えるので飛ばす)
     differences: list[str] = []
     for name in ARRAY_NAMES:
         canon = root / CANON_DIR / name
@@ -415,7 +415,7 @@ def report_array(root: Path) -> list[str]:
             place = COPY_DIR / name
             compare_word_copy(
                 root / CANON_DIR / name, root / app / place,
-                f"{app}: {place}", differences, False
+                f"{app}: {place}", differences, True
             )
 
     return differences
