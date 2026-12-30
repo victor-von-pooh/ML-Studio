@@ -11,7 +11,13 @@ ML-Studio だけが読み書きする
 ときに全ての問いに印が付くため)
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 
@@ -546,9 +552,10 @@ class Span(Record):
     high: Optional[Number] = None
 
 
-# 行を足す前に測って, 言い切れなかった結果. measurement は測った結果の番号
-# (Measured.number の値), metric は測った項目 (評価の項目は後で直せるので, 値と一緒に
-# 残す), value は新しいモデルの値, gap は前のモデルとの差 (比べる相手が無ければ None)
+# 行を足す前に測って, 言い切れなかった結果 (外れた行を足し直したときは, 言い切れていた
+# こともある). measurement は測った結果の番号 (Measured.number の値), metric は測った項
+# 目 (評価の項目は後で直せるので, 値と一緒に残す), value は新しいモデルの値, gap は前の
+# モデルとの差 (比べる相手が無ければ None)
 class Undecided(Record):
     measurement: Identifier
     metric: Metric
@@ -577,7 +584,11 @@ class CheckedModel(Record):
 # left_out), lost_added_rows はそのうち前に足した行の数, given_rows は足したデータの行の
 # 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
 # 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
-# 名前. models には, 比べる全てのモデルを入れる. 足した行は, data の表の終わりに並ぶ
+# 名前. models は, 足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
+# い). unchecked は, 確かめられないので外した候補の, 画面での名前 (行の知らせではないの
+# で, 答えの限界には残さない). 足した行は, data の表の終わりに並ぶ.
+# unused_columns は今の評価に無いので使わなかった列, notes は推論の段階が足した結果に添
+# えた知らせの文 (この評価で測った答えの限界に残す)
 class Added(Record):
     evaluation: str
     evaluation_data: EvaluationData
@@ -595,7 +606,10 @@ class Added(Record):
     added_rows: RowCount
     left_out: dict[Text, RowCount] = {}
     key_columns: list[Text] = []
+    unused_columns: list[Text] = []
+    notes: list[Text] = []
     models: Annotated[list[CheckedModel], Field(min_length=1)]
+    unchecked: list[Text] = []
     undecided: Undecided
     added_at: AwareDatetime
 
@@ -1278,6 +1292,25 @@ class MeasureInput(Record):
     chosen: Optional[Identifier] = None
 
 
+# 評価に行を足すときに送る項目. data は足すデータの場所と読み込みの設定, key_columns は
+# 同じ人や物を表す列の名前. kind から chosen までは, 測るときに送った項目 (MeasureInput)
+# と同じ. measurement は見ていた測った結果の番号, revision は見ていたテーマのバージョン
+# (まだテーマに付いていない問題では None)
+class ItemsInput(Record):
+    # 列の名前の端の空白を落とすと, データの列と合わなくなる
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    data: EvaluationData
+    key_columns: list[Text] = []
+    kind: Kind
+    line: Optional[Number] = None
+    margin: Optional[Margin] = None
+    evaluation: Optional[EvaluationInput] = None
+    measurement: Optional[Identifier] = None
+    chosen: Optional[Identifier] = None
+    revision: Optional[str] = None
+
+
 # 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が
 # 確かめたか (同じ環境では 1 度だけ聞く), more は, 決まらなかったので回数を増やすか
 class TrialInput(Record):
@@ -1336,7 +1369,8 @@ class LayersFile(Record):
 # 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と dropped は
 # Evaluation と同じもの (評価がまだテーマに無いので, 行を足しても識別子は替えない). back
 # は, 答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
-# 測っている間の dropped (戻っていなければ None)
+# 測っている間の dropped (戻っていなければ None). 行の表の無い記録は, 測り直した回数だけ
+# を残すもの (theme_moves の looks_record)
 class FirstRows(Record):
     theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
     evaluation: str
@@ -2058,6 +2092,84 @@ def dropped_records(
     return dropped
 
 
+def adds_looks(evaluation: Evaluation, rows: Optional[FirstRows]) -> bool:
+    """
+    問題の記録に, 評価にはまだ無い, 行を足した記録があるかを返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+    rows: Optional[FirstRows]
+        評価の外にある記録. 無ければ None
+
+    Returns
+    ----------
+    adds: bool
+        1 つでもあれば True. その記録を消すと, 測り直した回数が減る
+    """
+    known = dropped_records(None, evaluation)
+    adds = len(dropped_records(None, evaluation, rows)) > len(known)
+
+    return adds
+
+
+def joined_records(
+    rows: Union[Evaluation, FirstRows],
+    *others: Union[Evaluation, FirstRows, None],
+) -> list[Dropped]:
+    """
+    ほかの行に足した記録を, 今の行の外れた記録に, 回数だけを数えるものとして加える関数
+
+    人が評価を選び直したか, 問題を付け外したときに使う. 前の行の話は当てはまらない
+
+    Parameters
+    ----------
+    rows: Union[Evaluation, FirstRows]
+        今測る評価か行 (変えない)
+    *others: Union[Evaluation, FirstRows, None]
+        ほかの行. 無ければ None
+
+    Returns
+    ----------
+    joined: list[Dropped]
+        外れた記録. 足した順. rows の dropped にあったものはそのまま, 加えたものの
+        missing は None
+    """
+    known = {added_key(drop.added): drop for drop in rows.dropped}
+    joined = [
+        known.get(added_key(drop.added))
+        or drop.model_copy(update={"missing": None})
+        for drop in dropped_records(rows, *others)
+    ]
+
+    return joined
+
+
+def joined_rows(
+    rows: FirstRows, *others: Union[Evaluation, FirstRows, None]
+) -> FirstRows:
+    """
+    同じ問題の, 先に取り分けた行の記録を 1 つにまとめる関数
+
+    Parameters
+    ----------
+    rows: FirstRows
+        使う行の記録 (変えない)
+    *others: Union[Evaluation, FirstRows, None]
+        使わない行の記録. 無ければ None
+
+    Returns
+    ----------
+    joined: FirstRows
+        dropped を joined_records の値にした rows. 測り直した回数は, どれよりも少なくな
+        らない
+    """
+    joined = rows.model_copy(update={"dropped": joined_records(rows, *others)})
+
+    return joined
+
+
 def unused_records(
     evaluation: Evaluation, held: Optional[FirstRows]
 ) -> list[Dropped]:
@@ -2153,7 +2265,7 @@ def origin_marks(evaluation: Evaluation) -> frozenset[str]:
     元が同じ評価かを見分ける値を集める関数
 
     数を比べられるか (is_added_pair) ではなく, 測り直した回数を引き継ぐかを決めるための
-    もの. 行を取り直したか, データを替えて, 足した記録が全て外れた評価も見分ける
+    もの. 外れた記録には, 問題を別の評価で測ったときのものもあるので使わない
 
     Parameters
     ----------
@@ -2163,16 +2275,141 @@ def origin_marks(evaluation: Evaluation) -> frozenset[str]:
     Returns
     ----------
     marks: frozenset[str]
-        評価と, 行を足した記録 (外れたものも) に残っている足す前の評価の, 識別子と行の中
-        身の値. 1 つでも同じなら, 元は同じ評価
+        評価と, 今の行に足した記録に残っている足す前の評価の, 識別子と行の中身の値. 1 つ
+        でも同じなら, 元は同じ評価
     """
     made = evaluation.set_aside
-    records = [*evaluation.added, *(drop.added for drop in evaluation.dropped)]
     marks = {evaluation.id, *([made.evaluation_digest] if made else [])}
-    marks.update(item.evaluation for item in records)
-    marks.update(item.evaluation_digest for item in records)
+    marks.update(item.evaluation for item in evaluation.added)
+    marks.update(item.evaluation_digest for item in evaluation.added)
 
     return frozenset(marks)
+
+
+def is_look_at(added: Added, marks: Collection[str]) -> bool:
+    """
+    行を足した記録が, 元が同じ評価の結果を見て足したものかを返す関数
+
+    Parameters
+    ----------
+    added: Added
+        行を足した記録
+    marks: Collection[str]
+        評価の origin_marks の値
+
+    Returns
+    ----------
+    looks: bool
+        足す前の評価の識別子か, 行の中身の値が, marks にあれば True
+    """
+    looks = added.evaluation in marks or added.evaluation_digest in marks
+
+    return looks
+
+
+def line_marks(
+    marks: Collection[str], drops: Iterable[Dropped]
+) -> frozenset[str]:
+    """
+    元が同じ評価を見分ける値に, 続けて足した記録をたどって分かるものを加える関数
+
+    間の評価を消した後も, 2 回目より後に足した記録の元が分かるようにするためのもの
+
+    Parameters
+    ----------
+    marks: Collection[str]
+        評価の origin_marks の値
+    drops: Iterable[Dropped]
+        外れた記録. 足した順
+
+    Returns
+    ----------
+    found: frozenset[str]
+        marks に, その評価の結果を見て足した後の行の中身の値を, 順に加えたもの
+    """
+    found = set(marks)
+    for drop in drops:
+        if is_look_at(drop.added, found):
+            found.add(drop.added.digest)
+
+    return frozenset(found)
+
+
+def origin_pairs(theme: Theme, used: Evaluation) -> list[Evaluation]:
+    """
+    テーマの中から, 元が同じ評価を集める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    used: Evaluation
+        テーマの中の評価
+
+    Returns
+    ----------
+    pairs: list[Evaluation]
+        origin_marks の値が 1 つでも同じ評価. used も入る
+    """
+    marks = origin_marks(used)
+    pairs = [
+        item
+        for item in theme.evaluations
+        if not marks.isdisjoint(origin_marks(item))
+    ]
+
+    return pairs
+
+
+def fitting_records(
+    theme: Theme,
+    used: Evaluation,
+    problem: Optional[str],
+    drops: Sequence[Dropped],
+) -> list[Dropped]:
+    """
+    外れた記録のうち, 評価に書いてよいものを選ぶ関数
+
+    テーマの評価の dropped に, 評価の外の記録か, ほかの評価の記録を書く前に, 必ず通す.
+    元の違う評価の結果を見て足した記録まで書くと, その評価を使うほかの問いの回数が増え,
+    問題を外しても戻らない. 選ばなかったものは問題の記録に残し, 問題が付いている間だけ
+    合わせて数える (ThemeStore.looked_with)
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    used: Evaluation
+        書く先の評価. まだ取り分けていないか, データを替えた評価でもよい
+    problem: Optional[str]
+        問いの問題の識別子. 無ければ None
+    drops: Sequence[Dropped]
+        外れた記録. 足した順
+
+    Returns
+    ----------
+    fitting: list[Dropped]
+        used か, 元が同じ評価にもうある記録と, 元が同じ評価の結果を見て足した記録. used
+        がその問題のデータから取り分けた評価なら, その問題のために足した記録は全て入る
+    """
+    pairs, made = origin_pairs(theme, used), used.set_aside
+    marks = origin_marks(used).union(*(origin_marks(item) for item in pairs))
+    known = {
+        added_key(drop.added)
+        for item in (used, *pairs)
+        for drop in dropped_records(None, item)
+    }
+    family = line_marks(marks, drops)
+    owns = made is not None and made.problem == problem
+    fitting = [
+        drop
+        for drop in drops
+        if added_key(drop.added) in known
+        or is_look_at(drop.added, family)
+        or (owns and drop.added.problem == problem)
+    ]
+
+    return fitting
 
 
 def carried_records(
@@ -2200,23 +2437,19 @@ def carried_records(
     problem: Optional[str]
         問いの問題の識別子. 無ければ None
     held: Optional[FirstRows]
-        その問題の, 取り直した行の記録. 無ければ None
+        その問題の, 評価の外にある記録をまとめたもの. 無ければ None
 
     Returns
     ----------
     carried: list[Dropped]
-        used の dropped に, used に入っていない, left と held の全ての記録と, 元が同じ評
-        価の, この問いのために足した所までの記録を加えたもの. 人が自分で選び直したので,
-        加えた記録では行の話をせず, 回数だけを数える. left の元が used と違えば, left の
-        記録は加えない
+        used の dropped に, used に入っていない, left と held の記録と, 元が同じ評価の,
+        この問いのために足した所までの記録を加えたもの. 人が自分で選び直したので, 加えた
+        記録では行の話をせず, 回数だけを数える. left と held の記録は, fitting_records
+        で選んだものだけを加える
     """
-    marks = origin_marks(used)
-    pairs = [
-        item
-        for item in theme.evaluations
-        if not marks.isdisjoint(origin_marks(item))
-    ]
-    seen = dropped_records(None, left, held)
+    pairs = origin_pairs(theme, used)
+    moved = dropped_records(None, left, held)
+    seen = fitting_records(theme, used, problem, moved)
     for item in pairs:
         records = dropped_records(None, item)
         places = [
@@ -2225,17 +2458,67 @@ def carried_records(
             if drop.added.problem == problem
         ]
         seen += records[: max(places, default=0)]
-    keys = {added_key(drop.added) for drop in seen}
-    known = {added_key(drop.added): drop for drop in used.dropped}
-    carried = []
-    for drop in dropped_records(used, held, *pairs):
-        key = added_key(drop.added)
-        if key in known:
-            carried.append(known[key])
-        elif key in keys:
-            carried.append(drop.model_copy(update={"missing": None}))
+    keys = {added_key(drop.added) for drop in (*used.dropped, *seen)}
+    carried = [
+        drop
+        for drop in joined_records(used, left, held, *pairs)
+        if added_key(drop.added) in keys
+    ]
 
     return carried
+
+
+def loses_looks(
+    theme: Theme, evaluation: Evaluation, names: Optional[Collection[str]]
+) -> bool:
+    """
+    評価を消すと, 結果を見てから行を足した回数が分からなくなるかを返す関数
+
+    問いから問題を外して足す前の評価を選び直すと, 問題が無いので, 回数は選んだ評価に移ら
+    ない (carried_records). その後で足した評価まで消すと, 足す前の評価を使うほかの問い
+    で, 一度も足していないものとして言い切れてしまう
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        テーマの中の, 消す評価
+    names: Optional[Collection[str]]
+        今ある問題の識別子. 分からなければ None
+
+    Returns
+    ----------
+    loses: bool
+        この評価にある記録のうち, 元が同じ評価がほかに残っているのに, そのどれにも無いも
+        のがあれば True. 足した問題がもう無い記録は, 数えることが無いので見ない
+    """
+    marks = origin_marks(evaluation)
+    records = dropped_records(None, evaluation)
+    others = [
+        (
+            not marks.isdisjoint(origin_marks(item)),
+            line_marks(origin_marks(item), records),
+            {added_key(drop.added) for drop in dropped_records(None, item)},
+        )
+        for item in theme.evaluations
+        if item.id != evaluation.id
+    ]
+
+    def is_lost(added: Added) -> bool:
+        known = [
+            added_key(added) in keys
+            for paired, line, keys in others
+            if paired or is_look_at(added, line)
+        ]
+        return bool(known) and not any(known)
+
+    loses = any(
+        is_lost(drop.added) and (names is None or drop.added.problem in names)
+        for drop in records
+    )
+
+    return loses
 
 
 def lineage_digests(evaluation: Evaluation) -> frozenset[str]:

@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional
@@ -65,6 +66,8 @@ from ml_studio.theme_store import (
 )
 from ml_studio.trial_api import add_trial_routes
 from ml_studio.version import studio_version
+
+LOGGER = logging.getLogger(__name__)
 
 # ホームと問題のページの API の頭 (段階の鍵と重ならない)
 STUDIO_PREFIX = "/api/studio"
@@ -883,6 +886,11 @@ def create_studio_api(
                     {"detail": error.detail, "removed": error.removed},
                     status_code=error.status,
                 )
+        # 問題はもう消えているので, 残っても困らない行の記録では断らない
+        try:
+            await run_in_threadpool(store.drop_problem, problem)
+        except ThemeError as error:
+            LOGGER.warning("評価に使う行の記録を消せません: %s", error)
 
         return deleted
 

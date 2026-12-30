@@ -55,12 +55,16 @@ from ml_studio.theme_looks import (
     looked_limits,
     with_looked,
 )
+from ml_studio.theme_moves import evaluation_rows, looks_record
 from ml_studio.theme_records import (
     Dropped,
     Evaluation,
+    FirstRows,
     carried_records,
     dropped_records,
+    is_look_at,
     looks_of,
+    loses_looks,
     origin_marks,
 )
 from ml_studio.theme_rejudge import WIDE_LINE
@@ -935,6 +939,127 @@ def test_carried_records() -> None:
     assert carried(used, twice, 0) == [("2", 20), ("3", None)]
 
 
+def test_carried_held() -> None:
+    """
+    問題の記録は, その問題のデータから取り分けた評価には全て, ほかの評価には, その評価の
+    結果を見て足したものだけを書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    other = "f" * 12
+    first, apart = split_evaluation(), split_evaluation("e9", "9")
+    assert apart.set_aside is not None
+    made = apart.set_aside.model_copy(update={"problem": other})
+    mine = apart.model_copy(update={"set_aside": made})
+    once = grown_for(first, "2", other)
+    # 自分の行に 1 回, first の行に 1 回足した問題. ほかの問題のための記録も残っている
+    grown = grown_for(mine, "8", other)
+    grown.dropped = [
+        *dropped_records(None, once),
+        *dropped_records(
+            None, grown_for(split_evaluation("e5", "5"), "6", PROBLEM)
+        ),
+    ]
+    rows = evaluation_rows("a" * 12, grown, other)
+
+    def carried(
+        used: Evaluation,
+        left: Optional[Evaluation],
+        held: Optional[FirstRows],
+        *others: Evaluation,
+    ) -> list[str]:
+        theme = theme_of(used, *others)
+        found = carried_records(theme, used, left, other, held)
+
+        return sorted(drop.added.digest[0] for drop in found)
+
+    # それまで測っていた評価にあっても, 評価の外の記録にあっても同じ
+    for left, held in ((None, rows), (grown, None)):
+        assert carried(mine, left, held) == ["2", "8"]
+        assert carried(first, left, held) == ["2"]
+        assert carried(apart, left, held) == ["8"]
+        assert carried(split_evaluation("e7", "7"), left, held) == []
+    # 間の評価が残っていれば, その結果を見て足した記録も, 元が同じ評価のもの
+    between = grown_for(first, "2", PROBLEM)
+    twice = grown_for(between, "3", other)
+    held = looks_record("a" * 12, twice, other, Path("/data/none"))
+    assert carried(first, None, held, between) == ["3"]
+    assert carried(first, None, held) == []
+    # 間の評価が残っていなくても, 続けて足した記録があれば分かる
+    (told,) = dropped_records(None, held)
+    assert held is not None
+    held = held.model_copy(
+        update={"dropped": [*dropped_records(None, once), told]}
+    )
+    assert carried(first, None, held) == ["2", "3"]
+    assert carried(apart, None, held) == []
+    # 元が同じ評価で測っていれば, その評価の全ての記録を引き継ぐ
+    between.dropped = dropped_records(None, grown_for(apart, "8", PROBLEM))
+    assert carried(first, between, None, between) == ["2", "8"]
+
+
+def test_loses_looks() -> None:
+    """
+    元が同じ評価が残るのに, そのどれにも無い記録があるときだけ, 評価を消すと回数が分か
+    らなくなるとすることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first, apart = split_evaluation(), split_evaluation("e9", "9")
+    once = grown_for(first, "2", PROBLEM)
+    records = dropped_records(None, once)
+    emptied = once.model_copy(
+        update={"set_aside": None, "added": [], "dropped": records}
+    )
+    eye = eye_evaluation(first)
+    told = eye.model_copy(update={"dropped": records})
+
+    def loses(
+        gone: Evaluation,
+        *others: Evaluation,
+        names: Optional[tuple[str, ...]] = None,
+    ) -> bool:
+        return loses_looks(theme_of(gone, *others), gone, names)
+
+    # データを替えて外れた記録も, 足す前の評価の結果を見たもの
+    for gone in (once, emptied):
+        assert loses(gone, first) and loses(gone, first, names=(PROBLEM,))
+        assert not loses(gone, first, names=())
+        assert not loses(gone) and not loses(gone, apart)
+        # 残る評価の 1 つにあれば分かる
+        assert loses(gone, first, eye) and not loses(gone, first, told)
+    assert not loses(first, once)
+    # 間の評価を消した後に, 元の評価に 1 回目の記録だけがあっても, 2 回目は分からない
+    twice = grown_for(once, "3", PROBLEM)
+    twice = twice.model_copy(
+        update={
+            "set_aside": None,
+            "added": [],
+            "dropped": dropped_records(None, twice),
+        }
+    )
+    assert loses(twice, first.model_copy(update={"dropped": records}))
+    assert not loses(
+        twice, first.model_copy(update={"dropped": twice.dropped})
+    )
+    assert not loses(twice, apart)
+    # 元が同じ評価には, その評価にしか無い記録を全て残す
+    spare = dropped_records(None, grown_for(apart, "8", PROBLEM))
+    assert loses(told.model_copy(update={"dropped": spare}), first)
+
+
 def test_carry_looks(tmp_path: Path) -> None:
     """
     回数を書くのは, 問題を測っていた問いの評価を替えたときだけで, 評価と一緒に問題を外し
@@ -969,7 +1094,7 @@ def test_carry_looks(tmp_path: Path) -> None:
 def test_origin_marks() -> None:
     """
     行を取り直した後も, データを替えた後も, 比べる方法を替えた後も, 元が同じ評価を見分
-    けることを確かめる関数
+    けて, 外れた記録の話だけでは同じとしないことを確かめる関数
 
     Parameters
     ----------
@@ -997,9 +1122,13 @@ def test_origin_marks() -> None:
     moved = first.model_copy(update={"set_aside": None})
     for item in (first, retaken, moved, eye_evaluation(first), emptied):
         assert paired(item, grown)
-    for item in (first, retaken, moved):
-        assert paired(item, emptied)
+        assert paired(item, emptied) == (item is emptied)
+    # 外れた記録は, 足す前の評価の結果を見て足したもの
+    (drop,) = emptied.dropped
+    for item in (first, retaken, moved, eye_evaluation(first), grown):
+        assert is_look_at(drop.added, origin_marks(item))
     for item in (split_evaluation("e9", "9"), eye_evaluation(retaken)):
+        assert not is_look_at(drop.added, origin_marks(item))
         assert not paired(item, grown)
         assert not paired(item, moved)
 

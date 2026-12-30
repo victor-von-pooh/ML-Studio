@@ -219,6 +219,14 @@ DATA_REPLACED = (
     "新しいモデルを学習した後に、この問題のデータが替わっています。"
 )
 REPLACED_ROWS = f"{DATA_REPLACED}評価用の行を学習に使っていても見分けられません。{LEARN_AGAIN}"
+
+# 後から評価に足した行に, 学習に使った行と同じ人や物の行が入っていないかを, 足すときに
+# 確かめていないモデルを測ったときの文. 前からある候補を選んだときにも出るので, 「新し
+# いモデル」とは呼ばない
+UNSEEN_PEOPLE = (
+    "選んでいるモデルが学習に使った行と同じ人や物の行が、後から評価に足した行に入って"
+    f"いないかを、足すときに確かめていません。{LEARN_AGAIN}"
+)
 LEARNED_BEFORE = (
     f"{DATA_REPLACED}今のデータで学習し直すと、前のモデルと比べられます。"
 )
@@ -1138,6 +1146,26 @@ def guard_texts(reply: Mapping[str, Any]) -> list[str]:
     return texts
 
 
+def learned_count(measurement: Any) -> int:
+    """
+    評価に使う行のうち, 測ったモデルが学習に使ったので外した行を数える関数
+
+    Parameters
+    ----------
+    measurement: Any
+        測った結果
+
+    Returns
+    ----------
+    count: int
+        行の数. 測っていないか, 書いていなければ 0
+    """
+    left = mapping(mapping(measurement).get("left_out"))
+    count = int(left.get("learned") or 0)
+
+    return count
+
+
 def learned_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     評価に使う行のうち, 前のモデルが学習に使った行があることの文を作る関数
@@ -1154,7 +1182,7 @@ def learned_notes(reply: Mapping[str, Any]) -> list[str]:
         測れていないか, 評価に使うデータの数え方で数えていなければ空
     """
     past = mapping(mapping(reply.get("other")).get("measurement"))
-    count = mapping(past.get("left_out")).get("learned", 0)
+    count = learned_count(past)
     unit = reply_unit(reply)
     notes = (
         [worded(PREVIOUS_LEARNED, unit).format(f"{count:,}")]

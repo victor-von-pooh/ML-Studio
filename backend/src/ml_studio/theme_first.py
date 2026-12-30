@@ -34,7 +34,7 @@ from ml_studio.theme_added import (
     WRONG_BASE,
     left_words,
 )
-from ml_studio.theme_dropped import count_missing
+from ml_studio.theme_dropped import cleared_records, count_missing
 from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
     BROKEN_NEW,
@@ -57,6 +57,7 @@ from ml_studio.theme_records import (
     SetAside,
     dropped_records,
     same_reading,
+    unused_records,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -621,6 +622,68 @@ class Firsts:
         await run_in_threadpool(
             self.store.add_rows, stored.id, question, used, added, dropped
         )
+
+    async def clear_missing(
+        self, looked: Looked, digest: str, theme_id: Optional[str]
+    ) -> None:
+        """
+        外れた行のデータが, もう全て入っていると分かったことを記録に残す関数
+
+        足し直しても足せる行が無いと, 新しい評価は作られない. 記録がそのままだと, 「入っ
+        ていない. もう一度足してください」と伝え続け, 使う人には消す方法が無い. 書き先
+        の決まりと, 取り続けるロックは add と同じ
+
+        Parameters
+        ----------
+        looked: Looked
+            足し直す前に, 測って分かったこと
+        digest: str
+            足し直そうとしたデータの中身の値
+        theme_id: Optional[str]
+            問題の付いた問いのあるテーマの識別子. まだテーマに付いていなければ None
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ThemeError
+            測った後に記録か評価が替わっていれば 409, テーマが消されていれば 404
+        OSError
+            書き込めない場合
+        """
+        rows, used = looked.rows, None
+        if rows is not None:
+            dropped = cleared_records(rows.dropped, digest)
+            cleared = rows.model_copy(update={"dropped": dropped})
+            await run_in_threadpool(
+                self.store.write_first, cleared, rows, theme_id
+            )
+            return
+        if looked.attached is not None:
+            used = used_evaluation(*looked.attached)
+        if looked.attached is None or used is None:
+            return
+        stored, question = looked.attached
+        again = await run_in_threadpool(
+            self.store.again_held, stored.id, str(question.problem)
+        )
+        if (
+            again is None
+            or again.evaluation != used.id
+            or again.made == used.set_aside
+        ):
+            dropped = cleared_records(used.dropped, digest)
+            await run_in_threadpool(
+                self.store.clear_missing, stored.id, question, used, dropped
+            )
+            return
+        # 取り直した行を使わずに, テーマの評価の行で測っている. 記録は turn_back と同じ所
+        # に残す
+        dropped = cleared_records(unused_records(used, again), digest)
+        kept = again.model_copy(update={"back": dropped})
+        await run_in_threadpool(self.store.write_first, kept, again, stored.id)
 
     async def count(
         self,

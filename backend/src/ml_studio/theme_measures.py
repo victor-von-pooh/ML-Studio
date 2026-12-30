@@ -37,6 +37,7 @@ from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_added import (
     LEFT_ADDED,
     LEFT_LIMIT,
+    added_notes,
     is_checked_model,
     left_words,
     since_lost,
@@ -82,6 +83,7 @@ from ml_studio.theme_records import (
     Evaluation,
     EvaluationData,
     Evidence,
+    Model,
     Positive,
     Question,
     SetAside,
@@ -97,6 +99,7 @@ from ml_studio.theme_reports import (
     REPLACED_ROWS,
     SAME_ORDER,
     SEPARATE_FIRST,
+    UNSEEN_PEOPLE,
     class_name,
     few_text,
     is_checked,
@@ -343,7 +346,7 @@ class Subject(NamedTuple):
 # 無ければ偽), unchecked は, 方策の問題で「使ってよいか」の線に届いているかを確かめて
 # いないか (方策の問題でなければ None), looked は評価に行を足したことについて, 確定する
 # 答えの限界に必ず残す文, left は前に足した行が今測る行に入っていないことの文 (入ってい
-# れば空)
+# れば空), gone は, 前の答えの限界にあっても, 今測る行には当てはまらない知らせの文
 class Standing(NamedTuple):
     measured: Optional[Measured]
     choices: Choices
@@ -352,6 +355,7 @@ class Standing(NamedTuple):
     unchecked: Optional[bool] = None
     looked: Sequence[str] = ()
     left: str = ""
+    gone: Sequence[str] = ()
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -1443,13 +1447,17 @@ class Measures:
                     problem, attached, subject, asked, measured, dropped
                 )
             measured = with_lost(measured, dropped)
-            measured = await self.traced(problem, attached, subject, measured)
+            measured = await self.traced(
+                problem, attached, subject, result, measured
+            )
             measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
         elif not is_checked_model(evaluation.added, problem, result):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
             # 照らしていないモデルでは, 学習に使っていないかを確かめる
-            measured = await self.traced(problem, attached, subject, measured)
+            measured = await self.traced(
+                problem, attached, subject, result, measured
+            )
         if grouped is not None and grouped.shared and measured.reply:
             told = {**measured.reply, "shared_groups": True}
             measured = measured._replace(reply=told)
@@ -1609,6 +1617,7 @@ class Measures:
         problem: str,
         attached: Attached,
         subject: Subject,
+        result: str,
         measured: Measured,
     ) -> Measured:
         """
@@ -1626,6 +1635,8 @@ class Measures:
             問題の付いたテーマと問い
         subject: Subject
             測ったもの
+        result: str
+            測ったモデルの, 推論の結果の識別子
         measured: Measured
             測った結果
 
@@ -1662,9 +1673,17 @@ class Measures:
             return Measured(untraced_reply(reply, words, LEARN_AGAIN))
         if learned and rows is not None:
             compared = await self.tracing.compare(question, made, used, rows)
-        if compared is not None and is_sure(compared):
-            return Measured(numbered_reply(reply, compared))
-        traced = untraced_rows(reply, compared)
+        if compared is None or not is_sure(compared):
+            return untraced_rows(reply, compared)
+        if evaluation is not None and await self.tracing.shares_people(
+            evaluation.added,
+            Model(problem, result),
+            subject.bundle,
+            reply["measurement"],
+        ):
+            words = worded(UNSEEN_PEOPLE, reply_unit(reply))
+            return Measured(untraced_reply(reply, words, LEARN_AGAIN))
+        traced = Measured(numbered_reply(reply, compared))
 
         return traced
 
@@ -1847,6 +1866,12 @@ class Measures:
         )
         unit = data_unit(used.data if used else None)
         limit = left_words(LEFT_LIMIT, left, unit)
+        notes = added_notes(used.added if used and evidence else [])
+        told = added_notes(
+            [*used.added, *(item.added for item in used.dropped)]
+            if used
+            else []
+        )
         standing = Standing(
             measured,
             choices,
@@ -1859,9 +1884,11 @@ class Measures:
                     evidence is not None,
                     plain_words(measured.reply if measured else None, asked),
                 ),
+                *notes,
                 *([limit] if limit else []),
             ],
             left=left_words(LEFT_ADDED, left, unit),
+            gone=[note for note in told if note not in notes],
         )
 
         return standing
@@ -1880,30 +1907,26 @@ class Measures:
         Returns
         ----------
         counted: Optional[Attached]
-            今の評価の記録より回数が多ければ, 評価の dropped だけを
-            ThemeStore.seen_records の値に替えたテーマと問い (ファイルには書かない). ほ
-            かはそのまま
+            今の評価の記録より回数が多ければ, 評価だけを ThemeStore.looked_with の値に替
+            えたテーマと問い (ファイルには書かない). ほかはそのまま
         """
         if attached is None or attached[0].theme is None:
             return attached
-        stored, question = attached
+        (stored, question), theme = attached, attached[0].theme
         used = used_evaluation(stored, question)
         if used is None:
             return attached
-        seen = await run_in_threadpool(
-            self.store.seen_records, stored.id, question, used
+        renewed = await run_in_threadpool(
+            self.store.looked_with, theme, question, used
         )
-        if len(seen) <= len(used.dropped):
+        if len(renewed.dropped) <= len(used.dropped):
             return attached
-        renewed = used.model_copy(update={"dropped": seen})
         evaluations = [
             renewed if item.id == used.id else item
-            for item in attached[0].theme.evaluations
+            for item in theme.evaluations
         ]
-        theme = attached[0].theme.model_copy(
-            update={"evaluations": evaluations}
-        )
-        counted = (stored._replace(theme=theme), question)
+        moved = theme.model_copy(update={"evaluations": evaluations})
+        counted = (stored._replace(theme=moved), question)
 
         return counted
 

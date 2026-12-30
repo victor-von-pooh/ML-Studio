@@ -116,7 +116,7 @@ OWNED_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
 # す 2 つの API と, 2 つのモデルの見比べを始める API と読む API と, 方策を学習した環境
 # のコピーを読む API と作る API と, 学習の設定を比べるために実験を読む API と, 2 つの
 # 方策を動かす API と読む API と止める API と, モデルの層ごとに測る API と読む API と
-# 止める API と消す API
+# 止める API と消す API と, 後から集めた行を評価に足す API
 THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "GET", re.compile(rf"/problems/{_ID}")),
     ("problem", "GET", re.compile(rf"/problems/{_ID}/owned")),
@@ -135,6 +135,7 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/widen-evaluation")),
     ("infer", "POST", re.compile(rf"/bundles/{_ID}/measure")),
     ("infer", "POST", re.compile(r"/measurements/answer")),
+    ("infer", "POST", re.compile(r"/evaluations/add-items")),
     ("infer", "GET", re.compile(r"/side-by-side")),
     ("infer", "POST", re.compile(r"/side-by-side")),
     ("infer", "GET", re.compile(rf"/measurements/{_ID}")),

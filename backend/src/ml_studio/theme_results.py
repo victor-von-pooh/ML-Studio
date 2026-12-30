@@ -139,7 +139,9 @@ class Source(NamedTuple):
 # sides_view の値. 行で測る問いでは None), trials は, 方策を環境で動かして比べる
 # 問いの様子 (theme_trials の trials_view の値. ほかの問いでは None). free は, 今の
 # 作りでは誰が何をしても測れない問題か. lineup は, この問題で作ったモデルを並べて比べ
-# た様子 (theme_candidates の lineup_view の値. モデルが 1 つなら None)
+# た様子 (theme_candidates の lineup_view の値の view と, どのモデルをどの行で測ったかの
+# marks と, 評価の行を学習に使っていて比べられないモデルの apart. モデルが 1 つなら
+# None)
 class Measured(NamedTuple):
     reply: Optional[dict[str, Any]]
     reason: Optional[str] = None
