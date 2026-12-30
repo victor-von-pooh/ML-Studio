@@ -13,7 +13,7 @@ import {
   metricOf,
   spacedName,
   useBundles,
-  useColumns,
+  useTable,
   usedData,
   withTarget,
   type LayersBody,
@@ -341,7 +341,8 @@ export function LayersRequest({
   // データを何も書いていなければ, 前に使ったものを選んでおく
   const fresh = value.data.source === '' && !value.written ? used[0] : undefined
   const form = fresh === undefined ? value : { ...value, data: fresh }
-  const columns = useColumns(form.data.source)
+  const table = useTable(form.data.source)
+  const { columns } = table
   const kind = formOfTarget(form, columns)
   const metric = metricOf(form, columns)
   const errors = checked ? layersErrors(form, columns) : {}
@@ -356,7 +357,7 @@ export function LayersRequest({
     setChecked(true)
     const missing = layersErrors(form, columns)
     if (Object.keys(missing).length === 0) {
-      onStart(layersBody(form, columns))
+      onStart(layersBody(form, table))
       return
     }
     if (missing.limit !== undefined) setDetailed(true)
@@ -470,7 +471,7 @@ export function LayersRequest({
             label="測り方の項目"
             hint={`層どうしを、この値で比べます。${
               LAYER_METRICS[kind].some((item) => !clues.includes(item.name)) && telling !== ''
-                ? `手がかりがあるかまで分かるのは、${telling}です。`
+                ? `手がかりがあるかも確かめられるのは、${telling}です。`
                 : ''
             }`}
           >
@@ -486,7 +487,7 @@ export function LayersRequest({
         )}
         {clueless && (
           <p role="status" className="text-[15px] text-ink">
-            {`この項目だけでは、層に手がかりがあるかは分かりません。${metric.weak === undefined ? '' : `${metric.weak}項目なので、層を選ぶ根拠としても弱くなります。`}${telling}でも測ってください。`}
+            {`この項目だけでは、層に手がかりがあるかは分かりません。${metric.weak === undefined ? '' : `${metric.weak}項目なので、層を選ぶ根拠としても弱くなります。`}${telling}でも測って確かめてください。`}
           </p>
         )}
         {metric?.picks === true && (

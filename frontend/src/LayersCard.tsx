@@ -217,7 +217,7 @@ function cluelessTexts({ metric, target }: AskedLayers, clues: readonly string[]
   const named = metricNamed(metric.name)
   const others = named === null ? '' : clueLabels(named.form, clues)
   return [
-    `この項目だけでは、この層に「${target}」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。${others === '' ? '' : `${others}でも測ると分かります。`}`,
+    `この項目だけでは、この層に「${target}」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。${others === '' ? '' : `${others}でも測って確かめてください。`}`,
     ...(named?.metric.weak === undefined
       ? []
       : [`${named.metric.weak}項目なので、この値だけで層を選ぶのは確かではありません。`]),
@@ -505,16 +505,16 @@ function removalTexts(question: Question, tables: AnswerTable[], id: string): st
     ...(mine.length === 0 || isConcluded(question, id, mine)
       ? []
       : [
-          kept === null
-            ? '書きかけの答えに入れた表も外れます。'
-            : `書きかけの答えに入れた表は、前に確定した答えの表（${kept}）に戻ります。`,
+          `${kept === null ? '書きかけの答えに入れた表が外れます。' : `書きかけの答えに入れた表が、前に確定した答えの表（${kept}）に戻ります。`}答えに書いた文は替わらないので、消した後に読み直してください。`,
         ]),
     ...(past.length === 0
       ? []
-      : ['確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。']),
+      : [
+          '確定した答えに入っている表は、消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。',
+        ]),
     ...(kept === null || others.length === 0
       ? []
-      : [`前に確定した別の答えで選んだ層（${others.join('、')}）にも、戻せなくなります。`]),
+      : [`前に確定した別の答えで選んだ層（${others.join('、')}）にも、測り直すまで戻せません。`]),
   ]
 }
 
@@ -809,8 +809,12 @@ export function LayersCard({
                   if (action === 'stop') void halt(item)
                   else if (action === 'again') void again(item)
                   else if (action === 'edit') open({ form: layersFormOf(item.asked) })
-                  // 測り終えた結果は, 確かめてから消す
-                  else if (item.state === 'done') setRemoving(item)
+                  // 測り終えた結果と, 答えの表が替わるか外れるものは, 確かめてから消す
+                  else if (
+                    item.state === 'done' ||
+                    withoutItem(question, tables, item.id) !== tables
+                  )
+                    setRemoving(item)
                   else void drop(item)
                 }}
                 onReload={() => {
@@ -854,7 +858,11 @@ export function LayersCard({
             </>
           }
         >
-          <p className="break-words">{`「${titleOf(removing, bundles)}」の結果が消えます。元に戻せません。もう一度見るには、測り直します。`}</p>
+          <p className="break-words">
+            {removing.state === 'done'
+              ? `「${titleOf(removing, bundles)}」の結果が消えます。元に戻せません。もう一度見るには、測り直します。`
+              : `「${titleOf(removing, bundles)}」の測定を消します。元に戻せません。`}
+          </p>
           {removalTexts(question, tables, removing.id).map((text) => (
             <p key={text}>{text}</p>
           ))}

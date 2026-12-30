@@ -6,6 +6,7 @@ import {
   callApi,
   callStudio,
   dataNameOf,
+  latestOf,
   runsPolicies,
   sameValue,
   tablesOf,
@@ -156,7 +157,7 @@ export const LAYER_METRICS: Readonly<Record<TargetForm, readonly LayerMetric[]>>
       better: 'higher',
       label: '見つけたい種類を、見つけられた割合（recall）',
       picks: true,
-      weak: '見つけたい種類だと多く答える層ほど、良い値になる',
+      weak: '見つけたい種類だと多く答える層ほど、良い値になりやすい',
     },
     {
       name: 'precision',
@@ -344,6 +345,16 @@ export interface Column {
   values: string[]
 }
 
+/** データを読んで分かったこと */
+export interface ReadTable {
+  columns: Column[]
+  /** 測るときに渡す読み方 (説明の行が上にある表など, そのままでは読み違える表だけ. 要らなければ null) */
+  options: Record<string, unknown> | null
+}
+
+/** まだ読めていないか, 列の無いデータ */
+const NO_TABLE: ReadTable = { columns: [], options: null }
+
 /** 音声や画像のフォルダの, 正解を書いた表の名前 */
 const FOLDER_TABLE = 'metadata.csv'
 
@@ -354,8 +365,10 @@ const FILE_COLUMN = 'file_name'
 interface Shape {
   /** 初めの何行かの, 書いてあるままの値 */
   rows: string[][]
-  /** 列の名前の行 (rows の位置. 無ければ null) */
-  options: { header_row: number | null }
+  /** 勧める読み方. header_row は列の名前の行 (rows の位置. 無ければ null), columns と names は使う列の位置と名前 */
+  options: { header_row: number | null; columns: number[]; names: string[] }
+  /** 読み方を渡さないと, 読めないか, 読み違えるか */
+  needed: boolean
   /** 列 (名前は, 前後の空白を除いてある) */
   columns: { position: number; header: string; values: string[] }[]
 }
@@ -366,17 +379,26 @@ interface ShapeReply {
 }
 
 /**
- * 表の列を, 測るときに探す名前で読む. 表のファイルは, 書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の
- * 空白も残す. フォルダの表は, 読み込むときに名前の前後の空白が除かれる (値の空白は, どちらも残る)
+ * 表の列を, 測るときに探す名前で読む
+ *
+ * そのまま読める表のファイルは, 書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の空白も残す. 読み方を渡す
+ * 表は, その読み方の名前になる. フォルダの表は, 読み方を渡せず, 読み込むときに名前の前後の空白が除かれる (値の空白は,
+ * どれも残る)
  */
-function columnsOf({ rows, options, columns }: Shape, inFolder: boolean): Column[] {
+function tableOf({ rows, options, needed, columns }: Shape, inFolder: boolean): ReadTable {
+  const told = needed && !inFolder
   const written = inFolder || options.header_row === null ? undefined : rows[options.header_row]
-  return columns
-    .filter(({ header }) => header !== '' && header !== FILE_COLUMN)
-    .map(({ position, header, values }) => {
-      const name = written?.[position]
-      return { name: name?.trim() === header ? name : header, values }
-    })
+  const nameOf = (position: number, header: string) => {
+    if (told) return options.names[options.columns.indexOf(position)] ?? ''
+    const name = written?.[position]
+    return name?.trim() === header ? name : header
+  }
+  return {
+    columns: columns
+      .map(({ position, header, values }) => ({ name: nameOf(position, header), values }))
+      .filter(({ name }) => name !== '' && name !== FILE_COLUMN),
+    options: told ? { ...options } : null,
+  }
 }
 
 /**
@@ -384,37 +406,37 @@ function columnsOf({ rows, options, columns }: Shape, inFolder: boolean): Column
  *
  * @param source - データの場所
  * @param signal - やめる合図
- * @returns 列の並び (読めないか, 列の無いデータなら空)
+ * @returns 列と読み方 (読めないか, 列の無いデータなら空)
  */
-async function readColumns(source: string, signal: AbortSignal): Promise<Column[]> {
+async function readTable(source: string, signal: AbortSignal): Promise<ReadTable> {
   const inside = `${source.replace(/\/+$/, '')}/${FOLDER_TABLE}`
   for (const path of [source, inside]) {
     const reply = await callApi<ShapeReply>('POST', '/api/data/shape', { path }, signal)
     // 場所が無ければ, その下も無い
-    if (!reply.ok) return []
-    if (reply.body.shape) return columnsOf(reply.body.shape, path === inside)
+    if (!reply.ok) return NO_TABLE
+    if (reply.body.shape) return tableOf(reply.body.shape, path === inside)
   }
-  return []
+  return NO_TABLE
 }
 
 /** 場所を書いている途中で何度も読まないように待つ時間 (ミリ秒) */
 const WAIT = 400
 
 /**
- * データの列を読む (場所が替わったら読み直す)
+ * データの列と読み方を読む (場所が替わったら読み直す)
  *
  * @param source - データの場所 (空なら読まない)
- * @returns 列の並び (まだか, 読めなければ空)
+ * @returns 列と読み方 (まだか, 読めなければ空)
  */
-export function useColumns(source: string): Column[] {
-  const [read, setRead] = useState<{ source: string; columns: Column[] } | null>(null)
+export function useTable(source: string): ReadTable {
+  const [read, setRead] = useState<{ source: string; table: ReadTable } | null>(null)
   const place = source.trim()
   useEffect(() => {
     if (place === '') return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      void readColumns(place, controller.signal).then((columns) => {
-        if (!controller.signal.aborted) setRead({ source: place, columns })
+      void readTable(place, controller.signal).then((table) => {
+        if (!controller.signal.aborted) setRead({ source: place, table })
       })
     }, WAIT)
     return () => {
@@ -422,7 +444,7 @@ export function useColumns(source: string): Column[] {
       controller.abort()
     }
   }, [place])
-  return read?.source === place ? read.columns : []
+  return read?.source === place ? read.table : NO_TABLE
 }
 
 /** 列の, 空でない初めの値 */
@@ -503,8 +525,8 @@ export function layersErrors(form: LayersForm, columns: Column[]): LayersErrors 
   }
 }
 
-/** 送る内容を組む (足りない欄は `layersErrors` が先に止める) */
-export function layersBody(form: LayersForm, columns: Column[]): LayersBody {
+/** 送る内容を組む (足りない欄は `layersErrors` が先に止める). 前に使ったデータの読み方があれば, そのまま使う */
+export function layersBody(form: LayersForm, { columns, options }: ReadTable): LayersBody {
   // 列と種類の名前は, 前後の空白も名前のうちなので, 書いてあるまま送る
   const orNull = (value: string) => (value.trim() === '' ? null : value)
   const { name, better, picks } = metricOf(form, columns)!
@@ -513,7 +535,11 @@ export function layersBody(form: LayersForm, columns: Column[]): LayersBody {
       form.model === 'bundle'
         ? { bundle: form.bundle }
         : { name: form.name.trim(), revision: orNull(form.revision.trim()) },
-    data: { ...form.data, source: form.data.source.trim() },
+    data: {
+      ...form.data,
+      source: form.data.source.trim(),
+      options: form.data.options ?? options,
+    },
     metric: { name, better },
     target: form.target,
     positive: picks ? orNull(form.positive) : null,
@@ -689,7 +715,8 @@ export const isConcluded = (question: Question, id: string, mine: MeasuredTable[
   concludedTables(question, id).some((tables) => sameValue(tables, mine))
 
 /**
- * 測定を消した後の, 書きかけの答えの表. 確定していない表はもう確定できないので, 前に確定した表に戻し, 無ければ外す
+ * 測定を消した後の, 書きかけの答えの表. 確定していない表はもう確定できないので, 今の (一番新しい) 確定した答えに, この
+ * 測定の表があればそれに戻し, 無ければ外す
  *
  * @param question - 答える問い
  * @param tables - 答えに添える数の表
@@ -697,9 +724,9 @@ export const isConcluded = (question: Question, id: string, mine: MeasuredTable[
  */
 export function withoutItem(question: Question, tables: AnswerTable[], id: string): AnswerTable[] {
   const mine = tablesFrom(tables, id)
-  return mine.length === 0 || isConcluded(question, id, mine)
-    ? tables
-    : withLayers(tables, concludedTables(question, id)[0] ?? [])
+  if (mine.length === 0 || isConcluded(question, id, mine)) return tables
+  const now = tablesOf(latestOf(question)?.evidence ?? []).filter(isMeasured)
+  return withLayers(tables, tablesFrom(now, id))
 }
 
 /** 答えに入れた表の, 確定できない訳 (今の結果と違う, まだか途中で終わっている, 測定がこの問いに無い) */

@@ -51,21 +51,34 @@ type Later = Answer | Promise<Answer>
 const reply = (...items: LayersItem[]): Answer => [200, { items, clue_metrics: CLUES }]
 /** 測り始めたときの応答 */
 const begun = (...items: LayersItem[]): Answer => [201, reply(...items)[1]]
-/** 表の中身を読んだ応答 (列の名前は, 前後の空白を除いて返る) */
-const shapeOf = (...[header, ...rows]: string[][]): Answer => [
+/**
+ * 表の中身を読んだ応答 (列の名前は, 前後の空白を除いて返る)
+ *
+ * @param rows - 書いてあるままの行 (空行は, 空の並び)
+ * @param top - 列の名前の行の位置
+ * @param names - 読み方を渡さないと読み違える表の, 使う列の位置と名前 (そのまま読めれば省く)
+ */
+const shapeAt = (rows: string[][], top: number, names?: Record<number, string>): Answer => [
   200,
   {
     shape: {
-      rows: [header, ...rows],
-      options: { header_row: 0 },
-      columns: header!.map((name, position) => ({
+      rows,
+      options: {
+        header_row: top,
+        data_start: top + 1,
+        columns: Object.keys(names ?? rows[top]!).map(Number),
+        names: Object.values(names ?? rows[top]!).map((name) => name.trim()),
+      },
+      needed: names !== undefined,
+      columns: rows[top]!.map((name, position) => ({
         position,
         header: name.trim(),
-        values: rows.map((row) => row[position]),
+        values: rows.slice(top + 1).map((row) => row[position]),
       })),
     },
   },
 ]
+const shapeOf = (...rows: string[][]): Answer => shapeAt(rows, 0)
 /** 音声のフォルダの, 直下の表の列 */
 const COLUMNS: Later[] = [
   [200, { shape: null }],
@@ -246,16 +259,16 @@ describe('頼む', () => {
     await fill('高低')
     const metric = card().getByLabelText('測り方の項目')
     expect(metric).toHaveAccessibleDescription(
-      '層どうしを、この値で比べます。手がかりがあるかまで分かるのは、当たった割合（accuracy）か、答えの自信の外れ具合（loss）です。',
+      '層どうしを、この値で比べます。手がかりがあるかも確かめられるのは、当たった割合（accuracy）か、答えの自信の外れ具合（loss）です。',
     )
     const told = () => card().queryByText(/^この項目だけでは、/)
     for (const [name, weak] of [
-      ['recall', '見つけたい種類だと多く答える層ほど、良い値になる'],
+      ['recall', '見つけたい種類だと多く答える層ほど、良い値になりやすい'],
       ['precision', '見つけたい種類をほとんど見つけられない層でも、良い値になることがある'],
     ] as const) {
       fireEvent.change(metric, { target: { value: name } })
       expect(told()).toHaveTextContent(
-        `この項目だけでは、層に手がかりがあるかは分かりません。${weak}項目なので、層を選ぶ根拠としても弱くなります。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測ってください。`,
+        `この項目だけでは、層に手がかりがあるかは分かりません。${weak}項目なので、層を選ぶ根拠としても弱くなります。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測って確かめてください。`,
       )
       expect(told()).toHaveAttribute('role', 'status')
     }
@@ -338,7 +351,19 @@ describe('頼む', () => {
     const { sent } = await open([reply()], {
       [`POST ${SHAPE}`]: [
         [200, { shape: null }],
-        shapeOf(['file_name', ' 有無'], ['0.wav', ' 有'], ['1.wav', ' 無']),
+        // フォルダの表には読み方を渡せないので, 勧められても送らない
+        shapeAt(
+          [
+            ['file_name', ' 有無'],
+            ['0.wav', ' 有'],
+            ['1.wav', ' 無'],
+          ],
+          0,
+          {
+            0: 'file_name',
+            1: '有無',
+          },
+        ),
       ],
       [`POST ${LAYERS}`]: [reply()],
     })
@@ -352,11 +377,77 @@ describe('頼む', () => {
     type('見つけたい種類', ' 有')
     press('測り始める')
     await waitFor(() => expect(asked(sent)).toHaveLength(1))
-    expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', positive: ' 有' })
+    expect(asked(sent)[0]!.body).toMatchObject({
+      target: '有無',
+      positive: ' 有',
+      data: { options: null },
+    })
     expect(asked(sent, SHAPE).map((one) => one.body)).toEqual([
       { path: '/data/spaced/' },
       { path: '/data/spaced/metadata.csv' },
     ])
+  })
+
+  /** 表のファイルを選んで, 列の候補を出す */
+  async function columnsIn(shape: Answer, found: RegExp) {
+    const { sent } = await open([reply()], {
+      [`POST ${SHAPE}`]: [shape],
+      [`POST ${LAYERS}`]: [reply()],
+    })
+    press('測る内容を決める')
+    type('モデルの名前', 'someone/speech')
+    type('データの場所', '/data/table.csv')
+    await card().findByText(found)
+    const field = card().getByLabelText('当てたい答えの列') as HTMLInputElement
+    return { sent, names: Array.from(field.list!.options).map((one) => one.value) }
+  }
+  const FOUND = /見つかった列: 番号、有無/
+
+  it('名前の無い列があっても, 後ろの列の名前と値を取り違えない', async () => {
+    const shape = shapeOf(['番号', '', ' 有無'], ['1', '3.5', ' 有'], ['2', '4.5', ' 無'])
+    const { names } = await columnsIn(shape, FOUND)
+    expect(names).toEqual(['番号', ' 有無'])
+    type('当てたい答えの列', ' 有無')
+    expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
+  })
+
+  it('空行から始まる表でも, 列の名前の行から, 書いてあるままの名前を出す', async () => {
+    const shape = shapeAt([[], ['番号', ' 有無'], ['1', ' 有'], ['2', ' 無']], 1)
+    const { sent, names } = await columnsIn(shape, FOUND)
+    expect(names).toEqual(['番号', ' 有無'])
+    type('当てたい答えの列', ' 有無')
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    // そのまま読めるので, 読み方は送らない
+    expect(asked(sent)[0]!.body).toMatchObject({
+      target: ' 有無',
+      data: { source: '/data/table.csv', options: null },
+    })
+  })
+
+  it('見出しの上に説明の行がある表では, 候補に出した列を読める読み方も送る', async () => {
+    const rows = [
+      ['声の記録', '', ''],
+      ['番号', '品質', ' 有無'],
+      ['1', '3.5', ' 有'],
+      ['2', '4.5', ' 無'],
+      ['3', '5.5', ' 有'],
+    ]
+    // 使わない列は候補に出さず, 名前は, その読み方で読んだときのものにする. 値も, その列のものを使う
+    const { sent, names } = await columnsIn(shapeAt(rows, 1, { 0: '番号', 2: '有無' }), FOUND)
+    expect(names).toEqual(['番号', '有無'])
+    type('当てたい答えの列', '有無')
+    expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({
+      target: '有無',
+      data: {
+        source: '/data/table.csv',
+        loader: null,
+        options: { header_row: 1, data_start: 2, columns: [0, 2], names: ['番号', '有無'] },
+      },
+    })
   })
 
   it('数の列を種類として測るときは, 数として測れることを添える', async () => {
@@ -831,7 +922,7 @@ describe('読む', () => {
   it.each(
     (
       [
-        ['recall', '見つけたい種類だと多く答える層ほど、良い値になる'],
+        ['recall', '見つけたい種類だと多く答える層ほど、良い値になりやすい'],
         ['precision', '見つけたい種類をほとんど見つけられない層でも、良い値になることがある'],
       ] as const
     ).flatMap(([metric, weak]) => SIDES.map((side) => [metric, side, weak] as const)),
@@ -847,7 +938,7 @@ describe('読む', () => {
         'この項目の値が一番良いのは、層 8 です。ただし、層 12 とは、差があると言い切れません。この項目だけでは、層に「高さ」の手がかりがあるかは分かりません。',
       )
       expect(pickedTexts()).toEqual([
-        'この項目だけでは、この層に「高さ」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測ると分かります。',
+        'この項目だけでは、この層に「高さ」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測って確かめてください。',
         `${weak}項目なので、この値だけで層を選ぶのは確かではありません。`,
       ])
       expect(items()[0]).not.toHaveTextContent(/手がかりが残って|身に付けたものです|当てられ/)
@@ -859,6 +950,26 @@ describe('読む', () => {
       expect(item().getByText(/同じ形のモデルの同じ層。$/)).toBeInTheDocument()
     },
   )
+
+  it('畳んだ結果の見出しでも, recall では当てられたと言わない', async () => {
+    await open([reply(comparedOf('recall', {}, '高い'), layersItemOf({ id: OTHER_MEASURED }))])
+    await card().findAllByTestId('layers-item')
+    const summary = (index: number) => items()[index]!.querySelector('summary')!
+    expect(items()[1]!.querySelector('details')).not.toHaveAttribute('open')
+    expect(summary(1)).toHaveTextContent('結果: この項目の値が一番良いのは、層 8 です。')
+  })
+
+  it('様子を読み直せない間も, 前に読めた結果について言えることを変えない', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const going = unfinishedOf({ id: OTHER_MEASURED, state: 'reading', share: 0.5 })
+    await open([reply(layersItemOf(), going), [502, { detail: '読めません。' }]])
+    await card().findAllByTestId('layers-item')
+    const before = item(1).getByTestId('layers-picked').textContent
+    expect(before).toContain('手がかりが残っています')
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(card().getByRole('alert')).toHaveTextContent('読めません。')
+    expect(item(1).getByTestId('layers-picked').textContent).toBe(before)
+  })
 
   it('画面が知らない項目でも, 手がかりがあるかを言わない', async () => {
     await open([reply(comparedOf('f1'))])
@@ -1102,11 +1213,14 @@ describe('選んで答えに入れる', () => {
 })
 
 describe('消す, もう一度測る', () => {
-  /** 消す前の確かめに書いた, 答えに入れた表がどうなるかの文 (初めの文は, 結果が消えること) */
+  /** 消す前の確かめに書いた, 答えに入れた表がどうなるかの文 (初めの文は, 何が消えるか) */
   const removal = () =>
     Array.from(screen.getByRole('dialog').querySelectorAll('p'))
+      .slice(1)
       .map((one) => one.textContent)
-      .filter((text) => !text.includes('の結果が消えます。'))
+  const KEPT =
+    '確定した答えに入っている表は、消えずに残ります。ただし、同じ内容で測り直すまで、層を選び直せません。'
+  const REREAD = '答えに書いた文は替わらないので、消した後に読み直してください。'
 
   /** 選んだ層の順に答えを確定した問い */
   const settledWith = (...names: string[]) =>
@@ -1126,8 +1240,8 @@ describe('消す, もう一度測る', () => {
     expect(layer('層 12')).toBeChecked()
     press('この測定を消す')
     expect(removal()).toEqual([
-      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
-      '前に確定した別の答えで選んだ層（層 8）にも、戻せなくなります。',
+      KEPT,
+      '前に確定した別の答えで選んだ層（層 8）にも、測り直すまで戻せません。',
     ])
   })
 
@@ -1142,8 +1256,8 @@ describe('消す, もう一度測る', () => {
     expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 0')
     press('この測定を消す')
     expect(removal()).toEqual([
-      '書きかけの答えに入れた表は、前に確定した答えの表（層 8）に戻ります。',
-      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
+      `書きかけの答えに入れた表が、前に確定した答えの表（層 8）に戻ります。${REREAD}`,
+      KEPT,
     ])
     press('消す', within(screen.getByRole('dialog')))
     await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
@@ -1169,7 +1283,10 @@ describe('消す, もう一度測る', () => {
     remove.focus()
     press('この測定を消す')
     const dialog = within(screen.getByRole('dialog', { name: 'この測定を消しますか' }))
-    expect(removal()).toEqual(['書きかけの答えに入れた表も外れます。'])
+    expect(removal()).toEqual([`書きかけの答えに入れた表が外れます。${REREAD}`])
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '「someone/speech の層から「高さ」を当てる」の結果が消えます。元に戻せません。',
+    )
     press('やめる', dialog)
     expect(asked(sent, `${LAYERS}/${MEASURED}`)).toEqual([])
     await waitFor(() => expect(remove).toHaveFocus())
@@ -1190,13 +1307,75 @@ describe('消す, もう一度測る', () => {
     await open([reply(layersItemOf())], { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] }, question)
     await item().findByTestId('layers-headline')
     press('この測定を消す')
-    expect(removal()).toEqual([
-      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
-    ])
+    expect(removal()).toEqual([KEPT])
     press('消す', within(screen.getByRole('dialog')))
     await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
     expect(screen.getByTestId('measured-tables')).toBeInTheDocument()
     expect(card().queryByRole('alert')).toBeNull()
+  })
+
+  it.each(['lost', 'stopped', 'failed'] as const)(
+    '確定した後に選び直した表の測定が %s でも, 表が替わることを確かめてから消す',
+    async (state) => {
+      // 画面を閉じている間に, 測った結果が無くなっていた
+      const tables = pickedTables(layersItemOf(), '層 12')
+      localStorage.setItem(DRAFT, JSON.stringify({ answer: '層 12 を使うのがよい。', tables }))
+      const { sent } = await open(
+        [reply(unfinishedOf({ state, reason: null }))],
+        { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] },
+        settledWith('層 0'),
+      )
+      await card().findByTestId('layers-item')
+      expect(card().getByRole('alert')).toHaveTextContent('答えに入れた表の、元の結果が今は')
+      press('この測定を消す')
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        '「someone/speech の層から「高さ」を当てる」の測定を消します。元に戻せません。',
+      )
+      expect(removal()).toEqual([
+        `書きかけの答えに入れた表が、前に確定した答えの表（層 0）に戻ります。${REREAD}`,
+        KEPT,
+      ])
+      // やめれば, 何も替わらない
+      press('やめる', within(screen.getByRole('dialog')))
+      expect(asked(sent, `${LAYERS}/${MEASURED}`)).toEqual([])
+      expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 12')
+      press('この測定を消す')
+      press('消す', within(screen.getByRole('dialog')))
+      await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
+      expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 0')
+      expect(screen.getByRole('textbox', { name: '分かったこと' })).toHaveValue(
+        '層 12 を使うのがよい。',
+      )
+    },
+  )
+
+  it.each(['lost', 'stopped', 'failed'] as const)(
+    '確定していない表の測定が %s でも, 表が外れることを確かめてから消す',
+    async (state) => {
+      localStorage.setItem(DRAFT, JSON.stringify({ tables: layerTablesOf() }))
+      await open([reply(unfinishedOf({ state, reason: null }))], {
+        [`DELETE ${LAYERS}/${MEASURED}`]: [reply()],
+      })
+      await card().findByTestId('layers-item')
+      press('この測定を消す')
+      expect(removal()).toEqual([`書きかけの答えに入れた表が外れます。${REREAD}`])
+      press('消す', within(screen.getByRole('dialog')))
+      await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
+      expect(screen.queryByTestId('measured-tables')).toBeNull()
+    },
+  )
+
+  it('答えの表が確定した表のままなら, 測り終えていない測定は確かめずに消す', async () => {
+    await open(
+      [reply(unfinishedOf({ state: 'lost' }))],
+      { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] },
+      settledWith('層 8'),
+    )
+    await card().findByTestId('layers-item')
+    press('この測定を消す')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
+    expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 8')
   })
 
   it('止めた測定は, 確かめずに消せて, 断られたら理由をその測定に出す', async () => {
