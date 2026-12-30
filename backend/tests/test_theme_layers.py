@@ -803,6 +803,7 @@ def test_clue_words(
     unknown = "手がかりがあるかも、学習で身に付いたものかも分かりません。"
     assert (unknown in main["how"]) != clue
     assert ("accuracy、loss、MAE、RMSE のうち" in main["how"]) != clue
+    assert ("でも測って確かめてください。" in main["how"]) != clue
     learned = "学習で身に付いたものとは言えません。"
     assert (learned in baseline["how"]) == clue
     assert ("基準になりません。" in baseline["how"]) != clue
