@@ -1548,7 +1548,7 @@ def add_theme_routes(
             )
             needs_line = standing.choices.needs_line
             borrowed = borrowed_record(source.lent, source.result)
-            candidates = compared_bundles(source, standing)
+            candidates = compared_bundles(source)
         stored = await run_in_threadpool(
             store.confirm,
             theme_id,

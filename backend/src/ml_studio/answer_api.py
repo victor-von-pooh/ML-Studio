@@ -1937,7 +1937,7 @@ def add_answer_routes(
             seen = standing.measured
             tried = bool(seen and seen.trials and seen.reply)
             borrowed = borrowed_record(source.lent, source.result)
-            candidates = compared_bundles(source, standing)
+            candidates = compared_bundles(source)
         elif attached is not None:
             question = attached[1]
             check_left(

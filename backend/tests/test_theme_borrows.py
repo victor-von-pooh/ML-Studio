@@ -8,6 +8,7 @@
 
 import copy
 import json
+import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -25,7 +26,7 @@ from ml_studio import theme_borrows
 from ml_studio.stages import read_results
 from ml_studio.theme_borrows import NO_LENT, NO_LENT_NEXT, borrows_from
 from ml_studio.theme_looks import CHOSEN, PICKED_BOTH_WIDTH, PICKED_WIDTH
-from ml_studio.theme_measures import OTHER_PICK
+from ml_studio.theme_measures import OTHER_PICK, Measures
 from ml_studio.theme_records import FORMAT_VERSION, Theme, can_borrow
 from ml_studio.theme_reports import (
     LENT_NAME,
@@ -33,7 +34,7 @@ from ml_studio.theme_reports import (
     LENT_UNMEASURED,
     REMAKE_LENT,
 )
-from ml_studio.theme_results import NO_RESULT, is_renewed
+from ml_studio.theme_results import NO_RESULT, Measured, is_renewed
 
 # 次の問い
 CHOOSE = {
@@ -146,7 +147,9 @@ class Chain(Models):
             if key in question
         }
         measured = self.measure(problem, **asked, **sent)
-        assert measured["measurement"], measured["reason"]
+        # 「どうなっているか」には, 測れなくても答えられる
+        described = question["kind"] == "describe"
+        assert measured["measurement"] or described, measured["reason"]
         body = {
             **sent,
             "result": draft["result"]["id"],
@@ -1139,7 +1142,44 @@ def test_kept_count(studio: Chain) -> None:
     assert studio.draft(following)["lent"]["count"] == 5
 
 
-@pytest.mark.parametrize("kind", ["edited", "lost", "gone"])
+def test_unmeasured_count(
+    studio: Chain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    評価用の行で測れないまま確定した問いのモデルも, 比べた数に入り, 後で結果を消しても減ら
+    ないことを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        測る呼び出しの差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    async def fail(*_: Any, **__: Any) -> Measured:
+        return Measured(None, "測れませんでした。")
+
+    studio.begin()
+    other = studio.make(FIRST, "関係の無い列")
+    studio.make(FIRST, "1 つの列")
+    asked = {"text": "どこまで当たるか", "kind": "describe"}
+    with monkeypatch.context() as patch:
+        patch.setattr(Measures, "measure", fail)
+        problem = studio.confirm(FIRST, asked, CHOOSE)["next"]["problem"]
+    studio.drop(f"/infer/results/{other}")
+    studio.make(problem, "2 つの列")
+    following = studio.confirm(problem, CHOOSING, USABLE, carries="new")[
+        "next"
+    ]["problem"]
+    assert studio.draft(following)["lent"]["count"] == 3
+
+
+@pytest.mark.parametrize("kind", ["edited", "reverted", "lost", "gone"])
 def test_changed_before_learning(studio: Chain, kind: str) -> None:
     """
     評価用の行を取り分けた問題で, 値を少し変えた評価用の行を後から学習したモデルでは「使っ
@@ -1151,8 +1191,9 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     studio: Chain
         ML-Studio
     kind: str
-        値を変えた表に入れ直して学習したなら edited. 学習した後に, 取り分ける前の表が消え
-        たなら lost, 残りの行の表も消えたなら gone
+        値を変えた表に入れ直して学習したなら edited, その後に元の表に戻したなら reverted. 学
+        習した後に, 取り分ける前の表が消えたなら lost, 残りの行の表も消えて, 問題のデータも
+        書き換わったなら gone
 
     Returns
     ----------
@@ -1167,21 +1208,25 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     text = "\n".join([head, *changed[::-1]]) + "\n"
     studio.make(FIRST, "1 つの列")
     problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
-    if kind == "edited":
+    if kind in ("edited", "reverted"):
         edited = studio.root / "edited.csv"
         edited.write_text(text, "utf-8")
         studio.choose(FIRST, edited)
         studio.make(FIRST, "2 つの列")
         studio.confirm(FIRST, USABLE)
+    if kind == "reverted":
+        studio.choose(FIRST, whole)
     studio.make(problem, "関係の無い列")
     following = studio.confirm(
         problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
     )["next"]["problem"]
-    if kind != "edited":
+    if kind in ("lost", "gone"):
         record = yaml.safe_load(studio.record().read_text("utf-8"))
         made = record["evaluations"][0]["set_aside"]
         for name in ("original", "rest")[: 1 if kind == "lost" else 2]:
             Path(made[name]["source"]).unlink()
+    if kind == "gone":
+        whole.write_text(text, "utf-8")
 
     assert studio.draft(following)["lent"]["problem"]["id"] == FIRST
     found = studio.measure(following, line=0.6)
@@ -1224,6 +1269,9 @@ def test_images(studio: Chain) -> None:
         studio.drop(f"/infer/results/{result}")
     lent = studio.draft(following)["lent"]
     assert (lent["problem"]["id"], lent["count"]) == (FIRST, 3)
+    # モデルを作った問題を, 同じ中身の別のフォルダに選び直しても, 答えは変わらない
+    shutil.copytree(studio.root / "shapes", studio.root / "copied")
+    studio.choose(FIRST, studio.root / "copied")
     found = studio.measure(following, kind="usable", line=0.7)
     assert rows_of(found)[LENT_NAME]["value"] == "1.000"
     assert found["report"]["lead"].startswith(LENT_ROWS)

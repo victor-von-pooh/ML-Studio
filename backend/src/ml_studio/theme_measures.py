@@ -374,31 +374,26 @@ class Standing(NamedTuple):
     gone: Sequence[str] = ()
 
 
-def compared_bundles(source: Source, standing: Standing) -> list[str]:
+def compared_bundles(source: Source) -> list[str]:
     """
-    評価用の行で測った値を見て, この問いで比べたモデルを返す関数
+    答えを確定するまでに, この問いで値を見て比べたモデルを返す関数
 
     次の問いで, 選んだモデルを作り直さずに同じ行で測るときに, 幅を広げる元にする
-    (picked_models)
+    (picked_models). 評価用の行で測れないまま確定した答えでも, 推論まで済んだモデルは
+    全て残す. 後で測れるようになっても, 見て選んだことは変わらないため
 
     Parameters
     ----------
     source: Source
         答えの元にするもの
-    standing: Standing
-        今の結果から言えること
 
     Returns
     ----------
     bundles: list[str]
-        この問いの問題で作ったモデルの, 推論パッケージの識別子. 評価用の行で測っていない
-        か, 前の問いで選んだモデルを借りていれば空
+        この問いの問題で作ったモデルの, 推論パッケージの識別子. 前の問いで選んだモデルを
+        借りているか, 方策の問題なら空
     """
-    measured = standing.measured
-    if measured is None or measured.reply is None or source.result is None:
-        return []
-    aside = measured.sides is not None or measured.trials is not None
-    if aside or source.lent is not None:
+    if source.result is None or source.lent is not None or source.policy:
         return []
     items = source.models or (source.result,)
     names = [str(item.get("bundle_id") or item["id"]) for item in items]
@@ -1597,7 +1592,7 @@ class Measures:
             and (
                 lent is None
                 or await self.learned_split(
-                    stored, evaluation, subject, measured
+                    origin, stored, evaluation, subject, measured
                 )
             )
         ):
@@ -1770,19 +1765,23 @@ class Measures:
 
     async def learned_split(
         self,
+        problem: str,
         stored: StoredTheme,
         evaluation: Evaluation,
         subject: Subject,
         measured: Measured,
     ) -> bool:
         """
-        評価に使う行を取り分けた問題のモデルが, 取り分けた時の表だけで学習したかを返す関数
+        評価に使う行を取り分けた問題のモデルが, 取り分けた時のデータだけで学習したかを返
+        す関数
 
-        取り分けた後に表を入れ直して学習すると, 評価に使う行と同じ人の, 値の違う行を学習
-        していることがある. 推論の段階は, 値が違うと学習に使った行だと見分けられない
+        取り分けた後にデータを入れ直して学習すると, 評価に使う行と同じ人の, 値の違う行を
+        学習していることがある. 推論の段階は, 値が違うと学習に使った行だと見分けられない
 
         Parameters
         ----------
+        problem: str
+            評価に使う行を取り分けた問題の識別子
         stored: StoredTheme
             問いのあるテーマ
         evaluation: Evaluation
@@ -1795,9 +1794,10 @@ class Measures:
         Returns
         ----------
         learned: bool
-            取り分ける前の表か, 取り分けた後の残りの行だけで学習していれば True. 確かめら
-            れなければ False. 測れていないか, もう控えめにしてあれば, 確かめることが無いの
-            で True
+            取り分ける前の表か, 取り分けた後の残りの行だけで学習していれば True. 測れてい
+            ないか, もう控えめにしてあれば, 確かめることが無いので True. 学習に使ったデー
+            タの記録と比べられないときと, 更新時刻で見分けることのあるフォルダでは, 問題
+            のデータが取り分けた時のままなら True
         """
         made, used = evaluation.set_aside, evaluation.data
         if measured.reply is None or not is_checked(measured.reply):
@@ -1805,6 +1805,7 @@ class Measures:
         if made is None or used is None:
             return False
         bundles = await self.bundles(stored, made, subject)
+        learned: Optional[bool] = None
         # 取り分ける前の表は, 問題のデータを入れ直すと消える. 残りの行の表はそのとき書いた
         # もので, 消えない
         for data, digest in (
@@ -1817,12 +1818,17 @@ class Measures:
             if now != digest:
                 continue
             rows = ProblemRows(data, digest, ())
-            if await self.tracing.is_learned(
-                made.problem, stored, used, rows, bundles
-            ):
+            learned = await self.tracing.is_learned(
+                problem, stored, used, rows, bundles
+            )
+            if learned:
                 return True
+        if learned is False and data_unit(used) == ROWS:
+            return False
+        current = await problem_rows(self.problems, problem)
+        kept = current is not None and current.digest == made.original_digest
 
-        return False
+        return kept
 
     async def traced(
         self,
