@@ -1068,7 +1068,29 @@ def finite(value: Any) -> bool:
     return result
 
 
-def judge_warning(history: Any) -> str:
+def keeps_last_epoch(run: Any) -> bool:
+    """
+    最良のエポックを選ばず, 最後のエポックのモデルを残す実験かを返す関数
+
+    学習・評価の段階は, 最良のエポックを選ばない設定 (select_best: false) の
+    実験の best を null で返す. 選ぶ設定なら, 検証を 1 度でもすれば値が入る
+
+    Parameters
+    ----------
+    run: Any
+        学習・評価の段階のジョブの実験 (run)
+
+    Returns
+    ----------
+    kept: bool
+        最後のエポックを残すなら真 (実験がまだ無ければ偽)
+    """
+    kept = isinstance(run, dict) and "best" in run and run["best"] is None
+
+    return kept
+
+
+def judge_warning(history: Any, last_kept: bool = False) -> str:
     """
     指標の推移から, 学習の警告を決める関数
 
@@ -1083,6 +1105,8 @@ def judge_warning(history: Any) -> str:
     ----------
     history: Any
         学習・評価の段階が返す history (columns と rows)
+    last_kept: bool = False
+        最後のエポックのモデルを残す実験か
 
     Returns
     ----------
@@ -1116,7 +1140,11 @@ def judge_warning(history: Any) -> str:
         if every_epoch:
             return WARNING_NOT_FINITE
 
-    # 検証の loss が最良の値より下がらないまま, 検証を重ねた
+    # 検証の loss が最良の値より下がらないまま, 検証を重ねた. 最後のエポックを残す
+    # 実験 (最適化や, 引き直す乱数で値の揺れる loss など) では, 1 度だけ低かった
+    # 値を下回らないことが普通にあり, 途中で止める理由にならないので出さない
+    if last_kept:
+        return WARNING_NONE
     points = [
         (row["epoch"], row["valid/loss"])
         for row in rows
@@ -2055,7 +2083,9 @@ def create_mobile_api(
                         mine.set_exception(error)
                         mine.exception()
                         return WARNING_NONE
-                warning = judge_warning(history)
+                warning = judge_warning(
+                    history, keeps_last_epoch(job.get("run"))
+                )
                 stamp = clock()
                 verdicts.pop(key, None)
                 verdicts[key] = (stamp, warning)

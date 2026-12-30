@@ -195,6 +195,25 @@ def test_judge_stalled_boundary(interval: int) -> None:
     )
 
 
+def test_judge_stalled_last_epoch() -> None:
+    """
+    最後のエポックを残す実験では, 検証の loss が最良より下がらなくても警告を出さ
+    ず, NaN は警告することを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    history = stalled_history(STALL_CHECKS + 3)
+    assert judge_warning(history, last_kept=True) == "none"
+    history = make_history([1.0, None], [1.2, None])
+    assert judge_warning(history, last_kept=True) == "loss_not_finite"
+
+
 def test_judge_stalled_interval_not_early() -> None:
     """
     検証の間隔が空く実験で, 最良から 10 エポックたっても, 検証が
@@ -296,6 +315,39 @@ def test_judge_resumed_epochs() -> None:
         {"epoch": 3, "train/loss": None, "valid/loss": None, "lr": 0.1}
     )
     assert judge_warning(history) == "loss_not_finite"
+
+
+def test_training_warning_last_epoch() -> None:
+    """
+    最良のエポックを選ばない実験のジョブ (best が null) には loss_stalled が付か
+    ず, 選ぶ実験と, 実験の情報がまだ無いジョブには付くことを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    state = make_state()
+    state["history"] = stalled_history(STALL_CHECKS)
+    run = make_job("job-best")["run"]
+    state["jobs"] = [
+        make_job("job-best"),
+        make_job("job-last", run={**run, "best": None}),
+        make_job("job-start", run=None),
+    ]
+    setup = Setup(state)
+    response = setup.get(f"/problems/{PROBLEM}/training")
+    warnings = {
+        item["job"]: item["warning"] for item in response.json()["items"]
+    }
+    assert warnings == {
+        "job-best": "loss_stalled",
+        "job-last": "none",
+        "job-start": "loss_stalled",
+    }
 
 
 def test_training_warning() -> None:
