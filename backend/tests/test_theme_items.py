@@ -1458,6 +1458,8 @@ def test_unseen_candidate(lining: Lining, keys: list[str]) -> None:
     lining.meter.hits["simple"] = hits_of(10)
     lengthen(lining, 140)
     note = worded(UNSEEN_PEOPLE, ROWS)
+    # 前からある候補なので, 新しいモデルとは呼ばない
+    assert "新しいモデル" not in note
 
     def told(number: int) -> bool:
         found = lining.measured(problem, line=0.4, chosen=made[number])

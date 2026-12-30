@@ -2237,7 +2237,7 @@ def origin_marks(evaluation: Evaluation) -> frozenset[str]:
     元が同じ評価かを見分ける値を集める関数
 
     数を比べられるか (is_added_pair) ではなく, 測り直した回数を引き継ぐかを決めるための
-    もの. 行を取り直したか, データを替えて, 足した記録が全て外れた評価も見分ける
+    もの. 外れた記録には, 問題を別の評価で測ったときのものもあるので使わない
 
     Parameters
     ----------
@@ -2247,16 +2247,36 @@ def origin_marks(evaluation: Evaluation) -> frozenset[str]:
     Returns
     ----------
     marks: frozenset[str]
-        評価と, 行を足した記録 (外れたものも) に残っている足す前の評価の, 識別子と行の中
-        身の値. 1 つでも同じなら, 元は同じ評価
+        評価と, 今の行に足した記録に残っている足す前の評価の, 識別子と行の中身の値. 1 つ
+        でも同じなら, 元は同じ評価
     """
     made = evaluation.set_aside
-    records = [*evaluation.added, *(drop.added for drop in evaluation.dropped)]
     marks = {evaluation.id, *([made.evaluation_digest] if made else [])}
-    marks.update(item.evaluation for item in records)
-    marks.update(item.evaluation_digest for item in records)
+    marks.update(item.evaluation for item in evaluation.added)
+    marks.update(item.evaluation_digest for item in evaluation.added)
 
     return frozenset(marks)
+
+
+def is_look_at(added: Added, marks: Collection[str]) -> bool:
+    """
+    行を足した記録が, 元が同じ評価の結果を見て足したものかを返す関数
+
+    Parameters
+    ----------
+    added: Added
+        行を足した記録
+    marks: Collection[str]
+        評価の origin_marks の値
+
+    Returns
+    ----------
+    looks: bool
+        足す前の評価の識別子か, 行の中身の値が, marks にあれば True
+    """
+    looks = added.evaluation in marks or added.evaluation_digest in marks
+
+    return looks
 
 
 def carried_records(
@@ -2272,6 +2292,10 @@ def carried_records(
     行を足した後も, 足す前の評価はテーマに残るので, 選び直せる. 結果を見て足した回数は減
     らないので, 選んだ評価に書いておく. 後で, 足した評価を消しても, 選んだ評価のデータを
     替えても残る
+
+    元の違う評価の結果を見て足した記録は書かない. 書くと, その評価を使うほかの問いの回数
+    が増え, 問題を外しても戻らない. 問題の記録に残し, 付いている間だけ合わせて数える
+    (ThemeStore.looked_with)
 
     Parameters
     ----------
@@ -2289,18 +2313,32 @@ def carried_records(
     Returns
     ----------
     carried: list[Dropped]
-        used の dropped に, used に入っていない, left と held の全ての記録と, 元が同じ評
-        価の, この問いのために足した所までの記録を加えたもの. 人が自分で選び直したので,
-        加えた記録では行の話をせず, 回数だけを数える. left の元が used と違えば, left の
-        記録は加えない
+        used の dropped に, used に入っていない, left と held の記録と, 元が同じ評価の,
+        この問いのために足した所までの記録を加えたもの. 人が自分で選び直したので, 加えた
+        記録では行の話をせず, 回数だけを数える. left と held の記録は, 元が同じ評価の結
+        果を見て足したものだけを加える. used がその問題のデータから取り分けた評価なら,
+        その問題のために足した記録は全て加える
     """
-    marks = origin_marks(used)
+    marks, made = origin_marks(used), used.set_aside
     pairs = [
         item
         for item in theme.evaluations
         if not marks.isdisjoint(origin_marks(item))
     ]
-    seen = dropped_records(None, left, held)
+    family = marks.union(*(origin_marks(item) for item in pairs))
+    shared = {
+        added_key(drop.added)
+        for item in pairs
+        for drop in dropped_records(None, item)
+    }
+    owns = made is not None and made.problem == problem
+    seen = [
+        drop
+        for drop in dropped_records(None, left, held)
+        if is_look_at(drop.added, family)
+        or added_key(drop.added) in shared
+        or (owns and drop.added.problem == problem)
+    ]
     for item in pairs:
         records = dropped_records(None, item)
         places = [
@@ -2312,7 +2350,7 @@ def carried_records(
     keys = {added_key(drop.added) for drop in (*used.dropped, *seen)}
     carried = [
         drop
-        for drop in joined_records(used, held, *pairs)
+        for drop in joined_records(used, left, held, *pairs)
         if added_key(drop.added) in keys
     ]
 
@@ -2326,8 +2364,8 @@ def loses_looks(
     評価を消すと, 結果を見てから行を足した回数が分からなくなるかを返す関数
 
     問いから問題を外して足す前の評価を選び直すと, 問題が無いので, 回数は選んだ評価に移ら
-    ない (carried_records). その後で足した評価まで消すと, 問題を付け直したときに, 一度も
-    足していないものとして言い切れてしまう
+    ない (carried_records). その後で足した評価まで消すと, 足す前の評価を使うほかの問い
+    で, 一度も足していないものとして言い切れてしまう
 
     Parameters
     ----------
@@ -2341,24 +2379,29 @@ def loses_looks(
     Returns
     ----------
     loses: bool
-        元が同じ評価がほかに残り, そのどれにも無い記録がこの評価にあれば True. 足した問
-        題がもう無い記録は, 数えることが無いので見ない
+        この評価にある記録のうち, 元が同じ評価がほかに残っているのに, そのどれにも無いも
+        のがあれば True. 足した問題がもう無い記録は, 数えることが無いので見ない
     """
     marks = origin_marks(evaluation)
-    pairs = [
-        item
+    others = [
+        (
+            origin_marks(item),
+            {added_key(drop.added) for drop in dropped_records(None, item)},
+        )
         for item in theme.evaluations
         if item.id != evaluation.id
-        and not marks.isdisjoint(origin_marks(item))
     ]
-    known = {
-        added_key(drop.added)
-        for item in pairs
-        for drop in dropped_records(None, item)
-    }
-    loses = bool(pairs) and any(
-        added_key(drop.added) not in known
-        and (names is None or drop.added.problem in names)
+
+    def is_lost(added: Added) -> bool:
+        known = [
+            added_key(added) in keys
+            for other, keys in others
+            if not marks.isdisjoint(other) or is_look_at(added, other)
+        ]
+        return bool(known) and not any(known)
+
+    loses = any(
+        is_lost(drop.added) and (names is None or drop.added.problem in names)
         for drop in dropped_records(None, evaluation)
     )
 

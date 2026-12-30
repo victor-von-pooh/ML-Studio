@@ -1907,9 +1907,8 @@ class Measures:
         Returns
         ----------
         counted: Optional[Attached]
-            今の評価の記録より回数が多ければ, 評価の dropped だけを
-            ThemeStore.seen_records の値に替えたテーマと問い (ファイルには書かない). ほ
-            かはそのまま
+            今の評価の記録より回数が多ければ, 評価だけを ThemeStore.looked_with の値に替
+            えたテーマと問い (ファイルには書かない). ほかはそのまま
         """
         if attached is None or attached[0].theme is None:
             return attached
@@ -1917,12 +1916,11 @@ class Measures:
         used = used_evaluation(stored, question)
         if used is None:
             return attached
-        seen = await run_in_threadpool(
-            self.store.seen_records, stored.id, question, used
+        renewed = await run_in_threadpool(
+            self.store.looked_with, stored.id, question, used
         )
-        if len(seen) <= len(used.dropped):
+        if len(renewed.dropped) <= len(used.dropped):
             return attached
-        renewed = used.model_copy(update={"dropped": seen})
         evaluations = [
             renewed if item.id == used.id else item
             for item in attached[0].theme.evaluations
