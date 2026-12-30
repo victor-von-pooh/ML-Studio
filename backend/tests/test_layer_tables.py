@@ -29,6 +29,7 @@ PICK = {"name": "8 層", "node": None, "layer": 8}
 SOURCE: dict[str, Any] = {
     "id": "0" * 32,
     "model": {
+        "kind": "audio",
         "name": "someone/speech",
         "revision": "main",
         "commit": "c0ffee",
@@ -49,6 +50,7 @@ SOURCE: dict[str, Any] = {
 
 # 推論パッケージの, 部品の中の層を測ったモデル
 BUNDLE = {
+    "kind": None,
     "name": None,
     "revision": None,
     "commit": None,
