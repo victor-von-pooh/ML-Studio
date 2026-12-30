@@ -39,6 +39,7 @@ from ml_studio.theme_records import (
     NEW_EVALUATION,
     Basis,
     ConclusionInput,
+    Evaluation,
     EvaluationEdit,
     EvaluationInput,
     Evidence,
@@ -55,7 +56,9 @@ from ml_studio.theme_records import (
     asked_evaluation,
     copied_choice,
     had_problem,
+    is_added_pair,
     is_eye_pair,
+    is_replaced,
     is_same_evaluation,
     kept_choice,
     learns_policies,
@@ -525,6 +528,33 @@ def source_view(
     return view
 
 
+def is_other_choice(evaluation: Evaluation, used: Evaluation) -> bool:
+    """
+    次の問いで, 前の問いと同じものの代わりに選べる評価かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        テーマの中の評価
+    used: Evaluation
+        前の問いを測った評価
+
+    Returns
+    ----------
+    other: bool
+        別のものを測る評価か, 前の問いの評価に後から行を足した評価なら True. 比べる方
+        法だけが違う評価なら False
+    """
+    if evaluation.id == used.id or is_eye_pair(evaluation, used):
+        return False
+    other = not is_added_pair(evaluation, used) or (
+        evaluation.method == used.method
+        and len(evaluation.added) > len(used.added)
+    )
+
+    return other
+
+
 def next_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
 ) -> list[dict[str, Any]]:
@@ -547,7 +577,8 @@ def next_view(
     view: list[dict[str, Any]]
         choice (次の問いの evaluation_choice に送る値. 新しい評価, テーマにあるほかの
         評価の順) と, それを選んだ次の問いの compares_with, source, start (source_view
-        と同じ形). テーマに評価が無ければ空
+        と同じ形). 後から行を足した評価があれば, 足す前の評価は入れない. テーマに評価が
+        無ければ空
     """
     if not theme.evaluations:
         return []
@@ -556,7 +587,8 @@ def next_view(
     choices = [
         item.id
         for item in theme.evaluations
-        if used is None or not (item.id == used.id or is_eye_pair(item, used))
+        if not is_replaced(theme, item)
+        and (used is None or is_other_choice(item, used))
     ]
     if question.problem is not None or used is not None:
         # 問題の無い問いで何で測るかが決まっていなければ, 答えを確定しても評価はできず,
@@ -1358,7 +1390,9 @@ def add_theme_routes(
                 found, question, wait=is_answered(body.evidence)
             )
             check_answer(standing, question.kind, body)
-            body = with_fixed(body, standing.measured, standing.unchecked)
+            body = with_fixed(
+                body, standing.measured, standing.unchecked, standing.looked
+            )
             needs_line = standing.choices.needs_line
         stored = await run_in_threadpool(
             store.confirm, theme_id, question_id, body, needs_line, carried

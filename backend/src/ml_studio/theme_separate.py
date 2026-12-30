@@ -69,7 +69,13 @@ from ml_studio.theme_held import (
     unsaid,
     without_held,
 )
-from ml_studio.theme_numbers import write_rest
+from ml_studio.theme_numbers import (
+    joint_table,
+    later_rows,
+    match_rows,
+    read_data,
+    write_rest,
+)
 from ml_studio.theme_pairs import (
     EVALUATION_ENDING,
     IMAGES,
@@ -91,7 +97,10 @@ from ml_studio.theme_records import (
     SetAside,
     Theme,
     ancestors,
+    extra_rows,
     held_digests,
+    included_digests,
+    lineage_digests,
     previous_question,
 )
 from ml_studio.theme_reports import unsure_text
@@ -496,6 +505,13 @@ async def split_rows(
         written = [filled.sides["evaluation"], filled.sides["rest"]]
         files = [Path(side.source) for side in written]
         kept = await run_in_threadpool(keep_rows, filled.place, files)
+        evaluation, rest = [
+            EvaluationData(
+                source=str(path), loader=ROWS_LOADER, options=side.options
+            )
+            for side, (path, _) in zip(written, kept, strict=True)
+        ]
+        later = await run_in_threadpool(count_later, made, used, evaluation)
     except Unwidened as error:
         absent = sum(error.left_out.get(key, 0) for key in ABSENT)
         found = Found(
@@ -519,12 +535,6 @@ async def split_rows(
         total, held = made.evaluation_rows, compared.inside
     else:
         total = filled.total
-        evaluation, rest = [
-            EvaluationData(
-                source=str(path), loader=ROWS_LOADER, options=side.options
-            )
-            for side, (path, _) in zip(written, kept, strict=True)
-        ]
         counts = {
             key: count for key, count in filled.left_out.items() if count
         }
@@ -536,6 +546,7 @@ async def split_rows(
             set_aside_digest=made.evaluation_digest,
             evaluation=evaluation,
             evaluation_digest=kept[0][1],
+            added_rows=later,
             rest=rest,
             rest_digest=kept[1][1],
             rest_rows=written[1].rows,
@@ -552,6 +563,49 @@ async def split_rows(
     )
 
     return found
+
+
+def count_later(
+    made: SetAside, used: EvaluationData, filled: EvaluationData
+) -> int:
+    """
+    足した列の値を入れた評価の行のうち, 後から集めて足した行を数える関数
+
+    足した行は問題のデータに無いことが多く, 値を入れられずに外れる. 外れた行が, 取り分
+    けた行と足した行のどちらなのかを, 次に行を足すときに見分けるのに使う
+
+    Parameters
+    ----------
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表. 足した行は終わりに並ぶ
+    filled: EvaluationData
+        列の値を入れた, 推論の段階が書いた表
+
+    Returns
+    ----------
+    count: int
+        行の数
+
+    Raises
+    ----------
+    Unwidened
+        どちらかの表を読めない場合
+    """
+    if not made.added_rows:
+        return 0
+    try:
+        before, after = read_data(used, ()), read_data(filled, ())
+    except ValueError as error:
+        raise Unwidened(UNFINISHED) from error
+    start = len(before.rows.frame) - made.added_rows
+    pairs, _ = match_rows(
+        joint_table(later_rows(before, start), after), made.added_rows
+    )
+    count = int((pairs >= 0).sum())
+
+    return count
 
 
 def split_folder(
@@ -581,6 +635,8 @@ def split_folder(
         ば, 理由も数も無い結果
     """
     data, unit, total = rows.data, data_unit(used), made.evaluation_rows
+    # 後から足した件は, 取り分ける前のデータには無い
+    whole = made.split_rows()
     nothing = Found(None, total, 0, [], unit=unit)
     folder = Path(data.source).expanduser()
     original = rows.digest == made.original_digest
@@ -615,6 +671,7 @@ def split_folder(
         set_aside_digest=made.evaluation_digest,
         evaluation=used.model_copy(update={"source": str(kept[0][0])}),
         evaluation_digest=kept[0][1],
+        added_rows=made.added_rows,
         rest=EvaluationData(
             source=str(kept[1][0]),
             loader=data.loader,
@@ -626,7 +683,7 @@ def split_folder(
     found = Found(
         record,
         total,
-        total if original else min(compared.inside, total),
+        whole if original else min(compared.inside, total),
         [],
         others=made.excluded_rows if original else 0,
         unsure=compared.strange,
@@ -724,6 +781,7 @@ def separate_changed(
             source=str(kept[0][0]), loader=ROWS_LOADER, options=used.options
         ),
         evaluation_digest=kept[0][1],
+        added_rows=made.added_rows,
         rest=EvaluationData(
             source=str(kept[1][0]), loader=ROWS_LOADER, options=written.options
         ),
@@ -905,7 +963,7 @@ class Separating:
             if item.set_aside
             and (
                 item.set_aside.problem not in sources
-                or item.set_aside.evaluation_digest in dropped
+                or not lineage_digests(item).isdisjoint(dropped)
             )
         ]
         if made is None and not others:
@@ -1052,11 +1110,19 @@ class Separating:
             found.cleared,
             None if handed else [],
         )
-        counts = [
-            item.set_aside.evaluation_rows for item in others if item.set_aside
-        ]
+        # 行を足した評価と元の評価の, どちらにもある行を 2 度数えない
+        evaluation = used_evaluation(asked.stored, asked.question)
+        counted = (
+            included_digests(evaluation)
+            if evaluation and found.total
+            else frozenset()
+        )
+        total = found.total
+        for item in others:
+            total += extra_rows(item, counted)
+            counted |= included_digests(item)
         found = found._replace(
-            total=found.total + sum(counts),
+            total=total,
             cleared=cleared,
             left=(*found.left, *left),
             digest=digest,
@@ -1306,7 +1372,7 @@ def excluded_count(made: Optional[SetAside], found: Found) -> int:
     """
     if made is None or found.digest != made.original_digest:
         return 0
-    record, taken = found.separated, made.evaluation_rows + made.excluded_rows
+    record, taken = found.separated, made.split_rows() + made.excluded_rows
     same = record.rest_rows == made.rest_rows if record else found.own == taken
     count = made.excluded_rows if same else 0
 
@@ -1376,9 +1442,15 @@ def settle_found(
     if found.separated is not None:
         own = settle_rows(found.separated, places[0])
         passed = passed_record(own, found.held).model_copy(update=excluded)
-        if before.evaluation_digest == passed.evaluation_digest:
+        used = used_evaluation(asked.stored, question)
+        if used and before.evaluation_digest in lineage_digests(used):
             # 問題を作ったときに除いて渡した, 評価に使う行の数は書き換えない
-            changed = {**empty, **excluded, "rest_rows": own.rest_rows}
+            changed = {
+                **empty,
+                **excluded,
+                "evaluation_digest": passed.evaluation_digest,
+                "rest_rows": own.rest_rows,
+            }
             passed = before.model_copy(update=changed)
         handed = Handed(own.rest, passed, own)
         rows = ProblemRows(own.rest, own.rest_digest, ())
@@ -1545,7 +1617,9 @@ async def hand_separated(
     if record is None:
         return None
     absent = sum(record.left_out.get(key, 0) for key in ABSENT)
-    passed = passed_record(record, made.evaluation_rows - absent)
+    # 後から足した行は, 取り分ける前のデータに無いので, 除いた数に入れない
+    held = made.evaluation_rows - absent - record.added_rows
+    passed = passed_record(record, held)
     handed = Handed(rest, passed, record)
 
     return handed

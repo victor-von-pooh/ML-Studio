@@ -10,6 +10,7 @@
 """
 
 from collections.abc import Mapping
+from itertools import takewhile
 from typing import Any, Literal, Optional
 
 from fastapi.concurrency import run_in_threadpool
@@ -32,7 +33,11 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
+    added_digests,
     ancestors,
+    first_split,
+    is_added_pair,
+    lineage_digests,
     previous_question,
     same_data,
 )
@@ -135,12 +140,66 @@ def way_evaluation(
     return found
 
 
+def numbers_evaluation(
+    theme: Theme, evaluation: Evaluation
+) -> Optional[Evaluation]:
+    """
+    見比べる評価に行を足した後に, 数字で比べる方法に戻すための評価を作る関数
+
+    足した行のある, 数字で測る評価はテーマに無い. 測る項目は足す前の評価から, 行は今の
+    評価から取る
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        問いが使う評価
+
+    Returns
+    ----------
+    made: Optional[Evaluation]
+        テーマに足す評価. 今の評価と同じ行を足した所が一番長いものから作り, 同じなら新
+        しいものを使う. 元の評価が同じで, 数字で測るものが無ければ None
+    """
+
+    def shared(item: Evaluation) -> int:
+        pairs = zip(
+            added_digests(item), added_digests(evaluation), strict=False
+        )
+        return len([*takewhile(lambda pair: pair[0] == pair[1], pairs)])
+
+    found = [
+        item
+        for item in reversed(theme.evaluations)
+        if item.method in DATA_METHODS and is_added_pair(item, evaluation)
+    ]
+    if not found:
+        return None
+    rows = ("data", "set_aside", "added", "dropped")
+    base, grown = max(found, key=shared), evaluation.model_copy(deep=True)
+    made = base.model_copy(
+        deep=True,
+        update={
+            "id": new_id(),
+            **{name: getattr(grown, name) for name in rows},
+        },
+    )
+    # 数字で測る元の評価に足したものにする. 見比べる評価に足したままだと, 元の評価で測っ
+    # た前の問いと, 比べられる組にならない
+    origin = first_split(base)
+    if origin is not None and made.added:
+        made.added[0].evaluation = origin[0]
+
+    return made
+
+
 def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     """
     問いと同じ行で比べる問いを集める関数
 
-    見比べる評価は, 数字で測る評価と同じ行を使う. 評価が別でも, 行を取り直すと比
-    べられなくなる
+    見比べる評価は, 数字で測る評価と同じ行を使う. 後から行を足した評価にも, 元の評価の
+    行が入っている. 評価が別でも, 行を取り直すと比べられなくなる
 
     Parameters
     ----------
@@ -162,14 +221,15 @@ def sharing_questions(theme: Theme, question: Question) -> list[Question]:
     shared = {used.id} | {
         item.id
         for item in theme.evaluations
-        if data is not None and same_data(item.data, data)
+        if (data is not None and same_data(item.data, data))
+        or is_added_pair(item, used)
     }
     sharing = [item for item in theme.questions if item.evaluation in shared]
 
     return sharing
 
 
-def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
+def drops_rows(item: Question, digests: frozenset[str], earlier: bool) -> bool:
     """
     問いの問題のデータから, 評価に使う行を除いてあるかもしれないかを返す関数
 
@@ -177,8 +237,8 @@ def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
     ----------
     item: Question
         問い
-    digest: str
-        評価に使う行の中身の値 (SetAside の evaluation_digest)
+    digests: frozenset[str]
+        評価に使う行の中身の値 (lineage_digests の値)
     earlier: bool
         行を取り分けた問いから, 前提をさかのぼって着く問いか
 
@@ -192,7 +252,7 @@ def drops_rows(item: Question, digest: str, earlier: bool) -> bool:
     if item.problem is None:
         return False
     if item.held_digests is not None:
-        return digest in item.held_digests
+        return not digests.isdisjoint(item.held_digests)
     drops = not earlier and bool(item.passed or item.premises)
 
     return drops
@@ -222,10 +282,10 @@ def retakes_rows(theme: Theme, question: Question) -> bool:
     if not takes_own_rows(theme, question):
         return False
     used = theme.evaluation(question.evaluation)
-    made = used.set_aside if used else None
+    digests = lineage_digests(used) if used else frozenset()
     before = {item.id for item in ancestors(theme, question)}
-    dropped = made is not None and any(
-        drops_rows(item, made.evaluation_digest, item.id in before)
+    dropped = bool(digests) and any(
+        drops_rows(item, digests, item.id in before)
         for item in theme.questions
         if item.id != question.id
     )
@@ -270,8 +330,10 @@ def way_view(
         or previous_question(stored.theme, question) is None
     ):
         return None
-    numbers = way_evaluation(stored.theme, used, "numbers") is not None
-    view = {"now": way_of(used), "numbers": numbers}
+    numbers = way_evaluation(
+        stored.theme, used, "numbers"
+    ) or numbers_evaluation(stored.theme, used)
+    view = {"now": way_of(used), "numbers": numbers is not None}
 
     return view
 
@@ -313,6 +375,8 @@ def line_before(
     """
     前の問いで, 同じ評価の値に決めた線を探す関数
 
+    線は測る項目の値なので, 後から行を足した評価でも, 測る項目が同じならそのまま使える
+
     Parameters
     ----------
     theme: Theme
@@ -330,7 +394,15 @@ def line_before(
     seen = {question.id}
     before = previous_question(theme, question)
     while before is not None and before.id not in seen:
-        if before.evaluation == evaluation.id and before.line is not None:
+        used = theme.evaluation(before.evaluation)
+        same = used is not None and (
+            used.id == evaluation.id
+            or (
+                is_added_pair(used, evaluation)
+                and used.metric == evaluation.metric
+            )
+        )
+        if same and before.line is not None:
             return before.line
         seen.add(before.id)
         before = previous_question(theme, before)
@@ -382,10 +454,14 @@ def choose_way(
         if used is None or used.data is None or question.latest() is not None:
             raise ThemeError(409, NOT_CHOOSABLE)
         found = way_evaluation(theme, used, way)
-        if found is None and way == "numbers":
-            raise ThemeError(409, NO_NUMBERS)
         if found is None:
-            found = eye_evaluation(used)
+            found = (
+                numbers_evaluation(theme, used)
+                if way == "numbers"
+                else eye_evaluation(used)
+            )
+            if found is None:
+                raise ThemeError(409, NO_NUMBERS)
             theme.evaluations.append(found)
         if found.id == question.evaluation:
             return

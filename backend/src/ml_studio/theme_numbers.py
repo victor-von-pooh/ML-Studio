@@ -93,11 +93,13 @@ class Read(NamedTuple):
 
 
 # 前の問題の行. held は行ごとの, 評価に使う側か (どちらにも入れなかった行も評価に使う
-# 側とみなす), whole はどちらにも入れなかった行も含めて全ての行があるか
+# 側とみなす), whole はどちらにも入れなかった行も含めて全ての行があるか, added は行ごと
+# の, 後から集めて評価に足した行か (前の問題のデータには無いが, 評価に使う側に入れる)
 class Before(NamedTuple):
     read: Read
     held: np.ndarray
     whole: bool
+    added: np.ndarray
 
 
 # 番号の列. now と before は問題のデータと前の問題の行ごとの番号 (分からなければ
@@ -146,7 +148,8 @@ def read_before(
     前の問題の行を, 評価に使う側と残りの側に分けて読む関数
 
     元の表は同じ名前で書き換えられることが多いので, ML-Studio が書いた 2 つの表をつ
-    なぐ. どちらにも入れなかった行があるときだけ, 元の表が残っていれば足す
+    なぐ. どちらにも入れなかった行があるときだけ, 元の表が残っていれば代わりに使う. 後
+    から評価に足した行は元の表に無いので, 元の表を使うときも足す
 
     Parameters
     ----------
@@ -170,18 +173,58 @@ def read_before(
     if file_digest(made.rest.source) != made.rest_digest:
         raise ValueError("渡した残りの行の表が替わっています。")
     tables = [read_data(item, targets) for item in (used, made.rest)]
-    held = np.arange(sum(len(item.rows.frame) for item in tables)) < len(
-        tables[0].rows.frame
+    count = len(tables[0].rows.frame)
+    places = np.arange(sum(len(item.rows.frame) for item in tables))
+    # 足した行は, 評価に使う行の終わりに並んでいる
+    start = count - made.added_rows
+    both = Before(
+        join_tables(tables),
+        places < count,
+        not made.excluded_rows,
+        (places >= start) & (places < count),
     )
-    both = Before(join_tables(tables), held, not made.excluded_rows)
     if both.whole or file_digest(made.original.source) != made.original_digest:
         return both
     original = read_data(made.original, targets)
     joint = joint_table(original, tables[1])
     _, rest = match_rows(joint, len(original.rows.frame))
-    before = Before(original, ~rest, True)
+    added = later_rows(tables[0], start)
+    fresh = np.ones(len(added.rows.frame), dtype=bool)
+    before = Before(
+        join_tables([original, added]),
+        np.concatenate([~rest, fresh]),
+        True,
+        np.concatenate([np.zeros(len(rest), dtype=bool), fresh]),
+    )
 
     return before
+
+
+def later_rows(read: Read, start: int) -> Read:
+    """
+    表の途中から後ろの行だけを取り出す関数
+
+    Parameters
+    ----------
+    read: Read
+        表
+    start: int
+        取り出す初めの行の位置
+
+    Returns
+    ----------
+    later: Read
+        取り出した行. 列は元の表と同じ
+    """
+    frame, texts = [
+        item.iloc[start:].reset_index(drop=True)
+        for item in (read.rows.frame, read.rows.texts)
+    ]
+    later = Read(
+        EvaluationRows(frame, read.rows.unit, texts=texts), read.names
+    )
+
+    return later
 
 
 def joint_table(first: Read, second: Read) -> pd.DataFrame:
@@ -345,7 +388,9 @@ def find_numbers(
     前の問題の評価に使う側と残りの側で, 値が 1 つも重ならない番号の列を探す関数
 
     前の問題のデータに無い番号の列は, 同じ中身の行の番号を写して使う. 評価に使う行が
-    全て同じ中身で残っている表でだけ使える
+    全て同じ中身で残っている表でだけ使える. 番号の列かどうかは, 前の問題のデータの行だ
+    けで決める. 後から足した行には, 評価に使う人の新しい行が入ることがあり, 番号が重な
+    るため
 
     Parameters
     ----------
@@ -382,17 +427,19 @@ def find_numbers(
                 continue
             values = number_values(before.read, name)
         full = np.array([value is not None for value in values])
-        plain = values[full]
         if set(values[held & full]) & set(values[~held & full]):
             continue
-        repeats = len(plain) - len(set(plain))
+        first = values[full & ~before.added]
+        repeats = len(first) - len(set(first))
         grouped = not added and repeats >= MIN_REPEATS
         if grouped and name not in now.names:
             return None
         if not grouped:
             side = now if added else before.read
             whole = added or bool(full.all())
-            sides = [values[full & part] for part in (held, ~held)]
+            sides = [
+                values[full & part] for part in (held & ~before.added, ~held)
+            ]
             if (
                 repeats
                 or not whole

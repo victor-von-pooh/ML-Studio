@@ -554,8 +554,10 @@ def answer_parts(
         "needs_line": choices.needs_line,
         "keeps": standing.keeps,
         "cautions": cautions,
-        "fixed": fixed_limits(measured, standing.unchecked),
-        "unfit": unfit_limits(measured, standing.unchecked, written),
+        "fixed": fixed_limits(measured, standing.unchecked, standing.looked),
+        "unfit": unfit_limits(
+            measured, standing.unchecked, written, standing.looked
+        ),
         "improved": improved,
         "worsened": worsened,
     }
@@ -1446,8 +1448,9 @@ def add_answer_routes(
             name = name_of(measured)
         elif reply is not None:
             name, report = rows_name(reply), report_view(reply, rows)
-        if report is not None and looked.note is not None:
-            report["detail"] = looked.note
+        if report is not None and (looked.note or standing.left):
+            detail = looked.note or report["detail"] or ""
+            report["detail"] = f"{detail}{standing.left}"
         found = {
             "measurement": measured.number(),
             "name": name,
@@ -1617,7 +1620,10 @@ def add_answer_routes(
             check_measured(standing.measured, body.measurement)
             check_answer(standing, kind, body.conclusion)
             conclusion = with_fixed(
-                body.conclusion, standing.measured, standing.unchecked
+                body.conclusion,
+                standing.measured,
+                standing.unchecked,
+                standing.looked,
             )
             body = body.model_copy(update={"conclusion": conclusion})
             needs_line = standing.choices.needs_line

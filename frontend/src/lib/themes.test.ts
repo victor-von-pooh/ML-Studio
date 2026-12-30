@@ -12,6 +12,7 @@ import {
   conclusionOf,
   evaluationOf,
   firstOf,
+  grownOf,
   newChoiceOf,
   openConclusionOf,
   openOf,
@@ -30,6 +31,7 @@ import {
   againOf,
   evaluationRowsNotes,
   followingWith,
+  isAddedPair,
   linesOf,
   lineText,
   measureText,
@@ -222,6 +224,70 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
     expect(evaluationChanges(takenOf(), moved, names)).toEqual(['評価のデータが変わりました。'])
   })
 
+  it('後から集めた行を足した評価に替わったら, 足した行の数を書く', () => {
+    const [once, other] = [grownOf(), grownOf(takenOf(), 'b')]
+    const twice = grownOf(once, 'c')
+    const text = (before: Evaluation, now: Evaluation) => evaluationChanges(before, now, names)
+    expect(text(takenOf(), once)).toEqual(['評価に、後から集めた 40 行が足されました。'])
+    expect(text(takenOf(), twice)).toEqual(['評価に、後から集めた 80 行が足されました。'])
+    expect(text(once, twice)).toEqual(['評価に、後から集めた 40 行が足されました。'])
+    expect(evaluationChanges(takenOf(), once, names, '件')).toEqual([
+      '評価に、後から集めた 40 件が足されました。',
+    ])
+    expect(text(once, once)).toEqual([])
+    // 足す前に戻ったか, 別々に足したものか, 取り分け直した行に足したものに替わった
+    const remade = { ...takenOf().set_aside!, evaluation_digest: '9'.repeat(64) }
+    for (const [before, now] of [
+      [takenOf({ set_aside: remade }), once],
+      [once, takenOf()],
+      [once, other],
+      [other, twice],
+    ] as const)
+      expect(text(before, now)).toEqual(['評価に使う行が変わりました。'])
+    // 足した後の評価でも, 測る項目の違いは今までどおりに書く
+    const metric = { name: '売り切れの数', better: 'lower' as const }
+    expect(text(takenOf(), { ...once, metric })).toEqual([
+      '測る項目が「誤差」から「売り切れの数」に変わりました。',
+      '評価に、後から集めた 40 行が足されました。',
+    ])
+  })
+
+  it('後から行を足していない評価どうしは, 行を足した組とみなさない', () => {
+    const human = takenOf({ id: OTHER, method: 'human' })
+    expect(isAddedPair(takenOf(), human)).toBe(false)
+    expect(isAddedPair(takenOf(), takenOf())).toBe(false)
+    expect(isAddedPair(evaluationOf(), grownOf())).toBe(false)
+    for (const before of [takenOf(), human, grownOf(takenOf(), 'b')]) {
+      expect(isAddedPair(before, grownOf())).toBe(true)
+      expect(isAddedPair(grownOf(), before)).toBe(true)
+    }
+  })
+
+  it('問いの評価に行を足したことを, 別の評価で測ることになったとは書かない', () => {
+    const grown = grownOf()
+    const { basis } = conclusionOf()
+    const reviewed = (evaluation: Evaluation, now: Evaluation) => {
+      const marks = [{ target: 'evaluation' as const, id: now.id }]
+      const conclusions = [conclusionOf({ basis: { ...basis, evaluation } })]
+      const question = firstOf({ evaluation: now.id, marks, conclusions })
+      return reviewTexts(themeOf({ evaluations: [evaluation, now] }), question, names)
+    }
+    const added = ['評価に、後から集めた 40 行が足されました。']
+    expect(reviewed(takenOf(), grown)).toEqual(added)
+    expect(reviewed(grown, grownOf(grown, 'c'))).toEqual(added)
+    // 人の目で見る評価も, 同じ行を使う
+    const human = takenOf({ id: OTHER, method: 'human' })
+    expect(reviewed(human, grown)).toEqual([...added, '測り方が変わりました。'])
+    const others = [
+      takenOf({ id: OTHER }),
+      evaluationOf(),
+      grownOf(takenOf({ id: OTHER }), 'c'),
+      takenOf({ set_aside: { ...takenOf().set_aside!, evaluation_digest: '9'.repeat(64) } }),
+    ]
+    for (const before of others)
+      expect(reviewed(before, grown)).toEqual(['別の評価で測ることになりました。'])
+  })
+
   it('前提の答えが変わった問いは, どの問いの答えかを出す', () => {
     const question = secondOf({ marks: [{ target: 'premise', id: FIRST }] })
     expect(reviewTexts(themeOf(), question, names)).toEqual([
@@ -325,6 +391,34 @@ describe('評価に使う行の文', () => {
     expect(evaluationRowsNotes(folder, takenOf())[0]!.text).toBe(
       '598 件。次の問題には、このデータを除いて渡しました。',
     )
+  })
+
+  it('後から行を足した評価では, 足す前の行を除いて渡した問いを, 比べられる行が減るとしない', () => {
+    const [grown, twice] = [grownOf(), grownOf(grownOf(), 'c')]
+    const notesOf = (evaluation: Evaluation, question: Partial<Question>) =>
+      evaluationRowsNotes(
+        themeOf({
+          evaluations: [takenOf(), evaluation],
+          questions: [firstOf(), secondOf({ evaluation: evaluation.id, ...question })],
+        }),
+        evaluation,
+      )
+    const given = alone('638 行。次の問題には残りの 2,402 行を渡しました。')
+    expect(notesOf(grown, { passed })).toEqual([given])
+    expect(notesOf(twice, { passed })).toEqual([
+      alone('678 行。次の問題には残りの 2,402 行を渡しました。'),
+    ])
+    const own = { ...passed, evaluation_digest: grown.set_aside!.evaluation_digest }
+    expect(notesOf(grown, { passed: own })).toEqual([given])
+    // 残りの行は元の評価と同じなので, まだ渡していなくても数が分かる
+    const waiting = alone('638 行。次の問題には残りの 2,402 行を渡します。')
+    expect(notesOf(grown, { problem: null })).toEqual([waiting])
+    // 取り分け直す前の行を除いて渡した問いには, 今までどおり知らせて, 足し直す道を勧める
+    const old = { ...passed, evaluation_digest: '9'.repeat(64) }
+    const [first, told] = notesOf(grown, { passed: old })
+    expect(first).toEqual(waiting)
+    expect(told!.text).toContain('比べられる行が減ります。')
+    expect(told!.again?.project).toBe(PROBLEM)
   })
 
   describe('問題を作った後に別の行を取り分け直したら, 比べられる行が減ることを書く', () => {
@@ -691,6 +785,44 @@ describe('問いごとに違うものを測るとき', () => {
     expect(found(first, OTHER, { evaluation: OTHER })).toBe(SECOND)
     expect(found(first, '999999999999', { evaluation: OTHER })).toBeUndefined()
     expect(found(first, OTHER, { evaluation: null, evaluation_choice: null })).toBeUndefined()
+  })
+
+  it('送った後に評価へ行が足されても同じ問いとみなし, 足す前の評価の問いとは分ける', () => {
+    const [base, other] = [takenOf(), takenOf({ id: OTHER })]
+    const [grown, twice, apart] = [grownOf(), grownOf(grownOf(), 'c'), grownOf(takenOf(), 'b')]
+    other.set_aside = { ...other.set_aside!, evaluation_digest: '9'.repeat(64) }
+    const renewed = grownOf(other, '8')
+    const evaluations = [base, other, grown, twice, apart, renewed]
+    const found = (
+      from: string,
+      offered: string[],
+      choice: string | null,
+      evaluation: string,
+      before: Question[] = [],
+    ) => {
+      const question = firstOf({
+        evaluation: from,
+        next_choices: offered.map((item) => backChoiceOf({ choice: item })),
+      })
+      const second = secondOf({ text: '次', evaluation })
+      const theme = switchedThemeOf({ evaluations, questions: [question, ...before, second] })
+      return followingWith(theme, question, '次', choice)?.id
+    }
+    // 前の問いと同じものを測ると送った問い
+    expect(found(base.id, ['new', twice.id, apart.id], null, twice.id)).toBe(SECOND)
+    expect(found(grown.id, ['new', twice.id, apart.id], null, twice.id)).toBe(SECOND)
+    expect(found(grown.id, ['new', twice.id, apart.id], null, base.id)).toBeUndefined()
+    expect(found(grown.id, ['new', twice.id, apart.id], null, apart.id)).toBeUndefined()
+    // 評価を選んで送った問い
+    expect(found(other.id, ['new', twice.id], base.id, twice.id)).toBe(SECOND)
+    expect(found(other.id, ['new', twice.id], twice.id, base.id)).toBeUndefined()
+    // 別のものを測ると送った問い. 答えを確定してできた評価に, 後から行を足した
+    expect(found(base.id, ['new', renewed.id], 'new', renewed.id)).toBe(SECOND)
+    expect(found(base.id, ['new', renewed.id], 'new', other.id)).toBe(SECOND)
+    const third = secondOf({ id: THIRD, evaluation: other.id })
+    expect(found(base.id, ['new', renewed.id], 'new', renewed.id, [third])).toBeUndefined()
+    // 前の問いの評価に行を足しただけのものは, 別のものではない
+    expect(found(base.id, ['new', twice.id], 'new', twice.id)).toBeUndefined()
   })
 
   it('比べる相手の無い問いには, 前のモデルと同じ行で比べられるかを出さない', () => {

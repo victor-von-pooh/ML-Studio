@@ -111,6 +111,7 @@ def compared(
     left: int = 0,
     sides: tuple[Rows, Rows] = (HELD, REST),
     gone: bool = False,
+    later: Sequence[list[str]] = (),
 ) -> Compared:
     """
     問題のデータの行を, 評価の行を取り分けた前の問題の行と比べる関数
@@ -131,6 +132,8 @@ def compared(
         取り分けた評価の行と, 残りの行
     gone: bool = False
         元の表が, 取り分けた後に書き換わっているか
+    later: Sequence[list[str]] = ()
+        後から集めて, 評価の行に足した行
 
     Returns
     ----------
@@ -142,7 +145,7 @@ def compared(
         for name, table, columns in (
             ("now", rows, names),
             ("original", [*sides[0], *sides[1]], known),
-            ("held", sides[0], known),
+            ("held", [*sides[0], *later], known),
             ("rest", sides[1][left:], known),
         )
     ]
@@ -157,9 +160,10 @@ def compared(
         evaluation_digest=digests[2],
         rest=rest,
         rest_digest=digests[3],
-        evaluation_rows=len(sides[0]),
+        evaluation_rows=len(sides[0]) + len(later),
         rest_rows=len(sides[1]) - left,
         excluded_rows=left,
+        added_rows=len(later),
     )
     found = compare_tables(now, made, held, ("churned",))
 

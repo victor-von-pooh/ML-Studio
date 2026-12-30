@@ -12,7 +12,13 @@ theme.yaml が無いフォルダは, テーマとして一覧に出ない. 答�
 theme.yaml を書いて, first.json を消す. 強化学習の問題では, 人が環境を確かめたと
 きに, 行の表の代わりに環境のコピーと trial.json を置く. テーマの中の, 評価をまだ
 決めていない問いの問題では, 新しいフォルダを作らず, そのテーマのフォルダに置く
-(記録の名前には, ほかの問いのものと混ざらないように問題の識別子を付ける)
+(記録の名前には, ほかの問いのものと混ざらないように問題の識別子を付ける). 答えを確
+定した後に取り直した行は, 同じ名前の付け方で again-<問題の識別子>.json に置く
+
+取り分けた行の記録は, 取り分けたとき, 後から行を足したとき, 答えを確定したときに書き
+換わる. どれも時間のかかる仕事の後に書くので, 書くロックの中で読み直し, 仕事を始めた
+ときの記録のままでなければ断る. 後に書いたほうが, 先に書いたものを黙って消さないよう
+にするため
 
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
@@ -28,15 +34,21 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, Optional, Union
+from typing import Any, NamedTuple, Optional
 
 import yaml
 from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
 from ml_studio.settings import get_data_dir
+from ml_studio.theme_added import (
+    Ungrown,
+    grow_evaluation,
+    grow_first,
+    switch_questions,
+)
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -44,11 +56,13 @@ from ml_studio.theme_records import (
     RATE_LINE,
     VERDICT_NAMES,
     WRITE_RATE,
+    Added,
     AnswerInput,
     Carried,
     Conclusion,
     ConclusionBase,
     ConclusionInput,
+    Dropped,
     Evaluation,
     EvaluationData,
     EvaluationEdit,
@@ -71,15 +85,19 @@ from ml_studio.theme_records import (
     Theme,
     ThemeEdit,
     ThemeStart,
+    added_digests,
     ancestors,
     asked_evaluation,
     copied_choice,
     current_basis,
+    dropped_records,
     evaluation_content,
     has_loop,
     held_digests,
+    is_added_pair,
     is_same_evaluation,
     kept_choice,
+    looks_of,
     nearest_evaluation,
     now_stamp,
     premise_links,
@@ -87,6 +105,7 @@ from ml_studio.theme_records import (
     same_content,
     same_data,
     same_premise,
+    unused_records,
     use_environment,
     use_set_aside,
 )
@@ -98,7 +117,7 @@ THEME_FILE = "theme.yaml"
 ROWS_DIR_NAME = "evaluations"
 FIRST_FILE = "first.json"
 # 1 つ目の答えを確定した後に取り直した行の記録. 答えを確定し直すまで, 評価には
-# 書かない
+# 書かない. ほかの 2 つと違い, いつも held_name の名前で置く
 AGAIN_FILE = "again.json"
 
 # まだテーマに付いていない問題の方策を動かすために, 先に残した環境の記録
@@ -111,6 +130,10 @@ TRIED_FILE = "tried.json"
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
 LEFTOVER_SECONDS = 24 * 60 * 60
+
+# 後から集めた行を足した表を置くフォルダの名前の頭. 足すのには時間がかかるので, 記録す
+# るまでの間に, 使われていないものとして消されないようにする
+ADDED_PREFIX = "added-"
 
 # テーマ, 評価, 問いの識別子の形 (保存場所の外を指せないように)
 ID_PATTERN = re.compile(r"[0-9a-f]{12}")
@@ -165,6 +188,14 @@ FIRST_CHOICE = (
     "決めてください。"
 )
 CHANGED_EVALUATION = "評価に使う行を取り分けている間に、答えの測り方がほかの画面で直されました。"
+CHANGED_ROWS = (
+    "評価に行を足している間に、この問いの評価がほかの画面で直されました。行は足して"
+    "いません。画面を開き直してから、もう一度足してください。"
+)
+CHANGED_SPLIT = (
+    "この問いの評価に使う行が、ほかの画面で替わりました。画面を開き直して、もう一度"
+    "測ってください。"
+)
 NO_ANSWER = "この問いの答えを確定してから、次の問いへ進んでください。"
 NOTHING_SENT = "答えか、次の問いを書いてください。"
 NO_GOAL = "目指すことを入れてください。"
@@ -1100,6 +1131,64 @@ def settled(attached: Optional[Attached]) -> Optional[Attached]:
     return found
 
 
+def has_added_rows(
+    theme: Theme, question: Question, evaluation_id: Optional[str]
+) -> bool:
+    """
+    渡した評価に後から足した行が, 問いを測る評価にも全て入っているかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    evaluation_id: Optional[str]
+        問いを測る評価と同じもの (is_same_evaluation) とみなせる評価の識別子
+
+    Returns
+    ----------
+    has: bool
+        渡した評価に行を足していないか, 足した行が全て入っていれば True
+    """
+    used = theme.evaluation(asked_evaluation(theme, question))
+    other = theme.evaluation(evaluation_id)
+    if used is None or other is None:
+        return False
+    digests = added_digests(other)
+    has = added_digests(used)[: len(digests)] == digests
+
+    return has
+
+
+def is_added_use(theme: Theme, first: Question, second: Question) -> bool:
+    """
+    2 つの問いの評価が, 後から行を足した評価と元の評価の組かを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    first: Question
+        テーマの中の問い
+    second: Question
+        テーマの中の, もう 1 つの問い
+
+    Returns
+    ----------
+    paired: bool
+        is_added_pair の値. どちらかの評価がまだ決まっていなければ False
+    """
+    used, other = [
+        theme.evaluation(item.evaluation) for item in (first, second)
+    ]
+    paired = (
+        used is not None and other is not None and is_added_pair(used, other)
+    )
+
+    return paired
+
+
 def is_asked_same(
     theme: Theme,
     question: Question,
@@ -1125,21 +1214,27 @@ def is_asked_same(
     same: bool
         同じなら True. 別のものを測ると送られたときは, 前の問いと違う評価を初めて使っ
         た問いも同じとみなす (答えを確定して, 新しい評価ができた後にもう一度送られたと
-        き)
+        き). 今ある問いの評価が, 送られたものに後から行を足したものなら同じ, 行を足す前
+        のものなら違うとする
     """
     picked = question.evaluation_choice
     if choice not in (None, NEW_EVALUATION):
-        return is_same_evaluation(theme, question, choice)
+        return is_same_evaluation(theme, question, choice) and has_added_rows(
+            theme, question, choice
+        )
     if question.evaluation is None and picked in (None, NEW_EVALUATION):
         return picked == choice
     plain = before.evaluation or nearest_evaluation(theme, question)
     as_before = is_same_evaluation(theme, question, plain)
     if choice is None:
-        return as_before or plain is None
+        return plain is None or (
+            as_before and has_added_rows(theme, question, plain)
+        )
     used = [
         item
         for item in theme.questions
         if item.evaluation == question.evaluation
+        or is_added_use(theme, item, question)
     ]
     same = picked is None and not as_before and used[0].id == question.id
 
@@ -1351,13 +1446,16 @@ def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
     """
     evaluation.data = rows.data.model_copy(deep=True)
     evaluation.set_aside = rows.made.model_copy(deep=True)
+    evaluation.added = [item.model_copy(deep=True) for item in rows.added]
+    evaluation.dropped = [item.model_copy(deep=True) for item in rows.dropped]
 
 
 def replace_rows(theme: Theme, rows: FirstRows) -> None:
     """
     テーマの評価のデータを, 取り直した行に替える関数
 
-    前の答えに残した評価は, 前の行で測ったものなので替えない
+    前の答えに残した評価は, 前の行で測ったものなので替えない. 前の行に後から足した行は,
+    取り直した行に入っていないので, その記録も rows のものにする. 外れたことは残す
 
     Parameters
     ----------
@@ -1383,13 +1481,13 @@ def held_name(name: str, problem: str) -> str:
     先に取り分けた行か残した環境の記録を, テーマのフォルダに置くときの名前を返す
     関数
 
-    評価の決まっていない問いは 1 つのテーマに 2 つ以上あることがあるので, 問題ごとに
-    分ける
+    評価の決まっていない問いも, 行を取り直した問いも, 1 つのテーマに 2 つ以上あること
+    があるので, 問題ごとに分ける
 
     Parameters
     ----------
     name: str
-        まだテーマに付いていない問題での名前 (FIRST_FILE か TRIAL_FILE)
+        FIRST_FILE か TRIAL_FILE か AGAIN_FILE
     problem: str
         問題の識別子
 
@@ -1404,9 +1502,9 @@ def held_name(name: str, problem: str) -> str:
     return held
 
 
-def load_rows(path: Path, problem: str) -> Optional[FirstRows]:
+def read_rows(path: Path, problem: str) -> Optional[FirstRows]:
     """
-    先に取り分けた行の記録を読む関数
+    先に取り分けた行の記録を, 行の表が残っているかを見ずに読む関数
 
     Parameters
     ----------
@@ -1418,21 +1516,65 @@ def load_rows(path: Path, problem: str) -> Optional[FirstRows]:
     Returns
     ----------
     rows: Optional[FirstRows]
-        取り分けた行. 記録が無いか読めないか, 別の問題のものか, 行の表が消えて
-        いれば None
+        取り分けた行. 記録が無いか読めないか, 別の問題のものなら None
     """
     try:
         rows = FirstRows.model_validate_json(path.read_bytes())
     except (OSError, ValueError):
         return None
-    tables = (rows.data.source, rows.made.rest.source)
-    usable = (
-        rows.made.problem == problem
-        and rows.theme == path.parent.name
-        and all(Path(table).exists() for table in tables)
-    )
+    usable = rows.made.problem == problem and rows.theme == path.parent.name
 
     return rows if usable else None
+
+
+def has_tables(rows: FirstRows) -> bool:
+    """
+    先に取り分けた行の表が残っているかを返す関数
+
+    Parameters
+    ----------
+    rows: FirstRows
+        取り分けた行
+
+    Returns
+    ----------
+    has: bool
+        評価に使う行と残りの行の, どちらの表もあれば True
+    """
+    tables = (rows.data.source, rows.made.rest.source)
+    has = all(Path(table).exists() for table in tables)
+
+    return has
+
+
+def best_rows(paths: Sequence[Path], problem: str) -> Optional[FirstRows]:
+    """
+    同じ問題の, 先に取り分けた行の記録から, 使うものを 1 つ選ぶ関数
+
+    前の版の ML-Studio は, 後から行を足した記録を読めずに, 別のフォルダにもう 1 つ書
+    く. そのまま新しい順や名前の順で選ぶと, 足した行が黙って消える
+
+    Parameters
+    ----------
+    paths: Sequence[Path]
+        記録のファイル
+    problem: str
+        問題の識別子
+
+    Returns
+    ----------
+    best: Optional[FirstRows]
+        表の残っているもの, 後から行を足したもの, 測り直した回数の多いものの順に選んだ
+        記録. 読める記録が無ければ None
+    """
+    found = [read_rows(path, problem) for path in paths]
+    best = max(
+        (rows for rows in found if rows is not None),
+        key=lambda rows: (has_tables(rows), bool(rows.added), looks_of(rows)),
+        default=None,
+    )
+
+    return best
 
 
 def check_keep(question: Question) -> None:
@@ -1466,6 +1608,28 @@ def check_keep(question: Question) -> None:
             f"問いの線を消したので、「{VERDICT_NAMES['good']}」の結論をこの"
             "ままにはできません。線を入れ直すか、結論を確定し直してください。",
         )
+
+
+def check_table(added: Added) -> None:
+    """
+    行を足した後の表かフォルダが, 書いた場所にあるかを確かめる関数
+
+    Parameters
+    ----------
+    added: Added
+        行を足した記録
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ThemeError
+        記録する前に消えていれば 409
+    """
+    if not Path(added.data.source).exists():
+        raise ThemeError(409, worded(CHANGED_ROWS, data_unit(added.data)))
 
 
 def used_evidence(question: Question) -> set[tuple[str, str, str]]:
@@ -1862,6 +2026,24 @@ class ThemeStore:
                 raise ThemeError(500, UNDELETED) from error
         shutil.rmtree(removing, ignore_errors=True)
 
+    def added_place(self, theme_id: str) -> Path:
+        """
+        後から集めた行を足した表を書く, まだ無いフォルダの場所を決める関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子 (まだテーマに付いていない問題では, 取り分けた行の theme)
+
+        Returns
+        ----------
+        place: Path
+            フォルダの絶対パス (作らない). 記録するまでの間も, clear_rows に消されない
+        """
+        place = self.rows_place(theme_id, ADDED_PREFIX)
+
+        return place
+
     def rows_place(self, theme_id: str, prefix: str = "") -> Path:
         """
         取り分けた行の表を書く, まだ無いフォルダの場所を決める関数
@@ -1901,12 +2083,13 @@ class ThemeStore:
         記録を残す前に止まったものと, 待つのをやめた後に書き終わったものが
         残るため. 前の答えに残した評価が使うものは消さない. 呼び出し側がテーマを読
         んだ後に, 別の問いの答えで確定した行を消さないよう, 今の記録を読み直して決め
-        る
+        る. テーマのどの問いにも付いていない問題の, 先に取り分けた行の記録も消す
 
         Parameters
         ----------
         theme_id: str
-            テーマの識別子. もう無いか読めないテーマでは, 何も消さない
+            テーマの識別子 (まだテーマに付いていない問題では, 取り分けた行の theme). 読
+            めないテーマと, 記録がまだ無いフォルダでは, 何も消さない
         prefixes: tuple[str, ...] = ("",)
             消すフォルダの名前の頭. 記録に残すフォルダは, 書いてから記録する
             までの間は使われていないように見える. 同じテーマの問題を作っている
@@ -1918,21 +2101,18 @@ class ThemeStore:
         """
         dropped: list[Path] = []
         with self.lock:
-            try:
-                stored = self.read(theme_id)
-            except ThemeError:
+            written = self.used_text(theme_id)
+            if not written:
                 return
-            if stored.theme is None:
-                return
-            written = render(stored.theme) + self.held_text(stored.theme)
             limit = time.time() - LEFTOVER_SECONDS
-            for child in (stored.path.parent / ROWS_DIR_NAME).glob("*"):
+            folder = self.themes_dir / theme_id / ROWS_DIR_NAME
+            for child in folder.glob("*"):
                 try:
                     old = child.lstat().st_mtime < limit
                 except OSError:
                     continue
                 done = ID_PATTERN.fullmatch(child.name) is not None
-                unused = child.name not in written if done else old
+                unused = child.name not in written and (done or old)
                 unused = unused and child.name.startswith(prefixes)
                 if not unused or not child.is_dir() or child.is_symlink():
                     continue
@@ -1945,10 +2125,65 @@ class ThemeStore:
         for child in dropped:
             shutil.rmtree(child, ignore_errors=True)
 
+    def used_text(self, theme_id: str) -> str:
+        """
+        テーマのフォルダの中で使っている表を見分けるために, 全ての記録を 1 つの文にする
+        関数 (ロックは呼び出し側が取る)
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+
+        Returns
+        ----------
+        text: str
+            記録の中身をつないだ文. まだテーマに付いていない問題のフォルダでは, 先に取り
+            分けた行と残した環境の記録. 読めなければ空
+        """
+        place = self.themes_dir / theme_id
+        if (place / THEME_FILE).exists():
+            theme = self.read(theme_id).theme
+            if theme is None:
+                return ""
+            self.drop_held(theme)
+            return render(theme) + self.held_text(theme)
+        texts = []
+        for name in (FIRST_FILE, TRIAL_FILE):
+            with contextlib.suppress(OSError, ValueError):
+                texts.append((place / name).read_text(encoding="utf-8"))
+        text = "\n".join(texts)
+
+        return text
+
+    def drop_held(self, theme: Theme) -> None:
+        """
+        テーマのどの問いにも付いていない問題の, 先に取り分けた行と残した環境の記録を消
+        す関数 (ロックは呼び出し側が取る)
+
+        問いを消したときと, 消えた問題の代わりに新しい問題を付けたときに残る
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+
+        Returns
+        ----------
+        None
+        """
+        used = {question.problem for question in theme.questions}
+        for name in (FIRST_FILE, TRIAL_FILE, AGAIN_FILE):
+            head, tail = held_name(name, "*").split("*")
+            for path in (self.themes_dir / theme.id).glob(f"{head}*{tail}"):
+                if path.name.removeprefix(head).removesuffix(tail) in used:
+                    continue
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+
     def held_text(self, theme: Theme) -> str:
         """
-        評価をまだ決めていない問いのために, 先に取り分けた行と残した環境の記録を,
-        1 つの文にする関数
+        問いのために先に取り分けた行と残した環境の記録を, 1 つの文にする関数
 
         答えを確定するまで theme.yaml には書かれないので, 使っているフォルダを
         clear_rows が見分けるのに使う
@@ -1965,9 +2200,10 @@ class ThemeStore:
         """
         texts = []
         for question in theme.questions:
-            if question.problem is None or question.evaluation is not None:
+            if question.problem is None:
                 continue
-            for name in (FIRST_FILE, TRIAL_FILE):
+            settled = question.evaluation is not None
+            for name in (AGAIN_FILE,) if settled else (FIRST_FILE, TRIAL_FILE):
                 path = self.themes_dir / theme.id
                 with contextlib.suppress(OSError, ValueError):
                     held = path / held_name(name, question.problem)
@@ -1995,17 +2231,131 @@ class ThemeStore:
         rows: Optional[FirstRows]
             取り分けた行. 無いか, 記録を読めないか, 行の表が消えていれば None
         """
+        rows = self.first_held(problem, theme_id)
+
+        return rows if rows is not None and has_tables(rows) else None
+
+    def first_held(
+        self, problem: str, theme_id: Optional[str] = None
+    ) -> Optional[FirstRows]:
+        """
+        評価がまだ決まっていない問題の記録を, 行の表が残っているかを見ずに読む関数
+
+        表が消えていても, 後から足した行が外れたことは伝える
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        theme_id: Optional[str] = None
+            read_first と同じ
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            best_rows の値
+        """
+        rows = best_rows(self.first_paths(problem, theme_id), problem)
+
+        return rows
+
+    def first_paths(
+        self, problem: str, theme_id: Optional[str] = None
+    ) -> list[Path]:
+        """
+        評価がまだ決まっていない問題の, 先に取り分けた行の記録がある場所を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        theme_id: Optional[str] = None
+            read_first と同じ
+
+        Returns
+        ----------
+        paths: list[Path]
+            記録のファイル. まだテーマに付いていなければ, ほかの問題のものも入る
+        """
         if theme_id is not None:
             place = self.themes_dir / theme_id
-            return load_rows(place / held_name(FIRST_FILE, problem), problem)
-        for path in sorted(self.themes_dir.glob(f"*/{FIRST_FILE}")):
-            if (path.parent / THEME_FILE).exists():
-                continue
-            rows = load_rows(path, problem)
-            if rows is not None:
-                return rows
+            return [place / held_name(FIRST_FILE, problem)]
+        paths = [
+            path
+            for path in sorted(self.themes_dir.glob(f"*/{FIRST_FILE}"))
+            if not (path.parent / THEME_FILE).exists()
+        ]
 
-        return None
+        return paths
+
+    def held_rows(
+        self, problem: str, attached: Optional[Attached]
+    ) -> Optional[FirstRows]:
+        """
+        問いの評価の外にある, 先に取り分けた行か取り直した行の記録を読む関数
+
+        どこに置いた記録を使うかは, 問いの評価が決まっているかで変わる. 記録を読むとき
+        も書き換えるときも, 同じ場所を見るように, ここで決める
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. まだ付いていなければ None
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            記録. 足した行が外れたことを伝えられるように, 行の表が消えていても返す. 記
+            録が無いか読めなければ None
+        """
+        theme_id = attached[0].id if attached else None
+        if attached is not None and attached[1].evaluation is not None:
+            return self.again_held(attached[0].id, problem)
+        rows = self.first_held(problem, theme_id)
+
+        return rows
+
+    def again_held(self, theme_id: str, problem: str) -> Optional[FirstRows]:
+        """
+        取り直した行の記録を, 行の表が残っているかを見ずに読む関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        rows: Optional[FirstRows]
+            記録. 無いか読めなければ None
+        """
+        rows = read_rows(self.again_path(theme_id, problem), problem)
+
+        return rows
+
+    def again_path(self, theme_id: str, problem: str) -> Path:
+        """
+        1 つ目の答えを確定した後に取り直した行の記録の場所を返す関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        problem: str
+            問題の識別子
+
+        Returns
+        ----------
+        path: Path
+            記録のファイル
+        """
+        path = self.themes_dir / theme_id / held_name(AGAIN_FILE, problem)
+
+        return path
 
     def read_again(self, theme_id: str, problem: str) -> Optional[FirstRows]:
         """
@@ -2023,20 +2373,93 @@ class ThemeStore:
         rows: Optional[FirstRows]
             取り直した行. 無いか, 記録を読めないか, 行の表が消えていれば None
         """
-        rows = load_rows(self.themes_dir / theme_id / AGAIN_FILE, problem)
+        rows = self.again_held(theme_id, problem)
 
-        return rows
+        return rows if rows is not None and has_tables(rows) else None
 
-    def write_first(self, rows: FirstRows, name: str = FIRST_FILE) -> None:
+    def left_records(self, attached: Attached) -> list[Dropped]:
+        """
+        問いの評価に後から足したのに, 今測る行に入っていない記録を集める関数
+
+        Parameters
+        ----------
+        attached: Attached
+            問題の付いたテーマと問い. 測る間だけ使う, 行を替えたものでもよい
+
+        Returns
+        ----------
+        left: list[Dropped]
+            行を取り直したときに外れた記録. 同じ評価を使う, ほかの問いのために足した記録
+            は入れない. 取り分けられないまま答えた問いでは, 先に取り分けた行に足した記録
+        """
+        (stored, question), used = attached, None
+        if stored.theme is not None:
+            used = stored.theme.evaluation(question.evaluation)
+        if used is None or question.problem is None:
+            return []
+        again = self.again_held(stored.id, question.problem)
+        left = [
+            item
+            for item in unused_records(used, again)
+            if item.added.problem == question.problem
+        ]
+
+        return left
+
+    def held_path(self, rows: FirstRows, attached: Optional[Attached]) -> Path:
+        """
+        取り分けた行の記録を, 今の問いの状態で置く場所を返す関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行
+        attached: Optional[Attached]
+            問題の付いた, 今のテーマと問い. まだ付いていなければ None
+
+        Returns
+        ----------
+        path: Path
+            記録のファイル. held_rows が次に読む場所
+
+        Raises
+        ----------
+        ThemeError
+            取り分けた後に, 問題か評価が付け替わっていれば 409
+        """
+        folder = self.themes_dir / rows.theme
+        if attached is None:
+            return folder / FIRST_FILE
+        stored, question = attached
+        used = question.evaluation
+        fits = rows.theme == stored.id and used in (None, rows.evaluation)
+        if not fits:
+            raise ThemeError(409, worded(CHANGED_SPLIT, data_unit(rows.data)))
+        name = FIRST_FILE if used is None else AGAIN_FILE
+        path = folder / held_name(name, rows.made.problem)
+
+        return path
+
+    def write_first(
+        self,
+        rows: FirstRows,
+        before: Optional[FirstRows] = None,
+        theme_id: Optional[str] = None,
+    ) -> None:
         """
         取り分けた行の記録を書く関数
+
+        取り分けるのには時間がかかり, その間に, ほかの画面で行が足されたり答えが確定し
+        たりする. 取り分け始めたときの記録のままのときだけ書く
 
         Parameters
         ----------
         rows: FirstRows
             取り分けた行 (表はもう書いてあること)
-        name: str = FIRST_FILE
-            記録のファイルの名前
+        before: Optional[FirstRows] = None
+            取り分ける前に held_rows で読んだ記録. 無ければ None
+        theme_id: Optional[str] = None
+            問題の付いた問いのあるテーマの識別子. まだテーマに付いていなければ None
 
         Returns
         ----------
@@ -2045,25 +2468,50 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            write_held と同じ
+            取り分けている間にテーマが消されていれば 404, 記録か, 問題の付いた問いが替
+            わっていれば 409
         OSError
             書き込めない場合
         """
-        self.write_held(rows, name)
+        problem = rows.made.problem
+        content = rows.model_dump_json(indent=2).encode("utf-8")
+        with self.lock:
+            if theme_id is not None:
+                self.check_left(theme_id)
+            found = self.attached(problem)
+            if (found[0].id if found else None) != theme_id or (
+                self.held_rows(problem, found) != before
+            ):
+                unit = data_unit(rows.data)
+                raise ThemeError(409, worded(CHANGED_SPLIT, unit))
+            write_atomic(self.held_path(rows, found), content)
 
-    def write_held(
-        self, made: Union[FirstRows, FirstTrial], name: str
-    ) -> None:
+    def drop_again(self, rows: FirstRows) -> None:
         """
-        先に取り分けた行か, 先に残した環境の記録を書く関数
+        使わなくなった, 取り直した行の記録を消す関数
 
         Parameters
         ----------
-        made: Union[FirstRows, FirstTrial]
-            取り分けた行か, 残した環境
-        name: str
-            記録のファイルの名前. FIRST_FILE と TRIAL_FILE のほかは, もうあるテーマの
-            フォルダに書く
+        rows: FirstRows
+            again_held で読んだ記録. その後に替わっていれば消さない
+
+        Returns
+        ----------
+        None
+        """
+        problem = rows.made.problem
+        with self.lock, contextlib.suppress(OSError):
+            if self.again_held(rows.theme, problem) == rows:
+                self.again_path(rows.theme, problem).unlink(missing_ok=True)
+
+    def check_left(self, theme_id: str) -> None:
+        """
+        テーマが消されていないかを確かめる関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
 
         Returns
         ----------
@@ -2072,17 +2520,10 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            取り分けている間にテーマが消されていれば 404
-        OSError
-            書き込めない場合
+            消されていれば 404
         """
-        path = self.themes_dir / made.theme / name
-        content = made.model_dump_json(indent=2).encode("utf-8")
-        with self.lock:
-            settled = name not in (FIRST_FILE, TRIAL_FILE)
-            if settled and not (path.parent / THEME_FILE).exists():
-                raise ThemeError(404, MISSING_THEME)
-            write_atomic(path, content)
+        if not (self.themes_dir / theme_id / THEME_FILE).exists():
+            raise ThemeError(404, MISSING_THEME)
 
     def read_trial(
         self, problem: str, theme_id: Optional[str] = None
@@ -2130,7 +2571,7 @@ class ThemeStore:
         trial: FirstTrial
             残した環境 (コピーはもう置いてあること)
         name: str = TRIAL_FILE
-            記録のファイルの名前
+            記録のファイルの名前. TRIAL_FILE のほかは, もうあるテーマのフォルダに書く
 
         Returns
         ----------
@@ -2139,11 +2580,16 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            write_held と同じ
+            残している間にテーマが消されていれば 404
         OSError
             書き込めない場合
         """
-        self.write_held(trial, name)
+        path = self.themes_dir / trial.theme / name
+        content = trial.model_dump_json(indent=2).encode("utf-8")
+        with self.lock:
+            if name != TRIAL_FILE:
+                self.check_left(trial.theme)
+            write_atomic(path, content)
 
     def read_tried(self, theme_id: str) -> dict[str, list[str]]:
         """
@@ -2232,8 +2678,13 @@ class ThemeStore:
         None
         """
         shutil.rmtree(place, ignore_errors=True)
-        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない
-        self.drop_first(theme_id)
+        # まだ確定していないか, 書いている間に消されたテーマなら, フォルダも要らない. 前に
+        # 取り分けた記録があれば, その表と, 足した行の表が入っている
+        folder = self.themes_dir / theme_id
+        if not any(
+            (folder / name).exists() for name in (FIRST_FILE, TRIAL_FILE)
+        ):
+            self.drop_first(theme_id)
 
     def set_aside(
         self,
@@ -2279,6 +2730,156 @@ class ThemeStore:
         stored = self.change(theme_id, None, edit)
 
         return stored
+
+    def add_rows(
+        self,
+        theme_id: str,
+        question: Question,
+        before: Evaluation,
+        added: Added,
+        dropped: Sequence[Dropped],
+    ) -> StoredTheme:
+        """
+        後から集めた行を足した評価をテーマに足し, 1 つの問いだけを切り替える関数
+
+        元の評価と, 確定した答えに残した評価は替えない. 元の評価で測ったほかの問いも,
+        元の評価のまま残る. この問いの答えから足した, まだ答えも問題も無い問いは, 足し
+        た後の評価で測るようにする
+
+        取り直した行で測っている問いでは, ここで足しても測る行は変わらない. どこに足すか
+        は Firsts.add が決めるので, ほかからは呼ばない
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question: Question
+            行を足す前に読んだ, 答えを言い切れなかった問い
+        before: Evaluation
+            行を足す前に読んだ, 問いの評価
+        added: Added
+            行を足した記録. 表はもう書いてあること
+        dropped: Sequence[Dropped]
+            足した後の行に入っていない, 前に足した記録 (count_missing の値)
+
+        Returns
+        ----------
+        stored: StoredTheme
+            足したテーマ. 途中で断ったときは, テーマは元のまま
+
+        Raises
+        ----------
+        ThemeError
+            無い問いか評価は 404. 足している間に, 問いの評価か問題か, 問題のデータから
+            評価に使う行を除き直した記録か, 評価の中身が替わっているか, 足した後の表が
+            消えているか, 記録の中身が食い違えば 409. ほかは change と同じ場合
+        """
+        unit = data_unit(added.data)
+
+        def edit(theme: Theme) -> None:
+            now = get_question(theme, question.id)
+            evaluation = get_evaluation(theme, before.id)
+            asked = (before.id, added.problem, question.separated)
+            if (now.evaluation, now.problem, now.separated) != asked:
+                raise ThemeError(409, worded(CHANGED_ROWS, unit))
+            # 行を足すと, 取り分けた記録の中身の値も変わる
+            kept = evaluation.set_aside, evaluation.dropped
+            if kept != (before.set_aside, before.dropped) or not same_content(
+                evaluation_content(evaluation), evaluation_content(before)
+            ):
+                raise ThemeError(409, worded(CHANGED_ROWS, unit))
+            check_table(added)
+            try:
+                grown = grow_evaluation(evaluation, new_id(), added, dropped)
+                theme.evaluations.append(grown)
+                switch_questions(theme, now, evaluation, grown, added)
+            except Ungrown as error:
+                raise ThemeError(409, worded(error.words, unit)) from error
+
+        stored = self.change(theme_id, None, edit)
+
+        return stored
+
+    def add_first_rows(
+        self, before: FirstRows, added: Added, dropped: Sequence[Dropped]
+    ) -> FirstRows:
+        """
+        先に取り分けた行か取り直した行の記録に, 後から集めた行を足す関数
+
+        どの記録に書くかは, 今の問いの状態から決める. 答えを確定した後の問いに, 誰も読ま
+        ない記録を残さないようにするため. add_rows と同じく, Firsts.add のほかからは呼
+        ばない
+
+        Parameters
+        ----------
+        before: FirstRows
+            行を足す前に読んだ記録
+        added: Added
+            行を足した記録. 表はもう書いてあること
+        dropped: Sequence[Dropped]
+            add_rows と同じ
+
+        Returns
+        ----------
+        rows: FirstRows
+            書いた記録. 途中で断ったときは, 記録は元のまま
+
+        Raises
+        ----------
+        ThemeError
+            足している間に, 記録が消えたか, 別の行に替わったか, 答えが確定したか, 足し
+            た後の表が消えているか, 記録の中身が食い違えば 409. ほかは write と同じ場
+            合
+        OSError
+            書き込めない場合
+        """
+        problem, unit = before.made.problem, data_unit(added.data)
+        try:
+            rows = grow_first(before, added, dropped)
+        except Ungrown as error:
+            raise ThemeError(409, worded(error.words, unit)) from error
+        content = rows.model_dump_json(indent=2).encode("utf-8")
+        with self.lock:
+            attached = self.attached(problem)
+            if self.held_rows(problem, attached) != before:
+                raise ThemeError(409, worded(CHANGED_ROWS, unit))
+            check_table(added)
+            path = self.held_path(before, attached)
+            if attached is not None:
+                self.renew_file(attached[0])
+            write_atomic(path, content)
+
+        return rows
+
+    def renew_file(self, stored: StoredTheme) -> None:
+        """
+        テーマのファイルを, 前の版の ML-Studio では開けない形に書き直す関数 (ロックは呼
+        び出し側が取る)
+
+        前の版は, 行を足した記録を読めないので, 無いものとして取り分け直し, 記録を上書
+        きして表も消す. テーマごと開けなければ, 記録は残る
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            行を足した記録を置くテーマ
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ThemeError
+            write と同じ場合
+        """
+        try:
+            body = yaml.safe_load(stored.path.read_bytes())
+        except (OSError, yaml.YAMLError) as error:
+            raise ThemeError(500, UNSAVED) from error
+        theme = stored.theme
+        if theme is not None and body.get("format_version") != FORMAT_VERSION:
+            self.write(theme)
 
     def use_environment(
         self, theme_id: str, before: Evaluation, data: EvaluationData
@@ -2455,8 +3056,9 @@ class ThemeStore:
         """
         評価を直す関数
 
-        データを替えると, 評価に使う行を取り分けた記録は当てはまらなくなる
-        ので外す. 次の問いへ進むときに, 替えたデータから取り分け直す
+        データを替えると, 評価に使う行を取り分けた記録も, 後から行を足した記録も当て
+        はまらなくなるので外す. 次の問いへ進むときに, 替えたデータから取り分け直す. 足
+        して測り直した回数は残す
 
         Parameters
         ----------
@@ -2478,26 +3080,66 @@ class ThemeStore:
             無い評価は 404, ほかは change と同じ場合
         """
 
+        gone: list[FirstRows] = []
+
         def edit(theme: Theme) -> None:
             before = get_evaluation(theme, evaluation_id)
+            same = same_data(before.data, data.data)
+            if not same:
+                gone.extend(self.retaken_rows(theme, evaluation_id))
             theme.evaluations[theme.evaluations.index(before)] = Evaluation(
                 **data.model_dump(exclude={"revision"}),
                 id=evaluation_id,
-                set_aside=(
-                    before.set_aside
-                    if same_data(before.data, data.data)
-                    else None
-                ),
-                simulated_at=(
-                    before.simulated_at
-                    if same_data(before.data, data.data)
-                    else None
+                set_aside=before.set_aside if same else None,
+                simulated_at=before.simulated_at if same else None,
+                added=before.added if same else [],
+                dropped=(
+                    before.dropped
+                    if same
+                    else [
+                        item.model_copy(update={"missing": None})
+                        for item in dropped_records(None, before, *gone)
+                    ]
                 ),
             )
 
-        stored = self.change(theme_id, data.revision, edit)
+        with self.lock:
+            stored = self.rewrite(self.read(theme_id), data.revision, edit)
+            # 評価に移した後で消す. 書けなかったときは, 取り直した行も残る
+            for rows in gone:
+                with contextlib.suppress(OSError):
+                    path = self.again_path(theme_id, rows.made.problem)
+                    path.unlink(missing_ok=True)
 
         return stored
+
+    def retaken_rows(
+        self, theme: Theme, evaluation_id: str
+    ) -> list[FirstRows]:
+        """
+        評価を使う問いのために, 答えを確定した後に取り直した行の記録を集める関数
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+        evaluation_id: str
+            評価の識別子
+
+        Returns
+        ----------
+        retaken: list[FirstRows]
+            記録. 問いの順
+        """
+        found = [
+            self.again_held(theme.id, question.problem)
+            for question in theme.questions
+            if question.problem is not None
+            and question.evaluation == evaluation_id
+        ]
+        retaken = [rows for rows in found if rows is not None]
+
+        return retaken
 
     def delete_evaluation(
         self, theme_id: str, evaluation_id: str, revision: str
@@ -2810,10 +3452,10 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            人が見ていた後にテーマが作られたか直されているか, 先に取り分けた
-            行の表か先に残した環境が消えていれば 409. 答えも次の問いも無い場合, 確定した答え
-            が無い場合, テーマを作るのに目指すことが無い場合, 評価を作るのに評
-            価が無い場合は 400.
+            人が見ていた後にテーマが作られたか直されているか, 先に取り分けた行の記録が
+            替わったか, その表か先に残した環境が消えていれば 409. 答えも次の問いも無い
+            場合, 確定した答えが無い場合, テーマを作るのに目指すことが無い場合, 評価を
+            作るのに評価が無い場合は 400.
             ほかは build_question, conclude, write と同じ場合
         """
         if data.conclusion is None and data.next_question is None:
@@ -2831,6 +3473,10 @@ class ThemeStore:
                 used = made.id
             elif rows is not None:
                 replace_rows(theme, rows)
+            if rows is None and held is not None and data.conclusion:
+                # 先に取り分けた行を使わずに答えても, その行に足したことは残す
+                kept = get_evaluation(theme, used)
+                kept.dropped = unused_records(kept, held)
             question = build_question(
                 theme,
                 asked_question(data.question, used, before.premises, problem),
@@ -2860,6 +3506,11 @@ class ThemeStore:
             if trial is not None and not Path(trial.data.source).exists():
                 raise ThemeError(409, LOST_COPY)
             found = self.attached(problem)
+            held = self.held_rows(problem, found)
+            if rows is not None and held != rows:
+                raise ThemeError(
+                    409, worded(CHANGED_SPLIT, data_unit(rows.data))
+                )
             if found is not None:
                 # 見ていたときにテーマが無ければ, 空の文字列で違うものにする
                 stored = self.rewrite(found[0], data.revision or "", edit)
@@ -2871,17 +3522,18 @@ class ThemeStore:
                 question_id = theme.questions[0].id
                 edit(theme)
                 stored = self.write(theme)
-        # 残っても, first.json と trial.json は theme.yaml があれば使われず,
-        # again.json は評価に書いた行と同じになる. 問題の識別子の付いたものは, 評価
-        # の決まった問いでは使われない
-        names = [FIRST_FILE, AGAIN_FILE] if rows is not None else []
-        names += [TRIAL_FILE] if trial is not None else []
-        names += [
-            held_name(name, problem) for name in (FIRST_FILE, TRIAL_FILE)
-        ]
-        for name in names:
-            with contextlib.suppress(OSError):
-                (stored.path.parent / name).unlink(missing_ok=True)
+            # 残っても, first.json と trial.json は theme.yaml があれば使われず, 取り直
+            # した行の記録は評価に書いた行と同じになる. 問題の識別子の付いたものは, 評価
+            # の決まった問いでは使われない. ロックを放してから消すと, その間に行を足した
+            # 記録まで消える
+            names = [FIRST_FILE] if rows is not None else []
+            names += [TRIAL_FILE] if trial is not None else []
+            done = [FIRST_FILE, TRIAL_FILE]
+            done += [AGAIN_FILE] if data.conclusion is not None else []
+            names += [held_name(name, problem) for name in done]
+            for name in names:
+                with contextlib.suppress(OSError):
+                    (stored.path.parent / name).unlink(missing_ok=True)
         answered = Answered(stored, question_id, added[0] if added else None)
 
         return answered
@@ -3076,13 +3728,21 @@ class ThemeStore:
         Raises
         ----------
         ThemeError
-            無い問いは 404, 別の問題に替わっていれば 409, ほかは change と同じ
-            場合
+            無い問いは 404, 別の問題か別の評価の行に替わっていれば 409, ほかは
+            change と同じ場合
         """
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
             if question.problem != problem:
+                raise ThemeError(409, CHANGED_THEME)
+            used = theme.evaluation(question.evaluation)
+            made = used.set_aside if used else None
+            # 分けた後で評価に行を足すと, 分けた記録は使われないものになる
+            if separated is not None and (
+                made is None
+                or made.evaluation_digest != separated.set_aside_digest
+            ):
                 raise ThemeError(409, CHANGED_THEME)
             question.separated = separated or question.separated
             question.passed = passed

@@ -232,6 +232,84 @@ def test_rows_of_the_same_group(tmp_path: Path) -> None:
     assert not found.numbers and not is_sure(found)
 
 
+@pytest.mark.parametrize("left", [0, 5])
+@pytest.mark.parametrize("gone", [False, True])
+def test_rows_added_later(tmp_path: Path, left: int, gone: bool) -> None:
+    """
+    後から評価に足した人の行を, 値が変わっていても番号で見分け, 足した行に評価に使う人
+    の新しい行が入っていても, 番号の列を使えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    left: int
+        残りの行のうち, どちらの表にも入れない行の数
+    gone: bool
+        元の表が, 取り分けた後に書き換わっているか
+
+    Returns
+    ----------
+    None
+    """
+    # 新しい人の行と, 評価に使う人の新しい行を足す
+    later = [*NEW[:20], *renewed(HELD[:10])]
+    others = NEW[20:]
+    for rows, held in (
+        ([*REST, *others], 0),
+        ([*REST, *others, *renewed(NEW[:20])], 20),
+        ([*REST, *others, *renewed(renewed(HELD[:3]))], 3),
+    ):
+        found = compared(tmp_path, rows, left=left, gone=gone, later=later)
+        if left and gone:
+            # どちらの表にも入れなかった行が分からなければ, 番号も使えない
+            assert not found.numbers and not is_sure(found)
+            continue
+        assert list(found.numbers) == ["member_id"]
+        assert (found.held, is_sure(found)) == (held, held == 0)
+        ids = {str(int(row[0])) for row in [*HELD, *NEW[:20]]}
+        assert ids <= found.numbers["member_id"]
+    # 足した行がそのまま入っていれば, 評価の行として見つかる. どちらの表にも入れなかった
+    # 行も, 分かれば評価の側に数える. 分からなければ見覚えの無い行で, 番号も使えない
+    found = compared(
+        tmp_path, [*REST, *NEW], left=left, gone=gone, later=later
+    )
+    counts = (0, 20 + left) if gone and left else (20 + left, 20)
+    assert (found.inside, found.strange) == counts
+
+
+def test_order_of_rows_added_later(tmp_path: Path) -> None:
+    """
+    小さい順に並ぶことだけで番号と分かる列を, 後から足した行の並びが違っていても, 番号
+    として使えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    names, count = NAMES[1:], len(HELD)
+    values = [str(place) for place in range(130)]
+    rows = placed([*HELD, *REST, *NEW], "spent", values)
+    sides, new = (rows[:count], rows[count:90]), rows[90:]
+    later = new[19::-1]
+    for changed, held in (([], 0), (renewed(later), 20)):
+        found = compared(
+            tmp_path,
+            [*sides[1], *new[20:], *changed],
+            names,
+            names,
+            sides=sides,
+            later=later,
+        )
+        assert list(found.numbers) == ["spent"]
+        assert (found.held, is_sure(found)) == (held, held == 0)
+
+
 def test_rest_is_written_as_it_was(tmp_path: Path) -> None:
     """
     評価の行と同じ番号の行だけを除き, ほかの行は書いてある文字のまま残すことを確かめ

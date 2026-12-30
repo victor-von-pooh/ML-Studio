@@ -29,6 +29,7 @@ from ml_inference.widen import EDITED, NO_COLUMNS, differing_column
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, text
+from ml_studio.theme_added import is_checked_model
 from ml_studio.theme_columns import (
     ProblemRows,
     Unwidened,
@@ -492,7 +493,8 @@ class Tracing:
         compared: Optional[Compared]
             比べた結果. 表を読めなければ None
         """
-        # 渡した残りの行は, 前の問題の行だけでできている
+        # 渡した残りの行は, 前の問題の行だけでできている. 後から評価に足した行とも, 足
+        # すときに照らしてある (theme_added)
         if rows.digest == made.rest_digest:
             return Compared(0)
         record = question.separated
@@ -546,10 +548,11 @@ class Tracing:
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
-        made = evaluation.set_aside if evaluation else None
-        used = evaluation.data if evaluation else None
         reply, theme = measured.reply, stored.theme
-        if reply is None or made is None or used is None or theme is None:
+        if reply is None or evaluation is None or theme is None:
+            return measured
+        made, used = evaluation.set_aside, evaluation.data
+        if made is None or used is None:
             return measured
         previous = previous_question(theme, question)
         if previous is None or not mapping(reply.get("other")).get(
@@ -560,8 +563,13 @@ class Tracing:
         with suppress(StageError):
             names = await self.problems.names()
             model = compared_model(theme, question, names)
-            # 行を取り分けたモデルが学習に使った行は, 取り分けるときに除いてある
-            if model is None or model.problem == made.problem:
+            if model is None:
+                return measured
+            # 行を取り分けたモデルが学習に使った行は, 取り分けるときに除いてある. 後か
+            # ら足した行は, 足すときに照らしたモデルでだけ同じことが言える
+            if model.problem == made.problem and is_checked_model(
+                evaluation.added, model.problem, model.result
+            ):
                 return measured
             asked = next(
                 (

@@ -1043,7 +1043,7 @@ def passed_rows(made: SetAside) -> Passed:
     """
     passed = Passed(
         evaluation_digest=made.evaluation_digest,
-        evaluation_rows=made.evaluation_rows,
+        evaluation_rows=made.split_rows() or None,
         rest_rows=made.rest_rows,
         excluded_rows=made.excluded_rows,
     )

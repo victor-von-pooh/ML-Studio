@@ -25,6 +25,7 @@ from ml_quest import USABLE_NAMES
 
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
+from ml_studio.theme_added import since_lost
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
 from ml_studio.theme_period import (
     ALONE_PERIOD,
@@ -47,6 +48,7 @@ from ml_studio.theme_records import (
     ancestors,
     had_problem,
     is_same_evaluation,
+    lineage_digests,
 )
 from ml_studio.theme_store import (
     Attached,
@@ -595,11 +597,10 @@ def takes_own_rows(theme: Optional[Theme], question: Question) -> bool:
     passed = question.passed
     told = passed is not None and passed.tells_rows()
     used = theme.evaluation(question.evaluation) if theme else None
-    made = used.set_aside if used else None
     # 入れ直したデータから評価に使う行を除けなければ, 除いて渡した記録は消える. 行を取り
-    # 分けたのがこの問題のデータでないことは変わらない
+    # 分けたのがこの問題のデータでないことは変わらない. 後から行を足しても同じ
     known = question.held_digests or ()
-    given = made is not None and made.evaluation_digest in known
+    given = used is not None and not lineage_digests(used).isdisjoint(known)
     own = not told and not given and is_first(theme, question)
 
     return own
@@ -838,12 +839,16 @@ def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
     Returns
     ----------
     rows: Optional[int]
-        行の数. 取り分けていなければ None
+        行の数. この問いで行を足す前に, 足した列の値を入れられずに外した行も数える (測
+        れなかった行として, 理由と一緒に画面に出す). 取り分けていなければ None
     """
     used = used_evaluation(*attached) if attached else None
-    rows = used.set_aside.evaluation_rows if used and used.set_aside else None
+    if attached is None or used is None or used.set_aside is None:
+        return None
+    since = since_lost(used.added, attached[1].problem)
+    lost = sum(item.lost_rows() for item in since)
 
-    return rows
+    return used.set_aside.evaluation_rows + lost
 
 
 def undecided_of(

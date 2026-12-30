@@ -6,21 +6,29 @@
 いつ頼むかと, 書いてもらった表をどこに置くかだけを決める
 """
 
+import codecs
+import csv
 import hashlib
+import io
+import logging
 import re
 import shutil
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
+import pandas as pd
 from ml_quest import read_columns
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, dicts, text
 from ml_studio.theme_drafts import mapping, read_settings
+from ml_studio.theme_numbers import Read, read_data
 from ml_studio.theme_pairs import read_recorded
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
+    Added,
     EvaluationData,
     Question,
     Separated,
@@ -36,6 +44,8 @@ from ml_studio.theme_rows import (
     written_rows,
 )
 from ml_studio.theme_store import StoredTheme, ThemeStore
+
+LOGGER = logging.getLogger(__name__)
 
 # 書いてもらっている間と, 書き終えた後のフォルダの名前の頭. テーマの記録には
 # 残さない (消えても, 同じ中身をもう一度書いてもらえる)
@@ -69,6 +79,15 @@ class Widened(NamedTuple):
     total: int
     left_out: dict[str, int]
     columns: list[str]
+
+
+# 行を足す前に, 列の値を入れられずに外した行. left_out は理由ごとの数, columns は足した
+# 列の名前, data は外す前の評価の行に, 後から足した行をつないだ表 (残った行の偏りを見る
+# のに使う. 書けなければ None で, 偏りは分からないことになる)
+class Lost(NamedTuple):
+    left_out: dict[str, int]
+    columns: list[str]
+    data: Optional[EvaluationData]
 
 
 # 推論の段階が書いた表. place は書いてもらったフォルダ, sides は evaluation (足し
@@ -502,3 +521,133 @@ def keep_rows(place: Path, files: list[Path]) -> list[tuple[Path, str]]:
         raise Unwidened(UNFINISHED) from error
 
     return kept
+
+
+def read_checked(data: EvaluationData, digest: str) -> Read:
+    """
+    記録したときのままの表を, 書かれている文字のまま読む関数
+
+    Parameters
+    ----------
+    data: EvaluationData
+        表
+    digest: str
+        記録したときの, 中身の値
+
+    Returns
+    ----------
+    read: Read
+        読んだ表
+
+    Raises
+    ----------
+    ValueError
+        表が消えたか替わっているか, 書かれている文字が分からない場合
+    """
+    if file_digest(data.source) != digest:
+        raise ValueError("評価の表が替わっています。")
+    read = read_data(data, ())
+    if read.rows.texts.empty:
+        raise ValueError("書かれている文字が分からない表です。")
+
+    return read
+
+
+def write_whole(
+    first: Added, tables: Sequence[pd.DataFrame], target: Path
+) -> EvaluationData:
+    """
+    外す前の評価の行の終わりに, 後から足した行を続けた CSV を書く関数
+
+    元の表は書き直さず, 終わりに行を続けるだけにする. 読み方の設定が, 元の表のものの
+    まま使える
+
+    Parameters
+    ----------
+    first: Added
+        列の値を入れられない行を外して, 行を足した記録
+    tables: Sequence[pd.DataFrame]
+        続ける行の, 書かれている文字の表. 元の表に無い列は書かない
+    target: Path
+        書く場所 (フォルダはもうあること)
+
+    Returns
+    ----------
+    data: EvaluationData
+        書いた表
+
+    Raises
+    ----------
+    OSError
+        書けない場合
+    ValueError
+        元の表を読めないか, 読み直すと書いた文字と違う場合
+    """
+    data = first.evaluation_data
+    before = read_checked(data, first.evaluation_digest).rows.texts
+    options = data.options or {}
+    # 空の欄は, 空の文字と欠損のどちらで読まれても同じものとして扱う
+    joined = pd.concat(
+        [before, *(table.reindex(columns=before.columns) for table in tables)],
+        ignore_index=True,
+    )
+    whole = joined.astype(object).fillna("")
+    text = io.StringIO()
+    writer = csv.writer(
+        text, delimiter=str(options.get("sep") or ","), lineterminator="\n"
+    )
+    writer.writerows(whole.iloc[len(before) :].to_numpy().tolist())
+    raw = Path(data.source).expanduser().read_bytes()
+    ending = b"" if raw.endswith(b"\n") else b"\n"
+    # 途中に続ける行には, 文字コードの印を付けない
+    encoding = codecs.lookup(str(options.get("encoding") or "utf-8")).name
+    added = text.getvalue().encode(encoding.removesuffix("-sig"))
+    target.write_bytes(raw + ending + added)
+    written = data.model_copy(update={"source": str(target)})
+    after = read_data(written, ()).rows.texts
+    if not after.astype(object).fillna("").equals(whole):
+        raise ValueError("書いた表を読み直すと, 元の文字と違います。")
+
+    return written
+
+
+def lost_rows(since: Sequence[Added], place: Path) -> Lost:
+    """
+    行を足す前に外した行の数と, 外す前の行をつないだ表を用意する関数
+
+    Parameters
+    ----------
+    since: Sequence[Added]
+        since_lost の値 (空でないもの)
+    place: Path
+        書くフォルダ (まだ無いもの)
+
+    Returns
+    ----------
+    lost: Lost
+        外した行
+    """
+    counts = Counter[str]()
+    for item in since:
+        counts.update(item.lost)
+    left_out, columns = dict(counts), list[str]()
+    first = since[0]
+    try:
+        old = read_data(first.evaluation_data, ()).names
+        reads = [read_checked(item.data, item.digest) for item in since]
+        names = dict.fromkeys(name for read in reads for name in read.names)
+        columns = [name for name in names if name not in old]
+        tables = [
+            read.rows.texts.tail(item.added_rows)
+            for read, item in zip(reads, since, strict=True)
+        ]
+        place.mkdir(parents=True)
+        whole = write_whole(first, tables, place / "evaluation.csv")
+        ((kept, _),) = keep_rows(place, [Path(whole.source)])
+    except (LookupError, OSError, ValueError, Unwidened) as error:
+        LOGGER.warning("外す前の評価の行をつなげません: %s", error)
+        shutil.rmtree(place, ignore_errors=True)
+        return Lost(left_out, columns, None)
+    data = whole.model_copy(update={"source": str(kept)})
+
+    return Lost(left_out, columns, data)

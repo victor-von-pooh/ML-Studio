@@ -23,8 +23,10 @@ from ml_studio.theme_records import (
     Guard,
     Question,
     Theme,
+    added_digests,
     current_basis,
     evaluation_content,
+    is_added_pair,
     same_content,
     same_data,
     source_marks,
@@ -39,16 +41,17 @@ NOTHING = "「無し」"
 # 前の値を一言で言い表せない項目 (読み方の設定だけの違いなど) の書き方
 OTHERWISE = "今とは別"
 
+# 答えが, 評価に行を足す前と後のどちらのものかの書き方. {} は足した行の数
+BEFORE_ADDED = "評価に、後から集めた {} 行を足す前"
+AFTER_ADDED = "評価に、後から集めた {} 行を足した後"
+
 # 変わった項目の, 今のものの呼び方
 LINE = "線"
 ASKED = "問い"
 MEASURED = "評価"
 
-# 画面に出す文. {} は順に, 前の線や評価, 答えの残し方, 確かめられないこと
-DECIDED = (
-    "この答えは、{}のときに{}ものです。問題が消されているので、{}は確かめられ"
-    "ません。"
-)
+# 画面に出す文. {} は順に, いつの線や評価か, 答えの残し方, 確かめられないこと
+DECIDED = "この答えは、{}に{}ものです。問題が消されているので、{}は確かめられません。"
 CONFIRMED = "確定した"
 KEPT = "「このままでよい」とした"
 RESTORED = "{}戻せば、この答えをそのまま使えます。"
@@ -64,11 +67,12 @@ RESTARTED = (
 
 # 答えを確定した後に変わった項目. part は今のものの呼び方, was は前の値 (「線が
 # 0.75 」の形), back は画面で前に戻す直し方 (「線を 0.75 に」の形. 画面からは
-# 戻せなければ None)
+# 戻せなければ None), timed は was が「行を足す前」のような, いつかを表す形か
 class Change(NamedTuple):
     part: str
     was: str
     back: Optional[str] = None
+    timed: bool = False
 
 
 def quoted(items: Sequence[str]) -> str:
@@ -258,6 +262,39 @@ def data_change(before: Evaluation, now: Evaluation) -> Change:
     return change
 
 
+def added_change(before: Evaluation, now: Evaluation) -> Change:
+    """
+    後から行を足した評価と元の評価の, 行の違いを書く関数
+
+    画面では足す前の評価に戻せないので, 戻し方は書かない
+
+    Parameters
+    ----------
+    before: Evaluation
+        残した中身の評価
+    now: Evaluation
+        今の評価 (is_added_pair が True になるもの)
+
+    Returns
+    ----------
+    change: Change
+        変わった項目. 別々に足したものどうしなら, 数は書かない
+    """
+    was, count = f"評価に使う行が{OTHERWISE}", len(before.added)
+    grown = len(now.added) > count
+    if not grown:
+        count = len(now.added)
+    timed = added_digests(before)[:count] == added_digests(now)[:count]
+    if timed:
+        longer = now.added if grown else before.added
+        rows = sum(item.added_rows for item in longer[count:])
+        was = (BEFORE_ADDED if grown else AFTER_ADDED).format(f"{rows:,}")
+    words = worded(was, data_unit(now.data))
+    change = Change(MEASURED, words, timed=timed)
+
+    return change
+
+
 def evaluation_changes(
     before: Optional[Evaluation], now: Optional[Evaluation]
 ) -> list[Change]:
@@ -282,7 +319,8 @@ def evaluation_changes(
         return [
             Change(MEASURED, f"評価が{EMPTY if before is None else OTHERWISE}")
         ]
-    if before.id != now.id:
+    paired = is_added_pair(before, now)
+    if before.id != now.id and not paired:
         return [Change(MEASURED, f"評価が{quoted([before.name])}")]
     changes = []
     first, second = before.metric, now.metric
@@ -304,7 +342,8 @@ def evaluation_changes(
         method = quoted([MEASURE_METHOD_NAMES[before.method]])
         changes.append(valued(MEASURED, "測り方", method))
     if not same_data(before.data, now.data):
-        changes.append(data_change(before, now))
+        change = added_change if paired else data_change
+        changes.append(change(before, now))
     if before.conditions != now.conditions:
         lines = [before.conditions] if before.conditions else []
         conditions = quoted(lines) or None
@@ -369,7 +408,11 @@ def unkeepable_text(
     unknown = f"今の{parts}でも同じ答えになるか"
     if parts == LINE and now.question.line is not None:
         unknown = f"{number_text(now.question.line)} に届くか"
-    was = "で、".join(change.was for change in changes)
+    # いつかを表す形は, 後に続く文につながるように終わりに置く
+    placed = sorted(changes, key=lambda change: change.timed)
+    was = "で、".join(change.was for change in placed)
+    if not placed[-1].timed:
+        was += "のとき"
     # 確定したときと「このままでよい」としたときで同じなら, 確定したときと書く
     renewed = found[0][1:] != found[-1][1:]
     text = DECIDED.format(was, KEPT if renewed else CONFIRMED, unknown)

@@ -13,7 +13,7 @@ ML-Studio だけが読み書きする
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
-from typing import Annotated, Any, Literal, NamedTuple, Optional
+from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 
 from ml_quest import (
     MEASURE_METHOD_NAMES,
@@ -48,8 +48,10 @@ from ml_studio.stages import is_identifier
 # 10 で評価の主な項目の positive を, 11 で根拠の種類の numbers と数の表を, 12 で
 # 残した中身の compared を足した. 13 で問いの評価と, 答えに残す評価を書かなくても
 # よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
-# と left と rest_digest を足した. 15 で数の表の出どころの layers と source を足した
-FORMAT_VERSION: Literal[15] = 15
+# と left と rest_digest を足した. 15 で数の表の出どころの layers と source を,
+# 16 で評価の added と dropped, set_aside の added_rows, 問いの separated の added_rows を
+# 足した
+FORMAT_VERSION: Literal[16] = 16
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
 # 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
@@ -500,7 +502,9 @@ class EvaluationEdit(EvaluationInput, Seen):
 # 評価のデータは, 評価に使う行の表になる. problem は引き継ぐ元の問題,
 # original は取り分ける前のデータ, rest は次の問題に渡す残りの行の表,
 # excluded_rows は, 前のモデルが重複として落とすので, 評価にも残りにも入れな
-# かった行の数 (3 つの行の数を足すと, 取り分ける前の行の数になる).
+# かった行の数. added_rows は, evaluation_rows のうち, 後から集めて足した行 (取り分け
+# る前のデータに無い行) の数で, 評価の行の終わりに並ぶ. evaluation_rows から
+# added_rows を引き, ほかの 2 つの行の数を足すと, 取り分ける前の行の数になる.
 # 次の問題を作るときに, 元の問題のデータがどちらなのかを中身で見分けるためと,
 # 取り分け直した行が前と同じかを確かめるために, ファイルの sha256 も持つ
 # (evaluation_digest は, 評価に使う行の表のもの)
@@ -514,15 +518,125 @@ class SetAside(Record):
     evaluation_rows: RowCount
     rest_rows: RowCount
     excluded_rows: Excluded
+    added_rows: Excluded = 0
+
+    def split_rows(self) -> int:
+        """
+        評価に使う行のうち, 取り分ける前のデータにある行を数える関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        rows: int
+            後から足した行を除いた数
+        """
+        rows = self.evaluation_rows - self.added_rows
+
+        return rows
+
+
+# 測った値か, 2 つのモデルの差と, その幅. 幅を求められなければ low と high は None
+class Span(Record):
+    value: Number
+    low: Optional[Number] = None
+    high: Optional[Number] = None
+
+
+# 行を足す前に測って, 言い切れなかった結果. measurement は測った結果の番号
+# (Measured.number の値), metric は測った項目 (評価の項目は後で直せるので, 値と一緒に
+# 残す), value は新しいモデルの値, gap は前のモデルとの差 (比べる相手が無ければ None)
+class Undecided(Record):
+    measurement: Identifier
+    metric: Metric
+    value: Optional[Span] = None
+    gap: Optional[Span] = None
+
+
+# 足す行を学習に使っていないと確かめた, 1 つのモデル. problem はモデルを作った問題,
+# result は推論の結果, bundle は推論パッケージ, data_digest は足す行を照らした, 学習に
+# 渡したデータの data_digest の値 (評価を取り分けた問題のモデルでは, 残りの行のもの)
+class CheckedModel(Record):
+    problem: Identifier
+    result: Identifier
+    bundle: Identifier
+    data_digest: Digest
+
+
+# 答えが「まだ言い切れない」だったときに, 後から集めた行を評価に足した記録. 元の評価は
+# 書き換えず, 足した後のものを新しい評価にするので, 2 つをつなぐのはこの記録だけになる.
+# evaluation は元の評価の識別子, evaluation_data と evaluation_digest はその評価に使う行
+# の場所と中身の値 (元の評価は, 使う問いが無くなれば消せるので, 場所もここに残す),
+# base_digest は実際に行を足した表の中身の値 (問題のデータに列を足した問いでは, 元の評価
+# の行に列の値を入れた表). problem は, どの問題の答えを言い切るために足したか. source は
+# 足したデータ, data は足した後の評価のデータ, before_rows は元の評価から引き継いだ行の
+# 数, lost は列の値を入れられずに引き継がなかった行の, 理由ごとの数 (問いの separated の
+# left_out), lost_added_rows はそのうち前に足した行の数, given_rows は足したデータの行の
+# 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
+# 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
+# 名前. models には, 比べる全てのモデルを入れる. 足した行は, data の表の終わりに並ぶ
+class Added(Record):
+    evaluation: str
+    evaluation_data: EvaluationData
+    evaluation_digest: Digest
+    base_digest: Digest
+    problem: Identifier
+    source: EvaluationData
+    source_digest: Digest
+    data: EvaluationData
+    digest: Digest
+    before_rows: RowCount
+    lost: dict[Text, RowCount] = {}
+    lost_added_rows: Excluded = 0
+    given_rows: RowCount
+    added_rows: RowCount
+    left_out: dict[Text, RowCount] = {}
+    key_columns: list[Text] = []
+    models: Annotated[list[CheckedModel], Field(min_length=1)]
+    undecided: Undecided
+    added_at: AwareDatetime
+
+    def lost_rows(self) -> int:
+        """
+        元の評価から引き継がなかった行を数える関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        rows: int
+            理由ごとの数の合計
+        """
+        rows = sum(self.lost.values())
+
+        return rows
+
+
+# 評価の行を取り直したかデータを替えたので外れた, 行を足した記録. missing は, 外れた行の
+# うち, 今の評価の行にも, その行を取り分けた問題のデータにも無いものの数 (評価の行が替わ
+# るたびに count_missing で数え直す). 人がデータを丸ごと替えたときは, 前の行の話は当て
+# はまらないので None にして, 回数だけを数える
+class Dropped(Record):
+    added: Added
+    missing: Optional[Excluded]
 
 
 # 評価. set_aside は人が書かず, 次の問いの問題を作るときに ML-Studio が書く.
 # simulated_at は, 方策を動かす環境がシミュレータだけで動き, 実機につながらない
-# ことを人が確かめた時刻 (確かめるまで, 方策は動かさない)
+# ことを人が確かめた時刻 (確かめるまで, 方策は動かさない). added は, 後から集めた行を足
+# した記録で, 初めに取り分けた評価から今の評価までの全ての回を, 足した順に並べる.
+# dropped は, 行を取り直したかデータを替えたので added から外れた記録. 行が替わっても, 結
+# 果を見てから足して測り直した回数は減らないので残す (回数は looks_of の値)
 class Evaluation(EvaluationBase):
     id: str
     set_aside: Optional[SetAside] = None
     simulated_at: Optional[AwareDatetime] = None
+    added: list[Added] = []
+    dropped: list[Dropped] = []
 
 
 # 前提にする結論 (問いと, その何番目の結論か)
@@ -921,11 +1035,13 @@ class Passed(Record):
 # タのものを使わないように, 元にした評価の行の sha256 (set_aside_digest. SetAside
 # の evaluation_digest) と, 2 つの表の sha256 も持つ. numbers は, 値の変わった行も除
 # けるように, 評価に使う行と同じ人 (か物) の行を見分けた番号の列の名前 (見分けられな
-# かったか, 見分けなくてよければ空)
+# かったか, 見分けなくてよければ空). added_rows は, evaluation の表の行のうち, 後から集め
+# て足した行の数で, 表の終わりに並ぶ
 class Separated(Record):
     set_aside_digest: Digest
     evaluation: EvaluationData
     evaluation_digest: Digest
+    added_rows: Excluded = 0
     rest: EvaluationData
     rest_digest: Digest
     rest_rows: RowCount
@@ -1127,13 +1243,19 @@ class TrialInput(Record):
 
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).
 # theme と evaluation は, 答えを確定したときに作るテーマと評価の識別子, bundle は
-# 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表
+# 学習に使った行を見分けた推論パッケージ, data は評価に使う行の表, added と dropped は
+# Evaluation と同じもの (評価がまだテーマに無いので, 行を足しても識別子は替えない). back
+# は, 答えを確定した後に取り直した行を使わず, 元の取り分け方に戻って, テーマの評価の行で
+# 測っている間の dropped (戻っていなければ None)
 class FirstRows(Record):
     theme: Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
     evaluation: str
     bundle: Identifier
     data: EvaluationData
     made: SetAside
+    added: list[Added] = []
+    dropped: list[Dropped] = []
+    back: Optional[list[Dropped]] = None
 
 
 # まだテーマに付いていない問題の方策を動かすために, 先に残した環境 (trial.json の中身).
@@ -1158,7 +1280,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[15], BeforeValidator(upgrade_version)
+        Literal[16], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -1685,14 +1807,22 @@ def kept_choice(
     Returns
     ----------
     choice: Optional[str]
-        今の値. そのままでは前の問いと違うもので測ることになるなら, 前の問いの評価
+        今の値. そのままでは前の問いと違うものか, 違う回数だけ行を足した評価で測ること
+        になるなら, 前の問いの評価
     """
-    if question.evaluation is None or is_same_evaluation(
-        theme, following, question.evaluation
+    own = theme.evaluation(question.evaluation)
+    if own is None:
+        return following.evaluation_choice
+    used = theme.evaluation(asked_evaluation(theme, following))
+    # 行を足す前の評価は同じ評価とみなすが, そのまま引き継ぐと, 足した行が抜ける
+    if (
+        used is not None
+        and is_same_evaluation(theme, following, own.id)
+        and added_digests(used) == added_digests(own)
     ):
         return following.evaluation_choice
 
-    return question.evaluation
+    return own.id
 
 
 def is_eye_pair(first: Evaluation, second: Evaluation) -> bool:
@@ -1734,6 +1864,284 @@ def is_eye_pair(first: Evaluation, second: Evaluation) -> bool:
     return paired
 
 
+def added_digests(evaluation: Evaluation) -> list[str]:
+    """
+    行を足した後の評価の行の中身の値を, 足した順に返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    digests: list[str]
+        Added の digest の並び. 足していなければ空
+    """
+    digests = [item.digest for item in evaluation.added]
+
+    return digests
+
+
+def looks_of(rows: Union[Evaluation, FirstRows]) -> int:
+    """
+    結果を見てから評価に行を足して, 測り直した回数を返す関数
+
+    Parameters
+    ----------
+    rows: Union[Evaluation, FirstRows]
+        評価か, まだテーマに無い評価の行
+
+    Returns
+    ----------
+    looks: int
+        今の行に入っている記録の数と, 行を取り直したときなどに外れた記録の数の和
+    """
+    looks = len(rows.dropped) + len(rows.added)
+
+    return looks
+
+
+def dropped_records(
+    rows: Union[Evaluation, FirstRows, None],
+    *others: Union[Evaluation, FirstRows, None],
+) -> list[Dropped]:
+    """
+    前に足したのに, 今の行には入っていない, 行を足した全ての記録を集める関数
+
+    測り直した回数を多くも少なくも数えないように, 同じ記録は 1 つにする. 行の数はまだ数え
+    直していないので, 評価の行が替わったときは count_missing を通す
+
+    Parameters
+    ----------
+    rows: Union[Evaluation, FirstRows, None]
+        今測る評価か行. どの行も使わなければ None
+    *others: Union[Evaluation, FirstRows, None]
+        同じ問いのための, ほかの行. 無ければ None
+
+    Returns
+    ----------
+    dropped: list[Dropped]
+        外れた記録. 足した順
+    """
+    given = [item for item in (rows, *others) if item is not None]
+    found = [drop for item in given for drop in item.dropped]
+    found += [
+        Dropped(added=added, missing=added.added_rows)
+        for item in given
+        for added in item.added
+    ]
+    # 評価の識別子は, 比べる方法を替えると書き替わる (numbers_evaluation)
+    used = {
+        (added.digest, added.added_at)
+        for added in (rows.added if rows else ())
+    }
+    kept: dict[tuple[str, datetime], Dropped] = {}
+    for drop in found:
+        kept.setdefault((drop.added.digest, drop.added.added_at), drop)
+    dropped = [
+        drop
+        for _, drop in sorted(kept.items(), key=lambda item: item[0][1])
+        if (drop.added.digest, drop.added.added_at) not in used
+    ]
+
+    return dropped
+
+
+def unused_records(
+    evaluation: Evaluation, held: Optional[FirstRows]
+) -> list[Dropped]:
+    """
+    先に取り分けた行を使わずに測るか答えるときの, 外れた記録を返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        測るか答えるのに使う評価. held の行に替えたもの (renewed_attached) でもよい
+    held: Optional[FirstRows]
+        先に取り分けた行か, 取り直した行の記録. 無ければ None
+
+    Returns
+    ----------
+    dropped: list[Dropped]
+        外れた記録. held の行に替えた評価なら, その dropped
+    """
+    if held is None or held.made == evaluation.set_aside:
+        return evaluation.dropped
+    if held.back is not None and held.evaluation == evaluation.id:
+        return held.back
+    dropped = dropped_records(evaluation, held)
+
+    return dropped
+
+
+def first_split(evaluation: Evaluation) -> Optional[tuple[str, str]]:
+    """
+    後から行を足す前の, 初めに取り分けた評価を見分ける値を返す関数
+
+    元の評価は, 使う問いが無くなれば消せるので, テーマから探さずに記録から決める
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    split: Optional[tuple[str, str]]
+        初めの評価の識別子と, その評価に使う行の中身の値. 行を足していなければ, 渡した
+        評価のもの. まだ取り分けていなければ None
+    """
+    made = evaluation.set_aside
+    if made is None:
+        return None
+    first = evaluation.added[0] if evaluation.added else None
+    split = (
+        (first.evaluation, first.evaluation_digest)
+        if first
+        else (evaluation.id, made.evaluation_digest)
+    )
+
+    return split
+
+
+def is_added_pair(first: Evaluation, second: Evaluation) -> bool:
+    """
+    後から行を足した評価と, 元の評価の組かを返す関数
+
+    足した後の評価には元の評価の行が入っていて, 足した行はどのモデルも学習に使っていな
+    い. そのため, 元の評価で測ったモデルとも, 足した後の行で測り直して比べられる
+
+    Parameters
+    ----------
+    first: Evaluation
+        片方の評価
+    second: Evaluation
+        もう片方の評価
+
+    Returns
+    ----------
+    paired: bool
+        行を足した評価を含み, 初めに取り分けた評価が同じなら True. 別々に足した評価どう
+        しや, 比べる方法を人の目に替えた評価 (is_eye_pair) から足したものも同じとする.
+        元の評価のデータを後で替えたか, 行を取り分け直していれば False
+    """
+    one, other = first_split(first), first_split(second)
+    if one is None or other is None or not (first.added or second.added):
+        return False
+    eyed = "human" in (first.method, second.method)
+    paired = one[1] == other[1] and (one[0] == other[0] or eyed)
+
+    return paired
+
+
+def lineage_digests(evaluation: Evaluation) -> frozenset[str]:
+    """
+    評価と, 後から行を足す前の全ての評価の, 行の中身の値を集める関数
+
+    評価の行をどの問題のデータから取り分けたかは, 行を足しても変わらない. 問いの記録に
+    残した中身の値が, 足す前のものでも同じ評価の行だと分かるようにするためのもの
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    digests: frozenset[str]
+        evaluation_digest の値. まだ取り分けていなければ空
+    """
+    made = evaluation.set_aside
+    digests = [item.evaluation_digest for item in evaluation.added]
+    if made is not None:
+        digests.append(made.evaluation_digest)
+
+    return frozenset(digests)
+
+
+def included_digests(evaluation: Evaluation) -> frozenset[str]:
+    """
+    評価の行に全ての行が入っている評価の, 行の中身の値を集める関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        評価
+
+    Returns
+    ----------
+    digests: frozenset[str]
+        渡した評価と, 行を足す前の評価の, evaluation_digest の値. 足すときに引き継がなか
+        った行 (lost) があれば, それより前の評価は入れない. まだ取り分けていなければ空
+    """
+    made = evaluation.set_aside
+    digests = [made.evaluation_digest] if made else []
+    for item in reversed(evaluation.added):
+        if item.lost:
+            break
+        digests.append(item.evaluation_digest)
+
+    return frozenset(digests)
+
+
+def extra_rows(evaluation: Evaluation, seen: frozenset[str]) -> int:
+    """
+    評価に使う行のうち, もう数えた評価に無い行を数える関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        行を取り分けた評価
+    seen: frozenset[str]
+        もう数えた評価の, 行の中身の値 (included_digests の値)
+
+    Returns
+    ----------
+    rows: int
+        行を足す前の評価を数えてあれば, その後に足した行の数. ほかは全ての行の数. ま
+        だ取り分けていなければ 0
+    """
+    made = evaluation.set_aside
+    rows = made.evaluation_rows if made else 0
+    for item in reversed(evaluation.added):
+        if item.evaluation_digest in seen:
+            return rows - item.before_rows
+        # その後に足した行のうち, 引き継がなかったものの数は分からない
+        if item.lost:
+            break
+
+    return rows
+
+
+def is_replaced(theme: Theme, evaluation: Evaluation) -> bool:
+    """
+    後から行を足した評価がほかにあり, 元の評価を選ぶことが無くなったかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        テーマの中の評価
+
+    Returns
+    ----------
+    replaced: bool
+        同じ測り方のまま, その評価に行を足した評価がテーマにあれば True
+    """
+    count = len(evaluation.added)
+    replaced = any(
+        is_added_pair(item, evaluation)
+        and item.method == evaluation.method
+        and len(item.added) > count
+        and added_digests(item)[:count] == added_digests(evaluation)
+        for item in theme.evaluations
+    )
+
+    return replaced
+
+
 def is_same_evaluation(
     theme: Theme, question: Question, evaluation_id: Optional[str]
 ) -> bool:
@@ -1755,15 +2163,20 @@ def is_same_evaluation(
     Returns
     ----------
     same: bool
-        同じ識別子か, 比べる方法を替えた組 (is_eye_pair) なら True. 方策では, 比べる環
-        境を替えると別の評価になるので, 問題を作ったときにモデルを引き継いだ問いの評価
-        も同じとみなす. どちらかの評価が決まっていなければ False
+        同じ識別子か, 比べる方法を替えた組 (is_eye_pair) か, 後から行を足した組
+        (is_added_pair) なら True. 方策では, 比べる環境を替えると別の評価になるので, 問
+        題を作ったときにモデルを引き継いだ問いの評価も同じとみなす. どちらかの評価が決
+        まっていなければ False
     """
     used = theme.evaluation(asked_evaluation(theme, question))
     other = theme.evaluation(evaluation_id)
     if used is None or other is None:
         return False
-    if used.id == other.id or is_eye_pair(used, other):
+    if (
+        used.id == other.id
+        or is_eye_pair(used, other)
+        or is_added_pair(used, other)
+    ):
         return True
     kept = question.inherited
     before = theme.question(kept.question) if kept else None
@@ -2024,9 +2437,11 @@ def shared_evaluation(evaluation: Evaluation) -> dict[str, Any]:
     Returns
     ----------
     content: dict[str, Any]
-        取り分けた記録と確かめた時刻のほかの, 書いてある項目
+        取り分けた記録, 確かめた時刻, 行を足した記録と外れた記録のほかの, 書いてある項
+        目
     """
-    content = filled(evaluation, ("set_aside", "simulated_at"))
+    hidden = ("set_aside", "simulated_at", "added", "dropped")
+    content = filled(evaluation, hidden)
 
     return content
 
