@@ -534,6 +534,21 @@ describe('頼む', () => {
     expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', data })
   })
 
+  it('題の行がある表でも, 勧める読み方より, 前に決めた読み方の名前を先に使う', async () => {
+    const options = { header_row: 1, data_start: 2, columns: [2, 0], names: ['有無', '番号'] }
+    const data = { source: '/data/table.csv', loader: null, options }
+    const before = layersItemOf({ asked: askedLayersOf({ data }) })
+    const rows = [['声の記録'], ['番号', '品質', ' 有無'], ['1', '3.5', ' 有'], ['2', '4.5', ' 無']]
+    await open([reply(before)], {
+      [`POST ${SHAPE}`]: [shapeAt(rows, 1, { 0: '番号', 1: '品質', 2: '勧める名前' })],
+    })
+    await card().findByTestId('layers-item')
+    press('ほかの内容でも測る')
+    await card().findByText(FOUND)
+    const field = card().getByLabelText('当てたい答えの列') as HTMLInputElement
+    expect(Array.from(field.list!.options).map((one) => one.value)).toEqual(['番号', '有無'])
+  })
+
   it.each([
     [
       '名前を決めていない読み方',
