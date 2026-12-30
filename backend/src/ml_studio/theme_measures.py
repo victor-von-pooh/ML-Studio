@@ -1794,10 +1794,8 @@ class Measures:
         Returns
         ----------
         learned: bool
-            取り分ける前の表か, 取り分けた後の残りの行だけで学習していれば True. 測れてい
-            ないか, もう控えめにしてあれば, 確かめることが無いので True. 学習に使ったデー
-            タの記録と比べられないときと, 更新時刻で見分けることのあるフォルダでは, 問題
-            のデータが取り分けた時の中身で, 学習に使ったものが全てそこにあれば True
+            取り分ける前のデータか, 取り分けた後の残りだけで学習していれば True. 測れていな
+            いか, もう控えめにしてあれば, 確かめることが無いので True
         """
         made, used = evaluation.set_aside, evaluation.data
         if measured.reply is None or not is_checked(measured.reply):
@@ -1805,34 +1803,24 @@ class Measures:
         if made is None or used is None:
             return False
         bundles = await self.bundles(stored, made, subject)
-        learned: Optional[bool] = None
-        # 取り分ける前の表は, 問題のデータを入れ直すと消える. 残りの行の表はそのとき書いた
-        # もので, 消えない
-        for data, digest in (
-            (made.original, made.original_digest),
-            (made.rest, made.rest_digest),
+        # 残りの行の表は取り分けたときに書いたもので, 問題のデータを入れ直しても消えない
+        rest = await run_in_threadpool(
+            data_digest, made.rest.source, made.rest.options
+        )
+        if rest == made.rest_digest and await self.tracing.is_learned(
+            problem, stored, used, ProblemRows(made.rest, rest, ()), bundles
         ):
-            now = await run_in_threadpool(
-                data_digest, data.source, data.options
-            )
-            if now != digest:
-                continue
-            rows = ProblemRows(data, digest, ())
-            learned = await self.tracing.is_learned(
-                problem, stored, used, rows, bundles
-            )
-            if learned:
-                return True
-        if learned is False and data_unit(used) == ROWS:
+            return True
+        # 取り分ける前のデータは入れ直すと消えるが, 同じ中身のものに選び直してあれば, そこ
+        # で確かめられる
+        rows = await problem_rows(self.problems, problem)
+        if rows is None or rows.digest != made.original_digest:
             return False
-        current = await problem_rows(self.problems, problem)
-        if current is None or current.digest != made.original_digest:
-            return False
-        keeps = await self.tracing.keeps_learned(
-            problem, stored, current, bundles[1]
+        learned = await self.tracing.is_learned_whole(
+            problem, stored, used, rows, bundles
         )
 
-        return bool(keeps)
+        return bool(learned)
 
     async def traced(
         self,
@@ -1887,13 +1875,10 @@ class Measures:
         maker = lent.viewed(question, made) if lent else question
         learned = compared = None
         if rows is not None:
-            learned = await self.tracing.is_learned(
-                problem,
-                stored,
-                used,
-                rows,
-                await self.bundles(stored, made, subject),
-            )
+            tracing, whole = self.tracing, rows.digest == made.original_digest
+            check = tracing.is_learned_whole if whole else tracing.is_learned
+            bundles = await self.bundles(stored, made, subject)
+            learned = await check(problem, stored, used, rows, bundles)
         if learned is False:
             words = worded(REPLACED_ROWS, reply_unit(reply))
             return Measured(untraced_reply(reply, words, LEARN_AGAIN))

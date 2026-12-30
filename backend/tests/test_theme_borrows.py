@@ -8,6 +8,7 @@
 
 import copy
 import json
+import os
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -306,21 +307,22 @@ class Chain(Models):
         """
         図形の画像の明るさを 1 だけ変え, 名前も変えたフォルダを置く関数
 
-        名前が変わると, 学習に使う画像の選ばれ方も変わる
+        名前が変わると, 学習に使う画像の選ばれ方も変わる. フォルダの名前と更新時刻は元と
+        同じになるので, 中身を見なければ見分けられない
 
         Returns
         ----------
         folder: Path
             置いたフォルダ
         """
-        shapes, folder = self.root / "shapes", self.root / "repainted"
-        for path in sorted(shapes.rglob("*.png")):
-            place = folder / path.parent.name / f"new-{path.name}"
-            place.parent.mkdir(parents=True, exist_ok=True)
+        folder = self.root / "repainted" / "shapes"
+        shutil.copytree(self.root / "shapes", folder)
+        for path in sorted(folder.rglob("*.png")):
             with Image.open(path) as image:
                 values = np.asarray(image).copy()
             values[..., 1] += 1
-            Image.fromarray(values).save(place)
+            Image.fromarray(values).save(path.with_name(f"new-{path.name}"))
+            path.unlink()
 
         return folder
 
@@ -1203,7 +1205,9 @@ def test_unmeasured_count(
     assert studio.draft(following)["lent"]["count"] == 3
 
 
-@pytest.mark.parametrize("kind", ["edited", "reverted", "lost", "gone"])
+@pytest.mark.parametrize(
+    "kind", ["edited", "reverted", "swapped", "lost", "gone"]
+)
 def test_changed_before_learning(studio: Chain, kind: str) -> None:
     """
     評価用の行を取り分けた問題で, 値を少し変えた評価用の行を後から学習したモデルでは「使っ
@@ -1215,9 +1219,9 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     studio: Chain
         ML-Studio
     kind: str
-        値を変えた表に入れ直して学習したなら edited, その後に元の表に戻したなら reverted. 学
-        習した後に, 取り分ける前の表が消えたなら lost, 残りの行の表も消えて, 問題のデータも
-        書き換わったなら gone
+        値を変えた表に入れ直して学習したなら edited, その後に元の表に戻したなら reverted, 残
+        りの行の表がその表に書き換わったなら swapped. 学習した後に, 取り分ける前の表が消え
+        たなら lost, 残りの行の表も消えて, 問題のデータも書き換わったなら gone
 
     Returns
     ----------
@@ -1232,7 +1236,7 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     text = "\n".join([head, *changed[::-1]]) + "\n"
     studio.make(FIRST, "1 つの列")
     problem = studio.confirm(FIRST, USABLE, CHOOSE)["next"]["problem"]
-    if kind in ("edited", "reverted"):
+    if kind in ("edited", "reverted", "swapped"):
         edited = studio.root / "edited.csv"
         edited.write_text(text, "utf-8")
         studio.choose(FIRST, edited)
@@ -1244,9 +1248,11 @@ def test_changed_before_learning(studio: Chain, kind: str) -> None:
     following = studio.confirm(
         problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
     )["next"]["problem"]
+    record = yaml.safe_load(studio.record().read_text("utf-8"))
+    made = record["evaluations"][0]["set_aside"]
+    if kind == "swapped":
+        Path(made["rest"]["source"]).write_text(text, "utf-8")
     if kind in ("lost", "gone"):
-        record = yaml.safe_load(studio.record().read_text("utf-8"))
-        made = record["evaluations"][0]["set_aside"]
         for name in ("original", "rest")[: 1 if kind == "lost" else 2]:
             Path(made[name]["source"]).unlink()
     if kind == "gone":
@@ -1340,7 +1346,12 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     """
     studio.draw()
     studio.usual = "circle"
-    shapes, changed = studio.root / "shapes", studio.repaint()
+    shapes = studio.root / "shapes"
+    # 学習するずっと前からあるフォルダにする
+    for path in (shapes, *shapes.rglob("*")):
+        os.utime(path, (0, 0))
+    changed = studio.repaint()
+    studio.choose(FIRST, shapes)
     seen = (-1.0, 0.0, 1.0)
     if kind == "early":
         studio.choose(FIRST, changed)
