@@ -74,6 +74,12 @@ WAIT = (
     "{}分で測り直せます。学習し直すと、測れる期間は短くなります。"
 )
 
+# 測った期間が短くて言い切れないことの文 (推論の段階が答えの限界に書く文と同じ)
+SHORT_PERIOD = (
+    "測った期間が {}分と短いので、90% 信頼区間は目安です。言い切るには {}分以上必要"
+    "です。"
+)
+
 # 今のやり方と簡単なやり方の値が, 2 つのモデルと違う期間のものであることの文
 OTHER_PERIOD = "この値は、{} から {} までの {}で測ったものです。"
 
@@ -225,6 +231,31 @@ def days_text(days: int) -> str:
     span = f"{days:,} 日間" if rest else f"{weeks:,} 週間"
 
     return span
+
+
+def short_text(blocks: int, days: int) -> str:
+    """
+    測った期間が短く, 言い切れないことの文を作る関数
+
+    推論の段階が答えの限界に書く文と同じ
+
+    Parameters
+    ----------
+    blocks: int
+        測れたまとまりの数
+    days: int
+        1 つのまとまりの日数
+
+    Returns
+    ----------
+    limit: str
+        文
+    """
+    limit = SHORT_PERIOD.format(
+        days_text(blocks * days), days_text(MIN_METRIC_ROWS * days)
+    )
+
+    return limit
 
 
 def range_texts(period: Mapping[str, Any]) -> list[str]:

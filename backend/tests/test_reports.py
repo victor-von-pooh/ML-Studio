@@ -5,7 +5,6 @@ from ml_quest.conclusion import (
     BEATS_CURRENT,
     NOT_CHECKED,
     REACHED,
-    SET_LINE,
     SIMPLE_ABSENT,
     SIMPLE_BEATS_CURRENT,
     SIMPLE_NEAR,
@@ -29,6 +28,7 @@ from ml_studio.theme_reports import (
     PREVIOUS_LEARNED,
     SHARED_DOUBT,
     SIMPLE_NEXT,
+    STRICT_LINE,
     STRICTER_LINE,
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
@@ -817,14 +817,20 @@ def test_restored_answer() -> None:
     subject = {"kind": "simple", "name": "常に「no」を返すモデル"}
     simple = {"measurement": {"metrics": [rival], "subject": subject}}
     even = EVEN_SIMPLE.format(subject["name"])
+    behind = BEHIND_SIMPLE.format(subject["name"])
     for own, words, then, unsure in (
         (0.15, SIMPLE_NEAR, STRICTER_LINE, even),
         (0.05, SIMPLE_REACHED, STRICTER_LINE, None),
-        (None, SIMPLE_NEAR_CURRENT, SET_LINE, even),
-        (None, SIMPLE_BEATS_CURRENT, SET_LINE, None),
+        (None, SIMPLE_NEAR_CURRENT, STRICT_LINE, even),
+        (None, SIMPLE_BEATS_CURRENT, STRICT_LINE, None),
     ):
         before, same = REACHED if own else BEATS_CURRENT, words + then
-        for side, told in (("reached", same), ("unsure", unsure or same)):
+        for side, told in (
+            ("reached", same),
+            ("unsure", unsure or same),
+            # 簡単なやり方のほうが良ければ, 線を直すようには言わない
+            ("missed", behind),
+        ):
             edge = {"side": side, "reason": None, "replaced": False}
             answer = {**alone, "reasons": [before, words]}
             seen = {"simple": simple, EDGE_KEY: edge, "answer": answer}

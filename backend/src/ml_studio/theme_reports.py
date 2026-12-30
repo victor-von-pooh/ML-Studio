@@ -61,6 +61,7 @@ from ml_studio.theme_period import (
     period_of,
     rival_note,
     shared_period,
+    short_text,
 )
 from ml_studio.theme_records import MAX_TEXT_CHARS, Positive
 from ml_studio.theme_results import (
@@ -313,11 +314,12 @@ HOWEVER, ALSO = "ただし、", "また、"
 STRICTER_LINE = (
     "使ってよい線を、簡単なやり方では届かない所に書き直してください。"
 )
+STRICT_LINE = "使ってよい線を、簡単なやり方では届かない所に決めてください。"
 SIMPLE_NEXT = {
     SIMPLE_REACHED: STRICTER_LINE,
     SIMPLE_NEAR: STRICTER_LINE,
-    SIMPLE_BEATS_CURRENT: SET_LINE,
-    SIMPLE_NEAR_CURRENT: SET_LINE,
+    SIMPLE_BEATS_CURRENT: STRICT_LINE,
+    SIMPLE_NEAR_CURRENT: STRICT_LINE,
 }
 SIMPLE_WORDS = (SIMPLE_UNCHECKED, *SIMPLE_NEXT)
 
@@ -1490,10 +1492,15 @@ def few_counted(reply: Mapping[str, Any], line: Optional[float]) -> list[str]:
     result = reply["measurement"]
     current = mapping(mapping(reply.get("current")).get("measurement"))
     main = (current if line is None and current else result)["metrics"][0]
-    counted = [(None, main["form"], main["count"], main["groups"])]
-    limits: list[str] = few_limits(
-        [*counted, *counted_guards(result)], result["unit"]
-    )
+    counted = [
+        (None, main["form"], main["count"], main["groups"]),
+        *counted_guards(result),
+    ]
+    limits: list[str] = few_limits(counted, result["unit"])
+    period = period_of(reply)
+    if limits and period is not None:
+        blocks = min(entry[3] for entry in counted if entry[1] != "rate")
+        limits = [short_text(blocks, period["days"])]
 
     return limits
 
@@ -1639,9 +1646,11 @@ def usable_answer(
     unchecked = worded(UNCHECKED_ANSWER, reply_unit(reply)).replace(
         NEW_NAME, new_name(reply)
     )
-    # はっきり足りているという理由は, 差がはっきりしないという理由より先に採る
+    # はっきり足りているという理由は, 差がはっきりしないという理由より先に採る. 簡単
+    # なやり方のほうが良ければ, 線を直しても使えないので, そのことを先に伝える
     told = next((item for item in SIMPLE_NEXT if item in reasons), None)
-    if told not in (SIMPLE_REACHED, SIMPLE_BEATS_CURRENT):
+    behind = mapping(reply.get(EDGE_KEY)).get("side") == "missed"
+    if behind or told not in (SIMPLE_REACHED, SIMPLE_BEATS_CURRENT):
         told = simple_doubt(reply, line) or told
     doubts = [
         left_doubt(reply, line) if unseen else None,
