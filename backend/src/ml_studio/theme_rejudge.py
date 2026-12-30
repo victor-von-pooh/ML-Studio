@@ -27,6 +27,7 @@ from ml_quest.conclusion import (
     REACHED,
     SAME,
     SET_MARGIN,
+    SIMPLE_UNSURE,
     WIDE_DIFFERENCE,
     guard_state,
     side_of,
@@ -177,6 +178,12 @@ def rejudged_usable(
         return with_level(answer, "bad", [bad])
     kept = answer["reasons"] if good in answer["reasons"] else [good]
     if side == "unsure":
+        # 線に届いたときだけの限界は, 言い切れなくなった答えと食い違うので外す
+        answer["limits"] = [
+            limit
+            for limit in answer["limits"]
+            if limit not in (BEHIND_CURRENT, SIMPLE_UNSURE)
+        ]
         missing = [wide or WIDE_DIFFERENCE, *unsure]
         return with_level(answer, "unknown", [], missing)
     if unsure:

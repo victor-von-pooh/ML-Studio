@@ -21,6 +21,7 @@ from ml_quest.conclusion import (
     SET_MARGIN,
     SIMPLE_NEAR,
     SIMPLE_REACHED,
+    SIMPLE_UNSURE,
     WIDE_DIFFERENCE,
 )
 
@@ -476,10 +477,10 @@ def test_same_rules(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
                 WIDE_LINE if item == conclusion.WIDE_LINE else item
                 for item in told["missing"]
             ] == missing
-            if told[name] in ("good", "unclear"):
-                # 今のやり方のほうが良いことも, 広げた幅で言えるときだけ残る
-                behind = BEHIND_CURRENT in expected["limits"]
-                assert (BEHIND_CURRENT in told["limits"]) == behind
+            # 限界の文も, 広げた幅で決めた答えに合うものだけが残る
+            for text in (BEHIND_CURRENT, SIMPLE_UNSURE):
+                kept = text in expected["limits"]
+                assert (text in told["limits"]) == kept, (case.asked, looks)
             if looks == 0:
                 assert told["reasons"] == plain["reasons"]
             seen[(plain[name], told[name])] += 1
@@ -596,6 +597,16 @@ def test_looked_usable() -> None:
         )
         answer = bench.look(reply, asked, 1)["answer"]
         assert (BEHIND_CURRENT in answer["limits"]) == kept
+
+    # 線に届いたときだけの限界は, まだ分からない答えには残さない
+    for rival, count, text in (
+        ("current", 95, BEHIND_CURRENT),
+        ("simple", 68, SIMPLE_UNSURE),
+    ):
+        reply, asked = usable_reply(bench, 80, 0.72, **{rival: count})
+        assert text in settled_reply(reply, asked)["answer"]["limits"]
+        answer = bench.look(reply, asked, 1)["answer"]
+        assert answer["level"] == "unknown" and text not in answer["limits"]
 
 
 def test_looked_simple() -> None:
