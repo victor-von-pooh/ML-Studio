@@ -20,6 +20,9 @@ theme.yaml を書いて, first.json を消す. 強化学習の問題では, 人�
 ときの記録のままでなければ断る. 後に書いたほうが, 先に書いたものを黙って消さないよう
 にするため
 
+モデルの層ごとの測定をどの問いで頼んだかは, 同じフォルダの layers.json に置く. 測って
+いる間に何度も足し引きするので, theme.yaml に書いて, ほかの画面の直しを断らせないため
+
 ファイルは人が手で直すことも, 別のバージョンの ML-Studio が書くこともある.
 読めないテーマが 1 つあっても, ほかのテーマは出せるようにする
 """
@@ -42,6 +45,7 @@ import yaml
 from ml_quest import METRIC_NAMES, QUESTION_KIND_NAMES
 from pydantic import ValidationError
 
+from ml_studio.owned import shown_path
 from ml_studio.settings import get_data_dir
 from ml_studio.theme_added import (
     Ungrown,
@@ -58,6 +62,7 @@ from ml_studio.theme_records import (
     WRITE_RATE,
     Added,
     AnswerInput,
+    AskedLayers,
     Carried,
     Conclusion,
     ConclusionBase,
@@ -71,6 +76,7 @@ from ml_studio.theme_records import (
     FirstTrial,
     Inherited,
     Kept,
+    LayersFile,
     Passed,
     Premise,
     Question,
@@ -127,6 +133,9 @@ TRIAL_FILE = "trial.json"
 # に使わなかった方策も数えるために, 問いとは別に残す
 TRIED_FILE = "tried.json"
 
+# どの問いで, 層ごとの何の測定を頼んだかの記録. 測った結果は推論の段階にある
+LAYERS_FILE = "layers.json"
+
 # 取り分けた行の書きかけのフォルダを, アプリが止まって残ったものとみなすまでの
 # 秒数. 待つのをやめた後も推論の段階は書き続けるので, 新しいものは消さない
 LEFTOVER_SECONDS = 24 * 60 * 60
@@ -159,6 +168,14 @@ UNKEEPABLE = (
 UNSAVED = (
     "テーマを保存できませんでした。ML-Studio の保存場所に書き込めるかを"
     "確かめてください。"
+)
+UNREADABLE_LAYERS = (
+    "層ごとに測ったものの記録 {path} を読めません。ファイルを直すか消してから、"
+    "もう一度試してください。"
+)
+UNSAVED_LAYERS = (
+    "層ごとに測ったものの記録を保存できませんでした。ML-Studio の保存場所に書き"
+    "込めるかを確かめてください。"
 )
 UNDELETED = (
     "テーマを消せませんでした。ML-Studio の保存場所に書き込めるかを確かめて"
@@ -2642,6 +2659,118 @@ class ThemeStore:
                     self.themes_dir / theme_id / TRIED_FILE,
                     json.dumps(tried, indent=2).encode("utf-8"),
                 )
+
+    def read_layers(self, theme_id: str) -> list[AskedLayers]:
+        """
+        テーマで頼んだ, 層ごとの測定を読む関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+
+        Returns
+        ----------
+        items: list[AskedLayers]
+            頼んだ順の, 頼んだもの. 記録が無ければ空
+
+        Raises
+        ----------
+        ThemeError
+            記録を読めない場合は 409 (空とみなすと, 次に書くときに前の記録が消える)
+        """
+        path = self.themes_dir / theme_id / LAYERS_FILE
+        try:
+            items = LayersFile.model_validate_json(path.read_bytes()).items
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except (OSError, ValueError) as error:
+            detail = UNREADABLE_LAYERS.format(path=shown_path(str(path)))
+            raise ThemeError(409, detail) from error
+
+        return items
+
+    def change_layers(
+        self,
+        theme_id: str,
+        edit: Callable[[list[AskedLayers]], list[AskedLayers]],
+        question_id: Optional[str] = None,
+    ) -> list[AskedLayers]:
+        """
+        テーマで頼んだ, 層ごとの測定の記録を直して書く関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        edit: Callable[[list[AskedLayers]], list[AskedLayers]]
+            今の記録から, 新しい記録を作る関数
+        question_id: Optional[str] = None
+            今もあることを確かめる問い (足すとき)
+
+        Returns
+        ----------
+        items: list[AskedLayers]
+            書いた記録
+
+        Raises
+        ----------
+        ThemeError
+            無いテーマか問いは 404, 記録を読めない場合は 409, 書き込めない場合は 500
+        """
+        with self.lock:
+            stored = self.read(theme_id)
+            if question_id is not None:
+                get_question(open_theme(stored, None), question_id)
+            before = self.read_layers(theme_id)
+            items = edit(before)
+            if items == before:
+                return items
+            content = LayersFile(items=items).model_dump_json(indent=2)
+            try:
+                write_atomic(
+                    stored.path.parent / LAYERS_FILE, content.encode("utf-8")
+                )
+            except OSError as error:
+                raise ThemeError(500, UNSAVED_LAYERS) from error
+
+        return items
+
+    def asks_layers(
+        self, key: str, besides: Optional[tuple[str, str]] = None
+    ) -> bool:
+        """
+        層ごとの測定を頼んだ問いが, どれかのテーマに残っているかを返す関数
+
+        Parameters
+        ----------
+        key: str
+            推論の段階の結果の番号
+        besides: Optional[tuple[str, str]] = None
+            見ない問い (テーマの識別子と問いの識別子)
+
+        Returns
+        ----------
+        asked: bool
+            残っていれば True. 記録を読めないテーマが頼んでいるかは分からないので, その
+            ときも True
+        """
+        for path in self.themes_dir.glob(f"*/{LAYERS_FILE}"):
+            # 消している途中で止まったテーマのフォルダは数えない
+            theme_id = path.parent.name
+            if not ID_PATTERN.fullmatch(theme_id):
+                continue
+            try:
+                items = self.read_layers(theme_id)
+            except ThemeError:
+                return True
+            if any(
+                item.id == key and (theme_id, item.question) != besides
+                for item in items
+            ):
+                return True
+
+        return False
 
     def drop_first(self, theme_id: str) -> None:
         """

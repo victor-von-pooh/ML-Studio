@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
 from ml_studio.theme_kept import unkeepable_text
+from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
     KEPT_UNMEASURED,
     Measures,
@@ -158,6 +159,16 @@ FIELD_LABELS = {
     "carries": "次の問いに引き継ぐモデル",
     "previous": "見ていた前のモデル",
     "revision": "見ていたテーマのバージョン",
+    "model": "測るモデル",
+    "model.name": "公開のモデルの名前",
+    "model.revision": "公開のモデルの版",
+    "model.bundle": "推論パッケージの識別子",
+    "target": "読み取る答えの列",
+    "positive": "当てたいクラス",
+    "id_column": "件を見分ける列",
+    "group_column": "まとまりの列",
+    "untrained": "重みが乱数のモデルも測るか",
+    "limit": "測る件数の上限",
 }
 
 # 中に項目のまとまりを持つ項目と, 中の項目の呼び方の前に付ける言葉
@@ -942,6 +953,7 @@ def add_theme_routes(
     problems: ThemeProblems,
     store: ThemeStore,
     measures: Measures,
+    layers: Layers,
 ) -> None:
     """
     テーマの API をホームと問題のページの API に足す関数
@@ -959,6 +971,8 @@ def add_theme_routes(
         テーマの記録
     measures: Measures
         前のモデルと同じ行で測った結果を受け取るもの
+    layers: Layers
+        問いのために, モデルの層ごとに測ってもらうもの
 
     Returns
     ----------
@@ -1140,11 +1154,13 @@ def add_theme_routes(
         found = await run_in_threadpool(store.read, theme_id)
         check_seen(found, revision)
         remove = functools.partial(store.delete, theme_id, revision)
+        measured = await layers.keys(theme_id)
         if found.theme is None:
             await run_in_threadpool(remove)
         else:
             gone = [item.problem for item in found.theme.questions]
             await problems.detach(found.theme, gone, remove)
+        await layers.release(measured)
 
         return {"id": theme_id}
 
@@ -1336,6 +1352,7 @@ def add_theme_routes(
                 store.delete_question, theme_id, question_id, revision
             ),
         )
+        await layers.forget(theme_id, question_id)
         view = await read_view(problems, stored)
 
         return view
@@ -1375,6 +1392,7 @@ def add_theme_routes(
         if question.problem is not None and question.evaluation is None:
             raise ThemeError(409, UNSETTLED)
         await check_evidence(problems, question, body.evidence)
+        await layers.check(theme_id, question, body.evidence)
         # 問題の無い問いには, 元にする推論の結果が無い
         needs_line = True
         carried = carried_record(
@@ -1439,6 +1457,7 @@ def add_theme_routes(
         question = get_question(open_theme(found, body.revision), question_id)
         if body.conclusion is not None:
             await check_evidence(problems, question, body.conclusion.evidence)
+            await layers.check(theme_id, question, body.conclusion.evidence)
             if body.conclusion.carries is not None:
                 raise ThemeError(400, NO_NEW)
         answered = await run_in_threadpool(

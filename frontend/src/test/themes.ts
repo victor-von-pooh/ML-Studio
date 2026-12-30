@@ -148,6 +148,7 @@ export const tableOf = (changed: Partial<Numbers> = {}): Numbers => ({
 export const layerSourceOf = (changed: Partial<LayerSource> = {}): LayerSource => ({
   id: 'a'.repeat(32),
   model: {
+    kind: 'audio',
     name: 'someone/speech',
     revision: 'main',
     commit: 'c0ffee1234567',

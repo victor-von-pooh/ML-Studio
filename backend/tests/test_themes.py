@@ -52,7 +52,7 @@ class Themes:
 
     def __init__(self, directory: Path):
         # 保存場所, 今ある問題 (識別子から名前), 段階が答えるか, 推論の結果の
-        # 判定の色
+        # 判定の色と, 推論の段階の代わり (ほかのテストが API を足す)
         self.directory = directory
         self.problems = {PROBLEM: "需要の予測", OTHER: "発注の量"}
         self.down = False
@@ -94,6 +94,7 @@ class Themes:
                 }
             ]
 
+        self.infer = infer
         apis = {"problem": stage, "infer": infer}
         self.client = TestClient(create_studio_api(apis, themes_dir=directory))
 
@@ -2503,8 +2504,9 @@ def test_shell_themes(
         and (route.path.startswith("/themes") or "answer" in route.path)
         for method in route.methods or ()
     ]
-    # テーマの API が 15, 問題の答えを読むものと確定するものが 2
-    assert len(routes) == 17
+    # テーマの API が 15, 層ごとの測定の API が 4, 問題の答えを読むものと確定するもの
+    # が 2
+    assert len(routes) == 21
     for method, path in routes:
         for headers in ({}, {"x-studio-token": MOBILE_TOKEN}):
             refused = client.request(

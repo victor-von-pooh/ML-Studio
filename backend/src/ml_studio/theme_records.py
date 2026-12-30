@@ -658,8 +658,10 @@ class NumberRow(Record):
 # 層ごとに測ったモデル. 公開のモデルなら name (Hugging Face の名前か, 保存した場所),
 # revision (版), commit (読んだ重みの, 配布元での変更の番号. 分からなければ None). 推
 # 論パッケージなら bundle (識別子) と, title (測ったときの名前. 消した後も, どのモデル
-# だったかを読めるように残す)
+# だったかを読めるように残す). kind は公開のモデルに渡したデータの種類 (推論の段階が
+# 返さなければ None)
 class LayerModel(Record):
+    kind: Optional[Literal["audio", "image", "text"]] = None
     name: OptionalText = None
     revision: OptionalText = None
     commit: OptionalText = None
@@ -1239,6 +1241,48 @@ class TrialInput(Record):
     line: Optional[Number] = None
     margin: Optional[Margin] = None
     environment: Optional[Literal["previous", "own"]] = None
+
+
+# 層ごとに測ってもらうモデル. 公開のモデルなら name (Hugging Face の名前か, 保存した場
+# 所) と revision (版), 推論パッケージなら bundle (識別子). どちらか 1 つかと, 今ある
+# かは, 測る推論の段階が確かめる
+class AskedModel(Record):
+    name: OptionalText = None
+    revision: OptionalText = None
+    bundle: Optional[Identifier] = None
+
+
+# モデルの層ごとに測ってもらうときに送る項目. data は評価のデータ, metric は測る項目,
+# target は層から読み取る答えの列, positive は当てたいクラス (クラスを 1 つ選ぶ項目だ
+# け), id_column は件を見分ける列, group_column は組に分けるときに離さないまとまりの
+# 列, untrained は比べる相手として重みが乱数の同じモデルも測るか, limit は測る件数の
+# 上限. 書かない項目は, 推論の段階が決める. データの列とクラスの名前は空白で始まること
+# があり, 除くと見つからなくなるので, 前後の空白を除かない
+class LayersInput(Record):
+    model_config = ConfigDict(str_strip_whitespace=False, allow_inf_nan=False)
+
+    model: AskedModel
+    data: EvaluationData
+    metric: Item
+    target: Annotated[str, Field(pattern=r"\S", max_length=MAX_TEXT_CHARS)]
+    positive: OptionalText = None
+    id_column: OptionalText = None
+    group_column: OptionalText = None
+    untrained: bool = True
+    limit: Optional[RowCount] = None
+
+
+# どの問いで, 層ごとの何の測定を頼んだか (layers.json の中身). id は推論の段階の結果の
+# 番号. 測った結果そのものは推論の段階に残る
+class AskedLayers(Record):
+    question: str
+    id: Identifier
+    asked_at: AwareDatetime
+    asked: LayersInput
+
+
+class LayersFile(Record):
+    items: list[AskedLayers] = []
 
 
 # まだテーマに付いていない問題を測るために, 先に取り分けた行 (first.json の中身).

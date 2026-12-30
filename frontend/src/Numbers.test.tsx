@@ -605,7 +605,14 @@ describe('数の表を見る', () => {
     // 選ぶ層の無い, 比べる相手の表と, 使う人が書いた表には出さない
     expect(show(baselineOf())).toEqual(['layers'])
     expect(show(tableOf())).toEqual(['manual'])
-    const model = { name: '/models/a', revision: null, commit: null, bundle: null, title: null }
+    const model = {
+      kind: null,
+      name: '/models/a',
+      revision: null,
+      commit: null,
+      bundle: null,
+      title: null,
+    }
     const local = show(layersOf({ model, best: null, even: [] }))
     expect(local[0]).toBe('測ったモデル: /models/a')
     expect(local.join('')).not.toContain('一番良い層')
