@@ -1695,8 +1695,6 @@ name = "ml-found"
 version = "0.1.0"
 source = { editable = "../ML-Dashboard/ML-Found" }
 dependencies = [
-    { name = "contourpy", version = "1.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "contourpy", version = "1.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1709,7 +1707,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "contourpy" },
     { name = "diffusers", marker = "extra == 'diffusers'", specifier = ">=0.30" },
     { name = "gymnasium", marker = "extra == 'mujoco'", specifier = ">=1.0" },
     { name = "gymnasium", marker = "extra == 'rl'", specifier = ">=1.0" },
@@ -1764,6 +1761,8 @@ name = "ml-modelcontrol"
 version = "0.1.0"
 source = { editable = "../ML-CreateArchitecture/ML-ModelControl" }
 dependencies = [
+    { name = "contourpy", version = "1.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "contourpy", version = "1.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyyaml" },
@@ -1782,6 +1781,7 @@ huggingface = [
 
 [package.metadata]
 requires-dist = [
+    { name = "contourpy" },
     { name = "diffusers", marker = "extra == 'diffusers'", specifier = ">=0.30" },
     { name = "einops", marker = "extra == 'einops'", specifier = ">=0.8" },
     { name = "kornia", marker = "extra == 'kornia'", specifier = ">=0.7" },
