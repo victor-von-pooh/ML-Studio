@@ -27,12 +27,14 @@ from ml_studio.theme_reports import (
     NO_GAP,
     PREVIOUS_LEARNED,
     SHARED_DOUBT,
+    SIMPLE_LATER,
     SIMPLE_NEXT,
     STRICT_LINE,
     STRICTER_LINE,
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
     UNCOMPARED,
+    UNKNOWN_CURRENT,
     UNKNOWN_SIMPLE,
     careful_reply,
     gap_text,
@@ -937,6 +939,81 @@ def test_restored_answer() -> None:
         unknown = {**alone, "level": "unknown", "reasons": [first, last]}
         found = careful_reply({**reply, **seen, "answer": unknown}, own)
         assert found["answer"]["reasons"] == [first, last + SIMPLE_NEXT[last]]
+
+
+def test_replaced_against_current() -> None:
+    """
+    線が無いとき, 替えた相手と今のやり方の差で決め, 差を求められなければ言い切ら
+    ないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    counts = {"form": "rate", "count": 60, "groups": 60, "reason": None}
+    main = {**RECALL, **counts, "low": 0.6, "high": 0.8}
+    rival = {**main, "value": 0.2, "low": 0.1, "high": 0.3}
+    subject = {"kind": "simple", "name": "平均"}
+    good = {
+        "kind": "usable",
+        "level": "good",
+        "label": "使ってよい",
+        "reasons": [BEATS_CURRENT],
+        "missing": [],
+        "limits": [],
+    }
+
+    def answer_of(
+        gap: dict[str, Any],
+        side: str = "reached",
+        reason: str = BEATS_CURRENT,
+        line: Optional[float] = None,
+    ) -> Any:
+        """今のやり方との差を渡して, 決め直した答えを返す関数"""
+        reply: dict[str, Any] = {
+            "measurement": {
+                "learned_checked": True,
+                "metrics": [main],
+                "unit": "行",
+            },
+            "simple": {
+                "measurement": {"subject": subject, "metrics": [rival]}
+            },
+            "current": {"measurement": {"metrics": [main]}},
+            EDGE_KEY: {
+                "side": side,
+                "reason": None,
+                "replaced": True,
+                "current": gap,
+            },
+            "answer": {**good, "reasons": [reason]},
+        }
+        return careful_reply(reply, line)["answer"]
+
+    # 差を求められなければ, 理由か, もう一度測ることを伝える
+    unknown = {"side": None, "better": None, "reason": None}
+    for reason, told in ((None, SIMPLE_LATER), ("同じ行がありません。",) * 2):
+        found = answer_of({**unknown, "reason": reason})
+        assert found["level"] == "unclear" and found["label"] == "条件付き"
+        words = UNKNOWN_CURRENT.format("平均", told)
+        assert found["reasons"] == [BEATS_CURRENT, words]
+
+    # はっきりしないことは, 簡単なやり方よりはっきり良いときだけ限界に残す
+    near = {"side": "unsure", "better": False, "reason": None}
+    assert answer_of(near)["limits"] == [SIMPLE_UNSURE]
+    assert answer_of(near)["level"] == "good"
+    found = answer_of(near, "unsure")
+    assert found["level"] == "unclear" and found["limits"] == []
+    # 線で決めた答えでは, 今のやり方との差ではなく, 相手の幅が線をまたぐかで決める
+    for line, limits in ((0.25, [SIMPLE_UNSURE]), (0.5, [])):
+        found = answer_of(near, reason=REACHED, line=line)
+        assert found["limits"] == limits
+    # 今のやり方より良いと言えていない答えには足さない
+    assert answer_of(near, reason="ほかの理由。")["limits"] == []
 
 
 def test_careful_choice() -> None:

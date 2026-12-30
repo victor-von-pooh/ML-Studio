@@ -2,29 +2,36 @@
 何も学ばなくても出せる答えよりはっきり良いときだけ, 「使ってよい」と答えることのテスト
 """
 
-from collections.abc import Iterator
+import asyncio
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
+import ml_quest
 import pytest
 from ml_quest.conclusion import (
     BEATS_SIMPLE,
     BEHIND_CURRENT,
     GUARD_MISSED,
     REACHED,
+    SIMPLE_BEATS_CURRENT,
     SIMPLE_NEAR,
+    SIMPLE_NEAR_CURRENT,
     SIMPLE_REACHED,
+    SIMPLE_UNSURE,
     WIDE_DIFFERENCE,
 )
 from test_measure_reviews import Reviewing
 from test_measures import HELD, NEW_BUNDLE, hits_of
 
+from ml_studio.stages import StageError
 from ml_studio.theme_reports import (
     ADD_GUARD,
     EVEN_SIMPLE,
     FULL_RECALL,
     RAISE_GUARD,
     SIMPLE_LATER,
+    SIMPLE_NEXT,
     UNKNOWN_SIMPLE,
     UNLINED,
 )
@@ -33,7 +40,9 @@ from ml_studio.theme_rivals import (
     CHANCE_NAME,
     NO_RIVAL,
     Edge,
+    current_gap,
     harder,
+    with_edge,
 )
 
 # テストの代わりの推論の段階が測る, 簡単なやり方の名前
@@ -503,6 +512,179 @@ def test_behind_current(answers: Reviewing) -> None:
     hits["simple"] = hits_of(78)
     verdict, words = look(answers, problem, None)
     assert verdict == "unclear" and "ただし" in words
+
+
+@pytest.mark.parametrize(
+    ("current", "verdict", "words", "limited"),
+    [
+        # 今のやり方の precision は 0.22, 0.38, 0.45, 0.67. いつも当たりを返す
+        # やり方は 0.4
+        (30, "unclear", SIMPLE_BEATS_CURRENT, False),
+        (48, "unclear", SIMPLE_NEAR_CURRENT, False),
+        (55, "good", None, True),
+        (75, "good", None, False),
+    ],
+)
+def test_rival_beats_current(
+    answers: Reviewing,
+    current: int,
+    verdict: str,
+    words: Optional[str],
+    limited: bool,
+) -> None:
+    """
+    線が無いとき, 替えた相手の値が今のやり方より良ければ条件付きにし, 線があれば答
+    えが変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Reviewing
+        利用者
+    current: int
+        今のやり方が当てた行の数
+    verdict: str
+        先に選んでおくはずの答え
+    words: Optional[str]
+        答えの理由に足すはずの文. 足さなければ None
+    limited: bool
+        はっきりしないことを限界に残すはずか
+
+    Returns
+    ----------
+    None
+    """
+    answers.meter.actual = ACTUAL
+    answers.meter.hits["simple"] = [1 - actual for actual in ACTUAL]
+    answers.meter.hits["current"] = hits_of(current)
+    answers.meter.hits[NEW_BUNDLE] = hits_of(HELD)
+    problem = answers.start({"name": "precision", "better": "higher"})
+    found = answers.measured(problem)["draft"]
+    assert found["verdict"] == verdict
+    assert (SIMPLE_UNSURE in found["limits"]) == limited
+    if words is None:
+        assert "ただし" not in found["answer"]
+    else:
+        assert words + SIMPLE_NEXT[words] in found["answer"]
+
+    # 線を決めていれば, 今のやり方では決めない
+    assert look(answers, problem, 0.7)[0] == "good"
+
+
+def rows_of(
+    name: str, hits: Sequence[int], better: str = "higher"
+) -> dict[str, Any]:
+    """
+    当たった割合を測った結果を作る関数
+
+    Parameters
+    ----------
+    name: str
+        結果の番号
+    hits: Sequence[int]
+        行ごとの当たり
+    better: str = "higher"
+        測る項目の向き
+
+    Returns
+    ----------
+    found: dict[str, Any]
+        ml_quest.measured の値に, 番号を足したもの
+    """
+    evaluation = {
+        "id": "e",
+        "method": "fixed",
+        "metric": {"name": "accuracy", "better": better},
+        "guards": [],
+    }
+    rows = [
+        {"id": str(index), "values": {"accuracy": [hit, 1]}}
+        for index, hit in enumerate(hits)
+    ]
+    subject = {"kind": "simple", "name": name}
+    found = ml_quest.measured(
+        evaluation, subject, rows, "行", "2026-11-03T10:00:00+09:00", "1"
+    )
+
+    return {**found, "id": name}
+
+
+def test_current_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    替えた相手と今のやり方を, モデルを測った行だけで比べ, 比べられなければ理由を残
+    すことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    class Stage:
+        """番号から測った結果を返す, 推論の段階の代わり"""
+
+        def __init__(self, *found: dict[str, Any]) -> None:
+            self.found = {f"/measurements/{one['id']}": one for one in found}
+
+        async def get(self, stage: str, path: str) -> Any:
+            if path not in self.found:
+                raise StageError("ありません", 404)
+            return self.found[path]
+
+    # モデルが学習に使った後半の行では, 今のやり方のほうが良い
+    model = rows_of("model", [1] * 50)
+    rival = rows_of("rival", [1] * 40 + [0] * 60)
+    current = rows_of("current", [0] * 45 + [1] * 55)
+    reply = {
+        "measurement": {"id": "model"},
+        "current": {"measurement": {"id": "current"}},
+    }
+
+    def gap_of(*found: dict[str, Any], asked: Any = reply) -> Any:
+        """比べた結果を読む関数"""
+        stage: Any = Stage(*found)
+        other = found[1] if len(found) > 1 else {"id": "rival"}
+        # 期間で測った相手には, 1 件ごとの数が付いていない
+        for one in (other, {"id": other["id"]}):
+            value = asyncio.run(current_gap(stage, asked, one))
+        return value
+
+    good = {"side": "reached", "better": True, "reason": None}
+    assert gap_of(model, rival, current) == good
+    low = [
+        rows_of(
+            one["id"],
+            [int(item["values"]["accuracy"][0]) for item in one["items"]],
+            "lower",
+        )
+        for one in (model, rival, current)
+    ]
+    assert gap_of(*low) == {**good, "side": "missed", "better": False}
+    same = rows_of("rival", [0] * 45 + [1] * 5)
+    assert gap_of(model, same, current)["better"] is False
+
+    # 比べた後の返事には, 1 件ごとの数を残さない
+    async def hardest(*asked: Any) -> Edge:
+        """替える相手を返す関数"""
+        return Edge("reached", rival)
+
+    monkeypatch.setattr("ml_studio.theme_rivals.hardest_edge", hardest)
+    stage: Any = Stage(model, rival, current)
+    added = asyncio.run(with_edge(stage, reply, "", {}, 1.0))
+    assert added["edge"]["current"] == good and added["edge"]["replaced"]
+    assert added["simple"]["measurement"]["id"] == "rival"
+    assert "items" not in added["simple"]["measurement"]
+
+    # 測っていなければ何も言わず, 読めないか, 同じ行が無ければ, 分からないと残す
+    assert gap_of(model, rival, asked={**reply, "current": None}) is None
+    unknown = {"side": None, "better": None, "reason": None}
+    assert gap_of(model, rival) == unknown
+    apart = {**current, "items": current["items"][50:]}
+    found = gap_of(model, rival, apart)
+    assert found["better"] is None and found["reason"]
 
 
 def test_harder() -> None:

@@ -24,6 +24,7 @@ from typing import Any, NamedTuple, Optional
 
 from ml_quest import METRIC_NAMES, USABLE_NAMES, Interval
 from ml_quest.conclusion import (
+    BEATS_CURRENT,
     BEATS_SIMPLE,
     BETTER,
     LOSES_SIMPLE,
@@ -71,7 +72,7 @@ from ml_studio.theme_results import (
     level_of,
     rows_name,
 )
-from ml_studio.theme_rivals import CHANCE_METRIC, EDGE_KEY
+from ml_studio.theme_rivals import CHANCE_METRIC, CURRENT_KEY, EDGE_KEY
 from ml_studio.theme_settings import SETTINGS_KEY
 from ml_studio.theme_units import ROWS, reply_unit, worded
 from ml_studio.theme_widths import PLAIN_KEY
@@ -286,6 +287,7 @@ CHANCE_SIMPLE = (
 )
 UNKNOWN_SIMPLE = "ただし、簡単なやり方と同じ行で比べられていません。{}"
 SIMPLE_LATER = "しばらくしてから、もう一度測ってください。"
+UNKNOWN_CURRENT = "ただし、簡単なやり方（{}）が今のやり方より良いかを、確かめられていません。{}"
 
 # 測れない行を外して測ったので, 「使ってよい」とは答えないことの文と, 次にすること.
 # 初めは偏りを確かめられないときで, 次は残った行がやさしい行に偏っているとき
@@ -1419,7 +1421,37 @@ def simple_doubt(
         words = BEHIND_SIMPLE if side == "missed" else even
         return words.format(reply["simple"]["measurement"]["subject"]["name"])
 
-    return None if line is None else rival_words(reply, line)
+    return current_words(reply) if line is None else rival_words(reply, line)
+
+
+def current_words(reply: Mapping[str, Any]) -> Optional[str]:
+    """
+    替えた簡単なやり方の値が, 今のやり方より良いときの文を返す関数
+
+    推論の段階 (ML-Quest の judge_current) と同じく, 良いかは値で決め, 幅では文だけ
+    を変える
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事に, with_edge で比べた結果を足したもの
+
+    Returns
+    ----------
+    words: Optional[str]
+        文. 相手を替えていないか, 今のやり方が無いか, 値が良くなければ None
+    """
+    gap = mapping(mapping(reply.get(EDGE_KEY)).get(CURRENT_KEY))
+    if not gap:
+        return None
+    if gap["better"] is None:
+        name = reply["simple"]["measurement"]["subject"]["name"]
+        return UNKNOWN_CURRENT.format(name, gap["reason"] or SIMPLE_LATER)
+    if not gap["better"]:
+        return None
+    sure = gap["side"] == "reached"
+
+    return str(SIMPLE_BEATS_CURRENT if sure else SIMPLE_NEAR_CURRENT)
 
 
 def left_doubt(
@@ -1601,13 +1633,15 @@ def compared_answer(
     ]
     if answer["level"] == "unclear" and reasons != answer["reasons"]:
         answer.update(level="good", label=USABLE_NAMES["good"])
-    if (
-        line is not None
-        and REACHED in reasons
-        and reply[EDGE_KEY]["side"] == "reached"
-        and rival_side(reply, line) == "unsure"
-        and rival_words(reply, line) is None
-    ):
+    # 値では届いていないが, はっきりとは言えない
+    if line is None:
+        gap = mapping(edge.get(CURRENT_KEY))
+        unsure = BEATS_CURRENT in reasons and gap.get("side") == "unsure"
+        near = current_words(reply)
+    else:
+        unsure = REACHED in reasons and rival_side(reply, line) == "unsure"
+        near = rival_words(reply, line)
+    if unsure and near is None and edge.get("side") == "reached":
         limits.append(SIMPLE_UNSURE)
     answer.update(reasons=reasons, limits=limits)
 

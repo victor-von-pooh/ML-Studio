@@ -59,8 +59,10 @@ CHANCE_NAME = "同じ割合で、でたらめに「当たり」を返すモデ�
 # どのやり方も守る線を守れず, 比べる相手がいないことの文
 NO_RIVAL = "守る線を守れないので、比べる相手から外しました。"
 
-# 比べた結果の, 測った結果に足す項目の名前
+# 比べた結果の, 測った結果に足す項目の名前と, その中の, 替えた相手と今のやり方の
+# 差の名前
 EDGE_KEY = "edge"
+CURRENT_KEY = "current"
 
 # やり方が 3 つあるときに, どの差を採るかの順 (言い切れないものほど先)
 SIDE_ORDER = (None, "missed", "unsure", "reached")
@@ -271,7 +273,8 @@ async def positive_edges(
     Returns
     ----------
     edges: list[Edge]
-        守る線を守れるやり方ごとの, 比べた結果
+        守る線を守れるやり方ごとの, 比べた結果. 推論の段階に残らない結果なので, 1
+        件ごとの数も入れたまま返す
 
     Raises
     ----------
@@ -296,7 +299,6 @@ async def positive_edges(
         gap = widened_gap(
             content, rival, main["name"], main["form"], spread.parts()
         )
-        rival.pop("items")
         rival.update(id=f"{number}-simple-{index}", notes=[])
         side = str(difference_side(gap, main["better"]))
         edges.append(Edge(side, rival, gap=gap_view(gap)))
@@ -594,6 +596,72 @@ async def hardest_edge(
     return edge
 
 
+async def current_gap(
+    stages: StageClient, reply: Mapping[str, Any], rival: Mapping[str, Any]
+) -> Optional[dict[str, Any]]:
+    """
+    替えた簡単なやり方と今のやり方の差を, モデルと同じ行で求める関数
+
+    推論の段階は, 自分で選んだやり方だけを今のやり方と比べる. 使ってよい線が無い
+    ときの答えは, 簡単なやり方でも今のやり方より良くなるかで変わる
+
+    Parameters
+    ----------
+    stages: StageClient
+        段階の API を呼ぶもの
+    reply: Mapping[str, Any]
+        測る API の返事
+    rival: Mapping[str, Any]
+        替えた相手の測った結果 (1 件ごとの数が無ければ, 番号で読む)
+
+    Returns
+    ----------
+    gap: Optional[dict[str, Any]]
+        side (difference_side の値), better (値が今のやり方より良いか), reason
+        (差を求められない理由). 差を求められなければ side と better は None. 今
+        のやり方を測っていなければ, 全体が None
+    """
+    current = mapping(mapping(reply.get("current")).get("measurement"))
+    if not current:
+        return None
+    unknown = {"side": None, "better": None, "reason": None}
+    try:
+        content, first, second = [
+            one
+            if "items" in one
+            else mapping(
+                await stages.get("infer", f"/measurements/{one['id']}")
+            )
+            for one in (reply["measurement"], rival, current)
+        ]
+        # 今のやり方は, 学習に使った行でも測ってある
+        names = {item["id"] for item in content["items"]}
+        first, second = [
+            {
+                **one,
+                "items": [
+                    item for item in one["items"] if item["id"] in names
+                ],
+            }
+            for one in (first, second)
+        ]
+        main = content["metrics"][0]
+        gap = ml_quest.difference(first, second, main["name"], main["form"])
+    except (KeyError, StageError, ValueError) as error:
+        LOGGER.warning("今のやり方と比べられません: %r", error)
+        return unknown
+    if gap.value is None:
+        return {**unknown, "reason": gap.reason}
+    sign = 1 if main["better"] == "higher" else -1
+    found = {
+        "side": str(difference_side(gap, main["better"])),
+        "better": sign * gap.value > 0,
+        "reason": None,
+    }
+
+    return found
+
+
 async def with_edge(
     stages: StageClient,
     reply: Mapping[str, Any],
@@ -625,7 +693,8 @@ async def with_edge(
     added: dict[str, Any]
         edge に side と reason と gap (Edge の値) と, 比べた相手を替えたかの replaced
         を足した返事. 推論の段階が選んだやり方が守る線を守れないか, ほかのやり
-        方のほうが手強ければ, simple もその結果に替える
+        方のほうが手強ければ, simple もその結果に替え, edge に今のやり方との差
+        (current_gap の値) を足す
     """
     simple = mapping(reply.get("simple"))
     chosen = simple.get("measurement")
@@ -648,9 +717,12 @@ async def with_edge(
             "replaced": replaced,
         },
     }
-    if replaced:
-        reason = None if edge.rival else NO_RIVAL
-        rival = {"measurement": edge.rival, "reason": reason}
-        added["simple"] = {**simple, **rival}
+    if replaced and edge.rival is None:
+        added["simple"] = {**simple, "measurement": None, "reason": NO_RIVAL}
+    elif replaced:
+        rival = dict(mapping(edge.rival))
+        added[EDGE_KEY][CURRENT_KEY] = await current_gap(stages, reply, rival)
+        rival.pop("items", None)
+        added["simple"] = {**simple, "measurement": rival, "reason": None}
 
     return added
