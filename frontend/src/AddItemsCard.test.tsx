@@ -431,6 +431,7 @@ describe('頼む内容', () => {
     })
     for (const value of ['cp932', ''])
       fireEvent.change(screen.getByRole('combobox', { name: '文字コード' }), { target: { value } })
+    expect(screen.getByRole('textbox', { name: 'シート' })).toHaveValue('')
     write(PLACE, '  /data/later.tsv ')
     fireEvent.click(add())
     await waitFor(() => expect(bodies(ITEMS)).toHaveLength(1))
