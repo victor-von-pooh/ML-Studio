@@ -36,7 +36,7 @@ from ml_studio.theme_period import (
     UNVERIFIED_PERIOD,
     WAIT,
 )
-from ml_studio.theme_reports import UNLINED
+from ml_studio.theme_reports import RARE_ERRORS, UNLINED
 from ml_studio.theme_rivals import NO_RIVAL
 from ml_studio.theme_rows import OTHER_METHOD
 from ml_studio.theme_store import ThemeStore
@@ -797,6 +797,28 @@ def test_behind_current(answers: Forecasting) -> None:
     found = answers.first(18)
     assert found["draft"]["verdict"] == "good"
     assert [item for item in found["draft"]["limits"] if "今のやり方" in item]
+
+
+def test_rare_errors(answers: Forecasting) -> None:
+    """
+    誤差で「使ってよい」と答えるときだけ, 大きな外れを見落としているおそれが答えの限
+    界の下書きに入ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Forecasting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    far = answers.first(5)
+    assert far["draft"]["verdict"] == "bad"
+    assert RARE_ERRORS not in far["draft"]["limits"]
+    seen = answers.first(18)
+    assert seen["draft"]["verdict"] == "good"
+    assert RARE_ERRORS in seen["draft"]["limits"]
 
 
 @pytest.mark.parametrize("bundle", ["b-1", NEW_BUNDLE])

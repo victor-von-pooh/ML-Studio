@@ -26,6 +26,7 @@ from ml_studio.theme_reports import (
     NEW_ROWS,
     NO_GAP,
     PREVIOUS_LEARNED,
+    RARE_ERRORS,
     SHARED_DOUBT,
     SIMPLE_LATER,
     SIMPLE_NEXT,
@@ -55,6 +56,9 @@ ACCURACY = {"name": "accuracy", "form": "rate", "better": "higher"}
 RECALL = {"name": "recall", "form": "rate", "better": "higher"}
 LOSS = {"name": "loss", "form": "ratio", "better": "lower"}
 MAE = {"name": "mae", "form": "ratio", "better": "lower"}
+ERROR_RATE = {"name": "error_rate", "form": "rate", "better": "lower"}
+RMSE = {"name": "rmse", "form": "root", "better": "lower"}
+GAIN = {"name": "gain", "form": "ratio", "better": "higher"}
 
 
 def gap_of(
@@ -740,6 +744,59 @@ def test_careful_reply() -> None:
         if expected is not None and not checked:
             expected = {**expected, "limits": [NOT_CHECKED]}
         assert careful_reply(reply, 5.0)["answer"] == expected
+
+
+@pytest.mark.parametrize(
+    ("metrics", "answer", "told"),
+    [
+        ([MAE], {"level": "good"}, True),
+        ([RMSE], {"level": "unclear"}, True),
+        ([LOSS], {"level": "good"}, True),
+        # 1 件の重みに上限がある割合と, 誤差でない項目
+        ([ACCURACY], {"level": "good"}, False),
+        ([ERROR_RATE], {"level": "good"}, False),
+        ([GAIN], {"level": "good"}, False),
+        # 使えると答えていないときと, 選ぶ問い
+        ([MAE], {"level": "bad"}, False),
+        ([MAE], {"level": "unknown"}, False),
+        ([MAE], {"answer": "first"}, False),
+        ([MAE], None, False),
+        # 答えを決めた項目のほかは, 守る線の項目だけを見る
+        ([ACCURACY, MAE], {"level": "good"}, False),
+        ([ACCURACY, {**MAE, "guard": True}], {"level": "good"}, True),
+        ([ACCURACY, {**RECALL, "guard": True}], {"level": "good"}, False),
+    ],
+)
+def test_rare_errors(
+    metrics: list[dict[str, Any]],
+    answer: Optional[dict[str, Any]],
+    told: bool,
+) -> None:
+    """
+    誤差の大きさで「使ってよい」か「条件付き」と答えるときだけ, 大きな外れを見落とし
+    ているおそれを, 表の注意と答えの限界に書くことを確かめる関数
+
+    Parameters
+    ----------
+    metrics: list[dict[str, Any]]
+        測った項目
+    answer: Optional[dict[str, Any]]
+        答え. limits のほか
+    told: bool
+        書くか
+
+    Returns
+    ----------
+    None
+    """
+    entries = [{"guard": False, **metric} for metric in metrics]
+    reply = reply_of(
+        measurement=measurement_of(0.84, 0.8, 0.88, metrics=entries),
+        answer=None if answer is None else {**answer, "limits": []},
+    )
+    notes = [RARE_ERRORS] if told else []
+    assert measured_notes(reply) == notes
+    assert measured_cautions({**reply, "first": True}) == notes
 
 
 def test_restored_answer() -> None:

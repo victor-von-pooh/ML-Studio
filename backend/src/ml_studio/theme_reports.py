@@ -201,6 +201,12 @@ SHARED_GROUPS = (
     "学習に無いまとまりの画像では、値が悪くなったり、2 つのモデルの差が変わったりす"
     "ることがあります。"
 )
+# 1 件の大きさに上限の無い指標で「使ってよい」か「条件付き」と答えるときの注意. 測っ
+# た値からは, 大きな外れが起きうるかを見分けられないので, いつも添える
+RARE_ERRORS = (
+    "誤差の大きさは、たまにしか起きない大きな外れが測ったデータにまだ入っていない"
+    "と、実際より良く見えます。"
+)
 PREVIOUS_AGAIN = (
     "前の問いの問題で、測った結果の注意に書いてある方法で学習し直し、答えを確定し"
     "直すと、比べられます。"
@@ -2285,6 +2291,35 @@ def effect_notes(reply: Mapping[str, Any]) -> list[str]:
     return [worded(note, unit)] if note else []
 
 
+def rare_notes(reply: Mapping[str, Any]) -> list[str]:
+    """
+    たまにしか起きない大きな外れを見落としているおそれの注意を返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    notes: list[str]
+        「使ってよいか」に使えると答えていて, 答えを決めた項目か守る線の項目に, 1 件の
+        大きさに上限の無い誤差があれば注意が 1 つ. 無ければ空
+    """
+    usable = mapping(reply.get("answer")).get("level") in ("good", "unclear")
+    metrics = reply["measurement"]["metrics"]
+    errors = [
+        entry
+        for index, entry in enumerate(metrics)
+        if (index == 0 or entry["guard"])
+        and entry["better"] == "lower"
+        and entry["form"] != RATE_FORM
+    ]
+    notes = [RARE_ERRORS] if usable and errors else []
+
+    return notes
+
+
 def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     """
     測った結果を読むときの注意を集める関数
@@ -2299,8 +2334,9 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
     notes: list[str]
         答えの限界 (答えを求めなかったときは, 新しいモデルを測った結果の限界)
         と, 新しいモデルと差に付いた知らせと, 期間で測ったために気を付けることと,
-        外した行の偏りと, 同じまとまりの画像が学習にもあることと, モデルを並べて選
-        んだために値が良く見えているおそれ (同じ文は 1 つにまとめる)
+        外した行の偏りと, 同じまとまりの画像が学習にもあることと, 大きな外れを見落
+        としているおそれと, モデルを並べて選んだために値が良く見えているおそれ (同じ
+        文は 1 つにまとめる)
     """
     measurement = reply["measurement"]
     answer = mapping(reply.get("answer"))
@@ -2316,6 +2352,7 @@ def measured_notes(reply: Mapping[str, Any]) -> list[str]:
         *learned_notes(reply),
         *effect_notes(reply),
         *([SHARED_GROUPS] if reply.get("shared_groups") else []),
+        *rare_notes(reply),
         *mapping(reply.get(LINEUP_KEY)).get("limits", [])[:1],
     ]
     found = list(dict.fromkeys(notes))
