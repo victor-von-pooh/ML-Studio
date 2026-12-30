@@ -24,6 +24,8 @@ export interface LeftItems {
   key_columns: string[]
   /** 入っていない行の数 */
   count: number
+  /** 足したときのデータの中身の値 (足し直すときに `left_digest` で送る) */
+  digest: string
 }
 
 /** 評価に行を足せるか */
@@ -69,7 +71,15 @@ export interface ItemsBody extends MeasureBody {
   key_columns: string[]
   measurement: string | null
   revision: string | null
+  /**
+   * 外れた行を足し直すなら, その行の `digest`. 中身がこの値と違うデータは, 言い切れていてもいなくても足さない (新しい
+   * データなら null か, 無い)
+   */
+  left_digest?: string | null
 }
+
+/** 足すデータを決める項目 */
+export type ChosenItems = Pick<ItemsBody, 'data' | 'key_columns' | 'left_digest'>
 
 /** `POST /api/studio/problems/{識別子}/evaluation-items` の応答 (数えていない数は null) */
 export interface AddedItems {
@@ -89,8 +99,8 @@ export interface AddedItems {
   /** 足せなかった理由 (足せたら null) */
   reason: string | null
   /**
-   * 1 行も足せなかったときの, 選んだデータの様子. `gone` は見つからないか読めない, `other` は外れた行のあるどのデー
-   * タとも中身が違う, `same` は中身が同じ (足せたか, 外れた行が無ければ null)
+   * 1 行も足せなかったときの, 選んだデータの様子. `gone` は見つからないか読めない, `other` は前に足したときと中身が
+   * 違う, `same` は中身が同じ (足せたか, 比べるものが無ければ null). 新しいデータは, 外れた行のある全てのデータと比べる
    */
   source: 'gone' | 'other' | 'same' | null
   /** 次に送るテーマのバージョン (テーマに付いていなければ null) */
@@ -110,26 +120,23 @@ export interface ItemsForm {
  *
  * @param source - 測った結果を重ねた, 画面の元の値
  * @param form - 答えの欄の値
- * @param data - 足すデータと, 同じ人や物を表す列
+ * @param items - 足すデータと, 同じ人や物を表す列と, 足し直すなら, どの外れた行か
  */
 export const itemsBody = (
   source: AnswerSource,
   form: AnswerForm,
-  { data, key_columns }: Pick<ItemsBody, 'data' | 'key_columns'>,
+  { data, key_columns, left_digest = null }: ChosenItems,
 ): ItemsBody => ({
   ...measureBody(source, form),
   data,
   key_columns,
+  left_digest,
   measurement: source.measurement ?? null,
   revision: source.theme?.revision ?? null,
 })
 
 /** 足すデータの欄を, 送る形にする (書いていない設定は送らない) */
-export const writtenItems = ({
-  source,
-  keyColumns,
-  options,
-}: ItemsForm): Pick<ItemsBody, 'data' | 'key_columns'> => ({
+export const writtenItems = ({ source, keyColumns, options }: ItemsForm): ChosenItems => ({
   data: {
     source: source.trim(),
     options: Object.fromEntries(Object.entries(options).filter(([, value]) => value !== '')),
@@ -186,8 +193,8 @@ export const optionFields = (unit: Unit, pair: boolean): readonly OptionField[] 
 /** 行を足す囲みの見出し (答えの囲みからも, この名前で指す) */
 export const addItemsTitle = (unit: Unit) => `${nounOf(unit)}を足して測り直す`
 
-/** 足す数の目安を求めている様子 (`failed` は返事が無い) */
-export type Estimate = Needed | 'waiting' | 'failed'
+/** 足す数の目安を求めている様子 (`stale` は, 見ていた結果が今のものでないと断られた, `failed` は返事が無い) */
+export type Estimate = Needed | 'waiting' | 'stale' | 'failed'
 
 /**
  * 足す数の目安の文 (言い切れるとは約束しない)
@@ -203,6 +210,8 @@ export function neededText(
 ): string {
   const noun = nounOf(unit)
   if (estimate === 'waiting') return '足す数の目安を、見積もっています。'
+  if (estimate === 'stale')
+    return '見ていた結果が、変わっているかもしれません。新しい結果を読むと、足す数の目安も見積もります。'
   if (estimate !== 'failed' && estimate.rows !== null)
     return `足す数の目安は、あと ${countText(estimate.rows, unit)}ほどです。足した${noun}でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。`
   if (estimate === 'failed' || !estimate.small)
@@ -230,7 +239,8 @@ export function marginState(
 }
 
 /**
- * 足す数の目安を頼む. 測った結果を出し終えてから頼み, 線や問い方が替わったら, 前の頼みの返事は使わない
+ * 足す数の目安を頼む. 測った結果を出し終えてから頼み, 線や問い方が替わったら, 前の頼みの返事は使わない. ほかの画面で
+ * 行を足した後に, 見ている結果と合わない目安を出さないように, 見ている結果の番号も送る
  *
  * @param project - 問題の識別子
  * @param source - 測った結果を重ねた, 画面の元の値
@@ -243,19 +253,26 @@ export function useEstimate(
   form: AnswerForm,
   { measured, waiting }: Measuring,
 ): Estimate {
-  const body = JSON.stringify(measureBody(source, form))
-  const asked = measured?.growth && !waiting ? JSON.stringify([body, measured.measurement]) : null
+  const asked =
+    measured?.growth && !waiting
+      ? JSON.stringify({ ...measureBody(source, form), measurement: measured.measurement })
+      : null
   const [found, setFound] = useState<{ asked: string; estimate: Estimate } | null>(null)
   useEffect(() => {
     if (asked === null) return
     const controller = new AbortController()
     const path = `/problems/${encodeURIComponent(project)}/needed-items`
-    void callStudio<Needed>('POST', path, JSON.parse(body), controller.signal).then((reply) => {
-      if (!controller.signal.aborted)
-        setFound({ asked, estimate: reply.ok ? reply.body : 'failed' })
+    void callStudio<Needed>('POST', path, JSON.parse(asked), controller.signal).then((reply) => {
+      if (controller.signal.aborted) return
+      if (reply.ok) setFound({ asked, estimate: reply.body })
+      else setFound({ asked, estimate: reply.status === 409 ? 'stale' : 'failed' })
     })
-    return () => controller.abort()
-  }, [project, asked, body])
+    return () => {
+      controller.abort()
+      // 結果を読み直して同じ番号に戻っても, 前の返事を出さずに求め直す
+      setFound(null)
+    }
+  }, [project, asked])
   return found !== null && found.asked === asked ? found.estimate : 'waiting'
 }
 
@@ -268,21 +285,30 @@ export const addedText = ({ added, unit }: AddedItems): string =>
 /** 選んだ場所のデータが, 外れた行を足したときのものでないか (見つからないか, 中身が違う) */
 export const isMoved = ({ source }: AddedItems): boolean => source === 'gone' || source === 'other'
 
+/** 送った頼み */
+export interface Order {
+  body: ItemsBody
+  /** 頼む前の評価に入っていた, 後から足した行の数 (分からなければ null) */
+  rows: number | null
+}
+
 /** 送った頼みを残す localStorage の鍵 */
 const orderKey = (project: string) => `studio-adding:${project}`
 
 /** 返事をまだ受け取っていない頼みを読む (無いか, 読めなければ null) */
-export function readOrder(project: string): ItemsBody | null {
+export function readOrder(project: string): Order | null {
   try {
     const saved: unknown = JSON.parse(readStorage(orderKey(project)) ?? 'null')
-    if (typeof saved !== 'object' || saved === null || !('data' in saved)) return null
-    return saved as ItemsBody
+    if (typeof saved !== 'object' || saved === null) return null
+    if ('body' in saved) return saved as Order
+    // 送る内容だけを残していた頃の形. 新しいデータを足す頼みとして確かめる
+    return 'data' in saved ? { body: saved as ItemsBody, rows: null } : null
   } catch {
     return null
   }
 }
 
-const writeOrder = (project: string, order: ItemsBody | null) =>
+const writeOrder = (project: string, order: Order | null) =>
   writeStorage(orderKey(project), order === null ? null : JSON.stringify(order))
 
 /** 思ったとおりに進まなかったときの様子 */
@@ -314,9 +340,9 @@ export interface Adding {
   /** 前の頼みで足したかが分からないまま, 新しい結果を読んだか */
   doubtful: boolean
   /** 最後に送ったか, 残してあった頼み (無ければ null) */
-  order: ItemsBody | null
+  order: Order | null
   /** 頼みを送る (`left` は, 前に足して外れた行があるか) */
-  start: (body: ItemsBody, left: boolean) => void
+  start: (order: Order, left: boolean) => void
   /** 足せたか分からない頼みを, もう一度送る */
   again: () => void
   /** 足せたか分からない頼みを, 確かめるのをやめる (足した行は消さない) */
@@ -381,13 +407,13 @@ export function useAdding(project: string, onReload: () => Promise<string | null
     const failure = message === null ? null : ({ kind: 'unread', message } as const)
     setState((before) => ({ ...before, reading: false, renewed: message === null, failure }))
   }
-  const send = async (order: ItemsBody, left: boolean, resent: boolean) => {
+  const send = async (order: Order, left: boolean, resent: boolean) => {
     if (sending.current) return
     sending.current = true
     setState({ ...IDLE, busy: true, order })
     writeOrder(project, order)
     const path = `/problems/${encodeURIComponent(project)}/evaluation-items`
-    const reply = await callStudio<AddedItems>('POST', path, order)
+    const reply = await callStudio<AddedItems>('POST', path, order.body)
     sending.current = false
     // 画面を離れた後の返事は使わない. 頼みは残し, 戻ったときに確かめられるようにする
     if (!alive.current) return
@@ -404,11 +430,11 @@ export function useAdding(project: string, onReload: () => Promise<string | null
     // 選んでいたなら, 何も替わっていないので, 選び直せるようにそのまま残す
     const { added, revision } = reply.body
     const told = (left || resent) && !isMoved(reply.body)
-    if (told || added > 0 || revision !== order.revision) await refresh()
+    if (told || added > 0 || revision !== order.body.revision) await refresh()
   }
   return {
     ...state,
-    start: (body, left) => void send(body, left, false),
+    start: (order, left) => void send(order, left, false),
     again: () => {
       if (state.order !== null) void send(state.order, false, true)
     },

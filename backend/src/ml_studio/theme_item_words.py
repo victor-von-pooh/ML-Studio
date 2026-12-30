@@ -113,6 +113,10 @@ NO_SOURCE = (
     "足すデータのファイルかフォルダが見つからないか、読めません。場所を確かめてくださ"
     "い。"
 )
+OTHER_SOURCE = (
+    "選んだデータは、前に足したときと中身が違います。中身を変えていないデータを選んで"
+    "ください。"
+)
 CHANGED_DATA = (
     "足している間に、足すデータか、モデルの学習に渡したデータが書き換わりました。評価"
     "は元のままです。もう一度足してください。"
@@ -604,6 +608,9 @@ def items_view(before: Before, kind: str) -> dict[str, Any]:
     """
     評価に行を足せるかを, 測った結果と一緒に画面に返す形にする関数
 
+    left の digest は, 前に足したときのデータの中身の値. 足し直すときに left_digest で送
+    ってもらい, 中身が替わっていれば足さない
+
     Parameters
     ----------
     before: Before
@@ -629,6 +636,7 @@ def items_view(before: Before, kind: str) -> dict[str, Any]:
             "data": item.added.source.model_dump(),
             "key_columns": item.added.key_columns,
             "count": item.missing,
+            "digest": item.added.source_digest,
         }
         for item in before.left
         if item.missing

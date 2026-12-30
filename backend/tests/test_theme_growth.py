@@ -16,9 +16,12 @@ from ml_quest.conclusion import NO_LINE, SET_MARGIN, WIDE_GUARD
 from test_answers import PROBLEM
 from test_measures import HELD, hits_of
 from test_theme_added import adding, choosing, starting
+from test_theme_added_again import settle_first
+from test_theme_candidates import Lining, lining
 from test_theme_choices import Choosing, Sorting
 from test_theme_first import Starting
 from test_theme_items import (
+    GATHERED,
     SURE,
     UNSURE,
     ask,
@@ -32,6 +35,7 @@ from test_theme_rows import write_rows
 
 from ml_studio import theme_candidates, theme_growth, theme_rejudge
 from ml_studio.theme_candidates import MORE_ROWS
+from ml_studio.theme_first import Firsts
 from ml_studio.theme_growth import (
     added_rows,
     column_names,
@@ -43,13 +47,15 @@ from ml_studio.theme_growth import (
     other_steps,
     source_state,
 )
+from ml_studio.theme_item_words import NO_SOURCE, OTHER_SOURCE
+from ml_studio.theme_measures import UNKEPT
 from ml_studio.theme_needed import MAX_TIMES, Needed, needed_items
 from ml_studio.theme_records import Evaluation, EvaluationData
 from ml_studio.theme_results import Asked
 from ml_studio.theme_rows import data_digest
 from ml_studio.theme_units import ITEMS, ROWS, worded
 
-__all__ = ["adding", "choosing", "starting"]
+__all__ = ["adding", "choosing", "lining", "starting"]
 
 
 def grouped_by(user: Any, column: str) -> None:
@@ -72,7 +78,13 @@ def grouped_by(user: Any, column: str) -> None:
     user.settings["handoff"] = handoff
 
 
-def estimate(user: Any, problem: str, **asked: Any) -> dict[str, Any]:
+def estimate(
+    user: Any,
+    problem: str,
+    seen: dict[str, Any],
+    status: int = 200,
+    **asked: Any,
+) -> dict[str, Any]:
     """
     足す件数の目安を頼む関数
 
@@ -82,16 +94,21 @@ def estimate(user: Any, problem: str, **asked: Any) -> dict[str, Any]:
         利用者
     problem: str
         問題の識別子
+    seen: dict[str, Any]
+        見ていた測った結果
+    status: int = 200
+        応答の状態
     **asked: Any
-        kind のほかに送る項目
+        kind と measurement のほかに送る項目
 
     Returns
     ----------
     needed: dict[str, Any]
         応答の JSON
     """
-    body = {"kind": "usable", **asked}
-    needed = user.call("POST", f"/problems/{problem}/needed-items", body)
+    body = {"kind": "usable", "measurement": seen["measurement"], **asked}
+    path = f"/problems/{problem}/needed-items"
+    needed = user.call("POST", path, body, status)
 
     return dict(needed)
 
@@ -153,13 +170,16 @@ def test_growth(
     adding.meter.hits["b-2"] = hits_of(62)
     if isinstance(adding, Sorting):
         adding.meter.right["b-2"] = 62
-    asked = {"kind": kind, "line": UNSURE if kind == "usable" else None}
+    asked: dict[str, Any] = {
+        "kind": kind,
+        "line": UNSURE if kind == "usable" else None,
+    }
     seen = adding.measured(second, **asked)
     growth = seen["growth"]
     # 測った結果は, 目安の計算を待たない
     assert asked_rows == []
     known = len(adding.meter.asked)
-    found = estimate(adding, second, **asked)
+    found = estimate(adding, second, seen, **asked)
     assert asked_rows == [HELD]
     # もう測った結果から見積もり, 測り直さない
     assert len(adding.meter.asked) == known
@@ -186,7 +206,7 @@ def test_growth(
     again = adding.measured(second, **asked)
     assert again["items"]["reason"] is None
     assert again["added_rows"] == 40
-    estimate(adding, second, **asked)
+    estimate(adding, second, again, **asked)
     assert asked_rows == [HELD, HELD + 40]
     assert again["growth"]["looks"] == 1
     assert again["growth"]["key_columns"] == keys
@@ -288,13 +308,18 @@ def test_no_growth(choosing: Choosing) -> None:
     second = walk(choosing, None)
     choosing.meter.hits["b-2"] = hits_of(62)
     unknown = {"rows": None, "small": False, "times": MAX_TIMES}
-    assert choosing.measured(second, line=UNSURE)["growth"] is not None
-    assert estimate(choosing, second, line=UNSURE) != unknown
-    for asked in ({"line": SURE}, {"kind": "describe", "line": None}):
+    seen = choosing.measured(second, line=UNSURE)
+    assert seen["growth"] is not None
+    assert estimate(choosing, second, seen, line=UNSURE) != unknown
+    others: list[dict[str, Any]] = [
+        {"line": SURE},
+        {"kind": "describe", "line": None},
+    ]
+    for asked in others:
         seen = choosing.measured(second, **asked)
         assert seen["items"]["reason"] is not None
         assert seen["growth"] is None
-        assert estimate(choosing, second, **asked) == unknown
+        assert estimate(choosing, second, seen, **asked) == unknown
 
 
 @pytest.mark.parametrize(
@@ -337,9 +362,135 @@ def test_growth_without_estimate(
     assert seen["report"]["lead"]
     assert "member_id" in seen["growth"]["columns"]
     with caplog.at_level(logging.ERROR):
-        found = estimate(choosing, second, line=UNSURE)
+        found = estimate(choosing, second, seen, line=UNSURE)
     assert found == {"rows": None, "small": False, "times": MAX_TIMES}
     assert error.__name__ in caplog.text
+
+
+def test_outdated_estimate(choosing: Choosing) -> None:
+    """
+    ほかの画面で行を足した後に, 足す前の結果を見て目安を頼むと, 測り直さずに断り, 新しい
+    結果を見てから頼めば返すことを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(choosing)
+    second = walk(choosing, None)
+    choosing.meter.hits["b-2"] = hits_of(62)
+    asked: dict[str, Any] = {"line": UNSURE}
+    seen = choosing.measured(second, **asked)
+    ask(choosing, second, items_body(choosing, second, seen, gather(choosing)))
+    lengthen(choosing, HELD + 40)
+    known = len(choosing.meter.asked)
+    refused = {"detail": UNKEPT}
+    assert estimate(choosing, second, seen, 409, **asked) == refused
+    assert len(choosing.meter.asked) == known
+    # ほかの画面で測り終えていても, 前の結果を見ている画面には返さない
+    again = choosing.measured(second, **asked)
+    assert again["measurement"] != seen["measurement"]
+    known = len(choosing.meter.asked)
+    assert estimate(choosing, second, seen, 409, **asked) == refused
+    assert estimate(choosing, second, again, **asked)["rows"] is not None
+    assert len(choosing.meter.asked) == known
+    # 番号は省けない (省くと, 古い結果を見ていることに気付けない)
+    path = f"/problems/{second}/needed-items"
+    choosing.call("POST", path, {"kind": "usable", **asked}, 422)
+
+
+@pytest.mark.parametrize("place", ["first", "again"])
+def test_estimate_after_retrain(
+    starting: Starting, place: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習し直した後に, 前の結果を見て目安を頼んでも, 評価に使う行を取り分け直さないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    place: str
+        1 つ目の答えを確定する前 (first) か, 後 (again) か
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    cuts: list[str] = []
+    cut = Firsts.cut
+
+    async def counted(self: Firsts, problem: str, *args: Any) -> Any:
+        cuts.append(problem)
+        return await cut(self, problem, *args)
+
+    asked: dict[str, Any] = {"line": UNSURE}
+    if place == "first":
+        asked["evaluation"] = starting.evaluation()
+    else:
+        settle_first(starting, SURE)
+    seen = starting.measured(PROBLEM, **asked)
+    assert estimate(starting, PROBLEM, seen, **asked)["rows"] is not None
+    monkeypatch.setattr(Firsts, "cut", counted)
+    starting.retrain(1)
+    starting.registered = ["r-2"]
+    known = len(starting.meter.asked)
+    refused = estimate(starting, PROBLEM, seen, 409, **asked)
+    assert refused == {"detail": UNKEPT}
+    assert (cuts, len(starting.meter.asked)) == ([], known)
+    seen = starting.measured(PROBLEM, **asked)
+    assert cuts == [PROBLEM]
+    assert estimate(starting, PROBLEM, seen, **asked)["rows"] is not None
+    assert cuts == [PROBLEM]
+
+
+def test_estimate_in_lineup(
+    lining: Lining, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    並べたモデルに, 時間内に測り終わらなかったものがあっても, 見ていた結果が同じなら, そ
+    のモデルを測らずに目安を返し, 選んでいないモデルだけが替わったときも, 測らずに断るこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    lining: Lining
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        待つ秒数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    problem = lining.start()
+    other, _ = lining.build(problem, *map(hits_of, (60, 62)))
+    monkeypatch.setattr(theme_candidates, "OTHERS_SECONDS", 0.0)
+    seen = lining.measured(problem, line=UNSURE)
+    assert seen["lineup"]["waiting"] and seen["growth"] is not None
+    monkeypatch.setattr(theme_candidates, "OTHERS_SECONDS", 60.0)
+    known = len(lining.meter.asked)
+    found = estimate(lining, problem, seen, line=UNSURE)
+    assert found["rows"] is not None
+    assert len(lining.meter.asked) == known
+    seen = lining.measured(problem, line=UNSURE)
+    assert not seen["lineup"]["waiting"]
+    known = len(lining.meter.asked)
+    estimate(lining, problem, seen, line=UNSURE)
+    lining.bundles = {**lining.bundles, other: "n-new"}
+    lining.registered = list(lining.bundles.values())
+    lining.meter.hits["n-new"] = hits_of(61)
+    refused = estimate(lining, problem, seen, 409, line=UNSURE)
+    assert refused == {"detail": UNKEPT}
+    assert len(lining.meter.asked) == known
 
 
 def test_growth_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -471,11 +622,14 @@ def test_added_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     assert added_rows(nothing) == added_rows(None) == 0
 
 
-@pytest.mark.parametrize("line", [UNSURE, SURE])
-def test_left_source(starting: Starting, line: float) -> None:
+@pytest.mark.parametrize(
+    ("line", "marked"), [(UNSURE, True), (SURE, True), (UNSURE, False)]
+)
+def test_left_source(starting: Starting, line: float, marked: bool) -> None:
     """
-    外れた行を足し直せなかったときに, 前と同じデータが見つからないのか, 中身が違うのかを
-    分けて返し, 移した先を選べば足し直せることを確かめる関数
+    外れた行を足し直すときは, 言い切れていてもいなくても, 前と中身の違うデータを足さず,
+    見つからないのか, 中身が違うのかを分けて返し, 移した先を選べば足し直せることを確かめ
+    る関数
 
     Parameters
     ----------
@@ -483,12 +637,14 @@ def test_left_source(starting: Starting, line: float) -> None:
         利用者
     line: float
         使ってよい線 (まだ言い切れない線と, 言い切れる線)
+    marked: bool
+        最後に, 移した先から足し直すか. 偽なら, 中身の違うデータを新しいデータとして足す
 
     Returns
     ----------
     None
     """
-    with_adder(starting)
+    adder = with_adder(starting)
     draft = {"evaluation": starting.evaluation()}
     seen, data = starting.first(UNSURE), gather(starting)
     body = items_body(starting, PROBLEM, seen, data, **draft)
@@ -500,8 +656,9 @@ def test_left_source(starting: Starting, line: float) -> None:
     seen = starting.first(line)
     (left,) = seen["items"]["left"]
     place = Path(left["data"]["source"])
+    asked = len(adder.asked)
 
-    def again(source: Path) -> tuple[int, Any]:
+    def again(source: Path, digest: Any = left["digest"]) -> dict[str, Any]:
         body = items_body(
             starting,
             PROBLEM,
@@ -509,20 +666,39 @@ def test_left_source(starting: Starting, line: float) -> None:
             {**left["data"], "source": str(source)},
             key_columns=left["key_columns"],
             line=line,
+            left_digest=digest,
             **draft,
         )
-        done = ask(starting, PROBLEM, body)
 
-        return done["added"], done["source"]
+        return ask(starting, PROBLEM, body)
 
     moved = place.with_name("moved.csv")
     shutil.move(place, moved)
-    assert again(place) == (0, "gone")
-    if line == SURE:
-        # まだ言い切れなければ, 中身の違うデータは, 新しいデータとして足せる
-        write_rows(place, [["member_id", "churned"], ["1", "0"]])
-        assert again(place) == (0, "other")
-    assert again(moved) == (40, None)
+    done = again(place)
+    assert (done["added"], done["source"]) == (0, "gone")
+    # 言い切れた答えでは, 足せない理由と, 代わりにできることを返す
+    decided = seen["items"]["reason"]
+    assert done["reason"] == (NO_SOURCE if line == UNSURE else decided)
+    raw = moved.read_bytes()
+    (*_, last) = raw.splitlines(keepends=True)
+    row = last.replace(str(max(GATHERED)).encode(), b"9999")
+    for content in (raw + row, raw.replace(last, b""), raw.replace(last, row)):
+        assert content != raw
+        place.write_bytes(content)
+        done = again(place)
+        assert (done["added"], done["source"]) == (0, "other")
+        assert done["reason"] == (OTHER_SOURCE if line == UNSURE else decided)
+    # ほかの外れた行のデータと同じでも, 頼まれた行のデータと違えば足さない
+    done = again(moved, "0" * 64)
+    assert (done["added"], done["source"]) == (0, "other")
+    assert done["reason"] == OTHER_SOURCE
+    # 頼んだだけでは, 足した回数も, 外れた行も変わらない
+    assert len(adder.asked) == asked
+    now = starting.first(line)
+    assert now["measurement"] == seen["measurement"]
+    assert (now["items"], now["growth"]) == (seen["items"], seen["growth"])
+    done = again(moved) if marked else again(place, None)
+    assert (done["added"], done["source"]) == (40, None)
 
 
 def test_source_state(tmp_path: Path) -> None:
@@ -556,12 +732,16 @@ def test_source_state(tmp_path: Path) -> None:
     assert source_state([other], data) == "other"
     # 外れた行がもう無い記録とは比べない
     assert source_state([other, dropped(digest, 0)], data) == "other"
+    # 足し直すように頼まれたときは, その行のデータとだけ比べる
+    assert source_state([other, here], data, digest) == "same"
+    assert source_state([other, here], data, "0" * 64) == "other"
     (masks / "a.png").write_bytes(b"second")
     assert source_state([here], data) == "other"
     shutil.rmtree(masks)
     assert source_state([here], data) == "gone"
     for left in ([], [dropped(digest, None)]):
         assert source_state(left, data) is None
+        assert source_state(left, data, digest) == "gone"
 
 
 def test_measured_rows(monkeypatch: pytest.MonkeyPatch) -> None:

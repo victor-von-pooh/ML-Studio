@@ -308,6 +308,7 @@ def test_left_reason() -> None:
                 "data": left[0].added.source.model_dump(),
                 "key_columns": ["id"],
                 "count": 30,
+                "digest": "d-1",
             }
         ],
         "notes": [],

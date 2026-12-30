@@ -182,6 +182,12 @@ LOGGER = logging.getLogger(__name__)
 # 一度測ると, その結果を受け取れる
 MEASURE_SECONDS = 300.0
 
+# 測らずに断るときの文
+UNKEPT = (
+    "見ていた結果が、変わっているかもしれません。画面を開き直して、新しい結果を見てくだ"
+    "さい。"
+)
+
 # 測れない理由の文
 LOST_BUNDLE = (
     "推論の結果の元の推論パッケージが残っていません。推論の段階で登録し直して"
@@ -1363,6 +1369,7 @@ class Measures:
         reuse: bool,
         wait: bool,
         spread: Spread = ALONE,
+        kept: bool = False,
     ) -> Measured:
         """
         測った結果を返す関数
@@ -1383,12 +1390,19 @@ class Measures:
             前に時間内に測り終わらなかったものを, もう一度待つか
         spread: Spread = ALONE
             並べて比べるモデルの数と, 評価に行を足した回数
+        kept: bool = False
+            覚えている結果だけを使うか
 
         Returns
         ----------
         measured: Measured
             測った結果か, 測れない理由. 簡単なやり方との差のほかの幅は, まだ広げていな
             い
+
+        Raises
+        ----------
+        ThemeError
+            覚えている結果だけを使うのに, 今の評価で測った結果を覚えていなければ 409
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
@@ -1427,6 +1441,8 @@ class Measures:
                 judged = await self.judge(before.reply, question, asked)
                 if judged is not None:
                     return before._replace(reply=judged)
+        if kept:
+            raise ThemeError(409, UNKEPT)
         dropped = await self.read_lost(stored, question, evaluation)
         left = (
             lost_body(stored.theme, question, evaluation, dropped)
@@ -1516,8 +1532,9 @@ class Measures:
         known = {chosen, *(item["id"] for item in source.models)}
         for number in set(self.taken[problem]) - known:
             del self.taken[problem][number]
+        kept = source.kept
         measured = await self.read(
-            problem, attached, chosen, asked, reuse, wait, spread
+            problem, attached, chosen, asked, reuse, wait, spread, kept
         )
         if not lines:
             return await self.candidates.look_over(measured, asked, spread)
@@ -1525,7 +1542,7 @@ class Measures:
         async def read_other(result: str) -> Measured:
             plain = Asked("describe", None, None)
             return await self.read(
-                problem, attached, result, plain, reuse, wait, spread
+                problem, attached, result, plain, reuse, wait, spread, kept
             )
 
         lined = await self.candidates.line_up(

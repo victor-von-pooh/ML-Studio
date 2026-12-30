@@ -67,7 +67,7 @@ import {
 } from './lib/answer'
 import { AddItemsCard } from './AddItemsCard'
 import { CarryCard } from './CarryCard'
-import { addItemsTitle, type Growth } from './lib/adding'
+import { addItemsTitle, isOpen, useAdding, type Growth } from './lib/adding'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
 import { BackToLayers, LayersCard } from './LayersCard'
@@ -481,6 +481,7 @@ function MarginField({
 function Undecided({
   undecided,
   growth,
+  open,
   unit,
   held,
   onDescribe,
@@ -488,6 +489,8 @@ function Undecided({
   undecided: NonNullable<AnswerSource['undecided']>
   /** 行を足せる問いなら, 足す前に出すもの (行を増やすかは, 上の囲みの目安に任せて, ここでは勧めない) */
   growth: Growth | null
+  /** 足せたか分からない頼みがあり, 上の囲みが目安を隠しているか */
+  open: boolean
   unit: Unit
   /** 前に確定した答えのまま, 次の問いだけを足せるか */
   held: boolean
@@ -499,7 +502,7 @@ function Undecided({
   return (
     <Alert title="まだ答えを確定できません。">
       <p>{`${undecided.reason}${growth === null ? undecided.next : growth.next}`}</p>
-      {growth !== null && (
+      {growth !== null && !open && (
         <p>{`${nounOf(unit)}を足せば言い切れそうかは、上の「${addItemsTitle(unit)}」に出ています。`}</p>
       )}
       <p>
@@ -744,6 +747,9 @@ function Ready({
     if (reply.ok) setLoaded(reply.body)
     return reply.ok ? null : reply.message
   }
+  const adding = useAdding(project, reload)
+  // 行を足す囲みが消えたときに, focus を移す先
+  const answerCard = useRef<HTMLElement>(null)
 
   const [pickFailure, setPickFailure] = useState<string | null>(null)
   // 並べた表で選んだばかりで, 画面の値を読み直しているモデル (読み直し終えたら null)
@@ -1121,14 +1127,16 @@ function Ready({
         source={source}
         form={form}
         measuring={measuring}
-        onReload={reload}
+        adding={adding}
+        onClosed={() => answerCard.current?.focus()}
       />
 
-      <Card title="答え">
+      <Card title="答え" focusRef={answerCard}>
         {stuck && undecided !== null && (
           <Undecided
             undecided={undecided}
             growth={measuring.measured?.growth ?? null}
+            open={isOpen(adding.failure)}
             unit={source.unit}
             held={held}
             onDescribe={() => {

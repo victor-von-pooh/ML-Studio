@@ -218,7 +218,7 @@ def measured_rows(reply: Mapping[str, Any], looked: Looked) -> int:
 
 
 def source_state(
-    left: Sequence[Dropped], data: EvaluationData
+    left: Sequence[Dropped], data: EvaluationData, mark: Optional[str] = None
 ) -> Optional[str]:
     """
     外れた行を足し直せなかったときに, 選んだデータが, 前に足したものかを返す関数
@@ -231,14 +231,19 @@ def source_state(
         外れた記録
     data: EvaluationData
         足すように頼まれたデータ
+    mark: Optional[str] = None
+        足し直すように頼まれた行の, 前に足したデータの中身の値. 新しいデータなら None
 
     Returns
     ----------
     state: Optional[str]
-        gone (見つからないか, 読めない), other (外れた行のある, どのデータとも中身が違う),
-        same (中身は同じ). 外れた行が無ければ, 比べるものが無いので None
+        gone (見つからないか, 読めない), other (足し直す行のデータと中身が違う. mark が無け
+        れば, 外れた行のある, どのデータとも違う), same (中身は同じ). mark も外れた行も無け
+        れば, 比べるものが無いので None
     """
     digests = {item.added.source_digest for item in left if item.missing}
+    if mark is not None:
+        digests = {mark}
     if not digests:
         return None
     digest = data_digest(data.source, data.options)

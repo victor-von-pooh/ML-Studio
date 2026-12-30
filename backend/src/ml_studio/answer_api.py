@@ -60,6 +60,7 @@ from ml_studio.theme_item_words import Before, items_view
 from ml_studio.theme_items import Items, apart_places
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
+    UNKEPT,
     Measures,
     Standing,
     check_answer,
@@ -109,6 +110,7 @@ from ml_studio.theme_records import (
     ItemsInput,
     LayerStart,
     MeasureInput,
+    NeededInput,
     Passed,
     Question,
     Theme,
@@ -1495,7 +1497,10 @@ def add_answer_routes(
         return before
 
     async def look_before(
-        problem: str, body: Union[ItemsInput, MeasureInput], asked: Asked
+        problem: str,
+        body: Union[ItemsInput, MeasureInput],
+        asked: Asked,
+        kept: bool = False,
     ) -> Before:
         """
         もう測った結果から, 評価に行を足せるかを決めるのに要るものを集める関数
@@ -1508,6 +1513,8 @@ def add_answer_routes(
             測ったときに送った evaluation と chosen のあるもの
         asked: Asked
             書きかけの問い方と線と範囲
+        kept: bool = False
+            覚えている結果だけを使い, 測り直さないか
 
         Returns
         ----------
@@ -1517,9 +1524,11 @@ def add_answer_routes(
         Raises
         ----------
         ThemeError
-            何で測るかがまだ決まっていないのに evaluation が無ければ 400
+            何で測るかがまだ決まっていないのに evaluation が無ければ 400. 覚えている結果
+            だけを使うのに, 今の評価で測った結果を覚えていなければ 409
         """
         ground = await read_ground(problem, body.chosen)
+        ground = ground._replace(source=ground.source._replace(kept=kept))
         if ground.metrics() and body.evaluation is None:
             raise ThemeError(400, NO_EVALUATION)
         looked = await look_ground(
@@ -1612,27 +1621,38 @@ def add_answer_routes(
 
     @api.post("/problems/{problem}/needed-items")
     async def estimate_items(
-        problem: str, body: MeasureInput
+        problem: str, body: NeededInput
     ) -> dict[str, Any]:
         """
         まだ言い切れない答えが, あと何件足せば言い切れそうかの目安を返す関数
 
-        測った結果を待たせないように, 測り終えた後に別に頼んでもらう. 測り直しはしない
+        測った結果を待たせないように, 測り終えた後に別に頼んでもらう. 測り直しはしない.
+        ほかの画面で行を足したときなど, 見ていた結果が今のものでなければ, 見ているものと
+        合わない目安を出さないように断る
 
         Parameters
         ----------
         problem: str
             問題の識別子
-        body: MeasureInput
-            測ったときに送った kind, line, margin, evaluation, chosen (reuse は見ない)
+        body: NeededInput
+            見ていた結果の measurement と, 測ったときに送った kind, line, margin,
+            evaluation, chosen
 
         Returns
         ----------
         view: dict[str, Any]
             needed_view の値. 足せない問いでは, 見積もれないときと同じ値
+
+        Raises
+        ----------
+        ThemeError
+            見ていた結果が, 今の評価で測ったものでなければ 409
         """
         asked = Asked(body.kind, body.line, body.margin)
-        before = await look_before(problem, body, asked)
+        before = await look_before(problem, body, asked, kept=True)
+        measured = before.looked.standing.measured
+        if (measured.number() if measured else None) != body.measurement:
+            raise ThemeError(409, UNKEPT)
         addable = items_view(before, body.kind)["reason"] is None
         view = await needed_view(
             measures.candidates, before.looked if addable else None, asked
@@ -1656,7 +1676,8 @@ def add_answer_routes(
         body: ItemsInput
             data (足すデータの source と options), key_columns (同じ人や物を表す列) と,
             見ていたテーマの revision, 見ていた結果の measurement と, それを測ったとき
-            に送った kind, line, margin, evaluation, chosen
+            に送った kind, line, margin, evaluation, chosen. 外れた行を足し直すなら,
+            left_digest (中身がこの値と違うデータは, どの線でも足さない)
 
         Returns
         ----------
@@ -1677,7 +1698,9 @@ def add_answer_routes(
         view["source"] = (
             None
             if view["added"]
-            else await run_in_threadpool(source_state, left, body.data)
+            else await run_in_threadpool(
+                source_state, left, body.data, body.left_digest
+            )
         )
 
         return view

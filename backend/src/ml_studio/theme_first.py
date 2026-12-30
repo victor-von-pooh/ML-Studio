@@ -39,6 +39,7 @@ from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
+    UNKEPT,
     Measures,
     Standing,
 )
@@ -465,6 +466,7 @@ class Firsts:
                     evaluation,
                     wait and not reuse,
                     stored,
+                    source.kept,
                 )
                 if method == "fixed"
                 else None
@@ -796,6 +798,7 @@ class Firsts:
         evaluation: EvaluationInput,
         retry: bool,
         stored: Optional[StoredTheme] = None,
+        kept: bool = False,
     ) -> FirstRows:
         """
         評価に使う行を取り分ける関数. 前に取り分けた行が使えれば, それを返す
@@ -817,6 +820,8 @@ class Firsts:
             前に取り分けられなかったものを, もう一度試すか
         stored: Optional[StoredTheme] = None
             look と同じ
+        kept: bool = False
+            前に取り分けた行だけを使うか
 
         Returns
         ----------
@@ -829,7 +834,8 @@ class Firsts:
             取り分けられない場合
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り分けた行を記録する
-            ときに前の記録が替わっていれば 409. 取り分けている間に消されていれば 404
+            ときに前の記録が替わっているか, 前に取り分けた行だけを使うのに, その行を使え
+            なければ 409. 取り分けている間に消されていれば 404
         """
         origin = await read_origin(view, detail)
         theme_id = stored.id if stored else None
@@ -850,6 +856,8 @@ class Firsts:
             found, left = await read_held()
             if found and left and self.fits(found, origin, evaluation):
                 return found
+            if kept:
+                raise ThemeError(409, UNKEPT)
             # 前に足した行の表は, 後で数え直すのに使う. 同じフォルダを使い続けて残す
             place = theme_id or (found.theme if found else new_id())
             rows = await self.cut(
@@ -926,7 +934,12 @@ class Firsts:
         unit = data_unit(used.data if used else None)
         try:
             rows = await self.retake(
-                problem, view, detail, attached, wait and not reuse
+                problem,
+                view,
+                detail,
+                attached,
+                wait and not reuse,
+                source.kept,
             )
         except Unmatched as error:
             why = first_reason(error.why, unit)
@@ -954,6 +967,7 @@ class Firsts:
         detail: Mapping[str, Any],
         attached: Attached,
         retry: bool,
+        kept: bool = False,
     ) -> Optional[FirstRows]:
         """
         学習し直したモデルに合わせて, 評価に使う行を取り直す関数
@@ -972,6 +986,8 @@ class Firsts:
             問題の付いたテーマと問い
         retry: bool
             前に取り直せなかったものを, もう一度試すか
+        kept: bool = False
+            前に取り直した行だけを使うか
 
         Returns
         ----------
@@ -985,8 +1001,8 @@ class Firsts:
             取り直せない場合
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り直した行を記録する
-            ときに前の記録か問いの評価が替わっていれば 409. 取り分けている間に消されて
-            いれば 404
+            ときに前の記録か問いの評価が替わっているか, 前に取り直した行だけを使うのに,
+            取り直すかをまだ決めていなければ 409. 取り分けている間に消されていれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
@@ -1025,6 +1041,8 @@ class Firsts:
             )
             if self.settled.get(problem) == settled and not lost:
                 return None
+            if kept:
+                raise ThemeError(409, UNKEPT)
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry

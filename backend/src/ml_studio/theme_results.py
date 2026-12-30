@@ -117,7 +117,7 @@ class Asked(NamedTuple):
 # 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか.
 # models は, この問題で作って推論まで済んだモデルごとの項目 (新しい順. result と同じモ
 # デルでは result そのもの), patient は, 前に時間内に測り終わらなかったほかのモデルを,
-# もう一度待つか
+# もう一度待つか, kept は, 覚えている結果だけを使い, 無ければ測らずに断るか
 class Source(NamedTuple):
     result: Optional[dict[str, Any]]
     renewed: bool
@@ -125,6 +125,7 @@ class Source(NamedTuple):
     policy: bool = False
     models: tuple[dict[str, Any], ...] = ()
     patient: bool = False
+    kept: bool = False
 
 
 # 評価用の行で測った結果. reply は推論の段階の測る API の返事 (測れなければ None

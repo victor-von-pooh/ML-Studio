@@ -932,6 +932,8 @@ def test_decided_items(starting: Starting) -> None:
     starting.retrain(1)
     seen = starting.first(**draft)
     assert seen["report"]["detail"] == left_note(40)
+    digest = seen["items"]["left"][0].pop("digest")
+    assert digest == data_digest(data["source"], data["options"])
     left = LEFT_AGAIN.format(40, "later.csv") + LEFT_LEARN
     kept = {"data": {**data, "loader": None}, "key_columns": ["member_id"]}
     assert seen["items"] == {

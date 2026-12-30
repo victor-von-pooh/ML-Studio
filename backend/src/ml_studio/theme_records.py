@@ -1292,10 +1292,17 @@ class MeasureInput(Record):
     chosen: Optional[Identifier] = None
 
 
+# 足す件数の目安を頼むときに送る項目. measurement は見ていた測った結果の番号 (測れてい
+# なければ None), ほかは測るときに送った項目と同じ (reuse は見ない)
+class NeededInput(MeasureInput):
+    measurement: Optional[Identifier]
+
+
 # 評価に行を足すときに送る項目. data は足すデータの場所と読み込みの設定, key_columns は
 # 同じ人や物を表す列の名前. kind から chosen までは, 測るときに送った項目 (MeasureInput)
 # と同じ. measurement は見ていた測った結果の番号, revision は見ていたテーマのバージョン
-# (まだテーマに付いていない問題では None)
+# (まだテーマに付いていない問題では None). left_digest は, 評価から外れた行を足し直すと
+# きの, 前に足したデータの中身の値 (items_view の left の digest. 新しいデータでは None)
 class ItemsInput(Record):
     # 列の名前の端の空白を落とすと, データの列と合わなくなる
     model_config = ConfigDict(str_strip_whitespace=False)
@@ -1309,6 +1316,7 @@ class ItemsInput(Record):
     measurement: Optional[Identifier] = None
     chosen: Optional[Identifier] = None
     revision: Optional[str] = None
+    left_digest: Optional[Digest] = None
 
 
 # 方策を動かし始めるときに送る項目. simulator は, 環境が実機につながらないことを人が
