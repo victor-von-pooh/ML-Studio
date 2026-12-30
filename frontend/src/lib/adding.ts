@@ -34,6 +34,8 @@ export interface Items {
   reason: string | null
   /** 同じデータから足し直せる行 (`reason` があっても足し直せる) */
   left: LeftItems[]
+  /** 足す前に知らせる文 (足すと, 比べるモデルから外れる候補など) */
+  notes: string[]
 }
 
 /** 足す前に画面に出すもの (足す数の目安は, 時間がかかることがあるので別に頼む) */

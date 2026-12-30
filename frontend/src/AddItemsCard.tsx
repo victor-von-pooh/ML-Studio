@@ -702,13 +702,21 @@ export function AddItemsCard({
               </button>
             )}
             <Cautions looks={growth.looks} unit={unit} />
-            <ItemsFields
-              growth={growth}
-              unit={unit}
-              busy={waiting}
-              onAdd={(items) => add(writtenItems(items))}
-            />
           </>
+        )}
+        {/* 足すと比べるモデルから外れる候補があれば, 足すボタンを押す前に読めるようにする */}
+        {(measured?.items.notes ?? []).map((text) => (
+          <p key={text} className="text-[15px] text-ink">
+            {text}
+          </p>
+        ))}
+        {growth !== null && (
+          <ItemsFields
+            growth={growth}
+            unit={unit}
+            busy={waiting}
+            onAdd={(items) => add(writtenItems(items))}
+          />
         )}
         {left.length > 0 && (
           <LeftFields

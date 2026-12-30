@@ -22,6 +22,7 @@ from ml_studio.theme_added import left_words
 from ml_studio.theme_candidates import MEASURE_REST, PICK_AHEAD, PICK_LINED
 from ml_studio.theme_drafts import mapping
 from ml_studio.theme_first import Looked
+from ml_studio.theme_pairs import MASKS_OPTION
 from ml_studio.theme_period import PERIOD_METHOD
 from ml_studio.theme_records import (
     Added,
@@ -277,7 +278,8 @@ def is_same_choice(
     足すデータの選び方が, 前に足したときと同じかを返す関数
 
     同じ中身のデータでも, 同じ人や物を表す列を選ばずに足すと, 学習に使った人の行だから
-    と前に足さなかった行まで入る
+    と前に足さなかった行まで入る. 画像と離れた領域のフォルダは, 移しただけなら中身は同じ
+    なので, その場所の違いは見ない
 
     Parameters
     ----------
@@ -293,9 +295,19 @@ def is_same_choice(
     same: bool
         列 (並びは問わない) も読み方も同じなら True
     """
-    same = set(keys) == set(added.key_columns) and same_reading(
-        added.source, data
-    )
+    before, now = [
+        item.model_copy(
+            update={
+                "options": {
+                    name: value
+                    for name, value in (item.options or {}).items()
+                    if name != MASKS_OPTION
+                }
+            }
+        )
+        for item in (added.source, data)
+    ]
+    same = set(keys) == set(added.key_columns) and same_reading(before, now)
 
     return same
 

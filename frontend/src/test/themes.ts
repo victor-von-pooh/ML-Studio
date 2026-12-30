@@ -448,7 +448,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   sides: null,
   trials: null,
   lineup: null,
-  items: { reason: '今の行で言い切れているので、評価に行は足せません。', left: [] },
+  items: { reason: '今の行で言い切れているので、評価に行は足せません。', left: [], notes: [] },
   growth: null,
   added_rows: 0,
   draft: {
@@ -512,7 +512,7 @@ export const unsureOf = (
     next: '評価用の行を増やすと、はっきりすることがあります。',
     path: null,
   },
-  items: { reason: null, left: [] },
+  items: { reason: null, left: [], notes: [] },
   growth: growthOf(growth),
   ...changed,
 })

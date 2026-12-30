@@ -156,7 +156,7 @@ describe('足す前', () => {
     )
     cleanup()
     // 足せない問いでは, 測った答えの文をそのまま出す
-    const items = { reason: 'この問いには足せません。', left: [] }
+    const items = { reason: 'この問いには足せません。', left: [], notes: [] }
     await open({ measured: [[200, unsureOf({}, { undecided, items, growth: null })]] })
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(undecided.next)
@@ -324,6 +324,29 @@ describe('足す前', () => {
     expect(await card()).not.toHaveTextContent('これまでに')
   })
 
+  const APART =
+    '「浅い木」は、足す行を学習に使っていないかを確かめられないので、比べるモデルから外して、行を足します。'
+
+  it('足すと比べるモデルから外れる候補があれば, 足すデータの欄より前に知らせる', async () => {
+    const notes = [APART, 'ほかの知らせ。']
+    await open({ measured: [[200, unsureOf({}, { items: { reason: null, left: [], notes } })]] })
+    const shown = within(await card())
+    for (const text of notes) {
+      const note = shown.getByText(text)
+      expect(note.compareDocumentPosition(place())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+    cleanup()
+    // 外れた行を足し直すだけの問いでも, 足し直すボタンより前に出す
+    const data = { source: '/data/later.csv', loader: null, options: null }
+    const left = [{ data, key_columns: [], count: 40, digest: 'd1' }]
+    const items = { reason: '足し直せます。', left, notes: [APART] }
+    await open({ measured: [[200, measuredOf({ items })]] })
+    const note = within(await card()).getByText(APART)
+    expect(note.compareDocumentPosition(button(/外れた 40 行/))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
   it('フォルダでは「件」と「データ」で書き, 列が無ければ列の欄も, 決めることが無ければ設定も出さない', async () => {
     const folder = { columns: [], key_columns: [] }
     await open({
@@ -356,7 +379,10 @@ describe('足す前', () => {
   })
 
   it('足せない問いでは出さず, 期間で測って言い切れない問いでは, 代わりにできることだけを出す', async () => {
-    const closed = { growth: null, items: { reason: 'この問いには足せません。', left: [] } }
+    const closed = {
+      growth: null,
+      items: { reason: 'この問いには足せません。', left: [], notes: [] },
+    }
     const cases: [AnswerSource, Measured][] = [
       [measuringOf(), sureOf()],
       [measuringOf(), unsureOf({}, closed)],
@@ -377,7 +403,7 @@ describe('足す前', () => {
       'この問いは、新しい期間で測るので、評価に行を足せません。評価用の行を増やすと、はっきりすることがあります。'
     await open({
       sources: [[200, measuringOf({ period: true, rows: null })]],
-      measured: [[200, unsureOf({}, { growth: null, items: { reason, left: [] } })]],
+      measured: [[200, unsureOf({}, { growth: null, items: { reason, left: [], notes: [] } })]],
     })
     const shown = await card()
     // 答えの囲みが出している文は, 繰り返さない
@@ -453,7 +479,7 @@ describe('頼む内容', () => {
     const data = { source: '/data/later.csv', loader: null, options: null }
     const left = [{ data, key_columns: [], count: 40, digest: 'd1' }]
     const { bodies } = await open({
-      measured: [[200, unsureOf({}, { items: { reason: null, left } })], later().reply],
+      measured: [[200, unsureOf({}, { items: { reason: null, left, notes: [] } })], later().reply],
     })
     await card()
     write('線', '0.35')
@@ -975,7 +1001,7 @@ describe('画面を離れて戻ったとき', () => {
     localStorage.setItem(`studio-adding:${PROBLEM}`, JSON.stringify(body))
     const left = [{ data: body.data, key_columns: [], count: 40, digest: 'd1' }]
     const { bodies } = await open({
-      measured: [[200, unsureOf({}, { items: { reason: null, left }, added_rows: 40 })]],
+      measured: [[200, unsureOf({}, { items: { reason: null, left, notes: [] }, added_rows: 40 })]],
       items: [[409, { detail: '変わりました。' }]],
     })
     fireEvent.click(await screen.findByRole('button', { name: 'もう一度確かめる' }))
@@ -990,7 +1016,7 @@ describe('画面を離れて戻ったとき', () => {
     localStorage.setItem(`studio-adding:${PROBLEM}`, JSON.stringify(body))
     const gone = addedOf({ added: 0, source: 'gone', reason: '見つかりません。', revision: 'r1' })
     await open({
-      measured: [[200, unsureOf({}, { items: { reason: null, left } })]],
+      measured: [[200, unsureOf({}, { items: { reason: null, left, notes: [] } })]],
       items: [[200, gone]],
     })
     fireEvent.click(await screen.findByRole('button', { name: 'もう一度確かめる' }))
@@ -1046,7 +1072,7 @@ describe('前に足した行が評価から外れているとき', () => {
     const reason = '今の行で言い切れています。外れている 40 行は、足し直せます。'
     const { bodies } = await open({
       measured: [
-        [200, measuredOf({ items: { reason, left } })],
+        [200, measuredOf({ items: { reason, left, notes: [] } })],
         [200, sureOf()],
       ],
       // もう全て評価にあると分かったときも, 外れているという知らせが消えるので測り直す
@@ -1075,8 +1101,8 @@ describe('前に足した行が評価から外れているとき', () => {
   it('「どうなっているか」で足し直したら, 言い切れるかは書かない', async () => {
     await open({
       measured: [
-        [200, measuredOf({ items: { reason: '足し直せます。', left } })],
-        [200, measuredOf({ items: { reason: '足し直せます。', left } })],
+        [200, measuredOf({ items: { reason: '足し直せます。', left, notes: [] } })],
+        [200, measuredOf({ items: { reason: '足し直せます。', left, notes: [] } })],
         [200, measuredOf()],
       ],
       items: [[200, addedOf({ added: 40 })]],
@@ -1110,7 +1136,7 @@ describe('前に足した行が評価から外れているとき', () => {
   it('前のデータが見つからないか, 中身が違えば, 分けて書き, 今の場所を選んで足し直せる', async () => {
     // 同じデータから, 違う列で足したものも外れている
     const same = { data, key_columns: [], count: 5, digest: 'd1' }
-    const items = { reason: '足し直せます。', left: [...left, same] }
+    const items = { reason: '足し直せます。', left: [...left, same], notes: [] }
     const { bodies } = await open({
       measured: [
         [200, measuredOf({ items })],
@@ -1173,7 +1199,7 @@ describe('前に足した行が評価から外れているとき', () => {
   })
 
   it('まだ言い切れない答えで, 中身の違うデータを足し直そうとしたら, 新しいデータとして足せると伝える', async () => {
-    const items = { reason: null, left }
+    const items = { reason: null, left, notes: [] }
     const other = addedOf({ ...nothing, source: 'other' })
     const { bodies } = await open({
       measured: [[200, unsureOf({}, { items })]],
@@ -1215,7 +1241,9 @@ describe('前に足した行が評価から外れているとき', () => {
     }
     const { bodies } = await open({
       sources: [[200, measuringOf({ unit: '件' })]],
-      measured: [[200, measuredOf({ items: { reason: '足し直せます。', left: [pair] } })]],
+      measured: [
+        [200, measuredOf({ items: { reason: '足し直せます。', left: [pair], notes: [] } })],
+      ],
       items: [[200, addedOf({ ...nothing, unit: '件', source: 'gone' })]],
       more: {
         [`GET ${finder}`]: [[200, { available: true }]],
@@ -1256,7 +1284,7 @@ describe('前に足した行が評価から外れているとき', () => {
     ['新しいデータが見つからない', { source: 'gone' as const }, TITLE],
   ])('%s ときは, 足せなかった理由をそのまま出す', async (_name, changed, name) => {
     await open({
-      measured: [[200, unsureOf({}, { items: { reason: null, left } })]],
+      measured: [[200, unsureOf({}, { items: { reason: null, left, notes: [] } })]],
       items: [[200, addedOf({ ...nothing, ...changed })]],
     })
     await card()
@@ -1268,7 +1296,9 @@ describe('前に足した行が評価から外れているとき', () => {
   })
 
   it('画面を離れて戻り, 確かめて足し直せなかったときも, 今の場所を選べる', async () => {
-    const measured: Answer[] = [[200, measuredOf({ items: { reason: '足し直せます。', left } })]]
+    const measured: Answer[] = [
+      [200, measuredOf({ items: { reason: '足し直せます。', left, notes: [] } })],
+    ]
     const first = await open({ measured, items: [later().reply] })
     await card()
     fireEvent.click(button(/外れた 40 行/))
@@ -1285,7 +1315,7 @@ describe('前に足した行が評価から外れているとき', () => {
   })
 
   it('まだ言い切れなければ, 新しいデータを足す欄と一緒に出す', async () => {
-    await open({ measured: [[200, unsureOf({}, { items: { reason: null, left } })]] })
+    await open({ measured: [[200, unsureOf({}, { items: { reason: null, left, notes: [] } })]] })
     const shown = await card()
     expect(place()).toBeInTheDocument()
     expect(shown).toHaveTextContent(
@@ -1296,7 +1326,7 @@ describe('前に足した行が評価から外れているとき', () => {
     // 理由をほかの囲みが出していても, 足し直すボタンは出す
     const next = '外れている 40 行は、足し直せます。'
     const undecided = { reason: '今の行では分かりません。', next, path: null }
-    const items = { reason: next, left }
+    const items = { reason: next, left, notes: [] }
     await open({ measured: [[200, unsureOf({}, { growth: null, items, undecided })]] })
     expect(within(await card()).getByRole('button', { name: /外れた 40 行/ })).toBeInTheDocument()
   })

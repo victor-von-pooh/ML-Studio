@@ -358,6 +358,32 @@ def test_same_choice() -> None:
     assert choice_reason(bare, ["人"]) == OTHER_CHOICE + NO_KEYS_BEFORE
 
 
+@pytest.mark.parametrize("suffix", ["_mask", "_m"])
+def test_moved_masks(suffix: str) -> None:
+    """
+    画像と離れた領域のフォルダを移しても同じ選び方とし, 領域の名前の終わりが違えば, 違う
+    選び方とすることを確かめる関数
+
+    Parameters
+    ----------
+    suffix: str
+        足すときに選んだ, 領域の名前の終わり
+
+    Returns
+    ----------
+    None
+    """
+    before, now = [
+        EvaluationData(
+            source=f"/{place}/cells",
+            options={"masks": f"/{place}/marks", "mask_suffix": end},
+        )
+        for place, end in (("data", "_mask"), ("archive", suffix))
+    ]
+    added = Added.model_construct(source=before, key_columns=[], data=before)
+    assert is_same_choice(added, now, []) is (suffix == "_mask")
+
+
 def test_apart_notes() -> None:
     """
     確かめられないので外す候補を, 足せるときと, 外れた行を足し直せるときにだけ, 足す前に
