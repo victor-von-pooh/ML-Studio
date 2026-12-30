@@ -5,20 +5,14 @@ import { expect, test, type Page } from '@playwright/test'
 import {
   declineRest,
   exportAndGo,
-  modelDecide,
-  openLaunchDetails,
   openProblemStage,
   openSample,
-  placeTrainingPython,
-  pressExport,
   PROBLEM_STORE,
   problemName,
-  proceedToStage,
-  reachBundle,
   SAMPLE_DATA,
-  showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
+import { solveShapes } from './solve.ts'
 
 /** フォルダの下にある画像の, フォルダからの相対の場所 */
 const imagesOf = (folder: string) =>
@@ -39,73 +33,6 @@ async function placesOf(page: Page, id: string) {
   return { held: theme.evaluations[0]!.data.source, given: `${store}/${place}/${name}` }
 }
 
-/**
- * 書き出した問題を, データの分析の段階を開いた所から, 学習したモデルの結論の画面まで進める. again は, 前の
- * 問題から手順とモデルの定義を引き継いだ問題か
- */
-async function solve(page: Page, id: string, name: string, projectDir: string, again: boolean) {
-  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
-    timeout: 30_000,
-  })
-  if (again)
-    await expect(page.getByText(/^前の問題「.+」の手順を引き継ぎました。$/)).toBeVisible({
-      timeout: 30_000,
-    })
-  else await page.getByRole('button', { name: '分析から作る', exact: true }).click()
-  await expect(page.getByText('1 件ごとの前処理 (2)', { exact: true })).toBeVisible(STAGE_SHOWN)
-  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
-  await pressExport(page)
-  await expect(exportDataset.getByRole('status')).toContainText(
-    '学習のプロジェクトへ書き出しました',
-    { timeout: 30_000 },
-  )
-  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`), { timeout: 30_000 })
-
-  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
-  const project = page.getByRole('dialog', {
-    name: 'データセットと学習のプロジェクト',
-    exact: true,
-  })
-  await expect(
-    project.getByText(
-      again
-        ? /^前の問題「.+」で選んだモデルの定義を開きました。/
-        : /役割に合う雛形 cnn_classifier を開きました/,
-    ),
-  ).toBeVisible(STAGE_SHOWN)
-  await project.getByRole('button', { name: '入力と出力を作る' }).click()
-  await expect(
-    project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
-  ).toContainText('データセットから入れました', { timeout: 20_000 })
-  const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
-  await saving.getByRole('button', { name: 'この場所に保存' }).click()
-  await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
-  placeTrainingPython(projectDir)
-  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
-
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
-  await openLaunchDetails(page)
-  const epochs = page.getByLabel('エポック数')
-  await epochs.fill(again ? '3' : '1')
-  await epochs.press('Enter')
-  await page.getByRole('button', { name: '学習を開始' }).click()
-  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
-  const main = page.getByRole('main')
-  const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
-  await expect(settled).toBeVisible({ timeout: 180_000 })
-  expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
-  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
-  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
-  await proceedToStage(page, '推論')
-
-  await reachBundle(page, name)
-  await page.getByLabel(/^推論するデータ/).fill(`${SAMPLE_DATA}/shapes`)
-  await page.getByRole('button', { name: '推論する', exact: true }).click()
-  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
-  await showConclusion(page)
-}
-
 // 画像をフォルダで持ち込む分類の課題で, 1 つ目の問いの答えから次の問いへ進み, 新しいモデルを前のモデルと
 // 同じ画像で比べるまでの通し. 表の課題の通し (journey-next-question.spec.ts) と同じ流れなので, フォルダで
 // 変わる所 (取り分けたフォルダの中身と, 「行」でなく「件」で数えること) を確かめる
@@ -120,7 +47,7 @@ test('画像のフォルダの分類で次の問いへ進み, 前のモデルと
   const opened = await openSample(page, '図形の写真の仕分け (自前の学習)', 'shapes')
   const name = await problemName(page, opened)
   const projectDir = await exportAndGo(page, name, 'データの分析')
-  await solve(page, opened, name, projectDir, false)
+  await solveShapes(page, opened, name, projectDir, false)
 
   // 2. モデルが学習に使っていない画像を取り分けて測り, 答えを確定して次の問いへ進む
   await page
@@ -194,7 +121,7 @@ test('画像のフォルダの分類で次の問いへ進み, 前のモデルと
   await declineRest(page, next)
   await page.goto(`/problem/problems/${next}?project=${next}`)
   const nextDir = await exportAndGo(page, question, 'データの分析')
-  await solve(page, next, question, nextDir, true)
+  await solveShapes(page, next, question, nextDir, true)
   await page.goto(`/themes/next?project=${next}`)
   await expect(headline).toContainText('前のモデル', { timeout: 60_000 })
   const card = page.getByRole('region', { name: '前のモデルとの比較' })

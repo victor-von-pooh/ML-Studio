@@ -1,0 +1,711 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+import { AnswerPage } from './Answer'
+import { readOrder } from './lib/adding'
+import type { AnswerSource, Measured } from './lib/answer'
+import { resetScreenNames } from './lib/names'
+import { stubStudio, type Answer } from './test/themeFetch'
+import {
+  PROBLEM,
+  addedOf,
+  measuredOf,
+  measuringOf,
+  sidingOf,
+  themeOf,
+  uncountedOf,
+  unsureOf,
+} from './test/themes'
+
+// まだ言い切れない答えの評価に, 後から集めた行を足して測り直すところ. 足す前に分かること, 頼む内容, 足した結果, 足せ
+// なかったときと, 画面を離れて戻ったときを確かめる
+
+const ANSWER = `/problems/${PROBLEM}/answer`
+const MEASURE = `/problems/${PROBLEM}/measurement`
+const ITEMS = `/problems/${PROBLEM}/evaluation-items`
+const TITLE = '行を足して測り直す'
+const PLACE = '足すデータの場所'
+
+/** 評価に行を足した後の元の値 (テーマのバージョンが替わる) */
+const grownSource = (): AnswerSource =>
+  measuringOf({ theme: { ...measuringOf().theme!, revision: 'r2' }, rows: 718 })
+
+/** 言い切れる, 測った結果 */
+const sureOf = (): Measured => measuredOf({ measurement: 'm2' })
+
+/** 後から決める返事 */
+function later() {
+  let answer: (value: Answer) => void = () => {}
+  const reply = new Promise<Answer>((resolve) => {
+    answer = resolve
+  })
+  return { reply, answer }
+}
+
+/** つながらなかったときの返事 */
+function broken(): Promise<Answer> {
+  const reply = Promise.reject<Answer>(new TypeError('Failed to fetch'))
+  // 使う前に「受け取られていない失敗」として, テストが止められないようにする
+  reply.catch(() => {})
+  return reply
+}
+
+/** 画面を出して, 読み終えるまで待つ */
+async function open({
+  sources = [[200, measuringOf()]],
+  measured = [[200, unsureOf()]],
+  items = [],
+  more = {},
+}: {
+  sources?: (Answer | Promise<Answer>)[]
+  measured?: (Answer | Promise<Answer>)[]
+  items?: (Answer | Promise<Answer>)[]
+  more?: Record<string, Answer[]>
+} = {}) {
+  const sent = stubStudio({
+    [`GET ${ANSWER}`]: sources,
+    [`POST ${MEASURE}`]: measured,
+    [`POST ${ITEMS}`]: items,
+    ...more,
+  })
+  const never = vi.fn<() => void>()
+  const view = render(
+    <AnswerPage
+      project={PROBLEM}
+      onOpenStage={never}
+      onOpenProblem={never}
+      onOpenTheme={never}
+      onOpenAnswer={never}
+      onNext={never}
+      onLeave={never}
+    />,
+  )
+  await screen.findByRole('heading', { level: 1 })
+  const bodies = (path: string) =>
+    sent.filter((item) => item.path === path).map((item) => item.body as Record<string, unknown>)
+  return { ...view, bodies }
+}
+
+const card = (name = TITLE) => screen.findByRole('region', { name })
+const noCard = () => expect(screen.queryByRole('region', { name: /を足して測り直す/ })).toBeNull()
+const place = () => screen.getByRole('textbox', { name: PLACE })
+const write = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+const add = (name = TITLE) => screen.getByRole('button', { name })
+const outcome = () => screen.findByTestId('add-items-outcome')
+
+/** 足すデータの場所を書いて, 足すボタンを押す */
+async function send(source = '/data/later.csv') {
+  await card()
+  write(PLACE, source)
+  fireEvent.click(add())
+}
+
+beforeEach(() => localStorage.clear())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetScreenNames()
+})
+
+describe('足す前', () => {
+  it('足す数の目安を, 外れうることと一緒に出し, 言い切れるとは約束しない', async () => {
+    await open()
+    const shown = await card()
+    expect(within(shown).getByTestId('add-items-needed')).toHaveTextContent(
+      '足す数の目安は、あと 120 行ほどです。足した行でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。',
+    )
+    expect(place()).toHaveValue('')
+    // 答えの囲みからも, ここで足せることが分かる
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '後から集めたデータがあれば、上の「行を足して測り直す」で足せます。',
+    )
+  })
+
+  it('違いが小さすぎるときは, 足すことを勧めず, それでも足すときだけ欄を出す', async () => {
+    await open({ measured: [[200, unsureOf({ needed: { rows: null, small: true } })]] })
+    const shown = await card()
+    expect(within(shown).getByTestId('add-items-needed')).toHaveTextContent(
+      '比べている違いが、気にする大きさより小さそうです。行をどれだけ足しても言い切れない見込みなので、足すことは勧めません。',
+    )
+    expect(screen.queryByRole('textbox', { name: PLACE })).toBeNull()
+    expect(screen.getByRole('alert')).not.toHaveTextContent('後から集めたデータがあれば')
+    fireEvent.click(within(shown).getByRole('button', { name: 'それでも行を足す' }))
+    // 押したボタンは消えるので, 初めの欄へ移る
+    expect(place()).toHaveFocus()
+    expect(within(shown).getByTestId('add-items-needed')).toHaveTextContent('勧めません')
+  })
+
+  it('見積もれないときは, 分からないことを書いて, 欄は出す', async () => {
+    await open({ measured: [[200, unsureOf({ needed: { rows: null, small: false } })]] })
+    expect(within(await card()).getByTestId('add-items-needed')).toHaveTextContent(
+      'あとどれだけ足せば言い切れそうかは、見積もれませんでした。行を足しても、言い切れないことがあります。',
+    )
+    expect(place()).not.toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('後から集めたデータがあれば')
+  })
+
+  it('足す行の決まりと, 足すたびに条件が厳しくなることを, 足した回数と一緒に出す', async () => {
+    await open({ measured: [[200, unsureOf({ looks: 2 })]] })
+    const texts = within(await card())
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+    expect(texts).toEqual([
+      '足すのは、どのモデルも学習に使っていなくて、まだ評価にも入っていない行だけです。それ以外は、選んだデータに入っていても足しません。',
+      '結果を見てから足すので、足すたびに、言い切るための条件を厳しくします。何度も足して、たまたま良い結果が出たところでやめると、間違った答えになりやすいためです。これまでに 2 回足したので、その分だけ厳しくしてあります。',
+    ])
+    cleanup()
+    await open()
+    expect(await card()).not.toHaveTextContent('これまでに')
+  })
+
+  it('フォルダでは「件」と「データ」で書き, 列が無ければ列の欄も, 決めることが無ければ設定も出さない', async () => {
+    const folder = { columns: [], key_columns: [] }
+    await open({
+      sources: [[200, measuringOf({ unit: '件' })]],
+      measured: [[200, unsureOf(folder)]],
+    })
+    const shown = await card('データを足して測り直す')
+    expect(shown).toHaveTextContent('あと 120 件ほどです。足したデータでも')
+    expect(shown).not.toHaveTextContent('行')
+    expect(within(shown).queryByRole('group')).toBeNull()
+    expect(within(shown).queryByRole('button', { name: /読み込みの設定/ })).toBeNull()
+    cleanup()
+    // 画像と領域の組では, 領域のフォルダを決められる
+    await open({
+      sources: [[200, measuringOf({ unit: '件' })]],
+      measured: [[200, unsureOf({ ...folder, pair: true })]],
+      items: [later().reply],
+    }).then(async ({ bodies }) => {
+      await card('データを足して測り直す')
+      write(PLACE, '/data/cells')
+      fireEvent.click(screen.getByRole('button', { name: /読み込みの設定/ }))
+      write('領域のフォルダ', '/data/marks')
+      fireEvent.click(add('データを足して測り直す'))
+      await waitFor(() => expect(bodies(ITEMS)).toHaveLength(1))
+      expect(bodies(ITEMS)[0]!.data).toEqual({
+        source: '/data/cells',
+        options: { masks: '/data/marks' },
+      })
+    })
+  })
+
+  it('足せない問いでは出さず, 期間で測って言い切れない問いでは, 代わりにできることだけを出す', async () => {
+    const closed = { growth: null, items: { reason: 'この問いには足せません。', left: [] } }
+    const cases: [AnswerSource, Measured][] = [
+      [measuringOf(), sureOf()],
+      [measuringOf(), unsureOf({}, closed)],
+      [measuringOf({ period: true }), measuredOf(closed)],
+      [measuringOf({ period: true }), unsureOf({}, { ...closed, undecided: null })],
+      [sidingOf(), uncountedOf({}, closed)],
+    ]
+    for (const [source, measured] of cases) {
+      const { bodies } = await open({ sources: [[200, source]], measured: [[200, measured]] })
+      await waitFor(() => expect(bodies(MEASURE)).toHaveLength(1))
+      // 返事を画面に出し終えるまで待つ
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      noCard()
+      cleanup()
+    }
+    const reason =
+      'この問いは、新しい期間で測るので、評価に行を足せません。評価用の行を増やすと、はっきりすることがあります。'
+    await open({
+      sources: [[200, measuringOf({ period: true, rows: null })]],
+      measured: [[200, unsureOf({}, { growth: null, items: { reason, left: [] } })]],
+    })
+    const shown = await card()
+    // 答えの囲みが出している文は, 繰り返さない
+    expect(shown).toHaveTextContent('この問いは、新しい期間で測るので、評価に行を足せません。')
+    expect(shown).not.toHaveTextContent('はっきりすることがあります。')
+    expect(within(shown).queryByRole('button')).toBeNull()
+  })
+})
+
+describe('頼む内容', () => {
+  it('見ていた問い方と線と結果を添えて送る. 列は前に選んだものを選んでおき, 書いていない設定は送らない', async () => {
+    const { bodies } = await open({ items: [later().reply] })
+    await screen.findByTestId('measured-headline')
+    write('線', '0.35')
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    await waitFor(() => expect(add()).not.toHaveAttribute('aria-disabled', 'true'))
+    const [store, day, price] = within(await card()).getAllByRole('checkbox')
+    expect(store).toBeChecked()
+    expect(day).not.toBeChecked()
+    expect(price).toHaveAccessibleName('price')
+    fireEvent.click(price!)
+    fireEvent.click(screen.getByRole('button', { name: /読み込みの設定/ }))
+    fireEvent.change(screen.getByRole('combobox', { name: '区切り文字' }), {
+      target: { value: '\t' },
+    })
+    for (const value of ['cp932', ''])
+      fireEvent.change(screen.getByRole('combobox', { name: '文字コード' }), { target: { value } })
+    write(PLACE, '  /data/later.tsv ')
+    fireEvent.click(add())
+    await waitFor(() => expect(bodies(ITEMS)).toHaveLength(1))
+    expect(bodies(ITEMS)[0]).toEqual({
+      kind: 'usable',
+      line: 0.35,
+      margin: null,
+      data: { source: '/data/later.tsv', options: { sep: '\t' } },
+      key_columns: ['store', 'price'],
+      measurement: 'm1',
+      revision: 'r1',
+    })
+  })
+
+  it('前に選んだ列を初めに並べ, 外せば, 列を選ばずに送る', async () => {
+    const { bodies } = await open({
+      measured: [[200, unsureOf({ key_columns: ['price'] })]],
+      items: [later().reply],
+    })
+    const boxes = within(await card()).getAllByRole('checkbox')
+    expect(boxes.map((box) => box.closest('label')!.textContent)).toEqual(['price', 'store', 'day'])
+    expect(boxes[0]).toBeChecked()
+    fireEvent.click(boxes[0]!)
+    await send()
+    await waitFor(() => expect(bodies(ITEMS)).toHaveLength(1))
+    expect(bodies(ITEMS)[0]!.key_columns).toEqual([])
+  })
+
+  it('場所を書かずに押すと, 送らずに欄へ戻す. 欄で Enter を押しても, 答えの確定は送らない', async () => {
+    const { bodies } = await open()
+    await card()
+    fireEvent.click(add())
+    expect(place()).toHaveFocus()
+    expect(place()).toBeInvalid()
+    expect(place()).toHaveAccessibleDescription(/足すデータの場所を書いてください。/)
+    // 既定の動きを止めていれば false が返る
+    expect(fireEvent.keyDown(place(), { key: 'Enter' })).toBe(false)
+    expect(fireEvent.keyDown(place(), { key: 'Enter', isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(place(), { key: 'a' })).toBe(true)
+    expect(fireEvent.keyDown(add(), { key: 'Enter' })).toBe(true)
+    expect([bodies(ITEMS), bodies(ANSWER)]).toEqual([[], []])
+  })
+
+  it('測り直している間は, 押しても送らず, 書いていない場所を求めもしない', async () => {
+    const data = { source: '/data/later.csv', loader: null, options: null }
+    const left = [{ data, key_columns: [], count: 40 }]
+    const { bodies } = await open({
+      measured: [[200, unsureOf({}, { items: { reason: null, left } })], later().reply],
+    })
+    await card()
+    write('線', '0.35')
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    for (const button of [add(), screen.getByRole('button', { name: /外れた 40 行/ })]) {
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      fireEvent.click(button)
+    }
+    expect(place()).toBeValid()
+    expect(bodies(ITEMS)).toEqual([])
+  })
+
+  it('Finder で選んだ場所を欄に入れる. 表ではファイルだけを選べる', async () => {
+    const finder = '/api/infer/finder'
+    await open({
+      more: {
+        [`GET ${finder}`]: [[200, { available: true }]],
+        [`POST ${finder}`]: [[200, { path: '/data/picked.csv' }]],
+      },
+    })
+    await card()
+    fireEvent.click(await screen.findByRole('button', { name: 'Finder で選ぶ (ファイル)' }))
+    await waitFor(() => expect(place()).toHaveValue('/data/picked.csv'))
+    expect(screen.queryByRole('button', { name: 'Finder で選ぶ (フォルダ)' })).toBeNull()
+  })
+})
+
+describe('足した後', () => {
+  it('足している間は 2 回押しても 1 度だけ送り, 足したら読み直して測り直し, 新しい答えを知らせる', async () => {
+    const [adding, reading, measuring] = [later(), later(), later()]
+    const { bodies } = await open({
+      sources: [[200, measuringOf()], reading.reply],
+      measured: [[200, unsureOf()], measuring.reply],
+      items: [adding.reply],
+    })
+    await card()
+    write(PLACE, '/data/later.csv')
+    add().focus()
+    // 描き直す前に 2 回押す
+    act(() => {
+      add().click()
+      add().click()
+    })
+    expect(add()).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(add())
+    expect(add()).toHaveFocus()
+    const working = within(await card()).getByRole('status')
+    expect(working).toHaveTextContent(
+      '行を足しています。データが大きいと、数分かかることがあります。この画面を離れても続くので、戻れば結果を見られます。',
+    )
+    adding.answer([200, addedOf()])
+    const shown = await outcome()
+    await waitFor(() => expect(shown).toHaveFocus())
+    const renewing = '足した行も入れて、測り直しています。'
+    expect(within(shown).getByRole('status')).toHaveTextContent(renewing)
+    expect(add()).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(add())
+    expect(bodies(MEASURE)).toHaveLength(1)
+    reading.answer([200, grownSource()])
+    for (const text of [
+      '評価に 120 行を足しました。',
+      '評価用の行は、598 行から 718 行になりました。',
+      '選んだデータの 150 行のうち、30 行は足していません。',
+      '今の評価に無いので、使わなかった列があります: memo',
+      '列「price」の値の書き方が、今までと違います。',
+    ])
+      expect(within(shown).getByText(text)).toBeInTheDocument()
+    expect(
+      within(shown)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['どれかのモデルが学習に使った行: 20 行', '正解の無い行: 10 行'])
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    expect(bodies(MEASURE)[1]).toMatchObject({ reuse: false })
+    expect(within(shown).getByRole('status')).toHaveTextContent(renewing)
+    expect(screen.queryByRole('textbox', { name: PLACE })).toBeNull()
+    measuring.answer([200, sureOf()])
+    await waitFor(() =>
+      expect(within(shown).getByRole('status')).toHaveTextContent(
+        '足した行も入れて、測り直しました。言い切れるようになりました。新しい結果は、上の「前のモデルとの比較」に出ています。',
+      ),
+    )
+    expect(bodies(ITEMS)).toHaveLength(1)
+    expect(screen.queryByRole('textbox', { name: PLACE })).toBeNull()
+    expect(readOrder(PROBLEM)).toBeNull()
+    // 読み直したテーマのバージョンで確定できる
+    fireEvent.click(screen.getByRole('button', { name: '確定する' }))
+    await waitFor(() => expect(bodies(ANSWER)).toHaveLength(1))
+    expect(bodies(ANSWER)[0]).toMatchObject({ revision: 'r2', measurement: 'm2' })
+  })
+
+  it('まだ言い切れなければ, そう書いて, 空にした欄からもう一度足せる', async () => {
+    await open({
+      sources: [
+        [200, measuringOf()],
+        [200, grownSource()],
+      ],
+      measured: [
+        [200, unsureOf()],
+        [200, unsureOf({ looks: 1 }, { measurement: 'm2' })],
+      ],
+      items: [
+        [200, addedOf({ before: null, after: null, left_out: [], unused_columns: [], notes: [] })],
+      ],
+    })
+    await send()
+    await waitFor(async () =>
+      expect(await outcome()).toHaveTextContent('測り直しました。まだ言い切れません。'),
+    )
+    expect(await outcome()).not.toHaveTextContent('になりました')
+    expect(await outcome()).not.toHaveTextContent('足していません')
+    expect(await outcome()).not.toHaveTextContent('使わなかった列')
+    expect(place()).toHaveValue('')
+    expect(await card()).toHaveTextContent('これまでに 1 回足したので')
+    expect(await outcome()).toHaveTextContent('評価に 120 行を足しました。')
+  })
+
+  it('足した後に「どうなっているか」へ替えたら, 言い切れるかは書かない', async () => {
+    await open({
+      measured: [
+        [200, unsureOf()],
+        [200, unsureOf()],
+        [200, measuredOf()],
+      ],
+      items: [[200, addedOf()]],
+    })
+    await send()
+    const shown = await outcome()
+    await waitFor(() => expect(shown).toHaveTextContent('まだ言い切れません。'))
+    fireEvent.click(screen.getByRole('radio', { name: 'どうなっているか' }))
+    await waitFor(() =>
+      expect(within(shown).getByRole('status').textContent).toBe(
+        '足した行も入れて、測り直しました。新しい結果は、上の「前のモデルとの比較」に出ています。',
+      ),
+    )
+  })
+
+  it('1 行も足せなければ, 理由を出して測り直さず, 書いた場所を残す', async () => {
+    const reason = '足せる行がありません。学習に使っていない行を選んでください。'
+    const left_out = [{ name: 'learned', text: 'どれかのモデルが学習に使った行', count: 150 }]
+    const { bodies } = await open({
+      items: [
+        [200, addedOf({ added: 0, after: 598, left_out, notes: [], reason, revision: 'r1' })],
+      ],
+    })
+    await send()
+    const shown = await outcome()
+    expect(shown).toHaveTextContent('行は足していません。評価は元のままです。')
+    expect(shown).toHaveTextContent(reason)
+    expect(shown).toHaveTextContent('選んだデータの 150 行は、どれも足していません。')
+    expect(shown).toHaveTextContent('どれかのモデルが学習に使った行: 150 行')
+    expect(shown).not.toHaveTextContent('になりました')
+    expect(within(shown).getByRole('status')).toBeEmptyDOMElement()
+    await waitFor(() => expect(shown).toHaveFocus())
+    expect(place()).toHaveValue('/data/later.csv')
+    expect(add()).toHaveAttribute('aria-disabled', 'false')
+    expect(bodies(MEASURE)).toHaveLength(1)
+  })
+
+  it('1 行も足していなくても, テーマのバージョンが替わっていれば読み直す', async () => {
+    const { bodies } = await open({
+      items: [[200, addedOf({ added: 0, reason: '足せる行がありません。', revision: 'r2' })]],
+    })
+    await send()
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    expect(await outcome()).toHaveTextContent('行は足していません。')
+    await waitFor(async () =>
+      expect(within(await outcome()).getByRole('status')).toHaveTextContent(
+        '新しい結果は、上の「前のモデルとの比較」に出ています。',
+      ),
+    )
+    expect(await outcome()).not.toHaveTextContent('足した行も入れて')
+  })
+
+  it('数を数える前に断られたときは, 分からない数を書かない', async () => {
+    const reason = '足すデータのファイルかフォルダが見つからないか、読めません。'
+    const nothing = { given: null, before: null, after: null, left_out: [], notes: [] }
+    const { bodies } = await open({
+      items: [[200, addedOf({ ...nothing, added: 0, reason, unused_columns: [], revision: 'r1' })]],
+    })
+    await send('/data/gone.csv')
+    const shown = await outcome()
+    expect(shown.textContent).toBe(`行は足していません。評価は元のままです。${reason}`)
+    expect(bodies(MEASURE)).toHaveLength(1)
+  })
+
+  it('測り直せなければ, 上の囲みの理由に任せて, 言い切れるとは書かない', async () => {
+    const failed = measuredOf({ measurement: null, report: null, reason: '測れませんでした。' })
+    await open({
+      measured: [
+        [200, unsureOf()],
+        [200, failed],
+      ],
+      items: [[200, addedOf()]],
+    })
+    await send()
+    expect(await screen.findByText('測れませんでした。')).toBeInTheDocument()
+    expect(within(await outcome()).getByRole('status')).toBeEmptyDOMElement()
+  })
+})
+
+describe('足せなかったとき', () => {
+  it('見ていた結果が変わっていれば, 新しい結果を読む', async () => {
+    const detail = '画面を開いた後に、測った結果が変わりました。行は足していません。'
+    const { bodies } = await open({
+      sources: [
+        [200, measuringOf()],
+        [200, grownSource()],
+      ],
+      measured: [
+        [200, unsureOf()],
+        [200, unsureOf({ looks: 1 })],
+      ],
+      items: [[409, { detail }]],
+    })
+    await send()
+    const shown = await outcome()
+    expect(within(shown).getByRole('alert')).toHaveTextContent(
+      `見ていた結果が、変わっています。${detail}`,
+    )
+    expect(readOrder(PROBLEM)).toBeNull()
+    expect(bodies(MEASURE)).toHaveLength(1)
+    fireEvent.click(within(shown).getByRole('button', { name: '新しい結果を読む' }))
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    const read = await outcome()
+    expect(read).toHaveFocus()
+    await waitFor(() =>
+      expect(read.textContent).toBe('新しい結果は、上の「前のモデルとの比較」に出ています。'),
+    )
+    expect(await card()).toHaveTextContent('これまでに 1 回足したので')
+  })
+
+  it('ほかの理由で断られたときは, 理由だけを出し, 頼みを残さない', async () => {
+    await open({ items: [[400, { detail: '何で測るかを決めてください。' }]] })
+    await send()
+    const alert = within(await outcome()).getByRole('alert')
+    expect(alert).toHaveTextContent('行を足せませんでした。何で測るかを決めてください。')
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(readOrder(PROBLEM)).toBeNull()
+    expect(place()).toHaveValue('/data/later.csv')
+  })
+
+  it.each([
+    ['つながらない', () => broken()],
+    ['502', (): Answer => [502, {}]],
+    ['500', (): Answer => [500, { detail: null }]],
+  ])(
+    '足し終えたか分からなければ (%s), 同じ頼みを送り直して確かめる',
+    async (_name, lost: () => Answer | Promise<Answer>) => {
+      const again = later()
+      const { bodies } = await open({ items: [lost(), again.reply] })
+      await send()
+      const alert = within(await outcome()).getByRole('alert')
+      expect(alert).toHaveTextContent('行を足せたかを、確かめられませんでした。')
+      expect(readOrder(PROBLEM)).toMatchObject({ data: { source: '/data/later.csv' } })
+      fireEvent.click(within(alert).getByRole('button', { name: 'もう一度確かめる' }))
+      expect(await screen.findByText(/^行を足しています。/)).toBeInTheDocument()
+      expect(screen.queryByTestId('add-items-outcome')).toBeNull()
+      again.answer([200, addedOf()])
+      await waitFor(async () =>
+        expect(await outcome()).toHaveTextContent('評価に 120 行を足しました。'),
+      )
+      const [first, second] = bodies(ITEMS)
+      expect(second).toEqual(first)
+      expect(readOrder(PROBLEM)).toBeNull()
+    },
+  )
+
+  it('足した後に新しい結果を読めなければ, 足した結果を残して, もう一度読める', async () => {
+    const { bodies } = await open({
+      sources: [
+        [200, measuringOf()],
+        [502, { detail: '読めません。' }],
+        [200, grownSource()],
+      ],
+      measured: [
+        [200, unsureOf()],
+        [200, sureOf()],
+      ],
+      items: [[200, addedOf()]],
+    })
+    await send()
+    const alert = await within(await outcome()).findByRole('alert')
+    expect(alert).toHaveTextContent('新しい結果を読めませんでした。')
+    expect(await outcome()).toHaveTextContent('評価に 120 行を足しました。')
+    expect(within(await outcome()).getByRole('status')).toBeEmptyDOMElement()
+    expect(bodies(MEASURE)).toHaveLength(1)
+    fireEvent.click(within(alert).getByRole('button', { name: 'もう一度読む' }))
+    await waitFor(async () =>
+      expect(await outcome()).toHaveTextContent('言い切れるようになりました。'),
+    )
+    expect(bodies(ITEMS)).toHaveLength(1)
+  })
+})
+
+describe('画面を離れて戻ったとき', () => {
+  it('同じ頼みを送り直して続きを出し, 足し終えていれば結果を出して測り直す', async () => {
+    const first = await open({ items: [later().reply] })
+    await send()
+    await waitFor(() => expect(first.bodies(ITEMS)).toHaveLength(1))
+    const [sent] = first.bodies(ITEMS)
+    first.unmount()
+    const adding = later()
+    const { bodies } = await open({
+      sources: [[200, grownSource()]],
+      measured: [[200, sureOf()]],
+      items: [adding.reply],
+    })
+    expect(within(await card()).getByRole('status')).toHaveTextContent('行を足しています。')
+    await waitFor(() => expect(bodies(ITEMS)).toEqual([sent]))
+    await screen.findByTestId('measured-headline')
+    adding.answer([200, addedOf()])
+    await waitFor(async () =>
+      expect(await outcome()).toHaveTextContent('言い切れるようになりました。'),
+    )
+    expect(bodies(MEASURE)).toHaveLength(2)
+    // 自分で押したのではないので, 読んでいる所から focus を動かさない
+    expect(await outcome()).not.toHaveFocus()
+    expect(readOrder(PROBLEM)).toBeNull()
+  })
+
+  it('足し直すものが無いと分かっていたときも, 外れているという知らせが消えるように読み直す', async () => {
+    const same = addedOf({ added: 0, reason: 'もう全て入っています。', revision: 'r1' })
+    const first = await open({ items: [later().reply] })
+    await send()
+    first.unmount()
+    const { bodies, unmount } = await open({ items: [[200, same]] })
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    expect(await outcome()).toHaveTextContent('もう全て入っています。')
+    unmount()
+    // 返事が無くて, 自分で確かめ直したときも同じ
+    const third = await open({
+      items: [
+        [502, {}],
+        [200, same],
+      ],
+    })
+    await send()
+    fireEvent.click(await screen.findByRole('button', { name: 'もう一度確かめる' }))
+    await waitFor(() => expect(third.bodies(MEASURE)).toHaveLength(2))
+  })
+
+  it('離れた後に届いた返事は使わず, 戻ったときに確かめられるように頼みを残す', async () => {
+    const adding = later()
+    const { bodies, unmount } = await open({ items: [adding.reply] })
+    await send()
+    unmount()
+    adding.answer([200, addedOf()])
+    await adding.reply
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(readOrder(PROBLEM)).not.toBeNull()
+    expect(bodies(MEASURE)).toHaveLength(1)
+  })
+
+  it('残した頼みが読めなければ, 無いものとする', async () => {
+    for (const saved of ['{', '1', '{}', 'null']) {
+      localStorage.setItem(`studio-adding:${PROBLEM}`, saved)
+      expect(readOrder(PROBLEM)).toBeNull()
+    }
+    const { bodies } = await open()
+    expect(within(await card()).getByRole('status')).toBeEmptyDOMElement()
+    expect(bodies(ITEMS)).toEqual([])
+  })
+})
+
+describe('前に足した行が評価から外れているとき', () => {
+  const data = { source: '/data/later.csv', loader: null, options: { sep: ',' } }
+  const left = [{ data, key_columns: ['store'], count: 40 }]
+
+  it('言い切れていても, 理由と一緒に足し直すボタンを出し, 前と同じデータと列を送る', async () => {
+    const reason = '今の行で言い切れています。外れている 40 行は、足し直せます。'
+    const { bodies } = await open({
+      measured: [
+        [200, measuredOf({ items: { reason, left } })],
+        [200, sureOf()],
+      ],
+      // もう全て評価にあると分かったときも, 外れているという知らせが消えるので測り直す
+      items: [[200, addedOf({ added: 0, reason: 'もう全て入っています。', revision: 'r1' })]],
+    })
+    const shown = await card()
+    expect(shown).toHaveTextContent(reason)
+    expect(shown).not.toHaveTextContent('前に足した行のうち')
+    expect(shown).toHaveTextContent('結果を見てから足した回数は 1 回増えます。')
+    expect(screen.queryByRole('textbox', { name: PLACE })).toBeNull()
+    fireEvent.click(
+      within(shown).getByRole('button', { name: '外れた 40 行（later.csv）を足し直す' }),
+    )
+    await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+    expect(bodies(ITEMS)).toEqual([
+      expect.objectContaining({ data, key_columns: ['store'], measurement: 'm1' }),
+    ])
+    expect(await outcome()).toHaveTextContent('もう全て入っています。')
+  })
+
+  it('まだ言い切れなければ, 新しいデータを足す欄と一緒に出す', async () => {
+    await open({ measured: [[200, unsureOf({}, { items: { reason: null, left } })]] })
+    const shown = await card()
+    expect(place()).toBeInTheDocument()
+    expect(shown).toHaveTextContent(
+      '前に足した行のうち、モデルを学習し直したために、評価から外れたものがあります。前と同じデータから足し直せます。',
+    )
+    expect(within(shown).getByRole('button', { name: /外れた 40 行/ })).toBeInTheDocument()
+    cleanup()
+    // 理由をほかの囲みが出していても, 足し直すボタンは出す
+    const next = '外れている 40 行は、足し直せます。'
+    const undecided = { reason: '今の行では分かりません。', next, path: null }
+    const items = { reason: next, left }
+    await open({ measured: [[200, unsureOf({}, { growth: null, items, undecided })]] })
+    expect(within(await card()).getByRole('button', { name: /外れた 40 行/ })).toBeInTheDocument()
+  })
+})
+
+it('テーマに付いていない問題では, テーマのバージョンを送らない', async () => {
+  const { bodies } = await open({
+    sources: [[200, measuringOf({ theme: null, question: null })]],
+    items: [[200, addedOf({ revision: null })]],
+  })
+  await send()
+  await waitFor(() => expect(bodies(ITEMS)).toHaveLength(1))
+  expect(bodies(ITEMS)[0]).toMatchObject({ revision: null, evaluation: expect.anything() })
+  expect(themeOf().revision).toBe('r1')
+  // バージョンが無くても, 足したら測り直す
+  await waitFor(() => expect(bodies(MEASURE)).toHaveLength(2))
+})

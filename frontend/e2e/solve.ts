@@ -9,12 +9,13 @@ import {
   pressExport,
   proceedToStage,
   reachBundle,
+  SAMPLE_DATA,
   showConclusion,
   STAGE_SHOWN,
 } from './problems.ts'
 
-// 次の問いへ進む通し (journey-next-question, journey-next-candidates, journey-next-measure の spec) で使う,
-// 表の問題のモデルを作る手順
+// 次の問いへ進む通し (journey-next-question, journey-next-candidates, journey-next-measure, journey-next-folder の
+// spec) と, 評価に行を足す通し (journey-add-items の spec) で使う, 表の問題と画像の問題のモデルを作る手順
 
 /** 問い合わせの数と入ってからの月で解約が決まる, 会員の表を書く (幅が狭くなるように行を増やす) */
 export function writeMembers(path: string, rows: number) {
@@ -132,4 +133,77 @@ export async function solve(
     }
   }
   await learnAndInfer(page, id, name)
+}
+
+/**
+ * 書き出した図形の画像の問題を, データの分析の段階を開いた所から, 学習したモデルの結論の画面まで進める. again は, 前の
+ * 問題から手順とモデルの定義を引き継いだ問題か
+ */
+export async function solveShapes(
+  page: Page,
+  id: string,
+  name: string,
+  projectDir: string,
+  again: boolean,
+) {
+  await expect(page).toHaveURL(/\/data\/sources\/[^/?]+\?(.*&)?tab=recipe(&.*)?$/, {
+    timeout: 30_000,
+  })
+  if (again)
+    await expect(page.getByText(/^前の問題「.+」の手順を引き継ぎました。$/)).toBeVisible({
+      timeout: 30_000,
+    })
+  else await page.getByRole('button', { name: '分析から作る', exact: true }).click()
+  await expect(page.getByText('1 件ごとの前処理 (2)', { exact: true })).toBeVisible(STAGE_SHOWN)
+  const exportDataset = page.getByRole('region', { name: '学習のプロジェクトへ書き出す' })
+  await pressExport(page)
+  await expect(exportDataset.getByRole('status')).toContainText(
+    '学習のプロジェクトへ書き出しました',
+    { timeout: 30_000 },
+  )
+  await page.getByRole('button', { name: 'モデルの作成・選定の段階へ', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/model\\?project=${id}$`), { timeout: 30_000 })
+
+  await expect(modelDecide(page)).toBeVisible(STAGE_SHOWN)
+  const project = page.getByRole('dialog', {
+    name: 'データセットと学習のプロジェクト',
+    exact: true,
+  })
+  await expect(
+    project.getByText(
+      again
+        ? /^前の問題「.+」で選んだモデルの定義を開きました。/
+        : /役割に合う雛形 cnn_classifier を開きました/,
+    ),
+  ).toBeVisible(STAGE_SHOWN)
+  await project.getByRole('button', { name: '入力と出力を作る' }).click()
+  await expect(
+    project.getByRole('region', { name: 'データセットから入力と出力を作る' }).getByRole('status'),
+  ).toContainText('データセットから入れました', { timeout: 20_000 })
+  const saving = project.getByRole('region', { name: '学習のプロジェクトに保存' })
+  await saving.getByRole('button', { name: 'この場所に保存' }).click()
+  await expect(saving.getByRole('status')).toContainText('に保存しました', { timeout: 20_000 })
+  placeTrainingPython(projectDir)
+  await project.getByRole('button', { name: '学習・評価の段階へ', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/launch(\?.*)?$/, { timeout: 30_000 })
+  await openLaunchDetails(page)
+  const epochs = page.getByLabel('エポック数')
+  await epochs.fill(again ? '3' : '1')
+  await epochs.press('Enter')
+  await page.getByRole('button', { name: '学習を開始' }).click()
+  await expect(page).toHaveURL(/\/train\/jobs\/[^/]+(\?.*)?$/, { timeout: 30_000 })
+  const main = page.getByRole('main')
+  const settled = main.getByRole('img', { name: /^状態: (完了|失敗|中断)$/ })
+  await expect(settled).toBeVisible({ timeout: 180_000 })
+  expect(await settled.getAttribute('aria-label'), await main.innerText()).toBe('状態: 完了')
+  await main.getByRole('link', { name: '実験を開く', exact: true }).click()
+  await expect(page).toHaveURL(/\/train\/projects\/[^/]+\/runs\//)
+  await proceedToStage(page, '推論')
+
+  await reachBundle(page, name)
+  await page.getByLabel(/^推論するデータ/).fill(`${SAMPLE_DATA}/shapes`)
+  await page.getByRole('button', { name: '推論する', exact: true }).click()
+  await expect(page).toHaveURL(/\/infer\/results\/[^/]+(\?.*)?$/, { timeout: 60_000 })
+  await showConclusion(page)
 }

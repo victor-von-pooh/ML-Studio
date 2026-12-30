@@ -1,3 +1,4 @@
+import type { AddedItems, Growth } from '../lib/adding'
 import type { AnswerSource, Measured } from '../lib/answer'
 import type { Sides } from '../lib/sides'
 import type {
@@ -447,6 +448,8 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   sides: null,
   trials: null,
   lineup: null,
+  items: { reason: '今の行で言い切れているので、評価に行は足せません。', left: [] },
+  growth: null,
   draft: {
     answer: '使ってよい線に届いています。',
     verdict: 'good',
@@ -474,6 +477,51 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   unfit: [],
   improved: true,
   worsened: false,
+  ...changed,
+})
+
+/** 足す前に出す目安 (120 行ほど足せば言い切れそうなとき) */
+export const growthOf = (changed: Partial<Growth> = {}): Growth => ({
+  needed: { rows: 120, small: false },
+  looks: 0,
+  columns: ['store', 'day', 'price'],
+  key_columns: ['store'],
+  pair: false,
+  ...changed,
+})
+
+/** 差がはっきりせず, 後から集めた行を足せる, 測った結果 */
+export const unsureOf = (
+  growth: Partial<Growth> = {},
+  changed: Partial<Measured> = {},
+): Measured => ({
+  ...measuredOf(),
+  verdicts: [],
+  undecided: {
+    reason: '前のモデルとの差がはっきりしません。',
+    next: '評価用の行を増やすと、はっきりすることがあります。',
+    path: null,
+  },
+  items: { reason: null, left: [] },
+  growth: growthOf(growth),
+  ...changed,
+})
+
+/** 評価に 120 行を足した結果 */
+export const addedOf = (changed: Partial<AddedItems> = {}): AddedItems => ({
+  added: 120,
+  given: 150,
+  left_out: [
+    { name: 'learned', text: 'どれかのモデルが学習に使った行', count: 20 },
+    { name: 'unlabeled', text: '正解の無い行', count: 10 },
+  ],
+  before: 598,
+  after: 718,
+  unused_columns: ['memo'],
+  notes: ['列「price」の値の書き方が、今までと違います。'],
+  unit: '行',
+  reason: null,
+  revision: 'r2',
   ...changed,
 })
 

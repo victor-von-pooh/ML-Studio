@@ -64,7 +64,9 @@ import {
   type FormErrors,
   type Outdated,
 } from './lib/answer'
+import { AddItemsCard } from './AddItemsCard'
 import { CarryCard } from './CarryCard'
+import { addItemsTitle } from './lib/adding'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
 import { BackToLayers, LayersCard } from './LayersCard'
@@ -476,10 +478,13 @@ function MarginField({
 /** 答えを言い切れないときの, 足りないものと, ここから先へ進む方法 */
 function Undecided({
   undecided,
+  adding,
   held,
   onDescribe,
 }: {
   undecided: NonNullable<AnswerSource['undecided']>
+  /** 後から集めた行を足せる囲みの見出し (足せないか, 勧めないときは null) */
+  adding: string | null
   /** 前に確定した答えのまま, 次の問いだけを足せるか */
   held: boolean
   /** 問い方を「どうなっているか」に替える */
@@ -490,6 +495,7 @@ function Undecided({
   return (
     <Alert title="まだ答えを確定できません。">
       <p>{`${undecided.reason}${undecided.next}`}</p>
+      {adding !== null && <p>{`後から集めたデータがあれば、上の「${adding}」で足せます。`}</p>}
       <p>
         {held
           ? `問い方を「${describe}」に替えると、今分かったことだけを新しい答えにして確定できます。前に確定した答えも残ります。`
@@ -723,10 +729,14 @@ function Ready({
     if (noticed) notice.current?.scrollIntoView?.({ block: 'center' })
   }, [noticed, changes])
 
-  /** 方策を動かし始めた後と, 比べる方法を選んだ後に, 直したテーマを読み直す (欄に書いた文は残る) */
-  const reload = async () => {
+  /**
+   * 方策を動かし始めた後と, 比べる方法を選んだ後と, 評価に行を足した後に, 直したテーマを読み直す (欄に書いた文は残る).
+   * 読めなければ, 理由の文を返す
+   */
+  const reload = async (): Promise<string | null> => {
     const reply = await readSource(project, loaded.chosen)
     if (reply.ok) setLoaded(reply.body)
+    return reply.ok ? null : reply.message
   }
 
   const [pickFailure, setPickFailure] = useState<string | null>(null)
@@ -1069,7 +1079,7 @@ function Ready({
           source={source}
           asked={measureBody(source, form)}
           measuring={measuring}
-          onStarted={reload}
+          onStarted={async () => void (await reload())}
         />
       ) : source.sided ? (
         <SidesCard
@@ -1103,11 +1113,21 @@ function Ready({
           }}
         />
       )}
+      <AddItemsCard
+        project={project}
+        source={source}
+        form={form}
+        measuring={measuring}
+        onReload={reload}
+      />
 
       <Card title="答え">
         {stuck && undecided !== null && (
           <Undecided
             undecided={undecided}
+            adding={
+              measuring.measured?.growth?.needed.small === false ? addItemsTitle(source.unit) : null
+            }
             held={held}
             onDescribe={() => {
               change('kind', 'describe')

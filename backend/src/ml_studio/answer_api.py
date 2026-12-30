@@ -49,6 +49,7 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
+from ml_studio.theme_growth import growth_view
 from ml_studio.theme_held import left_text
 from ml_studio.theme_item_words import Before, items_view
 from ml_studio.theme_items import Items, apart_places
@@ -1515,8 +1516,9 @@ def add_answer_routes(
             None), sides (見比べの様子. sides_view の値. ほかの問いでは None),
             trials (方策を動かした様子. trials_view の値. ほかの問いでは None),
             lineup (同じ問題で作ったモデルを並べて比べた様子. lineup_view の値. モデ
-            ルが 1 つなら None), items (後から集めた行を足せるか. items_view の値) と,
-            answer_parts の値
+            ルが 1 つなら None), items (後から集めた行を足せるか. items_view の値),
+            growth (足す件数の目安と, 頼む欄の初めの値. growth_view の値. 足せなけれ
+            ば None) と, answer_parts の値
         """
         ground = await read_ground(problem, body.chosen)
         # 開いたときと「もう一度測る」では, 間に合わなかったモデルをもう一度待つ
@@ -1543,6 +1545,12 @@ def add_answer_routes(
         if report is not None and (looked.note or standing.left):
             detail = looked.note or report["detail"] or ""
             report["detail"] = f"{detail}{standing.left}"
+        addable = items_view(await read_before(ground, looked), body.kind)
+        growth = None
+        if addable["reason"] is None:
+            growth = await growth_view(
+                measures.candidates, looked, asked, ground.settings.handoff
+            )
         found = {
             "measurement": measured.number(),
             "name": name,
@@ -1552,7 +1560,8 @@ def add_answer_routes(
             "sides": sides,
             "trials": measured.trials,
             "lineup": measured.lineup and measured.lineup["view"],
-            "items": items_view(await read_before(ground, looked), body.kind),
+            "items": addable,
+            "growth": growth,
             **answer_parts(ground, standing, asked),
         }
 
