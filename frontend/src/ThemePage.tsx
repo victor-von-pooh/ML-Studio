@@ -2,6 +2,7 @@ import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
+import { beginOptions, begunNotes, chosenBegin, startBody, type BeginChoice } from './lib/begin'
 import { plainClick } from './lib/click'
 import { useHere } from './lib/here'
 import { homeStepOf, useHomeList } from './lib/home'
@@ -55,6 +56,7 @@ import {
   type Conclusion,
   type Evaluation,
   type EvaluationInput,
+  type LayerStart,
   type MadeEvidence,
   type MeasureChoice,
   type Question,
@@ -64,7 +66,8 @@ import {
 import { nounOf } from './lib/units'
 import { DeleteTheme } from './DeleteTheme'
 import { NumbersTable } from './Numbers'
-import { LeftDraft, OpenAnswerForm } from './OpenAnswer'
+import { BeginField } from './BeginField'
+import { LeftDraft, OpenAnswerForm, type Making } from './OpenAnswer'
 import {
   AddAgain,
   Alert,
@@ -582,12 +585,13 @@ function QuestionCard({
   save: Save
   /** 次の問いを足す */
   add: (body: object) => Promise<boolean>
-  onMake: (question: string) => Promise<unknown>
-  /** 問題を付けずに答える (`makes` が真なら, 次の問いの問題も作る. `read` は名前の表を読めていたか) */
+  /** 問いの問題を作る (`layer` は, モデルを組む元にする層. 使わなければ null) */
+  onMake: (question: string, layer: LayerStart | null) => Promise<unknown>
+  /** 問題を付けずに答える (`making` があれば, 次の問いの問題も作る. `read` は名前の表を読めていたか) */
   onAnswer: (
     question: Question,
     body: OpenBody,
-    makes: boolean,
+    making: Making | null,
     read: boolean,
     onSaved: () => void,
   ) => Promise<OpenSent>
@@ -595,6 +599,8 @@ function QuestionCard({
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
+  // この問いの問題を, 何から始めるか
+  const [beginning, setBeginning] = useState<BeginChoice>(null)
   const latest = latestOf(question)
   const project = openable(question)
   // 問題を付けずに答えられる問いか. 問題が消えた問いは, 問題を作り直すか, 次の問いを足して進む
@@ -655,7 +661,9 @@ function QuestionCard({
   // 「どうなっているか」は分かったことを書けば答えられるので, 問題を作るより先に勧める
   const writes = free && (question.kind === 'describe' || question.start === null)
   // 引き継ぐ元が全て消えていると作れない. 問題の消えた問いでは, ほかに進む方法が無いので, 押した後に理由を出す
-  const making = makingText(theme, question, 'この問い')
+  const options = beginOptions(theme, question, question.layers)
+  const begin = chosenBegin(options, beginning)
+  const making = makingText(theme, question, 'この問い', begin?.layer, question.layers)
   const makes = project === null && latest === null && !opened && !(free && making === null)
   return (
     <li
@@ -708,6 +716,11 @@ function QuestionCard({
           {question.passed.left}
         </p>
       )}
+      {begunNotes(theme, question).map((text) => (
+        <p key={text} data-testid="question-begun" className="text-[15px] text-ink-2">
+          {text}
+        </p>
+      ))}
       {latest !== null && <ConclusionView item={latest} folded onOpenStage={actions.onOpenStage} />}
       {/* 測り直さずに「このままでよい」としたことは, 答えを読む人にも分かるようにする */}
       {question.kept?.unmeasured != null && (
@@ -767,6 +780,10 @@ function QuestionCard({
             : free && ' この問いの問題は、まだありません。'}
         </p>
       )}
+      {/* 「どうなっているか」は問題を作らずに答えることが多いので, 選ばせずに, 作るとどうなるかだけを下に出す */}
+      {makes && !writes && (
+        <BeginField options={options} chosen={begin} disabled={busy} onChange={setBeginning} />
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {project !== null && latest !== null && (
           <a
@@ -796,7 +813,7 @@ function QuestionCard({
           <button
             type="button"
             disabled={busy}
-            onClick={run(() => onMake(question.id))}
+            onClick={run(() => onMake(question.id, startBody(begin)))}
             className={writes ? SECONDARY : look}
           >
             {busy ? '問題を作っています。' : 'この問いの問題を作る'}
@@ -847,7 +864,7 @@ function QuestionCard({
           asking={answering.asking}
           focuses={answering.focuses}
           main={main}
-          onSend={(body, asks, read, onSaved) => onAnswer(question, body, asks, read, onSaved)}
+          onSend={(body, next, read, onSaved) => onAnswer(question, body, next, read, onSaved)}
           onClose={(next) => {
             closed.current = { next }
             setAnswering(null)
@@ -1346,7 +1363,7 @@ function Ready({
   const addAt = (at: string) => async (body: object) =>
     (await send('POST', '/questions', body, at)) !== null
   /** 問いの問題を作って開く (`seen` は見ていたテーマ. 答えの続きに作るときは, 答えを残せたことも伝える) */
-  const make = async (id: string, seen: Theme = theme) => {
+  const make = async (id: string, layer: LayerStart | null, seen: Theme = theme) => {
     const problemOf = (found: Theme | null) => found?.questions.find((item) => item.id === id)
     // 同じ文の次の問いへもう進んでいれば, その問題を開く
     const before = problemOf(seen)
@@ -1358,7 +1375,8 @@ function Ready({
     const headline =
       seen === theme ? null : '答えと次の問いは残しました。問題は、まだ作れていません。'
     const path = `/questions/${id}/problem`
-    const made = await send('POST', path, { revision: seen.revision }, id, seen, headline)
+    const body = { revision: seen.revision, ...(layer === null ? {} : { layer }) }
+    const made = await send('POST', path, body, id, seen, headline)
     const problem = problemOf(made)?.problem
     // 作っている間にほかの画面へ移っていれば, 引き戻さない
     if (problem && here.current) onMade(problem.id)
@@ -1367,7 +1385,7 @@ function Ready({
   const answer = async (
     question: Question,
     body: OpenBody,
-    makes: boolean,
+    making: Making | null,
     read: boolean,
     onSaved: () => void,
   ): Promise<OpenSent> => {
@@ -1397,7 +1415,7 @@ function Ready({
     }
     onSaved()
     const { now, next } = saved
-    if (makes && next !== null) await make(next, now)
+    if (making !== null && next !== null) await make(next, making.layer, now)
     else onTheme(now)
     return { status: 'saved', next }
   }

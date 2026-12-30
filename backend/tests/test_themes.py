@@ -2452,6 +2452,7 @@ def test_file_shape(themes: Themes) -> None:
         "compare",
         "problem",
         "passed",
+        "begun",
         "held_digests",
         "separated",
         "uncarried",

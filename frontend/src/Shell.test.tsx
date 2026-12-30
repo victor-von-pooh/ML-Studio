@@ -4559,6 +4559,80 @@ describe('答えを確定して次の問いへ進む', () => {
     },
   )
 
+  describe('前の答えで選んだ層から始めた問題', () => {
+    const begun = {
+      question: '222222222222',
+      measure: 'a'.repeat(32),
+      model: { kind: 'audio', name: 'someone/speech', revision: 'main', commit: null },
+      layer: { name: '層 8', node: null, layer: 8 },
+      data: { source: '/data/voices', loader: null, options: null },
+      placed: true,
+      left: null,
+      unset: null,
+    }
+    const show = async (changed: object, parts = {}) => {
+      mockProblems([second])
+      const theme = { ...link, order: 2, next: null, begun: { ...begun, ...changed } }
+      const body = { ...derivedOverview(NEXT), name: second.name, theme, ...parts }
+      studio.byId[NEXT] = { status: 200, body }
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      await screen.findByText(/2 つ目の問い/)
+    }
+
+    it('モデルの段階の所に, どの層から組むかを出す', async () => {
+      await show({})
+      expect(screen.getByTestId('overview-note-model')).toHaveTextContent(
+        'someone/speech の層 8 からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。',
+      )
+      expect(screen.getAllByTestId(/^overview-note-/)).toHaveLength(1)
+    })
+
+    it('データや, モデルと層を入れられなかったら, その段階の所に理由を出す', async () => {
+      const left = '層を測ったデータを、問題に入れられませんでした。'
+      const unset = '選んだモデルと層を、問題の設定に書けませんでした。'
+      await show({ left, unset })
+      // データは問題の設定で入れる
+      expect(screen.getByTestId('overview-note-problem')).toHaveTextContent(left)
+      expect(screen.getByTestId('overview-note-model')).toHaveTextContent(unset)
+      expect(screen.queryByTestId('overview-note-data')).toBeNull()
+    })
+
+    it('評価に使う行を除いて入れたことは, データの分析の所に出す', async () => {
+      const passed = {
+        evaluation_rows: null,
+        rest_rows: null,
+        excluded_rows: null,
+        dropped_rows: 100,
+        left: null,
+      }
+      mockProblems([second])
+      const theme = { ...link, order: 2, next: null, begun, passed, unit: '行' }
+      const body = { ...derivedOverview(NEXT), name: second.name, theme }
+      studio.byId[NEXT] = { status: 200, body }
+      window.history.replaceState(null, '', `/overview?project=${NEXT}`)
+      render(<Shell />)
+      expect(await screen.findByTestId('overview-note-data')).toHaveTextContent(
+        'テーマの評価に使う 100 行を除いた残りを、この問題に渡しました。',
+      )
+      expect(screen.queryByTestId('overview-note-problem')).toBeNull()
+    })
+
+    it('段に分けた問題では, 段の並びの上に出す', async () => {
+      const left = '層を測ったデータを、問題に入れられませんでした。'
+      const { progress } = derivedOverview(NEXT)
+      const parts = ['天気', '傘']
+      await show({ left }, { parts, part_progress: parts.map((part) => ({ part, progress })) })
+      const section = screen.getByRole('region', { name: '段ごとの進み具合' })
+      expect(section).toHaveTextContent(`${left}someone/speech の層 8 からモデルを組みます。`)
+    })
+
+    it('推論パッケージの記録のように, モデルの名前が無ければ出さない', async () => {
+      await show({ model: { ...begun.model, name: null } })
+      expect(screen.queryByTestId(/^overview-note-/)).toBeNull()
+    })
+  })
+
   it('答えた後に新しい推論の結果が出たら, バーも問題のページも答えの見直しへ進める', async () => {
     mockProblems([first, second])
     studio.byId['111111111111'] = {

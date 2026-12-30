@@ -50,8 +50,8 @@ from ml_studio.stages import is_identifier
 # よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
 # と left と rest_digest を足した. 15 で数の表の出どころの layers と source を,
 # 16 で評価の added と dropped, set_aside の added_rows, 問いの separated の added_rows を
-# 足した
-FORMAT_VERSION: Literal[16] = 16
+# 足した. 17 で問いの begun を足した
+FORMAT_VERSION: Literal[17] = 17
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
 # 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
@@ -322,6 +322,7 @@ Margin = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=0)]
 RowCount = Annotated[int, Field(strict=True, ge=1)]
 Excluded = Annotated[int, Field(strict=True, ge=0)]
 LayerNumber = Annotated[int, Field(strict=True, ge=0)]
+SampleRate = Annotated[int, Field(strict=True, ge=1)]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, AfterValidator(check_identifier)]
 Kind = Annotated[str, AfterValidator(one_of(QUESTION_KIND_NAMES))]
@@ -659,9 +660,11 @@ class NumberRow(Record):
 # revision (版), commit (読んだ重みの, 配布元での変更の番号. 分からなければ None). 推
 # 論パッケージなら bundle (識別子) と, title (測ったときの名前. 消した後も, どのモデル
 # だったかを読めるように残す). kind は公開のモデルに渡したデータの種類 (推論の段階が
-# 返さなければ None)
+# 返さなければ None), rate は公開の音声のモデルが受け取る 1 秒あたりの点の数 (音声でな
+# いか, 推論の段階が返さなければ None)
 class LayerModel(Record):
     kind: Optional[Literal["audio", "image", "text"]] = None
+    rate: Optional[SampleRate] = None
     name: OptionalText = None
     revision: OptionalText = None
     commit: OptionalText = None
@@ -1068,6 +1071,29 @@ class Inherited(Record):
     result: Identifier
 
 
+# 前提の答えで選んだ層. question は層を選んだ答えのある問い, measure は測った結果の番
+# 号, layer は選んだ層 (問題を作るときは, 画面で見ていたものを送る)
+class LayerStart(Record):
+    question: str
+    measure: Identifier
+    layer: LayerPick
+
+
+# 問いの問題を作ったときに, 前提の答えで選んだ公開のモデルの層から始めた記録. 前提の答
+# えは後で直せるので, 作ったときのものを残す. conclusion だけは, 選んだ層が替わったこと
+# を知らせるために, 見て認めた答えの番号に進める (初めは, 層を選んだ答えの番号). data は
+# 層を測ったデータ, placed はそのデータを問題に入れたか (前の問題のデータを引き継いだか,
+# 入れられなければ偽), left は入れられなかった理由, unset はモデルと層を問題の設定に書け
+# なかった理由
+class Begun(LayerStart):
+    conclusion: Annotated[int, Field(strict=True, ge=1)]
+    model: LayerModel
+    data: EvaluationData
+    placed: bool = False
+    left: OptionalText = None
+    unset: OptionalText = None
+
+
 # 問い. episodes は, 方策を動かして比べてもどちらが良いか決まらなかったときに, 1 度
 # だけ増やした回数. 評価の回数を替えると前の答えに見直しの印が付くので, 問いに書く.
 # reused は, 新しい方策を学習した環境が違っても前と同じ環境で比べると選んだときの, その
@@ -1082,7 +1108,8 @@ class Inherited(Record):
 # テーマの評価に取り分けてあった行の中身の値 (関数の held_digests の値). その行を除いて
 # 渡しているので, 後で行を取り直すと, 新しい行がこの問題の学習に入っていることになる.
 # 問題のデータから行を除き直したときは, そのとき見た評価の分を足す. テーマのデータを渡し
-# ていないか, 記録するようになる前に作った問題では None
+# ていないか, 記録するようになる前に作った問題では None. begun は, 選んだ層から始めた
+# 問題だけが持つ
 class Question(QuestionBase):
     id: str
     evaluation_choice: Optional[str] = None
@@ -1092,6 +1119,7 @@ class Question(QuestionBase):
     uncarried: bool = False
     uncarried_settings: bool = False
     inherited: Optional[Inherited] = None
+    begun: Optional[Begun] = None
     episodes: Optional[RowCount] = None
     started: Optional[Started] = None
     reused: Optional[Digest] = None
@@ -1324,7 +1352,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[16], BeforeValidator(upgrade_version)
+        Literal[17], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -2924,17 +2952,67 @@ def basis_marks(
     return marks
 
 
-def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
+def picked_layers(conclusion: Optional[Conclusion]) -> list[LayerSource]:
     """
-    問いに付ける見直しの印を, 残した中身と今の中身を比べて決める関数
+    答えで選んである公開のモデルの層を集める関数
 
-    結論のある問いは, 最後の結論を確定したときと, その後に「このままでよい」を
-    選んだときの中身と比べる. 今の全体がどちらかと同じなら印を付けず, どちら
-    とも違えば新しいほうから変わった項目に付ける. 項目ごとに別の時の中身と
-    比べると, 誰も見ていない組み合わせに印が付かないため
+    推論パッケージの層は入れない. 途中の層から新しく組む雛形は, 公開のモデルを読む部
+    品を使うため
 
-    結論の無い問いは, まだ何も測っていないので問いの線と評価は比べず, 前提の
-    結論を最後に見たときとだけ比べる
+    Parameters
+    ----------
+    conclusion: Optional[Conclusion]
+        答え. 確定していなければ None
+
+    Returns
+    ----------
+    picked: list[LayerSource]
+        選んだ層を持つ, 測った表の元 (答えに並べた順)
+    """
+    tables = [
+        item.numbers for item in (conclusion.evidence if conclusion else [])
+    ]
+    picked = [
+        table.source
+        for table in tables
+        if table is not None
+        and table.source is not None
+        and table.source.layer is not None
+        and table.source.model.name is not None
+    ]
+
+    return picked
+
+
+def layer_weights(
+    model: LayerModel, layer: Optional[LayerPick]
+) -> tuple[Optional[str], Optional[str], Optional[LayerPick]]:
+    """
+    公開のモデルの, どの重みのどの層かを見分ける値を返す関数
+
+    Parameters
+    ----------
+    model: LayerModel
+        公開のモデル
+    layer: Optional[LayerPick]
+        層
+
+    Returns
+    ----------
+    weights: tuple[Optional[str], Optional[str], Optional[LayerPick]]
+        モデルの名前, 変更の番号 (分からなければ版), 層
+    """
+    weights = (model.name, model.commit or model.revision, layer)
+
+    return weights
+
+
+def begun_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
+    """
+    問題を始めた層が, その層を選んだ問いの今の答えに無ければ, 印を付ける関数
+
+    層は前提の前提の答えからも選べるので, 直接の前提だけを見ていると, 選んだ層が替わっ
+    たことに気付けない
 
     Parameters
     ----------
@@ -2946,16 +3024,89 @@ def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
     Returns
     ----------
     marks: list[dict[str, str]]
-        変わったものごとの target (question, evaluation, premise, compared のどれ
-        か. compared は, 比べる相手にした, 直接の前提でない問い) と id (この問い,
-        評価, 前提か比べる相手の問いの識別子). 見直す所が無ければ空
+        印 (review_marks の値と同じ形). 選んだ層から始めていないか, 層が同じか, 見て認
+        めた後に替わっていなければ空
     """
-    latest = question.latest()
+    begun = question.begun
+    source = theme.question(begun.question) if begun else None
+    if begun is None or source is None:
+        return []
+    now, seen = [
+        [
+            layer_weights(item.model, item.layer)
+            for item in picked_layers(answer)
+            if item.model.name == begun.model.name
+        ]
+        for answer in (source.latest(), source.conclusion(begun.conclusion))
+    ]
+    if layer_weights(begun.model, begun.layer) in now or now == seen:
+        return []
+    marks = [{"target": "begun", "id": source.id}]
+
+    return marks
+
+
+def renewed_begun(theme: Theme, question: Question) -> Optional[Begun]:
+    """
+    選んだ層から始めた記録の答えの番号を, 見て認めた今の答えに進める関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    begun: Optional[Begun]
+        番号を進めた記録. 選んだ層から始めていなければ None
+    """
+    begun = question.begun
+    source = theme.question(begun.question) if begun else None
+    latest = source.latest() if source else None
+    if begun is None or latest is None:
+        return begun
+    renewed = begun.model_copy(update={"conclusion": latest.version})
+
+    return renewed
+
+
+def review_marks(theme: Theme, question: Question) -> list[dict[str, str]]:
+    """
+    問いに付ける見直しの印を, 残した中身と今の中身を比べて決める関数
+
+    結論のある問いは, 最後の結論を確定したときと, その後に「このままでよい」を
+    選んだときの中身と比べる. 今の全体がどちらかと同じなら印を付けず, どちら
+    とも違えば新しいほうから変わった項目に付ける. 項目ごとに別の時の中身と
+    比べると, 誰も見ていない組み合わせに印が付かないため
+
+    結論の無い問いは, まだ何も測っていないので問いの線と評価は比べず, 前提の
+    結論を最後に見たときとだけ比べる. 問題を始めた層は, 結論があっても無くても,
+    その層を選んだ今の答えと比べる (begun_marks)
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    marks: list[dict[str, str]]
+        変わったものごとの target (question, evaluation, premise, compared, begun
+        のどれか. compared は, 比べる相手にした, 直接の前提でない問い, begun は, 問
+        題を始めた層を選んだ問い) と id (この問い, 評価, 前提か比べる相手か層を選ん
+        だ問いの識別子). 見直す所が無ければ空
+    """
+    latest, begun = question.latest(), begun_marks(theme, question)
     if latest is None:
-        return premise_marks(theme, question.premises, question.premises)
+        premises = question.premises
+        return [*premise_marks(theme, premises, premises), *begun]
     seen = [latest.basis, *([question.kept.basis] if question.kept else [])]
     found = [basis_marks(theme, question, basis) for basis in seen]
-    marks = found[-1] if all(found) else []
+    marks = [*(found[-1] if all(found) else []), *begun]
 
     return marks
 

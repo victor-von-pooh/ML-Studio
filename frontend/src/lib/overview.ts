@@ -110,6 +110,18 @@ export interface InferResult {
   path: string | null
 }
 
+/** 問題を始めた, 前の答えで選んだ層 */
+export interface BegunLayer {
+  /** 公開のモデルの名前 */
+  model: string
+  /** 層の名前 (「層 8」) */
+  layer: string
+  /** 層を測ったデータを入れられなかった理由 (無いか, その後で問題にデータが入れば null) */
+  left: string | null
+  /** モデルと層を, 問題の設定に書けなかった理由 (書けたか, その後で書いてあれば null) */
+  unset: string | null
+}
+
 /** 問題が付いているテーマと問い */
 export interface ThemeLink {
   /** テーマの識別子 */
@@ -137,6 +149,8 @@ export interface ThemeLink {
   uncarried: boolean
   /** 問題を作ったときに, 学習・評価の段階が答えず, そのモデルの学習の設定を渡せなかったか */
   uncarriedSettings: boolean
+  /** 前の答えで選んだ層から始めた問題なら, その層と, 問題の設定に入れられなかったもの */
+  begun: BegunLayer | null
   /** 強化学習で学習した方策を, 環境で動かして比べる問いか */
   policy: boolean
 }
@@ -331,6 +345,21 @@ function toPassed(value: unknown, unit: unknown): ThemeLink['passed'] {
     : { ...rows, unit: unit === '件' ? '件' : '行' }
 }
 
+/** 選んだ層から始めた問題の, モデルの段階のそばに出す文 */
+export const begunText = ({ model, layer, unset }: BegunLayer): string =>
+  unset ??
+  `${model} の${layer} からモデルを組みます。モデルの名前と層の番号は、問題の設定に入っています。`
+
+/** 選んだ層から始めた記録を読む (始めていないか, 形が合わなければ null) */
+function toBegun(value: unknown): BegunLayer | null {
+  if (!isRaw(value) || !isRaw(value.model) || !isRaw(value.layer)) return null
+  const model = textOf(value.model.name)
+  const layer = textOf(value.layer.name)
+  return model === null || layer === null
+    ? null
+    : { model, layer, left: textOf(value.left), unset: textOf(value.unset) }
+}
+
 function toThemeLink(value: unknown): ThemeLink | null {
   if (!isRaw(value)) return null
   const id = textOf(value.id)
@@ -349,6 +378,7 @@ function toThemeLink(value: unknown): ThemeLink | null {
     passed: toPassed(value.passed, value.unit),
     uncarried: value.uncarried === true,
     uncarriedSettings: value.uncarried_settings === true,
+    begun: toBegun(value.begun),
     policy: value.policy === true,
   }
 }

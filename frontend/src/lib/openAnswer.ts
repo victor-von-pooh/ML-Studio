@@ -7,6 +7,7 @@ import {
   limitsBody,
   missingFrom,
 } from './answer'
+import { carriesLayerData, hasEvaluationData, measuredName, type BeginChoice } from './begin'
 import { EMPTY_LAYERS_DRAFT, isLayersDraft, type LayersDraft } from './layers'
 import type { NameTable } from './names'
 import {
@@ -31,6 +32,7 @@ import {
   choiceBody,
   followingWith,
   latestOf,
+  layerText,
   linesOf,
   madeOf,
   nextChoiceOf,
@@ -38,11 +40,13 @@ import {
   sameValue,
   sourceEvaluation,
   tablesOf,
+  wordsOf,
   type Conclusion,
   type MeasureChoice,
   type NextWay,
   type Question,
   type QuestionKind,
+  type StartLayer,
   type Theme,
 } from './themes'
 
@@ -63,6 +67,8 @@ export interface OpenForm {
   nextMeasure: MeasureChoice
   /** 次の問いへの進み方 (使う人が選んでいなければ null) */
   way: NextWay | null
+  /** 次の問いの問題を, 何から始めるか */
+  begin: BeginChoice
 }
 
 /** 送れない欄と, その理由の文 (数の表の細かい所は, 数の表の欄が自分で出す) */
@@ -121,6 +127,7 @@ export function openForm(question: Question, texts: NameTable): OpenForm {
     nextCompare: '',
     nextMeasure: null,
     way: null,
+    begin: null,
   }
 }
 
@@ -160,20 +167,37 @@ export const wayOf = ({ way, nextKind }: Pick<OpenForm, 'way' | 'nextKind'>): Ne
  * @param theme - テーマ
  * @param asked - 問題を付ける問いか, その前提にする, 問題を付けずに答える問いか, 次の問いの始まり方
  * @param text - 新しい問題の名前にする, 問いの呼び方
+ * @param layer - モデルを組む元にする層 (使わなければ null)
+ * @param layers - 始められる層 (測ったデータの名前を見分けるのに使う)
  * @returns 文 (問題を作れなければ null)
  */
 export function makingText(
   theme: Theme,
   asked: Pick<Question, 'source' | 'start'>,
   text: string,
+  layer: StartLayer | null = null,
+  layers: StartLayer[] = [],
 ): string | null {
   const { start, source } = asked
   if (start === null) return null
-  if (start.kind === 'blank')
-    return `${text}の文を名前にした、新しい問題を作ります。データは、作った後の画面で選びます。`
+  const model = layer === null ? '' : `使うモデルと層 (${layerText(layer)}) `
+  if (start.kind === 'blank') {
+    const made = `${text}の文を名前にした、新しい問題を作ります。`
+    if (layer === null) return `${made}データは、作った後の画面で選びます。`
+    const data = `層を測ったデータ (${measuredName(theme, layers, layer)}) `
+    return hasEvaluationData(theme)
+      ? `${made}${model}を、初めから入れておきます。${data}は、評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。`
+      : `${made}${data}と、${model}を、初めから入れておきます。`
+  }
   const evaluation = sourceEvaluation(theme, asked)
+  const policy = evaluation !== undefined && runsPolicies(evaluation)
   const name = source?.problem.name ?? null
-  return `前の問題${name === null ? '' : `「${name}」`}${carriedParts(evaluation !== undefined && runsPolicies(evaluation))}`
+  const from = `前の問題${name === null ? '' : `「${name}」`}`
+  if (layer === null) return `${from}${carriedParts(policy)}`
+  const other = carriesLayerData(theme, asked, layer)
+    ? ''
+    : `層を測ったデータ (${measuredName(theme, layers, layer)}) は入れません。`
+  return `${from}の答えとデータを引き継ぎ、${model}を入れた問題を作ります。${other}分析の手順、${wordsOf(policy).thing}の定義、学習の設定は、前の${wordsOf(policy).thing}に合わせたものなので引き継ぎません。`
 }
 
 /** 確定する答えの限界 (数の表があると必ず残る文を, 先に並べる) */
@@ -335,6 +359,7 @@ function withoutAdded(
     nextCompare: _compare,
     nextMeasure: _measure,
     way: _way,
+    begin: _begin,
     ...left
   } = touched
   return left
@@ -408,6 +433,7 @@ const SHAPES: { [Key in keyof OpenForm]: (value: unknown) => boolean } = (() => 
     nextCompare: text,
     nextMeasure: (value: unknown) => value === null || text(value),
     way: (value: unknown) => NEXT_WAYS.some((item) => item === value),
+    begin: text,
   }
 })()
 

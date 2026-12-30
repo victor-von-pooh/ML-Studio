@@ -36,6 +36,7 @@ from ml_studio.theme_records import (
     NumberRow,
     Numbers,
     Question,
+    SampleRate,
     Text,
     filled,
     now_stamp,
@@ -235,6 +236,7 @@ class ReplyResult(BaseModel):
     notes: list[str] = []
     commit: Optional[str] = None
     data_kind: Optional[Literal["audio", "image", "text"]] = None
+    rate: Optional[SampleRate] = None
     rebuilt: Optional[bool] = None
 
 
@@ -370,14 +372,15 @@ def measured_model(result: ReplyResult) -> LayerModel:
     Returns
     ----------
     model: LayerModel
-        公開のモデルの名前と版と変更の番号と, 渡したデータの種類か, 推論パッケージの
-        識別子と名前
+        公開のモデルの名前と版と変更の番号と, 渡したデータの種類と, 音声なら受け取る
+        周波数か, 推論パッケージの識別子と名前
     """
     subject = result.subject
     if subject.kind == "bundle":
         return LayerModel(bundle=subject.bundle_id, title=subject.title)
     model = LayerModel(
         kind=result.data_kind,
+        rate=result.rate,
         name=subject.name,
         revision=subject.revision,
         commit=result.commit,

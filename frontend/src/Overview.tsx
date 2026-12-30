@@ -27,6 +27,7 @@ import {
   isPartUnstarted,
   latestExperimentOf,
   overviewStepOf,
+  begunText,
   partButtonName,
   partHeadline,
   partListOf,
@@ -38,6 +39,7 @@ import {
   useOverview,
   waitingSummary,
   type AnswerTarget,
+  type BegunLayer,
   type Experiment,
   type ExperimentGroup,
   type InferResult,
@@ -531,6 +533,7 @@ function ProgressSection({
   passed,
   uncarried,
   uncarriedSettings,
+  begun,
   project,
   onReload,
   onOpen,
@@ -542,6 +545,8 @@ function ProgressSection({
   uncarried: boolean
   /** 段階が答えず, そのモデルの学習の設定を渡せなかったか */
   uncarriedSettings: boolean
+  /** 前の答えで選んだ層から始めた問題なら, その層 */
+  begun: BegunLayer | null
   project: string
   onReload: () => void
   onOpen: OverviewOpen
@@ -556,7 +561,10 @@ function ProgressSection({
     )
   if (!parted) {
     const noteOf = (stage: StageKey) => {
-      if (stage === 'data' && passed !== null) return passedText(passed) || null
+      // データは問題の設定で入れるので, 入れられなかった理由もそこに出す
+      if (stage === 'problem') return begun?.left ?? null
+      if (stage === 'data') return passed === null ? null : passedText(passed) || null
+      if (stage === 'model' && begun !== null) return begunText(begun)
       if (stage === 'model' && uncarried) return UNCARRIED_MODEL
       return stage === 'train' && uncarriedSettings ? UNCARRIED_SETTINGS : null
     }
@@ -622,6 +630,9 @@ function ProgressSection({
   )
   return (
     <Section title="段ごとの進み具合">
+      {begun !== null && (
+        <p className="text-[15px] text-ink-2">{`${begun.left ?? ''}${begunText(begun)}`}</p>
+      )}
       {uncarried && <p className="text-[15px] text-ink-2">{UNCARRIED_MODEL}</p>}
       {uncarriedSettings && <p className="text-[15px] text-ink-2">{UNCARRIED_SETTINGS}</p>}
       {view.partProgress.map((item, index) => (
@@ -1211,6 +1222,7 @@ function Ready({
             passed={held.replaced ? null : passed}
             uncarried={view.theme?.uncarried === true}
             uncarriedSettings={view.theme?.uncarriedSettings === true}
+            begun={view.theme?.begun ?? null}
             project={project}
             onReload={onReload}
             onOpen={onOpen}

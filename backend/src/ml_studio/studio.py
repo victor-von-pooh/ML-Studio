@@ -44,7 +44,11 @@ from ml_studio.stages import (
     run_api_path,
     text,
 )
-from ml_studio.theme_api import add_theme_routes, theme_links
+from ml_studio.theme_api import (
+    add_theme_routes,
+    read_all_filled,
+    theme_links,
+)
 from ml_studio.theme_first import Firsts
 from ml_studio.theme_first_trials import FirstTrials
 from ml_studio.theme_layers import Layers
@@ -458,7 +462,9 @@ def create_studio_api(
             themes = await run_in_threadpool(store.list_all)
         except ThemeError:
             return {}, {}
-        found = (theme_links(themes, listed), attached_questions(themes))
+        filled = await read_all_filled(problems, themes, listed)
+        links = theme_links(themes, listed, filled)
+        found = (links, attached_questions(themes))
 
         return found
 

@@ -23,6 +23,13 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
 from ml_studio.theme_api import check_evidence, read_view
+from ml_studio.theme_begin import (
+    BeginInput,
+    ChosenLayer,
+    Placed,
+    begin_from_layer,
+    find_layer,
+)
 from ml_studio.theme_candidates import left_runs, lines_up
 from ml_studio.theme_current import is_forecast
 from ml_studio.theme_drafts import (
@@ -90,10 +97,10 @@ from ml_studio.theme_records import (
     AnswerInput,
     Evaluation,
     EvaluationInput,
+    LayerStart,
     MeasureInput,
     Passed,
     Question,
-    Seen,
     Theme,
     learns_policies,
 )
@@ -747,6 +754,7 @@ async def make_blank(
     store: ThemeStore,
     theme: Theme,
     question: Question,
+    chosen: Optional[ChosenLayer] = None,
 ) -> StoredTheme:
     """
     引き継ぐ元の無い問いのために, 新しい問題を作って付ける関数
@@ -761,6 +769,9 @@ async def make_blank(
         テーマ
     question: Question
         まだ問題の無いか, 問題の消えた問い
+    chosen: Optional[ChosenLayer] = None
+        モデルを組む元にする, 前提の答えで選んだ層. 選んでいれば, 層を測ったデータと,
+        モデルと層を問題に入れておく
 
     Returns
     ----------
@@ -779,6 +790,11 @@ async def make_blank(
         made = await problems.create_blank(name)
     except StageError as error:
         raise ThemeError(502, NOT_MADE_BLANK) from error
+    begun, placed = None, Placed()
+    if chosen is not None:
+        begun, placed = await begin_from_layer(
+            problems, store, theme, chosen, made, True
+        )
     try:
         stored = await run_in_threadpool(
             functools.partial(
@@ -787,8 +803,11 @@ async def make_blank(
                 question.id,
                 made,
                 question.problem,
+                passed=placed.passed,
                 evaluation=None if choice == NEW_EVALUATION else choice,
                 choice=choice,
+                known=placed.known,
+                begun=begun,
             )
         )
     except ThemeError as error:
@@ -806,6 +825,7 @@ async def make_problem(
     theme_id: str,
     question_id: str,
     reuse: bool = False,
+    layer: Optional[LayerStart] = None,
 ) -> StoredTheme:
     """
     まだ問題の無い問いの問題を作り, 問いに付ける関数
@@ -822,6 +842,9 @@ async def make_problem(
     ものを測ると選んだ問いは, 評価を決めないまま, 評価を問わず一番近いモデルの問題から
     始める
 
+    前提の答えで選んだ層から組むなら, 答えとデータだけを前の問題から引き継ぎ, 分析の手
+    順とモデルの定義と学習の設定は引き継がない. 別のモデルの形に合わせてあるため
+
     Parameters
     ----------
     problems: ThemeProblems
@@ -834,6 +857,8 @@ async def make_problem(
         問いの識別子
     reuse: bool = False
         もう問題のある問いを, 断らずにそのまま返すか
+    layer: Optional[LayerStart] = None
+        モデルを組む元にする, 前提の答えで選んだ層. 選ばなければ None
 
     Returns
     ----------
@@ -843,11 +868,11 @@ async def make_problem(
     Raises
     ----------
     ThemeError
-        もう問題があるか, 評価を持たないまま答えを確定しているか, 引き継ぐ元の問題が
-        消えているか, 作った問題の学習に使うフォルダが, 評価に使う画像を除いたものにな
-        っていなければ 409, 問いの線が引き継ぐ評価の値と比べられなければ 400, 問題を
-        作れないか, 分析の手順を引き継げなければ 502. 作った後に失敗したら, 作った問題
-        を消す
+        もう問題があるか, 評価を持たないまま答えを確定しているか, 選んだ層が前提の答え
+        に無いか, 引き継ぐ元の問題が消えているか, 作った問題の学習に使うフォルダが, 評
+        価に使う画像を除いたものになっていなければ 409, 問いの線が引き継ぐ評価の値と比
+        べられなければ 400, 問題を作れないか, 分析の手順を引き継げなければ 502. 作った
+        後に失敗したら, 作った問題を消す
     StageError
         問題の一覧を読めない場合
     """
@@ -861,12 +886,13 @@ async def make_problem(
                 return found
             raise ThemeError(409, TAKEN_QUESTION)
         check_open(question)
+        chosen = find_layer(theme, question, layer) if layer else None
         start = problem_start(theme, question, names)
         if start is None:
             raise ThemeError(409, NO_SOURCE)
         source, used = start
         if source is None:
-            return await make_blank(problems, store, theme, question)
+            return await make_blank(problems, store, theme, question, chosen)
         passing = used if question.evaluation is None else None
         check_line(theme.evaluation(used), question.line)
         # 消えた問題に引き継いだモデルは, もう比べる相手にしない
@@ -888,10 +914,16 @@ async def make_problem(
                 problems, made, source, handed.data
             ):
                 raise ThemeError(409, NOT_SEPARATED)
-            await problems.carry(source, made)
-            uncarried, unset = await hand_training(
-                problems, theme, question, names, source, made
-            )
+            uncarried, unset, begun = False, False, None
+            if chosen is not None:
+                begun, _ = await begin_from_layer(
+                    problems, store, theme, chosen, made, False
+                )
+            else:
+                await problems.carry(source, made)
+                uncarried, unset = await hand_training(
+                    problems, theme, question, names, source, made
+                )
             stored = await run_in_threadpool(
                 store.attach,
                 theme_id,
@@ -906,6 +938,7 @@ async def make_problem(
                 passing,
                 question.evaluation_choice,
                 handed.known,
+                begun,
             )
         except (StageError, ThemeError) as error:
             if not await problems.discard(made):
@@ -1740,7 +1773,7 @@ def add_answer_routes(
         "/themes/{theme_id}/questions/{question_id}/problem", status_code=201
     )
     async def add_problem(
-        theme_id: str, question_id: str, body: Seen
+        theme_id: str, question_id: str, body: BeginInput
     ) -> dict[str, Any]:
         """
         まだ問題の無い問いの問題を, 前の問題の答えとデータを引き継いで作る
@@ -1753,8 +1786,8 @@ def add_answer_routes(
             テーマの識別子
         question_id: str
             問いの識別子
-        body: Seen
-            見ていたテーマの revision
+        body: BeginInput
+            見ていたテーマの revision と, 前提の答えで選んだ層から組むなら, その層
 
         Returns
         ----------
@@ -1763,7 +1796,9 @@ def add_answer_routes(
         """
         found = await run_in_threadpool(store.read, theme_id)
         open_theme(found, body.revision)
-        stored = await make_problem(problems, store, theme_id, question_id)
+        stored = await make_problem(
+            problems, store, theme_id, question_id, layer=body.layer
+        )
         view = await read_view(problems, stored)
 
         return view

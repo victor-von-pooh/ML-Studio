@@ -1025,6 +1025,7 @@ def test_second_answer(answers: Answers) -> None:
         "review": False,
         "policy": False,
         "passed": None,
+        "begun": None,
         "uncarried": False,
         "uncarried_settings": False,
         "next": {

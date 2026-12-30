@@ -564,6 +564,7 @@ describe('ML-Studio が測った数の表', () => {
     expect([layersOf(), baselineOf(), formOf()].every(isAnswerTable)).toBe(true)
     const bundle = {
       kind: null,
+      rate: null,
       name: null,
       revision: null,
       commit: null,

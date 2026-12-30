@@ -11,13 +11,17 @@ import {
   backChoiceOf,
   conclusionOf,
   evaluationOf,
+  evidenceWith,
   firstOf,
   grownOf,
+  layerSourceOf,
+  layersOf,
   newChoiceOf,
   openConclusionOf,
   openOf,
   returnedOf,
   secondOf,
+  startLayerOf,
   switchedOf,
   switchedThemeOf,
   takenOf,
@@ -299,6 +303,30 @@ describe('見直しが必要な問いの, 変わった所の文', () => {
     const question = secondOf({ marks: [{ target: 'compared', id: FIRST }] })
     expect(reviewTexts(themeOf(), question, names)).toEqual([
       '比べる相手にした 1 つ目の問いの答えが変わりました。',
+    ])
+  })
+
+  it('問題を始めた層が選び直された問いは, どの層から始め, どの問いの答えと違うかを出す', () => {
+    const { target: _, ...layer } = startLayerOf()
+    const begun = { ...layer, conclusion: 1, placed: true, left: null, unset: null }
+    const question = secondOf({ marks: [{ target: 'begun', id: FIRST }], begun })
+    expect(reviewTexts(themeOf(), question, names)).toEqual([
+      'この問いの問題は someone/speech の層 8 から始めましたが、1 つ目の問いの今の答えでは選んでいません。',
+    ])
+    // 比べる相手の表には選んだ層が無く, 別の層かモデルなら選んでいないとする
+    const other = { ...layerSourceOf().model, name: 'someone/other' }
+    const picks = [{ layer: null }, { layer: { name: '層 12', node: null, layer: 12 } }]
+    for (const source of [...picks, { model: other }]) {
+      const latest = conclusionOf({ evidence: [evidenceWith(layersOf(source))] })
+      const theme = themeOf({ questions: [firstOf({ conclusions: [latest] }), question] })
+      expect(reviewTexts(theme, question, names)[0]).toContain('では選んでいません。')
+    }
+    // 名前と層が同じなら, 選んでいないとは言わない
+    const model = { ...layerSourceOf().model, commit: 'beef1234567' }
+    const renewed = conclusionOf({ evidence: [evidenceWith(layersOf({ model }))] })
+    const theme = themeOf({ questions: [firstOf({ conclusions: [renewed] }), question] })
+    expect(reviewTexts(theme, question, names)).toEqual([
+      'この問いの問題は someone/speech の層 8 から始めましたが、1 つ目の問いの今の答えの層は、モデルの重みの版が違います。',
     ])
   })
 

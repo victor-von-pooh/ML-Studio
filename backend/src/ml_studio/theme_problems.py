@@ -34,6 +34,8 @@ from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
     NEW_EVALUATION,
     EvaluationData,
+    LayerModel,
+    LayerPick,
     Question,
     Theme,
     ancestors,
@@ -74,6 +76,7 @@ THEME_ONLY = (
     "uncarried",
     "uncarried_settings",
     "inherited",
+    "begun",
     "episodes",
     "started",
     "reused",
@@ -491,6 +494,72 @@ class ThemeProblems:
             raise StageError("problem")
 
         return problem
+
+    async def place_data(self, problem: str, data: EvaluationData) -> None:
+        """
+        問題に, データを入れる関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        data: EvaluationData
+            データの場所と読み方
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            データを読めない場合と, 段階が答えない場合
+        """
+        stages = self.owner.for_request(MAKE_SECONDS)
+        await stages.post(
+            "problem",
+            f"/problems/{problem}/data",
+            {"path": data.source, "options": sent_options(data)},
+            timeout=MAKE_SECONDS,
+        )
+
+    async def write_base(
+        self, problem: str, model: LayerModel, layer: LayerPick
+    ) -> None:
+        """
+        元にする公開のモデルと層を, 問題の設定に書く関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        model: LayerModel
+            公開のモデル
+        layer: LayerPick
+            選んだ層
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            段階が受け取らないか, 答えない場合
+        """
+        # 測ったときと同じ重みを読むように, 分かっていれば変更の番号を書く
+        base = {
+            "kind": model.kind,
+            "name": model.name,
+            "revision": model.commit or model.revision,
+            "layer": layer.layer,
+        }
+        if model.rate is not None:
+            base["rate"] = model.rate
+        stages = self.owner.for_request(self.seconds)
+        await stages.put(
+            "problem", f"/problems/{problem}/base", {"base": base}
+        )
 
     async def carried_files(self, source: str, problem: str) -> dict[str, str]:
         """

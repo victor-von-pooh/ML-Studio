@@ -63,6 +63,7 @@ from ml_studio.theme_records import (
     Added,
     AnswerInput,
     AskedLayers,
+    Begun,
     Carried,
     Conclusion,
     ConclusionBase,
@@ -107,6 +108,7 @@ from ml_studio.theme_records import (
     nearest_evaluation,
     now_stamp,
     premise_links,
+    renewed_begun,
     review_marks,
     same_content,
     same_data,
@@ -929,6 +931,7 @@ def build_question(
         uncarried=same.uncarried if same else False,
         uncarried_settings=same.uncarried_settings if same else False,
         inherited=left_inherited(theme, same, premises) if same else None,
+        begun=same.begun if same else None,
         episodes=same.episodes if same else None,
         started=same.started if same else None,
         reused=same.reused if same else None,
@@ -1064,6 +1067,7 @@ def conclude(
     # 前の結論についての「このままでよい」は, 新しい結論には効かない
     question.kept = None
     question.premises = list(basis.premises)
+    question.begun = renewed_begun(theme, question)
 
 
 def asked_question(
@@ -3527,8 +3531,9 @@ class ThemeStore:
                 question.kept = Kept(
                     basis=basis, kept_at=now_stamp(), unmeasured=unmeasured
                 )
-                # 前提の番号も, 見て認めた今の結論に進める
+                # 前提と, 問題を始めた層の番号も, 見て認めた今の結論に進める
                 question.premises = list(basis.premises)
+                question.begun = renewed_begun(theme, question)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -3739,6 +3744,7 @@ class ThemeStore:
         evaluation: Optional[str] = None,
         choice: Optional[str] = None,
         known: Optional[frozenset[str]] = None,
+        begun: Optional[Begun] = None,
     ) -> StoredTheme:
         """
         まだ問題の無いか, 問題の消えた問いに, 作った問題を付ける関数
@@ -3770,6 +3776,8 @@ class ThemeStore:
         known: Optional[frozenset[str]] = None
             渡すデータを決めたときの, 評価に取り分けた行の中身の値 (held_digests の
             値). 問いに残す. データを渡していなければ None
+        begun: Optional[Begun] = None
+            選んだ層から始めた記録. 始めていなければ None
 
         Returns
         ----------
@@ -3814,6 +3822,7 @@ class ThemeStore:
             question.uncarried = uncarried
             question.uncarried_settings = uncarried_settings
             question.inherited = inherited
+            question.begun = begun
             question.episodes = None
             question.started = None
             question.reused = None

@@ -20,7 +20,9 @@ import {
   openConclusionOf,
   openOf,
   openThemeOf,
+  startLayerOf,
   tableOf,
+  takenOf,
   themeOf,
 } from '../test/themes'
 import {
@@ -43,6 +45,7 @@ import {
   sourceEvaluation,
   takesRows,
   themeChanges,
+  type Evaluation,
   type Question,
   type Theme,
 } from './themes'
@@ -317,11 +320,18 @@ describe('問題の無い問いの書きかけ', () => {
       nextText: ' なぜ多いか',
       nextKind: 'usable',
       way: 'problem',
+      begin: 'none',
     })
     expect(readOpenDraft(theme, first!)).toEqual({ answer: '途中' })
     expect(readOpenDraft(theme, theme.questions[1]!)).toEqual({})
     const key = `studio-open-answer:${theme.id}:${FIRST}`
-    const broken = { answer: 1, limits: ['限界', 2], way: 'other', layers: { opened: true } }
+    const broken = {
+      answer: 1,
+      limits: ['限界', 2],
+      way: 'other',
+      begin: 1,
+      layers: { opened: true },
+    }
     localStorage.setItem(key, JSON.stringify(broken))
     expect(readOpenDraft(theme, first!)).toEqual({})
     localStorage.setItem(key, '{')
@@ -352,6 +362,41 @@ describe('これから付ける問題', () => {
     // 問題の一覧を読めないと, 名前は書けない
     expect(making(following({ ...carriedOf(), source: null }))).toMatch(/^前の問題の設定、データ、/)
     expect(making(following({ start: null }))).toBeNull()
+  })
+
+  it('選んだ層から始めるときは, 入れておくものと, 引き継がないものを伝える', () => {
+    const none = themeOf({ evaluations: [], questions: [firstOf(), following()] })
+    const from = (question: Question, found = none, layer = startLayerOf()) =>
+      makingText(found, question, '次の問い', layer)
+    expect(from(following())).toBe(
+      '次の問いの文を名前にした、新しい問題を作ります。層を測ったデータ (voices) と、使うモデルと層 (someone/speech の層 8) を、初めから入れておきます。',
+    )
+    expect(from(following(carriedOf()))).toBe(
+      '前の問題「需要」の答えとデータを引き継ぎ、使うモデルと層 (someone/speech の層 8) を入れた問題を作ります。層を測ったデータ (voices) は入れません。分析の手順、モデルの定義、学習の設定は、前のモデルに合わせたものなので引き継ぎません。',
+    )
+    // 前の問題のデータで測っていれば, 引き継ぐデータと同じ
+    const { data } = startLayerOf()
+    const made = takenOf().set_aside!
+    const same = theme(evaluationOf({ set_aside: { ...made, original: data } }))
+    expect(from(following(carriedOf()), same)).toMatch(
+      /を入れた問題を作ります。分析の手順、モデルの定義、/,
+    )
+    expect(from(following({ start: null }))).toBeNull()
+  })
+
+  it('層を測ったデータに評価に使う分が入っているかは, 作る前には言い切らない', () => {
+    const from = (evaluation: Evaluation, data = startLayerOf().data) =>
+      makingText(theme(evaluation), following(), '次の問い', startLayerOf({ data }))
+    const told =
+      '次の問いの文を名前にした、新しい問題を作ります。使うモデルと層 (someone/speech の層 8) を、初めから入れておきます。層を測ったデータ (voices) は、評価に使う分が入っていれば除いてから入れます。入れられなければ、作った後の画面に理由を出します。'
+    // 同じ場所のデータでも, 別の場所のデータでも, 中身を比べるまでは分からない
+    const { data } = startLayerOf()
+    expect(from(evaluationOf({ data }))).toBe(told)
+    expect(from(evaluationOf())).toBe(told)
+    // 方策を動かす環境と, データの無い評価には, 除く分が無い
+    const walk = { source: '/work/walk', loader: null, options: { episodes: 100 } }
+    for (const changed of [{ method: 'environment', data: walk }, { data: null }])
+      expect(from(evaluationOf(changed))).toMatch(/層を測ったデータ \(voices\) と、使うモデルと層/)
   })
 
   it('測る評価は問いのものを先に見て, 無ければこれから付ける問題のものにする', () => {
