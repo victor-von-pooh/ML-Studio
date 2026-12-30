@@ -37,6 +37,7 @@ import {
   replacedAnswer,
   settleNext,
   sharedOf,
+  asksMargin,
   sourceChanges,
   backStartOf,
   carryText,
@@ -66,7 +67,7 @@ import {
 } from './lib/answer'
 import { AddItemsCard } from './AddItemsCard'
 import { CarryCard } from './CarryCard'
-import { addItemsTitle } from './lib/adding'
+import { addItemsTitle, type Growth } from './lib/adding'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
 import { BackToLayers, LayersCard } from './LayersCard'
@@ -103,6 +104,7 @@ import {
   type Positive,
   type Reply,
 } from './lib/themes'
+import { nounOf, type Unit } from './lib/units'
 import { MeasuredCard } from './Measurement'
 import { NumbersFields, PremiseTablesView } from './Numbers'
 import { SidesCard, WayField } from './SidesCard'
@@ -478,13 +480,15 @@ function MarginField({
 /** 答えを言い切れないときの, 足りないものと, ここから先へ進む方法 */
 function Undecided({
   undecided,
-  adding,
+  growth,
+  unit,
   held,
   onDescribe,
 }: {
   undecided: NonNullable<AnswerSource['undecided']>
-  /** 後から集めた行を足せる囲みの見出し (足せないか, 勧めないときは null) */
-  adding: string | null
+  /** 行を足せる問いなら, 足す前に出すもの (行を増やすかは, 上の囲みの目安に任せて, ここでは勧めない) */
+  growth: Growth | null
+  unit: Unit
   /** 前に確定した答えのまま, 次の問いだけを足せるか */
   held: boolean
   /** 問い方を「どうなっているか」に替える */
@@ -494,8 +498,10 @@ function Undecided({
   const describe = nameOf(names?.question_kinds, 'describe')
   return (
     <Alert title="まだ答えを確定できません。">
-      <p>{`${undecided.reason}${undecided.next}`}</p>
-      {adding !== null && <p>{`後から集めたデータがあれば、上の「${adding}」で足せます。`}</p>}
+      <p>{`${undecided.reason}${growth === null ? undecided.next : growth.next}`}</p>
+      {growth !== null && (
+        <p>{`${nounOf(unit)}を足せば言い切れそうかは、上の「${addItemsTitle(unit)}」に出ています。`}</p>
+      )}
       <p>
         {held
           ? `問い方を「${describe}」に替えると、今分かったことだけを新しい答えにして確定できます。前に確定した答えも残ります。`
@@ -1041,17 +1047,14 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' &&
-          source.measures &&
-          (source.compares || source.models > 1) &&
-          !source.sided && (
-            <MarginField
-              metric={evaluationOf(source).metric}
-              value={form.margin}
-              error={errors.margin}
-              onChange={(value) => change('margin', value)}
-            />
-          )}
+        {asksMargin(source, form) && (
+          <MarginField
+            metric={evaluationOf(source).metric}
+            value={form.margin}
+            error={errors.margin}
+            onChange={(value) => change('margin', value)}
+          />
+        )}
         {source.way !== null && theme !== null && (
           <WayField
             project={project}
@@ -1125,9 +1128,8 @@ function Ready({
         {stuck && undecided !== null && (
           <Undecided
             undecided={undecided}
-            adding={
-              measuring.measured?.growth?.needed.small === false ? addItemsTitle(source.unit) : null
-            }
+            growth={measuring.measured?.growth ?? null}
+            unit={source.unit}
             held={held}
             onDescribe={() => {
               change('kind', 'describe')

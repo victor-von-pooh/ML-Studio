@@ -1,4 +1,4 @@
-import type { AddedItems, Growth } from '../lib/adding'
+import type { AddedItems, Growth, Needed } from '../lib/adding'
 import type { AnswerSource, Measured } from '../lib/answer'
 import type { Sides } from '../lib/sides'
 import type {
@@ -450,6 +450,7 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   lineup: null,
   items: { reason: '今の行で言い切れているので、評価に行は足せません。', left: [] },
   growth: null,
+  added_rows: 0,
   draft: {
     answer: '使ってよい線に届いています。',
     verdict: 'good',
@@ -480,13 +481,22 @@ export const measuredOf = (changed: Partial<Measured> = {}): Measured => ({
   ...changed,
 })
 
-/** 足す前に出す目安 (120 行ほど足せば言い切れそうなとき) */
+/** 足す前に画面に出すもの */
 export const growthOf = (changed: Partial<Growth> = {}): Growth => ({
-  needed: { rows: 120, small: false },
+  next: '前のモデルとの差がはっきりしません。',
+  widens: true,
   looks: 0,
   columns: ['store', 'day', 'price'],
   key_columns: ['store'],
   pair: false,
+  ...changed,
+})
+
+/** 足す数の目安 (120 行ほど足せば言い切れそうなとき) */
+export const neededOf = (changed: Partial<Needed> = {}): Needed => ({
+  rows: 120,
+  small: false,
+  times: 100,
   ...changed,
 })
 
@@ -521,6 +531,7 @@ export const addedOf = (changed: Partial<AddedItems> = {}): AddedItems => ({
   notes: ['列「price」の値の書き方が、今までと違います。'],
   unit: '行',
   reason: null,
+  source: null,
   revision: 'r2',
   ...changed,
 })

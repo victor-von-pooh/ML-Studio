@@ -30,7 +30,7 @@ async function drawUnsureLine(page: Page) {
 }
 
 // 1 つ目の問いの答えがまだ言い切れないとき, 後から集めた行を足して測り直し, 言い切れた答えを確定するまでの通し.
-// 足している間に画面を離れて戻っても, 1 回だけ足して続きを出すことも確かめる
+// 足している間に画面を離れて戻っても, 確かめると, 1 回だけ足した結果が出ることも確かめる
 test('言い切れない答えの評価に, 後から集めた行を足して測り直す', async ({ page }) => {
   // 学習を含むので長めに待つ
   test.setTimeout(600_000)
@@ -58,7 +58,12 @@ test('言い切れない答えの評価に, 後から集めた行を足して測
   const card = page.getByRole('region', { name: '行を足して測り直す' })
   await expect(card.getByTestId('add-items-needed')).toHaveText(
     /^足す数の目安は、あと [\d,]+ 行ほどです。.+足りないことも、もっと少なくて済むこともあります。$/,
+    { timeout: 30_000 },
   )
+  // 行を増やすかは目安に任せ, 答えの囲みでは勧めない
+  const unsure = page.getByRole('alert').filter({ hasText: 'まだ答えを確定できません。' })
+  await expect(unsure).toContainText('上の「行を足して測り直す」に出ています。')
+  await expect(unsure).not.toContainText('増やすと')
   await expect(card).toContainText('足すたびに、言い切るための条件を厳しくします。')
   const place = card.getByRole('textbox', { name: '足すデータの場所' })
   const add = card.getByRole('button', { name: '行を足して測り直す' })
@@ -86,14 +91,25 @@ test('言い切れない答えの評価に, 後から集めた行を足して測
   )
   await card.getByRole('checkbox', { name: 'member_id' }).check()
   await place.fill(later)
-  // 押した後すぐに離れ, 戻ると, 続きか結果が出る
+  // 押した後すぐに離れ, 戻って確かめると, 続きか結果が出る. 戻っただけでは送らない
   const sent = page.waitForRequest((request) => request.url().endsWith('/evaluation-items'))
   await add.click()
   await sent
   await page.goto(`/overview?project=${opened}`)
   await expect(page.getByTestId('overview-next')).toBeVisible(STAGE_SHOWN)
+  let resent = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/evaluation-items')) resent += 1
+  })
   await page.goto(`/themes/next?project=${opened}`)
+  await expect(outcome).toContainText('前に頼んだ行を足せたかが、まだ分かりません。', STAGE_SHOWN)
+  await expect(outcome).toContainText(later)
+  await measuredValue(page)
+  await expect(place).toBeHidden()
+  expect(resent).toBe(0)
+  await outcome.getByRole('button', { name: 'もう一度確かめる' }).click()
   await expect(outcome).toContainText('評価に 1,200 行を足しました。', { timeout: 120_000 })
+  expect(resent).toBe(1)
   const after = before + 1200
   await expect(outcome).toContainText(
     `評価用の行は、${before} 行から ${after.toLocaleString('ja-JP')} 行になりました。`,
@@ -139,9 +155,6 @@ test('言い切れない答えの評価に, 後から集めた画像のフォル
   await expect(card.getByRole('checkbox')).toHaveCount(0)
   await expect(card.getByRole('button', { name: /読み込みの設定/ })).toHaveCount(0)
   const place = card.getByRole('textbox', { name: '足すデータの場所' })
-  const unwilling = card.getByRole('button', { name: 'それでもデータを足す' })
-  await expect(place.or(unwilling)).toBeVisible()
-  if (await unwilling.isVisible()) await unwilling.click()
   await place.fill(`${SAMPLE_DATA}/shapes_later`)
   await card.getByRole('button', { name: 'データを足して測り直す' }).click()
   const outcome = card.getByTestId('add-items-outcome')

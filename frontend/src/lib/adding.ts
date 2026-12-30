@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { measureBody, type AnswerForm, type AnswerSource, type MeasureBody } from './answer'
+import {
+  asksMargin,
+  measureBody,
+  type AnswerForm,
+  type AnswerSource,
+  type MeasureBody,
+} from './answer'
+import type { Measuring } from './measuring'
 import { readStorage, writeStorage } from './storage'
 import { callStudio, type EvaluationData } from './themes'
 import { countText, nounOf, type Unit } from './units'
 
 // まだ言い切れない答えの評価に, 後から集めた行を足すこと. 足し終わるまで数分かかることがあり, ML-Studio は,
 // 画面を閉じても足し終える. 同じ頼みを送り直すと, 足さずに同じ結果を返すので, 送った頼みをこのブラウザに残し,
-// 画面に戻ったときに送り直して続きを出す
+// 画面に戻ったときに, 送り直して結果を確かめられるようにする. 届いていなかった頼みを送り直すと, そのとき初めて足
+// すので, 人が押すまでは送らない
 
 /** 前に足したのに, 今測っている評価に入っていない行 */
 export interface LeftItems {
@@ -26,13 +34,12 @@ export interface Items {
   left: LeftItems[]
 }
 
-/** 足す前に画面に出すもの */
+/** 足す前に画面に出すもの (足す数の目安は, 時間がかかることがあるので別に頼む) */
 export interface Growth {
-  /**
-   * あと何行足せば言い切れそうかの目安 (`rows` が null なら見積もれない. そのうち `small` が真なら, 違いが小さすぎて,
-   * どれだけ足しても言い切れそうにない)
-   */
-  needed: { rows: number | null; small: boolean }
+  /** 言い切れない訳と, 行を増やすことのほかに次にすること (答えの囲みに出す) */
+  next: string
+  /** 気にしない差の範囲を決めると, 言い切れることがあるか */
+  widens: boolean
   /** 結果を見てから行を足した回数 */
   looks: number
   /** 同じ人や物を表す列に選べる列 (選べなければ空) */
@@ -43,9 +50,22 @@ export interface Growth {
   pair: boolean
 }
 
+/**
+ * `POST /api/studio/problems/{識別子}/needed-items` の応答. あと何行足せば言い切れそうかの目安 (`rows` が null なら見
+ * 積もれない. そのうち `small` が真なら, 今の行の `times` 倍に増やしても, 言い切れない見込み)
+ */
+export interface Needed {
+  rows: number | null
+  small: boolean
+  times: number
+}
+
+/** 足すデータ (場所と読み込みの設定だけでも頼める) */
+export type AddedData = Pick<EvaluationData, 'source' | 'options'> & Partial<EvaluationData>
+
 /** 行を足すように頼む内容 (足す前に見ていた問い方と線と, 測った結果も送る) */
 export interface ItemsBody extends MeasureBody {
-  data: Pick<EvaluationData, 'source' | 'options'> & Partial<EvaluationData>
+  data: AddedData
   key_columns: string[]
   measurement: string | null
   revision: string | null
@@ -68,6 +88,11 @@ export interface AddedItems {
   unit: Unit
   /** 足せなかった理由 (足せたら null) */
   reason: string | null
+  /**
+   * 1 行も足せなかったときの, 選んだデータの様子. `gone` は見つからないか読めない, `other` は外れた行のあるどのデー
+   * タとも中身が違う, `same` は中身が同じ (足せたか, 外れた行が無ければ null)
+   */
+  source: 'gone' | 'other' | 'same' | null
   /** 次に送るテーマのバージョン (テーマに付いていなければ null) */
   revision: string | null
 }
@@ -161,14 +186,77 @@ export const optionFields = (unit: Unit, pair: boolean): readonly OptionField[] 
 /** 行を足す囲みの見出し (答えの囲みからも, この名前で指す) */
 export const addItemsTitle = (unit: Unit) => `${nounOf(unit)}を足して測り直す`
 
-/** 足す数の目安の文 (言い切れるとは約束しない) */
-export function neededText({ rows, small }: Growth['needed'], unit: Unit): string {
+/** 足す数の目安を求めている様子 (`failed` は返事が無い) */
+export type Estimate = Needed | 'waiting' | 'failed'
+
+/**
+ * 足す数の目安の文 (言い切れるとは約束しない)
+ *
+ * @param estimate - 目安か, 求めている様子
+ * @param unit - データの数え方
+ * @param margin - 気にしない差の範囲を決めてあるか (`open` は, 決めると言い切れることがある)
+ */
+export function neededText(
+  estimate: Estimate,
+  unit: Unit,
+  margin: 'open' | 'decided' | null,
+): string {
   const noun = nounOf(unit)
-  if (rows !== null)
-    return `足す数の目安は、あと ${countText(rows, unit)}ほどです。足した${noun}でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。`
-  if (small)
-    return `比べている違いが、気にする大きさより小さそうです。${noun}をどれだけ足しても言い切れない見込みなので、足すことは勧めません。`
-  return `あとどれだけ足せば言い切れそうかは、見積もれませんでした。${noun}を足しても、言い切れないことがあります。`
+  if (estimate === 'waiting') return '足す数の目安を、見積もっています。'
+  if (estimate !== 'failed' && estimate.rows !== null)
+    return `足す数の目安は、あと ${countText(estimate.rows, unit)}ほどです。足した${noun}でも値が今と変わらないとしたときの見積もりなので、足りないことも、もっと少なくて済むこともあります。`
+  if (estimate === 'failed' || !estimate.small)
+    return `あとどれだけ足せば言い切れそうかは、見積もれませんでした。${noun}を足しても、言い切れないことがあります。`
+  const enough = `今の${noun}の ${estimate.times} 倍に増やしても、言い切れない見込み`
+  if (margin === 'decided') return `${enough}なので、足すことは勧めません。`
+  if (margin === 'open')
+    return `${enough}です。${noun}を足す代わりに、上の「気にしない差の範囲」を決めると、答えられることがあります。`
+  return `${enough}です。`
+}
+
+/**
+ * 気にしない差の範囲を決めてあるか
+ *
+ * @returns `decided` は決めてある, `open` は決めると言い切れることがある (範囲の欄が無いか, 決めても変わらなければ null)
+ */
+export function marginState(
+  source: AnswerSource,
+  form: AnswerForm,
+  growth: Growth,
+): 'open' | 'decided' | null {
+  if (!asksMargin(source, form)) return null
+  if (measureBody(source, form).margin !== null) return 'decided'
+  return growth.widens ? 'open' : null
+}
+
+/**
+ * 足す数の目安を頼む. 測った結果を出し終えてから頼み, 線や問い方が替わったら, 前の頼みの返事は使わない
+ *
+ * @param project - 問題の識別子
+ * @param source - 測った結果を重ねた, 画面の元の値
+ * @param form - 答えの欄の値
+ * @param measuring - 測っている様子
+ */
+export function useEstimate(
+  project: string,
+  source: AnswerSource,
+  form: AnswerForm,
+  { measured, waiting }: Measuring,
+): Estimate {
+  const body = JSON.stringify(measureBody(source, form))
+  const asked = measured?.growth && !waiting ? JSON.stringify([body, measured.measurement]) : null
+  const [found, setFound] = useState<{ asked: string; estimate: Estimate } | null>(null)
+  useEffect(() => {
+    if (asked === null) return
+    const controller = new AbortController()
+    const path = `/problems/${encodeURIComponent(project)}/needed-items`
+    void callStudio<Needed>('POST', path, JSON.parse(body), controller.signal).then((reply) => {
+      if (!controller.signal.aborted)
+        setFound({ asked, estimate: reply.ok ? reply.body : 'failed' })
+    })
+    return () => controller.abort()
+  }, [project, asked, body])
+  return found !== null && found.asked === asked ? found.estimate : 'waiting'
 }
 
 /** 足した結果の見出し */
@@ -176,6 +264,9 @@ export const addedText = ({ added, unit }: AddedItems): string =>
   added > 0
     ? `評価に ${countText(added, unit)}を足しました。`
     : `${nounOf(unit)}は足していません。評価は元のままです。`
+
+/** 選んだ場所のデータが, 外れた行を足したときのものでないか (見つからないか, 中身が違う) */
+export const isMoved = ({ source }: AddedItems): boolean => source === 'gone' || source === 'other'
 
 /** 送った頼みを残す localStorage の鍵 */
 const orderKey = (project: string) => `studio-adding:${project}`
@@ -197,12 +288,17 @@ const writeOrder = (project: string, order: ItemsBody | null) =>
 /** 思ったとおりに進まなかったときの様子 */
 export interface AddingFailure {
   /**
-   * `lost` は返事が無い (足せたか分からない), `changed` は見ていたものが変わっていた, `refused` はほかの理由で断られた,
-   * `unread` は, 足し終えたか断られた後に, 新しい結果を読めない
+   * `held` は前に画面を離れたので返事を受け取っていない, `lost` は返事が無い (どちらも, 足せたか分からない), `changed` は
+   * 見ていたものが変わっていた, `doubtful` は確かめ直す間に変わっていたので, 前の頼みで足したかが分からない, `refused`
+   * はほかの理由で断られた, `unread` は, 足し終えたか断られた後に, 新しい結果を読めない
    */
-  kind: 'lost' | 'changed' | 'refused' | 'unread'
+  kind: 'held' | 'lost' | 'changed' | 'doubtful' | 'refused' | 'unread'
   message: string
 }
+
+/** 足せたか分からない頼みが残っているか (確かめるかやめるまで, ほかの行は足せない) */
+export const isOpen = (failure: AddingFailure | null): boolean =>
+  failure !== null && (failure.kind === 'held' || failure.kind === 'lost')
 
 /** 行を足している様子 */
 export interface Adding {
@@ -215,96 +311,110 @@ export interface Adding {
   /** 今の画面で受け取った, 足した結果 (まだなら null) */
   outcome: AddedItems | null
   failure: AddingFailure | null
+  /** 前の頼みで足したかが分からないまま, 新しい結果を読んだか */
+  doubtful: boolean
+  /** 最後に送ったか, 残してあった頼み (無ければ null) */
+  order: ItemsBody | null
   /** 頼みを送る (`left` は, 前に足して外れた行があるか) */
   start: (body: ItemsBody, left: boolean) => void
   /** 足せたか分からない頼みを, もう一度送る */
   again: () => void
+  /** 足せたか分からない頼みを, 確かめるのをやめる (足した行は消さない) */
+  drop: () => void
   /** 新しい結果を読み直す */
   refresh: () => void
 }
 
 /** 断られた理由の種類 (5xx は, 足し終えてから止まったことがあるので, 足せたか分からないものとする) */
-const failureKind = (status: number | null): AddingFailure['kind'] => {
+const failureKind = (status: number | null, resent: boolean): AddingFailure['kind'] => {
   if (status === null || status >= 500) return 'lost'
-  return status === 409 ? 'changed' : 'refused'
+  if (status !== 409) return 'refused'
+  return resent ? 'doubtful' : 'changed'
 }
 
+/** 様子のうち, 送るたびに替わるもの */
+type Progress = Omit<Adding, 'start' | 'again' | 'drop' | 'refresh'>
+
 /** まだ何も送っていないときの様子 */
-const IDLE = { busy: false, reading: false, renewed: false, outcome: null, failure: null }
+const IDLE: Progress = {
+  busy: false,
+  reading: false,
+  renewed: false,
+  outcome: null,
+  failure: null,
+  doubtful: false,
+  order: null,
+}
+
+/** 画面を開いたときの様子 (返事を受け取っていない頼みが残っていれば, そのことを知らせる) */
+function openingOf(project: string): Progress {
+  const order = readOrder(project)
+  return order === null ? IDLE : { ...IDLE, order, failure: { kind: 'held', message: '' } }
+}
 
 /**
- * 評価に行を足す. 返事を受け取っていない頼みが残っていれば, 画面を開いたときに送り直して続きを出す
+ * 評価に行を足す. 返事を受け取っていない頼みが残っていれば, 確かめるかやめるかを, 人に選んでもらう
  *
  * @param project - 問題の識別子
  * @param onReload - 画面の元の値を読み直して, 測り直す関数 (読めなければ, 理由の文を返す)
  */
 export function useAdding(project: string, onReload: () => Promise<string | null>): Adding {
-  const [state, setState] = useState<
-    Pick<Adding, 'busy' | 'reading' | 'renewed' | 'outcome' | 'failure'>
-  >(() => ({ ...IDLE, busy: readOrder(project) !== null }))
+  const [state, setState] = useState(() => openingOf(project))
   // 描き直すより早く 2 回押しても, 2 回は送らない
   const sending = useRef(false)
   const alive = useRef(false)
-  // 最後に送った頼み (ブラウザに残せない環境でも送り直せるように持つ)
-  const latest = useRef<ItemsBody | null>(null)
   const reload = useRef(onReload)
   useEffect(() => {
     reload.current = onReload
   }, [onReload])
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
-  const refresh = useCallback(async () => {
+  const refresh = async () => {
     setState((before) => ({ ...before, reading: true, failure: null }))
     const message = await reload.current()
     if (!alive.current) return
     const failure = message === null ? null : ({ kind: 'unread', message } as const)
     setState((before) => ({ ...before, reading: false, renewed: message === null, failure }))
-  }, [])
-  const send = useCallback(
-    async (order: ItemsBody, renew: boolean) => {
-      if (sending.current) return
-      sending.current = true
-      latest.current = order
-      writeOrder(project, order)
-      const path = `/problems/${encodeURIComponent(project)}/evaluation-items`
-      const reply = await callStudio<AddedItems>('POST', path, order)
-      sending.current = false
-      // 画面を離れた後の返事は使わない. 頼みは残し, 戻ったときに送り直して結果を出す
-      if (!alive.current) return
-      if (!reply.ok) {
-        const kind = failureKind(reply.status)
-        if (kind !== 'lost') writeOrder(project, null)
-        setState({ ...IDLE, failure: { kind, message: reply.message } })
-        return
-      }
-      writeOrder(project, null)
-      setState({ ...IDLE, outcome: reply.body })
-      const { added, revision } = reply.body
-      if (renew || added > 0 || revision !== order.revision) await refresh()
-    },
-    [project, refresh],
-  )
-  useEffect(() => {
-    alive.current = true
-    const timer = setTimeout(() => {
-      const order = readOrder(project)
-      if (order !== null) void send(order, true)
-    }, 0)
-    return () => {
-      clearTimeout(timer)
-      alive.current = false
+  }
+  const send = async (order: ItemsBody, left: boolean, resent: boolean) => {
+    if (sending.current) return
+    sending.current = true
+    setState({ ...IDLE, busy: true, order })
+    writeOrder(project, order)
+    const path = `/problems/${encodeURIComponent(project)}/evaluation-items`
+    const reply = await callStudio<AddedItems>('POST', path, order)
+    sending.current = false
+    // 画面を離れた後の返事は使わない. 頼みは残し, 戻ったときに確かめられるようにする
+    if (!alive.current) return
+    if (!reply.ok) {
+      const kind = failureKind(reply.status, resent)
+      if (kind !== 'lost') writeOrder(project, null)
+      const doubtful = kind === 'doubtful'
+      setState({ ...IDLE, order, doubtful, failure: { kind, message: reply.message } })
+      return
     }
-  }, [project, send])
-
-  const press = (order: ItemsBody, renew: boolean) => {
-    setState({ ...IDLE, busy: true })
-    void send(order, renew)
+    writeOrder(project, null)
+    setState({ ...IDLE, order, outcome: reply.body })
+    // 前に足して外れた行は, もう全て評価にあると分かっただけでも, 外れているという知らせが消える. 前と違うデータを
+    // 選んでいたなら, 何も替わっていないので, 選び直せるようにそのまま残す
+    const { added, revision } = reply.body
+    const told = (left || resent) && !isMoved(reply.body)
+    if (told || added > 0 || revision !== order.revision) await refresh()
   }
   return {
     ...state,
-    // 前に足して外れた行は, もう全て評価にあると分かっただけでも, 外れているという知らせが消える
-    start: press,
+    start: (body, left) => void send(body, left, false),
     again: () => {
-      if (latest.current !== null) press(latest.current, true)
+      if (state.order !== null) void send(state.order, false, true)
+    },
+    drop: () => {
+      writeOrder(project, null)
+      setState(IDLE)
     },
     refresh: () => void refresh(),
   }

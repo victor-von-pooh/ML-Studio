@@ -2,11 +2,17 @@
 
 import asyncio
 import copy
+import inspect
+import logging
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
+import ml_quest.conclusion
+import ml_quest.measurement
 import pytest
+from ml_quest.conclusion import NO_LINE, SET_MARGIN, WIDE_GUARD
 from test_answers import PROBLEM
 from test_measures import HELD, hits_of
 from test_theme_added import adding, choosing, starting
@@ -24,16 +30,24 @@ from test_theme_items import (
 )
 from test_theme_rows import write_rows
 
-from ml_studio import theme_growth
+from ml_studio import theme_candidates, theme_growth, theme_rejudge
+from ml_studio.theme_candidates import MORE_ROWS
 from ml_studio.theme_growth import (
+    added_rows,
     column_names,
     growth_view,
+    is_growing,
     key_choices,
     measured_rows,
+    needed_view,
+    other_steps,
+    source_state,
 )
-from ml_studio.theme_needed import Needed, needed_items
+from ml_studio.theme_needed import MAX_TIMES, Needed, needed_items
 from ml_studio.theme_records import Evaluation, EvaluationData
 from ml_studio.theme_results import Asked
+from ml_studio.theme_rows import data_digest
+from ml_studio.theme_units import ITEMS, ROWS, worded
 
 __all__ = ["adding", "choosing", "starting"]
 
@@ -56,6 +70,30 @@ def grouped_by(user: Any, column: str) -> None:
     handoff = copy.deepcopy(user.settings["handoff"])
     handoff["data"]["group_column"] = column
     user.settings["handoff"] = handoff
+
+
+def estimate(user: Any, problem: str, **asked: Any) -> dict[str, Any]:
+    """
+    足す件数の目安を頼む関数
+
+    Parameters
+    ----------
+    user: Any
+        利用者
+    problem: str
+        問題の識別子
+    **asked: Any
+        kind のほかに送る項目
+
+    Returns
+    ----------
+    needed: dict[str, Any]
+        応答の JSON
+    """
+    body = {"kind": "usable", **asked}
+    needed = user.call("POST", f"/problems/{problem}/needed-items", body)
+
+    return dict(needed)
 
 
 def evaluation_of(source: Path, **options: Any) -> Evaluation:
@@ -85,8 +123,8 @@ def test_growth(
     adding: Choosing, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    言い切れない答えに, 足す件数の目安と, 足した回数と, 選べる列が付き, 足して測り直す
-    と, 足した回数と, 前に選んだ列に替わることを確かめる関数
+    言い切れない答えに, 足した回数と, 選べる列が付き, 足して測り直すと, 足した回数と,
+    前に選んだ列に替わることと, 足す件数の目安は別に頼むことを確かめる関数
 
     Parameters
     ----------
@@ -118,22 +156,37 @@ def test_growth(
     asked = {"kind": kind, "line": UNSURE if kind == "usable" else None}
     seen = adding.measured(second, **asked)
     growth = seen["growth"]
+    # 測った結果は, 目安の計算を待たない
+    assert asked_rows == []
+    known = len(adding.meter.asked)
+    found = estimate(adding, second, **asked)
     assert asked_rows == [HELD]
+    # もう測った結果から見積もり, 測り直さない
+    assert len(adding.meter.asked) == known
     # 60 対 62 では, 差がとても小さい. それでも言い切れるかは, 足す件数で決まる
-    needed_rows = growth["needed"]["rows"]
-    assert growth["needed"]["small"] is (needed_rows is None)
+    assert found["times"] == MAX_TIMES
+    assert found["small"] is (found["rows"] is None)
     if kind == "usable":
-        assert needed_rows > HELD
+        assert found["rows"] > HELD
+    # 件数を増やすように勧める文は, 目安に任せる
+    kept = seen["undecided"]["next"]
+    assert "増やすと" in kept and "増やすと" not in growth["next"]
+    assert growth["next"] and growth["widens"] is (kind == "choose")
+    assert (SET_MARGIN in growth["next"]) is growth["widens"]
+    assert seen["added_rows"] == 0
     assert (growth["looks"], growth["pair"]) == (0, False)
     assert growth["key_columns"] == []
     keys = [] if folder else ["member_id"]
     assert growth["columns"] == keys
     data = gather(adding)
     body = items_body(adding, second, seen, data, key_columns=keys, **asked)
-    assert ask(adding, second, body)["added"] == 40
+    done = ask(adding, second, body)
+    assert (done["added"], done["source"]) == (40, None)
     lengthen(adding, HELD + 40)
     again = adding.measured(second, **asked)
     assert again["items"]["reason"] is None
+    assert again["added_rows"] == 40
+    estimate(adding, second, **asked)
     assert asked_rows == [HELD, HELD + 40]
     assert again["growth"]["looks"] == 1
     assert again["growth"]["key_columns"] == keys
@@ -234,23 +287,28 @@ def test_no_growth(choosing: Choosing) -> None:
     with_adder(choosing)
     second = walk(choosing, None)
     choosing.meter.hits["b-2"] = hits_of(62)
+    unknown = {"rows": None, "small": False, "times": MAX_TIMES}
     assert choosing.measured(second, line=UNSURE)["growth"] is not None
+    assert estimate(choosing, second, line=UNSURE) != unknown
     for asked in ({"line": SURE}, {"kind": "describe", "line": None}):
         seen = choosing.measured(second, **asked)
         assert seen["items"]["reason"] is not None
         assert seen["growth"] is None
+        assert estimate(choosing, second, **asked) == unknown
 
 
 @pytest.mark.parametrize(
-    "error", [ZeroDivisionError, KeyError, TypeError, ValueError]
+    "error", [ZeroDivisionError, KeyError, AttributeError, OSError]
 )
 def test_growth_without_estimate(
     choosing: Choosing,
     error: type[Exception],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """
-    件数を見積もれなくても, 測った結果と, 足す欄の値は返ることを確かめる関数
+    どんな例外で件数を見積もれなくても, 測った結果と, 足す欄の値は返り, 見積もれないこ
+    とを返して, 訳をログに残すことを確かめる関数
 
     Parameters
     ----------
@@ -260,6 +318,8 @@ def test_growth_without_estimate(
         見積もるときに起きる例外
     monkeypatch: pytest.MonkeyPatch
         関数を差し替える道具
+    caplog: pytest.LogCaptureFixture
+        ログを読む道具
 
     Returns
     ----------
@@ -275,14 +335,17 @@ def test_growth_without_estimate(
     monkeypatch.setattr(theme_growth, "needed_items", broken)
     seen = choosing.measured(second, line=UNSURE)
     assert seen["report"]["lead"]
-    assert seen["growth"]["needed"] == {"rows": None, "small": False}
     assert "member_id" in seen["growth"]["columns"]
+    with caplog.at_level(logging.ERROR):
+        found = estimate(choosing, second, line=UNSURE)
+    assert found == {"rows": None, "small": False, "times": MAX_TIMES}
+    assert error.__name__ in caplog.text
 
 
 def test_growth_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    画像と領域の組かが分かることと, 今の評価か, 測った返事が無ければ, 何も返さないことを
-    確かめる関数
+    画像と領域の組かと, 気にしない範囲を決めると言い切れることがあるかが分かることと, 今
+    の評価か, 測った返事が無ければ, 何も返さず, 見積もらないことを確かめる関数
 
     Parameters
     ----------
@@ -307,19 +370,32 @@ def test_growth_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     evaluation = evaluation_of(
         tmp_path / "images", masks=str(tmp_path / "masks")
     )
-    measured = SimpleNamespace(reply={})
+    # フォルダのデータでは, 「行」でなく「件」と書いた文を外す
+    answer = {"missing": [worded(MORE_ROWS, ITEMS), SET_MARGIN]}
+    folder = {"evaluation": {"data": {"loader": "segmentation_folder"}}}
+    measured = SimpleNamespace(reply={"answer": answer, "measurement": folder})
 
-    def view(attached: Any, measured: Any) -> Any:
-        looked: Any = SimpleNamespace(
+    def looked_at(attached: Any, measured: Any) -> Any:
+        return SimpleNamespace(
             attached=attached, standing=SimpleNamespace(measured=measured)
         )
+
+    def view(attached: Any, measured: Any) -> Any:
+        return growth_view(looked_at(attached, measured), {})
+
+    def rows(looked: Any) -> Any:
         candidates: Any = None
         asked = Asked("usable", 0.8, None)
 
-        return asyncio.run(growth_view(candidates, looked, asked, {}))
+        return asyncio.run(needed_view(candidates, looked, asked))["rows"]
 
+    assert rows(looked_at((evaluation,), measured)) == 120
+    silent = SimpleNamespace(reply=None)
+    for looked in (None, looked_at(None, None), looked_at(None, silent)):
+        assert rows(looked) is None
     assert view((evaluation,), measured) == {
-        "needed": {"rows": 120, "small": False},
+        "next": SET_MARGIN,
+        "widens": True,
         "looks": 0,
         "columns": [],
         "key_columns": [],
@@ -328,7 +404,164 @@ def test_growth_view(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert view(None, measured) is None
     assert view((None,), measured) is None
     assert view((evaluation,), None) is None
-    assert view((evaluation,), SimpleNamespace(reply=None)) is None
+    assert view((evaluation,), silent) is None
+    assert view((evaluation,), SimpleNamespace(reply={}))["next"] == ""
+
+
+@pytest.mark.parametrize("unit", [ROWS, ITEMS])
+def test_other_steps(unit: str) -> None:
+    """
+    件数を増やすように勧める文だけを外し, その訳と, 線や範囲を決めることは残すことと, 増
+    やすように勧める文が全て GROWING にあることを確かめる関数
+
+    Parameters
+    ----------
+    unit: str
+        評価に使うデータの数え方
+
+    Returns
+    ----------
+    None
+    """
+    guard = WIDE_GUARD.format(name="recall")
+    missing = [guard, worded(MORE_ROWS, unit), SET_MARGIN, NO_LINE]
+    assert other_steps({"missing": missing}, unit) == (
+        "守る線 (recall) を守れているかを言い切れません。"
+        f"{SET_MARGIN}{NO_LINE}"
+    )
+    assert other_steps({}, unit) == ""
+    assert not is_growing(f"{guard}ほかの文。", unit)
+    words = [
+        text
+        for module in (
+            ml_quest.conclusion,
+            ml_quest.measurement,
+            theme_rejudge,
+        )
+        for _, text in inspect.getmembers(module, lambda x: type(x) is str)
+        if text.isprintable() and "件数を増やすと" in text
+    ]
+    assert len(set(words)) >= 5
+    for text in [*words, theme_candidates.MORE_ROWS]:
+        assert is_growing(worded(text.format(name="mae"), unit), unit)
+
+
+def test_added_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    後から足した行の数から, 次に足したときに引き継がなかった分を引くことと, 評価が無けれ
+    ば 0 になることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        関数を差し替える道具
+
+    Returns
+    ----------
+    None
+    """
+    added = [
+        SimpleNamespace(added_rows=40, lost_added_rows=0),
+        SimpleNamespace(added_rows=30, lost_added_rows=5),
+    ]
+    monkeypatch.setattr(theme_growth, "used_evaluation", lambda one: one)
+    attached: Any = (SimpleNamespace(added=added),)
+    assert added_rows(attached) == 65
+    nothing: Any = (None,)
+    assert added_rows(nothing) == added_rows(None) == 0
+
+
+@pytest.mark.parametrize("line", [UNSURE, SURE])
+def test_left_source(starting: Starting, line: float) -> None:
+    """
+    外れた行を足し直せなかったときに, 前と同じデータが見つからないのか, 中身が違うのかを
+    分けて返し, 移した先を選べば足し直せることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    line: float
+        使ってよい線 (まだ言い切れない線と, 言い切れる線)
+
+    Returns
+    ----------
+    None
+    """
+    with_adder(starting)
+    draft = {"evaluation": starting.evaluation()}
+    seen, data = starting.first(UNSURE), gather(starting)
+    body = items_body(starting, PROBLEM, seen, data, **draft)
+    ask(starting, PROBLEM, body)
+    lengthen(starting, HELD + 40)
+    starting.first(UNSURE)
+    starting.retrain(1)
+    lengthen(starting, HELD)
+    seen = starting.first(line)
+    (left,) = seen["items"]["left"]
+    place = Path(left["data"]["source"])
+
+    def again(source: Path) -> tuple[int, Any]:
+        body = items_body(
+            starting,
+            PROBLEM,
+            seen,
+            {**left["data"], "source": str(source)},
+            key_columns=left["key_columns"],
+            line=line,
+            **draft,
+        )
+        done = ask(starting, PROBLEM, body)
+
+        return done["added"], done["source"]
+
+    moved = place.with_name("moved.csv")
+    shutil.move(place, moved)
+    assert again(place) == (0, "gone")
+    if line == SURE:
+        # まだ言い切れなければ, 中身の違うデータは, 新しいデータとして足せる
+        write_rows(place, [["member_id", "churned"], ["1", "0"]])
+        assert again(place) == (0, "other")
+    assert again(moved) == (40, None)
+
+
+def test_source_state(tmp_path: Path) -> None:
+    """
+    選んだデータを, 今も外れている記録のデータとだけ比べ, 画像と離れた領域の中身も比べる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    images, masks = tmp_path / "images", tmp_path / "masks"
+    for folder in (images, masks):
+        folder.mkdir()
+        (folder / "a.png").write_bytes(b"first")
+    data = EvaluationData(source=str(images), options={"masks": str(masks)})
+    digest = data_digest(data.source, data.options)
+    assert digest is not None
+
+    def dropped(source_digest: str, missing: Optional[int]) -> Any:
+        added = SimpleNamespace(source_digest=source_digest)
+        return SimpleNamespace(added=added, missing=missing)
+
+    here, other = dropped(digest, 4), dropped("0" * 64, 4)
+    assert source_state([other, here], data) == "same"
+    assert source_state([other], data) == "other"
+    # 外れた行がもう無い記録とは比べない
+    assert source_state([other, dropped(digest, 0)], data) == "other"
+    (masks / "a.png").write_bytes(b"second")
+    assert source_state([here], data) == "other"
+    shutil.rmtree(masks)
+    assert source_state([here], data) == "gone"
+    for left in ([], [dropped(digest, None)]):
+        assert source_state(left, data) is None
 
 
 def test_measured_rows(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,16 +1,21 @@
 import { ChevronRight } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
-import { FinderChoice } from './FinderChoice'
+import { FinderChoice, type FinderKind } from './FinderChoice'
 import {
   addItemsTitle,
   addedText,
+  isMoved,
+  isOpen,
   itemsBody,
+  marginState,
   neededText,
   optionFields,
   useAdding,
+  useEstimate,
   writtenItems,
+  type AddedData,
   type AddedItems,
   type Adding,
   type AddingFailure,
@@ -20,10 +25,10 @@ import {
   type LeftItems,
   type OptionField,
 } from './lib/adding'
-import type { AnswerForm, AnswerSource } from './lib/answer'
+import { measureBody, type AnswerForm, type AnswerSource, type MeasureBody } from './lib/answer'
 import { unsaid } from './lib/heldRows'
 import type { Measuring } from './lib/measuring'
-import { lastName, type QuestionKind } from './lib/themes'
+import { lastName } from './lib/themes'
 import { countText, nounOf, type Unit } from './lib/units'
 import { Alert, Card, Field, LINK, SECONDARY, Select, TextInput } from './ThemeParts'
 
@@ -147,6 +152,41 @@ function OptionsField({
   )
 }
 
+/** データの場所を書くか, Finder で選ぶ欄 */
+function PlaceField({
+  label,
+  hint,
+  error,
+  value,
+  kinds,
+  onChange,
+}: {
+  label: string
+  hint?: string
+  error?: string
+  value: string
+  kinds: FinderKind[]
+  onChange: (place: string) => void
+}) {
+  return (
+    <div className="flex w-full min-w-0 flex-col items-start gap-2">
+      <div className="w-full">
+        <Field label={label} hint={hint} error={error}>
+          {(props) => (
+            <TextInput
+              {...props}
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              className="w-full"
+            />
+          )}
+        </Field>
+      </div>
+      <FinderChoice kinds={kinds} onPick={onChange} />
+    </div>
+  )
+}
+
 /** 欄で Enter を押しても, 囲みの外にある答えの確定を送らない */
 function holdEnter(event: KeyboardEvent<HTMLElement>) {
   const inField = event.target instanceof HTMLInputElement
@@ -158,15 +198,12 @@ function ItemsFields({
   growth,
   unit,
   busy,
-  focused,
   onAdd,
 }: {
   growth: Growth
   unit: Unit
   /** 足しているか, 測り直しているか */
   busy: boolean
-  /** 欄を開くボタンを押して出したか (押したボタンは消えるので, 初めの欄へ focus を移す) */
-  focused: boolean
   onAdd: (form: ItemsForm) => void
 }) {
   const [source, setSource] = useState('')
@@ -175,10 +212,6 @@ function ItemsFields({
   const [options, setOptions] = useState<Record<string, string>>({})
   const [checked, setChecked] = useState(false)
   const place = useRef<HTMLDivElement>(null)
-  const wanted = useRef(focused)
-  useEffect(() => {
-    if (wanted.current) place.current?.querySelector('input')?.focus()
-  }, [])
   const missing = checked && source.trim() === ''
   const fields = optionFields(unit, growth.pair)
   const table = unit === '行' && !growth.pair
@@ -190,30 +223,21 @@ function ItemsFields({
   }
   return (
     <div className="flex min-w-0 flex-col gap-4" onKeyDown={holdEnter}>
-      <div ref={place} className="flex min-w-0 flex-col items-start gap-2">
-        <div className="w-full">
-          <Field
-            label="足すデータの場所"
-            hint={
-              table
-                ? '後から集めた行を入れた、表のファイルの場所です。今の評価と同じ名前の列がある表にしてください。'
-                : growth.pair
-                  ? '後から集めた画像と領域を入れた、フォルダの場所です。今のデータと同じ分け方で入れてください。'
-                  : '後から集めたデータを入れた、フォルダの場所です。今のデータと同じ分け方で入れてください。'
-            }
-            error={missing ? '足すデータの場所を書いてください。' : undefined}
-          >
-            {(props) => (
-              <TextInput
-                {...props}
-                value={source}
-                onChange={(event) => setSource(event.target.value)}
-                className="w-full"
-              />
-            )}
-          </Field>
-        </div>
-        <FinderChoice kinds={table ? ['file'] : ['folder']} onPick={setSource} />
+      <div ref={place}>
+        <PlaceField
+          label="足すデータの場所"
+          hint={
+            table
+              ? '後から集めた行を入れた、表のファイルの場所です。今の評価と同じ名前の列がある表にしてください。'
+              : growth.pair
+                ? '後から集めた画像と領域を入れた、フォルダの場所です。今のデータと同じ分け方で入れてください。'
+                : '後から集めたデータを入れた、フォルダの場所です。今のデータと同じ分け方で入れてください。'
+          }
+          error={missing ? '足すデータの場所を書いてください。' : undefined}
+          value={source}
+          kinds={table ? ['file'] : ['folder']}
+          onChange={setSource}
+        />
       </div>
       {growth.columns.length > 0 && (
         <KeyColumnsField
@@ -236,20 +260,93 @@ function ItemsFields({
   )
 }
 
+/** 外れた行のあるデータを見分ける値 */
+const leftKey = ({ data, key_columns }: { data: AddedData; key_columns: string[] }): string =>
+  JSON.stringify([data.source, data.options ?? {}, key_columns])
+
+/** 前に足したデータを移したか書き直したときに, 今の場所を選んで足し直す欄 */
+function MovedField({
+  item: { data, key_columns, count },
+  unit,
+  busy,
+  onAdd,
+}: {
+  item: LeftItems
+  unit: Unit
+  busy: boolean
+  onAdd: (item: LeftItems) => void
+}) {
+  const [source, setSource] = useState(data.source)
+  // 領域を画像と離れたフォルダに置いていれば, その場所も選び直す
+  const [masks, setMasks] = useState(
+    typeof data.options?.masks === 'string' ? data.options.masks : null,
+  )
+  const [checked, setChecked] = useState(false)
+  const fields = useRef<HTMLDivElement>(null)
+  const kinds: FinderKind[] = unit === '行' ? ['file'] : ['folder']
+  const errorOf = (place: string) =>
+    checked && place.trim() === '' ? '今の場所を書いてください。' : undefined
+  const add = () => {
+    if (busy) return
+    setChecked(true)
+    const blank = [source, ...(masks === null ? [] : [masks])].findIndex(
+      (place) => place.trim() === '',
+    )
+    if (blank >= 0) {
+      fields.current?.querySelectorAll('input')[blank]?.focus()
+      return
+    }
+    const options = masks === null ? data.options : { ...data.options, masks: masks.trim() }
+    onAdd({ data: { ...data, source: source.trim(), options }, key_columns, count })
+  }
+  return (
+    <div
+      ref={fields}
+      className="flex w-full min-w-0 flex-col items-start gap-3 border-l-2 border-line pl-4"
+      onKeyDown={holdEnter}
+    >
+      <PlaceField
+        label="前と同じデータの、今の場所"
+        hint="前に足したときから中身を変えていないデータを選んでください。"
+        error={errorOf(source)}
+        value={source}
+        kinds={kinds}
+        onChange={setSource}
+      />
+      {masks !== null && (
+        <PlaceField
+          label="前と同じ領域のフォルダの、今の場所"
+          error={errorOf(masks)}
+          value={masks}
+          kinds={kinds}
+          onChange={setMasks}
+        />
+      )}
+      <button type="button" aria-disabled={busy} onClick={add} className={HELD_BUTTON}>
+        この場所から足し直す
+      </button>
+    </div>
+  )
+}
+
 /** 学習し直して評価から外れた行を, 前と同じデータから足し直すこと */
 function LeftFields({
   left,
+  moved,
   told,
   unit,
   busy,
   onAdd,
 }: {
   left: LeftItems[]
+  /** 前の場所からは足し直せなかったもの (今の場所を選ぶ欄を出す) */
+  moved: string[]
   /** 外れていることを, もう上の文で伝えたか */
   told: boolean
   unit: Unit
   busy: boolean
-  onAdd: (item: LeftItems) => void
+  /** `key` は, どの外れた行を足し直すか (場所を選び直しても替わらない) */
+  onAdd: (item: LeftItems, key: string) => void
 }) {
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
@@ -258,19 +355,32 @@ function LeftFields({
           {`前に足した${nounOf(unit)}のうち、モデルを学習し直したために、評価から外れたものがあります。前と同じデータから足し直せます。`}
         </p>
       )}
-      {left.map((item) => (
-        <button
-          key={JSON.stringify([item.data, item.key_columns])}
-          type="button"
-          aria-disabled={busy}
-          onClick={() => !busy && onAdd(item)}
-          className={`max-w-full ${HELD_BUTTON}`}
-        >
-          <span className="min-w-0 break-words">
-            {`外れた ${countText(item.count, unit)}（${lastName(item.data.source)}）を足し直す`}
-          </span>
-        </button>
-      ))}
+      {left.map((item, index) => {
+        const key = leftKey(item)
+        return (
+          // 同じ場所のデータから 2 回足していると, 値が同じものが並ぶ
+          <Fragment key={`${index}:${key}`}>
+            <button
+              type="button"
+              aria-disabled={busy}
+              onClick={() => !busy && onAdd(item, key)}
+              className={`max-w-full ${HELD_BUTTON}`}
+            >
+              <span className="min-w-0 break-words">
+                {`外れた ${countText(item.count, unit)}（${lastName(item.data.source)}）を足し直す`}
+              </span>
+            </button>
+            {moved.includes(key) && (
+              <MovedField
+                item={item}
+                unit={unit}
+                busy={busy}
+                onAdd={(chosen) => onAdd(chosen, key)}
+              />
+            )}
+          </Fragment>
+        )
+      })}
       <p className="text-[13px] text-ink-2">
         足し直しても、結果を見てから足した回数は 1 回増えます。
       </p>
@@ -278,9 +388,24 @@ function LeftFields({
   )
 }
 
+/** 前に足したデータから足し直せなかった理由 (見つからないときと, 中身が違うときで, 直し方が違う) */
+const MOVED_TEXTS: Partial<Record<NonNullable<AddedItems['source']>, string>> = {
+  gone: '前に足したデータが、見つからないか、読めません。場所を移していれば、下で今の場所を選んでください。',
+  other:
+    '選んだデータは、前に足したときと中身が違います。中身を変えていないデータが残っていれば、下で場所を選んでください。',
+}
+
 /** 足した結果 (足した数, 足さなかった数と理由, 使わなかった列, 知らせ) */
-function OutcomeView({ outcome }: { outcome: AddedItems }) {
-  const { added, given, left_out, before, after, unused_columns, notes, unit, reason } = outcome
+function OutcomeView({
+  outcome,
+  moved,
+}: {
+  outcome: AddedItems
+  /** 外れた行を, 前と違うデータから足し直そうとしたか */
+  moved: boolean
+}) {
+  const { added, given, left_out, before, after, unused_columns, notes, unit, source } = outcome
+  const reason = (moved && source !== null && MOVED_TEXTS[source]) || outcome.reason
   const left = left_out.reduce((total, { count }) => total + count, 0)
   return (
     <>
@@ -318,37 +443,113 @@ const FAILURES: Record<
   AddingFailure['kind'],
   { title: (noun: string) => string; button: string | null }
 > = {
+  held: {
+    title: (noun) => `前に頼んだ${noun}を足せたかが、まだ分かりません。`,
+    button: 'もう一度確かめる',
+  },
   lost: {
     title: (noun) => `${noun}を足せたかを、確かめられませんでした。`,
     button: 'もう一度確かめる',
   },
+  doubtful: { title: () => '見ていた結果が、変わっています。', button: '新しい結果を読む' },
   changed: { title: () => '見ていた結果が、変わっています。', button: '新しい結果を読む' },
   refused: { title: (noun) => `${noun}を足せませんでした。`, button: null },
   unread: { title: () => '新しい結果を読めませんでした。', button: 'もう一度読む' },
 }
 
-/** 足した後に測り直している間と, 測り直した後の文 (測れなかったときは, 上の囲みが理由を出すので空) */
+/** 問い方と, 言い切るための線と, 答えに選んだモデル (替わると, 言い切れるかが替わる) */
+const askedOf = ({ kind, line, margin, chosen, evaluation }: MeasureBody): string =>
+  JSON.stringify([kind, line, margin, chosen ?? null, evaluation?.metric ?? null])
+
+/**
+ * 足した後に測り直している間と, 測り直した後の文. 言い切れるようになったかは, 足す前と同じ問い方と線で測り直したと
+ * きだけ書く (線を替えて言い切れたのを, 足したからだと読まれないようにする). 測れなかったときは, 上の囲みが理由を
+ * 出すので空にする
+ */
 function renewedText(
-  { measured, starting }: Measuring,
-  { reading, outcome }: Adding,
-  kind: QuestionKind,
+  { measured, starting, waiting }: Measuring,
+  { reading, outcome, doubtful, order }: Adding,
+  asked: MeasureBody,
   compares: boolean,
+  unit: Unit,
 ): string {
+  const noun = nounOf(unit)
+  const added = outcome !== null && outcome.added > 0
   if (reading || starting)
-    return outcome === null || outcome.added === 0
-      ? '測り直しています。'
-      : `足した${nounOf(outcome.unit)}も入れて、測り直しています。`
+    return added ? `足した${noun}も入れて、測り直しています。` : '測り直しています。'
   if (measured?.measurement == null) return ''
   const place = `新しい結果は、上の「${compares ? '前のモデルとの比較' : '測った結果'}」に出ています。`
-  if (outcome === null || outcome.added === 0) return place
-  const done = `足した${nounOf(outcome.unit)}も入れて、測り直しました。`
-  if (kind === 'describe') return `${done}${place}`
+  if (doubtful)
+    return measured.added_rows > 0
+      ? `今の評価には、後から足した${noun}が ${countText(measured.added_rows, unit)}入っています。${place}`
+      : `今の評価に、後から足した${noun}は入っていません。${place}`
+  if (!added) return place
+  if (waiting || order === null || askedOf(order) !== askedOf(asked)) return ''
+  const done = `足した${noun}も入れて、測り直しました。`
+  if (asked.kind === 'describe') return `${done}${place}`
   return `${done}${measured.undecided === null ? '言い切れるようになりました。' : 'まだ言い切れません。'}${place}`
+}
+
+/** 足せたか分からない頼みを, 確かめるかやめるかを選ぶ前に読む文 */
+const openTexts = (order: ItemsBody, noun: string): string[] => [
+  `足すデータ: ${order.data.source}`,
+  `「もう一度確かめる」を押すと、もう足してあれば結果を出し、まだ頼みが届いていなければ今足します。「やめる」を押すと、この知らせを消します。もう足してある${noun}は、評価に残ります。`,
+]
+
+/** うまくいかなかったことの知らせと, 次にできること */
+function FailureView({
+  failure,
+  order,
+  unit,
+  onRecover,
+  onDrop,
+}: {
+  failure: AddingFailure
+  order: ItemsBody | null
+  unit: Unit
+  onRecover: () => void
+  onDrop: () => void
+}) {
+  const { title, button } = FAILURES[failure.kind]
+  const noun = nounOf(unit)
+  const open = isOpen(failure)
+  const texts = [
+    // 確かめ直したときの理由には「足していません」とあるが, 前の頼みで足していることがある
+    ...(failure.kind === 'doubtful'
+      ? [
+          `前に頼んだ分は、もう足してあるかもしれません。「新しい結果を読む」を押すと、後から足した${noun}が、今の評価にいくつ入っているかが分かります。`,
+        ]
+      : [failure.message]),
+    ...(open && order !== null ? openTexts(order, noun) : []),
+  ]
+  return (
+    <Alert title={title(noun)}>
+      {texts
+        .filter((text) => text !== '')
+        .map((text) => (
+          <p key={text} className="wrap-anywhere">
+            {text}
+          </p>
+        ))}
+      {button !== null && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onRecover} className={SECONDARY}>
+            {button}
+          </button>
+          {open && (
+            <button type="button" onClick={onDrop} className={SECONDARY}>
+              やめる
+            </button>
+          )}
+        </div>
+      )}
+    </Alert>
+  )
 }
 
 /**
  * 後から集めた行を足して測り直す囲み. 足せる問いで, まだ言い切れないとき, 前に足した行が外れているとき, 足している
- * 間と足した後に出す
+ * 間と足した後と, 足せたか分からない頼みが残っているときに出す
  */
 export function AddItemsCard({
   project,
@@ -367,7 +568,8 @@ export function AddItemsCard({
   onReload: () => Promise<string | null>
 }) {
   const adding = useAdding(project, onReload)
-  const { busy, reading, renewed, outcome, failure } = adding
+  const { busy, reading, renewed, outcome, failure, order } = adding
+  const estimate = useEstimate(project, source, form, measuring)
   const { measured } = measuring
   const growth = measured?.growth ?? null
   const left = measured?.items.left ?? []
@@ -380,11 +582,17 @@ export function AddItemsCard({
     refusal === null ? [] : [refusal],
     undecided === null ? [] : [undecided.reason, undecided.next],
   )
-  // 違いが小さすぎるときは, 欄を出さずに勧めない理由だけを出す. それでも足したければ開ける
-  const [opened, setOpened] = useState(false)
-  // 押した後に, 結果へ focus を移す (画面に戻って続きを出したときは移さない)
+  // どの外れた行を足し直したか (画面に戻って確かめたときは, 頼みから見分ける) と, 今の場所を選ぶ欄を出すもの
+  const [readded, setReadded] = useState<string | null>(null)
+  const [movedKeys, setMovedKeys] = useState<string[]>([])
+  const target = readded ?? (order === null ? null : leftKey(order))
+  const again = left.some((item) => leftKey(item) === target)
+  const moved = again && outcome !== null && isMoved(outcome)
+  if (moved && target !== null && !movedKeys.includes(target)) setMovedKeys([...movedKeys, target])
+  // 押した後に, 結果へ focus を移す (画面に戻って知らせを出したときは移さない)
   const pressed = useRef(false)
   const result = useRef<HTMLDivElement>(null)
+  const fields = useRef<HTMLDivElement>(null)
   const answered = outcome !== null || failure !== null || reading || renewed
   useEffect(() => {
     if (!answered || !pressed.current) return
@@ -398,15 +606,24 @@ export function AddItemsCard({
 
   const unit = outcome?.unit ?? source.unit
   const noun = nounOf(unit)
+  const open = isOpen(failure)
   const waiting = busy || reading || measuring.waiting
-  const add = (items: Pick<ItemsBody, 'data' | 'key_columns'>) => {
+  const add = (items: Pick<ItemsBody, 'data' | 'key_columns'>, key: string | null) => {
     pressed.current = true
+    setReadded(key)
     adding.start(itemsBody(source, form, items), left.length > 0)
   }
   const recover = () => {
     pressed.current = true
-    if (failure?.kind === 'lost') adding.again()
+    if (open) adding.again()
     else adding.refresh()
+  }
+  const drop = () => {
+    adding.drop()
+    // 押したボタンは消えるので, 隠していた欄へ focus を移す
+    requestAnimationFrame(() =>
+      fields.current?.querySelector<HTMLElement>('input, button')?.focus(),
+    )
   }
   return (
     <Card title={addItemsTitle(unit)}>
@@ -417,19 +634,20 @@ export function AddItemsCard({
           data-testid="add-items-outcome"
           className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-bg px-4 py-3 text-[15px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          {outcome !== null && <OutcomeView outcome={outcome} />}
+          {outcome !== null && <OutcomeView outcome={outcome} moved={moved} />}
           <p role="status" className="empty:hidden">
-            {reading || renewed ? renewedText(measuring, adding, form.kind, source.compares) : ''}
+            {reading || renewed
+              ? renewedText(measuring, adding, measureBody(source, form), source.compares, unit)
+              : ''}
           </p>
           {failure !== null && (
-            <Alert title={FAILURES[failure.kind].title(noun)}>
-              <p>{failure.message}</p>
-              {FAILURES[failure.kind].button !== null && (
-                <button type="button" onClick={recover} className={SECONDARY}>
-                  {FAILURES[failure.kind].button}
-                </button>
-              )}
-            </Alert>
+            <FailureView
+              failure={failure}
+              order={order}
+              unit={unit}
+              onRecover={recover}
+              onDrop={drop}
+            />
           )}
         </div>
       )}
@@ -438,46 +656,41 @@ export function AddItemsCard({
           {text}
         </p>
       ))}
-      {growth !== null && (
-        <>
-          <p data-testid="add-items-needed" className="text-[15px] text-ink">
-            {neededText(growth.needed, unit)}
-          </p>
-          {growth.needed.small && !opened ? (
-            <button
-              type="button"
-              onClick={() => setOpened(true)}
-              className={`self-start ${SECONDARY}`}
+      {/* 足せたか分からない頼みがある間は, ほかの行を足せないように隠す (書いた文は残す) */}
+      <div ref={fields} hidden={open} className="contents">
+        {growth !== null && (
+          <>
+            <p
+              data-testid="add-items-needed"
+              aria-live="polite"
+              className="min-h-[4lh] text-[15px] text-ink sm:min-h-[2lh]"
             >
-              {`それでも${noun}を足す`}
-            </button>
-          ) : (
-            <>
-              <Cautions looks={growth.looks} unit={unit} />
-              <ItemsFields
-                growth={growth}
-                unit={unit}
-                busy={waiting}
-                focused={opened}
-                onAdd={(items) => add(writtenItems(items))}
-              />
-            </>
-          )}
-        </>
-      )}
-      {left.length > 0 && (
-        <LeftFields
-          left={left}
-          told={refusal !== null}
-          unit={unit}
-          busy={waiting}
-          onAdd={({ data, key_columns }) => add({ data, key_columns })}
-        />
-      )}
+              {neededText(estimate, unit, marginState(source, form, growth))}
+            </p>
+            <Cautions looks={growth.looks} unit={unit} />
+            <ItemsFields
+              growth={growth}
+              unit={unit}
+              busy={waiting}
+              onAdd={(items) => add(writtenItems(items), null)}
+            />
+          </>
+        )}
+        {left.length > 0 && (
+          <LeftFields
+            left={left}
+            moved={movedKeys}
+            told={refusal !== null}
+            unit={unit}
+            busy={waiting}
+            onAdd={({ data, key_columns }, key) => add({ data, key_columns }, key)}
+          />
+        )}
+      </div>
       {/* 足し始める前から置いておくと, 足し始めたことを読み上げられる */}
       <p role="status" className="text-[15px] text-ink-2 empty:-mt-4">
         {busy
-          ? `${noun}を足しています。データが大きいと、数分かかることがあります。この画面を離れても続くので、戻れば結果を見られます。`
+          ? `${noun}を足しています。データが大きいと、数分かかることがあります。この画面を離れても続くので、戻って「もう一度確かめる」を押すと、結果を見られます。`
           : ''}
       </p>
     </Card>

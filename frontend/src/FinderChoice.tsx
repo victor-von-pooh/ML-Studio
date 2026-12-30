@@ -7,7 +7,7 @@ import { FieldError, LINK, SECONDARY } from './ThemeParts'
 // データの場所を, 手で書く代わりに Finder で選ぶ部品
 
 /** Finder のダイアログで選ぶもの */
-type FinderKind = 'folder' | 'file'
+export type FinderKind = 'folder' | 'file'
 
 const FINDER = '/api/infer/finder'
 

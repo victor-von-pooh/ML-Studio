@@ -547,6 +547,7 @@ def test_add_items(adding: Choosing, kind: str) -> None:
         "unit": unit,
         "reason": None,
         "revision": theme["revision"],
+        "source": None,
     }
     question, grown = theme["questions"][1], theme["evaluations"][1]
     assert question["evaluation"] == grown["id"]

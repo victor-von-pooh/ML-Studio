@@ -191,6 +191,8 @@ export interface Measured extends AnswerParts {
   items: Items
   /** 足す前に出す目安と, 頼む欄の初めの値 (足せなければ null) */
   growth: Growth | null
+  /** 今の評価に入っている, 後から足した行の数 */
+  added_rows: number
   draft: ConclusionDraft
 }
 
@@ -434,6 +436,13 @@ export const measureBody = (source: AnswerSource, form: AnswerForm): MeasureBody
   ...(isUnsettled(source) ? { evaluation: writtenEvaluation(source, form) } : {}),
   ...chosenBody(source),
 })
+
+/** 気にしない差の範囲の欄を出すか (ほかのモデルとの差を測って選ぶ問いだけ) */
+export const asksMargin = (source: AnswerSource, form: AnswerForm): boolean =>
+  form.kind === 'choose' &&
+  source.measures &&
+  (source.compares || source.models > 1) &&
+  !source.sided
 
 /** 方策の成功した割合の線を, 0 から 1 でなく百分率で書いたか */
 function isPercent(source: AnswerSource, form: AnswerForm): boolean {
