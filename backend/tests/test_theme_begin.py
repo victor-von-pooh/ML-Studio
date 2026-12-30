@@ -2,6 +2,7 @@
 
 import asyncio
 import shutil
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Optional
@@ -28,6 +29,7 @@ from test_theme_open import FOUND, Opening
 from test_theme_rows import read_rows, read_table, write_rows
 from test_themes import marks, premise
 
+from ml_studio import theme_begin
 from ml_studio.stages import StageClient, StageError
 from ml_studio.theme_begin import (
     CHOOSE_METHOD,
@@ -1192,6 +1194,38 @@ def test_layer_is_used(answers: Beginning) -> None:
     answers.fail = set()
     Path(answers.file_of(problem)).unlink()
     assert told() == (None, False, None)
+
+
+def test_silent_problem(
+    answers: Beginning, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    返事の止まった問題を, 要求の全体に許す秒数まで待たずに, 分からないとして返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    answers: Beginning
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        待つ秒数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    theme, question = answers.find()
+    answers.begin_with(theme, question)
+    monkeypatch.setattr(theme_begin, "FILLED_SECONDS", 0.2)
+
+    def used() -> Optional[bool]:
+        (seen,) = answers.themes()
+        found: Optional[bool] = seen["questions"][-1]["begun"]["used"]
+        return found
+
+    answers.hooks["view"] = lambda: time.sleep(1)
+    assert used() is None
+    assert used() is False
 
 
 def test_read_use() -> None:

@@ -47,6 +47,10 @@ from ml_studio.theme_units import written_unit
 
 LOGGER = logging.getLogger(__name__)
 
+# 選んだ層から始めた問題の, 今の様子を読む秒数の上限. ホームと, ほかの問題のページで
+# も読むので, 返事の止まった問題を長く待たない
+FILLED_SECONDS = 3.0
+
 # 問題の設定のファイルの, 元にする公開のモデルの項目 (ML-Quest が書く)
 BASE_KEY = "base"
 
@@ -108,7 +112,7 @@ CHOOSE_METHOD = (
     + "のどれかを選んでください。"
 )
 OTHER_REASON = "今の問題の設定では使いません。{}。"
-UNDECIDED = "使うかどうかは、入れるデータと、残りの問いの答えで決まります。"
+UNDECIDED = "使うかどうかは、データと、残りの問いの答えで決まります。"
 
 
 # 問いの問題を作るときに送る項目. layer を送ると, その層からモデルを組む問題にする
@@ -633,8 +637,8 @@ async def read_problem_now(
     Returns
     ----------
     filled: Filled
-        今の様子. 段階が答えないか問題を読めなければ, 入れられなかったものは入っていない
-        とし, 使うかは分からないとする
+        今の様子. 段階が stages の期限までに答えないか問題を読めなければ, 入れられな
+        かったものは入っていないとし, 使うかは分からないとする
     """
     data = base = False
     use = Use()
@@ -683,7 +687,8 @@ async def read_filled(
         and item.problem is not None
         and item.problem in (names or ())
     }
-    stages = problems.owner.for_request(problems.seconds)
+    seconds = min(problems.seconds, FILLED_SECONDS)
+    stages = problems.owner.for_request(seconds)
     found = await asyncio.gather(
         *(
             read_problem_now(stages, problem, begun)
