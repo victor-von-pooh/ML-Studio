@@ -41,20 +41,17 @@ NOTHING = "「無し」"
 # 前の値を一言で言い表せない項目 (読み方の設定だけの違いなど) の書き方
 OTHERWISE = "今とは別"
 
-# 後から集めた行を足す前と後の評価の, 行の書き方. {} は足した行の数
-BEFORE_ADDED = "評価に使う行が、後から集めた {} 行を足す前"
-AFTER_ADDED = "評価に使う行が、後から集めた {} 行を足した後"
+# 答えが, 評価に行を足す前と後のどちらのものかの書き方. {} は足した行の数
+BEFORE_ADDED = "評価に、後から集めた {} 行を足す前"
+AFTER_ADDED = "評価に、後から集めた {} 行を足した後"
 
 # 変わった項目の, 今のものの呼び方
 LINE = "線"
 ASKED = "問い"
 MEASURED = "評価"
 
-# 画面に出す文. {} は順に, 前の線や評価, 答えの残し方, 確かめられないこと
-DECIDED = (
-    "この答えは、{}のときに{}ものです。問題が消されているので、{}は確かめられ"
-    "ません。"
-)
+# 画面に出す文. {} は順に, いつの線や評価か, 答えの残し方, 確かめられないこと
+DECIDED = "この答えは、{}に{}ものです。問題が消されているので、{}は確かめられません。"
 CONFIRMED = "確定した"
 KEPT = "「このままでよい」とした"
 RESTORED = "{}戻せば、この答えをそのまま使えます。"
@@ -70,11 +67,12 @@ RESTARTED = (
 
 # 答えを確定した後に変わった項目. part は今のものの呼び方, was は前の値 (「線が
 # 0.75 」の形), back は画面で前に戻す直し方 (「線を 0.75 に」の形. 画面からは
-# 戻せなければ None)
+# 戻せなければ None), timed は was が「行を足す前」のような, いつかを表す形か
 class Change(NamedTuple):
     part: str
     was: str
     back: Optional[str] = None
+    timed: bool = False
 
 
 def quoted(items: Sequence[str]) -> str:
@@ -286,11 +284,13 @@ def added_change(before: Evaluation, now: Evaluation) -> Change:
     grown = len(now.added) > count
     if not grown:
         count = len(now.added)
-    if added_digests(before)[:count] == added_digests(now)[:count]:
+    timed = added_digests(before)[:count] == added_digests(now)[:count]
+    if timed:
         longer = now.added if grown else before.added
         rows = sum(item.added_rows for item in longer[count:])
         was = (BEFORE_ADDED if grown else AFTER_ADDED).format(f"{rows:,}")
-    change = Change(MEASURED, worded(was, data_unit(now.data)))
+    words = worded(was, data_unit(now.data))
+    change = Change(MEASURED, words, timed=timed)
 
     return change
 
@@ -408,7 +408,11 @@ def unkeepable_text(
     unknown = f"今の{parts}でも同じ答えになるか"
     if parts == LINE and now.question.line is not None:
         unknown = f"{number_text(now.question.line)} に届くか"
-    was = "で、".join(change.was for change in changes)
+    # いつかを表す形は, 後に続く文につながるように終わりに置く
+    placed = sorted(changes, key=lambda change: change.timed)
+    was = "で、".join(change.was for change in placed)
+    if not placed[-1].timed:
+        was += "のとき"
     # 確定したときと「このままでよい」としたときで同じなら, 確定したときと書く
     renewed = found[0][1:] != found[-1][1:]
     text = DECIDED.format(was, KEPT if renewed else CONFIRMED, unknown)

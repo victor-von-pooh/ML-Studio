@@ -2437,6 +2437,8 @@ def test_file_shape(themes: Themes) -> None:
         "set_aside",
         "simulated_at",
         "added",
+        "dropped_looks",
+        "dropped_rows",
     }
     question = record["questions"][0]
     assert set(question) == {

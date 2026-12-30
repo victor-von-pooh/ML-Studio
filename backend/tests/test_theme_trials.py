@@ -1446,6 +1446,32 @@ def test_environment_links(answers: Trying, recorded: bool) -> None:
     assert answers.draft(problem)["previous"]["id"] == PROBLEM
 
 
+def test_looks_of_own_environment(answers: Trying) -> None:
+    """
+    環境に替える前の評価で, 行を足して測り直した回数を, 別の環境で比べる新しい評価に引き
+    継がないことを確かめる関数
+
+    Parameters
+    ----------
+    answers: Trying
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    answers.change("2" * 64)
+    problem = answers.begin()
+    (path,) = answers.directory.glob("*/theme.yaml")
+    record = yaml.safe_load(path.read_text("utf-8"))
+    record["evaluations"][0]["dropped_looks"] = 2
+    path.write_text(yaml.safe_dump(record, allow_unicode=True), "utf-8")
+    answers.run(problem, simulator=True, environment="own")
+    (theme,) = answers.themes()
+    looks = [item["dropped_looks"] for item in theme["evaluations"]]
+    assert looks == [2, 0]
+
+
 def test_remade_environment(answers: Trying) -> None:
     """
     環境を替えて比べる問いの問題が消えたとき, 作り直す前の画面でも, 作り直した後でも,

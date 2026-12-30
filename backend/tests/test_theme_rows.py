@@ -18,6 +18,7 @@ from test_answers import (
     CHAIN,
     CONCLUSION,
     NEXT,
+    OWN_FIELDS,
     PROBLEM,
     RESULT,
     Answers,
@@ -362,8 +363,7 @@ class Rows(Answers):
             直したテーマ
         """
         used = theme["evaluations"][0]
-        marks = "id", "set_aside", "simulated_at", "added"
-        sent = {k: v for k, v in used.items() if k not in marks}
+        sent = {k: v for k, v in used.items() if k not in OWN_FIELDS}
         path = f"/themes/{theme['id']}/evaluations/{used['id']}"
         body = {**sent, **extra, "revision": theme["revision"]}
 

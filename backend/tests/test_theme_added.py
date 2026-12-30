@@ -9,7 +9,7 @@ from typing import Any, Optional
 import pytest
 from ml_quest.conclusion import NOT_CHECKED
 from pydantic import ValidationError
-from test_answers import PROBLEM, brief
+from test_answers import OWN_FIELDS, PROBLEM, brief
 from test_measures import ACCURACY, HELD, Measuring
 from test_theme_choices import (
     Choice,
@@ -28,19 +28,23 @@ from test_theme_separate import Separating
 from test_themes import marks
 
 from ml_studio.theme_added import (
+    LEFT_ADDED,
     LOST_COLUMNS,
     UNCHECKED_MODEL,
     UNCHECKED_REST,
     WRONG_BASE,
     WRONG_COUNT,
+    Base,
+    Ungrown,
     check_added,
     grow_evaluation,
     grow_first,
     grown_separated,
+    growth_base,
     is_checked_model,
 )
 from ml_studio.theme_api import next_view
-from ml_studio.theme_first import LEFT_ADDED, RENEWED_ROWS
+from ml_studio.theme_first import RENEWED_ROWS
 from ml_studio.theme_held import (
     ADDED_NAME,
     LEFT_IN,
@@ -76,7 +80,6 @@ from ml_studio.theme_reports import UNCHECKED_PREVIOUS, UNUSED_ROWS
 from ml_studio.theme_results import takes_own_rows
 from ml_studio.theme_rows import data_digest, own_model
 from ml_studio.theme_store import (
-    AGAIN_FILE,
     CHANGED_ROWS,
     FIRST_FILE,
     THEME_FILE,
@@ -183,7 +186,8 @@ def digest_of(data: EvaluationData) -> str:
 def later_record(
     evaluation: str,
     made: SetAside,
-    base: EvaluationData,
+    used: EvaluationData,
+    base: Base,
     place: Path,
     problem: str,
     models: list[CheckedModel],
@@ -199,8 +203,10 @@ def later_record(
         元の評価の識別子
     made: SetAside
         元の評価の行を取り分けた記録
-    base: EvaluationData
-        行を足す, 今の評価の行
+    used: EvaluationData
+        今の評価の行
+    base: Base
+        行を足す表かフォルダ
     place: Path
         書くフォルダ
     problem: str
@@ -217,17 +223,21 @@ def later_record(
     added: Added
         行を足した記録
     """
-    source, data = write_later(base, place, numbers)
+    source, data = write_later(base.data, place, numbers)
+    assert digest_of(base.data) == base.digest
     fields = {
         "evaluation": evaluation,
+        "evaluation_data": used,
         "evaluation_digest": made.evaluation_digest,
-        "base_digest": digest_of(base),
+        "base_digest": base.digest,
         "problem": problem,
         "source": source,
         "source_digest": digest_of(source),
         "data": data,
         "digest": digest_of(data),
-        "before_rows": made.evaluation_rows,
+        "before_rows": base.rows,
+        "lost": base.lost,
+        "lost_added_rows": base.lost_added_rows,
         "given_rows": len(numbers) + 3,
         "added_rows": len(numbers),
         "left_out": {"rest": 3},
@@ -316,15 +326,12 @@ def record_for(
         )
         for name, (result, digest) in seen.items()
     ]
-    record = question.separated
-    base = evaluation.data
-    if record and record.set_aside_digest == made.evaluation_digest:
-        base = record.evaluation
     added = later_record(
         evaluation.id,
         made,
-        base,
-        ThemeStore(user.directory).rows_place(theme.id),
+        evaluation.data,
+        growth_base(question, evaluation.data, made),
+        ThemeStore(user.directory).added_place(theme.id),
         problem,
         models,
         numbers,
@@ -363,7 +370,7 @@ def grow(
         user, problem, numbers, **extra
     )
     store = ThemeStore(user.directory)
-    store.add_rows(theme.id, question.id, before, added)
+    store.add_rows(theme.id, question, before, added)
     evaluation = user.themes()[0]["evaluations"][-1]
     assert evaluation["added"][-1]["digest"] == added.digest
 
@@ -705,6 +712,11 @@ def test_changed_later_rows(
         left = {row[0] for row in refilling.learned(third)}
         assert not left & held
         assert len(left) == 300 - excluded
+        if choice is None:
+            # 足した行は, 初めに取り分けた行として数えない
+            fourth = refilling.ready(refilling.go(third, choice, "問い 4"))
+            passed = refilling.question(fourth)["passed"]
+            assert passed["evaluation_rows"] == 100
 
 
 @pytest.mark.parametrize("who", ["previous", "own"])
@@ -995,8 +1007,7 @@ def test_edited_after_grown(choosing: Choosing) -> None:
     def put(status: int = 200, **extra: Any) -> dict[str, Any]:
         (theme,) = choosing.themes()
         used = theme["evaluations"][1]
-        own = ("id", "set_aside", "simulated_at", "added")
-        body = {key: used[key] for key in used if key not in own}
+        body = {key: used[key] for key in used if key not in OWN_FIELDS}
         path = f"/themes/{theme['id']}/evaluations/{used['id']}"
         sent = {**body, "revision": theme["revision"], **extra}
         return dict(choosing.call("PUT", path, sent, status))
@@ -1010,6 +1021,7 @@ def test_edited_after_grown(choosing: Choosing) -> None:
     moved = put(data={**grown["data"], "source": choosing.source})
     changed = moved["evaluations"][1]
     assert (changed["added"], changed["set_aside"]) == ([], None)
+    assert changed["dropped_looks"] == 1
     assert len(moved["evaluations"][0]["set_aside"]) == len(grown["set_aside"])
 
 
@@ -1034,10 +1046,15 @@ def test_refused_growth(choosing: Choosing) -> None:
     path = choosing.directory / theme.id / THEME_FILE
     kept = path.read_bytes()
 
-    def refuse(wrong: Evaluation, record: Added, why: str) -> None:
-        with pytest.raises((ThemeError, ValueError)) as raised:
-            store.add_rows(theme.id, question.id, wrong, record)
-        assert why in str(getattr(raised.value, "detail", raised.value))
+    def refuse(
+        wrong: Evaluation,
+        record: Added,
+        why: str,
+        asked: Question = question,
+    ) -> None:
+        with pytest.raises(ThemeError) as raised:
+            store.add_rows(theme.id, asked, wrong, record)
+        assert (raised.value.status, raised.value.detail) == (409, why)
 
     first = theme.questions[0]
     data = EvaluationData(source=choosing.source)
@@ -1049,14 +1066,32 @@ def test_refused_growth(choosing: Choosing) -> None:
     refuse(before, other, CHANGED_ROWS)
     wrong = added.model_copy(update={"evaluation_digest": "0" * 64})
     refuse(before, wrong, WRONG_BASE)
+    # 足している間に, 問題のデータから評価に使う行を除き直した
+    made = before.set_aside
+    assert made is not None and before.data is not None
+    separated = Separated(
+        set_aside_digest=made.evaluation_digest,
+        evaluation=before.data,
+        evaluation_digest=made.evaluation_digest,
+        rest=made.rest,
+        rest_digest=made.rest_digest,
+        rest_rows=made.rest_rows,
+    )
+    asked = question.model_copy(update={"separated": separated})
+    refuse(before, added, CHANGED_ROWS, asked)
+    # 足した後の表が, 記録する前に消えた
+    gone = added.data.model_copy(update={"source": "/data/gone.csv"})
+    lost = added.model_copy(update={"data": gone})
+    refuse(before, lost, CHANGED_ROWS)
     assert path.read_bytes() == kept
 
-    store.add_rows(theme.id, question.id, before, added)
+    store.add_rows(theme.id, question, before, added)
     # 同じ足し方をもう一度送っても, 2 つ目の評価はできない
     refuse(before, added, CHANGED_ROWS)
     assert len(choosing.themes()[0]["evaluations"]) == 2
     with pytest.raises(ThemeError) as raised:
-        store.add_rows(theme.id, "0" * 12, before, added)
+        missing = question.model_copy(update={"id": "0" * 12})
+        store.add_rows(theme.id, missing, before, added)
     assert raised.value.status == 404
 
 
@@ -1089,7 +1124,8 @@ def test_older_records(choosing: Choosing, version: int) -> None:
             for item in question["conclusions"]
         ]
         for item in [*record["evaluations"], *past]:
-            del item["added"]
+            for name in ("added", "dropped_looks", "dropped_rows"):
+                del item[name]
             if item["set_aside"]:
                 del item["set_aside"]["added_rows"]
 
@@ -1126,8 +1162,54 @@ def starting(tmp_path: Path) -> Iterator[Starting]:
         yield starting
 
 
+def waiting_record(
+    user: Measuring,
+    rows: FirstRows,
+    numbers: range = range(LATER, LATER + COUNT),
+) -> Added:
+    """
+    まだテーマに無い評価の行に足す行を書き, その記録を作る関数
+
+    Parameters
+    ----------
+    user: Measuring
+        利用者
+    rows: FirstRows
+        先に取り分けた行
+    numbers: range = range(LATER, LATER + COUNT)
+        足す行の番号
+
+    Returns
+    ----------
+    added: Added
+        行を足した記録
+    """
+    model = CheckedModel(
+        problem=PROBLEM,
+        result="result-1",
+        bundle=rows.bundle,
+        data_digest=rows.made.rest_digest,
+    )
+    made = rows.made
+    counts = made.evaluation_digest, made.evaluation_rows
+    added = later_record(
+        rows.evaluation,
+        made,
+        rows.data,
+        Base(rows.data, *counts, {}, 0),
+        ThemeStore(user.directory).added_place(rows.theme),
+        PROBLEM,
+        [model],
+        numbers,
+    )
+
+    return added
+
+
 def grow_waiting(
-    user: Starting, rows: Optional[FirstRows], name: str = FIRST_FILE
+    user: Starting,
+    rows: Optional[FirstRows],
+    numbers: range = range(LATER, LATER + COUNT),
 ) -> FirstRows:
     """
     まだテーマに無い評価の行に, 後から集めた行を足す関数
@@ -1138,8 +1220,8 @@ def grow_waiting(
         利用者
     rows: Optional[FirstRows]
         先に取り分けた行
-    name: str = FIRST_FILE
-        記録のファイルの名前
+    numbers: range = range(LATER, LATER + COUNT)
+        足す行の番号
 
     Returns
     ----------
@@ -1148,25 +1230,11 @@ def grow_waiting(
     """
     assert rows is not None
     store = ThemeStore(user.directory)
-    model = CheckedModel(
-        problem=PROBLEM,
-        result="result-1",
-        bundle=rows.bundle,
-        data_digest=rows.made.rest_digest,
-    )
-    added = later_record(
-        rows.evaluation,
-        rows.made,
-        rows.data,
-        store.rows_place(rows.theme),
-        PROBLEM,
-        [model],
-        range(LATER, LATER + COUNT),
-    )
-    grown = store.add_first_rows(rows, added, name)
+    added = waiting_record(user, rows, numbers)
+    grown = store.add_first_rows(rows, added)
     # 読んだ後に替わった記録には足さない
     with pytest.raises(ThemeError) as raised:
-        store.add_first_rows(rows, added, name)
+        store.add_first_rows(rows, added)
     assert (raised.value.status, raised.value.detail) == (409, CHANGED_ROWS)
 
     return grown
@@ -1228,7 +1296,7 @@ def test_first_rows_grown(starting: Starting, turn: int) -> None:
     assert len(starting.asked) == 2
     if turn:
         assert rows.added == [] and rows.made.added_rows == 0
-        assert seen["report"]["detail"] == LEFT_ADDED
+        assert seen["report"]["detail"] == LEFT_ADDED.format(COUNT)
         assert measured_rows(starting)[0] == 100
     else:
         assert rows == grown.model_copy(update={"bundle": "r-2"})
@@ -1283,14 +1351,15 @@ def test_settled_rows_grown(starting: Starting, turn: int) -> None:
         starting.settle("good", seen, goes=False, line=0.5)
         assert starting.themes()[0]["evaluations"][1] == grown
         return
-    assert seen["report"]["detail"] == RENEWED_ROWS + LEFT_ADDED
+    left = LEFT_ADDED.format(COUNT)
+    assert seen["report"]["detail"] == RENEWED_ROWS + left
     assert measured_rows(starting)[0] == 100
 
     # 取り直した行にも足せる. 使っていない表を片付けても, 足した表は残る
     store = ThemeStore(starting.directory)
     theme_id = starting.themes()[0]["id"]
     rows = store.read_again(theme_id, PROBLEM)
-    again = grow_waiting(starting, rows, AGAIN_FILE)
+    again = grow_waiting(starting, rows)
     store.clear_rows(theme_id)
     assert Path(again.data.source).exists()
     seen = starting.measured(PROBLEM, line=0.5)
@@ -1330,6 +1399,7 @@ def test_older_first_rows(starting: Starting) -> None:
     before = store.read_first(PROBLEM)
     record = json.loads(path.read_text("utf-8"))
     del record["added"], record["made"]["added_rows"]
+    del record["dropped_looks"], record["dropped_rows"]
     path.write_text(json.dumps(record), "utf-8")
     assert before is not None and store.read_first(PROBLEM) == before
 
@@ -1399,6 +1469,7 @@ def added_to(first: Evaluation, mark: str, /, **extra: Any) -> Added:
     model = {"problem": PROBLEM, "result": "r-1", "bundle": "b-1"}
     fields = {
         "evaluation": first.id,
+        "evaluation_data": first.data,
         "evaluation_digest": made.evaluation_digest,
         "base_digest": made.evaluation_digest,
         "problem": PROBLEM,
@@ -1554,6 +1625,41 @@ def test_same_measure_after_grown() -> None:
         assert (previous_question(theme, last) is not None) is same
 
 
+@pytest.mark.parametrize(
+    ("lost", "added", "fits"),
+    [(20, 20, True), (110, 10, True), (110, 9, False), (10, 11, False)],
+)
+def test_lost_counts(lost: int, added: int, fits: bool) -> None:
+    """
+    落ちた行を, 初めに取り分けた 100 行と, 前に足した 20 行のどちらかに分けられない記録
+    を断ることを確かめる関数
+
+    Parameters
+    ----------
+    lost: int
+        落ちた行の数
+    added: int
+        そのうち, 前に足した行の数
+    fits: bool
+        分けられるか
+
+    Returns
+    ----------
+    None
+    """
+    once = grown_by(split_evaluation(), "2")
+    made = once.set_aside
+    assert made is not None and made.split_rows() == 100
+    counts = {"lost": {"missing": lost}, "lost_added_rows": added}
+    record = added_to(once, "3", before_rows=120 - lost, **counts)
+    if fits:
+        check_added(once.id, made, record)
+        return
+    with pytest.raises(Ungrown) as raised:
+        check_added(once.id, made, record)
+    assert raised.value.words == WRONG_COUNT
+
+
 def test_refused_records() -> None:
     """
     別の評価の記録, 行の数の合わない記録, 取り分けた残りの行や今の問題のモデルと照らし
@@ -1576,7 +1682,17 @@ def test_refused_records() -> None:
         ({"evaluation": "e2"}, WRONG_BASE),
         ({"evaluation_digest": "2" * 64}, WRONG_BASE),
         ({"before_rows": 99}, WRONG_COUNT),
-        ({"before_rows": 99, "lost_rows": 1}, None),
+        ({"before_rows": 99, "lost": {"missing": 1}}, None),
+        ({"before_rows": 99, "lost": {"missing": 2}}, WRONG_COUNT),
+        # 前に足した行の無い評価から, 前に足した行は落ちない
+        (
+            {
+                "before_rows": 99,
+                "lost": {"missing": 1},
+                "lost_added_rows": 1,
+            },
+            WRONG_COUNT,
+        ),
         ({"given_rows": 23}, WRONG_COUNT),
         ({"left_out": {}}, WRONG_COUNT),
         (
@@ -1614,11 +1730,13 @@ def test_refused_records() -> None:
             lambda record: grow_evaluation(first, "e2", record),
             lambda record: grow_first(rows, record),
         ):
-            with pytest.raises(ValueError, match=why):
+            with pytest.raises(Ungrown) as raised:
                 refuse(added)
+            assert raised.value.words == why
     blank = first.model_copy(update={"set_aside": None})
-    with pytest.raises(ValueError, match=WRONG_BASE):
+    with pytest.raises(Ungrown) as raised:
         grow_evaluation(blank, "e2", added_to(first, "2"))
+    assert raised.value.words == WRONG_BASE
     # 元の評価と記録は書き換えない
     assert first == split_evaluation() and rows.added == []
     # 照らしたモデルの無い記録と, 足した行の無い記録は作れない
@@ -1642,7 +1760,7 @@ def test_counts_after_grown() -> None:
     """
     first = split_evaluation()
     once = grown_by(first, "2")
-    twice = grown_by(once, "3", before_rows=110, lost_rows=10)
+    twice = grown_by(once, "3", before_rows=110, lost={"missing": 10})
     numbers = []
     for item in (first, once, twice):
         made = item.set_aside
@@ -1676,7 +1794,9 @@ def test_counts_after_grown() -> None:
         extra_rows(twice, included_digests(once)),
         extra_rows(blank, frozenset()),
     ]
-    assert counts == [120, 20, 40, 20, 130, 0]
+    assert counts == [120, 20, 40, 20, 20, 0]
+    # 引き継がなかった行がどれかは分からないので, その前の評価とは重ねない
+    assert extra_rows(twice, included_digests(first)) == 130
 
 
 def test_held_after_grown() -> None:
@@ -1695,7 +1815,7 @@ def test_held_after_grown() -> None:
     first = split_evaluation()
     once, other = grown_by(first, "2"), grown_by(first, "3")
     twice = grown_by(once, "4")
-    lost = grown_by(once, "5", before_rows=110, lost_rows=10)
+    lost = grown_by(once, "5", before_rows=110, lost={"missing": 10})
 
     def held(used: Optional[Evaluation], *items: Evaluation) -> list[str]:
         return [item.id for item in held_evaluations(theme_of(*items), used)]
@@ -1748,6 +1868,9 @@ def test_replaced_and_kept_choice() -> None:
     theme = theme_of(first, once)
     assert [item["choice"] for item in choices(theme, 0)] == ["new", "e2"]
     assert [item["choice"] for item in choices(theme, 1)] == ["new"]
+    # 同じ評価に別々に足したものは, 続きではないので選べない
+    theme = theme_of(once, other)
+    assert [item["choice"] for item in choices(theme, 0)] == ["new"]
 
     # 足す前の評価で測っていた後の問いには, 足した後の評価を選び直す
     theme = theme_of(first, once, uses=(0, 1, 1))
@@ -1876,9 +1999,9 @@ def test_words_of_change() -> None:
     once, other = grown_by(first, "2"), grown_by(first, "3")
     twice = grown_by(once, "4")
     cases = [
-        (first, once, ["評価に使う行が、後から集めた 20 行を足す前"]),
-        (first, twice, ["評価に使う行が、後から集めた 40 行を足す前"]),
-        (twice, once, ["評価に使う行が、後から集めた 20 行を足した後"]),
+        (first, once, ["評価に、後から集めた 20 行を足す前"]),
+        (first, twice, ["評価に、後から集めた 40 行を足す前"]),
+        (twice, once, ["評価に、後から集めた 20 行を足した後"]),
         (once, other, ["評価に使う行が今とは別"]),
         (other, twice, ["評価に使う行が今とは別"]),
         (first, split_evaluation("e9", "7"), ["評価が「来月の会員」"]),
@@ -1890,7 +2013,8 @@ def test_words_of_change() -> None:
 
 def test_sent_evaluation() -> None:
     """
-    足した記録を推論の段階に送らず, 評価のバージョンも変えないことを確かめる関数
+    足した記録と外れた記録を推論の段階に送らず, 評価のバージョンも変えないことを確かめる
+    関数
 
     Parameters
     ----------
@@ -1905,8 +2029,13 @@ def test_sent_evaluation() -> None:
     assert not {"added", "set_aside"} & set(sent)
     plain = once.model_copy(update={"added": []})
     assert shared_evaluation(plain) == sent
-    first, second = evaluation_content(once), evaluation_content(plain)
-    assert first is not None and first == second
+    left = {"dropped_looks": 2, "dropped_rows": {"a" * 64: 5}}
+    dropped = once.model_copy(update=left)
+    assert shared_evaluation(dropped) == sent
+    first, *others = [
+        evaluation_content(item) for item in (once, plain, dropped)
+    ]
+    assert first is not None and others == [first, first]
 
 
 def test_checked_models() -> None:
@@ -1973,13 +2102,19 @@ def test_separated_after_grown() -> None:
         {**rest, "data_digest": "b" * 64},
         {**rest, "problem": "2" * 12, "data_digest": "e" * 64},
     ]
-    wide = {"base_digest": "d" * 64, "models": models}
+    wide = {
+        "base_digest": "d" * 64,
+        "before_rows": 98,
+        "lost": {"missing": 2},
+        "models": models,
+    }
     added = added_to(first, "2", **wide)
     changed = record.model_copy(
         update={
             "set_aside_digest": "2" * 64,
             "evaluation": added.data,
             "evaluation_digest": "2" * 64,
+            "added_rows": 20,
             "left_out": {},
             "numbers": ["member_id"],
         }
@@ -1987,8 +2122,9 @@ def test_separated_after_grown() -> None:
     assert grown_separated(question, made, added) == changed
     assert question.separated == record
     # 元の評価の行に足すと, 足した列の値が抜ける
-    with pytest.raises(ValueError, match=LOST_COLUMNS):
+    with pytest.raises(Ungrown) as raised:
         grown_separated(question, made, added_to(first, "2", models=models))
+    assert raised.value.words == LOST_COLUMNS
     # 除いた後のデータを足した行と照らしていないか, 別の行を除いた記録
     apart = added_to(first, "2", base_digest="d" * 64)
     assert grown_separated(question, made, apart) == record
@@ -1998,10 +2134,8 @@ def test_separated_after_grown() -> None:
     assert grown_separated(question, made, added) == question.separated
     question.separated = None
     assert grown_separated(question, made, added) is None
-    # 列を足していなければ, 元の評価の行に足してよい
-    question.separated = record.model_copy(
-        update={"columns": [], "evaluation_digest": made.evaluation_digest}
-    )
+    # 列を足していなければ, 除いた後の表に無い行があっても, 元の評価の行に足してよい
+    question.separated = record.model_copy(update={"columns": []})
     added = added_to(first, "2", models=models)
     found = grown_separated(question, made, added)
     assert found is not None and found.evaluation_digest == "2" * 64
@@ -2111,8 +2245,8 @@ def test_refilled_later_images(tmp_path: Path, choice: Choice) -> None:
         held = sorting.taken(1)
         # 取り分ける前のフォルダなら, どちらの側にも入れなかった画像も一緒に除く
         for folder, count, rest in (
-            (other, 140, 300),
             (Path(sorting.source), 100, 299),
+            (other, 140, 300),
         ):
             sorting.choose(third, folder)
             assert len(sorting.learned(third) & held) == count
@@ -2122,6 +2256,11 @@ def test_refilled_later_images(tmp_path: Path, choice: Choice) -> None:
             assert not sorting.learned(third) & held
             assert len(sorting.learned(third)) == rest
         assert later_of(grown, sorting) <= held
+        if choice is None:
+            # 足した画像は, 初めに取り分けた画像として数えない
+            fourth = sorting.ready(sorting.go(third, choice, "問い 4"))
+            passed = sorting.question(fourth)["passed"]
+            assert passed["evaluation_rows"] == 100
 
 
 @pytest.mark.parametrize("gone", [False, True])

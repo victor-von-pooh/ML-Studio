@@ -54,6 +54,7 @@ from ml_studio.theme_store import (
     THEME_FILE,
     ThemeError,
     ThemeStore,
+    held_name,
 )
 
 # 1 つ目の問いの文に出てはいけない語
@@ -425,7 +426,7 @@ def test_first_confirmed(answers: Starting) -> None:
     store.drop_first(theme["id"])
     assert (place / THEME_FILE).exists() and len(answers.places()) == 1
     # 記録を消せずに残っても, 確定した後は使わない
-    store.write_first(rows)
+    (place / FIRST_FILE).write_text(rows.model_dump_json(), "utf-8")
     assert store.read_first(PROBLEM) is None
     evaluation = theme["evaluations"][0]
     assert evaluation["set_aside"]["problem"] == PROBLEM
@@ -777,9 +778,10 @@ def test_again_rows(answers: Starting) -> None:
     assert rows is not None and rows.bundle == "r-2"
     assert store.read_first(PROBLEM) is None
     # 別の評価のために取り直した行は使わない
-    store.write_first(
-        rows.model_copy(update={"evaluation": "0" * 12}), AGAIN_FILE
-    )
+    other = rows.model_copy(update={"evaluation": "0" * 12})
+    path = answers.directory / first["theme"]["id"]
+    path = path / held_name(AGAIN_FILE, PROBLEM)
+    path.write_text(other.model_dump_json(), "utf-8")
     found = answers.measured(PROBLEM, line=0.5)
     assert len(answers.asked) == 3
 

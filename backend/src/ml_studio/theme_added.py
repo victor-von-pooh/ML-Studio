@@ -11,26 +11,124 @@
 取り分けた残りの行には評価に使う行が無い, という決まりを, 後の問いにデータを渡す所も,
 学習に使った行を確かめる所も当てにしている. 足した行でもこれが成り立つように, 残りの行
 と照らしていない記録は断る
+
+学習し直して評価に使う行を取り直すと, 足した行は外れる. 外れたことは, 知らせずに答えが変
+わらないように, 測るたびに伝え, 確定する答えの限界にも残す
 """
 
-from typing import Optional
+import re
+from collections.abc import Sequence
+from typing import NamedTuple, Optional
 
 from ml_studio.theme_records import (
     Added,
     CheckedModel,
     Evaluation,
+    EvaluationData,
     FirstRows,
     Question,
     Separated,
     SetAside,
+    Theme,
+    ancestors,
+    asked_evaluation,
+    made_from_model,
+)
+from ml_studio.theme_units import ITEMS, ROWS, worded
+
+# 記録の中身が食い違うので, 足さないときの文. 同じ評価に足し直せば, 記録も作り直せる
+WRONG_BASE = (
+    "行を足している間に、評価に使う行が替わりました。行は足していません。画面を開き直して"
+    "から、もう一度足してください。"
+)
+WRONG_COUNT = (
+    "足した行の数が、評価に使う行の数と合わないので、行は足していません。もう一度足して"
+    "ください。"
+)
+UNCHECKED = (
+    "足した行が、{}の学習データに入っていないかを確かめられなかったので、行は足していま"
+    "せん。もう一度足してください。"
+)
+UNCHECKED_REST = UNCHECKED.format("評価用の行を取り分けた後のモデル")
+UNCHECKED_MODEL = UNCHECKED.format("この問題のモデル")
+LOST_COLUMNS = (
+    "足した行に、この問題のデータに足した列の値が入っていないので、行は足していません。も"
+    "う一度足してください。"
 )
 
-# 記録の中身が食い違うときの文. 使う人が直せることではないので, 画面には出さない
-WRONG_BASE = "行を足した記録が, 元の評価のものではありません."
-WRONG_COUNT = "行を足した記録の, 行の数が合いません."
-UNCHECKED_REST = "足した行を, 取り分けた残りの行と照らした記録がありません."
-UNCHECKED_MODEL = "足した行を, 今の問題のモデルと照らした記録がありません."
-LOST_COLUMNS = "足した列の値を入れた評価の行に, 行を足していません."
+# 前に足した行が, 今測る行に入っていないことの文と, 答えの限界に必ず残す文. {} は行の数
+LEFT_ADDED = "後から評価に足した {} 行は入っていません。その行も使うには、もう一度足してください。"
+LEFT_LIMIT = "後から評価に足した {} 行は、この答えを決めるのに使っていません。"
+
+
+# 記録の中身が食い違うので, 足せないことを表すエラー. words は画面の文
+class Ungrown(Exception):
+    def __init__(self, words: str):
+        super().__init__(words)
+        self.words = words
+
+
+# 行を足す元の表かフォルダ. digest は中身の値, rows は行の数, lost と lost_added_rows
+# は, 今の評価の行のうちこの表に無い行の数で, Added の同じ名前の項目に入れるもの
+class Base(NamedTuple):
+    data: EvaluationData
+    digest: str
+    rows: int
+    lost: dict[str, int]
+    lost_added_rows: int
+
+
+def left_words(words: str, count: int, unit: str) -> str:
+    """
+    前に足した行が入っていないことの文を作る関数
+
+    Parameters
+    ----------
+    words: str
+        LEFT_ADDED か LEFT_LIMIT
+    count: int
+        入っていない行の数 (ThemeStore.left_rows の値)
+    unit: str
+        評価に使うデータの数え方
+
+    Returns
+    ----------
+    text: str
+        画面の文. 足した行が全て入っていれば空
+    """
+    text = worded(words, unit).format(f"{count:,}") if count else ""
+
+    return text
+
+
+def unfit_left(written: Sequence[str], needed: Sequence[str]) -> list[str]:
+    """
+    前の答えの限界から, 今は当てはまらない, 足した行が外れたことの文を選ぶ関数
+
+    Parameters
+    ----------
+    written: Sequence[str]
+        前の答えか, 送られた答えの限界
+    needed: Sequence[str]
+        今の答えの限界に必ず残す文
+
+    Returns
+    ----------
+    unfit: list[str]
+        LEFT_LIMIT の文のうち, needed に無いもの (もう一度足したか, 行の数が違うもの)
+    """
+    patterns = [
+        r"[\d,]+".join(map(re.escape, worded(LEFT_LIMIT, unit).split("{}")))
+        for unit in (ROWS, ITEMS)
+    ]
+    unfit = [
+        limit
+        for limit in written
+        if limit not in needed
+        and any(re.fullmatch(pattern, limit) for pattern in patterns)
+    ]
+
+    return unfit
 
 
 def checked_digests(added: Added) -> frozenset[str]:
@@ -84,9 +182,88 @@ def is_checked_model(
     return checked
 
 
+def growth_base(
+    question: Question, data: EvaluationData, made: SetAside
+) -> Base:
+    """
+    問いの評価に行を足すときの, 元にする表かフォルダを決める関数
+
+    問題のデータに列を足した問いでは, その列の値を入れた評価の行に足す. 列の無い行に足す
+    と, 新しいモデルを測れなくなる
+
+    Parameters
+    ----------
+    question: Question
+        答えを言い切れなかった問い
+    data: EvaluationData
+        今測っている, 評価に使う行
+    made: SetAside
+        その行を取り分けた記録
+
+    Returns
+    ----------
+    base: Base
+        元にするものと, 今の評価の行のうち入っていない行の数
+    """
+    record = question.separated
+    filled = (
+        record is not None
+        and record.set_aside_digest == made.evaluation_digest
+        and bool(record.columns)
+    )
+    if record is None or not filled:
+        plain = (data, made.evaluation_digest, made.evaluation_rows)
+        return Base(*plain, {}, 0)
+    lost = dict(record.left_out)
+    base = Base(
+        record.evaluation,
+        record.evaluation_digest,
+        made.evaluation_rows - sum(lost.values()),
+        lost,
+        made.added_rows - record.added_rows,
+    )
+
+    return base
+
+
+def since_lost(added: Sequence[Added], problem: Optional[str]) -> list[Added]:
+    """
+    この問いの問題のために行を足した記録を, 引き継がなかった行のある初めの回から選ぶ関数
+
+    問題のデータに足した列の値を入れられずに外した行は, 足した後の評価には無い. 足す前
+    と同じように, 外したことと, 残った行の偏りを伝えるのに使う. 後の問いでは, 前のモデ
+    ルが外す前の行を測れるとは限らないので, 伝えない
+
+    Parameters
+    ----------
+    added: Sequence[Added]
+        問いの評価に行を足した記録
+    problem: Optional[str]
+        問いの問題の識別子
+
+    Returns
+    ----------
+    since: list[Added]
+        初めの回の evaluation_data に, それぞれの回で足した行を足すと, 外さなかったとき
+        の行になる. 外した行が無ければ空
+    """
+    places = [
+        place
+        for place, item in enumerate(added)
+        if item.lost and item.problem == problem
+    ]
+    since = [*added[places[0] :]] if places else []
+
+    return since
+
+
 def check_added(evaluation: str, made: SetAside, added: Added) -> None:
     """
     行を足した記録が, 元の評価のもので, 中身も食い違わないかを確かめる関数
+
+    推論の段階に行を足してもらうときは, 今の問題のモデルのほかに, 行を取り分けたモデル
+    (made.problem の, made.rest で学習したもの) を必ず渡し, models にも入れること. 残り
+    の行と照らしたことが, これで分かる
 
     Parameters
     ----------
@@ -95,7 +272,7 @@ def check_added(evaluation: str, made: SetAside, added: Added) -> None:
     made: SetAside
         元の評価の行を取り分けた記録
     added: Added
-        行を足した記録
+        行を足した記録. left_out は, 推論の段階の返事から, 数が 0 の理由を落としたもの
 
     Returns
     ----------
@@ -103,22 +280,26 @@ def check_added(evaluation: str, made: SetAside, added: Added) -> None:
 
     Raises
     ----------
-    ValueError
+    Ungrown
         別の評価の記録か, 行の数が合わないか, 取り分けた残りの行か今の問題のモデルと照
         らしていない場合
     """
     source = (added.evaluation, added.evaluation_digest)
     if source != (evaluation, made.evaluation_digest):
-        raise ValueError(WRONG_BASE)
+        raise Ungrown(WRONG_BASE)
+    lost = added.lost_rows()
+    split = lost - added.lost_added_rows
     if (
-        added.before_rows + added.lost_rows != made.evaluation_rows
+        added.before_rows + lost != made.evaluation_rows
+        or not 0 <= split <= made.split_rows()
+        or added.lost_added_rows > made.added_rows
         or added.added_rows + sum(added.left_out.values()) != added.given_rows
     ):
-        raise ValueError(WRONG_COUNT)
+        raise Ungrown(WRONG_COUNT)
     if made.rest_digest not in checked_digests(added):
-        raise ValueError(UNCHECKED_REST)
+        raise Ungrown(UNCHECKED_REST)
     if added.problem not in {item.problem for item in added.models}:
-        raise ValueError(UNCHECKED_MODEL)
+        raise Ungrown(UNCHECKED_MODEL)
 
 
 def grown_set_aside(made: SetAside, added: Added) -> SetAside:
@@ -137,11 +318,11 @@ def grown_set_aside(made: SetAside, added: Added) -> SetAside:
     Returns
     ----------
     grown: SetAside
-        評価の行の中身の値と数を, 足した後のものにした記録. 引き継がなかった行は, 取り
-        分ける前のデータにあった行から先に, どちらにも入れなかった行として数える
+        評価の行の中身の値と数を, 足した後のものにした記録. 引き継がなかった行のうち, 取
+        り分ける前のデータにあった行は, どちらにも入れなかった行として数える
     """
-    lost = min(added.lost_rows, made.split_rows())
-    kept = made.added_rows - (added.lost_rows - lost)
+    lost = added.lost_rows() - added.lost_added_rows
+    kept = made.added_rows - added.lost_added_rows
     grown = made.model_copy(
         deep=True,
         update={
@@ -177,12 +358,12 @@ def grow_evaluation(
 
     Raises
     ----------
-    ValueError
+    Ungrown
         まだ取り分けていない評価か, check_added で断る場合
     """
     made = evaluation.set_aside
     if made is None:
-        raise ValueError(WRONG_BASE)
+        raise Ungrown(WRONG_BASE)
     check_added(evaluation.id, made, added)
     grown = evaluation.model_copy(
         deep=True,
@@ -215,7 +396,7 @@ def grow_first(rows: FirstRows, added: Added) -> FirstRows:
 
     Raises
     ----------
-    ValueError
+    Ungrown
         check_added で断る場合
     """
     check_added(rows.evaluation, rows.made, added)
@@ -258,7 +439,7 @@ def grown_separated(
 
     Raises
     ----------
-    ValueError
+    Ungrown
         問題のデータに足した列の値を入れた表でなく, 元の評価の行に足した場合
     """
     record = question.separated
@@ -269,13 +450,14 @@ def grown_separated(
     ):
         return record
     if record.columns and added.base_digest != record.evaluation_digest:
-        raise ValueError(LOST_COLUMNS)
+        raise Ungrown(LOST_COLUMNS)
     separated = record.model_copy(
         deep=True,
         update={
             "set_aside_digest": added.digest,
             "evaluation": added.data.model_copy(deep=True),
             "evaluation_digest": added.digest,
+            "added_rows": grown_set_aside(made, added).added_rows,
             "left_out": {},
             "numbers": [
                 name for name in record.numbers if name in added.key_columns
@@ -286,17 +468,63 @@ def grown_separated(
     return separated
 
 
-def switch_question(
-    question: Question, before: Evaluation, grown: Evaluation, added: Added
-) -> None:
+def following_questions(theme: Theme, question: Question) -> list[Question]:
     """
-    問いの評価を, 行を足した後のものに切り替える関数
+    問いの評価に行を足したときに, 測る評価を見直す, 後の問いを集める関数
 
     Parameters
     ----------
+    theme: Theme
+        テーマ (行を足す前のもの)
     question: Question
-        答えを言い切れなかった問い (中を直す). 確定した答えと, 問題を作ったときに渡した
-        データの記録 (passed と held_digests) は, そのときの事実なので替えない
+        テーマの中の, 行を足す問い
+
+    Returns
+    ----------
+    following: list[Question]
+        まだ答えも問題も無い問いのうち, 前提をさかのぼって初めに着く, モデルのある問い
+        が行を足す問いのもの. 別の評価で測ると決めてあるものも入る. 問題を作った問いは
+        元の評価の行で学習データを決めていて, 答えた問いは元の評価で答えているので入れ
+        ない. 間にモデルのある問い (答えた後に問題を外したものも) があれば, 比べる相手
+        はそのモデルで, 足した行と照らしていないので入れない
+    """
+
+    def modeled(item: Question) -> Optional[str]:
+        near = (
+            before.id
+            for before in ancestors(theme, item)
+            if before.problem or made_from_model(theme, before)
+        )
+        return next(near, None)
+
+    following = [
+        item
+        for item in theme.questions
+        if item.problem is None
+        and item.latest() is None
+        and modeled(item) == question.id
+    ]
+
+    return following
+
+
+def switch_questions(
+    theme: Theme,
+    question: Question,
+    before: Evaluation,
+    grown: Evaluation,
+    added: Added,
+) -> None:
+    """
+    問いの評価と, 後の問いで測る評価を, 行を足した後のものに切り替える関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ (中の問いを直す). grown はもう入れてあること
+    question: Question
+        テーマの中の, 答えを言い切れなかった問い. 確定した答えと, 問題を作ったときに渡し
+        たデータの記録 (passed と held_digests) は, そのときの事実なので替えない
     before: Evaluation
         元の評価
     grown: Evaluation
@@ -310,11 +538,18 @@ def switch_question(
 
     Raises
     ----------
-    ValueError
+    Ungrown
         grown_separated で断る場合
     """
     made = before.set_aside
     if made is None:
-        raise ValueError(WRONG_BASE)
+        raise Ungrown(WRONG_BASE)
+    following = following_questions(theme, question)
     question.separated = grown_separated(question, made, added)
     question.evaluation = grown.id
+    for item in following:
+        if item.evaluation == before.id:
+            item.evaluation = grown.id
+        # 間に, 元の評価を選んだまま答えた問いがあると, さかのぼっても元の評価に着く
+        elif asked_evaluation(theme, item) == before.id:
+            item.evaluation_choice = grown.id

@@ -25,6 +25,7 @@ from ml_quest import USABLE_NAMES
 
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
+from ml_studio.theme_added import since_lost
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
 from ml_studio.theme_period import (
     ALONE_PERIOD,
@@ -838,12 +839,16 @@ def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
     Returns
     ----------
     rows: Optional[int]
-        行の数. 取り分けていなければ None
+        行の数. この問いで行を足す前に, 足した列の値を入れられずに外した行も数える (測
+        れなかった行として, 理由と一緒に画面に出す). 取り分けていなければ None
     """
     used = used_evaluation(*attached) if attached else None
-    rows = used.set_aside.evaluation_rows if used and used.set_aside else None
+    if attached is None or used is None or used.set_aside is None:
+        return None
+    since = since_lost(used.added, attached[1].problem)
+    lost = sum(item.lost_rows() for item in since)
 
-    return rows
+    return used.set_aside.evaluation_rows + lost
 
 
 def undecided_of(

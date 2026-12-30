@@ -91,6 +91,16 @@ CONCLUSION = {
 }
 NEXT = {"text": "問い合わせの回数を足すと良くなるか", "kind": "usable"}
 
+# 評価の項目のうち, 人が送らず, ML-Studio だけが書くもの
+OWN_FIELDS = (
+    "id",
+    "set_aside",
+    "simulated_at",
+    "added",
+    "dropped_looks",
+    "dropped_rows",
+)
+
 # 評価に使う行を取り分ける操作の代わり (推論パッケージの識別子と, 送られた内容)
 Split = Callable[[str, dict[str, Any]], Awaitable[Any]]
 
@@ -1546,7 +1556,7 @@ def test_changed(answers: Answers) -> None:
     theme = done["theme"]
     evaluation = {k: v for k, v in theme["evaluations"][0].items()}
     changed = {**evaluation, "name": "別の名前"}
-    for name in ("id", "set_aside", "simulated_at", "added"):
+    for name in OWN_FIELDS:
         del changed[name]
     answers.call(
         "PUT",
@@ -1912,9 +1922,9 @@ def test_list_review(answers: Answers) -> None:
     theme = answers.answer(evaluation=evaluation)["theme"]
     page = f"/problems/{PROBLEM}"
     (used,) = theme["evaluations"]
-    path = f"/themes/{theme['id']}/evaluations/{used.pop('id')}"
-    del used["set_aside"], used["simulated_at"], used["added"]
-    fixed = {**used, "method": "fixed", "revision": theme["revision"]}
+    path = f"/themes/{theme['id']}/evaluations/{used['id']}"
+    sent = {key: used[key] for key in used if key not in OWN_FIELDS}
+    fixed = {**sent, "method": "fixed", "revision": theme["revision"]}
     answers.call("PUT", path, fixed)
     link = answers.listed()["theme"]
     assert link["review"] is True and link["renewed"] is False

@@ -13,7 +13,14 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from ml_quest.environment_copy import COPY_DIR, COPY_LIST
-from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
+from test_answers import (
+    CONCLUSION,
+    NEXT,
+    OWN_FIELDS,
+    PROBLEM,
+    RESULT,
+    brief,
+)
 from test_measures import ACCURACY, HELD, SECOND, sent_evidence
 from test_mobile import MOBILE_TOKEN, TOKEN, build_app
 from test_theme_columns import Widening
@@ -399,8 +406,7 @@ class Crossing(Carrying):
         fields: dict[str, Any]
             取り分けた残りの行を, まだ取り分けていないデータにしたもの
         """
-        marks = ("id", "set_aside", "simulated_at", "added")
-        fields = {key: used[key] for key in used if key not in marks}
+        fields = {key: used[key] for key in used if key not in OWN_FIELDS}
         rest = used["set_aside"]["rest"]
 
         return {**fields, "data": rest}

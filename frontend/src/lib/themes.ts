@@ -104,8 +104,9 @@ export interface Span {
 
 /** 後から集めた行を, 評価に足した記録 */
 export interface Added {
-  /** 元の評価の識別子と, その評価に使う行の中身を見分ける値 */
+  /** 元の評価の識別子と, その評価に使う行の場所と中身を見分ける値 */
   evaluation: string
+  evaluation_data: EvaluationData
   evaluation_digest: string
   /** 実際に行を足した表の中身を見分ける値 (列を足した問いでは, 足した列の値を入れた表のもの) */
   base_digest: string
@@ -116,9 +117,11 @@ export interface Added {
   source_digest: string
   data: EvaluationData
   digest: string
-  /** 元の評価から引き継いだ行の数と, 列の値を入れられずに引き継がなかった行の数 */
+  /** 元の評価から引き継いだ行の数と, 列の値を入れられずに引き継がなかった理由ごとの行の数 */
   before_rows: number
-  lost_rows: number
+  lost: Record<string, number>
+  /** 引き継がなかった行のうち, 前に足した行の数 */
+  lost_added_rows: number
   /** 足したデータの行の数, そのうち足した行の数, 足さなかった理由ごとの行の数 */
   given_rows: number
   added_rows: number
@@ -141,6 +144,10 @@ export interface Evaluation extends EvaluationInput {
   simulated_at: string | null
   /** 後から行を足した記録. 初めに取り分けた評価からの全ての回を, 足した順に並べる */
   added: Added[]
+  /** 行を取り直したかデータを替えたので `added` から外れた記録の数 */
+  dropped_looks: number
+  /** 行を取り直したときに外れた行の数 (キーは, 足したデータの中身を見分ける値) */
+  dropped_rows: Record<string, number>
 }
 
 /** 評価に使う行と, 後から行を足した記録 */

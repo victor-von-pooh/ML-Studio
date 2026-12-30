@@ -191,7 +191,7 @@ def read_before(
     added = later_rows(tables[0], start)
     fresh = np.ones(len(added.rows.frame), dtype=bool)
     before = Before(
-        join_tables([original, added]) if len(fresh) else original,
+        join_tables([original, added]),
         np.concatenate([~rest, fresh]),
         True,
         np.concatenate([np.zeros(len(rest), dtype=bool), fresh]),

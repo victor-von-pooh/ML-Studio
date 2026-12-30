@@ -42,6 +42,8 @@ export const evaluationOf = (changed: Partial<Evaluation> = {}): Evaluation => (
   set_aside: null,
   simulated_at: null,
   added: [],
+  dropped_looks: 0,
+  dropped_rows: {},
   ...changed,
 })
 
@@ -85,6 +87,7 @@ export const grownOf = (
   })) as [EvaluationData, EvaluationData]
   const added: Added = {
     evaluation: before.id,
+    evaluation_data: before.data!,
     evaluation_digest: made!.evaluation_digest,
     base_digest: made!.evaluation_digest,
     problem: NEXT_PROBLEM,
@@ -93,7 +96,8 @@ export const grownOf = (
     data,
     digest,
     before_rows: made!.evaluation_rows,
-    lost_rows: 0,
+    lost: {},
+    lost_added_rows: 0,
     given_rows: 42,
     added_rows: 40,
     left_out: { rest: 2 },
@@ -631,7 +635,8 @@ export const startingOf = (changed: Partial<AnswerSource> = {}): AnswerSource =>
 
 /** まだテーマの無い問題の, 答えと次の問いを決める画面の元の値 */
 export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
-  const { id: _, set_aside: __, simulated_at: ___, added: ____, ...evaluation } = evaluationOf()
+  const { name, metric, guards, method, conditions, data } = evaluationOf()
+  const evaluation = { name, metric, guards, method, conditions, data }
   return {
     problem: { id: PROBLEM, name: '需要' },
     theme: null,

@@ -23,7 +23,7 @@ careful_reply)
 
 import asyncio
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from typing import Any, NamedTuple, Optional
@@ -34,10 +34,18 @@ from ml_quest.parts import THEME_KEY
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError, is_identifier, text
-from ml_studio.theme_added import is_checked_model
+from ml_studio.theme_added import (
+    LEFT_ADDED,
+    LEFT_LIMIT,
+    is_checked_model,
+    left_words,
+    since_lost,
+)
 from ml_studio.theme_candidates import Candidates, lines_up, settled_reply
 from ml_studio.theme_columns import (
     UNFINISHED,
+    WRITING_PREFIX,
+    Lost,
     ProblemRows,
     Unwidened,
     Widened,
@@ -45,6 +53,7 @@ from ml_studio.theme_columns import (
     has_added,
     is_rest,
     is_separated,
+    lost_rows,
     problem_rows,
     saved_rows,
     widen_rows,
@@ -324,13 +333,17 @@ class Subject(NamedTuple):
 # 選べる答え, evidence は測った結果から作った根拠 (測れていなければ None), keeps は
 # 最後に確定した答えの文と根拠が, 今の結果と線でもそのまま使えるか (確定した答えが
 # 無ければ偽), unchecked は, 方策の問題で「使ってよいか」の線に届いているかを確かめて
-# いないか (方策の問題でなければ None)
+# いないか (方策の問題でなければ None), looked は評価に行を足したことについて, 確定する
+# 答えの限界に必ず残す文, left は前に足した行が今測る行に入っていないことの文 (入ってい
+# れば空)
 class Standing(NamedTuple):
     measured: Optional[Measured]
     choices: Choices
     evidence: Optional[dict[str, Any]]
     keeps: bool
     unchecked: Optional[bool] = None
+    looked: Sequence[str] = ()
+    left: str = ""
 
 
 def shared_question(question: Question, asked: Asked) -> dict[str, Any]:
@@ -438,6 +451,38 @@ def measured_evaluation(
     content: dict[str, Any] = written[THEME_KEY]["evaluation"]
 
     return content
+
+
+def lost_body(
+    theme: Theme, question: Question, evaluation: Evaluation, lost: Lost
+) -> dict[str, Any]:
+    """
+    測る API に送る内容のうち, 測る前に外した行のことを伝える項目を作る関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    evaluation: Evaluation
+        問いが使う評価
+    lost: Lost
+        外した行
+
+    Returns
+    ----------
+    body: dict[str, Any]
+        left_out (外した行の数) と whole_data (外す前の行. 用意できなければ, 項目ごと
+        無い)
+    """
+    body: dict[str, Any] = {"left_out": sum(lost.left_out.values())}
+    if lost.data is not None:
+        whole = evaluation.model_copy(update={"data": lost.data})
+        content = measured_evaluation(theme, question, whole)
+        body["whole_data"] = content["data"]
+
+    return body
 
 
 def failure_text(error: StageError) -> str:
@@ -573,6 +618,35 @@ def has_measured(
     same = items == wanted
 
     return same
+
+
+def with_lost(measured: Measured, lost: Optional[Lost]) -> Measured:
+    """
+    測った結果に, 行を足す前に外した行のことを入れる関数
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+    lost: Optional[Lost]
+        行を足す前に外した行. 無ければ None
+
+    Returns
+    ----------
+    told: Measured
+        返事の widened に, 外した行の数と足した列の名前を足した結果. 測れていないか, 外
+        した行が無ければ, そのまま
+    """
+    if measured.reply is None or lost is None:
+        return measured
+    widened = mapping(measured.reply.get("widened"))
+    left = Counter(lost.left_out)
+    left.update(mapping(widened.get("left_out")))
+    columns = [*lost.columns, *widened.get("columns", [])]
+    counts = {"left_out": dict(left), "columns": [*dict.fromkeys(columns)]}
+    told = measured._replace(reply={**measured.reply, "widened": counts})
+
+    return told
 
 
 def is_refused(measured: Measured) -> bool:
@@ -944,6 +1018,34 @@ class Measures:
 
         return UNPAINTED.format(name)
 
+    async def read_lost(
+        self, stored: StoredTheme, question: Question, evaluation: Evaluation
+    ) -> Optional[Lost]:
+        """
+        評価に行を足す前に, 足した列の値を入れられずに外した行を読む関数
+
+        Parameters
+        ----------
+        stored: StoredTheme
+            問いのあるテーマ
+        question: Question
+            テーマの中の問い
+        evaluation: Evaluation
+            問いが使う評価
+
+        Returns
+        ----------
+        lost: Optional[Lost]
+            外した行. 無ければ None
+        """
+        since = since_lost(evaluation.added, question.problem)
+        if not since:
+            return None
+        place = self.store.rows_place(stored.path.parent.name, WRITING_PREFIX)
+        lost = await run_in_threadpool(lost_rows, since, place)
+
+        return lost
+
     async def measure_widened(
         self,
         problem: str,
@@ -951,6 +1053,7 @@ class Measures:
         subject: Subject,
         asked: Asked,
         before: Measured,
+        lost: Optional[Lost] = None,
     ) -> Measured:
         """
         取り分けたままの行では測れないか, 学習に使った行を見分けられないとき
@@ -968,6 +1071,8 @@ class Measures:
             書きかけの問い方と線
         before: Measured
             取り分けたままの行で測った結果
+        lost: Optional[Lost] = None
+            評価に行を足す前に外した行. 無ければ None
 
         Returns
         ----------
@@ -1016,14 +1121,17 @@ class Measures:
             else:
                 wide = evaluation.model_copy(update={"data": widened.data})
                 content = measured_evaluation(stored.theme, question, wide)
-                found = await self.measure(
-                    subject._replace(evaluation=content),
-                    question,
-                    asked,
-                    {
-                        "left_out": sum(widened.left_out.values()),
+                left = sum(widened.left_out.values())
+                if lost is None:
+                    sent = {
+                        "left_out": left,
                         "whole_data": subject.evaluation["data"],
-                    },
+                    }
+                else:
+                    sent = lost_body(stored.theme, question, evaluation, lost)
+                    sent["left_out"] += left
+                found = await self.measure(
+                    subject._replace(evaluation=content), question, asked, sent
                 )
                 if found.reply is not None:
                     counts = {
@@ -1306,7 +1414,13 @@ class Measures:
                 judged = await self.judge(before.reply, question, asked)
                 if judged is not None:
                     return before._replace(reply=judged)
-        measured = await self.measure(subject, question, asked)
+        dropped = await self.read_lost(stored, question, evaluation)
+        left = (
+            lost_body(stored.theme, question, evaluation, dropped)
+            if dropped is not None and stored.theme is not None
+            else None
+        )
+        measured = await self.measure(subject, question, asked, left)
         # この問題のデータから取り分けた行には, 足りない列は無く, 問題のデータに同じ行
         # があるのも当たり前. 下の確かめは通さない. 新しい期間も, 問題のデータから推論
         # の段階が選ぶので同じ
@@ -1317,8 +1431,9 @@ class Measures:
         elif not takes_own_rows(stored.theme, question):
             if is_refused(measured) or is_doubtful(measured):
                 measured = await self.measure_widened(
-                    problem, attached, subject, asked, measured
+                    problem, attached, subject, asked, measured, dropped
                 )
+            measured = with_lost(measured, dropped)
             measured = await self.traced(problem, attached, subject, measured)
             measured = await self.doubted(attached, subject, measured)
             measured = checked_rows(measured, evaluation_rows(attached))
@@ -1709,12 +1824,21 @@ class Measures:
                 and is_first(attached[0].theme, attached[1]),
                 data_unit(used.data if used else None),
             )
+        count = (
+            await run_in_threadpool(self.store.left_rows, attached)
+            if attached is not None
+            else 0
+        )
+        unit = data_unit(used.data if used else None)
+        limit = left_words(LEFT_LIMIT, count, unit)
         standing = Standing(
             measured,
             choices,
             evidence,
             await self.holds(attached, source, asked, measured, evidence),
             is_unchecked(source, measured, asked),
+            looked=[limit] if limit else [],
+            left=left_words(LEFT_ADDED, count, unit),
         )
 
         return standing

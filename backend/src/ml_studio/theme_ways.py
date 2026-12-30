@@ -10,6 +10,7 @@
 """
 
 from collections.abc import Mapping
+from itertools import takewhile
 from typing import Any, Literal, Optional
 
 from fastapi.concurrency import run_in_threadpool
@@ -32,7 +33,9 @@ from ml_studio.theme_records import (
     Question,
     Seen,
     Theme,
+    added_digests,
     ancestors,
+    first_split,
     is_added_pair,
     lineage_digests,
     previous_question,
@@ -135,6 +138,60 @@ def way_evaluation(
     )
 
     return found
+
+
+def numbers_evaluation(
+    theme: Theme, evaluation: Evaluation
+) -> Optional[Evaluation]:
+    """
+    見比べる評価に行を足した後に, 数字で比べる方法に戻すための評価を作る関数
+
+    足した行のある, 数字で測る評価はテーマに無い. 測る項目は足す前の評価から, 行は今の
+    評価から取る
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    evaluation: Evaluation
+        問いが使う評価
+
+    Returns
+    ----------
+    made: Optional[Evaluation]
+        テーマに足す評価. 今の評価と同じ行を足した所が一番長いものから作り, 同じなら新
+        しいものを使う. 元の評価が同じで, 数字で測るものが無ければ None
+    """
+
+    def shared(item: Evaluation) -> int:
+        pairs = zip(
+            added_digests(item), added_digests(evaluation), strict=False
+        )
+        return len([*takewhile(lambda pair: pair[0] == pair[1], pairs)])
+
+    found = [
+        item
+        for item in reversed(theme.evaluations)
+        if item.method in DATA_METHODS and is_added_pair(item, evaluation)
+    ]
+    if not found:
+        return None
+    rows = ("data", "set_aside", "added", "dropped_looks", "dropped_rows")
+    base, grown = max(found, key=shared), evaluation.model_copy(deep=True)
+    made = base.model_copy(
+        deep=True,
+        update={
+            "id": new_id(),
+            **{name: getattr(grown, name) for name in rows},
+        },
+    )
+    # 数字で測る元の評価に足したものにする. 見比べる評価に足したままだと, 元の評価で測っ
+    # た前の問いと, 比べられる組にならない
+    origin = first_split(base)
+    if origin is not None and made.added:
+        made.added[0].evaluation = origin[0]
+
+    return made
 
 
 def sharing_questions(theme: Theme, question: Question) -> list[Question]:
@@ -273,8 +330,10 @@ def way_view(
         or previous_question(stored.theme, question) is None
     ):
         return None
-    numbers = way_evaluation(stored.theme, used, "numbers") is not None
-    view = {"now": way_of(used), "numbers": numbers}
+    numbers = way_evaluation(
+        stored.theme, used, "numbers"
+    ) or numbers_evaluation(stored.theme, used)
+    view = {"now": way_of(used), "numbers": numbers is not None}
 
     return view
 
@@ -395,10 +454,14 @@ def choose_way(
         if used is None or used.data is None or question.latest() is not None:
             raise ThemeError(409, NOT_CHOOSABLE)
         found = way_evaluation(theme, used, way)
-        if found is None and way == "numbers":
-            raise ThemeError(409, NO_NUMBERS)
         if found is None:
-            found = eye_evaluation(used)
+            found = (
+                numbers_evaluation(theme, used)
+                if way == "numbers"
+                else eye_evaluation(used)
+            )
+            if found is None:
+                raise ThemeError(409, NO_NUMBERS)
             theme.evaluations.append(found)
         if found.id == question.evaluation:
             return

@@ -69,7 +69,13 @@ from ml_studio.theme_held import (
     unsaid,
     without_held,
 )
-from ml_studio.theme_numbers import write_rest
+from ml_studio.theme_numbers import (
+    joint_table,
+    later_rows,
+    match_rows,
+    read_data,
+    write_rest,
+)
 from ml_studio.theme_pairs import (
     EVALUATION_ENDING,
     IMAGES,
@@ -499,6 +505,13 @@ async def split_rows(
         written = [filled.sides["evaluation"], filled.sides["rest"]]
         files = [Path(side.source) for side in written]
         kept = await run_in_threadpool(keep_rows, filled.place, files)
+        evaluation, rest = [
+            EvaluationData(
+                source=str(path), loader=ROWS_LOADER, options=side.options
+            )
+            for side, (path, _) in zip(written, kept, strict=True)
+        ]
+        later = await run_in_threadpool(count_later, made, used, evaluation)
     except Unwidened as error:
         absent = sum(error.left_out.get(key, 0) for key in ABSENT)
         found = Found(
@@ -522,12 +535,6 @@ async def split_rows(
         total, held = made.evaluation_rows, compared.inside
     else:
         total = filled.total
-        evaluation, rest = [
-            EvaluationData(
-                source=str(path), loader=ROWS_LOADER, options=side.options
-            )
-            for side, (path, _) in zip(written, kept, strict=True)
-        ]
         counts = {
             key: count for key, count in filled.left_out.items() if count
         }
@@ -539,6 +546,7 @@ async def split_rows(
             set_aside_digest=made.evaluation_digest,
             evaluation=evaluation,
             evaluation_digest=kept[0][1],
+            added_rows=later,
             rest=rest,
             rest_digest=kept[1][1],
             rest_rows=written[1].rows,
@@ -555,6 +563,49 @@ async def split_rows(
     )
 
     return found
+
+
+def count_later(
+    made: SetAside, used: EvaluationData, filled: EvaluationData
+) -> int:
+    """
+    足した列の値を入れた評価の行のうち, 後から集めて足した行を数える関数
+
+    足した行は問題のデータに無いことが多く, 値を入れられずに外れる. 外れた行が, 取り分
+    けた行と足した行のどちらなのかを, 次に行を足すときに見分けるのに使う
+
+    Parameters
+    ----------
+    made: SetAside
+        評価に使う行を取り分けた記録
+    used: EvaluationData
+        取り分けた評価に使う行の表. 足した行は終わりに並ぶ
+    filled: EvaluationData
+        列の値を入れた, 推論の段階が書いた表
+
+    Returns
+    ----------
+    count: int
+        行の数
+
+    Raises
+    ----------
+    Unwidened
+        どちらかの表を読めない場合
+    """
+    if not made.added_rows:
+        return 0
+    try:
+        before, after = read_data(used, ()), read_data(filled, ())
+    except ValueError as error:
+        raise Unwidened(UNFINISHED) from error
+    start = len(before.rows.frame) - made.added_rows
+    pairs, _ = match_rows(
+        joint_table(later_rows(before, start), after), made.added_rows
+    )
+    count = int((pairs >= 0).sum())
+
+    return count
 
 
 def split_folder(
@@ -620,6 +671,7 @@ def split_folder(
         set_aside_digest=made.evaluation_digest,
         evaluation=used.model_copy(update={"source": str(kept[0][0])}),
         evaluation_digest=kept[0][1],
+        added_rows=made.added_rows,
         rest=EvaluationData(
             source=str(kept[1][0]),
             loader=data.loader,
@@ -729,6 +781,7 @@ def separate_changed(
             source=str(kept[0][0]), loader=ROWS_LOADER, options=used.options
         ),
         evaluation_digest=kept[0][1],
+        added_rows=made.added_rows,
         rest=EvaluationData(
             source=str(kept[1][0]), loader=ROWS_LOADER, options=written.options
         ),
@@ -1565,7 +1618,7 @@ async def hand_separated(
         return None
     absent = sum(record.left_out.get(key, 0) for key in ABSENT)
     # 後から足した行は, 取り分ける前のデータに無いので, 除いた数に入れない
-    held = min(made.split_rows(), made.evaluation_rows - absent)
+    held = made.evaluation_rows - absent - record.added_rows
     passed = passed_record(record, held)
     handed = Handed(rest, passed, record)
 

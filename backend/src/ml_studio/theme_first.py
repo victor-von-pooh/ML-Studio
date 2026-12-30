@@ -29,6 +29,11 @@ from ml_quest import MEASURE_METHOD_NAMES
 from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import is_identifier, text
+from ml_studio.theme_added import (
+    LEFT_LIMIT,
+    WRONG_BASE,
+    left_words,
+)
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
@@ -40,13 +45,18 @@ from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
     Added,
     AnswerInput,
+    Evaluation,
     EvaluationData,
     EvaluationInput,
     FirstRows,
     FirstTrial,
     QuestionDraft,
     SetAside,
+    collected_rows,
+    looks_of,
+    missing_rows,
     same_reading,
+    without_added,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -74,14 +84,13 @@ from ml_studio.theme_rows import (
     why_text,
 )
 from ml_studio.theme_store import (
-    AGAIN_FILE,
-    FIRST_FILE,
     THEME_FILE,
     Attached,
     StoredTheme,
+    ThemeError,
     ThemeStore,
     first_theme,
-    held_name,
+    has_tables,
     new_id,
     open_theme,
     replace_rows,
@@ -126,9 +135,6 @@ KEPT_ROWS = (
     "学習し直したモデルに合わせて評価用の行を取り直せなかったので、前の答えと"
     "同じ行で測っています。{}"
 )
-
-# 取り分け直して別の行になり, 後から評価に足した行が外れたことの文
-LEFT_ADDED = "後から評価に足した行は入っていません。その行も使うには、もう一度足してください。"
 
 # 測るだけのテーマに入れる, 目指すことと問いと比べるもの. 記録には残らない
 UNWRITTEN = "まだ書いていません。"
@@ -309,6 +315,29 @@ def is_same_split(
     return same
 
 
+def tells_more(rows: FirstRows, evaluation: Evaluation) -> bool:
+    """
+    取り直した行の記録に, 今の評価からは分からない, 行を足したことがあるかを返す関数
+
+    Parameters
+    ----------
+    rows: FirstRows
+        取り直した行の記録
+    evaluation: Evaluation
+        問いの評価
+
+    Returns
+    ----------
+    tells: bool
+        評価に入っていない行を足しているか, 評価より多く測り直していれば True
+    """
+    tells = bool(missing_rows(evaluation, rows)) or (
+        looks_of(rows) > looks_of(evaluation)
+    )
+
+    return tells
+
+
 def is_whole(rows: FirstRows) -> bool:
     """
     先に取り分けたデータが, 取り分けたときのまま残っているかを返す関数
@@ -321,10 +350,11 @@ def is_whole(rows: FirstRows) -> bool:
     Returns
     ----------
     left: bool
-        評価に使うデータか残りのデータのフォルダが, 消えたか変わっていれば False
+        評価に使うデータか残りのデータが消えたか, そのフォルダの中身が変わっていれば
+        False
     """
     made = rows.made
-    left = not (
+    left = has_tables(rows) and not (
         is_changed(rows.data, made.evaluation_digest)
         or is_changed(made.rest, made.rest_digest)
     )
@@ -439,10 +469,7 @@ class Firsts:
             た答え
         """
         name, method = evaluation.metric.name, evaluation.method
-        unit, note = data_unit(evaluation.data), None
-        before = await run_in_threadpool(
-            self.store.read_first, problem, stored.id if stored else None
-        )
+        unit = data_unit(evaluation.data)
         try:
             if method not in ("fixed", PERIOD_METHOD):
                 words = worded(OTHER_METHOD, unit)
@@ -469,7 +496,15 @@ class Firsts:
             choices = decide(
                 source, method, measured, asked.kind, first=True, unit=unit
             )
-            return Looked(Standing(measured, choices, None, False), None, None)
+            held = await run_in_threadpool(
+                self.store.first_held, problem, stored.id if stored else None
+            )
+            # 取り分けられなければ, 前に足した行もどれも使えない
+            count = sum(collected_rows(held).values()) if held else 0
+            limit = left_words(LEFT_LIMIT, count, unit)
+            looked = [limit] if limit else []
+            standing = Standing(measured, choices, None, False, looked=looked)
+            return Looked(standing, None, None)
         attached = first_attached(
             problem,
             rows,
@@ -480,12 +515,84 @@ class Firsts:
         standing = await self.measures.look(
             problem, attached, method, source, asked, reuse, wait
         )
-        if before is not None and rows is not None:
-            if before.added and not rows.added:
-                note = worded(LEFT_ADDED, unit)
-        looked = Looked(standing, attached, rows, note)
 
-        return looked
+        return Looked(standing, attached, rows)
+
+    def lock_of(
+        self, problem: str, stored: Optional[StoredTheme]
+    ) -> asyncio.Lock:
+        """
+        評価に使う行を取り分けるか, 後から行を足す間に取るロックを返す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        stored: Optional[StoredTheme]
+            問題の付いた問いのあるテーマ. まだテーマに付いていなければ None
+
+        Returns
+        ----------
+        lock: asyncio.Lock
+            テーマの中では, 次の問題を作るのと同じロック. 記録する前の行を, 使われてい
+            ないものとして消されないようにするため. テーマに付いていなければ, 問題ごと
+            のロック
+        """
+        lock = (
+            self.problems.making[stored.id] if stored else self.locks[problem]
+        )
+
+        return lock
+
+    async def add(self, looked: Looked, added: Added) -> None:
+        """
+        測った行の記録に, 後から集めた行を足す関数
+
+        書き先は 4 通りある. テーマの評価 (add_rows), まだテーマに付いていない問題の
+        first.json, テーマの中の評価の決まっていない問いの first-<問題>.json, 答えを確
+        定した後に取り直した行の again-<問題>.json. 取り直した行で測っている問いでは,
+        テーマの評価に足しても測る行が変わらない. 選び間違えないように, 行を足すときは
+        この関数だけを呼ぶ
+
+        同じ記録を書き換えるほかの操作と重なっても, 記録は壊れない (記録が替わっていれ
+        ば断る). ただし断られると足した行が無駄になるので, 足す元の行を読むところから,
+        この関数が返るまで, lock_of のロックを取り続けること. look と look_again は同じ
+        ロックを取るので, 先に済ませる
+
+        Parameters
+        ----------
+        looked: Looked
+            行を足す前に, look か look_again などで測って分かったこと
+        added: Added
+            行を足した記録. 表は ThemeStore.added_place のフォルダに書いてあること.
+            evaluation と evaluation_data は, looked の問いの評価のもの, 足す元の表は
+            growth_base の値にする
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        ThemeError
+            取り分けた行の無い評価か, 測った後に記録か評価が替わっているか, 記録の中身
+            が食い違えば 409. ほかは ThemeStore.add_rows と add_first_rows と同じ場合
+        OSError
+            書き込めない場合
+        """
+        if looked.rows is not None:
+            await run_in_threadpool(
+                self.store.add_first_rows, looked.rows, added
+            )
+            return
+        used = used_evaluation(*looked.attached) if looked.attached else None
+        if looked.attached is None or used is None or used.set_aside is None:
+            unit = data_unit(added.data)
+            raise ThemeError(409, worded(WRONG_BASE, unit))
+        stored, question = looked.attached
+        await run_in_threadpool(
+            self.store.add_rows, stored.id, question, used, added
+        )
 
     async def take(
         self,
@@ -499,7 +606,8 @@ class Firsts:
         """
         評価に使う行を取り分ける関数. 前に取り分けた行が使えれば, それを返す
 
-        学習し直した後に取り分け直しても同じ行になるなら, 後から足した行も残す
+        学習し直した後に取り分け直しても同じ行になるなら, 後から足した行も残す. 別の行
+        になれば, 足した行が外れたことを記録に残す
 
         Parameters
         ----------
@@ -526,26 +634,26 @@ class Firsts:
         Unmatched
             取り分けられない場合
         ThemeError
-            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
-            間に消されていれば 404
+            待っている間に, ほかの画面でテーマが直されているか, 取り分けた行を記録する
+            ときに前の記録が替わっていれば 409. 取り分けている間に消されていれば 404
         """
         origin = await read_origin(view, detail)
         theme_id = stored.id if stored else None
-        # テーマのフォルダに置くときは, 同じテーマで次の問題を作っている間は待つ. 記
-        # 録する前の行を, 使われていないものとして消されないようにするため
-        lock = (
-            self.problems.making[stored.id] if stored else self.locks[problem]
-        )
-        async with lock:
+
+        async def read_held() -> tuple[Optional[FirstRows], bool]:
+            held = await run_in_threadpool(
+                self.store.first_held, problem, theme_id
+            )
+            whole = held is not None and await run_in_threadpool(
+                is_whole, held
+            )
+            return held, whole
+
+        async with self.lock_of(problem, stored):
             if stored is not None:
                 now = await run_in_threadpool(self.store.read, stored.id)
                 open_theme(now, stored.revision)
-            found = await run_in_threadpool(
-                self.store.read_first, problem, theme_id
-            )
-            left = found is not None and await run_in_threadpool(
-                is_whole, found
-            )
+            found, left = await read_held()
             if found and left and self.fits(found, origin, evaluation):
                 return found
             rows = await self.cut(
@@ -556,11 +664,19 @@ class Firsts:
                 (theme_id or new_id(), new_id()),
                 retry,
             )
-            name = held_name(FIRST_FILE, problem) if stored else FIRST_FILE
+            # 取り分けている間に行が足されていれば, その記録から決め直す
+            if found != await run_in_threadpool(
+                self.store.first_held, problem, theme_id
+            ):
+                found, left = await read_held()
+                if found and left and self.fits(found, origin, evaluation):
+                    await self.discard(rows)
+                    return found
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
-                    return await self.carry(found, rows, name)
-            await self.record(rows, name)
+                    return await self.carry(found, rows, theme_id)
+            rows = without_added(rows, found)
+            await self.record(rows, found, theme_id)
             # 前の推論パッケージか前のデータから取り分けた行は, もう使わない
             if stored is not None:
                 await run_in_threadpool(self.store.clear_rows, stored.id)
@@ -625,8 +741,6 @@ class Firsts:
         if rows is not None:
             attached = renewed_attached(attached, rows)
             note = worded(RENEWED_ROWS, unit)
-            if used is not None and used.added and not rows.added:
-                note += worded(LEFT_ADDED, unit)
         standing = await self.measures.look(
             problem,
             attached,
@@ -650,6 +764,8 @@ class Firsts:
     ) -> Optional[FirstRows]:
         """
         学習し直したモデルに合わせて, 評価に使う行を取り直す関数
+
+        別の行になれば, 前の行に後から足した行が外れたことを記録に残す
 
         Parameters
         ----------
@@ -675,51 +791,74 @@ class Firsts:
         Unmatched
             取り直せない場合
         ThemeError
-            待っている間に, ほかの画面でテーマが直されていれば 409. 取り分けている
-            間に消されていれば 404
+            待っている間に, ほかの画面でテーマが直されているか, 取り直した行を記録する
+            ときに前の記録か問いの評価が替わっていれば 409. 取り分けている間に消されて
+            いれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
         if evaluation is None or made is None:
             return None
         origin = await read_origin(view, detail)
-        # 同じテーマで次の問題を作っている間は待つ. 記録する前の行を, 使われてい
-        # ないものとして消さないため
-        async with self.problems.making[stored.id]:
+        used = evaluation
+
+        async def read_held() -> tuple[Optional[FirstRows], bool]:
+            held = await run_in_threadpool(
+                self.store.again_held, stored.id, problem
+            )
+            whole = (
+                held is not None
+                and held.evaluation == used.id
+                and await run_in_threadpool(is_whole, held)
+            )
+            return held, whole
+
+        def fits(held: Optional[FirstRows], whole: bool) -> bool:
+            return (
+                held is not None
+                and whole
+                and Origin(held.bundle, held.made.original_digest) == origin
+            )
+
+        async with self.lock_of(problem, stored):
             now = await run_in_threadpool(self.store.read, stored.id)
             open_theme(now, stored.revision)
-            found = await run_in_threadpool(
-                self.store.read_again, stored.id, problem
-            )
-            left = (
-                found is not None
-                and found.evaluation == evaluation.id
-                and await run_in_threadpool(is_whole, found)
-            )
-            if found and left:
-                before = Origin(found.bundle, found.made.original_digest)
-                if origin == before:
-                    return found
+            found, left = await read_held()
+            if fits(found, left):
+                return found
             settled = (origin, made.evaluation_digest)
             lost = evaluation.data is None or await run_in_threadpool(
                 is_changed, evaluation.data, made.evaluation_digest
             )
             if self.settled.get(problem) == settled and not lost:
                 return None
-            # 前に取り直して確定しなかった行は, もう使わない
-            await run_in_threadpool(self.store.clear_rows, stored.id)
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
                 problem, view, problem_data(view), origin, ids, retry
             )
+            # 取り分けている間に行が足されていれば, その記録から決め直す
+            if found != await run_in_threadpool(
+                self.store.again_held, stored.id, problem
+            ):
+                found, left = await read_held()
+                if fits(found, left):
+                    await self.discard(rows)
+                    return found
             if not lost and is_same_split(made, evaluation.added, rows):
                 await self.discard(rows)
                 self.settled[problem] = settled
+                # 取り直した行に足したことは, 答えを確定するまで伝える
+                if found and not tells_more(found, evaluation):
+                    await run_in_threadpool(self.store.drop_again, found)
+                    await run_in_threadpool(self.store.clear_rows, stored.id)
                 return None
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
-                    return await self.carry(found, rows, AGAIN_FILE)
-            await self.record(rows, AGAIN_FILE)
+                    return await self.carry(found, rows, stored.id)
+            rows = without_added(rows, found, evaluation)
+            await self.record(rows, found, stored.id)
+            # 前に取り直して確定しなかった行は, もう使わない
+            await run_in_threadpool(self.store.clear_rows, stored.id)
 
         return rows
 
@@ -829,7 +968,7 @@ class Firsts:
         return rows
 
     async def carry(
-        self, before: FirstRows, rows: FirstRows, name: str
+        self, before: FirstRows, rows: FirstRows, theme_id: Optional[str]
     ) -> FirstRows:
         """
         取り分け直しても同じ行だったときに, 後から行を足した記録を使い続ける関数
@@ -840,8 +979,8 @@ class Firsts:
             後から行を足した, 前の記録
         rows: FirstRows
             取り分け直した行. 使わずに消す
-        name: str
-            記録のファイルの名前
+        theme_id: Optional[str]
+            問題の付いた問いのあるテーマの識別子. まだテーマに付いていなければ None
 
         Returns
         ----------
@@ -853,19 +992,26 @@ class Firsts:
         Unmatched
             書けない場合. 前の記録は元のまま
         ThemeError
-            取り分けている間にテーマが消されていれば 404
+            取り分けている間に, テーマが消されていれば 404, 記録が替わっていれば 409
         """
         carried = before.model_copy(update={"bundle": rows.bundle})
         await self.discard(rows)
         try:
-            await run_in_threadpool(self.store.write_first, carried, name)
+            await run_in_threadpool(
+                self.store.write_first, carried, before, theme_id
+            )
         except OSError as error:
             LOGGER.warning("取り分けた行の記録を書けません: %s", error)
             raise Unmatched(UNFINISHED) from error
 
         return carried
 
-    async def record(self, rows: FirstRows, name: str) -> None:
+    async def record(
+        self,
+        rows: FirstRows,
+        before: Optional[FirstRows],
+        theme_id: Optional[str],
+    ) -> None:
         """
         取り分けた行が, どの問題のものかを書いておく関数
 
@@ -873,8 +1019,10 @@ class Firsts:
         ----------
         rows: FirstRows
             取り分けた行
-        name: str
-            記録のファイルの名前
+        before: Optional[FirstRows]
+            今ある記録. 無ければ None
+        theme_id: Optional[str]
+            問題の付いた問いのあるテーマの識別子. まだテーマに付いていなければ None
 
         Returns
         ----------
@@ -885,10 +1033,13 @@ class Firsts:
         Unmatched
             書けない場合. 行の表も消す
         ThemeError
-            取り分けている間にテーマが消されていれば 404. 行の表も消す
+            取り分けている間に, テーマが消されていれば 404, 記録が替わっていれば 409.
+            行の表も消す
         """
         try:
-            await run_in_threadpool(self.store.write_first, rows, name)
+            await run_in_threadpool(
+                self.store.write_first, rows, before, theme_id
+            )
         except BaseException as error:
             await self.discard(rows)
             if isinstance(error, OSError):
