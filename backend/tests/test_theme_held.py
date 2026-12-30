@@ -1391,6 +1391,41 @@ def test_folder_with_table(tmp_path: Path, tabled: bool) -> None:
     assert not (tmp_path / "out").exists()
 
 
+def test_prepared_folder(tmp_path: Path) -> None:
+    """
+    人が用意した評価のフォルダと同じ中身の画像も除き, そのフォルダが消えていれば, 除か
+    ずに理由を返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    whole, held = tmp_path / "whole", tmp_path / "held"
+    write_images(whole, range(24))
+    write_images(held, range(4))
+    now, evaluation = held_table(tmp_path, [["1", "0"]] * 20, [["2", "0"]])
+    changed = {"data": EvaluationData(source=str(held)), "set_aside": None}
+    evaluation = evaluation.model_copy(update=changed)
+    # 表に, フォルダの画像は入っていない
+    assert drop_rows(now, evaluation, None, tmp_path / "out") is None
+    now = now._replace(
+        data=EvaluationData(source=str(whole), loader="folder"),
+        digest=data_digest(str(whole)) or "",
+    )
+    cleared = drop_rows(now, evaluation, None, tmp_path / "out")
+    assert cleared is not None
+    assert (cleared.dropped, cleared.rest, cleared.unsure) == (4, 20, 0)
+    shutil.rmtree(held)
+    with pytest.raises(Undropped) as raised:
+        drop_rows(now, evaluation, None, tmp_path / "none")
+    assert raised.value.words == LOST_HELD.format("評価「来月の会員」")
+
+
 def test_refilled_folder(tmp_path: Path) -> None:
     """
     画像のフォルダを入れ直しても, 全ての評価に使う画像を知らせて, 除けることを確かめる

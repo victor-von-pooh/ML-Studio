@@ -266,6 +266,8 @@ export interface NumberRow {
 export interface LayerModel {
   /** 公開のモデルに渡したデータの種類 (分からなければ null) */
   kind: 'audio' | 'image' | 'text' | null
+  /** 公開の音声のモデルが受け取る, 1 秒あたりの点の数 (音声でないか, 分からなければ null) */
+  rate: number | null
   /** Hugging Face の名前か, 保存した場所 */
   name: string | null
   revision: string | null
@@ -300,6 +302,54 @@ export interface LayerSource {
   /** 測った側の知らせ (答えの限界に必ず残る) */
   notes: string[]
 }
+
+/** 前提の答えで選んだ層を指す値 (問題を作る API に送る) */
+export interface LayerStart {
+  /** 層を選んだ答えのある問い */
+  question: string
+  /** 測った結果の番号 */
+  measure: string
+  /** 選んだ層 (見ていた間に選び直されていたら, 作らずに断るために送る) */
+  layer: LayerPick
+}
+
+/** 問いの問題を始められる, 前提の答えで選んだ公開のモデルの層 */
+export interface StartLayer extends LayerStart {
+  model: LayerModel
+  /** 層を測ったデータ */
+  data: EvaluationData
+  /** モデルの層から読み取った, 答えの列 */
+  target: string
+}
+
+/** 選んだ層から問題を始めた記録 */
+export interface Begun extends LayerStart {
+  /** 層を選んだ答えの番号 (選んだ層が替わったのを見て認めたら, その答えの番号になる) */
+  conclusion: number
+  model: LayerModel
+  /** 層を測ったデータ */
+  data: EvaluationData
+  /** 層を測ったデータを問題に入れたか (前の問題のデータを引き継いだか, 入れられなければ false) */
+  placed: boolean
+  /** データを入れられなかった理由 (入れたか, その後で問題にデータが入れば null) */
+  left: string | null
+  /** モデルと層を, 問題の設定に書けなかったことと直し方 (書けていれば null) */
+  unset: string | null
+  /** モデルの雛形が, 今の問題の設定で, その層から組むものになるか (読めなければ null) */
+  used: boolean | null
+  /** データの分析の手順の下書きも, その層に合わせて作るか */
+  drafted: boolean
+  /** 層を使わない理由と, 使うために選ぶもの (`used` が false のときだけある) */
+  unused: string | null
+}
+
+/** 問題の設定に書いた層を, 今の問題の設定では使わないことの文 */
+export const unusedText = (unused: string): string =>
+  `モデルの名前と層の番号は、問題の設定に入れてありますが、${unused}`
+
+/** 層の呼び方 (「someone/speech の層 8」) */
+export const layerText = ({ model, layer }: Pick<StartLayer, 'model' | 'layer'>): string =>
+  `${model.name ?? ''} の${layer.name}`
 
 /** 答えの根拠にした数の表 */
 export interface Numbers {
@@ -395,8 +445,8 @@ export interface Conclusion {
 
 /** 見直しが必要な所 (問いの線など, 評価, 前提の問い) */
 export interface Mark {
-  /** compared は, 比べる相手にした, 直接の前提でない問い */
-  target: 'question' | 'evaluation' | 'premise' | 'compared'
+  /** compared は, 比べる相手にした, 直接の前提でない問い, begun は, 問題を始めた層を選んだ問い */
+  target: 'question' | 'evaluation' | 'premise' | 'compared' | 'begun'
   id: string
 }
 
@@ -447,6 +497,10 @@ export interface Question {
    * 答えた問いでは, `source` もこれも, その答えから足す次の問いのもの
    */
   start: ProblemStart | null
+  /** 問いの問題を始められる, 前提の答えで選んだ層 (近い問いから. もう問題があれば空) */
+  layers: StartLayer[]
+  /** 選んだ層から問題を始めた記録 (始めていなければ null) */
+  begun: Begun | null
   /** 問題を作ったときに渡したデータ (作っていなければ null) */
   passed: Passed | null
   premises: Premise[]
@@ -1195,6 +1249,30 @@ function lineChanges(
 const SETTLED_EVALUATION = '何で測るかが決まりました。'
 
 /**
+ * 問題を始めた層が, 今の答えの層と違うことの文
+ *
+ * @param theme - テーマ
+ * @param begun - 選んだ層から始めた記録
+ * @param id - 層を選んだ答えのある問い
+ */
+function begunChange(theme: Theme, begun: Begun | null, id: string): string {
+  const from = `この問いの問題は ${begun === null ? '選んだ層' : layerText(begun)} から始めましたが、`
+  const asked = theme.questions.find((item) => item.id === id)
+  const tables = tablesOf((asked && latestOf(asked)?.evidence) ?? [])
+  // 名前と層が同じでも, 配布元で重みが変わっていれば印が付く
+  const same = tables.some(
+    ({ source }) =>
+      begun !== null &&
+      source?.model.name === begun.model.name &&
+      source.layer?.name === begun.layer.name,
+  )
+  const name = questionNameOf(theme, id)
+  return same
+    ? `${from}${name}の今の答えの層は、モデルの重みの版が違います。`
+    : `${from}${name}の今の答えでは選んでいません。`
+}
+
+/**
  * 見直しが必要な問いの, 答えを確定した後に変わった所を文にする
  *
  * @param theme - テーマ
@@ -1209,6 +1287,7 @@ export function reviewTexts(theme: Theme, question: Question, names: ScreenNames
       return [`前提にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
     if (mark.target === 'compared')
       return [`比べる相手にした ${questionNameOf(theme, mark.id)}の答えが変わりました。`]
+    if (mark.target === 'begun') return [begunChange(theme, question.begun, mark.id)]
     if (basis === null) return []
     if (mark.target === 'question') return lineChanges(basis.question, question)
     const now = theme.evaluations.find((item) => item.id === mark.id)

@@ -200,6 +200,7 @@ def themes(tmp_path: Path) -> Themes:
         },
         {"layer": {"name": "8 層", "node": "head", "layer": None}},
         {"data": {"source": "a.csv", "loader": None, "options": None}},
+        {"model": {**SOURCE["model"], "kind": "audio", "rate": 16000}},
     ],
 )
 def test_layers_kept(themes: Themes, source: dict[str, Any]) -> None:
@@ -222,8 +223,16 @@ def test_layers_kept(themes: Themes, source: dict[str, Any]) -> None:
     theme = confirm(themes, theme, 0, [layers(source), baseline()])
     kept = [item["numbers"] for item in latest(theme)["evidence"]]
     asked: dict[str, Any] = {"origin": "layers"}
-    assert kept[0] == {**TABLE, **asked, "source": {**SOURCE, **source}}
-    assert kept[1] == baseline()["numbers"]
+    sent = [
+        {**TABLE, **asked, "source": {**SOURCE, **source}},
+        baseline()["numbers"],
+    ]
+    # 渡したデータの種類と, 音声の周波数は, 知らせなければ空で残る
+    unsaid = {"kind": None, "rate": None}
+    for item in sent:
+        made = item["source"]
+        item["source"] = {**made, "model": {**unsaid, **made["model"]}}
+    assert kept == sent
     record = yaml.safe_load(themes.file(theme).read_text(encoding="utf-8"))
     assert record["format_version"] == FORMAT_VERSION
 

@@ -15,7 +15,7 @@ import os
 import shutil
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -182,6 +182,88 @@ def raise_error(error: OSError) -> None:
     raise error
 
 
+# たどったフォルダの, 場所と, 中のファイルの名前と, 前にたどったフォルダを指していて入
+# らなかったフォルダの名前
+class Visited(NamedTuple):
+    place: Path
+    names: list[str]
+    repeated: list[str]
+
+
+def walk_folders(folder: Path) -> Iterator[Visited]:
+    """
+    フォルダの中のフォルダを, 1 度ずつたどる関数
+
+    データの分析の段階の読み込みも, 問題の設定の段階が問題に入れる写しも, リンクの先の
+    フォルダに入る. 入らないと, リンクの先にある評価用のファイルを見落とす. リンクが輪
+    になっていても終わるように, 読み込みと同じく, 実体が同じフォルダには 1 度だけ入る
+
+    Parameters
+    ----------
+    folder: Path
+        フォルダ
+
+    Yields
+    ----------
+    visited: Visited
+        名前が「.」で始まるものを除いた, 1 つのフォルダの中身
+
+    Raises
+    ----------
+    OSError
+        読めないフォルダがある場合
+    """
+    stat = folder.stat()
+    seen = {(stat.st_dev, stat.st_ino)}
+    for place, folders, names in os.walk(
+        folder, onerror=raise_error, followlinks=True
+    ):
+        inside: list[str] = []
+        repeated: list[str] = []
+        # (同じフォルダを 2 つの名前が指すとき, いつも同じほうに入るように並べる)
+        for name in sorted(folders):
+            if name.startswith("."):
+                continue
+            stat = Path(place, name).stat()
+            key = (stat.st_dev, stat.st_ino)
+            (repeated if key in seen else inside).append(name)
+            seen.add(key)
+        folders[:] = inside
+        files = [name for name in names if not name.startswith(".")]
+        yield Visited(Path(place), files, repeated)
+
+
+def find_repeated(folder: Path) -> Optional[str]:
+    """
+    フォルダの中から, 同じフォルダを 2 度目に指しているリンクを探す関数
+
+    読み込みは 1 度だけ読むのに, 問題に入れる写しは 2 度写すので, 件の数がそろわない
+
+    Parameters
+    ----------
+    folder: Path
+        フォルダ
+
+    Returns
+    ----------
+    name: Optional[str]
+        フォルダからの場所. 無いか, 読めなければ None
+    """
+    try:
+        name = next(
+            (
+                (place / name).relative_to(folder).as_posix()
+                for place, _, repeated in walk_folders(folder)
+                for name in repeated
+            ),
+            None,
+        )
+    except OSError:
+        return None
+
+    return name
+
+
 def list_entries(folder: Path) -> dict[str, Entry]:
     """
     フォルダの中のファイルを並べる関数
@@ -194,8 +276,7 @@ def list_entries(folder: Path) -> dict[str, Entry]:
     Returns
     ----------
     entries: dict[str, Entry]
-        フォルダからの場所 (「/」で区切ったもの) からファイルへの表. リンクの先の
-        フォルダには入らない
+        フォルダからの場所 (「/」で区切ったもの) からファイルへの表
 
     Raises
     ----------
@@ -203,11 +284,10 @@ def list_entries(folder: Path) -> dict[str, Entry]:
         読めないフォルダかファイルがある場合
     """
     entries = {}
-    for place, folders, names in os.walk(folder, onerror=raise_error):
-        folders[:] = [name for name in folders if not name.startswith(".")]
+    for place, names, _ in walk_folders(folder):
         for name in names:
-            path = Path(place, name)
-            if name.startswith(".") or not path.is_file():
+            path = place / name
+            if not path.is_file():
                 continue
             stat = path.stat()
             key = FileKey(

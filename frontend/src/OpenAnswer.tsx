@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { BeginField } from './BeginField'
 import { BackToLayers, LayersCard } from './LayersCard'
 import { LimitsField } from './LimitsField'
+import { beginOptions, chosenBegin, nextLayers, startBody } from './lib/begin'
 import { nameOf, useScreenNames } from './lib/names'
 import { isMeasured, premiseTables, tableLimits } from './lib/numbers'
 import {
@@ -25,7 +27,14 @@ import {
   type OpenForm,
   type OpenSent,
 } from './lib/openAnswer'
-import { latestOf, nextChoiceOf, themeChanges, type Question, type Theme } from './lib/themes'
+import {
+  latestOf,
+  nextChoiceOf,
+  themeChanges,
+  type LayerStart,
+  type Question,
+  type Theme,
+} from './lib/themes'
 import { NumbersFields, PremiseTablesView } from './Numbers'
 import {
   Alert,
@@ -44,6 +53,11 @@ import {
 // 問題を付けずに, 分かったことを書いて問いに答える欄. モデルを作る前の問い (今どうなっているかなど) に答えて,
 // 次の問いへ進めるようにする
 
+/** 作る問題の始まり方 (`layer` は, モデルを組む元にする層. 使わなければ null) */
+export interface Making {
+  layer: LayerStart | null
+}
+
 /** 送った後に出す知らせ */
 type Notice =
   { kind: 'changed'; texts: string[] } | { kind: 'failed'; message: string; conflict: boolean }
@@ -56,7 +70,7 @@ type Notice =
  * @param asking - 次の問いへ進むために開いたか (答えを直していなければ, 次の問いの欄だけを出す)
  * @param focuses - 開いたときに, 初めの欄へ focus を移すか
  * @param main - 画面の中で次に押すものか (塗りのボタンにする)
- * @param onSend - 送る (`makes` が真なら, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか. `onSaved`
+ * @param onSend - 送る (`making` があれば, 次の問いの問題も作る. `read` は, 名前の表を読めた上で書いたか. `onSaved`
  *   は, 答えを残せて画面を移る前に呼ぶ)
  * @param onClose - 欄を閉じる (`next` は足した次の問いの識別子. 足していなければ null)
  */
@@ -74,7 +88,12 @@ export function OpenAnswerForm({
   asking: boolean
   focuses: boolean
   main: boolean
-  onSend: (body: OpenBody, makes: boolean, read: boolean, onSaved: () => void) => Promise<OpenSent>
+  onSend: (
+    body: OpenBody,
+    making: Making | null,
+    read: boolean,
+    onSaved: () => void,
+  ) => Promise<OpenSent>
   onClose: (next: string | null) => void
 }) {
   const names = useScreenNames()
@@ -101,7 +120,11 @@ export function OpenAnswerForm({
   if (short && !same) setShort(false)
   const asks = form.nextText.trim() !== ''
   const measure = nextChoiceOf(question.next_choices, form.nextMeasure)
-  const making = makingText(theme, measure ?? question, '次の問い')
+  // 今の答えに付けた表で選んだ層も, 確定すると次の問いの前提になる
+  const layers = nextLayers(question, form.tables)
+  const options = beginOptions(theme, measure ?? question, layers)
+  const begin = chosenBegin(options, form.begin)
+  const making = makingText(theme, measure ?? question, '次の問い', begin?.layer, layers)
   // 引き継ぐ元の問題が全て消えていると, 問題は作れない
   const way = making === null ? 'question' : wayOf(form)
   const makes = asks && way === 'problem'
@@ -143,8 +166,11 @@ export function OpenAnswerForm({
     setBusy(true)
     setNotice(null)
     const body = openBody(question, form, texts)
-    const sent = await onSend(body, makes, names?.number_limits !== undefined, () =>
-      dropOpenDraft(theme, question, touched),
+    const sent = await onSend(
+      body,
+      makes ? { layer: startBody(begin) } : null,
+      names?.number_limits !== undefined,
+      () => dropOpenDraft(theme, question, touched),
     )
     setBusy(false)
     if (sent.status === 'saved') {
@@ -299,6 +325,14 @@ export function OpenAnswerForm({
                 value={way}
                 making={making}
                 onChange={(next) => change({ way: next })}
+              />
+            )}
+            {makes && (
+              <BeginField
+                options={options}
+                chosen={begin}
+                disabled={busy}
+                onChange={(next) => change({ begin: next })}
               />
             )}
           </>

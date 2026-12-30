@@ -750,7 +750,7 @@ def count_inside(
 def held_places(
     data: EvaluationData,
     used: EvaluationData,
-    made: SetAside,
+    made: Optional[SetAside],
     targets: Sequence[str],
 ) -> tuple[np.ndarray, int]:
     """
@@ -765,9 +765,9 @@ def held_places(
     data: EvaluationData
         調べる表
     used: EvaluationData
-        取り分けた評価に使う行の表
-    made: SetAside
-        取り分けた記録
+        評価に使う行の表
+    made: Optional[SetAside]
+        取り分けた記録. 人が用意した表を評価に使っていれば None
     targets: Sequence[str]
         正解の列の名前
 
@@ -776,7 +776,8 @@ def held_places(
     places: tuple[np.ndarray, int]
         行ごとの, 評価に使う行と同じかどうかと, 値が変わって残っているかもしれない, 評
         価に使う行の数. 評価に使う行が同じ中身のまま全て見つかるか, 前の問題に無い行が
-        無いか, 番号で見分けられれば 0
+        無いか, 番号で見分けられれば 0. 人が用意した表では, 見つからない行を, 値が変わ
+        ったせいとは言えないので 0
 
     Raises
     ----------
@@ -790,6 +791,8 @@ def held_places(
         raise ValueError("2 つの表の列が合いません。")
     count = len(now.rows.frame)
     same, held = match_rows(joint_table(now, taken), count)
+    if made is None:
+        return held, 0
     missing = len(taken.rows.frame) - int((same >= 0).sum())
     try:
         before = read_before(made, used, targets)

@@ -6,6 +6,7 @@
 返すたびに決める
 """
 
+import asyncio
 import functools
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Optional
@@ -17,6 +18,12 @@ from starlette.concurrency import run_in_threadpool
 
 from ml_studio.owned import shown_path
 from ml_studio.stages import StageError
+from ml_studio.theme_begin import (
+    Filled,
+    begun_view,
+    layer_starts,
+    read_filled,
+)
 from ml_studio.theme_kept import unkeepable_text
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
@@ -566,6 +573,35 @@ def is_other_choice(evaluation: Evaluation, used: Evaluation) -> bool:
     return other
 
 
+def can_remake(
+    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+) -> bool:
+    """
+    問いの今の問題を消したら, 同じ問いから問題を作り直せるかを返す関数
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+    names: Optional[Mapping[str, str]]
+        今ある問題の名前. 読めなければ None
+
+    Returns
+    ----------
+    again: bool
+        まだ答えておらず, 引き継ぐ元が残っているか, 引き継がずに作り直せれば True
+    """
+    known = known_problems(theme, names)
+    again = (
+        question.latest() is None
+        and problem_start(theme, question, known) is not None
+    )
+
+    return again
+
+
 def next_view(
     theme: Theme, question: Question, names: Optional[Mapping[str, str]]
 ) -> list[dict[str, Any]]:
@@ -670,7 +706,10 @@ def basis_view(
 
 
 def question_view(
-    theme: Theme, question: Question, names: Optional[Mapping[str, str]]
+    theme: Theme,
+    question: Question,
+    names: Optional[Mapping[str, str]],
+    filled: Mapping[str, Filled],
 ) -> dict[str, Any]:
     """
     問いを画面に返す形にする関数
@@ -683,6 +722,8 @@ def question_view(
         テーマの中の問い
     names: Optional[Mapping[str, str]]
         今ある問題の名前. 読めなければ None
+    filled: Mapping[str, Filled]
+        read_filled の値
 
     Returns
     ----------
@@ -690,8 +731,9 @@ def question_view(
         記録の項目 (画面で使わない held_digests は除く) に marks (見直しの印),
         unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
         None), unit (評価に使うデータの数え方), source, start, compares_with,
-        switched_from (source_view の値), next_choices (next_view の値) を足したも
-        の. problem は, 問いも根拠も引き継ぐモデルも残した中身も problem_view の値
+        switched_from (source_view の値), next_choices (next_view の値), layers
+        (layer_starts の値) を足したもの. problem は, 問いも根拠も引き継ぐモデルも残
+        した中身も problem_view の値, begun は begun_view の値
     """
     view = question.model_dump(mode="json", exclude={"held_digests"})
     view["passed"] = passed_view(theme, question)
@@ -699,6 +741,9 @@ def question_view(
     view["problem"] = problem_view(question.problem, names)
     view.update(source_view(theme, question, names))
     view["next_choices"] = next_view(theme, question, names)
+    view["layers"] = layer_starts(theme, question, names)
+    again = can_remake(theme, question, names)
+    view["begun"] = begun_view(question, filled, again)
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -718,7 +763,9 @@ def question_view(
 
 
 def theme_view(
-    stored: StoredTheme, names: Optional[Mapping[str, str]]
+    stored: StoredTheme,
+    names: Optional[Mapping[str, str]],
+    filled: Mapping[str, Filled],
 ) -> dict[str, Any]:
     """
     テーマを画面に返す形にする関数
@@ -729,6 +776,8 @@ def theme_view(
         テーマ
     names: Optional[Mapping[str, str]]
         今ある問題の名前. 読めなければ None
+    filled: Mapping[str, Filled]
+        read_filled の値
 
     Returns
     ----------
@@ -770,7 +819,8 @@ def theme_view(
             item.model_dump(mode="json") for item in theme.evaluations
         ],
         "questions": [
-            question_view(theme, item, names) for item in theme.questions
+            question_view(theme, item, names, filled)
+            for item in theme.questions
         ],
         "units": {
             item.id: evaluation_unit(item) for item in theme.evaluations
@@ -781,7 +831,9 @@ def theme_view(
 
 
 def theme_links(
-    items: list[StoredTheme], names: Mapping[str, str]
+    items: list[StoredTheme],
+    names: Mapping[str, str],
+    filled: Mapping[str, Filled],
 ) -> dict[str, dict[str, Any]]:
     """
     テーマに付いている問題ごとに, ホームと問題のページに出す値をまとめる関数
@@ -792,6 +844,8 @@ def theme_links(
         テーマ (読めないテーマは飛ばす)
     names: Mapping[str, str]
         今ある問題の名前
+    filled: Mapping[str, Filled]
+        全てのテーマの read_filled の値を合わせたもの
 
     Returns
     ----------
@@ -804,7 +858,8 @@ def theme_links(
         (問題を作ったときに渡したデータの記録. 無ければ None), unit (そのデータ
         の数え方), uncarried (前の問題で選んだモデルの定義を引き継げなかったか),
         uncarried_settings (段階が答えずに, そのモデルの学習の設定を渡せなかった
-        か), policy (推論の結果でなく, 学習した方策から答える問いか) への表
+        か), begun (begun_view の値), policy (推論の結果でなく, 学習した方策から答え
+        る問いか) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -837,6 +892,9 @@ def theme_links(
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
                 "uncarried_settings": question.uncarried_settings,
+                "begun": begun_view(
+                    question, filled, can_remake(theme, question, names)
+                ),
                 "next": {
                     "question": after[0].id,
                     "text": after[0].text,
@@ -849,6 +907,42 @@ def theme_links(
             }
 
     return links
+
+
+async def read_all_filled(
+    problems: ThemeProblems,
+    items: list[StoredTheme],
+    names: Optional[Collection[str]],
+) -> dict[str, Filled]:
+    """
+    選んだ層から始めたときに入れられなかったものが, その後で入ったかを, 全てのテーマで
+    読む関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        テーマに付く問題を読み書きするもの
+    items: list[StoredTheme]
+        テーマ (読めないテーマは飛ばす)
+    names: Optional[Collection[str]]
+        今ある問題の識別子. 読めなければ None
+
+    Returns
+    ----------
+    filled: dict[str, Filled]
+        read_filled の値を合わせたもの (1 つの問題は, 1 つの問いだけに付く)
+    """
+    stages = problems.owner.for_request(problems.seconds)
+    found = await asyncio.gather(
+        *(
+            read_filled(stages, item.theme, names)
+            for item in items
+            if item.theme
+        )
+    )
+    filled = {key: value for one in found for key, value in one.items()}
+
+    return filled
 
 
 async def read_views(
@@ -877,7 +971,8 @@ async def read_views(
             names = await problems.names()
         except StageError:
             names = None
-    views = [theme_view(item, names) for item in items]
+    filled = await read_all_filled(problems, items, names)
+    views = [theme_view(item, names, filled) for item in items]
 
     return views
 

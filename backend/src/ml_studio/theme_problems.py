@@ -34,6 +34,8 @@ from ml_studio.theme_pairs import sent_options
 from ml_studio.theme_records import (
     NEW_EVALUATION,
     EvaluationData,
+    LayerModel,
+    LayerPick,
     Question,
     Theme,
     ancestors,
@@ -74,10 +76,39 @@ THEME_ONLY = (
     "uncarried",
     "uncarried_settings",
     "inherited",
+    "begun",
     "episodes",
     "started",
     "reused",
 )
+
+
+def layer_base(model: LayerModel, layer: LayerPick) -> dict[str, Any]:
+    """
+    公開のモデルと層を, 問題の設定に書く, 元にする公開のモデルの形にする関数
+
+    Parameters
+    ----------
+    model: LayerModel
+        公開のモデル
+    layer: LayerPick
+        選んだ層
+
+    Returns
+    ----------
+    base: dict[str, Any]
+        kind, name, revision, layer, rate. 決まっていない項目は None. 測ったときと同じ重み
+        を読むように, revision は, 分かっていれば変更の番号にする
+    """
+    base = {
+        "kind": model.kind,
+        "name": model.name,
+        "revision": model.commit or model.revision,
+        "layer": layer.layer,
+        "rate": model.rate if model.kind == "audio" else None,
+    }
+
+    return base
 
 
 def problem_name(question: Question) -> str:
@@ -168,7 +199,8 @@ def problem_start(
     (asked_evaluation). 引き継ぐ評価が無いか, 問題が 1 つも作られていなければ, 新しい
     問題を作る. 答えた後に問題を外した問いも, 作られたことがあるとみなす. 新しい問題に
     は, 評価に使う行を除かずに入れられるため. 別のものを測ると選んでいれば, 評価は決め
-    ずに, 前提の問題から始める
+    ずに, 前提の問題から始める. 選んだ層から, 引き継がずに始めた問題が, 答える前に消え
+    た問いでは, 引き継ぐ元が無くても, 同じように新しい問題を作り直せる
 
     Parameters
     ----------
@@ -197,7 +229,13 @@ def problem_start(
     inherited = renewed_inherited(theme, question, names)
     fresh = question.model_copy(update={"inherited": inherited})
     source = source_problem(theme, fresh, names)
-    start = Start(source, evaluation) if source is not None else None
+    again = (
+        question.begun is not None
+        and question.begun.is_blank()
+        and question.latest() is None
+    )
+    fits = source is not None or again
+    start = Start(source, evaluation) if fits else None
 
     return start
 
@@ -491,6 +529,68 @@ class ThemeProblems:
             raise StageError("problem")
 
         return problem
+
+    async def place_data(self, problem: str, data: EvaluationData) -> None:
+        """
+        問題に, データを入れる関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        data: EvaluationData
+            データの場所と読み方
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            データを読めない場合と, 段階が答えない場合
+        """
+        stages = self.owner.for_request(MAKE_SECONDS)
+        await stages.post(
+            "problem",
+            f"/problems/{problem}/data",
+            {"path": data.source, "options": sent_options(data)},
+            timeout=MAKE_SECONDS,
+        )
+
+    async def write_base(
+        self, problem: str, model: LayerModel, layer: LayerPick
+    ) -> None:
+        """
+        元にする公開のモデルと層を, 問題の設定に書く関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        model: LayerModel
+            公開のモデル
+        layer: LayerPick
+            選んだ層
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        StageError
+            段階が受け取らないか, 答えない場合
+        """
+        base = {
+            key: value
+            for key, value in layer_base(model, layer).items()
+            if value is not None
+        }
+        stages = self.owner.for_request(self.seconds)
+        await stages.put(
+            "problem", f"/problems/{problem}/base", {"base": base}
+        )
 
     async def carried_files(self, source: str, problem: str) -> dict[str, str]:
         """

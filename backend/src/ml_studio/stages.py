@@ -123,6 +123,7 @@ THEME_CALLS: list[tuple[Optional[str], str, re.Pattern[str]]] = [
     ("problem", "POST", re.compile(r"/problems")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/next")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/theme")),
+    ("problem", "PUT", re.compile(rf"/problems/{_ID}/base")),
     ("problem", "POST", re.compile(rf"/problems/{_ID}/data")),
     ("problem", "PUT", re.compile(rf"/problems/{_ID}/answers")),
     ("problem", "DELETE", re.compile(rf"/problems/{_ID}")),
@@ -211,7 +212,7 @@ class StageError(Exception):
         super().__init__(stage)
         self.stage = stage
         self.status = status
-        # 段階が返した文 (上限の文を通すためだけに持ち, 他は載せない)
+        # 段階が返した文 (画面の文に添えると決めた所でだけ使い, 他は載せない)
         self.detail = detail
         # 時間内に返事が無かったか (すぐに失敗したなら偽)
         self.late = late

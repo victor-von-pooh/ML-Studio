@@ -171,6 +171,7 @@ def result(**extra: Any) -> dict[str, Any]:
         "classes": None,
         "commit": "c0ffee1234567",
         "data_kind": "audio",
+        "rate": 16000,
         "metric": {"name": "mae", "better": "lower", "form": "ratio"},
         "layers": [layer(0, 40), layer(8, 12.5), layer(12, 13)],
         "untrained": [
@@ -643,6 +644,7 @@ def test_tables(themes: Measuring) -> None:
         "id": KEY,
         "model": {
             "kind": "audio",
+            "rate": 16000,
             "name": "someone/speech",
             "revision": "main",
             "commit": "c0ffee1234567",
@@ -737,6 +739,7 @@ def test_table_words(themes: Measuring) -> None:
     }
     assert main["source"]["model"] == {
         "kind": None,
+        "rate": None,
         "name": None,
         "revision": None,
         "commit": None,
@@ -973,6 +976,13 @@ def test_long_words(themes: Measuring) -> None:
         ),
         (
             {"state": "done", "result": result(even=["9"])},
+            "lost",
+            BROKEN_RESULT,
+        ),
+        # 受け取る周波数が正の整数でない結果
+        ({"state": "done", "result": result(rate=0)}, "lost", BROKEN_RESULT),
+        (
+            {"state": "done", "result": result(rate=16000.5)},
             "lost",
             BROKEN_RESULT,
         ),

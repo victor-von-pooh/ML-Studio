@@ -34,6 +34,7 @@ from ml_studio.theme_pairs import (
     pair_of,
     place_data,
     read_problem,
+    repeated_place,
 )
 from ml_studio.theme_problems import ThemeProblems
 from ml_studio.theme_records import (
@@ -261,6 +262,36 @@ def held_evaluations(
     return held
 
 
+def every_evaluation(theme: Theme) -> list[Evaluation]:
+    """
+    テーマの評価のうち, 使う行の表かフォルダのあるものを全て集める関数
+
+    前の問題から引き継がないデータは, 人が用意した評価のデータと同じこともあるので, 取
+    り分けた記録の無い評価も入れる
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+
+    Returns
+    ----------
+    held: list[Evaluation]
+        行を取り分けた評価 (held_evaluations の値) と, 人が用意した表かフォルダを使う評
+        価. 方策を動かす評価のデータは環境なので入れない
+    """
+    own = [
+        item
+        for item in theme.evaluations
+        if item.set_aside is None
+        and item.data is not None
+        and not item.runs_policies()
+    ]
+    held = [*held_evaluations(theme, None), *own]
+
+    return held
+
+
 def drop_folder(
     rows: ProblemRows, used: EvaluationData, place: Path
 ) -> Optional[Cleared]:
@@ -287,8 +318,8 @@ def drop_folder(
     OSError
         読めないか, 書けない場合
     ValueError
-        直下に表のあるフォルダで, 表の行を分けられない場合と, 画像と領域の組を作れない
-        場合
+        直下に表のあるフォルダで, 表の行を分けられない場合と, 同じフォルダを 2 度指す
+        リンクがある場合と, 画像と領域の組を作れない場合
     """
     data, held, pair = rows.data, data_items(used), pair_of(rows.data)
     contents = (
@@ -302,6 +333,10 @@ def drop_folder(
     # (組のフォルダの直下の表は, 学習に使わないので読まない)
     if pair is None and any(map(is_root_table, contents)):
         raise ValueError("直下の表の行を分けられません。")
+    repeated = repeated_place(data)
+    if repeated is not None:
+        # (片方の名前だけを置くと, もう片方のクラスが消える)
+        raise ValueError(f"同じフォルダを 2 度指しています: {repeated}")
     inside = [digest in held for digest in digests]
     dropped, left = sum(inside), len(inside) - sum(inside)
     if left < MIN_REST:
@@ -321,7 +356,10 @@ def drop_folder(
 
 
 def drop_table(
-    rows: ProblemRows, used: EvaluationData, made: SetAside, place: Path
+    rows: ProblemRows,
+    used: EvaluationData,
+    made: Optional[SetAside],
+    place: Path,
 ) -> Optional[Cleared]:
     """
     表のデータから, 評価に使う行と同じ行を全て除く関数
@@ -331,9 +369,9 @@ def drop_table(
     rows: ProblemRows
         データ
     used: EvaluationData
-        取り分けた評価に使う行の表
-    made: SetAside
-        取り分けた記録
+        評価に使う行の表
+    made: Optional[SetAside]
+        取り分けた記録. 人が用意した表を評価に使っていれば None
     place: Path
         書くフォルダ (まだ無いもの)
 
@@ -377,7 +415,7 @@ def drop_table(
 
 
 def drop_rows(
-    rows: ProblemRows, item: Evaluation, made: SetAside, place: Path
+    rows: ProblemRows, item: Evaluation, made: Optional[SetAside], place: Path
 ) -> Optional[Cleared]:
     """
     データから, 1 つの評価に使う行を全て除く関数
@@ -387,9 +425,9 @@ def drop_rows(
     rows: ProblemRows
         データ
     item: Evaluation
-        行を取り分けた評価
-    made: SetAside
-        その記録
+        評価
+    made: Optional[SetAside]
+        行を取り分けた記録. 人が用意した表かフォルダを評価に使っていれば None
     place: Path
         書くフォルダ (まだ無いもの)
 
@@ -403,13 +441,13 @@ def drop_rows(
     Undropped
         除けないか, 除くと学習に使える行が残らない場合
     """
-    used, name = item.data, named(item)
-    unit = data_unit(used)
+    used, name, unit = item.data, named(item), evaluation_unit(item)
     if used is None:
         return None
     cleared = None
     if (
-        rows.digest == made.original_digest
+        made is not None
+        and rows.digest == made.original_digest
         and same_reading(rows.data, made.original)
         and data_digest(made.rest.source, made.rest.options)
         == made.rest_digest
@@ -426,10 +464,15 @@ def drop_rows(
             is_folder(rows.data.source),
             is_folder(used.source) or unit != ROWS,
         ]
-        if folders[0] != folders[1]:
+        digest = data_digest(used.source, used.options)
+        # 人が用意したデータは, 消えていると, 表とフォルダのどちらだったか分からない
+        known = made is not None or digest is not None
+        if folders[0] != folders[1] and known:
             # 表とフォルダに, 同じ件は無い
             return None
-        if data_digest(used.source, used.options) != made.evaluation_digest:
+        if digest is None or (
+            made is not None and digest != made.evaluation_digest
+        ):
             raise Undropped(worded(LOST_HELD, unit).format(name))
         try:
             cleared = (
@@ -625,6 +668,7 @@ async def clear_held(
     rows: ProblemRows,
     cleared: Optional[Cleared] = None,
     doubts: Optional[list[str]] = None,
+    strict: bool = False,
 ) -> tuple[Optional[Cleared], list[str]]:
     """
     データから, 渡した評価に使う行を全て除く関数
@@ -636,7 +680,7 @@ async def clear_held(
     theme: Theme
         テーマ
     held: list[Evaluation]
-        行を取り分けた評価 (held_evaluations の値)
+        評価 (held_evaluations か every_evaluation の値)
     rows: ProblemRows
         データ
     cleared: Optional[Cleared] = None
@@ -644,12 +688,19 @@ async def clear_held(
     doubts: Optional[list[str]] = None
         渡せば, 同じ行が見つかったのではなく, 入っているかを見分けられないだけの理由を,
         返す代わりにここへ足す
+    strict: bool = False
+        除けない評価が 1 つでもあれば, 理由を返す代わりに止めるか
 
     Returns
     ----------
     found: tuple[Optional[Cleared], list[str]]
         除いた後のデータ (除く行が無ければ, 渡した cleared. dropped と others は全ての評
         価の合計) と, 除けなかったか, 除けたと言い切れない理由
+
+    Raises
+    ----------
+    Undropped
+        strict で, 除けない評価がある場合. 途中まで書いた残りの行は消す
     """
     rows = cleared.rows if cleared else rows
     reasons: list[str] = []
@@ -661,8 +712,8 @@ async def clear_held(
             (
                 item
                 for item in held
-                if item.set_aside
-                and not is_clear(theme, item.set_aside, rows.digest)
+                if item.set_aside is None
+                or not is_clear(theme, item.set_aside, rows.digest)
             ),
             key=lambda item: (
                 item.set_aside is None
@@ -672,14 +723,16 @@ async def clear_held(
         if not held:
             break
         item, *held = held
-        if item.set_aside is None:
-            continue
         place = store.rows_place(theme.id, WRITING_PREFIX)
         try:
             taken = await run_in_threadpool(
                 drop_rows, rows, item, item.set_aside, place
             )
         except Undropped as error:
+            if strict:
+                if cleared is not None:
+                    await run_in_threadpool(drop_written, cleared)
+                raise
             (reasons if error.found else doubts).append(error.words)
             continue
         if taken is None:

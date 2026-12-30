@@ -11,6 +11,7 @@ import type {
   Numbers,
   NumbersEvidence,
   Question,
+  StartLayer,
   Theme,
 } from '../lib/themes'
 
@@ -149,6 +150,7 @@ export const layerSourceOf = (changed: Partial<LayerSource> = {}): LayerSource =
   id: 'a'.repeat(32),
   model: {
     kind: 'audio',
+    rate: 16000,
     name: 'someone/speech',
     revision: 'main',
     commit: 'c0ffee1234567',
@@ -163,6 +165,12 @@ export const layerSourceOf = (changed: Partial<LayerSource> = {}): LayerSource =
   notes: ['公開のモデルが何で学習したかは分かりません。', '2 個の層から選びました。'],
   ...changed,
 })
+
+/** 1 つ目の問いの答えで選んだ, 次の問いの問題を始められる層 */
+export const startLayerOf = (changed: Partial<StartLayer> = {}): StartLayer => {
+  const { id, model, layer, data, target } = layerSourceOf()
+  return { question: FIRST, measure: id, model, layer: layer!, data, target, ...changed }
+}
 
 /** 層ごとに測った数の表 */
 export const layersOf = (
@@ -266,6 +274,8 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   next_choices: [newChoiceOf()],
   source: null,
   start: null,
+  layers: [],
+  begun: null,
   passed: null,
   premises: [],
   kept: null,

@@ -607,6 +607,7 @@ describe('数の表を見る', () => {
     expect(show(tableOf())).toEqual(['manual'])
     const model = {
       kind: null,
+      rate: null,
       name: '/models/a',
       revision: null,
       commit: null,

@@ -77,6 +77,26 @@ def data_unit(data: Optional[EvaluationData]) -> str:
     return unit
 
 
+def written_unit(data: EvaluationData) -> str:
+    """
+    使う人が場所だけを書いたデータも含めて, 数えるときの呼び方を返す関数
+
+    Parameters
+    ----------
+    data: EvaluationData
+        データ
+
+    Returns
+    ----------
+    unit: str
+        data_unit の値. 読み方が書いていなければ, フォルダがあれば「件」
+    """
+    typed = data.loader is None and is_folder(data.source)
+    unit = ITEMS if typed else data_unit(data)
+
+    return unit
+
+
 def evaluation_unit(evaluation: Optional[Evaluation]) -> str:
     """
     評価に使うデータを数えるときの呼び方を返す関数
@@ -94,9 +114,8 @@ def evaluation_unit(evaluation: Optional[Evaluation]) -> str:
     """
     if evaluation is None or evaluation.data is None:
         return ROWS
-    data = evaluation.data
-    typed = data.loader is None and evaluation.method == "fixed"
-    unit = ITEMS if typed and is_folder(data.source) else data_unit(data)
+    fixed = evaluation.method == "fixed"
+    unit = (written_unit if fixed else data_unit)(evaluation.data)
 
     return unit
 
@@ -170,9 +189,14 @@ def passed_unit(theme: Theme, question: Question) -> str:
     ----------
     unit: str
         除いたデータの data_unit の値. 記録が無ければ evaluation_unit の値. 評価がまだ
-        決まっていない問いでは, モデルを作って答えた一番近い前の問いの評価のもの
+        決まっていない問いでは, モデルを作って答えた一番近い前の問いの評価のもの. 層を
+        測ったデータを入れて始めた問題では, そのデータのもの
     """
     digest = question.passed.evaluation_digest if question.passed else None
+    begun = question.begun
+    if digest is None and begun is not None and begun.placed:
+        # 除いたのは, 選んだ層を測ったデータから
+        return written_unit(begun.data)
     used = theme.evaluation(question.evaluation)
     nearest = nearest_question(theme, question) if used is None else None
     if nearest is not None:

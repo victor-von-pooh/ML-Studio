@@ -1231,7 +1231,7 @@ def test_older_records(choosing: Choosing, version: int) -> None:
     (theme,) = choosing.themes()
 
     def older(record: dict[str, Any]) -> None:
-        assert record["format_version"] == FORMAT_VERSION == 16
+        assert record["format_version"] == FORMAT_VERSION
         record["format_version"] = version
         past = [
             item["basis"]["evaluation"]
