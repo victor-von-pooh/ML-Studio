@@ -967,7 +967,12 @@ def test_replaced_against_current() -> None:
         "limits": [],
     }
 
-    def answer_of(gap: dict[str, Any], side: str = "reached") -> Any:
+    def answer_of(
+        gap: dict[str, Any],
+        side: str = "reached",
+        reason: str = BEATS_CURRENT,
+        line: Optional[float] = None,
+    ) -> Any:
         """今のやり方との差を渡して, 決め直した答えを返す関数"""
         reply: dict[str, Any] = {
             "measurement": {
@@ -985,9 +990,9 @@ def test_replaced_against_current() -> None:
                 "replaced": True,
                 "current": gap,
             },
-            "answer": good,
+            "answer": {**good, "reasons": [reason]},
         }
-        return careful_reply(reply)["answer"]
+        return careful_reply(reply, line)["answer"]
 
     # 差を求められなければ, 理由か, もう一度測ることを伝える
     unknown = {"side": None, "better": None, "reason": None}
@@ -1003,6 +1008,12 @@ def test_replaced_against_current() -> None:
     assert answer_of(near)["level"] == "good"
     found = answer_of(near, "unsure")
     assert found["level"] == "unclear" and found["limits"] == []
+    # 線で決めた答えでは, 今のやり方との差ではなく, 相手の幅が線をまたぐかで決める
+    for line, limits in ((0.25, [SIMPLE_UNSURE]), (0.5, [])):
+        found = answer_of(near, reason=REACHED, line=line)
+        assert found["limits"] == limits
+    # 今のやり方より良いと言えていない答えには足さない
+    assert answer_of(near, reason="ほかの理由。")["limits"] == []
 
 
 def test_careful_choice() -> None:
