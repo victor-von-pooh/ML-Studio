@@ -24,6 +24,15 @@ ML-Fathom/ML-Quest/src/ml_quest/contract.py: 学ぶ水準の数: ML-Quest は ML
 ML-Fathom/ML-Quest/src/ml_quest/contract.py: チャンネル数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #476 の雑音の除去の部品の幅 channels)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 学ぶ水準の数: ML-Quest は ML-ModelControl に依存できない. test_names が ARG_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
 ML-Fathom/ML-Quest/src/ml_quest/frames.py: 表の 1 行: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が ENTRY_KIND_NAMES と同じことを確かめる (ML-Quest #406 で足したテスト. d186e2b から入る)
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの画像の前処理: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの tokenizer でトークン化: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: リサンプリング: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 画像のリサイズ: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 既製のモデルの名前: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: 標本化の周波数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/base_model.py: モデルのリビジョン: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの統一: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 既製のモデルの特徴の抽出: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が STEP_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: 長さの秒数: ML-EDA はオプションの依存なので, ML-Quest の本体から import できない. test_names が PARAM_NAMES と同じことを確かめる (ML-Quest #474 で足したテスト. 05bc432 から入る)
@@ -115,6 +124,8 @@ ML-Provide/frontend/src/lib/compare.ts: まとめる列: 結果の決まりの g
 ML-Fathom/frontend/src/lib/targetSteps.ts: チャンネル数: 書き出したデータセットの正解の音声のチャンネル数の行の名前で, 雛形の引数 channels ではない (ML-Fathom は ML-ModelControl を持たない)
 ML-Provide/ML-Inference/src/ml_inference/arrayinput.py: 正解の配列: 渡したデータに入っている正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Provide/ML-Inference/src/ml_inference/uneven.py: 入力の配列: 渡したデータの入力の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
+ML-Provide/frontend/src/lib/arrays.ts: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
 frontend/src/HeldRows.tsx: 次にすること: 学習の前に評価用の行を除くことを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない

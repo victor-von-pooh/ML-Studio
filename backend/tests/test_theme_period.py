@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
+from ml_quest.conclusion import REACHED, SIMPLE_NEAR
 from ml_quest.verdict import MIN_METRIC_ROWS
 
 from ml_studio.theme_period import (
@@ -124,6 +125,39 @@ def with_period(reply: dict[str, Any], **changed: Any) -> dict[str, Any]:
     period = {**reply["gap"]["period"], **changed}
 
     return {**reply, "gap": {**reply["gap"], "period": period}}
+
+
+def test_short_period() -> None:
+    """
+    簡単なやり方のために「条件付き」になった答えでも, 期間が短いことを, 推論の段階と
+    同じ文で限界に残すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    limits = FOUND["answers"]["usable"]["limits"]
+    simple = FOUND["reply"]["simple"]["measurement"]["metrics"][0]
+    near = {
+        **FOUND["answers"]["usable"],
+        "level": "unclear",
+        "reasons": [REACHED, SIMPLE_NEAR],
+        "limits": [],
+    }
+    line = simple["value"] * 1.01
+    found = careful_reply(reply_of(answer=near), line)["answer"]
+    assert found["level"] == "unclear"
+    assert limits and found["limits"] == limits
+
+    # 足りていれば書かない
+    enough = json.loads(json.dumps(reply_of(answer=near)))
+    for entry in enough["measurement"]["metrics"]:
+        entry["groups"] = MIN_METRIC_ROWS
+    assert careful_reply(enough, line)["answer"]["limits"] == []
 
 
 def test_report() -> None:

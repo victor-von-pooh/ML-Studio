@@ -2,9 +2,14 @@ from typing import Any, Optional
 
 import pytest
 from ml_quest.conclusion import (
+    BEATS_CURRENT,
     NOT_CHECKED,
     REACHED,
     SIMPLE_ABSENT,
+    SIMPLE_BEATS_CURRENT,
+    SIMPLE_NEAR,
+    SIMPLE_NEAR_CURRENT,
+    SIMPLE_REACHED,
     SIMPLE_UNCHECKED,
     SIMPLE_UNSURE,
 )
@@ -22,6 +27,9 @@ from ml_studio.theme_reports import (
     NO_GAP,
     PREVIOUS_LEARNED,
     SHARED_DOUBT,
+    SIMPLE_NEXT,
+    STRICT_LINE,
+    STRICTER_LINE,
     UNCHECKED_ANSWER,
     UNCHECKED_CHOICE,
     UNCOMPARED,
@@ -38,6 +46,7 @@ from ml_studio.theme_reports import (
     untested_dropped,
 )
 from ml_studio.theme_rivals import EDGE_KEY
+from ml_studio.theme_widths import PLAIN_KEY
 
 # 測る項目
 ACCURACY = {"name": "accuracy", "form": "rate", "better": "higher"}
@@ -702,7 +711,10 @@ def test_careful_reply() -> None:
         ("mae", False, None, bad, bad),
         ("mae", False, None, None, None),
     ):
-        metric = {"name": name, "better": "lower", "low": 8.0, "high": 9.0}
+        metric = {
+            **{"name": name, "form": "ratio", "better": "lower"},
+            **{"low": 8.0, "high": 9.0, "count": 60, "groups": 60},
+        }
         reply = {
             "measurement": {
                 "learned_checked": checked,
@@ -770,12 +782,95 @@ def test_restored_answer() -> None:
         assert found["level"] == "good" and found["reasons"] == [REACHED]
         assert found["limits"] == limits
 
-    # 割合でない守る線を数えた件が少なければ, 条件付きまで
-    short = {**guard, "form": "mean"}
-    measurement = {**reply["measurement"], "metrics": [main, short]}
-    found = careful_reply({**reply, "measurement": measurement}, 0.5)
-    assert found["answer"]["level"] == "unclear"
-    assert "20 行と少ない" in found["answer"]["limits"][-1]
+    # 替えた相手の値が線に届いていれば, 幅が線をまたいでいても条件付きまで. 幅で変わ
+    # るのは文だけ
+    for line, words in (
+        (0.2, SIMPLE_NEAR),
+        (0.15, SIMPLE_NEAR),
+        (0.05, SIMPLE_REACHED),
+    ):
+        found = careful_reply(reply, line)["answer"]
+        assert found["level"] == "unclear" and found["label"] == "条件付き"
+        assert found["reasons"] == [REACHED, words + SIMPLE_NEXT[words]]
+        assert found["limits"] == ["別。"]
+
+    # 並べたモデルの数に合わせて広げた幅があっても, やり方は選んでいないので, 広げる
+    # 前の幅で見る
+    wide = {**rival, "low": 0.0, "high": 0.4, PLAIN_KEY: [0.1, 0.3]}
+    simple: dict[str, Any] = {"measurement": {"metrics": [wide]}}
+    found = careful_reply({**reply, "simple": simple}, 0.05)["answer"]
+    assert SIMPLE_REACHED in found["reasons"][-1]
+
+    # 元の相手のための文は, どれも残さない
+    for words in (
+        SIMPLE_REACHED,
+        SIMPLE_NEAR,
+        SIMPLE_BEATS_CURRENT,
+        SIMPLE_NEAR_CURRENT,
+    ):
+        before = {**alone, "reasons": [REACHED, words]}
+        found = careful_reply({**reply, "answer": before}, 0.5)["answer"]
+        assert found["level"] == "good" and found["reasons"] == [REACHED]
+
+    # 相手を替えなかったときは, 次にすることを足す. 届くかもしれないとだけ言われて, 差
+    # もはっきりしなければ, 差の理由に替える
+    subject = {"kind": "simple", "name": "常に「no」を返すモデル"}
+    simple = {"measurement": {"metrics": [rival], "subject": subject}}
+    even = EVEN_SIMPLE.format(subject["name"])
+    behind = BEHIND_SIMPLE.format(subject["name"])
+    for own, words, then, unsure in (
+        (0.15, SIMPLE_NEAR, STRICTER_LINE, even),
+        (0.05, SIMPLE_REACHED, STRICTER_LINE, None),
+        (None, SIMPLE_NEAR_CURRENT, STRICT_LINE, even),
+        (None, SIMPLE_BEATS_CURRENT, STRICT_LINE, None),
+    ):
+        before, same = REACHED if own else BEATS_CURRENT, words + then
+        for side, told in (
+            ("reached", same),
+            ("unsure", unsure or same),
+            # 簡単なやり方のほうが良ければ, 線を直すようには言わない
+            ("missed", behind),
+        ):
+            edge = {"side": side, "reason": None, "replaced": False}
+            answer = {**alone, "reasons": [before, words]}
+            seen = {"simple": simple, EDGE_KEY: edge, "answer": answer}
+            found = careful_reply({**reply, **seen}, own)["answer"]
+            assert found["level"] == "unclear"
+            assert found["reasons"] == [before, told]
+            # ほかの理由と重なっても, 消えない
+            both = {**reply, **seen, "shared_groups": True}
+            found = careful_reply(both, own)["answer"]
+            more = told.replace("ただし", "また", 1)
+            assert found["reasons"] == [before, SHARED_DOUBT, more]
+
+    # 割合でない項目を数えた件が少なければ, 条件付きまで. 線が無ければ, 今のやり方を
+    # 測れた件を数える
+    enough = {**main, "form": "mean", "count": 60, "groups": 60}
+    short = {**enough, "count": 20, "groups": 20}
+    for own, first, second, current, few in (
+        (0.5, enough, {**guard, **short, "line": 0.5}, None, True),
+        (0.5, short, guard, enough, True),
+        (0.5, enough, guard, short, False),
+        (None, enough, guard, short, True),
+        (None, short, guard, enough, False),
+    ):
+        told = [BEATS_CURRENT, SIMPLE_NEAR_CURRENT]
+        if own is not None:
+            told = [REACHED, SIMPLE_UNCHECKED]
+        seen = {
+            "measurement": {
+                **reply["measurement"],
+                "metrics": [first, second],
+            },
+            "current": {
+                "measurement": {"metrics": [current]} if current else None
+            },
+            "answer": {**alone, "reasons": told},
+        }
+        found = careful_reply({**reply, **seen}, own)["answer"]
+        assert found["level"] == ("unclear" if few else "good")
+        assert found["reasons"] == told[:1]
+        assert few == any("20 行と少ない" in item for item in found["limits"])
 
     # 同じまとまりの画像が学習にもあれば, 線にも簡単なやり方にもはっきり勝っていても,
     # 条件付きまで
@@ -804,6 +899,44 @@ def test_restored_answer() -> None:
                 REACHED,
                 words.format("1,200", "行", LEARN_WITHOUT),
             ]
+
+    # 簡単なやり方でも届くかもしれないときも, 外した行の理由を消さない. 線が無ければ,
+    # 今のやり方との差が残った行で良くなったかを見る
+    near, near_current = [
+        "また" + words.removeprefix("ただし") + SIMPLE_NEXT[words]
+        for words in (SIMPLE_NEAR, SIMPLE_NEAR_CURRENT)
+    ]
+    for own, metrics, gap, words in (
+        (0.15, moved(0.5, 0.0), None, LEFT_EASIER),
+        (0.15, moved(0.0, 0.0), None, None),
+        (None, moved(0.5, 0.0), {"eased": 0.0}, None),
+        (None, moved(0.0, 0.0), {"eased": 0.1}, LEFT_EASIER),
+        (None, moved(0.0, 0.15), {"eased": 0.0}, LEFT_EASIER),
+        (None, moved(0.0, 0.0), None, LEFT_UNKNOWN),
+    ):
+        first, last = BEATS_CURRENT, SIMPLE_NEAR_CURRENT
+        if own is not None:
+            first, last = REACHED, SIMPLE_NEAR
+        seen = {
+            "simple": {"measurement": {"metrics": [rival]}},
+            EDGE_KEY: {"side": "reached", "reason": None, "replaced": False},
+            "left_out_effect": {"count": 5, "metrics": metrics, "gap": gap},
+            "answer": {**alone, "reasons": [first, last]},
+        }
+        found = careful_reply({**reply, **seen}, own)["answer"]
+        assert found["level"] == "unclear"
+        if words is None:
+            assert found["reasons"] == [first, last + SIMPLE_NEXT[last]]
+        else:
+            assert found["reasons"] == [
+                first,
+                words.format("5", "行", LEARN_WITHOUT),
+                near if own is not None else near_current,
+            ]
+        # 守る線を守れているかがはっきりしなければ, その理由だけを出す
+        unknown = {**alone, "level": "unknown", "reasons": [first, last]}
+        found = careful_reply({**reply, **seen, "answer": unknown}, own)
+        assert found["answer"]["reasons"] == [first, last + SIMPLE_NEXT[last]]
 
 
 def test_careful_choice() -> None:

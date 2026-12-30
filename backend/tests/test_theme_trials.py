@@ -11,7 +11,7 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from ml_dashboard.core import policy_trials as trials
-from ml_quest.conclusion import SAME_STARTS
+from ml_quest.conclusion import REACHED, SAME_STARTS
 from test_answers import CONCLUSION, PROBLEM, Answers
 from test_measures import sent_evidence
 from test_mobile import TOKEN, build_app
@@ -32,8 +32,10 @@ from ml_studio.theme_random_policy import (
     BEHIND_RANDOM,
     EVEN_RANDOM,
     LOOSE_LINE,
+    NEAR_LINE,
     RANDOM_POLICY,
     UNSURE_RANDOM,
+    random_doubts,
 )
 from ml_studio.theme_records import FORMAT_VERSION, WRITE_RATE, Theme
 from ml_studio.theme_results import NO_POLICY
@@ -1999,15 +2001,43 @@ def test_first_reward(answers: Trying) -> None:
     assert seen["verdicts"][0] == "good"
 
 
+def test_even_random_policy() -> None:
+    """
+    でたらめに動く方策の値が線に届かなくても, 差がはっきりしなければ, 「使ってよい」と
+    言い切れない理由を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for low, high, told in (
+        (0.1, 0.5, []),
+        (0.0, 0.5, [EVEN_RANDOM]),
+        (-0.1, 0.5, [EVEN_RANDOM]),
+        (None, None, [EVEN_RANDOM]),
+        (-0.5, -0.1, [BEHIND_RANDOM]),
+    ):
+        gap = {"low": low, "high": high}
+        simple = {"measurement": {"metrics": []}, "gap": gap}
+        reply = {"simple": simple, "answer": {"reasons": [REACHED]}}
+        assert random_doubts(reply) == told
+
+
 @pytest.mark.parametrize(
     ("losses", "chance", "told", "limited"),
     [
         (2, 90, [], False),
-        (2, 50, [], True),
+        (2, 52, [], True),
+        # 線に届くかは値で決まる. 幅は線をまたいでいる
+        (2, 48, [NEAR_LINE], False),
         (2, 10, [LOOSE_LINE], False),
         (2, 2, [LOOSE_LINE, EVEN_RANDOM.replace("ただし", "また")], False),
         (30, 20, [LOOSE_LINE, BEHIND_RANDOM.replace("ただし", "また")], False),
-        (38, 42, [EVEN_RANDOM], True),
+        (38, 42, [NEAR_LINE, EVEN_RANDOM.replace("ただし", "また")], False),
     ],
 )
 def test_random_policy(
