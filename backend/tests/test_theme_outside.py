@@ -133,7 +133,7 @@ def test_numbers_kept(themes: Themes) -> None:
         "id": None,
         "problem": None,
         "text": "3 回の平均",
-        "numbers": {**TABLE, "origin": "manual"},
+        "numbers": {**TABLE, "origin": "manual", "source": None},
     }
     assert themes.read(theme) == theme
     record = yaml.safe_load(themes.file(theme).read_text(encoding="utf-8"))
@@ -166,6 +166,7 @@ def test_numbers_optional(themes: Themes) -> None:
         "counted": None,
         "measured_on": None,
         "rows": [row(value=0, low=None, high=None, count=None)],
+        "source": None,
     }
 
 
@@ -306,7 +307,8 @@ def test_limits_settled(themes: Themes) -> None:
         return found["questions"][0]["conclusions"][-1]["limits"]
 
     written = confirm([table(rows=[row()])], [own])
-    assert written == [*NUMBER_LIMITS.values(), own]
+    keys = ("origin", "range", "count")
+    assert written == [*(NUMBER_LIMITS[key] for key in keys), own]
     written = confirm([table()], written)
     assert written == [*CHECKED, own]
     # 使う人が文を下へ動かしても, 同じ文は足さない
@@ -465,8 +467,8 @@ def test_other_kinds_refused(
         ),
         (
             table(origin="measured"),
-            "数の表の数の出どころの値が正しくありません。使える値は manual"
-            " です。",
+            "数の表の数の出どころの値が正しくありません。使える値は manual、"
+            "layers です。",
         ),
         (table(rows=[row(error=0.1)]), "error という項目は使えません。"),
         (
@@ -645,5 +647,8 @@ def test_names(themes: Themes) -> None:
     """
     names = themes.client.get("/names").json()
     assert names["evidence_kinds"]["numbers"] == "数の表"
-    assert names["number_origins"] == {"manual": "手で入れた数"}
+    assert names["number_origins"] == {
+        "manual": "手で入れた数",
+        "layers": "層ごとに測った数",
+    }
     assert names["number_limits"] == NUMBER_LIMITS

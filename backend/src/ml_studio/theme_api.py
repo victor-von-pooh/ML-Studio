@@ -149,6 +149,7 @@ FIELD_LABELS = {
     "evidence.numbers.rows.low": "数の表の幅の下",
     "evidence.numbers.rows.high": "数の表の幅の上",
     "evidence.numbers.rows.count": "数の表の件数",
+    "evidence.numbers.source": "数の表の測った元",
     "limits": "限界",
     "next": "次にすること",
     "carries": "次の問いに引き継ぐモデル",

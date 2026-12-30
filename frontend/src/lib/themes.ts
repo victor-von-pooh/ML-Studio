@@ -180,6 +180,43 @@ export interface NumberRow {
   count: number | null
 }
 
+/** 層ごとに測ったモデル (公開のモデルなら `name`, 推論パッケージなら `bundle` がある) */
+export interface LayerModel {
+  /** Hugging Face の名前か, 保存した場所 */
+  name: string | null
+  revision: string | null
+  /** 読んだ重みの, 配布元での変更の番号 (分からなければ null) */
+  commit: string | null
+  bundle: string | null
+  /** 推論パッケージの, 測ったときの名前 */
+  title: string | null
+}
+
+/** 答えに選んだ層. `node` (部品) と `layer` (部品の中の番号) から, 次の問いのモデルを組む */
+export interface LayerPick {
+  /** 数の表の行の名前 */
+  name: string
+  node: string | null
+  layer: number | null
+}
+
+/** 層ごとに測った数の表の元. 比べる相手の表では, 選ぶ層が無いので `best` から後は空 */
+export interface LayerSource {
+  /** 測った結果の番号 */
+  id: string
+  model: LayerModel
+  data: EvaluationData
+  /** モデルの層から読み取った, 答えの列 */
+  target: string
+  /** 一番良い層 (行の名前) */
+  best: string | null
+  /** 一番良い層と差があると言い切れない層 (行の名前) */
+  even: string[]
+  layer: LayerPick | null
+  /** 測った側の知らせ (答えの限界に必ず残る) */
+  notes: string[]
+}
+
 /** 答えの根拠にした数の表 */
 export interface Numbers {
   /** 何の数か */
@@ -194,6 +231,13 @@ export interface Numbers {
   /** 測った日 (「2026-12-26」) */
   measured_on: string | null
   rows: NumberRow[]
+  /** ML-Studio が測った表の元 (使う人が書いた表では null) */
+  source: LayerSource | null
+}
+
+/** ML-Studio が測った数の表 (画面では直せない) */
+export interface MeasuredTable extends Numbers {
+  source: LayerSource
 }
 
 /** 根拠のうち, ML-Studio の中にあるもの (実験, 推論の結果, 測った結果) */
@@ -204,7 +248,7 @@ export interface MadeEvidence<Problem = ProblemRef> {
   text: string | null
 }
 
-/** 根拠のうち, 使う人が書いた数の表 (どの問題のものでもないので, 指す先は無い) */
+/** 根拠のうち, 数の表 (どの問題のものでもないので, 指す先は無い) */
 export interface NumbersEvidence {
   kind: 'numbers'
   id: null
