@@ -71,6 +71,17 @@ CLEAR = 0.4
 # なるべく多く出るように選んである
 SEEDS, STEPS = (5, 8, 11, 21, 34, 69), 14
 
+# 行を取り直した後から始める種
+RETAKEN = (1, 9, 13, 15)
+
+# あまり行わない操作
+SELDOM = (
+    "テーマを作る",
+    "ほかのテーマを消す",
+    "確定する",
+    "評価のデータを替える",
+)
+
 # 2 つ目の問いの問題で試す種
 FOLLOWED = (6, 18, 29, 54)
 
@@ -107,6 +118,8 @@ class Moving(Starting):
         super().__init__(directory)
         # 行を足す問題と, 本当に足した回数と, 作った問いの数
         self.problem, self.count, self.asked_count = PROBLEM, 0, 0
+        # 評価のデータを丸ごと替えた回数
+        self.replaced = 0
         # 行を足した記録の値から, その行をデータから取り分けた問題への表
         self.origins: dict[str, str] = {}
         self.store = ThemeStore(directory)
@@ -380,6 +393,62 @@ class Moving(Starting):
         }
         self.call("PUT", f"/themes/{theme}/questions/{question}", sent)
 
+    def confirm(self, theme: str, question: str) -> None:
+        """
+        テーマの画面で, 測らずに答えを確定する関数
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+        question: str
+            問いの識別子
+
+        Returns
+        ----------
+        None
+        """
+        path = f"/themes/{theme}/questions/{question}/conclusions"
+        revision = self.store.read(theme).revision
+        self.call("POST", path, {**CONCLUSION, "revision": revision}, 201)
+
+    def replace(self, theme: str, evaluation: str) -> dict[str, Any]:
+        """
+        テーマの画面で, 評価のデータを丸ごと別のものに替える関数
+
+        Parameters
+        ----------
+        theme: str
+            テーマの識別子
+        evaluation: str
+            評価の識別子
+
+        Returns
+        ----------
+        changed: dict[str, Any]
+            替えた後の評価
+        """
+        found = self.call("GET", f"/themes/{theme}")
+        path = f"/themes/{theme}/evaluations/{evaluation}"
+        (used,) = [
+            item for item in found["evaluations"] if item["id"] == evaluation
+        ]
+        self.replaced += 1
+        start = LATER + 5000 + 100 * self.replaced
+        name = f"other-{self.replaced}"
+        sent = {
+            **{name: used[name] for name in ("name", "metric", "method")},
+            "data": gather(self, range(start, start + 100), name),
+            "revision": found["revision"],
+        }
+        (changed,) = [
+            item
+            for item in self.call("PUT", path, sent)["evaluations"]
+            if item["id"] == evaluation
+        ]
+
+        return dict(changed)
+
     def detach(self, deletes: bool = False) -> None:
         """
         問題の付いている問いから問題を外すか, 問いごと消す関数
@@ -546,6 +615,8 @@ class Wandering:
         self.apart = apart
         self.looks = self.apart_looks()
         self.done: list[str] = []
+        # 評価の識別子から, 行を取り分けた問題への表. データを替えた後も元が分かる
+        self.homes: dict[str, str] = {}
         # 見つけた順のテーマ. 識別子は毎回変わるので, その順に選ぶと同じ種でも変わる
         self.known: list[str] = []
 
@@ -596,6 +667,9 @@ class Wandering:
             )
         if kept:
             choices["評価を消す"] = lambda: self.erase(*chance.choice(kept))
+            choices["評価のデータを替える"] = lambda: user.replace(
+                *chance.choice(kept)
+            )
         if placed is None and empty:
             choices["付け直す"] = lambda: user.change(
                 *chance.choice(empty), problem=user.problem
@@ -615,6 +689,15 @@ class Wandering:
             choices["確定する"] = self.settle
             return choices
         theme, used = placed[0].id, placed[1]
+        if user.measures():
+            choices["確定し直す"] = self.settle
+        else:
+            choices["測らずに確定する"] = lambda: user.answer(
+                user.problem, next_question=None
+            )
+            choices["テーマの画面で確定する"] = lambda: user.confirm(
+                theme, used.id
+            )
         spare = [item for item in themes[theme] if item != used.evaluation]
         if spare:
             choices["評価を選び直す"] = lambda: user.change(
@@ -686,6 +769,24 @@ class Wandering:
             **user.choice(),
         )
 
+    def retake(self) -> None:
+        """
+        ほかの問題のテーマで答えを確定してから, 学習し直して, 評価の行を取り直す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+        """
+        assert self.apart is not None
+        self.user.attach(self.apart)
+        self.settle()
+        self.user.retrain(1)
+        assert self.user.shown() == 0
+
     def step(self) -> None:
         """
         操作を 1 つ行い, 記録の回数と画面の回数を, 本当に足した回数と比べる関数
@@ -700,12 +801,7 @@ class Wandering:
         """
         choices = self.choices()
         # 付け外しが多く出るようにする
-        weights = [
-            1
-            if name in ("テーマを作る", "ほかのテーマを消す", "確定する")
-            else 3
-            for name in choices
-        ]
+        weights = [1 if name in SELDOM else 3 for name in choices]
         (name,) = self.chance.choices([*choices], weights)
         self.done.append(name)
         choices[name]()
@@ -771,19 +867,27 @@ class Wandering:
         user = self.user
         assert self.apart_looks() == self.looks, self.done
         for item in user.evaluations():
-            made = item.set_aside
-            if made is None or made.problem == user.problem:
+            if item.set_aside is not None:
+                self.homes[item.id] = item.set_aside.problem
+            home = self.homes.get(item.id, user.problem)
+            if home == user.problem:
                 continue
             origins = {
                 user.origins[added.source_digest]
                 for added in records_of(item)
                 if added.problem == user.problem
             }
-            assert origins <= {made.problem}, self.done
+            assert origins <= {home}, self.done
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_random_moves(moving: Moving, seed: int) -> None:
+@pytest.mark.parametrize(
+    ("seed", "retakes"),
+    [
+        *((seed, False) for seed in SEEDS),
+        *((seed, True) for seed in RETAKEN),
+    ],
+)
+def test_random_moves(moving: Moving, seed: int, retakes: bool) -> None:
     """
     付ける, 外す, 付け直す, 別のテーマへ付ける, 問いを消す, 確定する, 学習し直す, 片付け
     るを, 乱数の順で並べても, 画面の回数が本当に足した回数と食い違わず, 別のデータの問題
@@ -795,12 +899,16 @@ def test_random_moves(moving: Moving, seed: int) -> None:
         利用者
     seed: int
         乱数の種
+    retakes: bool
+        答えを確定した後に行を取り直してから始めるか
 
     Returns
     ----------
     None
     """
     wandering = Wandering(moving, seed, moving.neighbor())
+    if retakes:
+        wandering.retake()
     moving.grow()
     for _ in range(STEPS):
         wandering.step()
@@ -1234,17 +1342,73 @@ def test_apart_evaluation(moving: Moving) -> None:
         assert (other(), moving.evaluations()) == (seen, before)
         # 測らずに答えを確定しても, どちらの画面からでも, 限界に両方の回数が残る
         moving.answer(moving.problem, next_question=None)
-        revision = moving.store.read(theme).revision
-        path = f"/themes/{theme}/questions/{question}/conclusions"
-        moving.call("POST", path, {**CONCLUSION, "revision": revision}, 201)
+        moving.confirm(theme, question)
         placed = moving.store.attached(moving.problem)
         assert placed is not None and len(placed[1].conclusions) == 2
         for conclusion in placed[1].conclusions:
             assert LOOKED.format(count) in conclusion.limits
+            # 選んだ評価では一度も足していないこともあるので, どの評価かは言わない
+            assert "この評価の結果" not in "".join(conclusion.limits)
         assert (other(), moving.evaluations()) == (seen, before)
         moving.detach()
         assert moving.shown() == 1
         assert (other(), moving.evaluations()) == (seen, before)
+
+
+@pytest.mark.parametrize("answers", [False, True])
+@pytest.mark.parametrize("replaces", [False, True])
+def test_apart_retaken(moving: Moving, answers: bool, replaces: bool) -> None:
+    """
+    取り直した行にだけ足した回数も, 元の違う評価を選んで答えを確定したときに, その評価
+    には書かず, 問題を外しても残ることを確かめる関数
+
+    Parameters
+    ----------
+    moving: Moving
+        利用者
+    answers: bool
+        答える画面で確定するか. False なら, テーマの画面で確定する
+    replaces: bool
+        選んだ評価のデータを, 確定する前に替えるか
+
+    Returns
+    ----------
+    None
+    """
+    theme = moving.neighbor()
+    (first, last) = [item.id for item in moving.evaluations()]
+    question = moving.attach(theme)
+    Wandering(moving, 0).settle()
+    moving.retrain(1)
+    moving.grow()
+    own = moving.evaluations()[-1].id
+    again = moving.store.again_held(theme, PROBLEM)
+    assert again is not None and looks_of(again) == moving.shown() == 1
+    for evaluation, count in ((first, 1), (last, 2)):
+        moving.change(theme, question, evaluation=evaluation)
+        if replaces:
+            assert moving.replace(theme, evaluation)["set_aside"] is None
+        before = moving.evaluations()
+        # 外れた行の話はしない. 選んだ評価に足した行ではないため
+        seen = moving.draft(PROBLEM)["fixed"]
+        assert seen == [LOOKED.format(count)]
+        if answers:
+            moving.answer(PROBLEM, next_question=None)
+        else:
+            moving.confirm(theme, question)
+        placed = moving.store.attached(PROBLEM)
+        assert placed is not None
+        assert LOOKED.format(count) in placed[1].conclusions[-1].limits
+        assert moving.evaluations() == before
+        # 答えを確定しても, 評価に書かなかった記録は消さない
+        assert moving.store.again_held(theme, PROBLEM) == again
+        assert moving.shown() == count
+    moving.change(theme, question, evaluation=own)
+    assert moving.shown() == 1
+    moving.change(theme, question, evaluation=last)
+    moving.detach()
+    assert moving.shown() == 1
+    assert moving.evaluations()[:2] == before[:2]
 
 
 def test_chosen_apart(moving: Moving) -> None:
@@ -1380,15 +1544,7 @@ def test_replaced_evaluation(moving: Moving) -> None:
     Wandering(moving, 0).settle()
     moving.grow()
     (theme,) = moving.themes()
-    used = theme["evaluations"][-1]
-    data = gather(moving, range(LATER + 5000, LATER + 5100), "other")
-    sent = {
-        **{name: used[name] for name in ("name", "metric", "method")},
-        "data": data,
-        "revision": theme["revision"],
-    }
-    path = f"/themes/{theme['id']}/evaluations/{used['id']}"
-    changed = moving.call("PUT", path, sent)["evaluations"][-1]
+    changed = moving.replace(theme["id"], theme["evaluations"][-1]["id"])
     assert (changed["set_aside"], len(changed["dropped"])) == (None, 1)
     moving.detach()
     assert moving.shown() == 1

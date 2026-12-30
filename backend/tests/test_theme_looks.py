@@ -991,6 +991,14 @@ def test_carried_held() -> None:
     held = looks_record("a" * 12, twice, other, Path("/data/none"))
     assert carried(first, None, held, between) == ["3"]
     assert carried(first, None, held) == []
+    # 間の評価が残っていなくても, 続けて足した記録があれば分かる
+    (told,) = dropped_records(None, held)
+    assert held is not None
+    held = held.model_copy(
+        update={"dropped": [*dropped_records(None, once), told]}
+    )
+    assert carried(first, None, held) == ["2", "3"]
+    assert carried(apart, None, held) == []
     # 元が同じ評価で測っていれば, その評価の全ての記録を引き継ぐ
     between.dropped = dropped_records(None, grown_for(apart, "8", PROBLEM))
     assert carried(first, between, None, between) == ["2", "8"]
@@ -1033,6 +1041,20 @@ def test_loses_looks() -> None:
         # 残る評価の 1 つにあれば分かる
         assert loses(gone, first, eye) and not loses(gone, first, told)
     assert not loses(first, once)
+    # 間の評価を消した後に, 元の評価に 1 回目の記録だけがあっても, 2 回目は分からない
+    twice = grown_for(once, "3", PROBLEM)
+    twice = twice.model_copy(
+        update={
+            "set_aside": None,
+            "added": [],
+            "dropped": dropped_records(None, twice),
+        }
+    )
+    assert loses(twice, first.model_copy(update={"dropped": records}))
+    assert not loses(
+        twice, first.model_copy(update={"dropped": twice.dropped})
+    )
+    assert not loses(twice, apart)
     # 元が同じ評価には, その評価にしか無い記録を全て残す
     spare = dropped_records(None, grown_for(apart, "8", PROBLEM))
     assert loses(told.model_copy(update={"dropped": spare}), first)

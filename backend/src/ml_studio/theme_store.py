@@ -99,6 +99,7 @@ from ml_studio.theme_records import (
     ThemeEdit,
     ThemeStart,
     added_digests,
+    adds_looks,
     ancestors,
     asked_evaluation,
     carried_records,
@@ -106,6 +107,7 @@ from ml_studio.theme_records import (
     current_basis,
     dropped_records,
     evaluation_content,
+    fitting_records,
     has_loop,
     held_digests,
     is_added_pair,
@@ -2493,30 +2495,28 @@ class ThemeStore:
             行を取り直したときに外れた記録. 同じ評価を使う, ほかの問いのために足した記録
             は入れない. 取り分けられないまま答えた問いでは, 先に取り分けた行に足した記録
         """
-        (stored, question), used = attached, None
-        if stored.theme is not None:
-            used = stored.theme.evaluation(question.evaluation)
-        if used is None or question.problem is None:
+        theme, question = attached[0].theme, attached[1]
+        used = theme.evaluation(question.evaluation) if theme else None
+        if theme is None or used is None or question.problem is None:
             return []
-        again = self.again_held(stored.id, question.problem)
         left = [
             item
-            for item in unused_records(used, again)
+            for item in self.seen_records(theme, question, used)
             if item.added.problem == question.problem
         ]
 
         return left
 
     def seen_records(
-        self, theme_id: str, question: Question, used: Evaluation
+        self, theme: Theme, question: Question, used: Evaluation
     ) -> list[Dropped]:
         """
         問いの結果を見てから足したのに, 今の評価の行には入っていない記録を集める関数
 
         Parameters
         ----------
-        theme_id: str
-            テーマの識別子
+        theme: Theme
+            テーマ
         question: Question
             テーマの中の問い
         used: Evaluation
@@ -2525,18 +2525,20 @@ class ThemeStore:
         Returns
         ----------
         seen: list[Dropped]
-            unused_records の値. left_records と違い, 同じ評価を使うほかの問いのために足
-            した記録も入る. 問題が付いていなければ, 評価の記録のまま
+            unused_records の値のうち, 評価に書いてよいもの (fitting_records).
+            left_records と違い, 同じ評価を使うほかの問いのために足した記録も入る. 問題
+            が付いていなければ, 評価の記録のまま
         """
-        if question.problem is None:
+        problem = question.problem
+        if problem is None:
             return used.dropped
-        again = self.again_held(theme_id, question.problem)
-        seen = unused_records(used, again)
+        unused = unused_records(used, self.again_held(theme.id, problem))
+        seen = fitting_records(theme, used, problem, unused)
 
         return seen
 
     def looked_with(
-        self, theme_id: str, question: Question, used: Evaluation
+        self, theme: Theme, question: Question, used: Evaluation
     ) -> Evaluation:
         """
         付いている問題のために測り直した回数も合わせて数える評価を作る関数
@@ -2546,8 +2548,8 @@ class ThemeStore:
 
         Parameters
         ----------
-        theme_id: str
-            テーマの識別子
+        theme: Theme
+            テーマ
         question: Question
             テーマの中の問い
         used: Evaluation
@@ -2559,7 +2561,7 @@ class ThemeStore:
             dropped を, seen_records の値に, 問題の記録にだけあるものを加えたものにした評
             価. 数えるためのもので, テーマには書かない
         """
-        seen = self.seen_records(theme_id, question, used)
+        seen = self.seen_records(theme, question, used)
         looked = used.model_copy(update={"dropped": seen})
         if question.problem is None:
             return looked
@@ -2608,9 +2610,7 @@ class ThemeStore:
         used.dropped = carried_records(theme, used, left, problem, held)
         if measured is None:
             return
-        mine = self.left_rows(theme, measured)
-        known = dropped_records(None, used)
-        if len(dropped_records(None, used, mine)) > len(known):
+        if adds_looks(used, self.left_rows(theme, measured)):
             self.leave_rows(theme, measured, None)
 
     def left_rows(
@@ -3393,8 +3393,12 @@ class ThemeStore:
             ):
                 raise ThemeError(409, worded(CHANGED_ROWS, unit))
             check_table(added)
+            # 元の違う評価に足した記録は, 取り直した行の記録に残したままにする
+            fitting = fitting_records(
+                theme, evaluation, added.problem, dropped
+            )
             try:
-                grown = grow_evaluation(evaluation, new_id(), added, dropped)
+                grown = grow_evaluation(evaluation, new_id(), added, fitting)
                 theme.evaluations.append(grown)
                 switch_questions(theme, now, evaluation, grown, added)
             except Ungrown as error:
@@ -3742,7 +3746,7 @@ class ThemeStore:
             before = get_evaluation(theme, evaluation_id)
             same = same_data(before.data, data.data)
             if not same:
-                gone.extend(self.retaken_rows(theme, evaluation_id))
+                gone.extend(self.retaken_rows(theme, before))
             theme.evaluations[theme.evaluations.index(before)] = Evaluation(
                 **data.model_dump(exclude={"revision"}),
                 id=evaluation_id,
@@ -3769,9 +3773,7 @@ class ThemeStore:
 
         return stored
 
-    def retaken_rows(
-        self, theme: Theme, evaluation_id: str
-    ) -> list[FirstRows]:
+    def retaken_rows(self, theme: Theme, used: Evaluation) -> list[FirstRows]:
         """
         評価を使う問いのために, 答えを確定した後に取り直した行の記録を集める関数
 
@@ -3779,21 +3781,25 @@ class ThemeStore:
         ----------
         theme: Theme
             テーマ
-        evaluation_id: str
-            評価の識別子
+        used: Evaluation
+            テーマの中の評価
 
         Returns
         ----------
         retaken: list[FirstRows]
-            記録. 問いの順
+            足した記録を全て評価に書いてよい (fitting_records) もの. 問いの順. 元の違う
+            評価を取り直したものは, 問題の記録に残すので入れない
         """
-        found = [
-            self.again_held(theme.id, question.problem)
-            for question in theme.questions
-            if question.problem is not None
-            and question.evaluation == evaluation_id
-        ]
-        retaken = [rows for rows in found if rows is not None]
+        retaken = []
+        for question in theme.questions:
+            problem = question.problem
+            if problem is None or question.evaluation != used.id:
+                continue
+            rows = self.again_held(theme.id, problem)
+            drops = dropped_records(None, rows)
+            fitting = fitting_records(theme, used, problem, drops)
+            if rows is not None and len(fitting) == len(drops):
+                retaken.append(rows)
 
         return retaken
 
@@ -4049,8 +4055,8 @@ class ThemeStore:
             question = get_question(theme, question_id)
             used, looked = theme.evaluation(question.evaluation), None
             if used is not None:
-                used.dropped = self.seen_records(theme.id, question, used)
-                looked = self.looked_with(theme.id, question, used)
+                used.dropped = self.seen_records(theme, question, used)
+                looked = self.looked_with(theme, question, used)
             conclude(theme, question, data, needs_line, carried, looked)
 
         stored = self.change(theme_id, data.revision, edit)
@@ -4163,6 +4169,7 @@ class ThemeStore:
         if data.conclusion is None and data.next_question is None:
             raise ThemeError(400, NOTHING_SENT)
         added: list[str] = []
+        settled: list[Evaluation] = []
 
         def edit(theme: Theme) -> None:
             before = next(
@@ -4176,9 +4183,12 @@ class ThemeStore:
             elif rows is not None:
                 replace_rows(theme, rows)
             kept = get_evaluation(theme, used)
-            if data.conclusion:
+            settled.append(kept)
+            if data.conclusion and undecided:
                 # 先に取り分けた行を使わずに答えても, その行に足したことは残す
                 kept.dropped = unused_records(kept, held)
+            elif data.conclusion:
+                kept.dropped = self.seen_records(theme, before, kept)
             question = build_question(
                 theme,
                 asked_question(data.question, used, before.premises, problem),
@@ -4191,7 +4201,7 @@ class ThemeStore:
                 question.started = Started(margin=before.margin)
             theme.questions[theme.questions.index(before)] = question
             if data.conclusion is not None:
-                looked = self.looked_with(theme.id, question, kept)
+                looked = self.looked_with(theme, question, kept)
                 conclude(
                     theme,
                     question,
@@ -4236,11 +4246,15 @@ class ThemeStore:
             # 残っても, first.json と trial.json は theme.yaml があれば使われず, 取り直
             # した行の記録は評価に書いた行と同じになる. 問題の識別子の付いたものは, 評価
             # の決まった問いでは使われない. ロックを放してから消すと, その間に行を足した
-            # 記録まで消える
+            # 記録まで消える. 取り直した行に足した記録を, 元の違う評価に書かなければ残す
             names = [FIRST_FILE] if rows is not None else []
             names += [TRIAL_FILE] if trial is not None else []
             done = [TRIAL_FILE]
-            done += [AGAIN_FILE] if data.conclusion is not None else []
+            again = self.again_held(stored.id, problem)
+            if data.conclusion is not None and not adds_looks(
+                settled[0], again
+            ):
+                done.append(AGAIN_FILE)
             # 行を足したのに評価に使わなかった記録は, 問題を外したときに使う
             first = stored.path.parent / held_name(FIRST_FILE, problem)
             if (rows is not None and undecided) or not has_looks(

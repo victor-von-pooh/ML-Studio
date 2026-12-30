@@ -1912,23 +1912,21 @@ class Measures:
         """
         if attached is None or attached[0].theme is None:
             return attached
-        stored, question = attached
+        (stored, question), theme = attached, attached[0].theme
         used = used_evaluation(stored, question)
         if used is None:
             return attached
         renewed = await run_in_threadpool(
-            self.store.looked_with, stored.id, question, used
+            self.store.looked_with, theme, question, used
         )
         if len(renewed.dropped) <= len(used.dropped):
             return attached
         evaluations = [
             renewed if item.id == used.id else item
-            for item in attached[0].theme.evaluations
+            for item in theme.evaluations
         ]
-        theme = attached[0].theme.model_copy(
-            update={"evaluations": evaluations}
-        )
-        counted = (stored._replace(theme=theme), question)
+        moved = theme.model_copy(update={"evaluations": evaluations})
+        counted = (stored._replace(theme=moved), question)
 
         return counted
 

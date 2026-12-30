@@ -1200,7 +1200,17 @@ def test_refused_growth(choosing: Choosing) -> None:
     more = before.model_copy(update={"dropped": [dropped_record(added)]})
     refuse(more, added, CHANGED_ROWS)
 
-    store.add_rows(theme.id, question, before, added, [])
+    # 元の違う評価の結果を見て足した記録は, 足した後の評価に書かない
+    other = added.model_copy(
+        update={
+            "evaluation": "e" * 12,
+            "evaluation_digest": "8" * 64,
+            "digest": "9" * 64,
+        }
+    )
+    apart = [dropped_record(other)]
+    grown = store.add_rows(theme.id, question, before, added, apart).theme
+    assert grown is not None and grown.evaluations[-1].dropped == []
     # 同じ足し方をもう一度送っても, 2 つ目の評価はできない
     refuse(before, added, CHANGED_ROWS)
     assert len(choosing.themes()[0]["evaluations"]) == 2
