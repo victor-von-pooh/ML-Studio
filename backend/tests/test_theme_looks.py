@@ -1263,8 +1263,19 @@ def test_looked_words() -> None:
     assert all(is_looked(item) for item in [limit, looked(3), *others])
     for other in ("件数が少ない。", limit[:-1], f"{limit}追記"):
         assert not is_looked(other)
-    kept = with_looked([*others, "件数が少ない。"], used, True)
+    kept = with_looked([others[1], "件数が少ない。"], used, True)
     assert kept == [limit, "件数が少ない。"]
+    # 回数や数え方が違う文に, 簡単なやり方についての文が続いていれば, 初めのものを移す
+    for stale, plain in (
+        (others, PLAIN_LINE),
+        (others[::-1], PLAIN_CURRENT),
+        (others[1:3], PLAIN_LINE),
+    ):
+        kept = with_looked([*stale, "件数が少ない。"], used, True)
+        assert kept == [looked(3, WIDER + plain), "件数が少ない。"]
+    # 違う文の終わりが同じでも, 移さない
+    ended = f"件数が少ない。{PLAIN_LINE}"
+    assert with_looked([ended], used, True) == [limit, ended]
     # もう入っていれば, 並びを変えない. 簡単なやり方についての文が付いていても同じ
     fitting = [
         looked(3, WIDER + plain) for plain in ("", PLAIN_LINE, PLAIN_CURRENT)
@@ -1274,7 +1285,8 @@ def test_looked_words() -> None:
         assert settled == ["件数が少ない。", sent]
         # 評価の行で測っていない答えには, どの形も合わない
         assert with_looked([sent], used, False) == [looked(3, LOOKED)]
-    # 2 つあれば, 初めのものだけを残す
+    # 簡単なやり方についての文が 2 つあれば, 初めのものだけを残す
+    assert with_looked(fitting, used, True) == fitting[1:2]
     assert with_looked(fitting[::-1], used, True) == fitting[-1:]
     assert with_looked([limit, "件数が少ない。"], None, True) == [
         "件数が少ない。"

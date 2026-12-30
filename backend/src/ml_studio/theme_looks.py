@@ -37,10 +37,12 @@ BOTH_WIDTH = (
     "合わせて、90% 信頼区間より広げています。"
 )
 
-# 答えの限界に必ず残す文. 2 つ目は, 評価の行で測って答えたときだけ続ける
+# 答えの限界に必ず残す文. 2 つ目は, 評価の行で測って答えたときだけ続ける. 回数は評価に
+# 残るので, 同じ評価を使うほかの問いや, 引き継いだ前の問いで足した分も入る
 LOOKED = (
-    "結果を見てから評価用の行を足して測り直すことを、{} 回しました。何回も測り直すと、"
-    "本当はそうでなくても、たまたまはっきりした結果に見えることが増えます。"
+    "この評価の結果を見てから、評価用の行を足して測り直すことが、{} 回ありました（ほか"
+    "の問いのためのものも数えます）。何回も測り直すと、本当はそうでなくても、たまたま"
+    "はっきりした結果に見えることが増えます。"
 )
 LOOKED_STRICTER = (
     "そのため、足した回数に合わせて値と差の幅を広げ、広げてもはっきりしていることだけ"
@@ -180,14 +182,40 @@ def is_looked(limit: str) -> bool:
     return looked
 
 
+def carried_plain(limits: Sequence[str]) -> str:
+    """
+    送られた限界から, 簡単なやり方を広げない幅で見たことの文を探す関数
+
+    Parameters
+    ----------
+    limits: Sequence[str]
+        送られた限界
+
+    Returns
+    ----------
+    plain: str
+        looked_limits の文に続いていた, PLAIN_WORDS の 1 つ. 回数や, データの数え方が違
+        う文からも探す. いくつもあれば初めのもの. 無ければ空
+    """
+    found = (
+        plain
+        for limit in limits
+        for plain in (PLAIN_LINE, PLAIN_CURRENT)
+        if limit.endswith(plain) and is_looked(limit)
+    )
+    plain = next(found, "")
+
+    return plain
+
+
 def with_looked(
     limits: Sequence[str], evaluation: Optional[Evaluation], measured: bool
 ) -> list[str]:
     """
     確定する答えの限界に, 行を足して測り直したことを必ず入れる関数
 
-    前の答えを直して送ると, 回数の違う文が残っているので外す. 簡単なやり方と比べたかは,
-    評価からは決められないので, 送られた文に従う
+    前の答えを直して送ると, 回数の違う文が残っているので, 今の回数の文に替える. 簡単な
+    やり方と比べたかは, 評価からは決められないので, 送られた文に従う
 
     Parameters
     ----------
@@ -203,12 +231,7 @@ def with_looked(
     settled: list[str]
         足りない文を頭に足し, 当てはまらない文を外した限界
     """
-    fitting = [
-        limit
-        for plain in PLAIN_WORDS
-        for limit in looked_limits(evaluation, measured, plain)
-    ]
-    needed = [limit for limit in limits if limit in fitting][:1] or fitting[:1]
+    needed = looked_limits(evaluation, measured, carried_plain(limits))
     kept = [
         limit for limit in limits if limit in needed or not is_looked(limit)
     ]
