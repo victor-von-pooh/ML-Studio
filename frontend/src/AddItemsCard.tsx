@@ -27,6 +27,7 @@ import {
 import { measureBody, type AnswerForm, type AnswerSource, type MeasureBody } from './lib/answer'
 import { unsaid } from './lib/heldRows'
 import type { Measuring } from './lib/measuring'
+import { useScreenNames } from './lib/names'
 import { lastName } from './lib/themes'
 import { countText, nounOf, type Unit } from './lib/units'
 import { Alert, Card, Field, LINK, SECONDARY, Select, TextInput } from './ThemeParts'
@@ -212,7 +213,7 @@ function ItemsFields({
   const [checked, setChecked] = useState(false)
   const place = useRef<HTMLDivElement>(null)
   const missing = checked && source.trim() === ''
-  const fields = optionFields(unit, growth.pair)
+  const fields = optionFields(unit, growth.pair, useScreenNames())
   const table = unit === '行' && !growth.pair
   const add = () => {
     if (busy) return

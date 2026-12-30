@@ -43,5 +43,10 @@
     "accuracy": "accuracy",
     "mae": "MAE",
     "iou": "IoU"
+  },
+  "data_options": {
+    "sep": "区切り文字",
+    "encoding": "文字コード",
+    "sheet": "シート"
   }
 }

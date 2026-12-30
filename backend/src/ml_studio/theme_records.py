@@ -21,6 +21,7 @@ from collections.abc import (
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, NamedTuple, Optional, Union
 
+from ml_eda import OPTION_NAMES
 from ml_quest import (
     MEASURE_METHOD_NAMES,
     METRIC_NAMES,
@@ -123,6 +124,9 @@ EYE_METRIC = {"name": "人の目で見た良さ", "better": "higher"}
 # 次の問いに引き継ぐモデル
 PICK_NAMES = {"new": "新しいモデル", "previous": "前のモデル"}
 
+# 行を足す画面で選べる, 表の読み方の設定
+TABLE_OPTIONS = ("sep", "encoding", "sheet")
+
 # 画面に出す名前の表 (GET /names で, 判定の名前と一緒に返す)
 THEME_NAMES = {
     "question_kinds": QUESTION_KIND_NAMES,
@@ -134,6 +138,7 @@ THEME_NAMES = {
     "number_limits": NUMBER_LIMITS,
     "model_picks": PICK_NAMES,
     "metrics": METRIC_NAMES,
+    "data_options": {name: OPTION_NAMES[name] for name in TABLE_OPTIONS},
 }
 
 # 文の字数の上限

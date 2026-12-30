@@ -8,6 +8,7 @@ import {
   type MeasureBody,
 } from './answer'
 import type { Measuring } from './measuring'
+import { nameOf, type ScreenNames } from './names'
 import { readStorage, writeStorage } from './storage'
 import { callStudio, type EvaluationData } from './themes'
 import { countText, nounOf, type Unit } from './units'
@@ -157,20 +158,18 @@ export interface OptionField {
 /** 学習のときと同じ読み方にする選択肢 */
 const SAME: readonly [string, string] = ['', '学習のときと同じ']
 
-const TABLE_FIELDS: readonly OptionField[] = [
+/** 表の読み方の設定 (欄の名前は, 名前の表の data_options から引く) */
+const TABLE_FIELDS: readonly Omit<OptionField, 'label'>[] = [
   {
     name: 'sep',
-    label: '区切り文字',
     options: [SAME, [',', 'カンマ'], ['\t', 'タブ'], [';', 'セミコロン']],
   },
   {
     name: 'encoding',
-    label: '文字コード',
     options: [SAME, ['utf-8', 'UTF-8'], ['cp932', 'Shift_JIS（Windows の日本語）']],
   },
   {
     name: 'sheet',
-    label: 'シート',
     hint: 'Excel のファイルで、学習のときと違うシートを使うときに、シートの名前を書きます。',
   },
 ]
@@ -189,8 +188,15 @@ const PAIR_FIELDS: readonly OptionField[] = [
 ]
 
 /** 読み込みの設定の欄の並び (フォルダは, 画像と領域の組でなければ, 決めることが無い) */
-export const optionFields = (unit: Unit, pair: boolean): readonly OptionField[] =>
-  pair ? PAIR_FIELDS : unit === '行' ? TABLE_FIELDS : []
+export function optionFields(
+  unit: Unit,
+  pair: boolean,
+  names: ScreenNames | null,
+): readonly OptionField[] {
+  if (pair) return PAIR_FIELDS
+  if (unit !== '行') return []
+  return TABLE_FIELDS.map((field) => ({ ...field, label: nameOf(names?.data_options, field.name) }))
+}
 
 /** 行を足す囲みの見出し (答えの囲みからも, この名前で指す) */
 export const addItemsTitle = (unit: Unit) => `${nounOf(unit)}を足して測り直す`
