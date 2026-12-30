@@ -237,6 +237,7 @@ export const conclusionOf = (changed: Partial<Conclusion> = {}): Conclusion => (
   limits: ['休日は確かめていない。'],
   next: null,
   carried: null,
+  borrowed: null,
   basis: {
     question: {
       text: '発注に使ってよいか',
@@ -277,6 +278,7 @@ export const firstOf = (changed: Partial<Question> = {}): Question => ({
   start: null,
   layers: [],
   begun: null,
+  borrows: false,
   passed: null,
   premises: [],
   kept: null,
@@ -772,6 +774,8 @@ export const sourceOf = (changed: Partial<AnswerSource> = {}): AnswerSource => {
     unmatched: null,
     previous: null,
     reverted: false,
+    lent: null,
+    lends: false,
     origin: null,
     new_origin: null,
     sets_aside: false,

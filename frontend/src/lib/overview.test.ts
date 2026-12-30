@@ -3,6 +3,7 @@ import screenNames from '../test/screen-names.json'
 
 import {
   answerStepOf,
+  isBorrowing,
   formatTime,
   isDimmedDone,
   isFailedResult,
@@ -602,6 +603,52 @@ describe('答えを確定してから次の問いへ進むまで', () => {
       to: 'theme',
       label: 'テーマの画面で続ける',
     })
+  })
+
+  it('前の問いで選んだモデルを使う問いでは, 推論の結果が出るまで, 段階が残っていても答えられる', () => {
+    const borrows = { ...link, order: 2, borrows: true }
+    const first = {
+      to: 'answer',
+      answered: false,
+      borrows: true,
+      label: '前の問いで選んだモデルで答える',
+    }
+    for (const infer of [mark('none'), mark('blocked'), mark('partial')]) {
+      expect(stepOf(infer, borrows, mark('none'))).toMatchObject(first)
+      expect(stepOf(infer, borrows, mark('stale'))).toMatchObject(first)
+      expect(stepOf(infer, link, mark('none'))).toBeNull()
+    }
+    // 作り直したモデルの推論まで済めば, その結果で答える
+    const done = mark('done', '', next('/results/r'))
+    expect(stepOf(done, borrows)).toEqual(stepOf(done, link))
+    expect(stepOf(done, borrows)).toMatchObject({ answered: false })
+    expect(stepOf(mark('stale'), borrows)).toBeNull()
+    // 答えた後は, 段階が残っていても, 次の問いへ進むことか見直しを出す
+    const answered = { ...borrows, answered: true, review: false, next: null }
+    expect(stepOf(mark('none'), answered, mark('none'))).toMatchObject({
+      answered: true,
+      borrows: true,
+      label: '次の問いへ進む',
+    })
+    const renewed = { ...answered, review: true, renewed: true, decidable: true }
+    expect(stepOf(mark('none'), renewed, mark('none'))).toMatchObject({
+      title: '答えの元にするモデルが替わりました。',
+      label: '答えを見直す',
+    })
+  })
+
+  it('推論の結果を読めていれば, 結果があるかで, 選んだモデルで答えるかを決める', () => {
+    const view = (items: unknown[]) =>
+      read({
+        id: '111111111111',
+        parts: [],
+        progress: { ...part({ data: mark('none') }), infer: mark('none') },
+        part_progress: [],
+        results: { items, more: false },
+        theme: { ...link, borrows: true },
+      })!
+    expect(isBorrowing(view([]))).toBe(true)
+    expect(isBorrowing(view([{ id: 'r', path: '/results/r' }]))).toBe(false)
   })
 
   it('テーマの値が無い応答と, 形の違う応答は, テーマに付いていないものとして読む', () => {

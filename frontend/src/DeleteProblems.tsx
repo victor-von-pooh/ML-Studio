@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 
 import { DANGER, Dialog, FOCUS, SECONDARY } from './Dialog'
 import {
+  borrowerText,
   deleteProblem,
   readOwned,
   registrationsOf,
@@ -101,6 +102,14 @@ export function DeleteProblemsDialog({
             ? [{ id: item.target.id, name: item.target.name, stage: stage.name, text: stage.busy }]
             : [],
         )
+      : [],
+  )
+  const borrowers = counted.flatMap((item) =>
+    'owned' in item
+      ? item.owned.borrowers.map((borrower) => ({
+          name: item.target.name,
+          text: borrowerText(borrower),
+        }))
       : [],
   )
   const busyIds = new Set(
@@ -262,6 +271,23 @@ export function DeleteProblemsDialog({
                     ? `${item.stage}の段階: ${item.text}`
                     : `「${item.name}」の${item.stage}の段階: ${item.text}`}
                 </p>
+              ))}
+            </div>
+          )}
+          {borrowers.length > 0 && (
+            <div
+              role="alert"
+              data-testid="delete-borrowers"
+              className="flex flex-col gap-1 rounded-md border border-label-warn-border bg-label-warn-bg px-3 py-2 text-label-warn-text"
+            >
+              <p className="flex items-center gap-1.5 font-bold">
+                <TriangleAlert size={16} className="shrink-0" aria-hidden />
+                {single
+                  ? 'この問題で作ったモデルを、次の問いが作り直さずに使っています。'
+                  : '選んだ問題で作ったモデルを、次の問いが作り直さずに使っています。'}
+              </p>
+              {borrowers.map((item, index) => (
+                <p key={index}>{single ? item.text : `「${item.name}」: ${item.text}`}</p>
               ))}
             </div>
           )}

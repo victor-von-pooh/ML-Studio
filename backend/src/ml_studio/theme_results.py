@@ -26,8 +26,18 @@ from ml_quest import USABLE_NAMES
 from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
 from ml_studio.theme_added import since_lost
+from ml_studio.theme_borrows import (
+    BACK_TO_USABLE,
+    NO_LENT,
+    NO_LENT_NEXT,
+    ONLY_USABLE,
+    Lent,
+    borrowed_model,
+    is_replaced,
+    read_lent,
+)
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
-from ml_studio.theme_looks import LOOKS_KEY
+from ml_studio.theme_looks import LOOKS_KEY, PICKED_KEY
 from ml_studio.theme_period import (
     ALONE_PERIOD,
     COMPARED_PERIOD,
@@ -117,7 +127,10 @@ class Asked(NamedTuple):
 # 段に分けた問題か, policy は, 推論の結果の代わりに, 方策を学習した実験を元にするか.
 # models は, この問題で作って推論まで済んだモデルごとの項目 (新しい順. result と同じモ
 # デルでは result そのもの), patient は, 前に時間内に測り終わらなかったほかのモデルを,
-# もう一度待つか, kept は, 覚えている結果だけを使い, 無ければ測らずに断るか
+# もう一度待つか, kept は, 覚えている結果だけを使い, 無ければ測らずに断るか. lent は, 前
+# の問いで選んだモデルを借りているときの, そのモデルのこと. result はこの問いの問題でなく,
+# lent の problem で作ったモデルのものになる. missing は, 借りるはずのモデルが残っていな
+# いか
 class Source(NamedTuple):
     result: Optional[dict[str, Any]]
     renewed: bool
@@ -126,6 +139,26 @@ class Source(NamedTuple):
     models: tuple[dict[str, Any], ...] = ()
     patient: bool = False
     kept: bool = False
+    lent: Optional[Lent] = None
+    missing: bool = False
+
+    def origin(self, problem: str) -> str:
+        """
+        答えの元にするモデルを作った問題を返す関数
+
+        Parameters
+        ----------
+        problem: str
+            答える問いの問題の識別子
+
+        Returns
+        ----------
+        origin: str
+            前の問いで選んだモデルを借りていれば, それを作った問題. ほかは problem
+        """
+        origin = problem if self.lent is None else self.lent.problem
+
+        return origin
 
 
 # 評価用の行で測った結果. reply は推論の段階の測る API の返事 (測れなければ None
@@ -178,7 +211,9 @@ class Measured(NamedTuple):
             mapping(self.reply.get(key))
             for key in ("other", "current", "simple")
         ]
-        looks = self.reply.get(LOOKS_KEY)
+        looks, picked = [
+            self.reply.get(key) for key in (LOOKS_KEY, PICKED_KEY)
+        ]
         parts = [
             self.reply["measurement"]["id"],
             self.reply.get("gap_reason"),
@@ -194,6 +229,8 @@ class Measured(NamedTuple):
             *([self.lineup["marks"]] if self.lineup else []),
             # 行を足した回数が違えば, 同じ数を測っていても, 言えることが違う
             *([{LOOKS_KEY: looks}] if looks else []),
+            # 前の問いで何個から選んだかが違うときも同じ
+            *([{PICKED_KEY: picked}] if picked else []),
         ]
         content = json.dumps(parts, ensure_ascii=False).encode()
         number = f"r-{sha256(content).hexdigest()[:32]}"
@@ -287,11 +324,14 @@ def is_renewed(
     ----------
     renewed: bool
         最も新しい結果が, 最後の答えの根拠に無く, 確定より後にできていれば
-        True. 答えをまだ確定していないか, 時刻を読めなければ False
+        True. 前の問いで選んだモデルを借りて答えていれば, この問題の結果はいつも新しい.
+        答えをまだ確定していないか, 時刻を読めなければ False
     """
     latest = question.latest() if question else None
     if latest is None or not items:
         return False
+    if latest.borrowed is not None:
+        return True
     newest = items[0]
     if newest["id"] in used_results(problem, question):
         return False
@@ -401,11 +441,59 @@ def pick_model(source: Source, chosen: Optional[str]) -> Optional[Source]:
     return picked
 
 
+async def borrow_source(
+    problems: ThemeProblems,
+    attached: Attached,
+    names: Optional[Mapping[str, str]] = None,
+) -> Optional[Source]:
+    """
+    推論の結果が無い問題の問いで, 前の問いで選んだモデルを, 答えの元にする関数
+
+    Parameters
+    ----------
+    problems: ThemeProblems
+        段階の API を呼ぶもの
+    attached: Attached
+        テーマと, 推論の結果が無い問題の付いた問い
+    names: Optional[Mapping[str, str]] = None
+        今ある問題の名前. まだ読んでいなければ None (借りる問いのときだけ読む)
+
+    Returns
+    ----------
+    source: Optional[Source]
+        選んだモデルの結果を元にするもの. 答えを確定した後に前の問いで選び直していれば,
+        新しい結果が出たときと同じに扱う. モデルが残っていなければ, 結果の無いもの. 借り
+        ない問いなら None
+
+    Raises
+    ----------
+    StageError
+        問題の設定か推論の段階が答えない場合
+    """
+    theme, question = attached[0].theme, attached[1]
+    model = borrowed_model(theme, question) if theme else None
+    if theme is None or model is None:
+        return None
+    stages = problems.client.for_request(problems.seconds)
+    listed = await problems.names() if names is None else names
+    found = await read_lent(stages, theme, question, listed)
+    if found is None:
+        return Source(None, False, False, missing=True)
+    result, lent = found
+    renewed = is_replaced(question.latest(), model)
+    source = Source(result, renewed, False, lent=lent)
+
+    return source
+
+
 async def read_source(
-    problems: ThemeProblems, problem: str, question: Optional[Question]
+    problems: ThemeProblems, problem: str, attached: Optional[Attached]
 ) -> Source:
     """
     問題の推論の結果を読み, 答えの元にするものを選ぶ関数
+
+    前の問いで選んだモデルをそのまま使う問いでは, この問題に推論の結果が無い間だけ, その
+    モデルを元にする
 
     Parameters
     ----------
@@ -413,8 +501,8 @@ async def read_source(
         段階の API を呼ぶもの
     problem: str
         問題の識別子
-    question: Optional[Question]
-        問題の付いた問い. まだテーマに無ければ None
+    attached: Optional[Attached]
+        問題の付いたテーマと問い. まだテーマに無ければ None
 
     Returns
     ----------
@@ -426,19 +514,19 @@ async def read_source(
     StageError
         問題の設定か推論の段階が答えない場合
     """
+    stages = problems.client.for_request(problems.seconds)
     rows, items = await asyncio.gather(
-        problems.rows(),
-        read_results(
-            problems.client.for_request(problems.seconds),
-            problem,
-            identified=True,
-        ),
+        problems.rows(), read_results(stages, problem, identified=True)
     )
     row = rows.get(problem, {})
     parted = bool(part_names(row.get("parts")))
+    question = attached[1] if attached else None
     source = pick_source(problem, items, question, parted)
+    if attached is None or parted or source.result is not None:
+        return source
+    names = {key: text(item.get("name")) or "" for key, item in rows.items()}
 
-    return source
+    return await borrow_source(problems, attached, names) or source
 
 
 def level_of(source: Source) -> str:
@@ -516,6 +604,7 @@ def choices_of(source: Source, method: Optional[str]) -> Choices:
             if source.parted
             else (NO_RESULT, NO_RESULT_NEXT)
         )
+        words = (NO_LENT, NO_LENT_NEXT) if source.missing else words
         return Choices((), missing_result(words), ground, True, None)
     brief = result.get("brief") or {}
     undecided: dict[str, Optional[str]] = {
@@ -632,10 +721,12 @@ def is_measured(attached: Optional[Attached], source: Source) -> bool:
         した答えがあればそれも測ったものであること (測らずに確定した答えは, 今
         までどおり推論の結果の判定で見直す). ほかの問いでは, 残りの行だけを渡し
         た問題であること. 新しい期間で測る評価では行を取り分けないので, 1 つ目の問いの
-        前に確定した答えだけを見る
+        前に確定した答えだけを見る. 前の問いで選んだモデルを借りる問いは, 必ず測る
     """
     if attached is None or source.result is None or source.parted:
         return False
+    if source.lent is not None:
+        return True
     evaluation, question = used_evaluation(*attached), attached[1]
     latest = question.latest()
     reviewed = latest is None or is_answered(latest.evidence)
@@ -739,6 +830,44 @@ def measured_choices(reply: Mapping[str, Any]) -> Choices:
     return choices
 
 
+def lent_choices(measured: Optional[Measured], kind: str) -> Choices:
+    """
+    前の問いで選んだモデルを評価用の行で測れないか, 答えが出ないときの, 言い切れない理由
+    を返す関数
+
+    この問題で作ったモデルと違い, 推論の結果の判定では決めない. 判定は, モデルを選ぶとき
+    に見たもので, 評価に使う行が学習に入っていないかも, 選んだ分だけ良く見えていることも
+    表れない
+
+    Parameters
+    ----------
+    measured: Optional[Measured]
+        測った結果. まだ測っていなければ None
+    kind: str
+        問い方
+
+    Returns
+    ----------
+    choices: Choices
+        選べる答えは無く, 理由と次にすること
+    """
+    undecided: dict[str, Optional[str]] = {"path": None}
+    reasons = split_sentences((measured.reason if measured else None) or "")
+    if kind == "choose":
+        undecided |= {"reason": ONLY_USABLE, "next": BACK_TO_USABLE}
+    elif reasons:
+        undecided["reason"] = "".join(reasons[:-1] or reasons)
+        undecided["next"] = "".join(reasons[1:][-1:])
+    else:
+        found = mapping(measured.reply) if measured else {}
+        why = text(found.get("answer_reason")) or ""
+        undecided["reason"] = UNANSWERED.format(rows_name(found), why)
+        undecided["next"] = OPEN_AGAIN
+    choices = Choices((), undecided, "", False, None)
+
+    return choices
+
+
 def decide(
     source: Source,
     method: Optional[str],
@@ -756,7 +885,8 @@ def decide(
     だけにして, 推論の結果の判定で決める. 測れたのに答えが返らなければ, 測った
     結果と食い違わないように, どの問い方でも推論の結果の判定では決めない. 今の作
     りでは誰が何をしても測れない問題 (measured の free) では, 直せることが無いの
-    で, 推論の結果の判定で決める
+    で, 推論の結果の判定で決める. 前の問いで選んだモデルを借りているときは, 測れなければ
+    言い切らない (lent_choices)
 
     Parameters
     ----------
@@ -781,6 +911,8 @@ def decide(
     reply = measured.reply if measured else None
     if reply is not None and reply.get("answer"):
         return measured_choices(reply)
+    if source.lent is not None and kind != "describe":
+        return lent_choices(measured, kind)
     choices = choices_of(source, method)
     if measured is None or kind == "describe":
         return choices
@@ -834,7 +966,9 @@ def used_evaluation(
     return evaluation
 
 
-def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
+def evaluation_rows(
+    attached: Optional[Attached], origin: Optional[str] = None
+) -> Optional[int]:
     """
     評価に取り分けた行の数を返す関数
 
@@ -842,6 +976,8 @@ def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
     ----------
     attached: Optional[Attached]
         問題の付いたテーマと問い. まだ付いていなければ None
+    origin: Optional[str] = None
+        測るモデルを作った問題 (Source.origin の値). 渡さなければ, 問いの問題
 
     Returns
     ----------
@@ -852,7 +988,7 @@ def evaluation_rows(attached: Optional[Attached]) -> Optional[int]:
     used = used_evaluation(*attached) if attached else None
     if attached is None or used is None or used.set_aside is None:
         return None
-    since = since_lost(used.added, attached[1].problem)
+    since = since_lost(used.added, attached[1].problem, origin)
     lost = sum(item.lost_rows() for item in since)
 
     return used.set_aside.evaluation_rows + lost
@@ -915,9 +1051,11 @@ def needs_results(
     needed: bool
         読むか. まだ答えていない問いは読まない
     """
-    if question.latest() is None:
+    latest = question.latest()
+    if latest is None:
         return False
-    if review:
+    # 借りたモデルが替わったかは, 推論の段階の次にすることからは分からない
+    if review or latest.borrowed is not None:
         return True
     step = (progress or {}).get("next") or {}
     path = text(step.get("path")) or ""
@@ -935,6 +1073,7 @@ def review_state(
     attached: Optional[Attached],
     parted: bool,
     policy: bool = False,
+    borrowed: Optional[Source] = None,
 ) -> dict[str, bool]:
     """
     問題のページに出す, 答えを見直すかどうかの値を作る関数
@@ -952,6 +1091,8 @@ def review_state(
         段に分けた問題か
     policy: bool = False
         items が, 推論の結果でなく, 方策を学習し終えた実験か
+    borrowed: Optional[Source] = None
+        この問題に推論の結果が無いときの, borrow_source の値
 
     Returns
     ----------
@@ -964,7 +1105,7 @@ def review_state(
     if attached is None:
         return dict(UNREAD_STATE)
     stored, question = attached
-    source = pick_source(problem, items, question, parted)
+    source = borrowed or pick_source(problem, items, question, parted)
     source = source._replace(policy=policy)
     used = used_evaluation(stored, question)
     choices = decide(

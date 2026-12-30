@@ -25,6 +25,7 @@ from ml_studio.theme_begin import (
     layer_starts,
     read_filled,
 )
+from ml_studio.theme_borrows import borrowed_record, borrows_from
 from ml_studio.theme_kept import unkeepable_text
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
@@ -261,6 +262,7 @@ def used_problems(theme: Theme) -> set[str]:
             problems.add(past.basis.question.problem)
             problems.update(item.problem for item in past.evidence)
             problems.add(past.carried.problem if past.carried else None)
+            problems.add(past.borrowed.problem if past.borrowed else None)
     found = {item for item in problems if item is not None}
 
     return found
@@ -733,8 +735,9 @@ def question_view(
         unkeepable (問題が消えていて「このままでよい」とできない理由. できるなら
         None), unit (評価に使うデータの数え方), source, start, compares_with,
         switched_from (source_view の値), next_choices (next_view の値), layers
-        (layer_starts の値) を足したもの. problem は, 問いも根拠も引き継ぐモデルも残
-        した中身も problem_view の値, begun は begun_view の値
+        (layer_starts の値) を足したもの. problem は, 問いも根拠も引き継ぐモデルも借
+        りたモデルも残した中身も problem_view の値, begun は begun_view の値, borrows は
+        borrows_from の値 (今ある問題が分からなければ False)
     """
     view = question.model_dump(mode="json", exclude={"held_digests"})
     view["passed"] = passed_view(theme, question)
@@ -745,6 +748,7 @@ def question_view(
     view["layers"] = layer_starts(theme, question, names)
     again = can_remake(theme, question, names)
     view["begun"] = begun_view(question, filled, again)
+    view["borrows"] = borrows_from(theme, question, names or {})
     if question.kept:
         view["kept"]["basis"] = basis_view(question.kept.basis, names)
     for past, record in zip(
@@ -756,6 +760,10 @@ def question_view(
         if record.carried:
             past["carried"]["problem"] = problem_view(
                 record.carried.problem, names
+            )
+        if record.borrowed:
+            past["borrowed"]["problem"] = problem_view(
+                record.borrowed.problem, names
             )
     view["marks"] = review_marks(theme, question)
     view["unkeepable"] = unkeepable_text(theme, question, names)
@@ -860,7 +868,8 @@ def theme_links(
         の数え方), uncarried (前の問題で選んだモデルの定義を引き継げなかったか),
         uncarried_settings (段階が答えずに, そのモデルの学習の設定を渡せなかった
         か), begun (begun_view の値), policy (推論の結果でなく, 学習した方策から答え
-        る問いか) への表
+        る問いか), borrows (この問題に推論の結果が無い間, 前の問いで選んだモデルで答え
+        られるか) への表
     """
     links: dict[str, dict[str, Any]] = {}
     for theme in [item.theme for item in items if item.theme]:
@@ -889,6 +898,7 @@ def theme_links(
                 "answered": question.latest() is not None,
                 "review": bool(review_marks(theme, question)),
                 "policy": learns_policies(theme, question),
+                "borrows": borrows_from(theme, question, names),
                 "passed": passed_view(theme, question),
                 "unit": passed_unit(theme, question),
                 "uncarried": question.uncarried,
@@ -1514,7 +1524,7 @@ def add_theme_routes(
         await check_evidence(problems, question, body.evidence)
         await layers.check(theme_id, question, body.evidence)
         # 問題の無い問いには, 元にする推論の結果が無い
-        needs_line = True
+        needs_line, borrowed, candidates = True, None, None
         carried = carried_record(
             seen,
             question,
@@ -1524,7 +1534,7 @@ def add_theme_routes(
         )
         if question.problem is not None:
             # 測れなかったのを見て書いた答えなら, もう一度は待たせない
-            _, standing = await measures.look_saved(
+            source, standing = await measures.look_saved(
                 found, question, wait=is_answered(body.evidence)
             )
             check_answer(standing, question.kind, body)
@@ -1536,8 +1546,19 @@ def add_theme_routes(
                 standing.gone,
             )
             needs_line = standing.choices.needs_line
+            borrowed = borrowed_record(source.lent, source.result)
+            candidates = await measures.count_compared(
+                (found, question), source, standing, body.carries
+            )
         stored = await run_in_threadpool(
-            store.confirm, theme_id, question_id, body, needs_line, carried
+            store.confirm,
+            theme_id,
+            question_id,
+            body,
+            needs_line,
+            carried,
+            borrowed,
+            candidates,
         )
         view = await read_view(problems, stored)
 

@@ -66,7 +66,7 @@ def add_trial_routes(
         if attached is None or settled(attached) is None:
             return attached, None
         source = await read_used(
-            problems, problem, attached[1], used_evaluation(*attached)
+            problems, problem, attached, used_evaluation(*attached)
         )
         found = attached, await trials.match(attached, source)
 

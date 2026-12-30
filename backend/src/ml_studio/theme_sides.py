@@ -46,6 +46,7 @@ from ml_studio.theme_looks import (
     LOOKS_KEY,
     Spread,
     counted_looks,
+    is_chosen,
     is_looked,
     width_text,
 )
@@ -585,12 +586,15 @@ def unfit_limits(
         ば見比べていないこと, 組を足せたなら足せなかったことなど). 方策を動か
         して比べる問いでは, 比べ終えていれば比べていないことと, 範囲を後から決
         めていなければそのこと. どの問いでも, 後から足した行が外れたことの文と, 行を
-        足した回数の文のうち looked に無いものと, gone の文
+        足した回数の文と前の問いで比べたモデルの数の文のうち looked に無いものと, gone の
+        文
     """
     lined = [UNCHECKED_LINE] if unchecked is False else []
     lined += unfit_left(written, looked)
     lined += [
-        limit for limit in written if is_looked(limit) and limit not in looked
+        limit
+        for limit in written
+        if (is_looked(limit) or is_chosen(limit)) and limit not in looked
     ]
     lined += [limit for limit in written if limit in gone]
     if measured is None:

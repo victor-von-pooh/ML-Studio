@@ -2022,7 +2022,7 @@ def test_begun_is_kept(answers: Beginning) -> None:
 
     file = next(answers.directory.glob("*/theme.yaml"))
     record = yaml.safe_load(file.read_text(encoding="utf-8"))
-    assert record["format_version"] == FORMAT_VERSION == 17
+    assert record["format_version"] == FORMAT_VERSION == 18
     record["format_version"] = 16
     for item in record["questions"]:
         del item["begun"]

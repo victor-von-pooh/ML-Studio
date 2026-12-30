@@ -8,21 +8,35 @@
 い. 値がたまに大きく外れるときに, 平均や RMSE を線と比べると, 初めの 1 回の幅が見込みよ
 り外れやすいので, 全体でも 10% を超えることがある
 
-モデルをいくつも並べて選ぶときは, 確率をモデルの数でも割る. 両方なら, 両方で割る
+モデルをいくつも並べて選ぶときは, 確率をモデルの数でも割る. 両方なら, 両方で割る. 前
+の問いで選んだモデルを, 作り直さずに同じ評価の行で線と比べるときも, 前の問いまでに比べ
+たモデルの数で割る. 良かったものを選んだ行でもう一度見ると, 値が実際より良く見えるため
 
 数えるのは, 行を足した回数. 学習し直して行を取り直しても, 結果を見た回数は減らないので,
 評価の記録に残した回数 (looks_of) から決める
 """
 
 import re
-from collections.abc import Sequence
-from typing import NamedTuple, Optional
+from collections.abc import Mapping, Sequence
+from typing import Any, NamedTuple, Optional
 
 from ml_studio.theme_records import Evaluation, looks_of
-from ml_studio.theme_units import ITEMS, ROWS, evaluation_unit, worded
+from ml_studio.theme_units import (
+    ITEMS,
+    ROWS,
+    evaluation_unit,
+    reply_unit,
+    worded,
+)
 
 # 足した回数を, 測る API の返事に残すときの名前. 足していなければ付けない
 LOOKS_KEY = "looks"
+
+# 前の問いで選んだモデルをそのまま測ったときの, そのモデルを作った問題と, 前の問いまでに
+# 比べたモデルの数を, 測る API の返事に残すときの名前. 数は, 2 つ以上から選んだときだけ
+# 付ける
+LENT_KEY = "lent"
+PICKED_KEY = "picked_from"
 
 # 評価の行で測る測り方. 新しい期間と環境で測る評価には, 行を足せない
 ROW_METHODS = ("fixed", "human")
@@ -35,6 +49,14 @@ LOOKED_WIDTH = (
 BOTH_WIDTH = (
     "幅は、{} 個のモデルから選ぶことと、結果を見てから評価用の行を {} 回足したことに"
     "合わせて、90% 信頼区間より広げています。"
+)
+PICKED_WIDTH = (
+    "幅は、前の問いまでに {} 個のモデルから選んだことに合わせて、90% 信頼区間より広げ"
+    "ています。"
+)
+PICKED_BOTH_WIDTH = (
+    "幅は、前の問いまでに {} 個のモデルから選んだことと、結果を見てから評価用の行を {} "
+    "回足したことに合わせて、90% 信頼区間より広げています。"
 )
 
 # 答えの限界に必ず残す文. 2 つ目は, 評価の行で測って答えたときだけ続ける. 回数は評価に
@@ -59,12 +81,21 @@ PLAIN_CURRENT = (
 )
 PLAIN_WORDS = ("", PLAIN_LINE, PLAIN_CURRENT)
 
+# 前の問いで選んだモデルを, 作り直さずに同じ評価用の行で測ったときに, 答えの限界に必ず残
+# す文. 後ろに PLAIN_WORDS の 1 つを続ける
+CHOSEN = (
+    "このモデルは、前の問いまでに {} 個のモデルを同じ評価用の行で比べて、選んだものです。"
+    "良かったものを選んだ分だけ、値が実際より良く見えていることがあります。そのため、"
+    "比べた数に合わせて幅を広げ、広げてもはっきりしていることだけを言い切っています。"
+)
 
-# 幅を広げる元になる数. models は並べて比べるモデルの数, looks は結果を見てから行を足し
-# た回数
+
+# 幅を広げる元になる数. models は比べるモデルの数, looks は結果を見てから行を足した回数,
+# earlier は, models が今並べているモデルでなく, 前の問いまでに比べたモデルの数か
 class Spread(NamedTuple):
     models: int = 1
     looks: int = 0
+    earlier: bool = False
 
     def parts(self) -> int:
         """
@@ -108,12 +139,13 @@ def counted_looks(evaluation: Optional[Evaluation]) -> int:
 
 def width_text(spread: Spread, unit: str) -> str:
     """
-    行を足した後の, 幅の決め方の文を作る関数
+    幅を広げたときの, 幅の決め方の文を作る関数
 
     Parameters
     ----------
     spread: Spread
-        幅を広げる元になる数 (looks が 1 以上のもの)
+        幅を広げる元になる数 (looks が 1 以上か, 前の問いまでに 2 つ以上のモデルを比べた
+        もの)
     unit: str
         評価に使うデータの数え方
 
@@ -122,8 +154,12 @@ def width_text(spread: Spread, unit: str) -> str:
     text: str
         何に合わせて広げたか
     """
-    if spread.models > 1:
-        return worded(BOTH_WIDTH, unit).format(*spread)
+    models, looks, earlier = spread
+    if models > 1 and earlier and not looks:
+        return PICKED_WIDTH.format(models)
+    if models > 1:
+        words = PICKED_BOTH_WIDTH if earlier else BOTH_WIDTH
+        return worded(words, unit).format(models, looks)
 
     return worded(LOOKED_WIDTH, unit).format(spread.looks)
 
@@ -157,6 +193,78 @@ def looked_limits(
     return limits
 
 
+def chosen_limits(
+    reply: Optional[Mapping[str, Any]], plain: str = ""
+) -> list[str]:
+    """
+    前の問いで選んだモデルをそのまま測ったときに, 答えの限界に必ず残す文を返す関数
+
+    Parameters
+    ----------
+    reply: Optional[Mapping[str, Any]]
+        測る API の返事. 測っていなければ None
+    plain: str = ""
+        広げない幅で見たことの文 (PLAIN_WORDS の 1 つ)
+
+    Returns
+    ----------
+    limits: list[str]
+        比べたモデルの数と, 幅を広げてあることの文が 1 つ. 選んだモデルをそのまま測って
+        いないか, 1 つだけから選んでいれば空
+    """
+    if reply is None or not reply.get(PICKED_KEY):
+        return []
+    picked = reply[PICKED_KEY]
+    limits = [worded(CHOSEN, reply_unit(reply)).format(picked) + plain]
+
+    return limits
+
+
+def is_chosen(limit: str) -> bool:
+    """
+    限界の文が, chosen_limits の文かを返す関数
+
+    Parameters
+    ----------
+    limit: str
+        答えの限界の 1 つ
+
+    Returns
+    ----------
+    chosen: bool
+        比べた数や, データの数え方が違っても, 同じ形の文なら True
+    """
+    texts = [
+        worded(CHOSEN, unit) + plain
+        for plain in PLAIN_WORDS
+        for unit in (ROWS, ITEMS)
+    ]
+    chosen = any(is_filled(limit, text) for text in texts)
+
+    return chosen
+
+
+def is_filled(limit: str, words: str) -> bool:
+    """
+    限界の文が, 決まった文の空いた所に, 数を入れたものかを返す関数
+
+    Parameters
+    ----------
+    limit: str
+        答えの限界の 1 つ
+    words: str
+        数を入れる所が {} になっている文
+
+    Returns
+    ----------
+    filled: bool
+        数だけが違えば True
+    """
+    pattern = r"\d+".join(map(re.escape, words.split("{}")))
+
+    return re.fullmatch(pattern, limit) is not None
+
+
 def is_looked(limit: str) -> bool:
     """
     限界の文が, looked_limits の文かを返す関数
@@ -175,10 +283,7 @@ def is_looked(limit: str) -> bool:
     texts = [
         worded(LOOKED + tail, unit) for tail in tails for unit in (ROWS, ITEMS)
     ]
-    looked = any(
-        re.fullmatch(r"\d+".join(map(re.escape, text.split("{}"))), limit)
-        for text in texts
-    )
+    looked = any(is_filled(limit, text) for text in texts)
 
     return looked
 

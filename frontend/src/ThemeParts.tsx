@@ -146,6 +146,7 @@ export function KindField({
 
 /** 次の問いへの進み方の名前 */
 const WAY_LABELS: Readonly<Record<NextWay, string>> = {
+  borrow: '選んだモデルをそのまま使う',
   problem: '問題を作って進む',
   question: '問いだけを足す',
 }
@@ -154,11 +155,14 @@ const WAY_LABELS: Readonly<Record<NextWay, string>> = {
 export function NextWayField({
   value,
   making,
+  borrowing = null,
   onChange,
 }: {
   value: NextWay
   /** 問題を作って進むと, どんな問題ができるか */
   making: string
+  /** この問いで選んだモデルをそのまま使うと, どうなるか (使えなければ null で, 選べるようにしない) */
+  borrowing?: string | null
   onChange: (way: NextWay) => void
 }) {
   const id = useId()
@@ -166,7 +170,7 @@ export function NextWayField({
     <fieldset className="flex flex-col gap-1.5" aria-describedby={`${id}-hint`}>
       <legend className="mb-1.5 text-[15px] font-bold text-ink">次の問いの進め方</legend>
       <div className="flex flex-wrap gap-2">
-        {NEXT_WAYS.map((way) => (
+        {NEXT_WAYS.filter((way) => way !== 'borrow' || borrowing !== null).map((way) => (
           <Choice
             key={way}
             name={id}
@@ -177,9 +181,11 @@ export function NextWayField({
         ))}
       </div>
       <p id={`${id}-hint`} className="text-[13px] text-ink-2">
-        {value === 'problem'
-          ? making
-          : '問いだけを足します。モデルを作らずに、分かったことを書いて答えられます。答える前なら、後から問題を作ることもできます。'}
+        {value === 'borrow'
+          ? borrowing
+          : value === 'problem'
+            ? making
+            : '問いだけを足します。モデルを作らずに、分かったことを書いて答えられます。答える前なら、後から問題を作ることもできます。'}
       </p>
     </fieldset>
   )

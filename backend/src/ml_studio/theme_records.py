@@ -57,8 +57,9 @@ from ml_studio.stages import is_identifier
 # よくした. 14 で問いの evaluation_choice と held_digests と, passed の dropped_rows
 # と left と rest_digest を足した. 15 で数の表の出どころの layers と source を,
 # 16 で評価の added と dropped, set_aside の added_rows, 問いの separated の added_rows を
-# 足した. 17 で問いの begun を足した
-FORMAT_VERSION: Literal[17] = 17
+# 足した. 17 で問いの begun を, 18 で問いの borrows と, 結論の borrowed と candidates と,
+# 行を足した記録の maker を足した
+FORMAT_VERSION: Literal[18] = 18
 
 # 方策を比べる環境を替えた問いに, 引き継いだモデルの記録 (inherited) が必ずある, 最も
 # 古いバージョン. 評価の違う問いとは比べなくなったので, 前の版の記録には読むときに補う
@@ -583,12 +584,14 @@ class CheckedModel(Record):
 # evaluation は元の評価の識別子, evaluation_data と evaluation_digest はその評価に使う行
 # の場所と中身の値 (元の評価は, 使う問いが無くなれば消せるので, 場所もここに残す),
 # base_digest は実際に行を足した表の中身の値 (問題のデータに列を足した問いでは, 元の評価
-# の行に列の値を入れた表). problem は, どの問題の答えを言い切るために足したか. source は
-# 足したデータ, data は足した後の評価のデータ, before_rows は元の評価から引き継いだ行の
-# 数, lost は列の値を入れられずに引き継がなかった行の, 理由ごとの数 (問いの separated の
-# left_out), lost_added_rows はそのうち前に足した行の数, given_rows は足したデータの行の
-# 数, added_rows はそのうち足した行の数, left_out は足さなかった理由ごとの行の数 (理由の
-# 名前は推論の段階のもの. 1 行も無い理由は入れない). key_columns は, 同じ人や物を表す列の
+# の行に列の値を入れた表). problem は, どの問題の答えを言い切るために足したか. maker は,
+# 前の問いで選んだモデルをそのまま測っていたときの, そのモデルを作った問題 (ほかは None で,
+# 測ったモデルは problem で作ったもの). source は足したデータ, data は足した後の評価のデ
+# ータ, before_rows は元の評価から引き継いだ行の数, lost は列の値を入れられずに引き継が
+# なかった行の, 理由ごとの数 (問いの separated の left_out), lost_added_rows はそのうち
+# 前に足した行の数, given_rows は足したデータの行の数, added_rows はそのうち足した行の数,
+# left_out は足さなかった理由ごとの行の数 (理由の名前は推論の段階のもの. 1 行も無い理由は
+# 入れない). key_columns は, 同じ人や物を表す列の
 # 名前. models は, 足す行を学習に使っていないと確かめたモデル (確かめられない候補は入らな
 # い). unchecked は, 確かめられないので外した候補の, 画面での名前 (行の知らせではないの
 # で, 答えの限界には残さない). 足した行は, data の表の終わりに並ぶ.
@@ -600,6 +603,7 @@ class Added(Record):
     evaluation_digest: Digest
     base_digest: Digest
     problem: Identifier
+    maker: Optional[Identifier] = None
     source: EvaluationData
     source_digest: Digest
     data: EvaluationData
@@ -909,10 +913,24 @@ class Basis(Record):
     compared: Optional[Premise] = None
 
 
+# 前の問い (question) で選んだモデルを, 作り直さずに測って答えたときの, そのモデル.
+# problem はモデルを作った問題で, 答えた問いの問題とは違う. 後で前の問いでモデルを選び直
+# しても替わらないように, 確定したときのものを残す
+class Borrowed(Record):
+    question: str
+    problem: Identifier
+    result: Identifier
+
+
 # 確定した結論. version は問いの中の 1 からの番号. carried が無い結論は, 新しい
-# モデルを引き継ぐ (前のモデルが無い問いと, 選べるようになる前に確定した結論)
+# モデルを引き継ぐ (前のモデルが無い問いと, 選べるようになる前に確定した結論).
+# borrowed は, 前の問いで選んだモデルで答えたときだけ持つ. candidates は, 評価用の行で測
+# った値を見て, この結論までに比べたモデルの数 (測っていないか, 記録するようになる前の結
+# 論では None). 次の問いが選んだモデルをそのまま使うときに, 幅を広げる元にする
 class Conclusion(ConclusionBase):
     carried: Optional[Carried] = None
+    borrowed: Optional[Borrowed] = None
+    candidates: Optional[RowCount] = None
     basis: Basis
     version: Annotated[int, Field(strict=True, ge=1)]
     confirmed_at: AwareDatetime
@@ -1146,7 +1164,8 @@ class Begun(LayerStart):
 # 渡しているので, 後で行を取り直すと, 新しい行がこの問題の学習に入っていることになる.
 # 問題のデータから行を除き直したときは, そのとき見た評価の分を足す. テーマのデータを渡し
 # ていないか, 記録するようになる前に作った問題では None. begun は, 選んだ層から始めた
-# 問題だけが持つ
+# 問題だけが持つ. borrows は, この問いの問題に推論の結果が無い間, 前の問いで選んだモデル
+# を作り直さずに測って答えると選んだか
 class Question(QuestionBase):
     id: str
     evaluation_choice: Optional[str] = None
@@ -1157,6 +1176,7 @@ class Question(QuestionBase):
     uncarried_settings: bool = False
     inherited: Optional[Inherited] = None
     begun: Optional[Begun] = None
+    borrows: bool = False
     episodes: Optional[RowCount] = None
     started: Optional[Started] = None
     reused: Optional[Digest] = None
@@ -1268,7 +1288,8 @@ class QuestionAnswer(Seen):
 # 同じ行で測った結果で, 無ければ送らない (書いている間に新しい結果が出たことに
 # 気付けるようにするため). previous は人が見ていた前のモデルの推論の結果で,
 # 引き継ぐモデルを選んだときと, 前に確定した答えで選んだ前のモデルから次の問いを
-# 始めるときに送る
+# 始めるときに送る. borrows は, 次の問いで, この問いで選んだモデルを作り直さずに使うか
+# (使えない問いなら, 送っても使わない)
 class AnswerInput(Record):
     revision: Optional[str] = None
     result: Optional[Identifier] = None
@@ -1281,6 +1302,7 @@ class AnswerInput(Record):
     conclusion: Optional[ConclusionDraft] = None
     next_question: Optional[QuestionDraft] = None
     with_problem: bool = True
+    borrows: bool = False
 
 
 # 評価用の行で測るときに送る項目. kind, line, margin は書きかけの問いのもの.
@@ -1417,7 +1439,7 @@ class ThemeEdit(ThemeInput, Seen):
 # テーマ (theme.yaml の中身)
 class Theme(ThemeInput):
     format_version: Annotated[
-        Literal[17], BeforeValidator(upgrade_version)
+        Literal[18], BeforeValidator(upgrade_version)
     ] = FORMAT_VERSION
     id: str
     created_at: AwareDatetime
@@ -2727,6 +2749,45 @@ def previous_question(theme: Theme, question: Question) -> Optional[Question]:
     )
 
     return previous
+
+
+def can_borrow(theme: Theme, question: Question) -> bool:
+    """
+    前の問いで選んだモデルを, 作り直さずに使える問いかを返す関数
+
+    初めに扱うのは, 取り分けた行で測る評価だけ. 方策, 人の見比べ, 新しい期間で測る評価で
+    は使わない
+
+    Parameters
+    ----------
+    theme: Theme
+        テーマ
+    question: Question
+        テーマの中の問い
+
+    Returns
+    ----------
+    can: bool
+        「使ってよいか」の問いで, 評価に使う行を取り分けてあり, 同じ評価で測った前の問い
+        が「どれにするか」なら True. 言い切れずに「どうなっているか」に替えて答えたなら,
+        その問いも含める. モデルが残っているかは見ない
+    """
+    used, latest = theme.evaluation(question.evaluation), question.latest()
+    previous = previous_question(theme, question)
+    answered = latest is not None and latest.borrowed is not None
+    can = (
+        (
+            question.kind == "usable"
+            or (question.kind == "describe" and answered)
+        )
+        and used is not None
+        and used.method == "fixed"
+        and used.set_aside is not None
+        and previous is not None
+        and previous.kind == "choose"
+    )
+
+    return can
 
 
 def has_loop(links: Mapping[str, list[str]]) -> bool:

@@ -30,6 +30,7 @@ from ml_studio.theme_begin import (
     begin_from_layer,
     find_layer,
 )
+from ml_studio.theme_borrows import borrowed_record
 from ml_studio.theme_candidates import left_runs, lines_up
 from ml_studio.theme_current import is_forecast
 from ml_studio.theme_drafts import (
@@ -330,9 +331,12 @@ class Ground(NamedTuple):
         ----------
         reason: Optional[str]
             問題を作ったときに, 評価に使う行を除けなかった理由. 除いて渡したか,
-            前の問いが無いか, 行で測らない方策の問題なら None
+            前の問いが無いか, 行で測らない方策の問題か, この問題のデータで学習していな
+            いモデルを借りているなら None
         """
         if self.policy is not None or self.attached is None:
+            return None
+        if self.source.lent is not None:
             return None
         passed = current_passed(
             open_theme(self.attached[0], None), self.attached[1]
@@ -351,10 +355,13 @@ class Ground(NamedTuple):
         Returns
         ----------
         compared: bool
-            1 つ目の問い (まだテーマに付いていない問題も) なら False
+            1 つ目の問い (まだテーマに付いていない問題も) と, 前の問いで選んだモデルを
+            そのまま測る問いなら False
         """
         if self.policy is not None:
             return compares(self.attached)
+        if self.source.lent is not None:
+            return False
         compared = self.attached is not None and not is_first(
             self.attached[0].theme, self.attached[1]
         )
@@ -511,9 +518,8 @@ def answer_parts(
     choices, measured = standing.choices, standing.measured
     result = ground.source.result
     answer = answer_draft(ground.settings, result)
-    evidence = (
-        evidence_drafts(ground.problem, result, ground.job) if result else []
-    )
+    origin = ground.source.origin(ground.problem)
+    evidence = evidence_drafts(origin, result, ground.job) if result else []
     limits = limit_drafts(ground.detail)
     moving = ground.method() == PERIOD_METHOD
     cautions: list[str] = []
@@ -588,6 +594,43 @@ def answer_parts(
     }
 
     return parts
+
+
+def lent_view(
+    source: Source, detail: Mapping[str, Any]
+) -> Optional[dict[str, Any]]:
+    """
+    前の問いで選んだモデルをそのまま測るときに, どのモデルかを画面に返す形にする関数
+
+    Parameters
+    ----------
+    source: Source
+        答えの元にするもの
+    detail: Mapping[str, Any]
+        推論の段階の GET /results/{識別子} の応答
+
+    Returns
+    ----------
+    view: Optional[dict[str, Any]]
+        problem (モデルを作った問題の id と name), question (モデルを選んだ問いの id と
+        text), bundle (推論パッケージの id と name. 読めなければ name は None), result
+        (推論の結果の識別子), count (選ぶまでに比べたモデルの数). 借りていなければ None
+    """
+    lent = source.lent
+    if lent is None or source.result is None:
+        return None
+    view = {
+        "problem": {"id": lent.problem, "name": lent.name},
+        "question": {"id": lent.chosen.id, "text": lent.chosen.text},
+        "bundle": {
+            "id": text(detail.get("bundle_id")),
+            "name": text(source.result.get("bundle")),
+        },
+        "result": source.result["id"],
+        "count": lent.picked,
+    }
+
+    return view
 
 
 async def create_next(
@@ -1165,9 +1208,7 @@ def add_answer_routes(
                 policy,
                 placed=placed,
             )
-        first = await read_source(
-            problems, problem, attached[1] if attached else None
-        )
+        first = await read_source(problems, problem, attached)
         source = pick_model(first, chosen) or first
         result = source.result or {}
         detail, job = await asyncio.gather(
@@ -1300,7 +1341,9 @@ def add_answer_routes(
             bundle (推論したモデルの推論パッケージの識別子). 方策の問題では,
             学習し終えた実験の id だけ. 無ければ None), models (並べて比べるモデル
             の数. 並べない問いでは 1 以下), left_runs (推論していないので並べて選
-            べない学習の数. 並べない問いでは 0),
+            べない学習の数. 並べない問いでは 0), lent (前の問いで選んだモデルをそのまま
+            測るときの lent_view の値. ほかは None), lends (この問いで選んだモデルを, 次
+            の「使ってよいか」の問いで作り直さずに使える測り方か),
             renewed (答えを確定した後に新しい結果が出たか), measures (評価用の
             行で測るか, 見比べてから答える問いか. True なら, 答えの下書きと選
             べる答えは空で, measure_rows が返す), sided (そのうち, 見比べて答
@@ -1387,7 +1430,7 @@ def add_answer_routes(
             )
             model = (
                 previous_model(theme, attached[1], names)
-                if source.result is not None
+                if source.result is not None and source.lent is None
                 else None
             )
             if model is not None:
@@ -1396,7 +1439,7 @@ def add_answer_routes(
                     "name": names[model.problem],
                     "result": model.result,
                 }
-            if source.result is not None:
+            if source.result is not None and source.lent is None:
                 reverted = is_reverted(theme, attached[1], names)
         body = {
             "problem": {"id": problem, "name": settings.name},
@@ -1426,14 +1469,22 @@ def add_answer_routes(
             "renewed": source.renewed,
             "measures": waits,
             "sided": sided,
-            "way": way_view(attached, source, ground.detail),
+            "way": (
+                None
+                if source.lent
+                else way_view(attached, source, ground.detail)
+            ),
+            "lent": lent_view(source, ground.detail),
+            "lends": lined and method == "fixed",
             "trial": trial,
             "policy": source.policy,
             "environment": kept,
             "compares": ground.compares(),
             "period": method == PERIOD_METHOD,
             "rows": (
-                None if renews(attached, source) else evaluation_rows(attached)
+                None
+                if renews(attached, source)
+                else evaluation_rows(attached, source.origin(problem))
             ),
             "unit": ground.unit(),
             "unmatched": ground.unmatched(),
@@ -1480,7 +1531,9 @@ def add_answer_routes(
         retakes = ground.attached is None or retakes_rows(
             open_theme(ground.attached[0], None), ground.attached[1]
         )
-        apart = await apart_places(problems, ground.problem, looked)
+        apart = await apart_places(
+            problems, ground.problem, ground.source, looked
+        )
         before = Before(
             ground.placed,
             ground.source,
@@ -1585,7 +1638,8 @@ def add_answer_routes(
         standing, measured = looked.standing, looked.standing.measured
         if measured is None:
             raise ThemeError(409, CHANGED_THEME)
-        reply, rows = measured.reply, evaluation_rows(looked.attached)
+        reply = measured.reply
+        rows = evaluation_rows(looked.attached, ground.source.origin(problem))
         sides, name, report = measured.sides, None, None
         if reply is not None and sides is not None:
             name = SIDED_NAME
@@ -1735,9 +1789,7 @@ def add_answer_routes(
         """
         await check_listed(problem)
         attached = await run_in_threadpool(store.attached, problem)
-        source = await read_source(
-            problems, problem, attached[1] if attached else None
-        )
+        source = await read_source(problems, problem, attached)
         source = pick_model(source, chosen) or source
         pair = await measures.sides.pair(attached, source)
         view = {"path": await measures.sides.start(pair)}
@@ -1802,10 +1854,11 @@ def add_answer_routes(
         ----------
         view: dict[str, Any]
             theme (theme_view の値), question (確定した問いの識別子), next
-            (次の問いの question と problem の識別子. 次の問いを送らなければ
-            None), failure (答えは確定したが, 次の問いの問題を作れなかった
-            理由. 作れたか, 作らないと選んでいれば None. 作れなかったか作らないと
-            きは next の problem は None で, 問いごと消されていれば next も None)
+            (次の問いの question と problem の識別子と, 選んだモデルを作り直さずに
+            答えられるかの borrows. 次の問いを送らなければ None), failure (答えは
+            確定したが, 次の問いの問題を作れなかった理由. 作れたか, 作らないと選んで
+            いれば None. 作れなかったか作らないときは next の problem は None で, 問
+            いごと消されていれば next も None)
         """
         await check_listed(problem)
         # 見ていた後に変わっていれば, 中身を確かめる前に知らせる (中身の断り方
@@ -1817,7 +1870,7 @@ def add_answer_routes(
             raise ThemeError(409, CHANGED_THEME)
         attached = settled(placed)
         needs_line, rows, carried, tried = True, None, None, False
-        kept = None
+        kept = borrowed = candidates = None
         if body.conclusion is not None:
             question = attached[1] if attached else None
             await check_evidence(problems, question, body.conclusion.evidence)
@@ -1828,7 +1881,7 @@ def add_answer_routes(
                 body.conclusion.evidence,
             )
             used = used_evaluation(*attached) if attached else body.evaluation
-            source = await read_used(problems, problem, question, used)
+            source = await read_used(problems, problem, attached, used)
             picked = pick_model(source, body.chosen)
             if picked is None or body.result != (
                 picked.result and picked.result["id"]
@@ -1882,6 +1935,10 @@ def add_answer_routes(
             needs_line = standing.choices.needs_line
             seen = standing.measured
             tried = bool(seen and seen.trials and seen.reply)
+            borrowed = borrowed_record(source.lent, source.result)
+            candidates = await measures.count_compared(
+                attached, source, standing, conclusion.carries
+            )
         elif attached is not None:
             question = attached[1]
             check_left(
@@ -1898,6 +1955,8 @@ def add_answer_routes(
             carried=carried,
             tried=tried,
             trial=kept,
+            borrowed=borrowed,
+            candidates=candidates,
         )
         stored = await measures.trials.keep_answered(
             answered.stored, answered.question_id
@@ -1921,7 +1980,13 @@ def add_answer_routes(
             else None
         )
         following = (
-            {"question": added.id, "problem": added.problem} if added else None
+            {
+                "question": added.id,
+                "problem": added.problem,
+                "borrows": added.borrows,
+            }
+            if added
+            else None
         )
         view = {
             "theme": await read_view(problems, stored),

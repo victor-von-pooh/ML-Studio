@@ -52,7 +52,13 @@ from ml_studio.names import screen_names
 from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_gains import GAIN_KEY, loses_gain
-from ml_studio.theme_looks import LOOKS_KEY, Spread, width_text
+from ml_studio.theme_looks import (
+    LENT_KEY,
+    LOOKS_KEY,
+    PICKED_KEY,
+    Spread,
+    width_text,
+)
 from ml_studio.theme_period import (
     EVEN_PERIOD,
     RED_PERIOD,
@@ -92,9 +98,11 @@ RATE_DECIMALS = 3
 SIGNIFICANT_DIGITS = 3
 EXTRA_DECIMALS = 6
 
-# 比べるものの呼び方. FIRST_NAME は, 前のモデルが無いときの, 測ったモデル
+# 比べるものの呼び方. FIRST_NAME は, 前のモデルが無いときの, 測ったモデル. LENT_NAME は,
+# 前の問いで選んだモデルを作り直さずに測ったときの, そのモデル
 NEW_NAME = "新しいモデル"
 FIRST_NAME = "このモデル"
+LENT_NAME = "前の問いで選んだモデル"
 PREVIOUS_NAME = "前のモデル"
 CURRENT_NAME = KIND_SHORT_NAMES["current"]
 SIMPLE_NAME = "簡単なやり方"
@@ -118,6 +126,10 @@ FIRST_LEARNED = (
 PARTLY_ROWS = "評価用に取り分けた {} 行のうち、{} 行で測りました。{}"
 COUNTLESS_ROWS = "評価用に取り分けた、同じ行で測りました。"
 
+# 前の問いで選んだモデルをそのまま測ったときに, 測った行の数の文の前に付ける文. 問題の名
+# 前は, 後で変えられると根拠が測った結果と食い違うので書かない
+LENT_ROWS = "前の問いで選んだモデルを、作り直さずに測りました。"
+
 # 2 つ目からの問いの根拠に付ける, 測った結果の呼び方
 EVIDENCE_NAME = "同じ行で測った結果"
 
@@ -137,6 +149,23 @@ ADDED_COLUMNS = (
     "います。"
 )
 SHOWN_COLUMNS = 3
+
+# 前の問いで選んだモデルをそのまま測ったときの, 足した列の値の文と, モデルを作った問題の
+# データの呼び方
+THIS_DATA = "この問題のデータ"
+LENT_DATA = "そのモデルを作った問題のデータ"
+LENT_COLUMNS = ADDED_COLUMNS.replace(THIS_DATA, LENT_DATA)
+
+# 前の問いで選んだモデルをそのまま使えないときに, 次にすること. そのモデルは, この問題の
+# 画面では直せない
+REMAKE_LENT = "この問題でモデルを学習し直し、推論まで進めると、そのモデルで答えられます。"
+LENT_UNMEASURED = "前の問いで選んだモデルを、評価用の行で測れませんでした。"
+# 推論の段階が返す, 今のやり方を測れない訳の, 問題の呼び方と, 言い替えた呼び方
+LENT_CURRENT = (
+    ("比べるには、問題の", "比べるには、そのモデルを作った問題の"),
+    ("この問題では、", "そのモデルを作った問題では、"),
+)
+LENT_UNSURE = "前の問いで選んだモデルが、評価用の行を学習に使っていないかを、確かめられません。"
 
 # 2 つのモデルの片方だけが入力に使う列の文. 列の違いのほかに何が同じで何が違うかは
 # 分からないので, 違う列の名前だけを書く
@@ -472,9 +501,11 @@ def new_name(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     name: str
-        前のモデルが無い 1 つ目の問いでは FIRST_NAME, ほかは NEW_NAME
+        前の問いで選んだモデルを借りていれば LENT_NAME, 前のモデルが無い 1 つ目の問いでは
+        FIRST_NAME, ほかは NEW_NAME
     """
     name: str = FIRST_NAME if reply.get("first") else NEW_NAME
+    name = LENT_NAME if reply.get(LENT_KEY) else name
 
     return name
 
@@ -1108,7 +1139,11 @@ def table_rows(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
         previous_row(reply),
         rival_row(
             CURRENT_NAME,
-            reply.get("current"),
+            (
+                lent_current(reply)
+                if reply.get(LENT_KEY)
+                else reply.get("current")
+            ),
             reply.get("whole_current"),
             extras[0],
         ),
@@ -1899,6 +1934,86 @@ def untraced_reply(
     return untraced
 
 
+def lent_words(words: str) -> str:
+    """
+    答える問いの問題で作ったモデルに向けた文を, 前の問いで選んだモデルに向けた文にする関
+    数
+
+    Parameters
+    ----------
+    words: str
+        起きたことの文と, 次にすることの文
+
+    Returns
+    ----------
+    changed: str
+        モデルとデータの呼び方を替え, 次にすることを, この問題で作り直すことにした文
+    """
+    changed = words
+    for advice in (KEEP_NUMBERS, TAKE_HELD, LEARN_AGAIN, KEEP_UNADDED):
+        changed = changed.replace(advice, REMAKE_LENT)
+    changed = changed.replace("選んでいるモデル", LENT_NAME)
+    for before, after in (
+        (NEW_NAME, LENT_NAME),
+        (THIS_DATA, LENT_DATA),
+        ("前の問題のデータ", "評価用の行を取り分ける前のデータ"),
+    ):
+        changed = changed.replace(before, after)
+
+    return changed
+
+
+def lent_current(reply: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    前の問いで選んだモデルと比べる今のやり方の, 測れない訳の文を替える関数
+
+    今のやり方は, 答える問いの問題でなく, モデルを作った問題の答えから読む. そのままだと,
+    答えても変わらない問題を直すように読める
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    told: dict[str, Any]
+        reason の問題の呼び方を替えた, 返事の current. 測れていれば, そのまま
+    """
+    told = dict(mapping(reply.get("current")))
+    reason = text(told.get("reason"))
+    if reason:
+        for before, after in LENT_CURRENT:
+            reason = reason.replace(before, after)
+        told["reason"] = reason
+
+    return told
+
+
+def lent_untraced(reply: dict[str, Any]) -> dict[str, Any]:
+    """
+    前の問いで選んだモデルで, 学習に使った行が混ざっていないと言い切れないときの文を替え
+    る関数
+
+    Parameters
+    ----------
+    reply: dict[str, Any]
+        測る API の返事
+
+    Returns
+    ----------
+    told: dict[str, Any]
+        untraced と untraced_next を替えた返事. 言い切れていれば, そのまま
+    """
+    if is_checked(reply):
+        return reply
+    note = reply.get("untraced")
+    words = lent_words(note) if note else f"{LENT_UNSURE}{REMAKE_LENT}"
+    told = untraced_reply(reply, words, REMAKE_LENT)
+
+    return told
+
+
 def left_counts(reply: Mapping[str, Any]) -> dict[str, int]:
     """
     評価に使う行のうち, 新しいモデルを測れなかった行を理由ごとに数える関数
@@ -1995,8 +2110,11 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     sentence: str
         測った期間か, 測った行の数の文. どのモデルも学習に使っていない行だと言い切るのは,
         全てのモデルで確かめられたときだけ. 足した列の値を入れて測ったとき
-        は, 値をどこから入れたかの文を続ける
+        は, 値をどこから入れたかの文を続ける. 前の問いで選んだモデルをそのまま測ったとき
+        は, そのことの文から始める
     """
+    if reply.get(LENT_KEY):
+        return LENT_ROWS + lent_rows_text(reply, total)
     measurement = reply["measurement"]
     if period_of(reply) is not None:
         return lead_text(reply)
@@ -2029,6 +2147,42 @@ def rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
     sentence = worded(words, unit).format(f"{count:,}") + added
 
     return sentence
+
+
+def lent_rows_text(reply: Mapping[str, Any], total: Optional[int]) -> str:
+    """
+    前の問いで選んだモデルをそのまま測ったときの, 測った行の数の文を作る関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        測る API の返事
+    total: Optional[int]
+        取り分けた評価に使う行の数
+
+    Returns
+    ----------
+    sentence: str
+        1 つ目の問いと同じ文. 足した列の値を入れるときに外した行があれば, その訳と数. 列
+        の値は, 答える問いの問題でなく, モデルを作った問題のデータから入れている
+    """
+    unit, left = reply_unit(reply), left_counts(reply)
+    if total is None or reply["measurement"]["unit"] != unit:
+        return worded(COUNTLESS_ROWS, unit)
+    columns = mapping(reply.get("widened")).get("columns", [])
+    shown = "、".join(columns[:SHOWN_COLUMNS])
+    if len(columns) > SHOWN_COLUMNS:
+        shown += " など"
+    added = LENT_COLUMNS.format(shown) if columns else ""
+    if any(left.get(key) for key in LEFT_WORDS if key != "learned"):
+        count, words = total - sum(left.values()), left_text(left)
+        words = words.replace(NEW_NAME, LENT_NAME).replace(
+            THIS_DATA, LENT_DATA
+        )
+        return PARTLY_ROWS.format(f"{total:,}", f"{count:,}", words) + added
+    measurement = {**reply["measurement"], "left_out": left}
+
+    return first_rows_text(measurement, total, unit) + added
 
 
 def headline(reply: Mapping[str, Any]) -> str:
@@ -2490,12 +2644,14 @@ def width_note(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     note: str
-        モデルを並べて比べたか, 評価に行を足して測り直したときは, 合わせて幅を広げたこ
-        と
+        モデルを並べて比べたか, 評価に行を足して測り直したか, 前の問いで 2 つ以上から選
+        んだモデルをそのまま測ったときは, 合わせて幅を広げたこと
     """
-    looks, note = reply.get(LOOKS_KEY), WIDTH_NOTE
-    if looks:
-        note = width_text(Spread(looks=looks), reply_unit(reply))
+    looks, picked = reply.get(LOOKS_KEY), reply.get(PICKED_KEY)
+    note = WIDTH_NOTE
+    if looks or picked:
+        spread = Spread(picked or 1, looks or 0, bool(picked))
+        note = width_text(spread, reply_unit(reply))
     note = str(mapping(reply.get(LINEUP_KEY)).get("width", note))
 
     return note

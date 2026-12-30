@@ -42,6 +42,7 @@ from ml_studio.theme_added import (
     left_words,
     since_lost,
 )
+from ml_studio.theme_borrows import NO_LENT, Lent, picked_count
 from ml_studio.theme_candidates import Candidates, lines_up, settled_reply
 from ml_studio.theme_columns import (
     UNFINISHED,
@@ -64,7 +65,9 @@ from ml_studio.theme_drafts import mapping, split_sentences
 from ml_studio.theme_gains import with_gain
 from ml_studio.theme_looks import (
     ALONE,
+    LENT_KEY,
     Spread,
+    chosen_limits,
     counted_looks,
     looked_limits,
 )
@@ -96,6 +99,9 @@ from ml_studio.theme_reports import (
     IDENTIFY_ROWS,
     LEARN_AGAIN,
     LEARNED_BEFORE,
+    LENT_UNMEASURED,
+    LINEUP_KEY,
+    REMAKE_LENT,
     REPLACED_ROWS,
     SAME_ORDER,
     SEPARATE_FIRST,
@@ -105,6 +111,8 @@ from ml_studio.theme_reports import (
     is_checked,
     is_separable,
     left_counts,
+    lent_untraced,
+    lent_words,
     measured_draft,
     measured_evidence,
     untraced_reply,
@@ -263,6 +271,7 @@ UNCONFIRMED_ROWS = (
 
 # 「このままでよい」を断る理由
 NEW_RESULT = "前に答えを確定した後に、新しい推論の結果が出ました。"
+OTHER_PICK = "前に答えを確定した後に、前の問いで別のモデルを選び直しました。"
 OTHER_ROWS = "前に答えを確定したときから、測った結果が変わりました。"
 ALONE_ROWS_NOW = "今は、前のモデルと比べられません。{}"
 FIRST_ROWS = (
@@ -306,7 +315,7 @@ KEPT_UNMEASURED = "この問いの問題が消されているので、測り直�
 # None), results は新しいモデルと前のモデルの推論の結果 (学習の設定を比べるために,
 # 学習した実験をたどる元. 前のモデルが無ければ None), clashed は with_groups の値と同じ.
 # spread は, 並べて比べるモデルの数と, 評価に行を足した回数 (簡単なやり方との差の幅を広
-# げるため)
+# げるため), lent は, bundle が前の問いで選んだモデルなら, それを作った問題
 class Subject(NamedTuple):
     bundle: str
     other: Optional[str]
@@ -316,6 +325,7 @@ class Subject(NamedTuple):
     results: Optional[tuple[str, str]] = None
     clashed: bool = False
     spread: Spread = ALONE
+    lent: Optional[str] = None
 
     def key(self) -> tuple[Any, ...]:
         """
@@ -667,6 +677,37 @@ def with_lost(measured: Measured, lost: Optional[Lost]) -> Measured:
     return told
 
 
+def lent_measured(measured: Measured) -> Measured:
+    """
+    前の問いで選んだモデルを測った結果の, 理由と次にすることを, そのモデルに合わせる関数
+
+    そのモデルを作った問題のデータは, 答える問いの画面からは直せない. 直せることとして, こ
+    の問題で作り直すことを案内する
+
+    Parameters
+    ----------
+    measured: Measured
+        測った結果
+
+    Returns
+    ----------
+    told: Measured
+        測れていれば, 言い切れない訳の文を替えた結果. 測れなければ, 訳の初めの文と作り直
+        すことの案内. 待てば測れるかもしれないときは, そのまま
+    """
+    if measured.reply is not None:
+        reply = lent_untraced(measured.reply)
+        return measured._replace(reply=reply, few=False)
+    if measured.passing:
+        return measured
+    first = split_sentences(measured.reason or "")[:1]
+    words = lent_words("".join(first))
+    reason = f"{LENT_UNMEASURED}{words}{REMAKE_LENT}"
+    told = measured._replace(reason=reason, few=False)
+
+    return told
+
+
 def is_refused(measured: Measured) -> bool:
     """
     評価に使う行ではどちらかのモデルを測れないと, 推論の段階が断ったかを返す
@@ -839,6 +880,7 @@ class Measures:
         question: Question,
         evaluation: Evaluation,
         result: str,
+        lent: Optional[Lent] = None,
     ) -> Subject:
         """
         何を何で測るかを決める関数
@@ -853,11 +895,14 @@ class Measures:
             問いが使う評価
         result: str
             答えの元にする推論の結果の識別子
+        lent: Optional[Lent] = None
+            前の問いで選んだモデルを測るときの, そのモデル
 
         Returns
         ----------
         subject: Subject
-            測るもの. 前のモデルが分からないときも, 新しいモデルは測れる
+            測るもの. 前のモデルが分からないときも, 新しいモデルは測れる. 前の問いで選ん
+            だモデルには, 比べる前のモデルが無い
 
         Raises
         ----------
@@ -874,6 +919,7 @@ class Measures:
 
         previous = previous_question(stored.theme, question)
         alone = previous is not None or is_first(stored.theme, question)
+        previous = None if lent else previous
         other, lost = None, None if alone else NO_ANSWERED
         model = None
         if previous is not None:
@@ -891,6 +937,7 @@ class Measures:
             lost,
             measured_evaluation(stored.theme, question, evaluation),
             results=(result, model.result) if model else None,
+            lent=lent.problem if lent else None,
         )
 
         return subject
@@ -972,9 +1019,12 @@ class Measures:
             lost = BROKEN_OTHER if broken else ungrouped or why
         if lost is not None:
             reply = {**reply, "gap_reason": lost}
-        # 前のモデルも, それが無い訳も無いのは 1 つ目の問いだけ
+        # 前のモデルも, それが無い訳も無いのは, 1 つ目の問いと, 前の問いで選んだモデルを
+        # そのまま測るときだけ
         if subject.other is None and subject.lost is None:
             reply = {**reply, "first": True}
+        if subject.lent:
+            reply = {**reply, LENT_KEY: subject.lent}
         reply = with_title(reply, subject.evaluation)
         compared = await with_edge(
             self.problems.owner.for_request(self.problems.seconds),
@@ -1038,7 +1088,11 @@ class Measures:
         return UNPAINTED.format(name)
 
     async def read_lost(
-        self, stored: StoredTheme, question: Question, evaluation: Evaluation
+        self,
+        stored: StoredTheme,
+        question: Question,
+        evaluation: Evaluation,
+        lent: Optional[Lent] = None,
     ) -> Optional[Lost]:
         """
         評価に行を足す前に, 足した列の値を入れられずに外した行を読む関数
@@ -1051,13 +1105,16 @@ class Measures:
             テーマの中の問い
         evaluation: Evaluation
             問いが使う評価
+        lent: Optional[Lent] = None
+            前の問いで選んだモデルを測るときの, そのモデル
 
         Returns
         ----------
         lost: Optional[Lost]
             外した行. 無ければ None
         """
-        since = since_lost(evaluation.added, question.problem)
+        maker = lent.problem if lent else None
+        since = since_lost(evaluation.added, question.problem, maker)
         if not since:
             return None
         place = self.store.rows_place(stored.path.parent.name, WRITING_PREFIX)
@@ -1073,6 +1130,7 @@ class Measures:
         asked: Asked,
         before: Measured,
         lost: Optional[Lost] = None,
+        lent: Optional[Lent] = None,
     ) -> Measured:
         """
         取り分けたままの行では測れないか, 学習に使った行を見分けられないとき
@@ -1081,7 +1139,7 @@ class Measures:
         Parameters
         ----------
         problem: str
-            問題の識別子
+            測るモデルを作った問題の識別子 (Source.origin の値)
         attached: Attached
             問題の付いたテーマと問い
         subject: Subject
@@ -1092,6 +1150,8 @@ class Measures:
             取り分けたままの行で測った結果
         lost: Optional[Lost] = None
             評価に行を足す前に外した行. 無ければ None
+        lent: Optional[Lent] = None
+            前の問いで選んだモデルを測るときの, そのモデル
 
         Returns
         ----------
@@ -1112,19 +1172,27 @@ class Measures:
         ):
             return before
         rows = await problem_rows(self.problems, problem)
-        if rows is None or is_rest(question, made, rows.digest):
+        maker = lent.viewed(question, made) if lent else question
+        if rows is None or rows.digest == made.rest_digest:
+            return before
+        if maker is not None and is_rest(maker, made, rows.digest):
             return before
         if data_unit(evaluation.data) != ROWS:
             # フォルダには, 後から値を入れる列が無い
             return await self.measure_held(problem, before)
-        if subject.other is None and subject.lost is None:
+        if subject.other is None and subject.lost is None and lent is None:
             # 前のモデルと比べない問いでは, 列の値を入れる元のモデルが無い
             return before
         found = Measured(None, subject.lost)
-        if subject.other is not None:
+        if subject.other is not None or lent is not None:
             try:
                 widened = await self.widened_rows(
-                    problem, attached, made, evaluation.data, rows, subject
+                    problem,
+                    (stored, maker),
+                    made,
+                    evaluation.data,
+                    rows,
+                    subject,
                 )
             except Unwidened as error:
                 # 学習し直せば測れるときの文は, この画面でできることで書く
@@ -1238,7 +1306,7 @@ class Measures:
     async def widened_rows(
         self,
         problem: str,
-        attached: Attached,
+        place: tuple[StoredTheme, Optional[Question]],
         made: SetAside,
         used: EvaluationData,
         rows: ProblemRows,
@@ -1250,17 +1318,17 @@ class Measures:
         Parameters
         ----------
         problem: str
-            問題の識別子
-        attached: Attached
-            問題の付いたテーマと問い
+            測るモデルを作った問題の識別子
+        place: tuple[StoredTheme, Optional[Question]]
+            テーマと, その問題の付いた問い. 問いから外してあれば None
         made: SetAside
             評価に使う行を取り分けた記録
         used: EvaluationData
             取り分けた評価に使う行の表
         rows: ProblemRows
-            問題のデータ
+            その問題のデータ
         subject: Subject
-            測るもの (前のモデルがあるもの)
+            測るもの (前のモデルがあるものか, 前の問いで選んだモデル)
 
         Returns
         ----------
@@ -1275,10 +1343,14 @@ class Measures:
         StageError
             推論の段階が答えないか, 時間内に終わらない場合
         """
-        stored, question = attached
+        stored, question = place
         bundles = await self.bundles(stored, made, subject)
-        record = question.separated
-        if record is not None and is_separated(question, made, rows.digest):
+        record = question.separated if question else None
+        if (
+            question is not None
+            and record is not None
+            and is_separated(question, made, rows.digest)
+        ):
             saved = await run_in_threadpool(
                 saved_rows, record, made.evaluation_rows
             )
@@ -1371,6 +1443,7 @@ class Measures:
         wait: bool,
         spread: Spread = ALONE,
         kept: bool = False,
+        lent: Optional[Lent] = None,
     ) -> Measured:
         """
         測った結果を返す関数
@@ -1393,6 +1466,9 @@ class Measures:
             並べて比べるモデルの数と, 評価に行を足した回数
         kept: bool = False
             覚えている結果だけを使うか
+        lent: Optional[Lent] = None
+            前の問いで選んだモデルを測るときの, そのモデル. 学習に使った行の確かめは, 答
+            える問いの問題でなく, これを作った問題のデータで行う
 
         Returns
         ----------
@@ -1415,15 +1491,24 @@ class Measures:
             if isinstance(found, Measured):
                 return found
             current, evaluation = found, found.evaluation
-        grouped = None
-        if not takes_own_rows(stored.theme, question):
-            grouped = await self.grouped(problem, evaluation)
+        origin = lent.problem if lent else problem
+        made = evaluation.set_aside
+        # 評価に使う行を, 測るモデルを作った問題のデータから取り分けたか
+        own = (
+            takes_own_rows(stored.theme, question)
+            if lent is None
+            else made is not None and made.problem == origin
+        )
+        grouped = None if own else await self.grouped(origin, evaluation)
         if grouped is not None:
             evaluation = evaluation.model_copy(update={"data": grouped.data})
         try:
-            subject = await self.subject(stored, question, evaluation, result)
+            subject = await self.subject(
+                stored, question, evaluation, result, lent
+            )
         except Unmatched as error:
-            return Measured(None, error.why.reason)
+            gone = Measured(None, error.why.reason)
+            return lent_measured(gone) if lent else gone
         except StageError as error:
             return unmeasured(error)
         subject = subject._replace(spread=spread)
@@ -1449,7 +1534,7 @@ class Measures:
                     return before._replace(reply=judged)
         if kept:
             raise ThemeError(409, UNKEPT)
-        dropped = await self.read_lost(stored, question, evaluation)
+        dropped = await self.read_lost(stored, question, evaluation, lent)
         left = (
             lost_body(stored.theme, question, evaluation, dropped)
             if dropped is not None and stored.theme is not None
@@ -1463,23 +1548,26 @@ class Measures:
             measured = await settle(
                 self.problems, stored.theme, question, current, measured
             )
-        elif not takes_own_rows(stored.theme, question):
+        elif not own:
             if is_refused(measured) or is_doubtful(measured):
                 measured = await self.measure_widened(
-                    problem, attached, subject, asked, measured, dropped
+                    origin, attached, subject, asked, measured, dropped, lent
                 )
             measured = with_lost(measured, dropped)
             measured = await self.traced(
-                problem, attached, subject, result, measured
+                origin, attached, subject, result, measured, lent
             )
             measured = await self.doubted(attached, subject, measured)
-            measured = checked_rows(measured, evaluation_rows(attached))
-        elif not is_checked_model(evaluation.added, problem, result):
+            total = evaluation_rows(attached, origin)
+            measured = checked_rows(measured, total)
+        elif not is_checked_model(evaluation.added, origin, result):
             # 後から足した行は, この問題のデータから取り分けたものではない. 足すときに
             # 照らしていないモデルでは, 学習に使っていないかを確かめる
             measured = await self.traced(
-                problem, attached, subject, result, measured
+                origin, attached, subject, result, measured, lent
             )
+        if lent is not None:
+            measured = lent_measured(measured)
         if grouped is not None and grouped.shared and measured.reply:
             told = {**measured.reply, "shared_groups": True}
             measured = measured._replace(reply=told)
@@ -1534,13 +1622,17 @@ class Measures:
         lines = lines_up(source, is_moving(used))
         models = len(source.models) if lines else 1
         spread = Spread(models, counted_looks(used))
+        lent = source.lent
+        if lent is not None:
+            # 選ぶのに見た行でもう一度測るので, 並べて選ぶときと同じだけ広げる
+            spread = Spread(lent.picked, spread.looks, True)
         # 消えた推論の結果と, 並べなくなったモデルの分は忘れる
         known = {chosen, *(item["id"] for item in source.models)}
         for number in set(self.taken[problem]) - known:
             del self.taken[problem][number]
         kept = source.kept
         measured = await self.read(
-            problem, attached, chosen, asked, reuse, wait, spread, kept
+            problem, attached, chosen, asked, reuse, wait, spread, kept, lent
         )
         if not lines:
             return await self.candidates.look_over(measured, asked, spread)
@@ -1642,6 +1734,7 @@ class Measures:
         subject: Subject,
         result: str,
         measured: Measured,
+        lent: Optional[Lent] = None,
     ) -> Measured:
         """
         学習に使った行が混ざっていないと言い切れなければ, 学習に使った行を見分け
@@ -1653,15 +1746,17 @@ class Measures:
         Parameters
         ----------
         problem: str
-            問題の識別子
+            測ったモデルを作った問題の識別子 (Source.origin の値)
         attached: Attached
-            問題の付いたテーマと問い
+            答える問題の付いたテーマと問い
         subject: Subject
             測ったもの
         result: str
             測ったモデルの, 推論の結果の識別子
         measured: Measured
             測った結果
+        lent: Optional[Lent] = None
+            前の問いで選んだモデルを測ったときの, そのモデル
 
         Returns
         ----------
@@ -1682,6 +1777,7 @@ class Measures:
         ):
             return measured
         rows = await problem_rows(self.problems, problem)
+        maker = lent.viewed(question, made) if lent else question
         learned = compared = None
         if rows is not None:
             learned = await self.tracing.is_learned(
@@ -1694,8 +1790,8 @@ class Measures:
         if learned is False:
             words = worded(REPLACED_ROWS, reply_unit(reply))
             return Measured(untraced_reply(reply, words, LEARN_AGAIN))
-        if learned and rows is not None:
-            compared = await self.tracing.compare(question, made, used, rows)
+        if learned and rows is not None and maker is not None:
+            compared = await self.tracing.compare(maker, made, used, rows)
         if compared is None or not is_sure(compared):
             return untraced_rows(reply, compared)
         if evaluation is not None and await self.tracing.shares_people(
@@ -1866,7 +1962,9 @@ class Measures:
                 )
             if measured.reply is not None:
                 evidence = measured_evidence(
-                    measured.reply, evaluation_rows(attached), problem
+                    measured.reply,
+                    evaluation_rows(attached, source.origin(problem)),
+                    problem,
                 )
         if measured is not None and measured.trials is not None:
             choices = trial_choices(source, method, measured, asked)
@@ -1895,6 +1993,9 @@ class Measures:
             if used
             else []
         )
+        reply = measured.reply if measured and evidence else None
+        plain = plain_words(measured.reply if measured else None, asked)
+        looked = looked_limits(used, evidence is not None, plain)
         standing = Standing(
             measured,
             choices,
@@ -1902,11 +2003,8 @@ class Measures:
             await self.holds(attached, source, asked, measured, evidence),
             is_unchecked(source, measured, asked),
             looked=[
-                *looked_limits(
-                    used,
-                    evidence is not None,
-                    plain_words(measured.reply if measured else None, asked),
-                ),
+                *looked,
+                *chosen_limits(reply, "" if looked else plain),
                 *notes,
                 *([limit] if limit else []),
             ],
@@ -1953,6 +2051,64 @@ class Measures:
 
         return counted
 
+    async def count_compared(
+        self,
+        attached: Optional[Attached],
+        source: Source,
+        standing: Standing,
+        carries: Optional[str],
+    ) -> Optional[int]:
+        """
+        評価用の行で測った値を見て, この答えまでに比べたモデルの数を返す関数
+
+        次の問いで, 選んだモデルを作り直さずに同じ行で測るときに, 幅を広げる元にする
+
+        Parameters
+        ----------
+        attached: Optional[Attached]
+            問題の付いたテーマと問い. まだ付いていなければ None
+        source: Source
+            答えの元にするもの
+        standing: Standing
+            今の結果から言えること
+        carries: Optional[str]
+            次の問いに引き継ぐと選んだモデル (new か previous). 選んでいなければ None
+
+        Returns
+        ----------
+        count: Optional[int]
+            並べたモデルの数に, 前のモデルと比べたなら, 前の問いまでに比べた数を足したも
+            の. 評価用の行で測っていなければ None
+
+        Raises
+        ----------
+        StageError
+            推論の段階が答えない場合
+        """
+        measured = standing.measured
+        reply = measured.reply if measured else None
+        if measured is None or reply is None:
+            return None
+        if measured.sides is not None or measured.trials is not None:
+            return None
+        if source.lent is not None:
+            return source.lent.picked
+        count = int(mapping(reply.get(LINEUP_KEY)).get("models", 1))
+        theme = attached[0].theme if attached else None
+        previous = (
+            previous_question(theme, attached[1])
+            if theme is not None and attached is not None
+            else None
+        )
+        other = mapping(reply.get("other")).get("measurement")
+        if theme is None or previous is None:
+            return count
+        if other or carries == "previous":
+            stages = self.problems.client.for_request(self.problems.seconds)
+            count += await picked_count(stages, theme, previous)
+
+        return count
+
     async def look_saved(
         self, stored: StoredTheme, question: Question, wait: bool
     ) -> tuple[Source, Standing]:
@@ -1982,7 +2138,9 @@ class Measures:
             str(question.problem),
             used_evaluation(stored, question),
         )
-        source = await read_used(self.problems, problem, question, used)
+        source = await read_used(
+            self.problems, problem, (stored, question), used
+        )
         standing = await self.look(
             problem,
             (stored, question),
@@ -2102,7 +2260,8 @@ def other_rows_text(
     measured = standing.measured
     reason = OTHER_ROWS
     if source.result is None:
-        reason = UNCHECKED_ROWS.format(LOST_RESULT)
+        gone = NO_LENT if source.missing else LOST_RESULT
+        reason = UNCHECKED_ROWS.format(gone)
     elif measured is None:
         reason = UNSET_ROWS
     elif measured.trials is not None and measured.reply is None:
@@ -2154,7 +2313,7 @@ def check_kept(source: Source, standing: Standing, question: Question) -> None:
     undecided = undecided_of(standing.choices, question.kind)
     reason = None
     if source.renewed:
-        reason = NEW_RESULT
+        reason = NEW_RESULT if source.lent is None else OTHER_PICK
     elif not has_measured(latest.evidence, standing.evidence, ("text",)):
         if measured is not None and measured.passing:
             reasons = split_sentences(measured.reason or "")

@@ -554,8 +554,9 @@ function NextStepBar({
   answer: AnswerTarget | null
   onGo: OverviewOpen
 }) {
-  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す
-  const after = answer?.step.answered ? answer : null
+  // 答えを確定した問題では, 結論を見ることの代わりに, その先へ進むことを出す. 前の問いで選んだモデルで答える問題
+  // では, モデルを作り直している途中のことがあるので, 段階ですることを出す
+  const after = answer?.step.answered && !answer.step.borrows ? answer : null
   // 行き先の段階の頭でよい既定 (path が null) は, その段階にいればどこでも出さない
   // (段階の中で作業している所から頭へ戻さないため). 段階の中の行き先は同じ経路にいるときだけ出さない.
   // 段階の外を指す行き先は段階の頭とみなす. 別の段の段階は, 同じ段階にいても別の場所とみなす
@@ -1038,8 +1039,10 @@ export function Shell() {
     isSidesPath(location.href.slice(stageBase('infer').length)) &&
     view !== null &&
     view.theme !== null
-  // 次の問いの問題を作ったら, 欄に足してから (欄に名前が出るように) 問題の設定の段階を開く
+  // 次の問いの問題を作ったら, 欄に足してから (欄に名前が出るように) 問題の設定の段階を開く. もう答えられる問題
+  // (選んだモデルを作り直さずに使う問題) では, 答えの画面を開く
   const openMade = (made: string) => projects.include(made, () => openStage('problem', made))
+  const openMadeAnswer = (made: string) => projects.include(made, () => openAnswer(made))
   // ブラウザの戻る, 進むで段の入った URL に来たら, URL の段を使い, 結果の段には合わせない.
   // 段の無い URL では, 合わせない URL から外し, もう一度結果の段に合わせる (前の画面の段のまま,
   // 別の段の結果を見せないため). ML-Studio が段階の中の行き先へ移るときに送る popstate は除く
@@ -1263,7 +1266,7 @@ export function Shell() {
                   onOpenStage={go}
                   onOpenProblem={openOverview}
                   onOpenTheme={openTheme}
-                  onOpenAnswer={openAnswer}
+                  onOpenAnswer={openMadeAnswer}
                   onNext={openMade}
                   onLeave={() => selectProject(null)}
                 />

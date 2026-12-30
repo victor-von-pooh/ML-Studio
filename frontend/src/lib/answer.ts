@@ -204,6 +204,20 @@ export interface PreviousModel {
   result: string
 }
 
+/** 作り直さずに測っている, 前の問いで選んだモデル */
+export interface Lent {
+  /** モデルを作った問題 (答えている問いの問題とは違う) */
+  problem: { id: string; name: string }
+  /** モデルを選んだ問い */
+  question: { id: string; text: string }
+  /** 推論パッケージ (読めなければ null) */
+  bundle: { id: string | null; name: string | null }
+  /** 推論の結果の識別子 */
+  result: string
+  /** 選ぶまでに, 評価用の行で比べたモデルの数 */
+  count: number
+}
+
 /** 選べる測る項目 (`note` は, 選んだときに添える文) */
 export interface MetricChoice extends Omit<Metric, 'positive'> {
   label: string
@@ -259,6 +273,10 @@ export interface AnswerSource extends AnswerParts {
   new_origin: { id: string; name: string } | null
   /** 前の問いで選んだ前のモデルの問題が消えていて, 代わりに前の問いの新しいモデルと比べているか */
   reverted: boolean
+  /** 作り直さずに測っている, 前の問いで選んだモデル (この問題で作ったモデルで答えるなら null) */
+  lent: Lent | null
+  /** この問いで選んだモデルを, 次の「使ってよいか」の問いで作り直さずに使えるか */
+  lends: boolean
   /** 見ている, 評価用の行で測った結果の番号 (測り終えた結果を重ねたときだけ入る) */
   measurement?: string | null
   /** 測った結果の呼び方 (測った結果を重ねたときだけ入る) */
@@ -293,7 +311,8 @@ export interface MeasureBody {
 export interface Answered {
   theme: Theme
   question: string
-  next: { question: string; problem: string | null } | null
+  /** `borrows` は, 次の問いに, 選んだモデルを作り直さずに答えられるか */
+  next: { question: string; problem: string | null; borrows?: boolean } | null
   failure: string | null
 }
 
@@ -324,6 +343,7 @@ export interface AnswerForm {
   nextCompare: string
   /** 次の問いで何を測るか */
   nextMeasure: MeasureChoice
+  /** 次の問いへの進み方 (選べない問いに替えることがあるので, 使うときは `nextWayOf` で読む) */
   nextWay: NextWay
 }
 
@@ -456,6 +476,16 @@ function marginOf(text: string): number | null | undefined {
   const value = numberOf(text)
   return typeof value === 'number' && value < 0 ? undefined : value
 }
+
+/** 前の問いで選んだモデルを作り直さずに測っているときの, 答えの元が新しくなったことの言葉 */
+const LENT_WORDS = {
+  renewed: '前の問いで別のモデルを選び直しました',
+  changed: '前の問いで選んだモデルが替わりました。',
+}
+
+/** 答えの元にするものに合わせた言葉 */
+export const wordsFor = ({ policy, lent }: Pick<AnswerSource, 'policy' | 'lent'>) =>
+  lent === null ? wordsOf(policy) : { ...wordsOf(policy), ...LENT_WORDS }
 
 /** 前の問いで選んだ前のモデルを使えないので, 前の問いの新しいモデルと比べていることの文 */
 export function revertedOf({ policy }: AnswerSource): string {
@@ -599,8 +629,8 @@ export function initialForm(source: AnswerSource, chosen?: QuestionKind): Answer
     nextKind: 'usable',
     nextCompare: '',
     nextMeasure: null,
-    // この問題のモデルから続けることが多いので, 選ばなければ問題を作る
-    nextWay: 'problem',
+    // 選んだモデルをそのまま使える問いなら使い, ほかは問題を作る (この問題のモデルから続けることが多いので)
+    nextWay: 'borrow',
   }
 }
 
@@ -1080,6 +1110,8 @@ export const startOf = (source: AnswerSource, form: AnswerForm): PreviousModel |
  * @param form - 欄の値
  */
 export function farStartOf(source: AnswerSource, form: AnswerForm): AnswerSource['origin'] {
+  // 作り直さずに測ったモデルは, この問題のものではないので, 作った問題から続ける
+  if (source.lent !== null) return source.lent.problem
   const kind = source.policy ? 'experiment' : 'result'
   const made =
     evidenceOf(source).some((item) => item.kind === kind) ||
@@ -1113,15 +1145,31 @@ export function backStartOf(source: AnswerSource, form: AnswerForm): BackStart |
 export function carryText(source: AnswerSource, form: AnswerForm): string {
   const { thing, made, passed } = wordsOf(source.policy)
   const back = backStartOf(source, form)
+  if (form.nextText.trim() !== '' && nextWayOf(source, form) === 'borrow')
+    return `次の問いでは、選んだ${thing}を作り直さずに使います。`
   if (source.theme !== null && back !== null)
     return `次の問いは${evaluationNameOf(source.theme, back.choice)}に戻すので、ここで選んだ${thing}は使わずに、${comparedText(source.theme, back.compares_with)}`
   const start = `次の問いは、選んだ${thing}を${made}問題の${passed}から始め`
   return nextMeasureOf(form) === null ? `${start}て、選んだ${thing}と比べます。` : `${start}ます。`
 }
 
+/**
+ * この問いで選んだモデルを, 次の問いで作り直さずに使えるか
+ *
+ * 「どれにするか」で選んだモデルを, 同じ評価で「使ってよいか」と調べるときだけ使える
+ */
+export const canBorrow = (source: AnswerSource, form: AnswerForm): boolean =>
+  source.lends &&
+  form.kind === 'choose' &&
+  form.nextKind === 'usable' &&
+  nextMeasureOf(form) === null &&
+  (source.result !== null || startOf(source, form) !== null)
+
 /** 次の問いへの進み方 (引き継ぐ元の問題が全て消えていると, 問題は作れない) */
-export const nextWayOf = (source: AnswerSource, form: AnswerForm): NextWay =>
-  backStartOf(source, form)?.start === null ? 'question' : form.nextWay
+export function nextWayOf(source: AnswerSource, form: AnswerForm): NextWay {
+  if (backStartOf(source, form)?.start === null) return 'question'
+  return form.nextWay === 'borrow' && !canBorrow(source, form) ? 'problem' : form.nextWay
+}
 
 /**
  * 足りない欄を探す
@@ -1180,6 +1228,7 @@ export function formErrors(source: AnswerSource, form: AnswerForm, stale = false
  */
 export function answerBody(source: AnswerSource, form: AnswerForm) {
   const question = askedBody(source, form)
+  const way = nextWayOf(source, form)
   const adding = isAdding(source, form)
   const same = form.nextMeasure === null
   return {
@@ -1204,7 +1253,8 @@ export function answerBody(source: AnswerSource, form: AnswerForm) {
             ...choiceBody(form.nextMeasure),
           },
     // 送らなければ, 次の問いの問題も作る
-    ...(nextWayOf(source, form) === 'question' ? { with_problem: false } : {}),
+    ...(way === 'question' ? { with_problem: false } : {}),
+    ...(way === 'borrow' && form.nextText.trim() !== '' ? { borrows: true } : {}),
   }
 }
 
@@ -1309,7 +1359,7 @@ export const REPICKED = '答えの元にするモデルが替わりました。'
 const resultChange = (before: AnswerSource, now: AnswerSource): string =>
   before.chosen !== undefined && now.chosen === undefined
     ? '選んでいたモデルが、並びから無くなりました。'
-    : wordsOf(now.policy).changed
+    : wordsFor(now).changed
 
 /**
  * 送った後に, ほかの画面か新しい推論の結果で変わった所を文にする

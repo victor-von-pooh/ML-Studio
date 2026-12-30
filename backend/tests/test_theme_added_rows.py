@@ -546,6 +546,8 @@ def test_since_lost() -> None:
     assert since_lost(first.added, PROBLEM) == []
     assert since_lost(last.added, PROBLEM) == last.added[1:]
     assert since_lost(last.added, "2" * 12) == since_lost([], None) == []
+    # 前の問いで選んだモデルを測るときは, そのモデルのために外した行も伝える
+    assert since_lost(last.added, "2" * 12, PROBLEM) == last.added[1:]
 
 
 def test_count_later(tmp_path: Path) -> None:

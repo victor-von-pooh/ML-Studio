@@ -80,6 +80,7 @@ THEME_ONLY = (
     "episodes",
     "started",
     "reused",
+    "borrows",
 )
 
 

@@ -58,9 +58,13 @@ def made_model(question: Question, policy: bool = False) -> Optional[Model]:
     Returns
     ----------
     model: Optional[Model]
-        evidence_model の値. 答えを確定していなければ None
+        evidence_model の値. 前の問いで選んだモデルをそのまま使って答えていれば, その
+        モデル (次の問いで比べる相手になる. 作った問題はこの問いのものではない). 答えを確
+        定していなければ None
     """
     latest = question.latest()
+    if latest is not None and latest.borrowed is not None:
+        return Model(latest.borrowed.problem, latest.borrowed.result)
     model = (
         evidence_model(latest.evidence, question.problem, policy)
         if latest

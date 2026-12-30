@@ -70,6 +70,7 @@ from ml_studio.theme_records import (
     AnswerInput,
     AskedLayers,
     Begun,
+    Borrowed,
     Carried,
     Conclusion,
     ConclusionBase,
@@ -102,6 +103,7 @@ from ml_studio.theme_records import (
     adds_looks,
     ancestors,
     asked_evaluation,
+    can_borrow,
     carried_records,
     copied_choice,
     current_basis,
@@ -952,6 +954,7 @@ def build_question(
         episodes=same.episodes if same else None,
         started=same.started if same else None,
         reused=same.reused if same else None,
+        borrows=same.borrows if same else False,
         premises=premises,
         kept=before.kept if before else None,
         conclusions=before.conclusions if before else [],
@@ -1033,6 +1036,8 @@ def conclude(
     needs_line: bool = True,
     carried: Optional[Carried] = None,
     looked: Optional[Evaluation] = None,
+    borrowed: Optional[Borrowed] = None,
+    candidates: Optional[int] = None,
 ) -> None:
     """
     問いの結論を確定し, 前の結論の後ろに足す関数
@@ -1052,6 +1057,11 @@ def conclude(
     looked: Optional[Evaluation] = None
         測り直した回数を数える評価 (ThemeStore.looked_with の値). 問題が付いていなければ
         None で, 問いの評価から数える
+    borrowed: Optional[Borrowed] = None
+        答えの元にした, 前の問いで選んだモデル. この問いの問題で作ったモデルで答えたなら
+        None
+    candidates: Optional[int] = None
+        評価用の行で測った値を見て比べたモデルの数 (Measures.count_compared の値)
 
     Returns
     ----------
@@ -1083,6 +1093,8 @@ def conclude(
             ),
             limits=limits,
             carried=carried,
+            borrowed=borrowed,
+            candidates=candidates,
             basis=basis,
             version=latest.version + 1 if latest else 1,
             confirmed_at=now_stamp(),
@@ -4022,6 +4034,8 @@ class ThemeStore:
         data: ConclusionInput,
         needs_line: bool = True,
         carried: Optional[Carried] = None,
+        borrowed: Optional[Borrowed] = None,
+        candidates: Optional[int] = None,
     ) -> StoredTheme:
         """
         問いの結論を確定し, 前の結論の後ろに足す関数
@@ -4038,6 +4052,10 @@ class ThemeStore:
             「使ってよい」と確定するのに, 問いの線が要るか
         carried: Optional[Carried] = None
             次の問いに引き継ぐモデル. 選んでいなければ None
+        borrowed: Optional[Borrowed] = None
+            conclude と同じ
+        candidates: Optional[int] = None
+            conclude と同じ
 
         Returns
         ----------
@@ -4057,7 +4075,16 @@ class ThemeStore:
             if used is not None:
                 used.dropped = self.seen_records(theme, question, used)
                 looked = self.looked_with(theme, question, used)
-            conclude(theme, question, data, needs_line, carried, looked)
+            conclude(
+                theme,
+                question,
+                data,
+                needs_line,
+                carried,
+                looked,
+                borrowed,
+                candidates,
+            )
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -4122,6 +4149,8 @@ class ThemeStore:
         carried: Optional[Carried] = None,
         tried: bool = False,
         trial: Optional[FirstTrial] = None,
+        borrowed: Optional[Borrowed] = None,
+        candidates: Optional[int] = None,
     ) -> Answered:
         """
         問題の付いた問いの答えを確定し, 次の問いを足す関数
@@ -4150,6 +4179,10 @@ class ThemeStore:
         trial: Optional[FirstTrial] = None
             評価がまだ決まっていない問題の方策を動かすために, 先に残した環境.
             残していなければ None
+        borrowed: Optional[Borrowed] = None
+            conclude と同じ
+        candidates: Optional[int] = None
+            conclude と同じ
 
         Returns
         ----------
@@ -4209,6 +4242,8 @@ class ThemeStore:
                     needs_line,
                     carried,
                     looked,
+                    borrowed,
+                    candidates,
                 )
             if data.next_question is None:
                 return
@@ -4218,6 +4253,13 @@ class ThemeStore:
             following = add_following(
                 theme, question, data.next_question, passed
             )
+            # もう答えた問いは, 選んだモデルを替えると答えの元が替わるので, 選び直さない
+            if following.latest() is None:
+                following.borrows = (
+                    data.borrows
+                    and data.with_problem
+                    and can_borrow(theme, following)
+                )
             added.append(following.id)
 
         with self.lock:
