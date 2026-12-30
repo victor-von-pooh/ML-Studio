@@ -2,26 +2,40 @@ import {
   EMPTY_LAYERS_DRAFT,
   EMPTY_LAYERS_FORM,
   askedBody,
+  clueLabels,
+  concludedTables,
   countedText,
   dataLabel,
   guessedForm,
+  isConcluded,
   isLayersDraft,
+  isNumericColumn,
   layerRows,
   layersBody,
   layersErrors,
   layersFormOf,
+  layerIn,
   leftText,
+  metricNamed,
   metricOf,
+  notesOf,
   pickOfLayers,
   pickedTables,
+  spacedName,
   unfitOf,
   usedData,
+  valuelessLayers,
   withLayers,
+  withTarget,
+  withoutItem,
   type LayersForm,
 } from './layers'
 import { EMPTY_NUMBERS } from './numbers'
 import {
+  CLUES,
   MEASURED,
+  NOTES,
+  NO_GAP,
   OTHER_MEASURED,
   askedLayersOf,
   layerTablesOf,
@@ -46,13 +60,15 @@ const COLUMNS = [
   { name: '高低', values: ['高い', '高い', '低い'] },
   { name: '当たり', values: ['0', '1', '1'] },
   { name: '空', values: ['', ' '] },
+  // 「, 」で区切った表では, 列の名前と値の前に空白が付く
+  { name: ' 有無', values: [' 有', ' 無', ' 有'] },
 ]
 
 const formOf = (changed: Partial<LayersForm> = {}): LayersForm => ({
   ...EMPTY_LAYERS_FORM,
   name: ' someone/speech ',
   data: { source: ' /data/voices ', loader: null, options: null },
-  target: ' 高さ ',
+  target: '高さ',
   ...changed,
 })
 
@@ -64,6 +80,36 @@ describe('頼む内容', () => {
     expect(guessedForm(COLUMNS, '当たり')).toBe('classes')
     expect(guessedForm(COLUMNS, '空')).toBeNull()
     expect(guessedForm(COLUMNS, '無い列')).toBeNull()
+    expect(guessedForm(COLUMNS, ' 有無')).toBe('classes')
+    expect(guessedForm(COLUMNS, '有無')).toBeNull()
+  })
+
+  it('初めの値がどれも数の列を見分ける', () => {
+    expect(
+      ['高さ', '当たり', '高低', '空', '無い列'].map((name) => isNumericColumn(COLUMNS, name)),
+    ).toEqual([true, true, false, false, false])
+  })
+
+  it('列を替えたら, 種類か数か, 測り方の項目, 見つけたい種類を決め直す', () => {
+    const before = formOf({
+      target: '高低',
+      form: 'classes',
+      metric: 'recall',
+      positive: '高い',
+      group_column: '話者',
+      limit: '500',
+    })
+    const after = { ...before, ...withTarget('高さ') }
+    expect(after).toEqual({ ...before, target: '高さ', form: null, metric: '', positive: '' })
+    expect(metricOf(after, COLUMNS)?.name).toBe('mae')
+  })
+
+  it('前後の空白だけが違う名前を見分ける', () => {
+    const names = COLUMNS.map((column) => column.name)
+    expect(spacedName(names, '有無')).toBe(' 有無')
+    expect(spacedName(names, '有無 ')).toBe(' 有無')
+    for (const written of [' 有無', '高さ', '有', '', ' '])
+      expect(spacedName([...names, ''], written)).toBeNull()
   })
 
   it('モデル, データ, 列だけを書けば, 残りは初めの値で送れる', () => {
@@ -82,7 +128,7 @@ describe('頼む内容', () => {
   })
 
   it('項目ごとに良い向きを決め, 見つけたい種類は, 要る項目でだけ送る', () => {
-    const classes = formOf({ target: '高低', positive: ' 高い ' })
+    const classes = formOf({ target: '高低', positive: '高い' })
     expect(layersBody(classes, COLUMNS)).toMatchObject({
       metric: { name: 'accuracy', better: 'higher' },
       positive: null,
@@ -94,6 +140,37 @@ describe('頼む内容', () => {
     expect(metricOf({ ...classes, metric: 'loss' }, COLUMNS)?.better).toBe('lower')
     // 種類の項目を選んだ後に数へ替えたら, 数の初めの項目にする
     expect(metricOf({ ...classes, metric: 'recall', form: 'values' }, COLUMNS)?.name).toBe('mae')
+  })
+
+  it('列と種類の名前は, 前後の空白を除かずに送り, 空白だけなら書いていないことにする', () => {
+    const spaced = {
+      target: ' 有無',
+      positive: ' 有',
+      id_column: ' 番号 ',
+      group_column: '\t話者',
+    }
+    const recall = formOf({ ...spaced, metric: 'recall' })
+    expect(layersErrors(recall, COLUMNS)).toEqual({})
+    expect(layersBody(recall, COLUMNS)).toMatchObject(spaced)
+    const blank = formOf({ target: ' ', id_column: ' ', group_column: '\t' })
+    expect(layersErrors(blank, COLUMNS)).toHaveProperty('target')
+    expect(layersErrors({ ...recall, positive: ' ' }, COLUMNS)).toHaveProperty('positive')
+    expect(layersBody({ ...blank, target: '高さ' }, COLUMNS)).toMatchObject({
+      id_column: null,
+      group_column: null,
+    })
+  })
+
+  it('手がかりがあるかを言える項目を, 当てたい答えの種類ごとに並べる', () => {
+    expect(clueLabels('classes', CLUES)).toBe(
+      '当たった割合（accuracy）か、答えの自信の外れ具合（loss）',
+    )
+    expect(clueLabels('values', CLUES)).toBe(
+      '外れた大きさの平均（MAE）か、大きな外れを重く見た、外れの平均（RMSE）',
+    )
+    expect(clueLabels('classes', [])).toBe('')
+    expect(metricNamed('precision')).toMatchObject({ form: 'classes', metric: { picks: true } })
+    expect(metricNamed('f1')).toBeNull()
   })
 
   it('足りない欄と, 送れない値を見つける', () => {
@@ -196,6 +273,37 @@ describe('選んだ層の表', () => {
     expect(layerRows(unfinishedOf({ state: 'waiting' }))).toEqual([])
   })
 
+  it('差を求められなかった層は, 差を言い切れない層と分ける', () => {
+    const { layers } = layersResultOf()
+    const changed = layers.map((layer) => ({
+      ...layer,
+      from_blind: NO_GAP,
+      from_untrained: NO_GAP,
+    }))
+    const [row] = layerRows(layersItemOf({ result: layersResultOf({ layers: changed }) }))
+    expect(row).toMatchObject({ blind: null, learned: null })
+  })
+
+  it('値を求められなかった層を見つける', () => {
+    const { layers } = layersResultOf()
+    expect(valuelessLayers(layersResultOf())).toEqual([])
+    const changed = layers.map((layer) =>
+      layer.title === '層 8'
+        ? layer
+        : { ...layer, metrics: [{ value: null, low: null, high: null }] },
+    )
+    expect(valuelessLayers(layersResultOf({ layers: changed }))).toEqual(['層 0', '層 12'])
+  })
+
+  it('注意は, 測った後に足した知らせも入った, 表のものを使う', () => {
+    expect(notesOf(layersItemOf())).toEqual(NOTES)
+    const added = [...NOTES, '作り直されました。']
+    expect(notesOf(layersItemOf({ tables: layerTablesOf({ notes: added }) }))).toEqual(added)
+    // 根拠にできる表が無くても, 測った結果の知らせは出す
+    expect(notesOf(layersItemOf({ tables: [] }))).toEqual(NOTES)
+    expect(notesOf(unfinishedOf({ state: 'failed' }))).toEqual([])
+  })
+
   it('層の値の表だけに選んだ層を入れ, 数と, 比べる相手の表は変えない', () => {
     const item = layersItemOf()
     const [layers, baseline] = pickedTables(item, '層 12')
@@ -261,6 +369,41 @@ describe('確定できない表', () => {
     expect(unfitOf(settled, tables, [])).toBeNull()
     // 確定した後に層を選び直した表は, 前の表とは違う
     expect(unfitOf(settled, pickedTables(item, '層 0'), [])?.why).toBe('missing')
+  })
+})
+
+describe('測定を消した後の表', () => {
+  const item = layersItemOf()
+  const manual = { ...EMPTY_NUMBERS, what: '手で数えた数' }
+  const settled = (...names: string[]) =>
+    openOf({
+      conclusions: names.map((name) =>
+        openConclusionOf({ evidence: pickedTables(item, name).map(evidenceWith) }),
+      ),
+    })
+
+  it('確定していない表は外し, 手で書いた表と, ほかの測定の表は残す', () => {
+    const tables = [manual, ...pickedTables(item, '層 12')]
+    expect(withoutItem(openOf(), tables, MEASURED)).toEqual([manual])
+    expect(withoutItem(openOf(), tables, OTHER_MEASURED)).toBe(tables)
+  })
+
+  it('前に確定した表は残し, 確定した後に選び直した表は, 新しいほうの確定した表に戻す', () => {
+    const question = settled('層 0', '層 8')
+    const past = concludedTables(question, MEASURED)
+    expect(past.map(layerIn)).toEqual(['層 8', '層 0'])
+    expect(concludedTables(question, OTHER_MEASURED)).toEqual([])
+    for (const name of ['層 0', '層 8']) {
+      const tables = pickedTables(item, name)
+      expect(isConcluded(question, MEASURED, tables)).toBe(true)
+      expect(withoutItem(question, tables, MEASURED)).toBe(tables)
+    }
+    const changed = [manual, ...pickedTables(item, '層 12')]
+    expect(isConcluded(question, MEASURED, changed.slice(1) as typeof item.tables)).toBe(false)
+    expect(withoutItem(question, changed, MEASURED)).toEqual([
+      manual,
+      ...pickedTables(item, '層 8'),
+    ])
   })
 })
 

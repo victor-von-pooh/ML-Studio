@@ -133,17 +133,20 @@ const spokenValue = (value: LayerValue, shown: (value: number) => string): strin
  *
  * @param item - 測り終えた測定
  * @param rows - 層ごとの行 (1 つ以上)
+ * @param telling - 手がかりがあるかを言える項目か (中身を見ない答えの値が, 良し悪しの基準になるか)
  * @param picked - 選んでいる層
  * @param onPick - 層を選ぶ
  */
 export function LayersChart({
   item,
   rows,
+  telling,
   picked,
   onPick,
 }: {
   item: LayersItem
   rows: LayerRow[]
+  telling: boolean
   picked: string | null
   onPick: (name: string) => void
 }) {
@@ -181,7 +184,7 @@ export function LayersChart({
     <fieldset aria-describedby={`${id}-note`} className="min-w-0 text-[15px]">
       <legend className="mb-1 font-bold text-ink">答えに使う層</legend>
       <p id={`${id}-note`} className="text-[13px] text-ink-2">
-        {`${better === 'higher' ? '右' : '左'}にあるほど、答えをよく当てられた層です。`}
+        {`${better === 'higher' ? '右' : '左'}にあるほど、${telling ? '答えをよく当てられた' : 'この項目の値が良い'}層です。`}
         <span className="sr-only">図の値は、それぞれの層の読み上げと、下の数の表で読めます。</span>
       </p>
       <ul className="mt-2 flex flex-col gap-1 text-[13px] text-ink-2">
@@ -217,7 +220,9 @@ export function LayersChart({
           </Key>
         )}
         {blind !== null && (
-          <Key text={`中身を見ない答え（いつも同じ答えを返したとき）の値。${shown(blind)} です。`}>
+          <Key
+            text={`中身を見ない答え（いつも同じ答えを返したとき）の値。${shown(blind)} です。${telling ? '' : 'この項目では、良し悪しを決める基準になりません。'}`}
+          >
             <line
               x1={14}
               x2={14}

@@ -7,7 +7,8 @@ import { openStudio, SAMPLE_DATA, STAGE_SHOWN } from './problems.ts'
 
 // 「どうなっているか」の問いで, 公開の音声のモデルの層ごとに, 声の高さをどれだけ当てられるかを測り, 使う層を選んで
 // 答えを確定する通し. 問題は作らず, 学習もしない. 測るのは推論の段階なので, 待つ間に画面を離れて戻っても続くこと,
-// 答えに入れた後に元の測定が消えたら確定できず, 同じ内容で測り直せば確定できることも確かめる.
+// 答えに入れた後に元の測定が消えたら確定できず, 同じ内容で測り直せば確定できることも確かめる. 途中で, 種類の列に替えて,
+// 前に空白の付いた種類を見つけられた割合で測り, その項目では手がかりがあるかを言わないことも確かめる.
 // モデルは e2e/serve.sh が手元のキャッシュに置く, 重みが乱数の小さな wav2vec2 を写し, フォルダの場所で渡す
 // (ネットワークに出ない). 値の良し悪しは決まらないので, どの層が一番良いかは確かめない
 
@@ -44,7 +45,7 @@ function toneWav(pitch: number, seconds: number): Buffer {
   return wav
 }
 
-/** 音声のフォルダと, 1 件ずつの声の高さを書いた表 (metadata.csv) を作り, 場所を返す */
+/** 音声のフォルダと, 1 件ずつの声の高さと高低を書いた表 (metadata.csv) を作り, 場所を返す. 高低の前には空白を付ける */
 function makeVoices(name: string): string {
   const folder = path.join(SAMPLE_DATA, name)
   mkdirSync(folder, { recursive: true })
@@ -52,9 +53,10 @@ function makeVoices(name: string): string {
     const file = `${String(index).padStart(2, '0')}.wav`
     const pitch = 110 + ((index * 37) % 40) * 8
     writeFileSync(path.join(folder, file), toneWav(pitch, 0.5 + (index % 5) * 0.05))
-    return `${file},${pitch}`
+    return `${file},${pitch}, ${pitch > 260 ? '高い' : '低い'}`
   })
-  writeFileSync(path.join(folder, 'metadata.csv'), ['file_name,声の高さ', ...rows, ''].join('\n'))
+  const table = ['file_name,声の高さ, 高低', ...rows, ''].join('\n')
+  writeFileSync(path.join(folder, 'metadata.csv'), table)
   return folder
 }
 
@@ -132,7 +134,37 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
   await expect(items.first()).toHaveAttribute('data-state', 'done', MEASURED)
   await expect(items.first()).toContainText('40 件')
 
-  // 5. 初めは一番良い層を選んである. 矢印のキーで選び直し, 答えに入れる
+  // 5. 設定を直して, 種類の列の, 見つけられた割合でも測る. 列を替えると, 項目は決め直しになる
+  await items.first().getByRole('button', { name: '設定を直して測る' }).click()
+  const metric = form.getByRole('combobox', { name: '測り方の項目' })
+  await expect(form).toContainText('見つかった列: 声の高さ、高低')
+  await expect(metric).toHaveValue('mae')
+  await form.getByRole('combobox', { name: '当てたい答えの列' }).fill('高低')
+  await expect(form.getByRole('radio', { name: /^種類/ })).toBeChecked()
+  await expect(metric).toHaveValue('accuracy')
+  await metric.selectOption('recall')
+  await expect(form).toContainText('この項目だけでは、層に手がかりがあるかは分かりません。')
+  const positive = form.getByRole('combobox', { name: '見つけたい種類' })
+  await positive.fill('高い')
+  await expect(form).toContainText(
+    '「高い」は、データに書いてある名前と、前か後ろの空白だけが違います。',
+  )
+  await positive.fill(' 高い')
+  await form.getByRole('button', { name: '測り始める' }).click()
+  await expect(items).toHaveCount(2, MEASURED)
+  await expect(items.first()).toHaveAttribute('data-state', 'done', MEASURED)
+  await expect(items.first().getByTestId('layers-headline')).toContainText(
+    'この項目だけでは、層に「高低」の手がかりがあるかは分かりません。',
+  )
+  await expect(items.first().getByTestId('layers-picked')).not.toContainText('中身を見ない答え')
+  // 新しい結果が出たら, 前の結果は閉じる. 答えに入れていないので, 確かめるとすぐに消せる
+  await expect(items.last().getByTestId('layers-picked')).toBeHidden()
+  await items.first().getByRole('button', { name: 'この測定を消す' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '消す', exact: true }).click()
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText('40 件')
+
+  // 6. 初めは一番良い層を選んである. 矢印のキーで選び直し, 答えに入れる
   const layers = items.first().getByRole('group', { name: '答えに使う層' }).getByRole('radio')
   const count = await layers.count()
   expect(count).toBeGreaterThan(1)
@@ -148,16 +180,16 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
     .textContent()
   const layer = picked!.replace('選んでいる層: ', '')
   await items.first().getByRole('button', { name: 'この層を答えに入れる' }).click()
-  await expect(items.first()).toContainText(`${layer} を選んだ表が、答えに入っています。`)
+  await expect(items.first().getByText(`${layer} を選んだ表が、答えに入っています。`)).toBeFocused()
 
-  // 6. 選んだ層と書いた文は, 画面を読み直しても残る
+  // 7. 選んだ層と書いた文は, 画面を読み直しても残る
   const known = page.getByRole('textbox', { name: '分かったこと' })
   await known.fill('声の高さは、途中の層に残っていた。')
   await page.reload()
   await expect(known).toHaveValue('声の高さは、途中の層に残っていた。', STAGE_SHOWN)
   await expect(items.first()).toContainText(`${layer} を選んだ表が、答えに入っています。`)
 
-  // 7. ほかの画面で測定が消されていると確定できず, 測った所へ戻れる
+  // 8. ほかの画面で測定が消されていると確定できず, 測った所へ戻れる
   const themeApi = `/api/studio/themes/${new URL(theme).pathname.split('/').at(-1)}`
   const { questions } = (await (await page.request.get(themeApi)).json()) as {
     questions: { id: string }[]
@@ -174,16 +206,18 @@ test('モデルの層ごとに声の高さを測り, 使う層を選んで, 答�
   await expect(card).toContainText('答えに入れた表の元の測定が、この問いにありません。')
   await expect(items).toHaveCount(0)
 
-  // 8. 測る内容は残っているので, 書き直さずに測り直せる. 同じ結果なので, 答えに入れた表はそのまま使える
+  // 9. 測る内容は残っているので, 列を戻すだけで測り直せる. 同じ結果なので, 答えに入れた表はそのまま使える
   await card.getByRole('button', { name: '測る内容を決める' }).click()
   await expect(name).toHaveValue(model)
+  await form.getByRole('combobox', { name: '当てたい答えの列' }).fill('声の高さ')
+  await expect(metric).toHaveValue('mae')
   await form.getByRole('button', { name: '測り始める' }).click()
   await expect(items.first()).toHaveAttribute('data-state', 'done', MEASURED)
   await expect(items.first()).toContainText(`${layer} を選んだ表が、答えに入っています。`)
   await expect(card).not.toContainText('答えに入れた表の元の測定が、この問いにありません。')
   await confirm.click()
 
-  // 9. 確定した答えに, 層ごとの値と, 選んだ層が残る
+  // 10. 確定した答えに, 層ごとの値と, 選んだ層が残る
   await expect(page.getByRole('form', { name: 'この問いの答え' })).toHaveCount(0)
   await expect(question).toContainText('声の高さは、途中の層に残っていた。')
   const table = question.getByRole('table', { name: /層ごとに「声の高さ」を読み取ったとき/ })

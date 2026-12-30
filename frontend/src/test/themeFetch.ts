@@ -1,6 +1,7 @@
 import screenNames from './screen-names.json'
 import themeNames from './theme-names.json'
 import type { AnswerBody, AnswerSource } from '../lib/answer'
+import { CLUES } from './layers'
 import {
   FIRST,
   NEXT_PROBLEM,
@@ -53,7 +54,7 @@ export function stubStudio(replies: Record<string, Later[]>): Sent[] {
           body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
         })
       const other: Answer = readsLayers(method, path)
-        ? [200, { items: [] }]
+        ? [200, { items: [], clue_metrics: CLUES }]
         : [404, { detail: '見つかりません。' }]
       const list = replies[`${method} ${path}`] ?? [other]
       const [status, body] = await (list.length > 1 ? list.shift() : list[0])!

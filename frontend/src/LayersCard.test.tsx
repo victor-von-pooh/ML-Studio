@@ -1,15 +1,25 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { AnswerPage } from './Answer'
-import { EMPTY_LAYERS_DRAFT, EMPTY_LAYERS_FORM, type LayersItem } from './lib/layers'
+import {
+  EMPTY_LAYERS_DRAFT,
+  EMPTY_LAYERS_FORM,
+  LAYER_METRICS,
+  pickedTables,
+  type LayerGap,
+  type LayersItem,
+} from './lib/layers'
 import { resetScreenNames } from './lib/names'
 import type { Question, Theme } from './lib/themes'
 import { ThemePage } from './ThemePage'
 import {
+  CLUES,
   MEASURED,
   NOTES,
+  NO_GAP,
   OTHER_MEASURED,
   askedLayersOf,
+  gapOf,
   layerTablesOf,
   layersItemOf,
   layersResultOf,
@@ -38,22 +48,33 @@ const SHAPE = '/api/data/shape'
 
 type Later = Answer | Promise<Answer>
 
-const reply = (...items: LayersItem[]): Answer => [200, { items }]
+const reply = (...items: LayersItem[]): Answer => [200, { items, clue_metrics: CLUES }]
+/** 測り始めたときの応答 */
+const begun = (...items: LayersItem[]): Answer => [201, reply(...items)[1]]
+/** 表の中身を読んだ応答 (列の名前は, 前後の空白を除いて返る) */
+const shapeOf = (...[header, ...rows]: string[][]): Answer => [
+  200,
+  {
+    shape: {
+      rows: [header, ...rows],
+      options: { header_row: 0 },
+      columns: header!.map((name, position) => ({
+        position,
+        header: name.trim(),
+        values: rows.map((row) => row[position]),
+      })),
+    },
+  },
+]
 /** 音声のフォルダの, 直下の表の列 */
 const COLUMNS: Later[] = [
   [200, { shape: null }],
-  [
-    200,
-    {
-      shape: {
-        columns: [
-          { header: 'file_name', values: ['0.wav', '1.wav', '2.wav'] },
-          { header: '高さ', values: ['320.2', '329.7', '150.7'] },
-          { header: '高低', values: ['高い', '高い', '低い'] },
-        ],
-      },
-    },
-  ],
+  shapeOf(
+    ['file_name', '高さ', '高低', '当たり'],
+    ['0.wav', '320.2', '高い', '0'],
+    ['1.wav', '329.7', '高い', '1'],
+    ['2.wav', '150.7', '低い', '1'],
+  ),
 ]
 
 /** 問いの画面を開く (`layers` は, 様子を読むたびに返す応答) */
@@ -112,7 +133,7 @@ async function fill(target = '高さ') {
   press('測る内容を決める')
   type('モデルの名前', 'someone/speech')
   type('データの場所', '/data/voices')
-  await card().findByText(/見つかった列: 高さ、高低/)
+  await card().findByText(/見つかった列: 高さ、高低、当たり/)
   type('当てたい答えの列', target)
 }
 
@@ -126,7 +147,7 @@ afterEach(() => {
 describe('頼む', () => {
   it('モデル, データ, 列を書くだけで測り始め, 頼んだ測定へ focus を移す', async () => {
     const { sent } = await open([reply()], {
-      [`POST ${LAYERS}`]: [[201, { items: [unfinishedOf({ state: 'waiting' })] }]],
+      [`POST ${LAYERS}`]: [begun(unfinishedOf({ state: 'waiting' }))],
     })
     expect(card().getByRole('heading')).toHaveTextContent('モデルの層ごとに測る')
     press('測る内容を決める')
@@ -170,7 +191,7 @@ describe('頼む', () => {
   })
 
   it('前に測った内容と同じなら, 前の結果をそのまま使ったことを伝える', async () => {
-    await open([reply()], { [`POST ${LAYERS}`]: [[201, { items: [layersItemOf()] }]] })
+    await open([reply()], { [`POST ${LAYERS}`]: [begun(layersItemOf())] })
     await fill()
     press('測り始める')
     expect(
@@ -218,6 +239,143 @@ describe('頼む', () => {
       limit: 500,
       untrained: false,
     })
+  })
+
+  it('手がかりがあるかを言えない項目を選ぶと, 測る前に伝える', async () => {
+    await open([reply()])
+    await fill('高低')
+    const metric = card().getByLabelText('測り方の項目')
+    expect(metric).toHaveAccessibleDescription(
+      '層どうしを、この値で比べます。手がかりがあるかまで分かるのは、当たった割合（accuracy）か、答えの自信の外れ具合（loss）です。',
+    )
+    const told = () => card().queryByText(/^この項目だけでは、/)
+    for (const [name, weak] of [
+      ['recall', '見つけたい種類だと多く答える層ほど、良い値になる'],
+      ['precision', '見つけたい種類をほとんど見つけられない層でも、良い値になることがある'],
+    ] as const) {
+      fireEvent.change(metric, { target: { value: name } })
+      expect(told()).toHaveTextContent(
+        `この項目だけでは、層に手がかりがあるかは分かりません。${weak}項目なので、層を選ぶ根拠としても弱くなります。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測ってください。`,
+      )
+      expect(told()).toHaveAttribute('role', 'status')
+    }
+    for (const name of ['accuracy', 'loss']) {
+      fireEvent.change(metric, { target: { value: name } })
+      expect(told()).toBeNull()
+    }
+    // 数の項目は, どれも手がかりがあるかを言える
+    type('当てたい答えの列', '高さ')
+    for (const name of ['mae', 'rmse']) {
+      fireEvent.change(card().getByLabelText('測り方の項目'), { target: { value: name } })
+      expect(told()).toBeNull()
+    }
+    expect(card().getByLabelText('測り方の項目')).toHaveAccessibleDescription(
+      '層どうしを、この値で比べます。',
+    )
+  })
+
+  it('測定の様子を読めず, どの項目で言えるかが分からない間は, 何も添えない', async () => {
+    await open([[502, { detail: '推論の段階が応答しません。' }]])
+    await fill('高低')
+    const metric = card().getByLabelText('測り方の項目')
+    fireEvent.change(metric, { target: { value: 'recall' } })
+    expect(metric).toHaveAccessibleDescription('層どうしを、この値で比べます。')
+    expect(card().queryByText(/^この項目だけでは、/)).toBeNull()
+  })
+
+  it('列の名前と見つけたい種類の, 前後の空白を除かずに送る', async () => {
+    const { sent } = await open([reply()], {
+      [`POST ${SHAPE}`]: [
+        shapeOf(['id', ' 有無', ' 話者'], ['1', ' 有', ' 一郎'], ['2', ' 無', ' 次郎']),
+      ],
+      [`POST ${LAYERS}`]: [reply()],
+    })
+    press('測る内容を決める')
+    type('モデルの名前', 'someone/speech')
+    type('データの場所', '/data/spaced.csv')
+    await card().findByText(/見つかった列: id、有無、話者/)
+    const near = (name: string) =>
+      card().queryByText(
+        `「${name}」は、データに書いてある名前と、前か後ろの空白だけが違います。候補から選ぶと、同じ名前になります。`,
+      )
+    // 候補には, 書いてあるままの名前を出す
+    const options = (label: string) =>
+      Array.from((card().getByLabelText(label) as HTMLInputElement).list!.options).map(
+        (one) => one.value,
+      )
+    expect(options('当てたい答えの列')).toEqual(['id', ' 有無', ' 話者'])
+    for (const [label, name] of [
+      ['当てたい答えの列', '有無'],
+      ['まとまりの列', '話者'],
+      ['番号の列', '話者'],
+    ] as const) {
+      type(label, name)
+      expect(near(name)).toBeInTheDocument()
+      // 似た名前があるので, 列が無いとは言わない
+      expect(card().queryByText(/見つかった列の中にありません。/)).toBeNull()
+      type(label, ` ${name}`)
+      expect(near(name)).toBeNull()
+    }
+    expect(card().queryByText(/見つかった列の中にありません。/)).toBeNull()
+    expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
+    fireEvent.change(card().getByLabelText('測り方の項目'), { target: { value: 'recall' } })
+    expect(options('見つけたい種類')).toEqual([' 有', ' 無'])
+    type('見つけたい種類', '有')
+    expect(near('有')).toBeInTheDocument()
+    type('見つけたい種類', ' 有')
+    expect(near('有')).toBeNull()
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({
+      target: ' 有無',
+      positive: ' 有',
+      group_column: ' 話者',
+      id_column: ' 話者',
+    })
+  })
+
+  it('フォルダの表では, 読み込むときと同じに, 列の名前の空白だけを除く', async () => {
+    const { sent } = await open([reply()], {
+      [`POST ${SHAPE}`]: [
+        [200, { shape: null }],
+        shapeOf(['file_name', ' 有無'], ['0.wav', ' 有'], ['1.wav', ' 無']),
+      ],
+      [`POST ${LAYERS}`]: [reply()],
+    })
+    press('測る内容を決める')
+    type('モデルの名前', 'someone/speech')
+    type('データの場所', '/data/spaced/')
+    await card().findByText(/見つかった列: 有無/)
+    type('当てたい答えの列', '有無')
+    expect(card().queryByText(/前か後ろの空白だけが違います。/)).toBeNull()
+    fireEvent.change(card().getByLabelText('測り方の項目'), { target: { value: 'recall' } })
+    type('見つけたい種類', ' 有')
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    expect(asked(sent)[0]!.body).toMatchObject({ target: '有無', positive: ' 有' })
+    expect(asked(sent, SHAPE).map((one) => one.body)).toEqual([
+      { path: '/data/spaced/' },
+      { path: '/data/spaced/metadata.csv' },
+    ])
+  })
+
+  it('数の列を種類として測るときは, 数として測れることを添える', async () => {
+    await open([reply()])
+    await fill('当たり')
+    const told = () => card().queryByText(/の初めの何行かは、どれも数です。/)
+    // 0 と 1 だけの列は種類と見るが, 数だったときに気付けるようにする
+    expect(card().getByRole('radio', { name: /^種類/ })).toBeChecked()
+    expect(told()).toHaveTextContent(
+      '「当たり」の初めの何行かは、どれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。',
+    )
+    fireEvent.click(card().getByRole('radio', { name: /^数/ }))
+    expect(told()).toBeNull()
+    type('当てたい答えの列', '高さ')
+    expect(told()).toBeNull()
+    fireEvent.click(card().getByRole('radio', { name: /^種類/ }))
+    expect(told()).toHaveTextContent('「高さ」の初めの')
+    type('当てたい答えの列', '高低')
+    expect(told()).toBeNull()
   })
 
   it('ML-Studio で作ったモデルと, 前に使ったデータを選べる', async () => {
@@ -287,7 +445,7 @@ describe('頼む', () => {
     expect(asked(sent)).toHaveLength(1)
     const known = screen.getByRole('textbox', { name: '分かったこと' })
     fireEvent.change(known, { target: { value: '待つ間に書いた文' } })
-    await act(async () => answer([201, { items: [unfinishedOf({ state: 'waiting' })] }]))
+    await act(async () => answer(begun(unfinishedOf({ state: 'waiting' }))))
     await card().findByTestId('layers-item')
     expect(known).toHaveValue('待つ間に書いた文')
     expect(saved()).toMatchObject({ answer: '待つ間に書いた文', layers: { opened: false } })
@@ -437,7 +595,7 @@ describe('待つ', () => {
   it('画面を離れたら読み直しを止め, 戻ると, 答えの欄を開いて続きを出す', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const going = unfinishedOf({ state: 'reading', share: 0.5 })
-    await open([reply()], { [`POST ${LAYERS}`]: [[201, { items: [going] }]] })
+    await open([reply()], { [`POST ${LAYERS}`]: [begun(going)] })
     await fill()
     press('測り始める')
     await card().findByTestId('layers-item')
@@ -469,6 +627,7 @@ describe('待つ', () => {
     await open([[502, { detail: '推論の段階が応答しません。' }], reply(layersItemOf())])
     expect(await card().findByRole('alert')).toHaveTextContent('推論の段階が応答しません。')
     press('もう一度読む', card())
+    expect(screen.getByTestId('layers-card')).toHaveFocus()
     expect(await card().findByTestId('layers-headline')).toBeInTheDocument()
     expect(card().queryByRole('alert')).toBeNull()
   })
@@ -485,6 +644,8 @@ describe('待つ', () => {
     await act(() => vi.advanceTimersByTimeAsync(3000))
     press('測るのを止める')
     await item().findByText(/^途中で止めました。/)
+    // 押したボタンは消えるので, 測定の題へ focus を移す
+    expect(item().getByText('someone/speech の層から「高さ」を当てる').parentElement).toHaveFocus()
     await act(async () => late(reply(going)))
     expect(item().queryByRole('progressbar')).toBeNull()
     expect(asked(sent, `${LAYERS}/${MEASURED}/stop`)).toHaveLength(1)
@@ -508,6 +669,53 @@ describe('待つ', () => {
     expect(result(2).querySelector('summary')).toHaveTextContent(
       '結果: 「高さ」を一番よく当てられたのは、層 8 です。',
     )
+  })
+})
+
+describe('結果の開け閉め', () => {
+  const [first, second] = [layersItemOf(), layersItemOf({ id: OTHER_MEASURED })]
+  const result = (index: number) => items()[index]!.querySelector('details')!
+  /** ブラウザーは, 使う人が押したときにも, 画面が開け閉めしたときにも toggle を送る */
+  const toggled = (details: HTMLDetailsElement, open = details.open) => {
+    details.open = open
+    fireEvent(details, new Event('toggle'))
+  }
+
+  it('新しい測定が終わったら, 前の結果は閉じる', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const going = unfinishedOf({ id: OTHER_MEASURED, state: 'reading', share: 0.5 })
+    await open([reply(first, going), reply(first, second)])
+    await card().findAllByTestId('layers-item')
+    expect(result(1).open).toBe(true)
+    toggled(result(1))
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(result(0).open).toBe(true)
+    expect(result(1).open).toBe(false)
+  })
+
+  it('使う人が開け閉めした結果は, そのままにする', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const third = { ...second, id: 'c'.repeat(32) }
+    const going = unfinishedOf({ id: third.id, state: 'reading', share: 0.5 })
+    await open([reply(first, second, going), reply(first, second, third)])
+    await card().findAllByTestId('layers-item')
+    // 前の結果を開き, 新しい結果を閉じる
+    toggled(result(2), true)
+    toggled(result(1), false)
+    toggled(result(1), true)
+    // 中にある数の表の開け閉めは, 結果の開け閉めと見ない
+    const inner = result(2).querySelector('details')!
+    inner.open = false
+    fireEvent(inner, new Event('toggle', { bubbles: true }))
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect([0, 1, 2].map((index) => result(index).open)).toEqual([true, true, true])
+  })
+
+  it('答えに入れた結果は, 新しい測定が終わっても開いておく', async () => {
+    localStorage.setItem(DRAFT, JSON.stringify({ tables: layerTablesOf() }))
+    await open([reply(first, second)])
+    await card().findAllByTestId('layers-item')
+    expect([0, 1].map((index) => result(index).open)).toEqual([true, true])
   })
 })
 
@@ -556,36 +764,160 @@ describe('読む', () => {
     expect(Number.parseFloat(blind('層 8'))).toBeGreaterThan(worst)
   })
 
-  it.each([
-    [
-      { from_blind: { side: 'better' }, from_untrained: { side: 'better' } },
-      [/手がかりが残っています/, /学習で身に付けたものです/],
-    ],
-    [
-      { from_blind: { side: 'better' }, from_untrained: { side: 'unsure' } },
-      [/手がかりが残っています/, /学習で身に付けたものとは言えません/],
-    ],
-    [
-      { from_blind: { side: 'better' }, from_untrained: null },
-      [/手がかりが残っています/, /同じ層とは、比べられませんでした/],
-    ],
-  ] as const)('選んでいる層について言えることを, 比べた向きで変える', async (sides, texts) => {
-    const { layers } = layersResultOf()
-    const changed = layers.map((one) => (one.title === '層 8' ? { ...one, ...sides } : one))
-    await open([reply(layersItemOf({ result: layersResultOf({ layers: changed }) }))])
-    const picked = await item().findByTestId('layers-picked')
-    expect(picked).toHaveAttribute('role', 'status')
-    for (const text of texts) expect(picked).toHaveTextContent(text)
+  /** 項目と, 層 8 の比べた差を変えた測定 */
+  const comparedOf = (
+    metric: string,
+    gaps: { from_blind?: LayerGap | null; from_untrained?: LayerGap | null } = {},
+    positive: string | null = null,
+  ) => {
+    const better = Object.values(LAYER_METRICS)
+      .flat()
+      .find((one) => one.name === metric)?.better
+    const layers = layersResultOf().layers.map((one) =>
+      one.title === '層 8' ? { ...one, ...gaps } : one,
+    )
+    return layersItemOf({
+      asked: askedLayersOf({ metric: { name: metric, better: better ?? 'higher' }, positive }),
+      result: layersResultOf({ layers }),
+    })
+  }
+  const pickedTexts = () =>
+    within(item().getByTestId('layers-picked'))
+      .getAllByRole('listitem')
+      .map((one) => one.textContent)
+
+  const BLIND = {
+    better:
+      '中身を見ない答えより、はっきり良い値です。この層には、「高さ」の手がかりが残っています。',
+    unsure:
+      '中身を見ない答えと、差があると言い切れません。この層に「高さ」の手がかりが残っているとは言えません。',
+    worse: '中身を見ない答えより、はっきり悪い値です。この層から「高さ」は当てられていません。',
+    none: '中身を見ない答えとは、比べられませんでした。',
+  }
+  const LEARNED = {
+    better:
+      '何も学習していないモデルの同じ層より、はっきり良い値です。その分は、モデルが学習で身に付けたものです。',
+    unsure:
+      '何も学習していないモデルの同じ層と、差があると言い切れません。モデルが学習で身に付けたものとは言えません。',
+    worse:
+      '何も学習していないモデルの同じ層より、はっきり悪い値です。モデルが学習で身に付けたものとは言えません。',
+    none: '何も学習していないモデルの同じ層とは、比べられませんでした。',
+  }
+  const SIDES = ['better', 'unsure', 'worse', 'none'] as const
+  const gap = (side: (typeof SIDES)[number]) => (side === 'none' ? NO_GAP : gapOf(side))
+
+  it.each(CLUES.flatMap((metric) => SIDES.map((side) => [metric, side] as const)))(
+    '%s では, 比べた向き (%s) で, 手がかりと, 学習で身に付けたかを言い分ける',
+    async (metric, side) => {
+      const gaps = { from_blind: gap(side), from_untrained: gap(side) }
+      await open([reply(comparedOf(metric, gaps))])
+      const picked = await item().findByTestId('layers-picked')
+      expect(picked).toHaveAttribute('role', 'status')
+      expect(pickedTexts()).toEqual([BLIND[side], LEARNED[side]])
+      // 層 8 のほかは, 中身を見ない答えより良い
+      expect(item().getByTestId('layers-headline')).toHaveTextContent(
+        /^「高さ」を一番よく当てられたのは、層 8 です。/,
+      )
+    },
+  )
+
+  it('比べる相手ごとに, 別の向きで言う', async () => {
+    const gaps = { from_blind: gap('better'), from_untrained: gap('unsure') }
+    await open([reply(comparedOf('mae', gaps))])
+    await item().findByTestId('layers-picked')
+    expect(pickedTexts()).toEqual([BLIND.better, LEARNED.unsure])
+  })
+
+  it.each(
+    (
+      [
+        ['recall', '見つけたい種類だと多く答える層ほど、良い値になる'],
+        ['precision', '見つけたい種類をほとんど見つけられない層でも、良い値になることがある'],
+      ] as const
+    ).flatMap(([metric, weak]) => SIDES.map((side) => [metric, side, weak] as const)),
+  )(
+    '%s では, 比べた向き (%s) に関わらず, 手がかりがあるかを言わない',
+    async (metric, side, weak) => {
+      // どの層も同じ向きにして, 見出しも, 選んだ層の文も, 向きから言わないことを確かめる
+      const gaps = { from_blind: gap(side), from_untrained: gap(side) }
+      const measured = comparedOf(metric, {}, '高い')
+      const layers = layersResultOf().layers.map((one) => ({ ...one, ...gaps }))
+      await open([reply({ ...measured, result: layersResultOf({ layers }) })])
+      expect(await item().findByTestId('layers-headline')).toHaveTextContent(
+        'この項目の値が一番良いのは、層 8 です。ただし、層 12 とは、差があると言い切れません。この項目だけでは、層に「高さ」の手がかりがあるかは分かりません。',
+      )
+      expect(pickedTexts()).toEqual([
+        'この項目だけでは、この層に「高さ」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。当たった割合（accuracy）か、答えの自信の外れ具合（loss）でも測ると分かります。',
+        `${weak}項目なので、この値だけで層を選ぶのは確かではありません。`,
+      ])
+      expect(items()[0]).not.toHaveTextContent(/手がかりが残って|身に付けたものです|当てられ/)
+      expect(item().getByText('右にあるほど、この項目の値が良い層です。')).toBeInTheDocument()
+      expect(
+        item().getByText(/52\.0 です。この項目では、良し悪しを決める基準になりません。$/),
+      ).toBeInTheDocument()
+      // 比べる相手の値そのものは出す
+      expect(item().getByText(/同じ形のモデルの同じ層。$/)).toBeInTheDocument()
+    },
+  )
+
+  it('画面が知らない項目でも, 手がかりがあるかを言わない', async () => {
+    await open([reply(comparedOf('f1'))])
+    await item().findByTestId('layers-picked')
+    expect(item().getByText('測り方の項目: f1')).toBeInTheDocument()
+    expect(pickedTexts()).toEqual([
+      'この項目だけでは、この層に「高さ」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。',
+    ])
+  })
+
+  it('日本語で終わる層の名前の後には, 空白を入れない', async () => {
+    const named = JSON.parse(
+      JSON.stringify(layersItemOf()).replaceAll('層 8', '「wide」の出力'),
+    ) as LayersItem
+    await open([reply(named)])
+    expect(await item().findByTestId('layers-headline')).toHaveTextContent(
+      '「高さ」を一番よく当てられたのは、「wide」の出力です。',
+    )
+    press('この層を答えに入れる')
+    expect(item().getByText(/^「wide」の出力を選んだ表が、答えに入っています。/)).toHaveFocus()
+  })
+
+  it('値を求められなかった層があれば, 件数と一緒に伝える', async () => {
+    const extra = ['層 13', '層 14'].map((title) => ({
+      ...layersResultOf().layers[0]!,
+      title,
+      metrics: [{ value: null, low: null, high: null }],
+    }))
+    const layers = [...layersResultOf().layers, ...extra]
+    await open([reply(layersItemOf({ result: layersResultOf({ layers }) }))])
+    await item().findByTestId('layers-headline')
+    expect(
+      item().getByText(
+        '値を求められなかった層が 2 個あります（層 13、層 14）。図と、選べる層には入れていません。',
+      ),
+    ).toBeInTheDocument()
+    expect(item().getAllByRole('radio')).toHaveLength(3)
+    cleanup()
+    await open([reply(layersItemOf())])
+    await item().findByTestId('layers-headline')
+    expect(item().queryByText(/値を求められなかった層が/)).toBeNull()
+  })
+
+  it('測った後にモデルが作り直されたことも, 注意に出す', async () => {
+    const added = '測った後に、このモデルは作り直されました。'
+    await open([reply(layersItemOf({ tables: layerTablesOf({ notes: [...NOTES, added] }) }))])
+    await item().findByTestId('layers-headline')
+    for (const note of [...NOTES, added])
+      expect(item().getByText(note, { selector: 'li' })).toBeVisible()
   })
 
   it('どの層も中身を見ない答えより良くなければ, 当てられるとは言わない', async () => {
     const layers = layersResultOf().layers.map((one) => ({
       ...one,
-      from_blind: { side: one.title === '層 0' ? ('worse' as const) : ('unsure' as const) },
+      from_blind: gapOf(one.title === '層 0' ? 'worse' : 'unsure'),
     }))
     await open([reply(layersItemOf({ result: layersResultOf({ layers }) }))])
     expect(await item().findByTestId('layers-headline')).toHaveTextContent(
-      'どの層からも、「高さ」を当てられるとは言えません。',
+      'どの層からも、「高さ」を当てられるとは言えません。一番良い層（層 8）でも、中身を見ない答えより良いとは言い切れません。',
     )
     expect(item().getByTestId('layers-picked')).toHaveTextContent('残っているとは言えません')
   })
@@ -593,7 +925,7 @@ describe('読む', () => {
   it('中身を見ない答えと比べられない層があれば, どの層からも当てられないとは言わない', async () => {
     const layers = layersResultOf().layers.map((one) => ({
       ...one,
-      from_blind: one.title === '層 0' ? null : { side: 'unsure' as const },
+      from_blind: one.title === '層 0' ? NO_GAP : gapOf('unsure'),
     }))
     await open([reply(layersItemOf({ result: layersResultOf({ layers }) }))])
     expect(await item().findByTestId('layers-headline')).toHaveTextContent(
@@ -634,9 +966,15 @@ describe('選んで答えに入れる', () => {
     expect(item().getByText('選んだ層: 層 12')).toBeInTheDocument()
     press('この層を答えに入れる')
     expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 12')
+    // 押したボタンは消えるので, 入ったことの文へ focus を移す. 読み上げる枠の中に置く
+    const told = item().getByText(/^層 12 を選んだ表が、答えに入っています。/)
+    expect(told).toHaveFocus()
+    expect(told.closest('[role="status"]')).toBe(item().getByTestId('layers-picked'))
     // 入れた後に選び直すと, 答えの表も替わる
+    layer('層 0').focus()
     fireEvent.click(layer('層 0'))
     expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 0')
+    expect(layer('層 0')).toHaveFocus()
     fireEvent.change(screen.getByRole('textbox', { name: '分かったこと' }), {
       target: { value: '層 0 に残っていた。' },
     })
@@ -764,6 +1102,62 @@ describe('選んで答えに入れる', () => {
 })
 
 describe('消す, もう一度測る', () => {
+  /** 消す前の確かめに書いた, 答えに入れた表がどうなるかの文 (初めの文は, 結果が消えること) */
+  const removal = () =>
+    Array.from(screen.getByRole('dialog').querySelectorAll('p'))
+      .map((one) => one.textContent)
+      .filter((text) => !text.includes('の結果が消えます。'))
+
+  /** 選んだ層の順に答えを確定した問い */
+  const settledWith = (...names: string[]) =>
+    openOf({
+      conclusions: names.map((name) =>
+        openConclusionOf({ evidence: pickedTables(layersItemOf(), name).map(evidenceWith) }),
+      ),
+    })
+
+  it('層を選び直して確定した後に消すと, 前の層に戻せなくなることを伝える', async () => {
+    await open(
+      [reply(layersItemOf())],
+      { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] },
+      settledWith('層 8', '層 12'),
+    )
+    await item().findByTestId('layers-headline')
+    expect(layer('層 12')).toBeChecked()
+    press('この測定を消す')
+    expect(removal()).toEqual([
+      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
+      '前に確定した別の答えで選んだ層（層 8）にも、戻せなくなります。',
+    ])
+  })
+
+  it('確定した後に層を選び直して消すと, 書きかけの表を, 確定した表に戻す', async () => {
+    await open(
+      [reply(layersItemOf())],
+      { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] },
+      settledWith('層 8'),
+    )
+    await item().findByTestId('layers-headline')
+    fireEvent.click(layer('層 0'))
+    expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 0')
+    press('この測定を消す')
+    expect(removal()).toEqual([
+      '書きかけの答えに入れた表は、前に確定した答えの表（層 8）に戻ります。',
+      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
+    ])
+    press('消す', within(screen.getByRole('dialog')))
+    await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
+    expect(screen.getByTestId('measured-tables')).toHaveTextContent('選んだ層: 層 8')
+    expect(card().queryByRole('alert')).toBeNull()
+  })
+
+  it('答えに入れていない測定を消すときは, 答えの表のことを書かない', async () => {
+    await open([reply(layersItemOf())])
+    await item().findByTestId('layers-headline')
+    press('この測定を消す')
+    expect(removal()).toEqual([])
+  })
+
   it('測り終えた結果は確かめてから消し, 書きかけの答えに入れた表も外す', async () => {
     const { sent } = await open([reply(layersItemOf())], {
       [`DELETE ${LAYERS}/${MEASURED}`]: [reply()],
@@ -775,7 +1169,7 @@ describe('消す, もう一度測る', () => {
     remove.focus()
     press('この測定を消す')
     const dialog = within(screen.getByRole('dialog', { name: 'この測定を消しますか' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('書きかけの答えに入れた表も外れます。')
+    expect(removal()).toEqual(['書きかけの答えに入れた表も外れます。'])
     press('やめる', dialog)
     expect(asked(sent, `${LAYERS}/${MEASURED}`)).toEqual([])
     await waitFor(() => expect(remove).toHaveFocus())
@@ -796,9 +1190,9 @@ describe('消す, もう一度測る', () => {
     await open([reply(layersItemOf())], { [`DELETE ${LAYERS}/${MEASURED}`]: [reply()] }, question)
     await item().findByTestId('layers-headline')
     press('この測定を消す')
-    expect(screen.getByRole('dialog')).toHaveTextContent(
-      '確定した答えに入っている表は、消えずに残ります。',
-    )
+    expect(removal()).toEqual([
+      '確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。',
+    ])
     press('消す', within(screen.getByRole('dialog')))
     await waitFor(() => expect(screen.queryByTestId('layers-item')).toBeNull())
     expect(screen.getByTestId('measured-tables')).toBeInTheDocument()
@@ -818,7 +1212,7 @@ describe('消す, もう一度測る', () => {
 
   it('もう一度測ると, 前と同じ内容で頼み, 前の結果をそのまま使ったことを伝える', async () => {
     const { sent } = await open([reply(layersItemOf())], {
-      [`POST ${LAYERS}`]: [[201, { items: [layersItemOf()] }]],
+      [`POST ${LAYERS}`]: [begun(layersItemOf())],
     })
     fireEvent.click(await item().findByRole('button', { name: 'もう一度測る' }))
     expect(
@@ -836,6 +1230,38 @@ describe('消す, もう一度測る', () => {
     expect(card().getByLabelText('モデルの名前')).toHaveValue('someone/speech')
     expect(card().getByLabelText('当てたい答えの列')).toHaveValue('高さ')
     await waitFor(() => expect(card().getByRole('radio', { name: '公開のモデル' })).toHaveFocus())
+  })
+
+  it('設定を直して測るときに列を替えたら, 種類か数か, 項目, 見つけたい種類を決め直す', async () => {
+    const before = layersItemOf({
+      asked: askedLayersOf({
+        metric: { name: 'recall', better: 'higher' },
+        target: '高低',
+        positive: '高い',
+        group_column: '話者',
+      }),
+    })
+    const { sent } = await open([reply(before)], { [`POST ${LAYERS}`]: [reply(before)] })
+    fireEvent.click(await item().findByRole('button', { name: '設定を直して測る' }))
+    await card().findByText(/見つかった列: 高さ、高低、当たり/)
+    expect(card().getByLabelText('測り方の項目')).toHaveValue('recall')
+    expect(card().getByLabelText('見つけたい種類')).toHaveValue('高い')
+    const guessed = '列の中身を見て選びました。違っていたら、選び直してください。'
+    expect(card().queryByText(guessed)).toBeNull()
+    type('当てたい答えの列', '高さ')
+    expect(card().getByRole('radio', { name: /^数/ })).toBeChecked()
+    expect(card().getByText(guessed)).toBeInTheDocument()
+    expect(card().getByLabelText('測り方の項目')).toHaveValue('mae')
+    expect(card().queryByLabelText('見つけたい種類')).toBeNull()
+    press('測り始める')
+    await waitFor(() => expect(asked(sent)).toHaveLength(1))
+    // 列と関わりの無い設定は残す
+    expect(asked(sent)[0]!.body).toMatchObject({
+      metric: { name: 'mae', better: 'lower' },
+      target: '高さ',
+      positive: null,
+      group_column: '話者',
+    })
   })
 })
 

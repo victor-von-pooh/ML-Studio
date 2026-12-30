@@ -4,14 +4,18 @@ import type { ReactNode } from 'react'
 
 import {
   LAYER_METRICS,
+  clueLabels,
   dataLabel,
   formOfTarget,
+  isNumericColumn,
   layersBody,
   layersErrors,
   metricOf,
+  spacedName,
   useBundles,
   useColumns,
   usedData,
+  withTarget,
   type LayersBody,
   type LayersForm,
   type LayersItem,
@@ -252,12 +256,13 @@ function DataField({
   )
 }
 
-/** 列の名前を書く欄 (読めた列を, 書くときの候補にする) */
+/** 列か種類の名前を書く欄 (読めた名前を, 書くときの候補にする) */
 function ColumnField({
   label,
   hint,
   error,
   value,
+  names,
   list,
   onChange,
 }: {
@@ -265,22 +270,32 @@ function ColumnField({
   hint: ReactNode
   error?: string | undefined
   value: string
+  /** 候補の名前 */
+  names: readonly string[]
   /** 候補の並びの識別子 */
   list: string
   onChange: (value: string) => void
 }) {
   return (
-    <Field label={label} hint={hint} error={error}>
-      {(props) => (
-        <TextInput
-          {...props}
-          list={list}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="w-64 max-w-full"
-        />
+    <>
+      <Field label={label} hint={hint} error={error}>
+        {(props) => (
+          <TextInput
+            {...props}
+            list={list}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            className="w-64 max-w-full"
+          />
+        )}
+      </Field>
+      {/* 名前は書いたとおりに探すので, 前後の空白だけが違うと見つからない */}
+      {spacedName(names, value) !== null && (
+        <p role="status" className="text-[15px] text-ink">
+          {`「${value.trim()}」は、データに書いてある名前と、前か後ろの空白だけが違います。候補から選ぶと、同じ名前になります。`}
+        </p>
       )}
-    </Field>
+    </>
   )
 }
 
@@ -289,6 +304,7 @@ function ColumnField({
  *
  * @param theme - テーマ
  * @param items - この問いで頼んだ測定 (前に使ったデータを選べるようにする)
+ * @param clues - 手がかりがあるかを言える項目の名前
  * @param value - 欄の値
  * @param starting - 頼んで, 測り始めるのを待っているか
  * @param failure - 測り始められなかった理由 (無ければ null)
@@ -299,6 +315,7 @@ function ColumnField({
 export function LayersRequest({
   theme,
   items,
+  clues,
   value,
   starting,
   failure,
@@ -308,6 +325,7 @@ export function LayersRequest({
 }: {
   theme: Theme
   items: LayersItem[]
+  clues: readonly string[]
   value: LayersForm
   starting: boolean
   failure: string | null
@@ -327,8 +345,12 @@ export function LayersRequest({
   const kind = formOfTarget(form, columns)
   const metric = metricOf(form, columns)
   const errors = checked ? layersErrors(form, columns) : {}
-  const target = form.target.trim()
+  const { target } = form
+  const names = columns.map((item) => item.name)
   const listed = columns.find((item) => item.name === target)
+  // 手がかりがあるかを言える項目 (まだ読めていなければ空で, 何も添えない)
+  const telling = kind === null ? '' : clueLabels(kind, clues)
+  const clueless = telling !== '' && metric !== null && !clues.includes(metric.name)
   const submit = () => {
     if (starting) return
     setChecked(true)
@@ -348,7 +370,7 @@ export function LayersRequest({
   const columnTexts =
     columns.length === 0
       ? '音声や画像のフォルダでは、中の metadata.csv の列の名前を書いてください。種類ごとのフォルダに分けてあれば「label」と書いてください。'
-      : `見つかった列: ${columns.map((item) => item.name).join('、')}`
+      : `見つかった列: ${names.map((name) => name.trim()).join('、')}`
   return (
     <div
       ref={root}
@@ -412,13 +434,17 @@ export function LayersRequest({
           error={errors.target}
           value={form.target}
           list={`${id}-columns`}
-          onChange={(value) => onChange({ target: value })}
+          names={names}
+          onChange={(value) => onChange(withTarget(value))}
         />
-        {columns.length > 0 && target !== '' && listed === undefined && (
-          <p role="status" className="text-[15px] text-ink">
-            {`「${target}」は、見つかった列の中にありません。名前が合っているかを確かめてください。`}
-          </p>
-        )}
+        {columns.length > 0 &&
+          target.trim() !== '' &&
+          listed === undefined &&
+          spacedName(names, target) === null && (
+            <p role="status" className="text-[15px] text-ink">
+              {`「${target}」は、見つかった列の中にありません。名前が合っているかを確かめてください。`}
+            </p>
+          )}
         <ChoiceField
           legend="当てたい答えは、種類か、数か"
           value={kind}
@@ -434,8 +460,20 @@ export function LayersRequest({
           error={errors.form}
           onChange={(next) => onChange({ form: next })}
         />
+        {kind === 'classes' && isNumericColumn(columns, target) && (
+          <p role="status" className="text-[15px] text-ink">
+            {`「${target.trim()}」の初めの何行かは、どれも数です。大きさを当てたいなら、「数」を選んでください。数が種類の番号なら、このままで測れます。`}
+          </p>
+        )}
         {kind !== null && metric !== null && (
-          <Field label="測り方の項目" hint="層どうしを、この値で比べます。">
+          <Field
+            label="測り方の項目"
+            hint={`層どうしを、この値で比べます。${
+              LAYER_METRICS[kind].some((item) => !clues.includes(item.name)) && telling !== ''
+                ? `手がかりがあるかまで分かるのは、${telling}です。`
+                : ''
+            }`}
+          >
             {(props) => (
               <Select
                 {...props}
@@ -445,6 +483,11 @@ export function LayersRequest({
               />
             )}
           </Field>
+        )}
+        {clueless && (
+          <p role="status" className="text-[15px] text-ink">
+            {`この項目だけでは、層に手がかりがあるかは分かりません。${metric.weak === undefined ? '' : `${metric.weak}項目なので、層を選ぶ根拠としても弱くなります。`}${telling}でも測ってください。`}
+          </p>
         )}
         {metric?.picks === true && (
           <>
@@ -459,6 +502,7 @@ export function LayersRequest({
               error={errors.positive}
               value={form.positive}
               list={`${id}-values`}
+              names={listed?.values ?? []}
               onChange={(positive) => onChange({ positive })}
             />
           </>
@@ -491,6 +535,7 @@ export function LayersRequest({
               label="まとまりの列"
               hint="同じ人の声のように、同じまとまりのものを見分ける列です（例: 話者）。書くと、同じまとまりのほかのものから答えを当てて、実際より良い値が出るのを防げます。"
               value={form.group_column}
+              names={names}
               list={`${id}-columns`}
               onChange={(value) => onChange({ group_column: value })}
             />
@@ -498,6 +543,7 @@ export function LayersRequest({
               label="番号の列"
               hint="1 件ずつを見分ける番号か名前の列です。データが件数の上限より多いときに、測る件を選ぶのに使います。空のままなら、データの中の順番を使います。"
               value={form.id_column}
+              names={names}
               list={`${id}-columns`}
               onChange={(value) => onChange({ id_column: value })}
             />

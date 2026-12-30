@@ -47,13 +47,19 @@ export interface LayerValue {
   high: number | null
 }
 
+/** 比べた差 (どちらかの値を求められず, 差も求められなければ, value が null で side は unsure) */
+export interface LayerGap {
+  value: number | null
+  side: GapSide
+}
+
 /** 1 つの層で測った値と, ほかとの差 (比べる相手が無ければ null) */
 export interface MeasuredLayer {
   title: string
   metrics: LayerValue[]
-  from_best: { side: GapSide } | null
-  from_untrained: { side: GapSide } | null
-  from_blind: { side: GapSide } | null
+  from_best: LayerGap | null
+  from_untrained: LayerGap | null
+  from_blind: LayerGap | null
 }
 
 /** 測り終えた結果 (画面が使う所だけ) */
@@ -71,8 +77,6 @@ export interface LayersResult {
   /** 測らなかった件の数 (読めなかった件, 答えの無い件, モデルが学習に使った件) */
   left_out: { failed: number; unlabeled: number; learned: number }
   notes: string[]
-  /** 測った後に, 推論パッケージが作り直されたか (公開のモデルか, 分からなければ null) */
-  rebuilt: boolean | null
 }
 
 /** 測るように頼む内容 */
@@ -139,6 +143,8 @@ export interface LayerMetric {
   label: string
   /** 見つけたい種類を 1 つ決める項目か */
   picks: boolean
+  /** 層を選ぶ根拠として弱い訳 (「…項目なので」の前に置く文. 訳が無ければ省く) */
+  weak?: string
 }
 
 /** 選べる測り方の項目 (初めのものを, 選ぶまで使う) */
@@ -150,12 +156,14 @@ export const LAYER_METRICS: Readonly<Record<TargetForm, readonly LayerMetric[]>>
       better: 'higher',
       label: '見つけたい種類を、見つけられた割合（recall）',
       picks: true,
+      weak: '見つけたい種類だと多く答える層ほど、良い値になる',
     },
     {
       name: 'precision',
       better: 'higher',
       label: '見つけたい種類だと答えた中の、当たりの割合（precision）',
       picks: true,
+      weak: '見つけたい種類をほとんど見つけられない層でも、良い値になることがある',
     },
     { name: 'loss', better: 'lower', label: '答えの自信の外れ具合（loss）', picks: false },
   ],
@@ -169,6 +177,28 @@ export const LAYER_METRICS: Readonly<Record<TargetForm, readonly LayerMetric[]>>
     },
   ],
 }
+
+/** 項目の名前から, 項目と, 当てたい答えの種類を探す (この画面で選べない項目なら null) */
+export function metricNamed(name: string): { form: TargetForm; metric: LayerMetric } | null {
+  for (const form of ['classes', 'values'] as const) {
+    const metric = LAYER_METRICS[form].find((item) => item.name === name)
+    if (metric !== undefined) return { form, metric }
+  }
+  return null
+}
+
+/**
+ * 手がかりがあるかまで分かる, 測り方の項目の呼び方を並べる
+ *
+ * @param form - 当てたい答えの種類
+ * @param clues - 手がかりがあるかを言える項目の名前 (ML-Studio が決める)
+ * @returns 「…か、…」の文 (無ければ空)
+ */
+export const clueLabels = (form: TargetForm, clues: readonly string[]): string =>
+  LAYER_METRICS[form]
+    .filter((item) => clues.includes(item.name))
+    .map((item) => item.label)
+    .join('か、')
 
 /** 頼む欄の値 (書いたままの文で持つ) */
 export interface LayersForm {
@@ -281,9 +311,6 @@ export function isLayersDraft(value: unknown): value is LayersDraft {
 
 /** 前に頼んだ内容を, 欄の値にする (少しだけ直して測り直せるように) */
 export function layersFormOf({ model, data, ...asked }: AskedLayers): LayersForm {
-  const form = (['classes', 'values'] as const).find((key) =>
-    LAYER_METRICS[key].some((item) => item.name === asked.metric.name),
-  )
   return {
     model: model.bundle === null ? 'public' : 'bundle',
     name: model.name ?? '',
@@ -292,7 +319,7 @@ export function layersFormOf({ model, data, ...asked }: AskedLayers): LayersForm
     data,
     written: false,
     target: asked.target,
-    form: form ?? null,
+    form: metricNamed(asked.metric.name)?.form ?? null,
     metric: asked.metric.name,
     positive: asked.positive ?? '',
     id_column: asked.id_column ?? '',
@@ -323,9 +350,33 @@ const FOLDER_TABLE = 'metadata.csv'
 /** フォルダの表の, ファイルの名前を書く列 (答えにはならない) */
 const FILE_COLUMN = 'file_name'
 
+/** 区切りのある表の, 読み方の案 (画面が使う所だけ) */
+interface Shape {
+  /** 初めの何行かの, 書いてあるままの値 */
+  rows: string[][]
+  /** 列の名前の行 (rows の位置. 無ければ null) */
+  options: { header_row: number | null }
+  /** 列 (名前は, 前後の空白を除いてある) */
+  columns: { position: number; header: string; values: string[] }[]
+}
+
 /** `POST /api/data/shape` の応答 (区切りのある表でなければ null) */
 interface ShapeReply {
-  shape: { columns: { header: string; values: string[] }[] } | null
+  shape: Shape | null
+}
+
+/**
+ * 表の列を, 測るときに探す名前で読む. 表のファイルは, 書いてあるままの名前で探すので, 「, 」で区切った表の名前の前の
+ * 空白も残す. フォルダの表は, 読み込むときに名前の前後の空白が除かれる (値の空白は, どちらも残る)
+ */
+function columnsOf({ rows, options, columns }: Shape, inFolder: boolean): Column[] {
+  const written = inFolder || options.header_row === null ? undefined : rows[options.header_row]
+  return columns
+    .filter(({ header }) => header !== '' && header !== FILE_COLUMN)
+    .map(({ position, header, values }) => {
+      const name = written?.[position]
+      return { name: name?.trim() === header ? name : header, values }
+    })
 }
 
 /**
@@ -336,15 +387,12 @@ interface ShapeReply {
  * @returns 列の並び (読めないか, 列の無いデータなら空)
  */
 async function readColumns(source: string, signal: AbortSignal): Promise<Column[]> {
-  for (const path of [source, `${source.replace(/\/+$/, '')}/${FOLDER_TABLE}`]) {
+  const inside = `${source.replace(/\/+$/, '')}/${FOLDER_TABLE}`
+  for (const path of [source, inside]) {
     const reply = await callApi<ShapeReply>('POST', '/api/data/shape', { path }, signal)
     // 場所が無ければ, その下も無い
     if (!reply.ok) return []
-    const columns = reply.body.shape?.columns
-    if (columns)
-      return columns
-        .filter(({ header }) => header !== '' && header !== FILE_COLUMN)
-        .map(({ header, values }) => ({ name: header, values }))
+    if (reply.body.shape) return columnsOf(reply.body.shape, path === inside)
   }
   return []
 }
@@ -377,14 +425,41 @@ export function useColumns(source: string): Column[] {
   return read?.source === place ? read.columns : []
 }
 
+/** 列の, 空でない初めの値 */
+const filledOf = (columns: Column[], target: string): string[] =>
+  columns.find((item) => item.name === target)?.values.filter((value) => value.trim() !== '') ?? []
+
+const isNumeric = (value: string) => Number.isFinite(Number(value))
+
+/** 列の初めの値が, どれも数か (読めた値が無ければ false) */
+export function isNumericColumn(columns: Column[], target: string): boolean {
+  const filled = filledOf(columns, target)
+  return filled.length > 0 && filled.every(isNumeric)
+}
+
 /** 列の初めの値から, 種類か数かを決める (数が 3 通り以上あれば, 数と見る. 分からなければ null) */
 export function guessedForm(columns: Column[], target: string): TargetForm | null {
-  const values = columns.find((item) => item.name === target.trim())?.values
-  const filled = values?.filter((value) => value.trim() !== '') ?? []
+  const filled = filledOf(columns, target)
   if (filled.length === 0) return null
-  const numeric = filled.every((value) => Number.isFinite(Number(value)))
-  return numeric && new Set(filled).size > 2 ? 'values' : 'classes'
+  return filled.every(isNumeric) && new Set(filled).size > 2 ? 'values' : 'classes'
 }
+
+/** 書いた名前と, 前後の空白だけが違う名前を探す (同じ名前があるか, 似た名前が無ければ null) */
+export const spacedName = (names: readonly string[], written: string): string | null =>
+  names.includes(written)
+    ? null
+    : (names.find((name) => written.trim() !== '' && name.trim() === written.trim()) ?? null)
+
+/**
+ * 当てたい答えの列を替えた後の, 欄の値. 種類か数か, 測り方の項目, 見つけたい種類は, 前の列のために決めたものなので,
+ * 決め直してもらう
+ */
+export const withTarget = (target: string): Partial<LayersForm> => ({
+  target,
+  form: null,
+  metric: '',
+  positive: '',
+})
 
 /** 欄の値の, 当てたい答えの種類 (選んでいなければ, 列の中身から決める) */
 export const formOfTarget = (form: LayersForm, columns: Column[]): TargetForm | null =>
@@ -430,16 +505,17 @@ export function layersErrors(form: LayersForm, columns: Column[]): LayersErrors 
 
 /** 送る内容を組む (足りない欄は `layersErrors` が先に止める) */
 export function layersBody(form: LayersForm, columns: Column[]): LayersBody {
-  const orNull = (value: string) => (value.trim() === '' ? null : value.trim())
+  // 列と種類の名前は, 前後の空白も名前のうちなので, 書いてあるまま送る
+  const orNull = (value: string) => (value.trim() === '' ? null : value)
   const { name, better, picks } = metricOf(form, columns)!
   return {
     model:
       form.model === 'bundle'
         ? { bundle: form.bundle }
-        : { name: form.name.trim(), revision: orNull(form.revision) },
+        : { name: form.name.trim(), revision: orNull(form.revision.trim()) },
     data: { ...form.data, source: form.data.source.trim() },
     metric: { name, better },
-    target: form.target.trim(),
+    target: form.target,
     positive: picks ? orNull(form.positive) : null,
     id_column: orNull(form.id_column),
     group_column: orNull(form.group_column),
@@ -497,9 +573,13 @@ export interface LayerRow {
   even: boolean
   /** 中身を見ない答えと比べた向き (比べられなければ null) */
   blind: GapSide | null
-  /** 重みが乱数の同じ層と比べた向き (比べていなければ null) */
+  /** 重みが乱数の同じ層と比べた向き (比べていないか, 比べられなければ null) */
   learned: GapSide | null
 }
+
+/** 差の向き (差を求められなければ null) */
+const sideOf = (gap: LayerGap | null | undefined): GapSide | null =>
+  gap === null || gap === undefined || gap.value === null ? null : gap.side
 
 /** 測り終えた結果を, 選べる層ごとの行にする (根拠にできる表が無ければ空) */
 export function layerRows({ tables, result }: LayersItem): LayerRow[] {
@@ -514,8 +594,8 @@ export function layerRows({ tables, result }: LayersItem): LayerRow[] {
       untrained: result.untrained?.find((item) => item.title === name)?.metrics[0] ?? null,
       best: name === best,
       even: even.includes(name),
-      blind: layer?.from_blind?.side ?? null,
-      learned: layer?.from_untrained?.side ?? null,
+      blind: sideOf(layer?.from_blind),
+      learned: sideOf(layer?.from_untrained),
     }
   })
 }
@@ -534,6 +614,14 @@ export function countedText({ count, unit, left_out }: LayersResult): string {
   const rest = texts.length === 0 ? '' : `${texts.join('と、')}は、除きました。`
   return `${countText(count, unit)}で測りました。${rest}`
 }
+
+/** 値を求められなかった層の名前 (図にも, 選べる層にも出ない) */
+export const valuelessLayers = ({ layers }: LayersResult): string[] =>
+  layers.filter((layer) => layer.metrics[0]?.value === null).map((layer) => layer.title)
+
+/** 結果を読むときの注意 (測った後にモデルが作り直されたことなど, ML-Studio が表に足した知らせも入れる) */
+export const notesOf = ({ tables, result }: LayersItem): string[] =>
+  tables.find((table) => table.source.layer !== null)?.source.notes ?? result?.notes ?? []
 
 /** 選んだ層を入れた, 答えの根拠にする表 (比べる相手の表では, 選ぶ層が無いので何も変えない) */
 export function pickedTables({ tables, choices }: LayersItem, name: string): MeasuredTable[] {
@@ -589,16 +677,30 @@ export function withLayers(tables: AnswerTable[], added: MeasuredTable[]): Answe
   return [...before, ...added, ...after]
 }
 
+/** 前に確定した答えごとの, この測定の表 (新しい答えから. この測定の無い答えは除く) */
+export const concludedTables = (question: Question, id: string): MeasuredTable[][] =>
+  question.conclusions
+    .toReversed()
+    .map((item) => tablesFrom(tablesOf(item.evidence).filter(isMeasured), id))
+    .filter((tables) => tables.length > 0)
+
 /** 前に確定した答えの表と同じか (ML-Studio は, 確定した表を確かめ直さない) */
-const isConcluded = (question: Question, id: string, mine: MeasuredTable[]): boolean =>
-  question.conclusions.some((item) =>
-    sameValue(
-      tablesOf(item.evidence)
-        .filter(isMeasured)
-        .filter((table) => table.source.id === id),
-      mine,
-    ),
-  )
+export const isConcluded = (question: Question, id: string, mine: MeasuredTable[]): boolean =>
+  concludedTables(question, id).some((tables) => sameValue(tables, mine))
+
+/**
+ * 測定を消した後の, 書きかけの答えの表. 確定していない表はもう確定できないので, 前に確定した表に戻し, 無ければ外す
+ *
+ * @param question - 答える問い
+ * @param tables - 答えに添える数の表
+ * @param id - 消す測定
+ */
+export function withoutItem(question: Question, tables: AnswerTable[], id: string): AnswerTable[] {
+  const mine = tablesFrom(tables, id)
+  return mine.length === 0 || isConcluded(question, id, mine)
+    ? tables
+    : withLayers(tables, concludedTables(question, id)[0] ?? [])
+}
 
 /** 答えに入れた表の, 確定できない訳 (今の結果と違う, まだか途中で終わっている, 測定がこの問いに無い) */
 export type Unfit = 'changed' | 'unfinished' | 'missing'
@@ -635,12 +737,16 @@ export function unfitOf(
 /** 層ごとの測定の API の応答 (どの API も, 問いの全ての測定を頼んだ順に返す) */
 interface LayersReply {
   items: LayersItem[]
+  /** 手がかりがあるかを言える項目の名前 (ほかの項目では, 中身を見ない答えの値が基準にならない) */
+  clue_metrics: string[]
 }
 
 /** 問いで頼んだ測定の様子 */
 export interface Layers {
   /** 頼んだ順の測定 (まだ読めていなければ null) */
   items: LayersItem[] | null
+  /** 手がかりがあるかを言える項目の名前 (まだ読めていなければ空で, どの項目でも言わない) */
+  clues: string[]
   /** 様子を読めなかった理由 (読めていれば null) */
   failure: string | null
   /** 様子を読み直す */
@@ -652,6 +758,14 @@ export interface Layers {
   /** 結果を消す */
   remove: (id: string) => Promise<Reply<LayersReply>>
 }
+
+/** 読めた様子 */
+const readOf = (path: string, { items, clue_metrics }: LayersReply) => ({
+  path,
+  items,
+  clues: clue_metrics,
+  failure: null,
+})
 
 /**
  * 問いで頼んだ測定の様子を読み, 終わっていない間は読み直す
@@ -665,6 +779,7 @@ export function useLayers(theme: string, question: string, sending: boolean): La
   const [received, setReceived] = useState<{
     path: string
     items: LayersItem[] | null
+    clues: string[]
     failure: string | null
   } | null>(null)
   const now = received?.path === path ? received : null
@@ -678,12 +793,12 @@ export function useLayers(theme: string, question: string, sending: boolean): La
     const before = changed.current
     void callStudio<LayersReply>('GET', path, undefined, controller.signal).then((reply) => {
       if (controller.signal.aborted || changed.current !== before) return
-      setReceived((old) => ({
-        path,
+      setReceived((old) => {
+        if (reply.ok) return readOf(path, reply.body)
         // 読めない間も, 前に読めた様子は出したままにする
-        items: reply.ok ? reply.body.items : old?.path === path ? old.items : null,
-        failure: reply.ok ? null : reply.message,
-      }))
+        const kept = old?.path === path ? old : { path, items: null, clues: [] }
+        return { ...kept, failure: reply.message }
+      })
     })
     return () => controller.abort()
   }, [path, sending, reads, polls])
@@ -692,7 +807,7 @@ export function useLayers(theme: string, question: string, sending: boolean): La
       const reply = await callStudio<LayersReply>(method, `${path}${suffix}`, body)
       if (reply.ok) {
         changed.current += 1
-        setReceived({ path, items: reply.body.items, failure: null })
+        setReceived(readOf(path, reply.body))
       }
       return reply
     },
@@ -700,6 +815,7 @@ export function useLayers(theme: string, question: string, sending: boolean): La
   )
   return {
     items: now?.items ?? null,
+    clues: now?.clues ?? [],
     failure: now?.failure ?? null,
     reload: useCallback(() => setReads((before) => before + 1), []),
     start: (body) => change('POST', '', body),

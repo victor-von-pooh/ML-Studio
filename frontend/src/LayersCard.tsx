@@ -6,20 +6,28 @@ import { DANGER, Dialog, SECONDARY as CANCEL } from './Dialog'
 import { LayersChart } from './LayersChart'
 import { LayersRequest } from './LayersForm'
 import {
-  LAYER_METRICS,
   askedBody,
+  clueLabels,
+  concludedTables,
   countedText,
+  isConcluded,
   isRunning,
+  layerIn,
   layerRows,
   layersFormOf,
   leftText,
+  metricNamed,
+  notesOf,
   pickOfLayers,
   pickedTables,
   tablesFrom,
   unfitOf,
   useBundles,
   useLayers,
+  valuelessLayers,
   withLayers,
+  withoutItem,
+  type AskedLayers,
   type Bundle,
   type GapSide,
   type LayerRow,
@@ -32,7 +40,7 @@ import {
 } from './lib/layers'
 import { isMeasured, type AnswerTable } from './lib/numbers'
 import { formatTime } from './lib/overview'
-import { dataNameOf, tablesOf, type Question, type Theme } from './lib/themes'
+import { dataNameOf, type Question, type Theme } from './lib/themes'
 import { NumbersTable } from './Numbers'
 import { Alert, Card, LINK, SECONDARY } from './ThemeParts'
 
@@ -59,6 +67,9 @@ interface Changed {
 const shortName = (name: string): string =>
   /^[/~]/.test(name) ? (name.split('/').findLast((part) => part !== '') ?? name) : name
 
+/** 英数字で終わる名前と, 後に続く文の間を空ける */
+const spaced = (name: string): string => (/[\w)]$/.test(name) ? `${name} ` : name)
+
 /** 測ったモデルの呼び方 */
 function modelName({ asked, result }: LayersItem, bundles: Bundle[]): string {
   const { name, bundle } = asked.model
@@ -69,17 +80,14 @@ function modelName({ asked, result }: LayersItem, bundles: Bundle[]): string {
 
 /** 測定の題 */
 const titleOf = (item: LayersItem, bundles: Bundle[]): string =>
-  `${modelName(item, bundles)} の層から「${item.asked.target}」を当てる`
+  `${spaced(modelName(item, bundles))}の層から「${item.asked.target}」を当てる`
 
 /** 何をどう測ったかの, 短い文の並び (初めの値から変えた設定も出し, 似た測定どうしを見分けられるようにする) */
 function settingTexts(theme: Theme, { asked, asked_at }: LayersItem): string[] {
   const { metric, positive, model } = asked
-  const label = Object.values(LAYER_METRICS)
-    .flat()
-    .find((item) => item.name === metric.name)?.label
   return [
     `データ: ${dataNameOf(theme, asked.data.source)}`,
-    `測り方の項目: ${label ?? metric.name}`,
+    `測り方の項目: ${metricNamed(metric.name)?.metric.label ?? metric.name}`,
     ...(positive === null ? [] : [`見つけたい種類: ${positive}`]),
     ...(model.revision === null ? [] : [`モデルの版: ${model.revision}`]),
     ...(asked.group_column === null ? [] : [`まとまりの列: ${asked.group_column}`]),
@@ -143,17 +151,20 @@ function Progress({ item }: { item: LayersItem }) {
   )
 }
 
-/** 英数字で終わる名前と, 後に続く文の間を空ける */
-const spaced = (name: string): string => (/[\w)]$/.test(name) ? `${name} ` : name)
-
 /** 層の名前を並べる (多ければ, 初めの 5 つと残りの数にする) */
 const namesText = (names: string[]): string =>
   names.length <= 6
     ? spaced(names.join('、'))
     : `${spaced(names.slice(0, 5).join('、'))}と、ほかの ${names.length - 5} 個の層`
 
+/** 測った項目が, 手がかりがあるかを言える項目か (言えなければ, 中身を見ない答えの値は基準にならない) */
+const isTelling = ({ asked }: LayersItem, clues: readonly string[]): boolean =>
+  clues.includes(asked.metric.name)
+
 /** 測った結果から言えることの文 (初めの 1 つが見出し) */
-function headlines(rows: LayerRow[], target: string): string[] {
+function headlines(item: LayersItem, telling: boolean): string[] {
+  const rows = layerRows(item)
+  const { target } = item.asked
   const best = rows.find((row) => row.best)
   if (best === undefined) return []
   const even = rows.filter((row) => row.even).map((row) => row.name)
@@ -165,6 +176,12 @@ function headlines(rows: LayerRow[], target: string): string[] {
             ? 'ほかのどの層より、はっきり良い値です。'
             : `ただし、${namesText(even)}とは、差があると言い切れません。`,
         ]
+  if (!telling)
+    return [
+      `この項目の値が一番良いのは、${spaced(best.name)}です。`,
+      ...compared,
+      `この項目だけでは、層に「${target}」の手がかりがあるかは分かりません。`,
+    ]
   // 比べられなかった層があれば, どの層でも言えないとは書かない
   const none = rows.every((row) => row.blind === 'unsure' || row.blind === 'worse')
   return none
@@ -172,7 +189,7 @@ function headlines(rows: LayerRow[], target: string): string[] {
         `どの層からも、「${target}」を当てられるとは言えません。`,
         `一番良い層（${best.name}）でも、中身を見ない答えより良いとは言い切れません。`,
       ]
-    : [`「${target}」を一番よく当てられたのは、${best.name} です。`, ...compared]
+    : [`「${target}」を一番よく当てられたのは、${spaced(best.name)}です。`, ...compared]
 }
 
 /** 選んだ層を, 中身を見ない答えと比べて言えること */
@@ -195,8 +212,25 @@ const LEARNED_TEXTS: Readonly<Record<GapSide, string>> = {
     '何も学習していないモデルの同じ層より、はっきり悪い値です。モデルが学習で身に付けたものとは言えません。',
 }
 
+/** 手がかりがあるかを言えない項目で測ったときに, 選んだ層について書く文 */
+function cluelessTexts({ metric, target }: AskedLayers, clues: readonly string[]): string[] {
+  const named = metricNamed(metric.name)
+  const others = named === null ? '' : clueLabels(named.form, clues)
+  return [
+    `この項目だけでは、この層に「${target}」の手がかりがあるかも、モデルが学習で身に付けたものかも分かりません。${others === '' ? '' : `${others}でも測ると分かります。`}`,
+    ...(named?.metric.weak === undefined
+      ? []
+      : [`${named.metric.weak}項目なので、この値だけで層を選ぶのは確かではありません。`]),
+  ]
+}
+
 /** 選んだ層について言えることの文 */
-function pickTexts(row: LayerRow, best: string, target: string, compares: boolean): string[] {
+function pickTexts(
+  row: LayerRow,
+  best: string,
+  { asked, result }: LayersItem,
+  clues: readonly string[],
+): string[] {
   const place = row.best
     ? []
     : [
@@ -204,18 +238,25 @@ function pickTexts(row: LayerRow, best: string, target: string, compares: boolea
           ? `一番良い層（${best}）と、差があると言い切れません。`
           : `一番良い層（${best}）より、はっきり悪い値です。`,
       ]
+  if (!clues.includes(asked.metric.name)) return [...place, ...cluelessTexts(asked, clues)]
+  const blind =
+    row.blind === null
+      ? '中身を見ない答えとは、比べられませんでした。'
+      : BLIND_TEXTS[row.blind](asked.target)
   const learned =
     row.learned !== null
       ? LEARNED_TEXTS[row.learned]
-      : compares
+      : result?.untrained
         ? '何も学習していないモデルの同じ層とは、比べられませんでした。'
         : '何も学習していないモデルとは比べていないので、学習で身に付けたものかは分かりません。'
-  return [...place, ...(row.blind === null ? [] : [BLIND_TEXTS[row.blind](target)]), learned]
+  return [...place, blind, learned]
 }
 
 /** 測り終えた結果. 図で層を選び, 選んだ層の表を答えに入れる */
 function ResultView({
   item,
+  clues,
+  note,
   picked,
   held,
   others,
@@ -224,6 +265,10 @@ function ResultView({
   onPut,
 }: {
   item: LayersItem
+  /** 手がかりがあるかを言える項目の名前 */
+  clues: readonly string[]
+  /** 答えに入ったことの文の識別子 (答えに入れたら focus を移す) */
+  note: string
   picked: string | null
   /** この測定の表が, 答えに入っているか */
   held: boolean
@@ -236,11 +281,14 @@ function ResultView({
 }) {
   const id = useId()
   const rows = layerRows(item)
-  const { result, asked } = item
+  const { result } = item
+  const telling = isTelling(item, clues)
   const best = rows.find((row) => row.best)
   const chosen = rows.find((row) => row.name === picked)
   if (result === null) return null
-  const [title, ...texts] = headlines(rows, asked.target)
+  const [title, ...texts] = headlines(item, telling)
+  const valueless = rows.length === 0 ? [] : valuelessLayers(result)
+  const notes = notesOf(item)
   return (
     <>
       {title !== undefined && (
@@ -253,50 +301,62 @@ function ResultView({
           ))}
         </div>
       )}
-      <p className="text-[13px] text-ink-2">{countedText(result)}</p>
-      {rows.length > 0 && <LayersChart item={item} rows={rows} picked={picked} onPick={onPick} />}
+      <div className="text-[13px] text-ink-2">
+        <p>{countedText(result)}</p>
+        {valueless.length > 0 && (
+          <p>
+            {`値を求められなかった層が ${valueless.length} 個あります（${namesText(valueless).trimEnd()}）。図と、選べる層には入れていません。`}
+          </p>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <LayersChart item={item} rows={rows} telling={telling} picked={picked} onPick={onPick} />
+      )}
       {best !== undefined && chosen !== undefined && (
         <div className="flex min-w-0 flex-col items-start gap-2 rounded-lg border border-line bg-surface px-4 py-3">
           <div role="status" data-testid="layers-picked" className="text-[15px]">
             <p className="font-bold text-ink">{`選んでいる層: ${chosen.name}`}</p>
             <ul className="mt-1 list-disc pl-5 text-ink">
-              {pickTexts(chosen, best.name, asked.target, result.untrained !== null).map((text) => (
+              {pickTexts(chosen, best.name, item, clues).map((text) => (
                 <li key={text}>{text}</li>
               ))}
             </ul>
+            {held && fits && (
+              <p
+                id={note}
+                tabIndex={-1}
+                className="mt-2 flex items-start gap-1.5 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <CircleCheck size={17} className="mt-1 shrink-0 text-good-text" aria-hidden />
+                {`${spaced(chosen.name)}を選んだ表が、答えに入っています。ここで選び直すと、答えの表も替わります。`}
+              </p>
+            )}
           </div>
-          {held && fits ? (
-            <p className="flex items-start gap-1.5 text-[15px] text-ink">
-              <CircleCheck size={17} className="mt-1 shrink-0 text-good-text" aria-hidden />
-              {`${chosen.name} を選んだ表が、答えに入っています。ここで選び直すと、答えの表も替わります。`}
-            </p>
-          ) : (
-            !held && (
-              <>
-                <button
-                  type="button"
-                  aria-describedby={`${id}-put`}
-                  onClick={onPut}
-                  className={SECONDARY}
-                >
-                  この層を答えに入れる
-                </button>
-                <p id={`${id}-put`} className="text-[13px] text-ink-2">
-                  {others
-                    ? '今の答えに入っている、別の測定の表と入れ替わります。1 つの答えに入れられる測定は 1 つです。'
-                    : '層ごとの値と、選んだ層が、答えの根拠として残ります。次の問いでモデルを作るときに、この層を使えます。'}
-                </p>
-              </>
-            )
+          {!held && (
+            <>
+              <button
+                type="button"
+                aria-describedby={`${id}-put`}
+                onClick={onPut}
+                className={SECONDARY}
+              >
+                この層を答えに入れる
+              </button>
+              <p id={`${id}-put`} className="text-[13px] text-ink-2">
+                {others
+                  ? '今の答えに入っている、別の測定の表と入れ替わります。1 つの答えに入れられる測定は 1 つです。'
+                  : '層ごとの値と、選んだ層が、答えの根拠として残ります。次の問いでモデルを作るときに、この層を使えます。'}
+              </p>
+            </>
           )}
         </div>
       )}
-      {result.notes.length > 0 && (
+      {notes.length > 0 && (
         <div className="text-[15px]">
           <p className="font-bold text-ink">この結果を読むときの注意</p>
           <ul className="mt-1 list-disc pl-5 text-ink-2">
-            {result.notes.map((note) => (
-              <li key={note}>{note}</li>
+            {notes.map((text) => (
+              <li key={text}>{text}</li>
             ))}
           </ul>
         </div>
@@ -320,6 +380,7 @@ function ItemView({
   item,
   theme,
   bundles,
+  clues,
   anchor,
   unfolded,
   reused,
@@ -332,6 +393,8 @@ function ItemView({
   item: LayersItem
   theme: Theme
   bundles: Bundle[]
+  /** 手がかりがあるかを言える項目の名前 */
+  clues: readonly string[]
   /** focus を移す先の識別子 */
   anchor: string
   /** 開くか閉じるかを使う人が選ぶまで, 結果を開いておくか */
@@ -352,7 +415,7 @@ function ItemView({
   const running = isRunning(item)
   const [chosen, setChosen] = useState<boolean | null>(null)
   const opened = chosen ?? unfolded
-  const [headline] = headlines(layerRows(item), item.asked.target)
+  const [headline] = headlines(item, isTelling(item, clues))
   const button = (label: string, act: () => void) => (
     <button
       type="button"
@@ -398,8 +461,10 @@ function ItemView({
       {state === 'done' && item.result !== null && (
         <details
           open={opened}
-          onToggle={(event) => {
-            if (event.target === event.currentTarget) setChosen(event.currentTarget.open)
+          onToggle={({ target, currentTarget }) => {
+            // 自動で開け閉めしたときにも届くので, 使う人が変えたときだけ覚える (中にある表の開け閉めも届く)
+            if (target === currentTarget && currentTarget.open !== opened)
+              setChosen(currentTarget.open)
           }}
           className="min-w-0"
         >
@@ -427,6 +492,30 @@ function ItemView({
       </div>
     </li>
   )
+}
+
+/** 測定を消す前の確かめに書く, 答えに入れた表がどうなるかの文 */
+function removalTexts(question: Question, tables: AnswerTable[], id: string): string[] {
+  const mine = tablesFrom(tables, id)
+  const past = concludedTables(question, id)
+  const kept = layerIn(tablesFrom(withoutItem(question, tables, id), id))
+  // 書きかけに残る層のほかに, 前に確定した答えで選んでいた層
+  const others = [...new Set(past.map(layerIn))].filter((name) => name !== null && name !== kept)
+  return [
+    ...(mine.length === 0 || isConcluded(question, id, mine)
+      ? []
+      : [
+          kept === null
+            ? '書きかけの答えに入れた表も外れます。'
+            : `書きかけの答えに入れた表は、前に確定した答えの表（${kept}）に戻ります。`,
+        ]),
+    ...(past.length === 0
+      ? []
+      : ['確定した答えに入っている表は消えずに残りますが、層は選び直せなくなります。']),
+    ...(kept === null || others.length === 0
+      ? []
+      : [`前に確定した別の答えで選んだ層（${others.join('、')}）にも、戻せなくなります。`]),
+  ]
 }
 
 /** 答えに入れた表を, このままでは確定できないことの題と文 */
@@ -493,7 +582,11 @@ export function LayersCard({
   nested: boolean
   onChange: (value: Changed) => void
 }) {
-  const { items, failure, reload, start, stop, remove } = useLayers(theme.id, question.id, sending)
+  const { items, clues, failure, reload, start, stop, remove } = useLayers(
+    theme.id,
+    question.id,
+    sending,
+  )
   // 返事を待つ間にも答えの欄は書けるので, 返事の後に書きかけを替えるときは, 今の値に重ねる. 画面を離れた後は替えない
   const latest = useRef<{ draft: LayersDraft; tables: AnswerTable[]; onChange: typeof onChange }>(
     null,
@@ -529,6 +622,7 @@ export function LayersCard({
   )
   const bundles = names?.ok === true ? names.body : []
   const anchorOf = (key: string) => `${id}-${key}`
+  const noteOf = (key: string) => `${id}-${key}-held`
   // 次に focus を移す先 (押したボタンが消えて, focus が失われないように). 返事を待った後の描き直しは遅れることがある
   // ので, 描き直すたびに探し, 見つかったら移す
   const wanted = useRef<(() => HTMLElement | null) | null>(null)
@@ -588,11 +682,9 @@ export function LayersCard({
     setReused(added.state === 'done' ? added.id : null)
     focusItem(added.id)
   }
-  /** 前に確定した答えの表か (測定を消しても, 答えと一緒に残せる) */
-  const isConcluded = (key: string) =>
-    question.conclusions.some((past) =>
-      tablesOf(past.evidence).some((table) => isMeasured(table) && table.source.id === key),
-    )
+  const halt = async (item: LayersItem) => {
+    if ((await act(item, () => stop(item.id))) !== null) focusItem(item.id)
+  }
   const isHeld = (key: string) => tablesFrom(tables, key).length > 0
   const drop = async (item: LayersItem) => {
     setRemoving(null)
@@ -600,11 +692,10 @@ export function LayersCard({
     const now = latest.current
     if (now === null) return
     const { [item.id]: _, ...picks } = now.draft.picks
-    // 消した測定の表は確定できないので, 書きかけの答えからも外す
-    const loose = tablesFrom(now.tables, item.id).length > 0 && !isConcluded(item.id)
+    const left = withoutItem(question, now.tables, item.id)
     now.onChange({
       layers: { ...now.draft, picks },
-      ...(loose ? { tables: withLayers(now.tables, []) } : {}),
+      ...(left === now.tables ? {} : { tables: left }),
     })
     focusOn(() => opener.current ?? document.getElementById(id))
   }
@@ -658,7 +749,14 @@ export function LayersCard({
       {failure !== null && (
         <Alert title="層ごとの測定の様子を読めませんでした。">
           <p className="break-words">{failure}</p>
-          <button type="button" onClick={reload} className={SECONDARY}>
+          <button
+            type="button"
+            onClick={() => {
+              reload()
+              focusOn(() => document.getElementById(id))
+            }}
+            className={SECONDARY}
+          >
             もう一度読む
           </button>
         </Alert>
@@ -672,6 +770,7 @@ export function LayersCard({
         <LayersRequest
           theme={theme}
           items={items ?? []}
+          clues={clues}
           value={draft.form}
           starting={starting}
           failure={unstarted}
@@ -700,29 +799,39 @@ export function LayersCard({
                 item={item}
                 theme={theme}
                 bundles={bundles}
+                clues={clues}
                 anchor={anchorOf(item.id)}
                 unfolded={held || item === newest}
                 reused={reused === item.id}
                 busy={busy === item.id}
                 refused={refused?.id === item.id ? refused.message : null}
                 onAct={(action) => {
-                  if (action === 'stop') void act(item, () => stop(item.id))
+                  if (action === 'stop') void halt(item)
                   else if (action === 'again') void again(item)
                   else if (action === 'edit') open({ form: layersFormOf(item.asked) })
                   // 測り終えた結果は, 確かめてから消す
                   else if (item.state === 'done') setRemoving(item)
                   else void drop(item)
                 }}
-                onReload={reload}
+                onReload={() => {
+                  reload()
+                  focusItem(item.id)
+                }}
               >
                 <ResultView
                   item={item}
+                  clues={clues}
+                  note={noteOf(item.id)}
                   picked={picked}
                   held={held}
                   others={!held && tables.some(isMeasured)}
                   fits={unfit?.id !== item.id}
                   onPick={(name) => pick(item, name)}
-                  onPut={() => picked !== null && put(item, picked)}
+                  onPut={() => {
+                    if (picked === null) return
+                    put(item, picked)
+                    focusOn(() => document.getElementById(noteOf(item.id)))
+                  }}
                 />
               </ItemView>
             )
@@ -746,10 +855,9 @@ export function LayersCard({
           }
         >
           <p className="break-words">{`「${titleOf(removing, bundles)}」の結果が消えます。元に戻せません。もう一度見るには、測り直します。`}</p>
-          {isHeld(removing.id) && !isConcluded(removing.id) && (
-            <p>書きかけの答えに入れた表も外れます。</p>
-          )}
-          {isConcluded(removing.id) && <p>確定した答えに入っている表は、消えずに残ります。</p>}
+          {removalTexts(question, tables, removing.id).map((text) => (
+            <p key={text}>{text}</p>
+          ))}
         </Dialog>
       )}
     </>

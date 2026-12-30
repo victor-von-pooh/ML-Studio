@@ -1,4 +1,11 @@
-import type { AskedLayers, LayersItem, LayersResult, MeasuredLayer } from '../lib/layers'
+import type {
+  AskedLayers,
+  GapSide,
+  LayerGap,
+  LayersItem,
+  LayersResult,
+  MeasuredLayer,
+} from '../lib/layers'
 import type { LayerSource, MeasuredTable } from '../lib/themes'
 import { layersOf } from './themes'
 
@@ -29,6 +36,18 @@ export const askedLayersOf = (changed: Partial<AskedLayers> = {}): AskedLayers =
   ...changed,
 })
 
+/** ほかと比べた差 */
+export const gapOf = (side: GapSide): LayerGap => ({
+  value: { better: 5, worse: -5, unsure: 0.5 }[side],
+  side,
+})
+
+/** 値を求められず, 比べられなかった差 (ML-Provide は, 差を null, 向きを unsure にして返す) */
+export const NO_GAP: LayerGap = { value: null, side: 'unsure' }
+
+/** 手がかりがあるかを言える項目 */
+export const CLUES = ['accuracy', 'loss', 'mae', 'rmse']
+
 const layerOf = (
   title: string,
   value: [value: number, low: number, high: number],
@@ -37,8 +56,8 @@ const layerOf = (
   title,
   metrics: [{ value: value[0], low: value[1], high: value[2] }],
   from_best: null,
-  from_untrained: { side: 'better' },
-  from_blind: { side: 'better' },
+  from_untrained: gapOf('better'),
+  from_blind: gapOf('better'),
   ...sides,
 })
 
@@ -49,16 +68,15 @@ export const layersResultOf = (changed: Partial<LayersResult> = {}): LayersResul
   left_out: { failed: 0, unlabeled: 0, learned: 0 },
   layers: [
     layerOf('層 0', [40, 36, 44], {
-      from_best: { side: 'worse' },
-      from_untrained: { side: 'unsure' },
+      from_best: gapOf('worse'),
+      from_untrained: gapOf('unsure'),
     }),
     layerOf('層 8', [12, 10, 14]),
-    layerOf('層 12', [13, 11, 15], { from_best: { side: 'unsure' } }),
+    layerOf('層 12', [13, 11, 15], { from_best: gapOf('unsure') }),
   ],
   untrained: UNTRAINED.map(({ title, ...value }) => ({ title, metrics: [value] })),
   blind: [{ value: 52, low: 48, high: 56 }],
   notes: NOTES,
-  rebuilt: null,
   ...changed,
 })
 
