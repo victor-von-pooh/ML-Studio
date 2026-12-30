@@ -22,10 +22,12 @@ from ml_studio.theme_looks import Spread
 from ml_studio.theme_measures import Measures
 from ml_studio.theme_needed import (
     MAX_TIMES,
+    Needed,
     evened_ends,
     grown_ends,
     grown_reply,
     is_settled,
+    judged_need,
     lean_of,
     needed_count,
     needed_items,
@@ -117,7 +119,12 @@ def test_needed_items(kind: str) -> None:
         if is_settled(seen):
             continue
         asked = case.asked
-        count = asyncio.run(needed_items(bench.candidates, seen, asked, rows))
+        found = needed_items(bench.candidates, seen, asked, rows)
+        count, small = asyncio.run(found)
+        # 線も比べる相手も無いか, 差の幅を求められないときだけ, 違いの小ささのせいにしない
+        plain = asked.line is None and case.items.keys() == {"new"}
+        flat = kind == "choose" and seen["gap"]["low"] is None
+        assert small == (count is None and not plain and not flat)
         if count is None or rows + count > 1500:
             continue
         checked += 1
@@ -343,7 +350,7 @@ def test_needed_skewed(name: str, kind: str) -> None:
         assert entry["high"] - entry["value"] > 1.2 * (
             entry["value"] - entry["low"]
         )
-        count = asyncio.run(
+        count, _ = asyncio.run(
             needed_items(bench.candidates, seen, case.asked, 60)
         )
         least = least_times(case, 1, 40)
@@ -434,8 +441,8 @@ def test_needed_hits() -> None:
 
 def test_never_enough() -> None:
     """
-    2 つの結果が同じか, 値が線の上か, 測れていなければ, 件数を見積もらないことを確か
-    める関数
+    2 つの結果が同じか, 値が線の上か, 測れていなければ, 件数を見積もらないことと, その
+    うち違いが小さすぎるときだけを見分けることを確かめる関数
 
     Parameters
     ----------
@@ -449,29 +456,104 @@ def test_never_enough() -> None:
         {"accuracy": float(index < 40)} for index in range(50)
     ]
     line: dict[str, Optional[float]] = {"accuracy": None}
-    for asked, rivals in (
-        (Asked("choose", None, None), {"other": items}),
-        (Asked("usable", 0.8, None), {}),
+    for asked, rivals, small in (
+        (Asked("choose", None, None), {"other": items}, True),
+        (Asked("usable", 0.8, None), {}, True),
         # 線も, 比べる相手も無い
-        (Asked("usable", None, None), {}),
+        (Asked("usable", None, None), {}, False),
     ):
         bench = Bench()
         reply = bench.reply(asked, line, new=items, **rivals)
         seen = settled_reply(reply, asked)
         assert not is_settled(seen)
-        found = needed_items(bench.candidates, seen, asked, 50)
-        assert asyncio.run(found) is None
+        need = asyncio.run(needed_items(bench.candidates, seen, asked, 50))
+        assert need == Needed(None, small)
     # 誤差が全ての件で同じ 2 つのモデル (差の幅が 0)
     errors: list[Item] = [{"mae": 1.0 + index / 10} for index in range(50)]
     asked = Asked("choose", None, None)
     reply = bench.reply(asked, {"mae": None}, new=errors, other=errors)
     assert reply["gap"]["low"] == reply["gap"]["high"] == 0.0
-    assert needed_count(settled_reply(reply, asked), asked, 50) is None
+    found = judged_need(settled_reply(reply, asked), asked, 50)
+    assert found == Needed(None, True)
     # 差が小さくて, 上限の倍率まで増やしても届かない
     asked = Asked("usable", 0.799, None)
     seen = settled_reply(bench.reply(asked, line, new=items), asked)
-    assert needed_count(seen, asked, 50) is None
-    assert needed_count(seen, Asked("usable", 0.7, None), 50) is not None
+    assert judged_need(seen, asked, 50) == Needed(None, True)
+    found = judged_need(seen, Asked("usable", 0.7, None), 50)
+    assert found.rows is not None and not found.small
+
+
+@pytest.mark.parametrize("kind", ["usable", "choose"])
+def test_other_cause(kind: str) -> None:
+    """
+    違いが小さくても, 守る線の値を測れないなど, 件数のほかに言い切れない理由があれば,
+    「違いが小さすぎる」とは言わないことを確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        問い方
+
+    Returns
+    ----------
+    None
+    """
+    line = 0.8 if kind == "usable" else None
+    asked = Asked(kind, line, None)
+    items: list[Item] = [
+        {"accuracy": float(index < 40), "mae": 1.0 + index % 5}
+        for index in range(50)
+    ]
+    rivals = {} if kind == "usable" else {"other": items}
+    lines: dict[str, Optional[float]] = {"accuracy": None, "mae": 9.0}
+    reply = Bench().reply(asked, lines, new=items, **rivals)
+    seen = settled_reply(reply, asked)
+    assert judged_need(seen, asked, 50) == Needed(None, True)
+    sides = [reply, *([reply["other"]] if rivals else [])]
+    for side in sides:
+        (_, guard) = side["measurement"]["metrics"]
+        guard.update(value=None, low=None, high=None, reason="測れません。")
+    seen = settled_reply(reply, asked)
+    assert not is_settled(seen)
+    assert judged_need(seen, asked, 50) == Needed(None, False)
+
+
+def test_small_with_margin() -> None:
+    """
+    気にしない差の範囲を決めた問いで, 差が範囲の端とほとんど同じなら, どれだけ増やして
+    も言い切れそうにないことと, 差の幅を求められなければそうは言わないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    draw = random.Random(5)
+    shifts = [draw.gauss(0.0, 1.0) for _ in range(50)]
+    middle = statistics.mean(shifts)
+    new: list[Item] = [{"mae": 9.0} for _ in shifts]
+    other: list[Item] = [{"mae": 9.5 + one - middle} for one in shifts]
+    asked = Asked("choose", None, 0.499)
+    reply = Bench().reply(asked, {"mae": None}, new=new, other=other)
+    assert judged_need(settled_reply(reply, asked), asked, 50).rows is not None
+    # 差の向きがまだ分からず, 範囲に収まるかも決まらないほど, 差が範囲の端に近い
+    guarded = {"mae": None, "accuracy": 0.5}
+    halves = [
+        {**one, "accuracy": float(turn % 2)} for turn, one in enumerate(new)
+    ]
+    reply = Bench().reply(asked, guarded, new=halves, other=halves)
+    seen = settled_reply(reply, asked)
+    assert judged_need(seen, asked, 50) == Needed(None, True)
+    gone = {
+        **seen["gap"],
+        "low": None,
+        "high": None,
+        "reason": "幅がありません。",
+    }
+    assert judged_need({**seen, "gap": gone}, asked, 50) == Needed(None)
 
 
 def test_needed_guard() -> None:
@@ -526,11 +608,12 @@ def test_lost_items() -> None:
     )
     seen = settled_reply(reply, asked)
     find = bench.candidates
-    count = asyncio.run(needed_items(find, seen, asked, 100))
+    count, _ = asyncio.run(needed_items(find, seen, asked, 100))
     assert count is not None and 20 < count < 100
     find.kept.clear()
     bench.gone = True
-    assert asyncio.run(needed_items(find, seen, asked, 100)) is None
+    lost = asyncio.run(needed_items(find, seen, asked, 100))
+    assert lost == Needed(None, False)
 
 
 def test_round_counts() -> None:

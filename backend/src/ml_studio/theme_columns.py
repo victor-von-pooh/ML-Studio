@@ -169,6 +169,27 @@ def changed_column(reason: Optional[str]) -> Optional[str]:
     return column
 
 
+def target_names(handoff: Mapping[str, Any]) -> tuple[str, ...]:
+    """
+    問題の設定の段階が渡す値から, 正解の列の名前を読む関数
+
+    Parameters
+    ----------
+    handoff: Mapping[str, Any]
+        問題の設定の段階が渡す値
+
+    Returns
+    ----------
+    targets: tuple[str, ...]
+        正解の列の名前. 決まっていなければ空
+    """
+    data = mapping(handoff.get("data"))
+    names = [*(data.get("targets") or []), data.get("target")]
+    targets = tuple(dict.fromkeys(str(name) for name in names if name))
+
+    return targets
+
+
 async def problem_rows(
     problems: ThemeProblems, problem: str
 ) -> Optional[ProblemRows]:
@@ -201,10 +222,7 @@ async def problem_rows(
     digest = await run_in_threadpool(data_digest, data.source, data.options)
     if digest is None:
         return None
-    handoff = mapping(read_settings(view).handoff.get("data"))
-    names = [*(handoff.get("targets") or []), handoff.get("target")]
-    targets = tuple(dict.fromkeys(str(name) for name in names if name))
-    rows = ProblemRows(data, digest, targets)
+    rows = ProblemRows(data, digest, target_names(read_settings(view).handoff))
 
     return rows
 

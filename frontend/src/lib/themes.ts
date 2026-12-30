@@ -607,7 +607,8 @@ const COPIED = /\/problems\/([^/]+)\/data\/[^/]+\/[^/]+\/*$/
 const COMMON_NAME = /^(data|dataset|train|test|input|table|\d+)(\.[^/]+)?$/i
 
 /** 場所の最後の名前 (ファイルかフォルダの名前) */
-const lastName = (source: string) => source.split('/').findLast((part) => part !== '') ?? source
+export const lastName = (source: string) =>
+  source.split('/').findLast((part) => part !== '') ?? source
 
 /**
  * 評価のデータの, 使う人が選んだ場所 (データが無ければ null). 評価に使う行を取り分けた後の `data` は

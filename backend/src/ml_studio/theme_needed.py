@@ -10,6 +10,10 @@
 の幅は, 増えた件数で求め直す. 縮めた幅は, 答えを決める関数 (settled_reply) にそのまま
 渡す. こうすると, 使ってよい線, 守る線, 前のモデルや並べたほかのモデルとの差のうち, ど
 れが答えを止めていても, 測り直したときと同じ決まりで見積もれる
+
+見積もれないときの理由は 2 つある. 値や差が線にとても近くて, 件数を MAX_TIMES 倍にしても
+言い切れないときと, 測れない値があるなど, 件数のほかに理由があるとき. 画面で伝えることが
+違うので, 分けて返す
 """
 
 import logging
@@ -17,7 +21,7 @@ import math
 from bisect import bisect_left
 from collections.abc import Iterator, Mapping
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from ml_quest import USABLE_NAMES
 from ml_quest.measurement import (
@@ -65,6 +69,18 @@ LEAST_EFFECTIVE = 1e-3
 
 # 見積もった件数の, 0 でない桁の数. 値は足すと動くので, 細かい数を出しても当たらない
 SHOWN_DIGITS = 2
+
+# 差がちょうど 0 のときに, 幅を縮めきった差の代わりに置く値. 0 のままだと, 差の向きが決
+# まらないことと, ほかに言い切れない理由があることを見分けられない
+TINY_GAP = 1e-12
+
+
+# 見積もった結果. rows は足す件数の目安 (見積もれなければ None), small は, 値や差が線に
+# とても近くて, 件数を MAX_TIMES 倍にしても言い切れないか (件数のほかに理由があれば
+# False)
+class Needed(NamedTuple):
+    rows: Optional[int]
+    small: bool = False
 
 
 def round_counts(most: int) -> Iterator[int]:
@@ -255,7 +271,7 @@ def grown_reply(reply: Mapping[str, Any], times: float) -> dict[str, Any]:
     reply: Mapping[str, Any]
         settled_reply を通した返事. 今のやり方と比べたものは, CURRENT_GAP があること
     times: float
-        件数が何倍になるか
+        件数が何倍になるか. math.inf なら, 幅を値と同じ所まで縮める
 
     Returns
     ----------
@@ -272,6 +288,8 @@ def grown_reply(reply: Mapping[str, Any], times: float) -> dict[str, Any]:
         low, high = ends or (entry["low"], entry["high"])
         if None in (value, low, high):
             return dict(entry)
+        if math.isinf(times):
+            return {**entry, "low": value, "high": value}
         stretch = stretch_of(after.parts(), entry["groups"])
         if entry["form"] == RATE_FORM:
             low, high = grown_ends(value, high - low, times)
@@ -285,6 +303,11 @@ def grown_reply(reply: Mapping[str, Any], times: float) -> dict[str, Any]:
     def gap_of(gap: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
         if not gap:
             return None
+        if math.isinf(times):
+            if None in (gap["value"], gap["low"], gap["high"]):
+                return dict(gap)
+            end = gap["value"] or TINY_GAP
+            return {**gap, "low": end, "high": end}
         stretch = stretch_of(after.parts(), gap["groups"])
         stretch /= stretch_of(now.parts(), gap["groups"]) * math.sqrt(times)
         if form != RATE_FORM and None not in (gap["low"], gap["high"]):
@@ -381,7 +404,7 @@ def needed_count(
     Returns
     ----------
     needed: Optional[int]
-        needed_items の値
+        needed_items の rows
     """
 
     def settles(count: int) -> bool:
@@ -396,9 +419,55 @@ def needed_count(
     return needed
 
 
+def is_too_small(reply: Mapping[str, Any], asked: Asked) -> bool:
+    """
+    件数を増やしても言い切れない理由が, 違いの小ささだけかを返す関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        grown_reply の reply. needed_count が None になったもの
+    asked: Asked
+        書きかけの問い方と線と範囲
+
+    Returns
+    ----------
+    small: bool
+        幅が無くなれば言い切れるなら True. 測れない値があるなど, 幅のほかに理由があれば
+        False
+    """
+    small = is_settled(settled_reply(grown_reply(reply, math.inf), asked))
+
+    return small
+
+
+def judged_need(reply: Mapping[str, Any], asked: Asked, rows: int) -> Needed:
+    """
+    あと何件足せば言い切れそうかと, 見積もれない理由を, 1 件ごとの数を読まずに決める関数
+
+    Parameters
+    ----------
+    reply: Mapping[str, Any]
+        grown_reply の reply
+    asked: Asked
+        書きかけの問い方と線と範囲
+    rows: int
+        今の評価で測った件の数 (1 以上)
+
+    Returns
+    ----------
+    needed: Needed
+        needed_items の値
+    """
+    count = needed_count(reply, asked, rows)
+    needed = Needed(count, count is None and is_too_small(reply, asked))
+
+    return needed
+
+
 async def needed_items(
     candidates: Candidates, reply: Mapping[str, Any], asked: Asked, rows: int
-) -> Optional[int]:
+) -> Needed:
     """
     まだ言い切れない答えが, あと何件足せば言い切れそうかを返す関数
 
@@ -415,11 +484,11 @@ async def needed_items(
 
     Returns
     ----------
-    needed: Optional[int]
-        足す件数の目安 (頭の 2 桁に丸めたもの). 足した件でも値が今と同じだとしたときの
-        数なので, 足しても言い切れないことはある. 値がたまに大きく外れて, 幅の片側が上限
-        まで伸びていれば, 少なめになりやすい. 今の MAX_TIMES 倍にしても言い切れないか,
-        件数のほかに言い切れない理由があれば None
+    needed: Needed
+        rows は足す件数の目安 (頭の 2 桁に丸めたもの). 足した件でも値が今と同じだとした
+        ときの数なので, 足しても言い切れないことはある. 値がたまに大きく外れて, 幅の片側
+        が上限まで伸びていれば, 少なめになりやすい. 今の MAX_TIMES 倍にしても言い切れな
+        いか, 件数のほかに言い切れない理由があれば None で, 前のほうなら small が True
     """
     seen, spread = dict(reply), spread_of(reply)
     current = mapping(mapping(reply.get("current")).get("measurement"))
@@ -436,8 +505,8 @@ async def needed_items(
             )
         except (KeyError, StageError, TypeError, ValueError) as error:
             LOGGER.warning("今のやり方との差を読めません: %r", error)
-            return None
+            return Needed(None)
     # 割合の幅は求め直すのに時間がかかるので, ほかの応答を待たせない
-    needed = await run_in_threadpool(needed_count, seen, asked, rows)
+    needed = await run_in_threadpool(judged_need, seen, asked, rows)
 
     return needed

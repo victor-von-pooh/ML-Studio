@@ -24,6 +24,7 @@ from ml_studio.theme_columns import (
     changed_column,
     has_added,
     keep_rows,
+    target_names,
 )
 from ml_studio.theme_measures import (
     BROKEN_NEW,
@@ -1607,3 +1608,25 @@ def test_effect_of_amounts() -> None:
     )
     for used, end in (("line", LINE), ("current", CURRENT), (None, "")):
         assert effect_of([], used) == [words + end]
+
+
+def test_target_names() -> None:
+    """
+    正解の列の名前を, 重ねずに書いた順で読み, 決まっていない正解は名前にしないことを確
+    かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for data, names in (
+        ({"targets": ["y", "z"], "target": "y"}, ("y", "z")),
+        ({"targets": None, "target": "y"}, ("y",)),
+        ({"targets": [None], "target": ""}, ()),
+        (None, ()),
+    ):
+        assert target_names({"data": data}) == names

@@ -50,6 +50,7 @@ from ml_studio.theme_item_words import (
     NO_SOURCE,
     NOT_HELD,
     OLD_PROVIDER,
+    OTHER_SOURCE,
     PLACES,
     UNFINISHED,
     UNWRITTEN,
@@ -546,6 +547,9 @@ class Items:
         reason = reason or split_reason(before)
         if reason is None and digest is None:
             reason = NO_SOURCE
+        # 足し直すつもりのデータの中身が替わっていれば, 新しいデータとしても足さない
+        if reason is None and body.left_digest not in (None, digest):
+            reason = OTHER_SOURCE
 
         return reason
 

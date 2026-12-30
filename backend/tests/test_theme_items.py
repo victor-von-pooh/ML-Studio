@@ -547,6 +547,7 @@ def test_add_items(adding: Choosing, kind: str) -> None:
         "unit": unit,
         "reason": None,
         "revision": theme["revision"],
+        "source": None,
     }
     question, grown = theme["questions"][1], theme["evaluations"][1]
     assert question["evaluation"] == grown["id"]
@@ -931,6 +932,8 @@ def test_decided_items(starting: Starting) -> None:
     starting.retrain(1)
     seen = starting.first(**draft)
     assert seen["report"]["detail"] == left_note(40)
+    digest = seen["items"]["left"][0].pop("digest")
+    assert digest == data_digest(data["source"], data["options"])
     left = LEFT_AGAIN.format(40, "later.csv") + LEFT_LEARN
     kept = {"data": {**data, "loader": None}, "key_columns": ["member_id"]}
     assert seen["items"] == {

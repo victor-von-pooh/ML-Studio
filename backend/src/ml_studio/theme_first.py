@@ -39,6 +39,7 @@ from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
+    UNKEPT,
     Measures,
     Standing,
 )
@@ -465,6 +466,7 @@ class Firsts:
                     evaluation,
                     wait and not reuse,
                     stored,
+                    source.kept,
                 )
                 if method == "fixed"
                 else None
@@ -796,6 +798,7 @@ class Firsts:
         evaluation: EvaluationInput,
         retry: bool,
         stored: Optional[StoredTheme] = None,
+        kept: bool = False,
     ) -> FirstRows:
         """
         評価に使う行を取り分ける関数. 前に取り分けた行が使えれば, それを返す
@@ -817,6 +820,8 @@ class Firsts:
             前に取り分けられなかったものを, もう一度試すか
         stored: Optional[StoredTheme] = None
             look と同じ
+        kept: bool = False
+            前に取り分けた行だけを使うか
 
         Returns
         ----------
@@ -829,7 +834,8 @@ class Firsts:
             取り分けられない場合
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り分けた行を記録する
-            ときに前の記録が替わっていれば 409. 取り分けている間に消されていれば 404
+            ときに前の記録が替わっているか, 前に取り分けた行だけを使うのに, 取り分け
+            をまだ試していなければ 409. 取り分けている間に消されていれば 404
         """
         origin = await read_origin(view, detail)
         theme_id = stored.id if stored else None
@@ -859,6 +865,7 @@ class Firsts:
                 origin,
                 (place, new_id()),
                 retry,
+                kept,
             )
             # 取り分けている間に行が足されていれば, その記録から決め直す
             if found != await run_in_threadpool(
@@ -926,7 +933,12 @@ class Firsts:
         unit = data_unit(used.data if used else None)
         try:
             rows = await self.retake(
-                problem, view, detail, attached, wait and not reuse
+                problem,
+                view,
+                detail,
+                attached,
+                wait and not reuse,
+                source.kept,
             )
         except Unmatched as error:
             why = first_reason(error.why, unit)
@@ -954,6 +966,7 @@ class Firsts:
         detail: Mapping[str, Any],
         attached: Attached,
         retry: bool,
+        kept: bool = False,
     ) -> Optional[FirstRows]:
         """
         学習し直したモデルに合わせて, 評価に使う行を取り直す関数
@@ -972,6 +985,8 @@ class Firsts:
             問題の付いたテーマと問い
         retry: bool
             前に取り直せなかったものを, もう一度試すか
+        kept: bool = False
+            前に取り直した行だけを使うか
 
         Returns
         ----------
@@ -985,8 +1000,8 @@ class Firsts:
             取り直せない場合
         ThemeError
             待っている間に, ほかの画面でテーマが直されているか, 取り直した行を記録する
-            ときに前の記録か問いの評価が替わっていれば 409. 取り分けている間に消されて
-            いれば 404
+            ときに前の記録か問いの評価が替わっているか, 前に取り直した行だけを使うのに,
+            取り直しをまだ試していなければ 409. 取り分けている間に消されていれば 404
         """
         stored, evaluation = attached[0], used_evaluation(*attached)
         made = evaluation.set_aside if evaluation else None
@@ -1027,7 +1042,7 @@ class Firsts:
                 return None
             ids = (stored.id, evaluation.id)
             rows = await self.cut(
-                problem, view, problem_data(view), origin, ids, retry
+                problem, view, problem_data(view), origin, ids, retry, kept
             )
             # 取り分けている間に行が足されていれば, その記録から決め直す
             if found != await run_in_threadpool(
@@ -1091,6 +1106,7 @@ class Firsts:
         origin: Origin,
         ids: tuple[str, str],
         retry: bool,
+        kept: bool = False,
     ) -> FirstRows:
         """
         評価に使う行を取り分けて, 表に書く関数
@@ -1109,6 +1125,8 @@ class Firsts:
             行を置くテーマと, その行を使う評価の識別子
         retry: bool
             前に取り分けられなかったものを, もう一度試すか
+        kept: bool = False
+            前に試したことだけを使い, 取り分けずに断るか
 
         Returns
         ----------
@@ -1118,11 +1136,15 @@ class Firsts:
         Raises
         ----------
         Unmatched
-            取り分けられない場合
+            取り分けられない場合. 前に取り分けられなかったものを試さないときも同じ
+        ThemeError
+            前に試したことだけを使うのに, まだ試していなければ 409
         """
         before, why = self.failed.get(problem, (None, None))
         if why is not None and before == origin and not retry:
             raise Unmatched(why)
+        if kept:
+            raise ThemeError(409, UNKEPT)
         theme_id, evaluation_id = ids
         place = self.store.rows_place(theme_id)
         try:
@@ -1194,8 +1216,7 @@ class Firsts:
                 self.store.write_first, carried, before, theme_id
             )
         except OSError as error:
-            LOGGER.warning("取り分けた行の記録を書けません: %s", error)
-            raise Unmatched(UNFINISHED) from error
+            raise self.unwritten(rows, error) from error
 
         return carried
 
@@ -1236,9 +1257,30 @@ class Firsts:
         except BaseException as error:
             await self.discard(rows)
             if isinstance(error, OSError):
-                LOGGER.warning("取り分けた行の記録を書けません: %s", error)
-                raise Unmatched(UNFINISHED) from error
+                raise self.unwritten(rows, error) from error
             raise
+
+    def unwritten(self, rows: FirstRows, error: OSError) -> Unmatched:
+        """
+        取り分けた行の記録を書けなかったことを, 取り分けられなかったものとして覚える関数
+
+        Parameters
+        ----------
+        rows: FirstRows
+            取り分けた行
+        error: OSError
+            書けなかったときの例外
+
+        Returns
+        ----------
+        failure: Unmatched
+            取り分けられないことの例外
+        """
+        LOGGER.warning("取り分けた行の記録を書けません: %s", error)
+        origin = Origin(rows.bundle, rows.made.original_digest)
+        self.failed[rows.made.problem] = (origin, UNFINISHED)
+
+        return Unmatched(UNFINISHED)
 
     async def discard(self, rows: FirstRows) -> None:
         """

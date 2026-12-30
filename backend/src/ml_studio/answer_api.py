@@ -16,7 +16,7 @@ import asyncio
 import functools
 import logging
 from collections.abc import Collection, Mapping
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
@@ -49,11 +49,18 @@ from ml_studio.theme_drafts import (
 )
 from ml_studio.theme_first import Firsts, Looked, renews
 from ml_studio.theme_first_trials import FirstTrials
+from ml_studio.theme_growth import (
+    added_rows,
+    growth_view,
+    needed_view,
+    source_state,
+)
 from ml_studio.theme_held import left_text
 from ml_studio.theme_item_words import Before, items_view
 from ml_studio.theme_items import Items, apart_places
 from ml_studio.theme_layers import Layers
 from ml_studio.theme_measures import (
+    UNKEPT,
     Measures,
     Standing,
     check_answer,
@@ -97,11 +104,13 @@ from ml_studio.theme_problems import (
 from ml_studio.theme_records import (
     NEW_EVALUATION,
     AnswerInput,
+    Dropped,
     Evaluation,
     EvaluationInput,
     ItemsInput,
     LayerStart,
     MeasureInput,
+    NeededInput,
     Passed,
     Question,
     Theme,
@@ -1487,6 +1496,48 @@ def add_answer_routes(
 
         return before
 
+    async def look_before(
+        problem: str,
+        body: Union[ItemsInput, MeasureInput],
+        asked: Asked,
+        kept: bool = False,
+    ) -> Before:
+        """
+        もう測った結果から, 評価に行を足せるかを決めるのに要るものを集める関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        body: Union[ItemsInput, MeasureInput]
+            測ったときに送った evaluation と chosen のあるもの
+        asked: Asked
+            書きかけの問い方と線と範囲
+        kept: bool = False
+            覚えている結果だけを使い, 測り直さないか
+
+        Returns
+        ----------
+        before: Before
+            read_before の値
+
+        Raises
+        ----------
+        ThemeError
+            何で測るかがまだ決まっていないのに evaluation が無ければ 400. 覚えている結果
+            だけを使うのに, 今の評価で測った結果を覚えていなければ 409
+        """
+        ground = await read_ground(problem, body.chosen)
+        ground = ground._replace(source=ground.source._replace(kept=kept))
+        if ground.metrics() and body.evaluation is None:
+            raise ThemeError(400, NO_EVALUATION)
+        looked = await look_ground(
+            problem, ground, body.evaluation, asked, reuse=True
+        )
+        before = await read_before(ground, looked)
+
+        return before
+
     @api.post("/problems/{problem}/measurement")
     async def measure_rows(problem: str, body: MeasureInput) -> dict[str, Any]:
         """
@@ -1515,8 +1566,10 @@ def add_answer_routes(
             None), sides (見比べの様子. sides_view の値. ほかの問いでは None),
             trials (方策を動かした様子. trials_view の値. ほかの問いでは None),
             lineup (同じ問題で作ったモデルを並べて比べた様子. lineup_view の値. モデ
-            ルが 1 つなら None), items (後から集めた行を足せるか. items_view の値) と,
-            answer_parts の値
+            ルが 1 つなら None), items (後から集めた行を足せるか. items_view の値),
+            growth (足す前に知らせることと, 頼む欄の初めの値. growth_view の値. 足せ
+            なければ None), added_rows (今の評価に入っている, 後から足した行の数) と,
+            answer_parts の値. 足す件数の目安は estimate_items で頼む
         """
         ground = await read_ground(problem, body.chosen)
         # 開いたときと「もう一度測る」では, 間に合わなかったモデルをもう一度待つ
@@ -1543,6 +1596,12 @@ def add_answer_routes(
         if report is not None and (looked.note or standing.left):
             detail = looked.note or report["detail"] or ""
             report["detail"] = f"{detail}{standing.left}"
+        addable = items_view(await read_before(ground, looked), body.kind)
+        growth = None
+        if addable["reason"] is None:
+            growth = await run_in_threadpool(
+                growth_view, looked, ground.settings.handoff
+            )
         found = {
             "measurement": measured.number(),
             "name": name,
@@ -1552,11 +1611,60 @@ def add_answer_routes(
             "sides": sides,
             "trials": measured.trials,
             "lineup": measured.lineup and measured.lineup["view"],
-            "items": items_view(await read_before(ground, looked), body.kind),
+            "items": addable,
+            "growth": growth,
+            "added_rows": added_rows(looked.attached),
             **answer_parts(ground, standing, asked),
         }
 
         return found
+
+    @api.post("/problems/{problem}/needed-items")
+    async def estimate_items(
+        problem: str, body: NeededInput
+    ) -> dict[str, Any]:
+        """
+        まだ言い切れない答えが, あと何件足せば言い切れそうかの目安を返す関数
+
+        測った結果を待たせないように, 測り終えた後に別に頼んでもらう. 測り直しも, 行の取
+        り分け直しもしない. ほかの画面で行を足したときなど, 見ていた結果が今のものでなけれ
+        ば, 見ているものと合わない目安を出さないように断る. 今のもののままなら, 答えを求め
+        直せなくても断らない. 読み直しても同じことが続くため
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        body: NeededInput
+            見ていた結果の measurement と, 測ったときに送った kind, line, margin,
+            evaluation, chosen
+
+        Returns
+        ----------
+        view: dict[str, Any]
+            needed_view の値. 足せない問いと, 時間を置けば読めるかもしれない失敗で今
+            の結果を読めないときは, 見積もれないときと同じ値
+
+        Raises
+        ----------
+        ThemeError
+            見ていた結果が今の評価で測ったものでないか, 起動し直した後などで, 今の評価で
+            測った結果を覚えていなければ 409
+        """
+        asked = Asked(body.kind, body.line, body.margin)
+        before = await look_before(problem, body, asked, kept=True)
+        measured = before.looked.standing.measured
+        # 推論の段階が落ちているときなどは, 見ていた結果が替わったかも分からない
+        passing = measured is not None and measured.passing
+        number = measured.number() if measured else None
+        if number != body.measurement and not passing:
+            raise ThemeError(409, UNKEPT)
+        addable = items_view(before, body.kind)["reason"] is None
+        view = await needed_view(
+            measures.candidates, before.looked if addable else None, asked
+        )
+
+        return view
 
     @api.post("/problems/{problem}/evaluation-items")
     async def add_items(problem: str, body: ItemsInput) -> dict[str, Any]:
@@ -1574,27 +1682,32 @@ def add_answer_routes(
         body: ItemsInput
             data (足すデータの source と options), key_columns (同じ人や物を表す列) と,
             見ていたテーマの revision, 見ていた結果の measurement と, それを測ったとき
-            に送った kind, line, margin, evaluation, chosen
+            に送った kind, line, margin, evaluation, chosen. 外れた行を足し直すなら,
+            left_digest (中身がこの値と違うデータは, どの線でも足さない)
 
         Returns
         ----------
         view: dict[str, Any]
-            outcome_view の値
+            outcome_view の値と, source (1 行も足せなかったときの source_state の値. ほか
+            は None)
         """
         await check_listed(problem)
+        left: list[Dropped] = []
 
         async def look() -> Before:
-            ground = await read_ground(problem, body.chosen)
-            if ground.metrics() and body.evaluation is None:
-                raise ThemeError(400, NO_EVALUATION)
             asked = Asked(body.kind, body.line, body.margin)
-            looked = await look_ground(
-                problem, ground, body.evaluation, asked, reuse=True
-            )
-            before = await read_before(ground, looked)
+            before = await look_before(problem, body, asked)
+            left.extend(before.left)
             return before
 
         view = await items.add(problem, body, look)
+        view["source"] = (
+            None
+            if view["added"]
+            else await run_in_threadpool(
+                source_state, left, body.data, body.left_digest
+            )
+        )
 
         return view
 

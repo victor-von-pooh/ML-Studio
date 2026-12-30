@@ -182,6 +182,12 @@ LOGGER = logging.getLogger(__name__)
 # 一度測ると, その結果を受け取れる
 MEASURE_SECONDS = 300.0
 
+# 測らずに断るときの文
+UNKEPT = (
+    "見ていた結果が、変わっているかもしれません。画面を開き直して、新しい結果を見てくだ"
+    "さい。"
+)
+
 # 測れない理由の文
 LOST_BUNDLE = (
     "推論の結果の元の推論パッケージが残っていません。推論の段階で登録し直して"
@@ -818,9 +824,10 @@ class Measures:
         self.tracing = Tracing(problems, store)
         # 同じ問題で作ったモデルを, 並べて比べるもの
         self.candidates = Candidates(problems)
-        # 問題と推論の結果の識別子から, 測ったもの (Subject.key) と結果
+        # 問題と推論の結果の識別子から, 測ったもの (Subject.key) と結果と, 測ったと
+        # きの問い方と線
         self.taken: defaultdict[
-            str, dict[str, tuple[tuple[Any, ...], Measured]]
+            str, dict[str, tuple[tuple[Any, ...], Measured, Asked]]
         ] = defaultdict(dict)
         # 測るのは, 問題ごとに 1 つずつ (測っている間に線を直した画面や, もう
         # 1 つの窓が, 同じものを重ねて測らないように)
@@ -1363,6 +1370,7 @@ class Measures:
         reuse: bool,
         wait: bool,
         spread: Spread = ALONE,
+        kept: bool = False,
     ) -> Measured:
         """
         測った結果を返す関数
@@ -1383,12 +1391,19 @@ class Measures:
             前に時間内に測り終わらなかったものを, もう一度待つか
         spread: Spread = ALONE
             並べて比べるモデルの数と, 評価に行を足した回数
+        kept: bool = False
+            覚えている結果だけを使うか
 
         Returns
         ----------
         measured: Measured
             測った結果か, 測れない理由. 簡単なやり方との差のほかの幅は, まだ広げていな
-            い
+            い. 覚えている結果だけを使うときに答えを求め直せなければ, 答えの無い結果
+
+        Raises
+        ----------
+        ThemeError
+            覚えている結果だけを使うのに, 今の評価で測った結果を覚えていなければ 409
         """
         stored, question = attached
         evaluation = used_evaluation(stored, question)
@@ -1419,14 +1434,21 @@ class Measures:
         elif lost := await run_in_threadpool(lost_folder, stored, question):
             return Measured(None, lost)
 
-        key, before = self.taken[problem].get(result, (None, None))
+        key, before, last = self.taken[problem].get(result, (None,) * 3)
         if before is not None and key == subject.key():
             if before.reply is None and (reuse or (before.late and not wait)):
                 return before
+            # 測ったときと同じ問い方と線なら, 答えも覚えているものと同じ
+            if kept and last == asked:
+                return before
             if before.reply is not None and reuse:
                 judged = await self.judge(before.reply, question, asked)
+                if judged is None and kept:
+                    judged = {**before.reply, "answer": None}
                 if judged is not None:
                     return before._replace(reply=judged)
+        if kept:
+            raise ThemeError(409, UNKEPT)
         dropped = await self.read_lost(stored, question, evaluation)
         left = (
             lost_body(stored.theme, question, evaluation, dropped)
@@ -1468,7 +1490,7 @@ class Measures:
             told = await with_settings(self.problems, subject.results, told)
             careful = settled_reply(told, asked)
             measured = measured._replace(reply=careful)
-        self.taken[problem][result] = (subject.key(), measured)
+        self.taken[problem][result] = (subject.key(), measured, asked)
 
         return measured
 
@@ -1516,8 +1538,9 @@ class Measures:
         known = {chosen, *(item["id"] for item in source.models)}
         for number in set(self.taken[problem]) - known:
             del self.taken[problem][number]
+        kept = source.kept
         measured = await self.read(
-            problem, attached, chosen, asked, reuse, wait, spread
+            problem, attached, chosen, asked, reuse, wait, spread, kept
         )
         if not lines:
             return await self.candidates.look_over(measured, asked, spread)
@@ -1525,7 +1548,7 @@ class Measures:
         async def read_other(result: str) -> Measured:
             plain = Asked("describe", None, None)
             return await self.read(
-                problem, attached, result, plain, reuse, wait, spread
+                problem, attached, result, plain, reuse, wait, spread, kept
             )
 
         lined = await self.candidates.line_up(

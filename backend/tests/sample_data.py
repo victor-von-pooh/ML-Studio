@@ -2,9 +2,9 @@
 E2E テストで使う手元のデータを作るスクリプト
 
 ML-Quest のテスト用の問題の設定 (EXAMPLES) のうち, 解約の引き止め (churn.csv),
-図形の写真の仕分け (shapes), クーポンを配る相手 (coupons) に当てるデータと,
-音声の分類の通しに使う音声 (tones), 文字起こしの通しに使う音声と正解の文
-(speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
+図形の写真の仕分け (shapes. 後から集めた画像は shapes_later), クーポンを配る
+相手 (coupons) に当てるデータと, 音声の分類の通しに使う音声 (tones),
+文字起こしの通しに使う音声と正解の文 (speech), 時間の区間の通しに使う音声と区間の表 (beeps), 翻訳の通しに使う
 元の文と訳 (文のフォルダ sentences と, 1 行に並べた表 pairs.csv),
 画像の説明文の通しに使う画像と説明文 (captions), 雑音の除去の通しに使う
 雑音の入った音声と雑音の無い音声 (noisy), 塗り分けの通しに使う画像と領域
@@ -65,27 +65,30 @@ def write_churn(path: Path) -> None:
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
-def write_shapes(root: Path) -> None:
+def write_shapes(root: Path, seed: int = 0, count: int = 20) -> None:
     """
     図形の写真の仕分けの画像を種類ごとのフォルダに書く関数
 
-    丸と四角を描いた 28x28 の画像を種類ごとに 20 枚. 大きさ, 位置,
-    明るさを揺らす. 種は固定
+    丸と四角を描いた 28x28 の画像. 大きさ, 位置, 明るさを揺らす
 
     Parameters
     ----------
     root: Path
         書くディレクトリ (下に circle と square を作る)
+    seed: int = 0
+        乱数の種. 替えると, 同じ種類の違う画像になる
+    count: int = 20
+        種類ごとの枚数
 
     Returns
     ----------
     None
     """
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[:28, :28]
     for kind in ("circle", "square"):
         (root / kind).mkdir(parents=True, exist_ok=True)
-        for index in range(20):
+        for index in range(count):
             cy, cx = 13.5 + rng.uniform(-2, 2, size=2)
             size = rng.uniform(6, 9)
             if kind == "circle":
@@ -486,6 +489,8 @@ def main() -> None:
     root.mkdir(parents=True, exist_ok=True)
     write_churn(root / "churn.csv")
     write_shapes(root / "shapes")
+    # 後から集めた画像 (評価に足す通しで使う)
+    write_shapes(root / "shapes_later", seed=1, count=60)
     write_coupons(root / "coupons")
     write_tones(root / "tones")
     write_speech(root / "speech")

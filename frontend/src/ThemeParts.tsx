@@ -1,6 +1,6 @@
 import { CircleCheck, CircleX, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 
 import { plainClick } from './lib/click'
 import { nameOf, useScreenNames } from './lib/names'
@@ -403,18 +403,23 @@ export function Select({
 export function Card({
   title,
   lead,
+  focusRef,
   children,
 }: {
   title: string
   /** 見出しの下に添える説明 */
   lead?: ReactNode
+  /** 押したボタンが消えたときに, この囲みへ focus を移すためのもの */
+  focusRef?: Ref<HTMLElement>
   children: ReactNode
 }) {
   const id = useId()
   return (
     <section
+      ref={focusRef}
+      tabIndex={focusRef === undefined ? undefined : -1}
       aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 max-sm:px-4"
+      className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent max-sm:px-4"
     >
       <div>
         <h2 id={id} className="text-[20px] font-bold text-ink">

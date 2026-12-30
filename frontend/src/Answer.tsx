@@ -37,6 +37,7 @@ import {
   replacedAnswer,
   settleNext,
   sharedOf,
+  asksMargin,
   sourceChanges,
   backStartOf,
   carryText,
@@ -64,7 +65,9 @@ import {
   type FormErrors,
   type Outdated,
 } from './lib/answer'
+import { AddItemsCard } from './AddItemsCard'
 import { CarryCard } from './CarryCard'
+import { addItemsTitle, isOpen, useAdding, type Growth } from './lib/adding'
 import { plainClick } from './lib/click'
 import { comparedOf, type ComparedTexts, type OutdatedTexts } from './lib/compared'
 import { BackToLayers, LayersCard } from './LayersCard'
@@ -101,6 +104,7 @@ import {
   type Positive,
   type Reply,
 } from './lib/themes'
+import { nounOf, type Unit } from './lib/units'
 import { MeasuredCard } from './Measurement'
 import { NumbersFields, PremiseTablesView } from './Numbers'
 import { SidesCard, WayField } from './SidesCard'
@@ -476,10 +480,18 @@ function MarginField({
 /** 答えを言い切れないときの, 足りないものと, ここから先へ進む方法 */
 function Undecided({
   undecided,
+  growth,
+  open,
+  unit,
   held,
   onDescribe,
 }: {
   undecided: NonNullable<AnswerSource['undecided']>
+  /** 行を足せる問いなら, 足す前に出すもの (行を増やすかは, 上の囲みの目安に任せて, ここでは勧めない) */
+  growth: Growth | null
+  /** 足せたか分からない頼みがあり, 上の囲みが目安を隠しているか */
+  open: boolean
+  unit: Unit
   /** 前に確定した答えのまま, 次の問いだけを足せるか */
   held: boolean
   /** 問い方を「どうなっているか」に替える */
@@ -489,7 +501,10 @@ function Undecided({
   const describe = nameOf(names?.question_kinds, 'describe')
   return (
     <Alert title="まだ答えを確定できません。">
-      <p>{`${undecided.reason}${undecided.next}`}</p>
+      <p>{`${undecided.reason}${growth === null ? undecided.next : growth.next}`}</p>
+      {growth !== null && !open && (
+        <p>{`${nounOf(unit)}を足せば言い切れそうかは、上の「${addItemsTitle(unit)}」に出ています。`}</p>
+      )}
       <p>
         {held
           ? `問い方を「${describe}」に替えると、今分かったことだけを新しい答えにして確定できます。前に確定した答えも残ります。`
@@ -723,11 +738,18 @@ function Ready({
     if (noticed) notice.current?.scrollIntoView?.({ block: 'center' })
   }, [noticed, changes])
 
-  /** 方策を動かし始めた後と, 比べる方法を選んだ後に, 直したテーマを読み直す (欄に書いた文は残る) */
-  const reload = async () => {
+  /**
+   * 方策を動かし始めた後と, 比べる方法を選んだ後と, 評価に行を足した後に, 直したテーマを読み直す (欄に書いた文は残る).
+   * 読めなければ, 理由の文を返す
+   */
+  const reload = async (): Promise<string | null> => {
     const reply = await readSource(project, loaded.chosen)
     if (reply.ok) setLoaded(reply.body)
+    return reply.ok ? null : reply.message
   }
+  const adding = useAdding(project, reload)
+  // 行を足す囲みが消えたときに, focus を移す先
+  const answerCard = useRef<HTMLElement>(null)
 
   const [pickFailure, setPickFailure] = useState<string | null>(null)
   // 並べた表で選んだばかりで, 画面の値を読み直しているモデル (読み直し終えたら null)
@@ -1031,17 +1053,14 @@ function Ready({
             onChange={(value) => change('compare', value)}
           />
         )}
-        {form.kind === 'choose' &&
-          source.measures &&
-          (source.compares || source.models > 1) &&
-          !source.sided && (
-            <MarginField
-              metric={evaluationOf(source).metric}
-              value={form.margin}
-              error={errors.margin}
-              onChange={(value) => change('margin', value)}
-            />
-          )}
+        {asksMargin(source, form) && (
+          <MarginField
+            metric={evaluationOf(source).metric}
+            value={form.margin}
+            error={errors.margin}
+            onChange={(value) => change('margin', value)}
+          />
+        )}
         {source.way !== null && theme !== null && (
           <WayField
             project={project}
@@ -1069,7 +1088,7 @@ function Ready({
           source={source}
           asked={measureBody(source, form)}
           measuring={measuring}
-          onStarted={reload}
+          onStarted={async () => void (await reload())}
         />
       ) : source.sided ? (
         <SidesCard
@@ -1103,11 +1122,22 @@ function Ready({
           }}
         />
       )}
+      <AddItemsCard
+        project={project}
+        source={source}
+        form={form}
+        measuring={measuring}
+        adding={adding}
+        onClosed={() => answerCard.current?.focus()}
+      />
 
-      <Card title="答え">
+      <Card title="答え" focusRef={answerCard}>
         {stuck && undecided !== null && (
           <Undecided
             undecided={undecided}
+            growth={measuring.measured?.growth ?? null}
+            open={isOpen(adding.failure)}
+            unit={source.unit}
             held={held}
             onDescribe={() => {
               change('kind', 'describe')

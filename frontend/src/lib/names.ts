@@ -38,6 +38,8 @@ export interface ScreenNames {
   model_picks?: NameTable
   /** 測る項目 (mae は MAE など). 使う人が書いた項目は, 表に無い */
   metrics?: NameTable
+  /** 行を足すときに選べる, 表の読み方の設定 (sep は区切り文字など) */
+  data_options?: NameTable
 }
 
 /** テーマの画面だけが使う表 (形が違っても, ほかの画面の名前は出せるように, 無いものとして進む) */
@@ -51,6 +53,7 @@ const THEME_TABLES = [
   'number_limits',
   'model_picks',
   'metrics',
+  'data_options',
 ] as const
 
 /** 名前の表のエンドポイント */
