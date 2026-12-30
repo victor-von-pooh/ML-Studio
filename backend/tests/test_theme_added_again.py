@@ -437,6 +437,120 @@ def test_left_on_both(starting: Starting, back: bool) -> None:
     assert len(evaluation["added"]) == (0 if back else 2)
 
 
+def put_data(
+    user: Union[Starting, Refilling],
+    evaluation: dict[str, Any],
+    source: str,
+    status: int = 200,
+    **extra: Any,
+) -> None:
+    """
+    テーマの画面で, 評価のデータを替える関数
+
+    Parameters
+    ----------
+    user: Union[Starting, Refilling]
+        利用者
+    evaluation: dict[str, Any]
+        直す前の評価
+    source: str
+        替えるデータの場所
+    status: int = 200
+        返るはずの状態
+    **extra: Any
+        上書きする項目
+
+    Returns
+    ----------
+    None
+    """
+    (theme,) = user.themes()
+    body = {k: evaluation[k] for k in evaluation if k not in OWN_FIELDS}
+    body["data"] = {**evaluation["data"], "source": source}
+    path = f"/themes/{theme['id']}/evaluations/{evaluation['id']}"
+    sent = {**body, "revision": theme["revision"], **extra}
+    user.call("PUT", path, sent, status)
+
+
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("grown", [False, True])
+def test_left_with_new_data(
+    starting: Starting, grown: bool, back: bool
+) -> None:
+    """
+    取り直した行に足した後, 人が評価のデータを替えると, 当てはまらなくなった行の話は出
+    さず, 足して測り直した回数だけを評価に残すことを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    grown: bool
+        学習し直す前に, テーマの評価にも足してあるか
+    back: bool
+        データを替える前に, 元の取り分け方に戻るか
+
+    Returns
+    ----------
+    None
+    """
+    name = settle_first(starting)
+    if grown:
+        grow(starting, PROBLEM, SECOND)
+    starting.retrain(1)
+    anew(starting)
+    grow_again(starting, name)
+    if back:
+        starting.retrain(0)
+        anew(starting)
+    store = ThemeStore(starting.directory)
+    held = store.again_held(name, PROBLEM)
+    assert held is not None
+    (theme,) = starting.themes()
+    evaluation = theme["evaluations"][-1]
+    # 断られたときと, 名前だけを直したときは, 取り直した行もそのまま使う
+    put_data(starting, evaluation, starting.source, 409, revision="0" * 8)
+    kept = evaluation["data"]["source"]
+    put_data(starting, evaluation, kept, name="直した名前")
+    assert store.again_held(name, PROBLEM) == held
+    put_data(starting, evaluation, starting.source)
+    assert store.again_held(name, PROBLEM) is None
+    seen = starting.draft(PROBLEM)
+    starting.settle("unclear", {**seen, "measurement": None}, goes=False)
+    (theme,) = starting.themes()
+    assert missing_of(theme["evaluations"][-1]) == [None] * (1 + grown)
+    latest = theme["questions"][0]["conclusions"][-1]
+    texts = [*seen["fixed"], *seen["unfit"], *latest["limits"]]
+    assert not [text for text in texts if "後から" in text]
+
+
+def test_back_for_other_evaluation(starting: Starting) -> None:
+    """
+    取り直した行が, 問いの今の評価ではないもののために足したものでも, 元の取り分け方に
+    戻って測れることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    theme = settle_first(starting)
+    starting.retrain(1)
+    anew(starting)
+    held = grow_again(starting, theme)
+    other = held.model_copy(update={"evaluation": "e-9"})
+    store = ThemeStore(starting.directory)
+    store.again_path(theme, PROBLEM).write_text(
+        other.model_dump_json(), encoding="utf-8"
+    )
+    starting.retrain(0)
+    told(starting, anew(starting), COUNT, "")
+
+
 def test_looks_unused_again(starting: Starting) -> None:
     """
     評価と取り直した行に同じデータを足し, 元の取り分け方に戻ると, 外れた行は無いので何も
@@ -694,8 +808,8 @@ def test_left_undecided(refilling: Refilling) -> None:
 
 def test_again_by_question(refilling: Refilling) -> None:
     """
-    取り直した行の記録を問題ごとに分け, 1 つの問いの取り直しが, 別の問いで足した行を消
-    さないことを確かめる関数
+    取り直した行の記録を問題ごとに分け, 1 つの問いの取り直しも, 評価のデータを替えるこ
+    とも, 別の問いで足した行を消さないことを確かめる関数
 
     Parameters
     ----------
@@ -731,6 +845,18 @@ def test_again_by_question(refilling: Refilling) -> None:
     assert seen["report"]["detail"] == RENEWED_ROWS
     assert store.read_again(theme, PROBLEM) == grown
     assert refilling.measured_on() == grown.data.source
+    (stored,) = refilling.themes()
+    used = {
+        item["problem"]["id"]: item["evaluation"]
+        for item in stored["questions"]
+    }
+    (evaluation,) = [
+        item for item in stored["evaluations"] if item["id"] == used[other]
+    ]
+    assert evaluation["id"] != used[PROBLEM]
+    put_data(refilling, evaluation, refilling.source)
+    assert store.again_held(theme, other) is None
+    assert store.again_held(theme, PROBLEM) == grown
 
 
 def test_drop_held(choosing: Choosing) -> None:

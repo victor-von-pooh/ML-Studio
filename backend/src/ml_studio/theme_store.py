@@ -3080,9 +3080,13 @@ class ThemeStore:
             無い評価は 404, ほかは change と同じ場合
         """
 
+        gone: list[FirstRows] = []
+
         def edit(theme: Theme) -> None:
             before = get_evaluation(theme, evaluation_id)
             same = same_data(before.data, data.data)
+            if not same:
+                gone.extend(self.retaken_rows(theme, evaluation_id))
             theme.evaluations[theme.evaluations.index(before)] = Evaluation(
                 **data.model_dump(exclude={"revision"}),
                 id=evaluation_id,
@@ -3094,14 +3098,48 @@ class ThemeStore:
                     if same
                     else [
                         item.model_copy(update={"missing": None})
-                        for item in dropped_records(None, before)
+                        for item in dropped_records(None, before, *gone)
                     ]
                 ),
             )
 
-        stored = self.change(theme_id, data.revision, edit)
+        with self.lock:
+            stored = self.rewrite(self.read(theme_id), data.revision, edit)
+            # 評価に移した後で消す. 書けなかったときは, 取り直した行も残る
+            for rows in gone:
+                with contextlib.suppress(OSError):
+                    path = self.again_path(theme_id, rows.made.problem)
+                    path.unlink(missing_ok=True)
 
         return stored
+
+    def retaken_rows(
+        self, theme: Theme, evaluation_id: str
+    ) -> list[FirstRows]:
+        """
+        評価を使う問いのために, 答えを確定した後に取り直した行の記録を集める関数
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ
+        evaluation_id: str
+            評価の識別子
+
+        Returns
+        ----------
+        retaken: list[FirstRows]
+            記録. 問いの順
+        """
+        found = [
+            self.again_held(theme.id, question.problem)
+            for question in theme.questions
+            if question.problem is not None
+            and question.evaluation == evaluation_id
+        ]
+        retaken = [rows for rows in found if rows is not None]
+
+        return retaken
 
     def delete_evaluation(
         self, theme_id: str, evaluation_id: str, revision: str
