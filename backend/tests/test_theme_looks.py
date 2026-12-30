@@ -3,7 +3,7 @@
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 import yaml
@@ -15,6 +15,7 @@ from test_measures import NEW_BUNDLE, hits_of, sent_evidence
 from test_theme_added import (
     COUNT,
     LATER,
+    WIDER,
     added_to,
     choosing,
     dropped_record,
@@ -27,6 +28,7 @@ from test_theme_added import (
     starting,
     theme_of,
 )
+from test_theme_added_again import put_data
 from test_theme_candidates import Lining, lining
 from test_theme_choices import Choosing
 from test_theme_first import Starting
@@ -41,6 +43,8 @@ from ml_studio.theme_looks import (
     BOTH_WIDTH,
     LOOKED,
     LOOKED_WIDTH,
+    PLAIN_CURRENT,
+    PLAIN_LINE,
     counted_looks,
     is_looked,
     looked_limits,
@@ -49,10 +53,10 @@ from ml_studio.theme_looks import (
 from ml_studio.theme_records import (
     Dropped,
     Evaluation,
+    carried_records,
     dropped_records,
-    grown_evaluations,
     looks_of,
-    seen_records,
+    origin_marks,
 )
 from ml_studio.theme_rejudge import WIDE_LINE
 from ml_studio.theme_reports import WIDTH_NOTE
@@ -64,7 +68,7 @@ from ml_studio.theme_store import (
     held_name,
 )
 from ml_studio.theme_units import ITEMS, worded
-from ml_studio.theme_ways import eye_evaluation
+from ml_studio.theme_ways import Way, choose_way, eye_evaluation
 
 # 使う用意 (fixture) を, ほかのテストから借りる
 __all__ = ["answers", "choosing", "lining", "starting", "themes"]
@@ -181,7 +185,7 @@ def test_kept_limits(choosing: Choosing) -> None:
     (theme,) = choosing.themes()
     first, now = [item["conclusions"] for item in theme["questions"][:2]]
     assert not any(is_looked(limit) for limit in first[0]["limits"])
-    assert now[0]["limits"][0] == looked(1)
+    assert now[0]["limits"][0] == looked(1, WIDER)
     assert now[0]["basis"]["evaluation"]["dropped"] == []
 
     # 次の問いで行を足していなくても, 同じ評価を使うので引き継ぐ
@@ -203,7 +207,7 @@ def test_kept_limits(choosing: Choosing) -> None:
         },
     )
     kept = choosing.themes()[0]["questions"][2]["conclusions"][0]["limits"]
-    assert kept == [looked(2), "件数が少ない。"]
+    assert kept == [looked(2, WIDER), "件数が少ない。"]
 
     # 問いの画面から答えを直しても残る
     (theme,) = choosing.themes()
@@ -220,7 +224,7 @@ def test_kept_limits(choosing: Choosing) -> None:
     (theme,) = choosing.themes()
     conclusions = theme["questions"][2]["conclusions"]
     assert len(conclusions) == 2
-    assert conclusions[1]["limits"] == [looked(2), "件数が少ない。"]
+    assert conclusions[1]["limits"] == [looked(2, WIDER), "件数が少ない。"]
 
 
 def test_looked_choice(choosing: Choosing) -> None:
@@ -244,7 +248,7 @@ def test_looked_choice(choosing: Choosing) -> None:
     grow(choosing, second)
     seen = choosing.measured(second, kind="choose")
     assert seen["undecided"] is not None and not seen["improved"]
-    assert seen["fixed"] == [looked(1)]
+    assert seen["fixed"] == [looked(1, WIDER)]
     # 前のモデルのほうが良いときも同じ
     choosing.meter.hits["b-2"] = hits_of(55)
     seen = choosing.measured(second, kind="choose")
@@ -410,6 +414,44 @@ def test_looks_after_return(starting: Starting) -> None:
     assert [len(used[key]) for key in ("dropped", "added")] == [1, 1]
 
 
+def test_confirm_after_return(starting: Starting) -> None:
+    """
+    取り直した行に足した後で, 元の評価の行に戻り, 問いの画面から答えを確定しても, 足し
+    た回数が評価と限界に残ることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    starting.settle("good", starting.first(0.5), goes=False, line=0.5)
+    starting.retrain(1)
+    starting.measured(PROBLEM, line=0.5)
+    (theme,) = starting.themes()
+    store = ThemeStore(starting.directory)
+    grow_waiting(starting, store.read_again(theme["id"], PROBLEM))
+    starting.retrain(0)
+    seen = starting.measured(PROBLEM, line=0.5)
+    question = theme["questions"][0]
+    path = f"/themes/{theme['id']}/questions/{question['id']}/conclusions"
+    body = {
+        "revision": theme["revision"],
+        "answer": "使える。",
+        "verdict": "good",
+        "evidence": sent_evidence(seen),
+        "limits": ["件数が少ない。"],
+    }
+    starting.call("POST", path, body, 201)
+    (evaluation,) = starting.themes()[0]["evaluations"]
+    assert (evaluation["added"], len(evaluation["dropped"])) == ([], 1)
+    after = starting.themes()[0]["questions"][0]["conclusions"][-1]
+    assert after["limits"][0] == looked(1)
+
+
 def choose_evaluation(user: Any, place: int, evaluation: str) -> str:
     """
     問いの評価を, 行を足す前のものに選び直す関数
@@ -479,7 +521,7 @@ def test_older_evaluation_again(choosing: Choosing) -> None:
     # 足す前の評価に, 別の行を足しても続きから数える
     grown = grow(choosing, second, range(2000, 2040))
     assert [len(grown[key]) for key in ("dropped", "added")] == [1, 1]
-    assert choosing.measured(second)["fixed"] == [looked(2)]
+    assert choosing.measured(second)["fixed"] == [looked(2, WIDER)]
 
     # 問いの画面から確定しても残る. 同じ評価で確定した前の問いに, 見直しの印は付かない
     path = choose_first()
@@ -498,7 +540,7 @@ def test_older_evaluation_again(choosing: Choosing) -> None:
     before, now = theme["questions"][:2]
     assert before["marks"] == marks
     (conclusion,) = now["conclusions"]
-    assert conclusion["limits"] == [looked(2), "件数が少ない。"]
+    assert conclusion["limits"] == [looked(2, WIDER), "件数が少ない。"]
     kept = conclusion["basis"]["evaluation"]["dropped"]
     # 自分で選び直したので, 足した行が入っていないことは知らせず, 回数だけが残る
     assert [item["missing"] for item in kept] == [None, None]
@@ -524,7 +566,7 @@ def test_answer_with_older_evaluation(choosing: Choosing) -> None:
     choose_evaluation(choosing, 1, first)
     choosing.go(second, None, next_question=None)
     (conclusion,) = choosing.question(second)["conclusions"]
-    assert conclusion["limits"][0] == looked(1)
+    assert conclusion["limits"][0] == looked(1, WIDER)
     evaluation = choosing.themes()[0]["evaluations"][0]
     assert evaluation["id"] == first and len(evaluation["dropped"]) == 1
 
@@ -559,10 +601,292 @@ def test_older_evaluation_retaken(starting: Starting) -> None:
     assert starting.measured(PROBLEM, line=0.5)["fixed"] == [looked(1)]
 
 
-def test_seen_records() -> None:
+def looks_on(user: Any, evaluation: str) -> int:
     """
-    テーマの評価の記録からは, その問いのために足した所までの回数だけを数え, 後の問いの
-    ために足した分や, 取り分けの違う評価は数えないことを確かめる関数
+    テーマの評価に残っている, 行を足した回数を読む関数
+
+    Parameters
+    ----------
+    user: Any
+        利用者
+    evaluation: str
+        評価の識別子
+
+    Returns
+    ----------
+    looks: int
+        今の行に入っている記録と, 外れた記録の数
+    """
+    (theme,) = user.themes()
+    (used,) = [
+        item for item in theme["evaluations"] if item["id"] == evaluation
+    ]
+
+    return len(used["dropped"]) + len(used["added"])
+
+
+def test_grown_evaluation_deleted(choosing: Choosing) -> None:
+    """
+    足す前の評価に選び直してから, 足した評価を消しても, 足した回数が残ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = choosing.walk(None)
+    first = choosing.question(second)["evaluation"]
+    grown = grow(choosing, second)
+    choose_evaluation(choosing, 1, first)
+    (theme,) = choosing.themes()
+    path = f"/themes/{theme['id']}/evaluations/{grown['id']}"
+    choosing.call("DELETE", f"{path}?revision={theme['revision']}")
+    assert looks_on(choosing, first) == 1
+    assert choosing.measured(second, line=0.72)["fixed"] == [looked(1)]
+    # 続けて足しても, 続きから数える
+    grow(choosing, second, range(2000, 2040))
+    assert choosing.measured(second)["fixed"] == [looked(2, WIDER)]
+
+
+def test_older_evaluation_replaced(starting: Starting) -> None:
+    """
+    足す前の評価に選び直してから, その評価のデータを替えても, 足した回数が残ることを確
+    かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    starting.settle("good", starting.first(0.5), goes=False, line=0.5)
+    first = starting.themes()[0]["questions"][0]["evaluation"]
+    grow(starting, PROBLEM)
+    choose_evaluation(starting, 0, first)
+    evaluation = starting.themes()[0]["evaluations"][0]
+    put_data(starting, evaluation, starting.source)
+    kept = starting.themes()[0]["evaluations"][0]
+    assert (kept["id"], kept["set_aside"]) == (first, None)
+    assert [item["missing"] for item in kept["dropped"]] == [None]
+    assert starting.draft(PROBLEM)["fixed"] == [looked(1, LOOKED)]
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_emptied_grown_evaluation(starting: Starting, replaced: bool) -> None:
+    """
+    足した評価のデータを替えるか, 学習し直して行を取り直して, 足した記録が全て外れた後
+    で, 足す前の評価を選び直しても, 足した回数が残ることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    replaced: bool
+        データを替えるか. False なら, 行を取り直して答えを確定し直す
+
+    Returns
+    ----------
+    None
+    """
+    starting.settle("good", starting.first(0.5), goes=False, line=0.5)
+    first = starting.themes()[0]["questions"][0]["evaluation"]
+    grown = grow(starting, PROBLEM)
+    if replaced:
+        put_data(starting, grown, starting.source)
+    else:
+        starting.retrain(1)
+        seen = starting.measured(PROBLEM, line=0.5)
+        starting.settle("good", seen, goes=False, line=0.5)
+    kept = starting.themes()[0]["evaluations"][1]
+    assert (kept["added"], len(kept["dropped"])) == ([], 1)
+    choose_evaluation(starting, 0, first)
+    assert looks_on(starting, first) == 1
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_grown_evaluation_again(starting: Starting, settled: bool) -> None:
+    """
+    足す前の評価の行を取り直して別の行を足した後で, 前に足した評価を選んでも, どちらの
+    回数も残ることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    settled: bool
+        選ぶ前に, 取り直した行で答えを確定し直すか
+
+    Returns
+    ----------
+    None
+    """
+    starting.settle("good", starting.first(0.5), goes=False, line=0.5)
+    first = starting.themes()[0]["questions"][0]["evaluation"]
+    grown = grow(starting, PROBLEM)["id"]
+    choose_evaluation(starting, 0, first)
+    starting.retrain(1)
+    starting.measured(PROBLEM, line=0.5)
+    theme_id = starting.themes()[0]["id"]
+    store = ThemeStore(starting.directory)
+    grow_waiting(starting, store.read_again(theme_id, PROBLEM))
+    seen = starting.measured(PROBLEM, line=0.5)
+    assert seen["fixed"] == [looked(2)]
+    if settled:
+        starting.settle("good", seen, goes=False, line=0.5)
+        assert looks_on(starting, first) == 2
+    choose_evaluation(starting, 0, grown)
+    assert looks_on(starting, grown) == 2
+    # 自分で選び直したので, 行が入っていないことは限界で知らせない
+    assert starting.measured(PROBLEM, line=0.5)["fixed"] == [looked(2)]
+    # 元に戻しても, 同じ記録を 2 度数えない
+    choose_evaluation(starting, 0, first)
+    assert looks_on(starting, first) == 2
+    assert starting.measured(PROBLEM, line=0.5)["fixed"] == [looked(2)]
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_older_evaluation_held(starting: Starting, turned: bool) -> None:
+    """
+    足す前の評価の行を先に取り直してあるときに, その評価を選び直しても, 後から足した回
+    数が残ることを確かめる関数
+
+    Parameters
+    ----------
+    starting: Starting
+        利用者
+    turned: bool
+        取り直した行に足してから, 元の取り分け方のモデルに戻すか
+
+    Returns
+    ----------
+    None
+    """
+    starting.settle("good", starting.first(0.5), goes=False, line=0.5)
+    first = starting.themes()[0]["questions"][0]["evaluation"]
+    starting.retrain(1)
+    starting.measured(PROBLEM, line=0.5)
+    theme_id = starting.themes()[0]["id"]
+    store = ThemeStore(starting.directory)
+    rows = store.read_again(theme_id, PROBLEM)
+    assert rows is not None and rows.evaluation == first
+    if turned:
+        grow_waiting(starting, rows)
+        starting.retrain(0)
+        starting.measured(PROBLEM, line=0.5)
+        back = store.again_held(theme_id, PROBLEM)
+        assert back is not None and len(back.back or []) == 1
+    grow(starting, PROBLEM, range(2000, 2040))
+    choose_evaluation(starting, 0, first)
+    seen = starting.measured(PROBLEM, line=0.5)
+    assert seen["fixed"][0] == looked(1 + turned)
+    starting.settle("good", seen, goes=False, line=0.5)
+    assert looks_on(starting, first) == 1 + turned
+
+
+def test_other_way_of_older_evaluation(choosing: Choosing) -> None:
+    """
+    人の目で比べる評価に行を足し, 足す前のものに選び直してから, 数字で比べる方法に戻し
+    ても, 足した回数が残ることを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = choosing.walk(None)
+    first = choosing.question(second)["evaluation"]
+    store = ThemeStore(choosing.directory)
+
+    def change(way: Way) -> str:
+        (theme,) = choosing.themes()
+        place = theme["questions"][1]["id"]
+        choose_way(store, theme["id"], theme["revision"], place, way)
+        return str(choosing.question(second)["evaluation"])
+
+    eye = change("eye")
+    grow(choosing, second)
+    choose_evaluation(choosing, 1, eye)
+    assert looks_on(choosing, eye) == 1
+    assert change("numbers") == first
+    assert looks_on(choosing, first) == 1
+
+
+def test_question_made_again(choosing: Choosing) -> None:
+    """
+    問いを消して, 同じ問題と足す前の評価で作り直しても, 足した回数が残ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = choosing.walk(None)
+    question = choosing.question(second)
+    grow(choosing, second)
+    (theme,) = choosing.themes()
+    path = f"/themes/{theme['id']}/questions"
+    place = f"{path}/{question['id']}?revision={theme['revision']}"
+    choosing.call("DELETE", place)
+    keys = ("text", "kind", "line", "margin", "compare", "premises")
+    body = {
+        **{key: question[key] for key in keys},
+        "problem": second,
+        "evaluation": question["evaluation"],
+    }
+    choosing.call("POST", path, body, 201)
+    assert looks_on(choosing, question["evaluation"]) == 1
+
+
+def grown_for(evaluation: Evaluation, mark: str, problem: str) -> Evaluation:
+    """
+    決まった問題のために, 評価に行を足す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        足す前の評価
+    mark: str
+        足した後の行の中身の値にする文字
+    problem: str
+        答えを言い切れなかった問題の識別子
+
+    Returns
+    ----------
+    grown: Evaluation
+        足した後の評価
+    """
+    model = {
+        "problem": problem,
+        "result": "r-1",
+        "bundle": "b-1",
+        "data_digest": "b" * 64,
+    }
+    grown = grown_by(evaluation, mark, problem=problem, models=[model])
+
+    return grown
+
+
+def test_carried_records() -> None:
+    """
+    評価を選び直すと, それまで測っていた評価の全ての記録と, その問いのために足した所ま
+    での記録だけを引き継ぎ, 取り分けの違う評価の記録は数えないことを確かめる関数
 
     Parameters
     ----------
@@ -574,50 +898,105 @@ def test_seen_records() -> None:
     """
     problems = [f"{number:012x}" for number in range(1, 5)]
 
-    def grown(evaluation: Evaluation, mark: str, place: int) -> Evaluation:
-        problem = problems[place]
-        model = {
-            "problem": problem,
-            "result": "r-1",
-            "bundle": "b-1",
-            "data_digest": "b" * 64,
-        }
-
-        return grown_by(evaluation, mark, problem=problem, models=[model])
-
     first = split_evaluation()
-    once = grown(first, "2", 0)
-    twice = grown(once, "3", 1)
-    other = grown(split_evaluation("e9", "9"), "8", 2)
+    once = grown_for(first, "2", problems[0])
+    twice = grown_for(once, "3", problems[1])
+    other = grown_for(split_evaluation("e9", "9"), "8", problems[2])
     theme = theme_of(first, once, twice, other, uses=(0, 1, 0, 2))
 
-    def counts() -> list[int]:
-        return [
-            len(grown_evaluations(theme, used, problem))
-            for used, problem in zip(
-                (first, once, first, first), problems, strict=True
-            )
-        ]
+    def carried(
+        used: Evaluation, left: Optional[Evaluation], place: int
+    ) -> list[tuple[str, Optional[int]]]:
+        found = carried_records(theme, used, left, problems[place], None)
 
-    # 1 つ目の問いのために足した記録は 2 つの評価にあり, 2 つ目は 1 つにある. 3 つ目が足
-    # したのは, 別に取り分けた評価の行
-    assert counts() == [2, 1, 0, 0]
-    seen = [
-        [
-            (drop.added.digest[0], drop.missing)
-            for drop in seen_records(theme, used, problem, None)
-        ]
-        for used, problem in ((first, problems[0]), (first, problems[1]))
-    ]
-    # 足す前の評価に戻すと, その問いのために足した所までを数える
-    assert seen == [[("2", None)], [("2", None), ("3", None)]]
+        return [(drop.added.digest[0], drop.missing) for drop in found]
+
+    # ほかの問いのために足した分も, その行で測っていたので引き継ぐ
+    assert carried(first, once, 1) == [("2", None), ("3", None)]
+    assert carried(first, once, 3) == [("2", None)]
+    assert carried(first, twice, 3) == [("2", None), ("3", None)]
+    # 別に取り分けた評価との間では引き継がない. 間に別の評価を挟んで戻っても, 自分の問
+    # いのために足した所までは残る
+    assert carried(other, twice, 1) == []
+    assert carried(first, other, 0) == [("2", None)]
+    assert carried(first, other, 1) == [("2", None), ("3", None)]
+    assert carried(first, other, 2) == carried(first, None, 3) == []
     # 今の評価に入っている記録は, 二重に数えない
-    assert seen_records(theme, twice, problems[1], None) == []
+    assert carried(twice, first, 0) == []
+    assert carried(once, twice, 0) == [("3", None)]
     # 前に外れた行の数は, そのまま残す
     kept = dropped_records(None, once)
     used = first.model_copy(update={"dropped": kept})
-    assert seen_records(theme, used, problems[0], None) == kept
-    assert [drop.missing for drop in kept] == [20]
+    assert carried(used, twice, 0) == [("2", 20), ("3", None)]
+
+
+def test_carry_looks(tmp_path: Path) -> None:
+    """
+    回数を書くのは, 問題を測っていた問いの評価を替えたときだけで, 評価と一緒に問題を外し
+    ても書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    first = split_evaluation()
+    grown = grown_for(first, "2", "9" * 12)
+    store = ThemeStore(tmp_path / "themes")
+
+    def carried(problem: Optional[str], before: Optional[str]) -> int:
+        theme = theme_of(first, grown, uses=(0, 0))
+        question = theme.questions[1].model_copy(update={"problem": problem})
+        left = {"evaluation": grown.id, "problem": before}
+        store.carry_looks(theme, question, question.model_copy(update=left))
+        return looks_of(theme.evaluations[0])
+
+    problem = "2" * 12
+    assert carried(problem, problem) == carried(None, problem) == 1
+    # まだ問題の無かった問いは, 足した評価の結果を見ていない
+    assert carried(problem, None) == carried(None, None) == 0
+
+
+def test_origin_marks() -> None:
+    """
+    行を取り直した後も, データを替えた後も, 比べる方法を替えた後も, 元が同じ評価を見分
+    けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    first = split_evaluation()
+    grown = grown_by(first, "2")
+    # 足した記録が全て外れた評価
+    emptied = grown.model_copy(
+        update={
+            "set_aside": None,
+            "added": [],
+            "dropped": dropped_records(None, grown),
+        }
+    )
+
+    def paired(one: Evaluation, two: Evaluation) -> bool:
+        return not origin_marks(one).isdisjoint(origin_marks(two))
+
+    retaken = split_evaluation(first.id, "7")
+    moved = first.model_copy(update={"set_aside": None})
+    for item in (first, retaken, moved, eye_evaluation(first), emptied):
+        assert paired(item, grown)
+    for item in (first, retaken, moved):
+        assert paired(item, emptied)
+    for item in (split_evaluation("e9", "9"), eye_evaluation(retaken)):
+        assert not paired(item, grown)
+        assert not paired(item, moved)
 
 
 def test_lost_first_rows(starting: Starting) -> None:
@@ -875,23 +1254,64 @@ def test_looked_words() -> None:
     """
     used = split_evaluation().model_copy(update={"dropped": lost(3)})
     (limit,) = looked_limits(used, True)
-    assert limit == looked(3) and limit.startswith(looked(3, LOOKED))
-    assert looked_limits(used, False) == [looked(3, LOOKED)]
+    assert limit == looked(3, WIDER) and limit.startswith(looked(3, LOOKED))
+    assert looked_limits(used, False, PLAIN_LINE) == [looked(3, LOOKED)]
+    assert looked_limits(used, True, PLAIN_LINE) == [looked(3)]
     others = [looked(1), looked(12, LOOKED), worded(looked(3), ITEMS)]
-    assert others[2] != limit
-    assert all(is_looked(item) for item in [limit, *others])
+    others.append(looked(2, WIDER + PLAIN_CURRENT))
+    assert others[2] != looked(3)
+    assert all(is_looked(item) for item in [limit, looked(3), *others])
     for other in ("件数が少ない。", limit[:-1], f"{limit}追記"):
         assert not is_looked(other)
     kept = with_looked([*others, "件数が少ない。"], used, True)
     assert kept == [limit, "件数が少ない。"]
-    # もう入っていれば, 並びを変えない
-    assert with_looked(["件数が少ない。", limit], used, True) == [
-        "件数が少ない。",
-        limit,
+    # もう入っていれば, 並びを変えない. 簡単なやり方についての文が付いていても同じ
+    fitting = [
+        looked(3, WIDER + plain) for plain in ("", PLAIN_LINE, PLAIN_CURRENT)
     ]
+    for sent in fitting:
+        settled = with_looked(["件数が少ない。", sent], used, True)
+        assert settled == ["件数が少ない。", sent]
+        # 評価の行で測っていない答えには, どの形も合わない
+        assert with_looked([sent], used, False) == [looked(3, LOOKED)]
+    # 2 つあれば, 初めのものだけを残す
+    assert with_looked(fitting[::-1], used, True) == fitting[-1:]
     assert with_looked([limit, "件数が少ない。"], None, True) == [
         "件数が少ない。"
     ]
+
+
+def test_plain_limits(choosing: Choosing) -> None:
+    """
+    広げない幅で見た所があることは, 簡単なやり方を線か今のやり方と比べた「使ってよい
+    か」の答えの限界にだけ入り, 線を外して答え直すと外れることを確かめる関数
+
+    Parameters
+    ----------
+    choosing: Choosing
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    second = choosing.walk(None)
+    grow(choosing, second)
+
+    def fixed(**extra: Any) -> list[str]:
+        return list(choosing.measured(second, **extra)["fixed"])
+
+    assert fixed(line=0.72) == [looked(1)]
+    for asked in ({}, {"kind": "choose"}, {"kind": "describe"}):
+        assert fixed(**asked) == [looked(1, WIDER)]
+    simple = choosing.meter.hits["simple"]
+    choosing.meter.hits["current"] = hits_of(50)
+    assert fixed(line=0.72) == [looked(1)]
+    assert fixed() == [looked(1, WIDER + PLAIN_CURRENT)]
+    assert fixed(kind="choose") == [looked(1, WIDER)]
+    # 簡単なやり方を測れなければ, 比べていない
+    choosing.meter.hits["simple"] = [None] * len(simple)
+    assert fixed(line=0.72) == fixed() == [looked(1, WIDER)]
 
 
 class Eyeing(Siding):
@@ -974,7 +1394,7 @@ def test_looked_sides(
     assert seen["improved"] == decided
     note = LOOKED_WIDTH.format(looks)
     assert seen["sides"]["gap"].endswith(note) == (looks > 0)
-    limits = [ONE_PERSON, *([looked(looks)] if looks else [])]
+    limits = [ONE_PERSON, *([looked(looks, WIDER)] if looks else [])]
     assert seen["fixed"] == limits
     if decided:
         eyeing.settle(problem, seen, limits=[])

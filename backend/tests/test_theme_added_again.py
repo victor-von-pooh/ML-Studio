@@ -19,6 +19,7 @@ from test_measures import ACCURACY
 from test_theme_added import (
     COUNT,
     LATER,
+    WIDER,
     add_later,
     added_to,
     attached_of,
@@ -799,7 +800,7 @@ def test_left_undecided(refilling: Refilling) -> None:
     rows = store.read_first(problem, refilling.themes()[0]["id"])
     assert rows is not None and rows.made.problem == problem
     grown = grow_waiting(refilling, rows)
-    assert refilling.measured(problem, **body)["fixed"] == [looked(1)]
+    assert refilling.measured(problem, **body)["fixed"] == [looked(1, WIDER)]
     assert refilling.measured_on() == grown.data.source
 
     async def refuse(bundle: str, sent: dict[str, Any]) -> dict[str, Any]:
@@ -1603,10 +1604,18 @@ def test_dropped_records() -> None:
     assert unused_records(used, None) == used.dropped
     assert unused_records(used, held) == left
     # 元の取り分け方に戻ったときに数え直したものは, その評価のときだけ使う
-    back = held.model_copy(update={"back": [dropped_record(three, 1)]})
-    assert unused_records(used, back) == back.back
+    counted = [dropped_record(one, 0), dropped_record(three, 1)]
+    back = held.model_copy(update={"back": counted})
+    assert unused_records(used, back) == counted
     other = used.model_copy(update={"id": "e9"})
     assert unused_records(other, back) == left
+    # 数え直した後で, 評価を選び直して加わった記録も落とさない
+    back = held.model_copy(update={"back": counted[1:]})
+    assert unused_records(used, back) == [left[0], counted[1]]
+    # 行の話をしないと決めた記録があれば, 渡した順によらずそれを使う
+    silent = first.model_copy(update={"dropped": [dropped_record(one, None)]})
+    for pair in ((held, silent), (silent, held)):
+        assert dropped_records(None, *pair)[0] == silent.dropped[0]
     # 取り直した行に替えた評価では, その行の記録だけを使う
     same = used.model_copy(update={"set_aside": held.made})
     assert unused_records(same, back) == used.dropped
@@ -1834,7 +1843,10 @@ def test_kept_question(choosing: Choosing) -> None:
     assert counts == [[left], []]
     seen = choosing.measured(second)
     # 同じ行を見て決めるので, 測り直した回数だけは引き継ぐ
-    assert (seen["report"]["detail"], seen["fixed"]) == (None, [looked(1)])
+    assert (seen["report"]["detail"], seen["fixed"]) == (
+        None,
+        [looked(1, WIDER)],
+    )
     kept = attached_of(choosing, second)[0].evaluations[0]
     assert kept.dropped == [left] and looks_of(kept) == 1
 

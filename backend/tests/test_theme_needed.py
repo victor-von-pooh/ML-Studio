@@ -7,6 +7,7 @@ import statistics
 from typing import Any, Optional
 
 import pytest
+from ml_quest.measurement import interval_of, rate_ends
 from test_measure_reviews import Reviewing
 from test_measures import NEW_BUNDLE, hits_of
 from test_theme_added import choosing, grow
@@ -22,10 +23,13 @@ from ml_studio.theme_measures import Measures
 from ml_studio.theme_needed import (
     MAX_TIMES,
     evened_ends,
+    grown_ends,
+    grown_reply,
     is_settled,
     lean_of,
     needed_count,
     needed_items,
+    rate_count,
     round_counts,
     spread_of,
 )
@@ -137,7 +141,7 @@ def test_needed_items(kind: str) -> None:
 def test_lopsided_width(rows: int, right: int, line: float) -> None:
     """
     1 に近い割合のように, 件が少なくて幅の片側だけが狭いときも, 狭い側と広い側のどちら
-    でも, 要る件数より少なく見積もらないことを確かめる関数
+    でも, 要る件数を頭の 2 桁に切り上げた数だけを求めることを確かめる関数
 
     Parameters
     ----------
@@ -157,8 +161,119 @@ def test_lopsided_width(rows: int, right: int, line: float) -> None:
     case = Case(asked, {"accuracy": None}, {"new": items})
     count = needed_count(looked_at(case, 1, 0)[1], asked, rows)
     least = least_times(case, 1, 20)
-    assert count is not None and least is not None
-    assert least <= (rows + count) / rows <= 2 * least
+    assert count is not None
+    # 件数は倍率でしか増やせないので, 見積もった倍率も切り上げて比べる
+    assert math.ceil((rows + count) / rows) == least
+
+    def reaches(added: int) -> bool:
+        value = right / rows
+        ends = rate_ends(value, rows + added)
+        low, high = [
+            value + (end - value) * stretch_of(2, rows) for end in ends
+        ]
+        return bool(low >= line or high < line)
+
+    exact = next(added for added in range(1, 100 * rows) if reaches(added))
+    assert count == next(
+        shown for shown in round_counts(100 * rows) if shown >= exact
+    )
+
+
+def test_least_with_margin() -> None:
+    """
+    件数を増やすと, 片方を選ぶ答えから「差が無い」に替わる途中で, また言い切れなくなる問
+    いでも, 初めて言い切れる件数を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    draw = random.Random(1)
+    # 差は, 決めた範囲より小さい. もう片方の精度は, 守る線のすぐ下
+    shifts = [draw.gauss(0.0, 1.7) for _ in range(60)]
+    middle = statistics.mean(shifts)
+    new: list[Item] = [
+        {"mae": 5.0, "accuracy": float(index < 49)} for index in range(60)
+    ]
+    other: list[Item] = [
+        {"mae": 5.3 + shift - middle, "accuracy": float(index < 31)}
+        for index, shift in enumerate(shifts)
+    ]
+    asked = Asked("choose", None, 0.5)
+    lines = {"mae": None, "accuracy": 0.55}
+    case = Case(asked, lines, {"new": new, "other": other})
+    seen = looked_at(case, 1, 0)[1]
+    counts = [*round_counts(60 * (MAX_TIMES - 1))]
+    settled = [
+        is_settled(settled_reply(grown_reply(seen, (60 + count) / 60), asked))
+        for count in counts
+    ]
+    first = settled.index(True)
+    assert first > 0 and False in settled[first:] and settled[-1]
+    assert needed_count(seen, asked, 60) == counts[first]
+
+
+@pytest.mark.parametrize("rate", [0.0, 0.05, 0.5, 0.97, 1.0])
+def test_rate_count(rate: float) -> None:
+    """
+    割合の幅の広さから, 1 件に満たない数でも, 実質の件の数を逆算できることを確かめる関数
+
+    Parameters
+    ----------
+    rate: float
+        割合
+
+    Returns
+    ----------
+    None
+    """
+    for count in (0.3, 20, 137.5, 100000):
+        low, high = rate_ends(rate, count)
+        assert rate_count(rate, high - low) == pytest.approx(count, rel=1e-6)
+        grown = grown_ends(rate, high - low, 3.0)
+        assert grown == pytest.approx(rate_ends(rate, 3 * count))
+
+
+def test_grouped_rate() -> None:
+    """
+    似た行がまとまっているときも, 増やした後の割合の幅を, 本当の幅より狭くも, 1 割より広
+    くも見積もらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    draw = random.Random(3)
+    rights = [draw.choice([1, 3, 4, 4]) for _ in range(24)]
+
+    def width(times: int) -> tuple[float, float, float]:
+        pairs = {
+            f"{turn}-{group}-{index}": (
+                float(index < right),
+                1.0,
+                ("会員", f"{turn}-{group}"),
+            )
+            for turn in range(times)
+            for group, right in enumerate(rights)
+            for index in range(4)
+        }
+        found = interval_of(pairs, "rate")
+        return found.value, found.low, found.high
+
+    rate, low, high = width(1)
+    assert rate_count(rate, high - low) < 0.8 * 4 * len(rights)
+    for times in (2, 5, 20):
+        _, *real = width(times)
+        ends = grown_ends(rate, high - low, times)
+        assert 1.0 <= (ends[1] - ends[0]) / (real[1] - real[0]) <= 1.1
 
 
 def skewed_case(name: str, kind: str, draw: random.Random) -> Case:

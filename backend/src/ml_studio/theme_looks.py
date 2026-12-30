@@ -5,8 +5,8 @@
 そこで, k 回足した後の幅は, 片側の外れる確率を 5% / 2^k にして求める. k = 0, 1, 2, ...
 を全て足しても 10% より小さいので, 1 回ごとの幅が見込みどおりに当たるなら, 何回足して
 も, 差が無いのに言い切る確率は片側で 10% を超えない. 足していなければ 5% のまま変わらな
-い. ごくまれに桁違いに大きくなる値の平均を数十件で測るときは, 初めの 1 回の幅が見込み
-より外れやすいので, 全体でも 10% を超えることがある
+い. 値がたまに大きく外れるときに, 平均や RMSE を線と比べると, 初めの 1 回の幅が見込みよ
+り外れやすいので, 全体でも 10% を超えることがある
 
 モデルをいくつも並べて選ぶときは, 確率をモデルの数でも割る. 両方なら, 両方で割る
 
@@ -40,12 +40,21 @@ BOTH_WIDTH = (
 # 答えの限界に必ず残す文. 2 つ目は, 評価の行で測って答えたときだけ続ける
 LOOKED = (
     "結果を見てから評価用の行を足して測り直すことを、{} 回しました。何回も測り直すと、"
-    "本当は差が無くても、たまたま差があるように見えることが増えます。"
+    "本当はそうでなくても、たまたまはっきりした結果に見えることが増えます。"
 )
 LOOKED_STRICTER = (
     "そのため、足した回数に合わせて値と差の幅を広げ、広げてもはっきりしていることだけ"
     "を言い切っています。"
 )
+
+# LOOKED_STRICTER に続ける文. 簡単なやり方と比べた「使ってよいか」の答えでだけ, 1 つを
+# 選ぶ (theme_rejudge の plain_words). 簡単なやり方でも足りることは, 使ってよいと言い切
+# らない理由なので, 広げない幅で見る
+PLAIN_LINE = "ただし、簡単なやり方が線に届くかは、広げる前の幅で見ています。"
+PLAIN_CURRENT = (
+    "ただし、簡単なやり方が今のやり方より良いかは、広げる前の幅で見ています。"
+)
+PLAIN_WORDS = ("", PLAIN_LINE, PLAIN_CURRENT)
 
 
 # 幅を広げる元になる数. models は並べて比べるモデルの数, looks は結果を見てから行を足し
@@ -117,7 +126,7 @@ def width_text(spread: Spread, unit: str) -> str:
 
 
 def looked_limits(
-    evaluation: Optional[Evaluation], measured: bool
+    evaluation: Optional[Evaluation], measured: bool, plain: str = ""
 ) -> list[str]:
     """
     行を足して測り直したことについて, 答えの限界に必ず残す文を返す関数
@@ -128,6 +137,8 @@ def looked_limits(
         問いが使う評価. 無ければ None
     measured: bool
         評価の行で測った結果で答えるか
+    plain: str = ""
+        広げない幅で見たことの文 (PLAIN_WORDS の 1 つ). 測っていなければ使わない
 
     Returns
     ----------
@@ -137,7 +148,7 @@ def looked_limits(
     looks = counted_looks(evaluation)
     if not looks:
         return []
-    text = LOOKED + (LOOKED_STRICTER if measured else "")
+    text = LOOKED + (LOOKED_STRICTER + plain if measured else "")
     limits = [worded(text, evaluation_unit(evaluation)).format(looks)]
 
     return limits
@@ -157,10 +168,9 @@ def is_looked(limit: str) -> bool:
     looked: bool
         回数や, データの数え方が違っても, 同じ形の文なら True
     """
+    tails = ["", *(LOOKED_STRICTER + plain for plain in PLAIN_WORDS)]
     texts = [
-        worded(LOOKED + tail, unit)
-        for tail in ("", LOOKED_STRICTER)
-        for unit in (ROWS, ITEMS)
+        worded(LOOKED + tail, unit) for tail in tails for unit in (ROWS, ITEMS)
     ]
     looked = any(
         re.fullmatch(r"\d+".join(map(re.escape, text.split("{}"))), limit)
@@ -176,7 +186,8 @@ def with_looked(
     """
     確定する答えの限界に, 行を足して測り直したことを必ず入れる関数
 
-    前の答えを直して送ると, 回数の違う文が残っているので外す
+    前の答えを直して送ると, 回数の違う文が残っているので外す. 簡単なやり方と比べたかは,
+    評価からは決められないので, 送られた文に従う
 
     Parameters
     ----------
@@ -192,7 +203,12 @@ def with_looked(
     settled: list[str]
         足りない文を頭に足し, 当てはまらない文を外した限界
     """
-    needed = looked_limits(evaluation, measured)
+    fitting = [
+        limit
+        for plain in PLAIN_WORDS
+        for limit in looked_limits(evaluation, measured, plain)
+    ]
+    needed = [limit for limit in limits if limit in fitting][:1] or fitting[:1]
     kept = [
         limit for limit in limits if limit in needed or not is_looked(limit)
     ]

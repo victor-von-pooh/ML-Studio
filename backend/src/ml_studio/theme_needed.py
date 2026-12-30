@@ -6,20 +6,28 @@
 れない
 
 値と差は今のままで, 幅だけが件数の平方根に反比例して縮むとみなす. 値の偏りに合わせて片
-側だけ長くしてある幅は, 件が増えると偏りも薄まるので, 長いほうをもっと縮める. 縮めた幅
-は, 答えを決める関数 (settled_reply) にそのまま渡す. こうすると, 使ってよい線, 守る線, 前のモデ
-ルや並べたほかのモデルとの差のうち, どれが答えを止めていても, 測り直したときと同じ決ま
-りで見積もれる
+側だけ長くしてある幅は, 件が増えると偏りも薄まるので, 長いほうをもっと縮める. 割合の値
+の幅は, 増えた件数で求め直す. 縮めた幅は, 答えを決める関数 (settled_reply) にそのまま
+渡す. こうすると, 使ってよい線, 守る線, 前のモデルや並べたほかのモデルとの差のうち, ど
+れが答えを止めていても, 測り直したときと同じ決まりで見積もれる
 """
 
 import logging
 import math
+from bisect import bisect_left
 from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from typing import Any, Optional
 
 from ml_quest import USABLE_NAMES
-from ml_quest.measurement import crossing, leaned_point, t_point
+from ml_quest.measurement import (
+    MAX_EFFECTIVE,
+    crossing,
+    leaned_point,
+    rate_ends,
+    t_point,
+)
+from starlette.concurrency import run_in_threadpool
 
 from ml_studio.stages import StageError
 from ml_studio.theme_candidates import (
@@ -51,6 +59,9 @@ ROW_GAPS = ("previous", "against")
 
 # 今の件数の何倍になるまで探すか. これより多く要るのは, 気にならないほど小さい違いのとき
 MAX_TIMES = 100
+
+# 割合の幅から逆算する, 実質の件の数の下限. まとまりが 2 つか 3 つだけだと 1 件に満たない
+LEAST_EFFECTIVE = 1e-3
 
 # 見積もった件数の, 0 でない桁の数. 値は足すと動くので, 細かい数を出しても当たらない
 SHOWN_DIGITS = 2
@@ -124,6 +135,66 @@ def lean_of(ratio: float, freedom: int) -> float:
     )
 
     return lean
+
+
+@lru_cache(maxsize=1024)
+def rate_count(rate: float, width: float) -> float:
+    """
+    割合の幅の広さから, 実質の件の数を逆算する関数
+
+    まとまりのある行では, 測った件の数より少ない. 返事には件の数しか残っていないので, 幅か
+    ら求める
+
+    Parameters
+    ----------
+    rate: float
+        割合 (0 から 1)
+    width: float
+        今の幅の上の端から下の端を引いた値 (広げる前のもの)
+
+    Returns
+    ----------
+    count: float
+        ML-Quest の rate_ends に渡すと, 同じ広さの幅になる件の数
+    """
+
+    def narrow(power: float) -> bool:
+        low, high = rate_ends(rate, math.exp(power))
+        return bool(high - low <= width)
+
+    ends = math.log(LEAST_EFFECTIVE), math.log(MAX_EFFECTIVE)
+    count = math.exp(crossing(narrow, *ends))
+
+    return count
+
+
+@lru_cache(maxsize=4096)
+def grown_ends(rate: float, width: float, times: float) -> tuple[float, float]:
+    """
+    件数が増えたときの, 割合の幅を求め直す関数
+
+    1 に近い割合の幅は, 件が少ないと上の側だけ狭く, 件が増えると左右がそろう. 平方根で縮め
+    ると, 狭い側では要る件数を少なく, 広い側では多く見積もってしまう
+
+    Parameters
+    ----------
+    rate: float
+        割合 (0 から 1)
+    width: float
+        rate_count と同じ
+    times: float
+        件数が何倍になるか
+
+    Returns
+    ----------
+    ends: tuple[float, float]
+        幅の両端 (広げる前のもの). 線や問い方を替えても同じなので, 覚えておく
+    """
+    ends: tuple[float, float] = rate_ends(
+        rate, rate_count(rate, width) * times
+    )
+
+    return ends
 
 
 def evened_ends(
@@ -201,16 +272,14 @@ def grown_reply(reply: Mapping[str, Any], times: float) -> dict[str, Any]:
         low, high = ends or (entry["low"], entry["high"])
         if None in (value, low, high):
             return dict(entry)
-        if entry["form"] == RATE_FORM:
-            # 割合の幅は, 件が少ないと片側だけ狭い. 件が増えると左右がそろうので, 狭い
-            # 側をそのまま縮めると, 件数を少なく見積もってしまう
-            half = (high - low) / 2
-            low, high = min(low, value - half), max(high, value + half)
-        plain = {**entry, "low": low, "high": high}
-        if entry["form"] != RATE_FORM:
-            as_ratio = entry["form"] == ROOT_FORM and low > 0
-            plain = evened_ends(plain, as_ratio, times)
         stretch = stretch_of(after.parts(), entry["groups"])
+        if entry["form"] == RATE_FORM:
+            low, high = grown_ends(value, high - low, times)
+            plain = {**entry, "low": low, "high": high}
+            return stretched_entry(plain, stretch)
+        plain = {**entry, "low": low, "high": high}
+        as_ratio = entry["form"] == ROOT_FORM and low > 0
+        plain = evened_ends(plain, as_ratio, times)
         return stretched_entry(plain, stretch / math.sqrt(times))
 
     def gap_of(gap: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
@@ -295,6 +364,11 @@ def needed_count(
     """
     あと何件足せば言い切れそうかを, 1 件ごとの数を読まずに見積もる関数
 
+    値はそのままで幅だけが縮むので, 一度言い切れれば, 件数を増やしても言い切れる. なので二
+    分法で探す. ただし, 気にしない差の範囲を決めてあると, 片方を選ぶと言い切れていたもの
+    が, 件数を増やすと「差が無い」になり, もう片方の守る線を待つことがある. 一番少ない件数
+    を見落とさないように, 小さい順に全て試す
+
     Parameters
     ----------
     reply: Mapping[str, Any]
@@ -309,12 +383,17 @@ def needed_count(
     needed: Optional[int]
         needed_items の値
     """
-    for count in round_counts(rows * (MAX_TIMES - 1)):
-        grown = grown_reply(reply, (rows + count) / rows)
-        if is_settled(settled_reply(grown, asked)):
-            return count
 
-    return None
+    def settles(count: int) -> bool:
+        grown = grown_reply(reply, (rows + count) / rows)
+        return is_settled(settled_reply(grown, asked))
+
+    counts = [*round_counts(rows * (MAX_TIMES - 1))]
+    if asked.margin is None:
+        counts = counts[bisect_left(counts, True, key=settles) :]
+    needed = next(filter(settles, counts), None)
+
+    return needed
 
 
 async def needed_items(
@@ -358,6 +437,7 @@ async def needed_items(
         except (KeyError, StageError, TypeError, ValueError) as error:
             LOGGER.warning("今のやり方との差を読めません: %r", error)
             return None
-    needed = needed_count(seen, asked, rows)
+    # 割合の幅は求め直すのに時間がかかるので, ほかの応答を待たせない
+    needed = await run_in_threadpool(needed_count, seen, asked, rows)
 
     return needed

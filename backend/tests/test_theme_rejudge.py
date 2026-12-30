@@ -19,6 +19,8 @@ from ml_quest.conclusion import (
     REACHED,
     SET_LINE,
     SET_MARGIN,
+    SIMPLE_NEAR,
+    SIMPLE_REACHED,
     WIDE_DIFFERENCE,
 )
 
@@ -30,13 +32,25 @@ from ml_studio.theme_candidates import (
     Candidates,
     settled_reply,
 )
-from ml_studio.theme_looks import ALONE, LOOKS_KEY, Spread
+from ml_studio.theme_looks import (
+    ALONE,
+    LOOKS_KEY,
+    PLAIN_CURRENT,
+    PLAIN_LINE,
+    Spread,
+)
 from ml_studio.theme_problems import ThemeProblems
-from ml_studio.theme_rejudge import CURRENT_GAP, WIDE_LINE, rejudged
+from ml_studio.theme_rejudge import (
+    CURRENT_GAP,
+    WIDE_LINE,
+    plain_words,
+    rejudged,
+)
 from ml_studio.theme_reports import LEARN_WITHOUT, LEFT_EASIER, gap_side
 from ml_studio.theme_results import Asked, Measured
 from ml_studio.theme_rivals import EDGE_KEY
 from ml_studio.theme_widths import (
+    PLAIN_KEY,
     gap_view,
     normal_point,
     stretch_of,
@@ -613,6 +627,75 @@ def test_looked_simple() -> None:
         "unknown",
         [WIDE_DIFFERENCE],
     )
+
+
+@pytest.mark.parametrize(
+    ("simple", "reason"), [(43, SIMPLE_REACHED), (42, SIMPLE_NEAR)]
+)
+def test_plain_line(simple: int, reason: str) -> None:
+    """
+    簡単なやり方が線に届くかは, 行を足した後も広げる前の幅で見ることと, 答えの限界に,
+    そのことを伝える文を選ぶことを確かめる関数
+
+    Parameters
+    ----------
+    simple: int
+        簡単なやり方が 60 件のうち当たった件の数
+    reason: str
+        答えの 2 つ目の理由
+
+    Returns
+    ----------
+    None
+    """
+    bench, asked = Bench(), Asked("usable", 0.6, None)
+    items = {
+        name: [{"accuracy": float(index < hits)} for index in range(60)]
+        for name, hits in {"new": 57, "simple": simple}.items()
+    }
+    reply = bench.reply(asked, {"accuracy": None}, **items)
+    # 簡単なやり方とは, はっきり差がある
+    edge = {"side": "reached", "reason": None, "gap": None, "replaced": False}
+    reply[EDGE_KEY] = edge
+    for looks in (0, 2):
+        seen = bench.look(reply, asked, looks)
+        first, second = seen["answer"]["reasons"]
+        assert first == REACHED and second.startswith(reason)
+        assert plain_words(seen, asked) == PLAIN_LINE
+    # 広げた幅は線をまたぐので, 伝えないと, 限界の文と食い違う
+    rival = seen["simple"]["measurement"]["metrics"][0]
+    assert rival["low"] < 0.6 < rival["high"]
+    assert (rival[PLAIN_KEY][0] > 0.6) == (reason == SIMPLE_REACHED)
+
+
+def test_plain_words() -> None:
+    """
+    広げない幅で見たことの文は, 簡単なやり方を, 線か今のやり方と比べた「使ってよいか」
+    の答えでだけ選ぶことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    both = {"simple": 50, "current": 60}
+    for line, rivals, words in (
+        (0.6, {"simple": 50}, PLAIN_LINE),
+        (0.6, both, PLAIN_LINE),
+        (0.6, {"current": 60}, ""),
+        (0.6, {}, ""),
+        (None, both, PLAIN_CURRENT),
+        (None, {"simple": 50}, ""),
+        (None, {"current": 60}, ""),
+    ):
+        reply, asked = usable_reply(Bench(), 80, line, **rivals)
+        assert plain_words(reply, asked) == words
+        for kind in ("choose", "describe"):
+            assert plain_words(reply, asked._replace(kind=kind)) == ""
+    assert plain_words(None, asked) == ""
 
 
 @pytest.mark.parametrize("line", [0.6, None])

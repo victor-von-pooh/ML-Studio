@@ -57,7 +57,6 @@ from ml_studio.theme_records import (
     SetAside,
     dropped_records,
     same_reading,
-    seen_records,
 )
 from ml_studio.theme_results import (
     Asked,
@@ -618,39 +617,10 @@ class Firsts:
         again = await run_in_threadpool(
             self.store.again_held, stored.id, str(question.problem)
         )
-        counted = self.reselected(looked.attached, used)
-        dropped = await self.count(counted, added, again)
+        dropped = await self.count(used, added, again)
         await run_in_threadpool(
             self.store.add_rows, stored.id, question, used, added, dropped
         )
-
-    def reselected(
-        self, attached: Attached, evaluation: Evaluation
-    ) -> Evaluation:
-        """
-        足す前の評価に選び直した問いで, 前に足した回数を評価の外れた記録に加える関数
-
-        Parameters
-        ----------
-        attached: Attached
-            問題の付いたテーマと問い
-        evaluation: Evaluation
-            問いが使う評価
-
-        Returns
-        ----------
-        counted: Evaluation
-            dropped を seen_records の値に替えた評価. テーマを読めなければそのまま
-        """
-        stored, question = attached
-        if stored.theme is None:
-            return evaluation
-        dropped = seen_records(
-            stored.theme, evaluation, question.problem, None
-        )
-        counted = evaluation.model_copy(update={"dropped": dropped})
-
-        return counted
 
     async def count(
         self,
@@ -1013,8 +983,7 @@ class Firsts:
             if found and left and found.added:
                 if is_same_split(found.made, found.added, rows):
                     return await self.carry(found, rows, stored.id)
-            counted = self.reselected(attached, evaluation)
-            rows = await self.follow(rows, found, counted)
+            rows = await self.follow(rows, found, evaluation)
             await self.record(rows, found, stored.id)
             # 前に取り直して確定しなかった行は, もう使わない
             await run_in_threadpool(self.store.clear_rows, stored.id)

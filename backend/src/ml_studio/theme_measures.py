@@ -89,6 +89,7 @@ from ml_studio.theme_records import (
     previous_question,
     shared_evaluation,
 )
+from ml_studio.theme_rejudge import plain_words
 from ml_studio.theme_reports import (
     IDENTIFY_ROWS,
     LEARN_AGAIN,
@@ -1853,7 +1854,11 @@ class Measures:
             await self.holds(attached, source, asked, measured, evidence),
             is_unchecked(source, measured, asked),
             looked=[
-                *looked_limits(used, evidence is not None),
+                *looked_limits(
+                    used,
+                    evidence is not None,
+                    plain_words(measured.reply if measured else None, asked),
+                ),
                 *([limit] if limit else []),
             ],
             left=left_words(LEFT_ADDED, left, unit),
@@ -1886,7 +1891,7 @@ class Measures:
         if used is None:
             return attached
         seen = await run_in_threadpool(
-            self.store.seen_records, attached[0].theme, question, used
+            self.store.seen_records, stored.id, question, used
         )
         if len(seen) <= len(used.dropped):
             return attached

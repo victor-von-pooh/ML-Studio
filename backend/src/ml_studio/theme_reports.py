@@ -1338,8 +1338,9 @@ def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
     if rival is None:
         return None
     entry = rival["metrics"][0]
-    # モデルの数や行を足した回数に合わせて広げる前の幅で見る. やり方も線に届くことは
-    # 「使ってよい」を止める理由なので, 広げると止まりにくくなる
+    # モデルの数や行を足した回数に合わせて広げる前の幅で見る. やり方が線に届くことは「使
+    # ってよい」を止める理由で, 言い切るほうの主張ではないため. 止めるかは値で決まる
+    # (rival_words) ので, 幅で変わるのは文だけ
     ends = tuple(entry.get(PLAIN_KEY) or (entry["low"], entry["high"]))
     if entry["low"] is None:
         ends = (entry["value"], entry["value"])

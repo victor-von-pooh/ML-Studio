@@ -33,6 +33,7 @@ from ml_quest.conclusion import (
 )
 
 from ml_studio.theme_drafts import mapping
+from ml_studio.theme_looks import PLAIN_CURRENT, PLAIN_LINE
 from ml_studio.theme_reports import gap_side, left_doubt, unlined_answer
 from ml_studio.theme_results import Asked
 from ml_studio.theme_rivals import EDGE_KEY
@@ -43,7 +44,8 @@ CURRENT_GAP = "current_gap"
 
 # 広げた幅が線をまたぐときの, 次にすること
 WIDE_LINE = (
-    "広げた幅が線をまたいでいます。測る件数を増やすと、はっきりします。"
+    "広げた幅が線をまたいでいます。測る件数を増やすと、はっきりすることがありま"
+    "す。"
 )
 
 
@@ -67,6 +69,35 @@ def rejudged(reply: Mapping[str, Any], asked: Asked) -> dict[str, Any]:
         return rejudged_usable(reply, asked.line)
 
     return rejudged_choice(reply, asked.margin)
+
+
+def plain_words(reply: Optional[Mapping[str, Any]], asked: Asked) -> str:
+    """
+    答えのうち, 広げない幅で決めた所を伝える文を選ぶ関数
+
+    Parameters
+    ----------
+    reply: Optional[Mapping[str, Any]]
+        測る API の返事. 測っていなければ None
+    asked: Asked
+        問い方と線
+
+    Returns
+    ----------
+    words: str
+        PLAIN_WORDS の 1 つ. 「使ってよいか」でないか, 簡単なやり方を測っていないか, 線も
+        今のやり方も無ければ空
+    """
+    simple, current = [
+        mapping(mapping(reply).get(key)).get("measurement")
+        for key in ("simple", "current")
+    ]
+    if asked.kind != "usable" or not simple:
+        return ""
+    if asked.line is not None:
+        return PLAIN_LINE
+
+    return PLAIN_CURRENT if current else ""
 
 
 def with_level(
