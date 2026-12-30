@@ -63,6 +63,7 @@ ML-Fathom/ML-EDA/src/ml_eda/segments.py: テスト用: ML-EDA は ML-Inference �
 ML-Fathom/ML-Quest/src/ml_quest/bridge.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/compose_names.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-EDA の names.UNIT_NAMES の graph と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: グラフ: ML-Quest の中心は ML-EDA に依存できない. test_names が KIND_NAMES と同じことを確かめる
+ML-Fathom/ML-Quest/src/ml_quest/long_sounds.py: 録音を分ける長さ (秒): ML-Quest の中心は ML-EDA に依存できない. ML-Quest の tests/test_split_long_sounds.py が ML-EDA の OPTION_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/questions.py: 列に書いた分け方: ML-Quest の中心は ML-EDA に依存できない. test_names が SPLIT_METHOD_NAMES と同じことを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: 画像のリサイズ: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
 ML-Fathom/ML-Quest/src/ml_quest/compose_check.py: 長さの統一: ML-Quest の中心は ML-EDA に依存できない. ML-Quest の test_content_shapes が STEP_NAMES にあることを確かめる
@@ -153,6 +154,17 @@ ML-Provide/frontend/src/features/results/ClusterCards.tsx: モデル: モデル�
 frontend/src/Lineup.tsx: モデル: 並べて比べるモデルの列の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない
 frontend/src/lib/themes.ts: モデル: 学習して作ったものを呼ぶ言葉で, モデルが実際に書いた文の表の列 (model) の名前ではない
 frontend/src/stages.ts: モデル: 段階の短い名前で, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-Provide/frontend/src/features/bundles/AskCard.tsx: 文の列: 渡した表のどの列をモデルに渡すかを選ぶ欄の見出しで, 読み込みの設定の欄の名前ではない
+ML-Provide/frontend/src/features/results/WrittenTextsCard.tsx: 正解の文: 渡した表に入っていた正解の文の見出しで, ML-Quest の文の例の表の列 (target) の名前ではない
+ML-Provide/frontend/src/lib/writtenTexts.ts: モデル: 会話の中で誰の発言かを出す言葉で, モデルが実際に書いた文の表の列 (model) の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/folder_pairs.py: 文の列: 式で使う材料の種類の呼び方で, 読み込みの設定の欄の名前ではない
+ML-Provide/ML-Inference/src/ml_inference/formula_files.py: チャンネルの数: 渡したファイルの形が合わない理由に書く言葉で, 音声の手順の引数ではない
+ML-Fathom/frontend/src/lib/profileFacts.ts: グラフ: グラフのデータの 3 つの表 (頂点, 辺, グラフ) のどれの列や数かを言う言葉で, データの種類や 1 件の数え方の名前ではない
+ML-Provide/frontend/src/features/results/GraphPicturesCard.tsx: グラフ: 答えの値が 3 つの表 (頂点, 辺, グラフ) のどれに並ぶかと, 図に出す 1 枚を選ぶ欄の見出しで, データの種類や 1 件の数え方の名前ではない
+ML-Provide/backend/src/ml_provide/briefs.py: グラフ: 答えの値が 3 つの表 (頂点, 辺, グラフ) のどれに並ぶかを言う言葉で, データの種類や 1 件の数え方の名前ではない
+ML-Provide/ML-Inference/src/ml_inference/formula_tables.py: グラフ: 渡すグラフの 3 つの表 (頂点, 辺, グラフ) の呼び名で, データの種類や 1 件の数え方の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/data.py: 時刻の順: 計算が 1 つだけのデータの分け方を勧める文の中の語で, 分割の方法の名前ではない (名前は同じ文の中で SPLIT_NAMES から受け取る)
+ML-CreateArchitecture/ML-ModelControl/src/ml_modelcontrol/libraries.py: まとめ方: einops の部品の設定 (reduction) の説明で, 格子を粗くする手順の引数の名前ではない
 
 # 受け取る形に直す途中の写し (持ち主から受け取る形に直したら消す)
 ML-Provide/frontend/src/lib/conclusion.ts: 数え方: 問題の言葉 (action.terms.unit) の短い名前. 評価の表の列「数え方」と同じ物を指すが, 持ち主は問題の言葉の名前の表 (まだ無い). ML-Quest が問題の言葉の短い名前を持ち, ML-Provide が受け取る形に直したら消す

@@ -46,6 +46,7 @@ LIBRARY_SOURCES = [
     "monai",
     "segmentation_models_pytorch",
     "transformers",
+    "diffusers",
     "torch_geometric",
 ]
 
@@ -543,9 +544,9 @@ def test_library_units_follow_env(client: TestClient) -> None:
     モデルの作成・選定の段階の部品の一覧で, 外部のライブラリの部品が ML-Studio の
     環境に入ったライブラリの分だけ使えると出ることを確かめる関数
 
-    既定の環境 (CI) では torchvision の部品だけが使え, make extras で
-    extra を足した環境では, その extra のライブラリのうち読み込めるものの
-    部品も使える
+    既定の環境 (CI) では torchvision, transformers, diffusers の部品だけが
+    使え, make extras で extra を足した環境では, その extra のライブラリの
+    うち読み込めるものの部品も使える
 
     Parameters
     ----------

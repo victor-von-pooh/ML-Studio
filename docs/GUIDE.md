@@ -49,7 +49,7 @@ make serve
 
 ## 外部のライブラリの部品を足す
 
-ML-Studio に最初から入っている外部のライブラリは torchvision だけだ. ほかのライブラリ (huggingface, timm など) は, モデルの作成・選定の段階で, よく使う部品だけが薄い色で出て, 置けない. extra を足すと, そのライブラリの部品が全て出て置けるようになる. 足すときは ML-Studio を止めて次のどれかを実行し, 起動し直す.
+ML-Studio に最初から入っている外部のライブラリは torchvision, transformers (extra の名前は huggingface), diffusers だ. ほかのライブラリ (timm, einops など) は, モデルの作成・選定の段階で, よく使う部品だけが薄い色で出て, 置けない. extra を足すと, そのライブラリの部品が全て出て置けるようになる. 足すときは ML-Studio を止めて次のどれかを実行し, 起動し直す.
 
 ```bash
 make extras-list                  # 選べる名前を出す

@@ -60,14 +60,16 @@ dev = [
 # 上書きして ML-Dashboard の submodule を指す
 # ML-Inference は ML-Provide の submodule と ML-Dashboard の git の依存の
 # 2 か所から来て URL がぶつかるので, 上書きして ML-Provide の submodule を指す
-# 外部のライブラリの部品の extra (ML-ModelControl の timm など) はここと
-# lock に書かず, 利用者が make extras で足す
+# 公開の文のモデルと画像生成のモデルを使う課題を始めから進められるように,
+# transformers と diffusers (huggingface, diffusers の extra) は始めから入れる.
+# ほかの外部のライブラリの部品の extra (ML-ModelControl の timm など) は
+# ここと lock に書かず, 利用者が make extras で足す
 [tool.uv]
 override-dependencies = [
-    "ml-eda[parquet,excel,image,text,audio,video]",
+    "ml-eda[parquet,excel,image,text,audio,video,huggingface]",
     "ml-found",
     "ml-inference",
-    "ml-modelcontrol",
+    "ml-modelcontrol[huggingface,diffusers]",
     "ml-quest[data]"
 ]
 # lock は uv 0.13.10 で作る (古い uv は lock を書き換えずに止まる)
