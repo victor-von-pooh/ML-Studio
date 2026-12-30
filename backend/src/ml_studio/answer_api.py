@@ -1215,6 +1215,10 @@ def add_answer_routes(
         standing = await measures.look(
             problem, attached, method, source, asked, reuse, wait
         )
+        if attached is None:
+            standing = await firsts.counted(
+                problem, standing, evaluation, stored
+            )
         looked = Looked(standing, attached, None)
 
         return looked

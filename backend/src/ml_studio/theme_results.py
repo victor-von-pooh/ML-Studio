@@ -27,6 +27,7 @@ from ml_studio.names import screen_names
 from ml_studio.stages import part_names, read_results, text
 from ml_studio.theme_added import since_lost
 from ml_studio.theme_drafts import mapping, short_reason, split_sentences
+from ml_studio.theme_looks import LOOKS_KEY
 from ml_studio.theme_period import (
     ALONE_PERIOD,
     COMPARED_PERIOD,
@@ -174,6 +175,7 @@ class Measured(NamedTuple):
             mapping(self.reply.get(key))
             for key in ("other", "current", "simple")
         ]
+        looks = self.reply.get(LOOKS_KEY)
         parts = [
             self.reply["measurement"]["id"],
             self.reply.get("gap_reason"),
@@ -187,6 +189,8 @@ class Measured(NamedTuple):
             ),
             # モデルが 1 つなら, 並べる仕組みを入れる前と同じ番号にする
             *([self.lineup["marks"]] if self.lineup else []),
+            # 行を足した回数が違えば, 同じ数を測っていても, 言えることが違う
+            *([{LOOKS_KEY: looks}] if looks else []),
         ]
         content = json.dumps(parts, ensure_ascii=False).encode()
         number = f"r-{sha256(content).hexdigest()[:32]}"

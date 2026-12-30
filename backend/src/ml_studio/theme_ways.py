@@ -465,7 +465,9 @@ def choose_way(
             theme.evaluations.append(found)
         if found.id == question.evaluation:
             return
+        before = question.model_copy()
         question.evaluation = found.id
+        store.carry_looks(theme, question, before)
         question.margin = None
         question.line = (
             line_before(theme, question, found) if way == "numbers" else None

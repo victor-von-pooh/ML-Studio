@@ -1,5 +1,5 @@
 """
-比べるモデルの数に合わせて, 値と差の幅を広げるモジュール
+比べるモデルの数と, 行を足して測り直した回数に合わせて, 値と差の幅を広げるモジュール
 
 ML-Quest の幅は, 1 つの値か 1 つの差が外れる確率を片側 5% に抑える. モデルをたくさん
 並べて一番良いものを選ぶと, どれか 1 つがたまたま良く見える確率はそれより高くなる. 外
@@ -8,6 +8,9 @@ ML-Quest の幅は, 1 つの値か 1 つの差が外れる確率を片側 5% に
 
 選んだものとほかの 1 つずつを比べた向きは, 組み合わせの数がモデルの数より多いので, どこ
 かで間違える確率が 5% を超えることがある. 1 つを選ぶ答えは, 全てと比べた結果から出す
+
+結果を見てから評価に行を足して測り直したときも, 言い切れる機会が増えた分だけ確率を割る
+(theme_looks). ここでは, 確率をいくつに割るか (parts) だけを受け取る
 
 幅の決め方は指標の種類で違うので, 求めてある幅の片側ずつを, 確率を割った分だけ伸ばす.
 当たり外れを件ごとに比べた差だけは, 伸ばすと狭すぎることがあるので求め直す
@@ -40,8 +43,31 @@ LARGE_FREEDOM = 30
 RATE_FORM = "rate"
 ROOT_FORM = "root"
 
+# 1 から引くと桁が落ちて, 正規分布の点を求められなくなる確率
+TINY_SHARE = 1e-9
+
 # 広げる前の幅を, 測った項目に残しておくときの名前
 PLAIN_KEY = "plain"
+
+
+def normal_point(share: float) -> float:
+    """
+    正規分布で, 上側の確率が決めた値になる点を返す関数
+
+    Parameters
+    ----------
+    share: float
+        上側の確率 (0 より大きく 0.5 より小さい)
+
+    Returns
+    ----------
+    point: float
+        点
+    """
+    if share < TINY_SHARE:
+        return -NormalDist().inv_cdf(share)
+
+    return NormalDist().inv_cdf(1 - share)
 
 
 @lru_cache(maxsize=1024)
@@ -62,7 +88,7 @@ def quantile(share: float, freedom: int) -> float:
         点
     """
     if freedom >= LARGE_FREEDOM:
-        normal = NormalDist().inv_cdf(1 - share)
+        normal = normal_point(share)
         return normal + (normal**3 + normal) / (4 * freedom)
     place = crossing(
         lambda x: beta_share(x, freedom / 2, 0.5) > 2 * share, 0.0, 1.0
@@ -73,7 +99,7 @@ def quantile(share: float, freedom: int) -> float:
 
 
 @lru_cache(maxsize=1024)
-def stretch_of(models: int, groups: int) -> float:
+def stretch_of(parts: int, groups: int) -> float:
     """
     幅の片側を何倍に伸ばすかを返す関数
 
@@ -82,19 +108,19 @@ def stretch_of(models: int, groups: int) -> float:
 
     Parameters
     ----------
-    models: int
-        比べるモデルの数 (1 以上)
+    parts: int
+        外れる確率をいくつに割るか (1 以上)
     groups: int
         数えたまとまりの数
 
     Returns
     ----------
     stretch: float
-        倍率. 比べるモデルが 1 つなら 1
+        倍率. 割らなければ (parts が 1 なら) 1
     """
-    if models < 2:
+    if parts < 2:
         return 1.0
-    share, freedom = SIGNIFICANCE / models, max(groups - 1, 1)
+    share, freedom = SIGNIFICANCE / parts, max(groups - 1, 1)
     tail = math.log(share) / math.log(SIGNIFICANCE)
     ratio = quantile(share, freedom) / float(t_point(freedom))
     stretch = max(tail, ratio)
@@ -102,27 +128,51 @@ def stretch_of(models: int, groups: int) -> float:
     return stretch
 
 
-def widened_entry(entry: Mapping[str, Any], models: int) -> dict[str, Any]:
+def widened_entry(entry: Mapping[str, Any], parts: int) -> dict[str, Any]:
     """
-    測った値の幅を, 比べるモデルの数に合わせて広げる関数
+    測った値の幅を, 外れる確率を割った分だけ広げる関数
 
     Parameters
     ----------
     entry: Mapping[str, Any]
         測った結果の項目 (form, value, low, high, groups)
-    models: int
-        比べるモデルの数
+    parts: int
+        stretch_of と同じ
 
     Returns
     ----------
     widened: dict[str, Any]
-        low と high を広げ, 元の両端を plain に残した項目. 幅が無いか, 比べるモデルが
-        1 つなら元のまま
+        low と high を広げ, 元の両端を plain に残した項目. 幅が無いか, 確率を割
+        らなければ元のまま
     """
     value, low, high = entry["value"], entry["low"], entry["high"]
-    if models < 2 or None in (value, low, high):
+    if parts < 2 or None in (value, low, high):
         return dict(entry)
-    stretch = stretch_of(models, entry["groups"])
+    widened = stretched_entry(entry, stretch_of(parts, entry["groups"]))
+    widened[PLAIN_KEY] = [low, high]
+
+    return widened
+
+
+def stretched_entry(
+    entry: Mapping[str, Any], stretch: float
+) -> dict[str, Any]:
+    """
+    測った値の幅の片側ずつを, 決めた倍率で伸び縮みさせる関数
+
+    Parameters
+    ----------
+    entry: Mapping[str, Any]
+        測った結果の項目 (value と low と high があるもの)
+    stretch: float
+        倍率 (0 より大きい)
+
+    Returns
+    ----------
+    changed: dict[str, Any]
+        low と high を替えた項目. 割合は 0 から 1 に収める
+    """
+    value, low, high = entry["value"], entry["low"], entry["high"]
     # 平方根の指標の幅は比で取ってあるので, 比のまま伸ばす
     if entry["form"] == ROOT_FORM and min(value, low, high) > 0:
         ends = [value * (end / value) ** stretch for end in (low, high)]
@@ -130,14 +180,34 @@ def widened_entry(entry: Mapping[str, Any], models: int) -> dict[str, Any]:
         ends = [value + (end - value) * stretch for end in (low, high)]
     if entry["form"] == RATE_FORM:
         ends = [min(max(end, 0.0), 1.0) for end in ends]
-    widened = {
-        **entry,
-        "low": ends[0],
-        "high": ends[1],
-        PLAIN_KEY: [low, high],
-    }
+    changed = {**entry, "low": ends[0], "high": ends[1]}
 
-    return widened
+    return changed
+
+
+def stretched_gap(gap: Mapping[str, Any], stretch: float) -> dict[str, Any]:
+    """
+    差の幅の片側ずつを, 決めた倍率で伸び縮みさせる関数
+
+    Parameters
+    ----------
+    gap: Mapping[str, Any]
+        差 (gap_view の値)
+    stretch: float
+        倍率 (0 より大きい)
+
+    Returns
+    ----------
+    changed: dict[str, Any]
+        low と high を替えた差. 幅が無ければ元のまま
+    """
+    value, low, high = gap["value"], gap["low"], gap["high"]
+    if None in (value, low, high):
+        return dict(gap)
+    ends = [value + (end - value) * stretch for end in (low, high)]
+    changed = {**gap, "low": ends[0], "high": ends[1]}
+
+    return changed
 
 
 def score_width(more: int, less: int, count: int, share: float) -> list[float]:
@@ -162,7 +232,7 @@ def score_width(more: int, less: int, count: int, share: float) -> list[float]:
     ends: list[float]
         幅の両端
     """
-    gap, point = (more - less) / count, NormalDist().inv_cdf(1 - share)
+    gap, point = (more - less) / count, normal_point(share)
     ends = [
         crossing(
             lambda x: score_distance(x, more, less, count) < point, -1.0, gap
@@ -180,10 +250,10 @@ def widened_gap(
     second: dict[str, Any],
     metric: str,
     form: str,
-    models: int,
+    parts: int,
 ) -> ml_quest.Interval:
     """
-    同じ評価で測った 2 つの結果の差と, 比べるモデルの数に合わせて広げた幅を求める関数
+    同じ評価で測った 2 つの結果の差と, 外れる確率を割った分だけ広げた幅を求める関数
 
     Parameters
     ----------
@@ -195,8 +265,8 @@ def widened_gap(
         指標の名前
     form: str
         指標の種類
-    models: int
-        比べるモデルの数
+    parts: int
+        stretch_of と同じ
 
     Returns
     ----------
@@ -209,9 +279,9 @@ def widened_gap(
         2 つの結果の評価かデータが違う場合
     """
     gap = ml_quest.difference(first, second, metric, form)
-    if models < 2 or gap.value is None or gap.low is None or gap.high is None:
+    if parts < 2 or gap.value is None or gap.low is None or gap.high is None:
         return gap
-    stretch = stretch_of(models, gap.groups)
+    stretch = stretch_of(parts, gap.groups)
     ends = [
         gap.value + (end - gap.value) * stretch for end in (gap.low, gap.high)
     ]
@@ -221,7 +291,7 @@ def widened_gap(
         is_hit_or_miss(counted_pairs(pairs)) for pairs in (left, right)
     )
     if form != ROOT_FORM and binary and not uneven:
-        ends = hit_ends(left, right, ends, SIGNIFICANCE / models)
+        ends = hit_ends(left, right, ends, SIGNIFICANCE / parts)
     if form == RATE_FORM or binary:
         ends = [min(max(end, -1.0), 1.0) for end in ends]
     interval = ml_quest.Interval(

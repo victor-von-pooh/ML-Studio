@@ -54,6 +54,7 @@ from ml_studio.theme_held import (
     held_evaluations,
 )
 from ml_studio.theme_kept import evaluation_changes
+from ml_studio.theme_looks import LOOKED, LOOKED_STRICTER, PLAIN_LINE
 from ml_studio.theme_measures import Standing
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -100,6 +101,9 @@ from ml_studio.theme_ways import (
 
 # 後から集めた行の番号の始まり (初めのデータの番号とは重ならない) と, 足す数
 LATER, COUNT = 1000, 40
+
+# 評価の行で測り, 簡単なやり方を線や今のやり方とは比べていない答えの, 限界の文
+WIDER = LOOKED + LOOKED_STRICTER
 
 
 def later_value(name: str, number: int) -> str:
@@ -424,6 +428,28 @@ def left_note(count: int, words: str = LEFT_ADDED) -> str:
     note = words.format(count, "later.csv")
 
     return note
+
+
+def looked(count: int, words: str = WIDER + PLAIN_LINE) -> str:
+    """
+    結果を見てから行を足して測り直した回数の, 限界の文を作る関数
+
+    Parameters
+    ----------
+    count: int
+        足した回数
+    words: str = WIDER + PLAIN_LINE
+        線を決めて, 簡単なやり方が線に届くかも見た答えのもの. 評価の行で測らずに答えた
+        ときは LOOKED, 線の無い答えでは WIDER か, それに PLAIN_CURRENT を足したもの
+
+    Returns
+    ----------
+    limit: str
+        限界の文
+    """
+    limit = words.format(count)
+
+    return limit
 
 
 def grow(

@@ -53,6 +53,7 @@ from ml_studio.theme_added import (
     grow_first,
     switch_questions,
 )
+from ml_studio.theme_looks import with_looked
 from ml_studio.theme_outside import refused_numbers, settled_limits
 from ml_studio.theme_records import (
     FORMAT_VERSION,
@@ -94,6 +95,7 @@ from ml_studio.theme_records import (
     added_digests,
     ancestors,
     asked_evaluation,
+    carried_records,
     copied_choice,
     current_basis,
     dropped_records,
@@ -1049,6 +1051,9 @@ def conclude(
     # るように, ここで足す
     before = [item for past in question.conclusions for item in past.evidence]
     limits = settled_limits(data.evidence, data.limits, before)
+    # 行を足して測り直した回数は評価にしか残っていないので, これも評価から決める
+    measured = any(item.kind == "measurement" for item in data.evidence)
+    limits = with_looked(limits, basis.evaluation, measured)
     question.conclusions.append(
         Conclusion(
             **data.model_dump(
@@ -1450,6 +1455,8 @@ def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
     """
     評価のデータを, 先に取り分けた行にする関数
 
+    行を足した記録も rows のものにする. 外れた記録は, 評価にあったものも残す
+
     Parameters
     ----------
     evaluation: Evaluation
@@ -1464,7 +1471,11 @@ def write_rows(evaluation: Evaluation, rows: FirstRows) -> None:
     evaluation.data = rows.data.model_copy(deep=True)
     evaluation.set_aside = rows.made.model_copy(deep=True)
     evaluation.added = [item.model_copy(deep=True) for item in rows.added]
-    evaluation.dropped = [item.model_copy(deep=True) for item in rows.dropped]
+    # 行を取り分けた後で, 問いの評価を選び直したときの記録は, 評価にだけある
+    before = evaluation.model_copy(update={"added": []})
+    evaluation.dropped = [
+        item.model_copy(deep=True) for item in dropped_records(rows, before)
+    ]
 
 
 def replace_rows(theme: Theme, rows: FirstRows) -> None:
@@ -2423,6 +2434,62 @@ class ThemeStore:
 
         return left
 
+    def seen_records(
+        self, theme_id: str, question: Question, used: Evaluation
+    ) -> list[Dropped]:
+        """
+        問いの結果を見てから足したのに, 今の評価の行には入っていない記録を集める関数
+
+        Parameters
+        ----------
+        theme_id: str
+            テーマの識別子
+        question: Question
+            テーマの中の問い
+        used: Evaluation
+            問いが使う評価
+
+        Returns
+        ----------
+        seen: list[Dropped]
+            unused_records の値. left_records と違い, 同じ評価を使うほかの問いのために足
+            した記録も入る. 問題が付いていなければ, 評価の記録のまま
+        """
+        if question.problem is None:
+            return used.dropped
+        again = self.again_held(theme_id, question.problem)
+        seen = unused_records(used, again)
+
+        return seen
+
+    def carry_looks(
+        self, theme: Theme, question: Question, before: Optional[Question]
+    ) -> None:
+        """
+        問いの評価か問題を替えた後に, それまでに足した回数を, 選んだ評価に書く関数
+
+        Parameters
+        ----------
+        theme: Theme
+            テーマ (中の評価を直す)
+        question: Question
+            替えた後の問い
+        before: Optional[Question]
+            替える前の問い. 新しい問いは None
+
+        Returns
+        ----------
+        None
+        """
+        used = theme.evaluation(question.evaluation)
+        measured = before if before and before.problem else None
+        problem = question.problem or (measured.problem if measured else None)
+        if used is None or problem is None:
+            return
+        left = theme.evaluation(measured.evaluation) if measured else None
+        again = self.again_held(theme.id, problem)
+        used.dropped = carried_records(theme, used, left, problem, again)
+
     def held_path(self, rows: FirstRows, attached: Optional[Attached]) -> Path:
         """
         取り分けた行の記録を, 今の問いの状態で置く場所を返す関数
@@ -3341,6 +3408,7 @@ class ThemeStore:
             if question.problem is not None:
                 self.check_free(question.problem, None)
             theme.questions.append(question)
+            self.carry_looks(theme, question, None)
 
         stored = self.change(theme_id, None, edit)
 
@@ -3351,6 +3419,8 @@ class ThemeStore:
     ) -> StoredTheme:
         """
         問いを直す関数 (確定した結論は変えない)
+
+        評価か問題を替えたら, それまでに足した回数を, 選んだ評価に書く
 
         Parameters
         ----------
@@ -3381,6 +3451,9 @@ class ThemeStore:
             if question.problem not in (None, before.problem):
                 self.check_free(question.problem, question_id)
             theme.questions[theme.questions.index(before)] = question
+            now = (question.evaluation, question.problem)
+            if now != (before.evaluation, before.problem):
+                self.carry_looks(theme, question, before)
 
         stored = self.change(theme_id, data.revision, edit)
 
@@ -3479,6 +3552,9 @@ class ThemeStore:
 
         def edit(theme: Theme) -> None:
             question = get_question(theme, question_id)
+            used = theme.evaluation(question.evaluation)
+            if used is not None:
+                used.dropped = self.seen_records(theme.id, question, used)
             conclude(theme, question, data, needs_line, carried)
 
         stored = self.change(theme_id, data.revision, edit)
@@ -3602,7 +3678,7 @@ class ThemeStore:
                 used = made.id
             elif rows is not None:
                 replace_rows(theme, rows)
-            if rows is None and held is not None and data.conclusion:
+            if data.conclusion:
                 # 先に取り分けた行を使わずに答えても, その行に足したことは残す
                 kept = get_evaluation(theme, used)
                 kept.dropped = unused_records(kept, held)

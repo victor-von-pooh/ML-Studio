@@ -35,6 +35,7 @@ from ml_studio.theme_added import (
     left_words,
 )
 from ml_studio.theme_dropped import count_missing
+from ml_studio.theme_looks import looked_limits
 from ml_studio.theme_measures import (
     BROKEN_NEW,
     LOST_BUNDLE,
@@ -479,6 +480,9 @@ class Firsts:
             limit = left_words(LEFT_LIMIT, dropped_records(None, held), unit)
             looked = [limit] if limit else []
             standing = Standing(measured, choices, None, False, looked=looked)
+            standing = await self.counted(
+                problem, standing, evaluation, stored
+            )
             return Looked(standing, None, None)
         attached = first_attached(
             problem,
@@ -492,6 +496,47 @@ class Firsts:
         )
 
         return Looked(standing, attached, rows)
+
+    async def counted(
+        self,
+        problem: str,
+        standing: Standing,
+        evaluation: Optional[EvaluationInput],
+        stored: Optional[StoredTheme] = None,
+    ) -> Standing:
+        """
+        評価用の行で測らずに答えるときも, 前に行を足して測り直したことを限界に残す関数
+
+        Parameters
+        ----------
+        problem: str
+            問題の識別子
+        standing: Standing
+            今の結果から言えること (評価の行で測っていないもの)
+        evaluation: Optional[EvaluationInput]
+            書きかけの評価. 送られていなければ None
+        stored: Optional[StoredTheme] = None
+            look と同じ
+
+        Returns
+        ----------
+        counted: Standing
+            looked の頭に looked_limits の値を足したもの
+        """
+        if evaluation is None:
+            return standing
+        held = await run_in_threadpool(
+            self.store.first_held, problem, stored.id if stored else None
+        )
+        used = Evaluation(
+            **evaluation.model_dump(),
+            id=new_id(),
+            dropped=dropped_records(None, held),
+        )
+        looked = [*looked_limits(used, False), *standing.looked]
+        counted = standing._replace(looked=looked)
+
+        return counted
 
     def lock_of(
         self, problem: str, stored: Optional[StoredTheme]

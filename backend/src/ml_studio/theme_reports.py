@@ -51,6 +51,7 @@ from ml_studio.names import screen_names
 from ml_studio.stages import text
 from ml_studio.theme_drafts import UNTESTED_ENDING, mapping
 from ml_studio.theme_gains import GAIN_KEY, loses_gain
+from ml_studio.theme_looks import LOOKS_KEY, Spread, width_text
 from ml_studio.theme_period import (
     EVEN_PERIOD,
     RED_PERIOD,
@@ -1337,7 +1338,9 @@ def rival_side(reply: Mapping[str, Any], line: float) -> Optional[str]:
     if rival is None:
         return None
     entry = rival["metrics"][0]
-    # やり方は選んでいないので, モデルの数に合わせて広げる前の幅で見る
+    # モデルの数や行を足した回数に合わせて広げる前の幅で見る. やり方が線に届くことは「使
+    # ってよい」を止める理由で, 言い切るほうの主張ではないため. 止めるかは値で決まる
+    # (rival_words) ので, 幅で変わるのは文だけ
     ends = tuple(entry.get(PLAIN_KEY) or (entry["low"], entry["high"]))
     if entry["low"] is None:
         ends = (entry["value"], entry["value"])
@@ -2388,9 +2391,13 @@ def width_note(reply: Mapping[str, Any]) -> str:
     Returns
     ----------
     note: str
-        モデルを並べて比べたときは, 数に合わせて幅を広げたこと
+        モデルを並べて比べたか, 評価に行を足して測り直したときは, 合わせて幅を広げたこ
+        と
     """
-    note = str(mapping(reply.get(LINEUP_KEY)).get("width", WIDTH_NOTE))
+    looks, note = reply.get(LOOKS_KEY), WIDTH_NOTE
+    if looks:
+        note = width_text(Spread(looks=looks), reply_unit(reply))
+    note = str(mapping(reply.get(LINEUP_KEY)).get("width", note))
 
     return note
 
