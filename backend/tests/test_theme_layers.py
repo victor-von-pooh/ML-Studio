@@ -624,8 +624,8 @@ def test_tables(themes: Measuring) -> None:
     assert "「高さ」を当てる" in main["how"]
     assert "入れていません" not in main["how"]
     # 後で表だけを読んでも, 何の幅かが分かる
-    assert main["how"].endswith("幅は 90% 信頼区間です。")
-    assert baseline["how"].endswith("幅は 90% 信頼区間です。")
+    assert "幅は 90% 信頼区間です。" in main["how"]
+    assert "幅は 90% 信頼区間です。" in baseline["how"]
     shared = {
         "origin": "layers",
         "unit": None,
@@ -754,6 +754,86 @@ def test_table_words(themes: Measuring) -> None:
     assert "重みが乱数" not in baseline["how"]
 
 
+@pytest.mark.parametrize("blind", [0.5, None])
+@pytest.mark.parametrize(
+    ("metric", "clue"),
+    [
+        ("accuracy", True),
+        ("loss", True),
+        ("mae", True),
+        ("rmse", True),
+        ("recall", False),
+        ("precision", False),
+        # 後から増えて, 基準になるかを決めていない項目
+        ("balance", False),
+    ],
+)
+def test_clue_words(
+    themes: Measuring, metric: str, clue: bool, blind: Optional[float]
+) -> None:
+    """
+    手がかりがあるかと, 学習で身に付いたかを, 中身を見ない答えが基準になる項目の表だけ
+    で言い, ほかの項目では分からないと書くことを確かめる関数
+
+    Parameters
+    ----------
+    themes: Measuring
+        利用者
+    metric: str
+        測った項目
+    clue: bool
+        手がかりがあるかを言える項目か
+    blind: Optional[float]
+        中身を見ない答えの値 (求められなければ None)
+
+    Returns
+    ----------
+    None
+    """
+    theme = themes.begin()
+    form = {"name": metric, "better": "higher", "form": "rate"}
+    item = finish(themes, theme, metric=form, blind=measured(blind))
+    main, baseline = item["tables"]
+    # 画面も, 同じ決まりで文を出す
+    question = theme["questions"][0]["id"]
+    path = f"/{theme['id']}/questions/{question}/layers"
+    view = themes.call("GET", path, None, 200)
+    assert (metric in view["clue_metrics"]) == clue
+
+    unknown = "手がかりがあるかも、学習で身に付いたものかも分かりません。"
+    assert (unknown in main["how"]) != clue
+    assert ("accuracy、loss、MAE、RMSE のうち" in main["how"]) != clue
+    learned = "学習で身に付いたものとは言えません。"
+    assert (learned in baseline["how"]) == clue
+    assert ("基準になりません。" in baseline["how"]) != clue
+    # 値を求められなければ, 表に無い行のことは書かない
+    shown = blind is not None
+    assert ("「中身を見ない答え」は" in baseline["how"]) == shown
+    read = "その層から「高さ」を読み取れたとは言えません。"
+    assert (read in baseline["how"]) == (clue and shown)
+
+
+def test_valueless_untrained(themes: Measuring) -> None:
+    """
+    重みが乱数のモデルのどの層も値を求められなければ, 表に無い行のことを書かないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    themes: Measuring
+        利用者
+
+    Returns
+    ----------
+    None
+    """
+    bare = [{"name": "8", "title": "層 8", "metrics": measured(None)}]
+    item = finish(themes, themes.begin(), untrained=bare)
+    baseline = item["tables"][1]
+    assert [row["name"] for row in baseline["rows"]] == ["中身を見ない答え"]
+    assert "重みが乱数" not in baseline["how"]
+
+
 @pytest.mark.parametrize(
     ("rebuilt", "note"), [(True, REBUILT), (False, None), (None, GONE)]
 )
@@ -831,9 +911,22 @@ def test_long_words(themes: Measuring) -> None:
         notes=["長" * 5000, " "],
     )
     main = item["tables"][0]
-    assert len(main["how"]) == MAX_TEXT_CHARS and main["how"].endswith("…")
+    # 値の無い層が多くても, 初めの 5 つと数だけを書く
+    assert main["how"].count("「n") == 5
+    assert main["how"].endswith("」5 など 99 個）。")
     (note,) = main["source"]["notes"]
     assert len(note) == MAX_TEXT_CHARS
+
+    # 1 つの名前が長くて後ろを切っても, 幅と, 値から言えないことは残る
+    long = [layer(0, 1.0), layer(1, None, title="長" * MAX_TEXT_CHARS)]
+    recall = {"name": "recall", "better": "higher", "form": "rate"}
+    item = finish(
+        themes, themes.begin(), layers=long, best="0", even=[], metric=recall
+    )
+    how = item["tables"][0]["how"]
+    assert len(how) == MAX_TEXT_CHARS and how.endswith("…")
+    assert "幅は 90% 信頼区間です。" in how
+    assert "手がかりがあるかも、学習で身に付いたものかも分かりません。" in how
 
 
 @pytest.mark.parametrize(

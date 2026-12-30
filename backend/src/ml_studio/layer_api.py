@@ -45,7 +45,8 @@ def add_layer_routes(api: FastAPI, layers: Layers) -> None:
         Returns
         ----------
         view: dict[str, Any]
-            items (頼んだ順の, theme_layers.item_view の値)
+            items (頼んだ順の, theme_layers.item_view の値), clue_metrics (手がかりが
+            あるかを言える項目の名前)
         """
         view = await layers.look(theme_id, question_id)
 

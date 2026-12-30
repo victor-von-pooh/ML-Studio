@@ -130,29 +130,56 @@ GONE = (
     "ていました。同じモデルでは確かめ直せません。"
 )
 
+# 「中身を見ない答え」より良ければ, 当てたい答えの手がかりが層にあると言える項目. recall
+# と precision は, 中身に関わらず同じ答えを返すだけでも 1 や 0 になるか, 値を求められない
+# ので, 手がかりがあるかも, 学習で身に付いたものかも言わない. ここに無い項目では言わない.
+# 画面も同じ決まりで文を出すので, 測定の API の応答にも入れる (Layers.look)
+CLUE_METRICS = ("accuracy", "loss", "mae", "rmse")
+
 # 表の題と, 比べる相手の表の行の名前
 TITLE = "層ごとに「{target}」を読み取ったときの {metric}（{better}）"
 BASELINE_TITLE = "層の値と比べる相手の {metric}（{better}）"
 BLIND_NAME = "中身を見ない答え"
 UNTRAINED_NAME = "{title}（重みが乱数）"
 
-# 表の「どうやって測ったか」. 順に, 測り方, 当てたいクラス, まとまり, 値の無い層
+# 値の無い層の名前を並べる数. 多いモデルでも, 表の「どうやって測ったか」が長くならない
+# ようにする
+MAX_LEFT_NAMES = 5
+
+# 表の「どうやって測ったか」. 順に, 測り方, 手がかりがあるかを言えない項目, 当てたいクラ
+# ス, まとまり, 値の無い層
 HOW = (
     "モデルの層ごとに、その層の出力から「{target}」を当てる簡単なモデル（線形）を"
     "作って測りました。評価のデータをいくつかの組に分け、1 組ずつ外して作り、外し"
     "た組で値を求めています。分け方は、どの層でも同じです。"
 )
+HOW_CLUELESS = (
+    "{metric} だけでは、その層に「{target}」の手がかりがあるかも、学習で身に付いた"
+    "ものかも分かりません。{others} のうち、当てたい答えに合う項目でも測ると分かり"
+    "ます。"
+)
 HOW_POSITIVE = "「{target}」が「{positive}」のものを、当てたいものとしました。"
 HOW_GROUP = "「{group}」が同じものは、同じ組に入れました。"
 HOW_LEFT = "値を求められなかった層は、入れていません（{names}）。"
+LEFT_MORE = "{names} など {count} 個"
+
+# 比べる相手の表の「どうやって測ったか」. 順に, 中身を見ない答え, 重みが乱数の層. それぞ
+# れ, 何の値かの文と, その値から言えることの文 (CLUE_METRICS の項目だけで言う)
 HOW_BLIND = (
-    "「{name}」は、モデルを使わずに、いつも同じ答えを返したときの値です。層の値が"
-    "これより良くなければ、その層から「{target}」を読み取れたとは言えません。"
+    "「{name}」は、モデルを使わずに、いつも同じ答えを返したときの値です。"
+)
+BLIND_CLUE = (
+    "層の値がこれより良くなければ、その層から「{target}」を読み取れたとは言えま"
+    "せん。"
 )
 HOW_UNTRAINED = (
-    "「重みが乱数」の行は、同じ形で、まだ何も学習していないモデルの層の値です。同じ"
-    "層の値がこれより良くなければ、学習で身に付いたものとは言えません。"
+    "「重みが乱数」の行は、同じ形で、まだ何も学習していないモデルの層の値です"
+    "。"
 )
+UNTRAINED_CLUE = (
+    "同じ層の値がこれより良くなければ、学習で身に付いたものとは言えません。"
+)
+NO_CLUE = "{metric} では、これらの値は、層の良し悪しを決める基準になりません。"
 
 
 # 推論の段階の応答のうち, 表を作るのに使う項目. 後から項目が足されても読めるように, 知
@@ -429,8 +456,16 @@ def layer_tables(
         "measured_on": result.measured_at.date().isoformat(),
     }
 
-    # 層ごとの値
-    how = [HOW.format(target=target)]
+    # 層ごとの値. 長い名前のせいで後ろが切られても残るように, 幅と, 値から言えないこと
+    # を先に書く
+    telling = result.metric.name in CLUE_METRICS
+    rows = [
+        number_row(layer.title, layer.metrics[0]) for layer in result.layers
+    ]
+    how = [HOW.format(target=target), width_note(rows)]
+    if not telling:
+        others = "、".join(METRIC_NAMES[name] for name in CLUE_METRICS)
+        how.append(HOW_CLUELESS.format(**words, others=others))
     if result.reading.positive is not None:
         how.append(
             HOW_POSITIVE.format(
@@ -439,17 +474,16 @@ def layer_tables(
         )
     if result.reading.group_column is not None:
         how.append(HOW_GROUP.format(group=result.reading.group_column))
-    rows = [
-        number_row(layer.title, layer.metrics[0]) for layer in result.layers
-    ]
     left = [
         layer.title
         for layer, row in zip(result.layers, rows, strict=True)
         if row is None
     ]
     if left:
-        how.append(HOW_LEFT.format(names="、".join(left)))
-    how.append(width_note(rows))
+        names = "、".join(left[:MAX_LEFT_NAMES])
+        if len(left) > MAX_LEFT_NAMES:
+            names = LEFT_MORE.format(names=names, count=len(left))
+        how.append(HOW_LEFT.format(names=names))
     main = Numbers(
         what=cut(TITLE.format(**words)),
         how=cut("".join(how)),
@@ -459,20 +493,24 @@ def layer_tables(
     )
 
     # 比べる相手. 層の値だけでは, 良いのか悪いのかが分からない
-    how = [HOW_BLIND.format(name=BLIND_NAME, target=target)]
-    others = [number_row(BLIND_NAME, result.blind[0])]
-    if result.untrained is not None:
-        how.append(HOW_UNTRAINED)
-        others.extend(
-            number_row(
-                UNTRAINED_NAME.format(title=line.title), line.metrics[0]
-            )
-            for line in result.untrained
-        )
-    kept = [row for row in others if row is not None]
+    blind = number_row(BLIND_NAME, result.blind[0])
+    untrained = [
+        number_row(UNTRAINED_NAME.format(title=line.title), line.metrics[0])
+        for line in result.untrained or []
+    ]
+    kept = [row for row in (blind, *untrained) if row is not None]
     if not kept:
         return [main]
-    how.append(width_note(kept))
+    # 値を求められず, 表に行の無い相手の文は書かない
+    how = [width_note(kept)]
+    if blind is not None:
+        how.append(HOW_BLIND.format(name=BLIND_NAME))
+        how.extend([BLIND_CLUE.format(target=target)] if telling else [])
+    if any(untrained):
+        how.append(HOW_UNTRAINED)
+        how.extend([UNTRAINED_CLUE] if telling else [])
+    if not telling:
+        how.append(NO_CLUE.format(**words))
     unset: dict[str, Any] = {
         "best": None,
         "even": [],
@@ -806,7 +844,8 @@ class Layers:
         Returns
         ----------
         view: dict[str, Any]
-            items (頼んだ順の, item_view の値)
+            items (頼んだ順の, item_view の値), clue_metrics (CLUE_METRICS の値.
+            手がかりがあるかを言える項目の名前)
 
         Raises
         ----------
@@ -818,7 +857,10 @@ class Layers:
         states = await asyncio.gather(
             *(self.find(stages, item) for item in items)
         )
-        view = {"items": [*map(item_view, items, states)]}
+        view = {
+            "items": [*map(item_view, items, states)],
+            "clue_metrics": [*CLUE_METRICS],
+        }
 
         return view
 
