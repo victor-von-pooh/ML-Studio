@@ -58,8 +58,8 @@ make advisor
 - Apple silicon の Mac でだけ動く
 - 質問と問題の中身は PC の外に送らない
 - 返事を書く間は, メモリを約 4 GB 使う. 書き終えると約 2.4 GB に減り, 5 分の間に次の相談が無ければ全て手放す
-- `make setup` か `make update` を実行した後は, もう一度 `make advisor` を実行する. LLM は PC に残っているので, ダウンロードし直さない
-- `make extras` で足した extra は残る
+- `make advisor` を実行しても, 前に `make extras` で足した extra は残る
+- `make setup` か `make update` を実行すると, LLM を動かすライブラリが外れる. その後にもう一度 `make advisor` を実行する. LLM は PC に残っているので, ダウンロードし直さない
 
 ## 外部のライブラリの部品を足す
 
