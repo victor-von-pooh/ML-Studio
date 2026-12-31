@@ -36,6 +36,7 @@ import {
   dataSourceOf,
   dayOf,
   evaluationChanges,
+  evaluationNameOf,
   evaluationRowsNotes,
   isMeasuredAnswer,
   latestOf,
@@ -1174,6 +1175,8 @@ function EvaluationView({
   const used = theme.questions.filter((item) => item.evaluation === evaluation.id)
   const rows = evaluationRowsNotes(theme, evaluation)
   const source = dataSourceOf(evaluation)
+  // 件を足した評価は, 足す前の評価と同じ名前で並ぶ
+  const name = evaluationNameOf(theme, evaluation.id)
   if (editing)
     return (
       <li className="border-t border-line pt-4 first:border-t-0 first:pt-0">
@@ -1191,8 +1194,8 @@ function EvaluationView({
       className="flex min-w-0 flex-col gap-2 border-t border-line pt-4 first:border-t-0 first:pt-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h3 className="min-w-0 text-[17px] font-bold break-words text-ink">{evaluation.name}</h3>
-        <EditButton label={`${evaluation.name}を直す`} onClick={() => setEditing(true)} />
+        <h3 className="min-w-0 text-[17px] font-bold break-words text-ink">{name}</h3>
+        <EditButton label={`${name}を直す`} onClick={() => setEditing(true)} />
       </div>
       <dl className="flex flex-col gap-1.5">
         <Row label="測る項目">

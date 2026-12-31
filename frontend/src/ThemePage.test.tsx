@@ -201,6 +201,21 @@ describe('評価に使う行', () => {
     )
   })
 
+  it('同じ名前の評価が 2 つあれば, 見出しと直すボタンに, 初めに使った問いを添える', async () => {
+    const added = takenOf({ id: 'f'.repeat(12) })
+    const questions = [firstOf(), secondOf({ evaluation: added.id })]
+    await open([themeOf({ evaluations: [takenOf(), added], questions })])
+    const names = ['売り場の誤差（1 つ目の問い）', '売り場の誤差（2 つ目の問い）']
+    const shown = screen.getAllByTestId('theme-evaluation')
+    names.forEach((name, at) => {
+      expect(within(shown[at]!).getByRole('heading')).toHaveTextContent(name)
+      expect(within(shown[at]!).getByRole('button', { name: `${name}を直す` })).toBeVisible()
+    })
+    // 直す欄には, 残っている名前だけを入れる
+    fireEvent.click(screen.getByRole('button', { name: `${names[1]}を直す` }))
+    expect(screen.getByRole('textbox', { name: '評価の名前' })).toHaveValue('売り場の誤差')
+  })
+
   it('画像や音声のフォルダでは「件」で数え, 「行」や「表」とは書かない', async () => {
     const { evaluation_digest } = takenOf().set_aside!
     const rows = { evaluation_rows: 598, rest_rows: 2402, excluded_rows: 0, ...NO_OTHERS }

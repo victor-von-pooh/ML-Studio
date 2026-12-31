@@ -105,7 +105,9 @@ const EXTRA_DIGITS = 6
 /**
  * 測った表の数の出し方を決める. 測った数は 16 桁あり, そのままでは行どうしを見比べられないので, 表の全ての値と
  * 幅を同じ桁に丸める. 有効数字は, 最も大きい数で 3 桁 (1 までの数だけの表では, 割合と同じく小数 3 桁から). 整数の
- * 桁は丸めない. 0 でない数が 0 に見えるか, 幅の両端が同じ数に見える間は, 桁を足す. 送る数と残す数は丸めない
+ * 桁は丸めない. 0 でない数が 0 に見えるか, 幅の両端が同じ数に見える間は, 桁を足す. 大きい数に桁を合わせると,
+ * 小さい値どうしの違いが消えるので, 有効数字が 3 桁に届かない値が, ほかの行の違う値と同じ数に見える間も足す.
+ * 送る数と残す数は丸めない
  */
 export function measuredNumber(rows: readonly NumberRow[]): (value: number) => string {
   const pairs = rows.map(({ value, low, high }) => [value, low ?? value, high ?? value] as const)
@@ -125,9 +127,15 @@ export function measuredNumber(rows: readonly NumberRow[]): (value: number) => s
         (low !== high && shown(low) === shown(high)),
     )
   }
-  const extra = Array.from({ length: EXTRA_DIGITS }, (_, more) => more)
-  const more = extra.find((item) => !hides(wanted + item)) ?? EXTRA_DIGITS
-  return shownWith(wanted + more)
+  const blurs = (digits: number) => {
+    const short = pairs
+      .map(([value]) => value)
+      .filter((value) => Math.round(Math.abs(value) * 10 ** digits) < 100)
+    return new Set(short.map(shownWith(digits))).size < new Set(short).size
+  }
+  const extra = Array.from({ length: EXTRA_DIGITS }, (_, more) => wanted + more)
+  const digits = extra.find((item) => !hides(item) && !blurs(item)) ?? wanted + EXTRA_DIGITS
+  return shownWith(digits)
 }
 
 /** 何も書いていない行か (確定するときは, 無いものとする) */
