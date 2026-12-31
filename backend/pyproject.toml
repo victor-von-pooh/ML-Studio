@@ -38,6 +38,11 @@ dependencies = [
     "uvicorn>=0.32"
 ]
 
+# 問題の設定の段階で, 迷った問いの相談に答える LLM を動かすライブラリ (Apple
+# silicon の Mac でだけ入る). 使わない人には重いので, make advisor で足す
+[project.optional-dependencies]
+advisor = ["ml-pathfinder[advisor]"]
+
 [project.scripts]
 ml-studio = "ml_studio.cli:main"
 

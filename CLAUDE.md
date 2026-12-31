@@ -15,7 +15,7 @@ ML-Studio は, 5 つの段階のアプリを 1 つにまとめる統合アプリ
 - Python: ML-Found の CODING_STYLE.md に従う (日本語の NumPy 形式の docstring, コメントは体言止め, 79 文字以内など). Ruff と mypy (strict) を通す
 - TypeScript: Prettier と oxlint に従い, `strict` で型検査を通す. コメントは日本語で書く
 - 構成とツールは 5 つのアプリにそろえる (ML-Studio に載せたアプリと同じツールで検査し, 共通の部品を使い回せるようにするため)
-- ドキュメントとコードのコメントでは, 「機械学習を全て GUI 上で行う」という目的のために開発しているリポジトリ (今は ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile) 以外に触れない. ローカルのディレクトリ構成やパスも書かない
+- ドキュメントとコードのコメントでは, 「機械学習を全て GUI 上で行う」という目的のために開発しているリポジトリ (今は ML-Found, ML-Dashboard, ML-ModelControl, ML-CreateArchitecture, ML-EDA, ML-Fathom, ML-Inference, ML-Provide, ML-Quest, ML-Pathfinder, ML-Studio, ML-Mobile, ML-Advisor) 以外に触れない. ローカルのディレクトリ構成やパスも書かない
 - してはいけないこと (使わない機能, 断る入力など) は, テストで確かめる
 - わざとそうしている所は, そこのコメントに理由を書く
 
