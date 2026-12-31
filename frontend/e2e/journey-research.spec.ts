@@ -248,6 +248,9 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
     'いつも多いほうを答える',
   )
   // 型のカード「クラス分類」を押しても, 選んだ層を使う作り方のまま
+  await expect(page.getByRole('region', { name: '元にする公開のモデル' })).toContainText(
+    `(${layer})`,
+  )
   const answers = await page.request.get(`/api/problem/problems/${built}`)
   expect(JSON.stringify(await answers.json())).toContain('"method":"head"')
   await page
@@ -412,9 +415,12 @@ test('層を選び, その層から組み, 高さの数を足して, 使って�
   // 12. 測り直した幅の下より低い線なら言い切れるので, 答えを確定する
   const [lower] = (await row.innerText()).match(/\d\.\d+(?=〜)/)!
   await line.fill((Number(lower) - 0.02).toFixed(3))
+  // 新しい線で確かめ終わるまでは確定できない
+  const decide = page.getByRole('button', { name: '確定する', exact: true })
+  await expect(decide).toBeEnabled()
   await expect(page.getByRole('radio', { name: '使ってよい', exact: true })).toBeChecked()
   await page.getByRole('textbox', { name: '分かったこと' }).fill('線に届いたので、使ってよい。')
-  await page.getByRole('button', { name: '確定する', exact: true }).click()
+  await decide.click()
   await expect(page).toHaveURL(theme, { timeout: 60_000 })
   await expect(questions).toHaveCount(5)
   // 件を足した評価は, 足す前の評価とは別に残る
