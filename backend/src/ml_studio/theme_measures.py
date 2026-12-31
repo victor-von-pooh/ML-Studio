@@ -1800,21 +1800,25 @@ class Measures:
         if made is None or used is None:
             return False
         bundles = await self.bundles(stored, made, subject)
-        # 残りの行の表は取り分けたときに書いたもので, 問題のデータを入れ直しても消えない
+        rows = await problem_rows(self.problems, problem)
+        if (
+            rows is not None
+            and rows.digest == made.original_digest
+            and await self.tracing.is_learned_whole(
+                problem, stored, used, rows, bundles
+            )
+        ):
+            return True
+        # 取り分ける前の表は入れ直すと消えるが, 残りの行の表は取り分けたときに書いたもの
+        # で, 消えない. 残りのフォルダでは, 取り分けられる件が残っていないので確かめられな
+        # い
         rest = await run_in_threadpool(
             data_digest, made.rest.source, made.rest.options
         )
-        if rest == made.rest_digest and await self.tracing.is_learned(
-            problem, stored, used, ProblemRows(made.rest, rest, ()), bundles
-        ):
-            return True
-        # 取り分ける前のデータは入れ直すと消えるが, 同じ中身のものに選び直してあれば, そこ
-        # で確かめられる
-        rows = await problem_rows(self.problems, problem)
-        if rows is None or rows.digest != made.original_digest:
+        if rest != made.rest_digest or data_unit(made.rest) != ROWS:
             return False
-        learned = await self.tracing.is_learned_whole(
-            problem, stored, used, rows, bundles
+        learned = await self.tracing.is_learned(
+            problem, stored, used, ProblemRows(made.rest, rest, ()), bundles
         )
 
         return bool(learned)

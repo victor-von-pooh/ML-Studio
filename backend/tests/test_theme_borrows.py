@@ -1306,15 +1306,25 @@ def test_remembered_tables(
 
     monkeypatch.setattr(theme_traces, "fill_columns", counted)
     studio.begin()
-    # 別の分け方で学習したモデルは, 評価用の行も学習に使っているので, 残りの行の表と問題の
-    # 今の表の両方で確かめる
-    studio.make(FIRST, "関係の無い列", studio.root / "churn.csv")
+    whole = studio.root / "churn.csv"
     studio.make(FIRST, "1 つの列")
     studio.make(FIRST, "2 つの列")
     sent = {"evaluation": studio.draft(FIRST)["draft"]["evaluation"]}
     for line in (0.6, 0.65):
         assert studio.measure(FIRST, line=line, **sent)["measurement"]
-    assert len(asked) == len(set(asked)) == 4
+    assert len(asked) == len(set(asked)) == 2
+
+    # 値を変えた表で学習したモデルは, 問題の今の表と残りの行の表の両方で確かめる
+    studio.confirm(FIRST, USABLE, CHOOSE)
+    edited = studio.root / "edited.csv"
+    edited.write_text(whole.read_text("utf-8").replace(",yes", "1,yes"))
+    studio.choose(FIRST, edited)
+    studio.make(FIRST, "関係の無い列")
+    studio.choose(FIRST, whole)
+    asked.clear()
+    for line in (0.6, 0.65):
+        assert studio.measure(FIRST, line=line)["measurement"]
+    assert len(asked) == len(set(asked)) == 2
 
 
 @pytest.mark.parametrize("kind", ["kept", "changed", "silent"])
@@ -1366,17 +1376,17 @@ def test_unanswered_check(
     following = studio.confirm(
         problem, CHOOSING, USABLE, carries="previous", answer="前のまま"
     )["next"]["problem"]
+    # 前の問いで確かめたことを覚えていない, 立ち上げ直した後と同じにする
+    monkeypatch.setattr(theme_traces, "rows_key", lambda _: (object(),))
     monkeypatch.setattr(theme_traces, "fill_columns", fail)
     if kind == "silent":
         monkeypatch.setattr(theme_traces, "write_sides", refuse)
-        # 前の問いで確かめたことを覚えていない, 立ち上げ直した後と同じにする
-        monkeypatch.setattr(theme_traces, "rows_key", lambda _: (object(),))
     found = studio.measure(following, line=0.6)
     assert found["measurement"]
     assert ("good" in found["verdicts"]) is (kind == "kept")
 
 
-@pytest.mark.parametrize("kind", ["early", "late", "left"])
+@pytest.mark.parametrize("kind", ["early", "late", "left", "fewer"])
 def test_repainted_images(studio: Chain, kind: str) -> None:
     """
     明るさを少し変えた画像で学習したモデルでは, その後に元のフォルダに戻しても, 「使って
@@ -1388,7 +1398,8 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
         ML-Studio
     kind: str
         評価用の画像を取り分ける前に学習したなら early, 後に学習したなら late. 後に学習し
-        て, フォルダを元に戻していなければ left
+        て, フォルダを元に戻していなければ left. 元のフォルダから何枚か消した後に, 写して
+        変えて学習したなら fewer
 
     Returns
     ----------
@@ -1400,7 +1411,8 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     # 学習するずっと前からあるフォルダにする
     for path in (shapes, *shapes.rglob("*")):
         os.utime(path, (0, 0))
-    changed = studio.repaint()
+    if kind != "fewer":
+        changed = studio.repaint()
     studio.choose(FIRST, shapes)
     seen = (-1.0, 0.0, 1.0)
     if kind == "early":
@@ -1413,6 +1425,10 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
         # 残った結果で確定し直すと, 先に作ったモデルが答えになる
         studio.drop(f"/infer/results/{honest}")
     else:
+        if kind == "fewer":
+            for path in sorted(shapes.rglob("*.png"))[::20]:
+                path.unlink()
+            changed = studio.repaint()
         studio.choose(FIRST, changed)
         made = studio.sort(FIRST, "変えた画像で学習", seen)
     # 評価用の画像を取り分けた問いでも同じ. 元に戻す前も後も変わらない
@@ -1431,6 +1447,40 @@ def test_repainted_images(studio: Chain, kind: str) -> None:
     lent = studio.draft(following)["lent"]
     assert (lent["problem"]["id"], lent["result"]) == (FIRST, made)
     found = studio.measure(following, line=0.7)
+    assert found["measurement"] and "good" not in found["verdicts"]
+
+
+def test_repainted_next(studio: Chain) -> None:
+    """
+    2 つ目の問いでも, 明るさを少し変えた画像で学習したモデルでは, フォルダの名前と更新時刻
+    が問題のデータと同じでも, 「使ってよい」と答えられないことを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+
+    Returns
+    ----------
+    None
+    """
+    seen = (-1.0, 0.0, 1.0)
+    studio.draw()
+    studio.usual = "circle"
+    shapes = studio.root / "shapes"
+    for path in (shapes, *shapes.rglob("*")):
+        os.utime(path, (0, 0))
+    studio.choose(FIRST, shapes)
+    studio.sort(FIRST, "色を見る", seen)
+    problem = studio.confirm(
+        FIRST, USABLE, {**USABLE, "text": "次も使えるか"}
+    )["next"]["problem"]
+    for path in sorted(shapes.rglob("*.png"))[::20]:
+        path.unlink()
+    studio.choose(problem, studio.repaint())
+    studio.sort(problem, "変えた画像で学習", seen)
+    studio.choose(problem, shapes)
+    found = studio.measure(problem, line=0.7)
     assert found["measurement"] and "good" not in found["verdicts"]
 
 

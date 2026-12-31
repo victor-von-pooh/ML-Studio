@@ -12,9 +12,9 @@
   どれも新しい行だと, 会員番号のような番号の列で見分けられる. 評価に使う行が全て見つ
   かっても, 値の変わった同じ人の行がほかにあるかもしれないので, 言い切らない
 
-画像や音声のフォルダも同じ 2 つを確かめる. 1 つ目は学習に使ったデータセットの記録で
-見分ける. 2 つ目はファイルの中身で見分けるので, 前の問題に無いファイルが 1 つでもあれ
-ば言い切らない
+画像や音声のフォルダも同じ 2 つを確かめる. 1 つ目は, 学習に使ったものが全て今のフォル
+ダにあるかを, 推論の段階に中身で確かめてもらう. 2 つ目もファイルの中身で見分けるので,
+前の問題に無いファイルが 1 つでもあれば言い切らない
 
 後から評価に足した行は, 足すときに照らしたモデルの学習データと同じ人の行を除いてあるが,
 評価に前からいる人の行は入っている. 照らしていないモデルが, 評価に使う行を学習に使って
@@ -426,10 +426,18 @@ class Tracing:
         if before is not None:
             return before
         if is_folder(rows.data.source):
-            trained = await self.is_trained(bundles[1], rows)
-            if trained is not None:
-                self.remember(problem, bundles[1], rows, trained)
-            return trained
+            # 名前と更新時刻が同じでも, 中身の違うことがある. 取り分けられない作り方のモデ
+            # ルだけを, 記録か名前と更新時刻で見分ける
+            with suppress(StageError):
+                keeps = await self.keeps_learned(
+                    problem, stored, rows, bundles[1]
+                )
+                if keeps is None:
+                    keeps = await self.is_trained(bundles[1], rows)
+                if keeps is not None:
+                    self.remember(problem, bundles[1], rows, keeps)
+                return keeps
+            return None
         try:
             filled = await fill_columns(
                 self.problems, self.store, stored, used, rows.data, bundles
@@ -461,9 +469,8 @@ class Tracing:
         """
         評価に使う行を取り分ける前のデータのままで, モデルが学習したかを確かめる関数
 
-        このデータには評価に使う行も入っている. 手を加えたデータで学習してから元に戻した
-        モデルを通すと, 評価に使う行と同じものを学習に使っていても気付けない. フォルダ
-        は, 名前と更新時刻が同じでも中身の違うことがあるので, 必ず中身で確かめる
+        学習に使った行の記録と比べられない表でも, 取り分けられれば, 学習に使ったものが全
+        てあったと分かる
 
         Parameters
         ----------
@@ -481,17 +488,17 @@ class Tracing:
         Returns
         ----------
         learned: Optional[bool]
-            is_learned と同じ. 学習に使ったものが全てあると確かめられなければ None
+            is_learned と同じ
         """
-        if not is_folder(rows.data.source):
-            learned = await self.is_learned(
-                problem, stored, used, rows, bundles
+        learned = await self.is_learned(problem, stored, used, rows, bundles)
+        if learned is not None or is_folder(rows.data.source):
+            return learned
+        with suppress(StageError):
+            learned = await self.keeps_learned(
+                problem, stored, rows, bundles[1]
             )
-            if learned is not None:
-                return learned
-        keeps = await self.keeps_learned(problem, stored, rows, bundles[1])
 
-        return keeps
+        return learned
 
     def remember_found(
         self,
@@ -550,7 +557,12 @@ class Tracing:
         ----------
         keeps: Optional[bool]
             取り分けられれば True. 学習に使ったものが足りなければ False. 取り分けられない
-            作り方のモデルか, 推論の段階が答えなければ None
+            作り方のモデルなら None
+
+        Raises
+        ----------
+        StageError
+            推論の段階が答えない場合
         """
         key, before = self.found.get((problem, bundle), (None, None))
         if key == rows_key(rows):
@@ -564,7 +576,7 @@ class Tracing:
             await write_sides(self.problems, bundle, rows.data, place)
         except Unmatched as error:
             if error.__cause__ is not None or error.why == UNFINISHED:
-                return None
+                raise StageError("infer") from error
             edited = error.why.reason in (EDITED_FOLDER, EDITED_TABLE)
             keeps = False if edited else None
         finally:

@@ -12,6 +12,7 @@ import pytest
 import yaml
 from fastapi import HTTPException
 from ml_eda.media import list_files
+from ml_inference.folder_sides import EDITED
 from test_answers import CONCLUSION, NEXT, PROBLEM, RESULT, brief
 from test_measures import (
     HELD,
@@ -23,7 +24,7 @@ from test_measures import (
     sent_evidence,
 )
 
-from ml_studio import answer_api, theme_rows
+from ml_studio import answer_api, theme_rows, theme_traces
 from ml_studio.theme_folders import (
     REMEMBERED,
     FileKey,
@@ -249,11 +250,17 @@ class Folding(Measuring):
         ----------
         found: Any
             evaluation と rest の path, rows, options, loader と, unit,
-            excluded, reason
+            excluded, reason. 学習に使った画像が足りないか, 評価に使える画像が無ければ
+            reason だけ
         """
         self.asked.append((bundle, body))
         source, place = Path(body["source"]), Path(body["directory"])
         assert not place.exists()
+        contents = set(folder_contents(source).values())
+        if not self.meter.learned.get(bundle, set()) <= contents:
+            return {"reason": EDITED}
+        if not any(self.is_held(name) for name in item_names(source)):
+            return {"reason": "評価に使える件がありません。"}
         found: dict[str, Any] = {
             "reason": None,
             "excluded": len(self.excluded),
@@ -802,7 +809,44 @@ def test_replaced_after_learning(answers: Folding, broken: str) -> None:
             os.utime(place, (later, later))
     seen = answers.measured(problem, kind="choose")
     assert seen["improved"] is False
-    assert worded(REPLACED_ROWS, ITEMS) in seen["report"]["notes"]
+    # 学習に使った画像が全て残っていれば, 足した画像があることだけを知らせる
+    told = (
+        UNTRACED_ITEMS.format(1)
+        if broken == "more"
+        else worded(REPLACED_ROWS, ITEMS)
+    )
+    assert told in seen["report"]["notes"]
+
+
+def test_unanswered_check_is_not_sure(
+    answers: Folding, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習に使った画像が全てあるかを推論の段階が答えなければ, 名前と更新時刻が同じでも言い
+    切らず, 答えるようになれば言い切ることを確かめる関数
+
+    Parameters
+    ----------
+    answers: Folding
+        利用者
+    monkeypatch: pytest.MonkeyPatch
+        答えない呼び出しへの差し替え
+
+    Returns
+    ----------
+    None
+    """
+
+    async def refuse(*_: Any) -> None:
+        raise theme_rows.Unmatched(theme_rows.UNFINISHED)
+
+    problem = answers.begin()
+    answers.learn(problem)
+    with monkeypatch.context() as patch:
+        patch.setattr(theme_traces, "write_sides", refuse)
+        seen = answers.measured(problem, kind="choose")
+        assert seen["measurement"] and seen["improved"] is False
+    assert answers.measured(problem, kind="choose")["improved"] is True
 
 
 def test_unread_package_is_not_sure(answers: Folding) -> None:
