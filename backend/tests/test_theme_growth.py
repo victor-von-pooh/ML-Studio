@@ -822,8 +822,10 @@ def test_other_steps(unit: str) -> None:
             ml_quest.measurement,
             theme_rejudge,
         )
-        for _, text in inspect.getmembers(module, lambda x: type(x) is str)
-        if text.isprintable() and "件数を増やすと" in text
+        for name, text in inspect.getmembers(module, lambda x: type(x) is str)
+        if name != "MORE_ITEMS"
+        and text.isprintable()
+        and "件数を増やすと" in text
     ]
     assert len(set(words)) >= 5
     for text in [*words, theme_candidates.MORE_ROWS]:

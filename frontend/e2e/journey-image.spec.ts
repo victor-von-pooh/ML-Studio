@@ -51,7 +51,7 @@ test('画像の分類を 5 つの段階で通す', async ({ page }) => {
     .getByRole('button', { name: /^5\b/ })
     .click()
   // e2e/serve.sh が作った画像のフォルダが入っている
-  await expect(page.getByText(/40 行/)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('40 件（画像）')).toBeVisible({ timeout: 20_000 })
   // 主なボタンの 1 回で既定の場所に書き出し, データの分析の段階へ移る
   const projectDir = await exportAndGo(page, name, 'データの分析')
   await expectMarks(page, ['done', 'none', 'waiting', 'waiting', 'waiting'], 'データの分析')

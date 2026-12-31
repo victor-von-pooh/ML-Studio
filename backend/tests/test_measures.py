@@ -835,7 +835,9 @@ def test_confirm_refused(answers: Measuring) -> None:
     found = answers.measured(problem, line=0.8)
     refused = answers.decide(problem, "unclear", found, 400, line=0.8)
     assert UNDECIDED_ROWS.format(COMPARED_ROWS) in refused["detail"]
-    assert "測る件数を増やすと、はっきりします。" in refused["detail"]
+    assert (
+        "測る件数を増やすと、はっきりすることがあります。" in refused["detail"]
+    )
 
     # 測った答えより良い答えは選べず, 控えめな答えは選べる
     refused = answers.decide(problem, "good", found, 400)

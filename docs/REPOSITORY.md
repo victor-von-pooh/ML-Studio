@@ -370,10 +370,12 @@ verification:
 | `ml.parts.N.env_id` | Gymnasium の環境の登録名は何ですか (あれば) | 文 | 任意 |  |
 | `ml.parts.N.ros2` | 機械を ROS2 で動かしますか | true か false | 任意 | `true` (はい), `false` (いいえ) |
 | `data.source` | 手元のデータはどこにありますか | データの場所 (リポジトリの中を指す相対パスか絶対パス) | 任意 |  |
-| `ml.parts.N.sets` | どの配列を集めて 1 件のデータにしますか | 選べる値の 1 つ | 任意 | `kinds` (名前の違う配列を集めて 1 件), `swapped` (もう一方の名前で集めて 1 件), `single` (1 つのファイルが 1 件) |
+| `ml.parts.N.sets` | どの配列を集めて 1 件のデータにしますか | 選べる値の 1 つ | 任意 | `kinds` (名前の違う配列を集めて 1 件), `swapped` (もう一方の名前で集めて 1 件), `single` (1 つのファイルが 1 件), `table` (初めの配列だけを表として読む) |
 | `ml.parts.N.sought` | 求めたい配列はどれですか | 今の答えで決まる値の 1 つ | 任意 |  |
 | `ml.parts.N.compose.sought` | 求めたい列はどれですか | 今の答えで決まる値の 1 つ | 任意 |  |
 | `ml.parts.N.compose.joined` | 一緒に使う列はどれですか | 列の名前の並び | 任意 |  |
+| `ml.parts.N.compose.goals` | 求めたい点ごとの値はどれですか | 選べる値の並び (当てはまるものが無ければ自分の言葉) | 任意 |  |
+| `ml.parts.N.compose.integers` | 正解の整数は何を表しますか | 選べる値の 1 つ | 任意 | `classes` (種類の番号), `amounts` (大きさに意味のある数) |
 | `ml.parts.N.stacked` | 1 つのファイルに、1 回の計算の全ての時刻が並んでいますか | 選べる値の 1 つ | 任意 | `times` (はい、時刻の数です), `single` (いいえ、違います) |
 | `information.columns` | 使えるデータの列はどれですか | 文の並び | 必須 |  |
 | `ml.parts.N.rank.user` | ユーザーの列はどれですか | 列の名前 | 必須 |  |

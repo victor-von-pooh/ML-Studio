@@ -31,6 +31,7 @@ from typing import Any, NamedTuple, Optional
 
 import pandas as pd
 from ml_inference.folder_sides import EDITED as EDITED_FOLDER
+from ml_inference.folder_sides import EDITED_COLUMNS
 from ml_inference.set_aside import EDITED as EDITED_TABLE
 from ml_inference.widen import EDITED, NO_COLUMNS, differing_column
 from starlette.concurrency import run_in_threadpool
@@ -89,7 +90,7 @@ from ml_studio.theme_units import ROWS, reply_unit
 
 # 推論の段階が取り分けられないと断る理由のうち, 学習に使ったものが問題のデータに足りない
 # ことを表すもの. {} には列の名前などが入る
-LOST_LEARNED = (EDITED_FOLDER, EDITED_TABLE)
+LOST_LEARNED = (EDITED_FOLDER, EDITED_COLUMNS, EDITED_TABLE)
 
 
 # 問題のデータと, 前の問題の行を比べた結果. strange は前の問題のどの行とも合わない行の
