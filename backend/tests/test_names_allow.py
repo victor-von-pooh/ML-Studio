@@ -98,6 +98,18 @@ COPIES: dict[tuple[str, str], str] = {
         "ML-Fathom/ML-EDA/src/ml_eda/graphset.py",
         "テスト用",
     ): SPLIT_NAMES["test"],
+    (
+        "ML-Fathom/frontend/src/lib/givenSplit.ts",
+        "学習用",
+    ): SPLIT_NAMES["train"],
+    (
+        "ML-Fathom/frontend/src/lib/givenSplit.ts",
+        "検証用",
+    ): SPLIT_NAMES["valid"],
+    (
+        "ML-Fathom/frontend/src/lib/givenSplit.ts",
+        "テスト用",
+    ): SPLIT_NAMES["test"],
 }
 
 

@@ -14,14 +14,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
+import ml_quest
 import numpy as np
 import pytest
+import torch
 import yaml
 from ml_quest import MEASURE_METHOD_NAMES
 from PIL import Image
 from test_measures import sent_evidence
 from test_mobile import build_app
-from test_theme_lineup import Models
+from test_theme_lineup import SIDE, Models
 from test_theme_masks import FIRST
 
 from ml_studio import theme_borrows, theme_traces
@@ -1556,6 +1558,111 @@ def test_repainted_next(studio: Chain) -> None:
     studio.choose(problem, shapes)
     found = studio.measure(problem, line=0.7)
     assert found["measurement"] and "good" not in found["verdicts"]
+
+
+@pytest.mark.parametrize("kind", ["same", "column", "image"])
+def test_edited_columns(
+    studio: Chain, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """
+    画像と一緒に表の列も使うモデルでも, フォルダの名前と更新時刻を変えずに画像か列の値を変
+    えて学習すると, 元に戻した後も「使ってよい」と答えられないことを確かめる関数
+
+    Parameters
+    ----------
+    studio: Chain
+        ML-Studio
+    monkeypatch: pytest.MonkeyPatch
+        学習に渡す前処理に, 表の列を足すための差し替え
+    kind: str
+        学習するフォルダで変えるもの. 何も変えなければ same
+
+    Returns
+    ----------
+    None
+    """
+    start = ml_quest.recipe_from
+
+    def with_column(problem: Any) -> Any:
+        found = start(problem)
+        found["recipe"]["materials"] = [
+            {"name": "size", "kind": "table", "columns": ["幅"]}
+        ]
+        found["recipe"]["steps"] = [
+            {"op": "cast", "columns": ["幅"], "to": "float"},
+            {"op": "standardize", "columns": ["幅"]},
+        ]
+        return found
+
+    def blend(name: str) -> str:
+        # 列は 2 つのクラスに同じだけ足すので, 答えは画像だけで決まる
+        shape = [2, 3, SIDE, SIDE]
+        spec = {
+            "format_version": 1,
+            "name": "blend",
+            "inputs": {"x": {"shape": shape}, "size": {"shape": [2, 1]}},
+            "nodes": {
+                "head": {
+                    "unit": "nn.Conv2d",
+                    "inputs": "x",
+                    "params": {
+                        "in_channels": 3,
+                        "out_channels": 2,
+                        "kernel_size": SIDE,
+                    },
+                },
+                "flat": {"unit": "nn.Flatten", "inputs": "head"},
+                "sum": {
+                    "unit": "op.Add",
+                    "inputs": {"xs": ["flat", "size"]},
+                },
+            },
+            "outputs": {"logits": "sum"},
+        }
+        seen = torch.tensor([-1.0, 0.0, 1.0]).reshape(3, 1, 1)
+        square = seen.expand(3, SIDE, SIDE)
+        weight = torch.stack([torch.zeros_like(square), square])
+        return studio.infer(FIRST, name, spec, weight)
+
+    monkeypatch.setattr(ml_quest, "recipe_from", with_column)
+    studio.draw()
+    studio.usual = "circle"
+    shapes = studio.root / "shapes"
+    names = sorted(
+        str(path.relative_to(shapes)) for path in shapes.rglob("*.png")
+    )
+    rows = [f"{name},{10 + index / 8}" for index, name in enumerate(names)]
+    table = "\n".join(["file_name,幅", *rows]) + "\n"
+    (shapes / "metadata.csv").write_text(table, "utf-8")
+    for path in (shapes, *shapes.rglob("*")):
+        os.utime(path, (0, 0))
+    studio.choose(FIRST, shapes)
+    blend("元のデータで学習")
+    studio.confirm(FIRST, USABLE, CHOOSE)
+
+    changed = studio.root / "changed" / "shapes"
+    shutil.copytree(shapes, changed)
+    if kind == "column":
+        moved = [
+            f"{name},{11 + index / 8}" for index, name in enumerate(names)
+        ]
+        (changed / "metadata.csv").write_text(
+            "\n".join(["file_name,幅", *moved]) + "\n", "utf-8"
+        )
+    if kind == "image":
+        for path in changed.rglob("*.png"):
+            with Image.open(path) as image:
+                values = np.asarray(image).copy()
+            values[..., 1] += 1
+            Image.fromarray(values).save(path)
+    for path in (changed, *changed.rglob("*")):
+        os.utime(path, (0, 0))
+    studio.choose(FIRST, changed)
+    blend("変えたデータで学習")
+    studio.choose(FIRST, shapes)
+    found = studio.measure(FIRST, line=0.7)
+    assert found["measurement"]
+    assert ("good" in found["verdicts"]) is (kind == "same"), found
 
 
 def test_images(studio: Chain, monkeypatch: pytest.MonkeyPatch) -> None:

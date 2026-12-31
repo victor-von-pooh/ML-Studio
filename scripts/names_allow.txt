@@ -89,6 +89,9 @@ ML-Fathom/ML-Quest/src/ml_quest/given_split.py: テスト用: ML-Quest は ML-In
 ML-Fathom/ML-EDA/src/ml_eda/graphset.py: 学習用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の train と同じことを確かめる
 ML-Fathom/ML-EDA/src/ml_eda/graphset.py: 検証用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
 ML-Fathom/ML-EDA/src/ml_eda/graphset.py: テスト用: ML-EDA は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
+ML-Fathom/frontend/src/lib/givenSplit.ts: 学習用: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の train と同じことを確かめる
+ML-Fathom/frontend/src/lib/givenSplit.ts: 検証用: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の valid と同じことを確かめる
+ML-Fathom/frontend/src/lib/givenSplit.ts: テスト用: ML-Fathom は ML-Inference に依存できない. ML-Studio の backend/tests/test_names_allow.py が ML-Inference の names.SPLIT_NAMES の test と同じことを確かめる
 
 # 画面に出ない文
 ML-CreateArchitecture/backend/src/ml_createarchitecture/project.py: 学習に使う列の数: API の項目の説明で, 画面に出す名前ではない
@@ -128,6 +131,8 @@ ML-Provide/ML-Inference/src/ml_inference/uneven.py: 入力の配列: 渡した�
 ML-Provide/frontend/src/lib/arrays.ts: 正解の配列: 予測と比べる正解の配列そのものの呼び方で, 読み込みの設定の欄の名前ではない
 ML-Provide/ML-Inference/src/ml_inference/truth.py: 音声のフォルダ: 推論に渡すデータの呼び方で, 学習のデータの読み込みの名前ではない
 ML-Provide/ML-Inference/src/ml_inference/arrays.py: チャンネルの数: 数値の配列のチャンネルの軸の長さの呼び方で, 音声の手順の引数ではない
+ML-Fathom/ML-Quest/src/ml_quest/item_fit.py: チャンネルの数: 件ごとに形の違う音声のことを伝える文の中の言葉で, 手順の引数の名前ではない
+ML-Fathom/ML-Quest/src/ml_quest/item_fit.py: 点の数: 件ごとに点の数の違う点群のことを伝える文の中の言葉で, 手順や雛形の引数の名前ではない
 frontend/src/HeldRows.tsx: 次にすること: 学習の前に評価用の行を除くことを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/SidesCard.tsx: 次にすること: 見比べ終えたら答えを決める画面へ戻ることを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
 frontend/src/Home.tsx: 次にすること: 次にどの段階で何をするかを勧める欄の見出しで, 今のやり方と比べなかった理由の表の列 (next) の名前ではない
@@ -158,6 +163,7 @@ ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 学習用: データの列に書いてあ
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: 検証用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/recipe.py: テスト用: データの列に書いてある分け方を読むための言葉で, 画面に出す名前ではない
 ML-Fathom/ML-EDA/src/ml_eda/pipeline.py: グループ: グループの列が無いときの文の中の語で, 出力の形や評価の表の列の名前ではない
+ML-Fathom/ML-EDA/src/ml_eda/hdf5files.py: グループ: HDF5 のファイルの中で, 配列を入れる所の呼び方で, 出力の形や評価の表の列の名前ではない
 ML-Fathom/backend/src/ml_fathom/problems.py: 削除する: 欠けた値のある行を消す手順を勧める文の中の語で, 正解の欠けた行の扱いの名前ではない
 ML-Dashboard/ML-Found/src/ml_found/compose/definition.py: モデル: 式の課題で学習するモデルを指すエラーの文の中の語で, モデルが実際に書いた文の表の列 (model) の名前ではない
 ML-CreateArchitecture/frontend/src/features/editor/PretrainedLicense.tsx: モデル: 既製のモデルの名前を出す行の見出しで, モデルが実際に書いた文の表の列 (model) の名前ではない

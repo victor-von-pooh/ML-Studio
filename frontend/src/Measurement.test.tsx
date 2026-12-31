@@ -207,7 +207,7 @@ describe('前のモデルと同じ行で測るとき', () => {
   })
 
   it('まだ言い切れなければ, 理由と足りないものを出し, 確定させない', async () => {
-    const next = '測る件数を増やすと、はっきりします。'
+    const next = '測る件数を増やすと、はっきりすることがあります。'
     const undecided = { reason: 'まだ言い切れません。', next, path: null }
     const draft = { ...measuredOf().draft, verdict: null }
     const reply = measuredOf({ verdicts: [], undecided, draft })
